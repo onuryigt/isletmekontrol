@@ -27,6 +27,7 @@ import { Prisma } from '@prisma/client';
 import type { Tx } from '../db/prisma.service';
 import { LOT_BLOCKED } from '../pos/stock-out-reasons';
 import { Dec, ZERO } from './stock';
+import { removeStockOuts } from '../pos/stock-out-locks';
 
 export const LOT_BLOCK_SETTER = 'Parti engeli';
 
@@ -221,8 +222,7 @@ export async function syncLotBlocks(tx: Tx, accountId: string, scope: LotBlockSc
   }
   const stale = systemRows.filter((r) => !wanted.has(markKey(r.branchId, r)));
   if (stale.length) {
-    const del = await tx.posStockOut.deleteMany({ where: { id: { in: stale.map((r) => r.id) }, reason: LOT_BLOCKED } });
-    result.removed = del.count;
+    result.removed = await removeStockOuts(tx, { id: { in: stale.map((r) => r.id) }, reason: LOT_BLOCKED });
     stale.forEach((r) => changed.add(r.branchId));
   }
   if (create.length) result.added = (await tx.posStockOut.createMany({ data: create, skipDuplicates: true })).count;

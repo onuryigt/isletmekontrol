@@ -36,10 +36,13 @@ import { ConfirmDialog, EmptyState, ErrorAlert, Loading } from '../../../compone
 import { fmtDate, fmtDateTime } from '../../../lib/format';
 import { OVERRIDE_KEYS, useMemberOverrides } from '../../../lib/phase54';
 import { SCOPE_LABEL, SCOPE_ORDER } from '../../../lib/permissions';
+import { POS_PIN_STATUS_INVALIDATE } from '../../../lib/posD1b';
 import { useAccountMutation, usePermissionCatalog } from '../../../lib/queries';
 import type { PersonTabProps } from './parts';
 import { t } from '../../../i18n';
+import { pinRemovedText, retryIfBusy } from '../../../lib/pinBusy';
 import { rich, slot } from '../richText';
+import { groupKeyOf } from '../roleInsights';
 
 /** İstisnaya konabilen izinler: yalnız "kendisi" kapsamı olanlar hariç. */
 export function overridablePermissions(catalog: PermissionDef[]): PermissionDef[] {
@@ -69,16 +72,21 @@ const tillPermissions: ReadonlySet<string> = new Set([
   'COUNT_SUBMIT', 'BONUS_SELF',
 ]);
 
+const INVALIDATE = [...OVERRIDE_KEYS, ...POS_PIN_STATUS_INVALIDATE];
+type Saved = { pinRemoved?: boolean } | undefined;
+
 export function PermissionOverridesTab({ id, card }: PersonTabProps) {
   const data = useMemberOverrides(id);
   const catalog = usePermissionCatalog();
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<PermissionOverride | null>(null);
-  const remove = useAccountMutation<string>((api, permission) => api.delete(`/members/${id}/permission-overrides/${permission}`), OVERRIDE_KEYS);
+  const [pinRemoved, setPinRemoved] = useState(false);
+  const remove = useAccountMutation<string, Saved>((api, permission) => api.delete(`/members/${id}/permission-overrides/${permission}`), INVALIDATE);
 
   if (data.isPending || catalog.isPending) return <Loading />;
   if (data.error) return <ErrorAlert error={data.error} />;
   const d = data.data!;
+  const canManage = d.canManage && card.can.changeRole !== false;
   if (d.role.isOwner) return <Alert severity="info">{t('Hesap sahibinin bütün izinleri vardır; istisna tanımlanmaz.')}</Alert>;
 
   return (
@@ -87,12 +95,24 @@ export function PermissionOverridesTab({ id, card }: PersonTabProps) {
         <Typography color="text.secondary">
           {rich(t('Rolü: {rol}. İstisnalar rolün izinlerinin üstüne yalnız bu kişi için uygulanır.', { rol: slot('rol') }), { rol: <b>{d.role.name}</b> })}
         </Typography>
-        {d.canManage && (
-          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setAdding(true)}>
+        {canManage && (
+          <Button
+            variant="contained"
+            startIcon={<AddIcon />}
+            onClick={() => {
+              setPinRemoved(false);
+              setAdding(true);
+            }}
+          >
             {t('İstisna ekle')}
           </Button>
         )}
       </Stack>
+      {pinRemoved && (
+        <Alert severity="info" sx={{ mb: 2 }} onClose={() => setPinRemoved(false)}>
+          {pinRemovedText(d.fullName)}
+        </Alert>
+      )}
       {d.overrides.length === 0 ? (
         <EmptyState title={t('İstisna yok')} text={t('Bu kişinin izinleri yalnızca rolünden geliyor.')} />
       ) : (
@@ -104,7 +124,7 @@ export function PermissionOverridesTab({ id, card }: PersonTabProps) {
                 <TableCell>{t('Rolde')}</TableCell>
                 <TableCell>{t('İstisna')}</TableCell>
                 <TableCell>{t('Ekleyen')}</TableCell>
-                {d.canManage && <TableCell />}
+                {canManage && <TableCell />}
               </TableRow>
             </TableHead>
             <TableBody>
@@ -129,9 +149,16 @@ export function PermissionOverridesTab({ id, card }: PersonTabProps) {
                       {fmtDateTime(o.createdAt)}
                     </Typography>
                   </TableCell>
-                  {d.canManage && (
+                  {canManage && (
                     <TableCell align="right">
-                      <Button size="small" color="error" onClick={() => setRemoving(o)}>
+                      <Button
+                        size="small"
+                        color="error"
+                        onClick={() => {
+                          setPinRemoved(false);
+                          setRemoving(o);
+                        }}
+                      >
                         {t('Kaldır')}
                       </Button>
                     </TableCell>
@@ -142,7 +169,7 @@ export function PermissionOverridesTab({ id, card }: PersonTabProps) {
           </Table>
         </Box>
       )}
-      {adding && <AddOverrideDialog till={card.person.loginType === 'TILL'} membershipId={id} data={d} catalog={catalog.data ?? []} onClose={() => setAdding(false)} />}
+      {adding && <AddOverrideDialog till={card.person.loginType === 'TILL'} membershipId={id} data={d} catalog={catalog.data ?? []} onPinRemoved={() => setPinRemoved(true)} onClose={() => setAdding(false)} />}
       <ConfirmDialog
         open={!!removing}
         title={t('İstisna kaldırılsın mı?')}
@@ -151,14 +178,19 @@ export function PermissionOverridesTab({ id, card }: PersonTabProps) {
         danger
         busy={remove.isPending}
         error={remove.error}
-        onConfirm={() => removing && remove.mutate(removing.permission, { onSuccess: () => setRemoving(null) })}
+        onConfirm={() => removing && remove.mutate(removing.permission, {
+          onSuccess: (r) => {
+            setPinRemoved(!!r?.pinRemoved);
+            setRemoving(null);
+          },
+        })}
         onClose={() => setRemoving(null)}
       />
     </Box>
   );
 }
 
-function AddOverrideDialog({ till, membershipId, data, catalog, onClose }: { till: boolean; membershipId: string; data: MemberOverrides; catalog: PermissionDef[]; onClose(): void }) {
+function AddOverrideDialog({ till, membershipId, data, catalog, onPinRemoved, onClose }: { till: boolean; membershipId: string; data: MemberOverrides; catalog: PermissionDef[]; onPinRemoved(): void; onClose(): void }) {
   const options = useMemo(() => overridablePermissions(catalog), [catalog]);
   const [permission, setPermission] = useState('');
   const [effect, setEffect] = useState<'GRANT' | 'REVOKE'>('GRANT');
@@ -177,11 +209,10 @@ function AddOverrideDialog({ till, membershipId, data, catalog, onClose }: { til
   }
   const scopes = def ? availableScopes(def) : [];
   const sensitive = data.sensitivePermissions.includes(permission);
-  const save = useAccountMutation<Record<string, unknown>>((api, body) => api.put(`/members/${membershipId}/permission-overrides/${permission}`, body), OVERRIDE_KEYS);
-  const groups = [...new Set(options.map((o) => o.group))];
+  const save = useAccountMutation<Record<string, unknown>, Saved>((api, body) => api.put(`/members/${membershipId}/permission-overrides/${permission}`, body), INVALIDATE);
+  const groups = [...new Map(options.map((o) => [groupKeyOf(o), o.group]))];
 
-  function submit(e: FormEvent) {
-    e.preventDefault();
+  function send() {
     if (!def) return setProblem(t('İzin seçin.'));
     if (effect === 'GRANT' && (!scope || !scopes.includes(scope))) return setProblem(t('Kapsam seçin.'));
     if (effect === 'REVOKE' && !roleScope) return setProblem(t('Kişinin rolünde bu izin yok; geri alınacak bir şey yok.'));
@@ -196,8 +227,17 @@ function AddOverrideDialog({ till, membershipId, data, catalog, onClose }: { til
         note: note.trim() || undefined,
         confirmSensitive: effect === 'GRANT' && sensitive ? true : undefined,
       },
-      { onSuccess: onClose },
+      {
+        onSuccess: (r) => {
+          if (r?.pinRemoved) onPinRemoved();
+          onClose();
+        },
+      },
     );
+  }
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    send();
   }
 
   return (
@@ -205,7 +245,7 @@ function AddOverrideDialog({ till, membershipId, data, catalog, onClose }: { til
       <form onSubmit={submit} noValidate>
         <DialogTitle>{t('İzin istisnası: {kisi}', { kisi: data.fullName })}</DialogTitle>
         <DialogContent>
-          <ErrorAlert error={save.error} />
+          <ErrorAlert error={save.error} onRetry={retryIfBusy(save.error, send)} />
           {problem && (
             <Alert severity="error" sx={{ mb: 2 }}>
               {problem}
@@ -229,12 +269,12 @@ function AddOverrideDialog({ till, membershipId, data, catalog, onClose }: { til
                 setConfirmSensitive(false);
               }}
             >
-              {groups.flatMap((g) => [
-                <MenuItem key={`g-${g}`} disabled sx={{ fontWeight: 600, opacity: '1 !important' }}>
-                  {g}
+              {groups.flatMap(([key, group]) => [
+                <MenuItem key={`g-${key}`} disabled sx={{ fontWeight: 600, opacity: '1 !important' }}>
+                  {group}
                 </MenuItem>,
                 ...options
-                  .filter((o) => o.group === g)
+                  .filter((o) => groupKeyOf(o) === key)
                   .map((o) => (
                     <MenuItem key={o.key} value={o.key} sx={{ pl: 3 }}
                       disabled={till && !data.rolePermissions[o.key] && !availableScopes(o).length}>

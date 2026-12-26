@@ -341,6 +341,27 @@ describe('Genel merkez ↔ şube yazışması ve öneriler', () => {
     await api(B, B).get(`/hq-messages/${c.id}`).expect(404);
   });
 
+  it('iki şubeyi de yöneten yazınca ya da kendi mesajını açınca karşı şubede okunmamış kalır', async () => {
+    const both = await invite('Şube Müdürü', [{ branchId: A.branchId }, { branchId: kadikoyId }], 'Okunmamış Deneme');
+    const c = (await api(mgr).post('/hq-messages/peer').send({ fromBranchId: A.branchId, toBranchId: kadikoyId, subject: 'Okunmamış', body: 'Var mı?' }).expect(201)).body;
+    const unread = async (p: typeof mgr) => (await api(p).get(`/hq-messages/${c.id}`).expect(200)).body.unread;
+    await api(both).post(`/hq-messages/${c.id}/messages`).send({ body: 'Var.' }).expect(200);
+    await api(both).post(`/hq-messages/${c.id}/read`).expect(200);
+    expect([await unread(mgr), await unread(mgrKadikoy), await unread(both)]).toEqual([true, false, false]);
+    await api(mgr).post(`/hq-messages/${c.id}/read`).expect(200);
+    expect(await unread(mgr)).toBe(false);
+  });
+
+  it('aynı anda üç kez basılınca tek görev ve tek destek talebi açılır', async () => {
+    const c = (await api(A).post('/hq-messages').send({ branchIds: [A.branchId], subject: 'Üç kez', body: 'Deneme.' }).expect(201)).body.items[0];
+    for (const [path, send, table] of [['task', {}, 'task'], ['support-ticket', { category: 'TECHNICAL' }, 'support-ticket']] as const) {
+      const rs = await Promise.all([1, 2, 3].map(() => api(A).post(`/hq-messages/${c.id}/${path}`).send(send)));
+      expect([table, ...rs.map((r) => r.status).sort()]).toEqual([table, 200, 400, 400]);
+    }
+    const d = (await api(A).get(`/hq-messages/${c.id}`).expect(200)).body;
+    expect(d.messages.filter((m: any) => /görev açıldı|talep olarak iletildi/.test(m.body))).toHaveLength(2);
+  });
+
   it('iki şubeyi de yöneten kişi sırası gelen yandan yazar', async () => {
     const both = await invite('Şube Müdürü', [{ branchId: A.branchId }, { branchId: kadikoyId }], 'İki Şube Müdürü');
     const c = (await api(mgr).post('/hq-messages/peer').send({ fromBranchId: A.branchId, toBranchId: kadikoyId, subject: 'Ortak sipariş', body: 'Birleştirelim mi?' }).expect(201)).body;

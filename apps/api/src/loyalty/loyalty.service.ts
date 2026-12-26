@@ -40,6 +40,7 @@ import { tmsg } from '../i18n/msg';
 import { t } from '../i18n/dictionary';
 import { accountLanguage } from '../i18n/language';
 import { foldTr, trContains } from '../db/tr-search';
+import { forgetMemberGuest } from '../pos/reservations/guests';
 
 export const LOYALTY_ALL = ['LOYALTY_MANAGE', 'LOYALTY_OPERATE'] as const satisfies readonly PermissionKey[];
 const MANAGE = ['LOYALTY_MANAGE'] as const satisfies readonly PermissionKey[];
@@ -613,7 +614,7 @@ export class LoyaltyService {
 
   /**
    * Üyeyi siler: ad, telefon, not ve cari bağlantısı silinir, kayıt
-   * anonimleşir; hareketler tutarlarıyla kalır (raporlar bozulmaz), notları
+   * anonimleşir; aynı kişinin rezervasyon adları, misafir ve engel notu da silinir; hareketler tutarlarıyla kalır (raporlar bozulmaz), notları
    * silinir. Bu üyeyle eşleşen fişlerin müşteri alanı da boşaltılır.
    */
   deleteMember(access: Access, id: string) {
@@ -621,12 +622,19 @@ export class LoyaltyService {
     return this.db.run(access, async (tx) => {
       const m = await this.loadMember(tx, access, id, MANAGE);
       const refs = [`c:${m.code}`, ...(m.phoneHash ? [`p:${m.phoneHash}`] : [])];
+      // Kilit sırası kasayla aynı: önce rezervasyon ve adisyonlar, sonra satışlar, puan hareketleri, kiosk girişi ve üye (bkz. reservations/guests `lockTrail`).
+      await forgetMemberGuest(tx, { accountId: access.accountId, userId: access.userId, name: await actorName(tx, access) }, m);
       await tx.sale.updateMany({ where: { businessId: m.businessId, customerRef: { in: refs } }, data: { customerRef: null } });
       await tx.loyaltyTransaction.updateMany({ where: { memberId: id }, data: { note: null } });
-      await tx.loyaltyRedeemCode.deleteMany({ where: { memberId: id } });
       await tx.posKioskMember.deleteMany({ where: { OR: [{ memberId: id }, ...(m.phoneHash ? [{ phoneHash: m.phoneHash }] : [])] } });
+      // Puan geri alma hareketten, kiosk girişten sonra üyeyi kilitler; üye bu yüzden ikisinin ardından gelir.
+      if ((await lockedMember(tx, m)).deletedAt) throw new NotFoundException('Üye bulunamadı.');
+      // Puan kullanma önce üyeyi, sonra kodunu kilitler.
+      await tx.loyaltyRedeemCode.deleteMany({ where: { memberId: id } });
       // Doğum günü, doğum yılı ve cinsiyet de kişisel veridir.
       await tx.mobileMemberProfile.deleteMany({ where: { memberId: id } });
+      // Uygulamadan gönderdiği öneri şikâyet kaydı olarak kalır, kişiyle bağı kopar.
+      await tx.posComplaint.updateMany({ where: { memberId: id }, data: { memberId: null } });
       await tx.loyaltyMember.update({
         where: { id },
         data: { name: DELETED_NAME, phone: null, phoneHash: null, note: null, partyId: null, deletedAt: new Date(), archivedAt: m.archivedAt ?? new Date() },

@@ -13,6 +13,9 @@
  *    istisnaya konu olmaz: verilmez, alınmaz.
  *  - Kendinde olmayan izni ya da kendininkinden geniş kapsamı veremez;
  *    kendinde olmayan izni geri de alamaz (yetki yükseltme koruması).
+ *  - Yetkisi kendininkinden geniş kişinin istisnasını değiştiremez (`person-rights`).
+ *  - Onay ya da kasa yönetimi yetkisi kazanan kişinin, kendisinin seçmediği
+ *    PIN'i kaldırılır; satış yetkisini yitirenin kurye vardiyası önce kapatılır.
  *  - Hassas izin (özlük, ücret, finans onayı) verilirken açık onay ister.
  *  - Kasa personeline yalnız kasada kullanılan izinler, en çok şube kapsamında verilir.
  *  - Modül kapalıysa o modülün izni istisnayla da açılmaz.
@@ -24,8 +27,15 @@ import { IsBoolean, IsDateString, IsIn, IsOptional, IsString, MaxLength, Validat
 
 import { audit } from '../audit/audit';
 import { PrismaService, type Tx } from '../db/prisma.service';
+import { lockRow } from '../db/row-lock';
+import type { Lang } from '../i18n/dictionary';
+import { requestLanguage } from '../i18n/language';
+import { beginMemberChange, finishMemberChange } from '../pos/member-change';
+import { runPinTx } from '../pos/pin-queue';
 import { Access } from './access';
 import { getPermission, PERMISSIONS, SCOPE_RANK } from './permissions';
+import { assertMayChange } from './person-rights';
+import { permissionText } from './role-text';
 import { applyTillCeiling, tillAllows } from './till-permissions';
 import { loginTypeOf } from '../members/login-type';
 import { tmsg } from '../i18n/msg';
@@ -74,13 +84,11 @@ export class PermissionOverridesService {
     return m;
   }
 
-  private view(o: { id: string; permission: string; effect: string; scope: PermissionScope | null; expiresAt: Date | null; note: string | null; createdByName: string | null; createdAt: Date; updatedAt: Date }, now = new Date()) {
-    const def = getPermission(o.permission);
+  private view(o: { id: string; permission: string; effect: string; scope: PermissionScope | null; expiresAt: Date | null; note: string | null; createdByName: string | null; createdAt: Date; updatedAt: Date }, lang: Lang, now = new Date()) {
     return {
       id: o.id,
       permission: o.permission,
-      label: def?.label ?? o.permission,
-      group: def?.group ?? '',
+      ...permissionText(o.permission, lang),
       effect: o.effect,
       scope: o.scope,
       expiresAt: o.expiresAt,
@@ -95,6 +103,7 @@ export class PermissionOverridesService {
 
   /** Kişinin rol izinleri, istisnaları ve sonuçtaki etkin izinleri. */
   async forMember(access: Access, membershipId: string) {
+    const lang = await requestLanguage();
     return this.db.run(access, async (tx) => {
       const m = await this.target(tx, access, membershipId, false);
       const rows = await tx.memberPermissionOverride.findMany({ where: { membershipId }, orderBy: { createdAt: 'asc' } });
@@ -117,7 +126,7 @@ export class PermissionOverridesService {
         role: { id: m.role.id, name: m.role.name, isOwner: m.role.isOwner },
         rolePermissions: Object.fromEntries(role),
         effectivePermissions: m.role.isOwner ? Object.fromEntries(PERMISSIONS.map((p) => [p.key, 'ACCOUNT'])) : Object.fromEntries(effective),
-        overrides: rows.map((o) => this.view(o, now)),
+        overrides: rows.map((o) => this.view(o, lang, now)),
         canManage,
         sensitivePermissions: SENSITIVE_PERMISSIONS,
       };
@@ -126,6 +135,7 @@ export class PermissionOverridesService {
 
   /** Hesaptaki bütün istisnalar (roller sayfasında işaretlemek için). */
   async listAll(access: Access) {
+    const lang = await requestLanguage();
     return this.db.run(access, async (tx) => {
       const rows = await tx.memberPermissionOverride.findMany({ orderBy: { createdAt: 'asc' } });
       const ids = [...new Set(rows.map((r) => r.membershipId))];
@@ -136,7 +146,7 @@ export class PermissionOverridesService {
       const now = new Date();
       return rows
         .filter((r) => byId.get(r.membershipId)?.status === 'ACTIVE')
-        .map((r) => ({ ...this.view(r, now), membershipId: r.membershipId, roleId: byId.get(r.membershipId)!.roleId, fullName: byId.get(r.membershipId)!.user.fullName }));
+        .map((r) => ({ ...this.view(r, lang, now), membershipId: r.membershipId, roleId: byId.get(r.membershipId)!.roleId, fullName: byId.get(r.membershipId)!.user.fullName }));
     });
   }
 
@@ -147,9 +157,13 @@ export class PermissionOverridesService {
     if (!overridable(permission)) throw new BadRequestException('Yalnız kişinin kendisi için olan izinler istisnayla verilmez ya da alınmaz.');
     const expiresAt = dto.expiresAt ? new Date(dto.expiresAt) : null;
     if (expiresAt && expiresAt.getTime() <= Date.now()) throw new BadRequestException('Bitiş tarihi gelecekte olmalı.');
-    return this.db.run(access, async (tx) => {
+    const lang = await requestLanguage();
+    return runPinTx(this.db, access, async (tx) => {
+      const change = await beginMemberChange(tx, access.accountId, { ids: [membershipId] });
+      await lockRow(tx, 'memberships', membershipId);
       const m = await this.target(tx, access, membershipId, true);
       this.assertTarget(access, m);
+      await assertMayChange(tx, access, membershipId, 'RIGHTS');
       const roleScope = m.role.permissions.find((p) => p.permission === permission)?.scope;
       let scope: PermissionScope | null = null;
       if (dto.effect === 'GRANT') {
@@ -176,21 +190,25 @@ export class PermissionOverridesService {
         create: { accountId: access.accountId, membershipId, permission, ...data },
         update: data,
       });
+      const pinRemoved = (await finishMemberChange(tx, access, change)) > 0;
       await audit(tx, access, {
         action: 'member.permission_override_set',
         entityType: 'MEMBER',
         entityId: membershipId,
-        meta: { name: m.user.fullName, permission, effect: dto.effect, scope, expiresAt, previous: prev ? { effect: prev.effect, scope: prev.scope } : null },
+        meta: { name: m.user.fullName, permission, effect: dto.effect, scope, expiresAt, previous: prev ? { effect: prev.effect, scope: prev.scope } : null, ...(pinRemoved ? { pinRemoved } : {}) },
       });
-      return this.view(row);
+      return { ...this.view(row, lang), ...(pinRemoved ? { pinRemoved } : {}) };
     });
   }
 
   async remove(access: Access, membershipId: string, permission: string) {
     this.assertManager(access);
-    return this.db.run(access, async (tx) => {
+    return runPinTx(this.db, access, async (tx) => {
+      const change = await beginMemberChange(tx, access.accountId, { ids: [membershipId] });
+      await lockRow(tx, 'memberships', membershipId);
       const m = await this.target(tx, access, membershipId, true);
       this.assertTarget(access, m);
+      await assertMayChange(tx, access, membershipId, 'RIGHTS');
       const row = await tx.memberPermissionOverride.findUnique({ where: { membershipId_permission: { membershipId, permission } } });
       if (!row) throw new NotFoundException('İstisna bulunamadı.');
       // Kaldırmak da yetki değiştirir: kişinin kazanacağı rol iznini veremeyen, kaldıramaz.
@@ -202,13 +220,14 @@ export class PermissionOverridesService {
         if (roleScope && !access.canGrant([{ permission, scope: roleScope }])) throw new ForbiddenException('Bu istisnayı kaldırma yetkiniz yok.');
       }
       await tx.memberPermissionOverride.delete({ where: { id: row.id } });
+      const pinRemoved = (await finishMemberChange(tx, access, change)) > 0;
       await audit(tx, access, {
         action: 'member.permission_override_removed',
         entityType: 'MEMBER',
         entityId: membershipId,
-        meta: { name: m.user.fullName, permission, effect: row.effect, scope: row.scope },
+        meta: { name: m.user.fullName, permission, effect: row.effect, scope: row.scope, ...(pinRemoved ? { pinRemoved } : {}) },
       });
-      return { removed: true };
+      return { removed: true, ...(pinRemoved ? { pinRemoved } : {}) };
     });
   }
 

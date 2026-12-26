@@ -40,7 +40,7 @@ Ayarlar > Veri API'si, anahtar oluşturma. **Yetenek bayrağı:** `GET /api-acce
 
 **Yalnız gönderilen alan değişir.** `code`, `barcode`, `description` ve `prompt` için `null` ya da `""` "kaldır" demektir; öteki alanlarda `null` göndermemekle aynıdır (şube fiyatı ve `maxSelect` hariç, aşağıda).
 
-**Tekrar.** Aynı içerik yeniden gelirse hiçbir şey değişmez, satır `unchanged` sayılır. Yanıt ulaşmadıysa aynı `Idempotency-Key` başlığıyla (1-200 karakter, boşluksuz) yeniden gönderin: istek ikinci kez uygulanmaz, ilk yanıt `replayed: true` ile döner. Böylece aradaki bir fiyat değişikliği eski istekle geri alınmaz. Değer anahtara özeldir ve 30 gün tutulur; aynı değer başka içerikle gelirse `409 IDEMPOTENCY_CONFLICT`.
+**Tekrar.** Aynı içerik yeniden gelirse hiçbir şey değişmez, satır `unchanged` sayılır. Yanıt ulaşmadıysa aynı `Idempotency-Key` başlığıyla (1-200 karakter, boşluksuz) yeniden gönderin: istek ikinci kez uygulanmaz, ilk yanıt `replayed: true` ile döner. Böylece aradaki bir fiyat değişikliği eski istekle geri alınmaz. Değer anahtara özeldir (yenilenen anahtar eskisinin değerlerini tanır) ve 30 gün tutulur; aynı değer başka içerikle gelirse `409 IDEMPOTENCY_CONFLICT`.
 
 **Deneme.** `?dryRun=1` her şeyi denetler, hiçbir şey yazmaz; yanıtta `dryRun: true` olur.
 

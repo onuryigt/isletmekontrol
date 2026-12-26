@@ -54,7 +54,7 @@ import {
 } from './purchasing';
 import { mailStatus } from './order-mail';
 import { orderLineUnits, refusedOnly } from './order-line-links';
-import { enterUnbackedReceipts, freeInvoiceStock, removeRefused, restoreRefused, settleRefused } from './unbacked-receipts';
+import { enterUnbackedReceipts, freeInvoiceStock, removeRefused, restoreRefused, settleRefused, lockSettled } from './unbacked-receipts';
 import { loadPriceBook, priceIn } from './supplier-prices';
 import { tmsg } from '../i18n/msg';
 import { trContains } from '../db/tr-search';
@@ -1021,8 +1021,11 @@ export class PurchasingService {
       if (order.matches.length) throw new ConflictException('Sipariş faturayla eşlenmiş; önce eşlemeyi kaldırın.');
       if (order.invoiceLinks.length) throw new ConflictException('Siparişin satırları faturaya bağlı; önce bağları kaldırın.');
       const name = await actorName(tx, access);
-      for (const entryId of [...(r.stockEntryId ? [r.stockEntryId] : []), ...r.lateEntryIds]) {
-        await lockRows(tx, 'stock_entries', [entryId]);
+      const entryIds = [...(r.stockEntryId ? [r.stockEntryId] : []), ...r.lateEntryIds];
+      // Giriş iptali ve geri çevrilenin dönüşü ayrı yazılır; ürünler baştan birlikte kilitlenmezse ters sıralı iki istek birbirini bekler.
+      await lockRows(tx, 'stock_entries', entryIds);
+      await lockProducts(tx, r.lines.map((l) => l.productId));
+      for (const entryId of entryIds) {
         const entry = await tx.stockEntry.findUnique({ where: { id: entryId }, select: { status: true } });
         if (entry?.status === 'ACTIVE') await this.entries.cancelIn(tx, { accountId: access.accountId, userId: access.userId, name }, entryId, `Sipariş ${orderNo(order.number)} teslimi geri alındı: ${dto.reason.trim()}`, access);
       }
@@ -1108,6 +1111,8 @@ export class PurchasingService {
     return this.db.run(access, async (tx) => {
       // Fatura siparişten önce kilitlenir (fatura onayı da bu sırayı izler).
       await lockRows(tx, 'ledger_invoices', [dto.invoiceId]);
+      const guard = await tx.purchaseInvoiceStockGuard.findUnique({ where: { invoiceId: dto.invoiceId }, select: { orderId: true } });
+      await lockRows(tx, 'purchase_orders', guard ? [id, guard.orderId] : [id]);
       const { order } = await this.loadOrder(tx, access, id, ['STOCK_MANAGE'], true);
       if (['DRAFT', 'CANCELLED'].includes(order.status)) throw new ConflictException('Taslak ya da iptal edilmiş sipariş faturayla eşlenemez.');
       const inv = await tx.ledgerInvoice.findUnique({ where: { id: dto.invoiceId }, select: { id: true, businessId: true, kind: true, partyType: true, partyId: true, isReturn: true, status: true, documentNo: true, deletedAt: true } });
@@ -1141,8 +1146,9 @@ export class PurchasingService {
         },
       });
       // Eşleme yeniden kurulunca önceki kaldırmanın stok koruması gereksizdir (eşleme kendisi korur).
-      const guard = await tx.purchaseInvoiceStockGuard.findUnique({ where: { invoiceId: inv.id }, select: { orderId: true } });
       await tx.purchaseInvoiceStockGuard.deleteMany({ where: { invoiceId: inv.id } });
+      // İki siparişin ve faturanın girişinin ürünleri baştan birlikte kilitlenir.
+      await lockSettled(tx, guard ? [id, guard.orderId] : [id], inv.id);
       // Koruma başka bir siparişindi: o siparişin teslimini artık bu fatura karşılamaz.
       if (guard && guard.orderId !== id) await enterUnbackedReceipts(tx, this.entries, { accountId: access.accountId, userId: access.userId, name }, [guard.orderId], `${inv.documentNo} faturası ${orderNo(order.number)} siparişine eşlendi`);
       // Mal teslimle stoğa girdiyse, faturanın kendi stok girişi mükerrerdir.
