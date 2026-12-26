@@ -1,0 +1,26 @@
+// Sunucu sözlüğü: dis-siparis (fr). Anahtar Türkçe metindir; bkz. src/i18n/dictionary.ts.
+const sozluk: Record<string, string> = {
+  "Sipariş, müşteri ve adisyon izinleri yalnız \"okuma ve yazma\" anahtarına verilir.": "Les droits sur les commandes, les clients et les additions sont réservés aux clés « lecture et écriture ».",
+  "Dış program sipariş, adisyon ya da müşteri yazdı": "Un programme externe a enregistré une commande, une addition ou un client",
+  "Tekrar kimliği gönderilmedi": "Clé de répétition absente",
+  "Tekrar kimliği başka istekte kullanılmış": "Clé de répétition utilisée par une autre requête",
+  "Dışarıdan fiyat gönderildi": "Un prix a été envoyé de l'extérieur",
+  "Bu işlem kasadaki cihazdan yapılmalı.": "Cette opération doit être faite sur l'appareil de la caisse.",
+  "Adisyon şu anda kasada düzenleniyor; biraz sonra yeniden deneyin.": "L'addition est en cours de modification à la caisse ; réessayez dans un instant.",
+  "Fiyat, vergi ve indirim gönderilemez; sunucudaki değerler geçerlidir ({alan}).": "Les prix, taxes et remises ne peuvent pas être envoyés ; les valeurs du serveur s'appliquent ({alan}).",
+  "Bu numarayla kayıtlı müşteri yok.": "Aucun client n'est enregistré avec ce numéro.",
+  "Müşteri uçları için istek sınırı doldu. {saniye} saniye sonra yeniden deneyin.": "La limite de requêtes pour les clients est atteinte. Réessayez dans {saniye} secondes.",
+  "Sipariş açılamadı.": "La commande n'a pas pu être créée.",
+  "Tutar sunucudakiyle aynı değil; güncel tutarla yeniden gönderin.": "Le montant diffère de celui du serveur ; renvoyez-le avec le montant à jour.",
+  "Adisyonun notu dolu; yeni not eklenemedi.": "La note de l'addition est pleine ; la nouvelle note n'a pas été ajoutée.",
+  "Şubede yazarkasa bağlı; adisyon kasadan kapatılmalı.": "Une caisse fiscale est connectée dans cette succursale ; clôturez l'addition à la caisse.",
+  "Bu ödeme yöntemi dışarıdan kullanılamaz.": "Ce moyen de paiement ne peut pas être utilisé de l'extérieur.",
+  "Alınan tutar yalnız nakitte gönderilir.": "Le montant reçu n'est envoyé que pour les espèces.",
+  "Adisyonda sonucu beklenen ödeme var.": "L'addition comporte un paiement en attente de résultat.",
+  "Alınan nakit kalan tutardan az.": "Les espèces reçues sont inférieures au montant restant.",
+  "Bu adisyon kapanmış.": "Cette addition est clôturée.",
+  "Bu adisyon paket siparişidir; paket panosundan yönetilir.": "Cette addition est une commande à livrer ; gérez-la depuis le tableau des livraisons.",
+  "Idempotency-Key başlığı zorunlu; her yeni işlem için yeni değer gönderin.": "L'en-tête Idempotency-Key est obligatoire ; envoyez une nouvelle valeur pour chaque opération.",
+  "Bu Idempotency-Key daha önce kullanıldı ve yanıtı artık saklanmıyor; yeni istek için yeni değer gönderin.": "Cet Idempotency-Key a déjà été utilisé et sa réponse n'est plus conservée ; envoyez une nouvelle valeur pour une nouvelle requête.",
+};
+export default sozluk;

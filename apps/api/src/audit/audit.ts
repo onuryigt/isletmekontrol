@@ -502,6 +502,7 @@ export const AUDIT_ACTIONS = {
   'api.key_restored': "Veri API'si anahtarı arşivden çıkarıldı",
   'api.write': 'Dış bağlantı (API) kayıt yazdı',
   'api.catalog_written': 'Dış program ürün, seçenek ya da fiyat yazdı',
+  'api.order_written': 'Dış program sipariş, adisyon ya da müşteri yazdı',
   'ack_document.created': 'Onaya sunulacak belge oluşturuldu',
   'ack_document.updated': 'Belgenin ayarları ya da hedef kitlesi değişti',
   'ack_document.published': 'Belge yayınlandı',

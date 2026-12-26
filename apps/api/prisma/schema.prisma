@@ -7089,7 +7089,7 @@ model ApiKey {
   createdByName String?     @map("created_by_name")
   /// Günlük (İstanbul günü) kabul edilen istek tavanı; aşılınca 429. Boş: tavan yok.
   dailyLimit    Int?        @map("daily_limit")
-  /// Verilen veri grupları (SALES, STAFF, STOCK, CATALOG, CATALOG_WRITE). Boş dizi: ayrım gelmeden önceki anahtar; katalog grupları dışında sınır yok.
+  /// Verilen veri grupları (SALES, STAFF, STOCK, CATALOG, CATALOG_WRITE, CUSTOMERS_WRITE, ORDERS_WRITE, TICKETS_WRITE, TICKETS_PAY). Boş dizi: ayrım gelmeden önceki anahtar; yalnız ilk üçünü kapsar.
   dataGroups    String[]    @default([]) @map("data_groups")
   /// Bu anahtar yenilemeyle açıldıysa yerine geçtiği anahtar; eskisi `expiresAt` anında kapanır.
   rotatedFromId String?     @map("rotated_from_id") @db.Uuid

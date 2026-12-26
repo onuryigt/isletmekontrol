@@ -1,0 +1,91 @@
+import { Body, Controller, Get, Header, Headers, HttpCode, Param, ParseUUIDPipe, Post, Query, Req, UseGuards, UseInterceptors } from '@nestjs/common';
+import type { Request } from 'express';
+
+import { Public } from '../common/decorators';
+import { ApiData, ApiKeyContext, ApiKeyGuard, ApiReasonInterceptor } from './api-key.guard';
+import { BranchBodyDto } from './order-write.dto';
+import { OrderWriteService } from './order-write.service';
+
+type ApiRequest = Request & { apiKey: ApiKeyContext };
+
+/** Dış programdan müşteri, paket siparişi ve adisyon (docs/sozlesme/dis-siparis.md). */
+@Controller('v1')
+@Public()
+@UseGuards(ApiKeyGuard)
+@UseInterceptors(ApiReasonInterceptor)
+export class OrderWriteController {
+  constructor(private readonly orders: OrderWriteService) {}
+
+  @Post('customers')
+  @ApiData('CUSTOMERS_WRITE')
+  @HttpCode(200)
+  customer(@Req() req: ApiRequest, @Body() body: unknown, @Headers('idempotency-key') requestId?: string) {
+    return this.orders.customer(req.apiKey, body, requestId);
+  }
+
+  /** Numara gövdede gelir: adres ve istek kaydına düşmez. */
+  @Post('customers/find')
+  @ApiData('CUSTOMERS_WRITE')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  findCustomer(@Req() req: ApiRequest, @Body() body: unknown) {
+    return this.orders.findCustomer(req.apiKey, body);
+  }
+
+  @Post('orders')
+  @ApiData('ORDERS_WRITE')
+  @HttpCode(200)
+  order(@Req() req: ApiRequest, @Body() body: unknown, @Headers('idempotency-key') requestId?: string) {
+    return this.orders.order(req.apiKey, body, requestId);
+  }
+
+  @Get('tickets/options')
+  @ApiData('TICKETS_WRITE')
+  @Header('Cache-Control', 'no-store')
+  options(@Req() req: ApiRequest, @Query() q: BranchBodyDto) {
+    return this.orders.options(req.apiKey, q.branchId);
+  }
+
+  @Get('tickets')
+  @ApiData('TICKETS_WRITE')
+  @Header('Cache-Control', 'no-store')
+  openTickets(@Req() req: ApiRequest, @Query() q: BranchBodyDto) {
+    return this.orders.openTickets(req.apiKey, q.branchId);
+  }
+
+  @Get('tickets/:id')
+  @ApiData('TICKETS_WRITE')
+  @Header('Cache-Control', 'no-store')
+  ticket(@Req() req: ApiRequest, @Param('id', ParseUUIDPipe) id: string) {
+    return this.orders.ticket(req.apiKey, id);
+  }
+
+  @Post('tickets')
+  @ApiData('TICKETS_WRITE')
+  @HttpCode(200)
+  open(@Req() req: ApiRequest, @Body() body: unknown, @Headers('idempotency-key') requestId?: string) {
+    return this.orders.open(req.apiKey, body, requestId);
+  }
+
+  @Post('tickets/:id/items')
+  @ApiData('TICKETS_WRITE')
+  @HttpCode(200)
+  addItems(@Req() req: ApiRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown, @Headers('idempotency-key') requestId?: string) {
+    return this.orders.addItems(req.apiKey, id, body, requestId);
+  }
+
+  @Post('tickets/:id/note')
+  @ApiData('TICKETS_WRITE')
+  @HttpCode(200)
+  note(@Req() req: ApiRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown, @Headers('idempotency-key') requestId?: string) {
+    return this.orders.note(req.apiKey, id, body, requestId);
+  }
+
+  /** Kalanı alır ve adisyonu kapatır; ayrı izindir. */
+  @Post('tickets/:id/close')
+  @ApiData('TICKETS_PAY')
+  @HttpCode(200)
+  close(@Req() req: ApiRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown, @Headers('idempotency-key') requestId?: string) {
+    return this.orders.close(req.apiKey, id, body, requestId);
+  }
+}

@@ -58,7 +58,7 @@ const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
 
 type Branch = { id: string; name: string; businessId: string; timezone: string | null; business: { name: string; timezone: string; currency: string } };
 
-function ctxOf(accountId: string, b: Branch, staffName: string, access: Access, who: { membershipId?: string | null; userId?: string | null } = {}): StaffCtx {
+export function ctxOf(accountId: string, b: Branch, staffName: string, access: Access, who: { membershipId?: string | null; userId?: string | null } = {}): StaffCtx {
   const absent = null as unknown as string;
   currentRequestMeta().branchId = b.id;
   return {
@@ -70,7 +70,7 @@ function ctxOf(accountId: string, b: Branch, staffName: string, access: Access, 
 }
 
 /** Üyenin uygulamada yaptığı tahsilatı adisyona yazan dar yetkili aktör (yalnız ödeme alma). */
-function appAccess(accountId: string, permissions: string[]) {
+export function appAccess(accountId: string, permissions: string[]) {
   const absent = null as unknown as string;
   return new Access({
     accountId, userId: absent, membershipId: absent, roleId: absent, isOwner: false,
@@ -78,7 +78,7 @@ function appAccess(accountId: string, permissions: string[]) {
   });
 }
 
-const branchSelect = { id: true, name: true, businessId: true, timezone: true, business: { select: { name: true, timezone: true, currency: true } } } as const;
+export const branchSelect = { id: true, name: true, businessId: true, timezone: true, business: { select: { name: true, timezone: true, currency: true } } } as const;
 
 @Injectable()
 export class MobilePosService {

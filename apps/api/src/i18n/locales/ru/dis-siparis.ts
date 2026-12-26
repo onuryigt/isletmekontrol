@@ -1,0 +1,26 @@
+// Sunucu sözlüğü: dis-siparis (ru). Anahtar Türkçe metindir; bkz. src/i18n/dictionary.ts.
+const sozluk: Record<string, string> = {
+  "Sipariş, müşteri ve adisyon izinleri yalnız \"okuma ve yazma\" anahtarına verilir.": "Права на заказы, клиентов и счета выдаются только ключу «чтение и запись».",
+  "Dış program sipariş, adisyon ya da müşteri yazdı": "Внешняя программа записала заказ, счёт или клиента",
+  "Tekrar kimliği gönderilmedi": "Не передан ключ повтора",
+  "Tekrar kimliği başka istekte kullanılmış": "Ключ повтора использован в другом запросе",
+  "Dışarıdan fiyat gönderildi": "Цена передана извне",
+  "Bu işlem kasadaki cihazdan yapılmalı.": "Эту операцию нужно выполнить на устройстве кассы.",
+  "Adisyon şu anda kasada düzenleniyor; biraz sonra yeniden deneyin.": "Счёт сейчас редактируется на кассе; повторите чуть позже.",
+  "Fiyat, vergi ve indirim gönderilemez; sunucudaki değerler geçerlidir ({alan}).": "Цены, налоги и скидки передавать нельзя; действуют значения сервера ({alan}).",
+  "Bu numarayla kayıtlı müşteri yok.": "Клиента с этим номером нет.",
+  "Müşteri uçları için istek sınırı doldu. {saniye} saniye sonra yeniden deneyin.": "Достигнут лимит запросов по клиентам. Повторите через {saniye} с.",
+  "Sipariş açılamadı.": "Не удалось создать заказ.",
+  "Tutar sunucudakiyle aynı değil; güncel tutarla yeniden gönderin.": "Сумма не совпадает с суммой на сервере; отправьте снова с актуальной суммой.",
+  "Adisyonun notu dolu; yeni not eklenemedi.": "Примечание счёта заполнено; новое не добавлено.",
+  "Şubede yazarkasa bağlı; adisyon kasadan kapatılmalı.": "К филиалу подключён фискальный аппарат; закройте счёт на кассе.",
+  "Bu ödeme yöntemi dışarıdan kullanılamaz.": "Этот способ оплаты нельзя использовать извне.",
+  "Alınan tutar yalnız nakitte gönderilir.": "Полученная сумма передаётся только при оплате наличными.",
+  "Adisyonda sonucu beklenen ödeme var.": "По счёту есть платёж, результат которого ожидается.",
+  "Alınan nakit kalan tutardan az.": "Полученных наличных меньше остатка.",
+  "Bu adisyon kapanmış.": "Этот счёт закрыт.",
+  "Bu adisyon paket siparişidir; paket panosundan yönetilir.": "Это заказ на доставку; им управляют на панели доставки.",
+  "Idempotency-Key başlığı zorunlu; her yeni işlem için yeni değer gönderin.": "Заголовок Idempotency-Key обязателен; для каждой операции передавайте новое значение.",
+  "Bu Idempotency-Key daha önce kullanıldı ve yanıtı artık saklanmıyor; yeni istek için yeni değer gönderin.": "Этот Idempotency-Key уже использован, ответ больше не хранится; для нового запроса передайте новое значение.",
+};
+export default sozluk;

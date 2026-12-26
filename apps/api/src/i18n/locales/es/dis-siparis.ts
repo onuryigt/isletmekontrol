@@ -1,0 +1,26 @@
+// Sunucu sözlüğü: dis-siparis (es). Anahtar Türkçe metindir; bkz. src/i18n/dictionary.ts.
+const sozluk: Record<string, string> = {
+  "Sipariş, müşteri ve adisyon izinleri yalnız \"okuma ve yazma\" anahtarına verilir.": "Los permisos de pedidos, clientes y cuentas solo se dan a una clave de \"lectura y escritura\".",
+  "Dış program sipariş, adisyon ya da müşteri yazdı": "Un programa externo registró un pedido, una cuenta o un cliente",
+  "Tekrar kimliği gönderilmedi": "Falta la clave de repetición",
+  "Tekrar kimliği başka istekte kullanılmış": "Clave de repetición usada en otra solicitud",
+  "Dışarıdan fiyat gönderildi": "Se envió un precio desde fuera",
+  "Bu işlem kasadaki cihazdan yapılmalı.": "Esta operación debe hacerse en el dispositivo de la caja.",
+  "Adisyon şu anda kasada düzenleniyor; biraz sonra yeniden deneyin.": "La cuenta se está editando en la caja; inténtelo de nuevo en unos momentos.",
+  "Fiyat, vergi ve indirim gönderilemez; sunucudaki değerler geçerlidir ({alan}).": "No se pueden enviar precios, impuestos ni descuentos; valen los del servidor ({alan}).",
+  "Bu numarayla kayıtlı müşteri yok.": "No hay ningún cliente registrado con este número.",
+  "Müşteri uçları için istek sınırı doldu. {saniye} saniye sonra yeniden deneyin.": "Se alcanzó el límite de solicitudes de clientes. Inténtelo de nuevo en {saniye} segundos.",
+  "Sipariş açılamadı.": "No se pudo crear el pedido.",
+  "Tutar sunucudakiyle aynı değil; güncel tutarla yeniden gönderin.": "El importe no coincide con el del servidor; envíelo de nuevo con el importe actual.",
+  "Adisyonun notu dolu; yeni not eklenemedi.": "La nota de la cuenta está llena; no se añadió la nueva.",
+  "Şubede yazarkasa bağlı; adisyon kasadan kapatılmalı.": "Esta sucursal tiene una caja fiscal conectada; cierre la cuenta en la caja.",
+  "Bu ödeme yöntemi dışarıdan kullanılamaz.": "Este método de pago no se puede usar desde fuera.",
+  "Alınan tutar yalnız nakitte gönderilir.": "El importe recibido solo se envía en efectivo.",
+  "Adisyonda sonucu beklenen ödeme var.": "La cuenta tiene un pago pendiente de resultado.",
+  "Alınan nakit kalan tutardan az.": "El efectivo recibido es menor que el importe pendiente.",
+  "Bu adisyon kapanmış.": "Esta cuenta está cerrada.",
+  "Bu adisyon paket siparişidir; paket panosundan yönetilir.": "Esta cuenta es un pedido a domicilio; se gestiona en el panel de reparto.",
+  "Idempotency-Key başlığı zorunlu; her yeni işlem için yeni değer gönderin.": "La cabecera Idempotency-Key es obligatoria; envíe un valor nuevo para cada operación.",
+  "Bu Idempotency-Key daha önce kullanıldı ve yanıtı artık saklanmıyor; yeni istek için yeni değer gönderin.": "Este Idempotency-Key ya se usó y su respuesta ya no se guarda; envíe un valor nuevo para una solicitud nueva.",
+};
+export default sozluk;

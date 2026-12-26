@@ -1,0 +1,26 @@
+// Sunucu sözlüğü: dis-siparis (ar). Anahtar Türkçe metindir; bkz. src/i18n/dictionary.ts.
+const sozluk: Record<string, string> = {
+  "Sipariş, müşteri ve adisyon izinleri yalnız \"okuma ve yazma\" anahtarına verilir.": "أذونات الطلبات والعملاء والفواتير تُمنح فقط لمفتاح \"القراءة والكتابة\".",
+  "Dış program sipariş, adisyon ya da müşteri yazdı": "سجّل برنامج خارجي طلبًا أو فاتورة أو عميلًا",
+  "Tekrar kimliği gönderilmedi": "لم يُرسل مفتاح التكرار",
+  "Tekrar kimliği başka istekte kullanılmış": "استُخدم مفتاح التكرار في طلب آخر",
+  "Dışarıdan fiyat gönderildi": "أُرسل سعر من الخارج",
+  "Bu işlem kasadaki cihazdan yapılmalı.": "يجب إجراء هذه العملية من الجهاز الموجود عند الصندوق.",
+  "Adisyon şu anda kasada düzenleniyor; biraz sonra yeniden deneyin.": "تُعدَّل الفاتورة حاليًا على الصندوق؛ أعد المحاولة بعد قليل.",
+  "Fiyat, vergi ve indirim gönderilemez; sunucudaki değerler geçerlidir ({alan}).": "لا يمكن إرسال الأسعار أو الضرائب أو الخصومات؛ تُعتمد قيم الخادم ({alan}).",
+  "Bu numarayla kayıtlı müşteri yok.": "لا يوجد عميل مسجل بهذا الرقم.",
+  "Müşteri uçları için istek sınırı doldu. {saniye} saniye sonra yeniden deneyin.": "بلغت طلبات العملاء الحد المسموح. أعد المحاولة بعد {saniye} ثانية.",
+  "Sipariş açılamadı.": "تعذر إنشاء الطلب.",
+  "Tutar sunucudakiyle aynı değil; güncel tutarla yeniden gönderin.": "المبلغ لا يطابق المبلغ على الخادم؛ أعد الإرسال بالمبلغ الحالي.",
+  "Adisyonun notu dolu; yeni not eklenemedi.": "ملاحظة الفاتورة ممتلئة؛ لم تُضف الملاحظة الجديدة.",
+  "Şubede yazarkasa bağlı; adisyon kasadan kapatılmalı.": "يوجد جهاز ضريبي متصل في هذا الفرع؛ يجب إغلاق الفاتورة من الصندوق.",
+  "Bu ödeme yöntemi dışarıdan kullanılamaz.": "لا يمكن استخدام طريقة الدفع هذه من الخارج.",
+  "Alınan tutar yalnız nakitte gönderilir.": "يُرسل المبلغ المستلم في الدفع النقدي فقط.",
+  "Adisyonda sonucu beklenen ödeme var.": "توجد في الفاتورة دفعة بانتظار النتيجة.",
+  "Alınan nakit kalan tutardan az.": "النقد المستلم أقل من المبلغ المتبقي.",
+  "Bu adisyon kapanmış.": "هذه الفاتورة مغلقة.",
+  "Bu adisyon paket siparişidir; paket panosundan yönetilir.": "هذه الفاتورة طلب توصيل؛ تُدار من لوحة التوصيل.",
+  "Idempotency-Key başlığı zorunlu; her yeni işlem için yeni değer gönderin.": "ترويسة Idempotency-Key إلزامية؛ أرسل قيمة جديدة لكل عملية جديدة.",
+  "Bu Idempotency-Key daha önce kullanıldı ve yanıtı artık saklanmıyor; yeni istek için yeni değer gönderin.": "استُخدم Idempotency-Key هذا من قبل ولم يعد رده محفوظًا؛ أرسل قيمة جديدة لطلب جديد.",
+};
+export default sozluk;

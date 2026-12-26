@@ -1,0 +1,26 @@
+// Sunucu sözlüğü: dis-siparis (en). Anahtar Türkçe metindir; bkz. src/i18n/dictionary.ts.
+const sozluk: Record<string, string> = {
+  "Sipariş, müşteri ve adisyon izinleri yalnız \"okuma ve yazma\" anahtarına verilir.": "Order, customer and check permissions can only be given to a \"read and write\" key.",
+  "Dış program sipariş, adisyon ya da müşteri yazdı": "An external program wrote an order, check or customer",
+  "Tekrar kimliği gönderilmedi": "Idempotency key missing",
+  "Tekrar kimliği başka istekte kullanılmış": "Idempotency key used by another request",
+  "Dışarıdan fiyat gönderildi": "A price was sent from outside",
+  "Bu işlem kasadaki cihazdan yapılmalı.": "This must be done on the device at the register.",
+  "Adisyon şu anda kasada düzenleniyor; biraz sonra yeniden deneyin.": "The check is being edited at the register; try again shortly.",
+  "Fiyat, vergi ve indirim gönderilemez; sunucudaki değerler geçerlidir ({alan}).": "Prices, taxes and discounts cannot be sent; the server's values apply ({alan}).",
+  "Bu numarayla kayıtlı müşteri yok.": "No customer is registered with this number.",
+  "Müşteri uçları için istek sınırı doldu. {saniye} saniye sonra yeniden deneyin.": "The request limit for customer endpoints is reached. Try again in {saniye} seconds.",
+  "Sipariş açılamadı.": "The order could not be created.",
+  "Tutar sunucudakiyle aynı değil; güncel tutarla yeniden gönderin.": "The amount differs from the server's; send it again with the current amount.",
+  "Adisyonun notu dolu; yeni not eklenemedi.": "The check's note is full; the new note was not added.",
+  "Şubede yazarkasa bağlı; adisyon kasadan kapatılmalı.": "A fiscal device is connected at this branch; close the check at the register.",
+  "Bu ödeme yöntemi dışarıdan kullanılamaz.": "This payment method cannot be used from outside.",
+  "Alınan tutar yalnız nakitte gönderilir.": "The amount received is sent only for cash.",
+  "Adisyonda sonucu beklenen ödeme var.": "The check has a payment whose result is pending.",
+  "Alınan nakit kalan tutardan az.": "The cash received is less than the remaining amount.",
+  "Bu adisyon kapanmış.": "This check is closed.",
+  "Bu adisyon paket siparişidir; paket panosundan yönetilir.": "This check is a delivery order; manage it from the delivery board.",
+  "Idempotency-Key başlığı zorunlu; her yeni işlem için yeni değer gönderin.": "The Idempotency-Key header is required; send a new value for each new operation.",
+  "Bu Idempotency-Key daha önce kullanıldı ve yanıtı artık saklanmıyor; yeni istek için yeni değer gönderin.": "This Idempotency-Key was used before and its response is no longer stored; send a new value for a new request.",
+};
+export default sozluk;
