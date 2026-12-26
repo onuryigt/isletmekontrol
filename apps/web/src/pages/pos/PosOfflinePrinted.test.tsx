@@ -8,7 +8,7 @@ import userEvent from '@testing-library/user-event';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ac, adet, baglan, ekle, eksi, genisPaket, kasaUygulamasi, kes, korumaSunucusu, type KorumaSunucusu, kuyruk, mutfaga, opsOf, pinSaklanmadi, RET, satirlar, sil, son, urun } from './kesintiKorumaKit';
+import { ac, adet, baglan, ekle, eksi, genisPaket, kasaUygulamasi, kes, korumaSunucusu, type KorumaSunucusu, kuyruk, mutfaga, opsOf, pinSaklanmadi, RET, satirlar, sil, arti, urun } from './kesintiKorumaKit';
 import { HubLink } from './offline/hub/link';
 import { openLineTools } from './ticketPanelTestTools';
 
@@ -101,7 +101,7 @@ describe('kesintide mutfağa basılmış ürün', () => {
 
   it('sonradan artırılıp ikinci fişle basılan adet de düşürülemez', async () => {
     const { srv } = await basilmis();
-    await userEvent.click(within(son('Çay')).getByRole('button', { name: 'Çay adedini artır' }));
+    await arti('Çay');
     await waitFor(() => expect(adet('Çay')).toBe(2));
     await mutfaga();
     await waitFor(async () => expect((await kuyruk(factory)).filter((e) => e.cmd?.type === 'SEND')).toHaveLength(2));

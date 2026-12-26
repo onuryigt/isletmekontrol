@@ -174,15 +174,15 @@ export async function mutfaga() {
 }
 /** Son satır: basılmamış adet ayrı satırda gösterilirse o. */
 export const son = (ad: string) => satirlar(ad).at(-1)!.closest('li')!;
-export const eksi = (ad: string) => userEvent.click(within(son(ad)).getByRole('button', { name: `${ad} adedini azalt` }));
-export const arti = (ad: string) => userEvent.click(within(son(ad)).getByRole('button', { name: `${ad} adedini artır` }));
-export async function sil(ad: string) {
-  const li = son(ad);
-  const arac = within(li).getByRole('button', { name: `${ad} araçları` });
-  await waitFor(() => expect(arac).toBeEnabled()); // yenilemeden sonra kuyruk okunurken kapalı
-  if (arac.getAttribute('aria-expanded') !== 'true') await userEvent.click(arac);
-  await userEvent.click(within(li).getByRole('button', { name: new RegExp(`^${ad} kalemini (sil|iptal et)$`) }));
+async function satirIslemi(ad: string, name: string | RegExp) {
+  const satir = satirlar(ad).at(-1)!;
+  await waitFor(() => expect(satir).toBeEnabled());
+  if (satir.getAttribute('aria-expanded') !== 'true') await userEvent.click(satir);
+  await userEvent.click(await within(son(ad)).findByRole('button', { name }));
 }
+export const eksi = (ad: string) => satirIslemi(ad, `${ad} adedini azalt`);
+export const arti = (ad: string) => satirIslemi(ad, `${ad} adedini artır`);
+export const sil = (ad: string) => satirIslemi(ad, new RegExp(`^${ad} kalemini (sil|iptal et)$`));
 /** Yeni fiş ya da kuyruk kaydı çıkmadığını söylemeden önce ekrana tanınan süre. */
 export const dur = (ms = 400) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
 

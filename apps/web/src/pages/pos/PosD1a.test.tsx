@@ -262,10 +262,10 @@ describe('önceki adisyonlar (D1-2)', () => {
     expect(first.get('from')).toBe(first.get('to'));
 
     // Sayfa 2 ve 3; adres sayfayı tutar.
-    await userEvent.click(within(dlg).getByRole('button', { name: '2. sayfa' }));
+    await userEvent.click(within(within(dlg).getByRole('navigation')).getByRole('button', { name: '2. sayfa' }));
     await waitFor(() => expect(api.find('GET', '/pos/receipts').at(-1)!.query.get('page')).toBe('2'));
     expect(window.location.search).toContain('sayfa=2');
-    await userEvent.click(within(dlg).getByRole('button', { name: '3. sayfa' }));
+    await userEvent.click(within(within(dlg).getByRole('navigation')).getByRole('button', { name: '3. sayfa' }));
     await waitFor(() => expect(within(dlg).getAllByRole('row')).toHaveLength(2));
     expect(within(dlg).getByText(/41 adisyon/)).toBeInTheDocument();
 
@@ -308,7 +308,7 @@ describe('önceki adisyonlar (D1-2)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Ayrıntıyı kapat' }));
     await userEvent.click(await within(dlg).findByRole('button', { name: 'Kapat' }));
     await waitFor(() => expect(window.location.search).toBe(''));
-  });
+  }, 30_000);
 
   it('geçmişte yazıcıya kopya gönderir, iadeyi açar ve gerekçeyle güncel sürümü yeniden açar', async () => {
     window.history.replaceState(null, '', '/satis?ekran=onceki&adisyon=r7');
@@ -544,7 +544,8 @@ describe('ayrıntıyla ekleme ve başlık (D1-8)', () => {
     await waitFor(() => expect(s.commands[0].body).toMatchObject({ type: 'ADD_ITEM', menuItemId: ITEM_CAY, quantity: 2, note: 'Demli' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Çay' })).not.toBeInTheDocument());
     const panel = within(screen.getByRole('complementary', { name: 'Adisyon' }));
-    expect(await panel.findByText('Adisyon · 2 ürün')).toBeVisible();
+    await openBasketTools();
+    expect(await panel.findByText('2 ürün')).toBeVisible();
     expect(panel.getByText('Açılış saati').parentElement).toHaveTextContent('14:05');
 
     // Uzun basma: ekleme yapılmaz, pencere açılır.

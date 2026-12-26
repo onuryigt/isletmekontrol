@@ -30,7 +30,7 @@ import { assistantDestination, PanelMember } from './assistantAccess';
 import { canTakePayment, DEFAULT_SETTINGS, durationText, minutesSince, type TerminalSettings } from '../../lib/posFloor';
 import { errorCode } from '../../lib/posTicketOps';
 import { type LiveHub } from './floorHooks';
-import { LockBanner, TableContext } from './TableContext';
+import { footerButtonSx, LockBanner, TableContext } from './TableContext';
 import { GuestDialog, WaiterDialog } from './TableDialogs';
 import { StockOutDialog } from './StockOutDialog';
 import type { StockOutReason } from '../../lib/stockOutReasons';
@@ -1490,7 +1490,7 @@ export function SaleScreen({
             <Button key={t.id} aria-current={current ? 'page' : undefined} title={label} aria-label={label}
               disabled={ticket.busy || sending} onClick={() => { if (!current) requestLeave(() => void resume(t)); }}
               sx={{ minHeight: 44, flexShrink: 0, px: { xs: 1.25, lg: 2 }, borderRadius: '10px', gap: 1.5, whiteSpace: 'nowrap',
-                border: '1px solid ' + (current ? ds.button : ds.line), boxShadow: current ? 'inset 0 -3px ' + ds.button : 'none',
+                border: '1px solid ' + (current ? ds.surface : ds.line),
                 bgcolor: current ? ds.surface : 'transparent', color: current ? ds.ink : ds.ink2 }}>
               {numbered ? <span>{numbered[1]}<strong>{numbered[2]}</strong></span> : t.tableName || ticketLabel(t)}
               {!phone && <Typography component="span" sx={{ fontSize: 13 }}>{fmtMoney(t.total)}</Typography>}
@@ -1704,8 +1704,6 @@ export function SaleScreen({
         <TicketPanel
           awaitingPrices={!pkg && !!legacy.notice && !lines.length && off.entries.some(e => e.cmd?.type === 'ADD_ITEM')}
           orderType={tableMode ? tr('Masada', 'Dine in') : tr('Hızlı satış', 'Quick sale')}
-          lineImage={settings.showImages === false ? undefined : lineImage}
-          showImages={settings.showImages !== false}
           onSplit={payAllowed ? () => showPayment(true) : undefined}
           timeZone={pkg?.terminal?.timezone}
           pendingLines={pendingLines}
@@ -1742,12 +1740,12 @@ export function SaleScreen({
           onLineActions={opsCtl.available ? lineActions : undefined}
           isDraft={opsCtl.available ? opsCtl.isDraft : undefined}
           onPromotions={opsOn ? opsCtl.openPromotions : undefined}
+          guestAction={tableMode && ticket.server && <Button color="inherit" disabled={readOnly} aria-label={tr('Kişi sayısı', 'Guest count')}
+            onClick={() => { setGuestError(null); setGuestOpen(true); }}
+            sx={{ minHeight: 44, minWidth: 44, px: 0, fontSize: 'inherit', fontWeight: 'inherit' }}>
+            {view?.guestCount || '+'} {tr('kişi', 'guests')}
+          </Button>}
           quickActions={<>
-            {tableMode && ticket.server && <Button color="inherit" disabled={readOnly} aria-label={tr('Kişi sayısı', 'Guest count')}
-              onClick={() => { setGuestError(null); setGuestOpen(true); }}
-              sx={{ bgcolor: ds.surface, minHeight: 44, minWidth: 44, borderRadius: '14px' }}>
-              {view?.guestCount || '+'} {tr('kişi', 'guests')}
-            </Button>}
             {opsOn && (
                 <IconButton aria-label={ticket.server?.ticketNote ? tr('Adisyon notunu düzenle', 'Edit ticket note') : tr('Adisyon notu ekle', 'Add ticket note')} aria-haspopup="dialog"
                   onClick={opsCtl.openTicketNote} disabled={!!opsCtl.blocked || ticket.busy}
@@ -1781,7 +1779,7 @@ export function SaleScreen({
               )}
               {canSendLocal && (
                 <Box sx={{ px: 2, pb: 1 }}>
-                  <Button fullWidth variant="contained" size="large" disabled={ticket.busy || sendingLocal} onClick={() => void sendLocal()}>
+                  <Button fullWidth color="inherit" sx={footerButtonSx(ds, true)} disabled={ticket.busy || sendingLocal} onClick={() => void sendLocal()}>
                     {tr('Mutfağa gönder (kasadan basılır)', 'Send to kitchen (prints at the till)')}
                   </Button>
                 </Box>
@@ -1868,14 +1866,14 @@ export function SaleScreen({
       {phone && <Box ref={saleBar} component="nav" aria-label={tr('El terminali', 'Handheld')} sx={{ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr) auto', gap: 0.5, p: 1, pb: 'max(8px, env(safe-area-inset-bottom))', bgcolor: ds.surface, borderTop: '1px solid ' + ds.line }}>
         {sendHint && <Typography id={sendHintId} variant="body2" sx={{ gridColumn: '1 / -1', color: ds.warn }}>{sendHint}</Typography>}
         <Button color="inherit" sx={{ minHeight: 48, px: 1 }} onClick={backToFloor ?? (() => void showDrawer('OPEN'))} disabled={ticket.busy}>{backToFloor ? tr('Masa', 'Tables') : tr('Açıklar', 'Open')}</Button>
-        <Button sx={{ minHeight: 52, px: 1, gap: 0.5, borderRadius: '10px', flexWrap: 'wrap', fontWeight: 700 }} variant={receipt ? 'outlined' : 'contained'} onClick={() => setReceipt(!receipt)}>
+        <Button sx={{ ...footerButtonSx(ds), minHeight: 52, gap: 0.5, flexWrap: 'wrap', fontSize: 15 }} color="inherit" onClick={() => setReceipt(!receipt)}>
           {receipt ? tr('Ürünler', 'Products') : <>
             <Box component="span" sx={{ overflowWrap: 'anywhere' }}>{tr('Adisyon', 'Ticket')} {lines.length}</Box>
             <span>{fmtMoney(view?.total ?? 0)} →</span>
             {basket.length > 0 && <Box component="span" sx={{ fontSize: 12 }}>{tr('Sepet', 'Basket')} {basket.length} · {fmtMoney(basket.reduce((sum, line) => sum + lineNet(line), 0))}</Box>}
           </>}
         </Button>
-        <Button sx={{ minHeight: 48, px: 1 }} variant={receipt ? 'contained' : 'outlined'} disabled={orderBlocked || (!tableMode && !basket.length) || !lines.length || readOnly} aria-describedby={sendHint ? sendHintId : undefined} onClick={() => void sendOrder()}>{tr('Gönder', 'Send')}</Button>
+        <Button sx={{ ...footerButtonSx(ds, !receipt), minHeight: 52, fontSize: 15 }} color="inherit" disabled={orderBlocked || (!tableMode && !basket.length) || !lines.length || readOnly} aria-describedby={sendHint ? sendHintId : undefined} onClick={() => void sendOrder()}>{tr('Gönder', 'Send')}</Button>
       </Box>}
 
       {choice &&

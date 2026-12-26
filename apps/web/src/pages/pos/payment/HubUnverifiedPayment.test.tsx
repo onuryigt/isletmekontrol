@@ -194,7 +194,8 @@ it('menüler tamken seçimi düzenlenmiş ürünlü hesapta müşteri nakdi ikiy
   fireEvent.click(k.q.getByRole('button', { name: /^Çay, ₺/ }));
   await pencere(null);
   await waitFor(() => expect(k.q.getByLabelText('Toplam')).toHaveTextContent('₺75,00'), UZUN);
-  if (!k.q.queryByRole('button', { name: /seçimlerini düzenle$/ })) fireEvent.click(k.q.getByRole('button', { name: /^Çay.* araçları$/ }));
+  const caySatiri = await k.q.findByRole('button', { name: /^Çay \(Küçük\), 1 adet,/ }, UZUN);
+  if (caySatiri.getAttribute('aria-expanded') !== 'true') fireEvent.click(caySatiri);
   fireEvent.click(await k.q.findByRole('button', { name: /seçimlerini düzenle$/ }, UZUN));
   await pencere('Büyük');
   await waitFor(() => expect(k.q.getByLabelText('Toplam')).toHaveTextContent('₺80,00'), UZUN);
