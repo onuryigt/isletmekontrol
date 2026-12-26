@@ -38,6 +38,7 @@ export type ConflictOption =
 
 /** Eski sürümde saklanmış seçimleri de geçersiz kıl. Yalnızca mevcut kaydı oku. */
 export function paymentReview(code?: string): string | undefined {
+  if (code === 'POS_PAYMENT_UNVERIFIED') return 'Ödeme sonucu belirsiz. Tekrar para almayın veya iade yapmayın.';
   if (code === 'POS_OP_APPLIED') return 'Bu ödeme adisyona işlenmiş. Tekrar ödeme almayın veya iade yapmayın.';
   if (code === 'POS_PAYMENT_HELD_RESOLVED') return 'Kasa farkı için daha önce karar verilmiş. Tekrar ödeme almayın veya iade yapmayın.';
 }

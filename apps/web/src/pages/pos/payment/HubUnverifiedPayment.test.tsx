@@ -334,14 +334,16 @@ describe('internet varken açılmış hesap', () => {
     expect(await odemeler(s.ana, id)).toEqual([]);
   });
 
-  it('ana kasanın hiç açmadığı hesapta üçüncü kasa ₺35,00 aldıktan sonra eski ₺75,00 alınmaz', async () => {
+  it.each([[0, false], [100, false], [1_000, false], [0, true]] as const)('%i ms sonra ana kasanın hiç açmadığı hesapta üçüncü kasa ₺35,00 aldıktan sonra eski ₺75,00 alınmaz (istek kayıp %s)', async (gecikme, kayip) => {
     s = await sahne({ ikinci: true });
     const id = await buluttaAc({}, false);
     await kes(s);
-    await bekle(1_000);
+    if (gecikme) await bekle(gecikme);
     expect(y(await ayir(s, id, UCUNCU, 3500, 7500))).toBe('accepted');
     expect(y(await kesinKayit(s, id, UCUNCU, 3500, 7500))).toBe('accepted');
+    if (kayip) s.kabuk.istekKayip = cmd => cmd.reserve === true;
     await dene(s.ikinci!, id);
+    expect(await kendi(s.ikinci!, id)).toEqual([]);
     await bekle(1_000);
     expect(ozet(await odemeler(s.ana, id))).toEqual([[UCUNCU, 3500]]);
   });

@@ -416,8 +416,11 @@ export function useTicket(
       // İnternet açıkken de hizmet yanıt vermeyebilir. Kuyruktaki nakit
       // ödemede ana kasanın bildiği bakiyeyi atlama.
       const verifyAfterReload = rt.hub.needsPaymentCheck;
-      const strictClient = !rt.offline && rt.hub.role === 'client';
-      const waitForHub = () => new ApiError(409, 'Kasa yeniden açıldı. Ana kasada kalan tutarı doğrulamadan para almayın. Bağlantıyı kontrol edin.', 'POS_HUB_PAY_HELD');
+      // Daha önce açılmış bir hesap başka kasada ödenmiş olabilir. Bağlantı
+      // geçişinde yol henüz seçilmemişse veya yanıt kayıpsa eski bakiyeyi alma.
+      const localOpen = rt.outbox.forTicket(tid).some(e => e.kind === 'OPEN' && !e.relayed && e.terminalId === draft.terminalId);
+      const strictClient = rt.hub.role === 'client' && (!rt.offline || (!cmd.matchLater && !localOpen));
+      const waitForHub = () => new ApiError(409, (verifyAfterReload ? 'Kasa yeniden açıldı. ' : '') + 'Ana kasada kalan tutarı doğrulamadan para almayın. Bağlantıyı kontrol edin.', 'POS_HUB_PAY_HELD');
       if ((strictClient || verifyAfterReload) && (rt.hub.route !== 'hub' || !relayablePay(cmd as unknown as Record<string, unknown>))) throw waitForHub();
       const key = JSON.stringify([tid, staff.membershipId, cmd.paymentMethodId, cmd.amount, left]);
       if (force && (!rt.offline || rt.hub.route !== 'hub' || warning?.key !== key)) {

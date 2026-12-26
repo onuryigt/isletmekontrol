@@ -447,7 +447,7 @@ describe('eşitleyici (sync)', () => {
       }));
       const status = vi.fn<NonNullable<SyncTransport['opStatus']>>()
         .mockRejectedValueOnce(new ApiError(429, 'Bekleyin'))
-        .mockResolvedValue({ clientOpId: entry.opId, applied: true, ticket: s.srv.tickets.get(id)! });
+        .mockResolvedValue({ clientOpId: entry.opId, applied: true, ticket: s.srv.tickets.get(id)!, payment: { ...receipt, amount: 500 } });
       (s.srv.transport as SyncTransport).opStatus = status;
       await s.engine.drain();
       expect(s.outbox.byOp(entry.opId)?.lastError?.status).toBe(429);
@@ -935,6 +935,26 @@ describe('eşitleyici (sync)', () => {
     expect(s.outbox.size).toBe(0);
   });
 
+  it.each<Partial<OpStatus>>([
+    { applied: true }, { applied: true, payment: { ...receipt, status: 'PENDING' } },
+    { applied: false, clientOpId: 'other' }, { applied: false, cashDiff: refund },
+    { applied: false, abandoned: { at: '2026-12-01', byName: 'Ali' } },
+  ])('yanıtı kayıp tahsilat belirsiz sorguyla silinmez veya yeniden gönderilmez (%j)', async patch => {
+    const s = setup();
+    const { id } = await s.openOffline([]);
+    s.flags.offline = false;
+    await s.engine.drain();
+    const op = await s.outbox.add(s.base({ ticketId: id, maybeSent: true,
+      cmd: { type: 'PAY', paymentMethodId: 'cash', amount: 2000, mode: 'AMOUNT' } }));
+    const transport: SyncTransport = s.srv.transport;
+    transport.opStatus = async clientOpId => ({ clientOpId, applied: false, ticket: s.srv.tickets.get(id), ...patch });
+    const calls = s.srv.calls.length;
+    await s.engine.drain();
+    s.engine.stop();
+    expect(s.outbox.find(op.seq)?.conflict?.options).toEqual(['verify_payment']);
+    expect(s.srv.calls).toHaveLength(calls);
+  });
+
   it('POS-10b: gönderilmiş olabilecek ödeme yeniden gönderilmeden önce sunucuya sorulur; uygulanmışsa gönderilmez, uygulanmamışsa aynı clientOpId ile gider', async () => {
     const s = setup({ offline: false });
     const { id } = await s.openOffline([{ type: 'ADD_ITEM', menuItemId: 'cay' }]);
@@ -959,7 +979,7 @@ describe('eşitleyici (sync)', () => {
     (s.srv.transport as Record<string, unknown>).opStatus = async (opId: string) => {
       asked.push(opId);
       const t = [...s.srv.tickets.values()].find((x) => x.id === id)!;
-      return { clientOpId: opId, applied: true, ticket: t };
+      return { clientOpId: opId, applied: true, ticket: t, payment: { ...receipt, amount: 1500 } };
     };
     await s.engine.wake();
     await s.engine.drain();
