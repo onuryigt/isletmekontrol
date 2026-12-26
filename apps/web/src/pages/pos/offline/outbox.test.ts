@@ -167,3 +167,29 @@ describe('anlık görüntüler ve eşitleme günlüğü', () => {
     expect(await createPosDb(factory).count('synclog')).toBe(SYNC_LOG_LIMIT);
   });
 });
+
+describe('eski kuyrukta basılı ürün artışı', () => {
+  it.each(['aynı', 'başka ürün', 'belirsiz', 'ikinci yazıcı', 'sonraki düzenleme', 'iletildi'])('%s', async durum => {
+    const db = createPosDb(new IDBFactory());
+    const q = new Outbox(db);
+    const lineId = 'tmp-' + OP;
+    const original = { type: 'ADD_ITEM' as const, menuItemId: 'i1', note: 'Acısız', quantity: 1 };
+    await q.add(entry({ opId: OP, cmd: original }));
+    await q.add(entry({
+      cmd: { type: 'SEND', localPrinted: ['bar:KITCHEN:1000'] },
+      hubPrint: {
+        label: 'Bar', at: 1, state: durum === 'belirsiz' ? 'unsure' : 'done',
+        marks: ['bar:KITCHEN:1000'], lines: [{ id: lineId, quantity: 1 }, { id: 'diger', quantity: 1 }],
+        routes: { bar: [durum === 'başka ürün' ? 'diger' : lineId] },
+      },
+    }));
+    const change = { type: 'SET_QUANTITY' as const, quantity: 3, lineId };
+    const edit = await q.add(entry({ cmd: change, maybeSent: durum === 'iletildi' }));
+    await q.add(entry({ cmd: { type: 'SEND', localPrinted: [(durum === 'ikinci yazıcı' ? 'firin' : 'bar') + ':KITCHEN:2000'] } }));
+    if (durum === 'sonraki düzenleme') await q.add(entry({ cmd: { ...change, quantity: 4 } }));
+    const reopened = new Outbox(db);
+    await reopened.ready;
+    expect(reopened.byOp(edit.opId)?.cmd).toEqual(durum === 'aynı' ? { ...original, quantity: 2 } : change);
+    db.close();
+  });
+});

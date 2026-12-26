@@ -124,6 +124,8 @@ export function kitchenJobs(kit: PrintKit, opId: string, t: LocalTicket, lines: 
 
 export interface KitchenPlan {
   jobs: TillJob[];
+  /** Yalnız yerel kayıt. Yazıcıya veya sunucuya ürün kimliği eklenmez. */
+  routes?: Record<string, string[]>;
   /**
    * Yönlendirmenin istediği ama bu kasanın paketinde olmayan yazıcılar (ör.
    * başka kasaya USB ile bağlı): istasyon adıyla. Bunların fişi bağlantı
@@ -211,7 +213,11 @@ export function kitchenPlan(kit: PrintKit, opId: string, t: LocalTicket, lines: 
       });
     });
   }
-  return { jobs, missed: [...missed].map(([printerId, station]) => ({ printerId, station })) };
+  return {
+    jobs,
+    routes: Object.fromEntries([...per].map(([id, group]) => [id, group.lines.map(line => line.id)])),
+    missed: [...missed].map(([printerId, station]) => ({ printerId, station })),
+  };
 }
 
 export interface LocalPayment { name: string; amount: number; tendered?: number | null; change?: number; printReceipt?: boolean; openDrawer?: boolean }
@@ -545,7 +551,7 @@ export async function printLocally(
   view: ViewLike,
   staffName: string,
   payment: { methodId: string; amount: number; tendered?: number | null; closes: boolean } | null,
-  o: TillOptions & { kitStore?: Store; earlier?: readonly OutboxEntry[]; beforePayment?: () => Promise<void>; beforeKitchen?: (marks: string[], lines: LocalLine[]) => Promise<void> } = {},
+  o: TillOptions & { kitStore?: Store; earlier?: readonly OutboxEntry[]; beforePayment?: () => Promise<void>; beforeKitchen?: (marks: string[], lines: LocalLine[], routes?: KitchenPlan['routes']) => Promise<void> } = {},
 ): Promise<LocalPrintOutcome> {
   const store = (o.kitStore ?? o.store ?? localStorage) as Store;
   const kit = loadKit(store);
@@ -561,7 +567,7 @@ export async function printLocally(
   // durum yoksa yalnız kuyruktaki ürünler güvenle basılabilir.
   const fresh = unsentLines(view.id, toLocalLines(view.lines.filter(l =>
     l.sent === false || (l.sent === undefined && (l.queued || l.pending)))), store, o.earlier);
-  const { jobs, missed } = kitchenPlan(kit, opId, view, fresh, staffName, now);
+  const { jobs, routes, missed } = kitchenPlan(kit, opId, view, fresh, staffName, now);
   const missingStations = [...new Set(missed.map(m => m.station))];
   let receiptDeferred = false;
   if (payment) {
@@ -582,7 +588,7 @@ export async function printLocally(
   if (!payment && o.beforeKitchen) {
     // Basım niyeti diske yazılmadan fiziksel yazıcıya tek satır gönderme.
     const planned = printedMarks(jobs, Object.fromEntries(jobs.map(j => [j.id, { ok: true }])));
-    await o.beforeKitchen(planned, fresh);
+    await o.beforeKitchen(planned, fresh, routes);
   }
   const results = await printOnTill(jobs, o);
   const unsure = jobs.some(j => j.kind === 'KITCHEN' && uncertainPrint(results[j.id]));
