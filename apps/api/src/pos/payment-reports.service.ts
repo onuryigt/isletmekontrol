@@ -35,6 +35,7 @@ import { dailyMethodsPdf, dailyMethodsPdfName } from './daily-methods-pdf';
 import { PAYMENT_LABEL } from '../sales/normalized';
 import { OPEN_RETURN, PAID_STATUSES, TAKEN_STATUSES } from './payments';
 import { priceOf } from './pricing';
+import { serviceOf } from './refund-quote';
 import { tmsg } from '../i18n/msg';
 import { trContains } from '../db/tr-search';
 
@@ -434,7 +435,11 @@ export class PosPaymentReportsService {
     const [rows, totals] = await Promise.all([
       tx.$queryRaw<Row[]>(Prisma.sql`
         SELECT r.id, r.created_at, r.ticket_id, t.number AS ticket_number, t.sale_id AS ticket_sale_id, r.sale_id, r.seq, r.kind, r.amount, r.payments, r.lines,
-          r.reason, r.note, r.by_name, r.restock, br.id AS branch_id, br.name AS branch_name, a.approver_name,
+          r.reason, r.note, r.by_name, r.restock AS restock_requested,
+          -- Seçim değil sonuç: iade fişi stoğa net giriş yazdı mı (eski kayıtlarda ayar kapalıysa yazmamıştır).
+          EXISTS (SELECT 1 FROM stock_movements m WHERE m.account_id = r.account_id AND m.source_type = 'SALE' AND m.source_id = r.sale_id
+            GROUP BY m.warehouse_id, m.product_id HAVING SUM(m.quantity) > 0) AS restock,
+          br.id AS branch_id, br.name AS branch_name, a.approver_name,
           to_char(${day}, 'YYYY-MM-DD') AS business_date
         ${base}
         ORDER BY r.created_at DESC, r.id
@@ -450,7 +455,7 @@ export class PosPaymentReportsService {
         methods.set(name, (methods.get(name) ?? 0) + (p.amount ?? 0));
         byMethodTotal.set(name, (byMethodTotal.get(name) ?? 0) + (p.amount ?? 0));
       }
-      const lines = (Array.isArray(r.lines) ? r.lines : []) as { name?: string; quantity?: number }[];
+      const lines = (Array.isArray(r.lines) ? r.lines : []) as { name?: string; quantity?: number; service?: number }[];
       return {
         id: r.id,
         createdAt: r.created_at,
@@ -471,7 +476,11 @@ export class PosPaymentReportsService {
         note: r.note,
         byName: r.by_name,
         approverName: r.approver_name ?? null,
+        /** Stoğa gerçekten döndü. */
         restock: r.restock,
+        /** Kasada "stoğa geri al" seçilmişti. */
+        restockRequested: r.restock_requested,
+        service: serviceOf(lines),
       };
     });
     return {
@@ -840,7 +849,7 @@ export class PosPaymentReportsService {
       ? await Promise.all([
           tx.posTicket.findMany({
             where: { id: { in: ticketIds } },
-            select: { id: true, discountType: true, discountValue: true, discountMaxAmount: true, serviceChargeType: true, serviceChargeValue: true, guestCount: true, promoDiscount: true, lines: { select: { id: true, kind: true, parentLineId: true, unitPrice: true, quantity: true, taxRateBp: true, treat: true, discountType: true, discountValue: true, discountMaxAmount: true, promoDiscount: true, removedAt: true } } },
+            select: { id: true, discountType: true, discountValue: true, discountMaxAmount: true, extraDiscounts: true, serviceChargeType: true, serviceChargeValue: true, guestCount: true, promoDiscount: true, lines: { select: { id: true, kind: true, parentLineId: true, unitPrice: true, quantity: true, taxRateBp: true, treat: true, discountType: true, discountValue: true, discountMaxAmount: true, promoDiscount: true, removedAt: true } } },
           }),
           tx.posTicketLine.findMany({ where: { parentLineId: { in: rows.map((r) => r.id) } }, select: { parentLineId: true, name: true, removedAt: true }, orderBy: { sortOrder: 'asc' } }),
         ])

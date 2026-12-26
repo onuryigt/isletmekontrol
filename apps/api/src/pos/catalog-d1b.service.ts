@@ -245,6 +245,7 @@ export class PosCatalogD1bService {
         allergens: src.allergens,
         calories: src.calories,
         prepMinutes: src.prepMinutes,
+        saleWindow: jsonOrNull(src.saleWindow),
       },
     });
     // Kanal fiyatı ürün kimliğine bağlıdır. Kopyanın kendi hedefi olur.

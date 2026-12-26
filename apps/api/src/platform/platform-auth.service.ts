@@ -78,7 +78,7 @@ export class PlatformAuthService {
       user: await tx.user.findUnique({ where: { id: actor.userId }, select: { email: true, passwordHash: true } }),
       admin: await tx.platformAdmin.findUnique({ where: { userId: actor.userId } }),
     }));
-    if (!user || !admin) throw new NotFoundException();
+    if (!user?.email || !admin) throw new NotFoundException();
     if (admin.totpEnabledAt) {
       throw new ConflictException('İki adımlı doğrulama zaten açık. Sıfırlamak için sunucudaki yönetici betiğini kullanın.');
     }

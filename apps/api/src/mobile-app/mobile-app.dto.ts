@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, Equals, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { RequestDto } from '../pos/delivery/delivery.dto';
+import { ApprovalPinDto } from '../pos/pos.dto';
 
 const nullable = (_: unknown, v: unknown) => v !== null;
 
@@ -97,6 +98,8 @@ export class ClosePaymentDto extends BusinessQueryDto {
   @IsIn(['REFUND', 'CANCEL']) action!: 'REFUND' | 'CANCEL';
   @IsString() @Length(2, 200) reason!: string;
   @IsOptional() @IsUUID() clientRequestId?: string | null;
+  /** İade kuralı onay isterse başka bir yetkilinin satış ekranı PIN'i. */
+  @IsOptional() @ValidateNested() @Type(() => ApprovalPinDto) approval?: ApprovalPinDto;
 }
 
 // k4-sadakat 6: kısmi iade (tutar ya da adisyon kalemi).
@@ -109,6 +112,8 @@ export class PartialRefundDto extends BusinessQueryDto {
   @IsOptional() @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => PartialRefundLineDto) lines?: PartialRefundLineDto[];
   @IsString() @Length(2, 200) reason!: string;
   @IsOptional() @IsUUID() clientRequestId?: string | null;
+  /** İade kuralı onay isterse başka bir yetkilinin satış ekranı PIN'i. */
+  @IsOptional() @ValidateNested() @Type(() => ApprovalPinDto) approval?: ApprovalPinDto;
 }
 
 // ---- ikinci tur ----

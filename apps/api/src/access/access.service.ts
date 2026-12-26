@@ -4,6 +4,7 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../db/prisma.service';
 import { effectiveAccountState } from '../billing/account-state';
 import { loadModuleState } from '../modules/module-state';
+import { loginTypeOf } from '../members/login-type';
 import { Access } from './access';
 import { regionManagerBranches } from '../network/region-access';
 
@@ -24,6 +25,7 @@ export class AccessService {
           account: { select: { status: true, trialEndsAt: true, accessEndsAt: true, trialDeniedReason: true, deletionScheduledFor: true } },
           role: { include: { permissions: true } },
           units: { include: { branch: { select: { id: true, businessId: true } } } },
+          user: { select: { tillAccountId: true } },
         },
       });
       if (!membership) return { ok: false, reason: 'NOT_MEMBER' } as const;
@@ -38,7 +40,9 @@ export class AccessService {
       // Bölge sorumlusu (k-ag): sorumlu olduğu bölgenin (ve altındaki alanların)
       // şubeleri kişinin şubeleri sayılır; şube kapsamlı izinler bu şubeleri kapsar,
       // başka bölgenin şubesini kapsamaz. Hesap ya da işletme kapsamlı rolde değişiklik yok.
-      const regionBranches = await regionManagerBranches(tx, membership.id);
+      // Kasa personeli yalnız kendi şubelerinde çalışır: bölge şubeleri eklenmez.
+      const tillOnly = loginTypeOf(membership.user) === 'TILL';
+      const regionBranches = tillOnly ? [] : await regionManagerBranches(tx, membership.id);
       const access = new Access({
         userId,
         accountId,
@@ -58,6 +62,7 @@ export class AccessService {
         ],
         modules: moduleState.active,
         branchBlocks: await branchBlocks(tx,accountId),
+        tillOnly,
         overrides: overrides.map((o) => ({ permission: o.permission, effect: o.effect === 'REVOKE' ? 'REVOKE' : 'GRANT', scope: o.scope })),
       });
       // Deneme ya da ödenmiş dönem bittiyse saklanan durum ne olursa olsun salt okunur.

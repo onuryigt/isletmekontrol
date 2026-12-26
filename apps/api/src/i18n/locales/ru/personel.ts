@@ -568,6 +568,8 @@ const sozluk: Record<string, string> = {
   "Saatlik izin tek gün için girilir.": "Почасовой отпуск указывается на один день.",
   "Saatlik izinde başlangıç ve bitiş saatini birlikte girin.": "Для почасового отпуска укажите время начала и окончания вместе.",
   "Sahiplik yalnızca etkin bir kişiye devredilebilir.": "Владение можно передать только активному сотруднику.",
+  "Kullanıcının e-posta adresi yok.": "У пользователя нет адреса электронной почты.",
+  "Hesap sahipliği kasa personeline devredilemez.": "Владение аккаунтом нельзя передать сотруднику кассы.",
   "Sahipliği kendinize devredemezsiniz.": "Вы не можете передать владение самому себе.",
   "Sal": "Вт",
   "Salı": "Вторник",

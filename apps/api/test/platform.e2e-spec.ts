@@ -9,7 +9,7 @@ import request from 'supertest';
 
 import { MemoryMailSender } from '../src/mail/mail';
 import { totpCode } from '../src/platform/totp';
-import { as, createTestApp, signup, SignedUp, testEnv } from './helpers';
+import { addTillPerson, as, createTestApp, signup, SignedUp, testEnv } from './helpers';
 
 // Sunucu betiği (CommonJS).
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -161,6 +161,13 @@ describe('platform yöneticisi paneli', () => {
     expect(detail.body.members[0]).toMatchObject({ email: tenant.email, isOwner: true });
     expect(detail.body.branches).toHaveLength(1);
     await pf(support, supportSession).get('/platform/accounts/00000000-0000-4000-8000-000000000000').expect(404);
+  });
+
+  it('hesap ayrıntısında e-postasız kasa personeli boş e-posta ve giriş biçimiyle görünür', async () => {
+    const till = await addTillPerson(other, 'Kasım Kasa');
+    const detail = await pf(support, supportSession).get(`/platform/accounts/${other.accountId}`).expect(200);
+    expect(detail.body.members.find((m: { id: string }) => m.id === till.membershipId)).toMatchObject({ fullName: 'Kasım Kasa', email: '', phone: null, loginType: 'TILL', emailVerified: false });
+    expect(detail.body.members[0]).toMatchObject({ email: other.email, loginType: 'PANEL' });
   });
 
   it('portföyde şube arar, süreyi ve kapasiteyi tüm listeye uygular, destekten mali filtreleri gizler', async () => {

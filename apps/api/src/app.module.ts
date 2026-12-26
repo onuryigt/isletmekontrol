@@ -42,6 +42,7 @@ import { PrismaService } from './db/prisma.service';
 import { MembersController } from './members/members.controller';
 import { MemberProfileService } from './members/member-profile.service';
 import { MembersService } from './members/members.service';
+import { TillStaffService } from './members/till-staff.service';
 import { RolesController } from './roles/roles.controller';
 import { RolesService } from './roles/roles.service';
 import { FINANCE_CONTROLLERS, FINANCE_PROVIDERS } from './finance/finance.parts';
@@ -178,6 +179,7 @@ import { DownloadStorage } from './downloads/download-storage';
     BranchCopyService,
     RolesService,
     MembersService,
+    TillStaffService,
     MemberProfileService,
     TokenVerifier,
     PasswordResetService,

@@ -102,7 +102,8 @@ export function itemShares(lines: ShareLine[], picks: { lineId: string; quantity
 
 /**
  * Tutarı kalemlerin ödenmemiş net paylarına oranla paylaştırır (ödenmez,
- * sadakat ve personel ödemesinin satış kaydında kaleme yansıması). Servis
+ * sadakat ve personel ödemesinin satış kaydında kaleme yansıması). `open`
+ * önceki ödemelerin payları düşülmüş kalandır (`mirror.openShares`). Servis
  * ücreti varsa ayrı bir pay olarak (`SERVICE`) katılır.
  */
 export function allocateOpen(amount: number, lines: { id: string; open: number }[], serviceOpen = 0): { lineId: string; amount: number }[] {

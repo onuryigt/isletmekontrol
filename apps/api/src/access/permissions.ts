@@ -155,7 +155,7 @@ export const PERMISSIONS = [
   { key: 'POS_PRICE_OVERRIDE', label: 'Satış ekranında kalemin fiyatını düşür, açık fiyatlı ürün sat', group: 'Satış ekranı', scopes: ABR },
   // POS-4b: fiyat artırma ayrı yetki (düşürme POS_PRICE_OVERRIDE).
   { key: 'POS_PRICE_INCREASE', label: 'Satış ekranında kalemin fiyatını artır', group: 'Satış ekranı', scopes: ABR },
-  { key: 'POS_APPROVE', label: 'Satış ekranında başkasının işlemini PIN ile onayla (onay kurallarından ve rol limitlerinden muaf)', group: 'Satış ekranı', scopes: ABR },
+  { key: 'POS_APPROVE', label: 'Satış ekranında başkasının işlemini PIN ile onayla (rol limitlerinden ve iade dışındaki onay kurallarından muaf)', group: 'Satış ekranı', scopes: ABR },
   // POS-5: ödeme, iade, cari, sadakat.
   { key: 'POS_TAKE_PAYMENT', label: 'Satış ekranında ödeme al (parçalı ödeme, hesap bölme, bahşiş)', group: 'Satış ekranı', scopes: ABR },
   { key: 'POS_PAYMENT_VOID', label: 'Satış ekranında alınmış ödemeyi sil (kartlıda cihazda iptal)', group: 'Satış ekranı', scopes: ABR },

@@ -30,6 +30,7 @@ const keyOf = (u: Unit) => (u.branchId ? `s:${u.branchId}` : `b:${u.businessId}`
 
 /** Kişinin çalıştığı işletme ve şubeleri seçer. */
 export function UnitPicker(props: {
+  readOnly?: boolean;
   value: Unit[];
   onChange(units: Unit[]): void;
   businesses: Business[];
@@ -42,6 +43,7 @@ export function UnitPicker(props: {
   const selected = props.value.map((u) => options.find((o) => o.key === keyOf(u)) ?? { key: keyOf(u), unit: u, group: '', label: unitLabel(u, props.businesses, props.branches) });
   return (
     <Autocomplete
+      readOnly={props.readOnly}
       multiple
       options={options}
       groupBy={(o) => o.group}

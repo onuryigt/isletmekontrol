@@ -5,6 +5,7 @@
  */
 import { Access } from '../access/access';
 import type { Tx } from '../db/prisma.service';
+import { loginTypeOf } from '../members/login-type';
 import { loadModuleState } from '../modules/module-state';
 
 export interface MemberAccess {
@@ -18,7 +19,7 @@ export async function membersWithAccess(tx: Tx, accountId: string, where: { ids?
   const rows = await tx.membership.findMany({
     where: { status: 'ACTIVE', ...(where.ids ? { id: { in: where.ids } } : {}) },
     include: {
-      user: { select: { fullName: true } },
+      user: { select: { fullName: true, tillAccountId: true } },
       role: { include: { permissions: true } },
       units: { include: { branch: { select: { id: true, businessId: true } } } },
     },
@@ -43,6 +44,7 @@ export async function membersWithAccess(tx: Tx, accountId: string, where: { ids?
       unitBusinessIds: m.units.filter((u) => u.businessId).map((u) => u.businessId!),
       unitBranches: m.units.filter((u) => u.branch).map((u) => ({ branchId: u.branch!.id, businessId: u.branch!.businessId })),
       modules: moduleState.active,
+      tillOnly: loginTypeOf(m.user) === 'TILL',
       overrides: m.role.isOwner
         ? []
         : overrides.filter((o) => o.membershipId === m.id).map((o) => ({ permission: o.permission, effect: o.effect === 'REVOKE' ? 'REVOKE' : 'GRANT', scope: o.scope })),
