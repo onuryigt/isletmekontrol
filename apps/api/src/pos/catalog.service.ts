@@ -31,7 +31,8 @@ import { catalogSettings, checkTaxGroup, savePrinters } from './catalog-settings
 import { expireStockOuts } from './stock-out-reopen';
 import { PosEventsService } from './events.service';
 import { vatOf } from './money';
-import { BranchPriceDto, CreateCategoryDto, CreateItemDto, ImportItemsDto, ReorderDto, UpdateCategoryDto, UpdateItemDto } from './pos.dto';
+import { BranchPriceDto, CreateCategoryDto, CreateItemDto, ImportItemsDto, ReorderDto, type SaleWindowDto, UpdateCategoryDto, UpdateItemDto } from './pos.dto';
+import { hasWindow, type TimeWindow, windowText } from './qr/menu-rules';
 import type { TerminalCtx } from './pos-auth.service';
 import { limitsOf } from './item-groups';
 import { type PackageGroup, packageGroups } from './package-groups';
@@ -116,7 +117,10 @@ function categoryWindowInput(from: string | null | undefined, to: string | null 
   if (f && f === t) throw badCategory(tmsg('Görünme saatinin başlangıcı ve bitişi aynı olamaz.'));
   return { visibleFrom: f, visibleTo: t };
 }
-const ITEM_AUDIT_KEYS = ['courseNo', 'favorite', 'description', 'descriptionI18n', 'allergens', 'calories', 'prepMinutes', 'saleUnit', 'suggestedItemIds', 'tags', 'name', 'taxRateBp', 'code', 'barcode', 'active', 'openPrice', 'kind', 'category'];
+const ITEM_AUDIT_KEYS = ['courseNo', 'favorite', 'description', 'descriptionI18n', 'allergens', 'calories', 'prepMinutes', 'saleUnit', 'suggestedItemIds', 'tags', 'name', 'taxRateBp', 'code', 'barcode', 'active', 'openPrice', 'saleWindow', 'kind', 'category'];
+const windowTextOf = (w: unknown) => (w ? windowText(w as TimeWindow) : null);
+/** Kısıt getirmeyen aralık (günsüz ve başı sonu aynı) boş yazılır. */
+const saleWindowInput = (w: SaleWindowDto | null | undefined) => (hasWindow(w) ? { from: w.from ?? null, to: w.to ?? null, days: [...(w.days ?? [])].sort() } : null);
 /** Şubelerin paket fiyatı; `null`: paket fiyatı yok, salon fiyatı geçer. */
 const deliveryPricesOf = async (tx: Tx, itemId: string, branchIds: string[]) =>
   new Map((await tx.posChannelPrice.findMany({ where: { channel: 'DELIVERY', target: `item:${itemId}`, branchId: { in: branchIds } }, select: { branchId: true, price: true } })).map((p) => [p.branchId, p.price]));
@@ -287,6 +291,7 @@ export class PosCatalogService {
             allergens: i.allergens,
             calories: i.calories,
             prepMinutes: i.prepMinutes,
+            saleWindow: i.saleWindow,
             kioskImageUrl: imageUrlOf(i.kioskImageKey),
             suggestedItemIds: suggestions.get(i.id) ?? [],
             tagIds: tagsOf.get(i.id) ?? [],
@@ -617,6 +622,7 @@ export class PosCatalogService {
         allergens,
         calories: dto.calories ?? null,
         prepMinutes: dto.prepMinutes ?? null,
+        saleWindow: jsonOrNull(saleWindowInput(dto.saleWindow)),
       },
     });
     await savePrinters(tx, { accountId: access.accountId, businessId: item.businessId }, { menuItemId: item.id }, dto.printerIds);
@@ -720,6 +726,7 @@ export class PosCatalogService {
           ...(allergens !== undefined ? { allergens } : {}),
           ...(dto.calories !== undefined ? { calories: dto.calories } : {}),
           ...(dto.prepMinutes !== undefined ? { prepMinutes: dto.prepMinutes } : {}),
+          ...(dto.saleWindow !== undefined ? { saleWindow: jsonOrNull(saleWindowInput(dto.saleWindow)) } : {}),
           updatedByName: name,
         },
       }));
@@ -762,8 +769,8 @@ export class PosCatalogService {
       const moved = row.menuCategoryId !== item.menuCategoryId;
       const categoryName = async (cid: string | null) => (moved && cid ? (await tx.posMenuCategory.findUnique({ where: { id: cid }, select: { name: true } }))?.name ?? null : null);
       const changes = fieldChanges(
-        { ...item, descriptionI18n: i18nOf(texts?.description), suggestedItemIds: suggested?.before, tags: tagged?.before, category: await categoryName(item.menuCategoryId) },
-        { ...dto, taxRateBp: row.taxRateBp, code: row.code, barcode: row.barcode, category: await categoryName(row.menuCategoryId), suggestedItemIds: suggested?.after, tags: tagged?.after, ...(descriptions !== undefined ? { descriptionI18n: descriptions ?? {} } : {}), ...(allergens !== undefined ? { allergens } : {}), ...(dto.description !== undefined ? { description: dto.description || null } : {}) } as Record<string, unknown>,
+        { ...item, saleWindow: windowTextOf(item.saleWindow), descriptionI18n: i18nOf(texts?.description), suggestedItemIds: suggested?.before, tags: tagged?.before, category: await categoryName(item.menuCategoryId) },
+        { ...dto, ...(dto.saleWindow !== undefined ? { saleWindow: windowTextOf(row.saleWindow) } : {}), taxRateBp: row.taxRateBp, code: row.code, barcode: row.barcode, category: await categoryName(row.menuCategoryId), suggestedItemIds: suggested?.after, tags: tagged?.after, ...(descriptions !== undefined ? { descriptionI18n: descriptions ?? {} } : {}), ...(allergens !== undefined ? { allergens } : {}), ...(dto.description !== undefined ? { description: dto.description || null } : {}) } as Record<string, unknown>,
         ITEM_AUDIT_KEYS,
       );
       await audit(tx, access, {
@@ -858,7 +865,7 @@ export class PosCatalogService {
         tx.posMenuItem.findMany({
           where: { businessId: ctx.businessId, archivedAt: null, active: true },
           orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-          select: { id: true, menuCategoryId: true, name: true, nameI18n: true, code: true, barcode: true, price: true, taxRateBp: true, color: true, sortOrder: true, active: true, archivedAt: true, saleUnit: true, favorite: true, courseNo: true, imageKey: true, splitOptionsPerUnit: true, printAsSingleLine: true, openPrice: true },
+          select: { id: true, menuCategoryId: true, name: true, nameI18n: true, code: true, barcode: true, price: true, taxRateBp: true, color: true, sortOrder: true, active: true, archivedAt: true, saleUnit: true, favorite: true, courseNo: true, imageKey: true, splitOptionsPerUnit: true, printAsSingleLine: true, openPrice: true, saleWindow: true },
         }),
         tx.posMenuItemBarcode.findMany({ where: { businessId: ctx.businessId }, orderBy: BARCODE_ORDER, select: { itemId: true, barcode: true } }),
         activePaymentMethods(tx, ctx.accountId, ctx.businessId),
@@ -907,6 +914,8 @@ export class PosCatalogService {
           printAsSingleLine: i.printAsSingleLine,
           // POS-4: açık fiyatlı ürün (satışta fiyat sorulur).
           ...(i.openPrice ? { openPrice: true } : {}),
+          // Satış saati: kasa bu saatlerin dışında ürünü kapalı gösterir.
+          ...(i.saleWindow ? { saleWindow: i.saleWindow } : {}),
           ...selectionOf(defs.items.get(i.id), groupIds),
         }))
         // Bölümü boş kalan (bileşeni şubede satılmayan ya da tükenen), zorunlu bölümü geçici kapalı ya da

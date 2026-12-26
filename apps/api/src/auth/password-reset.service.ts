@@ -36,7 +36,7 @@ export class PasswordResetService {
   async requestReset(email: string) {
     const lang = await requestLanguage();
     const portal = currentPortal();
-    const user = await this.db.run({}, tx => tx.user.findUnique({ where: { email }, select: { id: true, email: true, fullName: true } }));
+    const user = await this.db.run({}, tx => tx.user.findUnique({ where: { email }, select: { id: true, fullName: true } }));
     if (!user) return { ok: true };
     const issued = await this.db.run({ userId: user.id }, async (tx) => {
       if (portal && !await portalAdmin(tx, user.id)) return null;
@@ -58,7 +58,7 @@ export class PasswordResetService {
       const link = `${base}/sifre-yenile#${issued.token}`;
       // Yanıt süresi e-postanın kayıtlı olup olmadığını ele vermesin diye beklenmez.
       void this.mail
-        .send({ to: issued.user.email, ...passwordResetMail({ name: issued.user.fullName, link }, lang) })
+        .send({ to: email, ...passwordResetMail({ name: issued.user.fullName, link }, lang) })
         .catch((e) => this.logger.error(`Parola sıfırlama e-postası gönderilemedi: ${String(e)}`));
     }
     return { ok: true };

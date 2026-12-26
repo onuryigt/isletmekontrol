@@ -1,0 +1,67 @@
+/**
+ * Menü kârlılığı raporu: satış adedi ve reçete maliyetinden ürünün kategorisindeki
+ * sınıfı; ikram adede girmez, maliyeti görme yetkisi olmayan kişi kâr görmez.
+ */
+import request from 'supertest';
+
+import { istDay, pos5Setup, Pos5 } from './pos5-kit';
+
+jest.setTimeout(180_000);
+
+describe('menü kârlılığı raporu', () => {
+  let k: Pos5;
+  const report = async (who: { token: string } = k.A, q: object = {}) =>
+    (await k.kit.api(who as any).get('/sales-reports/menu-engineering').query({ businessId: k.A.businessId, from: istDay(1), to: istDay(0), ...q }).expect(200)).body;
+
+  beforeAll(async () => {
+    k = await pos5Setup('Menü Kâr Kafe', ['SALES', 'STOCK']);
+    const api = k.kit.api(k.A);
+    const { businessId } = k.A;
+    const make = async (path: string, body: object) => (await api.post(path).send({ businessId, ...body }).expect(201)).body.id as string;
+    const kg = (await api.get('/stock/units').expect(200)).body.items.find((u: any) => u.abbreviation === 'kg').id;
+    const et = await make('/stock/products', { categoryId: await make('/stock/categories', { name: 'Hammadde' }), name: 'Et', unitId: kg, type: 'RAW' });
+    const depot = (await api.get('/stock/warehouses').expect(200)).body.items.find((w: any) => w.isSales).id;
+    await api.post('/stock/entries').send({ warehouseId: depot, entryDate: istDay(1), lines: [{ productId: et, quantity: 100, unitId: kg, unitPrice: 10_000 }] }).expect(201);
+    const key = (await api.post(`/sales-sources/${await make('/sales-sources', { name: 'Kasa', kind: 'API' })}/keys`).send({ branchId: k.A.branchId, name: 'Kasa' }).expect(201)).body.key;
+    // Ad, adet, KDV dahil fiyat (TL), reçetedeki kg (kilosu 100 ₺).
+    const menu: [string, number, number, number | null][] = [['Kebap', 20, 330, 1], ['Köfte', 20, 165, 1], ['Kuzu', 2, 550, 1], ['Güveç', 2, 132, 1], ['Yeni', 4, 110, null]];
+    for (const [name, , , quantity] of menu) if (quantity) await api.post('/stock/recipes').send({ businessId, kind: 'MENU', name, lines: [{ productId: et, quantity, unitId: kg }] }).expect(201);
+    const soldAt = new Date(Date.now() - 60_000).toISOString();
+    const item = (name: string, quantity: number, unitPrice: number, extra: object = {}) => ({ name, quantity, unitPrice, taxRate: 10, category: 'Izgara', ...extra });
+    const sales = [
+      { externalId: 'm1', soldAt, total: menu.reduce((a, [, q, p]) => a + q * p, 0), items: menu.map(([name, q, p]) => item(name, q, p)) },
+      { externalId: 'm2', soldAt, total: 0, items: [item('Kuzu', 30, 550, { treat: true, total: 0 })] },
+      { externalId: 'm3', soldAt, total: 10, items: [{ ...item('Çay', 1, 10), category: 'İçecek' }] },
+    ];
+    const res = await request(k.app.getHttpServer()).post('/integrations/sales').set('Authorization', `Bearer ${key}`).send({ sales }).expect(200);
+    expect(JSON.stringify(res.body)).not.toContain('"rejected":1');
+  });
+  afterAll(async () => k?.close());
+
+  it('ürünü kategorisinde sınıflar; ikram ve maliyeti eksik ürün kıyası bozmaz', async () => {
+    const r = await report();
+    const of = (label: string) => r.rows.find((x: any) => x.label === label);
+    expect(Object.fromEntries(r.rows.map((x: any) => [x.label, x._kind]))).toEqual({ Kebap: 'STAR', Köfte: 'VOLUME', Kuzu: 'HIDDEN', Güveç: 'WEAK', Yeni: 'NO_COST', Çay: 'NO_COST' });
+    expect(of('Kebap')).toMatchObject({ sold: 20, netPrice: 30_000, unitCost: 10_000, unitProfit: 20_000, profit: 400_000, kind: 'Çok satan, çok kazandıran' });
+    expect(of('Kuzu')).toMatchObject({ sold: 2, unitProfit: 40_000 });
+    expect(of('Yeni')).toMatchObject({ profit: null, _recipe: expect.stringContaining('/panel/stok/receteler') });
+    expect(r.cards.find((x: any) => x.key === 'noCost').value).toBe(2);
+    expect(r.totals.profit).toBe(400_000 + 100_000 + 80_000 + 4_000);
+  });
+
+  it('katalogda görünür; kategoriyle süzülür; dosya iner', async () => {
+    const list = (await k.kit.api(k.A).get('/sales-reports').query({ businessId: k.A.businessId }).expect(200)).body;
+    expect(JSON.stringify(list)).toContain('menu-engineering');
+    expect((await report(k.A, { categories: encodeURIComponent('İçecek') })).rows.map((x: any) => x.label)).toEqual(['Çay']);
+    const file = await k.kit.api(k.A).get('/sales-reports/menu-engineering/export').query({ businessId: k.A.businessId, from: istDay(1), to: istDay(0), format: 'csv' }).expect(200);
+    expect(file.text).toContain('Az satan, çok kazandıran');
+  });
+
+  it('stok değerini görme yetkisi olmayan kişi adedi görür, maliyet ve kârı görmez', async () => {
+    await k.kit.api(k.A).post('/roles').send({ name: 'Yalnız satış', permissions: [{ permission: 'SALES_VIEW', scope: 'BUSINESS' }] }).expect(201);
+    const seller = await k.kit.invite('Yalnız satış', [{ businessId: k.A.businessId }], 'Sema Satış');
+    const r = await report(seller);
+    expect(r.costInfo.state).toBe('NO_PERMISSION');
+    expect(r.rows.every((x: any) => x.unitCost === null && x.unitProfit === null && x.profit === null)).toBe(true);
+  });
+});

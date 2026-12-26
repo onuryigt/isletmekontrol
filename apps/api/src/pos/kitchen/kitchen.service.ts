@@ -425,7 +425,7 @@ export class PosKitchenService implements OnModuleInit {
    * Genel denetim (her komuttan sonra): kaldırılan gönderilmiş kalemin mutfak
    * kalemi iptal; değişen adet ve not mutfağa bildirilir.
    */
-  private async reconcile(env: Env, restoredLineId?: string) {
+  private async reconcile(env: Env, restoredLineIds: string[] = []) {
     const { tx, now } = env;
     // Older UPDATE_LINE calls could rebind a live kitchen card to a replacement
     // component with no sentAt. Include those rows when matching existing cards.
@@ -438,9 +438,9 @@ export class PosKitchenService implements OnModuleInit {
         lineId: { in: lines.map(l => l.id) },
         OR: [
           { status: { not: 'VOIDED' } },
-          ...(restoredLineId ? [
-            { ticketId: env.ticket.id, lineId: restoredLineId },
-            { ticketId: env.ticket.id, parentLineId: restoredLineId },
+          ...(restoredLineIds.length ? [
+            { ticketId: env.ticket.id, lineId: { in: restoredLineIds } },
+            { ticketId: env.ticket.id, parentLineId: { in: restoredLineIds } },
           ] : []),
         ],
       },
@@ -662,7 +662,7 @@ export class PosKitchenService implements OnModuleInit {
         break;
       }
     }
-    if (a.type !== 'MERGE') await this.reconcile(env, a.type === 'UNDO_REMOVE' ? p.lineId : undefined);
+    if (a.type !== 'MERGE') await this.reconcile(env, a.type === 'UNDO_REMOVE' ? (p.lineIds ?? [p.lineId]) : undefined);
     // Paket baskısı kapalı olsa da istasyon kartları ve canlı bildirimler güncellenir.
     if (a.type === 'DELIVERY_CONFIRM' && p.print === false) env.prints = [];
     await this.finish(env);

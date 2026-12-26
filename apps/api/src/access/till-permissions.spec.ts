@@ -1,0 +1,90 @@
+import { Access } from './access';
+import { PERMISSIONS } from './permissions';
+import { ROLE_TEMPLATES } from './role-templates';
+import { TILL_PERMISSIONS, tillRoleProblem } from './till-permissions';
+
+const roleOf = (t: (typeof ROLE_TEMPLATES)[number]) => ({ isOwner: !!t.isOwner, permissions: t.permissions.map(([permission, scope]) => ({ permission: permission as string, scope })) });
+const branch = { id: 's1', businessId: 'b1' };
+const till = (over: Partial<ConstructorParameters<typeof Access>[0]> = {}) =>
+  new Access({
+    userId: 'u', accountId: 'a', membershipId: 'm', roleId: 'r', isOwner: false, permissions: [],
+    unitBusinessIds: [], unitBranches: [{ branchId: 's1', businessId: 'b1' }], tillOnly: true, ...over,
+  });
+
+/** Kasa ekranı izinlerinden bilerek dışarıda bırakılanlar: onay, yönetim, rapor, cari ve panel bildirimleri. */
+const POS_BUT_NOT_TILL = ['POS_APPROVE', 'POS_MANAGE', 'POS_REPORTS_VIEW', 'POS_ACCOUNT_MANAGE', 'POS_HUB_MANAGE', 'POS_ORDER_NOTIFY', 'POS_PAYMENT_NOTIFY'];
+
+describe('kasa personelinin yetki tavanı', () => {
+  it('hazır rollerden yalnız Personel verilebilir', () => {
+    const result = Object.fromEntries(ROLE_TEMPLATES.map((t) => [t.name, tillRoleProblem(roleOf(t))?.blockedReason ?? null]));
+    expect(result).toEqual({
+      'Hesap Sahibi': 'NOT_TILL_PERMISSION',
+      'İşletme Yöneticisi': 'NOT_TILL_PERMISSION',
+      'Şube Müdürü': 'NOT_TILL_PERMISSION',
+      'Vardiya Sorumlusu': 'NOT_TILL_PERMISSION',
+      'Denetçi': 'NO_SELL',
+      Personel: null,
+    });
+  });
+
+  // Bu test düşerse: kasada kullanılan yeni bir izin (ör. bütün adisyonları görme) hazır
+  // role eklenmiş ama TILL_PERMISSIONS'a eklenmemiştir. İzni listeye ekleyin; yönetici
+  // işiyse yukarıdaki POS_BUT_NOT_TILL'e yazın.
+  it('POS_SELL olan hazır rollerin hiçbiri kasa izni yitirmez', () => {
+    const selling = ROLE_TEMPLATES.filter((t) => t.permissions.some(([p]) => p === 'POS_SELL'));
+    expect(selling.map((t) => t.key)).toContain('STAFF');
+    for (const t of selling) {
+      const access = till({ permissions: roleOf(t).permissions });
+      const lost = t.permissions.map(([p]) => p as string).filter((p) => p.startsWith('POS_') && !POS_BUT_NOT_TILL.includes(p) && !access.has(p));
+      expect({ role: t.name, lost }).toEqual({ role: t.name, lost: [] });
+    }
+    const staff = ROLE_TEMPLATES.find((t) => t.key === 'STAFF')!;
+    expect(till({ permissions: roleOf(staff).permissions }).permissionMap()).toEqual(Object.fromEntries(staff.permissions));
+  });
+
+  it('listede olmayan her izin, kayda yeni eklenen dahil, kasa personelinde yoktur', () => {
+    const all = [...PERMISSIONS.map((p) => p.key as string), 'YENI_IZIN'];
+    const access = till({ permissions: all.map((permission) => ({ permission, scope: 'BRANCH' as const })) });
+    expect(Object.keys(access.permissionMap()).sort()).toEqual([...TILL_PERMISSIONS].sort());
+    for (const p of POS_BUT_NOT_TILL) expect(access.has(p)).toBe(false);
+  });
+
+  it('genişletilen kapsam şubeye iner: kişi satmayı sürdürür, başka şubeyi kapsamaz', () => {
+    const access = till({
+      permissions: [{ permission: 'POS_SELL', scope: 'BUSINESS' }, { permission: 'POS_VOID', scope: 'ACCOUNT' }, { permission: 'SHIFT_VIEW', scope: 'OWN' }],
+    });
+    expect(access.permissionMap()).toEqual({ POS_SELL: 'BRANCH', POS_VOID: 'BRANCH', SHIFT_VIEW: 'OWN' });
+    expect(access.coversBranch('POS_SELL', branch)).toBe(true);
+    expect(access.coversBranch('POS_SELL', { id: 's2', businessId: 'b1' })).toBe(false);
+  });
+
+  it('kişiye özel izin ve sahiplik tavanı aşamaz; geri alma çalışır', () => {
+    const access = till({
+      isOwner: true,
+      permissions: [{ permission: 'POS_SELL', scope: 'BRANCH' }, { permission: 'POS_REPRINT', scope: 'BRANCH' }],
+      overrides: [
+        { permission: 'POS_APPROVE', effect: 'GRANT', scope: 'ACCOUNT' },
+        { permission: 'POS_DISCOUNT', effect: 'GRANT', scope: 'BRANCH' },
+        { permission: 'POS_REPRINT', effect: 'REVOKE' },
+      ],
+    });
+    expect(access.isOwner).toBe(false);
+    expect(access.permissionMap()).toEqual({ POS_SELL: 'BRANCH', POS_DISCOUNT: 'BRANCH' });
+    expect(access.overrideMap()).toEqual({ POS_DISCOUNT: 'GRANT', POS_REPRINT: 'REVOKE' });
+    expect(access.canGrant([{ permission: 'POS_APPROVE', scope: 'BRANCH' }])).toBe(false);
+  });
+
+  it('daraltılmış yetki de tavanı korur; panel üyesinde tavan yoktur', () => {
+    const permissions = [{ permission: 'POS_SELL', scope: 'BRANCH' as const }, { permission: 'POS_APPROVE', scope: 'BRANCH' as const }];
+    expect(till({ permissions }).withScopeCeiling('POS_SELL').has('POS_APPROVE')).toBe(false);
+    expect(till({ permissions, tillOnly: false }).has('POS_APPROVE')).toBe(true);
+  });
+
+  it('satış izni olmayan ya da geniş kapsamlı rol verilemez', () => {
+    expect(tillRoleProblem({ isOwner: false, permissions: [{ permission: 'MEMBER_MANAGE', scope: 'BRANCH' }] })).toEqual({ blockedReason: 'NO_SELL', blockedPermissions: [] });
+    expect(tillRoleProblem({ isOwner: false, permissions: [{ permission: 'POS_SELL', scope: 'BUSINESS' }] })).toEqual({
+      blockedReason: 'NOT_TILL_PERMISSION',
+      blockedPermissions: [{ permission: 'POS_SELL', scope: 'BUSINESS' }],
+    });
+  });
+});

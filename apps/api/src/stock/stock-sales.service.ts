@@ -248,7 +248,9 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
     const lines: SyncLine[] = [];
     if (sale.status === 'CANCELLED') return { consumption: new Map(), lines: [], status: 'REVERSED' };
     const isReturn = sale.type === 'RETURN';
-    if (isReturn && !setting.restockReturns) {
+    // Kasadaki iadede kararı kasiyer verir (stoğa alınmayan kalem 0 adet yazılır); ayar dışarıdan gelen iadelerindir.
+    const restock = sale.source?.kind === 'POS' ? sale.items.some((i) => !i.quantity.isZero()) : setting.restockReturns;
+    if (isReturn && !restock) {
       return { consumption: new Map(), lines: sale.items.map((i) => ({ name: i.name, key: i.productKey, quantity: Number(i.quantity), status: 'SKIPPED' })), status: 'SKIPPED' };
     }
     // Reçeteye göre tüketim (POS ikram maliyetiyle ortak: `itemsConsumption`).

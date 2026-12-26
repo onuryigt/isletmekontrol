@@ -263,6 +263,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   SupportAttachment: 'accountId',
   HqConversation: 'accountId',
   HqMessage: 'accountId',
+  HqMessageFile: 'accountId',
   ProductFeedback: 'accountId',
   BranchWorkingHours: 'accountId',
   HrScoreSettings: 'accountId',

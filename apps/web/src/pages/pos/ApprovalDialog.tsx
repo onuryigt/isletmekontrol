@@ -10,7 +10,7 @@ import LockIcon from '@mui/icons-material/Lock';
 import { Alert, Box, Button, ButtonBase, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Typography } from '@mui/material';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 
-import { useLanguage } from './terminalLanguage';
+import { useSharedText } from './terminalLanguage';
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney } from '../../lib/format';
@@ -18,7 +18,7 @@ import { APPROVAL_REASON_LABEL, type ApprovalRequest, type Approver, errorCode, 
 
 /** Kısa ekran (tablet yatay): tuşlar ve boşluklar küçülür, pencere kaydırma istemez. */
 const SHORT = '@media (max-height: 820px)';
-import { PIN_MAX, PIN_MIN } from './PinScreen';
+import { PIN_MAX, PIN_MIN } from './pinRules';
 import { Initials, Kbd, useFocusRing } from './ui';
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'back', '0', 'ok'] as const;
@@ -52,7 +52,7 @@ export function ApprovalDialog({
   loadApprovers?(): Promise<Approver[]>;
 }) {
   const ds = useDs();
-  const { t } = useLanguage();
+  const t = useSharedText();
   const ring = useFocusRing();
   const titleId = useId();
   const [approvers, setApprovers] = useState<Approver[] | null>(request.approvers);
@@ -112,13 +112,13 @@ export function ApprovalDialog({
       if (busyRef.current) return;
       if (k === 'back') return setPin((p) => p.slice(0, -1));
       if (k === 'ok') return void submit(pinRef.current);
-      if (!who) return setError('Önce onaylayacak kişiyi seçin.');
+      if (!who) return setError(t('Önce onaylayacak kişiyi seçin.'));
       const next = (pinRef.current + k).slice(0, PIN_MAX);
       setPin(next);
       setError(null);
       if (next.length === PIN_MAX) void submit(next);
     },
-    [submit, who],
+    [submit, t, who],
   );
 
   const list = approvers ?? [];
@@ -150,7 +150,7 @@ export function ApprovalDialog({
         {t('Yönetici onayı', 'Manager approval')}
       </DialogTitle>
       <DialogContent>
-        <Box sx={{ p: 1.5, mb: 2, borderRadius: '12px', bgcolor: ds.surface2, border: `1px solid ${ds.line}`, [SHORT]: { p: 1, mb: 1 } }} aria-label="Onaylanacak işlem">
+        <Box sx={{ p: 1.5, mb: 2, borderRadius: '12px', bgcolor: ds.surface2, border: `1px solid ${ds.line}`, [SHORT]: { p: 1, mb: 1 } }} aria-label={t('Onaylanacak işlem')}>
           <Stack direction="row" justifyContent="space-between" alignItems="baseline" spacing={1}>
             <Typography fontWeight={700}>{request.actionLabel}</Typography>
             {request.amount > 0 && (
@@ -173,7 +173,7 @@ export function ApprovalDialog({
             </Box>
           ) : request.reasons.length > 0 ? (
             <Typography variant="body2" sx={{ mt: 0.5, color: ds.ink2 }}>
-              {request.reasons.map((r) => APPROVAL_REASON_LABEL[r] ?? r).join(' · ')}
+              {request.reasons.map((r) => (APPROVAL_REASON_LABEL[r] ? t(APPROVAL_REASON_LABEL[r]) : r)).join(' · ')}
             </Typography>
           ) : null}
         </Box>
@@ -189,7 +189,7 @@ export function ApprovalDialog({
         </Typography>
         {loadingList ? (
           <Box sx={{ display: 'grid', placeItems: 'center', py: 2 }}>
-            <CircularProgress size={24} aria-label="Yükleniyor" />
+            <CircularProgress size={24} aria-label={t('Yükleniyor')} />
           </Box>
         ) : list.length ? (
           <Box role="radiogroup" aria-labelledby={`${titleId}-who`} sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 1, mb: 2, [SHORT]: { mb: 1 } }}>
@@ -201,7 +201,7 @@ export function ApprovalDialog({
                   key={a.membershipId}
                   role="radio"
                   aria-checked={on}
-                  aria-label={isLocked ? `${a.name} (PIN kilitli)` : a.name}
+                  aria-label={isLocked ? t('{ad} (PIN kilitli)', { ad: a.name }) : a.name}
                   disabled={busy || isLocked}
                   onClick={() => {
                     setWho(a.membershipId);
@@ -226,19 +226,19 @@ export function ApprovalDialog({
             action={
               loadApprovers ? (
                 <Button color="inherit" size="small" onClick={() => void reload()}>
-                  Yenile
+                  {t('Yenile')}
                 </Button>
               ) : undefined
             }
           >
-            Bu işlemi onaylayabilecek, PIN'i tanımlı bir yönetici yok. Panel › Satış ekranı › Personel PIN'leri'nden tanımlanır.
+            {t("Bu işlemi onaylayabilecek, PIN'i tanımlı bir yönetici yok. Panel › Satış ekranı › Personel PIN'leri'nden tanımlanır.")}
           </Alert>
         )}
 
         {!!list.length && <Box
           role="status"
           aria-live="polite"
-          aria-label={who ? `Onay PIN'i: ${pin.length} hane girildi` : "Onay PIN'i: önce kişiyi seçin"}
+          aria-label={who ? t("Onay PIN'i: {adet} hane girildi", { adet: pin.length }) : t("Onay PIN'i: önce kişiyi seçin")}
           sx={{ display: 'flex', justifyContent: 'center', gap: 1.25, my: 1.5, minHeight: 20, [SHORT]: { my: 1 } }}
         >
           {Array.from({ length: Math.max(PIN_MIN, pin.length + (pin.length < PIN_MAX ? 1 : 0)) }, (_, i) => (
@@ -252,11 +252,11 @@ export function ApprovalDialog({
           </Alert>
         )}
 
-        {!!list.length && <Box role="group" aria-label="Onay PIN tuş takımı" sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 1, maxWidth: 360, mx: 'auto' }}>
+        {!!list.length && <Box role="group" aria-label={t('Onay PIN tuş takımı')} sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 1, maxWidth: 360, mx: 'auto' }}>
           {KEYS.map((k) =>
             k === 'ok' ? (
               <Button key={k} variant="contained" disabled={!canSubmit} onClick={() => press('ok')} aria-keyshortcuts="Enter" sx={{ minHeight: 56, fontSize: 16, fontWeight: 700, [SHORT]: { minHeight: 48 } }}>
-                {busy ? <CircularProgress size={22} color="inherit" aria-label="Onaylanıyor" /> : t('Onayla', 'Approve')}
+                {busy ? <CircularProgress size={22} color="inherit" aria-label={t('Onaylanıyor')} /> : t('Onayla', 'Approve')}
               </Button>
             ) : (
               <Button
@@ -265,7 +265,7 @@ export function ApprovalDialog({
                 color="inherit"
                 disabled={busy}
                 onClick={() => press(k)}
-                aria-label={k === 'back' ? 'Son haneyi sil' : k}
+                aria-label={k === 'back' ? t('Son haneyi sil') : k}
                 sx={{ minHeight: 56, fontSize: 22, fontWeight: 700, borderColor: ds.line2, fontVariantNumeric: 'tabular-nums', [SHORT]: { minHeight: 48 }, ...ring }}
               >
                 {k === 'back' ? <BackspaceOutlinedIcon /> : k}
@@ -277,7 +277,9 @@ export function ApprovalDialog({
       {/* Eylem satırı içerik kaydırmasının dışında: kısa ekranda da hep görünür. */}
       <DialogActions sx={{ justifyContent: 'center', borderTop: `1px solid ${ds.line}`, py: 1 }}>
         <Button onClick={onClose} disabled={busy} sx={{ minHeight: 48, minWidth: 160 }} aria-keyshortcuts="Escape">
-          {t('Vazgeç', 'Cancel')} <Kbd sx={{ ml: 1 }}>Esc</Kbd>
+          {t('Vazgeç', 'Cancel')}{' '}
+          {/* i18n-ignore-next-line: tuşun üstündeki yazı */}
+          <Kbd sx={{ ml: 1 }}>Esc</Kbd>
         </Button>
       </DialogActions>
     </Dialog>

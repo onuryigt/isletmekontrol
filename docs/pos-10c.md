@@ -32,7 +32,7 @@
 
 ## Varsayımlar ve sonraki aşamalar
 
-- Şube ayarı yoksa o işlemi onaylayabilecek diğer yöneticiler seçilir. Kişi ve rol seçimi uzaktan kanalı sınırlar. Yerinde PIN için POS-4 yetkileri geçerlidir. Eşik önizlemesi POS olay tutarlarını sayar, geçmişteki rol ve muafiyetleri yeniden hesaplamaz. Şüpheli işareti en az beş iptal veya zayi, adisyon iptali ya da en az yüzde 30 oran için verilir.
+- Şube ayarı yoksa o işlemi onaylayabilecek diğer yöneticiler seçilir. Kişi ve rol seçimi uzaktan kanalı sınırlar. İadede seçilenlerden uygun kimse kalmazsa istek hesap sahibine gider. Yerinde PIN için POS-4 yetkileri geçerlidir. Eşik önizlemesi POS olay tutarlarını sayar, geçmişteki rol ve muafiyetleri yeniden hesaplamaz. Şüpheli işareti en az beş iptal veya zayi, adisyon iptali ya da en az yüzde 30 oran için verilir.
 - Bekletme politikasında varsayılan beşinci dakikada SMS, bir karar aralığı daha geçince kesin bitiş vardır. Otomatik rette ilk aralık sonunda talep süresi dolmuş sayılır, geçersiz bağlantı gönderilmez. Denetim aralığı 10 saniyedir. SMS imzası hesap, kişi, talep ve bitişe bağlıdır. Telefonda oturum açılması gerekir.
 - Yeni göç `20270301001500_pos_10c`. Üç tablo da hesap filtresi ve zorunlu satır güvenliği kullanır. Zamanlayıcı için yalnız vadesi gelen hesap kimliklerini döndüren işlevin izni `scripts/apply-app-role.js` içinde. Göçten sonra uygulama rolü izinlerini yenileyin. Mevcut terminal eşlemesi kalır, eski personel oturumları için tekrar giriş gerekir.
 - Oturum üst sınırı mevcut 12 saat, otomatik kilit süresi terminal ayarından gelir. Sunucuda yalnız oturum ve QR özetleri tutulur. Ağ tümüyle kesikken yerel kilit işler, sunucuya iptal bildirimi ulaşamayabilir.

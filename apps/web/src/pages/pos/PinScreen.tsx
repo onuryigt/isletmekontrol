@@ -36,9 +36,7 @@ import { NO_RECORD_TEXT, type OfflineAvailability } from './offline/offlinePin';
 import { MoreMenu, PANEL_HELP, PANEL_HOME, shellNav } from './PosShell';
 import { SUPPORT_PHONE } from '../../config';
 import { displayNumberSx, Initials, srOnly, useFocusRing } from './ui';
-
-export const PIN_MIN = 4;
-export const PIN_MAX = 6;
+import { PIN_MAX, PIN_MIN } from './pinRules';
 
 type Staff = TerminalHome['staff'][number];
 
