@@ -1,3 +1,4 @@
+import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createPosDb } from './idb';
 import { PrintReviews } from './printReview';
@@ -49,4 +50,34 @@ it('yanıt belirsiz ve kalıcı kayıt yoksa sekme yenilendiğinde aynı işlem 
   })).rejects.toThrow('yanıt yok');
   expect(await page().interrupted('k')).toEqual([{ ...item, confirmation: true }]);
   await expect(page().verify('k', 'tmp')).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
+});
+
+it('kasa kapansa da belirsiz ödeme başka sekmede korunur, yetkili kararından sonra açılır', async () => {
+  const f = new IDBFactory();
+  const db = createPosDb(f);
+  await new PrintReviews(db, id => id).confirm(item, async retain => retain());
+  db.close();
+  sessionStorage.clear();
+  const reopened = new PrintReviews(createPosDb(f), id => id);
+  expect(await reopened.interrupted('k')).toEqual([{ ...item, confirmation: true }]);
+  const pay = vi.fn(async () => true);
+  await expect(reopened.confirm({ ...item, opId: 'other' }, pay)).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
+  expect(pay).not.toHaveBeenCalled();
+  await reopened.remove('k', item.opId);
+  await reopened.confirm({ ...item, opId: 'new' }, pay);
+  expect(pay).toHaveBeenCalledTimes(1);
+});
+
+it('eşzamanlı ikinci sekme ödeme başlatamaz ve ilk sekmenin baskı izi korunur', async () => {
+  const f = new IDBFactory();
+  const a = new PrintReviews(createPosDb(f), id => id);
+  const b = new PrintReviews(createPosDb(f), id => id);
+  await a.confirm(item, async () => {
+    sessionStorage.clear();
+    await a.verify('k', 'tmp');
+    await expect(b.verify('k', 'tmp')).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
+    await a.begin(item);
+    a.finish(item.opId);
+  });
+  expect(await b.interrupted('k')).toEqual([item]);
 });

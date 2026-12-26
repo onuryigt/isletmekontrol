@@ -3,8 +3,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import { createPosDb } from '../offline/idb';
 import { PrintReviews } from '../offline/printReview';
-import { ITEM_TOST } from '../offlineTestKit';
-import { ANA, anaKasayiKes, bekle, bekleyeniAc, nakitPenceresi, odemeler, type Sahne, sahne, UCUNCU, IKINCI, KART, istek, gonder, ayir } from '../twoTillTestKit';
+import { ITEM_TOST, pkg } from '../offlineTestKit';
+import { ANA, adisyon, kes, kesinKayit, uyarilar, anaKasayiKes, bekle, bekleyeniAc, nakitPenceresi, odemeler, type Sahne, sahne, UCUNCU, IKINCI, KART, istek, gonder, ayir } from '../twoTillTestKit';
 
 vi.setConfig({ testTimeout: 120_000 });
 const UZUN = { timeout: 30_000 };
@@ -60,4 +60,42 @@ it('bilinmeyen hesap, eski kalan ve ayırma olmayan kart iletisi para veya kilit
   expect((await ask(id, 6000, false)).status).toBe(400);
   expect(await ayir(s, id, UCUNCU, 6000, 6000)).toMatchObject({ result: 'accepted' });
   expect(await odemeler(s.ana)).toEqual([]);
+});
+
+it('ikinci kasada mobil ödeme de önce ana kasada aynı hesabı ayırır', async () => {
+  const mobil = { ...pkg.paymentMethods[1], kind: 'MOBILE' as const, name: 'Mobil', id: crypto.randomUUID() };
+  const eski = pkg.paymentMethods.splice(1, 1, mobil);
+  try {
+    const id = await ac();
+    await bekle(4_000);
+    fireEvent.click(s.ikinci!.q.getByRole("button", { name: "Ödeme ekranı" }));
+    fireEvent.click(within(await nakitPenceresi(s.ikinci!, 'Mobil')).getByRole('button', { name: 'Cihazda onaylandı, kaydet' }));
+    await waitFor(() => expect(s.srv.tickets.get(id)!.payments).toHaveLength(1), UZUN);
+    expect(await ayir(s, id, UCUNCU, 6000, 6000)).toMatchObject({ result: 'rejected' });
+    expect(await odemeler(s.ana, id)).toEqual([]);
+  } finally {
+    pkg.paymentMethods.splice(1, 1, ...eski);
+  }
+});
+
+it('ikinci kasada kesintide sonradan eşlenecek kartla tahsilat başlatılamaz', async () => {
+  s = await sahne({ ikinci: true, kartSonra: true });
+  await kes(s);
+  const id = await adisyon(s.ikinci!, ['Tost'], '₺60,00');
+  const button = s.ikinci!.q.queryByRole('button', { name: 'Kredi kartı ile öde' });
+  if (button) expect(button).toBeDisabled();
+  expect(s.ikinci!.q.getByRole('button', { name: 'Nakit ile öde' })).toBeEnabled();
+  expect(await odemeler(s.ikinci!, id)).toEqual([]);
+});
+
+it('ana kasa bağlantısı kopunca bilinen nakit sunucuya ulaşmadan tam kart tahsilatı yapılamaz', async () => {
+  const id = await ac();
+  expect(await kesinKayit(s, id, UCUNCU, 2000, 6000)).toMatchObject({ result: 'accepted' });
+  await bekle(4_000);
+  s.kabuk.uygulamaKapandi();
+  localStorage.setItem('ik.hub.relay.link', '');
+  await bekle(20_000);
+  fireEvent.click(within(await nakitPenceresi(s.ikinci!, 'Kredi kartı')).getByRole('button', { name: 'Cihazda onaylandı, kaydet' }));
+  await waitFor(() => expect(uyarilar(s.ikinci!).join(' ')).toMatch(/Başka kasada bu hesaptan ödeme alınmış/), UZUN);
+  expect(s.srv.tickets.get(id)!.payments).toEqual([]);
 });

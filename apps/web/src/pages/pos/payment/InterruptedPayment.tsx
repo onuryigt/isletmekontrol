@@ -1,6 +1,7 @@
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Snackbar, Typography } from '@mui/material';
 import { useEffect, useState } from 'react';
 
+import { ApiError } from '../../../api/client';
 import { errorCode } from '../../../lib/posTicketOps';
 import { ApprovalDialog } from '../ApprovalDialog';
 import { fmtMoney } from '../../../lib/format';
@@ -17,6 +18,7 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
   const [pinFor, setPinFor] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [difference, setDifference] = useState<string>();
+  const [reason, setReason] = useState<{ id: string; status: number }>();
   const [error, setError] = useState(false);
   useEffect(() => {
     let generation = 0;
@@ -37,7 +39,6 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
     return () => { ++generation; off(); };
   }, [rt, terminalId]);
   useEffect(() => {
-    setMissing(undefined);
     if (!busy) setApprover(undefined);
     if (!entry || entry.terminalId !== terminalId || busy) return;
     let active = true;
@@ -51,18 +52,36 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
           const saved = await rt.snapshots.loadOps(terminalId, member);
           if (current()) setApprover(saved?.ops.can.approve === true ? member : undefined);
         }
-        const result = await rt.inspectPaymentReview(entry, member, entry.abandonBy === member);
-        if (!current()) return;
-        setMissing(result === 'missing' ? entry.opId : undefined);
-        setDifference(result === 'difference' ? entry.opId : undefined);
-        if (result !== 'recorded' && result !== 'abandoned' && result !== 'failed') return;
-        await rt.log.add('report', `${result === 'recorded' ? 'Ödeme sunucuda doğrulandı' : result === 'failed' ? 'Ödeme başarısız' : 'İşlem sunucuda kapatıldı'} · ${entry.opId} · ${entry.membershipId} → ${member}`);
-        if (!current()) return;
-        await rt.finishPaymentReview(entry);
-        const [next] = await rt.printReviews.interrupted(terminalId);
-        if (current()) {
-          setOpen(false);
-          setEntry(next);
+        const pending = await rt.printReviews.interrupted(terminalId);
+        let closed = false;
+        for (const row of pending) {
+          if (!current()) return;
+          try {
+            const result = await rt.inspectPaymentReview(row, member, row.abandonBy === member);
+            if (!current()) return;
+            if (row.opId === entry.opId) {
+              setMissing(result === 'missing' ? row.opId : undefined);
+              setDifference(result === 'difference' ? row.opId : undefined);
+            }
+            if (result !== 'recorded' && result !== 'abandoned' && result !== 'failed') continue;
+            await rt.log.add('report', `${result === 'recorded' ? 'Ödeme sunucuda doğrulandı' : result === 'failed' ? 'Ödeme başarısız' : 'İşlem sunucuda kapatıldı'} · ${row.opId} · ${row.membershipId} → ${member}`);
+            if (!current()) return;
+            await rt.finishPaymentReview(row);
+            if (row.opId === entry.opId) closed = true;
+          } catch (err) {
+            if (!current()) return;
+            if (row.opId === entry.opId) {
+              setError(true);
+              if (err instanceof ApiError) setReason({ id: row.opId, status: err.status });
+            }
+          }
+        }
+        if (closed && current()) {
+          const [next] = await rt.printReviews.interrupted(terminalId);
+          if (current()) {
+            setOpen(false);
+            setEntry(next);
+          }
         }
       } catch { if (current()) setError(true); }
       finally { checking = false; }
@@ -115,6 +134,7 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
       setPinFor(undefined);
     } catch (err) {
       if (!current()) return;
+      if (err instanceof ApiError) setReason({ id: entry.opId, status: err.status });
       if (approval) throw err;
       if (!rt.offline && errorCode(err) === 'POS_ABANDON_APPROVAL_REQUIRED') setPinFor(scope);
       else setError(true);
@@ -128,7 +148,7 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
           : [label, entry.staffName, t('Önceki kasiyerin kontrol etmesi gereken ödeme var.', 'The previous cashier must review a payment.')].filter(Boolean).join(' · ')}
       </Alert>
     </Snackbar>
-    <Dialog open={allowed && open} onClose={() => setOpen(false)} aria-labelledby="print-review-title">
+    <Dialog open={allowed && open && pinFor !== scope} onClose={() => setOpen(false)} aria-labelledby="print-review-title">
       <DialogTitle id="print-review-title">{label}</DialogTitle>
       <DialogContent>
         <Typography>{entry.confirmation ? t('Ödeme belirsiz. Tekrar para almayın.', 'Payment uncertain. Do not collect again.') : t('Fiş basımı yarıda kaldı. Fiş tek başına ödeme kanıtı değildir.', 'Printing was interrupted. The receipt alone does not confirm payment.')}</Typography>
@@ -141,7 +161,11 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
           ? t('İşlem kasa farkında. Yeniden tahsil etmeyin.', 'Cash discrepancy recorded. Do not collect again.')
           : entry.abandonBy ? t('Alınmadı kararı sunucuda doğrulanana kadar ödeme kapalı.', 'Payment is blocked until the server confirms the decision.')
           : t('Yalnız para alınmadıysa işlemi kapatın. Bu işlem iade yapmaz.', 'Only close this attempt if no money was collected. This does not issue a refund.')}</Alert>
-        {error && allowed && <Alert severity="error">{t('Kayıt güncellenemedi.', 'Could not update the record.')}</Alert>}
+        {error && allowed && <Alert severity="error">{reason?.id === entry.opId && reason.status === 404
+          ? t('Sunucuda kapatma işlemi bulunamadı. Ödeme kilitli kaldı. Sunucu sürümünü kontrol edin.', 'Close operation unavailable. Payment remains locked. Check the server version.')
+          : reason?.id === entry.opId && reason.status === 400
+            ? t('Sunucu kapatma bilgilerini kabul etmedi. Ödeme kilitli kaldı. İşlemi başlatan personeli kontrol edin.', 'Close request rejected. Payment remains locked. Check the original operator.')
+            : t('Kayıt güncellenemedi.', 'Could not update the record.')}</Alert>}
       </DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap', '& button': { minHeight: 48 } }}>
         <Button disabled={busy} onClick={() => setOpen(false)}>{t('Sonra', 'Later')}</Button>

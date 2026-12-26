@@ -58,12 +58,28 @@ export class PrintReviews {
       sessionStorage.setItem(intentKey(terminalId), JSON.stringify([...rows, { ...entry, confirmation: true }]));
     } catch { throw review(); }
     let retained = false;
+    let durable = false;
     this.confirming.add(opId);
     try {
+      // Tek yazma işlemiyle diğer sekmeleri dışla. İstek bundan önce başlayamaz.
+      if (this.db.persistent) {
+        await this.db.ready;
+        if (!this.db.persistent) throw review();
+        await this.db.updateMeta<PrintReview[]>(key(terminalId), (pending = []) => {
+          if (pending.some(r => r.opId === opId || this.alias(r.ticketId) === this.alias(entry.ticketId))) throw review();
+          return [...pending, { ...entry, confirmation: true }];
+        }).catch(() => { throw review(); });
+        durable = true;
+      }
       return await run(() => { retained = true; });
     } finally {
       // Kesinleşen ödemeyi kayıt temizliği yüzünden başarısız gösterme.
-      try { if (!retained) this.clearConfirmation(terminalId, opId); }
+      try {
+        // Baskı veya yönetici incelemesine dönüşmüş kayıt ayrı bir kararla kapanır.
+        if (durable && !retained) await this.db.updateMeta<PrintReview[]>(key(terminalId), (pending = []) =>
+          pending.filter(r => r.opId !== opId || !r.confirmation || !!r.abandonBy));
+        if (!retained || durable) this.clearConfirmation(terminalId, opId);
+      }
       catch { retained = true; }
       this.confirming.delete(opId);
       if (retained) for (const listener of this.listeners) listener();
@@ -77,7 +93,7 @@ export class PrintReviews {
 
   async list(terminalId: string) {
     const items = await this.db.get<PrintReview[]>('meta', key(terminalId));
-    const rows = items ?? [];
+    const rows = (items ?? []).filter(r => !r.confirmation || !this.confirming.has(r.opId));
     const confirmations = this.confirmations(terminalId).filter(r =>
       !this.confirming.has(r.opId) && !rows.some(item => item.opId === r.opId));
     return [...rows, ...confirmations];
@@ -115,6 +131,8 @@ export class PrintReviews {
       await this.db.ready;
       if (!item.terminalId || !this.db.persistent) throw unavailable();
       await this.db.updateMeta<PrintReview[]>(key(item.terminalId), (rows = []) => {
+        rows = rows.filter(r => !(r.confirmation && !r.abandonBy && this.confirming.has(item.opId) &&
+          r.opId === item.opId && this.alias(r.ticketId) === this.alias(item.ticketId)));
         if (rows.some(row => row.opId === item.opId || this.alias(row.ticketId) === this.alias(item.ticketId))) throw blocked();
         return [...rows, item];
       });

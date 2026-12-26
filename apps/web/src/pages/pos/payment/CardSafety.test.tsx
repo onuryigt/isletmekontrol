@@ -49,6 +49,28 @@ describe('Kart güvenliği · sahte cihaz', () => {
     expect(run).toHaveBeenCalledWith(expect.objectContaining({type:'PAY',amount:6000,externalCardConfirmed:true}));
   });
 
+  it.each(['VOIDED', 'PENDING_DEVICE_VOID', 'FAILED', 'PENDING'] as const)('harici ödeme %s ise tahsil edildi sayılmaz', async status => {
+    const method = { id: 'bank', name: 'Banka', kind: 'CARD' as const, terminalType: 'NONE' as const, fastPayment: true, allowCloseWithoutIntegration: true };
+    const notify = vi.fn(), onPaid = vi.fn();
+    const runPay = vi.fn().mockResolvedValue({ ticket: { ...failed, status: 'PAID', remaining: 0,
+      payments: [{ ...payment, id: 'external', status, source: 'MANUAL' }] }, paymentId: 'external', queued: false });
+    const deps = {
+      api: {}, methods: [method], ops: null, staff: { name: 'Kasiyer' }, server: failed, settings: { confirmPayment: false },
+      online: true, busy: false, readOnly: false, payAllowed: true, isDraft: () => false,
+      runPay, adopt: vi.fn(), notify, onFatal: () => false, onPaid, onReopened: vi.fn(),
+    } as unknown as PaymentDeps;
+    function App() {
+      const p = usePayments(deps);
+      return <><button onClick={() => p.quick(method, true)}>Kart</button>{p.layer}</>;
+    }
+    render(<ThemeProvider theme={theme}><App /></ThemeProvider>);
+    fireEvent.click(screen.getByText('Kart'));
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: /Cihazda onaylandı, kaydet/ })); });
+    expect(runPay).toHaveBeenCalledTimes(1);
+    expect(onPaid).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warning' }));
+  });
+
   it('ikinci kontrol dokunuşunu engeller, sorgu sürerken 90. saniyede kapatma ve iptal düğmelerini kilitler', () => {
     vi.useFakeTimers();
     const checkPayment = vi.fn(() => new Promise(() => {}));
