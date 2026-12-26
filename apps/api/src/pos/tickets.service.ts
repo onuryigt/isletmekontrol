@@ -101,6 +101,7 @@ export const TICKET_INCLUDE = {
   terminal: { select: { name: true } },
   table: { select: { id: true, name: true, area: { select: { name: true } } } },
   refunds: { orderBy: { seq: 'asc' } },
+  events: { where: { clientOpId: { not: null } }, select: { clientOpId: true, versionAfter: true }, orderBy: [{ versionAfter: 'asc' }, { clientOpId: 'asc' }] },
 } satisfies Prisma.PosTicketInclude;
 /** POS-5: `load` cari adlarını ve bekleyen banka QR ödemelerinin QR görselini (SVG) ekler. */
 type TicketRow = Prisma.PosTicketGetPayload<{ include: typeof TICKET_INCLUDE }> & { partyNames?: Record<string, string>; qrSvgs?: Record<string, string>; returnable?: string[] };
@@ -376,6 +377,11 @@ export function ticketView(t: TicketRow) {
       clientAt: p.clientAt,
       matchStatus: p.matchStatus,
     })),
+    /**
+     * Bu görünüme girmiş kasa işlemlerinin kimlikleri: kasa, kuyruğunda duran aynı işlemi ikinci kez eklemez
+     * (docs/sozlesme/uygulanan-islemler.md). Adisyon okunduktan sonra yazılan olayın kimliği verilmez.
+     */
+    appliedOps: t.events.filter((e) => e.versionAfter <= t.version).map((e) => e.clientOpId!),
   };
 }
 export type TicketView = ReturnType<typeof ticketView>;

@@ -114,6 +114,7 @@ describe('POS-10b çevrimdışı ödeme', () => {
     // İstek sunucuya ulaştı, yanıt kayboldu (istemci yanıtı görmedi).
     await C().post(`/pos/tickets/${t1.id}/commands`).send({ clientOpId: key, version: t1.version, type: 'PAY', paymentMethodId: cash.id, mode: 'AMOUNT', amount: 4_000, tendered: 5_000, expectedRemaining: 4_000 }).expect(200);
     const st = (await C().get(`/pos/ops/${key}`).expect(200)).body;
+    expect(st.ticket.appliedOps.filter((op: string) => op === key)).toHaveLength(1);
     expect(st).toMatchObject({ clientOpId: key, applied: true, type: 'PAY', ticketId: t1.id, payment: { kind: 'CASH', amount: 4_000, change: 1_000, status: 'SUCCESS' } });
     expect(st.ticket).toMatchObject({ id: t1.id, status: 'PAID' });
     // Eski sürümle yeniden deneme bile tekrar sayılır (anahtar sürüm denetiminden önce bakılır).

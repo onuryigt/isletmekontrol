@@ -143,7 +143,10 @@ describe('Yerel merkez: ana kasa üzerinden nakit ödeme', () => {
     const direct = s.kit.terminal(kasa2.deviceToken, sW2);
     const t = await ticketWith([pide]);
     const body = pay(t, 5000, 12000);
-    expect((await one(k2Pay(t, body))).status).toBe('ok');
+    const viaHub = await one(k2Pay(t, body));
+    expect(viaHub.status).toBe('ok');
+    // İkinci kasa kendi kuyruğundaki ödemeyi bu kimlikten tanır: sunucudaki adisyona girmiş.
+    expect(viaHub.ticket.appliedOps).toContain(body.clientOpId);
     const again = await direct.post('/pos/replay').send({ ops: [{ kind: 'COMMAND', ticketId: t.id, body }] }).expect(200);
     expect(again.body.results[0].status).toBe('duplicate');
     expect((await one(k2Pay(t, body))).status).toBe('duplicate');
@@ -159,6 +162,9 @@ describe('Yerel merkez: ana kasa üzerinden nakit ödeme', () => {
     const r = await one(k2Pay(t, second));
     expect(r).toMatchObject({ status: 'ok', held: { applied: 0, amount: 12000 } });
     expect(['OVERPAID', 'TICKET_CLOSED']).toContain(r.held.reason);
+    // Tamamı kasa farkına yazılan ödeme adisyona girmedi.
+    expect(r.ticket.appliedOps).toContain(first.clientOpId);
+    expect(r.ticket.appliedOps).not.toContain(second.clientOpId);
     expect(await payments(t.id)).toHaveLength(1);
     const d = await diffs(second.clientOpId);
     expect(d).toHaveLength(1);
