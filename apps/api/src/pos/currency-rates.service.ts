@@ -1,0 +1,59 @@
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+
+import { Access } from '../access/access';
+import { audit } from '../audit/audit';
+import { changed } from '../audit/changes';
+import { PrismaService, type Tx } from '../db/prisma.service';
+import { visibleBranches } from '../finance/finance-common';
+import { tmsg } from '../i18n/msg';
+import { currencyCode } from '../sales/currency';
+import { actorName } from '../stock/stock-common';
+import type { PutCurrencyRatesDto } from './currency-rates.controller';
+import { PosEventsService } from './events.service';
+import { FOREIGN_CODES } from './foreign-cash';
+
+const text = (rows: { code: string; rate: unknown }[]) => rows.map((r) => `${r.code} ${Number(r.rate)}`).join(', ') || null;
+
+@Injectable()
+export class CurrencyRatesService {
+  constructor(private readonly db: PrismaService, private readonly events: PosEventsService) {}
+
+  get(access: Access, businessId: string) {
+    return this.db.run(access, (tx) => this.view(tx, access, businessId));
+  }
+
+  private async view(tx: Tx, access: Access, businessId: string) {
+    const business = await tx.business.findUnique({ where: { id: businessId }, select: { currency: true } });
+    if (!business) throw new NotFoundException('İşletme bulunamadı.');
+    if (!(await visibleBranches(tx, access, ['POS_MANAGE'], { businessId })).length) throw new ForbiddenException('Bu şube yetki alanınızda değil.');
+    const currency = currencyCode(business.currency);
+    const rows = await tx.posCurrencyRate.findMany({ where: { businessId, active: true }, orderBy: { code: 'asc' } });
+    return { currency, codes: FOREIGN_CODES.filter((c) => c !== currency), canEdit: access.coversBusiness('POS_MANAGE', businessId),
+      rates: rows.filter((r) => r.code !== currency).map((r) => ({ code: r.code, rate: Number(r.rate), updatedByName: r.updatedByName, updatedAt: r.updatedAt })) };
+  }
+
+  put(access: Access, { businessId, rates }: PutCurrencyRatesDto) {
+    return this.db.run(access, async (tx) => {
+      const business = await tx.business.findUnique({ where: { id: businessId }, select: { currency: true } });
+      if (!business) throw new NotFoundException('İşletme bulunamadı.');
+      if (!access.coversBusiness('POS_MANAGE', businessId)) throw new ForbiddenException('Bu işletmenin satış ekranı işlem kurallarını yönetme yetkiniz yok.');
+      if (rates.some((r) => r.code === currencyCode(business.currency))) throw new BadRequestException(tmsg('İşletmenin kendi para birimi döviz olarak eklenmez.'));
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('pos-kur:' || ${businessId}::text, 0))`;
+      const old = await tx.posCurrencyRate.findMany({ where: { businessId }, orderBy: { code: 'asc' } });
+      const updatedByName = await actorName(tx, access);
+      for (const { code, rate } of rates) {
+        const row = old.find((o) => o.code === code);
+        if (!row) await tx.posCurrencyRate.create({ data: { accountId: access.accountId, businessId, code, rate, updatedByName } });
+        else if (!row.active || Number(row.rate) !== rate) await tx.posCurrencyRate.update({ where: { id: row.id }, data: { rate, active: true, updatedByName } });
+      }
+      const closed = old.filter((o) => o.active && !rates.some((r) => r.code === o.code)).map((o) => o.id);
+      if (closed.length) await tx.posCurrencyRate.updateMany({ where: { id: { in: closed } }, data: { active: false, updatedByName } });
+      const next = [...rates].sort((a, b) => a.code.localeCompare(b.code));
+      await audit(tx, access, { action: 'pos.currency_rates_updated', entityType: 'Business', entityId: businessId,
+        meta: { businessId, ...changed({ rates: text(old.filter((o) => o.active)) }, { rates: text(next) }) } });
+      const ids = (await tx.branch.findMany({ where: { businessId }, select: { id: true } })).map((b) => b.id);
+      if (ids.length) this.events.publish(ids, { type: 'menu' });
+      return this.view(tx, access, businessId);
+    });
+  }
+}

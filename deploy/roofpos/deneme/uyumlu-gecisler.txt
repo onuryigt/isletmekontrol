@@ -17,3 +17,5 @@
 20270301275000_urun_satis_saati 51aed7a4c961d592407a19b7d4c75ade916fa16c45ffdf395055e23b72ec7447
 # Adisyona varsayılanı boş liste olan ek indirim sütunu; eski sürüm okumaz ve yazmaz.
 20270301277000_ek_adisyon_indirimi b4cd44d4b164eea86a690e364c1ed528180afcc8f6976e4b83ca3a34731827ad
+# Yeni kur tablosu ve ödemeye boş geçilebilen döviz sütunları; eski sürüm ikisini de kullanmaz.
+20270301278000_dovizle_odeme 45e9771bb06f3b33e24f47cbedb8da5ff9008ed4954dd400025434b961bd3160

@@ -742,6 +742,7 @@ export const AUDIT_ACTIONS = {
   'pos.ops_policy_updated': 'Servis ücreti ve indirim kuralları değişti',
   'pos.role_limits_updated': 'Satış ekranı rol limitleri değişti',
   'pos.cash_limits_updated': 'Nakit sınırı değişti',
+  'pos.currency_rates_updated': 'Kasa döviz kurları değişti',
   'pos.approval_rules_updated': 'Satış ekranı onay kuralları değişti',
   'pos.refund_second_approval_on': 'Müdürün iadesinde ikinci onay açıldı',
   'pos.refund_second_approval_off': 'Müdürün iadesinde ikinci onay kapatıldı',

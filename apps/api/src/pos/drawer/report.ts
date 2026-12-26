@@ -176,6 +176,8 @@ export async function mismatches(tx: Tx, branchId: string, rows: Sale[]) {
 interface TicketPayment {
   kind: string; name: string; amount: number; tip: number; bankName: string | null; tendered: number | null; change: number; source: string;
   takenByName: string; takenByMembershipId: string | null; createdAt: Date; number: number; courierShift: boolean; currency: string | null;
+  /** Yalnız dövizle alınan nakitte bulunur. */
+  foreignCode?: string | null; foreignAmount?: number | null;
 }
 
 // Kimliği bulunmayan eski kayıtları aynı isimli üyelerle birleştirme.
@@ -220,6 +222,7 @@ interface RefundRow { paymentId?: string; kind: string; name?: string; amount: n
 export async function tenderRows(tx: Tx, branchId: string, where: TenderWhere) {
   const payments = await tx.$queryRaw<(TicketPayment & { noTill: boolean })[]>(Prisma.sql`
     SELECT y.kind::text AS kind, y.name, y.amount, y.tip, y.bank_name AS "bankName", y.tendered, y.change, y.source,
+      y.foreign_code AS "foreignCode", y.foreign_amount AS "foreignAmount",
       y.taken_by_name AS "takenByName", y.taken_by_membership_id AS "takenByMembershipId", y.created_at AS "createdAt",
       t.number, d.shift_id IS NOT NULL AS "courierShift", x.currency, pos_payment_no_till(y.kind::text, y.source, y.terminal_id) AS "noTill"
     FROM pos_tickets t
@@ -242,7 +245,8 @@ export async function tenderRows(tx: Tx, branchId: string, where: TenderWhere) {
   `);
   const collections = await tx.posAccountEntry.findMany({ where: { branchId, kind: 'COLLECTION', reversedAt: null, ...where.collections }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     select: { amount: true, method: true, terminalId: true } });
-  return { payments, collections, refunds: refunds.map(({ payments: parts, outside, ...r }) => ({ ...r,
+  const own = payments.map(({ foreignCode, foreignAmount, ...p }): typeof payments[number] => (foreignCode ? { ...p, foreignCode, foreignAmount } : p));
+  return { payments: own, collections, refunds: refunds.map(({ payments: parts, outside, ...r }) => ({ ...r,
     parts: (parts as unknown as RefundRow[]).map((part, i) => ({ ...part, noTill: Boolean(outside?.[i]) })) })) };
 }
 

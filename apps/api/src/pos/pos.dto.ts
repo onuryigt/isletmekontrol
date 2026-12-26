@@ -1,6 +1,7 @@
 import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateBy, ValidateIf, ValidateNested } from 'class-validator';
 
+import { FOREIGN_CODES, type ForeignCode } from './foreign-cash';
 import { GROUP_SELECT_MAX, ITEM_GROUP_MAX, MULTIPLIER_MAX } from './item-groups';
 
 const nullable = (_: unknown, v: unknown) => v !== null;
@@ -685,6 +686,14 @@ export class CustomItemDto {
   @IsInt() @Min(0) @Max(10_000) taxRateBp!: number;
 }
 
+export class ForeignCashDto {
+  @IsIn(FOREIGN_CODES) code!: ForeignCode;
+  /** Dövizin yüzde biri (sent). */
+  @IsInt() @Min(1) @Max(1_000_000_000) amount!: number;
+  /** Ekranda görünen kur; bu arada değiştiyse ödeme alınmaz. */
+  @IsNumber({ maxDecimalPlaces: 6 }) @Min(0.0001) @Max(1_000_000) rate!: number;
+}
+
 /** Komut: tür ve türün alanları. Alanların türe göre doğrulaması serviste yapılır. */
 export class TicketCommandDto {
   @IsUUID() clientOpId!: string;
@@ -704,6 +713,8 @@ export class TicketCommandDto {
   @IsOptional() @IsInt() @Min(0) amount?: number;
   /** Kuruş: nakitte müşterinin verdiği. */
   @IsOptional() @IsInt() @Min(0) @Max(1_000_000_000) tendered?: number;
+  /** PAY: müşterinin verdiği döviz (`tendered` yerine); karşılığını sunucu hesaplar, para üstü işletme birimindedir. */
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => ForeignCashDto) foreign?: ForeignCashDto;
   // ---- POS-2 ----
   /** ADD_ITEM / UPDATE_LINE: seçenekler. Verilmezse varsayılanlar uygulanır. */
   @IsOptional() @IsArray() @ArrayMaxSize(60) @ValidateNested({ each: true }) @Type(() => OptionPickDto) options?: OptionPickDto[];

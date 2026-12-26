@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, UnprocessableEntityException } 
 import { denominationTotal, normalizeDenominations } from '../../finance/finance';
 import type { DayEnd } from './drawer.dto';
 import { tmsg } from '../../i18n/msg';
+import { countForeign } from '../foreign-cash';
 
 export function conflict(code: string, message: string, details: Record<string, unknown> = {}): never {
   throw new ConflictException({ statusCode: 409, code, message, ...details });
@@ -63,6 +64,8 @@ export interface Tender {
   bankName: string | null;
   source: string;
   courierShift?: boolean;
+  foreignCode?: string | null;
+  foreignAmount?: number | null;
 }
 
 export const sum = <T>(rows: T[], value: (row: T) => number) => rows.reduce((a, r) => a + value(r), 0);
@@ -116,16 +119,19 @@ export function countedCash(input: Pick<DayEnd, 'cash' | 'denominations'>) {
   return { cash: money(input.cash ?? denominationTotal(denominations)), denominations };
 }
 
-export function declaration(input: DayEnd, system: ReturnType<typeof expected>) {
-  const { cash, denominations } = countedCash(input);
-  if (input.carryOver > cash) throw new BadRequestException('Bırakılan tutar sayımı aşamaz.');
+/** `payments`: bu sayımın ödemeleri. Sayılan döviz karşılığıyla nakde eklenir; kasada yalnız işletme birimi bırakılır. */
+export function declaration(input: DayEnd, system: ReturnType<typeof expected>, payments: Tender[] = []) {
+  const { cash: local, denominations } = countedCash(input);
+  if (input.carryOver > local) throw new BadRequestException('Bırakılan tutar sayımı aşamaz.');
+  const foreign = countForeign(payments, input.foreign);
+  const cash = money(local + foreign.value);
   const banks = input.banks.map(b => ({ name: b.name.trim(), amount: b.amount }));
   if (banks.some(b => !b.name) || new Set(banks.map(b => b.name.toLocaleLowerCase('tr'))).size !== banks.length)
     throw new BadRequestException('Her banka için tek satır ve bir ad gerekli.');
   const card = money(sum(banks, b => b.amount));
   const diff = { cash: money(cash - system.cash), card: money(card - system.card), mobile: money(input.mobile - system.mobile) };
   const note = Object.values(diff).some(Boolean) ? reason(input.reason) : input.reason?.trim();
-  return { cash, banks, card, mobile: input.mobile, denominations, diff, note, totalDiff: money(diff.cash + diff.card + diff.mobile) };
+  return { cash, banks, card, mobile: input.mobile, denominations, diff, note, totalDiff: money(diff.cash + diff.card + diff.mobile), ...(foreign.lines.length ? { foreign: foreign.lines } : {}) };
 }
 
 export function attention(opened: Date, now: Date, minutes: number) {

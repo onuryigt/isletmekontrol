@@ -58,6 +58,8 @@ import { allocateOpen, equalShare, isValidSplitParts, itemShares, lineShare, SER
 import { gate, gateAppAmount, isDraft, livePayments, OpsEnv, takeReason, tl, type LineRow, type TicketRowLike } from './ticket-ops';
 import { lockAccounts } from './account-matching';
 import { cashOf, takeCash, type CashOver } from './cash-limit';
+import { foreignValue } from './foreign-cash';
+import { currencyCode } from '../sales/currency';
 import { movesToOpenDay } from './drawer/session-day';
 import { dayClosed, refuse, tillRequired } from './drawer/rules';
 import { clientTime, offlineCloseAt } from './offline-time';
@@ -376,6 +378,19 @@ function ticketCash({ tx, ctx, t }: Pick<PayEnv, 'tx' | 'ctx' | 't'>, recordId: 
   return takeCash(tx, { accountId, businessId, branchId, staffName, source: 'TICKET', recordId, ownerId: t.id, before: cashOf(payments, recordId), amount, taken });
 }
 
+/** Müşterinin verdiği döviz ve karşılığı. Kur ekranda görünenden farklıysa ödeme alınmaz: müşteriye başka tutar söylenmiştir. */
+async function foreignCash({ tx, ctx, dto }: PayEnv, method: { kind: string }) {
+  const { code, amount, rate } = dto.foreign!;
+  if (method.kind !== 'CASH' || dto.tendered !== undefined) throw bad('POS_FOREIGN_INVALID', tmsg('Döviz yalnız nakit ödemede alınır; alınan tutar dövizle girilir.'));
+  if (dto.offline) throw bad('POS_FOREIGN_OFFLINE', tmsg('Dövizle ödeme internet ister. İnternet yokken işletmenin para birimiyle nakit alın.'));
+  const row = await tx.posCurrencyRate.findFirst({ where: { businessId: ctx.businessId, code, active: true } });
+  if (!row || code === currencyCode(ctx.currency)) throw conflict('POS_CURRENCY_CLOSED', tmsg('{birim} kasada kabul edilmiyor. Kurlar yönetim panelinden eklenir.', { birim: code }));
+  if (Number(row.rate) !== rate) throw conflict('POS_CURRENCY_RATE_CHANGED', tmsg('{birim} kuru değişti. Yeni tutarı müşteriye söyleyip yeniden deneyin.', { birim: code }), { currency: code, rate: Number(row.rate) });
+  const value = foreignValue(amount, rate);
+  if (value < 1 || value > 1_000_000_000) throw bad('POS_PAYMENT_AMOUNT', tmsg('Tutarı girin.'));
+  return { code, amount, rate, value };
+}
+
 async function pay(env: PayEnv) {
   const { tx, ctx, t, dto, now, settings } = env;
   if (dto.skipDeviceValidation !== undefined) throw bad('POS_SKIP_VALIDATION_REJECTED', tmsg('Cihaz doğrulaması istemciden kapatılamaz; yöntemin ayarı geçerlidir.'));
@@ -490,8 +505,9 @@ async function pay(env: PayEnv) {
   // Nakit: alınan ve para üstü kaydedilir. Alınan kalan tutardan azsa kısmi ödemedir (yalnız biçim verilmişse).
   let tendered: number | null = null;
   let change = 0;
+  const foreign = dto.foreign ? await foreignCash(env, method) : null;
   if (method.kind === 'CASH') {
-    tendered = dto.tendered ?? amount + tip;
+    tendered = foreign?.value ?? dto.tendered ?? amount + tip;
     if (tendered < amount + tip) {
       if (explicit && (mode === 'FULL' || mode === 'AMOUNT') && tendered > tip) amount = tendered - tip;
       else throw bad('POS_TENDERED_SHORT', tmsg('Alınan nakit tutardan az.'), { due: amount + tip });
@@ -584,6 +600,7 @@ async function pay(env: PayEnv) {
       amount,
       tendered,
       change,
+      ...(foreign ? { foreignCode: foreign.code, foreignAmount: foreign.amount, foreignRate: foreign.rate } : {}),
       takenByMembershipId: ctx.membershipId,
       takenByName: ctx.staffName,
       status,
@@ -630,6 +647,7 @@ async function pay(env: PayEnv) {
     tip,
     tendered,
     change,
+    ...(foreign ? { foreign: { code: foreign.code, amount: foreign.amount, rate: foreign.rate } } : {}),
     status,
     remainingBefore: remaining,
     partial: amount < remaining,
@@ -803,7 +821,7 @@ async function paymentEdit(env: PayEnv) {
   const cashLimit = cash ? await ticketCash(env, p.id, livePayments(env.t), p.amount) : null;
   await tx.posTicketPayment.update({
     where: { id: p.id },
-    data: { paymentMethodId: method.id, kind: method.kind, name: method.name, provider: method.provider, edits: edits as Prisma.InputJsonValue, ...(cash ? (p.kind === 'CASH' ? {} : { tendered: p.amount + p.tip, change: 0 }) : { tendered: null, change: 0 }) },
+    data: { paymentMethodId: method.id, kind: method.kind, name: method.name, provider: method.provider, edits: edits as Prisma.InputJsonValue, ...(cash ? (p.kind === 'CASH' ? {} : { tendered: p.amount + p.tip, change: 0 }) : { tendered: null, change: 0, foreignCode: null, foreignAmount: null, foreignRate: null }) },
   });
   await finishTotals(env, priceOf(env.t).total);
   await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, {

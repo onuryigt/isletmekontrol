@@ -413,6 +413,7 @@ function renderBill(out: Out, b: ReceiptBlock, d: BillReceiptData, cfg: RenderSe
       out.text('ÖDEMELER', { ...plain, bold: true, invert: b.invert, align: b.align });
       for (const p of d.payments) {
         out.row(p.name, money(p.amount), plain);
+        if (p.foreign) out.row(`${(p.foreign.amount / 100).toFixed(2)} ${p.foreign.code} x ${p.foreign.rate}`, '', plain, 2);
         if (p.tendered) out.row('Verilen', money(p.tendered), plain, 2);
         if (p.change) out.row('Para üstü', money(p.change), plain, 2);
       }

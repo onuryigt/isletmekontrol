@@ -42,6 +42,7 @@ import { loadSuggestions, SUGGESTION_LIMIT, writeSuggestions } from './qr/sugges
 import { loadItemTags, writeItemTags } from './qr/item-tags';
 import { AllergenError, normalizeAllergens } from './allergens';
 import { categoryPath, depthOf, moveError } from './menu-tree';
+import { currencyCode } from '../sales/currency';
 import { applyDuePrices } from './price-schedule';
 import { type CatalogActor, draftChannelPrice, draftPrice, draftPrices, lockDrafting, priceVersioningOn } from './price-versions.service';
 import { lockItems, PricedItem, saveBranchPrices } from './price-writer';
@@ -923,12 +924,14 @@ export class PosCatalogService {
         .filter((i) => i.kind !== 'SET' || setSellable(defs.items.get(i.id)?.slots ?? []))
         // Koşulsuz zorunlu seçim grubu geçici kapalı ürün satılamaz.
         .filter((i) => i.kind === 'SET' || !pausedGroupBlocker(defs.items.get(i.id)?.groups ?? []));
+      const rates = await tx.posCurrencyRate.findMany({ where: { businessId: ctx.businessId, active: true }, orderBy: { code: 'asc' } });
       const body = {
         terminal: { id: ctx.terminalId, name: ctx.terminalName, branchName: ctx.branchName, businessName: ctx.businessName, timezone: ctx.timezone, currency: ctx.currency },
         categories: categories.map((c) => ({ id: c.id, name: c.name, nameI18n: i18nOf(c.nameI18n), color: c.color, sortOrder: c.sortOrder, parentId: c.parentId && live.has(c.parentId) ? c.parentId : null, showOnPos: c.showOnPos && !draftOnly.has(c.id), kind: c.kind, imageUrl: imageUrlOf(c.imageKey), courseNo: c.courseNo ?? null })),
         items: sellable,
         topSellingItemIds: sellableTop(await topSellers(tx, ctx), sellable),
         paymentMethods: methods.map((m) => ({ id: m.id, kind: m.kind, name: m.name, ...methodFlags(m), ...(!this.cardTerminal.available ? { terminalAvailable: false } : {}) })),
+        currencyRates: rates.filter((r) => r.code !== currencyCode(ctx.currency)).map((r) => ({ code: r.code, rate: Number(r.rate) })),
         optionGroups: [...optionGroups.values()],
         // u-sadakat-qr 9: en çok kullanılanlar önde, kapsam ürün/kategori kimlikleriyle.
         notePresets: rankNotes(notes, await noteUsage(tx, ctx.accountId, ctx.businessId)).map(packageNote),

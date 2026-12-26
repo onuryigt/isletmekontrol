@@ -328,6 +328,7 @@ export function ticketView(t: TicketRow) {
       tip: p.tip,
       tendered: p.tendered,
       change: p.change,
+      ...(p.foreignCode ? { foreign: { code: p.foreignCode, amount: p.foreignAmount, rate: Number(p.foreignRate) } } : {}),
       status: p.status,
       mode: p.mode,
       splitPart: p.splitPart,
