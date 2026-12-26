@@ -59,7 +59,7 @@ describe('Yanıtı kaybolan ödemeyi kapatma', () => {
     expect((await abandon(open, add).expect(200)).body).toMatchObject({ applied: true, type: 'ADD_ITEM', payment: null });
   });
 
-  it('kısmi kasa farkı yazılmış ama ödemesi olmayan kimlik yine kapatılır; tam fark kapatılmaz', async () => {
+  it('ödemesi olmayan kimlik kasa farkı kısmi de tam da olsa kapatılır: sonradan doğrudan gelen ödeme işlenmez', async () => {
     const t = await ticket();
     const op = randomUUID();
     await diff(t, op, 500, { reason: 'OVERPAID', resolution: 'REFUNDED' }).expect(201);
@@ -69,8 +69,16 @@ describe('Yanıtı kaybolan ödemeyi kapatma', () => {
     const full = randomUUID();
     await diff(t, full, 2_000).expect(201);
     const r = (await abandon(t, full).expect(200)).body;
-    expect(r).toMatchObject({ applied: false, cashDiff: { amount: 2_000 } });
-    expect(r.abandoned).toBeUndefined();
+    expect(r).toMatchObject({ applied: false, abandoned: { byName: 'Ali Kasa' }, cashDiff: { amount: 2_000 } });
+    expect((await pay(t, full).expect(409)).body.code).toBe('POS_PAYMENT_ABANDONED');
+    expect(await rows('SELECT 1 FROM pos_ticket_payments WHERE client_op_id = $1', full)).toEqual([]);
+    expect(await late(full)).toHaveLength(1);
+    // Kuyruktan gelen kopya eskisi gibi çözülmüş sayılır: ikinci fark ve ödeme yok.
+    const queued = (await k.W().post('/pos/replay').send({ ops: [{ kind: 'COMMAND', ticketId: t.id, body: { ...body(t, full), offline: true, clientAt: new Date().toISOString() } }] }).expect(200)).body.results[0];
+    expect(queued).toMatchObject({ status: 'ok', held: { applied: 0, amount: 2_000, reason: 'TICKET_CLOSED' } });
+    expect((await rows('SELECT 1 FROM pos_cash_diffs WHERE ticket_id = $1', t.id)).length).toBe(2);
+    // Tekrarı aynı sonucu verir.
+    expect((await abandon(t, full).expect(200)).body).toMatchObject({ abandoned: r.abandoned, cashDiff: { amount: 2_000 } });
   });
 
   it('kasa farkı adisyon kilidini bekler: kapatmayla aynı anda gelirse sonuç yanıtta görünenle aynıdır', async () => {
@@ -95,10 +103,11 @@ describe('Yanıtı kaybolan ödemeyi kapatma', () => {
       const key = randomUUID();
       const [d, a] = await Promise.all([diff(u, key, 2_000), abandon(u, key)]);
       expect([d.status, a.status]).toEqual([201, 200]);
-      // Fark önce yazıldıysa kimlik kapatılmaz; kapatma önceyse fark sonradan eklenir.
+      // Hangisi önce gelirse gelsin kimlik kapanır ve fark durur.
       const last = (await k.W().get(`/pos/ops/${key}`).expect(200)).body;
       expect(last.cashDiff).toMatchObject({ amount: 2_000 });
-      expect(!!last.abandoned).toBe(!!a.body.abandoned);
+      expect(last.abandoned).toEqual(a.body.abandoned);
+      expect(last.abandoned).toBeTruthy();
     }
   });
 
@@ -126,6 +135,25 @@ describe('Yanıtı kaybolan ödemeyi kapatma', () => {
     const r = await abandon(t, op, { startedByMembershipId: randomUUID(), ...k.approve() }).expect(400);
     expect(r.body.code).toBe('POS_ABANDON_STARTER_INVALID');
     expect(await event(op)).toBeUndefined();
+  });
+
+  it('başlatan hesaptan çıkarılmışsa hesaptaki izi yeter: adı son işleminden alınır', async () => {
+    const gone = await k.kit.invite('Personel', [{ branchId: k.A.branchId }], 'Giden Garson');
+    await k.kit.api(k.A).put(`/pos/staff/${gone.membershipId}/pin`).send({ pin: '4826' }).expect(200);
+    const t = await k.ticketWith(k.kit.terminal(k.deviceToken, await k.kit.login(k.deviceToken, gone.membershipId, '4826')), [[k.items.cay, 1]]);
+    // Hiç işlem yapmadan çıkarılan kişi: yalnız işlem kaydında izi var.
+    const quiet = await k.kit.invite('Personel', [{ branchId: k.A.branchId }], 'Sessiz Giden');
+    for (const x of [gone, quiet]) await k.kit.api(k.A).delete(`/members/${x.membershipId}`).expect(200);
+    const op = randomUUID();
+    // Başkasının ödemesi: onay yine gerekir.
+    expect((await abandon(t, op, { startedByMembershipId: gone.membershipId }).expect(403)).body.code).toBe('POS_ABANDON_APPROVAL_REQUIRED');
+    expect((await abandon(t, op, { startedByMembershipId: gone.membershipId, ...k.approve() }).expect(200)).body).toMatchObject({ applied: false, abandoned: { byName: 'Ali Kasa' } });
+    expect((await event(op)).payload).toMatchObject({ startedBy: gone.membershipId, startedByName: 'Giden Garson' });
+    const other = randomUUID();
+    await abandon(t, other, { startedByMembershipId: quiet.membershipId, ...k.approve() }).expect(200);
+    expect((await event(other)).payload).toMatchObject({ startedByName: 'Silinmiş kişi' });
+    // Kişi olmayan bir kaydın kimliği (adisyon) iz sayılmaz.
+    expect((await abandon(t, randomUUID(), { startedByMembershipId: t.id, ...k.approve() }).expect(400)).body.code).toBe('POS_ABANDON_STARTER_INVALID');
   });
 
   it('kapatılmış kimlikle gelen ödemenin gerçek göndereni ve tutarı bir kez kayda geçer', async () => {

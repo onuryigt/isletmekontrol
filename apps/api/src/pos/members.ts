@@ -52,6 +52,24 @@ export async function membersWithAccess(tx: Tx, accountId: string, where: { ids?
   }));
 }
 
+/**
+ * Hesaptan çıkarılmış (üyeliği silinmiş) kişinin adı: son adisyon işleminden, yoksa açtığı ya da garsonu
+ * olduğu adisyondan. Adı kalmamış ama hesapta izi (üyelik işlem kaydı ya da kasa girişi) olan kişi için
+ * genel ad döner; hiç izi yoksa null.
+ */
+export async function removedMemberName(tx: Tx, accountId: string, id: string): Promise<string | null> {
+  const event = await tx.posTicketEvent.findFirst({ where: { accountId, membershipId: id }, orderBy: { createdAt: 'desc' }, select: { actorName: true } });
+  if (event) return event.actorName;
+  const ticket = await tx.posTicket.findFirst({ where: { accountId, OR: [{ openedByMembershipId: id }, { waiterMembershipId: id }] }, orderBy: { openedAt: 'desc' }, select: { openedByMembershipId: true, openedByName: true, waiterName: true } });
+  if (ticket) return (ticket.openedByMembershipId === id ? ticket.openedByName : ticket.waiterName) ?? REMOVED_MEMBER;
+  const trace =
+    (await tx.posStaffLogin.findFirst({ where: { accountId, membershipId: id }, select: { membershipId: true } })) ??
+    (await tx.auditLog.findFirst({ where: { accountId, entityType: 'Membership', entityId: id }, select: { id: true } }));
+  return trace ? REMOVED_MEMBER : null;
+}
+
+const REMOVED_MEMBER = 'Silinmiş kişi';
+
 /** "Ayşe Yılmaz" → "AY" (PIN ekranındaki kişi kutusu). */
 export function initialsOf(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
