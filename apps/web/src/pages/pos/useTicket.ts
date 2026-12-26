@@ -65,7 +65,7 @@ export interface UseTicket {
    * sorulur: uygulandıysa o hal döner, sorulamıyorsa nakit kuyruğa (aynı
    * anahtarla) yazılır, diğer yöntemde "sonuç bilinmiyor" hatası verilir.
    */
-  runPay(cmd: PayCommand, opts: { queue: boolean; cashFallback?: boolean; label?: string; force?: boolean }): Promise<{ ticket: Ticket; queued: boolean; paymentId?: string | null }>;
+  runPay(cmd: PayCommand, opts: { queue: boolean; card?: boolean; cashFallback?: boolean; label?: string; force?: boolean }): Promise<{ ticket: Ticket; queued: boolean; paymentId?: string | null }>;
   /**
    * Kesikte mutfağa gönder: fiş kasadan basılır, gönderim kuyruğa yazılır ve
    * bağlantı gelince sunucu aynı fişi yeniden bastırmaz. Basılamayan yazıcı varsa `warning` döner.
@@ -573,6 +573,9 @@ export function useTicket(
       const res = await outcome;
       const ticket = res.status === 'ok' ? res.ticket : optimisticNow();
       if (!ticket || (ticket.paidTotal ?? 0) + (ticket.pendingTotal ?? 0) > ticket.total) throw review(true);
+      if (res.status !== 'ok' && !rt.db.persistent && !ticket.queuedClose) {
+        printWarning = ['Ödeme yalnızca bellekte. Eşitleme bitene kadar bu sayfayı kapatmayın veya yenilemeyin.', printWarning].filter(Boolean).join(' ');
+      }
       return { ticket: printWarning ? { ...ticket, localPrintWarning: printWarning } : ticket, queued: res.status !== 'ok' };
     },
     [rt, optimisticNow, baseOf, opsOf],
@@ -626,7 +629,7 @@ export function useTicket(
   }, [rt, optimisticNow]);
 
   const runPay = useCallback(
-    async (cmd: PayCommand, o: { queue: boolean; cashFallback?: boolean; label?: string; force?: boolean }): Promise<{ ticket: Ticket; queued: boolean; paymentId?: string | null }> => {
+    async (cmd: PayCommand, o: { queue: boolean; card?: boolean; cashFallback?: boolean; label?: string; force?: boolean }): Promise<{ ticket: Ticket; queued: boolean; paymentId?: string | null }> => {
       ensureNotPrinting();
       const ticketId = idRef.current;
       const staff = rt.staff;
@@ -645,6 +648,10 @@ export function useTicket(
         return current.version === seen.version || (!!seen.tableId && !seen.payingAt &&
           !!current.payingAt && current.version === seen.version + 1);
       };
+      // Eşitlemeden önce sayfa kapanırsa bellek kuyruğu geri getirilemez.
+      if (o.queue && !rt.db.persistent && !window.confirm(
+        `${fmtMoney(cmd.amount ?? expectedRemaining ?? 0)} ödeme yalnızca bellekte tutulacak. Bağlantı gelmeden sayfayı yeniler veya kapatırsanız kayıt kaybolur. Devam edilsin mi?`
+      )) throw new ApiError(409, 'Ödeme kaydedilmedi. Bağlantı gelince tekrar deneyin.', 'POS_MEMORY_CANCELLED');
       const verify = (current: Ticket | null) => {
         if (ticketId !== idRef.current || rt.staff?.membershipId !== staff.membershipId ||
             rt.terminalId !== terminalId ||
@@ -657,54 +664,60 @@ export function useTicket(
           throw new ApiError(409, PAID_ELSEWHERE.tr, 'POS_HUB_PAY_STALE', { words: PAID_ELSEWHERE });
         }
       };
-      await rt.verifyBeforePayment(ticketId);
-      verify(serverRef.current);
       const opId = newOpId();
-      if (o.queue) return queuePay(cmd, opId, o.label, !!o.force);
-      try {
-        const ticket = await runDirect(cmd, opId, verify);
-        // A replay or another terminal's settlement can add several payments
-        // to this snapshot. Resolve the command by key, never by row order.
-        const before = new Set(seen?.payments.map(p => p.id));
-        const fresh = ticket.payments.filter(p => !before.has(p.id));
-        if (fresh.length === 1) return { ticket, queued: false, paymentId: fresh[0].id };
-        const status = await apiRef.current.opStatus(opId).catch(() => null);
-        if (status?.clientOpId !== opId || !status.applied || status.ticket?.id !== ticketId) {
-          return { ticket, queued: false, paymentId: null };
-        }
-        const latest = newer(ticket, status.ticket);
-        if (latest.version > ticket.version) {
-          rt.noteTicket(latest);
-          if (ticketId === idRef.current) setServer(prev => newer(prev, latest));
-        }
-        return { ticket: latest, queued: false, paymentId: status.payment?.id ?? null };
-      } catch (err) {
-        // Gönderilmeden reddedildi (kesik, kuyruk, yerel adisyon) ya da sunucu yanıt verdi: olduğu gibi.
-        const sent = err instanceof TypeError || err instanceof SyntaxError || (err instanceof ApiError && (err.status === 0 || err.status >= 500) && !['OFFLINE', 'POS_QUEUE_PENDING', 'POS_TICKET_LOCAL'].includes(err.code ?? ''));
-        if (!sent) throw err;
-        // Yanıt kayboldu: yeniden denemeden önce aynı anahtarla sorulur (çift tahsilat olmasın).
-        const st = await apiRef.current.opStatus(opId).catch(() => null);
-        if (st?.clientOpId === opId && st.applied === true && st.ticket?.id === ticketId) {
-          rt.noteTicket(st.ticket);
-          if (st.ticket.id === idRef.current) setServer((prev) => newer(prev, st.ticket!));
-          return { ticket: st.ticket, queued: false, paymentId: st.payment?.id ?? null };
-        }
-        // Sunucuya sorulamadı: nakit aynı anahtarla kuyruğa (sunucuya ulaşmışsa tekrar sayılır); diğerleri bilinmiyor.
-        // Kalem veya kişi dağılımını düz tutar olarak yeniden göndermek
-        // aynı bakiye ile farklı bir ödeme kaydı yaratabilir.
-        const simpleCash = (!cmd.mode || cmd.mode === 'AMOUNT' || cmd.mode === 'FULL') && !cmd.lines?.length;
-        if (o.cashFallback && simpleCash && !cmd.approval && !st && terminalId === rt.terminalId && ticketId === idRef.current && rt.staff?.membershipId === staff.membershipId &&
-            rt.policy.enabled && rt.policy.allowCash && expectedRemaining !== undefined) {
-          try {
-            return await queuePay({ ...cmd, mode: 'AMOUNT', expectedRemaining }, opId, o.label, false, 'recovery');
-          } catch {
-            // A failed enqueue cannot tell us whether the original PAY reached
-            // the server. Preserve that original key for reconciliation below.
+      return rt.printReviews.confirm({
+        terminalId, opId, ticketId, membershipId: staff.membershipId, ticket: rt.ticketName(ticketId),
+        amount: cmd.amount ?? expectedRemaining ?? 0, card: !!(o.card || cmd.matchLater), at: new Date().toISOString(),
+      }, async retain => {
+        await rt.verifyBeforePayment(ticketId);
+        verify(serverRef.current);
+        if (o.queue) return queuePay(cmd, opId, o.label, !!o.force);
+        try {
+          const ticket = await runDirect(cmd, opId, verify);
+          // A replay or another terminal's settlement can add several payments
+          // to this snapshot. Resolve the command by key, never by row order.
+          const before = new Set(seen?.payments.map(p => p.id));
+          const fresh = ticket.payments.filter(p => !before.has(p.id));
+          if (fresh.length === 1) return { ticket, queued: false, paymentId: fresh[0].id };
+          const status = await apiRef.current.opStatus(opId).catch(() => null);
+          if (status?.clientOpId !== opId || !status.applied || status.ticket?.id !== ticketId) {
+            return { ticket, queued: false, paymentId: null };
           }
+          const latest = newer(ticket, status.ticket);
+          if (latest.version > ticket.version) {
+            rt.noteTicket(latest);
+            if (ticketId === idRef.current) setServer(prev => newer(prev, latest));
+          }
+          return { ticket: latest, queued: false, paymentId: status.payment?.id ?? null };
+        } catch (err) {
+          // Gönderilmeden reddedildi (kesik, kuyruk, yerel adisyon) ya da sunucu yanıt verdi: olduğu gibi.
+          const sent = err instanceof TypeError || err instanceof SyntaxError || (err instanceof ApiError && (err.status === 0 || err.status >= 500) && !['OFFLINE', 'POS_QUEUE_PENDING', 'POS_TICKET_LOCAL'].includes(err.code ?? ''));
+          if (!sent) throw err;
+          // Yanıt kayboldu: yeniden denemeden önce aynı anahtarla sorulur (çift tahsilat olmasın).
+          const st = await apiRef.current.opStatus(opId).catch(() => null);
+          if (st?.clientOpId === opId && st.applied === true && st.ticket?.id === ticketId) {
+            rt.noteTicket(st.ticket);
+            if (st.ticket.id === idRef.current) setServer((prev) => newer(prev, st.ticket!));
+            return { ticket: st.ticket, queued: false, paymentId: st.payment?.id ?? null };
+          }
+          // Sunucuya sorulamadı: nakit aynı anahtarla kuyruğa (sunucuya ulaşmışsa tekrar sayılır); diğerleri bilinmiyor.
+          // Kalem veya kişi dağılımını düz tutar olarak yeniden göndermek
+          // aynı bakiye ile farklı bir ödeme kaydı yaratabilir.
+          const simpleCash = (!cmd.mode || cmd.mode === 'AMOUNT' || cmd.mode === 'FULL') && !cmd.lines?.length;
+          if (o.cashFallback && rt.db.persistent && simpleCash && !cmd.approval && !st && terminalId === rt.terminalId && ticketId === idRef.current && rt.staff?.membershipId === staff.membershipId &&
+              rt.policy.enabled && rt.policy.allowCash && expectedRemaining !== undefined) {
+            try {
+              return await queuePay({ ...cmd, mode: 'AMOUNT', expectedRemaining }, opId, o.label, false, 'recovery');
+            } catch {
+              // A failed enqueue cannot tell us whether the original PAY reached
+              // the server. Preserve that original key for reconciliation below.
+            }
+          }
+          if (!rt.db.persistent) retain();
+          await rt.rememberLostOp({ opId, ticketId, label: o.label ?? 'Ödeme', at: new Date().toISOString(), membershipId: staff.membershipId });
+          throw new ApiError(409, 'Ödemenin sonucu bilinmiyor. Yeniden tahsil etmeyin. Bağlantıyı ve ödeme geçmişini kontrol edin.', 'POS_PAY_UNKNOWN');
         }
-        await rt.rememberLostOp({ opId, ticketId, label: o.label ?? 'Ödeme', at: new Date().toISOString(), membershipId: staff.membershipId });
-        throw new ApiError(409, 'Ödemenin sonucu bilinmiyor. Yeniden tahsil etmeyin. Bağlantıyı ve ödeme geçmişini kontrol edin.', 'POS_PAY_UNKNOWN');
-      }
+      });
     },
     [rt, runDirect, queuePay, ensureNotPrinting],
   );

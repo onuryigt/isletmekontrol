@@ -15,7 +15,7 @@ import { cachedMenuRevision, POS_PACKAGE_KEY, readCachedPackage } from '../../..
 import { createPosApi, newOpId, POS_VERSION, type PosApi, validPrintRevision } from '../posApi';
 import { Connectivity, type ConnectivityOptions, type ConnSnapshot } from './connectivity';
 import { createPosDb, type PosDb } from './idb';
-import { PrintReviews } from './printReview';
+import { PrintReviews, type PrintReview } from './printReview';
 import { clearPins } from './offlinePin';
 import { type NewOutboxEntry, Outbox, OUTBOX_LIMIT, OUTBOX_WARN, type OutboxEntry, OutboxFullError } from './outbox';
 import { ticketLabel } from './labels';
@@ -1172,6 +1172,23 @@ export class OfflineRuntime {
     await this.checkLostOps(ticketId);
     if (await unresolved()) throw blocked();
     throw new ApiError(409, 'Önceki işlem sorgulandı. Yeni tahsilat yapılmadı. Adisyonu ve ödeme geçmişini kontrol edin.', 'POS_PAY_REVIEW');
+  }
+
+  // İşlem sorgusu tahsilat yapmaz. Tek başına bir "bulunamadı" yanıtı
+  // yeni tahsilat izni değildir; yalnız elle kontrol seçeneğini açabilir.
+  async inspectPaymentReview(row: PrintReview, member: string) {
+    const token = this.o.getSessionToken();
+    const current = () => this.terminalId === row.terminalId && this.staff?.membershipId === member &&
+      this.o.getSessionToken() === token && !this.offline;
+    if (!token || !current()) return 'unknown';
+    const status = await this.api(token).opStatus(row.opId).catch(() => null);
+    if (!current() || status?.clientOpId !== row.opId || status.cashDiff) return 'unknown';
+    if (status.applied === false && !status.ticket && !status.payment && !status.print &&
+        !this.outbox.byOp(row.opId) && Date.now() - Date.parse(row.at) >= PAYMENT_REVIEW_DELAY_MS) return 'missing';
+    if (status.applied !== true || !status.ticket || status.ticket.id !== this.engine.ticketAlias(row.ticketId) ||
+        !status.payment?.id || status.payment.status !== 'SUCCESS' || status.payment.amount !== row.amount) return 'unknown';
+    this.serverTicket(status.ticket);
+    return 'recorded';
   }
 
   async checkLostOps(reviewTicketId?: string) {

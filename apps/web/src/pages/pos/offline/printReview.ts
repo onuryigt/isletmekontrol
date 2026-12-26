@@ -3,6 +3,7 @@ import type { PosDb } from './idb';
 
 // Gerçek ödeme kuyruğundan ayrı tutulur. Bu kayıt hiçbir zaman PAY'e dönüşmez.
 export interface PrintReview {
+  confirmation?: true;
   opId: string;
   ticketId: string;
   terminalId: string;
@@ -17,10 +18,54 @@ export interface PrintReview {
 const key = (terminalId: string) => 'paymentPrintReview:' + terminalId;
 const blocked = () => new ApiError(409, 'Fiş basımı sırasında yarım kalan bir ödeme var. Yeniden para almadan önce kasayı ve ödeme geçmişini kontrol edin.', 'POS_PAY_REVIEW');
 
+// Sayfa yenilense de aynı sekmede kalır. Ödeme komutu, kart bilgisi veya yetki içermez.
+const intentKey = (terminalId: string) => 'ik.pos.confirm.' + terminalId;
+const review = () => new ApiError(409, 'Ödeme belirsiz. Tekrar para almayın.', 'POS_PAY_REVIEW');
+
 export class PrintReviews {
   private readonly active = new Map<string, PrintReview>();
   private readonly listeners = new Set<() => void>();
   constructor(private db: PosDb, private alias: (id: string) => string) {}
+
+  private confirming = new Set<string>();
+
+  private confirmations(terminalId: string): PrintReview[] {
+    try {
+      const rows: PrintReview[] = JSON.parse(sessionStorage.getItem(intentKey(terminalId)) ?? '[]');
+      if (!Array.isArray(rows) || rows.some(r => r?.terminalId !== terminalId || r.confirmation !== true ||
+        !r.ticketId || !r.opId || !r.membershipId || !Number.isSafeInteger(r.amount))) throw review();
+      return rows;
+    } catch { throw review(); }
+  }
+
+  private clearConfirmation(terminalId: string, opId: string) {
+    const rows = this.confirmations(terminalId);
+    const left = rows.filter(r => r.opId !== opId);
+    if (rows.length === left.length) return;
+    if (left.length) sessionStorage.setItem(intentKey(terminalId), JSON.stringify(left));
+    else sessionStorage.removeItem(intentKey(terminalId));
+  }
+
+  // İlk ağ veya veritabanı beklemesinden önce yaz. Yenilemede yalnız kontrol istenir.
+  async confirm<T>(entry: PrintReview, run: (retain: () => void) => Promise<T>): Promise<T> {
+    const { terminalId, opId } = entry;
+    const rows = this.confirmations(terminalId);
+    if (!terminalId || rows.some(r => this.alias(r.ticketId) === this.alias(entry.ticketId))) throw review();
+    try {
+      sessionStorage.setItem(intentKey(terminalId), JSON.stringify([...rows, { ...entry, confirmation: true }]));
+    } catch { throw review(); }
+    let retained = false;
+    this.confirming.add(opId);
+    try {
+      return await run(() => { retained = true; });
+    } finally {
+      this.confirming.delete(opId);
+      // Kesinleşen ödemeyi kayıt temizliği yüzünden başarısız gösterme.
+      if (retained) { for (const listener of this.listeners) listener(); }
+      else try { this.clearConfirmation(terminalId, opId); }
+      catch { for (const listener of this.listeners) listener(); }
+    }
+  }
 
   onChange(fn: () => void) {
     this.listeners.add(fn);
@@ -29,7 +74,10 @@ export class PrintReviews {
 
   async list(terminalId: string) {
     const items = await this.db.get<PrintReview[]>('meta', key(terminalId));
-    return items ?? [];
+    const rows = items ?? [];
+    const confirmations = this.confirmations(terminalId).filter(r =>
+      !this.confirming.has(r.opId) && !rows.some(item => item.opId === r.opId));
+    return [...rows, ...confirmations];
   }
 
   async interrupted(terminalId: string) {
@@ -50,6 +98,7 @@ export class PrintReviews {
 
   async verify(terminalId: string, ticketId: string) {
     const items = await this.list(terminalId).catch(() => { throw blocked(); });
+    if (items.some(item => item.confirmation && this.alias(item.ticketId) === this.alias(ticketId))) throw review();
     if (this.inProgress(terminalId, ticketId) || items.some(item => this.alias(item.ticketId) === this.alias(ticketId))) throw blocked();
   }
 
@@ -73,6 +122,7 @@ export class PrintReviews {
   }
 
   async remove(terminalId: string, opId: string) {
+    this.clearConfirmation(terminalId, opId);
     await this.db.updateMeta<PrintReview[]>(key(terminalId), (rows = []) => rows.filter(row => row.opId !== opId));
   }
 
