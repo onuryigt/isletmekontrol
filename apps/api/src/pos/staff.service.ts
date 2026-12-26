@@ -2,7 +2,8 @@
  * Personel PIN'i ve terminalde giriş (POS-1).
  *
  * PIN'i yönetici (POS_MANAGE, kişinin satış yaptığı şubeyi kapsamalı) ya da
- * kişinin kendisi (POS_SELL) belirler. Terminalde şubede POS_SELL yetkisi
+ * kişinin kendisi (POS_SELL) belirler. İade kuralında ikinci onay açıksa iade
+ * onayı veren kişinin PIN'ini yalnız kendisi ya da hesap sahibi belirler. Terminalde şubede POS_SELL yetkisi
  * olan ve PIN'i bulunan kişiler listelenir; kişi adına dokunup PIN'ini girer.
  * 5 hatalı denemede PIN 15 dakika kilitlenir; yöneticinin PIN'i yenilemesi
  * kilidi açar.
@@ -21,6 +22,7 @@ import { initialsOf, membersWithAccess } from './members';
 import { DIRECT_PIN_LOCK_MS, DIRECT_PIN_MAX_FAILS, pinProblem, pinVersion, SESSION_TTL_MS, signStaffSession } from './pin';
 import { lockPin, pinLockedUntil, tryPin } from './pin-guard';
 import { sha256, type TerminalCtx } from './pos-auth.service';
+import { assertApproverPinKept } from './refund-rule';
 import { randomUUID } from 'node:crypto';
 import { tmsg } from '../i18n/msg';
 
@@ -89,7 +91,8 @@ export class PosStaffService {
   /** Panel: yönetici kişinin PIN'ini belirler ya da yeniler (kilidi açar, eski oturumlar düşer). */
   setPin(access: Access, membershipId: string, pin: string) {
     return this.db.run(access, async (tx) => {
-      await this.assertManages(tx, access, membershipId);
+      const { target, branches } = await this.assertManages(tx, access, membershipId);
+      await assertApproverPinKept(tx, access, target, branches);
       await this.writePin(tx, access.accountId, membershipId, pin, await actorName(tx, access));
       await audit(tx, access, { action: 'pos.pin_set', entityType: 'Membership', entityId: membershipId });
       return { ok: true };
@@ -127,13 +130,14 @@ export class PosStaffService {
   private async assertManages(tx: Tx, access: Access, membershipId: string) {
     const [m] = await membersWithAccess(tx, access.accountId, { ids: [membershipId] });
     if (!m) throw new NotFoundException('Kişi bulunamadı ya da pasif.');
-    if (m.membershipId === access.membershipId && access.has(SELL)) return;
+    if (m.membershipId === access.membershipId && access.has(SELL)) return { target: m.access, branches: [] };
     const branches = await tx.branch.findMany({ where: { archivedAt: null }, select: { id: true, businessId: true } });
     const ok = branches.some((b) => m.access.coversBranch(SELL, b) && access.coversBranch(MANAGE, b));
     if (!ok) {
       if (!branches.some((b) => m.access.coversBranch(SELL, b))) throw new BadRequestException('Bu kişinin satış ekranı yetkisi yok. Önce rolüne "Satış ekranında satış yap" iznini verin.');
       throw new ForbiddenException('Bu kişinin PIN\'ini yönetme yetkiniz yok.');
     }
+    return { target: m.access, branches };
   }
 
   // ---- Terminal ----

@@ -73,6 +73,8 @@ function setup(rows: ReturnType<typeof payment>[] = []) {
     posReason: { findMany: async () => [] },
     posOpsPolicy: { findUnique: async () => null },
     posRemotePolicy: { findUnique: async () => null },
+    // İade kuralı artık onay yetkisi olan kişi için de okunur.
+    posApprovalRule: { findMany: async () => [] },
     posTicketEvent: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn((_event: { data: { type: string; payload: unknown } }) => ({ id: 'olay' })) },
   };
   const db = {

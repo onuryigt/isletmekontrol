@@ -72,7 +72,7 @@ import { promoNotesView } from './promo-note-language';
 import { applyPromotions, type PromoNote } from './promotions';
 import { branchTimezone, manualChoices, ticketPromoLines, ticketPromotions } from './promo-ops';
 import { assertPromoCustomerFree, claimPromoRights, holdsPromoRight, limitedApplied, PromoRightLost } from './promo-rights';
-import { ApprovalNeeded, isDraft, livePayments, tl, lockOf, paidGuard, opsPolicy, OpsEnv, OpsHost, POS4_COMMANDS, reasonOptions, runOp, TWO_TICKET_COMMANDS, undoPeer, type EventInfo } from './ticket-ops';
+import { ApprovalNeeded, type AppRefund, isDraft, livePayments, tl, lockOf, paidGuard, opsPolicy, OpsEnv, OpsHost, POS4_COMMANDS, reasonOptions, runOp, TWO_TICKET_COMMANDS, undoPeer, type EventInfo } from './ticket-ops';
 import { MOVE_UNDO_MS, UNDO_OF, UNDO_REMOVE_BUTTON_SECONDS, UNDO_REMOVE_MS } from './ops-policy';
 import { recordPriceChanges } from './sales-bridge';
 // POS-6: mutfağa gönderim, iptal/taşıma fişi (docs/pos-6.md).
@@ -832,11 +832,14 @@ export class PosTicketsService {
     });
   }
 
-  /** `relayedAt`: ana kasanın taşıdığı işlemin sınırlanmış anı (bkz. hub.service). */
-  async command(ctx: StaffCtx, id: string, dto: TicketCommandDto, relayedAt: Date | null = null) {
+  /**
+   * `relayedAt`: ana kasanın taşıdığı işlemin sınırlanmış anı (bkz. hub.service).
+   * `appRefund`: komut uygulama ödemesinin iadesinden geliyor; iade kuralı üyeye dönecek tutarla, bir kez tartılır.
+   */
+  async command(ctx: StaffCtx, id: string, dto: TicketCommandDto, relayedAt: Date | null = null, appRefund: AppRefund | null = null) {
     // POS-4: yerinde onay — PIN ayrı işlemde doğrulanır (hatalı deneme komut reddedilse de sayılır).
-    let approver: MemberAccess | null = null;
-    if (dto.approval) {
+    let approver: MemberAccess | null = appRefund?.approver ?? null;
+    if (dto.approval && !approver) {
       if (dto.approval.membershipId === ctx.membershipId) throw bad('POS_APPROVER_SELF', tmsg('Kendi işleminizi onaylayamazsınız; başka bir yetkili PIN girmeli.'));
       const head = await this.db.run({ accountId: ctx.accountId }, (tx) => tx.posTicket.findUnique({ where: { id }, select: { id: true, number: true, branchId: true } }));
       approver = await verifyPin(this.db, ctx, dto.approval.membershipId, dto.approval.pin, dto.type, head && head.branchId === ctx.branchId ? head : null);
@@ -846,7 +849,7 @@ export class PosTicketsService {
     const couponLocked = await couponAttempt(this.db, ctx, id, dto);
     const after = emptyAfter();
     try {
-      const res = await this.db.run({ accountId: ctx.accountId }, (tx) => this.apply(tx, ctx, id, dto, approver, after, proof, relayedAt, couponLocked));
+      const res = await this.db.run({ accountId: ctx.accountId }, (tx) => this.apply(tx, ctx, id, dto, approver, after, proof, relayedAt, couponLocked, appRefund));
       if (!res.duplicate) {
         for (const o of res.others ?? []) this.events.publish(ctx.branchId, { type: 'ticket', ticketId: o.id, tableId: o.tableId, version: o.version });
         if (res.floor) this.events.publish(ctx.branchId, { type: 'floor' });
@@ -1454,7 +1457,7 @@ export class PosTicketsService {
     } catch (err) {
       if (err instanceof ApprovalNeeded) {
         const body = err.getResponse() as { code: string; action: string; amount: number; summary: string; reasons: string[]; percent?: number };
-        if (body.code === 'POS_APPROVAL_REQUIRED' || body.code === 'POS_NO_APPROVER') return { ...body, allows: err.allows };
+        if (body.code === 'POS_APPROVAL_REQUIRED' || body.code === 'POS_NO_APPROVER') return { ...body, allows: err.allows, ownerDecides: err.ownerDecides };
       }
       throw err;
     }
@@ -1485,6 +1488,7 @@ export class PosTicketsService {
     proof: PaymentProof = {},
     relayedAt: Date | null = null,
     couponLocked: Error | null = null,
+    appRefund: AppRefund | null = null,
   ): Promise<{ ticket: TicketView; duplicate: boolean; addedLineIds?: string[]; menuChanged?: boolean; others?: { id: string; tableId: string | null; version: number }[]; floor?: boolean; eventId?: string; result?: Record<string, unknown>; undo?: UndoOffer }> {
     // Satır kilidi: aynı adisyona gelen eşzamanlı komutlar sırayla işlenir. İki adisyonu değiştiren
     // komutta iki satır kimlik sırasıyla kilitlenir (karşılıklı birleştirmede kilitlenme olmasın).
@@ -1570,7 +1574,7 @@ export class PosTicketsService {
           message: 'Bu adisyon için bekleyen cihaz iadesi sonuçlandırılmalı.', ticket: ticketView(t),
         });
       }
-      const env: PayEnv = { tx, ctx, t, dto, now, settings: cfg.settings, live: [...live], top: [...top], ticketData, effects, approver, event, host: this.host, role: cfg.role, cardLaterAllowed: !!cfg.offline?.enabled && cfg.offline.cardLater, terminal: this.terminal, notifications: this.notifications, after, proof };
+      const env: PayEnv = { tx, ctx, t, dto, now, settings: cfg.settings, live: [...live], top: [...top], ticketData, effects, approver, event, host: this.host, role: cfg.role, cardLaterAllowed: !!cfg.offline?.enabled && cfg.offline.cardLater, terminal: this.terminal, notifications: this.notifications, after, proof, appRefund };
       payload = await runPayment(env);
     }
     // POS-6: mutfak komutları (gönder, marş, yeniden gönder, hesap fişi) ayrı dosyada.

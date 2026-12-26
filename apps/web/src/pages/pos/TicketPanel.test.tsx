@@ -13,10 +13,10 @@ const methods: Parameters<typeof TicketPanel>[0]['methods'] = [
   { id: 'meal', kind: 'MEAL_CARD', name: 'Yemek kartı' },
 ] as Parameters<typeof TicketPanel>[0]['methods'];
 
-function panel() {
+function panel(shown = ticket) {
   const onQuantity = vi.fn(), onRemove = vi.fn(), onPay = vi.fn(), onSend = vi.fn(), onPayScreen = vi.fn();
-  render(<TicketPanel ticket={ticket} methods={methods} selectedLineId={line.id} onSelectLine={vi.fn()}
-    onQuantity={onQuantity} onRemove={onRemove} onPay={onPay} onPayScreen={onPayScreen}
+  render(<TicketPanel ticket={shown} methods={methods} selectedLineId={line.id} onSelectLine={vi.fn()}
+    onQuantity={onQuantity} onRemove={onRemove} onPay={onPay} onPayScreen={onPayScreen} onCloseTicket={vi.fn()}
     onCustomer={vi.fn()} onSend={onSend} onHold={vi.fn()} onClear={vi.fn()} busy={false} />);
   return { onQuantity, onRemove, onPay, onSend, onPayScreen, panel: within(screen.getByRole('complementary', { name: 'Adisyon' })) };
 }
@@ -41,6 +41,14 @@ describe('adisyonun ana işlemleri', () => {
     expect(p.onSend).toHaveBeenCalledOnce();
     expect(p.onPayScreen).toHaveBeenCalledOnce();
     expect(p.onPay.mock.calls.map(([method]) => method.id)).toEqual(['cash', 'card']);
+  });
+
+  it('ödemesi tamam ama açık adisyonda ödemelere dokunarak gidilir (yöntem düzeltme, silme)', async () => {
+    const p = panel({ ...ticket, paidTotal: 2000, remaining: 0 });
+    expect(p.panel.getByRole('button', { name: 'Adisyonu kapat' })).toBeEnabled();
+    expect(p.panel.queryByRole('button', { name: 'Ödeme ekranı' })).not.toBeInTheDocument();
+    await userEvent.click(p.panel.getByRole('button', { name: 'Ödemeler' }));
+    expect(p.onPayScreen).toHaveBeenCalledOnce();
   });
 
   it('adet düzenleme doğrudan, kalem silme ve diğer yöntemler kendi araçlarında erişilir', async () => {

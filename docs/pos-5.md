@@ -412,6 +412,8 @@ Panel işlemleri satış ekranı motorundan geçer (`panel-tickets.service.ts`):
 
 **İade:**
 - Yalnız PAID adisyonda; açık adisyonda ödeme silinir ya da kasası sayıldıysa `PAYMENT_RETURN` ile iade edilir (400 `POS_REFUND_INVALID`).
+- Onay: iade kuralı onay yetkisi olan kişiye de uygulanır ve eşik aynı satışın bugünkü iadeleriyle toplanarak tartılır; hesap sahibi beklemez. Alınmış ödemeyi silmek de aynı sınıra uyar. Ayrıntı: `docs/pos-4.md`, "Büyük iadede ikinci onay" ve "Alınmış ödemeyi silmede ikinci onay".
+- Kısmi iadede servis ücreti dönmüyorsa iade penceresi bunu yazar.
 - Tutar (`refund-quote.ts`): kısmide kalemlerin net payı ve servis ücretinden payı, tam iadede kalan tahsilatın tamamı. Servis kalemlere net tutarlarıyla bir kez paylaştırılır ve birikimli adetle iade edilir; parçaların toplamı sıradan bağımsız olarak ödenene eşittir. Tutarı olan bütün kalemleri kapatan kısmi iade kalanın tamamını verir. İade yalnız tahsil edilenden: Ödenmez ve personel puanı yazılan pay ile bahşiş geri verilmez.
 - Puanla ödenen pay: kalemin tutarı satışta kalan parası ve puan payı olarak ikiye ayrılır; para yönteminden, puan üyeye döner. Ödül ürününde aynı kalemin önce ödül adedi puanıyla döner. Örnek: 300 + 100 liralık adisyonda 120 puan ve 280 nakit varsa 100 liralık kalemin iadesi 70 nakit ve 30 puandır.
 - Hiç para alınmamış kalem (Ödenmez, personel puanı, ikram) tek başına iade edilmez: `POS_REFUND_INVALID`, "İade tutarı sıfır." Tam iadede ya da parası alınan bir kalemle birlikte seçilince 0 tutarla döner; adedi iade edilmiş sayılır, `restock` açıksa stoğa girer. Adisyonda iade edilecek tahsilat kalmadıysa stok panelden düzeltilir.

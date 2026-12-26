@@ -49,11 +49,12 @@ import { priceOf, type Pricing } from './pricing';
 import { LINE_MODES, returnedPoints, type LoyaltySnapshot } from './loyalty-products';
 import { bump, holdProgram } from '../loyalty/loyalty-pool';
 import { assertMethodLoyaltyAllowed } from './loyalty-pay';
+import { paidOut } from './refund-rule';
 import { NOT_COLLECTED, pointsBack, quoteRefund, refundablePayments, serviceOf, sharesOf, type RefundLine } from './refund-quote';
 import { writeMirror } from './sales-bridge';
 import { canTakePayment, ROLE_LABEL, type PosSettingsValues, type TerminalRole } from './settings';
 import { allocateOpen, equalShare, isValidSplitParts, itemShares, lineShare, SERVICE_ROW, ShareError, ShareLine, unpaidNetOf } from './split';
-import { gate, isDraft, livePayments, OpsEnv, takeReason, tl, type LineRow, type TicketRowLike } from './ticket-ops';
+import { gate, gateAppAmount, isDraft, livePayments, OpsEnv, takeReason, tl, type LineRow, type TicketRowLike } from './ticket-ops';
 import { lockAccounts } from './account-matching';
 import { cashOf, takeCash, type CashOver } from './cash-limit';
 import { movesToOpenDay } from './drawer/session-day';
@@ -703,7 +704,12 @@ async function paymentVoid(env: PayEnv) {
   const p = findPayment(env, env.dto.paymentId);
   if (p.status !== 'SUCCESS') throw bad('POS_PAYMENT_STATE', p.status === 'PENDING' ? tmsg('Bekleyen ödeme silinmez; iptal edin.') : tmsg('Bu ödeme zaten geçersiz.'));
   const r = await takeReason(env, 'PAYMENT_VOID');
-  const approvalId = await gate(env, { action: 'PAYMENT_DELETE', amount: p.amount, summary: `Ödeme silme: ${p.name} ${tl(p.amount)} · ${r.reason ?? ''}` });
+  // Yeniden açma onay istemez; para burada, ödeme silinince çıkar ve bir kez sorulur.
+  // Uygulama ödemesini silmek tutarı hemen üyenin kartına gönderir: yeni alınmış olsa da çıkan paradır.
+  const out = !env.appRefund && (paidOut(p, env.t, now) || !!(await mobilePaymentOf(tx, p)));
+  // Panelden iadede üyeye dönecek tutar iade kuralıyla, ödemeyi silme kendi yetkisiyle tartılır; tek PIN ikisine yeter.
+  const refundApproval = env.appRefund ? await gateAppAmount(env, env.appRefund.amount ?? p.amount, true) : null;
+  const approvalId = await gate(env, { action: 'PAYMENT_DELETE', amount: p.amount, paidOut: out, tip: p.tip, summary: `Ödeme silme: ${p.name} ${tl(p.amount)} · ${r.reason ?? ''}` }) ?? refundApproval;
   const device = TERMINAL_SOURCES.includes(p.source);
   if (device && !env.terminal.available) {
     throw conflict('POS_VOID_TERMINAL_UNAVAILABLE', tmsg('Cihazdan alınan ödeme iptal edilmeden önce ödeme cihazı bağlanmalı.'));
@@ -717,7 +723,7 @@ async function paymentVoid(env: PayEnv) {
   }
   env.event.amount = p.amount;
   await finishTotals(env, priceOf(env.t).total);
-  return { paymentId: p.id, kind: p.kind, name: p.name, amount: p.amount, tip: p.tip, reason: r.reason, ...(r.note ? { note: r.note } : {}), device };
+  return { paymentId: p.id, kind: p.kind, name: p.name, amount: p.amount, tip: p.tip, reason: r.reason, ...(r.note ? { note: r.note } : {}), device, ...(out ? { paidOut: true } : {}) };
 }
 
 /** Uygulamadan alınan para bankadadır: kasada başka yönteme çevrilirse gün sonu ile banka ayrışır. */
@@ -812,8 +818,9 @@ async function paymentReturn(env: PayEnv) {
     throw conflict('POS_REFUND_TERMINAL_UNAVAILABLE', tmsg('Cihazdan alınan ödeme iade edilmeden önce ödeme cihazı bağlanmalı.'));
   }
   const r = await takeReason(env, 'REFUND');
-  const approvalId = await gate(env, { action: 'REFUND', amount: p.amount, summary: `Ödeme iadesi #${t.number}: ${p.name} ${tl(p.amount)} · ${r.reason ?? ''}` });
-  const info = { paymentId: p.id, kind: p.kind, name: p.name, amount: p.amount, ...(p.tip ? { tip: p.tip } : {}), reason: r.reason, ...(r.note ? { note: r.note } : {}) };
+  const approvalId = env.appRefund ? await gateAppAmount(env, env.appRefund.amount ?? p.amount, false)
+    : await gate(env, { action: 'REFUND', amount: p.amount, notCollected: NOT_COLLECTED.includes(p.kind), summary: `Ödeme iadesi #${t.number}: ${p.name} ${tl(p.amount)} · ${r.reason ?? ''}` });
+  const info = { paymentId: p.id, kind: p.kind, name: p.name, amount: p.amount, ...(p.tip ? { tip: p.tip } : {}), reason: r.reason, ...(r.note ? { note: r.note } : {}), ...(env.appRefund ? { appRefund: true } : {}) };
   env.event.amount = p.amount;
   // Ödenmez, sadakat ve personel puanında kasaya para girmedi: yalnız hareketi geri alınır.
   if (!money) {
