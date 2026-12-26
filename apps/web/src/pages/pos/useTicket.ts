@@ -522,6 +522,13 @@ export function useTicket(
       };
       const submit = () => {
         if (reserved && (!rt.running || rt.terminalId !== draft.terminalId || rt.staff?.membershipId !== staff.membershipId)) throw review();
+        // İkinci kasanın interneti açık olsa bile ana kasaya ayrılan
+        // ödeme bulut yanıtını beklemez. Kalıcı kayıt sonrası aktarılır.
+        if (viaHub && !rt.offline) {
+          if (rt.hub.route !== 'hub') throw waitForHub();
+          return rt.enqueue({ ...draft, cmd: { ...cmd, localPrinted: cmd.localPrinted ?? [] }, offline: true })
+            .then(stored => ({ stored, outcome: Promise.resolve({ status: 'queued' as const, entry: stored }) }));
+        }
         return rt.submit({ ...draft, cmd });
       };
       const review = (saved = false) => {
@@ -653,8 +660,11 @@ export function useTicket(
           throw new ApiError(409, 'Adisyon veya kasiyer değişti. Ödeme gönderilmedi.', 'POS_PAY_CHANGED');
         }
         // Yalnız ana kasa kesikse sunucudaki kalan eskidir: ana kasada bekleyen para henüz ona ulaşmadı.
-        if (!o.queue && rt.hub.route === 'hub' && Object.keys(rt.hub.mirror.get(ticketId)?.paidOps ?? {}).length) {
+        if (rt.hub.route === 'hub' && !rt.offline && Object.keys(rt.hub.mirror.get(ticketId)?.paidOps ?? {}).length) {
           throw new ApiError(409, PAID_ELSEWHERE.tr, 'POS_HUB_PAY_STALE', { words: PAID_ELSEWHERE });
+        }
+        if (!o.queue && o.cashFallback && rt.hub.route === 'hub') {
+          throw new ApiError(409, 'Ana kasa bağlantısı değişti. Tutarı yeniden kontrol edin.', 'POS_PAY_CHANGED');
         }
       };
       await rt.verifyBeforePayment(ticketId);

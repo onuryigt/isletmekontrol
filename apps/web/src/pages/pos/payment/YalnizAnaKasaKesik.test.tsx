@@ -6,7 +6,7 @@ import { waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { ITEM_TOST } from '../offlineTestKit';
-import { anaKasayiKes, bekle, bekleyeniAc, kesinKayit, nakitPenceresi, odemeler, onayla, ozet, type Sahne, sahne, tutarYaz, UCUNCU, uyarilar } from '../twoTillTestKit';
+import { anaKasayiKes, ayir, IKINCI, bekle, bekleyeniAc, kesinKayit, nakitPenceresi, odemeler, onayla, ozet, type Sahne, sahne, tutarYaz, UCUNCU, uyarilar } from '../twoTillTestKit';
 
 vi.setConfig({ testTimeout: 120_000 });
 const UZUN = { timeout: 30_000 };
@@ -40,10 +40,14 @@ it('ana kasada bekleyen ödeme varken çevrimiçi ikinci kasa eski kalanı almaz
   expect(s.srv.tickets.get(id)).toMatchObject({ paidTotal: 2000, remaining: 4000 });
 });
 
-it('ana kasada bekleyen ödeme yoksa çevrimiçi ikinci kasa ödemeyi alır', async () => {
+it('ana kasa kesikken ikinci kasanın nakdi önce ana kasaya, bağlantı dönünce bir kez sunucuya gider', async () => {
   const id = await ac();
   await bekle(4_000);
   onayla(await nakitPenceresi(s.ikinci!));
+  await waitFor(async () => expect(ozet(await odemeler(s.ana, id))).toEqual([[IKINCI, 6000]]), { timeout: 8000 });
+  expect(s.srv.tickets.get(id)!.payments).toEqual([]);
+  expect(await ayir(s, id, UCUNCU, 6000, 6000)).toMatchObject({ result: 'rejected' });
+  s.ana.ag.kopuk = false;
   await waitFor(() => expect(s.srv.tickets.get(id)!.payments).toHaveLength(1), UZUN);
-  expect(await odemeler(s.ana, id)).toEqual([]);
+  expect(s.srv.tickets.get(id)).toMatchObject({ paidTotal: 6000, remaining: 0 });
 });
