@@ -891,6 +891,7 @@ export interface Ticket {
   /** Ana kasada sonradan değiştirilen satırın içinde tüketilmiş yerel eklemeler. */
   hubAdjustedAdds?: string[];
   hubManualPromotion?: boolean;
+  hubPromotionIds?: string[];
   id: string;
   number: number;
   status: TicketStatus;

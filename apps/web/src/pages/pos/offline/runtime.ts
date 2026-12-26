@@ -990,7 +990,7 @@ export class OfflineRuntime {
         // POS-10b: kesikte eklenen ürün, adisyon açık kaldıysa bağlantı gelince mutfağa (ayara göre).
         if (e.entry.offline && e.entry.cmd?.type === 'ADD_ITEM' && e.ticket.status === 'OPEN') this.kitchenWait.add(e.ticket.id);
         // Kesikte kasadan basılıp kuyruğa yazılan gönderim de mutfağa gitmiş sayılır.
-        if (e.entry.cmd?.type === 'PAY' || e.entry.cmd?.type === 'SEND' || e.ticket.status !== 'OPEN') this.kitchenWait.delete(e.ticket.id);
+        if (e.entry.cmd?.type === 'SEND' || e.ticket.status !== 'OPEN') this.kitchenWait.delete(e.ticket.id);
         if (e.entry.cmd?.type === 'PAY' || e.entry.cmd?.type === 'SEND') {
           // İlk fiş eşitlenirken sıradaki basılmış kalemlerin izini silme.
           if (!this.outbox.entries().some(x => x.ticketId === e.entry.ticketId && kitchenSend(x.cmd))) forgetSent(e.entry.ticketId);

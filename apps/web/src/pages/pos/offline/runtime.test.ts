@@ -392,3 +392,20 @@ it.each(['DINE_IN', 'TAKEAWAY'] as const)('ana kasa %s fiyatını menü değişt
     rt.stop();
   }
 });
+
+it('başka görevlinin kısmi ödemesi mutfağı bekleyen ürünü düşürmez, gönderim ve kapanış düşürür', () => {
+  const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: null, fetchImpl: vi.fn(), getDeviceToken: () => 'ipt', getSessionToken: () => 'pss' });
+  const synced = (type: string, status = 'OPEN') => rt['onSyncEvent']({
+    type: 'sent', ticket: { id: 't', status }, entry: { ticketId: 't', cmd: { type }, offline: true, membershipId: type === 'PAY' ? 'b' : 'a' },
+  } as Parameters<OfflineRuntime['onSyncEvent']>[0]);
+  try {
+    synced('ADD_ITEM');
+    synced('PAY');
+    expect(rt['kitchenReady']('t')).toBe(true);
+    synced('SEND');
+    expect(rt['kitchenReady']('t')).toBe(false);
+    synced('ADD_ITEM');
+    synced('PAY', 'PAID');
+    expect(rt['kitchenReady']('t')).toBe(false);
+  } finally { rt.stop(); }
+});

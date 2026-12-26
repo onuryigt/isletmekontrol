@@ -439,7 +439,7 @@ export function TicketPanel({
             aria-description={offlineSplit ? t('Kalanı eşit böl ve nakit al', 'Split the balance into equal cash payments') : undefined}
             sx={{ bgcolor: ds.surface, minHeight: 48, px: 0.5, minWidth: 0, flex: 1, borderColor: ds.line2 }}>{t('Böl', 'Split')}</Button>}
         </Stack>}
-        {tableFooter && sendHint && <Typography id={sendHintId} variant="body2" sx={{ color: ds.warn, mb: 1 }}>{sendHint}</Typography>}
+        {sendHint && <Typography id={sendHintId} variant="body2" sx={{ color: ds.warn, mb: 1 }}>{sendHint}</Typography>}
         <Stack direction="row" gap={0.75} sx={{ '& > *':  { flex: 1, minWidth: 0 } }}>
           {tableFooter ? <TableFooter {...tableFooter} hintId={sendHint ? sendHintId : undefined} layout="primary" emphasize={!canPay || sendFirst} /> : (
             onSend && <Button variant={!canPay || sendFirst ? 'contained' : 'outlined'} color="inherit" onClick={onSend} startIcon={<SendOutlinedIcon />}

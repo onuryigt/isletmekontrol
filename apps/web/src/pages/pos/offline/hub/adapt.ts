@@ -1,4 +1,4 @@
-import { dropsLimited, evaluateAutomatic, type PriceRules } from '../../automaticPricing';
+import { appliedIds, dropsLimited, evaluateAutomatic, type PriceRules } from '../../automaticPricing';
 /**
  * Yerel merkez: `HubTicket` ↔ ekran adisyonu dönüşümünün TEK yeri.
  *
@@ -14,7 +14,7 @@ import { kitchenSend, markKitchenLines } from '../kitchenGuard';
 import { mergeUnits } from '../../../../lib/posOptions';
 import { applyOptimistic, pricingUnit, type ViewLine } from '../../ticketModel';
 import { isTmpLine, type OutboxEntry, ticketCommand, tmpOwner } from '../outbox';
-import { changesPrice, missingRules, stackedDiscount, priceRows, rowNet, ticketPromo } from '../../ticketPricing';
+import { changesPrice, lastPriceTime, missingRules, stackedDiscount, priceRows, rowNet, ticketPromo } from '../../ticketPricing';
 import type { HubDiscount, HubLine, HubTicket } from './protocol';
 import type { HubTicketView } from './server';
 
@@ -192,7 +192,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
   const changed = dropsLimited(base, menu?.pricing) || edits.some(e => e.cmd && changesPrice(e.cmd));
   const priced = lines.every(l => !l.incomplete && l.total != null);
   const auto = changed && menu ? evaluateAutomatic(base,
-    lines.map(l => ({ ...l, createdAt: addedAt.get(l.id) })), menu.items, menu.pricing) : null;
+    lines.map(l => ({ ...l, createdAt: addedAt.get(l.id) })), menu.items, menu.pricing, lastPriceTime(edits.filter(e => e.cmd && changesPrice(e.cmd)))) : null;
   const result = auto?.result;
   if (result) for (const l of lines) l.promo = result.lines.get(l.id)?.amount;
   const p = priceRows(lines.map(l => ({
@@ -201,7 +201,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
   const requiresRules = !!(base.discount || base.discountTotal || base.treatTotal || base.serviceCharge
     || base.serviceChargeTotal || base.promoTotal || base.selectedPromotionIds?.length
     || base.lines.some(l => l.treat || l.discount || l.promo || l.netTotal != null && l.netTotal !== (l.displayTotal ?? l.total)));
-  const unverified = stackedDiscount(base) || !!base.localPriceIssue || (changed && (auto?.valid === false || missingRules(base, !!result))) ||
+  const unverified = stackedDiscount(base) || !!base.localPriceIssue || (changed && (auto?.valid === false || missingRules(base, !!result || auto?.frozen))) ||
     p.guestCountMissing || (!priced && (requiresRules || !!menu?.pricing?.autoPromotions?.items.length));
   // Ödeme ve not, son doğrulanmış adisyon tutarını değiştirmez.
   const total = !changed && Number.isSafeInteger(base.total) ? base.total : p.total;
@@ -221,7 +221,11 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
   const label = hubLabel(base);
   const manual = base.hubManualPromotion || base.selectedPromotionIds?.length ||
     base.promotions?.some(p => p.applied && p.mode && p.mode !== 'AUTO');
+  const promotionIds = result ? result.notes.filter(n => n.applied).map(n => n.promotionId) : appliedIds(base);
+  const promotionsAt = auto?.promotionsAt ?? base.promotionsAt;
   const ticket: HubTicket = {
+    ...(promotionIds.length ? { promotionIds } : {}),
+    ...(promotionsAt ? { promotionsAt } : {}),
     orderType: base.orderType,
     ...(manual ? { manualPromotion: true } : {}),
     id: base.id,
@@ -336,6 +340,8 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
     status: 'OPEN',
     version: 0,
     orderType: h.orderType ?? (h.tableId ? 'DINE_IN' : 'TAKEAWAY'),
+    ...(h.promotionsAt ? { promotionsAt: h.promotionsAt } : {}),
+    ...(Array.isArray(h.promotionIds) ? { hubPromotionIds: h.promotionIds } : {}),
     ...(h.manualPromotion ? { hubManualPromotion: true } : {}),
     openedAt: at,
     openedByName: '',
