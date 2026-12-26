@@ -14,6 +14,7 @@ import { createHash } from 'node:crypto';
 import { audit } from '../audit/audit';
 import type { RateLimiter } from '../common/rate-limit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { onCommit } from '../db/request-context';
 import { foldTr } from '../db/tr-search';
 import { tmsg } from '../i18n/msg';
 import { appAccess, branchSelect, ctxOf } from '../mobile-app/mobile-pos.service';
@@ -26,6 +27,7 @@ import type { CartLineDto } from '../pos/delivery/delivery.dto';
 import { phoneOf, saveCustomers } from '../pos/delivery/customers';
 import { OrdersService } from '../pos/delivery/orders.service';
 import { settings } from '../pos/delivery/settings';
+import { PosEventsService } from '../pos/events.service';
 import { toMinor } from '../pos/external-catalog';
 import { runKitchenHook } from '../pos/kitchen/kitchen-hook';
 import type { StaffCtx } from '../pos/pos-auth.service';
@@ -95,6 +97,7 @@ export class OrderWriteService {
     private readonly db: PrismaService,
     private readonly tickets: PosTicketsService,
     private readonly deliveries: OrdersService,
+    private readonly events: PosEventsService,
     @Inject(API_RATE_LIMITER) private readonly limiter: RateLimiter,
   ) {}
 
@@ -116,7 +119,7 @@ export class OrderWriteService {
         await saveCustomers(tx, ctx, [{
           name: dto.name, phone: dto.phone, kind: 'Müşteri', onNameConflict: 'KEEP',
           ...(kept ? {} : { address: dto.address, note: dto.addressNote, neighborhood: dto.neighborhood }),
-        }], { accountId: ctx.accountId, userId: null, name: ctx.staffName }, false);
+        }], { accountId: ctx.accountId, userId: null }, false);
       }
       const saved = known ?? await tx.posCustomer.findFirstOrThrow({ where, select: { id: true, name: true } });
       return { customerId: saved.id, addressId: (kept ?? await addressOf(saved.id))?.id ?? null, created: !known, nameMatches: foldTr(saved.name) === foldTr(dto.name) };
@@ -209,6 +212,7 @@ export class OrderWriteService {
     const dto = await validateBody(OpenExternalTicketDto, body);
     return this.write(key, 'tickets', { branchId: dto.branchId }, body, requestId, async ({ tx, ctx, op }) => {
       const { ticket } = await this.tickets.openIn(tx, ctx, { clientOpId: op, tableId: dto.tableId, guestCount: dto.guestCount });
+      onCommit(() => this.events.publish(ctx.branchId, { type: 'ticket', ticketId: ticket.id, tableId: ticket.tableId, version: ticket.version }));
       return out(dto.items ? await this.addLines(tx, ctx, ticket, dto.items, opId(op + ':items')) : ticket);
     });
   }
@@ -311,9 +315,9 @@ export class OrderWriteService {
           throw new Refused(409, 'IDEMPOTENCY_EXPIRED', 'Bu Idempotency-Key daha önce kullanıldı ve yanıtı artık saklanmıyor; yeni istek için yeni değer gönderin.');
         }
         const result = await fn({ tx, ctx, op });
-        await tx.apiWriteRequest.create({ data: { accountId: key.accountId, keyId: key.keyId, requestId, bodyHash: hash, response: result } });
+        await tx.apiWriteRequest.create({ data: { accountId: key.accountId, keyId: key.keyId, requestId, bodyHash: hash, response: result as Json } });
         const { ticketId, orderId, customerId, number } = result as { ticketId?: string; orderId?: string; customerId?: string; number?: number };
-        await audit(tx, { accountId: key.accountId, userId: null, name: ctx.staffName }, {
+        await audit(tx, { accountId: key.accountId, userId: null }, {
           action: 'api.order_written', entityType: ticketId ? 'PosTicket' : 'PosCustomer', entityId: ticketId ?? customerId,
           meta: { via: 'API', keyPrefix: key.prefix, keyName: ctx.staffName, route, branchId: ctx.branchId, ...(number ? { number } : {}), ...(orderId ? { orderId } : {}) },
         });

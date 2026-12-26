@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 
 import { ApiUsageRecorder } from '../src/api-access/api-key.guard';
+import { PosEventsService } from '../src/pos/events.service';
 import { as, setBusinessModel, signup, SignedUp } from './helpers';
 import { Till, tillKit } from './pos-kasa-gun-kit';
 import { istDay } from './pos5-kit';
@@ -246,6 +247,13 @@ describe('dış programdan sipariş, adisyon ve müşteri', () => {
     await k.putSettings({ autoCloseOnPaid: false });
     expect((await post(`tickets/${t.ticketId}/close`, { paymentMethodId: methods.card.id, expectedRemaining: 100 }).expect(200)).body).toMatchObject({ status: 'PAID', paid: 100, change: 0 });
     await k.putSettings({ autoCloseOnPaid: true });
+
+    // Ürünsüz açılış da satış ekranına anında yayılır.
+    const publish = jest.spyOn(k.app.get(PosEventsService), 'publish');
+    const empty = (await post('tickets', { branchId: A.branchId }).expect(200)).body.ticketId;
+    expect(publish).toHaveBeenCalledWith(A.branchId, expect.objectContaining({ type: 'ticket', ticketId: empty }));
+    publish.mockRestore();
+    await kit.cmd(k.M(), { id: empty, version: 1 }, { type: 'DISCARD' });
 
     // Gün sonu: nakit iki satış (340 + 20) ve kart farksız kapanır.
     const { session } = await k.state();
