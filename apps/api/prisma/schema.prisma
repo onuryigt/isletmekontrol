@@ -360,6 +360,7 @@ model Account {
   posCustomerDisplays     PosCustomerDisplay[]
   posReservations         PosReservation[]
   posReservationTables    PosReservationTable[]
+  posReservationTickets   PosReservationTicket[]
   posWaiterCalls          PosWaiterCall[]
   posCallButtons          PosCallButton[]
   posLabelPrints          PosLabelPrint[]
@@ -8693,6 +8694,7 @@ model PosTicket {
   refunds  PosRefund[]
   review   PosTicketReview?
   reservations PosReservation[]
+  reservationLinks PosReservationTicket[]
 
   @@unique([accountId, id])
   @@unique([branchId, number])
@@ -10638,13 +10640,32 @@ model PosReservation {
   customer PosCustomer?          @relation(fields: [customerId], references: [id], onDelete: SetNull)
   ticket   PosTicket?            @relation(fields: [ticketId], references: [id], onDelete: SetNull)
   tables   PosReservationTable[]
+  tickets  PosReservationTicket[]
 
   @@unique([accountId, requestId])
   @@index([branchId, startsAt])
   /// Yalnız dolu satırlar dizindedir.
   @@index([customerId])
   @@index([ticketId])
+  /// Yalnız onay bekleyen istekler (WHERE status = 'PENDING').
+  @@index([branchId, endsAt])
   @@map("pos_reservations")
+}
+
+/// Rezervasyonun açtığı ya da bağlandığı bütün adisyonlar; bağ kopsa da kalır (silinen misafirin adı buradan bulunur).
+model PosReservationTicket {
+  reservationId String @map("reservation_id") @db.Uuid
+  ticketId      String @map("ticket_id") @db.Uuid
+  accountId     String @map("account_id") @db.Uuid
+
+  account     Account        @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  reservation PosReservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  ticket      PosTicket      @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@id([reservationId, ticketId])
+  @@index([accountId])
+  @@index([ticketId])
+  @@map("pos_reservation_tickets")
 }
 
 /// Rezervasyona ayrılan masalar. Çakışma, masa kilidi altında sunucuda denetlenir (reservations/holds.ts).

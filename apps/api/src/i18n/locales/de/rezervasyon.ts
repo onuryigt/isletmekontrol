@@ -23,6 +23,8 @@ const dict: Record<string, string> = {
   "Misafir engelleme yetkiniz yok.": "Sie dürfen keine Gäste sperren.",
   "Misafirin açık rezervasyonu ya da siparişi var. Önce onu kapatın.": "Der Gast hat eine offene Reservierung oder Bestellung. Schließen Sie diese zuerst.",
   "Paket adisyonuna rezervasyon bağlanmaz.": "Eine Reservierung kann nicht mit einem Lieferbeleg verknüpft werden.",
+  "\"{masa}\" masasına bağlı rezervasyon var (toplam {sayi}, en yakını {gun} {saat}). Önce rezervasyonlara başka masa verin ya da onları iptal edin.": "Mit „{masa}“ sind Reservierungen verknüpft (insgesamt {sayi}, die nächste am {gun} um {saat}). Verlegen Sie die Reservierungen zuerst an einen anderen Tisch oder stornieren Sie sie.",
+  "Misafir kartı bu sırada değişti. Yeniden deneyin.": "Die Gästekarte wurde inzwischen geändert. Versuchen Sie es erneut.",
 };
 
 export default dict;

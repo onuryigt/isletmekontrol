@@ -626,7 +626,7 @@ export class LoyaltyService {
       await tx.loyaltyTransaction.updateMany({ where: { memberId: id }, data: { note: null } });
       await tx.loyaltyRedeemCode.deleteMany({ where: { memberId: id } });
       await tx.posKioskMember.deleteMany({ where: { OR: [{ memberId: id }, ...(m.phoneHash ? [{ phoneHash: m.phoneHash }] : [])] } });
-      await forgetMemberGuest(tx, m);
+      await forgetMemberGuest(tx, { accountId: access.accountId, userId: access.userId, name: await actorName(tx, access) }, m);
       // Doğum günü, doğum yılı ve cinsiyet de kişisel veridir.
       await tx.mobileMemberProfile.deleteMany({ where: { memberId: id } });
       // Uygulamadan gönderdiği öneri şikâyet kaydı olarak kalır, kişiyle bağı kopar.

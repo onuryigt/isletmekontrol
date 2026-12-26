@@ -394,6 +394,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosCustomer: 'accountId',
   PosReservation: 'accountId',
   PosReservationTable: 'accountId',
+  PosReservationTicket: 'accountId',
   PosCustomerType: 'accountId',
   PosAddress: 'accountId',
   PosDeliveryZone: 'accountId',

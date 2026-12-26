@@ -66,6 +66,27 @@ ALTER TABLE pos_reservations FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON pos_reservations
   USING (account_id = app_current_account_id()) WITH CHECK (account_id = app_current_account_id());
 
+-- Onay bekleyen istekler gününe bakılmadan listelenir.
+CREATE INDEX pos_reservations_branch_id_ends_at_idx ON pos_reservations(branch_id, ends_at) WHERE status = 'PENDING';
+
+-- Rezervasyonun açtığı ya da bağlandığı bütün adisyonlar. Rezervasyondaki bağ iptal ve yeniden oturtmada değişir;
+-- misafir silinince adı eski adisyonlarda da bulunsun diye bu iz kalır.
+CREATE TABLE pos_reservation_tickets (
+  reservation_id uuid NOT NULL,
+  ticket_id uuid NOT NULL,
+  account_id uuid NOT NULL,
+  CONSTRAINT pos_reservation_tickets_pkey PRIMARY KEY (reservation_id, ticket_id),
+  CONSTRAINT pos_reservation_tickets_account_id_fkey FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT pos_reservation_tickets_reservation_id_fkey FOREIGN KEY (reservation_id) REFERENCES pos_reservations(id) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT pos_reservation_tickets_ticket_id_fkey FOREIGN KEY (ticket_id) REFERENCES pos_tickets(id) ON DELETE CASCADE ON UPDATE CASCADE
+);
+CREATE INDEX pos_reservation_tickets_account_id_idx ON pos_reservation_tickets(account_id);
+CREATE INDEX pos_reservation_tickets_ticket_id_idx ON pos_reservation_tickets(ticket_id);
+ALTER TABLE pos_reservation_tickets ENABLE ROW LEVEL SECURITY;
+ALTER TABLE pos_reservation_tickets FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON pos_reservation_tickets
+  USING (account_id = app_current_account_id()) WITH CHECK (account_id = app_current_account_id());
+
 CREATE TABLE pos_reservation_tables (
   reservation_id uuid NOT NULL,
   table_id uuid NOT NULL,
