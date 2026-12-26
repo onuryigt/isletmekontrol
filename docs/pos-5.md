@@ -321,6 +321,7 @@ Komutlar `tickets.service.ts` `apply` içinde kira, sürüm ve terminal rolü de
 
 | Uç | İş | Dosya |
 | --- | --- | --- |
+| `POST /pos/tickets/:id/refund-preview` | İadeden önce tutar, servis payı ve ödemelere dağılım (yazmaz) | `pos.controller.ts`, `tickets.service.ts` `refundPreview` |
 | `POST /pos/tickets/:id/payments/:paymentId/check` | Bekleyen ödemeyi yokla ("Kontrol et"; QR'da 60 sn zaman aşımı) | `pos.controller.ts`, `tickets.service.ts` `checkPayment` |
 | `POST /pos/tickets/:id/payments/:paymentId/cancel` | Bekleyen ödemeyi iptal et (ödeme FAILED) | `tickets.service.ts` `cancelPayment` |
 | `GET /pos/payments/pending` | Şubenin bekleyen ödemeleri (`canCheck`, `canClose`, QR'da `expiresAt`) | `tickets.service.ts` `pendingPayments` |
@@ -374,8 +375,8 @@ Panel işlemleri satış ekranı motorundan geçer (`panel-tickets.service.ts`):
 **Kuruş paylaştırma** (`split.ts`; bütün tutarlar kuruş, tam sayı):
 - **1/n pay:** kalan ÷ kalan kişi, **aşağı yuvarlanır**; son kişi kalanın **tamamını** öder (`equalShare`). Her ödemeden sonra kalan, kalan kişiye yeniden bölünür. 1000,00 ₺ / 3 → 333,33 + 333,33 + 333,34. Kişi sayısı 2–999.
 - **Kalem payı:** ödenmemiş net × adet ÷ ödenmemiş adet; kalan adetlerin tamamı istenirse kalan net (son adet kalan kuruşu alır; `lineShare`). Net, `pricing.ts` satır netidir (indirim, promosyon, adisyon indirimi dahil).
-- **Ödenmez, sadakat ve personel ödemesinin kalemlere payı:** tutar kalemlerin ödenmemiş net paylarına oranla `allocate` ile bölünür; servis ücreti ayrı pay (`SERVICE`) olarak katılır. Toplam her zaman tutara eşittir (`allocateOpen`).
-- **İade:** ödemelere sondan başa, her ödemenin iade edilebilir kalanı kadar (`distributeRefund`). İade belgesindeki kalem tutarları iade tutarına `allocate` ile paylaştırılır.
+- **Ödenmez, sadakat ve personel ödemesinin kalemlere payı:** tutar kalemlerin ödenmemiş net paylarına oranla `allocate` ile bölünür; servis ücreti ayrı pay (`SERVICE`) olarak katılır. Toplam her zaman tutara eşittir (`allocateOpen`). Kalan, önceki ödemelerin aynı kaleme yazılmış payları düşülerek bulunur (`mirror.openShares`); iki ödeme arasına ürün eklenince sonraki pay yalnız kalana dağılır. Satış kaydında hiçbir satır netinden fazlasını almaz: kalemine sığmayan pay öbür satırların kalanından düşer, satış toplamı her zaman adisyon toplamı eksi bu ödemelerdir. Eski sürümde yanlış yazılmış satışlar topluca düzeltilmez; adisyon yeniden işlenirse (iade, ödeme silme ya da düzeltme, yeniden açma) doğru tutarla yazılır.
+- **İade:** kalemin para olarak dönen kısmı satışta kalan tutarıdır; Ödenmez ve personel puanı payı dönmez, sadakat payı puan olarak döner (`refund-quote.ts`, paylar `mirror.uncollectedShares`). Para, puan dışındaki ödemelere sondan başa, her ödemenin iade edilebilir kalanı kadar dağıtılır (`distributeRefund`).
 
 **Ödeme biçimleri** (Kardo `kod/B-odeme.md` §1.4):
 - FULL: kalanın tamamı; kalem kimliği gönderilmez, indirimli/servisli adisyon kısmi sayılmaz.
@@ -411,9 +412,14 @@ Panel işlemleri satış ekranı motorundan geçer (`panel-tickets.service.ts`):
 
 **İade:**
 - Yalnız PAID adisyonda; açık adisyonda ödeme silinir ya da kasası sayıldıysa `PAYMENT_RETURN` ile iade edilir (400 `POS_REFUND_INVALID`).
-- Tutar: kısmide kalemlerin net payı, tam iadede kalan tahsilatın tamamı (servis ücreti dahil). İade yalnız tahsil edilenden: ödenmez ve personel puanı tutarı azaltmaz.
-- Dağıtım sondan başa. Kart/QR → terminal `refund`; cihaz reddederse belge durur, ekranda "elle iade edin" uyarısı (`refundIssues`). Nakit → kasadan. Cari → alacak. Sadakat → puan geri.
-- Satış kaydı: ayrı fiş, `type: RETURN`, `externalId: <ticketId>:refund:<seq>`, fiş no `<no>-İ<seq>`. `restock` kapalıysa satırda adet 0 yazılır (stok dönmez, para iadesi raporda kalır). Satırlar satıştakiyle aynıdır: set menü bileşenlerine, ücretli seçenek kendi satırına ayrılır, tutar satıştaki paylarıyla bölünür. Böylece stok, maliyet ve ürün adedi satışta yazılanı geri alır. Bu düzenden önce yazılan menü iadeleri tek satır kalır.
+- Tutar (`refund-quote.ts`): kısmide kalemlerin net payı ve servis ücretinden payı, tam iadede kalan tahsilatın tamamı. Servis kalemlere net tutarlarıyla bir kez paylaştırılır ve birikimli adetle iade edilir; parçaların toplamı sıradan bağımsız olarak ödenene eşittir. Tutarı olan bütün kalemleri kapatan kısmi iade kalanın tamamını verir. İade yalnız tahsil edilenden: Ödenmez ve personel puanı yazılan pay ile bahşiş geri verilmez.
+- Puanla ödenen pay: kalemin tutarı satışta kalan parası ve puan payı olarak ikiye ayrılır; para yönteminden, puan üyeye döner. Ödül ürününde aynı kalemin önce ödül adedi puanıyla döner. Örnek: 300 + 100 liralık adisyonda 120 puan ve 280 nakit varsa 100 liralık kalemin iadesi 70 nakit ve 30 puandır.
+- Hiç para alınmamış kalem (Ödenmez, personel puanı, ikram) tek başına iade edilmez: `POS_REFUND_INVALID`, "İade tutarı sıfır." Tam iadede ya da parası alınan bir kalemle birlikte seçilince 0 tutarla döner; adedi iade edilmiş sayılır, `restock` açıksa stoğa girer. Adisyonda iade edilecek tahsilat kalmadıysa stok panelden düzeltilir.
+- Eski kuralla fazla ya da yanlış kaleme yapılmış iadeler değiştirilmez. Sonraki iade kalan tahsilatı aşmaz; kalan para öbür kalemlerden düşer.
+- Onaydan önce gösterilecek tutar, servis ve ödeme dağılımı: `POST /pos/tickets/:id/refund-preview`.
+- Dağıtım (puan dışında) sondan başa. Kart/QR → terminal `refund`; cihaz reddederse belge durur, ekranda "elle iade edin" uyarısı (`refundIssues`). Nakit → kasadan. Cari → alacak. Sadakat → puan geri.
+- Satış kaydı: ayrı fiş, `type: RETURN`, `externalId: <ticketId>:refund:<seq>`, fiş no `<no>-İ<seq>`. `restock` kapalıysa satırda adet 0 yazılır (stok dönmez, para iadesi raporda kalır). Satırlar satıştakiyle aynıdır: set menü bileşenlerine, ücretli seçenek kendi satırına ayrılır, tutar satıştaki paylarıyla bölünür. Böylece stok, maliyet ve ürün adedi satışta yazılanı geri alır. Bu düzenden önce yazılan menü iadeleri tek satır kalır. Servis ücreti `serviceCharge` alanındadır, ürünlere binmez. Puan olarak dönen pay satıştaki gibi fişin toplamına, satırlarına ve ödemelerine girmez: tam iadeden sonra satış eksi iadeler toplamda, üründe, KDV oranında ve ödeme yönteminde sıfırdır.
+- Stok: kasadaki seçim geçerlidir; `restockReturns` ayarı yalnız dışarıdan gelen satışların iadesinedir. İade raporundaki "Stoğa döndü" yazılmış stok hareketinden okunur.
 - Sadakat kazanımı iade oranında `ADJUST` hareketiyle düşülür (`reverseLoyaltyEarn`).
 - Ödenmiş adisyon silinemez ve iptal edilemez; yalnız iade.
 
@@ -442,7 +448,7 @@ Panel işlemleri satış ekranı motorundan geçer (`panel-tickets.service.ts`):
 - Tahsilat geri alınırsa kapattığı adisyonlar yeniden açılır. Kasası sayılmamışsa kayıt geri alınır; sayılmışsa o sayım değişmez, para bugünkü açık kasadan eksi bir tahsilat satırıyla çıkar (`reverses_id`).
 - Vadesi geçmiş borç gerçek eşleşmeden sonra kalan tutardır.
 
-**Carinin aldığı ürünler** (`account-products.ts`): cariye yazılan ödemelerin kalem payları, iadeleri düşülmüş, iş gününe göre. Toplam, aynı dönemin cari hareketlerindeki satışa eşittir. Ürün payı kayıtlı olmayan eski harcama ayrı satırdadır.
+**Carinin aldığı ürünler** (`account-products.ts`): cariye yazılan ödemelerin kalem payları, iadeleri düşülmüş, iş gününe göre. Toplam, aynı dönemin cari hareketlerindeki satışa eşittir. Ürün payı kayıtlı olmayan eski harcama ayrı satırdadır. Kalem iadesi o kalemin para olarak dönen payından ve servis payından düşer; öteki ürünler değişmez.
 
 **Sadakat (LOYALTY)** (`loyalty-pay.ts`):
 - Adisyonda üye ve etkin program gerekir (400 `LOYALTY_NO_MEMBER`).

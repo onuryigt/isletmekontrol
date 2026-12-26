@@ -766,3 +766,8 @@ export class RenewPairingDto {
   @IsOptional() @IsDateString({strict:true}) expectedPairedAt?:string|null;
   @IsOptional() @IsDateString({strict:true}) expectedExpiresAt?:string|null;
 }
+
+/** İade önizlemesi: seçilen kalemler; boşsa kalanın tamamı. */
+export class RefundPreviewDto {
+  @IsOptional() @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => MoveLineDto) lines?: MoveLineDto[];
+}

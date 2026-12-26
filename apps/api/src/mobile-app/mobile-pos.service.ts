@@ -26,7 +26,8 @@ import { checkOrderRules } from '../pos/qr/menu-rules';
 import { priceSourceOf } from '../pos/qr/price-source';
 import { menuToken, ticketToken, validTicketToken } from '../pos/qr/menu';
 import { QrService } from '../pos/qr/qr.service';
-import { refundablePayments, returnablePayments } from '../pos/payments';
+import { quoteRefund, refundablePayments } from '../pos/refund-quote';
+import { returnablePayments } from '../pos/payments';
 import { reasonOptions } from '../pos/ticket-ops';
 import { maskCustomer, PosTicketsService } from '../pos/tickets.service';
 import { CloseAction, leftOf, lockFree, onTicketRefund, opId, postingOp, RefundIntent, RefundLine, reserveRefund, settleRefund, withRefundIntent } from './mobile-refund';
@@ -475,8 +476,11 @@ export class MobilePosService {
       const block = dto.amount ? view.modes.amount : view.modes.lines;
       if (block) throw new ConflictException({ statusCode: 409, code: 'MOBILE_REFUND_MODE', message: block });
       const remaining = p.amount - p.refundedAmount;
+      // Kapanmış adisyonda tutarı adisyonun iade hesabı verir (indirim ve servis payı dahil): sınır denetimi iade edilecek tutarla yapılır.
+      const closedTicket = view.posted && view.closed ? await tx.posTicket.findUniqueOrThrow({ where: { id: view.ticket!.id }, include: { lines: true, payments: true, refunds: true } }) : null;
       let lines: { lineId: string; name: string; quantity: number; amount: number }[] | null = null;
       let amount = dto.amount ?? 0;
+      let outside = false;
       if (dto.lines?.length) {
         const want = new Map<string, number>();
         for (const x of dto.lines) want.set(x.lineId, round3((want.get(x.lineId) ?? 0) + x.quantity));
@@ -486,6 +490,11 @@ export class MobilePosService {
           if (quantity > l.refundable + 1e-9) throw new BadRequestException(tmsg('{ad}: en çok {adet} adet iade edilebilir.', { ad: l.name, adet: l.refundable }));
           return { lineId, name: l.name, quantity, amount: Math.round((l.total * quantity) / l.quantity) };
         });
+        if (closedTicket) {
+          const quote = quoteRefund(closedTicket, closedTicket.refunds, lines);
+          outside = quote.parts.some((x) => x.id !== p.ticketPaymentId);
+          lines = quote.lines.map((l) => ({ lineId: l.lineId, name: l.name, quantity: l.quantity, amount: l.amount + (l.service ?? 0) }));
+        }
         amount = lines.reduce((a, l) => a + l.amount, 0);
       }
       if (amount <= 0) throw new BadRequestException('İade tutarı sıfır.');
@@ -493,14 +502,15 @@ export class MobilePosService {
         throw new ConflictException({ statusCode: 409, code: 'MOBILE_REFUND_EXCEEDS', message: tmsg('Bu ödemede en çok {tutar} iade edilebilir.', { tutar: (remaining / 100).toFixed(2) }), remaining });
       }
       let ticketPaymentAvailable = 0;
-      if (view.posted && view.closed) {
+      if (closedTicket) {
         // Adisyon iadesi ödemeleri sondan başa dağıtır: tutarın tamamı uygulama ödemesine düşmeli.
-        const pays = await tx.posTicketPayment.findMany({ where: { ticketId: view.ticket!.id }, select: { id: true, status: true, kind: true, amount: true, refundedAmount: true, createdAt: true } });
-        const { collectible } = refundablePayments({ payments: pays } as never);
+        const { collectible } = refundablePayments(closedTicket);
         const last = collectible.at(-1);
         if (last?.id !== p.ticketPaymentId) throw new ConflictException({ statusCode: 409, code: 'MOBILE_REFUND_MIXED', message: 'Adisyonda uygulama ödemesinden sonra başka ödemeler var: iadeyi satış ekranında adisyondan yapın.' });
         ticketPaymentAvailable = last.amount - last.refundedAmount;
         if (amount > ticketPaymentAvailable) throw new ConflictException({ statusCode: 409, code: 'MOBILE_REFUND_EXCEEDS', message: 'Seçilen kalemler adisyondaki uygulama ödemesinin kalanını aşıyor.', remaining: ticketPaymentAvailable });
+        // Kalemin bir kısmı puanla ödenmişse o pay puan olarak döner; uygulamadan tek başına yapılamaz.
+        if (outside) throw new ConflictException({ statusCode: 409, code: 'MOBILE_REFUND_MIXED', message: 'Adisyonda uygulama ödemesinden sonra başka ödemeler var: iadeyi satış ekranında adisyondan yapın.' });
       }
       const now = new Date();
       const lock = await tx.mobilePayment.updateMany({
