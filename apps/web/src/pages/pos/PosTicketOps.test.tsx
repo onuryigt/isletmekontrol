@@ -583,9 +583,9 @@ describe('adisyon işlemleri (POS-4)', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Tost: ikram' })).not.toBeInTheDocument());
     expect(srv.cmds.find((c) => c.body.type === 'TREAT')!.body).toMatchObject({ lineId: 'l-tost', reason: 'Sadık müşteri' });
 
-    const row = (await screen.findByText('İkram', { selector: '.MuiChip-label' })).closest('li')!;
+    const row = (await screen.findByText('İkram', { selector: 'li span' })).closest('li')!;
     expect(within(row).getByLabelText('Liste tutarı ₺60,00')).toBeInTheDocument();
-    expect(within(row).getByText('₺0,00')).toBeInTheDocument();
+    expect(within(row).getByText('0,00')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Toplam dökümü' }));
     const totals = screen.getByRole('definition', { name: 'İkram' });
     expect(totals).toHaveTextContent('−₺60,00');
@@ -604,6 +604,7 @@ describe('adisyon işlemleri (POS-4)', () => {
     const srv = opsServer({ lines: [line({ quantity: 3 }), line({ id: 'l-tost', menuItemId: ITEM_TOST, name: 'Tost', unitPrice: 6000, quantity: 2, sent: false, createdAt: new Date().toISOString() })] });
     const api = renderPos(srv.routes);
     await openTable1(api);
+    await openLineTools('Çay');
     await userEvent.click(screen.getByRole('button', { name: 'Çay adedini azalt' }));
     const dlg = await screen.findByRole('dialog', { name: 'Çay: iptal / zayi' });
     expect(within(dlg).getByLabelText('Adet: 1')).toBeInTheDocument();
@@ -611,6 +612,7 @@ describe('adisyon işlemleri (POS-4)', () => {
     await userEvent.click(within(dlg).getByRole('button', { name: /^Vazgeç/ }));
     expect(srv.cmds).toHaveLength(0);
 
+    await openLineTools('Tost');
     await userEvent.click(screen.getByRole('button', { name: 'Tost adedini azalt' }));
     await waitFor(() => expect(srv.cmds).toHaveLength(1));
     expect(srv.cmds[0].body).toMatchObject({ type: 'SET_QUANTITY', lineId: 'l-tost', quantity: 1 });

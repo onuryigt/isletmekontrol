@@ -4,6 +4,7 @@
  * hallerle açılış, çevrimdışı PIN, çakışma ekranı, deneme kipi, kesikken
  * kapalı işlemler ve eşleme kaldırma.
  */
+import { openLineTools } from './ticketPanelTestTools';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { IDBFactory } from 'fake-indexeddb';
@@ -341,8 +342,8 @@ describe('çevrimdışı satış (POS-10a)', () => {
     const lines = within(await screen.findByRole('list', { name: 'Kalemler' }));
     // Kalem, komut kuyruğu yanıtsız isteği bırakıp kayda geçene kadar `pending` (araçları kapalı).
     // Yük altında bu, kuyruk göstergesinden sonra gelebilir: tıklamadan önce açılmasını bekle.
-    await waitFor(() => expect(lines.getByRole('button', { name: 'Çay araçları' })).toBeEnabled());
-    await userEvent.click(lines.getByRole('button', { name: 'Çay araçları' }));
+    await waitFor(() => expect(lines.getByRole('button', { name: /^Çay, / })).toBeEnabled());
+    await openLineTools('Çay');
     await userEvent.click(lines.getByRole('button', { name: 'Çay kalemini sil' }));
     expect(await indicator(/kuyrukta 2 işlem/)).toBeInTheDocument();
     expect(screen.queryByRole('list', { name: 'Kalemler' })).not.toBeInTheDocument();

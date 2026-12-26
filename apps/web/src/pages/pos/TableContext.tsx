@@ -5,17 +5,23 @@
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import PeopleOutlineIcon from '@mui/icons-material/PeopleOutline';
 import PersonOutlineIcon from '@mui/icons-material/PersonOutline';
-import ReceiptOutlinedIcon from '@mui/icons-material/ReceiptOutlined';
-import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
-import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
 import { Alert, Box, Button, Chip, Stack } from '@mui/material';
 
 import { useLanguage } from './terminalLanguage';
 import { fillWords } from './terminalWords';
 import { useDs } from '../../design/ds';
+import type { DesignTokens } from '../../design/tokens';
 import type { Ticket } from '../../lib/pos';
 import { AFTER_ORDER_LABEL, type PosSettingsValues, TABLE_STATE_LABEL, ticketState } from '../../lib/posFloor';
 import type { ReadOnlyReason } from './useLease';
+
+/** Adisyon altındaki düğme. Safran yalnız "Ödeme al"dadır; ödeme alınamıyorsa sıradaki iş mürekkep dolguludur. */
+export const footerButtonSx = (ds: DesignTokens, strong = false) => ({
+  minHeight: 60, px: 1, borderRadius: '10px', fontSize: 18, fontWeight: 700, lineHeight: 1.2,
+  bgcolor: strong ? ds.ink : ds.surface2, color: strong ? ds.surface : ds.ink,
+  '&:hover': { bgcolor: strong ? ds.ink : ds.accentSoft },
+  '&.Mui-disabled': { bgcolor: ds.surface2, color: ds.ink2 },
+}) as const;
 
 export function LockBanner({ reason, canTakeover, busy, onTakeover, onRetry }: { reason: ReadOnlyReason; canTakeover: boolean; busy: boolean; onTakeover(): void; onRetry(): void }) {
   const { t } = useLanguage();
@@ -71,7 +77,6 @@ export function TableContext({
   const { t, tableState: stateLabel } = useLanguage();
   const ds = useDs();
   const state = ticketState({ itemCount: ticket.lines.length, billRequestedAt: ticket.billRequestedAt ?? null, payingAt: ticket.payingAt ?? null });
-  const tone = state === 'BILL' ? ds.warn : state === 'PAYING' ? ds.good : ds.ink2;
   return (
     <Stack direction="row" useFlexGap flexWrap="wrap" gap={0.5}
       sx={{ py: 0.75, '& .MuiChip-root': { height: 32, borderRadius: '10px', fontSize: 13, borderColor: ds.line2 }, '& .MuiChip-clickable': { height: 44 } }}
@@ -94,7 +99,7 @@ export function TableContext({
       {showWaiter && (
         <Chip size="small" label={`${t('Garson', 'Waiter')}: ${ticket.waiterName ?? '—'}`} onClick={readOnly ? undefined : onWaiter} aria-label={`Garson ${ticket.waiterName ?? 'yok'}, değiştir`} variant="outlined" />
       )}
-      <Box component="span" sx={{ color: tone, fontWeight: 700, fontSize: 13, alignSelf: 'center', px: 0.75 }}>
+      <Box component="span" sx={{ color: ds.ink, fontWeight: 700, fontSize: 13, alignSelf: 'center', px: 0.75 }}>
         {stateLabel(state, TABLE_STATE_LABEL[state])}{sinceText ? ` · ${sinceText}` : ''}
       </Box>
     </Stack>
@@ -139,27 +144,23 @@ export function TableFooter({
         {t('Temizle', 'Clear')}
       </Button>
       <Button
-        variant={billRequested ? 'contained' : 'outlined'}
-        color={billRequested ? 'warning' : 'inherit'}
-        startIcon={<ReceiptOutlinedIcon sx={{ fontSize: '18px !important' }} />}
+        variant="outlined"
+        color="inherit"
         onClick={onBill}
         disabled={!hasLines || busy || readOnly}
         aria-pressed={billRequested}
-        sx={{ borderColor: ds.line2, borderRadius: '10px', minHeight: 44, whiteSpace: 'nowrap', minWidth: 0, px: 1, '& .MuiButton-startIcon': { mr: 0.5 } }}
+        sx={{ borderColor: ds.line2, borderRadius: '10px', minHeight: 44, whiteSpace: 'nowrap', minWidth: 0, px: 1, ...(billRequested && { bgcolor: ds.accentSoft }) }}
       >
-        {billRequested ? t('Hesap istendi', 'Bill requested') : t('Hesap iste', 'Request bill')}
+        {billRequested ? t('Hesap istedi', 'Bill requested') : t('Hesap iste', 'Request bill')}
       </Button>
     </Stack>
   );
   return (
-    <Button variant={emphasize ? 'contained' : 'outlined'} color="inherit" startIcon={basket && !readOnly ? <SendOutlinedIcon /> : <SaveOutlinedIcon />} onClick={onSave} disabled={busy} aria-describedby={hintId}
+    <Button color="inherit" onClick={onSave} disabled={busy} aria-describedby={hintId}
       title={`Kaydet: ${AFTER_ORDER_LABEL[afterOrder]}`}
       aria-label={basket && !readOnly ? t('Adisyona ekle', 'Add to ticket') : `Kaydet ve ${AFTER_ORDER_LABEL[afterOrder].toLocaleLowerCase('tr')}`}
-      sx={{
-        minHeight: 56, fontSize: 16, borderRadius: '12px', borderColor: ds.line2, fontWeight: 700, px: 0.75,
-        ...(emphasize ? { bgcolor: ds.button, color: ds.buttonText, '&:hover': { bgcolor: ds.button, filter: 'brightness(0.94)' } } : {}),
-      }}>
-      {basket && !readOnly ? t('Siparişi gönder', 'Send order') : t('Kaydet', 'Save')}
+      sx={footerButtonSx(ds, emphasize)}>
+      {basket && !readOnly ? t('Gönder', 'Send') : t('Kaydet', 'Save')}
     </Button>
   );
 }

@@ -3,7 +3,6 @@ import { NoteKeyboard } from '../NoteKeyboard';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField } from '@mui/material';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ApiError } from '../../../api/client';
-import { brandColors } from '../../../design/tokens';
 import { ErrorAlert } from '../../../components/common';
 import type { Ticket, TicketCommand } from '../../../lib/pos';
 import type { PosSettingsValues } from '../../../lib/posFloor';
@@ -141,8 +140,8 @@ export function CallBadge({ id }: { id: string }) {
   const { calls, ready } = useStationEvents();
   const call = calls.find(c => c.tableId === id);
   return <>
-    {ready?.[id] && <Box component="span" sx={{ bgcolor: 'success.main', color: 'success.contrastText', px: 1 }}>{ready[id]} hazır</Box>}
-    {call ? <Box component="span" sx={{ bgcolor: brandColors.saffron, color: brandColors.ink, px: 1, '@keyframes zil': { '50%': { opacity: 0.5 } }, '@media (prefers-reduced-motion: no-preference)': { animation: 'zil 1.5s infinite' } }}>{call.kindLabel}</Box> : null}</>;
+    {ready?.[id] && <Box component="span" sx={{ fontWeight: 700 }}>{ready[id]} hazır</Box>}
+    {call && <Box component="span" sx={{ fontWeight: 700 }}>Çağrı: <span>{call.kindLabel}</span></Box>}</>;
 }
 
 export function useKitchenTicket(api: PosApi, ticket: Ticket | null | undefined, paying: boolean, paid: Ticket | null) {
@@ -257,7 +256,7 @@ export function KitchenTools({ api, ticket, summary, send, disabled, open, toggl
       <DrawerShortcut />
     </Row></Box>
     <Row>
-      {print && <small>Bekliyor {print.pending} · Basıldı {print.printed} · Hata {print.failed}</small>}
+      {print && <small data-ticket-secondary={!print.pending && !print.printed && !print.failed ? '' : undefined}>Bekliyor {print.pending} · Basıldı {print.printed} · Hata {print.failed}</small>}
       {(print?.noBridge || !!status?.warnings.length) && <strong role="alert">{print?.noBridge ? 'Köprü yok · Mutfağa gitmedi' : status?.warnings[0]}</strong>}
       {print?.failures.map(f => <strong key={f.id}>{f.errorCode === 'DELIVERY_UNKNOWN' ? 'Teslim belirsiz · ' + f.printerName : f.retrying ? 'Otomatik baskı tekrarı bekleniyor · ' + f.printerName : f.errorCode}</strong>)}
       {!ticket?.tableId && summary?.courses.filter(c => c.ready).map(c => <strong key={c.number}>{c.name} hazır</strong>)}

@@ -233,17 +233,19 @@ export const ASSISTANT_CHART_COLORS = { positive: '#737F83', negative: '#B5493D'
 /** Takvim gövdesinde gün sütunlarını ayıran ince çizgiler. */
 export const columnStripes = (line: string, span: number) => `repeating-linear-gradient(to right, ${line} 0 1px, transparent 1px calc(100% / ${span}))`;
 
-/** Salon krokisinde döşeme, mobilya ve hesap durumu renkleri. */
-export const floorPalette = {
+/**
+ * Masa kutusunun dolgusu yalnız durumu söyler: boş, dolu, hesap istedi. Aynı
+ * durum kutuda yazıyla da yer alır; kutuda renkli kenar ya da şerit yoktur.
+ */
+export const tableFills = {
   light: {
-    floor: brandColors.stone, wall: '#C6C5BD', grout: '#16262c0a', chair: '#DCDBD5', frame: '#C6C5BD',
-    bill: { bg: brandColors.saffron, fg: brandColors.ink, border: brandColors.saffronPressed },
+    empty: { bg: '#FFFFFF', fg: brandColors.ink, sub: '#596468' },
+    busy: { bg: '#1D3038', fg: '#FFFFFF', sub: '#C5D0D3' },
+    bill: { bg: brandColors.saffron, fg: brandColors.ink, sub: brandColors.ink },
   },
   dark: {
-    floor: '#162124', wall: '#42575F', grout: '#ffffff08', chair: '#314147', frame: '#42575F',
-    bill: { bg: brandColors.saffron, fg: brandColors.ink, border: brandColors.saffronPressed },
+    empty: { bg: darkTokens.surface, fg: darkTokens.ink, sub: darkTokens.ink2 },
+    busy: { bg: '#42575F', fg: darkTokens.ink, sub: '#D3DBDD' },
+    bill: { bg: brandColors.saffron, fg: brandColors.ink, sub: brandColors.ink },
   },
-  leaf: '#737F83', leafLight: '#A5B2B6', leafShadow: '#0002', frameShadow: '#16262c24',
-  edgeShadow: '#16262c12', planShadow: '#16262c1a', cardShadow: '#16262c0a',
 } as const;
-export const floorTiles = (tile: string) => `linear-gradient(${tile} 1px, transparent 1px), linear-gradient(90deg, ${tile} 1px, transparent 1px)`;

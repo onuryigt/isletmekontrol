@@ -81,10 +81,15 @@ async function order() {
   await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺15/ }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Gönder' })).toBeEnabled());
 }
-async function treat() {
-  // Telefonda sepet kapalıysa açılır.
-  if (!screen.queryByRole('button', { name: 'Çay araçları' })) await userEvent.click(screen.getByRole('button', { name: /Adisyon 1/ }));
+async function openTeaActions() {
+  if (!screen.queryByRole('complementary', { name: 'Adisyon' })) {
+    const nav = await screen.findByRole('navigation', { name: 'El terminali' });
+    await userEvent.click(await within(nav).findByRole('button', { name: /^Adisyon 1/ }));
+  }
   await openLineTools('Çay');
+}
+async function treat() {
+  await openTeaActions();
   await userEvent.click(screen.getByRole('button', { name: 'Çay işlemleri' }));
   const item = await screen.findByRole('menuitem', { name: /^İkram/ });
   expect(item).toHaveTextContent('Onay iste');
@@ -123,7 +128,7 @@ describe('Garson telefonu ve yönetici onayı', () => {
     const api = mount();
     await order();
     const send = screen.getByRole('button', { name: 'Gönder' });
-    expect(getComputedStyle(send).minHeight).toBe('48px');
+    expect(getComputedStyle(send).minHeight).toBe('52px');
     expect(screen.queryByRole('button', { name: 'Nakit' })).toBeNull();
     await userEvent.click(send);
     await screen.findByRole('button', { name: /^Masa 1, Boş/ });
@@ -219,8 +224,7 @@ describe('Garson telefonu ve yönetici onayı', () => {
     const komut = api.find('POST', '/pos/tickets/tk/commands').length;
     act(() => { window.dispatchEvent(new Event('offline')); });
     // Düğme kapalı olabilir ya da sebep penceresi işlemi göndermeyebilir: açık olan yolun sonuna kadar gidilir.
-    await userEvent.click(screen.getByRole('button', { name: /Adisyon 1/ }));
-    await openLineTools('Çay');
+    await openTeaActions();
     const islemler = screen.queryByRole('button', { name: 'Çay işlemleri' }) as HTMLButtonElement | null;
     if (islemler && !islemler.disabled) await userEvent.click(islemler);
     const ikram = screen.queryByRole('menuitem', { name: /^İkram/ }) as HTMLButtonElement | null;
