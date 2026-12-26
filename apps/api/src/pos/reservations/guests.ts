@@ -108,7 +108,7 @@ interface Person {
 
 /**
  * Kişinin rezervasyonlarını, sonra adisyonlarını kilitler; ikisi de kimlik sırasıyla. Silme yolunun kilit sırası:
- * kart → rezervasyon → adisyon → satış → üye → puan hareketi. Oturtma rezervasyondan adisyona, kasa adisyondan
+ * kart → rezervasyon → adisyon → satış → puan hareketi → üye. Oturtma rezervasyondan adisyona, kasa adisyondan
  * satışa ve üyeye, içe aktarılan satış da satıştan üyeye ilerler; hiçbiri geriye dönmez.
  */
 async function lockTrail(tx: Tx, p: Person) {
