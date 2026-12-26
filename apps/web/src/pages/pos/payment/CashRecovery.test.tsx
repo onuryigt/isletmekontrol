@@ -1,6 +1,7 @@
+import { IDBFactory } from 'fake-indexeddb';
 import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Ticket } from '../../../lib/pos';
 import { OfflineProvider } from '../offline/OfflineContext';
 import { OfflineRuntime } from '../offline/runtime';
@@ -15,10 +16,11 @@ const ticket: Ticket = {
 };
 const pay = { type: 'PAY', paymentMethodId: 'cash', mode: 'AMOUNT', amount: 2000 } as const;
 const options = { queue: false, cashFallback: true };
+afterEach(() => sessionStorage.clear());
 
-function setup() {
+function setup(idbFactory: IDBFactory | null = new IDBFactory()) {
   const rt = new OfflineRuntime({
-    idbFactory: null, apiBase: '/api', getDeviceToken: () => 'device', getSessionToken: () => 'staff',
+    idbFactory, apiBase: '/api', getDeviceToken: () => 'device', getSessionToken: () => 'staff',
     fetchImpl: async () => { throw new TypeError('offline'); },
   });
   rt.setTerminal('first');
@@ -44,6 +46,7 @@ describe('Yanıtı kaybolan nakit ödeme', () => {
     opStatus.mockImplementationOnce(() => new Promise<never>((_, reject) => { fail = () => reject(new TypeError('offline')); }));
     let pending!: ReturnType<typeof result.current.runPay>;
     await act(async () => { pending = result.current.runPay(pay, options); });
+    await vi.waitFor(() => expect(opStatus).toHaveBeenCalledTimes(1));
     act(() => result.current.adopt({ ...ticket, version: 2, remaining: 4000 }));
     await act(async () => {
       fail();
@@ -197,4 +200,19 @@ it.each([true, false])('ilk beklemede yenilenen sayfa aynı ödemeyi göndermez 
   finish();
   await expect(pending).rejects.toMatchObject({ code: 'POS_PAY_CHANGED' });
   expect(first.command).not.toHaveBeenCalled();
+});
+
+it('kalıcı kayıt yoksa belirsiz nakdi sessizce belleğe yazmaz ve yenilemede aynı ödemeyi engeller', async () => {
+  const { rt, command, result } = setup(null);
+  const submit = vi.spyOn(rt, 'submit');
+  await act(async () => {
+    await expect(result.current.runPay(pay, options)).rejects.toMatchObject({ code: 'POS_PAY_UNKNOWN' });
+  });
+  expect(submit).not.toHaveBeenCalled();
+  const reopened = setup(null);
+  expect(await reopened.rt.printReviews.interrupted('first')).toMatchObject([{ opId: command.mock.calls[0][1].clientOpId }]);
+  await act(async () => {
+    await expect(reopened.result.current.runPay(pay, options)).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
+  });
+  expect(reopened.command).not.toHaveBeenCalled();
 });
