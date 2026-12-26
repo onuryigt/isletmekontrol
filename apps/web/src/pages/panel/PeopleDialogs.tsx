@@ -265,12 +265,17 @@ function PanelMemberDialog({ member, roles, changeRole = true, onClose }: { memb
       }),
     ['members', 'personnel-people', 'personnel-card', ...POS_PIN_STATUS_INVALIDATE],
   );
-  const submit = () => save.mutate(undefined, { onSuccess: (r) => !r?.pinRemoved && onClose() });
   const disabling = member.status === 'ACTIVE' && !active && member.user.id !== user?.id;
   const check = useDepartureCheck(member.id, disabling);
 
   const stale = usePersonConflict(save.error);
   const changed = changedUnits || roleId !== member.role.id || active !== (member.status === 'ACTIVE');
+  const checkingWork = disabling && (check.isPending || check.isFetching);
+  const disabled = save.isPending || stale || !changed || checkingWork;
+  const submit = () => {
+    if (disabled) return;
+    save.mutate(undefined, { onSuccess: (r) => !r?.pinRemoved && onClose() });
+  };
   if (save.data?.pinRemoved) {
     return (
       <Dialog open onClose={onClose} fullWidth maxWidth="sm">
@@ -290,7 +295,7 @@ function PanelMemberDialog({ member, roles, changeRole = true, onClose }: { memb
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
       <DialogTitle>{member.user.fullName}</DialogTitle>
       <DialogContent>
-        <ErrorAlert error={save.error} onRetry={retryIfBusy(save.error, submit)} />
+        <ErrorAlert error={save.error} onRetry={disabled ? undefined : retryIfBusy(save.error, submit)} />
         <Box sx={{ pt: 1 }}>
           <Stack spacing={2}>
             {changeRole && (
@@ -315,7 +320,7 @@ function PanelMemberDialog({ member, roles, changeRole = true, onClose }: { memb
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{t('Vazgeç')}</Button>
-        <Button variant="contained" disabled={save.isPending || stale || !changed} onClick={submit}>
+        <Button variant="contained" disabled={disabled} onClick={submit}>
           {t('Kaydet')}
         </Button>
       </DialogActions>

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { MemberOverrides } from '../../../api/phase54';
 import type { PersonRights, Role } from '../../../api/types';
-import { BRANCH_ID, ownerAccess, reply, STAFF_ROLE } from '../../../test/fakeApi';
+import { BRANCH_ID, gate, ownerAccess, reply, STAFF_ROLE } from '../../../test/fakeApi';
 import { card, detailRoutes, ID, signedIn } from '../../../test/personnelFixtures';
 import { renderApp } from '../../../test/render';
 
@@ -189,6 +189,43 @@ describe('ayrılış ve pasife almada açık işler', () => {
     await userEvent.click(await dialog.findByRole('button', { name: 'Tekrar dene' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(api.find('POST', `/personnel/people/${ID}/departure`).map((c) => c.body.note)).toEqual(['Taşındı', 'Taşındı']);
+  });
+
+  it('pasife alırken açık iş yanıtı gelmeden kaydetmez, yanıt gelince bir kez kaydeder', async () => {
+    const pending = gate(work());
+    const { api } = open({
+      [`GET /personnel/people/${ID}/departure-check`]: pending.route,
+      [`PATCH /members/${ID}`]: { id: ID },
+    });
+    const dialog = await memberForm();
+    await userEvent.click(dialog.getByRole('switch'));
+    const save = dialog.getByRole('button', { name: 'Kaydet' });
+    expect(save).toBeDisabled();
+    await userEvent.click(save);
+    expect(api.find('PATCH', `/members/${ID}`)).toHaveLength(0);
+    pending.open();
+    await waitFor(() => expect(save).toBeEnabled());
+    await userEvent.click(save);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(api.find('PATCH', `/members/${ID}`).map((c) => c.body.status)).toEqual(['DISABLED']);
+  });
+
+  it('önceki PIN hatasının yeniden denemesi açık iş denetimini atlamaz', async () => {
+    const pending = gate(work());
+    const { api } = open({
+      [`GET /personnel/people/${ID}/departure-check`]: pending.route,
+      [`PATCH /members/${ID}`]: busy,
+    });
+    const dialog = await memberForm();
+    await pickManager(dialog);
+    await userEvent.click(dialog.getByRole('button', { name: 'Kaydet' }));
+    await dialog.findByRole('button', { name: 'Tekrar dene' });
+    await userEvent.click(dialog.getByRole('switch'));
+    expect(dialog.queryByRole('button', { name: 'Tekrar dene' })).not.toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+    expect(api.find('PATCH', `/members/${ID}`)).toHaveLength(1);
+    pending.open();
+    expect(await dialog.findByRole('button', { name: 'Tekrar dene' })).toBeEnabled();
   });
 
   it('pasife alma: açık işler yalnız anahtar kapatılınca sorulur; PIN\'in durduğu söylenir', async () => {
