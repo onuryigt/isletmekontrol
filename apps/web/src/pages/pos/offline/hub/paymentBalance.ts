@@ -1,3 +1,4 @@
+import { unapplied } from '../../appliedOps';
 import type { PriceRules } from '../../automaticPricing';
 import type { SaleItem, SaleOptionGroup, Ticket, TicketCommand } from '../../../../lib/pos';
 import { applyOptimistic, applyQueuedPayments, type PendingOp, type TicketView } from '../../ticketModel';
@@ -33,7 +34,7 @@ export function checkedView(
   const next = mirror.boot === check.boot && mirror.version > check.stateVersion ? mirror.get(base.id) : undefined;
   const h = next ?? check.ticket;
   const local = applyOptimistic(base, ops.filter(p => p.cmd.type !== 'PAY'), items, groups, pricing)!;
-  const pays = ops.filter((p): p is PendingOp & { cmd: Extract<TicketCommand, { type: 'PAY' }> } =>
+  const pays = unapplied(h, unapplied(base, ops)).filter((p): p is PendingOp & { cmd: Extract<TicketCommand, { type: 'PAY' }> } =>
     p.cmd.type === 'PAY' && !!p.outbox);
   const own = pays.reduce((sum, p) => sum + (h.paidOps?.[p.opId] ?? 0), 0);
   const pending = local.pendingTotal ?? 0;

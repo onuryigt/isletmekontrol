@@ -20,6 +20,7 @@ import { resolvePaymentPrint, type HubPrintIntent, isTmpLine, type NewOutboxEntr
 import { printOnTill, tillAlive, type TillJob, type TillResult } from '../tillPrint';
 import type { OpError } from '../rebase';
 import { HUB_HANDOVER_CODES, HUB_READ_NEEDS_STAFF } from '../sync';
+import { changesPrice } from '../../ticketPricing';
 import { requiresOnlinePrice } from '../../automaticPricing';
 import { fromHubTicket, type HubLocalTicket, type HubMenu, hubView, signedOpen } from './adapt';
 import type { Snapshots } from '../snapshots';
@@ -375,6 +376,8 @@ export class HubLink {
           ticket: (id) => this.view(id),
           tableTicket: (tableId) => this.tableTicket(tableId),
           queued: (opId) => !!this.d.outbox.byOp(opId),
+          otherPriceChanges: (ticketId, terminalId) => this.d.outbox.forTicket(ticketId)
+            .some(e => e.cmd && changesPrice(e.cmd) && (e.origin?.terminalId ?? e.terminalId) !== terminalId),
           otherPayments: (ticketId, terminalId) => this.d.outbox.forTicket(ticketId)
             .some((e) => e.cmd?.type === 'PAY' && (e.origin?.terminalId ?? e.terminalId) !== terminalId),
           enqueue: (e) => this.d.enqueueRelayed(e),

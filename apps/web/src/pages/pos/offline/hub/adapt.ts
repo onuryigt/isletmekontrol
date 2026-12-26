@@ -1,3 +1,4 @@
+import { unapplied } from '../../appliedOps';
 import { appliedIds, dropsLimited, evaluateAutomatic, type PriceRules } from '../../automaticPricing';
 /**
  * Yerel merkez: `HubTicket` ↔ ekran adisyonu dönüşümünün TEK yeri.
@@ -106,6 +107,7 @@ function shareTaxParts(line: TicketLine) {
 }
 
 export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxEntry[], itemName: (id: string) => string | undefined, menu?: HubMenu): HubTicketView {
+  entries = unapplied(base, entries);
   // Ürünler biliniyorsa aynı komutları ekrandaki sırayla, aynı hesapta işle.
   // Menüde bulunmayan eklemeler aşağıda eksik kalem olarak bildirilir.
   const canProject = menu && entries.every(({ cmd }) => {
@@ -224,6 +226,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
   const promotionIds = result ? result.notes.filter(n => n.applied).map(n => n.promotionId) : appliedIds(base);
   const promotionsAt = auto?.promotionsAt ?? base.promotionsAt;
   const ticket: HubTicket = {
+    ...(base.appliedOps?.length ? { appliedOps: base.appliedOps } : {}),
     ...(promotionIds.length ? { promotionIds } : {}),
     ...(promotionsAt ? { promotionsAt } : {}),
     orderType: base.orderType,
@@ -283,6 +286,11 @@ function paidSeen(h: HubTicket, ownOps: ReadonlySet<string>): number {
 }
 
 export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Set()): HubLocalTicket {
+  if (Array.isArray(h.appliedOps) && h.appliedOps.length) {
+    const applied = new Set(h.appliedOps.map(id => id.toLowerCase()));
+    const pending = new Set([...ownOps].filter(id => !applied.has(id.toLowerCase())));
+    ownOps = pending;
+  }
   const lines: TicketLine[] = h.lines
     .flatMap(l => {
       const own = isTmpLine(l.id) && ownOps.has(tmpOwner(l.id) ?? '');
@@ -336,6 +344,7 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
     ...(h.tempNumber ? { tempNumber: h.tempNumber } : {}),
     localOnly: true,
     fromHub: true,
+    ...(Array.isArray(h.appliedOps) ? { appliedOps: h.appliedOps } : {}),
     ...(adjustedAdds.length ? { hubAdjustedAdds: adjustedAdds } : {}),
     status: 'OPEN',
     version: 0,
