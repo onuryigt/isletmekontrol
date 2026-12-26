@@ -210,6 +210,18 @@ export async function ordersOfInvoice(tx: Tx, invoiceId: string): Promise<string
 }
 
 /**
+ * Yazılacak bütün ürünleri baştan, tek sırayla kilitler: siparişler ayrı ayrı,
+ * geri çevrilen ile teslim alınan ayrı ayrı, `except` faturasının girişi de
+ * ardından yazılır; aynı ürünlere ters sırayla yazan başka işlem kilitlenmesin.
+ */
+async function lockSettled(tx: Tx, orderIds: readonly string[], except?: string) {
+  const lines = await tx.purchaseReceiptLine.findMany({ where: { receipt: { orderId: { in: [...orderIds] }, status: 'ACTIVE' } }, select: { productId: true } });
+  const entry = except ? await tx.stockEntryLine.findMany({ where: { entry: { invoiceId: except, status: 'ACTIVE' } }, select: { entryId: true, productId: true } }) : [];
+  await lockRows(tx, 'stock_entries', new Set(entry.map((l) => l.entryId)));
+  await lockProducts(tx, new Set([...lines, ...entry].map((l) => l.productId)));
+}
+
+/**
  * Siparişlerin teslimlerinde atlanmış ama artık hiçbir faturanın karşılamadığı
  * miktarı stoğa yazar; dönen: yazılan satır sayısı. Çağıran bağları ve faturanın
  * stok girişini önceden son hâline getirir; yalnız geri çevrilen geri konurken
@@ -223,6 +235,7 @@ export async function enterUnbackedReceipts(tx: Tx, entries: StockEntriesService
   const ids = [...new Set(orderIds)];
   if (!ids.length) return 0;
   await lockRows(tx, 'purchase_orders', ids);
+  await lockSettled(tx, ids, except);
   let written = 0;
   for (const orderId of ids.sort()) {
     const receipts = await tx.purchaseReceipt.findMany({ where: { orderId, status: 'ACTIVE' }, include: { lines: { orderBy: { id: 'asc' } } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });

@@ -1021,8 +1021,11 @@ export class PurchasingService {
       if (order.matches.length) throw new ConflictException('Sipariş faturayla eşlenmiş; önce eşlemeyi kaldırın.');
       if (order.invoiceLinks.length) throw new ConflictException('Siparişin satırları faturaya bağlı; önce bağları kaldırın.');
       const name = await actorName(tx, access);
-      for (const entryId of [...(r.stockEntryId ? [r.stockEntryId] : []), ...r.lateEntryIds]) {
-        await lockRows(tx, 'stock_entries', [entryId]);
+      const entryIds = [...(r.stockEntryId ? [r.stockEntryId] : []), ...r.lateEntryIds];
+      // Giriş iptali ve geri çevrilenin dönüşü ayrı yazılır; ürünler baştan birlikte kilitlenmezse ters sıralı iki istek birbirini bekler.
+      await lockRows(tx, 'stock_entries', entryIds);
+      await lockProducts(tx, r.lines.map((l) => l.productId));
+      for (const entryId of entryIds) {
         const entry = await tx.stockEntry.findUnique({ where: { id: entryId }, select: { status: true } });
         if (entry?.status === 'ACTIVE') await this.entries.cancelIn(tx, { accountId: access.accountId, userId: access.userId, name }, entryId, `Sipariş ${orderNo(order.number)} teslimi geri alındı: ${dto.reason.trim()}`, access);
       }
