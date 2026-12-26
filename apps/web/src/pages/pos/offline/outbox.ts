@@ -86,6 +86,8 @@ export interface OutboxEntry {
    * ile `origin` (asıl cihaz, imza) taşıyarak gönderir.
    */
   relayed?: true;
+  /** Kesin ödeme tutarı saklandı, hesap bakiyesi doğrulanamadı. */
+  hubUnverified?: true;
   origin?: OutboxOrigin;
   /** İkinci kasada: ana kasaya iletim işareti (`relayed` olunca kendi eşitleyicisi göndermez). */
   relay?: OutboxRelay;

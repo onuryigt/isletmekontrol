@@ -519,6 +519,7 @@ export class HubServer {
 
     // 3. Masa doluluğu.
     let tempNumber: number | undefined;
+    let hubUnverified = false;
     if (e.kind === 'OPEN') {
       const tableId = e.open?.tableId;
       if (tableId) {
@@ -537,6 +538,10 @@ export class HubServer {
       if (e.cmd?.type === 'PAY') {
         const cmd = e.cmd as unknown as Record<string, unknown>;
         if (cmd.reserve === true) return { status: 200, body: this.reservePay(e, cmd, now) };
+        // Para alınmışsa imzalı tutarı sakla, yalnızca doğrulanamadığını işaretle.
+        const known = this.d.ticket(e.ticketId)?.ticket;
+        hubUnverified = !known || !Number.isSafeInteger(known.paid) || (known.paid ?? -1) < 0 ||
+          !Number.isSafeInteger(known.total) || known.total < 0 || known.lines.some(l => l.incomplete);
         // Yalnız kendi ayırması bırakılır; başkasınınki süresine kadar (uyarı olarak) kalır.
         if (this.payReservations.get(e.ticketId)?.terminalId === e.origin.terminalId) this.payReservations.delete(e.ticketId);
       }
@@ -559,6 +564,7 @@ export class HubServer {
       offline: true,
       origin: { ...e.origin, hubAt: this.d.now(), ...(typeof this.d.epoch?.() === 'number' ? { hubEpoch: this.d.epoch!()! } : {}) },
       relayed: true,
+      ...(hubUnverified ? { hubUnverified: true as const } : {}),
     };
     try {
       await this.d.enqueue(queued);
@@ -609,13 +615,22 @@ export class HubServer {
     const max = HUB_LIMITS.payReserveMaxMs;
     for (const [id, r] of this.payReservations) if (r.until <= now && now >= r.since + 2 * max) this.payReservations.delete(id);
     const held = this.payReservations.get(e.ticketId);
+    const view = this.d.ticket(e.ticketId);
+    const ticket = view?.ticket;
+    const other = held && held.until > now && held.terminalId !== who;
+    // Belirsiz bakiye, kasiyerin geçebileceği bir meşguliyet uyarısı değildir.
+    if (ticket && (!Number.isSafeInteger(ticket.paid) || (ticket.paid ?? -1) < 0 ||
+        !Number.isSafeInteger(ticket.total) || ticket.total < 0 ||
+        (ticket.lines.some(l => l.incomplete) && (other || (ticket.paid ?? 0) > 0)))) {
+      return this.reject(e, 'PAY_STALE', 'Tutar doğrulanamadı. Para almayın. Ana kasada menüyü yenileyip ödeme geçmişini kontrol edin.', { ticket: this.view(e.ticketId, now) });
+    }
+    const stale = payStale(cmd, view);
+    if (stale) return this.reject(e, 'PAY_STALE', stale, { ticket: this.view(e.ticketId, now) });
     // Uyarı, engel değil: kasiyer "Yine de al" ile ödemeyi alabilir (çift tahsilat bulutta kasa farkı olur).
     // Adisyonu yalnız açık tutmak (kiralama) ödeme ayırması sayılmaz.
-    if (held && held.until > now && held.terminalId !== who) {
+    if (other) {
       return this.reject(e, 'PAY_BUSY', `Başka kasada (${held.name}) ödeme alınıyor olabilir. Önce oraya sorun.`, { ticket: this.view(e.ticketId, now) });
     }
-    const stale = payStale(cmd, this.d.ticket(e.ticketId));
-    if (stale) return this.reject(e, 'PAY_STALE', stale, { ticket: this.view(e.ticketId, now) });
     // Aynı cihaz art arda yeniden ayırırsa süre uzar ama ilk ayırmadan en çok `payReserveMaxMs`;
     // sonra ayırma tutulmaz (adisyon süresiz kilitlenmez), bir süre sonra yeniden başlayabilir.
     const mine = held?.terminalId === who ? held : null;

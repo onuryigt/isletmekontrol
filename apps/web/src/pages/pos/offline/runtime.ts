@@ -334,6 +334,11 @@ export class OfflineRuntime {
       enqueueRelayed: async (e) => {
         try {
           await this.engine.enqueue(e);
+          if (e.hubUnverified && e.cmd?.type === 'PAY') {
+            const text = `${this.ticketName(e.ticketId)} · ${fmtMoney(e.cmd.amount ?? 0)} tahsilat kaydedildi. Hesap tutarı doğrulanamadı. Tekrar para almayın. Ana kasada menüyü yenileyip ödeme geçmişini kontrol edin.`;
+            void this.log.add('conflict', `${text} · Adisyon ${e.ticketId} · İşlem ${e.opId}`);
+            this.ui({ type: 'toast', severity: 'warning', text });
+          }
         } catch (err) {
           throw this.fullError(err);
         }
