@@ -92,6 +92,8 @@ export interface DecisionInput {
   limit: RoleLimitValues | null;
   /** Bugün bu kişinin aynı türde yaptıkları (günlük limit). */
   usedToday?: { amount: number; count: number };
+  /** Bu işlemdeki kalem sayısı; boşsa 1. */
+  count?: number;
   rule: { enabled: boolean; threshold: number } | null;
   /** İade kuralı onay yetkisi olan bu kişiye de uygulanır. */
   bindsApprover?: boolean;
@@ -135,7 +137,7 @@ export function decide(i: DecisionInput): Decision {
         details.push(`Rol limiti: günde en çok ${tl(l.maxTreatDaily)} ikram (bugün ${tl(i.usedToday?.amount ?? 0)}).`);
       }
       if (i.action === 'LINE_VOID' || i.action === 'WASTE' || i.action === 'TICKET_CANCEL') {
-        if (l.maxVoidCountDaily !== null && (i.usedToday?.count ?? 0) + 1 > l.maxVoidCountDaily) {
+        if (l.maxVoidCountDaily !== null && (i.usedToday?.count ?? 0) + (i.count ?? 1) > l.maxVoidCountDaily) {
           reasons.add('LIMIT');
           details.push(`Rol limiti: günde en çok ${l.maxVoidCountDaily} iptal (bugün ${i.usedToday?.count ?? 0}).`);
         }

@@ -1070,6 +1070,7 @@ const sozluk: Record<string, string> = {
   "Bir şubede eksi fark girilmiş; porsiyonu seçeneğe çevirmeden önce şube fiyatlarını kaldırın.": "In einer Filiale ist eine negative Differenz eingetragen; entfernen Sie die Filialpreise, bevor Sie die Portionsgruppe in Optionen umwandeln.",
   "{name}: seçilen boyların çarpanları birlikte sıfırın altına iniyor.": "{name}: Die Faktoren der gewählten Größen ergeben zusammen null oder weniger.",
   "Çarpan yalnız boyda verilir; seçeneğe ek fiyat girin.": "Ein Faktor ist nur bei Größen möglich; geben Sie für die Option einen Aufpreis ein.",
+  "Birden çok kalem seçiliyken işlem kalemlerin tamamına uygulanır; adet girilmez.": "Bei mehreren ausgewählten Positionen gilt die Aktion für die gesamte Menge; eine Menge kann nicht angegeben werden.",
 };
 
 export default sozluk;

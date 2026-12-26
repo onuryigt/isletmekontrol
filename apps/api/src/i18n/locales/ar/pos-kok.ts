@@ -1093,6 +1093,7 @@ const sozluk: Record<string, string> = {
   "Bir şubede eksi fark girilmiş; porsiyonu seçeneğe çevirmeden önce şube fiyatlarını kaldırın.": "يوجد فرق سالب في أحد الفروع؛ أزل أسعار الفروع قبل تحويل الحصص إلى خيارات.",
   "{name}: seçilen boyların çarpanları birlikte sıfırın altına iniyor.": "{name}: مضاعفات الأحجام المختارة مجتمعة تساوي صفرًا أو أقل.",
   "Çarpan yalnız boyda verilir; seçeneğe ek fiyat girin.": "يُحدَّد المضاعف للحجم فقط؛ أدخل سعرًا إضافيًا للخيار.",
+  "Birden çok kalem seçiliyken işlem kalemlerin tamamına uygulanır; adet girilmez.": "عند تحديد عدة بنود، يُطبَّق الإجراء على كل بند بالكامل ولا يمكن إدخال كمية.",
 };
 
 export default sozluk;

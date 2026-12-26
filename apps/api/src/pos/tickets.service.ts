@@ -1558,10 +1558,12 @@ export class PosTicketsService {
     const effects = { menu: false, floor: false, others: [] as { id: string; tableId: string | null; version: number }[] };
     const ticketData: Prisma.PosTicketUncheckedUpdateInput = ctx.terminalId && editable && dto.type !== 'SET_WAITER_HANDOVER' ? { ...this.lease(ctx, now), ...(held && held.terminalId === ctx.terminalId ? {} : { lockSince: now }) } : {};
     const event: { amount: number | null; approvalId: string | null } = { amount: null, approvalId: null };
+    let bulk: NonNullable<OpsEnv['extra']> = [];
     // POS-4: işlemler ayrı dosyada (ticket-ops.ts).
     if (POS4_COMMANDS.has(dto.type)) {
       const env: OpsEnv = { tx, ctx, t, dto, now, settings: cfg.settings, live: [...live], top: [...top], ticketData, effects, approver, event, host: this.host, couponLocked };
       payload = await runOp(env);
+      bulk = env.extra ?? [];
     }
     // POS-5: ödeme komutları ayrı dosyada (payments.ts).
     if (dto.type === 'PAY' || dto.type === 'CLOSE') captureKitchenDrafts(tx, t);
@@ -1760,6 +1762,9 @@ export class PosTicketsService {
     const done = after.refunds.length
       ? await this.commitRefundProgress(tx, ctx, t, eventInfo)
       : await this.commit(tx, ctx, t, ticketData, eventInfo);
+    // Toplu işlem: öbür kalemlerin olayları aynı sürüm ve onayla, ilk olaya bağlı yazılır.
+    for (const x of bulk) await this.writeTicketEvent(tx, ctx, t.id, done.version, { ...eventInfo, clientOpId: null, payload: { ...x.payload, bulkOf: done.eventId }, amount: x.amount });
+    if (bulk.length && payload.lineId) payload = { ...payload, lineIds: [payload.lineId, ...bulk.map((x) => x.payload.lineId)] };
     // POS-6: mutfak kaydı ve fişler aynı işlemde (gönderim, iptal, taşıma, kapanış).
     await runKitchenHook({ tx, ctx, ticketId: t.id, type: dto.type, payload, before: { tableId: t.tableId, tableName: t.table?.name ?? null, status: t.status, number: t.number }, dto: dto as unknown as Record<string, unknown> });
     const ticket = ticketView(await this.load(tx, ctx, t.id));

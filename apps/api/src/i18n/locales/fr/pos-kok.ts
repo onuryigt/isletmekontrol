@@ -1089,6 +1089,7 @@ const sozluk: Record<string, string> = {
   "Bir şubede eksi fark girilmiş; porsiyonu seçeneğe çevirmeden önce şube fiyatlarını kaldırın.": "Une succursale a une différence négative ; supprimez les prix de succursale avant de convertir les portions en options.",
   "{name}: seçilen boyların çarpanları birlikte sıfırın altına iniyor.": "{name} : les multiplicateurs des tailles choisies donnent zéro ou moins.",
   "Çarpan yalnız boyda verilir; seçeneğe ek fiyat girin.": "Le multiplicateur ne se définit que sur une taille ; saisissez un supplément pour l'option.",
+  "Birden çok kalem seçiliyken işlem kalemlerin tamamına uygulanır; adet girilmez.": "Lorsque plusieurs lignes sont sélectionnées, l’action s’applique à leur totalité ; aucune quantité ne peut être saisie.",
 };
 
 export default sozluk;

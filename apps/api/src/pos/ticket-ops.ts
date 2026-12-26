@@ -104,6 +104,10 @@ export interface OpsEnv {
   /** Yanlış kupon kodu sınırı doldu (bkz. `couponAttempt`). */
   couponLocked?: Error | null;
   host: OpsHost;
+  /** Toplu işlemde kalemlerin kapı girdileri burada birikir; hepsi bir kez, toplam tutarla tartılır. */
+  collect?: GateInput[];
+  /** Toplu işlemde ilk kalemden sonrakilerin olayları (`tickets.service` aynı sürümle yazar). */
+  extra?: { payload: Record<string, unknown>; amount: number | null }[];
 }
 
 export const POS4_COMMANDS = new Set(['TREAT', 'UNTREAT', 'VOID_LINE', 'WASTE_LINE', 'DISCOUNT', 'REMOVE_DISCOUNT', 'SERVICE_CHARGE', 'PRICE_OVERRIDE', 'CANCEL_TICKET', 'MOVE_TABLE', 'MERGE', 'UNDO_MERGE', 'MOVE_LINES', 'UNDO_REMOVE', 'UNDO_MOVE', 'APPLY_PROMOTION', 'REMOVE_PROMOTION']);
@@ -271,6 +275,8 @@ interface GateInput {
   tip?: number;
   /** POS-4b: rolü kısıtlı indirim türü: kişinin rolü listede değilse işlem onaya düşer; onaylayanın rolü listede olmalı. */
   roleOnly?: { roleIds: string[]; name: string };
+  /** Toplu işlemde kalem sayısı (günlük adet sınırı); boşsa 1. */
+  count?: number;
 }
 
 /**
@@ -279,6 +285,10 @@ interface GateInput {
  * varsa onay kaydını yazar ve kimliğini döner.
  */
 async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
+  if (env.collect) {
+    env.collect.push(i);
+    return null;
+  }
   const { tx, ctx } = env;
   const permission = ACTION_PERMISSION[i.action];
   const hasPermission = !!i.ruleOnly || ctx.access.coversBranch(permission, branchOf(ctx));
@@ -323,7 +333,7 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
     refundedToday = await refundedSince(tx, env.t.id, today);
     if (second?.paymentVoidApproval) voidedToday = await voidedSince(tx, env.t.id, today);
   }
-  const d = decide({ action: i.action, amount: i.amount, percent: i.percent, hasPermission, isApprover, limit, usedToday, rule, bindsApprover, refundedToday, voidedToday, payoutRule, tip: i.tip });
+  const d = decide({ action: i.action, amount: i.amount, percent: i.percent, hasPermission, isApprover, limit, usedToday, rule, bindsApprover, refundedToday, voidedToday, payoutRule, tip: i.tip, count: i.count });
   const roleOk = (roleId: string) => !i.roleOnly || !i.roleOnly.roleIds.length || i.roleOnly.roleIds.includes(roleId);
   if (!roleOk(ctx.access.roleId)) {
     d.required = true;
@@ -1089,8 +1099,56 @@ async function undoMoveLines(env: OpsEnv, ev: EventRow) {
   return result;
 }
 
+/** `lineIds` ile birden çok kaleme uygulanabilen işlemler (PRICE_OVERRIDE kendi içinde çözer). */
+const BULK_COMMANDS = new Set(['TREAT', 'UNTREAT', 'VOID_LINE', 'WASTE_LINE', 'DISCOUNT', 'REMOVE_DISCOUNT']);
+const BULK_LABEL: Record<string, string> = { TREAT: 'İkram', UNTREAT: 'İkram kaldırıldı', VOID_LINE: 'İptal', WASTE_LINE: 'Zayi', DISCOUNT: 'Kalem indirimi', REMOVE_DISCOUNT: 'Kalem indirimi kaldırıldı' };
+
+/**
+ * Seçilen kalemlerin hepsine aynı işlem: ya hepsi uygulanır ya hiçbiri. Yetki, sınır ve
+ * onay kalem kalem değil toplam tutarla bir kez tartılır; bölerek sınırın altında kalınmaz.
+ * Her kalem kendi olayını alır (rapor ve günlük sayımlar tek tek yapılmış gibi kalır).
+ */
+async function runBulk(env: OpsEnv, dtos: TicketCommandDto[], label: string): Promise<Record<string, unknown>> {
+  const collect: GateInput[] = [];
+  const done: { payload: Record<string, unknown>; amount: number | null }[] = [];
+  for (const dto of dtos) {
+    const event: OpsEnv['event'] = { amount: null, approvalId: null };
+    done.push({ payload: await runOne({ ...env, dto, event, collect }), amount: event.amount });
+  }
+  const sum = (rows: { amount?: number | null }[]) => rows.reduce((a, x) => a + (x.amount ?? 0), 0);
+  if (collect.length) {
+    const percents = collect.flatMap((i) => (i.percent === undefined ? [] : [i.percent]));
+    const amount = sum(collect);
+    await gate(env, { ...collect[0], amount, count: collect.length, ...(percents.length ? { percent: Math.max(...percents) } : {}), summary: `${label}: ${collect.length} kalem (${tl(amount)})${env.dto.reason ? ` · ${env.dto.reason}` : ''}` });
+  }
+  const [first, ...rest] = done;
+  env.event.amount = first.amount;
+  env.extra = rest;
+  return { ...first.payload, bulk: { count: done.length, amount: sum(done.map((x) => ({ amount: x.amount ?? (x.payload.amount as number | null) }))) } };
+}
+
 /** POS-4 komutunu uygular; olay günlüğü kaydının gövdesini döner. */
 export async function runOp(env: OpsEnv): Promise<Record<string, unknown>> {
+  const { dto } = env;
+  if (BULK_COMMANDS.has(dto.type) && dto.lineIds?.length) {
+    const ids = [...new Set(dto.lineIds)];
+    if (dto.lineId || (dto.quantity !== undefined && ids.length > 1)) throw bad('POS_COMMAND_INVALID', tmsg('Birden çok kalem seçiliyken işlem kalemlerin tamamına uygulanır; adet girilmez.'));
+    if (ids.length === 1) return runOne({ ...env, dto: { ...dto, lineId: ids[0], lineIds: undefined } });
+    return runBulk(env, ids.map((lineId) => ({ ...dto, lineId, lineIds: undefined })), BULK_LABEL[dto.type]);
+  }
+  if (dto.type === 'UNDO_REMOVE' && dto.eventId) {
+    // Toplu çıkarma birlikte geri gelir; tek tek geri alınmış kalemler atlanır.
+    const rest = await env.tx.posTicketEvent.findMany({ where: { ticketId: env.t.id, type: { in: ['VOID_LINE', 'WASTE_LINE'] }, payload: { path: ['bulkOf'], equals: dto.eventId } }, select: { id: true }, orderBy: { createdAt: 'asc' } });
+    if (rest.length) {
+      const open: string[] = [];
+      for (const id of [dto.eventId, ...rest.map((e) => e.id)]) if (!(await alreadyUndone(env.tx, 'UNDO_REMOVE', id))) open.push(id);
+      if (open.length) return runBulk(env, open.map((eventId) => ({ ...dto, eventId })), 'Geri alma');
+    }
+  }
+  return runOne(env);
+}
+
+async function runOne(env: OpsEnv): Promise<Record<string, unknown>> {
   switch (env.dto.type) {
     case 'TREAT':
       return treat(env);
