@@ -137,6 +137,7 @@ export interface ReplayResult {
 
 /** POS-10b: `GET /pos/ops/:clientOpId` yanıtı. */
 export interface OpStatus {
+  abandoned?: { at: string; byName: string };
   clientOpId: string;
   applied: boolean;
   type?: string;

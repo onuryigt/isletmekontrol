@@ -140,6 +140,8 @@ export function createPosApi(deps: PosApiDeps) {
     syncReport: (report: SyncReport) => api.post<unknown>('/pos/terminal/sync-reports', report, staff()),
     // ---- POS-10b: çevrimdışı ödeme ----
     /** İşlem bu anahtarla sunucuda uygulandı mı (yanıtı kaybolan ödeme yeniden denenmeden önce sorulur). */
+    abandonPayment: (clientOpId: string, body: { ticketId: string; startedByMembershipId: string; amount: number }) =>
+      api.post<OpStatus>(`/pos/ops/${encodeURIComponent(clientOpId)}/abandon`, body, staff()),
     opStatus: (clientOpId: string) => api.get<OpStatus>(`/pos/ops/${encodeURIComponent(clientOpId)}`, staff()),
     /** Kuyruktaki nakit adisyona işlenemedi: kasa farkı. */
     cashDiff: (body: CashDiffBody) => api.post<unknown>('/pos/offline/cash-diffs', body, staff()),

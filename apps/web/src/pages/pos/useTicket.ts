@@ -720,7 +720,8 @@ export function useTicket(
             }
           }
           if (!rt.db.persistent) retain();
-          await rt.rememberLostOp({ opId, ticketId, label: o.label ?? 'Ödeme', at: new Date().toISOString(), membershipId: staff.membershipId });
+          const stored = await rt.rememberLostOp({ opId, ticketId, terminalId, amount: cmd.amount ?? expectedRemaining, card: o.card, label: o.label ?? 'Ödeme', at: new Date().toISOString(), membershipId: staff.membershipId });
+          if (!stored) retain();
           throw new ApiError(409, 'Ödemenin sonucu bilinmiyor. Yeniden tahsil etmeyin. Bağlantıyı ve ödeme geçmişini kontrol edin.', 'POS_PAY_UNKNOWN');
         }
       });

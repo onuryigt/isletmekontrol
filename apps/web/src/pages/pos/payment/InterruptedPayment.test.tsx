@@ -20,9 +20,10 @@ async function setup(member = 'first', offline = false) {
   rt.staff = { membershipId: member, name: 'Mert' };
   vi.spyOn(rt, 'offline', 'get').mockReturnValue(offline);
   const query = vi.fn();
-  vi.spyOn(rt, 'api').mockReturnValue({ opStatus: query } as never);
+  const abandon = vi.fn();
+  vi.spyOn(rt, 'api').mockReturnValue({ opStatus: query, abandonPayment: abandon } as never);
   await rt.printReviews.confirm(row, async retain => retain());
-  return { rt, query };
+  return { rt, query, abandon };
 }
 
 it('önceki kasiyerin sunucuda doğrulanan tahsilatını tekrar komut göndermeden çözer', async () => {
@@ -32,15 +33,16 @@ it('önceki kasiyerin sunucuda doğrulanan tahsilatını tekrar komut göndermed
   render(<InterruptedPayment rt={rt} terminalId="k" member="other" />);
   await waitFor(async () => expect(await rt.printReviews.interrupted('k')).toEqual([]));
   expect(query).toHaveBeenCalledWith('op');
+  expect(rt.engine.knownTicket('t')).toMatchObject({ version: 2 });
   expect(log).toHaveBeenCalledWith('report', expect.stringContaining('op · first → other'));
 });
 
 it.each([{ ...paid, clientOpId: 'x' }, { ...paid, ticket: { id: 'x' } },
-  { ...paid, payment: { ...paid.payment, amount: 2000 } }, { ...paid, payment: { ...paid.payment, status: 'FAILED' } },
+  { ...paid, payment: { ...paid.payment, amount: 2000 } }, { ...paid, payment: { ...paid.payment, status: 'PENDING' } },
   { ...missing, cashDiff: {} }, { ...missing, print: {} }])('uyuşmayan sonuçta uyarı korunur %#', async reply => {
   const { rt, query } = await setup();
   query.mockResolvedValue(reply);
-  expect(await rt.inspectPaymentReview(row, 'first')).toBe('unknown');
+  expect(await rt.inspectPaymentReview(row, 'first')).toBe('cashDiff' in reply ? 'difference' : 'unknown');
   expect(await rt.printReviews.interrupted('k')).toHaveLength(1);
 });
 
@@ -50,7 +52,7 @@ it('erken olumsuz yanıtta iade seçeneği yoktur, geç olumsuz yanıtı da onay
   expect(await rt.inspectPaymentReview({ ...row, at: new Date().toISOString() }, 'first')).toBe('unknown');
   render(<InterruptedPayment rt={rt} terminalId="k" member="first" />);
   await userEvent.click(await screen.findByRole('button', { name: 'Kontrol et' }));
-  const refund = await screen.findByRole('button', { name: 'Para alınmadı veya iade edildi' });
+  const refund = await screen.findByRole('button', { name: 'Para alınmadı, işlemi kapat' });
   query.mockRejectedValue(new Error('kesinti'));
   await userEvent.click(refund);
   await waitFor(() => expect(screen.getByText('Kayıt güncellenemedi.')).toBeVisible());
@@ -63,15 +65,39 @@ it.each([false, true])('kesintide yönetici yetkisi onay anında da geçerli olm
   await rt.snapshots.saveOps('k', 'manager', { can: { approve: true } } as never);
   render(<InterruptedPayment rt={rt} terminalId="k" member="manager" />);
   await userEvent.click(await screen.findByRole('button', { name: 'Kontrol et' }));
-  expect(screen.queryByText('Para alınmadı veya iade edildi')).toBeNull();
+  expect(screen.queryByText('Para alınmadı, işlemi kapat')).toBeNull();
   if (!keep) await rt.snapshots.saveOps('k', 'manager', null);
-  await userEvent.click(await screen.findByRole('button', { name: 'Kaydı doğruladım' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Para alınmadı, bağlantıyı bekle' }));
   if (keep) {
-    await waitFor(async () => expect(await rt.printReviews.interrupted('k')).toEqual([]));
+    await waitFor(async () => expect(await rt.printReviews.interrupted('k')).toMatchObject([{ abandonBy: 'manager' }]));
+    await expect(rt.verifyBeforePayment('t')).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
     expect(log).toHaveBeenCalledWith('report', expect.stringContaining('op · first → manager'));
   } else {
     await waitFor(() => expect(screen.getByText('Kayıt güncellenemedi.')).toBeVisible());
     expect(await rt.printReviews.interrupted('k')).toHaveLength(1);
   }
   expect(query).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['abandoned', { ...missing, ticketId: 't', abandoned: { at: row.at, byName: 'Mert' } }],
+  ['recorded', paid],
+  ['unknown', { ...paid, payment: { ...paid.payment, status: 'PENDING' } }],
+  ['difference', { ...missing, cashDiff: { id: 'c' } }],
+  ['unknown', { ...missing, ticketId: 'z', abandoned: { at: row.at } }],
+  ['unknown', missing],
+] as const)('karar sunucuya giderken yarışın sonucunu korur %s %#', async (result, reply) => {
+  const { rt, query, abandon } = await setup();
+  query.mockResolvedValue(missing);
+  abandon.mockResolvedValue(reply);
+  expect(await rt.inspectPaymentReview(row, 'first', true)).toBe(result);
+  expect(abandon).toHaveBeenCalledWith('op', { ticketId: 't', startedByMembershipId: 'first', amount: 3500 });
+});
+
+it('eski sunucuda kapatma yoksa tahsilat kilidini korur', async () => {
+  const { rt, query, abandon } = await setup();
+  query.mockResolvedValue(missing);
+  abandon.mockRejectedValue(new Error('404'));
+  await expect(rt.inspectPaymentReview(row, 'first', true)).rejects.toThrow('404');
+  await expect(rt.verifyBeforePayment('t')).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
 });
