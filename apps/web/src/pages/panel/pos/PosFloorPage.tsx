@@ -256,7 +256,7 @@ function AreaPanel({ area, plan, onDirtyChange, dirty }: { area: AreaAdmin; plan
               control={<Switch checked={area.showPlan} disabled={patch.isPending} onChange={(e) => patch.mutate({ showPlan: e.target.checked })} />}
               label={translate('Satış ekranında kroki göster')}
             />
-            <Typography sx={{ fontSize: 12, color: ds.ink3 }}>{area.showPlan ? translate('Masalar krokideki yerlerinde görünür.') : translate('Kapalı: masalar satış ekranında masa listesindeki sırayla liste olarak görünür.')}</Typography>
+            <Typography sx={{ fontSize: 12, color: ds.ink3 }}>{area.showPlan ? translate('Kasada masa düzeni "Salon planı" seçilince masalar krokideki yerlerinde görünür.') : translate('Kapalı: masalar satış ekranında hep sırayla görünür.')}</Typography>
             <AreaColorBase area={area} fallback={plan.defaultColorBase ?? 'LAST_ORDER'} busy={patch.isPending} onSave={(colorBase) => patch.mutate({ colorBase })} />
           </Box>
           <Box sx={{ flex: 1.4 }}>

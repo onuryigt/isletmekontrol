@@ -182,9 +182,9 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
   { key: 'showOpenTickets', label: tx('Açık adisyonlar listesini göster'), group: tx('Masa') },
   { key: 'myTablesTab', label: tx('"Benim masalarım" sekmesi'), hint: tx('Giriş yapan personelin garsonu olduğu masalar.'), group: tx('Masa') },
   { key: 'showWaiterOnCard', label: tx('Masa kartında garson adı'), group: tx('Masa') },
-  { key: 'colorRules', label: tx('Renk zamanlayıcısı'), hint: tx('Masada geçen süreye göre kart rengi (son siparişten ya da açılıştan, aşağıdaki ayar). Bölüm kendi kuralını tanımlayabilir.'), group: tx('Masa') },
+  { key: 'colorRules', label: tx('Renk zamanlayıcısı'), hint: tx('Süre aşılınca masa kutusunda "72 dk sipariş yok" gibi bir yazı çıkar. Kasada kutunun rengi yalnız boş, dolu ve hesap istedi durumunu gösterir. Bölüm kendi süresini tanımlayabilir.'), group: tx('Masa') },
   { key: 'staleMinutes', label: tx('Uzun açık adisyon uyarısı'), hint: tx('Bu süreden uzun açık kalan adisyon masa kartında ve açık adisyonlarda uyarıyla işaretlenir ("Uyarılı" süzgeci).'), group: tx('Masa') },
-  { key: 'colorBase', label: tx('Renk zamanlayıcısı neye göre saysın'), hint: tx('Son siparişten: masa yeni sipariş verince renk sıfırlanır. Hesap istenen masada renk nötr kalır.'), group: tx('Masa') },
+  { key: 'colorBase', label: tx('Renk zamanlayıcısı neye göre saysın'), hint: tx('Son siparişten: masa yeni sipariş verince süre sıfırlanır. Hesap isteyen masada bekleme yazısı çıkmaz.'), group: tx('Masa') },
   { key: 'layout', label: tx('Ekran yerleşimi'), group: tx('Cihaz') },
   { key: 'showImages', label: tx('Ürün görseli göster'), hint: tx('Satış ekranında ürün kartlarındaki fotoğrafları gösterir.'), group: tx('Cihaz') },
   { key: 'marketplaceWatch', label: tx('Yemek platformu siparişlerini otomatik eşitle'), group: tx('Cihaz'),
@@ -228,7 +228,7 @@ export const COLOR_BASE_LABEL: Record<ColorBase, string> = { LAST_ORDER: tx('Son
 // Yazdırma tercihleri işletmenin yazdırma sayfasında yönetilir.
 export const PRINT_LINKS = [
   { key: 'orderBellNumber', label: tx('Sipariş zil numarası tanımla'), hint: tx('Numara sorulması için zil numarasını Elle olarak seçin.'), group: tx('Akış') },
-  { key: 'billPrintColor', label: tx('Hesap yazdırılınca masa rengi'), hint: tx('Hesap fişi basılınca masa 5 dakika gri görünür.'), group: tx('Masa') },
+  { key: 'billPrintColor', label: tx('Hesap yazdırılınca masa rengi'), hint: tx('Hesap fişi basılınca masa 5 dakika "Hesap basıldı" yazar.'), group: tx('Masa') },
 ];
 
 export const START_PAGE_LABEL = { TABLES: tx('Masa planı'), QUICK: tx('Hızlı satış') } as const;
@@ -442,7 +442,7 @@ export const TABLE_STATE_LABEL: Record<TableState, string> = {
   DIRTY: tx('Temizlenecek'),
   WAITING: tx('Sipariş bekliyor'),
   OPEN: tx('Açık'),
-  BILL: tx('Hesap istendi'),
+  BILL: tx('Hesap istedi'),
   PAYING: tx('Ödeme alınıyor'),
 };
 
@@ -636,7 +636,7 @@ export const TABLE_SORT_LABEL: Record<TableSort, string> = {
 };
 export const TABLE_FILTERS = ['ALL', 'OPEN', 'EMPTY', 'BILL', 'ALERT'] as const;
 export type TableFilter = (typeof TABLE_FILTERS)[number];
-export const TABLE_FILTER_LABEL: Record<TableFilter, string> = { ALL: tx('Tümü'), OPEN: tx('Dolu'), EMPTY: tx('Boş'), BILL: tx('Hesap istendi'), ALERT: tx('Uyarılı') };
+export const TABLE_FILTER_LABEL: Record<TableFilter, string> = { ALL: tx('Tümü'), OPEN: tx('Dolu'), EMPTY: tx('Boş'), BILL: tx('Hesap istedi'), ALERT: tx('Uyarılı') };
 
 const STATE_ORDER: Record<TableState, number> = { PAYING: 0, BILL: 1, OPEN: 2, WAITING: 3, DIRTY: 4, EMPTY: 5 };
 

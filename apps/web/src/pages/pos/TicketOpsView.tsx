@@ -5,7 +5,6 @@
  * iptal edilmiş) adisyon şeridi. POS-4 alanlarını taşımayan eski sunucu
  * yanıtında hiçbiri görünmez.
  */
-import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
@@ -42,66 +41,52 @@ export function LineBadges({ line }: { line: TicketLine }) {
   const promo = line.promo && line.promo.amount > 0 && !line.treat ? line.promo : null;
   if (!line.treat && !d && !changed && !promo) return null;
   return (
-    <Box component="span" sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mt: 0.5 }}>
+    <Box component="span" sx={{ display: 'flex', flexWrap: 'wrap', columnGap: 1, fontSize: 15, fontWeight: 600, color: ds.ink }}>
       {line.treat && (
         <Tooltip title={[line.treat.reason, line.treat.note, line.treat.byName ? `İkram eden: ${line.treat.byName}` : null].filter(Boolean).join(' · ') || 'İkram'}>
-          <Chip component="span" size="small" label="İkram" sx={{ height: 22, fontWeight: 700, bgcolor: ds.goodSoft, color: ds.good }} />
+          <span>İkram</span>
         </Tooltip>
       )}
       {promo && (
         <Tooltip title={`Otomatik promosyon: ${promo.name}`}>
-          <Chip
-            component="span"
-            size="small"
-            variant="outlined"
-            icon={<SellOutlinedIcon sx={{ fontSize: 14 }} />}
-            label={`${promo.name} −${fmtMoney(promo.amount)}`}
-            aria-label={`Promosyon ${promo.name}, −${fmtMoney(promo.amount)}`}
-            sx={{ height: 22, fontWeight: 700, color: ds.good, borderColor: ds.good, '& .MuiChip-icon': { color: ds.good } }}
-          />
+          <span aria-label={`Promosyon ${promo.name}, −${fmtMoney(promo.amount)}`}>{`${promo.name} −${fmtMoney(promo.amount)}`}</span>
         </Tooltip>
       )}
       {d && (
         <Tooltip title={[d.name, d.reason, d.byName ? `Yapan: ${d.byName}` : null].filter(Boolean).join(' · ') || 'İndirim'}>
-          <Chip component="span" size="small" label={discountLabel(d)} aria-label={`İndirim ${discountLabel(d)}`} sx={{ height: 22, fontWeight: 700, bgcolor: ds.accentSoft, color: ds.accent }} />
+          <span aria-label={`İndirim ${discountLabel(d)}`}>{discountLabel(d)}</span>
         </Tooltip>
       )}
       {changed && (
         <Tooltip title={line.priceReason ? `Fiyat değişikliği: ${line.priceReason}` : 'Fiyat değiştirildi'}>
-          <Chip component="span" size="small" variant="outlined" label={`Liste ${fmtMoney(line.listUnitPrice!)}`} sx={{ height: 22, fontWeight: 600, textDecoration: 'line-through', color: ds.ink3, borderColor: ds.line2 }} />
+          <Box component="s" sx={{ fontWeight: 500, color: ds.ink2 }}>{`Liste ${fmtMoney(line.listUnitPrice!)}`}</Box>
         </Tooltip>
       )}
     </Box>
   );
 }
 
-/** Kalemin tutarı: ikram/indirimde brüt üstü çizili, altında net. */
+/** Fiş satırında para işareti yazmaz; toplamda yazar. */
+const plainMoney = (kurus: number) => fmtMoney(kurus).replace('₺', '');
+
+/** Kalemin tutarı: ikram/indirimde net, altında üstü çizili brüt. */
 export function LineAmount({ line }: { line: TicketLine }) {
   const ds = useDs();
   const gross = shownTotal(line);
   const net = lineNet(line);
-  if (net === gross) return <>{fmtMoney(gross)}</>;
+  if (net === gross) return <>{plainMoney(gross)}</>;
   return (
-    <Box component="span" sx={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end', lineHeight: 1.15 }}>
-      <Box component="s" aria-label={`Liste tutarı ${fmtMoney(gross)}`} sx={{ fontSize: 13, fontWeight: 500, color: ds.ink3 }}>
-        {fmtMoney(gross)}
-      </Box>
-      <Box component="span" sx={{ color: line.treat ? ds.good : ds.ink }}>
-        {fmtMoney(net)}
+    <Box component="span" sx={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end' }}>
+      <span>{plainMoney(net)}</span>
+      <Box component="s" aria-label={`Liste tutarı ${fmtMoney(gross)}`} sx={{ fontSize: 15, fontWeight: 500, color: ds.ink2 }}>
+        {plainMoney(gross)}
       </Box>
     </Box>
   );
 }
 
-/** Kayda geçmiş kalemin küçük işareti. */
-export function SentMark() {
-  const ds = useDs();
-  return (
-    <Tooltip title="Kayda geçti: çıkarmak için iptal ya da zayi gerekir">
-      <CheckCircleOutlineIcon aria-label="Kayda geçti" sx={{ fontSize: 15, color: ds.ink3, ml: 0.5, verticalAlign: '-2px' }} />
-    </Tooltip>
-  );
-}
+/** Kayda geçmiş kalem: gönderilmemişler yazıyla ayrıldığı için yalnız ekran okuyucuya söylenir. */
+export const SentMark = () => <Box component="span" aria-label="Kayda geçti" sx={srOnly} />;
 
 /** POS-4 toplam dökümü; düzeltme yoksa null (eski iki satır kalır). */
 export function TotalsBreakdown({ ticket }: { ticket: Pick<Ticket, 'subtotal' | 'treatTotal' | 'discountTotal' | 'serviceChargeTotal' | 'discount' | 'serviceCharge' | 'taxTotal' | 'total' | 'promoTotal' | 'promotions'> }) {

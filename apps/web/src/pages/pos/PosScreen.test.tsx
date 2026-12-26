@@ -727,9 +727,9 @@ describe('satış ekranı (/satis)', () => {
       // Adisyon: porsiyon adda, seçenekler altta, tutar seçimlerle.
       const lines = screen.getByRole('list', { name: 'Kalemler' });
       await waitFor(() => expect(within(lines).getByText('Latte (Büyük)')).toBeInTheDocument());
-      expect(within(lines).getByText('+ Yulaf sütü')).toBeInTheDocument();
-      expect(within(lines).getByText('+ 2× Ekstra shot')).toBeInTheDocument();
-      expect(within(lines).queryByText(/\+ Büyük/)).not.toBeInTheDocument();
+      expect(within(lines).getByText('Yulaf sütü')).toBeInTheDocument();
+      expect(within(lines).getByText('2× Ekstra shot')).toBeInTheDocument();
+      expect(within(lines).queryByText('Büyük')).not.toBeInTheDocument();
       expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺135,00');
 
       // "+" aynı seçimi tekrarlar (adet).
@@ -787,7 +787,7 @@ describe('satış ekranı (/satis)', () => {
       expect(upd).toMatchObject({ type: 'UPDATE_LINE', options: [{ optionId: 'o-orta' }, { optionId: 'o-yulaf' }], note: 'Acılı · köpüksüz' });
       expect(upd.quantity).toBeUndefined();
       expect(upd.lineId).toBe(server.ticket!.lines[0].id);
-      expect(await within(lines).findByText('+ Yulaf sütü')).toBeInTheDocument();
+      expect(await within(lines).findByText('Yulaf sütü')).toBeInTheDocument();
 
       // Not penceresi.
       await openLineTools('Latte (Orta)');
@@ -857,7 +857,7 @@ describe('satış ekranı (/satis)', () => {
       });
       const lines = screen.getByRole('list', { name: 'Kalemler' });
       expect(await within(lines).findByText('Ana yemek: Burger')).toBeInTheDocument();
-      expect(within(lines).getByText('+ Az pişmiş')).toBeInTheDocument();
+      expect(within(lines).getByText('Az pişmiş')).toBeInTheDocument();
       expect(within(lines).getByText('Tatlı: Sufle')).toBeInTheDocument();
       expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺380,00');
 
@@ -1057,13 +1057,13 @@ describe('satış ekranı (/satis)', () => {
       const lines = await screen.findByRole('list', { name: 'Kalemler', hidden: true });
       const pending = await within(lines).findByRole('button', { name: /^Latte \(Orta\), 1 adet, ₺111,00, \+ Yulaf sütü, \+ Ekstra shot/, hidden: true });
       expect(pending.closest('li')).toHaveAttribute('aria-busy', 'true');
-      expect(within(lines).getByText('+ Yulaf sütü')).toBeInTheDocument();
-      expect(within(lines).getByText('· gönderiliyor', { exact: false })).toBeInTheDocument();
+      expect(within(lines).getByText('Yulaf sütü')).toBeInTheDocument();
+      expect(within(lines).getByText('Gönderiliyor')).toBeInTheDocument();
       expect(server.commands).toHaveLength(0);
       release();
       await waitFor(() => expect(server.commands).toHaveLength(1));
       await waitFor(() => expect(within(lines).getByRole('button', { name: /^Latte \(Orta\), 1 adet/ }).closest('li')).not.toHaveAttribute('aria-busy'));
-      expect(within(lines).getByText('+ Ekstra shot')).toBeInTheDocument();
+      expect(within(lines).getByText('Ekstra shot')).toBeInTheDocument();
     });
   });
 

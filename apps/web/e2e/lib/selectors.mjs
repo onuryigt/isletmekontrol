@@ -76,12 +76,14 @@ export const sel = {
   queuedCounter: (page) => page.getByText(TEXT.queuedCount),
   products: (page) => page.getByRole('list', { name: TEXT.products }),
   product: (page, name) => sel.products(page).getByRole('button', { name: new RegExp(`^${esc(name)},`) }),
+  /** Kalemin kendisi; dokununca adet, not ve çıkar düğmeleri açılır. */
+  lineButton: (page, name) => sel.lines(page).getByRole('button', { name: new RegExp(`^${esc(name)}, `) }),
   qtyPlus: (page, name) => sel.lines(page).getByRole('button', { name: `${name} adedini artır` }),
   qtyMinus: (page, name) => sel.lines(page).getByRole('button', { name: `${name} adedini azalt` }),
   /** Kilit bandındaki "Devral" (salt okunur adisyon). */
   leaseTakeover: (page) => page.getByRole('button', { name: 'Devral', exact: true }),
   lines: (page) => page.getByRole('list', { name: TEXT.lines }),
-  line: (page, name) => sel.lines(page).getByRole('listitem').filter({ hasText: new RegExp(`^${esc(name)}`) }),
+  line: (page, name) => sel.lines(page).getByRole('listitem').filter({ has: page.getByRole('button', { name: new RegExp(`^${esc(name)}, `) }) }),
   ticketTitle: (page) => page.getByRole('complementary', { name: TEXT.ticketPanel }).getByRole('heading', { level: 2 }),
   table: (page, name) => page.getByRole('button', { name: new RegExp(`^(Salon, )?${esc(name)},`) }),
   quickSale: (page) => page.getByRole('button', { name: TEXT.quickSale }),

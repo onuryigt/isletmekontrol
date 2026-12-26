@@ -111,6 +111,12 @@ export async function addItem(page, name, times = 1) {
   }
 }
 
+/** Kalem satırını açar (açıksa dokunmaz); yeni eklenen kalem zaten açıktır. */
+export async function openLine(page, name) {
+  const button = sel.lineButton(page, name).first();
+  if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click();
+}
+
 /** Kalemler listesinde bir kalemin gösterilen adedi (aria-label "Çay, 2 adet, ..."). */
 export async function shownQty(page, name) {
   const btns = sel.lines(page).getByRole('button', { name: new RegExp(`^${name}, `) });

@@ -552,9 +552,7 @@ const ProductGrid = memo(function ProductGrid({
                   <Box aria-hidden sx={{ width: '100%', aspectRatio: '1', overflow: 'hidden', display: 'grid', alignItems: 'center',
                     '&::before': { content: '""', width: '100%', aspectRatio: '1', gridArea: '1/1', backgroundImage: 'url(/demo-menu.webp)', backgroundSize: '400% 200%', backgroundPosition: demoPosition },
                     gridTemplateRows: 'minmax(0, 1fr)' }} />
-                ) : (
-                  <Box aria-hidden sx={{ height: 3, bgcolor: color }} />
-                )}
+                ) : null}
                 <Box sx={{ px: 1.375, pt: 1.25, pr: detail && !photo ? 5.75 : 1.375 }}>
                   <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.75 }}>
                     <Typography
@@ -563,7 +561,7 @@ const ProductGrid = memo(function ProductGrid({
                       {item.name}
                     </Typography>
                     {count > 0 && !minus && (
-                      <Box aria-hidden sx={{ minWidth: 24, minHeight: 24, px: 0.625, borderRadius: '6px', bgcolor: ds.button, color: ds.buttonText, fontSize: 12, fontWeight: 700, display: 'grid', placeItems: 'center' }}>
+                      <Box aria-hidden sx={{ minWidth: 24, minHeight: 24, px: 0.625, borderRadius: '6px', bgcolor: ds.ink, color: ds.surface, fontSize: 12, fontWeight: 700, display: 'grid', placeItems: 'center' }}>
                         {qtyText(count)}
                       </Box>
                     )}
@@ -572,6 +570,7 @@ const ProductGrid = memo(function ProductGrid({
                   {daily && <Typography variant="caption" component="p" fontWeight={700} color={soldOut ? 'error' : 'text.secondary'}>{daily}</Typography>}
                   {(cat || item.code) && (
                     <Typography variant="caption" sx={{ color: ds.ink3, display: 'block', mt: 0.25 }} noWrap>
+                      {cat && <Box component="span" aria-hidden sx={{ display: 'inline-block', width: 9, height: 9, borderRadius: '3px', bgcolor: color, marginInlineEnd: 0.75 }} />}
                       {[cat, item.code].filter(Boolean).join(' · ')}
                     </Typography>
                   )}
@@ -613,7 +612,7 @@ const ProductGrid = memo(function ProductGrid({
                   </Box>
                 </Box>
               ) : !soldOut && !readOnly && (
-                <Box aria-hidden sx={{ display: 'flex', alignItems: 'center', ml: 'auto', gap: 0.25, bgcolor: ds.button, color: ds.buttonText, fontSize: 14, fontWeight: 650, borderRadius: '22px', minHeight: 40, px: 1.25 }}>
+                <Box aria-hidden sx={{ display: 'flex', alignItems: 'center', ml: 'auto', gap: 0.25, bgcolor: ds.surface2, color: ds.ink, fontSize: 14, fontWeight: 650, borderRadius: '10px', minHeight: 40, px: 1.25 }}>
                   <AddIcon sx={{ fontSize: 18 }} />{t('Ekle', 'Add')}
                 </Box>
               )}

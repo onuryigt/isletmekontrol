@@ -4,31 +4,22 @@ import { FloorHandover, type FloorHandoverProps } from './FloorHandover';
 /**
  * POS-3: masa planı (satış ekranı). Bölüm sekmeleri, kroki ya da liste,
  * "Benim masalarım", masa no ile arama (yaz + Enter), açık adisyonlar
- * paneli ve renk zamanlayıcısı. Masa kartında durum, tutar, kişi, geçen
- * süre, son siparişten beri süre, garson ve kalıcı rozetler (düzenleniyor /
- * kilitli, temizlenecek, hesap istendi). Veri `useFloor`'dan canlı gelir.
+ * paneli. Masa kutusunun dolgusu yalnız durumu söyler (boş, dolu, hesap
+ * istedi); kişi, garson, tutar, süre ve sorunlar kutuda yazıyla durur.
+ * Masalar düz sıradadır; salon planı "Görünüm" ayarından seçilir. Veri
+ * `useFloor`'dan canlı gelir.
  */
 import { CallBadge } from './delivery/CallBadge';
-import CleaningServicesOutlinedIcon from '@mui/icons-material/CleaningServicesOutlined';
-import GridViewIcon from '@mui/icons-material/GridView';
-import TuneIcon from '@mui/icons-material/Tune';
-import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
-import PeopleOutlineIcon from '@mui/icons-material/PeopleOutline';
-import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
 import SearchIcon from '@mui/icons-material/Search';
-import ShoppingBagOutlinedIcon from '@mui/icons-material/ShoppingBagOutlined';
-import DriveFileMoveOutlinedIcon from '@mui/icons-material/DriveFileMoveOutlined';
-import MapOutlinedIcon from '@mui/icons-material/MapOutlined';
 import { Alert, Box, Button, ButtonBase, CircularProgress, Collapse, InputAdornment, MenuItem, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
-import { Badge, Dialog, DialogActions, DialogContent, DialogTitle, Drawer, IconButton, useMediaQuery, useTheme } from '@mui/material';
+import { Dialog, DialogActions, DialogContent, DialogTitle, Drawer, IconButton, useMediaQuery, useTheme } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
-import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
 import { CallBadge as KitchenCallBadge } from './kds/TerminalKitchen';
-import { FONT_DISPLAY, darkTokens, floorPalette, floorTiles } from '../../design/tokens';
+import { FONT_DISPLAY, tableFills } from '../../design/tokens';
 import { fmtMoney } from '../../lib/format';
 import {
   colorFor,
@@ -59,9 +50,9 @@ import {
   timerMinutes,
   warningText,
 } from '../../lib/posFloor';
-import { Chairs, FloorFixture, floorTracks } from './FloorFurniture';
+import { FloorFixture, floorTracks } from './FloorFurniture';
 import { useClock } from './hooks';
-import { Kbd, srOnly, useFocusRing } from './ui';
+import { srOnly, useFocusRing } from './ui';
 import { ticketLabel } from './offline/labels';
 import { type CardDrag, useCardGesture } from './useLongPress';
 
@@ -206,7 +197,9 @@ export function FloorScreen({ floor, loading, dayStatusStale, error, now: server
   // Geçerli sekme: seçili bölüm yoksa ilki.
   const current = tab === MINE ? MINE : (areas.find((a) => a.id === tab)?.id ?? areas[0]?.id ?? null);
   const area = areas.find((a) => a.id === current) ?? null;
-  const shownView: 'plan' | 'list' = query || current === MINE || filter !== 'ALL' ? 'list' : (view ?? (area?.showPlan ? 'plan' : 'list'));
+  const shownView: 'plan' | 'list' = query || current === MINE || filter !== 'ALL' ? 'list'
+    : view === 'plan' && area?.showPlan ? 'plan' : 'list';
+  const planClosed = view === 'plan' && !!area && !area.showPlan && !query && filter === 'ALL';
 
   const listTables = useMemo(() => {
     const all = areas.flatMap((a) => a.tables.map((t) => ({ t, a })));
@@ -297,37 +290,17 @@ export function FloorScreen({ floor, loading, dayStatusStale, error, now: server
             ? tr('Son kontrolde iş günü kapalıydı. Güncel durum doğrulanamadı.', 'The business day was closed at last check. Current status is unavailable.')
             : tr('Bu şubede iş günü kapandı. Yeni satış için sonraki iş gününü bekleyin.', 'This branch is closed for the business day. Sales resume next business day.')}
         </Alert>}
-        <Stack direction="row" alignItems="center" spacing={1} useFlexGap sx={{ px: 2, pt: { xs: 1, sm: 2 }, pb: 1, flexWrap: 'wrap', rowGap: 1 }}>
-          <Box sx={{ flex: 1, minWidth: 110 }}>
-            <Typography component="h1" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 800, fontSize: 25, color: ds.ink }}>{tr('Masalar', 'Tables')}</Typography>
-            {areas.length > 0 && (
-              <Typography variant="body2" sx={{ color: ds.ink2, fontSize: 13, fontWeight: 500 }}>
-                {query ? tr('Arama sonuçları', 'Search results') : current === MINE ? tr('Benim masalarım', 'My tables') : area?.name} · {occupiedCount}/{summaryTables.length} {tr('dolu', 'occupied')} · {tr('Açık hesap', 'Open balance')} {fmtMoney(areaTotal)}
-              </Typography>
-            )}
-          </Box>
-          {matches.map(({ table, area }) => (
-            <Button key={table.id} variant="outlined" sx={{ minHeight: 48 }} onClick={() => onTable(table, area)}>
-              {tr('Self Servis', 'Self service')}{matches.length > 1 ? ' · ' + area.name : ''}
-            </Button>
-          ))}
-          {moves?.canMove && (
-            <Button variant="outlined" startIcon={<DriveFileMoveOutlinedIcon />} aria-haspopup="dialog"
-              disabled={!moves.onMove || !hasOccupied}
-              onClick={() => setPickSource(true)} sx={{ minHeight: 48, whiteSpace: 'nowrap' }}>
-              {tr('Masa taşı', 'Move table')}
-            </Button>
-          )}
-          {onQuick && <Button variant="contained" startIcon={<ShoppingBagOutlinedIcon />} onClick={onQuick} aria-keyshortcuts="F4" sx={{ minHeight: 48, px: 2.5, bgcolor: ds.button, color: ds.buttonText, fontWeight: 700, '&:hover': { bgcolor: ds.button, opacity: .9 } }}>{tr('Hızlı satış', 'Quick sale')} <Box component="span" aria-hidden sx={{ display: { xs: 'none', md: 'inline-flex' }, ml: 1 }}><Kbd>F4</Kbd></Box></Button>}
-        </Stack>
-        <Stack direction="row" spacing={1} useFlexGap alignItems="center" sx={{ px: 2, pt: { xs: 0, sm: 1.5 }, pb: 1, flexWrap: 'wrap', rowGap: 1 }}>
+        <Typography component="h1" sx={srOnly}>{tr('Masalar', 'Tables')}</Typography>
+        <Stack direction="row" useFlexGap alignItems="center" sx={{ px: { xs: 1.5, sm: 3 }, pt: { xs: 0.5, sm: 1.25 }, pb: { xs: 1, sm: 1.5 }, flexWrap: 'wrap', columnGap: 2, rowGap: 0.5 }}>
           {/* Sekmeler sığmazsa alt satıra iner (kesik görünmesin). */}
-          <Box role="tablist" aria-label="Bölümler" sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, flex: '1 1 260px', minWidth: 0, pb: 0.25 }}>
+          <Box role="tablist" aria-label="Bölümler" sx={{ display: 'flex', flexWrap: 'wrap', columnGap: { xs: 2, sm: 3.25 }, flex: '1 1 auto', minWidth: 0 }}>
             {areas.map((a) => (
               <AreaTab key={a.id} selected={!query && current === a.id} onClick={() => setTab(a.id)} label={a.name} total={a.tables.length} count={a.tables.filter((t) => t.tickets.length).length} />
             ))}
             {showMine && <AreaTab selected={!query && current === MINE} onClick={() => setTab(MINE)} label={tr('Benim masalarım', 'My tables')} count={mineCount} />}
           </Box>
+          <Stack direction="row" useFlexGap sx={{ flex: { xs: '1 1 100%', sm: '0 1 auto' }, flexWrap: 'wrap', gap: 1, minWidth: 0,
+            '& > .MuiButton-root': { minHeight: 48, px: 2, flex: { xs: '1 1 auto', sm: 'none' }, bgcolor: ds.surface, color: ds.ink, whiteSpace: 'nowrap', '&:hover': { bgcolor: ds.accentSoft }, '&.Mui-disabled': { bgcolor: 'transparent', color: ds.ink2 } } }}>
           <TextField
             inputRef={searchRef}
             size="small"
@@ -347,65 +320,66 @@ export function FloorScreen({ floor, loading, dayStatusStale, error, now: server
                 </IconButton>
               </InputAdornment>,
             }}
-            sx={{ width: { xs: '100%', sm: 200 }, '& .MuiInputBase-root': { minHeight: 44 }, '& input': { fontSize: 16 } }}
+            sx={{ flex: { xs: '1 1 150px', sm: 'none' }, width: { xs: 'auto', sm: 170 }, '& .MuiInputBase-root': { minHeight: 48 }, '& input': { fontSize: 16 } }}
           />
-          <ToggleButtonGroup size="small" exclusive value={shownView} onChange={(_, v) => {
-            if (!v) return;
-            setFilter('ALL');
-            setView(v);
-            try {
-              localStorage.setItem(VIEW_KEY, v);
-            } catch {
-              /* depolama yok */
-            }
-          }} aria-label="Görünüm">
-            <ToggleButton value="plan" aria-label={query || current === MINE ? 'Kroki (aramada ve Benim masalarım sekmesinde liste gösterilir)' : 'Kroki'} title={query ? 'Aramada liste gösterilir' : current === MINE ? 'Benim masalarım bütün bölümlerden liste' : undefined} disabled={!!query || current === MINE} sx={{ minWidth: 44, minHeight: 44 }}>
-              <MapOutlinedIcon fontSize="small" />
-            </ToggleButton>
-            <ToggleButton value="list" aria-label="Liste" sx={{ minWidth: 44, minHeight: 44 }}>
-              <GridViewIcon fontSize="small" />
-            </ToggleButton>
-          </ToggleButtonGroup>
-          <Button variant="outlined" startIcon={<TuneIcon />} onClick={() => setToolsOpen(v => !v)} aria-expanded={toolsOpen} aria-controls="floor-tools" sx={{ minHeight: 44, px: { xs: 1, sm: 1.75 }, '@media(max-width:359px)': { '& .MuiButton-startIcon': { display: 'none' } } }}>{tr('Görünüm ve filtreler', 'View and filters')}</Button>
+          <Button color="inherit" onClick={() => setToolsOpen(v => !v)} aria-expanded={toolsOpen} aria-controls="floor-tools" aria-label={tr('Görünüm ve filtreler', 'View and filters')}>{tr('Görünüm', 'View')}</Button>
           {!toolsOpen && filter !== 'ALL' && (
-            <Button variant="outlined" endIcon={<CloseIcon />} onClick={() => setFilter('ALL')}
-              aria-label={tr('Masa filtresini kaldır', 'Clear table filter')} sx={{ minHeight: 44 }}>
+            <Button color="inherit" endIcon={<CloseIcon />} onClick={() => setFilter('ALL')} aria-label={tr('Masa filtresini kaldır', 'Clear table filter')}>
               {tr(TABLE_FILTER_LABEL[filter], { OPEN: 'Occupied', EMPTY: 'Free', BILL: 'Bill requested', ALERT: 'With alerts' }[filter])}
             </Button>
           )}
-          {settings.showOpenTickets && narrow && (
-            <Button
-              variant="contained"
-              color="inherit"
-              onClick={() => setTicketsOpen(true)}
-              aria-haspopup="dialog"
-              startIcon={
-                <Badge color="warning" badgeContent={openTickets.length} max={99}>
-                  <ReceiptLongOutlinedIcon />
-                </Badge>
-              }
-              sx={{ minHeight: 48, flex: { xs: '1 1 100%', sm: 'none' } }}
-            >
-              {tr('Açık adisyonlar', 'Open tickets')} · {fmtMoney(openTotal)}
+          {matches.map(({ table, area }) => (
+            <Button key={table.id} color="inherit" onClick={() => onTable(table, area)}>
+              {tr('Self Servis', 'Self service')}{matches.length > 1 ? ' · ' + area.name : ''}
+            </Button>
+          ))}
+          {moves?.canMove && (
+            <Button color="inherit" aria-haspopup="dialog" disabled={!moves.onMove || !hasOccupied} onClick={() => setPickSource(true)}>
+              {tr('Masa taşı', 'Move table')}
             </Button>
           )}
+          {onQuick && <Button color="inherit" onClick={onQuick} aria-keyshortcuts="F4" title="F4">{tr('Hızlı satış', 'Quick sale')}</Button>}
+          {settings.showOpenTickets && narrow && (
+            <Button color="inherit" onClick={() => setTicketsOpen(true)} aria-haspopup="dialog">
+              {tr('Açık adisyonlar', 'Open tickets')} · {fmtMoney(openTotal)} ({openTickets.length})
+            </Button>
+          )}
+          </Stack>
         </Stack>
         <Collapse in={toolsOpen} sx={{ flexShrink: 0 }}>
-          <Box id="floor-tools" sx={{ px: 2, pb: 1 }}>
-            <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1, mb: 1 }}>
+          <Box id="floor-tools" sx={{ px: { xs: 1.5, sm: 3 }, pb: 1.5 }}>
+            {areas.length > 0 && (
+              <Typography variant="body2" sx={{ color: ds.ink2, mb: 1 }}>
+                {query ? tr('Arama sonuçları', 'Search results') : current === MINE ? tr('Benim masalarım', 'My tables') : area?.name} · {occupiedCount}/{summaryTables.length} {tr('dolu', 'occupied')} · {tr('Açık hesap', 'Open balance')} {fmtMoney(areaTotal)}
+              </Typography>
+            )}
+            <Stack direction="row" spacing={1} useFlexGap alignItems="center" sx={{ flexWrap: 'wrap', rowGap: 1, mb: 1 }}>
+              <ToggleButtonGroup size="small" exclusive value={planClosed ? 'plan' : shownView} onChange={(_, v) => {
+                if (!v) return;
+                setFilter('ALL');
+                setView(v);
+                try {
+                  localStorage.setItem(VIEW_KEY, v);
+                } catch {
+                  /* depolama yok */
+                }
+              }} aria-label={tr('Masa düzeni', 'Table layout')}>
+                <ToggleButton value="list" sx={{ minHeight: 44 }}>{tr('Sırayla', 'In order')}</ToggleButton>
+                <ToggleButton value="plan" title={query ? 'Aramada masalar sırayla gösterilir' : current === MINE ? 'Benim masalarım bütün bölümlerden sırayla gelir' : undefined} disabled={!!query || current === MINE} sx={{ minHeight: 44 }}>{tr('Salon planı', 'Floor plan')}</ToggleButton>
+              </ToggleButtonGroup>
+              {planClosed && <Typography variant="body2" role="status" sx={{ color: ds.ink2 }}>{tr('Bu bölümün planı panelden kapatılmış.', 'The plan for this area is turned off in the panel.')}</Typography>}
           {handover && <FloorHandover {...handover} tickets={openTickets.map(row => row.ticket)} />}
             </Stack>
         {areas.length > 0 && (
-          <Stack direction="row" alignItems="center" spacing={1} sx={{ px: 2, pb: 1, flexWrap: 'wrap', rowGap: 1 }}>
+          <Stack direction="row" alignItems="center" spacing={1} sx={{ pb: 1, flexWrap: 'wrap', rowGap: 1 }}>
             <ToggleButtonGroup size="small" exclusive value={filter === 'OPEN' || filter === 'EMPTY' ? filter : null} onChange={(_, value) => setFilter(value ?? 'ALL')} aria-label={tr('Hızlı masa süzgeci', 'Quick table filter')}>
               <ToggleButton value="EMPTY" sx={{ minHeight: 44 }}>{tr('Boş', 'Free')} · {emptyCount}</ToggleButton>
               <ToggleButton value="OPEN" sx={{ minHeight: 44 }}>{tr('Dolu', 'Occupied')} · {occupiedCount}</ToggleButton>
             </ToggleButtonGroup>
           </Stack>
         )}
-        <Legend />
         {shownView === 'list' && (
-          <Stack direction="row" spacing={1} sx={{ px: 2, pb: 1, flexWrap: 'wrap', rowGap: 1 }}>
+          <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', rowGap: 1 }}>
             <TextField select size="small" label={tr('Sırala', 'Sort')} value={sort} onChange={(e) => setSort(e.target.value as TableSort)} sx={{ minWidth: 180 }}>
               {TABLE_SORTS.map((s) => (
                 <MenuItem key={s} value={s}>
@@ -425,7 +399,7 @@ export function FloorScreen({ floor, loading, dayStatusStale, error, now: server
         )}
           </Box>
         </Collapse>
-        <Box sx={{ flex: 1, minHeight: 190, overflow: 'auto', px: 2, pb: 2,
+        <Box sx={{ flex: 1, minHeight: 190, overflow: 'auto', px: { xs: 1.5, sm: 3 }, pt: 0.5, pb: 3,
           // Small screens scroll the complete list with the filters, not a narrow nested viewport.
           ...(shownView === 'list' && { '@media(max-width:599px), (max-height:600px)': { flex: 'none', overflow: 'visible' } }), }}>
           {!areas.length ? (
@@ -440,7 +414,7 @@ export function FloorScreen({ floor, loading, dayStatusStale, error, now: server
           ) : shownView === 'plan' && area && area.tables.length ? (
             <PlanGrid area={area} now={now} settings={settings} membershipId={membershipId} onTable={(t) => onTable(t, area)} onClean={onClean} menuFor={(t) => menuFor(t, area)} dragFor={(t) => dragFor(t, area)} markOf={markOf} />
           ) : sortedTables.length ? (
-            <Box component="ul" aria-label="Masalar" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1.25, gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 168px), 1fr))', alignContent: 'start' }}>
+            <Box component="ul" aria-label="Masalar" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: { xs: 1, sm: 1.75 }, gridTemplateColumns: { xs: 'repeat(auto-fill, minmax(min(100%, 150px), 1fr))', sm: 'repeat(auto-fill, minmax(168px, 1fr))', lg: 'repeat(auto-fill, minmax(190px, 1fr))' }, alignContent: 'start' }}>
               {sortedTables.map(({ t, a }) => (
                 <li key={t.id}>
                   <TableCard table={t} area={a} showArea={!!query || current === MINE} now={now} rules={a.colorRules} settings={settings} membershipId={membershipId} onOpen={() => onTable(t, a)} onClean={() => onClean(t)} onMenu={menuFor(t, a)} drag={dragFor(t, a)} dropMark={markOf(t)} />
@@ -508,7 +482,7 @@ export function FloorScreen({ floor, loading, dayStatusStale, error, now: server
         </Box>
       )}
       {settings.showOpenTickets && !narrow && (
-        <Box component="aside" aria-label={tr('Açık adisyonlar', 'Open tickets')} sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, borderLeft: `1px solid ${ds.line}`, bgcolor: ds.surface }}>
+        <Box component="aside" aria-label={tr('Açık adisyonlar', 'Open tickets')} sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, borderInlineStart: `1px solid ${ds.line}`, bgcolor: ds.surface }}>
           <OpenTicketsPanel rows={openTickets} total={openTotal} now={now} membershipId={membershipId} onTicket={onTicket} staleMin={settings.staleMinutes} />
         </Box>
       )}
@@ -561,7 +535,6 @@ function OpenTicketsPanel({ rows, total, now, membershipId, onTicket, onClose, s
           rows.map(({ ticket, label }) => <OpenTicketRow key={ticket.id} ticket={ticket} label={label} now={now} membershipId={membershipId} onOpen={() => onTicket(ticket)} staleMin={staleMin} />)
         ) : (
           <Box component="li" sx={{ display: 'grid', placeItems: 'center', textAlign: 'center', px: 3, py: 7, color: ds.ink3 }}>
-            <ReceiptLongOutlinedIcon sx={{ fontSize: 32, mb: 1.5 }} />
             <Typography variant="body2" sx={{ color: ds.ink2, fontWeight: 700 }}>{tr('Açık adisyon yok.', 'No open tickets.')}</Typography>
           </Box>
         )}
@@ -572,70 +545,33 @@ function OpenTicketsPanel({ rows, total, now, membershipId, onTicket, onClose, s
 
 function AreaTab({ selected, onClick, label, count, total }: { selected: boolean; onClick(): void; label: string; count: number; total?: number }) {
   const ds = useDs();
+  const { t: tr } = useLanguage();
   const ring = useFocusRing();
+  const busy = `${count} ${tr('dolu', 'occupied')}`;
+  const text = total === undefined ? (count ? String(count) : '') : selected ? `${busy}, ${total - count} ${tr('boş', 'free')}` : busy;
   return (
     <ButtonBase
       role="tab"
       aria-selected={selected}
       onClick={onClick}
       sx={{
-        flex: 'none', maxWidth: '100%', px: { xs: 1.25, sm: 1.75 }, minHeight: 46, borderRadius: '10px',
-        fontWeight: 700, fontSize: 14, gap: 1, overflowWrap: 'anywhere',
-        bgcolor: selected ? ds.surface : 'transparent', color: selected ? ds.ink : ds.ink2,
-        border: `1px solid ${selected ? ds.button : ds.line2}`,
-        boxShadow: selected ? `inset 0 -3px ${ds.button}` : undefined,
-        '&:hover': { bgcolor: ds.surface }, ...ring,
+        maxWidth: '100%', minHeight: 48, gap: 0.75, textAlign: 'start', borderRadius: '6px', overflowWrap: 'anywhere',
+        fontWeight: selected ? 700 : 500, fontSize: { xs: 17, sm: 20 }, color: selected ? ds.ink : ds.ink2,
+        '&:hover': { color: ds.ink }, ...ring,
       }}
     >
       {label}
-      {(total !== undefined || count > 0) && (
-        <Box component="span" aria-label={`${count} dolu`} sx={{ fontSize: 12, fontWeight: 500, fontVariantNumeric: 'tabular-nums' }}>
-          {count}{total !== undefined && `/${total}`}
-        </Box>
-      )}
+      {text && <Box component="span" sx={{ fontWeight: 500, color: ds.ink2 }}>{text}</Box>}
     </ButtonBase>
   );
 }
 
-export function stateColors(ds: ReturnType<typeof useDs>, s: TableState) {
-  switch (s) {
-    case 'EMPTY':
-      return { bg: ds.ink === darkTokens.ink ? ds.surface2 : ds.accentSoft, fg: ds.ink2, border: ds.line2 };
-    case 'DIRTY':
-      return { bg: ds.surface2, fg: ds.ink2, border: ds.ink3 };
-    case 'WAITING':
-      return { bg: ds.warnSoft, fg: ds.warn, border: ds.button };
-    case 'OPEN':
-      return { bg: ds.surface, fg: ds.ink, border: ds.line2 };
-    case 'BILL':
-      return floorPalette[ds.ink === darkTokens.ink ? 'dark' : 'light'].bill;
-    case 'PAYING':
-      return { bg: ds.surface, fg: ds.ink, border: ds.ink };
-  }
-}
+type TableFill = 'empty' | 'busy' | 'bill';
+/** Üç dolgu vardır; ödeme, bekleme ve temizlik gibi ayrıntı yazıyla söylenir. Yeni basılan hesap artık istek değildir. */
+const fillOf = (state: TableState, printed: boolean): TableFill =>
+  state === 'EMPTY' || state === 'DIRTY' ? 'empty' : state === 'BILL' && !printed ? 'bill' : 'busy';
 
-function Legend() {
-  const { tableState: label } = useLanguage();
-  const ds = useDs();
-  const states: TableState[] = ['EMPTY', 'WAITING', 'OPEN', 'BILL', 'PAYING', 'DIRTY'];
-  return (
-    <Stack direction="row" spacing={1.5} sx={{ px: 2, pb: 1, flexWrap: 'wrap', rowGap: 0.5 }} aria-label="Masa durumları">
-      {states.map((s) => {
-        const c = stateColors(ds, s);
-        return (
-          <Stack key={s} direction="row" spacing={0.5} alignItems="center">
-            <Box aria-hidden sx={{ width: 12, height: 12, borderRadius: '3px', bgcolor: c.bg, border: `2px ${s === 'DIRTY' ? 'dashed' : 'solid'} ${c.border}` }} />
-            <Typography variant="caption" color="text.secondary">
-              {label(s, TABLE_STATE_LABEL[s])}
-            </Typography>
-          </Stack>
-        );
-      })}
-    </Stack>
-  );
-}
-
-/** Kroki: bölüm ızgarası, masalar konumunda, aksesuarlar silik. */
+/** Kroki: bölüm ızgarası, masalar yerinde ve listedekiyle aynı sade kutularda. */
 function PlanGrid({
   area,
   now,
@@ -659,7 +595,6 @@ function PlanGrid({
 }) {
   const columns = floorTracks(area, true);
   const rows = floorTracks(area, false);
-  const colors = floorPalette[useTheme().palette.mode];
   return (
     <Box
       role="group"
@@ -668,36 +603,28 @@ function PlanGrid({
         display: 'grid',
         gridTemplateColumns: columns.template,
         gridTemplateRows: rows.template,
-        minWidth: columns.minimum + 26, minHeight: '100%', p: '8px',
-        borderRadius: '16px', border: `5px solid ${colors.wall}`,
-        bgcolor: colors.floor,
-        backgroundImage: floorTiles(colors.grout),
-        backgroundSize: '42px 42px', boxShadow: `inset 0 3px 8px ${floorPalette.edgeShadow}`,
+        minWidth: columns.minimum, m: '-7px',
       }}
     >
       {area.fixtures.map(f => <FloorFixture key={f.id} fixture={f} />)}
       {area.tables.map((t) => {
         const b = footprint(t);
         return (
-          <Box key={t.id} sx={{ gridColumn: `${b.x + 1} / span ${b.w}`, gridRow: `${b.y + 1} / span ${b.h}`, minWidth: 0, display: 'grid', placeItems: 'center', p: '20px' }}>
-            <Box sx={{ width: '100%', maxWidth: (t.shape === 'ROUND' ? 122 : 164) * b.w, minWidth: 0, position: 'relative' }}>
-              <Chairs table={t} />
-              <TableCard
-                table={t}
-                area={area}
-                now={now}
-                rules={area.colorRules}
-                settings={settings}
-                membershipId={membershipId}
-                onOpen={() => onTable(t)}
-                onClean={() => onClean(t)}
-                round={t.shape === 'ROUND'}
-                compact
-                onMenu={menuFor?.(t)}
-                drag={dragFor?.(t)}
-                dropMark={markOf?.(t) ?? null}
-              />
-            </Box>
+          <Box key={t.id} sx={{ gridColumn: `${b.x + 1} / span ${b.w}`, gridRow: `${b.y + 1} / span ${b.h}`, minWidth: 0, p: '7px' }}>
+            <TableCard
+              table={t}
+              area={area}
+              now={now}
+              rules={area.colorRules}
+              settings={settings}
+              membershipId={membershipId}
+              onOpen={() => onTable(t)}
+              onClean={() => onClean(t)}
+              compact
+              onMenu={menuFor?.(t)}
+              drag={dragFor?.(t)}
+              dropMark={markOf?.(t) ?? null}
+            />
           </Box>
         );
       })}
@@ -715,7 +642,6 @@ export function TableCard({
   membershipId,
   onOpen,
   onClean,
-  round,
   compact,
   onMenu,
   drag,
@@ -730,7 +656,6 @@ export function TableCard({
   membershipId: string;
   onOpen(): void;
   onClean(): void;
-  round?: boolean;
   compact?: boolean;
   /** POS-4b: masa menüsü (uzun basış, sağ tık, menü tuşu). */
   onMenu?(): void;
@@ -744,14 +669,14 @@ export function TableCard({
   const gesture = useCardGesture(onMenu, drag);
   const { t: tr, tableState: stateLabel } = useLanguage();
   const state = tableState(t.tickets, t.dirtyAt);
-  const c = stateColors(ds, state);
   const minutes = openMinutes(t.tickets, now);
   const printed = t.tickets.some(ticket => {
     const age = now - Date.parse(ticket.billPrintedAt ?? '');
     return age >= 0 && age < 5 * 60_000;
   });
+  const fill = fillOf(state, printed);
+  const c = tableFills[useTheme().palette.mode][fill];
   const timer = colorFor(timerMinutes(t.tickets, area.colorBase, now), rules);
-  const recentBill = state === 'BILL' && t.tickets.some(x => x.billPrintedAt && now - Date.parse(x.billPrintedAt) < 5 * 60_000);
   const total = t.tickets.reduce((s, x) => s + x.total, 0);
   const guests = t.tickets.reduce((s, x) => s + (x.guestCount ?? 0), 0);
   const last = t.tickets.map((x) => x.lastOrderAt).filter(Boolean).sort().pop() ?? null;
@@ -763,9 +688,6 @@ export function TableCard({
   const lockedByOther = locked && locked.membershipId !== membershipId;
   const mine = isMine(t, membershipId);
   const warnings = [...new Set(t.tickets.flatMap((x) => ticketWarnings(x, now, settings.staleMinutes)))];
-  // Safran masada her iki görünümde mürekkep yazı; hesap basılınca zemin nötrdür, yazı temadan gelir.
-  const onSaffron = state === 'BILL' && !printed && !recentBill;
-  const stateInk = state === 'BILL' && !onSaffron ? ds.ink : c.fg;
   const label = [
     `${showArea ? `${area.name}, ` : ''}${t.name}`,
     stateLabel(state, TABLE_STATE_LABEL[state]),
@@ -778,23 +700,31 @@ export function TableCard({
     locked ? `${locked.name ?? 'başka biri'} düzenliyor` : null,
     ...warnings.map((w) => `uyarı: ${warningText(w, settings.staleMinutes)}`),
     sinceLast !== null ? `son sipariş ${durationText(sinceLast)} önce` : null,
-    timer ? 'renk eşiği aşıldı' : null,
-    recentBill ? tr('Hesap yazdırıldı', 'Bill printed') : null,
+    timer ? 'bekleme sınırı aşıldı' : null,
+    printed ? tr('Hesap basıldı', 'Bill printed') : null,
     approval,
   ]
     .filter(Boolean)
     .join(', ');
-  const badge = (children: ReactNode, tone: 'warn' | 'crit' | 'info', aria?: string) => (
-    <Box
-      component="span"
-      aria-label={aria}
-      sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25, px: 0.6, height: 20, borderRadius: '6px', fontSize: 11, fontWeight: 700, bgcolor: tone === 'warn' ? ds.warnSoft : tone === 'crit' ? ds.critSoft : ds.surface2, color: tone === 'warn' ? ds.warn : tone === 'crit' ? ds.crit : ds.ink2 }}
-    >
-      {children}
-    </Box>
-  );
+  const empty = fill === 'empty';
+  const people = [
+    guests ? `${guests} ${tr('kişi', 'guests')}` : null,
+    settings.showWaiterOnCard && waiters ? waiters : mine ? tr('Benim', 'Mine') : null,
+  ].filter(Boolean).join(', ');
+  /** Durumu renk değil yazı söyler; olağan dolu masada kişi ve garson yeter. */
+  const status = printed && state !== 'PAYING' ? null
+    : state === 'OPEN' ? (people ? null : stateLabel(state, TABLE_STATE_LABEL[state]))
+    : stateLabel(state, TABLE_STATE_LABEL[state]);
+  const waited = timerMinutes(t.tickets, area.colorBase, now);
+  const alerts = [
+    approval,
+    timer ? (area.colorBase === 'LAST_ORDER' && last ? `${durationText(waited)} ${tr('sipariş yok', 'without an order')}` : tr('Bekleme sınırı aşıldı', 'Waiting limit passed')) : null,
+    ...warnings.map((w) => warningText(w, settings.staleMinutes)),
+  ].filter(Boolean);
   return (
-    <Box sx={{ position: 'relative', height: '100%' }}>
+    <Box sx={{ position: 'relative', height: '100%', display: 'grid', containerType: 'inline-size',
+      // Alçak ekranda dört sıra masa kaydırmadan görünsün.
+      minHeight: 124, ...(!compact && { '@media (min-width: 600px) and (min-height: 900px)': { minHeight: 150 } }) }}>
       <ButtonBase
         {...gesture}
         onClick={onOpen}
@@ -803,6 +733,7 @@ export function TableCard({
         aria-haspopup={onMenu ? 'dialog' : undefined}
         aria-keyshortcuts={onMenu ? 'Shift+F10' : undefined}
         data-state={state}
+        data-fill={fill}
         data-timer={timer ?? undefined}
         data-table-id={t.id}
         data-drop={dropMark ?? undefined}
@@ -811,101 +742,57 @@ export function TableCard({
           WebkitTouchCallout: 'none',
           userSelect: 'none',
           minWidth: 0,
-          overflow: 'hidden',
-          ...(dropMark ? { outline: `3px ${dropMark === 'BAD' ? 'dashed' : 'solid'} ${dropMark === 'BAD' ? ds.crit : dropMark === 'MERGE' ? ds.button : ds.good}`, outlineOffset: 2 } : {}),
           width: '100%',
-          height: compact ? 'auto' : '100%',
-          minHeight: compact ? 104 : 134,
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'stretch',
-          justifyContent: 'space-between',
-          textAlign: 'left',
-          p: compact ? 1 : 2,
-          gap: 0.5,
-          borderRadius: round ? '50%' : '16px',
-          ...(compact ? { alignItems: 'center', textAlign: 'center', justifyContent: 'center', py: round ? 2 : 1.25, gap: 0.25 } : {}),
-          bgcolor: printed ? ds.surface2 : c.bg,
-          color: onSaffron ? c.fg : ds.ink,
-          ...(onSaffron ? { '& .MuiTypography-root, & .MuiStack-root': { color: c.fg } } : {}),
-          border: `${timer ? 2 : 1}px ${state === 'DIRTY' ? 'dashed' : 'solid'} ${timer ?? (state === 'EMPTY' ? ds.line2 : c.border)}`,
-          boxShadow: timer ? `inset 0 4px 0 ${timer}`
-            : compact ? `0 2px 0 ${c.border}, 0 5px 8px ${floorPalette.planShadow}` : `0 2px 4px ${floorPalette.cardShadow}`,
-          ...(recentBill ? { bgcolor: ds.surface2, borderColor: 'grey.500' } : {}),
-          transition: 'transform .08s, box-shadow .12s',
-          '@media (hover: hover)': { '&:hover': { borderColor: ds.button, boxShadow: `0 0 0 2px ${ds.button}, 0 0 0 6px ${ds.accentSoft}` } },
+          justifyContent: 'flex-start',
+          textAlign: 'start',
+          px: compact ? 1.5 : { xs: 1.5, sm: 2 },
+          py: compact ? 1.25 : { xs: 1.25, sm: 1.75 },
+          pb: state === 'DIRTY' ? 8 : undefined,
+          borderRadius: '12px',
+          bgcolor: c.bg,
+          color: c.fg,
+          fontSize: compact ? 14 : 15,
+          lineHeight: 1.35,
+          overflowWrap: 'anywhere',
+          // Mali kayıt yazısı kutunun kendi yazı rengini alır.
+          '& .MuiTypography-caption': { color: 'inherit' },
+          // Sürüklerken hedef: kesik çizgi "olmaz", düz çizgi "bırakılabilir"; ne olacağı sürüklenen etikette yazar.
+          ...(dropMark ? { outline: `3px ${dropMark === 'BAD' ? 'dashed' : 'solid'} ${ds.ink}`, outlineOffset: 2 } : {}),
+          '@media (hover: hover)': { '&:hover': { filter: `brightness(${empty ? 0.98 : 1.08})` } },
           '&:active': { transform: 'scale(0.98)' },
           ...ring,
         }}
       >
-        {compact && (
-          <Box component="span" sx={{ color: stateInk, fontSize: 11, fontWeight: 700, lineHeight: 1.2 }}>
-            <Box component="span" sx={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', bgcolor: 'currentColor', mr: .5 }} />
-            {stateLabel(state, TABLE_STATE_LABEL[state])}
+        <Typography component="span" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: compact ? 19 : { xs: 19, sm: 21 }, lineHeight: 1.3 }}>
+          {showArea ? `${area.name} · ` : ''}
+          {t.name}
+        </Typography>
+        {status && <Box component="span" sx={{ color: c.sub }}><span>{status}</span>{state === 'EMPTY' && !!t.seats && <>, <span>{t.seats} {tr('kişilik', 'seats')}</span></>}</Box>}
+        {!empty && people && <Box component="span" sx={{ color: c.sub }}>{people}</Box>}
+        {t.tickets.length > 1 && <Box component="span" sx={{ color: c.sub }}>{t.tickets.length} {tr('adisyon', 'tickets')}</Box>}
+        {locked && <Box component="span" sx={{ color: c.sub }}>{lockedByOther
+          ? `${locked.name ?? tr('Başkası', 'Someone else')}${locked.terminalName ? ` (${locked.terminalName})` : ''} ${tr('düzenliyor', 'is editing')}`
+          : tr('Sizde açık', 'Open on your side')}</Box>}
+        {printed && <Box component="span" sx={{ fontWeight: 700 }}>{tr('Hesap basıldı', 'Bill printed')}</Box>}
+        {alerts.map((text) => <Box component="span" key={text} sx={{ fontWeight: 700 }}>{text}</Box>)}
+        <KitchenCallBadge id={t.id} />
+        <CallBadge tableId={t.id} />
+        {t.tickets.map(row => <FiscalBadge key={row.id} id={row.id} />)}
+        {!empty && (
+          <Box component="span" sx={{ mt: 'auto', pt: 0.75, display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: 1 }}>
+            <Box component="span" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: compact ? 18 : { xs: 18, sm: 21 }, lineHeight: 1.3, whiteSpace: 'nowrap', '@container (max-width: 130px)': { fontSize: 16 } }}>
+              {fmtMoney(total)}
+            </Box>
+            {minutes !== null && <Box component="span" sx={{ color: c.sub, whiteSpace: 'nowrap' }}>{durationText(minutes)}</Box>}
           </Box>
         )}
-        <Stack direction="row" alignItems="center" useFlexGap sx={{ width: '100%', gap: .5, flexWrap: 'wrap', justifyContent: compact ? 'center' : 'space-between' }}>
-          <Typography sx={{ fontFamily: FONT_DISPLAY, fontWeight: 800, fontSize: compact ? (t.name.length <= 3 ? 30 : 19) : 20, lineHeight: 1.12, maxWidth: '100%', overflowWrap: 'anywhere' }}>
-            {showArea ? `${area.name} · ` : ''}
-            {t.name}
-          </Typography>
-          <KitchenCallBadge id={t.id} />
-          <CallBadge tableId={t.id} />
-          {approval && badge(approval, 'warn')}
-          <Stack direction="row" spacing={0.5} aria-hidden sx={{ '&:empty': { display: 'none' } }}>
-            {warnings.length > 0 && badge(<WarningAmberIcon sx={{ fontSize: 13 }} />, 'warn')}
-            {lockedByOther && badge(<LockOutlinedIcon sx={{ fontSize: 13 }} />, 'crit')}
-            {mine && !compact && badge('Benim', 'info')}
-            {t.tickets.length > 1 && badge(`${t.tickets.length}×`, 'info')}
-          </Stack>
-        </Stack>
-        {t.tickets.map(row => <FiscalBadge key={row.id} id={row.id} />)}
-        {printed && badge(tr('Hesap basıldı', 'Bill printed'), 'info')}
-        {state === 'EMPTY' ? (
-          <Stack spacing={0.25} sx={{ maxWidth: '100%' }}>
-            {!compact && <Typography variant="caption" sx={{ color: ds.ink2, fontWeight: 700, display: 'flex', alignItems: 'center', gap: .75 }}><Box component="span" sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: ds.ink3 }} />{tr('Boş', 'Free')}</Typography>}
-            {t.seats ? <Typography variant="caption" noWrap sx={{ color: ds.ink3, display: 'flex', alignItems: 'center', gap: .5 }}>{!compact && <PeopleOutlineIcon sx={{ fontSize: 15 }} />}{t.seats} {tr('kişilik', 'seats')}</Typography> : null}
-          </Stack>
-        ) : state === 'DIRTY' ? (
-          !compact && <Typography variant="caption" sx={{ color: ds.ink2, fontWeight: 600 }}>{stateLabel(state, TABLE_STATE_LABEL[state])}</Typography>
-        ) : (
-          <>
-            <Typography noWrap sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums', fontSize: compact ? 14 : 16, maxWidth: '100%' }}>
-              {fmtMoney(total)}
-            </Typography>
-            <Stack direction="row" spacing={1} sx={{ color: ds.ink2, fontSize: 12, flexWrap: 'wrap' }} component="span">
-              {guests > 0 && (
-                <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25 }}>
-                  <PeopleOutlineIcon sx={{ fontSize: 14 }} />
-                  {guests}
-                </Box>
-              )}
-              {minutes !== null && <span>{durationText(minutes)}</span>}
-              {!compact && sinceLast !== null && sinceLast !== minutes && <span>son sipariş {durationText(sinceLast)}</span>}
-            </Stack>
-            {!compact && (
-              <Typography variant="caption" sx={{ color: stateInk, fontWeight: 700, display: 'flex', alignItems: 'center', gap: .75 }}><Box component="span" sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: 'currentColor' }} />
-                {stateLabel(state, TABLE_STATE_LABEL[state])}
-                {settings.showWaiterOnCard && waiters ? <Box component="span" sx={{ color: ds.ink3, fontWeight: 500 }}> · {waiters}</Box> : null}
-              </Typography>
-            )}
-            {!compact && warnings.length > 0 && (
-              <Typography variant="caption" sx={{ color: ds.warn, fontWeight: 700 }} noWrap>
-                {warnings.map((w) => warningText(w, settings.staleMinutes)).join(' · ')}
-              </Typography>
-            )}
-            {!compact && locked && (
-              <Typography variant="caption" sx={{ color: lockedByOther ? ds.crit : ds.ink3, display: 'flex', alignItems: 'center', gap: 0.25 }} noWrap>
-                <LockOutlinedIcon sx={{ fontSize: 13 }} />
-                {lockedByOther ? `${locked.name ?? 'Başkası'}${locked.terminalName ? ` · ${locked.terminalName}` : ''}` : 'Sizde açık'}
-              </Typography>
-            )}
-          </>
-        )}
       </ButtonBase>
-      {state === 'DIRTY' && !compact && (
-        <Button size="small" variant="contained" color="inherit" onClick={onClean} startIcon={<CleaningServicesOutlinedIcon />} aria-label={`${t.name} temizlendi`} sx={{ position: 'absolute', right: 8, bottom: 8, minHeight: 36 }}>
-          Temizlendi
+      {state === 'DIRTY' && (
+        <Button variant="contained" color="inherit" onClick={onClean} aria-label={`${t.name} temizlendi`} sx={{ position: 'absolute', insetInline: compact ? 12 : { xs: 12, sm: 16 }, bottom: compact ? 10 : { xs: 10, sm: 14 }, minHeight: 48, px: 1 }}>
+          {tr('Temizlendi', 'Cleaned')}
         </Button>
       )}
     </Box>
@@ -914,35 +801,33 @@ export function TableCard({
 
 function OpenTicketRow({ ticket, label, now, membershipId, onOpen, staleMin }: { ticket: FloorTicket; label: string; now: number; membershipId: string; onOpen(): void; staleMin?: number }) {
   const ds = useDs();
+  const { t: tr } = useLanguage();
   const ring = useFocusRing();
   const minutes = minutesSince(ticket.openedAt, now);
   const other = lockActive(ticket.lock, now) && ticket.lock!.membershipId !== membershipId;
   const warnings = ticketWarnings(ticket, now, staleMin);
   return (
     <li>
-      <ButtonBase onClick={onOpen} aria-label={`Adisyon ${ticketLabel(ticket)}, ${label}, ${fmtMoney(ticket.total)}, ${durationText(minutes)}`} sx={{ width: '100%', justifyContent: 'stretch', textAlign: 'left', px: 2, py: 1.25, borderBottom: `1px solid ${ds.line}`, display: 'grid', gridTemplateColumns: '1fr auto', gap: 0.25, ...ring }}>
+      <ButtonBase onClick={onOpen} aria-label={`Adisyon ${ticketLabel(ticket)}, ${label}, ${fmtMoney(ticket.total)}, ${durationText(minutes)}`} sx={{ width: '100%', justifyContent: 'stretch', textAlign: 'start', px: 2, py: 1.25, borderBottom: `1px solid ${ds.line}`, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', columnGap: 1.5, rowGap: 0.25, alignItems: 'baseline', ...ring }}>
         <Typography fontWeight={700} noWrap>
           {label}
         </Typography>
         <Typography fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums' }}>
           {fmtMoney(ticket.total)}
         </Typography>
-        <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-          <ReceiptLongOutlinedIcon sx={{ fontSize: 13 }} />{ticketLabel(ticket)} · {durationText(minutes)}
+        <Typography variant="caption" color="text.secondary" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+          {ticketLabel(ticket)} · {durationText(minutes)}
           {ticket.waiterName ? ` · ${ticket.waiterName}` : ''}
         </Typography>
-        <Typography variant="caption" sx={{ color: other ? ds.crit : ds.ink3, textAlign: 'right' }}>
+        <Typography variant="caption" sx={{ color: other ? ds.crit : ds.ink3, textAlign: 'end' }}>
           {other ? (
-            <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25 }}>
-              <LockOutlinedIcon sx={{ fontSize: 13 }} />
-              {ticket.lock!.name}
-            </Box>
+            `${ticket.lock!.name ?? tr('Başkası', 'Someone else')} ${tr('düzenliyor', 'is editing')}`
           ) : warnings.length ? (
             <Box component="span" sx={{ color: ds.warn, fontWeight: 700 }}>
               {warningText(warnings[0], staleMin)}
             </Box>
           ) : ticket.billRequestedAt ? (
-            'Hesap istendi'
+            tr('Hesap istedi', 'Bill requested')
           ) : null}
         </Typography>
       </ButtonBase>

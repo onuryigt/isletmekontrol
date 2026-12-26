@@ -381,12 +381,12 @@ describe('renk tabanı ve aksesuar şekli satış ekranında (D3-13, D3-2)', () 
     // Akış yokken bir yoklama aralığı ilerlet, yeni bölüm ayarı aynı karta yansısın.
     await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
     expect(card).toHaveAttribute('data-timer', '#E6A700');
-    expect(card).toHaveAccessibleName(/renk eşiği aşıldı/);
+    expect(card).toHaveAccessibleName(/bekleme sınırı aşıldı/);
   });
 
   it('hesap istenen masada renk nötr', async () => {
     renderPos(baseRoutes(cfgOf({}), () => floorOf([open({ billRequestedAt: ago(1), lastOrderAt: null })], { colorBase: 'OPENED' })));
-    const card = await screen.findByRole('button', { name: /^Masa 2, Hesap istendi/ });
+    const card = await screen.findByRole('button', { name: /^Masa 2, Hesap istedi/ });
     expect(card).not.toHaveAttribute('data-timer');
   });
 
@@ -398,22 +398,27 @@ describe('renk tabanı ve aksesuar şekli satış ekranında (D3-13, D3-2)', () 
     renderPos(baseRoutes(cfgOf({}), () => floorOf([
       printed(1, 4, 40), printed(2, 5, 40), printed(3, 5, 10),
     ], { colorBase: 'LAST_ORDER' })));
-    const first = await screen.findByRole('button', { name: /^Masa 1, Hesap istendi/ });
+    const first = await screen.findByRole('button', { name: /^Masa 1, Hesap istedi/ });
     expect(first).not.toHaveAttribute('data-timer');
-    expect(first).toHaveAccessibleName(/Hesap yazdırıldı/);
-    expect(first).toHaveStyle({ borderColor: '#9e9e9e' });
-    const second = screen.getByRole('button', { name: /^Masa 2, Hesap istendi/ });
-    expect(second).not.toHaveAccessibleName(/Hesap yazdırıldı/);
+    expect(first).toHaveAccessibleName(/Hesap basıldı/);
+    // Basılmış hesap artık istek değildir: safran dolgu yazıya döner.
+    expect(first).toHaveAttribute('data-fill', 'busy');
+    expect(within(first).getByText('Hesap basıldı')).toBeVisible();
+    const second = screen.getByRole('button', { name: /^Masa 2, Hesap istedi/ });
+    expect(second).not.toHaveAccessibleName(/Hesap basıldı/);
+    expect(second).toHaveAttribute('data-fill', 'bill');
     expect(second).toHaveAttribute('data-table-id', 'tb-2');
     expect(second).toHaveAttribute('data-timer', '#E6A700');
-    expect(screen.getByRole('button', { name: /^Masa 3, Hesap istendi/ })).not.toHaveAttribute('data-timer');
+    expect(screen.getByRole('button', { name: /^Masa 3, Hesap istedi/ })).not.toHaveAttribute('data-timer');
   });
 
   it('daire aksesuar krokide daire çizilir', async () => {
+    localStorage.setItem('ik.pos.floorView', 'plan');
     renderPos(baseRoutes(cfgOf({}), () => floorOf([table({})])));
     await screen.findByRole('button', { name: /^Masa 1, Boş/ });
     const pool = screen.getByText('Havuz');
     expect(pool).toHaveAttribute('data-shape', 'ROUND');
+    expect(pool).toHaveStyle({ borderRadius: '50%' });
   });
 });
 

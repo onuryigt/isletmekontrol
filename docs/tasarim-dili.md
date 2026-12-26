@@ -23,6 +23,7 @@ Dört renk vardır: **taş** zemin, **beyaz** kutu, **mürekkep** yazı ve gezin
 Kurallar:
 
 - **Safran yalnız** ana düğmede, koyu alandaki seçili öğede ve dikkat isteyen yerde bulunur. Bir ekranda bir ana düğme. Açık zeminde safran yazı ya da ince çizgi yoktur (karşıtlık 1,6).
+- Renk süs değildir, yalnız durumu söyler; aynı durum yazıyla da yazar.
 - Yazı karşıtlığı en az 4,5; kenar ve grafik çizgisi en az 3. `design.test.tsx` bütün görünümlerde ölçer.
 - Açık zeminde seçili öğe mürekkep dolgu ve beyaz yazıdır; koyu görünümde beyaz dolgu ve mürekkep yazı. Bu, açık anahtar ve seçim için kullanılan düğme için de geçerlidir: seçim düğmesine `aria-pressed` ya da `aria-current` verilir, tema onu safrandan ayırır.
 - Bildirim ve onay sayısı bekleyen iştir: safran zemin, mürekkep rakam.
@@ -36,7 +37,7 @@ Kasada hata renksizdir: açık safran satırda ne olduğu ve ne yapılacağı ya
 
 ### Renk nerede işletmenindir
 
-Ürün ve kategori rengi, masa süre renkleri, numaratör görünümü, müşteri ekranı zemini, sadakat kartı ve QR menü teması işletmenin seçimidir; bu kurallar onlara uygulanmaz. İşletmenin yüklediği logo ve PIN görseli de aynen gösterilir.
+Ürün ve kategori rengi, numaratör görünümü, müşteri ekranı zemini, sadakat kartı ve QR menü teması işletmenin seçimidir; bu kurallar onlara uygulanmaz. İşletmenin yüklediği logo ve PIN görseli de aynen gösterilir.
 
 ## 2. Yazı
 
@@ -74,11 +75,32 @@ Kasada hata renksizdir: açık safran satırda ne olduğu ve ne yapılacağı ya
 | Pencere | Köşe 14, tek ana düğme. |
 | Grafik | Bu dönem `series1`, karşılaştırma gri. Paylarda `shareScale`; adı ve rakamı yanında yazar. |
 
+### Kasa
+
+Kasanın varsayılan görünümü açıktır. Koyuyu seçen kişinin seçimi o cihazda kalır; mutfak ekranının kendi ayarı vardır.
+
+**Masa kutusu** üç dolgudan birini alır (`tableFills`):
+
+| Dolgu | Durum |
+|---|---|
+| Beyaz | Boş, temizlenecek |
+| Koyu | Dolu, sipariş bekliyor, ödeme alınıyor, hesabı basılmış |
+| Safran | Hesap istedi |
+
+- Kutuda masa adı, kişi ve garson, tutar ve süre yazar. Kalın kenar, renkli şerit, sandalye, kareli zemin ve uyarı simgesi yoktur.
+- Sorun yazıyla söylenir: "72 dk sipariş yok", "Ali düzenliyor", "Onay bekliyor". Panelde seçilen süre rengi kutuyu boyamaz; süre aşılınca yazı çıkar.
+- Masalar sırayla dizilir. "Görünüm" bölümünden "Salon planı" seçilebilir; plan da aynı kutularla çizilir, cihaz seçimi hatırlar.
+
+**Adisyon** fiş gibi okunur: adet, ürün, tutar. Seçenek ve not ürünün altında küçük yazar; ürün resmi yoktur.
+
+- Artı, eksi, not, çıkar ve öbür kalem düğmeleri yalnız dokunulan satırda açılır; en az 48 pikseldir. Yeni eklenen kalemin satırı kendiliğinden açıktır.
+- Safran düğme yalnız ödeme düğmesidir. Önce göndermek gerekiyorsa "Gönder" mürekkep dolgulu olur.
+
 ## 5. Olmayacaklar
 
-Renk geçişi, parlama, bulanık cam, neon, parıltı simgesi, emoji, her yerde hap, sol kenarda renkli çizgi, renkli kutucuk içinde simge, büyük harfli aralıklı başlık, eğik vurgu, süs hareketi. Hareket yalnız basılma tepkisidir (0,1 sn).
+Renk geçişi, parlama, bulanık cam, neon, parıltı simgesi, emoji, her yerde hap, kutunun kenarında renkli çizgi ya da kalın renkli kenar, renkli kutucuk içinde simge, büyük harfli aralıklı başlık, eğik vurgu, süs hareketi. Hareket yalnız basılma tepkisidir (0,1 sn).
 
-`src/design/design.test.tsx` renk karşıtlığını, `.ts`, `.tsx` ve `.css` dosyalarındaki sabit rengi, geçişi, eski neon renkleri ve bu listenin ölçülebilen maddelerini denetler. İki desen işlevseldir ve ayrı tutulur: masa planının döşemesi ve vardiya çizelgesinin saat çizgileri. Tanıtım sitesi (`pages/site`) kendi işinde yenilenir.
+`src/design/design.test.tsx` renk karşıtlığını, `.ts`, `.tsx` ve `.css` dosyalarındaki sabit rengi, geçişi, eski neon renkleri ve bu listenin ölçülebilen maddelerini denetler. Vardiya çizelgesinin saat çizgileri işlevsel desendir ve ayrı tutulur. Kalın renkli kenarı bugün taşıyan dosyalar testte adıyla yazılıdır; o liste yalnız kısalır. Tanıtım sitesi (`pages/site`) kendi işinde yenilenir.
 
 ## 6. Kodda nerede
 
