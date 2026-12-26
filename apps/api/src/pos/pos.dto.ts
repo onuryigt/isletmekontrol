@@ -212,7 +212,7 @@ export class CreateItemDto {
   /** AB 14 alerjen kodları (pos/allergens.ts); bilinmeyen kod 400. */
   @IsOptional() @IsArray() @ArrayMaxSize(14) allergens?: string[];
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(20_000) calories?: number | null;
-  /** Misafir menüsünde gösterilen hazırlama süresi (dakika); null kaldırır. */
+  /** Hazırlama süresi (dakika): misafir menüsünde gösterilir, mutfak ekranında hedef olur; null kaldırır. */
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(600) prepMinutes?: number | null;
   /** Kasada satış saatleri; null ya da gönderilmezse kısıt yok (güncellemede gönderilmezse değişmez). */
   @IsOptional() @ValidateIf(nullable) @IsObject() @ValidateNested() @Type(() => SaleWindowDto) saleWindow?: SaleWindowDto | null;
@@ -256,7 +256,7 @@ export class UpdateItemDto {
   /** AB 14 alerjen kodları (pos/allergens.ts); bilinmeyen kod 400. */
   @IsOptional() @IsArray() @ArrayMaxSize(14) allergens?: string[];
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(20_000) calories?: number | null;
-  /** Misafir menüsünde gösterilen hazırlama süresi (dakika); null kaldırır. */
+  /** Hazırlama süresi (dakika): misafir menüsünde gösterilir, mutfak ekranında hedef olur; null kaldırır. */
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(600) prepMinutes?: number | null;
   /** Kasada satış saatleri; null ya da gönderilmezse kısıt yok (güncellemede gönderilmezse değişmez). */
   @IsOptional() @ValidateIf(nullable) @IsObject() @ValidateNested() @Type(() => SaleWindowDto) saleWindow?: SaleWindowDto | null;
