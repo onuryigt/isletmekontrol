@@ -1123,6 +1123,8 @@ const sozluk: Record<string, string> = {
   "Satış saatleri": "Horaires de vente",
   "Menüde olmayan ürün satışı kapalı. Satış ekranı ayarlarından açılabilir.": "La vente d’articles hors menu est désactivée. Elle peut être activée dans les réglages de la caisse.",
   "Menüde olmayan üründe yalnız ad, fiyat, KDV, adet ve not girilir.": "Pour un article hors menu, seuls le nom, le prix, la TVA, la quantité et la note peuvent être saisis.",
+  "Tutar çok büyük; adedi ya da fiyatı düşürün.": "Le montant est trop élevé ; réduisez la quantité ou le prix.",
+  "Bu KDV oranı işletmede tanımlı değil.": "Ce taux de TVA n’est pas défini pour l’établissement.",
 };
 
 export default sozluk;

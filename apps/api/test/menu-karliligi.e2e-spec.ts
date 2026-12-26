@@ -49,6 +49,31 @@ describe('menü kârlılığı raporu', () => {
     expect(r.totals.profit).toBe(400_000 + 100_000 + 80_000 + 4_000);
   });
 
+  it('aynı adlı menü dışı ürün, ücretli seçenek ve teslimat ücreti kıyasa girmez', async () => {
+    const before = await report();
+    await k.putSettings({ customItems: true });
+    let t = await k.ticketWith(k.M(), []);
+    t = (await k.kit.cmd(k.M(), t, { type: 'ADD_ITEM', customItem: { name: 'Kuzu', price: 100, taxRateBp: 1000 }, quantity: 40 })).ticket;
+    const api = k.kit.api(k.A);
+    const { businessId } = k.A;
+    await api.post('/pos/option-groups').send({ businessId, name: 'Süt', minSelect: 0, maxSelect: 1, options: [{ name: 'Yulaf sütü', priceDelta: 1000 }] }).expect(201);
+    const groups = (await api.get('/pos/option-groups').query({ businessId }).expect(200)).body;
+    const [group] = groups.items ?? groups.groups ?? groups;
+    await api.put(`/pos/menu/items/${k.items.cay}/option-groups`).send({ groupIds: [group.id] }).expect(200);
+    t = (await k.kit.cmd(k.M(), t, { type: 'ADD_ITEM', menuItemId: k.items.cay, quantity: 1, options: [{ optionId: group.options[0].id, quantity: 1 }] })).ticket;
+    t = (await k.M().post(`/pos/tickets/${t.id}/unlock`).expect(200)).body.ticket;
+    await k.kit.cmd(k.M(), t, { type: 'PAY', paymentMethodId: k.methods.cash.id });
+    const after = await report();
+    const of = (r: any, label: string) => r.rows.find((x: any) => x.label === label);
+    expect(of(after, 'Kuzu')).toEqual(of(before, 'Kuzu'));
+    expect(of(after, 'Çay').sold).toBe(2);
+    expect(after.rows.map((x: any) => x.label)).not.toContain('Yulaf sütü');
+    // Satış sayıları raporu değişmez: menü dışı satış orada görünür, reçete önerisi çıkmaz.
+    const counts = (await api.get('/sales-reports/sell-counts').query({ businessId, from: istDay(1), to: istDay(0), cost: 'yes' }).expect(200)).body;
+    expect(of(counts, 'Kuzu').quantity).toBe(72);
+    expect(JSON.stringify(counts.costInfo)).not.toContain('pos:custom:');
+  });
+
   it('katalogda görünür; kategoriyle süzülür; dosya iner', async () => {
     const list = (await k.kit.api(k.A).get('/sales-reports').query({ businessId: k.A.businessId }).expect(200)).body;
     expect(JSON.stringify(list)).toContain('menu-engineering');

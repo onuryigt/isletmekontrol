@@ -11,8 +11,9 @@ export function assertSaleWindow(item: { id: string; name: string; saleWindow: u
   throw new BadRequestException({ statusCode: 400, code: 'POS_ITEM_HOURS', menuItemId: item.id, saleWindow: w, message: tmsg('{name} yalnız şu saatlerde satılır: {saatler}.', { name: item.name, saatler: windowText(w!) }) });
 }
 
-/** Saati dolan ürünün adisyondaki adedi de artırılamaz. */
-export async function assertSaleWindowOf(tx: Tx, ctx: { accountId: string; timezone: string }, menuItemId: string | null, at: Date) {
-  const item = menuItemId && (await tx.posMenuItem.findFirst({ where: { accountId: ctx.accountId, id: menuItemId }, select: { id: true, name: true, saleWindow: true } }));
-  if (item) assertSaleWindow(item, ctx.timezone, at);
+/** Aynı denetim ürün kimlikleriyle: adedi artırılan kalem ve menünün içindeki ürünler. */
+export async function assertSaleWindowOf(tx: Tx, ctx: { accountId: string; timezone: string }, menuItemIds: (string | null | undefined)[], at: Date) {
+  const ids = [...new Set(menuItemIds.filter((id): id is string => !!id))];
+  if (!ids.length) return;
+  for (const item of await tx.posMenuItem.findMany({ where: { accountId: ctx.accountId, id: { in: ids } }, select: { id: true, name: true, saleWindow: true } })) assertSaleWindow(item, ctx.timezone, at);
 }
