@@ -71,6 +71,17 @@ it('F·M-01/12,19,22 ve D·P1/53 · uygulamadan onay, iade izni ve karar geçmi�
   expect(f.calls.find(c => c.method === 'POST')?.body).toMatchObject({ channel: 'APP', decision: 'APPROVED' });
 });
 
+it('puanlı iade talebinde tutar puan dahil yazar, puan ve nakit payı ayrılır', async () => {
+  const payments = [{ id: 'n', name: 'Nakit', kind: 'CASH', amount: 2800, status: 'SUCCESS', selected: true, requestedRefund: 834 },
+    { id: 'p', name: 'Sadakat', kind: 'LOYALTY', amount: 400, status: 'SUCCESS', selected: true, requestedRefund: 400 }];
+  const f = fakeFetch({ ...base, 'GET /pos/approvals': { branches, rows: [{ ...request, action: 'REFUND', snapshot: { ...request.snapshot, payments } }] } });
+  await renderWithSession(<ApprovalRoute />, f.impl);
+  await fireEvent.press(await screen.findByText('Talep ayrıntısı'));
+  expect(screen.getByText(/İade · .*12,34 \(puan dahil\)/)).toBeTruthy();
+  expect(screen.getByText(/Sadakat.*Puan olarak dönecek ₺4/)).toBeTruthy();
+  expect(screen.getByText(/Nakit.*İade talebi .*8,34/)).toBeTruthy();
+});
+
 it('yetkisiz kişi satış onaylarını sorgulamaz', async () => {
   const f = fakeFetch({ ...base, 'GET /me/access': access({}) });
   await renderWithSession(<ApprovalRoute />, f.impl);

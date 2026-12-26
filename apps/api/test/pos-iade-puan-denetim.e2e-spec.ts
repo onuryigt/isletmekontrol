@@ -119,7 +119,7 @@ describe('puanlı iade: eşzamanlılık, yetki, ödül ürünü, onay kartı', (
     await k.W().post(`/pos/terminal/approvals/ticket/${t.id}`).set('X-Pos-Version', '2').send({ clientOpId: randomUUID(), version: t.version, type: 'REFUND', reason: 'Ürün hatalı', lines: pick(t, k.items.tatli) }).expect(201);
     const row = (await k.db.query(`SELECT id, amount, snapshot FROM pos_approval_requests WHERE ticket_id = $1`, [t.id])).rows[0];
     expect(row.amount).toBe(10_000);
-    expect(row.snapshot.payments.map((p: any) => [p.name, p.selected, p.requestedRefund]).sort()).toEqual([['Nakit', true, 7_000], ['Sadakat', true, 3_000]]);
+    expect(row.snapshot.payments.map((p: any) => [p.name, p.kind, p.selected, p.requestedRefund]).sort()).toEqual([['Nakit', 'CASH', true, 7_000], ['Sadakat', 'LOYALTY', true, 3_000]]);
     expect((await k.kit.api(k.manager).post(`/pos/approvals/${row.id}/decision`).send({ decision: 'APPROVED' }).expect(200)).body.result).toBe('APPLIED');
     expect((await get(t)).refunds.map(parts)).toEqual([{ CASH: 7_000, LOYALTY: 3_000 }]);
   });

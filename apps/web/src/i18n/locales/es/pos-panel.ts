@@ -638,6 +638,8 @@ const dict: Dictionary = {
   'Platformlar alınamadı.': 'No se pudieron cargar las plataformas.',
   'Platformun başarılı bildirdiği': 'Notificado como correcto por la plataforma',
   'POS\'tan iptal bekleniyor': 'Esperando la anulación en el POS',
+  'puan dahil': 'puntos incluidos',
+  'Puan olarak dönecek': 'Se devolverá en puntos',
   'QR özet': 'Resumen QR',
   'QR raporları': 'Informes QR',
   'QR raporu tarih aralığı': 'Intervalo del informe QR',

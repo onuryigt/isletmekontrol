@@ -1,9 +1,10 @@
 /**
  * İade (POS_REFUND): kapanmış adisyonda tam ya da kalem bazlı kısmi iade,
- * sebep zorunlu, "stoğa geri al" varsayılan açık. Tutar önizlemesi kalemin
- * net payıdır (sunucu kuralıyla); iade ödemelere sondan başa dağıtılır.
+ * sebep zorunlu, "stoğa geri al" varsayılan açık. Tutar ve ödemelere dağılım
+ * sunucunun önizlemesinden gelir (`refund-preview`); yalnız bu ucu bilmeyen
+ * eski sunucuda ekranda hesaplanır. Puanla ödenen pay para değil puan döner.
  */
-import { Alert, Box, Checkbox, FormControlLabel, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import { Alert, Box, Button, Checkbox, FormControlLabel, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import { useState } from 'react';
 
 import { useDs } from '../../../design/ds';
@@ -13,6 +14,11 @@ import type { Ticket, TicketLine } from '../../../lib/pos';
 import { qtyText } from '../ticketModel';
 import { QtyStepper } from '../ui';
 import { lineSelectionAmount } from './paymentModel';
+import { errorCode } from '../../../lib/posTicketOps';
+import type { PosApi } from '../posApi';
+import { useLanguage } from '../terminalLanguage';
+import { pointsSplit, refundDestination, refundPreview } from './refundPreview';
+import { useRefundQuote } from './useRefundQuote';
 import { ReasonPrompt, type ReasonValue } from './ReasonPrompt';
 
 export interface RefundInput extends ReasonValue {
@@ -20,52 +26,75 @@ export interface RefundInput extends ReasonValue {
   restock: boolean;
 }
 
-const refundable = (l: TicketLine) => Math.max(0, l.quantity - (l.refundedQuantity ?? 0));
+const refundable = (l: TicketLine) => l.refundable ? (l.refundable.amount + l.refundable.service > 0 ? l.refundable.quantity : 0) : Math.max(0, l.quantity - (l.refundedQuantity ?? 0));
 export const refundShare = (l: TicketLine, q: number, returned = 0) => {
   const net = Math.max(0, (l.treat ? 0 : (l.netAfterDiscounts ?? l.netTotal ?? l.displayTotal ?? l.total)) - returned);
   return lineSelectionAmount({ net, quantity: refundable(l), paid: false }, q);
 };
 
-export function RefundDialog({ ticket, reasons, hint, onSubmit, onClose }: { ticket: Ticket; reasons: string[]; hint?: string | null; onSubmit(v: RefundInput): Promise<void>; onClose(): void }) {
+export function RefundDialog({ loadPreview, ticket, reasons, hint, onSubmit, onClose }: { loadPreview?: PosApi['refundPreview']; ticket: Ticket; reasons: string[]; hint?: string | null; onSubmit(v: RefundInput, amount: number): Promise<void>; onClose(): void }) {
   const ds = useDs();
+  const { t } = useLanguage();
   const [mode, setMode] = useState<'FULL' | 'PARTIAL'>('FULL');
   const [qty, setQty] = useState<Map<string, number>>(() => new Map());
   const [restock, setRestock] = useState(true);
+  // Sonucu belirsiz iade gönderildi: hesap yeniden okunana kadar ikincisi önerilmez.
+  const [unsettled, setUnsettled] = useState<Ticket | null>(null);
   const lines = ticket.lines.filter((l) => refundable(l) > 0);
   const fullAmount = ticket.refundableTotal ?? Math.max(0, ticket.total - (ticket.refundedTotal ?? 0));
   const returned = new Map<string, number>();
   for (const r of ticket.refunds ?? []) for (const l of r.lines) returned.set(l.lineId, (returned.get(l.lineId) ?? 0) + l.amount);
-  const share = (l: TicketLine) => refundShare(l, qty.get(l.id) ?? 0, returned.get(l.id));
+  // Hesap yenilenince seçim, kalemin yeni kalanını aşamaz.
+  const pickedOf = (l: TicketLine) => Math.min(qty.get(l.id) ?? 0, refundable(l));
+  const share = (l: TicketLine) => refundShare(l, pickedOf(l), returned.get(l.id));
   // Servis payı sunucudan gelir. Kalan bütün kalemler seçilince iade tama döner.
-  const service = lines.reduce((a, l) => a + lineSelectionAmount({ net: l.refundable?.service ?? 0, quantity: refundable(l), paid: false }, qty.get(l.id) ?? 0), 0);
-  const closing = !!lines.some((l) => l.refundable) && lines.every((l) => (qty.get(l.id) ?? 0) >= refundable(l));
+  const service = lines.reduce((a, l) => a + lineSelectionAmount({ net: l.refundable?.service ?? 0, quantity: refundable(l), paid: false }, pickedOf(l)), 0);
+  const closing = !!lines.some((l) => l.refundable) && lines.every((l) => pickedOf(l) >= refundable(l));
   const partialAmount = closing ? fullAmount : Math.min(fullAmount, lines.reduce((a, l) => a + share(l), 0) + service);
-  const picked = [...qty.entries()].filter(([, q]) => q > 0).map(([lineId, quantity]) => ({ lineId, quantity }));
-  const serviceKept = mode === 'PARTIAL' && picked.length > 0 && !closing && !service && (ticket.refundableService ?? ticket.serviceChargeTotal ?? 0) > 0;
+  const picked = lines.map((l) => ({ lineId: l.id, quantity: pickedOf(l) })).filter((x) => x.quantity > 0);
   const pending = (ticket.refundAttempts ?? []).filter((a) => a.status === 'PENDING');
   const failed = (ticket.refundAttempts ?? []).filter((a) => a.status === 'FAILED');
-  const amount = mode === 'FULL' ? fullAmount : partialAmount;
+  const waiting = !!pending.length || unsettled === ticket;
+  const { quote, legacy, loading, error, retry } = useRefundQuote(ticket, mode === 'FULL' ? undefined : picked, waiting, loadPreview);
+  const amount = quote?.amount ?? (legacy ? (mode === 'FULL' ? fullAmount : partialAmount) : 0);
+
+  const serviceKept = mode === 'PARTIAL' && picked.length > 0 && !closing && !(quote ? quote.service : service) && (ticket.refundableService ?? ticket.serviceChargeTotal ?? 0) > 0;
+
+  const preview = quote?.parts ?? (legacy ? refundPreview(ticket, amount) : null);
+  const split = pointsSplit((preview ?? []).map((p) => ({ kind: p.payment.kind, amount: p.amount })));
+  // Puan varken nakit tek satırda, verilecek para olarak yazılır.
+  const rows = (preview ?? []).filter(({ payment: p }) => !split || p.kind !== 'CASH');
+  const device = preview?.some(({ payment: p }) => p.source === 'TERMINAL' || p.source === 'QR');
+  const manual = preview?.some(({ payment: p }) => !['CASH', 'ACCOUNT', 'LOYALTY'].includes(p.kind) && p.source !== 'TERMINAL' && p.source !== 'QR');
 
   return (
     <ReasonPrompt
       title={`Adisyon #${ticket.number}: iade`}
       subtitle={`Toplam ${fmtMoney(ticket.total)}${ticket.refundedTotal ? ` · daha önce iade ${fmtMoney(ticket.refundedTotal)}` : ''}`}
       reasons={reasons}
-      effect={pending.length ? null : { label: 'İade edilecek tutar', amount }}
-      confirmLabel={pending.length ? 'İade bekliyor' : `İade et · ${fmtMoney(amount)}`}
+      effect={waiting || !amount ? null : { label: split ? t('İade edilecek tutar (puan dahil)', 'Amount to refund (points included)') : t('İade edilecek tutar', 'Amount to refund'), amount }}
+      confirmLabel={waiting ? t('İade bekliyor', 'Refund pending') : loading ? t('Hesaplanıyor…', 'Calculating…')
+        : t('İade et', 'Refund') + (amount ? ` · ${fmtMoney(amount)}` : '') + (split ? ` (${t('puan dahil', 'points included')})` : '')}
       danger
       hint={hint}
-      canSubmit={!pending.length && amount > 0}
-      onSubmit={(r) => onSubmit({ ...r, restock, ...(mode === 'PARTIAL' ? { lines: picked } : {}) })}
+      canSubmit={!waiting && amount > 0}
+      onSubmit={async (r) => {
+        try {
+          await onSubmit({ ...r, restock, ...(mode === 'PARTIAL' ? { lines: picked } : {}) }, amount);
+        } catch (err) {
+          if (errorCode(err) === 'POS_REFUND_PENDING') setUnsettled(ticket);
+          throw err;
+        }
+      }}
       onClose={onClose}
     >
       {pending.map((a) => <Alert key={a.id} severity="warning" sx={{ mb: 1 }}> {fmtMoney(a.amount)} tutarındaki iade işlemi bekliyor. Tekrar göndermeyin; cihazı kontrol edin.</Alert>)}
       {failed.map((a) => <Alert key={a.id} severity="error" sx={{ mb: 1 }}>{fmtMoney(a.amount)} tutarındaki iade cihaz tarafından reddedildi. Cihazı kontrol edin.</Alert>)}
       <ToggleButtonGroup exclusive value={mode} onChange={(_, v) => v && setMode(v)} size="small" aria-label="İade türü" sx={{ mb: 1.5 }}>
-        <ToggleButton value="FULL" sx={{ minHeight: 44, px: 2 }}>
+        <ToggleButton value="FULL" sx={{ minHeight: 48, px: 2 }}>
           Tam iade
         </ToggleButton>
-        <ToggleButton value="PARTIAL" sx={{ minHeight: 44, px: 2 }} disabled={!lines.length}>
+        <ToggleButton value="PARTIAL" sx={{ minHeight: 48, px: 2 }} disabled={!lines.length}>
           Kalem seç
         </ToggleButton>
       </ToggleButtonGroup>
@@ -73,7 +102,7 @@ export function RefundDialog({ ticket, reasons, hint, onSubmit, onClose }: { tic
         <Box component="ul" aria-label="İade edilecek kalemler" sx={{ listStyle: 'none', m: 0, p: 0, mb: 1 }}>
           {lines.map((l) => {
             const max = refundable(l);
-            const q = qty.get(l.id) ?? 0;
+            const q = pickedOf(l);
             return (
               <Stack component="li" key={l.id} direction="row" alignItems="center" spacing={1} sx={{ py: 0.75, borderBottom: `1px solid ${ds.line}` }}>
                 <Box sx={{ flex: 1, minWidth: 0 }}>
@@ -81,17 +110,40 @@ export function RefundDialog({ ticket, reasons, hint, onSubmit, onClose }: { tic
                     {l.name}
                   </Typography>
                   <Typography variant="body2" color="text.secondary">
-                    {qtyText(max)} adet iade edilebilir · {fmtMoney(share(l))}
+                    {qtyText(max)} adet iade edilebilir{q > 0 && (quote || legacy) && ` · ${fmtMoney(quote?.shares.get(l.id) ?? share(l))}`}
                   </Typography>
                 </Box>
-                <QtyStepper value={q} min={0} max={max} onChange={(n) => setQty((m) => new Map(m).set(l.id, n))} label={`${l.name} iade adedi`} size={44} />
+                <QtyStepper value={q} min={0} max={max} onChange={(n) => setQty((m) => new Map(m).set(l.id, n))} label={`${l.name} iade adedi`} size={48} />
               </Stack>
             );
           })}
         </Box>
       )}
+      {error && <Alert severity="error" action={<Button color="inherit" onClick={retry} sx={{ minHeight: 48 }}>{t('Tekrar dene', 'Retry')}</Button>}>{t('İade tutarı doğrulanamadı. Adisyonu kontrol edin.', 'The refund amount could not be confirmed. Check the ticket.')}</Alert>}
+      {quote && quote.service > 0 && <Stack direction="row" justifyContent="space-between" spacing={1} sx={{ my: 1 }}>
+        <Typography>{t('Toplama dahil servis ücreti', 'Service charge included in the total')}</Typography><Typography>{fmtMoney(quote.service)}</Typography>
+      </Stack>}
+      {!waiting && amount > 0 && (preview ? (
+        <Stack component="section" aria-label={t('İade dağılımı', 'Refund breakdown')} spacing={0.75} sx={{ my: 1.5 }} aria-live="polite">
+          <Typography variant="subtitle2">{t('İade dağılımı', 'Refund breakdown')}</Typography>
+          {rows.map(({ payment, amount: part }) => (
+            <Stack key={payment.id} direction="row" justifyContent="space-between" spacing={1}>
+              <Typography sx={{ overflowWrap: 'anywhere' }}>{refundDestination(payment, t)}</Typography>
+              <Typography fontWeight={700} sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(part)}</Typography>
+            </Stack>
+          ))}
+          {split && (
+            <Stack direction="row" justifyContent="space-between" spacing={1} sx={{ borderTop: `1px solid ${ds.line}`, pt: 0.75 }}>
+              <Typography fontWeight={700}>{t('Müşteriye verilecek nakit', 'Cash to give the customer')}</Typography>
+              <Typography fontWeight={700} sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(split.cash)}</Typography>
+            </Stack>
+          )}
+          {device && <Alert severity="info">{t('Cihaz onayını bekleyin. İşlem sonuçlanmadan nakit vermeyin.', 'Wait for the device to confirm. Do not hand over cash before it finishes.')}</Alert>}
+          {manual && <Alert severity="warning">{t('Harici ödemede para aktarımını ilgili sistemden ayrıca doğrulayın.', 'For external payments, confirm the transfer in that system as well.')}</Alert>}
+        </Stack>
+      ) : <Alert severity="warning">{t('İade dağılımı kesinleştirilemedi. Ödeme kayıtlarını kontrol edin.', 'The refund breakdown could not be confirmed. Check the payment records.')}</Alert>)}
       {serviceKept && <Typography variant="body2" role="status" sx={{ mb: 1 }}>{translate('Bu iadede servis ücreti geri verilmez.')}</Typography>}
-      <FormControlLabel control={<Checkbox checked={restock} onChange={(e) => setRestock(e.target.checked)} />} label="Ürünleri stoğa geri al" sx={{ minHeight: 44 }} />
+      <FormControlLabel control={<Checkbox checked={restock} onChange={(e) => setRestock(e.target.checked)} />} label="Ürünleri stoğa geri al" sx={{ minHeight: 48 }} />
     </ReasonPrompt>
   );
 }

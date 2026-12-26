@@ -135,6 +135,27 @@ describe('açık adisyonda ödeme iadesi', () => {
 
   });
 
+  it('uzaktan onay kartı yalnız iade edilecek ödemeyi seçili ve türüyle gösterir', async () => {
+    await setup('Uzaktan iade', []);
+    const { open, pay, count, methods, items, M, W, kit } = k;
+    const first = await open();
+    let t = await pay(await k.ticketWith(M(), [[items.kebap, 1]]), methods.cash, { mode: 'AMOUNT', amount: 5000 });
+    t = await pay(t, methods.unpaid, { mode: 'AMOUNT', amount: 1000, reason: 'İşletme hesabı' });
+    t = await pay(t, methods.cash, { mode: 'AMOUNT', amount: 3000 });
+    await count(first.id, { cash: 8000, endDay: false });
+    await open(8000);
+    await M().post(`/pos/tickets/${t.id}/unlock`).expect(200);
+    t = await get(t.id);
+    await W().post(`/pos/terminal/approvals/ticket/${t.id}`).send({ clientOpId: randomUUID(), version: t.version, type: 'PAYMENT_RETURN', paymentId: t.payments[0].id, reason: refundReason }).expect(201);
+    const [row] = await k.rows('SELECT id, action, amount, snapshot FROM pos_approval_requests WHERE branch_id = $1');
+    expect(row).toMatchObject({ action: 'REFUND', amount: 5000 });
+    expect(row.snapshot.payments.map((p: any) => [p.kind, p.amount, p.selected, p.requestedRefund]).sort((a: any, b: any) => a[1] - b[1]))
+      .toEqual([['UNPAID', 1000, false, undefined], ['CASH', 3000, false, undefined], ['CASH', 5000, true, undefined]]);
+    expect(row.snapshot).not.toHaveProperty('restock');
+    expect((await kit.api(k.manager).post(`/pos/approvals/${row.id}/decision`).send({ decision: 'APPROVED' }).expect(200)).body.result).toBe('APPLIED');
+    expect((await get(t.id)).payments.map((p: any) => p.status)).toEqual(['RETURNED', 'SUCCESS', 'SUCCESS']);
+  });
+
   it('cihazdan alınan kart cihazda iade edilir; yanıt gelmeden ödeme değişmez', async () => {
     await setup('Kart iadesi');
     const { open, pay, count, methods, items, M, fake } = k;

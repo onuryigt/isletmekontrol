@@ -19,6 +19,7 @@ export function ApprovalCard({ row: r, decide, expanded, onToggle, cancel, withd
   const t = useSharedText();
   const locale = useSharedLocale();
   const s = r.snapshot;
+  const pointsBack = r.action === 'REFUND' && !!s?.payments.some(p => p.kind === 'LOYALTY' && p.requestedRefund);
   const now = useClock().getTime();
   // Sunucunun ölçtüğü bekleme süresine satırın geldiği andan beri geçen süre eklenir.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -41,7 +42,7 @@ export function ApprovalCard({ row: r, decide, expanded, onToggle, cancel, withd
   }
   return <Stack component="article" spacing={1} sx={{ p: 2, border: 1, borderColor: 'divider', borderRadius: 2, bgcolor: 'background.paper', overflowWrap: 'anywhere' }}>
     <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap">
-      <Typography fontWeight={700}>{t(actions[r.action])} · {fmtMoney(r.amount)}</Typography>
+      <Typography fontWeight={700}>{t(actions[r.action])} · {fmtMoney(r.amount)}{pointsBack && ` (${t('puan dahil', 'points included')})`}</Typography>
       <Chip color={expired || r.failureCode ? 'error' : pending ? 'warning' : 'default'} label={t(expired ? states.EXPIRED : states[r.decision] ?? '')} />
     </Stack>
     {waitingForVoid(r) && <Chip label={t(states.WAITING_POS)} />}
@@ -73,7 +74,7 @@ export function ApprovalCard({ row: r, decide, expanded, onToggle, cancel, withd
       {s.payments.map(p => <Typography key={p.id} fontWeight={p.selected ? 700 : 400}>
         {p.selected && t('Seçilen ödeme') + ' · '}{p.name} · {fmtMoney(p.amount)}
         {p.status && ' · ' + t(paymentStates[p.status] ?? p.status)}{!!p.refunded && ' · ' + t('İade') + ' ' + fmtMoney(p.refunded)}
-        {!!p.requestedRefund && ' · ' + t('İade talebi') + ' ' + fmtMoney(p.requestedRefund)}
+        {!!p.requestedRefund && ' · ' + (p.kind === 'LOYALTY' ? t('Puan olarak dönecek', 'Returned as points') : t('İade talebi')) + ' ' + fmtMoney(p.requestedRefund)}
       </Typography>)}
       {r.action === 'REFUND' && s.refundable != null && <Alert severity="info">
         {t('İade edilebilir')} {fmtMoney(s.refundable)} · {t('Önceki iade')} {fmtMoney(s.refunded ?? 0)} · {s.restock ? t('Stoğa dönecek') : t('Stoğa dönmeyecek')}
