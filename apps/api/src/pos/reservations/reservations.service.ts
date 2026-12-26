@@ -64,7 +64,7 @@ export class ReservationsService {
   private terminalDesk(c: StaffCtx): Desk {
     const b = { id: c.branchId, businessId: c.businessId };
     if (!c.access.coversBranch('POS_RESERVATION', b)) throw new ForbiddenException({ statusCode: 403, code: 'RESERVATION_NOT_ALLOWED', message: tmsg('Bu şubenin rezervasyonlarını yönetme yetkiniz yok.') });
-    return { accountId: c.accountId, branchId: c.branchId, businessId: c.businessId, timezone: c.timezone, dayShift: c.dayShift, userId: c.userId, name: c.staffName, history: c.access.coversBranch('POS_GUEST_HISTORY', b) };
+    return { accountId: c.accountId, branchId: c.branchId, businessId: c.businessId, timezone: c.timezone, dayShift: c.dayShift ?? 0, userId: c.userId, name: c.staffName, history: c.access.coversBranch('POS_GUEST_HISTORY', b) };
   }
   /** Değişiklik masa planına da yansır; olay yalnız "planı yenile" der, rezervasyon bilgisi taşımaz. */
   async panel<T>(access: Access, branchId: string, fn: (tx: Tx, s: Desk) => Promise<T>, opts: { write?: boolean; permission?: 'POS_MANAGE' } = {}): Promise<T> {

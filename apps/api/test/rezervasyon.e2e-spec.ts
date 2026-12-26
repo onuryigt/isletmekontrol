@@ -252,12 +252,23 @@ describe('rezervasyon', () => {
       expect(await act(r, 'seat')).toMatchObject({ status: 'SEATED', endsAt: next.startsAt });
     });
 
-    it('aynı anda iki rezervasyon aynı masaya oturtulmaz', async () => {
-      const [a, b] = [await create({ ...later(5) }), await create({ ...later(5) })];
-      const seat = (t: Client_, r: any) => t.post(`${R}/${r.id}/seat`).send({ clientRequestId: randomUUID(), version: r.version, tableIds: [T.M24], newTicket: true });
-      const res = await Promise.all([seat(L(), a), seat(L2(), b)]);
-      expect(res.map((x) => x.status).sort()).toEqual([200, 409]);
-      expect((await db.query(`SELECT count(*)::int AS n FROM pos_tickets WHERE table_id = $1 AND status = 'OPEN'`, [T.M24])).rows[0].n).toBe(1);
+    it('ikinci masada oturan varsa da sorulur', async () => {
+      const open = (await L().post('/pos/tickets').send({ clientOpId: randomUUID(), tableId: T.M35 }).expect(200)).body.ticket;
+      const r = await create({ ...later(5), tableIds: [T.M34, T.M35] });
+      expect(await act(r, 'seat', {}, 409)).toMatchObject({ code: 'TABLE_OCCUPIED', tickets: [{ id: open.id, tableId: T.M35 }] });
+      expect(await act(r, 'seat', { newTicket: true })).toMatchObject({ status: 'SEATED', tables: [{ name: 'M34' }, { name: 'M35' }] });
+    });
+
+    it('aynı anda iki rezervasyon ortak masaya oturtulmaz', async () => {
+      // Adisyonları ayrı masalarda açılır; ortak masayı yalnız rezervasyonun kendi kilidi korur.
+      for (const [x, y] of [['M24', 'M36'], ['M37', 'M38'], ['M39', 'M40']]) {
+        const [a, b] = [await create({ ...later(5) }), await create({ ...later(5) })];
+        const seat = (t: Client_, r: any, tableIds: string[]) => t.post(`${R}/${r.id}/seat`).send({ clientRequestId: randomUUID(), version: r.version, tableIds, newTicket: true });
+        const res = await Promise.all([seat(L(), a, [T[x], T[y]]), seat(L2(), b, [T[y], T[x]])]);
+        expect(res.map((r) => r.status).sort()).toEqual([200, 409]);
+        expect(res.find((r) => r.status === 409)!.body.code).toBe('RESERVATION_CONFLICT');
+        expect((await db.query(`SELECT count(*)::int AS n FROM pos_tickets WHERE table_id = ANY($1::uuid[]) AND status = 'OPEN'`, [[T[x], T[y]]])).rows[0].n).toBe(1);
+      }
     });
   });
 
