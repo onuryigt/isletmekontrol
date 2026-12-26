@@ -187,4 +187,12 @@ describe('ÖKC · satış ve tahsilat',()=>{
     expect((await p.t.get(root+ticketId)).body.documents).toEqual([expect.objectContaining({amount:10000})]);
     await k.M().get(root+ticketId).expect(404);
   });
+  it('menüde olmayan ürün, kendi KDV oranındaki departmanla yazarkasaya gider',async()=>{
+    await k.putSettings({customItems:true});
+    let t=await k.ticketWith(k.M(),[[k.items.cay,1]]);
+    t=(await k.kit.cmd(k.M(),t,{type:'ADD_ITEM',customItem:{name:'Özel tabak',price:4000,taxRateBp:1000}})).ticket;
+    t=(await k.M().post('/pos/tickets/'+t.id+'/unlock').expect(200)).body.ticket;
+    t=(await f.pay(t)).ticket;
+    expect((await f.detail(t.id)).documents).toEqual([expect.objectContaining({kind:'RECEIPT',status:'OK',amount:6000})]);
+  });
 });

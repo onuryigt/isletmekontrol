@@ -12,6 +12,7 @@ import { group, net } from './drawer/report';
 import { sum } from './drawer/rules';
 import { allocate } from './money';
 import type { PromoNote } from './promotions';
+import { undoneEvents } from './undone-events';
 
 export class MobilePeriod {
   @IsIn(['today', 'yesterday', 'week', 'month', 'custom']) period!: string;
@@ -129,10 +130,12 @@ export async function mobileReport(tx: Tx, accountId: string, branchId: string, 
   const tables = await tx.posTable.findMany({ where: { ...scope, id: { in: open.flatMap(t => t.tableId ? [t.tableId] : []) } },
     select: { id: true, name: true } });
   const names = new Map(tables.map(t => [t.id, t.name]));
-  const losses = (await tx.posTicketEvent.findMany({
+  const events = await tx.posTicketEvent.findMany({
     where: { accountId, ticket: scope, type: { in: Object.keys(kinds) }, amount: { not: null }, createdAt: range },
-    orderBy: { createdAt: 'desc' }, select: { type: true, amount: true, actorName: true, payload: true, createdAt: true, ticketId: true, ticket: { select: { number: true } } },
-  })).map(operation);
+    orderBy: { createdAt: 'desc' }, select: { id: true, type: true, amount: true, actorName: true, payload: true, createdAt: true, ticketId: true, ticket: { select: { number: true } } },
+  });
+  const undone = await undoneEvents(tx, { accountId, ticket: scope }, dates.from, dates.to);
+  const losses = events.filter(e => !undone.has(e.id)).map(operation);
   // Adisyon iptalinde kalemler silinmez. Tek olayın tutarını ürünlere bir kez dağıt.
   const cancelledIds = losses.filter(l => l.wholeTicket).map(l => l.ticketId);
   const cancelled = cancelledIds.length ? await tx.posTicket.findMany({

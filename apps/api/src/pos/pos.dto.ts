@@ -5,6 +5,8 @@ import { GROUP_SELECT_MAX, ITEM_GROUP_MAX, MULTIPLIER_MAX } from './item-groups'
 
 const nullable = (_: unknown, v: unknown) => v !== null;
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+/** Fişe basılan ad: satır sonu ve denetim karakteri boşluk olur, görünmeyen yön ve biçim işaretleri kalkar. */
+const plainName = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').replace(/\p{Cf}/gu, '').replace(/ {2,}/g, ' ').trim() : value);
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 const LOCAL_PRINTED = /^(?:[0-9a-fA-F-]{36}:(?:KITCHEN:\d{1,9}|RECEIPT)|DRAWER)$/;
 const COLOR_MSG = { message: 'Renk #RRGGBB biçiminde olmalı.' };
@@ -679,7 +681,7 @@ export type CommandType = (typeof COMMAND_TYPES)[number];
 
 /** ADD_ITEM: menüde olmayan ürün. KDV bilerek zorunludur: yanlış oranla fiş kesilmesin. */
 export class CustomItemDto {
-  @Transform(trim) @IsString() @Length(1, 60) name!: string;
+  @Transform(plainName) @IsString() @Length(1, 60) name!: string;
   /** Kuruş, KDV dahil. */
   @IsInt() @Min(1) @Max(100_000_000) price!: number;
   @IsInt() @Min(0) @Max(10_000) taxRateBp!: number;

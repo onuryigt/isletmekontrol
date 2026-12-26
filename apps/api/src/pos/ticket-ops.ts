@@ -37,6 +37,7 @@ import { isValidQuantity, lineTotal } from './money';
 import { ensureWasteReasons } from '../stock/stock-common';
 import { DEFAULT_WASTE_REASONS } from '../stock/stock';
 import { ACTION_PERMISSION, APPROVAL_ACTION_LABEL, ApprovalAction, DAILY_EVENT_TYPES, decide, defaultReasonOptions, GATE_ONLY_LABEL, GateAction, MERGE_UNDO_MS, MOVE_UNDO_MS, NOTE_SETTING, overRefundLimit, ReasonKind, ReasonOption, RoleLimitValues, TICKET_NOTE_COVERS, UNDO_REMOVE_MS, undoExpired } from './ops-policy';
+import { undoneEvents } from './undone-events';
 import type { TicketCommandDto } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { clampRequestedAt, resolveRule } from './approvals';
@@ -327,7 +328,8 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
     if (types && limit) {
       const branch = await tx.branch.findUnique({ where: { id: ctx.branchId }, select: { timezone: true, business: { select: { timezone: true } } } });
       const since = startOfDay(branch?.timezone ?? branch?.business.timezone ?? 'Europe/Istanbul', env.now);
-      const agg = await tx.posTicketEvent.aggregate({ where: { membershipId: ctx.membershipId, type: { in: types }, createdAt: { gte: since } }, _sum: { amount: true }, _count: { _all: true } });
+      const undone = await undoneEvents(tx, { membershipId: ctx.membershipId }, since);
+      const agg = await tx.posTicketEvent.aggregate({ where: { membershipId: ctx.membershipId, type: { in: types }, createdAt: { gte: since }, id: { notIn: [...undone] } }, _sum: { amount: true }, _count: { _all: true } });
       usedToday = { amount: agg._sum.amount ?? 0, count: agg._count._all };
     }
   }
@@ -635,6 +637,14 @@ async function discount(env: OpsEnv) {
   const current = add ? ticketDiscounts(env.t) : [];
   if (current.length >= MAX_TICKET_DISCOUNTS) throw bad('POS_DISCOUNT_LIMIT', tmsg('Bir adisyona en çok {n} indirim eklenir.', { n: MAX_TICKET_DISCOUNTS }));
   if (discountId && current.some((d) => d.discountId === discountId)) throw bad('POS_DISCOUNT_DUPLICATE', tmsg('"{name}" indirimi bu adisyonda zaten var.', { name: name! }));
+  // İzinli oranlar elle girilen yüzdelerin birleşik etkisini de sınırlar: 5 × %10, %41 etmez.
+  const maxRate = Math.max(0, ...policy.allowedDiscountRates);
+  if (maxRate && type === 'PERCENT' && !discountId) {
+    const kept = current.filter((d) => d.type === 'PERCENT' && !d.discountId).reduce((left, d) => left * (1 - d.value / 10_000), 1 - value / 10_000);
+    if (current.length && (1 - kept) * 100 > maxRate + 1e-9) {
+      throw bad('POS_DISCOUNT_RATE_NOT_ALLOWED', tmsg('İndirimlerin toplamı izin verilen en yüksek oranı (%{max}) aşıyor.', { max: maxRate }), { allowed: policy.allowedDiscountRates, max: maxRate });
+    }
+  }
   let base: number;
   /** Eklemede önceki indirimlerin tutarı: sınır ve onay toplam indirimle tartılır. */
   let before = 0;
@@ -1184,6 +1194,8 @@ async function runBulk(env: OpsEnv, dtos: TicketCommandDto[], label: string): Pr
 /** POS-4 komutunu uygular; olay günlüğü kaydının gövdesini döner. */
 export async function runOp(env: OpsEnv): Promise<Record<string, unknown>> {
   const { dto } = env;
+  // Boş seçim "bütün adisyon" demek değildir; adisyon işlemi `lineIds` göndermez.
+  if (BULK_COMMANDS.has(dto.type) && dto.lineIds?.length === 0) throw bad('POS_COMMAND_INVALID', tmsg('İşlem yapılacak ürünleri seçin.'));
   if (BULK_COMMANDS.has(dto.type) && dto.lineIds?.length) {
     const ids = [...new Set(dto.lineIds)];
     if (dto.lineId || (dto.quantity !== undefined && ids.length > 1)) throw bad('POS_COMMAND_INVALID', tmsg('Birden çok kalem seçiliyken işlem kalemlerin tamamına uygulanır; adet girilmez.'));

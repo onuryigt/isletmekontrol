@@ -19,6 +19,7 @@ import { MAIL_SENDER, MailSender, sendsRealMail } from '../mail/mail';
 import { invitationMail } from '../mail/templates';
 import { choosePin, endTillSessions, lockAccountPins, removeStaffPin, sellBranches } from '../pos/pin-assign';
 import { runPinTx } from '../pos/pin-queue';
+import { assertApproverPinKept } from '../pos/refund-rule';
 import { PersonnelFileStorage } from '../personnel/personnel-file-storage';
 import { CreateInvitationDto, UnitDto, UpdateMemberDto } from './dto';
 import { buildInvitationToken, newInvitationSecret } from './invitation-token';
@@ -358,7 +359,9 @@ export class MembersService {
           unitBusinessIds: units.filter((u) => u.businessId).map((u) => u.businessId!),
           unitBranches: units.filter((u) => u.branchId).map((u) => ({ branchId: u.branchId!, businessId: u.branchBusinessId! })),
         });
-        const chosen = await choosePin(tx, { accountId: access.accountId, branches: await sellBranches(tx, invitee), pin: dto.posPin, actorUserId: access.userId });
+        const branches = await sellBranches(tx, invitee);
+        await assertApproverPinKept(tx, access, invitee, branches);
+        const chosen = await choosePin(tx, { accountId: access.accountId, branches, pin: dto.posPin, actorUserId: access.userId });
         // Hata işlem bittikten sonra atılır: kullanılan PIN'in denetim kaydı kalır.
         if (chosen instanceof Error) return chosen;
         posPinHash = chosen.pinHash;

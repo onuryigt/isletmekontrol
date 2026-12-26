@@ -985,6 +985,8 @@ const sozluk: Record<string, string> = {
   "İstek ödemeye dönüştü; ödemeyi silin.": "Запрос уже превращён в платёж; удалите платёж.",
   "İsteğin süresi doldu. Kasadan yeni QR isteyin.": "Срок действия запроса истёк. Попросите на кассе новый QR-код.",
   "İzin verilen oranlar: {rates}.": "Допустимые ставки: {rates}.",
+  "İndirimlerin toplamı izin verilen en yüksek oranı (%{max}) aşıyor.": "Скидки вместе превышают максимально допустимую ставку ({max} %).",
+  "İşlem yapılacak ürünleri seçin.": "Выберите позиции, к которым применить действие.",
   "İş günü": "Рабочий день",
   "İşaret": "Отметка",
   "İşaret geçersiz.": "Недопустимая отметка.",
@@ -1109,6 +1111,8 @@ const sozluk: Record<string, string> = {
   "Satış saatleri": "Часы продажи",
   "Menüde olmayan ürün satışı kapalı. Satış ekranı ayarlarından açılabilir.": "Продажа товаров не из меню отключена. Её можно включить в настройках кассы.",
   "Menüde olmayan üründe yalnız ad, fiyat, KDV, adet ve not girilir.": "Для товара не из меню указываются только название, цена, НДС, количество и примечание.",
+  "Tutar çok büyük; adedi ya da fiyatı düşürün.": "Сумма слишком велика; уменьшите количество или цену.",
+  "Bu KDV oranı işletmede tanımlı değil.": "Эта ставка НДС не задана для заведения.",
 };
 
 export default sozluk;

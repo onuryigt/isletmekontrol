@@ -984,6 +984,8 @@ const sozluk: Record<string, string> = {
   "İstek ödemeye dönüştü; ödemeyi silin.": "تحوّل الطلب المُرسَل إلى دفعة؛ احذفوا الدفعة.",
   "İsteğin süresi doldu. Kasadan yeni QR isteyin.": "انتهت صلاحية الطلب المُرسَل. اطلبوا رمز QR جديدًا من الصندوق.",
   "İzin verilen oranlar: {rates}.": "النسب المسموح بها: {rates}.",
+  "İndirimlerin toplamı izin verilen en yüksek oranı (%{max}) aşıyor.": "مجموع الخصومات يتجاوز أعلى نسبة مسموح بها ({max}%).",
+  "İşlem yapılacak ürünleri seçin.": "اختر المنتجات التي سيُطبَّق عليها الإجراء.",
   "İş günü": "يوم العمل",
   "İşaret": "العلامة",
   "İşaret geçersiz.": "العلامة غير صالحة.",
@@ -1107,6 +1109,8 @@ const sozluk: Record<string, string> = {
   "Satış saatleri": "ساعات البيع",
   "Menüde olmayan ürün satışı kapalı. Satış ekranı ayarlarından açılabilir.": "بيع الأصناف غير الموجودة في القائمة متوقف. يمكن تشغيله من إعدادات شاشة البيع.",
   "Menüde olmayan üründe yalnız ad, fiyat, KDV, adet ve not girilir.": "للصنف غير الموجود في القائمة يمكن إدخال الاسم والسعر والضريبة والكمية والملاحظة فقط.",
+  "Tutar çok büyük; adedi ya da fiyatı düşürün.": "المبلغ كبير جدًا؛ خفّض الكمية أو السعر.",
+  "Bu KDV oranı işletmede tanımlı değil.": "نسبة ضريبة القيمة المضافة هذه غير معرّفة في المنشأة.",
 };
 
 export default sozluk;
