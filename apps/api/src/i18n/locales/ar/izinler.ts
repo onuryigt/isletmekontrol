@@ -78,6 +78,8 @@ const sozluk: Record<string, string> = {
   "Satış ekranında başka personelin düzenlediği (kilitlediği) adisyonu devral": "استلام فاتورة يعدّلها (أقفلها) موظف آخر في شاشة البيع",
   "Satış ekranında ürünü ya da seçeneği \"tükendi\" işaretle ve kaldır": "وضع علامة «نفد» على صنف أو خيار في شاشة البيع وإزالتها",
   "Satış ekranında masayı (adisyonu) başka personele ata": "إسناد طاولة (فاتورة) إلى موظف آخر في شاشة البيع",
+  "Rezervasyonları, bekleme listesini ve misafir kartını gör ve yönet": "عرض الحجوزات وقائمة الانتظار وبطاقة الضيف وإدارتها",
+  "Misafirin gelmeme geçmişini ve engel notunu gör, misafiri engelle": "عرض سجل تغيّب الضيف وملاحظة الحظر، وحظر الضيف",
   "Satış ekranında adisyonu başka masaya taşı": "نقل الفاتورة إلى طاولة أخرى في شاشة البيع",
   "Satış ekranında masaları (adisyonları) birleştir ve birleştirmeyi geri al": "دمج الطاولات (الفواتير) والتراجع عن الدمج في شاشة البيع",
   "Satış ekranında ürünleri adisyonlar ve masalar arasında taşı": "نقل الأصناف بين الفواتير والطاولات في شاشة البيع",

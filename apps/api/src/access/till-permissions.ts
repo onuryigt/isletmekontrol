@@ -36,7 +36,8 @@ const NOT_USED_WITH_PIN: readonly PermissionKey[] = [
  */
 export const PIN_PERMISSIONS: ReadonlySet<string> = new Set<PermissionKey>([
   ...TILL_PERMISSIONS.filter((p) => !NOT_USED_WITH_PIN.includes(p)),
-  'POS_APPROVE', 'POS_MANAGE', 'POS_REPORTS_VIEW', 'POS_ACCOUNT_MANAGE', 'TASK_MANAGE', 'STOCK_VIEW', 'STOCK_MANAGE',
+  'POS_APPROVE', 'POS_MANAGE', 'POS_REPORTS_VIEW', 'POS_ACCOUNT_MANAGE', 'POS_GUEST_HISTORY',
+  'TASK_MANAGE', 'STOCK_VIEW', 'STOCK_MANAGE',
 ]);
 
 /** PIN oturumunun taşıdığı izinler. `AI_USE` yalnız asistan düğmesinin görünüp görünmediğini söyler, bir iş yaptırmaz. */
