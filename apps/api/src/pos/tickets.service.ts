@@ -34,7 +34,7 @@ import { guardPosOpening } from '../modules/pos-operation-lock';
  * katmanından, rol kasa sayılır; düzenleme kirası denetlenmez ve alınmaz
  * (panelden işlem başka personelin kirasındaki adisyonda da yapılabilir).
  */
-import { BadRequestException, ConflictException, ForbiddenException, HttpException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import QRCode from 'qrcode';
 
@@ -75,7 +75,7 @@ import { applyPromotions, type PromoNote } from './promotions';
 import { branchTimezone, manualChoices, ticketPromoLines, ticketPromotions } from './promo-ops';
 import { assertPromoCustomerFree, claimPromoRights, holdsPromoRight, limitedApplied, PromoRightLost } from './promo-rights';
 import { ApprovalNeeded, type AppRefund, isDraft, livePayments, tl, lockOf, paidGuard, opsPolicy, OpsEnv, OpsHost, POS4_COMMANDS, reasonOptions, runOp, ticketDiscounts, TWO_TICKET_COMMANDS, tablePeer, undoPeer, type EventInfo } from './ticket-ops';
-import { MOVE_UNDO_MS, UNDO_OF, UNDO_REMOVE_BUTTON_SECONDS, UNDO_REMOVE_MS, undoExpired } from './ops-policy';
+import { MOVE_UNDO_MS, PAYMENT_ABANDONED, UNDO_OF, UNDO_REMOVE_BUTTON_SECONDS, UNDO_REMOVE_MS, undoExpired } from './ops-policy';
 import { recordPriceChanges } from './sales-bridge';
 // POS-6: mutfağa gönderim, iptal/taşıma fişi (docs/pos-6.md).
 import { captureKitchenDrafts } from './kitchen/kitchen-hook';
@@ -95,8 +95,8 @@ import { clientTime, offlineCommandAt } from './offline-time';
 import { prepareLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
 
-/** Yanıtı kaybolan ödeme "alınmadı" diye kapatıldı: aynı kimlikle gelen ödeme artık işlenmez. */
-export const PAYMENT_ABANDONED = 'PAYMENT_ABANDONED';
+/** Aynı kapatılmış kimlik için saklanan en çok geç ödeme kaydı (gönderen ve tutar başına bir satır). */
+const LATE_PAY_LIMIT = 5;
 
 export const TICKET_INCLUDE = {
   lines: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] },
@@ -464,6 +464,8 @@ type Mirror = 'NOW' | 'LATER' | 'NEVER';
 
 @Injectable()
 export class PosTicketsService {
+  private readonly log = new Logger('PosTickets');
+
   constructor(
     private readonly db: PrismaService,
     private readonly notifications: NotificationsService,
@@ -645,6 +647,7 @@ export class PosTicketsService {
     const seen = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: dto.clientOpId } }, select: { ticketId: true, type: true } });
     if (seen) {
       assertSameOperation(seen, 'OPEN', dto.id);
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_tickets WHERE id = ${seen.ticketId}::uuid FOR UPDATE`);
       return { ticket: ticketView(await this.load(tx, ctx, seen.ticketId)), duplicate: true };
     }
     // POS-10a: istemci kimliği başka bir işlemle kullanılmışsa açılmaz (başka hesaptaki kimlik
@@ -855,10 +858,14 @@ export class PosTicketsService {
   }
 
   get(ctx: StaffCtx, id: string) {
-    return this.db.run({ accountId: ctx.accountId }, async (tx) => ticketView(await this.load(tx, ctx, id)));
+    return this.db.run({ accountId: ctx.accountId }, async (tx) => ticketView(await this.load(tx, ctx, id)), { snapshot: true });
   }
 
-  /** POS-10b: açık işlem içinde adisyonun görünümü (işlem sorgusu `GET /pos/ops/:clientOpId`). */
+  /**
+   * POS-10b: açık işlem içinde adisyonun görünümü (işlem sorgusu `GET /pos/ops/:clientOpId`).
+   * Adisyon satırını kilitlemeyen çağıran, işlemi `snapshot` ile açar; yoksa araya giren komut
+   * kalemlerde görünüp `appliedOps` içinde eksik kalabilir.
+   */
   async viewIn(tx: Tx, ctx: StaffCtx, id: string): Promise<TicketView> {
     return ticketView(await this.load(tx, ctx, id));
   }
@@ -877,7 +884,7 @@ export class PosTicketsService {
       });
       await prepareLanguage(tx);
       return rows.map(ticketView);
-    });
+    }, { snapshot: true });
   }
 
   private lease(ctx: StaffCtx, now: Date) {
@@ -961,7 +968,7 @@ export class PosTicketsService {
       if (!seen) throw missing ? missing() : new ConflictException('İşlem aynı anda iki kez gönderildi; yeniden deneyin.');
       assertSameOperation(seen, type, ticketId);
       return { ticket: ticketView(await this.load(tx, ctx, seen.ticketId)), duplicate: true, ...addedLines(seen), ...droppedNotesOf(seen.payload) };
-    });
+    }, { snapshot: true });
   }
 
   /**
@@ -969,6 +976,54 @@ export class PosTicketsService {
    * `appRefund`: komut uygulama ödemesinin iadesinden geliyor; iade kuralı üyeye dönecek tutarla, bir kez tartılır.
    */
   async command(ctx: StaffCtx, id: string, dto: TicketCommandDto, relayedAt: Date | null = null, appRefund: AppRefund | null = null) {
+    try {
+      return await this.runCommand(ctx, id, dto, relayedAt, appRefund);
+    } catch (e) {
+      if (e instanceof ConflictException && (e.getResponse() as { code?: string }).code === 'POS_PAYMENT_ABANDONED') await this.noteLatePay(ctx, dto);
+      throw e;
+    }
+  }
+
+  /**
+   * "Alınmadı" diye kapatılmış kimlikle ödeme geldi: gerçek gönderen ve tutar denetim kaydına yazılır.
+   * Kapatmadaki kişi ve tutar cihazın beyanıydı; ikisi burada karşılaştırılır. Ödemenin işlemi geri
+   * alındığı için kayıt ayrı işlemdedir. Aynı gönderen ve tutar bir kez yazılır, kimlik başına satır
+   * sınırlıdır. Kayıt yazılamazsa kasa yine asıl reddi alır.
+   */
+  async noteLatePay(ctx: StaffCtx, dto: TicketCommandDto): Promise<void> {
+    const clientOpId = dto.clientOpId.toLowerCase();
+    try {
+      await this.db.run({ accountId: ctx.accountId }, async (tx) => {
+        const closed = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId } }, select: { ticketId: true, type: true, payload: true, actorName: true, createdAt: true } });
+        if (closed?.type !== PAYMENT_ABANDONED) return;
+        await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_tickets WHERE id = ${closed.ticketId}::uuid FOR UPDATE`);
+        const past = await tx.auditLog.findMany({
+          where: { accountId: ctx.accountId, createdAt: { gte: new Date(closed.createdAt.getTime() - 60_000) }, action: 'pos.payment_abandoned_late', entityId: closed.ticketId, meta: { path: ['clientOpId'], equals: clientOpId } },
+          select: { meta: true },
+          take: LATE_PAY_LIMIT,
+        });
+        const sent = dto.amount ?? null;
+        const same = (m: Prisma.JsonValue) => { const x = m as { membershipId?: string; sentAmount?: number | null }; return x.membershipId === ctx.membershipId && x.sentAmount === sent; };
+        if (past.length >= LATE_PAY_LIMIT || past.some((p) => same(p.meta))) return;
+        const t = await tx.posTicket.findUniqueOrThrow({ where: { id: closed.ticketId }, select: { number: true, total: true, paidTotal: true, pendingTotal: true } });
+        const method = dto.paymentMethodId ? await tx.posPaymentMethod.findUnique({ where: { id: dto.paymentMethodId }, select: { name: true } }) : null;
+        const mode = dto.mode ?? (dto.lines?.length ? 'ITEMS' : sent !== null ? 'AMOUNT' : 'FULL');
+        const said = (closed.payload ?? {}) as { amount?: number; startedByName?: string };
+        await audit(tx, { accountId: ctx.accountId, userId: ctx.userId || null }, {
+          action: 'pos.payment_abandoned_late', entityType: 'PosTicket', entityId: closed.ticketId,
+          meta: {
+            clientOpId, ticketNumber: t.number, terminal: ctx.terminalName, staff: ctx.staffName, membershipId: ctx.membershipId, method: method?.name ?? null, mode, sentAmount: sent,
+            amount: sent ?? (mode === 'FULL' ? Math.max(0, t.total - t.paidTotal - t.pendingTotal) : null), tip: dto.tip ?? 0, tendered: dto.tendered ?? null,
+            abandonedBy: closed.actorName, abandonedAt: closed.createdAt.toISOString(), declaredAmount: said.amount ?? null, declaredStartedBy: said.startedByName ?? null,
+          },
+        });
+      });
+    } catch (e) {
+      this.log.error(`Kapatılmış kimlikle gelen ödeme kayda geçirilemedi (${clientOpId}): ${(e as Error)?.stack ?? e}`);
+    }
+  }
+
+  private async runCommand(ctx: StaffCtx, id: string, dto: TicketCommandDto, relayedAt: Date | null, appRefund: AppRefund | null) {
     // POS-4: yerinde onay — PIN ayrı işlemde doğrulanır (hatalı deneme komut reddedilse de sayılır).
     let approver: MemberAccess | null = appRefund?.approver ?? null;
     if (dto.approval && !approver) {

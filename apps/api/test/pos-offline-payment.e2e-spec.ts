@@ -182,7 +182,7 @@ describe('POS-10b çevrimdışı ödeme', () => {
     const boss = await invite('Şube Müdürü', [{ branchId: A.branchId }], 'Meral Müdür');
     await api(A).put(`/pos/staff/${boss.membershipId}/pin`).send({ pin: '8642' }).expect(200);
     const key = randomUUID();
-    const body = { ticketId: t0.id, startedByMembershipId: randomUUID(), amount: 2_000 };
+    const body = { ticketId: t0.id, startedByMembershipId: boss.membershipId, amount: 2_000 };
     const url = `/pos/ops/${key}/abandon`;
     expect((await C().post(url).send(body).expect(403)).body.code).toBe('POS_ABANDON_APPROVAL_REQUIRED');
     expect((await C().post(url).send({ ...body, approval: { membershipId: cashier.membershipId, pin: '1357' } }).expect(403)).body.code).toBe('POS_APPROVER_INVALID');

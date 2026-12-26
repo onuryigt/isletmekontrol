@@ -156,6 +156,8 @@ export class PosReceiptsService {
       if (!t) throw new NotFoundException('Adisyon bulunamadı.');
       await prepareLanguage(tx);
       const events = await tx.posTicketEvent.findMany({ where: { accountId: ctx.accountId, ticketId: id }, orderBy: [{ createdAt: 'asc' }, { versionAfter: 'asc' }] });
+      const approvalIds = [...new Set(events.map((e) => e.approvalId).filter((x): x is string => !!x))];
+      const approverOf = new Map((approvalIds.length ? await tx.posApproval.findMany({ where: { id: { in: approvalIds } }, select: { id: true, approverName: true } }) : []).map((a) => [a.id, a.approverName]));
       const branch = { id: ctx.branchId, businessId: ctx.businessId };
       const showCost = seesCost(ctx.access, [branch]);
       const view = ticketView(t);
@@ -166,7 +168,10 @@ export class PosReceiptsService {
         ticket: view,
         removedLines: removed,
         entries: lineEntries(t.lines),
-        events: events.map((e) => ({ id: e.id, type: e.type, label: eventLabel(e.type, e.payload), actorName: e.actorName, createdAt: e.createdAt, payload: eventPayloadFor(e.type, e.payload, showCost), amount: e.amount })),
+        events: events.map((e) => ({ id: e.id, type: e.type, label: eventLabel(e.type, e.payload), actorName: e.actorName, createdAt: e.createdAt, payload: eventPayloadFor(e.type, e.payload, showCost), amount: e.amount,
+          approverName: e.approvalId ? (approverOf.get(e.approvalId) ?? null) : null,
+          /** "Alınmadı" diye kapatılan ödemeyi başlatan (cihazın bildirdiği kişi). */
+          startedByName: (e.payload as { startedByName?: string } | null)?.startedByName ?? null })),
         priceChanges: events
           .filter((e) => (PRICE_EVENT_TYPES as readonly string[]).includes(e.type))
           .map((e) => ({ id: e.id, type: e.type, label: EVENT_LABEL[e.type] ?? e.type, actorName: e.actorName, createdAt: e.createdAt, payload: eventPayloadFor(e.type, e.payload, showCost), amount: e.amount })),
@@ -176,7 +181,7 @@ export class PosReceiptsService {
           refund: t.status === 'PAID' && view.refundableTotal > 0 && ctx.access.coversBranch('POS_REFUND', branch),
         },
       };
-    });
+    }, { snapshot: true });
   }
 }
 

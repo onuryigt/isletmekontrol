@@ -526,6 +526,7 @@ const sozluk: Record<string, string> = {
   "Kazanım ve ödül için ürün seçin.": "Seleccione productos para la acumulación y el premio.",
   "Kendi düzeltme talebinizi onaylayamazsınız; başka bir yönetici onaylamalı.": "No puede aprobar su propia solicitud de corrección; debe aprobarla otro responsable.",
   "Bu ödeme \"alınmadı\" diye kapatılmış. Para alındıysa ödemeyi yeniden girin.": "Este pago se cerró como «no cobrado». Si se cobró el dinero, introduzca el pago de nuevo.",
+  "Ödemeyi başlatan kişi bu hesapta bulunamadı.": "No se encontró en esta cuenta a la persona que inició el pago.",
   "Bu ödemeyi başka biri başlatmış. Kapatmak için bir yetkili PIN girmeli.": "Otra persona inició este pago. Para cerrarlo, una persona autorizada debe introducir su PIN.",
   "Kendi işleminizi onaylayamazsınız.": "No puede aprobar su propia operación.",
   "Kendi işleminizi onaylayamazsınız; başka bir yetkili PIN girmeli.": "No puede aprobar su propia operación; otra persona autorizada debe introducir su PIN.",

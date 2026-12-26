@@ -36,6 +36,7 @@ describe('POS-10b kasa farkı tekrarları', () => {
 
   function harness(seen: unknown, payment: unknown = null) {
     const tx = {
+      $queryRaw: jest.fn(),
       posCashDiff: { findUnique: jest.fn().mockResolvedValue(seen), create: jest.fn() },
       posTicketPayment: { findUnique: jest.fn().mockResolvedValue(payment) },
     };

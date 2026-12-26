@@ -182,6 +182,47 @@ describe('Yerel merkez: ana kasa üzerinden nakit ödeme', () => {
     expect(JSON.stringify(report.body)).toContain('iade/kontrol gerekli');
   });
 
+  it('"alınmadı" diye kapatılan nakdin ana kasa kopyası ayrı nedenle farka yazılır: kim, ne zaman, olası mükerrer', async () => {
+    const sW2 = await s.kit.login(kasa2.deviceToken, s.waiter.membershipId, '1357');
+    const own = s.kit.terminal(kasa2.deviceToken, sW2);
+    const t = await ticketWith([pide]);
+    const body = pay(t, 12000, 12000);
+    await own.post(`/pos/ops/${body.clientOpId}/abandon`).send({ ticketId: t.id, startedByMembershipId: s.waiter.membershipId, amount: 12000 }).expect(200);
+    // Hesap, müdür tarafından yeniden tahsil edildi.
+    await s.M().post(`/pos/tickets/${t.id}/lock`).send({ takeover: true }).expect(200);
+    const again = (await s.M().post(`/pos/tickets/${t.id}/commands`).send({ clientOpId: randomUUID(), version: t.version, type: 'PAY', paymentMethodId: cash, mode: 'AMOUNT', amount: 12000 }).expect(200)).body.ticket;
+    const r = await one(k2Pay(t, body));
+    expect(r).toMatchObject({ status: 'ok', held: { applied: 0, amount: 12000, reason: 'PAYMENT_ABANDONED' } });
+    const [d] = await diffs(body.clientOpId);
+    expect(d).toMatchObject({ amount: 12000, resolution: 'KEPT', reason: 'PAYMENT_ABANDONED' });
+    expect(d.note).toMatch(/Ali Garson bu ödemeyi \d{2}\.\d{2}\.\d{4} \d{2}:\d{2} saatinde "alınmadı" diye kapatmıştı/);
+    expect(d.note).toMatch(/para gerçekten alındı mı kontrol edin/);
+    expect(d.note).toMatch(/Olası mükerrer/);
+    expect(d.note).toContain(`12000 kuruş, ödeme ${again.payments[0].id.slice(0, 8)}`);
+    // İki bilgi birlikte döner; kasa farkı önceliklidir. Tekrar yeni kayıt açmaz.
+    expect((await own.get(`/pos/ops/${body.clientOpId}`).expect(200)).body).toMatchObject({ applied: false, abandoned: { byName: 'Ali Garson' }, cashDiff: { amount: 12000, reason: 'PAYMENT_ABANDONED' } });
+    expect((await one(k2Pay(t, body))).held).toMatchObject({ reason: 'PAYMENT_ABANDONED' });
+    expect(await diffs(body.clientOpId)).toHaveLength(1);
+    expect((await k.db.query(`SELECT count(*)::int AS n FROM audit_logs WHERE action = 'pos.payment_abandoned_late' AND meta->>'clientOpId' = $1`, [body.clientOpId])).rows[0].n).toBe(1);
+    const report = (await s.admin().get('/pos-admin/reports/cash-diffs').query({ businessId: s.A.businessId }).expect(200)).body;
+    expect(report.rows).toContainEqual(expect.objectContaining({ reason: 'PAYMENT_ABANDONED', reasonLabel: '"Alınmadı" diye kapatılan ödeme sonradan geldi' }));
+  });
+
+  it('kapatma ile ana kasa kopyası aynı anda gelirse tek fark yazılır', async () => {
+    const sW2 = await s.kit.login(kasa2.deviceToken, s.waiter.membershipId, '1357');
+    for (let i = 0; i < 6; i++) {
+      const t = await ticketWith([pide]);
+      await one(k2Pay(t, pay(t, 12000, 12000)));
+      const body = pay(t, 12000, 12000);
+      const [h, a] = await Promise.all([one(k2Pay(t, body)), s.kit.terminal(kasa2.deviceToken, sW2).post(`/pos/ops/${body.clientOpId}/abandon`).send({ ticketId: t.id, startedByMembershipId: s.waiter.membershipId, amount: 12000 })]);
+      expect([h.status, a.status]).toEqual(['ok', 200]);
+      const [d, more] = await diffs(body.clientOpId);
+      expect(more).toBeUndefined();
+      // Kapatma önce kazandıysa neden onu söyler; fark önce yazıldıysa kimlik kapatılmaz.
+      expect([d.reason === 'PAYMENT_ABANDONED', h.held.reason]).toEqual([!!a.body.abandoned, d.reason]);
+    }
+  });
+
   it('kalan kısmen yetiyorsa kalan kadarı adisyona, fazlası kasa farkına; kalan değişip yetiyorsa ödeme işlenir', async () => {
     const t = await ticketWith([pide, ayran]);
     expect(t.total).toBe(15000);

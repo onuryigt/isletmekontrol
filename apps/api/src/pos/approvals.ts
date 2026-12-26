@@ -12,7 +12,7 @@
  *   adisyon iptali) olay günlüğünde tutarsız ya da `kind: 'DRAFT'` olduğundan
  *   sayılmaz.
  */
-import { APPROVAL_ACTION_LABEL, ApprovalAction, decide } from './ops-policy';
+import { APPROVAL_ACTION_LABEL, ApprovalAction, decide, PAYMENT_ABANDONED } from './ops-policy';
 
 export interface RuleRow {
   action: string;
@@ -108,7 +108,7 @@ export function storedActionsOf(action: string): string[] {
   return [action, ...Object.entries(COMMAND_ACTION).filter(([, a]) => a === action).map(([c]) => c)];
 }
 
-export const NON_RULE_ACTION_LABEL: Record<string, string> = { PRICE_INCREASE: 'Fiyat artırma', MOVE_TABLE: 'Masa taşıma', MERGE: 'Birleştirme', MOVE_LINES: 'Ürün taşıma' };
+export const NON_RULE_ACTION_LABEL: Record<string, string> = { PRICE_INCREASE: 'Fiyat artırma', MOVE_TABLE: 'Masa taşıma', MERGE: 'Birleştirme', MOVE_LINES: 'Ürün taşıma', [PAYMENT_ABANDONED]: 'Ödemeyi "alınmadı" diye kapatma' };
 export const actionLabel = (a: string) => APPROVAL_ACTION_LABEL[a as ApprovalAction] ?? NON_RULE_ACTION_LABEL[a] ?? a;
 
 // ---- Önizleme ----

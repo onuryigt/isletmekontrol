@@ -12,6 +12,8 @@ Kasaya dönen her tam adisyonda (`GET /pos/tickets`, `GET /pos/tickets/:id`, kom
 "appliedOps": ["<clientOpId>", "<clientOpId>"]
 ```
 
+- Değerler **her zaman küçük harftir**. Cihaz kendi `opId` değerini karşılaştırmadan önce küçük harfe çevirir (`POST /pos/replay` sonucundaki `opId` gönderildiği harfle döner).
+- Reddedilen kart ve silinen ödemenin kimliği de listededir: işlem sunucuya girmiştir, tahsil edilip edilmediğini `payments[].status` söyler.
 - Bu yanıttaki `version` hâline girmiş kasa işlemlerinin `clientOpId` değerleri, işlendiği sırayla ve birer kez. Açılış, kalem ve ödeme dahil bütün komut türleri.
 - Doğrudan, cihazın kendi kuyruğundan ya da ana kasa üzerinden gelmesi fark etmez.
 - "Alınmadı" diye kapatılan ödemenin kimliği listede yoktur (aşağıda).
@@ -41,17 +43,29 @@ POST /pos/ops/:clientOpId/abandon
 { "ticketId": "…", "startedByMembershipId": "…", "amount": 2000, "approval": { "membershipId": "…", "pin": "…" } }
 ```
 
-Sunucu, ödemeyle aynı kilitte şunlardan birini yapar ve `GET /pos/ops/:clientOpId` ile aynı biçimde yanıt verir:
+Sunucu, ödemeyle aynı kilitte ya var olan sonucu okur ya da kimliği kapatır ve `GET /pos/ops/:clientOpId` ile aynı biçimde yanıt verir. Satırlar **yukarıdan aşağı** denenir, ilk uyan geçerlidir:
 
 | Yanıt | Anlamı | Ekran |
 | --- | --- | --- |
-| `applied: true`, `payment` dolu | Ödeme işlenmişti, kapatılmadı | Niyet kaydını sil, "Ödeme alınmış" de |
+| `cashDiff` dolu (`abandoned` da dolu olsa, `applied` ne olursa olsun) | Nakdin tamamı ya da bir kısmı kasa farkında | Kasa farkı uyarısını göster. Fark çözülmeden yeniden tahsil etme. `applied: true` ise işlenen kısım `payment` içindedir |
+| `applied: true`, `payment.status: "SUCCESS"` | Ödeme alınmış, kapatılmadı | Niyet kaydını sil, "Ödeme alınmış" de |
+| `applied: true`, `payment.status: "PENDING"` ya da `"PENDING_DEVICE_VOID"` | Sonuç ödeme cihazında, kapatılmadı | Hesap kapalı kalır; bugünkü "cihaza sor" adımları sürer |
+| `applied: true`, `payment.status: "FAILED"` ya da `"VOIDED"` | Kart reddedilmiş ya da ödeme silinmiş: para **alınmamış** | Niyet kaydını sil, tahsilatı aç. Yeni ödeme **yeni kimlikle** gönderilir |
+| `applied: true`, `payment.status: "RETURNED"` | Ödeme alınmış, sonra müşteriye geri verilmiş | Niyet kaydını sil; yapılacak adisyonun `remaining` değerinden belli olur |
+| `applied: true`, `payment: null` | Bu kimlik ödeme değil, başka bir işlem (`type`) | Ödeme kararı verme. Kayıt hatalıdır; adisyonu yenile, kasiyere göster |
 | `applied: false`, `abandoned: { at, byName }` | Kimlik kapatıldı, geç gelen aynı ödeme işlenmez | Niyet kaydını sil, tahsilatı aç |
-| `applied: false`, `cashDiff` dolu | Nakit kasa farkına yazılmıştı, kapatılmadı | Kasa farkı uyarısını göster, yeniden tahsil etme |
+
+Tabloda olmayan bir `payment.status` gelirse hesap kapalı kalır.
 
 - İşlem tekrarlanabilir, ikinci istek aynı sonucu döner. Adisyonun `version` değeri değişmez.
-- `startedByMembershipId` niyet kaydındaki kişidir. Oturumdaki kişi değilse ve onay yetkisi yoksa 403 `POS_ABANDON_APPROVAL_REQUIRED`: yetkilinin PIN'i `approval` ile gönderilir. Kapatan, başlatan ve onaylayan işlem kaydında ve adisyon geçmişinde görünür.
-- Kapatılmış kimlikle ödeme gelirse 409 `POS_PAYMENT_ABANDONED`. Kuyruktaki kayıt silinmez; kasiyere sunucunun iletisi gösterilir. Ana kasadan aktarılan nakit bu durumda kasa farkına yazılır.
+- `cashDiff.amount`, gönderilen `amount` değerinden küçükse ve ödeme yoksa kimlik yine kapatılır; yanıtta `abandoned` ve `cashDiff` birlikte döner. Kapatıldıktan sonra ana kasa kopyası gelirse de ikisi birlikte görünür. İki durumda da kasa farkı önceliklidir.
+- `startedByMembershipId` niyet kaydındaki kişidir. Bu hesapta hiç olmayan kimlik 400 `POS_ABANDON_STARTER_INVALID` alır (işten ayrılmış kişi kabul edilir). Oturumdaki kişi değilse ve oturumdakinin onay yetkisi yoksa 403 `POS_ABANDON_APPROVAL_REQUIRED`: yetkilinin PIN'i `approval` ile gönderilir. Aynı istek yinelenirse `approval` yine gerekir.
+- Onaylayabilecek kişiler: `GET /pos/terminal/approvers?action=PAYMENT_ABANDONED`. PIN'i olan ve bu şubede onay yetkisi bulunan herkestir; PIN denetimi tam olarak bu kişileri kabul eder. PIN'i geçici kilitli olan kişi listede kalır, denenince 423 `POS_PIN_LOCKED` döner.
+- Ödeme alamayan terminal (kasa rolünde olmayan) kapatamaz: ödemedeki gibi 403 `TERMINAL_ROLE`.
+- Başarılı PIN, onay geçmişine `PAYMENT_ABANDONED` işlemiyle yazılır. Bu işlem onay kuralları ekranında yer almaz.
+- Panel adisyon ayrıntısının ve kasa fiş geçmişinin (`GET /pos/receipts/:id`) `events[]` satırında kapatan `actorName`, başlatan `startedByName`, onaylayan `approverName` alanındadır; öteki olaylarda son ikisi boş olabilir.
+- Başlatan ve tutar cihazın beyanıdır (`payload.declared: ["startedBy", "amount"]`). Kapatılmış kimlikle ödeme gelirse gerçek gönderen, tutar ve beyan yan yana işlem kaydına yazılır (`pos.payment_abandoned_late`; gönderen ve tutar başına bir kez, kimlik başına en çok beş satır).
+- Kapatılmış kimlikle ödeme gelirse 409 `POS_PAYMENT_ABANDONED`. Kuyruktaki kayıt silinmez; kasiyere sunucunun iletisi gösterilir. Ana kasadan aktarılan nakit bu durumda `PAYMENT_ABANDONED` nedeniyle kasa farkına yazılır (`held.reason`, `cashDiff.reason`); notu kimin ne zaman kapattığını ve varsa olası mükerrer ödemeyi yazar. Eski ekran bu nedeni tanımaz ama bozulmaz: ana kasa bildiriminde parantez içinde ham kodu gösterir, uyarının geri kalanı aynıdır; panel raporu sunucunun `reasonLabel` metnini basar. Yeni ekran için önerilen kısa metin: "alınmadı diye kapatılmıştı".
 - Yalnız para **alınmadıysa** çağrılır. Para alındıysa aynı `clientOpId` ile ödeme yeniden gönderilir.
 - Çevrimdışıyken çağrılamaz: karar cihazda "sunucuda kapatılacak" diye saklanır ve bağlantı gelince, o ödemenin kuyruktaki kopyasından **önce** gönderilir. O zamana kadar cihazdaki karar geçicidir. Sunucu `applied: true` derse ödeme geçerlidir ve ekran bunu bildirir.
 - Eski sunucuda uç 404 döner: hesap tahsile açılmaz, yalnız `GET` ile işlenip işlenmediği izlenir.

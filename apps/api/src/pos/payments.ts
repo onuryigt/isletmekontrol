@@ -207,7 +207,8 @@ export function splitView(t: { split: Prisma.JsonValue | null; payments: Payment
 
 // ---- Ortak ----
 
-function requireTakePayment(env: Pick<PayEnv, 'ctx' | 'role'>) {
+/** Terminalin rolü ve kişinin yetkisi ödeme almaya yetiyor mu. */
+export function requireTakePayment(env: Pick<PayEnv, 'ctx' | 'role'>) {
   if (!canTakePayment(env.role)) throw new ForbiddenException({ statusCode: 403, code: 'TERMINAL_ROLE', role: env.role, message: tmsg('Bu terminal "{role}" olarak ayarlı; ödeme alamaz, hesabı kasaya gönderin.', { role: ROLE_LABEL[env.role] }) });
   if (!env.ctx.access.coversBranch('POS_TAKE_PAYMENT', branchOf(env.ctx))) throw new ForbiddenException({ statusCode: 403, code: 'POS_PAYMENT_NOT_ALLOWED', message: 'Ödeme alma yetkiniz yok.' });
 }
