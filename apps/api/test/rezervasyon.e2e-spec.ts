@@ -177,7 +177,7 @@ describe('rezervasyon', () => {
       const seated = await act(r, 'seat');
       expect(seated).toMatchObject({ status: 'SEATED', tables: [{ name: 'M11' }, { name: 'M12' }], ticket: { status: 'OPEN' } });
       const t = await ticketOf(seated.ticket.id);
-      expect(t).toMatchObject({ tableId: T.M11, guestCount: 4, customerName: 'Deniz Misafir', customerLabel: 'Deniz Misafir · 0532 *** ** 01' });
+      expect(t).toMatchObject({ tableId: T.M11, guestCount: 4, customerName: 'Deniz Misafir', customerLabel: '0532 *** ** 01' });
       const events = (await db.query('SELECT payload::text AS p FROM pos_ticket_events WHERE ticket_id = $1', [t.id])).rows.map((x) => x.p).join();
       expect(events).toContain(r.id);
       expect(events).not.toContain('Deniz');

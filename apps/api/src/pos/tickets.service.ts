@@ -630,7 +630,7 @@ export class PosTicketsService {
     if (dto.tableId) {
       if (!cfg.settings.tableSales) throw bad('POS_TABLE_SALES_OFF', tmsg('Bu terminalde masalı satış kapalı.'));
       // Aynı masaya aynı anda iki adisyon açılmasın: masa başına işlem kilidi.
-      await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pos-table:${dto.tableId}`}, 0))`);
+      await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pos-table:${dto.tableId.toLowerCase()}`}, 0))`);
       const row = await tx.posTable.findUnique({ where: { id: dto.tableId }, select: { id: true, name: true, branchId: true, archivedAt: true, area: { select: { archivedAt: true } } } });
       if (!row || row.branchId !== ctx.branchId || row.archivedAt || row.area.archivedAt) throw bad('POS_TABLE_NOT_FOUND', tmsg('Masa bulunamadı.'));
       const open = await tx.posTicket.findMany({ where: { tableId: row.id, status: 'OPEN' }, select: { id: true, number: true } });
@@ -713,6 +713,8 @@ export class PosTicketsService {
    */
   async joinReservation(tx: Tx, ctx: StaffCtx, id: string, guest: SeatedGuest & { name: string; guestCount: number }): Promise<{ id: string; tableId: string | null; version: number }> {
     await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_tickets WHERE account_id = ${ctx.accountId}::uuid AND id = ${id}::uuid FOR UPDATE`);
+    const cfg = await this.settingsFor(tx, ctx);
+    if (!canSell(cfg.role)) throw roleError(cfg.role, 'satış yapamaz');
     const t = await this.load(tx, ctx, id);
     if (t.status !== 'OPEN') throw closedError(t);
     if (t.channel && t.channel !== 'QR_ORDER') throw new ConflictException(tmsg('Paket adisyonuna rezervasyon bağlanmaz.'));

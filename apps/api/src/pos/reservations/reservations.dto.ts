@@ -5,6 +5,8 @@ import { MAX_DURATION } from './time';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : value);
 const trimText = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+/** Kimlik küçük harfle saklanır; masa kilidinin anahtarı ve masa eşlemesi metinle bakar. */
+const lower = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.toLowerCase() : Array.isArray(value) ? value.map((v) => (typeof v === 'string' ? v.toLowerCase() : v)) : value);
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 /** Gönderilmeyen alan değişmez, `null` boşaltır. */
@@ -24,18 +26,18 @@ export class SlotDto {
 export class SuggestDto extends SlotDto {
   @IsInt() @Min(1) @Max(999) partySize!: number;
   /** Düzenlenen rezervasyon: kendi masaları boş sayılır. */
-  @IsOptional() @IsUUID() exceptId?: string;
+  @IsOptional() @Transform(lower) @IsUUID() exceptId?: string;
 }
 
 class TablesDto extends SlotDto {
   /** İlk masa adisyonun açılacağı masadır. */
-  @IsOptional() @IsArray() @ArrayMaxSize(10, { message: tmsg('Bir rezervasyona en çok 10 masa verilir.') }) @ArrayUnique() @IsUUID('all', { each: true }) tableIds?: string[];
+  @IsOptional() @Transform(lower) @IsArray() @ArrayMaxSize(10, { message: tmsg('Bir rezervasyona en çok 10 masa verilir.') }) @ArrayUnique() @IsUUID('all', { each: true }) tableIds?: string[];
   /** Engelli misafir uyarısını görüp devam eden yetkili. */
   @IsOptional() @IsBoolean() acceptBlocked?: boolean;
 }
 
 export class CreateReservationDto extends TablesDto {
-  @IsUUID() clientRequestId!: string;
+  @Transform(lower) @IsUUID() clientRequestId!: string;
   /** Verilmezse CONFIRMED. PENDING: onay bekleyen istek. WAITING: bekleme listesi; gün ve saat gerekmez. */
   @IsOptional() @IsIn(['CONFIRMED', 'PENDING', 'WAITING']) status?: 'CONFIRMED' | 'PENDING' | 'WAITING';
   @Transform(trim) @IsString() @Length(1, 60, { message: tmsg('Misafirin adını girin (en çok 60 harf).') }) name!: string;
@@ -45,7 +47,7 @@ export class CreateReservationDto extends TablesDto {
 }
 
 class ChangeDto extends TablesDto {
-  @IsUUID() clientRequestId!: string;
+  @Transform(lower) @IsUUID() clientRequestId!: string;
   /** Ekranda görülen sürüm; arada başkası değiştirdiyse 409. */
   @IsInt() @Min(1) version!: number;
 }
@@ -60,18 +62,18 @@ export class UpdateReservationDto extends ChangeDto {
 export class ConfirmReservationDto extends ChangeDto {}
 
 export class CloseReservationDto {
-  @IsUUID() clientRequestId!: string;
+  @Transform(lower) @IsUUID() clientRequestId!: string;
   @IsInt() @Min(1) version!: number;
   @IsOptional() @Transform(trimText) @IsString() @MaxLength(200) reason?: string;
 }
 
 export class SeatReservationDto {
-  @IsUUID() clientRequestId!: string;
+  @Transform(lower) @IsUUID() clientRequestId!: string;
   @IsInt() @Min(1) version!: number;
   /** Verilmezse rezervasyonun masaları. */
-  @IsOptional() @IsArray() @ArrayMaxSize(10, { message: tmsg('Bir rezervasyona en çok 10 masa verilir.') }) @ArrayUnique() @IsUUID('all', { each: true }) tableIds?: string[];
+  @IsOptional() @Transform(lower) @IsArray() @ArrayMaxSize(10, { message: tmsg('Bir rezervasyona en çok 10 masa verilir.') }) @ArrayUnique() @IsUUID('all', { each: true }) tableIds?: string[];
   /** Masadaki açık adisyona bağla. */
-  @IsOptional() @IsUUID() ticketId?: string;
+  @IsOptional() @Transform(lower) @IsUUID() ticketId?: string;
   /** Masada açık adisyon varken yeni adisyon aç (masada birden çok adisyon ayarı açıksa). */
   @IsOptional() @IsBoolean() newTicket?: boolean;
   @IsOptional() @IsInt() @Min(1) @Max(999) guestCount?: number;

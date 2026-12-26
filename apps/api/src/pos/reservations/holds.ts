@@ -68,11 +68,17 @@ export interface Hold {
   ticket?: LiveTicket;
 }
 
+/** Denetimde sayılmayanlar: kaydın kendisi ve aynı canlı adisyondaki öteki rezervasyonlar (birleşmiş masada birlikte otururlar). */
+export interface Except {
+  id?: string;
+  ticketId?: string;
+}
+
 /** Aralıkla kesişen, masa tutan kayıtlar. Onay bekleyen istek ve bekleme listesi masa tutmaz. */
-export async function holdsIn(tx: Tx, s: Pick<BranchScope, 'accountId' | 'branchId'>, from: Date, to: Date, exceptId?: string): Promise<Hold[]> {
+export async function holdsIn(tx: Tx, s: Pick<BranchScope, 'accountId' | 'branchId'>, from: Date, to: Date, except: Except = {}): Promise<Hold[]> {
   const rows = await tx.posReservation.findMany({
     where: {
-      branchId: s.branchId, ...(exceptId ? { id: { not: exceptId } } : {}), endsAt: { gt: from },
+      branchId: s.branchId, ...(except.id ? { id: { not: except.id } } : {}), endsAt: { gt: from },
       OR: [
         { status: 'CONFIRMED', startsAt: { lt: to, gt: plus(from, -MAX_DURATION) } },
         // Erken oturan misafir masayı oturduğu andan beri tutar.
@@ -83,18 +89,19 @@ export async function holdsIn(tx: Tx, s: Pick<BranchScope, 'accountId' | 'branch
     orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
   });
   const tickets = await liveTickets(tx, s.accountId, rows.flatMap((r) => (r.status === 'SEATED' && r.ticketId ? [r.ticketId] : [])));
-  return rows.map(({ ticketId, tables, seatedAt, ...r }) => {
+  const holds = rows.map(({ ticketId, tables, seatedAt, ...r }) => {
     const ticket = ticketId ? tickets.get(ticketId) : undefined;
     const ids = tables.map((t) => t.tableId);
     return { ...r, startsAt: r.status === 'SEATED' && seatedAt ? seatedAt : r.startsAt, ticket, tableIds: r.status === 'SEATED' ? seatedTables(ids, ticket) : ids };
   });
+  return except.ticketId ? holds.filter((h) => h.status !== 'SEATED' || h.ticket?.id !== except.ticketId) : holds;
 }
 
 /** `tableLock` alındıktan SONRA çağrılır; kilitsiz bakışta iki istek de masayı boş görür. */
-export async function assertFree(tx: Tx, s: BranchScope, tables: { id: string; name: string }[], from: Date, to: Date, exceptId?: string) {
+export async function assertFree(tx: Tx, s: BranchScope, tables: { id: string; name: string }[], from: Date, to: Date, except?: Except) {
   if (!tables.length) return;
   const names = new Map(tables.map((t) => [t.id, t.name]));
-  const conflicts = (await holdsIn(tx, s, from, to, exceptId)).flatMap((h) =>
+  const conflicts = (await holdsIn(tx, s, from, to, except)).flatMap((h) =>
     h.tableIds.filter((id) => names.has(id)).map((tableId) => ({ reservationId: h.id, tableId, tableName: names.get(tableId)!, startsAt: h.startsAt, endsAt: h.endsAt })));
   if (!conflicts.length) return;
   const [c] = conflicts;

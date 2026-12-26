@@ -1,12 +1,16 @@
 /** Rezervasyon uçları: panel (`/pos/reservations/:branchId`) ve kasa (`/pos/terminal/reservations`). Oturtma adisyon açtığı için yalnız kasadadır. */
-import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, type PipeTransform, Post, Put, Query } from '@nestjs/common';
 import type { Access } from '../../access/access';
 import { CurrentAccess, Public, RequirePermission } from '../../common/decorators';
 import { PosAuthService } from '../pos-auth.service';
 import { CloseReservationDto, ConfirmReservationDto, CreateReservationDto, DayQueryDto, GuestCardDto, GuestLookupDto, SeatReservationDto, SuggestDto, UpdateReservationDto } from './reservations.dto';
 import { ReservationsService } from './reservations.service';
 
-const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
+/** Büyük harfli kimlik de aynı kayıttır; şifre anahtarı ve olay adresi metinle kurulduğu için küçük harfe çevrilir. */
+class LowerId implements PipeTransform<string, string> {
+  transform(id: string) { return id.toLowerCase(); }
+}
+const Id = (name = 'id') => Param(name, new ParseUUIDPipe(), new LowerId());
 type Head = Record<string, string | undefined>;
 
 @Controller('pos/reservations/:branchId')

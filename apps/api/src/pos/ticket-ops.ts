@@ -691,7 +691,7 @@ async function cancelTicket(env: OpsEnv) {
 
 /** Masa kilitleri hep aynı sırayla alınır; adisyon açma, taşıma, birleştirme ve rezervasyon aynı kilidi kullanır. */
 export async function tableLock(tx: Tx, ids: (string | null | undefined)[]) {
-  for (const id of [...new Set(ids.filter((x): x is string => !!x))].sort()) {
+  for (const id of [...new Set(ids.flatMap((x) => x?.toLowerCase() ?? []))].sort()) {
     await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pos-table:${id}`}, 0))`);
   }
 }
