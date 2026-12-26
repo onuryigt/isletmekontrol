@@ -225,10 +225,10 @@ describe('kampanyanın saati şubenin saat dilimindedir', () => {
     expectTimed([tost], [autoPromo({ effectValue: 5000, itemIds: ['cay'], weekdays: [7] })], [add('cay', 1, '2026-12-20T21:30:00.000Z')], 12_000);
   });
 
-  it('adisyon kampanyası kalemin değil şimdiki saatin penceresine bakar', () => {
+  it('adisyon kampanyası ekran saatini değil son işlem anını kullanır', () => {
     const at = '2026-12-21T14:30:00.000Z'; // 17:30; şimdi 18:30
-    expectTimed([tost], [autoPromo({ scope: 'TICKET', dailyStart: '17:00', dailyEnd: '18:00' })], [add('cay', 1, at)], 12_000);
-    expectTimed([tost], [autoPromo({ scope: 'TICKET', dailyStart: '18:00', dailyEnd: '19:00' })], [add('cay', 1, at)], 10_800);
+    expectTimed([tost], [autoPromo({ scope: 'TICKET', dailyStart: '17:00', dailyEnd: '18:00' })], [add('cay', 1, at)], 10_800);
+    expectTimed([tost], [autoPromo({ scope: 'TICKET', dailyStart: '18:00', dailyEnd: '19:00' })], [add('cay', 1, at)], 12_000);
   });
 
   it('tarih aralığı ve haftalık program', () => {
@@ -318,10 +318,10 @@ describe('kurallar bilinmiyorsa', () => {
     expectStopped({ ...base, promotions: [{ promotionId: 'k9', name: 'Kupon', applied: true, amount: 0, text: '', mode: 'COUPON' }] } as Ticket, [add('cay')], rulesOf([]));
   });
 
-  it('sunucuda bir kısmı ödenmiş adisyonda kampanya donmuştur: yeni eklenen ürüne kampanya gelmez, eski kampanya varsa durur', () => {
+  it('sunucuda bir kısmı ödenmiş adisyonda kampanya donmuştur: yeni eklenen ürüne kampanya gelmez, eski indirim tutarı korunur', () => {
     const base = serverTicket([tost], { paid: 2_000 });
     expectNet(base, [add('cay')], rulesOf([autoPromo({ scope: 'TICKET', minSubtotal: 12_000 })]), 12_000);
-    expectStopped({ ...serverTicket([tost], {}, promo), paidTotal: 2_000 }, [add('cay')], rulesOf(promo));
+    expectNet({ ...serverTicket([tost], {}, promo), paidTotal: 2_000 }, [add('cay')], rulesOf(promo), 11_000, { promoTotal: 1_000 });
   });
 
   it('kategorisi bilinmeyen ürün, kategori kampanyası varken kesin hesaplanmaz', () => {

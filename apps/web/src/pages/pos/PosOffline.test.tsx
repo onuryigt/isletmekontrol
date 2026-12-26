@@ -362,3 +362,30 @@ describe('çevrimdışı satış (POS-10a)', () => {
     expect(localStorage.getItem(POS_TERMINAL_KEY)).toBe('ipt_device');
   });
 });
+
+it('bağlantı varken eklenen gönderilmemiş ürünü kesintide kasadan basmaya izin verir', async () => {
+  const srv = offlineServer({ replay: true, unsent: true, layout: 'PHONE' });
+  renderPos(srv, { signedIn: true });
+  await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺/ }));
+  await waitFor(() => expect(srv.applied).toHaveLength(1));
+  await userEvent.click(await screen.findByRole('button', { name: /^Adisyon 1/ }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeEnabled());
+  localStorage.setItem(KIT_KEY, JSON.stringify({ version: 1, printers: [] }));
+  localStorage.setItem(TILL_KEY, JSON.stringify({ at: Date.now() }));
+  srv.net.down = true;
+  act(() => { window.dispatchEvent(new Event('offline')); });
+  expect(await screen.findByRole('button', { name: 'Mutfağa gönder (kasadan basılır)' })).toBeEnabled();
+});
+
+it('telefon satış uyarısı alt çubuktaki işlem düğmelerini örtmez', async () => {
+  const srv = offlineServer({ replay: true, layout: 'PHONE' });
+  const original = srv.fetchImpl;
+  srv.fetchImpl = async (input, init) => init?.method === 'POST' && String(input).includes('ticket')
+    ? Response.json({ statusCode: 400, code: 'DENEME', message: 'Sipariş reddedildi' }, { status: 400 })
+    : original(input, init);
+  renderPos(srv, { signedIn: true });
+  await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺/ }));
+  expect(screen.getByRole('navigation', { name: 'El terminali' })).toBeVisible();
+  const alert = await screen.findByText(/Adisyon bulunamadı|Sipariş reddedildi/);
+  expect(getComputedStyle(alert.closest('.MuiSnackbar-root')!).bottom).toContain('var(--pos-sale-bar');
+});

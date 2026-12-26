@@ -493,7 +493,7 @@ export class HubLink {
     if (!base) return null;
     const menu = this.d.menu?.(!!base.tableId);
     const view = hubView(base, entries.filter((e) => e.kind === 'COMMAND'), this.d.itemName, menu);
-    if (view.open && requiresOnlinePrice(menu?.pricing, base.orderType, view.ticket.lines, menu?.items)) {
+    if (view.open && requiresOnlinePrice(menu?.pricing)) {
       view.ticket.priceIncomplete = true;
       delete view.ticket.net;
       delete view.ticket.remaining;

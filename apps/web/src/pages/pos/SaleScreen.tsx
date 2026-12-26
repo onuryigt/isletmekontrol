@@ -1030,7 +1030,7 @@ export function SaleScreen({
   const queued = ticket.pendingCount ?? 0;
   const orderBlocked = sending || ticket.busy || queued > 0 || !!ticket.server?.localOnly || !online;
   /** Kesintide mutfak fişi kasadan basılabiliyor ("Mutfağa gönder" düğmesi). */
-  const canSendLocal = !online && localKitchen && !readOnly && lines.some((l) => l.queued || l.pending);
+  const canSendLocal = !online && localKitchen && !readOnly && lines.some((l) => l.sent === false || (l.sent === undefined && (l.queued || l.pending)));
   /** Kesintide kapalı "Gönder" düğmesinin nedeni. */
   const sendHint = !online && lines.length && !readOnly && !canSendLocal ? tr('Bağlantı yok. Siparişi bağlantı gelince gönderebilirsiniz.', 'No connection. You can send the order once reconnected.') : null;
   // POS-4: açık adisyonda ⋮ menüde "Adisyon işlemleri" (F6), işlem yetkisi varsa.
@@ -2080,7 +2080,9 @@ export function SaleScreen({
           </Button>
         </DialogActions>
       </Dialog>
-      <Snackbar open={!!notice} autoHideDuration={notice?.sticky ? null : notice?.severity === 'error' ? 8000 : 4000} onClose={(_, r) => r !== 'clickaway' && setNotice(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}>
+      <Snackbar sx={{ '&&': { bottom: off.conn.testMode
+        ? 'calc(var(--pos-sale-bar, 0px) + var(--pos-test-bar, 80px) + 24px)'
+        : 'calc(var(--pos-sale-bar, 0px) + 12px)' } }} open={!!notice} autoHideDuration={notice?.sticky ? null : notice?.severity === 'error' ? 8000 : 4000} onClose={(_, r) => r !== 'clickaway' && setNotice(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}>
         {notice ? (
           <Alert severity={notice.severity} variant="filled" onClose={() => setNotice(null)} sx={{ minWidth: 320, fontSize: 15 }}>
             {notice.text}

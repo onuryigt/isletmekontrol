@@ -225,6 +225,8 @@ export interface HubLease {
 export interface HubTicket {
   orderType?: string;
   manualPromotion?: true;
+  promotionsAt?: string;
+  promotionIds?: string[];
   /** Yoksa ana kasanın net tutarı doğrulanamamıştır. */
   net?: number;
   remaining?: number;
