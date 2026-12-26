@@ -5,17 +5,23 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import type { Prisma, PosDelivery } from '@prisma/client';
 import { mobilePayFromEnv, requireMobilePay } from '../../mobile-app/mobile-pay';
 import { PrismaService, Tx } from '../../db/prisma.service';
+import { tmsg } from '../../i18n/msg';
 import { PosCatalogService } from '../catalog.service';
 import { runKitchenHook } from '../kitchen/kitchen-hook';
 import type { MemberAccess } from '../members';
 import { verifyPin } from '../pin-check';
 import type { StaffCtx } from '../pos-auth.service';
+import { tillExpired } from '../drawer/session-day';
 import { droppedNotesOf, PosTicketsService } from '../tickets.service';
+import { orderLinks } from './customer-card';
 import { ActionDto, OrderDto, PullDto } from './delivery.dto';
 import { assertSameOrder, bridgeMode, bridgeReasons, marketplaces } from './bridge';
 import { DeliveryDrivers, localReasons, RemoteOrder } from './drivers';
+import { vatOf } from '../money';
+import { checkZoneMinimum, resolveZone } from './zones';
 import { cancelCourier, lastCourierReceipt, requestCourier, type CourierReceipt } from './courier';
 import { dispatch } from './dispatch';
+import { orderCommission } from './commission';
 import { json, settings, Settings, staffList, BranchScope } from './settings';
 import { carrier, GROUPS, kitchenTime, nextActions, preparation, promisedAt, transitions } from './workflow';
 
@@ -136,7 +142,7 @@ export class OrdersService {
     if (pending && !pending.externalOrders.some(row=>wasCancelled(row.raw))) await this.act(tx, ctx, id, { action: 'approve', minutes: cfg.minutes });
   }
 
-  async create(tx: Tx, ctx: StaffCtx, input: OrderDto | PullDto, received?: RemoteOrder, opts: { staffForm?: boolean } = {}) {
+  async create(tx: Tx, ctx: StaffCtx, input: OrderDto | PullDto, received?: RemoteOrder, opts: { staffForm?: boolean; priceChannel?: string } = {}) {
     const { accountId, branchId, businessId } = ctx;
     const cfg = await settings(tx, ctx, true);
     const now = new Date();
@@ -171,34 +177,44 @@ export class OrdersService {
     if (prev) return { id: prev.id, duplicate: true, ...(received ? {} : await this.droppedOf(tx, prev.id)) };
     const customer = dto.customerId ? await tx.posCustomer.findFirst({ where: { id: dto.customerId, branchId } }) : null;
     if (dto.customerId && !customer) throw new NotFoundException('Müşteri bulunamadı.');
-    if (dto.addressId && (!customer || !await tx.posAddress.findFirst({ where: { id: dto.addressId, branchId, customerId: customer.id, expiresAt: { gt: now } } }))) throw new NotFoundException('Adres bulunamadı.');
+    const links = customer && await orderLinks(tx, ctx, customer);
+    const address = dto.addressId && customer ? await tx.posAddress.findFirst({ where: { id: dto.addressId, branchId, customerId: customer.id, expiresAt: { gt: now } } }) : null;
+    if (dto.addressId && !address) throw new NotFoundException('Adres bulunamadı.');
     const courier = dto.orderType === 'TAKEAWAY' ? 'PICKUP' : dto.courier ?? 'OWN';
     if (courier !== 'PICKUP' && courier !== 'PLATFORM' && !dto.addressId) throw new BadRequestException('Paket için adres seçin.');
     if (carrier(courier) && !cfg.platforms[courier]?.enabled) throw new ConflictException('Kurye bağlantısı kapalı.');
     const channel = platform ?? dto.orderType;
     if (!platform && dto.promisedLocal && !cfg.branch.scheduledOrders) throw new ForbiddenException('İleri tarihli sipariş kapalı.');
     const promised = promisedAt(dto.promisedLocal, ctx.timezone, now);
+    // Etkin bölgesi olmayan şubede `area` boştur ve hiçbir şey değişmez.
+    const area = !platform && address && courier !== 'PICKUP' ? await resolveZone(tx, ctx, address) : null;
+    const zone = area?.zone ?? null;
     // k4-sadakat 4: kapsam dışı hazır not yalnız personelin doldurduğu formda ayıklanır; platform ve uygulama siparişinin notu müşterinindir.
-    const ticket = await this.tickets.orderLines(tx, ctx, dto.orderType, channel, dto.items, customer ? 'p:' + customer.phoneHash : null, undefined, { scopeNotes: !!opts.staffForm && !platform });
+    const ticket = await this.tickets.orderLines(tx, ctx, dto.orderType, channel, dto.items, links?.customerRef ?? null, undefined, { scopeNotes: !!opts.staffForm && !platform, priceChannel: opts.priceChannel, partyId: links?.partyId, customerId: customer?.id, fee: zone && { amount: zone.fee, taxRateBp: zone.taxRateBp } });
+    const deliveryFee = zone?.fee ?? 0;
     if (!platform && dto.paymentChannel === 'ONLINE' && dto.confirmedOnlineKurus !== ticket.total) {
       throw new ConflictException({ statusCode: 409, code: 'DELIVERY_ONLINE_CONFIRMATION',
-        message: 'Bu siparişin çevrimiçi tahsilatı doğrulanmadı. Güncel sepet tutarını ve ödemeyi kontrol edin.' });
+        message: 'Bu siparişin çevrimiçi tahsilatı doğrulanmadı. Güncel sepet tutarını ve ödemeyi kontrol edin.',
+        ...(deliveryFee ? { total: ticket.total, deliveryFee } : {}) });
     }
     if (received && ticket.total !== received.total) throw new ConflictException('Platform ile kasa toplamı farklı. Kanal fiyatlarını ve indirimleri kontrol edin.');
-    if (ticket.total < cfg.branch.minimum) throw new BadRequestException('Sepet şubenin alt sınırının altında.');
+    const cart = ticket.total - deliveryFee;
+    if (zone) checkZoneMinimum(zone, cart);
+    if ((zone?.minimum ?? null) === null && cart < cfg.branch.minimum) throw new BadRequestException('Sepet şubenin alt sınırının altında.');
     const cost = await this.catalog.deliveryCost(tx, businessId, ticket.id);
     const d = await tx.posDelivery.create({
       data: {
         accountId, branchId, channel, courier, ticketId: ticket.id, clientOpId: dto.clientOpId, orderIntentHash, customerId: customer?.id, addressId: dto.addressId,
         paymentChannel: dto.paymentChannel, collected: dto.paymentChannel === 'ONLINE', items: json(dto.items), note: dto.note ?? '',
-        timeline: json([event(ctx, 'create', now)]), commissionBp: connection?.commissionBp ?? 0, cost, promisedAt: promised, createdAt: now,
+        timeline: json([event(ctx, 'create', now)]), ...(await orderCommission(tx, ctx, platform, connection, now)), cost, promisedAt: promised, createdAt: now,
+        zoneId: zone?.id, zoneName: zone?.name, deliveryFee, deliveryFeeTax: zone ? vatOf(deliveryFee, zone.taxRateBp) : 0,
       }
     });
     if (external) await tx.posExternalOrder.create({ data: { ...external, accountId, branchId, deliveryId: d.id } });
     if (!received && connection?.autoAccept) await this.act(tx, ctx, d.id, { action: 'approve', minutes: connection.minutes });
     await this.drivers.notify(tx, ctx, 'ORDER', d.id);
     // k5-kapanis (9): ayıklanan kapsam dışı not yanıtta bildirilir (yalnız varsa).
-    return { id: d.id, ticketId: d.ticketId, total: ticket.total, duplicate: false, ...(ticket.droppedNotes ? { droppedNotes: ticket.droppedNotes } : {}) };
+    return { id: d.id, ticketId: d.ticketId, total: ticket.total, duplicate: false, ...(links && (links.view.party || links.view.member || links.view.hasTax) ? { customer: links.view } : {}), ...(zone ? { zoneName: zone.name, deliveryFee } : {}), ...(ticket.droppedNotes ? { droppedNotes: ticket.droppedNotes } : {}) };
   }
 
   /** k5-kapanis (9): tekrar gelen (ör. çevrimdışı kuyruktan) siparişte ayıklanan notlar sipariş olayından okunur. */
@@ -297,9 +313,7 @@ export class OrdersService {
       Object.assign(change, { acceptedAt: now, kitchenDue: due, promisedAt: d.promisedAt ?? new Date(+now + minutes * 60000) });
     }
     if (action === 'call' && !courier) {
-      const shift = dto.shiftId && await tx.posCourierShift.findFirst({ where: { id: dto.shiftId, branchId, closedAt: null } });
-      if (!shift || !cfg.branch.couriers.includes(shift.membershipId) || !(await staffList(tx, ctx)).some(m => m.membershipId === shift.membershipId)) throw new BadRequestException('Açık bir kurye vardiyası seçin.');
-      change.shiftId = shift.id;
+      change.shiftId = await this.assignCourier(tx, ctx, cfg, dto);
     } else if (!courierReceipt && (d.status === 'CALLED' || GROUPS[d.status] === 'ROAD')) await courier?.updateStatus(id, action);
     if (action === 'deliver') {
       if (platform) {
@@ -325,14 +339,54 @@ export class OrdersService {
     return { id, status, courierReceipt };
   }
 
-  async shift(tx: Tx, ctx: StaffCtx, membershipId: string, close: boolean) {
+  /**
+   * Şube kilidi `act` başında alındı: iki kasa aynı anda atasa da ikincisi birincinin paketini sayar.
+   * Seçilen kurye doluysa 409; `auto` ise dolu kurye atlanır, en az paketi olana (eşitse vardiyası önce açılana) verilir.
+   */
+  private async assignCourier(tx: Tx, ctx: StaffCtx, cfg: Settings, dto: ActionDto) {
+    const { branchId } = ctx;
+    const auto = dto.auto && !dto.shiftId;
+    const shifts = dto.shiftId || auto
+      ? await tx.posCourierShift.findMany({ where: { branchId, closedAt: null, ...(dto.shiftId ? { id: dto.shiftId } : {}) }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }) : [];
+    const staff = shifts.length ? await staffList(tx, ctx) : [];
+    const open = shifts.filter(s => cfg.branch.couriers.includes(s.membershipId) && staff.some(m => m.membershipId === s.membershipId));
+    if (!open.length) throw new BadRequestException('Açık bir kurye vardiyası seçin.');
+    const limit = cfg.branch.courierLimit || Infinity;
+    if (!auto && limit === Infinity) return open[0].id;
+    const counts = await tx.posDelivery.groupBy({ by: ['shiftId'], where: { branchId, shiftId: { in: open.map(s => s.id) }, completedAt: null }, _count: true });
+    const active = (id: string) => counts.find(c => c.shiftId === id)?._count ?? 0;
+    const free = open.filter(s => active(s.id) < limit).sort((a, b) => active(a.id) - active(b.id));
+    if (free.length) return free[0].id;
+    throw new ConflictException(auto
+      ? { statusCode: 409, code: 'DELIVERY_COURIER_NONE_FREE', message: tmsg('Bütün kuryeler paket sınırında. Bir teslimat bitince yeniden deneyin.'), limit }
+      : { statusCode: 409, code: 'DELIVERY_COURIER_FULL', message: tmsg('Kurye paket sınırına ulaştı. Başka kurye seçin.'), limit, active: active(open[0].id) });
+  }
+
+  async shift(tx: Tx, ctx: StaffCtx, membershipId: string, close: boolean, seen: { shiftId?: string; expectedCash?: number } = {}) {
     const { branchId, accountId } = ctx;
     if (!manager(ctx) && membershipId !== ctx.membershipId) throw new ForbiddenException('Yalnız kendi vardiyanızı yönetebilirsiniz.');
     const cfg = await settings(tx, ctx, true);
     const open = await tx.posCourierShift.findFirst({ where: { branchId, membershipId, closedAt: null } });
     if (close) {
-      if (!open || await tx.posDelivery.count({ where: { branchId, shiftId: open.id, completedAt: null } })) throw new ConflictException('Açık vardiya bulunamadı veya teslimat sürüyor.');
-      return tx.posCourierShift.update({ where: { id: open.id, branchId }, data: { closedAt: new Date() } });
+      // Kasiyer yalnız ekranda gördüğü vardiyayı ve tutarı devralır. Yanıtı kaybolan istek yinelenirse aynı
+      // kapanış döner; kuryenin sonradan açılan vardiyasına dokunulmaz. Kilit yukarıda alındı.
+      const { shiftId, expectedCash } = seen;
+      const target = shiftId && shiftId !== open?.id
+        ? await tx.posCourierShift.findFirst({ where: { id: shiftId, branchId, membershipId, closedAt: { not: null } } })
+        : open;
+      if ((shiftId && !target) || (target && expectedCash !== undefined && target.cash !== expectedCash)) {
+        throw new ConflictException({ statusCode: 409, code: 'POS_COURIER_SHIFT_CHANGED', message: 'Vardiya ya da tutar değişti. Güncel tutarı görüp yeniden onaylayın.' });
+      }
+      if (target?.closedAt) return { ...target, alreadyClosed: true };
+      const active = open ? await tx.posDelivery.count({ where: { branchId, shiftId: open.id, completedAt: null } }) : 0;
+      // Süresi dolan kasada teslim yazılamaz ama gün sonu kurye nakdini bekler. Toplanan nakit devredilir,
+      // yoldaki paketler kuryenin yeni vardiyasına geçer ve teslim edildikleri güne yazılır (docs/pos-8.md).
+      if (!open || (active && !(open.cash > 0 && await tillExpired(tx, accountId, branchId)))) throw new ConflictException('Açık vardiya bulunamadı veya teslimat sürüyor.');
+      const closed = await tx.posCourierShift.update({ where: { id: open.id, branchId }, data: { closedAt: new Date() } });
+      if (!active) return closed;
+      const next = await tx.posCourierShift.create({ data: { branchId, accountId, membershipId, name: open.name } });
+      const moved = await tx.posDelivery.updateMany({ where: { branchId, shiftId: open.id, completedAt: null }, data: { shiftId: next.id } });
+      return { ...closed, movedDeliveries: moved.count };
     }
     if (open) return open;
     const staff = (await staffList(tx, ctx)).find(m => m.membershipId === membershipId);

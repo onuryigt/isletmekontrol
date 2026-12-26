@@ -3,10 +3,11 @@
  * etiket bağları, hazır KDV grupları, dışa aktarma).
  */
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
-import { LedgerTagOwner } from '@prisma/client';
+import { LedgerTagOwner, Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import type { PermissionKey } from '../access/permissions';
+import { ID_FILTER_LIMIT, inChunks } from '../db/id-list';
 import type { Tx } from '../db/prisma.service';
 import { csvCell, CsvColumn, toCsv } from '../reports/csv';
 import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
@@ -14,6 +15,7 @@ import { dayOf, plusDays } from './finance';
 import { dbDate, FinBranch, mustDay, readOnlyRequest, visibleBranches } from './finance-common';
 import { balanceEffect, DEFAULT_VAT_GROUPS, InvoiceKind, MAX_TAGS_PER_RECORD, sideOf, TagDirection } from './ledger';
 import { tmsg } from '../i18n/msg';
+import { trContains, trNameKey } from '../db/tr-search';
 
 /** Cari ve fatura kayıtlarını görebilenler. */
 export const LEDGER_READERS = ['FINANCE_VIEW', 'INVOICE_CREATE', 'INVOICE_APPROVE', 'INVOICE_DELETE'] as const satisfies readonly PermissionKey[];
@@ -29,6 +31,20 @@ export const clean = (v: string | null | undefined) => {
 
 /** Türkçe büyük-küçük harf duyarsız karşılaştırma anahtarı. */
 export const nameKey = (v: string) => v.trim().replace(/\s+/g, ' ').toLocaleLowerCase('tr-TR');
+
+/** Bu adı taşıyan tedarikçi kartı (kart açılırkenki aynı ad denetimiyle aynı kural: `nameKey`). */
+export async function supplierByName(tx: Tx, businessId: string, name: string): Promise<{ id: string; name: string } | null> {
+  const rows = await tx.ledgerParty.findMany({ where: { businessId, isSupplier: true, archivedAt: null, ...trContains('name', name) }, select: { id: true, name: true } });
+  return rows.find((r) => nameKey(r.name) === nameKey(name)) ?? null;
+}
+
+/** Fatura kalemlerinde bu adların (`nameKey` gibi) geçen bütün yazılışları; `scope` satır (l) ve belge (i) koşuludur. */
+export async function productNameForms(tx: Tx, names: string[], scope: Prisma.Sql): Promise<string[]> {
+  const rows = await tx.$queryRaw<{ name: string }[]>(Prisma.sql`
+    SELECT DISTINCT l.product_name AS name FROM ledger_invoice_lines l JOIN ledger_invoices i ON i.id = l.invoice_id
+    WHERE ${scope} AND ${trNameKey(Prisma.sql`l.product_name`)} IN (SELECT ${trNameKey(Prisma.sql`n`)} FROM unnest(${names}::text[]) n)`);
+  return rows.map((r) => r.name);
+}
 
 /**
  * İzinlerden biriyle görülen şubeler ve işletmeleri. `businessId` verilirse
@@ -91,11 +107,13 @@ export interface TagView {
 export async function tagsOf(tx: Tx, ownerType: LedgerTagOwner, ownerIds: string[]): Promise<Map<string, TagView[]>> {
   const map = new Map<string, TagView[]>();
   if (!ownerIds.length) return map;
-  const rows = await tx.ledgerTagLink.findMany({
-    where: { ownerType, ownerId: { in: ownerIds } },
-    include: { tag: { select: { id: true, name: true, color: true, direction: true, archivedAt: true } } },
-    orderBy: { tag: { name: 'asc' } },
-  });
+  const rows = await inChunks(ownerIds, (part) =>
+    tx.ledgerTagLink.findMany({
+      where: { ownerType, ownerId: { in: part } },
+      include: { tag: { select: { id: true, name: true, color: true, direction: true, archivedAt: true } } },
+      orderBy: { tag: { name: 'asc' } },
+    }),
+  );
   for (const r of rows) {
     const list = map.get(r.ownerId) ?? [];
     list.push({ id: r.tag.id, name: r.tag.name, color: r.tag.color, direction: r.tag.direction, archived: !!r.tag.archivedAt });
@@ -111,15 +129,28 @@ export async function ownersWithTag(tx: Tx, ownerType: LedgerTagOwner, tagId: st
 }
 
 /**
+ * Etiket süzgeci. Koşula sığan liste `where` ile sorguya girer; sığmayan
+ * uzun listede `keep` döner, okunan kimlikler bellekte onunla süzülür.
+ */
+export async function tagFilter(tx: Tx, ownerType: LedgerTagOwner, tagId: string | undefined): Promise<{ where: { id?: { in: string[] } }; keep: ((id: string) => boolean) | null }> {
+  if (!tagId) return { where: {}, keep: null };
+  const ids = await ownersWithTag(tx, ownerType, tagId);
+  if (ids.length <= ID_FILTER_LIMIT) return { where: { id: { in: ids } }, keep: null };
+  const set = new Set(ids);
+  return { where: {}, keep: (id) => set.has(id) };
+}
+
+/**
  * Bu etiketi belgenin kendisinde ya da kalemlerinden birinde taşıyan faturalar.
  * Etiket çoğunlukla kaleme takılır (ör. "Hammadde"); listede etikete göre
  * süzünce o kalemi içeren belge de görünmelidir.
  */
 export async function invoicesWithTag(tx: Tx, tagId: string): Promise<string[]> {
-  const [own, lineIds] = await Promise.all([ownersWithTag(tx, 'INVOICE', tagId), ownersWithTag(tx, 'INVOICE_LINE', tagId)]);
-  if (lineIds.length === 0) return own;
-  const lines = await tx.ledgerInvoiceLine.findMany({ where: { id: { in: lineIds } }, select: { invoiceId: true } });
-  return [...new Set([...own, ...lines.map((l) => l.invoiceId)])];
+  // Tek sorgu: etiketli kalemler kimlik listesiyle sorulunca 32 binden sonra açılmıyordu.
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT owner_id::text AS id FROM ledger_tag_links WHERE owner_type = 'INVOICE' AND tag_id = ${tagId}::uuid
+    UNION SELECT l.invoice_id::text FROM ledger_tag_links t JOIN ledger_invoice_lines l ON l.id = t.owner_id WHERE t.owner_type = 'INVOICE_LINE' AND t.tag_id = ${tagId}::uuid`;
+  return rows.map((r) => r.id);
 }
 
 /**
@@ -179,9 +210,11 @@ export interface LedgerFile {
   mime: string;
   body: string | Buffer;
   meta: Record<string, unknown>;
+  /** Satır sınırına takıldı, dosya eksik (`X-Truncated` başlığı). */
+  truncated?: boolean;
 }
 
-/** CSV ya da Excel dosyası; `footer` toplam satırıdır (Excel ve CSV'nin sonuna eklenir). */
+/** CSV ya da Excel dosyası; `footer` toplam ya da uyarı satırıdır (Excel ve CSV'nin sonuna eklenir). */
 export function tableFile<T>(
   format: 'csv' | 'xlsx' | undefined,
   base: string,
@@ -310,7 +343,7 @@ export async function resolveSupplier(
   const name = clean(input.supplierName);
   if (input.supplierId === null && input.supplierName === undefined) return { supplierId: null, supplierName: null };
   if (!name) return { supplierId: null, supplierName: null };
-  const match = await tx.ledgerParty.findFirst({ where: { businessId, isSupplier: true, archivedAt: null, name: { equals: name, mode: 'insensitive' } }, select: { id: true, name: true } });
+  const match = await supplierByName(tx, businessId, name);
   return match ? { supplierId: match.id, supplierName: match.name } : { supplierId: null, supplierName: name };
 }
 

@@ -6,7 +6,7 @@ import { openBasketTools } from './ticketPanelTestTools';
 import { CacheProvider } from '@emotion/react';
 import { ThemeProvider } from '@mui/material/styles';
 import { IDBFactory } from 'fake-indexeddb';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -383,6 +383,43 @@ describe('masa planı (POS-3)', () => {
     expect(await screen.findByRole('button', { name: /^Masa 1, Boş/ }, { timeout: 2000 })).toBeInTheDocument();
   });
 
+  it('katalog yayımlanınca açık satış ekranı menüyü kendiliğinden yeniler: yeni fiyat ve yeni ürün dokunmadan görünür', async () => {
+    const live = liveChannel();
+    let menu = pkg;
+    renderPos(baseRoutes(cfgOf({ startPage: 'QUICK' }), () => floorOf([table({})]), { 'GET /pos/menu/terminal': () => menu }), live);
+    expect(await screen.findByRole('button', { name: /^Çay, ₺15,00/ })).toBeInTheDocument();
+    await waitFor(() => expect(live.opened).toBe(1));
+    menu = { ...pkg, version: 'v2', items: [{ ...pkg.items[0], price: 1800 }, pkg.items[1], { ...pkg.items[0], id: '0a000000-0000-4000-8000-000000000003', name: 'Ayran', price: 2500, sortOrder: 2 }] };
+    live.push('menu', { type: 'menu' });
+    expect(await screen.findByRole('button', { name: /^Çay, ₺18,00/ }, { timeout: 10_000 })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Ayran, ₺25,00/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Çay, ₺15,00/ })).toBeNull();
+  });
+
+  it('bağlantı kopukken yayımlanan katalog, bağlantı geri gelince satış ekranında hemen okunur', async () => {
+    const live = liveChannel();
+    let menu = pkg;
+    renderPos(baseRoutes(cfgOf({ startPage: 'QUICK' }), () => floorOf([table({})]), { 'GET /pos/menu/terminal': () => menu }), live);
+    expect(await screen.findByRole('button', { name: /^Çay, ₺15,00/ })).toBeInTheDocument();
+    await waitFor(() => expect(live.opened).toBe(1));
+    menu = { ...pkg, version: 'v2', items: [{ ...pkg.items[0], price: 1800 }, pkg.items[1]] };
+    live.drop();
+    await waitFor(() => expect(live.opened).toBe(2));
+    expect(await screen.findByRole('button', { name: /^Çay, ₺18,00/ }, { timeout: 5000 })).toBeInTheDocument();
+  });
+
+  it('ayar değişince açık ekran yeni ayarı kendiliğinden uygular: başlangıç ekranı masalara dönünce masa planı açılır', async () => {
+    const live = liveChannel();
+    let cfg = cfgOf({ startPage: 'QUICK' });
+    renderPos(baseRoutes(cfg, () => floorOf([table({})]), { 'GET /pos/terminal/settings': () => cfg }), live);
+    expect(await screen.findByRole('button', { name: /^Çay, ₺15,00/ })).toBeInTheDocument();
+    await waitFor(() => expect(live.opened).toBe(1));
+    expect(screen.queryByRole('button', { name: /^Masa 1, Boş/ })).toBeNull();
+    cfg = cfgOf({ startPage: 'TABLES' });
+    live.push('settings', { type: 'settings' });
+    expect(await screen.findByRole('button', { name: /^Masa 1, Boş/ }, { timeout: 10_000 })).toBeInTheDocument();
+  });
+
   it('akış yokken (bağlantı kurulamıyor) "Bağlantı zayıf" görünür ve 5 sn yoklama yapılır', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
@@ -415,7 +452,7 @@ describe('masa planı (POS-3)', () => {
     if (!quick) await openTable();
     expect(await screen.findByRole('button', { name: quick ? /^Çay, ₺14,00/ : /^Çay, ₺12,00/ })).toBeVisible();
     const activeKey = `ik.pos.active.${terminal.id}`;
-    if (!quick) expect(sessionStorage.getItem(activeKey)).toBe('tk-1');
+    if (!quick) expect(sessionStorage.getItem(activeKey)).toBeNull();
     net.down = true;
     fireEvent(window, new Event('offline'));
     await userEvent.click(await screen.findByRole('button', { name: 'Masalar' }));
@@ -423,8 +460,123 @@ describe('masa planı (POS-3)', () => {
     else await userEvent.click(await screen.findByRole('button', { name: 'Hızlı satış' }));
     await userEvent.click(await screen.findByRole('button', { name: quick ? /^Çay, ₺12,00/ : /^Çay, ₺14,00/ }));
     await waitFor(() => expect(screen.getByLabelText('Toplam')).toHaveTextContent(quick ? '₺12,00' : '₺14,00'));
-    await waitFor(() => expect(sessionStorage.getItem(activeKey)).toBeTruthy());
+    if (quick) expect(sessionStorage.getItem(activeKey)).toBeNull();
+    else await waitFor(() => expect(sessionStorage.getItem(activeKey)).toBeTruthy());
     expect(sessionStorage.getItem(activeKey)).not.toBe('tk-1');
+  });
+
+  /** Açık bir masa ve sunucuda tutulan adisyonlar (hızlı satış ilk ürünle açılır). */
+  function openTable(startPage: 'TABLES' | 'QUICK' = 'TABLES') {
+    const line = (id: string) => ({ id, menuItemId: ITEM_CAY, kind: 'ITEM', name: 'Çay', code: null, categoryName: null, unitPrice: 1500, quantity: 1, total: 1500, taxRateBp: 1000, addedByName: 'Ayşe Yılmaz', note: null, configKey: null, children: [], displayUnitPrice: 1500, displayTotal: 1500 });
+    const store = new Map<string, Ticket>([[TABLE_TICKET, ticketOf({ id: TABLE_TICKET, total: 1500, itemCount: 1, lines: [line('l-masa')] })]]);
+    const commands: { id: string; type: string }[] = [];
+    const routes = baseRoutes(cfgOf({ startPage, quickSales: true }), () => floorOf([table({ state: 'OPEN', minutesOpen: 5, tickets: [{ ...(ticketOf({ id: TABLE_TICKET, total: 1500, itemCount: 1 }) as unknown as FloorTable['tickets'][number]) }] })]), {
+      'POST /pos/tickets': (req: FakeRequest) => {
+        const id = req.body.id as string;
+        const t = ticketOf({ id, number: 42, orderType: 'TAKEAWAY', tableId: null, tableName: null, areaName: null, guestCount: null });
+        store.set(id, t);
+        for (const [path, route] of Object.entries(ticketRoutes(id))) routes[path] = route;
+        return { ticket: t, duplicate: false };
+      },
+    });
+    const ticketRoutes = (id: string): Record<string, Route> => ({
+      [`GET /pos/tickets/${id}`]: () => store.get(id),
+      [`POST /pos/tickets/${id}/lock`]: () => ({ ticket: store.get(id) }),
+      [`POST /pos/tickets/${id}/unlock`]: () => ({ ticket: store.get(id), released: true }),
+      [`POST /pos/tickets/${id}/commands`]: (req: FakeRequest) => {
+        const t = store.get(id)!;
+        commands.push({ id, type: req.body.type });
+        const lines = [...t.lines, line(`l-${commands.length}`)];
+        const next = { ...t, version: t.version + 1, lines, total: lines.length * 1500, itemCount: lines.length };
+        store.set(id, next);
+        return { ticket: next, duplicate: false };
+      },
+    });
+    Object.assign(routes, ticketRoutes(TABLE_TICKET));
+    return { routes, store, commands };
+  }
+  const TABLE_TICKET = '0c000000-0000-4000-8000-000000000001';
+
+  it('masaya bakıp çıkınca Hızlı satış boş açılır; eklenen ürün masaya yazılmaz', async () => {
+    const { routes, commands } = openTable();
+    renderPos(routes);
+    await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Açık/ }));
+    expect(await screen.findByRole('heading', { name: 'Masa 1 · #41' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Masalar' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Hızlı satış' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺15,00/ }));
+    await waitFor(() => expect(commands).toHaveLength(1));
+    expect(commands[0].id).not.toBe(TABLE_TICKET);
+    expect(screen.queryByRole('heading', { name: 'Masa 1 · #41' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Adisyon #42' })).toBeInTheDocument();
+  });
+
+  it('eski sürümden kalan kayıt masa ise yok sayılır', async () => {
+    const { routes, commands } = openTable();
+    renderPos(routes);
+    await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Açık/ }));
+    await screen.findByRole('heading', { name: 'Masa 1 · #41' });
+    await userEvent.click(screen.getByRole('button', { name: 'Masalar' }));
+    await screen.findByRole('button', { name: 'Hızlı satış' });
+    sessionStorage.setItem(`ik.pos.active.${terminal.id}`, TABLE_TICKET);
+    await userEvent.click(screen.getByRole('button', { name: 'Hızlı satış' }));
+    await waitFor(() => expect(sessionStorage.getItem(`ik.pos.active.${terminal.id}`)).toBeNull());
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺15,00/ }));
+    await waitFor(() => expect(commands).toHaveLength(1));
+    expect(commands[0].id).not.toBe(TABLE_TICKET);
+  });
+
+  it('yarım hızlı satış, araya masa girse de geri gelir; masaya aktarılmışsa gelmez', async () => {
+    const { routes, store, commands } = openTable();
+    renderPos(routes);
+    await userEvent.click(await screen.findByRole('button', { name: 'Hızlı satış' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺15,00/ }));
+    await waitFor(() => expect(commands).toHaveLength(1));
+    const quick = commands[0].id;
+    await userEvent.click(screen.getByRole('button', { name: 'Masalar' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Açık/ }));
+    await screen.findByRole('heading', { name: 'Masa 1 · #41' });
+    await userEvent.click(screen.getByRole('button', { name: 'Masalar' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Hızlı satış' }));
+    expect(await screen.findByRole('heading', { name: 'Adisyon #42' })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Masalar' }));
+    await screen.findByRole('button', { name: 'Hızlı satış' });
+    store.set(quick, { ...store.get(quick)!, version: 9, orderType: 'DINE_IN', tableId: 'tb-9', tableName: 'B1' });
+    await userEvent.click(screen.getByRole('button', { name: 'Hızlı satış' }));
+    await waitFor(() => expect(sessionStorage.getItem(`ik.pos.active.${terminal.id}`)).toBeNull());
+    expect(screen.queryByRole('heading', { name: /#42/ })).not.toBeInTheDocument();
+  });
+
+  it('sunucu geçici hata verirse (502) yarım hızlı satış kaybolmaz', async () => {
+    const { routes, commands } = openTable();
+    renderPos(routes);
+    await userEvent.click(await screen.findByRole('button', { name: 'Hızlı satış' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺15,00/ }));
+    await waitFor(() => expect(commands).toHaveLength(1));
+    await userEvent.click(screen.getByRole('button', { name: 'Masalar' }));
+    routes[`GET /pos/tickets/${commands[0].id}`] = () => reply(502, {});
+    await userEvent.click(await screen.findByRole('button', { name: 'Hızlı satış' }));
+    expect(await screen.findByRole('heading', { name: 'Adisyon #42' })).toBeInTheDocument();
+    expect(sessionStorage.getItem(`ik.pos.active.${terminal.id}`)).toBe(commands[0].id);
+  });
+
+  it.each(['TABLES', 'QUICK'] as const)('masada iken sayfa yenilenince aynı masaya dönülür (açılış sayfası %s)', async (startPage) => {
+    window.history.replaceState(null, '', '/satis?ekran=masalar');
+    try {
+      const { routes } = openTable(startPage);
+      renderPos(routes);
+      await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Açık/ }));
+      await screen.findByRole('heading', { name: 'Masa 1 · #41' });
+      await waitFor(() => expect(new URLSearchParams(window.location.search).get('adisyon')).toBe(TABLE_TICKET));
+      cleanup();
+      renderPos(routes);
+      expect(await screen.findByRole('heading', { name: 'Masa 1 · #41' })).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Masalar' }));
+      await waitFor(() => expect(window.location.search).not.toContain(TABLE_TICKET));
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
   });
 
   it('bar profili hızlı satışla açılır ve masa planına dönüş sunar', async () => {

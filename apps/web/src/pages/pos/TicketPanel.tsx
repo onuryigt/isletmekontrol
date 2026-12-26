@@ -73,6 +73,7 @@ export function TicketPanel({
   canPay = true,
   context,
   tableFooter,
+  sendHint,
   tools,
   title,
   onLineActions,
@@ -123,6 +124,8 @@ export function TicketPanel({
   /** Başlığın altındaki masa bilgisi (masa, kişi, garson, durum). */
   context?: ReactNode;
   tableFooter?: ComponentProps<typeof TableFooter>;
+  /** Masa siparişi gönderilemiyorsa nedeni; düğmelerin üstünde yazar. */
+  sendHint?: string | null;
   /** Adisyona bağlı ikincil kontroller. */
   tools?: ReactNode;
   /** Başlık ("Masa 3 · #12"); verilmezse adisyon no. */
@@ -193,6 +196,8 @@ export function TicketPanel({
   const total = ticket?.total ?? 0;
   const unverified = awaitingPrices || !!ticket?.localPriceIssue;
   const estimate = !awaitingPrices && unverified && total > 0 && !ticket?.hubUnpricedLines?.length;
+  /** Yalnız kesinti yüzünden uygulanmayan kampanyalar. */
+  const cut = ticket?.promotions?.filter((n) => n.offline);
   const tax = ticket?.taxTotal ?? 0;
   // D1-4: yöntemler paketteki (panelde sıralanan) sırayla; D1-10: kısayol tuşları yönteme göre.
   const keys = fKeys ? new Map([...fKeys].map(([k, m]) => [m.id, k])) : methodKeys(methods);
@@ -214,6 +219,7 @@ export function TicketPanel({
   const listRef = useRef<HTMLUListElement>(null);
   const [breakdownOpen, setBreakdownOpen] = useState(false);
   const breakdownId = useId();
+  const sendHintId = useId();
 
   const payButton = (m: Method) => {
     const key = keys.get(m.id);
@@ -398,6 +404,11 @@ export function TicketPanel({
             {unverified && !estimate ? '—' : fmtMoney(total)}
           </Typography>
         </Stack>
+        {!!cut?.length && (
+          <Typography role="status" sx={{ fontSize: 13, fontWeight: 600, color: ds.warn, mt: -0.75, mb: 1 }}>
+            {cut.map((n) => n.name).join(', ')}: {t('bağlantı yokken uygulanmaz', 'not applied while offline')}
+          </Typography>
+        )}
         <Box id={breakdownId} hidden={unverified || !breakdownOpen} sx={{ mb: 1 }}>
           {ticket && hasAdjustments(ticket) ? <TotalsBreakdown ticket={ticket} /> : (
             <Box component="dl" sx={{ m: 0, display: 'grid', gridTemplateColumns: '1fr auto', rowGap: 0.25, '& dt': { color: ds.ink2 }, '& dd': { m: 0, textAlign: 'right', fontVariantNumeric: 'tabular-nums' } }}>
@@ -419,7 +430,7 @@ export function TicketPanel({
             </Typography>
           </Box>
         )}
-        {settled && pending === 0 && paid > 0 && <PaidOpenWarning />}
+        {settled && pending === 0 && paid > 0 && <PaidOpenWarning onPayments={canPay ? onPayScreen : undefined} disabled={busy || locked || !!offlineHint} />}
         {hasLines && payBlocked && <Typography variant="body2" role="note" sx={{ color: ds.warn, mb: 1 }}>{payBlocked}</Typography>}
         {canPay && !settled && (!!fastMethods.length || onSplit) && <Stack direction="row" gap={0.75} sx={{ mb: 1, '& .MuiButton-endIcon': { display: 'none' } }}>
           {fastMethods.map(payButton)}
@@ -428,8 +439,9 @@ export function TicketPanel({
             aria-description={offlineSplit ? t('Kalanı eşit böl ve nakit al', 'Split the balance into equal cash payments') : undefined}
             sx={{ bgcolor: ds.surface, minHeight: 48, px: 0.5, minWidth: 0, flex: 1, borderColor: ds.line2 }}>{t('Böl', 'Split')}</Button>}
         </Stack>}
+        {tableFooter && sendHint && <Typography id={sendHintId} variant="body2" sx={{ color: ds.warn, mb: 1 }}>{sendHint}</Typography>}
         <Stack direction="row" gap={0.75} sx={{ '& > *':  { flex: 1, minWidth: 0 } }}>
-          {tableFooter ? <TableFooter {...tableFooter} layout="primary" emphasize={!canPay || sendFirst} /> : (
+          {tableFooter ? <TableFooter {...tableFooter} hintId={sendHint ? sendHintId : undefined} layout="primary" emphasize={!canPay || sendFirst} /> : (
             onSend && <Button variant={!canPay || sendFirst ? 'contained' : 'outlined'} color="inherit" onClick={onSend} startIcon={<SendOutlinedIcon />}
               disabled={busy || locked} aria-label={t('Adisyona ekle', 'Add to ticket')}
               sx={!canPay || sendFirst ? primary : secondary}>
@@ -597,7 +609,7 @@ const TicketLines = memo(function TicketLines({
                 </Box>
               )}
               {l.note && (
-                <Box component="span" sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.5, mt: 0.25, pl: 1, fontSize: 13, fontStyle: 'italic', color: ds.ink2 }}>
+                <Box component="span" sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.5, mt: 0.25, pl: 1, fontSize: 13, color: ds.ink2 }}>
                   <StickyNote2OutlinedIcon sx={{ fontSize: 15, mt: '2px' }} aria-hidden />
                   <span>{l.note}</span>
                 </Box>

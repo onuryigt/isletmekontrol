@@ -346,6 +346,52 @@ describe('önceki adisyonlar (D1-2)', () => {
     await waitFor(() => expect(window.location.search).toBe(''));
   });
 
+  it('son satışlardan tek dokunuşla geçmişe; tutar ve işaretlerle arar; ayrıntıda kim, ne zaman, kaçıncı sipariş', async () => {
+    const s = server();
+    const receipt = row(7, { offline: true });
+    const line = { name: 'Çay', quantity: 1, total: 1500, unitPrice: 1500, displayTotal: 1500, children: [] };
+    s.routes['GET /pos/receipts'] = { page: 1, pages: 1, total: 1, summary: { paidCount: 1, total: 3000, paidTotal: 3000 }, rows: [receipt] };
+    s.routes['GET /pos/receipts/r7'] = { ...receipt, ticket: { ...receipt, version: 3, orderType: 'TAKEAWAY', taxTotal: 0, paidTotal: 3000, hasSale: true, lines: [{ ...line, id: 'l1' }, { ...line, id: 'l2' }], payments: [] },
+      events: [], priceChanges: [], can: { reprint: false, reopen: false },
+      removedLines: [{ id: 'l3', name: 'Simit', quantity: 1, total: 500, removedAt: '2026-12-13T09:08:00.000Z', removedByName: 'Görevli Üç', addedByName: 'Görevli Bir' }],
+      entries: [{ lineId: 'l1', byName: 'Görevli Bir', at: '2026-12-13T09:01:00.000Z', round: 1, deviceTime: false }, { lineId: 'l2', byName: 'Görevli İki', at: '2026-12-13T09:06:00.000Z', round: 2, deviceTime: true },
+        { lineId: 'l3', byName: 'Görevli Bir', at: '2026-12-13T09:02:00.000Z', round: 1, deviceTime: false }] };
+    const api = renderPos(s.routes);
+    await userEvent.click(await screen.findByRole('button', { name: /Son satışlar/ }));
+    const recent = await screen.findByRole('dialog', { name: 'Son satışlar' });
+    await userEvent.click(within(recent).getByRole('button', { name: 'Geçmişte ara' }));
+    const dlg = await screen.findByRole('dialog', { name: 'Önceki adisyonlar' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Son satışlar' })).not.toBeInTheDocument());
+    const last = () => api.find('GET', '/pos/receipts').at(-1)!.query;
+    // Aranan satış eski olabilir: geçmiş yalnız bugünle açılmaz.
+    await waitFor(() => expect(Date.parse(last().get('to')!) - Date.parse(last().get('from')!)).toBe(29 * 86_400_000));
+
+    fireEvent.change(within(dlg).getByLabelText('Tutar'), { target: { value: '250,00' } });
+    await waitFor(() => expect([last().get('amountMin'), last().get('amountMax')]).toEqual(['25000', '25000']));
+    fireEvent.change(within(dlg).getByLabelText('Üst tutar'), { target: { value: '300' } });
+    await waitFor(() => expect([last().get('amountMin'), last().get('amountMax')]).toEqual(['25000', '30000']));
+    for (const name of ['Bölünmüş', 'Birleştirilmiş', 'Servis ücretli', 'İndirimli', 'İadeli']) {
+      await userEvent.click(within(dlg).getByRole('button', { name }));
+      expect(within(dlg).getByRole('button', { name })).toHaveAttribute('aria-pressed', 'true');
+    }
+    await waitFor(() => expect(['split', 'merged', 'service', 'discount', 'refunded'].map(x => last().get(x))).toEqual(Array(5).fill('yes')));
+    await userEvent.click(within(dlg).getByRole('button', { name: 'İadeli' }));
+    await waitFor(() => expect(last().get('refunded')).toBeNull());
+    fireEvent.change(within(dlg).getByLabelText('Tutar'), { target: { value: '2x' } });
+    expect(within(dlg).getByLabelText('Tutar')).toBeInvalid();
+    await userEvent.click(within(dlg).getByRole('button', { name: 'Temizle' }));
+    await waitFor(() => expect(last().get('split')).toBeNull());
+    expect(within(dlg).getByLabelText('Tutar')).toHaveValue('');
+
+    await userEvent.click(await within(dlg).findByRole('button', { name: 'Adisyon #7 ayrıntısı' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Adisyon #7' });
+    const lines = within(await within(drawer).findByRole('list', { name: 'Kalemler' })).getAllByRole('listitem');
+    expect(lines[0]).toHaveTextContent(/Görevli Bir · 13.12 12:01 · 1\. sipariş/);
+    expect(lines[0]).not.toHaveTextContent('cihaz saati');
+    expect(lines[1]).toHaveTextContent(/Görevli İki · 13.12 12:06 \(cihaz saati\) · 2\. sipariş/);
+    expect(within(drawer).getByRole('region', { name: 'Çıkarılan kalemler' })).toHaveTextContent(/Görevli Bir · 13.12 12:02 · 1\. sipariş/);
+  });
+
   it('adresle açılır (yenilemede süzgeç korunur)', async () => {
     window.history.replaceState(null, '', '/satis?ekran=onceki&bas=2026-12-01&bit=2026-12-05&yontem=' + PM_MEAL + '&sayfa=2');
     const s = server();

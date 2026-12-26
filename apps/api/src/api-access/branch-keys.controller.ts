@@ -11,11 +11,13 @@ import { AccessService } from '../access/access.service';
 import { audit } from '../audit/audit';
 import { CurrentAccess, Public, RequirePermission } from '../common/decorators';
 import { RATE_LIMITER, RateLimit, type RateLimiter } from '../common/rate-limit';
+import { openItems } from '../pos/open-items';
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { coveredBranch, type FinBranch } from '../finance/finance-common';
 import { branchBlocks } from '../modules/branch-policy';
 import { moduleDisabled } from '../modules/errors';
-import { mobileSummary } from '../pos/mobile-report';
+import { mobileSummary, summaryCurrencies } from '../pos/mobile-report';
+import { currencyCode } from '../sales/currency';
 import { hashApiKey } from '../sales/sources.service';
 
 const scopes = ['sales:read', 'products:read'] as const;
@@ -150,8 +152,13 @@ export class ExternalReadController {
   summary(@Headers('authorization') auth: string | undefined, @Query() query: Record<string, unknown>) {
     if (Object.keys(query).length) throw new BadRequestException('Günlük özet parametre kabul etmez.');
     return this.read(auth, 'sales:read', async (tx, site, accountId) => {
-      const { localFrom, localTo, revenue, receipts } = await mobileSummary(tx, accountId, site, new Date());
-      return { localFrom, localTo, revenue, receipts };
+      const now = new Date();
+      const { localFrom, localTo, revenue, receipts } = await mobileSummary(tx, accountId, site, now);
+      // Birim satışın saklanan kodudur; satış yoksa işletme ayarı kalır. Gün içinde
+      // değişmişse farklı birimler toplanmaz.
+      const currencies = [...new Set((await summaryCurrencies(tx, accountId, site, now)).map(currencyCode))].sort();
+      if (currencies.length > 1) return { localFrom, localTo, currency: null, currencies, revenue: null, receipts };
+      return { localFrom, localTo, revenue, receipts, ...(currencies.length ? { currency: currencies[0] } : {}) };
     });
   }
 
@@ -160,13 +167,12 @@ export class ExternalReadController {
   products(@Headers('authorization') auth: string | undefined, @Query() q: ProductsQuery) {
     return this.read(auth, 'products:read', async (tx, site, accountId) => {
       const limit = q.limit ?? 50;
-      const rows = await tx.posMenuItem.findMany({
-        where: { accountId, businessId: site.businessId, active: true, archivedAt: null,
-          prices: { none: { branchId: site.id, available: false } }, ...(q.after ? { id: { gt: q.after } } : {}) },
+      const rows = await openItems((after, take) => tx.posMenuItem.findMany({
+        where: { accountId, businessId: site.businessId, active: true, archivedAt: null, ...(after ? { id: { gt: after } } : {}) },
         select: { id: true, name: true, openPrice: true, price: true, menuCategory: { select: { name: true } },
-          prices: { where: { branchId: site.id }, select: { price: true }, take: 1 } },
-        orderBy: { id: 'asc' }, take: limit + 1,
-      });
+          prices: { where: { branchId: site.id }, select: { price: true, available: true }, take: 1 } },
+        orderBy: { id: 'asc' }, take,
+      }), q.after, limit + 1);
       const items = rows.slice(0, limit).map(row => ({
         id: row.id, name: row.name, category: row.menuCategory?.name ?? null,
         price: row.openPrice ? null : row.prices[0]?.price ?? row.price,

@@ -1,4 +1,4 @@
-import type { PriceRules } from './automaticPricing';
+import { dropsLimited, type PriceRules } from './automaticPricing';
 /**
  * Adisyonun iyimser görünümü: sunucu yanıtı gelene kadar bekleyen komutlar
  * ekranda uygulanmış gösterilir. Sunucu yanıtı her zaman esastır; bu yalnızca
@@ -113,7 +113,7 @@ function optionChildren(gs: readonly SaleOptionGroup[], sel: OptionSelection, qt
         priceDelta: o.priceDelta,
         quantity: uq * qty,
         unitQuantity: uq,
-        total: unitPrice * uq * qty,
+        total: lineTotal(unitPrice, uq * qty),
         children: [],
       });
     }
@@ -162,8 +162,21 @@ function configuredLine(item: SaleItem, picks: { options?: OptionPick[]; compone
 }
 
 /** Alt satırların adedi üst satırın adediyle değişir. */
+const childrenTotal = (children: readonly TicketChildLine[] | undefined): number => (children ?? []).reduce((sum, c) => sum + c.total + childrenTotal(c.children), 0);
+
+/** Kalemin yeni adetle tutarları: alt satırlar sunucudaki gibi ayrı ayrı yuvarlanır. */
+function scaledLine(l: ViewLine, quantity: number): ViewLine {
+  const tree = l.total + childrenTotal(l.children) === shownTotal(l);
+  const total = lineTotal(l.unitPrice, quantity);
+  const children = scaleChildren(l.children ?? [], quantity);
+  return { ...l, quantity, total, displayTotal: tree ? total + childrenTotal(children) : lineTotal(shownUnitPrice(l), quantity), netTotal: scaledNet(l, quantity), children };
+}
+
+const configuredTotal = (item: SaleItem, p: { unitPrice: number; unit: number; children: TicketChildLine[] }, qty: number) =>
+  item.kind === 'SET' ? lineTotal(p.unit, qty) : lineTotal(p.unitPrice, qty) + childrenTotal(p.children);
+
 function scaleChildren(children: readonly TicketChildLine[], qty: number): TicketChildLine[] {
-  return children.map((c) => ({ ...c, quantity: c.unitQuantity * qty, total: c.unitPrice * c.unitQuantity * qty, children: scaleChildren(c.children, qty) }));
+  return children.map((c) => ({ ...c, quantity: c.unitQuantity * qty, total: lineTotal(c.unitPrice, c.unitQuantity * qty), children: scaleChildren(c.children, qty) }));
 }
 
 function sameChoices(a: TicketChildLine[], b: TicketChildLine[]): boolean {
@@ -186,8 +199,7 @@ function appendItem(lines: ViewLine[], item: SaleItem, next: ViewLine, opId: str
   if (same < 0) { lines.push(next); return; }
   const row = lines[same];
   const quantity = row.quantity + next.quantity;
-  lines[same] = { ...row, quantity, total: lineTotal(row.unitPrice, quantity), displayTotal: lineTotal(pricingUnit(row), quantity),
-    children: scaleChildren(row.children ?? [], quantity), ...(next.queued ? { queued: true } : {}),
+  lines[same] = { ...scaledLine(row, quantity), ...(next.queued ? { queued: true } : {}),
     mergedAdds: [...(row.mergedAdds ?? []), { opId, quantity: next.quantity }] };
 }
 
@@ -293,9 +305,9 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
         if (item && (cmd.options || cmd.components)) {
           missing.delete(l.id);
           const p = configuredLine(item, cmd, groups, quantity);
-          return { ...l, ...note, ...mark, name: p.name, unitPrice: p.unitPrice, quantity, total: lineTotal(p.unitPrice, quantity), children: p.children, displayUnitPrice: p.unit, displayTotal: lineTotal(p.unit, quantity), netTotal: undefined };
+          return { ...l, ...note, ...mark, name: p.name, unitPrice: p.unitPrice, quantity, total: lineTotal(p.unitPrice, quantity), children: p.children, displayUnitPrice: p.unit, displayTotal: configuredTotal(item, p, quantity), netTotal: undefined };
         }
-        return { ...l, ...note, ...mark, quantity, total: lineTotal(l.unitPrice, quantity), displayTotal: lineTotal(pricingUnit(l), quantity), netTotal: scaledNet(l, quantity), children: scaleChildren(l.children ?? [], quantity) };
+        return { ...scaledLine(l, quantity), ...note, ...mark };
       });
       touched = true;
     } else if (cmd.type === 'SET_NOTE') {
@@ -307,7 +319,7 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
           ? lines.filter((l) => l.id !== cmd.lineId)
           : lines.map((l) =>
               l.id === cmd.lineId
-                ? { ...l, quantity: cmd.quantity, total: lineTotal(l.unitPrice, cmd.quantity), displayTotal: lineTotal(pricingUnit(l), cmd.quantity), netTotal: scaledNet(l, cmd.quantity), children: scaleChildren(l.children ?? [], cmd.quantity), ...(queued ? { queued: true } : {}) }
+                ? { ...scaledLine(l, cmd.quantity), ...(queued ? { queued: true } : {}) }
                 : l,
             );
       touched = true;
@@ -325,9 +337,10 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
     const unpriced: TicketView = { ...base, lines, total: 0, remaining: 0, localPriceIssue: 'INCOMPLETE' };
     return pays.length ? applyQueuedPayments(unpriced, pays) : unpriced;
   }
-  if (!touched && !pays.length) return base;
+  const drop = dropsLimited(base, pricing);
+  if (!drop && !touched && !pays.length) return base;
   // Not değişikliği sunucunun net tutarını ve dağıtımını aynen korur.
-  const totals = touched && pending.some(p => changesPrice(p.cmd)) ? reprice(lines, base, items, pricing, paidAt) : null;
+  const totals = drop || touched && pending.some(p => changesPrice(p.cmd)) ? reprice(lines, base, items, pricing, paidAt) : null;
   // Sunucunun `remaining`'i eski toplamdandır: kuyruktaki ürünlerle kalan yeniden hesaplanır (ödeme tutarı bundan).
   const next: TicketView = totals ? { ...base, ...totals, ...(typeof base.remaining === 'number' ? { remaining: Math.max(0, totals.total - (base.paidTotal ?? 0) - (base.pendingTotal ?? 0)) } : {}) } : touched ? { ...base, lines } : base;
   const view = adjusted.size ? { ...next, hubAdjustedAdds: [...adjusted] } : next;
@@ -409,7 +422,7 @@ function pendingLine(
     localAdd: true,
     children: p.children,
     displayUnitPrice: p.unit,
-    displayTotal: lineTotal(p.unit, qty),
+    displayTotal: configuredTotal(item, p, qty),
     ...mark,
   };
 }

@@ -1,0 +1,18 @@
+.gece{background:var(--koyu);color:#fff;padding-block:clamp(28px,3vw,56px) clamp(36px,4.4vw,72px)}
+.gece .ikili{align-items:end;margin-bottom:clamp(32px,4vw,64px)}
+.gece .lead,.gece .bag{color:#fff!important}
+.gece :focus-visible{outline-color:#fff}
+.gece .ekran{border:0}
+.hafta{table-layout:fixed}
+.hafta thead td,.hafta tbody th{width:22%}
+.hafta thead td{border:0;padding:0}
+.hafta thead th{padding:0 0 10px;font-variant-numeric:tabular-nums}
+.hafta tbody td{padding:0;border-left:1px solid var(--zemin);height:64px}
+.hafta tbody th{vertical-align:middle}
+.hafta .var{background:var(--safran);color:var(--koyu)}
+.hafta i{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.fiyat .ikili{align-items:center}
+.fiyat img{border-radius:8px}
+@media(max-width:899px){.gece .lead{margin-top:16px}.pay.ikili .metin{margin-top:16px}.fiyat img{margin-top:32px}}
+@media(max-width:699px){.hafta thead td,.hafta tbody th{width:29%}.hafta tbody th{padding-right:4px;font-size:15.5px}.hafta tbody td{height:52px}.hafta thead th{font-size:14px}}
+@media(max-width:899px){.tasli .ikili .metin{margin-top:16px}}

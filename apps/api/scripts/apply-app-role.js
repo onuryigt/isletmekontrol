@@ -45,7 +45,7 @@ async function applyAppRole(databaseUrl, role) {
       `REVOKE DELETE, TRUNCATE, UPDATE ON TABLE "franchise_module_requests" FROM ${r}`,
       `GRANT UPDATE (status,decision_note,decided_by,decided_at) ON TABLE "franchise_module_requests" TO ${r}`,
       `REVOKE DELETE, TRUNCATE, UPDATE ON TABLE "franchise_module_rules" FROM ${r}`,
-      `GRANT UPDATE (payer, approval_required, allowed, revision, updated_at) ON TABLE "franchise_module_rules" TO ${r}`,
+      `GRANT UPDATE (payer, approval_required, allowed, mandatory, revision, updated_at) ON TABLE "franchise_module_rules" TO ${r}`,
       `REVOKE ALL ON TABLE "_prisma_migrations" FROM ${r}`,
       `GRANT EXECUTE ON FUNCTION app_current_account_id(), app_current_user_id() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION billing_due_account_ids(timestamp, timestamp) TO ${r}`,
@@ -56,6 +56,10 @@ async function applyAppRole(databaseUrl, role) {
       `GRANT EXECUTE ON FUNCTION pos_fiscal_cloud_key_resolve(text) TO ${r}`,
       // 52. aşama: kasa anahtarı ret kaydı, veri API'si anahtarı ve kayıt temizliği.
       `GRANT EXECUTE ON FUNCTION sales_api_key_lookup(text), api_key_resolve(text), api_logs_prune(timestamp) TO ${r}`,
+      // Dış olay bildirimi: sırası gelen alıcılar ve 30 günlük kayıt temizliği.
+      `GRANT EXECUTE ON FUNCTION webhook_due_endpoints(timestamp, integer), webhook_deliveries_prune(timestamp), api_write_requests_prune(timestamp) TO ${r}`,
+      // Menü değişikliği bildirimi ve zamanı gelen fiyatların uygulanması.
+      `GRANT EXECUTE ON FUNCTION pos_menu_changes_due(timestamp, timestamp, integer), pos_due_price_businesses(timestamp, integer) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION kiosk_pairing_resolve(text), kiosk_device_resolve(text) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION sales_target_alert_account_ids() TO ${r}`,
       // u-rapor-isletme: aylık ciro bütçesi sapma kontrolü.
@@ -69,9 +73,11 @@ async function applyAppRole(databaseUrl, role) {
       `GRANT EXECUTE ON FUNCTION pos_fiscal_due_accounts() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION notification_outbox_due_account_ids(timestamp) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION assistant_brief_due_account_ids(timestamp) TO ${r}`,
+      `GRANT EXECUTE ON FUNCTION assistant_monthly_due_account_ids(timestamp) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION billing_job_account_ids(timestamp) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION shift_request_open_account_ids() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION task_recurrence_account_ids() TO ${r}`,
+      `GRANT EXECUTE ON FUNCTION fixed_shift_account_ids() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION ack_document_account_ids() TO ${r}`,
       // Belge okundu onayı kayıtları (45. aşama) yalnızca eklenir ve okunur.
       `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "ack_document_confirmations" FROM ${r}`,
@@ -98,6 +104,8 @@ async function applyAppRole(databaseUrl, role) {
       `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "report_shortcuts", "branch_royalty_rates" TO ${r}`,
       // rapor3: rapor dosyaları kuyruğu ve abonelik zamanlayıcısı; teslim kaydı yalnızca eklenir ve okunur.
       `GRANT EXECUTE ON FUNCTION report_job_account_ids(timestamp) TO ${r}`,
+      // Arka planda hazırlanan asistan yanıtları: zamanlayıcı yalnız hesap kimliklerini görür.
+      `GRANT EXECUTE ON FUNCTION ai_run_account_ids() TO ${r}`,
       // Merkez ofis: dönem sonu taslakları için yalnız ücret kalemi olan hesaplar görülür.
       `GRANT EXECUTE ON FUNCTION franchise_fee_account_ids() TO ${r}`,
       `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "report_deliveries" FROM ${r}`,
@@ -152,6 +160,14 @@ async function applyAppRole(databaseUrl, role) {
       `GRANT EXECUTE ON FUNCTION pos_tax_change_due_accounts(date) TO ${r}`,
       // Menü: tükendi işaretinin kendiliğinden açılması; zamanlayıcı yalnız açılma zamanı gelmiş hesapları görür.
       `GRANT EXECUTE ON FUNCTION pos_stock_out_reopen_account_ids() TO ${r}`,
+      // Açık kalan kasa uyarısı: yalnız hesap kimlikleri.
+      `GRANT EXECUTE ON FUNCTION pos_open_till_account_ids() TO ${r}`,
+      // İş günü bitince açık kalan adisyon bildirimi: yalnız hesap kimlikleri.
+      `GRANT EXECUTE ON FUNCTION pos_open_ticket_account_ids(timestamp) TO ${r}`,
+      // Kasada biriken nakit uyarısı: yalnız hesap kimlikleri.
+      `GRANT EXECUTE ON FUNCTION pos_till_cash_account_ids() TO ${r}`,
+      // Eski sürümün kapattığı iş günlerinin satırını tamamlar (docs/pos-8.md "Kasa ve gün").
+      `GRANT EXECUTE ON FUNCTION pos_drawer_days_backfill() TO ${r}`,
       // k4-sadakat: doğum günü kutlaması zamanlayıcısı yalnız kutlaması açık programı olan hesapları görür.
       `GRANT EXECUTE ON FUNCTION loyalty_birthday_due_accounts() TO ${r}`,
     ];

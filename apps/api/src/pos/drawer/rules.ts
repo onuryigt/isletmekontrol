@@ -7,6 +7,11 @@ export function conflict(code: string, message: string, details: Record<string, 
   throw new ConflictException({ statusCode: 409, code, message, ...details });
 }
 
+/** Ekranın gördüğü kasa bu arada kapanıp yenisi açıldıysa işlem yeni kasaya yazılmaz. */
+export function sameSession(open: { id: string }, seen?: string) {
+  if (seen && seen.toLowerCase() !== open.id) conflict('POS_DRAWER_SESSION_CHANGED', tmsg('Kasa bu arada kapanıp yeniden açıldı. Bu işlem kaydedilmedi. Kasa ekranını yenileyip yeniden girin.'));
+}
+
 const shownDay = (day: string) => day.split('-').reverse().join('.');
 
 /**
@@ -24,11 +29,14 @@ export const dayClosed = (day?: string) => day ? {
   message: tmsg('{tarih} iş günü kapandı. Yeni satış, tahsilat ve iade sonraki iş gününde yapılır.', { tarih: shownDay(day) }),
 } : { code: 'DAY_CLOSED', message: tmsg('Bu iş günü kapandı.') };
 
+const tillClosed = { code: 'TILL_CLOSED', message: tmsg('Bu ödemenin kasası sayılıp kapandı. Ödemeyi silmek yerine iade yapın.') };
+
 /** `pos_check_drawer` tetikleyicisinin hatası; başka hataysa null. Yanıt ve çevrimdışı kuyruk aynı alanları döner. */
 export function tillRefusal(e: unknown) {
   if (!(e instanceof Error) || !e.name.startsWith('PrismaClient')) return null;
-  const found = /POS8_(DRAWER_REQUIRED|DAY_CLOSED)(?::(?:NOT_OPENED|EXPIRED))?(?::(\d{4}-\d\d-\d\d))?/.exec(e.message);
+  const found = /POS8_(DRAWER_REQUIRED|DAY_CLOSED|TILL_CLOSED)(?::(?:NOT_OPENED|EXPIRED))?(?::(\d{4}-\d\d-\d\d))?/.exec(e.message);
   if (!found) return null;
+  if (found[1] === 'TILL_CLOSED') return tillClosed;
   return found[1] === 'DAY_CLOSED' ? dayClosed(found[2]) : tillRequired(found[2]);
 }
 
@@ -59,15 +67,40 @@ export interface Tender {
 
 export const sum = <T>(rows: T[], value: (row: T) => number) => rows.reduce((a, r) => a + value(r), 0);
 
+/** Ara sayımda kasiyerin elindeki fiş ya da parayla sayabileceği türler. Cari, puan ve ödenmez sayılmaz. */
+export const COUNT_KINDS = ['CASH', 'CARD', 'MOBILE', 'MEAL_CARD', 'ONLINE', 'OTHER'] as const;
+export type CountKind = typeof COUNT_KINDS[number];
+
+export interface KindMoney { payments: Tender[]; refunds: { kind: string; amount: number; status: string }[]; collections: { method: string | null; amount: number }[] }
+/** Bir ödeme türünde alınan net para: bahşiş ve cari tahsilat dahil, başarılı iade düşülmüş. Nakit bahşiş girmez. */
+export const kindTotal = (kind: string, { payments, refunds, collections }: KindMoney) => money(sum(payments.filter(p => p.kind === kind), p =>
+  kind === 'CASH' ? (p.tendered ?? p.amount + p.tip) - p.change - p.tip : p.amount + p.tip)
+  + sum(collections, c => c.method === kind ? c.amount : 0)
+  - sum(refunds, r => r.kind === kind && r.status === 'SUCCESS' ? r.amount : 0));
+
+export interface KindCount { kind: CountKind; expected: number; counted: number | null; diff: number | null }
+/**
+ * Ara sayımın tür satırları. Nakit her zaman ilk satırdır. Beklenen parası olup sayılmayan tür
+ * `counted: null` ile saklanır: eksik sayım farksız sayım gibi görünmez. Fark sınırlanmaz: sınırı
+ * aşınca dönen hata, beklenen tutarı bilmemesi gereken kasiyere onu deneyerek buldururdu.
+ */
+export function kindCounts(cash: { expected: number; counted: number }, counted: { kind: CountKind; amount: number }[], rows: KindMoney): { counts: KindCount[]; totalDiff: number } {
+  const counts = COUNT_KINDS.flatMap((kind): KindCount[] => {
+    if (kind === 'CASH') return [{ kind, ...cash, diff: cash.counted - cash.expected }];
+    const expected = kindTotal(kind, rows);
+    const line = counted.find(c => c.kind === kind);
+    if (line) return [{ kind, expected, counted: line.amount, diff: line.amount - expected }];
+    return expected ? [{ kind, expected, counted: null, diff: null }] : [];
+  });
+  return { counts, totalDiff: sum(counts, c => c.diff ?? 0) };
+}
+
 // Nakit bahşiş doğrudan personele gider. Kart ve mobil bahşişi çekmeceden ödenir.
 export function expected(opening: number, movements: { kind: string; amount: number }[], expenses: number,
   payments: Tender[], refunds: { kind: string; amount: number; status: string }[], collections: { method: string | null; amount: number }[]) {
   const flow = sum(movements, r => r.kind === 'IN' ? r.amount : ['OUT', 'DROP'].includes(r.kind) ? -r.amount : 0);
   const cashPayout = sum(payments, p => p.kind === 'CASH' ? 0 : p.tip);
-  const byKind = (kind: string) => money(sum(payments.filter(p => p.kind === kind), p =>
-    kind === 'CASH' ? (p.tendered ?? p.amount + p.tip) - p.change - p.tip : p.amount + p.tip)
-    + sum(collections, c => c.method === kind ? c.amount : 0)
-    - sum(refunds, r => r.kind === kind && r.status === 'SUCCESS' ? r.amount : 0));
+  const byKind = (kind: string) => kindTotal(kind, { payments, refunds, collections });
   return {
     cash: money(opening + flow - expenses - cashPayout + byKind('CASH')), card: byKind('CARD'), mobile: byKind('MOBILE'),
     cashPayout, expenses, flow, collections: sum(collections, c => c.amount),
@@ -76,10 +109,15 @@ export function expected(opening: number, movements: { kind: string; amount: num
   };
 }
 
-export function declaration(input: DayEnd, system: ReturnType<typeof expected>) {
+/** Sayılan nakit: ya toplam ya da küpür adetleri verilir. Gün sonu ve ara sayım aynı kuralı kullanır. */
+export function countedCash(input: Pick<DayEnd, 'cash' | 'denominations'>) {
   const denominations = normalizeDenominations(input.denominations);
   if (!denominations || (input.cash == null) === (input.denominations == null)) throw new BadRequestException('Nakit toplamını veya küpür adetlerini girin.');
-  const cash = money(input.cash ?? denominationTotal(denominations));
+  return { cash: money(input.cash ?? denominationTotal(denominations)), denominations };
+}
+
+export function declaration(input: DayEnd, system: ReturnType<typeof expected>) {
+  const { cash, denominations } = countedCash(input);
   if (input.carryOver > cash) throw new BadRequestException('Bırakılan tutar sayımı aşamaz.');
   const banks = input.banks.map(b => ({ name: b.name.trim(), amount: b.amount }));
   if (banks.some(b => !b.name) || new Set(banks.map(b => b.name.toLocaleLowerCase('tr'))).size !== banks.length)

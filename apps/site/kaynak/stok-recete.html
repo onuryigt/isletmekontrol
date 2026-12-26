@@ -1,0 +1,91 @@
+---
+baslik: Stok ve reçete: malzeme satışla düşer | Roof POS
+aciklama: Reçeteyi bir kez girin, satılan her porsiyonun malzemesi depodan düşsün. Porsiyon maliyeti, azalan malzeme, telefonla sayım, fire ve son kullanma tarihi.
+---
+<section class="acilis">
+  <div class="kap">
+    <h1>Satılan ürünün malzemesi stoktan düşer</h1>
+    <div class="soz">
+      <p>Köftenin içinde ne olduğunu bir kez yazarsınız. Akşam dolapta ne kadar kıyma kalması gerektiğini ve bir porsiyonun size kaça geldiğini görürsünüz.</p>
+      <p class="eylem">{{kayit}}<a class="bag" href="yemek-maliyeti.html">Bir ürünün maliyetini hesaplayın</a></p>
+    </div>
+  </div>
+  <div class="kap acilis-ekran">{{ekran recete-genis | Izgara köfte reçetesinde dana kıyma, domates, marul ve diğer malzemelerin miktarı | 91vw}}</div>
+</section>
+
+<section class="kap pay" aria-labelledby="recete">
+  <div class="ikili">
+    <h2 id="recete">Bir porsiyon ızgara köfte ₺119,70</h2>
+    <p>Malzemeyi ve gramajı girersiniz, tutar son alış fiyatınızdan hesaplanır. Kıyma zamlandığında yeni faturayla birlikte porsiyon maliyeti de değişir.</p>
+  </div>
+</section>
+
+<section class="kap pay karsi" aria-labelledby="dusum">
+  <table class="tablo">
+    <caption>27 porsiyon ızgara köfte satılan bir gün, örnek</caption>
+    <thead><tr><th scope="col">Malzeme</th><th scope="col">Porsiyonda</th><th scope="col" class="say">Depodan düşen</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Dana kıyma</th><td>200 g</td><td class="say">5,4 kg</td></tr>
+      <tr><th scope="row">Domates</th><td>100 g</td><td class="say">2,7 kg</td></tr>
+      <tr><th scope="row">Marul</th><td>50 g</td><td class="say">1,35 kg</td></tr>
+      <tr><th scope="row">Limon</th><td>30 g</td><td class="say">810 g</td></tr>
+      <tr><th scope="row">Un</th><td>20 g</td><td class="say">540 g</td></tr>
+      <tr><th scope="row">Tereyağı</th><td>10 g</td><td class="say">270 g</td></tr>
+      <tr><th scope="row">Yumurta</th><td>0,25 adet</td><td class="say">6,75 adet</td></tr>
+    </tbody>
+  </table>
+  <div class="metin">
+    <h2 id="dusum">Akşam depoda ne kaldığını bilirsiniz</h2>
+    <p>Fiş kapanınca reçetedeki miktarlar satış deposundan çıkar. Fiş iptal edilirse geri yazılır.</p>
+    <p>Bu düşümü siz açarsınız. Açtığınız günden önceki satışlar etkilenmez. İsterseniz geçmiş günleri de önce önizleyip sonra düşürürsünüz.</p>
+    <p>Reçetesi olmayan ürünler ayrı bir listede durur, hangisinin eksik kaldığını oradan tamamlarsınız.</p>
+  </div>
+</section>
+
+<section class="yanyana kap" aria-labelledby="azalan">
+  <div class="yazi">
+    <h2 id="azalan">Yulaf sütü cumartesi sabahı bitmesin</h2>
+    <p>Her malzemeye elde tutmak istediğiniz en az miktarı yazarsınız. Yulaf sütü 6 litrenin altına inince bildirim gelir ve malzeme kritik seviyedekiler arasında görünür.</p>
+    <p>Birden çok şubeniz varsa bu sınır her şubede ayrı olabilir.</p>
+    <p><a class="bag" href="satin-alma-fatura.html">Siparişe nasıl dönüşür</a></p>
+  </div>
+  {{ekran stok | Kritik seviyedeki ürünler: karton bardak, espresso çekirdeği, portakal ve yulaf sütü | (max-width:899px) 100vw, 53vw}}
+</section>
+
+<section class="tasli" aria-labelledby="sayim"><div class="kap g57">
+  <div class="giris">
+    <h2 id="sayim">Sayım için depoya telefonla girersiniz</h2>
+    <p>Sayım bitene kadar stok değişmez. Fark, siz onaylayınca yazılır ve kimin saydığı kayıtta kalır.</p>
+  </div>
+  <ol class="akis satirsiz">
+    <li><h3>Sayım kartını açın</h3><p>Depoyu seçin. Yalnız içecekleri ya da yalnız etleri de saydırabilirsiniz.</p></li>
+    <li><h3>Ürünü okutun, miktarı yazın</h3><p>Barkodu okuyucuyla ya da destekleyen telefonlarda kamerayla okutursunuz, barkodu olmayanı listeden seçersiniz. Kör sayımda personel beklenen miktarı görmez.</p></li>
+    <li><h3>Farkı inceleyin</h3><p>Eksik çıkan 1,2 kilo kıymanın karşılığını son alış fiyatıyla görürsünüz. İsterseniz belirlediğiniz tutarı aşan farkları ikinci kez saydırırsınız.</p></li>
+    <li><h3>Onaylayın</h3><p>Stok sayılan miktara eşitlenir.</p></li>
+  </ol>
+</div></section>
+
+<section class="kap pay" aria-labelledby="mutfakta">
+  <h2 id="mutfakta">Mutfakta ve depoda olanlar</h2>
+  <dl class="durumlar sahne">
+    <div><dt>Bir tepsi baklava yere düştü</dt><dd>Fire olarak girer, “kırılma ya da dökülme” sebebini seçersiniz. Bozulma, hatalı üretim ve müşteri iadesi ayrı sebeplerdir. Kendi sebebinizi de ekleyebilirsiniz.</dd></div>
+    <div><dt>İki koli yoğurdun tarihi farklı</dt><dd>Mal girerken parti ve son kullanma tarihini yazarsınız. Tarihi en yakın olan önce düşer.</dd></div>
+    <div><dt>Sosu sabah toplu yapıyorsunuz</dt><dd>Domates sosunun kendi reçetesi olur. Üretimi kaydedince domates ve yağ düşer, hazır sos stoğa girer.</dd></div>
+    <div><dt>Merkezden şubeye mal gidiyor</dt><dd>Gönderilen ve teslim alınan miktar ayrı yazılır. Yolda eksilen ya da hasarlı gelen satır satır belli olur.</dd></div>
+  </dl>
+</section>
+
+<section class="sorular kap ikili" aria-labelledby="soru">
+  <h2 id="soru">Stok tutmaya başlamadan önce</h2>
+  <div>
+    <details><summary>Bütün menünün reçetesini girmem şart mı?</summary><p>Hayır. En çok satan on ürünle başlayabilirsiniz. Reçetesi olmayan ürün normal satılır, yalnız stoktan düşmez.</p></details>
+    <details><summary>Maliyet hangi fiyatla hesaplanıyor?</summary><p>Reçetede son alış fiyatıyla. Satış raporundaki kâr için isterseniz ağırlıklı ortalamayı seçersiniz. O zaman farklı fiyatlardan aldığınız malzemenin ortalaması kullanılır.</p></details>
+    <details><summary>Ekstra peynir istenince ne oluyor?</summary><p>Seçeneğe de miktar bağlayabilirsiniz. Ekstra peynir seçildiğinde o gramaj da depodan çıkar.</p></details>
+    <details><summary>Stok bitince satış durur mu?</summary><p>Satış durmaz. Ürünü satışa kapatmak için kasada <a href="menu-ve-kampanya.html">tükendi</a> olarak işaretlersiniz.</p></details>
+  </div>
+</section>
+
+<section class="fiyat" aria-labelledby="ucret"><div class="kap ikili">
+  <div><h2 id="ucret"><!--fiyatli-->Stok modülü ayda <span data-f="stock">₺360</span></h2><p>Şube başına, KDV hariç, temel pakete eklenir.<!--fiyatsiz-->Stok ayrı bir modüldür</h2><p>Temel pakete eklenir, fiyatı için {{yaz bize yazın}}.<!--/fiyat--> 14 günlük denemede açık gelir.</p></div>
+  <div><p class="lead dar">Reçete, sayım, fire, depolar arası sevk, üretim ve satın alma bu modülün içinde. Alış faturalarını da tutmak isterseniz Gider ve kasa modülü gerekir.</p><p class="eylem">{{kayit}}<a class="bag" href="fiyatlar.html"<!--fiyatli-->>Bütün fiyatlar</a><!--fiyatsiz-->>Bütün modüller</a><!--/fiyat--></p></div>
+</div></section>

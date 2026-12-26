@@ -18,18 +18,22 @@ import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { BARCODE_ORDER } from '../db/barcodes';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { CsvColumn } from '../reports/csv';
 import { convertQuantity, Dec, dec, num, roundQty, UnitMismatchError, ZERO } from './stock';
 import { seesCost } from './cost-access';
 import { countDiff } from './stock-calc';
 import { actorName, coveredBranch, coveredWarehouse, dbDay, documentDay, iso, requireAny, resolveRange, stockReportDay, StockBranch, todayIn, unitMap, unitsFor, visibleBranches } from './stock-common';
+import { loadGroups, withDescendants } from './stock-category-tree';
 import { StockLedger } from './stock-ledger';
+import { productListIds } from './stock-product-lists.service';
 import { lockProducts } from './stock-locks';
 import { ExportFile, exportFile } from './stock-products.service';
 import { CountApproveDto, CountApproveLinesDto, CountCheckQueryDto, CountEntriesDto, CountQueryDto, CountRecountDto, CreateCountsDto, ReasonDto } from './stock2.dto';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
+import { escapeLike } from '../db/tr-search';
 
 /** Satır ikinci sayım ister mi: fark tutarı (mutlak, kuruş) eşiğe ulaşıyor ve henüz ikinci kez sayılmamış. */
 export function needsRecount(diffAmount: number | null, threshold: number | null, recountedAt: Date | null): boolean {
@@ -44,7 +48,7 @@ const tl = (kurus: number | null) => (kurus === null ? '' : kurus / 100);
 const COUNT_INCLUDE = {
   warehouse: { select: { name: true } },
   lines: {
-    include: { product: { select: { name: true, code: true, unitId: true, categoryId: true, archivedAt: true, category: { select: { name: true, sortOrder: true } }, barcodes: { select: { barcode: true } } } } },
+    include: { product: { select: { name: true, code: true, unitId: true, categoryId: true, archivedAt: true, category: { select: { name: true, sortOrder: true } }, barcodes: { select: { barcode: true }, orderBy: BARCODE_ORDER } } } },
   },
 } satisfies Prisma.StockCountInclude;
 type CountRow = Prisma.StockCountGetPayload<{ include: typeof COUNT_INCLUDE }>;
@@ -152,6 +156,7 @@ export class StockCountsService {
 
   create(access: Access, dto: CreateCountsDto) {
     requireAny(access, ['STOCK_COUNT']);
+    if (dto.productListId && (dto.productIds || dto.categoryIds?.length)) throw new BadRequestException('Hazır liste, kategori ya da ürün seçimiyle birlikte kullanılamaz.');
     return this.db.run(access, async (tx) => {
       const name = await actorName(tx, access);
       const created: string[] = [];
@@ -170,8 +175,12 @@ export class StockCountsService {
           const cats = await tx.stockCategory.count({ where: { id: { in: categoryIds }, businessId: warehouse.businessId } });
           if (cats !== new Set(categoryIds).size) throw new BadRequestException('Kategori bu işletmeye ait değil.');
         }
-        const productIds = dto.productIds ? [...new Set(dto.productIds)] : null;
-        const products = await tx.stockProduct.findMany({ where: { businessId: warehouse.businessId, archivedAt: null, ...(categoryIds.length ? { categoryId: { in: categoryIds } } : {}), ...(productIds ? { id: { in: productIds } } : {}) }, select: { id: true } });
+        const groups = categoryIds.length ? withDescendants(await loadGroups(tx, [warehouse.businessId]), categoryIds) : [];
+        const productIds = dto.productListId ? await productListIds(tx, dto.productListId, warehouse.businessId) : dto.productIds ? [...new Set(dto.productIds)] : null;
+        const found = await tx.stockProduct.findMany({ where: { businessId: warehouse.businessId, archivedAt: null, ...(groups.length ? { categoryId: { in: groups } } : {}), ...(productIds ? { id: { in: productIds } } : {}) }, select: { id: true } });
+        // Hazır listenin sırası: kart da bu sırayla açılır.
+        const place = new Map(dto.productListId ? productIds!.map((id, i) => [id, i]) : []);
+        const products = place.size ? found.sort((a, b) => place.get(a.id)! - place.get(b.id)!) : found;
         if (productIds && products.length !== productIds.length) throw new BadRequestException('Ürün bu işletmede yok ya da arşivde.');
         // Genel kart isteği eskisi gibi yinelenmez. Ürün isteği yalnızca açık kartı genişletir.
         const existing = await tx.stockCount.findFirst({
@@ -186,7 +195,9 @@ export class StockCountsService {
             const have = new Set((await tx.stockCountLine.findMany({ where: { countId: existing.id, productId: { in: products.map((p) => p.id) } }, select: { productId: true } })).map((l) => l.productId));
             const missing = products.filter((p) => !have.has(p.id));
             if (missing.length && !dto.dryRun) {
-              await tx.stockCountLine.createMany({ data: missing.map((p) => ({ accountId: access.accountId, countId: existing.id, productId: p.id })) });
+              // Listeyle açılmış karta sona eklenir; sırasız kartta kategori sırası sürer.
+              const last = (await tx.stockCountLine.aggregate({ where: { countId: existing.id }, _max: { sortOrder: true } }))._max.sortOrder;
+              await tx.stockCountLine.createMany({ data: missing.map((p, i) => ({ accountId: access.accountId, countId: existing.id, productId: p.id, sortOrder: last === null ? null : last + 1 + i })) });
               await audit(tx, access, { action: 'stock.count_lines_added', entityType: 'STOCK_COUNT', entityId: existing.id, meta: { branchId: branch.id, warehouse: warehouse.name, countDate: iso(countDate), productIds: missing.map((p) => p.id) } });
             }
             results.push({ ...base, outcome: missing.length ? 'ADDED' : 'ALREADY', added: missing.length });
@@ -200,12 +211,12 @@ export class StockCountsService {
         const last = await tx.stockCount.findFirst({ where: { warehouseId, countDate }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } });
         const createdAt = new Date(Math.max(Date.now(), (last?.createdAt.getTime() ?? 0) + 1));
         const count = await tx.stockCount.create({
-          data: { accountId: access.accountId, businessId: warehouse.businessId, branchId: branch.id, warehouseId, countDate, createdAt, categoryIds, note: dto.note?.trim() || null, createdById: access.userId, createdByName: name },
+          data: { accountId: access.accountId, businessId: warehouse.businessId, branchId: branch.id, warehouseId, countDate, createdAt, categoryIds, productListId: dto.productListId ?? null, note: dto.note?.trim() || null, createdById: access.userId, createdByName: name },
         });
-        await tx.stockCountLine.createMany({ data: products.map((p) => ({ accountId: access.accountId, countId: count.id, productId: p.id })) });
+        await tx.stockCountLine.createMany({ data: products.map((p) => ({ accountId: access.accountId, countId: count.id, productId: p.id, sortOrder: place.get(p.id) ?? null })) });
         created.push(count.id);
         results.push({ warehouseId, warehouseName: warehouse.name, countId: count.id, outcome: 'CREATED', status: count.status, added: products.length });
-        await audit(tx, access, { action: 'stock.count_opened', entityType: 'STOCK_COUNT', entityId: count.id, meta: { branchId: branch.id, warehouse: warehouse.name, countDate: iso(countDate), lineCount: products.length, ...(productIds ? { productIds } : {}) } });
+        await audit(tx, access, { action: 'stock.count_opened', entityType: 'STOCK_COUNT', entityId: count.id, meta: { branchId: branch.id, warehouse: warehouse.name, countDate: iso(countDate), lineCount: products.length, ...(dto.productListId ? { productListId: dto.productListId } : {}), ...(productIds ? { productIds } : {}) } });
       }
       return { dryRun: !!dto.dryRun, created, skipped, preview, results };
     });
@@ -328,6 +339,8 @@ export class StockCountsService {
           categoryId: l.product.categoryId,
           categoryName: l.product.category.name,
           categoryOrder: l.product.category.sortOrder,
+          /** Hazır listedeki sırası; boşsa kategori sırası. */
+          sortOrder: l.sortOrder,
           unitId: l.product.unitId,
           unit: units.get(l.product.unitId)?.abbreviation ?? '',
           countedQuantity: num(l.countedQuantity),
@@ -351,7 +364,7 @@ export class StockCountsService {
           recountedByName: l.recountedByName,
         };
       })
-      .sort((a, b) => a.categoryOrder - b.categoryOrder || a.categoryName.localeCompare(b.categoryName, 'tr') || a.productName.localeCompare(b.productName, 'tr'));
+      .sort((a, b) => (a.sortOrder ?? Infinity) - (b.sortOrder ?? Infinity) || a.categoryOrder - b.categoryOrder || a.categoryName.localeCompare(b.categoryName, 'tr') || a.productName.localeCompare(b.productName, 'tr'));
     const counted = lines.filter((l) => l.countedQuantity !== null);
     const blocker = c.archivedAt ? null : await this.blockingCard(tx, c);
     return {
@@ -365,6 +378,8 @@ export class StockCountsService {
       warehouseId: c.warehouseId,
       warehouseName: c.warehouse.name,
       note: c.note,
+      /** Kart hazır listeden açıldıysa. Satırlar listenin sırasındadır. */
+      productList: c.productListId ? await tx.stockProductList.findUnique({ where: { id: c.productListId }, select: { id: true, name: true } }) : null,
       blind: !sees,
       createdByName: c.createdByName,
       createdAt: c.createdAt,
@@ -513,7 +528,7 @@ export class StockCountsService {
       const text = code.trim();
       if (!text) throw new BadRequestException('Barkod ya da stok kodu yazın.');
       const p = await tx.stockProduct.findFirst({
-        where: { businessId: c.businessId, archivedAt: null, OR: [{ barcodes: { some: { barcode: text } } }, { code: { equals: text, mode: 'insensitive' } }] },
+        where: { businessId: c.businessId, archivedAt: null, OR: [{ barcodes: { some: { barcode: text } } }, { code: { equals: escapeLike(text), mode: 'insensitive' } }] },
         select: { id: true, name: true, code: true, unitId: true },
       });
       if (!p) throw new NotFoundException('Bu barkodla ürün bulunamadı.');

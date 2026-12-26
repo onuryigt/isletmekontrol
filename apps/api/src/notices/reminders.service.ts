@@ -25,12 +25,15 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { memberAccesses, membersCoveringPerson } from '../notifications/recipients';
-import { REVIEW_LATE_HOURS } from '../workforce/task-model';
+import { REVIEW_LATE_HOURS, reviewableIn } from '../workforce/task-model';
 import { targetMembers } from '../workforce/task-targets';
 import { activeBranches, coversPerson, expandUnits, visibility, WorkBranch } from '../workforce/workplace';
 import { parseDay } from '../workforce/dates';
-import { localClock } from '../common/clock';
+import { addDays, localClock, recordedClock } from '../common/clock';
+import { allBranches, dayEnd, dayStart, FinBranch } from '../finance/finance-common';
 import {
+  cameToShift,
+  CLOCKING_LOOKBACK_DAYS,
   digestDay,
   durationText,
   eveningTarget,
@@ -39,8 +42,11 @@ import {
   LATE_STATUS_LABEL,
   LateStatus,
   lateStatus,
+  leaveCoversShift,
   localDayOf,
   minutesSince,
+  noShowAt,
+  NO_SHOW_WINDOW_HOURS,
   NOTICE_KIND_CODES,
   NOTICE_KINDS,
   noticeKey,
@@ -56,6 +62,7 @@ import {
 import { t, type Lang } from '../i18n/dictionary';
 import { tmsg } from '../i18n/msg';
 import { notifyLocalized } from './localized-notify';
+import { trContains } from '../db/tr-search';
 
 const MIN = 60_000;
 const HOUR = 3_600_000;
@@ -128,6 +135,7 @@ export class RemindersService {
     await this.db.run({ accountId }, async (tx) => {
       const ctx = await this.context(tx);
       await this.shiftReminders(tx, accountId, ctx, now, result);
+      await this.noShows(tx, accountId, ctx, now, result);
       await this.clockOutReminders(tx, accountId, ctx, now, result);
       await this.taskReminders(tx, accountId, ctx, now, result);
       await this.taskDigests(tx, accountId, ctx, now, result);
@@ -138,7 +146,10 @@ export class RemindersService {
   private async context(tx: Tx) {
     const branches = await activeBranches(tx);
     const branchById = new Map(branches.map((b) => [b.id, b]));
-    const policies = new Map((await tx.reminderPolicy.findMany()).map((p) => [p.businessId, reminderPolicyView(p)]));
+    const saved = await tx.reminderPolicy.findMany();
+    const policies = new Map(saved.map((p) => [p.businessId, reminderPolicyView(p)]));
+    /** "Gelmeyen kişi" bildirimini elle açan işletmeler. */
+    const noShowChosen = new Set(saved.filter((p) => p.noShowEnabled).map((p) => p.businessId));
     const policyOf = (businessId: string) => policies.get(businessId) ?? reminderPolicyView(null);
     const members = await tx.membership.findMany({
       where: { status: 'ACTIVE' },
@@ -150,7 +161,7 @@ export class RemindersService {
         return [m.id, { id: m.id, userId: m.userId, roleId: m.roleId, name: m.user.fullName, all: wp.all, branchIds: new Set(wp.branches.map((b) => b.id)) }];
       }),
     );
-    return { branches, branchById, policyOf, people };
+    return { branches, branchById, policyOf, noShowChosen, people };
   }
 
   /** Günlüğe yazılmamış anahtarlar. */
@@ -192,7 +203,7 @@ export class RemindersService {
     if (!membershipIds.length) return [];
     return tx.leaveRequest.findMany({
       where: { membershipId: { in: membershipIds }, status: 'APPROVED', startDate: { lte: to }, endDate: { gte: from } },
-      select: { membershipId: true, startDate: true, endDate: true },
+      select: { membershipId: true, startDate: true, endDate: true, startMinute: true, endMinute: true },
     });
   }
 
@@ -378,6 +389,102 @@ export class RemindersService {
     }
   }
 
+  /**
+   * İş günü bitince vardiyasına hiç gelmeyenler: şubenin yöneticisine şube ve
+   * gün başına tek bildirim. "Henüz giriş yapmadı" bildirimi vardiya sürerken
+   * giderdi; bu, sonradan da gelmediğini söyler. Günlükte kişi başına satır
+   * vardır; satırı yazamayan sunucu bildirmez. Mesai girişi kullanılmayan
+   * şubede herkes gelmemiş görünür: elle açılmadıkça bildirim gitmez.
+   */
+  private async noShows(tx: Tx, accountId: string, ctx: Awaited<ReturnType<RemindersService['context']>>, now: Date, result: RunResult) {
+    const rows = await tx.shift.findMany({
+      where: { endsAt: { gt: new Date(now.getTime() - 2 * NO_SHOW_WINDOW_HOURS * HOUR), lte: now } },
+      select: { id: true, membershipId: true, branchId: true, startsAt: true, endsAt: true, createdAt: true },
+      orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
+    });
+    const candidates = rows.filter((s) => s.createdAt < s.endsAt && ctx.people.has(s.membershipId) && ctx.branchById.has(s.branchId) && ctx.policyOf(ctx.branchById.get(s.branchId)!.businessId).noShowEnabled);
+    if (!candidates.length) return;
+    const sites = new Map((await allBranches(tx)).map((b) => [b.id, b]));
+    const due = candidates.flatMap((s) => {
+      const site = sites.get(s.branchId);
+      if (!site) return [];
+      const day = recordedClock(s.startsAt, site.tz, site.shift).day;
+      const at = noShowAt(s.endsAt, dayEnd(site, day));
+      return now >= at && now.getTime() - at.getTime() < NO_SHOW_WINDOW_HOURS * HOUR ? [{ s, day, key: noticeKey('NO_SHOW', s.id, s.startsAt) }] : [];
+    });
+    const fresh = await this.fresh(tx, due.map((d) => d.key));
+    const unsent = due.filter((d) => fresh.has(d.key));
+    const chosen = ({ s }: (typeof due)[number]) => ctx.noShowChosen.has(ctx.branchById.get(s.branchId)!.businessId);
+    const clocking = await this.clockingBranchDays(tx, unsent.filter((d) => !chosen(d)).map((d) => ({ site: sites.get(d.s.branchId)!, day: d.day })));
+    const open = unsent.filter((d) => chosen(d) || clocking.has(`${d.s.branchId}:${d.day}`));
+    if (!open.length) return;
+    const memberIds = [...new Set(open.map((d) => d.s.membershipId))];
+    const first = Math.min(...open.map((d) => d.s.startsAt.getTime()));
+    const records = await tx.attendanceRecord.findMany({
+      where: { membershipId: { in: memberIds }, clockInAt: { gte: new Date(first - DAY), lt: now } },
+      select: { membershipId: true, clockInAt: true, clockOutAt: true },
+    });
+    const leaves = await this.approvedLeaves(tx, memberIds, new Date(first - DAY), new Date(now.getTime() + DAY));
+    const absent = open.filter(({ s }) => {
+      const tz = ctx.branchById.get(s.branchId)!.timezone;
+      const day = parseDay(localDayOf(s.startsAt, tz))!;
+      return !records.some((r) => cameToShift(s, r)) && !leaves.some((l) => l.membershipId === s.membershipId && l.startDate <= day && l.endDate >= day && leaveCoversShift(l, s, tz));
+    });
+    if (!absent.length) return;
+    const nameOf = ({ s }: (typeof absent)[number]) => `${ctx.people.get(s.membershipId)!.name} (${shiftSpan(s, ctx.branchById.get(s.branchId)!.timezone)})`;
+    const created = await tx.scheduledNoticeLog.createManyAndReturn({
+      data: absent.map((d) => ({
+        accountId, kind: 'NO_SHOW', dedupeKey: d.key, membershipId: d.s.membershipId, branchId: d.s.branchId, entityType: 'SHIFT', entityId: d.s.id,
+        summary: `${ctx.branchById.get(d.s.branchId)!.name} · ${nameOf(d)}`, createdAt: now,
+      })),
+      skipDuplicates: true,
+      select: { dedupeKey: true },
+    });
+    const mine = new Set(created.map((r) => r.dedupeKey));
+    const groups = new Map<string, typeof absent>();
+    for (const d of absent) if (mine.has(d.key)) groups.set(`${d.s.branchId}:${d.day}`, [...(groups.get(`${d.s.branchId}:${d.day}`) ?? []), d]);
+    if (!groups.size) return;
+    const accesses = await memberAccesses(tx, accountId, true);
+    for (const list of groups.values()) {
+      const branch = ctx.branchById.get(list[0].s.branchId)!;
+      const missing = new Set(list.map((d) => d.s.membershipId));
+      const names = list.slice(0, 10).map(nameOf).join(', ') + (list.length > 10 ? ` +${list.length - 10}` : '');
+      const recipients = await notifyLocalized(this.notifications, tx, accountId, {
+        kind: 'ATTENDANCE_NO_SHOW_TEAM',
+        title: (l) => t(l, 'Mesaiye gelmeyen: {n} kişi', { n: missing.size }),
+        body: (l) => t(l, '{sube} · {gun}: {kisiler}.', { sube: branch.name, gun: list[0].day.split('-').reverse().join('.'), kisiler: names }),
+        link: '/panel/gec-kalanlar',
+        entityType: 'BRANCH',
+        entityId: branch.id,
+        branchId: branch.id,
+        // Tek gelmeyen yöneticinin kendisiyse kendi yokluğu ona bildirilmez.
+        recipients: accesses.filter((a) => a.coversBranch('ATTENDANCE_MANAGE', branch) && !(missing.size === 1 && missing.has(a.membershipId))).map((a) => a.membershipId),
+      });
+      await tx.scheduledNoticeLog.updateMany({ where: { dedupeKey: { in: list.map((d) => d.key) } }, data: { recipients } });
+      result.NO_SHOW += list.length;
+    }
+  }
+
+  /** Verilen iş günü dahil son 14 iş gününde mesai girişi olan şubeler ("şube:gün"). */
+  private async clockingBranchDays(tx: Tx, asked: { site: FinBranch; day: string }[]): Promise<Set<string>> {
+    // Aynı saatle çalışan şubeler tek sorguda sorulur.
+    const ranges = new Map<string, { from: Date; to: Date; day: string; branchIds: Set<string> }>();
+    for (const { site, day } of asked) {
+      const from = dayStart(site, addDays(day, 1 - CLOCKING_LOOKBACK_DAYS));
+      const to = dayEnd(site, day);
+      const key = `${day}|${from.getTime()}|${to.getTime()}`;
+      const range = ranges.get(key) ?? { from, to, day, branchIds: new Set<string>() };
+      range.branchIds.add(site.id);
+      ranges.set(key, range);
+    }
+    const found = new Set<string>();
+    for (const { from, to, day, branchIds } of ranges.values()) {
+      const rows = await tx.attendanceRecord.groupBy({ by: ['branchId'], where: { branchId: { in: [...branchIds] }, clockInAt: { gte: from, lt: to } } });
+      for (const r of rows) found.add(`${r.branchId}:${day}`);
+    }
+    return found;
+  }
+
   private async clockOutReminders(tx: Tx, accountId: string, ctx: Awaited<ReturnType<RemindersService['context']>>, now: Date, result: RunResult) {
     const open = await tx.attendanceRecord.findMany({
       where: { clockOutAt: null, clockOutMissing: false, clockInAt: { gte: new Date(now.getTime() - 36 * HOUR) } },
@@ -450,7 +557,7 @@ export class RemindersService {
 
   private async taskReminders(tx: Tx, accountId: string, ctx: Awaited<ReturnType<RemindersService['context']>>, now: Date, result: RunResult) {
     const tasks = await tx.task.findMany({
-      where: { status: 'OPEN', dueAt: { gte: new Date(now.getTime() - DAY), lte: new Date(now.getTime() + DAY) } },
+      where: { status: 'OPEN', submittedAt: null, dueAt: { gte: new Date(now.getTime() - DAY), lte: new Date(now.getTime() + DAY) } },
       select: { id: true, title: true, branchId: true, dueAt: true, createdAt: true, assigneeId: true, targetKind: true, roleIds: true, urgent: true, lastRemindedAt: true, createdById: true },
     });
     const live = tasks.filter((t) => ctx.branchById.has(t.branchId));
@@ -537,9 +644,9 @@ export class RemindersService {
       if (!fresh.size) continue;
       const branchIds = branches.map((b) => b.id);
       const [overdue, waiting, doneToday] = await Promise.all([
-        tx.task.findMany({ where: { branchId: { in: branchIds }, status: 'OPEN', dueAt: { lt: now, gte: new Date(now.getTime() - 7 * DAY) } }, select: { branchId: true } }),
+        tx.task.findMany({ where: { branchId: { in: branchIds }, status: 'OPEN', submittedAt: null, dueAt: { lt: now, gte: new Date(now.getTime() - 7 * DAY) } }, select: { branchId: true } }),
         tx.task.findMany({
-          where: { branchId: { in: branchIds }, status: 'DONE', rating: null, completedAt: { lt: new Date(now.getTime() - REVIEW_LATE_HOURS * HOUR), gte: new Date(now.getTime() - 30 * DAY) } },
+          where: { branchId: { in: branchIds }, status: 'DONE', rating: null, ...reviewableIn({ lt: new Date(now.getTime() - REVIEW_LATE_HOURS * HOUR), gte: new Date(now.getTime() - 30 * DAY) }) },
           select: { branchId: true, completedById: true },
         }),
         tx.task.findMany({ where: { branchId: { in: branchIds }, status: 'DONE', completedAt: { gte: new Date(now.getTime() - DAY) } }, select: { branchId: true } }),
@@ -753,7 +860,7 @@ export class RemindersService {
             { createdAt: { gte: start, lt: end } },
             q.kind ? { kind: q.kind } : {},
             q.branchId ? { branchId: q.branchId } : {},
-            q.q ? { summary: { contains: q.q, mode: 'insensitive' } } : {},
+            q.q ? trContains('summary', q.q) : {},
           ],
         },
         orderBy: { createdAt: 'desc' },

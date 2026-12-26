@@ -7,15 +7,17 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { CsvColumn } from '../reports/csv';
 import { ADJUST_REASONS, convertQuantity, Dec, dec, isCritical, num, UnitMismatchError, valueOf, ZERO } from './stock';
-import { effectiveLevels, levelKey, loadBranchLevels } from './stock-branch-levels';
+import { effectiveLevels, levelCoverage, levelKey, levelState, loadBranchLevels } from './stock-branch-levels';
 import { BulkAdjustDto, CriticalQueryDto, CriticalTransferDto, CriticalTransferQueryDto, MatrixQueryDto, SetBranchLevelsDto } from './stock-branch-levels.dto';
 import { actorName, assertSeesBusiness, coveredBranch, coveredWarehouse, dbDay, iso, requireAny, StockBranch, todayIn, unitMap, UnitRow, unitView, visibleBranches } from './stock-common';
+import { groupScope } from './stock-category-tree';
 import { StockLedger } from './stock-ledger';
 import { StockRequestsService } from './stock-requests.service';
 import { ExportFile, exportFile } from './stock-products.service';
 import { requestLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
+import { escapeLike, trContains } from '../db/tr-search';
 
 const PRODUCT_LIMIT = 3000;
 const tlCost = (cost: number | null) => (cost === null ? '' : Math.round(cost) / 100);
@@ -35,6 +37,7 @@ const PRODUCT_SELECT = {
   criticalLevel: true,
   maxLevel: true,
   lastCost: true,
+  archivedAt: true,
   category: { select: { id: true, name: true, sortOrder: true } },
 } satisfies Prisma.StockProductSelect;
 
@@ -66,15 +69,18 @@ export class StockBranchLevelsService {
     return { businessId: chosen, businesses, branches: all.filter((b) => b.businessId === chosen) };
   }
 
-  private products(tx: Tx, businessId: string, q: { categoryId?: string; q?: string }) {
+  /** `left`: verilen şubelerin depolarında stok kalan arşivli ürünler de (ya da yalnız onlar) gelir. */
+  private async products(tx: Tx, businessId: string, q: { categoryId?: string; q?: string }, left?: { mode?: 'include' | 'only'; branchIds: string[] }) {
     const text = q.q?.trim();
+    const categoryIds = await groupScope(tx, [businessId], q.categoryId);
+    const archived: Prisma.StockProductWhereInput = { archivedAt: { not: null }, levels: { some: { quantity: { not: 0 }, warehouse: { branchId: { in: left?.branchIds ?? [] }, archivedAt: null } } } };
     return tx.stockProduct.findMany({
       where: {
         businessId,
-        archivedAt: null,
-        ...(q.categoryId ? { categoryId: q.categoryId } : {}),
+        AND: [left?.mode === 'only' ? archived : left?.mode === 'include' ? { OR: [{ archivedAt: null }, archived] } : { archivedAt: null }],
+        ...(categoryIds ? { categoryId: { in: categoryIds } } : {}),
         ...(text
-          ? { OR: [{ name: { contains: text, mode: 'insensitive' } }, { code: { contains: text, mode: 'insensitive' } }, { brand: { contains: text, mode: 'insensitive' } }, { barcodes: { some: { barcode: { contains: text } } } }] }
+          ? { OR: [trContains('name', text), trContains('code', text), trContains('brand', text), { barcodes: { some: { barcode: { contains: escapeLike(text) } } } }] }
           : {}),
       },
       select: PRODUCT_SELECT,
@@ -105,6 +111,11 @@ export class StockBranchLevelsService {
     const quantity = per.get(branchId) ?? ZERO;
     const status: CellStatus = !carried ? 'NONE' : isCritical(quantity, eff.critical) ? 'CRITICAL' : eff.max && quantity.gt(eff.max) ? 'OVER' : 'OK';
     return { eff, quantity, status };
+  }
+
+  /** Listedeki ürünlerin kaçında kritik seviye var (süzülen "yalnız kritik" listesinden bağımsız). */
+  private coverage(list: ProductRow[], branchIds: string[], totals: Map<string, Map<string, Dec>>, overrides: Awaited<ReturnType<typeof loadBranchLevels>>) {
+    return levelCoverage(list.map((p) => levelState(p, branchIds.map((id) => ({ override: overrides.get(levelKey(id, p.id)), carried: !!totals.get(p.id)?.has(id) })))));
   }
 
   // --- Şubeye özel seviye ---
@@ -206,16 +217,16 @@ export class StockBranchLevelsService {
   private async loadMatrix(tx: Tx, access: Access, q: MatrixQueryDto) {
     const { businessId, businesses, branches: scoped } = await this.scope(tx, access, q.businessId);
     const branches = scoped.filter((b) => !b.archived);
-    if (!businessId) return { businessId, businesses, branches, rows: [], truncated: false, units: await unitMap(tx) };
-    const [units, products] = await Promise.all([unitMap(tx), this.products(tx, businessId, q)]);
-    const list = products.slice(0, PRODUCT_LIMIT);
+    if (!businessId) return { businessId, businesses, branches, rows: [], coverage: levelCoverage([]), truncated: false, units: await unitMap(tx) };
     const branchIds = branches.map((b) => b.id);
+    const [units, products] = await Promise.all([unitMap(tx), this.products(tx, businessId, q, { mode: q.archived, branchIds })]);
+    const list = products.slice(0, PRODUCT_LIMIT);
     const [totals, overrides] = await Promise.all([this.branchTotals(tx, branchIds, list.map((p) => p.id)), loadBranchLevels(tx, { businessIds: [businessId], branchIds })]);
     let rows = list.map((p) => {
       const per = totals.get(p.id) ?? new Map<string, Dec>();
       const cells = branches.map((b) => {
         const { eff, quantity, status } = this.cell(p, b.id, per, overrides);
-        return { branchId: b.id, quantity: Number(quantity), criticalLevel: num(eff.critical), maxLevel: num(eff.max), overridden: eff.criticalSource === 'BRANCH' || eff.maxSource === 'BRANCH', status };
+        return { branchId: b.id, quantity: Number(quantity), criticalLevel: num(eff.critical), maxLevel: num(eff.max), overridden: eff.criticalSource === 'BRANCH' || eff.maxSource === 'BRANCH', status: p.archivedAt && status === 'CRITICAL' ? ('OK' as const) : status };
       });
       const unit = units.get(p.unitId)!;
       const display = p.displayUnitId ? units.get(p.displayUnitId) : undefined;
@@ -224,6 +235,7 @@ export class StockBranchLevelsService {
         productId: p.id,
         name: p.name,
         code: p.code,
+        archived: !!p.archivedAt,
         category: { id: p.category.id, name: p.category.name },
         unit: unitView(unit),
         displayUnit: display ? unitView(display) : null,
@@ -232,8 +244,9 @@ export class StockBranchLevelsService {
         criticalCount: cells.filter((c) => c.status === 'CRITICAL').length,
       };
     });
+    // Arşivli ürün sipariş edilmez: kritik uyarısı vermez.
     if (q.critical) rows = rows.filter((r) => r.criticalCount > 0);
-    return { businessId, businesses, branches, rows, truncated: products.length > PRODUCT_LIMIT, units };
+    return { businessId, businesses, branches, rows, coverage: this.coverage(list.filter((p) => !p.archivedAt), branchIds, totals, overrides), truncated: products.length > PRODUCT_LIMIT, units };
   }
 
   // --- Kritik hücreden şubeler arası sevk talebi ---
@@ -315,7 +328,7 @@ export class StockBranchLevelsService {
     return this.db.run(access, async (tx) => {
       const m = await this.loadMatrix(tx, access, q);
       const categories = m.businessId
-        ? await tx.stockCategory.findMany({ where: { businessId: m.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true } })
+        ? await tx.stockCategory.findMany({ where: { businessId: m.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true, parentId: true } })
         : [];
       return {
         businessId: m.businessId,
@@ -324,7 +337,7 @@ export class StockBranchLevelsService {
         categories,
         items: m.rows,
         truncated: m.truncated,
-        total: { count: m.rows.length, criticalCells: m.rows.reduce((s, r) => s + r.criticalCount, 0), criticalProducts: m.rows.filter((r) => r.criticalCount > 0).length },
+        total: { count: m.rows.length, criticalCells: m.rows.reduce((s, r) => s + r.criticalCount, 0), criticalProducts: m.rows.filter((r) => r.criticalCount > 0).length, ...m.coverage },
       };
     });
   }
@@ -340,6 +353,7 @@ export class StockBranchLevelsService {
       { header: t(lang, 'Birim'), value: (r) => r.unit.abbreviation },
       ...m.branches.map((b, i): CsvColumn<Row> => ({ header: b.name, value: (r) => r.cells[i].quantity })),
       { header: t(lang, 'Toplam'), value: (r) => r.total },
+      ...(q.archived ? [{ header: t(lang, 'Durum'), value: (r: Row) => (r.archived ? t(lang, 'Arşivde') : '') }] : []),
       {
         header: t(lang, 'Kritik şubeler'),
         value: (r) =>
@@ -357,7 +371,7 @@ export class StockBranchLevelsService {
   private async loadCritical(tx: Tx, access: Access, q: CriticalQueryDto) {
     const { businessId, businesses, branches: scoped } = await this.scope(tx, access, q.businessId, q.branchId);
     const branches = scoped.filter((b) => !b.archived);
-    if (!businessId) return { businessId, businesses, branches, rows: [] };
+    if (!businessId) return { businessId, businesses, branches, rows: [], coverage: levelCoverage([]) };
     const [units, products] = await Promise.all([unitMap(tx), this.products(tx, businessId, q)]);
     const list = products.slice(0, PRODUCT_LIMIT);
     const branchIds = branches.map((b) => b.id);
@@ -399,7 +413,7 @@ export class StockBranchLevelsService {
     }
     // En çok açığı olan üstte: kalan / kritik oranı küçük olan.
     rows.sort((a, b) => a.ratio - b.ratio || a.name.localeCompare(b.name, 'tr') || a.branchName.localeCompare(b.branchName, 'tr'));
-    return { businessId, businesses, branches, rows };
+    return { businessId, businesses, branches, rows, coverage: this.coverage(list, branchIds, totals, overrides) };
   }
 
   /** Her şubede etkin kritik seviyenin altındaki ürünler; eksik ve azamiye tamamlama önerisi. */
@@ -408,7 +422,7 @@ export class StockBranchLevelsService {
     return this.db.run(access, async (tx) => {
       const c = await this.loadCritical(tx, access, q);
       const categories = c.businessId
-        ? await tx.stockCategory.findMany({ where: { businessId: c.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true } })
+        ? await tx.stockCategory.findMany({ where: { businessId: c.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true, parentId: true } })
         : [];
       return {
         businessId: c.businessId,
@@ -422,6 +436,7 @@ export class StockBranchLevelsService {
           branchCount: new Set(c.rows.map((r) => r.branchId)).size,
           suggestionValue: c.rows.reduce((s, r) => s + (r.suggestionValue ?? 0), 0),
           unpricedCount: c.rows.filter((r) => r.lastCost === null).length,
+          ...c.coverage,
         },
       };
     });

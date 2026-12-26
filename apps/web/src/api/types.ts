@@ -209,11 +209,15 @@ export interface Branch {
 }
 
 export interface Unit {
+  locked?: boolean;
+  archived?: boolean;
   businessId?: string | null;
   branchId?: string | null;
 }
 
 export interface Member {
+  version?: string;
+  loginType?: 'PANEL' | 'TILL';
   id: string;
   status: MembershipStatus;
   user: User;
@@ -247,6 +251,8 @@ export interface DocumentSummary {
 }
 
 export interface PersonView {
+  version?: string;
+  loginType?: Member['loginType'];
   id: string;
   status: MembershipStatus;
   state: PersonState;
@@ -1963,7 +1969,7 @@ export interface StaffSalesRow {
   itemsPerReceipt: number;
   discount: number;
   share: number;
-  /** İkram adedi ve liste değeri; silinen kalem adedi, tutarı ve atık tutarı (kuruş). */
+  /** İkram adedi ve liste değeri; silinen kalem adedi ve tutarı (atık hariç), atık tutarı (kuruş). */
   treatQty: number;
   treatValue: number;
   removedQty: number;
@@ -2091,6 +2097,7 @@ export type AttentionKind =
   | 'STOCK_CRITICAL'
   | 'INVOICE_OVERDUE'
   | 'INVOICE_AWAITING'
+  | 'POS_TILL_OPEN'
   | 'POS_LONG_OPEN'
   | 'POS_NO_SALE'
   | 'POS_TREAT_RATE'
@@ -3322,6 +3329,7 @@ export interface MemberProfile {
   today: string;
   timeZone: string;
   person: {
+    loginType?: Member['loginType'];
     id: string;
     fullName: string;
     email: string;

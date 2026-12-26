@@ -13,6 +13,7 @@
  *  - Tek satır seçimi müşteri fişine aittir. Mutfakta bölme açıksa
  *    bileşenler her zaman kendi istasyonlarına gider.
  */
+import { FEE_KIND } from '../delivery-fee';
 import type { ReceiptDetail } from '../printing/print-types';
 
 export interface RouteLine {
@@ -49,8 +50,8 @@ export interface RoutePrinter {
 }
 
 export interface RouteContext {
-  /** Ürün → kategori ve menü tek satır bayrağı. */
-  items: Map<string, { menuCategoryId: string | null; printAsSingleLine: boolean }>;
+  /** Ürün → kategori ve menü tek satır bayrağı; fiş için tartılı mı ve diğer dillerdeki adları. */
+  items: Map<string, { menuCategoryId: string | null; printAsSingleLine: boolean; weighed?: boolean; names?: Record<string, string> }>;
   /** Kategori → üst kategori. */
   categories: Map<string, string | null>;
   routes: RouteRule[];
@@ -124,7 +125,7 @@ export function kitchenUnits(lines: RouteLine[], topIds: string[], ctx: Pick<Rou
   const out: KitchenUnit[] = [];
   for (const id of topIds) {
     const top = lines.find((l) => l.id === id);
-    if (!top || top.parentLineId) continue;
+    if (!top || top.parentLineId || top.kind === FEE_KIND) continue;
     const comps = children(lines, top.id).filter((c) => c.kind === 'COMPONENT');
     if (top.kind === 'SET' && comps.length && ctx.settings.splitSetComponents) {
       for (const c of comps) {

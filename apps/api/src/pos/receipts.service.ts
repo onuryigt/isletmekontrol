@@ -14,6 +14,7 @@ import { eventPayloadFor, seesCost } from '../stock/cost-access';
 import type { StaffCtx } from './pos-auth.service';
 import type { ReceiptQueryDto } from './pos-d1a.dto';
 import { PAID_STATUSES } from './payments';
+import { prepareLanguage } from '../i18n/language';
 import { TICKET_INCLUDE as INCLUDE, removedRows, ticketView } from './tickets.service';
 
 export const RECEIPT_PAGE_SIZE = 20;
@@ -37,6 +38,8 @@ export const EVENT_LABEL: Record<string, string> = {
   PAY: 'Ödeme alındı',
   PAYMENT_VOID: 'Ödeme silindi',
   PAYMENT_EDIT: 'Ödeme düzeltildi',
+  PAYMENT_RETURN: 'Ödeme iade edildi',
+  PAYMENT_RESTORE: 'Silinen ödeme geri alındı',
   REOPEN: 'Adisyon yeniden açıldı',
   REFUND: 'İade alındı',
   CLOSE: 'Adisyon kapatıldı',
@@ -64,6 +67,9 @@ export const EVENT_LABEL: Record<string, string> = {
   UNDO_MERGE: 'Birleştirme geri alındı',
   MOVE_LINES: 'Kalem taşındı',
   SET_TICKET_NOTE: 'Adisyon notu',
+  APPLY_PROMOTION: 'Kampanya seçildi',
+  REMOVE_PROMOTION: 'Kampanya kaldırıldı',
+  PROMO_LOST: 'Kampanya hakkı bitti',
 };
 
 function eventLabel(type: string, payload: Prisma.JsonValue) {
@@ -92,6 +98,17 @@ export class PosReceiptsService {
     const pageSize = q.pageSize ?? RECEIPT_PAGE_SIZE;
     const page = q.page ?? 1;
     const status = q.status === 'PAID' ? ['PAID' as const] : q.status === 'CANCELLED' ? ['CANCELLED' as const] : ['PAID' as const, 'CANCELLED' as const];
+    const amount = { gte: q.amountMin, lte: q.amountMax };
+    // Aynı alana bakan süzgeçler birbirini ezmesin diye ayrı koşullardır.
+    const marks: Prisma.PosTicketWhereInput[] = [
+      ...(q.amountMin !== undefined || q.amountMax !== undefined ? [{ OR: [{ total: amount }, { payments: { some: { amount, status: { in: PAID_STATUSES } } } }] }] : []),
+      ...(q.split ? [{ payments: { some: { mode: { in: ['SPLIT', 'ITEMS'] }, status: { in: PAID_STATUSES } } } }] : []),
+      ...(q.service ? [{ serviceChargeTotal: { gt: 0 } }] : []),
+      ...(q.discount ? [{ OR: [{ discountTotal: { gt: 0 } }, { promoDiscount: { gt: 0 } }, { lines: { some: { promoDiscount: { gt: 0 }, removedAt: null } } }] }] : []),
+      ...(q.refunded ? [{ refundedTotal: { gt: 0 } }] : []),
+      // POS-10b: çevrimdışı işareti (adisyon çevrimdışı açıldı ya da ödemesi çevrimdışı alındı).
+      ...(q.offline === 'only' ? [{ OR: [{ offline: true }, { payments: { some: { offline: true } } }] }] : q.offline === 'exclude' ? [{ offline: false, payments: { none: { offline: true } } }] : []),
+    ];
     const where: Prisma.PosTicketWhereInput = {
       accountId: ctx.accountId,
       branchId: ctx.branchId,
@@ -101,10 +118,17 @@ export class PosReceiptsService {
       ...(q.number ? { number: q.number } : {}),
       ...(q.method ? { payments: { some: { paymentMethodId: q.method, status: { in: PAID_STATUSES } } } } : {}),
       ...(q.staff ? { OR: [{ openedByMembershipId: q.staff }, { waiterMembershipId: q.staff }, { payments: { some: { takenByMembershipId: q.staff, status: { in: PAID_STATUSES } } } }] } : {}),
-      // POS-10b: çevrimdışı işareti (adisyon çevrimdışı açıldı ya da ödemesi çevrimdışı alındı).
-      ...(q.offline === 'only' ? { AND: [{ OR: [{ offline: true }, { payments: { some: { offline: true } } }] }] } : q.offline === 'exclude' ? { offline: false, payments: { none: { offline: true } } } : {}),
+      AND: marks,
     };
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      if (q.merged) {
+        // Geri alınan birleştirmenin olayı kalır; ölçü, bu adisyonu hâlâ gösteren kaynak adisyondur.
+        const targets = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`SELECT DISTINCT t.id::text AS id FROM pos_tickets t
+          JOIN pos_tickets m ON m.account_id = t.account_id AND m.merged_into_id = t.id
+          WHERE t.account_id = ${ctx.accountId}::uuid AND t.branch_id = ${ctx.branchId}::uuid AND t.closed_at >= ${range.from}::timestamptz AT TIME ZONE 'UTC' AND t.closed_at < ${range.to}::timestamptz AT TIME ZONE 'UTC'`);
+        marks.push({ id: { in: targets.map((t) => t.id) } });
+      }
+      await prepareLanguage(tx);
       const [total, rows, sums] = await Promise.all([
         tx.posTicket.count({ where }),
         tx.posTicket.findMany({ where, include: INCLUDE, orderBy: [{ closedAt: 'desc' }, { number: 'desc' }], skip: (page - 1) * pageSize, take: pageSize }),
@@ -129,6 +153,7 @@ export class PosReceiptsService {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const t = await tx.posTicket.findFirst({ where: { id, accountId: ctx.accountId, branchId: ctx.branchId, status: { in: ['PAID', 'CANCELLED'] } }, include: INCLUDE });
       if (!t) throw new NotFoundException('Adisyon bulunamadı.');
+      await prepareLanguage(tx);
       const events = await tx.posTicketEvent.findMany({ where: { accountId: ctx.accountId, ticketId: id }, orderBy: [{ createdAt: 'asc' }, { versionAfter: 'asc' }] });
       const branch = { id: ctx.branchId, businessId: ctx.businessId };
       const showCost = seesCost(ctx.access, [branch]);
@@ -139,6 +164,7 @@ export class PosReceiptsService {
         ...receiptRow(view),
         ticket: view,
         removedLines: removed,
+        entries: lineEntries(t.lines),
         events: events.map((e) => ({ id: e.id, type: e.type, label: eventLabel(e.type, e.payload), actorName: e.actorName, createdAt: e.createdAt, payload: eventPayloadFor(e.type, e.payload, showCost), amount: e.amount })),
         priceChanges: events
           .filter((e) => (PRICE_EVENT_TYPES as readonly string[]).includes(e.type))
@@ -151,6 +177,17 @@ export class PosReceiptsService {
       };
     });
   }
+}
+
+/**
+ * Her üst kalemi kimin, ne zaman, kaçıncı siparişte girdiği. Sipariş, birlikte
+ * kayda geçen kalemlerdir (`sentAt`); çıkarılanlar da sayılır ki sıra kaymasın.
+ * Kesintide girilen kalemin saati cihazınkidir.
+ */
+export function lineEntries(lines: { id: string; parentLineId: string | null; addedByName: string; createdAt: Date; orderedAt: Date | null; sentAt: Date | null }[]) {
+  const tops = lines.filter((l) => !l.parentLineId);
+  const rounds = [...new Set(tops.flatMap((l) => (l.sentAt ? [l.sentAt.getTime()] : [])))].sort((a, b) => a - b);
+  return tops.map((l) => ({ lineId: l.id, byName: l.addedByName, at: l.orderedAt ?? l.createdAt, round: l.sentAt ? rounds.indexOf(l.sentAt.getTime()) + 1 : null, deviceTime: !!l.orderedAt }));
 }
 
 type View = ReturnType<typeof ticketView>;

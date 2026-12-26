@@ -2,7 +2,7 @@ import type { INestApplication } from '@nestjs/common';
 import { Client } from 'pg';
 
 import { MemoryMailSender } from '../src/mail/mail';
-import { as, createTestApp, signup, type SignedUp, testEnv, uniqueEmail } from './helpers';
+import { addTillPerson, as, createTestApp, signup, type SignedUp, testEnv, uniqueEmail } from './helpers';
 
 describe('kurulum asistanı personel davetleri', () => {
   const mail = new MemoryMailSender();
@@ -56,6 +56,19 @@ describe('kurulum asistanı personel davetleri', () => {
     await api().post('/invitations').send(draft).expect(201);
     const again = await api().post('/invitations').send(draft).expect(409);
     expect(again.body.code).toBe('INVITATION_PENDING');
+  });
+
+  it('hesapta e-postasız kasa personeli varken davet ve ekip listesi çalışır', async () => {
+    const till = await addTillPerson(owner, 'Kasım Kasa');
+    const draft = invitation();
+    await api().post('/invitations').send(draft).expect(201);
+    expect(mail.sent.filter((m) => m.to === draft.email)).toHaveLength(1);
+    // Boş e-posta davet adresi olamaz; kasa personeliyle eşleşmez.
+    await api().post('/invitations').send({ ...draft, email: '' }).expect(400);
+    const members = (await api().get('/members').expect(200)).body as { id: string; loginType: string; user: { email: string } }[];
+    expect(members.every((m) => typeof m.user.email === 'string')).toBe(true);
+    expect(members.find((m) => m.id === till.membershipId)).toMatchObject({ loginType: 'TILL', user: { email: '' } });
+    await api().get('/onboarding').expect(200);
   });
 
   it('önizlemeden sonra izinleri yükseltilmiş personel rolünü sunucuda da reddeder', async () => {

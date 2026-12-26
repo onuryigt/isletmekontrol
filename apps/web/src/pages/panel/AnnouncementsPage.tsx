@@ -40,7 +40,7 @@ import { useMemo, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
-import { Meter, StatTile, StatusBadge } from '../../components/ui';
+import { filterRowSx, Meter, StatTile, StatusBadge } from '../../components/ui';
 import { saveBlob } from '../../lib/download';
 import { addDays, dayKey, fmtDate, fmtDateTime } from '../../lib/format';
 import {
@@ -228,7 +228,7 @@ function AnnouncementList({ bucket, onOpen, onNew }: { bucket: AnnouncementBucke
         </Grid>
       )}
       <Card sx={{ p: 2, mb: 2 }}>
-        <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }} flexWrap="wrap" useFlexGap>
+        <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }} flexWrap="wrap" useFlexGap sx={filterRowSx}>
           <TextField size="small" label={translate('Başlıkta ya da metinde ara')} value={search} onChange={(e) => setSearch(e.target.value)} sx={{ minWidth: 240 }} />
           <TextField select size="small" label={translate('Şube')} value={branchId} onChange={(e) => setBranchId(e.target.value)} sx={{ minWidth: 200 }}>
             <MenuItem value="">{translate('Bütün şubeler')}</MenuItem>
@@ -761,7 +761,7 @@ function NoticeLogTab() {
         ))}
       </Alert>
       <Card sx={{ p: 2, mb: 2 }}>
-        <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }} flexWrap="wrap" useFlexGap>
+        <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }} flexWrap="wrap" useFlexGap sx={filterRowSx}>
           <ToggleButtonGroup size="small" exclusive aria-label={translate('Tarih aralığı')} value={null}>
             <ToggleButton value="1" onClick={() => preset(1)}>
               {translate('Bugün')}
@@ -796,7 +796,7 @@ function NoticeLogTab() {
             {fmtDate(data.from)} – {fmtDate(data.to)}: {translate('{bildirim} bildirim, {kisi} kişiye ulaştı.', { bildirim: data.total, kisi: data.reached })}
           </Typography>
           {data.byKind.map((k) => (
-            <Button key={k.kind} size="small" variant={kind === k.kind ? 'contained' : 'outlined'} onClick={() => setKind(kind === k.kind ? '' : k.kind)}>
+            <Button key={k.kind} size="small" aria-pressed={kind === k.kind} variant={kind === k.kind ? 'contained' : 'outlined'} onClick={() => setKind(kind === k.kind ? '' : k.kind)}>
               {k.label}: {k.count}
             </Button>
           ))}

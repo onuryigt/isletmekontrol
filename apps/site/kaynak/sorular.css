@@ -1,0 +1,8 @@
+.hepsi .grup{padding-bottom:56px}
+.hepsi .grup h2{margin-bottom:16px}
+.hepsi{padding-bottom:clamp(40px,5vw,72px)}
+.fiyat .lead{margin-top:0;max-width:520px}
+.fiyat .eylem{max-width:none;margin-bottom:0}
+.fiyat .eylem .dug+.dug{background:none;color:var(--ink);padding:0;text-decoration:underline;text-underline-offset:6px;text-decoration-thickness:1px;font-weight:400}
+@media(max-width:699px){.fiyat .eylem .dug+.dug{width:auto}}
+@media(max-width:899px){.hepsi-bas .lead{margin-top:16px}.tasli .ikili>p{margin-top:16px}}

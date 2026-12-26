@@ -20,6 +20,7 @@ import { PosEventsService } from './events.service';
 import { AreaOrderDto, BulkTablesDto, CreateAreaDto, FIXTURE_KINDS, LayoutFixtureDto, LayoutTableDto, SaveLayoutDto, TableOrderDto, UpdateAreaDto, UpdateTableDto } from './pos3.dto';
 import { effectiveSettings, normalizeColorRules, SettingsError, type ColorRule } from './settings';
 import { tmsg } from '../i18n/msg';
+import { escapeLike } from '../db/tr-search';
 
 const PERM = 'POS_MANAGE';
 
@@ -211,7 +212,7 @@ export class PosFloorAdminService {
   }
 
   private async assertAreaName(tx: Tx, branchId: string, name: string, exceptId?: string) {
-    const dup = await tx.posArea.findFirst({ where: { branchId, archivedAt: null, name: { equals: name.trim(), mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { id: true } });
+    const dup = await tx.posArea.findFirst({ where: { branchId, archivedAt: null, name: { equals: escapeLike(name.trim()), mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { id: true } });
     if (dup) throw bad('POS_AREA_NAME_TAKEN', tmsg('Bu şubede aynı adlı bir bölüm var.'));
   }
 
@@ -274,7 +275,12 @@ export class PosFloorAdminService {
 
   async saveLayout(access: Access, id: string, dto: SaveLayoutDto) {
     const res = await this.db.run(access, async (tx) => {
-      await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_areas WHERE account_id = ${access.accountId}::uuid AND id = ${id}::uuid FOR UPDATE`);
+      // Masanın geldiği bölüm de aşağıda yazılır; bölümler hep kimlik sırasıyla kilitlenir ki toplu masa ekleme ile karşılıklı beklenmesin.
+      const tableIds = dto.tables.flatMap((t) => t.id ?? []);
+      await tx.$queryRaw(Prisma.sql`
+        SELECT id FROM pos_areas WHERE account_id = ${access.accountId}::uuid
+          AND (id = ${id}::uuid OR id IN (SELECT t.area_id FROM pos_tables t WHERE t.account_id = ${access.accountId}::uuid AND t.id = ANY(${tableIds}::uuid[])))
+        ORDER BY id FOR UPDATE`);
       const a = await this.area(tx, access, id);
       if (a.archivedAt) throw bad('POS_AREA_ARCHIVED', tmsg('Bölüm arşivde; önce geri alın.'));
       if (dto.layoutVersion !== a.layoutVersion) {

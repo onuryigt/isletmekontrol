@@ -7,13 +7,16 @@ import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { zonedInstant } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { lockRows } from '../db/row-lock';
 import { formatShiftRange } from '../notifications/format';
 import { NotificationsService } from '../notifications/notifications.service';
-import { memberAccesses } from '../notifications/recipients';
+import { openShiftAudience } from '../notifications/recipients';
 import { addDays, AvailabilityCheck, checkAvailability, formatClock, localParts } from './availability';
 import { loadSlots, needsConfirmation } from './availability.service';
 import { DAY, parseDay } from './dates';
+import { businessLimitsOf, loadEffectiveLimits } from './planning-limits';
 import { DraftWriteRow, writeShiftDrafts } from './shift-drafts.service';
+import { hoursText, plannedWeekMinutes, weekOf } from './shift-issues';
 import { ApplyShiftTemplateDto, CopyShiftWeekDto, CreateShiftTemplateDto, ShiftTemplateFromHistoryDto, ShiftTemplateFromWeekDto, ShiftTemplateQueryDto, UpdateShiftTemplateDto } from './dto';
 import {
   expandTemplate,
@@ -28,7 +31,9 @@ import {
   slotsFromShifts,
   TemplateSlot,
 } from './shift-template';
+import { writtenBy } from './shift-source';
 import { activeBranches, assertCoversBranch, branchFilter, branchTimeZone, expandUnits, loadBranch, visibility } from './workplace';
+import { escapeLike } from '../db/tr-search';
 
 /** Bir şubede en fazla bu kadar şablon. */
 const MAX_TEMPLATES_PER_BRANCH = 20;
@@ -128,6 +133,9 @@ export interface TemplatePlan {
   /** Uygun olmadığını bildiren birine vardiya yazılacaksa true: uygulamak için onay gerekir. */
   needsConfirmation: boolean;
 }
+
+/** Kayıtlı şablondan mı, başka haftanın kopyasından mı. */
+const planSource = (plan: TemplatePlan) => (plan.templateId ? 'TEMPLATE' : 'COPY');
 
 type PlanBranch = TemplateRow['branch'];
 
@@ -277,7 +285,7 @@ export class ShiftTemplatesService {
   }
 
   private async assertNameFree(tx: Tx, branchId: string, name: string, exceptId?: string) {
-    const clash = await tx.shiftTemplate.findFirst({ where: { branchId, name: { equals: name, mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) } });
+    const clash = await tx.shiftTemplate.findFirst({ where: { branchId, name: { equals: escapeLike(name), mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) } });
     if (clash) throw new ConflictException('Bu şubede aynı adla bir şablon var.');
   }
 
@@ -445,7 +453,7 @@ export class ShiftTemplatesService {
   async apply(access: Access, id: string, dto: ApplyShiftTemplateDto, now = new Date()) {
     assertDraftMode(dto);
     return this.db.run(access, async (tx) => {
-      const { plan, template, timeZone } = await this.buildPlan(tx, access, id, dto, now);
+      const { plan, template, timeZone } = await this.buildPlan(tx, access, id, dto, now, true);
       if (dto.target === 'draft') {
         const result = await this.writeDraftPlan(tx, access, plan, template.branch);
         await audit(tx, access, {
@@ -505,7 +513,7 @@ export class ShiftTemplatesService {
     assertDraftMode(dto);
     return this.db.run(access, async (tx) => {
       const source = await this.weekSource(tx, access, dto);
-      const { plan, timeZone } = await this.planFrom(tx, source, dto, now);
+      const { plan, timeZone } = await this.planFrom(tx, source, dto, now, true);
       if (dto.target === 'draft') {
         const result = await this.writeDraftPlan(tx, access, plan, source.branch);
         await audit(tx, access, {
@@ -549,7 +557,7 @@ export class ShiftTemplatesService {
       }
       skipped.push({ membershipId: it.membershipId, personName: it.personName, startsAt: it.startsAt, endsAt: it.endsAt, reason: it.reason ?? 'Atlandı.' });
     }
-    const written = await writeShiftDrafts(tx, access, branch, rows);
+    const written = await writeShiftDrafts(tx, access, branch, rows, planSource(plan));
     for (const s of written.skipped) skipped.push({ membershipId: s.membershipId, personName: s.personName, startsAt: s.startsAt, endsAt: s.endsAt, reason: s.reason });
     const unassigned = written.created.filter((d) => !d.membershipId).length;
     return { target: 'draft' as const, drafted: written.created.length, draftUnassigned: unassigned, draftSkipped: skipped, draftWarnings: written.warnings };
@@ -580,11 +588,14 @@ export class ShiftTemplatesService {
     }
     const removeIds = plan.existing.filter((e) => e.action === 'REMOVE').map((e) => e.id);
     if (removeIds.length) await tx.shift.deleteMany({ where: { id: { in: removeIds } } });
+    // Saati geçmiş vardiya bildirimsiz kalkar.
+    this.notifications.signal('SHIFTS', plan.existing.filter((e) => e.action === 'REMOVE').map((e) => e.membershipId));
     const cancelIds = plan.existingOpen.filter((o) => o.action === 'CANCEL').map((o) => o.id);
     if (cancelIds.length) {
       await tx.openShift.updateMany({ where: { id: { in: cancelIds }, status: 'OPEN' }, data: { status: 'CANCELLED', cancelledAt: now } });
       // Başvurusu olmayanlar kaldırılıyor; geri çekilmiş başvurular varsa sonuçlansın.
       await tx.openShiftApplication.updateMany({ where: { openShiftId: { in: cancelIds }, status: 'APPLIED' }, data: { status: 'NOT_SELECTED', decidedAt: now } });
+      this.notifications.signal('SHIFTS', await openShiftAudience(tx, access.accountId, branch.id));
     }
     const shiftItems = plan.items.filter((i) => i.action === 'SHIFT');
     if (shiftItems.length) {
@@ -596,6 +607,7 @@ export class ShiftTemplatesService {
           startsAt: i.startsAt,
           endsAt: i.endsAt,
           note: i.label,
+          ...writtenBy(planSource(plan), access.userId),
           createdById: access.userId,
         })),
       });
@@ -649,7 +661,7 @@ export class ShiftTemplatesService {
     }
     const opens = plan.items.filter((i) => i.action === 'OPEN');
     if (opens.length) {
-      const staff = await this.openShiftAudience(tx, access.accountId, branch.id);
+      const staff = await openShiftAudience(tx, access.accountId, branch.id);
       await this.notifications.notifyLocalized(tx, access.accountId, {
         kind: 'SHIFT_OPEN_POSTED',
         title: (lang) => opens.length === 1 ? t(lang, 'Açık vardiya: başvurabilirsiniz') : t(lang, '{adet} açık vardiya: başvurabilirsiniz', { adet: opens.length }),
@@ -663,24 +675,11 @@ export class ShiftTemplatesService {
     }
   }
 
-  /** Şubede vardiya görebilen herkes (açık vardiya duyurusu için). */
-  private async openShiftAudience(tx: Tx, accountId: string, branchId: string): Promise<string[]> {
-    const branches = await activeBranches(tx);
-    const units = await tx.membershipUnit.findMany({ select: { membershipId: true, businessId: true, branchId: true } });
-    const byMember = new Map<string, { businessId: string | null; branchId: string | null }[]>();
-    for (const u of units) byMember.set(u.membershipId, [...(byMember.get(u.membershipId) ?? []), u]);
-    const accesses = await memberAccesses(tx, accountId);
-    return accesses
-      .filter((a) => a.scopeOf('SHIFT_VIEW'))
-      .filter((a) => expandUnits(byMember.get(a.membershipId) ?? [], branches).branches.some((b) => b.id === branchId))
-      .map((a) => a.membershipId);
-  }
-
   /**
    * Şablonun verilen haftaya uygulanınca ne olacağını hesaplar; hiçbir şey
    * yazmaz. Uygulama aynı hesabı aynı işlem içinde yeniden yapar.
    */
-  private async buildPlan(tx: Tx, access: Access, id: string, dto: ApplyShiftTemplateDto, now: Date) {
+  private async buildPlan(tx: Tx, access: Access, id: string, dto: ApplyShiftTemplateDto, now: Date, lock = false) {
     if (!parseDay(dto.weekStart) || !isMonday(dto.weekStart)) throw new BadRequestException('Hafta Pazartesi günüyle başlamalı.');
     const template = await this.one(tx, access, id);
     const source: PlanSource = {
@@ -690,10 +689,11 @@ export class ShiftTemplatesService {
       slots: slotRows(template),
       names: new Map(template.slots.filter((s) => s.membership).map((s) => [s.membershipId!, s.membership!.user.fullName])),
     };
-    return { ...(await this.planFrom(tx, source, dto, now)), template };
+    return { ...(await this.planFrom(tx, source, dto, now, lock)), template };
   }
 
-  private async planFrom(tx: Tx, source: PlanSource, dto: ApplyShiftTemplateDto, now: Date) {
+  /** `lock`: plan uygulanacak; bu sırada kişilere başka vardiya yazılmaz (önizleme salt okunurdur). */
+  private async planFrom(tx: Tx, source: PlanSource, dto: ApplyShiftTemplateDto, now: Date, lock = false) {
     if (!parseDay(dto.weekStart) || !isMonday(dto.weekStart)) throw new BadRequestException('Hafta Pazartesi günüyle başlamalı.');
     if (source.branch.archivedAt || source.branch.business.archivedAt) throw new BadRequestException('Bu şube arşivlenmiş.');
     const branch = source.branch;
@@ -709,6 +709,7 @@ export class ShiftTemplatesService {
     }
     if (!source.slots.length) throw new BadRequestException(source.id ? 'Şablonda hiç satır yok.' : 'Kopyalanacak haftada vardiya yok.');
 
+    if (lock) await lockRows(tx, 'memberships', [...new Set(source.slots.flatMap((s) => s.membershipId ?? []))]);
     const weekFrom = zonedInstant(dto.weekStart, 0, tz);
     const weekTo = zonedInstant(addDays(dto.weekStart, 7), 0, tz);
     const keep = new Set(dto.keepShiftIds ?? []);
@@ -786,6 +787,9 @@ export class ShiftTemplatesService {
         })
       : [];
     const slots = await loadSlots(tx, people, addDays(dto.weekStart, -1), addDays(dto.weekStart, 8));
+    // Haftalık sınır engel kipindeyse sınırı aşan satır kişiye yazılmaz.
+    const business = await businessLimitsOf(tx, branch.businessId);
+    const limits = business.rules.weeklyMode === 'BLOCK' ? await loadEffectiveLimits(tx, people, business) : null;
     const openPool = existingOpen.map((o) => ({ ref: o, used: false }));
     const takenByPlan: { membershipId: string; startsAt: Date; endsAt: Date }[] = [];
 
@@ -816,6 +820,14 @@ export class ShiftTemplatesService {
           const onLeave = leaves.some((l) => l.membershipId === p.membershipId && day(l.startDate)! <= lastDay && day(l.endDate)! >= firstDay);
           if (overlap) reason = `${who}: aynı saatlerde başka bir vardiyası var; açık vardiya olarak yayınlanır.`;
           else if (onLeave) reason = `${who} o tarihte onaylı izinde; açık vardiya olarak yayınlanır.`;
+          else {
+            const max = limits?.get(p.membershipId)?.weeklyMaxMinutes.value ?? null;
+            const mine = [...busy, ...takenByPlan].filter((s) => s.membershipId === p.membershipId);
+            const total = max === null ? 0 : plannedWeekMinutes([...mine, p], weekOf(p.startsAt, tz), tz);
+            if (max !== null && total > max) {
+              reason = tmsg('{ad} bu vardiyayla o hafta {plan} planlanmış oluyor; haftada en fazla {sinir} yazılabilir. Açık vardiya olarak yayınlanır.', { ad: who, plan: hoursText(total), sinir: hoursText(max) });
+            }
+          }
         }
         if (!reason) {
           const availability = checkAvailability(slots.get(p.membershipId) ?? [], p.startsAt, p.endsAt, tz, who);

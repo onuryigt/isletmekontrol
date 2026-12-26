@@ -1,0 +1,86 @@
+---
+baslik: Menü, fiyat ve kampanyalar | Roof POS
+aciklama: Menüyü Excel’den yükleyin, seçenekleri bir kez yazın, yeni fiyatı pazartesi sabahına kurun. Saatli indirim, üç al iki öde, kupon ve fiyat etiketi.
+---
+<section class="hepsi-bas kap ikili">
+  <h1>Menü, fiyat ve kampanyalar</h1>
+  <div>
+    <p>Ürünü ve fiyatını bir yerde değiştirirsiniz. Kasa, garson telefonu ve misafirin açtığı QR menü aynı listeyi kullanır.</p>
+    <p class="eylem">{{kayit}}{{goster}}</p>
+  </div>
+</section>
+<div class="kap">{{ekran menu | Panelde satış kataloğu: ürünlerin fotoğrafı, fiyatı ve satışta olup olmadığı | (max-width:699px) 100vw, 91vw}}</div>
+
+<section class="kap pay" aria-labelledby="pazartesi">
+  <div class="ikili"><h2 id="pazartesi">Pazartesi yeni fiyat</h2><p>Gece yarısı kasanın başında fiyat değiştirmezsiniz. Hafta sonu eski fiyatla satar, pazartesi sabahı yenisiyle açarsınız.</p></div>
+  <ol class="gun fiyat-gun">
+    <li><time>Perşembe</time><div><h3>Listeyi indirirsiniz</h3><p>Bütün ürünler, kodu ve bugünkü fiyatıyla Excel dosyası olarak iner. Şubelerde fiyat farklıysa her şube ayrı sütundadır.</p></div></li>
+    <li><time>Cuma</time><div><h3>Yeni fiyatları yazıp yüklersiniz</h3><p>Hangi ürünün kaçtan kaça çıkacağı önce ekranda gösterilir. Siz onaylamadan hiçbir fiyat değişmez. Yalnız bir kategoriye yüzde 10 ekleyecekseniz dosyaya da gerek yoktur, panelden seçip uygularsınız.</p></div></li>
+    <li><time>Cumartesi</time><div><h3>Etiketleri basarsınız</h3><p>Vitrininizde fiyat etiketi varsa yalnız fiyatı değişen ürünleri seçersiniz.</p></div></li>
+    <li><time>Pazartesi</time><div><h3>06.00’da yeni fiyat geçer</h3><p>Saati cuma günü seçmiştiniz. Kasa ve QR menü yeni fiyatı gösterir, masadaki karekod aynı kalır.</p></div></li>
+  </ol>
+</section>
+
+<section class="kap pay karsi" aria-labelledby="excel">
+  <table class="tablo">
+    <caption>Yüklenecek dosyadan dört satır, örnek</caption>
+    <thead><tr><th scope="col">Kategori</th><th scope="col">Ürün</th><th scope="col" class="say">Fiyat</th></tr></thead>
+    <tbody>
+      <tr><td>Çorbalar</td><th scope="row">Mercimek çorbası</th><td class="say">140</td></tr>
+      <tr><td>Kahveler</td><th scope="row">Latte</th><td class="say">135</td></tr>
+      <tr><td>Kahveler</td><th scope="row">Türk kahvesi</th><td class="say">85</td></tr>
+      <tr><td>Tatlılar</td><th scope="row">San Sebastian</th><td class="say">230</td></tr>
+    </tbody>
+  </table>
+  <div class="metin">
+    <h2 id="excel">Yüz yirmi ürünü tek tek yazmayın</h2>
+    <p>Kategori, ürün adı, fiyat, KDV ve barkod sütunlarını doldurup dosyayı yüklersiniz. Olmayan kategori açılır. Hatalı satır varsa kaydetmeden önce satır numarasıyla gösterilir.</p>
+    <p>Dosyada olmayan tek şey ürün seçenekleridir. Boyu, sütü ve ek malzemeyi <a href="kafe.html#menu-b">bir kez yazıp</a> ürünlere bağlarsınız. Boy zorunlu, ekstra peynir isteğe bağlı olabilir. İsterseniz “en çok üç sos” gibi bir sınır da koyarsınız.</p>
+  </div>
+</section>
+
+<section class="tasli" aria-labelledby="kampanya"><div class="kap">
+  <div class="ikili"><h2 id="kampanya">Kampanyayı kasiyerin hatırlaması gerekmez</h2><p>Koşulu bir kez tanımlarsınız. Uygunsa kasa indirimi kendisi yapar, saati bitince durur. İsterseniz kampanyayı kasiyer seçer.</p></div>
+  <table class="tablo kamp">
+    <caption>Örnek kampanyalar ve hesapta yaptıkları</caption>
+    <thead><tr><th scope="col">Kampanya</th><th scope="col">Ne zaman işler</th><th scope="col">Örnek hesap</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Öğle menüsünde yüzde 15</th><td>Hafta içi 12.00 ile 14.00 arası, seçtiğiniz kategoride</td><td>₺400’lük yemekten ₺60 düşer. Sipariş 13.50’de girildiyse hesap 14.20’de ödense de indirim kalır.</td></tr>
+      <tr><th scope="row">Üç al, iki öde</th><td>Aynı gruptan üçüncü ürün eklenince</td><td>Tanesi ₺160 olan üç dürüm için ₺320 ödenir.</td></tr>
+      <tr><th scope="row">İki burgere bir kola yarı fiyatına</th><td>Koşuldaki ürünler aynı hesapta olunca</td><td>₺70’lik kola ₺35 yazılır.</td></tr>
+      <tr><th scope="row">KOMSU10 kuponu</th><td>Müşteri kodu söyleyince, toplam 200 kullanım</td><td>₺600’lük hesaptan ₺60 düşer. 201. kullanımda kod geçmez.</td></tr>
+    </tbody>
+  </table>
+  <p class="altyazi">Elle indirim yapılan ya da ikram edilen ürüne kampanya uygulanmaz. Yayına almadan önce örnek bir sepetle deneyip ne düşeceğini görürsünüz. Alkollü içkide kampanya yapmak yasaktır, kasa bunu denetlemez.</p>
+</div></section>
+
+<section class="kap pay" aria-labelledby="servis">
+  <h2 id="servis">Servis sürerken menü</h2>
+  <div class="tuk sahne">
+    {{ekran tukendi | Tükenen ürünler sayfasında çoban salata ve Satışa aç düğmesi | 460px | kesit}}
+    <dl class="satirlar">
+      <div><dt>Son altı porsiyon kaldı</dt><dd>Kalan adedi yazarsınız. Her satışta bir azalır, sıfıra inince ürün kapanır.</dd></div>
+      <div><dt>Yulaf sütü bitti</dt><dd>Latte satışta kalır, yalnız yulaf sütü seçeneği kapanır.</dd></div>
+      <div><dt>Bornova’da fiyat başka</dt><dd>Merkez fiyatını bozmadan o şubeye ayrı fiyat yazarsınız. <a href="cok-sube.html">Çok şube</a></dd></div>
+    </dl>
+  </div>
+</section>
+
+<section class="kap pay ikili" aria-labelledby="etiket">
+  <h2 id="etiket">Vitrin etiketi de aynı fiyattan çıkar</h2>
+  <div class="metin"><p>Ürünleri ve kaçar tane istediğinizi seçersiniz, ad, fiyat ve barkod etikete yerleşir. A4 yapışkanlı kâğıda ya da 60’a 40 milimetrelik ruloya göre PDF hazırlanır.</p><p>Ölçüyü bir sonraki sefer hatırlar. Kendi yazıcınızda önce bir sayfa deneyin, kenar boşluğu yazıcıdan yazıcıya değişir.</p></div>
+</section>
+
+<section class="sorular kap ikili" aria-labelledby="soru">
+  <h2 id="soru">Menüyle ilgili sorular</h2>
+  <div>
+    <details><summary>Bir seferde kaç ürün yükleyebilirim?</summary><p>Bir dosyada en çok 5.000 satır. Daha uzun listeyi bölüp yüklersiniz.</p></details>
+    <details><summary>İki kampanya aynı anda uygulanır mı?</summary><p>Siz karar verirsiniz. Birlikte çalışmalarına izin vermezseniz sırada önde olan uygulanır.</p></details>
+    <details><summary>Yeni fiyattan vazgeçersem?</summary><p>Saati gelmediyse planı iptal edersiniz, eski fiyat devam eder. Geçtiyse eski listeyi yeniden yüklersiniz.</p></details>
+    <details><summary>Menüyü fotoğraftan okutabilir miyim?</summary><p>Belge okuyabilen bir yapay zekâ hesabı bağlarsanız taslak çıkar, siz kontrol edip kaydedersiniz. <a href="asistan.html">Asistan sayfasında anlatılıyor.</a></p></details>
+  </div>
+</section>
+
+{{ilgili | İlgili sayfalar | qr-menu satis-ekrani yemek-maliyeti musteri-sadakat}}
+
+<section class="kap son-soz" aria-labelledby="son"><div><h2 id="son">Elinizdeki listeyi yükleyin</h2><p>Örnek dosyayı panelden indirin, on ürünle başlayın.</p></div><p class="eylem">{{kayit}}</p></section>

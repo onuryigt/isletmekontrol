@@ -78,8 +78,8 @@ def build(work, cache, output, key=None, revision=1):
     shutil.copy(sdk / 'runtimes/win-x64/native/WebView2Loader.dll', stage)
     for doc in ['LICENSE.txt', 'NOTICE.txt']:
         shutil.copy(sdk / doc, stage / ('WebView2-' + doc))
-    for font in ['inter', 'inter-tight']:
-        shutil.copy(REPO / 'node_modules/@fontsource-variable' / font / 'LICENSE', stage / (font + '-LICENSE.txt'))
+    for font in ['Onest', 'NotoSansArabic']:
+        shutil.copy(REPO / 'apps/web/src/design/font' / (font + '-OFL.txt'), stage)
     # Notepad on Windows 10 also recognises the Turkish UTF-8 text via BOM.
     (stage / 'BASLA.txt').write_bytes((HERE / 'BASLA.txt').read_text('utf-8').replace('\n','\r\n').encode('utf-8-sig'))
     # ICO supports a PNG payload directly.

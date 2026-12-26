@@ -5,7 +5,7 @@ import { CurrentAccess, Public, RequirePermission } from '../../common/decorator
 import { FinanceDocumentUploadInterceptor } from '../../finance/finance-document-upload.interceptor';
 import { PosAuthService } from '../pos-auth.service';
 import type { PosHeaders } from '../remote-approval.controller';
-import { DayEnd, DrawerRules, ExpenseInput, Movement, Opening, ReportFilter, ReportPrint, Resolution } from './drawer.dto';
+import { DayEnd, DrawerRules, ExpenseInput, FinishDay, Movement, Opening, ReportFilter, ReportPrint, Resolution, SpotCount, SpotCountDecision } from './drawer.dto';
 import { DrawerService } from './drawer.service';
 import { refuse, tillRefusal } from './rules';
 
@@ -32,6 +32,9 @@ export class DrawerController {
   @Get('drawers/status')
   async status(@Headers() h: PosHeaders) { return this.service.status(await this.staff(h)); }
 
+  @Get('drawers/requests/:id')
+  async request(@Headers() h: PosHeaders, @Id() id: string) { return this.service.requestResult(await this.staff(h), id); }
+
   @Get(['drawers','day-end'])
   async state(@Headers() h: PosHeaders) { return this.service.state(await this.staff(h)); }
 
@@ -40,6 +43,12 @@ export class DrawerController {
 
   @Post('drawers/:id/movements') @HttpCode(200)
   async move(@Headers() h: PosHeaders, @Id() id: string, @Body() b: Movement) { return this.service.move(await this.staff(h), id, b); }
+
+  @Post('drawers/:id/spot-counts') @HttpCode(200)
+  async spotCount(@Headers() h: PosHeaders, @Id() id: string, @Body() b: SpotCount) { return this.service.spotCount(await this.staff(h), id, b); }
+
+  @Post('drawers/spot-counts/:id/decision') @HttpCode(200)
+  async decideCount(@Headers() h: PosHeaders, @Id() id: string, @Body() b: SpotCountDecision) { return this.service.decideCount(await this.staff(h), id, b); }
 
   @Post('drawers/:id/expenses') @HttpCode(200)
   async expense(@Headers() h: PosHeaders, @Id() id: string, @Body() b: ExpenseInput) { return this.service.expense(await this.staff(h), id, b); }
@@ -61,6 +70,9 @@ export class DrawerController {
 
   @Post('day-end') @HttpCode(200)
   async end(@Headers() h: PosHeaders, @Body() b: DayEnd) { return this.service.close(await this.staff(h), b); }
+
+  @Post('day-end/finish') @HttpCode(200)
+  async finish(@Headers() h: PosHeaders, @Body() b: FinishDay) { return this.service.finish(await this.staff(h), b); }
 }
 
 @Controller('pos-admin/drawers')
@@ -76,6 +88,11 @@ export class DrawerPanelController {
   @Post(':id/sessions/:sessionId/z') @HttpCode(200) @RequirePermission('POS_MANAGE')
   retryZ(@CurrentAccess() a: Access, @Id() id: string, @Param('sessionId', new ParseUUIDPipe()) sessionId: string) {
     return this.service.retryZ(a, id, sessionId);
+  }
+
+  @Post(':id/spot-counts/:countId/decision') @HttpCode(200) @RequirePermission('POS_APPROVE')
+  decideCount(@CurrentAccess() a: Access, @Id() id: string, @Param('countId', new ParseUUIDPipe()) countId: string, @Body() b: SpotCountDecision) {
+    return this.service.decideCountInPanel(a, id, countId, b);
   }
 
   @Put(':id/rules') @RequirePermission('POS_MANAGE')

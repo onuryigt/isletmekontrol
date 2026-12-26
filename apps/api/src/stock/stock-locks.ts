@@ -5,7 +5,7 @@
  * Kilit sırası her yerde aynıdır (ters sıra kilitlenme yaratır):
  *   1. fatura, 2. sipariş, 3. transfer / stok girişi / zayi / geri çağırma /
  *   satış fişi, 4. ürün talepleri, 5. depo (sayım), 6. belge numarası,
- *   7. ürün kartları. Aynı türden birden çok satır kimlik sırasıyla kilitlenir.
+ *   7. ürün kartları, 8. partiler. Aynı türden birden çok satır kimlik sırasıyla kilitlenir.
  *   Bir işlem birden çok hareket yazacaksa bütün ürünlerini baştan kilitler.
  *
  * `FOR NO KEY UPDATE`: iki yazan yine birbirini bekler, ama satıra yalnızca
@@ -14,15 +14,16 @@
  */
 import { Prisma } from '@prisma/client';
 
+import { idList } from '../db/id-list';
 import type { Tx } from '../db/prisma.service';
 
-type LockedTable = 'ledger_invoices' | 'purchase_orders' | 'stock_transfers' | 'stock_entries' | 'stock_wastes' | 'sales' | 'stock_product_requests' | 'stock_products';
+type LockedTable = 'ledger_invoices' | 'purchase_orders' | 'stock_transfers' | 'stock_entries' | 'stock_wastes' | 'sales' | 'stock_product_requests' | 'stock_recipes' | 'stock_recalls' | 'stock_lots' | 'stock_products';
 
 /** Satırları kimlik sırasıyla işlem sonuna kadar kilitler. */
 export async function lockRows(tx: Tx, table: LockedTable, ids: Iterable<string>): Promise<void> {
-  const sorted = [...new Set(ids)].sort();
-  if (!sorted.length) return;
-  await tx.$queryRaw(Prisma.sql`SELECT "id" FROM ${Prisma.raw(`"${table}"`)} WHERE "id" = ANY(${sorted}::uuid[]) ORDER BY "id" FOR NO KEY UPDATE`);
+  const list = [...ids];
+  if (!list.length) return;
+  await tx.$queryRaw(Prisma.sql`SELECT t."id" FROM ${idList(list)} JOIN ${Prisma.raw(`"${table}"`)} t ON t."id" = w.id ORDER BY t."id" FOR NO KEY UPDATE OF t`);
 }
 
 /** Ürün kartlarını kilitler: aynı ürünün hareketleri sıraya girer. */

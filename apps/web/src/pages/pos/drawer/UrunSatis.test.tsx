@@ -7,7 +7,7 @@ import type { PosApi } from '../posApi';
 import { translate } from '../terminalWords';
 import { Drawer } from './Drawer';
 import { RegisterReport } from './RegisterReport';
-import { Report } from './Report';
+import { Report, Result, ZReport } from './Report';
 import type { CourierList, CourierTotals, ProductList, ProductRow } from './ReportLists.types';
 import type { State, Stats } from './types';
 
@@ -431,6 +431,17 @@ describe('yetki', () => {
 describe('diller', () => {
   // Fişteki ve listedeki veri adları çevrilmez; kalan metinde Türkçe kaynak görülmez.
   const source = /Ürün satış|Açık adisyonlar|Seçenekleri göster|Bütün liste|Servis ücreti|Ciro dışı|Kurye özeti|Teslimat|Çevrimiçi|Ortalama süre|Eldeki nakit|Devredilen|teslim edilemedi|yolda|Kurye seçilmemiş|Platform kuryesi|İkram|arasında fark/;
+  it('ürün araması ekran dili Türkçe değilken de Türkçe harfleri tanır', async () => {
+    await setLanguage('en', { remember: false });
+    const list = { ...products, categories: [{ ...products.categories[0], products: [row({ name: 'KIRMIZI ŞERBET' }), row({ name: 'Mocha' })] }] };
+    const { container } = render(<Report panel data={stats({ products: list })}/>);
+    fireEvent.click(container.querySelectorAll('[aria-pressed]')[0]);
+    for (const value of ['kırmızı', 'kirmizi serbet']) {
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value } });
+      expect(screen.getAllByRole('rowheader').map((x) => x.textContent)).toEqual([expect.stringContaining('KIRMIZI ŞERBET')]);
+    }
+  });
+
   it.each<PanelLanguage>(['en', 'ar', 'de', 'ru', 'fr', 'es'])('panel %s dilinde listeler çevrilir', async language => {
     await setLanguage(language, { remember: false });
     const { container } = render(<Report panel data={stats({ products: { ...products, reconcile: { ...products.reconcile, difference: 5 } } })}/>);
@@ -446,10 +457,13 @@ describe('diller', () => {
   it.each(POS_LANGUAGES.filter(l => l !== 'tr'))('kasa %s dilinde liste ve pencere çevrilir, fişe o dil gider', async language => {
     localStorage.setItem('ik.pos.language', language);
     const { post, view } = open();
-    await waitFor(() => expect(view.container.querySelectorAll('[aria-pressed]').length).toBeGreaterThan(2));
-    fireEvent.click(view.container.querySelectorAll('[aria-pressed]')[0]);
+    const productsTab = await screen.findByRole('button', { name: translate(language, 'Ürünler', 'Products') });
+    fireEvent.click(productsTab);
+    expect(productsTab).toHaveAttribute('aria-pressed', 'true');
     expect(view.container.textContent).not.toMatch(source);
-    fireEvent.click(view.container.querySelectorAll('[aria-pressed]')[2]);
+    const couriersTab = screen.getByRole('button', { name: translate(language, 'Kuryeler', 'Couriers') });
+    fireEvent.click(couriersTab);
+    expect(couriersTab).toHaveAttribute('aria-pressed', 'true');
     expect(view.container.textContent).not.toMatch(source);
     fireEvent.click(screen.getByRole('button', { name: translate(language, 'Yazdır', 'Print') }));
     const box = await screen.findByRole('dialog');
@@ -825,4 +839,91 @@ it('bekleyen işin penceresi kimin ve hangi terminalin raporu olduğunu yazar', 
   await printDialog();
   expect(dialog()).toHaveTextContent('Ali');
   expect(dialog()).toHaveTextContent('Bar');
+});
+
+describe('Şube, vardiya ve iade ayrımı', () => {
+  const breakdown = { currency: 'TRY', rows: [
+    { kind: 'MEAL_CARD', name: 'Yemek kartı', gross: 10000, refunded: 2100 },
+    { kind: 'ACCOUNT', name: 'Cari satış', gross: 7500, refunded: 0 },
+    { kind: 'CARD', name: 'Kart', gross: 0, refunded: 2000 },
+  ] };
+
+  it('onay yetkilisine tüm şubeyi açar, kapsamı değiştirmek eski filtreyi temizler', async () => {
+    const get = vi.fn(async (path: string) => stats({ applied: path.includes('scope=shift')
+      ? { scope: 'shift', memberName: 'Mine', terminalName: null }
+      : { scope: 'branch', memberName: null, terminalName: null } }));
+    render(<RegisterReport api={{ drawer: { get } } as unknown as PosApi} state={{ ...state, canApprove: true }} memberId="u" lock={vi.fn()} />);
+    await screen.findByText('₺1.130,20');
+    expect(get).toHaveBeenCalledWith('/reports/x?scope=branch');
+    expect(screen.getByRole('button', { name: 'Şube geneli' })).toHaveAttribute('aria-pressed', 'true');
+    await pick('Personel', 'Ali');
+    fireEvent.click(screen.getByRole('button', { name: 'Vardiyam' }));
+    expect(await screen.findByText(/Yalnız sizin vardiyanız/)).toBeVisible();
+    expect(get).toHaveBeenLastCalledWith('/reports/x?scope=shift');
+    fireEvent.click(screen.getByRole('button', { name: 'Şube geneli' }));
+    await screen.findByText('₺1.130,20');
+    expect(get).toHaveBeenLastCalledWith('/reports/x?scope=branch');
+    expect(screen.queryByText(/Yalnız sizin vardiyanız/)).toBeNull();
+  });
+
+  it('brüt tutarı korur, tamamlanan iadeyi ve önceki satıştan eksiye dönen yöntemi gösterir', () => {
+    render(<Report data={stats({ paymentBreakdown: breakdown, methods: [{ name: 'Toplu', quantity: 2, total: 17500, percent: 100 }] })}/>);
+    fireEvent.click(screen.getByRole('button', { name: 'Ödeme türleri' }));
+    expect(screen.getByText('Brüt · iadeler düşülmedi')).toBeVisible();
+    const table = screen.getByRole('table', { name: 'İade sonrası ödemeler' });
+    expect(within(table).getByText('Yemek kartı').closest('tr')).toHaveTextContent('₺79,00');
+    expect(within(table).getByText('Kart').closest('tr')).toHaveTextContent(/[-−].*20,00/);
+    expect(within(table).getByText('Toplam').closest('tr')).toHaveTextContent('₺175,00₺41,00₺134,00');
+  });
+
+  it.each([undefined, null, { ...breakdown, currency: 'EUR' }, { ...breakdown, rows: [{ ...breakdown.rows[0], refunded: -1 }] }])('eksik veya tutarsız dökümde net uydurmaz (%#)', data => {
+    render(<Report data={stats({ paymentBreakdown: data })}/>);
+    fireEvent.click(screen.getByRole('button', { name: 'Ödeme türleri' }));
+    expect(screen.queryByRole('table', { name: 'İade sonrası ödemeler' })).toBeNull();
+    expect(screen.getByText(/net döküm alınamadı/)).toBeVisible();
+  });
+
+  it('gün sonu sayım farkına cari satışı ve yemek kartını katmaz', () => {
+    const amounts = { cash: 0, card: 0, mobile: 0 };
+    render(<Result currency="TRY" data={{ ...amounts, totalDiff: 0, diff: amounts, banks: [], paymentBreakdown: breakdown,
+      system: { ...amounts, cashPayout: 0, expenses: 0, courier: 0, collections: 0, flow: 0, refund: 4100 } }} />);
+    expect(screen.getByText(/Toplam fark/)).toHaveTextContent('₺0,00');
+    expect(screen.getByText('Cari satış').closest('tr')).toHaveTextContent('₺75,00');
+    expect(screen.getByText('Yemek kartı').closest('tr')).toHaveTextContent('₺79,00');
+  });
+});
+
+describe('Gün sonu bilgi durumları', () => {
+  it('cihaz yapılandırılmadığında başarı, bekleme veya tekrar deneme sunmaz', () => {
+    render(<ZReport retry={vi.fn()} z={{ status: 'NOT_CONFIGURED', expected: 0, devices: [] }}/>);
+    expect(screen.getByRole('alert')).toHaveTextContent('Mali cihaz tanımlı değil. Z raporu alınmadı.');
+    expect(screen.queryByText(/Z bekliyor|Z alındı/)).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('cihaz satırları boşken toplam farkı gizlemez', () => {
+    render(<ZReport z={{ status: 'OK', expected: 1200, amount: 1000, difference: -200, devices: [] }}/>);
+    expect(screen.getByRole('alert')).toHaveTextContent('Tutar uyuşmazlığı');
+  });
+
+  it('tahsilatsız dönem ile eksik dökümü ayırır, Ödenmez kapsamını açıklar', () => {
+    render(<Report data={stats({ paymentBreakdown: { currency: 'TRY', rows: [] } })}/>);
+    fireEvent.click(screen.getByRole('button', { name: 'Ödeme türleri' }));
+    expect(screen.getByText(/Ödenmez kayıtları/)).toBeVisible();
+    expect(screen.getByText('Bu dönemde tahsilat veya iade yok.')).toBeVisible();
+    expect(screen.queryByText(/net döküm alınamadı/)).toBeNull();
+    expect(screen.queryByRole('table', { name: 'İade sonrası ödemeler' })).toBeNull();
+  });
+
+  it.each(POS_LANGUAGES.filter(l => l !== 'tr'))('ödeme özeti %s dilinde Türkçeye düşmez', language => {
+    for (const key of ['Method', 'Gross', 'Payments after refunds', 'Drawer count', 'Whole branch',
+      'Net payment details unavailable.', 'No collected payments or refunds in this period.',
+      'The payment amount above includes No charge entries. The net breakdown excludes them.',
+      'No fiscal device configured. No Z report issued.', 'Gross · before refunds',
+      'The count covers only cash, card and mobile. Net payment details unavailable.',
+      'Gross payment shares · before refunds', 'Only your shift is shown. Select Whole branch for all registers.',
+      'Excludes tips. Refunds of earlier sales can make the net amount negative.']) {
+      expect(translate(language, 'eksik', key), key).not.toBe('eksik');
+    }
+  });
 });

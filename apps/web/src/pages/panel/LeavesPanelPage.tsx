@@ -30,7 +30,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import type { Leave, LeaveActual, LeaveOverlap, LeaveStatus, LeaveType } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
-import { StatTile } from '../../components/ui';
+import { filterRowSx, StatTile } from '../../components/ui';
 import { useDs } from '../../design/ds';
 import { addDays, dayKey, fmtDate, LEAVE_STATUS, LEAVE_TYPE_LABEL, startOfWeek } from '../../lib/format';
 import { can } from '../../lib/permissions';
@@ -453,7 +453,7 @@ function AllLeaves({ canManage, onDone }: { canManage: boolean; onDone(message: 
   const totals = actualTotals(shown);
   return (
     <>
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 1.5 }} flexWrap="wrap" useFlexGap>
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 1.5, ...filterRowSx }} flexWrap="wrap" useFlexGap>
         <TextField
           size="small"
           label={translate('Kişi ara')}

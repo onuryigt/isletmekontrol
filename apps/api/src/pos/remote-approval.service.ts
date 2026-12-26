@@ -5,6 +5,7 @@ import { audit } from '../audit/audit';
 import { panelOrder, waitInfo } from './approval-wait';
 import { appUrl } from '../mail/mail';
 import { Access } from '../access/access';
+import { DatabaseBusy } from '../db/pool';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { onCommit } from '../db/request-context';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -15,12 +16,13 @@ import { StaffCtx } from './pos-auth.service';
 import { ApprovalPinDto, TicketCommandDto } from './pos.dto';
 import { PosTicketsService } from './tickets.service';
 import { guard as guardFiscal } from './edocument/fiscal.service';
-import { distributeRefund } from './split';
-import { PAID_TICKET_COMMANDS, refundablePayments } from './payments';
+import { quoteRefund } from './refund-quote';
+import { PAID_TICKET_COMMANDS } from './payments';
 import { approvalTargets, assertUnchanged } from './remote-targets';
 import { SELLING_ROLES } from './settings';
+import { assertRefundRuleKept } from './refund-rule';
 import { startOfDay } from './ticket-ops';
-import { ApprovalDevices, approvalError, assertPending, canDecideHere, deadlines, deviceFor, DecisionDto, defaults, eligible, failureCode, RemotePolicyDto, signature, validSignature } from './remote-policy';
+import { ApprovalDevices, approvalError, assertPending, canDecide, canDecideHere, deadlines, deviceFor, DecisionDto, defaults, eligible, failureCode, remoteApprovers, RemotePolicyDto, signature, validSignature } from './remote-policy';
 import { tmsg } from '../i18n/msg';
 import { t, translateText } from '../i18n/dictionary';
 import { recipientLanguage } from '../i18n/language';
@@ -85,6 +87,7 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
         if (!update.people.length && !update.roles.length || update.people.some(p => !members.some(m => m.membershipId === p.membershipId) ||
             p.terminalId && !terminals.some(t => t.id === p.terminalId)) || update.roles.some(id => !roles.some(r => r.id === id)) ||
             update.rules.some(r => r.enabled && !members.some(m => eligible(m, branch, r.action, update)))) throw required();
+        await assertRefundRuleKept(tx, access, branch.businessId, { branch, overrides: update.rules });
         const settings = json(update);
         await tx.posRemotePolicy.upsert({ where: { branchId }, create: { accountId: access.accountId, branchId, settings }, update: { settings } });
         await audit(tx, access, { action: 'pos.approval_rules_updated', entityType: 'Branch', entityId: branchId,
@@ -132,14 +135,15 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
       // u-pano: panelde bekleyenler en uzun bekleyenden başlar; terminalin sırası değişmez.
       const now = new Date();
       const ordered = terminal ? rows : panelOrder(rows, now);
-      return { branches, requesters: requesterSummary(rows), rows: ordered.map(({ recipients, command, ...r }) => {
+      return { branches: branches.map(b => ({ ...b, requesters: requesterSummary(rows.filter(r => r.branchId === b.id)) })),
+        requesters: requesterSummary(rows), rows: ordered.map(({ recipients, command, ...r }) => {
         const own = r.requesterId === access.membershipId;
         const scheduled = r.decision === 'PENDING' && !r.smsSentAt && r.smsAt < r.expiresAt;
         const branch = branches.find(b => b.id === r.branchId);
         const policy = byBranch.get(r.branchId) ?? defaults;
         const permitted = !!branch && recipients.includes(access.membershipId) &&
           canDecideHere(policy, access.membershipId, terminal?.terminalId) &&
-          eligible({ access, membershipId: access.membershipId }, branch, r.action, policy);
+          canDecide({ access, membershipId: access.membershipId }, branch, r.action, policy);
         // Diğer garsonlar açık talebin yalnız işlem özetini görür.
         if (terminal && !own && !permitted) return { id: r.id, ticketId: r.ticketId, summary: r.summary, decision: r.decision, expiresAt: r.expiresAt, action: r.action, amount: r.amount };
         const local = !terminal || r.terminalId === terminal.terminalId;
@@ -167,11 +171,10 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
       const policy = await policyFor(tx, branchId);
       const branch = { id: branchId, businessId: ctx.businessId };
       const terminals = await approvalTerminals(tx, accountId, branchId);
-      const recipients = (await membersWithAccess(tx, accountId)).filter(m => {
+      const recipients = remoteApprovers(await membersWithAccess(tx, accountId), branch, gate.action, policy, m => {
         const device = deviceFor(policy, m.membershipId);
-        return m.membershipId !== requesterId && gate.allows(m) && eligible(m, branch, gate.action, policy) &&
-          (!device || terminals.some(t => t.id === device));
-      }).map(m => m.membershipId);
+        return m.membershipId !== requesterId && gate.allows(m) && (!device || terminals.some(t => t.id === device));
+      }, gate.ownerDecides).map(m => m.membershipId);
       if (!recipients.length) throw required();
       const now = new Date();
       const daily = async (types: string[]) => {
@@ -181,8 +184,8 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
       };
       const voids = await daily(['VOID_LINE', 'CANCEL_TICKET', 'WASTE_LINE']);
       const treats = await daily(['TREAT']);
-      const parts = gate.action === 'REFUND' ? distributeRefund(gate.amount, refundablePayments(ticket).collectible
-        .map(p => ({ id: p.id, available: p.amount - p.refundedAmount }))).parts : [];
+      // Onaycı, iade komutunun dağıtacağı ödemeleri görür. Biten iadede bütün parçalar başarılıdır; fiş kimliği aranmaz.
+      const parts = gate.action === 'REFUND' && command.type === 'REFUND' ? quoteRefund(ticket, ticket.refunds.map(r => ({ ...r, saleId: null })), command.lines).parts : [];
       const snapshot = json({
         branchName: ctx.branchName, terminalName: ctx.terminalName, tableName: ticket.table?.name, number: ticket.number,
         ...targets.snapshot, version: ticket.version, total: ticket.total, discountTotal: ticket.discountTotal,
@@ -190,9 +193,9 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
           requestedQuantity: command.lines?.filter(p => p.lineId === l.id).reduce((n, p) => n + (p.quantity ?? Number(l.quantity) - Number(l.refundedQuantity)), 0),
           unitPrice: l.unitPrice, selected: l.id === command.lineId || !!command.lineIds?.includes(l.id) || !!command.lines?.some(p => p.lineId === l.id) })),
         payments: ticket.payments.map(p => ({ id: p.id, name: p.name, amount: p.amount, status: p.status,
-          selected: gate.action === 'REFUND' ? parts.some(part => part.id === p.id) : p.id === command.paymentId,
+          selected: command.type === 'REFUND' ? parts.some(part => part.id === p.id) : p.id === command.paymentId,
           requestedRefund: parts.find(part => part.id === p.id)?.amount, refunded: p.refundedAmount, device: ['TERMINAL', 'QR'].includes(p.source) })),
-        restock: gate.action === 'REFUND' ? command.restock ?? true : undefined,
+        restock: command.type === 'REFUND' ? command.restock ?? true : undefined,
         voids, treats, suspicious: voids.count >= 5 || gate.action === 'TICKET_CANCEL' || (gate.percent ?? 0) >= 30,
         reasons: gate.reasons, reason: command.reason, note: command.reasonNote, unitPrice: command.unitPrice,
         discountType: command.discountType, discountValue: command.discountValue, quantity: command.quantity,
@@ -250,7 +253,7 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
         !(await approvalTerminals(tx, accountId, r.branchId)).some(t => t.id === terminal.terminalId))) throw forbidden();
       if (!branch || membershipId === r.requesterId || !member ||
         (via !== 'POS_PIN' && !r.recipients.includes(membershipId)) ||
-        !eligible(member, branch, r.action, via === 'POS_PIN' ? defaults : policy)) throw forbidden();
+        !canDecide(member, branch, r.action, via === 'POS_PIN' ? defaults : policy)) throw forbidden();
       const now = new Date();
       assertPending(r, now);
       if (dto.signature != null && (!r.smsSentAt || !validSignature(r, membershipId, dto.signature))) throw forbidden();
@@ -289,7 +292,7 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
         const manager = people.find(p => p.membershipId === r.decidedBy);
         if (!actor?.access.coversBranch('POS_SELL', b) || !manager) throw forbidden();
         const policy = r.decidedVia === 'POS_PIN' ? defaults : await policyFor(tx, branchId);
-        if (!eligible(manager, b, r.action, policy)) throw forbidden();
+        if (!canDecide(manager, b, r.action, policy)) throw forbidden();
         const snapshot = r.snapshot as { fingerprint?: string; decisionTerminalId?: string };
         if (r.decidedVia === 'TERMINAL' && (!snapshot.decisionTerminalId ||
             deviceFor(policy, manager.membershipId) !== snapshot.decisionTerminalId ||
@@ -320,6 +323,8 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
       try { await outcome(); } catch { Logger.warn('Onaylanan işlemin cihaz sonucu denetleniyor.'); }
       return await this.db.run({ accountId }, async tx => this.deviceResult(tx, await lock(tx, accountId, id)));
     } catch (err) {
+      // Yoğunluk ret değildir: onay sonuçsuz kalır, zamanlayıcı yeniden uygular.
+      if (err instanceof DatabaseBusy) return null;
       // Başarısız adisyon işlemi tamamen geri alındıktan sonra sonucu yaz.
       return this.db.run({ accountId }, async tx => {
         const r = await lock(tx, accountId, id);
@@ -342,6 +347,15 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
       });
       if (!payment || payment.status === 'PENDING_DEVICE_VOID') return null;
       if (payment.status !== 'VOIDED') failureCode = 'payment_removal_failed';
+    } else if ((r.command as { type?: string }).type === 'PAYMENT_RETURN') {
+      const { paymentId } = r.command as { paymentId: string };
+      const payment = await tx.posTicketPayment.findFirst({ where: { accountId, ticketId, id: paymentId }, select: { status: true } });
+      if (payment?.status !== 'RETURNED') {
+        const refund = await tx.posRefund.findFirst({ where: { accountId, branchId, ticketId, approvalId }, select: { payments: true } });
+        const parts = refund?.payments as { status: string }[] | undefined;
+        if (!parts?.length || parts.some(p => p.status === 'PENDING')) return null;
+        failureCode = 'refund_device_failed';
+      }
     } else if (r.action === 'REFUND') {
       const refund = await tx.posRefund.findFirst({ where: { accountId, branchId, ticketId, approvalId }, select: { payments: true } });
       const parts = refund?.payments as { status: string }[] | undefined;
@@ -355,34 +369,42 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
 
   async tick(now = new Date()) {
     const accounts = await this.db.run({}, tx => tx.$queryRaw<{ id: string }[]>`SELECT pos_approval_due_accounts(${now.toISOString()}::timestamp) AS id`);
-    for (const { id: accountId } of accounts) {
-      const due = await this.db.run({ accountId }, tx => tx.posApprovalRequest.findMany({ where: { OR: [
-        { decision: 'PENDING', OR: [{ expiresAt: { lte: now } }, { smsSentAt: null, smsAt: { lte: now } }] },
-        { decision: 'APPROVED', result: null },
-      ] } }));
-      for (const row of due) {
-        if (row.decision === 'APPROVED') { await this.apply(row); continue; }
-        await this.db.run({ accountId }, async tx => {
-          const r = await lock(tx, accountId, row.id);
-          if (r.decision !== 'PENDING') return;
-          if (r.expiresAt <= now) {
-            const saved = await tx.posApprovalRequest.update({ where: { id: r.id }, data: { decision: 'EXPIRED', failureCode: 'expired', decidedAt: now } });
-            this.announce(saved);
-          } else if (!r.smsSentAt && r.smsAt <= now) {
-            const branch = await tx.branch.findFirst({ where: { id: r.branchId, archivedAt: null } });
-            const policy = await policyFor(tx, r.branchId);
-            const ids = (await membersWithAccess(tx, accountId, { ids: r.recipients }))
-              .filter(m => branch && eligible(m, branch, r.action, policy)).map(m => m.membershipId);
-            const people = await tx.membership.findMany({ where: { id: { in: ids }, status: 'ACTIVE' }, select: { id: true, user: { select: { phone: true } } } });
-            for (const p of people) if (p.user.phone) {
-              const lang = await recipientLanguage(tx, { accountId, membershipId: p.id });
-              const text = t(lang, 'Satış onayı {link}', { link: appUrl() + link(r.id) + '#sms=' + signature(r, p.id) });
-              onCommit(() => this.devices.sms.send({ to: p.user.phone!, text }));
-            }
-            await tx.posApprovalRequest.update({ where: { id: r.id }, data: { smsSentAt: now } });
+    for (const { id } of accounts) {
+      // Bir işletmenin kilidi ya da hatası ötekilerin onaylarını durdurmasın; kalanı sonraki turda denenir.
+      await this.tickAccount(id, now).catch(e => {
+        if (e instanceof DatabaseBusy) Logger.warn('Yoğun bir hesabın onay denetimi sonraki tura kaldı.');
+        else Logger.error('Onayların süre denetimi tamamlanamadı.');
+      });
+    }
+  }
+
+  private async tickAccount(accountId: string, now: Date) {
+    const due = await this.db.run({ accountId }, tx => tx.posApprovalRequest.findMany({ where: { OR: [
+      { decision: 'PENDING', OR: [{ expiresAt: { lte: now } }, { smsSentAt: null, smsAt: { lte: now } }] },
+      { decision: 'APPROVED', result: null },
+    ] } }));
+    for (const row of due) {
+      if (row.decision === 'APPROVED') { await this.apply(row); continue; }
+      await this.db.run({ accountId }, async tx => {
+        const r = await lock(tx, accountId, row.id);
+        if (r.decision !== 'PENDING') return;
+        if (r.expiresAt <= now) {
+          const saved = await tx.posApprovalRequest.update({ where: { id: r.id }, data: { decision: 'EXPIRED', failureCode: 'expired', decidedAt: now } });
+          this.announce(saved);
+        } else if (!r.smsSentAt && r.smsAt <= now) {
+          const branch = await tx.branch.findFirst({ where: { id: r.branchId, archivedAt: null } });
+          const policy = await policyFor(tx, r.branchId);
+          const ids = (await membersWithAccess(tx, accountId, { ids: r.recipients }))
+            .filter(m => branch && canDecide(m, branch, r.action, policy)).map(m => m.membershipId);
+          const people = await tx.membership.findMany({ where: { id: { in: ids }, status: 'ACTIVE' }, select: { id: true, user: { select: { phone: true } } } });
+          for (const p of people) if (p.user.phone) {
+            const lang = await recipientLanguage(tx, { accountId, membershipId: p.id });
+            const text = t(lang, 'Satış onayı {link}', { link: appUrl() + link(r.id) + '#sms=' + signature(r, p.id) });
+            onCommit(() => this.devices.sms.send({ to: p.user.phone!, text }));
           }
-        });
-      }
+          await tx.posApprovalRequest.update({ where: { id: r.id }, data: { smsSentAt: now } });
+        }
+      });
     }
   }
 }

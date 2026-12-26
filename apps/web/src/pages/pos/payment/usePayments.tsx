@@ -43,6 +43,7 @@ import {
   paySettings,
   paymentStatus,
   payErrorText,
+  returnHint,
   selectionTotal,
   SPECIAL_KINDS,
   usesCashStep,
@@ -106,7 +107,7 @@ export interface PaymentDeps {
 /** POS-10b: kesikte "sonra eşle" ile alınabilen kart türleri (sunucu `CARD_LATER_KINDS`). */
 export const CARD_LATER_KINDS = new Set(['CARD', 'MEAL_CARD']);
 
-type Correction = { kind: 'void' | 'edit'; ticket: Ticket; payment: TicketPayment; methods: Method[] };
+type Correction = { kind: 'void' | 'edit' | 'return'; ticket: Ticket; payment: TicketPayment; methods: Method[] };
 type Special =
   | { kind: 'unpaid'; ticket: Ticket; method: Method; intent: PayIntent }
   | { kind: 'account'; ticket: Ticket; method: Method; intent: PayIntent }
@@ -851,6 +852,35 @@ export function usePayments(d: PaymentDeps) {
         }}
       />
     );
+  } else if (sp?.kind === 'return') {
+    const p = sp.payment;
+    specialLayer = (
+      <ReasonPrompt
+        title={`Ödemeyi iade et: ${p.name} · ${fmtMoney(p.amount)}`}
+        subtitle={returnHint(p)}
+        reasons={reasonsFor(reasonsOps, 'REFUND')}
+        effect={{ label: 'İade edilecek tutar', amount: p.amount }}
+        confirmLabel="İade et"
+        danger
+        hint={hint(can.refund)}
+        onClose={() => setSpecial(null)}
+        onSubmit={async (v) => {
+          const dd = ref.current;
+          const cmd: TicketCommand = { type: 'PAYMENT_RETURN', paymentId: p.id, reason: v.reason, ...(v.note ? { reasonNote: v.note } : {}) };
+          const res = await approval.run(a => {
+            checkCorrection(sp);
+            return ref.current.run({ ...cmd, ...(a ? { approval: a } : {}) });
+          }, `${p.name} · ${fmtMoney(p.amount)} iade`, undefined,
+            dd.server ? { ticket: dd.server, cmd, valid: () => isCurrent(sp), sent: () => {
+              setSpecial(null);
+              dd.notify({ severity: 'info', text: 'Talep gönderildi. Sonucu Onaylar bölümünde izleyebilirsiniz.' });
+            } } : undefined);
+          if (!res) return;
+          setSpecial(null);
+          dd.notify({ severity: 'success', text: `${p.name} ${fmtMoney(p.amount)} iade edildi.` });
+        }}
+      />
+    );
   } else if (sp?.kind === 'edit') {
     const p = sp.payment;
     specialLayer = <EditPaymentDialog payment={p} methods={d.methods} reasons={reasonsFor(reasonsOps, 'PAYMENT_EDIT')} hint={hint(can.paymentEdit)} onClose={() => setSpecial(null)} onSubmit={async (methodId, v) => {
@@ -909,6 +939,7 @@ export function usePayments(d: PaymentDeps) {
         onCloseTicket={closeTicket}
         onVoid={(p) => t && setSpecial({ kind: 'void', ticket: t, methods: d.methods, payment: p })}
         onEdit={(p) => t && setSpecial({ kind: 'edit', ticket: t, methods: d.methods, payment: p })}
+        onReturn={(p) => t && setSpecial({ kind: 'return', ticket: t, methods: d.methods, payment: p })}
         onWait={(p) => {
           const method = d.methods.find(m => m.id === p.paymentMethodId && m.kind === p.kind);
           const mode = p.mode;

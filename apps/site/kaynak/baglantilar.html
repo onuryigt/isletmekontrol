@@ -1,0 +1,117 @@
+---
+baslik: Bağlantılar: bugün çalışanlar ve hazırlananlar | Roof POS
+aciklama: Excel, muhasebe dosyası, e-fatura yükleme, başka kasadan satış, veri API’si. Hangi bağlantı bugün çalışır, hangisi henüz hazır değil.
+---
+<section class="kap ikili hepsi-bas">
+  <h1>Bağlantılar</h1>
+  <p class="lead">Muhasebecinizin istediği dosya, eski kasanızın satışları, kendi yazılımınız. Önce bugün kullanabileceklerinizi, aşağıda da henüz hazır olmayanları yazdık.</p>
+</section>
+
+<section class="kap son-pay" aria-labelledby="bugun">
+  <h2 id="bugun" class="orta">Bugün kullanabilecekleriniz</h2>
+  <table class="tablo yigin">
+    <thead><tr><th scope="col">Bağlantı</th><th scope="col">Ne işe yarar</th><th scope="col">Sizin yapacağınız</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Excel ve CSV</th><td>Menünüz toplu yüklenir. Fiyat listesi ve satış raporları Excel olarak iner.</td><td>Örnek dosyayı indirip kendi ürünlerinizle doldurun.</td></tr>
+      <tr><th scope="row">Muhasebe dosyası</th><td>Fatura, gider, ödeme ve tahsilatlar muhasebe fişi olarak hazırlanır.</td><td>Tarih aralığını ve dosya düzenini seçip muhasebecinize gönderin.</td></tr>
+      <tr><th scope="row">e-Fatura dosyası yükleme</th><td>Gelen faturanın kalemleri kayda alınır, tek tek yazmazsınız.</td><td>Tedarikçinin gönderdiği XML dosyasını yükleyin.</td></tr>
+      <tr><th scope="row">Başka kasadan satış</th><td>Kullandığınız kasanın satışları panelde raporlanır.</td><td>Kasanın verdiği satış dosyasını yükleyin ya da aktarım programını kurun.</td></tr>
+      <tr><th scope="row">Veri API’si</th><td>Yazılımcınız satış, ürün, stok ve vardiya verisini okur.</td><td>Panelden şubeye özel bir anahtar oluşturun.</td></tr>
+      <tr><th scope="row">Yemek kartları</th><td>Yemek kartıyla ödenen hesap ayrı yöntem olarak görünür.</td><td>Tutarı kendi cihazınızdan çekip kasada yemek kartını seçin.</td></tr>
+      <tr><th scope="row">Barkod okuyucu</th><td>Okutulan ürün hesaba eklenir. Terazinin bastığı barkod da okunur.</td><td>Ürün kartına barkodunu yazın.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="tasli ustsuz" aria-labelledby="muh"><div class="kap karsi">
+  <div class="metin">
+    <h2 id="muh">Ay sonunda muhasebecinize tek dosya gider</h2>
+    <p>Kasım bitti, muhasebeciniz satışları ve giderleri istiyor. Panelde 1 ile 30 Kasım’ı seçer, dosyanın düzenini belirler, indirirsiniz. Kayıtlar borç ve alacağı eşit muhasebe fişlerine çevrilmiş olur.</p>
+    <p>Hazır düzenler Luca, Logo ve Mikro’nun yaygın fiş aktarım biçimine göredir. Bu programların kendisinde henüz denemedik. İlk dosyayı muhasebecinizle birlikte bir deneme firmasına yükleyin, sütunları karşılaştırın.</p>
+    <p>Muhasebe dosyası ve fatura yükleme <!--fiyatli-->Gider ve kasa modülündedir, şube başına ayda <span data-f="finance">₺340</span> + KDV.<!--fiyatsiz-->Gider ve kasa modülündedir.<!--/fiyat--></p>
+  </div>
+  <table class="tablo">
+    <caption>Bir günün satış fişi. Tutarlar ve hesap kodları örnektir</caption>
+    <thead><tr><th scope="col">Hesap</th><th scope="col" class="say">Borç</th><th scope="col" class="say">Alacak</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">100 Kasa, nakit satış</th><td class="say">₺4.400</td><td class="say"></td></tr>
+      <tr><th scope="row">108 Kartla satış</th><td class="say">₺17.600</td><td class="say"></td></tr>
+      <tr><th scope="row">600 Yurt içi satışlar</th><td class="say"></td><td class="say">₺20.000</td></tr>
+      <tr><th scope="row">391 Hesaplanan KDV, %10</th><td class="say"></td><td class="say">₺2.000</td></tr>
+    </tbody>
+    <tfoot><tr><th scope="row">Toplam</th><td class="say">₺22.000</td><td class="say">₺22.000</td></tr></tfoot>
+  </table>
+</div></section>
+
+<section class="kap pay" aria-labelledby="kasa">
+  <div class="ikili">
+    <h2 id="kasa">Kasanızı değiştirmeden satışları panelde görün</h2>
+    <p>İkinci şubeniz başka bir programla çalışıyor olabilir. Satışlarını iki yoldan alırsınız.</p>
+  </div>
+  <div class="karsi iki-yol">
+    <div class="metin"><h3>Dosyayı siz yüklersiniz</h3><p>Kasadan satış raporunu Excel ya da CSV olarak indirirsiniz. Tarih, tutar ve ödeme sütunlarını bir kez eşlersiniz, sonraki dosyalar aynı eşlemeyle okunur. Kaydetmeden önce kaç yeni fiş geleceğini görürsünüz.</p><p>Satış ve kasa modülü yeterlidir.</p></div>
+    <div class="metin"><h3>Bilgisayar kendisi gönderir</h3><p>Kasanız satışları bir klasöre dosya olarak yazabiliyorsa, o bilgisayara küçük bir aktarım programı kurulur. Program klasörü izler ve yeni satışları gönderir. İnternet yoksa dosyalar bilgisayarda bekler. Kurulum için Node.js gerekir, bu adımı bilgisayarla ilgilenen birine yaptırın.</p><p>Satış ve kasanın yanında Kasa bağlantı merkezi <!--fiyatli-->modülü de gerekir, şube başına ayda <span data-f="pos_hub">₺390</span> + KDV.<!--fiyatsiz-->modülü de gerekir.<!--/fiyat--></p></div>
+  </div>
+  <p class="metin ek-not">Garsonları ve kategorileri eşlemek, gün sonu raporuyla tutmayan günleri görmek de Kasa bağlantı merkezi modülündedir.</p>
+</section>
+
+<section class="yanyana ters kap" aria-labelledby="yz">
+  <div class="yazi">
+    <h2 id="yz">Soruyu panelin içinden sorun</h2>
+    <p>Asistan panelde çalışır. “Bugün en çok hangi ürünler satıldı?” gibi hazır soruları kendi kayıtlarınızdan yanıtlar, ayrı bir hesap istemez.</p>
+    <p>Kullandığınız başka bir asistan uygulamasını Roof POS’a bağlamak ise henüz mümkün değil.</p>
+    <p><a class="bag" href="asistan.html">Paneldeki asistan ne yapar</a></p>
+  </div>
+  {{resim 08-asistan | Dizüstü bilgisayarda asistanın yanıtı | (max-width:899px) 100vw, 53vw}}
+</section>
+
+<section class="kap pay" aria-labelledby="hazir">
+  <div class="ikili">
+    <h2 id="hazir">Henüz canlı olmayanlar</h2>
+    <p>Bunlar üzerinde çalışıyoruz ama işinizi bugün bunlara göre planlamayın. Her birinde işin şu an nasıl yapıldığı yazıyor.</p>
+  </div>
+  <dl class="durumlar sahne">
+    <div><dt>Yemeksepeti, Getir Yemek, Trendyol Yemek, Migros Yemek</dt><dd>Örnek siparişlerle deniyoruz. Platformun kendi ekranını kullanmaya devam edersiniz, isterseniz siparişi kasaya elle girersiniz.</dd></div>
+    <div><dt>Yazarkasa</dt><dd>Gerçek bir cihazla henüz denenmedi. Mali fişi yazarkasanızdan kesmeye devam edersiniz.</dd></div>
+    <div><dt>Banka POS cihazı</dt><dd>Kasadaki tutar cihaza gitmez. Tutarı cihaza yazar, ödemeyi kasada kart olarak kaydedersiniz.</dd></div>
+    <div><dt>e-Fatura ve e-Arşiv gönderme</dt><dd>Belgeyi bugün kullandığınız entegratörden kesersiniz. Gelen faturanın dosyasını yükleyebilirsiniz.</dd></div>
+    <div><dt>Paraşüt ve benzeri programlara doğrudan aktarım</dt><dd>Şimdilik dosyayla ilerler, yukarıdaki muhasebe dosyasını indirirsiniz.</dd></div>
+    <div><dt>Başka asistan uygulamasından soru sorma</dt><dd>Bağlantıyı hazırlıyoruz. Açılana kadar soruyu panelin içindeki asistana sorarsınız.</dd></div>
+    <div><dt>Kurye şirketleri</dt><dd>Kasadan kurye çağrılmaz. Siparişi kendi kuryenize verip teslimatı izlersiniz.</dd></div>
+    <div><dt>Arayan numarayı kasada görme</dt><dd>Pilot aşamasında, uyumlu bir Android telefon gerekir. Arayan müşteriyi bugün telefon numarasını yazarak bulursunuz.</dd></div>
+  </dl>
+</section>
+
+<section class="kap pay karsi" aria-labelledby="api">
+  <table class="tablo">
+    <caption>Anahtarla neler yapılır</caption>
+    <tbody>
+      <tr><th scope="row">Ürünler ve şube fiyatları</th><td>Okunur</td></tr>
+      <tr><th scope="row">Satışlar, ödemeler, satılan ürünler</th><td>Okunur</td></tr>
+      <tr><th scope="row">Stok seviyeleri</th><td>Okunur, Stok modülü gerekir</td></tr>
+      <tr><th scope="row">Vardiyalar ve giriş çıkışlar</th><td>Okunur</td></tr>
+      <tr><th scope="row">Dışarıdan satış ekleme</th><td>Yazma izinli anahtarla</td></tr>
+      <tr><th scope="row">Adisyon açma, ürün ekleme</th><td>Yapılamaz</td></tr>
+    </tbody>
+  </table>
+  <div class="metin">
+    <h2 id="api">Yazılımcınız için veri API’si</h2>
+    <p>Kendi rapor ekranınız ya da merkezde kullandığınız bir program varsa verileri buradan okur. Anahtarı şube şube verir, bitiş tarihi koyar, istediğiniz an iptal edersiniz.</p>
+    <p>Reddedilen istekler nedeniyle birlikte panelde listelenir. Yazılımcınız neyin takıldığını oradan anlar.</p>
+    <p><!--fiyatli-->Veri API’si modülü şube başına ayda <span data-f="api_access">₺190</span> + KDV. Satış verisi için Satış ve kasa da açık olmalı.<!--fiyatsiz-->Bunun için Veri API’si modülü gerekir. Satış verisi için Satış ve kasa da açık olmalı. Fiyat için {{yaz bize yazın}}.<!--/fiyat--></p>
+  </div>
+</section>
+
+<section class="sorular kap ikili" aria-labelledby="soru">
+  <h2 id="soru">Bağlantı soruları</h2>
+  <div>
+    <details><summary>Muhasebe programımın adı listede yok, ne yapacağım?</summary><p>Genel yevmiye düzenini indirin. Fiş, tarih, hesap kodu, açıklama, borç ve alacak sütunları olan bir Excel dosyasıdır. Muhasebeciniz sütunları kendi programına göre eşler.</p></details>
+    <details><summary>Aynı satış dosyasını iki kez yüklersem ne olur?</summary><p>Fiş numarası aynı olan satış ikinci kez eklenmez. Yüklemeden önceki özette kaç fişin yeni olduğu yazar.</p></details>
+    <details><summary>Dış asistan bağlantısı açılınca kayıtlarımı değiştirebilecek mi?</summary><p>Siz yazmayı ayrıca açmadıkça hayır. Açarsanız fatura, tahsilat ve vardiyayı yalnız taslak olarak hazırlayacak. Silemeyecek, kesinleştiremeyecek.</p></details>
+    <details><summary>Bağlantı kurduğum anahtar başkasının eline geçerse?</summary><p>Anahtarı panelden iptal edin, sonraki istek reddedilir. Yeni bir anahtar oluşturup yalnız kullanan programa girin.</p></details>
+  </div>
+</section>
+
+{{ilgili | İlgili sayfalar | gecis cihazlar asistan gider-cari}}
+
+<section class="kap son-soz" aria-labelledby="son"><div><h2 id="son">Kendi dosyanızla deneyin</h2><p><!--kayitli-->14 gün boyunca bütün modüller açık, kart bilgisi istenmez.<!--kayitsiz-->Menünüzün birkaç satırlık örneği yeter.<!--/kayit--></p></div><p class="eylem">{{kayit}}<a class="bag" href="kurulum.html">Kurulum adımları</a></p></section>

@@ -4,8 +4,16 @@ import type { Response } from 'express';
 import { Access } from '../access/access';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { CreateReportFileDto, ReportFileListQueryDto, SaveReportSubscriptionDto, ToggleReportSubscriptionDto } from './report-delivery.dto';
+import { DeliveryFilesService } from './delivery-files.service';
 import { ReportFilesService } from './report-files.service';
 import { ReportSubscriptionsService } from './report-subscriptions.service';
+
+function sendFile(res: Response, file: { fileName: string; mime: string; body: Buffer }) {
+  res.setHeader('Content-Type', file.mime);
+  res.setHeader('Content-Disposition', `attachment; filename="${file.fileName.replace(/[^\w.-]/g, '_')}"`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(file.body);
+}
 
 /**
  * Arka planda hazırlanan rapor dosyaları. Dosyalar satış raporlarından
@@ -21,10 +29,10 @@ export class ReportFilesController {
     return this.files.list(access, q);
   }
 
-  /** Dosya hazırlanabilecek raporlar (tür süzgeci için). */
+  /** Kişinin dosya hazırlatabileceği raporlar (tür süzgeci için). */
   @Get('catalog')
-  catalog() {
-    return this.files.catalog();
+  catalog(@CurrentAccess() access: Access) {
+    return this.files.catalog(access);
   }
 
   @Post()
@@ -39,11 +47,7 @@ export class ReportFilesController {
 
   @Get(':id/download')
   async download(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {
-    const file = await this.files.download(access, id);
-    res.setHeader('Content-Type', file.mime);
-    res.setHeader('Content-Disposition', `attachment; filename="${file.fileName.replace(/[^\w.-]/g, '_')}"`);
-    res.setHeader('Cache-Control', 'no-store');
-    res.send(file.body);
+    sendFile(res, await this.files.download(access, id));
   }
 
   @Delete(':id')
@@ -70,8 +74,8 @@ export class ReportSubscriptionsController {
   }
 
   @Get('catalog')
-  catalog() {
-    return this.subs.catalog();
+  catalog(@CurrentAccess() access: Access) {
+    return this.subs.catalog(access);
   }
 
   @Get('recipients')
@@ -121,5 +125,29 @@ export class ReportSubscriptionsController {
   @Get(':id/deliveries')
   deliveries(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string) {
     return this.subs.deliveries(access, id);
+  }
+}
+
+/**
+ * E-postayla gönderilmiş rapor dosyaları. Alıcının satış izni olmayabilir
+ * (yalnız stok bölümü alan kişi), bu yüzden uçlar ortak bir izin istemez:
+ * kişi kendi aldığını ya da görebildiği aboneliğin dosyasını, içeriğinin
+ * gerektirdiği yetki hâlâ varsa indirir.
+ */
+@Controller('report-deliveries')
+export class ReportDeliveriesController {
+  constructor(
+    private readonly subs: ReportSubscriptionsService,
+    private readonly files: DeliveryFilesService,
+  ) {}
+
+  @Get('received')
+  received(@CurrentAccess() access: Access) {
+    return this.files.received(access);
+  }
+
+  @Get('files/:id/download')
+  async download(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {
+    sendFile(res, await this.subs.downloadFile(access, id));
   }
 }

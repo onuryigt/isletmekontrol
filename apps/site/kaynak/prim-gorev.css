@@ -1,0 +1,9 @@
+.prim tbody>tr>*{font-size:21px}
+.prim-alt{margin-top:clamp(28px,3vw,48px)}
+@media(max-width:899px){.prim-alt p{margin-top:12px}}
+@media(max-width:699px){
+  .prim thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .prim tr{display:block;padding:16px 0;border-top:1px solid var(--cizgi)}.prim tr:last-child{border-bottom:1px solid var(--cizgi)}
+  .prim tbody>tr>*,.prim tbody .say{display:block;border:0!important;padding:2px 0;font-size:17px;text-align:left}
+  .prim tbody th{font-size:21px}.prim td::before{content:attr(data-ad);display:inline-block;width:92px;color:var(--ikinci)}.prim .say::before{content:"Primi"}
+}

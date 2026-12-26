@@ -3,6 +3,7 @@ import type { Tx } from '../../db/prisma.service';
 import { Actor, FiscalService } from '../edocument/fiscal.service';
 import { receiptAmount, type report } from './report';
 import { sum } from './rules';
+import { tmsg } from '../../i18n/msg';
 
 type Status = 'OK' | 'PENDING' | 'ERROR';
 type Target = { deviceId: string; name: string; expected: number };
@@ -18,20 +19,33 @@ export interface FiscalZ {
   from: string;
   to: string;
   expected: number;
-  status: Status;
+  /** NOT_CONFIGURED: şubede tanımlı yazar kasa yoktu; Z beklenmez, hata ya da eksik değildir. */
+  status: Status | 'NOT_CONFIGURED';
   devices: DeviceZ[];
   amount?: number;
   difference?: number;
   message?: string;
 }
 
+const NO_DEVICE = tmsg('Şubede tanımlı yazar kasa (ÖKC) yok; Z raporu beklenmiyor.');
+
 export const zNumber = (z: FiscalZ) => z.status === 'OK' ? z.devices.map(d => d.number).join(', ') : null;
+/** Kasa fişindeki ÖKC satırı. */
+export const zLabel = (z: FiscalZ) => zNumber(z) ?? (z.status === 'NOT_CONFIGURED' ? 'Cihaz yok' : 'Z bekliyor');
 
 @Injectable()
 export class FiscalEnd {
   constructor(private readonly fiscal: FiscalService) {}
 
-  async close(tx: Tx, ctx: Actor, { stats, rows }: Awaited<ReturnType<typeof report>>) {
+  /** Yazar kasası olmayan şube: bağlantı kapalı ya da cihaz yok ve dönemde mali belge kesilmemiş. */
+  private async unconfigured(tx: Tx, { accountId, branchId }: Pick<Actor, 'accountId' | 'branchId'>, from: Date, to: Date) {
+    const scope = { accountId, branchId };
+    const cfg = await tx.posFiscalConfig.findUnique({ where: scope });
+    if (cfg && cfg.integration !== 'NONE' && await tx.posFiscalDevice.count({ where: scope })) return false;
+    return !await tx.posFiscalDocument.count({ where: { ...scope, status: 'OK', kind: { in: ['RECEIPT', 'REFUND'] }, createdAt: { gte: from, lt: to } } });
+  }
+
+  async close(tx: Tx, ctx: Actor, { stats, rows }: Awaited<ReturnType<typeof report>>): Promise<FiscalZ> {
     const { accountId, branchId } = ctx;
     const { from, to, receiptTotal: expected } = stats;
     const scope = { accountId, branchId };
@@ -65,14 +79,19 @@ export class FiscalEnd {
     }
     const devices: DeviceZ[] = [...targets.values()].map(t => ({ ...t, status: 'PENDING' }));
     const plan: FiscalZ = { from: from.toISOString(), to: to.toISOString(), expected, status: 'PENDING', devices };
+    if (await this.unconfigured(tx, ctx, from, to)) return { ...plan, status: 'NOT_CONFIGURED', message: NO_DEVICE };
     if (!devices.length || sum(devices, d => d.expected) !== expected) {
       return { ...plan, message: 'ÖKC eşlemesini kontrol edin.' };
     }
     return this.run(tx, ctx, plan);
   }
 
-  async retry(tx: Tx, ctx: Actor, plan: FiscalZ, terminalId: string) {
+  async retry(tx: Tx, ctx: Actor, plan: FiscalZ, terminalId: string): Promise<FiscalZ> {
     const { accountId, branchId } = ctx;
+    // Eskiden "Z bekliyor" kalan cihazsız gün de burada yansız duruma geçer.
+    if (!plan.devices.length && await this.unconfigured(tx, ctx, new Date(plan.from), new Date(plan.to)))
+      return { ...plan, status: 'NOT_CONFIGURED', message: NO_DEVICE };
+    if (plan.status === 'NOT_CONFIGURED') plan = { ...plan, status: 'PENDING', message: undefined };
     const cfg = await tx.posFiscalConfig.findUnique({ where: { accountId, branchId } });
     if (!cfg || cfg.integration === 'NONE') return { ...plan, message: 'ÖKC bağlantısını etkinleştirin.' };
     // Kapanışta cihaz atanmamışsa sonradan eşlenen terminal yalnız eksik payı alır.

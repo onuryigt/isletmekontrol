@@ -2,6 +2,7 @@ import { BadRequestException, Body, ConflictException, Controller, ForbiddenExce
 import { Prisma } from '@prisma/client';
 import { IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Length, Max, Min, ValidateIf } from 'class-validator';
 
+import { localClock } from '../common/clock';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { CurrentAccess, Public, RequirePermission } from '../common/decorators';
@@ -9,10 +10,15 @@ import { RateLimit } from '../common/rate-limit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../finance/finance-common';
 import { LoyaltyBusinessQueryDto } from '../loyalty/loyalty.dto';
+import { saveScope } from '../loyalty/loyalty-scope';
+import { branchBalances, holdProgram, lockRules, pooled } from '../loyalty/loyalty-pool';
+import { pauseTiers } from '../loyalty/loyalty-tiers';
 import { applyTx } from '../loyalty/loyalty.service';
 import { MAIL_SENDER, MailSender } from '../mail/mail';
 import { campaignReady, emailDigest, FLAG_RULES, flagsFor, insightsFor, prepareVerification, readEmailToken, runLoyalty, verificationMail, verifyEmailRequired } from './loyalty-control';
 import { rangeOf } from './loyalty-records';
+import { t } from '../i18n/dictionary';
+import { requestLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
 
 class FlagsQueryDto extends LoyaltyBusinessQueryDto {
@@ -95,15 +101,16 @@ export class PosLoyaltyControlController {
   }
 
   @Get('flags')
-  flags(@CurrentAccess() access: Access, @Query() q: FlagsQueryDto) {
+  async flags(@CurrentAccess() access: Access, @Query() q: FlagsQueryDto) {
+    const lang = await requestLanguage();
     const now = Date.now();
     const range = rangeOf(q.from ?? new Date(now - 30 * DAY).toISOString(), q.to ?? new Date(now + 60_000).toISOString());
     if (range.lt!.getTime() - range.gte!.getTime() > 93 * DAY) throw new BadRequestException('Uyarılar en çok üç aylık aralıkta taranır.');
     return this.run(access, q.businessId, async (tx) => {
       const program = await tx.loyaltyProgram.findUnique({ where: { businessId: q.businessId }, select: { type: true, adjustApprovalLimit: true } });
-      const all = await flagsFor(tx, q.businessId, { gte: range.gte!, lt: range.lt! }, program);
+      const all = await flagsFor(tx, q.businessId, { gte: range.gte!, lt: range.lt! }, program, lang);
       const state = q.state ?? 'open';
-      return { items: all.filter((f) => state === 'all' || (state === 'open' ? !f.review : !!f.review)), rules: FLAG_RULES };
+      return { items: all.filter((f) => state === 'all' || (state === 'open' ? !f.review : !!f.review)), rules: Object.fromEntries(Object.entries(FLAG_RULES).map(([k, v]) => [k, t(lang, v)])) };
     });
   }
 
@@ -130,9 +137,11 @@ export class PosLoyaltyControlController {
         include: { member: { select: { name: true, code: true, balance: true } } },
         orderBy: { createdAt: 'desc' }, take: 200,
       });
+      const own = await branchBalances(tx, q.businessId, [...new Set(rows.map((r) => r.memberId))]);
+      const ownOf = (r: { memberId: string; programBranchId: string | null }) => own.get(r.memberId)?.find((b) => b.branchId === r.programBranchId);
       return {
         items: rows.map((r) => ({
-          id: r.id, memberId: r.memberId, memberName: r.member.name, memberCode: r.member.code, balance: r.member.balance,
+          id: r.id, memberId: r.memberId, memberName: r.member.name, memberCode: r.member.code, balance: r.programBranchId ? (ownOf(r)?.balance ?? 0) : r.member.balance, programBranchId: r.programBranchId, programBranchName: ownOf(r)?.branchName ?? null,
           points: r.points, note: r.note, status: r.status, requestedByName: r.requestedByName, createdAt: r.createdAt,
           decidedByName: r.decidedByName, decidedAt: r.decidedAt, decisionNote: r.decisionNote,
           mine: r.requestedById === access.membershipId, sourceTransactionId: r.sourceTransactionId,
@@ -153,6 +162,7 @@ export class PosLoyaltyControlController {
     const note = dto.note.trim();
     if (note.length < 3) throw new BadRequestException('Düzeltme nedenini yazın.');
     return this.run(access, dto.businessId, async (tx) => {
+      await holdProgram(tx, access.accountId, dto.businessId);
       const t = await tx.loyaltyTransaction.findFirst({ where: { id, businessId: dto.businessId }, include: { member: { select: { id: true, code: true, balance: true, deletedAt: true } } } });
       if (!t || t.member.deletedAt) throw new NotFoundException('Hareket bulunamadı.');
       if (t.reversedAt) throw new ConflictException('Bu hareket iadeyle zaten geri alınmış.');
@@ -163,11 +173,13 @@ export class PosLoyaltyControlController {
       await tx.$queryRawUnsafe('SELECT id FROM loyalty_members WHERE account_id=$1::uuid AND id=$2::uuid FOR UPDATE', access.accountId, t.memberId);
       if (await tx.loyaltyAdjustRequest.count({ where: { sourceTransactionId: id, status: { in: ['PENDING', 'APPROVED'] } } })) throw new ConflictException('Bu hareket için açılmış bir düzeltme var.');
       if (await tx.loyaltyAdjustRequest.count({ where: { memberId: t.memberId, status: 'PENDING' } })) throw new ConflictException('Bu üyenin onay bekleyen bir düzeltmesi var.');
-      if (t.member.balance + dto.points < 0) throw new BadRequestException('Düzeltme bakiyeyi eksiye düşürür.');
+      const { balance } = await pooled(tx, await tx.loyaltyMember.findUniqueOrThrow({ where: { id: t.memberId } }), t.programBranchId);
+      if (balance + dto.points < 0) throw new BadRequestException('Düzeltme bakiyeyi eksiye düşürür.');
       const by = await actorName(tx, access);
-      const when = t.createdAt.toISOString().slice(0, 10);
+      const { timezone } = await tx.business.findUniqueOrThrow({ where: { id: dto.businessId }, select: { timezone: true } });
+      const when = localClock(t.createdAt, timezone).day;
       const request = await tx.loyaltyAdjustRequest.create({
-        data: { accountId: access.accountId, businessId: dto.businessId, memberId: t.memberId, points: dto.points, note: `${note} · Hareket ${when}`.slice(0, 300), requestedById: access.membershipId, requestedByName: by, sourceTransactionId: id },
+        data: { accountId: access.accountId, businessId: dto.businessId, memberId: t.memberId, points: dto.points, note: `${note} · Hareket ${when}`.slice(0, 300), requestedById: access.membershipId, requestedByName: by, sourceTransactionId: id, programBranchId: t.programBranchId },
       });
       await audit(tx, access, { action: 'loyalty.adjust_requested', entityType: 'LOYALTY_MEMBER', entityId: t.memberId, meta: { code: t.member.code, points: dto.points, requestId: request.id, sourceTransactionId: id, sourceKind: t.kind } });
       return { id: request.id, status: request.status, points: request.points };
@@ -185,11 +197,13 @@ export class PosLoyaltyControlController {
   @Post('adjust-requests/:id/approve')
   approve(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: DecideDto) {
     return this.run(access, dto.businessId, async (tx) => {
+      await holdProgram(tx, access.accountId, dto.businessId);
       const r = await this.pending(tx, dto.businessId, id);
       if (r.requestedById && r.requestedById === access.membershipId) throw new ForbiddenException('Kendi düzeltme talebinizi onaylayamazsınız; başka bir yönetici onaylamalı.');
       await tx.$queryRawUnsafe('SELECT id FROM loyalty_members WHERE account_id=$1::uuid AND id=$2::uuid FOR UPDATE', access.accountId, r.memberId);
-      const m = await tx.loyaltyMember.findFirst({ where: { id: r.memberId, deletedAt: null } });
-      if (!m) throw new NotFoundException('Üye bulunamadı.');
+      const row = await tx.loyaltyMember.findFirst({ where: { id: r.memberId, deletedAt: null } });
+      if (!row) throw new NotFoundException('Üye bulunamadı.');
+      const m = await pooled(tx, row, r.programBranchId);
       if (m.balance + r.points < 0) throw new ConflictException('Onaylanırsa bakiye eksiye düşer; talebi reddedin.');
       const by = await actorName(tx, access);
       const t = await applyTx(tx, m, { kind: 'ADJUST', points: r.points, note: `${r.note} · Onaylayan: ${by}`.slice(0, 300), createdById: r.requestedById, createdByName: r.requestedByName });
@@ -259,9 +273,16 @@ export class PosLoyaltyControlController {
   reset(@CurrentAccess() access: Access, @Body() { businessId }: LoyaltyBusinessQueryDto) {
     if (!access.coversBusiness('POS_MANAGE', businessId)) throw new ForbiddenException('Satış ekranı yönetme yetkisi gerekli.');
     return this.run(access, businessId, async (tx) => {
+      await lockRules(tx, access.accountId, businessId);
       const program = await tx.loyaltyProgram.findUnique({ where: { businessId } });
-      if (program) await tx.loyaltyProgram.update({ where: { businessId }, data: { active: false, updatedById: access.membershipId, updatedByName: await actorName(tx, access) } });
+      const who = { accountId: access.accountId, businessId, membershipId: access.membershipId, name: await actorName(tx, access) };
+      if (program) await tx.loyaltyProgram.update({ where: { businessId }, data: { active: false, updatedById: access.membershipId, updatedByName: who.name } });
+      // Program yeniden açılınca eski kademe oranı kendiliğinden geri gelmez.
+      const owns = await tx.loyaltyBranchProgram.findMany({ where: { businessId, endedAt: null }, select: { branchId: true } });
+      for (const branchId of [null, ...owns.map((o) => o.branchId)]) await pauseTiers(tx, who, branchId);
+      await tx.loyaltyBranchProgram.updateMany({ where: { businessId, endedAt: null }, data: { active: false } });
       await tx.posOpsPolicy.updateMany({ where: { businessId }, data: { loyaltyRules: Prisma.DbNull, qrTopUp: false } });
+      await saveScope(tx, who, { earnScope: null, rewardScope: null });
       const methods = await tx.posPaymentMethod.updateMany({ where: { businessId, archivedAt: null, kind: { not: 'LOYALTY' }, loyaltyAllowed: false }, data: { loyaltyAllowed: true } });
       const kept = await tx.loyaltyMember.count({ where: { businessId, deletedAt: null } });
       await audit(tx, access, { action: 'loyalty.setup_reset', entityType: 'LOYALTY_PROGRAM', entityId: program?.id ?? businessId, meta: { methodsReopened: methods.count, membersKept: kept } });

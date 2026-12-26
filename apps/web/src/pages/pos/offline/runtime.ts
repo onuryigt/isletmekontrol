@@ -662,7 +662,7 @@ export class OfflineRuntime {
     if (next) {
       const { serviceChargeType, serviceChargeValue, serviceChargeOrderTypes, serviceChargeAuto } = next.policy;
       const fetchedAt = next.fetchedAt ?? Date.now();
-      this.pricing = { policy: { serviceChargeType, serviceChargeValue, serviceChargeOrderTypes, serviceChargeAuto },
+      this.pricing = { offline: this.offline, policy: { serviceChargeType, serviceChargeValue, serviceChargeOrderTypes, serviceChargeAuto },
         autoPromotions: next.autoPromotions, fetchedAt,
         expiresAt: Math.min(next.expiresAt ?? Infinity, fetchedAt + this.policy.maxMinutes * 60_000) };
       if (fromServer) trackPriceLifetime(this.pricing);
@@ -682,7 +682,7 @@ export class OfflineRuntime {
     const n = Date.now();
     if (!this.terminalId) return undefined;
     const revision = cachedMenuRevision();
-    if (this.menuCache?.table === table && this.menuCache.revision === revision && n - this.menuCache.at < 30_000) return this.menuCache.menu;
+    if (this.menuCache && this.menuCache.table === table && this.menuCache.revision === revision && n - this.menuCache.at < 30_000) return this.menuCache.menu;
     const pkg = readCachedPackage(this.terminalId, table ? 'DINE_IN' : 'TAKEAWAY');
     const menu: HubMenu | undefined = pkg || this.pricing ? { pricing: this.pricing, items: new Map((pkg?.items ?? []).map(i => [i.id, i])), groups: new Map((pkg?.optionGroups ?? []).map(g => [g.id, g])) } : undefined;
     this.menuCache = { revision, table, at: n, menu };
@@ -947,6 +947,11 @@ export class OfflineRuntime {
     if (this.waitingForFirstReply && s.lastOnlineAt !== null) {
       this.waitingForFirstReply = false;
       if (s.state !== 'offline' && this.outbox.size) this.engine.kick();
+    }
+    if (this.pricing && this.pricing.offline !== this.offline) {
+      this.pricing.offline = this.offline;
+      this.menuCache = null;
+      for (const fn of this.priceListeners) fn();
     }
     const prev = this.lastState;
     this.lastState = s.state;

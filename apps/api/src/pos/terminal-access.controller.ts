@@ -15,10 +15,11 @@ import { qrKeyFromEnv, signQr } from '../workforce/kiosk-qr';
 import { effectiveSettings } from './settings';
 import { startOfLocalDay } from './approvals';
 import { AttendanceService } from '../workforce/attendance.service';
-import { PositionDto, TaskDoneDto } from '../workforce/dto';
+import { PositionDto, TaskDoneDto, TaskStartDto } from '../workforce/dto';
 import { TaskPhotoUploadInterceptor } from '../workforce/task-photo-upload.interceptor';
 import { TasksService, UploadedPhoto } from '../workforce/tasks.service';
 import { membersWithAccess } from './members';
+import { lockPin, pinLockedUntil } from './pin-guard';
 import { requirePosBranch } from './branch-availability';
 import { PosAuthService, sha256 } from './pos-auth.service';
 import type { PosHeaders } from './remote-approval.controller';
@@ -158,8 +159,10 @@ export class TerminalAccessController {
       const code = await tx.posAccessGrant.findFirst({ where: { digest, kind: 'QR', membershipId: null, expiresAt: { gt: new Date() } } });
       if (!code) throw expired();
       const terminal = await tx.posTerminal.findFirst({ where: { id: code.terminalId, revokedAt: null, tokenHash: { not: null } }, include: { branch: true } });
-      const pin = await tx.posStaffPin.findUnique({ where: { membershipId: access.membershipId } });
-      if (!terminal || !pin || (pin.lockedUntil && pin.lockedUntil > new Date()) || !access.coversBranch('POS_SELL', terminal.branch)) throw new ForbiddenException();
+      // Üyelik PIN satırı kilitlendikten sonra okunur: bu arada pasif yapılan kişi onaylayamaz.
+      const pin = await lockPin(tx, access.membershipId);
+      const [member] = await membersWithAccess(tx, access.accountId, { ids: [access.membershipId] });
+      if (!terminal || !pin || pinLockedUntil(pin, Date.now()) || !member || !access.coversBranch('POS_SELL', terminal.branch)) throw new ForbiddenException();
       await requirePosBranch(tx, access.accountId, terminal.branchId);
       const hit = await tx.posAccessGrant.updateMany({ where: { digest, membershipId: null, expiresAt: { gt: new Date() } }, data: { membershipId: access.membershipId } });
       if (!hit.count) throw expired();
@@ -178,9 +181,10 @@ export class TerminalAccessController {
       const code = await tx.posAccessGrant.findFirst({ where: { digest, kind: 'QR', terminalId, expiresAt: { gt: new Date() } } });
       if (!code) throw expired();
       if (!code.membershipId) return { pending: true };
+      // Üyelik PIN satırı kilitlendikten sonra okunur: bu arada pasif yapılan kişiye oturum açılmaz.
+      const pin = await lockPin(tx, code.membershipId);
       const [member] = await membersWithAccess(tx, accountId, { ids: [code.membershipId] });
-      const pin = await tx.posStaffPin.findUnique({ where: { membershipId: code.membershipId } });
-      if (!member || !pin || (pin.lockedUntil && pin.lockedUntil > new Date()) ||
+      if (!member || !pin || pinLockedUntil(pin, Date.now()) ||
         !member.access.coversBranch('POS_SELL', { id: ctx.branchId, businessId: ctx.businessId })) throw expired();
       const hit = await tx.posAccessGrant.deleteMany({ where: { digest, terminalId, expiresAt: { gt: new Date() } } });
       if (!hit.count) throw expired();
@@ -246,7 +250,7 @@ export class TerminalAccessController {
     const today = calendar.format(now);
     const visible = access.has('TASK_VIEW') ? await this.tasks.list(access, { branchId }) : [];
     const tasks = visible.filter(t => t.status === 'OPEN' && t.canComplete && (!t.dueAt || calendar.format(t.dueAt) <= today))
-      .map(t => ({ id: t.id, title: t.title, dueAt: t.dueAt, photoRequired: t.photoRequired, noteRequired: t.noteRequired, checklist: t.checklist.map(i => i.id) }));
+      .map(t => ({ id: t.id, title: t.title, dueAt: t.dueAt, plannedStartAt: t.plannedStartAt, startedAt: t.startedAt, photoRequired: t.photoRequired, noteRequired: t.noteRequired, checklist: t.checklist.map(i => i.id) }));
     const completed = visible.filter(t => t.status === 'DONE' && t.completedAt && t.completedAt >= since)
       .map(t => ({ id: t.id, title: t.title, dueAt: t.dueAt, at: t.completedAt, by: t.completedByName }));
     return this.db.run(access, async tx => {
@@ -287,8 +291,16 @@ export class TerminalAccessController {
     const ctx = await this.auth.staff(h.authorization, h['x-pos-session'], { write: true });
     if (!ctx.access.has('TASK_VIEW')) throw new ForbiddenException();
     const task = await this.tasks.get(ctx.access, id);
-    if (task.branchId !== ctx.branchId || !task.canComplete) throw new ForbiddenException();
+    // Onay bekleyen görevde yanıtı kaybolan "bitir" isteğinin tekrarı da geçer; sonucu değişmez.
+    if (task.branchId !== ctx.branchId || !(task.canComplete || task.canWithdraw)) throw new ForbiddenException();
     return ctx.access;
+  }
+
+  @Public()
+  @Post('tasks/:id/start')
+  @HttpCode(200)
+  async startTask(@Headers() h: PosHeaders, @Param('id', ParseUUIDPipe) id: string, @Body() dto: TaskStartDto) {
+    return this.tasks.setStarted(await this.taskAccess(h, id), id, dto.started !== false);
   }
 
   @Public()

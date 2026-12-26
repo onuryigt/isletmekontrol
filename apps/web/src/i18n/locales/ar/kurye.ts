@@ -1,0 +1,26 @@
+const dict: Record<string, string> = {
+  "Kurye vardiyaları": "ورديات المندوبين",
+  "Vardiyaları yenile": "تحديث الورديات",
+  "{active} aktif · bugün {daily} paket": "{active} نشط · {daily} طلبات توصيل اليوم",
+  "{cash} nakit": "{cash} نقدًا",
+  "Nakit tutarı doğrulanamıyor. Devir için yetkiliye başvurun.": "تعذر التحقق من المبلغ النقدي. راجع المسؤول لإتمام التسليم.",
+  "Vardiya aç": "فتح وردية",
+  "Nakdi devret": "تسليم النقد",
+  "Nakdi devret ve kapat": "تسليم النقد والإغلاق",
+  "Teslimat ayarlarından bir personeli kurye olarak seçin.": "اختر أحد الموظفين مندوبًا من إعدادات التوصيل.",
+  "Kurye nakdini devret": "تسليم نقد المندوب",
+  "Kurye vardiyasını kapat": "إغلاق وردية المندوب",
+  "Devredilecek nakit · {cash}": "النقد المطلوب تسليمه · {cash}",
+  "Yoldaki {count} paket kuryenin üzerinde kalır ve teslim edildiği güne yazılır.": "تبقى الطلبات التي في الطريق ({count}) مع المندوب وتُحتسب في يوم تسليمها.",
+  "Nakit teslimini kontrol ettikten sonra onaylayın.": "تحقق من النقد المستلم ثم أكّد.",
+  "Devri onayla": "تأكيد التسليم",
+  "Vardiya bilgileri değişti. Güncel durumu kontrol edin.": "تغيرت بيانات الوردية. تحقق من الوضع الحالي.",
+  "Vardiya doğrulanamadı. Listeyi yenileyin.": "تعذر التحقق من الوردية. حدّث القائمة.",
+  "İşlemi tekrarlamadan önce vardiyayı kontrol edin.": "تحقق من الوردية قبل تكرار العملية.",
+  "{name} vardiyasının nakdi ({cash}) daha önce devralınmış. Bu onayla yeni nakit kaydedilmedi.": "سبق استلام نقد وردية {name} ({cash}). لم يسجل هذا التأكيد أي نقد جديد.",
+  "{name} nakdi devretti · {cash}.": "تم استلام النقد من {name} · {cash}.",
+  "{name} vardiyası kapandı. Devredilecek nakit yoktu.": "أُغلقت وردية {name}. لم يكن هناك نقد للتسليم.",
+  "{name} nakdi devretti. {count} paket yeni vardiyaya aktarıldı.": "تم استلام النقد من {name}. نُقلت {count} طلبات إلى الوردية الجديدة.",
+  "{name} vardiyası {cash} ile kapandı. Onayladığınız tutar {seen} idi. Farkı kuryeyle kontrol edin.": "أُغلقت وردية {name} بمبلغ {cash}. المبلغ الذي أكدته هو {seen}. راجع الفرق مع المندوب."
+};
+export default dict;

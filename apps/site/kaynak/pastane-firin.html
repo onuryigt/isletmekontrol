@@ -1,0 +1,102 @@
+---
+baslik: Pastane ve fırın için kasa programı | Roof POS
+aciklama: Gece üretimi, tartılı baklava, son kullanma tarihi, fire, barkod etiketi ve her gün mal verdiğiniz okulun hesabı. Pastane ve fırınlar için Roof POS.
+---
+<section class="kap ikili hepsi-bas">
+  <h1>Pastane ve fırın için kasa programı</h1>
+  <div><p class="lead">Sabaha karşı ne çıktı, gün boyu ne satıldı, akşam ne çöpe gitti. Üçünü aynı yerde görürsünüz.</p><p class="eylem">{{kayit}}{{goster}}</p></div>
+</section>
+
+<section class="kap" aria-labelledby="uretim">
+  <div class="genis-tablo"><h2 id="uretim" class="kucuk">Bir günün üretimi ve sonu</h2>
+  <table class="tablo">
+    <caption>Örnek gün, adet</caption>
+    <thead><tr><th scope="col">Ürün</th><th scope="col" class="say">Çıkan</th><th scope="col" class="say">Satılan</th><th scope="col" class="say">Fire</th><th scope="col" class="say">Kalan</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Simit</th><td class="say">240</td><td class="say">221</td><td class="say">5</td><td class="say">14</td></tr>
+      <tr><th scope="row">Peynirli poğaça</th><td class="say">120</td><td class="say">112</td><td class="say">2</td><td class="say">6</td></tr>
+      <tr><th scope="row">Köy ekmeği</th><td class="say">300</td><td class="say">284</td><td class="say">4</td><td class="say">12</td></tr>
+      <tr><th scope="row">Muzlu pasta, dilim</th><td class="say">48</td><td class="say">39</td><td class="say">3</td><td class="say">6</td></tr>
+    </tbody>
+  </table></div>
+  <div class="uclu">
+    <div><h3>04.30, üretim</h3><p>Usta iş emrini telefonundan ya da tabletten başlatır. 240 simidi kaydedince un ve susam depodan düşer, simitler stoka girer.</p></div>
+    <div><h3>Gün boyu, satış</h3><p>Kasadan geçen her simit stoktan iner. Vitrinde azalan ürünü öğleden sonra görür, bir tepsi daha çıkarırsınız.</p></div>
+    <div><h3>21.00, fire</h3><p>Atılanı sebebiyle yazarsınız: bayatladı, düştü, yandı. Ay sonunda en çok neyin, neden atıldığı listede durur.</p></div>
+  </div>
+  <p class="altyazi">Üretim, fire ve depo takibi <!--fiyatli-->Stok modülüyle açılır, tek şube için ayda <span data-f="stock">₺360</span>.<!--fiyatsiz-->Stok modülüyle açılır.<!--/fiyat--></p>
+</section>
+
+<section class="kap pay karsi" aria-labelledby="tarti">
+  <div class="metin">
+    <h2 id="tarti">Bir kilo iki yüz elli gram baklava</h2>
+    <p>Baklavayı terazide tartarsınız, terazi barkodlu etiketi basar. Kasada etiketi okuttuğunuzda ürün ve gram birlikte gelir, tutarı kasa hesaplar.</p>
+    <p>Etiketi olmayan üründe gramı kasaya elle yazarsınız. Kasa teraziyi doğrudan okumaz, arada etiket ya da kasiyer olur.</p>
+  </div>
+  <div class="barkod">
+    <p class="rakam" aria-label="Barkod 2700123012505"><span>27</span><span class="sec">00123</span><span class="gr">01250</span><span>5</span></p>
+    <dl>
+      <div><dt>00123</dt><dd>Fıstıklı baklava</dd></div>
+      <div><dt>01250</dt><dd>1,250 kg</dd></div>
+      <div><dt>Kilosu ₺900</dt><dd>₺1.125</dd></div>
+    </dl>
+    <p class="not">Örnek etiket. Terazinizin 27, 28 ya da 29 ile başlayan 13 haneli barkod basması gerekir.</p>
+  </div>
+</section>
+
+<section class="kap pay karsi" aria-labelledby="tarih">
+  <div class="metin">
+    <h2 id="tarih">Önce tarihi yakın olan krema biter</h2>
+    <p>Depoda 26 Aralık tarihli üç, 4 Ocak tarihli altı kutu krema var. Üretimde dört kutu kullandınız. Kayıtta ilk üçü 26 Aralık’tan, biri 4 Ocak’tan düşer.</p>
+    <p>Mal gelirken parti numarasını ve tarihi yazmanız yeterli. Üretici bir partiyi geri çağırırsa o partinin nerede kaldığını bulursunuz.</p>
+    <p><a class="bag" href="stok-recete.html">Stok ve reçete</a></p>
+  </div>
+  <table class="tablo">
+    <caption>Krema, 200 ml kutu. Üretimde dört kutu kullanıldı, örnek</caption>
+    <thead><tr><th scope="col">Son kullanma</th><th scope="col" class="say">Önce</th><th scope="col" class="say">Düşen</th><th scope="col" class="say">Kalan</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">26 Aralık</th><td class="say">3</td><td class="say">3</td><td class="say">0</td></tr>
+      <tr><th scope="row">4 Ocak</th><td class="say">6</td><td class="say">1</td><td class="say">5</td></tr>
+    </tbody>
+    <tfoot><tr><th scope="row">Toplam</th><td class="say">9</td><td class="say">4</td><td class="say">5</td></tr></tfoot>
+  </table>
+</section>
+
+<section class="tasli" aria-labelledby="okul"><div class="kap karsi">
+  <div class="metin">
+    <h2 id="okul">Okula her sabah 60 poğaça</h2>
+    <p>Teslim ettiğiniz malı kasada okulun cari hesabına yazarsınız. O gün para alınmaz, borç birikir. Ay sonunda ekstreyi gönderir, gelen ödemeyi aynı hesaba işlersiniz.</p>
+    <p>Cari takibi ve ekstre <!--fiyatli-->Gider ve kasa modülündedir, ayda <span data-f="finance">₺340</span>.<!--fiyatsiz-->Gider ve kasa modülündedir.<!--/fiyat--></p>
+    <p><a class="bag" href="gider-cari.html">Gider ve cari hesap</a></p>
+  </div>
+  <table class="tablo">
+    <caption>Örnek hafta, poğaçanın tanesi ₺35</caption>
+    <tbody>
+      <tr><th scope="row">Pazartesi ile cuma, 5 × 60 poğaça</th><td class="say">₺10.500</td></tr>
+      <tr><th scope="row">Cuma günü gelen havale</th><td class="say">−₺6.000</td></tr>
+    </tbody>
+    <tfoot><tr><th scope="row">Okulun kalan borcu</th><td class="say">₺4.500</td></tr></tfoot>
+  </table>
+</div></section>
+
+<section class="kap pay ikili" aria-labelledby="etiket">
+  <h2 id="etiket">Fiyat değişince yalnız değişen etiketler basılır</h2>
+  <div class="metin">
+    <p>Yeni fiyatları akşamdan hazırlar, devreye gireceği günü seçersiniz. Sabah kasa yeni fiyattan satar.</p>
+    <p>Etiket sayfasında yalnız fiyatı değişen ürünler listelenir. Hepsini tek PDF olarak indirir, A4 kâğıda ya da 60’a 40 milimetrelik etikete basarsınız.</p>
+  </div>
+</section>
+
+<section class="sorular kap ikili" aria-labelledby="soru">
+  <h2 id="soru">Pastane ve fırınlardan sorular</h2>
+  <div>
+    <details><summary>Ekmeği barkodsuz satıyorum, her seferinde arayacak mıyım?</summary><p>Hayır. Çok satan ürünler satış ekranının başında durur, ekmek ve simide tek dokunuş yeter.</p></details>
+    <details><summary>Yaş pasta siparişinde kapora takibi var mı?</summary><p>Yok. Roof POS’ta özel pasta siparişi ve kapora için ayrı bir ekran bulunmuyor.</p></details>
+    <details><summary>İki dükkâna aynı imalathaneden mal gidiyor, izleyebilir miyim?</summary><p>Evet. İmalathaneyi ayrı depo olarak açar, dükkânlara giden malı sevkiyat olarak yazarsınız. Karşı taraf teslim aldığını onaylar.</p></details>
+    <details><summary>Üretimi yazmadan da kullanabilir miyim?</summary><p>Evet. Yalnız satış ekranıyla başlayıp stoku sonra açabilirsiniz.</p></details>
+  </div>
+</section>
+
+{{ilgili | İlgili sayfalar | stok-recete menu-ve-kampanya gider-cari yemek-maliyeti}}
+
+<section class="kap son-soz" aria-labelledby="son"><div><h2 id="son">Yarın sabahın üretimini yazarak başlayın</h2><p><!--fiyatli-->Kasa tek şube için ayda <span data-f="toplam">₺1.770</span> + KDV. 14 günlük denemede stok da açık.<!--fiyatsiz-->Kasa için temel paket, Satış ve kasa ile Satış ekranı yeterlidir. Üretim için Stok eklenir. Fiyat için {{yaz bize yazın}}.<!--/fiyat--></p></div><p class="eylem">{{kayit Ücretsiz hesap açın}}<a class="bag" href="fiyatlar.html">Fiyatlar</a></p></section>

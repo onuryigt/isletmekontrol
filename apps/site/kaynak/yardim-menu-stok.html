@@ -1,0 +1,76 @@
+---
+baslik: Menü ve stok yardımı | Roof POS
+aciklama: Excel ile ürün yükleme, fiyat değiştirme, tükenen ürün, reçete, stok sayımı ve XML faturadan stok girişi adımları.
+---
+<section class="kap ikili hepsi-bas"><h1>Menü ve stok</h1><p class="lead">Ürün ve fiyat değişiklikleri panelden yapılır, bütün kasalara gider. Stok adımları için Stok modülü açık olmalı.</p></section>
+<div class="kap g57 hepsi">
+  <nav class="icindekiler" aria-label="Bu sayfadaki yazılar"><a href="#excel-urun">Ürünleri Excel’den yüklemek</a><a href="#fiyat">Fiyat değiştirmek</a><a href="#tukendi">Biten ürünü satışa kapatmak</a><a href="#recete">Reçete girmek</a><a href="#stok-sayimi">Stok saymak</a><a href="#fatura-xml">Faturayı XML’den stoğa almak</a><a class="geri" href="destek.html#ara">Yardımda arayın</a></nav>
+  <div>
+<section class="grup" id="excel-urun" data-ara="menü yükleme toplu ürün csv örnek dosya içe aktarma"><h2>Ürünleri Excel’den yüklemek</h2>
+<ol>
+  <li>Panelde <b>Satış ekranı › Satış kataloğu</b>’nda <b>Excel ile fiyat</b>’a basın, açılan pencerede <b>Yeni ürünleri içe al</b>’ı seçin.</li>
+  <li><b>Örnek dosyayı indir</b>’e basın. Kategori, Ürün ve Fiyat sütunlarını doldurun, ötekiler isteğe bağlı.</li>
+  <li>Dosyayı seçip <b>Ön izle</b>’ye basın. Hangi satırın ekleneceği, hangisinin hatalı olduğu tek tek yazar.</li>
+  <li><b>İçe al</b>’a basın. Hatalı satırlar atlanır, dosyada düzeltip yeniden yükleyebilirsiniz.</li>
+</ol>
+<p>Dosyada olmayan kategori kendiliğinden açılır. Aynı dosyayı iki kez yüklerseniz var olan ürünler yeniden eklenmez. <a href="kurulum.html#dosya">Örnek satırlar</a></p>
+</section>
+<section class="grup" id="fiyat" data-ara="zam toplu fiyat yüzde fiyat güncelleme ileri tarih planlama"><h2>Fiyat değiştirmek</h2>
+<ol>
+  <li>Tek ürün için <b>Satış kataloğu</b>’nda ürünü <b>Düzenle</b>’yin, fiyatı yazıp kaydedin.</li>
+  <li>Çok ürün için <b>Toplu fiyat</b> sekmesine geçin. Ürünleri seçip yüzdeyi ve yuvarlamayı yazın, <b>Uygula</b>’ya basın.</li>
+  <li>Yeni fiyatları satırlarda kontrol edin, <b>Kaydet</b>’e basın.</li>
+  <li>Zam yarın sabah geçecekse özet penceresinde <b>Fiyatları şu tarihte uygula</b>’yı işaretleyip zamanı seçin.</li>
+</ol>
+<p>Listeyi Excel’de düzenlemek isterseniz <b>Excel ile fiyat</b>’tan indirip aynı dosyayı geri yükleyin. Uygulamadan önce ne değişeceğini görürsünüz.</p>
+<p>Fiyat versiyonları açıksa yeni fiyat taslağa yazılır, <b>Fiyat versiyonları</b> sayfasında yayınlayana kadar kasada eski fiyat kalır.</p>
+</section>
+<section class="grup" id="tukendi" data-ara="tükendi stok bitti ürün kapatma satışa aç kalan adet görünmüyor"><h2>Biten ürünü satışa kapatmak</h2>
+<ol>
+  <li>Kasada <b>⋮</b> menüsünden <b>Ürün satış durumu (tükendi)</b>’yi açın.</li>
+  <li>Ürünü ya da seçeneği arayıp <b>Tükendi</b>’ye dokunun. Yalnız birkaç porsiyon kaldıysa adedi yazın, satıldıkça azalır, sıfırda kapanır.</li>
+  <li>Ürün yeniden gelince aynı yerden açın.</li>
+</ol>
+<p>Panelde <b>Satış ekranı › Tükenen ürünler</b> aynı işi yapar. Orada ürünün yarın kendiliğinden açılmasını da seçebilirsiniz.</p>
+<p>Ürün tükendi değil ama kasada görünmüyorsa <b>Satış kataloğu</b>’nda satışta olduğuna ve <b>Şube fiyatları</b>’nda o şubede satışa açık olduğuna bakın.</p>
+</section>
+<section class="grup" id="recete" data-ara="malzeme gramaj maliyet stoktan düşme satıştan düşüm porsiyon"><h2>Reçete girmek</h2>
+<p>Mercimek çorbası satıldığında mercimeğin stoktan düşmesi için ürünün reçetesi gerekir.</p>
+<ol>
+  <li>Malzemelerin stok kartı yoksa <b>Stok › Ürün kartları</b>’nda açın.</li>
+  <li><b>Stok › Reçeteler</b>’de <b>Reçete ekle</b>’ye basın, ürün adını yazın.</li>
+  <li><b>Malzeme ekle</b> ile bir porsiyona giren miktarları yazın, <b>Reçeteyi kaydet</b>’e basın.</li>
+  <li><b>Stok › Satıştan düşüm</b>’de <b>Kasadan gelen satışları reçeteyle stoktan düş</b> kutusu işaretli olsun.</li>
+</ol>
+<p>Reçetesi olmayan ürün satılır ama stoktan düşmez. Satıştan düşüm sayfası bu ürünleri ayrıca listeler. Reçete maliyeti malzemenin son alış fiyatını kullanır. Satış raporundaki kâr için aynı sayfada ağırlıklı ortalamayı da seçebilirsiniz.</p>
+{{ekran recete-kesit | Bir ürünün reçetesinde malzemeler, miktarlar ve maliyet | (max-width:899px) 100vw, 53vw}}
+</section>
+<section class="grup" id="stok-sayimi" data-ara="envanter depo sayımı fark eşitleme barkod sayım"><h2>Stok saymak</h2>
+<ol>
+  <li><b>Stok › Envanter sayımı</b>’nda <b>Sayım başlat</b>’a basın. Günü ve depoyu, isterseniz yalnız sayacağınız kategorileri seçin.</li>
+  <li>Miktarları telefondan ya da bilgisayardan girin. Barkodlu ürünü <b>Hızlı sayım</b>’a okutursanız her okutma bir birim ekler.</li>
+  <li><b>Onaya gönder</b>’e basın.</li>
+  <li>Yetkili kişi farklara bakıp <b>Stokları eşitle</b>’ye bassın. Stok ancak bu adımda değişir.</li>
+</ol>
+<p>Yanlış eşitlediyseniz <b>Onayı kaldır</b> ile düzeltmeler geri alınır, sayım yeniden açılır.</p>
+</section>
+<section class="grup" id="fatura-xml" data-ara="e-fatura tedarikçi alış faturası irsaliye stok girişi xml yükle entegratör"><h2>Faturayı XML’den stoğa almak</h2>
+<p>Tedarikçinizin gönderdiği e-Fatura’nın XML dosyasını kullanırsınız. PDF değil, .xml uzantılı dosya gerekir.</p>
+<ol>
+  <li>Panelde <b>Cari ve fatura › e-Belge</b>’yi açıp <b>XML yükle</b>’ye basın.</li>
+  <li>Gelen faturayı <b>Aç</b>, <b>Alış faturasına aktar</b>’ı seçin.</li>
+  <li>Tedarikçiyi ve ürünlerin gireceği depoyu seçin. Fatura satırlarını stok kartlarınıza bağlayıp <b>Taslak faturayı aç</b>’a basın.</li>
+  <li>Miktar ve fiyatları irsaliyeyle karşılaştırıp <b>Onayla</b>’ya basın.</li>
+</ol>
+<p>Taslak stoğu değiştirmez. Stok girişi, maliyet ve tedarikçi borcu onayla birlikte yazılır. Bağladığınız satırlar sonraki faturada önerilir.</p>
+<p>Faturaların kendiliğinden gelmesi için entegratör anlaşması ve bağlantısı gerekir. Bağlantı yokken dosyayı elle yüklersiniz.</p>
+</section>
+  </div>
+</div>
+
+<section class="tasli" aria-labelledby="olmadi"><div class="kap ikili">
+  <h2 id="olmadi">Bu yazılar işinizi çözmediyse</h2>
+  <div><p class="lead">Panelden destek talebi açın. Yaptığınız adımı ve ekranda yazan uyarıyı ekleyin.</p><p class="eylem"><a class="dug" href="{{dis destek}}">Destek talebi açın</a> <a class="bag" href="destek.html#yazin">Talepte ne sorulur</a></p></div>
+</div></section>
+
+<nav class="kap ilgili" aria-label="Öteki yardım konuları"><h2>Öteki konular</h2><ul><li><a href="yardim-kasa.html">Kasa ve adisyon<small>Kasayı açma, masa, indirim, iptal ve iade</small></a></li><li><a href="yardim-yazici.html">Yazıcı ve çekmece<small>Windows uygulaması, mutfak fişi, kâğıt</small></a></li><li><a href="yardim-gun-sonu.html">Gün sonu<small>Sayım, fark, yanlış ödeme türü</small></a></li><li><a href="yardim-ekip.html">Ekip ve vardiya<small>Davet, rol, PIN ve giriş çıkış</small></a></li><li><a href="yardim-paket-qr.html">Paket, QR ve kiosk<small>Telefon siparişi, kurye, masa kodları</small></a></li><li><a href="kurulum.html">Kurulum<small>Hesap açmaktan ilk deneme satışına</small></a></li></ul></nav>

@@ -137,8 +137,26 @@ describe('Kasada sadakat denetimi', () => {
     await api(a).get('/loyalty/transactions').query({ businessId: a.businessId, from: '2024-01-01', to: '2026-01-01' }).expect(400);
   });
 
-  it('kartları, adisyonları ve hareketleri gerçek XLSX olarak verir', async () => {
-    for (const view of ['cards', 'tickets', 'history']) {
+  it('en sık gelen üyeler ziyaret sayısına göre azalan sırada gelir; elle düzeltme ziyaret sayılmaz', async () => {
+    const visit = (id: string) => api(a).post('/loyalty/members/' + id + '/earn').send({ branchId: a.branchId, amount: 10_000 }).expect(201);
+    // Az gelen önce kaydedilir ve önce gelir: sıra kayıt ya da geliş sırasından değil, sayıdan çıkar.
+    const [few, most, mid] = [await customer('Az gelen'), await customer('En sık gelen'), await customer('Arada gelen')];
+    await visit(few.id);
+    for (let i = 0; i < 2; i++) await visit(mid.id);
+    for (let i = 0; i < 4; i++) await visit(most.id);
+    // Elle düzeltme bakiyeyi büyütür ama ziyaret değildir.
+    await api(a).post('/loyalty/members/' + few.id + '/adjust').send({ points: 5_000, note: 'Telafi' }).expect(201);
+    const report = (await api(a).get('/loyalty/report').query({ businessId: a.businessId }).expect(200)).body;
+    const top = report.topMembers as { id: string; name: string; visits: number; balance: number }[];
+    expect(top.filter((m) => [few.id, most.id, mid.id].includes(m.id)).map((m) => [m.name, m.visits, m.balance])).toEqual([
+      ['En sık gelen', 4, 2_000], ['Arada gelen', 2, 1_000], ['Az gelen', 1, 5_500],
+    ]);
+    expect(top[0].id).toBe(most.id);
+    expect(top.map((m) => m.visits)).toEqual([...top.map((m) => m.visits)].sort((x, y) => y - x));
+  });
+
+  it('kartları, adisyonları, hareketleri ve ürünleri gerçek XLSX olarak verir', async () => {
+    for (const view of ['cards', 'tickets', 'history', 'products']) {
       const res = await api(a).get(root + '/records/export').query({ businessId: a.businessId, view, format: 'xlsx' })
         .buffer(true).parse((r, cb) => { const parts: Buffer[] = []; r.on('data', (c: Buffer) => parts.push(c)); r.on('end', () => cb(null, Buffer.concat(parts))); }).expect(200);
       expect(res.headers['content-type']).toContain('spreadsheetml');
@@ -146,18 +164,23 @@ describe('Kasada sadakat denetimi', () => {
     }
     const history = (await api(a).get(root + '/records/export').query({ businessId: a.businessId, view: 'history' }).expect(200)).text;
     expect(history.split('\n')[0]).toContain('Tür');
-    await api(a).get(root + '/records/export').query({ businessId: a.businessId, view: 'products' }).expect(400);
   });
 
   it('kurulumu sunucuda sıfırlar: program kapanır, kurallar silinir, üyeler kalır', async () => {
     const before = (await api(a).get(root).query({ businessId: a.businessId }).expect(200)).body;
     expect(before.rules).toBeTruthy();
     expect(before.withBalance).toBeGreaterThan(0);
+    const balances = async () => ((await api(a).get('/loyalty/members').query({ businessId: a.businessId, sort: 'name', limit: 200 }).expect(200)).body.items as { id: string; balance: number }[])
+      .map((m) => [m.id, m.balance]).sort();
+    const kept = await balances();
+    expect(kept.some(([, balance]) => Number(balance) > 0)).toBe(true);
     // Bakiyeli üye varken birim değişikliği yine engelli.
     await api(a).put(root).send(setup({ type: 'STAMP', stampThreshold: 5 })).expect(409);
     const res = (await api(a).post(control + '/reset').send({ businessId: a.businessId }).expect(201)).body;
     expect(res).toMatchObject({ reset: true });
-    expect(res.membersKept).toBeGreaterThan(0);
+    expect(res.membersKept).toBe(kept.length);
+    // Üye üye aynı bakiye: yalnız sayı değil, puanlar da korunur.
+    expect(await balances()).toEqual(kept);
     const after = (await api(a).get(root).query({ businessId: a.businessId }).expect(200)).body;
     expect(after.rules).toBeNull();
     expect((await api(a).get('/loyalty/program').query({ businessId: a.businessId }).expect(200)).body.active).toBe(false);

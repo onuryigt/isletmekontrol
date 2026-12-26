@@ -1,4 +1,5 @@
-import { posSnapshot, posSystem } from './closings.service';
+import { carriedView, withCarried } from './carried-collections';
+import { carriedOf, posSnapshot, posSystem, storedCarried, undeclaredOf } from './closings.service';
 import { Injectable, Logger } from '@nestjs/common';
 
 import { Access, type BranchRef } from '../access/access';
@@ -19,6 +20,7 @@ import {
   FixedCostItem,
   fixedCostsByDay,
   LINE_KIND_LABEL,
+  MAX_CHART_RANGE_DAYS,
   LineKind,
   PAYMENT_METHOD_LABEL,
   PaymentMethodKey,
@@ -34,6 +36,7 @@ import {
 } from './finance';
 import { seesCost } from '../stock/cost-access';
 import { coveredBranch, dayKey, dbDate, expenseDays, FinBranch, latestToday, mustDay, paymentLines, requireAny, resolveRange, revenueDays, visibleBranches } from './finance-common';
+import { tableFile } from './ledger-common';
 import { settingsOf } from './finance-setup.service';
 import { BranchDayQueryDto, RangeQueryDto, ReportQueryDto } from './finance.dto';
 import { t, type Lang } from '../i18n/dictionary';
@@ -94,10 +97,10 @@ export class FinanceReportsService {
     private readonly labor: LaborReportService,
   ) {}
 
-  private async scope(tx: Tx, access: Access, q: RangeQueryDto, defaultDays: number) {
+  private async scope(tx: Tx, access: Access, q: RangeQueryDto, defaultDays: number, maxDays?: number) {
     const branches = await visibleBranches(tx, access, ['FINANCE_VIEW'], { ...q, includeArchived: true });
     const today = latestToday(branches, this.now());
-    const range = resolveRange(q.from, q.to, today, defaultDays);
+    const range = resolveRange(q.from, q.to, today, defaultDays, maxDays);
     return { branches, range, today };
   }
 
@@ -130,7 +133,7 @@ export class FinanceReportsService {
         const system = manual?.origin === 'CLOSING' && r.source === 'MANUAL' ? null : systemByLine(lines, revenue.till.get(key), manual);
         const f = closingFigures(
           { openingFloat: c.openingFloat + (posSnapshot(c)?.cashAdjustment ?? 0), countedCash: c.countedCash, carryOver: c.carryOver, cashExpenses: e?.cashRegister ?? 0, lines: c.lines.map((l) => ({ lineId: l.lineId, kind: l.kind as LineKind, declared: l.declaredAmount })) },
-          posSystem(c) ?? system,
+          posSystem(c) ?? withCarried(system, storedCarried(c), lines),
           settings.get(b.id)!.closingTolerance,
         );
         diff = f.totalDiff;
@@ -292,6 +295,7 @@ export class FinanceReportsService {
         const manual = revenue.manual.get(key);
         const sys = manual?.origin === 'CLOSING' && resolved.source === 'MANUAL' ? null : systemByLine(cLines, revenue.till.get(key), manual);
         const tolerance = (await settingsOf(tx, [branch.id])).get(branch.id)!.closingTolerance;
+        const closingSystem = posSystem(closing) ?? withCarried(sys, await carriedOf(tx, branch, day, closing, revenue.till.get(key), this.now()), cLines);
         const f = closingFigures(
           {
             openingFloat: closing.openingFloat + (posSnapshot(closing)?.cashAdjustment ?? 0),
@@ -300,7 +304,7 @@ export class FinanceReportsService {
             cashExpenses: expenses.filter((e) => e.paymentMethod === 'CASH_REGISTER').reduce((a, e) => a + e.amount, 0),
             lines: closing.lines.map((l) => ({ lineId: l.lineId, kind: l.kind as LineKind, declared: l.declaredAmount })),
           },
-          posSystem(closing) ?? sys,
+          closingSystem,
           tolerance,
         );
         closingView = {
@@ -311,6 +315,10 @@ export class FinanceReportsService {
           countedCash: closing.countedCash,
           handedOver: f.handedOver,
           carryOver: closing.carryOver,
+          /** Kapanışın karşılaştırıldığı tutar: fark, beyan − (sistem + günler arası tahsilat). */
+          systemTotal: f.systemTotal,
+          undeclaredTotal: closing.lines.reduce((a, l) => a + undeclaredOf(closing, { id: l.lineId, declared: l.declaredAmount }), 0),
+          carriedCollections: carriedView(closingSystem?.carried),
           totalDiff: f.totalDiff,
           verdict: f.verdict,
           verdictLabel: VERDICT_LABEL[f.verdict],
@@ -400,7 +408,7 @@ export class FinanceReportsService {
     requireAny(access, ['FINANCE_VIEW']);
     return this.db.run(access, async (tx) => {
       const size: FinanceBucket = q.groupBy ?? 'day';
-      const { branches, range } = await this.scope(tx, access, q, size === 'day' ? 30 : size === 'week' ? 84 : 365);
+      const { branches, range } = await this.scope(tx, access, q, size === 'day' ? 30 : size === 'week' ? 84 : 365, MAX_CHART_RANGE_DAYS);
       const ids = branches.map((b) => b.id);
       const rows = ids.length
         ? await tx.expense.groupBy({
@@ -490,6 +498,30 @@ export class FinanceReportsService {
     });
   }
 
+  /** Gelir-gider grafiğinin dosyası: satırlar ve toplam `expenseChart` yanıtından gelir, ayrı hesap yoktur. */
+  async expenseChartExport(access: Access, q: ReportQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
+    const r = await this.expenseChart(access, q);
+    type R = (typeof r.buckets)[number];
+    const columns: (CsvColumn<R> & { width?: number })[] = [
+      // Gün ve hafta etiketinde yıl yoktur; iki yıllık dosyada karışmasın diye tarih yazılır.
+      { header: t(lang, 'Dönem'), value: (b) => (r.groupBy === 'day' || r.groupBy === 'week' ? b.key : b.label), width: 18 },
+      { header: t(lang, 'Ciro (TL)'), value: (b) => (b.revenue === null ? null : b.revenue / 100) },
+      { header: t(lang, 'Satış ekranı (TL)'), value: (b) => b.revenueBySource.till / 100 },
+      { header: t(lang, 'Elle girilen ciro (TL)'), value: (b) => b.revenueBySource.manual / 100 },
+      { header: t(lang, 'Cari tahsilat (TL)'), value: (b) => b.revenueBySource.collection / 100 },
+      { header: t(lang, 'Giderler (TL)'), value: (b) => b.total / 100 },
+      { header: t(lang, 'Elle girilen gider (TL)'), value: (b) => b.manual / 100 },
+      { header: t(lang, 'Sabit maliyetler (TL)'), value: (b) => b.recurring / 100 },
+      { header: t(lang, 'Kasa kapanışından gider (TL)'), value: (b) => b.closing / 100 },
+      { header: t(lang, 'Faturadan gider (TL)'), value: (b) => b.invoice / 100 },
+      { header: t(lang, 'Giderin ciroya oranı (%)'), value: (b) => b.ratioPct },
+    ];
+    const T = r.total;
+    const S = r.revenueSources;
+    const footer = [t(lang, 'Toplam'), T.revenue / 100, S.till / 100, S.manual / 100, S.collection / 100, T.amount / 100, T.manual / 100, T.recurring / 100, T.closing / 100, T.invoice / 100, T.ratioPct];
+    return tableFile(q.format, `gelir-gider-${r.from}_${r.to}`, t(lang, 'Gelir ve gider'), columns, r.buckets, { from: r.from, to: r.to, groupBy: r.groupBy, businessId: q.businessId ?? null, branchId: q.branchId ?? null }, footer);
+  }
+
   /**
    * Bir aralıkta gelirin kaynağa göre toplamı; `expenseChart` ile aynı kural:
    * ciro günü tek kaynaktan (kasa verisi varsa o, yoksa elle ciro), cari tahsilatı ayrı.
@@ -544,7 +576,7 @@ export class FinanceReportsService {
         const system = manual?.origin === 'CLOSING' && r.source === 'MANUAL' ? null : systemByLine(lines, revenue.till.get(key), manual);
         const f = closingFigures(
           { openingFloat: c.openingFloat + (posSnapshot(c)?.cashAdjustment ?? 0), countedCash: c.countedCash, carryOver: c.carryOver, cashExpenses: e?.cashRegister ?? 0, lines: c.lines.map((l) => ({ lineId: l.lineId, kind: l.kind as LineKind, declared: l.declaredAmount })) },
-          posSystem(c) ?? system,
+          posSystem(c) ?? withCarried(system, storedCarried(c), lines),
           settings.get(c.branchId)!.closingTolerance,
         );
         diffOf.set(key, { diff: f.totalDiff, verdict: f.verdict });

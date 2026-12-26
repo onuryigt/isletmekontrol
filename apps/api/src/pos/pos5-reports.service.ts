@@ -25,6 +25,7 @@ import { allocate, lineTotal } from './money';
 import type { AllocationRow } from './payment-kinds';
 import type { PaymentReportQueryDto } from './pos5-extras.dto';
 import type { StaffItem } from './staff-points';
+import { trMatch } from '../db/tr-search';
 
 const PERM = 'SALES_VIEW';
 const DEFAULT_DAYS = 30;
@@ -210,7 +211,7 @@ export class PosStaffAccountReportsService {
         const uc = unitCost.get(i.menuItemId);
         if (g.cost !== null) {
           if (uc === null || uc === undefined) g.costMissing = true;
-          else g.cost += Math.round(uc * i.quantity);
+          else g.cost += Math.round(uc * portionsOf(i));
         }
         groups.set(key, g);
       }
@@ -227,7 +228,7 @@ export class PosStaffAccountReportsService {
         quantity: i.quantity,
         points: i.points,
         listValue: i.listValue ?? i.amount,
-        cost: stockOn ? (unitCost.get(i.menuItemId) != null ? Math.round((unitCost.get(i.menuItemId) as number) * i.quantity) : null) : null,
+        cost: stockOn ? (unitCost.get(i.menuItemId) != null ? Math.round((unitCost.get(i.menuItemId) as number) * portionsOf(i)) : null) : null,
       }));
       return {
         from: s.from,
@@ -273,7 +274,7 @@ export class PosStaffAccountReportsService {
         )
         SELECT * FROM cards WHERE (${!q.verified} OR verified=${q.verified ?? ''})
           AND (${!q.campaign} OR campaign=${q.campaign ?? ''})
-          AND strpos(lower(customer || ' ' || code || ' ' || COALESCE(email,'')), lower(${q.q?.trim() ?? ''}))>0
+          AND ${trMatch(Prisma.sql`(customer || ' ' || code || ' ' || COALESCE(email,''))`, q.q ?? '')}
         ORDER BY customer, id`);
       return { rows };
     });
@@ -312,7 +313,7 @@ export class PosStaffAccountReportsService {
         FROM movements a LEFT JOIN loyalty_members m ON m.id=a.member_id AND m.account_id=${access.accountId}::uuid
           AND m.business_id=${q.businessId}::uuid AND m.deleted_at IS NULL
         WHERE (${!q.status} OR a.status=${q.status ?? ''}) AND (
-          strpos(lower(COALESCE(m.name,'Anonim')),lower(${term}))>0 OR (${!!digits} AND strpos(m.phone,${digits})>0))
+          ${trMatch(Prisma.sql`COALESCE(m.name,'Anonim')`, term)} OR (${!!digits} AND strpos(m.phone,${digits})>0))
         ORDER BY a.created_at DESC, a.id`);
       return { rows };
     });
@@ -333,7 +334,7 @@ export class PosStaffAccountReportsService {
             string_agg(DISTINCT CASE e.mode WHEN 'POINTS' THEN 'Puan' WHEN 'STAMP' THEN 'Damga'
               WHEN 'DISCOUNT' THEN 'İndirim' ELSE CASE p.mode
                 WHEN 'FULL' THEN 'Tamamı' WHEN 'AMOUNT' THEN 'Tutar' WHEN 'ITEMS' THEN 'Kalem' WHEN 'SPLIT' THEN 'Pay' ELSE p.mode END END, ', ') AS mode,
-            SUM(p.amount)::int AS discount, SUM(p.refunded_amount)::int AS refunded
+            SUM(p.amount)::float8 AS discount, SUM(p.refunded_amount)::float8 AS refunded
           FROM sales f
           JOIN branches b ON b.account_id=f.account_id AND b.id=f.branch_id
           JOIN pos_tickets t ON t.account_id=f.account_id AND t.sale_id=f.id AND t.branch_id=f.branch_id AND t.business_id=f.business_id
@@ -349,7 +350,7 @@ export class PosStaffAccountReportsService {
             AND f.business_date BETWEEN ${s.from}::date AND ${s.to}::date
           GROUP BY t.id, f.id, b.name
         )
-        SELECT * FROM receipts WHERE strpos(lower(customer || ' #' || "ticketNumber"), lower(${q.q?.trim() ?? ''})) > 0
+        SELECT * FROM receipts WHERE ${trMatch(Prisma.sql`(customer || ' #' || "ticketNumber")`, q.q ?? '')}
         ORDER BY "createdAt" DESC, id`);
       return { from: s.from, to: s.to, rows, totals: loyaltyTotals(rows) };
     });
@@ -444,6 +445,7 @@ export class PosStaffAccountReportsService {
             overdue: x.overdue,
             overdueAmount: x.overdueAmount,
             lastEntryAt: x.lastEntryAt,
+            lastEntryDay: x.lastEntryAt ? dayIn(x.lastEntryAt, s.tz) : null,
           };
         })
         .filter((r) => !q.overdue || r.overdue)
@@ -556,6 +558,9 @@ export function reportFile(report: StaffAccountReport, data: any, format: 'csv' 
     { header: 'Borç limiti (TL)', value: (r) => (r.allowNegative ? (r.creditLimit === null ? t(lang, 'Limitsiz') : tl(r.creditLimit)) : t(lang, 'Eksiye izin yok')), width: 16 },
     { header: 'Kalan limit (TL)', value: (r) => (r.remainingLimit === null ? t(lang, 'Limitsiz') : tl(r.remainingLimit)), width: 16 },
     { header: 'Vadesi geçmiş (TL)', value: (r) => tl(r.overdueAmount), width: 16 },
-    { header: 'Son hareket', value: (r) => (r.lastEntryAt ? new Date(r.lastEntryAt).toISOString().slice(0, 10) : null), width: 12 },
+    { header: 'Son hareket', value: (r) => r.lastEntryDay ?? null, width: 12 },
   ], data.rows, meta, ['Toplam', '', tl(data.totals.debt + data.totals.credit), '', '', tl(data.totals.overdueAmount), '']);
 }
+
+/** Reçeteye giren miktar: adet x porsiyon. */
+const portionsOf = (i: StaffItem) => (i.quantity * (i.portionMilli ?? 1000)) / 1000;

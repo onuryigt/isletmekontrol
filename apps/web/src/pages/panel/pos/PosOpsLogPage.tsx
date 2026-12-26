@@ -10,7 +10,7 @@ import { useMemo } from 'react';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { DateRangeField } from '../../../components/table/DateRangeField';
 import { useUrlFilters } from '../../../components/table/useUrlFilters';
-import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
+import { filterRowSx, SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
 import { isDay, presetRange } from '../../../lib/dateRange';
 import { fmtDateTime, fmtMoney, fmtNumber } from '../../../lib/format';
@@ -64,7 +64,7 @@ export function PosOpsLogPage() {
       ) : (
         <>
           <SectionCard>
-            <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'center' }} useFlexGap flexWrap="wrap" data-tour="f-islem-gunlugu-suzgec">
+            <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'center' }} useFlexGap flexWrap="wrap" data-tour="f-islem-gunlugu-suzgec" sx={filterRowSx}>
               <BusinessPicker
                 businesses={units.businesses}
                 value={businessId}

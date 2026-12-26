@@ -1,0 +1,105 @@
+---
+baslik: Destek merkezi | Roof POS
+aciklama: Kasa, yazıcı, gün sonu, menü, ekip ve paket servis için adım adım yardım yazıları. Panelden destek talebi açma ve kasa açılmıyorsa yapılacaklar.
+betik: <!--kayitli-->destek-veri.js<!--kayitsiz-->destek-veri-kapali.js<!--/kayit--> destek.js
+---
+<section class="kap ikili hepsi-bas">
+  <h1>Destek merkezi</h1>
+  <p class="lead">Takıldığınız işi yazın, adımları okuyun. Yazılar yetmezse panelden destek talebi açarsınız.</p>
+</section>
+
+<section class="kap ara" id="ara" aria-label="Yardımda arama">
+  <form role="search" hidden><label for="soru">Neye takıldınız?</label><input id="soru" name="ara" type="search" placeholder="Örneğin yazıcı basmıyor" autocomplete="off" enterkeyhint="search"></form>
+  <p id="ara-durum" role="status" hidden></p>
+  <ul id="sonuc" aria-label="Arama sonuçları"></ul>
+</section>
+
+<section class="kap" aria-labelledby="konular">
+  <h2 id="konular">Konular</h2>
+  <div class="konular">
+<!-- liste: apps/site/arama.cjs üretir, elle değiştirmeyin -->
+    <div><h3><a href="yardim-kasa.html">Kasa ve adisyon</a></h3><ul><li><a href="yardim-kasa.html#kasa-acma">Güne başlarken kasayı açmak</a></li><li><a href="yardim-kasa.html#masa-siparis">Masa açıp siparişi göndermek</a></li><li><a href="yardim-kasa.html#masa-tasima">Masa taşımak ve birleştirmek</a></li><li><a href="yardim-kasa.html#indirim">İndirim yapmak</a></li><li><a href="yardim-kasa.html#iptal">İptal, zayi ve ikram</a></li><li><a href="yardim-kasa.html#hesap-bolme">Hesabı bölmek ve ödemeyi kaydetmek</a></li><li><a href="yardim-kasa.html#iade">Kapanmış satışı iade etmek</a></li></ul></div>
+    <div><h3><a href="yardim-yazici.html">Yazıcı ve çekmece</a></h3><ul><li><a href="yardim-yazici.html#windows-kasa">Windows kasa uygulamasını kurmak</a></li><li><a href="yardim-yazici.html#yazici-ekleme">Fiş yazıcısını eklemek</a></li><li><a href="yardim-yazici.html#mutfak-yazicisi">Siparişi mutfağa ya da bara basmak</a></li><li><a href="yardim-yazici.html#cekmece">Para çekmecesini bağlamak</a></li><li><a href="yardim-yazici.html#kagit-genisligi">Kâğıt genişliğini ayarlamak</a></li><li><a href="yardim-yazici.html#basmiyor">Yazıcı fiş basmıyorsa</a></li></ul></div>
+    <div><h3><a href="yardim-gun-sonu.html">Gün sonu</a></h3><ul><li><a href="yardim-gun-sonu.html#sayim">Kasayı sayıp günü kapatmak</a></li><li><a href="yardim-gun-sonu.html#fark">Sayımda fark çıkarsa</a></li><li><a href="yardim-gun-sonu.html#yanlis-odeme">Yanlış ödeme türünü düzeltmek</a></li><li><a href="yardim-gun-sonu.html#gun-kapanmiyor">Gün kapanmıyorsa</a></li><li><a href="yardim-gun-sonu.html#raporlar">Satışları ve raporları görmek</a></li></ul></div>
+    <div><h3><a href="yardim-menu-stok.html">Menü ve stok</a></h3><ul><li><a href="yardim-menu-stok.html#excel-urun">Ürünleri Excel’den yüklemek</a></li><li><a href="yardim-menu-stok.html#fiyat">Fiyat değiştirmek</a></li><li><a href="yardim-menu-stok.html#tukendi">Biten ürünü satışa kapatmak</a></li><li><a href="yardim-menu-stok.html#recete">Reçete girmek</a></li><li><a href="yardim-menu-stok.html#stok-sayimi">Stok saymak</a></li><li><a href="yardim-menu-stok.html#fatura-xml">Faturayı XML’den stoğa almak</a></li></ul></div>
+    <div><h3><a href="yardim-ekip.html">Ekip ve vardiya</a></h3><ul><li><a href="yardim-ekip.html#davet">Personel davet etmek</a></li><li><a href="yardim-ekip.html#rol">Rol ve izin vermek</a></li><li><a href="yardim-ekip.html#pin">Kasa PIN’i belirlemek</a></li><li><a href="yardim-ekip.html#pin-unutuldu">PIN unutulduysa ya da kilitlendiyse</a></li><li><a href="yardim-ekip.html#panel-giris">Panele giremiyorsanız</a></li><li><a href="yardim-ekip.html#vardiya">Haftalık vardiya hazırlamak</a></li><li><a href="yardim-ekip.html#giris-cikis">Giriş ve çıkış kaydetmek</a></li></ul></div>
+    <div><h3><a href="yardim-paket-qr.html">Paket, QR ve kiosk</a></h3><ul><li><a href="yardim-paket-qr.html#telefon-siparisi">Telefonla gelen siparişi almak</a></li><li><a href="yardim-paket-qr.html#kurye">Kurye tanımlamak ve nakdini almak</a></li><li><a href="yardim-paket-qr.html#qr-menu">QR menüyü yayına almak</a></li><li><a href="yardim-paket-qr.html#masa-kodlari">Masa kodlarını bastırmak</a></li><li><a href="yardim-paket-qr.html#siparis-kiosku">Sipariş kiosku kurmak</a></li></ul></div>
+<!-- /liste -->
+  </div>
+</section>
+
+<section class="kap pay" aria-labelledby="once">
+  <h2 id="once">Önce şunlara bakın</h2>
+  <dl class="durumlar sahne">
+    <div><dt>Yazıcı fiş basmıyor</dt><dd>Windows kasa uygulaması açık mı bakın. Yazıcılar düğmesi turuncuysa açın, her yazıcının yanında nedeni yazar. <a href="yardim-yazici.html#basmiyor">Sırayla bakılacaklar</a></dd></div>
+    <div><dt>Panele giremiyorsunuz</dt><dd>Giriş sayfasındaki <b>Parolamı unuttum</b>’dan yeni parola alın. <a href="yardim-ekip.html#panel-giris">Panele giremiyorsanız</a></dd></div>
+    <div><dt>PIN kabul edilmiyor</dt><dd>Beş hatalı denemede PIN 15 dakika kilitlenir. Yönetici panelden yenileyince kilit hemen açılır. <a href="yardim-ekip.html#pin-unutuldu">PIN yenilemek</a></dd></div>
+    <div><dt>Ödeme yanlış türle girildi</dt><dd>İade almayın. Adisyonu yeniden açıp ödemenin türünü düzeltin. <a href="yardim-gun-sonu.html#yanlis-odeme">Ödeme türünü düzeltmek</a></dd></div>
+    <div><dt>Gün sonu alınmıyor</dt><dd>Açık adisyon, bekleyen ödeme ya da devredilmemiş kurye parası kapanışı durdurur. <a href="yardim-gun-sonu.html#gun-kapanmiyor">Kırmızı satırların anlamı</a></dd></div>
+    <div><dt>Ürün kasada görünmüyor</dt><dd>Tükendi işaretli mi, o şubede satışa açık mı bakın. <a href="yardim-menu-stok.html#tukendi">Ürünü satışa açmak</a></dd></div>
+    <div><dt>Sipariş mutfağa düşmüyor</dt><dd>İnternete bakın. Kesintide girilen ürünler mutfağa bağlantı gelince gider, o arada siparişi sözle iletin. <a href="internet-kesintisi.html">Kesintide neler çalışır</a></dd></div>
+  </dl>
+</section>
+
+<section class="tasli" id="kasa-acilmiyor" data-ara="kasa açılmıyor giremiyorum satış ekranı açılmadı eşleme kodu modül kapalı terminal" aria-labelledby="acilmiyor"><div class="kap">
+  <div class="ikili">
+    <h2 id="acilmiyor">Kasa açılmıyorsa</h2>
+    <p>Önce başka bir cihazdan satış ekranını açın. Orada çalışıyorsa sorun cihazdadır, satışa o cihazla devam edin. Hiçbirinde açılmıyorsa internetinize bakın.</p>
+  </div>
+  <dl class="durumlar sahne">
+    <div><dt>Sayfa hiç gelmiyor</dt><dd>Aynı cihazda başka bir site açın. O da açılmıyorsa modemi yeniden başlatın ya da telefonunuzun internetini paylaşın. <a href="internet-kesintisi.html">İnternetsiz neler çalışır</a></dd></div>
+    <div><dt>Eşleme kodu istiyor</dt><dd>Cihaz şubeyle bağını kaybetmiş ya da panelden kaldırılmış. Panelde <b>Satış ekranı › Terminaller ve PIN’ler</b>’de cihazın satırından <b>Yeni kod</b> alın, 15 dakika içinde yazın.</dd></div>
+    <div><dt>“Modül kapalı” yazıyor</dt><dd>Satış ekranı modülü hesapta kapatılmış. Hesap sahibi panelde <b>Yönetim › Modüller</b>’den açar.</dd></div>
+    <div><dt>Adınız listede yok</dt><dd>Kişinin daveti kabul etmiş, rolünde satış izni verilmiş ve PIN’i belirlenmiş olmalı. <a href="yardim-ekip.html#pin">PIN belirlemek</a></dd></div>
+    <div><dt>Sayfa açılıyor ama takılı kalıyor</dt><dd>Sayfayı bir kez yenileyin. Tarayıcının kayıtlı verilerini silmeyin, cihazın eşlemesi ve gönderilmemiş satışlar silinebilir.</dd></div>
+  </dl>
+  <p class="metin altta">Satış durduysa panele telefonunuzdan girip talep türünü <b>Acil</b> seçin. O arada siparişleri kâğıda yazın, kasa açılınca girersiniz.</p>
+</div></section>
+
+<section class="kap pay karsi yazma" id="yazin" data-ara="destek talebi yazma mail adres nerede iletişim ulaşma yardım ekip cevap yanıt dosya ekleme" aria-labelledby="yaz">
+  <div class="metin">
+    <h2 id="yaz">Bize yazın</h2>
+    <p>Panelde <b>Yardım ve destek › Destek talepleri</b>’ni açıp <b>Yeni destek talebi</b>’ne basın. Talebi hesap sahibi, yönetici ya da şube müdürü açabilir.</p>
+    <p>Talep yalnız panele girilerek açılır. Giremiyorsanız önce <a href="yardim-ekip.html#panel-giris">parolanızı yenileyin</a>. Olmazsa <a href="mailto:destek@roofpos.com">destek@roofpos.com</a> adresine yazın.</p>
+    <p>Sorun belli bir sayfadaysa o sayfadaki yardım düğmesinden <b>Bu sayfa için destek talebi</b>’ni seçin. Hangi sayfada olduğunuz talebe kendiliğinden eklenir.</p>
+    <p>Yanıt gelince panelde bildirim, ayrıca e-posta alırsınız. Yazışma aynı talebin içinde sürer. Kapattığınız talebi yeniden yazarak açabilirsiniz.</p>
+    <p class="eylem"><a class="dug" href="{{dis destek}}">Destek talebi açın</a> <a class="bag" href="{{dis giris}}">Panel girişi</a></p>
+    <h3 class="ikinci">E-posta ve adres</h3>
+    <dl class="satirlar">
+      <div><dt>E-posta</dt><dd><a href="mailto:destek@roofpos.com">destek@roofpos.com</a></dd></div>
+      <div><dt>Adres</dt><dd>Uncubozköy Mah. 5515. Sk. No: 19/A, Yunusemre / Manisa</dd></div>
+    </dl>
+  </div>
+  <div>
+    <h3>Talepte sorulanlar</h3>
+    <dl class="satirlar">
+      <div><dt>Talep türü</dt><dd>Acil, teknik destek, kurulum, eğitim, yeni özellik isteği ya da ödeme. İşiniz durduysa Acil</dd></div>
+      <div><dt>Konu</dt><dd>“Masa 6’nın hesabı bölünmüyor” gibi tek cümle</dd></div>
+      <div><dt>Açıklama</dt><dd>Son bastığınız düğme, ekranda yazan uyarı, hangi şube ve cihaz, ne zamandan beri</dd></div>
+      <div><dt>Telefon</dt><dd>İsteğe bağlı</dd></div>
+      <div><dt>Dosya</dt><dd>Bir resim ya da PDF, en çok 10 MB. Müşteri bilgisi ve parola görünmesin</dd></div>
+    </dl>
+    <h3 class="ikinci">Yazmadan önce elinizde olsun</h3>
+    <dl class="satirlar">
+      <div><dt>Satışla ilgiliyse</dt><dd>Adisyon numarası, günü ve tutarı</dd></div>
+      <div><dt>Yazıcıyla ilgiliyse</dt><dd>Yazıcının markası, modeli ve Yazıcılar penceresinin görüntüsü</dd></div>
+      <div><dt>Başka cihazda deneyin</dt><dd>Aynı sorun orada da oluyor mu, bunu da yazın</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section class="kap pay" id="erisim" data-ara="destek kodu ekranıma bakma uzaktan bağlantı erişim izin 15 30 60 dakika" aria-labelledby="izin">
+  <div class="ikili">
+    <h2 id="izin">Ekranınıza bakmamız gerekirse</h2>
+    <p>Erişimi yalnız hesap sahibi verir ve istediği an kapatır. Görevli kayıtlarınızı görür, değiştiremez.</p>
+  </div>
+  <div class="akis-yan"><p class="not">Verdiğiniz süre boyunca görevli bütün şubelerinizi ve hassas bilgilerinizi görebilir. Hangi sayfalara baktığı kayda geçer.</p>
+  <ol class="akis">
+    <li><h3>Destek talepleri sayfasını açın</h3><p><b>Panel desteği</b> bölümünde <b>Destek kodu oluştur</b>’a basın. E-postanız doğrulanmış olmalı.</p></li>
+    <li><h3>Süreyi seçin</h3><p>15, 30 ya da 60 dakika. Süre, görevli bağlandığında başlar.</p></li>
+    <li><h3>Kodu görevliye okuyun</h3><p>Kod 10 dakika geçerlidir, bir kez kullanılır. Talebin içine ya da mesaja yazmayın.</p></li>
+    <li><h3>İşiniz bitince kapatın</h3><p>Sürenin dolmasını beklemeden <b>Erişimi sonlandır</b>’a basabilirsiniz.</p></li>
+  </ol></div>
+</section>
+
+{{ilgili | Kurulum ve hesaplama | kurulum sorular gecis internet-kesintisi yemek-maliyeti paket-komisyonu}}

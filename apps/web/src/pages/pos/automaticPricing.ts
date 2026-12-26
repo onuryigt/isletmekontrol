@@ -1,12 +1,17 @@
 import type { SaleItem, Ticket } from '../../lib/pos';
-import { applyPromotions, conditionsOf, type PromoResult } from '../../lib/posPricing/promotions';
+import { applyPromotions, isLimited, conditionsOf, type PromoResult } from '../../lib/posPricing/promotions';
 import type { OpsPolicy, TerminalOps } from '../../lib/posTicketOps';
 
 export type PriceRules = Pick<TerminalOps, 'autoPromotions'> & {
+  offline?: boolean;
   fetchedAt?: number;
   expiresAt?: number;
   policy: Pick<OpsPolicy, 'serviceChargeType' | 'serviceChargeValue' | 'serviceChargeOrderTypes' | 'serviceChargeAuto'>;
 };
+
+export const dropsLimited = (t: Ticket, rules?: PriceRules | null): boolean =>
+  !!rules?.offline && t.status === 'OPEN' && !t.paidTotal && !t.pendingTotal
+  && !!t.promotions?.some(n => n.applied && rules.autoPromotions?.items.some(p => p.id === n.promotionId && isLimited(p)));
 
 // Yalnız bu sayfada sunucudan alınan kurallara ait süre. Saklanan
 // eski kurallar cihaz saati geri alındığında kendiliğinden geçerli olmaz.
@@ -150,8 +155,9 @@ export function evaluateAutomatic(base: Ticket, rows: Product[], items: Readonly
         gross, unitGross: Math.round(gross / l.quantity), at, excluded: !!(l.treat || l.discount) };
     });
     const result = applyPromotions(defs, lines, { now, timezone: auto.timezone, orderType: base.orderType,
-      branchId: '', hasCustomer: !!base.customerLabel, usage: used });
-    return { valid: true, result };
+      branchId: '', hasCustomer: !!base.customerLabel, usage: used, offline: pricing?.offline });
+    const uncertain = pricing?.offline === false && result.notes.some(n => n.applied && defs.some(p => p.id === n.promotionId && isLimited(p)));
+    return { valid: !uncertain, result };
   } catch {
     // Bozuk veya yarım bir tanımı kampanya yokmuş gibi yorumlayamayız.
     return { valid: false };

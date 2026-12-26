@@ -4,12 +4,13 @@
  * "Raporu gör" bağlantısı aynı dönem ve şubeyle o rapora açılır, iki ekran
  * hiçbir zaman farklı sayı göstermez.
  */
-import { Box, Grid, Link, Skeleton, Stack, Typography } from '@mui/material';
+import { Box, Grid, Link, Skeleton, Stack, Typography, useTheme } from '@mui/material';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { ErrorAlert } from '../../../components/common';
 import { SectionCard } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
+import { shareScale } from '../../../design/tokens';
 import { fmtChange, fmtDate, fmtMoneyWhole } from '../../../lib/format';
 import { reportQs, type ReportRow, useSalesReport } from '../../../lib/salesReports';
 import { currentLocale, t } from '../../../i18n';
@@ -42,8 +43,6 @@ export interface ShareChange {
   /** Kalem önceki dönemde hiç yoktu. */
   isNew: boolean;
 }
-
-const PALETTE = ['primary.main', 'success.main', 'warning.main', 'info.main', 'secondary.main', 'error.main'];
 
 /** Rapor sorgusu ve rapor sayfasının adresi aynı parametrelerden kurulur. */
 export function breakdownQs(r: BreakdownRange, extra: Record<string, string> = {}): string {
@@ -149,15 +148,16 @@ function Empty({ text }: { text: string }) {
 /** Tek yatay şerit üzerinde paylar ve altında kalem listesi. */
 export function ShareBar({ items, label, changes, currency }: { currency?: string | null; items: ShareItem[]; label: string; changes?: Map<string, ShareChange> }) {
   const total = items.reduce((a, r) => a + Math.max(0, r.amount), 0);
+  const palette = shareScale(useTheme().palette.mode);
   return (
     <Box>
-      <Box role="img" aria-label={`${label}: ${items.map((r) => `${r.label} ${pctText(r.share)}`).join(', ')}`} sx={{ display: 'flex', height: 10, borderRadius: 5, overflow: 'hidden', bgcolor: 'action.hover', mb: 1.5 }}>
-        {total > 0 && items.map((r, i) => <Box key={r.label} sx={{ width: `${(Math.max(0, r.amount) / total) * 100}%`, bgcolor: PALETTE[i % PALETTE.length] }} />)}
+      <Box role="img" aria-label={`${label}: ${items.map((r) => `${r.label} ${pctText(r.share)}`).join(', ')}`} sx={{ display: 'flex', height: 10, borderRadius: 5, overflow: 'hidden', gap: '2px', mb: 1.5 }}>
+        {total > 0 && items.map((r, i) => <Box key={r.label} sx={{ width: `${(Math.max(0, r.amount) / total) * 100}%`, bgcolor: palette[i % palette.length] }} />)}
       </Box>
       <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
         {items.map((r, i) => (
           <Stack component="li" key={r.label} direction="row" alignItems="center" spacing={1} sx={{ py: 0.4, fontSize: 14 }}>
-            <Box aria-hidden sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: PALETTE[i % PALETTE.length], flex: 'none' }} />
+            <Box aria-hidden sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: palette[i % palette.length], flex: 'none' }} />
             <Box sx={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.label}</Box>
             <Box component="span" sx={{ color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>
               {pctText(r.share)}

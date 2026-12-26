@@ -71,6 +71,21 @@ describe('hesap ayrımı kapsamı', () => {
     expect(problems).toEqual([]);
   });
 
+  it('hesap silinince satırı kalacak tablo yok: her account_id hesaba zincirleme bağlıdır', async () => {
+    // Kapatılan hesabın verisi bütünüyle silinir (privacy.service); bağsız tablo sahipsiz satır bırakır.
+    const { rows } = await db.query(`
+      WITH RECURSIVE reached(oid) AS (
+        SELECT 'accounts'::regclass::oid
+        UNION
+        SELECT f.conrelid FROM pg_constraint f JOIN reached r ON f.confrelid = r.oid
+        WHERE f.contype = 'f' AND f.confdeltype = 'c'
+      )
+      SELECT c.relname AS name FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'account_id' AND a.attnotnull
+      WHERE c.relkind = 'r' AND c.relnamespace = 'public'::regnamespace AND c.oid NOT IN (SELECT oid FROM reached)
+      ORDER BY 1`);
+    expect(rows.map((r) => r.name).filter((n) => !GLOBAL_TABLES.has(n) && !PLATFORM_TABLES.has(n))).toEqual([]);
+  });
+
   it('kodun çağırdığı her veritabanı işlevini uygulama rolü çalıştırabilir', async () => {
     // İzni unutulan işlev yalnız günlüğe hata yazar: zamanlanmış iş sessizce hiç çalışmaz.
     const role = new URL(testEnv().appUrl).username;

@@ -8,14 +8,27 @@
  * e-posta varsayılan kapalıdır. Hesap kategorisi (davet, hesap kapanışı,
  * abonelik) kapatılamaz; e-postası da her zaman açıktır.
  */
-export type NotificationCategory = 'SALES' | 'COMPLAINTS' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'ATTENDANCE' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'FINANCE' | 'STOCK' | 'AI' | 'ASSISTANT_BRIEF' | 'INSPECTIONS' | 'REMINDERS' | 'ANNOUNCEMENTS' | 'RELEASE_NOTES' | 'SUPPORT' | 'WEEKLY_SUMMARY' | 'ACCOUNT';
+export type NotificationCategory = 'SALES' | 'REPORTS' | 'CATALOG' | 'COMPLAINTS' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'ATTENDANCE' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'FINANCE' | 'STOCK' | 'AI' | 'ASSISTANT_BRIEF' | 'ASSISTANT_REPLIES' | 'INSPECTIONS' | 'REMINDERS' | 'ANNOUNCEMENTS' | 'RELEASE_NOTES' | 'SUPPORT' | 'WEEKLY_SUMMARY' | 'ACCOUNT';
 
-export const CATEGORIES: { code: NotificationCategory; label: string; description: string; locked?: boolean; permission?: string }[] = [
+/** `permission`: kategori bu izinlerden biri olana gösterilir; verilmezse herkese. */
+export const CATEGORIES: { code: NotificationCategory; label: string; description: string; locked?: boolean; permission?: string | string[] }[] = [
   {
     code: 'SALES',
     label: 'Satış ve ciro uyarıları',
     description: 'Hedefin altında kapanan gün, gün içinde hedefin gerisinde kalan ya da satışı duran şube.',
     permission: 'SALES_VIEW',
+  },
+  {
+    code: 'REPORTS',
+    label: 'Rapor dosyaları',
+    description: 'Arka planda hazırlattığınız rapor dosyası hazır olduğunda ya da hazırlanamadığında.',
+    permission: 'SALES_VIEW',
+  },
+  {
+    code: 'CATALOG',
+    label: 'Fiyat ve menü değişiklikleri',
+    description: 'Şubenizde değişen fiyatlar, menüye eklenen ya da satıştan kalkan ürünler, şubelerin önerdiği ürünler ve sonuçları.',
+    permission: 'POS_MANAGE',
   },
   {
     code: 'COMPLAINTS',
@@ -50,8 +63,10 @@ export const CATEGORIES: { code: NotificationCategory; label: string; descriptio
   {
     code: 'FINANCE',
     label: 'Gider ve kasa',
-    description: 'Girilmeyen gün sonu kasa kapanışı, onay bekleyen kapanış, kapanışta çıkan kasa farkı, onay bekleyen ve sonuçlanan faturalar, aktarılmayı bekleyen yeni e-Faturalar.',
-    permission: 'CASH_CLOSE_SUBMIT',
+    description: 'Girilmeyen gün sonu kasa kapanışı, onay bekleyen kapanış, kapanışta çıkan kasa farkı, iş günü bittiği halde açık kalan kasa, kasada sınırı aşan nakit, onay bekleyen ve sonuçlanan faturalar, aktarılmayı bekleyen yeni e-Faturalar.',
+    // Açık kalan kasa bildirimi satış ekranı yöneticisine gider; finans modülü kapalı olsa da kapatabilmeli.
+    // Fatura vadesi ve toplu okuma özeti de buradadır; alan herkes kapatabilmeli.
+    permission: ['CASH_CLOSE_SUBMIT', 'POS_MANAGE', 'FINANCE_VIEW', 'INVOICE_CREATE'],
   },
   {
     code: 'STOCK',
@@ -63,6 +78,12 @@ export const CATEGORIES: { code: NotificationCategory; label: string; descriptio
     code: 'ASSISTANT_BRIEF',
     label: 'Asistan özeti',
     description: 'Seçtiğiniz şubenin günlük satış özeti ve riskleri.',
+    permission: 'AI_USE',
+  },
+  {
+    code: 'ASSISTANT_REPLIES',
+    label: 'Asistan yanıtları',
+    description: 'Sorunuzun yanıtı siz sohbetten ayrıldıktan sonra hazır olduğunda ya da hazırlanamadığında.',
     permission: 'AI_USE',
   },
   {
@@ -114,7 +135,10 @@ export function categoryOf(kind: string): NotificationCategory {
   if (kind.startsWith('WEEKLY_SUMMARY')) return 'WEEKLY_SUMMARY';
   if (kind === 'POS_ORDER_NOTIFY' || kind === 'POS_PAYMENT_NOTIFY') return 'SALES';
   if (kind.startsWith('SALES_')) return 'SALES';
+  if (kind.startsWith('REPORT_FILE_')) return 'REPORTS';
+  if (kind.startsWith('CATALOG_')) return 'CATALOG';
   if (kind.startsWith('POS_COMPLAINT_')) return 'COMPLAINTS';
+  if (kind === 'POS_TILL_OPEN' || kind === 'POS_TILL_CASH' || kind === 'POS_OPEN_TICKETS') return 'FINANCE';
   if (kind.startsWith('SHIFT_')) return 'SHIFTS';
   if (kind.startsWith('TASK_')) return 'TASKS';
   if (kind.startsWith('LEAVE_')) return 'LEAVES';
@@ -125,6 +149,7 @@ export function categoryOf(kind: string): NotificationCategory {
   if (kind.startsWith('FINANCE_')) return 'FINANCE';
   if (kind.startsWith('STOCK_')) return 'STOCK';
   if (kind === 'ASSISTANT_BRIEF') return 'ASSISTANT_BRIEF';
+  if (kind.startsWith('AI_REPLY_')) return 'ASSISTANT_REPLIES';
   if (kind.startsWith('AI_')) return 'AI';
   if (kind.startsWith('INSPECTION_')) return 'INSPECTIONS';
   if (kind.startsWith('SUPPORT_')) return 'SUPPORT';

@@ -1,11 +1,13 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Prisma, PrismaClient } from '@prisma/client';
 
-import { currentDbContext, currentRequestMeta, DbContext, dbContextStorage, relayMarkStorage } from './request-context';
+import { DatabaseBusy, isBusy, poolSize, Turns, withPoolSize } from './pool';
+import { currentDbContext, currentRequestMeta, DbContext, dbContextStorage, relayMarkStorage, requestMetaStorage } from './request-context';
 import { applyTenantFilter } from './tenant-filter';
+import { readLetterCase } from './tr-search';
 
 function buildClient(url?: string) {
-  const base = new PrismaClient(url ? { datasourceUrl: url } : undefined);
+  const base = new PrismaClient(url ? { datasourceUrl: withPoolSize(url) } : undefined);
   const extended = base.$extends({
     name: 'tenant-filter',
     query: {
@@ -18,6 +20,9 @@ function buildClient(url?: string) {
   });
   return { base, extended };
 }
+
+/** Süresi en az bu kadar uzatılan toplu işler, bağlantının eski sorgu planlarıyla başlamaz. */
+const FRESH_PLANS_MS = 15_000;
 
 type Extended = ReturnType<typeof buildClient>['extended'];
 /** Bir `run` çağrısının içinde kullanılan işlem istemcisi. */
@@ -33,9 +38,12 @@ export type Tx = Omit<Extended, '$connect' | '$disconnect' | '$on' | '$transacti
 @Injectable()
 export class PrismaService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(PrismaService.name);
+  /** Sunucu kapanıyor: yeni arka plan işi alınmaz. */
+  closing = false;
   private readonly pending = new Set<Promise<unknown>>();
   private readonly base: PrismaClient;
   private readonly client: Extended;
+  private readonly turns = new Turns(poolSize(process.env.APP_DATABASE_URL));
 
   constructor() {
     const { base, extended } = buildClient(process.env.APP_DATABASE_URL);
@@ -46,6 +54,7 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
   async onModuleInit() {
     await this.base.$connect();
     await this.assertRowLevelSecurityEnforced();
+    await readLetterCase(this.base);
   }
 
   /** Keep detached work alive while Nest shuts down. Does not delay an HTTP response. */
@@ -56,10 +65,12 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     return work;
   }
 
-  async onModuleDestroy() {
-    // Do not disconnect underneath a post-commit drawer/print job. A job may
-    // finish a nested transaction that schedules more work during shutdown.
-    const deadline = Date.now() + 8000;
+  /**
+   * İşlem sonrası arka plan işlerinin bitmesini bekler; iş yeni iş doğurursa onu da.
+   * Süre dolduğunda bitmemiş iş sayısını döndürür (0: hepsi bitti).
+   */
+  async settleBackground(timeoutMs = 8000): Promise<number> {
+    const deadline = Date.now() + timeoutMs;
     while (this.pending.size && Date.now() < deadline) {
       let timer: NodeJS.Timeout | undefined;
       try {
@@ -71,7 +82,15 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
         if (timer) clearTimeout(timer);
       }
     }
-    if (this.pending.size) this.logger.warn('Kapanışta tamamlanamayan işlem sonrası görev sayısı ' + this.pending.size);
+    return this.pending.size;
+  }
+
+  async onModuleDestroy() {
+    this.closing = true;
+    // Do not disconnect underneath a post-commit drawer/print job. A job may
+    // finish a nested transaction that schedules more work during shutdown.
+    const left = await this.settleBackground();
+    if (left) this.logger.warn('Kapanışta tamamlanamayan işlem sonrası görev sayısı ' + left);
     await this.base.$disconnect();
   }
 
@@ -108,11 +127,15 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
    *
    * `snapshot`: birkaç sorgudan oluşan salt okunur raporlar için. Bütün
    * sorgular verinin aynı anını görür; araya kaydedilen satış rapora girmez.
+   *
+   * Kilit en çok 5 sn, süresi uzatılmış işlemde 8 sn beklenir: işin kendisi uzun
+   * sürebilir ama kilit bekleyen bağlantıyı tutmamalı. Zamanında olmayan iş hiçbir
+   * şey yazmadan `DatabaseBusy` verir.
    */
   async run<T>(ctx: DbContext, fn: (tx: Tx) => Promise<T>, opts: { timeoutMs?: number; snapshot?: boolean } = {}): Promise<T> {
     const afterCommit: (() => unknown)[] = [];
     const frozen: DbContext = { userId: ctx.userId, accountId: ctx.accountId, afterCommit };
-    const result = await dbContextStorage.run(frozen, () =>
+    const start = () => dbContextStorage.run(frozen, () =>
       this.client.$transaction(async (tx) => {
         // Salt okunur görüntüleme isteği: ilk komut olarak işlemi salt okunur yap.
         if (currentRequestMeta().readOnly) await tx.$executeRawUnsafe('SET TRANSACTION READ ONLY');
@@ -121,19 +144,29 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
         // sunucunun varsayılan dilimi (ör. Europe/Istanbul) zamanı kaydırmasın.
         // Yerel merkez: aktarılan işlem uygulanıyorsa olay tetikleyicisi taşıyan ana kasayı yazar.
         const relay = relayMarkStorage.getStore();
-        await tx.$executeRaw`SELECT set_config('app.account_id', ${frozen.accountId ?? ''}, true), set_config('app.user_id', ${frozen.userId ?? ''}, true), set_config('TimeZone', 'UTC', true), set_config('app.relay_op_id', ${relay?.clientOpId.toLowerCase() ?? ''}, true), set_config('app.relay_terminal_id', ${relay?.relayTerminalId ?? ''}, true)`;
+        await tx.$executeRaw`SELECT set_config('app.account_id', ${frozen.accountId ?? ''}, true), set_config('app.user_id', ${frozen.userId ?? ''}, true), set_config('TimeZone', 'UTC', true), set_config('lock_timeout', ${String(Math.min(opts.timeoutMs ?? 5000, 8000))}, true), set_config('app.relay_op_id', ${relay?.clientOpId.toLowerCase() ?? ''}, true), set_config('app.relay_terminal_id', ${relay?.relayTerminalId ?? ''}, true)`;
+        // Bağlantı, tablo küçükken seçtiği planı hatırlar; binlerce satırlık yazımda yabancı anahtar
+        // denetimi her satır için büyümüş tabloyu baştan tarar (50.000 satır: 16 sn, 17.000 üründe 50 sn).
+        if ((opts.timeoutMs ?? 0) >= FRESH_PLANS_MS) await tx.$executeRawUnsafe('DISCARD PLANS');
         return fn(tx as Tx);
-      }, opts.timeoutMs || opts.snapshot
-        ? {
-            ...(opts.timeoutMs ? { timeout: opts.timeoutMs, maxWait: 10_000 } : {}),
-            ...(opts.snapshot ? { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead } : {}),
-          }
-        : undefined),
+      }, {
+        maxWait: 5_000,
+        ...(opts.timeoutMs ? { timeout: opts.timeoutMs } : {}),
+        ...(opts.snapshot ? { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead } : {}),
+      }),
     );
-    // İşlem kaydedildi: bekleyen işler isteği bekletmeden, ayrı çalışır.
+    // İşlem içinden açılan işlem sıra beklemez: dıştaki yerini tutarken kendini beklerdi.
+    const meta = requestMetaStorage.getStore();
+    if (meta) meta.queued ??= { since: Date.now(), ms: 0 };
+    const scope = { accountId: ctx.accountId, userId: ctx.userId, branchId: ctx.branchId ?? meta?.branchId };
+    const result = await (currentDbContext()?.afterCommit ? this.turns.nested(start) : this.turns.run(scope, start, meta?.queued)).catch((e) => {
+      throw isBusy(e) ? new DatabaseBusy(e) : e;
+    });
+    // İşlem kaydedildi: bekleyen işler isteği bekletmeden, ayrı çalışır. İstemci bunları
+    // beklemez ve yeniden denemez; bu yüzden isteğin kalan sıra payı değil kendi payları vardır.
     for (const job of afterCommit) {
       const work = Promise.resolve()
-        .then(job)
+        .then(() => (meta ? requestMetaStorage.run({ ...meta, queued: undefined }, job) : job()))
         .catch((e) => this.logger.error(`İşlem sonrası iş çalışmadı: ${(e as Error).message}`));
       this.trackBackground(work);
     }

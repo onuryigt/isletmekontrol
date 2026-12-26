@@ -100,7 +100,7 @@ export class WeeklySummaryService {
           })
         : [],
       sections.tasks
-        ? tx.task.findMany({ where: { assigneeId: member.id, dueAt: { gte: from, lt: to } }, select: { dueAt: true, status: true, completedAt: true } })
+        ? tx.task.findMany({ where: { assigneeId: member.id, dueAt: { gte: from, lt: to }, NOT: { status: 'OPEN', submittedAt: { not: null } } }, select: { dueAt: true, status: true, completedAt: true } })
         : [],
       sections.tasks ? tx.task.count({ where: { completedById: member.userId, status: 'DONE', completedAt: { gte: from, lt: to } } }) : 0,
       sections.tasks

@@ -9,7 +9,7 @@ import request from 'supertest';
 
 import { addMonths } from '../src/members/member-profile.service';
 import { localParts } from '../src/workforce/availability';
-import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
+import { addTillPerson, as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
 
 const TZ = 'Europe/Istanbul';
 const at = (day: string, hm: string) => new Date(`${day}T${hm}:00+03:00`).toISOString();
@@ -185,6 +185,25 @@ describe('personel kartı', () => {
     await profile(B, ayse, { month }, B).expect(404);
     await profile(A, ayse, { month: '2026-13' }).expect(400);
     await api(A).get('/members/00000000-0000-4000-8000-000000000000/profile').expect(404);
+  });
+
+  it('e-postasız kasa personelinin kartı ve kişi listesi: e-posta boş metin, giriş biçimi TILL', async () => {
+    const till = await addTillPerson(A, 'Kasım Kasa');
+    const p = (await profile(A, { token: '', membershipId: till.membershipId }).expect(200)).body.person;
+    expect(p).toMatchObject({ fullName: 'Kasım Kasa', email: '', phone: null, loginType: 'TILL' });
+    expect((await profile(A, ayse).expect(200)).body.person.loginType).toBe('PANEL');
+
+    const members = (await api(A).get('/members').expect(200)).body as any[];
+    const row = members.find((m) => m.id === till.membershipId);
+    expect(row).toMatchObject({ loginType: 'TILL', user: { fullName: 'Kasım Kasa', email: '', phone: null } });
+    expect(row.user).not.toHaveProperty('tillAccountId');
+    const panel = members.find((m) => m.id === ayse.membershipId);
+    expect(panel.loginType).toBe('PANEL');
+    expect(panel.user.email).toContain('@');
+
+    // Genel arama da boş e-postayla çalışır.
+    const hits = (await api(A).get('/search').query({ q: 'Kasım' }).expect(200)).body;
+    expect(JSON.stringify(hits.groups)).toContain(till.membershipId);
   });
 
   it('kişi listesi özeti: şu anki durum ve ayın toplamları', async () => {

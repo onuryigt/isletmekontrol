@@ -102,8 +102,15 @@ async function seedDemoOptions(ctx: DemoPosContext): Promise<string> {
     sets = 1;
     ctx.bump('posSetMenus');
   }
-  const notes = ['Soğansız', 'Acısız', 'Sos ayrı', 'Buzsuz', 'Paket olacak'];
-  for (const text of notes) await call(owner, 'POST', '/pos/note-presets', { businessId, text });
+  // Her not yalnız işe yaradığı bölümde çıkar: çayda "Soğansız" görünmez.
+  const inside = (pattern: RegExp) => menu.categories.filter((c) => pattern.test(c.name.toLocaleLowerCase('tr'))).map((c) => c.id);
+  const food = inside(/kahvaltı|yemek|salata|burger|pizza|çorba|makarna/), cold = inside(/soğuk/), hot = inside(/sıcak/);
+  const notes = [
+    { text: 'Soğansız', categoryIds: food }, { text: 'Acısız', categoryIds: food }, { text: 'Sos ayrı', categoryIds: food },
+    { text: 'Buzsuz', categoryIds: cold }, { text: 'Şekersiz', categoryIds: [...hot, ...cold] }, { text: 'Demli', itemIds: ids('Çay') }, { text: 'Açık', itemIds: ids('Çay') },
+    { text: 'Paket olacak' },
+  ].filter((n) => !('categoryIds' in n || 'itemIds' in n) || (n.categoryIds ?? n.itemIds)?.length);
+  for (const n of notes) await call(owner, 'POST', '/pos/note-presets', { businessId, ...n });
   return `4 seçim grubu, ${sets} set menü, ${notes.length} hazır not`;
 }
 
@@ -181,7 +188,9 @@ async function seedDemoOps(ctx: DemoPosContext): Promise<string> {
   await call(owner, 'PUT', '/pos/settings', { businessId, settings: { ...current.settings, noteOnCancel: true, noteOnWaste: true } });
   // Promosyon motoru: hafta içi happy hour (içecek kategorileri) ve 3 al 2 öde.
   const menu = await call<{ categories: { id: string; name: string }[] }>(owner, 'GET', `/pos/menu?businessId=${businessId}`);
-  const drinks = menu.categories.filter((c) => /içecek|kahve|çay|meşrubat/i.test(c.name)).map((c) => c.id);
+  const drinks = menu.categories.filter((c) => /içecek|kahve|çay|meşrubat/.test(c.name.toLocaleLowerCase('tr'))).map((c) => c.id);
+  // Boş kapsam bütün menü demektir; indirim yemeklere de işlerdi.
+  if (!drinks.length) throw new Error('Örnek menüde içecek kategorisi bulunamadı.');
   await call(owner, 'POST', '/pos/ops/promotions', { businessId, name: 'Happy hour', description: 'Hafta içi 17:00–19:00 içeceklerde %20', priority: 10, categoryIds: drinks, weekdays: [1, 2, 3, 4, 5], dailyStart: '17:00', dailyEnd: '19:00', effectType: 'PERCENT', effectValue: 2000 });
   await call(owner, 'POST', '/pos/ops/promotions', { businessId, name: 'İçecekte 3 al 2 öde', priority: 5, categoryIds: drinks, effectType: 'BUY_X_PAY_Y', buyQty: 3, payQty: 2, active: false });
   return '3 indirim türü, 2 promosyon, servis ücreti ve onay kuralları';

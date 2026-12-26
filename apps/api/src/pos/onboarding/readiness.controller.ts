@@ -11,6 +11,7 @@ import { syncStateOf } from '../../pos-hub/sync-state';
 import { bridgeMode, marketplaces } from '../delivery/bridge';
 import { adminScope, settings, type Settings } from '../delivery/settings';
 import { LABELS } from '../delivery/workflow';
+import { byItem } from '../catalog-rows';
 import { membersWithAccess } from '../members';
 import { loadStockOuts } from '../option-defs';
 import { canTakePayment, effectiveSettings, isRole } from '../settings';
@@ -98,17 +99,19 @@ export async function readiness(tx: Tx, access: Access, id: string, now = new Da
     return values.quickSales || (values.tableSales && tables > 0);
   }).length;
   const products = await tx.posMenuItem.findMany({
-    where: { accountId, businessId, active: true, archivedAt: null, prices: { none: { branchId, available: false } } },
-    select: { id: true, price: true, openPrice: true, prices: { where: { branchId }, select: { price: true } } },
+    where: { accountId, businessId, active: true, archivedAt: null },
+    select: { id: true, price: true, openPrice: true },
   });
   const stockOuts = await loadStockOuts(tx, branchId);
-  const available = products.filter(p => !stockOuts.items.has(p.id) && (p.openPrice || (p.prices[0]?.price ?? p.price) > 0));
+  const pricesOf = byItem(await tx.posMenuItemPrice.findMany({ where: { branchId }, select: { itemId: true, price: true, available: true } }));
+  const available = products.filter(p => pricesOf(p.id).every(row => row.available !== false) && !stockOuts.items.has(p.id) && (p.openPrice || (pricesOf(p.id)[0]?.price ?? p.price) > 0));
   const methods = await tx.posPaymentMethod.count({ where: { accountId, businessId, archivedAt: null, kind: 'CASH' } });
   const printers = await tx.posPrinter.findMany({
     where: { ...atBranch, businessId, archivedAt: null, kind: 'PRINTER', deviceType: { not: 'LABEL' } },
     select: { lastPrintedAt: true, lastErrorAt: true },
   });
   const faults = printers.filter(p => p.lastErrorAt && (!p.lastPrintedAt || p.lastPrintedAt < p.lastErrorAt)).length;
+  const untested = printers.filter(p => !p.lastPrintedAt).length;
   const fiscal = await tx.posFiscalDevice.count({ where: atBranch });
   // A missing Market row leaves existing installations under their original settings.
   // Fetch only paused keys, never the customer file or connection credentials.
@@ -143,8 +146,8 @@ export async function readiness(tx: Tx, access: Access, id: string, now = new Da
       registers ? registers + ' kasa eşleşmiş. Cihazda PIN ile giriş yapın.' : 'Kasa profilinde terminal eşleyin. Hızlı satış kapalıysa masa ekleyin.'),
     check('payments', 'Deneme tahsilatı', methods ? 'configured' : 'missing',
       methods ? 'Nakit yöntemi açık. Banka ve kart bağlantısı doğrulanmadı.' : 'Ödeme yöntemlerini açın ve nakit yöntemini etkinleştirin.'),
-    check('printers', 'Yazıcılar', faults ? 'blocked' : printers.length ? 'configured' : 'optional',
-      faults ? faults + ' yazıcıda son işlem hatalı. Bağlantıyı kontrol edin.' : printers.length ? printers.length + ' yazıcı kayıtlı. Fiziksel çıktıyı ayrıca kontrol edin.' : 'Fiş veya mutfak çıktısı gerekiyorsa yazıcı tanımlayın.'),
+    check('printers', 'Yazıcılar', faults ? 'blocked' : untested ? 'missing' : printers.length ? 'configured' : 'optional',
+      faults ? faults + ' yazıcıda son işlem hatalı. Bağlantıyı kontrol edin.' : untested ? untested + ' yazıcı denenmedi. Deneme fişi yazdırın.' : printers.length ? printers.length + ' yazıcı çıktı verdi.' : 'Fiş veya mutfak çıktısı gerekiyorsa yazıcı tanımlayın.'),
     check('fiscal', 'ÖKC ve mali fiş', 'blocked', fiscal + ' cihaz tanımlı. Gerçek mali fiş sürücüsü ve fiziksel doğrulama gerekiyor.'),
     paused.has('ANDROID_CALLER_ID') ? pausedCheck('caller', 'Android arayan kimliği') :
       check('caller', 'Android arayan kimliği', !cfg.branch.phone ? 'optional' : caller ? 'configured' : 'optional',

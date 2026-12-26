@@ -53,6 +53,28 @@ export function leaveWindow(startDay: string, endDay: string, hours: LeaveHours,
   return { from: zonedInstant(startDay, 0, timeZone), to: zonedInstant(endDay, 1440, timeZone) };
 }
 
+type LeaveSpan = { membershipId: string; startDate: Date; endDate: Date; startMinute?: number | null; endMinute?: number | null };
+
+/**
+ * İzinle çakışan vardiyalar: her vardiya kendi şubesinin saatiyle karşılaştırılır (izin günü o şubenin günüdür);
+ * vardiya yazarken uygulanan kuralın aynısı.
+ */
+export async function shiftsOverLeave(tx: Tx, leave: LeaveSpan) {
+  const near = await tx.shift.findMany({
+    // Şube saati bilinmeden UTC'ye göre geniş alınır.
+    where: { membershipId: leave.membershipId, startsAt: { lt: new Date(leave.endDate.getTime() + 2 * 86_400_000) }, endsAt: { gt: new Date(leave.startDate.getTime() - 86_400_000) } },
+    include: { branch: { select: { id: true, name: true, businessId: true, timezone: true, business: { select: { timezone: true } } } } },
+    orderBy: { startsAt: 'asc' },
+  });
+  const iso = (d: Date) => d.toISOString().slice(0, 10);
+  const hours = { startMinute: leave.startMinute ?? null, endMinute: leave.endMinute ?? null };
+  return near.flatMap((s) => {
+    const timeZone = s.branch.timezone ?? s.branch.business.timezone;
+    const w = leaveWindow(iso(leave.startDate), iso(leave.endDate), hours, timeZone);
+    return s.startsAt < w.to && s.endsAt > w.from ? [{ ...s, timeZone }] : [];
+  });
+}
+
 /** İzin aralığına düşen vardiyalar. */
 export async function shiftsInLeave(tx: Tx, membershipId: string, startDay: string, endDay: string, hours: LeaveHours, timeZone: string) {
   const w = leaveWindow(startDay, endDay, hours, timeZone);

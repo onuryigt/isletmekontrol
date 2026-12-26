@@ -55,6 +55,7 @@ import {
 } from '../../../lib/posPromos';
 import { useAccountMutation } from '../../../lib/queries';
 import { BusinessPicker, NoUnits, usePosBusiness } from './common';
+import { CouponsDialog } from './PromotionCoupons';
 import { PromotionDialog } from './PromotionEditor';
 import { draggingSx, useSortable } from './Sortable';
 import { t as translate, tx, currentLocale } from '../../../i18n';
@@ -124,6 +125,7 @@ export function PosPromotionsPage() {
   const [editing, setEditing] = useState<Editing | null>(null);
   const [archiving, setArchiving] = useState<Promotion | null>(null);
   const [detail, setDetail] = useState<Promotion | null>(null);
+  const [coupons, setCoupons] = useState<Promotion | null>(null);
   const patch = useAccountMutation((api, v: { id: string; active?: boolean; archived?: boolean }) => api.patch(`/pos/ops/promotions/${v.id}`, { ...(v.active !== undefined ? { active: v.active } : {}), ...(v.archived !== undefined ? { archived: v.archived } : {}) }), POS_PROMOS_INVALIDATE);
   const order = useAccountMutation((api, ids: string[]) => api.put('/pos/ops/promotions/order', { businessId, ids }), POS_PROMOS_INVALIDATE);
   const names = useMemo(() => new Map<string, string>([...(menu.data?.categories ?? []).map((c) => [c.id, c.name] as const), ...(menu.data?.items ?? []).map((i) => [i.id, i.name] as const)]), [menu.data]);
@@ -198,7 +200,7 @@ export function PosPromotionsPage() {
               {p.kind && <StatusBadge status="ontrack" label={translate(PROMO_KINDS[p.kind])} />}
               <KindBadges p={p} />
               <StatusChip p={p} />
-              {p.applyMode && p.applyMode !== 'AUTO' && <StatusBadge status="ontrack" label={p.applyMode === 'COUPON' && p.couponCode ? translate('Kupon: {couponCode}', { couponCode: p.couponCode }) : translate(APPLY_MODE_LABEL[p.applyMode])} />}
+              {p.applyMode && p.applyMode !== 'AUTO' && <StatusBadge status="ontrack" label={p.applyMode === 'COUPON' && p.couponCode ? translate('Kupon: {couponCode}', { couponCode: p.couponCode }) : p.couponKind === 'SINGLE' ? translate('Tek kullanımlık kodlar') : translate(APPLY_MODE_LABEL[p.applyMode])} />}
               <StatusBadge status="ontrack" label={translate('Öncelik {priority}', { priority: p.priority })} />
               {p.stackable && <StatusBadge status="ontrack" label={translate('Birleştirilebilir')} />}
             </Stack>
@@ -266,6 +268,11 @@ export function PosPromotionsPage() {
                 {translate('Arşivle')}
               </Button>
             </>
+          )}
+          {p.couponKind === 'SINGLE' && (
+            <Button variant="outlined" onClick={() => setCoupons(p)} aria-label={translate('{name} kodları', { name: p.name })} sx={{ minHeight: 44 }}>
+              {translate('Kodlar')}
+            </Button>
           )}
           <Button onClick={() => setParams({ isletme: businessId!, ayrinti: p.id })} aria-label={p.name + translate(' koşulları')} sx={{ minHeight: 44 }}>
             {translate('Koşullar')}
@@ -382,6 +389,7 @@ export function PosPromotionsPage() {
       {editing && menuData && data && businessId && (
         <PromotionDialog menu={menuData} businessId={businessId} timezone={data.business.timezone} promotionId={editing.id} initial={editing.draft} title={editing.title} onClose={() => setEditing(null)} />
       )}
+      {coupons && data && <CouponsDialog promotion={coupons} timezone={data.business.timezone} onClose={() => setCoupons(null)} />}
       {detail && <SummaryDialog promotion={detail} onClose={() => setDetail(null)} />}
       <ConfirmDialog
         open={!!deleting}
@@ -478,7 +486,7 @@ function SummaryDialog({ promotion, onClose }: { promotion: Promotion; onClose()
                         <td>{fmtMoney(d.discount)}</td>
                         <td>{fmtMoney(d.revenue)}</td>
                         <td aria-hidden style={{ width: 80 }}>
-                          <Box sx={{ height: 8, borderRadius: 999, bgcolor: ds.accent, width: `${(d.discount / max) * 100}%`, ml: 'auto' }} />
+                          <Box sx={{ height: 8, borderRadius: '4px', bgcolor: ds.accent, width: `${(d.discount / max) * 100}%`, ml: 'auto' }} />
                         </td>
                       </tr>
                     ))}

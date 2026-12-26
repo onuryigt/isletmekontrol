@@ -15,6 +15,7 @@
 import { Prisma } from '@prisma/client';
 
 import { tmsg } from '../i18n/msg';
+import type { CostMethod } from '../stock/daily-costs';
 import { Dec, ZERO } from '../stock/stock';
 
 /** Eksik nedenleri, gösterim sırasıyla. */
@@ -54,6 +55,8 @@ export interface CostPart {
   lines: number;
   /** Eksiye çevrilmemiş adet. */
   quantity: number;
+  /** Adet x porsiyon (1,5 porsiyon 1,5 sayılır); verilmezse adet. Maliyet bununla çarpılır. */
+  portions?: number;
   /** KDV dahil ve hariç tutar; iadede eksi. */
   revenue: number;
   base: number;
@@ -86,9 +89,21 @@ export interface MissingProduct {
   link: string | null;
 }
 
+/** Raporun maliyet yöntemi. İşletmelerin ayarı farklıysa karışıktır. */
+export interface CostBasis {
+  method: CostMethod | 'MIXED';
+  /** Her şube kendi alış fiyatıyla; işletmelerin ayarı farklıysa null. */
+  byBranch: boolean | null;
+  /** Ortalaması olmadığı için son alış fiyatı kullanılan malzeme sayısı. */
+  withoutAverage: number;
+}
+const LAST_PRICE: CostBasis = { method: 'LAST', byBranch: false, withoutAverage: 0 };
+
 export interface CostInfo {
   state: CostState;
-  method: 'LAST' | null;
+  method: CostBasis['method'] | null;
+  /** Yalnız şube fiyatı kullanılınca bulunur; `null`: işletmelerin ayarı farklı. */
+  byBranch?: boolean | null;
   text: string;
   coveredLines: number;
   totalLines: number;
@@ -166,6 +181,17 @@ class Sum {
   }
 }
 
+function basisText(b: CostBasis, vars: { bilinen: number; toplam: number; yedek: number }): string {
+  if (b.method === 'MIXED' || b.byBranch === null) return tmsg('Tahmini maliyet: her işletmenin kendi maliyet yöntemi ve bugünkü reçete. Ortalaması olmayan malzeme: {yedek}. Maliyeti bilinen kalem {bilinen}/{toplam}.', vars);
+  if (b.method === 'AVERAGE')
+    return b.byBranch
+      ? tmsg('Tahmini maliyet: satış günündeki ağırlıklı ortalama (şubenin kendi alışları) ve bugünkü reçete. Ortalaması olmayan malzeme: {yedek}. Maliyeti bilinen kalem {bilinen}/{toplam}.', vars)
+      : tmsg('Tahmini maliyet: satış günündeki ağırlıklı ortalama ve bugünkü reçete. Ortalaması olmayan malzeme: {yedek}. Maliyeti bilinen kalem {bilinen}/{toplam}.', vars);
+  return b.byBranch
+    ? tmsg('Tahmini maliyet: satış günündeki son alış fiyatı (şubenin kendi alışları) ve bugünkü reçete. Maliyeti bilinen kalem {bilinen}/{toplam}.', vars)
+    : tmsg('Tahmini maliyet: satış günündeki son alış fiyatı ve bugünkü reçete. Maliyeti bilinen kalem {bilinen}/{toplam}.', vars);
+}
+
 const NOTHING: CostTotals = new Sum().result();
 
 /**
@@ -173,7 +199,7 @@ const NOTHING: CostTotals = new Sum().result();
  * toplam, ekranda görünen satırların toplamıdır. `repeated`: bir ürün birden çok
  * satırda sayılabilir (rapor grupları); eksik ürün listesinde yine bir kez yazar.
  */
-export function productCosts(parts: Iterable<CostPart>, labels: Iterable<string>, repeated = false): { of: (label: string) => CostTotals; totals: CostTotals; info: CostInfo } {
+export function productCosts(parts: Iterable<CostPart>, labels: Iterable<string>, repeated = false, basis: CostBasis = LAST_PRICE): { of: (label: string) => CostTotals; totals: CostTotals; info: CostInfo } {
   const rows = new Map([...labels].map((l) => [l, new Sum()]));
   const total = new Sum();
   const missing = new Map<string, Omit<MissingProduct, 'reason' | 'ingredients' | 'link'> & { reasons: Set<CostReason>; ingredients: Set<string>; label: string }>();
@@ -181,7 +207,7 @@ export function productCosts(parts: Iterable<CostPart>, labels: Iterable<string>
   for (const p of parts) {
     const row = rows.get(p.label);
     if (!row) continue;
-    const amount = p.unit.cost ? p.unit.cost.mul(p.quantity) : null;
+    const amount = p.unit.cost ? p.unit.cost.mul(p.portions ?? p.quantity) : null;
     const reason = reasonOf(p);
     row.add(p, reason, amount);
     total.add(p, reason, amount);
@@ -205,12 +231,13 @@ export function productCosts(parts: Iterable<CostPart>, labels: Iterable<string>
     totals,
     info: {
       state: 'OK',
-      method: 'LAST',
-      text: tmsg('Tahmini maliyet: satış günündeki son alış fiyatı ve bugünkü reçete. Maliyeti bilinen kalem {bilinen}/{toplam}.', { bilinen: totals.covered, toplam: totals.lines }),
+      method: basis.method,
+      ...(basis.byBranch === false ? {} : { byBranch: basis.byBranch }),
+      text: basisText(basis, { bilinen: totals.covered, toplam: totals.lines, yedek: basis.withoutAverage }),
       coveredLines: totals.covered,
       totalLines: totals.lines,
       uncoveredRevenue,
-      fallbackIngredients: 0,
+      fallbackIngredients: basis.withoutAverage,
       missingCount: list.length,
       missing: list.slice(0, MAX_MISSING).map(({ reasons, ingredients, label: _label, ...m }) => {
         const reason = REASONS.find((r) => reasons.has(r))!;

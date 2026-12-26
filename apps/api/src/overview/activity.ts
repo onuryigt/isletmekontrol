@@ -32,7 +32,7 @@ export const ACTIVITY_CATEGORIES: ActivityCategory[] = [
     key: 'attendance',
     label: 'Giriş-çıkış ve mesai',
     permissions: ['ATTENDANCE_VIEW', 'ATTENDANCE_MANAGE'],
-    prefixes: ['attendance', 'attendance_break', 'attendance_policy', 'break_rule', 'break_type', 'break_allowance', 'overtime', 'kiosk', 'operational_request'],
+    prefixes: ['attendance', 'attendance_break', 'attendance_policy', 'break_rule', 'break_type', 'break_allowance', 'overtime', 'kiosk', 'operational_request', 'department'],
   },
   { key: 'leaves', label: 'İzin', permissions: ['LEAVE_APPROVE', 'LEAVE_MANAGE'], prefixes: ['leave', 'weekly_off', 'work_condition'] },
   { key: 'tasks', label: 'Görevler', permissions: ['TASK_VIEW', 'TASK_MANAGE'], prefixes: ['task'] },

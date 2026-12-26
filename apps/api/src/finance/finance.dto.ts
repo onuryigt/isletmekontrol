@@ -140,6 +140,10 @@ export class CreateRecurringCostDto {
   @IsOptional() @Matches(DAY_RE, DAY_MSG) startDate?: string;
   @IsOptional() @ValidateIf(nullable) @Matches(DAY_RE, DAY_MSG) endDate?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 300) note?: string | null;
+  /** Günü gelince taslak alış faturası açılsın mı? Tedarikçi kartı ister. */
+  @IsOptional() @IsBoolean() autoInvoice?: boolean;
+  /** Tutarın içindeki KDV oranı (taslak faturada); boşsa KDV yazılmaz. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(100) invoiceVatRate?: number | null;
 }
 
 export class UpdateRecurringCostDto {
@@ -158,6 +162,10 @@ export class UpdateRecurringCostDto {
   @IsOptional() @Matches(DAY_RE, DAY_MSG) startDate?: string;
   @IsOptional() @ValidateIf(nullable) @Matches(DAY_RE, DAY_MSG) endDate?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 300) note?: string | null;
+  /** Günü gelince taslak alış faturası açılsın mı? Tedarikçi kartı ister. */
+  @IsOptional() @IsBoolean() autoInvoice?: boolean;
+  /** Tutarın içindeki KDV oranı (taslak faturada); boşsa KDV yazılmaz. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(100) invoiceVatRate?: number | null;
 }
 
 export class RecurringListQueryDto {
@@ -244,7 +252,8 @@ export class DenominationDto {
 
 export class ClosingLineDto {
   @IsUUID() lineId!: string;
-  @IsInt() @Min(0) @Max(MAX_AMOUNT) declared!: number;
+  /** Eksi tutar yalnız kayıttaki beyanla ya da sistem tutarıyla aynıysa kabul edilir (önceki günün iadesi). */
+  @IsInt() @Min(-MAX_AMOUNT) @Max(MAX_AMOUNT) declared!: number;
 }
 
 export class SaveClosingDto {

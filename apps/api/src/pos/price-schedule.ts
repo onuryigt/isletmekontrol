@@ -8,104 +8,54 @@
  * "POS'a aktar" gerekmez, terminal paketi ETag'iyle yeni fiyatı alır). Her
  * uygulama 38. aşamanın fiyat değişikliği kaydına `changedAt = effectiveFrom`
  * ile yazılır. Aynı kayıt iki terminalden aynı anda uygulanmaz: kayıt
- * `appliedAt` boşken satır kilidiyle sahiplenilir.
+ * `appliedAt` boşken satır kilidiyle sahiplenilir. Yazma `price-writer.ts`tedir.
  */
+import type { PosMenuPriceSchedule } from '@prisma/client';
+
+import { idList } from '../db/id-list';
 import type { Tx } from '../db/prisma.service';
-import { effectivePrice } from './catalog.service';
-import { recordPriceChanges } from './sales-bridge';
+import { PriceActor, pricedItems, PriceWriter } from './price-writer';
 
-export interface PriceActor {
-  accountId: string;
-  businessId: string;
-  changedById: string | null;
-  changedByName: string | null;
-}
-
-type ItemWithPrices = { id: string; name: string; code: string | null; price: number; active: boolean; archivedAt: Date | null; prices: { branchId: string; price: number | null; available: boolean }[] };
-
-/**
- * Varsayılan fiyatı değiştirir; kendi fiyatı olmayan şubelerde geçerli fiyat
- * değiştiği için o şubelere fiyat değişikliği yazılır. `tag` kayıt kimliğini
- * tekil kılar (aynı ürün aynı anda iki kez değişmez).
- */
-export async function applyDefaultPrice(tx: Tx, a: PriceActor, item: ItemWithPrices, price: number, reason: string | null, at: Date, tag: string) {
-  if (item.price === price) return false;
-  await tx.posMenuItem.update({ where: { id: item.id }, data: { price, ...(a.changedByName ? { updatedByName: a.changedByName } : {}) } });
-  const branches = await tx.branch.findMany({ where: { businessId: a.businessId, archivedAt: null }, select: { id: true } });
-  const own = new Set(item.prices.filter((p) => p.price !== null).map((p) => p.branchId));
-  await recordPriceChanges(
-    tx,
-    a,
-    branches
-      .filter((b) => !own.has(b.id))
-      .map((b) => ({ branchId: b.id, externalId: `pos:${item.id}:${b.id}:${tag}`, productName: item.name, productCode: item.code, category: null, oldPrice: item.price, newPrice: price, reason, changedById: a.changedById, changedByName: a.changedByName, changedAt: at })),
-  );
-  return true;
-}
-
-/** Bir şubenin fiyatını değiştirir (satış durumu korunur). */
-export async function applyBranchPrice(tx: Tx, a: PriceActor, item: ItemWithPrices, branchId: string, price: number, reason: string | null, at: Date, tag: string) {
-  const prev = item.prices.find((p) => p.branchId === branchId);
-  const before = effectivePrice(item, prev);
-  await tx.posMenuItemPrice.upsert({
-    where: { itemId_branchId: { itemId: item.id, branchId } },
-    create: { accountId: a.accountId, itemId: item.id, branchId, price, available: prev?.available ?? true, updatedByName: a.changedByName },
-    update: { price, updatedByName: a.changedByName },
-  });
-  if (before.price === price) return false;
-  await recordPriceChanges(tx, a, [
-    { branchId, externalId: `pos:${item.id}:${branchId}:${tag}`, productName: item.name, productCode: item.code, category: null, oldPrice: before.price, newPrice: price, reason, changedById: a.changedById, changedByName: a.changedByName, changedAt: at },
-  ]);
-  return true;
-}
-
-/**
- * menu2: ürünün bir şubedeki satış kanalı fiyatını yazar (`pos_channel_prices`,
- * hedef `item:<id>`). Fiyat değiştiyse `true`.
- */
-export async function applyChannelPrice(tx: Tx, accountId: string, itemId: string, branchId: string, channel: string, price: number) {
-  const key = { branchId, channel, target: `item:${itemId}` };
-  const prev = await tx.posChannelPrice.findUnique({ where: { branchId_channel_target: key }, select: { price: true } });
-  if (prev?.price === price) return false;
-  await tx.posChannelPrice.upsert({ where: { branchId_channel_target: key }, create: { accountId, ...key, price }, update: { price } });
-  return true;
-}
+type Due = Pick<PosMenuPriceSchedule, 'id' | 'itemId' | 'branchId' | 'channel' | 'price' | 'reason' | 'effectiveFrom' | 'createdById' | 'createdByName'>;
 
 export const scheduleReason = (reason: string | null) => (reason ? `İleri tarihli fiyat: ${reason}` : 'İleri tarihli fiyat');
 
-/** İşletmede zamanı gelmiş ileri tarihli fiyatları uygular; uygulanan sayısını döner. */
+/**
+ * İşletmede zamanı gelmiş ileri tarihli fiyatları uygular; uygulanan sayısını döner.
+ * Kasa menüsü de bunu bekler: binlerce kayıt birkaç sorguda uygulanır.
+ */
 export async function applyDuePrices(tx: Tx, accountId: string, businessId: string, now = new Date()): Promise<number> {
-  const due = await tx.posMenuPriceSchedule.findMany({
-    where: { businessId, appliedAt: null, cancelledAt: null, effectiveFrom: { lte: now } },
-    // Aynı anda şube fiyatı önce: varsayılan fiyat o şubeye ayrıca yazılmaz.
-    orderBy: [{ effectiveFrom: 'asc' }, { branchId: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }],
-    select: { id: true },
-  });
+  const where = { businessId, appliedAt: null, cancelledAt: null, effectiveFrom: { lte: now } };
+  if (!(await tx.posMenuPriceSchedule.findFirst({ where, select: { id: true } }))) return 0;
+  // Sahiplen: aynı anda gelen ikinci istek satır kilidinde bekler, sonra boş bulur. Kilit sırası sabittir.
+  // Aynı anda şube fiyatı önce: varsayılan fiyat o şubeye ayrıca yazılmaz.
+  // Kimlikler tek dizi değişkeniyle gider: kayıt sayısı sorgunun değişken sınırını (32.767) aşabilir.
+  const due = await tx.$queryRaw<Due[]>`
+    SELECT id::text AS id, item_id::text AS "itemId", branch_id::text AS "branchId", channel, price, reason, effective_from AS "effectiveFrom", created_by_id::text AS "createdById", created_by_name AS "createdByName"
+    FROM pos_menu_price_schedules
+    WHERE account_id = ${accountId}::uuid AND business_id = ${businessId}::uuid AND applied_at IS NULL AND cancelled_at IS NULL AND effective_from <= ${now}::timestamp
+    ORDER BY effective_from, branch_id NULLS LAST, created_at, id FOR UPDATE`;
+  if (!due.length) return 0;
+  await tx.$executeRaw`UPDATE pos_menu_price_schedules s SET applied_at = ${now}::timestamp FROM ${idList(due.map((s) => s.id))} WHERE s.id = w.id AND s.account_id = ${accountId}::uuid`;
+  const items = await pricedItems(tx, { accountId, businessId }, due.map((s) => s.itemId));
+  const open = new Set((await tx.branch.findMany({ where: { businessId, archivedAt: null }, select: { id: true } })).map((b) => b.id));
+  const w = await PriceWriter.open(tx, { accountId, businessId }, due.flatMap((s) => (s.channel && s.branchId ? [{ itemId: s.itemId, branchId: s.branchId }] : [])));
   let n = 0;
-  for (const { id } of due) {
-    // Sahiplen: aynı anda gelen ikinci istek satır kilidinde bekler, sonra boş bulur.
-    const claim = await tx.posMenuPriceSchedule.updateMany({ where: { id, appliedAt: null, cancelledAt: null }, data: { appliedAt: now } });
-    if (claim.count !== 1) continue;
-    const s = await tx.posMenuPriceSchedule.findUnique({ where: { id } });
-    if (!s) continue;
-    const item = await tx.posMenuItem.findUnique({ where: { id: s.itemId }, include: { prices: true } });
+  for (const s of due) {
+    const item = items.get(s.itemId);
     if (!item || item.archivedAt) continue;
+    // Kanal fiyatında şube zorunlu; kapanmış şubeye fiyat yazılmaz.
+    if (s.branchId ? !open.has(s.branchId) : s.channel) continue;
     const a: PriceActor = { accountId, businessId, changedById: s.createdById, changedByName: s.createdByName };
-    const tag = `sch-${s.id}`;
-    if (s.channel) {
-      // menu2: kanal fiyatı (şube zorunlu); şubenin ürün fiyatına dokunulmaz.
-      if (!s.branchId) continue;
-      const branch = await tx.branch.findUnique({ where: { id: s.branchId }, select: { businessId: true, archivedAt: true } });
-      if (!branch || branch.businessId !== businessId || branch.archivedAt) continue;
-      await applyChannelPrice(tx, accountId, item.id, s.branchId, s.channel, s.price);
-    } else if (s.branchId) {
-      const branch = await tx.branch.findUnique({ where: { id: s.branchId }, select: { businessId: true, archivedAt: true } });
-      if (!branch || branch.businessId !== businessId || branch.archivedAt) continue;
-      await applyBranchPrice(tx, a, item, s.branchId, s.price, scheduleReason(s.reason), s.effectiveFrom, tag);
-    } else {
-      await applyDefaultPrice(tx, a, item, s.price, scheduleReason(s.reason), s.effectiveFrom, tag);
-    }
+    const note = { reason: scheduleReason(s.reason), at: s.effectiveFrom, tag: `sch-${s.id}`,
+      // Aynı kişinin aynı ana, aynı nedenle yazdığı fiyatlar tek iştir.
+      work: { scheduled: true, reason: s.reason, batch: `at:${s.effectiveFrom.toISOString()}:${s.createdById ?? s.createdByName ?? ''}:${s.reason ?? ''}` } };
+    // menu2: kanal fiyatı şubenin ürün fiyatına dokunmaz.
+    if (s.channel) w.setChannel(a, item, s.branchId!, s.channel, s.price, note);
+    else if (s.branchId) w.setBranch(a, item, s.branchId, s.price, note);
+    else w.setDefault(a, item, s.price, note);
     n += 1;
   }
+  await w.flush();
   return n;
 }

@@ -1,5 +1,7 @@
-import { taxLabelOf, ticketToSale } from './mirror';
+import { openShares, saleItemsByLine, taxLabelOf, ticketToSale } from './mirror';
+import { vatOf } from './money';
 import { priceTicket } from './pricing';
+import { allocateOpen } from './split';
 
 const opened = new Date('2026-12-13T09:00:00Z');
 const closed = new Date('2026-12-13T09:02:00Z');
@@ -51,6 +53,14 @@ describe('adisyon → satış kaydı', () => {
     expect(s.items).toHaveLength(1);
     expect(s.items[0]).toMatchObject({ name: 'Latte', productKey: 'c:lat', total: 18_000, quantity: 2, taxRateBp: 1000, taxLabel: '%10' });
     expect(s.payments).toEqual([expect.objectContaining({ method: 'CASH', label: 'Nakit', amount: 18_000 })]);
+  });
+
+  it('ücretsiz ürün kuponunun satırı ikram raporunun tanıdığı nedeni taşır; öteki kampanya eskisi gibi', () => {
+    const l = line({ id: 'l1', promoId: 'p1', promoName: 'Bedava kahve' });
+    const pricing = priceTicket([{ ...l, id: 'l1', parentLineId: null, promoAmount: 9_000 }], {});
+    const reason = (free: boolean) => ticketToSale({ ...ticket, promoNotes: [{ promotionId: 'p1', name: 'Bedava kahve', applied: true, amount: 9_000, scope: 'LINE', ...(free ? { free } : {}) }] }, [l], [], null, pricing).items[0];
+    expect(reason(true)).toMatchObject({ total: 9_000, discountTotal: 9_000, discountName: 'Bedava kahve', discountReason: 'Ücretsiz ürün kuponu' });
+    expect(reason(false).discountReason).toBe('Promosyon');
   });
 
   it('açık adisyon açık satış olur, açılış anında', () => {
@@ -200,4 +210,88 @@ it('silinen ürün raporu eski seçimi dışarıda tutar, iç içe seçenekleri 
     line({ ...root, id: 'eski', parentLineId: 'set', unitPrice: 500, removedAt: new Date(closed.getTime() - 1000) }),
   ];
   expect(ticketToSale(ticket, rows, [], null).removedItems).toMatchObject([{ total: 5000 }]);
+});
+
+describe('kalemlere yansıyan ödemelerin kalan tutara dağılması', () => {
+  const pay = (over: Record<string, unknown>) => ({ kind: 'UNPAID' as const, name: 'Ödenmez', amount: 0, takenByMembershipId: null, takenByName: 'Kasa', createdAt: closed, ...over });
+  const flat = (lines: { id: string; unitPrice: number; quantity: number; taxRateBp: number; parentLineId?: string | null }[], t = {}) =>
+    priceTicket(lines.map((l) => ({ ...l, parentLineId: l.parentLineId ?? null })), t);
+  const net = (s: ReturnType<typeof ticketToSale>) => s.items.map((i) => [i.name, i.total]);
+
+  it('eski ödemenin kaleme sığmayan payı öbür kalemlerin kalanından düşer', () => {
+    const lines = [line({ id: 'a', name: 'Kebap', unitPrice: 66_400, quantity: 1 }), line({ id: 'c', name: 'Çay', unitPrice: 4_000, quantity: 1 })];
+    const s = ticketToSale(ticket, lines, [
+      pay({ amount: 33_232, allocation: [{ lineId: 'a', amount: 33_232 }] }),
+      pay({ amount: 37_168, allocation: [{ lineId: 'a', amount: 35_056 }, { lineId: 'c', amount: 2_112 }] }),
+    ], null, flat(lines as never));
+    expect(s).toMatchObject({ total: 0, taxTotal: 0, treatTotal: 70_400 });
+    expect(s.items.every((i) => i.treat)).toBe(true);
+  });
+
+  it('taşan pay kalemi seçilerek nakit ödenen ürüne en son yazılır', () => {
+    const lines = [line({ id: 'a', name: 'Kebap', unitPrice: 10_000, quantity: 1 }), line({ id: 'b', name: 'Tatlı', unitPrice: 10_000, quantity: 1 }), line({ id: 'c', name: 'Çay', unitPrice: 10_000, quantity: 1 })];
+    const s = ticketToSale(ticket, lines, [
+      pay({ kind: 'CASH', name: 'Nakit', amount: 10_000, lineShares: [{ lineId: 'b', quantity: 1, amount: 10_000 }] }),
+      pay({ amount: 14_000, allocation: [{ lineId: 'a', amount: 14_000 }] }),
+      pay({ kind: 'CASH', name: 'Nakit', amount: 6_000 }),
+    ], null, flat(lines as never));
+    expect(net(s)).toEqual([['Kebap', 0], ['Tatlı', 10_000], ['Çay', 6_000]]);
+  });
+
+  it('payı olan kalem adisyondan çıkınca pay kaybolmaz', () => {
+    const lines = [line({ id: 'a', unitPrice: 10_000, quantity: 1 }), line({ id: 'b', unitPrice: 5_000, quantity: 1, removedAt: closed })];
+    const s = ticketToSale(ticket, lines, [pay({ amount: 6_000, allocation: [{ lineId: 'a', amount: 4_000 }, { lineId: 'b', amount: 2_000 }] })], null, flat([lines[0]] as never));
+    expect(s.total).toBe(4_000);
+  });
+
+  it('özellik: rastgele adisyon ve ödeme sıralarında toplam, KDV ve satırlar kuruşu kuruşuna tutar', () => {
+    let seed = 20261223;
+    const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+    const int = (a: number, b: number) => a + Math.floor(rnd() * (b - a + 1));
+    const kinds = ['UNPAID', 'STAFF_POINTS', 'LOYALTY', 'ACCOUNT', 'CASH'] as const;
+    let special = 0;
+    for (let k = 0; k < 1500; k++) {
+      const lines: any[] = [];
+      const add = () => {
+        const id = `l${lines.length}`;
+        const quantity = rnd() < 0.3 ? int(50, 3000) / 1000 : int(1, 4);
+        lines.push(line({ id, kind: 'ITEM', name: id, productKey: id, unitPrice: int(1, 40_000), quantity, taxRateBp: [100, 1000, 2000][int(0, 2)] }));
+        for (let o = int(0, 2); o > 0; o--) lines.push(line({ id: `${id}o${o}`, parentLineId: id, kind: 'OPTION', asSaleLine: true, name: `${id}o${o}`, productKey: `${id}o${o}`, unitPrice: int(0, 2_000), quantity, taxRateBp: 1000 }));
+      };
+      const t = { ...(rnd() < 0.5 ? { discountType: 'PERCENT', discountValue: int(1, 5000) } : rnd() < 0.3 ? { discountType: 'AMOUNT', discountValue: int(1, 500) } : {}), ...(rnd() < 0.4 ? { serviceChargeType: 'PERCENT', serviceChargeValue: int(100, 1500) } : {}) };
+      const pays: any[] = [];
+      for (let i = int(1, 3); i > 0; i--) add();
+      const count = int(1, 5);
+      const live = () => pays.filter((p) => p.status !== 'VOIDED').reduce((a, p) => a + p.amount, 0);
+      for (let n = 0; n < count || live() < flat(lines, t).total; n++) {
+        const pricing = flat(lines, t);
+        const left = pricing.total - live();
+        if (left > 0) {
+          const amount = n >= count - 1 || rnd() < 0.2 ? left : int(1, left);
+          const kind = kinds[int(0, 4)];
+          const open = openShares(lines, pays, pricing);
+          const allocation = kind === 'CASH' ? null : allocateOpen(amount, open.lines, open.service);
+          if (allocation) {
+            expect(allocation.reduce((a, x) => a + x.amount, 0)).toBe(amount);
+            for (const x of allocation) expect(x.amount).toBeLessThanOrEqual(x.lineId === 'SERVICE' ? open.service : open.lines.find((l) => l.id === x.lineId)!.open);
+          }
+          pays.push(pay({ kind, name: kind, amount, status: 'SUCCESS', allocation }));
+        }
+        if (n < count - 1 && rnd() < 0.7) add();
+        if (n < count - 1 && rnd() < 0.15 && pays.length) pays[int(0, pays.length - 1)].status = 'VOIDED';
+      }
+      const pricing = flat(lines, t);
+      const sale = ticketToSale(ticket, lines, pays, null, pricing);
+      const cut = pays.filter((p) => p.status === 'SUCCESS' && ['UNPAID', 'STAFF_POINTS', 'LOYALTY'].includes(p.kind));
+      special += cut.length;
+      expect(sale.total).toBe(pricing.total - cut.reduce((a, p) => a + p.amount, 0));
+      expect(sale.items.reduce((a, i) => a + i.total, 0) + (sale.serviceCharge ?? 0)).toBe(sale.total);
+      expect(sale.items.every((i) => i.total >= 0) && (sale.serviceCharge ?? 0) >= 0).toBe(true);
+      if (!pricing.serviceCharge) expect(sale.taxTotal).toBe(sale.items.reduce((a, i) => a + vatOf(i.total, i.taxRateBp!), 0));
+      if (sale.total === 0) expect(sale.taxTotal).toBe(0);
+      expect(ticketToSale(ticket, lines, pays, null, pricing)).toEqual(sale);
+      expect([...saleItemsByLine(lines, pays, pricing).values()].flat().map((i) => i.total)).toEqual(sale.items.map((i) => i.total));
+    }
+    expect(special).toBeGreaterThan(1500);
+  });
 });

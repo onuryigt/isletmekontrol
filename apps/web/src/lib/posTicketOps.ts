@@ -1,4 +1,3 @@
-import type { PromotionDef } from './posPricing/promotions';
 /**
  * POS-4 satış ekranı: adisyon işlemlerinin (ikram, iptal, zayi, indirim,
  * fiyat değiştirme, servis ücreti, adisyon iptali, masa taşıma/birleştirme,
@@ -13,6 +12,7 @@ import { ApiError } from '../api/client';
 import { fmtMoney } from './format';
 import type { DiscountType, Ticket, TicketCommand, TicketLine } from './pos';
 import type { PosSettingsValues } from './posFloor';
+import type { PromotionDef } from './posPricing/promotions';
 import { currentLocale, t as translate, tx } from '../i18n';
 
 // ---- Tipler (GET /pos/terminal/ops) ----

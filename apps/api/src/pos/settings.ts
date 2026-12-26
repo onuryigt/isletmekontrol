@@ -37,8 +37,19 @@ export interface ColorRule {
   color: string;
 }
 
-export const POS_LANGUAGES = ['tr', 'en', 'nl', 'ru', 'uz', 'pl', 'ro', 'sr'] as const;
+/** Eski kasa ekranının bildiği diller; ayar yapılmamış işletmenin varsayılan listesi de budur. */
+const FIRST_LANGUAGES = ['tr', 'en', 'nl', 'ru', 'uz', 'pl', 'ro', 'sr'] as const;
+export const POS_LANGUAGES = [...FIRST_LANGUAGES, 'de', 'fr', 'ar'] as const;
 export type PosLanguage = typeof POS_LANGUAGES[number];
+
+/**
+ * Eski kasa ekranına giden liste: bilmediği diller çıkar; varsayılan dil
+ * onlardan biriyse Türkçe başa geçer. Yeni ekran tam listeyi ayrı alandan okur.
+ */
+export function legacyLanguages(languages: readonly PosLanguage[]): PosLanguage[] {
+  const known = languages.filter((l) => (FIRST_LANGUAGES as readonly string[]).includes(l));
+  return known[0] === languages[0] ? known : ['tr', ...known.filter((l) => l !== 'tr')];
+}
 
 export interface PosSettingsValues {
   /** İlk dil varsayılandır. Liste tek ayar olarak miras alınır. */
@@ -113,12 +124,22 @@ export interface PosSettingsValues {
   defaultPaymentAmount: 'REMAINING' | 'EMPTY';
   /** Yalnız işletme katmanında. */
   mobileTips: boolean;
+  /** Misafirin telefonundaki bahşiş önerisi: hesabın yüzdesi ya da sabit tutar. */
+  mobileTipKind: 'PERCENT' | 'AMOUNT';
+  /** AMOUNT'ta önerilen tutarlar (kuruş). Yüzdeler `tipPresets`ten gelir. */
+  mobileTipAmounts: number[];
+  /** Önceden seçili öneri: geçerli listedeki yüzde ya da tutar (kuruş). */
+  mobileTipDefault: number | null;
   breakQr: boolean;
   /** Satış ekranında bahşiş alınır ve hızlı yüzdeler. */
   tipsEnabled: boolean;
   tipPresets: number[];
+  /** Kasa açılırken tek dokunuşla seçilen açılış tutarları (kuruş). */
+  openingPresets: number[];
   /** Ödemeye geçmek için taslak kalem kalmamalı (kapalıysa taslaklar ödemede kayda geçer). */
   payRequiresSaved: boolean;
+  /** Kasiyer adını, fiyatını ve KDV'sini yazarak menüde olmayan ürün satabilir. Stoktan düşmez. */
+  customItems: boolean;
   /** Kısmi ödemede tek mali fiş (POS-9'da uygulanır). */
   singleFiscalReceipt: boolean;
   /**
@@ -142,7 +163,7 @@ export const COLOR_BASES = ['LAST_ORDER', 'OPENED'] as const;
 export type ColorBase = (typeof COLOR_BASES)[number];
 
 export const DEFAULT_SETTINGS: PosSettingsValues = {
-  languages: [...POS_LANGUAGES],
+  languages: [...FIRST_LANGUAGES],
   selfServiceTable: 'Self Servis',
   tableSales: true,
   quickSales: true,
@@ -185,10 +206,15 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   fastPayment: true,
   defaultPaymentAmount: 'REMAINING',
   mobileTips: false,
+  mobileTipKind: 'PERCENT',
+  mobileTipAmounts: [],
+  mobileTipDefault: null,
   breakQr: true,
   tipsEnabled: true,
   tipPresets: [5, 10, 15],
+  openingPresets: [],
   payRequiresSaved: false,
+  customItems: false,
   singleFiscalReceipt: true,
   colorBase: 'LAST_ORDER',
   staleMinutes: 720,
@@ -196,6 +222,9 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
 };
 
 export type SettingKey = keyof PosSettingsValues;
+/** Misafirin telefonundaki bahşiş seçenekleri; işletme katmanında durur. */
+export const MOBILE_TIP_KEYS = ['mobileTipKind', 'mobileTipAmounts', 'mobileTipDefault'] as const satisfies readonly SettingKey[];
+export const isBusinessOnly = (k: string) => k === 'mobileTips' || k === 'breakQr' || (MOBILE_TIP_KEYS as readonly string[]).includes(k);
 export const SETTING_KEYS = Object.keys(DEFAULT_SETTINGS) as SettingKey[];
 
 export class SettingsError extends Error {
@@ -231,6 +260,7 @@ const ENUMS: Partial<Record<SettingKey, readonly string[]>> = {
   afterOrder: ['PIN', 'TABLES', 'STAY'],
   layout: ['AUTO', 'DESKTOP', 'TABLET', 'PHONE'],
   defaultPaymentAmount: ['REMAINING', 'EMPTY'],
+  mobileTipKind: ['PERCENT', 'AMOUNT'],
   afterPayment: ['AUTO', 'TABLES', 'PIN'],
   colorBase: COLOR_BASES,
 };
@@ -245,6 +275,26 @@ export function normalizeTipPresets(raw: unknown): number[] {
     if (!out.includes(v as number)) out.push(v as number);
   }
   return out.sort((a, b) => a - b);
+}
+
+const MAX_TIP_AMOUNT = 1_000_000;
+/** Bahşiş tutarları: 0–5 değer, kuruş, tekil; sıralı döner. */
+export function normalizeTipAmounts(raw: unknown): number[] {
+  if (!Array.isArray(raw) || raw.length > 5) throw new SettingsError(tmsg('En çok 5 bahşiş tutarı tanımlanabilir.'));
+  if (raw.some((v) => !Number.isInteger(v) || v < 1 || v > MAX_TIP_AMOUNT)) throw new SettingsError(tmsg('Bahşiş tutarı 0,01 ile 10.000 arasında olmalı.'));
+  return [...new Set(raw as number[])].sort((a, b) => a - b);
+}
+
+/** Misafire önerilen değerler: yüzde listesi ya da tutar listesi. */
+export const mobileTipValues = (v: Pick<PosSettingsValues, 'mobileTipKind' | 'mobileTipAmounts' | 'tipPresets'>) => (v.mobileTipKind === 'AMOUNT' ? v.mobileTipAmounts : v.tipPresets);
+
+const MAX_OPENING = 2_000_000_000;
+/** Hazır açılış tutarları: 0–6 değer, kuruş, tekil; sıralı döner. Açılışın kendisiyle aynı sınır (`Opening.opening`). */
+export function normalizeOpeningPresets(raw: unknown): number[] {
+  if (!Array.isArray(raw)) throw new SettingsError(tmsg('Hazır açılış tutarları liste olmalı.'));
+  if (raw.length > 6) throw new SettingsError(tmsg('En çok 6 hazır açılış tutarı tanımlanabilir.'));
+  if (raw.some(v => !Number.isInteger(v) || v < 0 || v > MAX_OPENING)) throw new SettingsError(tmsg('Hazır açılış tutarı sıfır ya da pozitif bir tutar olmalı.'));
+  return [...new Set(raw as number[])].sort((a, b) => a - b);
 }
 
 /**
@@ -270,6 +320,11 @@ export function normalizePartial(raw: unknown): Partial<PosSettingsValues> {
       out[key] = v.trim();
     } else if (key === 'colorRules') out[key] = normalizeColorRules(v);
     else if (key === 'tipPresets') out[key] = normalizeTipPresets(v);
+    else if (key === 'mobileTipAmounts') out[key] = normalizeTipAmounts(v);
+    else if (key === 'mobileTipDefault') {
+      if (!Number.isInteger(v) || (v as number) < 1 || (v as number) > MAX_TIP_AMOUNT) throw new SettingsError(tmsg('Varsayılan bahşiş seçeneklerden biri olmalı.'));
+      out[key] = v;
+    } else if (key === 'openingPresets') out[key] = normalizeOpeningPresets(v);
     else if (key === 'autoLockSec') {
       if (!Number.isInteger(v) || (v as number) < 0 || (v as number) > MAX_LOCK_SEC || ((v as number) > 0 && (v as number) < 10)) {
         throw new SettingsError(tmsg('Otomatik kilit 0 (kapalı) ya da 10–3600 saniye olmalı.'));
@@ -307,13 +362,13 @@ export type SettingSource = 'default' | 'business' | 'profile' | 'terminal';
 
 /** Katmanları birleştirir; her anahtarın hangi katmandan geldiği de döner. */
 export function effectiveSettings(layers: { business?: unknown; profile?: unknown; terminal?: unknown }) {
-  const values: PosSettingsValues = { ...DEFAULT_SETTINGS, colorRules: [...DEFAULT_SETTINGS.colorRules], tipPresets: [...DEFAULT_SETTINGS.tipPresets] };
+  const values: PosSettingsValues = { ...DEFAULT_SETTINGS, colorRules: [...DEFAULT_SETTINGS.colorRules], tipPresets: [...DEFAULT_SETTINGS.tipPresets], mobileTipAmounts: [], openingPresets: [] };
   const source = Object.fromEntries(SETTING_KEYS.map((k) => [k, 'default'])) as Record<SettingKey, SettingSource>;
   for (const name of ['business', 'profile', 'terminal'] as const) {
     const layer = readLayer(layers[name]);
     for (const [k, v] of Object.entries(layer)) {
       if (name !== 'terminal' && k === 'marketplaceWatch') continue;
-      if (name !== 'business' && (k === 'mobileTips' || k === 'breakQr' || k === 'averageExcludesAccountAndTreat')) continue;
+      if (name !== 'business' && (isBusinessOnly(k) || k === 'averageExcludesAccountAndTreat')) continue;
       (values as unknown as Record<string, unknown>)[k] = v;
       source[k as SettingKey] = name;
     }

@@ -63,14 +63,14 @@ describe('Onay ekranı', () => {
     expect(screen.queryByText('Nakit ödeme')).toBeNull();
   });
 
-  it.each(['PAYMENT_VOID', 'PAYMENT_EDIT', 'REOPEN', 'REFUND'] as const)('%s talebini PIN taşımadan özgün sürümle gönderir', async type => {
+  it.each(['PAYMENT_VOID', 'PAYMENT_EDIT', 'PAYMENT_RETURN', 'REOPEN', 'REFUND'] as const)('%s talebini PIN taşımadan özgün sürümle gönderir', async type => {
     const requestApproval = vi.fn().mockResolvedValue({ id });
     const api = { requestApproval, approvers: vi.fn().mockResolvedValue([]) } as unknown as PosApi;
     const ticket = { id, version: 4 } as Ticket;
     const cmd: TicketCommand = { type, paymentId: 'ödeme', paymentMethodId: 'yöntem', reason: 'Hatalı ödeme' };
     const sent = vi.fn();
     const send = vi.fn().mockRejectedValue(new ApiError(403, 'Onay gerekli', 'POS_APPROVAL_REQUIRED', {
-      action: type === 'PAYMENT_VOID' ? 'PAYMENT_DELETE' : type, approvers: [], amount: 250,
+      action: type === 'PAYMENT_VOID' ? 'PAYMENT_DELETE' : type === 'PAYMENT_RETURN' ? 'REFUND' : type, approvers: [], amount: 250,
     }));
     function Payment() {
       const { run, layer } = useApproval(api);
@@ -97,6 +97,98 @@ describe('Onay ekranı', () => {
     await userEvent.click(await screen.findByRole('option', { name: 'Satıcı Bir' }));
     expect(screen.getByText('Ürün iadesi')).toBeVisible();
     expect(screen.queryByText('Eski kayıt')).toBeNull();
+  });
+
+  it('karar düğmeleri yalnız karar verebilene ve süre dolmadan görünür', async () => {
+    const card = (over: Partial<RequestRow>) => <ApprovalCard expanded onToggle={() => undefined} row={{ ...row, ...over }} decide={vi.fn()} />;
+    const visible = () => ['Onayla', 'Reddet'].map(name => !!screen.queryByRole('button', { name }));
+    const view = render(card({}));
+    expect(visible()).toEqual([true, true]);
+    expect(screen.getByLabelText('Karar notu')).toBeVisible();
+    view.rerender(card({ canDecide: false, own: true }));
+    expect(visible()).toEqual([false, false]);
+    expect(screen.queryByLabelText('Karar notu')).toBeNull();
+    view.rerender(card({ expiresAt: time }));
+    expect(visible()).toEqual([false, false]);
+    expect(screen.getByText('Süresi doldu')).toBeVisible();
+  });
+
+  it('işlem ve şube süzgeci listeyi daraltır; 14 işlem ve 9 durum seçilebilir', async () => {
+    const other = { ...row, id: 'ikram', action: 'TREAT' as const, summary: 'Çay ikramı', branchId: 'c' };
+    panel([row, other, { ...other, id: 'merkez', summary: 'Merkez ikramı', branchId: 'b' }], '', {
+      'GET /pos/approvals': { branches: [{ id: 'b', name: 'Merkez' }, { id: 'c', name: 'Sahil' }], rows: [row, other, { ...other, id: 'merkez', summary: 'Merkez ikramı', branchId: 'b' }] },
+    });
+    await screen.findByText('Çay ikramı');
+    const shown = () => ['Ürün iadesi', 'Çay ikramı', 'Merkez ikramı'].filter(text => screen.queryByText(text));
+    const choose = async (label: string, option: string) => {
+      await userEvent.click(screen.getByLabelText(label));
+      const options = (await screen.findAllByRole('option')).map(o => o.textContent);
+      await userEvent.click(screen.getByRole('option', { name: option }));
+      return options;
+    };
+    expect(shown()).toHaveLength(3);
+    expect(await choose('İşlem', 'İkram')).toEqual(['Tümü', 'İkram', 'İndirim', 'Zayi', 'Kalem iptali', 'Adisyon iptali', 'Fiyat düşürme', 'Fiyat artırma',
+      'Ödeme silme', 'Ödeme düzeltme', 'Yeniden açma', 'İade', 'Birleştirme', 'Ürün taşıma', 'Masa taşıma']);
+    expect(shown()).toEqual(['Çay ikramı', 'Merkez ikramı']);
+    expect(await choose('Şube', 'Sahil')).toEqual(['Tüm şubeler', 'Merkez', 'Sahil']);
+    expect(shown()).toEqual(['Çay ikramı']);
+    await choose('İşlem', 'Tümü');
+    await choose('Şube', 'Merkez');
+    expect(shown()).toEqual(['Ürün iadesi', 'Merkez ikramı']);
+    expect(await choose('Durum', 'Bekliyor')).toEqual(['Tümü', 'Bekliyor', 'Onaylandı', 'Reddedildi', 'Geri çekildi', 'İptal edildi', 'Süresi doldu',
+      'Uygulandı', 'Uygulanamadı', "POS'tan iptal bekleniyor"]);
+  });
+
+  it('geçmişte isteyen kişi özeti, ortanca karar süresi ve özetten kişiye süzme', async () => {
+    const decided = (key: string, seconds: number, who = 'kimlik'): RequestRow => ({ ...row, id: key, decision: 'APPROVED', result: 'APPLIED', summary: key, requesterId: who,
+      requesterName: who, decidedAt: new Date(Date.parse(time) + seconds * 1000).toISOString() });
+    const requesters = [
+      { requesterId: 'kimlik', name: 'Satıcı Bir', total: 5, approved: 3, rejected: 1, expired: 1, pending: 0, amount: 6170, approvalRate: 75 },
+      { requesterId: 'ikinci', name: 'Satıcı İki', total: 1, approved: 0, rejected: 0, expired: 1, pending: 0, amount: 1234, approvalRate: null },
+    ];
+    // Ortanca 10 ve 30 saniyenin ortası; ortalama olsa 160 olurdu. Bekleyen ve süresi dolan sayılmaz.
+    const rows = [decided('Uzun', 595), decided('Kısa', 5), decided('Orta', 30, 'ikinci'), decided('Az', 10), { ...decided('Dolan', 9000), decision: 'EXPIRED' }, row];
+    panel(rows, '?sekme=gecmis', { 'GET /pos/approvals': { branches: [{ id: 'b', name: 'Şube' }], rows, requesters } });
+    expect(await screen.findByText('Medyan karar süresi · 20 sn')).toBeVisible();
+    const table = screen.getByRole('table', { name: 'Talep edene göre özet' });
+    const cells = within(table).getAllByRole('row').slice(1).map(r => within(r).getAllByRole('cell').map(c => c.textContent));
+    expect(cells).toEqual([['Satıcı Bir', '5', '3', '1', '1', '%75', '₺61,70'], ['Satıcı İki', '1', '0', '0', '1', '—', '₺12,34']]);
+    await userEvent.click(within(table).getByRole('button', { name: 'Satıcı İki' }));
+    await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(1));
+    expect(screen.getByRole('article')).toHaveTextContent('Orta');
+  });
+
+  it('şube seçilince isteyen kişi özeti de yalnız o şubeyi sayar', async () => {
+    const branchRow = (key: string, branchId: string, who: string): RequestRow => ({ ...row, id: key, branchId, summary: key, requesterId: who, requesterName: who,
+      decision: 'APPROVED', result: 'APPLIED', decidedAt: time });
+    const total = (name: string) => ({ requesterId: name, name, total: 1, approved: 1, rejected: 0, expired: 0, pending: 0, amount: 100, approvalRate: 100 });
+    panel([], '?sekme=gecmis&sube=b', { 'GET /pos/approvals': {
+      branches: [{ id: 'b', name: 'Merkez', requesters: [total('Merkez Satıcı')] }, { id: 'c', name: 'Sahil', requesters: [total('Sahil Satıcı')] }],
+      rows: [branchRow('Merkez işi', 'b', 'Merkez Satıcı'), branchRow('Sahil işi', 'c', 'Sahil Satıcı')],
+      requesters: [total('Merkez Satıcı'), total('Sahil Satıcı')],
+    } });
+    expect(await screen.findByText('Merkez işi')).toBeVisible();
+    expect(screen.queryByText('Sahil işi')).toBeNull();
+    const table = screen.getByRole('table', { name: 'Talep edene göre özet' });
+    expect(within(table).getByText('Merkez Satıcı')).toBeVisible();
+    expect(within(table).queryByText('Sahil Satıcı')).toBeNull();
+  });
+
+  it('panel listesi canlı akıştan gelen olayla yenilenir', async () => {
+    let send!: (text: string) => void;
+    const stream = new ReadableStream<Uint8Array>({ start: c => { send = text => c.enqueue(new TextEncoder().encode(text)); } });
+    let rows: RequestRow[] = [];
+    const { api } = panel([], '', {
+      'GET /pos/approvals': () => ({ branches: [{ id: 'b', name: 'Şube' }], rows }),
+      'GET /pos/approvals/stream': () => new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } }),
+    });
+    expect(await screen.findByText('Gösterilecek talep yok.')).toBeVisible();
+    rows = [row];
+    const before = api.find('GET', '/pos/approvals').length;
+    await act(async () => { send('event: approval\ndata: {}\n\n'); });
+    expect(await screen.findByText('Ürün iadesi')).toBeVisible();
+    expect(api.find('GET', '/pos/approvals')).toHaveLength(before + 1);
+    expect(api.find('GET', '/pos/approvals/stream')[0].headers).toMatchObject({ Authorization: 'Bearer oturum', 'X-Account-Id': ACCOUNT_ID });
   });
 
   it.each(['Bugün', 'Dün', 'Son 7 gün', 'Son 30 gün', 'Bu ay', 'Geçen ay'])('çift takvimde %s', async label => {

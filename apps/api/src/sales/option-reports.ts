@@ -14,6 +14,7 @@ import { Prisma } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
 import type { Card, Col, ColKind, ReportResult, Row } from './sales-depth.service';
+import { trMatch } from '../db/tr-search';
 
 const sql = Prisma.sql;
 type Sql = Prisma.Sql;
@@ -32,6 +33,8 @@ export interface OptionReportCtx {
   limit: number;
   /** Seçim grupları raporunda dönem kullanımı (seçim adedi, ek ciro) eklensin; yoksa tarihsiz yapı raporu. */
   usage?: boolean;
+  /** Seçim grubu satışlarında şube sütunları; verilmezse yazılmaz. */
+  branches?: { id: string; name: string; archived: boolean }[];
 }
 
 /** Kardo ile aynı: seçenek raporlarında en uzun aralık 730 gün (B·R267–R269). */
@@ -47,7 +50,6 @@ const num = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
 const qty = (v: unknown) => Math.round(num(v) * 1000) / 1000;
 const pct = (part: number, whole: number) => (whole ? Math.round((part / whole) * 1000) / 10 : 0);
 const c = (key: string, label: string, kind: ColKind = 'text'): Col => ({ key, label, kind });
-const like = (s: string) => `%${s.trim().replace(/[\\%_]/g, '\\$&')}%`;
 
 /** Tamamlanmış satışların POS adisyon satırları. */
 const LINES = sql`FROM sales s
@@ -83,7 +85,7 @@ function defTab(groupBy: string | undefined): Sql {
  * seçilmeyen seçenekler (arşivlenmemiş, açık; ürün kartında gizlenmemiş).
  */
 async function idleOptions(ctx: OptionReportCtx): Promise<{ count: number; rows: Row[] }> {
-  const search = ctx.q?.trim() ? sql`(o.name ILIKE ${like(ctx.q)} OR g.name ILIKE ${like(ctx.q)})` : sql`TRUE`;
+  const search = ctx.q?.trim() ? sql`(${trMatch(sql`o.name`, ctx.q)} OR ${trMatch(sql`g.name`, ctx.q)})` : sql`TRUE`;
   const raw = await ctx.tx.$queryRaw<Row[]>(sql`
     SELECT g.name AS grp, o.name AS option, ${DEF_TYPE} AS type,
       (SELECT COUNT(*) FROM pos_menu_item_option_groups x JOIN pos_menu_items mi ON mi.id = x.item_id AND mi.archived_at IS NULL
@@ -104,7 +106,7 @@ async function idleOptions(ctx: OptionReportCtx): Promise<{ count: number; rows:
  * seçilmeyen seçenekler (ürün × seçenek).
  */
 async function idleProductOptions(ctx: OptionReportCtx): Promise<{ count: number; rows: Row[] }> {
-  const search = ctx.q?.trim() ? sql`(mi.name ILIKE ${like(ctx.q)} OR o.name ILIKE ${like(ctx.q)})` : sql`TRUE`;
+  const search = ctx.q?.trim() ? sql`(${trMatch(sql`mi.name`, ctx.q)} OR ${trMatch(sql`o.name`, ctx.q)})` : sql`TRUE`;
   const raw = await ctx.tx.$queryRaw<Row[]>(sql`
     SELECT mi.name AS product, g.name AS grp, o.name AS option, ${DEF_TYPE} AS type, COUNT(*) OVER ()::int AS n
     FROM pos_menu_item_option_groups x
@@ -124,7 +126,7 @@ async function idleProductOptions(ctx: OptionReportCtx): Promise<{ count: number
  * hâlde hiç seçilmeyen bileşenler.
  */
 async function idleComponents(ctx: OptionReportCtx): Promise<{ count: number; rows: Row[] }> {
-  const search = ctx.q?.trim() ? sql`(sm.name ILIKE ${like(ctx.q)} OR ci.name ILIKE ${like(ctx.q)} OR slot.name ILIKE ${like(ctx.q)})` : sql`TRUE`;
+  const search = ctx.q?.trim() ? sql`(${trMatch(sql`sm.name`, ctx.q)} OR ${trMatch(sql`ci.name`, ctx.q)} OR ${trMatch(sql`slot.name`, ctx.q)})` : sql`TRUE`;
   const raw = await ctx.tx.$queryRaw<Row[]>(sql`
     SELECT sm.name AS menu, slot.name AS slot, ci.name AS component, COUNT(*) OVER ()::int AS n
     FROM pos_set_menu_item_slots link
@@ -146,18 +148,37 @@ const idleTitle = (count: number) => `Dönemde hiç seçilmeyen${count > IDLE_RO
 export async function optionSales(ctx: OptionReportCtx): Promise<ReportResult> {
   // Arama üst kalemin ürün adına da bakar ("Latte" yazınca Latte'de seçilenler).
   const search = ctx.q?.trim()
-    ? sql`(l.name ILIKE ${like(ctx.q)} OR l.group_name ILIKE ${like(ctx.q)} OR EXISTS (SELECT 1 FROM pos_ticket_lines pp WHERE pp.ticket_id = l.ticket_id AND pp.id = l.parent_line_id AND pp.name ILIKE ${like(ctx.q)}))`
+    ? sql`(${trMatch(sql`l.name`, ctx.q)} OR ${trMatch(sql`l.group_name`, ctx.q)} OR EXISTS (SELECT 1 FROM pos_ticket_lines pp WHERE pp.ticket_id = l.ticket_id AND pp.id = l.parent_line_id AND ${trMatch(sql`pp.name`, ctx.q)}))`
     : sql`TRUE`;
+  const label = sql`COALESCE(l.group_name, 'Grupsuz') AS grp, l.name AS option, ${GROUP_TYPE} AS type`;
+  const from = sql`${LINES} LEFT JOIN pos_option_groups g ON g.id = l.option_group_id
+    WHERE ${ctx.where} AND l.kind IN ('OPTION', 'PORTION') AND ${tab(ctx.groupBy)} AND ${groupFilter(ctx, sql`l.option_group_id`)} AND ${search}`;
   const raw = await ctx.tx.$queryRaw<Row[]>(sql`
-    SELECT COALESCE(l.group_name, 'Grupsuz') AS grp, l.name AS option, ${GROUP_TYPE} AS type,
+    SELECT ${label},
       COALESCE(SUM(l.quantity), 0)::float8 AS quantity, COALESCE(SUM(${EXTRA}), 0)::float8 AS extra,
-      COUNT(DISTINCT s.id)::int AS receipts, COUNT(DISTINCT l.parent_line_id)::int AS lines
-    ${LINES} LEFT JOIN pos_option_groups g ON g.id = l.option_group_id
-    WHERE ${ctx.where} AND l.kind IN ('OPTION', 'PORTION') AND ${tab(ctx.groupBy)} AND ${groupFilter(ctx, sql`l.option_group_id`)} AND ${search}
+      COUNT(DISTINCT s.id)::int AS receipts, COUNT(DISTINCT l.parent_line_id)::int AS lines,
+      array_agg(DISTINCT l.option_group_id::text) FILTER (WHERE l.option_group_id IS NOT NULL) AS groups,
+      array_agg(DISTINCT l.option_id::text) FILTER (WHERE l.option_id IS NOT NULL) AS options
+    ${from}
     GROUP BY 1, 2, 3 ORDER BY 1, quantity DESC, 2 LIMIT ${ctx.limit}`);
   const groupQty = new Map<string, number>();
   for (const r of raw) groupQty.set(String(r.grp), (groupQty.get(String(r.grp)) ?? 0) + num(r.quantity));
+  // Şube sütunları: aynı satırların şube başına adedi.
+  const rowKey = (r: Row) => [r.grp, r.option, r.type].join('\u0000');
+  const perBranch = ctx.branches
+    ? await ctx.tx.$queryRaw<Row[]>(sql`SELECT ${label}, s.branch_id::text AS br, COALESCE(SUM(l.quantity), 0)::float8 AS quantity ${from} GROUP BY 1, 2, 3, 4`)
+    : [];
+  const sold = new Map(perBranch.map((r) => [`${rowKey(r)}\u0000${r.br}`, qty(r.quantity)]));
+  const active = new Set(perBranch.map((r) => String(r.br)));
+  const branches = (ctx.branches ?? []).filter((b) => !b.archived || active.has(b.id));
+  const single = (list: unknown) => (Array.isArray(list) && list.length === 1 ? String(list[0]) : null);
   const rows = raw.map((r) => ({
+    // Aynı adlı grup ya da seçenek birden çok tanımdan geliyorsa tek kimlik yoktur.
+    groupId: single(r.groups),
+    optionId: single(r.options),
+    optionIds: (r.options as string[] | null) ?? [],
+    ...(single(r.groups) ? { _link: { slug: 'product-options', params: { optionGroups: single(r.groups)!, q: String(r.option).slice(0, 80) } } } : {}),
+    ...Object.fromEntries(branches.map((b) => [`b_${b.id}`, sold.get(`${rowKey(r)}\u0000${b.id}`) ?? 0])),
     group: r.grp,
     option: r.option,
     type: TYPE_LABEL[String(r.type)] ?? r.type,
@@ -172,9 +193,9 @@ export async function optionSales(ctx: OptionReportCtx): Promise<ReportResult> {
   const top = [...rows].sort((a, b) => b.quantity - a.quantity)[0];
   const idle = await idleOptions(ctx);
   return {
-    columns: [c('group', 'Seçim grubu'), c('option', 'Seçenek'), c('type', 'Tür'), c('quantity', 'Adet', 'number'), c('share', 'Grup içi pay', 'percent'), c('extra', 'Ek ciro', 'money'), c('avgExtra', 'Ortalama ek fiyat', 'money'), c('receipts', 'Fiş', 'number')],
+    columns: [c('group', 'Seçim grubu'), c('option', 'Seçenek'), c('type', 'Tür'), c('quantity', 'Adet', 'number'), ...branches.map((b) => c(`b_${b.id}`, b.name, 'number')), c('share', 'Grup içi pay', 'percent'), c('extra', 'Ek ciro', 'money'), c('avgExtra', 'Ortalama ek fiyat', 'money'), c('receipts', 'Fiş', 'number')],
     rows,
-    totals: rows.length ? { group: 'Toplam', quantity: qty(total), extra, receipts: null } : null,
+    totals: rows.length ? { group: 'Toplam', quantity: qty(total), ...Object.fromEntries(branches.map((b) => [`b_${b.id}`, qty(rows.reduce((a, r) => a + num((r as Row)[`b_${b.id}`]), 0))])), extra, receipts: null } : null,
     cards: [
       { key: 'quantity', label: 'Seçim adedi', value: qty(total), kind: 'number' },
       { key: 'extra', label: 'Seçeneklerden ek ciro', value: extra, kind: 'money', hint: 'Porsiyon farkı dahil' },
@@ -188,7 +209,7 @@ export async function optionSales(ctx: OptionReportCtx): Promise<ReportResult> {
 }
 
 export async function productOptions(ctx: OptionReportCtx): Promise<ReportResult> {
-  const search = ctx.q?.trim() ? sql`(COALESCE(mi.name, p.name) ILIKE ${like(ctx.q)} OR l.name ILIKE ${like(ctx.q)})` : sql`TRUE`;
+  const search = ctx.q?.trim() ? sql`(${trMatch(sql`COALESCE(mi.name, p.name)`, ctx.q)} OR ${trMatch(sql`l.name`, ctx.q)})` : sql`TRUE`;
   const raw = await ctx.tx.$queryRaw<Row[]>(sql`
     WITH sold AS (
       SELECT pl.menu_item_id, COALESCE(SUM(pl.quantity), 0)::float8 AS qty
@@ -243,7 +264,7 @@ export async function productOptions(ctx: OptionReportCtx): Promise<ReportResult
 }
 
 export async function setComponents(ctx: OptionReportCtx): Promise<ReportResult> {
-  const search = ctx.q?.trim() ? sql`(p.name ILIKE ${like(ctx.q)} OR l.name ILIKE ${like(ctx.q)} OR l.slot_name ILIKE ${like(ctx.q)})` : sql`TRUE`;
+  const search = ctx.q?.trim() ? sql`(${trMatch(sql`p.name`, ctx.q)} OR ${trMatch(sql`l.name`, ctx.q)} OR ${trMatch(sql`l.slot_name`, ctx.q)})` : sql`TRUE`;
   const raw = await ctx.tx.$queryRaw<Row[]>(sql`
     SELECT COALESCE(mi.name, p.name) AS menu, COALESCE(l.slot_name, 'Bölümsüz') AS slot, l.name AS component,
       COALESCE(SUM(l.quantity), 0)::float8 AS quantity,
@@ -307,7 +328,7 @@ export async function setComponents(ctx: OptionReportCtx): Promise<ReportResult>
 
 export async function optionGroups(ctx: OptionReportCtx): Promise<ReportResult> {
   if (!ctx.businessIds.length) return { columns: [], rows: [] };
-  const search = ctx.q?.trim() ? sql`(g.name ILIKE ${like(ctx.q)} OR EXISTS (SELECT 1 FROM pos_options o WHERE o.group_id = g.id AND o.name ILIKE ${like(ctx.q)}))` : sql`TRUE`;
+  const search = ctx.q?.trim() ? sql`(${trMatch(sql`g.name`, ctx.q)} OR EXISTS (SELECT 1 FROM pos_options o WHERE o.group_id = g.id AND ${trMatch(sql`o.name`, ctx.q)}))` : sql`TRUE`;
   const typeOf = sql`CASE WHEN g.kind = 'PORTION' THEN 'portion' WHEN g.min_select > 0 THEN 'required' ELSE 'optional' END`;
   const tabSql = ctx.groupBy === 'required' || ctx.groupBy === 'optional' || ctx.groupBy === 'portion' ? sql`${typeOf} = ${ctx.groupBy}` : sql`TRUE`;
   const usage = ctx.usage !== false;

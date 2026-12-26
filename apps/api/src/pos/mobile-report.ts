@@ -1,8 +1,10 @@
 import { BadRequestException } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { IsIn, IsOptional, IsString } from 'class-validator';
 import { addDays, formatHm, localClock, parseHm, zonedInstant } from '../common/clock';
 import type { Tx } from '../db/prisma.service';
 import { businessToday, FinBranch, mustDay } from '../finance/finance-common';
+import { currencyCode } from '../sales/currency';
 import { valueOf } from '../stock/stock';
 import { LABELS } from './delivery/workflow';
 import { soldOptions } from './drawer/option-items';
@@ -54,6 +56,15 @@ export function operation(e: { type: string; amount: number | null; actorName: s
 
 export const mask = (last: string | null) => last && /^\d{4}$/.test(last) ? '•••• ' + last : null;
 
+const summaryWhere = (accountId: string, { id: branchId, businessId }: FinBranch, from: Date, to: Date) =>
+  ({ accountId, businessId, branchId, source: { accountId, kind: 'POS' }, status: 'COMPLETED', soldAt: { gte: from, lt: to } }) satisfies Prisma.SaleWhereInput;
+
+/** `mobileSummary` toplamındaki satışların saklanan para birimleri; satış yoksa boş. */
+export async function summaryCurrencies(tx: Tx, accountId: string, branch: FinBranch, now: Date) {
+  const { from, to } = mobilePeriod(branch, { period: 'today' }, now);
+  return (await tx.sale.groupBy({ by: ['currency'], where: summaryWhere(accountId, branch, from, to) })).map(r => r.currency);
+}
+
 // Keep the small mobile view on the same business day and revenue definition
 // as mobileReport, without loading any ticket, line, payment or staff detail.
 export async function mobileSummary(tx: Tx, accountId: string, branch: FinBranch, now: Date) {
@@ -61,7 +72,7 @@ export async function mobileSummary(tx: Tx, accountId: string, branch: FinBranch
   const { localFrom, localTo, from, to } = mobilePeriod(branch, { period: 'today' }, now);
   const rows = await tx.sale.groupBy({
     by: ['type'],
-    where: { accountId, businessId, branchId, source: { accountId, kind: 'POS' }, status: 'COMPLETED', soldAt: { gte: from, lt: to } },
+    where: summaryWhere(accountId, branch, from, to),
     _count: true,
     _sum: { total: true, nonRevenueTotal: true },
   });
@@ -70,6 +81,43 @@ export async function mobileSummary(tx: Tx, accountId: string, branch: FinBranch
   }));
   const receipts = rows.find(row => row.type === 'SALE')?._count ?? 0;
   return { accountId, branchId, businessId, localFrom, localTo, revenue, receipts };
+}
+
+/**
+ * Yetkili olunan şubelerin toplamı. Her şube kendi iş günü ve saatiyle okunur
+ * (`mobileReport` ile aynı ciro ve fiş tanımı); farklı para birimi toplanmaz,
+ * her birimin toplamı `currencyTotals` içindedir.
+ */
+export async function mobileTotal(tx: Tx, accountId: string, branches: FinBranch[], query: MobilePeriod, now: Date) {
+  const list = [];
+  for (const branch of branches) {
+    const { from, to, localFrom, localTo, timezone } = mobilePeriod(branch, query, now);
+    const rows = await tx.sale.groupBy({
+      by: ['type', 'currency'], where: summaryWhere(accountId, branch, from, to), _count: true, _sum: { total: true, nonRevenueTotal: true },
+    });
+    list.push({
+      branchId: branch.id, branch: branch.name, businessId: branch.businessId, business: branch.businessName, localFrom, localTo, timezone,
+      ...byCurrency(rows.map(row => ({
+        currency: currencyCode(row.currency), receipts: row.type === 'SALE' ? row._count : 0,
+        revenue: net({ type: row.type, total: row._sum.total ?? 0, nonRevenueTotal: row._sum.nonRevenueTotal ?? 0 }),
+      }))),
+    });
+  }
+  return { accountId, period: query.period, ...byCurrency(list.flatMap(b => b.currencyTotals)), branches: list };
+}
+
+function byCurrency(parts: { currency: string; revenue: number; receipts: number }[]) {
+  const currencies = [...new Set(parts.map(p => p.currency))].sort();
+  const currencyTotals = currencies.map(currency => {
+    const own = parts.filter(p => p.currency === currency);
+    return { currency, revenue: sum(own, p => p.revenue), receipts: sum(own, p => p.receipts) };
+  });
+  return {
+    currency: currencies.length === 1 ? currencies[0] : null, currencies,
+    // Birden çok birimde ortak tutar yoktur; fiş sayısı birimden bağımsızdır.
+    revenue: currencies.length > 1 ? null : sum(currencyTotals, p => p.revenue),
+    receipts: sum(currencyTotals, p => p.receipts), currencyTotals,
+  };
 }
 
 /** Satış kapanışa, kayıp işleme, paket siparişe, tahsilat ödeme zamanına göre sayılır. */
@@ -125,7 +173,7 @@ export async function mobileReport(tx: Tx, accountId: string, branchId: string, 
     'İndirimli ürünler': group(items.filter(i => i.discountTotal > 0).map(i => ({ ...i, total: i.discountTotal }))),
     'İptal edilenler': group(cancellations),
     'İndirim sebepleri': group(losses.filter(l => l.kind === 'İndirim').map(l => ({ ...l, name: l.reason || 'Belirtilmedi' }))),
-    'Ödeme tipleri': group(payments.filter(p => p.status === 'SUCCESS').map(p => ({ name: p.name, total: p.amount }))),
+    'Ödeme tipleri': group(payments.filter(p => p.status === 'SUCCESS' || p.status === 'RETURNED').map(p => ({ name: p.name, total: p.amount }))),
     'Kampanyalar': group(tickets.filter(t => soldIds.has(t.id)).flatMap(t => ((t.promoNotes ?? []) as unknown as PromoNote[]).filter(n => n.applied)
       .map(n => ({ name: n.name, quantity: n.quantity, total: n.amount })))),
     'Kanallar': group(sales.map(s => {

@@ -567,6 +567,8 @@ const sozluk: Record<string, string> = {
   "Saatlik izin tek gün için girilir.": "Hourly leave is entered for a single day.",
   "Saatlik izinde başlangıç ve bitiş saatini birlikte girin.": "For hourly leave, enter both the start and end times.",
   "Sahiplik yalnızca etkin bir kişiye devredilebilir.": "Ownership can only be transferred to an active person.",
+  "Kullanıcının e-posta adresi yok.": "The user has no email address.",
+  "Hesap sahipliği kasa personeline devredilemez.": "Account ownership cannot be transferred to till staff.",
   "Sahipliği kendinize devredemezsiniz.": "You cannot transfer ownership to yourself.",
   "Sal": "Tue",
   "Salı": "Tuesday",
@@ -891,6 +893,18 @@ const sozluk: Record<string, string> = {
   "Şubelerden biri artık etkin değil; bu talep uygulanamaz.": "One of the branches is no longer active; this request cannot be applied.",
   "Şubeye yaklaşık {mesafe} m uzaktasınız. Giriş için {yaricap} m içinde olmalısınız.": "You are about {mesafe} m from the branch. You must be within {yaricap} m to clock in.",
   "şubeler arası": "cross-branch",
+  "Mesaiye gelmeyen: {n} kişi": "Did not come to work: {n}",
+  "{sube} · {gun}: {kisiler}.": "{sube} · {gun}: {kisiler}.",
+  "Görev tamamlanmış. Başlama saatini değiştirmek için önce yeniden açın.": "The task is completed. Reopen it before changing its start time.",
+  "Görevin planlanan bitişi başlangıcından sonra olmalı.": "The task's planned end must be after its start.",
+  "Sabit mesai bulunamadı.": "Fixed shift not found.",
+  "Görev açan sabit mesai için bu şubeye görev verme yetkiniz de olmalı.": "A fixed shift that opens tasks also requires permission to assign tasks at this branch.",
+  "{ad} için bu gün ve saatlerde başka bir sabit mesai var.": "{ad} already has another fixed shift on this day and time.",
+  "Sabit mesai vardiya ya da görev oluşturmalı: vardiyayı açın ya da görev adı yazın.": "A fixed shift must create a shift or a task: turn on the shift or enter a task name.",
+  "Bir kişiye en fazla {adet} sabit mesai satırı yazılabilir.": "A person can have at most {adet} fixed shift rows.",
+  "{adet} yeni görev": "{adet} new tasks",
+  "{ad} izinli ama vardiyası duruyor": "{ad} is on leave but still has a shift",
+  "Vardiyayı kaldırın ya da başkasına verin.": "Remove the shift or give it to someone else.",
 };
 
 export default sozluk;

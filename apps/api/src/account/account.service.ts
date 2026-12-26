@@ -24,6 +24,7 @@ import { describeDevice } from './device';
 import { tmsg } from '../i18n/msg';
 import { requestLanguage } from '../i18n/language';
 import { customerUrl } from '../platform/portal';
+import { emailText } from '../members/login-type';
 
 export const EMAIL_CHANGE_TTL_HOURS = 24;
 const EMAIL_CHANGE_MAX_ATTEMPTS = 5;
@@ -72,7 +73,7 @@ export class AccountService {
       return {
         user: {
           id: user.id,
-          email: user.email,
+          email: emailText(user.email),
           fullName: user.fullName,
           phone: user.phone,
           emailVerified: !!user.emailVerifiedAt,
@@ -125,7 +126,8 @@ export class AccountService {
    */
   async changePassword(userId: string, sessionId: string | undefined, current: string, next: string) {
     const user = await this.db.run({ userId }, (tx) => tx.user.findUnique({ where: { id: userId }, select: { passwordHash: true, fullName: true, email: true } }));
-    if (!user) throw new UnauthorizedException();
+    if (!user?.email) throw new UnauthorizedException();
+    const oldEmail = user.email;
     await this.reauthenticate(userId, user.passwordHash, current, 'PASSWORD_CHANGE_FAILED');
     if (current === next) throw new BadRequestException('Yeni parola eskisiyle aynı olamaz.');
     const passwordHash = await hashPassword(next);
@@ -137,7 +139,7 @@ export class AccountService {
       await tx.user.update({ where: { id: userId }, data: { passwordHash, passwordChangedAt: now } });
       const r = await this.sessions.revokeOthersInTx(tx, userId, undefined, 'PASSWORD', now);
       await recordSecurityEvent(tx, userId, 'PASSWORD_CHANGED', { closedSessions: r.count });
-      onCommit(() => this.send(user.email, passwordChangedMail({ name: user.fullName, when: formatDate(now, undefined, lang) }, lang)));
+      onCommit(() => this.send(oldEmail, passwordChangedMail({ name: user.fullName, when: formatDate(now, undefined, lang) }, lang)));
       return r.count;
     });
     const fresh = await this.sessions.issue(userId, passwordHash, { event: false });
@@ -147,9 +149,10 @@ export class AccountService {
   /** E-posta değişikliği ister: mevcut parola, yeni adrese onay bağlantısı, eski adrese uyarı. */
   async requestEmailChange(userId: string, newEmail: string, currentPassword: string, now = new Date()) {
     const user = await this.db.run({ userId }, (tx) => tx.user.findUnique({ where: { id: userId }, select: { passwordHash: true, fullName: true, email: true } }));
-    if (!user) throw new UnauthorizedException();
+    if (!user?.email) throw new UnauthorizedException();
+    const oldEmail = user.email;
     await this.reauthenticate(userId, user.passwordHash, currentPassword, 'EMAIL_CHANGE_FAILED', now);
-    if (newEmail === user.email) throw new BadRequestException('Yeni adres şu anki adresinizle aynı.');
+    if (newEmail === oldEmail) throw new BadRequestException('Yeni adres şu anki adresinizle aynı.');
     const issued = await this.db.run({ userId }, async (tx) => {
       const taken = await tx.user.findUnique({ where: { email: newEmail }, select: { id: true } });
       // Adresin başka kişide kayıtlı olduğu söylenir: kayıt formu da aynı bilgiyi verir.
@@ -162,7 +165,7 @@ export class AccountService {
       await tx.emailChangeRequest.updateMany({ where: { userId, confirmedAt: null, cancelledAt: null }, data: { cancelledAt: now } });
       const { secret, secretHash } = newInvitationSecret();
       const row = await tx.emailChangeRequest.create({
-        data: { userId, oldEmail: user.email, newEmail, secretHash, expiresAt: new Date(now.getTime() + EMAIL_CHANGE_TTL_HOURS * 3_600_000), createdAt: now },
+        data: { userId, oldEmail, newEmail, secretHash, expiresAt: new Date(now.getTime() + EMAIL_CHANGE_TTL_HOURS * 3_600_000), createdAt: now },
       });
       await recordSecurityEvent(tx, userId, 'EMAIL_CHANGE_REQUESTED', { newEmail });
       return { row, token: buildInvitationToken(userId, row.id, secret) };
@@ -170,7 +173,7 @@ export class AccountService {
     const link = `${customerUrl()}/eposta-degistir#${issued.token}`;
     const lang = await requestLanguage();
     await this.send(newEmail, emailChangeConfirmMail({ name: user.fullName, newEmail, link, hours: EMAIL_CHANGE_TTL_HOURS }, lang));
-    await this.send(user.email, emailChangeNoticeMail({ name: user.fullName, newEmail, stage: 'requested' }, lang));
+    await this.send(oldEmail, emailChangeNoticeMail({ name: user.fullName, newEmail, stage: 'requested' }, lang));
     return { pendingEmailChange: { newEmail, requestedAt: issued.row.createdAt, expiresAt: issued.row.expiresAt } };
   }
 

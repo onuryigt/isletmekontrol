@@ -6,7 +6,10 @@
  *    kapsamında) olan kişi.
  *  - Şube (BRANCH): aynı izinlerden biri yalnız şube kapsamında olan ve o
  *    şubede çalışan kişi (şube müdürü, sorumlu).
- *  - Diğerleri yazışmayı görmez.
+ *  - Diğerleri yazışmayı görmez; "yalnız oku" izni olan görür ama yazamaz.
+ *
+ * Şubeler arası yazışmada açan şube "BRANCH", karşı şube "HQ" yanının
+ * alanlarını kullanır; genel merkez yalnız izler.
  */
 import type { Access, BranchRef } from '../access/access';
 
@@ -59,4 +62,16 @@ export function unreadFor(
   if (c.lastMessageSide === me) return false;
   const readAt = me === 'HQ' ? c.hqReadAt : c.branchReadAt;
   return !readAt || readAt.getTime() < c.lastMessageAt.getTime();
+}
+
+/** İlk yanıt için hazır hedef (dakika). */
+export const FIRST_REPLY_TARGET = { NORMAL: 240, URGENT: 60 } as const;
+
+/** Açan yanın beklediği ilk yanıtın süresi ve hedefi. Yanıtsız kapanan yazışmada bekleme sayılmaz. */
+export function firstReply(c: { priority: string; status: string; createdAt: Date; firstReplyAt: Date | null }, now = new Date()) {
+  const targetMinutes = c.priority === 'URGENT' ? FIRST_REPLY_TARGET.URGENT : FIRST_REPLY_TARGET.NORMAL;
+  const minutes = (to: Date) => Math.max(0, Math.floor((to.getTime() - c.createdAt.getTime()) / 60_000));
+  const replyMinutes = c.firstReplyAt ? minutes(c.firstReplyAt) : null;
+  const waitingMinutes = c.firstReplyAt || c.status !== 'OPEN' ? null : minutes(now);
+  return { targetMinutes, replyMinutes, waitingMinutes, late: (replyMinutes ?? waitingMinutes ?? 0) > targetMinutes };
 }

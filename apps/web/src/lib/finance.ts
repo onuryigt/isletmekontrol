@@ -283,6 +283,17 @@ export interface ManualRevenueDay {
 export type ClosingStatus = 'NOT_ENTERED' | 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'REOPENED';
 export type ClosingVerdict = 'OK' | 'SHIFTED' | 'DIFF' | 'NO_SYSTEM';
 
+/** Kasada bırakılandan farklı tutarla açılan kasa; farka girmez. */
+export interface OpeningDifferenceRow { sessionId: string; name: string; openedBy: string; openedAt: string; previousCarryOver: number; opening: number; openingDifference: number }
+
+/** Kapanış günü dışında alınan ya da kapanan adisyonların tahsilatı, kuruş. `total` işaretlidir. */
+export interface CarriedCollections {
+  total: number;
+  open: number;
+  earlier: number;
+  tickets: { ticketId: string; number: number; open: number; earlier: number }[];
+}
+
 export interface ClosingListRow {
   branchId: string;
   branchName: string;
@@ -299,7 +310,10 @@ export interface ClosingListRow {
   carryOver: number | null;
   systemTotal: number | null;
   systemSource: string | null;
+  carriedCollections?: CarriedCollections | null;
+  openingDifferences?: OpeningDifferenceRow[] | null;
   totalDiff: number | null;
+  undeclaredTotal?: number;
   verdict: ClosingVerdict | null;
   verdictLabel: string | null;
   systemChanged: boolean;
@@ -361,6 +375,8 @@ export interface ClosingLine {
   declared: number;
   system?: number | null;
   diff?: number | null;
+  /** Beyanın, kasada kimse saymadığı için sistem tutarıyla doldurulan payı. */
+  undeclared?: number;
 }
 
 export interface Closing {
@@ -423,6 +439,9 @@ export interface ClosingForm {
   blindCount: { sessionId: string; countedCash: number; countedByName: string | null; submittedAt: string | null; cashOuts: { amount: number; note: string | null }[] } | null;
   /** Paket servis (sistem, yalnız bilgi): iş günündeki kapanmış paket siparişleri kanal kanal; kasa toplamına katılmaz. */
   deliveries?: { channel: string; label: string; count: number; total: number; online: number }[];
+  /** Kapanış günü dışında alınan ödemeler için işaretli düzeltme, kuruş. */
+  carriedCollections?: CarriedCollections | null;
+  openingDifferences?: OpeningDifferenceRow[] | null;
   system: ClosingSystem | null;
   canSaveAsRevenue: boolean;
   revenueFromClosing: boolean;
@@ -523,6 +542,9 @@ export interface DailyDayReport {
     countedCash: number;
     handedOver: number;
     carryOver: number;
+    systemTotal?: number | null;
+    undeclaredTotal?: number;
+    carriedCollections?: CarriedCollections | null;
     totalDiff: number | null;
     verdict: ClosingVerdict;
     verdictLabel: string;
@@ -656,17 +678,22 @@ export interface ProfitReport {
 
 /** "1.250,50" ya da "1250.5" → 125050 kuruş; boş ya da geçersizse null. Eksi tutar kabul edilmez. */
 export function kurusOf(text: string): number | null {
+  const kurus = signedKurusOf(text);
+  return kurus === null || kurus < 0 ? null : kurus;
+}
+
+/** Eksi tutarı da okur. Yalnız gün sonunun yazdığı eksi kalem beyanı içindir (önceki günün iadesi). */
+export function signedKurusOf(text: string): number | null {
   const tl = parseTl(text);
-  if (tl === null || tl < 0) return null;
-  return Math.round(tl * 100);
+  return tl === null ? null : Math.round(tl * 100) || 0;
 }
 
 /** Kuruş → giriş kutusu metni: 125050 → "1250,50", 120000 → "1200". */
 export function tlInput(kurus: number | null | undefined): string {
   if (kurus === null || kurus === undefined) return '';
-  const whole = Math.trunc(kurus / 100);
-  const rest = Math.abs(kurus % 100);
-  return rest ? `${whole},${String(rest).padStart(2, '0')}` : String(whole);
+  const abs = Math.abs(kurus);
+  const rest = abs % 100;
+  return `${kurus < 0 ? '-' : ''}${Math.trunc(abs / 100)}${rest ? `,${String(rest).padStart(2, '0')}` : ''}`;
 }
 
 /** Banknot ve madeni para: 20000 → "200 TL", 50 → "50 kr". */

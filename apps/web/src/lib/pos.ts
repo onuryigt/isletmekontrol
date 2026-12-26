@@ -675,6 +675,7 @@ export interface TicketLine {
   /** Kalem indirimi ve ikram sonrası tutar (adisyon indirimi hariç). */
   netTotal?: number;
   addedByMembershipId?: string | null;
+  /** Kesintide verilen siparişte sipariş anı, yoksa kayıt anı. */
   orderedAt?: string | null;
   createdAt?: string;
   /** Kayda geçti: çıkarmak iptal ya da zayi ister. */
@@ -696,6 +697,7 @@ export interface TicketLine {
   netAfterDiscounts?: number;
   /** İade edilen adet. */
   refundedQuantity?: number;
+  /** İade edilebilir kalan ve üstüne eklenen servis payı (eski sunucuda yok: servis dönmez). */
   refundable?: { quantity: number; amount: number; service: number };
 }
 
@@ -715,6 +717,8 @@ export interface TicketPromotion {
   selected?: boolean;
   /** Uygulandıysa indirim alan adet. */
   quantity?: number;
+  /** Yalnız kesinti yüzünden uygulanmadı. */
+  offline?: boolean;
 }
 
 /** POS-4b: GET /pos/terminal/promotions öğesi ve ADD_ITEM yanıtındaki kampanya seçeneği. */
@@ -738,6 +742,7 @@ export interface ManualPromotion {
 
 /** POS-4: kalem ya da adisyon indirimi. PERCENT: on binde (1000 = %10); AMOUNT: kuruş. */
 export interface LineDiscount {
+  /** Yüzde indirimin en çok tutarı (kuruş). */
   maxAmount?: number | null;
   type: DiscountType;
   value: number;
@@ -848,14 +853,16 @@ export interface TicketPayment {
   // ---- POS-10b ----
   /** Ödeme terminal çevrimdışıyken alındı (sunucu işareti). */
   offline?: boolean;
+  /** Kasası sayıldı: silinemez, açık kasadan iade edilir (yalnız açık adisyonda gelir). */
+  returnable?: boolean;
   /** Kart "sonra eşle": UNMATCHED / MATCHED / NOT_FOUND. */
   matchStatus?: string | null;
   /** Cihazdaki kuyrukta, sunucuya henüz ulaşmadı (yalnız iyimser görünümde). */
   queued?: boolean;
 }
 
-/** POS-5 ödeme durumu. PENDING_DEVICE_VOID: silindi, cihazda iptal bekleniyor. */
-export type PaymentStatus = 'PENDING' | 'SUCCESS' | 'FAILED' | 'VOIDED' | 'PENDING_DEVICE_VOID';
+/** POS-5 ödeme durumu. PENDING_DEVICE_VOID: silindi, cihazda iptal bekleniyor. RETURNED: kasası sayıldıktan sonra açık adisyonda iade edildi. */
+export type PaymentStatus = 'PENDING' | 'SUCCESS' | 'FAILED' | 'VOIDED' | 'PENDING_DEVICE_VOID' | 'RETURNED';
 /** FULL: kalanın tamamı; AMOUNT: serbest tutar; ITEMS: kalem + adet; SPLIT: süren 1/n payı. */
 export type PayMode = 'FULL' | 'AMOUNT' | 'ITEMS' | 'SPLIT';
 
@@ -934,6 +941,8 @@ export interface Ticket {
   /** Otomatik promosyonların toplamı. */
   promoTotal?: number;
   promotions?: TicketPromotion[];
+  /** Kampanyaların son hesaplandığı an. */
+  promotionsAt?: string | null;
   // ---- POS-5 (eski sunucuda yok) ----
   /** Terminalde bekleyen (PENDING) ödemeler. */
   pendingTotal?: number;
@@ -942,6 +951,7 @@ export interface Ticket {
   tipTotal?: number;
   refundedTotal?: number;
   refundableTotal?: number;
+  refundableService?: number;
   split?: TicketSplit | null;
   reopenCount?: number;
   partyId?: string | null;
@@ -1045,7 +1055,7 @@ export type TicketCommand =
   // ---- POS-5 ----
   | { type: 'SET_SPLIT'; split: SplitInput | null }
   | { type: 'CLOSE' }
-  | ({ type: 'PAYMENT_VOID'; paymentId: string } & ReasonFields & Approval)
+  | ({ type: 'PAYMENT_VOID' | 'PAYMENT_RETURN'; paymentId: string } & ReasonFields & Approval)
   | ({ type: 'PAYMENT_EDIT'; paymentId: string; paymentMethodId: string } & ReasonFields & Approval)
   | ({ type: 'REOPEN' } & ReasonFields & Approval)
   | ({ type: 'REFUND'; lines?: { lineId: string; quantity?: number }[]; restock?: boolean } & ReasonFields & Approval);
@@ -1104,9 +1114,11 @@ export function cashSuggestions(due: number, max = 4): number[] {
   return [...out].sort((a, b) => a - b).slice(0, max);
 }
 
-/** Eksik nakit de seçilebilir. Ödeme penceresi kalan tutarı ayrıca gösterir. */
+/** Ödeme penceresindeki hızlı tutarlar: hepsi borcu karşılar (en çok altı). Eksik nakit elle yazılır. */
 export function cashButtons(due: number): number[] {
-  return [...new Set([...cashSuggestions(due), 10_000, 15_000, 20_000])];
+  if (due <= 0) return [];
+  const round = [50_000, 100_000].map((step) => Math.ceil(due / step) * step);
+  return [...new Set([...cashSuggestions(due), 10_000, 15_000, 20_000, ...round])].filter((v) => v >= due).sort((a, b) => a - b).slice(0, 6);
 }
 
 /** "%10" */
@@ -1135,7 +1147,7 @@ export interface OptionRecipes {
     optionId: string;
     name: string;
     priceDelta: number;
-    lines: { productId: string; productName: string; quantity: number; unitId: string; unit: string }[];
+    lines: { productId: string; productName: string; quantity: number; unitId: string; unit: string; wastePercent?: number }[];
     /** Malzemesi yazılı ürün reçetesi sayısı. */
     covered: number;
     /** Ürün reçeteleri arasında malzeme farkı var. */

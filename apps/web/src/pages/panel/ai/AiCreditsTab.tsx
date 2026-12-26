@@ -23,7 +23,7 @@ import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
-import { Meter, SectionCard, StatTile } from '../../../components/ui';
+import { filterRowSx, Meter, SectionCard, StatTile } from '../../../components/ui';
 import {
   type AiCreditKind,
   type AiFeature,
@@ -160,7 +160,7 @@ export function AiCreditsTab() {
         }
       >
         <ErrorAlert error={exportError} />
-        <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mb: 2 }} useFlexGap flexWrap="wrap">
+        <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mb: 2, ...filterRowSx }} useFlexGap flexWrap="wrap">
           <TextField select size="small" label={t('Dönem')} value={preset} onChange={(e) => set({ donem: e.target.value === 'bu-ay' ? null : e.target.value })} sx={{ minWidth: 150 }}>
             {PRESETS.map((p) => (
               <MenuItem key={p.key} value={p.key}>

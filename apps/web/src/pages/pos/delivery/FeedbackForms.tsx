@@ -6,7 +6,9 @@ import type { ExportTable } from '../../../components/table/exportTable';
 import { LANG_LABEL, LANGS } from '../../../lib/posCatalog';
 import type { QuestionKind } from './GuestFeedbackForm';
 import { useRead } from './shared';
-import { when, type Client } from './types';
+import { numberFormat, t as translate, tx } from '../../../i18n';
+import { fmtPct } from '../../../lib/format';
+import { panelWhen as when, type Client } from './types';
 
 type FormRow = { id: string; name: string; welcome?: string | null; active: boolean; questions: number; responses: number; lastResponseAt: string | null };
 type Names = Record<string, string>;
@@ -26,10 +28,10 @@ export type FormReport = {
   responses: number; questions: Result[]; rows: { id: string; createdAt: string; table: string | null; answers: Record<string, string> }[];
 };
 
-export const KIND_LABEL: Record<QuestionKind, string> = { STARS: 'Yıldız (1–5)', YES_NO: 'Evet / Hayır', CHOICE: 'Çoktan seçmeli (tek seçim)', TEXT: 'Kısa metin' };
+export const KIND_LABEL: Record<QuestionKind, string> = { STARS: tx('Yıldız (1–5)'), YES_NO: tx('Evet / Hayır'), CHOICE: tx('Çoktan seçmeli (tek seçim)'), TEXT: tx('Kısa metin') };
 let seq = 0;
 const key = () => 'k' + ++seq;
-const pct = (bp: number | null | undefined) => bp == null ? '—' : '%' + (bp / 100).toLocaleString('tr-TR');
+const pct = (bp: number | null | undefined) => bp == null ? '—' : fmtPct(bp / 100, 2);
 const cleanNames = (n: Names) => Object.fromEntries(Object.entries(n).filter(([, v]) => v.trim()).map(([k, v]) => [k, v.trim()]));
 
 type View = { mode: 'list' } | { mode: 'edit'; id?: string } | { mode: 'results'; id: string };
@@ -53,29 +55,29 @@ function FormList({ api, notice, open }: { api: Client; notice: string; open: (v
     catch (e) { setError(errorText(e)); }
     finally { setBusy(''); setArchiving(''); }
   }
-  if (!data) return error ? <p role="alert">{error} <button type="button" onClick={() => void refresh()}>Yeniden dene</button></p> : <Loading />;
+  if (!data) return error ? <p role="alert">{error} <button type="button" onClick={() => void refresh()}>{translate('Yeniden dene')}</button></p> : <Loading />;
   const active = data.forms.find(f => f.active);
   return <section className="stack" aria-labelledby="qr-forms-heading" data-tour="g-geri-bildirim-liste">
-    <div className="row spread"><div><h2 id="qr-forms-heading">Geri bildirim formları</h2>
-      <p className="hint">Misafir QR menüde aynı anda bu şubenin <strong>tek etkin formunu</strong> görür. Etkin form yoksa standart form (yıldız, ruh hali, tavsiye, yorum) gösterilir.</p></div>
-      <button type="button" data-tour="g-geri-bildirim-yeni" onClick={() => open({ mode: 'edit' })}>Yeni form</button></div>
-    <p className="card" role="note" data-tour="g-geri-bildirim-etkin">{active ? <>Misafire gösterilen form: <strong>{active.name}</strong></> : 'Şu an standart form gösteriliyor.'}</p>
+    <div className="row spread"><div><h2 id="qr-forms-heading">{translate('Geri bildirim formları')}</h2>
+      <p className="hint">{translate('Misafir QR menüde aynı anda bu şubenin tek etkin formunu görür. Etkin form yoksa standart form (yıldız, ruh hali, tavsiye, yorum) gösterilir.')}</p></div>
+      <button type="button" data-tour="g-geri-bildirim-yeni" onClick={() => open({ mode: 'edit' })}>{translate('Yeni form')}</button></div>
+    <p className="card" role="note" data-tour="g-geri-bildirim-etkin">{active ? <>{translate('Misafire gösterilen form')}: <strong>{active.name}</strong></> : translate('Şu an standart form gösteriliyor.')}</p>
     {error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}
-    {!data.forms.length && <div className="card stack"><p>Henüz form yok. Yeni form oluşturup sorularınızı sıralayın, sonra “Misafire aç” ile yayınlayın.</p></div>}
+    {!data.forms.length && <div className="card stack"><p>{translate('Henüz form yok. Yeni form oluşturup sorularınızı sıralayın, sonra “Misafire aç” ile yayınlayın.')}</p></div>}
     <div className="grid">{data.forms.map(f => <article key={f.id} className="card stack" aria-label={f.name}>
-      <div className="row spread"><h3>{f.name}</h3><span className="tag">{f.active ? 'Misafire açık' : 'Kapalı'}</span></div>
+      <div className="row spread"><h3>{f.name}</h3><span className="tag">{f.active ? translate('Misafire açık') : translate('Kapalı')}</span></div>
       {f.welcome && <p className="hint">{f.welcome}</p>}
-      <small>{f.questions} soru · {f.responses} yanıt{f.lastResponseAt ? ' · son yanıt ' + when(f.lastResponseAt, data.timezone ?? 'Europe/Istanbul') : ''}</small>
+      <small>{translate('{n} soru', { n: f.questions })} · {translate('{n} yanıt', { n: f.responses })}{f.lastResponseAt ? ' · ' + translate('son yanıt') + ' ' + when(f.lastResponseAt, data.timezone ?? 'Europe/Istanbul') : ''}</small>
       <div className="row">
-        <button type="button" onClick={() => open({ mode: 'edit', id: f.id })}>Düzenle</button>
-        <button type="button" onClick={() => open({ mode: 'results', id: f.id })}>Sonuçlar</button>
+        <button type="button" onClick={() => open({ mode: 'edit', id: f.id })}>{translate('Düzenle')}</button>
+        <button type="button" onClick={() => open({ mode: 'results', id: f.id })}>{translate('Sonuçlar')}</button>
         <button type="button" disabled={busy === f.id || (!f.active && !f.questions)} aria-pressed={f.active}
-          onClick={() => void act(f.id, '/active', { active: !f.active }, f.active ? 'Form kapatıldı; misafir standart formu görür.' : 'Form misafire açıldı.')}>
-          {f.active ? 'Misafire kapat' : 'Misafire aç'}</button>
+          onClick={() => void act(f.id, '/active', { active: !f.active }, f.active ? translate('Form kapatıldı; misafir standart formu görür.') : translate('Form misafire açıldı.'))}>
+          {f.active ? translate('Misafire kapat') : translate('Misafire aç')}</button>
         {archiving === f.id
-          ? <><button type="button" className="warn" disabled={busy === f.id} onClick={() => void act(f.id, '/archive', {}, 'Form arşivlendi. Yanıtları korunur.')}>Arşivlemeyi onayla</button>
-            <button type="button" onClick={() => setArchiving('')}>Vazgeç</button></>
-          : <button type="button" onClick={() => setArchiving(f.id)}>Arşivle</button>}
+          ? <><button type="button" className="warn" disabled={busy === f.id} onClick={() => void act(f.id, '/archive', {}, translate('Form arşivlendi. Yanıtları korunur.'))}>{translate('Arşivlemeyi onayla')}</button>
+            <button type="button" onClick={() => setArchiving('')}>{translate('Vazgeç')}</button></>
+          : <button type="button" onClick={() => setArchiving(f.id)}>{translate('Arşivle')}</button>}
       </div>
     </article>)}</div>
   </section>;
@@ -83,8 +85,8 @@ function FormList({ api, notice, open }: { api: Client; notice: string; open: (v
 
 function Translations({ label, value, onChange, multiline }: { label: string; value: Names; onChange: (v: Names) => void; multiline?: boolean }) {
   const filled = LANGS.filter(l => value[l]?.trim()).length;
-  return <details><summary>{label} çevirileri (isteğe bağlı){filled ? ` · ${filled} dil` : ''}</summary>
-    <div className="stack">{LANGS.map(l => <label key={l}>{LANG_LABEL[l]} — {label}
+  return <details><summary>{translate('{ad} çevirileri (isteğe bağlı)', { ad: label })}{filled ? ' · ' + translate('{n} dil', { n: filled }) : ''}</summary>
+    <div className="stack">{LANGS.map(l => <label key={l}>{translate(LANG_LABEL[l])} — {label}
       {multiline ? <textarea value={value[l] ?? ''} maxLength={500} onChange={e => onChange({ ...value, [l]: e.target.value })} />
         : <input value={value[l] ?? ''} maxLength={200} onChange={e => onChange({ ...value, [l]: e.target.value })} />}</label>)}</div>
   </details>;
@@ -101,6 +103,7 @@ export function FormEditor({ api, id, done }: { api: Client; id?: string; done: 
   const [name, setName] = useState('');
   const [welcome, setWelcome] = useState('');
   const [names, setNames] = useState<{ name: Names; welcome: Names }>({ name: {}, welcome: {} });
+  // i18n-ignore-next-line: formun varsayılan dili Türkçedir; misafire giden veridir.
   const [questions, setQuestions] = useState<DraftQuestion[]>(() => id ? [] : [{ ...blank('STARS'), label: 'Genel olarak memnun kaldınız mı?', required: true }]);
   const [archived, setArchived] = useState<Detail['archived']>([]);
   const [error, setError] = useState('');
@@ -117,17 +120,17 @@ export function FormEditor({ api, id, done }: { api: Client; id?: string; done: 
     }).catch(e => { if (live) setLoadError(errorText(e)); });
     return () => { live = false; };
   }, [api, id]);
-  if (loadError) return <p role="alert">{loadError} <button type="button" onClick={() => done()}>Listeye dön</button></p>;
+  if (loadError) return <p role="alert">{loadError} <button type="button" onClick={() => done()}>{translate('Listeye dön')}</button></p>;
   if (!loaded) return <Loading />;
   const change = (k: string, patch: Partial<DraftQuestion>) => setQuestions(qs => qs.map(q => q.key === k ? { ...q, ...patch } : q));
   const move = (i: number, d: -1 | 1) => setQuestions(qs => { const next = [...qs]; [next[i], next[i + d]] = [next[i + d], next[i]]; return next; });
   function problem() {
-    if (!name.trim()) return 'Form adını yazın.';
-    if (!questions.length) return 'En az bir soru ekleyin.';
+    if (!name.trim()) return translate('Form adını yazın.');
+    if (!questions.length) return translate('En az bir soru ekleyin.');
     const empty = questions.findIndex(q => !q.label.trim());
-    if (empty >= 0) return `${empty + 1}. sorunun metnini yazın.`;
+    if (empty >= 0) return translate('{n}. sorunun metnini yazın.', { n: empty + 1 });
     const choice = questions.findIndex(q => q.kind === 'CHOICE' && q.options.filter(o => o.label.trim()).length < 2);
-    if (choice >= 0) return `${choice + 1}. soruya en az iki seçenek yazın.`;
+    if (choice >= 0) return translate('{n}. soruya en az iki seçenek yazın.', { n: choice + 1 });
     return '';
   }
   async function save() {
@@ -141,70 +144,70 @@ export function FormEditor({ api, id, done }: { api: Client; id?: string; done: 
         ...(q.kind === 'CHOICE' ? { options: q.options.filter(o => o.label.trim()).map(o => ({ ...(o.id ? { id: o.id } : {}), label: o.label.trim(), i18n: cleanNames(o.i18n) })) } : {}),
       })),
     };
-    try { await api.post('/feedback-forms' + (id ? '/' + id : ''), body); done(id ? 'Form kaydedildi.' : 'Form oluşturuldu. Yayınlamak için “Misafire aç”a basın.'); }
+    try { await api.post('/feedback-forms' + (id ? '/' + id : ''), body); done(id ? translate('Form kaydedildi.') : translate('Form oluşturuldu. Yayınlamak için “Misafire aç”a basın.')); }
     catch (e) { setError(errorText(e)); }
     finally { setBusy(false); }
   }
   return <section className="stack" aria-labelledby="qr-form-editor">
-    <div className="row spread"><h2 id="qr-form-editor">{id ? 'Formu düzenle' : 'Yeni geri bildirim formu'}</h2><button type="button" onClick={() => done()}>Vazgeç</button></div>
+    <div className="row spread"><h2 id="qr-form-editor">{id ? translate('Formu düzenle') : translate('Yeni geri bildirim formu')}</h2><button type="button" onClick={() => done()}>{translate('Vazgeç')}</button></div>
     <div className="card stack">
-      <label>Form adı<input value={name} maxLength={80} onChange={e => setName(e.target.value)} required /></label>
-      <label>Karşılama metni<textarea value={welcome} maxLength={500} onChange={e => setWelcome(e.target.value)} placeholder="Ör. Birkaç saniyenizi ayırırsanız sevinir." /></label>
-      <Translations label="Form adı" value={names.name} onChange={v => setNames({ ...names, name: v })} />
-      <Translations label="Karşılama metni" value={names.welcome} onChange={v => setNames({ ...names, welcome: v })} multiline />
+      <label>{translate('Form adı')}<input value={name} maxLength={80} onChange={e => setName(e.target.value)} required /></label>
+      <label>{translate('Karşılama metni')}<textarea value={welcome} maxLength={500} onChange={e => setWelcome(e.target.value)} placeholder={translate('Ör. Birkaç saniyenizi ayırırsanız sevinir.')} /></label>
+      <Translations label={translate('Form adı')} value={names.name} onChange={v => setNames({ ...names, name: v })} />
+      <Translations label={translate('Karşılama metni')} value={names.welcome} onChange={v => setNames({ ...names, welcome: v })} multiline />
     </div>
-    <h3>Sorular</h3>
-    {!questions.length && <p>Henüz soru yok. Aşağıdan bir soru türü ekleyin.</p>}
-    <ol className="stack">{questions.map((q, i) => <li key={q.key} className="card stack" aria-label={`${i + 1}. soru`}>
-      <div className="row spread"><strong>{i + 1}. soru · {KIND_LABEL[q.kind]}</strong>
+    <h3>{translate('Sorular')}</h3>
+    {!questions.length && <p>{translate('Henüz soru yok. Aşağıdan bir soru türü ekleyin.')}</p>}
+    <ol className="stack">{questions.map((q, i) => <li key={q.key} className="card stack" aria-label={translate('{n}. soru', { n: i + 1 })}>
+      <div className="row spread"><strong>{translate('{n}. soru', { n: i + 1 })} · {translate(KIND_LABEL[q.kind])}</strong>
         <div className="row">
-          <button type="button" aria-label={`${i + 1}. soruyu yukarı taşı`} disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
-          <button type="button" aria-label={`${i + 1}. soruyu aşağı taşı`} disabled={i === questions.length - 1} onClick={() => move(i, 1)}>↓</button>
-          <button type="button" onClick={() => setQuestions(qs => qs.filter(x => x.key !== q.key))}>{q.answers ? 'Arşive al' : 'Soruyu kaldır'}</button>
+          <button type="button" aria-label={translate('{n}. soruyu yukarı taşı', { n: i + 1 })} disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
+          <button type="button" aria-label={translate('{n}. soruyu aşağı taşı', { n: i + 1 })} disabled={i === questions.length - 1} onClick={() => move(i, 1)}>↓</button>
+          <button type="button" onClick={() => setQuestions(qs => qs.filter(x => x.key !== q.key))}>{q.answers ? translate('Arşive al') : translate('Soruyu kaldır')}</button>
         </div></div>
-      <label>Soru türü<select value={q.kind} disabled={q.answers > 0} onChange={e => {
+      <label>{translate('Soru türü')}<select value={q.kind} disabled={q.answers > 0} onChange={e => {
         const kind = e.target.value as QuestionKind;
         change(q.key, { kind, options: kind === 'CHOICE' && q.options.length < 2 ? blank('CHOICE').options : q.options });
-      }}>{(Object.keys(KIND_LABEL) as QuestionKind[]).map(k => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}</select></label>
-      {q.answers > 0 && <small className="hint">{q.answers} yanıtı var; türü değişmez. Kaldırırsanız soru arşive alınır, yanıtları raporda kalır.</small>}
-      <label>Soru metni<input value={q.label} maxLength={200} onChange={e => change(q.key, { label: e.target.value })} /></label>
-      <label className="row"><input type="checkbox" checked={q.required} onChange={e => change(q.key, { required: e.target.checked })} /> Zorunlu</label>
-      <Translations label="Soru metni" value={q.i18n} onChange={v => change(q.key, { i18n: v })} />
-      {q.kind === 'CHOICE' && <fieldset className="stack"><legend>Seçenekler</legend>
+      }}>{(Object.keys(KIND_LABEL) as QuestionKind[]).map(k => <option key={k} value={k}>{translate(KIND_LABEL[k])}</option>)}</select></label>
+      {q.answers > 0 && <small className="hint">{translate('{n} yanıtı var; türü değişmez. Kaldırırsanız soru arşive alınır, yanıtları raporda kalır.', { n: q.answers })}</small>}
+      <label>{translate('Soru metni')}<input value={q.label} maxLength={200} onChange={e => change(q.key, { label: e.target.value })} /></label>
+      <label className="row"><input type="checkbox" checked={q.required} onChange={e => change(q.key, { required: e.target.checked })} /> {translate('Zorunlu')}</label>
+      <Translations label={translate('Soru metni')} value={q.i18n} onChange={v => change(q.key, { i18n: v })} />
+      {q.kind === 'CHOICE' && <fieldset className="stack"><legend>{translate('Seçenekler')}</legend>
         {q.options.map((o, j) => <div key={o.key} className="row">
-          <input aria-label={`${i + 1}. soru ${j + 1}. seçenek`} value={o.label} maxLength={80} onChange={e => change(q.key, { options: q.options.map(x => x.key === o.key ? { ...x, label: e.target.value } : x) })} />
-          <button type="button" aria-label={`${j + 1}. seçeneği kaldır`} disabled={q.options.length <= 2} onClick={() => change(q.key, { options: q.options.filter(x => x.key !== o.key) })}>Kaldır</button>
-          {o.answers > 0 && <small>{o.answers} yanıt</small>}
+          <input aria-label={translate('{n}. soru {m}. seçenek', { n: i + 1, m: j + 1 })} value={o.label} maxLength={80} onChange={e => change(q.key, { options: q.options.map(x => x.key === o.key ? { ...x, label: e.target.value } : x) })} />
+          <button type="button" aria-label={translate('{n}. seçeneği kaldır', { n: j + 1 })} disabled={q.options.length <= 2} onClick={() => change(q.key, { options: q.options.filter(x => x.key !== o.key) })}>{translate('Kaldır')}</button>
+          {o.answers > 0 && <small>{translate('{n} yanıt', { n: o.answers })}</small>}
         </div>)}
-        <button type="button" disabled={q.options.length >= 12} onClick={() => change(q.key, { options: [...q.options, { key: key(), label: '', i18n: {}, answers: 0 }] })}>Seçenek ekle</button>
+        <button type="button" disabled={q.options.length >= 12} onClick={() => change(q.key, { options: [...q.options, { key: key(), label: '', i18n: {}, answers: 0 }] })}>{translate('Seçenek ekle')}</button>
       </fieldset>}
     </li>)}</ol>
-    <div className="row" role="group" aria-label="Soru ekle">{(Object.keys(KIND_LABEL) as QuestionKind[]).map(k =>
-      <button type="button" key={k} disabled={questions.length >= 30} onClick={() => setQuestions(qs => [...qs, blank(k)])}>+ {KIND_LABEL[k]}</button>)}</div>
-    {!!archived.length && <details><summary>Arşivdeki sorular ({archived.length})</summary>
-      <ul>{archived.map(a => <li key={a.id}>{a.label} · {a.answers} yanıt</li>)}</ul></details>}
+    <div className="row" role="group" aria-label={translate('Soru ekle')}>{(Object.keys(KIND_LABEL) as QuestionKind[]).map(k =>
+      <button type="button" key={k} disabled={questions.length >= 30} onClick={() => setQuestions(qs => [...qs, blank(k)])}>+ {translate(KIND_LABEL[k])}</button>)}</div>
+    {!!archived.length && <details><summary>{translate('Arşivdeki sorular')} ({archived.length})</summary>
+      <ul>{archived.map(a => <li key={a.id}>{a.label} · {translate('{n} yanıt', { n: a.answers })}</li>)}</ul></details>}
     {error && <p role="alert">{error}</p>}
-    <div className="row"><button type="button" className="go" disabled={busy} onClick={() => void save()}>{busy ? 'Kaydediliyor…' : 'Kaydet'}</button></div>
+    <div className="row"><button type="button" className="go" disabled={busy} onClick={() => void save()}>{busy ? translate('Kaydediliyor…') : translate('Kaydet')}</button></div>
   </section>;
 }
 
 function resultText(q: Result) {
-  if (q.kind === 'STARS') return q.average == null ? '—' : `Ortalama ${q.average.toLocaleString('tr-TR')} / 5 · ` + (q.distribution ?? []).map(d => `${d.star}★ ${d.count}`).join(' · ');
-  if (q.kind === 'YES_NO') return `Evet ${q.yes ?? 0} · Hayır ${q.no ?? 0} · Evet oranı ${pct(q.yesBp)}`;
+  if (q.kind === 'STARS') return q.average == null ? '—' : translate('Ortalama {n}', { n: numberFormat().format(q.average) }) + ' / 5 · ' + (q.distribution ?? []).map(d => `${d.star}★ ${d.count}`).join(' · ');
+  if (q.kind === 'YES_NO') return `${translate('Evet')} ${q.yes ?? 0} · ${translate('Hayır')} ${q.no ?? 0} · ${translate('Evet oranı')} ${pct(q.yesBp)}`;
   if (q.kind === 'CHOICE') return (q.options ?? []).map(o => `${o.label}: ${o.count} (${pct(o.shareBp)})`).join(' · ');
-  return `${q.count} metin yanıtı`;
+  return translate('{n} metin yanıtı', { n: q.count });
 }
 export function summaryTable(r: FormReport): ExportTable {
   return {
-    title: `${r.form.name} soru sonuçları ${r.range.from} ${r.range.to}`, subtitle: `${r.range.from} – ${r.range.to} · ${r.responses} yanıt`,
-    headers: ['Sıra', 'Soru', 'Tür', 'Durum', 'Yanıt sayısı', 'Sonuç'],
-    rows: r.questions.map((q, i) => [i + 1, q.label, KIND_LABEL[q.kind], q.archived ? 'Arşivde' : 'Etkin', q.count, resultText(q)]),
+    title: `${r.form.name} ${translate('soru sonuçları')} ${r.range.from} ${r.range.to}`, subtitle: `${r.range.from} – ${r.range.to} · ${translate('{n} yanıt', { n: r.responses })}`,
+    headers: [translate('Sıra'), translate('Soru'), translate('Tür'), translate('Durum'), translate('Yanıt sayısı'), translate('Sonuç')],
+    rows: r.questions.map((q, i) => [i + 1, q.label, translate(KIND_LABEL[q.kind]), q.archived ? translate('Arşivde') : translate('Etkin'), q.count, resultText(q)]),
   };
 }
 export function answersTable(r: FormReport): ExportTable {
   return {
-    title: `${r.form.name} yanıtlar ${r.range.from} ${r.range.to}`, subtitle: `${r.range.from} – ${r.range.to}`,
-    headers: ['Tarih', 'Masa', ...r.questions.map(q => q.label)],
+    title: `${r.form.name} ${translate('yanıtlar')} ${r.range.from} ${r.range.to}`, subtitle: `${r.range.from} – ${r.range.to}`,
+    headers: [translate('Tarih'), translate('Masa'), ...r.questions.map(q => q.label)],
     rows: r.rows.map(row => [when(row.createdAt, r.timezone), row.table ?? '', ...r.questions.map(q => row.answers[q.id] ?? '')]),
   };
 }
@@ -213,38 +216,42 @@ export function FormResults({ api, id, back }: { api: Client; id: string; back: 
   const [period, setPeriod] = useState<{ from: string; to: string }>();
   const invalid = !!period && (!period.from || !period.to || period.from > period.to);
   const { data: r, error, refresh } = useRead<FormReport>(api, '/feedback-forms/' + id + '/report' + (period && !invalid ? '?from=' + period.from + '&to=' + period.to : ''));
-  if (!r) return error ? <p role="alert">{error} <button type="button" onClick={() => void refresh()}>Yeniden dene</button> <button type="button" onClick={back}>Listeye dön</button></p> : <Loading />;
-  const range = period ?? r.range;
+  // Dönem değişirken tarih alanları yerinde kalır; sonuçlar yeni yanıtla gelir.
+  const [name, setName] = useState('');
+  if (r && r.form.name !== name) setName(r.form.name);
+  const range = period ?? r?.range;
+  if (!range) return error ? <p role="alert">{error} <button type="button" onClick={() => void refresh()}>{translate('Yeniden dene')}</button> <button type="button" onClick={back}>{translate('Listeye dön')}</button></p> : <Loading />;
   return <section className="stack" aria-labelledby="qr-form-results">
-    <div className="row spread"><h2 id="qr-form-results">{r.form.name} · sonuçlar</h2><button type="button" onClick={back}>Listeye dön</button></div>
-    <section className="row" aria-label="Form sonuçları tarih aralığı">
-      <label>Başlangıç <input type="date" value={range.from} max={range.to} onChange={e => setPeriod({ from: e.target.value, to: range.to })} /></label>
-      <label>Bitiş <input type="date" value={range.to} min={range.from} onChange={e => setPeriod({ from: range.from, to: e.target.value })} /></label>
-      <ExportMenu table={() => summaryTable(r)} formats={['xlsx', 'csv', 'print']} disabled={!r.questions.length} label="Özeti dışa aktar" />
-      <ExportMenu table={() => answersTable(r)} formats={['xlsx', 'csv']} disabled={!r.rows.length} label="Yanıtları dışa aktar" />
+    <div className="row spread"><h2 id="qr-form-results">{name} · {translate('sonuçlar')}</h2><button type="button" onClick={back}>{translate('Listeye dön')}</button></div>
+    <section className="row" aria-label={translate('Form sonuçları tarih aralığı')}>
+      <label>{translate('Başlangıç')} <input type="date" value={range.from} max={range.to} onChange={e => setPeriod({ from: e.target.value, to: range.to })} /></label>
+      <label>{translate('Bitiş')} <input type="date" value={range.to} min={range.from} onChange={e => setPeriod({ from: range.from, to: e.target.value })} /></label>
+      {r && !invalid && <><ExportMenu table={() => summaryTable(r)} formats={['xlsx', 'csv', 'print']} disabled={!r.questions.length} label={translate('Özeti dışa aktar')} />
+      <ExportMenu table={() => answersTable(r)} formats={['xlsx', 'csv']} disabled={!r.rows.length} label={translate('Yanıtları dışa aktar')} /></>}
     </section>
-    {invalid && <p role="alert">Başlangıç bitişten sonra olamaz.</p>}
-    {error && <p role="alert">{error}</p>}
-    <p role="status">{r.range.from} – {r.range.to} · {r.responses} yanıt{r.rows.length < r.responses ? ` (dışa aktarmada ilk ${r.rows.length})` : ''}</p>
-    {!r.responses && <p>Bu aralıkta yanıt yok.</p>}
+    {invalid && <p role="alert">{translate('Başlangıç bitişten sonra olamaz.')}</p>}
+    {error && <p role="alert">{error} {!r && <button type="button" onClick={() => void refresh()}>{translate('Yeniden dene')}</button>}</p>}
+    {!r && !error && !invalid && <p role="status">{translate('Seçilen tarih aralığı yükleniyor…')}</p>}
+    {r && !invalid && <><p role="status">{r.range.from} – {r.range.to} · {translate('{n} yanıt', { n: r.responses })}{r.rows.length < r.responses ? ' ' + translate('(dışa aktarmada ilk {n})', { n: r.rows.length }) : ''}</p>
+    {!r.responses && <p>{translate('Bu aralıkta yanıt yok.')}</p>}
     <div className="grid">{r.questions.map(q => <article key={q.id} className="card stack" aria-label={q.label}>
-      <div className="row spread"><h3>{q.label}</h3>{q.archived && <span className="tag">Arşivde</span>}</div>
-      <small>{KIND_LABEL[q.kind]} · {q.count} yanıt</small>
+      <div className="row spread"><h3>{q.label}</h3>{q.archived && <span className="tag">{translate('Arşivde')}</span>}</div>
+      <small>{translate(KIND_LABEL[q.kind])} · {translate('{n} yanıt', { n: q.count })}</small>
       {q.kind === 'STARS' && <>
-        <p className="amount">{q.average == null ? '—' : q.average.toLocaleString('tr-TR') + ' / 5'}</p>
+        <p className="amount">{q.average == null ? '—' : numberFormat().format(q.average) + ' / 5'}</p>
         {q.distribution?.slice().reverse().map(d => <div key={d.star} className="row"><span>{d.star} ★</span>
-          <progress value={d.count} max={Math.max(q.count, 1)} aria-label={`${d.star} yıldız: ${d.count}`} /><span>{d.count} · {pct(d.shareBp)}</span></div>)}
+          <progress value={d.count} max={Math.max(q.count, 1)} aria-label={translate('{n} yıldız: {sayi}', { n: d.star, sayi: d.count })} /><span>{d.count} · {pct(d.shareBp)}</span></div>)}
       </>}
       {q.kind === 'YES_NO' && <>
-        <p className="amount">{pct(q.yesBp)}</p><small>Evet oranı</small>
-        <p>Evet {q.yes ?? 0} · Hayır {q.no ?? 0}</p>
+        <p className="amount">{pct(q.yesBp)}</p><small>{translate('Evet oranı')}</small>
+        <p>{translate('Evet')} {q.yes ?? 0} · {translate('Hayır')} {q.no ?? 0}</p>
       </>}
-      {q.kind === 'CHOICE' && q.options?.map(o => <div key={o.id} className="row"><span>{o.label}{o.archived ? ' (kaldırıldı)' : ''}</span>
+      {q.kind === 'CHOICE' && q.options?.map(o => <div key={o.id} className="row"><span>{o.label}{o.archived ? ' ' + translate('(kaldırıldı)') : ''}</span>
         <progress value={o.count} max={Math.max(q.count, 1)} aria-label={`${o.label}: ${o.count}`} /><span>{o.count} · {pct(o.shareBp)}</span></div>)}
       {q.kind === 'TEXT' && <>
-        <p className="amount">{q.count}</p><small>metin yanıtı</small>
+        <p className="amount">{q.count}</p><small>{translate('metin yanıtı')}</small>
         {!!q.latest?.length && <ul>{q.latest.map((t, i) => <li key={i}><small>{when(t.createdAt, r.timezone)}</small> {t.text}</li>)}</ul>}
       </>}
-    </article>)}</div>
+    </article>)}</div></>}
   </section>;
 }

@@ -12,7 +12,7 @@ import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { RateLimit } from '../common/rate-limit';
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { branchBlocks } from './branch-policy';
-import { franchiseRulesBatch, lockFranchise } from './franchise.controller';
+import { franchiseRulesBatch, lockFranchise } from './franchise-rules';
 import { authorizeFranchise, type FranchisePayer } from './franchise-policy';
 import { getModule, MODULE_KEYS, MODULES, type ModuleKey } from './modules';
 

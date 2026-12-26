@@ -3,8 +3,12 @@ import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsUUID, Max, Min, ValidateNested } from 'class-validator';
 import type { Access } from '../access/access';
 import type { Tx } from '../db/prisma.service';
+import { t } from '../i18n/dictionary';
+import { requestLanguage } from '../i18n/language';
+import { unfinishedDays } from '../pos/drawer/days';
 import { branchPolicy, expandBlocked } from './branch-policy';
 import { loadModuleState } from './module-state';
+import { mandatoryModules } from './franchise-rules';
 import { MODULE_KEYS, type ModuleKey } from './modules';
 
 class BatchChange {
@@ -37,14 +41,15 @@ type Item = {
 async function openOperations(tx: Tx, accountId: string, ids: string[]) {
   if (!ids.length) return new Set<string>();
   const where = { accountId, branchId: { in: ids } };
-  const [tickets, deliveries, drawers] = await Promise.all([
+  const [tickets, deliveries, drawers, days] = await Promise.all([
     tx.posTicket.groupBy({ by: ['branchId'], where: { ...where, status: 'OPEN' } }),
     tx.posDelivery.groupBy({
       by: ['branchId'], where: { ...where, status: { notIn: ['DELIVERED', 'FAILED', 'CANCELLED', 'REJECTED'] } },
     }),
     tx.posDrawerSession.groupBy({ by: ['branchId'], where: { ...where, closedAt: null } }),
+    unfinishedDays(tx, accountId, ids),
   ]);
-  return new Set([...tickets, ...deliveries, ...drawers].map(row => row.branchId));
+  return new Set([...tickets, ...deliveries, ...drawers, ...days].map(row => row.branchId));
 }
 
 export async function branchBatch(tx: Tx, access: Access, dto: PreviewBranchBatch | ApplyBranchBatch) {
@@ -82,11 +87,15 @@ export async function branchBatch(tx: Tx, access: Access, dto: PreviewBranchBatc
       enabled: !before.includes(key), nextEnabled: !after.includes(key),
       affected: MODULE_KEYS.filter(k => before.includes(k) !== after.includes(k)), issue: null,
     };
-    return { item, next, closesPos: !before.includes('POS') && after.includes('POS') };
+    const closing = expandBlocked(next).filter(k => !expandBlocked(previous).includes(k));
+    return { item, next, closing, closesPos: !before.includes('POS') && after.includes('POS') };
   });
   const pending = await openOperations(tx, accountId, plans.filter(p => p.closesPos).map(p => p.item.branchId));
-  for (const { item } of plans) {
-    if (pending.has(item.branchId)) item.issue = 'Açık adisyon, paket siparişi veya kasa oturumu var.';
+  const mandatory = blocked ? await mandatoryModules(tx, accountId, ids) : new Map<string, ModuleKey[]>();
+  const lang = await requestLanguage();
+  for (const { item, closing } of plans) {
+    if (closing.some(k => mandatory.get(item.branchId)?.includes(k))) item.issue = t(lang, 'Merkez bu modülü şubede zorunlu tutuyor.');
+    if (pending.has(item.branchId)) item.issue = t(lang, 'Açık adisyon, paket siparişi veya kasa oturumu var.');
   }
   if (revisions) {
     if (pending.size) throw new ConflictException('Önce seçili şubelerde açık adisyon, paket siparişi ve kasa oturumlarını tamamlayın.');

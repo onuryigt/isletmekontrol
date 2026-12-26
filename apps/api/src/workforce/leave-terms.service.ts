@@ -20,7 +20,9 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { changed } from '../audit/changes';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { lockRow } from '../db/row-lock';
 import { formatDayRange, LEAVE_TYPE_LABEL, leaveTypeLabel } from '../notifications/format';
 import { NotificationsService } from '../notifications/notifications.service';
 import { dayIn, daysInclusive, parseDay } from './dates';
@@ -129,6 +131,7 @@ export class LeaveTermsService {
         policy: cfg.policy,
         defaults: DEFAULT_LEAVE_POLICY,
         policyCustomized: cfg.customized.policy,
+        rejectReasonRequired: cfg.rejectReasonRequired,
         legalNote: LEGAL_NOTE,
         canEdit: access.scopeOf('LEAVE_MANAGE') === 'ACCOUNT',
       };
@@ -140,9 +143,11 @@ export class LeaveTermsService {
       throw new ForbiddenException('İzin türü ve izin hakkı ayarları bütün hesap için geçerlidir; yalnızca hesap kapsamında izin yönetme yetkisi olan değiştirebilir.');
     }
     await this.db.run(access, async (tx) => {
+      const [old] = await tx.$queryRaw<{ rejectReasonRequired: boolean }[]>`
+        SELECT reject_reason_required AS "rejectReasonRequired" FROM leave_policies WHERE account_id = ${access.accountId}::uuid FOR NO KEY UPDATE`;
       if (dto.reset) {
         await tx.leaveTypeSetting.deleteMany({});
-        await tx.leavePolicy.deleteMany({});
+        await tx.leavePolicy.updateMany({ data: { ...DEFAULT_LEAVE_POLICY, updatedById: access.userId } });
       }
       for (const t of dto.types ?? []) {
         await tx.leaveTypeSetting.upsert({
@@ -168,11 +173,21 @@ export class LeaveTermsService {
         };
         await tx.leavePolicy.upsert({ where: { accountId: access.accountId }, create: { accountId: access.accountId, ...data }, update: data });
       }
+      if (dto.rejectReasonRequired !== undefined) {
+        const data = { rejectReasonRequired: dto.rejectReasonRequired, updatedById: access.userId };
+        await tx.leavePolicy.upsert({ where: { accountId: access.accountId }, create: { accountId: access.accountId, ...DEFAULT_LEAVE_POLICY, ...data }, update: data });
+      }
       await audit(tx, access, {
         action: 'leave.settings_updated',
         entityType: 'LeavePolicy',
         entityId: access.accountId,
-        meta: { reset: !!dto.reset, types: (dto.types ?? []).map((t) => t.type), policy: !!dto.policy },
+        meta: {
+          reset: !!dto.reset,
+          types: (dto.types ?? []).map((t) => t.type),
+          policy: !!dto.policy,
+          ...(dto.rejectReasonRequired !== undefined ? { rejectReasonRequired: dto.rejectReasonRequired } : {}),
+          ...changed({ rejectReasonRequired: old?.rejectReasonRequired ?? false }, { rejectReasonRequired: dto.rejectReasonRequired }),
+        },
       });
     });
     return this.settings(access);
@@ -238,6 +253,8 @@ export class LeaveTermsService {
       const { m, branches } = await this.person(tx, access, dto.membershipId, ['LEAVE_MANAGE']);
       if (m.id === access.membershipId && !access.isOwner) throw new ForbiddenException('Kendinize izin atayamazsınız; talep olarak açın.');
       if (m.status !== 'ACTIVE') throw new ConflictException('Ayrılmış ya da erişimi kapalı kişiye izin atanamaz.');
+      // İzin yazılırken o günlere vardiya eklenmesin.
+      await lockRow(tx, 'memberships', m.id);
       const overlap = await findLeaveOverlap(tx, m.id, start, end, hours);
       if (overlap) {
         throw new ConflictException(
@@ -267,6 +284,7 @@ export class LeaveTermsService {
           }
         }
         removed = (await tx.shift.deleteMany({ where: { id: { in: shifts.map((s) => s.id) } } })).count;
+        this.notifications.signal('SHIFTS', [m.id]);
       }
       const leave = await tx.leaveRequest.create({
         data: {
@@ -318,6 +336,12 @@ export class LeaveTermsService {
     });
   }
 
+  /** Kişinin izin kilidini alır (onay, ret ve geri çekmeyle aynı); durum kilitten sonra okunur. */
+  private async lockedLeave(tx: Tx, leave: { id: string; membershipId: string }) {
+    await lockRow(tx, 'memberships', leave.membershipId);
+    return tx.leaveRequest.findUniqueOrThrow({ where: { id: leave.id }, select: { status: true, workDays: true } });
+  }
+
   /** Onaylı izni iptal eder: silinmez, iptal işaretlenir, kişiye bildirilir. */
   async revoke(access: Access, id: string, dto: RevokeLeaveDto) {
     return this.db.run(access, async (tx) => {
@@ -325,7 +349,7 @@ export class LeaveTermsService {
       if (!leave) throw new NotFoundException('İzin bulunamadı.');
       await this.person(tx, access, leave.membershipId, ['LEAVE_MANAGE']);
       if (leave.membershipId === access.membershipId && !access.isOwner) throw new ForbiddenException('Kendi izninizi iptal edemezsiniz.');
-      if (leave.status !== 'APPROVED') throw new ConflictException('Yalnızca onaylı izin iptal edilir; bekleyen talebi reddedin.');
+      if ((await this.lockedLeave(tx, leave)).status !== 'APPROVED') throw new ConflictException('Yalnızca onaylı izin iptal edilir; bekleyen talebi reddedin.');
       const updated = await tx.leaveRequest.update({
         where: { id },
         data: { status: 'CANCELLED', cancelledById: access.userId, cancelledAt: new Date(), cancelNote: dto.note },
@@ -356,15 +380,17 @@ export class LeaveTermsService {
       const leave = await tx.leaveRequest.findUnique({ where: { id }, include: LEAVE_INCLUDE });
       if (!leave) throw new NotFoundException('İzin bulunamadı.');
       await this.person(tx, access, leave.membershipId, ['LEAVE_MANAGE']);
-      if (leave.status !== 'APPROVED' && leave.status !== 'PENDING') throw new ConflictException('Sonuçlanmış (reddedilen ya da iptal edilen) iznin süresi değiştirilemez.');
+      const now = await this.lockedLeave(tx, leave);
+      if (now.status !== 'APPROVED' && now.status !== 'PENDING') throw new ConflictException('Sonuçlanmış (reddedilen ya da iptal edilen) iznin süresi değiştirilemez.');
       const max = daysInclusive(leave.startDate, leave.endDate);
       if (dto.workDays > max) throw new BadRequestException(tmsg('İş günü takvim gününden ({gun}) fazla olamaz.', { gun: max }));
       const updated = await tx.leaveRequest.update({ where: { id }, data: { workDays: dto.workDays }, include: LEAVE_INCLUDE });
+      this.notifications.signal('LEAVES', [leave.membershipId]);
       await audit(tx, access, {
         action: 'leave.work_days_changed',
         entityType: 'LeaveRequest',
         entityId: id,
-        meta: { person: leave.membership.user.fullName, from: leave.workDays, to: dto.workDays, note: dto.note },
+        meta: { person: leave.membership.user.fullName, from: now.workDays, to: dto.workDays, note: dto.note },
       });
       return leaveView(updated, (await loadLeaveConfig(tx)).types);
     });
@@ -506,6 +532,7 @@ export class LeaveTermsService {
       const row = await tx.leaveBalanceAdjustment.create({
         data: { accountId: access.accountId, membershipId: m.id, effectiveOn: parseDay(dto.effectiveOn)!, days, kind: dto.kind, note: dto.note, createdById: access.userId },
       });
+      this.notifications.signal('LEAVES', [m.id]);
       await audit(tx, access, {
         action: 'leave.balance_adjusted',
         entityType: 'LeaveBalanceAdjustment',
@@ -523,6 +550,7 @@ export class LeaveTermsService {
       const { m } = await this.person(tx, access, row.membershipId, ['LEAVE_MANAGE']);
       if (m.id === access.membershipId && !access.isOwner) throw new ForbiddenException('Kendi bakiyenizi düzeltemezsiniz.');
       await tx.leaveBalanceAdjustment.delete({ where: { id } });
+      this.notifications.signal('LEAVES', [m.id]);
       await audit(tx, access, {
         action: 'leave.balance_adjustment_removed',
         entityType: 'LeaveBalanceAdjustment',
@@ -707,6 +735,7 @@ export class LeaveTermsService {
       if (!row) throw new NotFoundException('İşaret bulunamadı.');
       const { m } = await this.person(tx, access, row.membershipId, ['LEAVE_MANAGE', 'SHIFT_MANAGE']);
       await tx.weeklyOffDay.delete({ where: { id } });
+      this.notifications.signal('LEAVES', [m.id]);
       await audit(tx, access, { action: 'weekly_off.removed', entityType: 'WeeklyOffDay', entityId: id, meta: { person: m.user.fullName, day: isoDay(row.day) } });
       return { deleted: true };
     });

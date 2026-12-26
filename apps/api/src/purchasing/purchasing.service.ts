@@ -27,14 +27,14 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { seesCost } from '../stock/cost-access';
 import { convertQuantity, convertUnitPrice, Dec, dec } from '../stock/stock';
-import { actorName, coveredBranch, coveredWarehouse, dbDay, documentDay, iso, requireAny, StockBranch, todayIn, unitMap, UnitRow, unitsFor, visibleBranches } from '../stock/stock-common';
+import { actorName, coveredBranch, coveredWarehouse, dbDay, documentDay, documentTotal, iso, requireAny, StockBranch, stockReportDay, todayIn, unitMap, UnitRow, unitsFor, visibleBranches } from '../stock/stock-common';
 import { DEFAULT_HISTORY_DAYS } from '../stock/stock-consumption';
 import { StockEntriesService } from '../stock/stock-entries.service';
 import { LedgerActor } from '../stock/stock-ledger';
-import { lockRows } from '../stock/stock-locks';
+import { lockProducts, lockRows } from '../stock/stock-locks';
 import { NotificationsService } from '../notifications/notifications.service';
 import { checkScoreAlert } from './purchasing-score';
-import { CloseOrderDto, CreateOrderDto, CreateRequestDto, DecisionDto, MatchDto, OrderLineDto, OrderQueryDto, ReceiveDto, RequestQueryDto, RequestsToOrdersDto, ScheduleDto, ScopeQueryDto, SettingsDto, UnmatchQueryDto, UpdateOrderDto } from './purchasing.dto';
+import { CloseOrderDto, CreateOrderDto, CreateRequestDto, DecisionDto, MatchDto, OrderLineDto, OrderQueryDto, ReceiptLineDto, ReceiveDto, RequestQueryDto, RequestsToOrdersDto, ScheduleDto, ScopeQueryDto, SettingsDto, UnmatchQueryDto, UpdateOrderDto } from './purchasing.dto';
 import {
   compareInvoice,
   CompareInvoiceLine,
@@ -52,17 +52,33 @@ import {
   RequestStatus,
   statusAfterReceipt,
 } from './purchasing';
+import { mailStatus } from './order-mail';
+import { orderLineUnits, refusedOnly } from './order-line-links';
+import { enterUnbackedReceipts, freeInvoiceStock, removeRefused, restoreRefused, settleRefused } from './unbacked-receipts';
+import { loadPriceBook, priceIn } from './supplier-prices';
 import { tmsg } from '../i18n/msg';
+import { trContains } from '../db/tr-search';
 
 export const PURCHASE_READERS = ['STOCK_VIEW', 'STOCK_ENTRY', 'STOCK_MANAGE'] as const satisfies readonly PermissionKey[];
-const PRICE_READERS = ['STOCK_VIEW', 'STOCK_MANAGE'] as const satisfies readonly PermissionKey[];
+export const PRICE_READERS = ['STOCK_VIEW', 'STOCK_MANAGE'] as const satisfies readonly PermissionKey[];
 const LIST_LIMIT = 500;
 const EPS = 1e-6;
 
-const ORDER_INCLUDE = {
+/** Malı gelmiş, faturası eşlenmemiş sipariş. Tamamı geri çevrilen malın faturası beklenmez. */
+const UNMATCHED_WHERE = {
+  status: { in: ['PARTIAL', 'RECEIVED', 'CLOSED'] },
+  matches: { none: {} },
+  invoiceLinks: { none: {} },
+  receipts: { some: { status: 'ACTIVE', lines: { some: { quantity: { gt: 0 } } } } },
+} satisfies Prisma.PurchaseOrderWhereInput;
+
+export const ORDER_INCLUDE = {
   lines: { orderBy: { sortOrder: 'asc' } },
   receipts: { include: { lines: true }, orderBy: { createdAt: 'asc' } },
   matches: { orderBy: { matchedAt: 'asc' } },
+  invoiceLinks: { orderBy: { createdAt: 'asc' } },
+  /** E-posta denemeleri, en yenisi üstte. */
+  mails: { orderBy: { createdAt: 'desc' }, take: 5 },
 } satisfies Prisma.PurchaseOrderInclude;
 export type OrderRow = Prisma.PurchaseOrderGetPayload<{ include: typeof ORDER_INCLUDE }>;
 
@@ -106,7 +122,7 @@ export class PurchasingService {
     return settingsView(s);
   }
 
-  private async supplier(tx: Tx, businessId: string, supplierId: string) {
+  async supplier(tx: Tx, businessId: string, supplierId: string) {
     const p = await tx.ledgerParty.findUnique({ where: { id: supplierId }, select: { id: true, name: true, businessId: true, isSupplier: true, archivedAt: true, email: true } });
     if (!p || p.businessId !== businessId) throw new BadRequestException('Tedarikçi bulunamadı.');
     if (!p.isSupplier) throw new BadRequestException(tmsg('{ad} tedarikçi olarak işaretli değil.', { ad: p.name }));
@@ -150,11 +166,12 @@ export class PurchasingService {
   }
 
   /**
-   * Sipariş satırlarını doğrular, fiyatsız satıra son alış fiyatını koyar.
+   * Sipariş satırlarını doğrular; fiyatsız satıra tedarikçinin sipariş günü
+   * geçerli fiyatını, yoksa son alış fiyatını koyar.
    * Ekran fiyatı tam kuruş gösterir: düzeltmede değişmeden dönen yuvarlanmış
    * fiyat, eski satırın (`old`) asıl fiyatını silmez.
    */
-  private async prepareLines(tx: Tx, businessId: string, lines: OrderLineDto[], old: OrderRow['lines'] = []) {
+  private async prepareLines(tx: Tx, businessId: string, supplierId: string, day: string, lines: OrderLineDto[], old: OrderRow['lines'] = []) {
     const left = old.filter((o) => linePrice(o)?.isInteger() === false);
     const keptPrice = (l: OrderLineDto): Dec | null => {
       const same = left.filter((o) => o.productId === l.productId && o.unitId === l.unitId && Math.round(Number(linePrice(o))) === l.unitPrice);
@@ -165,14 +182,18 @@ export class PurchasingService {
     };
     const units = await unitMap(tx);
     const products = await this.products(tx, lines.map((l) => l.productId));
-    return lines.map((l, i) => {
+    const book = await loadPriceBook(tx, { businessIds: [businessId], supplierIds: [supplierId], productIds: lines.filter((l) => (l.unitPrice ?? null) === null).map((l) => l.productId) });
+    const prepared = lines.map((l, i) => {
       const p = products.get(l.productId);
       if (!p || p.businessId !== businessId) throw new BadRequestException(tmsg('{sira}. satır: ürün bulunamadı.', { sira: i + 1 }));
       if (p.archivedAt) throw new BadRequestException(tmsg('{ad} arşivde; siparişe eklenemez.', { ad: p.name }));
       const { from, to } = unitsFor(units, l.unitId, p.unitId, p.name);
-      const price = (l.unitPrice ?? null) !== null ? (keptPrice(l) ?? dec(l.unitPrice!)) : p.lastCost ? convertUnitPrice(p.lastCost, to, from) : null;
+      const agreed = book.on(supplierId, p.id, day);
+      const price = (l.unitPrice ?? null) !== null ? (keptPrice(l) ?? dec(l.unitPrice!)) : ((agreed && priceIn(agreed, units, l.unitId)) ?? (p.lastCost ? convertUnitPrice(p.lastCost, to, from) : null));
       return { productId: p.id, unitId: l.unitId, quantity: dec(l.quantity), ...priceColumns(price), note: l.note?.trim() || null, sortOrder: i };
     });
+    documentTotal(prepared.map((l) => ({ name: products.get(l.productId)!.name, price: linePrice(l), total: money(l.quantity, linePrice(l)) })));
+    return prepared;
   }
 
   private seesPrices(access: Access, branch: Pick<StockBranch, 'id' | 'businessId'>) {
@@ -184,7 +205,7 @@ export class PurchasingService {
     return branches.find((b) => b.id === order.branchId) ?? null;
   }
 
-  private async loadOrder(tx: Tx, access: Access, id: string, perms: readonly PermissionKey[], lock = false) {
+  async loadOrder(tx: Tx, access: Access, id: string, perms: readonly PermissionKey[], lock = false) {
     if (lock) await tx.$executeRaw(Prisma.sql`SELECT 1 FROM "purchase_orders" WHERE "id" = ${id}::uuid FOR UPDATE`);
     const order = await tx.purchaseOrder.findUnique({ where: { id }, include: ORDER_INCLUDE });
     if (!order) throw new NotFoundException('Sipariş bulunamadı.');
@@ -513,7 +534,17 @@ export class PurchasingService {
   // Siparişler
   // ---------------------------------------------------------------------------
 
-  private orderWhere(branches: StockBranch[], q: OrderQueryDto, today: string): Prisma.PurchaseOrderWhereInput {
+  /** Beklenen teslim günü şubenin kendi gününe göre geçmiş siparişler. */
+  private overdueWhere(branches: StockBranch[]): Prisma.PurchaseOrderWhereInput {
+    const zones = new Map<string, string[]>();
+    for (const b of branches) zones.set(b.tz, [...(zones.get(b.tz) ?? []), b.id]);
+    return {
+      status: { in: [...OPEN_ORDER] },
+      AND: [{ OR: [...zones].map(([tz, ids]) => ({ branchId: { in: ids }, expectedDate: { lt: dbDay(todayIn(tz)) } })) }],
+    };
+  }
+
+  private orderWhere(branches: StockBranch[], q: OrderQueryDto): Prisma.PurchaseOrderWhereInput {
     const status = q.status ?? 'ALL';
     const text = q.q?.trim();
     const numeric = text ? Number(text.replace(/^S-?/i, '')) : NaN;
@@ -526,9 +557,9 @@ export class PurchasingService {
         : status === 'OPEN'
           ? { status: { in: ['DRAFT', ...OPEN_ORDER] } }
           : status === 'OVERDUE'
-            ? { status: { in: [...OPEN_ORDER] }, expectedDate: { lt: dbDay(today) } }
+            ? this.overdueWhere(branches)
             : status === 'UNMATCHED'
-              ? { status: { in: ['PARTIAL', 'RECEIVED', 'CLOSED'] }, matches: { none: {} } }
+              ? UNMATCHED_WHERE
               : status === 'TO_RECEIVE'
                 ? { status: { in: [...RECEIVABLE] } }
                 : { status }),
@@ -536,8 +567,8 @@ export class PurchasingService {
         ? {
             OR: [
               ...(Number.isInteger(numeric) && numeric > 0 ? [{ number: numeric }] : []),
-              { note: { contains: text, mode: 'insensitive' as const } },
-              { lines: { some: { note: { contains: text, mode: 'insensitive' as const } } } },
+              trContains('note', text),
+              { lines: { some: trContains('note', text) } },
             ],
           }
         : {}),
@@ -548,14 +579,13 @@ export class PurchasingService {
     return this.db.run(access, async (tx) => {
       requireAny(access, PURCHASE_READERS);
       const branches = await visibleBranches(tx, access, PURCHASE_READERS, { businessId: q.businessId, branchId: q.branchId, includeArchived: true });
-      const today = todayIn(branches[0]?.tz ?? 'Europe/Istanbul');
-      const rows = await tx.purchaseOrder.findMany({ where: this.orderWhere(branches, q, today), include: ORDER_INCLUDE, orderBy: [{ orderDate: 'desc' }, { number: 'desc' }], take: LIST_LIMIT });
+      const rows = await tx.purchaseOrder.findMany({ where: this.orderWhere(branches, q), include: ORDER_INCLUDE, orderBy: [{ orderDate: 'desc' }, { number: 'desc' }], take: LIST_LIMIT });
       const items = await this.orderViews(tx, access, rows, branches);
       const all = { branchId: { in: branches.map((b) => b.id) } };
       const [open, overdue, unmatched, drafts] = await Promise.all([
         tx.purchaseOrder.count({ where: { ...all, status: { in: [...OPEN_ORDER] } } }),
-        tx.purchaseOrder.count({ where: { ...all, status: { in: [...OPEN_ORDER] }, expectedDate: { lt: dbDay(today) } } }),
-        tx.purchaseOrder.count({ where: { ...all, status: { in: ['PARTIAL', 'RECEIVED', 'CLOSED'] }, matches: { none: {} } } }),
+        tx.purchaseOrder.count({ where: { ...all, ...this.overdueWhere(branches) } }),
+        tx.purchaseOrder.count({ where: { ...all, ...UNMATCHED_WHERE } }),
         tx.purchaseOrder.count({ where: { ...all, status: 'DRAFT' } }),
       ]);
       return { items, counts: { open, overdue, unmatched, drafts } };
@@ -577,7 +607,7 @@ export class PurchasingService {
     const units = await unitMap(tx);
     const suppliers = await tx.ledgerParty.findMany({ where: { id: { in: [...new Set(rows.map((o) => o.supplierId))] } }, select: { id: true, name: true, email: true } });
     const warehouses = await tx.stockWarehouse.findMany({ where: { id: { in: [...new Set(rows.map((o) => o.warehouseId))] } }, select: { id: true, name: true } });
-    const invoiceIds = rows.flatMap((o) => o.matches.map((m) => m.invoiceId));
+    const invoiceIds = rows.flatMap((o) => [...o.matches, ...o.invoiceLinks].map((m) => m.invoiceId));
     const invoices = invoiceIds.length ? await tx.ledgerInvoice.findMany({ where: { id: { in: invoiceIds } }, select: { id: true, documentNo: true, documentDate: true, grandTotal: true, status: true } }) : [];
     const requests = rows.length
       ? await tx.purchaseRequestLine.findMany({ where: { orderId: { in: rows.map((o) => o.id) } }, select: { orderId: true, request: { select: { id: true, number: true } } } })
@@ -585,7 +615,8 @@ export class PurchasingService {
     const settings = new Map<string, Awaited<ReturnType<PurchasingService['settingsOf']>>>();
     for (const b of new Set(rows.map((o) => o.businessId))) settings.set(b, await this.settingsOf(tx, b));
     const today = new Map(bs.map((b) => [b.id, todayIn(b.tz)]));
-    return { branches: bs, products, units, suppliers, warehouses, invoices, requests, settings, today };
+    const book = await loadPriceBook(tx, { businessIds: [...settings.keys()], supplierIds: suppliers.map((s) => s.id), productIds: [...products.keys()] });
+    return { branches: bs, products, units, suppliers, warehouses, invoices, requests, settings, today, book };
   }
 
   private orderViewWith(ctx: Awaited<ReturnType<PurchasingService['viewContext']>>, access: Access, o: OrderRow) {
@@ -594,7 +625,7 @@ export class PurchasingService {
     const manage = !!branch && access.coversBranch('STOCK_MANAGE', branch);
     const receive = !!branch && access.coversBranch('STOCK_ENTRY', branch);
     const status = o.status as OrderStatus;
-    const today = ctx.today.get(o.branchId) ?? iso(new Date());
+    const today = ctx.today.get(o.branchId) ?? stockReportDay(ctx.branches);
     const expected = o.expectedDate ? iso(o.expectedDate) : null;
     const settings = ctx.settings.get(o.businessId) ?? DEFAULT_SETTINGS;
     const needsSecond = settings.approvalLimit !== null && o.totalAmount > settings.approvalLimit;
@@ -603,6 +634,8 @@ export class PurchasingService {
     const lines = o.lines.map((l) => {
       const p = ctx.products.get(l.productId);
       const remaining = Math.max(0, Number(l.quantity.sub(l.receivedQuantity)));
+      const agreed = prices ? ctx.book.on(o.supplierId, l.productId, iso(o.orderDate)) : null;
+      const agreedPrice = agreed && priceIn(agreed, ctx.units, l.unitId);
       return {
         id: l.id,
         product: { id: l.productId, name: p?.name ?? '', code: p?.code ?? '', trackLots: !!p?.trackLots },
@@ -613,6 +646,10 @@ export class PurchasingService {
         over: Number(l.receivedQuantity) > Number(l.quantity) + EPS,
         unitPrice: prices ? n(linePrice(l)) : null,
         lineTotal: prices && l.unitPrice !== null ? money(l.quantity, linePrice(l)) : null,
+        /** Tedarikçinin sipariş günü geçerli fiyatı (satır birimiyle); yoksa ya da fiyat görülmüyorsa null. */
+        agreedPrice: agreedPrice && Number(agreedPrice),
+        // Ekran fiyatı tam kuruş gönderir: anlaşmanın yuvarlanmış hali pahalı sayılmaz.
+        overAgreement: !!agreedPrice && !!linePrice(l)?.gt(agreedPrice) && !linePrice(l)!.eq(agreedPrice.toDecimalPlaces(0)),
         note: l.note,
       };
     });
@@ -638,7 +675,7 @@ export class PurchasingService {
       /** Fiyatı girilmemiş satır sayısı; toplam bu satırları içermez. */
       unpricedCount: prices ? unpricedLines(o.lines) : null,
       receivedAmount: prices ? activeReceipts.reduce((s, r) => s + r.lines.reduce((t, l) => t + money(l.quantity, linePrice(l)), 0), 0) : null,
-      receivedUnpricedCount: prices ? activeReceipts.reduce((s, r) => s + unpricedLines(r.lines), 0) : null,
+      receivedUnpricedCount: prices ? activeReceipts.reduce((s, r) => s + unpricedLines(r.lines.filter((l) => l.quantity.gt(0))), 0) : null,
       createdByName: o.createdByName,
       createdAt: o.createdAt.toISOString(),
       approvedByName: o.approvedByName,
@@ -661,7 +698,7 @@ export class PurchasingService {
         cancelledByName: r.cancelledByName,
         lines: r.lines.map((l) => {
           const ol = o.lines.find((x) => x.id === l.orderLineId);
-          return { orderLineId: l.orderLineId, productName: ctx.products.get(l.productId)?.name ?? '', unit: ol ? (ctx.units.get(ol.unitId)?.abbreviation ?? '') : '', quantity: Number(l.quantity), unitPrice: prices ? n(linePrice(l)) : null };
+          return { orderLineId: l.orderLineId, productName: ctx.products.get(l.productId)?.name ?? '', unit: ol ? (ctx.units.get(ol.unitId)?.abbreviation ?? '') : '', quantity: Number(l.quantity), unitPrice: prices ? n(linePrice(l)) : null, rejectedQuantity: Number(l.rejectedQuantity), rejectReason: l.rejectReason };
         }),
       })),
       matches: o.matches.map((m) => {
@@ -681,16 +718,40 @@ export class PurchasingService {
           summary: prices ? m.summary : null,
         };
       }),
+      /** Bu siparişin satırlarına bağlanan fatura satırları (bir fatura birden çok siparişe bölünebilir). */
+      invoiceLinks: o.invoiceLinks.map((l) => {
+        const inv = ctx.invoices.find((i) => i.id === l.invoiceId);
+        return {
+          id: l.id,
+          invoiceId: l.invoiceId,
+          documentNo: inv?.documentNo ?? '',
+          invoiceStatus: inv?.status ?? null,
+          orderLineId: l.orderLineId,
+          /** Stok kartının birimiyle. */
+          quantity: Number(l.baseQuantity),
+          unit: ctx.units.get(ctx.products.get(o.lines.find((x) => x.id === l.orderLineId)?.productId ?? '')?.unitId ?? '')?.abbreviation ?? '',
+          priceDiffPermille: prices ? l.priceDiffPermille : null,
+          note: l.note,
+          linkedByName: l.linkedByName,
+          linkedAt: l.createdAt.toISOString(),
+        };
+      }),
       requests: [...reqs.values()],
+      mails: o.mails.map((m) => {
+        const state = mailStatus(m);
+        return { id: m.id, to: m.toEmail, status: state, errorCode: state === 'UNKNOWN' ? 'NO_ANSWER' : m.errorCode, requestedByName: m.requestedByName, createdAt: m.createdAt.toISOString(), finishedAt: m.finishedAt?.toISOString() ?? null };
+      }),
       approvalNeedsSecondPerson: needsSecond,
       can: {
         edit: manage && status === 'DRAFT',
         approve: manage && status === 'DRAFT' && !(needsSecond && o.createdById === access.userId),
         send: manage && status === 'APPROVED',
+        /** E-postayla gönderilebilir (gönderim açık mı: `/purchasing/meta` içinde `orderMail`). */
+        email: manage && OPEN_ORDER.includes(status),
         receive: receive && RECEIVABLE.includes(status),
         close: manage && ['DRAFT', 'APPROVED', 'SENT', 'PARTIAL'].includes(status),
-        match: manage && ['APPROVED', 'SENT', 'PARTIAL', 'RECEIVED', 'CLOSED'].includes(status),
-        cancelReceipt: receive && !o.matches.length && !['CLOSED', 'CANCELLED'].includes(status),
+        match: manage && !o.invoiceLinks.length && ['APPROVED', 'SENT', 'PARTIAL', 'RECEIVED', 'CLOSED'].includes(status),
+        cancelReceipt: receive && !o.matches.length && !o.invoiceLinks.length && !['CLOSED', 'CANCELLED'].includes(status),
       },
     };
   }
@@ -718,8 +779,8 @@ export class PurchasingService {
     const { warehouse, branch } = await coveredWarehouse(tx, access, dto.warehouseId, perms, { active: true });
     const supplier = await this.supplier(tx, warehouse.businessId, dto.supplierId);
     if (supplier.archivedAt) throw new BadRequestException(tmsg('{ad} arşivde; sipariş açılamaz.', { ad: supplier.name }));
-    const lines = await this.prepareLines(tx, warehouse.businessId, dto.lines);
     const today = todayIn(branch.tz);
+    const lines = await this.prepareLines(tx, warehouse.businessId, supplier.id, today, dto.lines);
     let expected = dto.expectedDate ?? null;
     if (expected && expected < today) throw new BadRequestException('Beklenen teslim tarihi geçmişte olamaz.');
     if (!expected) {
@@ -766,7 +827,7 @@ export class PurchasingService {
       }
       if (dto.note !== undefined) data.note = dto.note?.trim() || null;
       if (dto.lines) {
-        const lines = await this.prepareLines(tx, order.businessId, dto.lines, order.lines);
+        const lines = await this.prepareLines(tx, order.businessId, dto.supplierId ?? order.supplierId, iso(order.orderDate), dto.lines, order.lines);
         await tx.purchaseOrderLine.deleteMany({ where: { orderId: id } });
         await tx.purchaseOrderLine.createMany({ data: lines.map((l) => ({ ...l, accountId: access.accountId, orderId: id })) });
         data.totalAmount = lines.reduce((s, l) => s + money(l.quantity, linePrice(l)), 0);
@@ -819,7 +880,7 @@ export class PurchasingService {
       const next: OrderStatus = received ? 'CLOSED' : 'CANCELLED';
       const name = await actorName(tx, access);
       await tx.purchaseOrder.update({ where: { id }, data: { status: next, closedAt: new Date(), closedByName: name, closeReason: dto.reason.trim() } });
-      if (next === 'CANCELLED') {
+      if (next === 'CANCELLED' || refusedOnly(order.receipts.filter((r) => r.status === 'ACTIVE'))) {
         // Talepten gelen satırlar yeniden siparişe dönüştürülebilsin.
         const lines = await tx.purchaseRequestLine.findMany({ where: { orderId: id }, select: { requestId: true } });
         await tx.purchaseRequestLine.updateMany({ where: { orderId: id }, data: { orderId: null } });
@@ -834,13 +895,6 @@ export class PurchasingService {
   // Teslim alma
   // ---------------------------------------------------------------------------
 
-  /** Siparişe eşlenmiş ve stoğa girmiş fatura var mı (varsa teslim stoğa ikinci kez yazılmaz). */
-  private async invoiceStocked(tx: Tx, orderId: string) {
-    const matches = await tx.purchaseInvoiceMatch.findMany({ where: { orderId }, select: { invoiceId: true } });
-    if (!matches.length) return false;
-    return (await tx.stockEntry.count({ where: { invoiceId: { in: matches.map((m) => m.invoiceId) }, status: 'ACTIVE' } })) > 0;
-  }
-
   receive(access: Access, id: string, dto: ReceiveDto) {
     return this.db.run(access, async (tx) => {
       requireAny(access, ['STOCK_ENTRY']);
@@ -850,8 +904,11 @@ export class PurchasingService {
       const { warehouse, branch } = await coveredWarehouse(tx, access, order.warehouseId, ['STOCK_ENTRY'], { active: true });
       if (!RECEIVABLE.includes(order.status as OrderStatus)) throw new ConflictException(order.status === 'DRAFT' ? 'Taslak sipariş teslim alınamaz; önce onaylanmalı.' : 'Bu sipariş artık teslim alınamaz.');
       const lineOf = new Map(order.lines.map((l) => [l.id, l]));
-      const lines = dto.lines.filter((l) => l.quantity > 0);
+      const refused = (l: ReceiptLineDto) => l.rejectedQuantity ?? 0;
+      const lines = dto.lines.filter((l) => l.quantity > 0 || refused(l) > 0);
       if (!lines.length) throw new BadRequestException('Teslim alınan en az bir satır girin.');
+      if (dto.lines.some((l) => refused(l) > 0 !== !!l.rejectReason)) throw new BadRequestException('Geri çevrilen miktarla nedeni birlikte girin.');
+      if (dto.receiptCount === undefined && lines.some((l) => refused(l) > 0)) throw new BadRequestException('Geri çevrilen mal için ekrandaki teslim sayısı (receiptCount) gönderilmeli.');
       const seen = new Set<string>();
       for (const l of lines) {
         if (!lineOf.has(l.orderLineId)) throw new BadRequestException('Satır bu siparişe ait değil.');
@@ -860,7 +917,7 @@ export class PurchasingService {
       }
       // Beklerken başka bir teslim işlendiyse ya da ekrandaki teslim miktarı eskiyse aynı mal ikinci kez alınmaz.
       const shown = new Map(dto.lines.map((l) => [l.orderLineId, l.receivedBefore]));
-      if (order.lines.some((l) => Number(l.receivedQuantity) !== (before.get(l.id) ?? 0) || Number(l.receivedQuantity) !== (shown.get(l.id) ?? Number(l.receivedQuantity))))
+      if ((dto.receiptCount ?? order.receipts.length) !== order.receipts.length || order.lines.some((l) => Number(l.receivedQuantity) !== (before.get(l.id) ?? 0) || Number(l.receivedQuantity) !== (shown.get(l.id) ?? Number(l.receivedQuantity))))
         throw new ConflictException('Belge bu arada değişti; sayfayı yenileyip yeniden deneyin.');
       const receiptDate = documentDay(dto.receiptDate, branch.tz);
       if (receiptDate < order.orderDate) throw new BadRequestException('Teslim tarihi sipariş tarihinden önce olamaz.');
@@ -872,17 +929,36 @@ export class PurchasingService {
         const price = l.unitPrice ?? linePrice(ol);
         return { l, ol, price };
       });
-      const skipStock = await this.invoiceStocked(tx, id);
+      // Mal onaylı faturayla girdiyse o kadarı ikinci kez girmez; kabul edilen önce, geri çevrilen sonra düşülür.
+      const free = await freeInvoiceStock(tx, id);
+      const unitsOf = free.any ? await orderLineUnits(tx, prepared.map(({ ol }) => ol.id)) : new Map<string, never>();
+      const coverOf = (ol: { id: string; productId: string }, quantity: number) => {
+        const u = unitsOf.get(ol.id);
+        if (!u || !quantity) return { base: dec(0), quantity: dec(0) };
+        const want = convertQuantity(quantity, u.from, u.to);
+        const base = free.take({ orderLineId: ol.id, productId: ol.productId }, want);
+        return { base, quantity: base.eq(want) ? dec(quantity) : convertQuantity(base, u.to, u.from) };
+      };
+      const skipped = new Map(prepared.map(({ l, ol }) => [ol.id, coverOf(ol, l.quantity).quantity]));
+      const rejects = prepared.filter(({ l }) => refused(l) > 0);
+      const removed = new Map(rejects.map(({ l, ol }) => [ol.id, coverOf(ol, refused(l))]));
+      const toStock = prepared.flatMap((p) => {
+        const quantity = Number(dec(p.l.quantity).sub(skipped.get(p.ol.id) ?? 0));
+        return quantity > EPS ? [{ ...p, quantity }] : [];
+      });
+      const skipStock = !toStock.length && prepared.some(({ l }) => l.quantity > 0);
       // k4-muhasebe C6: elle stok girişindeki son alış fiyatı sapma denetimi teslim alımında da.
       // Fatura kalemleri zaten stoğa girdiyse (fatura onayında A8 sordu) yeniden sorulmaz.
-      const deviations = skipStock
+      const deviations = !toStock.length
         ? []
         : await this.entries.checkPrices(tx, order.businessId, {
-            lines: prepared.map(({ l, ol, price }) => ({ productId: ol.productId, unitId: ol.unitId, unitPrice: price, storedPrice: (l.unitPrice ?? null) === null })),
+            lines: toStock.map(({ l, ol, price }) => ({ productId: ol.productId, unitId: ol.unitId, unitPrice: price, storedPrice: (l.unitPrice ?? null) === null })),
             confirmPriceDeviation: dto.confirmPriceDeviation === true,
           }, seesCost(access, [branch]));
+      // Stoğa giren ve geri çevrilen ürünler bir seferde, sırayla kilitlenir: aynı ürünleri tersine alan iki teslim birbirini beklemez.
+      if (rejects.length) await lockProducts(tx, prepared.map(({ ol }) => ol.productId));
       let entryId: string | null = null;
-      if (!skipStock) {
+      if (toStock.length) {
         const entry = await this.entries.createIn(tx, actor, {
           warehouse,
           branchId: branch.id,
@@ -890,7 +966,7 @@ export class PurchasingService {
           supplierName: supplier?.name ?? null,
           supplierId: order.supplierId,
           note: `Sipariş ${orderNo(order.number)}${dto.note?.trim() ? ` · ${dto.note.trim()}` : ''}`,
-          lines: prepared.map(({ l, ol, price }) => ({ productId: ol.productId, quantity: l.quantity, unitId: ol.unitId, unitPrice: price, lotNo: l.lotNo ?? null, expiryDate: l.expiryDate ?? null })),
+          lines: toStock.map(({ l, ol, price, quantity }) => ({ productId: ol.productId, quantity, unitId: ol.unitId, unitPrice: price, lotNo: l.lotNo ?? null, expiryDate: l.expiryDate ?? null })),
         });
         entryId = entry.id;
       }
@@ -905,9 +981,13 @@ export class PurchasingService {
           note: dto.note?.trim() || null,
           receivedById: access.userId,
           receivedByName: name,
-          lines: { createMany: { data: prepared.map(({ l, ol, price }) => ({ orderLineId: ol.id, productId: ol.productId, quantity: dec(l.quantity), ...priceColumns(price === null ? null : dec(price)) })) } },
+          lines: { createMany: { data: prepared.map(({ l, ol, price }) => ({ orderLineId: ol.id, productId: ol.productId, quantity: dec(l.quantity), stockSkipped: skipped.get(ol.id) ?? 0, rejectedQuantity: refused(l), rejectedStocked: removed.get(ol.id)?.quantity ?? 0, rejectReason: l.rejectReason ?? null, ...priceColumns(price === null ? null : dec(price)) })) } },
         },
       });
+      // Geri çevrilen mal faturayla stoğa girmişse depoda yok: teslim stoktan düşer.
+      const saved = new Map((await tx.purchaseReceiptLine.findMany({ where: { receiptId: receipt.id }, select: { id: true, orderLineId: true } })).map((x) => [x.orderLineId, x.id]));
+      const gone = rejects.filter(({ ol }) => removed.get(ol.id)!.base.gt(0));
+      await removeRefused(tx, this.entries, actor, id, gone.map(({ ol }) => ({ lineId: saved.get(ol.id)!, productId: ol.productId, base: removed.get(ol.id)!.base, date: receiptDate, note: `Sipariş ${orderNo(order.number)} tesliminde geri çevrildi` })));
       for (const { l, ol } of prepared) await tx.purchaseOrderLine.update({ where: { id: ol.id }, data: { receivedQuantity: { increment: dec(l.quantity) } } });
       const fresh = await tx.purchaseOrderLine.findMany({ where: { orderId: id } });
       const next = statusAfterReceipt(fresh.map((x) => ({ quantity: Number(x.quantity), received: Number(x.receivedQuantity) })), order.sentAt ? 'SENT' : 'APPROVED');
@@ -919,12 +999,12 @@ export class PurchasingService {
         action: 'purchase.received',
         entityType: 'PURCHASE_ORDER',
         entityId: id,
-        meta: { no: orderNo(order.number), receiptId: receipt.id, lineCount: prepared.length, status: next, shortLines: short, overLines: over, priceChanged, stockEntryId: entryId, stockSkipped: skipStock, ...(deviations.length ? { priceDeviations: deviations } : {}) },
+        meta: { no: orderNo(order.number), receiptId: receipt.id, lineCount: prepared.length, status: next, shortLines: short, overLines: over, priceChanged, stockEntryId: entryId, stockSkipped: skipStock, ...(rejects.length ? { rejectedLines: rejects.length, rejectedRemoved: gone.length } : {}), ...(deviations.length ? { priceDeviations: deviations } : {}) },
       });
       // Karne uyarısı: teslim puanı değiştirir (zamanında teslim, karşılama, fiyat).
       await checkScoreAlert(tx, access.accountId, order.businessId, order.supplierId, this.notifications, access.membershipId);
       const view = await this.orderView(tx, access, await tx.purchaseOrder.findUniqueOrThrow({ where: { id }, include: ORDER_INCLUDE }));
-      return { ...view, receipt: { id: receipt.id, stockEntryId: entryId, stockSkipped: skipStock } };
+      return { ...view, receipt: { id: receipt.id, stockEntryId: entryId, stockSkipped: skipStock, rejectedRemoved: gone.map(({ ol }) => ({ orderLineId: ol.id, quantity: Number(removed.get(ol.id)!.quantity) })) } };
     });
   }
 
@@ -939,12 +1019,14 @@ export class PurchasingService {
       if (r.status !== 'ACTIVE') throw new ConflictException('Bu teslim zaten geri alınmış.');
       if (['CLOSED', 'CANCELLED'].includes(order.status)) throw new ConflictException('Kapanmış siparişin teslimi geri alınamaz.');
       if (order.matches.length) throw new ConflictException('Sipariş faturayla eşlenmiş; önce eşlemeyi kaldırın.');
+      if (order.invoiceLinks.length) throw new ConflictException('Siparişin satırları faturaya bağlı; önce bağları kaldırın.');
       const name = await actorName(tx, access);
-      if (r.stockEntryId) {
-        await lockRows(tx, 'stock_entries', [r.stockEntryId]);
-        const entry = await tx.stockEntry.findUnique({ where: { id: r.stockEntryId }, select: { status: true } });
-        if (entry?.status === 'ACTIVE') await this.entries.cancelIn(tx, { accountId: access.accountId, userId: access.userId, name }, r.stockEntryId, `Sipariş ${orderNo(order.number)} teslimi geri alındı: ${dto.reason.trim()}`, access);
+      for (const entryId of [...(r.stockEntryId ? [r.stockEntryId] : []), ...r.lateEntryIds]) {
+        await lockRows(tx, 'stock_entries', [entryId]);
+        const entry = await tx.stockEntry.findUnique({ where: { id: entryId }, select: { status: true } });
+        if (entry?.status === 'ACTIVE') await this.entries.cancelIn(tx, { accountId: access.accountId, userId: access.userId, name }, entryId, `Sipariş ${orderNo(order.number)} teslimi geri alındı: ${dto.reason.trim()}`, access);
       }
+      await restoreRefused(tx, this.entries, { accountId: access.accountId, userId: access.userId, name }, r.lines.filter((l) => l.rejectedStocked.gt(0)).map((l) => l.id), `Sipariş ${orderNo(order.number)} teslimi geri alındı: ${dto.reason.trim()}`);
       for (const l of r.lines) await tx.purchaseOrderLine.update({ where: { id: l.orderLineId }, data: { receivedQuantity: { decrement: l.quantity } } });
       await tx.purchaseReceipt.update({ where: { id: receiptId }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelledByName: name } });
       const fresh = await tx.purchaseOrderLine.findMany({ where: { orderId: order.id } });
@@ -1007,6 +1089,7 @@ export class PurchasingService {
         take: 50,
       });
       const taken = new Set((await tx.purchaseInvoiceMatch.findMany({ where: { invoiceId: { in: invoices.map((i) => i.id) } }, select: { invoiceId: true } })).map((m) => m.invoiceId));
+      for (const l of await tx.purchaseInvoiceLineLink.findMany({ where: { invoiceId: { in: invoices.map((i) => i.id) } }, select: { invoiceId: true } })) taken.add(l.invoiceId);
       const items = [];
       for (const inv of invoices) {
         if (taken.has(inv.id)) continue;
@@ -1034,6 +1117,7 @@ export class PurchasingService {
       if (['CANCELLED', 'REJECTED'].includes(inv.status)) throw new BadRequestException('İptal edilmiş ya da reddedilmiş fatura eşlenemez.');
       const existing = await tx.purchaseInvoiceMatch.findUnique({ where: { invoiceId: inv.id }, select: { orderId: true } });
       if (existing) throw new ConflictException('Bu fatura zaten bir siparişle eşli.');
+      if (order.invoiceLinks.length || (await tx.purchaseInvoiceLineLink.count({ where: { invoiceId: inv.id } }))) throw new ConflictException({ statusCode: 409, code: 'LINE_LINKS_EXIST', message: 'Fatura ya da sipariş satır satır bağlanmış; bütün olarak eşlemek için önce bağları kaldırın.' });
       const settings = await this.settingsOf(tx, order.businessId);
       const units = await unitMap(tx);
       const anyReceipt = order.receipts.some((r) => r.status === 'ACTIVE');
@@ -1057,27 +1141,36 @@ export class PurchasingService {
         },
       });
       // Eşleme yeniden kurulunca önceki kaldırmanın stok koruması gereksizdir (eşleme kendisi korur).
+      const guard = await tx.purchaseInvoiceStockGuard.findUnique({ where: { invoiceId: inv.id }, select: { orderId: true } });
       await tx.purchaseInvoiceStockGuard.deleteMany({ where: { invoiceId: inv.id } });
+      // Koruma başka bir siparişindi: o siparişin teslimini artık bu fatura karşılamaz.
+      if (guard && guard.orderId !== id) await enterUnbackedReceipts(tx, this.entries, { accountId: access.accountId, userId: access.userId, name }, [guard.orderId], `${inv.documentNo} faturası ${orderNo(order.number)} siparişine eşlendi`);
       // Mal teslimle stoğa girdiyse, faturanın kendi stok girişi mükerrerdir.
       let stockEntryCancelled = false;
       const received = order.receipts.some((r) => r.status === 'ACTIVE' && r.stockEntryId);
       if (received) {
         const dup = await tx.stockEntry.findFirst({ where: { invoiceId: inv.id, status: 'ACTIVE' }, select: { id: true } });
         if (dup) {
+          // Bu faturanın karşıladığı mal: geri çevrilenin düşümü girişten önce geri alınır, teslim alınan ardından yazılır.
+          const who = { accountId: access.accountId, userId: access.userId, name }, reason = `Fatura ${inv.documentNo} yeniden eşlendi`;
+          await enterUnbackedReceipts(tx, this.entries, who, [id], reason, { refusedOnly: true, except: inv.id });
           await this.entries.cancelIn(tx, { accountId: access.accountId, userId: access.userId, name }, dup.id, `Fatura ${inv.documentNo} sipariş ${orderNo(order.number)} ile eşlendi; mal teslimle stoğa girmişti`, access);
+          await enterUnbackedReceipts(tx, this.entries, who, [id], reason);
           stockEntryCancelled = true;
         }
       }
+      // Önceden geri çevrilmiş mal bu faturayla stoktaysa düşülür.
+      const refusedRemoved = stockEntryCancelled ? 0 : await settleRefused(tx, this.entries, { accountId: access.accountId, userId: access.userId, name }, id, `Fatura ${inv.documentNo} sipariş ${orderNo(order.number)} ile eşlendi; mal teslimde geri çevrilmişti`);
       await audit(tx, access, {
         action: 'purchase.invoice_matched',
         entityType: 'PURCHASE_ORDER',
         entityId: id,
-        meta: { no: orderNo(order.number), invoiceId: inv.id, documentNo: inv.documentNo, quantityDiff: cmp.quantityDiff, priceDiff: cmp.priceDiff, note, stockEntryCancelled },
+        meta: { no: orderNo(order.number), invoiceId: inv.id, documentNo: inv.documentNo, quantityDiff: cmp.quantityDiff, priceDiff: cmp.priceDiff, note, stockEntryCancelled, ...(refusedRemoved ? { refusedRemoved } : {}) },
       });
       // Karne uyarısı: fatura fiyat sapması puanı değiştirir.
       await checkScoreAlert(tx, access.accountId, order.businessId, order.supplierId, this.notifications, access.membershipId);
       const view = await this.orderView(tx, access, await tx.purchaseOrder.findUniqueOrThrow({ where: { id }, include: ORDER_INCLUDE }));
-      return { ...view, match: { id: m.id, comparison: cmp, stockEntryCancelled } };
+      return { ...view, match: { id: m.id, comparison: cmp, stockEntryCancelled, refusedRemoved } };
     });
   }
 
@@ -1086,7 +1179,9 @@ export class PurchasingService {
    * teslimden girdi) kaldırma önce uyarı döner (409 `UNMATCH_STOCK_WARNING`);
    * `confirm` ile yinelenir. `stock` KEEP (varsayılan) ise faturaya stok
    * koruması yazılır: fatura yeniden onaylansa da mal ikinci kez girmez.
-   * RELEASE ise koruma yazılmaz (fatura bu siparişin malı değildir).
+   * RELEASE ise koruma yazılmaz (fatura bu siparişin malı değildir). Mal
+   * faturayla girmiş, teslim onu atlamışsa aynı seçim geçerlidir: KEEP stoğu
+   * olduğu gibi bırakır, RELEASE teslim alınan malı ayrıca yazar.
    */
   unmatch(access: Access, matchId: string, q: UnmatchQueryDto = {}) {
     return this.db.run(access, async (tx) => {
@@ -1097,7 +1192,11 @@ export class PurchasingService {
       if (!(await tx.purchaseInvoiceMatch.count({ where: { id: matchId } }))) throw new NotFoundException('Eşleme bulunamadı.');
       const received = order.receipts.some((r) => r.status === 'ACTIVE' && r.stockEntryId);
       const inv = await tx.ledgerInvoice.findUnique({ where: { id: m.invoiceId }, select: { documentNo: true, status: true } });
+      const refused = !received && order.receipts.some((r) => r.status === 'ACTIVE' && r.lines.some((l) => l.rejectedQuantity.gt(0)));
       const stock = q.stock ?? 'KEEP';
+      if (refused && !q.confirm) {
+        throw new ConflictException({ statusCode: 409, code: 'UNMATCH_STOCK_WARNING', message: tmsg('{no} siparişinde mal geri çevrildi. Koruma açık kalırsa geri çevrilen mal bu faturayla stoğa girmez; fatura bu siparişin malı değilse korumayı kaldırarak devam edin.', { no: orderNo(order.number) }), invoiceStatus: inv?.status ?? null });
+      }
       if (received && !q.confirm) {
         throw new ConflictException({
           statusCode: 409,
@@ -1111,15 +1210,18 @@ export class PurchasingService {
       }
       const name = await actorName(tx, access);
       await tx.purchaseInvoiceMatch.delete({ where: { id: matchId } });
-      const guarded = received && stock === 'KEEP';
+      const taken = order.receipts.some((r) => r.status === 'ACTIVE');
+      const guarded = taken && stock === 'KEEP';
+      const reason = received ? 'teslimle stoğa girdi' : refused ? 'malı teslimde geri çevrildi' : 'malı bu faturayla stoğa girdi, teslim yeniden yazmadı';
       if (guarded) {
         await tx.purchaseInvoiceStockGuard.upsert({
           where: { invoiceId: m.invoiceId },
-          create: { accountId: access.accountId, invoiceId: m.invoiceId, orderId: order.id, reason: `${orderNo(order.number)} teslimle stoğa girdi; eşleme kaldırıldı.`, createdById: access.userId, createdByName: name },
-          update: { orderId: order.id, reason: `${orderNo(order.number)} teslimle stoğa girdi; eşleme kaldırıldı.`, createdById: access.userId, createdByName: name },
+          create: { accountId: access.accountId, invoiceId: m.invoiceId, orderId: order.id, reason: `${orderNo(order.number)} ${reason}; eşleme kaldırıldı.`, createdById: access.userId, createdByName: name },
+          update: { orderId: order.id, reason: `${orderNo(order.number)} ${reason}; eşleme kaldırıldı.`, createdById: access.userId, createdByName: name },
         });
       } else {
         await tx.purchaseInvoiceStockGuard.deleteMany({ where: { invoiceId: m.invoiceId } });
+        if (taken) await enterUnbackedReceipts(tx, this.entries, { accountId: access.accountId, userId: access.userId, name }, [order.id], `${inv?.documentNo ?? ''} faturasıyla eşleme kaldırıldı`);
       }
       await audit(tx, access, { action: 'purchase.invoice_unmatched', entityType: 'PURCHASE_ORDER', entityId: order.id, meta: { no: orderNo(order.number), invoiceId: m.invoiceId, documentNo: inv?.documentNo ?? null, received, stockGuard: guarded } });
       return { ...(await this.orderView(tx, access, await tx.purchaseOrder.findUniqueOrThrow({ where: { id: order.id }, include: ORDER_INCLUDE }))), stockGuard: guarded };

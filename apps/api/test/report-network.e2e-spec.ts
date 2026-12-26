@@ -192,12 +192,26 @@ describe('personel ve şube ağı raporları', () => {
     expect(m.rows.map((x: any) => x.name)).toEqual(['Latte']);
   });
 
+  it('şube satış adetleri grafiği: şube başına adet ya da ciro, toplam satırıyla aynı; tek şube görende grafik yok', async () => {
+    const r = await report('branch-sell-counts');
+    const chart = (x: any) => Object.fromEntries(x.chart.labels.map((l: string, i: number) => [l, x.chart.series[0].values[i]]));
+    // Merkez: 9 latte + 2 tatlı + 3 ikram pasta + 1 ikram su; zayi tost sayılmaz.
+    expect(r.chart).toMatchObject({ kind: 'number', series: [{ name: 'Adet' }] });
+    expect(chart(r)).toEqual({ Merkez: 15, Kadıköy: 5 });
+    expect(chart(r)).toEqual({ Merkez: r.totals[`b_${A.branchId}`], Kadıköy: r.totals[`b_${kadikoyId}`] });
+    const rev = await report('branch-sell-counts', { measure: 'revenue' });
+    expect(rev.chart).toMatchObject({ kind: 'money', series: [{ name: 'Ciro' }] });
+    expect(chart(rev)).toMatchObject({ Kadıköy: 50_000 });
+    expect((await report('branch-sell-counts', {}, { token: mgrToken })).chart).toBeUndefined();
+  });
+
   it('personel demografisi: yalnız toplu sayılar, 3 kişiden az grup ve onu ele verecek komşu grup gizlenir', async () => {
     const r = await report('staff-demographics', { branchId: A.branchId });
     const gender = r.rows.filter((x: any) => x.dimension === 'Cinsiyet');
     // 3 kadın, 1 erkek: erkek gizlenir; tek gizli grup toplamdan bulunmasın diye kadın da gizlenir.
-    expect(gender.find((x: any) => String(x.group).startsWith('Erkek'))).toMatchObject({ count: null, group: 'Erkek (gizli)' });
-    expect(gender.find((x: any) => String(x.group).startsWith('Kadın'))).toMatchObject({ count: null });
+    // Boyutta görünen grup kalmayınca adlar da gizlenir.
+    expect(gender).toEqual([{ dimension: 'Cinsiyet', group: 'Bütün gruplar (gizli)', count: null, share: null }]);
+    expect(JSON.stringify(r)).not.toMatch(/Erkek|Kadın/);
     for (const row of r.rows) expect(row.count === null || row.count >= 3).toBe(true);
     const text = JSON.stringify(r);
     for (const name of ['Ayşe', 'Fatma', 'Zeynep', 'Ahmet']) expect(text).not.toContain(name);

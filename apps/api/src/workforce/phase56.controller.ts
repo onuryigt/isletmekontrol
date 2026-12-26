@@ -71,5 +71,13 @@ export class ShiftSuggestController {
   undo(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string) {
     return this.service.undo(access, id);
   }
+
+  /** Son 8 haftanın bir önerisini yeniden taslağa açar; artık yazılamayan hücreler nedeniyle dışarıda kalır. */
+  @RequirePermission('SHIFT_MANAGE')
+  @Post(':id/reopen')
+  @HttpCode(200)
+  reopen(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string) {
+    return this.service.reopen(access, id);
+  }
 }
 

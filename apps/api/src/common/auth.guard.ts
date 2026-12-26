@@ -64,7 +64,7 @@ export class AuthGuard implements CanActivate {
     const portal = currentPortal();
     if (portal && req.headers.origin && req.headers.origin !== 'https://' + portal + '.roofpos.com') throw portalDenied();
     if (this.reflector.getAllAndOverride<boolean>(PUBLIC_KEY, targets)) {
-      if (portal && !['/auth/login', '/auth/login/2fa', '/auth/password/forgot', '/auth/password/reset', '/health', '/health/ready'].includes(req.route?.path)) throw portalDenied();
+      if (portal && !['/auth/login', '/auth/login/2fa', '/auth/password/forgot', '/auth/password/reset', '/auth/password/reset/check', '/health', '/health/ready'].includes(req.route?.path)) throw portalDenied();
       return true;
     }
 

@@ -86,7 +86,7 @@ export class SalesController {
 
   @Get('summary')
   summary(@CurrentAccess() access: Access, @Query() q: SalesSummaryQueryDto) {
-    return this.reports.summary(access, q);
+    return q.byCurrency ? this.reports.summaryByCurrency(access, q) : this.reports.summary(access, q);
   }
 
   /** Yoğunluk (gün × saat), garson, KDV ve indirim kırılımları. */

@@ -8,7 +8,7 @@
  * hammaddenin maliyeti değişince (giriş, onaylı fatura, transfer, elle
  * maliyet) reçetenin yeni maliyeti değiştiyse gerekçesiyle bir satır yazılır.
  */
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, type StockCostRecord } from '@prisma/client';
 
 import { Access } from '../access/access';
@@ -17,15 +17,18 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { costJump } from '../finance/controls/controls';
 import { controlsOf } from '../finance/controls/controls.service';
 import { CsvColumn } from '../reports/csv';
-import { COST_READERS } from './cost-access';
+import { COST_READERS, seesCost } from './cost-access';
+import { branchLastPrices, costRules, movingAverage } from './daily-costs';
 import { convertUnitPrice, Dec, num, ZERO } from './stock';
-import { profitOf, recipeCost, unitCostOf } from './stock-calc';
+import { type CostLookup, profitOf, recipeCost, suggestPrice, unitCostOf } from './stock-calc';
 import { actorName, assertSeesBusiness, coveredBusiness, dbDay, iso, requireAny, stockReportDay, unitMap, unitsFor, visibleBranches } from './stock-common';
 import { ExportFile, exportFile } from './stock-products.service';
-import { lastSalePrices, loadRecipeData, RecipeData, RecipeRow, toShape } from './stock-recipe-data';
-import { CostQueryDto, CostRecordDto, RecalculateDto } from './stock2.dto';
+import { extraCostsOf, lastSalePrices, loadRecipeData, RecipeData, recipeIngredients, RecipeRow, saleTaxRates, toShape } from './stock-recipe-data';
+import { CostQueryDto, CostRecordDto, ReasonDto, RecalculateDto } from './stock2.dto';
+import { lockProducts } from './stock-locks';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
+import { foldTr } from '../db/tr-search';
 
 export { COST_READERS };
 
@@ -54,6 +57,8 @@ export interface CostRecordInput {
   source: 'ENTRY' | 'INVOICE' | 'TRANSFER' | 'MANUAL';
   sourceId?: string | null;
   note?: string | null;
+  /** `previousCost`un karttaki tarihi; elle girilen kaydın iptalinde kart ona döner. */
+  previousCostAt?: Date | null;
 }
 
 @Injectable()
@@ -73,6 +78,7 @@ export class StockCostsService {
         productId: i.productId,
         unitCost: i.unitCost,
         previousCost: i.previousCost,
+        previousCostAt: i.previousCostAt ?? null,
         effectiveDate: i.effectiveDate,
         source: i.source,
         sourceId: i.sourceId ?? null,
@@ -107,8 +113,9 @@ export class StockCostsService {
       // Üretim ve açılış maliyeti geçmişe yazılmaz; kart onlardan geldiyse gün ya da tutar bu belgeninkiyle tutmaz.
       if (!mine.some((r) => p.lastCost?.eq(r.unitCost) && p.lastCostAt?.getTime() === r.effectiveDate.getTime())) continue;
       const latest = await tx.stockCostRecord.findFirst({ where: { productId: p.id, status: 'ACTIVE' }, orderBy: [{ effectiveDate: 'desc' }, { createdAt: 'desc' }] });
-      const after = latest ? latest.unitCost : mine[0].previousCost;
-      await tx.stockProduct.update({ where: { id: p.id }, data: { lastCost: after, lastCostAt: latest?.effectiveDate ?? null } });
+      const before = latest ? null : await this.unrecordedBefore(tx, mine[0]);
+      const after = latest ? latest.unitCost : (before?.cost ?? null);
+      await tx.stockProduct.update({ where: { id: p.id }, data: { lastCost: after, lastCostAt: latest?.effectiveDate ?? before?.at ?? null } });
       changes.push({ productId: p.id, before: p.lastCost, after });
     }
     await this.afterCostChange(tx, accountId, businessId, changes);
@@ -181,15 +188,24 @@ export class StockCostsService {
       include: { groups: { orderBy: { sortOrder: 'asc' }, include: { options: { orderBy: { sortOrder: 'asc' } } } }, lines: { orderBy: { sortOrder: 'asc' } }, costs: { orderBy: { createdAt: 'desc' }, take: 2 } },
       orderBy: { name: 'asc' },
     });
-    const text = q.q?.trim().toLocaleLowerCase('tr-TR');
-    const filtered = text ? recipes.filter((r) => r.name.toLocaleLowerCase('tr-TR').includes(text) || (r.category ?? '').toLocaleLowerCase('tr-TR').includes(text)) : recipes;
+    const text = foldTr(q.q ?? '');
+    const filtered = text ? recipes.filter((r) => foldTr(r.name).includes(text) || foldTr(r.category ?? '').includes(text)) : recipes;
     const prices = await lastSalePrices(tx, q.businessId, filtered.filter((r) => r.productKey && r.salePrice === null).map((r) => r.productKey!));
+    const rates = await saleTaxRates(tx, q.businessId, filtered.filter((r) => r.productKey).map((r) => r.productKey!));
     const units = await unitMap(tx);
     const { costJumpPct } = await controlsOf(tx, q.businessId);
+    const branch = q.branchId ? await this.branchPrices(tx, access, q.businessId, q.branchId) : null;
+    const branchLookup: CostLookup = (id) => {
+      const info = data.lookup(id);
+      const own = branch?.get(id);
+      return info && own ? { ...info, unitCost: own } : info;
+    };
     const all = filtered.map((r) => {
       const c = this.costOf(r, data);
       const salePrice = r.kind === 'MENU' ? (r.salePrice ?? (r.productKey ? (prices.get(r.productKey) ?? null) : null)) : null;
-      const p = profitOf(salePrice, c.cost);
+      const taxRateBp = r.productKey ? (rates.get(r.productKey) ?? null) : null;
+      const p = profitOf(salePrice, c.cost, taxRateBp);
+      const suggestion = q.targetMargin !== undefined && r.kind === 'MENU' ? suggestPrice(c, taxRateBp, q.targetMargin, q.roundTo) : null;
       const prev = r.costs[1];
       const semiProduct = r.stockProductId ? data.products.get(r.stockProductId) : undefined;
       return {
@@ -207,19 +223,43 @@ export class StockCostsService {
         costMin: c.min,
         costMax: c.max,
         unitCost: c.perUnit,
+        ...extraCostsOf(r),
         incomplete: c.incomplete,
         missing: c.missing,
         salePrice,
         salePriceSource: r.salePrice !== null ? 'RECIPE' : salePrice !== null ? 'POS' : null,
+        taxRateBp,
         ...p,
+        ...(suggestion ? { ...suggestion, suggestedDifference: suggestion.suggestedPrice === null || salePrice === null ? null : suggestion.suggestedPrice - salePrice } : {}),
         lastChangeAt: r.costs[0]?.createdAt ?? null,
         lastChangeReason: r.costs[0]?.reason ?? null,
         previousCost: prev?.cost ?? null,
         archived: !!r.archivedAt,
+        ...(branch ? this.branchCost(r, data, branch, branchLookup, c.incomplete ? null : c.cost) : {}),
         ...costJump(c.cost, r.costs.map((x) => x.cost), costJumpPct),
       };
     });
     return q.jump ? all.filter((i) => i.costJump) : all;
+  }
+
+  /** Şubenin kendi son alış fiyatları; kişi o şubenin maliyetini görebiliyorsa. */
+  private async branchPrices(tx: Tx, access: Access, businessId: string, branchId: string) {
+    const branch = await tx.branch.findFirst({ where: { id: branchId, businessId }, select: { id: true, businessId: true } });
+    if (!branch) throw new NotFoundException('Şube bulunamadı.');
+    if (!seesCost(access, [branch])) throw new ForbiddenException('Bu şubenin maliyetini göremezsiniz.');
+    return branchLastPrices(tx, branchId);
+  }
+
+  /** Reçetenin şube fiyatlarıyla maliyeti; şubenin almadığı malzemede işletmenin fiyatı. */
+  private branchCost(r: RecipeRow, data: RecipeData, own: Map<string, Dec>, lookup: CostLookup, cost: number | null) {
+    const c = recipeCost(toShape(r), lookup);
+    const ingredients = [...recipeIngredients([r], data.semiByProduct)].filter((id) => !data.semiByProduct.get(id)?.lines.length);
+    const branchCost = c.incomplete ? null : c.cost;
+    return {
+      branchCost,
+      branchDifference: branchCost === null || cost === null ? null : branchCost - cost,
+      branchPricedIngredients: `${ingredients.filter((id) => own.has(id)).length}/${ingredients.length}`,
+    };
   }
 
   list(access: Access, q: CostQueryDto) {
@@ -238,6 +278,9 @@ export class StockCostsService {
           costJumpPct: items[0]?.costJumpPct ?? (await controlsOf(tx, q.businessId)).costJumpPct,
         },
         canManage: access.coversBusiness('STOCK_MANAGE', q.businessId),
+        /** Yetenek: `targetMargin` ile fiyat önerisi. Kâr KDV hariç fiyattandır. */
+        priceSuggestion: true,
+        profitBase: 'NET',
       };
     });
   }
@@ -252,11 +295,26 @@ export class StockCostsService {
       { header: t(lang, 'Kategori'), value: (r) => r.category ?? '' },
       { header: t(lang, 'Satış fiyatı (TL)'), value: (r) => tl(r.salePrice) },
       { header: t(lang, 'Maliyet (TL)'), value: (r) => tl(r.cost) },
+      ...(q.branchId ? [
+        { header: t(lang, 'Şube maliyeti (TL)'), value: (r: Row) => tl(r.branchCost ?? null) },
+        { header: t(lang, 'Şube farkı (TL)'), value: (r: Row) => tl(r.branchDifference ?? null) },
+        { header: t(lang, 'Şube fiyatı olan malzeme'), value: (r: Row) => r.branchPricedIngredients ?? '' },
+      ] : []),
+      ...(rows.some((r) => r.laborCost || r.packagingCost || r.otherCost) ? [
+        { header: t(lang, 'İşçilik (TL)'), value: (r: Row) => tl(r.laborCost) },
+        { header: t(lang, 'Paketleme (TL)'), value: (r: Row) => tl(r.packagingCost) },
+        { header: t(lang, 'Diğer (TL)'), value: (r: Row) => tl(r.otherCost) },
+      ] : []),
       { header: t(lang, 'En düşük maliyet (TL)'), value: (r) => tl(r.costMin) },
       { header: t(lang, 'En yüksek maliyet (TL)'), value: (r) => tl(r.costMax) },
+      { header: t(lang, 'KDV hariç satış fiyatı (TL)'), value: (r) => tl(r.netPrice) },
       { header: t(lang, 'Brüt kâr (TL)'), value: (r) => tl(r.grossProfit) },
       { header: t(lang, 'Kâr marjı (%)'), value: (r) => r.margin ?? '' },
       { header: t(lang, 'Maliyet üzerine kâr (%)'), value: (r) => r.markup ?? '' },
+      ...(q.targetMargin !== undefined ? [
+        { header: t(lang, 'Hedef marj (%)'), value: (r: Row) => (r.kind === 'MENU' ? q.targetMargin! : '') },
+        { header: t(lang, 'Önerilen fiyat (KDV dahil, TL)'), value: (r: Row) => tl(r.suggestedPrice ?? null) },
+      ] : []),
       { header: t(lang, 'Eksik maliyet'), value: (r) => (r.incomplete ? t(lang, 'Evet: {liste}', { liste: r.missing.join(', ') }) : t(lang, 'Hayır')) },
       { header: t(lang, 'Önceki hesaplanan maliyet (TL)'), value: (r) => tl(r.costBaseline) },
       { header: t(lang, 'Maliyet değişimi (%)'), value: (r) => r.costChangePct ?? '' },
@@ -266,13 +324,13 @@ export class StockCostsService {
   }
 
   /** Reçetenin maliyet dökümü: satır ve opsiyon maliyetleri, geçmiş. */
-  detail(access: Access, recipeId: string) {
+  detail(access: Access, recipeId: string, target: Pick<CostQueryDto, 'targetMargin' | 'roundTo'> = {}) {
     requireAny(access, COST_READERS);
     return this.db.run(access, async (tx) => {
       const r = await tx.stockRecipe.findUnique({ where: { id: recipeId }, select: { businessId: true } });
       if (!r) throw new NotFoundException('Reçete bulunamadı.');
-      const [item] = (await this.rows(tx, access, { businessId: r.businessId, archived: undefined })).filter((x) => x.id === recipeId);
-      const archivedItem = item ?? (await this.rows(tx, access, { businessId: r.businessId, archived: true })).find((x) => x.id === recipeId);
+      const [item] = (await this.rows(tx, access, { ...target, businessId: r.businessId, archived: undefined })).filter((x) => x.id === recipeId);
+      const archivedItem = item ?? (await this.rows(tx, access, { ...target, businessId: r.businessId, archived: true })).find((x) => x.id === recipeId);
       if (!archivedItem) throw new NotFoundException('Reçete bulunamadı.');
       const data = await loadRecipeData(tx, r.businessId);
       const full = await tx.stockRecipe.findUniqueOrThrow({
@@ -288,6 +346,7 @@ export class StockCostsService {
           productName: p?.name ?? '',
           quantity: Number(l.quantity),
           unit: l.unit.abbreviation,
+          wastePercent: Number(l.wastePercent),
           baseQuantity: Number(l.baseQuantity),
           baseUnit: p ? (units.get(p.unitId)?.abbreviation ?? '') : '',
           unitCost: unit ? Math.round(Number(unit) * 100) / 100 : null,
@@ -313,7 +372,7 @@ export class StockCostsService {
             lines: full.lines.filter((l) => l.optionId === o.id).map(lineView),
           })),
         })),
-        history: history.map((h) => ({ id: h.id, createdAt: h.createdAt, cost: h.cost, costMin: h.costMin, costMax: h.costMax, salePrice: h.salePrice, incomplete: h.incomplete, reason: h.reason, ...profitOf(h.salePrice, h.cost) })),
+        history: history.map((h) => ({ id: h.id, createdAt: h.createdAt, cost: h.cost, costMin: h.costMin, costMax: h.costMax, salePrice: h.salePrice, incomplete: h.incomplete, reason: h.reason, ...profitOf(h.salePrice, h.cost, archivedItem.taxRateBp) })),
       };
     });
   }
@@ -348,11 +407,14 @@ export class StockCostsService {
       const p = await this.product(tx, access, productId);
       const rows = await tx.stockCostRecord.findMany({ where: { productId }, orderBy: [{ effectiveDate: 'desc' }, { createdAt: 'desc' }], take: 200 });
       const units = await unitMap(tx);
+      const canManage = access.coversBusiness('STOCK_MANAGE', p.businessId);
       return {
         lastCost: num(p.lastCost),
         lastCostAt: p.lastCostAt ? iso(p.lastCostAt) : null,
         unit: units.get(p.unitId)?.abbreviation ?? '',
-        canManage: access.coversBusiness('STOCK_MANAGE', p.businessId),
+        canManage,
+        /** Yetenek: elle girilen kaydın iptali. */
+        manualCancel: true,
         items: rows.map((r) => ({
           id: r.id,
           effectiveDate: iso(r.effectiveDate),
@@ -362,6 +424,11 @@ export class StockCostsService {
           sourceLabel: COST_SOURCE_LABEL[r.source] ?? r.source,
           sourceId: r.sourceId,
           status: r.status,
+          /** Elle girilmiş ve geçerli kayıt iptal edilebilir; belgeden gelen, belgesiyle iptal edilir. */
+          cancellable: r.source === 'MANUAL' && r.status === 'ACTIVE' && canManage,
+          cancelledAt: r.cancelledAt,
+          cancelledByName: r.cancelledByName,
+          cancelReason: r.cancelReason,
           note: r.note,
           createdByName: r.createdByName,
           createdAt: r.createdAt,
@@ -377,6 +444,8 @@ export class StockCostsService {
    */
   addCost(access: Access, productId: string, dto: CostRecordDto) {
     return this.db.run(access, async (tx) => {
+      // İki maliyet aynı anda girilirse ikincisi birincinin sonucunu görür.
+      await lockProducts(tx, [productId]);
       const p = await tx.stockProduct.findUnique({ where: { id: productId }, select: { id: true, name: true, businessId: true, unitId: true, lastCost: true, lastCostAt: true, archivedAt: true } });
       if (!p) throw new NotFoundException('Ürün bulunamadı.');
       if (!access.coversBusiness('STOCK_MANAGE', p.businessId)) {
@@ -396,7 +465,7 @@ export class StockCostsService {
       const name = await actorName(tx, access);
       const applies = !p.lastCostAt || p.lastCostAt.getTime() <= date.getTime();
       await this.record(tx, { accountId: access.accountId, userId: access.userId, name }, [
-        { businessId: p.businessId, productId, unitCost: base, previousCost: p.lastCost, effectiveDate: date, source: 'MANUAL', note: dto.note },
+        { businessId: p.businessId, productId, unitCost: base, previousCost: p.lastCost, previousCostAt: p.lastCostAt, effectiveDate: date, source: 'MANUAL', note: dto.note },
       ]);
       if (applies) {
         await tx.stockProduct.update({ where: { id: productId }, data: { lastCost: base, lastCostAt: date } });
@@ -405,6 +474,68 @@ export class StockCostsService {
       await audit(tx, access, { action: 'stock.cost_recorded', entityType: 'STOCK_PRODUCT', entityId: productId, meta: { name: p.name, unitCost: Number(base), previousCost: num(p.lastCost), effectiveDate: day, applied: applies } });
       return { applied: applies, lastCost: Number(applies ? base : p.lastCost ?? 0) };
     });
+  }
+
+  /**
+   * Elle girilen maliyet kaydının iptali. Kayıt silinmez: kim, ne zaman, neden
+   * iptal etti yazılır. Kartın maliyeti bu kayıttan geliyorsa önceki geçerli
+   * maliyete döner; daha yeni bir maliyet varsa kart değişmez. Belgeden gelen
+   * kayıt (giriş, fatura, transfer) belgesiyle iptal edilir. İptal edilmiş
+   * kaydın yeniden iptali bir şey değiştirmez, aynı sonucu döner.
+   */
+  cancelCost(access: Access, recordId: string, dto: ReasonDto) {
+    return this.db.run(access, async (tx) => {
+      const found = await tx.stockCostRecord.findUnique({ where: { id: recordId }, select: { productId: true, businessId: true } });
+      if (!found) throw new NotFoundException('Maliyet kaydı bulunamadı.');
+      if (!access.coversBusiness('STOCK_MANAGE', found.businessId)) {
+        requireAny(access, ['STOCK_MANAGE']);
+        throw new ForbiddenException('Bu işlem işletmenin tamamını kapsayan yetki ister.');
+      }
+      const reason = dto.reason.trim();
+      if (reason.length < 5) throw new BadRequestException('Gerekçe en az 5 karakter olmalı.');
+      await lockProducts(tx, [found.productId]);
+      const r = await tx.stockCostRecord.findUniqueOrThrow({ where: { id: recordId } });
+      const p = await tx.stockProduct.findUniqueOrThrow({ where: { id: r.productId }, select: { id: true, name: true, lastCost: true, lastCostAt: true } });
+      if (r.source !== 'MANUAL') throw new ConflictException({ statusCode: 409, code: 'COST_RECORD_FROM_DOCUMENT', message: 'Bu maliyet bir belgeden geliyor; belgeyi iptal edin.' });
+      if (r.status !== 'ACTIVE') return { id: r.id, status: r.status, alreadyCancelled: true, reverted: false, lastCost: num(p.lastCost), lastCostAt: p.lastCostAt ? iso(p.lastCostAt) : null };
+      const name = await actorName(tx, access);
+      await tx.stockCostRecord.update({ where: { id: r.id }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelledById: access.userId, cancelledByName: name, cancelReason: reason } });
+      let after: { cost: Dec | null; at: Date | null } = { cost: p.lastCost, at: p.lastCostAt };
+      const reverted = !!p.lastCost?.eq(r.unitCost) && p.lastCostAt?.getTime() === r.effectiveDate.getTime();
+      if (reverted) {
+        after = await this.costBefore(tx, r);
+        await tx.stockProduct.update({ where: { id: p.id }, data: { lastCost: after.cost, lastCostAt: after.at } });
+        await this.afterCostChange(tx, access.accountId, r.businessId, [{ productId: p.id, before: p.lastCost, after: after.cost }]);
+      }
+      await audit(tx, access, { action: 'stock.cost_cancelled', entityType: 'STOCK_PRODUCT', entityId: p.id, meta: { name: p.name, recordId: r.id, unitCost: Number(r.unitCost), effectiveDate: iso(r.effectiveDate), reason, reverted, unitCostAfter: num(after.cost) } });
+      return { id: r.id, status: 'CANCELLED', alreadyCancelled: false, reverted, lastCost: num(after.cost), lastCostAt: after.at ? iso(after.at) : null };
+    });
+  }
+
+  /** İptal edilen elle girişten önce geçerli olan maliyet: kalan en yeni geçerli kayıt ya da kayıtsız (açılış, üretim) maliyet. */
+  private async costBefore(tx: Tx, r: StockCostRecord): Promise<{ cost: Dec | null; at: Date | null }> {
+    const latest = await tx.stockCostRecord.findFirst({ where: { productId: r.productId, status: 'ACTIVE' }, orderBy: [{ effectiveDate: 'desc' }, { createdAt: 'desc' }] });
+    const before = latest && latest.createdAt > r.createdAt ? null : await this.unrecordedBefore(tx, r);
+    if (before) return { cost: before.cost, at: before.at ?? latest?.effectiveDate ?? null };
+    return { cost: latest?.unitCost ?? null, at: latest?.effectiveDate ?? null };
+  }
+
+  /**
+   * Üretim ve açılış maliyeti geçmişe yazılmaz, yalnız sonraki kaydın önceki
+   * maliyetinde kalır. İptal edilmiş kayıtlar atlanarak geriye gidilir; önceki
+   * maliyet geçerli bir kayıttan geliyorsa ya da hiç yoksa null.
+   */
+  private async unrecordedBefore(tx: Tx, r: Pick<StockCostRecord, 'productId' | 'previousCost'> & Partial<StockCostRecord>): Promise<{ cost: Dec; at: Date | null } | null> {
+    const older = await tx.stockCostRecord.findMany({ where: { productId: r.productId, ...(r.id ? { id: { not: r.id }, createdAt: { lte: r.createdAt } } : {}) }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] });
+    let cost = r.previousCost;
+    let at = r.previousCostAt ?? null;
+    for (const o of older) {
+      if (!cost || !o.unitCost.eq(cost) || (at && o.effectiveDate.getTime() !== at.getTime())) continue;
+      if (o.status === 'ACTIVE') return null;
+      cost = o.previousCost;
+      at = o.previousCostAt;
+    }
+    return cost && { cost, at };
   }
 
   /**
@@ -424,15 +555,15 @@ export class StockCostsService {
       const keys = [...new Set(lines.map((l) => l.recipe.productKey).filter((k): k is string => !!k))];
       const since = new Date(Date.now() - 90 * 86_400_000);
       const sold = keys.length
-        ? await tx.$queryRaw<{ key: string; qty: Prisma.Decimal }[]>(Prisma.sql`
-            SELECT si."product_key" AS key, SUM(si."quantity") AS qty FROM "sale_items" si JOIN "sales" s ON s."id" = si."sale_id"
+        ? await tx.$queryRaw<{ key: string; qty: Prisma.Decimal; portions: Prisma.Decimal }[]>(Prisma.sql`
+            SELECT si."product_key" AS key, SUM(si."quantity") AS qty, SUM(si."quantity" * COALESCE(si."portion_milli", 1000) / 1000) AS portions FROM "sale_items" si JOIN "sales" s ON s."id" = si."sale_id"
             WHERE s."business_id" = ${p.businessId}::uuid AND s."sold_at" >= ${since} AND s."status" = 'COMPLETED' AND s."type" = 'SALE'
               AND si."product_key" IN (${Prisma.join(keys)})
             GROUP BY si."product_key"`)
         : [];
-      const soldOf = new Map(sold.map((s) => [s.key, Number(s.qty)]));
+      const soldOf = new Map(sold.map((s) => [s.key, { quantity: Number(s.qty), portions: Number(s.portions) }]));
       const usage = lines.map((l) => {
-        const qty = l.recipe.productKey ? (soldOf.get(l.recipe.productKey) ?? 0) : 0;
+        const { quantity, portions } = (l.recipe.productKey ? soldOf.get(l.recipe.productKey) : undefined) ?? { quantity: 0, portions: 0 };
         return {
           recipeId: l.recipe.id,
           recipeName: l.recipe.name,
@@ -441,18 +572,21 @@ export class StockCostsService {
           quantity: Number(l.quantity),
           unit: l.unit.abbreviation,
           baseQuantity: Number(l.baseQuantity),
-          soldQuantity: qty,
-          consumed: Math.round(Number(l.baseQuantity) * qty * 10_000) / 10_000,
+          soldQuantity: quantity,
+          consumed: Math.round(Number(l.baseQuantity) * portions * 10_000) / 10_000,
         };
       });
       const totalConsumed = usage.reduce((s, u) => s + u.consumed, 0);
-      const purchases = await tx.stockMovement.findMany({ where: { productId, type: 'PURCHASE', businessDate: { gte: since }, unitCost: { not: null } }, select: { quantity: true, unitCost: true } });
+      // Fiyatıyla geri alınan alış (iptal, onay kaldırma, geri çevrilen mal) düşülür; yoksa her onay turu miktarı şişirir.
+      const purchases = await tx.stockMovement.findMany({ where: { productId, OR: [{ type: 'PURCHASE', costGiven: true }, { type: 'PURCHASE', costGiven: null }, { type: 'PURCHASE_REVERSAL', costGiven: true }], businessDate: { gte: since }, unitCost: { not: null } }, select: { quantity: true, unitCost: true } });
       let qty = ZERO;
       let value = ZERO;
       for (const m of purchases) {
         qty = qty.add(m.quantity);
         value = value.add(m.quantity.mul(m.unitCost!));
       }
+      const average = await movingAverage(tx, p.businessId, productId);
+      const rule = (await costRules(tx, [p.businessId])).get(p.businessId)!;
       const recipe = data.semiByProduct.get(productId);
       const unitCost = unitCostOf(productId, data.lookup);
       return {
@@ -460,7 +594,9 @@ export class StockCostsService {
         lastCost: num(p.lastCost),
         lastCostAt: p.lastCostAt ? iso(p.lastCostAt) : null,
         averageCost90: qty.gt(0) ? Math.round(Number(value.div(qty)) * 100) / 100 : null,
-        purchaseQuantity90: Number(qty),
+        purchaseQuantity90: Math.max(0, Number(qty)),
+        movingAverageCost: average === null ? null : Math.round(average * 100) / 100,
+        costMethod: rule.method,
         recipeCost: recipe ? (unitCost ? Math.round(Number(unitCost) * 100) / 100 : null) : null,
         semiRecipeId: recipe?.id ?? null,
         usedIn: usage.map((u) => ({ ...u, share: totalConsumed > 0 ? Math.round((u.consumed / totalConsumed) * 1000) / 10 : null })),

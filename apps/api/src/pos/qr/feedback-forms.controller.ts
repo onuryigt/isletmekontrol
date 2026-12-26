@@ -2,9 +2,11 @@ import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query } fr
 import type { Access } from '../../access/access';
 import { CurrentAccess, RequirePermission } from '../../common/decorators';
 import { PrismaService, Tx } from '../../db/prisma.service';
+import { NotificationsService } from '../../notifications/notifications.service';
 import { adminScope, BranchScope } from '../delivery/settings';
 import { archiveForm, formDetail, formReport, listForms, saveForm, setFormActive } from './feedback-forms';
-import { FeedbackFormDto, FormActiveDto } from './feedback-forms.dto';
+import { FeedbackFormDto, FeedbackSeenDto, FormActiveDto } from './feedback-forms.dto';
+import { markSeen, seenFilter, signalFeedback } from './feedback-seen';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 
@@ -25,8 +27,8 @@ export class QrFeedbackFormsController {
   @Get(':id')
   detail(@CurrentAccess() a: Access, @Id('branchId') b: string, @Id() id: string) { return this.run(a, b, (tx, s) => formDetail(tx, s, id)); }
   @Get(':id/report')
-  report(@CurrentAccess() a: Access, @Id('branchId') b: string, @Id() id: string, @Query('from') from?: string, @Query('to') to?: string) {
-    return this.run(a, b, (tx, s) => formReport(tx, s, id, from || undefined, to || undefined));
+  report(@CurrentAccess() a: Access, @Id('branchId') b: string, @Id() id: string, @Query('from') from?: string, @Query('to') to?: string, @Query('seen') seen?: string) {
+    return this.run(a, b, (tx, s) => formReport(tx, s, id, from || undefined, to || undefined, seenFilter(seen)));
   }
   @Post(':id')
   @HttpCode(200)
@@ -42,5 +44,22 @@ export class QrFeedbackFormsController {
   @HttpCode(200)
   archive(@CurrentAccess() a: Access, @Id('branchId') b: string, @Id() id: string) {
     return this.run(a, b, (tx, s) => archiveForm(tx, s, a, id));
+  }
+}
+
+/** Görüşü görüldü yapar; hem sabit hem özel formun görüşleri için. */
+@Controller('pos/delivery/:branchId/feedback')
+@RequirePermission('POS_MANAGE')
+export class QrFeedbackController {
+  constructor(private db: PrismaService, private notifications: NotificationsService) { }
+  @Post('seen')
+  @HttpCode(200)
+  seen(@CurrentAccess() a: Access, @Id('branchId') b: string, @Body() dto: FeedbackSeenDto) {
+    return this.db.run(a, async tx => {
+      const s = await adminScope(tx, a, b);
+      const result = await markSeen(tx, s, a, dto);
+      if (result.updated) await signalFeedback(tx, this.notifications, s);
+      return result;
+    });
   }
 }

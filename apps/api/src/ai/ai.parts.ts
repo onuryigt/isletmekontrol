@@ -11,9 +11,14 @@ import { PrismaService } from '../db/prisma.service';
 import { PlatformKeyStore } from './platform-key-store';
 import { AI_PROVIDER, aiProviderFromEnv } from './provider';
 import { AiReportAnswers } from './report-answers';
+import { AiRunsScheduler } from './runs.scheduler';
+import { AiRunsService } from './runs.service';
 import { AiToolsService } from './tools';
 import { AiWriteActionsController } from './write-actions.controller';
 import { AiWriteActionsService } from './write-actions.service';
+import { AiFileQuestionService } from './file-question.service';
+import { MonthlyAdviceService } from './monthly-advice.service';
+import { ReportCommentService } from './report-comment.service';
 import { AiInvoiceDraftService } from './invoice-draft.service';
 
 /** 56. aşama: yapay zekâ asistanı, kredi ve dış asistan bağlantısı (MCP). */
@@ -29,5 +34,10 @@ export const AI_PROVIDERS = [
   OwnKeysService,
   AiWriteActionsService,
   AiInvoiceDraftService,
+  AiFileQuestionService,
+  ReportCommentService,
+  MonthlyAdviceService,
   AiOAuthService,
+  AiRunsService,
+  AiRunsScheduler,
 ];

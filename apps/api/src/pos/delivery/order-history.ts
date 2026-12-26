@@ -10,6 +10,7 @@ import type { Prisma, SalePaymentMethod } from '@prisma/client';
 import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 import type { Access } from '../../access/access';
 import { audit } from '../../audit/audit';
+import { changed } from '../../audit/changes';
 import type { Tx } from '../../db/prisma.service';
 import { t } from '../../i18n/dictionary';
 import type { Lang } from '../../i18n/language';
@@ -17,6 +18,8 @@ import { tmsg } from '../../i18n/msg';
 import { openConnectionSecret } from '../../pos-hub/secret';
 import { paymentKeyOf } from '../../sales/normalized';
 import { buildXlsx } from '../../timesheet/xlsx';
+import { mobilePaymentOf } from '../../mobile-app/mobile-refund';
+import { mobileEditRefusal } from '../payments';
 import { ensurePosSource, seedMappings } from '../sales-bridge';
 import { lastCourierReceipt } from './courier';
 import { addressContact } from './customers';
@@ -25,6 +28,7 @@ import { connectionId } from './drivers';
 import { BranchScope, settings } from './settings';
 import { deliveryReportRange } from './reports';
 import { deliveryTimeSource, GROUPS, LABELS } from './workflow';
+import { trContains } from '../../db/tr-search';
 
 export const HISTORY_GROUPS = ['PENDING', 'PREPARING', 'ROAD', 'DONE', 'CANCELLED'] as const;
 export const COURIER_STATES = ['UNASSIGNED', 'ASSIGNED', 'ROAD', 'DELIVERED'] as const;
@@ -94,7 +98,7 @@ export function courierWhere(states: CourierState[]): Prisma.PosDeliveryWhereInp
 async function matchingCustomers(tx: Tx, s: BranchScope, q: string) {
   const digits = /^[+()0-9 -]+$/.test(q) ? q.replace(/\D/g, '') : '';
   if (digits && digits.length < 4) return [];
-  const rows = await tx.posCustomer.findMany({ where: { branchId: s.branchId, ...(digits ? {} : { name: { contains: q, mode: 'insensitive' } }) }, select: { id: true, name: true, phoneCipher: true } });
+  const rows = await tx.posCustomer.findMany({ where: { branchId: s.branchId, ...(digits ? {} : trContains('name', q)) }, select: { id: true, name: true, phoneCipher: true } });
   if (!digits) return rows.map(r => r.id);
   return rows.filter(r => {
     try { return openConnectionSecret<string>(connectionId(s, r.id), r.phoneCipher).endsWith(digits); } catch { return false; }
@@ -105,7 +109,7 @@ export async function historyWhere(tx: Tx, s: BranchScope, f: HistoryQuery) {
   const and: Prisma.PosDeliveryWhereInput[] = [{ branchId: s.branchId }];
   let range: { from: string; to: string } | null = null;
   if (!f.all) {
-    const r = deliveryReportRange(f.from, f.to, s.timezone);
+    const r = deliveryReportRange(f.from, f.to, s.timezone, new Date(), s.dayShift ?? 0);
     range = { from: r.from, to: r.to };
     and.push({ createdAt: { gte: r.fromAt, lt: r.until } });
   }
@@ -120,7 +124,7 @@ export async function historyWhere(tx: Tx, s: BranchScope, f: HistoryQuery) {
     and.push({ OR: [
       ...(number !== null ? [{ ticket: { number } }] : []),
       ...(ids.length ? [{ customerId: { in: ids } }] : []),
-      { externalOrders: { some: { externalId: { contains: f.q, mode: 'insensitive' as const } } } },
+      { externalOrders: { some: trContains('externalId', f.q) } },
     ] });
   }
   return { where: { AND: and } satisfies Prisma.PosDeliveryWhereInput, range };
@@ -180,6 +184,7 @@ export async function orderHistory(tx: Tx, s: BranchScope, access: Access, raw: 
       id: d.id, number: d.ticket.number, total: d.ticket.total, createdAt: d.createdAt, completedAt: d.completedAt,
       channel: d.channel, status: d.status, group: GROUPS[d.status], paymentChannel: d.paymentChannel, collected: d.collected,
       courier: d.courier, courierName: d.shift?.name ?? null, courierState: courierState(d),
+      ...(d.zoneName ? { zoneName: d.zoneName, deliveryFee: d.deliveryFee } : {}),
       externalId: d.externalOrders[0]?.externalId ?? null, name: d.customerId ? names.get(d.customerId) ?? null : null,
     })),
   };
@@ -199,6 +204,7 @@ export async function historyDetail(tx: Tx, s: BranchScope, access: Access, id: 
     channel: d.channel, status: d.status, group: GROUPS[d.status], paymentChannel: d.paymentChannel, collected: d.collected,
     name: customer?.name, phone: customer ? openConnectionSecret<string>(connectionId(s, customer.id), customer.phoneCipher) : undefined,
     addressLabel: address?.label ?? undefined, contact: address ? addressContact(s, address) || undefined : undefined, address: address?.address, location: address?.location, addressNote: address?.note,
+    ...(d.zoneName ? { zoneName: d.zoneName, deliveryFee: d.deliveryFee, deliveryFeeTax: d.deliveryFeeTax } : {}),
     note: d.note, scheduled: false, age: 0, late: false, urgent: false, promisedAt: d.promisedAt, timeSource: deliveryTimeSource(d), kitchenAt: d.kitchenAt, kitchenDue: d.kitchenDue,
     timeline: d.timeline, courierReceipt: lastCourierReceipt(d.timeline), reason: d.reason ?? undefined, courier: d.courier, shiftId: d.shiftId ?? undefined,
     shift: d.shiftId ? { id: d.shiftId, name: d.shift?.name ?? '' } : null, courierState: courierState(d), createdAt: d.createdAt, completedAt: d.completedAt,
@@ -263,6 +269,8 @@ export function paymentFixBlocker(d: {
  */
 export async function fixPayment(tx: Tx, s: BranchScope, access: Access, id: string, dto: PaymentFixDto) {
   if (!canFixPayment(access, s)) throw new ForbiddenException('Ödeme düzeltme yetkiniz yok.');
+  // Vardiya kapanışı ve teslimle aynı sıra: önce şube kilidi, sonra sipariş satırı. Aşağıda okunan vardiya işlem bitene dek kapanamaz.
+  await settings(tx, s, true);
   await tx.$queryRaw`SELECT id FROM pos_deliveries WHERE account_id = ${s.accountId}::uuid AND branch_id = ${s.branchId}::uuid AND id = ${id}::uuid FOR UPDATE`;
   const d = await tx.posDelivery.findFirst({ where: { branchId: s.branchId, id }, include: { ticket: { select: { id: true, number: true, status: true, total: true, saleId: true, businessDate: true, refundedTotal: true } }, shift: { select: { closedAt: true } } } });
   if (!d) throw new NotFoundException('Sipariş bulunamadı.');
@@ -277,24 +285,26 @@ export async function fixPayment(tx: Tx, s: BranchScope, access: Access, id: str
   });
   if (blocker) throw new ConflictException({ statusCode: 409, code: 'DELIVERY_PAYMENT_LOCKED', message: blocker });
   const p = payments[0];
+  if (await mobilePaymentOf(tx, p)) throw mobileEditRefusal();
   const name = DELIVERY_PAYMENT_NAMES[to];
   await tx.posTicketPayment.update({ where: { id: p.id }, data: { kind: to as SalePaymentMethod, name, tendered: to === 'CASH' ? p.amount : null } });
   if (d.ticket.saleId) {
+    const sourceId = await ensurePosSource(tx, s.accountId, s.businessId, s.branchId);
+    // Önce eşleme (kaynak kilidi), sonra satış satırı: eşleme düzeltmesiyle aynı sıra.
+    await seedMappings(tx, s.accountId, sourceId, { products: [], staff: [], payments: [{ label: name, kind: to as SalePaymentMethod }] });
     await tx.salePayment.updateMany({
       where: { saleId: d.ticket.saleId, method: from as SalePaymentMethod, label: p.name },
       data: { method: to as SalePaymentMethod, label: name, labelKey: paymentKeyOf(name, to as SalePaymentMethod) },
     });
-    const sourceId = await ensurePosSource(tx, s.accountId, s.businessId, s.branchId);
-    await seedMappings(tx, s.accountId, sourceId, { products: [], staff: [], payments: [{ label: name, kind: to as SalePaymentMethod }] });
   }
   if (d.shiftId && d.shift && !d.shift.closedAt) {
     const delta = (to === 'CASH' ? p.amount : 0) - (from === 'CASH' ? p.amount : 0);
-    if (delta) await tx.posCourierShift.update({ where: { id: d.shiftId, branchId: s.branchId }, data: { cash: { increment: delta } } });
+    if (delta) await tx.posCourierShift.update({ where: { id: d.shiftId, branchId: s.branchId, closedAt: null }, data: { cash: { increment: delta } } });
   }
   await tx.posDelivery.update({ where: { id: d.id }, data: { paymentChannel: to, collected: true } });
   await audit(tx, access, {
     action: 'pos.delivery_payment_fixed', entityType: 'PosDelivery', entityId: d.id,
-    meta: { ticketId: d.ticketId, number: d.ticket.number, from, to, amount: p.amount, ...(dto.reason?.trim() ? { reason: dto.reason.trim().slice(0, 200) } : {}) },
+    meta: { ticketId: d.ticketId, number: d.ticket.number, from, to, ...changed({ paymentMethod: from }, { paymentMethod: to }), amount: p.amount, ...(dto.reason?.trim() ? { reason: dto.reason.trim().slice(0, 200) } : {}) },
   });
   return { id: d.id, paymentChannel: to };
 }

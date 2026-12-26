@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { PanelAddressBook, draftErrors, draftRows, validMobile } from './PanelAddressBook';
+import { buildXlsx } from '../../../components/table/exportTable';
 import type { Customer } from './types';
 
 const ada: Customer = {
@@ -84,6 +85,29 @@ describe('Panel adres defteri', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Sil' }));
     await waitFor(() => expect(post).toHaveBeenCalledWith('/address/a2/remove', {}));
     expect(await screen.findByRole('status')).toHaveTextContent('Adres silindi.');
+  });
+
+  it('XLSX dosyasının satırlarını yükler; şablona uymayan dosyayı göndermez', async () => {
+    const { post } = setup();
+    await screen.findByText('Örnek Sk. No 1');
+    const headers = ['Ad', 'Tip', 'Telefon', 'Adres', 'Not', 'Konum', 'Adres adı', 'İrtibat telefonu'];
+    const pick = (title: string, head: string[], rows: (string | number | null)[][]) =>
+      fireEvent.change(screen.getByLabelText('XLSX dosyası seç'), { target: { files: [new File([buildXlsx({ title, headers: head, rows }) as BlobPart], 'adresler.xlsx')] } });
+    pick('Yanlış', ['Müşteri', 'Telefon'], [['Ece', '905330000011']]);
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(post).not.toHaveBeenCalledWith('/import', expect.anything());
+
+    const listed = post.mock.calls.filter(([path]) => path === '/customers').length;
+    // Excel telefonu sayıya çevirebilir; adressiz müşteri de satırdır.
+    pick('Adresler', headers, [['Ece Örnek', 'Kurumsal', 5330000011, 'Birinci Sk. 1', 'Kat 2', 'Moda', 'Ev', '905330000012'], ['Gel Al', 'Bireysel', '905330000013', null, null, null, null, null]]);
+    expect(await screen.findByRole('status')).toHaveTextContent('2 satır içe aktarıldı.');
+    expect(post).toHaveBeenCalledWith('/import', { rows: [
+      { name: 'Ece Örnek', kind: 'Kurumsal', phone: '5330000011', address: 'Birinci Sk. 1', note: 'Kat 2', location: 'Moda', label: 'Ev', contact: '905330000012' },
+      { name: 'Gel Al', kind: 'Bireysel', phone: '905330000013', address: undefined, note: '', location: '', label: '', contact: '' },
+    ] });
+    // Liste yeniden okunur ve eski hata kalkar.
+    expect(post.mock.calls.filter(([path]) => path === '/customers')).toHaveLength(listed + 1);
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('XLSX indir düğmesi indirmeyi başlatır', async () => {

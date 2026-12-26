@@ -57,12 +57,15 @@ import {
   tillDays,
   visibleBranches,
 } from './finance-common';
+import { openingDifferences } from '../pos/drawer/opening-difference';
+import { carriedCollections, CarriedCollections, carriedView, withCarried } from './carried-collections';
 import { closingSummaryMail } from './finance-mail';
 import { BranchSettings, settingsOf } from './finance-setup.service';
 import { ApproveClosingDto, BranchDayQueryDto, ClosingListQueryDto, RangeQueryDto, ReopenClosingDto, SaveClosingDto, SaveManualRevenueDto } from './finance.dto';
 import { dayWindow } from '../pos/drawer/session-day';
 import { t } from '../i18n/dictionary';
 import { recipientLanguages } from '../i18n/language';
+import { unfinishedDays } from '../pos/drawer/days';
 import { tmsg } from '../i18n/msg';
 import { diffTextL, longDateL, shortDateL } from './finance-i18n';
 
@@ -91,23 +94,51 @@ interface SystemSide {
   byLine: Map<string, number>;
   unallocated: number;
   receipts: number | null;
+  carried?: CarriedCollections | null;
 }
 
 // POS kapanışında beyanı sonradan değiştirsek de gün sonu sistem tarafı sabit kalır.
 export function posSnapshot(c?: Pick<ClosingRow, 'systemSnapshot'> | null) {
-  const s = c?.systemSnapshot as unknown as { pos?: boolean; total: number; receipts: number; cashAdjustment: number; byLine: Record<string, number> } | null;
+  const s = c?.systemSnapshot as unknown as { pos?: boolean; total: number; receipts: number; cashAdjustment: number; byLine: Record<string, number>; carriedCollections?: CarriedCollections;
+    /** Kasada sayılmayıp sistem tutarıyla doldurulan pay ve kalemin o andaki beyanı; eski kayıtta yoktur. */
+    undeclared?: Record<string, { amount: number; declared: number }> } | null;
   return s?.pos ? s : null;
+}
+
+/** Kalemin, kimse saymadığı için sistem tutarıyla doldurulan payı. Beyan sonradan değiştirildiyse kalemi artık bir kişi beyan etmiştir. */
+export function undeclaredOf(c: Pick<ClosingRow, 'systemSnapshot'> | null | undefined, line: { id: string; declared: number }): number {
+  const u = posSnapshot(c)?.undeclared?.[line.id];
+  return u && u.declared === line.declared ? u.amount : 0;
 }
 
 export function posSystem(c?: Pick<ClosingRow, 'systemSnapshot'> | null): SystemSide | null {
   const s = posSnapshot(c);
-  return s ? { source: 'TILL', total: s.total, receipts: s.receipts, byLine: new Map(Object.entries(s.byLine)), unallocated: 0 } : null;
+  return s ? { source: 'TILL', total: s.total, receipts: s.receipts, byLine: new Map(Object.entries(s.byLine)), unallocated: 0, carried: s.carriedCollections ?? null } : null;
 }
 
 interface Snapshot {
   source: RevenueSource;
   total: number;
+  /** Gönderildiği andaki günler arası adisyon tahsilatı. Eski kapanışlarda yoktur; okunuşları değişmez. */
+  carriedCollections?: CarriedCollections;
 }
+
+const snapshotOf = (s: SystemSide | null): Snapshot => ({ source: s?.source ?? 'NONE', total: s?.total ?? 0, ...(s?.carried ? { carriedCollections: s.carried } : {}) });
+
+const lockedClosing = (c?: Pick<ClosingRow, 'status'> | null) => c?.status === 'SUBMITTED' || c?.status === 'APPROVED';
+
+/**
+ * Panelden girilen kapanışın günler arası adisyon tahsilatı: gönderilmiş
+ * kapanışta kaydedilen, taslakta ve henüz girilmemiş günde o anki tutar.
+ * Satış ekranının kapanışında tutar `posSystem` ile gelir.
+ */
+export async function carriedOf(tx: Tx, branch: FinBranch, day: string, c: Pick<ClosingRow, 'status' | 'systemSnapshot'> | null, till: TillDay | undefined, now: Date): Promise<CarriedCollections | null> {
+  if (posSnapshot(c)) return null;
+  if (lockedClosing(c)) return storedCarried(c);
+  return hasTillData(till) ? carriedCollections(tx, branch.id, await dayWindow(tx, branch, now, day)) : null;
+}
+
+export const storedCarried = (c?: Pick<ClosingRow, 'systemSnapshot'> | null) => (c?.systemSnapshot as unknown as Snapshot | null)?.carriedCollections ?? null;
 
 const clean = (v: string | null | undefined) => {
   const t = (v ?? '').trim();
@@ -329,7 +360,8 @@ export class ClosingsService {
     );
     const figureOf = new Map(f.lines.map((l) => [l.lineId, l]));
     const snapshot = c.systemSnapshot as unknown as Snapshot | null;
-    const locked = c.status === 'SUBMITTED' || c.status === 'APPROVED';
+    const undeclared = new Map(lines.map((l) => [l.id, sees ? undeclaredOf(c, l) : 0]));
+    const locked = lockedClosing(c);
     return {
       id: c.id,
       businessId: c.businessId,
@@ -366,10 +398,16 @@ export class ClosingsService {
         archived: l.archived,
         declared: figureOf.get(l.id)!.declared,
         system: sees ? figureOf.get(l.id)!.system : null,
-        diff: sees ? figureOf.get(l.id)!.diff : null,
+        /** Kalemin bütünü sayılmadıysa fark yoktur denemez: boştur. */
+        diff: sees && !(undeclared.get(l.id) && undeclared.get(l.id) === l.declared) ? figureOf.get(l.id)!.diff : null,
+        /** Beyanın, kimse saymadığı için sistem tutarıyla doldurulan payı. */
+        undeclared: undeclared.get(l.id)!,
       })),
       system: sees && system ? { source: system.source, sourceLabel: REVENUE_SOURCE_LABEL[system.source], total: system.total, receipts: system.receipts, unallocated: system.unallocated } : null,
+      /** Günler arası adisyon tahsilatı: fark, beyan − (sistem toplamı + `total`). */
+      carriedCollections: sees ? carriedView(system?.carried) : null,
       totalDiff: sees ? f.totalDiff : null,
+      undeclaredTotal: [...undeclared.values()].reduce((a, x) => a + x, 0),
       verdict: (sees ? f.verdict : null) as ClosingVerdict | null,
       verdictLabel: sees ? VERDICT_LABEL[f.verdict] : null,
       /** Gönderildikten sonra sistem tutarı değişti (ör. geç gelen satış). */
@@ -384,8 +422,11 @@ export class ClosingsService {
     return rest;
   }
 
-  /** Bir şube-günün kapanışla ilgili bütün verisi. */
-  private async dayData(tx: Tx, accountId: string, branch: FinBranch, day: string, useTill: boolean) {
+  /**
+   * Bir şube-günün kapanışla ilgili bütün verisi. Kaydederken (`saving`) günler
+   * arası tahsilat yeniden hesaplanır: gönderildikten sonra alınan ödeme de sayılır.
+   */
+  private async dayData(tx: Tx, accountId: string, branch: FinBranch, day: string, useTill: boolean, saving = false) {
     const [settingsMap, active, closing, expenses, tills, manuals] = [
       await settingsOf(tx, [branch.id]),
       await paymentLines(tx, accountId, branch.businessId),
@@ -411,7 +452,7 @@ export class ClosingsService {
       cashExpenses: expenses.reduce((a, e) => a + e.amount, 0),
       till,
       manual,
-      system: posSystem(closing) ?? comparable(lines, till, manual),
+      system: posSystem(closing) ?? withCarried(comparable(lines, till, manual), await carriedOf(tx, branch, day, saving ? null : closing, till, this.now()), lines),
       warnings: posSnapshot(closing) ? [] : [
         ...(posOpen ? [{ code: 'POS_OPEN' as const, message: 'Açık adisyon sayısı ' + posOpen + '. Önce satış ekranında kapatın.', blocksApproval: true }] : []),
         ...await this.warnings(tx, branch, day, settings, useTill, till, manual),
@@ -489,6 +530,9 @@ export class ClosingsService {
         /** Paket servis (sistem, yalnız bilgi): iş günündeki kapanmış paket siparişleri kanal kanal; kasa toplamına katılmaz. */
         deliveries: p.seesSystem ? await deliveryChannels(tx, branch.id, day) : [],
         system: p.seesSystem && d.system ? { source: d.system.source, sourceLabel: REVENUE_SOURCE_LABEL[d.system.source], total: d.system.total, receipts: d.system.receipts, unallocated: d.system.unallocated } : null,
+        carriedCollections: p.seesSystem ? carriedView(d.system?.carried) : null,
+        /** Kasada bırakılandan farklı tutarla açılan kasalar; yalnız bilgi, farka girmez. */
+        openingDifferences: p.seesSystem ? (await openingDifferences(tx, [branch.id], day, day)).get(dayKey(branch.id, day)) ?? [] : null,
         /** Kasa verisi ve elle ciro yoksa beyan günün cirosu olarak kaydedilebilir. */
         canSaveAsRevenue: !d.till && (!d.manual || d.manual.origin === 'CLOSING'),
         revenueFromClosing: d.manual?.origin === 'CLOSING',
@@ -523,11 +567,14 @@ export class ClosingsService {
         throw new ForbiddenException(tmsg('En fazla {days} gün geriye kapanış girebilirsiniz. Daha eski gün için düzenleme yetkisi gerekir.', { days: SUBMIT_BACK_DAYS }));
       }
       const useTill = access.moduleEnabled('SALES');
-      const d = await this.dayData(tx, access.accountId, branch, day, useTill);
+      const d = await this.dayData(tx, access.accountId, branch, day, useTill, true);
       const existing = d.closing;
       if (d.warnings.some(w => w.code === 'POS_OPEN')) throw new ConflictException('Önce açık adisyonları kapatın.');
       if (await tx.posDrawerSession.findFirst({ where: { branchId: branch.id, businessDate: dbDate(day), closedAt: null } })) {
         throw new ConflictException('Kasayı önce satış ekranında kapatın.');
+      }
+      if ((await unfinishedDays(tx, access.accountId, [branch.id])).some(u => u.businessDate === day)) {
+        throw new ConflictException('Önce satış ekranında gün sonunu alın.');
       }
       if (posSnapshot(existing) && !canEdit) throw new ForbiddenException('Kapanış düzenleme yetkisi gerekli.');
       if (existing?.status === 'APPROVED') throw new ConflictException('Bu kapanış onaylandı. Değiştirmek için önce yeniden açılmalı.');
@@ -540,6 +587,7 @@ export class ClosingsService {
       const countedCash = denominations.length ? denominationTotal(denominations) : dto.countedCash!;
       if (dto.carryOver > countedCash) throw new BadRequestException('Devreden kasa, sayılan nakitten büyük olamaz.');
 
+      const { seesSystem } = this.perms(access, branch);
       const byId = new Map(d.lines.map((l) => [l.id, l]));
       const declaredOf = new Map<string, number>();
       for (const l of dto.lines) {
@@ -547,10 +595,12 @@ export class ClosingsService {
         if (!def) throw new BadRequestException('Ödeme kalemi bu işletmeye ait değil ya da arşivlenmiş.');
         if (def.kind === 'CASH') throw new BadRequestException('Nakit kalemi sayımdan hesaplanır; ayrıca beyan edilmez.');
         if (declaredOf.has(l.lineId)) throw new BadRequestException('Aynı ödeme kalemi iki kez gönderildi.');
+        // Önceki günün iadesi kalemi eksiye düşürür: kayıttaki tutar ya da sistem tutarını görenin yazdığı, sistemdekiyle aynı tutar kabul edilir.
+        if (l.declared < 0 && l.declared !== def.declared && !(seesSystem && l.declared === d.system?.byLine.get(l.lineId))) throw new BadRequestException('Kalem beyanı eksi olamaz.');
         declaredOf.set(l.lineId, l.declared);
       }
       // Arşivlenmiş kalem yalnızca daha önce beyan edildiyse ve hâlâ tutarı varsa saklanır.
-      const lines: DeclaredLine[] = d.lines.map((l) => ({ ...l, declared: declaredOf.get(l.id) ?? 0 })).filter((l) => !l.archived || l.declared > 0);
+      const lines: DeclaredLine[] = d.lines.map((l) => ({ ...l, declared: declaredOf.get(l.id) ?? 0 })).filter((l) => !l.archived || l.declared !== 0);
 
       let countSessionId: string | null = null;
       if (dto.countSessionId) {
@@ -574,7 +624,7 @@ export class ClosingsService {
       );
       const name = await actorName(tx, access);
       const now = this.now();
-      const snapshot: Snapshot | null = submit ? { source: d.system?.source ?? 'NONE', total: d.system?.total ?? 0 } : null;
+      const snapshot: Snapshot | null = submit ? snapshotOf(d.system) : null;
       const data = {
         openingFloat: dto.openingFloat,
         denominations: denominations as unknown as Prisma.InputJsonValue,
@@ -621,6 +671,7 @@ export class ClosingsService {
         await tx.manualRevenue.delete({ where: { id: d.manual.id } });
       }
 
+      const carried = d.system?.carried?.total ?? 0;
       const meta = {
         branchName: branch.name,
         businessDate: day,
@@ -629,6 +680,7 @@ export class ClosingsService {
         carryOver: dto.carryOver,
         declaredTotal: figures.declaredTotal,
         systemTotal: figures.systemTotal,
+        ...(carried ? { carriedTotal: carried } : {}),
         totalDiff: figures.totalDiff,
         acknowledgedWarnings: dto.submit && dto.acknowledgeWarnings ? d.warnings.map((w) => w.code) : [],
         ...(editingSubmitted && existing ? { before: { countedCash: existing.countedCash, openingFloat: existing.openingFloat, carryOver: existing.carryOver } } : {}),
@@ -648,11 +700,14 @@ export class ClosingsService {
           body: (lang) =>
             figures.totalDiff === null
               ? t(lang, '{date} günü kapanışını {name} gönderdi. Beyan {declared}; karşılaştırılacak sistem verisi yok.', { date: shortDateL(lang, day), name, declared: tl(figures.declaredTotal) })
-              : t(lang, '{date} günü kapanışını {name} gönderdi. Beyan {declared}, sistem {system}: {diff}.', {
+              : t(lang, carried
+                  ? '{date} günü kapanışını {name} gönderdi. Beyan {declared}, sistem {system}, günler arası adisyon tahsilatı {carried}: {diff}.'
+                  : '{date} günü kapanışını {name} gönderdi. Beyan {declared}, sistem {system}: {diff}.', {
                   date: shortDateL(lang, day),
                   name,
                   declared: tl(figures.declaredTotal),
                   system: tl(figures.systemTotal ?? 0),
+                  ...(carried ? { carried: tl(carried) } : {}),
                   diff: diffTextL(lang, figures.totalDiff),
                 }),
           entityType: 'CASH_CLOSING',
@@ -666,12 +721,14 @@ export class ClosingsService {
           await this.queueSummaryMail(tx, access.accountId, branch, day, saved.id, {
             submittedByName: name,
             declaredTotal: figures.declaredTotal,
+            undeclared: lines.reduce((a, l) => a + undeclaredOf(existing, l), 0),
             lines: lines.map((l) => ({ name: l.name, declared: l.kind === 'CASH' ? figures.cashDeclared : l.declared })),
             cashExpenses: d.cashExpenses,
             countedCash,
             carryOver: dto.carryOver,
             handedOver: figures.handedOver,
             systemTotal: figures.systemTotal,
+            carried,
             totalDiff: figures.totalDiff,
             systemSourceLabel: d.system ? REVENUE_SOURCE_LABEL[d.system.source] : null,
             note: clean(dto.note),
@@ -758,7 +815,7 @@ export class ClosingsService {
       }
       const name = await actorName(tx, access);
       const v = this.view(c, d.lines, d.system, d.cashExpenses, d.settings.closingTolerance, true);
-      const snapshot: Snapshot = { source: d.system?.source ?? 'NONE', total: d.system?.total ?? 0 };
+      const snapshot = snapshotOf(d.system);
       const updated = await tx.cashClosing.update({
         where: { id },
         data: {
@@ -776,7 +833,7 @@ export class ClosingsService {
         action: 'finance.closing_approved',
         entityType: 'CASH_CLOSING',
         entityId: id,
-        meta: { branchName: branch.name, businessDate: day, declaredTotal: v.declaredTotal, systemTotal: v._figures.systemTotal, totalDiff: v._figures.totalDiff, verdict: v._figures.verdict, staleOverrideReason: stale ? reason : null },
+        meta: { branchName: branch.name, businessDate: day, declaredTotal: v.declaredTotal, systemTotal: v._figures.systemTotal, ...(v.carriedCollections?.total ? { carriedTotal: v.carriedCollections.total } : {}), totalDiff: v._figures.totalDiff, verdict: v._figures.verdict, staleOverrideReason: stale ? reason : null },
       });
       return { ...this.strip(this.view(updated, d.lines, d.system, d.cashExpenses, d.settings.closingTolerance, true)), warnings: d.warnings, permissions: this.perms(access, branch) };
     });
@@ -854,6 +911,8 @@ export class ClosingsService {
       const linesOf = new Map<string, LineRow[]>();
       for (const businessId of new Set(branches.map((b) => b.businessId))) linesOf.set(businessId, await paymentLines(tx, access.accountId, businessId));
 
+      const openings = await openingDifferences(tx, ids, range.from, range.to);
+
       const rows = [];
       for (const day of eachDay(range.from, range.to).reverse()) {
         for (const b of branches) {
@@ -867,7 +926,7 @@ export class ClosingsService {
           const manual = revenue.manual.get(key);
           if (c) {
             const lines = this.mergeLines([], c);
-            const system = posSystem(c) ?? comparable(lines, till, manual);
+            const system = posSystem(c) ?? withCarried(comparable(lines, till, manual), await carriedOf(tx, b, day, c, till, now), lines);
             const v = this.view(c, lines, system, cashExpenses, set.closingTolerance, sees);
             rows.push({
               branchId: b.id,
@@ -885,7 +944,10 @@ export class ClosingsService {
               carryOver: v.carryOver,
               systemTotal: v.system?.total ?? null,
               systemSource: v.system?.source ?? null,
+              carriedCollections: v.carriedCollections,
+              openingDifferences: sees ? openings.get(key) ?? [] : null,
               totalDiff: v.totalDiff,
+              undeclaredTotal: v.undeclaredTotal,
               verdict: v.verdict,
               verdictLabel: v.verdictLabel,
               systemChanged: v.systemChanged,
@@ -914,7 +976,10 @@ export class ClosingsService {
               carryOver: null,
               systemTotal: system?.total ?? null,
               systemSource: system?.source ?? null,
+              carriedCollections: null,
+              openingDifferences: sees ? openings.get(key) ?? [] : null,
               totalDiff: null,
+              undeclaredTotal: 0,
               verdict: null,
               verdictLabel: null,
               systemChanged: false,
@@ -1071,15 +1136,25 @@ export const DELIVERY_CHANNEL_LABEL: Record<string, string> = {
 
 /**
  * Kasa kapanışında bilgi: iş gününde kapanmış paket servis siparişleri kanal
- * kanal (adet, toplam, çevrim içi ödenen = kasaya girmeyen kısım).
+ * kanal. `total` müşteriden alınan tutardır ve çevrim içi (kasaya girmez),
+ * kapıda nakit ve kapıda kart ayrımının toplamıdır. `net` ciroya giren kısmı,
+ * kanal raporundaki tutar; aradaki fark ciro dışı ürünlerdir.
  */
 export async function deliveryChannels(tx: Tx, branchId: string, day: string) {
-  const rows = await tx.$queryRaw<{ channel: string; n: number; total: number; online: number }[]>(Prisma.sql`
-    SELECT d.channel, count(*)::int AS n, COALESCE(SUM(t.total), 0)::int AS total,
-      COALESCE(SUM(t.total) FILTER (WHERE d.payment_channel = 'ONLINE'), 0)::int AS online
+  const paid = (channel: string) => Prisma.sql`COALESCE(SUM(t.total) FILTER (WHERE d.payment_channel = ${channel}), 0)::float8`;
+  const rows = await tx.$queryRaw<{ channel: string; n: number; total: number; online: number; cash: number; card: number; excluded: number; fee: number; feeTax: number }[]>(Prisma.sql`
+    SELECT d.channel, count(*)::int AS n, COALESCE(SUM(t.total), 0)::float8 AS total,
+      ${paid('ONLINE')} AS online, ${paid('CASH')} AS cash, ${paid('CARD')} AS card,
+      COALESCE(SUM(s.non_revenue_total), 0)::float8 AS excluded, SUM(d.delivery_fee)::float8 AS fee, SUM(d.delivery_fee_tax)::float8 AS "feeTax"
     FROM pos_deliveries d JOIN pos_tickets t ON t.id = d.ticket_id
+    LEFT JOIN sales s ON s.account_id = t.account_id AND s.id = t.sale_id
     WHERE d.branch_id = ${branchId}::uuid AND t.status = 'PAID' AND t.business_date = ${day}::date
     GROUP BY d.channel
     ORDER BY total DESC, d.channel`);
-  return rows.map((r) => ({ channel: r.channel, label: DELIVERY_CHANNEL_LABEL[r.channel] ?? r.channel, count: Number(r.n), total: Number(r.total), online: Number(r.online) }));
+  return rows.map((r) => ({
+    channel: r.channel, label: DELIVERY_CHANNEL_LABEL[r.channel] ?? r.channel, count: Number(r.n), total: Number(r.total),
+    online: Number(r.online), cash: Number(r.cash), card: Number(r.card), net: Number(r.total) - Number(r.excluded),
+    // `total` içindeki teslimat ücreti ve KDV'si; ücret alınmadıysa alan yoktur.
+    ...(Number(r.fee) ? { deliveryFee: Number(r.fee), deliveryFeeTax: Number(r.feeTax) } : {}),
+  }));
 }

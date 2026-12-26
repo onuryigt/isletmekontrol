@@ -1,4 +1,4 @@
-import { evaluateAutomatic, type PriceRules } from '../../automaticPricing';
+import { dropsLimited, evaluateAutomatic, type PriceRules } from '../../automaticPricing';
 /**
  * Yerel merkez: `HubTicket` ↔ ekran adisyonu dönüşümünün TEK yeri.
  *
@@ -189,7 +189,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
       if (e.closes) open = false;
     }
   }
-  const changed = edits.some(e => e.cmd && changesPrice(e.cmd));
+  const changed = dropsLimited(base, menu?.pricing) || edits.some(e => e.cmd && changesPrice(e.cmd));
   const priced = lines.every(l => !l.incomplete && l.total != null);
   const auto = changed && menu ? evaluateAutomatic(base,
     lines.map(l => ({ ...l, createdAt: addedAt.get(l.id) })), menu.items, menu.pricing) : null;
@@ -209,6 +209,8 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
   const original = new Map(base.lines.map(l => [l.id, l]));
   for (const l of lines) {
     if (l.incomplete) continue;
+    const at = addedAt.get(l.id);
+    if (at && Number.isFinite(Date.parse(at))) l.orderedAt = new Date(at).toISOString();
     const result = p.tops.get(l.id)!;
     l.net = (!changed ? original.get(l.id)?.netTotal : undefined) ?? rowNet(p, l.id, l.promo);
     if (l.discount && (changed || l.discount.amount == null)) l.discount.amount = result.lineDiscount;
@@ -296,6 +298,7 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
       return {
         id: l.id, menuItemId: typeof l.menuItemId === 'string' ? l.menuItemId : null,
         name: `${l.name}${opts.length ? ` (${opts.join(', ')})` : ''}${incomplete ? ' · eksik bilgi' : ''}`,
+        ...(typeof l.orderedAt === 'string' ? { orderedAt: l.orderedAt } : {}),
         code: null, categoryName: null, unitPrice: unit, quantity: l.quantity, total, taxRateBp: typeof l.taxRateBp === 'number' ? l.taxRateBp : 0,
         addedByName: '', kind: 'ITEM', note: l.note, configKey: null, children: [], displayUnitPrice: unit, displayTotal: total, sent: l.sent,
         ...rowTerms(l),

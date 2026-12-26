@@ -6,12 +6,14 @@ import { Prisma } from '@prisma/client';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { lockRows } from '../db/row-lock';
 import { formatShiftRange } from '../notifications/format';
 import { NotificationsService } from '../notifications/notifications.service';
 import { membersCoveringBranch } from '../notifications/recipients';
 import { DAY } from './dates';
 import { CreateShiftRequestDto, DecideShiftRequestDto, ShiftRequestQueryDto } from './dto';
 import { expiryConfig, expiryOf, expiryReasonText, isExpired } from './shift-request-expiry';
+import { IssueBranch, weeklyBlock } from './shift-issues';
 import { assertNoShiftConflict, parseShiftTimes } from './shift-rules';
 import { activeBranches, branchTimeZone, expandUnits, loadActiveMember, loadShiftMember, visibility, workplacesOf, worksAt } from './workplace';
 
@@ -375,6 +377,7 @@ export class ShiftRequestsService {
           exclude: access.membershipId,
         });
       }
+      this.notifications.signal('SHIFTS', [access.membershipId]);
       return requestView(r);
     });
   }
@@ -440,6 +443,8 @@ export class ShiftRequestsService {
       if (r.requesterId !== access.membershipId) throw new NotFoundException('Talep bulunamadı.');
       if (!(OPEN as readonly string[]).includes(r.status)) throw new ConflictException('Yalnızca açık talep geri çekilebilir.');
       await tx.shiftChangeRequest.update({ where: { id }, data: { status: 'CANCELLED' } });
+      // Talebi görenlerin listesinden düşer; yöneticiler onu ancak onaya düşünce görür.
+      this.notifications.signal('SHIFTS', [r.requesterId, r.targetMembershipId, ...(r.status === 'PENDING' ? await this.managersOf(tx, access.accountId, r) : [])]);
       return requestView({ ...r, status: 'CANCELLED' });
     });
   }
@@ -473,6 +478,8 @@ export class ShiftRequestsService {
           exclude: access.membershipId,
         });
       }
+      // Kabulde isteyene bildirim gitmez; talebin durumu iki tarafın ekranında da değişti.
+      this.notifications.signal('SHIFTS', [updated.requesterId, access.membershipId]);
       return requestView(updated);
     });
   }
@@ -497,12 +504,24 @@ export class ShiftRequestsService {
   }
 
   /** Onaylanırsa planı değiştirmeden önce bütün kuralları dener (hata fırlatır). */
+  /** Onay sırasında kişilere başka vardiya yazılmasın. */
+  private lockPeople(tx: Tx, r: RequestRow) {
+    return lockRows(tx, 'memberships', [r.requesterId, r.targetMembershipId].filter((x): x is string => !!x));
+  }
+
+  /** İşletme haftalık sınırı engel kipine aldıysa onay da o sınırı aşamaz. */
+  private async assertWeekFits(tx: Tx, person: { membershipId: string; name: string }, times: { startsAt: Date; endsAt: Date }, branch: IssueBranch, except: string[], instead?: { startsAt: Date; endsAt: Date }) {
+    const reason = await weeklyBlock(tx, person, times, branch, except, instead);
+    if (reason) throw new ConflictException(reason);
+  }
+
   private async assertApplicable(tx: Tx, r: RequestRow) {
     this.assertStillValid(r);
     const tz = branchTimeZone(r.branch);
     const requesterName = r.requester.user.fullName;
     if (r.type === 'CHANGE') {
       await assertNoShiftConflict(tx, r.requesterId, r.requestedStartsAt!, r.requestedEndsAt!, tz, [r.shiftId], requesterName);
+      await this.assertWeekFits(tx, { membershipId: r.requesterId, name: requesterName }, { startsAt: r.requestedStartsAt!, endsAt: r.requestedEndsAt! }, r.branch, [r.shiftId], r.shift);
       return;
     }
     const targetId = r.targetMembershipId!;
@@ -526,9 +545,11 @@ export class ShiftRequestsService {
     }
     const except = [r.shiftId, ...(r.targetShiftId ? [r.targetShiftId] : [])];
     await assertNoShiftConflict(tx, targetId, r.shift.startsAt, r.shift.endsAt, tz, except, targetName);
+    await this.assertWeekFits(tx, { membershipId: targetId, name: targetName }, r.shift, r.branch, except, r.targetShift ?? undefined);
     if (r.type === 'SWAP') {
       const otherTz = r.targetBranch ? branchTimeZone(r.targetBranch) : tz;
       await assertNoShiftConflict(tx, r.requesterId, r.targetShift!.startsAt, r.targetShift!.endsAt, otherTz, except, requesterName);
+      await this.assertWeekFits(tx, { membershipId: r.requesterId, name: requesterName }, r.targetShift!, r.targetBranch ?? r.branch, except, r.shift);
     }
   }
 
@@ -617,6 +638,7 @@ export class ShiftRequestsService {
         if (!approveSource && !approveTarget) {
           throw new ConflictException(tmsg('Bu talep şubeniz adına zaten onaylandı; {subeler} onayı bekleniyor.', { subeler: awaitingBranches(r).map((b) => b.name).join(', ') }));
         }
+        await this.lockPeople(tx, r);
         await this.assertApplicable(tx, r);
         const sourceDone = !!r.sourceApprovedAt || approveSource;
         const targetDone = !!r.targetApprovedAt || approveTarget;
@@ -638,6 +660,8 @@ export class ShiftRequestsService {
             recipients: await this.managersOf(tx, access.accountId, partial, 'awaiting'),
             exclude: access.membershipId,
           });
+          // Onaylayan şubenin öteki yöneticileri ve talebin tarafları da ara durumu görür.
+          this.notifications.signal('SHIFTS', [partial.requesterId, partial.targetMembershipId, ...(await this.managersOf(tx, access.accountId, partial))]);
           await audit(tx, access, {
             action: 'shift_request.approved_partly',
             entityType: 'ShiftChangeRequest',
@@ -650,6 +674,7 @@ export class ShiftRequestsService {
         return this.finish(tx, access, r, dto, marks);
       }
       if (approved) {
+        await this.lockPeople(tx, r);
         await this.assertApplicable(tx, r);
         await this.apply(tx, r);
       }
@@ -700,6 +725,7 @@ export class ShiftRequestsService {
         exclude: access.membershipId,
       });
     }
+    this.notifications.signal('SHIFTS', await this.managersOf(tx, access.accountId, r));
     await audit(tx, access, {
       action: 'shift_request.decided',
       entityType: 'ShiftChangeRequest',

@@ -28,20 +28,22 @@ import {
   ledgerScope,
   nameKey,
   openRange,
-  ownersWithTag,
   PARTY_WRITERS,
   PartyBalance,
   partyBalances,
   setTags,
   tableFile,
+  tagFilter,
   tagsOf,
   TagView,
   tl,
 } from './ledger-common';
-import { CreatePartyDto, PartyListQueryDto, StatementQueryDto, UpdatePartyDto } from './ledger.dto';
+import { CreatePartyDto, PartyListQueryDto, PartyProductsQueryDto, StatementQueryDto, UpdatePartyDto } from './ledger.dto';
+import { accountProducts } from '../pos/account-products';
 import { posAccountSummary, posStatementRows } from '../pos/accounts';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
+import { escapeLike, trContains } from '../db/tr-search';
 
 type PartyRow = Prisma.LedgerPartyGetPayload<{ include: { business: { select: { name: true } } } }>;
 const PARTY_INCLUDE = { business: { select: { name: true } } } satisfies Prisma.LedgerPartyInclude;
@@ -52,6 +54,16 @@ const IBAN_RE = /^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/;
 const isUniqueViolation = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
 
 type PartyInput = Partial<Omit<CreatePartyDto, 'businessId' | 'tagIds'>>;
+
+/** Dosya adı HTTP başlığına girer: Türkçe harfler ASCII karşılığına çevrilir. */
+function fileSlug(name: string) {
+  const ascii: Record<string, string> = { ğ: 'g', ü: 'u', ş: 's', ı: 'i', ö: 'o', ç: 'c' };
+  return nameKey(name)
+    .replace(/[ğüşıöç]/g, (c) => ascii[c])
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 40);
+}
 
 /** Cari kartlar: tedarikçiler ve müşteri işletmeler (aynı kart yapısı). */
 @Injectable()
@@ -102,25 +114,27 @@ export class PartiesService {
     const scope = await ledgerScope(tx, access, LEDGER_READERS, { businessId: q.businessId });
     const term = q.q?.trim();
     const digits = term?.replace(/[\s.\-/]/g, '');
-    const tagged = q.tagId ? await ownersWithTag(tx, 'PARTY', q.tagId) : null;
+    const tagged = await tagFilter(tx, 'PARTY', q.tagId);
     const where: Prisma.LedgerPartyWhereInput = {
       businessId: { in: scope.businessIds },
       archivedAt: q.archived ? { not: null } : null,
       ...(q.role === 'SUPPLIER' ? { isSupplier: true } : q.role === 'CUSTOMER' ? { isCustomer: true } : {}),
-      ...(q.city ? { city: { equals: q.city.trim(), mode: 'insensitive' } } : {}),
-      ...(tagged ? { id: { in: tagged } } : {}),
+      ...(q.city ? { city: { equals: escapeLike(q.city.trim()), mode: 'insensitive' } } : {}),
+      ...tagged.where,
       ...(term
         ? {
             OR: [
-              { name: { contains: term, mode: 'insensitive' } },
-              { contactName: { contains: term, mode: 'insensitive' } },
-              { phone: { contains: term } },
-              ...(digits ? [{ taxId: { contains: digits } }] : []),
+              trContains('name', term),
+              trContains('contactName', term),
+              { phone: { contains: escapeLike(term) } },
+              ...(digits ? [{ taxId: { contains: escapeLike(digits) } }] : []),
             ],
           }
         : {}),
     };
-    const found = await tx.ledgerParty.findMany({ where, include: PARTY_INCLUDE, orderBy: [{ name: 'asc' }, { createdAt: 'asc' }], take: LIST_LIMIT + 1 });
+    const orderBy: Prisma.LedgerPartyOrderByWithRelationInput[] = [{ name: 'asc' }, { createdAt: 'asc' }];
+    const kept = tagged.keep ? (await tx.ledgerParty.findMany({ where, select: { id: true }, orderBy })).map((p) => p.id).filter(tagged.keep).slice(0, LIST_LIMIT + 1) : null;
+    const found = await tx.ledgerParty.findMany({ where: kept ? { id: { in: kept } } : where, include: PARTY_INCLUDE, orderBy, take: LIST_LIMIT + 1 });
     const parties = found.slice(0, LIST_LIMIT);
     const today = dayIn(this.now(), scope.branches[0]?.tz ?? 'Europe/Istanbul');
     const ids = parties.map((p) => p.id);
@@ -277,10 +291,16 @@ export class PartiesService {
    * maliyetler bu karta işaret eder.
    */
   private async linkByName(tx: Tx, businessId: string, partyId: string, name: string): Promise<{ expenses: number; recurringCosts: number }> {
-    const match = { businessId, supplierId: null, supplierName: { equals: name, mode: 'insensitive' as const } };
+    const free = { businessId, supplierId: null };
+    const like = { ...free, ...trContains('supplierName', name) };
+    const same = (rows: { supplierName: string | null }[]) => ({ ...free, supplierName: { in: rows.flatMap((r) => (r.supplierName && nameKey(r.supplierName) === nameKey(name) ? [r.supplierName] : [])) } });
+    const [expenseNames, costNames] = await Promise.all([
+      tx.expense.findMany({ where: like, select: { supplierName: true }, distinct: ['supplierName'] }),
+      tx.recurringCost.findMany({ where: like, select: { supplierName: true }, distinct: ['supplierName'] }),
+    ]);
     const [expenses, recurringCosts] = await Promise.all([
-      tx.expense.updateMany({ where: match, data: { supplierId: partyId } }),
-      tx.recurringCost.updateMany({ where: match, data: { supplierId: partyId } }),
+      tx.expense.updateMany({ where: same(expenseNames), data: { supplierId: partyId } }),
+      tx.recurringCost.updateMany({ where: same(costNames), data: { supplierId: partyId } }),
     ]);
     return { expenses: expenses.count, recurringCosts: recurringCosts.count };
   }
@@ -570,13 +590,7 @@ export class PartiesService {
     const s = await this.db.run(access, (tx) => this.statementData(tx, access, id, q));
     type Row = (typeof s.rows)[number] | { opening: true };
     const isOpening = (r: Row): r is { opening: true } => 'opening' in r;
-    // Dosya adı HTTP başlığına girer: Türkçe harfler ASCII karşılığına çevrilir.
-    const ascii: Record<string, string> = { ğ: 'g', ü: 'u', ş: 's', ı: 'i', ö: 'o', ç: 'c' };
-    const slug = nameKey(s.party.name)
-      .replace(/[ğüşıöç]/g, (c) => ascii[c])
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '')
-      .slice(0, 40);
+    const slug = fileSlug(s.party.name);
     return tableFile<Row>(
       q.format,
       `cari-ekstre-${slug || 'kart'}${s.from ? `-${s.from}` : ''}${s.to ? `_${s.to}` : ''}`,
@@ -597,6 +611,38 @@ export class PartiesService {
       [...(s.from ? [{ opening: true as const }] : []), ...s.rows],
       { partyId: id, partyName: s.party.name, side: s.side, from: s.from, to: s.to, rows: s.rows.length },
       ['', t(lang, 'Toplam'), '', '', '', '', '', tl(s.debit), tl(s.credit), tl(s.discount), tl(s.closing)],
+    );
+  }
+
+  private async productData(tx: Tx, access: Access, id: string, q: PartyProductsQueryDto) {
+    const row = await this.load(tx, access, id, LEDGER_READERS);
+    const scope = await ledgerScope(tx, access, LEDGER_READERS, { businessId: row.businessId });
+    const { from, to } = openRange(q.from, q.to);
+    return { party: { id: row.id, name: row.name }, from, to, ...await accountProducts(tx, id, { from, to }, scope.branchIds) };
+  }
+
+  /** Carinin aldığı ürünler; toplam, dönemin cari hareketlerindeki satışa eşittir. */
+  products(access: Access, id: string, q: PartyProductsQueryDto) {
+    requireAny(access, LEDGER_READERS);
+    return this.db.run(access, (tx) => this.productData(tx, access, id, q), { timeoutMs: 30_000 });
+  }
+
+  async productsExport(access: Access, id: string, q: PartyProductsQueryDto, lang: Lang = 'tr'): Promise<LedgerFile> {
+    const s = await this.products(access, id, q);
+    const name = { PRODUCT: '', SERVICE: t(lang, 'Servis ücreti'), UNLISTED: t(lang, 'Ürünü kayıtlı olmayan satış') };
+    return tableFile<(typeof s.items)[number]>(
+      q.format,
+      `cari-urunler-${fileSlug(s.party.name) || 'kart'}${s.from ? `-${s.from}` : ''}${s.to ? `_${s.to}` : ''}`,
+      t(lang, 'Carinin aldığı ürünler'),
+      [
+        { header: t(lang, 'Ürün'), value: (r) => r.name ?? name[r.kind], width: 34 },
+        { header: t(lang, 'Miktar'), value: (r) => r.quantity, width: 12 },
+        { header: t(lang, 'Tutar (TL)'), value: (r) => tl(r.amount), width: 16 },
+        { header: t(lang, 'Son alış tarihi'), value: (r) => r.lastPurchase, width: 16 },
+      ],
+      s.items,
+      { partyId: id, partyName: s.party.name, from: s.from, to: s.to, rows: s.items.length },
+      [t(lang, 'Toplam'), '', tl(s.total), ''],
     );
   }
 }

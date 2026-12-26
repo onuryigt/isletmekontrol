@@ -8,6 +8,7 @@ import type { ExportFile } from '../stock/stock-products.service';
 import { PurchasingInsightsService } from './purchasing-insights.service';
 import {
   StockRequestOrderDto,
+  SaveInvoiceLinksDto,
   UnmatchQueryDto,
   CloseOrderDto,
   CreateOrderDto,
@@ -21,12 +22,18 @@ import {
   RequestsToOrdersDto,
   ScheduleDto,
   ScopeQueryDto,
+  SendOrderDto,
   SettingsDto,
   SuggestionOrderDto,
   SuggestionQueryDto,
   UpdateOrderDto,
 } from './purchasing.dto';
+import { OrderMailService } from './order-mail.service';
+import { InvoiceLinksService } from './invoice-links.service';
 import { PurchasingService } from './purchasing.service';
+import { SupplierPricesService } from './supplier-prices.service';
+import { ComparePricesQueryDto, CreateSupplierPricesDto, SupplierPriceQueryDto, UpdateSupplierPriceDto, YearlyPurchasesQueryDto } from './supplier-prices.dto';
+import { YearlyPurchasesService } from './yearly-purchases.service';
 import { requestLanguage } from '../i18n/language';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
@@ -37,6 +44,10 @@ export class PurchasingController {
   constructor(
     private readonly purchasing: PurchasingService,
     private readonly insights: PurchasingInsightsService,
+    private readonly mails: OrderMailService,
+    private readonly prices: SupplierPricesService,
+    private readonly yearlyPurchases: YearlyPurchasesService,
+    private readonly invoiceLinks: InvoiceLinksService,
     private readonly audit: AuditService,
   ) {}
 
@@ -49,8 +60,8 @@ export class PurchasingController {
   }
 
   @Get('meta')
-  meta(@CurrentAccess() access: Access, @Query() q: ScopeQueryDto) {
-    return this.purchasing.meta(access, q);
+  async meta(@CurrentAccess() access: Access, @Query() q: ScopeQueryDto) {
+    return { ...(await this.purchasing.meta(access, q)), acceptsSupplierPrices: true, acceptsInvoiceLinks: true, acceptsRejected: true, orderMail: this.mails.availability(await requestLanguage()) };
   }
 
   @Put('settings')
@@ -133,8 +144,8 @@ export class PurchasingController {
   }
 
   @Post('orders/:id/send')
-  sendOrder(@CurrentAccess() access: Access, @Id() id: string) {
-    return this.purchasing.markSent(access, id);
+  sendOrder(@CurrentAccess() access: Access, @Id() id: string, @Body() dto?: SendOrderDto) {
+    return dto?.via === 'EMAIL' ? this.mails.send(access, id, dto) : this.purchasing.markSent(access, id);
   }
 
   @Post('orders/:id/close')
@@ -177,6 +188,56 @@ export class PurchasingController {
     return this.purchasing.unmatch(access, id, q);
   }
 
+  /** Faturanın satırları, bağlanabilecek sipariş satırları ve kurulu bağlar. */
+  @Get('invoices/:id/links')
+  linksOf(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.invoiceLinks.detail(access, id);
+  }
+
+  @Put('invoices/:id/links')
+  saveLinks(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: SaveInvoiceLinksDto) {
+    return this.invoiceLinks.save(access, id, dto);
+  }
+
+  // --- Tedarikçi fiyatları ---
+
+  @Get('prices')
+  priceList(@CurrentAccess() access: Access, @Query() q: SupplierPriceQueryDto) {
+    return this.prices.list(access, q);
+  }
+
+  @Get('prices/compare')
+  comparePrices(@CurrentAccess() access: Access, @Query() q: ComparePricesQueryDto) {
+    return this.prices.compare(access, q);
+  }
+
+  @Post('prices')
+  createPrices(@CurrentAccess() access: Access, @Body() dto: CreateSupplierPricesDto) {
+    return this.prices.create(access, dto);
+  }
+
+  @Put('prices/:id')
+  updatePrice(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: UpdateSupplierPriceDto) {
+    return this.prices.update(access, id, dto);
+  }
+
+  @Delete('prices/:id')
+  removePrice(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.prices.remove(access, id);
+  }
+
+  // --- Yıllık alış ---
+
+  @Get('yearly')
+  yearly(@CurrentAccess() access: Access, @Query() q: YearlyPurchasesQueryDto) {
+    return this.yearlyPurchases.report(access, q);
+  }
+
+  @Get('yearly/export')
+  async yearlyExport(@CurrentAccess() access: Access, @Query() q: YearlyPurchasesQueryDto, @Res() res: Response) {
+    await this.send(access, res, 'purchase-yearly', await this.yearlyPurchases.export(access, q, await requestLanguage()));
+  }
+
   // --- Öneri ve karne ---
 
   @Get('suggestions')
@@ -207,5 +268,10 @@ export class PurchasingController {
   @Get('scorecard/export')
   async scorecardExport(@CurrentAccess() access: Access, @Query() q: PeriodQueryDto, @Res() res: Response) {
     await this.send(access, res, 'purchase-scorecard', await this.insights.scorecardExport(access, q, await requestLanguage()));
+  }
+
+  @Get('scorecard/:supplierId')
+  supplierCard(@CurrentAccess() access: Access, @Id('supplierId') supplierId: string, @Query() q: PeriodQueryDto) {
+    return this.insights.supplierCard(access, supplierId, q);
   }
 }

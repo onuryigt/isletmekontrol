@@ -25,6 +25,8 @@ export interface AllocationRow {
   /** Personel puanında: kalem için harcanan puan ve adet. */
   points?: number;
   quantity?: number;
+  /** Sadakat: ödül yalnız seçilen ürünlere verildi; iade bu kalemi önce ödüle döndürür. */
+  reward?: boolean;
 }
 
 /** Ödeme motorunun tür kurallarına verdiği bağlam. */
@@ -39,6 +41,10 @@ export interface KindInput {
     customerRef: string | null;
     partyId: string | null;
     businessDate: Date | null;
+    /** Adisyonun açıldığı an: sadakat ürün seçiminin o günkü hali geçerlidir. */
+    openedAt: Date;
+    clientOpenedAt: Date | null;
+    offline: boolean;
     /** Adisyonda elle indirim var mı (kalem ya da adisyon; promosyon hariç). */
     hasManualDiscount: boolean;
   };
@@ -46,6 +52,8 @@ export interface KindInput {
   amount: number;
   /** Ödemenin kalemlere paylaştırması (kalem bazlıda kalem payları, değilse kalan net tutara oranla). */
   allocation: AllocationRow[];
+  /** Kalemler tek tek seçildi (kalem bazlı ödeme); değilse pay açık kalemlere kendiliğinden dağıtıldı. */
+  picked?: boolean;
   /** Ödeme kaydının kimliği (önceden üretilir; hareketler buna bağlanır). */
   paymentId: string;
   dto: { clientOpId?: string; partyId?: string; staffMembershipId?: string; staffPin?: string; loyaltyCode?: string; reason?: string; reasonNote?: string | null; employeeCode?: string };

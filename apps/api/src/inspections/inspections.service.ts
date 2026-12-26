@@ -28,10 +28,12 @@ import {
   STATUS_LABEL,
   summarize,
 } from './inspection';
+import { appealState, isAuditorOf, ofThisResult, ownAudit, requireNoPending } from './inspection-appeals';
 import { branchNames, canManageBranch, canOversee, canPerform, canSee, canStartAt, dayOf, fmtDayTr, hasAny, memberNames, PERFORM, requireAny, seesResults, VIEW } from './inspection-common';
 import { InspectionPhotoStorage } from './inspection-photo-storage';
 import { AnswerDto, CompleteInspectionDto, CorrectiveTaskDto, CreateInspectionDto, InspectionListQueryDto, UpdateInspectionDto } from './inspections.dto';
 import { tmsg } from '../i18n/msg';
+import { trContains } from '../db/tr-search';
 
 const PAGE_SIZE = 50;
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -50,7 +52,7 @@ export interface UploadedPhoto {
   size: number;
 }
 
-const refOf = (i: { branchId: string; branch: { businessId: string } }): BranchRef => ({ id: i.branchId, businessId: i.branch.businessId });
+export const refOf = (i: { branchId: string; branch: { businessId: string } }): BranchRef => ({ id: i.branchId, businessId: i.branch.businessId });
 const tzOf = (i: InspRow) => branchTimeZone(i.branch);
 
 function isOverdue(i: { status: string; dueAt: Date | null; plannedDay: Date }, now: Date, today: string): boolean {
@@ -59,10 +61,10 @@ function isOverdue(i: { status: string; dueAt: Date | null; plannedDay: Date }, 
   return dayOf(i.plannedDay) < today;
 }
 
-function defOf(a: AnswerRow): QuestionDef {
+export function defOf(a: AnswerRow): QuestionDef {
   return { answerType: a.answerType, weight: a.weight, critical: a.critical, photoRule: a.photoRule, noteOnFail: a.noteOnFail, allowNa: a.allowNa, numberMin: a.numberMin, numberMax: a.numberMax };
 }
-function valueOf(a: Pick<AnswerRow, 'answered' | 'na' | 'yes' | 'scale' | 'number' | 'textValue' | 'note'>): AnswerValue {
+export function valueOf(a: Pick<AnswerRow, 'answered' | 'na' | 'yes' | 'scale' | 'number' | 'textValue' | 'note'>): AnswerValue {
   return { answered: a.answered, na: a.na, yes: a.yes, scale: a.scale, number: a.number, textValue: a.textValue, note: a.note };
 }
 
@@ -103,14 +105,16 @@ export class InspectionsService {
     return names.map((m) => ({ id: m.id, name: m.user.fullName, roleName: m.role.name })).sort((a, b) => a.name.localeCompare(b.name, 'tr'));
   }
 
-  private async load(tx: Tx, access: Access, id: string): Promise<InspRow> {
+  /** `lock`: denetimi değiştiren işler aynı kayıtta sırayla yürür (son fotoğraf yeri, tamamlama, itiraz kararı). */
+  async load(tx: Tx, access: Access, id: string, lock = false): Promise<InspRow> {
     requireAny(access);
+    if (lock) await tx.$queryRaw(Prisma.sql`SELECT id FROM inspections WHERE id = ${id}::uuid FOR NO KEY UPDATE`);
     const row = await tx.inspection.findUnique({ where: { id }, include: INSP_INCLUDE });
     if (!row || !canSee(access, row, refOf(row))) throw new NotFoundException('Denetim bulunamadı.');
     return row;
   }
 
-  private async myName(tx: Tx, access: Access): Promise<string> {
+  async myName(tx: Tx, access: Access): Promise<string> {
     const m = await tx.membership.findUnique({ where: { id: access.membershipId }, select: { user: { select: { fullName: true } } } });
     return m?.user.fullName ?? 'Kişi';
   }
@@ -122,7 +126,7 @@ export class InspectionsService {
   }
 
   /** Yanıtlardan anlık puanı hesaplar ve denetime yazar. */
-  private async refreshScore(tx: Tx, inspectionId: string) {
+  async refreshScore(tx: Tx, inspectionId: string) {
     const answers = await tx.inspectionAnswer.findMany({ where: { inspectionId } });
     const s = summarize(answers.map((a) => ({ ...defOf(a), ...valueOf(a), sectionName: a.sectionName })));
     await tx.inspection.update({
@@ -132,7 +136,7 @@ export class InspectionsService {
     return s;
   }
 
-  private rowView(i: InspRow, extra: { answered?: number; openTasks?: number; tasks?: number }, access: Access, now: Date) {
+  private rowView(i: InspRow, extra: { answered?: number; openTasks?: number; tasks?: number; appeal?: { status: string; createdAt: Date } }, access: Access, now: Date) {
     const tz = tzOf(i);
     const today = dayIn(now, tz);
     const overdue = isOverdue(i, now, today);
@@ -170,6 +174,8 @@ export class InspectionsService {
       summary: i.summary,
       cancelReason: i.cancelReason,
       archived: !!i.archivedAt,
+      /** Bu sonuca yapılan son itirazın durumu (yeniden açılıp bitirilen denetimde eski itiraz sayılmaz). */
+      appealStatus: extra.appeal && ofThisResult(extra.appeal, i) ? extra.appeal.status : null,
       canPerform: OPEN.includes(i.status as 'PLANNED') && !i.archivedAt && canPerform(access, i, ref),
       canManage: canManageBranch(access, ref),
       canOversee: canOversee(access, ref),
@@ -177,11 +183,13 @@ export class InspectionsService {
   }
 
   private async extras(tx: Tx, ids: string[]) {
-    if (!ids.length) return () => ({ answered: 0, tasks: 0, openTasks: 0 });
-    const [answered, tasks] = await Promise.all([
+    if (!ids.length) return () => ({ answered: 0, tasks: 0, openTasks: 0, appeal: undefined });
+    const [answered, tasks, appeals] = await Promise.all([
       tx.inspectionAnswer.groupBy({ by: ['inspectionId'], where: { inspectionId: { in: ids }, answered: true }, _count: { _all: true } }),
       tx.inspectionAnswer.findMany({ where: { inspectionId: { in: ids }, correctiveTaskId: { not: null } }, select: { inspectionId: true, correctiveTaskId: true, correctiveTask: { select: { status: true } } } }),
+      tx.inspectionAppeal.findMany({ where: { inspectionId: { in: ids } }, select: { inspectionId: true, status: true, createdAt: true }, orderBy: { createdAt: 'asc' } }),
     ]);
+    const lastAppeal = new Map(appeals.map((a) => [a.inspectionId, a]));
     const ans = new Map(answered.map((a) => [a.inspectionId, a._count._all]));
     const taskSets = new Map<string, Map<string, boolean>>();
     for (const t of tasks) {
@@ -191,13 +199,18 @@ export class InspectionsService {
     }
     return (id: string) => {
       const m = taskSets.get(id);
-      return { answered: ans.get(id) ?? 0, tasks: m?.size ?? 0, openTasks: m ? [...m.values()].filter(Boolean).length : 0 };
+      return { answered: ans.get(id) ?? 0, tasks: m?.size ?? 0, openTasks: m ? [...m.values()].filter(Boolean).length : 0, appeal: lastAppeal.get(id) };
     };
   }
 
   // -------------------------------------------------------------------------
   // Liste
   // -------------------------------------------------------------------------
+
+  private async zones(tx: Tx) {
+    const rows = await tx.branch.findMany({ select: { id: true, timezone: true, business: { select: { timezone: true } } } });
+    return new Map(rows.map((b) => [b.id, b.timezone ?? b.business.timezone]));
+  }
 
   private async listWhere(tx: Tx, access: Access, q: InspectionListQueryDto, now: Date): Promise<Prisma.InspectionWhereInput> {
     const visible = await this.visibleBranchIds(tx, access);
@@ -212,14 +225,18 @@ export class InspectionsService {
     if (q.status === 'OPEN') and.push({ status: { in: OPEN } });
     else if (q.status === 'OVERDUE') {
       and.push({ status: { in: OPEN } });
-      and.push({ OR: [{ dueAt: { lt: now } }, { dueAt: null, plannedDay: { lt: new Date(`${dayOf(now)}T00:00:00Z`) } }] });
+      // Son saati olmayan denetim, planlandığı gün şubenin saatinde bitince gecikir.
+      const zones = new Map<string, string[]>();
+      for (const [id, tz] of await this.zones(tx)) zones.set(tz, [...(zones.get(tz) ?? []), id]);
+      and.push({ OR: [{ dueAt: { lt: now } }, ...[...zones].map(([tz, ids]) => ({ dueAt: null, branchId: { in: ids }, plannedDay: { lt: new Date(`${dayIn(now, tz)}T00:00:00Z`) } }))] });
     } else if (q.status) and.push({ status: q.status });
     if (q.result === 'passed') and.push({ status: 'COMPLETED', passed: true });
     if (q.result === 'failed') and.push({ status: 'COMPLETED', passed: false });
     if (q.result === 'critical') and.push({ status: 'COMPLETED', criticalFailed: { gt: 0 } });
+    if (q.appeal) and.push({ appeals: { some: q.appeal === 'PENDING' ? { status: 'PENDING' } : {} } });
     if (q.q?.trim()) {
       const t = q.q.trim();
-      and.push({ OR: [{ formName: { contains: t, mode: 'insensitive' } }, { branch: { name: { contains: t, mode: 'insensitive' } } }, { summary: { contains: t, mode: 'insensitive' } }] });
+      and.push({ OR: [trContains('formName', t), { branch: trContains('name', t) }, trContains('summary', t)] });
     }
     return { AND: and };
   }
@@ -232,7 +249,7 @@ export class InspectionsService {
       const [count, rows, all] = await Promise.all([
         tx.inspection.count({ where }),
         tx.inspection.findMany({ where, include: INSP_INCLUDE, orderBy: [{ plannedDay: 'desc' }, { createdAt: 'desc' }], skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE }),
-        tx.inspection.findMany({ where, select: { id: true, status: true, scorePct: true, passed: true, criticalFailed: true, dueAt: true, plannedDay: true }, take: 10_000 }),
+        tx.inspection.findMany({ where, select: { id: true, status: true, scorePct: true, passed: true, criticalFailed: true, dueAt: true, plannedDay: true, branchId: true }, take: 10_000 }),
       ]);
       const ex = await this.extras(tx, rows.map((r) => r.id));
       const completed = all.filter((r) => r.status === 'COMPLETED');
@@ -242,7 +259,7 @@ export class InspectionsService {
         select: { correctiveTaskId: true },
         distinct: ['correctiveTaskId'],
       });
-      const today = dayOf(now);
+      const zones = await this.zones(tx);
       return {
         page,
         pageSize: PAGE_SIZE,
@@ -251,7 +268,7 @@ export class InspectionsService {
           count: all.length,
           completed: completed.length,
           open: all.filter((r) => OPEN.includes(r.status as 'PLANNED')).length,
-          overdue: all.filter((r) => isOverdue(r, now, today)).length,
+          overdue: all.filter((r) => isOverdue(r, now, dayIn(now, zones.get(r.branchId)!))).length,
           cancelled: all.filter((r) => r.status === 'CANCELLED').length,
           avgPct: pcts.length ? Math.round((pcts.reduce((a, b) => a + b, 0) / pcts.length) * 10) / 10 : null,
           passRate: completed.length ? Math.round((completed.filter((r) => r.passed).length / completed.length) * 1000) / 10 : null,
@@ -501,6 +518,7 @@ export class InspectionsService {
       const answerers = await tx.user.findMany({ where: { id: { in: [...new Set(answers.map((a) => a.answeredById).filter((x): x is string => !!x))] } }, select: { id: true, fullName: true } });
       const answererName = new Map(answerers.map((u) => [u.id, u.fullName]));
       const view = this.rowView(insp, ex(id), access, now);
+      const appeals = await appealState(tx, access, insp, answers);
       // Önceki denetim (aynı şube ve form): fark gösterimi için.
       const prev = await tx.inspection.findFirst({
         where: { branchId: insp.branchId, formId: insp.formId, status: 'COMPLETED', archivedAt: null, id: { not: id }, plannedDay: { lte: insp.plannedDay } },
@@ -511,6 +529,7 @@ export class InspectionsService {
       const prevPassed = new Map(prevAnswers.filter((a) => a.questionId).map((a) => [a.questionId!, a.passed]));
       return {
         ...view,
+        ...appeals,
         live: { earned: s.earned, possible: s.possible, pct: s.pct, answered: s.answered, total: s.total, passedCount: s.passedCount, failedCount: s.failedCount, naCount: s.naCount, criticalFailed: s.criticalFailed, wouldPass: passes(s, insp.passPct) },
         sections: s.sections,
         previous: prev ? { id: prev.id, plannedDay: dayOf(prev.plannedDay), scorePct: prev.scorePct, passed: prev.passed } : null,
@@ -574,7 +593,7 @@ export class InspectionsService {
 
   async start(access: Access, id: string, now = new Date()) {
     return this.db.run(access, async (tx) => {
-      const insp = await this.load(tx, access, id);
+      const insp = await this.load(tx, access, id, true);
       await this.ensureStarted(tx, access, insp, now);
       return { ok: true };
     });
@@ -582,7 +601,7 @@ export class InspectionsService {
 
   async answer(access: Access, id: string, answerId: string, dto: AnswerDto, now = new Date()) {
     return this.db.run(access, async (tx) => {
-      const insp = await this.load(tx, access, id);
+      const insp = await this.load(tx, access, id, true);
       await this.ensureStarted(tx, access, insp, now);
       const a = await tx.inspectionAnswer.findFirst({ where: { id: answerId, inspectionId: id } });
       if (!a) throw new NotFoundException('Soru bulunamadı.');
@@ -645,7 +664,7 @@ export class InspectionsService {
     let written = false;
     try {
       return await this.db.run(access, async (tx) => {
-        const insp = await this.load(tx, access, id);
+        const insp = await this.load(tx, access, id, true);
         await this.ensureStarted(tx, access, insp, now);
         const a = await tx.inspectionAnswer.findFirst({ where: { id: answerId, inspectionId: id }, include: { _count: { select: { photos: true } } } });
         if (!a) throw new NotFoundException('Soru bulunamadı.');
@@ -665,7 +684,7 @@ export class InspectionsService {
   async removePhoto(access: Access, id: string, photoId: string) {
     let key: string | null = null;
     const res = await this.db.run(access, async (tx) => {
-      const insp = await this.load(tx, access, id);
+      const insp = await this.load(tx, access, id, true);
       const photo = await tx.inspectionPhoto.findFirst({ where: { id: photoId, inspectionId: id } });
       if (!photo) throw new NotFoundException('Fotoğraf bulunamadı.');
       if (!OPEN.includes(insp.status as 'PLANNED')) throw new BadRequestException('Tamamlanan ya da iptal edilen denetimin fotoğrafı kaldırılamaz.');
@@ -699,7 +718,7 @@ export class InspectionsService {
 
   async complete(access: Access, id: string, dto: CompleteInspectionDto, now = new Date()) {
     return this.db.run(access, async (tx) => {
-      const insp = await this.load(tx, access, id);
+      const insp = await this.load(tx, access, id, true);
       await this.ensureStarted(tx, access, insp, now);
       const answers = await tx.inspectionAnswer.findMany({ where: { inspectionId: id }, include: { _count: { select: { photos: true } } }, orderBy: { sortOrder: 'asc' } });
       const gaps = answers
@@ -854,9 +873,12 @@ export class InspectionsService {
 
   async reopen(access: Access, id: string, dto: { reason: string }) {
     return this.db.run(access, async (tx) => {
-      const insp = await this.load(tx, access, id);
+      const insp = await this.load(tx, access, id, true);
       if (!canOversee(access, refOf(insp))) throw new ForbiddenException('Tamamlanan denetimi yalnızca işletme ya da hesap düzeyindeki yönetici yeniden açabilir.');
       if (insp.status !== 'COMPLETED') throw new BadRequestException('Yalnızca tamamlanan denetim yeniden açılır.');
+      const appeals = await requireNoPending(tx, id);
+      // İtirazı karara bağlanan sonucu denetimi yapan kişi eski hâline döndüremez.
+      if (appeals.some((a) => a.status !== 'WITHDRAWN' && ofThisResult(a, insp)) && (await isAuditorOf(tx, access, insp))) throw ownAudit('İtirazı karara bağlanan denetimi, denetimi yapan kişi yeniden açamaz.');
       if (insp.archivedAt) throw new BadRequestException('Arşivdeki denetim yeniden açılamaz.');
       await tx.inspection.update({ where: { id }, data: { status: 'IN_PROGRESS', completedAt: null, completedById: null, completedByName: null, passed: null } });
       await audit(tx, access, { action: 'inspection.reopened', entityType: 'Inspection', entityId: id, meta: { reason: dto.reason, scorePct: insp.scorePct, passed: insp.passed } });
@@ -866,7 +888,7 @@ export class InspectionsService {
 
   async cancel(access: Access, id: string, dto: { reason: string }) {
     return this.db.run(access, async (tx) => {
-      const insp = await this.load(tx, access, id);
+      const insp = await this.load(tx, access, id, true);
       if (!canManageBranch(access, refOf(insp))) throw new ForbiddenException('Bu denetimi iptal etme yetkiniz yok.');
       if (!OPEN.includes(insp.status as 'PLANNED')) throw new BadRequestException('Yalnızca planlanmış ya da süren denetim iptal edilir.');
       await tx.inspection.update({ where: { id }, data: { status: 'CANCELLED', cancelReason: dto.reason.trim() } });
@@ -877,13 +899,14 @@ export class InspectionsService {
 
   async archive(access: Access, id: string, archived: boolean) {
     return this.db.run(access, async (tx) => {
-      const insp = await this.load(tx, access, id);
+      const insp = await this.load(tx, access, id, true);
       const ref = refOf(insp);
       const allowed = insp.status === 'COMPLETED' ? canOversee(access, ref) : canManageBranch(access, ref);
       if (!allowed) {
         throw new ForbiddenException(insp.status === 'COMPLETED' ? 'Tamamlanan denetimi yalnızca işletme ya da hesap düzeyindeki yönetici arşivleyebilir.' : 'Bu denetimi arşivleme yetkiniz yok.');
       }
       if (archived && OPEN.includes(insp.status as 'PLANNED')) throw new BadRequestException('Süren ya da planlanmış denetim arşivlenmez; önce iptal edin.');
+      if (archived) await requireNoPending(tx, id);
       await tx.inspection.update({ where: { id }, data: { archivedAt: archived ? new Date() : null } });
       await audit(tx, access, { action: 'inspection.archived', entityType: 'Inspection', entityId: id, meta: { archived } });
       return { ok: true };

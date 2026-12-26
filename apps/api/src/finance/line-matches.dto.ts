@@ -27,6 +27,8 @@ export class SaveLineMatchDto {
   @IsUUID() businessId!: string;
   /** Boş: bütün tedarikçiler. */
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 20) supplierTaxId?: string | null;
+  /** Vergi numarası olmayan tedarikçinin cari kartı: kural yalnız ona uygulanır. */
+  @IsOptional() @ValidateIf(nullable) @IsUUID() supplierPartyId?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 160) lineText?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 60) barcode?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 60) supplierCode?: string | null;
@@ -58,6 +60,8 @@ export class AcceptSuggestionsDto {
 export class AcceptSuggestionDto {
   @IsString() @Length(1, 160) name!: string;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 20) supplierTaxId?: string | null;
+  /** Vergi numarası olmayan tedarikçinin cari kartı: kural yalnız ona uygulanır. */
+  @IsOptional() @ValidateIf(nullable) @IsUUID() supplierPartyId?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 60) barcode?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 60) code?: string | null;
 }

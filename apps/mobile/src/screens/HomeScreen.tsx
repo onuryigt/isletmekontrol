@@ -100,15 +100,15 @@ export function HomeScreen() {
         if (manager) void approvals.refetch();
       }}
     >
-      <View style={{ backgroundColor: brandColors.graphite, borderRadius: radius.card, padding: space(2.5), marginBottom: space(2) }}>
+      <View style={{ backgroundColor: brandColors.ink, borderRadius: radius.card, padding: space(2.5), marginBottom: space(2) }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', rowGap: space(1) }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', flexGrow: 1, flexShrink: 1, minWidth: 135 }}>
-            <BrandMark size={28} />
+            <BrandMark size={28} dark />
             <Text style={{ color: colors.card, fontWeight: '700', flexShrink: 1, marginHorizontal: space(1) }}>{BRAND}</Text>
           </View>
           <Pressable accessibilityRole="button" accessibilityLabel={`Bildirimler, ${unreadCount} okunmamış`} onPress={() => router.push('/bildirimler')} hitSlop={8}>
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-              <Text style={{ color: brandColors.mint, fontSize: 15 }}>Bildirimler</Text>
+              <Text style={{ color: brandColors.saffron, fontSize: 15 }}>Bildirimler</Text>
               {unreadCount > 0 ? (
                 <View style={{ marginLeft: 6, backgroundColor: colors.danger, borderRadius: 999, minWidth: 20, paddingHorizontal: 5, alignItems: 'center' }}>
                   <Text style={{ color: colors.card, fontWeight: '700', fontSize: 12 }}>{unreadCount > 99 ? '99+' : unreadCount}</Text>

@@ -11,7 +11,7 @@ import { Link as RouterLink, useNavigate } from 'react-router-dom';
 
 import type { TaskGeneralReport } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
-import { Meter, StatTile } from '../../components/ui';
+import { filterRowSx, Meter, StatTile } from '../../components/ui';
 import { fmtDate, fmtDateTime, fmtSignedPct } from '../../lib/format';
 import { useBranches, useBusinesses, useTaskGeneralReport } from '../../lib/queries';
 import { useSharedBranch } from '../../lib/sharedBranch';
@@ -285,7 +285,7 @@ export function TaskReportPage() {
           />
         ))}
       </Stack>
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap>
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2, ...filterRowSx }} flexWrap="wrap" useFlexGap>
         <TextField label={translate('Başlangıç')} type="date" size="small" value={from} onChange={(e) => patch({ from: validDay(e.target.value) || null })} slotProps={{ inputLabel: { shrink: true } }} />
         <TextField label={translate('Bitiş')} type="date" size="small" value={to} onChange={(e) => patch({ to: validDay(e.target.value) || null })} slotProps={{ inputLabel: { shrink: true } }} />
         <BranchSelect

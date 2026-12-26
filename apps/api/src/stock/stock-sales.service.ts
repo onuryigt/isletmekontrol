@@ -15,6 +15,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
+import { businessToday, finBranch, latestToday } from '../finance/finance-common';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
@@ -32,6 +33,7 @@ import { branchesNeedingLotSync, lotBlockedShortfall, syncLotBlocks } from './st
 import { BackfillDto, SaleSettingsDto, SaleSyncQueryDto } from './stock2.dto';
 import { USAGE_DEVIATION_DEFAULT } from './stock-reports.service';
 import { tmsg } from '../i18n/msg';
+import { trContains } from '../db/tr-search';
 
 const SALE_ACTOR_NAME = 'Satıştan düşüm';
 const CHUNK = 400;
@@ -55,6 +57,8 @@ interface SettingsRow {
   allowNegative: boolean;
   restockReturns: boolean;
   deductSince: Date | null;
+  costMethod: string;
+  costByBranch: boolean;
 }
 
 interface SaleRow {
@@ -66,9 +70,9 @@ interface SaleRow {
   receiptNo: string | null;
   status: string;
   type: string;
-  items: { name: string; productKey: string | null; quantity: Dec; treat: boolean }[];
+  items: { name: string; productKey: string | null; quantity: Dec; treat: boolean; portionMilli?: number | null }[];
   /** POS-4: zayi olarak çıkarılan kalemler (satış ekranı); reçeteyle zayi hareketi olur. */
-  removedItems?: { name: string; productKey: string | null; quantity: Dec; reason?: string | null; note?: string | null; removedByName?: string | null }[];
+  removedItems?: { name: string; productKey: string | null; quantity: Dec; portionMilli?: number | null; reason?: string | null; note?: string | null; removedByName?: string | null }[];
   /** POS-4b: satış ekranı fişinde adisyon kimliği (dış kimlik) ve kaynak türü. */
   externalId?: string;
   source?: { kind: string };
@@ -81,7 +85,7 @@ const WASTE_SOURCE = 'SALE_WASTE';
 function contentHash(s: SaleRow): string {
   const base = saleContentHash(s);
   if (!s.removedItems?.length) return base;
-  const waste = s.removedItems.map((i) => `${i.productKey ?? ''}|${i.quantity.toFixed(3)}`).sort();
+  const waste = s.removedItems.map((i) => `${i.productKey ?? ''}|${i.quantity.toFixed(3)}${i.portionMilli ? `|${i.portionMilli}` : ''}`).sort();
   return saleContentHash({ ...s, items: [...s.items, ...waste.map((w) => ({ name: 'zayi', productKey: `zayi:${w}`, quantity: ZERO, treat: false }))] });
 }
 
@@ -168,8 +172,8 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
         receiptNo: true,
         status: true,
         type: true,
-        items: { select: { name: true, productKey: true, quantity: true, treat: true } },
-        removedItems: { where: { waste: true }, select: { name: true, productKey: true, quantity: true, reason: true, note: true, removedByName: true } },
+        items: { select: { name: true, productKey: true, quantity: true, treat: true, portionMilli: true }, orderBy: { lineNo: 'asc' } },
+        removedItems: { where: { waste: true }, select: { name: true, productKey: true, quantity: true, portionMilli: true, reason: true, note: true, removedByName: true } },
         externalId: true,
         source: { select: { kind: true } },
       },
@@ -197,20 +201,31 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
     const posted = await this.postedOf(tx, saleIds);
     const syncs = await tx.stockSaleSync.findMany({ where: { saleId: { in: saleIds } }, select: { saleId: true, businessDate: true } });
     const dayOf = new Map(syncs.map((s) => [s.saleId, s.businessDate]));
+    const wastes = await this.postedOf(tx, saleIds, WASTE_SOURCE);
+    // Düşüm kaydı olmayan fişin geri alımı deponun şubesinin süren iş gününe yazılır.
+    const today = await this.warehouseToday(tx, [...posted, ...wastes].flatMap(([, m]) => [...m.keys()].map((k) => k.split('|')[0])));
     const inputs: MovementInput[] = [];
     for (const [saleId, m] of posted)
       for (const [k, q] of m) {
         const [warehouseId, productId] = k.split('|');
-        inputs.push({ warehouseId, productId, type: q.isNegative() ? 'SALE_REVERSAL' : 'SALE', quantity: q.neg(), businessDate: dayOf.get(saleId) ?? dbDay(iso(new Date())), sourceType: 'SALE', sourceId: saleId, note });
+        inputs.push({ warehouseId, productId, type: q.isNegative() ? 'SALE_REVERSAL' : 'SALE', quantity: q.neg(), businessDate: dayOf.get(saleId) ?? today.get(warehouseId)!, sourceType: 'SALE', sourceId: saleId, note });
       }
     // POS-4: satış ekranı zayisi de geri alınır.
-    for (const [saleId, m] of await this.postedOf(tx, saleIds, WASTE_SOURCE))
+    for (const [saleId, m] of wastes)
       for (const [k, q] of m) {
         const [warehouseId, productId] = k.split('|');
-        inputs.push({ warehouseId, productId, type: q.isNegative() ? 'WASTE_REVERSAL' : 'WASTE', quantity: q.neg(), businessDate: dayOf.get(saleId) ?? dbDay(iso(new Date())), sourceType: WASTE_SOURCE, sourceId: saleId, note });
+        inputs.push({ warehouseId, productId, type: q.isNegative() ? 'WASTE_REVERSAL' : 'WASTE', quantity: q.neg(), businessDate: dayOf.get(saleId) ?? today.get(warehouseId)!, sourceType: WASTE_SOURCE, sourceId: saleId, note });
       }
     if (inputs.length) await this.ledger.post(tx, { accountId, userId: null, name: SALE_ACTOR_NAME }, inputs, { allowNegative: true });
     return inputs.length;
+  }
+
+  private async warehouseToday(tx: Tx, warehouseIds: string[]) {
+    const rows = await tx.stockWarehouse.findMany({ where: { id: { in: [...new Set(warehouseIds)] } }, select: { id: true, branchId: true } });
+    const now = new Date();
+    const out = new Map<string, Date>();
+    for (const w of rows) out.set(w.id, dbDay(businessToday(await finBranch(tx, w.branchId), now)));
+    return out;
   }
 
   private async salesWarehouses(tx: Tx, branchIds: string[]) {
@@ -233,7 +248,9 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
     const lines: SyncLine[] = [];
     if (sale.status === 'CANCELLED') return { consumption: new Map(), lines: [], status: 'REVERSED' };
     const isReturn = sale.type === 'RETURN';
-    if (isReturn && !setting.restockReturns) {
+    // Kasadaki iadede kararı kasiyer verir (stoğa alınmayan kalem 0 adet yazılır); ayar dışarıdan gelen iadelerindir.
+    const restock = sale.source?.kind === 'POS' ? sale.items.some((i) => !i.quantity.isZero()) : setting.restockReturns;
+    if (isReturn && !restock) {
       return { consumption: new Map(), lines: sale.items.map((i) => ({ name: i.name, key: i.productKey, quantity: Number(i.quantity), status: 'SKIPPED' })), status: 'SKIPPED' };
     }
     // Reçeteye göre tüketim (POS ikram maliyetiyle ortak: `itemsConsumption`).
@@ -272,7 +289,7 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
     const ticketNo = sale.receiptNo && /^\d+$/.test(sale.receiptNo) ? Number(sale.receiptNo) : null;
     const rows: Prisma.StockWasteCreateManyInput[] = [];
     for (const item of sale.removedItems) {
-      const t = this.target({ ...sale, status: 'COMPLETED', type: 'SALE', items: [{ name: item.name, productKey: item.productKey, quantity: item.quantity, treat: false }] }, setting, data);
+      const t = this.target({ ...sale, status: 'COMPLETED', type: 'SALE', items: [{ name: item.name, productKey: item.productKey, quantity: item.quantity, portionMilli: item.portionMilli, treat: false }] }, setting, data);
       for (const [productId, q] of t.consumption) {
         const card = data.products.get(productId);
         if (!card || q.isZero()) continue;
@@ -444,6 +461,8 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
       deductSince: s?.deductSince ? iso(s.deductSince) : null,
       recountAmount: (s as { recountAmount?: number | null } | null)?.recountAmount ?? null,
       usageDeviationAlert: s ? ((s as { usageDeviationAlert?: number | null }).usageDeviationAlert ?? null) : USAGE_DEVIATION_DEFAULT,
+      costMethod: s?.costMethod ?? 'LAST',
+      costByBranch: s?.costByBranch ?? false,
       updatedByName: s?.updatedByName ?? null,
       updatedAt: s?.updatedAt ?? null,
     };
@@ -480,6 +499,8 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
         deductSince: since ? dbDay(since) : null,
         recountAmount: dto.recountAmount === undefined ? (before?.recountAmount ?? null) : dto.recountAmount,
         usageDeviationAlert: dto.usageDeviationAlert === undefined ? (before ? before.usageDeviationAlert : USAGE_DEVIATION_DEFAULT) : dto.usageDeviationAlert,
+        costMethod: dto.costMethod ?? before?.costMethod ?? 'LAST',
+        costByBranch: dto.costByBranch ?? before?.costByBranch ?? false,
         updatedById: access.userId,
         updatedByName: name,
       };
@@ -488,7 +509,7 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
         action: 'stock.sale_settings_saved',
         entityType: 'BUSINESS',
         entityId: dto.businessId,
-        meta: { saleDeduction: dto.saleDeduction, allowNegative: dto.allowNegative, restockReturns: dto.restockReturns, deductSince: since, before: before ? this.settingsView(before) : null },
+        meta: { saleDeduction: dto.saleDeduction, allowNegative: dto.allowNegative, restockReturns: dto.restockReturns, deductSince: since, costMethod: data.costMethod, costByBranch: data.costByBranch, before: before ? this.settingsView(before) : null },
       });
       return { ...this.settingsView(s), canManage: true };
     });
@@ -508,7 +529,7 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
         branchId: { in: branches.map((b) => b.id) },
         businessDate: { gte: range.from, lte: range.to },
         ...(q.status ? { status: q.status } : {}),
-        ...(text ? { receiptNo: { contains: text, mode: 'insensitive' } } : {}),
+        ...(text ? trContains('receiptNo', text) : {}),
       };
       const page = q.page ?? 1;
       const [rows, count, grouped, all] = await Promise.all([
@@ -569,8 +590,9 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
         if (!(await isModuleEnabled(tx, 'STOCK'))) throw new ForbiddenException('Stok modülü kapalı.');
         const setting = await tx.stockSettings.findUnique({ where: { businessId: dto.businessId } });
         if (!setting?.saleDeduction) throw new BadRequestException('Önce satıştan stok düşümünü açın.');
-        const range = resolveRange(dto.from, dto.to, iso(new Date()), 1, MAX_BACKFILL_DAYS);
         const branchIds = branches.map((b) => b.id);
+        const today = latestToday(await Promise.all(branchIds.map((id) => finBranch(tx, id))), new Date());
+        const range = resolveRange(dto.from, dto.to, today, 1, MAX_BACKFILL_DAYS);
         const where: Prisma.SaleWhereInput = { businessId: dto.businessId, branchId: { in: branchIds }, businessDate: { gte: range.from, lte: range.to } };
         const count = await tx.sale.count({ where });
         if (count > MAX_BACKFILL_SALES) throw new BadRequestException(tmsg('Aralıkta {count} fiş var; en çok {sayi} fiş bir seferde işlenir. Aralığı daraltın.', { count, sayi: MAX_BACKFILL_SALES }));

@@ -27,6 +27,7 @@ import { EmailVerificationService } from './auth/email-verification.service';
 import { BusinessesController } from './businesses/businesses.controller';
 import { AccountBusinessModelController } from './accounts/business-model.controller';
 import { AccountLanguagesController } from './accounts/languages.controller';
+import { BranchCopyService } from './businesses/branch-copy.service';
 import { BusinessesService } from './businesses/businesses.service';
 import { AuthGuard } from './common/auth.guard';
 import { PlatformAuthService } from './platform/platform-auth.service';
@@ -41,6 +42,7 @@ import { PrismaService } from './db/prisma.service';
 import { MembersController } from './members/members.controller';
 import { MemberProfileService } from './members/member-profile.service';
 import { MembersService } from './members/members.service';
+import { TillStaffService } from './members/till-staff.service';
 import { RolesController } from './roles/roles.controller';
 import { RolesService } from './roles/roles.service';
 import { FINANCE_CONTROLLERS, FINANCE_PROVIDERS } from './finance/finance.parts';
@@ -174,8 +176,10 @@ import { DownloadStorage } from './downloads/download-storage';
     AccessService,
     AuthService,
     BusinessesService,
+    BranchCopyService,
     RolesService,
     MembersService,
+    TillStaffService,
     MemberProfileService,
     TokenVerifier,
     PasswordResetService,

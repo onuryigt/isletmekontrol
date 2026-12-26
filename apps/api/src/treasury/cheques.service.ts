@@ -4,7 +4,7 @@ import { Prisma } from '@prisma/client';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
-import { actorName, businessToday, coveredBranch, dbDate, requireAny } from '../finance/finance-common';
+import { actorName, businessToday, coveredBranch, dbDate, finBranch, requireAny } from '../finance/finance-common';
 import { clean, dayOf, ledgerScope, tableFile, tl } from '../finance/ledger-common';
 import { CreateChequeDto, ChequeQueryDto, ChequeTransitionDto } from './treasury.dto';
 import { documentsOf } from '../finance/expenses.service';
@@ -28,6 +28,7 @@ import {
 } from './treasury';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
+import { trContains } from '../db/tr-search';
 
 const CHEQUE_INCLUDE = {} satisfies Prisma.ChequeInclude;
 type ChequeRow = Prisma.ChequeGetPayload<{ include: typeof CHEQUE_INCLUDE }>;
@@ -140,10 +141,10 @@ export class ChequesService {
       ...(text
         ? {
             OR: [
-              { serialNo: { contains: text, mode: 'insensitive' } },
-              { bankName: { contains: text, mode: 'insensitive' } },
-              { drawerName: { contains: text, mode: 'insensitive' } },
-              { note: { contains: text, mode: 'insensitive' } },
+              trContains('serialNo', text),
+              trContains('bankName', text),
+              trContains('drawerName', text),
+              trContains('note', text),
             ],
           }
         : {}),
@@ -157,7 +158,7 @@ export class ChequesService {
       const text = clean(q.q);
       const where = this.where(q, scope.businessIds, scope.branchIds);
       if (text) {
-        const parties = await tx.ledgerParty.findMany({ where: { businessId: { in: scope.businessIds }, name: { contains: text, mode: 'insensitive' } }, select: { id: true }, take: 200 });
+        const parties = await tx.ledgerParty.findMany({ where: { businessId: { in: scope.businessIds }, ...trContains('name', text) }, select: { id: true }, take: 200 });
         if (parties.length) (where.OR as Prisma.ChequeWhereInput[]).push({ partyId: { in: parties.map((p) => p.id) } });
       }
       const rows = await tx.cheque.findMany({ where, orderBy: [{ dueDate: 'asc' }, { createdAt: 'asc' }], take: MAX_LIST });
@@ -241,6 +242,8 @@ export class ChequesService {
       if (received && !party.isCustomer) throw new BadRequestException('Alınan çek ya da senet bir müşteri carisinden gelmeli.');
       if (!received && !party.isSupplier) throw new BadRequestException('Verilen çek ya da senet bir tedarikçi carisine verilmeli.');
       const serialNo = clean(dto.serialNo) as string;
+      // Aynı anda gelen eş istekler sıraya girer; ikincisi ilk kaydı görür, cariye ikinci tahsilat ya da ödeme yazılmaz.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${['cek', branch.businessId, dto.direction, dto.partyId.toLowerCase(), serialNo].join(':')},0))`;
       const dup = await tx.cheque.findFirst({ where: { businessId: branch.businessId, direction: dto.direction, serialNo, partyId: dto.partyId, status: { notIn: ['RETURNED'] } }, select: { id: true } });
       if (dup) throw new ConflictException(tmsg('{serialNo} seri numaralı belge bu cari için zaten kayıtlı.', { serialNo }));
       const actor = await actorName(tx, access);
@@ -399,7 +402,7 @@ export class ChequesService {
     const actor = await actorName(tx, access);
     await tx.cheque.update({ where: { id: chequeId }, data: { status: back, bankAccountId: null } });
     await tx.chequeEvent.create({
-      data: { accountId: access.accountId, chequeId, fromStatus: r.status, toStatus: back, eventDate: dbDate(dayStr(this.now())), note: `Banka eşlemesi geri alındı: ${reason}`, effect: null, actorId: access.membershipId, actorName: actor },
+      data: { accountId: access.accountId, chequeId, fromStatus: r.status, toStatus: back, eventDate: dbDate(businessToday(await finBranch(tx, r.branchId), this.now())), note: `Banka eşlemesi geri alındı: ${reason}`, effect: null, actorId: access.membershipId, actorName: actor },
     });
     await audit(tx, access, { action: 'cheque.transitioned', entityType: 'CHEQUE', entityId: chequeId, meta: { serialNo: r.serialNo, from: r.status, to: back, note: reason, source: 'BANK_UNMATCH' } });
   }

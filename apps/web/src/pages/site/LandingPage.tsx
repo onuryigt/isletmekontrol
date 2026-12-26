@@ -161,12 +161,12 @@ export function LandingPage({ page }: { page?: SitePath }) {
       {sections['/sss']}
 
       {!readDemo() && <Container maxWidth="md" sx={{ mb: 6 }}>
-        <Box sx={{ textAlign: 'center', p: { xs: 4, md: 6 }, borderRadius: '32px', bgcolor: brandColors.graphite, color: 'white' }}>
+        <Box sx={{ textAlign: 'center', p: { xs: 4, md: 6 }, borderRadius: '32px', bgcolor: brandColors.ink, color: 'white' }}>
           <Typography variant="h4" component="h2" sx={{ fontSize: { xs: '1.5rem', md: '2rem' } }}>
             Bugün başlayın
           </Typography>
           <Typography sx={{ mt: 1.5, opacity: 0.9 }}>{trialLine(p)}</Typography>
-          <Button component={RouterLink} to={siteLinks.signup} variant="contained" color="inherit" size="large" sx={{ mt: 3, borderRadius: 99, color: brandColors.ink, bgcolor: brandColors.mint, '&:hover': { bgcolor: 'white' } }}>
+          <Button component={RouterLink} to={siteLinks.signup} variant="contained" color="inherit" size="large" sx={{ mt: 3, borderRadius: 99, color: brandColors.ink, bgcolor: brandColors.saffron, '&:hover': { bgcolor: 'white' } }}>
             Ücretsiz hesap açın
           </Button>
         </Box>

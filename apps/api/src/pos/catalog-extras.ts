@@ -5,6 +5,7 @@
  * satırlarının okunması.
  */
 import { ConflictException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { randomInt } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
@@ -17,8 +18,10 @@ import { tmsg } from '../i18n/msg';
 // Çok dilli ad
 // ---------------------------------------------------------------------------
 
-/** Türkçe asıl addır (`name`); bunlar ek dillerdir (Kardo'nun yedi dilinden altısı; D1b: Hollandaca). */
-export const I18N_LANGS = ['en', 'ru', 'uz', 'pl', 'ro', 'sr', 'nl'] as const;
+/** Türkçe asıl addır (`name`); bunlar ek dillerdir. */
+export const I18N_LANGS = ['en', 'ru', 'uz', 'pl', 'ro', 'sr', 'nl', 'de', 'fr', 'ar'] as const;
+/** Sonradan eklenen diller: eski ekran bunları bilmez ve göndermez (bkz. `mergeI18n`). */
+const LATER_LANGS = ['de', 'fr', 'ar'] as const;
 export type I18nLang = (typeof I18N_LANGS)[number];
 export type I18nNames = Partial<Record<I18nLang, string>>;
 
@@ -42,6 +45,32 @@ export function normalizeI18n(input: unknown, max = 120): I18nNames | null {
     out[k as I18nLang] = t;
   }
   return Object.keys(out).length ? out : null;
+}
+
+/**
+ * Kayıtlı metinlerin üstüne gelen dil sözlüğü. Gelen sözlük tam listedir; yalnız
+ * sonradan eklenen bir dil sözlükte hiç yoksa kayıtlı metni kalır, çünkü onu
+ * bilmeyen eski ekran da göndermez. Boş metin ya da `null` o dili siler;
+ * sözlüğün kendisi `null` ise bütün diller silinir.
+ */
+export function mergeI18n(saved: unknown, input: unknown, max = 120): I18nNames | null {
+  const next = normalizeI18n(input, max);
+  if (input === null || input === undefined) return next;
+  const old = i18nOf(saved);
+  const out: I18nNames = { ...next };
+  for (const l of LATER_LANGS) if (old[l] && (input as Record<string, unknown>)[l] === undefined) out[l] = old[l];
+  return Object.keys(out).length ? out : null;
+}
+
+/**
+ * Birleştirilecek kayıtlı çeviriler; satır işlem bitene kadar kilitlidir. Böylece
+ * eski ekranın kaydı, o sırada yazılan Almanca adı eski haliyle ezmez. Satırı
+ * yazan güncellemenin hemen önünde çağrılır: kilit sırası değişmez.
+ */
+export async function lockedTexts(tx: Tx, table: 'pos_menu_items' | 'pos_menu_categories' | 'pos_option_groups' | 'pos_set_menu_slots', id: string) {
+  const [r] = await tx.$queryRaw<{ row: Record<string, unknown> }[]>`
+    SELECT to_jsonb(t) AS row FROM ${Prisma.raw(table)} t WHERE id = ${id}::uuid FOR NO KEY UPDATE`;
+  return { name: r?.row.name_i18n, prompt: r?.row.prompt_i18n, description: r?.row.description_i18n };
 }
 
 /** Veritabanındaki JSON'u (boş olabilir) sözlüğe çevirir. */

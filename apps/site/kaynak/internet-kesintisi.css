@@ -1,0 +1,15 @@
+.iki-liste{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);border-radius:8px;overflow:hidden;border:1px solid var(--cizgi)}
+.iki-liste>div{padding:clamp(24px,3.2vw,56px)}
+.iki-liste .suren{background:var(--safran);color:var(--koyu)}
+.iki-liste h2{font-size:clamp(26px,2.4vw,36px)}
+.iki-liste ul{list-style:none;margin-top:20px}
+.iki-liste li{padding:14px 0;border-top:1px solid var(--cizgi);font-size:19px;line-height:1.4}
+.iki-liste .suren li{border-color:color-mix(in srgb,var(--koyu) 24%,transparent)}
+.saatler{list-style:none}
+.saatler li{display:grid;grid-template-columns:clamp(84px,9vw,140px) minmax(0,1fr);gap:20px;padding:22px 0;border-top:1px solid var(--cizgi-tas)}
+.saatler li:last-child{border-bottom:1px solid var(--cizgi-tas)}
+.saatler time{font-size:clamp(22px,1.9vw,28px);letter-spacing:-.02em;line-height:1.25;font-variant-numeric:tabular-nums}
+.hazir>li{padding:20px 0;border-top:1px solid var(--cizgi)}
+.hazir>li:last-child{border-bottom:1px solid var(--cizgi)}
+@media(max-width:899px){.iki-liste{grid-template-columns:minmax(0,1fr)}.hepsi-bas>div>p:first-child{margin-top:20px}}
+.kasa-kesit{margin-top:36px}

@@ -374,7 +374,18 @@ export const STATUS_LABEL: Record<PaymentStatus, string> = {
   FAILED: 'Başarısız',
   VOIDED: 'Silindi',
   PENDING_DEVICE_VOID: 'Cihazda iptal bekleniyor',
+  RETURNED: 'İade edildi',
 };
+
+/** Açık adisyonda iade edilen paranın nereden çıkacağı (tek cümle). */
+export function returnHint(p: Pick<TicketPayment, 'kind' | 'source' | 'tip'>): string {
+  const where = p.kind === 'CASH' ? 'Para açık kasadan çıkar.'
+    : p.kind === 'ACCOUNT' ? 'Tutar cari hesaptan geri alınır.'
+    : ['UNPAID', 'STAFF_POINTS', 'LOYALTY'].includes(p.kind) ? 'Kasadan para çıkmaz.'
+    : p.source === 'TERMINAL' || p.source === 'QR' ? 'İade ödeme cihazından yapılır.'
+    : 'İadeyi ödeme cihazından da yapın.';
+  return `${where} Sayılmış kasa değişmez.${p.tip ? ' Bahşiş iade edilmez.' : ''}`;
+}
 
 export const MODE_LABEL: Record<PayMode, string> = { FULL: 'Tam', AMOUNT: 'Kısmi', ITEMS: 'Kalem', SPLIT: 'Bölme' };
 
@@ -389,7 +400,7 @@ const PAY_ERRORS: Record<string, string> = {
   PAYMENT_EXCEEDS_REMAINING: 'Tutar kalan tutardan fazla olamaz.',
   TICKET_UNBALANCED: 'Ödenen tutar adisyon toplamını tutmuyor; kalan tutar ödenmeden adisyon kapanmaz.',
   PAYMENT_PENDING: 'Terminalde bekleyen ödeme var: önce sonucunu alın ya da iptal edin.',
-  TICKET_OVERPAID: 'Adisyon toplamı ödenen tutarın altına düştü: önce fazla ödemeyi silin.',
+  TICKET_OVERPAID: 'Adisyon toplamı ödenen tutarın altına düştü: önce fazla ödemeyi silin ya da iade edin.',
   LINE_PAID: 'Bu kalemin ödemesi alınmış; ödenmiş adet değiştirilemez.',
   POS_PAYMENT_NOT_ALLOWED: 'Ödeme alma yetkiniz yok.',
   ACCOUNTS_DISABLED: 'Cari hesap işletmede kapalı.',
@@ -401,7 +412,7 @@ const PAY_ERRORS: Record<string, string> = {
   PAYMENT_EDIT_TERMINAL: 'Cihaz onayı gereken ödemenin yöntemi değiştirilemez. Önce ödemeyi silin, sonra yeniden alın.',
   POS_SPLIT_INVALID: `Kişi sayısı ${MIN_SPLIT} ile ${MAX_SPLIT} arasında olmalı.`,
   CLOSING_LOCKED: 'Bu günün kasa kapanışı onaylanmış; ödeme eklenemez.',
-  POS_TICKET_PAID: 'Ödemesi alınmış adisyon iptal edilemez; iade ile geri alınır.',
+  POS_TICKET_PAID: 'Ödemesi alınmış adisyon iptal edilemez; önce ödemeyi silin ya da iade edin.',
   POS_REFUND_INVALID: 'İade adedi geçersiz.',
   TICKET_CLOSED: 'Adisyon kapanmış; güncel hali yüklendi.',
 };

@@ -4,14 +4,17 @@
  * hallerle açılış, çevrimdışı PIN, çakışma ekranı, deneme kipi, kesikken
  * kapalı işlemler ve eşleme kaldırma.
  */
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { IDBFactory } from 'fake-indexeddb';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { POS_PACKAGE_KEY, POS_TERMINAL_KEY, writeCachedPackage } from '../../lib/posTerminal';
 import { createPosDb } from './offline/idb';
 import { type Json, offlineServer, renderPos, pkg } from './offlineTestKit';
+import type { Ticket } from '../../lib/pos';
+import { KIT_KEY } from './offline/localPrint';
+import { TILL_KEY } from './offline/tillPrint';
 
 afterEach(() => {
   sessionStorage.clear();
@@ -147,6 +150,71 @@ describe('çevrimdışı satış (POS-10a)', () => {
     await waitFor(() => expect(srv.applied).toHaveLength(1));
     expect(srv.opens).toHaveLength(1);
     await waitFor(() => expect(within(lineList()).queryAllByText('Kuyrukta')).toHaveLength(0));
+  });
+
+  it('telefonda kesintide kapalı Gönder düğmesinin nedeni yazar; bildirim alt çubuğun üstünde durur', async () => {
+    const srv = offlineServer({ replay: true, layout: 'PHONE' });
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return { height: this.tagName === 'NAV' ? 69.4 : 0, width: 0, top: 0, left: 0, right: 0, bottom: 0, x: 0, y: 0, toJSON: () => ({}) };
+    });
+    try {
+      renderPos(srv, { signedIn: true });
+      const send = await screen.findByRole('button', { name: 'Gönder' });
+      const reason = 'Bağlantı yok. Siparişi bağlantı gelince gönderebilirsiniz.';
+      expect(screen.queryByText(reason)).not.toBeInTheDocument();
+      srv.net.down = true;
+      await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺/ }));
+      expect(await screen.findByText(reason)).toBeVisible();
+      expect(send).toBeDisabled();
+      expect(send).toHaveAccessibleDescription(reason);
+
+      await waitFor(() => expect(document.querySelector('.MuiSnackbar-root')).toBeInTheDocument());
+      expect(getComputedStyle(document.querySelector('.MuiSnackbar-root')!).bottom).toContain('var(--pos-sale-bar');
+      expect(document.documentElement.style.getPropertyValue('--pos-sale-bar')).toBe('70px');
+      cleanup();
+      expect(document.documentElement.style.getPropertyValue('--pos-sale-bar')).toBe('');
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('mutfak fişi kasadan basılabiliyorsa "bağlantı gelince gönderebilirsiniz" yazmaz', async () => {
+    const srv = offlineServer({ replay: true, layout: 'PHONE' });
+    renderPos(srv, { signedIn: true });
+    await screen.findByRole('button', { name: 'Gönder' });
+    localStorage.setItem(KIT_KEY, JSON.stringify({ version: 1, printers: [] }));
+    localStorage.setItem(TILL_KEY, JSON.stringify({ at: Date.now() }));
+    srv.net.down = true;
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Adisyon/ }));
+    expect(await screen.findByRole('button', { name: 'Mutfağa gönder (kasadan basılır)' })).toBeEnabled();
+    expect(screen.queryByText('Bağlantı yok. Siparişi bağlantı gelince gönderebilirsiniz.')).not.toBeInTheDocument();
+  });
+
+  it('sayfa yenilenince sunucudaki yarım hızlı satış geri gelir; bu arada kapandıysa, masaya, pakete ya da başka kasaya aitse gelmez', async () => {
+    const srv = offlineServer({ replay: true });
+    const factory = new IDBFactory();
+    renderPos(srv, { signedIn: true, factory });
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺/ }));
+    await waitFor(() => expect(srv.applied).toHaveLength(1));
+    const [open] = [...srv.tickets.values()];
+    const key = 'ik.pos.active.term-1';
+    await waitFor(() => expect(sessionStorage.getItem(key)).toBe(open.id));
+    cleanup();
+
+    renderPos(srv, { signedIn: true, factory });
+    expect(await screen.findByRole('heading', { name: `Adisyon #${open.number}` })).toBeInTheDocument();
+    cleanup();
+
+    for (const change of [{ status: 'PAID' }, { status: 'MERGED' }, { tableId: 'tb-1', tableName: 'Masa 1' }, { orderType: 'DELIVERY' }, { waiterMembershipId: null }, { terminalName: 'Kasa 2' }] as Partial<Ticket>[]) {
+      srv.tickets.set(open.id, { ...srv.tickets.get(open.id)!, status: 'OPEN', tableId: null, orderType: 'TAKEAWAY', waiterMembershipId: 'm-ayse', terminalName: 'Kasa 1', version: 50, ...change });
+      sessionStorage.setItem(key, open.id);
+      renderPos(srv, { signedIn: true, factory });
+      await screen.findByRole('button', { name: /^Çay, ₺/ });
+      await waitFor(() => expect(sessionStorage.getItem(key), JSON.stringify(change)).toBeNull());
+      expect(screen.queryByRole('heading', { name: new RegExp(`#${open.number}`) }), JSON.stringify(change)).not.toBeInTheDocument();
+      cleanup();
+    }
   });
 
   it('çevrimdışı PIN: internet varken giren personel kesikken cihazdaki kayıtla girer; yanlış PIN kalan hakkı söyler; hiç girmemiş personele açıklama', async () => {

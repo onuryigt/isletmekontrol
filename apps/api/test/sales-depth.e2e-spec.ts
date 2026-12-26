@@ -5,6 +5,7 @@
  * kapalıyken erişim.
  */
 import { INestApplication } from '@nestjs/common';
+import { unzipSync } from 'fflate';
 import { Client } from 'pg';
 import request from 'supertest';
 
@@ -12,6 +13,16 @@ import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './hel
 // Yardımcılar önce yüklenir (reflect-metadata); DTO dosyası ona ihtiyaç duyar.
 // eslint-disable-next-line import/order
 import { DEPTH_REPORTS, NETWORK_REPORTS } from '../src/sales/dto';
+
+/** Excel'in n'inci sayfası: satır satır hücre değerleri (metin ya da sayı). */
+const xlsxRows = (body: Buffer, n = 1) => {
+  const xml = Buffer.from(unzipSync(new Uint8Array(body))[`xl/worksheets/sheet${n}.xml`]).toString('utf8');
+  return [...xml.matchAll(/<row [^>]*>(.*?)<\/row>/gs)].map((r) => [...r[1].matchAll(/<c [^>]*?(?:\/>|>(.*?)<\/c>)/gs)].map((c) => {
+    const text = c[1]?.match(/<t[^>]*>(.*?)<\/t>/s)?.[1];
+    const value = c[1]?.match(/<v>(.*?)<\/v>/)?.[1];
+    return text ?? (value === undefined ? null : Number(value));
+  }));
+};
 
 const DAY = 86_400_000;
 const dayOf = (days: number) => new Date(Date.now() + days * DAY).toISOString().slice(0, 10);
@@ -36,6 +47,11 @@ describe('satış derinliği', () => {
   const push = (key: string, path = '/integrations/sales') => request(app.getHttpServer()).post(path).set('Authorization', `Bearer ${key}`);
   const report = async (slug: string, query: Record<string, unknown> = {}, who: { token: string } = A, account = A) =>
     (await api(who, account).get(`/sales-reports/${slug}`).query({ ...range, ...query }).expect(200)).body;
+  const binary = (res: any, cb: (e: Error | null, b: Buffer) => void) => {
+    const chunks: Buffer[] = [];
+    res.on('data', (c: Buffer) => chunks.push(c));
+    res.on('end', () => cb(null, Buffer.concat(chunks)));
+  };
   const card = (body: any, key: string) => body.cards.find((c: any) => c.key === key)?.value;
 
   async function keyFor(branchId: string) {
@@ -479,9 +495,114 @@ describe('satış derinliği', () => {
       }).expect(200);
       expect(xlsx.headers['content-type']).toContain('spreadsheetml');
       expect((xlsx.body as Buffer).subarray(0, 2).toString()).toBe('PK');
-      await api(A).get('/sales-reports/ledger/export').query({ format: 'pdf' }).expect(400);
+      await api(A).get('/sales-reports/ledger/export').query({ format: 'docx' }).expect(400);
       const log = await db.query(`SELECT entity_id FROM audit_logs WHERE account_id = $1 AND action = 'report.exported' AND entity_id LIKE 'sales-%' ORDER BY created_at`, [A.accountId]);
       expect(log.rows.map((x) => x.entity_id)).toEqual(['sales-sell-counts', 'sales-ledger']);
+    });
+
+    it('silinen ürünler sebebe ve ürüne göre toplanır; satır mutfağa gidip gitmediğini söyler', async () => {
+      const list = await report('removed', merkez);
+      expect(list.rows.map((x: any) => [x.name, x.kitchen]).sort()).toEqual([['Tost', true], ['Çay', null]]);
+      expect(card(list, 'kitchen')).toBe(1);
+      const pick = (r: any) => r.rows.map((x: any) => [x.label, x.count, x.quantity, x.total, x.waste, x.share]);
+      expect(pick(await report('removed', { ...merkez, groupBy: 'reason' }))).toEqual([['Sebep girilmemiş', 1, 1, 9000, 9000, 75], ['Yanlış girildi', 1, 1, 3000, 0, 25]]);
+      expect(pick(await report('removed', { ...merkez, groupBy: 'product' }))).toEqual([['Tost', 1, 1, 9000, 9000, 75], ['Çay', 1, 1, 3000, 0, 25]]);
+    });
+
+    it('"Silinen" üç raporda aynı anlama gelir: atık içinde değildir, yanında ayrı durur', async () => {
+      const day = (await report('ledger', merkez)).rows.find((x: any) => x.day === D);
+      const ali = (await api(A).get('/sales/breakdown').query({ ...range, ...merkez }).expect(200)).body.staff.find((x: any) => x.name === 'Ali Garson');
+      expect([day.removed, day.waste]).toEqual([3000, 9000]);
+      expect([ali.removedValue, ali.wasteValue]).toEqual([3000, 9000]);
+      // Silinen Ürünler listesi ikisini birlikte gösterir; toplamının adı da bunu söyler.
+      const cards = (await report('removed', merkez)).cards.map((x: any) => [x.label, x.value]);
+      expect(cards).toEqual([['Kalem', 2], ['Silinen + atık', 12000], ['Atık', 9000], ['Mutfağa gitmişti', 1]]);
+    });
+
+    it('kanal raporu: ortalama hesap kanalın cirosunun fiş sayısına bölümüdür', async () => {
+      const r = await report('channels', merkez);
+      expect(r.rows.map((x: any) => [x.label, x.receipts, x.net, x.share, x.avg])).toEqual([['Salon (masada)', 4, 45000, 75, 11250], ['Paket · komisyonsuz', 1, 15000, 25, 15000]]);
+    });
+
+    it('personel özeti: ikram, silinen ve atık fişin garsonuna yazılır', async () => {
+      const { staff } = (await api(A).get('/sales/breakdown').query({ ...range, ...merkez }).expect(200)).body;
+      const of = (name: string) => staff.find((x: any) => x.name === name);
+      expect(of('Ali Garson')).toMatchObject({ net: 30000, share: 50, receipts: 1, avgBasket: 30000, itemsPerReceipt: 4, discount: 3000, treatQty: 1, treatValue: 2000, removedQty: 1, removedValue: 3000, wasteValue: 9000 });
+      expect(of('Veli Garson')).toMatchObject({ net: 10000, receipts: 1, treatQty: 0, treatValue: 0, removedQty: 0, removedValue: 0, wasteValue: 0 });
+    });
+
+    it('günlük tablo 92 günü açar, 93 günü açmaz', async () => {
+      const get = (from: string) => api(A).get('/sales-reports/matrix').query({ ...merkez, dim: 'product', bucket: 'day', from, to: dayOf(0) });
+      const r = (await get(dayOf(-91)).expect(200)).body;
+      expect(r.columns.filter((c: any) => c.key.startsWith('b_'))).toHaveLength(92);
+      expect((await get(dayOf(-92)).expect(400)).body.message).toContain('en fazla 92 gün');
+    });
+
+    it("günlük satış Excel'i: her gün kendi sayfasında, yalnız o günün satışıyla", async () => {
+      const file = await api(A).get('/sales-reports/matrix/export').query({ ...range, ...merkez, dim: 'product', bucket: 'day', sheets: 'day', format: 'xlsx' }).buffer(true).parse(binary).expect(200);
+      const names = [...Buffer.from(unzipSync(new Uint8Array(file.body as Buffer))['xl/workbook.xml']).toString('utf8').matchAll(/<sheet [^>]*?name="([^"]*)"/g)].map((m) => m[1]);
+      expect(names).toEqual(['Bütün günler', D, D1]);
+      const latte = (n: number) => xlsxRows(file.body as Buffer, n).find((x) => x[0] === 'Latte')?.slice(1);
+      expect([latte(1), latte(2), latte(3)]).toEqual([[2, 160, 0], [2, 160], undefined]);
+      expect(xlsxRows(file.body as Buffer, 3)).toHaveLength(2);
+    });
+
+    it('ödeme karşılaştırma: fiş ve kişi sayısı da kıyaslanır; Excel aynı satırları taşır', async () => {
+      const q = { ...merkez, day: D, day2: D1 };
+      const r = await report('day-compare', q);
+      const of = (label: string) => r.rows.find((x: any) => x.section === 'Toplam' && x.label === label);
+      expect(of('Fiş')).toMatchObject({ a: 4, b: 1, diff: 3, change: 300 });
+      expect(of('Kişi')).toMatchObject({ a: 5, b: 0, diff: 5, change: null });
+      const file = await api(A).get('/sales-reports/day-compare/export').query({ ...q, format: 'xlsx' }).buffer(true).parse(binary).expect(200);
+      const rows = xlsxRows(file.body as Buffer);
+      expect(rows[0].slice(0, 5)).toEqual(['Bölüm', 'Kalem', D, D1, 'Fark']);
+      const line = (section: string, label: string) => rows.find((x) => x[0] === section && x[1] === label)?.slice(2, 5);
+      expect(line('Toplam', 'Net ciro')).toEqual([590, 10, 580]);
+      expect(line('Toplam', 'Fiş')).toEqual([4, 1, 3]);
+      expect(line('Toplam', 'Kişi')).toEqual([5, 0, 5]);
+      expect(line('Ödeme tipi', 'Nakit')).toEqual([240, 0, 240]);
+      expect(line('Kanal', 'Paket')).toEqual([150, 0, 150]);
+    });
+
+    describe('geçmiş yılların satışı', () => {
+      const Y = Number(dayOf(0).slice(0, 4));
+      const older = `${Y - 2}-06-15`;
+      const last = `${Y - 1}-06-15`;
+      const lastNext = `${Y - 1}-06-16`;
+
+      beforeAll(async () => {
+        const sale = (externalId: string, day: string, total: number, extra: object, treats: number) => ({
+          externalId, soldAt: ist(day, '12:00'), total, channel: 'Salon', payments: [{ method: 'Nakit', amount: total }], ...extra,
+          items: [{ name: 'Kurabiye', quantity: 1, unitPrice: total, category: 'Deneme' }, ...(treats ? [{ name: 'Lokum', quantity: treats, unitPrice: 15, category: 'Deneme', treat: true }] : [])],
+        });
+        await push(merkezKey).send({ sales: [
+          sale('G1', older, 120, { guestCount: 3 }, 0),
+          sale('G2', last, 200, { guestCount: 4 }, 2),
+          sale('G3', lastNext, 100, { guestCount: 1 }, 1),
+          sale('G4', lastNext, 70, {}, 0),
+        ] }).expect(200);
+      });
+
+      it('kuver yıla göre toplanır; kişi sayısı girilmemiş fiş kişi başına katılmaz', async () => {
+        const r = await report('covers', { ...merkez, bucket: 'year', from: `${Y - 2}-01-01`, to: `${Y - 1}-06-30` });
+        expect(r.rows.map((x: any) => [x.period, x.guests, x.receipts, x.gross, x.perGuest, x.unknown])).toEqual([[String(Y - 1), 5, 2, 30000, 6000, 1], [String(Y - 2), 3, 1, 12000, 4000, 0]]);
+      });
+
+      it('ödeme tipleri hafta, ay ve yıl görünümünde 1830 günü, gün görünümünde 92 günü aşmaz', async () => {
+        const get = (from: string, bucket = 'year') => api(A).get('/sales-reports/matrix').query({ ...merkez, dim: 'payment', bucket, from, to: dayOf(0) });
+        const r = (await get(dayOf(-1829)).expect(200)).body;
+        expect(r.rows.find((x: any) => x.label === 'Nakit')).toMatchObject({ [`b_${Y - 2}`]: 12000, [`b_${Y - 1}`]: expect.any(Number) });
+        for (const [bucket, days] of [['week', 1830], ['month', 1830], ['year', 1830], ['day', 92]] as const) {
+          await get(dayOf(1 - days), bucket).expect(200);
+          expect((await get(dayOf(-days), bucket).expect(400)).body.message).toContain(`en fazla ${days} gün`);
+        }
+      });
+
+      it('ikram güne göre: her iş günü ayrı satır, yeni gün üstte, pay toplamdan', async () => {
+        const r = await report('treats', { ...merkez, groupBy: 'day', from: last, to: lastNext });
+        expect(r.rows.map((x: any) => [x.label, x.quantity, x.value, x.receipts, x.share])).toEqual([[lastNext, 1, 1500, 1, 33.3], [last, 2, 3000, 1, 66.7]]);
+        expect(r.totals).toMatchObject({ quantity: 3, value: 4500 });
+      });
     });
   });
 
@@ -532,6 +653,15 @@ describe('satış derinliği', () => {
 
   describe('yalıtım ve kapsam', () => {
     const query = (slug: string) => (slug === 'ledger-day' ? { ...range, day: D } : slug === 'day-compare' ? { day: D, day2: D1 } : slug === 'days-side' ? { days: `${D},${D1}` } : range);
+
+    // Biri her şubede, biri yalnız Merkez'de geçerli: müdür ikincisini görmemeli.
+    beforeAll(() =>
+      db.query(
+        `INSERT INTO pos_promotions (id, account_id, business_id, name, effect_type, branch_ids, created_at, updated_at)
+         VALUES (gen_random_uuid(), $1, $2, 'Hafta içi', 'PERCENT', '{}', $4::date, now()), (gen_random_uuid(), $1, $2, 'Merkez Latte günü', 'PERCENT', ARRAY[$3::uuid], $4::date, now())`,
+        [A.accountId, A.businessId, A.branchId, D],
+      ),
+    );
 
     // POS-2 seçenek raporları satış ekranı verisi ister; yalıtımları test/pos-options.e2e-spec.ts'te.
     it.each([...DEPTH_REPORTS].filter((s) => !['option-sales', 'product-options', 'set-components', 'option-groups'].includes(s)))('%s: başka hesap hiçbir şey görmez, şube müdürü yalnızca kendi şubesini görür', async (slug) => {

@@ -247,7 +247,10 @@ describe('kampanyanın saati şubenin saat dilimindedir', () => {
   });
 
   it('kalemin saatini bilmeyen kasa tahmin etmez: kendi eklediği ürün varken ikinci kasa durur', () => {
-    const t = tills(serverTicket([tost]), [add('cay', 1, '2026-12-21T14:30:00.000Z')], rulesOf(happy));
+    const base = serverTicket([tost]);
+    delete base.lines[0].createdAt;
+    delete base.lines[0].orderedAt;
+    const t = tills(base, [add('cay', 1, '2026-12-21T14:30:00.000Z')], rulesOf(happy));
     expect(t.secondOwn.localPriceIssue).toBe('INCOMPLETE');
   });
 });

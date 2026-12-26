@@ -203,10 +203,20 @@ export function CashClosingPage() {
                       </TableCell>
                       <TableCell align="right">
                         <Money v={r.declaredTotal} />
+                        {!!r.undeclaredTotal && (
+                          <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                            {t('Beyanın sayılmayan kısmı')}: {fmtMoney(r.undeclaredTotal)}
+                          </Typography>
+                        )}
                       </TableCell>
                       {seesSystem && (
                         <TableCell align="right" sx={{ display: { xs: 'none', md: 'table-cell' } }}>
                           <Money v={r.systemTotal} />
+                          {!!r.carriedCollections?.total && (
+                            <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                              {t('Günler arası adisyon tahsilatı')}: {fmtMoney(r.carriedCollections.total)}
+                            </Typography>
+                          )}
                         </TableCell>
                       )}
                       {seesSystem && (
@@ -215,6 +225,11 @@ export function CashClosingPage() {
                             <StatusBadge status={VERDICT_BADGE[r.verdict]} label={r.verdict === 'OK' ? t('Fark yok') : diffLabel(r.totalDiff, fmtMoney)} />
                           ) : (
                             '–'
+                          )}
+                          {!!r.openingDifferences?.length && (
+                            <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                              {t('Açılış farkı')}: {r.openingDifferences.map((x) => fmtMoney(x.openingDifference)).join(' · ')}
+                            </Typography>
                           )}
                         </TableCell>
                       )}

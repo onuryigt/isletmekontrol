@@ -1,14 +1,15 @@
 /**
- * M22 ve M11: QR misafir menüsünde ve kioskta kategori görünürlüğü ve yolu.
+ * M22 ve M11: QR misafir menüsünde, kioskta ve üye uygulamasında kategori görünürlüğü ve yolu.
  * Kategori kendisi ya da üst kategorilerinden biri o kanalda kapalıysa
- * (`showOnQr` / `showOnKiosk` false) kategori ve bütün alt kategorilerindeki
+ * (`showOnQr` / `showOnKiosk` / `showOnApp` false) kategori ve bütün alt kategorilerindeki
  * ürünler listelenmez ve siparişte reddedilir.
  */
 import type { Tx } from '../../db/prisma.service';
+import type { QrItemDto } from '../delivery/delivery.dto';
 import { ancestors } from '../menu-tree';
 import { windowOpen, windowText, type TimeWindow } from './menu-rules';
 
-export type MenuChannel = 'QR' | 'KIOSK';
+export type MenuChannel = 'QR' | 'KIOSK' | 'APP';
 
 export interface VisibilityCategory {
   id: string;
@@ -16,7 +17,10 @@ export interface VisibilityCategory {
   name: string;
   showOnQr: boolean;
   showOnKiosk: boolean;
+  /** Boşsa uygulama QR menü ayarını izler. */
+  showOnApp?: boolean | null;
   archivedAt?: Date | null;
+  imageKey?: string | null;
   /** Kategori adının çevirileri (misafir menüsü aramasında). */
   nameI18n?: unknown;
   /** M10: QR ve kioskta görünme saatleri ("SS:DD"; ikisi de doluysa geçerli). */
@@ -24,7 +28,11 @@ export interface VisibilityCategory {
   visibleTo?: string | null;
 }
 
-const shown = (c: VisibilityCategory, channel: MenuChannel) => (channel === 'KIOSK' ? c.showOnKiosk : c.showOnQr);
+const shown = (c: VisibilityCategory, channel: MenuChannel) => (channel === 'KIOSK' ? c.showOnKiosk : channel === 'APP' ? c.showOnApp ?? c.showOnQr : c.showOnQr);
+
+/** Şubenin menü ayarında ürün bu yüzde gizli mi (uygulama kendi seçimini, yoksa QR menününkini kullanır). */
+export const itemHidden = (meta: Pick<QrItemDto, 'hidden' | 'showOnApp'> | undefined, channel: MenuChannel) =>
+  channel === 'APP' && meta?.showOnApp != null ? !meta.showOnApp : !!meta?.hidden;
 
 /** Kanalda gizli kategoriler (kendisi ya da herhangi bir atası kapalı). */
 export function hiddenCategoryIds(cats: readonly VisibilityCategory[], channel: MenuChannel): Set<string> {
@@ -56,7 +64,7 @@ export function loadVisibilityCategories(tx: Tx, businessId: string): Promise<Vi
   return tx.posMenuCategory.findMany({
     where: { businessId },
     orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-    select: { id: true, parentId: true, name: true, nameI18n: true, showOnQr: true, showOnKiosk: true, archivedAt: true, visibleFrom: true, visibleTo: true },
+    select: { id: true, parentId: true, name: true, nameI18n: true, showOnQr: true, showOnKiosk: true, showOnApp: true, archivedAt: true, imageKey: true, visibleFrom: true, visibleTo: true },
   });
 }
 

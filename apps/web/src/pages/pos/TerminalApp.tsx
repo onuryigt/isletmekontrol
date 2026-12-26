@@ -41,13 +41,13 @@ import { VersionBanner } from './VersionBanner';
 import { InterruptedPayment } from './payment/InterruptedPayment';
 import { OpsRetry } from './OpsRetry';
 import { TopBar } from './TopBar';
-import { defaultFilter, filterFromSearch, filterToSearch, HISTORY_SCREEN, type ReceiptFilter, type StatusParts } from '../../lib/posD1a';
+import { defaultFilter, filterFromSearch, filterToSearch, HISTORY_SCREEN, type ReceiptFilter, searchFilter, type StatusParts } from '../../lib/posD1a';
 import { ClosedTicketAction, type ClosedAction } from './payment/usePayments';
 import { HistoryScreen } from './HistoryScreen';
 import { OskProvider } from './OnScreenKeyboard';
 import { type PosShell, PosShellContext, shellNav } from './PosShell';
 
-type View = { kind: 'floor' } | { kind: 'sale'; ticket: Ticket | null; key: number; freshQuick?: boolean };
+type View = { kind: 'floor' } | { kind: 'sale'; ticket: Ticket | null; key: number };
 
 let viewSeq = 0;
 
@@ -70,7 +70,7 @@ export function TerminalApp({
   live: LiveHub;
   onFatal(err: unknown): boolean;
   onLock(): void;
-  onDayEnd(request: Promise<Count>): Promise<void>;
+  onDayEnd(request: Promise<Count>, staffEnded?: boolean, recheck?: () => Promise<unknown>): Promise<void>;
   /** Testler için hareketsizlik süresi; verilmezse terminal ayarı. */
   idleMs?: number;
   retryDelays?: number[];
@@ -156,7 +156,7 @@ export function TerminalApp({
     setView({ kind: 'floor' });
     void floor.refresh();
   }, [floor]);
-  const goQuick = useCallback(() => setView({ kind: 'sale', ticket: null, freshQuick: true, key: ++viewSeq }), []);
+  const goQuick = useCallback(() => setView({ kind: 'sale', ticket: null, key: ++viewSeq }), []);
 
   /** POS-10a: kesikken son bilinen hal (ya da kuyruktaki yerel adisyon). */
   const lastKnown = useCallback(
@@ -204,8 +204,8 @@ export function TerminalApp({
   useEffect(() => {
     if (restored.current || !linkedTicket || !tableSales || !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(linkedTicket)) return;
     restored.current = true;
-    void openTicket({ id: linkedTicket });
-  }, [linkedTicket, tableSales, openTicket]);
+    void rt.outbox.ready.then(() => openTicket({ id: linkedTicket }));
+  }, [linkedTicket, tableSales, openTicket, rt]);
 
   const createTicket = useCallback(
     async (table: FloorTable, v: { guestCount: number | null; customerName: string | null }) => {
@@ -295,7 +295,8 @@ export function TerminalApp({
     if (destination === 'cash' || destination === 'expense') return destination;
     if (!destination) return route === 'kasa' ? 'cash' : route === 'giderler' ? 'expense' : undefined;
   });
-  const activeId = view.kind === 'sale' && view.ticket?.tableId && !('localOnly' in view.ticket && view.ticket.localOnly) ? view.ticket.id : null;
+  const [tableTicket, setTableTicket] = useState<string | null>(null);
+  const activeId = view.kind === 'sale' ? tableTicket : null;
   const page = drawerView === 'cash' ? 'kasa' : drawerView === 'expense' ? 'giderler'
     : activeId ? 'adisyon'
     : view.kind === 'floor' ? (settings.startPage === 'TABLES' ? null : 'masalar')
@@ -350,8 +351,8 @@ export function TerminalApp({
   const firstTool = useRef(destination === 'tasks' || destination === 'shift' ? destination : undefined);
   useEffect(() => { firstTool.current = undefined; }, []);
   const shell = useMemo<PosShell>(
-    () => ({ deliveryShortcut: settings.deliveryShortcut, onDrawer: canTakePayment(cfg.role) ? setDrawerView : undefined, onHistory: () => setHistoryOpen(true), canManage: !!cfg.can?.manage, status, bridgeName: cfg.bridge?.name ?? null }),
-    [cfg.role, cfg.can?.manage, status, cfg.bridge, settings.deliveryShortcut],
+    () => ({ deliveryShortcut: settings.deliveryShortcut, onDrawer: canTakePayment(cfg.role) ? setDrawerView : undefined, onHistory: () => setHistoryOpen(true), onHistorySearch: () => { setHFilter(searchFilter(new Date(), tz)); setHistoryOpen(true); }, canManage: !!cfg.can?.manage, status, bridgeName: cfg.bridge?.name ?? null }),
+    [cfg.role, cfg.can?.manage, status, cfg.bridge, settings.deliveryShortcut, tz],
   );
 
   // POS-4b: masa planından taşıma/birleştirme (menü ve sürükle-bırak); yetkiler işlem ayarından.
@@ -425,6 +426,7 @@ export function TerminalApp({
           <PendingTickets.Provider value={pendingTickets}>
             <FloorScreen
               floor={floorView}
+              dayStatusStale={!online || floor.dayStatusStale}
               loading={floor.loading}
               error={floor.error}
               now={floor.now}
@@ -451,6 +453,7 @@ export function TerminalApp({
       ) : (
         <SaleScreen menus={menus} initialTool={firstTool.current}
           onOccupied={setOccupied}
+          onTableTicket={setTableTicket}
           key={view.key}
           api={api}
           session={session}
@@ -462,7 +465,6 @@ export function TerminalApp({
           live={live}
           staff={home.staff}
           initialTicket={view.ticket}
-          freshQuick={view.freshQuick}
           onFloor={tableSales ? goFloor : undefined}
         />
       )}

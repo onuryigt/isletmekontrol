@@ -1,0 +1,23 @@
+.acilis .kap.acilis-ekran{display:block;padding-block:0}
+.acilis .acilis-ekran img{max-height:none}
+.plan{table-layout:fixed}
+.plan thead th:first-child{width:20%}
+.plan tbody th{font-weight:500}
+.plan td{color:var(--ikinci)}
+.ters-akis{grid-template-columns:minmax(0,7fr) minmax(0,5fr)}
+.duz-liste{list-style:none;margin-top:16px}
+.duz-liste li{padding:14px 0;border-top:1px solid var(--cizgi-tas);color:var(--ikinci);font-size:17px;line-height:1.5}
+.duz-liste li:last-child{border-bottom:1px solid var(--cizgi-tas)}
+@media(max-width:899px){.ters-akis{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:699px){
+  .plan thead{display:none}
+  .plan,.plan tbody,.plan tr,.plan th,.plan td{display:block}
+  .plan tr{border-top:1px solid var(--cizgi);padding:18px 0}
+  .plan tr:last-child{border-bottom:1px solid var(--cizgi)}
+  .plan tr>*,.plan tr:last-child>*{border:0;padding:0}
+  .plan tbody th{font-size:19px;margin-bottom:8px}
+  .plan td::before{display:block;color:var(--ink);content:"Eski programda"}
+  .plan td+td{margin-top:10px}
+  .plan td+td::before{content:"Roof POS’ta"}
+}
+.yanyana>picture{order:-1;min-width:0}

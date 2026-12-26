@@ -23,6 +23,8 @@ export const MAX_RECURRING_PER_BRANCH = 200;
 export const MAX_DOCUMENTS_PER_OWNER = 3;
 /** Liste ve rapor aralığı (gün). */
 export const MAX_RANGE_DAYS = 366;
+/** Gelir-gider grafiği aralığı (gün): iki yıl yan yana görülebilsin; sunucu günleri toplar, satır dökmez. */
+export const MAX_CHART_RANGE_DAYS = 731;
 /** Kapanış listesi aralığı (gün): her şube-gün bir satırdır. */
 export const MAX_CLOSING_RANGE_DAYS = 62;
 /** Beklenen ödemeler bugünden bu kadar gün ileriye üretilir. */
@@ -394,14 +396,14 @@ export interface ClosingFigures {
   lines: { lineId: string; declared: number; system: number | null; diff: number | null }[];
   systemTotal: number | null;
   unallocated: number | null;
-  /** Beyan − sistem. Eksi: açık, artı: fazla. */
+  /** Beyan − (sistem + günler arası adisyon tahsilatı). Eksi: açık, artı: fazla. */
   totalDiff: number | null;
   verdict: ClosingVerdict;
 }
 
 export function closingFigures(
   c: ClosingInput,
-  system: { total: number; byLine: Map<string, number>; unallocated: number } | null,
+  system: { total: number; byLine: Map<string, number>; unallocated: number; carried?: { total: number } | null } | null,
   tolerance: number,
 ): ClosingFigures {
   const cashDeclared = c.countedCash - c.openingFloat + c.cashExpenses;
@@ -411,7 +413,7 @@ export function closingFigures(
     return { lineId: l.lineId, declared, system: sys, diff: sys === null ? null : declared - sys };
   });
   const declaredTotal = lines.reduce((a, l) => a + l.declared, 0);
-  const totalDiff = system ? declaredTotal - system.total : null;
+  const totalDiff = system ? declaredTotal - system.total - (system.carried?.total ?? 0) : null;
   let verdict: ClosingVerdict = 'NO_SYSTEM';
   if (system && totalDiff !== null) {
     if (Math.abs(totalDiff) > tolerance) verdict = 'DIFF';

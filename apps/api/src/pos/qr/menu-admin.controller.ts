@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, StreamableFile } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, StreamableFile } from '@nestjs/common';
 import type { Access } from '../../access/access';
 import { audit } from '../../audit/audit';
 import { CurrentAccess, RequirePermission } from '../../common/decorators';
@@ -7,6 +7,10 @@ import { fileSlug } from '../../pdf/pdf';
 import { adminScope, type BranchScope } from '../delivery/settings';
 import { MenuPdfQueryDto, QrSlugDto, QrViewDto } from './menu-admin.dto';
 import { archiveView, changeSlug, createView, printedMenu, qrMenuOverview, updateView } from './menu-admin';
+import { discardDraft, draftContent, publishDraft, readDraft, saveDraft, undoPublish } from './menu-draft';
+import { DraftPreviewDto, PublishDraftDto, SaveDraftDto, UndoPublishDto } from './menu-draft.dto';
+import { QrService } from './qr.service';
+import { menuToken } from './menu';
 import { renderMenuPdf } from './menu-print';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
@@ -15,12 +19,31 @@ const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 @Controller('pos/delivery/:branchId/qr-menu')
 @RequirePermission('POS_MANAGE')
 export class QrMenuAdminController {
-  constructor(private db: PrismaService) { }
+  constructor(private db: PrismaService, private qr: QrService) { }
   private run<T>(access: Access, id: string, fn: (tx: Tx, s: BranchScope) => Promise<T>) {
     return this.db.run(access, async tx => fn(tx, await adminScope(tx, access, id)), { timeoutMs: 30000 });
   }
   @Get()
   overview(@CurrentAccess() a: Access, @Id('branchId') id: string) { return this.run(a, id, qrMenuOverview); }
+  /** Taslak, yayındaki içerik ve yayın geçmişi (docs/sozlesme/qr-menu-taslagi.md). */
+  @Get('draft')
+  draft(@CurrentAccess() a: Access, @Id('branchId') id: string) { return this.run(a, id, readDraft); }
+  @Put('draft')
+  saveDraft(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: SaveDraftDto) { return this.run(a, id, (tx, s) => saveDraft(tx, s, a, dto)); }
+  @Delete('draft')
+  discardDraft(@CurrentAccess() a: Access, @Id('branchId') id: string) { return this.run(a, id, (tx, s) => discardDraft(tx, s, a)); }
+  /** Misafir menüsünün taslakla görüneceği hâli; sipariş anahtarı taşımaz. */
+  @Get('draft/preview')
+  async preview(@CurrentAccess() a: Access, @Id('branchId') id: string, @Query() q: DraftPreviewDto) {
+    const { content, accountId, branchId } = await this.run(a, id, async (tx, s) => ({ ...s, content: await draftContent(tx, s) }));
+    return this.qr.menu(menuToken({ accountId, branchId, tableId: null }), undefined, q.view, q.channel === 'APP', content);
+  }
+  @Post('draft/publish')
+  @HttpCode(200)
+  publish(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: PublishDraftDto) { return this.run(a, id, (tx, s) => publishDraft(tx, s, a, dto)); }
+  @Post('draft/undo')
+  @HttpCode(200)
+  undo(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: UndoPublishDto) { return this.run(a, id, (tx, s) => undoPublish(tx, s, a, dto)); }
   @Post('slug')
   @HttpCode(200)
   slug(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: QrSlugDto) {

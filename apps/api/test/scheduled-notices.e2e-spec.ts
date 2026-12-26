@@ -21,7 +21,7 @@ import { ReminderPolicyService } from '../src/notices/reminder-policy.service';
 import { RemindersService } from '../src/notices/reminders.service';
 import { MemoryChannel } from '../src/notifications/channels';
 import { NotificationsService } from '../src/notifications/notifications.service';
-import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
+import { as, backgroundDone, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
 
 const DAY = 86_400_000;
 const TZ = 'Europe/Istanbul';
@@ -33,7 +33,6 @@ const D1 = '2031-03-11';
 const D2 = '2031-03-12';
 const D3 = '2031-03-13';
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 1, 2, 3, 4]);
-const flush = () => new Promise((r) => setTimeout(r, 150));
 /** `timestamp` sütunu UTC tutar. */
 const ts = (d: Date) => d.toISOString().replace('Z', '');
 
@@ -161,6 +160,19 @@ describe('zamanlanmış bildirimler ve duyurular', () => {
       // B hesabı A'nın ayarını görmez.
       const bl = (await api(B, B).get('/reminder-settings').expect(200)).body;
       expect(bl.items.map((i: any) => i.businessId)).toEqual([B.businessId]);
+    });
+
+    it('gelmeyen kişi anahtarı gönderilmedikçe "giriş yapılmadı" anahtarını izler; gönderilince ayrılır', async () => {
+      const put = async (who: { token: string }, body: object, status = 200) => (await (who === B ? api(B, B) : api(who)).put(`/reminder-settings/${A.businessId}`).send(body).expect(status)).body;
+      expect((await api(A).get('/reminder-settings').expect(200)).body.defaults.noShowEnabled).toBe(true);
+      await put(mgr, { noShowEnabled: false }, 403);
+      await put(B, { noShowEnabled: false }, 404);
+      await put(A, { noShowEnabled: 'hayır' }, 400);
+      expect((await put(A, { notStartedEnabled: false })).policy).toMatchObject({ notStartedEnabled: false, noShowEnabled: false });
+      expect((await put(A, { notStartedEnabled: true })).policy.noShowEnabled).toBe(true);
+      expect((await put(A, { noShowEnabled: false })).policy).toMatchObject({ notStartedEnabled: true, noShowEnabled: false });
+      expect((await put(A, { notStartedMinutes: 15 })).policy.noShowEnabled).toBe(false);
+      await owner.query(`UPDATE reminder_policies SET no_show_enabled = NULL WHERE business_id = $1`, [A.businessId]);
     });
 
     it('çalışan yalnızca kendi vardiyasını onaylar; saat değişince onay kalkar', async () => {
@@ -304,7 +316,7 @@ describe('zamanlanmış bildirimler ve duyurular', () => {
       await shift(ali, A.branchId, D2, '07:30', '15:00', ist(D, '10:00'));
       memory.sent.length = 0;
       expect((await run(ist(D1, '23:00'))).SHIFT_EVENING).toBe(1);
-      await flush();
+      await backgroundDone(app);
       expect(memory.sent.filter((n) => n.membershipId === ali.membershipId)).toHaveLength(0);
       const held = await owner.query(`SELECT count(*)::int AS n FROM notification_outbox WHERE membership_id = $1`, [ali.membershipId]);
       expect(held.rows[0].n).toBe(0);
@@ -315,7 +327,7 @@ describe('zamanlanmış bildirimler ve duyurular', () => {
       await shift(ali, A.branchId, D3, '10:00', '18:00', ist(D, '10:00'));
       memory.sent.length = 0;
       expect((await run(ist(D2, '23:00'))).SHIFT_EVENING).toBe(1);
-      await flush();
+      await backgroundDone(app);
       expect(memory.sent.filter((n) => n.membershipId === ali.membershipId)).toHaveLength(0);
       const held = await owner.query(`SELECT kind FROM notification_outbox WHERE membership_id = $1`, [ali.membershipId]);
       expect(held.rows.map((r) => r.kind)).toEqual(['REMIND_SHIFT_TOMORROW']);

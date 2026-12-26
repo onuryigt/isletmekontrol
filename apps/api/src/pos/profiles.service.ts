@@ -16,8 +16,9 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../stock/stock-common';
 import { PosEventsService } from './events.service';
 import { CreateProfileDto, PutSettingsDto, UpdateProfileDto } from './pos3.dto';
-import { canSell, DEFAULT_OFFLINE, DEFAULT_SETTINGS, effectiveSettings, isRole, normalizePartial, readOffline, ROLE_LABEL, SETTING_KEYS, SettingsError, type TerminalRole } from './settings';
+import { canSell, DEFAULT_OFFLINE, DEFAULT_SETTINGS, effectiveSettings, legacyLanguages, POS_LANGUAGES, isBusinessOnly, isRole, MOBILE_TIP_KEYS, mobileTipValues, normalizePartial, readLayer, readOffline, ROLE_LABEL, SETTING_KEYS, SettingsError, type TerminalRole } from './settings';
 import { tmsg } from '../i18n/msg';
+import { escapeLike } from '../db/tr-search';
 
 const PERM = 'POS_MANAGE';
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
@@ -26,7 +27,8 @@ export function parseLayer(raw: unknown, target: 'business' | 'profile' | 'termi
   try {
     const layer = normalizePartial(raw);
     if (target !== 'terminal' && 'marketplaceWatch' in layer) throw new SettingsError(tmsg('Yemek platformu eşitlemesi yalnız terminale özel ayarlardan değiştirilebilir.'));
-    if (target !== 'business' && ('mobileTips' in layer || 'breakQr' in layer)) throw new SettingsError(tmsg('Mobil bahşiş ve mola yalnız işletme genelinde değiştirilebilir.'));
+    if (target !== 'business' && Object.keys(layer).some(isBusinessOnly)) throw new SettingsError(tmsg('Mobil bahşiş ve mola yalnız işletme genelinde değiştirilebilir.'));
+    if (layer.mobileTipDefault != null && !mobileTipValues({ ...DEFAULT_SETTINGS, ...layer }).includes(layer.mobileTipDefault)) throw new SettingsError(tmsg('Varsayılan bahşiş seçeneklerden biri olmalı.'));
     return layer;
   } catch (e) {
     if (e instanceof SettingsError) throw bad('POS_SETTINGS_INVALID', e.message);
@@ -53,8 +55,10 @@ export async function terminalSettings(tx: Tx, terminalId: string) {
     roleLabel: ROLE_LABEL[role],
     profile: profile ? { id: profile.id, name: profile.name } : null,
     bridge: t.bridge && !t.bridge.revokedAt ? { id: t.bridge.id, name: t.bridge.name } : null,
-    settings: values,
+    settings: { ...values, languages: legacyLanguages(values.languages) },
     source,
+    /** Kasanın bütün dilleri (ilki varsayılan). `settings.languages` eski ekranın bildikleriyle sınırlıdır. */
+    languages: values.languages,
     /** POS-10a: çevrimdışı satış (işletme düzeyi). */
     offline: readOffline(business?.offline),
   };
@@ -113,6 +117,8 @@ export class PosProfilesService {
         offline: readOffline(row?.offline),
         offlineDefaults: DEFAULT_OFFLINE,
         keys: SETTING_KEYS,
+        /** Seçilebilen kasa dilleri. */
+        languages: POS_LANGUAGES,
         updatedByName: row?.updatedByName ?? null,
         updatedAt: row?.updatedAt ?? null,
         roles: Object.entries(ROLE_LABEL).map(([key, label]) => ({ key, label })),
@@ -145,6 +151,12 @@ export class PosProfilesService {
       const by = await actorName(tx, access);
       const offlineBefore = readOffline(before?.offline);
       const offline = dto.offline === undefined ? undefined : { ...offlineBefore, ...stripUndefined({ ...dto.offline }) };
+      // Bahşiş seçeneklerini bilmeyen ekran tam listeyi onlarsız yollar: kayıtlı tercih silinmez, null kaldırır.
+      if (settings) {
+        const saved = readLayer(before?.settings);
+        for (const k of MOBILE_TIP_KEYS) if (!(k in dto.settings!) && saved[k] !== undefined) Object.assign(settings, { [k]: saved[k] });
+        if (!('mobileTipDefault' in dto.settings!) && settings.mobileTipDefault != null && !mobileTipValues({ ...DEFAULT_SETTINGS, ...settings }).includes(settings.mobileTipDefault)) delete settings.mobileTipDefault;
+      }
       const data = {
         ...(settings !== undefined ? { settings: settings as Prisma.InputJsonValue } : {}),
         ...(offline !== undefined ? { offline: offline as unknown as Prisma.InputJsonValue } : {}),
@@ -172,7 +184,7 @@ export class PosProfilesService {
   }
 
   private async assertName(tx: Tx, businessId: string, name: string, exceptId?: string) {
-    const dup = await tx.posTerminalProfile.findFirst({ where: { businessId, archivedAt: null, name: { equals: name.trim(), mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { id: true } });
+    const dup = await tx.posTerminalProfile.findFirst({ where: { businessId, archivedAt: null, name: { equals: escapeLike(name.trim()), mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { id: true } });
     if (dup) throw bad('POS_PROFILE_NAME_TAKEN', tmsg('Bu adla bir terminal profili var.'));
   }
 

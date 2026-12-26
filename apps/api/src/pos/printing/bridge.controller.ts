@@ -5,6 +5,7 @@
 import { Body, Controller, Get, Headers, HttpCode, Logger, Param, ParseUUIDPipe, Post, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 
+import { DatabaseBusy } from '../../db/pool';
 import { Public } from '../../common/decorators';
 import { PosHubService } from '../hub.service';
 import { PosAuthService } from '../pos-auth.service';
@@ -109,7 +110,7 @@ export class PosBridgeController {
       void this.bridge.seen(ctx);
     }, BRIDGE_PING_MS);
     const recheck = setInterval(() => {
-      this.auth.terminal(authorization).catch(() => end());
+      this.auth.terminal(authorization).catch((err: unknown) => { if (!(err instanceof DatabaseBusy)) end(); });
     }, BRIDGE_RECHECK_MS);
     const end = () => {
       if (closed) return;

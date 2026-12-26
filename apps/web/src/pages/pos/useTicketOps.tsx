@@ -285,7 +285,7 @@ export function useTicketOps(d: TicketOpsDeps) {
       const o = depsRef.current;
       if (!o.online && line.sent) return o.notify({ severity: 'warning', text: KITCHEN_SENT_TEXT });
       const unpaid = Math.round((line.quantity - (line.paidQuantity ?? 0)) * 1000) / 1000;
-      if (unpaid <= 0) return o.notify({ severity: 'warning', text: 'Kalemin tamamı ödenmiş. Önce ödemeyi silin.' });
+      if (unpaid <= 0) return o.notify({ severity: 'warning', text: 'Kalemin tamamı ödenmiş. Önce ödemeyi silin ya da iade edin.' });
       const whole = wholeQuantity(unpaid);
       const verb = (k: string) => (k === 'WASTE' ? 'zayi' : 'iptal');
       reason({
@@ -795,6 +795,7 @@ export function useTicketOps(d: TicketOpsDeps) {
         ticket={server}
         load={async () => (await d.api.promotions(server.id)).promotions ?? []}
         blocked={blocked}
+        offline={!d.online}
         onClose={close}
         run={async (cmd, done) => {
           const t = await exec(cmd, done);

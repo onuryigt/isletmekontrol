@@ -66,7 +66,7 @@ export function SalesReportsHub() {
       <Stack spacing={3.5} data-tour="c-satis-rapor-liste">
         {groups.map(([group, items]) => (
           <Box key={group} component="section" aria-label={group}>
-            <Typography component="h2" sx={{ fontSize: 13, fontWeight: 600, color: 'text.secondary', mb: 1.25, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+            <Typography component="h2" sx={{ fontSize: 15, fontWeight: 600, color: 'text.secondary', mb: 1.25 }}>
               {group}
             </Typography>
             <Box sx={grid}>
@@ -78,7 +78,7 @@ export function SalesReportsHub() {
         ))}
         {catalog.data && !q.trim() && (
           <Box component="section" aria-label={t('Ayarlar')} data-tour="c-satis-rapor-ayarlar">
-            <Typography component="h2" sx={{ fontSize: 13, fontWeight: 600, color: 'text.secondary', mb: 1.25, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+            <Typography component="h2" sx={{ fontSize: 15, fontWeight: 600, color: 'text.secondary', mb: 1.25 }}>
               {t('Ayarlar')}
             </Typography>
             <Box sx={grid}>

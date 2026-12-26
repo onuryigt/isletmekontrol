@@ -77,6 +77,20 @@ describe('Ödeme provası · kuruş ve kalan',()=>{
 
 describe('Ödeme provası · gerçek kalem paneli',()=>{
   const role=(name:string)=>screen.getByRole('button',{name});
+  it('ödenen kalemin adı üstü çizili ve "Ödendi" rozetli; kısmen ödenende "adet ödendi · kaldı" yazar ve üstü çizilmez',()=>{
+    mount([line('a','Ayran',1,2500,{paidQuantity:1,paidAmount:2500}),line('c','Çay',3,9000,{paidQuantity:1,paidAmount:3000}),line('t','Tost',1,6000)]);
+    const struck=(name:string)=>getComputedStyle(screen.getByText(name)).textDecoration.includes('line-through');
+    const row=(name:RegExp)=>within(screen.getByRole('checkbox',{name}));
+    expect(struck('Ayran')).toBe(true);
+    expect(row(/^Ayran,/).getByText('Ödendi')).toBeVisible();
+    expect(row(/^Ayran,/).queryByText(/kaldı/)).toBeNull();
+    expect(struck('Çay')).toBe(false);
+    expect(row(/^Çay,/).getByText('1 adet ödendi · 2 kaldı')).toBeVisible();
+    expect(row(/^Çay,/).queryByText('Ödendi')).toBeNull();
+    expect(struck('Tost')).toBe(false);
+    expect(row(/^Tost,/).queryByText(/ödendi/i)).toBeNull();
+  });
+
   it('indirimli üç üründen biri önceden ödendiyse yalnız iki adedi seçer ve son kuruşu kaybetmez',async()=>{
     const {actor}=mount([line('c','Çay',3,10500,{netTotal:10000,paidQuantity:1,paidAmount:3333}),
       line('a','Ayran',1,2500,{paidQuantity:1,paidAmount:2500}),line('su','Su',1,0,{treat:{reason:null,note:null,byName:null}})]);

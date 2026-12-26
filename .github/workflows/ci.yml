@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [unit, 1/6, 2/6, 3/6, 4/6, 5/6, 6/6]
+        suite: [unit, 1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8, 8/8]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     services:
@@ -81,8 +81,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
   deploy:
-    # Ağır imaj derlemesi yalnız öteki testler geçince başlar.
-    needs: [api, web, mobile]
+    # Öteki testleri beklemez; sürümün işaretlenmesi (pos-ready) hepsini bekler.
     # Üretim kurulumunun uçtan uca denemesi: imajlar, HTTPS, kayıt/giriş,
     # yedek, geri yükleme denemesi ve felaket provası (deploy/smoke-test.sh),
     # ardından otomatik yayın ve geri dönüş denemesi (deploy/deploy-test.sh).
@@ -90,6 +89,9 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - run: python3 -B deploy/pos-test/test_update.py
       - name: Adres yönlendirmeleri
         run: |
@@ -97,12 +99,39 @@ jobs:
           docker cp "$id:/usr/bin/caddy" "$RUNNER_TEMP/caddy"
           docker rm "$id"
           CADDY="$RUNNER_TEMP/caddy" python3 -B deploy/roofpos/check_routes.py
+          CADDY="$RUNNER_TEMP/caddy" node --test apps/site/test/site.test.cjs
       - run: deploy/test-injected.sh
       - run: deploy/smoke-test.sh
       - run: deploy/deploy-test.sh
+  sunucu-betikleri:
+    # roofpos.com sunucusunda root olarak çalışan betikler: kurulum, otomatik yayın, nginx.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -B deploy/roofpos/deneme/test_kur.py
+      - run: python3 -B deploy/roofpos/deneme/test_otomatik.py
+      - run: python3 -B deploy/roofpos/deneme/test_durum.py
+      - run: python3 -B deploy/roofpos/deneme/test_hq.py
+      - name: nginx kurulum betiği
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends nginx
+          sudo systemctl disable --now nginx
+          ROOF_NGINX=/usr/sbin/nginx python3 -B deploy/roofpos/test_nginx_kur.py
+  gecisler:
+    # Yayımlanmış veritabanı geçişi değişmez: yayın dalıyla karşılaştırmak için bütün geçmiş gerekir.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: python3 -B deploy/test_yayin_gecisleri.py
+      - run: python3 -B deploy/yayin-gecisleri.py
   pos-ready:
     if: github.event_name == 'push' && github.repository == 'onuryigt/isletmekontrol' && github.ref == 'refs/heads/test/pos'
-    needs: [api, web, mobile, deploy]
+    needs: [api, web, mobile, deploy, sunucu-betikleri, gecisler]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

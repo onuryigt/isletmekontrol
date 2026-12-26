@@ -1,0 +1,98 @@
+---
+baslik: Satış ekranı: masa, sipariş ve hesap | Roof POS
+aciklama: Masayı açın, ürünlere dokunun, notu ekleyip mutfağa gönderin. Masa taşıma, hesap bölme, barkodlu hızlı satış ve yönetici onayı aynı ekranda.
+---
+<section class="acilis">
+  <div class="kap">
+    <h1>Siparişi ve hesabı aynı ekrandan yönetin</h1>
+    <div class="soz">
+      <p>Masayı açar, ürünlere dokunur, siparişi mutfağa gönderirsiniz. Hesap istendiğinde ödeme de buradan alınır.</p>
+      <p class="eylem">{{kayit}}{{goster}}</p>
+    </div>
+  </div>
+  {{resim 01-kasa-genis | Kafe tezgâhında, Masa 4’ün siparişi açık kasa ekranı, fiş yazıcısı ve bir fincan kahve | 100vw}}
+</section>
+
+<section class="kap pay" aria-labelledby="masa">
+  <div class="ikili">
+    <h2 id="masa">Hangi masa ne bekliyor, salon planında yazar</h2>
+    <p>Salonu, terası ve bahçeyi kendiniz çizersiniz. Dolu masada tutar, kişi sayısı ve geçen süre durur. Hesap isteyen masa sarı olur. Misafir karekoddan garson çağırırsa masasında “Garson” yazar.</p>
+  </div>
+  <div class="sahne">{{ekran masalar-kesit | Salon masaları ve hesapları. Masa 3 hesap istemiş, tutarı 2.040,50 lira. Masa 4 ve Masa 6 boş | (max-width:699px) 100vw, 91vw}}</div>
+</section>
+
+<section class="kap pay" aria-labelledby="siparis">
+  <h2 id="siparis">İki kişilik bir masanın siparişi</h2>
+  <div class="akis-yan">
+    <ol class="akis">
+      <li><h3>Masayı açın</h3><p>Masaya dokunun. Boş masalar soluk durur, dolu masada tutar yazar. Kişi sayısını da burada yazarsınız.</p></li>
+      <li><h3>Ürünlere dokunun</h3><p>İki ayran için iki kez dokunursunuz. Aradığınız ürün listede uzaktaysa adının birkaç harfini yazın.</p></li>
+      <li><h3>İsteği ekleyin</h3><p>“Köfte iyi pişsin, acısız olsun.” Seçenek ve not satırın altına yazılır, ek ücret varsa hesaba girer.</p></li>
+      <li><h3>Mutfağa gönderin</h3><p>Çorba ve köfte mutfağa, ayran bara gider. Sonradan eklenen tatlı ayrı gönderilir, öncekiler tekrar basılmaz.</p></li>
+      <li><h3>Hesabı alın</h3><p>Nakit tutarı yazınca para üstü çıkar. Biri nakit, biri kart öderse ikisini de aynı hesaba girersiniz.</p></li>
+    </ol>
+    <div class="yapis">{{ekran satis | Satış ekranında ürünler ve 880 liralık açık sipariş | (max-width:899px) 100vw, 53vw}}</div>
+  </div>
+</section>
+
+<section class="kap pay karsi" aria-labelledby="latte">
+  <div class="metin">
+    <h2 id="latte">Büyük latte, yulaf sütü, yanında bir ikram</h2>
+    <p>Seçeneği olan ürüne dokununca küçük bir pencere açılır. Boy ve süt zorunluysa ikisi seçilmeden ürün eklenmez. En çok satılanları önceden seçili bırakırsanız kasiyer yalnız değişeni değiştirir.</p>
+    <p>Dört latte isteyen masada her birinin sütünü ayrı seçebilirsiniz. Mutfak ya da bar, seçimleri ürünün altında okur.</p>
+    <p>Bekletilen müşteriye kurabiye ikram ettiyseniz satırı silmeyin. Ürünü yazıp İkram’a dokunun, sebebini seçin. Hesaba sıfır lira yazılır, ay sonunda ne kadar ikram verdiğinizi bilirsiniz.</p>
+  </div>
+  <table class="tablo">
+    <caption>Masa 9, tutarlar örnektir</caption>
+    <tbody>
+      <tr><th scope="row">Latte</th><td></td><td class="say">₺135</td></tr>
+      <tr><th scope="row">Büyük boy</th><td>Boy</td><td class="say">+₺20</td></tr>
+      <tr><th scope="row">Yulaf sütü</th><td>Süt</td><td class="say">+₺25</td></tr>
+      <tr><th scope="row">Kurabiye, ₺45</th><td>İkram, bekleme</td><td class="say">₺0</td></tr>
+    </tbody>
+    <tfoot><tr><th scope="row" colspan="2">Hesap</th><td class="say">₺180</td></tr></tfoot>
+  </table>
+</section>
+
+<section class="kap pay" aria-labelledby="durum">
+  <h2 id="durum">Servis sırasında çıkan işler</h2>
+  <dl class="durumlar sahne">
+    <div><dt>Masa 7 terasa geçmek istiyor</dt><dd>Adisyonu Teras 3’e taşırsınız. O ana kadar verilen siparişler de birlikte gider, yeniden girmezsiniz.</dd></div>
+    <div><dt>İki masa birleşti, sonra içlerinden biri kalktı</dt><dd>Masaları tek hesapta birleştirirsiniz. Ayrılan kişinin ürünlerini seçip başka masaya alabilir ya da yalnız onun payını tahsil edebilirsiniz.</dd></div>
+    <div><dt>Garsonun mesaisi bitti, dört masası açık</dt><dd>Masaları sıradaki garsona devredersiniz. Masa kartlarında artık onun adı yazar.</dd></div>
+    <div><dt>Yanlış ürün mutfağa gitti</dt><dd>Ürünü iptal eder, sebebini seçersiniz. İptal mutfak ekranında da görünür, <a href="odeme-gun-sonu.html">gün sonunda</a> kimin neyi iptal ettiği listelenir.</dd></div>
+    <div><dt>Çoban salata bitti</dt><dd>Ürünü tükendi olarak işaretlersiniz, kasada ve garson telefonlarında satışa kapanır. İsterseniz ertesi sabah kendiliğinden açılır.</dd></div>
+  </dl>
+</section>
+
+<section class="yanyana ters kap" aria-labelledby="hizli">
+  <div class="yazi">
+    <h2 id="hizli">Tezgâhta masa açmanız gerekmez</h2>
+    <p>Kapıdan alıp giden müşteri için hızlı satışı açarsınız. Ürünü listeden seçer ya da barkod okuyucuyla okutursunuz. Destekleyen cihazlarda kamera da kullanılır.</p>
+    <p>Terazinin bastığı gramajlı barkod da okunur, tutar kendiliğinden gelir.</p>
+  </div>
+  {{resim siparis | Kafe tezgâhında menüye bakan bir müşteri | (max-width:899px) 100vw, 53vw}}
+</section>
+
+<section class="tasli" aria-labelledby="yetki"><div class="kap karsi">
+  <div class="metin">
+    <h2 id="yetki">İndirimi kimin yapacağına siz karar verirsiniz</h2>
+    <p>Kasada herkes kendi PIN’iyle çalışır, yapılan işlem o kişinin adına yazılır.</p>
+    <p>Garsona yüzde 10’a kadar indirim izni verdiyseniz, yüzde 20 istediğinde yönetici onayı gerekir. Onayı kasanın başında PIN’inizle ya da dışarıdayken panelden verirsiniz.</p>
+    <p><a class="bag" href="yetki-onay.html">Yetki ve onay nasıl kurulur</a></p>
+  </div>
+  {{ekran yetki-kesit | Rollerin yapabildiği işlemleri gösteren yetki tablosu | (max-width:899px) 100vw, 44vw}}
+</div></section>
+
+<section class="sorular kap ikili" aria-labelledby="soru">
+  <h2 id="soru">Satış ekranıyla ilgili sorular</h2>
+  <div>
+    <details><summary>Menüyü tek tek mi gireceğim?</summary><p>Hayır. Kategori, ürün ve fiyat listenizi Excel ya da CSV dosyasından yüklersiniz. Boy ve ek seçenekleri sonra panelden eklersiniz. <a href="menu-ve-kampanya.html">Menü nasıl hazırlanır</a></p></details>
+    <details><summary>Kart tutarı banka cihazına gider mi?</summary><p>Henüz gitmez. Tutarı kendi POS cihazınıza yazar, ödemeyi kasada kart olarak kaydedersiniz.</p></details>
+    <details><summary>Yazarkasamın yerine geçer mi?</summary><p>Hayır. Roof POS mali fiş kesmez, yazarkasanızı kullanmaya devam edersiniz.</p></details>
+    <details><summary>İnternet kesilirse satış durur mu?</summary><p>Durmaz. Masaya ürün yazar, nakit alırsınız; kart ve bölme bekler. <a href="internet-kesintisi.html">Kesintide neler çalışır</a></p></details>
+    <details><summary>Fiş yazıcım çalışır mı?</summary><p>58 ve 80 mm fiş yazıcıları ağ ya da USB ile Windows kasaya bağlanır. Kendi yazıcınızı deneme süresinde deneyin, karar vermeden önce görün.</p></details>
+  </div>
+</section>
+
+<section class="kap son-soz" aria-labelledby="son"><div><h2 id="son">Kendi menünüzle deneyin</h2><p><!--kayitli-->14 gün boyunca bütün modüller açık. Kart bilgisi istenmez.<!--kayitsiz-->Birkaç ürünle başlayın, ilk siparişi mutfağa gönderin.<!--/kayit--></p></div><p class="eylem">{{kayit Ücretsiz hesap açın}}<a class="bag" href="fiyatlar.html">Fiyatlar</a></p></section>

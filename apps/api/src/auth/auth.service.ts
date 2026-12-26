@@ -6,6 +6,7 @@ import {
   Injectable,
   NotFoundException,
   UnauthorizedException,
+  Logger,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Prisma } from '@prisma/client';
@@ -33,11 +34,15 @@ import { EmailVerificationService, markEmailVerified } from './email-verificatio
 import { SessionsService } from '../account/sessions.service';
 import { TwoFactorService } from '../account/two-factor.service';
 import { t } from '../i18n/dictionary';
+import { accountSettingUp } from '../onboarding/onboarding.service';
+import { looksAutomated } from './form-guard';
+import { emailText } from '../members/login-type';
 
 const PUBLIC_USER = { id: true, email: true, fullName: true, phone: true, emailVerifiedAt: true, phoneVerifiedAt: true, avatarUpdatedAt: true } as const;
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
   /** Kullanıcı bulunamadığında da parola doğrulamasına aynı süreyi harcatır. */
   private readonly dummyHash = hashPassword(randomUUID());
 
@@ -77,6 +82,10 @@ export class AuthService {
 
   /** Kayıt: kullanıcı, hesabı ve ilk işletme/şube tek işlemde oluşur. */
   async signup(dto: SignupDto, ip?: string) {
+    if (looksAutomated(dto)) {
+      this.logger.warn('Otomatik doldurulmuş görünen kayıt reddedildi.');
+      throw new BadRequestException('Kayıt tamamlanamadı. Birkaç saniye bekleyip yeniden deneyin.');
+    }
     // SMS doğrulaması açıksa telefon kodla doğrulanmadan kayıt (ve deneme) olmaz.
     const checked = this.phones.required ? await this.phones.check({ phone: dto.phone, code: dto.phoneCode, purpose: 'SIGNUP' }) : null;
     const passwordHash = await hashPassword(dto.password);
@@ -104,6 +113,8 @@ export class AuthService {
           accountName: dto.accountName ?? dto.businessName,
           businessName: dto.businessName,
           sector: dto.sector,
+          city: dto.city,
+          district: dto.district,
           branchName: dto.branchName,
           businessModel: dto.businessModel,
           trialDays: this.pricing.trialDays,
@@ -193,7 +204,7 @@ export class AuthService {
   }
 
   async myAccess(access: Access) {
-    const { account, role: roleRow, own, me } = await this.db.run(access, async (tx) => ({
+    const { account, role: roleRow, own, me, settingUp } = await this.db.run(access, async (tx) => ({
       account: await tx.account.findUnique({
         where: { id: access.accountId },
         select: { id: true, name: true, status: true, trialEndsAt: true, accessEndsAt: true, trialDeniedReason: true, deletionScheduledFor: true, businessModel: true, defaultLanguage: true, languages: true },
@@ -204,6 +215,7 @@ export class AuthService {
         select: { id: true, name: true, isOwner: true, requireTwoFactor: true },
       }),
       me: await tx.user.findUnique({ where: { id: access.userId }, select: { totpEnabledAt: true } }),
+      settingUp: await accountSettingUp(tx, access.accountId),
     }));
     const role = roleRow && { id: roleRow.id, name: roleRow.name, isOwner: roleRow.isOwner };
     return {
@@ -220,6 +232,8 @@ export class AuthService {
       overrides: access.overrideMap(),
       modules: access.moduleMap(),
       units: access.directUnits(),
+      /** Hesap sahibi kurulumu bitirmedi: çalışana yalnız bu bilgi verilir. */
+      setupInProgress: settingUp && !role?.isOwner,
     };
   }
 
@@ -301,6 +315,8 @@ export class AuthService {
           accountName: dto.accountName,
           businessName: dto.businessName,
           sector: dto.sector,
+          city: dto.city,
+          district: dto.district,
           branchName: dto.branchName,
           businessModel: dto.businessModel,
           trialDays: this.pricing.trialDays,
@@ -426,7 +442,7 @@ export class AuthService {
         }
         await tx.invitation.update({ where: { id: inv.id }, data: { acceptedAt: new Date(), posPinHash: null } });
         // D1b: davette belirlenen satış ekranı PIN'i kişiye geçer.
-        if (inv.posPinHash) await tx.posStaffPin.create({ data: { accountId, membershipId: membership.id, pinHash: inv.posPinHash, setByName: 'Davette belirlendi' } });
+        if (inv.posPinHash) await tx.posStaffPin.create({ data: { accountId, membershipId: membership.id, pinHash: inv.posPinHash, setByName: 'Davette belirlendi', temporary: true } });
         const joined = await tx.user.findUnique({ where: { id: userId }, select: { fullName: true } });
         // Davette doldurulan özlük bilgileri yönetici onayına düşer (39. aşama).
         if (dto.profile) {
@@ -464,10 +480,10 @@ export class AuthService {
 }
 
 /** Kişinin yanıttaki hali: parola özeti yok, doğrulama durumu var. */
-function publicUser(u: { id: string; email: string; fullName: string; phone: string | null; emailVerifiedAt: Date | null; phoneVerifiedAt?: Date | null; avatarUpdatedAt?: Date | null }) {
+function publicUser(u: { id: string; email: string | null; fullName: string; phone: string | null; emailVerifiedAt: Date | null; phoneVerifiedAt?: Date | null; avatarUpdatedAt?: Date | null }) {
   return {
     id: u.id,
-    email: u.email,
+    email: emailText(u.email),
     fullName: u.fullName,
     phone: u.phone,
     emailVerified: !!u.emailVerifiedAt,

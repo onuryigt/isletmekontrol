@@ -84,8 +84,17 @@ sürüm notlarına bağlıdır; aşağıdaki "Kararlar" bölümüne bakın.
 | `GET /v1/stock/levels` | depo stok bakiyeleri | Stok |
 | `POST /v1/sales?branchId=&dryRun=1` | satış yazma (kasa bağlantısı biçimi) | Satış ve kasa, okuma ve yazma anahtarı |
 
+Veri grubu (satış, personel, stok) ayrı verilen anahtar, geçiş süreli yenileme ve dış
+sisteme olay bildirimi: `docs/sozlesme/dis-olay-bildirimi.md`.
+
 - Sayfalama `limit` (en çok 200) ve `cursor`; tarih aralığı `from`/`to`
   (YYYY-AA-GG) en çok 93 gün.
+- `from` ve `to` şubenin kendi günüdür: vardiya ve giriş-çıkış şubenin saat
+  dilimine, fiş ve özet satışın iş gününe (`businessDate`) göre süzülür.
+- Özetin birimi satışın saklanan para birimidir. Her satırda `currency`
+  vardır; kapsamda tek birim varsa üstteki `currency` odur, birden çoksa
+  `null` olur ve `currencies` birimleri sayar. Aynı şube ve günde iki birim
+  varsa iki satır döner; satırlar birimi ayrılmadan toplanmamalıdır.
 - Ret kodları: `KEY_INVALID`, `KEY_REVOKED`, `KEY_EXPIRED`,
   `ACCOUNT_SUSPENDED`, `ACCOUNT_READ_ONLY` (yazma), `MODULE_DISABLED`,
   `RATE_LIMIT` (`Retry-After` başlığıyla), `SCOPE`, `BRANCH_SCOPE`,

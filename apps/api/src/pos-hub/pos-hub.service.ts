@@ -14,7 +14,7 @@ import { randomUUID } from 'node:crypto';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
-import { addDays, businessDayShift, zonedInstant } from '../common/clock';
+import { addDays, localClock, recordedDayShift, zonedInstant } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { moduleDisabled } from '../modules/errors';
 import { normKey } from '../sales/parse';
@@ -35,10 +35,11 @@ import {
   UpdatePosSourceDto,
 } from './pos-hub.dto';
 import { dayCloseStatus, ISSUE_LABEL, receiptIssues, ReceiptIssue } from './reconcile';
-import { discover, MAPPING_KINDS, resolve } from './resolve';
+import { discover, lockMappings, MAPPING_KINDS, resolve } from './resolve';
 import { openConnectionSecret, sealConnectionSecret } from './secret';
 import { syncStateOf } from './sync-state';
 import { tmsg } from '../i18n/msg';
+import { trContains } from '../db/tr-search';
 
 const PERM = 'POS_HUB_MANAGE';
 const LONG_MS = 120_000;
@@ -98,17 +99,22 @@ function range(from: string, to: string): { from: string; to: string } {
 const toTl = (k: number | null | undefined) => (k === null || k === undefined ? null : Math.round(k) / 100);
 const kurus = (tl: number) => Math.round(tl * 100);
 
-/** Şube iş günü kayması: ciro hedefindeki açılış-kapanış saatlerinden (gece yarısını geçen şube). */
+/** Kasanın saati birkaç dakika ileride olabilir: gece yarısına az kala gelen rapor geri çevrilmez. */
+const CLOCK_LEAD_MS = 15 * 60_000;
+/** Gün sonu raporunun taşıyabileceği en ileri tarih: şubenin takvim günü. */
+export const lastCloseDay = (timeZone: string, now = new Date()) => localClock(new Date(now.getTime() + CLOCK_LEAD_MS), timeZone).day;
+
+/** Şube iş günü kayması: kesim saati, yoksa gece yarısını geçen kapanış saati (`recordedDayShift`). */
 async function branchDay(tx: Tx, branchId: string) {
   const b = await tx.branch.findUnique({
     where: { id: branchId },
-    select: { id: true, name: true, businessId: true, timezone: true, archivedAt: true, business: { select: { timezone: true } }, salesTarget: { select: { openHour: true, closeHour: true } } },
+    select: { id: true, name: true, businessId: true, timezone: true, dayCutoffHour: true, archivedAt: true, business: { select: { timezone: true } }, salesTarget: { select: { openHour: true, closeHour: true } } },
   });
   if (!b) return null;
   return {
     ...b,
     tz: b.timezone ?? b.business.timezone,
-    shift: b.salesTarget ? businessDayShift({ openHour: b.salesTarget.openHour, closeHour: b.salesTarget.closeHour }) : 0,
+    shift: recordedDayShift(b.dayCutoffHour, b.salesTarget),
   };
 }
 
@@ -497,7 +503,7 @@ export class PosHubService {
     return this.db.run(access, async (tx) => {
       const s = await this.loadSource(tx, access, sourceId);
       const where: Prisma.PosMappingWhereInput = { sourceId, ...(q.kind ? { kind: q.kind } : {}) };
-      if (q.q) where.externalLabel = { contains: q.q.trim(), mode: 'insensitive' };
+      if (q.q) Object.assign(where, trContains('externalLabel', q.q));
       const rows = await tx.posMapping.findMany({
         where,
         include: { category: { select: { name: true, archivedAt: true } }, membership: { select: { status: true, user: { select: { fullName: true } } } } },
@@ -656,6 +662,7 @@ export class PosHubService {
           data.membershipId = dto.membershipId;
         }
         if (dto.ignored !== undefined) data.ignored = dto.ignored;
+        await lockMappings(tx, sourceId);
         await tx.posMapping.update({ where: { id: mappingId }, data });
         await resolve(tx, { accountId: access.accountId, sourceId }, [m.kind]);
         await audit(tx, access, {
@@ -681,6 +688,7 @@ export class PosHubService {
       access,
       async (tx) => {
         const s = await this.loadSource(tx, access, sourceId);
+        await lockMappings(tx, sourceId);
         const filled = await fillMissingKeys(tx, sourceId);
         const added = await discover(tx, { accountId: access.accountId, sourceId }, { full: true });
         await resolve(tx, { accountId: access.accountId, sourceId }, MAPPING_KINDS);
@@ -770,6 +778,7 @@ export class PosHubService {
         await tx.productCategory.update({ where: { id }, data: { archivedAt: new Date() } });
         // Eşlemeler boşa düşer; satırlar yeniden çözülür (kategorisiz kalır).
         const affected = await tx.posMapping.findMany({ where: { categoryId: id }, select: { sourceId: true }, distinct: ['sourceId'] });
+        await lockMappings(tx, ...affected.map((a) => a.sourceId));
         await tx.posMapping.updateMany({ where: { categoryId: id }, data: { categoryId: null, auto: false } });
         for (const a of affected) await resolve(tx, { accountId: access.accountId, sourceId: a.sourceId }, ['CATEGORY']);
         await audit(tx, access, { action: 'pos.category_archived', entityType: 'PRODUCT_CATEGORY', entityId: id, meta: { name: c.name } });
@@ -861,8 +870,7 @@ export class PosHubService {
       if (!b) throw new NotFoundException('Şube bulunamadı.');
       if (!access.coversBranch(PERM, { id: b.id, businessId: b.businessId })) throw new ForbiddenException('Bu şubeye gün sonu raporu giremezsiniz.');
       if (b.archivedAt) throw new BadRequestException('Arşivlenmiş şubeye gün sonu raporu girilemez.');
-      const today = new Date().toISOString().slice(0, 10);
-      if (dto.businessDate > addDays(today, 1)) throw new BadRequestException('İleri bir tarih için gün sonu raporu girilemez.');
+      if (dto.businessDate > lastCloseDay(b.tz)) throw new BadRequestException('İleri bir tarih için gün sonu raporu girilemez.');
       let tolerance = 100;
       if (dto.sourceId) {
         const src = await tx.salesSource.findUnique({ where: { id: dto.sourceId }, select: { businessId: true, branchId: true, archivedAt: true, reconcileTolerance: true } });
@@ -931,10 +939,6 @@ export class PosHubService {
     return this.db.run(access, async (tx) => {
       const branchIds = await this.branchesFor(tx, access, q.branchId);
       if (branchIds.length === 0) return { items: [], truncated: false };
-      const anyBranch = await branchDay(tx, branchIds[0]);
-      const tz = anyBranch?.tz ?? 'Europe/Istanbul';
-      const start = zonedInstant(r.from, 0, tz);
-      const end = zonedInstant(addDays(r.to, 1), 0, tz);
       const rows = await tx.$queryRaw<
         {
           id: string;
@@ -956,7 +960,7 @@ export class PosHubService {
         }[]
       >(Prisma.sql`
         SELECT s.id, s.receipt_no, s.external_id, s.sold_at, s.branch_id, b.name AS branch_name, src.name AS source_name,
-               s.total, s.discount_total, s.service_charge, p.paid::int AS paid, p.np::int AS np, i.lines::int AS lines, i.ni::int AS ni,
+               s.total, s.discount_total, s.service_charge, p.paid::float8 AS paid, p.np::int AS np, i.lines::float8 AS lines, i.ni::int AS ni,
                src.reconcile_tolerance AS tol, s.staff_name
         FROM sales s
         JOIN sales_sources src ON src.id = s.source_id
@@ -964,8 +968,7 @@ export class PosHubService {
         LEFT JOIN LATERAL (SELECT COALESCE(sum(amount), 0) AS paid, count(*) AS np FROM sale_payments WHERE sale_id = s.id) p ON true
         LEFT JOIN LATERAL (SELECT COALESCE(sum(total), 0) AS lines, count(*) AS ni FROM sale_items WHERE sale_id = s.id) i ON true
         WHERE s.status = 'COMPLETED' AND s.branch_id = ANY(${branchIds}::uuid[])
-          AND s.sold_at >= (${start.toISOString()}::timestamptz AT TIME ZONE 'UTC')
-          AND s.sold_at < (${end.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+          AND s.business_date BETWEEN ${r.from}::date AND ${r.to}::date
           AND ((p.np > 0 AND abs(p.paid - s.total) > src.reconcile_tolerance)
             OR (i.ni > 0 AND abs(i.lines + s.service_charge - s.total) > src.reconcile_tolerance AND abs(i.lines + s.service_charge - s.discount_total - s.total) > src.reconcile_tolerance))
         ORDER BY s.sold_at DESC
@@ -1025,6 +1028,7 @@ async function linkSameNamedCategories(tx: Tx, accountId: string, businessId: st
     select: { id: true, sourceId: true },
   });
   if (!maps.length) return 0;
+  await lockMappings(tx, ...maps.map((m) => m.sourceId));
   await tx.posMapping.updateMany({ where: { id: { in: maps.map((m) => m.id) } }, data: { categoryId, auto: true } });
   for (const sourceId of new Set(maps.map((m) => m.sourceId))) await resolve(tx, { accountId, sourceId }, ['CATEGORY']);
   return maps.length;

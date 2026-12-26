@@ -22,6 +22,8 @@ import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 
 import type { Tx } from '../../db/prisma.service';
+import { i18nOf } from '../catalog-extras';
+import { CALL_NUMBER, callNumberClash } from '../call-number';
 import { onCommit } from '../../db/request-context';
 import { billPrinter, paymentDrawerEnabled } from '../printing/terminal-print';
 import { openDrawerForPayment } from '../printing/drawer.service';
@@ -67,6 +69,7 @@ type StationRow = Prisma.PosStationGetPayload<object>;
 
 type PrintKind = KitchenReceiptData['kind'];
 interface PrintItem {
+  menuItemId?: string | null;
   name: string;
   quantity: number;
   detail: ReceiptDetail[];
@@ -209,8 +212,8 @@ export class PosKitchenService implements OnModuleInit {
     }
     const missing = [...new Set(menuItemIds.filter((x): x is string => !!x && !env.route!.ctx.items.has(x)))];
     if (missing.length) {
-      const rows = await tx.posMenuItem.findMany({ where: { id: { in: missing } }, select: { id: true, menuCategoryId: true, printAsSingleLine: true } });
-      for (const r of rows) env.route.ctx.items.set(r.id, { menuCategoryId: r.menuCategoryId, printAsSingleLine: r.printAsSingleLine });
+      const rows = await tx.posMenuItem.findMany({ where: { id: { in: missing } }, select: { id: true, menuCategoryId: true, printAsSingleLine: true, saleUnit: true, nameI18n: true } });
+      for (const r of rows) env.route.ctx.items.set(r.id, { menuCategoryId: r.menuCategoryId, printAsSingleLine: r.printAsSingleLine, weighed: r.saleUnit === 'KG', names: i18nOf(r.nameI18n) });
     }
     return env.route;
   }
@@ -313,7 +316,7 @@ export class PosKitchenService implements OnModuleInit {
       if (g.held) held += g.units.length;
       else {
         sent += g.units.length;
-        env.prints.push({ kind: 'ORDER', orderId: order.id, stationId: g.stationId, printerIds: g.printerIds, items: g.units.map((u) => ({ name: u.name, quantity: u.quantity, detail: u.detail, note: u.note, course: u.course })) });
+        env.prints.push({ kind: 'ORDER', orderId: order.id, stationId: g.stationId, printerIds: g.printerIds, items: g.units.map((u) => ({ menuItemId: u.menuItemId, name: u.name, quantity: u.quantity, detail: u.detail, note: u.note, course: u.course })) });
       }
       this.touch(env, [order.id], [g.stationId], 'SEND');
     }
@@ -347,7 +350,7 @@ export class PosKitchenService implements OnModuleInit {
   }
 
   private printItem(i: ItemRow, delta: number | null = null): PrintItem {
-    return { name: i.name, quantity: num(i.quantity), detail: (Array.isArray(i.detail) ? i.detail : []) as unknown as ReceiptDetail[], note: i.note, delta, course: i.course };
+    return { menuItemId: i.menuItemId, name: i.name, quantity: num(i.quantity), detail: (Array.isArray(i.detail) ? i.detail : []) as unknown as ReceiptDetail[], note: i.note, delta, course: i.course };
   }
 
   /** Sipariş durumu: bütün kalemler iptal → VOIDED; mutfakta iş kalmadı → DONE; değilse OPEN. */
@@ -422,7 +425,7 @@ export class PosKitchenService implements OnModuleInit {
    * Genel denetim (her komuttan sonra): kaldırılan gönderilmiş kalemin mutfak
    * kalemi iptal; değişen adet ve not mutfağa bildirilir.
    */
-  private async reconcile(env: Env, restoredLineId?: string) {
+  private async reconcile(env: Env, restoredLineIds: string[] = []) {
     const { tx, now } = env;
     // Older UPDATE_LINE calls could rebind a live kitchen card to a replacement
     // component with no sentAt. Include those rows when matching existing cards.
@@ -435,9 +438,9 @@ export class PosKitchenService implements OnModuleInit {
         lineId: { in: lines.map(l => l.id) },
         OR: [
           { status: { not: 'VOIDED' } },
-          ...(restoredLineId ? [
-            { ticketId: env.ticket.id, lineId: restoredLineId },
-            { ticketId: env.ticket.id, parentLineId: restoredLineId },
+          ...(restoredLineIds.length ? [
+            { ticketId: env.ticket.id, lineId: { in: restoredLineIds } },
+            { ticketId: env.ticket.id, parentLineId: { in: restoredLineIds } },
           ] : []),
         ],
       },
@@ -659,7 +662,7 @@ export class PosKitchenService implements OnModuleInit {
         break;
       }
     }
-    if (a.type !== 'MERGE') await this.reconcile(env, a.type === 'UNDO_REMOVE' ? p.lineId : undefined);
+    if (a.type !== 'MERGE') await this.reconcile(env, a.type === 'UNDO_REMOVE' ? (p.lineIds ?? [p.lineId]) : undefined);
     // Paket baskısı kapalı olsa da istasyon kartları ve canlı bildirimler güncellenir.
     if (a.type === 'DELIVERY_CONFIRM' && p.print === false) env.prints = [];
     await this.finish(env);
@@ -792,9 +795,9 @@ export class PosKitchenService implements OnModuleInit {
       case 'SET_CALL_NUMBER': {
         if (env.values.callNumberMode !== 'MANUAL') throw bad('POS_CALL_NUMBER_OFF', tmsg('Sipariş zil numarası elle girilmiyor (ayar: yazdırma → zil numarası).'));
         const value = dto.callNumber?.trim() || null;
-        if (value && !/^[0-9A-Za-zÇĞİÖŞÜçğıöşü-]{1,12}$/.test(value)) throw bad('POS_CALL_NUMBER_INVALID', tmsg('Zil numarası en çok 12 karakter; harf, rakam ve tire.'));
+        if (value && !CALL_NUMBER.test(value)) throw bad('POS_CALL_NUMBER_INVALID', tmsg('Zil numarası en çok 12 karakter; harf, rakam ve tire.'));
         if (value) {
-          const clash = await tx.posTicket.findFirst({ where: { branchId: ctx.branchId, status: 'OPEN', callNumber: value, id: { not: env.ticket.id } }, select: { number: true } });
+          const clash = await callNumberClash(tx, ctx.branchId, value, { lock: true, exceptTicketId: env.ticket.id });
           if (clash) throw conflict('POS_CALL_NUMBER_TAKEN', tmsg('{numara} numarası açık #{adisyon} adisyonunda kullanılıyor.', { numara: value, adisyon: clash.number }));
         }
         a.ticketData.callNumber = value;
@@ -968,7 +971,7 @@ export class PosKitchenService implements OnModuleInit {
     if (!env.prints.length) return;
     const channel = this.channel(env);
     const kinds = [...new Set(env.prints.map((b) => b.kind))];
-    const r = await this.routing(env, []);
+    const r = await this.routing(env, env.prints.flatMap((b) => b.items.map((i) => i.menuItemId ?? null)));
     const printerRow = new Map(r.printers.map((p) => [p.id, p]));
     const stationName = new Map(r.stations.map((s) => [s.id, s.name]));
     for (const kind of kinds) {
@@ -1033,7 +1036,10 @@ export class PosKitchenService implements OnModuleInit {
             courseName: course && this.coursesOn(env) ? courseName(course, env.values.courseNames) : null,
             ticketNote: env.ticket.ticketNote,
             reason: bs.find((b) => b.reason)?.reason ?? null,
-            items: items.map((i) => ({ name: i.name, quantity: i.quantity, detail: i.detail, note: i.note ?? null, delta: i.delta ?? null })),
+            items: items.map((i) => {
+              const info = i.menuItemId ? r.ctx.items.get(i.menuItemId) : undefined;
+              return { name: i.name, quantity: i.quantity, detail: i.detail, note: i.note ?? null, delta: i.delta ?? null, course: i.course ?? null, weighed: info?.weighed, names: info?.names };
+            }),
           };
           const receiptKind: ReceiptKind = kind === 'VOID' || kind === 'WASTE' ? 'VOID' : kind === 'MOVE' || kind === 'MERGE' ? 'MOVE' : 'KITCHEN';
           const doc = await this.receipts.document(tx, this.scope(env), receiptKind, data, { columns: printer.columns, stationId });

@@ -6,6 +6,8 @@ import type { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { effectiveAccountState } from '../billing/account-state';
 import type { Tx } from '../db/prisma.service';
+import { unfinishedDays } from '../pos/drawer/days';
+import { assertNotMandatory } from './franchise-rules';
 import { MODULE_KEYS, MODULES, type ModuleKey } from './modules';
 import { loadModuleState } from './module-state';
 
@@ -57,12 +59,16 @@ export async function branchPolicy(tx:Tx,access:Access,id:string,body?:SetBranch
   const conflict=()=>new ConflictException('Ayarlar değişti. Şubeyi yenileyip tekrar deneyin.');
   if(body.revision!==before.revision)throw conflict();
   const next=MODULE_KEYS.filter(k=>body.blocked.includes(k));
+  // Kuraldan önce kapatılmış modül şubenin öteki ayarlarını kilitlemez; yalnız yeni kapananlara bakılır.
+  const closed=expandBlocked(before.modules.filter(m=>m.blocked).map(m=>m.key));
+  await assertNotMandatory(tx,accountId,[id],expandBlocked(next).filter(k=>!closed.includes(k)));
   if(expandBlocked(next).includes('POS')&&before.modules.some(m=>m.key==='POS'&&m.enabled)){
     const where={accountId,branchId:id};
     const open=await tx.posTicket.findFirst({where:{...where,status:'OPEN'},select:{id:true}});
     const delivery=await tx.posDelivery.findFirst({where:{...where,status:{notIn:['DELIVERED','FAILED','CANCELLED','REJECTED']}},select:{id:true}});
     const drawer=await tx.posDrawerSession.findFirst({where:{...where,closedAt:null},select:{id:true}});
     if(open||delivery||drawer)throw new ConflictException('Açık adisyon, paket siparişi veya kasa oturumu var. Önce işlemleri tamamlayın.');
+    if((await unfinishedDays(tx,accountId,[id])).length)throw new ConflictException('Kasa sayıldı ama gün sonu alınmadı. Önce satış ekranında gün sonunu alın.');
   }
   const affected=body.revision===0
     ? await tx.$executeRaw`INSERT INTO branch_module_policies(account_id,branch_id,blocked,revision)

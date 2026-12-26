@@ -45,8 +45,11 @@ import { inspectionExport } from '../inspections/inspection-export';
 import { CloseAccountDto, DeleteMeDto } from './privacy.dto';
 import { TaskPhotoStorage } from '../workforce/task-photo-storage';
 import { t } from '../i18n/dictionary';
+import { emailText, loginTypeOf } from '../members/login-type';
 
 const DAY = 86_400_000;
+/** Çok satışlı hesabın zincirleme silinmesi varsayılan 5 saniyeyi aşar; sığmazsa hesap hiç silinemez. */
+const PURGE_TIMEOUT_MS = 120_000;
 export const EXPORT_FORMAT_VERSION = 1;
 
 export function deletionGraceDays(env: NodeJS.ProcessEnv = process.env): number {
@@ -55,6 +58,18 @@ export function deletionGraceDays(env: NodeJS.ProcessEnv = process.env): number 
 }
 
 const sameName = (a: string, b: string) => a.trim().toLocaleLowerCase('tr') === b.trim().toLocaleLowerCase('tr');
+
+/** Kişinin çağrıldığı eğitim oturumları: katılımı, puanı ve kendi yazdıkları. */
+async function ownTrainingSessions(tx: Tx, membershipId: string) {
+  const rows = await tx.trainingSessionAttendee.findMany({
+    where: { membershipId },
+    select: { sessionId: true, rsvp: true, declineReason: true, checkedInAt: true, absentAt: true, score: true, rating: true, feedback: true },
+    orderBy: { createdAt: 'asc' },
+  });
+  const sessions = await tx.trainingSession.findMany({ where: { id: { in: rows.map((r) => r.sessionId) } }, select: { id: true, title: true, startsAt: true } });
+  const byId = new Map(sessions.map((x) => [x.id, x]));
+  return rows.map(({ sessionId, ...r }) => ({ title: byId.get(sessionId)?.title ?? null, startsAt: byId.get(sessionId)?.startsAt ?? null, ...r }));
+}
 
 @Injectable()
 export class PrivacyService {
@@ -112,7 +127,7 @@ export class PrivacyService {
           if (!m) return null;
           const mid = m.id;
           const personnelFile = await ownPersonnelFile(tx, accountId, m);
-          const [shifts, attendance, tasks, leaves, shiftRequests, notifications, payRates, notificationPreferences, availability, openShiftApplications] = await Promise.all([
+          const [shifts, attendance, tasks, leaves, shiftRequests, notifications, payRates, notificationPreferences, availability, fixedShifts, openShiftApplications] = await Promise.all([
             tx.shift.findMany({ where: { membershipId: mid }, select: { startsAt: true, endsAt: true, note: true, branch: { select: { name: true } } }, orderBy: { startsAt: 'asc' } }),
             tx.attendanceRecord.findMany({
               where: { membershipId: mid },
@@ -133,14 +148,20 @@ export class PrivacyService {
               orderBy: { clockInAt: 'asc' },
             }),
             tx.task.findMany({
-              where: { OR: [{ assigneeId: mid }, { createdById: userId }, { completedById: userId }] },
+              where: { OR: [{ assigneeId: mid }, { createdById: userId }, { completedById: userId }, { submittedById: userId }] },
               select: {
                 title: true,
                 description: true,
                 status: true,
                 dueAt: true,
+                plannedStartAt: true,
+                startedAt: true,
                 completedAt: true,
                 completionNote: true,
+                submittedAt: true,
+                approvedAt: true,
+                returnedAt: true,
+                returnReason: true,
                 rating: true,
                 reviewComment: true,
                 reviewedAt: true,
@@ -206,6 +227,8 @@ export class PrivacyService {
                 assistantBriefHour: true,
                 assistantBriefRisksOnly: true,
                 assistantBriefNextAt: true,
+                assistantMonthlyComment: true,
+                assistantMonthlyNextAt: true,
                 quietEnabled: true,
                 quietStart: true,
                 quietEnd: true,
@@ -218,6 +241,11 @@ export class PrivacyService {
               where: { membershipId: mid },
               select: { weekday: true, date: true, startMinute: true, endMinute: true, kind: true, note: true, createdAt: true },
               orderBy: [{ weekday: 'asc' }, { date: 'asc' }, { startMinute: 'asc' }],
+            }),
+            tx.fixedShift.findMany({
+              where: { membershipId: mid },
+              select: { weekday: true, startMinute: true, endMinute: true, startsOn: true, endsOn: true, note: true, taskTitle: true, taskDescription: true, createdAt: true, branch: { select: { name: true } } },
+              orderBy: [{ weekday: 'asc' }, { startMinute: 'asc' }],
             }),
             tx.openShiftApplication.findMany({
               where: { membershipId: mid },
@@ -279,6 +307,13 @@ export class PrivacyService {
             select: { readAt: true, createdAt: true, announcement: { select: { title: true, body: true, sentAt: true, createdByName: true } } },
             orderBy: { createdAt: 'asc' },
           });
+          // Yüz yüze eğitimleri (puanıyla) ve şube adına açtığı denetim itirazları.
+          const trainingSessions = await ownTrainingSessions(tx, mid);
+          const inspectionAppeals = await tx.inspectionAppeal.findMany({
+            where: { createdById: userId },
+            select: { reason: true, status: true, createdAt: true, decidedAt: true, decisionNote: true },
+            orderBy: { createdAt: 'asc' },
+          });
           // Yapay zekâ (56. aşama): kişinin kendi asistan konuşmaları, bağlantıları ve planlama sınırları.
           const ai = await ownAiExport(tx, mid);
           return {
@@ -299,9 +334,12 @@ export class PrivacyService {
             // Kişisel dışa aktarma üyelik kapandıktan sonra da açıktır. Şube cirosunu taşıma.
             notifications: notifications.map(n => n.kind === BRIEF_KIND ? { ...n, title: BRIEF_KIND, body: null } : n),
             announcements,
+            trainingSessions,
+            inspectionAppeals,
             payRates,
             notificationPreferences,
             availability,
+            fixedShifts: fixedShifts.map(({ branch, ...f }) => ({ ...f, branch: branch.name })),
             openShiftApplications: openShiftApplications.map(({ openShift, ...a }) => ({
               ...a,
               startsAt: openShift.startsAt,
@@ -341,14 +379,14 @@ export class PrivacyService {
           createdAt: true,
         },
       });
-      const [businesses, branches, roles, members, invitations, shifts, attendance, tasks, leaves, shiftRequests, availability, openShifts, openShiftApplications, subscription, billingProfile, payments, auditLogs, payRates, salesTargets, salesAlerts, branchQuietHours] =
+      const [businesses, branches, roles, members, invitations, shifts, attendance, tasks, leaves, shiftRequests, availability, fixedShifts, openShifts, openShiftApplications, subscription, billingProfile, payments, auditLogs, payRates, salesTargets, salesAlerts, branchQuietHours] =
         await Promise.all([
           tx.business.findMany({ orderBy: { createdAt: 'asc' } }),
           tx.branch.findMany({ orderBy: { createdAt: 'asc' } }),
           tx.role.findMany({ include: { permissions: { select: { permission: true, scope: true } } }, orderBy: { createdAt: 'asc' } }),
           tx.membership.findMany({
             include: {
-              user: { select: { fullName: true, email: true, phone: true } },
+              user: { select: { fullName: true, email: true, phone: true, tillAccountId: true } },
               role: { select: { name: true } },
               units: { select: { businessId: true, branchId: true } },
             },
@@ -359,10 +397,11 @@ export class PrivacyService {
           }),
           tx.shift.findMany({ orderBy: { startsAt: 'asc' } }),
           tx.attendanceRecord.findMany({ orderBy: { clockInAt: 'asc' } }),
-          tx.task.findMany({ orderBy: { createdAt: 'asc' } }),
+          tx.task.findMany({ include: { files: { omit: { storageKey: true }, orderBy: { createdAt: 'asc' } } }, orderBy: { createdAt: 'asc' } }),
           tx.leaveRequest.findMany({ orderBy: { startDate: 'asc' } }),
           tx.shiftChangeRequest.findMany({ orderBy: { createdAt: 'asc' } }),
           tx.availabilitySlot.findMany({ orderBy: [{ membershipId: 'asc' }, { createdAt: 'asc' }] }),
+          tx.fixedShift.findMany({ orderBy: [{ membershipId: 'asc' }, { weekday: 'asc' }, { startMinute: 'asc' }] }),
           tx.openShift.findMany({ orderBy: { startsAt: 'asc' } }),
           tx.openShiftApplication.findMany({ orderBy: { createdAt: 'asc' } }),
           tx.subscription.findUnique({
@@ -406,6 +445,7 @@ export class PrivacyService {
       const timesheetSettings = await tx.timesheetSettings.findMany({ orderBy: { createdAt: 'asc' } });
       // 41. aşama: mola kuralları, günlük mola hakları, giriş-çıkış kuralları.
       const breakEntitlementRules = await tx.breakEntitlementRule.findMany({ orderBy: { createdAt: 'asc' } });
+      const departments = await tx.department.findMany({ orderBy: { createdAt: 'asc' } });
       const stations = await tx.station.findMany({ orderBy: { createdAt: 'asc' } });
       const quickShifts = await tx.quickShift.findMany({ orderBy: { createdAt: 'asc' } });
       const staffingRules = await tx.staffingRule.findMany({ orderBy: { createdAt: 'asc' } });
@@ -493,7 +533,8 @@ export class PrivacyService {
           id: m.id,
           userId: m.userId,
           fullName: m.user.fullName,
-          email: m.user.email,
+          email: emailText(m.user.email),
+          loginType: loginTypeOf(m.user),
           phone: m.user.phone,
           role: m.role.name,
           roleId: m.roleId,
@@ -513,6 +554,7 @@ export class PrivacyService {
         breakTypes,
         attendanceBreaks,
         breakEntitlementRules,
+        departments,
         stations,
         quickShifts,
         staffingRules,
@@ -567,6 +609,7 @@ export class PrivacyService {
         leaveRequests: leaves,
         shiftRequests,
         availability,
+        fixedShifts,
         openShifts,
         openShiftApplications,
         payRates,
@@ -691,7 +734,7 @@ export class PrivacyService {
           await tx.membership.deleteMany({});
           await tx.account.delete({ where: { id } });
           return { card: sub?.provider === this.payments.key ? sub.paymentMethodRef : null };
-        });
+        }, { timeoutMs: PURGE_TIMEOUT_MS });
         if (done) {
           purged.push(id);
           // Görev fotoğrafları diskte, hesap klasöründe: klasör bütünüyle silinir.
@@ -747,6 +790,8 @@ export class PrivacyService {
         await tx.memberDocument.deleteMany({ where: { membershipId: own.id } });
         await tx.memberProfile.deleteMany({ where: { membershipId: own.id } });
         await tx.weeklySummarySend.deleteMany({ where: { membershipId: own.id } });
+        // Asistan sohbetini yalnız kişinin kendisi görür: soruları, yanıtları ve hazırlanan yanıt işleriyle silinir.
+        await tx.aiConversation.deleteMany({ where: { membershipId: own.id } });
         ownMemberships.push({ accountId: m.accountId, membershipId: own.id });
         await audit(tx, { accountId: m.accountId, userId }, { action: 'member.self_deleted', entityType: 'MEMBER', entityId: own.id });
       });

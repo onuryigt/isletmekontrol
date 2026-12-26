@@ -1,7 +1,9 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { ApprovalPinDto, UnitSelectionDto } from '../pos.dto';
 import { FormAnswerDto } from '../qr/feedback-forms.dto';
+import { ItemChannelsDto } from '../qr/channel-content.dto';
+import { PRICE_SOURCES, type PriceSource } from '../qr/price-source';
 
 export const PLATFORMS = ['GETIR', 'YEMEKSEPETI', 'DELIVERY_HERO', 'TRENDYOL', 'MIGROS', 'FUUDY', 'MOBILE'];
 export const CARRIERS = ['HESAP_KURYE', 'MAXIJETT'];
@@ -36,12 +38,39 @@ export class ActionDto {
   @IsString() @Length(1, 32) action!: string;
   @IsOptional() @IsInt() @Min(5) @Max(60) minutes?: number;
   @IsOptional() @IsUUID() shiftId?: string;
+  /** `call`: vardiya seçilmediyse en az paketi olan, sınırı dolmamış açık kuryeye atanır. */
+  @IsOptional() @IsBoolean() auto?: boolean;
   @IsOptional() @IsString() @Length(1, 200) reason?: string;
   @IsOptional() @ValidateNested() @Type(() => ApprovalPinDto) approval?: ApprovalPinDto;
 }
-export class CustomerDto {
+/** Müşterinin fatura bilgisi. Vergi numarasında `title`, T.C. kimlik numarasında `firstName` ve `lastName` gerekir. */
+export class CustomerTaxDto {
+  @IsString() @Length(10, 40) taxId!: string;
+  @IsOptional() @IsString() @MaxLength(140) title?: string;
+  @IsOptional() @IsString() @MaxLength(60) firstName?: string;
+  @IsOptional() @IsString() @MaxLength(60) lastName?: string;
+  @IsOptional() @IsString() @MaxLength(100) taxOffice?: string;
+  @IsOptional() @IsString() @MaxLength(80) city?: string;
+  @IsOptional() @IsString() @MaxLength(80) district?: string;
+  @IsOptional() @IsString() @MaxLength(400) address?: string;
+  @IsOptional() @IsEmail() @MaxLength(254) email?: string;
+}
+/** Gönderilmeyen alan değişmez, `null` boşaltır. */
+export class CardFields {
+  @IsOptional() @IsUUID() typeId?: string | null;
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => CustomerTaxDto) tax?: CustomerTaxDto | null;
+  @IsOptional() @IsUUID() partyId?: string | null;
+  @IsOptional() @IsUUID() memberId?: string | null;
+}
+export class UpdateCustomerDto extends CardFields {
+  @ValidateIf((_, v) => v !== undefined) @IsString() @Length(1, 80) @Matches(/\S/) name?: string;
+  @ValidateIf((_, v) => v !== undefined) @IsString() @Length(1, 35) @Matches(/\S/) kind?: string;
+  @ValidateIf((_, v) => v !== undefined) @IsString() @Length(10, 24) phone?: string;
+}
+export class CustomerDto extends CardFields {
   @IsString() @Length(1, 80) name!: string;
-  @IsString() @Length(1, 35) kind!: string;
+  /** Tanımlı tür seçildiyse (`typeId`) gerekmez. */
+  @ValidateIf((o: CustomerDto) => !o.typeId || o.kind !== undefined) @IsString() @Length(1, 35) kind!: string;
   @IsString() @Length(10, 24) phone!: string;
   @IsOptional() @IsUUID() addressId?: string;
   @IsOptional() @IsString() @Length(1, 300) address?: string;
@@ -49,6 +78,26 @@ export class CustomerDto {
   @IsOptional() @IsString() @MaxLength(60) label?: string;
   @IsOptional() @IsString() @MaxLength(24) contact?: string;
   @IsOptional() @IsString() @MaxLength(120) location?: string;
+  /** Teslimat bölgesini belirler. Gönderilmezse ve adres metni değişmediyse kayıtlı değer kalır. */
+  @IsOptional() @IsString() @MaxLength(80) neighborhood?: string;
+  /** Telefon başka adla kayıtlıysa: UPDATE adı değiştirir, KEEP kayıtlı adı ve tipi korur. Boşsa 409 CUSTOMER_NAME_DIFFERENT. */
+  @IsOptional() @IsIn(['UPDATE', 'KEEP']) onNameConflict?: 'UPDATE' | 'KEEP';
+}
+export class ZoneDto {
+  @IsString() @Length(1, 60) name!: string;
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @IsString({ each: true }) @Length(1, 80, { each: true }) neighborhoods!: string[];
+  /** Kuruş, teslimat ücreti hariç. Boşsa şubenin alt sınırı. */
+  @IsOptional() @IsInt() @Min(0) @Max(100000000) minimum?: number | null;
+  /** Kuruş, KDV dahil. */
+  @IsOptional() @IsInt() @Min(0) @Max(10000000) fee?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(10000) taxRateBp?: number;
+  @IsOptional() @IsBoolean() active?: boolean;
+  @IsOptional() @IsInt() @Min(0) @Max(10000) sortOrder?: number;
+}
+export class ZoneQuoteDto {
+  @IsOptional() @IsUUID() addressId?: string;
+  @IsOptional() @IsString() @MaxLength(80) neighborhood?: string;
+  @IsOptional() @IsString() @MaxLength(300) address?: string;
 }
 export class ImportDto {
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => CustomerDto) rows!: CustomerDto[];
@@ -69,7 +118,8 @@ export class PlatformDto {
   @ValidateIf((_dto, value) => value !== undefined) @IsBoolean() serverWatch?: boolean;
   @IsInt() @Min(5) @Max(60) minutes!: number;
   @IsInt() @Min(1) @Max(180) alertMinutes!: number;
-  @IsInt() @Min(0) @Max(10000) commissionBp!: number;
+  /** Bugünkü oran; verilmezse kayıtlı oran değişmez. Pazaryerinde 0 "girilmedi" demektir (bkz. commission.ts). */
+  @IsOptional() @IsInt() @Min(0) @Max(10000) commissionBp?: number;
   @IsArray() @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => MappingDto) mappings!: MappingDto[];
 }
 export class SwitchDto {
@@ -85,6 +135,8 @@ export class BranchDto {
   @IsInt() @Min(1) @Max(180) alertMinutes!: number;
   @IsInt() @Min(0) @Max(100000000) minimum!: number;
   @IsInt() @Min(1) @Max(3650) retention!: number;
+  /** Kuryenin üstünde aynı anda en çok paket; 0: sınır yok. Gönderilmezse kayıtlı değer kalır. */
+  @IsOptional() @IsInt() @Min(0) @Max(100) courierLimit?: number;
   @IsArray() @ArrayMaxSize(300) @IsUUID('all', { each: true }) couriers!: string[];
 }
 export class PriceDto {
@@ -94,6 +146,11 @@ export class PriceDto {
 }
 export class ShiftDto {
   @IsUUID() membershipId!: string;
+}
+export class ShiftCloseDto extends ShiftDto {
+  /** Ekranda onaylanan vardiya ve kuruş tutarı. Gönderilmezse kişinin açık vardiyası kapanır (eski ekran). */
+  @IsOptional() @IsUUID() shiftId?: string;
+  @IsOptional() @IsInt() @Min(0) expectedCash?: number;
 }
 export class PhoneDto {
   @IsString() @Length(10, 24) phone!: string;
@@ -105,30 +162,30 @@ export class QrItemDto {
   @IsUUID() itemId!: string;
   @IsOptional() @IsString() @MaxLength(48) tag?: string;
   @IsBoolean() hidden!: boolean;
+  /** Üye uygulamasında görünürlük; null ya da yoksa QR menüdeki `hidden` geçer. */
+  @IsOptional() @IsBoolean() showOnApp?: boolean | null;
   @IsInt() @Min(0) @Max(10000) rank!: number;
   @IsString() @MaxLength(300) description!: string;
   @IsString() @MaxLength(160) allergens!: string;
   @IsOptional() @IsInt() @Min(0) @Max(50000) calories?: number;
+  /** Şubeye özel hazırlama süresi (dakika); boşsa katalogdaki geçer. */
+  @IsOptional() @IsInt() @Min(1) @Max(600) prepMinutes?: number | null;
+  /** Ürünün bu menülerde görünen adı ve görseli. */
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => ItemChannelsDto) channels?: ItemChannelsDto | null;
   // qr2: görünme saat aralığı (şube saatiyle) ve günler (1 Pazartesi … 7 Pazar).
   @IsOptional() @Matches(/^([01]\d|2[0-3]):[0-5]\d$/) from?: string;
   @IsOptional() @Matches(/^([01]\d|2[0-3]):[0-5]\d$/) to?: string;
   @IsOptional() @IsArray() @ArrayMaxSize(7) @IsInt({ each: true }) @Min(1, { each: true }) @Max(7, { each: true }) days?: number[];
 }
-export class MenuDto {
-  @IsBoolean() published!: boolean;
-  @IsBoolean() orders!: boolean;
-  @IsBoolean() calls!: boolean;
+/** Misafirin gördüğü içerik; taslakta durabilir (menu-draft.ts). */
+export class MenuContentDto {
   @IsBoolean() showRequestPrice!: boolean;
-  @IsBoolean() validateProductRequest!: boolean;
-  @IsBoolean() gps!: boolean;
-  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/) start!: string;
-  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/) end!: string;
   @Matches(/^#[a-fA-F0-9]{6}$/) color!: string;
   @IsIn(['LIGHT', 'DARK', 'OLIVE', 'SEA', 'SPICE']) theme!: string;
-  @IsOptional() @IsBoolean() kiosk?: boolean;
-  @IsOptional() @IsBoolean() direct?: boolean;
-  /** qr2: siparişte misafir adı zorunlu. */
-  @IsOptional() @IsBoolean() requireName?: boolean;
+  /** false: QR menüde ürün önerisi gösterilmez. Gönderilmezse kayıtlı değer kalır. */
+  @IsOptional() @IsBoolean() suggestions?: boolean;
+  /** Menüde ve siparişte geçen fiyatın kaynağı. Gönderilmezse kayıtlı değer kalır; null QR kanalına döner. */
+  @IsOptional() @IsIn(PRICE_SOURCES) priceSource?: PriceSource | null;
   @IsOptional() @IsArray() @ArrayMaxSize(12) @IsString({ each: true }) @MaxLength(200, { each: true }) slides?: string[];
   @IsOptional() @Matches(/^(https:\/\/[^\s]+)?$/) @MaxLength(400) instagram?: string;
   @IsOptional() @Matches(/^(https:\/\/[^\s]+)?$/) @MaxLength(400) facebook?: string;
@@ -141,6 +198,20 @@ export class MenuDto {
   @Matches(/^(\/pos\/images\/[\w./-]+)?$/) @MaxLength(200) logo!: string;
   @Matches(/^(\/pos\/images\/[\w./-]+)?$/) @MaxLength(200) cover!: string;
   @IsArray() @ArrayMaxSize(1000) @ValidateNested({ each: true }) @Type(() => QrItemDto) products!: QrItemDto[];
+}
+/** Yayındaki menü: içerik ve hemen geçen işletim anahtarları. */
+export class MenuDto extends MenuContentDto {
+  @IsBoolean() published!: boolean;
+  @IsBoolean() orders!: boolean;
+  @IsBoolean() calls!: boolean;
+  @IsBoolean() validateProductRequest!: boolean;
+  @IsBoolean() gps!: boolean;
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/) start!: string;
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/) end!: string;
+  @IsOptional() @IsBoolean() kiosk?: boolean;
+  @IsOptional() @IsBoolean() direct?: boolean;
+  /** qr2: siparişte misafir adı zorunlu. */
+  @IsOptional() @IsBoolean() requireName?: boolean;
 }
 export class GuestDto {
   @IsUUID() session!: string;
@@ -157,6 +228,14 @@ export class RequestDto extends GuestDto {
   @IsString() @MaxLength(64) ticketToken!: string;
   /** qr2: misafirin adı (yalnız ad; telefon alınmaz). */
   @IsOptional() @IsString() @MaxLength(40) guestName?: string;
+  /** Yalnız kiosk: müşterinin girdiği işaretçi ya da masa numarası. */
+  @IsOptional() @IsString() @MaxLength(40) callNumber?: string;
+  /** Yalnız kiosk: sipariş bu oturumda tanınan üyeye yazılır. */
+  @IsOptional() @IsBoolean() member?: boolean;
+  /** Yalnız kiosk: siparişte puanla (damga, üye indirimi) karşılanacak tutar, kuruş. */
+  @IsOptional() @IsInt() @Min(1) @Max(1_000_000_000) loyaltyAmount?: number;
+  /** Ürün puanında ödül alınacak kalemin sepetteki sırası (0'dan başlar). */
+  @IsOptional() @IsInt() @Min(0) @Max(39) loyaltyLine?: number;
 }
 export class FeedbackDto extends GuestDto {
   @IsOptional() @IsInt() @Min(1) @Max(5) stars?: number;

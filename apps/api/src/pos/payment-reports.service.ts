@@ -29,11 +29,15 @@ import type { Lang } from '../i18n/language';
 import { localizedTableFile } from './export-lang';
 import { CsvColumn } from '../reports/csv';
 import { actorName } from '../stock/stock-common';
+import { fileSlug } from '../pdf/pdf';
+import { paymentsPdf, PDF_ROWS } from './payments-pdf';
 import { dailyMethodsPdf, dailyMethodsPdfName } from './daily-methods-pdf';
 import { PAYMENT_LABEL } from '../sales/normalized';
-import { PAID_STATUSES } from './payments';
+import { OPEN_RETURN, PAID_STATUSES, TAKEN_STATUSES } from './payments';
 import { priceOf } from './pricing';
+import { serviceOf } from './refund-quote';
 import { tmsg } from '../i18n/msg';
+import { trContains } from '../db/tr-search';
 
 const PERM = 'SALES_VIEW';
 const DAY_MS = 86_400_000;
@@ -41,8 +45,8 @@ const MAX_DAYS = 366;
 const EXPORT_ROWS = 50_000;
 const DEFAULT_LIMIT = 100;
 
-export const POS_PAYMENT_STATUSES = ['PENDING', 'SUCCESS', 'FAILED', 'VOIDED', 'PENDING_DEVICE_VOID'] as const;
-export const STATUS_LABEL: Record<string, string> = { PENDING: 'Bekliyor', SUCCESS: 'Başarılı', FAILED: 'Başarısız', VOIDED: 'Silindi', PENDING_DEVICE_VOID: 'Cihazda iptal bekleniyor' };
+export const POS_PAYMENT_STATUSES = ['PENDING', 'SUCCESS', 'FAILED', 'VOIDED', 'PENDING_DEVICE_VOID', 'RETURNED'] as const;
+export const STATUS_LABEL: Record<string, string> = { PENDING: 'Bekliyor', SUCCESS: 'Başarılı', FAILED: 'Başarısız', VOIDED: 'Silindi', PENDING_DEVICE_VOID: 'Cihazda iptal bekleniyor', RETURNED: 'İade edildi' };
 export const SOURCE_LABEL: Record<string, string> = { TERMINAL: 'POS cihazı', QR: 'QR ödeme', ECR: 'Yazarkasa (ÖKC)', MANUAL: 'Kullanıcı', PANEL: 'Panel', TSM: 'TSM' };
 export function paymentSources(keys: string[]) {
   return [...new Set(['TERMINAL', 'QR', 'TSM', 'MANUAL', ...keys])].map(key => ({ key, label: SOURCE_LABEL[key] ?? key }));
@@ -214,12 +218,20 @@ export class PosPaymentReportsService {
     return localizedTableFile(lang, format, `pos-${out.report}${range}`, 'Ödeme raporu', columns, out.rows, { report: out.report, ...out.range, businessId: q.businessId ?? null, branchId: q.branchId ?? null });
   }
 
-  /** Günlük hesap tablosunun PDF'i (yalnız daily-methods). */
+  /** Günlük hesap tablosunun ve ödemeler listesinin PDF'i. Ödemeler, listeyle aynı sorgudan ve aynı süzgeçlerle çıkar. */
   async exportPdf(access: Access, report: string, q: PaymentReportQuery, lang: Lang = 'tr') {
-    if (report !== 'daily-methods') throw new BadRequestException('PDF yalnız günlük hesap tablosu için hazırlanır.');
+    const now = this.now();
+    if (report === 'payments') {
+      const out = await this.run(access, report, { ...q, offset: 0, limit: PDF_ROWS });
+      const scopeLabel = String(out.scopeLabel ?? '');
+      const labels = { status: STATUS_LABEL, source: SOURCE_LABEL, match: MATCH_LABEL, kind: PAYMENT_LABEL as Record<string, string> };
+      const body = await paymentsPdf(out, q, { scopeLabel, timeZone: String(out.timeZone ?? 'Europe/Istanbul'), now, labels, lang });
+      return { body, filename: `odemeler-${fileSlug(scopeLabel)}-${out.range!.fromDay}_${out.range!.toDay}.pdf`, meta: { report, format: 'pdf', ...out.range, businessId: q.businessId ?? null, branchId: q.branchId ?? null, rows: out.rows.length, count: out.count } };
+    }
+    if (report !== 'daily-methods') throw new BadRequestException('PDF yalnız günlük hesap tablosu ve ödemeler listesi için hazırlanır.');
     const out = await this.run(access, report, q, true);
     const scopeLabel = String(out.scopeLabel ?? '');
-    const body = await dailyMethodsPdf(out, { scopeLabel, timeZone: String(out.timeZone ?? 'Europe/Istanbul'), now: this.now(), lang });
+    const body = await dailyMethodsPdf(out, { scopeLabel, timeZone: String(out.timeZone ?? 'Europe/Istanbul'), now, lang });
     return { body, filename: dailyMethodsPdfName(out, scopeLabel), meta: { report, format: 'pdf', ...out.range, businessId: q.businessId ?? null, branchId: q.branchId ?? null, rows: out.rows.length } };
   }
 
@@ -242,7 +254,7 @@ export class PosPaymentReportsService {
     if (q.deleted === 'only') and.push({ status: { in: DELETED } });
     if (q.methodId) and.push({ paymentMethodId: q.methodId });
     if (q.kind) and.push({ kind: q.kind as never });
-    if (q.bank) and.push({ bankName: { contains: q.bank.trim(), mode: 'insensitive' } });
+    if (q.bank) and.push(trContains('bankName', q.bank.trim()));
     if (q.source) and.push({ source: q.source });
     if (q.provider) and.push({ provider: q.provider });
     if (q.offline === 'only') and.push({ offline: true });
@@ -253,7 +265,7 @@ export class PosPaymentReportsService {
     }
     if (q.q?.trim()) {
       const text = q.q.trim();
-      const or: Prisma.PosTicketPaymentWhereInput[] = [{ authCode: { contains: text, mode: 'insensitive' } }, { referenceNo: { contains: text, mode: 'insensitive' } }, { cardLast4: text }];
+      const or: Prisma.PosTicketPaymentWhereInput[] = [trContains('authCode', text), trContains('referenceNo', text), { cardLast4: text }];
       if (/^\d{1,9}$/.test(text)) or.push({ ticket: { number: Number(text) } });
       and.push({ OR: or });
     }
@@ -275,6 +287,8 @@ export class PosPaymentReportsService {
     return {
       report: 'payments',
       range: { fromDay: s.fromDay, toDay: s.toDay },
+      timeZone: s.branches[0]?.timezone ?? 'Europe/Istanbul',
+      scopeLabel: s.branches.length === 1 ? s.branches[0].name : `${s.branches.length} şube`,
       count,
       rows: rows.map((p) => ({
         id: p.id,
@@ -340,7 +354,7 @@ export class PosPaymentReportsService {
     const s = await this.scope(tx, access, q);
     const [paid, policies] = await Promise.all([
       tx.posTicketPayment.findMany({
-        where: { status: { in: PAID_STATUSES }, ticket: this.ticketDays(s), ...(q.methodId ? { paymentMethodId: q.methodId } : {}) },
+        where: { status: { in: TAKEN_STATUSES }, ticket: this.ticketDays(s), ...(q.methodId ? { paymentMethodId: q.methodId } : {}) },
         select: { id: true, tip: true, kind: true, name: true, takenByMembershipId: true, takenByName: true, ticket: { select: { branchId: true, businessDate: true, waiterName: true, waiterMembershipId: true } } },
       }),
       tx.posOpsPolicy.findMany({ where: { businessId: { in: [...new Set(s.branches.map((b) => b.businessId))] } }, select: { businessId: true, tipDistribution: true } }),
@@ -406,26 +420,31 @@ export class PosPaymentReportsService {
 
   private async refunds(tx: Tx, access: Access, q: PaymentReportQuery, exporting: boolean): Promise<ReportOut> {
     const s = await this.scope(tx, access, q);
+    // Açık adisyon iadesinin satışı yoktur: paranın çıktığı kasanın günündedir.
+    const day = Prisma.sql`COALESCE(s.business_date, pos_business_day(r.account_id, r.branch_id, r.created_at AT TIME ZONE 'UTC'))`;
     const base = Prisma.sql`
       FROM pos_refunds r
       JOIN pos_tickets t ON t.id = r.ticket_id
       JOIN branches br ON br.id = r.branch_id
-      JOIN businesses b ON b.id = r.business_id
       LEFT JOIN sales s ON s.id = r.sale_id
       LEFT JOIN pos_approvals a ON a.id = r.approval_id
       WHERE r.branch_id = ANY(${s.branchIds}::uuid[])
-        AND r.sale_id IS NOT NULL
-        AND COALESCE(s.business_date, ((r.created_at AT TIME ZONE 'UTC') AT TIME ZONE COALESCE(br.timezone, b.timezone))::date) BETWEEN ${s.fromDay}::date AND ${s.toDay}::date`;
+        AND (r.sale_id IS NOT NULL OR (r.kind = ${OPEN_RETURN} AND NOT r.payments @> '[{"status":"PENDING"}]'::jsonb AND NOT r.payments @> '[{"status":"FAILED"}]'::jsonb))
+        AND ${day} BETWEEN ${s.fromDay}::date AND ${s.toDay}::date`;
     const { skip, take } = this.page(q, exporting);
     const [rows, totals] = await Promise.all([
       tx.$queryRaw<Row[]>(Prisma.sql`
         SELECT r.id, r.created_at, r.ticket_id, t.number AS ticket_number, t.sale_id AS ticket_sale_id, r.sale_id, r.seq, r.kind, r.amount, r.payments, r.lines,
-          r.reason, r.note, r.by_name, r.restock, br.id AS branch_id, br.name AS branch_name, a.approver_name,
-          to_char(COALESCE(s.business_date, ((r.created_at AT TIME ZONE 'UTC') AT TIME ZONE COALESCE(br.timezone, b.timezone))::date), 'YYYY-MM-DD') AS business_date
+          r.reason, r.note, r.by_name, r.restock AS restock_requested,
+          -- Seçim değil sonuç: iade fişi stoğa net giriş yazdı mı (eski kayıtlarda ayar kapalıysa yazmamıştır).
+          EXISTS (SELECT 1 FROM stock_movements m WHERE m.account_id = r.account_id AND m.source_type = 'SALE' AND m.source_id = r.sale_id
+            GROUP BY m.warehouse_id, m.product_id HAVING SUM(m.quantity) > 0) AS restock,
+          br.id AS branch_id, br.name AS branch_name, a.approver_name,
+          to_char(${day}, 'YYYY-MM-DD') AS business_date
         ${base}
         ORDER BY r.created_at DESC, r.id
         LIMIT ${take} OFFSET ${skip}`),
-      tx.$queryRaw<{ n: number; amount: number }[]>(Prisma.sql`SELECT count(*)::int AS n, COALESCE(SUM(r.amount), 0)::int AS amount ${base}`),
+      tx.$queryRaw<{ n: number; amount: number }[]>(Prisma.sql`SELECT count(*)::int AS n, COALESCE(SUM(r.amount), 0)::float8 AS amount ${base}`),
     ]);
     const byMethodTotal = new Map<string, number>();
     const out = rows.map((r) => {
@@ -436,7 +455,7 @@ export class PosPaymentReportsService {
         methods.set(name, (methods.get(name) ?? 0) + (p.amount ?? 0));
         byMethodTotal.set(name, (byMethodTotal.get(name) ?? 0) + (p.amount ?? 0));
       }
-      const lines = (Array.isArray(r.lines) ? r.lines : []) as { name?: string; quantity?: number }[];
+      const lines = (Array.isArray(r.lines) ? r.lines : []) as { name?: string; quantity?: number; service?: number }[];
       return {
         id: r.id,
         createdAt: r.created_at,
@@ -449,7 +468,7 @@ export class PosPaymentReportsService {
         saleId: r.sale_id,
         seq: r.seq,
         kind: r.kind,
-        kindLabel: r.kind === 'FULL' ? 'Tam iade' : 'Kısmi iade',
+        kindLabel: r.kind === OPEN_RETURN ? 'Açık adisyon iadesi' : r.kind === 'FULL' ? 'Tam iade' : 'Kısmi iade',
         amount: r.amount,
         methods: [...methods].map(([name, amount]) => ({ name, amount })),
         lines: lines.map((l) => ({ name: l.name ?? '', quantity: Number(l.quantity ?? 0) })),
@@ -457,7 +476,11 @@ export class PosPaymentReportsService {
         note: r.note,
         byName: r.by_name,
         approverName: r.approver_name ?? null,
+        /** Stoğa gerçekten döndü. */
         restock: r.restock,
+        /** Kasada "stoğa geri al" seçilmişti. */
+        restockRequested: r.restock_requested,
+        service: serviceOf(lines),
       };
     });
     return {
@@ -616,7 +639,7 @@ export class PosPaymentReportsService {
     const tol = Math.max(0, Math.trunc(q.tolerance ?? 0));
     const base = Prisma.sql`
       FROM pos_tickets t
-      LEFT JOIN LATERAL (SELECT COALESCE(SUM(p.amount), 0)::int AS paid FROM pos_ticket_payments p WHERE p.ticket_id = t.id AND p.status IN (${Prisma.join(PAID_STATUSES)})) x ON true
+      LEFT JOIN LATERAL (SELECT COALESCE(SUM(p.amount), 0)::float8 AS paid FROM pos_ticket_payments p WHERE p.ticket_id = t.id AND p.status IN (${Prisma.join(PAID_STATUSES)})) x ON true
       LEFT JOIN pos_ticket_reviews r ON r.ticket_id = t.id
       WHERE t.status = 'PAID' AND t.branch_id = ANY(${s.branchIds}::uuid[])
         AND t.business_date BETWEEN ${s.fromDay}::date AND ${s.toDay}::date`;
@@ -635,9 +658,9 @@ export class PosPaymentReportsService {
           (count(*) FILTER (WHERE ${bad} AND ${marked} AND r.status = 'RECONCILED'))::int AS reconciled,
           (count(*) FILTER (WHERE ${bad} AND r.id IS NOT NULL AND NOT ${marked}))::int AS stale,
           (count(*) FILTER (WHERE ${bad} AND x.paid > t.total))::int AS over,
-          COALESCE(SUM(x.paid - t.total) FILTER (WHERE ${bad} AND x.paid > t.total), 0)::int AS over_amount,
+          COALESCE(SUM(x.paid - t.total) FILTER (WHERE ${bad} AND x.paid > t.total), 0)::float8 AS over_amount,
           (count(*) FILTER (WHERE ${bad} AND x.paid < t.total))::int AS under,
-          COALESCE(SUM(t.total - x.paid) FILTER (WHERE ${bad} AND x.paid < t.total), 0)::int AS under_amount
+          COALESCE(SUM(t.total - x.paid) FILTER (WHERE ${bad} AND x.paid < t.total), 0)::float8 AS under_amount
         ${base}`),
       tx.$queryRaw<{ id: string; paid: number }[]>(Prisma.sql`
         SELECT t.id, x.paid
@@ -802,7 +825,7 @@ export class PosPaymentReportsService {
     if (q.discounted === 'no') and.push({ discountType: null, promoDiscount: 0 });
     if (q.staff?.trim()) and.push({ addedByName: q.staff.trim() });
     if (q.removedBy?.trim()) and.push({ removedByName: q.removedBy.trim() });
-    if (q.q?.trim()) and.push({ OR: [{ name: { contains: q.q.trim(), mode: 'insensitive' } }, { code: { contains: q.q.trim(), mode: 'insensitive' } }] });
+    if (q.q?.trim()) and.push({ OR: [trContains('name', q.q.trim()), trContains('code', q.q.trim())] });
     const where: Prisma.PosTicketLineWhereInput = { AND: and };
     const sumOf = (extra: Prisma.PosTicketLineWhereInput) => tx.posTicketLine.aggregate({ where: { AND: [...and, extra] }, _sum: { total: true }, _count: { _all: true } });
     const [rows, count, all, treat, voids, waste, staffOpts, removerOpts] = await Promise.all([
@@ -826,7 +849,7 @@ export class PosPaymentReportsService {
       ? await Promise.all([
           tx.posTicket.findMany({
             where: { id: { in: ticketIds } },
-            select: { id: true, discountType: true, discountValue: true, discountMaxAmount: true, serviceChargeType: true, serviceChargeValue: true, guestCount: true, promoDiscount: true, lines: { select: { id: true, parentLineId: true, unitPrice: true, quantity: true, taxRateBp: true, treat: true, discountType: true, discountValue: true, discountMaxAmount: true, promoDiscount: true, removedAt: true } } },
+            select: { id: true, discountType: true, discountValue: true, discountMaxAmount: true, extraDiscounts: true, serviceChargeType: true, serviceChargeValue: true, guestCount: true, promoDiscount: true, lines: { select: { id: true, kind: true, parentLineId: true, unitPrice: true, quantity: true, taxRateBp: true, treat: true, discountType: true, discountValue: true, discountMaxAmount: true, promoDiscount: true, removedAt: true } } },
           }),
           tx.posTicketLine.findMany({ where: { parentLineId: { in: rows.map((r) => r.id) } }, select: { parentLineId: true, name: true, removedAt: true }, orderBy: { sortOrder: 'asc' } }),
         ])
@@ -910,21 +933,21 @@ export class PosPaymentReportsService {
     const inRange = Prisma.sql`t.branch_id = ANY(${s.branchIds}::uuid[]) AND t.business_date BETWEEN ${s.fromDay}::date AND ${s.toDay}::date`;
     const [tickets, pays, removed, open] = await Promise.all([
       tx.$queryRaw<{ d: string; n: number; total: number; tax: number; discount: number; treat: number; service: number; refunded: number }[]>(Prisma.sql`
-        SELECT to_char(t.business_date, 'YYYY-MM-DD') AS d, count(*)::int AS n, COALESCE(SUM(t.total), 0)::int AS total, COALESCE(SUM(t.tax_total), 0)::int AS tax,
-          COALESCE(SUM(t.discount_total), 0)::int AS discount, COALESCE(SUM(t.treat_total), 0)::int AS treat, COALESCE(SUM(t.service_charge_total), 0)::int AS service,
-          COALESCE(SUM(t.refunded_total), 0)::int AS refunded
+        SELECT to_char(t.business_date, 'YYYY-MM-DD') AS d, count(*)::int AS n, COALESCE(SUM(t.total), 0)::float8 AS total, COALESCE(SUM(t.tax_total), 0)::float8 AS tax,
+          COALESCE(SUM(t.discount_total), 0)::float8 AS discount, COALESCE(SUM(t.treat_total), 0)::float8 AS treat, COALESCE(SUM(t.service_charge_total), 0)::float8 AS service,
+          COALESCE(SUM(t.refunded_total), 0)::float8 AS refunded
         FROM pos_tickets t WHERE t.status = 'PAID' AND ${inRange}
         GROUP BY 1 ORDER BY 1 DESC`),
       tx.$queryRaw<{ d: string; method_id: string | null; name: string; kind: string; amount: number; n: number }[]>(Prisma.sql`
         SELECT to_char(t.business_date, 'YYYY-MM-DD') AS d, p.payment_method_id AS method_id, p.name, p.kind::text AS kind,
-          COALESCE(SUM(p.amount - COALESCE(p.refunded_amount, 0)), 0)::int AS amount, count(*)::int AS n
+          COALESCE(SUM(p.amount - COALESCE(p.refunded_amount, 0)), 0)::float8 AS amount, count(*)::int AS n
         FROM pos_ticket_payments p JOIN pos_tickets t ON t.id = p.ticket_id
         WHERE p.status IN (${Prisma.join(PAID_STATUSES)}) AND ${inRange}
         GROUP BY 1, 2, 3, 4`),
       tx.$queryRaw<{ d: string; voided: number; waste: number }[]>(Prisma.sql`
         SELECT to_char(t.business_date, 'YYYY-MM-DD') AS d,
-          COALESCE(SUM(l.total) FILTER (WHERE l.remove_kind = 'VOID'), 0)::int AS voided,
-          COALESCE(SUM(l.total) FILTER (WHERE l.remove_kind = 'WASTE'), 0)::int AS waste
+          COALESCE(SUM(l.total) FILTER (WHERE l.remove_kind = 'VOID'), 0)::float8 AS voided,
+          COALESCE(SUM(l.total) FILTER (WHERE l.remove_kind = 'WASTE'), 0)::float8 AS waste
         FROM pos_ticket_lines l JOIN pos_tickets t ON t.id = l.ticket_id
         WHERE l.parent_line_id IS NULL AND l.removed_at IS NOT NULL AND t.status <> 'MERGED' AND ${inRange}
         GROUP BY 1`),

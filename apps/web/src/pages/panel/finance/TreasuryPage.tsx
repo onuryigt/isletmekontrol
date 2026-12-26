@@ -29,7 +29,7 @@ import { useId, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
-import { StatTile } from '../../../components/ui';
+import { filterRowSx, StatTile } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
 import { financeQs } from '../../../lib/finance';
 import { fmtDate, fmtMoney, fmtMoneyWhole } from '../../../lib/format';
@@ -127,7 +127,7 @@ export function TreasuryPage() {
         subtitle={t('Kasa, banka ve çekleriniz bir arada; önümüzdeki haftalarda vadesi gelen alacak, borç, sabit maliyet ve vergilerle tahmini bakiye.')}
         action={d && <ExportButtons path={`/finance/treasury/export${financeQs({ businessId, weeks })}`} name="nakit-akisi" />}
       />
-      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label={t('Süzgeçler')}>
+      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2, ...filterRowSx }} role="group" aria-label={t('Süzgeçler')}>
         <BusinessSelect businesses={scope.businesses} value={businessId} onChange={scope.setBusinessId} />
         <TextField select size="small" label={t('Projeksiyon')} value={weeks} onChange={(e) => setWeeks(Number(e.target.value))} sx={{ minWidth: 140 }}>
           {WEEK_OPTIONS.map((n) => (

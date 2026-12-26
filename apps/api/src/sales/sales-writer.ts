@@ -6,8 +6,10 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 
+import { enqueueSaleEvents, type SaleChange, saleEventOf, salesBefore } from '../api-access/webhook-events';
+import { idList } from '../db/id-list';
 import type { Tx } from '../db/prisma.service';
-import { afterWrite } from '../pos-hub/resolve';
+import { afterWrite, lockMappings } from '../pos-hub/resolve';
 import { categoryKeyOf, labelKeyOf, NormalizedPriceChange, NormalizedSale, paymentKeyOf, productKeyOf, staffKeyOf, tableKeyOf, taxKeyOf } from './normalized';
 import { customerRefOf } from './customer-ref';
 
@@ -65,6 +67,7 @@ async function insertChildren(tx: Tx, accountId: string, pairs: { id: string; sa
         category: it.category,
         productCode: it.productCode,
         quantity: new Prisma.Decimal(it.quantity),
+        portionMilli: it.portionMilli ?? null,
         unitPrice: it.unitPrice,
         // İkram müşteriden alınmaz: satır tutarı 0, liste değeri grossTotal'da.
         total: it.treat ? 0 : it.total,
@@ -112,6 +115,7 @@ async function insertChildren(tx: Tx, accountId: string, pairs: { id: string; sa
         productKey: r.productKey || productKeyOf(r.name, r.productCode),
         categoryKey: categoryKeyOf(r.category),
         quantity: new Prisma.Decimal(r.quantity),
+        portionMilli: r.portionMilli ?? null,
         unitPrice: r.unitPrice,
         total: r.total,
         waste: r.waste,
@@ -176,6 +180,7 @@ function saleData(t: WriteTarget, s: NormalizedSale) {
 
 /** Yalnızca yeni fişleri ekler. Var olanlar `duplicates` olarak döner. */
 export async function insertNew(tx: Tx, t: WriteTarget, sales: NormalizedSale[], opts: { skipResolve?: boolean } = {}) {
+  await lockMappings(tx, t.sourceId);
   const existing = await existingIds(tx, t.sourceId, sales.map((s) => s.externalId));
   const fresh = sales.filter((s) => !existing.has(s.externalId));
   const pairs = fresh.map((sale) => ({ id: randomUUID(), sale }));
@@ -191,44 +196,57 @@ export async function insertNew(tx: Tx, t: WriteTarget, sales: NormalizedSale[],
 
 /**
  * Şüpheli işlem bildirimi için bakılacak fişler (37. aşama): yeni gelen ve
- * iptal, iade ya da indirim içerenler ile tamamlanmışken iptale dönenler.
+ * iptal, iade, indirim ya da ikram içerenler, açıkken kapananlar ile
+ * tamamlanmışken iptale dönenler.
  * Kuralların kendisi `suspicious.ts` içindedir; burada yalnızca adaylar toplanır.
  */
 export interface SaleWatch {
   createdIds: string[];
   cancelledIds: string[];
+  /**
+   * Var olan fişten yeni haber değeri taşıyanlar: açık adisyonken kapanan ya da
+   * iptal edilen (satış ekranı fişi önce açık yazar) ve ikramı sonradan artan.
+   */
+  closedIds?: string[];
 }
 
-const worthWatching = (s: NormalizedSale) => s.status === 'CANCELLED' || s.type === 'RETURN' || s.discountTotal > 0;
+const worthWatching = (s: NormalizedSale) =>
+  s.status === 'CANCELLED' || s.type === 'RETURN' || s.discountTotal > 0 || treatTotalOf(s) > 0 || s.payments.some((p) => p.method === 'UNPAID');
 
 /** Fiyat değişikliklerini yazar (38. aşama). Aynı kaynağın aynı kaydı ikinci kez gelirse atlanır. */
 export async function insertPriceChanges(tx: Tx, t: { accountId: string; businessId: string; branchId: string; sourceId: string }, changes: NormalizedPriceChange[]): Promise<number> {
   if (!changes.length) return 0;
-  const res = await tx.salePriceChange.createMany({
-    skipDuplicates: true,
-    data: changes.map((c) => ({
-      accountId: t.accountId,
-      businessId: t.businessId,
-      branchId: t.branchId,
-      sourceId: t.sourceId,
-      externalId: c.externalId.slice(0, 160),
-      productName: c.productName.slice(0, 200),
-      productCode: text(c.productCode, 100),
-      productKey: productKeyOf(c.productName, c.productCode),
-      category: text(c.category, 100),
-      oldPrice: c.oldPrice,
-      newPrice: c.newPrice,
-      reason: text(c.reason, 200),
-      changedByRef: staffKeyOf(c.changedById, c.changedByName),
-      changedByName: text(c.changedByName, 120),
-      changedAt: c.changedAt,
-    })),
-  });
-  return res.count;
+  const rows = changes.map((c) => ({
+    external: c.externalId.slice(0, 160),
+    name: c.productName.slice(0, 200),
+    code: text(c.productCode, 100),
+    key: productKeyOf(c.productName, c.productCode),
+    category: text(c.category, 100),
+    old: c.oldPrice,
+    price: c.newPrice,
+    reason: text(c.reason, 200),
+    ref: staffKeyOf(c.changedById, c.changedByName),
+    by: text(c.changedByName, 120),
+    at: c.changedAt,
+  }));
+  // Tek parametreyle yazılır: binlerce kayıtta createMany saniyeler sürer ve kasa menüsü bunu bekleyebilir.
+  // Kısaltmada ikiye bölünen simge JSON'da geçersizdir; UTF-8'e çevrilince yerine "�" gelir.
+  const json = JSON.stringify(rows, (_, v) => (typeof v === 'string' ? Buffer.from(v).toString() : v));
+  return tx.$executeRaw`
+    INSERT INTO sale_price_changes (id, account_id, business_id, branch_id, source_id, external_id, product_name, product_code, product_key, category, old_price, new_price, reason, changed_by_ref, changed_by_name, changed_at, created_at)
+    SELECT gen_random_uuid(), ${t.accountId}::uuid, ${t.businessId}::uuid, ${t.branchId}::uuid, ${t.sourceId}::uuid,
+      v.external, v.name, v.code, v.key, v.category, v.old, v.price, v.reason, v.ref, v.by, v.at, ${new Date()}::timestamp
+    FROM jsonb_to_recordset(${json}::jsonb) AS v(external text, name text, code text, key text, category text, old int, price int, reason text, ref text, by text, at timestamp)
+    ON CONFLICT (source_id, external_id) DO NOTHING`;
 }
+
+/** Fişleri kimlik sırasıyla işlem sonuna kadar kilitler; kilitlenen fiş sayısını döner. */
+export const lockSales = (tx: Tx, ids: string[]) => tx.$executeRaw`SELECT s.id FROM ${idList(ids)} JOIN sales s ON s.id = w.id ORDER BY s.id FOR NO KEY UPDATE OF s`;
 
 /** Yeni fişleri ekler, var olanları gönderilenle değiştirir. */
 export async function upsert(tx: Tx, t: WriteTarget, sales: NormalizedSale[]): Promise<{ created: number; updated: number; watch: SaleWatch }> {
+  // Var olan fişler kilitten sonra okunur: aynı fişi aynı anda gönderen ikinci istek onu günceller, birbirini kilitlemez.
+  await lockMappings(tx, t.sourceId);
   const existing = await existingIds(tx, t.sourceId, sales.map((s) => s.externalId));
   // Aynı istekte aynı fiş iki kez geldiyse sonuncusu geçerlidir.
   const last = new Map<string, NormalizedSale>();
@@ -242,17 +260,31 @@ export async function upsert(tx: Tx, t: WriteTarget, sales: NormalizedSale[]): P
   }
   // insertNew kimlikleri `fresh` ile aynı sırada döner.
   const createdIds = fresh.length ? (await insertNew(tx, t, fresh, { skipResolve: true })).ids : [];
-  const watch: SaleWatch = { createdIds: createdIds.filter((_, i) => worthWatching(fresh[i])), cancelledIds: [] };
+  const closedIds: string[] = [];
+  // Dış sisteme gidecek olaylar; kayıtla aynı işlemde sıraya girer, ağa burada çıkılmaz.
+  const events: SaleChange[] = [];
+  let seen: Map<string, string> | undefined;
+  const announce = (saleId: string, before: SaleChange['before'], s: NormalizedSale) => {
+    const event = saleEventOf(before, s);
+    if (event) events.push({ saleId, event, before });
+  };
+  createdIds.forEach((id, i) => announce(id, null, fresh[i]));
+  const watch: SaleWatch = { closedIds, createdIds: createdIds.filter((_, i) => worthWatching(fresh[i])), cancelledIds: [] };
   if (changed.length) {
     const ids = changed.map((c) => c.id);
-    const before = await tx.sale.findMany({ where: { id: { in: ids } }, select: { id: true, status: true, cancelledAt: true, cancelledAfterClose: true } });
+    // Aynı fiş iki istekte aynı anda gelirse ikincisi ilkinin yazdığını görsün: yoksa kalemler iki kez yazılır, iptal iki kez haber verilir.
+    // Kimlik değişmediği için fişe bağlanan kayıtları (inceleme, sadakat) bekletmeyen kilit yeter.
+    await lockSales(tx, ids);
+    const before = await tx.sale.findMany({ where: { id: { in: ids } }, select: { id: true, status: true, cancelledAt: true, cancelledAfterClose: true, treatTotal: true } });
     const prev = new Map(before.map((b) => [b.id, b]));
+    seen = await salesBefore(tx, t.accountId, changed.flatMap((c) => (c.sale.status === 'COMPLETED' && prev.get(c.id)?.status === 'COMPLETED' ? [c.id] : [])));
     await tx.saleItem.deleteMany({ where: { saleId: { in: ids } } });
     await tx.salePayment.deleteMany({ where: { saleId: { in: ids } } });
     await tx.saleRemovedItem.deleteMany({ where: { saleId: { in: ids } } });
     await tx.saleVoidPayment.deleteMany({ where: { saleId: { in: ids } } });
     for (const { id, sale } of changed) {
       const p = prev.get(id);
+      announce(id, p?.status ?? null, sale);
       // Tamamlanmış olarak alınmış fiş iptale döndü: "kapandıktan sonra iptal".
       const closedThenCancelled = sale.status === 'CANCELLED' && p?.status === 'COMPLETED';
       // Para birimi ilk kayıtta yazılır: ayar sonradan değişse de tutarlar o birimdedir, yeniden gönderim değiştirmez.
@@ -265,9 +297,12 @@ export async function upsert(tx: Tx, t: WriteTarget, sales: NormalizedSale[]): P
       if (sale.status === 'CANCELLED' && p?.status === 'CANCELLED') data.cancelledAt = p.cancelledAt;
       await tx.sale.update({ where: { id }, data });
       if (closedThenCancelled) watch.cancelledIds.push(id);
+      const closedNow = p?.status === 'OPEN' && sale.status !== 'OPEN' && worthWatching(sale);
+      if (closedNow || (p?.status === 'COMPLETED' && sale.status === 'COMPLETED' && treatTotalOf(sale) > p.treatTotal)) closedIds.push(id);
     }
     await insertChildren(tx, t.accountId, changed);
   }
   await afterWrite(tx, { accountId: t.accountId, sourceId: t.sourceId, saleIds: [...createdIds, ...changed.map((c) => c.id)] });
+  await enqueueSaleEvents(tx, t.accountId, events, seen);
   return { created: fresh.length, updated: changed.length, watch };
 }

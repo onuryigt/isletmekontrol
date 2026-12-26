@@ -6,11 +6,12 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { dayIn } from '../workforce/dates';
 import { activeBranches, loadBranch } from '../workforce/workplace';
-import { ANSWER_TYPE_LABEL, ANSWER_TYPES, describeSchedule, isScorable, MAX_QUESTIONS_PER_FORM, nextOccurrence, normalizeSchedule, PHOTO_RULES, STATUS_LABEL } from './inspection';
+import { ANSWER_TYPE_LABEL, ANSWER_TYPES, describeSchedule, isScorable, MAX_PHOTOS_PER_ANSWER, MAX_PHOTOS_PER_INSPECTION, MAX_QUESTIONS_PER_FORM, nextOccurrence, normalizeSchedule, PHOTO_RULES, STATUS_LABEL } from './inspection';
 import { canEditLibrary, canManageBranch, canStartAt, hasAny, MANAGE, memberNames, PERFORM, requireAny, requireLibrary, scopedBranches, seesResults } from './inspection-common';
 import { BulkQuestionsDto, QuestionQueryDto, ReorderDto, SaveFormDto, SaveQuestionDto, SaveScheduleDto, SaveSectionDto, ScheduleQueryDto } from './inspections.dto';
 import { InspectionsService } from './inspections.service';
 import { tmsg } from '../i18n/msg';
+import { escapeLike, trContains } from '../db/tr-search';
 
 const MAX_SECTIONS = 60;
 const MAX_QUESTIONS = 2000;
@@ -72,6 +73,9 @@ export class InspectionLibraryService {
         answerTypes: ANSWER_TYPES,
         photoRules: PHOTO_RULES,
         statuses: Object.entries(STATUS_LABEL).map(([key, label]) => ({ key, label })),
+        maxPhotosPerAnswer: MAX_PHOTOS_PER_ANSWER,
+        maxPhotosPerInspection: MAX_PHOTOS_PER_INSPECTION,
+        acceptsAppeals: true,
         canEditLibrary: canEditLibrary(access),
         canPlan: branches.some((b) => b.canManage),
         canPerform: access.has(PERFORM) || branches.some((b) => b.canStart),
@@ -129,7 +133,7 @@ export class InspectionLibraryService {
       const row = await tx.inspectionSection.findUnique({ where: { id } });
       if (!row) throw new NotFoundException('Bölüm bulunamadı.');
       const name = dto.name.trim();
-      const clash = await tx.inspectionSection.findFirst({ where: { archivedAt: null, id: { not: id }, name: { equals: name, mode: 'insensitive' } } });
+      const clash = await tx.inspectionSection.findFirst({ where: { archivedAt: null, id: { not: id }, name: { equals: escapeLike(name), mode: 'insensitive' } } });
       if (clash) throw new ConflictException('Bu adda bir bölüm zaten var.');
       await tx.inspectionSection.update({ where: { id }, data: { name } });
       await audit(tx, access, { action: 'inspection.section_saved', entityType: 'InspectionSection', entityId: id, meta: { name, before: row.name } });
@@ -190,7 +194,7 @@ export class InspectionLibraryService {
       const where: Prisma.InspectionQuestionWhereInput = {
         ...(q.includeArchived ? {} : { archivedAt: null }),
         ...(q.sectionId ? { sectionId: q.sectionId } : {}),
-        ...(q.q?.trim() ? { OR: [{ text: { contains: q.q.trim(), mode: 'insensitive' } }, { guidance: { contains: q.q.trim(), mode: 'insensitive' } }] } : {}),
+        ...(q.q?.trim() ? { OR: [trContains('text', q.q.trim()), trContains('guidance', q.q.trim())] } : {}),
       };
       const rows = await tx.inspectionQuestion.findMany({ where, include: { section: { select: { name: true, archivedAt: true } } }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] });
       const use = await this.usage(tx);
@@ -396,7 +400,7 @@ export class InspectionLibraryService {
     return this.db.run(access, async (tx) => {
       if ((await tx.inspectionForm.count({ where: { archivedAt: null } })) >= MAX_FORMS) throw new BadRequestException(tmsg('En fazla {sayi} etkin form olabilir.', { sayi: MAX_FORMS }));
       const data = await this.checkFormLoose(tx, dto, []);
-      const clash = await tx.inspectionForm.findFirst({ where: { archivedAt: null, name: { equals: data.name, mode: 'insensitive' } } });
+      const clash = await tx.inspectionForm.findFirst({ where: { archivedAt: null, name: { equals: escapeLike(data.name), mode: 'insensitive' } } });
       if (clash) throw new ConflictException('Bu adda bir form zaten var.');
       const row = await tx.inspectionForm.create({ data: { ...data, accountId: access.accountId, createdById: access.userId } });
       await audit(tx, access, { action: 'inspection.form_saved', entityType: 'InspectionForm', entityId: row.id, meta: { name: row.name, questions: row.questionIds.length, passPct: row.passPct } });
@@ -412,7 +416,7 @@ export class InspectionLibraryService {
       if (prev.archivedAt) throw new BadRequestException('Arşivdeki form düzenlenemez. Önce arşivden geri alın.');
       // Formda zaten olup sonradan arşivlenen sorular formda kalabilir (yeni denetime girmezler).
       const data = await this.checkFormLoose(tx, dto, prev.questionIds, prev.dailySurvey);
-      const clash = await tx.inspectionForm.findFirst({ where: { archivedAt: null, id: { not: id }, name: { equals: data.name, mode: 'insensitive' } } });
+      const clash = await tx.inspectionForm.findFirst({ where: { archivedAt: null, id: { not: id }, name: { equals: escapeLike(data.name), mode: 'insensitive' } } });
       if (clash) throw new ConflictException('Bu adda bir form zaten var.');
       const row = await tx.inspectionForm.update({ where: { id }, data });
       await audit(tx, access, { action: 'inspection.form_saved', entityType: 'InspectionForm', entityId: id, meta: { name: row.name, questions: row.questionIds.length, passPct: row.passPct, before: { questions: prev.questionIds.length, passPct: prev.passPct } } });

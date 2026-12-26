@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -21,6 +22,8 @@ import {
 
 import { Access } from '../access/access';
 import { AllowWhenReadOnly, CurrentAccess, RequirePermission } from '../common/decorators';
+import { personKey, PosEventsService } from '../pos/events.service';
+import { openPersonStream } from './live-stream';
 import { NotificationsService } from './notifications.service';
 import { CATEGORY_CODES, MUTE_DAYS } from './preferences';
 import { QUIET_MODES, QuietModeCode } from './quiet';
@@ -38,9 +41,27 @@ export class NotificationQueryDto {
   @Max(100)
   limit?: number;
 
+  /** Son satırın `createdAt` değeri; `beforeId` ile birlikte aynı anda gelenler de kaçmaz. */
   @IsOptional()
   @IsDateString()
   before?: string;
+
+  @IsOptional()
+  @IsUUID()
+  beforeId?: string;
+
+  /** Okunmuşlar ya da okunmamışlar; verilmezse hepsi. */
+  @IsOptional()
+  @IsIn(['READ', 'UNREAD'])
+  state?: 'READ' | 'UNREAD';
+
+  /** Kategoriler: virgülle ayrılır ya da yinelenir. */
+  @IsOptional()
+  @Transform(({ value }) => (Array.isArray(value) ? value : [value]).flatMap((v) => String(v).split(',')).filter(Boolean))
+  @IsArray()
+  @ArrayMaxSize(CATEGORY_CODES.length)
+  @IsIn(CATEGORY_CODES, { each: true })
+  category?: string[];
 }
 
 export class NotificationIdsDto {
@@ -122,7 +143,19 @@ export class AssistantBriefDto {
   @IsBoolean() risksOnly!: boolean;
 }
 
+export class AssistantMonthlyDto {
+  @IsBoolean() enabled!: boolean;
+  @IsOptional() @IsUUID() branchId?: string | null;
+  @IsBoolean() comment!: boolean;
+}
+
 export class SetPreferencesDto {
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => AssistantMonthlyDto)
+  assistantMonthly?: AssistantMonthlyDto;
+
   @IsOptional()
   @IsObject()
   @ValidateNested()
@@ -211,11 +244,29 @@ export class BranchQuietHoursDto {
  */
 @Controller('notifications')
 export class NotificationsController {
-  constructor(private readonly service: NotificationsService) {}
+  constructor(
+    private readonly service: NotificationsService,
+    private readonly events: PosEventsService,
+  ) {}
+
+  /**
+   * Canlı akış (SSE): kişiye bildirim düşünce ve onu ilgilendiren bir şey
+   * değişince işaret gelir. İçerik gitmez; ekran kendi uçlarından tazeler.
+   */
+  @Get('stream')
+  stream(@CurrentAccess() access: Access, @Res() res: Response) {
+    openPersonStream(res, (fn) => this.events.subscribe(personKey(access.membershipId), fn));
+  }
 
   @Get()
   list(@CurrentAccess() access: Access, @Query() q: NotificationQueryDto) {
-    return this.service.list(access, { unread: q.unread, limit: q.limit, before: q.before ? new Date(q.before) : undefined });
+    return this.service.list(access, {
+      state: q.state ?? (q.unread ? 'UNREAD' : undefined),
+      categories: q.category,
+      limit: q.limit,
+      before: q.before ? new Date(q.before) : undefined,
+      beforeId: q.beforeId,
+    });
   }
 
   @Get('unread-count')
@@ -232,7 +283,7 @@ export class NotificationsController {
   @AllowWhenReadOnly()
   @Put('preferences')
   setPreferences(@CurrentAccess() access: Access, @Body() body: SetPreferencesDto) {
-    return this.service.setPreferences(access, { categories: body.categories, quietHours: body.quietHours, assistantBrief: body.assistantBrief });
+    return this.service.setPreferences(access, { categories: body.categories, quietHours: body.quietHours, assistantBrief: body.assistantBrief, assistantMonthly: body.assistantMonthly });
   }
 
   /** "Bu sayfayı neden göremiyorum?" (izin gerekmez: kişi kendi eksiğini görür). */
@@ -291,6 +342,22 @@ export class NotificationsController {
   @Post(':id/read')
   read(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string) {
     return this.service.markRead(access, id);
+  }
+
+  /** Okunmadıya geri çevir: sayaçta yeniden görünür, telefona tekrar gitmez. */
+  @AllowWhenReadOnly()
+  @HttpCode(200)
+  @Post(':id/unread')
+  unread(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string) {
+    return this.service.markUnread(access, id);
+  }
+
+  /** Bildirimler sayfası: seçilenleri okunmadı yap. */
+  @AllowWhenReadOnly()
+  @HttpCode(200)
+  @Post('unread-selected')
+  unreadSelected(@CurrentAccess() access: Access, @Body() body: NotificationIdsDto) {
+    return this.service.markManyUnread(access, body.ids);
   }
 
   /** Bildirimler sayfası: seçilenleri okundu yap. */

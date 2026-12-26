@@ -3,7 +3,8 @@ import { ConsoleLogger, Logger } from '@nestjs/common';
 import { requestMetaStorage } from '../db/request-context';
 import { AppLogger, logLevelsFromEnv, useJsonLogs } from './app-logger';
 import { ErrorReporter, ReportInput } from './error-reporter';
-import { pathWithoutQuery, resolveRequestId } from './request-log';
+import { loggedPath } from './adres-maskesi';
+import { resolveRequestId } from './request-log';
 
 function fakeReporter() {
   const calls: ReportInput[] = [];
@@ -88,7 +89,7 @@ describe('günlük yazıcı', () => {
     expect(resolveRequestId('istek-12345678')).toBe('istek-12345678');
     expect(resolveRequestId('kısa')).toMatch(/^[0-9a-f-]{36}$/);
     expect(resolveRequestId('<script>alert(1)</script>')).toMatch(/^[0-9a-f-]{36}$/);
-    expect(pathWithoutQuery('/auth/reset?token=gizli#x')).toBe('/auth/reset');
-    expect(pathWithoutQuery(undefined)).toBe('/');
+    expect(loggedPath('/auth/reset?token=gizli#x')).toBe('/auth/reset');
+    expect(loggedPath(undefined)).toBe('/');
   });
 });

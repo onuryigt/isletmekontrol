@@ -113,8 +113,9 @@ describe('D1a satış ekranı', () => {
     // Doğru giriş sayacı sıfırlar.
     await terminal(deviceToken).post('/pos/session/pin').send({ pin: '2580' }).expect(200);
     expect((await db.query(`SELECT direct_pin_fails FROM pos_terminals WHERE id = $1`, [terminalId])).rows[0].direct_pin_fails).toBe(0);
-    // Aynı PIN iki kişide: ad seçilmeli.
-    await api(A).put(`/pos/staff/${manager.membershipId}/pin`).send({ pin: '2580' }).expect(200);
+    // Aynı PIN iki kişide (yeni PIN verirken engellenir, eskiden kalmış olabilir): ad seçilmeli.
+    expect((await api(A).put(`/pos/staff/${manager.membershipId}/pin`).send({ pin: '2580' }).expect(409)).body.code).toBe('POS_PIN_TAKEN');
+    await db.query('UPDATE pos_staff_pins SET pin_hash = (SELECT pin_hash FROM pos_staff_pins WHERE membership_id = $1) WHERE membership_id = $2', [cashier.membershipId, manager.membershipId]);
     const amb = await terminal(deviceToken).post('/pos/session/pin').send({ pin: '2580' }).expect(409);
     expect(amb.body.code).toBe('POS_PIN_AMBIGUOUS');
     await login(deviceToken, manager.membershipId, '2580');
@@ -352,5 +353,31 @@ describe('D1a satış ekranı', () => {
     await T.put(path).send({ limits: Array(7).fill(0) }).expect(200);
     expect((await item()).soldOut).toBe(true);
     expect(await item()).not.toHaveProperty('dailyLimits');
+  });
+
+  it('A·S-06: her güne farklı sınır verilince yalnız bugünün sınırı uygulanır', async () => {
+    const T = terminal(deviceToken, await login(deviceToken, manager.membershipId, '4826'));
+    const id = (await api(A).post('/pos/menu/items').send({ businessId: A.businessId, name: 'Günün çorbası', price: 500, taxRateBp: 1000 }).expect(201)).body.id;
+    // Sınırlar Pazartesi'den başlar; bugünün sırası şube saatiyle (İstanbul) bulunur.
+    const weekday = new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Istanbul', weekday: 'short' }).format(new Date());
+    const today = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(weekday);
+    const limits = [2, 3, 4, 5, 6, 7, 8];
+    const mine = limits[today];
+    const put = (l: number[]) => T.put('/pos/daily-limits/' + id).send({ limits: l }).expect(200);
+    const item = async () => (await T.get('/pos/menu/terminal').expect(200)).body.items.find((i: any) => i.id === id);
+    await put(limits);
+    // Başka şubenin sınırı bu şubeye uygulanmaz.
+    const moda = (await api(A).post('/branches').send({ businessId: A.businessId, name: 'Sınır şubesi' }).expect(201)).body.id;
+    const panel = (await api(A).put(`/pos/menu/items/${id}/daily-limits`).send({ branchId: moda, limits: Array(7).fill(1) }).expect(200)).body.branches;
+    expect(panel.map((b: any) => [b.branchId, b.remaining])).toEqual(expect.arrayContaining([[moda, 1], [A.branchId, mine]]));
+    expect(await item()).toMatchObject({ dailyLimits: limits, dailyRemaining: mine, soldOut: false });
+    const t = (await T.post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket;
+    expect((await cmd(T, t, { type: 'ADD_ITEM', menuItemId: id, quantity: mine + 1 }, 400)).code).toBe('POS_ITEM_UNAVAILABLE');
+    const full = (await cmd(T, t, { type: 'ADD_ITEM', menuItemId: id, quantity: mine })).ticket;
+    expect(await item()).toMatchObject({ dailyRemaining: 0, soldOut: true });
+    // Bugün sınırsız (0), diğer günler 1: ürün yeniden satılır.
+    await put(limits.map((_, i) => (i === today ? 0 : 1)));
+    expect((await item()).soldOut).toBe(false);
+    await cmd(T, full, { type: 'ADD_ITEM', menuItemId: id });
   });
 });

@@ -17,6 +17,7 @@ import { BadRequestException, ConflictException, HttpException, Injectable, Logg
 import { Prisma } from '@prisma/client';
 
 import { audit } from '../audit/audit';
+import { rejectedValue, saveableCopy } from '../common/unsaveable-value';
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { relayMarkStorage } from '../db/request-context';
 import { tillRefusal } from './drawer/rules';
@@ -197,7 +198,13 @@ export class PosOfflineService {
         const runBody = (body: TicketCommandDto | OpenTicketDto) => () =>
           op.kind === 'OPEN' ? this.tickets.open(ctx, body as OpenTicketDto, at) : this.tickets.command(ctx, op.ticketId!, body as TicketCommandDto, at);
         // Aktarımda taşıyan ana kasa, işlemin olayıyla aynı işlemde (transaction) yazılır (bkz. `relayMarkStorage`).
-        const exec = (body: TicketCommandDto | OpenTicketDto) => (relayTerminalId ? relayMarkStorage.run({ clientOpId: opId, relayTerminalId }, runBody(body)) : runBody(body)());
+        const run = (body: TicketCommandDto | OpenTicketDto) => (relayTerminalId ? relayMarkStorage.run({ clientOpId: opId, relayTerminalId }, runBody(body)) : runBody(body)());
+        // Satış kesintide yapıldı, personel metni artık düzeltemez: kaydedilemeyen karakter çıkarılıp işlem korunur.
+        const exec = (body: TicketCommandDto | OpenTicketDto) =>
+          run(body).catch((e) => {
+            if (!(e instanceof Error) || rejectedValue(e, { body })?.code !== 'TEXT_INVALID') throw e;
+            return run(saveableCopy(body));
+          });
         let r: Awaited<ReturnType<typeof exec>>;
         try {
           r = await exec(op.body);

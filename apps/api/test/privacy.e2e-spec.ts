@@ -9,7 +9,7 @@ import request from 'supertest';
 import { MemoryRateLimiter } from '../src/common/rate-limit';
 import { PrivacyService } from '../src/privacy/privacy.service';
 import { FakePaymentProvider, PAYMENT_PROVIDER } from '../src/billing/payment-provider';
-import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
+import { addTillPerson, as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
 
 const DAY = 86_400_000;
 const PASSWORD = 'parola-12345';
@@ -75,6 +75,13 @@ describe('KVKK ve güvenlik', () => {
       expect(text).not.toContain('passwordHash');
       expect(text).not.toContain('secretHash');
       expect(text).not.toContain(B.accountId);
+    });
+
+    it('e-postasız kasa personeli hesap dökümünde boş e-posta ve giriş biçimiyle yer alır', async () => {
+      const till = await addTillPerson(A, 'Kasım Kasa');
+      const res = await api(A).get('/account/export').expect(200);
+      expect(res.body.members.find((m: any) => m.id === till.membershipId)).toMatchObject({ fullName: 'Kasım Kasa', email: '', phone: null, loginType: 'TILL' });
+      expect(res.body.members.find((m: any) => m.id === s1.membershipId)).toMatchObject({ email: s1.email, loginType: 'PANEL' });
     });
 
     it('personel hesap verisini indiremez, kapatma isteyemez, işlem kaydını göremez', async () => {
@@ -196,6 +203,7 @@ describe('KVKK ve güvenlik', () => {
         await owner.end();
       }
       expect(method).toMatch(/^fake_pm_/);
+      const till = await addTillPerson(C, 'Kasım Kasa');
       const privacy = app.get(PrivacyService);
       // Süre dolmadan silinmez.
       expect(await privacy.purgeDueAccounts(new Date())).not.toContain(C.accountId);
@@ -226,10 +234,29 @@ describe('KVKK ve güvenlik', () => {
           const { rows } = await db.query(`SELECT count(*)::int AS n FROM "${table_name}" WHERE account_id = $1`, [C.accountId]);
           expect({ table: table_name, n: rows[0].n }).toEqual({ table: table_name, n: 0 });
         }
+        // Kasa personeli yalnız bu hesaba aittir: kişi kaydı da silinir. Panel kişileri kalır.
+        const left = await db.query('SELECT id FROM users WHERE id = ANY($1::uuid[])', [[till.userId, C.userId]]);
+        expect(left.rows.map((r) => r.id)).toEqual([C.userId]);
       } finally {
         await db.end();
       }
     });
+
+    it('silmesi 5 saniyeden uzun süren büyük hesap da silinir', async () => {
+      const D = await signup(app, 'Büyük Kapanan');
+      const db = new Client({ connectionString: testEnv().ownerUrl });
+      await db.connect();
+      try {
+        await db.query(`UPDATE accounts SET deletion_scheduled_for = now() - interval '1 day' WHERE id = $1`, [D.accountId]);
+        await db.query(`CREATE FUNCTION test_slow_purge() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(6); RETURN OLD; END $$`);
+        await db.query(`CREATE TRIGGER test_slow_purge BEFORE DELETE ON accounts FOR EACH ROW WHEN (OLD.id = '${D.accountId}') EXECUTE FUNCTION test_slow_purge()`);
+        expect(await app.get(PrivacyService).purgeDueAccounts()).toContain(D.accountId);
+        expect((await db.query('SELECT 1 FROM accounts WHERE id = $1', [D.accountId])).rowCount).toBe(0);
+      } finally {
+        await db.query('DROP FUNCTION IF EXISTS test_slow_purge() CASCADE');
+        await db.end();
+      }
+    }, 60_000);
   });
 
   describe('kişisel hesabı silme', () => {

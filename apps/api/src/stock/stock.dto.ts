@@ -2,6 +2,7 @@ import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
+  ArrayUnique,
   IsArray,
   IsBoolean,
   IsIn,
@@ -97,6 +98,16 @@ export class UpdateNamedDto {
   @IsOptional() @IsString() @Length(1, 60) name?: string;
 }
 
+export class CreateCategoryDto extends CreateNamedDto {
+  /** Üst grup. Boş: en üstte. */
+  @IsOptional() @ValidateIf(nullable) @IsUUID() parentId?: string | null;
+}
+
+export class UpdateCategoryDto extends UpdateNamedDto {
+  /** Üst grup. Gönderilmezse değişmez; `null` en üste çıkarır. */
+  @IsOptional() @ValidateIf(nullable) @IsUUID() parentId?: string | null;
+}
+
 export class ReorderDto {
   @IsUUID() businessId!: string;
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(500) @IsUUID(undefined, { each: true }) ids!: string[];
@@ -133,8 +144,22 @@ export class CreateProductDto {
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 1000) notes?: string | null;
   /** Parti ve son kullanma takibi. */
   @IsOptional() @IsBoolean() trackLots?: boolean;
+  /** Raf ömrü (gün): tarihi yazılmayan girişin son kullanma günü bununla hesaplanır. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(3650) shelfLifeDays?: number | null;
+  /** Sevkte partinin en az kalan günü. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(3650) minShipDays?: number | null;
+  /** Son kullanmasına bu kadar gün kalan parti yaklaşan sayılır. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(365) expiryWarnDays?: number | null;
+  /** Fiyat sapma sınırı (yüzde). Boş: genel ayar; 0: bu üründe sorulmaz. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(500) priceDeviationPct?: number | null;
   /** Şubeler merkezden ya da depodan talep edebilir. */
   @IsOptional() @IsBoolean() requestable?: boolean;
+  /** Talep kolisi (stok birimiyle): sipariş kuralı olan depodan bu miktarın katları istenir. */
+  @IsOptional() @ValidateIf(nullable) @IsNumber(QTY, QTY_MSG) @Min(0.0001) @Max(MAX_QUANTITY) requestPackQuantity?: number | null;
+  /** Şube fiyatı: başka şubeye transferde önerilir. Stok birimi başına kuruş, KDV hariç, en çok 6 ondalık. */
+  @IsOptional() @ValidateIf(nullable) @IsNumber({ maxDecimalPlaces: 6 }) @Min(0) @Max(MAX_PRICE) branchPrice?: number | null;
+  /** Şube fiyatının indirimi, on binde. Şube fiyatı boşsa uygulanmaz. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(10_000) branchDiscountBp?: number | null;
 }
 
 export class UpdateProductDto {
@@ -152,8 +177,31 @@ export class UpdateProductDto {
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 1000) notes?: string | null;
   /** Parti ve son kullanma takibi. */
   @IsOptional() @IsBoolean() trackLots?: boolean;
+  /** Raf ömrü (gün): tarihi yazılmayan girişin son kullanma günü bununla hesaplanır. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(3650) shelfLifeDays?: number | null;
+  /** Sevkte partinin en az kalan günü. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(3650) minShipDays?: number | null;
+  /** Son kullanmasına bu kadar gün kalan parti yaklaşan sayılır. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(365) expiryWarnDays?: number | null;
+  /** Fiyat sapma sınırı (yüzde). Boş: genel ayar; 0: bu üründe sorulmaz. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(500) priceDeviationPct?: number | null;
   /** Şubeler merkezden ya da depodan talep edebilir. */
   @IsOptional() @IsBoolean() requestable?: boolean;
+  /** Talep kolisi (stok birimiyle): sipariş kuralı olan depodan bu miktarın katları istenir. */
+  @IsOptional() @ValidateIf(nullable) @IsNumber(QTY, QTY_MSG) @Min(0.0001) @Max(MAX_QUANTITY) requestPackQuantity?: number | null;
+  /** Şube fiyatı: başka şubeye transferde önerilir. Stok birimi başına kuruş, KDV hariç, en çok 6 ondalık. */
+  @IsOptional() @ValidateIf(nullable) @IsNumber({ maxDecimalPlaces: 6 }) @Min(0) @Max(MAX_PRICE) branchPrice?: number | null;
+  /** Şube fiyatının indirimi, on binde. Şube fiyatı boşsa uygulanmaz. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(10_000) branchDiscountBp?: number | null;
+}
+
+/** Tek istekte talebe açılıp kapatılabilen kart sayısı. */
+export const PRODUCT_BULK_MAX = 1000;
+
+/** Seçili kartları şube talebine açar ya da kapatır. */
+export class BulkRequestableDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(PRODUCT_BULK_MAX) @ArrayUnique() @IsUUID('all', { each: true }) ids!: string[];
+  @IsBoolean() requestable!: boolean;
 }
 
 /** İçe aktarma: web dosyayı okur, satırları başlık anahtarlarıyla gönderir. */

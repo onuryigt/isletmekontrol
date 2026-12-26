@@ -6,7 +6,7 @@ import SearchOutlined from '@mui/icons-material/SearchOutlined';
 import { Dialog, DialogContent, DialogTitle, TextField, Typography } from '@mui/material';
 import { Fragment, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
+import AssistantIcon from '@mui/icons-material/ChatBubbleOutline';
 import CampaignOutlined from '@mui/icons-material/CampaignOutlined';
 import CloudUploadOutlined from '@mui/icons-material/CloudUploadOutlined';
 import DashboardOutlined from '@mui/icons-material/DashboardOutlined';
@@ -52,7 +52,7 @@ const NAV: {
   { to: adminPath('/yenilikler'), label: 'Yenilikler', icon: CampaignOutlined, roles: ['ADMIN'] },
   { to: adminPath('/indirmeler'), label: 'İndirme merkezi', icon: CloudUploadOutlined, roles: ['ADMIN'] },
   { to: adminPath('/iletisim'), label: 'SMS ve e-posta', icon: SendOutlined, roles: ['ADMIN'] },
-  { to: adminPath('/yapay-zeka'), label: 'Yapay zekâ', icon: AutoAwesomeOutlined, roles: ['ADMIN'] },
+  { to: adminPath('/yapay-zeka'), label: 'Yapay zekâ', icon: AssistantIcon, roles: ['ADMIN'] },
   { to: adminPath('/ekip'), label: 'Ekip', icon: GroupsOutlined, roles: ['ADMIN'] },
   { to: adminPath('/kayit'), label: 'İşlem kaydı', icon: HistoryOutlined, roles: ['ADMIN'] },
 ];
@@ -128,10 +128,10 @@ export function PlatformLayout() {
 
   return (
     <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
-      <Box component="header" sx={{ bgcolor: brandColors.graphite, color: darkTokens.ink }}>
+      <Box component="header" sx={{ bgcolor: brandColors.ink, color: darkTokens.ink }}>
         <Stack direction="row" alignItems="center" flexWrap="wrap" gap={1} sx={{ maxWidth: 1550, mx: 'auto', px: { xs: 2, md: 3 }, py: 1.5,
           '& .MuiButton-root': { minHeight: 44, px: 1.25, fontSize: { xs: 13, sm: 14 },
-            '&:hover': { bgcolor: darkTokens.surface2 }, '&:focus-visible': { outlineColor: brandColors.mint } } }}>
+            '&:hover': { bgcolor: darkTokens.surface2 }, '&:focus-visible': { outlineColor: brandColors.saffron } } }}>
           <Box sx={{ flex: { xs: '1 1 150px', sm: '1 1 220px' }, minWidth: 0 }}>
             <PanelIdentity context={portal ? portal + ' · ' + (portal === 'HQ' ? 'Şirket sahibi' : ROLE_LABEL[role]) : ROLE_LABEL[role]} />
           </Box>

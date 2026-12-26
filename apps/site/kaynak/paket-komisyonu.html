@@ -1,0 +1,90 @@
+---
+baslik: Paket komisyonu hesaplama | Roof POS
+aciklama: Sözleşmenizdeki komisyon oranını yazın; platformdan ve telefondan gelen aynı siparişten size ne kaldığını yan yana görün. Ücretsiz, üyelik istemez.
+betik: paket-komisyonu.js
+---
+<section class="hesap kap" aria-labelledby="p-b">
+  <div class="giris">
+    <h1 id="p-b">Paket komisyonu hesaplama</h1>
+    <p>Aynı paketi platformdan ve telefonla sattığınızda size ne kalıyor? Komisyon oranını sözleşmenizden bakıp yazın, öteki kutulardaki tutarlar örnektir.</p>
+  </div>
+  <div class="hesap-ic">
+    <form id="paket" class="alanlar" aria-label="Sipariş bilgileri" autocomplete="off">
+      <label class="alan ana"><span>Komisyon oranı, yüzde<small>KDV hariç oran. Sözleşmenizde ya da platformun hesap dökümünde yazar</small></span><input id="oran" inputmode="decimal" placeholder="Yazın"></label>
+      <label class="alan"><span>Siparişin menü fiyatı<small>KDV dahil, indirimden önce</small></span><input id="tutar" inputmode="decimal" value="500"></label>
+      <label class="alan"><span>Sizin karşıladığınız indirim<small>Yalnız platform siparişinde</small></span><input id="indirim" inputmode="decimal" value="0"></label>
+      <label class="alan"><span>Komisyon hangi tutardan kesiliyor<small>İndirim düşülmeden mi, düşülünce mi</small></span><select id="taban"><option value="once">İndirimsiz</option><option value="sonra">İndirimli</option></select></label>
+      <label class="alan"><span>Malzeme maliyeti<small>KDV hariç</small></span><input id="malzeme" inputmode="decimal" value="150"></label>
+      <label class="alan"><span>Kutu, poşet ve peçete</span><input id="ambalaj" inputmode="decimal" value="15"></label>
+      <label class="alan"><span>Platform siparişinde kurye gideriniz<small>Platform taşıyor ve ücret almıyorsa 0</small></span><input id="kuryeP" inputmode="decimal" value="0"></label>
+      <label class="alan"><span>Telefon siparişinde kurye gideriniz<small>Bir teslimata düşen yakıt ve ücret</small></span><input id="kuryeT" inputmode="decimal" value="70"></label>
+      <label class="alan"><span>Yemeğin KDV oranı, yüzde</span><input id="kdv" inputmode="decimal" value="10"></label>
+      <label class="alan"><span>Komisyonun KDV oranı, yüzde</span><input id="kkdv" inputmode="decimal" value="20"></label>
+      <label class="alan"><span>Ayda kaç sipariş<small>Aylık farkı görmek için</small></span><input id="adet" inputmode="numeric" value="100"></label>
+    </form>
+    <aside class="ozet" aria-label="Sonuç">
+      <table class="tablo sonuc-t">
+        <caption>Bir siparişten size kalan, KDV hariç</caption>
+        <thead><tr><td></td><th scope="col" class="say">Platform</th><th scope="col" class="say">Telefon</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Satış</th><td class="say" id="p-net">₺454,55</td><td class="say" id="t-net">₺454,55</td></tr>
+          <tr><th scope="row">Komisyon</th><td class="say" id="p-kom">Oran yok</td><td class="say">₺0,00</td></tr>
+          <tr><th scope="row">Kurye</th><td class="say" id="p-kur">₺0,00</td><td class="say" id="t-kur">₺70,00</td></tr>
+          <tr><th scope="row">Malzeme ve ambalaj</th><td class="say" id="p-mal">₺165,00</td><td class="say" id="t-mal">₺165,00</td></tr>
+        </tbody>
+        <tfoot><tr><th scope="row">Size kalan</th><td class="say" id="p-kalan">Oran yok</td><td class="say" id="t-kalan">₺219,55</td></tr></tfoot>
+      </table>
+      <p class="sonuc-not" id="p-not" role="status">Komisyon oranını yazınca platform sütunu dolar.</p>
+      <dl class="sonuc" id="p-ek" hidden>
+        <div><dt>Platformun hesabınıza yatıracağı</dt><dd id="p-yatan"></dd></div>
+        <div><dt>Telefonla aynı parayı bırakan menü fiyatı</dt><dd id="p-esit"></dd></div>
+      </dl>
+      <p class="not">Yazdıklarınız bu sayfada kalır, hiçbir yere gönderilmez.</p>
+      <noscript><p class="not">Hesap için tarayıcınızda JavaScript açık olmalı.</p></noscript>
+    </aside>
+  </div>
+</section>
+
+<section class="kap pay" aria-labelledby="kagit">
+  <div class="ikili"><h2 id="kagit">₺500’lük siparişi kâğıtta açalım</h2><p>Aşağıdaki yüzde 20 komisyon yuvarlak bir örnektir, hiçbir platformun oranı değildir. Kendi oranınızı yukarıya yazın.</p></div>
+  <table class="tablo sahne">
+    <thead><tr><th scope="col">Ne</th><th scope="col">Hesap</th><th scope="col" class="say">Tutar</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">KDV hariç satış</th><td>500 ÷ 1,10</td><td class="say">₺454,55</td></tr>
+      <tr><th scope="row">Komisyon</th><td>500 × 0,20</td><td class="say">−₺100,00</td></tr>
+      <tr><th scope="row">Malzeme ve ambalaj</th><td>150 + 15</td><td class="say">−₺165,00</td></tr>
+    </tbody>
+    <tfoot><tr><th scope="row" colspan="2">Size kalan</th><td class="say">₺189,55</td></tr></tfoot>
+  </table>
+</section>
+
+<section class="tasli" aria-labelledby="yatan"><div class="kap ikili">
+  <h2 id="yatan">Hesaba yatan para neden daha az</h2>
+  <div class="metin">
+    <p>Aynı örnekte platform komisyonun KDV’sini de keser: 500 − 100 − 20 = 380 lira yatar. Bu 20 lirayı KDV beyanınızda indirirsiniz, o yüzden kalan hesabında gider saymadık.</p>
+    <p>Platform ödemeden vergi stopajı, reklam bedeli ya da işlem ücreti de kesebilir. Bunlar burada yok. Hesap dökümünüzdeki satırları muhasebecinizle bir kez karşılaştırın.</p>
+  </div>
+</div></section>
+
+<section class="kap pay" aria-labelledby="ne">
+  <h2 id="ne">Sonuca bakıp ne yapabilirsiniz</h2>
+  <ul class="satirlar sahne">
+    <li><h3>Platformdan az kalan ürünleri ayırın</h3><p>Çorba gibi ucuz ürün tek başına gittiğinde ambalaj ve komisyondan sonra geriye az para kalır. Platformda yanına ayran eklenmiş bir menü olarak satmayı hesaplayın.</p></li>
+    <li><h3>Kampanyayı açmadan önce indirimi yazın</h3><p>₺75 indirimin tamamını siz karşılıyorsanız bunu kutuya girin. Kalan tutar sıfıra yaklaşıyorsa kampanya yalnız yoğunluk getirir.</p></li>
+    <li><h3>Fiyat farkı koymadan sözleşmeye bakın</h3><p>Hesap, telefonla aynı parayı bırakacak platform fiyatını da gösterir. Sözleşmenizde iki yerde aynı fiyatı isteme şartı olabilir.</p></li>
+    <li><h3>Telefonla arayanı tanıyın</h3><p>Roof POS’ta arayanın numarasını yazınca adresi ve önceki siparişleri gelir. Siparişi kendi kuryenize verirsiniz. <a href="paket-servis.html">Paket servis nasıl çalışır</a></p></li>
+  </ul>
+</section>
+
+<section class="sorular kap ikili" aria-labelledby="soru">
+  <h2 id="soru">Hesapla ilgili sorular</h2>
+  <div>
+    <details><summary>Komisyon oranını neden siz yazmıyorsunuz?</summary><p>Oran şehre, teslimatı kimin yaptığına ve sözleşmenize göre değişir. Yanlış oranla yapılan hesap sizi yanlış karara götürür.</p></details>
+    <details><summary>Telefon siparişinde kurye maliyetini nasıl bulurum?</summary><p>Kuryenin aylık ücretini, yakıtını ve motor giderini toplayın, o ay yaptığı teslimata bölün. ₺42.000 gider ve 600 teslimat varsa bir teslimat ₺70 eder.</p></details>
+    <details><summary>Platform siparişleri Roof POS’a düşüyor mu?</summary><p>Henüz düşmüyor, bağlantılar canlı değil. Bu hesabı platformun size gönderdiği dökümle yapabilirsiniz.</p></details>
+  </div>
+</section>
+
+{{ilgili | İlgili sayfalar | paket-servis paket-mutfagi yemek-maliyeti baglantilar}}
+
+<section class="kap son-soz" aria-labelledby="son"><div><h2 id="son">Telefon siparişlerinizi kasadan alın</h2><p>Paket ekranı satış ekranının içinde.<!--kayitli--> 14 gün ücretsiz, kart bilgisi istenmez.<!--kayitsiz--><!--/kayit--></p></div><p class="eylem">{{kayit Ücretsiz hesap açın}}</p></section>

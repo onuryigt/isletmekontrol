@@ -105,6 +105,12 @@ export class StatementQueryDto {
   @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
 }
 
+export class PartyProductsQueryDto {
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) from?: string;
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) to?: string;
+  @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
+}
+
 // --- Etiketler ve KDV grupları ---
 
 export class LedgerBusinessQueryDto {
@@ -219,6 +225,8 @@ export class InvoiceListQueryDto {
   @IsOptional() @IsString() @Length(1, 80) q?: string;
   /** Vade süzgeci: OVERDUE vadesi geçen, SOON yaklaşan, OPEN açık tutarı olan, PAID kapanan. */
   @IsOptional() @IsIn(['OVERDUE', 'SOON', 'OPEN', 'PAID']) due?: 'OVERDUE' | 'SOON' | 'OPEN' | 'PAID';
+  /** Muhasebeye geçme süzgeci: NONE geçmemiş onaylı belge, EXPORTED geçmiş, CHANGED geçtikten sonra değişmiş, onayı kalkmış ya da iptal edilmiş. */
+  @IsOptional() @IsIn(['NONE', 'EXPORTED', 'CHANGED']) accounting?: 'NONE' | 'EXPORTED' | 'CHANGED';
   @IsOptional() @IsIn(['date', 'amount', 'due']) sort?: 'date' | 'amount' | 'due';
   @IsOptional() @IsIn(['asc', 'desc']) dir?: 'asc' | 'desc';
   @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
@@ -239,6 +247,8 @@ export class SummaryQueryDto {
 /** u-muhasebe A8: onaylayan, son alış fiyatından sapan kalemleri gördüğünü bildirir. */
 export class ApproveInvoiceDto {
   @IsOptional() @IsBoolean() acknowledgePriceDeviation?: boolean;
+  /** `false`: anlaşma fiyatından pahalı kalem varsa onaylama, 409 `AGREEMENT_PRICE_EXCEEDED` dön. Yoksa sorulmaz. */
+  @IsOptional() @IsBoolean() confirmAgreementPrice?: boolean;
 }
 
 export class ReasonDto {

@@ -568,6 +568,8 @@ const sozluk: Record<string, string> = {
   "Saatlik izin tek gün için girilir.": "El permiso por horas se introduce para un solo día.",
   "Saatlik izinde başlangıç ve bitiş saatini birlikte girin.": "En un permiso por horas, introduzca juntas la hora de inicio y la de fin.",
   "Sahiplik yalnızca etkin bir kişiye devredilebilir.": "La propiedad solo se puede transferir a una persona activa.",
+  "Kullanıcının e-posta adresi yok.": "El usuario no tiene dirección de correo electrónico.",
+  "Hesap sahipliği kasa personeline devredilemez.": "La propiedad de la cuenta no se puede transferir al personal de caja.",
   "Sahipliği kendinize devredemezsiniz.": "No puede transferirse la propiedad a sí mismo.",
   "Sal": "mar",
   "Salı": "Martes",
@@ -893,6 +895,18 @@ const sozluk: Record<string, string> = {
   "Şubelerden biri artık etkin değil; bu talep uygulanamaz.": "Una de las sucursales ya no está activa; esta solicitud no se puede aplicar.",
   "Şubeye yaklaşık {mesafe} m uzaktasınız. Giriş için {yaricap} m içinde olmalısınız.": "Está a unos {mesafe} m de la sucursal. Para fichar la entrada debe estar a menos de {yaricap} m.",
   "şubeler arası": "entre sucursales",
+  "Mesaiye gelmeyen: {n} kişi": "No se presentaron a trabajar: {n}",
+  "{sube} · {gun}: {kisiler}.": "{sube} · {gun}: {kisiler}.",
+  "Görev tamamlanmış. Başlama saatini değiştirmek için önce yeniden açın.": "La tarea está terminada. Vuelva a abrirla antes de cambiar la hora de inicio.",
+  "Görevin planlanan bitişi başlangıcından sonra olmalı.": "El final previsto de la tarea debe ser posterior a su inicio.",
+  "Sabit mesai bulunamadı.": "Turno fijo no encontrado.",
+  "Görev açan sabit mesai için bu şubeye görev verme yetkiniz de olmalı.": "Un turno fijo que crea tareas también requiere permiso para asignar tareas en esta sucursal.",
+  "{ad} için bu gün ve saatlerde başka bir sabit mesai var.": "{ad} ya tiene otro turno fijo en ese día y horario.",
+  "Sabit mesai vardiya ya da görev oluşturmalı: vardiyayı açın ya da görev adı yazın.": "Un turno fijo debe crear un turno o una tarea: active el turno o escriba el nombre de la tarea.",
+  "Bir kişiye en fazla {adet} sabit mesai satırı yazılabilir.": "Una persona puede tener como máximo {adet} filas de turno fijo.",
+  "{adet} yeni görev": "{adet} tareas nuevas",
+  "{ad} izinli ama vardiyası duruyor": "{ad} está de permiso pero todavía tiene un turno",
+  "Vardiyayı kaldırın ya da başkasına verin.": "Elimine el turno o asígnelo a otra persona.",
 };
 
 export default sozluk;

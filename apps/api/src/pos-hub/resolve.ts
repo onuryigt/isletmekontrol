@@ -17,6 +17,7 @@
  */
 import { PosMappingKind, Prisma } from '@prisma/client';
 
+import { idList } from '../db/id-list';
 import type { Tx } from '../db/prisma.service';
 import { normKey } from '../sales/parse';
 import { paymentMethodOf, taxRateFromLabel } from '../sales/normalized';
@@ -43,8 +44,8 @@ function saleSet(scope: Scope): { cte: Prisma.Sql | null; from: Prisma.Sql } {
   if (!scope.saleIds) return { cte: null, from: Prisma.sql`sales s` };
   return {
     cte: Prisma.sql`batch AS MATERIALIZED (
-      SELECT b.id, b.source_id, b.staff_ref, b.staff_name FROM sales b
-        WHERE b.source_id = ${scope.sourceId}::uuid AND b.id = ANY(${scope.saleIds}::uuid[])
+      SELECT b.id, b.source_id, b.staff_ref, b.staff_name FROM ${idList(scope.saleIds)} JOIN sales b ON b.id = w.id
+        WHERE b.source_id = ${scope.sourceId}::uuid
     )`,
     from: Prisma.sql`batch s`,
   };
@@ -59,11 +60,24 @@ interface DiscoveredRow {
 }
 
 /**
+ * Kaynağın eşlemelerini değiştiren işlemler sıraya girer. Bir işlem eşlemeleri birden çok adımda
+ * kilitler (katalogdan yazma, keşif, elle düzeltme) ve düzeltme satış satırlarına da yazar; satırları
+ * tek tek sıralamak adımlar arasındaki kilitlenmeyi (40P01) önlemez. Bu yüzden kilit, işlem eşlemeye
+ * ya da var olan satış satırına dokunmadan önce alınır. Birden çok kaynak hep aynı sırayla kilitlenir.
+ */
+export async function lockMappings(tx: Tx, ...sourceIds: string[]): Promise<void> {
+  for (const id of [...new Set(sourceIds)].sort()) {
+    await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pos-mappings:${id}`}, 0))`);
+  }
+}
+
+/**
  * Görülen değerleri eşleme tablosuna ekler. `full`: kaynağın tamamı yeniden
  * sayılır (görülme sayısı baştan hesaplanır); değilse sayılar artar.
  */
 export async function discover(tx: Tx, scope: Scope, opts: { full?: boolean } = {}): Promise<number> {
   if (scope.saleIds && scope.saleIds.length === 0) return 0;
+  await lockMappings(tx, scope.sourceId);
   const { cte, from } = saleSet(scope);
   const k = (kind: PosMappingKind) => Prisma.sql`${kind}::"PosMappingKind"`;
   const seen = opts.full
@@ -107,7 +121,7 @@ export async function discover(tx: Tx, scope: Scope, opts: { full?: boolean } = 
     )
     INSERT INTO pos_mappings (id, account_id, source_id, kind, external_key, external_label, seen_count, updated_at)
     SELECT gen_random_uuid(), ${scope.accountId}::uuid, ${scope.sourceId}::uuid, kind, key, left(COALESCE(NULLIF(btrim(label), ''), key), 200), n, now()
-      FROM found
+      FROM found ORDER BY kind, key COLLATE "C"
     ON CONFLICT (source_id, kind, external_key) DO UPDATE SET ${seen}, last_seen_at = now()
     RETURNING id, kind, external_key, external_label, (xmax = 0) AS inserted
   `);
@@ -170,7 +184,7 @@ export async function resolve(tx: Tx, scope: Scope, kinds: PosMappingKind[] = MA
   if (want.has('STAFF')) {
     await tx.$executeRaw(Prisma.sql`
       UPDATE sales s SET staff_membership_id = ${lookup('STAFF', raw('membership_id'), raw('s.staff_ref'))}
-      WHERE s.source_id = ${scope.sourceId}::uuid ${scope.saleIds ? Prisma.sql`AND s.id = ANY(${scope.saleIds}::uuid[])` : Prisma.empty}`);
+      ${scope.saleIds ? Prisma.sql`FROM ${idList(scope.saleIds)} WHERE s.id = w.id AND` : Prisma.sql`WHERE`} s.source_id = ${scope.sourceId}::uuid`);
   }
   if (want.has('STAFF')) {
     await tx.$executeRaw(Prisma.sql`

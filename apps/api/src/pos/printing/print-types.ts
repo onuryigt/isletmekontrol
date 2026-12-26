@@ -80,7 +80,21 @@ export interface KitchenReceiptData {
   courseName?: string | null;
   ticketNote?: string | null;
   reason?: string | null;
-  items: { name: string; quantity: number; detail: ReceiptDetail[]; note?: string | null; delta?: number | null; /** Menü ürünü tek satır (bileşenler yazılmaz). */ printAsSingleLine?: boolean }[];
+  items: {
+    name: string;
+    quantity: number;
+    detail: ReceiptDetail[];
+    note?: string | null;
+    delta?: number | null;
+    /** Menü ürünü tek satır (bileşenler yazılmaz). */
+    printAsSingleLine?: boolean;
+    /** Kalemin marşı (marşsızda null): farklı marşın kalemleri toplanmaz, alan yoksa kalem hiç toplanmaz. */
+    course?: number | null;
+    /** Tartılı ürün: tartımlar toplanmaz. */
+    weighed?: boolean;
+    /** Ürünün diğer dillerdeki adları (dil kodu → ad). */
+    names?: Record<string, string>;
+  }[];
 }
 
 /** Adisyon (hesap) fişinin verisi. */
@@ -104,7 +118,7 @@ export interface BillReceiptData {
   customerLabel?: string | null;
   guestCount?: number | null;
   ticketNote?: string | null;
-  lines: { name: string; quantity: number; unitPrice: number; total: number; detail: ReceiptDetail[]; note?: string | null; treat?: boolean; discount?: number; /** Menü ürünü tek satır (bileşenler yazılmaz). */ printAsSingleLine?: boolean; /** M26: miktar birimi (konaklamada "gece"); boşsa adet. */ unit?: string }[];
+  lines: { name: string; quantity: number; unitPrice: number; total: number; detail: ReceiptDetail[]; note?: string | null; treat?: boolean; discount?: number; /** Menü ürünü tek satır (bileşenler yazılmaz). */ printAsSingleLine?: boolean; /** M26: miktar birimi (konaklamada "gece"); boşsa adet. */ unit?: string; /** Alan yoksa satır toplanmaz. */ taxRateBp?: number; /** Tartılı ürün: tartımlar toplanmaz. */ weighed?: boolean; /** Mutfak fişi ön izlemesi için diğer dillerdeki adlar ve marş. */ names?: Record<string, string>; course?: number | null }[];
   subtotal: number;
   discountTotal: number;
   serviceCharge: number;
@@ -113,8 +127,12 @@ export interface BillReceiptData {
   taxes: { rateBp: number; base: number; tax: number }[];
   payments: { name: string; amount: number; tendered?: number | null; change?: number }[];
   paidTotal: number;
+  /** Yanıtı beklenen kart ödemesi var ya da sipariş internetten ödendi; `paidTotal` bunları saymaz. */
+  paymentStarted?: boolean;
   wifi: { ssid: string; password?: string | null; label?: string | null }[];
   trackingUrl?: string;
+  /** İşletmenin bahşiş yüzdeleri; yalnız öneri açıkken gelir. */
+  tipRates?: number[];
   qr?: { url: string; caption?: string | null } | null;
   footer?: string | null;
   currency: string;
@@ -203,7 +221,12 @@ export interface ReportReceiptData {
   timezone: string;
   /** Birden çok para biriminde tutarlar boştur, adetler basılır. */
   categories: { name: string; quantity: number; total: number | null }[];
+  /** Ödeme türlerinin iade öncesi (brüt) tutarı. */
   payments: { name: string; quantity?: number; total: number | null }[];
+  /** Türlere göre başarılı iadeler; iade yoksa verilmez, net satırı da basılmaz. */
+  refunds?: { name: string; total: number }[];
+  /** Brüt listede olup tahsil edilmeyen tutar (ödenmez, puan); netten düşülür. */
+  uncollected?: number;
   summary: { label: string; value: string }[];
   /** Dönemde köprünün başarıyla onayladığı satışsız açılış sayısı. */
   noSaleOpened?: number;

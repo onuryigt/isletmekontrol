@@ -6,10 +6,12 @@ import { Box, ButtonBase } from '@mui/material';
 import { type ReactNode, useState } from 'react';
 
 import { useDs } from '../../design/ds';
+import { useSharedText } from './terminalLanguage';
 import { useFocusRing } from './ui';
+import { useHoldRepeat } from './useHoldRepeat';
 
 const DIGITS = Array.from('1234567890');
-const LETTERS = [Array.from('qwertyuıopğü'), Array.from('asdfghjklşi'), Array.from('zxcvbnmöç')];
+const LETTERS = [Array.from('qwertyuıopğü'), Array.from('asdfghjklşi'), Array.from('zxcvbnmöç')]; // i18n-ignore: tuş harfleri
 const SYMBOLS = [
   ['!', '?', '@', '#', '%', '&', '*', '+', '=', '/', '₺', '€'],
   ['(', ')', '[', ']', '{', '}', '<', '>', '"', "'", '’'],
@@ -18,8 +20,10 @@ const SYMBOLS = [
 const SHORT = '@media (orientation: landscape) and (max-height: 490px)';
 
 export function NoteKeys({ press, multiline }: { press: (key: string) => void; multiline: boolean }) {
+  const t = useSharedText();
   const ds = useDs();
   const ring = useFocusRing();
+  const erase = useHoldRepeat(() => press('back'));
   const [shift, setShift] = useState(false);
   const [symbols, setSymbols] = useState(false);
   const rowSx = { display: 'flex', gap: { xs: '3px', sm: '6px' }, [SHORT]: { gap: '4px' } } as const;
@@ -31,10 +35,11 @@ export function NoteKeys({ press, multiline }: { press: (key: string) => void; m
         type="button"
         aria-label={label}
         aria-pressed={options.pressed}
-        onClick={options.action ?? (() => press(value))}
+        {...(value === 'back' ? erase : { onClick: options.action ?? (() => press(value)) })}
         sx={{
           flex: options.weight ?? 1,
           minWidth: 0,
+          touchAction: 'manipulation',
           height: 44,
           borderRadius: '7px',
           border: '1px solid ' + (options.pressed ? ds.button : ds.line),
@@ -68,7 +73,7 @@ export function NoteKeys({ press, multiline }: { press: (key: string) => void; m
   return (
     <Box
       role="group"
-      aria-label="Not klavyesi"
+      aria-label={t('Not klavyesi')}
       onPointerDown={(event) => event.preventDefault()}
       onMouseDown={(event) => event.preventDefault()}
       sx={{
@@ -79,27 +84,27 @@ export function NoteKeys({ press, multiline }: { press: (key: string) => void; m
     >
       <Box sx={rowSx}>
         {DIGITS.map(character)}
-        {key('back', 'Geri sil', <BackspaceOutlinedIcon />, { control: true, weight: 1.35 })}
+        {key('back', t('Geri sil'), <BackspaceOutlinedIcon />, { control: true, weight: 1.35 })}
       </Box>
       {(symbols ? SYMBOLS : LETTERS).map((row, index) => (
         <Box key={index} sx={rowSx}>
-          {index === 2 && !symbols && key('shift', 'Büyük harf', '⇧', { action: () => setShift(value => !value), control: true, pressed: shift })}
+          {index === 2 && !symbols && key('shift', t('Büyük harf'), '⇧', { action: () => setShift(value => !value), control: true, pressed: shift })}
           {row.map(character)}
           {index === 2 && !symbols && key('.', '.', '.')}
         </Box>
       ))}
       <Box sx={rowSx}>
-        {key('symbols', symbols ? 'Harfler' : 'Simgeler', symbols ? 'ABC' : '?!#', {
+        {key('symbols', symbols ? t('Harfler') : t('Simgeler'), symbols ? 'ABC' : '?!#', {
           action: () => { setSymbols(value => !value); setShift(false); },
           control: true,
           pressed: symbols,
           weight: 1.5,
         })}
         {key(',', ',', ',')}
-        {key(' ', 'Boşluk', 'Boşluk', { weight: 4 })}
-        {key('left', 'İmleci sola taşı', <ArrowBackRoundedIcon />, { control: true })}
-        {key('right', 'İmleci sağa taşı', <ArrowForwardRoundedIcon />, { control: true })}
-        {multiline && key('\n', 'Yeni satır', <KeyboardReturnRoundedIcon />, { control: true, weight: 1.35 })}
+        {key(' ', t('Boşluk'), t('Boşluk'), { weight: 4 })}
+        {key('left', t('İmleci sola taşı'), <ArrowBackRoundedIcon />, { control: true })}
+        {key('right', t('İmleci sağa taşı'), <ArrowForwardRoundedIcon />, { control: true })}
+        {multiline && key('\n', t('Yeni satır'), <KeyboardReturnRoundedIcon />, { control: true, weight: 1.35 })}
       </Box>
     </Box>
   );

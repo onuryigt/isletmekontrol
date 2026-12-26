@@ -106,7 +106,7 @@ describe('ödeme çakışması (POS-10b)', () => {
 
   it('kalan değişti: tutar kalana sığıyorsa "bu adisyona işle", sığmıyorsa "kalanı işle, fazlasını iade et"', () => {
     const up = rebase({ kind: 'COMMAND', cmd: pay }, err(409, 'POS_OFFLINE_PAY_STALE', { ticket: open(8000), remaining: 8000, expectedRemaining: 2000 }), opts);
-    expect(up).toMatchObject({ action: 'conflict', conflict: { options: ['pay_apply', 'pay_diff_refunded', 'pay_diff_kept'], message: 'Ödeme işlenemedi: Adisyon bu arada başka cihazda değişti.' } });
+    expect(up).toMatchObject({ action: 'conflict', conflict: { options: ['pay_apply', 'pay_diff_refunded', 'pay_diff_kept'], message: 'Ödeme işlenemedi: sunucuda kalan ₺80,00, bu cihazda ₺20,00 görünüyordu.' } });
     const down = rebase({ kind: 'COMMAND', cmd: pay }, err(409, 'POS_OFFLINE_PAY_STALE', { ticket: open(2000, 1500), remaining: 500, expectedRemaining: 2000 }), opts);
     expect(down).toMatchObject({ conflict: { options: ['pay_part_refunded', 'pay_diff_refunded', 'pay_diff_kept'] } });
     const paidElsewhere = rebase({ kind: 'COMMAND', cmd: pay }, err(409, 'POS_OFFLINE_PAY_STALE', { remaining: 0, expectedRemaining: 2000 }), opts);

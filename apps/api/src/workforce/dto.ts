@@ -58,6 +58,8 @@ export class CheckShiftDto {
   @IsISO8601() endsAt: string;
   /** Düzenlenen vardiya: kendisiyle çakışma sayılmaz. */
   @IsOptional() @IsUUID() exceptShiftId?: string;
+  /** Verilirse kişinin istasyon sınırı da denetlenir. */
+  @IsOptional() @IsUUID() stationId?: string | null;
 }
 
 export class UpdateShiftDto {
@@ -86,6 +88,8 @@ export class PositionDto {
 export class ClockInDto extends PositionDto {
   @IsOptional() @IsBoolean() automaticBranch?: boolean;
   @IsOptional() @IsUUID() branchId?: string;
+  /** Çalışılan bölüm; verilmezse kayıt bölümsüz açılır. */
+  @IsOptional() @IsUUID() departmentId?: string;
 }
 
 // ---- QR ile giriş-çıkış ve kiosk (28. aşama) ----
@@ -97,6 +101,8 @@ export class QrScanDto extends PositionDto {
   @IsOptional() @IsIn(['auto', 'in', 'out']) action?: 'auto' | 'in' | 'out';
   /** Mola kodu okutulduysa başlayan molanın türü (isteğe bağlı; sonradan da seçilebilir). */
   @IsOptional() @IsUUID() breakTypeId?: string;
+  /** Çalışılan bölüm; verilmezse kayıt bölümsüz açılır (çıkışta ve molada yok sayılır). */
+  @IsOptional() @IsUUID() departmentId?: string;
 }
 
 export class KioskQueryDto {
@@ -128,6 +134,7 @@ export class CreateAttendanceDto {
   @IsUUID() branchId: string;
   @IsISO8601() clockInAt: string;
   @IsOptional() @IsISO8601() clockOutAt?: string;
+  @IsOptional() @IsUUID() departmentId?: string | null;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(200) note?: string;
   /** Düzeltme geçmişine yazılır (41. aşama). */
   @IsOptional() @Transform(trim) @IsString() @MaxLength(300) reason?: string;
@@ -136,6 +143,8 @@ export class CreateAttendanceDto {
 export class UpdateAttendanceDto {
   @IsOptional() @IsISO8601() clockInAt?: string;
   @IsOptional() @IsISO8601() clockOutAt?: string;
+  /** null bölümü kaldırır; verilmezse bölüm değişmez. */
+  @IsOptional() @IsUUID() departmentId?: string | null;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(200) note?: string | null;
   /** Saatler değişiyorsa zorunlu; düzeltme geçmişine yazılır (41. aşama). */
   @IsOptional() @Transform(trim) @IsString() @MaxLength(300) reason?: string;
@@ -202,6 +211,8 @@ export class CreateTaskDto {
   @IsOptional() @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => TaskRoleDto)
   roles?: TaskRoleDto[];
   @IsOptional() @IsISO8601() dueAt?: string;
+  /** Planlanan başlama; planlanan bitiş `dueAt`tir. */
+  @IsOptional() @IsISO8601() plannedStartAt?: string;
   @IsOptional() @IsArray() @ArrayMaxSize(30) @ValidateNested({ each: true }) @Type(() => ChecklistDefDto) @Transform(toDefs)
   checklist?: ChecklistDefDto[];
   /** Tamamlarken fotoğraf zorunlu mu (31. aşama). */
@@ -212,6 +223,8 @@ export class CreateTaskDto {
   @IsOptional() @IsBoolean() urgent?: boolean;
   /** Şablondan açılıyorsa şablon; `checklist` verilmezse maddeler şablondan gelir. */
   @IsOptional() @IsUUID() templateId?: string;
+  /** Şube bitirince kapanmaz, merkez onayı bekler. Yalnız işletme ya da hesap kapsamındaki görev yöneticisi. */
+  @IsOptional() @IsBoolean() approvalRequired?: boolean;
 }
 
 /** "Yeni acil görev" kısayolu: yalnızca başlık ve şube zorunlu; ekip görevi, tek seferlik, acil. */
@@ -225,17 +238,38 @@ export class UpdateTaskDto {
   /** Rol tabanlı görevde roller değiştirilebilir (hedef türü değişmez). */
   @IsOptional() @IsArray() @ArrayMaxSize(50) @IsUUID(undefined, { each: true }) roleIds?: string[];
   @IsOptional() @IsISO8601() dueAt?: string | null;
+  @IsOptional() @IsISO8601() plannedStartAt?: string | null;
   @IsOptional() @IsArray() @ArrayMaxSize(30) @ValidateNested({ each: true }) @Type(() => ChecklistItemDto)
   checklist?: ChecklistItemDto[];
   @IsOptional() @IsBoolean() photoRequired?: boolean;
   @IsOptional() @IsBoolean() noteRequired?: boolean;
   @IsOptional() @IsBoolean() urgent?: boolean;
+  @IsOptional() @IsBoolean() approvalRequired?: boolean;
+}
+
+/** Onaya gönderilen görevi şubeye geri gönderme gerekçesi. */
+export class ReturnTaskDto {
+  @Transform(trim) @IsString() @Length(3, 1000) reason: string;
 }
 
 export class TaskDoneDto {
   @IsBoolean() done: boolean;
   /** Tamamlayan kişinin açıklaması (görev "açıklama zorunlu" ise gerekli). */
   @IsOptional() @Transform(trim) @IsString() @MaxLength(1000) note?: string;
+}
+
+export class TaskStartDto {
+  /** false: başlatmayı geri alır. Verilmezse başlatır. */
+  @IsOptional() @IsBoolean() started?: boolean;
+}
+
+/** Görev takvimi: iki gün dahil, şubenin yerel günleri. */
+export class TaskCalendarQueryDto {
+  @Matches(DAY) from: string;
+  @Matches(DAY) to: string;
+  @IsOptional() @IsUUID() branchId?: string;
+  /** Yalnız bu kişiye atanmış görevler. */
+  @IsOptional() @IsUUID() membershipId?: string;
 }
 
 export class ChecklistItemUpdateDto {

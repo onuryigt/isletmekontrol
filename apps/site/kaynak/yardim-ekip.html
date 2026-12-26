@@ -1,0 +1,88 @@
+---
+baslik: Ekip ve vardiya yardımı | Roof POS
+aciklama: Personel daveti, rol ve izin, kasa PIN’i, unutulan PIN, vardiya planı ve giriş çıkış kaydı için adımlar.
+---
+<section class="kap ikili hepsi-bas"><h1>Ekip ve vardiya</h1><p class="lead">Yeni gelen garsonu eklemekten haftalık plana kadar ekiple ilgili işler.</p></section>
+<div class="kap g57 hepsi">
+  <nav class="icindekiler" aria-label="Bu sayfadaki yazılar"><a href="#davet">Personel davet etmek</a><a href="#rol">Rol ve izin vermek</a><a href="#pin">Kasa PIN’i belirlemek</a><a href="#pin-unutuldu">PIN unutulduysa ya da kilitlendiyse</a><a href="#panel-giris">Panele giremiyorsanız</a><a href="#vardiya">Haftalık vardiya hazırlamak</a><a href="#giris-cikis">Giriş ve çıkış kaydetmek</a><a class="geri" href="destek.html#ara">Yardımda arayın</a></nav>
+  <div>
+<section class="grup" id="davet" data-ara="yeni garson ekleme çalışan kullanıcı e-posta davet gelmedi bağlantı"><h2>Personel davet etmek</h2>
+<p>Kasayı kullanacak herkesin bir e-posta adresi olmalı.</p>
+<ol>
+  <li>Panelde <b>Personel › Kişiler</b>’de <b>Kişi davet et</b>’e basın.</li>
+  <li>E-postasını yazın, rolünü ve çalışacağı şubeyi seçin. Kasada çalışacaksa ilk PIN’ini de buradan verebilirsiniz.</li>
+  <li><b>Davet oluştur</b>’a basın. Çıkan bağlantıyı isterseniz kendiniz de iletebilirsiniz.</li>
+  <li>Kişi bağlantıyı açar, parolasını belirleyip daveti kabul eder.</li>
+</ol>
+<p>Bağlantı 7 gün geçerlidir ve bir kez kullanılır. Süresi dolduysa ya da e-posta gelmediyse <b>Bekleyen davetler</b>’den <b>Yeniden gönder</b>’e basın, eski bağlantı artık çalışmaz.</p>
+</section>
+<section class="grup" id="rol" data-ara="yetki izin kısıtlama garson kasiyer müdür ciro görmesin"><h2>Rol ve izin vermek</h2>
+<p>Rol, kişinin ne yapabildiğini ve hangi şubede yapabildiğini belirler.</p>
+<ol>
+  <li>Hazır roller yetiyorsa <b>Personel › Kişiler</b>’de kişiyi <b>Düzenle</b>’yip rolünü seçin.</li>
+  <li>Farklı bir rol gerekiyorsa <b>Yönetim › Roller ve izinler</b>’de <b>Yeni rol</b>’e basın.</li>
+  <li><b>Şu rolden başla</b> ile en yakın rolü kopyalayın, izinleri tek tek değiştirip kaydedin.</li>
+  <li><b>Karşılaştır</b> sekmesinde iki rolün farkına bakın, sonra kişiye yeni rolü verin.</li>
+</ol>
+<p>Kasada satış yapacak kişinin rolünde <b>Satış ekranında satış yap</b> izni olmalı, yoksa PIN tanımlanamaz.</p>
+<p>İndirim sınırı ve onay isteyen işler <b>Satış ekranı › İşlem kuralları</b> sayfasındadır.</p>
+{{ekran yetki-kesit | Rollerin yetkilerini gösteren tablo | (max-width:899px) 100vw, 53vw}}
+</section>
+<section class="grup" id="pin" data-ara="pin oluşturma şifre satış ekranı giriş ilk pin"><h2>Kasa PIN’i belirlemek</h2>
+<p>PIN, 4 ile 6 haneli kişisel bir sayıdır. Kasada kimin satış yaptığı bununla anlaşılır.</p>
+<ol>
+  <li>Kişi kendi hesabıyla panele girip <b>Satış ekranı › PIN’im</b> sayfasını açar.</li>
+  <li><b>PIN belirle</b>’ye basıp yeni PIN’ini yazar.</li>
+  <li>Satış ekranında adına dokunup PIN’iyle girer.</li>
+</ol>
+<p>İsterseniz PIN’i siz verirsiniz: <b>Satış ekranı › Terminaller ve PIN’ler</b>’de kişinin yanındaki <b>PIN belirle</b>. Kimse kayıtlı PIN’i göremez, yalnız yenisi yazılır.</p>
+</section>
+<section class="grup" id="pin-unutuldu" data-ara="pin unuttum kilitli hatalı pin yenile sıfırlama garson kasiyer personel kasaya giremiyor"><h2>PIN unutulduysa ya da kilitlendiyse</h2>
+<p>Beş hatalı denemeden sonra PIN 15 dakika kilitlenir. Beklemek istemezseniz yönetici yeniler.</p>
+<ol>
+  <li>Yönetici panelde <b>Satış ekranı › Terminaller ve PIN’ler</b>’i açar.</li>
+  <li><b>Personel PIN’leri</b> listesinde kişinin yanındaki <b>PIN’i yenile</b>’ye basar.</li>
+  <li>Yeni PIN’i yazıp kaydeder, kişiye sözlü söyler. Kilit de açılır.</li>
+</ol>
+<p>Panele girebilen personel <b>PIN’im</b> sayfasından kendi PIN’ini de yenileyebilir. İnternet kesikken yalnız o cihazda daha önce PIN’iyle girmiş kişiler girebilir.</p>
+<p>Panele hiç giremiyorsanız <a href="#panel-giris">parolanızı yenileyin</a>.</p>
+</section>
+<section class="grup" id="panel-giris" data-ara="şifremi unuttum parolamı unuttum şifre parola panele giremiyorum giriş yapamıyorum doğrulama kodu yedek kod telefonum yok"><h2>Panele giremiyorsanız</h2>
+<ol>
+  <li><a href="{{dis giris}}">Giriş sayfasında</a> <b>Parolamı unuttum</b>’a basın.</li>
+  <li>Hesabınızın e-postasını yazıp <b>Bağlantı gönder</b>’e basın. Gelmezse istenmeyen e-postalara da bakın.</li>
+  <li>Bağlantıyı bir saat içinde açın, en az 8 karakterlik yeni bir parola belirleyin.</li>
+</ol>
+<p>İki adımlı giriş açıksa ve telefonunuz yanınızda değilse kod ekranında <b>Telefonum yanımda değil: yedek kod kullan</b>’a basın.</p>
+<p>Yine olmuyorsa panele girebilen hesap sahibi, yönetici ya da şube müdürü sizin için destek talebi açabilir. Kimse giremiyorsa <a href="mailto:destek@roofpos.com">destek@roofpos.com</a> adresine yazın.</p>
+</section>
+<section class="grup" id="vardiya" data-ara="çalışma planı shift kopyalama taslak yayınlama vardiya listesi yazdır"><h2>Haftalık vardiya hazırlamak</h2>
+<ol>
+  <li>Panelde <b>Personel › Vardiya planı</b>’nda şubeyi ve haftayı seçin.</li>
+  <li>Plan kesinleşmeden kimse görmesin isterseniz <b>Taslak olarak planla</b>’yı açın.</li>
+  <li>Kişinin gününe basıp başlangıç ve bitiş saatini yazın. İzin ve aynı saatte başka vardiya varsa uyarı çıkar.</li>
+  <li>Haftalar benziyorsa <b>Geçen haftayı kopyala</b>’yı kullanın.</li>
+  <li>Taslak çalıştıysanız <b>Tümünü onayla</b>’ya basın. Personel vardiyasını telefonunda görür.</li>
+</ol>
+<p>Panoya asmak için <b>Yazdır</b>’ı, dosya olarak almak için <b>Listeyi indir</b>’i kullanın.</p>
+</section>
+<section class="grup" id="giris-cikis" data-ara="mesai qr okutma konum puantaj mola çıkış unuttum kiosk"><h2>Giriş ve çıkış kaydetmek</h2>
+<p>Personel iki yoldan giriş yapar: şubenin yakınında telefonundan ya da kapıdaki ekranın QR kodunu okutarak.</p>
+<ol>
+  <li>QR kullanacaksanız panelde <b>Personel › Giriş-çıkış</b>’tan <b>Kiosk ve QR</b> sayfasını açın, <b>Kiosk ekle</b> ile çıkan kodu kapıdaki tablete yazın.</li>
+  <li>Personel telefonunda <b>Giriş - çıkış</b> sayfasını açıp <b>Giriş yap</b>’a basar ya da kodu okutur.</li>
+  <li>Mola ve çıkış da aynı sayfadan yapılır.</li>
+</ol>
+<p>QR 20 saniyede bir değişir. Fotoğrafı kısa süre sonra geçersiz olur. Kamerası olmayan kişi ekrandaki dört haneli kodu yazar.</p>
+<p>“Konumunuz alınamadı” çıkıyorsa telefonun tarayıcısında konum iznini açın.</p>
+<p>Çıkış unutulursa o kaydın süresi sayılmaz. Personel <b>Kayıt düzeltme iste</b> ile doğru saati yazar, yönetici onaylayınca puantaja geçer.</p>
+</section>
+  </div>
+</div>
+
+<section class="tasli" aria-labelledby="olmadi"><div class="kap ikili">
+  <h2 id="olmadi">Bu yazılar işinizi çözmediyse</h2>
+  <div><p class="lead">Panelden destek talebi açın. Yaptığınız adımı ve ekranda yazan uyarıyı ekleyin.</p><p class="eylem"><a class="dug" href="{{dis destek}}">Destek talebi açın</a> <a class="bag" href="destek.html#yazin">Talepte ne sorulur</a></p></div>
+</div></section>
+
+<nav class="kap ilgili" aria-label="Öteki yardım konuları"><h2>Öteki konular</h2><ul><li><a href="yardim-kasa.html">Kasa ve adisyon<small>Kasayı açma, masa, indirim, iptal ve iade</small></a></li><li><a href="yardim-yazici.html">Yazıcı ve çekmece<small>Windows uygulaması, mutfak fişi, kâğıt</small></a></li><li><a href="yardim-gun-sonu.html">Gün sonu<small>Sayım, fark, yanlış ödeme türü</small></a></li><li><a href="yardim-menu-stok.html">Menü ve stok<small>Excel, fiyat, reçete ve fatura</small></a></li><li><a href="yardim-paket-qr.html">Paket, QR ve kiosk<small>Telefon siparişi, kurye, masa kodları</small></a></li><li><a href="kurulum.html">Kurulum<small>Hesap açmaktan ilk deneme satışına</small></a></li></ul></nav>

@@ -6,6 +6,7 @@
 import type { Ticket, TicketCommand, TicketLine } from '../../../lib/pos';
 import type { TicketLock } from '../../../lib/posFloor';
 import type { LineBase, OutboxEntry } from './outbox';
+import { fmtMoney } from '../../../lib/format';
 
 export type ConflictKind = 'line_changed' | 'closed' | 'locked' | 'table_occupied' | 'rejected' | 'payment';
 
@@ -238,7 +239,7 @@ function rebasePayment(cmd: Extract<TicketCommand, { type: 'PAY' }>, err: OpErro
   if (closed) return conflict(err.code === 'TICKET_CLOSED' || ticket ? 'Ödeme işlenemedi: adisyon bu arada başka cihazda kapandı ya da iptal edildi.' : 'Ödeme işlenemedi: adisyon sunucuda bulunamadı.', diffs);
   if (err.code === 'POS_OFFLINE_PAY_STALE' || err.code === 'PAYMENT_EXCEEDS_REMAINING') {
     if (remaining === 0) return conflict('Ödeme işlenemedi: adisyonun kalanı bu arada başka cihazda ödendi.', diffs);
-    const changed = pay.expectedRemaining !== null && remaining !== null && pay.expectedRemaining !== remaining ? 'Adisyon bu arada başka cihazda değişti.' : 'Alınan tutar adisyonun kalanından fazla.';
+    const changed = pay.expectedRemaining !== null && remaining !== null && pay.expectedRemaining !== remaining ? `sunucuda kalan ${fmtMoney(remaining)}, bu cihazda ${fmtMoney(pay.expectedRemaining)} görünüyordu.` : 'Alınan tutar adisyonun kalanından fazla.';
     if (remaining !== null && amount <= remaining) return conflict(`Ödeme işlenemedi: ${changed}`, ['pay_apply', ...diffs]);
     return conflict(`Ödeme işlenemedi: ${changed}`, ['pay_part_refunded', ...diffs]);
   }

@@ -20,12 +20,13 @@ import type { Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { noticeRecipients } from '../access/notice-access';
 import { effectiveCritical, loadBranchLevels } from './stock-branch-levels';
-import { applyLotMovement, LotInput } from './stock-lots';
+import { applyLotMovement, LotInput, LotShare } from './stock-lots';
 import { crossedBelowCritical, Dec, dec, formatQty, MAX_QUANTITY, MOVEMENT_TYPES, MovementType, roundQty, signFits, ZERO } from './stock';
 import { assertStockPeriodsOpen } from '../accounting/period-lock';
 import { tmsg } from '../i18n/msg';
 import { lockProducts } from './stock-locks';
 import { criticalStockNotice } from './stock-notices';
+import { enqueueStockEvents } from '../api-access/webhook-events';
 import type { Lang } from '../i18n/dictionary';
 
 export interface MovementInput {
@@ -39,11 +40,13 @@ export interface MovementInput {
   /** Kullanıcının girdiği miktar ve birim. Verilmezse stok birimiyle hareketin mutlak miktarı yazılır. */
   enteredQuantity?: Dec;
   enteredUnitId?: string;
-  /** Stok birimi başına kuruş. */
+  /** Belgenin fiyatı, stok birimi başına kuruş. Verilmezse kartın son fiyatı yazılır; o fiyat ortalama maliyete girmez. */
   unitCost?: Dec | null;
   businessDate: Date;
   sourceType: string;
   sourceId?: string | null;
+  /** Geri çevrilen malın düşümünde ve geri konmasında: malı sokan giriş hareketi. */
+  originId?: string | null;
   reasonCode?: string | null;
   note?: string | null;
   /** Parti takipli üründe girişin partisi. */
@@ -52,6 +55,8 @@ export interface MovementInput {
   lotId?: string | null;
   /** Transfer girişinde kaynak depodaki ürün kartı (parti eşlemesi için). */
   lotSourceProductId?: string | null;
+  /** Transferde bu satırın kaynak partileri; verilmezse belgenin bütün partileri. */
+  lotShares?: LotShare[] | null;
 }
 
 export interface PostedMovement {
@@ -164,9 +169,11 @@ export class StockLedger {
           enteredQuantity: input.enteredQuantity ?? delta.abs(),
           enteredUnitId: input.enteredUnitId ?? product.unitId,
           unitCost: input.unitCost === undefined ? product.lastCost : input.unitCost,
+          costGiven: input.unitCost !== undefined && input.unitCost !== null,
           businessDate: input.businessDate,
           sourceType: input.sourceType,
           sourceId: input.sourceId ?? null,
+          originId: input.originId ?? null,
           reasonCode: input.reasonCode ?? null,
           note: input.note?.trim() || null,
           createdById: actor.userId ?? null,
@@ -187,6 +194,7 @@ export class StockLedger {
           lot: input.lot,
           lotId: input.lotId,
           lotSourceProductId: input.lotSourceProductId,
+          lotShares: input.lotShares,
         });
       }
       posted.push({ id: row.id, warehouseId: warehouse.id, productId: product.id, quantity: delta, balanceAfter: updated.quantity });
@@ -214,6 +222,7 @@ export class StockLedger {
       }
     }
     await this.notifyCritical(tx, actor.accountId, crossings);
+    await enqueueStockEvents(tx, actor.accountId, posted.flatMap((m) => (m ? [m.id] : [])));
     return { movements: posted, crossings };
   }
 

@@ -14,7 +14,8 @@ import { ticketPromoLines, ticketPromotions } from '../promo-ops';
 import { applyPromotions } from '../promotions';
 import { resolveSelection, SelectionError } from '../selection';
 import { livePayments, opsPolicy } from '../ticket-ops';
-import { categoryClosedText, hiddenByCategory, hiddenCategoryIds, loadVisibilityCategories, type MenuChannel } from './visibility';
+import { categoryClosedText, hiddenByCategory, hiddenCategoryIds, itemHidden, loadVisibilityCategories, type MenuChannel } from './visibility';
+import { priceSourceOf, type PriceSource } from './price-source';
 import { autoServiceCharge } from '../tickets.service';
 
 export const unavailable = () => new BadRequestException('Ürün satışta değil veya tükendi.');
@@ -40,11 +41,11 @@ export function guestActor(term: TerminalCtx, kiosk: boolean): StaffCtx {
   };
 }
 
-export async function validateCart(tx: Tx, ctx: TerminalCtx, qr: MenuDto, lines: CartLineDto[], channel: MenuChannel = 'QR') {
+export async function validateCart(tx: Tx, ctx: TerminalCtx, qr: MenuDto, lines: CartLineDto[], channel: MenuChannel = 'QR', priceSource: PriceSource = priceSourceOf({ qr }, 'QR')) {
   const { accountId, businessId, branchId } = ctx;
   const ids = [...new Set(lines.map(l => l.menuItemId))];
   const rows = await tx.posMenuItem.findMany({ where: { accountId, businessId, id: { in: ids }, active: true, archivedAt: null, openPrice: false }, select: { menuCategoryId: true } });
-  if (rows.length !== ids.length || qr.products.some(p => p.hidden && ids.includes(p.itemId))) throw unavailable();
+  if (rows.length !== ids.length || qr.products.some(p => itemHidden(p, channel) && ids.includes(p.itemId))) throw unavailable();
   // M22: kanalda kapalı kategorinin (ya da üst kategorisinin) ürünü sipariş edilemez.
   if (rows.some(r => r.menuCategoryId)) {
     const cats = await loadVisibilityCategories(tx, businessId);
@@ -58,7 +59,7 @@ export async function validateCart(tx: Tx, ctx: TerminalCtx, qr: MenuDto, lines:
     }
   }
   const defs = await loadMenuDefs(tx, businessId, branchId, ids);
-  await applyChannel(tx, branchId, 'QR_ORDER', defs);
+  await applyChannel(tx, branchId, priceSource, defs);
   const at = new Date();
   const used = new Map<string, number>();
   return lines.map((line, i) => {
@@ -86,22 +87,27 @@ export async function validateCart(tx: Tx, ctx: TerminalCtx, qr: MenuDto, lines:
   });
 }
 
-/** Eşik yalnız yeni sepetin sunucudaki net tutarına uygulanır. */
-export function checkMinimum(total: number, minimum: number) {
-  if (total < minimum) throw new BadRequestException('Sepet şubenin alt sınırının altında. Sepete ürün ekleyin.');
+/**
+ * Eşik yalnız yeni sepetin sunucudaki net tutarına uygulanır. Ret sepetin hesabını ve
+ * eksik kalan tutarı taşır; misafire fiyat gösterilmiyorsa (`show`) yalnız cümle gider.
+ */
+export function checkMinimum(price: { total: number }, minimum: number, show: boolean | undefined) {
+  if (price.total >= minimum) return;
+  throw new BadRequestException({ statusCode: 400, code: 'QR_MINIMUM', message: 'Sepet şubenin alt sınırının altında. Sepete ürün ekleyin.',
+    ...(show ? { ...price, minimum, missing: minimum - price.total } : {}) });
 }
 
 /** Ekrana yalnız yeni kalemlerin payı çıkar. Masadaki diğer kişilerin hesabını göstermeyiz. */
-export async function quote(tx: Tx, ctx: TerminalCtx, cart: Awaited<ReturnType<typeof validateCart>>, ticket?: PosTicket) {
+export async function quote(tx: Tx, ctx: TerminalCtx, cart: Awaited<ReturnType<typeof validateCart>>, ticket?: PosTicket, customerRef: string | null | undefined = ticket?.customerRef) {
   const { accountId, branchId, businessId, timezone } = ctx;
   const selectedIds = ticket?.selectedPromoIds ?? [];
-  const { promos, usage } = await ticketPromotions(tx, businessId, selectedIds);
+  const { promos, usage, customerUsage, customerTypeId, lostCoupons } = await ticketPromotions(tx, ctx, selectedIds, { customerRef, ticketId: ticket?.id });
   const existing = ticket ? (await ticketPromoLines(tx, ticket.id)).promoLines : [];
   const frozen = ticket && livePayments({ payments: await tx.posTicketPayment.findMany({
     where: { accountId, ticketId: ticket.id }, select: { status: true },
   }) }).length > 0;
   const promo = applyPromotions(frozen ? [] : promos, [...existing, ...cart], {
-    now: new Date(), timezone, orderType: ticket?.orderType ?? 'TAKEAWAY', branchId, hasCustomer: !!ticket?.customerRef, selectedIds, usage,
+    now: new Date(), timezone, orderType: ticket?.orderType ?? 'TAKEAWAY', branchId, hasCustomer: !!customerRef, customerTypeId, selectedIds, usage, customerUsage, lostCoupons,
   });
   const rows = ticket ? await tx.posTicketLine.findMany({ where: { accountId, ticketId: ticket.id, removedAt: null } }) : [];
   const pricing = priceTicket([

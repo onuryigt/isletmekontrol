@@ -24,7 +24,8 @@ interface Pending {
 
 const APPROVAL_ERRORS = new Set(['POS_APPROVER_PIN_INVALID', 'POS_PIN_LOCKED', 'POS_APPROVER_INVALID', 'POS_APPROVER_SELF', 'POS_APPROVAL_REQUIRED']);
 
-export function useApproval(api: PosApi, online = true) {
+/** `api` verilmezse (panel) uzaktan onay sunulmaz, onaycılar yalnız sunucu yanıtından gelir. */
+export function useApproval(api: PosApi | null, online = true) {
   const [pending, setPending] = useState<Pending | null>(null);
   const ref = useRef(pending);
   ref.current = pending;
@@ -45,7 +46,7 @@ export function useApproval(api: PosApi, online = true) {
       new Promise<T | null>((resolve, reject) => {
         if (target?.valid && !target.valid()) return resolve(null);
         const clientOpId = newOpId();
-        const remote = target ? async () => {
+        const remote = target && api ? async () => {
           if (target.valid && !target.valid()) return;
           await api.requestApproval(target.ticket.id, { ...target.cmd, version: target.ticket.version, clientOpId });
           setPending(null);
@@ -69,7 +70,7 @@ export function useApproval(api: PosApi, online = true) {
       offline={!online || navigator.onLine === false}
       remote={pending.remote}
       summary={pending.summary}
-      loadApprovers={() => api.approvers(pending.req.action as ApprovalAction)}
+      loadApprovers={api ? () => api.approvers(pending.req.action as ApprovalAction) : undefined}
       onClose={() => {
         const p = ref.current;
         setPending(null);

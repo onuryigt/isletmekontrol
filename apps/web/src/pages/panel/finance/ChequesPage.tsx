@@ -31,7 +31,7 @@ import { useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
-import { StatTile, StatusBadge } from '../../../components/ui';
+import { filterRowSx, StatTile, StatusBadge } from '../../../components/ui';
 import { type FinanceDocument, financeQs, kurusOf } from '../../../lib/finance';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { invoicePath, partyPath } from '../../../lib/ledger';
@@ -463,7 +463,7 @@ export function ChequesPage() {
         <Tab value="RECEIVED" label={translate('Alınan')} />
         <Tab value="ISSUED" label={translate('Verilen')} />
       </Tabs>
-      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label={translate('Süzgeçler')}>
+      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2, ...filterRowSx }} role="group" aria-label={translate('Süzgeçler')}>
         <BusinessSelect businesses={scope.businesses} value={businessId} onChange={scope.setBusinessId} />
         <TextField select size="small" label={translate('Durum')} value={status} onChange={(e) => setStatus(e.target.value as ChequeStatus | '')} sx={{ minWidth: 160 }}>
           <MenuItem value="">{translate('Bütün durumlar')}</MenuItem>
@@ -484,19 +484,19 @@ export function ChequesPage() {
 
       {t && (
         <Grid container spacing={1.5} sx={{ mb: 2 }} data-tour="h-cek-ozet">
-          <Grid size={{ xs: 6, md: 'grow' }}>
+          <Grid size={{ xs: 6, md: 4, lg: 'grow' }}>
             <StatTile label={translate('Portföyde')} value={fmtMoney(t.receivedPortfolio)} note={translate('{n} adet', { n: t.receivedPortfolioCount })} />
           </Grid>
-          <Grid size={{ xs: 6, md: 'grow' }}>
+          <Grid size={{ xs: 6, md: 4, lg: 'grow' }}>
             <StatTile label={translate('Ciro edilen')} value={fmtMoney(t.endorsed)} />
           </Grid>
-          <Grid size={{ xs: 6, md: 'grow' }}>
+          <Grid size={{ xs: 6, md: 4, lg: 'grow' }}>
             <StatTile label={translate('Ödenecek')} value={fmtMoney(t.issuedOutstanding)} note={translate('{n} adet', { n: t.issuedOutstandingCount })} />
           </Grid>
-          <Grid size={{ xs: 6, md: 'grow' }}>
+          <Grid size={{ xs: 6, md: 4, lg: 'grow' }}>
             <StatTile label={translate('Vadesi geçen')} value={String(t.overdueCount)} trend={t.overdueCount ? 'bad' : 'neutral'} note={t.overdueCount ? translate('adet, işlem bekliyor') : translate('adet')} />
           </Grid>
-          <Grid size={{ xs: 12, md: 'grow' }}>
+          <Grid size={{ xs: 12, md: 8, lg: 'grow' }}>
             <StatTile label={translate('Bu hafta vadeli')} value={fmtMoney(t.dueThisWeek)} />
           </Grid>
         </Grid>

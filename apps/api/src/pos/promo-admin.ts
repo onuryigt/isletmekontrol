@@ -7,23 +7,29 @@
  *
  * Kullanım ve ciro, ödenmiş (iptal/birleştirme değil) POS adisyonlarının
  * promosyon notlarından okunur: not, adisyon ödenmeden önceki son
- * değerlendirmedir (ödeme anında donar). Ayrı kullanım tablosu gerekmedi.
+ * değerlendirmedir (ödeme anında donar). Kullanım hakkı: promo-rights.ts.
  */
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, type PosPromotion } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { changed } from '../audit/changes';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../stock/stock-common';
 import { PosEventsService } from './events.service';
 import { lineTotal } from './money';
 import { HHMM, PatchPromotionDto, PromotionDto, PromotionOrderDto, SimulatePromotionDto } from './ops.dto';
+import { lockTypes } from './delivery/customer-types';
 import type { StaffCtx } from './pos-auth.service';
 import { priceTicket } from './pricing';
-import { CouponReason, manualChoices, promoDefOf, usageCounts } from './promo-ops';
+import { CouponReason, manualChoices, promoDefOf } from './promo-ops';
+import { usageCounts } from './promo-rights';
 import { applyPromotions, formatPromoWindow, localDateRange, PROMO_STATUS_LABEL, promoStatus, type PromoLine, type PromotionDef } from './promotions';
+import { promoNotesView, promoNoteText } from './promo-note-language';
+import { prepareLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
+import { escapeLike } from '../db/tr-search';
 
 const PERM = 'POS_MANAGE';
 const bad = (code: string, message: string, extra: object = {}) => new BadRequestException({ statusCode: 400, code, message, ...extra });
@@ -50,9 +56,14 @@ export function promoData(dto: PromotionDto, timezone: string) {
   // ---- POS-4b ----
   const applyMode = dto.applyMode ?? 'AUTO';
   const code = dto.couponCode?.trim() || null;
-  if (applyMode === 'COUPON' && !code) throw invalid(tmsg('Kupon kodunu girin.'));
+  const couponKind = applyMode === 'COUPON' ? (dto.couponKind ?? 'SHARED') : 'SHARED';
+  if (couponKind === 'SINGLE' && code) throw invalid(tmsg('Tek kullanımlık kuponda ortak kod girilmez; kodlar kaydettikten sonra üretilir.'));
+  if (applyMode === 'COUPON' && couponKind === 'SHARED' && !code) throw invalid(tmsg('Kupon kodunu girin.'));
   if (applyMode !== 'COUPON' && code) throw invalid(tmsg('Kupon kodu yalnız kuponlu promosyonda girilir.'));
   if (code && !COUPON.test(code)) throw invalid(tmsg('Kupon kodu 3–32 karakter olmalı (harf, rakam, - ve _).'));
+  if (dto.effectType === 'FREE_ITEM' && applyMode !== 'COUPON') throw invalid(tmsg('Ücretsiz ürün yalnız kupon koduyla verilir.'));
+  if (dto.effectType === 'FREE_ITEM' && !dto.itemIds?.length && !dto.categoryIds?.length) throw invalid(tmsg('Ücretsiz verilecek ürünü seçin.'));
+  if (dto.customerLimitDays ? !dto.customerLimit : (dto.customerLimit ?? 1) > 1) throw invalid(tmsg('Müşteri başına sınır için kaç günde kaç kez kullanılacağını girin.'));
   const conditions = dto.conditions ?? [];
   if (dto.effectType === 'CONDITIONS' && !conditions.length) throw invalid(tmsg('Kampanyaya en az bir koşul ekleyin.'));
   if (dto.effectType !== 'CONDITIONS' && conditions.length) throw invalid(tmsg('Koşullar yalnız "kampanya koşulları" etkisinde girilir.'));
@@ -80,6 +91,7 @@ export function promoData(dto: PromotionDto, timezone: string) {
     orderTypes: dto.orderTypes ?? [],
     branchIds: dto.branchIds ?? [],
     requireCustomer: dto.requireCustomer ?? false,
+    customerTypeIds: [...new Set(dto.customerTypeIds ?? [])],
     startsAt: range.startsAt,
     endsAt: range.endsAt,
     // Haftalık program doluysa gün ve günlük saat yerine geçer (boşaltılır).
@@ -87,13 +99,16 @@ export function promoData(dto: PromotionDto, timezone: string) {
     dailyStart: schedule.length ? null : (dto.dailyStart ?? null),
     dailyEnd: schedule.length ? null : (dto.dailyEnd ?? null),
     effectType: dto.effectType,
-    effectValue: dto.effectType === 'BUY_X_PAY_Y' || dto.effectType === 'CONDITIONS' ? 0 : value,
+    effectValue: dto.effectType === 'BUY_X_PAY_Y' || dto.effectType === 'CONDITIONS' || dto.effectType === 'FREE_ITEM' ? 0 : value,
     buyQty: dto.effectType === 'BUY_X_PAY_Y' ? dto.buyQty! : null,
     payQty: dto.effectType === 'BUY_X_PAY_Y' ? dto.payQty! : null,
     scope: dto.scope ?? 'LINE',
     applyMode,
-    couponCode: applyMode === 'COUPON' ? code!.toUpperCase() : null,
+    couponCode: applyMode === 'COUPON' ? code?.toUpperCase() ?? null : null,
+    couponKind,
     usageLimit: dto.usageLimit ?? null,
+    customerLimit: dto.customerLimit ?? null,
+    customerLimitDays: dto.customerLimitDays ?? null,
     conditions: conditions.length
       ? (conditions.map((c) => ({
           title: c.title,
@@ -113,6 +128,9 @@ export async function checkPromoScope(tx: Tx, businessId: string, dto: Promotion
   const items = [...new Set([...(dto.itemIds ?? []), ...(dto.triggerItemIds ?? []), ...sides.flatMap((side) => side.itemIds ?? [])])];
   const categories = [...new Set([...(dto.categoryIds ?? []), ...(dto.triggerCategoryIds ?? []), ...sides.flatMap((side) => side.categoryIds ?? [])])];
   const branches = [...new Set(dto.branchIds ?? [])];
+  const types = [...new Set(dto.customerTypeIds ?? [])];
+  if (types.length) await lockTypes(tx, businessId);
+  if (types.length && await tx.posCustomerType.count({ where: { businessId, archivedAt: null, id: { in: types } } }) !== types.length) throw invalid(tmsg('Kampanyadaki müşteri türü bu işletmede bulunamadı.'));
   if (items.length && await tx.posMenuItem.count({ where: { businessId, id: { in: items } } }) !== items.length) throw invalid(tmsg('Kampanyadaki ürün bu işletmede bulunamadı.'));
   if (categories.length && await tx.posMenuCategory.count({ where: { businessId, id: { in: categories } } }) !== categories.length) throw invalid(tmsg('Kampanyadaki kategori bu işletmede bulunamadı.'));
   if (branches.length && await tx.branch.count({ where: { businessId, id: { in: branches } } }) !== branches.length) throw invalid(tmsg('Kampanyadaki şube bu işletmede bulunamadı.'));
@@ -121,7 +139,7 @@ export async function checkPromoScope(tx: Tx, businessId: string, dto: Promotion
 /** Kupon kodu işletmede (arşivde olmayanlar arasında) büyük/küçük harf duyarsız tekil. */
 export async function assertCouponFree(tx: Tx, businessId: string, code: string | null, exceptId: string | null) {
   if (!code) return;
-  const clash = await tx.posPromotion.findFirst({ where: { businessId, archivedAt: null, couponCode: { equals: code, mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { name: true } });
+  const clash = await tx.posPromotion.findFirst({ where: { businessId, archivedAt: null, couponCode: { equals: escapeLike(code), mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { name: true } });
   if (clash) throw bad('POS_COUPON_TAKEN', tmsg('Bu kupon kodu "{name}" promosyonunda kullanılıyor.', { name: clash.name }));
 }
 
@@ -189,10 +207,12 @@ export async function promotionRows(tx: Tx, businessId: string, timezone: string
   });
   const now = new Date();
   const stats = await usageStats(tx, businessId, now);
+  const held = await usageCounts(tx, businessId, rows.map((r) => r.id));
   return rows.map(({ accountId: _a, businessId: _b, ...p }) => {
     const st = promoStatus(p, now, timezone);
     const s = stats.get(p.id) ?? { last30: { ...EMPTY }, allTime: { ...EMPTY } };
     const { archivedAt, ...rest } = p;
+    const used = held.get(p.id) ?? 0;
     return {
       ...rest,
       kind: promotionKind(p),
@@ -204,7 +224,8 @@ export async function promotionRows(tx: Tx, businessId: string, timezone: string
       startsInMinutes: st.startsInMinutes,
       display: formatPromoWindow(p, timezone),
       stats: s,
-      usage: { used: s.allTime.tickets, limit: p.usageLimit, left: p.usageLimit === null ? null : Math.max(0, p.usageLimit - s.allTime.tickets) },
+      /** Kullanılan ve kalan hak, kasanın denetlediği sayımdan. */
+      usage: { used, limit: p.usageLimit, left: p.usageLimit === null ? null : Math.max(0, p.usageLimit - used) },
       endSummary: st.status === 'ENDED' ? { tickets: s.allTime.tickets, items: s.allTime.items, discount: s.allTime.discount, revenue: s.allTime.revenue } : null,
     };
   });
@@ -300,7 +321,7 @@ export class PosPromoService {
       if (dto.active !== undefined) data.active = dto.active;
       if (dto.archived !== undefined) data.archivedAt = dto.archived ? (p.archivedAt ?? new Date()) : null;
       await tx.posPromotion.update({ where: { id }, data }).catch(couponClash);
-      if (dto.active !== undefined && dto.active !== p.active) await audit(tx, access, { action: 'pos.promotion_toggled', entityType: 'PosPromotion', entityId: id, meta: { name: p.name, active: dto.active } });
+      if (dto.active !== undefined && dto.active !== p.active) await audit(tx, access, { action: 'pos.promotion_toggled', entityType: 'PosPromotion', entityId: id, meta: { name: p.name, active: dto.active, ...changed({ active: p.active }, { active: dto.active }) } });
       if (dto.archived !== undefined && dto.archived !== !!p.archivedAt) {
         await audit(tx, access, { action: dto.archived ? 'pos.promotion_archived' : 'pos.promotion_restored', entityType: 'PosPromotion', entityId: id, meta: { name: p.name } });
       }
@@ -382,13 +403,14 @@ export class PosPromoService {
         if (draft.applyMode !== 'AUTO') selected.add('draft');
         if (editedId && draft.usageLimit != null) limited.push(editedId);
       }
+      await prepareLanguage(tx);
       const usage = await usageCounts(tx, b.id, limited);
       if (editedId) usage.set('draft', usage.get(editedId) ?? 0);
       const coupons: ({ code: string; valid: true; promotionId: string; name: string } | { code: string; valid: false; reason: CouponReason; message: string })[] = [];
       for (const code of new Set(dto.couponCodes ?? [])) {
         const key = code.trim().toUpperCase();
         const p = draft?.couponCode === key ? { ...draft, id: 'draft' } : byCode.get(key);
-        const fail = (reason: CouponReason, message: string) => coupons.push({ code, valid: false, reason, message });
+        const fail = (reason: CouponReason, message: string) => coupons.push({ code, valid: false, reason, message: promoNoteText(message) });
         if (!p) fail('NOT_FOUND', 'Kupon kodu bulunamadı.');
         else if (!p.active) fail('INACTIVE', 'Kupon şu an kapalı.');
         else if (p.endsAt && at > p.endsAt) fail('EXPIRED', 'Kuponun süresi bitti.');
@@ -404,7 +426,7 @@ export class PosPromoService {
       const branchId = dto.branchId ?? '';
       const evalDefs = defs.map((d) => ({ ...d, createdAt: null, ...(!dto.branchId && { branchIds: [] }) }));
       const promoLines: PromoLine[] = lines.map((l) => ({ id: l.key, menuItemId: l.item.id, categoryId: l.categoryId, quantity: l.quantity, unitGross: l.unitPrice, gross: l.gross, at: l.at, excluded: l.excluded }));
-      const res = applyPromotions(evalDefs, promoLines, { now: at, timezone, orderType: dto.orderType ?? 'DINE_IN', branchId, hasCustomer: !!dto.hasCustomer, selectedIds: [...selected], usage, explainAll: true });
+      const res = applyPromotions(evalDefs, promoLines, { now: at, timezone, orderType: dto.orderType ?? 'DINE_IN', branchId, hasCustomer: !!dto.hasCustomer || !!dto.customerTypeId, customerTypeId: dto.customerTypeId, selectedIds: [...selected], usage, explainAll: true });
       const pricing = priceTicket(
         lines.map((l) => ({ id: l.key, parentLineId: null, unitPrice: l.unitPrice, quantity: l.quantity, taxRateBp: l.item.taxRateBp, promoAmount: res.lines.get(l.key)?.amount ?? 0 })),
         { promoAmount: res.ticket.amount },
@@ -418,7 +440,7 @@ export class PosPromoService {
           return { index, itemId: l.item.id, name: l.item.name, quantity: l.quantity, unitPrice: l.unitPrice, gross: p.gross, promo: p.promo, net: p.net, promotionName: res.lines.get(l.key)?.name ?? null, excluded: l.excluded };
         }),
         totals: { subtotal: pricing.subtotal, promoTotal: pricing.promoTotal, ticketPromo: pricing.ticketPromo, total: pricing.total, taxTotal: pricing.taxTotal },
-        promotions: res.notes.map((n) => (n.promotionId === 'draft' ? { ...n, promotionId: null, draft: true } : { ...n, draft: false })),
+        promotions: promoNotesView(res.notes).map((n) => (n.promotionId === 'draft' ? { ...n, promotionId: null, draft: true } : { ...n, draft: false })),
         coupons,
       };
     });

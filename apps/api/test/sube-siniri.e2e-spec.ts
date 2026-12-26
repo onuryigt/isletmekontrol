@@ -8,7 +8,7 @@ import request from 'supertest';
 import { Client } from 'pg';
 
 import { ReportDeliveryScheduler } from '../src/report-delivery/report-delivery.scheduler';
-import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
+import { as, createTestApp, pauseOtherReportSubscriptions, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
 
 const DAY = 86_400_000;
 const istDay = (back: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date(Date.now() - back * DAY));
@@ -21,7 +21,7 @@ interface Person {
 
 describe('okuma uçlarında şube sınırı', () => {
   let app: INestApplication;
-  const sent: { to: string }[] = [];
+  const sent: { to: string; subject: string }[] = [];
   let A: SignedUp;
   let B: SignedUp;
   let kadikoyId: string;
@@ -58,7 +58,7 @@ describe('okuma uçlarında şube sınırı', () => {
   }
 
   beforeAll(async () => {
-    app = await createTestApp({ mail: { send: async (m: { to: string }) => void sent.push(m) } });
+    app = await createTestApp({ mail: { send: async (m: { to: string; subject: string }) => void sent.push(m) } });
     A = await signup(app, 'Sınır Kafe');
     B = await signup(app, 'Başka Kafe');
     const branch = async (businessId: string, name: string) => (await api(A).post('/branches').send({ businessId, name }).expect(201)).body.id as string;
@@ -272,9 +272,12 @@ describe('okuma uçlarında şube sınırı', () => {
 
     it('zamanlı gönderim kayıtlı bütün alıcılara gider', async () => {
       const sub = (await api(mgr).get('/report-subscriptions').expect(200)).body.find((s: { id: string }) => s.id === subId);
+      await pauseOtherReportSubscriptions(A.accountId);
       sent.length = 0;
       await app.get(ReportDeliveryScheduler).tick(new Date(new Date(sub.nextRunAt).getTime() + 60_000));
-      expect(sent.map((m) => m.to.toLowerCase()).sort()).toEqual([mgr.email, two.email, A.email].map((e) => e.toLowerCase()).sort());
+      // Zamanlayıcı bütün hesapları gezer; ortak veritabanında başka test dosyasının abonelikleri de olabilir.
+      const mine = sent.filter((m) => m.subject.startsWith(`${sub.name} · `));
+      expect(mine.map((m) => m.to.toLowerCase()).sort()).toEqual([mgr.email, two.email, A.email].map((e) => e.toLowerCase()).sort());
     });
   });
 });

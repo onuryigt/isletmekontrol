@@ -33,7 +33,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PushPriceChangesDto, PushSaleDto, PushSalesDto, PushZReportsDto } from './dto';
 import { addDays } from '../common/clock';
-import { upsertDayClose } from '../pos-hub/pos-hub.service';
+import { lastCloseDay, upsertDayClose } from '../pos-hub/pos-hub.service';
 import { AgentHeartbeatDto, AgentRowsDto } from '../pos-hub/agent.dto';
 import { auditExternalWrite, countOf, describeError, recordSourceEvent, validateBody, wantsDryRun } from '../pos-hub/source-events';
 import { mappingProblems, mapRows, parseMapping, tableProblem } from './mapping';
@@ -443,10 +443,11 @@ export class SalesIngestService {
       const dto = await validateBody(PushZReportsDto, body);
       return this.db.run({ accountId: key.account_id }, async (tx) => {
         const branch = await this.assertWritable(tx, key, ['SALES', 'POS_HUB'], 'rapor', dryRun ? undefined : 'Z_REPORTS');
-        const today = new Date().toISOString().slice(0, 10);
+        const site = await tx.branch.findUniqueOrThrow({ where: { id: key.branch_id }, select: { timezone: true, business: { select: { timezone: true } } } });
+        const last = lastCloseDay(site.timezone ?? site.business.timezone);
         for (const z of dto.zReports) {
           const d = new Date(`${z.businessDate}T00:00:00.000Z`);
-          if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== z.businessDate || z.businessDate > addDays(today, 1)) {
+          if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== z.businessDate || z.businessDate > last) {
             throw new BadRequestException({ statusCode: 400, code: 'BAD_DATE', message: tmsg('Geçersiz gün: {gun}', { gun: z.businessDate }) });
           }
         }

@@ -268,6 +268,7 @@ describe('POS hesap sınırı: başka hesabın kimlikleriyle istekler', () => {
       ['POST tickets/:id/commands (A adisyonu)', () => c({ type: 'ADD_ITEM', menuItemId: b.item, quantity: 1 }, a.ticket.id, a.ticket.version)],
       ['POST tickets/:id/commands PAY (A adisyonu)', () => c({ type: 'PAY', paymentMethodId: a.cash, tendered: 2_000 }, a.ticket.id, a.ticket.version)],
       ['POST tickets/:id/lock (A)', () => tB.post(`/pos/tickets/${a.ticket.id}/lock`).send({ takeover: true })],
+      ['POST tickets/:id/refund-preview (A)', () => tB.post(`/pos/tickets/${a.ticket.id}/refund-preview`).send({})],
       ['POST tickets/:id/unlock (A)', () => tB.post(`/pos/tickets/${a.ticket.id}/unlock`).send({})],
       ['POST tables/:id/clean (A)', () => tB.post(`/pos/tables/${a.tables[1]}/clean`).send({})],
       ['PUT stock-outs A ürünü', () => tB.put('/pos/stock-outs').send({ menuItemId: a.cay, out: true })],

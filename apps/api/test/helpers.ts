@@ -11,13 +11,18 @@ export function testEnv(): { ownerUrl: string; appUrl: string } {
 
 /**
  * Test uygulaması. `mail` verilirse e-postalar gerçek gönderici yerine bu
- * nesneye gider (ör. `MemoryMailSender`).
+ * nesneye gider (ör. `MemoryMailSender`). `connections` veritabanı bağlantı
+ * sayısıdır; verilmezse 12.
  */
 export async function createTestApp(
-  opts: { mail?: unknown; payments?: unknown; invoices?: unknown; rateLimiter?: unknown; notificationChannels?: unknown[]; sms?: unknown } = {},
+  opts: { mail?: unknown; payments?: unknown; invoices?: unknown; rateLimiter?: unknown; notificationChannels?: unknown[]; sms?: unknown; connections?: number } = {},
 ): Promise<INestApplication> {
   const { appUrl } = testEnv();
-  process.env.APP_DATABASE_URL = appUrl;
+  // Bağlantı sayısı yazılmazsa makinenin çekirdeğine göre değişir; küçük makinede kilitte bekleyen
+  // istekler bağlantı bulamaz ve yarış testleri yanlış kırmızı verir.
+  const pooled = new URL(appUrl);
+  pooled.searchParams.set('connection_limit', String(opts.connections ?? 12));
+  process.env.APP_DATABASE_URL = pooled.toString();
   process.env.JWT_SECRET = 'test-secret-test-secret-test-secret-1234';
   // Özlük dosyasındaki hassas alanların şifreleme anahtarı (39. aşama): testlere özel.
   process.env.PERSONNEL_DATA_KEY ??= 'test-personnel-data-key-0123456789abcdef';
@@ -49,6 +54,13 @@ export async function createTestApp(
   const app = configureApp(moduleRef.createNestApplication());
   await app.init();
   return app;
+}
+
+/** Bildirim gibi arka plan işleri bitene kadar bekler; sabit süre beklemek yavaş makinede yetmez. */
+export async function backgroundDone(app: INestApplication) {
+  const { PrismaService } = await import('../src/db/prisma.service');
+  const left = await app.get(PrismaService).settleBackground();
+  if (left) throw new Error(`Arka planda bitmeyen iş: ${left}`);
 }
 
 let counter = 0;
@@ -102,6 +114,21 @@ export async function setBusinessModel(accountId: string, model: 'SINGLE' | 'MUL
 }
 
 /**
+ * Rapor zamanlayıcısı veritabanındaki bütün hesapları gezer; db testleri aynı
+ * veritabanını paylaşır. Zamanlayıcıyı elle çalıştıran test, önceki dosyalardan
+ * kalan abonelikleri kapatır ki yalnız kendi hesabının postasını görsün.
+ */
+export async function pauseOtherReportSubscriptions(accountId: string) {
+  const db = new Client({ connectionString: testEnv().ownerUrl });
+  await db.connect();
+  try {
+    await db.query('UPDATE report_subscriptions SET active = false WHERE account_id <> $1 AND active', [accountId]);
+  } finally {
+    await db.end();
+  }
+}
+
+/**
  * Kayıt olur. Testlerin çoğu davet, abonelik gibi doğrulanmış e-posta
  * isteyen işler yaptığı için e-posta doğrulanmış sayılır; doğrulama
  * akışını deneyen testler `{ verified: false }` verir.
@@ -141,6 +168,45 @@ export async function signup(
   };
 }
 
+/**
+ * E-postasız kasa personeli: e-postası, telefonu ve parolası olmayan, yalnız bu
+ * hesaba ait kişi. Okuyan uçların boş e-postayla çalıştığını denemek için
+ * doğrudan veritabanına yazılır.
+ */
+export async function addTillPerson(
+  account: { accountId: string; branchId: string },
+  fullName: string,
+  opts: { roleName?: string; branchId?: string } = {},
+): Promise<{ membershipId: string; userId: string }> {
+  const db = new Client({ connectionString: testEnv().ownerUrl });
+  await db.connect();
+  try {
+    await db.query('BEGIN');
+    const userId = (
+      await db.query(
+        `INSERT INTO users (id, email, full_name, password_hash, till_account_id, updated_at)
+         VALUES (gen_random_uuid(), NULL, $1, '!', $2, now()) RETURNING id`,
+        [fullName, account.accountId],
+      )
+    ).rows[0].id as string;
+    const membershipId = (
+      await db.query(
+        `INSERT INTO memberships (id, account_id, user_id, role_id, updated_at)
+         SELECT gen_random_uuid(), $1, $2, id, now() FROM roles WHERE account_id = $1 AND name = $3 RETURNING id`,
+        [account.accountId, userId, opts.roleName ?? 'Personel'],
+      )
+    ).rows[0].id as string;
+    await db.query(
+      `INSERT INTO membership_units (id, account_id, membership_id, branch_id) VALUES (gen_random_uuid(), $1, $2, $3)`,
+      [account.accountId, membershipId, opts.branchId ?? account.branchId],
+    );
+    await db.query('COMMIT');
+    return { membershipId, userId };
+  } finally {
+    await db.end();
+  }
+}
+
 /** Bir hesap adına istek: jeton ve hesap başlığı hazır. */
 export function as(app: INestApplication, token: string, accountId?: string) {
   const server = app.getHttpServer();
@@ -159,10 +225,10 @@ export function as(app: INestApplication, token: string, accountId?: string) {
 }
 
 /**
- * Gizli tutar aranacak metin. Bütünü saat ya da kayıt kimliği olan değerler çıkarılır:
- * "19:44:29.174Z" içindeki 29.17 bir maliyet değildir. Geri kalan her alan aranır.
+ * Gizli tutar aranacak metin. Bütünü saat olan değerler ve kayıt kimlikleri çıkarılır:
+ * "19:44:29.174Z" içindeki 29.17 bir maliyet, "721990ec-…" içindeki 1990 bir doğum yılı değildir. Geri kalan her alan aranır.
  */
 export const secretScan = (body: unknown) =>
-  JSON.stringify(body)
+  (typeof body === 'string' ? body : JSON.stringify(body))
     .replace(/"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?(Z|[+-]\d\d:\d\d)"/g, '"<saat>"')
-    .replace(/"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}"/gi, '"<kimlik>"');
+    .replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi, '<kimlik>');

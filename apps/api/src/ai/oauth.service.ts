@@ -17,11 +17,12 @@ import { audit } from '../audit/audit';
 import { PrismaService } from '../db/prisma.service';
 import { loadAiSettings } from './ai.service';
 import { hashMcpToken, MAX_ACTIVE_CONNECTIONS, MAX_CONNECTION_DAYS, newMcpToken } from './connections.service';
+import { allowsAllCategories, CategoryChoice, CONNECTION_CATEGORIES, chosenCategories, readableCategories } from './connection-scope';
 import { cleanClientName, isChallenge, issueClientId, issueCode, MAX_REDIRECT_URIS, OAUTH_CODE_TTL_MS, oauthKey, pkceMatches, readClientId, readCode, redirectUriError, withParams } from './oauth';
+import { newWriteGrant, usableWriteTools, writeToolView } from './write-tools';
 import { tmsg } from '../i18n/msg';
 
 const DAY = 86_400_000;
-export const OAUTH_CATEGORIES = ['SALES', 'FINANCE', 'STAFF', 'OPERATIONS'] as const;
 
 /** RFC 6749 hatası. */
 export class OAuthError extends Error {
@@ -45,13 +46,14 @@ export interface AuthorizeParams {
   resource?: unknown;
 }
 
-export interface ApproveInput {
+export interface ApproveInput extends CategoryChoice {
   clientId: string;
   redirectUri: string;
   codeChallenge: string;
   state?: string;
-  categories?: string[];
+  name?: string;
   write?: boolean;
+  writeTools?: string[];
   days?: number;
 }
 
@@ -131,8 +133,13 @@ export class AiOAuthService {
       redirectHost: new URL(redirectUri).host,
       connectionsEnabled: settings.connectionsEnabled,
       maxDays: MAX_CONNECTION_DAYS,
-      categories: OAUTH_CATEGORIES,
+      categories: CONNECTION_CATEGORIES,
+      suggestedName: c.name.slice(0, 60),
+      /** Boş seçim onaylanamaz; hepsi için `allCategories: true` gönderilir. */
+      requiresCategoryChoice: true,
       canWrite: ['INVOICE_CREATE', 'FINANCE_MANAGE', 'SHIFT_MANAGE'].some((p) => access.has(p)),
+      /** Kişinin bu bağlantıya verebileceği yazma araçları. */
+      writeTools: usableWriteTools(access).map(writeToolView),
       denyUrl: withParams(redirectUri, { error: 'access_denied', error_description: 'Kullanıcı erişimi reddetti.', state }),
     };
   }
@@ -147,8 +154,8 @@ export class AiOAuthService {
     if (!isChallenge(input.codeChallenge)) throw new BadRequestException('code_challenge geçersiz.');
     const days = input.days ?? 30;
     if (!Number.isInteger(days) || days < 1 || days > MAX_CONNECTION_DAYS) throw new BadRequestException(tmsg('Süre 1 ile {gun} gün arasında olmalı.', { gun: MAX_CONNECTION_DAYS }));
-    const categories = [...new Set(input.categories ?? [])];
-    if (categories.some((x) => !(OAUTH_CATEGORIES as readonly string[]).includes(x))) throw new BadRequestException('Bilinmeyen veri grubu.');
+    const scope = chosenCategories(input, input.name !== undefined || input.writeTools !== undefined);
+    const grant = newWriteGrant(access, input);
     const now = this.now();
     const row = await this.db.run(access, async (tx) => {
       const settings = await loadAiSettings(tx, access.accountId);
@@ -164,12 +171,12 @@ export class AiOAuthService {
           accountId: access.accountId,
           membershipId: access.membershipId,
           userId: access.userId,
-          name: c.name.slice(0, 60),
+          name: input.name ?? c.name.slice(0, 60),
           prefix: 'oauth',
           tokenHash: placeholder,
-          categories,
+          ...scope,
           expiresAt: new Date(now.getTime() + days * DAY),
-          writeEnabled: !!input.write,
+          ...grant,
           clientKind: 'OAUTH',
           oauthClientName: c.name,
           oauthRedirectHost: new URL(input.redirectUri).host.slice(0, 255),
@@ -180,7 +187,7 @@ export class AiOAuthService {
         action: 'ai.oauth_authorized',
         entityType: 'AI_CONNECTION',
         entityId: r.id,
-        meta: { client: c.name, redirectHost: r.oauthRedirectHost, days, categories, write: !!input.write },
+        meta: { client: c.name, name: r.name, redirectHost: r.oauthRedirectHost, days, categories: scope.categories, allCategories: allowsAllCategories(scope), write: grant.writeEnabled, ...(grant.writeTools.length ? { writeTools: grant.writeTools } : {}) },
       });
       return r;
     });
@@ -215,10 +222,10 @@ export class AiOAuthService {
         data: { oauthPending: false, tokenHash: hashMcpToken(token), prefix: token.slice(0, 10) },
       });
       if (!count) return null;
-      return tx.aiConnection.findUnique({ where: { id: code.connectionId }, select: { expiresAt: true, categories: true, writeEnabled: true } });
+      return tx.aiConnection.findUnique({ where: { id: code.connectionId }, select: { expiresAt: true, categories: true, allCategories: true, writeEnabled: true } });
     });
     if (!conn) throw new OAuthError('invalid_grant', 'Kod daha önce kullanıldı ya da bağlantı iptal edildi.');
-    const scope = [...(conn.categories.length ? conn.categories : OAUTH_CATEGORIES).map((x) => `read:${x.toLowerCase()}`), ...(conn.writeEnabled ? ['write:draft'] : [])].join(' ');
+    const scope = [...(readableCategories(conn) ?? CONNECTION_CATEGORIES).map((x) => `read:${x.toLowerCase()}`), ...(conn.writeEnabled ? ['write:draft'] : [])].join(' ');
     return {
       access_token: token,
       token_type: 'Bearer',

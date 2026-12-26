@@ -4,7 +4,8 @@ import { IsIn, IsString, Length } from 'class-validator';
 import { audit } from '../audit/audit';
 import { BUSINESS_MODELS, setBusinessModel, type BusinessModel } from '../accounts/business-model';
 import { PrismaService } from '../db/prisma.service';
-import { Edit, changeRule, lockFranchise } from '../modules/franchise.controller';
+import { Edit } from '../modules/franchise.controller';
+import { changeRule, lockFranchise } from '../modules/franchise-rules';
 import { MODULES, isModuleKey } from '../modules/modules';
 import { CurrentPlatformAdmin, PlatformOnly, type PlatformActor } from './decorators';
 import { platformAudit } from './platform-audit';
@@ -36,7 +37,7 @@ export class FranchiseAdminController {
       const branches = await tx.branch.findMany({ where: { accountId, archivedAt: null, business: { archivedAt: null } },
         select: { id: true, name: true, business: { select: { name: true } } }, orderBy: [{ name:'asc' }, { id:'asc' }] });
       const rules = await tx.$queryRaw`SELECT branch_id AS "branchId", module, payer, approval_required AS "approvalRequired",
-        allowed, revision FROM franchise_module_rules WHERE account_id=${accountId}::uuid`;
+        allowed, mandatory, revision FROM franchise_module_rules WHERE account_id=${accountId}::uuid`;
       await platformAudit(tx,actor.userId,{action:'franchise.viewed',accountId});
       return { businessModel: account.businessModel, branches: branches.map(b=>({id:b.id,label:b.business.name+' / '+b.name})),
         modules: MODULES.map(({key,label})=>({key,label})), rules };
@@ -80,7 +81,7 @@ export class FranchiseAdminController {
       if (branchId && !await tx.branch.findFirst({ where:{ id: branchId, accountId, archivedAt:null, business:{archivedAt:null} }, select:{id:true} }))
         throw new NotFoundException('Şube bulunamadı.');
       await lockFranchise(tx, accountId, key);
-      const [previous] = await tx.$queryRaw<object[]>`SELECT payer, approval_required, allowed FROM franchise_module_rules
+      const [previous] = await tx.$queryRaw<object[]>`SELECT payer, approval_required, allowed, mandatory FROM franchise_module_rules
         WHERE account_id=${accountId}::uuid AND module=${key} AND branch_id IS NOT DISTINCT FROM ${branchId}::uuid`;
       await changeRule(tx, accountId, key, branchId, body.revision, body.rule, body.expectedDefaultRevision);
       await platformAudit(tx,actor.userId,{action:'franchise.updated',accountId,reason:body.reason,

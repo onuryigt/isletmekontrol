@@ -1,0 +1,18 @@
+.yol{list-style:none;counter-reset:y;margin-top:clamp(36px,4.4vw,72px);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:clamp(32px,6vw,112px)}
+.yol li{counter-increment:y;padding:24px 0 28px;border-top:1px solid var(--cizgi)}
+.yol h3{font-size:24px;font-weight:450;letter-spacing:-.02em}
+.yol h3::before{content:counter(y) ". "}
+.yol p{margin-top:8px;max-width:520px}
+.ekranlar{margin-top:clamp(28px,3vw,48px)}
+.ekranlar tbody th{width:20%;font-size:21px}
+.ekranlar td{width:40%;padding-right:clamp(24px,4vw,64px)}
+@media(max-width:899px){.yol{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:699px){
+  .ekranlar thead{display:none}
+  .ekranlar tr,.ekranlar td,.ekranlar tbody th{display:block;width:auto}
+  .ekranlar td,.ekranlar tbody th{border:0!important;padding:0 0 8px}
+  .ekranlar tr{border-top:1px solid var(--cizgi-tas);padding:20px 0 12px}
+  .ekranlar td:last-child{color:var(--ikinci)}
+}
+.satirli>li{padding:22px 0;border-top:1px solid var(--cizgi)}
+.satirli>li:last-child{border-bottom:1px solid var(--cizgi)}

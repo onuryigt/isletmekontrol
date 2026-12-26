@@ -23,9 +23,12 @@ import { CsvColumn } from '../../reports/csv';
 import { ExportFile, exportFile, XLSX_MIME } from '../../stock/stock-products.service';
 import { buildXlsx, XlsxCell } from '../../timesheet/xlsx';
 import { einvoiceSecretHint, openEInvoiceSecret, sealEInvoiceSecret } from './secret';
+import { convertDraft, convertLineAmounts, documentRate } from './document-currency';
+import { decodeText, draftFromText, refusedKind, TextInvoiceError } from './text-invoice';
 import { draftFromEInvoice, InvoiceDraft, InvoiceDraftLine, ParsedEInvoice, parseUblInvoice, UblError } from './ubl';
 import { t, type Lang } from '../../i18n/dictionary';
 import { tmsg } from '../../i18n/msg';
+import { trContains } from '../../db/tr-search';
 
 /** Gelen e-Faturaları görmek: fatura giren, onaylayan ya da gider yöneten. */
 export const EINVOICE_READERS = ['FINANCE_MANAGE', 'INVOICE_CREATE', 'INVOICE_APPROVE'] as const satisfies readonly PermissionKey[];
@@ -33,6 +36,29 @@ const CONVERTERS = ['INVOICE_CREATE'] as const satisfies readonly PermissionKey[
 /** Ticari faturaya kabul / ret yanıtı vermek ve geri almak: faturayı onaylayan ya da gider yöneten. */
 export const EINVOICE_RESPONDERS = ['INVOICE_APPROVE', 'FINANCE_MANAGE'] as const satisfies readonly PermissionKey[];
 const DAY_MS = 86_400_000;
+/** Metin ya da CSV fatura; tanınan ama okunmayan türde ve faturaya benzemeyen metinde nedeni söyler. */
+export function textDraft(buf: Buffer): InvoiceDraft {
+  const refused = refusedKind(buf);
+  if (refused) throw new BadRequestException({ statusCode: 400, code: 'UNSUPPORTED_DOCUMENT', message: tmsg('{tur} dosyası okunmaz. Fotoğraf (JPEG, PNG, WebP), PDF, e-Fatura XML, CSV ya da düz metin yükleyin.', { tur: refused }) });
+  if (decodeText(buf) === null) throw new BadRequestException({ statusCode: 400, code: 'UNSUPPORTED_DOCUMENT', message: 'Dosya türü tanınmadı. Fotoğraf (JPEG, PNG, WebP), PDF, e-Fatura XML, CSV ya da düz metin yükleyin.' });
+  try {
+    return draftFromText(buf);
+  } catch (e) {
+    if (e instanceof TextInvoiceError) throw new BadRequestException({ statusCode: 400, code: 'NO_INVOICE_IN_TEXT', message: e.message });
+    throw e;
+  }
+}
+
+/** Gelen belgenin kendi yazdığı kur (öneri olarak döner). */
+const documentRateOf = (xml: string | null): number | null => {
+  if (!xml) return null;
+  try {
+    return parseUblInvoice(xml).exchangeRate ?? null;
+  } catch {
+    return null;
+  }
+};
+
 const REJECTED_CONVERT_MSG = tmsg('Reddettiğiniz e-Fatura alış faturasına aktarılamaz. Ret yanlışsa önce yanıtı geri alın (yalnız GİB\'e ulaşmamış yanıt geri alınır).');
 
 const MAX_XML_STORED = 2 * 1024 * 1024;
@@ -170,7 +196,7 @@ export class EInvoiceService {
   }
 
   private async assertBusiness(tx: Tx, access: Access, businessId: string, perms: readonly PermissionKey[] = EINVOICE_READERS) {
-    const b = await tx.business.findUnique({ where: { id: businessId }, select: { id: true, name: true, taxNumber: true, archivedAt: true } });
+    const b = await tx.business.findUnique({ where: { id: businessId }, select: { id: true, name: true, taxNumber: true, archivedAt: true, currency: true } });
     if (!b) throw new NotFoundException('İşletme bulunamadı.');
     if (!(await coversAnyBranch(tx, access, businessId, perms))) throw new ForbiddenException('Bu işletme yetki alanınızda değil.');
     return b;
@@ -573,7 +599,7 @@ export class EInvoiceService {
       const term = q.q?.trim();
       const base: Prisma.IncomingEInvoiceWhereInput = {
         businessId: q.businessId,
-        ...(term ? { OR: [{ senderName: { contains: term, mode: 'insensitive' } }, { documentNo: { contains: term, mode: 'insensitive' } }] } : {}),
+        ...(term ? { OR: [trContains('senderName', term), trContains('documentNo', term)] } : {}),
         ...(q.senderTaxId ? { senderTaxId: { contains: normalizeTaxId(q.senderTaxId) ?? '' } } : {}),
         ...(q.partyId ? { partyId: q.partyId } : {}),
         ...(dateWhere(range) ? { issueDate: dateWhere(range) } : {}),
@@ -709,6 +735,8 @@ export class EInvoiceService {
       if (row.status === 'CONVERTED') throw new ConflictException({ statusCode: 409, code: 'ALREADY_CONVERTED', message: 'Bu e-Fatura zaten aktarıldı.', invoiceId: row.invoiceId });
       if (row.status === 'IGNORED') throw new ConflictException('Yok sayılan e-Fatura aktarılamaz; önce geri alın.');
       if (row.responseStatus === 'REJECTED') throw new ConflictException({ statusCode: 409, code: 'EINVOICE_REJECTED', message: REJECTED_CONVERT_MSG });
+      const { currency } = await tx.business.findUniqueOrThrow({ where: { id: row.businessId }, select: { currency: true } });
+      const rate = documentRate(row.currency, currency, dto, documentRateOf(row.xml));
       let partyId: string | null = null;
       if (dto.partyId) {
         const p = await tx.ledgerParty.findUnique({ where: { id: dto.partyId }, select: { businessId: true, isSupplier: true, archivedAt: true } });
@@ -726,18 +754,18 @@ export class EInvoiceService {
       }
       const stockOn = access.moduleEnabled('STOCK');
       const resolved: ResolvedLine[] = stockOn
-        ? await resolveLines(tx, row.businessId, row.senderTaxId, row.lines.map((l) => ({ name: l.name, barcode: l.barcode, code: l.sellerCode })))
+        ? await resolveLines(tx, row.businessId, { taxId: row.senderTaxId, partyId }, row.lines.map((l) => ({ name: l.name, barcode: l.barcode, code: l.sellerCode })))
         : row.lines.map(() => ({ match: null, suggestion: null }));
       const settings = await tx.eInvoiceSettings.findUnique({ where: { businessId: row.businessId } });
       const type = mappedType(readMappings(settings?.paymentMappings), row.paymentMeans);
       // Aynı anda iki kişi aktarmasın: satır önce ayrılır, fatura yazılamazsa geri bırakılır.
       const claimed = await tx.incomingEInvoice.updateMany({ where: { id, status: 'NEW' }, data: { status: 'CONVERTED', convertedAt: new Date() } });
       if (!claimed.count) throw new ConflictException('Bu e-Fatura az önce aktarıldı.');
-      return { row, partyId, stockOn, resolved, type, branchName: branch.name };
+      return { row, partyId, stockOn, resolved, type, rate, branchName: branch.name };
     });
     const release = () => this.db.run(access, (tx) => tx.incomingEInvoice.updateMany({ where: { id, invoiceId: null }, data: { status: 'NEW', convertedAt: null } }));
     try {
-      const { row, stockOn, resolved, type } = prep;
+      const { row, stockOn, resolved, type, rate } = prep;
       let partyId = prep.partyId;
       if (!partyId) {
         const parsed = row.xml ? (() => { try { return parseUblInvoice(row.xml as string); } catch { return null; } })() : null;
@@ -756,7 +784,7 @@ export class EInvoiceService {
       }
       const overrides = new Map((dto.lines ?? []).map((l) => [l.index, l]));
       const lines: InvoiceLineDto[] = row.lines.slice(0, 200).map((l, i) => {
-        const base = { productName: l.name.slice(0, 160), quantity: Number(l.quantity) > 0 ? Number(l.quantity) : 1, unit: l.unit.slice(0, 20), unitPrice: Number(l.unitPrice), vatRate: l.vatRate, vatIncluded: false, discount: l.discount };
+        const base = convertLineAmounts({ productName: l.name.slice(0, 160), quantity: Number(l.quantity) > 0 ? Number(l.quantity) : 1, unit: l.unit.slice(0, 20), unitPrice: Number(l.unitPrice), vatRate: l.vatRate, vatIncluded: false, discount: l.discount }, rate);
         if (!stockOn) return base;
         const o = overrides.get(i);
         let r = resolved[i];
@@ -800,7 +828,7 @@ export class EInvoiceService {
         lines: row.lines.map((l) => ({ name: l.name, sellerCode: null, barcode: null, quantity: Number(l.quantity), unitCode: null, unit: l.unit, unitPrice: Number(l.unitPrice), vatRate: l.vatRate, discount: l.discount, lineTotal: l.lineTotal })),
       });
       const xmlDraft = row.xml ? (() => { try { return this.draftOf(parseUblInvoice(row.xml as string)); } catch { return null; } })() : null;
-      const draft = xmlDraft ?? parsedDraft;
+      const draft = convertDraft(xmlDraft ?? parsedDraft, rate);
       const invoiceDto: CreateInvoiceDto = {
         branchId: dto.branchId,
         kind: 'PURCHASE',
@@ -844,13 +872,14 @@ export class EInvoiceService {
             senderName: row.senderName,
             branchName: prep.branchName,
             payableAmount: row.payableAmount,
+            ...(rate !== 1 || dto.acknowledgeCurrency ? { currency: row.currency, exchangeRate: rate } : {}),
             grandTotal: invoice.grandTotal,
             matchedLines: lines.filter((l) => l.stockProductId).length,
             createdParty: !prep.partyId,
             payment: !!paymentId,
           },
         });
-        return { incoming: (await this.views(tx, [await this.load(tx, id)]))[0], invoiceId: invoice.id, paymentId, partyId, difference: row.payableAmount - invoice.grandTotal };
+        return { incoming: (await this.views(tx, [await this.load(tx, id)]))[0], invoiceId: invoice.id, paymentId, partyId, difference: Math.round(row.payableAmount * rate) - invoice.grandTotal };
       });
     } catch (e) {
       await release();
@@ -1109,28 +1138,36 @@ export class EInvoiceService {
     await this.db.run(access, (tx) => this.assertBusiness(tx, access, businessId, CONVERTERS));
     const isXml = file.buffer.subarray(0, 200).toString('utf8').trimStart().startsWith('<');
     let draft: InvoiceDraft;
-    let via: 'XML' | 'READER';
+    let via: 'XML' | 'READER' | 'TEXT';
+    let model: string | null = null;
+    const startedAt = performance.now();
     if (isXml) {
       draft = this.draftOf(this.parseOrThrow(file.buffer).parsed);
       via = 'XML';
+    } else if (!detectDocument(file.buffer)) {
+      // CSV ve metin burada, dışarı gitmeden okunur; kredi harcanmaz.
+      draft = textDraft(file.buffer);
+      via = 'TEXT';
     } else {
-      const kind = detectDocument(file.buffer);
-      if (!kind) throw new BadRequestException('Yalnızca fotoğraf (JPEG, PNG, WebP), PDF ya da e-Fatura XML dosyası okunur.');
+      const kind = detectDocument(file.buffer)!;
       if (!this.reader.enabled) throw new ConflictException({ statusCode: 409, code: 'READER_DISABLED', message: 'Belge okuyucu bağlı değil. Faturayı elle girebilir ya da e-Fatura XML dosyasını yükleyebilirsiniz.' });
       try {
-        draft = await this.reader.read({ fileName: file.originalname ?? `belge.${kind.ext}`, mimeType: kind.mime, bytes: file.buffer, access });
+        const { readerModel, ...read } = await this.reader.read({ fileName: file.originalname ?? `belge.${kind.ext}`, mimeType: kind.mime, bytes: file.buffer, access });
+        draft = read;
+        model = readerModel ?? null;
       } catch (e) {
         if (e instanceof InvoiceReaderError) throw new BadRequestException(tmsg('Belge okunamadı: {reason}', { reason: e.message }));
         throw e;
       }
       via = 'READER';
     }
+    const durationMs = Math.round(performance.now() - startedAt);
     return this.db.run(access, async (tx) => {
       await this.assertBusiness(tx, access, businessId, CONVERTERS);
       const taxId = normalizeTaxId(draft.supplierTaxId);
       const party = taxId ? await tx.ledgerParty.findFirst({ where: { businessId, taxId, isSupplier: true, archivedAt: null }, select: { id: true, name: true } }) : null;
       await audit(tx, access, { action: 'einvoice.document_read', entityType: 'BUSINESS', entityId: businessId, meta: { via, lines: draft.lines.length, documentNo: draft.documentNo } });
-      return { via, draft, party };
+      return { via, model, durationMs, draft, party };
     });
   }
 }
