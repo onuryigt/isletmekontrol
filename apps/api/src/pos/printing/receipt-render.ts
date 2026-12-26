@@ -64,6 +64,8 @@ const bp = (rateBp: number) => qty(rateBp / 100);
 
 export const ORDER_TYPE_LABEL: Record<string, string> = { DINE_IN: 'Masa', TAKEAWAY: 'Gel-al', DELIVERY: 'Paket' };
 
+const typeText = (d: { orderType: string; typeName?: string | null }) => d.typeName || (ORDER_TYPE_LABEL[d.orderType] ?? d.orderType);
+
 /** Mutfak fişinin bandı: iptal, zayi, tekrar … (boş: yeni sipariş). */
 export const KITCHEN_BAND: Record<KitchenReceiptData['kind'], string> = {
   ORDER: '',
@@ -350,7 +352,7 @@ function renderBill(out: Out, b: ReceiptBlock, d: BillReceiptData, cfg: RenderSe
     case 'HEADER': {
       out.text(d.kind === 'BILL' ? 'ÖN HESAP' : 'ADİSYON', { ...s, align: 'center', bold: true });
       const st = { ...s, bold: s.bold };
-      if (opt(b, 'table')) out.text(d.tableName ? `Masa: ${d.tableName}` : `Tür: ${ORDER_TYPE_LABEL[d.orderType] ?? d.orderType}`, st);
+      if (opt(b, 'table')) out.text(d.tableName ? `Masa: ${d.tableName}` : `Tür: ${typeText(d)}`, st);
       if (opt(b, 'date')) out.text(`Tarih: ${dateTime(d.closedAt ?? d.printedAt, d.timezone)}`, st);
       if (opt(b, 'ticket') && cfg.receiptNumber) out.text(`Adisyon: #${d.ticketNumber}${d.callNumber ? ` (Zil ${d.callNumber})` : ''}`, st);
       const staff = d.waiterName || d.staffName;
@@ -499,11 +501,11 @@ function renderKitchen(out: Out, b: ReceiptBlock, d: KitchenReceiptData, cfg: Re
       return;
     }
     case 'HEADER': {
-      if (opt(b, 'table')) out.text(d.tableName ? `Masa: ${d.tableName}` : `Tür: ${ORDER_TYPE_LABEL[d.orderType] ?? d.orderType}`, s);
+      if (opt(b, 'table')) out.text(d.tableName ? `Masa: ${d.tableName}` : `Tür: ${typeText(d)}`, s);
       if (opt(b, 'ticket')) out.text(`Adisyon: #${d.ticketNumber}`, s);
       if (opt(b, 'wifiBell') && d.callNumber) out.text(`Zil: ${d.callNumber}`, { ...s, bold: true });
       if (opt(b, 'date')) out.text(`Saat: ${dateTime(d.at, d.timezone, false)}`, s);
-      if (opt(b, 'orderType') && d.tableName) out.text(`Tür: ${ORDER_TYPE_LABEL[d.orderType] ?? d.orderType}`, s);
+      if (opt(b, 'orderType') && d.tableName) out.text(`Tür: ${typeText(d)}`, s);
       if (opt(b, 'staff')) out.text(`Garson: ${d.waiterName || d.staffName}`, s);
       if (opt(b, 'customer') && d.guestCount) out.text(`Kişi: ${d.guestCount}`, s);
       if (opt(b, 'station') && d.stationName) out.text(`İstasyon: ${d.stationName}`, s);

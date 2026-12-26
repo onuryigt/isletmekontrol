@@ -605,6 +605,8 @@ export class OpenTicketDto {
   /** Verilirse kişi sayısı bu toplamdır. */
   @IsOptional() @IsObject() @ValidateNested() @Type(() => GuestMixDto) guests?: GuestMixDto;
   @IsOptional() @Transform(trim) @IsString() @Length(0, 60) customerName?: string;
+  /** İşletmenin kendi sipariş türlerinden biri. */
+  @IsOptional() @Transform(trim) @IsString() @Length(0, 30) typeName?: string;
   @IsUUID() clientOpId!: string;
   // ---- POS-10a: çevrimdışı açılış (docs/pos-cevrimdisi.md §7) ----
   /** İstemcinin ürettiği adisyon kimliği (UUID v4). Kuyruktaki komutlar bu kimliği hedefler. */
@@ -749,6 +751,8 @@ export class TicketCommandDto {
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(999) guestCount?: number | null;
   /** SET_INFO: kadın, erkek ve çocuk ayrımı. Yalnız `guestCount` gelirse eski ayrım silinir. */
   @IsOptional() @IsObject() @ValidateNested() @Type(() => GuestMixDto) guests?: GuestMixDto;
+  /** SET_INFO: işletmenin kendi sipariş türü; boş değer kaldırır. */
+  @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 30) typeName?: string | null;
   /** SET_INFO: müşteri adı (masada, çoklu adisyonda ayırt edici). */
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 60) customerName?: string | null;
   /** SET_WAITER: masanın garsonu. */

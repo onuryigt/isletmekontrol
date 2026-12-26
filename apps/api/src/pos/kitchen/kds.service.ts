@@ -282,6 +282,7 @@ export class PosKdsService {
       });
       const stopped=await marketplaceStops(tx,ctx,orders.map(o=>o.ticketId));
       const prep = await prepTimes(tx, orders.flatMap((o) => o.items));
+      const types = new Map((await tx.posTicket.findMany({ where: { id: { in: orders.map((o) => o.ticketId) }, typeName: { not: null } }, select: { id: true, typeName: true } })).map((t) => [t.id, t.typeName]));
       return {
         serverNow: now.toISOString(),
         cursor,
@@ -295,7 +296,7 @@ export class PosKdsService {
         }),
         bell: (await terminalSettings(tx, ctx.terminalId)).settings.orderBell,
         counters,
-        orders: orders.map((o) => ({...this.orderView(o, target, prep, names, now),
+        orders: orders.map((o) => ({...this.orderView(o, target, prep, names, now), typeName: types.get(o.ticketId) ?? null,
           ...(stopped.has(o.ticketId)?{remoteCancelled:true}:{})})),
         ...(removed ? { removed } : {}),
         heldCourses: [...heldMap.values()],

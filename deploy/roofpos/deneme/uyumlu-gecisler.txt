@@ -41,3 +41,5 @@
 20270301278500_bolumler_arasi_birlestirme_izni 376671fd666e3fc4a2e4ffb2639579ffb8f8e9d64267f84ba4c098cf039ebf08
 # Satış yapan rollere yeni izin satırı; eski sürüm bu adı bilmez ve yok sayar.
 20270301278600_baskasinin_adisyonunu_gorme_izni dcea45846fc48d7b249cd164e0a319f2fa4864866324802a40d066ada0c95e74
+# Adisyona boş geçilebilen bir sütun; eski sürüm okumaz ve yazmaz.
+20270301278800_siparis_turu_adi 3fd4083bf64153d95377fca63a682f2e7215fc0590f38ef07c30fcd2c5d5e5a1

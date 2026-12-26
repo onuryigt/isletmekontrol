@@ -8603,6 +8603,8 @@ model PosTicket {
   version              Int             @default(1)
   /// DINE_IN, TAKEAWAY, DELIVERY (bkz. sales/normalized.ts). POS-1'de hızlı satış TAKEAWAY.
   orderType            String          @default("TAKEAWAY") @map("order_type")
+  /// İşletmenin kendi sipariş türü; seçildiği andaki adı durur. Fiyat ve servis ücreti `orderType`a bakar.
+  typeName             String?         @map("type_name")
   openedAt             DateTime        @default(now()) @map("opened_at")
   openedByMembershipId String?         @map("opened_by_membership_id") @db.Uuid
   openedByName         String          @map("opened_by_name")

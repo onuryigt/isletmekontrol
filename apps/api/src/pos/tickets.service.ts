@@ -211,6 +211,7 @@ export function ticketView(t: TicketRow) {
     guestCount: t.guestCount,
     guests: guestMixOf(t.guestMix),
     customerName: t.customerName,
+    typeName: t.typeName,
     waiterMembershipId: t.waiterMembershipId,
     waiterName: t.waiterName,
     billRequestedAt: t.billRequestedAt,
@@ -409,6 +410,13 @@ const NO_LOCK = { lockMembershipId: null, lockName: null, lockTerminalId: null, 
 export { maskCustomer };
 
 const bad = (code: string, message: string, extra: object = {}) => new BadRequestException({ statusCode: 400, code, message, ...extra });
+/** Seçilen sipariş türünün listedeki adı. Kesintide seçilen tür bu arada listeden çıkmışsa yine yazılır. */
+function orderTypeName(dto: { typeName?: string | null; offline?: boolean }, types: string[]): string | null {
+  if (!dto.typeName) return null;
+  const own = types.find((n) => n.toLocaleLowerCase('tr') === dto.typeName!.toLocaleLowerCase('tr'));
+  if (!own && !dto.offline) throw bad('POS_ORDER_TYPE_INVALID', tmsg('Bu sipariş türü listede yok; ekranı yenileyip yeniden seçin.'));
+  return own ?? dto.typeName;
+}
 
 const closedError = (t: TicketRow) =>
   new ConflictException({
@@ -702,6 +710,7 @@ export class PosTicketsService {
         guestCount: guests?.count ?? dto.guestCount ?? null,
         ...(guests ? { guestMix: { ...guests.mix } } : {}),
         customerName: dto.customerName?.trim() || null,
+        typeName: orderTypeName(dto, cfg.settings.orderTypes),
         customerRef: seat?.customerRef ?? null,
         customerLabel: seat?.customerLabel ?? null,
         waiterMembershipId: ctx.membershipId,
@@ -725,6 +734,7 @@ export class PosTicketsService {
           ...(guests ? { guests: { ...guests.mix } } : {}),
           // Rezervasyondan açılanda misafirin adı olaya yazılmaz; ad silinince burada kalmasın.
           ...(seat ? { reservationId: seat.reservationId } : t.customerName ? { customerName: t.customerName } : {}),
+          ...(t.typeName ? { typeName: t.typeName } : {}),
           ...(dto.tempNumber ? { tempNumber: dto.tempNumber } : {}),
         },
         versionAfter: 1,
@@ -1770,6 +1780,10 @@ export class PosTicketsService {
     // POS-5: ödeme komutları ayrı dosyada (payments.ts).
     const settles = dto.type === 'PAY' || dto.type === 'CLOSE' || dto.type === 'PAYMENT_RESTORE';
     if (settles) captureKitchenDrafts(tx, t);
+    // Kesintide alınmış para bu yüzden geri çevrilmez; misafirin ve panelin ödemesi de sormaz.
+    if (dto.type === 'PAY' && ctx.terminalId && !dto.offline && !t.typeName && !t.channel && cfg.settings.orderTypeRequired && cfg.settings.orderTypes.length) {
+      throw bad('POS_ORDER_TYPE_REQUIRED', tmsg('Ödemeden önce sipariş türünü seçin.'));
+    }
     if (POS5_COMMANDS.has(dto.type)) {
       // Hak, sadakat ve kasa kayıtlarından önce kilitlenir; ters sıra iki ödemeyi birbirine kilitlerdi.
       if (settles && !holdsPromoRight(t, t.payments)) await claimPromoRights(tx, t);
@@ -1935,7 +1949,7 @@ export class PosTicketsService {
       }
       // ---- POS-3 ----
       case 'SET_INFO': {
-        const from = { guestCount: t.guestCount, customerName: t.customerName };
+        const from = { guestCount: t.guestCount, customerName: t.customerName, ...(dto.typeName !== undefined ? { typeName: t.typeName } : {}) };
         if (dto.guests) {
           const guests = readGuests(dto.guests, dto.guestCount);
           Object.assign(ticketData, { guestCount: guests.count, guestMix: { ...guests.mix } });
@@ -1945,8 +1959,9 @@ export class PosTicketsService {
           if (dto.guestCount !== t.guestCount) ticketData.guestMix = Prisma.DbNull;
         }
         if (dto.customerName !== undefined) ticketData.customerName = dto.customerName?.trim() || null;
-        if (dto.guestCount === undefined && !dto.guests && dto.customerName === undefined) throw bad('POS_COMMAND_INVALID', tmsg('Kişi sayısı ya da müşteri adı girin.'));
-        payload = { from, to: { guestCount: ticketData.guestCount ?? from.guestCount, customerName: ticketData.customerName === undefined ? from.customerName : ticketData.customerName, ...(dto.guests ? { guests: { ...dto.guests } } : {}) } };
+        if (dto.typeName !== undefined) ticketData.typeName = orderTypeName(dto, cfg.settings.orderTypes);
+        if (dto.guestCount === undefined && !dto.guests && dto.customerName === undefined && dto.typeName === undefined) throw bad('POS_COMMAND_INVALID', tmsg('Kişi sayısı ya da müşteri adı girin.'));
+        payload = { from, to: { guestCount: ticketData.guestCount ?? from.guestCount, customerName: ticketData.customerName === undefined ? from.customerName : ticketData.customerName, ...(dto.guests ? { guests: { ...dto.guests } } : {}), ...(dto.typeName !== undefined ? { typeName: ticketData.typeName } : {}) } };
         break;
       }
       case 'SET_WAITER_HANDOVER':

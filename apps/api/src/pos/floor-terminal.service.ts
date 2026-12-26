@@ -64,7 +64,7 @@ export class PosFloorTerminalService {
           where: { branchId: ctx.branchId, status: 'OPEN', deliveries: { none: {} } },
           orderBy: { openedAt: 'asc' },
           select: {
-            id: true, number: true, version: true, tableId: true, total: true, guestCount: true, customerName: true, customerLabel: true,
+            id: true, number: true, version: true, tableId: true, total: true, guestCount: true, typeName: true, customerName: true, customerLabel: true,
             ...OWNER_FIELDS, waiterName: true, openedAt: true, openedByName: true, lastOrderAt: true, billPrintedAt: true, billRequestedAt: true, payingAt: true,
             lockMembershipId: true, lockName: true, lockTerminalId: true, lockTerminalName: true, lockSince: true, lockExpiresAt: true,
             _count: { select: { lines: { where: { removedAt: null, parentLineId: null } } } },
@@ -82,6 +82,7 @@ export class PosFloorTerminalService {
         total: t.total,
         itemCount: t._count.lines,
         guestCount: t.guestCount,
+        typeName: t.typeName,
         customerName: t.customerName,
         customerLabel: t.customerLabel,
         waiterMembershipId: t.waiterMembershipId,

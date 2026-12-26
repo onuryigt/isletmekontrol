@@ -77,6 +77,10 @@ export interface PosSettingsValues {
   startAreaId: string;
   /** Adisyon numarası en az buradan sürer (yalnız işletme geneli). Numara hiç geri gitmez. */
   ticketNumberStart: number;
+  /** İşletmenin kendi sipariş türleri (ad listesi). Yalnız işletme katmanında. */
+  orderTypes: string[];
+  /** Tür seçilmeden ödeme alınmaz. */
+  orderTypeRequired: boolean;
   /** Masa açılışında müşteri adı sor. */
   askCustomerName: boolean;
   /** Bir masada birden çok açık adisyon. */
@@ -186,6 +190,8 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   areaIds: [],
   startAreaId: '',
   ticketNumberStart: 1,
+  orderTypes: [],
+  orderTypeRequired: false,
   askCustomerName: false,
   multiTicket: false,
   closeTableOnPay: true,
@@ -236,7 +242,7 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
 export type SettingKey = keyof PosSettingsValues;
 /** Misafirin telefonundaki bahşiş seçenekleri; işletme katmanında durur. */
 export const MOBILE_TIP_KEYS = ['mobileTipKind', 'mobileTipAmounts', 'mobileTipDefault'] as const satisfies readonly SettingKey[];
-export const isBusinessOnly = (k: string) => k === 'mobileTips' || k === 'breakQr' || (MOBILE_TIP_KEYS as readonly string[]).includes(k);
+export const isBusinessOnly = (k: string) => k === 'mobileTips' || k === 'breakQr' || k === 'ticketNumberStart' || k === 'orderTypes' || (MOBILE_TIP_KEYS as readonly string[]).includes(k);
 export const SETTING_KEYS = Object.keys(DEFAULT_SETTINGS) as SettingKey[];
 
 export class SettingsError extends Error {
@@ -301,11 +307,17 @@ export function normalizeTipAmounts(raw: unknown): number[] {
 /** Misafire önerilen değerler: yüzde listesi ya da tutar listesi. */
 export const mobileTipValues = (v: Pick<PosSettingsValues, 'mobileTipKind' | 'mobileTipAmounts' | 'tipPresets'>) => (v.mobileTipKind === 'AMOUNT' ? v.mobileTipAmounts : v.tipPresets);
 
-/** Yalnız işletme genelinde geçen, bahşiş ve mola dışındaki ayarlar. */
-export const isNumbering = (k: string) => k === 'ticketNumberStart';
+/** Sipariş türleri: 0–12 ad, her biri 1–30 karakter, büyük küçük harf ayrımı olmadan tekil; sırası korunur. */
+export function normalizeOrderTypes(raw: unknown): string[] {
+  if (!Array.isArray(raw) || raw.length > 12) throw new SettingsError(tmsg('En çok 12 sipariş türü tanımlanabilir.'));
+  const names = raw.map((v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : ''));
+  if (names.some((n) => !n || n.length > 30)) throw new SettingsError(tmsg('Sipariş türünün adı 1 ile 30 karakter arasında olmalı.'));
+  if (new Set(names.map((n) => n.toLocaleLowerCase('tr'))).size !== names.length) throw new SettingsError(tmsg('Aynı sipariş türü iki kez yazılmış.'));
+  return names;
+}
+
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export const TICKET_NUMBER_START_MAX = 9_999_999;
-
 const MAX_OPENING = 2_000_000_000;
 /** Hazır açılış tutarları: 0–6 değer, kuruş, tekil; sıralı döner. Açılışın kendisiyle aynı sınır (`Opening.opening`). */
 export function normalizeOpeningPresets(raw: unknown): number[] {
@@ -352,6 +364,7 @@ export function normalizePartial(raw: unknown): Partial<PosSettingsValues> {
       if (!Number.isInteger(v) || (v as number) < 1 || (v as number) > MAX_TIP_AMOUNT) throw new SettingsError(tmsg('Varsayılan bahşiş seçeneklerden biri olmalı.'));
       out[key] = v;
     } else if (key === 'openingPresets') out[key] = normalizeOpeningPresets(v);
+    else if (key === 'orderTypes') out[key] = normalizeOrderTypes(v);
     else if (key === 'autoLockSec') {
       if (!Number.isInteger(v) || (v as number) < 0 || (v as number) > MAX_LOCK_SEC || ((v as number) > 0 && (v as number) < 10)) {
         throw new SettingsError(tmsg('Otomatik kilit 0 (kapalı) ya da 10–3600 saniye olmalı.'));
@@ -389,13 +402,13 @@ export type SettingSource = 'default' | 'business' | 'profile' | 'terminal';
 
 /** Katmanları birleştirir; her anahtarın hangi katmandan geldiği de döner. */
 export function effectiveSettings(layers: { business?: unknown; profile?: unknown; terminal?: unknown }) {
-  const values: PosSettingsValues = { ...DEFAULT_SETTINGS, colorRules: [...DEFAULT_SETTINGS.colorRules], tipPresets: [...DEFAULT_SETTINGS.tipPresets], mobileTipAmounts: [], openingPresets: [], areaIds: [] };
+  const values: PosSettingsValues = { ...DEFAULT_SETTINGS, colorRules: [...DEFAULT_SETTINGS.colorRules], tipPresets: [...DEFAULT_SETTINGS.tipPresets], mobileTipAmounts: [], openingPresets: [], areaIds: [], orderTypes: [] };
   const source = Object.fromEntries(SETTING_KEYS.map((k) => [k, 'default'])) as Record<SettingKey, SettingSource>;
   for (const name of ['business', 'profile', 'terminal'] as const) {
     const layer = readLayer(layers[name]);
     for (const [k, v] of Object.entries(layer)) {
       if (name !== 'terminal' && k === 'marketplaceWatch') continue;
-      if (name !== 'business' && (isBusinessOnly(k) || isNumbering(k) || k === 'averageExcludesAccountAndTreat')) continue;
+      if (name !== 'business' && (isBusinessOnly(k) || k === 'averageExcludesAccountAndTreat')) continue;
       (values as unknown as Record<string, unknown>)[k] = v;
       source[k as SettingKey] = name;
     }

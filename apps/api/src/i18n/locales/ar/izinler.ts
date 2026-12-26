@@ -82,6 +82,8 @@ const sozluk: Record<string, string> = {
   "Misafirin gelmeme geçmişini ve engel notunu gör, misafiri engelle": "عرض سجل تغيّب الضيف وملاحظة الحظر، وحظر الضيف",
   "Satış ekranında adisyonu başka masaya taşı": "نقل الفاتورة إلى طاولة أخرى في شاشة البيع",
   "Satış ekranında masaları (adisyonları) birleştir ve birleştirmeyi geri al": "دمج الطاولات (الفواتير) والتراجع عن الدمج في شاشة البيع",
+  "Satış ekranında başkasının adisyonlarını gör ve aç; kapalıysa yalnız kendi adisyonlarını görür": "عرض حسابات الآخرين وفتحها في شاشة البيع؛ عند الإيقاف تظهر حساباته فقط",
+  "Satış ekranında farklı bölümlerin masalarını (adisyonlarını) birleştir; masa birleştirme yetkisiyle birlikte geçerlidir": "دمج طاولات (حسابات) من أقسام مختلفة في شاشة البيع؛ يعمل مع صلاحية دمج الطاولات",
   "Satış ekranında ürünleri adisyonlar ve masalar arasında taşı": "نقل الأصناف بين الفواتير والطاولات في شاشة البيع",
   "Satış ekranında ikram yap": "تقديم الضيافة في شاشة البيع",
   "Satış ekranında kayda geçmiş ürünü (kalemi) iptal et": "إلغاء صنف (بند) مسجّل في شاشة البيع",

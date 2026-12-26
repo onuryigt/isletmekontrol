@@ -70,6 +70,8 @@ export interface KitchenReceiptData {
   /** Taşımada eski masa. */
   fromTableName?: string | null;
   orderType: string;
+  /** İşletmenin kendi sipariş türü; varsa hazır tür adının yerine yazılır. */
+  typeName?: string | null;
   guestCount?: number | null;
   waiterName?: string | null;
   staffName: string;
@@ -108,6 +110,8 @@ export interface BillReceiptData {
   tableName?: string | null;
   areaName?: string | null;
   orderType: string;
+  /** İşletmenin kendi sipariş türü; varsa hazır tür adının yerine yazılır. */
+  typeName?: string | null;
   openedAt: string;
   closedAt?: string | null;
   printedAt: string;
