@@ -9,6 +9,8 @@
  * satırların KDV oranlarına net ağırlığıyla paylaştırılır. Bütün paylaştırma
  * `allocate` ile: toplamlar her zaman kuruşu kuruşuna tutar.
  */
+import type { Prisma } from '@prisma/client';
+
 import { allocate, lineTotal, vatOf } from './money';
 
 export type DiscountType = 'PERCENT' | 'AMOUNT';
@@ -34,10 +36,26 @@ export interface PriceLine {
   kind?: string | null;
 }
 
+/** Adisyona ilk indirimden sonra eklenen indirim; her biri bir öncekinden kalan tutara uygulanır. */
+export interface ExtraDiscount {
+  id: string;
+  type: DiscountType;
+  value: number;
+  maxAmount: number | null;
+  name: string | null;
+  reason: string | null;
+  discountId: string | null;
+  byName: string | null;
+}
+/** Veritabanındaki listenin tipli hâli. */
+export const extraDiscountsOf = (v: unknown): ExtraDiscount[] => (Array.isArray(v) ? (v as ExtraDiscount[]) : []);
+
 export interface PriceTicket {
   discountType?: string | null;
   discountValue?: number | null;
   discountMaxAmount?: number | null;
+  /** `ExtraDiscount[]` (JSON sütunu). */
+  extraDiscounts?: Prisma.JsonValue;
   serviceChargeType?: string | null;
   serviceChargeValue?: number | null;
   guestCount?: number | null;
@@ -67,6 +85,8 @@ export interface Pricing {
   treatTotal: number;
   lineDiscountTotal: number;
   ticketDiscount: number;
+  /** `ticketDiscount`ın dökümü: ilk indirim, sonra eklenenler. */
+  ticketDiscounts: number[];
   /** Elle kalem + adisyon indirimi (ikram ve promosyon hariç). */
   discountTotal: number;
   /** Otomatik promosyon indirimleri (kalem + adisyon). */
@@ -148,7 +168,13 @@ export function priceTicket(lines: PriceLine[], t: PriceTicket = {}): Pricing {
     });
   }
   const netBefore = goods.reduce((a, p) => a + p.net, 0);
-  const tDisc = cappedDiscount(netBefore, t.discountType, t.discountValue, t.discountMaxAmount).amount;
+  const ticketDiscounts: number[] = [];
+  let tDisc = 0;
+  for (const d of [{ type: t.discountType, value: t.discountValue, maxAmount: t.discountMaxAmount }, ...extraDiscountsOf(t.extraDiscounts)]) {
+    const amount = cappedDiscount(netBefore - tDisc, d.type, d.value, d.maxAmount).amount;
+    ticketDiscounts.push(amount);
+    tDisc += amount;
+  }
   if (tDisc) {
     const shares = allocate(tDisc, goods.map((p) => p.net));
     goods.forEach((p, i) => {
@@ -188,6 +214,7 @@ export function priceTicket(lines: PriceLine[], t: PriceTicket = {}): Pricing {
     treatTotal,
     lineDiscountTotal,
     ticketDiscount: tDisc,
+    ticketDiscounts,
     discountTotal: lineDiscountTotal + tDisc,
     promoTotal: priced.reduce((a, p) => a + p.promo, 0),
     ticketPromo: tPromo,
@@ -207,6 +234,8 @@ export function percentOf(amount: number, base: number): number {
 
 /** Kayıtlı kalemlerden tek fiyat hesabı. Ödeme, sadakat, fiş ve müşteri ekranı aynı neti kullanır. */
 export function priceOf(t: PriceTicket & {
+  /** Zorunlu: sorguda unutulursa toplam yanlış çıkar. */
+  extraDiscounts: Prisma.JsonValue;
   promoDiscount: number;
   lines: (Omit<PriceLine, 'quantity'> & { quantity: number | { toNumber(): number }; removedAt: Date | null; promoDiscount: number })[];
 }): Pricing {

@@ -17,7 +17,7 @@ import type { SalePaymentMethod } from '@prisma/client';
 
 import type { NormalizedPayment, NormalizedRemovedItem, NormalizedSale } from '../sales/normalized';
 import { allocate, totalsOf, vatOf } from './money';
-import type { Pricing } from './pricing';
+import { extraDiscountsOf, Pricing } from './pricing';
 import { SERVICE_ROW } from './split';
 
 /** Ücretsiz ürün kuponunun satış ve kasa raporundaki nedeni. İkram raporu bu metinle tanır. */
@@ -30,6 +30,7 @@ export interface MirrorTicket {
   status: 'OPEN' | 'PAID' | 'CANCELLED';
   // POS-4
   promoNotes?: unknown;
+  extraDiscounts?: unknown;
   discountName?: string | null;
   discountReason?: string | null;
   cancelReason?: string | null;
@@ -272,8 +273,10 @@ export function ticketToSale(t: MirrorTicket, lines: MirrorLine[], payments: Mir
   const items = saleItems(active, pricing, cuts.rows);
   const discounted = items.filter(i => i.discountTotal && !i.treat);
   // Fiş indiriminin dağıtılan payında kaynağın adını koru.
-  const headerName = t.discountName ?? (ticketPromo || null);
-  const headerReason = t.discountReason ?? (ticketPromo ? 'Promosyon' : null);
+  const extras = extraDiscountsOf(t.extraDiscounts);
+  const joined = (names: (string | null | undefined)[]) => [...new Set(names.filter(Boolean))].join(' + ') || null;
+  const headerName = joined([t.discountName, ...extras.map((d) => d.name)]) ?? (ticketPromo || null);
+  const headerReason = joined([t.discountReason, ...extras.map((d) => d.reason)]) ?? (ticketPromo ? 'Promosyon' : null);
   for (const item of discounted) {
     if (!item.discountName) {
       item.discountName = headerName;

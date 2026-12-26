@@ -8650,6 +8650,8 @@ model PosTicket {
   discountReason       String?         @map("discount_reason")
   discountId           String?         @map("discount_id") @db.Uuid
   discountByName       String?         @map("discount_by_name")
+  /// İlk indirimden sonra eklenenler, uygulanma sırasıyla: [{ id, type, value, maxAmount, name, reason, discountId, byName }].
+  extraDiscounts       Json            @default("[]") @map("extra_discounts")
   /// Servis ücreti: FIXED (kuruş), PERCENT (on binde), PER_GUEST (kişi başı kuruş). Boş: yok.
   serviceChargeType    String?         @map("service_charge_type")
   serviceChargeValue   Int?            @map("service_charge_value")

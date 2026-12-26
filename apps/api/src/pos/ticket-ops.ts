@@ -23,8 +23,10 @@
  * yöneticinin yerinde PIN onayıyla uygulanır ve onay kaydı olay günlüğüne
  * bağlanır.
  */
+import { randomUUID } from 'node:crypto';
+
 import { BadRequestException, ConflictException, ForbiddenException, UnprocessableEntityException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { PosTicket, Prisma } from '@prisma/client';
 
 import { audit } from '../audit/audit';
 import type { Tx } from '../db/prisma.service';
@@ -40,7 +42,7 @@ import { clampRequestedAt, resolveRule } from './approvals';
 import { refundedSince, secondApprovals, voidedSince } from './refund-rule';
 import { defaults, remoteApprovers, type RemotePolicyDto } from './remote-policy';
 import { planPriceChange, SKIP_CODE } from './price-plan';
-import { cappedDiscount, percentOf, priceTicket } from './pricing';
+import { cappedDiscount, ExtraDiscount, extraDiscountsOf, percentOf, PriceTicket, priceTicket } from './pricing';
 import { recordPriceChanges } from './sales-bridge';
 import type { PosSettingsValues } from './settings';
 import { applyPromotion, removePromotion } from './promo-ops';
@@ -573,6 +575,18 @@ async function opsPolicy(tx: Tx, businessId: string) {
 }
 export { opsPolicy };
 
+const MAX_TICKET_DISCOUNTS = 5;
+const asJson = (v: ExtraDiscount[]) => v as unknown as Prisma.JsonArray;
+
+/** Adisyonun elle indirimleri, uygulanma sırasıyla. İlki sütunlarda durur ve kimliği `FIRST`tür; ek indirim varsa ilki de vardır. */
+export function ticketDiscounts(t: Pick<PosTicket, 'discountType' | 'discountValue' | 'discountMaxAmount' | 'discountName' | 'discountReason' | 'discountId' | 'discountByName' | 'extraDiscounts'>): ExtraDiscount[] {
+  if (!t.discountType) return [];
+  return [{ id: 'FIRST', type: t.discountType as ExtraDiscount['type'], value: t.discountValue ?? 0, maxAmount: t.discountMaxAmount, name: t.discountName, reason: t.discountReason, discountId: t.discountId, byName: t.discountByName }, ...extraDiscountsOf(t.extraDiscounts)];
+}
+
+const ticketPricing = (env: OpsEnv, over: PriceTicket = {}) =>
+  priceTicket(env.live.map((l) => ({ ...l, quantity: Number(l.quantity), promoAmount: l.parentLineId ? 0 : l.promoDiscount })), { ...env.t, ...over, promoAmount: env.t.promoDiscount });
+
 async function discount(env: OpsEnv) {
   const { tx, ctx, dto } = env;
   const policy = await opsPolicy(tx, ctx.businessId);
@@ -613,7 +627,14 @@ async function discount(env: OpsEnv) {
     throw new UnprocessableEntityException({ statusCode: 422, code: 'LOYALTY_WITH_DISCOUNT', message: 'Sadakat puanıyla ödeme alınmış adisyonda elle indirim yapılamaz; önce sadakat ödemesini silin.' });
   }
   const r = await takeReason(env, 'DISCOUNT', name ? { fallback: name } : {});
+  const add = !!dto.addDiscount;
+  if (add && forLine) throw bad('POS_COMMAND_INVALID', tmsg('Kalemde tek indirim olur; ikinci indirim yalnız adisyona eklenir.'));
+  const current = add ? ticketDiscounts(env.t) : [];
+  if (current.length >= MAX_TICKET_DISCOUNTS) throw bad('POS_DISCOUNT_LIMIT', tmsg('Bir adisyona en çok {n} indirim eklenir.', { n: MAX_TICKET_DISCOUNTS }));
+  if (discountId && current.some((d) => d.discountId === discountId)) throw bad('POS_DISCOUNT_DUPLICATE', tmsg('"{name}" indirimi bu adisyonda zaten var.', { name: name! }));
   let base: number;
+  /** Eklemede önceki indirimlerin tutarı: sınır ve onay toplam indirimle tartılır. */
+  let before = 0;
   let line: LineRow | null = null;
   if (forLine) {
     line = topLine(env, dto.lineId);
@@ -624,25 +645,29 @@ async function discount(env: OpsEnv) {
     // Taban: kalem indirimleri ve otomatik promosyonlardan sonra (fiyatlamadaki sırayla aynı).
     const p = priceTicket(env.live.map((l) => ({ ...l, quantity: Number(l.quantity), promoAmount: l.parentLineId ? 0 : l.promoDiscount })), { promoAmount: env.t.promoDiscount });
     base = p.total;
+    if (add) before = ticketPricing(env).ticketDiscount;
   }
-  if (type === 'AMOUNT' && value > base) throw bad('POS_DISCOUNT_INVALID', tmsg('İndirim tutarı toplamı aşamaz.'));
+  if (type === 'AMOUNT' && value > base - before) throw bad('POS_DISCOUNT_INVALID', tmsg('İndirim tutarı toplamı aşamaz.'));
   // Yüzde ve üst sınır birlikte saklanır. Sepet büyüyünce sınır, küçülünce oran korunur.
-  const { amount, capped } = cappedDiscount(base, type, value, maxAmount);
+  const { amount, capped } = cappedDiscount(base - before, type, value, maxAmount);
   if (amount <= 0) throw bad('POS_DISCOUNT_INVALID', tmsg('İndirim tutarı sıfır.'));
-  const percent = percentOf(amount, base);
+  const percent = percentOf(before + amount, base);
   const label = type === 'PERCENT' ? `%${(value / 100).toLocaleString('tr-TR')}` : tl(value);
-  await gate(env, { action: 'DISCOUNT', amount, percent, roleOnly, summary: `${forLine ? `Kalem indirimi: ${line!.name}` : 'Adisyon indirimi'} ${label} (${tl(amount)}) · ${r.reason ?? ''}` });
+  await gate(env, { action: 'DISCOUNT', amount: before + amount, percent, roleOnly, summary: `${forLine ? `Kalem indirimi: ${line!.name}` : before ? 'Ek adisyon indirimi' : 'Adisyon indirimi'} ${label} (${tl(amount)}${before ? `, toplam ${tl(before + amount)}` : ''}) · ${r.reason ?? ''}` });
   const fields = { discountType: type, discountValue: value, discountMaxAmount: type === 'PERCENT' ? maxAmount : null, discountName: name, discountReason: r.reason, discountId, discountByName: ctx.staffName };
   const from = line ? { type: line.discountType, value: line.discountValue, name: line.discountName } : { type: env.t.discountType, value: env.t.discountValue, name: env.t.discountName };
   if (line) await tx.posTicketLine.update({ where: { id: line.id }, data: fields });
-  else Object.assign(env.ticketData, fields);
+  else if (current.length) {
+    const extra: ExtraDiscount = { id: randomUUID(), type: type as ExtraDiscount['type'], value, maxAmount: fields.discountMaxAmount, name, reason: r.reason, discountId, byName: ctx.staffName };
+    env.ticketData.extraDiscounts = asJson([...extraDiscountsOf(env.t.extraDiscounts), extra]);
+  } else Object.assign(env.ticketData, fields, { extraDiscounts: [] });
   env.event.amount = amount;
-  return { ...(line ? { lineId: line.id, name: line.name } : { scope: 'TICKET' }), type, value, amount, percent, ...(capped ? { capped: true, maxAmount } : {}), ...(discountId ? { discountId } : {}), ...(name ? { discountName: name } : {}), reason: r.reason, ...(r.note ? { note: r.note } : {}), ...(from.type ? { from } : {}) };
+  return { ...(line ? { lineId: line.id, name: line.name } : { scope: 'TICKET' }), type, value, amount, percent, ...(current.length ? { added: true, discountTotal: before + amount } : {}), ...(capped ? { capped: true, maxAmount } : {}), ...(discountId ? { discountId } : {}), ...(name ? { discountName: name } : {}), reason: r.reason, ...(r.note ? { note: r.note } : {}), ...(from.type && !current.length ? { from } : {}) };
 }
 
 async function removeDiscount(env: OpsEnv) {
   const { tx, dto } = env;
-  const pricing = priceTicket(env.live.map((l) => ({ ...l, quantity: Number(l.quantity), promoAmount: l.parentLineId ? 0 : l.promoDiscount })), { ...env.t, promoAmount: env.t.promoDiscount });
+  const pricing = ticketPricing(env);
   const clear = { discountType: null, discountValue: null, discountMaxAmount: null, discountName: null, discountReason: null, discountId: null, discountByName: null };
   if (dto.lineId) {
     const line = topLine(env, dto.lineId);
@@ -654,10 +679,22 @@ async function removeDiscount(env: OpsEnv) {
     return { lineId: line.id, name: line.name, from: { type: line.discountType, value: line.discountValue, name: line.discountName, reason: line.discountReason, by: line.discountByName } };
   }
   if (!env.t.discountType) throw bad('POS_NO_DISCOUNT', tmsg('Adisyonda indirim yok.'));
+  const all = ticketDiscounts(env.t);
+  const gone = dto.discountKey ? all.find((d) => d.id === dto.discountKey) : undefined;
+  if (dto.discountKey && !gone) throw bad('POS_NO_DISCOUNT', tmsg('Adisyonda indirim yok.'));
+  if (gone && all.length > 1) {
+    const [first, ...rest] = all.filter((d) => d !== gone);
+    const next = { discountType: first.type, discountValue: first.value, discountMaxAmount: first.maxAmount, discountName: first.name, discountReason: first.reason, discountId: first.discountId, discountByName: first.byName, extraDiscounts: asJson(rest) };
+    // Yüzdeler kalan tutara uygulandığından etki, toplamların farkıdır.
+    env.event.amount = pricing.ticketDiscount - ticketPricing(env, next).ticketDiscount;
+    await gate(env, { action: 'DISCOUNT', amount: env.event.amount, summary: `Adisyon indirimi kaldırıldı${gone.name ? `: ${gone.name}` : ''}` });
+    Object.assign(env.ticketData, next);
+    return { scope: 'TICKET', from: { type: gone.type, value: gone.value, name: gone.name, reason: gone.reason, by: gone.byName }, left: all.length - 1 };
+  }
   env.event.amount = pricing.ticketDiscount;
   await gate(env, { action: 'DISCOUNT', amount: env.event.amount, summary: 'Adisyon indirimi kaldırıldı' });
-  Object.assign(env.ticketData, clear);
-  return { scope: 'TICKET', from: { type: env.t.discountType, value: env.t.discountValue, name: env.t.discountName, reason: env.t.discountReason, by: env.t.discountByName } };
+  Object.assign(env.ticketData, clear, { extraDiscounts: [] });
+  return { scope: 'TICKET', ...(all.length > 1 ? { removed: all.length } : {}), from: { type: env.t.discountType, value: env.t.discountValue, name: env.t.discountName, reason: env.t.discountReason, by: env.t.discountByName } };
 }
 
 async function serviceCharge(env: OpsEnv) {

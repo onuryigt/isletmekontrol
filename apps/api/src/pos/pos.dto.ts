@@ -731,6 +731,10 @@ export class TicketCommandDto {
   @IsOptional() @IsUUID() discountId?: string;
   @IsOptional() @IsIn(['PERCENT', 'AMOUNT']) discountType?: 'PERCENT' | 'AMOUNT';
   @IsOptional() @IsInt() @Min(1) @Max(100_000_000) discountValue?: number;
+  /** DISCOUNT (adisyon): var olan indirimin yerine geçmez, kalan tutara eklenir. */
+  @IsOptional() @IsBoolean() addDiscount?: boolean;
+  /** REMOVE_DISCOUNT (adisyon): yalnız bu indirim (`discounts[].id`). Verilmezse hepsi kalkar. */
+  @IsOptional() @IsString() @Length(1, 36) discountKey?: string;
   /** SERVICE_CHARGE: işletmenin servis ücretini uygula ya da kaldır. */
   @IsOptional() @IsIn(['APPLY', 'REMOVE']) serviceCharge?: 'APPLY' | 'REMOVE';
   /** PRICE_OVERRIDE / ADD_ITEM (açık fiyatlı ürün): birim fiyat, kuruş. */
