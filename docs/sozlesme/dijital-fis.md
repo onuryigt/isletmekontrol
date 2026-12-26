@@ -6,7 +6,7 @@ Sunucu hazır, ekran yapılmadı. Varsayılan kapalıdır. Seçenek şablon düz
 - Fişi okuma: `POST /pos/qr/receipt`, gövde `{ "token": "<# sonrası>" }`. Oturum gerekmez.
   - `status`: `OPEN` (hesap daha ödenmedi) ya da `PAID`.
   - `business`, `branchName`, `ticketNumber`, `tableName`, `openedAt`, `closedAt`, `timezone`, `currency`
-  - `lines[]`: `name`, `quantity`, `unit` (boşsa adet), `unitPrice`, `total`, `discount`, `treat`, `detail[]`
+  - `lines[]`: `name`, `quantity`, `unit` (boşsa adet; tartılanda `kg`), `unitPrice`, `total`, `discount`, `treat`, `detail[]`
   - `subtotal`, `discountTotal`, `treatTotal`, `serviceCharge`, `total`, `taxes[]` (`rateBp`, `base`, `tax`), `payments[]` (`name`, `amount`), `paidTotal`, `refundedTotal`, `footer`
   - Tutarlar kuruştur ve adisyonun güncel hâlidir: iade ya da düzeltme sonradan görünür.
   - `fiscal: false`: sayfada "Mali değeri yoktur" yazılmalıdır.

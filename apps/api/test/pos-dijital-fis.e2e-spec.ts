@@ -44,4 +44,10 @@ describe('dijital fiş', () => {
     await k.kit.cmd(k.M(), t, { type: 'CANCEL_TICKET', reason: 'Yanlış adisyon' });
     await read(link(t.id)).expect(404);
   });
+
+  it('tartılan ürünün birimi kg gelir', async () => {
+    const t = await k.ticketWith(k.M(), [[k.items.cay, 1]]);
+    await k.db.query(`UPDATE pos_menu_items SET sale_unit = 'KG' WHERE id = $1`, [k.items.cay]);
+    expect((await read(link(t.id)).expect(200)).body.lines[0]).toMatchObject({ name: 'Çay', unit: 'kg' });
+  });
 });

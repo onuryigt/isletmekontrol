@@ -449,6 +449,7 @@ export function sampleBill(kind: 'BILL' | 'RECEIPT' = 'RECEIPT'): BillReceiptDat
     paidTotal: 55_600,
     wifi: [{ ssid: 'OrnekKafe-Misafir', password: 'kahve2026', label: null }],
     qr: { url: 'https://ornek.example/yorum', caption: 'Görüşünüzü yazın' },
+    trackingUrl: '',
     footer: 'Bizi tercih ettiğiniz için teşekkürler!',
     currency: 'TRY',
   };

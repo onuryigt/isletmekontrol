@@ -132,6 +132,7 @@ export interface BillReceiptData {
   /** Yanıtı beklenen kart ödemesi var ya da sipariş internetten ödendi; `paidTotal` bunları saymaz. */
   paymentStarted?: boolean;
   wifi: { ssid: string; password?: string | null; label?: string | null }[];
+  /** Boş değer yalnız önizlemede; alan yoksa kod bloğu basılmaz. */
   trackingUrl?: string;
   /** İşletmenin bahşiş yüzdeleri; yalnız öneri açıkken gelir. */
   tipRates?: number[];

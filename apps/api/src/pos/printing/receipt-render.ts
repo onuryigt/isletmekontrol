@@ -433,6 +433,8 @@ function renderBill(out: Out, b: ReceiptBlock, d: BillReceiptData, cfg: RenderSe
     case 'QR': {
       const receipt = opt(b, 'digitalReceipt', false);
       if (receipt || opt(b, 'orderTracking', false)) {
+        // Kesintide kasanın kendi bastığı fişte kod üretilemez; boş değer yalnız önizlemede gelir.
+        if (d.trackingUrl === undefined) return;
         out.text(receipt ? 'Fişinizi telefonunuzda açın' : 'Siparişinizi takip edin', { align: 'center' });
         if (d.trackingUrl) out.lines.push({ kind: 'qr', value: d.trackingUrl, align: 'center' });
         else out.text('[Takip kodu baskıda oluşur]', { align: 'center' });

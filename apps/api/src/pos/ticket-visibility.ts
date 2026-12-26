@@ -3,8 +3,8 @@
  * adisyonlarını görür: garsonu kendisi olan; garson yoksa kendisinin açtığı. Sahipsiz adisyon (misafirin telefonundan
  * gelen sipariş) ve paket adisyonu herkese açıktır.
  *
- * Kural yalnız kasadan gelen canlı isteklere uygulanır. Kesintide yapılmış işlemler (`/pos/replay`) alınmış parayı
- * kaybetmesin diye denetlenmez.
+ * Kural yalnız kasadan gelen canlı isteklere uygulanır. Kesintide yapılmış işlemler (`/pos/replay` ve `offline: true`)
+ * alınmış parayı kaybetmesin diye denetlenmez.
  */
 import { ForbiddenException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';

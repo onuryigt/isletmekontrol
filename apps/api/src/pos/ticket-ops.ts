@@ -933,7 +933,7 @@ async function moveLines(env: OpsEnv) {
   // Hedef: adisyon ya da masa (boşsa yeni adisyon açılır; birden çok açık adisyonda seçim istenir).
   let targetId = dto.targetTicketId ?? null;
   let created = false;
-  if (!targetId && dto.tableId) {
+  if (!targetId && dto.tableId && !dto.offline) {
     // Masadaki tek adisyon kişiye kapalıysa onay istemeden söylenir.
     const there = await tx.posTicket.findMany({ where: { tableId: dto.tableId, status: 'OPEN', id: { not: t.id } }, select: { id: true }, take: 2 });
     if (there.length === 1) await assertTicketsVisible(tx, ctx, [there[0].id]);
@@ -957,7 +957,7 @@ async function moveLines(env: OpsEnv) {
       created = true;
     }
   }
-  await assertTicketsVisible(tx, ctx, [targetId]);
+  if (!dto.offline) await assertTicketsVisible(tx, ctx, [targetId]);
   const target = await loadTarget(env, targetId);
   const moved: { lineId: string; name: string; quantity: number }[] = [];
   // POS-4b: geri alma için taşınan satırlar (eski sıralarıyla), ayrılan kalemler ve kalemin taşındığı andaki hali.
@@ -1144,6 +1144,7 @@ async function undoMoveLines(env: OpsEnv, ev: EventRow) {
   const dstId = p.to.ticketId;
   if (t.id !== srcId && t.id !== dstId) throw bad('POS_UNDO_INVALID', tmsg('Bu taşıma bu adisyonun değil.'));
   const other = await env.host.load(tx, ctx, t.id === srcId ? dstId : srcId);
+  if (!env.dto.offline) await assertTicketsVisible(tx, ctx, [other.id]);
   const src = t.id === srcId ? t : other;
   const dst = t.id === dstId ? t : other;
   if (dst.status !== 'OPEN') throw stale(tmsg('Ürünlerin taşındığı adisyon kapanmış; geri alınamaz.'));

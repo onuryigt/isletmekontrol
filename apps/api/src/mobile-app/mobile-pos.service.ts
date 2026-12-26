@@ -30,6 +30,7 @@ import { QrService } from '../pos/qr/qr.service';
 import { returnablePayments } from '../pos/payments';
 import { openLines, quoteRefund, refundablePayments } from '../pos/refund-quote';
 import { gateAppRefund, reasonOptions } from '../pos/ticket-ops';
+import { assertTicketsVisible } from '../pos/ticket-visibility';
 import { maskCustomer, PosTicketsService } from '../pos/tickets.service';
 import { CloseAction, leftOf, lockFree, onTicketRefund, opId, postingOp, PreparedRefund, RefundIntent, RefundLine, reserveRefund, settleRefund, withRefundIntent } from './mobile-refund';
 import { lockRequest, requestReused } from './mobile-repeat';
@@ -647,6 +648,7 @@ export class MobilePosService {
     const prep = await this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const t = await tx.posTicket.findFirst({ where: { id: ticketId, branchId: ctx.branchId }, select: { id: true, status: true, version: true } });
       if (!t) throw new NotFoundException('Adisyon bulunamadı.');
+      await assertTicketsVisible(tx, ctx, [ticketId]);
       // Yanıtı kaybolan teslimin tekrarı: kod bu adisyonda kullanılmış ve kalemi eklenmiş.
       const past = repeatable && (await tx.mobileGiftRedemption.findFirst({ where: { businessId: ctx.businessId, code, ticketId, status: 'REDEEMED', ticketLineId: { not: null } }, orderBy: { closedAt: 'desc' } }));
       if (past) {

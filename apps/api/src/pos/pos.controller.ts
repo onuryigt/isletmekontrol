@@ -568,9 +568,10 @@ export class PosTerminalController {
   }
 
   @Get('tickets/:id')
-  async get(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Id() id: string) {
+  async get(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Id() id: string, @Query('offline') offline?: string) {
     const ctx = await this.auth.staff(authorization, session);
-    await this.tickets.visible(ctx, [id]);
+    // Kesinti kuyruğu adisyonun son halini okumadan bekleyen işlemi gönderemez.
+    if (offline !== '1') await this.tickets.visible(ctx, [id]);
     return this.tickets.get(ctx, id);
   }
 
@@ -594,7 +595,8 @@ export class PosTerminalController {
   ) {
     const ctx = await this.auth.staff(authorization, session, { write: true });
     requireVersion(version);
-    await this.tickets.visible(ctx, [id, dto.targetTicketId], dto.clientOpId);
+    // Kuyrukta tek kalan işlem toplu uçtan değil buradan gelir; aynı kural geçerlidir.
+    if (!dto.offline) await this.tickets.visible(ctx, [id, dto.targetTicketId], dto.clientOpId);
     return this.tickets.command(ctx, id, dto);
   }
 

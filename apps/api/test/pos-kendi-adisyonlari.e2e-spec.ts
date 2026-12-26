@@ -61,6 +61,7 @@ describe('yalnız kendi adisyonları', () => {
     await no(k.W().post(`/pos/tickets/${other.id}/lock`).send({}));
     await no(cmd({ type: 'ADD_ITEM', menuItemId: k.items.cay, quantity: 1 }));
     await no(cmd({ type: 'PAY', paymentMethodId: k.methods.cash.id }));
+    await no(k.W().post(`/pos/tickets/${other.id}/mobile-gift`).send({ code: '123456' }));
     await no(k.W().get(`/pos/kitchen/tickets/${other.id}`));
     await no(k.W().get(`/pos/tickets/${other.id}/loyalty`));
     await no(k.W().get('/pos/terminal/promotions').query({ ticketId: other.id }));
@@ -77,13 +78,11 @@ describe('yalnız kendi adisyonları', () => {
 
   it('kendi adisyonunu devredince yinelenen komut yanıtını alır, sonra adisyon kapanır; geçmişte yalnız kendisininki çıkar', async () => {
     const op = randomUUID();
-    let own = await k.ticketWith(k.W(), [[k.items.cay, 1]]);
+    await api().put(`/members/${k.cashier.membershipId}/permission-overrides/POS_ASSIGN_WAITER`).send({ effect: 'GRANT', scope: 'BRANCH' }).expect(200);
+    const own = await k.ticketWith(k.W(), [[k.items.cay, 1]]);
     const body = { clientOpId: op, version: own.version, type: 'SET_WAITER', membershipId: k.manager.membershipId };
-    const first = await k.W().post(`/pos/tickets/${own.id}/commands`).send(body);
-    if (first.status !== 200) {
-      // Devretme ayrı yetkidir; yönetici yapar.
-      own = (await k.kit.cmd(k.M(), (await k.M().get(`/pos/tickets/${own.id}`)).body, { type: 'SET_WAITER', membershipId: k.manager.membershipId })).ticket;
-    } else expect((await k.W().post(`/pos/tickets/${own.id}/commands`).send(body).expect(200)).body.duplicate).toBe(true);
+    await k.W().post(`/pos/tickets/${own.id}/commands`).send(body).expect(200);
+    expect((await k.W().post(`/pos/tickets/${own.id}/commands`).send(body).expect(200)).body.duplicate).toBe(true);
     await k.W().get(`/pos/tickets/${own.id}`).expect(403);
 
     let paid = await k.ticketWith(k.W(), [[k.items.cay, 1]]);
@@ -96,5 +95,40 @@ describe('yalnız kendi adisyonları', () => {
     await k.W().get(`/pos/receipts/${theirs.id}`).expect(403);
     expect((await k.W().get('/pos/tickets').query({ view: 'RECENT' }).expect(200)).body.map((t: any) => t.id)).toEqual([paid.id]);
     expect((await k.M().get('/pos/receipts').expect(200)).body.rows).toHaveLength(2);
+  });
+
+  it('kesintide yapılan işlem, adisyon bu arada başkasına geçse de kaydedilir: tek tek de toplu da', async () => {
+    const handed = async () => {
+      const t = await k.ticketWith(k.W(), [[k.items.cay, 1]]);
+      const next = (await k.kit.cmd(k.M(), t, { type: 'SET_WAITER', membershipId: k.manager.membershipId })).ticket;
+      // Yöneticinin düzenleme kilidi dolmuş olsun; kilit bu kuralın konusu değil.
+      await k.db.query('UPDATE pos_tickets SET lock_expires_at = NULL WHERE id = $1', [t.id]);
+      return next;
+    };
+    const add = (version: number, extra = {}) => ({ clientOpId: randomUUID(), version, type: 'ADD_ITEM', menuItemId: k.items.cay, quantity: 1, ...extra });
+    const t = await handed();
+    await k.W().post(`/pos/tickets/${t.id}/commands`).send(add(t.version)).expect(403);
+    await k.W().get(`/pos/tickets/${t.id}`).expect(403);
+    const now = (await k.W().get(`/pos/tickets/${t.id}`).query({ offline: 1 }).expect(200)).body;
+    const off = { offline: true, clientAt: new Date().toISOString() };
+    const added = (await k.W().post(`/pos/tickets/${t.id}/commands`).send(add(now.version, off)).expect(200)).body.ticket;
+    const paid = (await k.W().post(`/pos/tickets/${t.id}/commands`).send({ clientOpId: randomUUID(), version: added.version, type: 'PAY', paymentMethodId: k.methods.cash.id, mode: 'AMOUNT', amount: added.total, expectedRemaining: added.total, ...off }).expect(200)).body.ticket;
+    expect(paid).toMatchObject({ status: 'PAID', total: 2 * t.total });
+
+    const u = await handed();
+    const { results } = (await k.W().post('/pos/replay').send({ ops: [{ kind: 'COMMAND', ticketId: u.id, body: add(u.version, off) }] }).expect(200)).body;
+    expect(results[0].status).toBe('ok');
+    expect((await k.M().get(`/pos/tickets/${u.id}`).expect(200)).body.total).toBe(2 * u.total);
+  });
+
+  it('taşınan ürünü, hedef adisyon başkasınınsa geri alamaz', async () => {
+    const [from, to] = [await k.ticketWith(k.W(), [[k.items.cay, 2]]), await k.ticketWith(k.W(), [[k.items.tatli, 1]])];
+    await api().put(`/members/${k.cashier.membershipId}/permission-overrides/POS_MOVE_LINES`).send({ effect: 'GRANT', scope: 'BRANCH' }).expect(200);
+    const moved = await k.kit.cmd(k.W(), from, { type: 'MOVE_LINES', targetTicketId: to.id, lines: [{ lineId: from.lines[0].id, quantity: 1 }] });
+    const target = (await k.M().get(`/pos/tickets/${to.id}`)).body;
+    await k.kit.cmd(k.M(), target, { type: 'SET_WAITER', membershipId: k.manager.membershipId });
+    const { rows } = await k.db.query(`SELECT id FROM pos_ticket_events WHERE ticket_id = $1 AND type = 'MOVE_LINES'`, [from.id]);
+    const res = await k.W().post(`/pos/tickets/${from.id}/commands`).send({ clientOpId: randomUUID(), version: moved.ticket.version, type: 'UNDO_MOVE', eventId: rows[0].id }).expect(403);
+    expect(res.body.code).toBe('POS_TICKET_NOT_YOURS');
   });
 });

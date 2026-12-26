@@ -23,7 +23,7 @@ export function digitalReceipt(db: PrismaService, token: unknown) {
       business: { name, legalName, address, phone, taxOffice, taxNumber },
       branchName: d.branchName, ticketNumber: d.ticketNumber, tableName: d.tableName, orderType: d.orderType,
       openedAt: d.openedAt, closedAt: d.closedAt, timezone: d.timezone, currency: d.currency,
-      lines: d.lines.map((l) => ({ name: l.name, quantity: l.quantity, unit: l.unit ?? null, unitPrice: l.unitPrice, total: l.total, discount: l.discount ?? 0, treat: !!l.treat, detail: l.printAsSingleLine ? [] : l.detail })),
+      lines: d.lines.map((l) => ({ name: l.name, quantity: l.quantity, unit: l.unit ?? (l.weighed ? 'kg' : null), unitPrice: l.unitPrice, total: l.total, discount: l.discount ?? 0, treat: !!l.treat, detail: l.printAsSingleLine ? [] : l.detail })),
       subtotal: d.subtotal, discountTotal: d.discountTotal, treatTotal: d.treatTotal, serviceCharge: d.serviceCharge, total: d.total,
       taxes: d.taxes,
       payments: d.payments.map((p) => ({ name: p.name, amount: p.amount })),
