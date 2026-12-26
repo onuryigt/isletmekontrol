@@ -12,3 +12,5 @@
 # Boş geçilebilen ya da varsayılanlı sütunlar, yeni dosya tablosu, genişleyen tür denetimleri (hiçbir kayıt reddedilmez), saatin
 # işlevine zamanı gelmiş bildirim ve sadakat yöneten rollere üç yeni izin ekler; eski sürüm bilmediği izni ve yeni durumu atlar.
 20270301271000_uygulama_icerigi ec82651bc006147755035259b1ac21f8066c818de5c0ae9d3df4ac4684ef54ac
+# Stok hareketine boş geçilebilen bir sütun; eski sürüm kullanmaz.
+20270301265100_ret_hareketinin_girisi eb722d3eb875a2df4bc4b35b766bb4fd0ff145da149505bc4bca13498aec291d
