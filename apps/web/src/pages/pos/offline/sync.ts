@@ -198,7 +198,7 @@ export type SyncEvent =
   | { type: 'cashdiff'; entry: OutboxEntry; amount: number; resolution: 'REFUNDED' | 'KEPT' }
   /** §24: ana kasadan gelen nakit güncel kalanla işlendi ya da (kısmen) kasa farkına yazıldı. */
   | { type: 'hubpay'; entry: OutboxEntry; held?: NonNullable<ReplayResult['held']>; rebased?: NonNullable<ReplayResult['rebased']>; hubRejected?: OpError; manager?: OpError }
-  | { type: 'paymentVerified'; entry: OutboxEntry; outcome: 'paid' | 'refunded' }
+  | { type: 'paymentVerified'; entry: OutboxEntry; outcome: 'paid' | 'refunded' | 'voided' | 'kept' | 'partialKept' | 'partialRefund' }
   /** Yanıtı kaybolmuş olabilecek işlem sunucuya soruldu. */
   | { type: 'probed'; entry: OutboxEntry; applied: boolean }
   | { type: 'drained'; remaining: number };
@@ -752,6 +752,10 @@ export class SyncEngine {
       try {
         const st = await this.d.transport.opStatus!(cur.opId, tok);
         if (this.d.outbox.find(cur.seq) !== cur) continue;
+        if (await this.finishKnownResult(cur, st)) {
+          progressed = true;
+          continue;
+        }
         // Yalnız aynı kimliğe ait açık bir "işlenmedi" yanıtı yeniden gönderime izin verir.
         if (cur.cmd?.type === 'PAY' && !this.confirmedPayment(cur, st) &&
             (st.clientOpId !== cur.opId || st.applied !== false || st.payment || st.cashDiff || st.abandoned ||
@@ -770,6 +774,12 @@ export class SyncEngine {
       } catch (err) {
         if (this.d.outbox.find(cur.seq) !== cur) continue;
         const oe = toOpError(err);
+        if (cur.cmd?.type === 'PAY' && [400, 403, 404].includes(oe.status)) {
+          const code = 'POS_PAYMENT_UNVERIFIED';
+          await this.toConflict(cur, { status: oe.status, code, message: paymentReview(code)! }, { kind: 'payment', options: ['verify_payment'] });
+          progressed = true;
+          continue;
+        }
         // Eski sunucuda kalem çakışması denetimine ve aynı anahtarla gönderime dön.
         if (cur.cmd?.type !== 'PAY' && (isApiNotFoundRoute(err) || (oe.status >= 400 && oe.status < 500 && oe.status !== 401 && oe.status !== 408 && oe.status !== 429))) {
           this.probed.add(cur.opId);
@@ -1167,6 +1177,38 @@ export class SyncEngine {
     return true;
   }
 
+  /** Gönderim yanıtı kayıpsa kesin iptali veya tutarı tam karşılayan kasa farkını kapat.
+   * Yönetici tarafından başlatılmış ayrı fark yazımında kendi kararını doğrulama kuralı sürer. */
+  private async finishKnownResult(e: OutboxEntry, st: OpStatus): Promise<boolean> {
+    if (e.cmd?.type !== 'PAY' || e.cashDiffRequest || st.clientOpId !== e.opId || st.abandoned ||
+        (st.type && st.type !== 'PAY') || (st.ticketId && st.ticketId !== e.ticketId) ||
+        (st.ticket && st.ticket.id !== e.ticketId)) return false;
+    const amount = e.cmd.amount;
+    if (!Number.isSafeInteger(amount) || !amount || amount <= 0) return false;
+    const { payment, cashDiff, ticket } = st;
+    const validDiff = !!cashDiff && !!cashDiff.id?.trim() && Number.isSafeInteger(cashDiff.amount) && cashDiff.amount > 0;
+    let outcome: 'voided' | 'kept' | 'partialKept' | 'partialRefund';
+    if (st.applied === false && !payment && validDiff && cashDiff.amount === amount && cashDiff.resolution === 'KEPT') {
+      outcome = 'kept';
+    } else {
+      if (st.applied !== true || !ticket || !payment?.id?.trim()) return false;
+      if (payment.status === 'VOIDED' && payment.amount === amount && !cashDiff) outcome = 'voided';
+      else if (payment.status === 'SUCCESS' && Number.isSafeInteger(payment.amount) && payment.amount > 0 &&
+          validDiff && cashDiff.amount === amount - payment.amount &&
+          (cashDiff.resolution === 'REFUNDED' || cashDiff.resolution === 'KEPT')) {
+        outcome = cashDiff.resolution === 'KEPT' ? 'partialKept' : 'partialRefund';
+      } else return false;
+    }
+    if (!await this.d.outbox.finishVerifiedPayment(e)) return true;
+    this.probed.delete(e.opId);
+    if (ticket) {
+      this.noteTicket(ticket);
+      this.d.onTicket(ticket);
+    }
+    this.d.onEvent({ type: 'paymentVerified', entry: e, outcome });
+    return true;
+  }
+
   private confirmedPayment(e: OutboxEntry, st: OpStatus): boolean {
     const amount = e.cmd?.type === 'PAY' ? e.cmd.amount : undefined;
     const ticket = st.ticket;
@@ -1183,6 +1225,7 @@ export class SyncEngine {
     const st = await this.d.transport.opStatus(e.opId, tok);
     const amount = e.cmd?.type === 'PAY' ? e.cmd.amount : undefined;
     const code = e.conflict?.code;
+    if (code === 'POS_PAYMENT_UNVERIFIED' && await this.finishKnownResult(e, st)) return;
     const ticket = st.ticket;
     const paid = (code === 'POS_OP_APPLIED' || code === 'POS_PAYMENT_UNVERIFIED') && this.confirmedPayment(e, st);
     const refunded = (code === 'POS_PAYMENT_HELD_RESOLVED' || code === 'POS_PAYMENT_UNVERIFIED') && st.applied === false && !st.payment &&

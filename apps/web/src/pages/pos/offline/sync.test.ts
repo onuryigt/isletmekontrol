@@ -935,7 +935,43 @@ describe('eşitleyici (sync)', () => {
     expect(s.outbox.size).toBe(0);
   });
 
+  it.each(['voided', 'kept', 'partialRefund', 'partialKept', '400', '403', '404'])('kayıp ödeme sorgusunda %s sonucu yeniden para almadan ayrıştırılır', async outcome => {
+    const s = setup();
+    const { id } = await s.openOffline([]);
+    s.flags.offline = false;
+    await s.engine.drain();
+    const op = await s.outbox.add(s.base({ ticketId: id, maybeSent: true,
+      cmd: { type: 'PAY', paymentMethodId: 'cash', amount: 2000, mode: 'AMOUNT' } }));
+    const add = await s.outbox.add(s.base({ ticketId: id, cmd: { type: 'ADD_ITEM', menuItemId: 'cay' } }));
+    const transport: SyncTransport = s.srv.transport;
+    transport.opStatus = async clientOpId => {
+      if (Number(outcome)) throw new ApiError(Number(outcome), 'Sorgu reddedildi');
+      if (outcome === 'kept') return { clientOpId, applied: false, cashDiff: { ...refund, resolution: 'KEPT' } };
+      const base = { clientOpId, applied: true, type: 'PAY', ticketId: id, ticket: s.srv.tickets.get(id) };
+      if (outcome === 'voided') return { ...base, payment: { ...receipt, status: 'VOIDED' } };
+      return { ...base, payment: { ...receipt, amount: 1500 }, cashDiff: { ...refund, amount: 500,
+        resolution: outcome === 'partialKept' ? 'KEPT' : 'REFUNDED' } };
+    };
+    const calls = s.srv.calls.length;
+    await s.engine.drain();
+    s.engine.stop();
+    if (Number(outcome)) {
+      expect(s.outbox.find(op.seq)?.conflict?.options).toEqual(['verify_payment']);
+      expect(s.srv.calls).toHaveLength(calls);
+    } else {
+      expect(s.outbox.find(op.seq)).toBeUndefined();
+      expect(s.outbox.find(add.seq)).toBeUndefined();
+      expect(s.events).toContainEqual(expect.objectContaining({ type: 'paymentVerified', outcome }));
+      expect(s.srv.calls).toHaveLength(calls + 1);
+    }
+  });
+
   it.each<Partial<OpStatus>>([
+    { applied: true, payment: { ...receipt, status: 'VOIDED', amount: 1999 } },
+    { applied: true, payment: { ...receipt, amount: 1500 }, cashDiff: { ...refund, amount: 499 } },
+    { applied: true, payment: { ...receipt, amount: 1500 }, cashDiff: { ...refund, amount: 500, resolution: 'OTHER' } },
+    { applied: false, cashDiff: { ...refund, amount: 1999, resolution: 'KEPT' } },
+    { applied: false, cashDiff: { ...refund, resolution: 'KEPT' }, clientOpId: 'other' },
     { applied: true }, { applied: true, payment: { ...receipt, status: 'PENDING' } },
     { applied: false, clientOpId: 'other' }, { applied: false, cashDiff: refund },
     { applied: false, abandoned: { at: '2026-12-01', byName: 'Ali' } },

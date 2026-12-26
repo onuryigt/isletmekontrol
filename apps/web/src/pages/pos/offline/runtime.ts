@@ -1085,9 +1085,14 @@ export class OfflineRuntime {
         void this.log.add('resolved', `Kasa farkı (${this.staff?.name ?? 'personel'}): ${this.describe(e.entry)} için kaydedilen fark — ${fmtMoney(e.amount)} ${e.resolution === 'REFUNDED' ? 'müşteriye iade edildi' : 'kasada fazla'}.`);
         break;
       case 'paymentVerified': {
-        const text = e.outcome === 'paid'
-          ? 'Ödeme adisyona daha önce işlenmiş. Kasa farkı yazılmadı. Yeniden para almayın veya iade yapmayın.'
-          : 'İade kaydı doğrulandı. Müşteriye ikinci kez para vermeyin.';
+        const text = {
+          paid: 'Ödeme adisyona daha önce işlenmiş. Kasa farkı yazılmadı. Yeniden para almayın veya iade yapmayın.',
+          refunded: 'İade kaydı doğrulandı. Müşteriye ikinci kez para vermeyin.',
+          voided: 'Ödeme iptal edilmiş. Güncel adisyonu ve kasa hareketlerini kontrol edin.',
+          kept: 'Tutar kasa farkına kaydedilmiş. Yeniden para almayın.',
+          partialKept: 'Ödemenin bir kısmı adisyona, kalanı kasa farkına kaydedilmiş. Yeniden para almayın.',
+          partialRefund: 'Ödemenin bir kısmı adisyona kaydedilmiş, kalanı iade edilmiş. Tekrar iade yapmayın.',
+        }[e.outcome];
         void this.log.add('resolved', `${this.describe(e.entry)} · ${e.entry.staffName} · ${e.entry.opId} · ${text}`);
         this.ui({ type: 'toast', severity: 'warning', text: `${this.ticketName(e.entry.ticketId)} · ${text}` });
         break;

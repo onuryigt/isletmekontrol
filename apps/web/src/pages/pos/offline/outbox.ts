@@ -503,7 +503,8 @@ export class Outbox {
   finishVerifiedPayment(entry: OutboxEntry): Promise<boolean> {
     return this.serial(async () => {
       const removed = await this.db.deleteIf<OutboxEntry>('outbox', entry.seq, row =>
-        row.opId === entry.opId && row.ticketId === entry.ticketId && row.state === 'conflict' &&
+        row.opId === entry.opId && row.ticketId === entry.ticketId && row.state === entry.state &&
+        (row.state === 'conflict' || (row.state === 'queued' && !!row.maybeSent && !row.cashDiffRequest)) &&
         row.cmd?.type === 'PAY' && entry.cmd?.type === 'PAY' && row.cmd.amount === entry.cmd.amount &&
         row.conflict?.at === entry.conflict?.at && row.conflict?.code === entry.conflict?.code);
       if (removed) {
