@@ -14028,6 +14028,18 @@ model HqConversation {
   branchReadByName  String?   @map("branch_read_by_name")
   taskId            String?   @map("task_id") @db.Uuid
   supportTicketId   String?   @map("support_ticket_id") @db.Uuid
+  /// Şubeler arası yazışmada karşı şube; "HQ" yanının alanları ona aittir. Boşsa karşı yan genel merkezdir.
+  peerBranchId      String?   @map("peer_branch_id") @db.Uuid
+  /// Son mesajı yazan üyelik: iki şubeyi de yöneten kişi kendi mesajının ardından yan değiştirmez.
+  lastMessageById   String?   @map("last_message_by_id") @db.Uuid
+  hqAssigneeId      String?   @map("hq_assignee_id") @db.Uuid
+  hqAssigneeName    String?   @map("hq_assignee_name")
+  branchAssigneeId   String?  @map("branch_assignee_id") @db.Uuid
+  branchAssigneeName String?  @map("branch_assignee_name")
+  /// Konunun bitmesi beklenen zaman (yanıt zamanından ayrıdır; yanıt gelince silinmez).
+  resolveDueAt      DateTime? @map("resolve_due_at")
+  /// Açan yanın karşısından gelen ilk yanıt.
+  firstReplyAt      DateTime? @map("first_reply_at")
   closedAt          DateTime? @map("closed_at")
   createdAt         DateTime  @default(now()) @map("created_at")
   updatedAt         DateTime  @updatedAt @map("updated_at")
@@ -14035,6 +14047,7 @@ model HqConversation {
   @@unique([accountId, number])
   @@unique([accountId, id])
   @@index([accountId, branchId, lastMessageAt])
+  @@index([accountId, peerBranchId, lastMessageAt])
   @@map("hq_conversations")
 }
 
@@ -14057,6 +14070,23 @@ model HqMessage {
   @@index([accountId])
   @@index([conversationId, createdAt])
   @@map("hq_messages")
+}
+
+/// Mesajın ikinci ve sonraki dosyaları; ilki mesaj satırındadır.
+model HqMessageFile {
+  id        String   @id @default(uuid()) @db.Uuid
+  accountId String   @map("account_id") @db.Uuid
+  messageId String   @map("message_id") @db.Uuid
+  fileKey   String   @map("file_key")
+  fileName  String   @map("file_name")
+  fileMime  String   @map("file_mime")
+  fileSize  Int      @map("file_size")
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([accountId])
+  @@index([messageId])
+  @@map("hq_message_files")
 }
 
 /// Panelden ürün ekibine gönderilen öneri ya da geri bildirim. Platform
