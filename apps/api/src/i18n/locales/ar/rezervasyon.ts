@@ -1,0 +1,28 @@
+const dict: Record<string, string> = {
+  "{masa} masası {bas} ile {bit} arasında başka rezervasyona ayrılmış.": "الطاولة {masa} محجوزة مسبقًا بين {bas} و{bit}.",
+  "Süre 15 dakika ile 24 saat arasında olmalı.": "يجب أن تكون المدة بين 15 دقيقة و24 ساعة.",
+  "Bir rezervasyona en çok 10 masa verilir.": "يمكن تخصيص 10 طاولات كحد أقصى للحجز الواحد.",
+  "Misafirin adını girin (en çok 60 harf).": "أدخل اسم الضيف (60 حرفًا كحد أقصى).",
+  "Engel nedenini yazın (en çok 500 harf).": "اكتب سبب الحظر (500 حرف كحد أقصى).",
+  "Rezervasyonun durumu bu işleme uygun değil. Listeyi yenileyin.": "حالة الحجز لا تسمح بهذا الإجراء. حدّث القائمة.",
+  "Rezervasyonun saati geçmiş.": "انقضى وقت الحجز.",
+  "Bu şubenin rezervasyonlarını yönetme yetkiniz yok.": "ليست لديك صلاحية إدارة حجوزات هذا الفرع.",
+  "Rezervasyon bulunamadı.": "الحجز غير موجود.",
+  "Gün ya da saat geçersiz. Saatin ileri alındığı gece o saat yoktur.": "التاريخ أو الوقت غير صالح. في ليلة تقديم الساعة لا وجود لهذا الوقت.",
+  "Rezervasyon en çok bir yıl sonraya alınır.": "يمكن الحجز قبل سنة واحدة كحد أقصى.",
+  "Bu misafir engelli. Notunu okuyun; yine de almak için onaylayın.": "هذا الضيف محظور. اقرأ الملاحظة وأكّد إذا أردت قبول الحجز رغم ذلك.",
+  "Rezervasyonun gününü ve saatini girin.": "أدخل تاريخ الحجز ووقته.",
+  "Bu istek kimliği başka bir işlemde kullanılmış. Yeniden deneyin.": "استُخدم معرّف الطلب هذا في عملية أخرى. حاول مرة أخرى.",
+  "Rezervasyon bu arada değişti. Listeyi yenileyin.": "تغيّر الحجز في هذه الأثناء. حدّث القائمة.",
+  "Rezervasyonun saati gelmeden \"gelmedi\" denemez.": "لا يمكن تسجيل عدم الحضور قبل حلول وقت الحجز.",
+  "Rezervasyona bir günden çok var. Önce gününü değiştirin.": "ما زال على الحجز أكثر من يوم. غيّر تاريخه أولًا.",
+  "Seçilen adisyon bir masada değil.": "الفاتورة المحددة ليست على أي طاولة.",
+  "Seçilen adisyon bu masalarda değil.": "الفاتورة المحددة ليست على هذه الطاولات.",
+  "Misafirin oturacağı masayı seçin.": "اختر الطاولة التي سيجلس عليها الضيف.",
+  "Misafir bulunamadı.": "الضيف غير موجود.",
+  "Misafir engelleme yetkiniz yok.": "ليست لديك صلاحية حظر الضيوف.",
+  "Misafirin açık rezervasyonu ya da siparişi var. Önce onu kapatın.": "لدى الضيف حجز أو طلب مفتوح. أغلقه أولًا.",
+  "Paket adisyonuna rezervasyon bağlanmaz.": "لا يمكن ربط حجز بفاتورة توصيل.",
+};
+
+export default dict;

@@ -1,0 +1,28 @@
+const dict: Record<string, string> = {
+  "{masa} masası {bas} ile {bit} arasında başka rezervasyona ayrılmış.": "Стол {masa} уже забронирован с {bas} до {bit}.",
+  "Süre 15 dakika ile 24 saat arasında olmalı.": "Длительность должна быть от 15 минут до 24 часов.",
+  "Bir rezervasyona en çok 10 masa verilir.": "Для одной брони можно выбрать не более 10 столов.",
+  "Misafirin adını girin (en çok 60 harf).": "Введите имя гостя (не более 60 символов).",
+  "Engel nedenini yazın (en çok 500 harf).": "Укажите причину блокировки (не более 500 символов).",
+  "Rezervasyonun durumu bu işleme uygun değil. Listeyi yenileyin.": "Статус брони не позволяет выполнить это действие. Обновите список.",
+  "Rezervasyonun saati geçmiş.": "Время брони уже прошло.",
+  "Bu şubenin rezervasyonlarını yönetme yetkiniz yok.": "У вас нет прав управлять бронями этого филиала.",
+  "Rezervasyon bulunamadı.": "Бронь не найдена.",
+  "Gün ya da saat geçersiz. Saatin ileri alındığı gece o saat yoktur.": "Неверная дата или время. В ночь перевода часов вперёд этого времени не существует.",
+  "Rezervasyon en çok bir yıl sonraya alınır.": "Бронь можно оформить не более чем на год вперёд.",
+  "Bu misafir engelli. Notunu okuyun; yine de almak için onaylayın.": "Этот гость заблокирован. Прочитайте заметку и подтвердите, если всё равно хотите принять бронь.",
+  "Rezervasyonun gününü ve saatini girin.": "Укажите дату и время брони.",
+  "Bu istek kimliği başka bir işlemde kullanılmış. Yeniden deneyin.": "Этот идентификатор запроса уже использован в другой операции. Попробуйте ещё раз.",
+  "Rezervasyon bu arada değişti. Listeyi yenileyin.": "Бронь за это время изменилась. Обновите список.",
+  "Rezervasyonun saati gelmeden \"gelmedi\" denemez.": "Нельзя отметить неявку до наступления времени брони.",
+  "Rezervasyona bir günden çok var. Önce gününü değiştirin.": "До брони больше суток. Сначала измените её дату.",
+  "Seçilen adisyon bir masada değil.": "Выбранный счёт не относится ни к одному столу.",
+  "Seçilen adisyon bu masalarda değil.": "Выбранный счёт не относится к этим столам.",
+  "Misafirin oturacağı masayı seçin.": "Выберите стол, за который сядет гость.",
+  "Misafir bulunamadı.": "Гость не найден.",
+  "Misafir engelleme yetkiniz yok.": "У вас нет прав блокировать гостей.",
+  "Misafirin açık rezervasyonu ya da siparişi var. Önce onu kapatın.": "У гостя есть открытая бронь или заказ. Сначала закройте их.",
+  "Paket adisyonuna rezervasyon bağlanmaz.": "Бронь нельзя привязать к счёту доставки.",
+};
+
+export default dict;
