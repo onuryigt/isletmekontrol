@@ -30,6 +30,12 @@ it('kart ayırması ana kasada tahsilata dönüşmez, başka kasanın nakdini du
   }));
   expect((await ask('hold')).body).toMatchObject({ result: 'accepted', cloudHeld: true });
   await ask('check');
+  const result = (terminalId: string, tutar: number) => gonder(s, istek(id, terminalId, {
+    tutar, kalan: 6000, ayir: true, opId,
+    ek: { cloudPhase: 'result', paymentMethodId: KART, cloudResult: { status: 'REJECTED' } },
+  }));
+  expect((await result(UCUNCU, 2000)).body).toMatchObject({ result: 'rejected' });
+  expect((await result(IKINCI, 1000)).body).toMatchObject({ result: 'rejected' });
   const db = createPosDb(s.ana.depo);
   try {
     const fresh = new PrintReviews(db, id => id);
@@ -98,4 +104,69 @@ it('ana kasa bağlantısı kopunca bilinen nakit sunucuya ulaşmadan tam kart ta
   fireEvent.click(within(await nakitPenceresi(s.ikinci!, 'Kredi kartı')).getByRole('button', { name: 'Cihazda onaylandı, kaydet' }));
   await waitFor(() => expect(uyarilar(s.ikinci!).join(' ')).toMatch(/Başka kasada bu hesaptan ödeme alınmış/), UZUN);
   expect(s.srv.tickets.get(id)!.payments).toEqual([]);
+});
+
+it('ikinci kasada 20 TL karttan sonra ana kasa 60 yerine yalnız kalan 40 TL için izin verir', async () => {
+  const id = await ac();
+  await bekle(4000);
+  const k = s.ikinci!;
+  fireEvent.click(k.q.getByRole('button', { name: 'Ödeme ekranı' }));
+  for (const n of ['2', '0']) fireEvent.click(k.q.getAllByRole('button').find((b: HTMLElement) => b.textContent === n)!);
+  fireEvent.click(within(await nakitPenceresi(k, 'Kredi kartı')).getByRole('button', { name: 'Cihazda onaylandı, kaydet' }));
+  await waitFor(() => expect(s.srv.tickets.get(id)?.paidTotal).toBe(2000), UZUN);
+  await bekle(3000);
+  expect(s.kabuk.yayin(id)?.paid).toBe(2000);
+  expect(await ayir(s, id, UCUNCU, 6000, 6000)).toMatchObject({ result: 'rejected' });
+  expect(await ayir(s, id, UCUNCU, 4000, 4000)).toMatchObject({ result: 'accepted' });
+  const db = createPosDb(s.ana.depo);
+  try {
+    const [op, payment] = [...s.srv.paymentsByOp.entries()][0];
+    payment.status = 'SUCCESS';
+    const key = 'hubChecks:' + ANA;
+    expect(await db.get('meta', key)).toMatchObject([{ opId: op, ticketId: id }]);
+    const fetch = s.srv.fetchImpl;
+    let checked = false;
+    s.srv.fetchImpl = async (url, init) => {
+      if (String(url).endsWith('/ops/' + op)) checked = true;
+      return fetch(url, init);
+    };
+    s.ana.ag.kopuk = false;
+    await waitFor(async () => expect(await db.get('meta', key)).toEqual([]), { timeout: 60_000 });
+    expect(checked).toBe(true);
+    expect(s.srv.paymentsByOp.size).toBe(1);
+  } finally { db.close(); }
+});
+
+it.each([true, false])('403 sonrası yalnız çekim onaylanmamışsa kilit kalkar (harici cihaz %s)', async harici => {
+  const eski = pkg.paymentMethods[1];
+  if (!harici) pkg.paymentMethods[1] = { ...eski, terminalType: 'CARD', terminalAvailable: true };
+  try {
+    const id = await ac();
+    await bekle(4000);
+    const fetch = s.srv.fetchImpl;
+    let rejected = false;
+    s.srv.fetchImpl = async (url, init) => {
+      if (String(url).endsWith('/commands') && String(init?.body).includes('"PAY"')) {
+        rejected = true;
+        return new Response(JSON.stringify({ statusCode: 403, code: 'FORBIDDEN', message: 'Bu yöntem kapalı.' }), { status: 403, headers: { 'Content-Type': 'application/json' } });
+      }
+      return fetch(url, init);
+    };
+    fireEvent.click(within(await nakitPenceresi(s.ikinci!, 'Kredi kartı')).getByRole('button', { name: harici ? 'Cihazda onaylandı, kaydet' : 'Terminale gönder' }));
+    await waitFor(() => expect(rejected).toBe(true), UZUN);
+    await bekle(3000);
+    expect(await ayir(s, id, UCUNCU, 6000, 6000)).toMatchObject({ result: harici ? 'rejected' : 'accepted' });
+    expect(s.srv.tickets.get(id)?.paidTotal).toBe(0);
+  } finally { pkg.paymentMethods[1] = eski; }
+});
+
+it('kartı cihazda çekme talimatı açılmadan hesap ayrılır, çekim yapılmadıysa serbest kalır', async () => {
+  const id = await ac();
+  await bekle(4000);
+  const dialog = await nakitPenceresi(s.ikinci!, 'Kredi kartı');
+  expect(await ayir(s, id, UCUNCU, 6000, 6000)).toMatchObject({ result: 'rejected', paymentUncertain: true });
+  fireEvent.click(within(dialog).getByRole('button', { name: /Çekim yapılmadı/ }));
+  await bekle(1000);
+  expect(await ayir(s, id, UCUNCU, 6000, 6000)).toMatchObject({ result: 'accepted' });
+  expect(s.srv.tickets.get(id)?.paidTotal).toBe(0);
 });

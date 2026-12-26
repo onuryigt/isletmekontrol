@@ -1,3 +1,5 @@
+import { ResultQueue, partialSettlement } from './hub/cloudResult';
+import type { CloudResult } from './hub/protocol';
 import { fillWords } from '../terminalWords';
 import { openingService, trackPriceLifetime, type PriceRules } from '../automaticPricing';
 /**
@@ -29,6 +31,7 @@ import { idbRelayLog } from './hub/server';
 
 // applied:false only means no event yet. Allow in-flight PAYs to settle before a manual review.
 const PAYMENT_REVIEW_DELAY_MS = 120_000;
+type SettlementCheck = { opId: string; ticketId: string; version: number };
 type LostPayment = { amount?: number; card?: boolean; terminalId?: string; opId: string; ticketId: string; label: string; at: string; membershipId: string };
 
 type ServerPrintJob = NonNullable<OpStatus['print']>['jobs'][number];
@@ -217,6 +220,7 @@ export class OfflineRuntime {
   readonly engine: SyncEngine;
   /** Yerel merkez (kasa uygulaması yoksa etkisiz). */
   readonly hub: HubLink;
+  readonly results: ResultQueue;
   /** POS-10b: çevrimdışı işlemlerin yazdırma kuyruğu (cihazda izlenir; basım sunucuda). */
   readonly prints: PrintQueue;
   /** POS-10b: işin sunucudaki hali (testte sahte yazıcı verilebilir). */
@@ -341,16 +345,44 @@ export class OfflineRuntime {
         const terminalId = this.terminalId;
         const originTerminalId = e.origin.terminalId;
         if (e.cmd?.type !== 'PAY' || !e.cmd.amount || !originTerminalId || !terminalId) return false;
-        const amount = e.cmd.amount;
+        const { amount, paymentMethodId, expectedRemaining } = e.cmd;
+        if (phase === 'result') {
+          const result = (e.cmd as { cloudResult?: CloudResult }).cloudResult;
+          if (!result) return false;
+          const receiptKey = 'cloudReceipt:' + terminalId;
+          const identity = JSON.stringify([e.opId, e.ticketId, originTerminalId, e.membershipId, amount, e.cmd.paymentMethodId,
+            e.cmd.expectedRemaining, result.status, result.status === 'REJECTED' ? null : [result.paymentId, result.version, result.remaining]]);
+          const seen = await this.db.get<string[]>('meta', receiptKey);
+          const row = (await this.printReviews.list(terminalId)).find(r => r.opId === e.opId);
+          if (!row) return !!seen?.includes(identity);
+          if (this.terminalId !== terminalId || row.abandonBy || row.ticketId !== e.ticketId || row.originTerminalId !== originTerminalId ||
+              row.membershipId !== e.membershipId || row.amount !== amount || row.methodId !== e.cmd.paymentMethodId ||
+              row.expectedRemaining !== e.cmd.expectedRemaining) return false;
+          if (result.status === 'SUCCESS') {
+            const base = this.engine.knownTicket(e.ticketId);
+            const methodId = e.cmd.paymentMethodId;
+            const method = readCachedPackage(terminalId, base?.tableId ? 'DINE_IN' : 'TAKEAWAY')?.paymentMethods.find(m => m.id === methodId);
+            const updated = base && partialSettlement(base, e, result, method);
+            if (!updated) return false;
+            await this.db.updateMeta<SettlementCheck[]>('hubChecks:' + terminalId, (rows = []) =>
+              rows.some(r => r.opId === e.opId) ? rows : [...rows, { opId: e.opId, ticketId: e.ticketId, version: result.version }]);
+            await this.publishSettlement(updated);
+          }
+          await this.db.updateMeta<string[]>(receiptKey, (ids = []) => [...ids.slice(-511), identity]);
+          await this.printReviews.remove(terminalId, e.opId);
+          this.printReviews.refresh();
+          return true;
+        }
         if (phase === 'check') {
           const rows = await this.printReviews.list(terminalId);
           if (!rows.some(r => r.opId === e.opId && r.ticketId === e.ticketId &&
-              r.originTerminalId === originTerminalId && r.amount === amount)) return false;
+              r.originTerminalId === originTerminalId && r.amount === amount && r.membershipId === e.membershipId &&
+              r.methodId === paymentMethodId && r.expectedRemaining === expectedRemaining)) return false;
           this.printReviews.refresh();
           return true;
         }
         await this.printReviews.begin({
-          terminalId, originTerminalId, opId: e.opId, ticketId: e.ticketId,
+          terminalId, originTerminalId, opId: e.opId, ticketId: e.ticketId, methodId: e.cmd.paymentMethodId, expectedRemaining: e.cmd.expectedRemaining,
           membershipId: e.membershipId, staffName: e.staffName, ticket: this.ticketName(e.ticketId),
           card: true, confirmation: true, amount, at: new Date().toISOString(),
         });
@@ -399,6 +431,7 @@ export class OfflineRuntime {
         return st && typeof st.applied === 'boolean' ? st.applied : null;
       },
     });
+    this.results = new ResultQueue(this.db, this.hub, () => this.terminalId);
     this.prints = new PrintQueue(this.db);
     // Kısmi iadeden sonra fiş eski fark kaydına değil, kalan
     // ödemenin işlem kimliğine bağlanır. Yeniden açılışta da izlenir.
@@ -467,6 +500,8 @@ export class OfflineRuntime {
     this.engine.start();
     this.conn.start();
     this.hub.start();
+    const sendResults = setInterval(() => { void this.results.flush().catch(() => {}); }, 5000);
+    this.stops.push(() => clearInterval(sendResults));
     this.stops.push(() => this.hub.stop());
     // Ana kasada başka cihazın masası için kendi planı (masa adı) baştan bellekte olsun.
     void this.snapshots.load('floor').catch(() => null);
@@ -511,6 +546,7 @@ export class OfflineRuntime {
     this.stops.push(() => clearInterval(heartbeat));
     this.printTimer = setInterval(() => {
       void this.refreshPrints();
+      if (this.hub.role === 'hub' && !this.offline) void this.checkLostOps();
       void this.refreshPrintKit();
     }, 10_000);
     this.stops.push(() => {
@@ -987,6 +1023,7 @@ export class OfflineRuntime {
       const n = this.outbox.size;
       this.ui({ type: 'toast', severity: 'success', text: n ? `Bağlantı geldi: kuyruktaki ${n} işlem gönderiliyor.` : 'Bağlantı geldi.' });
       void this.engine.wake();
+      void this.checkLostOps();
       void this.refreshDrawer();
       void this.hub.refresh();
     }
@@ -1299,6 +1336,20 @@ export class OfflineRuntime {
       } catch { /* Keep unresolved until a later independent status check. */ }
     }
     if (resolved.size) await this.updateLost(resolved);
+    const terminal = this.terminalId;
+    const token = this.o.getSessionToken();
+    if (!token || !terminal) return;
+    const key = 'hubChecks:' + terminal;
+    for (const row of await this.db.get<SettlementCheck[]>('meta', key) ?? []) {
+      if (this.offline || this.terminalId !== terminal || token !== this.o.getSessionToken()) return;
+      const st = await this.api(token).opStatus(row.opId).catch(() => null);
+      if (st?.clientOpId !== row.opId || st.applied !== true || st.cashDiff || !st.payment?.id ||
+          !['SUCCESS', 'FAILED', 'VOIDED'].includes(st.payment.status) ||
+          st.ticket?.id !== row.ticketId || st.ticket.version < row.version) continue;
+      if (this.terminalId !== terminal || token !== this.o.getSessionToken()) return;
+      await this.publishSettlement(st.ticket);
+      await this.db.updateMeta<SettlementCheck[]>(key, (rows = []) => rows.filter(r => r.opId !== row.opId));
+    }
   }
 
   // ---- POS-10b: yazdırma kuyruğu, mutfağa gönderme, kuyruk özeti ----

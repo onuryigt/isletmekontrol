@@ -277,7 +277,7 @@ describe('"Yine de al"', () => {
     await waitFor(async () => expect(ozet(await odemeler(s.ana, id))).toEqual([[IKINCI, kurus]]), UZUN);
   });
 
-  it('onay anında ana kasaya ulaşılamazsa para alınmaz; yeniden onaylayınca ödeme cihazda saklanır, kasiyer kilitlenmez', async () => {
+  it('onay anında ana kasaya ulaşılamazsa para alınmaz; tekrar dokunmak da ayırmayı atlayamaz', async () => {
     s = await sahne({ ikinci: true });
     await kes(s);
     const id = await adisyon(s.ikinci!, ['Çay', 'Tost'], '₺75,00');
@@ -288,7 +288,9 @@ describe('"Yine de al"', () => {
     await waitFor(() => expect(uyarilar(s.ikinci!).join(' ')).toContain('Ana kasa yanıt vermedi'), { timeout: 60_000 });
     expect(await kendi(s.ikinci!, id)).toEqual([]);
     onayla(s.ikinci!.q.getByRole('dialog', { name: 'Nakit ile ödeme' }));
-    await waitFor(async () => expect(await kendi(s.ikinci!, id)).toEqual([7500]), { timeout: 60_000 });
+    await waitFor(() => expect(uyarilar(s.ikinci!).join(' ')).toContain('kalan tutarı doğrulamadan para almayın'), UZUN);
+    expect(await kendi(s.ikinci!, id)).toEqual([]);
+    expect(s.srv.paymentsByOp.size).toBe(0);
   });
 });
 

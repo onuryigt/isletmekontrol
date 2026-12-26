@@ -59,6 +59,9 @@ import { useApproval } from './useApproval';
 type Notice = { severity: 'error' | 'warning' | 'success' | 'info'; text: string; sticky?: boolean };
 
 export interface PaymentDeps {
+  prepareExternal?(methodId: string, amount: number, ticket: Ticket): Promise<void>;
+  cancelExternal?(attempted?: boolean): void;
+  hubOutdated?: boolean;
   lineImage?(id: string): string | null | undefined;
   api: PosApi;
   server: Ticket | null;
@@ -322,7 +325,9 @@ export function usePayments(d: PaymentDeps) {
     : CHECK_PAYMENT;
   const hasCustomer = !!t?.customerLabel;
   const loyaltyTicket = hasCustomer || !!t?.payments.some((p) => p.kind === 'LOYALTY' && paymentStatus(p) === 'SUCCESS');
-  const states = useMemo(() => methodStates(d.methods, { can, hasCustomer, loyaltyTicket }), [d.methods, can, hasCustomer, loyaltyTicket]);
+  const states = useMemo(() => methodStates(d.methods, { can, hasCustomer, loyaltyTicket }).map(state =>
+    d.hubOutdated && state.method.kind !== 'CASH' ? { ...state, disabled: 'Önce ana kasa güncellenmeli. Kart çekmeyin.' } : state
+  ), [d.methods, can, hasCustomer, loyaltyTicket, d.hubOutdated]);
 
   /** Ödemeye geçilemiyorsa nedeni. */
   const blocked = useMemo((): string | null => {
@@ -568,6 +573,21 @@ export function usePayments(d: PaymentDeps) {
           return;
         }
         if (usesCashStep(m)) return setStep({ ...base, ticket: opened });
+        const deps = ref.current;
+        if (isExternalCard(m) && deps.queue?.hubCash && deps.prepareExternal) {
+          payLock.current = true;
+          setPaying(true);
+          void deps.prepareExternal(m.id, intent.amount, opened).then(() => {
+            if (!paymentScopeValid(opened, m, ref.current)) {
+              deps.cancelExternal?.();
+              deps.notify({ severity: 'warning', text: CHECK_PAYMENT });
+              return;
+            }
+            setStep({ ...base, ticket: opened, confirm: s.confirmPayment, reserved: true });
+          }).catch(err => deps.notify({ severity: 'warning', sticky: true, text: payErrorText(err) }))
+            .finally(() => { payLock.current = false; setPaying(false); });
+          return;
+        }
         if (isExternalCard(m) || s.confirmPayment || !opts.oneTouch) return setStep({ ...base, ticket: opened, confirm: s.confirmPayment });
         void pay(m, intent, tip ? { tip } : {}).catch((err) => ref.current.notify({ severity: 'error', text: payErrorText(err) }));
       };
@@ -642,6 +662,7 @@ export function usePayments(d: PaymentDeps) {
   }, []);
 
   const cancelStep = useCallback(() => {
+    if (step?.reserved && !payLock.current) ref.current.cancelExternal?.(tried.current);
     setStep(null);
     if (!screen && step && !payLock.current) {
       const dd = ref.current;
@@ -961,7 +982,7 @@ export function usePayments(d: PaymentDeps) {
         onPending={() => setPendingOpen(true)}
         onClose={closeScreen}
       />
-      <PaymentDialog step={step} onRestart={step?.expired && canResumeCash(step, d) ? restartCash : recordable ? recordCard : undefined} restartLabel={recordable ? `${tr('Cihazda çekilen tutarı kaydet', 'Record the charged amount')} · ${fmtMoney(step!.amount)}` : undefined} checking={waitingItems && !step?.matchLater} warning={checkingCard || (waitingItems && step?.matchLater) ? tr('Adisyon kontrol ediliyor. Kartı yeniden çekmeyin.', 'Checking the ticket. Do not charge the card again.') : step?.expired ? (recordable && !isExternalCard(step.method) ? tr(RECORD_CARD, RECORD_CARD_EN) : cardStep ? checkCardOf(step.method) : paymentWarning) : undefined} onClose={cancelStep} onConfirm={confirmStep} />
+      <PaymentDialog step={step} attempted={tried.current} onRestart={step?.expired && canResumeCash(step, d) ? restartCash : recordable ? recordCard : undefined} restartLabel={recordable ? `${tr('Cihazda çekilen tutarı kaydet', 'Record the charged amount')} · ${fmtMoney(step!.amount)}` : undefined} checking={waitingItems && !step?.matchLater} warning={checkingCard || (waitingItems && step?.matchLater) ? tr('Adisyon kontrol ediliyor. Kartı yeniden çekmeyin.', 'Checking the ticket. Do not charge the card again.') : step?.expired ? (recordable && !isExternalCard(step.method) ? tr(RECORD_CARD, RECORD_CARD_EN) : cardStep ? checkCardOf(step.method) : paymentWarning) : undefined} onClose={cancelStep} onConfirm={confirmStep} />
       {specialLayer}
       {wait && t && waitPayment && (
         <TerminalWait
