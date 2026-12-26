@@ -1,6 +1,11 @@
 # Aynı taslağın (PR) yeni sürümü CI sırasına girince, eski sürümlerinin yalnız
 # BEKLEYEN CI koşularını iptal eder. Çalışan işi olan koşuya, son sürüme, push
-# ile başlayan koşulara (main, test/pos, pos-ready) ve başka iş akışlarına dokunmaz.
+# ile başlayan koşulara (main, test/pos, pos-ready), incelemeye hazır (taslak olmayan)
+# PR'lara ve başka iş akışlarına dokunmaz.
+#
+# Kalan risk: işlerin durumu okunduktan sonra, iptal isteği ulaşmadan bir iş
+# başlayabilir. GitHub "yalnız bekliyorsa iptal et" demeye izin vermiyor; denetim
+# iptalden hemen önce yapıldığı için bu aralık bir iki saniyedir.
 #
 # Neden `concurrency` değil: `cancel-in-progress: true` çalışan testi de keser.
 # `false` yalnız grup sırasında bekleyeni düşürür; GitHub belgeleri, sırası gelip
@@ -21,7 +26,7 @@ permissions:
 jobs:
   iptal:
     # Çatal depodan gelen taslakta yazma yetkisi verilmez; iş boşuna başlamasın.
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -44,12 +49,23 @@ jobs:
               -f event=pull_request -f branch="$DAL" -F per_page=100
           }
 
-          # Yeni sürümün testi sıraya girmeden hiçbir şey iptal edilmez.
+          # Taslak hâlâ açık, hâlâ taslak ve hâlâ bu sürümde mi? Okunamazsa hayır sayılır.
+          gecerli() {
+            [[ $(gh api "repos/$DEPO/pulls/$TASLAK" \
+              --jq '[.state, (.draft | tostring), .head.sha] | join(" ")') == "open true $SURUM" ]]
+          }
+
+          # Yeni sürümün testi sıraya girmeden hiçbir şey iptal edilmez. İptal edilmiş ya da
+          # başlayamadan düşmüş koşu yeni sürümün testi sayılmaz.
           yeni=
           for _ in 1 2 3 4 5 6; do
             liste=$(kosular)
-            yeni=$(jq -r --arg s "$SURUM" \
-              '[.workflow_runs[] | select(.head_sha == $s) | .id] | max // empty' <<<"$liste")
+            yeni=$(jq -r --arg s "$SURUM" --arg depo "$DEPO" --argjson no "$TASLAK" '
+              [.workflow_runs[]
+                | select(.head_sha == $s and .head_repository.full_name == $depo)
+                | select([.pull_requests[].number] == [$no])
+                | select(.status != "completed" or .conclusion == "success")
+                | .id] | max // empty' <<<"$liste")
             [[ -n "$yeni" ]] && break
             sleep 10
           done
@@ -58,20 +74,21 @@ jobs:
             exit 0
           fi
 
-          # Taslağın şu anki sürümü, bu iş geç kalmış olsa bile korunur.
-          son=$(gh api "repos/$DEPO/pulls/$TASLAK" --jq .head.sha)
-
           # Koşu yalnız bu taslağa bağlı olmalı; aynı daldan iki taslak varsa dokunulmaz.
           eskiler=$(jq -r --argjson yeni "$yeni" --argjson no "$TASLAK" \
-            --arg surum "$SURUM" --arg son "$son" --arg acilis "$ACILIS" '
+            --arg surum "$SURUM" --arg depo "$DEPO" --arg acilis "$ACILIS" '
             .workflow_runs[]
             | select(.event == "pull_request" and .status != "completed")
             | select(.id < $yeni and .created_at >= $acilis)
-            | select(.head_sha != $surum and .head_sha != $son)
+            | select(.head_sha != $surum and .head_repository.full_name == $depo)
             | select([.pull_requests[].number] == [$no])
             | .id' <<<"$liste")
 
           for id in $eskiler; do
+            if ! gecerli; then
+              yaz "Durdu: taslak kapandı, incelemeye açıldı ya da yeni sürümü geldi."
+              exit 0
+            fi
             # Koşunun kendi durumu yanıltıcıdır: bir işi çalışırken de "queued" görünür.
             # Tanınmayan durum veya eksik liste, çalışıyor sayılır.
             karar=$(gh api "repos/$DEPO/actions/runs/$id/jobs?per_page=100" --jq '
