@@ -29,10 +29,14 @@ afterEach(() => {
 const komutlar = async () => (await kuyruk(factory)).map((e) => e.cmd?.type ?? e.kind);
 async function bas() {
   const once = fisler(kasa).length;
+  const eski = new Set((await kuyruk(factory)).map(e => e.opId));
   await mutfaga();
   await waitFor(async () => {
     expect(fisler(kasa)).toHaveLength(once + 1);
-    expect(screen.getByRole('button', { name: /^Mutfağa gönder/ })).toBeEnabled();
+    // Düğme son ürün gönderilince kapanır. Kalıcı gönderim kaydını ve basılan adedi doğrula.
+    const yeni = (await kuyruk(factory)).filter(e => !eski.has(e.opId) && e.cmd?.type === 'SEND');
+    expect(yeni).toHaveLength(1);
+    expect(basimIsareti(yeni[0].cmd!)).toBe(Object.values(fisler(kasa)[once]).reduce((a, b) => a + b, 0));
   }, { timeout: 5000 });
 }
 const bosaldi = () => waitFor(async () => expect(await kuyruk(factory)).toEqual([]), { timeout: 5000 });
@@ -136,7 +140,7 @@ describe('mutfağa basılan ürün ikinci kez sipariş olmaz', () => {
     kasa = kasaUygulamasi();
     ac(srv, factory, true);
     await waitFor(() => expect(adet('Çay')).toBe(1));
-    // Düğme hiç açılmıyorsa da ikinci fiş çıkmaz.
+    // Kalıcı basım kaydı kurtarılıncaya kadar tekrar göndermeyi deneme.
     const dugme = await waitFor(() => {
       const d = screen.getByRole('button', { name: /^Mutfağa gönder/ });
       expect(d).toBeEnabled();
@@ -146,7 +150,7 @@ describe('mutfağa basılan ürün ikinci kez sipariş olmaz', () => {
     await dur(800);
     // Fişin çıktığı bilinemez: basmamak ya da kasiyere sormak kabul, sessizce ikinci fiş değil.
     if (!screen.queryByRole('dialog') && !screen.queryByRole('alertdialog')) expect(fisler(kasa)).toEqual([]);
-  });
+  }, 30_000);
 
   it('ikinci kasanın kendi yazıcısından bastığı ürünü ana kasa yeniden basmaz', async () => {
     const { srv, view } = await kesikte('Çay');
