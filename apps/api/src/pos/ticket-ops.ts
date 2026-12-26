@@ -634,6 +634,14 @@ async function discount(env: OpsEnv) {
   const current = add ? ticketDiscounts(env.t) : [];
   if (current.length >= MAX_TICKET_DISCOUNTS) throw bad('POS_DISCOUNT_LIMIT', tmsg('Bir adisyona en çok {n} indirim eklenir.', { n: MAX_TICKET_DISCOUNTS }));
   if (discountId && current.some((d) => d.discountId === discountId)) throw bad('POS_DISCOUNT_DUPLICATE', tmsg('"{name}" indirimi bu adisyonda zaten var.', { name: name! }));
+  // İzinli oranlar elle girilen yüzdelerin birleşik etkisini de sınırlar: 5 × %10, %41 etmez.
+  const maxRate = Math.max(0, ...policy.allowedDiscountRates);
+  if (maxRate && type === 'PERCENT' && !discountId) {
+    const kept = current.filter((d) => d.type === 'PERCENT' && !d.discountId).reduce((left, d) => left * (1 - d.value / 10_000), 1 - value / 10_000);
+    if (current.length && (1 - kept) * 100 > maxRate + 1e-9) {
+      throw bad('POS_DISCOUNT_RATE_NOT_ALLOWED', tmsg('İndirimlerin toplamı izin verilen en yüksek oranı (%{max}) aşıyor.', { max: maxRate }), { allowed: policy.allowedDiscountRates, max: maxRate });
+    }
+  }
   let base: number;
   /** Eklemede önceki indirimlerin tutarı: sınır ve onay toplam indirimle tartılır. */
   let before = 0;
@@ -1169,6 +1177,8 @@ async function runBulk(env: OpsEnv, dtos: TicketCommandDto[], label: string): Pr
 /** POS-4 komutunu uygular; olay günlüğü kaydının gövdesini döner. */
 export async function runOp(env: OpsEnv): Promise<Record<string, unknown>> {
   const { dto } = env;
+  // Boş seçim "bütün adisyon" demek değildir; adisyon işlemi `lineIds` göndermez.
+  if (BULK_COMMANDS.has(dto.type) && dto.lineIds?.length === 0) throw bad('POS_COMMAND_INVALID', tmsg('İşlem yapılacak ürünleri seçin.'));
   if (BULK_COMMANDS.has(dto.type) && dto.lineIds?.length) {
     const ids = [...new Set(dto.lineIds)];
     if (dto.lineId || (dto.quantity !== undefined && ids.length > 1)) throw bad('POS_COMMAND_INVALID', tmsg('Birden çok kalem seçiliyken işlem kalemlerin tamamına uygulanır; adet girilmez.'));

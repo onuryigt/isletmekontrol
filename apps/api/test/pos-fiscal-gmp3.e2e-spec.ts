@@ -58,6 +58,18 @@ describe('ÖKC · yerel GMP3 (sahte kasa köprüsü)', () => {
     await f.api.put(f.url + '/device').send(gmp3()).expect(200);
   });
 
+  it('silinen ödeme geri alınıp adisyon kapanınca tek emir açılır', async () => {
+    let t = await k.ticketWith(k.M(), [[k.items.cay, 1]]);
+    t = (await f.pay(t, { mode: 'AMOUNT', amount: 1_500 })).ticket;
+    t = (await k.kit.cmd(k.M(), t, { type: 'PAYMENT_VOID', paymentId: t.payments[0].id, reason: 'Yanlış tutar' })).ticket;
+    t = (await f.pay(t, { mode: 'AMOUNT', amount: 500 })).ticket;
+    t = (await k.kit.cmd(k.M(), t, { type: 'PAYMENT_RESTORE', paymentId: t.payments[0].id })).ticket;
+    expect(t.status).toBe('PAID');
+    const order = await take();
+    expect(order.payload.amount).toBe(2_000);
+    expect(order.payload.payments.map((p) => p.amount).sort((a, b) => a - b)).toEqual([500, 1_500]);
+  });
+
   it('mutlu yol: ödeme emir açar, kasa çeker, kuruşla kalemler; sonuç adisyona fiş no ile işlenir; yinelenen sonuç tek belge', async () => {
     const t = (await paid()).ticket;
     expect(t.status).toBe('PAID');

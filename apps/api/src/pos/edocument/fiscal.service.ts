@@ -125,7 +125,7 @@ export class FiscalService implements OnApplicationBootstrap {
     const target = dto?.targetTicketId as string|undefined ?? (type === 'UNDO_MOVE' ? await undoPeer(tx,id,dto?.eventId as string) : undefined);
     await guard(tx,c,id,type,target ?? undefined);
     const save = type === 'SEND' || type === 'DELIVERY_CONFIRM' || (type === 'UNLOCK' && !!(payload?.lineIds as string[])?.length);
-    const payment = ['PAY','PAYMENT_RESULT','CLOSE','DELIVERY_DELIVER'].includes(type);
+    const payment = ['PAY','PAYMENT_RESULT','PAYMENT_RESTORE','CLOSE','DELIVERY_DELIVER'].includes(type);
     if (!save && !payment && type !== 'REFUND') return;
     const cfg = await tx.posFiscalConfig.findUnique({where:{branchId}});
     if (!cfg) return;

@@ -155,6 +155,12 @@ describe('iadede ikinci onay', () => {
   it('müdür iade onayı verenin PIN\'ini belirleyip onun adına onaylayamaz; kendi PIN\'i, kasiyerinki ve sahibin yetkisi değişmez', async () => {
     const pin = (p: { token: string }, membershipId: string, value: string) => k.kit.api(p).put(`/pos/staff/${membershipId}/pin`).send({ pin: value });
     await put(k.A, rule(40_000)).expect(200);
+    const roles = (await owner().get('/roles').expect(200)).body;
+    const invite = (p: { token: string }, role: string, value: string) => k.kit.api(p).post('/invitations')
+      .send({ email: `davet-${randomUUID()}@ornek.com`, roleId: roles.find((r: any) => r.name === role).id, units: [{ branchId: k.A.branchId }], posPin: value });
+    expect((await invite(boss, 'Şube Müdürü', '4682').expect(403)).body.code).toBe('POS_APPROVER_PIN_OWNER');
+    await invite(boss, 'Personel', '4682').expect(201);
+    await invite(k.A, 'Şube Müdürü', '5791').expect(201);
     for (const [who, target] of [[k.manager, ownerId], [boss, ownerId], [k.manager, boss.membershipId], [boss, k.manager.membershipId]] as const) {
       expect((await pin(who, target, '4682').expect(403)).body.code).toBe('POS_APPROVER_PIN_OWNER');
       // Sistemin ürettiği PIN de müdüre gösterileceği için aynı kurala uyar.
