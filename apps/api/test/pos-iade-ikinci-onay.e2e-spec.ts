@@ -157,6 +157,8 @@ describe('iadede ikinci onay', () => {
     await put(k.A, rule(40_000)).expect(200);
     for (const [who, target] of [[k.manager, ownerId], [boss, ownerId], [k.manager, boss.membershipId], [boss, k.manager.membershipId]] as const) {
       expect((await pin(who, target, '4682').expect(403)).body.code).toBe('POS_APPROVER_PIN_OWNER');
+      // Sistemin ürettiği PIN de müdüre gösterileceği için aynı kurala uyar.
+      expect((await k.kit.api(who).put(`/pos/staff/${target}/pin`).send({ generate: true }).expect(403)).body.code).toBe('POS_APPROVER_PIN_OWNER');
     }
     const t = await paid([[k.items.buyuk, 1]]);
     expect((await cmd(k.M(), t, { ...REFUND, approval: { membershipId: ownerId, pin: '4682' } }, 403)).code).toBe('POS_APPROVER_PIN_INVALID');
