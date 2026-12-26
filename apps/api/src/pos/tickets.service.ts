@@ -983,10 +983,14 @@ export class PosTicketsService {
     });
     this.events.publish(ctx.branchId, { type: 'ticket', ticketId: id, tableId: ticket.tableId, version: ticket.version });
     const { total, remaining } = ticket;
+    // Geri almada para zaten kasadadır; "ödeme alınmadı" demek yanıltır.
+    const back = dto.type === 'PAYMENT_RESTORE' ? ticket.payments.find((p) => p.id === dto.paymentId) : undefined;
     // Kesintide alınan nakit kuyruktan geldiyse kasa bunu tutar farkı olarak çözer.
     return new ConflictException({
       statusCode: 409, code: dto.offline ? 'POS_OFFLINE_PAY_STALE' : 'POS_PROMO_CHANGED', ticket, total, remaining,
-      message: tmsg('{name}: kullanım hakkı doldu. Yeni tutar {total}; ödeme alınmadı.', { name: lost.names.join(', '), total: tl(total) }),
+      message: back
+        ? tmsg('{name}: kullanım hakkı doldu, yeni tutar {total}. Ödemeyi yeniden geri alın; ardından {rest} kalır.', { name: lost.names.join(', '), total: tl(total), rest: tl(Math.max(0, remaining - back.amount)) })
+        : tmsg('{name}: kullanım hakkı doldu. Yeni tutar {total}; ödeme alınmadı.', { name: lost.names.join(', '), total: tl(total) }),
       ...(dto.offline ? { expectedRemaining: dto.expectedRemaining, amount: dto.amount ?? null } : {}),
     });
   }

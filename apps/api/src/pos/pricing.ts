@@ -46,9 +46,9 @@ export interface ExtraDiscount {
   discountId: string | null;
   byName: string | null;
 }
-/** Veritabanındaki listenin tipli hâli. */
 /** Ek indirimler ilk indirime bağlıdır: ilki yoksa (eski sürüm kaldırdıysa) ekler de yoktur. */
 export const ticketExtras = (t: { discountType?: string | null; extraDiscounts?: unknown }): ExtraDiscount[] => (t.discountType ? extraDiscountsOf(t.extraDiscounts) : []);
+/** Veritabanındaki listenin tipli hâli. */
 export const extraDiscountsOf = (v: unknown): ExtraDiscount[] => (Array.isArray(v) ? (v as ExtraDiscount[]) : []);
 
 export interface PriceTicket {

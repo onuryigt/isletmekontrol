@@ -1030,6 +1030,8 @@ const sozluk: Record<string, string> = {
   "Gönderilmemiş çevrimdışı ödemeler değişti. Güncel listeyi inceleyip yeniden onaylayın.": "Неотправленные офлайн-платежи изменились. Проверьте обновлённый список и подтвердите ещё раз.",
   "Müşteri başına sınır için kaç günde kaç kez kullanılacağını girin.": "Для лимита на клиента укажите, сколько раз и за сколько дней.",
   "{name}: kullanım hakkı doldu. Ödeme alınmadı.": "{name}: лимит использования исчерпан. Оплата не принята.",
+  "{name}: kullanım hakkı doldu, yeni tutar {total}. Ödemeyi yeniden geri alın; ardından {rest} kalır.": "{name}: лимит использования исчерпан, новая сумма: {total}. Восстановите оплату ещё раз; после этого останется {rest}.",
+  "Yazarkasa kasaya bağlı. Bu ödemeyi kasadan geri alın.": "Кассовый аппарат подключён к кассе. Восстановите эту оплату на кассе.",
   "{name}: kullanım hakkı doldu. Yeni tutar {total}; ödeme alınmadı.": "{name}: лимит использования исчерпан. Новая сумма: {total}; оплата не принята.",
   "Müşteriye özel kampanyayla ödeme alındı. Müşteriyi değiştirmek için önce ödemeyi silin.": "Оплата принята по акции с лимитом на клиента. Удалите оплату, прежде чем менять клиента.",
   "Bağlantı yokken kupon kodu kabul edilmez.": "Без связи коды купонов не принимаются.",
