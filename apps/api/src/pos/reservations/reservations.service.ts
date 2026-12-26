@@ -20,7 +20,7 @@ import { PosEventsService } from '../events.service';
 import type { StaffCtx } from '../pos-auth.service';
 import { tableLock } from '../ticket-ops';
 import { maskCustomer, PosTicketsService, type SeatedGuest, shortName } from '../tickets.service';
-import { eraseGuest, guestByPhone, guestPhone, guestRefs, guestViews, resolveGuest, sealBlock } from './guests';
+import { eraseGuest, guestByPhone, guestPhone, guestViews, resolveGuest, sealBlock } from './guests';
 import { assertFree, branchTables, type BranchScope, holdsIn, liveTickets, type LiveTicket, seatedTables, suggestTables } from './holds';
 import type { CloseReservationDto, ConfirmReservationDto, CreateReservationDto, GuestCardDto, SeatReservationDto, SlotDto, SuggestDto, UpdateReservationDto } from './reservations.dto';
 import { businessDayOf, dayRange, DEFAULT_DURATION, LATE_AFTER, MAX_DURATION, MINUTE, minutesBetween, OCCUPIED_WARNING, plus, startOf } from './time';
@@ -401,14 +401,14 @@ export class ReservationsService {
   /** Misafirin silme isteği (KVKK). Açık işi olan misafir silinmez: masa ya da paket sahipsiz kalmasın. */
   async erase(tx: Tx, s: Desk, id: string) {
     const c = await this.card(tx, s, id, true);
-    const active = await tx.posReservation.count({ where: { customerId: id, OR: [{ status: { in: ['PENDING', 'WAITING', 'CONFIRMED'] }, endsAt: { gt: new Date() } }] } });
-    const seated = await tx.posReservation.findMany({ where: { customerId: id, status: 'SEATED', ticketId: { not: null } }, select: { ticketId: true } });
-    const live = await liveTickets(tx, s.accountId, seated.map((r) => r.ticketId!));
-    const delivery = await tx.posDelivery.count({ where: { branchId: s.branchId, customerId: id, ticket: { status: 'OPEN' } } });
-    const { refs } = await guestRefs(tx, s, c);
-    const open = await tx.posTicket.count({ where: { branchId: s.branchId, customerRef: { in: refs }, status: 'OPEN' } });
-    if (active || delivery || open || [...live.values()].some((t) => t.status === 'OPEN')) throw conflict('GUEST_BUSY', tmsg('Misafirin açık rezervasyonu ya da siparişi var. Önce onu kapatın.'));
-    await eraseGuest(tx, s, c);
+    await eraseGuest(tx, s, c, async (refs) => {
+      const active = await tx.posReservation.count({ where: { customerId: id, status: { in: ['PENDING', 'WAITING', 'CONFIRMED'] }, endsAt: { gt: new Date() } } });
+      const seated = await tx.posReservation.findMany({ where: { customerId: id, status: 'SEATED', ticketId: { not: null } }, select: { ticketId: true } });
+      const live = await liveTickets(tx, s.accountId, seated.map((r) => r.ticketId!));
+      const delivery = await tx.posDelivery.count({ where: { branchId: s.branchId, customerId: id, ticket: { status: 'OPEN' } } });
+      const open = await tx.posTicket.count({ where: { branchId: s.branchId, customerRef: { in: refs }, status: 'OPEN' } });
+      if (active || delivery || open || [...live.values()].some((t) => t.status === 'OPEN')) throw conflict('GUEST_BUSY', tmsg('Misafirin açık rezervasyonu ya da siparişi var. Önce onu kapatın.'));
+    });
     await audit(tx, { accountId: s.accountId, userId: s.userId }, { action: 'pos.guest_erased', entityType: 'PosCustomer', entityId: id, meta: { branchId: s.branchId } });
     return { id, erased: true };
   }

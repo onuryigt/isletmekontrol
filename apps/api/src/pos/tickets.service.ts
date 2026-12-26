@@ -42,7 +42,7 @@ import { onCommit } from '../db/request-context';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { eventPayloadFor, seesCost } from '../stock/cost-access';
 import { NotificationsService } from '../notifications/notifications.service';
-import { customerRefOf, normalizeMemberCode, normalizeMobile } from '../sales/customer-ref';
+import { customerRefOf, maskCustomer } from '../sales/customer-ref';
 import { checkChangedQuantity, checkNights } from './catalog-settings';
 import { counterFields, counterState } from './stock-counter';
 import { QTY_SCALE, toMilli, changeFor, matchingWeight, MAX_ENTRY, isValidQuantity, lineTotal, totalsOf } from './money';
@@ -392,13 +392,7 @@ export interface SeatedGuest {
 
 const NO_LOCK = { lockMembershipId: null, lockName: null, lockTerminalId: null, lockTerminalName: null, lockSince: null, lockExpiresAt: null };
 
-/** "0532 *** ** 67" ya da "Kart ••12AB". */
-export function maskCustomer(raw: string): string | null {
-  const phone = normalizeMobile(raw);
-  if (phone) return `0${phone.slice(2, 5)} *** ** ${phone.slice(-2)}`;
-  const code = normalizeMemberCode(raw);
-  return code ? `Kart ••${code.slice(-4)}` : null;
-}
+export { maskCustomer };
 
 const bad = (code: string, message: string, extra: object = {}) => new BadRequestException({ statusCode: 400, code, message, ...extra });
 
@@ -1845,6 +1839,7 @@ export class PosTicketsService {
           if (livePayments(t).length) await assertPromoCustomerFree(tx, t);
           ticketData.customerRef = null;
           ticketData.customerLabel = null;
+          ticketData.customerErasedAt = null;
           payload = { cleared: true };
           break;
         }
@@ -1857,6 +1852,7 @@ export class PosTicketsService {
         if (ref !== t.customerRef && livePayments(t).length) await assertPromoCustomerFree(tx, t);
         const mask = maskCustomer(raw)!;
         ticketData.customerRef = ref;
+        ticketData.customerErasedAt = null;
         ticketData.customerLabel = member ? `${shortName(member.name)} · ${mask}` : mask;
         payload = { member: !!member, label: ticketData.customerLabel };
         break;
@@ -2000,10 +1996,13 @@ export class PosTicketsService {
     }
     const version = t.version + 1;
     const merged = pick('status') === 'MERGED';
+    // Üyesi silinen açık adisyonun kimliği yalnız kampanya hesabı içindir: satışa yazılmaz, adisyon kapanınca boşalır.
+    const erased = !!pick('customerErasedAt');
     const updated = await tx.posTicket.update({
       where: { id: t.id },
       data: {
         ...ticketData,
+        ...(erased && pick('status') !== 'OPEN' ? { customerRef: null, customerLabel: null, customerErasedAt: null } : {}),
         version,
         total: merged ? 0 : pricing.total,
         taxTotal: merged ? 0 : pricing.taxTotal,
@@ -2039,7 +2038,7 @@ export class PosTicketsService {
       const sale = merged
         ? null
         : ticketToSale(
-            { ...updated, status: updated.status as 'OPEN' | 'PAID' | 'CANCELLED', tableName: table?.name ?? null, areaName: table?.area.name ?? null },
+            { ...updated, ...(erased ? { customerRef: null } : {}), status: updated.status as 'OPEN' | 'PAID' | 'CANCELLED', tableName: table?.name ?? null, areaName: table?.area.name ?? null },
             lines.map((l) => ({ ...l, quantity: Number(l.quantity), ...(l.menuItemId ? { nonRevenue: nonRevenueItems.has(l.menuItemId) } : {}) })),
             mirrorPayments,
             t.terminal?.name ?? null,

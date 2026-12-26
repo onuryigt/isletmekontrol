@@ -8619,6 +8619,8 @@ model PosTicket {
   customerRef          String?         @map("customer_ref")
   /// Ekranda gösterilen maskeli müşteri bilgisi (ör. "0532 *** ** 67").
   customerLabel        String?         @map("customer_label")
+  /// Üyesi adisyon açıkken silindi: kimlik satışa yazılmaz, adisyon kapanınca boşalır.
+  customerErasedAt     DateTime?       @map("customer_erased_at")
   // ---- POS-3: masa, kişi, garson, kilit ----
   tableId              String?         @map("table_id") @db.Uuid
   /// Kişi sayısı (kuver).
