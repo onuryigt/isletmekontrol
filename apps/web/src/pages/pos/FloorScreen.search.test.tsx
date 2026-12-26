@@ -94,3 +94,50 @@ it('şubede gün sonu alındığında uyarır, sonraki iş gününde uyarı kalk
   expect(screen.queryByText(/Son kontrolde iş günü kapalıydı/)).toBeNull();
   expect(screen.queryByText(/Bu şubede iş günü kapandı/)).toBeNull();
 });
+
+describe('salon klavyesi', () => {
+  const floor = { areas: ['İç salon', 'Teras'].map((name, i) => ({
+    id: name, name, colorRules: [], fixtures: [], showPlan: false,
+    tables: [{ id: name, name: 'Masa ' + (i + 1), tickets: [], dirtyAt: null }],
+  })), quickTickets: [] } as unknown as FloorView;
+  function salon(member: string) {
+    const onTable = vi.fn();
+    const view = (myTablesTab: boolean) => <FloorScreen floor={floor} loading={false} error={null}
+      now={Date.now} settings={{ ...DEFAULT_SETTINGS, myTablesTab }} membershipId={member}
+      onRetry={vi.fn()} onTable={onTable} onTicket={vi.fn()} onClean={vi.fn()} />;
+    return { ...render(view(true)), view, onTable };
+  }
+  it('tek sekme durağı ve oklarla bölüm değişir, son bölümden başa dönülür', () => {
+    salon('arrows');
+    const [first, second, mine] = screen.getAllByRole('tab');
+    expect(second.tabIndex).toBe(-1);
+    first.focus();
+    fireEvent.keyDown(first, { key: 'ArrowRight' });
+    expect(second).toHaveFocus();
+    expect(second).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(second, { key: 'End' });
+    expect(mine).toHaveFocus();
+    fireEvent.keyDown(mine, { key: 'ArrowRight' });
+    expect(first).toHaveFocus();
+    fireEvent.keyDown(first, { key: 'ArrowLeft' });
+    expect(mine).toHaveFocus();
+    fireEvent.keyDown(mine, { key: 'Home' });
+    expect(first).toHaveFocus();
+  });
+  it('benim masalarım kapatılırsa gizli bölümde takılı kalmaz', () => {
+    const { rerender, view } = salon('hidden');
+    fireEvent.click(screen.getByRole('tab', { name: /Benim masalarım/ }));
+    rerender(view(false));
+    expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('İç salon');
+  });
+  it('yazı tamamlanırken ve tuş basılıyken Enter masa açmaz', () => {
+    const { onTable } = salon('ime');
+    const input = screen.getByRole('textbox', { name: /Masa ara/ });
+    fireEvent.change(input, { target: { value: '2' } });
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    fireEvent.keyDown(input, { key: 'Enter', repeat: true });
+    expect(onTable).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onTable).toHaveBeenCalledOnce();
+  });
+});
