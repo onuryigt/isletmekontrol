@@ -679,7 +679,25 @@ export function useTicket(
         verify(serverRef.current);
         if (o.queue) return queuePay(cmd, opId, o.label, !!o.force);
         try {
-          const ticket = await runDirect(cmd, opId, verify);
+          const heldError = () => new ApiError(409, 'Ana kasada kart işlemi doğrulanamadı. Kartı yeniden çekmeyin. Ödeme geçmişini kontrol edin.', 'POS_HUB_CARD_HELD');
+          let hold: NewOutboxEntry | undefined;
+          if (o.card && rt.hub.route === 'hub') {
+            // Yalnız tutar ve işlem kimliği. Kalemler, kart bilgileri ve onay ana kasaya gitmez.
+            hold = {
+              opId, terminalId, ticketId, kind: 'COMMAND', membershipId: staff.membershipId,
+              staffName: staff.name, createdAt: new Date().toISOString(), offline: false,
+              cmd: { type: 'PAY', mode: 'AMOUNT', paymentMethodId: cmd.paymentMethodId,
+                amount: cmd.amount ?? expectedRemaining, expectedRemaining },
+            };
+            const ack = await rt.hub.payCheck(hold, undefined, 'hold').catch(() => null);
+            if (ack?.kind !== 'accepted' || ack.response.cloudHeld !== true || ack.response.opId !== opId) throw heldError();
+          }
+          const ticket = await runDirect(cmd, opId, current => {
+            verify(current);
+            if (o.card && (rt.hub.route === 'hub') !== !!hold) throw heldError();
+          }).finally(() => {
+            if (hold) void rt.hub.payCheck(hold, undefined, 'check').catch(() => {});
+          });
           // A replay or another terminal's settlement can add several payments
           // to this snapshot. Resolve the command by key, never by row order.
           const before = new Set(seen?.payments.map(p => p.id));

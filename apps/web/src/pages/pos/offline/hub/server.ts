@@ -320,6 +320,7 @@ export function payStale(cmd: Record<string, unknown>, view: HubTicketView | nul
 // ------------------------------------------------------------ çekirdek
 
 export interface HubServerDeps {
+  cloudPayment?: (entry: HubEntry, phase: 'hold' | 'check') => Promise<boolean>;
   pendingAmount?: (terminalId: string, ticketId: string) => Promise<number | undefined>;
   /** Ana kasanın terminal kimliği ve görünen adı. */
   terminalId: string;
@@ -749,6 +750,19 @@ export class HubServer {
     const max = HUB_LIMITS.payReserveMaxMs;
     for (const [id, r] of this.payReservations) if (!r.localOp && r.until <= now && now >= r.since + 2 * max) this.payReservations.delete(id);
     const known = this.d.ticket(e.ticketId);
+    if (cmd.cloudPhase === 'check') {
+      // İkinci kasa yalnızca sorguyu hızlandırabilir. Kararı sunucu verir.
+      if (await this.d.cloudPayment?.(e, 'check').catch(() => false)) return this.reply(e, 'accepted');
+      return this.reject(e, 'PAY_STALE', 'Kart işlemi bulunamadı.');
+    }
+    if (cmd.cloudPhase === 'hold') {
+      const t = known?.ticket;
+      if (!known?.open || !t?.lines.length || t.lines.some(l => l.incomplete) ||
+          !Number.isSafeInteger(t.paid) || (t.net ?? t.total) - t.paid! !== cmd.expectedRemaining ||
+          Object.keys(t.paidOps ?? {}).length || this.otherPaid(e)) {
+        return this.reject(e, 'PAY_STALE', 'Ana kasa kalanı doğrulayamadı. Kart çekmeyin.');
+      }
+    }
     const stale = payStale(cmd, known, this.otherPaid(e));
     if (stale) return this.reject(e, 'PAY_STALE', stale, { ticket: this.view(e.ticketId, now), ...(known ? {} : { paidElsewhere: true as const }) });
     const held = this.payReservations.get(e.ticketId);
@@ -775,6 +789,12 @@ export class HubServer {
     // Başka kasanın geçici ayırmasında kasiyerin o kasaya sorması gerekir.
     if (held && held.until > now && held.terminalId !== who) {
       return this.reject(e, 'PAY_BUSY', `Başka kasada (${held.name}) ödeme alınıyor olabilir. Önce oraya sorun.`, { ticket: this.view(e.ticketId, now) });
+    }
+    if (cmd.cloudPhase === 'hold') {
+      if ((held && held.until > now) || !await this.d.cloudPayment?.(e, 'hold').catch(() => false)) {
+        return this.reject(e, 'PAY_BUSY', 'Kart işlemi ayrılamadı. Kart çekmeyin.');
+      }
+      return this.reply(e, 'accepted', { cloudHeld: true });
     }
     // Aynı cihaz art arda yeniden ayırırsa süre uzar ama ilk ayırmadan en çok `payReserveMaxMs`;
     // sonra ayırma tutulmaz (adisyon süresiz kilitlenmez), bir süre sonra yeniden başlayabilir.
