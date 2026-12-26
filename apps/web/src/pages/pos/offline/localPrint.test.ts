@@ -200,6 +200,24 @@ describe('kasa uygulamasıyla yazdırma kanalı', () => {
     expect(r.j1).toMatchObject({ ok: false, code: 'DELIVERY_UNKNOWN' });
   });
 
+  it('fırın çıktısı başarılı olsa da kasada bulunmayan bar yazıcısını adlandırır', async () => {
+    const store = new Mem();
+    const c = clock();
+    saveKit(kit({ printers: kit().printers.filter(p => p.id !== BAR) }), store);
+    store.setItem(TILL_KEY, JSON.stringify({ at: c.now() }));
+    const sleep = async (ms: number) => {
+      await c.sleep(ms);
+      store.setItem(RESULT_KEY, JSON.stringify({ [`partial:${OVEN}:KITCHEN`]: { ok: true, at: c.now() } }));
+    };
+    const view = { ...ticket(), lines: [
+      { ...line('a', 'pide', 'Pide', 2, 12000), queued: true },
+      { ...line('b', 'ayran', 'Ayran', 1, 3000), queued: true },
+    ] };
+    const report = await printLocally('partial', view, 'Mine', null, { store, now: c.now, sleep });
+    expect(report.missingStations).toEqual(['Bar']);
+    expect(report.marks).toEqual([`${OVEN}:KITCHEN:2000`]);
+  });
+
   it('kesikte eklenen kalemleri basar, işaretleri döndürür ve ikinci kez basmaz', async () => {
     const store = new Mem();
     const c = clock();
@@ -225,5 +243,46 @@ describe('kasa uygulamasıyla yazdırma kanalı', () => {
     expect(second.jobs).toBe(0);
     const pay = await printLocally('op3', view, 'Mine', { methodId: 'cash', amount: 36000, tendered: 40000, closes: true }, { store, now: c.now, sleep });
     expect(pay.marks.sort()).toEqual([`${TILL}:RECEIPT`, 'DRAWER'].sort());
+  });
+});
+
+describe('kesintide paylı kapanış', () => {
+  const rows = [line('a', 'pide', 'Pide', 1, 27000)];
+  const last = [{ name: 'Son kart', amount: 17000 }];
+  it('ilk nakdi ve son kartı ayrı gösterir, eski nakit çekmeceyi yeniden açmaz', () => {
+    const sale = ticket({ paidTotal: 10000, payments: [
+      { name: 'İlk nakit', amount: 10000, openDrawer: true, status: 'SUCCESS' },
+      { name: 'İptal kart', amount: 10000, status: 'VOIDED' },
+    ] });
+    const jobs = receiptJobs(kit(), 'op', sale, rows, last, 'Mine', true);
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0].document?.openDrawer).toBeFalsy();
+    expect(text(jobs[0])).toContain('İlk nakit');
+    expect(text(jobs[0])).toContain('Son kart');
+    expect(text(jobs[0])).not.toContain('İptal kart');
+  });
+
+  it('eski tahsilatın yöntemi bilinmiyorsa son karta yüklemez', () => {
+    const [bill] = receiptJobs(kit(), 'op', ticket({ paidTotal: 10000 }), rows, last, 'Mine', true);
+    expect(text(bill)).toContain('Önceki ödemeler');
+    expect(text(bill)).toContain('Son kart');
+  });
+
+  it.each([{ pendingTotal: 10000 }, { paidTotal: 10000, localReceiptDeferred: true }, { paidTotal: 9000 }])(
+    'önceki pay kesin değilse kapandı fişi basmaz %#', previous => {
+      expect(receiptJobs(kit(), 'op', ticket(previous), rows, last, 'Mine', true)).toEqual([]);
+    });
+
+  it('700 gram basılı ve 300 gram baskıdayken yalnız eklenen miktarı çıkarır', () => {
+    const store = new Mem();
+    const item = (qty: number) => line('a', 'pide', 'Pide', qty, 12000);
+    markSent('t1', [item(0.7)], store);
+    const earlier: Parameters<typeof unsentLines>[3] = [{
+      seq: 1, opId: 'print', terminalId: 'k', ticketId: 't1', kind: 'COMMAND',
+      membershipId: 'm', staffName: 'Mine', createdAt: ticket().openedAt, offline: true, state: 'queued', attempts: 0,
+      hubPrint: { state: 'printing', lines: [{ id: 'a', quantity: 0.3 }], marks: [], label: 'Pide', at: 1 },
+    }];
+    expect(unsentLines('t1', [item(1)], store, earlier)).toEqual([]);
+    expect(unsentLines('t1', [item(1.125)], store, earlier).map(l => l.quantity)).toEqual([0.125]);
   });
 });
