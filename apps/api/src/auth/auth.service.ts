@@ -41,7 +41,7 @@ import { runPinTx } from '../pos/pin-queue';
 import { accountSettingUp } from '../onboarding/onboarding.service';
 import { looksAutomated } from './form-guard';
 
-const PUBLIC_USER = { id: true, email: true, fullName: true, phone: true, emailVerifiedAt: true, phoneVerifiedAt: true, avatarUpdatedAt: true } as const;
+export const PUBLIC_USER = { id: true, email: true, fullName: true, phone: true, emailVerifiedAt: true, phoneVerifiedAt: true, avatarUpdatedAt: true } as const;
 
 @Injectable()
 export class AuthService {
@@ -490,7 +490,7 @@ export class AuthService {
 }
 
 /** Kişinin yanıttaki hali: parola özeti yok, doğrulama durumu var. */
-function publicUser(u: { id: string; email: string | null; fullName: string; phone: string | null; emailVerifiedAt: Date | null; phoneVerifiedAt?: Date | null; avatarUpdatedAt?: Date | null }) {
+export function publicUser(u: { id: string; email: string | null; fullName: string; phone: string | null; emailVerifiedAt: Date | null; phoneVerifiedAt?: Date | null; avatarUpdatedAt?: Date | null }) {
   return {
     id: u.id,
     email: emailText(u.email),

@@ -33,6 +33,7 @@ import { checkOnboardingInvitation } from './onboarding-invitation';
 import { loginTypeOf } from './login-type';
 import { MEMBER_ROW_INCLUDE, memberRow, unitViews } from './member-row';
 import { assertMemberVersion, memberVersion } from './member-version';
+import { revokePhoneLinks } from './revoke-phone-links';
 import { assertTillBranches, assertTillRole, assertTillRoom, canRemoveTillStaff, tillBranchInvalid, tillHistory, TILL_MAX_BRANCHES } from './till-rules';
 
 export const INVITATION_TTL_DAYS = 7;
@@ -210,6 +211,7 @@ export class MembersService {
       // Pasif kişi kasadan düşer, PIN'i durur (pasiflik geçicidir). Yeniden işe alınana yeni PIN verilir.
       if (rehired) await removeStaffPin(tx, access.accountId, target.id);
       else if (dto.status === 'DISABLED') await endTillSessions(tx, target.id);
+      if (disables) await revokePhoneLinks(tx, target.id);
       if (newUnits) {
         await tx.membershipUnit.deleteMany({ where: { membershipId: target.id } });
         if (newUnits.length) {

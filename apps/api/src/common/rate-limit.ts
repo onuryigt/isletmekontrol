@@ -161,6 +161,9 @@ export const LIMITS = {
   emailVerificationLink: [{ name: 'verify-link', limit: 20, windowSec: 15 * MIN, by: ['ip'] }],
   invitationPreview: [{ name: 'invite-preview', limit: 30, windowSec: 15 * MIN, by: ['ip'] }],
   invitationAccept: [{ name: 'invite-accept', limit: 10, windowSec: 15 * MIN, by: ['ip'] }],
+  /** Telefona bağlama: üretme kişi başına, kullanma ağ başına; parola denemesini ayrıca bağlantının kendisi sınırlar. */
+  phoneLinkCreate: [{ name: 'phone-link-create', limit: 60, windowSec: HOUR, by: ['user'] }],
+  phoneLinkUse: [{ name: 'phone-link-use', limit: 20, windowSec: 15 * MIN, by: ['ip'] }],
   /** Parola soran hassas işlemler (hesap kapatma, kişisel hesabı silme). */
   passwordConfirm: [{ name: 'password-confirm', limit: 5, windowSec: 15 * MIN, by: ['ip', 'user'] }],
   /** Kasa bağlantısı: kasa programları sık gönderir, sınır kötüye kullanıma karşı. */
