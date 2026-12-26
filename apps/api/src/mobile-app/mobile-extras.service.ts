@@ -25,7 +25,9 @@ import { cardLocation, mapUrl } from '../pos/loyalty-location';
 import { maskCustomer } from '../pos/tickets.service';
 import { lockMembers, lockRequest, refuseReused, requestReused } from './mobile-repeat';
 import { requireMobilePay } from './mobile-pay';
-import { MobileAppService } from './mobile-app.service';
+import { holdMember } from '../loyalty/loyalty-pool';
+import { livePayments } from '../pos/ticket-ops';
+import { memberGone, MobileAppService } from './mobile-app.service';
 import { imageAddress, lockMobileContent, ownImage } from './mobile-files';
 import { MobilePosService, pickupStage } from './mobile-pos.service';
 import { tmsg } from '../i18n/msg';
@@ -408,11 +410,16 @@ export class MobileExtrasService {
       let order = await tx.mobileOrder.findFirst({ where: { qrRequestId: req.id } });
       if (order && order.memberId !== member.id) throw new ConflictException('Bu sipariş başka bir karta bağlı.');
       if (!order) {
-        const ticket = await tx.posTicket.findFirst({ where: { id: req.ticketId, accountId: member.accountId }, select: { id: true, status: true, customerRef: true } });
+        // Kilit sırası kasayla aynı: önce adisyon, sonra üye.
+        await tx.$queryRaw`SELECT id FROM pos_tickets WHERE id = ${req.ticketId}::uuid FOR UPDATE`;
+        const ticket = await tx.posTicket.findFirst({ where: { id: req.ticketId, accountId: member.accountId }, include: { payments: { select: { status: true } } } });
         if (!ticket) throw new NotFoundException('Adisyon bulunamadı.');
         let cardLinked = false;
-        if (ticket.status === 'OPEN' && !ticket.customerRef) {
-          const r = await tx.posTicket.updateMany({ where: { id: ticket.id, status: 'OPEN', customerRef: null }, data: { customerRef: `c:${member.code}`, customerLabel: `${firstName(member.name)} · ${maskCustomer(member.code) ?? ''}`.trim() } });
+        if ((await holdMember(tx, member.businessId, { id: member.id }))?.deletedAt !== null) throw memberGone();
+        // Silinmiş üyenin kimliği boş sayılır; onun kampanyasıyla ödeme alındıysa hak el değiştirmez.
+        const empty = !ticket.customerRef || (ticket.customerErasedAt && !livePayments(ticket).length);
+        if (ticket.status === 'OPEN' && empty) {
+          const r = await tx.posTicket.updateMany({ where: { id: ticket.id, status: 'OPEN' }, data: { customerErasedAt: null, customerRef: `c:${member.code}`, customerLabel: `${firstName(member.name)} · ${maskCustomer(member.code) ?? ''}`.trim() } });
           cardLinked = r.count > 0;
         } else cardLinked = ticket.customerRef === `c:${member.code}`;
         order = await tx.mobileOrder.create({ data: { accountId: member.accountId, businessId: member.businessId, branchId: scope.branchId, memberId: member.id, qrRequestId: req.id, ticketId: ticket.id, payMode: dto.payMode === 'APP' ? 'APP' : 'CASHIER', cardLinked } });

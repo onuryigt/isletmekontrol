@@ -34,7 +34,8 @@ import { maskCustomer, PosTicketsService } from '../pos/tickets.service';
 import { CloseAction, leftOf, lockFree, onTicketRefund, opId, postingOp, PreparedRefund, RefundIntent, RefundLine, reserveRefund, settleRefund, withRefundIntent } from './mobile-refund';
 import { lockRequest, requestReused } from './mobile-repeat';
 import { APP_METHOD_PROVIDER, MOBILE_PAYMENT_UNAVAILABLE, requireMobilePay } from './mobile-pay';
-import { MobileAppService } from './mobile-app.service';
+import { holdMember } from '../loyalty/loyalty-pool';
+import { memberGone, MobileAppService } from './mobile-app.service';
 import { tmsg } from '../i18n/msg';
 import { t } from '../i18n/dictionary';
 import { accountLanguage } from '../i18n/language';
@@ -191,6 +192,8 @@ export class MobilePosService {
           ...(payment ? { confirmedOnlineKurus: payment.amount } : {}), items: lines, note,
         }, undefined, { priceChannel: priceSource });
         if (!('ticketId' in created) || !created.ticketId) throw new ConflictException('Sipariş açılamadı. Menüyü yenileyin.');
+        // Yeni adisyon bizde kilitli; üye bu arada silindiyse sipariş açılmaz, ödeme iade edilir.
+        if ((await holdMember(tx, member.businessId, { id: member.id }))?.deletedAt !== null) throw memberGone();
         const r = await tx.posTicket.updateMany({ where: { id: created.ticketId, status: 'OPEN', customerRef: null }, data: { customerRef: `c:${member.code}`, customerLabel: `${firstName(member.name)} · ${maskCustomer(member.code) ?? ''}`.trim() } });
         const order = await tx.mobileOrder.create({ data: {
           accountId: member.accountId, businessId: member.businessId, branchId: branch.id, memberId: member.id, kind: 'PICKUP',

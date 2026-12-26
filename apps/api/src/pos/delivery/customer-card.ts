@@ -8,6 +8,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Prisma, type PosCustomer } from '@prisma/client';
 import { audit, type AuditActor } from '../../audit/audit';
+import { holdMember } from '../../loyalty/loyalty-pool';
 import type { Tx } from '../../db/prisma.service';
 import { foldTr } from '../../db/tr-search';
 import { tmsg } from '../../i18n/msg';
@@ -70,7 +71,13 @@ export const refsOf = (c: Pick<PosCustomer, 'phoneHash'>, member: Links['member'
 
 /** Yeni siparişe kendiliğinden gelenler. Puan üyenin telefonuna yazılır; kart kodu kart okutulmuş sayılacağı için kullanılmaz. */
 export async function orderLinks(tx: Tx, s: CardScope, c: PosCustomer) {
-  const links = (await linksOf(tx, s, [c])).get(c.id)!;
+  const read = async () => (await linksOf(tx, s, [c])).get(c.id)!;
+  let links = await read();
+  // Üye, siparişi yazılana dek silinemez; silmeyi beklediysek bağ yeniden okunur.
+  for (let held = ''; links.member && links.member.id !== held; links = await read()) {
+    held = links.member.id;
+    await holdMember(tx, s.businessId, { id: held });
+  }
   return { partyId: links.party?.id ?? null, customerRef: 'p:' + (links.member?.phoneHash ?? c.phoneHash),
     view: { id: c.id, typeId: c.typeId, kind: c.kind, ...linkView(links), hasTax: !!(c.taxCipher || links.party?.taxId) } };
 }

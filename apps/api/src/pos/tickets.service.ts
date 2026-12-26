@@ -48,6 +48,7 @@ import { counterFields, counterState } from './stock-counter';
 import { QTY_SCALE, toMilli, changeFor, matchingWeight, MAX_AMOUNT, MAX_ENTRY, isValidQuantity, lineTotal, totalsOf } from './money';
 import { checkDailyLimit, dailyLimits, lockCounters } from './daily-limits.service';
 import { LoyaltyRefusal } from './loyalty-pay';
+import { holdMember } from '../loyalty/loyalty-pool';
 import { settleProductEarn } from './loyalty-products';
 import { FEE_KEY, FEE_KIND, FEE_NAME } from './delivery-fee';
 import { removedTrees, saleItemKey, ticketToSale } from './mirror';
@@ -741,7 +742,8 @@ export class PosTicketsService {
     const { version } = await this.commit(tx, ctx, t, {
       ...(t.guestCount || paying ? {} : { guestCount: guest.guestCount }),
       ...(t.customerName ? {} : { customerName: guest.name }),
-      ...(t.customerRef || paying ? {} : { customerRef: guest.customerRef, customerLabel: guest.customerLabel }),
+      // Silinmiş üyenin kimliği yalnız kampanya hesabı içindir; yeni gelenin kimliği onun yerine geçer.
+      ...(!guest.customerRef || (t.customerRef && !t.customerErasedAt) || paying ? {} : { customerRef: guest.customerRef, customerLabel: guest.customerLabel, customerErasedAt: null }),
     }, { clientOpId: null, type: 'RESERVATION', payload: { reservationId: guest.reservationId } });
     return { id: t.id, tableId: t.tableId, version };
   }
@@ -1863,10 +1865,16 @@ export class PosTicketsService {
         }
         const ref = customerRefOf(raw);
         if (!ref) throw bad('POS_CUSTOMER_INVALID', tmsg('Cep telefonu (05xx) ya da sadakat kart kodu girin.'));
-        const member = await tx.loyaltyMember.findFirst({
-          where: { businessId: ctx.businessId, deletedAt: null, archivedAt: null, ...(ref.startsWith('p:') ? { phoneHash: ref.slice(2) } : { code: ref.slice(2) }) },
-          select: { name: true },
-        });
+        const held = await holdMember(tx, ctx.businessId, { ref });
+        // Silinmiş üyenin kartı (geç gelen çevrimdışı komut): kimliği yazılmaz, silinirken bu adisyondaysa durum değişmez.
+        if (held?.deletedAt) {
+          payload = { member: false, erased: true };
+          if (t.customerErasedAt || !t.customerRef) break;
+          if (livePayments(t).length) await assertPromoCustomerFree(tx, t);
+          Object.assign(ticketData, { customerRef: null, customerLabel: null });
+          break;
+        }
+        const member = held && await tx.loyaltyMember.findFirst({ where: { id: held.id, archivedAt: null }, select: { name: true } });
         if (ref !== t.customerRef && livePayments(t).length) await assertPromoCustomerFree(tx, t);
         const mask = maskCustomer(raw)!;
         ticketData.customerRef = ref;

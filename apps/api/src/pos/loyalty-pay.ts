@@ -275,7 +275,8 @@ export async function prepareLoyaltyPayment(i: KindInput): Promise<KindResult> {
   if (!found) throw new BadRequestException({ statusCode: 400, code: 'LOYALTY_NO_MEMBER', message: 'Adisyonda sadakat üyesi yok. Müşterinin telefonunu ya da kart kodunu girin.' });
   // Aynı üye için doğrulama kodu ve harcama aynı kilidin içinde.
   const lockedId = found.id;
-  await tx.$queryRawUnsafe('SELECT id FROM loyalty_members WHERE account_id = $1::uuid AND id = $2::uuid FOR UPDATE', ctx.accountId, lockedId);
+  // FOR UPDATE değil: kiosk siparişi aynı işlemde üyeyi `holdMember` ile tutar, iki kiosk birbirini beklemesin.
+  await tx.$queryRawUnsafe('SELECT id FROM loyalty_members WHERE account_id = $1::uuid AND id = $2::uuid FOR NO KEY UPDATE', ctx.accountId, lockedId);
   found = await memberOfRef(tx, ticket.businessId, ticket.customerRef);
   if (!found || found.id !== lockedId) throw new BadRequestException('Üye artık etkin değil.');
   if (found.frozenAt) throw new ConflictException({ statusCode: 409, code: 'LOYALTY_MEMBER_FROZEN', message: 'Üyenin sadakat hesabı donduruldu. Başka bir ödeme yöntemi seçin.' });
