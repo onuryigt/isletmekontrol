@@ -40,6 +40,7 @@ import QRCode from 'qrcode';
 
 import { onCommit } from '../db/request-context';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { trContains } from '../db/tr-search';
 import { eventPayloadFor, seesCost } from '../stock/cost-access';
 import { NotificationsService } from '../notifications/notifications.service';
 import { customerRefOf, maskCustomer, normalizeMemberCode, normalizeMobile } from '../sales/customer-ref';
@@ -101,7 +102,7 @@ export const TICKET_INCLUDE = {
   lines: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] },
   payments: { orderBy: { createdAt: 'asc' } },
   terminal: { select: { name: true } },
-  table: { select: { id: true, name: true, area: { select: { name: true } } } },
+  table: { select: { id: true, name: true, areaId: true, area: { select: { name: true } } } },
   refunds: { orderBy: { seq: 'asc' } },
 } satisfies Prisma.PosTicketInclude;
 /** POS-5: `load` cari adlarını ve bekleyen banka QR ödemelerinin QR görselini (SVG) ekler. */
@@ -870,12 +871,27 @@ export class PosTicketsService {
   list(ctx: StaffCtx, q: TicketListQueryDto) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const recent = q.view === 'RECENT';
+      const term = q.q?.replace(/^#/, '').trim();
+      const found: Prisma.PosTicketWhereInput = term
+        ? { OR: [
+            ...(/^\d{1,9}$/.test(term) ? [{ number: Number(term) }] : []),
+            ...(['customerName', 'customerLabel', 'waiterName', 'openedByName', 'ticketNote'] as const).map((f) => trContains(f, term)),
+            { table: { is: trContains('name', term) } },
+          ] }
+        : {};
+      const time = recent ? 'closedAt' : 'openedAt';
+      const orderBy: Prisma.PosTicketOrderByWithRelationInput[] = q.sort === 'TOTAL_DESC' || q.sort === 'TOTAL_ASC'
+        ? [{ total: q.sort === 'TOTAL_DESC' ? 'desc' : 'asc' }, { [time]: 'desc' }, { id: 'asc' }]
+        : [{ [time]: q.sort === 'OLDEST' ? 'asc' : 'desc' }, { id: 'asc' }];
       const rows = await tx.posTicket.findMany({
-        where: recent
-          ? { branchId: ctx.branchId, status: { in: ['PAID', 'CANCELLED'] }, closedAt: { gte: new Date(Date.now() - 24 * 3600_000) } }
-          : { branchId: ctx.branchId, status: 'OPEN', deliveries: { none: {} } },
+        where: {
+          AND: [found],
+          branchId: ctx.branchId,
+          ...(recent ? { status: { in: ['PAID', 'CANCELLED'] }, closedAt: { gte: new Date(Date.now() - 24 * 3600_000) } } : { status: 'OPEN', deliveries: { none: {} } }),
+        },
         include: TICKET_INCLUDE,
-        orderBy: recent ? { closedAt: 'desc' } : { openedAt: 'desc' },
+        orderBy,
+        skip: q.skip ?? 0,
         take: recent ? 30 : 100,
       });
       await prepareLanguage(tx);
@@ -2084,7 +2100,7 @@ export class PosTicketsService {
       if (updated.openedByMembershipId) staff.set(updated.openedByMembershipId, updated.openedByName);
       for (const l of after) if (l.addedByMembershipId) staff.set(l.addedByMembershipId, l.addedByName);
       for (const p of payments) if (p.takenByMembershipId) staff.set(p.takenByMembershipId, p.takenByName);
-      const table = updated.tableId ? (updated.tableId === t.tableId ? t.table : await tx.posTable.findUnique({ where: { id: updated.tableId }, select: { id: true, name: true, area: { select: { name: true } } } })) : null;
+      const table = updated.tableId ? (updated.tableId === t.tableId ? t.table : await tx.posTable.findUnique({ where: { id: updated.tableId }, select: { id: true, name: true, areaId: true, area: { select: { name: true } } } })) : null;
       const sale = merged
         ? null
         : ticketToSale(

@@ -758,6 +758,8 @@ export class PosOpsService {
           priceIncrease: has('POS_PRICE_INCREASE'),
           moveTable: has('POS_MOVE_TABLE'),
           mergeTable: has('POS_MERGE_TABLE'),
+          /** Farklı bölümlerin adisyonlarını birleştirme; `mergeTable` ile birlikte gerekir. */
+          mergeAreas: has('POS_MERGE_AREAS'),
           moveLines: has('POS_MOVE_LINES'),
           approve: has('POS_APPROVE'),
           // POS-5: ödeme işlemleri.

@@ -60,7 +60,7 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
       ...widest('BUSINESS', ['POS_ORDER_NOTIFY', 'POS_PAYMENT_NOTIFY', 'STOCK_CRITICAL_NOTIFY', 'STOCK_HANDOVER']),
       ...widest('BUSINESS', ['POS_SELL', 'POS_MANAGE']),
       ...widest('BUSINESS', ['POS_TABLE_TAKEOVER', 'POS_STOCK_OUT', 'POS_ASSIGN_WAITER']),
-      ...widest('BUSINESS', ['POS_MOVE_TABLE', 'POS_MERGE_TABLE', 'POS_MOVE_LINES', 'POS_TREAT', 'POS_VOID', 'POS_TICKET_CANCEL', 'POS_WASTE', 'POS_DISCOUNT', 'POS_PRICE_OVERRIDE', 'POS_PRICE_INCREASE', 'POS_APPROVE']),
+      ...widest('BUSINESS', ['POS_MOVE_TABLE', 'POS_MERGE_TABLE', 'POS_MERGE_AREAS', 'POS_MOVE_LINES', 'POS_TREAT', 'POS_VOID', 'POS_TICKET_CANCEL', 'POS_WASTE', 'POS_DISCOUNT', 'POS_PRICE_OVERRIDE', 'POS_PRICE_INCREASE', 'POS_APPROVE']),
       ...widest('BUSINESS', ['POS_REPORTS_VIEW']),
       ...widest('BUSINESS', ['POS_CASH_DRAWER', 'POS_REPRINT']),
       ...widest('BUSINESS', ['POS_RESERVATION', 'POS_GUEST_HISTORY']),
@@ -94,7 +94,7 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
       ...widest('BRANCH', ['POS_ORDER_NOTIFY', 'POS_PAYMENT_NOTIFY', 'STOCK_CRITICAL_NOTIFY', 'STOCK_HANDOVER']),
       ...widest('BRANCH', ['POS_SELL', 'POS_MANAGE']),
       ...widest('BRANCH', ['POS_TABLE_TAKEOVER', 'POS_STOCK_OUT', 'POS_ASSIGN_WAITER']),
-      ...widest('BRANCH', ['POS_MOVE_TABLE', 'POS_MERGE_TABLE', 'POS_MOVE_LINES', 'POS_TREAT', 'POS_VOID', 'POS_TICKET_CANCEL', 'POS_WASTE', 'POS_DISCOUNT', 'POS_PRICE_OVERRIDE', 'POS_PRICE_INCREASE', 'POS_APPROVE']),
+      ...widest('BRANCH', ['POS_MOVE_TABLE', 'POS_MERGE_TABLE', 'POS_MERGE_AREAS', 'POS_MOVE_LINES', 'POS_TREAT', 'POS_VOID', 'POS_TICKET_CANCEL', 'POS_WASTE', 'POS_DISCOUNT', 'POS_PRICE_OVERRIDE', 'POS_PRICE_INCREASE', 'POS_APPROVE']),
       ...widest('BRANCH', ['POS_REPORTS_VIEW']),
       ...widest('BRANCH', ['POS_CASH_DRAWER', 'POS_REPRINT']),
       ...widest('BRANCH', ['POS_RESERVATION', 'POS_GUEST_HISTORY']),
@@ -123,6 +123,7 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
       // POS-4: taşıma, birleştirme, ürün taşıma varsayılan açık (Kardo'daki gibi); ikram/iptal/indirim yöneticinin onayıyla.
       ['POS_MOVE_TABLE', 'BRANCH'],
       ['POS_MERGE_TABLE', 'BRANCH'],
+      ['POS_MERGE_AREAS', 'BRANCH'],
       ['POS_MOVE_LINES', 'BRANCH'],
       // POS-5: ödeme alma ve sadakat; ödeme silme, iade, ödenmez ve cari yöneticinin onayıyla.
       ['POS_TAKE_PAYMENT', 'BRANCH'],

@@ -619,6 +619,11 @@ export class OpenTicketDto {
 
 export class TicketListQueryDto {
   @IsOptional() @IsIn(['OPEN', 'RECENT']) view?: 'OPEN' | 'RECENT';
+  /** Adisyon numarası, masa, müşteri, garson, açan kişi ya da not. */
+  @IsOptional() @Transform(trim) @IsString() @Length(0, 60) q?: string;
+  @IsOptional() @IsIn(['NEWEST', 'OLDEST', 'TOTAL_DESC', 'TOTAL_ASC']) sort?: 'NEWEST' | 'OLDEST' | 'TOTAL_DESC' | 'TOTAL_ASC';
+  /** Baştan atlanacak adisyon sayısı (sonraki sayfa). */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(100_000) skip?: number;
 }
 
 /** POS-2b: bir adedin seçimi. */

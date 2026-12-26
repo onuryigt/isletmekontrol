@@ -56,7 +56,7 @@ import { tmsg } from '../i18n/msg';
 
 /** `tickets.service` ile paylaşılan satır ve adisyon biçimi (döngüsel bağımlılık olmasın diye gevşek). */
 export type LineRow = Prisma.PosTicketLineGetPayload<object>;
-export type TicketRowLike = Prisma.PosTicketGetPayload<{ include: { lines: true; payments: true; table: { select: { id: true; name: true; area: { select: { name: true } } } } } }>;
+export type TicketRowLike = Prisma.PosTicketGetPayload<{ include: { lines: true; payments: true; table: { select: { id: true; name: true; areaId: true; area: { select: { name: true } } } } } }>;
 
 export interface EventInfo {
   clientOpId: string | null;
@@ -269,6 +269,8 @@ export class ApprovalNeeded extends ForbiddenException {
 interface GateInput {
   /** Aynı komutta hem düşüş hem yetkisiz artış varsa tek onaycı ikisini de yapabilmeli. */
   needsIncrease?: boolean;
+  /** Farklı bölümlerin adisyonları birleşiyor: ayrı yetki de aranır, onaylayanda da olmalı. */
+  needsAreas?: boolean;
   action: GateAction;
   amount: number;
   percent?: number;
@@ -299,7 +301,8 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
   }
   const { tx, ctx } = env;
   const permission = ACTION_PERMISSION[i.action];
-  const hasPermission = !!i.ruleOnly || ctx.access.coversBranch(permission, branchOf(ctx));
+  const mayCross = (access: MemberAccess['access']) => !i.needsAreas || access.coversBranch('POS_MERGE_AREAS', branchOf(ctx));
+  const hasPermission = !!i.ruleOnly || (ctx.access.coversBranch(permission, branchOf(ctx)) && mayCross(ctx.access));
   const isApprover = ctx.access.coversBranch('POS_APPROVE', branchOf(ctx));
   const isRuleAction = !(i.action in GATE_ONLY_LABEL);
   let limit: RoleLimitValues | null = null;
@@ -355,7 +358,7 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
   if (request && (request.action !== i.action || request.amount !== i.amount)) throw new ConflictException({ code: 'targets_changed', message: 'İşlem değişti.' });
   const label = isRuleAction ? APPROVAL_ACTION_LABEL[i.action as ApprovalAction] : GATE_ONLY_LABEL[i.action as keyof typeof GATE_ONLY_LABEL];
   const a = env.approver;
-  const allows = (m: MemberAccess) => roleOk(m.access.roleId) && (!i.needsIncrease || m.access.coversBranch(ACTION_PERMISSION.PRICE_INCREASE, branchOf(ctx)));
+  const allows = (m: MemberAccess) => roleOk(m.access.roleId) && mayCross(m.access) && (!i.needsIncrease || m.access.coversBranch(ACTION_PERMISSION.PRICE_INCREASE, branchOf(ctx)));
   if (!a) {
     const approvers = await approversFor(tx, ctx, permission, allows);
     // PIN'i olmayan bir yönetici şubeye uzaktan onaycı olarak seçilmiş olabilir. İadede ve iade sınırını aşan ödeme silmede hesap sahibi her zaman uzaktan onaylayabilir.
@@ -866,7 +869,8 @@ async function merge(env: OpsEnv) {
   const target = await loadTarget(env, dto.targetTicketId);
   if (livePayments(t).length || livePayments(target).length) throw new ConflictException({ statusCode: 409, code: 'POS_TICKET_PAID', message: 'Ödemesi alınmış adisyon birleştirilemez.' });
   if (t.discountType) throw new ConflictException({ statusCode: 409, code: 'POS_MERGE_DISCOUNT', message: 'Önce bu adisyonun indirimini kaldırın (birleşen adisyonda hedefin indirimi geçerlidir).' });
-  await gate(env, { action: 'MERGE', amount: 0, summary: `Birleştirme #${t.number} → #${target.number}` });
+  const needsAreas = !!t.table && !!target.table && t.table.areaId !== target.table.areaId;
+  await gate(env, { action: 'MERGE', amount: 0, summary: `Birleştirme #${t.number} → #${target.number}`, needsAreas });
   await tableLock(tx, [t.tableId, target.tableId]);
   const lineIds = t.lines.map((l) => l.id);
   const offset = target.lines.length;

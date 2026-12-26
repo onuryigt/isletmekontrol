@@ -147,6 +147,7 @@ export const PERMISSIONS = [
   // POS-4: adisyon işlemleri. Yetkisi olmayan ya da rol limitini aşan işlem, yetkili birinin yerinde PIN onayıyla yapılır.
   { key: 'POS_MOVE_TABLE', label: 'Satış ekranında adisyonu başka masaya taşı', group: 'Satış ekranı', scopes: ABR },
   { key: 'POS_MERGE_TABLE', label: 'Satış ekranında masaları (adisyonları) birleştir ve birleştirmeyi geri al', group: 'Satış ekranı', scopes: ABR },
+  { key: 'POS_MERGE_AREAS', label: 'Satış ekranında farklı bölümlerin masalarını (adisyonlarını) birleştir; masa birleştirme yetkisiyle birlikte geçerlidir', group: 'Satış ekranı', scopes: ABR },
   { key: 'POS_MOVE_LINES', label: 'Satış ekranında ürünleri adisyonlar ve masalar arasında taşı', group: 'Satış ekranı', scopes: ABR },
   { key: 'POS_TREAT', label: 'Satış ekranında ikram yap', group: 'Satış ekranı', scopes: ABR },
   { key: 'POS_VOID', label: 'Satış ekranında kayda geçmiş ürünü (kalemi) iptal et', group: 'Satış ekranı', scopes: ABR },

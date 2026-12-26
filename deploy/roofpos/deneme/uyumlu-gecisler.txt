@@ -37,3 +37,5 @@
 20270301278300_fiyat_listeleri 46a0cee856a9f6752aaf47f8edc7ea574b8aa8ac6c89017f234e78bd56217521
 # Terminale boş geçilebilen bir tarih sütunu; eski sürüm okumaz ve yazmaz.
 20270301278400_menu_disi_urun_kapanisi 8fff3ec4b459c3709b5869e81969d6df675af78c1297b0d6b5c0281e8ebf3cd2
+# Birleştirme izni olan rollere yeni izin satırı; eski sürüm bu adı bilmez ve yok sayar.
+20270301278500_bolumler_arasi_birlestirme_izni 376671fd666e3fc4a2e4ffb2639579ffb8f8e9d64267f84ba4c098cf039ebf08
