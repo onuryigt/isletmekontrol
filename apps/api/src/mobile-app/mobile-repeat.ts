@@ -32,7 +32,7 @@ export async function refuseReused<T>(work: Promise<T>): Promise<T> {
   try {
     return await work;
   } catch (e) {
-    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002' && ['MobilePointGift', 'MobileGiftRedemption', 'MobilePayment', 'MobilePaymentRefund'].includes(String(e.meta?.modelName))) requestReused();
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002' && ['MobilePointGift', 'MobileGiftRedemption', 'MobilePayment', 'MobilePaymentRefund', 'PosComplaint'].includes(String(e.meta?.modelName))) requestReused();
     throw e;
   }
 }

@@ -10,14 +10,16 @@
  * ve sunucuda yalnız gizlinin özeti saklanır.
  */
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Inject, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
-import type { MobilePayment } from '@prisma/client';
+import type { MobileContent, MobilePayment, MobilePushCampaign } from '@prisma/client';
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 
 import { localClock } from '../common/clock';
 import { Access } from '../access/access';
+import type { PermissionKey } from '../access/permissions';
 import { audit } from '../audit/audit';
 import { effectiveAccountState } from '../billing/account-state';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { inChunks } from '../db/id-list';
 import { lockRow } from '../db/row-lock';
 import { actorName } from '../finance/finance-common';
 import { applyTx, requireLoyalty } from '../loyalty/loyalty.service';
@@ -34,9 +36,11 @@ import { answered, MOBILE_PAY_PROVIDER, MobilePayProvider, requireMobilePay } fr
 import { ATTEMPT_MS, CloseAction, leftOf, reserveRefund, settleRefund } from './mobile-refund';
 import { openConnectionSecret, sealConnectionSecret } from '../pos-hub/secret';
 import { allowedEndpoint, generatePushKeys, MOBILE_PUSH_SENDER, PushKeys, PushSender } from './web-push';
+import { embeddedImage, imageAddress, lockMobileContent, storeMobileImage } from './mobile-files';
+import { cleanRichText, plainText } from './rich-text';
 import { tmsg } from '../i18n/msg';
-import { t } from '../i18n/dictionary';
-import { accountLanguage } from '../i18n/language';
+import { t, translateText } from '../i18n/dictionary';
+import { accountLanguage, currentLanguage } from '../i18n/language';
 
 const SESSION_MS = 90 * 86_400_000;
 const CODE_TTL_MS = 5 * 60_000;
@@ -47,18 +51,31 @@ const MAX_CODE_ATTEMPTS = 5;
 export const GIFTS_PER_DAY = 3;
 /** Alınmış sipariş ödemesi bu sürede siparişe bağlanmadıysa sipariş açılamamıştır; tutar iade edilir. */
 const ORDERLESS_MS = 10 * 60_000;
-/** Kuyruktan bir seferde işlenen üye sayısı. */
-export const QUEUE_BATCH = 500;
+/** Kuyruktan bir seferde ayrılan üye sayısı; süreç o sırada kapanırsa en çok bu kadar üyenin sonucu bilinmez. */
+export const QUEUE_BATCH = 50;
+/** Sonucu bu sürede yazılmayan gönderimin sonucu bilinmiyor sayılır. */
+const UNKNOWN_MS = 10 * 60_000;
+/** Seçilen üyelere giden kampanyanın saklanan bakiye eşiği: `memberIds` alanını bilmeyen eski sürüm kimseyi seçemez. */
+const NOBODY = 2_147_483_647;
+type PushMessage = { title: string; body: string; url?: string | null; imageUrl?: string | null };
 export type NotifyKind = 'CAMPAIGN' | 'GIFT' | 'AUTO' | 'REPLY' | 'REDEMPTION' | 'ORDER';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const MANAGE = ['LOYALTY_MANAGE'] as const;
+/** Girişten önce gösterilen tanıtım görseli en çok bu kadar olur. */
+export const INTRO_LIMIT = 5;
+/** Bir bildirime elle seçilebilen üye sayısı. */
+export const MAX_SELECTED = 1000;
+const APP_PERMISSIONS = ['MOBILE_CONTENT', 'MOBILE_NOTIFY', 'MOBILE_PAYMENT', 'LOYALTY_MANAGE'] as const satisfies readonly PermissionKey[];
 
-export type ContentKind = 'STORY' | 'SLIDER' | 'POPUP';
+export type ContentKind = 'STORY' | 'SLIDER' | 'POPUP' | 'ARTICLE' | 'INTRO';
+/** Eski ekranın tanıdığı türler; ötekiler ayrı alanlarda döner. */
+const OLD_KINDS = ['STORY', 'SLIDER', 'POPUP'];
 export interface ContentInput {
   kind: ContentKind;
   title: string;
   body?: string | null;
+  summary?: string | null;
   imageUrl?: string | null;
+  coverUrl?: string | null;
   frames?: { imageUrl: string; caption?: string | null }[] | null;
   linkUrl?: string | null;
   startsAt?: string | null;
@@ -70,9 +87,12 @@ export interface CampaignInput {
   title: string;
   body: string;
   url?: string | null;
-  audience: 'ALL' | 'MIN_BALANCE' | 'INACTIVE';
+  imageUrl?: string | null;
+  audience: 'ALL' | 'MIN_BALANCE' | 'INACTIVE' | 'MEMBERS';
   audienceValue?: number | null;
+  memberIds?: string[];
 }
+type Audience = { audience: string; audienceValue?: number | null; memberIds?: string[] };
 
 const sha = (s: string) => createHash('sha256').update(s).digest();
 const secretKey = () => {
@@ -98,21 +118,35 @@ function readOpenToken(raw = '') {
   return expected.length === Buffer.byteLength(raw) && timingSafeEqual(expected, Buffer.from(raw)) ? { accountId, deliveryId } : null;
 }
 
-/** Görsel: https adresi ya da en çok ~400 KB'lık data:image. */
-function cleanImage(v: string | null | undefined): string | null {
-  const s = v?.trim();
-  if (!s) return null;
-  if (/^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(s) && s.length <= 550_000) return s;
-  if (/^https:\/\/[^\s]+$/.test(s) && s.length <= 2000) return s;
-  throw new BadRequestException('Görsel https adresi ya da 400 KB altında bir resim olmalı.');
-}
 function cleanLink(v: string | null | undefined): string | null {
   const s = v?.trim();
   if (!s) return null;
   if ((/^https:\/\/[^\s]+$/.test(s) || /^\/[^\s/][^\s]*$/.test(s)) && s.length <= 2000) return s;
   throw new BadRequestException('Bağlantı https ile ya da / ile başlamalı.');
 }
-const day = (v: string | null | undefined) => (v ? new Date(v) : null);
+/** ISO biçimine uyan her yazı (2026-W01 gibi) tarihe çevrilemez. */
+const day = (v: string | null | undefined) => {
+  const d = v ? new Date(v) : null;
+  if (d && !(d.getTime() >= 0 && d.getUTCFullYear() < 2200)) throw new BadRequestException('Geçerli bir tarih ve saat girin.');
+  return d;
+};
+
+const articleCard = (c: MobileContent) => ({ id: c.id, title: c.title, summary: c.summary ?? plainText(c.body ?? '').slice(0, 160), imageUrl: c.imageUrl, publishedAt: c.startsAt ?? c.createdAt, updatedAt: c.updatedAt });
+
+/**
+ * Panele dönen kampanya. Eski ekran yalnız kendi bildiği durum ve kitleyi gösterebilir: ileri tarihli kampanya
+ * ona "sırada", seçilen üyeler "bütün üyeler" görünür; gerçek değerler `state` ve `audienceType` alanındadır.
+ */
+const campaignView = ({ memberIds, ...c }: MobilePushCampaign) => {
+  const scheduled = c.status === 'DRAFT' && !!c.scheduledAt;
+  const selected = memberIds.length > 0;
+  // Gönderim sırasında kapanan sürecin üyeleri: bildirim gitmiş de olabilir, yeniden gönderilmez.
+  const unknown = c.sentAt && +c.sentAt < Date.now() - UNKNOWN_MS ? Math.max(0, c.targeted - c.delivered - c.failed - c.noDevice) : 0;
+  return {
+    ...c, status: scheduled ? 'QUEUED' : c.status, state: scheduled ? 'SCHEDULED' : c.status, unknown,
+    audience: selected ? 'ALL' : c.audience, audienceType: selected ? 'MEMBERS' : c.audience, audienceValue: selected ? null : c.audienceValue, selectedCount: memberIds.length,
+  };
+};
 
 const live = (now: Date) => ({ active: true, AND: [{ OR: [{ startsAt: null }, { startsAt: { lte: now } }] }, { OR: [{ endsAt: null }, { endsAt: { gt: now } }] }] });
 
@@ -136,7 +170,7 @@ export class MobileAppService {
     const business = await tx.business.findFirst({ where: { accountId, id: businessId, archivedAt: null }, select: { id: true, name: true, timezone: true } });
     const program = await tx.loyaltyProgram.findFirst({ where: { accountId, businessId, active: true } });
     if (!business || !program || !active.includes('LOYALTY')) throw closed();
-    return { business, program };
+    return { business, program, active };
   }
 
   /**
@@ -198,10 +232,12 @@ export class MobileAppService {
   async home(appToken: string | undefined) {
     const { accountId, businessId } = joinScope(appToken);
     return this.db.run({ accountId }, async (tx) => {
-      const { business, program } = await this.open(tx, accountId, businessId);
+      const { business, program, active } = await this.open(tx, accountId, businessId);
       const now = new Date();
-      const contents = await tx.mobileContent.findMany({ where: { businessId, ...live(now) }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }], take: 60 });
+      const contents = await tx.mobileContent.findMany({ where: { businessId, kind: { in: OLD_KINDS }, ...live(now) }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }], take: 60 });
       const shape = (c: (typeof contents)[number]) => ({ id: c.id, title: c.title, body: c.body, imageUrl: c.imageUrl, frames: (c.frames as { imageUrl: string; caption?: string }[] | null) ?? [], linkUrl: c.linkUrl, updatedAt: c.updatedAt });
+      const covers = new Map(contents.map((c) => [c.id, c.coverUrl]));
+      const intro = await tx.mobileContent.findMany({ where: { businessId, kind: 'INTRO', ...live(now) }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], take: INTRO_LIMIT });
       // Türe özel kampanya herkese duyurulmaz: uygulamayı açanın türü burada bilinmez.
       const promos = await tx.posPromotion.findMany({
         where: { businessId, active: true, archivedAt: null, customerTypeIds: { isEmpty: true }, AND: [{ OR: [{ startsAt: null }, { startsAt: { lte: now } }] }, { OR: [{ endsAt: null }, { endsAt: { gt: now } }] }] },
@@ -213,14 +249,39 @@ export class MobileAppService {
       return {
         business: business.name,
         program: { name: program.name, type: program.type, stampThreshold: program.stampThreshold, stampReward: program.stampReward, codeFormat: program.codeFormat, cardTitle: program.cardTitle, earnRateBp: program.earnRateBp, discountRateBp: program.discountRateBp },
-        stories: contents.filter((c) => c.kind === 'STORY').map(shape),
+        stories: contents.filter((c) => c.kind === 'STORY').map(shape).map((c) => ({ ...c, coverUrl: covers.get(c.id) ?? c.frames[0]?.imageUrl ?? c.imageUrl })),
         sliders: contents.filter((c) => c.kind === 'SLIDER').map(shape),
         popup: contents.filter((c) => c.kind === 'POPUP').map(shape)[0] ?? null,
         campaigns: promos.map((p) => ({ id: p.id, name: p.name, description: p.description, endsAt: p.endsAt, weekdays: p.weekdays, dailyStart: p.dailyStart, dailyEnd: p.dailyEnd, membersOnly: p.requireCustomer, couponCode: p.applyMode === 'COUPON' ? p.couponCode : null })),
         pushPublicKey: keys.publicKey,
         smsLogin: this.sms.enabled,
         payments: this.pay.driver,
+        /** Girişten önce sırayla gösterilen tanıtım; boşsa doğrudan giriş açılır. */
+        intro: intro.map((c) => ({ id: c.id, title: c.title, body: c.body, imageUrl: c.imageUrl, linkUrl: c.linkUrl, updatedAt: c.updatedAt })),
+        features: { intro: true, articles: true, branchInfo: true, suggestions: active.includes('POS') },
       };
+    });
+  }
+
+  /** Yayındaki yazılar, en yenisi üstte. */
+  articles(appToken: string | undefined, page = 1, pageSize = 20) {
+    const { accountId, businessId } = joinScope(appToken);
+    return this.db.run({ accountId }, async (tx) => {
+      await this.open(tx, accountId, businessId);
+      const where = { businessId, kind: 'ARTICLE', ...live(new Date()) };
+      const total = await tx.mobileContent.count({ where });
+      const rows = await tx.mobileContent.findMany({ where, orderBy: [{ startsAt: 'desc' }, { id: 'asc' }], skip: (page - 1) * pageSize, take: pageSize });
+      return { items: rows.map(articleCard), total, page, pageSize };
+    });
+  }
+
+  article(appToken: string | undefined, id: string) {
+    const { accountId, businessId } = joinScope(appToken);
+    return this.db.run({ accountId }, async (tx) => {
+      await this.open(tx, accountId, businessId);
+      const row = await tx.mobileContent.findFirst({ where: { id, businessId, kind: 'ARTICLE', ...live(new Date()) } });
+      if (!row) throw new NotFoundException('Yazı bulunamadı.');
+      return { ...articleCard(row), html: row.body ?? '' };
     });
   }
 
@@ -558,16 +619,26 @@ export class MobileAppService {
   // ---------- Bildirim gönderimi ----------
 
   /** Üyelerin etkin aboneliklerine gönderir; gönderim kaydını yazar. */
-  async notifyMembers(accountId: string, businessId: string, memberIds: string[], message: { title: string; body: string; url?: string | null }, opts: { kind: NotifyKind; campaignId?: string; ruleKind?: string }) {
-    const prep = await this.db.run({ accountId }, async (tx) => {
-      const keys = await this.keys(tx, accountId);
-      const subs = await tx.mobilePushSubscription.findMany({ where: { businessId, memberId: { in: memberIds }, disabledAt: null } });
-      const byMember = new Map<string, typeof subs>();
-      for (const s of subs) byMember.set(s.memberId, [...(byMember.get(s.memberId) ?? []), s]);
-      const rows = memberIds.map((memberId) => ({ id: randomUUID(), accountId, businessId, campaignId: opts.campaignId ?? null, memberId, kind: opts.kind, ruleKind: opts.ruleKind ?? null, status: byMember.has(memberId) ? 'SENT' : 'NO_DEVICE', devices: byMember.get(memberId)?.length ?? 0 }));
-      if (rows.length) await tx.mobilePushDelivery.createMany({ data: rows });
-      return { keys, rows, byMember };
-    });
+  async notifyMembers(accountId: string, businessId: string, memberIds: string[], message: PushMessage, opts: { kind: NotifyKind; campaignId?: string; ruleKind?: string }) {
+    return this.deliver(accountId, message, await this.db.run({ accountId }, (tx) => this.prepare(tx, accountId, businessId, memberIds, opts)));
+  }
+
+  /**
+   * Gönderim kaydı. Kimin gönderdiği bu işlemde belli olur; ağa çıkış (`deliver`) işlem bittikten sonradır. Satır sonucu
+   * gelene kadar `pending` ve başarısız yazılır: süreç kapanırsa gönderilmiş görünmez.
+   */
+  private async prepare(tx: Tx, accountId: string, businessId: string, memberIds: string[], opts: { kind: NotifyKind; campaignId?: string; ruleKind?: string }) {
+    const keys = await this.keys(tx, accountId);
+    const subs = await tx.mobilePushSubscription.findMany({ where: { businessId, memberId: { in: memberIds }, disabledAt: null } });
+    const byMember = new Map<string, typeof subs>();
+    for (const s of subs) byMember.set(s.memberId, [...(byMember.get(s.memberId) ?? []), s]);
+    const rows = memberIds.map((memberId) => ({ id: randomUUID(), accountId, businessId, campaignId: opts.campaignId ?? null, memberId, kind: opts.kind, ruleKind: opts.ruleKind ?? null, ...(byMember.has(memberId) ? { status: 'FAILED', pending: true, error: 'Gönderimin sonucu belli değil.' } : { status: 'NO_DEVICE' }), devices: byMember.get(memberId)?.length ?? 0 }));
+    if (rows.length) await tx.mobilePushDelivery.createMany({ data: rows });
+    if (opts.campaignId) await tx.mobilePushCampaign.update({ where: { id: opts.campaignId }, data: { targeted: { increment: rows.length }, noDevice: { increment: rows.length - byMember.size } } });
+    return { keys, rows, byMember };
+  }
+
+  private async deliver(accountId: string, message: PushMessage, prep: Awaited<ReturnType<MobileAppService['prepare']>>) {
     const failed: { id: string; error: string }[] = [];
     const ok = new Set<string>();
     const gone: string[] = [];
@@ -575,7 +646,7 @@ export class MobileAppService {
     for (const row of prep.rows) {
       const subs = prep.byMember.get(row.memberId);
       if (!subs) continue;
-      const payload = JSON.stringify({ kind: 'MOBILE_APP', title: message.title, body: message.body, url: message.url || '/uye', open: openToken(accountId, row.id) });
+      const payload = JSON.stringify({ kind: 'MOBILE_APP', title: message.title, body: message.body, url: message.url || '/uye', ...(message.imageUrl ? { image: message.imageUrl } : {}), open: openToken(accountId, row.id) });
       let anyOk = false;
       let lastError = '';
       for (const s of subs) {
@@ -591,29 +662,36 @@ export class MobileAppService {
       }
       if (!anyOk) failed.push({ id: row.id, error: lastError });
     }
+    const noDevice = prep.rows.filter((r) => r.status === 'NO_DEVICE').length;
+    const sent = prep.rows.length - noDevice - failed.length;
     return this.db.run({ accountId }, async (tx) => {
-      for (const f of failed) await tx.mobilePushDelivery.update({ where: { id: f.id }, data: { status: 'FAILED', error: f.error.slice(0, 200) } });
+      for (const f of failed) await tx.mobilePushDelivery.update({ where: { id: f.id }, data: { pending: false, error: f.error.slice(0, 200) } });
+      if (sent) await tx.mobilePushDelivery.updateMany({ where: { id: { in: prep.rows.map((r) => r.id) }, pending: true }, data: { pending: false, status: 'SENT', error: null } });
+      const campaignId = prep.rows[0]?.campaignId;
+      if (campaignId) await tx.mobilePushCampaign.update({ where: { id: campaignId }, data: { delivered: { increment: sent }, failed: { increment: failed.length } } });
       if (ok.size) await tx.mobilePushSubscription.updateMany({ where: { id: { in: [...ok] } }, data: { lastSuccessAt: new Date(), failCount: 0 } });
       if (gone.length) await tx.mobilePushSubscription.updateMany({ where: { id: { in: gone } }, data: { disabledAt: new Date() } });
       if (failedSubs.length) await tx.mobilePushSubscription.updateMany({ where: { id: { in: failedSubs } }, data: { failCount: { increment: 1 } } });
-      const sent = prep.rows.filter((r) => r.status === 'SENT').length - failed.length;
-      return { targeted: prep.rows.length, delivered: sent, failed: failed.length, noDevice: prep.rows.filter((r) => r.status === 'NO_DEVICE').length, deliveryIds: new Map(prep.rows.map((r) => [r.memberId, r.id])) };
+      return { targeted: prep.rows.length, delivered: sent, failed: failed.length, noDevice, deliveryIds: new Map(prep.rows.map((r) => [r.memberId, r.id])) };
     });
   }
 
   // ---------- Panel ----------
 
-  async business(tx: Tx, access: Access, businessId: string) {
-    requireLoyalty(access, MANAGE);
-    if (!access.coversBusiness('LOYALTY_MANAGE', businessId)) throw new ForbiddenException('Bu işletme yetki alanınızda değil.');
+  /** İzinlerden biri işletmeyi kapsamalı. İçerik, bildirim ve ödeme ayrı izindir; ötekiler sadakat yönetimiyle açılır. */
+  async business(tx: Tx, access: Access, businessId: string, perms: readonly PermissionKey[] = ['LOYALTY_MANAGE']) {
+    requireLoyalty(access, perms);
+    if (!perms.some((p) => access.coversBusiness(p, businessId))) throw new ForbiddenException('Bu işletme yetki alanınızda değil.');
     const b = await tx.business.findFirst({ where: { id: businessId, archivedAt: null }, select: { id: true, name: true, timezone: true } });
     if (!b) throw new NotFoundException('İşletme bulunamadı.');
     return b;
   }
 
   /** Kitle: arşivsiz, silinmemiş, dondurulmamış üyeler; süzgece göre. */
-  private audienceWhere(businessId: string, c: Pick<CampaignInput, 'audience' | 'audienceValue'>) {
+  private audienceWhere(businessId: string, c: Audience) {
     const base = { businessId, deletedAt: null, archivedAt: null, frozenAt: null };
+    // Elle seçilen üyeye yalnız ticari ileti izni varsa gider.
+    if (c.audience === 'MEMBERS' || c.memberIds?.length) return { ...base, id: { in: c.memberIds ?? [] }, contactConsentAt: { not: null } };
     if (c.audience === 'MIN_BALANCE') return { ...base, balance: { gte: c.audienceValue ?? 0 } };
     if (c.audience === 'INACTIVE') {
       const before = new Date(Date.now() - (c.audienceValue ?? 30) * 86_400_000);
@@ -624,10 +702,11 @@ export class MobileAppService {
 
   overview(access: Access, businessId: string) {
     return this.db.run(access, async (tx) => {
-      const b = await this.business(tx, access, businessId);
+      const b = await this.business(tx, access, businessId, APP_PERMISSIONS);
+      const can = (p: PermissionKey) => access.coversBusiness(p, businessId);
       const program = await tx.loyaltyProgram.findFirst({ where: { businessId }, select: { active: true, name: true, type: true } });
-      const contents = await tx.mobileContent.findMany({ where: { businessId }, orderBy: [{ kind: 'asc' }, { sortOrder: 'asc' }, { createdAt: 'desc' }] });
-      const campaigns = await tx.mobilePushCampaign.findMany({ where: { businessId }, orderBy: { createdAt: 'desc' }, take: 50 });
+      const contents = can('MOBILE_CONTENT') ? await tx.mobileContent.findMany({ where: { businessId }, orderBy: [{ kind: 'asc' }, { sortOrder: 'asc' }, { createdAt: 'desc' }] }) : [];
+      const campaigns = can('MOBILE_NOTIFY') ? await tx.mobilePushCampaign.findMany({ where: { businessId }, orderBy: { createdAt: 'desc' }, take: 50 }) : [];
       const opened = campaigns.length
         ? await tx.mobilePushDelivery.groupBy({ by: ['campaignId'], where: { campaignId: { in: campaigns.map((c) => c.id) }, openedAt: { not: null } }, _count: { _all: true } })
         : [];
@@ -640,45 +719,84 @@ export class MobileAppService {
         program,
         appToken: joinToken(access.accountId, businessId),
         stats: { members, appUsers, withDevice },
-        contents: contents.map((c) => ({ ...c, frames: (c.frames as unknown[] | null) ?? [] })),
-        campaigns: campaigns.map((c) => ({ ...c, opened: openedBy.get(c.id) ?? 0 })),
+        contents: contents.filter((c) => OLD_KINDS.includes(c.kind)).map((c) => ({ ...c, frames: (c.frames as unknown[] | null) ?? [] })),
+        intro: contents.filter((c) => c.kind === 'INTRO').reverse().sort((x, y) => x.sortOrder - y.sortOrder),
+        articles: contents.filter((c) => c.kind === 'ARTICLE').sort((x, y) => +(y.startsAt ?? y.createdAt) - +(x.startsAt ?? x.createdAt)),
+        campaigns: campaigns.map((c) => ({ ...campaignView(c), opened: openedBy.get(c.id) ?? 0 })),
+        permissions: { content: can('MOBILE_CONTENT'), notify: can('MOBILE_NOTIFY'), payment: can('MOBILE_PAYMENT'), loyalty: can('LOYALTY_MANAGE') },
+        features: { files: true, storyCover: true, intro: true, articles: true, schedule: true, selectedMembers: true, branchInfo: true, welcome: true },
         pushDriver: this.push.driver,
         payDriver: this.pay.driver,
       };
     });
   }
 
-  saveContent(access: Access, businessId: string, dto: ContentInput, id?: string) {
+  /** Görsel yükler; dönen adres içerikte, bildirimde ya da şube bilgisinde kullanılır. */
+  async uploadImage(access: Access, businessId: string, file: Buffer | undefined) {
+    const by = await this.db.run(access, async (tx) => {
+      await this.business(tx, access, businessId, ['MOBILE_CONTENT', 'MOBILE_NOTIFY']);
+      return actorName(tx, access);
+    });
+    return storeMobileImage(this.db, { accountId: access.accountId, businessId }, file, by);
+  }
+
+  /** Eski ekran küçük resmi isteğin içine gömer; o da dosyaya yazılır. Çözülemeyen resim bugünkü gibi olduğu gibi kalır. */
+  private async unembed(access: Access, businessId: string, v: string | null | undefined) {
+    const data = embeddedImage(v);
+    return data ? this.uploadImage(access, businessId, data).then((f) => f.url, (e) => { if (e instanceof BadRequestException) return v; throw e; }) : v;
+  }
+
+  async saveContent(access: Access, businessId: string, dto: ContentInput, id?: string) {
+    const image = await this.unembed(access, businessId, dto.imageUrl);
+    const story: { imageUrl: string | null | undefined; caption?: string | null }[] = [];
+    if (dto.kind === 'STORY') for (const f of dto.frames ?? []) story.push({ ...f, imageUrl: await this.unembed(access, businessId, f.imageUrl) });
     return this.db.run(access, async (tx) => {
-      await this.business(tx, access, businessId);
-      const startsAt = day(dto.startsAt);
+      await this.business(tx, access, businessId, ['MOBILE_CONTENT']);
+      await lockMobileContent(tx, businessId);
+      const scope = { accountId: access.accountId, businessId };
+      const prev = id ? await tx.mobileContent.findFirst({ where: { id, businessId } }) : null;
+      if (id && !prev) throw new NotFoundException('İçerik bulunamadı.');
+      if (prev && prev.kind !== dto.kind) throw new BadRequestException('İçeriğin türü değiştirilemez.');
+      const article = dto.kind === 'ARTICLE';
+      // Yazının yayın tarihi başlangıcıdır; verilmezse hemen yayınlanır.
+      const startsAt = day(dto.startsAt) ?? (article ? (prev?.startsAt ?? new Date()) : null);
       const endsAt = day(dto.endsAt);
       if (startsAt && endsAt && startsAt >= endsAt) throw new BadRequestException('Bitiş başlangıçtan sonra olmalı.');
-      const frames = dto.kind === 'STORY' ? (dto.frames ?? []).map((f) => ({ imageUrl: cleanImage(f.imageUrl), caption: f.caption?.trim().slice(0, 140) || null })).filter((f) => f.imageUrl) : null;
-      const imageUrl = cleanImage(dto.imageUrl);
+      const frames = dto.kind === 'STORY' ? [] as { imageUrl: string; caption: string | null }[] : null;
+      for (const f of story) {
+        const imageUrl = await imageAddress(tx, scope, f.imageUrl, true);
+        if (imageUrl) frames!.push({ imageUrl, caption: f.caption?.trim().slice(0, 140) || null });
+      }
+      const imageUrl = await imageAddress(tx, scope, image, OLD_KINDS.includes(dto.kind));
       if (dto.kind === 'STORY' && !frames?.length && !imageUrl) throw new BadRequestException('Hikâyeye en az bir görsel ekleyin.');
       if (dto.kind === 'SLIDER' && !imageUrl) throw new BadRequestException('Slider için görsel gerekli.');
+      if (dto.kind === 'INTRO' && !imageUrl) throw new BadRequestException('Tanıtım için görsel gerekli.');
+      const body = (article ? cleanRichText(dto.body ?? '') : dto.body?.trim()) || null;
+      if (article && !plainText(body ?? '')) throw new BadRequestException('Yazının metnini girin.');
+      // Temizlenmiş metin yeniden kaydedilebilmeli: saklanan uzunluk istek sınırını aşmaz.
+      if (article && (plainText(body!).length > 30_000 || body!.length > 100_000)) throw new BadRequestException('Yazı çok uzun. En çok 30.000 karakter yazın ya da yazıyı ikiye bölün.');
+      if (!article && body && body.length > 600) throw new BadRequestException('Metin en fazla 600 karakter olabilir.');
       const data = {
         kind: dto.kind,
         title: dto.title.trim(),
-        body: dto.body?.trim() || null,
+        body,
+        // Gönderilmeyen yeni alan (eski ekran) olduğu gibi kalır.
+        summary: dto.summary === undefined ? undefined : dto.summary?.trim() || null,
         imageUrl,
+        coverUrl: dto.coverUrl === undefined ? undefined : await imageAddress(tx, scope, dto.coverUrl),
         frames: frames ?? undefined,
         linkUrl: cleanLink(dto.linkUrl),
         startsAt,
         endsAt,
-        sortOrder: dto.sortOrder ?? 0,
+        sortOrder: dto.sortOrder ?? prev?.sortOrder ?? 0,
         active: dto.active ?? true,
         updatedByName: await actorName(tx, access),
       };
-      let row;
-      if (id) {
-        const prev = await tx.mobileContent.findFirst({ where: { id, businessId } });
-        if (!prev) throw new NotFoundException('İçerik bulunamadı.');
-        if (prev.kind !== dto.kind) throw new BadRequestException('İçeriğin türü değiştirilemez.');
-        row = await tx.mobileContent.update({ where: { id }, data });
-      } else {
-        row = await tx.mobileContent.create({ data: { accountId: access.accountId, businessId, ...data } });
+      const row = id
+        ? await tx.mobileContent.update({ where: { id }, data })
+        : await tx.mobileContent.create({ data: { accountId: access.accountId, businessId, ...data } });
+      if (row.kind === 'INTRO' && row.active && (await tx.mobileContent.count({ where: { businessId, kind: 'INTRO', active: true } })) > INTRO_LIMIT) {
+        throw new ConflictException({ statusCode: 409, code: 'INTRO_LIMIT', message: tmsg('En fazla {sayi} tanıtım görseli etkin olabilir.', { sayi: INTRO_LIMIT }) });
       }
       // Açılış duyurusu tek olur: yenisi etkinse eskiler kapanır.
       if (row.kind === 'POPUP' && row.active) await tx.mobileContent.updateMany({ where: { businessId, kind: 'POPUP', id: { not: row.id }, active: true }, data: { active: false } });
@@ -687,9 +805,25 @@ export class MobileAppService {
     });
   }
 
+  /** Sürükleyerek sıralama: o türdeki bütün içeriklerin kimliği yeni sırasıyla gelir. */
+  orderContents(access: Access, businessId: string, kind: ContentKind, ids: string[]) {
+    return this.db.run(access, async (tx) => {
+      await this.business(tx, access, businessId, ['MOBILE_CONTENT']);
+      await lockMobileContent(tx, businessId);
+      const rows = await tx.mobileContent.findMany({ where: { businessId, kind }, select: { id: true } });
+      const wanted = new Set(ids);
+      if (wanted.size !== rows.length || rows.some((r) => !wanted.has(r.id))) throw new ConflictException({ statusCode: 409, code: 'CONTENT_LIST_CHANGED', message: 'Liste bu arada değişti. Yenileyip yeniden sıralayın.' });
+      // Ham SQL: updatedAt değişmez; telefon "görüldü" kaydını o değerle tutar.
+      await tx.$executeRaw`UPDATE mobile_contents c SET sort_order = w.ord - 1 FROM unnest(${[...wanted]}::uuid[]) WITH ORDINALITY AS w(id, ord)
+        WHERE c.id = w.id AND c.account_id = ${access.accountId}::uuid AND c.business_id = ${businessId}::uuid`;
+      await audit(tx, access, { action: 'mobile.contents_ordered', entityType: 'MOBILE_CONTENT', entityId: null, meta: { kind, count: wanted.size } });
+      return { ok: true };
+    });
+  }
+
   deleteContent(access: Access, businessId: string, id: string) {
     return this.db.run(access, async (tx) => {
-      await this.business(tx, access, businessId);
+      await this.business(tx, access, businessId, ['MOBILE_CONTENT']);
       const r = await tx.mobileContent.deleteMany({ where: { id, businessId } });
       if (!r.count) throw new NotFoundException('İçerik bulunamadı.');
       await audit(tx, access, { action: 'mobile.content_deleted', entityType: 'MOBILE_CONTENT', entityId: id });
@@ -697,28 +831,66 @@ export class MobileAppService {
     });
   }
 
-  audienceCount(access: Access, businessId: string, c: Pick<CampaignInput, 'audience' | 'audienceValue'>) {
+  audienceCount(access: Access, businessId: string, c: Audience) {
     return this.db.run(access, async (tx) => {
-      await this.business(tx, access, businessId);
+      await this.business(tx, access, businessId, ['MOBILE_NOTIFY']);
       const ids = (await tx.loyaltyMember.findMany({ where: this.audienceWhere(businessId, c), select: { id: true } })).map((m) => m.id);
-      const withDevice = ids.length ? (await tx.mobilePushSubscription.groupBy({ by: ['memberId'], where: { memberId: { in: ids }, disabledAt: null } })).length : 0;
-      return { members: ids.length, withDevice };
+      const withDevice = ids.length ? (await inChunks(ids, (part) => tx.mobilePushSubscription.groupBy({ by: ['memberId'], where: { memberId: { in: part }, disabledAt: null } }))).length : 0;
+      if (c.audience !== 'MEMBERS') return { members: ids.length, withDevice };
+      const noConsent = await tx.loyaltyMember.count({ where: { businessId, id: { in: c.memberIds ?? [] }, deletedAt: null, contactConsentAt: null } });
+      return { members: ids.length, withDevice, selected: c.memberIds?.length ?? 0, noConsent };
     });
+  }
+
+  private async campaignData(tx: Tx, access: Access, businessId: string, dto: CampaignInput) {
+    const members = dto.audience === 'MEMBERS' ? [...new Set(dto.memberIds ?? [])] : [];
+    if (dto.audience === 'MEMBERS') {
+      if (!members.length) throw new BadRequestException('Bildirimin gideceği üyeleri seçin.');
+      if ((await tx.loyaltyMember.count({ where: { businessId, id: { in: members } } })) !== members.length) throw new BadRequestException('Seçilen üyelerden biri bulunamadı.');
+    } else if (dto.audience !== 'ALL' && (dto.audienceValue === null || dto.audienceValue === undefined)) throw new BadRequestException('Kitle süzgecinin değerini girin.');
+    if (dto.imageUrl) await lockMobileContent(tx, businessId);
+    const imageUrl = dto.imageUrl === undefined ? undefined : await imageAddress(tx, { accountId: access.accountId, businessId }, dto.imageUrl);
+    // Bildirim servisi tek iletide en çok 4 KB taşır.
+    if (imageUrl && imageUrl.length > 500) throw new BadRequestException('Bildirim görselinin adresi çok uzun. Görseli dosya olarak yükleyin.');
+    return { title: dto.title.trim(), body: dto.body.trim(), url: cleanLink(dto.url), imageUrl, ...(members.length ? { audience: 'MIN_BALANCE', audienceValue: NOBODY } : { audience: dto.audience, audienceValue: dto.audience === 'ALL' ? null : dto.audienceValue }), memberIds: members };
   }
 
   createCampaign(access: Access, businessId: string, dto: CampaignInput) {
     return this.db.run(access, async (tx) => {
-      await this.business(tx, access, businessId);
-      if (dto.audience !== 'ALL' && (dto.audienceValue === null || dto.audienceValue === undefined)) throw new BadRequestException('Kitle süzgecinin değerini girin.');
-      const row = await tx.mobilePushCampaign.create({ data: { accountId: access.accountId, businessId, title: dto.title.trim(), body: dto.body.trim(), url: cleanLink(dto.url), audience: dto.audience, audienceValue: dto.audience === 'ALL' ? null : dto.audienceValue, createdByName: await actorName(tx, access) } });
-      await audit(tx, access, { action: 'mobile.campaign_created', entityType: 'MOBILE_CAMPAIGN', entityId: row.id, meta: { title: row.title, audience: row.audience } });
-      return row;
+      await this.business(tx, access, businessId, ['MOBILE_NOTIFY']);
+      const row = await tx.mobilePushCampaign.create({ data: { accountId: access.accountId, businessId, ...(await this.campaignData(tx, access, businessId, dto)), createdByName: await actorName(tx, access) } });
+      await audit(tx, access, { action: 'mobile.campaign_created', entityType: 'MOBILE_CAMPAIGN', entityId: row.id, meta: { title: row.title, audience: dto.audience } });
+      return campaignView(row);
+    });
+  }
+
+  /** Yalnız taslak düzenlenir; ileri tarihli kampanya önce taslağa alınır. */
+  updateCampaign(access: Access, businessId: string, id: string, dto: CampaignInput) {
+    return this.db.run(access, async (tx) => {
+      await this.business(tx, access, businessId, ['MOBILE_NOTIFY']);
+      const r = await tx.mobilePushCampaign.updateMany({ where: { id, businessId, status: 'DRAFT', scheduledAt: null }, data: await this.campaignData(tx, access, businessId, dto) });
+      const row = await tx.mobilePushCampaign.findFirst({ where: { id, businessId } });
+      if (!row) throw new NotFoundException('Kampanya bulunamadı.');
+      if (!r.count) throw new ConflictException({ statusCode: 409, code: 'CAMPAIGN_NOT_DRAFT', message: 'Yalnız taslak düzenlenir. İleri tarihli bildirimi önce taslağa alın.' });
+      await audit(tx, access, { action: 'mobile.campaign_updated', entityType: 'MOBILE_CAMPAIGN', entityId: id, meta: { title: row.title, audience: dto.audience } });
+      return campaignView(row);
+    });
+  }
+
+  /** Kampanya ve elle seçilmiş üyeleri. */
+  campaign(access: Access, businessId: string, id: string) {
+    return this.db.run(access, async (tx) => {
+      await this.business(tx, access, businessId, ['MOBILE_NOTIFY']);
+      const row = await tx.mobilePushCampaign.findFirst({ where: { id, businessId } });
+      if (!row) throw new NotFoundException('Kampanya bulunamadı.');
+      const members = await tx.loyaltyMember.findMany({ where: { businessId, id: { in: row.memberIds }, deletedAt: null }, orderBy: [{ name: 'asc' }, { id: 'asc' }], select: { id: true, name: true, code: true, contactConsentAt: true } });
+      return { ...campaignView(row), members: members.map(({ contactConsentAt, ...m }) => ({ ...m, consent: !!contactConsentAt })) };
     });
   }
 
   deleteCampaign(access: Access, businessId: string, id: string) {
     return this.db.run(access, async (tx) => {
-      await this.business(tx, access, businessId);
+      await this.business(tx, access, businessId, ['MOBILE_NOTIFY']);
       const r = await tx.mobilePushCampaign.deleteMany({ where: { id, businessId, status: 'DRAFT' } });
       if (!r.count) throw new ConflictException('Yalnız gönderilmemiş kampanya silinir.');
       return { ok: true };
@@ -727,47 +899,65 @@ export class MobileAppService {
 
   /**
    * Kampanyayı kuyruğa alır: istek içinde üye sınırı yoktur. Zamanlayıcı (MobileClock) parça parça
-   * gönderir; yanıt beklemeden panel ilerlemeyi gösterir.
+   * gönderir; yanıt beklemeden panel ilerlemeyi gösterir. `scheduledAt` verilirse o an gelince gönderilir.
    */
-  async sendCampaign(access: Access, businessId: string, id: string) {
+  async sendCampaign(access: Access, businessId: string, id: string, at?: string | null) {
+    const scheduledAt = day(at);
+    if (scheduledAt && (scheduledAt.getTime() <= Date.now() || scheduledAt.getTime() > Date.now() + 366 * 86_400_000)) throw new BadRequestException('Gönderim zamanı gelecekte ve en çok bir yıl sonra olmalı.');
     const row = await this.db.run(access, async (tx) => {
-      await this.business(tx, access, businessId);
+      await this.business(tx, access, businessId, ['MOBILE_NOTIFY']);
       const c = await tx.mobilePushCampaign.findFirst({ where: { id, businessId } });
       if (!c) throw new NotFoundException('Kampanya bulunamadı.');
       const name = await actorName(tx, access);
       // Çift gönderimi önler: yalnız taslaktan bir kez geçer.
-      const r = await tx.mobilePushCampaign.updateMany({ where: { id, status: 'DRAFT' }, data: { status: 'QUEUED', queuedAt: new Date(), sentByName: name } });
+      const r = await tx.mobilePushCampaign.updateMany({ where: { id, status: 'DRAFT', scheduledAt: null }, data: { ...(scheduledAt ? { scheduledAt } : { status: 'QUEUED', queuedAt: new Date() }), sentByName: name } });
       if (!r.count) throw new ConflictException('Bu kampanya zaten gönderildi.');
-      const members = await tx.loyaltyMember.count({ where: this.audienceWhere(businessId, { audience: c.audience as CampaignInput['audience'], audienceValue: c.audienceValue }) });
-      await audit(tx, access, { action: 'mobile.campaign_sent', entityType: 'MOBILE_CAMPAIGN', entityId: id, meta: { members, queued: true } });
-      return tx.mobilePushCampaign.findUnique({ where: { id } });
+      const members = await tx.loyaltyMember.count({ where: this.audienceWhere(businessId, c) });
+      await audit(tx, access, scheduledAt
+        ? { action: 'mobile.campaign_scheduled', entityType: 'MOBILE_CAMPAIGN', entityId: id, meta: { members, at: scheduledAt.toISOString() } }
+        : { action: 'mobile.campaign_sent', entityType: 'MOBILE_CAMPAIGN', entityId: id, meta: { members, queued: true } });
+      return campaignView(await tx.mobilePushCampaign.findUniqueOrThrow({ where: { id } }));
     });
-    if (process.env.NODE_ENV !== 'test') setImmediate(() => void this.processQueue(access.accountId).catch(() => undefined));
+    if (!scheduledAt && process.env.NODE_ENV !== 'test') setImmediate(() => void this.processQueue(access.accountId).catch(() => undefined));
     return row;
   }
 
-  /** Hesabın kuyruktaki kampanyalarını işler; her kampanyadan en çok `batches` parça. */
-  async processQueue(accountId: string, batches = 20) {
+  /** İleri tarihli kampanyayı taslağa alır; gönderimi başladıysa 409. */
+  unscheduleCampaign(access: Access, businessId: string, id: string) {
+    return this.db.run(access, async (tx) => {
+      await this.business(tx, access, businessId, ['MOBILE_NOTIFY']);
+      const r = await tx.mobilePushCampaign.updateMany({ where: { id, businessId, status: 'DRAFT', scheduledAt: { not: null } }, data: { scheduledAt: null, sentByName: null } });
+      if (!r.count) throw new ConflictException('Yalnız zamanı gelmemiş ileri tarihli bildirim taslağa alınır.');
+      await audit(tx, access, { action: 'mobile.campaign_unscheduled', entityType: 'MOBILE_CAMPAIGN', entityId: id });
+      return campaignView(await tx.mobilePushCampaign.findUniqueOrThrow({ where: { id } }));
+    });
+  }
+
+  /** Hesabın kuyruktaki ve zamanı gelmiş kampanyalarını işler; her kampanyadan en çok `batches` parça. */
+  async processQueue(accountId: string, batches = 200) {
     let processed = 0;
-    const campaigns = await this.db.run({ accountId }, (tx) => tx.mobilePushCampaign.findMany({ where: { status: { in: ['QUEUED', 'SENDING'] } }, orderBy: { queuedAt: 'asc' } }));
-    for (const c of campaigns) {
+    const due = { OR: [{ status: { in: ['QUEUED', 'SENDING'] } }, { status: 'DRAFT', scheduledAt: { lte: new Date() } }] };
+    const campaigns = await this.db.run({ accountId }, (tx) => tx.mobilePushCampaign.findMany({ where: due, orderBy: [{ queuedAt: 'asc' }, { scheduledAt: 'asc' }], select: { id: true } }));
+    for (const { id } of campaigns) {
       for (let i = 0; i < batches; i++) {
-        const memberIds = await this.db.run({ accountId }, async (tx) => {
-          const where = this.audienceWhere(c.businessId, { audience: c.audience as CampaignInput['audience'], audienceValue: c.audienceValue });
-          const cur = await tx.mobilePushCampaign.findUnique({ where: { id: c.id }, select: { cursor: true } });
-          const rows = await tx.loyaltyMember.findMany({ where: { ...where, ...(cur?.cursor ? { id: { gt: cur.cursor } } : {}) }, orderBy: { id: 'asc' }, select: { id: true }, take: QUEUE_BATCH });
-          return rows.map((r) => r.id);
+        // Parça kilit altında ayrılır ve kaydı aynı işlemde yazılır: iki süreç aynı üyeye göndermez.
+        const batch = await this.db.run({ accountId }, async (tx) => {
+          await lockRow(tx, 'mobile_push_campaigns', id);
+          const c = await tx.mobilePushCampaign.findFirst({ where: { id, ...due } });
+          if (!c) return null;
+          // İleri tarih gelene dek uygulama kapatıldıysa gönderilmez, taslağa döner.
+          if (c.status === 'DRAFT' && !(await this.open(tx, accountId, c.businessId).then(() => true, (e) => { if (e instanceof NotFoundException) return false; throw e; }))) {
+            await tx.mobilePushCampaign.update({ where: { id }, data: { scheduledAt: null, sentByName: null } });
+            await audit(tx, { accountId }, { action: 'mobile.campaign_unscheduled', entityType: 'MOBILE_CAMPAIGN', entityId: id, meta: { automatic: true, reason: 'APP_CLOSED' } });
+            return null;
+          }
+          const members = (await tx.loyaltyMember.findMany({ where: { AND: [this.audienceWhere(c.businessId, c), c.cursor ? { id: { gt: c.cursor } } : {}] }, orderBy: { id: 'asc' }, select: { id: true }, take: QUEUE_BATCH })).map((m) => m.id);
+          await tx.mobilePushCampaign.update({ where: { id }, data: members.length ? { status: 'SENDING', queuedAt: c.queuedAt ?? new Date(), cursor: members[members.length - 1] } : { status: 'SENT', sentAt: new Date() } });
+          return members.length ? { c, members, prep: await this.prepare(tx, accountId, c.businessId, members, { kind: 'CAMPAIGN', campaignId: id }) } : null;
         });
-        if (!memberIds.length) {
-          await this.db.run({ accountId }, (tx) => tx.mobilePushCampaign.update({ where: { id: c.id }, data: { status: 'SENT', sentAt: new Date() } }));
-          break;
-        }
-        const r = await this.notifyMembers(accountId, c.businessId, memberIds, c, { kind: 'CAMPAIGN', campaignId: c.id });
-        processed += memberIds.length;
-        await this.db.run({ accountId }, (tx) => tx.mobilePushCampaign.update({ where: { id: c.id }, data: {
-          status: 'SENDING', cursor: memberIds[memberIds.length - 1],
-          targeted: { increment: r.targeted }, delivered: { increment: r.delivered }, failed: { increment: r.failed }, noDevice: { increment: r.noDevice },
-        } }));
+        if (!batch) break;
+        await this.deliver(accountId, batch.c, batch.prep);
+        processed += batch.members.length;
       }
     }
     return processed;
@@ -775,10 +965,12 @@ export class MobileAppService {
 
   deliveries(access: Access, businessId: string, q: { campaignId?: string; kind?: string }) {
     return this.db.run(access, async (tx) => {
-      await this.business(tx, access, businessId);
+      await this.business(tx, access, businessId, ['MOBILE_NOTIFY']);
       const rows = await tx.mobilePushDelivery.findMany({ where: { businessId, ...(q.campaignId ? { campaignId: q.campaignId } : {}), ...(q.kind ? { kind: q.kind } : {}) }, orderBy: { createdAt: 'desc' }, take: 200 });
       const names = new Map((await tx.loyaltyMember.findMany({ where: { id: { in: rows.map((r) => r.memberId) } }, select: { id: true, name: true, code: true, deletedAt: true } })).map((m) => [m.id, m.deletedAt ? 'Silinmiş üye' : `${m.name} · ${m.code}`]));
-      return { items: rows.map((r) => ({ ...r, memberName: names.get(r.memberId) ?? '–' })) };
+      // Yeni ekran `outcome` alanına bakar; eski ekran bildiği durumu (başarısız) ve nedenini görür.
+      const outcome = (r: (typeof rows)[number]) => (!r.pending ? r.status : +r.createdAt < Date.now() - UNKNOWN_MS ? 'UNKNOWN' : 'SENDING');
+      return { items: rows.map((r) => ({ ...r, outcome: outcome(r), error: r.error && translateText(currentLanguage(), r.error), memberName: names.get(r.memberId) ?? '–' })) };
     });
   }
 
@@ -794,7 +986,7 @@ export class MobileAppService {
 
   payments(access: Access, businessId: string) {
     return this.db.run(access, async (tx) => {
-      await this.business(tx, access, businessId);
+      await this.business(tx, access, businessId, ['MOBILE_PAYMENT']);
       const all = await tx.mobilePayment.findMany({ where: { businessId }, orderBy: { createdAt: 'desc' }, take: 200, include: { refunds: { where: { status: { in: ['PENDING', 'FAILED'] } }, select: { status: true } } } });
       const rows = all.map(({ refunds = [], ...p }) => ({ ...p, refundPending: refunds.some((r) => r.status === 'PENDING'), refundFailed: refunds.some((r) => r.status === 'FAILED') }));
       const names = new Map((await tx.loyaltyMember.findMany({ where: { id: { in: rows.map((r) => r.memberId) } }, select: { id: true, name: true, code: true } })).map((m) => [m.id, `${m.name} · ${m.code}`]));
@@ -812,7 +1004,7 @@ export class MobileAppService {
     requireMobilePay(this.pay);
     const why = reason.trim().slice(0, 200);
     const start = await this.db.run(access, async (tx) => {
-      await this.business(tx, access, businessId);
+      await this.business(tx, access, businessId, ['MOBILE_PAYMENT']);
       const key = await lockRequest(tx, clientRequestId);
       // Adisyona işleme ve iade bu satırda sıraya girer: aşağıdaki karar ödemenin son hâline göredir.
       await tx.$queryRaw`SELECT 1 FROM mobile_payments WHERE id = ${id}::uuid FOR UPDATE`;

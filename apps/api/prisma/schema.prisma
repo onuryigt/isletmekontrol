@@ -10774,6 +10774,10 @@ model PosComplaint {
   stars Int?
   tableId String? @map("table_id") @db.Uuid
   feedbackId String? @unique @map("feedback_id") @db.Uuid
+  /// Üyenin uygulamadan gönderdiği öneri.
+  fromApp Boolean @default(false) @map("from_app")
+  /// Öneriyi gönderen üye.
+  memberId String? @map("member_id") @db.Uuid
   contactCipher String? @map("contact_cipher")
   consent String @default("NONE")
   assigneeId String? @map("assignee_id") @db.Uuid
@@ -14187,10 +14191,14 @@ model MobileContent {
   kind          String
   title         String
   body          String?
-  /// https adresi ya da küçük görsel (data:image/...).
+  /// Yüklenen dosyanın adresi (MobileFile), https adresi ya da eski ekrandan küçük görsel (data:image/...).
   imageUrl      String?   @map("image_url")
   /// Hikâye kareleri: [{imageUrl, caption}].
   frames        Json?
+  /// Hikâye kapağı; boşsa ilk kare gösterilir.
+  coverUrl      String?   @map("cover_url")
+  /// Yazının kısa açıklaması. Yazının zengin metni `body` alanındadır (temizlenmiş).
+  summary       String?
   linkUrl       String?   @map("link_url")
   startsAt      DateTime? @map("starts_at")
   endsAt        DateTime? @map("ends_at")
@@ -14272,6 +14280,22 @@ model MobilePushSubscription {
   @@map("mobile_push_subscriptions")
 }
 
+/// Müşteri uygulamasına yüklenen görsel; dosya diskte durur (AccountFileStorage).
+model MobileFile {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  businessId    String   @map("business_id") @db.Uuid
+  fileKey       String   @map("file_key")
+  mime          String
+  size          Int
+  createdByName String?  @map("created_by_name")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@index([accountId])
+  @@index([businessId, createdAt])
+  @@map("mobile_files")
+}
+
 /// Bildirim kampanyası: hedef kitle, metin ve gönderim sayıları.
 model MobilePushCampaign {
   id            String    @id @default(uuid()) @db.Uuid
@@ -14280,10 +14304,10 @@ model MobilePushCampaign {
   title         String
   body          String
   url           String?
-  /// ALL, MIN_BALANCE (bakiyesi eşiğin üstünde), INACTIVE (eşik gündür gelmeyen).
+  /// ALL, MIN_BALANCE (bakiyesi eşiğin üstünde), INACTIVE (eşik gündür gelmeyen). Seçilen üyelerde `memberIds` doludur.
   audience      String    @default("ALL")
   audienceValue Int?      @map("audience_value")
-  /// DRAFT ya da SENT.
+  /// DRAFT, QUEUED, SENDING ya da SENT. Zamanı (`scheduledAt`) yazılı taslak ileri tarihlidir.
   status        String    @default("DRAFT")
   targeted      Int       @default(0)
   delivered     Int       @default(0)
@@ -14295,6 +14319,11 @@ model MobilePushCampaign {
   queuedAt      DateTime? @map("queued_at")
   cursor        String?   @db.Uuid
   noDevice      Int       @default(0) @map("no_device")
+  /// İleri tarihli gönderim zamanı.
+  scheduledAt   DateTime? @map("scheduled_at")
+  imageUrl      String?   @map("image_url")
+  /// Seçilen üyeler. Doluysa kitle MIN_BALANCE ve erişilemez bakiyedir: eski sürüm kimseye göndermez.
+  memberIds     String[]  @default([]) @map("member_ids") @db.Uuid
 
   @@index([accountId])
   @@index([businessId, createdAt])
@@ -14317,6 +14346,8 @@ model MobilePushDelivery {
   devices        Int       @default(0)
   openedAt       DateTime? @map("opened_at")
   ruleKind       String?   @map("rule_kind")
+  /// Ağa çıktı, sonucu henüz yazılmadı.
+  pending        Boolean   @default(false)
   createdAt      DateTime  @default(now()) @map("created_at")
 
   @@index([accountId])
@@ -14520,6 +14551,8 @@ model MobileAutoRule {
   bonusPoints   Int       @default(0) @map("bonus_points")
   sendHour      Int       @default(11) @map("send_hour")
   lastRunOn     DateTime? @map("last_run_on") @db.Date
+  /// WELCOME: kuralın açıldığı an; daha eski üyelere gitmez.
+  activeSince   DateTime? @map("active_since")
   updatedByName String?   @map("updated_by_name")
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
@@ -14585,6 +14618,11 @@ model MobileBranchInfo {
   phone         String?
   note          String?
   visible       Boolean  @default(true)
+  /// Uygulamada görünen ad, adres, görsel ve yorum bağlantısı; boşsa şubenin bilgisi kullanılır.
+  appName       String?  @map("app_name")
+  appAddress    String?  @map("app_address")
+  imageUrl      String?  @map("image_url")
+  reviewUrl     String?  @map("review_url")
   updatedByName String?  @map("updated_by_name")
   updatedAt     DateTime @updatedAt @map("updated_at")
 

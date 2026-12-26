@@ -11,7 +11,7 @@ jest.mock('../pos/loyalty-join.controller', () => ({
 }));
 
 const blocked = { response: { code: 'MOBILE_PAYMENT_DISABLED', statusCode: 409 } };
-const access = { accountId: 'a' } as Access;
+const access = { accountId: 'a', coversBusiness: () => true } as unknown as Access;
 const requestId = 'aaaa0000-0000-4000-8000-000000000000';
 function services(run = jest.fn()) {
   const db = { run } as unknown as PrismaService;
@@ -80,7 +80,7 @@ describe('Mobil ödeme ortam sınırı', () => {
       mobilePayment: { findMany: async () => [{ id: 'p', provider: 'FAKE' }] },
     })));
     jest.spyOn(app, 'business').mockResolvedValue({ name: 'Test' } as never);
-    jest.spyOn(app, 'open').mockResolvedValue({ business: { name: 'Test' }, program: {} } as never);
+    jest.spyOn(app, 'open').mockResolvedValue({ business: { name: 'Test' }, program: {}, active: [] } as never);
     jest.spyOn(app as unknown as { keys(): Promise<unknown> }, 'keys').mockResolvedValue({ publicKey: 'test' });
     await expect(app.home('s')).resolves.toMatchObject({ payments: 'NONE' });
     await expect(app.overview(access, 'b')).resolves.toMatchObject({ payDriver: 'NONE' });
