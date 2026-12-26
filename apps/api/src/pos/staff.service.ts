@@ -15,12 +15,15 @@ import { audit } from '../audit/audit';
 import { verifyPassword } from '../auth/password';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { lockRow } from '../db/row-lock';
+import { t } from '../i18n/dictionary';
+import { loginTypeOf } from '../members/login-type';
+import { NotificationsService } from '../notifications/notifications.service';
 import { actorName } from '../stock/stock-common';
 import { loadBranch } from '../workforce/workplace';
 import { nextLoginHistory } from './hub.state';
 import { initialsOf, membersWithAccess } from './members';
-import { DIRECT_PIN_LOCK_MS, DIRECT_PIN_MAX_FAILS, pinVersion, SESSION_TTL_MS, signStaffSession } from './pin';
-import { assignPin, lockAccountPins } from './pin-assign';
+import { DIRECT_PIN_LOCK_MS, DIRECT_PIN_MAX_FAILS, isQrOnly, pinVersion, qrOnlyRefused, SESSION_TTL_MS, signStaffSession, WITH_PIN } from './pin';
+import { assignPin, lockAccountPins, qrOnlyNoPin, setQrOnly } from './pin-assign';
 import { lockPin, pinLockedUntil, tryPin } from './pin-guard';
 import { runPinTx } from './pin-queue';
 import { pinRight } from './pin-rights';
@@ -46,7 +49,10 @@ const directLocked = (until: Date) =>
 
 @Injectable()
 export class PosStaffService {
-  constructor(private readonly db: PrismaService) {}
+  constructor(
+    private readonly db: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   /** Panel: şubede satış yapabilen kişiler ve PIN durumları. */
   list(access: Access, branchId: string) {
@@ -65,7 +71,9 @@ export class PosStaffService {
             membershipId: m.membershipId,
             name: m.fullName,
             initials: initialsOf(m.fullName),
-            hasPin: !!p,
+            hasPin: !!p && !isQrOnly(p),
+            /** Kasaya yalnız telefondan QR onayıyla girer. */
+            qrOnly: isQrOnly(p),
             locked: !!p?.lockedUntil && p.lockedUntil.getTime() > now,
             lockedUntil: p?.lockedUntil && p.lockedUntil.getTime() > now ? p.lockedUntil : null,
             setByName: p?.setByName ?? null,
@@ -118,9 +126,41 @@ export class PosStaffService {
   clearPin(access: Access, membershipId: string) {
     return this.db.run(access, async (tx) => {
       await this.assertManages(tx, access, membershipId);
+      if (isQrOnly(await lockPin(tx, membershipId))) throw qrOnlyNoPin();
       await tx.posStaffPin.deleteMany({ where: { membershipId } });
       await audit(tx, access, { action: 'pos.pin_cleared', entityType: 'Membership', entityId: membershipId });
       return { ok: true };
+    });
+  }
+
+  /**
+   * Kişi kasaya yalnız telefondan QR onayıyla girsin. PIN'i siler, açık kasa
+   * oturumlarını bitirir. Kişi bu kuralı kendisi için kaldıramaz (hesap sahibi hariç).
+   */
+  setQrOnly(access: Access, membershipId: string, enabled: boolean) {
+    return runPinTx(this.db, access, async (tx) => {
+      await lockAccountPins(tx, access.accountId);
+      await this.assertManages(tx, access, membershipId);
+      if (membershipId === access.membershipId && !access.isOwner) {
+        throw new ForbiddenException({ statusCode: 403, code: 'POS_QR_ONLY_SELF', message: 'Bu ayarı kendiniz için değiştiremezsiniz. Yöneticinize başvurun.' });
+      }
+      const person = await tx.membership.findUniqueOrThrow({ where: { id: membershipId }, select: { user: { select: { tillAccountId: true } } } });
+      if (enabled && loginTypeOf(person.user) === 'TILL') {
+        throw new ConflictException({ statusCode: 409, code: 'POS_QR_ONLY_NEEDS_PHONE', message: 'Bu kişinin telefonda girişi yok. Önce telefonunu bağlayın.' });
+      }
+      const byName = await actorName(tx, access);
+      if (await setQrOnly(tx, { accountId: access.accountId, membershipId, enabled, byName })) {
+        await audit(tx, access, { action: 'pos.qr_only_set', entityType: 'Membership', entityId: membershipId, meta: { enabled } });
+        await this.notifications.notifyLocalized(tx, access.accountId, {
+          kind: 'POS_QR_ONLY',
+          title: (lang) => (enabled ? t(lang, 'Kasaya artık QR ile gireceksiniz') : t(lang, 'Kasaya yeniden PIN ile girebilirsiniz')),
+          body: (lang) => (enabled ? t(lang, "PIN'iniz kaldırıldı. Kasadaki QR kodunu telefonunuzla okutun.") : t(lang, "Yeni PIN'inizi belirleyin ya da yöneticinizden isteyin.")),
+          entityType: 'MEMBER',
+          entityId: membershipId,
+          recipients: membershipId === access.membershipId ? [] : [membershipId],
+        });
+      }
+      return { qrOnly: enabled };
     });
   }
 
@@ -129,7 +169,7 @@ export class PosStaffService {
     if (!access.has(SELL)) throw new ForbiddenException('Satış ekranı yetkiniz yok.');
     return this.db.run(access, async (tx) => {
       const p = await tx.posStaffPin.findUnique({ where: { membershipId: access.membershipId } });
-      return { hasPin: !!p, pinSetAt: p?.updatedAt ?? null, lastUsedAt: p?.lastUsedAt ?? null, locked: !!p?.lockedUntil && p.lockedUntil.getTime() > Date.now() };
+      return { hasPin: !!p && !isQrOnly(p), qrOnly: isQrOnly(p), pinSetAt: p?.updatedAt ?? null, lastUsedAt: p?.lastUsedAt ?? null, locked: !!p?.lockedUntil && p.lockedUntil.getTime() > Date.now() };
     });
   }
 
@@ -162,18 +202,19 @@ export class PosStaffService {
   /** Terminal: PIN'i olan ve bu şubede satış yapabilen kişiler. */
   terminalStaff(ctx: TerminalCtx) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
-      const pins = await tx.posStaffPin.findMany({ select: { membershipId: true, lockedUntil: true, pinLength: true } });
+      const pins = await tx.posStaffPin.findMany({ select: { membershipId: true, pinHash: true, lockedUntil: true, pinLength: true } });
       if (!pins.length) return [];
       const branch = { id: ctx.branchId, businessId: ctx.businessId };
       const members = (await membersWithAccess(tx, ctx.accountId, { ids: pins.map((p) => p.membershipId) })).filter((m) => m.access.coversBranch(SELL, branch));
       const lockOf = new Map(pins.map((p) => [p.membershipId, p.lockedUntil]));
+      const qrOnly = new Set(pins.filter(isQrOnly).map((p) => p.membershipId));
       const lenOf = new Map(pins.map((p) => [p.membershipId, p.pinLength]));
       const now = Date.now();
       return members
         .map((m) => {
           const until = lockOf.get(m.membershipId);
           // D1-11: hane sayısı bilinen PIN'de terminal son haneyle kendiliğinden girer.
-          return { membershipId: m.membershipId, name: m.fullName, initials: initialsOf(m.fullName), locked: !!until && until.getTime() > now, pinLength: lenOf.get(m.membershipId) ?? null };
+          return { membershipId: m.membershipId, name: m.fullName, initials: initialsOf(m.fullName), locked: !!until && until.getTime() > now, pinLength: lenOf.get(m.membershipId) ?? null, qrOnly: qrOnly.has(m.membershipId) };
         })
         .sort((a, b) => a.name.localeCompare(b.name, 'tr'));
     });
@@ -189,6 +230,7 @@ export class PosStaffService {
       if (!p || !m || !m.access.coversBranch(SELL, { id: ctx.branchId, businessId: ctx.businessId })) {
         throw new UnauthorizedException({ statusCode: 401, code: 'POS_PIN_INVALID', message: 'Bu kişi bu terminalde satış yapamaz.' });
       }
+      if (isQrOnly(p)) throw qrOnlyRefused();
       const until = pinLockedUntil(p, now);
       if (until) throw pinLocked(until);
       const tried = await tryPin(tx, p, pin, now, { terminalId: ctx.terminalId });
@@ -224,7 +266,7 @@ export class PosStaffService {
         return { error: directLocked(term.directPinLockedUntil) };
       }
       const branch = { id: ctx.branchId, businessId: ctx.businessId };
-      const pins = await tx.posStaffPin.findMany({ where: { accountId: ctx.accountId } });
+      const pins = await tx.posStaffPin.findMany({ where: { accountId: ctx.accountId, ...WITH_PIN } });
       const members = pins.length ? (await membersWithAccess(tx, ctx.accountId, { ids: pins.map((p) => p.membershipId) })).filter((m) => m.access.coversBranch(SELL, branch)) : [];
       const memberOf = new Map(members.map((m) => [m.membershipId, m]));
       const candidates = pins.filter((p) => memberOf.has(p.membershipId) && !(p.lockedUntil && p.lockedUntil.getTime() > now) && (p.pinLength === null || p.pinLength === pin.length));
@@ -264,6 +306,7 @@ export class PosStaffService {
    * Personel oturumu verir. `pinProof`: oturum bu terminalde PIN girilerek açıldı
    * (yerel merkezde aktarılan işlemin personel kanıtı, §23.6). Telefondan QR onayı
    * PIN değildir, cihazdaki çevrimdışı PIN kaydını da tazelemez; kanıt yazılmaz.
+   * Yalnız QR ile giren kişinin başka girişi yoktur: onda kanıt QR onayıdır.
    */
   async issue(tx: Tx, ctx: TerminalCtx, m: { membershipId: string; fullName: string }, hash: string, now: number, pinProof = true) {
     const membershipId = m.membershipId;

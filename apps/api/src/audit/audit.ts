@@ -626,6 +626,7 @@ export const AUDIT_ACTIONS = {
   'pos.terminal_revoked': 'Satış terminali kaldırıldı',
   'pos.pin_set': 'Satış ekranı PIN\'i belirlendi',
   'pos.pin_taken': 'Aynı şubede kullanılan PIN reddedildi',
+  'pos.qr_only_set': 'Kasaya yalnız QR ile giriş ayarı değişti',
   'pos.pin_cleared': 'Satış ekranı PIN\'i kaldırıldı',
   'pos.courier_shift_closed': 'Boş kurye vardiyası, kişinin yetkisi kalktığı için kapatıldı',
   'pos.pin_locked': 'Satış ekranı PIN\'i hatalı denemeyle kilitlendi',

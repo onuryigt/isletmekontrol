@@ -7818,10 +7818,6 @@ model MemberSecurity {
   accountId          String    @map("account_id") @db.Uuid
   /// Bu andan önce açılmış oturumlar bu hesapta geçersizdir.
   sessionsValidAfter DateTime? @map("sessions_valid_after")
-  /// Kişi satış ekranına yalnız telefonundaki QR onayıyla girer; PIN'i hiçbir yerde geçmez.
-  tillQrOnly         Boolean   @default(false) @map("till_qr_only")
-  tillQrOnlyAt       DateTime? @map("till_qr_only_at")
-  tillQrOnlyByName   String?   @map("till_qr_only_by_name")
   updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at")
 
   account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)

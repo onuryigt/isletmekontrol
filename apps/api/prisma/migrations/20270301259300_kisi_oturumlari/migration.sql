@@ -41,10 +41,6 @@ CREATE TABLE member_security (
   account_id uuid NOT NULL,
   -- Bu andan önce açılmış oturumlar bu hesapta geçersizdir.
   sessions_valid_after timestamp(3),
-  -- Kişi satış ekranına yalnız telefonundaki QR onayıyla girer; PIN'i hiçbir yerde geçmez.
-  till_qr_only boolean NOT NULL DEFAULT false,
-  till_qr_only_at timestamp(3),
-  till_qr_only_by_name text,
   updated_at timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT member_security_account_id_fkey FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE ON UPDATE CASCADE,
   CONSTRAINT member_security_membership_fkey FOREIGN KEY (account_id, membership_id) REFERENCES memberships(account_id, id) ON DELETE CASCADE ON UPDATE CASCADE

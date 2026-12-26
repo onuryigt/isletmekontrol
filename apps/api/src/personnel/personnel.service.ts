@@ -27,6 +27,7 @@ import { assertTillRoom } from '../members/till-rules';
 import { lockCourierShifts, openCourierShifts, settleCourierShifts } from '../pos/delivery/courier-guard';
 import { membersWithAccess } from '../pos/members';
 import { lockAccountPins, removeStaffPin } from '../pos/pin-assign';
+import { WITH_PIN } from '../pos/pin';
 import { runPinTx } from '../pos/pin-queue';
 import { pinRight } from '../pos/pin-rights';
 import { dayStartIn } from '../reports/period';
@@ -512,7 +513,7 @@ export class PersonnelService {
           ...seenShifts.map((s) => ({ branchName: s.branch.name, openedAt: s.openedAt, hasCash: s.cash !== 0, packages: s.packages })),
           ...(seenShifts.length < shifts.length ? [{ ...elsewhere, openedAt: now, hasCash: null, packages: null }] : []),
         ],
-        hasPin: managesPin ? (await tx.posStaffPin.count({ where: { membershipId: id } })) > 0 : null,
+        hasPin: managesPin ? (await tx.posStaffPin.count({ where: { membershipId: id, ...WITH_PIN } })) > 0 : null,
       };
     });
   }

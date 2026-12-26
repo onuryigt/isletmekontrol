@@ -31,6 +31,7 @@ import { PosTicket, Prisma } from '@prisma/client';
 import { audit } from '../audit/audit';
 import type { Tx } from '../db/prisma.service';
 import type { MemberAccess } from './members';
+import { WITH_PIN } from './pin';
 import { membersWithAccess } from './members';
 import { isValidQuantity, lineTotal } from './money';
 import { ensureWasteReasons } from '../stock/stock-common';
@@ -216,9 +217,9 @@ export function startOfDay(tz: string, now: Date): Date {
   return new Date(Date.UTC(get('year'), get('month') - 1, get('day')) - offset);
 }
 
-/** Satış ekranı PIN'i olan etkin üyeler (onaycı adayları). */
+/** Satış ekranı PIN'i olan etkin üyeler (kasada onaycı adayları). Yalnız QR ile giren kişi kasada PIN'le onay veremez, telefonundan onaylar. */
 export async function pinHolders(tx: Tx, accountId: string): Promise<MemberAccess[]> {
-  const pins = await tx.posStaffPin.findMany({ select: { membershipId: true } });
+  const pins = await tx.posStaffPin.findMany({ where: WITH_PIN, select: { membershipId: true } });
   if (!pins.length) return [];
   return membersWithAccess(tx, accountId, { ids: pins.map((p) => p.membershipId) });
 }

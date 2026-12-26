@@ -9,7 +9,8 @@
  * jetondur. Jeton PIN'in özetinden türeyen bir sürüm taşır: PIN değişince
  * o kişinin bütün terminal oturumları kendiliğinden düşer.
  */
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { ForbiddenException } from '@nestjs/common';
+import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { tmsg } from '../i18n/msg';
 
 export const PIN_MAX_FAILS = 5;
@@ -29,6 +30,20 @@ export function pinProblem(pin: string): string | null {
   if (asc || desc) return tmsg('PIN ardışık rakamlardan oluşamaz (ör. 1234).');
   return null;
 }
+
+/**
+ * Kasaya yalnız telefondan QR onayıyla giren kişi. PIN satırı durur (kasa
+ * oturumu ona bağlıdır) ama özetin yerinde hiçbir PIN'le eşleşmeyen bir değer
+ * vardır: işareti bilmeyen bir yol ya da eski sürüm sunucu da PIN'i kabul
+ * etmez. İşaret kalkınca satır silinir, kişiye yeni PIN verilir.
+ */
+const QR_ONLY = '!qr-';
+export const newQrOnlyMark = () => QR_ONLY + randomUUID();
+export const isQrOnly = (p: { pinHash: string } | null | undefined): boolean => !!p?.pinHash.startsWith(QR_ONLY);
+/** Sorgu koşulu: kasada PIN'i geçerli kişiler. */
+export const WITH_PIN = { NOT: { pinHash: { startsWith: QR_ONLY } } };
+export const qrOnlyRefused = () =>
+  new ForbiddenException({ statusCode: 403, code: 'POS_QR_ONLY', message: 'Bu kişi PIN kullanamaz; kasaya telefonundan QR onayıyla girer.' });
 
 /** Oturum jetonundaki PIN sürümü: PIN özetinin kısa özeti. */
 export function pinVersion(pinHash: string): string {
