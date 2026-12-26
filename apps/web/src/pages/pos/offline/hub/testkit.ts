@@ -36,6 +36,7 @@ export function fakeHub(o: { db?: PosDb; queue?: RelayedOutboxEntry[]; tickets?:
     ticket: (id) => tickets.get(id) ?? null,
     tableTicket: (tableId) => [...tickets.values()].find((v) => v.open && v.ticket.tableId === tableId)?.ticket.id ?? null,
     queued: (opId) => queue.some((q) => q.opId === opId),
+    otherPayments: (id, terminalId) => queue.some((q) => q.ticketId === id && q.cmd?.type === 'PAY' && q.terminalId !== terminalId),
     enqueue: async (e) => {
       if (queue.length >= limit.n) throw new OutboxFullError();
       queue.push(e);

@@ -37,9 +37,9 @@ import { TicketNoteDialog } from './TicketNoteDialog';
 import { DiscountDialog, PriceDialog } from './DiscountDialog';
 import { type LiveHub, useFloor } from './floorHooks';
 import { LineActionsDialog, type LineAction, type TicketAction, TicketMenuDialog } from './OpsMenus';
+import { KITCHEN_SENT_TEXT } from './offline/kitchenGuard';
 import { useTerminalOps } from './opsHooks';
 import { newOpId, type PosApi } from './posApi';
-import { actions } from './approvals';
 import { ReasonDialog, type ReasonMode, type ReasonResult } from './ReasonDialog';
 import { type LinePick, MoveConfirmDialog, type MoveMode, type MoveTarget, TablePickerDialog } from './TableMoveDialogs';
 import { CampaignChoiceDialog, PromoDialog } from './PromoDialogs';
@@ -86,7 +86,7 @@ interface Pending {
   clientOpId: string;
   ticketId: string;
   version: number;
-  localOnly?: boolean;
+  membershipId: string;
   req: ApprovalRequest;
   summary: string | null;
   cmd: TicketCommand;
@@ -161,7 +161,7 @@ export function useTicketOps(d: TicketOpsDeps) {
   const depsRef = useRef(d);
   depsRef.current = d;
   const fatal = useCallback((err: unknown) => depsRef.current.onFatal(err), []);
-  const opsState = useTerminalOps(d.api, d.live, fatal, true);
+  const opsState = useTerminalOps(d.api, d.live, fatal, d.membershipId);
   const ops = opsState.ops;
   const opsRef = useRef(ops);
   opsRef.current = ops;
@@ -215,9 +215,14 @@ export function useTicketOps(d: TicketOpsDeps) {
   const floorOn = flow?.kind === 'pick' || flow?.kind === 'confirm';
   const floor = useFloor(d.api, d.live, fatal, floorOn);
 
-  const local = useRef(ops?.local);
-  local.current = ops?.local;
-  const blocked = !d.online && !ops?.local ? OFFLINE_TEXT : d.readOnly ? 'Adisyon salt okunur.' : null;
+  const blocked = !d.online ? OFFLINE_TEXT : d.readOnly ? 'Adisyon salt okunur.' : null;
+  // Bağlantı dönmüş olsa bile önceki isteğin gecikmiş onayı tekrar açılmasın.
+  const networkEpoch = useRef(0);
+  useEffect(() => {
+    const invalidate = () => { networkEpoch.current += 1; };
+    window.addEventListener('offline', invalidate);
+    return () => { window.removeEventListener('offline', invalidate); invalidate(); };
+  }, [d.online, d.membershipId, d.server?.id]);
   const close = useCallback(() => setFlow(null), []);
 
   // Adisyon değişince açık kalem menüsü eski kalemi göstermesin.
@@ -228,19 +233,17 @@ export function useTicketOps(d: TicketOpsDeps) {
   /** Komutu gönderir; onay gerekirse onay penceresi sonucunu bekler (vazgeçilirse null). */
   const exec = useCallback(async (cmd: TicketCommand, summary: string | null = null): Promise<Ticket | null> => {
     const current = depsRef.current;
-    if (!current.server) throw offlineError();
-    const identity = { clientOpId: newOpId(), ticketId: current.server.id, version: current.server.version };
-    if (!current.online) {
-      const action = localAction(cmd.type);
-      if (!action || !local.current) throw offlineError();
-      const req: ApprovalRequest = { action, actionLabel: actions[action], amount: 0, details: [], reasons: [], approvers: local.current[action] ?? [] };
-      return new Promise<Ticket | null>((resolve, reject) => setPending({ ...identity, req, summary, cmd, resolve, reject, localOnly: true }));
-    }
+    if (!current.server || !current.online || navigator.onLine === false) throw offlineError();
+    const epoch = networkEpoch.current;
+    const identity = { clientOpId: newOpId(), ticketId: current.server.id, version: current.server.version, membershipId: current.membershipId };
     try {
       return await depsRef.current.run(cmd);
     } catch (err) {
       const req = approvalRequest(err);
       if (!req) throw err;
+      const latest = depsRef.current;
+      if (latest.membershipId !== identity.membershipId || latest.server?.id !== identity.ticketId) return null;
+      if (!latest.online || epoch !== networkEpoch.current) throw offlineError();
       return new Promise<Ticket | null>((resolve, reject) => setPending({ ...identity, req, summary, cmd, resolve, reject }));
     }
   }, []);
@@ -280,6 +283,7 @@ export function useTicketOps(d: TicketOpsDeps) {
     (line: ViewLine, qty?: number, kind: 'VOID' | 'WASTE' = 'VOID') => {
       const draft = isDraft(line);
       const o = depsRef.current;
+      if (!o.online && line.sent) return o.notify({ severity: 'warning', text: KITCHEN_SENT_TEXT });
       const unpaid = Math.round((line.quantity - (line.paidQuantity ?? 0)) * 1000) / 1000;
       if (unpaid <= 0) return o.notify({ severity: 'warning', text: 'Kalemin tamamı ödenmiş. Önce ödemeyi silin ya da iade edin.' });
       const whole = wholeQuantity(unpaid);
@@ -623,7 +627,7 @@ export function useTicketOps(d: TicketOpsDeps) {
   const s = d.settings;
   let layer: ReactNode = null;
   if (flow?.kind === 'line') {
-    layer = <LineActionsDialog line={flow.line} ops={ops} draft={isDraft(flow.line)} canMove={d.tableSales} blocked={blocked} onPick={(a) => pickLine(a, flow.line)} onClose={close} />;
+    layer = <LineActionsDialog line={flow.line} ops={ops} draft={isDraft(flow.line)} allowRemoveOffline={!d.online && !d.readOnly && !flow.line.sent} canMove={d.tableSales} blocked={blocked} onPick={(a) => pickLine(a, flow.line)} onClose={close} />;
   } else if (flow?.kind === 'ticket' && server) {
     const u = undoFor(server.id);
     const undoItem = u && (u.kind !== 'move' || u.tableId || u.eventId) ? { label: undoTexts(u).menu, hint: `${minutesLeft(u.expiresAt, Date.now())} dk içinde geri alınabilir` } : null;
@@ -854,11 +858,12 @@ export function useTicketOps(d: TicketOpsDeps) {
 
   const approval = pending ? (
     <ApprovalDialog
-      key={`${pending.req.action}-${pending.cmd.type}`}
+      key={pending.clientOpId}
       request={pending.req}
-      offline={!d.online || pending.localOnly}
+      offline={!d.online || d.server?.id !== pending.ticketId || d.membershipId !== pending.membershipId}
       remote={async () => {
-        if (!depsRef.current.online || pending.localOnly) throw offlineError();
+        const cur = depsRef.current;
+        if (pendingRef.current !== pending || !cur.online || cur.server?.id !== pending.ticketId || cur.membershipId !== pending.membershipId) throw offlineError();
         await d.api.requestApproval(pending.ticketId, { ...pending.cmd, clientOpId: pending.clientOpId, version: pending.version });
         setPending(null);
         setFlow(null);
@@ -869,26 +874,18 @@ export function useTicketOps(d: TicketOpsDeps) {
       summary={pending.summary}
       loadApprovers={() => d.api.approvers(pending.req.action)}
       onClose={() => {
-        const p = pendingRef.current;
+        if (pendingRef.current !== pending) return;
         setPending(null);
-        p?.resolve(null);
+        pending.resolve(null);
+        if (!depsRef.current.online) depsRef.current.notify({ severity: 'warning', text: OFFLINE_TEXT });
       }}
       onSubmit={async (a) => {
         const p = pendingRef.current;
-        if (!p) return;
+        if (!p || p !== pending) return;
         try {
+          const cur = depsRef.current;
+          if (!cur.online || cur.server?.id !== p.ticketId || cur.membershipId !== p.membershipId) throw offlineError();
           const approval = { ...a, ...(p.req.requestedAt ? { requestedAt: p.req.requestedAt } : {}) };
-          if (!depsRef.current.online || p.localOnly) {
-            // PIN ve yetki denetimi daima sunucuda. Bu istek hiçbir kuyruğa girmez.
-            const body = { ...p.cmd, approval, clientOpId: p.clientOpId, version: p.version };
-            const result = await d.api.command(p.ticketId, body);
-            const { ticket } = result;
-            onResult(p.cmd, result);
-            d.switchTo(ticket);
-            setPending(null);
-            p.resolve(ticket);
-            return;
-          }
           // Yeni clientOpId ile aynı komut + onay.
           const t = await depsRef.current.run({ ...p.cmd, approval } as TicketCommand);
           setPending(null);
@@ -927,6 +924,7 @@ export function useTicketOps(d: TicketOpsDeps) {
 
   return {
     ops,
+    opsState,
     available,
     blocked,
     isDraft,

@@ -5,13 +5,14 @@ import { openBasketTools } from './ticketPanelTestTools';
  */
 import { CacheProvider } from '@emotion/react';
 import { ThemeProvider } from '@mui/material/styles';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { IDBFactory } from 'fake-indexeddb';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { SalePackage, StaffSession, TerminalHome, Ticket } from '../../lib/pos';
 import { colorFor, DEFAULT_SETTINGS, sortTables, ticketWarnings, type FloorTable, type FloorView, layoutProblem, lockedByOther, matchTable, minutesSince, openMinutes, serverClock, tableState, type TerminalSettings } from '../../lib/posFloor';
-import { POS_SESSION_KEY, POS_TERMINAL_KEY } from '../../lib/posTerminal';
+import { POS_SESSION_KEY, POS_TERMINAL_KEY, writeCachedPackage } from '../../lib/posTerminal';
 import { freshEmotionCache } from '../../test/emotion';
 import { type FakeRequest, fakeApi, reply, type Route } from '../../test/fakeApi';
 import { makeTheme } from '../../theme';
@@ -224,11 +225,12 @@ function floorOf(tables: FloorTable[], quick: FloorView['quickTickets'] = []): F
   };
 }
 
-function renderPos(routes: Record<string, Route>, live?: ReturnType<typeof liveChannel>) {
+function renderPos(routes: Record<string, Route>, live?: ReturnType<typeof liveChannel>, network?: { down: boolean }) {
   localStorage.setItem(POS_TERMINAL_KEY, 'ipt_device');
   sessionStorage.setItem(POS_SESSION_KEY, JSON.stringify(session));
   const api = fakeApi(routes);
   const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (network?.down) throw new TypeError('offline');
     if (String(input).endsWith('/pos/stream')) {
       if (!live) return new Response('{}', { status: 404 });
       return live.response();
@@ -238,7 +240,7 @@ function renderPos(routes: Record<string, Route>, live?: ReturnType<typeof liveC
   render(
     <CacheProvider value={freshEmotionCache()}>
       <ThemeProvider theme={makeTheme('light')}>
-        <PosScreen fetchImpl={fetchImpl} retryDelays={[5]} liveBackoffMs={[5, 5, 5]} />
+        <PosScreen idbFactory={network ? new IDBFactory() : undefined} fetchImpl={fetchImpl} retryDelays={[5]} liveBackoffMs={[5, 5, 5]} />
       </ThemeProvider>
     </CacheProvider>,
   );
@@ -319,11 +321,9 @@ describe('masa planı (POS-3)', () => {
       baseRoutes(cfgOf({ startPage: 'TABLES' }), () => floorOf([table({ tickets: [{ id: 'tk-1', number: 41, version: 1, tableId: 'tb-1', total: 1500, itemCount: 1, guestCount: 3, customerName: null, customerLabel: null, waiterMembershipId: 'm-ali', waiterName: 'Ali Demir', openedAt: now, openedByName: 'Ali Demir', lastOrderAt: null, billRequestedAt: null, payingAt: null, lock: null }] })]), {
         'GET /pos/tickets/tk-1': () => t(),
         'POST /pos/tickets/tk-1/lock': (req: FakeRequest) => {
-          // Kirayı alan terminalin 4 sn'lik yenilemesi de kabul edilir.
-          if (req.body.takeover || takeover) {
-            takeover = true;
-            return { ticket: t() };
-          }
+          // Devralan artık kilidin sahibidir; gerçek sunucu gibi 4 sn'lik yenilemesi de kabul edilir.
+          if (req.body.takeover) takeover = true;
+          if (takeover) return { ticket: t() };
           return reply(409, { statusCode: 409, code: 'TICKET_LOCKED', message: 'Bu adisyonu Ali Demir (El 2) düzenliyor; salt okunur açıldı.', lock: t().lock, ticket: t() });
         },
       }),
@@ -433,6 +433,36 @@ describe('masa planı (POS-3)', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it.each(['QUICK', 'TABLES'] as const)('%s açıkken diğer satış türünün fiyatı kesintide de günceldir', async startPage => {
+    const priced = (price: number) => ({ ...pkg, version: String(price), items: pkg.items.map(i => ({ ...i, price })) });
+    writeCachedPackage(priced(1000), 'TAKEAWAY');
+    writeCachedPackage(priced(1000), 'DINE_IN');
+    const net = { down: false };
+    const quick = startPage === 'QUICK';
+    const openTable = async () => {
+      await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Boş/ }));
+    };
+    renderPos(baseRoutes(cfgOf({ startPage, askGuestCount: false, askCustomerName: false }), () => floorOf([table({})]), {
+      'GET /pos/menu/terminal': (req: FakeRequest) => priced(req.query.get('channel') === 'DINE_IN' ? 1200 : 1400),
+      'POST /pos/tickets': { ticket: ticketOf(), duplicate: false },
+      'POST /pos/tickets/tk-1/lock': { ticket: ticketOf() },
+    }), undefined, net);
+    if (!quick) await openTable();
+    expect(await screen.findByRole('button', { name: quick ? /^Çay, ₺14,00/ : /^Çay, ₺12,00/ })).toBeVisible();
+    const activeKey = `ik.pos.active.${terminal.id}`;
+    if (!quick) expect(sessionStorage.getItem(activeKey)).toBeNull();
+    net.down = true;
+    fireEvent(window, new Event('offline'));
+    await userEvent.click(await screen.findByRole('button', { name: 'Masalar' }));
+    if (quick) await openTable();
+    else await userEvent.click(await screen.findByRole('button', { name: 'Hızlı satış' }));
+    await userEvent.click(await screen.findByRole('button', { name: quick ? /^Çay, ₺12,00/ : /^Çay, ₺14,00/ }));
+    await waitFor(() => expect(screen.getByLabelText('Toplam')).toHaveTextContent(quick ? '₺12,00' : '₺14,00'));
+    if (quick) expect(sessionStorage.getItem(activeKey)).toBeNull();
+    else await waitFor(() => expect(sessionStorage.getItem(activeKey)).toBeTruthy());
+    expect(sessionStorage.getItem(activeKey)).not.toBe('tk-1');
   });
 
   /** Açık bir masa ve sunucuda tutulan adisyonlar (hızlı satış ilk ürünle açılır). */

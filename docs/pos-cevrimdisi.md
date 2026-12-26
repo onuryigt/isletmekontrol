@@ -91,7 +91,7 @@ Kayıtta personel jetonu tutulmaz (bkz. §6 "Ne nerede saklanır").
 | Aynı | Hedef kalem silinmiş ya da hali değişmiş | Çakışma: "Kalem başka cihazda değişti." Seçenek: *Benim değişikliğimi uygula* (komut olduğu gibi güncel sürüme gönderilir: adet mutlak değerdir, son yazan kazanır) / *Sunucudakini koru*. Bu denetim 409 beklenmeden, gönderimden önce `base` ile de yapılır. |
 | Aynı | Hedef kalem kayda geçmiş (taslak değil) ve adet düşürülüyor | Sunucu 400 (`POS_LINE_SENT`): çakışma, seçenek *Vazgeç* (kayda geçmiş kalem iptal/zayi ile çıkar; kesikken kapalı). |
 | Her komut | `TICKET_CLOSED` | Çakışma: "Adisyon başka cihazda kapandı/iptal edildi." Seçenek: *Kuyruktaki ürünleri yeni adisyona aktar* / *Vazgeç*. |
-| Her komut | `TICKET_LOCKED` (başka personelin kirası) | Çakışma: "Adisyonu X (Y cihazında) düzenliyor." Seçenek: *Devral* (yetkiliyse) / *Yeni adisyona aktar* / *Vazgeç*. |
+| Her komut | `TICKET_LOCKED` (başka personelin kirası) | Çakışma: "Adisyonu X (Y cihazında) düzenliyor." Seçenek: *Devral* (yetkiliyse) / *Yeni adisyona aktar* / *Vazgeç*. Kesintide alınmış ödeme (`expectedRemaining` taşıyan `PAY`) kiraya takılmaz ve kirayı almaz. |
 | `OPEN` masaya | `TABLE_OCCUPIED` | Çakışma: "Masa başka cihazda açıldı (#N)." Seçenek: *Masadaki adisyona ekle* / *Vazgeç*. (*Ayrı adisyon aç* yok: sunucu bu hatayı yalnız çoklu adisyon kapalıyken verir.) |
 | Her komut | 400 (ürün silinmiş, seçim geçersiz) | Çakışma: sunucunun mesajı. Seçenek: *Vazgeç*. |
 | Her komut | 403 geçici (hesap salt okunur/askıda, şube kapalı, terminal rolü, modül kapalı) | Çakışma: *Yeniden dene* / *Vazgeç*. |
@@ -831,6 +831,11 @@ koyduğunda eşitleyici bugünkü gibi çalışır.
   komut `base` taşıdığından (§2) kilitsiz gelen eski komut `rebase.ts`
   kurallarıyla yeniden uygulanır ya da çakışmaya düşer. Kilit kolaylıktır,
   güvence `base` denetimidir.
+- **Buluta aktarım ve kira:** ana kasanın taşıdığı işlem buluttaki düzenleme
+  kirasını almaz ve ana kasanın kirasına takılmaz (sıra zaten ana kasadadır).
+  Taşınan ödeme hiçbir kiraya takılmaz: nakit alınmıştır, tutarı
+  `expectedRemaining` denetler. Üçüncü bir kasanın kirasındaki adisyona taşınan
+  ürün ise bugünkü gibi çakışmaya düşer.
 - **Ana kasa yeniden başlarsa:** kiralamalar bellektedir ve kaybolur; `epoch`
   değişir, istemciler tam anlık görüntü alır ve açık ekranlar kiralamayı
   yeniden ister. Kuyruk ve adisyonlar IndexedDB'de kalır.

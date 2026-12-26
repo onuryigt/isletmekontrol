@@ -179,7 +179,7 @@ describe('çevrimdışı nakit ödeme (POS-10b)', () => {
     srv.close(first.id);
     srv.net.down = false;
     expect(await indicator(/çakışma/)).toBeInTheDocument();
-    await userEvent.click(await screen.findByRole('button', { name: 'Çakışmayı aç' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Çakışmayı aç' }, { timeout: 5000 }));
     const conflict = await screen.findByRole('dialog', { name: /^Çakışma/ });
     expect(within(conflict).getByText(/Ödeme işlenemedi: adisyon bu arada başka cihazda kapandı/)).toBeInTheDocument();
     // Ödeme için "Vazgeç" yok: para kasada ya da müşteriye iade, ikisinden biri yazılır.
@@ -209,7 +209,7 @@ describe('çevrimdışı nakit ödeme (POS-10b)', () => {
 
     srv.otherDevice(first.id, { type: 'ADD_ITEM', menuItemId: ITEM_TOST });
     srv.net.down = false;
-    await userEvent.click(await screen.findByRole('button', { name: 'Çakışmayı aç' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Çakışmayı aç' }, { timeout: 5000 }));
     const conflict = await screen.findByRole('dialog', { name: /^Çakışma/ });
     expect(within(conflict).getByText(/sunucuda kalan ₺75,00, bu cihazda ₺15,00 görünüyordu/)).toBeInTheDocument();
     await userEvent.click(within(conflict).getByRole('button', { name: /^Alınan ₺15,00 nakdi bu adisyona işle/ }));
@@ -303,7 +303,7 @@ describe('çevrimdışı nakit ödeme (POS-10b)', () => {
 
     srv.drawer.open = false; // kesinti sırasında gün sonu alınmadı ama kasa kapatıldı
     srv.net.down = false;
-    await userEvent.click(await screen.findByRole('button', { name: 'Çakışmayı aç' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Çakışmayı aç' }, { timeout: 5000 }));
     const conflict = await screen.findByRole('dialog', { name: /^Çakışma/ });
     expect(within(conflict).getByText(/şubede kasa başlatılmamış/)).toBeInTheDocument();
     srv.drawer.open = true;

@@ -38,7 +38,7 @@ import { BadRequestException, ConflictException, ForbiddenException, HttpExcepti
 import { Prisma } from '@prisma/client';
 import QRCode from 'qrcode';
 
-import { onCommit } from '../db/request-context';
+import { onCommit, relayMarkStorage } from '../db/request-context';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { eventPayloadFor, seesCost } from '../stock/cost-access';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -669,8 +669,7 @@ export class PosTicketsService {
             customerName: dto.customerName?.trim() || null,
             waiterMembershipId: ctx.membershipId,
             waiterName: ctx.staffName,
-            ...this.lease(ctx, new Date()),
-            lockSince: new Date(),
+            ...(this.relayedBy() ? {} : { ...this.lease(ctx, new Date()), lockSince: new Date() }),
             // POS-4: işletmenin otomatik servis ücreti.
             ...autoServiceCharge(await opsPolicy(tx, ctx.businessId), table ? 'DINE_IN' : 'TAKEAWAY'),
           },
@@ -827,6 +826,14 @@ export class PosTicketsService {
       await prepareLanguage(tx);
       return rows.map(ticketView);
     });
+  }
+
+  /**
+   * Bu işlemi ana kasa mı taşıyor (yerel merkez §23.9): taşıyan ana kasanın terminali. Kira ekranda çalışan kişi
+   * içindir: taşınan işlem kesintide, ana kasanın sırasıyla yapılmıştır, kira almaz ve ana kasanın kirasına takılmaz.
+   */
+  private relayedBy(): string | null {
+    return relayMarkStorage.getStore()?.relayTerminalId ?? null;
   }
 
   private lease(ctx: StaffCtx, now: Date) {
@@ -1640,7 +1647,12 @@ export class PosTicketsService {
     // POS-5: panel (terminalsiz bağlam) kirayı denetlemez ve almaz; kapanmış adisyonda kira yoktur.
     const editable = t.status === 'OPEN' || dto.type === 'REOPEN';
     const held = lockView(t, now.getTime());
-    if (ctx.terminalId && editable && held && held.membershipId !== ctx.membershipId) throw lockedError(t, held);
+    // Kesintide alınmış ödeme (ana kasanın taşıdığı ya da kasanın kendi kuyruğundaki) hiçbir kiraya takılmaz ve
+    // ekrandaki kişinin kirasını almaz: para alınmıştır, tutarı `expectedRemaining` denetler.
+    const relay = this.relayedBy();
+    const taken = dto.type === 'PAY' && (!!relay || (!!dto.offline && dto.expectedRemaining !== undefined));
+    const ordered = !!held && (taken || (!!relay && held.terminalId === relay));
+    if (ctx.terminalId && editable && held && held.membershipId !== ctx.membershipId && !ordered) throw lockedError(t, held);
     const cfg = await this.settingsFor(tx, ctx);
     if (!canSell(cfg.role)) throw roleError(cfg.role, 'satış yapamaz');
     // Kesintide yapılan komutun kendi anı: yeni kalemin sipariş anı ve kampanya hesabı (§25). Çevrimdışı satışı
@@ -1656,7 +1668,7 @@ export class PosTicketsService {
     const live = active;
     const top = active.filter((l) => !l.parentLineId);
     const effects = { menu: false, floor: false, others: [] as { id: string; tableId: string | null; version: number }[] };
-    const ticketData: Prisma.PosTicketUncheckedUpdateInput = ctx.terminalId && editable && dto.type !== 'SET_WAITER_HANDOVER' ? { ...this.lease(ctx, now), ...(held && held.terminalId === ctx.terminalId ? {} : { lockSince: now }) } : {};
+    const ticketData: Prisma.PosTicketUncheckedUpdateInput = ctx.terminalId && !relay && !(taken && held && held.membershipId !== ctx.membershipId) && editable && dto.type !== 'SET_WAITER_HANDOVER' ? { ...this.lease(ctx, now), ...(held && held.terminalId === ctx.terminalId ? {} : { lockSince: now }) } : {};
     const event: { amount: number | null; approvalId: string | null } = { amount: null, approvalId: null };
     let bulk: NonNullable<OpsEnv['extra']> = [];
     // POS-4: işlemler ayrı dosyada (ticket-ops.ts).

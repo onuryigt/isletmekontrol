@@ -9,12 +9,12 @@ import userEvent from '@testing-library/user-event';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { Ticket } from '../../lib/pos';
-import { POS_TERMINAL_KEY } from '../../lib/posTerminal';
+import { POS_PACKAGE_KEY, POS_TERMINAL_KEY, writeCachedPackage } from '../../lib/posTerminal';
 import { createPosDb } from './offline/idb';
+import { type Json, offlineServer, renderPos, pkg } from './offlineTestKit';
+import type { Ticket } from '../../lib/pos';
 import { KIT_KEY } from './offline/localPrint';
 import { TILL_KEY } from './offline/tillPrint';
-import { type Json, offlineServer, renderPos } from './offlineTestKit';
 
 afterEach(() => {
   sessionStorage.clear();
@@ -58,6 +58,8 @@ describe('çevrimdışı satış (POS-10a)', () => {
     expect(srv.applied).toHaveLength(0);
 
     srv.net.down = false;
+    // Bildirim 5 sn görünür; aradaki denetimler yavaş makinede bundan uzun sürebilir. Göründüğü an yakalanır.
+    const arrived = screen.findByText(/^Ç-1 → #\d+: çevrimdışı açılan adisyon sunucuya ulaştı\.$/).then((el) => el.textContent);
     await waitFor(() => expect(within(lineList()).queryAllByText('Kuyrukta')).toHaveLength(0));
     expect(await indicator(/^Bağlantı: (Çevrimiçi|Bağlantı zayıf)\. /)).toBeInTheDocument();
     await waitFor(() => expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺90,00'));
@@ -74,12 +76,57 @@ describe('çevrimdışı satış (POS-10a)', () => {
       ['Çay', 2],
       ['Tost', 1],
     ]);
-    expect(await screen.findByText(`Ç-1 → #${t.number}: çevrimdışı açılan adisyon sunucuya ulaştı.`)).toBeInTheDocument();
+    expect(await arrived).toBe(`Ç-1 → #${t.number}: çevrimdışı açılan adisyon sunucuya ulaştı.`);
     expect(screen.getByRole('heading', { name: `Adisyon #${t.number}` })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeEnabled());
     // Kesinti raporu sunucuya gider.
     await waitFor(() => expect(srv.reports).toHaveLength(1));
     expect(srv.reports[0]).toMatchObject({ test: false, queued: 4, sent: 4, conflicts: 0 });
+  });
+
+  it.each([502, 503, 504])('sadece menü %i dönerse eski fiyatlar onaydan önce kullanılamaz', async status => {
+    const srv = offlineServer();
+    const fetch = srv.fetchImpl;
+    srv.fetchImpl = async (url, init) => String(url).includes('/pos/menu/terminal')
+      ? new Response('{}', { status }) : fetch(url, init);
+    localStorage.setItem(POS_PACKAGE_KEY, JSON.stringify(pkg));
+    renderPos(srv, { signedIn: true });
+    expect(await screen.findByRole('button', { name: 'Eski fiyatları incele' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^Çay, ₺/ })).toBeNull();
+  });
+
+  it('güncelleme sonrası kesintide eski fiyat yalnız onaylanan türde açılır ve tekrar bağlanınca doğrulanır', async () => {
+    const srv = offlineServer({ replay: true });
+    const factory = new IDBFactory();
+    const first = renderPos(srv, { signedIn: true, factory });
+    await screen.findByRole('button', { name: /^Çay, ₺/ });
+    srv.net.down = true;
+    await userEvent.click(screen.getByRole('button', { name: /^Çay, ₺/ }));
+    await indicator(/^Bağlantı: Çevrimdışı, kuyrukta 2 işlem/);
+    first.unmount();
+    writeCachedPackage(null);
+    localStorage.setItem(POS_PACKAGE_KEY, JSON.stringify({ ...pkg, items: pkg.items.map(i => i.name === 'Çay' ? { ...i, price: 1200 } : i) }));
+    renderPos(srv, { signedIn: true, factory });
+    const review = await screen.findByRole('button', { name: 'Eski fiyatları incele' });
+    expect(await screen.findByText(/Bekleyen ürünler fiyat onayından sonra/)).toBeVisible();
+    expect(screen.getByLabelText('Toplam')).toHaveTextContent('—');
+    expect(screen.queryByRole('button', { name: /^Tost, ₺/ })).toBeNull();
+    await userEvent.click(review);
+    const dialog = await screen.findByRole('dialog', { name: 'Eski fiyatları incele' });
+    expect(dialog).toHaveTextContent('Çay');
+    expect(dialog).toHaveTextContent('₺12,00');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Vazgeç' }));
+    expect(screen.queryByRole('button', { name: /^Tost, ₺/ })).toBeNull();
+    await userEvent.click(review);
+    await userEvent.click(await screen.findByRole('button', { name: 'Hızlı satış fiyatlarını doğruluyorum' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Tost, ₺/ }));
+    expect(await screen.findByText(/Fiyatlar güncel olmayabilir/)).toBeVisible();
+    await indicator(/^Bağlantı: Çevrimdışı, kuyrukta 3 işlem/);
+    srv.net.down = false;
+    await waitFor(() => expect(srv.applied).toHaveLength(2));
+    expect(await screen.findByRole('button', { name: /^Çay, ₺15,00/ })).toBeVisible();
+    await waitFor(() => expect(screen.queryByText(/Fiyatlar güncel olmayabilir/)).toBeNull());
+    expect(srv.opens).toHaveLength(1);
   });
 
   it('sayfa kesikken yenilenince ekran son bilinen hallerle açılır ve kuyruktaki ürünler yeniden görünür; bağlantı gelince gönderilir (toplu uç yoksa tek tek)', async () => {
@@ -314,4 +361,31 @@ describe('çevrimdışı satış (POS-10a)', () => {
     expect(screen.queryByRole('button', { name: 'Eşlemeyi kaldır' })).not.toBeInTheDocument();
     expect(localStorage.getItem(POS_TERMINAL_KEY)).toBe('ipt_device');
   });
+});
+
+it('bağlantı varken eklenen gönderilmemiş ürünü kesintide kasadan basmaya izin verir', async () => {
+  const srv = offlineServer({ replay: true, unsent: true, layout: 'PHONE' });
+  renderPos(srv, { signedIn: true });
+  await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺/ }));
+  await waitFor(() => expect(srv.applied).toHaveLength(1));
+  await userEvent.click(await screen.findByRole('button', { name: /^Adisyon 1/ }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeEnabled());
+  localStorage.setItem(KIT_KEY, JSON.stringify({ version: 1, printers: [] }));
+  localStorage.setItem(TILL_KEY, JSON.stringify({ at: Date.now() }));
+  srv.net.down = true;
+  act(() => { window.dispatchEvent(new Event('offline')); });
+  expect(await screen.findByRole('button', { name: 'Mutfağa gönder (kasadan basılır)' })).toBeEnabled();
+});
+
+it('telefon satış uyarısı alt çubuktaki işlem düğmelerini örtmez', async () => {
+  const srv = offlineServer({ replay: true, layout: 'PHONE' });
+  const original = srv.fetchImpl;
+  srv.fetchImpl = async (input, init) => init?.method === 'POST' && String(input).includes('ticket')
+    ? Response.json({ statusCode: 400, code: 'DENEME', message: 'Sipariş reddedildi' }, { status: 400 })
+    : original(input, init);
+  renderPos(srv, { signedIn: true });
+  await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺/ }));
+  expect(screen.getByRole('navigation', { name: 'El terminali' })).toBeVisible();
+  const alert = await screen.findByText(/Adisyon bulunamadı|Sipariş reddedildi/);
+  expect(getComputedStyle(alert.closest('.MuiSnackbar-root')!).bottom).toContain('var(--pos-sale-bar');
 });

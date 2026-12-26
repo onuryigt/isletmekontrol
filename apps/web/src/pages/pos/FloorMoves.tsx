@@ -363,6 +363,7 @@ export function useFloorMoves(d: FloorMovesDeps): { moves: FloorMoves | undefine
     <ApprovalDialog
       key={`${pending.req.action}-floor`}
       request={pending.req}
+      offline={!d.online}
       summary={pending.summary}
       loadApprovers={() => d.api.approvers(pending.req.action)}
       onClose={() => {

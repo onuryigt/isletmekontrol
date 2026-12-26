@@ -921,3 +921,24 @@ describe('eşitleyici (sync)', () => {
     expect(sentPays).toEqual([PAY, PAY2]);
   });
 });
+
+it('bağlantı döndüğünde diğer kasanın kapattığı adisyonda kart reddi bekleyen ekran varken de kalıcıdır', async () => {
+  const factory = new IDBFactory();
+  const s = setup({ db: createPosDb(factory) });
+  const { id } = await s.openOffline([]);
+  s.flags.offline = false;
+  await s.engine.drain();
+  s.srv.edit(id, t => ({ ...t, status: 'PAID', remaining: 0 }));
+  const { stored, outcome } = await s.engine.submit(s.base({
+    ticketId: id, offline: true,
+    cmd: { type: 'PAY', mode: 'AMOUNT', paymentMethodId: uuid(), amount: 30000, expectedRemaining: 30000, matchLater: true },
+  }));
+  await expect(outcome).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
+  s.engine.stop();
+  const again = setup({ db: createPosDb(factory), server: s.srv, offline: false });
+  await again.outbox.ready;
+  await again.engine.drain();
+  expect(again.outbox.entries()).toMatchObject([{ opId: stored.opId, state: 'conflict',
+    conflict: { kind: 'payment', pay: { amount: 30000, closed: true } } }]);
+  again.engine.stop();
+});

@@ -98,7 +98,7 @@ export interface OpsCan {
 }
 
 export interface TerminalOps {
-  /** Kesintide aynı hesabı yapmak için otomatik kampanyalar. */
+  /** Yalnız bu şubede geçerli otomatik kurallar. Alan yoksa koşullar bilinmiyor. */
   autoPromotions?: {
     timezone: string;
     items: (Omit<PromotionDef, 'startsAt' | 'endsAt'> & { startsAt: string | null; endsAt: string | null; used: number | null })[];

@@ -23,6 +23,23 @@ import { Initials, Kbd, useFocusRing } from './ui';
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'back', '0', 'ok'] as const;
 
+// Beklenmedik kapanıştan sonra yazılmaya devam eden PIN barkod veya adet
+// olmasın. Rakamları tutma. Yeni bir kullanıcı eylemiyle satışa dön.
+function discardInterruptedInput() {
+  const guard = new AbortController();
+  const options = { capture: true, signal: guard.signal };
+  const finish = () => guard.abort();
+  window.addEventListener('pointerdown', finish, options);
+  window.addEventListener('pagehide', finish, options);
+  window.addEventListener('keydown', event => {
+    if (event.key === 'Tab' || event.key === 'Escape') return finish();
+    if (!/^[0-9]$/.test(event.key) && event.key !== 'Backspace' && event.key !== 'Enter') return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (event.key === 'Enter') finish();
+  }, options);
+}
+
 const initialsOf = (name: string) =>
   name
     .split(/\s+/)
@@ -67,8 +84,29 @@ export function ApprovalDialog({
   const busyRef = useRef(busy);
   busyRef.current = busy;
 
+  // Sunucuda doğrulanacak PIN kesinti boyunca bekletilmez. Gönderilmiş bir
+  // isteğin sonucunu beklerken ikinci onay açılmaz, bağlantı dönse de eski PIN kullanılmaz.
+  const [interrupted, setInterrupted] = useState(false);
+  const interruptedRef = useRef(false);
+  const unavailable = interrupted || offline || navigator.onLine === false;
+  useEffect(() => {
+    const interrupt = () => {
+      if (pinRef.current && !interruptedRef.current && !busyRef.current) discardInterruptedInput();
+      interruptedRef.current = true;
+      pinRef.current = '';
+      setPin('');
+      setInterrupted(true);
+    };
+    if (offline || navigator.onLine === false) interrupt();
+    window.addEventListener('offline', interrupt);
+    return () => window.removeEventListener('offline', interrupt);
+  }, [offline]);
+  useEffect(() => {
+    if (unavailable && !busy) onClose();
+  }, [unavailable, busy, onClose]);
+
   const reload = useCallback(async () => {
-    if (!loadApprovers) return;
+    if (!loadApprovers || interruptedRef.current || navigator.onLine === false) return;
     setLoadingList(true);
     try {
       const list = await loadApprovers();
@@ -89,7 +127,8 @@ export function ApprovalDialog({
 
   const submit = useCallback(
     async (value: string) => {
-      if (busyRef.current || !who || value.length < PIN_MIN) return;
+      if (interruptedRef.current || navigator.onLine === false || busyRef.current || !who || value.length < PIN_MIN) return;
+      busyRef.current = true;
       setBusy(true);
       setError(null);
       try {
@@ -109,7 +148,7 @@ export function ApprovalDialog({
 
   const press = useCallback(
     (k: string) => {
-      if (busyRef.current) return;
+      if (interruptedRef.current || busyRef.current) return;
       if (k === 'back') return setPin((p) => p.slice(0, -1));
       if (k === 'ok') return void submit(pinRef.current);
       if (!who) return setError(t('Önce onaylayacak kişiyi seçin.'));
@@ -121,6 +160,7 @@ export function ApprovalDialog({
     [submit, t, who],
   );
 
+  if (unavailable) return null;
   const list = approvers ?? [];
   const canSubmit = !!who && pin.length >= PIN_MIN && !busy;
 
@@ -178,9 +218,10 @@ export function ApprovalDialog({
           ) : null}
         </Box>
 
-        {offline ? <Alert severity="warning" sx={{ mb: 2 }}>{t('Bağlantı yok. Yalnız yerinde PIN kullanılabilir. Doğrulama için yerel sunucuya erişim gerekir.', 'Offline. Only an on-site PIN is available. Verification requires access to the local server.')}</Alert> :
-          remote && <Button fullWidth variant="contained" sx={{ minHeight: 48, mb: 2 }} disabled={busy}
+        {remote && <Button fullWidth variant="contained" sx={{ minHeight: 48, mb: 2 }} disabled={busy}
             onClick={() => {
+              if (interruptedRef.current || navigator.onLine === false || busyRef.current) return;
+              busyRef.current = true;
               setBusy(true);
               remote().catch(e => setError(opsErrorText(e))).finally(() => setBusy(false));
             }}>{t('Uzaktan onay iste', 'Request remote approval')}</Button>}

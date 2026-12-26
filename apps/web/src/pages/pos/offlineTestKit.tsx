@@ -16,6 +16,7 @@ import { DEFAULT_SETTINGS } from '../../lib/posFloor';
 import { POS_SESSION_KEY, POS_TERMINAL_KEY } from '../../lib/posTerminal';
 import { freshEmotionCache } from '../../test/emotion';
 import { makeTheme } from '../../theme';
+
 import { HubLink } from './offline/hub/link';
 import { PosScreen } from './PosScreenPage';
 
@@ -56,7 +57,7 @@ export const terminalOps = (o: Partial<TerminalOps> = {}): TerminalOps => ({
 });
 
 /** Yeni sunucu (POS-10a): istemci kimlikli açılış, clientOpId tekrarı, toplu yeniden oynatma, eşitleme raporu. */
-export function offlineServer(opts: { replay?: boolean; allowCash?: boolean; cardLater?: boolean; drawerOpen?: boolean; ops?: Partial<TerminalOps>; serviceBp?: number; layout?: 'PHONE' } = {}) {
+export function offlineServer(opts: { unsent?: boolean; replay?: boolean; allowCash?: boolean; cardLater?: boolean; drawerOpen?: boolean; ops?: Partial<TerminalOps> | null; serviceBp?: number; layout?: 'PHONE' } = {}) {
   const tickets = new Map<string, Ticket>();
   const seen = new Map<string, Ticket>();
   /** POS-10a sunucusu: eklemenin kalemi (tekrar gelen istekte de döner). */
@@ -107,7 +108,7 @@ export function offlineServer(opts: { replay?: boolean; allowCash?: boolean; car
       const item = pkg.items.find((i) => i.id === body.menuItemId)!;
       const i = lines.findIndex((l) => l.menuItemId === item.id);
       const qty = (i >= 0 ? lines[i].quantity : 0) + (body.quantity ?? 1);
-      const line: TicketLine = { id: i >= 0 ? lines[i].id : `line-${item.id.slice(-1)}`, menuItemId: item.id, kind: 'ITEM', name: item.name, code: null, categoryName: null, unitPrice: item.price, quantity: qty, total: lineTotal(item.price, qty), taxRateBp: 1000, addedByName: 'Ayşe Yılmaz', note: null, configKey: null, children: [], displayUnitPrice: item.price, displayTotal: lineTotal(item.price, qty) };
+      const line: TicketLine = { ...(opts.unsent ? { sent: false } : {}), id: i >= 0 ? lines[i].id : `line-${item.id.slice(-1)}`, menuItemId: item.id, kind: 'ITEM', name: item.name, code: null, categoryName: null, unitPrice: item.price, quantity: qty, total: lineTotal(item.price, qty), taxRateBp: 1000, addedByName: 'Ayşe Yılmaz', note: null, configKey: null, children: [], displayUnitPrice: item.price, displayTotal: lineTotal(item.price, qty) };
       if (i >= 0) lines[i] = line;
       else lines.push(line);
       added.set(body.clientOpId, [line.id]);
@@ -167,8 +168,9 @@ export function offlineServer(opts: { replay?: boolean; allowCash?: boolean; car
     if (path === '/health') return json(200, { ok: true });
     if (path === '/pos/stream') return json(404, {});
     if (method === 'GET' && path === '/pos/terminal') return json(200, opts.layout ? { ...home, settings: { role: 'CASHIER', roleLabel: 'Kasa', profile: null, bridge: null, settings: { ...DEFAULT_SETTINGS, tableSales: false, quickSales: true, startPage: 'QUICK', layout: opts.layout }, source: {}, version: 'telefon', offline: { enabled: true, maxMinutes: 240, allowCash: true } } } : opts.allowCash === false ? { ...home, settings: { role: 'CASHIER', roleLabel: 'Kasa', profile: null, bridge: null, settings: { ...DEFAULT_SETTINGS, tableSales: false, quickSales: true, startPage: 'QUICK' }, source: {}, version: 'nakitsiz', offline: { enabled: true, maxMinutes: 240, allowCash: false } } } : home);
-    if (method === 'GET' && path === '/pos/terminal/ops') return json(200, terminalOps(opts.ops));
+    if (method === 'GET' && path === '/pos/terminal/ops' && opts.ops !== null) return json(200, terminalOps(opts.ops));
     if (method === 'GET' && path === '/pos/menu/terminal') return json(200, pkg);
+
     if (method === 'POST' && path === '/pos/session') return body.pin === '1234' ? json(200, { ...session, staff: { ...session.staff, membershipId: body.membershipId } }) : json(401, { statusCode: 401, code: 'POS_PIN_INVALID', attemptsLeft: 4, message: 'PIN hatalı. 4 deneme hakkınız kaldı.' });
     if (method === 'GET' && path === '/pos/tickets') return json(200, [...tickets.values()].filter((t) => t.status === 'OPEN'));
     if (method === 'POST' && path === '/pos/tickets') {
@@ -277,13 +279,13 @@ export function renderPos(srv: ReturnType<typeof offlineServer>, opts: { signedI
  * §24 ekran testleri: ikinci kasanın ana kasa bağlantısı (`HubLink`) sınırında taklit
  * edilir. Yol `hub`; ayırma (`payCheck`) verilen yanıtı döner, kesin kayıt (`sendPay`) kaydedilir.
  */
-export function stubHub(answer: () => Awaited<ReturnType<HubLink['payCheck']>>) {
+export function stubHub(answer: (id: string) => Awaited<ReturnType<HubLink['payCheck']>>) {
   const checks: unknown[] = [];
   const sent: string[] = [];
   vi.spyOn(HubLink.prototype, 'route', 'get').mockReturnValue('hub');
   vi.spyOn(HubLink.prototype, 'payCheck').mockImplementation(async (e) => {
     checks.push(e.cmd);
-    return answer();
+    return answer(e.ticketId);
   });
   vi.spyOn(HubLink.prototype, 'sendPay').mockImplementation(async (opId) => {
     sent.push(opId);

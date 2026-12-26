@@ -591,6 +591,49 @@ describe('ekran klavyesi (D1-12)', () => {
 });
 
 describe('üçüncü tur ekleri (D1-15, Y-16)', () => {
+  it('bekleyen masaya geçince eski kalem 15 TL kalır, yeni kalem 25 TL, ödeme yalnız masaya 40 TL', async () => {
+    const s = server();
+    const first = renderPos(s.routes);
+    await addTea();
+    first.unmount();
+    let other = { ...s.ticket!, id: 'other', number: 98, tableId: 'table', tableName: 'Masa 5', orderType: 'DINE_IN' };
+    s.routes['GET /pos/tickets'] = [other];
+    s.routes['GET /pos/tickets/other'] = () => other;
+    const commands: FakeRequest[] = [];
+    s.routes['POST /pos/tickets/other/commands'] = (req: FakeRequest) => {
+      commands.push(req);
+      if (req.body.type === 'ADD_ITEM') {
+        const current = { ...other.lines[0], id: 'l2', unitPrice: 2500, total: 2500, displayUnitPrice: 2500, displayTotal: 2500 };
+        other = { ...other, version: other.version + 1, itemCount: 2, total: 4000, lines: [...other.lines, current] };
+      } else if (req.body.type === 'PAY') {
+        other = { ...other, version: other.version + 1, status: 'PAID', paidTotal: 4000, closedAt: new Date().toISOString() };
+      }
+      return { ticket: other, duplicate: false };
+    };
+    s.routes['GET /pos/menu/terminal'] = (req: FakeRequest) => {
+      const pkg = pkgOf(METHODS);
+      return req.query.get('channel') === 'DINE_IN'
+        ? { ...pkg, items: pkg.items.map(i => ({ ...i, price: 2500 })) } : pkg;
+    };
+    renderPos(s.routes);
+    expect(await screen.findByRole('button', { name: /^Çay, ₺15,00/ })).toBeVisible();
+    await userEvent.click(await screen.findByRole('button', { name: 'Bekleyenler (1)' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Adisyon #98 devam et' }));
+    expect(await screen.findByRole('button', { name: /^Çay, ₺25,00/ })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^Çay, ₺15,00/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /^Çay, ₺25,00/ }));
+    await waitFor(() => expect(commands[0]?.body).toMatchObject({ type: 'ADD_ITEM', menuItemId: ITEM_CAY }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Kredi kartı ile öde' })).toBeEnabled());
+    await userEvent.click(screen.getByRole('button', { name: 'Kredi kartı ile öde' }));
+    const confirm = await screen.findByRole('dialog', { name: 'Kredi kartı ile ödeme' });
+    expect(confirm).toHaveTextContent('₺40,00');
+    expect(commands).toHaveLength(1);
+    await userEvent.click(within(confirm).getByRole('button', { name: /Cihazda onaylandı, kaydet/ }));
+    await waitFor(() => expect(commands[1]?.body).toMatchObject({ type: 'PAY', amount: 4000, paymentMethodId: PM_CARD, externalCardConfirmed: true }));
+    expect(commands).toHaveLength(2);
+    expect(s.commands.filter(r => r.body.type === 'PAY')).toHaveLength(0);
+  });
+
   it('çevrimdışıyken göstergede kuyruktaki işlem sayısı (POS-10a göstergesi); köprü yeteneği yoksa "köprü yok"; kesikte kilit düşer, oturum iptali kuyruk gidince', async () => {
     const api = renderPos(server().routes, { signedIn: true, idleMs: 30_000 });
     const tea = await screen.findByRole('button', { name: /^Çay, ₺15,00/ });
@@ -620,6 +663,128 @@ describe('üçüncü tur ekleri (D1-15, Y-16)', () => {
     await waitFor(() => expect(api.find('POST', '/pos/tickets').length).toBeGreaterThan(0));
     await waitFor(() => expect(api.find('DELETE', '/pos/session')).toHaveLength(1));
     online.mockRestore();
+  });
+
+  it.each(['kayıt', 'hata'])('geç gelen son satış yanıtı bekleyen adisyonları değiştirmez (%s)', async kind => {
+    const s = server();
+    const first = renderPos(s.routes);
+    await addTea();
+    first.unmount();
+    const open = s.ticket!;
+    let finish!: (rows: Ticket[] | ReturnType<typeof reply>) => void;
+    const recent = new Promise<Ticket[] | ReturnType<typeof reply>>(resolve => { finish = resolve; });
+    s.routes['GET /pos/tickets'] = (req: FakeRequest) => req.query.get('view') === 'RECENT' ? recent : [open];
+    const api = renderPos(s.routes);
+    await screen.findByRole('button', { name: 'Bekleyenler (1)' });
+    await userEvent.click(screen.getByRole('button', { name: 'Son satışlar' }));
+    await waitFor(() => expect(api.find('GET', '/pos/tickets').some(r => r.query.get('view') === 'RECENT')).toBe(true));
+    await userEvent.click(screen.getByRole('button', { name: 'Kapat' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Bekleyenler (1)' }));
+    await screen.findByRole('button', { name: 'Adisyon #12 devam et' });
+    await act(async () => { finish(kind === 'hata' ? reply(400, { message: 'Geç hata' }) : [{ ...open, id: 'closed', number: 99, status: 'PAID' }]); });
+    expect(screen.queryByRole('button', { name: 'Adisyon #99 devam et' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Adisyon #12 devam et' })).toBeVisible();
+  });
+
+  it.each(['adisyon', 'ödeme'])('açmaktan vazgeçilen hesabın geç yanıtı yeni satışı devralmaz (%s)', async source => {
+    const s = server();
+    const first = renderPos(s.routes);
+    await addTea();
+    first.unmount();
+    const old = { ...s.ticket!, id: 'old', number: 98 };
+    let finish!: (ticket: Ticket) => void;
+    const pending = new Promise<Ticket>(resolve => { finish = resolve; });
+    s.routes['GET /pos/tickets'] = [old];
+    s.routes['GET /pos/tickets/old'] = () => pending;
+    s.routes['GET /pos/payments/pending'] = { payments: [{ id: 'p1', ticketId: old.id, ticketNumber: 98, amount: 1500 }] };
+    const api = renderPos(s.routes);
+    if (source === 'ödeme') {
+      await userEvent.click(await screen.findByRole('button', { name: 'Diğer işlemler' }));
+      await userEvent.click(await screen.findByRole('menuitem', { name: /Bekleyen ödemeler/ }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Adisyonu aç' }));
+    } else {
+      await userEvent.click(await screen.findByRole('button', { name: 'Bekleyenler (1)' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Adisyon #98 devam et' }));
+    }
+    await waitFor(() => expect(api.find('GET', '/pos/tickets/old')).toHaveLength(1));
+    expect(await screen.findByRole('dialog', { name: source === 'ödeme' ? 'Adisyon açılıyor' : 'Adisyon açılıyor #98' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^Çay, ₺15,00/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+    await addTea();
+    await act(async () => { finish(old); });
+    expect(screen.getByRole('heading', { name: 'Adisyon #12' })).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Adisyon #98' })).toBeNull();
+  });
+
+  it('bekleyen ödemeden aynı hesaba dönerken kilit yenilenir ve yeni ödeme başlatılmaz', async () => {
+    const s = server();
+    s.routes['GET /pos/payments/pending'] = { payments: [{ id: 'p1', ticketId: 't1', ticketNumber: 12, amount: 1500 }] };
+    s.routes['POST /pos/tickets/t1/lock'] = () => ({ ticket: s.ticket });
+    s.routes['POST /pos/tickets/t1/unlock'] = () => ({ ticket: s.ticket, released: true });
+    const api = renderPos(s.routes);
+    await addTea();
+    await waitFor(() => expect(api.find('POST', '/pos/tickets/t1/lock')).toHaveLength(1));
+    await userEvent.click(await screen.findByRole('button', { name: 'Diğer işlemler' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: /Bekleyen ödemeler/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Adisyonu aç' }));
+    await waitFor(() => expect(api.find('POST', '/pos/tickets/t1/lock')).toHaveLength(2));
+    expect(api.find('POST', '/pos/tickets/t1/unlock')).toHaveLength(1);
+    expect(await screen.findByRole('heading', { name: 'Adisyon #12' })).toBeVisible();
+    expect(s.commands.map(c => c.body.type)).toEqual(['ADD_ITEM']);
+  });
+
+  it('bekleyen iadeden kapanmış hesaba bakınca açık satış değişmez', async () => {
+    const s = server();
+    s.routes['GET /pos/payments/pending'] = { payments: [], refunds: [{
+      id: 'r1', ticketId: 'closed', ticketNumber: 78, amount: 1500, createdAt: '2026-12-12T10:00:00Z', byName: 'Kasiyer', payments: [],
+    }] };
+    s.routes['GET /pos/tickets/closed'] = () => ({ ...s.ticket!, id: 'closed', number: 78, status: 'PAID' });
+    renderPos(s.routes);
+    await addTea();
+    await userEvent.click(await screen.findByRole('button', { name: 'Diğer işlemler' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: /Bekleyen ödemeler/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Adisyonu aç' }));
+    const preview = await screen.findByRole('dialog', { name: 'Adisyon #78 artık açık değil.' });
+    expect(preview).toHaveTextContent('Çay');
+    expect(preview).toHaveTextContent('₺15,00');
+    expect(within(preview).getAllByRole('button')).toHaveLength(1);
+    await userEvent.click(within(preview).getByRole('button', { name: 'Kapat' }));
+    expect(await screen.findByRole('heading', { name: 'Adisyon #12' })).toBeVisible();
+    expect(s.commands.map(c => c.body.type)).toEqual(['ADD_ITEM']);
+  });
+
+  it.each([false, true])('başka adisyon kapanmışsa eski hesabın kilidini devralmadan yeniden ister (diğer kasa %s)', async occupied => {
+    const s = server();
+    const first = renderPos(s.routes);
+    await addTea();
+    first.unmount();
+    const other = { ...s.ticket!, id: 'other', number: 98 };
+    s.routes['GET /pos/tickets'] = [other];
+    s.routes['GET /pos/tickets/other'] = { ...other, status: 'PAID' };
+    let released = false;
+    s.routes['POST /pos/tickets/t1/lock'] = () => released && occupied
+      ? reply(409, { statusCode: 409, code: 'TICKET_LOCKED', message: 'Adisyon başka kasada.', lock: { name: 'Ali Demir', terminalName: 'El 2' }, ticket: s.ticket })
+      : { ticket: s.ticket };
+    s.routes['POST /pos/tickets/t1/unlock'] = () => {
+      released = true;
+      return { ticket: s.ticket, released: true };
+    };
+    const api = renderPos(s.routes);
+    await addTea();
+    await waitFor(() => expect(api.find('POST', '/pos/tickets/t1/lock')).toHaveLength(1));
+    await userEvent.click(await screen.findByRole('button', { name: 'Bekleyenler (1)' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Adisyon #98 devam et' }));
+    expect(await screen.findByText('Adisyon #98 artık açık değil.')).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Adisyon #12' })).toBeVisible();
+    expect(api.find('POST', '/pos/tickets/t1/unlock')).toHaveLength(1);
+    await waitFor(() => expect(api.find('POST', '/pos/tickets/t1/lock')).toHaveLength(2));
+    expect(api.find('POST', '/pos/tickets/t1/lock')[1].body.takeover).toBeFalsy();
+    if (occupied) {
+      expect(await screen.findByText(/Ali Demir .*Salt okunur/)).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeDisabled();
+    } else {
+      expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeEnabled();
+    }
   });
 
   it('sayfa yenilenince açık adisyon "Bekleyenler"de (sunucuda açık kalır)', async () => {
