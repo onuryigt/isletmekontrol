@@ -38,12 +38,21 @@ export interface TreatTotals {
   unpaidValue: number;
 }
 
-/** Verilen fişlerin ikram ve ödenmez tutarı; ikisi de olmayan fiş haritada yoktur. */
+/**
+ * Verilen fişlerin ikram ve ödenmez tutarı; ikisi de olmayan fiş haritada yoktur.
+ *
+ * Fişler önce tek başına bulunur (`MATERIALIZED`), tutarlar sonra hesaplanır. Tek sorguda
+ * tutar süzgeci fiş okumasına iner; alt sorguların maliyeti birleştirme yollarının farkını
+ * önemsizleştirir ve planlayıcı listeyi her fiş için baştan tarayan iç içe döngüyü seçebilir.
+ */
 export async function treatTotalsOf(tx: Tx, saleIds: string[]): Promise<Map<string, TreatTotals>> {
   if (!saleIds.length) return new Map();
   const rows = await tx.$queryRaw<{ id: string; treat: number; unpaid: number }[]>(sql`
-    SELECT * FROM (SELECT s.id::text AS id, ${SALE_TREAT} AS treat, ${SALE_UNPAID} AS unpaid
-      FROM ${idList(saleIds)} JOIN sales s ON s.id = w.id WHERE s.status = 'COMPLETED' AND s.type = 'SALE') x
+    WITH picked AS MATERIALIZED (
+      SELECT s.id, s.account_id, s.branch_id, s.external_id, s.treat_total
+      FROM ${idList(saleIds)} JOIN sales s ON s.id = w.id WHERE s.status = 'COMPLETED' AND s.type = 'SALE'
+    ), totals AS MATERIALIZED (SELECT s.id::text AS id, ${SALE_TREAT} AS treat, ${SALE_UNPAID} AS unpaid FROM picked s)
+    SELECT * FROM totals x
     WHERE x.treat > 0 OR x.unpaid > 0`);
   return new Map(rows.map((r) => [r.id, { treatValue: Number(r.treat), unpaidValue: Number(r.unpaid) }]));
 }
