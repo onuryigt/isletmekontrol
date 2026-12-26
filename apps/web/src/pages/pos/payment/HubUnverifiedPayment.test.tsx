@@ -6,6 +6,7 @@ import { fireEvent, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { cihazBasinaMenu, menuKutulariniBosalt, menuyuSil } from '../cihazMenusu';
+import { HubLink } from '../offline/hub/link';
 import { createPosDb } from '../offline/idb';
 import { ITEM_CAY, ITEM_TOST, type Json, pkg } from '../offlineTestKit';
 import {
@@ -315,10 +316,19 @@ describe('internet varken açılmış hesap', () => {
   it.each([['indirimli', INDIRIM], ['servis ücretli', SERVIS]])('%s hesapta ikinci kasa net tutarı alır', async (_ad, ek) => {
     s = await sahne({ ikinci: true });
     const id = await buluttaAc(ek);
-    await kes(s);
-    await bekle(1_000);
+    // Ana kasanın kesintiyi yayımlaması, ikinci kasanın o yayını okuduğu anlamına gelmez.
+    const durum = vi.spyOn(HubLink.prototype, 'snapshot');
+    try {
+      await kes(s);
+      await waitFor(() => {
+        const ikinci = durum.mock.contexts.find((kasa): kasa is HubLink => kasa instanceof HubLink && kasa.role === 'client');
+        expect(ikinci?.route).toBe('hub');
+      }, UZUN);
+    } finally {
+      durum.mockRestore();
+    }
     await dene(s.ikinci!, id);
-    expect(await kendi(s.ikinci!, id)).toEqual([ek.total]);
+    expect(await kendi(s.ikinci!, id), uyarilar(s.ikinci!).join(' ')).toEqual([ek.total]);
   });
 
   // Hesabı tanımayan ana kasa kendi kuyruğundaki ₺35,00 ödemeyi hesaba katmalı.
