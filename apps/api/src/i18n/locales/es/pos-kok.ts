@@ -105,6 +105,7 @@ const sozluk: Record<string, string> = {
   "{birim} kasada kabul edilmiyor. Kurlar yönetim panelinden eklenir.": "{birim} no se acepta en caja. Los tipos de cambio se añaden en el panel de gestión.",
   "{birim} kuru değişti. Yeni tutarı müşteriye söyleyip yeniden deneyin.": "El tipo de cambio de {birim} ha cambiado. Informe al cliente del nuevo importe e inténtelo de nuevo.",
   "İşletmenin kendi para birimi döviz olarak eklenmez.": "La moneda del negocio no se puede añadir como divisa.",
+  "Kadın, erkek ve çocuk sayısının toplamı kişi sayısına eşit olmalı.": "La suma de mujeres, hombres y niños debe ser igual al número de comensales.",
   "Yalnız silinmiş ödeme geri alınır.": "Solo se puede restaurar un pago eliminado.",
   "Bu ödemenin parası geri verildi ya da hesabı geri alındı. Ödemeyi yeniden alın.": "Este pago se devolvió o se anuló su registro. Cobre de nuevo.",
   "Silinen ödeme ({amount}) kalan tutardan ({remaining}) fazla. Kalan tutarı yeniden alın.": "El pago eliminado ({amount}) supera el importe pendiente ({remaining}). Cobre de nuevo lo pendiente.",

@@ -583,10 +583,19 @@ export class UpdateNotePresetDto {
 
 // ---- Adisyon ----
 
+/** Kadın, erkek ve çocuk sayısı; toplamı kişi sayısıdır. */
+export class GuestMixDto {
+  @IsInt() @Min(0) @Max(333) women!: number;
+  @IsInt() @Min(0) @Max(333) men!: number;
+  @IsOptional() @IsInt() @Min(0) @Max(333) children?: number;
+}
+
 export class OpenTicketDto {
   // ---- POS-3: masa ----
   @IsOptional() @IsUUID() tableId?: string;
   @IsOptional() @IsInt() @Min(1) @Max(999) guestCount?: number;
+  /** Verilirse kişi sayısı bu toplamdır. */
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => GuestMixDto) guests?: GuestMixDto;
   @IsOptional() @Transform(trim) @IsString() @Length(0, 60) customerName?: string;
   @IsUUID() clientOpId!: string;
   // ---- POS-10a: çevrimdışı açılış (docs/pos-cevrimdisi.md §7) ----
@@ -725,6 +734,8 @@ export class TicketCommandDto {
   // ---- POS-3 ----
   /** SET_INFO: kişi sayısı (null: sil). */
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(999) guestCount?: number | null;
+  /** SET_INFO: kadın, erkek ve çocuk ayrımı. Yalnız `guestCount` gelirse eski ayrım silinir. */
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => GuestMixDto) guests?: GuestMixDto;
   /** SET_INFO: müşteri adı (masada, çoklu adisyonda ayırt edici). */
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 60) customerName?: string | null;
   /** SET_WAITER: masanın garsonu. */

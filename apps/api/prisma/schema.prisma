@@ -8619,6 +8619,8 @@ model PosTicket {
   tableId              String?         @map("table_id") @db.Uuid
   /// Kişi sayısı (kuver).
   guestCount           Int?            @map("guest_count")
+  /// Kadın, erkek ve çocuk sayısı: {women, men, children}; toplamı `guestCount`. Ayrım girilmediyse boş.
+  guestMix             Json?           @map("guest_mix")
   /// Masada müşteri adı (açılışta sorulabilir) ya da çoklu adisyonda ayırt edici ad.
   customerName         String?         @map("customer_name")
   /// Masadan sorumlu personel ("Benim masalarım").

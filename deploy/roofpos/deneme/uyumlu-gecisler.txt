@@ -19,3 +19,5 @@
 20270301277000_ek_adisyon_indirimi b4cd44d4b164eea86a690e364c1ed528180afcc8f6976e4b83ca3a34731827ad
 # Yeni kur tablosu ve ödemeye boş geçilebilen döviz sütunları; eski sürüm ikisini de kullanmaz.
 20270301278000_dovizle_odeme 45e9771bb06f3b33e24f47cbedb8da5ff9008ed4954dd400025434b961bd3160
+# Adisyona boş geçilebilen kişi dağılımı; eski sürüm okumaz ve yazmaz.
+20270301278100_kisi_dagilimi 980fa7deacf9b3f499f0a4b48407a515d74a8317310775b4e5e1f25ffb1a792a

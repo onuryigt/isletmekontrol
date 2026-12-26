@@ -69,6 +69,9 @@ export class AreaOrderDto {
   @IsArray() @ArrayMaxSize(100) @IsUUID('all', { each: true }) ids!: string[];
 }
 
+/** Bir bölümdeki en çok masa: toplu ekleme bunu aşan masa açmaz, yerleşim hep kaydedilebilir. */
+export const AREA_TABLES_MAX = 400;
+
 export class LayoutTableDto {
   /** Var olan masa (boş: yeni). Başka bölümdeki masa verilirse bu bölüme taşınır. */
   @IsOptional() @IsUUID() id?: string;
@@ -98,12 +101,12 @@ export class LayoutFixtureDto {
 export class SaveLayoutDto {
   /** Bilinen yerleşim sürümü; tutmazsa 409 POS_LAYOUT_VERSION. */
   @IsInt() @Min(1) layoutVersion!: number;
-  @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => LayoutTableDto) tables!: LayoutTableDto[];
+  @IsArray() @ArrayMaxSize(AREA_TABLES_MAX) @ValidateNested({ each: true }) @Type(() => LayoutTableDto) tables!: LayoutTableDto[];
   @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => LayoutFixtureDto) fixtures!: LayoutFixtureDto[];
 }
 
 export class BulkTablesDto {
-  @IsInt() @Min(1) @Max(100) count!: number;
+  @IsInt() @Min(1) @Max(200) count!: number;
   /** Ad öneki ("Masa", "B"); sıra numarası şubede kaldığı yerden devam eder. */
   @IsOptional() @Transform(trim) @IsString() @Length(1, 12) prefix?: string;
   @IsOptional() @IsInt() @Min(0) @Max(40) seats?: number;

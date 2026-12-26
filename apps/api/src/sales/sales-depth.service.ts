@@ -2118,11 +2118,20 @@ export class SalesDepthService {
       FROM (SELECT i.name, s.id, s.guest_count AS guests, SUM(${ITEM_REVENUE}) AS amount, SUM(i.quantity) AS units
         ${FROM} JOIN sale_items i ON i.account_id=s.account_id AND i.sale_id=s.id
         WHERE ${W} AND ${HAS} GROUP BY i.name, s.id) x GROUP BY name ORDER BY name`);
+    // Kadın, erkek ve çocuk ayrımı yalnız girilmiş adisyonlardan sayılır; hiç girilmediyse bölüm çıkmaz.
+    const [mix] = await ctx.tx.$queryRaw<Row[]>(sql`
+      SELECT COUNT(*)::int AS receipts, COALESCE(SUM((t.guest_mix->>'women')::int),0)::int AS women, COALESCE(SUM((t.guest_mix->>'men')::int),0)::int AS men,
+        COALESCE(SUM((t.guest_mix->>'children')::int),0)::int AS children
+      ${FROM} JOIN pos_tickets t ON t.account_id=s.account_id AND t.branch_id=s.branch_id AND t.sale_id=s.id
+      WHERE ${W} AND t.guest_mix IS NOT NULL`);
+    const known = num(mix?.women) + num(mix?.men) + num(mix?.children);
+    const kinds = known ? [['Kadın', num(mix.women)], ['Erkek', num(mix.men)], ['Çocuk', num(mix.children)]].map(([kind, n]) => ({ kind, guests: n, share: pct(n as number, known) })) : [];
     const unit = moneyUnit(ctx.money.currency);
     return {
       range,
       bucket,
-      sections: [{ title: 'Ürüne göre kuver', columns: [c('name','Ürün'), c('covers','Kuver ortalaması','number'), c('price','Fiyat ortalaması','money')], rows: products }],
+      sections: [...(known ? [{ title: 'Kadın, erkek ve çocuk', columns: [c('kind', 'Kişi türü'), c('guests', 'Kişi', 'number'), c('share', 'Pay', 'percent')], rows: kinds }] : []),
+        { title: 'Ürüne göre kuver', columns: [c('name','Ürün'), c('covers','Kuver ortalaması','number'), c('price','Fiyat ortalaması','money')], rows: products }],
       columns: [c('period', { day: 'İş günü', week: 'Hafta', month: 'Ay', year: 'Yıl' }[bucket]!), c('guests', 'Kişi', 'number'), c('receipts', 'Kişi sayısı bilinen fiş', 'number'), c('gross', 'Bu fişlerin cirosu', 'money'), c('perGuest', 'Kişi başı ciro', 'money'),
         ...(bucket === 'day' ? [c('prevPerGuest', 'Geçen hafta aynı gün kişi başı', 'money'), c('change', 'Kişi başı değişim', 'percent')] : []),
         c('perReceipt', 'Fiş başı kişi', 'number'), c('unknown', 'Kişi sayısı girilmemiş fiş', 'number'), c('allGross', 'Toplam satış', 'money')],
@@ -2138,6 +2147,7 @@ export class SalesDepthService {
       ],
       chart: { labels: asc.map((r) => r.period), series: [{ name: 'Kişi', values: asc.map((r) => r.guests) }], kind: 'number' },
       notes: ['Kişi başı ciro yalnızca kişi sayısı girilmiş fişlerden hesaplanır; böylece eksik girişler ortalamayı bozmaz.',
+        ...(known ? ['Kadın, erkek ve çocuk dağılımı yalnız ayrımı girilmiş adisyonlardan sayılır.'] : []),
         ...(bucket === 'day' ? ['Geçen hafta aynı gün: her iş günü, 7 gün önceki iş günüyle (aynı haftanın günü) kıyaslanır; o gün kişi sayısı girilmemişse kıyas boştur.'] : [])],
     };
   }

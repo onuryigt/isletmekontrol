@@ -69,6 +69,8 @@ export interface PosSettingsValues {
   /** Masa açılışında kişi sayısı sor / zorunlu. */
   askGuestCount: boolean;
   guestCountRequired: boolean;
+  /** Kişi sayısı kadın ve erkek olarak ayrı sorulur; `CHILD` çocuk alanını da açar. */
+  guestMix: 'OFF' | 'ADULTS' | 'CHILD';
   /** Masa açılışında müşteri adı sor. */
   askCustomerName: boolean;
   /** Bir masada birden çok açık adisyon. */
@@ -174,6 +176,7 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   autoLockSec: 300,
   askGuestCount: true,
   guestCountRequired: false,
+  guestMix: 'OFF',
   askCustomerName: false,
   multiTicket: false,
   closeTableOnPay: true,
@@ -258,6 +261,7 @@ export function normalizeColorRules(raw: unknown): ColorRule[] {
 const ENUMS: Partial<Record<SettingKey, readonly string[]>> = {
   startPage: ['TABLES', 'QUICK'],
   afterOrder: ['PIN', 'TABLES', 'STAY'],
+  guestMix: ['OFF', 'ADULTS', 'CHILD'],
   layout: ['AUTO', 'DESKTOP', 'TABLET', 'PHONE'],
   defaultPaymentAmount: ['REMAINING', 'EMPTY'],
   mobileTipKind: ['PERCENT', 'AMOUNT'],

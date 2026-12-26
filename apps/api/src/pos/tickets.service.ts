@@ -43,6 +43,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { eventPayloadFor, seesCost } from '../stock/cost-access';
 import { NotificationsService } from '../notifications/notifications.service';
 import { customerRefOf, normalizeMemberCode, normalizeMobile } from '../sales/customer-ref';
+import { guestMixOf, readGuests } from './guest-mix';
 import { checkChangedQuantity, checkNights } from './catalog-settings';
 import { counterFields, counterState } from './stock-counter';
 import { QTY_SCALE, toMilli, changeFor, matchingWeight, MAX_ENTRY, isValidQuantity, lineTotal, totalsOf } from './money';
@@ -197,6 +198,7 @@ export function ticketView(t: TicketRow) {
     tableName: t.table?.name ?? null,
     areaName: t.table?.area.name ?? null,
     guestCount: t.guestCount,
+    guests: guestMixOf(t.guestMix),
     customerName: t.customerName,
     waiterMembershipId: t.waiterMembershipId,
     waiterName: t.waiterName,
@@ -633,7 +635,7 @@ export class PosTicketsService {
           if (open.length && !cfg.settings.multiTicket) {
             throw new ConflictException({ statusCode: 409, code: 'TABLE_OCCUPIED', message: tmsg('{name} masasında açık adisyon var (#{number}).', { name: row.name, number: open[0].number }), tickets: open });
           }
-          if (cfg.settings.guestCountRequired && !dto.guestCount) throw bad('POS_GUEST_COUNT_REQUIRED', tmsg('Kişi sayısını girin.'));
+          if (cfg.settings.guestCountRequired && !dto.guestCount && !dto.guests) throw bad('POS_GUEST_COUNT_REQUIRED', tmsg('Kişi sayısını girin.'));
           table = row;
         } else if (!cfg.settings.quickSales) {
           throw bad('POS_QUICK_SALES_OFF', tmsg('Bu terminalde hızlı satış kapalı; masa seçin.'));
@@ -643,6 +645,7 @@ export class PosTicketsService {
         const max = await tx.posTicket.aggregate({ where: { branchId: ctx.branchId }, _max: { number: true } });
         const clientAt = clientTime(dto.clientAt);
         await guardPosOpening(tx,ctx);
+        const guests = dto.guests ? readGuests(dto.guests, dto.guestCount) : null;
         const t = await tx.posTicket.create({
           data: {
             // POS-10a: kuyruktan gelen adisyon istemcinin kimliğiyle açılır (komutlar o kimliği hedefler).
@@ -666,7 +669,8 @@ export class PosTicketsService {
             openedByName: ctx.staffName,
             // POS-3: masa, kişi, müşteri adı; garson açan kişidir; açan düzenleme kirasını alır.
             tableId: table?.id ?? null,
-            guestCount: dto.guestCount ?? null,
+            guestCount: guests?.count ?? dto.guestCount ?? null,
+            ...(guests ? { guestMix: { ...guests.mix } } : {}),
             customerName: dto.customerName?.trim() || null,
             waiterMembershipId: ctx.membershipId,
             waiterName: ctx.staffName,
@@ -686,7 +690,8 @@ export class PosTicketsService {
             payload: {
               orderType: t.orderType,
               ...(table ? { tableId: table.id, tableName: table.name } : {}),
-              ...(dto.guestCount ? { guestCount: dto.guestCount } : {}),
+              ...(t.guestCount ? { guestCount: t.guestCount } : {}),
+              ...(guests ? { guests: { ...guests.mix } } : {}),
               ...(t.customerName ? { customerName: t.customerName } : {}),
               ...(dto.tempNumber ? { tempNumber: dto.tempNumber } : {}),
             },
@@ -1819,13 +1824,17 @@ export class PosTicketsService {
       // ---- POS-3 ----
       case 'SET_INFO': {
         const from = { guestCount: t.guestCount, customerName: t.customerName };
-        if (dto.guestCount !== undefined) {
+        if (dto.guests) {
+          const guests = readGuests(dto.guests, dto.guestCount);
+          Object.assign(ticketData, { guestCount: guests.count, guestMix: { ...guests.mix } });
+        } else if (dto.guestCount !== undefined) {
           if (dto.guestCount === null && t.tableId && cfg.settings.guestCountRequired) throw bad('POS_GUEST_COUNT_REQUIRED', tmsg('Kişi sayısı zorunlu.'));
           ticketData.guestCount = dto.guestCount;
+          if (dto.guestCount !== t.guestCount) ticketData.guestMix = Prisma.DbNull;
         }
         if (dto.customerName !== undefined) ticketData.customerName = dto.customerName?.trim() || null;
-        if (dto.guestCount === undefined && dto.customerName === undefined) throw bad('POS_COMMAND_INVALID', tmsg('Kişi sayısı ya da müşteri adı girin.'));
-        payload = { from, to: { guestCount: ticketData.guestCount ?? from.guestCount, customerName: ticketData.customerName === undefined ? from.customerName : ticketData.customerName } };
+        if (dto.guestCount === undefined && !dto.guests && dto.customerName === undefined) throw bad('POS_COMMAND_INVALID', tmsg('Kişi sayısı ya da müşteri adı girin.'));
+        payload = { from, to: { guestCount: ticketData.guestCount ?? from.guestCount, customerName: ticketData.customerName === undefined ? from.customerName : ticketData.customerName, ...(dto.guests ? { guests: { ...dto.guests } } : {}) } };
         break;
       }
       case 'SET_WAITER_HANDOVER':
