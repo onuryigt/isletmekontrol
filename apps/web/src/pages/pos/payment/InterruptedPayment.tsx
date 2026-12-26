@@ -1,6 +1,8 @@
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Snackbar, Typography } from '@mui/material';
 import { useEffect, useState } from 'react';
 
+import { errorCode } from '../../../lib/posTicketOps';
+import { ApprovalDialog } from '../ApprovalDialog';
 import { fmtMoney } from '../../../lib/format';
 import type { PrintReview } from '../offline/printReview';
 import type { OfflineRuntime } from '../offline/runtime';
@@ -12,6 +14,7 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
   const [approver, setApprover] = useState<string>();
   const [missing, setMissing] = useState<string>();
   const [open, setOpen] = useState(false);
+  const [pinFor, setPinFor] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [difference, setDifference] = useState<string>();
   const [error, setError] = useState(false);
@@ -80,22 +83,25 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
     ? <Snackbar open><Alert severity="warning">{t('Ödeme kayıtları okunamadı. Tahsilat yapmayın.', 'Cannot read payment records. Do not collect payment.')}</Alert></Snackbar>
     : null;
   const own = entry.membershipId === member;
-  const allowed = own || member === approver;
+  const local = own || member === approver;
+  const allowed = local || (!rt.offline && missing === entry.opId) || busy;
+  const scope = JSON.stringify([entry.opId, member, terminalId]);
   const recorded = !!rt.outbox.byOp(entry.opId);
   const label = `${entry.ticket} · ${fmtMoney(entry.amount)}`;
   const defer = rt.offline && rt.db.persistent && !entry.abandonBy;
-  const resolve = async () => {
+  const resolve = async (approval?: { membershipId: string; pin: string }) => {
     const current = () => rt.staff?.membershipId === member && rt.terminalId === terminalId;
     if (busy || !allowed || !current() || rt.outbox.byOp(entry.opId)) return;
     setBusy(true);
     try {
-      if (!own && (await rt.snapshots.loadOps(terminalId, member))?.ops.can.approve !== true) throw new Error();
+      if (rt.offline && !own && (await rt.snapshots.loadOps(terminalId, member))?.ops.can.approve !== true) throw new Error();
       if (!current() || rt.outbox.byOp(entry.opId)) return;
-      if (defer && rt.offline) {
+      if (approval && (rt.offline || pinFor !== scope)) throw new Error();
+      if (!approval && local && defer && rt.offline) {
         await rt.printReviews.deferAbandon(entry, member);
         await rt.log.add('report', `${label} · Alınmadı kararı sunucuyu bekliyor · ${entry.opId} · ${entry.membershipId} → ${member}`);
       } else {
-        const result = await rt.inspectPaymentReview(entry, member, true);
+        const result = await rt.inspectPaymentReview(entry, member, true, approval);
         if (!current()) return;
         if (result !== 'recorded' && result !== 'abandoned' && result !== 'failed') throw new Error();
         await rt.log.add('report', `${label} · ${result} · ${entry.opId} · ${entry.membershipId} → ${member}`);
@@ -106,7 +112,13 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
       setEntry(next);
       setOpen(false);
       setError(false);
-    } catch { setError(true); }
+      setPinFor(undefined);
+    } catch (err) {
+      if (!current()) return;
+      if (approval) throw err;
+      if (!rt.offline && errorCode(err) === 'POS_ABANDON_APPROVAL_REQUIRED') setPinFor(scope);
+      else setError(true);
+    }
     finally { setBusy(false); }
   };
   return <>
@@ -139,5 +151,14 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
             : t('Para alınmadı, işlemi kapat', 'Not collected, close attempt')}</Button>}
       </DialogActions>
     </Dialog>
+    {pinFor === scope && open && !rt.offline && <ApprovalDialog
+      key={scope}
+      request={{ action: 'PAYMENT_ABANDONED', amount: entry.amount, reasons: ['PERMISSION'], approvers: null,
+        actionLabel: t('Para alınmadı, işlemi kapat', 'Not collected, close attempt'), details: [] }}
+      summary={label}
+      loadApprovers={() => rt.paymentReviewApprovers(member, terminalId)}
+      onClose={() => setPinFor(undefined)}
+      onSubmit={resolve}
+    />}
   </>;
 }
