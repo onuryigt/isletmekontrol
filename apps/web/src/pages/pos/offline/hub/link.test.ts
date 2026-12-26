@@ -1537,6 +1537,25 @@ describe('§24: ikinci kasadan kesintide nakit (ana kasaya önce sorulur)', () =
     expect(sends).toBeGreaterThan(0);
   });
 
+  it('eşitlenmiş ilk pay kuyrukta kalsa da fişte yöntemi kaybolmaz', async () => {
+    const k = await kitchenPair({ waitForever: false });
+    saveKit(billKit(), k.hub.store);
+    const id = 'paid-first';
+    const prior = payEntry(id, 10000, 30000);
+    const base = { ...cloudTicket(id), paidTotal: 10000, remaining: 20000,
+      appliedOps: [prior.opId.toLowerCase()],
+      payments: [{ name: 'İlk ödeme', status: 'SUCCESS', amount: 10000 }] as Ticket['payments'] };
+    k.hub.engine.noteTicket(base);
+    k.client.engine.noteTicket(base);
+    await k.hub.outbox.add(prior);
+    await k.client.link.slow();
+    expect((await take(k, payEntry(id, 20000, 20000), [])).kind).toBe('accepted');
+    await k.hub.link.fast();
+    const bills = k.till.jobs.flat().filter(j => j.kind === 'RECEIPT');
+    expect(bills).toHaveLength(1);
+    expect(JSON.stringify(bills[0].document?.lines)).toContain('İlk ödeme');
+  });
+
   it('yazıcısı olmayan ikinci kasanın fişini ana kasa basar (çekmeceyi açmaz); işaret iki kayda da yazılır, buluta bir kez', async () => {
     const k = await kitchenPair({ waitForever: false });
     saveKit(billKit(), k.hub.store);

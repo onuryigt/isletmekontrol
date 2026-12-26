@@ -13,6 +13,7 @@
  */
 import { changesPrintedLine, hubPrintedAdds, KITCHEN_SENT_TEXT, sentAtHub } from './offline/kitchenGuard';
 import { componentPicks, itemGroups, optionPicks, optionSelectionFromChildren, setSelectionFromChildren } from '../../lib/posOptions';
+import { useLanguage } from './terminalLanguage';
 import { printedAtTill, printLocally } from './offline/localPrint';
 import { fromHubTicket } from './offline/hub/adapt';
 import { checkedView, hubRemaining, type BalanceCheck } from './offline/hub/paymentBalance';
@@ -34,6 +35,11 @@ import { fillWords } from './terminalWords';
 import { applyOptimistic, type PendingOp, type TicketView } from './ticketModel';
 
 type PayCommand = Extract<TicketCommand, { type: 'PAY' }>;
+type LocalSendResult = { warning: string | null; queuedForHub?: boolean };
+
+function missingKitchen(stations: string[], tr: (tr: string, en: string) => string) {
+  return stations.join(', ') + ' · ' + tr('Mutfak fişi bu kasada basılamadı. Siparişi mutfakta kontrol edin.', 'Kitchen ticket not printed at this till. Check the order with the kitchen.');
+}
 
 /** Eski ana kasa adı yalnızca standart uyarıda gönderir. Mesajın kendisi ödeme kararını etkilemez. */
 function paymentTerminalName(response: { paymentTerminal?: string; message?: string }) {
@@ -70,7 +76,7 @@ export interface UseTicket {
    * Kesikte mutfağa gönder: fiş kasadan basılır, gönderim kuyruğa yazılır ve
    * bağlantı gelince sunucu aynı fişi yeniden bastırmaz. Basılamayan yazıcı varsa `warning` döner.
    */
-  sendLocal(): Promise<{ warning: string | null }>;
+  sendLocal(): Promise<LocalSendResult>;
   /** Başka bir adisyona geç (null: yeni boş satış). */
   switchTo(ticket: Ticket | null): void;
   /** POS-3: dışarıdan gelen güncel hal (canlı akış, kira); yalnız daha yeni sürüm alınır. */
@@ -94,6 +100,7 @@ export function useTicket(
   initial: Ticket | null = null,
 ): UseTicket {
   const off = useOffline();
+  const { t: tr } = useLanguage();
   const rt = off.rt;
   const pricing = useSyncExternalStore(rt.onPricing, () => rt.pricing);
   const [ticketId, setTicketIdState] = useState<string | null>(initial?.id ?? null);
@@ -488,6 +495,7 @@ export function useTicket(
         // Kesikte fiş ve mutfak fişi kasadan basılır; sonuç ödemeyle birlikte kuyruğa yazılır.
         if (rt.offline && !cmd.localPrinted) {
           const local = await printLocally(opId, sentAtHub(before, rt.hub.mirror.get(tid)), staff.name, { methodId: cmd.paymentMethodId, amount: cmd.amount ?? left, tendered: cmd.tendered, closes }, {
+            earlier: rt.outbox.forTicket(tid),
             beforePayment: async () => {
               await rt.printReviews.begin({
                 opId, ticketId: tid, terminalId: draft.terminalId, ticket: rt.ticketName(tid),
@@ -499,6 +507,8 @@ export function useTicket(
           });
           if (local?.marks.length) cmd = { ...cmd, localPrinted: local.marks };
           const alerts: string[] = [];
+          if (local.missingStations) alerts.push(missingKitchen(local.missingStations, tr));
+          if (local.receiptDeferred) alerts.push('Önceki ödeme tutarı doğrulanamadı. Bu cihaz kapanış fişi basmadı. Adisyonu ana kasadan kontrol edin.');
           if (local.pendingPayment) {
             draft.pendingPaymentPrint = local.pendingPayment;
             const held = local.pendingPayment.flatMap(p => p.marks);
@@ -585,10 +595,10 @@ export function useTicket(
       }
       return { ticket: printWarning ? { ...ticket, localPrintWarning: printWarning } : ticket, queued: res.status !== 'ok' };
     },
-    [rt, optimisticNow, baseOf, opsOf],
+    [rt, optimisticNow, baseOf, opsOf, tr],
   );
 
-  const printAndQueue = useCallback(async (): Promise<{ warning: string | null }> => {
+  const printAndQueue = useCallback(async (): Promise<LocalSendResult> => {
     const staff = rt.staff;
     const tid0 = idRef.current;
     if (!staff || !tid0) throw new ApiError(409, 'Adisyonu yeniden açın.', 'POS_TICKET_EMPTY');
@@ -602,6 +612,7 @@ export function useTicket(
     return rt.hub.withLocalPrint(opId, async () => {
       const view = sentAtHub(optimisticNow(), rt.hub.mirror.get(entry.ticketId));
       const local = await printLocally(opId, view, staff.name, null, {
+        earlier: rt.outbox.forTicket(view.id),
         beforeKitchen: async (marks, lines) => {
           // Sırayı ayır. Yazıcı sonucu alınmadan bu kayıt tamamlanmış
           // bir gönderim olarak görünmez ve başka kasaya iletilemez.
@@ -617,9 +628,10 @@ export function useTicket(
           // Yerel yazıcı işi almadı. Aynı kayıtla ana kasanın basmasını iste.
           if (stored) await rt.outbox.update(stored.seq, { cmd: entry.cmd, hubPrint: undefined });
           else await rt.submit(entry);
-          return { warning: null };
+          return { warning: null, queuedForHub: true };
         }
         if (stored) await rt.outbox.remove(stored.seq);
+        if (!local.jobs && local.missingStations) throw new ApiError(0, missingKitchen(local.missingStations, tr), 'POS_LOCAL_PRINT_FAILED');
         if (!local.jobs) throw new ApiError(400, 'Mutfağa gönderilecek yeni ürün yok ya da bu ürünler için yazıcı tanımlı değil.', 'POS_NOTHING_TO_SEND');
         throw new ApiError(0, `Mutfak fişi basılamadı (${local.error ?? 'kasa yanıt vermedi'}). Yazıcıyı kontrol edip yeniden deneyin.`, 'POS_LOCAL_PRINT_FAILED');
       }
@@ -630,10 +642,13 @@ export function useTicket(
         cmd: { type: 'SEND', holdCourses: false, localPrinted: local.marks },
         hubPrint: { ...stored.hubPrint, state: local.unsure ? 'unsure' : 'done', marks: local.marks },
       });
-      if (local.unsure) return { warning: 'Yazıcıdan yanıt gelmedi. Fişi tekrar göndermeden önce mutfağı kontrol edin.' };
-      return { warning: local.error ? `Bir yazıcı basamadı (${local.error}). O fiş bağlantı gelince basılacak.` : null };
+      const alerts: string[] = [];
+      if (local.missingStations) alerts.push(missingKitchen(local.missingStations, tr));
+      if (local.unsure) alerts.push('Yazıcıdan yanıt gelmedi. Fişi tekrar göndermeden önce mutfağı kontrol edin.');
+      if (local.error) alerts.push(`Bir yazıcı basamadı (${local.error}). O fiş bağlantı gelince basılacak.`);
+      return { warning: alerts.join(' ') || null };
     });
-  }, [rt, optimisticNow]);
+  }, [rt, optimisticNow, tr]);
 
   const runPay = useCallback(
     async (cmd: PayCommand, o: { queue: boolean; card?: boolean; cashFallback?: boolean; label?: string; force?: boolean }): Promise<{ ticket: Ticket; queued: boolean; paymentId?: string | null }> => {
