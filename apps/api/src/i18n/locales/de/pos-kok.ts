@@ -518,6 +518,7 @@ const sozluk: Record<string, string> = {
   "Kazanım ve ödül için ürün seçin.": "Wählen Sie Artikel zum Sammeln und für die Prämie.",
   "Kendi düzeltme talebinizi onaylayamazsınız; başka bir yönetici onaylamalı.": "Sie können Ihre eigene Korrekturanfrage nicht freigeben; ein anderer Manager muss sie freigeben.",
   "Bu ödeme \"alınmadı\" diye kapatılmış. Para alındıysa ödemeyi yeniden girin.": "Diese Zahlung wurde als „nicht erhalten“ geschlossen. Wenn das Geld kassiert wurde, geben Sie die Zahlung erneut ein.",
+  "Bu nakit kasa farkına yazılmış; ödemeyi yeniden girmeyin. Kasa farkını kontrol edin.": "Dieses Bargeld wurde als Kassendifferenz erfasst; geben Sie die Zahlung nicht erneut ein. Prüfen Sie die Kassendifferenz.",
   "Ödemeyi başlatan kişi bu hesapta bulunamadı.": "Die Person, die die Zahlung begonnen hat, wurde in diesem Konto nicht gefunden.",
   "Bu ödemeyi başka biri başlatmış. Kapatmak için bir yetkili PIN girmeli.": "Diese Zahlung wurde von einer anderen Person begonnen. Zum Schließen muss eine berechtigte Person ihre PIN eingeben.",
   "Kendi işleminizi onaylayamazsınız.": "Sie können Ihren eigenen Vorgang nicht freigeben.",

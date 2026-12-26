@@ -39,6 +39,7 @@ describe('POS-10b kasa farkı tekrarları', () => {
       $queryRaw: jest.fn(),
       posCashDiff: { findUnique: jest.fn().mockResolvedValue(seen), create: jest.fn() },
       posTicketPayment: { findUnique: jest.fn().mockResolvedValue(payment) },
+      posTicketEvent: { findUnique: jest.fn().mockResolvedValue(null) },
     };
     const run = jest.fn((_: unknown, fn: (db: typeof tx) => Promise<unknown>) => fn(tx));
     return { service: new PosOfflineService({ run } as never, {} as never), tx };

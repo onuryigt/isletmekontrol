@@ -2316,11 +2316,14 @@ export function shortName(name: string) {
 
 // Aynı anahtarın farklı adisyon veya komutta kullanılması başarılı bir tekrar değildir.
 // Bu denetim hem normal sorguda hem de eşzamanlı benzersizlik ihlalinde yapılır.
-function assertSameOperation(seen: { ticketId: string; type: string }, type: string, ticketId?: string) {
+function assertSameOperation(seen: { ticketId: string; type: string; payload?: Prisma.JsonValue }, type: string, ticketId?: string) {
   if (seen.type === PAYMENT_ABANDONED && type === 'PAY') {
     throw new ConflictException({
       statusCode: 409, code: 'POS_PAYMENT_ABANDONED',
-      message: tmsg('Bu ödeme "alınmadı" diye kapatılmış. Para alındıysa ödemeyi yeniden girin.'),
+      // Kalan nakit farka yazılırken kapanan türetilmiş kimlik (`restOf`): yeniden girilirse para iki kez sayılır.
+      message: (seen.payload as { restOf?: string } | null | undefined)?.restOf
+        ? tmsg('Bu nakit kasa farkına yazılmış; ödemeyi yeniden girmeyin. Kasa farkını kontrol edin.')
+        : tmsg('Bu ödeme "alınmadı" diye kapatılmış. Para alındıysa ödemeyi yeniden girin.'),
     });
   }
   if (seen.type !== type || (ticketId && seen.ticketId !== ticketId.toLowerCase())) {
