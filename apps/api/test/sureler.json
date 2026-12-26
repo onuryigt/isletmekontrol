@@ -69,6 +69,7 @@
  "para-birimi-panel.e2e-spec.ts": 8,
  "para-birimi-raporlar.e2e-spec.ts": 16,
  "para-birimi-urun-listesi.e2e-spec.ts": 17,
+ "personelin-gozunden.e2e-spec.ts": 70,
  "personnel.e2e-spec.ts": 20,
  "platform-pos-health.e2e-spec.ts": 9,
  "pos-accounting-transfer.e2e-spec.ts": 8,

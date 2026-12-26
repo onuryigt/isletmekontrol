@@ -164,6 +164,8 @@ export const LIMITS = {
   /** Telefona bağlama: üretme kişi başına, kullanma ağ başına; parola denemesini ayrıca bağlantının kendisi sınırlar. */
   phoneLinkCreate: [{ name: 'phone-link-create', limit: 60, windowSec: HOUR, by: ['user'] }],
   phoneLinkUse: [{ name: 'phone-link-use', limit: 20, windowSec: 15 * MIN, by: ['ip'] }],
+  /** Personelin gözünden görmeyi başlatma. */
+  memberView: [{ name: 'member-view', limit: 60, windowSec: HOUR, by: ['user'] }],
   /** Parola soran hassas işlemler (hesap kapatma, kişisel hesabı silme). */
   passwordConfirm: [{ name: 'password-confirm', limit: 5, windowSec: 15 * MIN, by: ['ip', 'user'] }],
   /** Kasa bağlantısı: kasa programları sık gönderir, sınır kötüye kullanıma karşı. */

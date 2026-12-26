@@ -152,11 +152,12 @@ export class Access {
   /**
    * Aynı kişi, yalnız verilen izinlerle. PIN'le açılan kasa oturumu kişinin
    * panel yetkisini taşımaz (`PIN_PERMISSIONS`). Birimleri, açık modüller ve
-   * şube kapamaları değişmez; hiçbir izin eklenmez.
+   * şube kapamaları değişmez; hiçbir izin eklenmez. `as`: yetki kişinin
+   * kendisi olarak kullanılmıyor (gözünden görme); kişinin yerine bu kimlik geçer.
    */
-  only(keys: ReadonlySet<string>): Access {
+  only(keys: ReadonlySet<string>, as: { userId: string; membershipId: string } = this): Access {
     const limited = new Access({
-      userId: this.userId, accountId: this.accountId, membershipId: this.membershipId,
+      userId: as.userId, accountId: this.accountId, membershipId: as.membershipId,
       roleId: this.roleId, isOwner: this.isOwner,
       unitBusinessIds: [...this.directBusinessIds], unitBranches: this.unitBranches,
       modules: [...this.modules],

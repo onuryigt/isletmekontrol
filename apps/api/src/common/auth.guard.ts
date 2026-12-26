@@ -21,12 +21,14 @@ import { Access } from '../access/access';
 import type { UsedSession } from '../account/member-session-gate';
 import { sessionEnded } from '../account/session-errors';
 import { AccessService } from '../access/access.service';
+import { memberViewOpens } from '../members/member-view';
+import { MemberViewService } from '../members/member-view.service';
 import { moduleDisabled } from '../modules/errors';
 import { requestMetaStorage } from '../db/request-context';
 import { ALLOW_IN_VIEW_KEY, PLATFORM_KEY, PlatformRule, VIEW_END_KEY } from '../platform/decorators';
 import { currentPortal, portalDenied } from '../platform/portal';
 import { PlatformAuthService } from '../platform/platform-auth.service';
-import { PlatformTokens, ViewClaims } from '../platform/platform-tokens';
+import { MemberViewClaims, PlatformTokens, ViewClaims } from '../platform/platform-tokens';
 import { PlatformViewService } from '../platform/view.service';
 import { ALLOW_READ_ONLY_KEY, OWNER_ONLY_KEY, PERMISSION_KEY, PUBLIC_KEY, SIGN_OUT_KEY, USER_ONLY_KEY, VERIFIED_EMAIL_KEY } from './decorators';
 import { TokenVerifier } from './token-verifier';
@@ -58,6 +60,7 @@ export class AuthGuard implements CanActivate {
     private readonly platformTokens: PlatformTokens,
     private readonly platformAuth: PlatformAuthService,
     private readonly platformViews: PlatformViewService,
+    private readonly memberViews: MemberViewService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -70,7 +73,7 @@ export class AuthGuard implements CanActivate {
       return true;
     }
 
-    // Platform destek ekibinin salt okunur görüntüleme jetonu.
+    // Salt okunur görüntüleme jetonu: destek ekibi ya da personelin gözünden gören yönetici.
     const view = await this.platformTokens.verifyViewHeader(req.headers['authorization']);
     if (view) return this.viewRequest(req, view, context);
 
@@ -154,13 +157,17 @@ export class AuthGuard implements CanActivate {
   }
 
   /**
-   * Salt okunur görüntüleme isteği: yalnızca okuma, dışa aktarma yok, platform
-   * uçları yok. Oturum her istekte veritabanından denetlenir ve istek kayda
-   * geçer; ardından isteğin bütün veritabanı işlemleri READ ONLY açılır.
+   * Salt okunur görüntüleme isteği (destek ekibi ya da personelin gözünden
+   * görme): yalnızca okuma, dışa aktarma yok, platform uçları yok. Oturum her
+   * istekte veritabanından denetlenir; ardından isteğin bütün veritabanı
+   * işlemleri READ ONLY açılır.
    */
-  private async viewRequest(req: any, claims: ViewClaims, context: ExecutionContext): Promise<boolean> {
+  private async viewRequest(req: any, claims: ViewClaims | MemberViewClaims, context: ExecutionContext): Promise<boolean> {
     const targets = [context.getHandler(), context.getClass()];
-    const deny = (message: string) => new ForbiddenException({ statusCode: 403, code: 'PLATFORM_VIEW_READ_ONLY', message });
+    const member = claims.typ === 'member-view';
+    const code = member ? 'MEMBER_VIEW_READ_ONLY' : 'PLATFORM_VIEW_READ_ONLY';
+    const deny = (message: string) => new ForbiddenException({ statusCode: 403, code, message });
+    const closed = () => deny(tmsg('Bu sayfa görüntüleme sırasında açılmaz.'));
     if (this.reflector.getAllAndOverride<PlatformRule | undefined>(PLATFORM_KEY, targets)) {
       throw deny(tmsg('Görüntüleme sırasında yönetici uçları kullanılamaz.'));
     }
@@ -169,7 +176,7 @@ export class AuthGuard implements CanActivate {
     if (typeof path !== 'string' || !path) throw deny(tmsg('Görüntüleme şu an kullanılamıyor.'));
     if (this.reflector.getAllAndOverride<boolean>(VIEW_END_KEY, targets)) {
       // Görüntülemeyi bitirme: yalnızca oturumu kapatır, hesaba yazmaz.
-      req.platformView = await this.platformViews.validate(claims, req.headers['x-account-id'], { method: req.method, path });
+      await this.openView(req, claims, path);
       return true;
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') throw deny(tmsg('Salt okunur görüntüleme: değişiklik yapılamaz.'));
@@ -177,26 +184,46 @@ export class AuthGuard implements CanActivate {
       throw deny(tmsg('Salt okunur görüntüleme: dışa aktarma ve indirme kapalı.'));
     }
     const userOnly = !!this.reflector.getAllAndOverride<boolean>(USER_ONLY_KEY, targets);
-    if (userOnly && !this.reflector.getAllAndOverride<boolean>(ALLOW_IN_VIEW_KEY, targets)) {
-      throw deny(tmsg('Bu sayfa görüntüleme sırasında açılmaz.'));
-    }
+    if (userOnly && !this.reflector.getAllAndOverride<boolean>(ALLOW_IN_VIEW_KEY, targets)) throw closed();
+    const required = this.reflector.getAllAndOverride<string | undefined>(PERMISSION_KEY, targets);
+    if (member && !userOnly && !memberViewOpens(path, !!required)) throw closed();
 
     const meta = requestMetaStorage.getStore();
     // İstek bağlamı yoksa salt okunur işlem garanti edilemez: reddet.
     if (!meta) throw deny(tmsg('Görüntüleme şu an kullanılamıyor.'));
-    req.platformView = await this.platformViews.validate(claims, req.headers['x-account-id'], { method: req.method, path });
+    const opened = await this.openView(req, claims, path);
     req.userId = claims.sub;
     req.emailVerified = true;
     // Bundan sonra bu istekteki bütün veritabanı işlemleri salt okunur.
     meta.readOnly = true;
+    meta.readOnlyCode = code;
     if (userOnly) return true;
 
+    const access = opened ?? (await this.supportAccess(claims));
+    req.access = access;
+    if (this.reflector.getAllAndOverride<boolean>(OWNER_ONLY_KEY, targets) && !access.isOwner) {
+      throw new ForbiddenException('Bu işlemi yalnızca hesap sahibi yapabilir.');
+    }
+    if (required && !access.has(required)) throw denied(access, required);
+    return true;
+  }
+
+  /** Görüntülemeyi denetler ve isteğe yazar. Personelin gözünden görmede kesişen yetkiyi de döner. */
+  private async openView(req: any, claims: ViewClaims | MemberViewClaims, path: string): Promise<Access | null> {
+    const account = req.headers['x-account-id'];
+    if (claims.typ === 'member-view') {
+      const { view, access } = await this.memberViews.validate(claims, account, path);
+      req.memberView = view;
+      return access;
+    }
+    req.platformView = await this.platformViews.validate(claims, account, { method: req.method, path });
+    return null;
+  }
+
+  private async supportAccess(claims: ViewClaims | MemberViewClaims): Promise<Access> {
     const loaded = await this.accessService.load(claims.sub, claims.acc);
     if (!loaded.ok) throw new ForbiddenException('Bu hesaba erişiminiz yok.');
-    req.access = loaded.access;
-    const required = this.reflector.getAllAndOverride<string | undefined>(PERMISSION_KEY, targets);
-    if (required && !loaded.access.has(required)) throw denied(loaded.access, required);
-    return true;
+    return loaded.access;
   }
 }
 

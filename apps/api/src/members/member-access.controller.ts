@@ -1,10 +1,12 @@
-/** Yönettiği kişinin hesaba girişini yönetme: açık oturumlar ve telefona bağlama. */
+/** Yönettiği kişinin hesaba girişini yönetme: açık oturumlar, telefona bağlama, gözünden görme. */
 import { Controller, Delete, Get, Header, HttpCode, Param, ParseUUIDPipe, Post } from '@nestjs/common';
 
 import { Access } from '../access/access';
-import { AllowWhenReadOnly, CurrentAccess, RequirePermission } from '../common/decorators';
+import type { UsedSession } from '../account/member-session-gate';
+import { AllowWhenReadOnly, CurrentAccess, CurrentSession, RequirePermission } from '../common/decorators';
 import { LIMITS, RateLimit } from '../common/rate-limit';
 import { MemberSessionsService } from './member-sessions.service';
+import { MemberViewService } from './member-view.service';
 import { PhoneLinkService } from './phone-link.service';
 
 const Id = (name = 'id') => Param(name, ParseUUIDPipe);
@@ -15,6 +17,7 @@ export class MemberAccessController {
   constructor(
     private readonly sessions: MemberSessionsService,
     private readonly links: PhoneLinkService,
+    private readonly views: MemberViewService,
   ) {}
 
   @Get('sessions')
@@ -34,6 +37,14 @@ export class MemberAccessController {
   @Delete('sessions/:sessionId')
   close(@CurrentAccess() access: Access, @Id() id: string, @Id('sessionId') sessionId: string) {
     return this.sessions.close(access, id, sessionId);
+  }
+
+  /** Kişinin panelini kısa süre, salt okunur açar. Jeton yalnız bu yanıttadır. */
+  @Header('Cache-Control', 'no-store')
+  @RateLimit(...LIMITS.memberView)
+  @Post('view')
+  startView(@CurrentAccess() access: Access, @CurrentSession() session: UsedSession | undefined, @Id() id: string) {
+    return this.views.start(access, session, id);
   }
 
   @Get('phone-link')

@@ -34,6 +34,7 @@ import { EmailVerificationService, markEmailVerified } from './email-verificatio
 import { SessionsService } from '../account/sessions.service';
 import { TwoFactorService } from '../account/two-factor.service';
 import { t } from '../i18n/dictionary';
+import type { MemberViewContext } from '../members/member-view.service';
 import { emailText } from '../members/login-type';
 import { lockAccountPins } from '../pos/pin-assign';
 import { dropGivenPins } from '../pos/pin-authority';
@@ -204,6 +205,16 @@ export class AuthService {
     );
     if (!user) throw new UnauthorizedException();
     return { user: publicUser(user), accounts: await this.listAccounts(userId) };
+  }
+
+  /** Personelin gözünden görmede `GET /me`: yalnız adı ve bu hesap. İletişim bilgisi ve başka hesapları söylenmez. */
+  async viewedMe(view: MemberViewContext) {
+    const accounts = await this.listAccounts(view.userId);
+    return {
+      user: { ...publicUser({ id: view.userId, email: null, fullName: view.fullName, phone: null, emailVerifiedAt: null }), emailVerified: true },
+      accounts: accounts.filter((a) => a.id === view.accountId),
+      memberView: { sessionId: view.sessionId, accountId: view.accountId, membershipId: view.membershipId, fullName: view.fullName, expiresAt: view.expiresAt },
+    };
   }
 
   async myAccess(access: Access) {

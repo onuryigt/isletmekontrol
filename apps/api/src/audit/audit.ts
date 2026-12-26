@@ -53,6 +53,8 @@ export const AUDIT_ACTIONS = {
   'member.phone_link_created': 'Telefona bağlama bağlantısı üretildi',
   'member.phone_link_cancelled': 'Telefona bağlama bağlantısı iptal edildi',
   'member.phone_link_used': 'Kişi telefonunu bağladı',
+  'member.view_started': 'Kişinin paneli salt okunur görüntülendi',
+  'member.view_ended': 'Kişinin panelini görüntüleme bitti',
   'member.removed': 'Kişi hesaptan çıkarıldı',
   'member.self_deleted': 'Kişi kendi hesabını sildi',
   'member.employment_updated': 'Kişinin işe giriş tarihi veya mesai ayarı değişti',

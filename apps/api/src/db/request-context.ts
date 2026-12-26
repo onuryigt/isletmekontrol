@@ -69,11 +69,13 @@ export interface RequestMeta {
   /** Günlüğe yazılabilir yol: sorgu dizesi yok, yol içindeki anahtar maskeli (bkz. `loggedPath`). */
   path?: string;
   /**
-   * Platform destek ekibinin salt okunur görüntüleme isteği: bu istekteki
+   * Salt okunur görüntüleme isteği (destek ekibi ya da personelin gözünden görme): bu istekteki
    * bütün veritabanı işlemleri `READ ONLY` açılır (yazma veritabanında da
    * reddedilir). Kimlik kapısı (AuthGuard) koyar.
    */
   readOnly?: boolean;
+  /** Görüntülemede reddedilen yazmanın hata kodu. */
+  readOnlyCode?: string;
 }
 
 export const requestMetaStorage = new AsyncLocalStorage<RequestMeta>();
