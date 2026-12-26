@@ -223,6 +223,8 @@ export interface HubLease {
 }
 
 export interface HubTicket {
+  /** Bu adisyona sunucuda işlenmiş istemci komutları. */
+  appliedOps?: string[];
   orderType?: string;
   manualPromotion?: true;
   promotionsAt?: string;
