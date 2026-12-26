@@ -9,8 +9,9 @@
 20270301259100_asistan_aylik_oneri def56b5534ddffd3fd71eb6d71cf259f968f7fea893ca7fe45a095f5606a185b
 # Yazışma tablosuna boş geçilebilen sütunlar, yeni dosya tablosu; eski sürüm ikisini de kullanmaz.
 20270301265000_merkez_yazismasi_sorumlu c43c29da6fcbf19bf0eb44e8d9927613c7046a6a55cab6d65a17dbe3e2bd7779
-# Boş geçilebilen ya da varsayılanlı sütunlar, yeni dosya tablosu, genişleyen tür denetimleri (hiçbir kayıt reddedilmez), saatin
-# işlevine zamanı gelmiş bildirim ve sadakat yöneten rollere üç yeni izin ekler; eski sürüm bilmediği izni ve yeni durumu atlar.
-20270301271000_uygulama_icerigi ec82651bc006147755035259b1ac21f8066c818de5c0ae9d3df4ac4684ef54ac
+# Boş geçilebilen ya da varsayılanlı sütunlar, yeni dosya tablosu, genişleyen iki tür denetimi (içerik, otomatik kural), yalnız yeni
+# sütunu dolduranı bağlayan bir denetim, saatin işlevine zamanı gelmiş taslak ve sadakat yöneten rollere üç yeni izin ekler.
+# Yeni durumlar eski sürümün tanıdığı değerlerle saklanır; eski sürüm bilmediği izni atlar.
+20270301271000_uygulama_icerigi 2a22853fbd745f671a56c1984f26b0d17056f2d0d88a4a27d66899421b8f3cd5
 # Stok hareketine boş geçilebilen bir sütun; eski sürüm kullanmaz.
 20270301265100_ret_hareketinin_girisi eb722d3eb875a2df4bc4b35b766bb4fd0ff145da149505bc4bca13498aec291d

@@ -10774,7 +10774,9 @@ model PosComplaint {
   stars Int?
   tableId String? @map("table_id") @db.Uuid
   feedbackId String? @unique @map("feedback_id") @db.Uuid
-  /// Uygulamadan öneri gönderen üye (source = APP).
+  /// Üyenin uygulamadan gönderdiği öneri.
+  fromApp Boolean @default(false) @map("from_app")
+  /// Öneriyi gönderen üye.
   memberId String? @map("member_id") @db.Uuid
   contactCipher String? @map("contact_cipher")
   consent String @default("NONE")
@@ -14278,7 +14280,6 @@ model MobilePushSubscription {
   @@map("mobile_push_subscriptions")
 }
 
-/// Bildirim kampanyası: hedef kitle, metin ve gönderim sayıları.
 /// Müşteri uygulamasına yüklenen görsel; dosya diskte durur (AccountFileStorage).
 model MobileFile {
   id            String   @id @default(uuid()) @db.Uuid
@@ -14295,6 +14296,7 @@ model MobileFile {
   @@map("mobile_files")
 }
 
+/// Bildirim kampanyası: hedef kitle, metin ve gönderim sayıları.
 model MobilePushCampaign {
   id            String    @id @default(uuid()) @db.Uuid
   accountId     String    @map("account_id") @db.Uuid
@@ -14302,10 +14304,10 @@ model MobilePushCampaign {
   title         String
   body          String
   url           String?
-  /// ALL, MIN_BALANCE (bakiyesi eşiğin üstünde), INACTIVE (eşik gündür gelmeyen), MEMBERS (seçilen üyeler).
+  /// ALL, MIN_BALANCE (bakiyesi eşiğin üstünde), INACTIVE (eşik gündür gelmeyen). Seçilen üyelerde `memberIds` doludur.
   audience      String    @default("ALL")
   audienceValue Int?      @map("audience_value")
-  /// DRAFT, SCHEDULED, QUEUED, SENDING ya da SENT.
+  /// DRAFT, QUEUED, SENDING ya da SENT. Zamanı (`scheduledAt`) yazılı taslak ileri tarihlidir.
   status        String    @default("DRAFT")
   targeted      Int       @default(0)
   delivered     Int       @default(0)
@@ -14317,10 +14319,10 @@ model MobilePushCampaign {
   queuedAt      DateTime? @map("queued_at")
   cursor        String?   @db.Uuid
   noDevice      Int       @default(0) @map("no_device")
-  /// İleri tarihli gönderim zamanı (SCHEDULED).
+  /// İleri tarihli gönderim zamanı.
   scheduledAt   DateTime? @map("scheduled_at")
   imageUrl      String?   @map("image_url")
-  /// Seçilen üyeler (audience = MEMBERS).
+  /// Seçilen üyeler. Doluysa kitle MIN_BALANCE ve erişilemez bakiyedir: eski sürüm kimseye göndermez.
   memberIds     String[]  @default([]) @map("member_ids") @db.Uuid
 
   @@index([accountId])
@@ -14344,6 +14346,8 @@ model MobilePushDelivery {
   devices        Int       @default(0)
   openedAt       DateTime? @map("opened_at")
   ruleKind       String?   @map("rule_kind")
+  /// Ağa çıktı, sonucu henüz yazılmadı.
+  pending        Boolean   @default(false)
   createdAt      DateTime  @default(now()) @map("created_at")
 
   @@index([accountId])

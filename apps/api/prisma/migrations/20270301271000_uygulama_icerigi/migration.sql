@@ -9,7 +9,7 @@ BEGIN
   FOR attempt IN 1..300 LOOP
     BEGIN
       LOCK TABLE accounts, businesses, loyalty_members IN SHARE ROW EXCLUSIVE MODE;
-      LOCK TABLE mobile_contents, mobile_push_campaigns, mobile_branch_infos, mobile_auto_rules, pos_complaints,
+      LOCK TABLE mobile_contents, mobile_push_campaigns, mobile_push_deliveries, mobile_branch_infos, mobile_auto_rules, pos_complaints,
         role_permissions, member_permission_overrides IN ACCESS EXCLUSIVE MODE;
       PERFORM set_config('lock_timeout',before,true);
       RETURN;
@@ -46,14 +46,16 @@ ALTER TABLE mobile_contents
   DROP CONSTRAINT mobile_contents_kind_check,
   ADD CONSTRAINT mobile_contents_kind_check CHECK (kind IN ('STORY', 'SLIDER', 'POPUP', 'ARTICLE', 'INTRO'));
 
+-- Eski sürüme dönülebilir: yeni durum ve kitle eski sürümün bildiği değerlerle saklanır. İleri tarihli kampanya, zamanı yazılı
+-- taslaktır. Seçilen üyelere giden kampanyanın kitlesi kimsenin ulaşamayacağı bakiyedir: eski sürüm onu kimseye göndermez.
 ALTER TABLE mobile_push_campaigns
   ADD COLUMN scheduled_at timestamp(3),
   ADD COLUMN image_url text,
   ADD COLUMN member_ids uuid[] NOT NULL DEFAULT '{}',
-  DROP CONSTRAINT mobile_push_campaigns_audience_check,
-  ADD CONSTRAINT mobile_push_campaigns_audience_check CHECK (audience IN ('ALL', 'MIN_BALANCE', 'INACTIVE', 'MEMBERS')),
-  DROP CONSTRAINT mobile_push_campaigns_status_check,
-  ADD CONSTRAINT mobile_push_campaigns_status_check CHECK (status IN ('DRAFT', 'SCHEDULED', 'QUEUED', 'SENDING', 'SENT') AND (status <> 'SCHEDULED' OR scheduled_at IS NOT NULL));
+  ADD CONSTRAINT mobile_push_campaigns_members_check CHECK (member_ids = '{}' OR (audience = 'MIN_BALANCE' AND coalesce(audience_value, 0) = 2147483647));
+
+-- Gönderim kaydı ağa çıkmadan önce yazılır; sonucu gelene kadar açık kalır (eski sürüm onu "başarısız" görür).
+ALTER TABLE mobile_push_deliveries ADD COLUMN pending boolean NOT NULL DEFAULT false;
 
 ALTER TABLE mobile_branch_infos
   ADD COLUMN app_name text,
@@ -67,18 +69,17 @@ ALTER TABLE mobile_auto_rules
   DROP CONSTRAINT mobile_auto_rules_values_check,
   ADD CONSTRAINT mobile_auto_rules_values_check CHECK (kind IN ('BIRTHDAY', 'INACTIVE', 'EXPIRING', 'WELCOME') AND days BETWEEN 1 AND 365 AND bonus_points >= 0 AND send_hour BETWEEN 8 AND 21);
 
--- Uygulamadan gelen öneri şikâyet akışına düşer; yanıt bu üyeye gider.
+-- Uygulamadan gelen öneri şikâyet akışına düşer (türü eski sürümün bildiği OTHER); yanıt bu üyeye gider.
 ALTER TABLE pos_complaints
   ADD COLUMN member_id uuid,
   ADD CONSTRAINT pos_complaints_member_id_fkey FOREIGN KEY (member_id) REFERENCES loyalty_members(id) ON DELETE SET NULL ON UPDATE CASCADE,
-  DROP CONSTRAINT pos_complaints_source_check,
-  ADD CONSTRAINT pos_complaints_source_check CHECK (source IN ('QR','PHONE','WHATSAPP','EMAIL','GOOGLE','IN_PERSON','OTHER','APP'));
+  ADD COLUMN from_app boolean NOT NULL DEFAULT false;
 CREATE INDEX pos_complaints_member_id_created_at_idx ON pos_complaints(member_id, created_at) WHERE member_id IS NOT NULL;
 
 -- Saatin işleyeceği hesaplar: ek olarak zamanı gelmiş bildirim.
 CREATE OR REPLACE FUNCTION mobile_due_accounts() RETURNS SETOF uuid
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-  SELECT account_id FROM mobile_push_campaigns WHERE status IN ('QUEUED', 'SENDING') OR (status = 'SCHEDULED' AND scheduled_at <= now() AT TIME ZONE 'UTC')
+  SELECT account_id FROM mobile_push_campaigns WHERE status IN ('QUEUED', 'SENDING') OR (status = 'DRAFT' AND scheduled_at <= now() AT TIME ZONE 'UTC')
   UNION
   SELECT account_id FROM mobile_auto_rules WHERE active
   UNION

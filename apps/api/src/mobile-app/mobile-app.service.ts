@@ -19,6 +19,7 @@ import type { PermissionKey } from '../access/permissions';
 import { audit } from '../audit/audit';
 import { effectiveAccountState } from '../billing/account-state';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { inChunks } from '../db/id-list';
 import { lockRow } from '../db/row-lock';
 import { actorName } from '../finance/finance-common';
 import { applyTx, requireLoyalty } from '../loyalty/loyalty.service';
@@ -38,8 +39,8 @@ import { allowedEndpoint, generatePushKeys, MOBILE_PUSH_SENDER, PushKeys, PushSe
 import { embeddedImage, imageAddress, lockMobileContent, storeMobileImage } from './mobile-files';
 import { cleanRichText, plainText } from './rich-text';
 import { tmsg } from '../i18n/msg';
-import { t } from '../i18n/dictionary';
-import { accountLanguage } from '../i18n/language';
+import { t, translateText } from '../i18n/dictionary';
+import { accountLanguage, currentLanguage } from '../i18n/language';
 
 const SESSION_MS = 90 * 86_400_000;
 const CODE_TTL_MS = 5 * 60_000;
@@ -50,8 +51,12 @@ const MAX_CODE_ATTEMPTS = 5;
 export const GIFTS_PER_DAY = 3;
 /** Alınmış sipariş ödemesi bu sürede siparişe bağlanmadıysa sipariş açılamamıştır; tutar iade edilir. */
 const ORDERLESS_MS = 10 * 60_000;
-/** Kuyruktan bir seferde işlenen üye sayısı. */
-export const QUEUE_BATCH = 500;
+/** Kuyruktan bir seferde ayrılan üye sayısı; süreç o sırada kapanırsa en çok bu kadar üyenin sonucu bilinmez. */
+export const QUEUE_BATCH = 50;
+/** Sonucu bu sürede yazılmayan gönderimin sonucu bilinmiyor sayılır. */
+const UNKNOWN_MS = 10 * 60_000;
+/** Seçilen üyelere giden kampanyanın saklanan bakiye eşiği: `memberIds` alanını bilmeyen eski sürüm kimseyi seçemez. */
+const NOBODY = 2_147_483_647;
 type PushMessage = { title: string; body: string; url?: string | null; imageUrl?: string | null };
 export type NotifyKind = 'CAMPAIGN' | 'GIFT' | 'AUTO' | 'REPLY' | 'REDEMPTION' | 'ORDER';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -119,7 +124,12 @@ function cleanLink(v: string | null | undefined): string | null {
   if ((/^https:\/\/[^\s]+$/.test(s) || /^\/[^\s/][^\s]*$/.test(s)) && s.length <= 2000) return s;
   throw new BadRequestException('Bağlantı https ile ya da / ile başlamalı.');
 }
-const day = (v: string | null | undefined) => (v ? new Date(v) : null);
+/** ISO biçimine uyan her yazı (2026-W01 gibi) tarihe çevrilemez. */
+const day = (v: string | null | undefined) => {
+  const d = v ? new Date(v) : null;
+  if (d && !(d.getTime() >= 0 && d.getUTCFullYear() < 2200)) throw new BadRequestException('Geçerli bir tarih ve saat girin.');
+  return d;
+};
 
 const articleCard = (c: MobileContent) => ({ id: c.id, title: c.title, summary: c.summary ?? plainText(c.body ?? '').slice(0, 160), imageUrl: c.imageUrl, publishedAt: c.startsAt ?? c.createdAt, updatedAt: c.updatedAt });
 
@@ -127,10 +137,16 @@ const articleCard = (c: MobileContent) => ({ id: c.id, title: c.title, summary: 
  * Panele dönen kampanya. Eski ekran yalnız kendi bildiği durum ve kitleyi gösterebilir: ileri tarihli kampanya
  * ona "sırada", seçilen üyeler "bütün üyeler" görünür; gerçek değerler `state` ve `audienceType` alanındadır.
  */
-const campaignView = ({ memberIds, ...c }: MobilePushCampaign) => ({
-  ...c, status: c.status === 'SCHEDULED' ? 'QUEUED' : c.status, state: c.status,
-  audience: c.audience === 'MEMBERS' ? 'ALL' : c.audience, audienceType: c.audience, selectedCount: memberIds.length,
-});
+const campaignView = ({ memberIds, ...c }: MobilePushCampaign) => {
+  const scheduled = c.status === 'DRAFT' && !!c.scheduledAt;
+  const selected = memberIds.length > 0;
+  // Gönderim sırasında kapanan sürecin üyeleri: bildirim gitmiş de olabilir, yeniden gönderilmez.
+  const unknown = c.sentAt && +c.sentAt < Date.now() - UNKNOWN_MS ? Math.max(0, c.targeted - c.delivered - c.failed - c.noDevice) : 0;
+  return {
+    ...c, status: scheduled ? 'QUEUED' : c.status, state: scheduled ? 'SCHEDULED' : c.status, unknown,
+    audience: selected ? 'ALL' : c.audience, audienceType: selected ? 'MEMBERS' : c.audience, audienceValue: selected ? null : c.audienceValue, selectedCount: memberIds.length,
+  };
+};
 
 const live = (now: Date) => ({ active: true, AND: [{ OR: [{ startsAt: null }, { startsAt: { lte: now } }] }, { OR: [{ endsAt: null }, { endsAt: { gt: now } }] }] });
 
@@ -607,14 +623,18 @@ export class MobileAppService {
     return this.deliver(accountId, message, await this.db.run({ accountId }, (tx) => this.prepare(tx, accountId, businessId, memberIds, opts)));
   }
 
-  /** Gönderim kaydı. Kimin gönderdiği bu işlemde belli olur; ağa çıkış (`deliver`) işlem bittikten sonradır. */
+  /**
+   * Gönderim kaydı. Kimin gönderdiği bu işlemde belli olur; ağa çıkış (`deliver`) işlem bittikten sonradır. Satır sonucu
+   * gelene kadar `pending` ve başarısız yazılır: süreç kapanırsa gönderilmiş görünmez.
+   */
   private async prepare(tx: Tx, accountId: string, businessId: string, memberIds: string[], opts: { kind: NotifyKind; campaignId?: string; ruleKind?: string }) {
     const keys = await this.keys(tx, accountId);
     const subs = await tx.mobilePushSubscription.findMany({ where: { businessId, memberId: { in: memberIds }, disabledAt: null } });
     const byMember = new Map<string, typeof subs>();
     for (const s of subs) byMember.set(s.memberId, [...(byMember.get(s.memberId) ?? []), s]);
-    const rows = memberIds.map((memberId) => ({ id: randomUUID(), accountId, businessId, campaignId: opts.campaignId ?? null, memberId, kind: opts.kind, ruleKind: opts.ruleKind ?? null, status: byMember.has(memberId) ? 'SENT' : 'NO_DEVICE', devices: byMember.get(memberId)?.length ?? 0 }));
+    const rows = memberIds.map((memberId) => ({ id: randomUUID(), accountId, businessId, campaignId: opts.campaignId ?? null, memberId, kind: opts.kind, ruleKind: opts.ruleKind ?? null, ...(byMember.has(memberId) ? { status: 'FAILED', pending: true, error: 'Gönderimin sonucu belli değil.' } : { status: 'NO_DEVICE' }), devices: byMember.get(memberId)?.length ?? 0 }));
     if (rows.length) await tx.mobilePushDelivery.createMany({ data: rows });
+    if (opts.campaignId) await tx.mobilePushCampaign.update({ where: { id: opts.campaignId }, data: { targeted: { increment: rows.length }, noDevice: { increment: rows.length - byMember.size } } });
     return { keys, rows, byMember };
   }
 
@@ -642,13 +662,17 @@ export class MobileAppService {
       }
       if (!anyOk) failed.push({ id: row.id, error: lastError });
     }
+    const noDevice = prep.rows.filter((r) => r.status === 'NO_DEVICE').length;
+    const sent = prep.rows.length - noDevice - failed.length;
     return this.db.run({ accountId }, async (tx) => {
-      for (const f of failed) await tx.mobilePushDelivery.update({ where: { id: f.id }, data: { status: 'FAILED', error: f.error.slice(0, 200) } });
+      for (const f of failed) await tx.mobilePushDelivery.update({ where: { id: f.id }, data: { pending: false, error: f.error.slice(0, 200) } });
+      if (sent) await tx.mobilePushDelivery.updateMany({ where: { id: { in: prep.rows.map((r) => r.id) }, pending: true }, data: { pending: false, status: 'SENT', error: null } });
+      const campaignId = prep.rows[0]?.campaignId;
+      if (campaignId) await tx.mobilePushCampaign.update({ where: { id: campaignId }, data: { delivered: { increment: sent }, failed: { increment: failed.length } } });
       if (ok.size) await tx.mobilePushSubscription.updateMany({ where: { id: { in: [...ok] } }, data: { lastSuccessAt: new Date(), failCount: 0 } });
       if (gone.length) await tx.mobilePushSubscription.updateMany({ where: { id: { in: gone } }, data: { disabledAt: new Date() } });
       if (failedSubs.length) await tx.mobilePushSubscription.updateMany({ where: { id: { in: failedSubs } }, data: { failCount: { increment: 1 } } });
-      const sent = prep.rows.filter((r) => r.status === 'SENT').length - failed.length;
-      return { targeted: prep.rows.length, delivered: sent, failed: failed.length, noDevice: prep.rows.filter((r) => r.status === 'NO_DEVICE').length, deliveryIds: new Map(prep.rows.map((r) => [r.memberId, r.id])) };
+      return { targeted: prep.rows.length, delivered: sent, failed: failed.length, noDevice, deliveryIds: new Map(prep.rows.map((r) => [r.memberId, r.id])) };
     });
   }
 
@@ -667,7 +691,7 @@ export class MobileAppService {
   private audienceWhere(businessId: string, c: Audience) {
     const base = { businessId, deletedAt: null, archivedAt: null, frozenAt: null };
     // Elle seçilen üyeye yalnız ticari ileti izni varsa gider.
-    if (c.audience === 'MEMBERS') return { ...base, id: { in: c.memberIds ?? [] }, contactConsentAt: { not: null } };
+    if (c.audience === 'MEMBERS' || c.memberIds?.length) return { ...base, id: { in: c.memberIds ?? [] }, contactConsentAt: { not: null } };
     if (c.audience === 'MIN_BALANCE') return { ...base, balance: { gte: c.audienceValue ?? 0 } };
     if (c.audience === 'INACTIVE') {
       const before = new Date(Date.now() - (c.audienceValue ?? 30) * 86_400_000);
@@ -749,6 +773,8 @@ export class MobileAppService {
       if (dto.kind === 'INTRO' && !imageUrl) throw new BadRequestException('Tanıtım için görsel gerekli.');
       const body = (article ? cleanRichText(dto.body ?? '') : dto.body?.trim()) || null;
       if (article && !plainText(body ?? '')) throw new BadRequestException('Yazının metnini girin.');
+      // Temizlenmiş metin yeniden kaydedilebilmeli: saklanan uzunluk istek sınırını aşmaz.
+      if (article && (plainText(body!).length > 30_000 || body!.length > 100_000)) throw new BadRequestException('Yazı çok uzun. En çok 30.000 karakter yazın ya da yazıyı ikiye bölün.');
       if (!article && body && body.length > 600) throw new BadRequestException('Metin en fazla 600 karakter olabilir.');
       const data = {
         kind: dto.kind,
@@ -809,7 +835,7 @@ export class MobileAppService {
     return this.db.run(access, async (tx) => {
       await this.business(tx, access, businessId, ['MOBILE_NOTIFY']);
       const ids = (await tx.loyaltyMember.findMany({ where: this.audienceWhere(businessId, c), select: { id: true } })).map((m) => m.id);
-      const withDevice = ids.length ? (await tx.mobilePushSubscription.groupBy({ by: ['memberId'], where: { memberId: { in: ids }, disabledAt: null } })).length : 0;
+      const withDevice = ids.length ? (await inChunks(ids, (part) => tx.mobilePushSubscription.groupBy({ by: ['memberId'], where: { memberId: { in: part }, disabledAt: null } }))).length : 0;
       if (c.audience !== 'MEMBERS') return { members: ids.length, withDevice };
       const noConsent = await tx.loyaltyMember.count({ where: { businessId, id: { in: c.memberIds ?? [] }, deletedAt: null, contactConsentAt: null } });
       return { members: ids.length, withDevice, selected: c.memberIds?.length ?? 0, noConsent };
@@ -826,14 +852,14 @@ export class MobileAppService {
     const imageUrl = dto.imageUrl === undefined ? undefined : await imageAddress(tx, { accountId: access.accountId, businessId }, dto.imageUrl);
     // Bildirim servisi tek iletide en çok 4 KB taşır.
     if (imageUrl && imageUrl.length > 500) throw new BadRequestException('Bildirim görselinin adresi çok uzun. Görseli dosya olarak yükleyin.');
-    return { title: dto.title.trim(), body: dto.body.trim(), url: cleanLink(dto.url), imageUrl, audience: dto.audience, audienceValue: dto.audience === 'ALL' || dto.audience === 'MEMBERS' ? null : dto.audienceValue, memberIds: members };
+    return { title: dto.title.trim(), body: dto.body.trim(), url: cleanLink(dto.url), imageUrl, ...(members.length ? { audience: 'MIN_BALANCE', audienceValue: NOBODY } : { audience: dto.audience, audienceValue: dto.audience === 'ALL' ? null : dto.audienceValue }), memberIds: members };
   }
 
   createCampaign(access: Access, businessId: string, dto: CampaignInput) {
     return this.db.run(access, async (tx) => {
       await this.business(tx, access, businessId, ['MOBILE_NOTIFY']);
       const row = await tx.mobilePushCampaign.create({ data: { accountId: access.accountId, businessId, ...(await this.campaignData(tx, access, businessId, dto)), createdByName: await actorName(tx, access) } });
-      await audit(tx, access, { action: 'mobile.campaign_created', entityType: 'MOBILE_CAMPAIGN', entityId: row.id, meta: { title: row.title, audience: row.audience } });
+      await audit(tx, access, { action: 'mobile.campaign_created', entityType: 'MOBILE_CAMPAIGN', entityId: row.id, meta: { title: row.title, audience: dto.audience } });
       return campaignView(row);
     });
   }
@@ -842,11 +868,11 @@ export class MobileAppService {
   updateCampaign(access: Access, businessId: string, id: string, dto: CampaignInput) {
     return this.db.run(access, async (tx) => {
       await this.business(tx, access, businessId, ['MOBILE_NOTIFY']);
-      const r = await tx.mobilePushCampaign.updateMany({ where: { id, businessId, status: 'DRAFT' }, data: await this.campaignData(tx, access, businessId, dto) });
+      const r = await tx.mobilePushCampaign.updateMany({ where: { id, businessId, status: 'DRAFT', scheduledAt: null }, data: await this.campaignData(tx, access, businessId, dto) });
       const row = await tx.mobilePushCampaign.findFirst({ where: { id, businessId } });
       if (!row) throw new NotFoundException('Kampanya bulunamadı.');
       if (!r.count) throw new ConflictException({ statusCode: 409, code: 'CAMPAIGN_NOT_DRAFT', message: 'Yalnız taslak düzenlenir. İleri tarihli bildirimi önce taslağa alın.' });
-      await audit(tx, access, { action: 'mobile.campaign_updated', entityType: 'MOBILE_CAMPAIGN', entityId: id, meta: { title: row.title, audience: row.audience } });
+      await audit(tx, access, { action: 'mobile.campaign_updated', entityType: 'MOBILE_CAMPAIGN', entityId: id, meta: { title: row.title, audience: dto.audience } });
       return campaignView(row);
     });
   }
@@ -865,7 +891,7 @@ export class MobileAppService {
   deleteCampaign(access: Access, businessId: string, id: string) {
     return this.db.run(access, async (tx) => {
       await this.business(tx, access, businessId, ['MOBILE_NOTIFY']);
-      const r = await tx.mobilePushCampaign.deleteMany({ where: { id, businessId, status: { in: ['DRAFT', 'SCHEDULED'] } } });
+      const r = await tx.mobilePushCampaign.deleteMany({ where: { id, businessId, status: 'DRAFT' } });
       if (!r.count) throw new ConflictException('Yalnız gönderilmemiş kampanya silinir.');
       return { ok: true };
     });
@@ -876,7 +902,7 @@ export class MobileAppService {
    * gönderir; yanıt beklemeden panel ilerlemeyi gösterir. `scheduledAt` verilirse o an gelince gönderilir.
    */
   async sendCampaign(access: Access, businessId: string, id: string, at?: string | null) {
-    const scheduledAt = at ? new Date(at) : null;
+    const scheduledAt = day(at);
     if (scheduledAt && (scheduledAt.getTime() <= Date.now() || scheduledAt.getTime() > Date.now() + 366 * 86_400_000)) throw new BadRequestException('Gönderim zamanı gelecekte ve en çok bir yıl sonra olmalı.');
     const row = await this.db.run(access, async (tx) => {
       await this.business(tx, access, businessId, ['MOBILE_NOTIFY']);
@@ -884,7 +910,7 @@ export class MobileAppService {
       if (!c) throw new NotFoundException('Kampanya bulunamadı.');
       const name = await actorName(tx, access);
       // Çift gönderimi önler: yalnız taslaktan bir kez geçer.
-      const r = await tx.mobilePushCampaign.updateMany({ where: { id, status: 'DRAFT' }, data: { ...(scheduledAt ? { status: 'SCHEDULED', scheduledAt } : { status: 'QUEUED', queuedAt: new Date(), scheduledAt: null }), sentByName: name } });
+      const r = await tx.mobilePushCampaign.updateMany({ where: { id, status: 'DRAFT', scheduledAt: null }, data: { ...(scheduledAt ? { scheduledAt } : { status: 'QUEUED', queuedAt: new Date() }), sentByName: name } });
       if (!r.count) throw new ConflictException('Bu kampanya zaten gönderildi.');
       const members = await tx.loyaltyMember.count({ where: this.audienceWhere(businessId, c) });
       await audit(tx, access, scheduledAt
@@ -900,7 +926,7 @@ export class MobileAppService {
   unscheduleCampaign(access: Access, businessId: string, id: string) {
     return this.db.run(access, async (tx) => {
       await this.business(tx, access, businessId, ['MOBILE_NOTIFY']);
-      const r = await tx.mobilePushCampaign.updateMany({ where: { id, businessId, status: 'SCHEDULED' }, data: { status: 'DRAFT', scheduledAt: null, sentByName: null } });
+      const r = await tx.mobilePushCampaign.updateMany({ where: { id, businessId, status: 'DRAFT', scheduledAt: { not: null } }, data: { scheduledAt: null, sentByName: null } });
       if (!r.count) throw new ConflictException('Yalnız zamanı gelmemiş ileri tarihli bildirim taslağa alınır.');
       await audit(tx, access, { action: 'mobile.campaign_unscheduled', entityType: 'MOBILE_CAMPAIGN', entityId: id });
       return campaignView(await tx.mobilePushCampaign.findUniqueOrThrow({ where: { id } }));
@@ -908,9 +934,9 @@ export class MobileAppService {
   }
 
   /** Hesabın kuyruktaki ve zamanı gelmiş kampanyalarını işler; her kampanyadan en çok `batches` parça. */
-  async processQueue(accountId: string, batches = 20) {
+  async processQueue(accountId: string, batches = 200) {
     let processed = 0;
-    const due = { OR: [{ status: { in: ['QUEUED', 'SENDING'] } }, { status: 'SCHEDULED', scheduledAt: { lte: new Date() } }] };
+    const due = { OR: [{ status: { in: ['QUEUED', 'SENDING'] } }, { status: 'DRAFT', scheduledAt: { lte: new Date() } }] };
     const campaigns = await this.db.run({ accountId }, (tx) => tx.mobilePushCampaign.findMany({ where: due, orderBy: [{ queuedAt: 'asc' }, { scheduledAt: 'asc' }], select: { id: true } }));
     for (const { id } of campaigns) {
       for (let i = 0; i < batches; i++) {
@@ -920,8 +946,9 @@ export class MobileAppService {
           const c = await tx.mobilePushCampaign.findFirst({ where: { id, ...due } });
           if (!c) return null;
           // İleri tarih gelene dek uygulama kapatıldıysa gönderilmez, taslağa döner.
-          if (c.status === 'SCHEDULED' && !(await this.open(tx, accountId, c.businessId).then(() => true, (e) => { if (e instanceof NotFoundException) return false; throw e; }))) {
-            await tx.mobilePushCampaign.update({ where: { id }, data: { status: 'DRAFT', scheduledAt: null, sentByName: null } });
+          if (c.status === 'DRAFT' && !(await this.open(tx, accountId, c.businessId).then(() => true, (e) => { if (e instanceof NotFoundException) return false; throw e; }))) {
+            await tx.mobilePushCampaign.update({ where: { id }, data: { scheduledAt: null, sentByName: null } });
+            await audit(tx, { accountId }, { action: 'mobile.campaign_unscheduled', entityType: 'MOBILE_CAMPAIGN', entityId: id, meta: { automatic: true, reason: 'APP_CLOSED' } });
             return null;
           }
           const members = (await tx.loyaltyMember.findMany({ where: { AND: [this.audienceWhere(c.businessId, c), c.cursor ? { id: { gt: c.cursor } } : {}] }, orderBy: { id: 'asc' }, select: { id: true }, take: QUEUE_BATCH })).map((m) => m.id);
@@ -929,9 +956,8 @@ export class MobileAppService {
           return members.length ? { c, members, prep: await this.prepare(tx, accountId, c.businessId, members, { kind: 'CAMPAIGN', campaignId: id }) } : null;
         });
         if (!batch) break;
-        const r = await this.deliver(accountId, batch.c, batch.prep);
+        await this.deliver(accountId, batch.c, batch.prep);
         processed += batch.members.length;
-        await this.db.run({ accountId }, (tx) => tx.mobilePushCampaign.update({ where: { id }, data: { targeted: { increment: r.targeted }, delivered: { increment: r.delivered }, failed: { increment: r.failed }, noDevice: { increment: r.noDevice } } }));
       }
     }
     return processed;
@@ -942,7 +968,9 @@ export class MobileAppService {
       await this.business(tx, access, businessId, ['MOBILE_NOTIFY']);
       const rows = await tx.mobilePushDelivery.findMany({ where: { businessId, ...(q.campaignId ? { campaignId: q.campaignId } : {}), ...(q.kind ? { kind: q.kind } : {}) }, orderBy: { createdAt: 'desc' }, take: 200 });
       const names = new Map((await tx.loyaltyMember.findMany({ where: { id: { in: rows.map((r) => r.memberId) } }, select: { id: true, name: true, code: true, deletedAt: true } })).map((m) => [m.id, m.deletedAt ? 'Silinmiş üye' : `${m.name} · ${m.code}`]));
-      return { items: rows.map((r) => ({ ...r, memberName: names.get(r.memberId) ?? '–' })) };
+      // Yeni ekran `outcome` alanına bakar; eski ekran bildiği durumu (başarısız) ve nedenini görür.
+      const outcome = (r: (typeof rows)[number]) => (!r.pending ? r.status : +r.createdAt < Date.now() - UNKNOWN_MS ? 'UNKNOWN' : 'SENDING');
+      return { items: rows.map((r) => ({ ...r, outcome: outcome(r), error: r.error && translateText(currentLanguage(), r.error), memberName: names.get(r.memberId) ?? '–' })) };
     });
   }
 

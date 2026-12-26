@@ -50,8 +50,6 @@ async function nextNumber(tx: Tx, s: { accountId: string; branchId: string }) {
   return (last._max.number ?? 0) + 1;
 }
 
-/** Eski ekran APP türünü tanımaz: ona "Diğer" görünür, yeni ekran `fromApp` alanına bakar. */
-const sourceView = (source: string) => ({ source: source === 'APP' ? 'OTHER' : source, fromApp: source === 'APP' });
 
 async function tableNames(tx: Tx, branchId: string, ids: (string | null)[]) {
   const list = [...new Set(ids.filter((x): x is string => !!x))];
@@ -79,7 +77,7 @@ export async function listComplaints(tx: Tx, s: BranchScope, tab: string = 'ALL'
   return {
     counts, responseHours: settings.responseHours, criticalHours: hoursFor(settings, true), model: await businessModel(tx, s.accountId),
     items: rows.map(r => ({
-      id: r.id, number: r.number, ...sourceView(r.source), category: r.category, critical: r.critical, status: r.status, summary: r.summary,
+      id: r.id, number: r.number, source: r.source, fromApp: r.fromApp, category: r.category, critical: r.critical, status: r.status, summary: r.summary,
       stars: r.stars, table: r.tableId ? tables.get(r.tableId) ?? null : null, assignee: r.assigneeId ? members.get(r.assigneeId) ?? null : null,
       createdAt: r.createdAt, dueAt: r.dueAt, overdue: r.status === 'NEW' && r.dueAt < now, escalatedAt: r.escalatedAt, escalatedTo: r.escalatedTo,
       responseMinutes: r.firstResponseAt ? Math.round((r.firstResponseAt.getTime() - r.createdAt.getTime()) / 60000) : null,
@@ -100,7 +98,7 @@ export async function complaintDetail(tx: Tx, s: BranchScope, id: string, now = 
   const { contactCipher: _c, events, memberId, ...rest } = r;
   const member = memberId ? await tx.loyaltyMember.findFirst({ where: { id: memberId, deletedAt: null }, select: { name: true } }) : null;
   return {
-    ...rest, ...sourceView(r.source), memberName: member?.name ?? null, canReplyInApp: !!member, contact, branchName: branch?.name ?? '', businessName: branch?.business.name ?? '', model: await businessModel(tx, s.accountId),
+    ...rest, memberName: member?.name ?? null, canReplyInApp: !!member, contact, branchName: branch?.name ?? '', businessName: branch?.business.name ?? '', model: await businessModel(tx, s.accountId),
     attachments: await listAttachments(tx, s.accountId, r.id), table: r.tableId ? tables.get(r.tableId) ?? null : null, overdue: r.status === 'NEW' && r.dueAt < now,
     assignee: r.assigneeId ? members.find(m => m.membershipId === r.assigneeId)?.fullName ?? null : null,
     events: events.map(e => ({ id: e.id, kind: e.kind, note: e.note, data: e.data, actor: e.actorName, createdAt: e.createdAt })),
@@ -153,7 +151,7 @@ export async function fromFeedback(tx: Tx, s: { accountId: string; branchId: str
 export async function fromMember(tx: Tx, s: { accountId: string; branchId: string }, m: { id?: string; memberId: string; message: string; general: boolean }) {
   const now = new Date();
   const row = await tx.posComplaint.create({ data: {
-    id: m.id ?? randomUUID(), accountId: s.accountId, branchId: s.branchId, number: await nextNumber(tx, s), source: 'APP', summary: m.message,
+    id: m.id ?? randomUUID(), accountId: s.accountId, branchId: s.branchId, number: await nextNumber(tx, s), source: 'OTHER', fromApp: true, summary: m.message,
     memberId: m.memberId, dueAt: dueFor(await complaintSettings(tx, s), now, false), createdAt: now,
   } });
   await record(tx, s.accountId, null, row.id, 'OPENED', null, { source: 'APP', automatic: true, general: m.general });

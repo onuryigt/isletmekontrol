@@ -1,4 +1,4 @@
-/** Üyenin uygulamadan gönderdiği öneri: şubenin şikâyet akışına ayrı türle (APP) düşer; yanıt üyenin telefonuna gider. */
+/** Üyenin uygulamadan gönderdiği öneri: şubenin şikâyet akışına ayrı türle (`fromApp`) düşer; yanıt üyenin telefonuna gider. */
 import { ConflictException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 
 import { PrismaService, Tx } from '../db/prisma.service';
@@ -40,7 +40,7 @@ export class MobileSuggestionsService {
   list(raw: string | undefined) {
     return this.app.member(raw, async (tx, { member }) => {
       const rows = await tx.posComplaint.findMany({
-        where: { memberId: member.id, source: 'APP' }, orderBy: { createdAt: 'desc' }, take: 50,
+        where: { memberId: member.id, fromApp: true }, orderBy: { createdAt: 'desc' }, take: 50,
         select: { id: true, branchId: true, summary: true, createdAt: true, events: { where: { kind: { in: ['OPENED', 'REPLIED'] } }, orderBy: { createdAt: 'asc' }, select: { kind: true, note: true, data: true, createdAt: true } } },
       });
       const names = new Map((await tx.branch.findMany({ where: { businessId: member.businessId }, select: { id: true, name: true } })).map((b) => [b.id, b.name]));
