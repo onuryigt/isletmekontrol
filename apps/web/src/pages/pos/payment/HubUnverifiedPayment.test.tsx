@@ -313,13 +313,10 @@ describe('internet varken açılmış hesap', () => {
   const INDIRIM = { total: 6500, remaining: 6500, discount: { amount: 1000, type: 'AMOUNT', value: 1000, reason: null } };
   const SERVIS = { total: 8250, remaining: 8250, serviceChargeTotal: 750 };
 
-  it.each([['indirimli', INDIRIM], ['servis ücretli', SERVIS]])('%s hesapta ikinci kasa net tutarı alır', async (_ad, ek) => {
-    s = await sahne({ ikinci: true });
-    const id = await buluttaAc(ek);
-    // Ana kasanın kesintiyi yayımlaması, ikinci kasanın o yayını okuduğu anlamına gelmez.
+  async function anaKasayaBaglananaKadar(kesinti: () => Promise<void>) {
     const durum = vi.spyOn(HubLink.prototype, 'snapshot');
     try {
-      await kes(s);
+      await kesinti();
       await waitFor(() => {
         const ikinci = durum.mock.contexts.find((kasa): kasa is HubLink => kasa instanceof HubLink && kasa.role === 'client');
         expect(ikinci?.route).toBe('hub');
@@ -327,6 +324,40 @@ describe('internet varken açılmış hesap', () => {
     } finally {
       durum.mockRestore();
     }
+  }
+
+  it('indirimli hesapta yol değişene kadar para almaz, bağlantı gelince yalnız yeni onayla net tutarı alır', async () => {
+    s = await sahne({ ikinci: true });
+    const id = await buluttaAc(INDIRIM);
+    const kasa = s.ikinci!;
+    // Ana kasa kesintiyi yayımlasın. İkinci kasanın sıradaki bağlantı kontrolünü geciktir.
+    await anaKasayaBaglananaKadar(async () => {
+      const kontrol = HubLink.prototype.slow;
+      const gecikme = vi.spyOn(HubLink.prototype, 'slow').mockImplementation(async function (this: HubLink) {
+        if (this.role !== 'client') await kontrol.call(this);
+      });
+      try {
+        await kes(s);
+        await dene(kasa, id);
+        expect(uyarilar(kasa).join(' ')).toContain('kalan tutarı doğrulamadan para almayın');
+        expect(await kendi(kasa, id)).toEqual([]);
+        expect(await odemeler(s.ana, id)).toEqual([]);
+        expect(s.srv.paymentsByOp.size).toBe(0);
+      } finally {
+        gecikme.mockRestore();
+      }
+    });
+    expect(await kendi(kasa, id)).toEqual([]);
+    onayla(kasa.q.getByRole('dialog', { name: 'Nakit ile ödeme' }));
+    await waitFor(async () => expect(await kendi(kasa, id)).toEqual([INDIRIM.total]), UZUN);
+    await waitFor(async () => expect((await odemeler(s.ana, id)).map(p => p.tutar)).toEqual([INDIRIM.total]), UZUN);
+  });
+
+  it.each([['indirimli', INDIRIM], ['servis ücretli', SERVIS]])('%s hesapta ikinci kasa net tutarı alır', async (_ad, ek) => {
+    s = await sahne({ ikinci: true });
+    const id = await buluttaAc(ek);
+    // Ana kasanın kesintiyi yayımlaması, ikinci kasanın o yayını okuduğu anlamına gelmez.
+    await anaKasayaBaglananaKadar(() => kes(s));
     await dene(s.ikinci!, id);
     expect(await kendi(s.ikinci!, id), uyarilar(s.ikinci!).join(' ')).toEqual([ek.total]);
   });
