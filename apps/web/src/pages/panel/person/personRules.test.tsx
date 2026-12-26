@@ -1,5 +1,5 @@
 /** Yetki, PIN ve açık iş kuralları kişi kartında nasıl görünür? */
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
@@ -201,7 +201,7 @@ describe('ayrılış ve pasife almada açık işler', () => {
     await userEvent.click(dialog.getByRole('switch'));
     const save = dialog.getByRole('button', { name: 'Kaydet' });
     expect(save).toBeDisabled();
-    await userEvent.click(save);
+    fireEvent.click(save);
     expect(api.find('PATCH', `/members/${ID}`)).toHaveLength(0);
     pending.open();
     await waitFor(() => expect(save).toBeEnabled());
