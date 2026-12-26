@@ -129,6 +129,22 @@ describe('Uygulama içeriği ve üye bildirimleri', () => {
     });
   });
 
+  it('kendi dosya adresimiz tam https adresiyle yapıştırılınca da kullanılan sayılır; hediyedeki görsel silinmez', async () => {
+    const [slide, gift, unused] = [await uploaded(), await uploaded(), await uploaded()];
+    const id = (url: string) => url.slice(-41, -5);
+    expect((await content({ kind: 'SLIDER', imageUrl: `https://panel.example.com${slide}?v=1` })).body.imageUrl).toBe(slide);
+    const product = { name: 'Kupa', points: 100 };
+    expect((await a.api.post('/mobile-admin/catalog').query(q()).send({ ...product, imageUrl: `https://panel.example.com${gift}` }).expect(201)).body.imageUrl).toBe(gift);
+    // Bizim olmayan dosya başka sitenin adresi sayılır.
+    const foreign = 'https://cdn.example.com' + (await uploaded(b));
+    expect((await content({ kind: 'SLIDER', imageUrl: foreign })).body.imageUrl).toBe(foreign);
+    await db.query(`UPDATE mobile_files SET created_at = now() - interval '2 days' WHERE id = ANY($1)`, [[slide, gift, unused].map(id)]);
+    await uploaded();
+    await served(slide).expect(200);
+    await served(gift).expect(200);
+    await served(unused).expect(404);
+  });
+
   describe('içerik', () => {
     it('hikâye kapağı boşsa ilk kare gösterilir; sıralama görülme kaydını bozmaz, eksik listeyle yapılmaz', async () => {
       await db.query(`DELETE FROM mobile_contents WHERE account_id = $1`, [a.accountId]);
@@ -176,6 +192,18 @@ describe('Uygulama içeriği ve üye bildirimleri', () => {
       expect(one.html).toBe('<h2>Kahve</h2><p>Öğütme <strong>önemli</strong> kötü <a href="https://ornek.example.com/?a=1&amp;b=2" rel="noopener noreferrer">iyi</a></p>');
       await http().get('/mobile-app/articles/' + later.id).set(appH()).expect(404);
       await http().get('/mobile-app/articles/' + fresh.id).set(appH(b)).expect(404);
+    });
+
+    it('okunamayan tarih 400 döner; temizlenince uzayan yazı yeniden kaydedilir, uzun metin reddedilir', async () => {
+      for (const startsAt of ['2026-W01', '2026-W01-1', '0000-01-01']) {
+        await content({ kind: 'ARTICLE', body: '<p>x</p>', startsAt }, 400);
+        await content({ kind: 'SLIDER', imageUrl: 'https://cdn.example.com/a.webp', endsAt: startsAt }, 400);
+      }
+      const row = (await content({ kind: 'ARTICLE', body: '<b>ab</b>&'.repeat(2900) })).body;
+      expect(row.body.length).toBeGreaterThan(30_000);
+      expect((await a.api.patch('/mobile-admin/contents/' + row.id).send({ ...q(), kind: 'ARTICLE', title: 'Aynı', body: row.body }).expect(200)).body.body).toBe(row.body);
+      await content({ kind: 'ARTICLE', body: 'a'.repeat(30_001) }, 400);
+      await a.api.delete('/mobile-admin/contents/' + row.id).query(q()).expect(200);
     });
 
     it('şubenin uygulama adı, adresi, görseli ve yorum bağlantısı döner; boşsa şube bilgisi kullanılır', async () => {
@@ -263,6 +291,80 @@ describe('Uygulama içeriği ve üye bildirimleri', () => {
       expect(await detail(id)).toMatchObject({ state: 'SENT', targeted: 1, delivered: 1 });
     });
 
+    it('eski sürüme dönülürse seçilen üyelerin bildirimi hiçbir durumda başkasına gitmez, eski ekran tanımadığı değer görmez', async () => {
+      const m = await member('Seçilen', { consent: true });
+      await member('Seçilmemiş', { consent: true });
+      await db.query('UPDATE loyalty_members SET balance = 2000000000 WHERE id = $1', [m.id]);
+      const make = () => campaign({ audience: 'MEMBERS', memberIds: [m.id] });
+      const [draft, later, now, half] = [await make(), await make(), await make(), await make()];
+      await a.api.post(path(later, '/send')).send({ ...q(), scheduledAt: inAnHour() }).expect(200);
+      await a.api.post(path(half, '/send')).send(q()).expect(200);
+      jest.spyOn(app.get(MobileAppService) as never as { deliver(): Promise<unknown> }, 'deliver').mockRejectedValueOnce(new Error('süreç kapandı'));
+      await run().catch(() => undefined);
+      await a.api.post(path(now, '/send')).send(q()).expect(200);
+      expect(await Promise.all([draft, later, now, half].map(async (id) => (await detail(id)).state))).toEqual(['DRAFT', 'SCHEDULED', 'QUEUED', 'SENDING']);
+      for (const id of [draft, later, now, half]) {
+        const row = (await db.query('SELECT status, audience FROM mobile_push_campaigns WHERE id = $1', [id])).rows[0];
+        expect(['DRAFT', 'QUEUED', 'SENDING', 'SENT']).toContain(row.status);
+        expect(['ALL', 'MIN_BALANCE', 'INACTIVE']).toContain(row.audience);
+        // Eski sürüm: "Gönder" ve kuyruğun seçtiği üyeler.
+        await db.query(`UPDATE mobile_push_campaigns SET status = 'QUEUED', queued_at = now() WHERE id = $1 AND status = 'DRAFT'`, [id]);
+        const old = await db.query(`SELECT m.id FROM mobile_push_campaigns c JOIN loyalty_members m ON m.business_id = c.business_id
+          WHERE c.id = $1 AND c.status IN ('QUEUED', 'SENDING') AND (c.cursor IS NULL OR m.id > c.cursor)
+            AND CASE c.audience WHEN 'MIN_BALANCE' THEN m.balance >= c.audience_value WHEN 'INACTIVE' THEN false ELSE true END`, [id]);
+        expect(old.rows).toEqual([]);
+      }
+      // Güvence veritabanındadır: seçilen üyesi olan kampanyanın kitlesi genişletilemez.
+      await expect(db.query(`UPDATE mobile_push_campaigns SET audience = 'ALL' WHERE id = $1`, [draft])).rejects.toThrow('mobile_push_campaigns_members_check');
+      await db.query('DELETE FROM mobile_push_campaigns WHERE id = ANY($1)', [[draft, later, now, half]]);
+      await db.query('UPDATE loyalty_members SET balance = 0 WHERE id = $1', [m.id]);
+    });
+
+    it('gönderim yarıda kesilirse o üyelere yeniden gitmez; özet ve kayıt sonucu bilinmeyenleri söyler', async () => {
+      const m = await member('Yarım');
+      const id = await campaign();
+      await a.api.post(path(id, '/send')).send(q()).expect(200);
+      jest.spyOn(app.get(MobileAppService) as never as { deliver(): Promise<unknown> }, 'deliver').mockRejectedValueOnce(new Error('süreç kapandı'));
+      await run().catch(() => undefined);
+      await a.api.post(path(id, '/unschedule')).send(q()).expect(409);
+      await a.api.delete(path(id)).query(q()).expect(409);
+      await run();
+      expect(m.received()).toEqual([]);
+      await db.query(`UPDATE mobile_push_campaigns SET sent_at = sent_at - interval '11 minutes' WHERE id = $1`, [id]);
+      await db.query(`UPDATE mobile_push_deliveries SET created_at = created_at - interval '11 minutes' WHERE campaign_id = $1`, [id]);
+      const done = await detail(id);
+      expect(done).toMatchObject({ state: 'SENT', delivered: 0, failed: 0 });
+      expect(done.unknown).toBeGreaterThan(0);
+      expect(done.unknown).toBe(done.targeted - done.noDevice);
+      const row = (await a.api.get('/mobile-admin/deliveries').query({ ...q(), campaignId: id }).expect(200)).body.items.find((r: { memberId: string }) => r.memberId === m.id);
+      // Eski ekran bildiği durumu ve nedenini görür.
+      expect(row).toMatchObject({ outcome: 'UNKNOWN', status: 'FAILED', error: 'Gönderimin sonucu belli değil.' });
+    });
+
+    it('zamanı geldiğinde uygulama kapalıysa bildirim gitmez, taslağa döner ve işlem kaydına yazılır', async () => {
+      const id = await campaign();
+      await a.api.post(path(id, '/send')).send({ ...q(), scheduledAt: inAnHour() }).expect(200);
+      await db.query(`UPDATE mobile_push_campaigns SET scheduled_at = (now() AT TIME ZONE 'UTC') - interval '1 second' WHERE id = $1`, [id]);
+      const open = (active: boolean) => db.query('UPDATE loyalty_programs SET active = $2 WHERE business_id = $1', [a.businessId, active]);
+      await open(false);
+      await run();
+      await open(true);
+      expect((await detail(id)).state).toBe('DRAFT');
+      const log = await db.query(`SELECT meta, actor_user_id FROM audit_logs WHERE entity_id = $1 AND action = 'mobile.campaign_unscheduled'`, [id]);
+      expect(log.rows).toEqual([{ meta: { automatic: true, reason: 'APP_CLOSED' }, actor_user_id: null }]);
+      await a.api.delete(path(id)).query(q()).expect(200);
+    });
+
+    it('kitle sayımı 32.767 üyenin üstünde de çalışır', async () => {
+      const m = await member('Kalabalık', {}, b);
+      await db.query(`INSERT INTO loyalty_members (id, account_id, business_id, code, name, consent_at, created_by_name, updated_at)
+        SELECT gen_random_uuid(), account_id, business_id, 'T' || n, 'Üye', now(), 'Test', now() FROM loyalty_members, generate_series(1, 33000) n WHERE id = $1`, [m.id]);
+      const count = (await b.api.get('/mobile-admin/audience').query({ ...q(b), audience: 'ALL' }).expect(200)).body;
+      expect(count.members).toBeGreaterThan(33_000);
+      expect(count.withDevice).toBeGreaterThan(0);
+      await db.query(`DELETE FROM loyalty_members WHERE business_id = $1 AND created_by_name = 'Test'`, [b.businessId]);
+    });
+
     it('hoş geldin: kural açılmadan önceki üyeye gitmez; yeni üyeye bildirimi açınca, iki süreçte de bir kez gider', async () => {
       const noon = new Date(new Date().toISOString().slice(0, 10) + 'T11:00:00Z');
       const tick = () => app.get(MobileExtrasService).runAutoRules(a.accountId, noon);
@@ -306,6 +408,10 @@ describe('Uygulama içeriği ve üye bildirimleri', () => {
       const base = '/pos/complaints/' + a.branchId;
       const row = (await a.api.get(base).expect(200)).body.items.find((c: { id: string }) => c.id === clientRequestId);
       expect(row).toMatchObject({ source: 'OTHER', fromApp: true, summary: body.message, status: 'NEW' });
+      // Şubenin süresi dolunca devredilen listesinde de aynı görünür; saklanan tür eski sürümün tanıdığı türdür.
+      await db.query('UPDATE pos_complaints SET escalated_at = now() WHERE id = $1', [clientRequestId]);
+      expect((await a.api.get('/pos/complaints-escalated').expect(200)).body.items.find((c: { id: string }) => c.id === clientRequestId)).toMatchObject({ source: 'OTHER', fromApp: true });
+      expect((await db.query('SELECT source FROM pos_complaints WHERE id = $1', [clientRequestId])).rows[0].source).toBe('OTHER');
       const act = (id: string, dto: object, k = a) => k.api.post(`${base}/${id}/action`).send({ action: 'REPLY', channel: 'APP', ...dto });
       await act(clientRequestId, {}).expect(400);
       expect((await act(clientRequestId, { note: 'x' }, b)).status).toBe(404);

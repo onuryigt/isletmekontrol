@@ -21,11 +21,14 @@ Panel uçları `businessId` ister (GET, DELETE, dosya yükleme, şube ve otomati
 
 ## Görsel yükleme
 
-`POST /mobile-admin/files?businessId=…` (multipart, alan adı `file`; JPEG, PNG, WebP; en çok 10 MB ve 50 megapiksel). Yanıt: `{ id, url, width, height, size }`. Sunucu uzun kenarı 1920 piksele küçültür, WebP yapar, konum bilgisini atar.
+`POST /mobile-admin/files?businessId=…` (multipart, alan adı `file`; JPEG, PNG, WebP; en çok 10 MB ve 25 megapiksel; aşamalı JPEG ve geçmeli PNG'de 12,5 megapiksel). Yanıt: `{ id, url, width, height, size }`. Sunucu uzun kenarı 1920 piksele küçültür, WebP yapar, konum bilgisini atar.
 
 - `url` olduğu gibi `imageUrl`, `coverUrl` ya da `frames[].imageUrl` alanına yazılır ve olduğu gibi `<img src>` olur.
 - 24 saat içinde bir kayda bağlanmayan dosya silinebilir; sonra kaydetmek 400 döner, fotoğraf yeniden seçilir.
-- Hatalar: 413 `FILE_TOO_LARGE`, 400 (tür ya da bozuk dosya).
+- Hatalar: 413 `FILE_TOO_LARGE`, 400 `IMAGE_PIXELS` (çok büyük; ekran küçültüp yeniden denemeyi önerir), 400 (tür ya da bozuk dosya), 503 `BUSY` (sırada çok görsel var; birkaç saniye sonra yeniden denenir). Gömülü resimle içerik kaydı da 503 dönebilir.
+- Ekran fotoğrafı göndermeden önce uzun kenarı 1920 piksele küçültürse yükleme hızlanır ve sınıra takılmaz.
+- Görsellerin herkese açık ucu bir ağdan dakikada 1200 isteğe kadar yanıt verir (429). Görseller telefonda kalıcı önbelleklenir.
+- Kendi dosya adresimiz tam `https://…` hâliyle yapıştırılırsa sunucu göreli adrese çevirir; dönen değer kullanılır.
 - Yeni alanlar yalnız yüklenen dosyayı ya da https adresini kabul eder. Eski ekranın gömülü (`data:`) gönderdiği JPEG, PNG ve WebP'yi sunucu kendisi dosyaya çevirir. GIF ve eskiden kaydedilmiş gömülü resimler olduğu gibi kalır.
 
 ## İçerik
@@ -37,7 +40,7 @@ Panel uçları `businessId` ister (GET, DELETE, dosya yükleme, şube ve otomati
 | `STORY` | Yeni alan `coverUrl`. Boşsa uygulamaya ilk karenin adresi `coverUrl` olarak döner |
 | `SLIDER`, `POPUP` | Eskisi gibi |
 | `INTRO` | Girişten önceki tanıtım. `imageUrl` zorunlu, `title`, `body`, `linkUrl`. En çok 5 etkin; altıncısı 409 `INTRO_LIMIT` |
-| `ARTICLE` | Yazı. `body` HTML (en çok 30.000 karakter), `summary` (en çok 300), `imageUrl`. `startsAt` yayın tarihidir; boşsa şimdi |
+| `ARTICLE` | Yazı. `body` HTML (düz metni en çok 30.000, etiketleriyle 100.000 karakter), `summary` (en çok 300), `imageUrl`. `startsAt` yayın tarihidir; boşsa şimdi. Okunamayan tarih 400 döner |
 
 - PATCH bütün içeriği yazar. Yalnız `coverUrl`, `summary` ve `sortOrder` gönderilmezse eski değerinde kalır; `coverUrl` ve `summary` `null` ile silinir.
 - Yazıda şu etiketler kalır: p, br, strong, em, u, ul, ol, li, h2, h3, blockquote, a (yalnız https ya da `/` ile başlayan adres). Başka etiket, nitelik, betik ve metin içi görsel atılır. Kaydın döndürdüğü `body` temizlenmiş hâlidir; düzenleyici onu göstersin.
@@ -72,7 +75,8 @@ Durum: taslak → (ileri tarihli) → kuyrukta → gönderiliyor → gönderildi
 | `POST /mobile-admin/audience` | `{ businessId, memberIds }` → `{ members, withDevice, selected, noConsent }` |
 
 - Yeni ekran `state` (`DRAFT`, `SCHEDULED`, `QUEUED`, `SENDING`, `SENT`) ve `audienceType` alanına bakar. `status` ve `audience` eski ekran içindir: ileri tarihli orada "Sırada", seçilen üyeler "Bütün üyeler" görünür. Seçilen sayısı `selectedCount`.
-- Zamanlayıcı dakikada bir bakar; gönderim en çok bir dakika gecikir ve her üyeye bir kez olur. O ana kadar uygulama kapatıldıysa gönderilmez, taslağa döner.
+- Zamanlayıcı dakikada bir bakar; gönderim en çok bir dakika gecikir ve her üyeye bir kez olur. O ana kadar uygulama kapatıldıysa gönderilmez, taslağa döner ve işlem kaydına yazılır (`mobile.campaign_unscheduled`, `automatic: true`).
+- **Yarıda kesilen gönderim:** sunucu gönderirken kapanırsa o andaki en çok 50 üyeye yeniden gönderilmez, çünkü bildirim gitmiş olabilir. Kampanyanın `unknown` alanı bu sayıyı verir (bitişten 10 dakika sonra kesinleşir); 0'dan büyükse "… üyenin sonucu bilinmiyor" yazılsın. Gönderim kaydında yeni ekran `outcome` alanına bakar: `SENT`, `FAILED`, `NO_DEVICE`, `SENDING`, `UNKNOWN`. Eski `status` bu ikisinde `FAILED` döner, nedeni `error` alanındadır.
 - **İzin:** elle seçilen üyeye yalnız ticari ileti izni varsa gider; izin gönderim anında yeniden bakılır. `noConsent` göndermeden önce gösterilsin. "Bütün üyeler", bakiye ve gelmeyenler kitlesi eskisi gibidir: telefonunda bildirimi açmış üyeye gider.
 - Üye seçme listesi `GET /loyalty/members` ucudur ve sadakat izni ister.
 - Tarayıcı bildirimi görseli `image` alanında gelir. Hizmet çalışanı `showNotification` seçeneklerine `image` eklemeli; eklenmezse bildirim görselsiz görünür.
@@ -104,4 +108,13 @@ Durum: taslak → (ileri tarihli) → kuyrukta → gönderiliyor → gönderildi
 ## Bilinmesi gerekenler
 
 - Yazıda ve hikâyede video yoktur.
-- Sunucu eski sürüme döndürülecekse önce "seçilen üyeler" kitleli kuyruktaki kampanyaların bitmesi beklenir: eski sürüm bu kitleyi tanımaz ve bütün üyelere gönderir. İleri tarihli olanlara dokunmaz.
+
+## Eski sürüme dönüş
+
+Önceden bir şey durdurmak gerekmez; eski panel de açılır, çünkü yeni durumlar eski sürümün tanıdığı değerlerle saklanır.
+
+- **Seçilen üyeler:** kampanya veritabanında "bakiyesi en az 2.147.483.647" kitlesiyle durur. Eski panelde öyle görünür; "Gönder"e basılsa da kimseye gitmez. Yarım kalan gönderim kalan üyelere gitmeden biter.
+- **İleri tarihli:** eski panelde taslak görünür ve kendiliğinden gitmez. "Gönder"e basılırsa hemen gider. Yeni sürüm geri geldiğinde zamanı geçmiş olanlar hemen gönderilir: gitmesi istenmeyenler dönüşten önce taslağa alınsın.
+- **Öneri:** şikâyet listesinde "Diğer" görünür; yanıtı üyeye gitmez.
+- **Yazı, tanıtım, hikâye kapağı, şube uygulama bilgileri, hoş geldin:** gösterilmez, veri kalır.
+- **Üç yeni izin:** eski sürüm yok sayar, sayfa yine `LOYALTY_MANAGE` ile açılır.
