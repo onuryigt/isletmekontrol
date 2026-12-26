@@ -514,6 +514,8 @@ const sozluk: Record<string, string> = {
   "Kazanım sınırı aşıldı.": "Earning limit exceeded.",
   "Kazanım ve ödül için ürün seçin.": "Select products for earning and reward.",
   "Kendi düzeltme talebinizi onaylayamazsınız; başka bir yönetici onaylamalı.": "You cannot approve your own correction request; another manager must approve it.",
+  "Bu ödeme \"alınmadı\" diye kapatılmış. Para alındıysa ödemeyi yeniden girin.": "This payment was closed as “not taken”. If the money was taken, enter the payment again.",
+  "Bu ödemeyi başka biri başlatmış. Kapatmak için bir yetkili PIN girmeli.": "Someone else started this payment. An authorized person must enter a PIN to close it.",
   "Kendi işleminizi onaylayamazsınız.": "You cannot approve your own operation.",
   "Kendi işleminizi onaylayamazsınız; başka bir yetkili PIN girmeli.": "You cannot approve your own action; another authorized person must enter a PIN.",
   "Kesirli miktar yalnız kilogramla satılan ürünlerde kullanılabilir.": "Fractional quantities can only be used for products sold by the kilogram.",

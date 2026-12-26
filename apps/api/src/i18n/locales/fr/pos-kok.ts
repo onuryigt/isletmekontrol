@@ -525,6 +525,8 @@ const sozluk: Record<string, string> = {
   "Kazanım sınırı aşıldı.": "Plafond de gain dépassé.",
   "Kazanım ve ödül için ürün seçin.": "Sélectionnez un produit pour le gain et la récompense.",
   "Kendi düzeltme talebinizi onaylayamazsınız; başka bir yönetici onaylamalı.": "Vous ne pouvez pas valider votre propre demande de correction ; un autre responsable doit la valider.",
+  "Bu ödeme \"alınmadı\" diye kapatılmış. Para alındıysa ödemeyi yeniden girin.": "Ce paiement a été clôturé comme « non encaissé ». Si l’argent a été encaissé, saisissez à nouveau le paiement.",
+  "Bu ödemeyi başka biri başlatmış. Kapatmak için bir yetkili PIN girmeli.": "Ce paiement a été commencé par une autre personne. Pour le clôturer, une personne autorisée doit saisir son code PIN.",
   "Kendi işleminizi onaylayamazsınız.": "Vous ne pouvez pas valider votre propre opération.",
   "Kendi işleminizi onaylayamazsınız; başka bir yetkili PIN girmeli.": "Vous ne pouvez pas valider votre propre opération ; une autre personne autorisée doit saisir son PIN.",
   "Kesirli miktar yalnız kilogramla satılan ürünlerde kullanılabilir.": "Une quantité fractionnaire n’est possible que pour les produits vendus au kilogramme.",

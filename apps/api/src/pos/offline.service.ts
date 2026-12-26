@@ -13,21 +13,23 @@
  * `report`: cihazın eşitleme günlüğü özeti (kopma/dönüş, sayılar, test kipi)
  * saklanır, terminalin `lastSyncAt`'i güncellenir ve işlem kaydına yazılır.
  */
-import { BadRequestException, ConflictException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 import { audit } from '../audit/audit';
 import { rejectedValue, saveableCopy } from '../common/unsaveable-value';
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { relayMarkStorage } from '../db/request-context';
+import { tmsg } from '../i18n/msg';
 import { tillRefusal } from './drawer/rules';
-import { CashDiffDto, QueueStatusDto, ReplayDto, ReplayOpDto, SyncReportDto } from './offline.dto';
+import { AbandonPaymentDto, CashDiffDto, QueueStatusDto, ReplayDto, ReplayOpDto, SyncReportDto } from './offline.dto';
 import { clientTime } from './offline-time';
 import { jobView } from './printing/print-queue.service';
 import { requestStatus } from './printing/print-terminal.service';
 import { OpenTicketDto, TicketCommandDto } from './pos.dto';
+import { verifyPin } from './pin-check';
 import type { StaffCtx, TerminalCtx } from './pos-auth.service';
-import { type DroppedNote, PosTicketsService, type TicketView } from './tickets.service';
+import { type DroppedNote, PAYMENT_ABANDONED, PosTicketsService, type TicketView } from './tickets.service';
 
 export type ReplayStatus = 'ok' | 'duplicate' | 'error' | 'skipped';
 
@@ -568,7 +570,7 @@ export class PosOfflineService {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const ev = await tx.posTicketEvent.findUnique({
         where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId } },
-        select: { ticketId: true, type: true, createdAt: true, offline: true, ticket: { select: { branchId: true } } },
+        select: { ticketId: true, type: true, createdAt: true, offline: true, actorName: true, ticket: { select: { branchId: true } } },
       });
       const diff = await tx.posCashDiff.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId } } });
       const jobs = await tx.posPrintJob.findMany({ where: { branchId: ctx.branchId, dedupeKey: { startsWith: `${clientOpId}:` } }, orderBy: { createdAt: 'asc' } });
@@ -578,9 +580,46 @@ export class PosOfflineService {
       // Başka şubenin işlemi görünmez (aynı hesapta da).
       if (!ev || ev.ticket.branchId !== ctx.branchId) return { clientOpId, applied: false as const, cashDiff, print: printJobs.length ? { status: requestStatus(printJobs), jobs: printJobs } : null };
       const ticket = await this.tickets.viewIn(tx, ctx, ev.ticketId);
+      // "Alınmadı" diye kapatılmış ödeme uygulanmamıştır ve artık uygulanamaz.
+      if (ev.type === PAYMENT_ABANDONED) return { clientOpId, applied: false as const, abandoned: { at: ev.createdAt, byName: ev.actorName }, ticketId: ev.ticketId, ticket, cashDiff, print: null };
       const payment = await tx.posTicketPayment.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId } }, select: { id: true, kind: true, name: true, amount: true, tendered: true, change: true, status: true, offline: true, matchStatus: true } });
       return { clientOpId, applied: true as const, type: ev.type, ticketId: ev.ticketId, appliedAt: ev.createdAt, offline: ev.offline, ticket, payment, cashDiff, print: printJobs.length ? { status: requestStatus(printJobs), jobs: printJobs } : null };
     });
+  }
+
+  /**
+   * `POST /pos/ops/:clientOpId/abandon`: yanıtı kaybolan ödemeyi "alınmadı" diye kapatır.
+   * `opStatus`un "uygulanmadı" yanıtı kesin değildir: istek hâlâ yolda olabilir. Bu uç, ödemeyle
+   * aynı adisyon kilidinde ya işlenmiş ödemeyi döner ya da kimliği kapatır; sonra gelen aynı
+   * ödeme 409 `POS_PAYMENT_ABANDONED` alır. Başkasının başlattığı ödemeyi onay yetkisi olan kapatır.
+   */
+  async abandonPayment(ctx: StaffCtx, clientOpId: string, dto: AbandonPaymentDto) {
+    const branch = { id: ctx.branchId, businessId: ctx.businessId };
+    if (!ctx.access.coversBranch('POS_TAKE_PAYMENT', branch)) throw new ForbiddenException({ statusCode: 403, code: 'POS_PAYMENT_NOT_ALLOWED', message: 'Ödeme alma yetkiniz yok.' });
+    let approvedBy: string | null = null;
+    if (dto.startedByMembershipId.toLowerCase() !== ctx.membershipId && !ctx.access.coversBranch('POS_APPROVE', branch)) {
+      if (!dto.approval) throw new ForbiddenException({ statusCode: 403, code: 'POS_ABANDON_APPROVAL_REQUIRED', message: tmsg('Bu ödemeyi başka biri başlatmış. Kapatmak için bir yetkili PIN girmeli.') });
+      const head = await this.db.run({ accountId: ctx.accountId }, (tx) => tx.posTicket.findUnique({ where: { id: dto.ticketId }, select: { id: true, number: true, branchId: true } }));
+      approvedBy = (await verifyPin(this.db, ctx, dto.approval.membershipId, dto.approval.pin, PAYMENT_ABANDONED, head?.branchId === ctx.branchId ? head : null)).fullName;
+    }
+    await this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      await tx.$queryRaw`SELECT id FROM pos_tickets WHERE id = ${dto.ticketId}::uuid FOR UPDATE`;
+      const t = await tx.posTicket.findUnique({ where: { id: dto.ticketId }, select: { id: true, branchId: true, number: true, version: true } });
+      if (!t || t.branchId !== ctx.branchId) throw new NotFoundException({ statusCode: 404, code: 'POS_TICKET_NOT_FOUND', message: 'Adisyon bulunamadı.' });
+      const key = { accountId_clientOpId: { accountId: ctx.accountId, clientOpId } };
+      // İşlenmiş, kapatılmış ya da kasa farkına yazılmış: sonuç `opStatus`tan okunur.
+      if ((await tx.posTicketEvent.findUnique({ where: key, select: { id: true } })) || (await tx.posCashDiff.findUnique({ where: key, select: { id: true } }))) return;
+      const meta = { amount: dto.amount, startedBy: dto.startedByMembershipId, approvedBy };
+      // Sürüm artmaz: adisyonun kalemi ve tutarı değişmedi, kuyruktaki işlemler çakışmaya düşmesin.
+      await tx.posTicketEvent.create({
+        data: { accountId: ctx.accountId, ticketId: t.id, clientOpId, type: PAYMENT_ABANDONED, payload: meta, versionAfter: t.version, terminalId: ctx.terminalId, membershipId: ctx.membershipId, actorName: ctx.staffName, amount: dto.amount },
+      });
+      await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, {
+        action: 'pos.payment_abandoned', entityType: 'PosTicket', entityId: t.id,
+        meta: { terminal: ctx.terminalName, staff: ctx.staffName, ticketNumber: t.number, clientOpId, ...meta },
+      });
+    });
+    return this.opStatus(ctx, clientOpId);
   }
 
   /**

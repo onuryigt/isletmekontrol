@@ -95,13 +95,16 @@ import { clientTime, offlineCommandAt } from './offline-time';
 import { prepareLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
 
+/** Yanıtı kaybolan ödeme "alınmadı" diye kapatıldı: aynı kimlikle gelen ödeme artık işlenmez. */
+export const PAYMENT_ABANDONED = 'PAYMENT_ABANDONED';
+
 export const TICKET_INCLUDE = {
   lines: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] },
   payments: { orderBy: { createdAt: 'asc' } },
   terminal: { select: { name: true } },
   table: { select: { id: true, name: true, area: { select: { name: true } } } },
   refunds: { orderBy: { seq: 'asc' } },
-  events: { where: { clientOpId: { not: null } }, select: { clientOpId: true, versionAfter: true }, orderBy: [{ versionAfter: 'asc' }, { clientOpId: 'asc' }] },
+  events: { where: { clientOpId: { not: null }, type: { not: PAYMENT_ABANDONED } }, select: { clientOpId: true, versionAfter: true }, orderBy: [{ versionAfter: 'asc' }, { clientOpId: 'asc' }] },
 } satisfies Prisma.PosTicketInclude;
 /** POS-5: `load` cari adlarını ve bekleyen banka QR ödemelerinin QR görselini (SVG) ekler. */
 type TicketRow = Prisma.PosTicketGetPayload<{ include: typeof TICKET_INCLUDE }> & { partyNames?: Record<string, string>; qrSvgs?: Record<string, string>; returnable?: string[] };
@@ -2259,6 +2262,12 @@ export function shortName(name: string) {
 // Aynı anahtarın farklı adisyon veya komutta kullanılması başarılı bir tekrar değildir.
 // Bu denetim hem normal sorguda hem de eşzamanlı benzersizlik ihlalinde yapılır.
 function assertSameOperation(seen: { ticketId: string; type: string }, type: string, ticketId?: string) {
+  if (seen.type === PAYMENT_ABANDONED && type === 'PAY') {
+    throw new ConflictException({
+      statusCode: 409, code: 'POS_PAYMENT_ABANDONED',
+      message: tmsg('Bu ödeme "alınmadı" diye kapatılmış. Para alındıysa ödemeyi yeniden girin.'),
+    });
+  }
   if (seen.type !== type || (ticketId && seen.ticketId !== ticketId.toLowerCase())) {
     throw new ConflictException({
       statusCode: 409, code: 'POS_OPERATION_CONFLICT',
