@@ -743,6 +743,8 @@ export const AUDIT_ACTIONS = {
   'pos.role_limits_updated': 'Satış ekranı rol limitleri değişti',
   'pos.cash_limits_updated': 'Nakit sınırı değişti',
   'pos.currency_rates_updated': 'Kasa döviz kurları değişti',
+  'pos.price_list_saved': 'Fiyat listesi değişti',
+  'pos.price_list_deleted': 'Fiyat listesi silindi',
   'pos.reservation_created': 'Rezervasyon alındı',
   'pos.reservation_updated': 'Rezervasyon değişti',
   'pos.reservation_status': 'Rezervasyonun durumu değişti',

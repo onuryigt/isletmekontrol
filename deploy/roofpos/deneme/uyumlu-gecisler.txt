@@ -23,3 +23,5 @@
 20270301278100_kisi_dagilimi 980fa7deacf9b3f499f0a4b48407a515d74a8317310775b4e5e1f25ffb1a792a
 # Yeni rezervasyon ve kara liste tabloları; eski sürüm bilmez ve etkilenmez.
 20270301278200_rezervasyon e3b2cab5b20ffaf3f9a7335745f40d6338c8340271b0d050e40c346ecd184b42
+# Yeni fiyat listesi tabloları; eski sürüm bilmez ve bugünkü fiyatı kullanır.
+20270301278300_fiyat_listeleri 7ccf72486004984d550f0d03e8e126dc172eb3f46a88c0949318ad2bdf07865d

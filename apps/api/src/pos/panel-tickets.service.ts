@@ -794,7 +794,7 @@ export class PosPanelTicketsService {
     // Fiyat: satıştaki kuralın aynısı (zamanı gelen ileri tarihli fiyat, şube fiyatı, kanal fiyatı).
     await applyDuePrices(tx, ctx.accountId, ctx.businessId);
     const defs = await loadMenuDefs(tx, ctx.businessId, ctx.branchId, [item.id]);
-    await applyChannel(tx, ctx.branchId, ticket.orderType, defs);
+    await applyChannel(tx, ctx.branchId, ticket.orderType, defs, ticket.tableId);
     const def = defs.items.get(item.id);
     const row = defs.rows.get(item.id);
     if (!def || !row || !effectivePrice(row, row.prices[0]).available) throw conflict('POS_ITEM_UNAVAILABLE', tmsg('{name} bu şubede satışa kapalı.', { name: item.name }));
@@ -914,7 +914,7 @@ export class PosPanelTicketsService {
     return this.db.run({ accountId: access.accountId }, async (tx) => {
       const line = await tx.posTicketLine.findUnique({ where: { id: lineId }, select: { ticketId: true, parentLineId: true, removedAt: true, menuItemId: true, quantity: true, unitPrice: true, total: true } });
       if (!line || line.ticketId !== id || line.parentLineId || line.removedAt) throw new NotFoundException({ statusCode: 404, code: 'POS_LINE_NOT_FOUND', message: 'Kalem bulunamadı.' });
-      const ticket = await tx.posTicket.findUniqueOrThrow({ where: { id }, select: { orderType: true } });
+      const ticket = await tx.posTicket.findUniqueOrThrow({ where: { id }, select: { orderType: true, tableId: true } });
       const unit = line.menuItemId ? (await tx.posMenuItem.findUnique({ where: { id: line.menuItemId }, select: { saleUnit: true } }))?.saleUnit : null;
       const needle = foldTr(q ?? '');
       const rows = await tx.posMenuItem.findMany({
@@ -925,7 +925,7 @@ export class PosPanelTicketsService {
       const hits = rows.filter((x) => !needle || foldTr(x.name).includes(needle) || foldTr(x.code ?? '').includes(needle)).slice(0, 40);
       if (!hits.length) return { items: [], current: { unitPrice: line.unitPrice, quantity: Number(line.quantity) } };
       const defs = await loadMenuDefs(tx, ctx.businessId, ctx.branchId, hits.map((h) => h.id));
-      await applyChannel(tx, ctx.branchId, ticket.orderType, defs);
+      await applyChannel(tx, ctx.branchId, ticket.orderType, defs, ticket.tableId);
       const items = hits.flatMap((h) => {
         const def = defs.items.get(h.id);
         const row = defs.rows.get(h.id);

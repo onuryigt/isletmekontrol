@@ -1294,9 +1294,9 @@ export class PosTicketsService {
   }
 
   /** Ürünün şubedeki tanımıyla seçimi çözer (`choosable`: kasa seçim penceresi açar); seçim hatası 400 ve açıklamalı kod. */
-  private async resolve(tx: Tx, ctx: StaffCtx, menuItemId: string, dto: TicketCommandDto, portionPick: string | null = null, channel = 'TAKEAWAY') {
+  private async resolve(tx: Tx, ctx: StaffCtx, menuItemId: string, dto: TicketCommandDto, portionPick: string | null = null, channel = 'TAKEAWAY', tableId: string | null = null) {
     const defs = await loadMenuDefs(tx, ctx.businessId, ctx.branchId, [menuItemId]);
-    await applyChannel(tx, ctx.branchId, channel, defs);
+    await applyChannel(tx, ctx.branchId, channel, defs, tableId);
     const def = defs.items.get(menuItemId);
     if (!def) throw bad('POS_ITEM_NOT_FOUND', tmsg('Ürün bulunamadı.'));
     let options = dto.options;
@@ -1388,7 +1388,7 @@ export class PosTicketsService {
    * `barcode_search` seçim listesi): şubede satıştaki, tükenmemiş ve bu boyu
    * gizlemeyen ürünler; ad, boy ve o boyla birim fiyat.
    */
-  private async barcodeCandidates(tx: Tx, ctx: StaffCtx, opt: { id: string; groupId: string }, channel: string) {
+  private async barcodeCandidates(tx: Tx, ctx: StaffCtx, opt: { id: string; groupId: string }, channel: string, tableId: string | null) {
     const links = await tx.posMenuItemOptionGroup.findMany({
       where: { accountId: ctx.accountId, groupId: opt.groupId, item: { archivedAt: null, active: true, businessId: ctx.businessId } },
       select: { itemId: true, hiddenOptionIds: true, item: { select: { sortOrder: true, name: true } } },
@@ -1400,7 +1400,7 @@ export class PosTicketsService {
       loadMenuDefs(tx, ctx.businessId, ctx.branchId, visible.map((l) => l.itemId)),
       dailyLimits(tx, ctx),
     ]);
-    await applyChannel(tx, ctx.branchId, channel, defs);
+    await applyChannel(tx, ctx.branchId, channel, defs, tableId);
     if (defs.soldOutOptions.has(opt.id)) throw bad('POS_OPTION_UNAVAILABLE', tmsg('Okutulan boy tükendi.'));
     return visible
       .sort((a, b) => a.item.sortOrder - b.item.sortOrder || a.item.name.localeCompare(b.item.name, 'tr'))
@@ -1450,7 +1450,7 @@ export class PosTicketsService {
     if (!item && dto.barcode && !dto.menuItemId) {
       const opt = await tx.posOption.findFirst({ where: { barcode: dto.barcode, archivedAt: null, active: true, group: { businessId: ctx.businessId, archivedAt: null, kind: 'PORTION' } }, select: { id: true, groupId: true } });
       if (opt) {
-        const candidates = await this.barcodeCandidates(tx, ctx, opt, channel);
+        const candidates = await this.barcodeCandidates(tx, ctx, opt, channel, t.tableId);
         if (candidates.length > 1) throw bad('POS_BARCODE_AMBIGUOUS', tmsg('Bu boy barkodu birden çok üründe; hangi ürün olduğunu seçin.'), { barcode: dto.barcode, candidates });
         if (!candidates.length) throw bad('POS_ITEM_UNAVAILABLE', tmsg('Bu boyda satışa açık ürün yok.'));
         portionPick = opt.id;
@@ -1476,7 +1476,7 @@ export class PosTicketsService {
     if (!fromCart && !effects.waste) assertSaleWindow(item, ctx.timezone, orderedAt ?? new Date());
     // POS-3: şubede tükendi işaretli ürün eklenemez; sayaçlıysa sayaç düşer (bütün terminallere anında yayılır).
     const limitStart = await this.consume(tx, ctx, item.id, item.name, qty, effects);
-    const r = await this.resolve(tx, ctx, item.id, dto, portionPick, channel);
+    const r = await this.resolve(tx, ctx, item.id, dto, portionPick, channel, t.tableId);
     // POS-4: açık fiyatlı ürün — fiyat satışta girilir (katalog fiyatı önerilen fiyattır).
     let listUnitPrice: number | null = null;
     if (item.openPrice) {
@@ -1746,7 +1746,7 @@ export class PosTicketsService {
           payload = { lineId: line.id, name: line.name, from: { name: line.name, quantity: Number(line.quantity) }, quantity: qty, note, ...(lineScope.dropped.length ? { droppedNotes: lineScope.dropped } : {}) };
           break;
         }
-        const r = await this.resolve(tx, ctx, line.menuItemId, dto, null, t.orderType);
+        const r = await this.resolve(tx, ctx, line.menuItemId, dto, null, t.orderType, t.tableId);
         await this.consume(tx, ctx, line.menuItemId, line.name, qty - Number(line.quantity), effects, line.createdAt);
         await this.removeDescendants(tx, line.id, live, now, ctx.staffName);
         await tx.posTicketLine.update({ where: { id: line.id }, data: { name: r.name, unitPrice: r.unitPrice, quantity: new Prisma.Decimal(qty), total: lineTotal(r.unitPrice, qty), portionMilli: r.portionMilli ?? null, configKey: r.configKey, note } });

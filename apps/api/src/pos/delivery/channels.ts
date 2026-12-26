@@ -1,5 +1,6 @@
 import type { Tx } from '../../db/prisma.service';
 import type { MenuDefs } from '../option-defs';
+import { listPrices } from '../price-lists/price-lists';
 import type { CatalogItem } from '../selection';
 
 /** Hedef türleri ürün, seçenek ve menü bölümündeki bileşendir. Sıfır geçerli fiyattır. */
@@ -22,7 +23,11 @@ export function channelPrices(items: Iterable<CatalogItem>, prices: Map<string, 
   return [...targets].map(([target, v]) => ({ target, ...v }));
 }
 
-export async function applyChannel(tx: Tx, branchId: string, channel: string, defs: MenuDefs) {
-  const rows = await tx.posChannelPrice.findMany({ where: { branchId, channel } });
-  return channelPrices(defs.items.values(), new Map(rows.map(r => [r.target, r.price])));
+/**
+ * Geçerli fiyat, özelden genele: masanın bölümüne bağlı liste, satış kanalının fiyatı, şubeye bağlı liste,
+ * şube ve merkez fiyatı. `tableId` masadaki adisyonda verilir.
+ */
+export async function applyChannel(tx: Tx, branchId: string, channel: string, defs: MenuDefs, tableId?: string | null) {
+  const [rows, lists] = await Promise.all([tx.posChannelPrice.findMany({ where: { branchId, channel } }), listPrices(tx, branchId, tableId)]);
+  return channelPrices(defs.items.values(), new Map([...lists.branch, ...rows, ...lists.area].map(r => [r.target, r.price])));
 }

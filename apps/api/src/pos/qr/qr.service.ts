@@ -158,7 +158,7 @@ export class QrService {
         include: { menuCategory: { select: { name: true, nameI18n: true } } }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }]
       });
       const defs = await loadMenuDefs(tx, businessId, s.branchId, null);
-      await applyChannel(tx, s.branchId, priceSourceOf({ qr, kiosk: kioskCfg, app: appCfg }, surface), defs);
+      await applyChannel(tx, s.branchId, priceSourceOf({ qr, kiosk: kioskCfg, app: appCfg }, surface), defs, s.tableId);
       // M22: kanalda kapalı kategori (ve bütün alt kategorileri) listelenmez. M11: ürün kategori yoluyla gruplanır.
       const cats = await loadVisibilityCategories(tx, businessId);
       const hiddenCats = hiddenCategoryIds(cats, surface);
@@ -397,7 +397,7 @@ export class QrService {
       const view = term ? null : await tableView(tx, s, table, new Date(), timezone);
       await checkOrderRules(tx, { businessId: branch.businessId, timezone }, qr, lines, view, term ? 'KIOSK' : 'QR');
       const priceSource = priceSourceOf({ qr, kiosk }, term ? 'KIOSK' : 'QR');
-      const cart = await validateCart(tx, ctx, qr, lines, term ? 'KIOSK' : 'QR', priceSource);
+      const cart = await validateCart(tx, ctx, qr, lines, term ? 'KIOSK' : 'QR', priceSource, tableId);
       if (!validTicketToken(term ? kioskKey(term, dto.session) : ticket!.id, dto.ticketToken)) {
         throw new ForbiddenException('Oturum değişti. Menüyü yenileyin.');
       }
@@ -465,7 +465,8 @@ export class QrService {
     if (approve) {
       const lines = storedCart(row.selection);
       const { qr, branch } = await settings(tx, ctx);
-      const cart = await validateCart(tx, ctx, qr, lines);
+      const at = await tx.posTicket.findFirst({ where: { id: row.ticketId, accountId, branchId }, select: { tableId: true } });
+      const cart = await validateCart(tx, ctx, qr, lines, 'QR', undefined, at?.tableId);
       if (branch.minimum) {
         const current = await tx.posTicket.findFirst({ where: { id: row.ticketId, accountId, branchId, status: 'OPEN' } });
         if (!current) throw closed();

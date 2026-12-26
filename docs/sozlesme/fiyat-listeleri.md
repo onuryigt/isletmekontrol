@@ -1,0 +1,21 @@
+# Adlı fiyat listeleri: ekran sözleşmesi
+
+Sunucu hazır, ekran yapılmadı. "Bahçe", "Sahil şubeleri" gibi bir liste açılır, yalnız farklı fiyatlar yazılır, sonra bölümlere ya da şubelere bağlanır. Yetki: `POS_MANAGE`, işletmenin tamamı.
+
+| Uç | İş |
+|---|---|
+| `GET /pos-admin/price-lists?businessId` | Listeler: fiyat sayısı, bağlı şube ve bölümler, `canEdit` |
+| `GET /pos-admin/price-lists/:id` | Fiyatlar: `target`, `name`, `centerPrice`, `price` |
+| `POST /pos-admin/price-lists` | `businessId`, `name`, `copyFromId` (kopya) |
+| `PUT /pos-admin/price-lists/:id` | Adını değiştirir |
+| `PUT /pos-admin/price-lists/:id/prices` | `prices: [{ target: "item:<ürün>" ya da "option:<seçenek>", price }]`; yalnız gönderilenler değişir, `price: null` listeden çıkarır |
+| `POST /pos-admin/price-lists/:id/fill` | Toplu: `from: "CENTER"` ya da `"LIST"`, `percentBp`, `amount`, `roundTo`, `categoryIds` |
+| `PUT /pos-admin/price-lists/:id/links` | `branchIds`, `areaIds` tam listesi. Yer başka listedeyse bu listeye geçer |
+| `DELETE /pos-admin/price-lists/:id` | Siler; o yerler eski fiyatına döner |
+
+Geçerli fiyat, özelden genele: masanın bölümüne bağlı liste, satış kanalının fiyatı, şubeye bağlı liste, şube fiyatı, merkez fiyatı.
+
+- Kasa: `GET /pos/menu/terminal` yanıtında `areaPrices: [{ name, areaIds, prices: [{ target, price }] }]`. Masanın bölümü `areaIds` içindeyse ürünün ve seçeneğin fiyatı buradan gösterilir. Alan yoksa bölüm listesi yoktur. Kesin fiyatı sunucu yazar.
+- Masadaki QR menü ve QR sipariş aynı fiyatı kullanır.
+- Adisyon başka bölüme taşınınca eklenmiş kalemlerin fiyatı değişmez, yeni eklenenler yeni bölümün fiyatıyla girer.
+- Liste fiyatı hemen geçer; fiyat versiyonu taslağına girmez. Ekran bunu söylemeli.

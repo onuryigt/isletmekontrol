@@ -92,7 +92,7 @@ it('gramlar birleşir, sınır bir gram aşılamaz, yarım kg yalnız kg birimin
   const empty = { findMany: async () => [] };
   const tx = {
     posMenuItem: { count: async () => 1, findMany: async () => [row] },
-    posMenuItemPrice: empty, posMenuItemOptionGroup: empty, posChannelPrice: empty,
+    posMenuItemPrice: empty, posMenuItemOptionGroup: empty, posChannelPrice: empty, posPriceListLink: empty,
     posStockOut: { findMany: async () => [{ menuItemId: line.menuItemId, remaining: 1, remainingMilli: 0 }] },
   } as unknown as Tx;
   const half = { ...line, quantity: 0.5 };
