@@ -9,7 +9,6 @@
  * satırların KDV oranlarına net ağırlığıyla paylaştırılır. Bütün paylaştırma
  * `allocate` ile: toplamlar her zaman kuruşu kuruşuna tutar.
  */
-import type { Prisma } from '@prisma/client';
 
 import { allocate, lineTotal, vatOf } from './money';
 
@@ -55,7 +54,7 @@ export interface PriceTicket {
   discountValue?: number | null;
   discountMaxAmount?: number | null;
   /** `ExtraDiscount[]` (JSON sütunu). */
-  extraDiscounts?: Prisma.JsonValue;
+  extraDiscounts?: unknown;
   serviceChargeType?: string | null;
   serviceChargeValue?: number | null;
   guestCount?: number | null;
@@ -235,7 +234,7 @@ export function percentOf(amount: number, base: number): number {
 /** Kayıtlı kalemlerden tek fiyat hesabı. Ödeme, sadakat, fiş ve müşteri ekranı aynı neti kullanır. */
 export function priceOf(t: PriceTicket & {
   /** Zorunlu: sorguda unutulursa toplam yanlış çıkar. */
-  extraDiscounts: Prisma.JsonValue;
+  extraDiscounts: unknown;
   promoDiscount: number;
   lines: (Omit<PriceLine, 'quantity'> & { quantity: number | { toNumber(): number }; removedAt: Date | null; promoDiscount: number })[];
 }): Pricing {

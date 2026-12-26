@@ -9,3 +9,5 @@ Sunucu hazır, ekran yapılmadı. Bugünkü ekran değişmeden çalışır: `add
 - Kaldırma: `{ "type": "REMOVE_DISCOUNT", "discountKey": "<discounts[].id>" }` yalnız o indirimi, `discountKey` verilmezse hepsini kaldırır. Kimlikler her yanıtta yeniden okunmalıdır; ilk indirim kalkınca sıradaki ilk sıraya geçer.
 - Hatalar (400): `POS_DISCOUNT_LIMIT` (en çok 5), `POS_DISCOUNT_DUPLICATE` (aynı tanımlı indirim), `POS_NO_DISCOUNT`, `POS_COMMAND_INVALID` (kaleme ikinci indirim).
 - Kapanan satışta indirim adları ve sebepleri ` + ` ile birleşir.
+
+**Kesintide tutar:** `apps/web/src/pages/pos/ticketPricing.ts` şu an yalnız ilk indirimi (`discount`) hesaba katar. Birden çok indirimi olan adisyonda `discounts[]` listesinin kalanı `priceTicket`'a `extraDiscounts` olarak verilmeli; yoksa internet kesikken eklenen kalemle ekrandaki toplam fazla görünür.
