@@ -37,7 +37,7 @@ import { eventPayloadFor, seesCost } from '../stock/cost-access';
 import { actorName } from '../stock/stock-common';
 import { effectivePrice } from './catalog.service';
 import { applyChannel } from './delivery/channels';
-import { lineTotal } from './money';
+import { amountOf, fits } from './line-amount';
 import { loadMenuDefs } from './option-defs';
 import { OPEN_RETURN, refundParts } from './payments';
 import type { ApprovalPinDto, TicketCommandDto } from './pos.dto';
@@ -827,7 +827,7 @@ export class PosPanelTicketsService {
       for (const c of list) {
         const q = roundQty(parentQty * c.unitQuantity);
         const fid = randomUUID();
-        fakeChildren.push({ ...line, id: fid, parentLineId: parentId, menuItemId: c.menuItemId ?? null, kind: c.kind, name: c.name, productKey: c.productKey, taxRateBp: c.taxRateBp, unitPrice: c.unitPrice, quantity: new Prisma.Decimal(q), portionMilli: c.portionMilli ?? null, total: lineTotal(c.unitPrice, q), treat: false, discountType: null, discountValue: null, discountMaxAmount: null, promoDiscount: 0, removedAt: null });
+        fakeChildren.push({ ...line, id: fid, parentLineId: parentId, menuItemId: c.menuItemId ?? null, kind: c.kind, name: c.name, productKey: c.productKey, taxRateBp: c.taxRateBp, unitPrice: c.unitPrice, quantity: new Prisma.Decimal(q), portionMilli: c.portionMilli ?? null, total: amountOf(c.unitPrice, q), treat: false, discountType: null, discountValue: null, discountMaxAmount: null, promoDiscount: 0, removedAt: null });
         flatten(c.children, fid, q);
       }
     };
@@ -840,9 +840,10 @@ export class PosPanelTicketsService {
       unitPrice = Math.round((oldAmount - childAmount) / qty);
       if (unitPrice < 0) throw new BadRequestException({ statusCode: 400, code: 'POS_KEEP_PRICE_IMPOSSIBLE', message: 'Yeni ürünün seçim tutarı eski kalem tutarını aşıyor; fiyat korunamaz.' });
     }
-    const newTop: LineRow = { ...line, menuItemId: item.id, name: r.name, unitPrice, total: lineTotal(unitPrice, qty), portionMilli: r.portionMilli ?? null, taxRateBp: item.taxRateBp, promoDiscount: 0 };
+    const newTop: LineRow = { ...line, menuItemId: item.id, name: r.name, unitPrice, total: amountOf(unitPrice, qty), portionMilli: r.portionMilli ?? null, taxRateBp: item.taxRateBp, promoDiscount: 0 };
     const before = pricingOf({ ...ticket, lines });
     const after = pricingOf({ ...ticket, lines: [...lines.filter((l) => !subtreeIds.has(l.id)), newTop, ...fakeChildren] });
+    fits(after.total);
     const payments = await tx.posTicketPayment.findMany({ where: { ticketId }, select: { amount: true, status: true } });
     const paid = payments.filter((p) => p.status === 'SUCCESS').reduce((a, p) => a + p.amount, 0);
     const pending = payments.filter((p) => p.status === 'PENDING').reduce((a, p) => a + p.amount, 0);
@@ -974,7 +975,7 @@ export class PosPanelTicketsService {
           quantity: new Prisma.Decimal(qty),
           unitQuantity: new Prisma.Decimal(c.unitQuantity),
           portionMilli: c.portionMilli ?? null,
-          total: lineTotal(c.unitPrice, qty),
+          total: amountOf(c.unitPrice, qty),
           optionGroupId: c.groupId ?? null,
           groupName: c.groupName ?? null,
           optionId: c.optionId ?? null,
@@ -1042,7 +1043,7 @@ export class PosPanelTicketsService {
             categoryName: p.item.categoryName,
             taxRateBp: p.item.taxRateBp,
             unitPrice: p.unitPrice,
-            total: lineTotal(p.unitPrice, p.quantity),
+            total: amountOf(p.unitPrice, p.quantity),
             portionMilli: p.portionMilli,
             configKey: p.configKey,
             listUnitPrice: p.keepPrice && p.listUnitPrice !== p.unitPrice ? p.listUnitPrice : null,

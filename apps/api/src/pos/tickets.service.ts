@@ -45,7 +45,8 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { customerRefOf, normalizeMemberCode, normalizeMobile } from '../sales/customer-ref';
 import { checkChangedQuantity, checkNights } from './catalog-settings';
 import { counterFields, counterState } from './stock-counter';
-import { QTY_SCALE, toMilli, changeFor, matchingWeight, MAX_AMOUNT, MAX_ENTRY, isValidQuantity, lineTotal, totalsOf } from './money';
+import { QTY_SCALE, toMilli, changeFor, matchingWeight, MAX_ENTRY, isValidQuantity, totalsOf } from './money';
+import { amountOf, fits } from './line-amount';
 import { checkDailyLimit, dailyLimits } from './daily-limits.service';
 import { LoyaltyRefusal } from './loyalty-pay';
 import { settleProductEarn } from './loyalty-products';
@@ -61,7 +62,7 @@ import type { StaffCtx } from './pos-auth.service';
 import { writeMirror } from './sales-bridge';
 import { audit } from '../audit/audit';
 import { PosEventsService } from './events.service';
-import { terminalSettings } from './profiles.service';
+import { customItemsWereOn, terminalSettings } from './profiles.service';
 import { canSell, canTakePayment, effectiveSettings, ROLE_LABEL, type TerminalRole } from './settings';
 import { CARD_TERMINAL, PENDING_CHECK_AFTER_MS, PENDING_CLOSE_AFTER_MS, QR_TIMEOUT_MS, type CardTerminal, type TerminalResult } from './card-terminal';
 import { openLines, quoteRefund, serviceOf, type RefundLine } from './refund-quote';
@@ -1351,7 +1352,7 @@ export class PosTicketsService {
 
   /** Üst satırın adedi değişince alt satırlar da (kendi birim miktarlarıyla) değişir. */
   private async setLineQuantity(tx: Tx, line: TicketRow['lines'][number], live: TicketRow['lines'], qty: number, measuredKg: number | null = null) {
-    await tx.posTicketLine.update({ where: { id: line.id }, data: { measuredKg, quantity: new Prisma.Decimal(qty), total: amountOf(line.unitPrice, qty) } });
+    await tx.posTicketLine.update({ where: { id: line.id }, data: { measuredKg, quantity: new Prisma.Decimal(qty), total: amountOf(line.unitPrice, qty, qty > Number(line.quantity) ? line : undefined) } });
     for (const c of live.filter((x) => x.parentLineId === line.id)) {
       const q = roundQty(qty * (c.unitQuantity === null ? 1 : Number(c.unitQuantity)));
       await this.setLineQuantity(tx, c, live, q);
@@ -1543,9 +1544,9 @@ export class PosTicketsService {
   }
 
   /** Menüde olmayan ürün (custom-item.ts). Her giriş ayrı kalemdir. */
-  private async addCustomItem(tx: Tx, ctx: StaffCtx, t: TicketRow, dto: TicketCommandDto, enabled: boolean, orderedAt: Date | null): Promise<Record<string, unknown>> {
-    // Kesintide satılan ürünün parası alınmıştır; ayar sonradan kapansa da işlenir.
-    if (!enabled && !orderedAt) throw new ForbiddenException({ statusCode: 403, code: 'POS_CUSTOM_ITEM_OFF', message: tmsg('Menüde olmayan ürün satışı kapalı. Satış ekranı ayarlarından açılabilir.') });
+  private async addCustomItem(tx: Tx, ctx: StaffCtx, t: TicketRow, dto: TicketCommandDto, enabled: boolean, orderedAt: Date | null, saidAt: Date | null): Promise<Record<string, unknown>> {
+    // Kesintide satılan ürünün parası alınmıştır: satış anında açık olan ayar sonradan kapansa da işlenir.
+    if (!enabled && !(orderedAt && (await customItemsWereOn(tx, ctx.terminalId, saidAt)))) throw new ForbiddenException({ statusCode: 403, code: 'POS_CUSTOM_ITEM_OFF', message: tmsg('Menüde olmayan ürün satışı kapalı. Satış ekranı ayarlarından açılabilir.') });
     if (dto.menuItemId || dto.barcode || dto.options || dto.components || dto.units || dto.unitPrice !== undefined || dto.measuredKg != null) throw bad('POS_COMMAND_INVALID', tmsg('Menüde olmayan üründe yalnız ad, fiyat, KDV, adet ve not girilir.'));
     const { name, price, taxRateBp } = dto.customItem!;
     if (!(await knownTaxRate(tx, ctx.businessId, taxRateBp))) throw bad('POS_TAX_RATE_INVALID', tmsg('Bu KDV oranı işletmede tanımlı değil.'));
@@ -1553,9 +1554,10 @@ export class PosTicketsService {
     if (!isValidQuantity(qty)) throw bad('POS_QUANTITY_INVALID', tmsg('Adet 0\'dan büyük olmalı (en çok 3 ondalık).'));
     if (qty > MAX_ENTRY) throw bad('POS_QUANTITY_INVALID', tmsg('Tek seferde en fazla {MAX_ENTRY} ürün girilebilir.', { MAX_ENTRY }));
     const note = dto.note?.trim() || null;
+    const productKey = customItemKey(name);
     const line = await tx.posTicketLine.create({ data: {
-      accountId: ctx.accountId, ticketId: t.id, name, productKey: customItemKey(name), categoryName: CUSTOM_CATEGORY, taxRateBp,
-      unitPrice: price, quantity: new Prisma.Decimal(qty), total: amountOf(price, qty), note,
+      accountId: ctx.accountId, ticketId: t.id, name, productKey, categoryName: CUSTOM_CATEGORY, taxRateBp,
+      unitPrice: price, quantity: new Prisma.Decimal(qty), total: amountOf(price, qty, { productKey }), note,
       addedByMembershipId: ctx.membershipId, addedByName: ctx.staffName, sortOrder: t.lines.length, orderedAt,
     } });
     return { lineId: line.id, lineIds: [line.id], menuItemId: null, custom: true, name, quantity: qty, unitPrice: price, ...(note ? { note } : {}) };
@@ -1702,7 +1704,7 @@ export class PosTicketsService {
     switch (dto.type) {
       case 'ADD_ITEM': {
         if (dto.customItem) {
-          payload = await this.addCustomItem(tx, ctx, t, dto, cfg.settings.customItems, at);
+          payload = await this.addCustomItem(tx, ctx, t, dto, cfg.settings.customItems, at, relayedAt ?? clientTime(dto.clientAt, now.getTime()));
           Object.assign(ticketData, { lastOrderAt: now, billRequestedAt: null, payingAt: null });
           break;
         }
@@ -2174,13 +2176,6 @@ export class PosTicketsService {
     return limitStart;
   }
 }
-
-/** Sığmayan tutar 500 yerine açık hata döner. */
-function fits(amount: number) {
-  if (amount > MAX_AMOUNT) throw bad('POS_AMOUNT_TOO_LARGE', tmsg('Tutar çok büyük; adedi ya da fiyatı düşürün.'));
-  return amount;
-}
-const amountOf = (unitPrice: number, quantity: number) => fits(lineTotal(unitPrice, quantity));
 
 /** D3-8: var olan kalemin adet artışı reddi (409). */
 function conflictError(code: string, message: string, extra: object = {}) {

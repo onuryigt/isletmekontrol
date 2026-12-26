@@ -24,7 +24,7 @@ import { DevicePairing, deviceDigest, invalidPairing } from './device-pairing';
 import { AttachDeviceDto, CreateTerminalDto, RenewPairingDto, UpdateTerminalDto } from './pos.dto';
 import { sha256, TERMINAL_TOKEN_PREFIX } from './pos-auth.service';
 import { PosEventsService } from './events.service';
-import { parseLayer } from './profiles.service';
+import { parseLayer, trackCustomItemsOff } from './profiles.service';
 import { readLayer } from './settings';
 import { escapeLike } from '../db/tr-search';
 
@@ -211,7 +211,7 @@ export class PosTerminalsService {
         }
         data.bridgeTerminalId = dto.bridgeTerminalId;
       }
-      const row = await tx.posTerminal.update({ where: { id }, data, include: INCLUDE });
+      const row = await trackCustomItemsOff(tx, { id }, () => tx.posTerminal.update({ where: { id }, data, include: INCLUDE }));
       await audit(tx, access, { action: 'pos.terminal_updated', entityType: 'PosTerminal', entityId: id, meta: { before: t.name, after: row.name, changes: Object.keys(dto) } });
       return { view: view(row), branchId: t.branchId, settingsChanged: dto.profileId !== undefined || settings !== undefined || dto.bridgeTerminalId !== undefined };
     });

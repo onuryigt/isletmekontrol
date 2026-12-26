@@ -10,9 +10,9 @@ Sunucu hazır, ekran yapılmadı. Varsayılan kapalıdır.
 ```
 
 - `price` kuruş ve KDV dahildir, en az 1. `taxRateBp` zorunludur (1000 = %10); ekran kasiyere oranı seçtirir. Kabul edilen oranlar: %0, %1, %10, %20, KDV gruplarının ve menü ürünlerinin oranları; başkası 400 `POS_TAX_RATE_INVALID`.
-- `name` 1-60 karakterdir; satır sonu ve görünmeyen işaretler sunucuda temizlenir.
-- Tutar sınırı aşılırsa 400 `POS_AMOUNT_TOO_LARGE` (öbür ürünlerde de).
-- Kesintide eklenen ürün, ayar sonradan kapatılsa da işlenir.
+- `name` 1-60 karakterdir; satır sonu ve görünmeyen işaretler sunucuda temizlenir; birleşik emoji ve Farsça yazımındaki birleştiriciler kalır.
+- Bir satır en çok 1.000.000 ₺ olur (adet × fiyat); aşan ekleme, adet artışı ve fiyat artışı 400 `POS_AMOUNT_TOO_LARGE` alır. Menü ürünlerinde aynı kod yalnız sığmayan tutarda döner.
+- Kesintide eklenen ürün, ayar sonradan kapatılsa da işlenir. Kuyruktaki istek satış anını `clientAt` ile gönderir; satış kapanıştan önceyse kabul edilir, değilse 403 `POS_CUSTOM_ITEM_OFF`.
 - Yazarkasada aynı KDV oranındaki departmana yazılır; o oranda departman yoksa fiş gönderilirken 422 `FISCAL_DEPARTMENT`.
 - `menuItemId`, `barcode`, seçenek ve `unitPrice` birlikte gönderilmez (400 `POS_COMMAND_INVALID`).
 - Yanıt öbür eklemeler gibidir (`addedLineIds`). Satırda `menuItemId` boştur. Her giriş ayrı kalemdir.

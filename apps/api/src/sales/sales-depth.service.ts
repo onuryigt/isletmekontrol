@@ -43,7 +43,7 @@ import { OPTION_REPORT_MAX_DAYS, OptionReportCtx, optionGroups, optionSales, pro
 import { classifyMenu, MENU_CLASS, MenuClass } from './menu-engineering';
 import { CostInfo, costRow, CostState, type CostTotals, noCostInfo, productCosts, recipeLink } from './product-cost';
 import { loadCostParts } from './product-cost-data';
-import { labelKeyOf, ORDER_TYPE_LABEL, PAYMENT_LABEL } from './normalized';
+import { labelKeyOf, ORDER_TYPE_LABEL, PAYMENT_LABEL, productKeyOf } from './normalized';
 import { COMMISSION_PLATFORMS, ORDER_RATE } from '../pos/delivery/commission';
 import { readLayer } from '../pos/settings';
 import { DELIVERY_CHANNEL_LABEL } from '../finance/closings.service';
@@ -1506,7 +1506,8 @@ export class SalesDepthService {
     const items = [...this.itemFilters(ctx.q), ...(menuOnly ? [MENU_ITEMS] : [])];
     const W = and([this.ids(ctx.scope), this.days(range), sql`((${DONE} AND NOT i.deleted) OR ${ctx.q.deleted === 'yes' ? sql`i.deleted` : sql`i.waste`})`, ...items]);
     const grouped = by === 'group' || by === 'accounting';
-    const key = menuOnly ? sql`COALESCE(i.product_key, i.name)` : by === 'product' ? sql`i.name` : by === 'category' ? sql`COALESCE(i.category, 'Kategorisiz')` : by === 'group' ? sql`COALESCE(g.name, 'Grupsuz')` : sql`COALESCE(g.accounting_code, 'Kodsuz')`;
+    const productKey = menuOnly ? await this.menuKey(ctx) : undefined;
+    const key = menuOnly ? sql`COALESCE(${productKey}, i.name)` : by === 'product' ? sql`i.name` : by === 'category' ? sql`COALESCE(i.category, 'Kategorisiz')` : by === 'group' ? sql`COALESCE(g.name, 'Grupsuz')` : sql`COALESCE(g.accounting_code, 'Kodsuz')`;
     const join = grouped
       ? sql`LEFT JOIN (product_report_group_items gi JOIN product_report_groups g ON g.id = gi.group_id AND g.archived_at IS NULL) ON gi.account_id=s.account_id AND gi.product_key = i.product_key`
       : Prisma.empty;
@@ -1553,7 +1554,7 @@ export class SalesDepthService {
     const first = { product: 'Ürün', category: 'Kategori', group: 'Rapor grubu', accounting: 'Muhasebe kodu' }[by]!;
     // Maliyet yalnız istenince okunur ve yalnız ekrandaki satırların tamamlanmış satışlarından hesaplanır.
     const costState = ctx.q.cost === 'yes' ? await this.costState(ctx) : null;
-    const found = costState === 'OK' ? await this.costParts(ctx, key, and([this.ids(ctx.scope), this.days(range), DONE]), and(items), join) : null;
+    const found = costState === 'OK' ? await this.costParts(ctx, key, and([this.ids(ctx.scope), this.days(range), DONE]), and(items), join, productKey) : null;
     const costs = found ? productCosts(found.parts, rows.map((r) => String(r.label)), grouped, found.basis) : null;
     const columns = [
       c('label', first), ...(by === 'product' ? [c('code', 'Kod'), c('category', 'Kategori')] : [c('products', 'Ürün çeşidi', 'number')]), c('quantity', 'Adet', 'number'), c('treatQty', 'İkram adedi', 'number'),
@@ -1595,6 +1596,23 @@ export class SalesDepthService {
       notes: grouped ? ['Bir ürün birden çok rapor grubundaysa her grupta sayılır; bu yüzden toplam, ürün toplamından büyük olabilir.'] : ['Atık toplamına yalnızca atığı olan ürünler de girer. Satırlarını görmek için silinmiş ürünleri gösterin.'],
       ...(costState ? { costInfo: costs?.info ?? noCostInfo(costState as Exclude<CostState, 'OK'>) } : {}),
     };
+  }
+
+  /**
+   * Kalemin menüdeki ürün anahtarı. Başka kasadan kodsuz gelen satış yalnız adıyla tanınır; menüde o adda
+   * tek ürün varsa onun kodlu anahtarına bağlanır. Aynı adda birden çok ürün varsa hangisi olduğu bilinmez.
+   */
+  private async menuKey(ctx: Ctx): Promise<Sql> {
+    const businessIds = [...new Set(ctx.scope.branches.map((b) => b.businessId))];
+    const items = await ctx.tx.posMenuItem.findMany({ where: { businessId: { in: businessIds }, archivedAt: null }, select: { businessId: true, name: true, productKey: true } });
+    const named = new Map<string, Set<string>>();
+    for (const i of items) {
+      const key = `${i.businessId}|${productKeyOf(i.name, null)}`;
+      named.set(key, (named.get(key) ?? new Set()).add(i.productKey));
+    }
+    const keys = Object.fromEntries([...named].filter(([key, found]) => found.size === 1 && !found.has(key.slice(key.indexOf('|') + 1))).map(([key, found]) => [key, [...found][0]]));
+    if (!Object.keys(keys).length) return sql`i.product_key`;
+    return sql`COALESCE(${JSON.stringify(keys)}::jsonb ->> (s.business_id::text || '|' || i.product_key), i.product_key)`;
   }
 
   /** Satış sayılarının adet ve maliyetinden: ürün kendi kategorisinde ne kadar satıyor, adedinden ne kazandırıyor. */
@@ -2631,10 +2649,10 @@ export class SalesDepthService {
   }
 
   /** Raporun satış kalemleri, satış günündeki birim maliyetleriyle (bkz. product-cost-data.ts). */
-  private costParts(ctx: Ctx, label: Sql, sales: Sql, items: Sql, join?: Sql) {
+  private costParts(ctx: Ctx, label: Sql, sales: Sql, items: Sql, join?: Sql, productKey?: Sql) {
     const businesses = [...new Map(ctx.scope.branches.map((b) => [b.businessId, { id: b.businessId, currency: b.currency }])).values()];
     const { costMethod: method, costScope } = ctx.q;
-    return loadCostParts(ctx.tx, { label, from: FROM, join, sales, items, revenue: signed(ITEM_REVENUE), base: ITEM_BASE, method, byBranch: costScope && costScope === 'BRANCH' }, businesses, ctx.money.currency);
+    return loadCostParts(ctx.tx, { label, productKey, from: FROM, join, sales, items, revenue: signed(ITEM_REVENUE), base: ITEM_BASE, method, byBranch: costScope && costScope === 'BRANCH' }, businesses, ctx.money.currency);
   }
 
   // ---- t-rapor2: kanal payları (s-rapor: gerçekleşen hakediş) ----

@@ -32,6 +32,7 @@ import { audit } from '../audit/audit';
 import type { Tx } from '../db/prisma.service';
 import type { MemberAccess } from './members';
 import { membersWithAccess } from './members';
+import { amountOf } from './line-amount';
 import { isValidQuantity, lineTotal } from './money';
 import { ensureWasteReasons } from '../stock/stock-common';
 import { DEFAULT_WASTE_REASONS } from '../stock/stock';
@@ -457,7 +458,7 @@ async function splitLine(env: OpsEnv, line: LineRow, qty: number): Promise<LineR
         unitQuantity: r.unitQuantity,
         parentLineId: r.parentLineId ? (idMap.get(r.parentLineId) ?? null) : null,
         quantity: new Prisma.Decimal(q),
-        total: lineTotal(r.unitPrice, q),
+        total: amountOf(r.unitPrice, q),
         discountValue: splitAmount,
         promoDiscount: share(r.promoDiscount),
         discountMaxAmount: r.discountMaxAmount === null ? null : share(r.discountMaxAmount),
@@ -760,7 +761,7 @@ async function priceOverride(env: OpsEnv) {
   if (plan.increase && !dropApproval) await gate(env, { action: 'PRICE_INCREASE', amount: 0, summary });
   for (const c of plan.changes) {
     const line = c.line.row;
-    await tx.posTicketLine.update({ where: { id: line.id }, data: { unitPrice, total: lineTotal(unitPrice, c.line.quantity), listUnitPrice: line.listUnitPrice ?? line.unitPrice, priceReason: r.reason } });
+    await tx.posTicketLine.update({ where: { id: line.id }, data: { unitPrice, total: amountOf(unitPrice, c.line.quantity, c.to > c.from ? line : undefined), listUnitPrice: line.listUnitPrice ?? line.unitPrice, priceReason: r.reason } });
   }
   env.event.amount = plan.totalDrop || null;
   // 38. aşamanın "fiyat değişiklikleri" raporuna (kalem bazında, sebep ve değiştirenle).

@@ -17,3 +17,5 @@
 20270301275000_urun_satis_saati 51aed7a4c961d592407a19b7d4c75ade916fa16c45ffdf395055e23b72ec7447
 # Adisyona varsayılanı boş liste olan ek indirim sütunu; eski sürüm okumaz ve yazmaz.
 20270301277000_ek_adisyon_indirimi b4cd44d4b164eea86a690e364c1ed528180afcc8f6976e4b83ca3a34731827ad
+# Terminale boş geçilebilen bir tarih sütunu; eski sürüm okumaz ve yazmaz.
+20270301278400_menu_disi_urun_kapanisi 2f352c26dea4271b968605241b995e5c8e60474d87d795bcb82bed1d7f11b533
