@@ -823,12 +823,14 @@ describe('kapanmış adisyon', () => {
     expect(screen.queryByText('İade')).toBeNull();
   });
 
-  it.each(['tutar', 'yöntem', 'bekleyen', 'bağlantı'])('iade onayı güncel adisyonla uyuşmazsa komut göndermez (%s)', async durum => {
+  it.each(['tutar', 'yöntem', 'bekleyen', 'bağlantı', 'servis payı', 'kalem hakkı'])('iade onayı güncel adisyonla uyuşmazsa komut göndermez (%s)', async durum => {
     const srv = payServer();
     srv.routes['GET /pos/tickets/t1'] = () => {
       const t = srv.ticket;
       if (t.status !== 'PAID') return t;
       if (durum === 'bağlantı') return reply(503, { message: 'Geçici kesinti' });
+      if (durum === 'servis payı') return { ...t, refundableService: 100 };
+      if (durum === 'kalem hakkı') return { ...t, lines: t.lines.map(l => ({ ...l, refundable: { quantity: 0, amount: 0, service: 0 } })) };
       if (durum === 'yöntem') return { ...t, payments: t.payments.map(p => ({ ...p, kind: 'CASH' })) };
       if (durum === 'bekleyen') return { ...t, refundAttempts: [{ id: 'p', seq: 1, amount: 500, status: 'PENDING' }] };
       return { ...t, version: t.version + 1, refundedTotal: 500, refundableTotal: 1000 };
