@@ -134,4 +134,30 @@ const approve = (body: object) => api().post(`/finance/invoices/${inv.id}/approv
     await make('İndirim %10').expect(201);
     await make('indirim %10').expect(409);
   });
+
+  it('genel arama bir harfi yanlış, eksik, fazla ya da yeri değişmiş adı da bulur; doğru yazım varsa yalnız onu verir', async () => {
+    const other = await signup(app, 'Yabancı Hesap');
+    for (const m of ['FINANCE', 'STOCK']) await as(app, other.token, other.accountId).put(`/modules/${m}`).send({ enabled: true }).expect(200);
+    await as(app, other.token, other.accountId).post('/finance/parties').send({ businessId: other.businessId, name: 'Yıldırım Toptan', isSupplier: true }).expect(201);
+    const old = await party('Yıldırım Eski');
+    await db.query('UPDATE ledger_parties SET archived_at = now() WHERE id = $1', [old.id]);
+    for (const n of ['Yıldırım Toptan', 'Kasap Ahmet', 'Kasar Dünyası', 'Yüzde 100% Doğal']) await party(n);
+    const found = async (q: string) => ((await api().get('/search').query({ q }).expect(200)).body.groups.find((g: any) => g.type === 'party')?.items ?? []).map((i: any) => i.title);
+    // Yanlış, eksik, fazla, yer değişmiş (tam ortası dahil), ilk ve son harf, ikinci sözcük, birlikte iki sözcük.
+    for (const q of ['yildirin', 'yıldrım', 'yılldırım', 'yıldıırm', 'yılıdrım', 'zıldırım', 'yıldırmı', 'topdan', 'topta', 'yıldırım tptan', 'YILDİRİN']) expect([q, await found(q)]).toEqual([q, ['Yıldırım Toptan']]);
+    expect(await found('kasap')).toEqual(['Kasap Ahmet']);
+    expect(await found('kasat')).toEqual(['Kasap Ahmet', 'Kasar Dünyası']);
+    for (const q of ['yıldorin', 'tapta',  'ıldırrm', 'ksp', '1234567', '%%%%', '____', '100% dogsl x', '\\\\\\\\']) expect([q, await found(q)]).toEqual([q, []]);
+    expect(await found('100% dogsl')).toEqual(['Yüzde 100% Doğal']);
+  });
+
+  it('yakın arama 50 bin cari kaydında hızlıdır', async () => {
+    await db.query("INSERT INTO ledger_parties (id, account_id, business_id, name, is_supplier, created_by_name, updated_at) SELECT gen_random_uuid(), $1, $2, 'Firma ' || md5(g::text), true, 'Deneme', now() FROM generate_series(1, 50000) g", [A.accountId, A.businessId]);
+    await db.query('ANALYZE ledger_parties');
+    for (const q of ['yıldırin', 'uzun bir firma adi yıldırin toptan gida']) {
+      const at = Date.now();
+      await api().get('/search').query({ q }).expect(200);
+      expect(Date.now() - at).toBeLessThan(3_000);
+    }
+  });
 });

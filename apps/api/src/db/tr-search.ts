@@ -87,3 +87,26 @@ export const trMatch = (text: Prisma.Sql, term: string): Prisma.Sql =>
 /** Türkçe ad anahtarı (`nameKey`) ham SQL'de; aynı ad karşılaştırması içindir, ş ile s ayrı kalır. */
 export const trNameKey = (text: Prisma.Sql): Prisma.Sql =>
   Prisma.sql`lower(translate(regexp_replace(btrim(${text}), '\\s+', ' ', 'g'), 'IİÇĞÖŞÜÂÎÛÉ', 'ıiçğöşüâîûé'))`;
+
+/** Yakın arama bu uzunluktan başlar; daha kısa sözcükte tek harf fark çok sayıda ilgisiz ad getirir. */
+export const NEAR_MIN = 4;
+/** Bundan kısa yazım sözcüğün tamamını tutmalı: "ığdır" yazınca "indirim" gelmesin. */
+const NEAR_PREFIX = 8;
+
+/**
+ * Bir harfi yanlış, eksik, fazla ya da yan yana iki harfi yer değiştirmiş yazım: ham SQL koşulu.
+ * `key`, `trNearKey` çıktısıdır. Yazılan bir sözcük başından tutmalı. İlk koşul adayları
+ * ucuza daraltır: tek yanlışta terimin iki yarısından biri bozulmadan kalır (ortadaki yer değiştirme ayrıca aranır).
+ */
+export function trNear(key: Prisma.Sql, term: string): Prisma.Sql {
+  const c = [...foldTr(term)].map(escapeLike);
+  const at = (from: number, to?: number) => c.slice(from, to).join('');
+  const swap = (i: number) => at(0, i) + (c[i + 1] ?? '') + c[i] + at(i + 2);
+  const mid = c.length >> 1;
+  const forms = new Set(c.flatMap((_, i) => [`${at(0, i)}_${at(i + 1)}`, at(0, i) + at(i + 1), `${at(0, i)}_${at(i)}`, ...(i + 1 < c.length ? [swap(i)] : [])]));
+  const some = [at(0, mid), at(mid), swap(mid - 1)].map((p) => `%${p}%`);
+  return Prisma.sql`(${key} LIKE ANY(${some}::text[]) AND ${key} LIKE ANY(${[...forms].map((p) => `% ${p}${c.length < NEAR_PREFIX ? ' ' : ''}%`)}::text[]))`;
+}
+
+/** `trNear` için ad anahtarı: sade harfler, başında ve sonunda boşluk (sözcük sınırı aranır). */
+export const trNearKey = (text: Prisma.Sql): Prisma.Sql => Prisma.sql`(' ' || lower(translate(${text}, 'çÇğĞıIİöÖşŞüÜÂÎÛÉ', 'ccggiiioossuuâîûé')) || ' ')`;
