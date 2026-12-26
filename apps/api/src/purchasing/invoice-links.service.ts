@@ -74,9 +74,16 @@ export class InvoiceLinksService {
   }
 
   /** Sipariş satırına bağlanabilecek en çok miktar (stok birimiyle). */
-  private limitOf(status: string, line: { quantity: Dec; receivedQuantity: Dec }, from: UnitRow, to: UnitRow) {
+  private limitOf(status: string, line: { quantity: Dec; receivedQuantity: Dec }, refused: Dec, from: UnitRow, to: UnitRow) {
     const most = status === 'CLOSED' || line.receivedQuantity.gt(line.quantity) ? line.receivedQuantity : line.quantity;
-    return convertQuantity(most, from, to);
+    // Geri çevrilen mal da faturalanmış olabilir, yerine gelen ikinci kez faturalanır.
+    return convertQuantity(most.add(refused), from, to);
+  }
+
+  /** Sipariş satırı başına geri çevrilen miktar (sipariş birimiyle). */
+  private async refusedOf(tx: Tx, orderIds: string[]) {
+    const rows = await tx.purchaseReceiptLine.groupBy({ by: ['orderLineId'], where: { rejectedQuantity: { gt: 0 }, receipt: { orderId: { in: orderIds }, status: 'ACTIVE' } }, _sum: { rejectedQuantity: true } });
+    return new Map(rows.map((r) => [r.orderLineId, r._sum.rejectedQuantity ?? ZERO]));
   }
 
   detail(access: Access, invoiceId: string) {
@@ -101,6 +108,7 @@ export class InvoiceLinksService {
     ];
     const taken = await tx.purchaseInvoiceLineLink.groupBy({ by: ['orderLineId'], where: { orderLineId: { in: orders.flatMap((o) => o.lines.map((l) => l.id)) }, invoiceId: { not: inv.id } }, _sum: { baseQuantity: true } });
     const takenOf = new Map(taken.map((t) => [t.orderLineId, t._sum.baseQuantity ?? ZERO]));
+    const refused = await this.refusedOf(tx, orders.map((o) => o.id));
     const wholeMatch = await tx.purchaseInvoiceMatch.findUnique({ where: { invoiceId: inv.id }, select: { id: true, orderId: true, order: { select: { number: true } } } });
     const orderOf = new Map(orders.map((o) => [o.id, o]));
     return {
@@ -150,7 +158,7 @@ export class InvoiceLinksService {
           const card = cards.get(ol.productId);
           if (!card) return [];
           const { from, to } = unitsFor(units, ol.unitId, card.unitId, card.name);
-          const limit = this.limitOf(o.status, ol, from, to);
+          const limit = this.limitOf(o.status, ol, refused.get(ol.id) ?? ZERO, from, to);
           const used = takenOf.get(ol.id) ?? ZERO;
           const price = linePrice(ol);
           return [{
@@ -187,6 +195,7 @@ export class InvoiceLinksService {
       const branches = await visibleBranches(tx, access, ['STOCK_MANAGE'], { businessId: inv.businessId, includeArchived: true });
       const covered = new Set(branches.map((b) => b.id));
       const orderOf = new Map(orders.map((o) => [o.id, o]));
+      const refused = await this.refusedOf(tx, orders.map((o) => o.id));
       for (const l of old) if (!covered.has(orderOf.get(l.orderId)?.branchId ?? '')) throw new ForbiddenException('Fatura, yetki alanınız dışındaki bir siparişe bağlı.');
 
       const lines = await this.invoiceLines(tx, invoiceId);
@@ -233,7 +242,7 @@ export class InvoiceLinksService {
         const mine = next.filter((x) => x.orderLineId === id);
         const { order, ol, unit, card } = mine[0];
         const used = others.find((o) => o.orderLineId === id)?._sum.baseQuantity ?? ZERO;
-        const available = this.limitOf(order.status, ol, unit.from, unit.to).sub(used);
+        const available = this.limitOf(order.status, ol, refused.get(id) ?? ZERO, unit.from, unit.to).sub(used);
         const sum = mine.reduce((s, x) => s.add(x.baseQuantity), ZERO);
         if (sum.gt(available.add(EPS)))
           throw new BadRequestException({
@@ -255,7 +264,7 @@ export class InvoiceLinksService {
           differences: priceDiffs.map((x) => ({ invoiceLineId: x.invoiceLineId, orderLineId: x.orderLineId, priceDiffPermille: x.priceDiffPermille })),
         });
       }
-      await this.confirmRelease(tx, inv.id, old, next, orderOf, lines, dto.confirm === true);
+      await this.confirmRelease(tx, inv.id, old, next, orderOf, refused, lines, dto.confirm === true);
 
       const before = await ordersOfInvoice(tx, invoiceId);
       const stock = await this.write(tx, access, inv, old, next, lines, name, note);
@@ -278,10 +287,10 @@ export class InvoiceLinksService {
    * girebilir; kişi bunu görüp `confirm` ile yineler. Bütün eşlemesi stok
    * korumasıyla kaldırılmış faturada da bağsız kalan miktar için sorulur.
    */
-  private async confirmRelease(tx: Tx, invoiceId: string, old: { orderId: string; orderLineId: string; baseQuantity: Dec }[], next: { orderLineId: string; invoiceLineId: string; quantity: Dec; baseQuantity: Dec }[], orderOf: Map<string, { number: number; receipts: { id: string }[] }>, lines: { id: string; quantity: Dec; stockProductId: string | null }[], confirmed: boolean) {
+  private async confirmRelease(tx: Tx, invoiceId: string, old: { orderId: string; orderLineId: string; baseQuantity: Dec }[], next: { orderLineId: string; invoiceLineId: string; quantity: Dec; baseQuantity: Dec }[], orderOf: Map<string, { number: number; receipts: { id: string }[] }>, refused: ReadonlyMap<string, Dec>, lines: { id: string; quantity: Dec; stockProductId: string | null }[], confirmed: boolean) {
     if (confirmed) return;
     const total = (rows: { orderLineId: string; baseQuantity: Dec }[], id: string) => rows.filter((r) => r.orderLineId === id).reduce((s, r) => s.add(r.baseQuantity), ZERO);
-    const released = old.find((l) => orderOf.get(l.orderId)?.receipts.length && total(next, l.orderLineId).add(EPS).lt(total(old, l.orderLineId)));
+    const released = old.find((l) => (orderOf.get(l.orderId)?.receipts.length || refused.has(l.orderLineId)) && total(next, l.orderLineId).add(EPS).lt(total(old, l.orderLineId)));
     let number = released && orderOf.get(released.orderId)!.number;
     if (number === undefined) {
       const guard = await tx.purchaseInvoiceStockGuard.findUnique({ where: { invoiceId }, select: { orderId: true } });
@@ -289,6 +298,8 @@ export class InvoiceLinksService {
       if (open) number = (await tx.purchaseOrder.findUnique({ where: { id: guard.orderId }, select: { number: true } }))?.number;
     }
     if (number === undefined) return;
+    if (released && !orderOf.get(released.orderId)!.receipts.length)
+      throw new ConflictException({ statusCode: 409, code: 'UNLINK_STOCK_WARNING', message: tmsg('{no} siparişinde bu mal geri çevrildi. Bağsız kalan miktar bu faturanın onayıyla stoğa girer. Miktar bu siparişin malı değilse onaylayarak devam edin.', { no: orderNo(number) }) });
     throw new ConflictException({
       statusCode: 409,
       code: 'UNLINK_STOCK_WARNING',

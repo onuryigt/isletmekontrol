@@ -196,6 +196,19 @@ import { QrMenuAdminController } from './qr/menu-admin.controller';
 // Kioska özel ayarlar (panel).
 import { KioskSettingsController } from './qr/kiosk-settings.controller';
 (POS_CONTROLLERS as unknown[]).push(KioskSettingsController);
+// Üye uygulamasındaki menünün şube ayarı (panel).
+import { AppSettingsController } from './qr/app-settings.controller';
+(POS_CONTROLLERS as unknown[]).push(AppSettingsController);
+// Ürün etiketleri (misafir menüsünde süzgeç).
+import { ItemTagsController } from './qr/item-tags.controller';
+import { ItemTagsService } from './qr/item-tags';
+(POS_CONTROLLERS as unknown[]).push(ItemTagsController);
+(POS_PROVIDERS as unknown[]).push(ItemTagsService);
+// Kioskta üye girişi (kart kodu, SMS kodu).
+import { KioskMembersController } from './qr/kiosk-members.controller';
+import { KioskMembersService } from './qr/kiosk-members.service';
+(POS_CONTROLLERS as unknown[]).push(KioskMembersController);
+(POS_PROVIDERS as unknown[]).push(KioskMembersService);
 // menu2 (M46): kataloğu temizleme (deneme verisi): önizleme ve uygulama.
 import { PosCatalogResetController } from './catalog-reset.controller';
 import { PosCatalogResetService } from './catalog-reset.service';
@@ -223,3 +236,8 @@ import { PosStockOutReopenScheduler } from './stock-out-reopen.scheduler';
 import { PosScaleExportController, PosScaleExportService } from './kitchen/scale-export';
 (POS_CONTROLLERS as unknown[]).push(PosScaleExportController);
 (POS_PROVIDERS as unknown[]).push(PosScaleExportService);
+
+import { PosSetupController } from './setup/setup.controller';
+import { PosSetupService } from './setup/setup.service';
+(POS_CONTROLLERS as unknown[]).push(PosSetupController);
+(POS_PROVIDERS as unknown[]).push(PosSetupService);

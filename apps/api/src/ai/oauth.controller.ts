@@ -13,7 +13,9 @@ import type { Request, Response } from 'express';
 import { Access } from '../access/access';
 import { CurrentAccess, Public, RequirePermission } from '../common/decorators';
 import { RATE_LIMITER, RateLimiter } from '../common/rate-limit';
-import { AiOAuthService, AuthorizeParams, OAUTH_CATEGORIES, OAuthError } from './oauth.service';
+import { ConnectionName, WriteToolNames } from './ai.dto';
+import { CONNECTION_CATEGORIES } from './connection-scope';
+import { AiOAuthService, AuthorizeParams, OAuthError } from './oauth.service';
 
 /** Sitenin dışarıdan görünen kökü: AI_PUBLIC_ORIGIN, yoksa isteğin kendisi. */
 export function publicOrigin(req: Request, env: NodeJS.ProcessEnv = process.env): string {
@@ -56,8 +58,15 @@ export class OAuthApproveDto {
   @IsString() @MaxLength(500) redirectUri!: string;
   @IsString() @MaxLength(128) codeChallenge!: string;
   @IsOptional() @IsString() @MaxLength(500) state?: string;
-  @IsOptional() @IsArray() @ArrayMaxSize(4) @IsIn([...OAUTH_CATEGORIES], { each: true }) categories?: string[];
+  /** Listede görünecek ad; verilmezse asistanın kendi adı. */
+  @IsOptional() @ConnectionName() name?: string;
+  /** Boş dizi reddedilir; alan hiç yoksa eski ekrandır (bütün gruplar). */
+  @IsOptional() @IsArray() @ArrayMaxSize(4) @IsIn(CONNECTION_CATEGORIES, { each: true }) categories?: string[];
+  /** Bütün gruplar açıkça seçildi. */
+  @IsOptional() @IsBoolean() allCategories?: boolean;
   @IsOptional() @IsBoolean() write?: boolean;
+  /** İzin verilen yazma araçları; verilirse yazma iznini bu liste belirler. */
+  @IsOptional() @WriteToolNames() writeTools?: string[];
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(90) days?: number;
 }
 
@@ -70,7 +79,7 @@ export class OAuthMetadataController {
       resource: `${origin}${apiPrefix()}/mcp`,
       authorization_servers: [origin],
       bearer_methods_supported: ['header'],
-      scopes_supported: [...OAUTH_CATEGORIES.map((c) => `read:${c.toLowerCase()}`), 'write:draft'],
+      scopes_supported: [...CONNECTION_CATEGORIES.map((c) => `read:${c.toLowerCase()}`), 'write:draft'],
       resource_name: 'İşletme Kontrol',
     };
   }
@@ -98,7 +107,7 @@ export class OAuthMetadataController {
       grant_types_supported: ['authorization_code'],
       code_challenge_methods_supported: ['S256'],
       token_endpoint_auth_methods_supported: ['none'],
-      scopes_supported: [...OAUTH_CATEGORIES.map((c) => `read:${c.toLowerCase()}`), 'write:draft'],
+      scopes_supported: [...CONNECTION_CATEGORIES.map((c) => `read:${c.toLowerCase()}`), 'write:draft'],
       service_documentation: `${origin}/panel/yapay-zeka`,
     };
   }
@@ -163,14 +172,14 @@ export class AiOAuthConsentController {
   constructor(private readonly oauth: AiOAuthService) {}
 
   @Get('request')
-  @RequirePermission('AI_USE')
+  @RequirePermission('AI_CONNECT')
   request(@CurrentAccess() access: Access, @Query() q: OAuthRequestQueryDto) {
     return this.oauth.request(access, q.client_id, q.redirect_uri, q.state);
   }
 
   @Post('approve')
   @HttpCode(200)
-  @RequirePermission('AI_USE')
+  @RequirePermission('AI_CONNECT')
   approve(@CurrentAccess() access: Access, @Body() dto: OAuthApproveDto) {
     return this.oauth.approve(access, dto);
   }

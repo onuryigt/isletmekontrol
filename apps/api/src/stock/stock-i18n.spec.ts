@@ -22,7 +22,7 @@ describe('stok: bildirim metinleri alıcının dilinde', () => {
       title: 'Ürün talebiniz sevk edildi: UT-1',
       body: 'TR-9 transferiyle yola çıktı. Gelince satır satır teslim alın.',
     });
-    expect(supplierScoreNotice('tr', { supplier: null, score: 55, threshold: 70, grade: 'D', onTime: 80, fill: 90, priceDeviation: '2,5' })).toEqual({
+    expect(supplierScoreNotice('tr', { supplier: null, score: 55, threshold: 70, grade: 'D', onTime: 80, fill: 90, rejected: null, priceDeviation: '2,5' })).toEqual({
       title: 'Tedarikçi karnesi 55 puana düştü',
       body: 'Son 90 günde puan 55 (eşik 70; not D). zamanında teslim %80, karşılama %90, ortalama fiyat sapması %2,5.',
     });
@@ -41,7 +41,7 @@ describe('stok: bildirim metinleri alıcının dilinde', () => {
     const s = requestShippedNotice(lang, { documentNo: 'UT-1', transferNo: 'TR-9', partial: true });
     expect(s.title).not.toContain('sevk edildi');
     expect(s.body).toContain('TR-9');
-    const k = supplierScoreNotice(lang, { supplier: null, score: 55, threshold: 70, grade: 'D', onTime: 80, fill: null, priceDeviation: null });
+    const k = supplierScoreNotice(lang, { supplier: null, score: 55, threshold: 70, grade: 'D', onTime: 80, fill: null, rejected: null, priceDeviation: null });
     expect(k.title).not.toContain('Tedarikçi');
     expect(k.body).toContain('55');
     expect(countVarianceNotice(lang, { branch: 'Moda', template: 'A', day: 'd', diffs: 'x' }).title).not.toContain('Sayımda fark');

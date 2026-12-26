@@ -304,6 +304,8 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   // POS-1b: ek barkod, ileri tarihli fiyat (docs/pos-1b.md).
   PosMenuItemBarcode: 'accountId',
   PosItemSuggestion: 'accountId',
+  PosItemTag: 'accountId',
+  PosMenuItemTag: 'accountId',
   PosOptionPrice: 'accountId',
   PosMenuPriceSchedule: 'accountId',
   PosPriceBatch: 'accountId',
@@ -396,6 +398,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosDelivery: 'accountId',
   PosExternalOrder: 'accountId',
   PosQrRequest: 'accountId',
+  PosKioskMember: 'accountId',
   PosQrVisit: 'accountId',
   PosQrFeedback: 'accountId',
   // qr2: özel geri bildirim formları.
@@ -410,6 +413,9 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosComplaintAttachment: 'accountId',
   // qr2: QR menü görünümleri ve özel menü adresi
   PosQrMenuView: 'accountId',
+  PosQrMenuVersion: 'accountId',
+  PosSetup: 'accountId',
+  PosSetupBatch: 'accountId',
   PosQrMenuSlug: 'accountId',
   PosServiceCall: 'accountId',
   PosCallerDevice: 'accountId',

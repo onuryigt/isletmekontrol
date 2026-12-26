@@ -2,6 +2,7 @@ import { BadRequestException, Body, Controller, Get, HttpCode, Param, Post, Put 
 
 import { Access } from '../access/access';
 import { AllowWhenReadOnly, CurrentAccess, OwnerOnly } from '../common/decorators';
+import { CurrentPlatformView, PlatformViewContext } from '../platform/decorators';
 import { OnboardingBusinessDto } from './dto';
 import { OnboardingService } from './onboarding.service';
 import { isSavedStep } from './steps';
@@ -14,8 +15,8 @@ export class OnboardingController {
 
   @Get()
   @AllowWhenReadOnly()
-  get(@CurrentAccess() access: Access) {
-    return this.onboarding.get(access);
+  get(@CurrentAccess() access: Access, @CurrentPlatformView() view?: PlatformViewContext) {
+    return this.onboarding.get(access, !!view);
   }
 
   @Put('business')
@@ -34,6 +35,13 @@ export class OnboardingController {
   skip(@CurrentAccess() access: Access, @Param('step') step: string) {
     if (!isSavedStep(step)) throw new BadRequestException('Bilinmeyen kurulum adımı.');
     return this.onboarding.skip(access, step);
+  }
+
+  @Post('first-sale/seen')
+  @AllowWhenReadOnly()
+  @HttpCode(200)
+  firstSaleSeen(@CurrentAccess() access: Access) {
+    return this.onboarding.firstSaleSeen(access);
   }
 
   @Post('dismiss')
