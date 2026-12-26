@@ -313,7 +313,7 @@ describe('Yerel merkez: ana kasa üzerinden nakit ödeme', () => {
       expect(await one(k2Pay(t, rest))).toMatchObject({ status: 'ok', held });
       // Durum ucu parayı farkta gösterir; aynı nakit için ikinci fark da açılmaz.
       expect((await own.get(`/pos/ops/${rest.clientOpId}`).expect(200)).body).toMatchObject({ applied: false, abandoned: { byName: 'Ali Garson' }, cashDiff: { id: r.held.cashDiffId, amount: 10000 } });
-      expect((await diff(t, rest.clientOpId, 1000, 409)).body.code).toBe('POS_CASH_DIFF_CONFLICT');
+      expect((await diff(t, rest.clientOpId, 1000, 409)).body.code).toBe('POS_OP_APPLIED');
       expect((await one(k2Pay(t, body))).held).toMatchObject({ applied: 0, amount: 12000 });
       expect(await money(t)).toEqual({ paid: [], diffs: [2000, 10000] });
       // Hesap yeni kimlikle tahsil edilebilir.
@@ -338,12 +338,62 @@ describe('Yerel merkez: ana kasa üzerinden nakit ödeme', () => {
       expect((await direct(a.t, a.rest).expect(409)).body.code).toBe('POS_PAYMENT_ABANDONED');
       expect(await queue(a.t, last)).toMatchObject({ status: 'ok', held: { applied: 0, amount: 9000 } });
       expect(await money(a.t)).toEqual({ paid: [], diffs: [2000, 1000, 9000] });
+      // Aradaki kimliğin kendi farkı da var: durum ucu ikisini ayrı, kuyruk toplamını verir.
+      const held = { applied: 0, amount: 10000, reason: 'PAYMENT_ABANDONED' };
+      expect(await queue(a.t, a.rest)).toMatchObject({ status: 'ok', held });
+      expect(await one(k2Pay(a.t, a.rest))).toMatchObject({ status: 'ok', held });
+      const st = (await own.get(`/pos/ops/${a.rest.clientOpId}`).expect(200)).body;
+      expect(st).toMatchObject({ applied: false, abandoned: { byName: 'Ali Garson' }, cashDiff: { amount: 1000, reason: 'OVERPAID' }, cashDiffRest: { amount: 9000, reason: 'PAYMENT_ABANDONED' } });
+      // Kendi farkı olmayan son kimlikte tek fark kalan farktır.
+      const end = (await own.get(`/pos/ops/${last.clientOpId}`).expect(200)).body;
+      expect(end.cashDiff).toEqual(st.cashDiffRest);
+      expect(end).not.toHaveProperty('cashDiffRest');
       // Zincirin sonu ödenmişse yazılacak kalan yoktur.
       const b = await partial();
       await diff(b.t, b.rest.clientOpId, 1000);
       expect((await queue(b.t, { ...b.rest, clientOpId: next(b.rest.clientOpId), amount: 9000, tendered: 9000 })).status).toBe('ok');
       await one(k2Pay(b.t, b.body));
       expect(await money(b.t)).toEqual({ paid: [9000], diffs: [2000, 1000] });
+      // Zincirin sonu ödenmiş, yalnız bahşiş kalmışsa: aradaki kimlik işleneni ve farkların toplamını birlikte verir.
+      const c = await partial();
+      await diff(c.t, c.rest.clientOpId, 1000);
+      expect((await queue(c.t, { ...c.rest, clientOpId: next(c.rest.clientOpId), amount: 9000, tendered: 9000 })).status).toBe('ok');
+      await one(k2Pay(c.t, { ...c.body, tip: 500, tendered: 12500 }));
+      expect(await money(c.t)).toEqual({ paid: [9000], diffs: [2000, 1000, 500] });
+      expect(await queue(c.t, c.rest)).toMatchObject({ status: 'ok', held: { applied: 9000, amount: 1500 } });
+    });
+
+    it('kapanan kimlikle gelen kasa farkı çözülmüş döner, yeni fark açmaz; kasiyerin başka kararı farkın notunda kalır', async () => {
+      const { t, body, rest } = await partial();
+      const { cashDiffId } = (await one(k2Pay(t, body))).held;
+      const send = (extra: Record<string, unknown>) =>
+        own.post('/pos/offline/cash-diffs').send({ clientOpId: rest.clientOpId, ticketId: t.id, paymentMethodId: cash, amount: 10000, resolution: 'KEPT', reason: 'TICKET_CLOSED', ...extra }).expect(409);
+      const said = async () => (await k.db.query(`SELECT meta FROM audit_logs WHERE action = 'pos.cash_diff_declared' AND entity_id = $1 ORDER BY created_at`, [cashDiffId])).rows.map((r: { meta: object }) => r.meta);
+      const note = async () => (await k.db.query('SELECT note FROM pos_cash_diffs WHERE id = $1', [cashDiffId])).rows[0].note as string;
+      const first = await note();
+      // Kayıttakiyle aynı karar: eklenecek bilgi yok.
+      const same = (await send({})).body;
+      expect(same).toMatchObject({ code: 'POS_OP_APPLIED', cashDiffId, amount: 10000 });
+      expect(same.message).toMatch(/kasa farkına yazılmış/);
+      expect([await note(), await said()]).toEqual([first, []]);
+      // Başka tutar ya da iade: karar kaybolmaz; aynı istek (aynı anda da) bir kez yazılır.
+      const other = { amount: 7000, resolution: 'REFUNDED' };
+      await Promise.all([send(other), send(other)]);
+      expect((await send(other)).body.code).toBe('POS_OP_APPLIED');
+      expect(await said()).toEqual([expect.objectContaining({ clientOpId: rest.clientOpId, amount: 7000, resolution: 'REFUNDED', recordedAmount: 10000, recordedResolution: 'KEPT', staff: 'Ali Garson' })]);
+      const after = await note();
+      expect(after.startsWith(first)).toBe(true);
+      expect(after.slice(first.length)).toMatch(/^ Kasada başka karar yazıldı: Ali Garson, 7000 kuruş müşteriye iade edildi\./);
+      const report = (await s.admin().get('/pos-admin/reports/cash-diffs').query({ businessId: s.A.businessId }).expect(200)).body;
+      expect(report.rows.find((x: { id: string }) => x.id === cashDiffId)).toMatchObject({ amount: 10000, resolution: 'KEPT', note: after });
+      // Ödeme başka adisyona taşınmış olsa da aynı nakittir.
+      expect((await send({ ...other, ticketId: (await ticketWith([pide])).id })).body.code).toBe('POS_OP_APPLIED');
+      // Başka yöntem aynı nakit değildir: kuyruktan silme talimatı verilmez.
+      expect((await send({ paymentMethodId: randomUUID() })).body.code).toBe('POS_CASH_DIFF_CONFLICT');
+      // Bir kimlik notu sınırsız büyütemez.
+      for (let i = 1; i <= 8; i++) await send({ amount: i });
+      expect(await said()).toHaveLength(5);
+      expect(await money(t)).toEqual({ paid: [], diffs: [2000, 10000] });
     });
 
     it('türetilmiş kimlik de "alınmadı" diye kapatılmışsa iki kopya hangi sırayla gelirse gelsin nakit bir kez farka yazılır', async () => {

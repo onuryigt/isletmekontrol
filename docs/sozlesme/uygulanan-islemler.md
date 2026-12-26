@@ -62,9 +62,11 @@ Tabloda olmayan bir `payment.status` gelirse hesap kapalı kalır.
 - Kısmi farkla kapatılmış kimliğin ana kasa kopyası gelirse kalan nakit ikinci bir kasa farkına yazılır (`PAYMENT_ABANDONED`). İki fark panelde ve gün sonunda ayrı satırdır; tekrar gelen kopya yenisini açmaz. `held.amount` bu ödemenin bütün farklarının toplamı, `held.cashDiffId` kalanın kaydı, `held.change` müşteriye verilen para üstüdür. `GET /pos/ops/:clientOpId` ilk farkı `cashDiff`, kalanı `cashDiffRest` alanında verir (aynı biçim; yalnız ikinci fark varsa gelir). Eski ekran `cashDiffRest` alanını yok sayabilir; yeni ekran ikisini toplar.
 - Kalan farka yazılırken cihazın "kalanı işle" için türettiği kimlik (`remainingPaymentId`; art arda bölündüyse zincirin ödenmemiş bütün kimlikleri) aynı işlemde kapatılır, nakit hem ödemede hem farkta görünmez. O ödeme sonradan gelirse:
   - doğrudan komutta 409 `POS_PAYMENT_ABANDONED`; ileti paranın kasa farkında olduğunu ve yeniden girilmemesini söyler,
-  - kuyruktan ya da ana kasadan çözülmüş sayılır: `status: "ok"`, `held.applied: 0`, `held.cashDiffId` kalan farkın kaydı; yeni fark açılmaz,
-  - `GET /pos/ops/<türetilmiş kimlik>` `applied: false`, `abandoned` ve `cashDiff` (kalan fark) döner,
-  - bu kimlikle yeni kasa farkı gönderilirse 409 `POS_CASH_DIFF_CONFLICT`.
+  - kuyruktan ya da ana kasadan çözülmüş sayılır: `status: "ok"`, `held.applied: 0` (zincirin sonu ödenmişse işlenen tutar), `held.cashDiffId` kalan farkın kaydı; yeni fark açılmaz,
+  - kimlik de bölünmüşse `held.amount` onun ve kalanın bütün farklarının toplamıdır,
+  - `GET /pos/ops/<türetilmiş kimlik>` `applied: false`, `abandoned` ve `cashDiff` (kalan fark) döner; kimliğin kendi kısmi farkı da varsa o `cashDiff`, kalan fark `cashDiffRest` alanındadır,
+  - bu kimlikle yeni kasa farkı gönderilirse 409 `POS_OP_APPLIED` (`cashDiffId`, `amount`: kayıtlı kalan fark). Nakit zaten farktadır; yeni fark açılmaz, kuyruktaki kayıt silinir ve "kalanı işle" ile yeni ödeme türetilmez. Kasiyerin yazdığı tutar ya da karar (iade / kasada fazla) kayıttakinden başkaysa fark değişmez; karar farkın notuna ve işlem kaydına (`pos.cash_diff_declared`) yazılır, panel raporunda görünür. Bugünkü ekran kaydı iletisiz siler; yeni ekran sunucunun iletisini göstermelidir,
+  - başka ödeme yöntemiyle gönderilirse 409 `POS_CASH_DIFF_CONFLICT`.
 - Türetilmiş ödeme ana kasa kopyasından **önce** işlendiyse geçerlidir: kopya yalnız ne ödenen ne farka yazılan tutarı farka yazar, kalmadıysa hiçbir şey yazmaz (`duplicate`). İkisi aynı anda gelirse biri kazanır.
 - Bu otomatik kapatma adisyon olaylarında ayrı bir `PAYMENT_ABANDONED` satırıdır: kapatan ve başlatan asıl kapatmadaki kişilerdir, `payload.restOf` asıl kimliği, `payload.cashDiffId` farkı gösterir.
 - Kısmi farkı olan ama **kapatılmamış** kimlikte ana kasa kopyası kalanı yazmaz (`duplicate`): kalanı cihazın kendisi işler ya da kimliği kapatır.

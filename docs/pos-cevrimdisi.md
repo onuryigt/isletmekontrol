@@ -355,7 +355,8 @@ sunucudaki kalanı gösterir; seçenekler tutarla yazılır.
 ile RLS'li `pos_cash_diffs` tablosuna yazılır (denetim `pos.offline_cash_diff`).
 Aynı `clientOpId` ikinci kez aynı kaydı döner; ödeme o anahtarla zaten
 işlendiyse (fazlası dışında) 409 `POS_OP_APPLIED`: aynı para hem adisyona
-hem farka yazılmaz. Onay iste­yen seçenekler (iade/kasada fazla, kısmi)
+hem farka yazılmaz. Nakit asıl ödemenin kalanı olarak zaten farktaysa da aynı
+kod döner (`sozlesme/uygulanan-islemler.md`). Onay iste­yen seçenekler (iade/kasada fazla, kısmi)
 ikinci dokunuşla onaylanır.
 
 ## 16. Kasa ve gün sonu mutabakatı (POS-10b)
