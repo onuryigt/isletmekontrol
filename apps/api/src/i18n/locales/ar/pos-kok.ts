@@ -1049,6 +1049,8 @@ const sozluk: Record<string, string> = {
   "Gönderilmemiş çevrimdışı ödemeler değişti. Güncel listeyi inceleyip yeniden onaylayın.": "تغيّرت المدفوعات غير المرسلة التي سُجّلت دون اتصال. راجع القائمة المحدّثة ثم أكّد من جديد.",
   "Müşteri başına sınır için kaç günde kaç kez kullanılacağını girin.": "لحدّ العميل الواحد، أدخلوا عدد المرات وعدد الأيام.",
   "{name}: kullanım hakkı doldu. Ödeme alınmadı.": "{name}: بلغ حدّ الاستخدام. لم يُستلم أي دفع.",
+  "{name}: kullanım hakkı doldu, yeni tutar {total}. Ödemeyi yeniden geri alın; ardından {rest} kalır.": "{name}: بلغ حدّ الاستخدام، المبلغ الجديد {total}. استعد الدفعة مرة أخرى؛ وسيتبقى بعدها {rest}.",
+  "Yazarkasa kasaya bağlı. Bu ödemeyi kasadan geri alın.": "جهاز تسجيل النقد متصل بصندوق. استعد هذه الدفعة من الصندوق.",
   "{name}: kullanım hakkı doldu. Yeni tutar {total}; ödeme alınmadı.": "{name}: بلغ حدّ الاستخدام. المبلغ الجديد {total}؛ لم يُستلم أي دفع.",
   "Müşteriye özel kampanyayla ödeme alındı. Müşteriyi değiştirmek için önce ödemeyi silin.": "استُلم دفع بحملة محدودة لكل عميل. احذفوا الدفع قبل تغيير العميل.",
   "Bağlantı yokken kupon kodu kabul edilmez.": "لا تُقبل رموز القسائم دون اتصال.",

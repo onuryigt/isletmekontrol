@@ -1017,6 +1017,8 @@ const sozluk: Record<string, string> = {
   "Gönderilmemiş çevrimdışı ödemeler değişti. Güncel listeyi inceleyip yeniden onaylayın.": "The unsent offline payments have changed. Review the updated list and confirm again.",
   "Müşteri başına sınır için kaç günde kaç kez kullanılacağını girin.": "For the per-customer limit, enter how many times and in how many days.",
   "{name}: kullanım hakkı doldu. Ödeme alınmadı.": "{name}: usage limit reached. No payment was taken.",
+  "{name}: kullanım hakkı doldu, yeni tutar {total}. Ödemeyi yeniden geri alın; ardından {rest} kalır.": "{name}: usage limit reached, the new total is {total}. Restore the payment again; {rest} will then remain.",
+  "Yazarkasa kasaya bağlı. Bu ödemeyi kasadan geri alın.": "The cash register device is connected to a till. Restore this payment from the till.",
   "{name}: kullanım hakkı doldu. Yeni tutar {total}; ödeme alınmadı.": "{name}: usage limit reached. The new total is {total}; no payment was taken.",
   "Müşteriye özel kampanyayla ödeme alındı. Müşteriyi değiştirmek için önce ödemeyi silin.": "A payment was taken with a per-customer campaign. Delete the payment before changing the customer.",
   "Bağlantı yokken kupon kodu kabul edilmez.": "Coupon codes aren't accepted offline.",

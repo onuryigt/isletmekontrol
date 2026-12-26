@@ -1026,6 +1026,8 @@ const sozluk: Record<string, string> = {
   "Gönderilmemiş çevrimdışı ödemeler değişti. Güncel listeyi inceleyip yeniden onaylayın.": "Die nicht gesendeten Offline-Zahlungen haben sich geändert. Prüfen Sie die aktuelle Liste und bestätigen Sie erneut.",
   "Müşteri başına sınır için kaç günde kaç kez kullanılacağını girin.": "Geben Sie für das Limit pro Kunde an, wie oft und in wie vielen Tagen.",
   "{name}: kullanım hakkı doldu. Ödeme alınmadı.": "{name}: Nutzungslimit erreicht. Es wurde keine Zahlung angenommen.",
+  "{name}: kullanım hakkı doldu, yeni tutar {total}. Ödemeyi yeniden geri alın; ardından {rest} kalır.": "{name}: Nutzungslimit erreicht, neuer Betrag: {total}. Stellen Sie die Zahlung erneut wieder her; danach bleiben {rest} offen.",
+  "Yazarkasa kasaya bağlı. Bu ödemeyi kasadan geri alın.": "Die Registrierkasse ist mit einer Kasse verbunden. Stellen Sie diese Zahlung an der Kasse wieder her.",
   "{name}: kullanım hakkı doldu. Yeni tutar {total}; ödeme alınmadı.": "{name}: Nutzungslimit erreicht. Neuer Betrag: {total}; es wurde keine Zahlung angenommen.",
   "Müşteriye özel kampanyayla ödeme alındı. Müşteriyi değiştirmek için önce ödemeyi silin.": "Es wurde eine Zahlung mit einer Kampagne pro Kunde angenommen. Löschen Sie die Zahlung, bevor Sie den Kunden ändern.",
   "Bağlantı yokken kupon kodu kabul edilmez.": "Ohne Verbindung werden keine Gutscheincodes angenommen.",
