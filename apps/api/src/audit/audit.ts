@@ -864,7 +864,11 @@ export const AUDIT_ACTIONS = {
   'mobile.content_created': 'Uygulama içeriği eklendi',
   'mobile.content_updated': 'Uygulama içeriği değişti',
   'mobile.content_deleted': 'Uygulama içeriği silindi',
+  'mobile.contents_ordered': 'Uygulama içeriğinin sırası değişti',
   'mobile.campaign_created': 'Bildirim kampanyası hazırlandı',
+  'mobile.campaign_updated': 'Bildirim taslağı değişti',
+  'mobile.campaign_scheduled': 'Bildirim ileri tarihe alındı',
+  'mobile.campaign_unscheduled': 'İleri tarihli bildirim taslağa alındı',
   'mobile.campaign_sent': 'Bildirim kampanyası gönderildi',
   'mobile.payment_refunded': 'Uygulama ödemesi iade edildi',
   // k4-sadakat 6: kısmi iade.

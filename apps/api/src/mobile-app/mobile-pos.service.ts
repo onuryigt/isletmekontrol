@@ -352,7 +352,7 @@ export class MobilePosService {
     const key = clientRequestId?.toLowerCase();
     const repeated = async (tx: Tx) => !!key && !!(await tx.mobilePaymentRefund.findFirst({ where: { clientRequestId: key }, select: { id: true } }));
     const prep = await this.db.run(access, async (tx) => {
-      await this.app.business(tx, access, businessId);
+      await this.app.business(tx, access, businessId, ['MOBILE_PAYMENT']);
       const p = await tx.mobilePayment.findFirst({ where: { id: paymentId, businessId } });
       if (!p) throw new NotFoundException('Ödeme bulunamadı.');
       requireMobilePay(this.app.pay, p.provider);
@@ -397,7 +397,7 @@ export class MobilePosService {
   /** İade penceresi: kalan iade edilebilir tutar, seçilebilen adisyon kalemleri, geçmiş iadeler. */
   async refundInfo(access: Access, businessId: string, paymentId: string) {
     return this.db.run(access, async (tx) => {
-      await this.app.business(tx, access, businessId);
+      await this.app.business(tx, access, businessId, ['MOBILE_PAYMENT']);
       const p = await tx.mobilePayment.findFirst({ where: { id: paymentId, businessId } });
       if (!p) throw new NotFoundException('Ödeme bulunamadı.');
       const view = await this.refundView(tx, p);
@@ -456,7 +456,7 @@ export class MobilePosService {
     if (reason.length < 2) throw new BadRequestException('İade nedenini yazın.');
     if (!!dto.amount === !!dto.lines?.length) throw new BadRequestException('Tutar ya da kalem seçin (ikisi birden değil).');
     const prep = await this.db.run(access, async (tx) => {
-      await this.app.business(tx, access, businessId);
+      await this.app.business(tx, access, businessId, ['MOBILE_PAYMENT']);
       const p = await tx.mobilePayment.findFirst({ where: { id: paymentId, businessId } });
       if (!p) throw new NotFoundException('Ödeme bulunamadı.');
       requireMobilePay(this.app.pay, p.provider);
@@ -580,7 +580,7 @@ export class MobilePosService {
   async retryRefund(access: Access, businessId: string, paymentId: string, refundId: string) {
     requireMobilePay(this.app.pay);
     const before = await this.db.run(access, async (tx) => {
-      await this.app.business(tx, access, businessId);
+      await this.app.business(tx, access, businessId, ['MOBILE_PAYMENT']);
       const row = await tx.mobilePaymentRefund.findFirst({ where: { id: refundId, paymentId, businessId, status: { not: 'CANCELLED' } } });
       if (!row) throw new NotFoundException('İade bulunamadı.');
       return row;

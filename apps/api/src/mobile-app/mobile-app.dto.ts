@@ -46,9 +46,12 @@ export class FrameDto {
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 140) caption?: string | null;
 }
 export class ContentDto extends BusinessQueryDto {
-  @IsIn(['STORY', 'SLIDER', 'POPUP']) kind!: 'STORY' | 'SLIDER' | 'POPUP';
+  @IsIn(['STORY', 'SLIDER', 'POPUP', 'ARTICLE', 'INTRO']) kind!: 'STORY' | 'SLIDER' | 'POPUP' | 'ARTICLE' | 'INTRO';
   @IsString() @Length(1, 80) title!: string;
-  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 600) body?: string | null;
+  /** Yazıda (ARTICLE) zengin metin; ötekilerde en çok 600 karakter düz metin. */
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 30_000) body?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 300) summary?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 2000) coverUrl?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 560_000) imageUrl?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsArray() @ArrayMaxSize(10) @ValidateNested({ each: true }) @Type(() => FrameDto) frames?: FrameDto[] | null;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 2000) linkUrl?: string | null;
@@ -61,7 +64,27 @@ export class AudienceDto extends BusinessQueryDto {
   @IsIn(['ALL', 'MIN_BALANCE', 'INACTIVE']) audience!: 'ALL' | 'MIN_BALANCE' | 'INACTIVE';
   @IsOptional() @ValidateIf(nullable) @Type(() => Number) @IsInt() @Min(0) @Max(100_000_000) audienceValue?: number | null;
 }
-export class CampaignDto extends AudienceDto {
+/** Elle seçilen üyelerin sayımı. */
+export class SelectedMembersDto extends BusinessQueryDto {
+  @IsArray() @ArrayMaxSize(1000) @IsUUID(undefined, { each: true }) memberIds!: string[];
+}
+export class ContentOrderDto extends BusinessQueryDto {
+  @IsIn(['STORY', 'SLIDER', 'INTRO']) kind!: 'STORY' | 'SLIDER' | 'INTRO';
+  @IsArray() @ArrayMaxSize(500) @IsUUID(undefined, { each: true }) ids!: string[];
+}
+export class ArticlesQueryDto {
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100_000) page?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(50) pageSize?: number;
+}
+export class SendCampaignDto extends BusinessQueryDto {
+  /** Boşsa hemen gönderilir. Saat dilimi yazılmalıdır: 2027-03-01T18:30:00+03:00. */
+  @IsOptional() @ValidateIf(nullable) @IsISO8601({ strict: true }) @Matches(/T.*(Z|[+-]\d{2}:\d{2})$/, { message: 'Gönderim zamanını saat dilimiyle birlikte girin.' }) scheduledAt?: string | null;
+}
+export class CampaignDto extends BusinessQueryDto {
+  @IsIn(['ALL', 'MIN_BALANCE', 'INACTIVE', 'MEMBERS']) audience!: 'ALL' | 'MIN_BALANCE' | 'INACTIVE' | 'MEMBERS';
+  @IsOptional() @ValidateIf(nullable) @Type(() => Number) @IsInt() @Min(0) @Max(100_000_000) audienceValue?: number | null;
+  @IsOptional() @IsArray() @ArrayMaxSize(1000) @IsUUID(undefined, { each: true }) memberIds?: string[];
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 2000) imageUrl?: string | null;
   @IsString() @Length(1, 60) title!: string;
   @IsString() @Length(1, 200) body!: string;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 2000) url?: string | null;
@@ -98,6 +121,11 @@ export class AppRateDto {
   @IsUUID() refId!: string;
   @IsInt() @Min(1) @Max(5) stars!: number;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 500) comment?: string | null;
+}
+export class AppSuggestionDto {
+  @IsString() @Length(5, 1000) message!: string;
+  @IsOptional() @ValidateIf(nullable) @IsUUID() branchId?: string | null;
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 export class AppProfileDto {
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(12) birthMonth?: number | null;
@@ -152,6 +180,10 @@ export class BranchInfoDto {
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 20) phone?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 200) note?: string | null;
   @IsOptional() @IsBoolean() visible?: boolean;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 80) appName?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 300) appAddress?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 2000) imageUrl?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 1000) reviewUrl?: string | null;
 }
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MSG = { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' };

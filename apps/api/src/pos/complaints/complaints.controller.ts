@@ -4,6 +4,8 @@ import type { Access } from '../../access/access';
 import { CurrentAccess, RequirePermission } from '../../common/decorators';
 import { PrismaService, Tx } from '../../db/prisma.service';
 import { FinanceDocumentUploadInterceptor } from '../../finance/finance-document-upload.interceptor';
+import { MobileAppService } from '../../mobile-app/mobile-app.service';
+import { notifySuggestionReply } from '../../mobile-app/mobile-suggestions.service';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { adminScope, BranchScope } from '../delivery/settings';
 import { actOnComplaint, complaintDetail, complaintStaff, createComplaint, fromFeedback, listComplaints } from './complaints';
@@ -16,7 +18,7 @@ const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 @Controller('pos/complaints/:branchId')
 @RequirePermission('POS_MANAGE')
 export class PosComplaintsController {
-  constructor(private db: PrismaService, private notifications: NotificationsService) { }
+  constructor(private db: PrismaService, private notifications: NotificationsService, private app: MobileAppService) { }
   private notify: Notifier = (tx, accountId, n) => this.notifications.notify(tx, accountId, n);
   private run<T>(access: Access, id: string, fn: (tx: Tx, s: BranchScope) => Promise<T>) {
     return this.db.run(access, async tx => fn(tx, await adminScope(tx, access, id)));
@@ -67,8 +69,10 @@ export class PosComplaintsController {
     return this.run(a, b, (tx, s) => fromFeedback(tx, s, id, a));
   }
   @Post(':id/action')
-  act(@CurrentAccess() a: Access, @Id('branchId') b: string, @Id() id: string, @Body() dto: ComplaintActionDto) {
-    return this.run(a, b, (tx, s) => actOnComplaint(tx, s, a, id, dto));
+  async act(@CurrentAccess() a: Access, @Id('branchId') b: string, @Id() id: string, @Body() dto: ComplaintActionDto) {
+    const detail = await this.run(a, b, (tx, s) => actOnComplaint(tx, s, a, id, dto));
+    if (dto.action !== 'REPLY' || dto.channel !== 'APP') return detail;
+    return { ...detail, notified: await notifySuggestionReply(this.db, this.app, a.accountId, id, dto.note!.trim()) };
   }
 
   // --- Ekler (fotoğraf ya da PDF; multipart, alan adı `file`) ---

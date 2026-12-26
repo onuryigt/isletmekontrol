@@ -15,6 +15,7 @@ import type { MobilePayment } from '@prisma/client';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { lockRow } from '../db/row-lock';
 import { actorName } from '../finance/finance-common';
 import { applyTx } from '../loyalty/loyalty.service';
 import { sha256 } from '../pos/pos-auth.service';
@@ -25,6 +26,7 @@ import { maskCustomer } from '../pos/tickets.service';
 import { lockMembers, lockRequest, refuseReused, requestReused } from './mobile-repeat';
 import { requireMobilePay } from './mobile-pay';
 import { MobileAppService } from './mobile-app.service';
+import { imageAddress, lockMobileContent } from './mobile-files';
 import { MobilePosService, pickupStage } from './mobile-pos.service';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
@@ -40,13 +42,15 @@ const badItem = (): never => { throw new BadRequestException('Satış ekranı ü
 const RATE_WINDOW_DAYS = 14;
 /** Üye başına haftalık en çok otomatik bildirim (sıklık sınırı). */
 export const AUTO_WEEKLY_CAP = 2;
-const AUTO_KINDS = ['BIRTHDAY', 'INACTIVE', 'EXPIRING'] as const;
+const AUTO_KINDS = ['BIRTHDAY', 'INACTIVE', 'EXPIRING', 'WELCOME'] as const;
 export type AutoKind = (typeof AUTO_KINDS)[number];
 
 const AUTO_DEFAULTS: Record<AutoKind, { title: string; body: string; days: number }> = {
   BIRTHDAY: { title: 'İyi ki doğdun {ad}!', body: 'Doğum gününü kutlarız. Kartına küçük bir hediyemiz var.', days: 1 },
   INACTIVE: { title: 'Seni özledik {ad}', body: 'Bir süredir görüşemedik. Kartın seni bekliyor.', days: 30 },
   EXPIRING: { title: 'Puanların yakında silinecek', body: '{ad}, kartındaki puanlar birkaç gün içinde sona eriyor. Bir uğra, kullan.', days: 7 },
+  // Gün: üye olduktan sonra bildirimi açması beklenen süre.
+  WELCOME: { title: 'Hoş geldin {ad}!', body: 'Aramıza katıldığın için teşekkürler. Kartın hazır, ilk ziyaretini bekliyoruz.', days: 3 },
 };
 
 export interface Hours { day: number; open: string; close: string }
@@ -102,6 +106,19 @@ export function hoursAsWeek(hours: Hours[]): WorkingDay[] {
 export function directionsUrl(b: { latitude: number | null; longitude: number | null; address: string | null; name: string }) {
   const dest = b.latitude != null && b.longitude != null ? `${b.latitude},${b.longitude}` : b.address ? `${b.name}, ${b.address}` : null;
   return dest ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(dest)}` : null;
+}
+
+/** Yorum bağlantısı yalnız Google adresi olabilir; Google'ın başka siteye yönlendiren adresi kabul edilmez. */
+export function cleanReviewUrl(raw: string | null | undefined): string | null {
+  const v = raw?.trim();
+  if (!v) return null;
+  const u = URL.canParse(v) ? new URL(v) : null;
+  const ok = !!u && u.protocol === 'https:' && !u.username && !u.port && v.length <= 1000 && (
+    ['g.page', 'maps.app.goo.gl', 'g.co'].includes(u.hostname) ||
+    (u.hostname === 'goo.gl' && u.pathname.startsWith('/maps/')) ||
+    (/^((www|maps|search)\.)?google\.(com|[a-z]{2}|com?\.[a-z]{2})$/.test(u.hostname) && !u.pathname.startsWith('/url')));
+  if (!ok) throw new BadRequestException('Yorum bağlantısı bir Google adresi olmalı.');
+  return u.href;
 }
 
 export function cleanHours(raw: unknown): Hours[] {
@@ -169,8 +186,9 @@ export class MobileExtrasService {
     // Gel-al düğmesi yalnız uygulamadan sipariş alan şubede gösterilir.
     const pickup = await appPickupBranches(tx, businessId);
     const out = [];
-    for (const b of branches.filter((x) => infos.get(x.id)?.visible !== false)) {
-      const info = infos.get(b.id);
+    for (const own of branches.filter((x) => infos.get(x.id)?.visible !== false)) {
+      const info = infos.get(own.id);
+      const b = { ...own, name: info?.appName ?? own.name, address: info?.appAddress ?? own.address };
       const hours = (info?.hours as Hours[] | null) ?? [];
       // u-merkez F4: resmi tatil ve şube istisnası "şu an açık" hesabına girer.
       const local = localParts(now, b.timezone || undefined);
@@ -179,7 +197,7 @@ export class MobileExtrasService {
       const effective = hoursForToday(hours, today, local.weekday);
       const state = { ...openState(effective, now, b.timezone), ...(overridden(today) ? { known: true } : {}), holiday: today.holidayName, special: overridden(today) ? today.source : null };
       if (overridden(today) && today.closed) Object.assign(state, { open: false, closesInMin: null });
-      out.push({ id: b.id, name: b.name, address: b.address, latitude: b.latitude, longitude: b.longitude, phone: info?.phone ?? null, note: info?.note ?? null, hours, state, pickup: pickup.has(b.id), directionsUrl: directionsUrl(b), mapUrl: mapUrl(b) });
+      out.push({ id: b.id, name: b.name, address: b.address, latitude: b.latitude, longitude: b.longitude, phone: info?.phone ?? null, note: info?.note ?? null, imageUrl: info?.imageUrl ?? null, reviewUrl: info?.reviewUrl ?? null, hours, state, pickup: pickup.has(b.id), directionsUrl: directionsUrl(b), mapUrl: mapUrl(b) });
     }
     return out;
   }
@@ -578,18 +596,21 @@ export class MobileExtrasService {
 
   autoRules(access: Access, businessId: string) {
     return this.db.run(access, async (tx) => {
-      await this.app.business(tx, access, businessId);
+      await this.app.business(tx, access, businessId, ['MOBILE_NOTIFY']);
       const rows = await tx.mobileAutoRule.findMany({ where: { businessId } });
       const expiryDays = (await expiringPools(tx, businessId))[0]?.expiryDays ?? null;
       const sent = await tx.mobilePushDelivery.groupBy({ by: ['ruleKind'], where: { businessId, kind: 'AUTO', createdAt: { gte: new Date(Date.now() - 30 * DAY) } }, _count: { _all: true } });
+      const views = AUTO_KINDS.map((kind) => {
+        const r = rows.find((x) => x.kind === kind);
+        return r ? { ...r, sent30: sent.find((s) => s.ruleKind === kind)?._count._all ?? 0 } : { id: null, kind, active: false, days: AUTO_DEFAULTS[kind].days, title: AUTO_DEFAULTS[kind].title, body: AUTO_DEFAULTS[kind].body, bonusPoints: 0, sendHour: 11, lastRunOn: null, sent30: 0 };
+      });
       return {
         /** Ortak programın süresi; onda yoksa kendi programı olan şubeninki. */
         expiryDays,
         weeklyCap: AUTO_WEEKLY_CAP,
-        items: AUTO_KINDS.map((kind) => {
-          const r = rows.find((x) => x.kind === kind);
-          return r ? { ...r, sent30: sent.find((s) => s.ruleKind === kind)?._count._all ?? 0 } : { id: null, kind, active: false, days: AUTO_DEFAULTS[kind].days, title: AUTO_DEFAULTS[kind].title, body: AUTO_DEFAULTS[kind].body, bonusPoints: 0, sendHour: 11, lastRunOn: null, sent30: 0 };
-        }),
+        items: views.filter((x) => x.kind !== 'WELCOME'),
+        /** Yeni üyeye hoş geldin bildirimi. Ayrı alandadır: eski ekran bu türü tanımaz. */
+        welcome: views.find((x) => x.kind === 'WELCOME')!,
       };
     });
   }
@@ -597,11 +618,13 @@ export class MobileExtrasService {
   saveAutoRule(access: Access, businessId: string, kind: AutoKind, dto: { active: boolean; days: number; title: string; body: string; bonusPoints?: number; sendHour?: number }) {
     if (!AUTO_KINDS.includes(kind)) throw new BadRequestException('Kural türü tanınmıyor.');
     return this.db.run(access, async (tx) => {
-      await this.app.business(tx, access, businessId);
+      await this.app.business(tx, access, businessId, ['MOBILE_NOTIFY']);
       if (kind === 'EXPIRING' && dto.active) {
         if (!(await expiringPools(tx, businessId)).length) throw new BadRequestException('Programda puan süresi tanımlı değil; önce sadakat ayarlarından süre girin.');
       }
-      const data = { active: dto.active, days: dto.days, title: dto.title.trim().slice(0, 80), body: dto.body.trim().slice(0, 200), bonusPoints: kind === 'BIRTHDAY' ? (dto.bonusPoints ?? 0) : 0, sendHour: dto.sendHour ?? 11, updatedByName: await actorName(tx, access) };
+      if (kind === 'WELCOME' && dto.days > 30) throw new BadRequestException('Hoş geldin bildirimi için en fazla 30 gün girin.');
+      const prev = await tx.mobileAutoRule.findUnique({ where: { businessId_kind: { businessId, kind } }, select: { active: true } });
+      const data = { ...(dto.active && !prev?.active ? { activeSince: new Date() } : {}), active: dto.active, days: dto.days, title: dto.title.trim().slice(0, 80), body: dto.body.trim().slice(0, 200), bonusPoints: kind === 'BIRTHDAY' ? (dto.bonusPoints ?? 0) : 0, sendHour: dto.sendHour ?? 11, updatedByName: await actorName(tx, access) };
       const row = await tx.mobileAutoRule.upsert({ where: { businessId_kind: { businessId, kind } }, create: { accountId: access.accountId, businessId, kind, ...data }, update: data });
       await audit(tx, access, { action: 'mobile.auto_rule_saved', entityType: 'MOBILE_AUTO_RULE', entityId: row.id, meta: { kind, active: row.active, days: row.days, bonusPoints: row.bonusPoints } });
       return row;
@@ -610,8 +633,8 @@ export class MobileExtrasService {
 
   branchInfos(access: Access, businessId: string) {
     return this.db.run(access, async (tx) => {
-      await this.app.business(tx, access, businessId);
-      return { items: await this.branchListAll(tx, businessId) };
+      await this.app.business(tx, access, businessId, ['MOBILE_CONTENT']);
+      return { items: await this.branchListAll(tx, businessId), appInfo: true };
     });
   }
 
@@ -620,18 +643,26 @@ export class MobileExtrasService {
     const infos = new Map((await tx.mobileBranchInfo.findMany({ where: { businessId } })).map((i) => [i.branchId, i]));
     return branches.map((b) => {
       const i = infos.get(b.id);
-      return { ...b, hours: (i?.hours as Hours[] | null) ?? [], phone: i?.phone ?? null, note: i?.note ?? null, visible: i?.visible ?? true, directionsUrl: directionsUrl(b) };
+      return { ...b, hours: (i?.hours as Hours[] | null) ?? [], phone: i?.phone ?? null, note: i?.note ?? null, visible: i?.visible ?? true, appName: i?.appName ?? null, appAddress: i?.appAddress ?? null, imageUrl: i?.imageUrl ?? null, reviewUrl: i?.reviewUrl ?? null, directionsUrl: directionsUrl(b) };
     });
   }
 
-  saveBranchInfo(access: Access, businessId: string, branchId: string, dto: { hours?: unknown; phone?: string | null; note?: string | null; visible?: boolean }) {
+  saveBranchInfo(access: Access, businessId: string, branchId: string, dto: { hours?: unknown; phone?: string | null; note?: string | null; visible?: boolean; appName?: string | null; appAddress?: string | null; imageUrl?: string | null; reviewUrl?: string | null }) {
     return this.db.run(access, async (tx) => {
-      await this.app.business(tx, access, businessId);
+      await this.app.business(tx, access, businessId, ['MOBILE_CONTENT']);
       const b = await tx.branch.findFirst({ where: { id: branchId, businessId }, select: { id: true } });
       if (!b) throw new NotFoundException('Şube bulunamadı.');
       const phone = dto.phone?.trim() || null;
       if (phone && !/^[+\d][\d\s()-]{6,19}$/.test(phone)) throw new BadRequestException('Telefonu rakamlarla girin.');
-      const data = { hours: cleanHours(dto.hours ?? []) as unknown as object, phone, note: dto.note?.trim().slice(0, 200) || null, visible: dto.visible ?? true, updatedByName: await actorName(tx, access) };
+      if (dto.imageUrl) await lockMobileContent(tx, businessId);
+      // Eski ekranın göndermediği yeni alan olduğu gibi kalır.
+      const text = (v: string | null | undefined, max: number) => (v === undefined ? undefined : v?.trim().slice(0, max) || null);
+      const app = {
+        appName: text(dto.appName, 80), appAddress: text(dto.appAddress, 300),
+        imageUrl: dto.imageUrl === undefined ? undefined : await imageAddress(tx, { accountId: access.accountId, businessId }, dto.imageUrl),
+        reviewUrl: dto.reviewUrl === undefined ? undefined : cleanReviewUrl(dto.reviewUrl),
+      };
+      const data = { ...app, hours: cleanHours(dto.hours ?? []) as unknown as object, phone, note: dto.note?.trim().slice(0, 200) || null, visible: dto.visible ?? true, updatedByName: await actorName(tx, access) };
       return tx.mobileBranchInfo.upsert({ where: { accountId_branchId: { accountId: access.accountId, branchId } }, create: { accountId: access.accountId, businessId, branchId, ...data }, update: data });
     });
   }
@@ -722,19 +753,25 @@ export class MobileExtrasService {
   }
 
   /**
-   * Otomatik bildirimler. Her kural günde bir kez, işletmenin yerel saatiyle `sendHour`dan sonra
+   * Otomatik bildirimler. Her kural günde bir kez (hoş geldin her dakika), işletmenin yerel saatiyle `sendHour`dan sonra
    * ve 21:00'den önce çalışır; aynı üyeye aynı dönem için ikinci bildirim gitmez; üye başına haftada
    * en çok {@link AUTO_WEEKLY_CAP} otomatik bildirim; üye uygulamadan kapatabilir.
    */
   async runAutoRules(accountId: string, now = new Date()) {
     const rules = await this.db.run({ accountId }, (tx) => tx.mobileAutoRule.findMany({ where: { active: true } }));
     let total = 0;
-    for (const rule of rules) {
+    for (const seen of rules) {
+      let rule = seen;
       const prep = await this.db.run({ accountId }, async (tx) => {
+        // İki süreç aynı anda çalışırsa ikincisi burada bekler ve birincinin yazdığını görür.
+        await lockRow(tx, 'mobile_auto_rules', seen.id);
+        rule = (await tx.mobileAutoRule.findUnique({ where: { id: seen.id } })) ?? seen;
+        if (!rule.active) return null;
         const tz = (await tx.branch.findFirst({ where: { businessId: rule.businessId, archivedAt: null, timezone: { not: null } }, select: { timezone: true } }))?.timezone ?? 'Europe/Istanbul';
         const t = localParts(now, tz);
         if (t.hour < rule.sendHour || t.hour >= 21) return null;
-        if (rule.lastRunOn && rule.lastRunOn.toISOString().slice(0, 10) === t.date) return null;
+        // Hoş geldin gün boyu bakar: üye bildirimi ne zaman açarsa o zaman gider.
+        if (rule.kind !== 'WELCOME' && rule.lastRunOn && rule.lastRunOn.toISOString().slice(0, 10) === t.date) return null;
         const program = await tx.loyaltyProgram.findFirst({ where: { businessId: rule.businessId } });
         const pools = rule.kind === 'EXPIRING' ? (await expiringPools(tx, rule.businessId)).filter((p) => p.active) : [];
         // Süre kuralı, ortak program kapalıyken de kendi programı açık olan şubede çalışır.
@@ -749,6 +786,17 @@ export class MobileExtrasService {
           const before = new Date(now.getTime() - rule.days * DAY);
           const ms = await tx.loyaltyMember.findMany({ where: { ...base, lastVisitAt: { lt: before, gte: new Date(before.getTime() - 60 * DAY) } }, select: { id: true, name: true, lastVisitAt: true }, take: 5000 });
           candidates = ms.map((m) => ({ id: m.id, name: m.name, key: m.lastVisitAt!.toISOString().slice(0, 10) }));
+        }
+        if (rule.kind === 'WELCOME') {
+          // Kural açılmadan önce üye olana ve bildirimi açmamış olana gitmez.
+          const since = new Date(Math.max(rule.activeSince?.getTime() ?? now.getTime(), now.getTime() - rule.days * DAY));
+          candidates = await tx.$queryRaw<typeof candidates>`
+            SELECT m.id, m.name, 'once' AS key FROM loyalty_members m
+            WHERE m.account_id = ${accountId}::uuid AND m.business_id = ${rule.businessId}::uuid AND m.created_at >= ${since}
+              AND m.deleted_at IS NULL AND m.archived_at IS NULL AND m.frozen_at IS NULL
+              AND EXISTS (SELECT 1 FROM mobile_push_subscriptions p WHERE p.member_id = m.id AND p.disabled_at IS NULL)
+              AND NOT EXISTS (SELECT 1 FROM mobile_auto_sends a WHERE a.rule_id = ${rule.id}::uuid AND a.member_id = m.id)
+            ORDER BY m.created_at LIMIT 1000`;
         }
         // Her bakiyenin süresi kendi programınınkidir; üyeye en yakın tarih için tek bildirim gider.
         const near = new Map<string, { id: string; name: string; key: string }>();
