@@ -8544,6 +8544,10 @@ model PosPaymentMethod {
   loyaltyAllowed               Boolean           @default(true) @map("loyalty_allowed")
   /// Bu yöntemle bahşiş alınabilir.
   allowTip                     Boolean           @default(false) @map("allow_tip")
+  /// Bir ödemede bahşiş, tutarın en çok bu yüzdesi olur. Boş: tavan yok.
+  tipMaxPercent                Int?              @map("tip_max_percent")
+  /// Yalnız bu roller bu yöntemle ödeme alır. Boş: herkes. Hesap sahibi kısıtlanmaz.
+  roleIds                      String[]          @default([]) @map("role_ids") @db.Uuid
   sortOrder                    Int               @default(0) @map("sort_order")
   // ---- D1-10: hızlı ödeme ----
   /// Adisyon panelinde tek dokunuşla tutarın tamamını bu yöntemle kapatır (onay penceresi açılmaz).

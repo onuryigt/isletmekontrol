@@ -798,6 +798,8 @@ const sozluk: Record<string, string> = {
   "{name} carisinin limiti yetmiyor: kalan limit {remaining}, ödeme {amount}. Cari yetkilisinin onayıyla aşılabilir.": "Das Limit des Kontos {name} reicht nicht aus: verbleibendes Limit {remaining}, Zahlung {amount}. Mit Freigabe eines Kontoberechtigten kann dies überschritten werden.",
   "{name} iki kez gönderildi; adedini artırın.": "{name} wurde zweimal gesendet; erhöhen Sie die Menge.",
   "{name} ile bahşiş alınmaz.": "Mit {name} kann kein Trinkgeld angenommen werden.",
+  "{name} ile ödemeyi rolünüz alamaz. Yetkili birinden isteyin ya da başka yöntem seçin.": "Ihre Rolle darf keine Zahlungen mit {name} annehmen. Bitten Sie eine berechtigte Person oder wählen Sie eine andere Zahlungsart.",
+  "{name} ile bu ödemede en çok {max} bahşiş alınır (%{percent}).": "Mit {name} sind bei dieser Zahlung höchstens {max} Trinkgeld möglich ({percent} %).",
   "{name} için günlük sınır aşılamaz. Bugün kalan {remaining}.": "Das Tageslimit für {name} kann nicht überschritten werden. Heute verbleibend: {remaining}.",
   "{name} için seçenek değil, menü bileşeni seçilir.": "Für {name} wird keine Option, sondern eine Menükomponente ausgewählt.",
   "{name} kaleminde iade var; ürünü değiştirilemez.": "Für die Position {name} gibt es eine Erstattung; der Artikel kann nicht geändert werden.",

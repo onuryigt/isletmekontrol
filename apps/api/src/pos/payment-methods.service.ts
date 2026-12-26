@@ -54,6 +54,8 @@ export interface MethodFlags {
   /** Sadakat kullanılan adisyonda bu yöntemle ödeme alınabilir. */
   loyaltyAllowed: boolean;
   allowTip: boolean;
+  /** Bahşiş, tutarın en çok bu yüzdesi; null: tavan yok. */
+  tipMaxPercent: number | null;
 }
 
 /** POS-5: yöntemi kullanmak için gereken ek yetki (yoksa satış ekranında gösterilmez; sunucu da reddeder). */
@@ -72,6 +74,7 @@ export function methodFlags(m: {
   shortcut?: string | null;
   loyaltyAllowed?: boolean;
   allowTip?: boolean;
+  tipMaxPercent?: number | null;
 }): MethodFlags & { terminal: boolean; permission: string | null } {
   const terminalType = (TERMINAL_TYPES as readonly string[]).includes(m.terminalType) ? (m.terminalType as TerminalType) : 'NONE';
   return {
@@ -86,11 +89,15 @@ export function methodFlags(m: {
     shortcut: m.shortcut ?? m.shortcutKey ?? null,
     loyaltyAllowed: m.loyaltyAllowed ?? true,
     allowTip: m.allowTip ?? false,
+    tipMaxPercent: m.tipMaxPercent ?? null,
     /** Ödeme cihazına gider (kart, yemek kartı uygulaması, mobil, banka QR). */
     terminal: ['CARD', 'MEAL_CARD_APP', 'MOBILE', 'BANK_QR'].includes(terminalType),
     permission: (m.kind && METHOD_PERMISSION[m.kind]) || null,
   };
 }
+
+/** Yöntem kişinin rolüne kapalı mı? Boş liste herkese açıktır; hesap sahibi kısıtlanmaz. */
+export const methodRestricted = (m: { roleIds: string[] }, access: Pick<Access, 'isOwner' | 'roleId'>) => !access.isOwner && m.roleIds.length > 0 && !m.roleIds.includes(access.roleId);
 
 /** D1a ve POS-5 istemcileri aynı kısayolu farklı adlarla gönderir. */
 function shortcutOf(dto: Partial<MethodFlags>) {
@@ -112,6 +119,7 @@ const flagData = (dto: Partial<MethodFlags>) => ({
   shortcut: shortcutOf(dto),
   ...(dto.loyaltyAllowed !== undefined ? { loyaltyAllowed: dto.loyaltyAllowed } : {}),
   ...(dto.allowTip !== undefined ? { allowTip: dto.allowTip } : {}),
+  ...(dto.tipMaxPercent !== undefined ? { tipMaxPercent: dto.tipMaxPercent } : {}),
 });
 
 /**
@@ -172,11 +180,22 @@ export class PosPaymentMethodsService {
           archived: !!m.archivedAt,
           ...methodFlags(m),
           receiptConfigured: m.receiptConfigured,
+          roleIds: m.roleIds,
           closingLine: m.closingLine && !m.closingLine.archivedAt ? { id: m.closingLine.id, name: m.closingLine.name, kind: m.closingLine.kind } : null,
         })),
         closingLines: lines.map((l) => ({ id: l.id, name: l.name, kind: l.kind, matchesAll: l.labelMatch.length === 0 })),
       };
     });
+  }
+
+  /** Seçilen roller hesapta olmalı; tekrarlar düşer. */
+  private async rolesData(tx: Tx, accountId: string, roleIds: string[] | undefined) {
+    if (!roleIds) return {};
+    const ids = [...new Set(roleIds)];
+    if (ids.length && (await tx.role.count({ where: { accountId, id: { in: ids } } })) !== ids.length) {
+      throw new BadRequestException({ statusCode: 400, code: 'POS_ROLE_NOT_FOUND', message: tmsg('Rol bulunamadı.') });
+    }
+    return { roleIds: ids };
   }
 
   /** Kapanış kalemine bağlar; kalem yalnız belirli adları sayıyorsa yöntemin adı eklenir. */
@@ -237,7 +256,7 @@ export class PosPaymentMethodsService {
       await this.linkClosingLine(tx, dto.businessId, dto.kind, dto.name, dto.closingLineId);
       const max = await tx.posPaymentMethod.aggregate({ where: { businessId: dto.businessId }, _max: { sortOrder: true } });
       const m = await tx.posPaymentMethod.create({
-        data: { accountId: access.accountId, businessId: dto.businessId, kind: dto.kind, name: dto.name, closingLineId: dto.closingLineId ?? null, ...defaultFlags(dto.kind), ...flagData(dto), receiptConfigured: typeof dto.printReceipt === 'boolean', sortOrder: (max._max.sortOrder ?? -1) + 1 },
+        data: { accountId: access.accountId, businessId: dto.businessId, kind: dto.kind, name: dto.name, closingLineId: dto.closingLineId ?? null, ...defaultFlags(dto.kind), ...flagData(dto), ...await this.rolesData(tx, access.accountId, dto.roleIds), receiptConfigured: typeof dto.printReceipt === 'boolean', sortOrder: (max._max.sortOrder ?? -1) + 1 },
       });
       await audit(tx, access, { action: 'pos.payment_method_created', entityType: 'PosPaymentMethod', entityId: m.id, meta: { kind: m.kind, name: m.name } });
       return { ...m, shortcutKey: m.shortcut };
@@ -246,7 +265,8 @@ export class PosPaymentMethodsService {
 
   private async auditOf(tx: Tx, m: PosPaymentMethod) {
     const line = m.closingLineId ? await tx.closingPaymentLine.findUnique({ where: { id: m.closingLineId }, select: { name: true } }) : null;
-    return { kind: m.kind, name: m.name, ...methodFlags(m), closingLine: line?.name ?? null, archived: !!m.archivedAt };
+    const roles = m.roleIds.length ? await tx.role.findMany({ where: { id: { in: m.roleIds } }, select: { name: true }, orderBy: { name: 'asc' } }) : [];
+    return { kind: m.kind, name: m.name, ...methodFlags(m), roles: roles.map((r) => r.name), closingLine: line?.name ?? null, archived: !!m.archivedAt };
   }
 
   update(access: Access, id: string, dto: UpdatePaymentMethodDto) {
@@ -277,6 +297,7 @@ export class PosPaymentMethodsService {
           name,
           closingLineId: lineId ?? null,
           ...flagData(dto),
+          ...await this.rolesData(tx, access.accountId, dto.roleIds),
           ...(typeof dto.printReceipt === 'boolean' ? { receiptConfigured: true } : {}),
           ...(dto.archived !== undefined ? { archivedAt: dto.archived ? (m.archivedAt ?? new Date()) : null } : {}),
         },

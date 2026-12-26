@@ -525,6 +525,8 @@ Sipariş terminali ödeme alamaz (403 `TERMINAL_ROLE`); yetkisiz kişi 403 `POS_
 | `POS_SPLIT_INVALID`, `POS_SPLIT_NONE`, `POS_SPLIT_DONE` | 400 | Kişi sayısı 2–999 dışı, geçersiz parça; bölme yok; paylar bitti |
 | `POS_TENDERED_SHORT` | 400 | Biçimsiz ödemede eksik nakit |
 | `POS_TIP_DISABLED`, `POS_TIP_NOT_ALLOWED` | 400 | Bahşiş kapalı / yöntem bahşiş almaz |
+| `POS_TIP_LIMIT` | 400 | Bahşiş yöntemin yüzde tavanını aşıyor |
+| `POS_METHOD_ROLE` | 403 | Yöntem kişinin rolüne kapalı (`docs/sozlesme/odeme-yontemi-kurallari.md`) |
 | `POS_SKIP_VALIDATION_REJECTED` | 400 | İstemci cihaz doğrulamasını atlamak istedi |
 | `TERMINAL_UNAVAILABLE` | 409 | Sürücü yok ve yöntem entegrasyonsuz kapatılamaz |
 | `PAYMENT_VOID_FAILED` | 409 | Cihaz iptali reddetti; ödeme geçerli kaldı |

@@ -817,6 +817,8 @@ const sozluk: Record<string, string> = {
   "{name} carisinin limiti yetmiyor: kalan limit {remaining}, ödeme {amount}. Cari yetkilisinin onayıyla aşılabilir.": "حد حساب {name} غير كافٍ: الحد المتبقي {remaining}، الدفعة {amount}. يمكن التجاوز بموافقة المسؤول عن الحساب.",
   "{name} iki kez gönderildi; adedini artırın.": "أُرسل {name} مرتين؛ زيدوا الكمية.",
   "{name} ile bahşiş alınmaz.": "لا تُستلم الإكرامية بـ{name}.",
+  "{name} ile ödemeyi rolünüz alamaz. Yetkili birinden isteyin ya da başka yöntem seçin.": "لا يمكن لدورك استلام الدفع بـ{name}. اطلب ذلك من شخص مخوّل أو اختر طريقة أخرى.",
+  "{name} ile bu ödemede en çok {max} bahşiş alınır (%{percent}).": "لا يمكن أن تتجاوز الإكرامية بـ{name} في هذه الدفعة {max} ({percent}%).",
   "{name} için günlük sınır aşılamaz. Bugün kalan {remaining}.": "لا يمكن تجاوز الحد اليومي لـ{name}. المتبقي اليوم {remaining}.",
   "{name} için seçenek değil, menü bileşeni seçilir.": "لـ{name} يُختار مكوّن القائمة لا خيار.",
   "{name} kaleminde iade var; ürünü değiştirilemez.": "يوجد استرداد في البند {name}؛ لا يمكن تغيير منتجه.",

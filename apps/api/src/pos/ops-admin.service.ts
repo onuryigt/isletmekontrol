@@ -26,6 +26,7 @@ import { approversFor, canApprove, opsPolicy, pinHolders, reasonOptions } from '
 import { resolveRule, suspiciousFlags } from './approvals';
 import { assertRefundRuleKept, refundRuleOwnerOnly, secondApprovals } from './refund-rule';
 import { assertCouponFree, checkPromoScope, couponClash, promoData, promotionRows } from './promo-admin';
+import { methodRestricted } from './payment-methods.service';
 import { autoPromotions } from './promo-ops';
 import { tmsg } from '../i18n/msg';
 import { escapeLike } from '../db/tr-search';
@@ -696,12 +697,14 @@ export class PosOpsService {
   terminalOps(ctx: StaffCtx) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const branch = { id: ctx.branchId, businessId: ctx.businessId };
-      const [policy, discounts, rules] = await Promise.all([
+      const [policy, discounts, rules, limitedMethods] = await Promise.all([
         opsPolicy(tx, ctx.businessId),
         // POS-4b: yalnız etkin ve arşivsiz türler; kişinin rolüne kapalı olanlar `restricted` ile (seçilirse yerinde onaya düşer).
         tx.posDiscount.findMany({ where: { businessId: ctx.businessId, archivedAt: null, active: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
         tx.posApprovalRule.findMany({ where: { businessId: ctx.businessId, OR: [{ branchId: null }, { branchId: ctx.branchId }] } }),
+        tx.posPaymentMethod.findMany({ where: { businessId: ctx.businessId, archivedAt: null, roleIds: { isEmpty: false } }, select: { id: true, roleIds: true } }),
       ]);
+      const closedMethods = limitedMethods.filter((m) => methodRestricted(m, ctx.access)).map((m) => m.id);
       const reasons: Record<string, { id: string | null; name: string; needsNote: boolean }[]> = {};
       for (const k of REASON_KINDS) reasons[k] = (await reasonOptions(tx, ctx.businessId, k)).map((o) => ({ id: o.id, name: o.name, needsNote: o.needsNote }));
       // POS-5: ödeme düzeltme, motorda ödeme silmeyle aynı sebep listesini kullanır.
@@ -722,6 +725,8 @@ export class PosOpsService {
         policy: { ...policy, ...(await pos5Policy(tx, ctx.businessId)) },
         // Nakit sınırı: yalnız belirlenmişse gelir. Ekran adisyondaki nakdi toplayıp ödemeden önce uyarır.
         ...(single ? { cashLimit: single } : {}),
+        // Kişinin rolüne kapalı ödeme yöntemleri: yalnız varsa gelir, ekran bu düğmeleri göstermez.
+        ...(closedMethods.length ? { restrictedPaymentMethodIds: closedMethods } : {}),
         /** Bağlantı yokken tutarı sunucuyla aynı kurallarla hesaplamak için. */
         autoPromotions: await autoPromotions(tx, ctx.businessId, ctx.branchId),
         local,

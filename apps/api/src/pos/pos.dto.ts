@@ -354,6 +354,10 @@ export class CreatePaymentMethodDto {
   @IsOptional() @IsBoolean() loyaltyAllowed?: boolean;
   @IsOptional() @IsBoolean() allowTip?: boolean;
   @IsOptional() @ValidateIf(nullable) @IsIn(PAYMENT_SHORTCUTS) shortcut?: PaymentShortcut | null;
+  /** Bahşiş tavanı (tutarın yüzdesi); null: tavan yok. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(100) tipMaxPercent?: number | null;
+  /** Yöntemi kullanabilen roller; boş liste: herkes. */
+  @IsOptional() @IsArray() @ArrayMaxSize(50) @IsUUID('all', { each: true }) roleIds?: string[];
 }
 
 export class UpdatePaymentMethodDto {
@@ -373,6 +377,10 @@ export class UpdatePaymentMethodDto {
   @IsOptional() @IsBoolean() loyaltyAllowed?: boolean;
   @IsOptional() @IsBoolean() allowTip?: boolean;
   @IsOptional() @ValidateIf(nullable) @IsIn(PAYMENT_SHORTCUTS) shortcut?: PaymentShortcut | null;
+  /** Bahşiş tavanı (tutarın yüzdesi); null: tavan yok. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(100) tipMaxPercent?: number | null;
+  /** Yöntemi kullanabilen roller; boş liste: herkes. */
+  @IsOptional() @IsArray() @ArrayMaxSize(50) @IsUUID('all', { each: true }) roleIds?: string[];
 }
 
 

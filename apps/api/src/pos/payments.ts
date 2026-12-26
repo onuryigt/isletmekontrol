@@ -42,6 +42,7 @@ import type { CardTerminal, TerminalResult } from './card-terminal';
 import { openShares, posTableKey, saleItemKey, SaleItemOut, saleItemsByLine, taxLabelOf } from './mirror';
 import { allocate, vatOf } from './money';
 import { prepareAccountPayment, prepareLoyaltyPayment, prepareStaffPointsPayment, reverseAccountPayment, reverseLoyaltyPayment, reverseStaffPointsPayment, type AllocationRow, type KindInput, type KindResult, type PaymentRef } from './payment-kinds';
+import { methodRestricted } from './payment-methods.service';
 import type { PaymentProof } from './payment-proof';
 import type { PayMode } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
@@ -228,6 +229,22 @@ async function findMethod(env: PayEnv, id: string | undefined) {
   return m;
 }
 
+/**
+ * Yöntem kişinin rolüne açık mı. Müşterinin kendi ödemesinde (uygulama, kiosk) kişi yoktur;
+ * bağlantı kesikken alınmış para da reddedilmez.
+ */
+function assertMethodRole(env: PayEnv, method: { name: string; roleIds: string[] }) {
+  if (!env.ctx.membershipId || env.proof?.kioskMemberId || env.dto.offline || !methodRestricted(method, env.ctx.access)) return;
+  throw new ForbiddenException({ statusCode: 403, code: 'POS_METHOD_ROLE', message: tmsg('{name} ile ödemeyi rolünüz alamaz. Yetkili birinden isteyin ya da başka yöntem seçin.', { name: method.name }) });
+}
+
+/** Bahşiş yöntemin tavanını aşamaz. Bağlantı kesikken alınmış bahşiş reddedilmez. */
+function assertTipLimit(env: PayEnv, method: { name: string; tipMaxPercent: number | null }, amount: number, tip: number) {
+  if (method.tipMaxPercent === null || env.dto.offline) return;
+  const maxTip = Math.floor((amount * method.tipMaxPercent) / 100);
+  if (tip > maxTip) throw bad('POS_TIP_LIMIT', tmsg('{name} ile bu ödemede en çok {max} bahşiş alınır (%{percent}).', { name: method.name, max: tl(maxTip), percent: method.tipMaxPercent }), { maxTip, percent: method.tipMaxPercent });
+}
+
 function findPayment(env: PayEnv, id: string | undefined): PaymentRow {
   if (!id) throw bad('POS_COMMAND_INVALID', tmsg('Ödemeyi seçin.'));
   const p = env.t.payments.find((x) => x.id === id);
@@ -371,6 +388,7 @@ async function pay(env: PayEnv) {
   if (total <= 0 && pricing.subtotal <= 0) throw bad('POS_TICKET_EMPTY', tmsg('Adisyon tutarı sıfır.'));
   const method = await findMethod(env, dto.paymentMethodId);
   if (env.proof?.kioskMemberId && method.kind !== 'LOYALTY') throw bad('POS_PAYMENT_METHOD_INVALID', tmsg('Ödeme yöntemi bulunamadı.'));
+  assertMethodRole(env, method);
   await settleDrafts(env);
   const live = livePayments(t);
   const sums = paymentSums(live);
@@ -480,6 +498,7 @@ async function pay(env: PayEnv) {
     }
     change = tendered - amount - tip;
   }
+  if (tip > 0) assertTipLimit(env, method, amount, tip);
   if (method.kind === 'STAFF_POINTS' && mode !== 'ITEMS') throw bad('POS_STAFF_ITEMS', tmsg('Personel puanıyla ödeme kalem seçilerek alınır.'));
 
   // Ödenmez: yetki (yerinde onay yok), sebep zorunlu.
@@ -743,6 +762,8 @@ async function paymentEdit(env: PayEnv) {
     (!method.allowCloseWithoutIntegration || (TERMINAL_CHANNELS.includes(method.terminalType) && env.terminal.available && !!ctx.terminalId));
   if (TERMINAL_SOURCES.includes(p.source) || newTerminal) throw conflict('PAYMENT_EDIT_TERMINAL', tmsg('Ödeme cihazından geçen (ya da geçecek) ödemenin yöntemi değiştirilemez; önce ödemeyi silin, sonra yeniden alın.'));
   if (p.tip > 0 && !method.allowTip) throw bad('POS_TIP_NOT_ALLOWED', tmsg('{name} ile bahşiş alınmaz.', { name: method.name }));
+  assertMethodRole(env, method);
+  if (p.tip > 0) assertTipLimit(env, method, p.amount, p.tip);
   const r = await takeReason(env, 'PAYMENT_VOID', { optional: true });
   await gate(env, { action: 'PAYMENT_EDIT', amount: p.amount, summary: `Ödeme düzeltme: ${p.name} → ${method.name} ${tl(p.amount)}` });
   const from = { kind: p.kind, name: p.name, paymentMethodId: p.paymentMethodId };

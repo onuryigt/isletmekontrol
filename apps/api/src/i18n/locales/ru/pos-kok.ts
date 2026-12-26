@@ -817,6 +817,8 @@ const sozluk: Record<string, string> = {
   "{name} carisinin limiti yetmiyor: kalan limit {remaining}, ödeme {amount}. Cari yetkilisinin onayıyla aşılabilir.": "Лимита контрагента {name} недостаточно: остаток лимита {remaining}, платёж {amount}. Превысить можно с подтверждения ответственного за контрагентов.",
   "{name} iki kez gönderildi; adedini artırın.": "{name} отправлено дважды; увеличьте количество.",
   "{name} ile bahşiş alınmaz.": "Через {name} чаевые не принимаются.",
+  "{name} ile ödemeyi rolünüz alamaz. Yetkili birinden isteyin ya da başka yöntem seçin.": "Ваша роль не может принимать оплату через {name}. Обратитесь к уполномоченному сотруднику или выберите другой способ.",
+  "{name} ile bu ödemede en çok {max} bahşiş alınır (%{percent}).": "Через {name} чаевые в этой оплате не могут превышать {max} ({percent}%).",
   "{name} için günlük sınır aşılamaz. Bugün kalan {remaining}.": "Дневной лимит для {name} нельзя превысить. Остаток на сегодня: {remaining}.",
   "{name} için seçenek değil, menü bileşeni seçilir.": "Для {name} выбирается не опция, а компонент меню.",
   "{name} kaleminde iade var; ürünü değiştirilemez.": "По позиции {name} есть возврат; товар изменить нельзя.",
