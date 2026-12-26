@@ -2,6 +2,7 @@ import { Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } fro
 import { Prisma } from '@prisma/client';
 
 import { PrismaService } from '../db/prisma.service';
+import { MonthlyAdviceService } from '../ai/monthly-advice.service';
 import { AssistantBriefService } from './assistant-brief.service';
 import { ReportFilesService } from './report-files.service';
 import { ReportSubscriptionsService } from './report-subscriptions.service';
@@ -32,12 +33,14 @@ export class ReportDeliveryScheduler implements OnApplicationBootstrap, OnApplic
   private timer?: NodeJS.Timeout;
   private filesRunning = false;
   private mailsRunning = false;
+  private monthlyRunning = false;
 
   constructor(
     private readonly db: PrismaService,
     private readonly files: ReportFilesService,
     private readonly subs: ReportSubscriptionsService,
     private readonly briefs: AssistantBriefService,
+    private readonly monthly: MonthlyAdviceService,
   ) {}
 
   onApplicationBootstrap() {
@@ -53,13 +56,27 @@ export class ReportDeliveryScheduler implements OnApplicationBootstrap, OnApplic
   }
 
   async tick(now = new Date()) {
-    await Promise.all([this.tickFiles(now), this.tickMails(now)]);
+    await Promise.all([this.tickFiles(now), this.tickMails(now), this.tickMonthly(now)]);
   }
 
   private accounts(now: Date) {
     return this.db.run({}, (tx) =>
       tx.$queryRaw<{ id: string }[]>(Prisma.sql`SELECT report_job_account_ids AS id FROM report_job_account_ids(${now}::timestamp)`),
     );
+  }
+
+  /** Ay sonu önerileri; yapay zekâ yanıtı uzun sürebilir, e-postaları bekletmez. */
+  private async tickMonthly(now: Date) {
+    if (this.monthlyRunning) return;
+    this.monthlyRunning = true;
+    try {
+      const sent = await this.monthly.runDue(now);
+      if (sent) this.logger.log(`${sent} aylık öneri hazırlandı.`);
+    } catch (e) {
+      this.logger.error(`Aylık öneriler hazırlanamadı: ${(e as Error).message}`);
+    } finally {
+      this.monthlyRunning = false;
+    }
   }
 
   /** Yarım kalan ve süresi dolan rapor dosyaları. */

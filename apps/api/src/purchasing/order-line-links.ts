@@ -6,6 +6,9 @@
  *   miktarı stoğa girmez.
  * - Yoksa bağlı miktar faturanın onayıyla girer (`stockedQuantity`); sonraki
  *   teslim o kadarını stoğa yazmaz (`stockSkipped`).
+ * - Malı geri çevrilen satır teslimle girer sayılır. Geri çevrilen mal faturayla
+ *   girmişse teslim onu stoktan düşer (`rejectedStocked`); fatura tarafında bu
+ *   miktar da atlanan gibi sayılır, yerine gelen mal normal girer.
  * - Faturanın onayı kalkıp geri verilirse yalnız teslimin atladığı ama artık
  *   karşılığı kalmayan miktar yeniden girer.
  *
@@ -19,17 +22,17 @@ import { convertQuantity, Dec, dec, UnitRef, ZERO } from '../stock/stock';
 import { unitMap, unitsFor } from '../stock/stock-common';
 import type { Tx } from '../db/prisma.service';
 
+/** Gelen malın tamamı geri çevrildi mi (kabul edilen yok). */
+export function refusedOnly(active: readonly { lines: readonly { quantity: Dec; rejectedQuantity: Dec }[] }[]): boolean {
+  const lines = active.flatMap((r) => r.lines);
+  return lines.some((l) => l.rejectedQuantity.gt(0)) && !lines.some((l) => l.quantity.gt(0));
+}
+
 /** Bağlı miktarın faturanın onayıyla stoğa girecek kısmı. */
 export function stockedShare(quantity: Dec, line: { receivedToStock: boolean; skipped: Dec; stockedByOthers: Dec }): Dec {
   if (!line.receivedToStock) return quantity;
   const unbacked = line.skipped.sub(line.stockedByOthers);
   return unbacked.lte(0) ? ZERO : unbacked.lt(quantity) ? unbacked : quantity;
-}
-
-/** Teslim alınan miktarın, mal faturayla girmiş olduğu için stoğa yazılmayacak kısmı. */
-export function skippedShare(quantity: Dec, stocked: Dec, skippedBefore: Dec): Dec {
-  const left = stocked.sub(skippedBefore);
-  return left.lte(0) ? ZERO : left.lt(quantity) ? left : quantity;
 }
 
 export interface LinkQuantity {
@@ -47,30 +50,32 @@ export async function planStocked(tx: Tx, invoiceId: string, links: readonly Lin
   if (!links.length) return out;
   const orderIds = [...new Set(links.map((l) => l.orderId))];
   const lineIds = [...new Set(links.map((l) => l.orderLineId))];
-  const receipts = await tx.purchaseReceipt.findMany({ where: { orderId: { in: orderIds }, status: 'ACTIVE' }, select: { orderId: true, stockEntryId: true, lines: { select: { orderLineId: true, stockSkipped: true } } } });
+  const receipts = await tx.purchaseReceipt.findMany({ where: { orderId: { in: orderIds }, status: 'ACTIVE' }, select: { orderId: true, stockEntryId: true, lines: { select: { orderLineId: true, stockSkipped: true, rejectedQuantity: true, rejectedStocked: true } } } });
   const toStock = new Set(receipts.filter((r) => r.stockEntryId).map((r) => r.orderId));
+  // Malı geri çevrilen satır da teslimle girer: yerine gelen mal teslim alınır, fatura onu önceden sokmaz.
+  const refused = new Set(receipts.flatMap((r) => r.lines.filter((l) => l.rejectedQuantity.gt(0)).map((l) => l.orderLineId)));
   const others = await tx.purchaseInvoiceLineLink.findMany({ where: { orderLineId: { in: lineIds }, invoiceId: { not: invoiceId } }, select: { orderLineId: true, stockedQuantity: true } });
   const stocked = new Map<string, Dec>();
   for (const o of others) stocked.set(o.orderLineId, (stocked.get(o.orderLineId) ?? ZERO).add(o.stockedQuantity));
   const skipped = await skippedBase(tx, receipts.flatMap((r) => r.lines));
   for (const l of links) {
     const before = stocked.get(l.orderLineId) ?? ZERO;
-    const share = stockedShare(l.baseQuantity, { receivedToStock: toStock.has(l.orderId), skipped: skipped.get(l.orderLineId) ?? ZERO, stockedByOthers: before });
+    const share = stockedShare(l.baseQuantity, { receivedToStock: toStock.has(l.orderId) || refused.has(l.orderLineId), skipped: skipped.get(l.orderLineId) ?? ZERO, stockedByOthers: before });
     out.set(l.id, share);
     stocked.set(l.orderLineId, before.add(share));
   }
   return out;
 }
 
-/** Teslimlerde atlanan miktarlar, sipariş satırına göre ve stok birimiyle. */
-export async function skippedBase(tx: Tx, rows: readonly { orderLineId: string; stockSkipped: Dec }[]): Promise<Map<string, Dec>> {
+/** Teslimlerin fatura girişinden kullandığı miktar (kabul edilip atlanan ve geri çevrilip düşülen), satıra göre ve stok birimiyle. */
+export async function skippedBase(tx: Tx, rows: readonly { orderLineId: string; stockSkipped: Dec; rejectedStocked: Dec }[]): Promise<Map<string, Dec>> {
   const out = new Map<string, Dec>();
-  const some = rows.filter((r) => !r.stockSkipped.isZero());
+  const some = rows.filter((r) => !r.stockSkipped.isZero() || !r.rejectedStocked.isZero());
   if (!some.length) return out;
   const unitsOf = await orderLineUnits(tx, some.map((r) => r.orderLineId));
   for (const r of some) {
     const u = unitsOf.get(r.orderLineId);
-    if (u) out.set(r.orderLineId, (out.get(r.orderLineId) ?? ZERO).add(convertQuantity(r.stockSkipped, u.from, u.to)));
+    if (u) out.set(r.orderLineId, (out.get(r.orderLineId) ?? ZERO).add(convertQuantity(r.stockSkipped, u.from, u.to)).add(convertQuantity(r.rejectedStocked, u.from, u.to)));
   }
   return out;
 }

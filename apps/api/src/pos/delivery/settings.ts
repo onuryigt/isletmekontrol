@@ -9,7 +9,7 @@ import { sealConnectionSecret } from '../../pos-hub/secret';
 import { membersWithAccess } from '../members';
 import { loadMenuDefs } from '../option-defs';
 import { editor, trackChannel } from '../menu-changes';
-import { draftChannelPrice, priceVersioningOn } from '../price-versions.service';
+import { draftChannelPrice, priceVersioningOn, lockDrafting } from '../price-versions.service';
 import { bridgeMode, marketplaces } from './bridge';
 import { channelPrices } from './channels';
 import { channelImages, cleanChannels } from '../qr/channel-content';
@@ -116,6 +116,8 @@ export function checkMenuContent(s: Scope, dto: MenuContentDto, defs: { items: R
   }
 }
 export async function change(tx: Tx, s: BranchScope, dto: BranchDto | PriceDto | PlatformDto | MenuDto, drivers: DeliveryDrivers, access?: Access) {
+  // Kanal fiyatı taslağa gidebilir: versiyon kilidi şubenin ayar kilidinden önce alınır (menü yüklemesiyle aynı sıra).
+  if ('target' in dto) await lockDrafting(tx, s.businessId);
   const cfg = await settings(tx, s, true);
   if ('couriers' in dto) {
     const staff = await staffList(tx, s);
