@@ -71,6 +71,8 @@ function ConflictCard({ entry }: { entry: OutboxEntry }) {
       setConfirm(o);
       return;
     }
+    // Kayıp yanıttan sonraki deneme önceki dokunuşun onayını devralmasın.
+    setConfirm(null);
     setBusy(true);
     setError(null);
     try {
@@ -100,6 +102,16 @@ function ConflictCard({ entry }: { entry: OutboxEntry }) {
           </Typography>
         </Box>
       </Stack>
+      {entry.cashDiffRequest && !review && (
+        <Alert severity="warning" role="note" aria-label="Onaylanan kasa farkı" sx={{ mt: 1 }}>
+          {entry.cashDiffRequest.resolution === 'REFUNDED' ? 'İade kaydı' : 'Kasada kalan fark'}
+          {' · '}<b>{fmtMoney(entry.cashDiffRequest.amount)}</b>
+          {entry.cashDiffRequest.reason === 'OVERPAID' && pay?.remaining != null && (
+            <Box>Adisyona işlenecek tutar · <b>{fmtMoney(pay.remaining)}</b></Box>
+          )}
+          <Box>Sunucudan yanıt bekleniyor. Yeniden para almayın veya iade yapmayın.</Box>
+        </Alert>
+      )}
       {pay && !review && !entry.cashDiffRequest && (
         <Alert severity="info" icon={false} sx={{ mt: 1 }} role="note">
           Bu cihazda alınan: <b>{fmtMoney(pay.amount)}</b>
@@ -131,7 +143,9 @@ function ConflictCard({ entry }: { entry: OutboxEntry }) {
       )}
       {confirm && (
         <Alert severity="warning" sx={{ mb: 1 }}>
-          {confirm === 'discard'
+          {entry.cashDiffRequest && !review
+            ? 'Aynı kaydı yeniden göndermek için bir kez daha dokunun.'
+            : confirm === 'discard'
             ? `${dropCount} işlem gönderilmeyecek. Kim, ne zaman vazgeçti eşitleme günlüğüne yazılır. Onaylamak için yeniden dokunun.`
             : confirm === 'keep_server'
               ? 'Sizin değişikliğiniz düşecek, diğer cihazdaki hal kalacak. Onaylamak için yeniden dokunun.'

@@ -36,8 +36,21 @@ const yenidenBasilan = (srv: KorumaSunucusu, id: string) =>
   sunucuGonderimleri(srv, id).gonderimler.filter((g) => g.basilan !== Object.values(g.urunler).reduce((a, b) => a + b, 0));
 
 describe('mutfağa ikinci fiş çıkmaz', () => {
-  it('nakit kapanışında cihazın bastığı iki üründen yalnız taşınan ürünün işareti korunur', async () => {
+  it.each(['doğrudan', 'yanıt kayıp'])('nakit kapanışında yalnız taşınan ürünün işareti korunur (%s)', async durum => {
     const srv = korumaSunucusu({ 'm-ayse': opsOf({ autoPromotions: { timezone: 'Europe/Istanbul', items: [] } }) });
+    const farkIstekleri: unknown[] = [];
+    if (durum === 'yanıt kayıp') {
+      const asil = srv.fetchImpl;
+      srv.fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (!String(input).endsWith('/pos/offline/cash-diffs')) return asil(input, init);
+        farkIstekleri.push(JSON.parse(String(init?.body)));
+        if (farkIstekleri.length === 1) {
+          await asil(input, init);
+          throw new TypeError('Yanıt kayıp');
+        }
+        return Response.json({ diff: srv.cashDiffs[0], duplicate: true });
+      }) as typeof fetch;
+    }
     const view = ac(srv, factory, true);
     await ekle('Tost'); // internet varken eklendi, mutfağa gönderilmedi
     await waitFor(() => expect(srv.applied).toHaveLength(1));
@@ -46,7 +59,7 @@ describe('mutfağa ikinci fiş çıkmaz', () => {
     const t = srv.tickets.get(eski)!;
     srv.tickets.set(eski, { ...t, version: t.version + 1, lines: t.lines.map((l) => ({ ...l, sent: false })) });
     view.unmount();
-    ac(srv, factory, true);
+    const kasaEkrani = ac(srv, factory, true);
     await waitFor(() => expect(adet('Tost')).toBe(1), { timeout: 10_000 });
     await dur(1500); // satırın mutfak durumu öğrenildi
     await kes(srv);
@@ -83,6 +96,23 @@ describe('mutfağa ikinci fiş çıkmaz', () => {
     await userEvent.click(await screen.findByRole('button', { name: partial }));
     expect(srv.cashDiffs).toHaveLength(0);
     await userEvent.click(await screen.findByRole('button', { name: /^Kalanı .*onayla/ }));
+    if (durum === 'yanıt kayıp') {
+      await waitFor(() => expect(srv.cashDiffs).toHaveLength(1));
+      expect(srv.paymentsByOp.size).toBe(0);
+      await waitFor(() => expect(screen.getByRole('button', { name: /^Onaylı kasa farkı kaydını tamamla/ })).toBeEnabled());
+      expect(screen.queryByRole('button', { name: /^Onaylı kasa farkı kaydını tamamla: onayla/ })).toBeNull();
+      kasaEkrani.unmount();
+      ac(srv, factory, true);
+      await userEvent.click(await screen.findByRole('button', { name: /^Bağlantı: .*1 çakışma/ }, { timeout: 10000 }));
+      await userEvent.click(await screen.findByRole('button', { name: /^Çakışmaları aç/ }));
+      expect(screen.queryByRole('button', { name: partial })).toBeNull();
+      const note = await screen.findByRole('note', { name: 'Onaylanan kasa farkı' });
+      expect(note).toHaveTextContent(/İade kaydı.*60,00/);
+      expect(note).toHaveTextContent(/Adisyona işlenecek tutar.*15,00/);
+      await userEvent.click(await screen.findByRole('button', { name: /^Onaylı kasa farkı kaydını tamamla/ }));
+      await userEvent.click(await screen.findByRole('button', { name: /^Onaylı kasa farkı kaydını tamamla: onayla/ }));
+      await waitFor(() => expect(farkIstekleri).toEqual([srv.cashDiffs[0], srv.cashDiffs[0]]));
+    }
     await bosaldi();
     expect(srv.cashDiffs).toEqual([expect.objectContaining({ amount: 6000, resolution: 'REFUNDED' })]);
     expect([...srv.paymentsByOp.values()].map(p => p.amount)).toEqual([1500]);
