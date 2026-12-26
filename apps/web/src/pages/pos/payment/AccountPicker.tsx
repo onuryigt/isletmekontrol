@@ -5,8 +5,8 @@
  */
 import { RegisterTextField } from '../RegisterTextField';
 import PersonAddAlt1OutlinedIcon from '@mui/icons-material/PersonAddAlt1Outlined';
-import { Alert, Box, Button, ButtonBase, Chip, CircularProgress, Dialog, DialogContent, DialogTitle, Stack, Typography } from '@mui/material';
-import { useEffect, useId, useState } from 'react';
+import { Alert, Box, Button, ButtonBase, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Typography } from '@mui/material';
+import { useEffect, useId, useRef, useState } from 'react';
 
 import { useDs } from '../../../design/ds';
 import { FONT_DISPLAY } from '../../../design/tokens';
@@ -69,6 +69,8 @@ export function AccountPicker({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<{ text: string; account: PosAccount; limit: boolean } | null>(null);
+  const [selection, setSelection] = useState<{ account: PosAccount; override: boolean } | null>(null);
+  const sending = useRef(false);
   const [creating, setCreating] = useState(false);
 
   useEffect(() => {
@@ -96,6 +98,9 @@ export function AccountPicker({
   }, [api, q]);
 
   const pick = async (a: PosAccount, override = false) => {
+    if (sending.current) return;
+    sending.current = true;
+    setSelection(null);
     setBusy(a.id);
     setError(null);
     try {
@@ -103,6 +108,7 @@ export function AccountPicker({
     } catch (err) {
       setError({ text: payErrorText(err), account: a, limit: errorCode(err) === 'ACCOUNT_LIMIT' });
     } finally {
+      sending.current = false;
       setBusy(null);
     }
   };
@@ -114,7 +120,7 @@ export function AccountPicker({
       </DialogTitle>
       <DialogContent>
         <Stack direction="row" spacing={1} sx={{ mb: 1.5, mt: 0.5 }}>
-          <RegisterTextField label="Cari ara (ad ya da telefon)" value={q} onValue={v => setQ(v)} autoFocus fullWidth autoComplete="off" />
+          <RegisterTextField label="Cari ara (ad ya da telefon)" value={q} onValue={v => { setQ(v); setError(null); setRows(null); setLoading(true); }} autoFocus fullWidth autoComplete="off" />
           <Button variant="outlined" color="inherit" startIcon={<PersonAddAlt1OutlinedIcon />} onClick={() => setCreating((v) => !v)} sx={{ minHeight: 56, flex: 'none', borderColor: ds.line2 }}>
             Yeni cari
           </Button>
@@ -135,7 +141,7 @@ export function AccountPicker({
             sx={{ mb: 1 }}
             action={
               error.limit ? (
-                <Button color="inherit" size="small" onClick={() => void pick(error.account, true)} disabled={!!busy} sx={{ minHeight: 40, fontWeight: 700 }}>
+                <Button color="inherit" size="small" onClick={() => setSelection({ account: error.account, override: true })} disabled={!!busy} sx={{ minHeight: 40, fontWeight: 700 }}>
                   Yetkili onayıyla yaz
                 </Button>
               ) : undefined
@@ -159,7 +165,7 @@ export function AccountPicker({
               return (
                 <Box component="li" key={a.id}>
                   <ButtonBase
-                    onClick={() => void pick(a)}
+                    onClick={() => { setError(null); setSelection({ account: a, override: false }); }}
                     disabled={!!busy}
                     aria-label={`${a.name}, bakiye ${fmtMoney(a.balance)}, ${lim.text}`}
                     sx={{ width: '100%', minHeight: 56, px: 1.5, py: 1, gap: 1, justifyContent: 'flex-start', textAlign: 'left', border: `1px solid ${ds.line}`, borderRadius: '12px', ...ring }}
@@ -193,6 +199,26 @@ export function AccountPicker({
           </Button>
         </Stack>
       </DialogContent>
+      {selection && <Dialog open fullWidth maxWidth="xs" onClose={() => setSelection(null)}
+        aria-labelledby={titleId + '-confirm'} aria-describedby={titleId + '-detail'}>
+        <DialogTitle id={titleId + '-confirm'}>Cari hesaba yazılsın mı?</DialogTitle>
+        <DialogContent id={titleId + '-detail'}>
+          <Stack spacing={1}>
+            <Typography variant="h6" sx={{ overflowWrap: 'anywhere' }}>{selection.account.name}</Typography>
+            {selection.account.phone && <Typography>{selection.account.phone}</Typography>}
+            <Typography variant="h5" fontWeight={700}>{fmtMoney(amount)}</Typography>
+            <Typography>Bu tutar müşterinin hesabına borç olarak yazılacak. Nakit veya kart tahsilatı yapılmayacak.</Typography>
+            {selection.override && <Alert severity="warning">Cari limit aşılıyor. Yetkili onayı gerekiyor.</Alert>}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button autoFocus sx={{ minHeight: 48 }} onClick={() => setSelection(null)}>Geri dön</Button>
+          <Button variant="contained" disabled={!!busy} sx={{ minHeight: 48 }}
+            onClick={() => void pick(selection.account, selection.override)}>
+            {selection.override ? 'Yetkili onayına geç' : 'Hesaba yaz'}
+          </Button>
+        </DialogActions>
+      </Dialog>}
     </Dialog>
   );
 }
