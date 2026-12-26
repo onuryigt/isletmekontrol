@@ -8,7 +8,7 @@ import {
   IsIn,
   IsInt,
   IsNumber,
-  IsOptional,
+  IsObject, IsOptional,
   IsString,
   IsUUID,
   Length,
@@ -195,6 +195,13 @@ export class ConnectionCallQueryDto {
 export class ShiftExplainDto {
   @IsUUID() branchId!: string;
   @Matches(DAY, DAY_MSG) weekStart!: string;
+  @IsOptional() @IsString() @MaxLength(60) @Storable() model?: string;
+}
+
+/** Ekranda açık satış raporu: kısa adı ve sayfanın adres parametreleri. */
+export class ReportCommentDto {
+  @IsString() @MaxLength(40) slug!: string;
+  @IsObject() params!: Record<string, unknown>;
   @IsOptional() @IsString() @MaxLength(60) @Storable() model?: string;
 }
 

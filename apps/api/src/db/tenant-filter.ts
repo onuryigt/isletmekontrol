@@ -414,6 +414,8 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   // qr2: QR menü görünümleri ve özel menü adresi
   PosQrMenuView: 'accountId',
   PosQrMenuVersion: 'accountId',
+  PosSetup: 'accountId',
+  PosSetupBatch: 'accountId',
   PosQrMenuSlug: 'accountId',
   PosServiceCall: 'accountId',
   PosCallerDevice: 'accountId',

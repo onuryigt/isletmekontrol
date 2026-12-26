@@ -1,6 +1,7 @@
 import { compatibleRequest } from '../../platform/ai-compatible';
 import { extractMenu } from './ai';
-import { guideBranch } from './ai-guide';
+import { guideBranch, practiceGuide } from './ai-guide';
+import { suggestAreas } from './table-intake';
 
 jest.mock('../../platform/ai-compatible', () => ({ compatibleRequest: jest.fn() }));
 const request = jest.mocked(compatibleRequest);
@@ -35,6 +36,30 @@ describe('Özel sohbet sağlayıcısı', () => {
       ],
     });
     expect(JSON.stringify(request.mock.calls[0][3])).not.toContain(key);
+  });
+
+  it('rehber sihirbazdaki adımı odak olarak iletir; odak yalnız eldeki kontrol kodlarından oluşur', async () => {
+    request.mockResolvedValueOnce(ok({ steps: ['terminals'] }));
+    const checks = [{ key: 'terminals', status: 'missing' as const }, { key: 'staff', status: 'missing' as const }];
+    await guideBranch(key, checks, 'Kasa bağlanmıyor', model, 'custom5', endpoint, 'DEVICES');
+    const { messages } = request.mock.calls[0][3] as { messages: { content: string }[] };
+    expect(JSON.parse(messages[1].content)).toEqual({ checks, question: 'Kasa bağlanmıyor', focus: ['terminals'] });
+    expect(messages[0].content).toContain('focus');
+  });
+
+  it('soru yokken kişinin adımı eksik zorunlu adımların önünde kalır', async () => {
+    const checks = ['catalog', 'staff', 'terminals', 'payments', 'floor'].map((id) => ({ key: id, status: 'missing' as const }));
+    request.mockResolvedValueOnce(ok({ steps: ['staff'] }));
+    expect((await guideBranch(key, checks, '', model, 'custom5', endpoint, 'TABLES')).steps).toEqual(['floor', 'catalog', 'staff']);
+    expect(practiceGuide(checks, 'TABLES').steps[0]).toBe('floor');
+    expect(practiceGuide(checks).steps).toEqual(['catalog', 'staff', 'terminals']);
+  });
+
+  it('yazıdan masa taslağı seçili bağlantıdan gelir ve doğrulanır', async () => {
+    request.mockResolvedValueOnce(ok({ areas: [{ name: 'bahçe', count: 8 }] }));
+    await expect(suggestAreas(key, 'Bahçede 8 masa', model, 'custom1', endpoint)).resolves.toEqual({ areas: [{ name: 'bahçe', count: 8, check: false }] });
+    request.mockResolvedValueOnce(ok({ areas: [{ name: 'teras', count: 0 }] }));
+    await expect(suggestAreas(key, 'Bahçede 8 masa', model, 'custom1', endpoint)).rejects.toThrow('geçersiz');
   });
 
   it('rehberde yalnızca izinli kontrol kodları kullanır ve metni yerel olarak oluşturur', async () => {

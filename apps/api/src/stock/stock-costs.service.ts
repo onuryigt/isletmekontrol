@@ -577,7 +577,8 @@ export class StockCostsService {
         };
       });
       const totalConsumed = usage.reduce((s, u) => s + u.consumed, 0);
-      const purchases = await tx.stockMovement.findMany({ where: { productId, type: 'PURCHASE', businessDate: { gte: since }, unitCost: { not: null } }, select: { quantity: true, unitCost: true } });
+      // Fiyatıyla geri alınan alış (iptal, onay kaldırma, geri çevrilen mal) düşülür; yoksa her onay turu miktarı şişirir.
+      const purchases = await tx.stockMovement.findMany({ where: { productId, OR: [{ type: 'PURCHASE', costGiven: true }, { type: 'PURCHASE', costGiven: null }, { type: 'PURCHASE_REVERSAL', costGiven: true }], businessDate: { gte: since }, unitCost: { not: null } }, select: { quantity: true, unitCost: true } });
       let qty = ZERO;
       let value = ZERO;
       for (const m of purchases) {
@@ -593,7 +594,7 @@ export class StockCostsService {
         lastCost: num(p.lastCost),
         lastCostAt: p.lastCostAt ? iso(p.lastCostAt) : null,
         averageCost90: qty.gt(0) ? Math.round(Number(value.div(qty)) * 100) / 100 : null,
-        purchaseQuantity90: Number(qty),
+        purchaseQuantity90: Math.max(0, Number(qty)),
         movingAverageCost: average === null ? null : Math.round(average * 100) / 100,
         costMethod: rule.method,
         recipeCost: recipe ? (unitCost ? Math.round(Number(unitCost) * 100) / 100 : null) : null,

@@ -10,7 +10,7 @@ import { Prisma } from '@prisma/client';
 import { Tx } from '../db/prisma.service';
 import { membersCoveringBranch } from '../notifications/recipients';
 import type { NotificationsService } from '../notifications/notifications.service';
-import { convertQuantity } from '../stock/stock';
+import { convertQuantity, ZERO } from '../stock/stock';
 import { iso, todayIn, unitMap } from '../stock/stock-common';
 import { addDays, scorecard, ScoreOrder } from './purchasing';
 import { supplierScoreNotice } from '../stock/stock-notices';
@@ -22,19 +22,22 @@ type Units = Awaited<ReturnType<typeof unitMap>>;
 
 /** Bir siparişin karne girdisi (miktarlar ürünün stok biriminde, fiyat sapması binde). */
 export function scoreOrderOf(o: ScoredOrder, units: Units, baseOf: Map<string, string>): ScoreOrder {
-  const firstReceipt = o.receipts.length ? o.receipts.map((r) => iso(r.receiptDate)).sort()[0] : null;
+  // Tamamı geri çevrilen araç teslim sayılmaz: süre, malın kabul edildiği güne kadar işler.
+  const accepted = o.receipts.filter((r) => r.lines.some((l) => l.quantity.gt(0)));
+  const firstReceipt = accepted.length ? accepted.map((r) => iso(r.receiptDate)).sort()[0] : null;
   const lines = o.lines.map((l) => {
     const from = units.get(l.unitId)!;
     const to = units.get(baseOf.get(l.productId) ?? l.unitId) ?? from;
     const conv = from.family === to.family;
-    return { ordered: Number(conv ? convertQuantity(l.quantity, from, to) : l.quantity), received: Number(conv ? convertQuantity(l.receivedQuantity, from, to) : l.receivedQuantity) };
+    const rejected = o.receipts.flatMap((r) => r.lines).filter((r) => r.orderLineId === l.id).reduce((s, r) => s.add(r.rejectedQuantity), ZERO);
+    return { ordered: Number(conv ? convertQuantity(l.quantity, from, to) : l.quantity), rejected: Number(conv ? convertQuantity(rejected, from, to) : rejected), received: Number(conv ? convertQuantity(l.receivedQuantity, from, to) : l.receivedQuantity) };
   });
   const deviations: number[] = [];
   for (const r of o.receipts) {
     for (const rl of r.lines) {
       const ol = o.lines.find((x) => x.id === rl.orderLineId);
       const ordered = Number(ol?.exactUnitPrice ?? ol?.unitPrice ?? 0);
-      if (ordered > 0 && rl.unitPrice !== null) deviations.push(((Number(rl.exactUnitPrice ?? rl.unitPrice) - ordered) / ordered) * 1000);
+      if (ordered > 0 && rl.unitPrice !== null && rl.quantity.gt(0)) deviations.push(((Number(rl.exactUnitPrice ?? rl.unitPrice) - ordered) / ordered) * 1000);
     }
   }
   for (const m of o.matches) {
@@ -48,6 +51,7 @@ export function scoreOrderOf(o: ScoredOrder, units: Units, baseOf: Map<string, s
     firstReceipt,
     done: o.status === 'RECEIVED' || o.status === 'CLOSED',
     lines,
+    rejectedLines: o.receipts.reduce((s, r) => s + r.lines.filter((l) => l.rejectedQuantity.gt(0)).length, 0),
     priceDeviations: deviations,
   };
 }
@@ -108,6 +112,7 @@ export async function checkScoreAlert(
       grade: card.grade,
       onTime: card.onTimeRate === null ? null : Math.round(card.onTimeRate * 100),
       fill: card.fillRate === null ? null : Math.round(card.fillRate * 100),
+      rejected: card.rejectRate === null ? null : Math.round(card.rejectRate * 100),
       priceDeviation: card.avgPriceDeviationPermille === null ? null : (card.avgPriceDeviationPermille / 10).toLocaleString('tr-TR', { maximumFractionDigits: 1 }),
     });
   await notifications.notifyLocalized(tx, accountId, {

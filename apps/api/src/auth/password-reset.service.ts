@@ -16,6 +16,9 @@ const WINDOW_MS = 15 * 60_000;
 const MAX_PER_WINDOW = 3;
 const INVALID = tmsg('Bağlantı geçersiz veya süresi dolmuş. Yeni bir bağlantı isteyin.');
 
+const usable = (row: { usedAt: Date | null; expiresAt: Date; secretHash: string }, secret: string) =>
+  !row.usedAt && row.expiresAt.getTime() >= Date.now() && secretMatches(secret, row.secretHash);
+
 /**
  * Parola sıfırlama. İstek her durumda aynı yanıtı verir (e-postanın kayıtlı
  * olup olmadığı belli olmaz). Bağlantı 1 saat geçerlidir ve bir kez
@@ -61,13 +64,20 @@ export class PasswordResetService {
     return { ok: true };
   }
 
+  /** Bağlantı açılınca: süresi dolmuş, kullanılmış ve uydurma bağlantı aynı yanıtı alır. */
+  async check(token: string) {
+    const parsed = parseResetToken(token);
+    const row = parsed && (await this.db.run({}, (tx) => tx.passwordResetToken.findUnique({ where: { id: parsed.id } })));
+    return { valid: !!row && usable(row, parsed.secret) };
+  }
+
   async reset(token: string, password: string) {
     const parsed = parseResetToken(token);
     if (!parsed) throw new BadRequestException(INVALID);
     const passwordHash = await hashPassword(password);
     const ok = await this.db.run({}, async (tx) => {
       const row = await tx.passwordResetToken.findUnique({ where: { id: parsed.id } });
-      if (!row || row.usedAt || row.expiresAt.getTime() < Date.now() || !secretMatches(parsed.secret, row.secretHash)) {
+      if (!row || !usable(row, parsed.secret)) {
         return false;
       }
       const now = new Date(Math.floor(Date.now() / 1000) * 1000);

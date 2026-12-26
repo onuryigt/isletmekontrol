@@ -17,12 +17,15 @@ import {
   ForgotPasswordDto,
   LoginDto,
   MyPhoneCodeDto,
+  InvitationLinkDto,
+  ResetLinkDto,
   ResetPasswordDto,
   SignupDto,
   SignupPhoneCodeDto,
   VerifyEmailCodeDto,
   VerifyEmailLinkDto,
 } from './dto';
+import { newFormToken } from './form-guard';
 import { EmailVerificationService } from './email-verification.service';
 import { PasswordResetService } from './password-reset.service';
 import { PhoneVerificationService } from '../phone/phone-verification.service';
@@ -36,6 +39,13 @@ export class AuthController {
     private readonly emailVerification: EmailVerificationService,
     private readonly phones: PhoneVerificationService,
   ) {}
+
+  /** Kayıt formu açılınca alınır; kayıtla geri gönderilir. */
+  @Public()
+  @Get('auth/signup/form')
+  signupForm() {
+    return { formToken: newFormToken() };
+  }
 
   @Public()
   @RateLimit(...LIMITS.signup)
@@ -134,6 +144,15 @@ export class AuthController {
     return this.auth.previewInvitation(token ?? '');
   }
 
+  /** Aynı bilgi; anahtar adreste görünmez. */
+  @Public()
+  @HttpCode(200)
+  @RateLimit(...LIMITS.invitationPreview)
+  @Post('invitations/preview')
+  previewByBody(@Body() dto: InvitationLinkDto) {
+    return this.auth.previewInvitation(dto.token);
+  }
+
   /** Giriş yapmadan da çağrılabilir; jeton varsa o kullanıcıyla katılır. */
   @Public()
   @HttpCode(200)
@@ -185,6 +204,15 @@ export class AuthController {
   @Post('auth/email/verify-link')
   verifyEmailLink(@Body() dto: VerifyEmailLinkDto) {
     return this.emailVerification.verifyLink(dto.token);
+  }
+
+  /** Form açılmadan önce: bağlantı hâlâ geçerli mi. Kişi ya da hesap bilgisi dönmez. */
+  @Public()
+  @HttpCode(200)
+  @RateLimit(...LIMITS.passwordResetCheck)
+  @Post('auth/password/reset/check')
+  checkReset(@Body() dto: ResetLinkDto) {
+    return this.passwordReset.check(dto.token);
   }
 
   @Public()
