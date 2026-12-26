@@ -17,6 +17,7 @@ import { period } from './drawer/report';
 import { PosEventsService } from './events.service';
 import { discardEmptyTickets } from './empty-ticket';
 import { readColorBase, readFixtures, readRules } from './floor-admin.service';
+import { upcomingByTable } from './reservations/reservations';
 import { minutesOpen, tableState, visibleAreas } from './floor';
 import type { StaffCtx, TerminalCtx } from './pos-auth.service';
 import { counterFields, counterState } from './stock-counter';
@@ -51,7 +52,8 @@ export class PosFloorTerminalService {
         { name: 'Sistem' },
         new Date(now),
       );
-      const [cfg, areas, tickets] = await Promise.all([
+      const [reserved, cfg, areas, tickets] = await Promise.all([
+        upcomingByTable(tx, ctx.branchId, new Date(now)),
         terminalSettings(tx, ctx.terminalId),
         tx.posArea.findMany({
           where: { branchId: ctx.branchId, archivedAt: null },
@@ -128,6 +130,8 @@ export class PosFloorTerminalService {
               state: tableState(open, t.dirtyAt),
               minutesOpen: minutesOpen(open, now),
               tickets: open,
+              /** Yaklaşan ilk rezervasyon; yoksa alan gelmez. */
+              ...(reserved.has(t.id) ? { reservation: reserved.get(t.id) } : {}),
             };
           }),
         })),

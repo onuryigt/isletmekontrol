@@ -11297,6 +11297,52 @@ model PosCurrencyRate {
   @@map("pos_currency_rates")
 }
 
+/// Rezervasyon ve bekleme listesi (docs/sozlesme/rezervasyon.md). `ticketId`: masaya oturtulunca açılan adisyon.
+model PosReservation {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  businessId    String    @map("business_id") @db.Uuid
+  branchId      String    @map("branch_id") @db.Uuid
+  status        String
+  startsAt      DateTime  @map("starts_at")
+  durationMin   Int       @map("duration_min")
+  partySize     Int       @map("party_size")
+  guestName     String    @map("guest_name")
+  phoneHash     String?   @map("phone_hash")
+  phoneCipher   String?   @map("phone_cipher")
+  note          String?
+  tableIds      String[]  @default([]) @map("table_ids") @db.Uuid
+  quotedMinutes Int?      @map("quoted_minutes")
+  reason        String?
+  ticketId      String?   @map("ticket_id") @db.Uuid
+  seatedAt      DateTime? @map("seated_at")
+  version       Int       @default(1)
+  createdByName String    @map("created_by_name")
+  updatedByName String    @map("updated_by_name")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  @@index([branchId, startsAt])
+  @@index([businessId, phoneHash])
+  @@map("pos_reservations")
+}
+
+/// Rezervasyonu uyarıyla alınan misafirler (işletme geneli).
+model PosBlockedGuest {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  businessId    String   @map("business_id") @db.Uuid
+  name          String
+  phoneHash     String   @map("phone_hash")
+  phoneCipher   String   @map("phone_cipher")
+  reason        String
+  createdByName String   @map("created_by_name")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@unique([businessId, phoneHash])
+  @@map("pos_blocked_guests")
+}
+
 /// Nakit sınırını aşarak alınan para (docs/pos-8.md "Nakit sınırı").
 model PosCashLimitBreach {
   id          String   @id @default(uuid()) @db.Uuid

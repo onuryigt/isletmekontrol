@@ -108,6 +108,8 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosAccountAllocation: 'accountId',
   PosCashLimit: 'accountId',
   PosCurrencyRate: 'accountId',
+  PosReservation: 'accountId',
+  PosBlockedGuest: 'accountId',
   PosCashLimitBreach: 'accountId',
   PosTillCashAlert: 'accountId',
   PosCashMovement: 'accountId',
