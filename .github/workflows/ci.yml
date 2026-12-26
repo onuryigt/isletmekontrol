@@ -3,15 +3,6 @@ on:
   push:
     branches: [main, test/pos]
   pull_request:
-    types: [opened, reopened, synchronize, ready_for_review]
-    # Yalnız belge değiştiren PR test koşturmaz. test/pos'a giren her sürüm yine baştan sınanır.
-    paths-ignore: ['docs/**', '*.md']
-# PR'a yeni gönderim gelince eskisinin testi durur; main ve test/pos koşuları yarıda kesilmez.
-concurrency:
-  group: ci-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-# Taslak PR'da yalnız hızlı denetimler koşar (birim testleri, tür denetimi, derleme, mobil, geçişler).
-# PR "incelemeye hazır" yapılınca bütün testler koşar; taslak PR birleştirilemez.
 # Testler GitHub makinelerinde koşar: depo herkese açıkken dışarıdan gelen kod
 # kendi makinelerimize ulaşmasın. Yazma yetkisi yalnız pos-ready işindedir.
 permissions:
@@ -24,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(github.event.pull_request.draft && '["unit"]' || '["unit","1/8","2/8","3/8","4/8","5/8","6/8","7/8","8/8"]') }}
+        suite: [unit, 1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8, 8/8]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     services:
@@ -59,7 +50,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(github.event.pull_request.draft && '["build"]' || '["build","1/6","2/6","3/6","4/6","5/6","6/6"]') }}
+        suite: [build, 1/6, 2/6, 3/6, 4/6, 5/6, 6/6]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -90,7 +81,6 @@ jobs:
       - run: npm run typecheck
       - run: npm test
   deploy:
-    if: ${{ !github.event.pull_request.draft }}
     # Öteki testleri beklemez; sürümün işaretlenmesi (pos-ready) hepsini bekler.
     # Üretim kurulumunun uçtan uca denemesi: imajlar, HTTPS, kayıt/giriş,
     # yedek, geri yükleme denemesi ve felaket provası (deploy/smoke-test.sh),
@@ -114,7 +104,6 @@ jobs:
       - run: deploy/smoke-test.sh
       - run: deploy/deploy-test.sh
   sunucu-betikleri:
-    if: ${{ !github.event.pull_request.draft }}
     # roofpos.com sunucusunda root olarak çalışan betikler: kurulum, otomatik yayın, nginx.
     runs-on: ubuntu-latest
     timeout-minutes: 20
