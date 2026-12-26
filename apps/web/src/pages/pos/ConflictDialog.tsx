@@ -14,7 +14,7 @@ import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { timeOf } from '../../lib/format';
 import { useOffline } from './offline/OfflineContext';
-import type { OutboxEntry } from './offline/outbox';
+import { paymentDecisionKey, type OutboxEntry } from './offline/outbox';
 import { fmtMoney } from '../../lib/format';
 import { type ConflictOption, OPTION_HINT, OPTION_LABEL, paymentReview, payOptionText } from './offline/rebase';
 
@@ -57,7 +57,9 @@ function ConflictCard({ entry }: { entry: OutboxEntry }) {
   const c = entry.conflict!;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState<ConflictOption | null>(null);
+  const [pending, setConfirm] = useState<{ option: ConflictOption; key?: string } | null>(null);
+  const key = paymentDecisionKey(entry);
+  const confirm = pending && pending.key === key ? pending.option : null;
   const affected = off.entries.filter((x) => x.ticketId === entry.ticketId);
   const items = affected.filter((x) => x.kind === 'COMMAND');
   const ticketLevel = c.kind === 'closed' || c.kind === 'locked' || c.kind === 'table_occupied' || entry.kind === 'OPEN';
@@ -68,7 +70,7 @@ function ConflictCard({ entry }: { entry: OutboxEntry }) {
 
   const pick = async (o: ConflictOption) => {
     if (CONFIRM.includes(o) && confirm !== o) {
-      setConfirm(o);
+      setConfirm({ option: o, key });
       return;
     }
     // Kayıp yanıttan sonraki deneme önceki dokunuşun onayını devralmasın.
@@ -76,7 +78,7 @@ function ConflictCard({ entry }: { entry: OutboxEntry }) {
     setBusy(true);
     setError(null);
     try {
-      await rt.engine.resolve(entry.seq, o);
+      await rt.engine.resolve(entry.seq, o, entry);
     } catch (err) {
       setError(errorText(err));
     } finally {

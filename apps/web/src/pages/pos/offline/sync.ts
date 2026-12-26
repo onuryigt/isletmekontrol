@@ -22,7 +22,7 @@ import type { DroppedNote, Ticket, TicketCommand, TicketResult } from '../../../
 import { mergeUnits } from '../../../lib/posOptions';
 import { kitchenSend, movedKitchenMarks } from './kitchenGuard';
 import { printedAtTill, remapPrinted } from './localPrint';
-import { resolvePaymentPrint, cmdLineId, cmdLineRefs, isTmpLine, movedFromHub, type NewOutboxEntry, type Outbox, type OutboxEntry, relinkPatch, tmpOwner } from './outbox';
+import { paymentDecisionKey, resolvePaymentPrint, cmdLineId, cmdLineRefs, isTmpLine, movedFromHub, type NewOutboxEntry, type Outbox, type OutboxEntry, relinkPatch, tmpOwner } from './outbox';
 import { type ConflictInfo, type ConflictOption, LINE_COMMANDS, lineUnchanged, type OpError, paymentReview, rebase, toOpError } from './rebase';
 import { losesSent } from './snapshots';
 
@@ -1277,14 +1277,13 @@ export class SyncEngine {
   // ---- Çakışma çözümü ----
 
   /** Çakışmayı kişinin seçtiği yolla çözer. */
-  async resolve(seq: number, option: ConflictOption): Promise<void> {
-    const shown = this.d.outbox.find(seq);
+  async resolve(seq: number, option: ConflictOption, shown = this.d.outbox.find(seq)): Promise<void> {
     if (shown?.cmd?.type === 'PAY') await this.d.outbox.reload();
     const e = this.d.outbox.find(seq);
     if (!e || e.state !== 'conflict' || !e.conflict) return;
     const c = e.conflict;
     // Eski sekme veya sürümden kalan iade, aktarım ve yeniden deneme seçimlerini de engelle.
-    if (e.opId !== shown?.opId || c.at !== shown.conflict?.at) throw new ApiError(409, 'Ödeme değişti. Güncel kaydı kontrol edin.', 'POS_PAYMENT_CHANGED');
+    if (e.opId !== shown?.opId || c.at !== shown.conflict?.at || paymentDecisionKey(e) !== paymentDecisionKey(shown)) throw new ApiError(409, 'Ödeme değişti. Güncel kaydı kontrol edin.', 'POS_PAYMENT_CHANGED');
     const review = e.cmd?.type === 'PAY' && !e.relayed && paymentReview(c.code);
     if (review) {
       if (option !== 'verify_payment') throw new ApiError(409, review, 'POS_PAYMENT_CHANGED');
@@ -1414,7 +1413,10 @@ export class SyncEngine {
         // Tutar aynı (alınan nakit); yalnız sunucunun güncel kalanı onaylanır.
         const p = c.pay;
         if (!p || p.remaining === null || p.amount > p.remaining) throw new ApiError(400, 'Bu ödeme güncel kalana işlenemez; kasa farkı seçin.', 'POS_PAY_APPLY_INVALID');
-        await this.d.outbox.update(seq, { state: 'queued', conflict: undefined, rebases: 0, attempts: 0, nextAt: undefined, cmd: { ...(e.cmd as Extract<TicketCommand, { type: 'PAY' }>), expectedRemaining: p.remaining }, closes: p.amount === p.remaining });
+        if (!await this.d.outbox.transitionPayment(e, {
+          state: 'queued', conflict: undefined, rebases: 0, attempts: 0, nextAt: undefined,
+          cmd: { ...(e.cmd as Extract<TicketCommand, { type: 'PAY' }>), expectedRemaining: p.remaining }, closes: p.amount === p.remaining,
+        })) throw new ApiError(409, 'Ödeme değişti. Güncel kaydı kontrol edin.', 'POS_PAYMENT_CHANGED');
         this.d.onEvent({ type: 'resolved', entry: e, option });
         break;
       }
@@ -1442,8 +1444,7 @@ export class SyncEngine {
         const amount = p?.amount ?? (e.cmd as Extract<TicketCommand, { type: 'PAY' }>).amount ?? 0;
         const resolution = option === 'pay_diff_refunded' ? 'REFUNDED' : 'KEPT';
         const pending = await this.writeCashDiff(e, option, { amount, resolution, reason: p?.closed ? 'TICKET_CLOSED' : 'AMOUNT_CHANGED' });
-        if (!pending) break;
-        await this.d.outbox.remove(seq);
+        if (!pending || !await this.d.outbox.finishVerifiedPayment(pending)) break;
         this.d.onEvent({ type: 'cashdiff', entry: e, amount, resolution });
         break;
       }

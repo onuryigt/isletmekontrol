@@ -245,6 +245,21 @@ export function resolvePaymentPrint(e: OutboxEntry, store?: Pick<Storage, 'getIt
   return { cmd: { ...cmd, localPrinted }, pendingPaymentPrint: undefined };
 }
 
+// Aynı işlem aynı milisaniyede farklı kalanla yeniden çakışabilir.
+// Kararın dayandığı tutarları ve varsa önceden onaylanmış farkı da karşılaştır.
+export function paymentDecisionKey(e: OutboxEntry): string | undefined {
+  if (e.cmd?.type !== 'PAY') return undefined;
+  const p = e.conflict?.pay;
+  const d = e.cashDiffRequest;
+  return JSON.stringify([
+    e.opId, e.ticketId, e.terminalId, e.membershipId, e.cmd.paymentMethodId,
+    e.cmd.amount, e.cmd.expectedRemaining, e.cmd.tendered, e.cmd.mode,
+    e.conflict?.kind, e.conflict?.at, e.conflict?.code, e.conflict?.options,
+    p?.amount, p?.remaining, p?.expectedRemaining, p?.closed, p?.drawer, p?.expiredDrawer,
+    d?.clientOpId, d?.ticketId, d?.paymentMethodId, d?.amount, d?.resolution, d?.reason,
+  ]);
+}
+
 export type NewOutboxEntry = Omit<OutboxEntry, 'seq' | 'state' | 'attempts'> & Partial<Pick<OutboxEntry, 'state' | 'attempts'>>;
 
 export class OutboxFullError extends Error {
@@ -486,9 +501,8 @@ export class Outbox {
     return this.serial(async () => {
       const next = { ...entry, ...patch };
       const wrote = await this.db.putIfExists('outbox', next, current =>
-        current.opId === entry.opId && current.state === 'conflict' &&
-        current.conflict?.at === entry.conflict?.at && current.conflict?.code === entry.conflict?.code &&
-        !!current.cashDiffRequest === !!entry.cashDiffRequest);
+        current.state === 'conflict' && entry.cmd?.type === 'PAY' &&
+        paymentDecisionKey(current) === paymentDecisionKey(entry));
       if (wrote) {
         this.list = this.list.map(row => row.seq === entry.seq ? next : row);
       } else {
@@ -505,8 +519,7 @@ export class Outbox {
       const removed = await this.db.deleteIf<OutboxEntry>('outbox', entry.seq, row =>
         row.opId === entry.opId && row.ticketId === entry.ticketId && row.state === entry.state &&
         (row.state === 'conflict' || (row.state === 'queued' && !!row.maybeSent && !row.cashDiffRequest)) &&
-        row.cmd?.type === 'PAY' && entry.cmd?.type === 'PAY' && row.cmd.amount === entry.cmd.amount &&
-        row.conflict?.at === entry.conflict?.at && row.conflict?.code === entry.conflict?.code);
+        entry.cmd?.type === 'PAY' && paymentDecisionKey(row) === paymentDecisionKey(entry));
       if (removed) {
         this.sending.delete(entry.seq);
         this.list = this.list.filter(row => row.seq !== entry.seq);

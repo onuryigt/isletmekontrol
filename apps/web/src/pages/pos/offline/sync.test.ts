@@ -170,6 +170,55 @@ function setup(opts: { offline?: boolean; tokens?: Record<string, string>; db?: 
 }
 
 describe('eşitleyici (sync)', () => {
+  it.each(['sorgu', 'ekran', 'yazım', 'doğrulama'])('aynı zaman damgasında kalan değişirse eski karar uygulanamaz (%s)', async yol => {
+    const factory = new IDBFactory();
+    const s = setup({ db: createPosDb(factory), offline: false });
+    await s.outbox.ready;
+    s.engine.stop();
+    const e = await s.outbox.add(s.base({
+      state: 'conflict', cmd: { type: 'PAY', mode: 'AMOUNT', paymentMethodId: 'cash', amount: 7500 },
+      conflict: { kind: 'payment', status: 409, message: 'Kalan değişti', at: new Date().toISOString(),
+        options: ['pay_part_refunded'], pay: { amount: 7500, remaining: 1500, expectedRemaining: 7500, closed: false } },
+    }));
+    const other = new Outbox(createPosDb(factory));
+    await other.ready;
+    await other.update(e.seq, { conflict: { ...e.conflict!, pay: { ...e.conflict!.pay!, remaining: 2500 } } });
+    const transport: SyncTransport = s.srv.transport;
+    transport.cashDiff = vi.fn();
+    if (yol === 'ekran') {
+      await s.outbox.reload();
+      await expect(s.engine.resolve(e.seq, 'pay_part_refunded', e)).rejects.toMatchObject({ code: 'POS_PAYMENT_CHANGED' });
+    }
+    if (yol === 'sorgu') await expect(s.engine.resolve(e.seq, 'pay_part_refunded')).rejects.toMatchObject({ code: 'POS_PAYMENT_CHANGED' });
+    if (yol === 'yazım') expect(await s.outbox.transitionPayment(e, { state: 'queued' })).toBe(false);
+    if (yol === 'doğrulama') expect(await s.outbox.finishVerifiedPayment(e)).toBe(false);
+    expect(transport.cashDiff).not.toHaveBeenCalled();
+    await other.reload();
+    expect(other.find(e.seq)?.conflict?.pay?.remaining).toBe(2500);
+  });
+
+  it('kasa farkı yanıtı gecikirse ikinci ekrandaki güncel doğrulama kaydını silmez', async () => {
+    const factory = new IDBFactory();
+    const s = setup({ db: createPosDb(factory), offline: false });
+    await s.outbox.ready;
+    s.engine.stop();
+    const e = await s.outbox.add(s.base({
+      state: 'conflict', cmd: { type: 'PAY', mode: 'AMOUNT', paymentMethodId: 'cash', amount: 7500 },
+      conflict: { kind: 'payment', status: 409, message: 'Kapandı', at: new Date().toISOString(),
+        options: ['pay_diff_kept'], pay: { amount: 7500, remaining: 0, expectedRemaining: 7500, closed: true } },
+    }));
+    const other = new Outbox(createPosDb(factory));
+    const transport: SyncTransport = s.srv.transport;
+    transport.cashDiff = async () => {
+      await other.reload();
+      await other.update(e.seq, { conflict: { ...e.conflict!, options: ['verify_payment'], code: 'POS_PAYMENT_UNVERIFIED' } });
+    };
+    await s.engine.resolve(e.seq, 'pay_diff_kept');
+    await other.reload();
+    expect(other.find(e.seq)?.conflict?.options).toEqual(['verify_payment']);
+    expect(s.events.some(event => event.type === 'cashdiff')).toBe(false);
+  });
+
   it('kısmi iadede kayıp yanıt ve çift sekme aynı farkı yineler, kalan ödeme yeni kimlikle bir kez yazılır', async () => {
     const factory = new IDBFactory();
     const first = setup({ db: createPosDb(factory) });
