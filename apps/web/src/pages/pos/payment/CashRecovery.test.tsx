@@ -21,6 +21,7 @@ function setup() {
     idbFactory: null, apiBase: '/api', getDeviceToken: () => 'device', getSessionToken: () => 'staff',
     fetchImpl: async () => { throw new TypeError('offline'); },
   });
+  rt.setTerminal('first');
   rt.staff = { membershipId: 'staff', name: 'Ayşe' };
   rt.policy = { ...rt.policy, enabled: true, allowCash: true };
   const command = vi.fn(async (_ticketId: string, _body: CommandBody) => { throw new TypeError('lost'); });
@@ -179,4 +180,21 @@ describe('Kesintide cihazdan çekilmiş kart', () => {
     expect(submit).not.toHaveBeenCalled();
     expect(command).not.toHaveBeenCalled();
   });
+});
+
+it.each([true, false])('ilk beklemede yenilenen sayfa aynı ödemeyi göndermez (kuyruk %s)', async queue => {
+  const first = setup();
+  let finish!: () => void;
+  vi.spyOn(first.rt, 'verifyBeforePayment').mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+  const pending = first.result.current.runPay(pay, { queue });
+  const reopened = setup();
+  await expect(reopened.result.current.runPay(pay, { queue })).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
+  const [review] = await reopened.rt.printReviews.interrupted('first');
+  expect(review).toMatchObject({ ticketId: ticket.id, amount: pay.amount, membershipId: 'staff', confirmation: true });
+  expect(reopened.command).not.toHaveBeenCalled();
+  expect(reopened.rt.outbox.entries()).toHaveLength(0);
+  first.rt.staff = null;
+  finish();
+  await expect(pending).rejects.toMatchObject({ code: 'POS_PAY_CHANGED' });
+  expect(first.command).not.toHaveBeenCalled();
 });

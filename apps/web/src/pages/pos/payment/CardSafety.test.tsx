@@ -142,6 +142,7 @@ describe('İki terminal, aynı adisyon ve aynı kart yöntemi', () => {
       idbFactory: null, apiBase: '/api', getDeviceToken: () => 'device', getSessionToken: () => 'staff',
       fetchImpl: async () => { throw new TypeError('offline'); },
     });
+    rt.setTerminal('first');
     rt.staff = { membershipId: 'staff', name: 'Kasiyer' };
     const initial = { ...pending, remaining: 6000, pendingTotal: 0, payments: [] };
     const own = { ...failed.payments[0], id: 'mine', status: mine };
