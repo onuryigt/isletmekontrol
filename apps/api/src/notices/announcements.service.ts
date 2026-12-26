@@ -34,6 +34,7 @@ import {
 import { t, type Lang } from '../i18n/dictionary';
 import { tmsg } from '../i18n/msg';
 import { notifyLocalized } from './localized-notify';
+import { PANEL_USERS } from '../members/login-type';
 import { trContains } from '../db/tr-search';
 
 const DAY = 86_400_000;
@@ -100,9 +101,10 @@ export class AnnouncementsService {
   // Ortak
   // ---------------------------------------------------------------------------
 
+  /** Kasa personeli duyuruyu açamaz: alıcı ve okunma oranı dışında kalır. */
   private async people(tx: Tx, branches: WorkBranch[]): Promise<Person[]> {
     const rows = await tx.membership.findMany({
-      where: { status: 'ACTIVE' },
+      where: { status: 'ACTIVE', ...PANEL_USERS },
       include: { user: { select: { fullName: true } }, role: { select: { name: true, isOwner: true } }, units: { select: { businessId: true, branchId: true } } },
       orderBy: { createdAt: 'asc' },
     });

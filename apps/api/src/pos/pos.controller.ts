@@ -1,4 +1,4 @@
-import { Body, ConflictException, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, Res } from '@nestjs/common';
+import { Body, ConflictException, Controller, Delete, Get, Header, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, Res } from '@nestjs/common';
 import { requireVersion } from './remote-policy';
 import type { Request, Response } from 'express';
 
@@ -35,6 +35,7 @@ import {
   PinLoginDto,
   ReorderDto,
   SetPinDto,
+  SetStaffPinDto,
   StaffQueryDto,
   TerminalQueryDto,
   RefundPreviewDto,
@@ -335,8 +336,10 @@ export class PosAdminController {
 
   @Put('staff/:membershipId/pin')
   @RequirePermission('POS_MANAGE')
-  setPin(@CurrentAccess() access: Access, @Id('membershipId') membershipId: string, @Body() dto: SetPinDto) {
-    return this.staff.setPin(access, membershipId, dto.pin);
+  @RateLimit(...LIMITS.staffPinSet)
+  @Header('Cache-Control', 'no-store')
+  setPin(@CurrentAccess() access: Access, @Id('membershipId') membershipId: string, @Body() dto: SetStaffPinDto) {
+    return this.staff.setPin(access, membershipId, dto);
   }
 
   @Delete('staff/:membershipId/pin')
@@ -353,6 +356,7 @@ export class PosAdminController {
 
   @Put('me/pin')
   @RequirePermission('POS_SELL')
+  @RateLimit(...LIMITS.staffPinSet)
   setMyPin(@CurrentAccess() access: Access, @Body() dto: SetPinDto) {
     return this.staff.setMyPin(access, dto.pin);
   }

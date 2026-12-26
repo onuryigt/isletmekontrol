@@ -14,7 +14,7 @@ import request from 'supertest';
 
 import { ACK_STATEMENT } from '../src/ack-documents/ack';
 import { AckDocumentsService } from '../src/ack-documents/ack-documents.service';
-import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
+import { addTillPerson, as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -184,6 +184,16 @@ describe('belge ve sözleşme onayı', () => {
       expect(noBody.body.message).toMatch(/metni ya da ek dosyası/);
       await api(A).delete(`/ack-documents/${empty.body.id}`).expect(204);
       await api(A).get(`/ack-documents/${empty.body.id}`).expect(404);
+    });
+
+    it('e-postasız kasa personeli onay beklenen kişiler arasında sayılmaz', async () => {
+      // Kişi hesapta kalır: aşağıdaki bütün "Herkes" sayıları onu dışarıda bırakmalı.
+      const till = await addTillPerson(A, 'Kasım Kasa');
+      const doc = (await api(A).get(`/ack-documents/${docId}`).expect(200)).body;
+      const upd = await api(A).put(`/ack-documents/${docId}`).send({ audience: { all: true } }).expect(200);
+      expect(upd.body.audienceCount).toBe(4);
+      await api(A).put(`/ack-documents/${docId}`).send({ audience: doc.audience }).expect(200);
+      expect(JSON.stringify((await api(A).get('/ack-documents/options').expect(200)).body)).not.toContain(till.membershipId);
     });
 
     it('yayınlanınca hedef kitleye bildirim gider; hesap sahibi hedef kitlede sayılmaz', async () => {

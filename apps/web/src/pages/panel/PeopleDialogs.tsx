@@ -31,6 +31,8 @@ import { UnitPicker } from '../../components/UnitPicker';
 import { can } from '../../lib/permissions';
 import { useAccountMutation, useBranches, useBusinesses } from '../../lib/queries';
 import { useAccess } from '../../lib/session';
+import { usePersonConflict } from './usePersonConflict';
+import { EditTillStaff } from './TillStaff';
 import { InvitePinField, invitePinInvalid, useInvitePinAllowed } from './pos/PosPinExtras';
 import { dateFormat, t } from '../../i18n';
 import { rich, slot } from './richText';
@@ -224,24 +226,36 @@ export function InviteDialog({ roles, onClose }: { roles: Role[]; onClose(): voi
   );
 }
 
-export function MemberDialog({ member, roles, onClose }: { member: Member; roles: Role[]; onClose(): void }) {
+export function MemberDialog({ member: initial, roles, onClose }: { member: Member; roles: Role[]; onClose(): void }) {
+  const [member] = useState(initial);
+  if (member.loginType === 'TILL') return <EditTillStaff member={member} onClose={onClose} />;
+  return <PanelMemberDialog member={member} roles={roles} onClose={onClose} />;
+}
+
+function PanelMemberDialog({ member, roles, onClose }: { member: Member; roles: Role[]; onClose(): void }) {
   const { data: access } = useAccess();
   const businesses = useBusinesses(can(access, 'BUSINESS_VIEW'));
   const branches = useBranches(can(access, 'BRANCH_VIEW'));
   const [roleId, setRoleId] = useState(member.role.id);
   const [units, setUnits] = useState<Unit[]>(member.units);
+  const fixed = member.units.some(u => u.locked);
+  const keys = (rows: Unit[]) => rows.map(u => u.branchId ? 'b:' + u.branchId : 'i:' + u.businessId).sort();
+  const changedUnits = !fixed && JSON.stringify(keys(units)) !== JSON.stringify(keys(member.units));
   const [active, setActive] = useState(member.status === 'ACTIVE');
   const choosable = roles.filter((r) => !r.isOwner || access?.role.isOwner);
   const save = useAccountMutation<void>(
     (api) =>
       api.patch(`/members/${member.id}`, {
+        expectedVersion: member.version,
         roleId: roleId !== member.role.id ? roleId : undefined,
-        units: units.map((u) => (u.branchId ? { branchId: u.branchId } : { businessId: u.businessId })),
-        status: active ? 'ACTIVE' : 'DISABLED',
+        units: !changedUnits ? undefined : units.map((u) => (u.branchId ? { branchId: u.branchId } : { businessId: u.businessId })),
+        status: active === (member.status === 'ACTIVE') ? undefined : active ? 'ACTIVE' : 'DISABLED',
       }),
     ['members', 'personnel-people', 'personnel-card'],
   );
 
+  const stale = usePersonConflict(save.error);
+  const changed = changedUnits || roleId !== member.role.id || active !== (member.status === 'ACTIVE');
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
       <DialogTitle>{member.user.fullName}</DialogTitle>
@@ -256,7 +270,7 @@ export function MemberDialog({ member, roles, onClose }: { member: Member; roles
                 </MenuItem>
               ))}
             </TextField>
-            <UnitPicker value={units} onChange={setUnits} businesses={businesses.data ?? []} branches={branches.data ?? []} />
+            <UnitPicker readOnly={fixed} value={units} onChange={setUnits} businesses={businesses.data ?? []} branches={branches.data ?? []} />
             <FormControlLabel
               control={<Switch checked={active} onChange={(e) => setActive(e.target.checked)} />}
               label={active ? t('Etkin: hesaba girebilir') : t('Pasif: hesaba giremez')}
@@ -266,7 +280,7 @@ export function MemberDialog({ member, roles, onClose }: { member: Member; roles
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{t('Vazgeç')}</Button>
-        <Button variant="contained" disabled={save.isPending} onClick={() => save.mutate(undefined, { onSuccess: onClose })}>
+        <Button variant="contained" disabled={save.isPending || stale || !changed} onClick={() => save.mutate(undefined, { onSuccess: onClose })}>
           {t('Kaydet')}
         </Button>
       </DialogActions>

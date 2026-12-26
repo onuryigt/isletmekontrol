@@ -6,6 +6,7 @@ import { PrismaService, type Tx } from '../db/prisma.service';
 import { OnboardingBusinessDto } from './dto';
 import { CELEBRATE_MS, findFirstSale } from './first-sale';
 import { markDone, markSkipped, progress, SAVED_STEPS, type SavedStep } from './steps';
+import { emailText } from '../members/login-type';
 
 function validTimeZone(tz: string) {
   try {
@@ -90,7 +91,7 @@ export class OnboardingService {
       return {
         ...progress({ emailVerified: !!user.emailVerifiedAt, completed: s.completed, skipped: s.skipped, dismissed: !!s.dismissedAt }),
         dismissed: !!s.dismissedAt,
-        email: user.email,
+        email: emailText(user.email),
         emailVerified: !!user.emailVerifiedAt,
         business: business && {
           id: business.id,

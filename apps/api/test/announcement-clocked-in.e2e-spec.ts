@@ -10,7 +10,7 @@ import request from 'supertest';
 
 import { AnnouncementsService } from '../src/notices/announcements.service';
 import { MemoryChannel } from '../src/notifications/channels';
-import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
+import { addTillPerson, as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
 
 const HOUR = 3_600_000;
 const T = new Date('2031-04-10T12:00:00+03:00');
@@ -99,6 +99,20 @@ describe('duyuru: şu an mesaide olanlar', () => {
     expect((await api(ali).get(`/announcements/my/${c.body.id}`).expect(200)).body.title).toBe('Teslimat');
     await api(ece).get(`/announcements/my/${c.body.id}`).expect(404);
     await api(dan).get(`/announcements/my/${c.body.id}`).expect(404);
+  });
+
+  it('e-postasız kasa personeli mesaide olsa da duyuru alıcısı değildir; okunma oranını düşürmez', async () => {
+    const before = (await api(A).post('/announcements/audience-preview').send({ audience: 'ALL' }).expect(200)).body;
+    const till = await addTillPerson(A, 'Kasım Kasa');
+    await clock({ token: '', membershipId: till.membershipId, name: 'Kasım Kasa' }, A.branchId, new Date(T.getTime() - HOUR), null);
+    expect((await api(A).post('/announcements/audience-preview').send({ audience: 'ALL' }).expect(200)).body).toEqual(before);
+    const clocked = (await api(A).post('/announcements/audience-preview').send({ audience: 'CLOCKED_IN' }).expect(200)).body;
+    expect(clocked.names.sort()).toEqual(['Ali Merkez', 'Cem Kadıköy']);
+    const c = await api(A).post('/announcements').send({ title: 'Herkese', body: 'Merhaba.', audience: 'ALL' }).expect(201);
+    const s = await api(A).post(`/announcements/${c.body.id}/send`).send({}).expect(200);
+    const names = s.body.recipients.map((r: any) => r.name);
+    expect(names).toContain('Ali Merkez');
+    expect(names).not.toContain('Kasım Kasa');
   });
 
   it('başka hesabın mesaidekileri sayılmaz', async () => {

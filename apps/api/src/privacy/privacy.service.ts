@@ -45,6 +45,7 @@ import { inspectionExport } from '../inspections/inspection-export';
 import { CloseAccountDto, DeleteMeDto } from './privacy.dto';
 import { TaskPhotoStorage } from '../workforce/task-photo-storage';
 import { t } from '../i18n/dictionary';
+import { emailText, loginTypeOf } from '../members/login-type';
 
 const DAY = 86_400_000;
 /** Çok satışlı hesabın zincirleme silinmesi varsayılan 5 saniyeyi aşar; sığmazsa hesap hiç silinemez. */
@@ -385,7 +386,7 @@ export class PrivacyService {
           tx.role.findMany({ include: { permissions: { select: { permission: true, scope: true } } }, orderBy: { createdAt: 'asc' } }),
           tx.membership.findMany({
             include: {
-              user: { select: { fullName: true, email: true, phone: true } },
+              user: { select: { fullName: true, email: true, phone: true, tillAccountId: true } },
               role: { select: { name: true } },
               units: { select: { businessId: true, branchId: true } },
             },
@@ -532,7 +533,8 @@ export class PrivacyService {
           id: m.id,
           userId: m.userId,
           fullName: m.user.fullName,
-          email: m.user.email,
+          email: emailText(m.user.email),
+          loginType: loginTypeOf(m.user),
           phone: m.user.phone,
           role: m.role.name,
           roleId: m.roleId,
