@@ -1,0 +1,20 @@
+# Dövizle ödeme: ekran sözleşmesi
+
+Sunucu hazır, ekran yapılmadı. Döviz tutarları dövizin yüzde biridir (25,00 EUR = 2500).
+
+## Kurlar (panel)
+- `GET /pos-admin/currency-rates?businessId=` → `{ currency, codes, canEdit, rates: [{ code, rate, updatedByName, updatedAt }] }`. `codes`: seçilebilen dövizler.
+- `PUT /pos-admin/currency-rates` `{ businessId, rates: [{ code, rate }] }`. Tam listedir; gönderilmeyen döviz kapanır. `rate`: 1 dövizin işletme birimindeki karşılığı, elle girilir. Yetki: işletme genelinde `POS_MANAGE`.
+
+## Ödeme (kasa)
+- `GET /pos/menu/terminal` yanıtında `currencyRates: [{ code, rate }]`. Boşsa döviz düğmesi görünmez. Kur değişince `menu` olayı gelir.
+- `PAY` komutu, nakit yöntemle: `foreign: { code, amount, rate }`, `tendered` gönderilmez, `mode: "FULL"` önerilir. `rate` ekranda görünen kurdur.
+- Karşılık = `round(amount × rate)`. Fazlası işletme biriminde para üstüdür (`change`), azı kısmi ödemedir.
+- 409 `POS_CURRENCY_RATE_CHANGED` (`currency`, `rate`: yeni kur): menüyü yenile, yeni tutarı göster. 409 `POS_CURRENCY_CLOSED`. 400 `POS_FOREIGN_INVALID` (nakit değil ya da `tendered` da var). 400 `POS_FOREIGN_OFFLINE`: internet yokken düğme kapalı olmalı.
+- Adisyonda ödeme satırı: `payments[].foreign { code, amount, rate }`; fişte de yazar. İade ve para üstü işletme birimindedir.
+
+## Kasa sayımı
+- `GET /pos/day-end`: `foreignCurrencies` sayım formunda gösterilecek dövizler. O kasada döviz alındığını söylemez.
+- Ara sayım, kasa kapanışı ve gün sonu isteğinde `foreign: [{ code, amount }]`. `cash` ve `denominations` yalnız işletmenin birimidir; sunucu dövizi alındığı ortalama kurla ekler. Tam sayımda kur değişmiş olsa da fark çıkmaz.
+- Yanıtta `foreign: [{ code, expected, value, counted, diff }]`; `counted: null` sayılmadığını gösterir ve karşılığı nakit farkına düşer. Rapor yetkisi olmayan ara sayımda yalnız kendi yazdığını görür.
+- Döviz kasada bırakılmaz: `carryOver` yalnız işletme birimidir. Dövizi sayımda teslim alın.

@@ -30,12 +30,15 @@ import { PosTicket, Prisma } from '@prisma/client';
 
 import { audit } from '../audit/audit';
 import type { Tx } from '../db/prisma.service';
+import { guestMixOf, mergeGuests, type GuestMix } from './guest-mix';
 import type { MemberAccess } from './members';
 import { membersWithAccess } from './members';
+import { amountOf } from './line-amount';
 import { isValidQuantity, lineTotal } from './money';
 import { ensureWasteReasons } from '../stock/stock-common';
 import { DEFAULT_WASTE_REASONS } from '../stock/stock';
 import { ACTION_PERMISSION, APPROVAL_ACTION_LABEL, ApprovalAction, DAILY_EVENT_TYPES, decide, defaultReasonOptions, GATE_ONLY_LABEL, GateAction, MERGE_UNDO_MS, MOVE_UNDO_MS, NOTE_SETTING, overRefundLimit, ReasonKind, ReasonOption, RoleLimitValues, TICKET_NOTE_COVERS, UNDO_REMOVE_MS, undoExpired } from './ops-policy';
+import { undoneEvents } from './undone-events';
 import type { TicketCommandDto } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { clampRequestedAt, resolveRule } from './approvals';
@@ -324,7 +327,8 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
     if (types && limit) {
       const branch = await tx.branch.findUnique({ where: { id: ctx.branchId }, select: { timezone: true, business: { select: { timezone: true } } } });
       const since = startOfDay(branch?.timezone ?? branch?.business.timezone ?? 'Europe/Istanbul', env.now);
-      const agg = await tx.posTicketEvent.aggregate({ where: { membershipId: ctx.membershipId, type: { in: types }, createdAt: { gte: since } }, _sum: { amount: true }, _count: { _all: true } });
+      const undone = await undoneEvents(tx, { membershipId: ctx.membershipId }, since);
+      const agg = await tx.posTicketEvent.aggregate({ where: { membershipId: ctx.membershipId, type: { in: types }, createdAt: { gte: since }, id: { notIn: [...undone] } }, _sum: { amount: true }, _count: { _all: true } });
       usedToday = { amount: agg._sum.amount ?? 0, count: agg._count._all };
     }
   }
@@ -455,7 +459,7 @@ async function splitLine(env: OpsEnv, line: LineRow, qty: number): Promise<LineR
         unitQuantity: r.unitQuantity,
         parentLineId: r.parentLineId ? (idMap.get(r.parentLineId) ?? null) : null,
         quantity: new Prisma.Decimal(q),
-        total: lineTotal(r.unitPrice, q),
+        total: amountOf(r.unitPrice, q),
         discountValue: splitAmount,
         promoDiscount: share(r.promoDiscount),
         discountMaxAmount: r.discountMaxAmount === null ? null : share(r.discountMaxAmount),
@@ -632,6 +636,14 @@ async function discount(env: OpsEnv) {
   const current = add ? ticketDiscounts(env.t) : [];
   if (current.length >= MAX_TICKET_DISCOUNTS) throw bad('POS_DISCOUNT_LIMIT', tmsg('Bir adisyona en çok {n} indirim eklenir.', { n: MAX_TICKET_DISCOUNTS }));
   if (discountId && current.some((d) => d.discountId === discountId)) throw bad('POS_DISCOUNT_DUPLICATE', tmsg('"{name}" indirimi bu adisyonda zaten var.', { name: name! }));
+  // İzinli oranlar elle girilen yüzdelerin birleşik etkisini de sınırlar: 5 × %10, %41 etmez.
+  const maxRate = Math.max(0, ...policy.allowedDiscountRates);
+  if (maxRate && type === 'PERCENT' && !discountId) {
+    const kept = current.filter((d) => d.type === 'PERCENT' && !d.discountId).reduce((left, d) => left * (1 - d.value / 10_000), 1 - value / 10_000);
+    if (current.length && (1 - kept) * 100 > maxRate + 1e-9) {
+      throw bad('POS_DISCOUNT_RATE_NOT_ALLOWED', tmsg('İndirimlerin toplamı izin verilen en yüksek oranı (%{max}) aşıyor.', { max: maxRate }), { allowed: policy.allowedDiscountRates, max: maxRate });
+    }
+  }
   let base: number;
   /** Eklemede önceki indirimlerin tutarı: sınır ve onay toplam indirimle tartılır. */
   let before = 0;
@@ -707,7 +719,7 @@ async function serviceCharge(env: OpsEnv) {
     if (p.serviceChargeType === 'PER_GUEST') {
       guestCount = dto.guestCount ?? t.guestCount;
       if (!guestCount) throw bad('POS_GUEST_COUNT_REQUIRED', tmsg('Kişi başı servis ücreti için kişi sayısını girin.'));
-      if (dto.guestCount) env.ticketData.guestCount = dto.guestCount;
+      if (dto.guestCount) Object.assign(env.ticketData, { guestCount: dto.guestCount, ...(dto.guestCount !== t.guestCount ? { guestMix: Prisma.DbNull } : {}) });
     }
     Object.assign(env.ticketData, { serviceChargeType: p.serviceChargeType, serviceChargeValue: p.serviceChargeValue, serviceChargeRemoved: false });
     return { action: 'APPLY', type: p.serviceChargeType, value: p.serviceChargeValue, ...(guestCount ? { guestCount } : {}) };
@@ -750,7 +762,7 @@ async function priceOverride(env: OpsEnv) {
   if (plan.increase && !dropApproval) await gate(env, { action: 'PRICE_INCREASE', amount: 0, summary });
   for (const c of plan.changes) {
     const line = c.line.row;
-    await tx.posTicketLine.update({ where: { id: line.id }, data: { unitPrice, total: lineTotal(unitPrice, c.line.quantity), listUnitPrice: line.listUnitPrice ?? line.unitPrice, priceReason: r.reason } });
+    await tx.posTicketLine.update({ where: { id: line.id }, data: { unitPrice, total: amountOf(unitPrice, c.line.quantity, c.to > c.from ? line : undefined), listUnitPrice: line.listUnitPrice ?? line.unitPrice, priceReason: r.reason } });
   }
   env.event.amount = plan.totalDrop || null;
   // 38. aşamanın "fiyat değişiklikleri" raporuna (kalem bazında, sebep ve değiştirenle).
@@ -800,8 +812,14 @@ async function tableLock(tx: Tx, ids: (string | null | undefined)[]) {
   }
 }
 
+/** Terminalde gizli bölümün masasında yeni adisyon açılmaz, oraya adisyon taşınmaz. Seçilen bölümlerin hepsi kaldırılmışsa kural yok. */
+export async function assertAreaVisible(tx: Tx, branchId: string, areaIds: string[], areaId: string) {
+  if (!areaIds.length || areaIds.includes(areaId) || !(await tx.posArea.count({ where: { id: { in: areaIds }, branchId, archivedAt: null } }))) return;
+  throw new ForbiddenException({ statusCode: 403, code: 'POS_AREA_HIDDEN', message: tmsg('Bu bölüm bu terminalde kapalı.') });
+}
+
 async function loadTable(tx: Tx, ctx: StaffCtx, tableId: string) {
-  const row = await tx.posTable.findUnique({ where: { id: tableId }, select: { id: true, name: true, branchId: true, archivedAt: true, area: { select: { archivedAt: true, name: true } } } });
+  const row = await tx.posTable.findUnique({ where: { id: tableId }, select: { id: true, name: true, branchId: true, areaId: true, archivedAt: true, area: { select: { archivedAt: true, name: true } } } });
   if (!row || row.branchId !== ctx.branchId || row.archivedAt || row.area.archivedAt) throw bad('POS_TABLE_NOT_FOUND', tmsg('Masa bulunamadı.'));
   return row;
 }
@@ -814,6 +832,7 @@ async function moveTable(env: OpsEnv) {
   await gate(env, { action: 'MOVE_TABLE', amount: 0, summary: `Masa taşıma #${t.number}` });
   await tableLock(tx, [t.tableId, dto.tableId]);
   const target = await loadTable(tx, ctx, dto.tableId);
+  await assertAreaVisible(tx, ctx.branchId, env.settings.areaIds, target.areaId);
   const open = await tx.posTicket.findMany({ where: { tableId: target.id, status: 'OPEN', id: { not: t.id } }, select: { id: true, number: true, total: true } });
   if (open.length && !env.settings.multiTicket) {
     throw new ConflictException({ statusCode: 409, code: 'TABLE_OCCUPIED', message: tmsg('{name} masasında açık adisyon var (#{number}); birleştirmeyi seçebilirsiniz.', { name: target.name, number: open[0].number }), tickets: open });
@@ -846,8 +865,10 @@ async function merge(env: OpsEnv) {
   const offset = target.lines.length;
   for (const l of t.lines) await tx.posTicketLine.update({ where: { id: l.id }, data: { ticketId: target.id, sortOrder: offset + l.sortOrder } });
   const guestCount = t.guestCount || target.guestCount ? (t.guestCount ?? 0) + (target.guestCount ?? 0) : null;
+  const mix = mergeGuests(t, target);
+  const mixBefore = guestMixOf(target.guestMix);
   const from = { ticketId: t.id, number: t.number, tableId: t.tableId, tableName: t.table?.name ?? null, guestCount: t.guestCount, total: t.total };
-  const other = await env.host.commitOther(tx, ctx, target.id, { guestCount, lastOrderAt: t.lastOrderAt && (!target.lastOrderAt || t.lastOrderAt > target.lastOrderAt) ? t.lastOrderAt : undefined }, {
+  const other = await env.host.commitOther(tx, ctx, target.id, { guestCount, guestMix: mix ? { ...mix } : Prisma.DbNull, lastOrderAt: t.lastOrderAt && (!target.lastOrderAt || t.lastOrderAt > target.lastOrderAt) ? t.lastOrderAt : undefined }, {
     clientOpId: null,
     type: 'MERGE_IN',
     payload: { from, lineIds, guestCountBefore: target.guestCount },
@@ -856,7 +877,7 @@ async function merge(env: OpsEnv) {
   env.effects.others.push(other);
   Object.assign(env.ticketData, { status: 'MERGED', mergedIntoId: target.id, closedAt: now, closedByName: ctx.staffName, billRequestedAt: null, payingAt: null, ...NO_LOCK });
   env.effects.floor = true;
-  return { into: { ticketId: target.id, number: target.number, tableId: target.tableId, tableName: target.table?.name ?? null }, lineIds, guestCountBefore: target.guestCount, from };
+  return { into: { ticketId: target.id, number: target.number, tableId: target.tableId, tableName: target.table?.name ?? null }, lineIds, guestCountBefore: target.guestCount, ...(mixBefore ? { guestMixBefore: { ...mixBefore } } : {}), from };
 }
 
 /** Birleştirmeyi geri al: komut hedef (birleşen) adisyona gelir, `targetTicketId` kapanan adisyondur. */
@@ -867,7 +888,7 @@ async function undoMerge(env: OpsEnv) {
   if (source.status !== 'MERGED' || source.mergedIntoId !== t.id) throw bad('POS_UNDO_INVALID', tmsg('Bu adisyon buraya birleştirilmemiş.'));
   if (!source.closedAt || now.getTime() - source.closedAt.getTime() > MERGE_UNDO_MS) throw new ConflictException({ statusCode: 409, code: 'POS_UNDO_EXPIRED', message: tmsg('Birleştirme {MERGE_UNDO_MS} dakika içinde geri alınabilir.', { MERGE_UNDO_MS: MERGE_UNDO_MS / 60_000 }) });
   const ev = await tx.posTicketEvent.findFirst({ where: { ticketId: source.id, type: 'MERGE' }, orderBy: { createdAt: 'desc' } });
-  const p = (ev?.payload ?? {}) as { lineIds?: string[]; guestCountBefore?: number | null; from?: { tableId?: string | null; guestCount?: number | null } };
+  const p = (ev?.payload ?? {}) as { lineIds?: string[]; guestCountBefore?: number | null; guestMixBefore?: GuestMix; from?: { tableId?: string | null; guestCount?: number | null } };
   const ids = p.lineIds ?? [];
   const here = t.lines.filter((l) => ids.includes(l.id));
   if (!ids.length || here.length !== ids.length) throw new ConflictException({ statusCode: 409, code: 'POS_UNDO_STALE', message: 'Birleştirmeden sonra ürünler taşındı; geri alınamaz.' });
@@ -881,7 +902,7 @@ async function undoMerge(env: OpsEnv) {
   await tx.posTicketLine.updateMany({ where: { id: { in: ids } }, data: { ticketId: source.id } });
   const other = await env.host.commitOther(tx, ctx, source.id, { status: 'OPEN', mergedIntoId: null, closedAt: null, closedByName: null }, { clientOpId: null, type: 'UNMERGE', payload: { from: { ticketId: t.id, number: t.number }, lineIds: ids }, approvalId: env.event.approvalId });
   env.effects.others.push(other);
-  if (p.guestCountBefore !== undefined) env.ticketData.guestCount = p.guestCountBefore;
+  if (p.guestCountBefore !== undefined) Object.assign(env.ticketData, { guestCount: p.guestCountBefore, guestMix: p.guestMixBefore ? { ...p.guestMixBefore } : Prisma.DbNull });
   env.effects.floor = true;
   return { restored: { ticketId: source.id, number: source.number, tableId: source.tableId }, lineIds: ids };
 }
@@ -902,6 +923,7 @@ async function moveLines(env: OpsEnv) {
     if (open.length > 1) throw new ConflictException({ statusCode: 409, code: 'POS_TARGET_AMBIGUOUS', message: tmsg('{name} masasında birden çok adisyon var; adisyonu seçin.', { name: table.name }), tickets: open });
     if (open.length === 1) targetId = open[0].id;
     else {
+      await assertAreaVisible(tx, ctx.branchId, env.settings.areaIds, table.areaId);
       targetId = await env.host.createTableTicket(tx, ctx, table.id);
       created = true;
     }
@@ -1167,6 +1189,8 @@ async function runBulk(env: OpsEnv, dtos: TicketCommandDto[], label: string): Pr
 /** POS-4 komutunu uygular; olay günlüğü kaydının gövdesini döner. */
 export async function runOp(env: OpsEnv): Promise<Record<string, unknown>> {
   const { dto } = env;
+  // Boş seçim "bütün adisyon" demek değildir; adisyon işlemi `lineIds` göndermez.
+  if (BULK_COMMANDS.has(dto.type) && dto.lineIds?.length === 0) throw bad('POS_COMMAND_INVALID', tmsg('İşlem yapılacak ürünleri seçin.'));
   if (BULK_COMMANDS.has(dto.type) && dto.lineIds?.length) {
     const ids = [...new Set(dto.lineIds)];
     if (dto.lineId || (dto.quantity !== undefined && ids.length > 1)) throw bad('POS_COMMAND_INVALID', tmsg('Birden çok kalem seçiliyken işlem kalemlerin tamamına uygulanır; adet girilmez.'));

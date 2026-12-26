@@ -69,6 +69,14 @@ export interface PosSettingsValues {
   /** Masa açılışında kişi sayısı sor / zorunlu. */
   askGuestCount: boolean;
   guestCountRequired: boolean;
+  /** Kişi sayısı kadın ve erkek olarak ayrı sorulur; `CHILD` çocuk alanını da açar. */
+  guestMix: 'OFF' | 'ADULTS' | 'CHILD';
+  /** Terminalde görünen bölümler; boş liste hepsi demektir. */
+  areaIds: string[];
+  /** Salon açılınca gösterilecek bölüm; boş metin son bakılan bölümü açar. */
+  startAreaId: string;
+  /** Adisyon numarası en az buradan sürer (yalnız işletme geneli). Numara hiç geri gitmez. */
+  ticketNumberStart: number;
   /** Masa açılışında müşteri adı sor. */
   askCustomerName: boolean;
   /** Bir masada birden çok açık adisyon. */
@@ -174,6 +182,10 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   autoLockSec: 300,
   askGuestCount: true,
   guestCountRequired: false,
+  guestMix: 'OFF',
+  areaIds: [],
+  startAreaId: '',
+  ticketNumberStart: 1,
   askCustomerName: false,
   multiTicket: false,
   closeTableOnPay: true,
@@ -258,6 +270,7 @@ export function normalizeColorRules(raw: unknown): ColorRule[] {
 const ENUMS: Partial<Record<SettingKey, readonly string[]>> = {
   startPage: ['TABLES', 'QUICK'],
   afterOrder: ['PIN', 'TABLES', 'STAY'],
+  guestMix: ['OFF', 'ADULTS', 'CHILD'],
   layout: ['AUTO', 'DESKTOP', 'TABLET', 'PHONE'],
   defaultPaymentAmount: ['REMAINING', 'EMPTY'],
   mobileTipKind: ['PERCENT', 'AMOUNT'],
@@ -287,6 +300,11 @@ export function normalizeTipAmounts(raw: unknown): number[] {
 
 /** Misafire önerilen değerler: yüzde listesi ya da tutar listesi. */
 export const mobileTipValues = (v: Pick<PosSettingsValues, 'mobileTipKind' | 'mobileTipAmounts' | 'tipPresets'>) => (v.mobileTipKind === 'AMOUNT' ? v.mobileTipAmounts : v.tipPresets);
+
+/** Yalnız işletme genelinde geçen, bahşiş ve mola dışındaki ayarlar. */
+export const isNumbering = (k: string) => k === 'ticketNumberStart';
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+export const TICKET_NUMBER_START_MAX = 9_999_999;
 
 const MAX_OPENING = 2_000_000_000;
 /** Hazır açılış tutarları: 0–6 değer, kuruş, tekil; sıralı döner. Açılışın kendisiyle aynı sınır (`Opening.opening`). */
@@ -318,6 +336,15 @@ export function normalizePartial(raw: unknown): Partial<PosSettingsValues> {
     } else if (key === 'selfServiceTable') {
       if (typeof v !== 'string' || v.length > 160) throw new SettingsError(tmsg('Self Servis masa adı en çok 160 karakter olmalı.'));
       out[key] = v.trim();
+    } else if (key === 'areaIds') {
+      if (!Array.isArray(v) || v.length > 50 || !v.every((x) => typeof x === 'string' && UUID.test(x))) throw new SettingsError(tmsg('Görünecek bölümleri listeden seçin.'));
+      out[key] = [...new Set(v.map((x: string) => x.toLowerCase()))];
+    } else if (key === 'startAreaId') {
+      if (typeof v !== 'string' || (v !== '' && !UUID.test(v))) throw new SettingsError(tmsg('Açılışta gösterilecek bölümü listeden seçin.'));
+      out[key] = v.toLowerCase();
+    } else if (key === 'ticketNumberStart') {
+      if (!Number.isInteger(v) || (v as number) < 1 || (v as number) > TICKET_NUMBER_START_MAX) throw new SettingsError(tmsg('Adisyon numarası 1 ile 9.999.999 arasında başlamalı.'));
+      out[key] = v;
     } else if (key === 'colorRules') out[key] = normalizeColorRules(v);
     else if (key === 'tipPresets') out[key] = normalizeTipPresets(v);
     else if (key === 'mobileTipAmounts') out[key] = normalizeTipAmounts(v);
@@ -362,13 +389,13 @@ export type SettingSource = 'default' | 'business' | 'profile' | 'terminal';
 
 /** Katmanları birleştirir; her anahtarın hangi katmandan geldiği de döner. */
 export function effectiveSettings(layers: { business?: unknown; profile?: unknown; terminal?: unknown }) {
-  const values: PosSettingsValues = { ...DEFAULT_SETTINGS, colorRules: [...DEFAULT_SETTINGS.colorRules], tipPresets: [...DEFAULT_SETTINGS.tipPresets], mobileTipAmounts: [], openingPresets: [] };
+  const values: PosSettingsValues = { ...DEFAULT_SETTINGS, colorRules: [...DEFAULT_SETTINGS.colorRules], tipPresets: [...DEFAULT_SETTINGS.tipPresets], mobileTipAmounts: [], openingPresets: [], areaIds: [] };
   const source = Object.fromEntries(SETTING_KEYS.map((k) => [k, 'default'])) as Record<SettingKey, SettingSource>;
   for (const name of ['business', 'profile', 'terminal'] as const) {
     const layer = readLayer(layers[name]);
     for (const [k, v] of Object.entries(layer)) {
       if (name !== 'terminal' && k === 'marketplaceWatch') continue;
-      if (name !== 'business' && (isBusinessOnly(k) || k === 'averageExcludesAccountAndTreat')) continue;
+      if (name !== 'business' && (isBusinessOnly(k) || isNumbering(k) || k === 'averageExcludesAccountAndTreat')) continue;
       (values as unknown as Record<string, unknown>)[k] = v;
       source[k as SettingKey] = name;
     }

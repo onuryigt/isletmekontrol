@@ -7962,6 +7962,8 @@ model PosTerminal {
   profileId        String?   @map("profile_id") @db.Uuid
   /// Yalnız bu terminalde değiştirilen ayar anahtarları (profilin üstüne).
   settings         Json?
+  /// Menüde olmayan ürün satışının bu terminalde son kapandığı an; kesintide daha önce satılan işlenir.
+  customItemsOffAt DateTime? @map("custom_items_off_at")
   /// Yazıcı/ÖKC köprüsü olarak kullanılan terminal (aynı şubede).
   bridgeTerminalId String?   @map("bridge_terminal_id") @db.Uuid
   // ---- POS-10a ----
@@ -8619,6 +8621,8 @@ model PosTicket {
   tableId              String?         @map("table_id") @db.Uuid
   /// Kişi sayısı (kuver).
   guestCount           Int?            @map("guest_count")
+  /// Kadın, erkek ve çocuk sayısı: {women, men, children}; toplamı `guestCount`. Ayrım girilmediyse boş.
+  guestMix             Json?           @map("guest_mix")
   /// Masada müşteri adı (açılışta sorulabilir) ya da çoklu adisyonda ayırt edici ad.
   customerName         String?         @map("customer_name")
   /// Masadan sorumlu personel ("Benim masalarım").
@@ -8896,6 +8900,10 @@ model PosTicketPayment {
   edits               Json?
   /// İade edilen tutar.
   refundedAmount      Int               @default(0) @map("refunded_amount")
+  /// Dövizle alınan nakit: birim, dövizin yüzde biri ve o andaki kur. İşletme birimindeki karşılığı `tendered`.
+  foreignCode         String?           @map("foreign_code")
+  foreignAmount       Int?              @map("foreign_amount")
+  foreignRate         Decimal?          @map("foreign_rate") @db.Decimal(14, 6)
   // ---- POS-10b: çevrimdışı ödeme ----
   /// PAY komutunun clientOpId'si (idempotentlik anahtarı; `GET /pos/ops/:clientOpId` bununla bulur).
   clientOpId          String?           @map("client_op_id") @db.Uuid
@@ -11274,6 +11282,69 @@ model PosCashLimit {
   updatedAt     DateTime @default(now()) @updatedAt @map("updated_at")
 
   @@map("pos_cash_limits")
+}
+
+/// Kasada alınan döviz ve kuru (docs/sozlesme/dovizle-odeme.md). Kapatılan döviz `active: false` kalır.
+model PosCurrencyRate {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  businessId    String   @map("business_id") @db.Uuid
+  code          String
+  rate          Decimal  @db.Decimal(14, 6)
+  active        Boolean  @default(true)
+  updatedByName String   @map("updated_by_name")
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@unique([businessId, code])
+  @@map("pos_currency_rates")
+}
+
+/// Adlı fiyat listesi (docs/sozlesme/fiyat-listeleri.md).
+model PosPriceList {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  businessId    String   @map("business_id") @db.Uuid
+  name          String
+  updatedByName String   @map("updated_by_name")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at")
+
+  prices PosPriceListPrice[]
+  links  PosPriceListLink[]
+
+  @@unique([accountId, id])
+  @@index([businessId])
+  @@map("pos_price_lists")
+}
+
+/// Listede ayrı fiyatı olan ürün ya da seçenek; olmayan bugünkü fiyatıyla satılır.
+model PosPriceListPrice {
+  id        String @id @default(uuid()) @db.Uuid
+  accountId String @map("account_id") @db.Uuid
+  listId    String @map("list_id") @db.Uuid
+  /// `item:<ürün>` ya da `option:<seçenek>`.
+  target    String
+  price     Int
+
+  list PosPriceList @relation(fields: [accountId, listId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([listId, target])
+  @@map("pos_price_list_prices")
+}
+
+/// Listenin geçtiği yer: `areaId` boşsa şubenin tamamı (şube başına bir liste, veritabanında kısmi tekil dizin).
+model PosPriceListLink {
+  id        String  @id @default(uuid()) @db.Uuid
+  accountId String  @map("account_id") @db.Uuid
+  listId    String  @map("list_id") @db.Uuid
+  branchId  String  @map("branch_id") @db.Uuid
+  areaId    String? @unique @map("area_id") @db.Uuid
+
+  list PosPriceList @relation(fields: [accountId, listId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([listId])
+  @@index([branchId])
+  @@map("pos_price_list_links")
 }
 
 /// Nakit sınırını aşarak alınan para (docs/pos-8.md "Nakit sınırı").

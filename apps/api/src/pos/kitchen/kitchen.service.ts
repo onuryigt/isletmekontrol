@@ -568,6 +568,7 @@ export class PosKitchenService implements OnModuleInit {
       }
       case 'CLOSE':
       case 'PAY':
+      case 'PAYMENT_RESTORE':
       case 'PAYMENT_RESULT': {
         // Kart sonucu dışarıdan geldikten sonra tahsilatı geri çeviremeyiz.
         if (a.type !== 'PAYMENT_RESULT') {
@@ -577,6 +578,7 @@ export class PosKitchenService implements OnModuleInit {
           }
         }
         const { paymentMethodId, paymentId } = p;
+        // Geri alınan ödemede (`status` yok) para el değiştirmez: çekmece açılmaz.
         if ('membershipId' in ctx && ctx.terminalId && p.status === 'SUCCESS' && p.amount > 0 && typeof paymentId === 'string' && typeof paymentMethodId === 'string' &&
             await tx.posPaymentMethod.count({ where: { id: paymentMethodId, businessId: ctx.businessId, openDrawer: true } })) {
           // Bekleyen çekimi başka bir kasa veya personel yokladığında oradaki çekmeceyi açma.

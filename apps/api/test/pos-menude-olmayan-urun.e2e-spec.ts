@@ -65,4 +65,74 @@ describe('menüde olmayan ürün', () => {
     t = (await k.kit.cmd(k.M(), t, { type: 'VOID_LINE', lineId, reason: 'Yanlış giriş' })).ticket;
     for (const bad of [{ menuItemId: k.items.cay }, { unitPrice: 5 }, { customItem: { name: '', price: 100, taxRateBp: 0 } }, { customItem: { name: 'X', price: 100 } }, { customItem: { name: 'X', price: 0, taxRateBp: 0 } }]) await k.kit.cmd(k.M(), t, { type: 'ADD_ITEM', customItem, ...bad }, 400);
   });
+
+  it('ad temizlenir; tanımsız KDV oranı ve sığmayan tutar reddedilir', async () => {
+    const t = await k.ticketWith(k.M(), []);
+    const send = (over: object, body: object = {}, status = 400) => k.kit.cmd(k.M(), t, { type: 'ADD_ITEM', customItem: { ...customItem, ...over }, ...body }, status);
+    expect((await send({ taxRateBp: 1234 })).code).toBe('POS_TAX_RATE_INVALID');
+    expect((await send({ name: '\u001b\u202e\n' }))).toBeTruthy();
+    // Satır en çok 1.000.000 ₺; sınırdaki satır eklenir, artırılamaz ve pahalılaştırılamaz.
+    for (const quantity of [100, 1.001]) expect((await send({ price: 100_000_000 }, { quantity })).code).toBe('POS_AMOUNT_TOO_LARGE');
+    const added = await send({ name: ' Özel\u001b\n\u202etabak \u0007', price: 50_000_000 }, { quantity: 2 }, 200);
+    const lineId = added.addedLineIds[0];
+    expect(added.ticket.lines.at(-1)).toMatchObject({ name: 'Özel tabak', total: 100_000_000 });
+    expect((await k.kit.cmd(k.M(), added.ticket, { type: 'SET_QUANTITY', lineId, quantity: 3 }, 400)).code).toBe('POS_AMOUNT_TOO_LARGE');
+    expect((await k.kit.cmd(k.M(), added.ticket, { type: 'PRICE_OVERRIDE', lineId, unitPrice: 60_000_000, reason: 'Fiyat hatalı' }, 400)).code).toBe('POS_AMOUNT_TOO_LARGE');
+  });
+
+  it('birleşik emoji ve Farsça yazımı bozulmaz; yalnız görünmeyen işaretten ad olmaz', async () => {
+    let t = await k.ticketWith(k.M(), []);
+    for (const [name, saved] of [['Aile 👨\u200d👩\u200d👧', 'Aile 👨\u200d👩\u200d👧'], ['می\u200cخواهم', 'می\u200cخواهم'], ['\u200d Çay \u200c', 'Çay']]) {
+      t = (await k.kit.cmd(k.M(), t, { type: 'ADD_ITEM', customItem: { ...customItem, name } })).ticket;
+      expect(t.lines.at(-1).name).toBe(saved);
+    }
+    await k.kit.cmd(k.M(), t, { type: 'ADD_ITEM', customItem: { ...customItem, name: '\u200d\u200c' } }, 400);
+  });
+
+  it('menü ürününde de sığmayan fiyat açık hatayla reddedilir', async () => {
+    const t = await k.ticketWith(k.M(), [[k.items.kebap, 90]]);
+    expect((await k.kit.cmd(k.M(), t, { type: 'PRICE_OVERRIDE', lineId: t.lines[0].id, unitPrice: 50_000_000, reason: 'Fiyat hatalı' }, 400)).code).toBe('POS_AMOUNT_TOO_LARGE');
+  });
+
+  it('kesintide satılan ürün, ayar sonradan kapansa da işlenir', async () => {
+    const api = k.kit.api(k.A);
+    const { businessId } = k.A;
+    const now = () => new Date().toISOString();
+    const queued = (t: any, clientAt?: string, status = 200) => add(t, { offline: true, ...(clientAt ? { clientAt } : {}) }, status);
+    await api.put('/pos/settings').send({ businessId, offline: { enabled: true } }).expect(200);
+    const terminalId = (await k.db.query('SELECT id FROM pos_terminals WHERE branch_id = $1', [k.A.branchId])).rows[0].id;
+    const closers: [string, () => Promise<unknown>, () => Promise<unknown>][] = [
+      ['işletme', () => k.putSettings({ customItems: false }), () => k.putSettings({ customItems: true })],
+      ['terminal', () => api.patch(`/pos/terminals/${terminalId}`).send({ settings: { customItems: false } }).expect(200), () => api.patch(`/pos/terminals/${terminalId}`).send({ settings: {} }).expect(200)],
+    ];
+    await k.putSettings({ customItems: true });
+    for (const [, close, open] of closers) {
+      let t = await k.ticketWith(k.W(), [], false);
+      const soldAt = now();
+      await close();
+      expect((await add(t, {}, 403)).code).toBe('POS_CUSTOM_ITEM_OFF');
+      t = (await queued(t, soldAt)).ticket;
+      expect(t.lines).toHaveLength(1);
+      for (const at of [undefined, now()]) expect((await queued(t, at, 403)).code).toBe('POS_CUSTOM_ITEM_OFF');
+      await open();
+    }
+    // Profilden kapatma ve kapalı profile geçiş de aynıdır.
+    const profile = (await api.post('/pos/terminal-profiles').send({ businessId, name: 'Kapalı', role: 'CASHIER', settings: { customItems: false } }).expect(201)).body;
+    let t = await k.ticketWith(k.W(), [], false);
+    const soldAt = now();
+    await api.patch(`/pos/terminals/${terminalId}`).send({ profileId: profile.id }).expect(200);
+    t = (await queued(t, soldAt)).ticket;
+    expect((await queued(t, now(), 403)).code).toBe('POS_CUSTOM_ITEM_OFF');
+  });
+
+  it('hiç açılmamış kasada kesinti beyanı kabul edilmez', async () => {
+    const fresh = await pos5Setup('Kapalı Serbest Ürün');
+    try {
+      await fresh.kit.api(fresh.A).put('/pos/settings').send({ businessId: fresh.A.businessId, offline: { enabled: true } }).expect(200);
+      const t = await fresh.ticketWith(fresh.W(), [], false);
+      for (const clientAt of [undefined, new Date().toISOString()]) expect((await fresh.kit.cmd(fresh.W(), t, { type: 'ADD_ITEM', customItem, offline: true, ...(clientAt ? { clientAt } : {}) }, 403)).code).toBe('POS_CUSTOM_ITEM_OFF');
+    } finally {
+      await fresh.close();
+    }
+  });
 });

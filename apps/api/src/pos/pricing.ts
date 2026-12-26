@@ -46,6 +46,8 @@ export interface ExtraDiscount {
   discountId: string | null;
   byName: string | null;
 }
+/** Ek indirimler ilk indirime bağlıdır: ilki yoksa (eski sürüm kaldırdıysa) ekler de yoktur. */
+export const ticketExtras = (t: { discountType?: string | null; extraDiscounts?: unknown }): ExtraDiscount[] => (t.discountType ? extraDiscountsOf(t.extraDiscounts) : []);
 /** Veritabanındaki listenin tipli hâli. */
 export const extraDiscountsOf = (v: unknown): ExtraDiscount[] => (Array.isArray(v) ? (v as ExtraDiscount[]) : []);
 
@@ -169,7 +171,7 @@ export function priceTicket(lines: PriceLine[], t: PriceTicket = {}): Pricing {
   const netBefore = goods.reduce((a, p) => a + p.net, 0);
   const ticketDiscounts: number[] = [];
   let tDisc = 0;
-  for (const d of [{ type: t.discountType, value: t.discountValue, maxAmount: t.discountMaxAmount }, ...extraDiscountsOf(t.extraDiscounts)]) {
+  for (const d of [{ type: t.discountType, value: t.discountValue, maxAmount: t.discountMaxAmount }, ...ticketExtras(t)]) {
     const amount = cappedDiscount(netBefore - tDisc, d.type, d.value, d.maxAmount).amount;
     ticketDiscounts.push(amount);
     tDisc += amount;

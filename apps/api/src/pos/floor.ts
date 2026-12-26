@@ -49,3 +49,9 @@ export function minutesOpen(tickets: { openedAt: Date | string }[], now: number)
   const first = Math.min(...tickets.map((t) => new Date(t.openedAt).getTime()));
   return Math.max(0, Math.floor((now - first) / 60_000));
 }
+
+/** Terminalde görünen bölümler. Seçilenlerin hepsi kaldırıldıysa salon boş kalmasın diye tümü görünür. */
+export function visibleAreas<T extends { id: string }>(areas: T[], ids: readonly string[]): T[] {
+  const chosen = ids.length ? areas.filter((a) => ids.includes(a.id)) : areas;
+  return chosen.length ? chosen : areas;
+}

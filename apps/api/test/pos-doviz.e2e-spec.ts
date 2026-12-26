@@ -1,0 +1,64 @@
+/**
+ * Dövizle ödeme: kur sunucudan doğrulanır, para üstü işletme birimindedir, kasada döviz ayrı
+ * sayılır ve gün içinde kur değişse de tam sayım fark vermez.
+ */
+import { randomUUID } from 'node:crypto';
+
+import { pos5Setup, Pos5 } from './pos5-kit';
+
+jest.setTimeout(180_000);
+
+describe('dövizle ödeme', () => {
+  let k: Pos5;
+  const rates = (list: object[], status = 200, who = k.A) => k.kit.api(who).put('/pos-admin/currency-rates').send({ businessId: k.A.businessId, rates: list }).expect(status);
+  const pay = (t: any, body: object, status = 200) => k.kit.cmd(k.M(), t, { type: 'PAY', paymentMethodId: k.methods.cash.id, ...body } as any, status);
+  const kebap = () => k.ticketWith(k.M(), [[k.items.kebap, 1]]);
+  const drawer = async () => (await k.M().get('/pos/day-end').expect(200)).body;
+
+  beforeAll(async () => {
+    k = await pos5Setup('Döviz Kafe');
+  });
+  afterAll(async () => k?.close());
+
+  it('kurlar panelden yazılır, satış ekranına gider; başka hesap ve kendi birimi geri çevrilir', async () => {
+    const t = await kebap();
+    expect((await pay(t, { mode: 'FULL', foreign: { code: 'EUR', amount: 1_000, rate: 44 } }, 409)).code).toBe('POS_CURRENCY_CLOSED');
+    await pay(t, { mode: 'FULL', paymentMethodId: k.methods.unpaid.id, reason: 'İşletme hesabı' });
+    await rates([{ code: 'TRY', rate: 1 }], 400);
+    await rates([{ code: 'EUR', rate: 0 }], 400);
+    await rates([{ code: 'EUR', rate: 40 }], 403, k.manager as never);
+    const saved = (await rates([{ code: 'EUR', rate: 44 }, { code: 'USD', rate: 40.5 }])).body;
+    expect(saved).toMatchObject({ currency: 'TRY', rates: [{ code: 'EUR', rate: 44 }, { code: 'USD', rate: 40.5 }] });
+    expect((await k.M().get('/pos/menu/terminal').expect(200)).body.currencyRates).toEqual([{ code: 'EUR', rate: 44 }, { code: 'USD', rate: 40.5 }]);
+  });
+
+  it('döviz tutarı aşınca para üstü TL, azsa kısmi ödemedir; eski kur ve kart geri çevrilir', async () => {
+    const full = await pay(await kebap(), { mode: 'FULL', foreign: { code: 'EUR', amount: 1_000, rate: 44 } });
+    expect(full.ticket).toMatchObject({ status: 'PAID', payments: [{ amount: 30_000, tendered: 44_000, change: 14_000, foreign: { code: 'EUR', amount: 1_000, rate: 44 } }] });
+    const part = await pay(await kebap(), { mode: 'FULL', foreign: { code: 'EUR', amount: 500, rate: 44 } });
+    expect(part.ticket).toMatchObject({ status: 'OPEN', paidTotal: 22_000, remaining: 8_000 });
+    expect(await pay(part.ticket, { mode: 'FULL', foreign: { code: 'EUR', amount: 500, rate: 43 } }, 409)).toMatchObject({ code: 'POS_CURRENCY_RATE_CHANGED', rate: 44 });
+    expect((await pay(part.ticket, { mode: 'FULL', paymentMethodId: k.methods.card.id, foreign: { code: 'EUR', amount: 500, rate: 44 } }, 400)).code).toBe('POS_FOREIGN_INVALID');
+    // Kur gün içinde değişir; ikinci ödeme yeni kurla alınır.
+    await rates([{ code: 'EUR', rate: 46 }]);
+    expect((await pay(part.ticket, { mode: 'FULL', foreign: { code: 'USD', amount: 500, rate: 40.5 } }, 409)).code).toBe('POS_CURRENCY_CLOSED');
+    expect((await pay(part.ticket, { mode: 'FULL', foreign: { code: 'EUR', amount: 500, rate: 46 } })).ticket).toMatchObject({ status: 'PAID' });
+  });
+
+  it('kasa: döviz ayrı sayılır, tam sayım farksızdır, eksik döviz farka düşer', async () => {
+    const s = await drawer();
+    expect(s.foreignCurrencies).toEqual(['EUR', 'USD']);
+    // 20,00 EUR = 440 + 220 + 230 TL; para üstü 140 ve 150 TL. Nakit 300 TL alınınca kasada 10 TL kalır.
+    await pay(await kebap(), { mode: 'FULL' });
+    const local = 1_000;
+    const spot = (foreign: object[] | undefined, cash = local) => k.M().post(`/pos/drawers/${s.id}/spot-counts`).send({ clientRequestId: randomUUID(), sessionId: s.session.id, cash, foreign });
+    const short = (await spot([{ code: 'EUR', amount: 1_900 }]).expect(200)).body;
+    expect(short.foreign).toEqual([{ code: 'EUR', expected: 2_000, value: 89_000, counted: 1_900, diff: -100 }]);
+    await spot([{ code: 'USD', amount: 100 }]).expect(400);
+    expect((await spot([{ code: 'EUR', amount: 2_000 }]).expect(200)).body.diff).toBe(0);
+    const end = (await k.M().post(`/pos/drawers/${s.id}/close`).send({ sessionId: s.session.id, carryOver: 0, cash: local, foreign: [{ code: 'EUR', amount: 2_000 }], banks: [], mobile: 0 }).expect(200)).body;
+    expect(end).toMatchObject({ diff: { cash: 0 }, foreign: [{ code: 'EUR', counted: 2_000, diff: 0 }] });
+    const closing = (await k.db.query('SELECT counted_cash, denominations FROM cash_closings WHERE branch_id = $1', [k.A.branchId])).rows[0];
+    expect(closing).toMatchObject({ counted_cash: local + 89_000, denominations: [] });
+  });
+});

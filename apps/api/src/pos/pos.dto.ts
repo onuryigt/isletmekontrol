@@ -1,10 +1,19 @@
 import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateBy, ValidateIf, ValidateNested } from 'class-validator';
 
+import { FOREIGN_CODES, type ForeignCode } from './foreign-cash';
 import { GROUP_SELECT_MAX, ITEM_GROUP_MAX, MULTIPLIER_MAX } from './item-groups';
 
 const nullable = (_: unknown, v: unknown) => v !== null;
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+/**
+ * Fişe basılan ad: satır sonu ve denetim karakteri boşluk olur, görünmeyen yön ve biçim işaretleri kalkar.
+ * İki harfin ya da emojinin arasındaki birleştirici (U+200C, U+200D) yazının parçasıdır, kalır.
+ */
+const plainName = ({ value }: { value: unknown }) =>
+  typeof value === 'string'
+    ? value.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').replace(/(?![\u200c\u200d])\p{Cf}/gu, '').replace(/(^|\s)[\u200c\u200d]+|[\u200c\u200d]+(?=\s|$)/g, '$1').replace(/ {2,}/g, ' ').trim()
+    : value;
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 const LOCAL_PRINTED = /^(?:[0-9a-fA-F-]{36}:(?:KITCHEN:\d{1,9}|RECEIPT)|DRAWER)$/;
 const COLOR_MSG = { message: 'Renk #RRGGBB biçiminde olmalı.' };
@@ -582,10 +591,19 @@ export class UpdateNotePresetDto {
 
 // ---- Adisyon ----
 
+/** Kadın, erkek ve çocuk sayısı; toplamı kişi sayısıdır. */
+export class GuestMixDto {
+  @IsInt() @Min(0) @Max(333) women!: number;
+  @IsInt() @Min(0) @Max(333) men!: number;
+  @IsOptional() @IsInt() @Min(0) @Max(333) children?: number;
+}
+
 export class OpenTicketDto {
   // ---- POS-3: masa ----
   @IsOptional() @IsUUID() tableId?: string;
   @IsOptional() @IsInt() @Min(1) @Max(999) guestCount?: number;
+  /** Verilirse kişi sayısı bu toplamdır. */
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => GuestMixDto) guests?: GuestMixDto;
   @IsOptional() @Transform(trim) @IsString() @Length(0, 60) customerName?: string;
   @IsUUID() clientOpId!: string;
   // ---- POS-10a: çevrimdışı açılış (docs/pos-cevrimdisi.md §7) ----
@@ -679,10 +697,18 @@ export type CommandType = (typeof COMMAND_TYPES)[number];
 
 /** ADD_ITEM: menüde olmayan ürün. KDV bilerek zorunludur: yanlış oranla fiş kesilmesin. */
 export class CustomItemDto {
-  @Transform(trim) @IsString() @Length(1, 60) name!: string;
+  @Transform(plainName) @IsString() @Length(1, 60) name!: string;
   /** Kuruş, KDV dahil. */
   @IsInt() @Min(1) @Max(100_000_000) price!: number;
   @IsInt() @Min(0) @Max(10_000) taxRateBp!: number;
+}
+
+export class ForeignCashDto {
+  @IsIn(FOREIGN_CODES) code!: ForeignCode;
+  /** Dövizin yüzde biri (sent). */
+  @IsInt() @Min(1) @Max(1_000_000_000) amount!: number;
+  /** Ekranda görünen kur; bu arada değiştiyse ödeme alınmaz. */
+  @IsNumber({ maxDecimalPlaces: 6 }) @Min(0.0001) @Max(1_000_000) rate!: number;
 }
 
 /** Komut: tür ve türün alanları. Alanların türe göre doğrulaması serviste yapılır. */
@@ -704,6 +730,8 @@ export class TicketCommandDto {
   @IsOptional() @IsInt() @Min(0) amount?: number;
   /** Kuruş: nakitte müşterinin verdiği. */
   @IsOptional() @IsInt() @Min(0) @Max(1_000_000_000) tendered?: number;
+  /** PAY: müşterinin verdiği döviz (`tendered` yerine); karşılığını sunucu hesaplar, para üstü işletme birimindedir. */
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => ForeignCashDto) foreign?: ForeignCashDto;
   // ---- POS-2 ----
   /** ADD_ITEM / UPDATE_LINE: seçenekler. Verilmezse varsayılanlar uygulanır. */
   @IsOptional() @IsArray() @ArrayMaxSize(60) @ValidateNested({ each: true }) @Type(() => OptionPickDto) options?: OptionPickDto[];
@@ -714,6 +742,8 @@ export class TicketCommandDto {
   // ---- POS-3 ----
   /** SET_INFO: kişi sayısı (null: sil). */
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(999) guestCount?: number | null;
+  /** SET_INFO: kadın, erkek ve çocuk ayrımı. Yalnız `guestCount` gelirse eski ayrım silinir. */
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => GuestMixDto) guests?: GuestMixDto;
   /** SET_INFO: müşteri adı (masada, çoklu adisyonda ayırt edici). */
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 60) customerName?: string | null;
   /** SET_WAITER: masanın garsonu. */

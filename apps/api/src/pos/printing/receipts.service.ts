@@ -251,7 +251,7 @@ export class PosReceiptsService {
       treatTotal: pricing.treatTotal,
       total: pricing.total,
       taxes,
-      payments: t.payments.filter(p => p.status === 'SUCCESS' || p.status === 'PENDING_DEVICE_VOID').map((p) => ({ name: p.name, amount: p.amount, tendered: p.tendered, change: p.change })),
+      payments: t.payments.filter(p => p.status === 'SUCCESS' || p.status === 'PENDING_DEVICE_VOID').map((p) => ({ name: p.name, amount: p.amount, tendered: p.tendered, change: p.change, ...(p.foreignCode ? { foreign: { code: p.foreignCode, amount: p.foreignAmount!, rate: Number(p.foreignRate) } } : {}) })),
       paidTotal: t.paidTotal,
       ...(online || t.payments.some((p) => p.status === 'PENDING') ? { paymentStarted: true } : {}),
       wifi: parseWifi(info?.wifi),

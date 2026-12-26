@@ -256,6 +256,8 @@ export class PosCatalogD1bService {
     if (channels.length) {
       await tx.posChannelPrice.createMany({ data: channels.map((c) => ({ ...c, accountId: access.accountId, target: `item:${item.id}` })) });
     }
+    const listed = await tx.posPriceListPrice.findMany({ where: { target: `item:${src.id}`, list: { businessId: src.businessId } }, select: { listId: true, price: true } });
+    if (listed.length) await tx.posPriceListPrice.createMany({ data: listed.map((l) => ({ ...l, accountId: access.accountId, target: `item:${item.id}` })) });
     if (src.prices.length) {
       await tx.posMenuItemPrice.createMany({ data: src.prices.map((p) => ({ accountId: access.accountId, itemId: item.id, branchId: p.branchId, price: p.price, available: p.available, updatedByName: who })) });
     }

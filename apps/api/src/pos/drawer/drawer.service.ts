@@ -32,6 +32,7 @@ import { expenseAction, expenseKey, findRepeat, movementKey, openingKey, refuseR
 import { checks, mismatches, offlineChecks, period, type Period, pulse, report, reportArea, sales } from './report';
 import { reportLists, selectCategories } from './report-lists';
 import { checkEnd, conflict, countedCash, dayClosed, declaration, expected, kindCounts, money, reason, refuse, sameSession, sum, tillRequired } from './rules';
+import { countForeign } from '../foreign-cash';
 import { coverAtClose, dayExpired, tillState } from './session-day';
 import { cashInTill, clearTillCash, onlySession, systemTotals, tillCash, tillCashView } from './till-cash';
 import { MAIN_TILL, openMinutes, overdueTill } from './tills';
@@ -84,12 +85,12 @@ function dayView<T extends SessionCount & { tills: Till[]; system: System; z: { 
   const seen = tills.map(({ cashierId, ...till }) => all || cashierId === ctx.membershipId || till.sessionId === counted ? till
     : { drawerId: till.drawerId, name: till.name, sessionId: till.sessionId, cashier: till.cashier, share: till.share });
   if (seen.every(till => 'cash' in till)) return { ...day, tills: seen };
-  const { cash, banks, card, mobile, denominations, diff, note, totalDiff, system, ...rest } = day;
-  void [cash, banks, card, mobile, denominations, diff, note, totalDiff, system];
+  const { cash, banks, card, mobile, denominations, diff, note, totalDiff, system, foreign, ...rest } = day;
+  void [cash, banks, card, mobile, denominations, diff, note, totalDiff, system, foreign];
   // Z kaydının notu da kasaların fark nedenlerini taşır.
   return { ...rest, z: { ...day.z, note: null }, tills: seen, countHidden: true as const };
 }
-const countView = ({ cash, banks, card, mobile, denominations, diff, note, totalDiff }: SessionCount) => ({ cash, banks, card, mobile, denominations, diff, note, totalDiff });
+const countView = ({ cash, banks, card, mobile, denominations, diff, note, totalDiff, foreign }: SessionCount) => ({ cash, banks, card, mobile, denominations, diff, note, totalDiff, ...(foreign ? { foreign } : {}) });
 
 /** Açık kasayı kim sayabilir: onay yetkisi olan ya da ödeme alabilen kasiyerin kendisi. */
 const canSpotCount = (ctx: StaffCtx, cashierId?: string) =>
@@ -222,7 +223,7 @@ export class DrawerService {
       const late = session ? await tx.posTicketPayment.findMany({ where: { accountId, drawerSessionId: session.id, offline: true, status: 'SUCCESS',
         clientAt: { lt: session.openedAt } }, select: { kind: true, amount: true, tip: true } }) : [];
       return { id: drawer.id, session: session && { ...sessionView(session), overdue: overdueTill(session, today), openedMinutes: openMinutes(session, now), ...await carried(tx, session) },
-        spotCounts: counts.map(c => c.view), spotCountKinds: await countKinds(tx, businessId), spotCountsToDecide: toDecide, currency: currencyCode(ctx.currency), day: p.day, timezone: site.tz, from: p.from, to: p.to, closed, till,
+        spotCounts: counts.map(c => c.view), spotCountKinds: await countKinds(tx, businessId), foreignCurrencies: (await tx.posCurrencyRate.findMany({ where: { businessId }, select: { code: true }, orderBy: { code: 'asc' } })).map(r => r.code).filter(c => c !== currencyCode(ctx.currency)), spotCountsToDecide: toDecide, currency: currencyCode(ctx.currency), day: p.day, timezone: site.tz, from: p.from, to: p.to, closed, till,
         fiscalZ: closed ? days.map(d => snapshotOf(d)?.fiscalZ).find(Boolean) : undefined,
         unmatched: numbers.map(t => ({ ...t, reason: reasons.get(t.id) })), suggested: (counted ?? previous)?.carryOver ?? null,
         canReport, canSpotCount: !!session && canSpotCount(ctx, session.cashierId), acceptsRequestId: true, acceptsSessionId: true, canOpenDrawer: permission(ctx, 'POS_CASH_DRAWER'), canApprove: permission(ctx, 'POS_APPROVE'),
@@ -384,13 +385,15 @@ export class DrawerService {
       }
       if (!session) refuse({ ...tillRequired(), message: tmsg('Önce kasayı başlatın.') });
       if (session.id !== body.sessionId) conflict('SPOT_COUNT_SESSION_CHANGED', tmsg('Kasa bu arada kapanıp yeniden açıldı. Parayı yeniden sayın.'));
-      const { cash, denominations } = countedCash(body);
+      const { cash: local, denominations } = countedCash(body);
       const site = await coveredBranch(tx, ctx.access, branchId, ['POS_TAKE_PAYMENT', 'POS_APPROVE']);
       const p = await period(tx, site, new Date(), dayOf(session.businessDate));
       const { cash: inTill, outside, rows } = await cashInTill(tx, p, session);
+      const foreign = countForeign(rows.payments, body.foreign);
+      const cash = money(local + foreign.value);
       const row = await tx.posCashMovement.create({ data: { ...scope(ctx), id: body.clientRequestId, memberId: membershipId, actor: ctx.staffName, sessionId: session.id,
         kind: 'COUNT', amount: cash, reason: body.note?.trim() || null, reference: body.clientRequestId,
-        detail: json({ expected: inTill, diff: cash - inTill, courierOutside: outside, denominations, cashierId: session.cashierId,
+        detail: json({ expected: inTill, diff: cash - inTill, courierOutside: outside, denominations, cashierId: session.cashierId, ...(foreign.lines.length ? { foreign: foreign.lines } : {}),
           ...(body.counts?.length ? kindCounts({ expected: inTill, counted: cash }, body.counts, rows) : {}) }) } });
       return answer(row);
     }, { timeoutMs: 20000 }));
@@ -664,7 +667,7 @@ export class DrawerService {
     await assignMoney(tx, s, p, false);
     const rows = await sessionMoney(tx, s.branchId, [s.id]);
     const system = await systemTotals(tx, s, rows, 'counted');
-    return { system, count: declaration(input, system), part: share(rows, unit), late, paymentBreakdown: paymentBreakdown(rows.payments, rows.refunds, unit) };
+    return { system, count: declaration(input, system, rows.payments), part: share(rows, unit), late, paymentBreakdown: paymentBreakdown(rows.payments, rows.refunds, unit) };
   }
 
   /** Yalnız kasayı kapatır; açık adisyon ve onay beklemesi gün sonuna kalır, gün sürer. */
@@ -700,7 +703,7 @@ export class DrawerService {
     const rows = await dayMoney(tx, p);
     rows.refunds.push(...late);
     const system = await systemTotals(tx, s, rows, 'day');
-    const count = declaration(input, system);
+    const count = declaration(input, system, rows.payments);
     await assignMoney(tx, s, p, true);
     const part = share(rows, stats.openCurrency);
     const result = await this.writeDay(tx, ctx, p, { summary, offline, print: input.print }, now, {

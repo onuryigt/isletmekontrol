@@ -24,6 +24,7 @@ export async function readKiosk(tx: Tx, s: BranchScope) {
   return {
     outOfService: kiosk.outOfService ?? false, idleSeconds: kiosk.idleSeconds ?? null,
     callNumber: kiosk.callNumber ?? 'OFF', callNumberKind: kiosk.callNumberKind ?? 'MARKER',
+    askPlace: kiosk.askPlace ?? false,
     memberLogin: kiosk.memberLogin ?? 'OFF', memberSpend: kiosk.memberSpend ?? true,
     suggestions: kiosk.suggestions ?? true, priceSource: kiosk.priceSource ?? null, theme: kiosk.theme ?? null, color: kiosk.color ?? null,
     categoryIds: (kiosk.categoryIds ?? []).filter((id) => categories.has(id)),
@@ -89,6 +90,13 @@ export async function kioskCallNumber(tx: Tx, branchId: string, kiosk: KioskSett
   return value;
 }
 
+/** Kiosk siparişinin türü. Fiyat önizlemesinde seçim henüz yapılmamış olabilir; o zaman paket sayılır. */
+export function kioskOrderType(kiosk: KioskSettings, place: 'HERE' | 'TAKEAWAY' | undefined, preview: boolean): 'DINE_IN' | 'TAKEAWAY' {
+  if (place && !kiosk.askPlace) throw bad('POS_KIOSK_PLACE_OFF', 'Bu kioskta yer seçimi kapalı. Menüyü yenileyin.');
+  if (!place && kiosk.askPlace && !preview) throw bad('POS_KIOSK_PLACE_REQUIRED', 'Burada mı yiyeceğinizi, paket mi alacağınızı seçin.');
+  return place === 'HERE' ? 'DINE_IN' : 'TAKEAWAY';
+}
+
 type HomeEntry = { kind: 'ITEM'; id: string } | { kind: 'CATEGORY'; id: string; name: string; names?: Record<string, string>; path: string[]; imageUrl: string | null };
 type MenuItem = { id: string; soldOut: boolean; availableAt?: string };
 
@@ -129,6 +137,7 @@ export function kioskView(kiosk: KioskSettings, cats: readonly VisibilityCategor
     ...(kiosk.outOfService ? { outOfService: true } : {}),
     ...(kiosk.idleSeconds ? { idleSeconds: kiosk.idleSeconds } : {}),
     ...(kiosk.callNumber && kiosk.callNumber !== 'OFF' ? { callNumber: { required: kiosk.callNumber === 'REQUIRED', kind: kiosk.callNumberKind ?? 'MARKER', maxLength: CALL_NUMBER_MAX } } : {}),
+    ...(kiosk.askPlace ? { askPlace: true } : {}),
     ...(home.length ? { home } : {}),
     ...(memberLogin ? { memberLogin } : {}),
   };

@@ -16,6 +16,7 @@ import { attention, mean, money, sum, treatWarning } from './rules';
 import { tillCash } from './till-cash';
 import { branchTills } from './tills';
 import type { ReportFilter } from './drawer.dto';
+import { undoneEvents } from '../undone-events';
 import { soldOptions } from './option-items';
 import { dayWindow } from './session-day';
 import { paymentBreakdown } from './breakdown';
@@ -176,6 +177,8 @@ export async function mismatches(tx: Tx, branchId: string, rows: Sale[]) {
 interface TicketPayment {
   kind: string; name: string; amount: number; tip: number; bankName: string | null; tendered: number | null; change: number; source: string;
   takenByName: string; takenByMembershipId: string | null; createdAt: Date; number: number; courierShift: boolean; currency: string | null;
+  /** Yalnız dövizle alınan nakitte bulunur. */
+  foreignCode?: string | null; foreignAmount?: number | null;
 }
 
 // Kimliği bulunmayan eski kayıtları aynı isimli üyelerle birleştirme.
@@ -220,6 +223,7 @@ interface RefundRow { paymentId?: string; kind: string; name?: string; amount: n
 export async function tenderRows(tx: Tx, branchId: string, where: TenderWhere) {
   const payments = await tx.$queryRaw<(TicketPayment & { noTill: boolean })[]>(Prisma.sql`
     SELECT y.kind::text AS kind, y.name, y.amount, y.tip, y.bank_name AS "bankName", y.tendered, y.change, y.source,
+      y.foreign_code AS "foreignCode", y.foreign_amount AS "foreignAmount",
       y.taken_by_name AS "takenByName", y.taken_by_membership_id AS "takenByMembershipId", y.created_at AS "createdAt",
       t.number, d.shift_id IS NOT NULL AS "courierShift", x.currency, pos_payment_no_till(y.kind::text, y.source, y.terminal_id) AS "noTill"
     FROM pos_tickets t
@@ -242,7 +246,8 @@ export async function tenderRows(tx: Tx, branchId: string, where: TenderWhere) {
   `);
   const collections = await tx.posAccountEntry.findMany({ where: { branchId, kind: 'COLLECTION', reversedAt: null, ...where.collections }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     select: { amount: true, method: true, terminalId: true } });
-  return { payments, collections, refunds: refunds.map(({ payments: parts, outside, ...r }) => ({ ...r,
+  const own = payments.map(({ foreignCode, foreignAmount, ...p }): typeof payments[number] => (foreignCode ? { ...p, foreignCode, foreignAmount } : p));
+  return { payments: own, collections, refunds: refunds.map(({ payments: parts, outside, ...r }) => ({ ...r,
     parts: (parts as unknown as RefundRow[]).map((part, i) => ({ ...part, noTill: Boolean(outside?.[i]) })) })) };
 }
 
@@ -331,19 +336,19 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportScope =
   });
   const completed = rows.filter(s => s.type === 'SALE');
   const { payments, refunds, collections } = await tenders(tx, p, filter);
-  const events = await tx.posTicketEvent.findMany({ where: { ticket: { branchId, ...(tables && { tableId: { in: tables } }) }, createdAt: range, terminalId, membershipId: memberId,
+  const logged = await tx.posTicketEvent.findMany({ where: { ticket: { branchId, ...(tables && { tableId: { in: tables } }) }, createdAt: range, terminalId, membershipId: memberId,
     type: { in: ['TREAT','VOID_LINE','CANCEL_TICKET','PRICE_OVERRIDE','DISCOUNT','WASTE_LINE' ] } },
-    select: { type: true, payload: true, actorName: true, membershipId: true, createdAt: true, amount: true } });
+    select: { id: true, type: true, payload: true, actorName: true, membershipId: true, createdAt: true, amount: true } });
+  const undone = logged.some(e => VOIDS.includes(e.type) || e.type === 'WASTE_LINE') ? await undoneEvents(tx, { ticket: { branchId } }, from, to) : new Set<string>();
+  const events = logged.filter(e => !undone.has(e.id));
   // İptal edilen satırın adisyonu bu aralıkta satışa dönüşmemiş olabilir; birimi kendi satışından okunur.
-  const voidUnits = events.some(e => VOIDS.includes(e.type) && e.amount) ? await tx.$queryRaw<{ currency: string | null }[]>(Prisma.sql`
+  const voidIds = events.filter(e => VOIDS.includes(e.type) && e.amount).map(e => e.id);
+  const voidUnits = voidIds.length ? await tx.$queryRaw<{ currency: string | null }[]>(Prisma.sql`
     SELECT DISTINCT x.currency
     FROM pos_ticket_events e
     JOIN pos_tickets t ON t.id = e.ticket_id AND t.account_id = e.account_id
     LEFT JOIN sales x ON x.id = t.sale_id AND x.account_id = t.account_id
-    WHERE t.branch_id = ${branchId}::uuid AND e.type IN (${Prisma.join(VOIDS)}) AND e.amount <> 0 AND e.created_at >= ${from} AND e.created_at < ${to}
-      ${terminalId ? Prisma.sql`AND e.terminal_id = ${terminalId}::uuid` : Prisma.empty}
-      ${memberId ? Prisma.sql`AND e.membership_id = ${memberId}::uuid` : Prisma.empty}
-      ${inTables(Prisma.sql`t.table_id`, tables)}
+    WHERE t.branch_id = ${branchId}::uuid AND e.id = ANY(${voidIds}::uuid[])
   `) : [];
   const seller = (s: Sale) => ({ id: s.staffMembershipId ?? byId.get(s.externalId)?.openedByMembershipId, name: s.staffName, at: s.soldAt });
   const actor = (e: typeof events[number]) => ({ id: e.membershipId, name: e.actorName, at: e.createdAt });

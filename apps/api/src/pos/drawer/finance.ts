@@ -5,6 +5,7 @@ import type { CarriedCollections } from '../../finance/carried-collections';
 import { paymentLines } from '../../finance/finance-common';
 import type { StaffCtx } from '../pos-auth.service';
 import { ensurePosSource } from '../sales-bridge';
+import { sumForeign } from '../foreign-cash';
 import { conflict, declaration, expected, money, sum } from './rules';
 import { FiscalZ, zNumber } from './fiscal';
 import { freeLines } from './closing-lines';
@@ -50,10 +51,11 @@ export function dayTotals(sessions: { opening: number; carryOver: number; system
   }
   const cash = money(total(s => s.count.cash) - inner), card = money(total(s => s.count.card) + outside.card), mobile = money(total(s => s.count.mobile) + outside.mobile);
   const diff = { cash: money(cash - system.cash), card: money(card - system.card), mobile: money(mobile - system.mobile) };
+  const foreign = sumForeign(sessions.map(s => s.count.foreign));
   const notes = [...new Set(sessions.flatMap(s => s.count.note ? [s.count.note] : []))];
   return { opening: money(openings - inner), carryOver: last.carryOver, system, noTillMobile: outside.mobile,
     count: { cash, banks: [...banks.values()], card, mobile, denominations: sessions.length > 1 ? [] : last.count.denominations, diff,
-      note: notes.join(' · ') || undefined, totalDiff: money(diff.cash + diff.card + diff.mobile) } };
+      note: notes.join(' · ') || undefined, totalDiff: money(diff.cash + diff.card + diff.mobile), ...(foreign.length ? { foreign } : {}) } };
 }
 
 interface Saving {
@@ -142,7 +144,8 @@ export async function saveClosing(tx: Tx, ctx: StaffCtx, { businessDate, session
     cashAdjustment, dayCloseId: z.id, zNo, fiscalZ, system, ...count,
     ...(carried ? { carriedCollections: carried } : {}) };
   const closing = await tx.cashClosing.create({ data: { ...scope, status: 'SUBMITTED', openingFloat: totals.opening,
-    countedCash: count.cash, denominations: json(count.denominations), carryOver: totals.carryOver, cashExpenses: system.expenses,
+    countedCash: count.cash, // Küpür toplamı dövizi içermez; finans formu toplamı küpürden yeniden kurmasın.
+    denominations: json(count.foreign?.some(f => f.counted) ? [] : count.denominations), carryOver: totals.carryOver, cashExpenses: system.expenses,
     note: count.note, createdById: membershipId, createdByName: staffName, submittedAt: now, submittedById: membershipId,
     submittedByName: staffName, systemSnapshot: json(closes ? snapshot : { ...snapshot, ...detail }) } });
   await tx.cashClosingLine.createMany({ data: lines.map(l => ({ accountId, closingId: closing.id, lineId: l.id, kind: l.kind,

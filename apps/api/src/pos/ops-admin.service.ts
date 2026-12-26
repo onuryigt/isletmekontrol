@@ -570,7 +570,7 @@ export class PosOpsService {
       const dayFmt = new Intl.DateTimeFormat('en-CA', { timeZone: biz?.timezone ?? 'Europe/Istanbul', year: 'numeric', month: '2-digit', day: '2-digit' });
       const dayKey = (e: { membershipId: string | null; createdAt: Date }) => `${e.membershipId}|${dayFmt.format(e.createdAt)}`;
       const voidsPerDay = new Map<string, number>();
-      for (const e of events) if ((e.type === 'VOID_LINE' || e.type === 'WASTE_LINE') && e.amount) voidsPerDay.set(dayKey(e), (voidsPerDay.get(dayKey(e)) ?? 0) + 1);
+      for (const e of events) if ((e.type === 'VOID_LINE' || e.type === 'WASTE_LINE') && e.amount && !undoneAt.has(e.id)) voidsPerDay.set(dayKey(e), (voidsPerDay.get(dayKey(e)) ?? 0) + 1);
       const rows = events.map((e) => {
         const showCost = costBranches.has(e.ticket.branchId);
         const p = eventPayloadFor(e.type, (e.payload ?? {}) as Record<string, unknown>, showCost);

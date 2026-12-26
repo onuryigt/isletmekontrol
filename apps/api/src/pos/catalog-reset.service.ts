@@ -300,6 +300,7 @@ export class PosCatalogResetService {
     const branches = (await tx.branch.findMany({ where: { businessId }, select: { id: true } })).map((b) => b.id);
     const targets = [...d.removeItemIds.map((id) => `item:${id}`), ...d.removeOptionIds.map((id) => `option:${id}`)];
     if (targets.length && branches.length) await tx.posChannelPrice.deleteMany({ where: { branchId: { in: branches }, target: { in: targets } } });
+    if (targets.length) await tx.posPriceListPrice.deleteMany({ where: { list: { businessId }, target: { in: targets } } });
     if (branches.length && (d.removeItemIds.length || d.removeOptionIds.length)) {
       await tx.posStockOut.deleteMany({ where: { branchId: { in: branches }, OR: [{ menuItemId: { in: d.removeItemIds } }, { optionId: { in: d.removeOptionIds } }] } });
     }
