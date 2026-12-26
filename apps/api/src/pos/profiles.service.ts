@@ -66,6 +66,32 @@ export async function terminalSettings(tx: Tx, terminalId: string) {
   const version = createHash('sha1').update(JSON.stringify(body)).digest('base64url').slice(0, 16);
   return { ...body, version };
 }
+/**
+ * Bir ayar değişikliği (işletme, profil ya da terminal) menüde olmayan ürün satışını hangi
+ * terminallerde kapattıysa onlara kapanış anını yazar. Değişiklikle aynı işlemde çalışır.
+ */
+export async function trackCustomItemsOff<T>(tx: Tx, where: Prisma.PosTerminalWhereInput, change: () => Promise<T>): Promise<T> {
+  const open = async () => {
+    const terminals = await tx.posTerminal.findMany({ where: { ...where, revokedAt: null }, select: { id: true, settings: true, profile: { select: { settings: true, archivedAt: true } }, branch: { select: { businessId: true } } } });
+    const rows = await tx.posSettings.findMany({ where: { businessId: { in: [...new Set(terminals.map((t) => t.branch.businessId))] } }, select: { businessId: true, settings: true } });
+    const business = new Map(rows.map((r) => [r.businessId, r.settings]));
+    return new Set(terminals.filter((t) => effectiveSettings({ business: business.get(t.branch.businessId), profile: t.profile && !t.profile.archivedAt ? t.profile.settings : null, terminal: t.settings }).values.customItems).map((t) => t.id));
+  };
+  const before = await open();
+  const result = await change();
+  if (!before.size) return result;
+  const after = await open();
+  const closed = [...before].filter((id) => !after.has(id));
+  if (closed.length) await tx.posTerminal.updateMany({ where: { id: { in: closed } }, data: { customItemsOffAt: new Date() } });
+  return result;
+}
+
+/** Terminalde menüde olmayan ürün satışı şimdi kapalı; `at` anında açık mıydı? Kapanış anı ya da `at` bilinmiyorsa hayır. */
+export async function customItemsWereOn(tx: Tx, terminalId: string | null | undefined, at: Date | null) {
+  if (!terminalId || !at) return false;
+  const t = await tx.posTerminal.findUnique({ where: { id: terminalId }, select: { customItemsOffAt: true } });
+  return !!t?.customItemsOffAt && at < t.customItemsOffAt;
+}
 export type TerminalSettings = Awaited<ReturnType<typeof terminalSettings>>;
 
 @Injectable()
@@ -163,11 +189,11 @@ export class PosProfilesService {
         ...(offline !== undefined ? { offline: offline as unknown as Prisma.InputJsonValue } : {}),
         updatedByName: by,
       };
-      await tx.posSettings.upsert({
+      await trackCustomItemsOff(tx, { branch: { businessId: dto.businessId } }, () => tx.posSettings.upsert({
         where: { businessId: dto.businessId },
         create: { accountId: access.accountId, businessId: dto.businessId, settings: (settings ?? {}) as Prisma.InputJsonValue, ...(offline !== undefined ? { offline: offline as unknown as Prisma.InputJsonValue } : {}), updatedByName: by },
         update: data,
-      });
+      }));
       await audit(tx, access, {
         action: 'pos.settings_updated',
         entityType: 'Business',
@@ -225,7 +251,7 @@ export class PosProfilesService {
           data.archivedAt = null;
         }
       }
-      await tx.posTerminalProfile.update({ where: { id }, data });
+      await trackCustomItemsOff(tx, { profileId: id }, () => tx.posTerminalProfile.update({ where: { id }, data }));
       await audit(tx, access, { action: 'pos.profile_updated', entityType: 'PosTerminalProfile', entityId: id, meta: { changes: Object.keys(dto), before: { role: p.role, settings: (p.settings ?? {}) as Prisma.InputJsonValue } } });
       return { businessId: p.businessId, ids: await this.branchIds(tx, p.businessId) };
     });

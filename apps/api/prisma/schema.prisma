@@ -7962,6 +7962,8 @@ model PosTerminal {
   profileId        String?   @map("profile_id") @db.Uuid
   /// Yalnız bu terminalde değiştirilen ayar anahtarları (profilin üstüne).
   settings         Json?
+  /// Menüde olmayan ürün satışının bu terminalde son kapandığı an; kesintide daha önce satılan işlenir.
+  customItemsOffAt DateTime? @map("custom_items_off_at")
   /// Yazıcı/ÖKC köprüsü olarak kullanılan terminal (aynı şubede).
   bridgeTerminalId String?   @map("bridge_terminal_id") @db.Uuid
   // ---- POS-10a ----

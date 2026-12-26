@@ -23,3 +23,5 @@
 20270301278100_kisi_dagilimi 980fa7deacf9b3f499f0a4b48407a515d74a8317310775b4e5e1f25ffb1a792a
 # Yeni fiyat listesi tabloları; eski sürüm bilmez ve bugünkü fiyatı kullanır.
 20270301278300_fiyat_listeleri 7ccf72486004984d550f0d03e8e126dc172eb3f46a88c0949318ad2bdf07865d
+# Terminale boş geçilebilen bir tarih sütunu; eski sürüm okumaz ve yazmaz.
+20270301278400_menu_disi_urun_kapanisi 2f352c26dea4271b968605241b995e5c8e60474d87d795bcb82bed1d7f11b533

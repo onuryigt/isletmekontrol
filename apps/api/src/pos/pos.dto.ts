@@ -6,8 +6,14 @@ import { GROUP_SELECT_MAX, ITEM_GROUP_MAX, MULTIPLIER_MAX } from './item-groups'
 
 const nullable = (_: unknown, v: unknown) => v !== null;
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
-/** Fişe basılan ad: satır sonu ve denetim karakteri boşluk olur, görünmeyen yön ve biçim işaretleri kalkar. */
-const plainName = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').replace(/\p{Cf}/gu, '').replace(/ {2,}/g, ' ').trim() : value);
+/**
+ * Fişe basılan ad: satır sonu ve denetim karakteri boşluk olur, görünmeyen yön ve biçim işaretleri kalkar.
+ * İki harfin ya da emojinin arasındaki birleştirici (U+200C, U+200D) yazının parçasıdır, kalır.
+ */
+const plainName = ({ value }: { value: unknown }) =>
+  typeof value === 'string'
+    ? value.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').replace(/(?![\u200c\u200d])\p{Cf}/gu, '').replace(/(^|\s)[\u200c\u200d]+|[\u200c\u200d]+(?=\s|$)/g, '$1').replace(/ {2,}/g, ' ').trim()
+    : value;
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 const LOCAL_PRINTED = /^(?:[0-9a-fA-F-]{36}:(?:KITCHEN:\d{1,9}|RECEIPT)|DRAWER)$/;
 const COLOR_MSG = { message: 'Renk #RRGGBB biçiminde olmalı.' };
