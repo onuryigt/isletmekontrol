@@ -320,7 +320,7 @@ export function payStale(cmd: Record<string, unknown>, view: HubTicketView | nul
 // ------------------------------------------------------------ çekirdek
 
 export interface HubServerDeps {
-  cloudPayment?: (entry: HubEntry, phase: 'hold' | 'check') => Promise<boolean>;
+  cloudPayment?: (entry: HubEntry, phase: 'hold' | 'check' | 'result') => Promise<boolean>;
   pendingAmount?: (terminalId: string, ticketId: string) => Promise<number | undefined>;
   /** Ana kasanın terminal kimliği ve görünen adı. */
   terminalId: string;
@@ -750,6 +750,10 @@ export class HubServer {
     const who = e.origin.terminalId;
     const max = HUB_LIMITS.payReserveMaxMs;
     for (const [id, r] of this.payReservations) if (!r.localOp && r.until <= now && now >= r.since + 2 * max) this.payReservations.delete(id);
+    if (cmd.cloudPhase === 'result') {
+      if (await this.d.cloudPayment?.(e, 'result').catch(() => false)) return this.reply(e, 'accepted', { cloudHeld: true });
+      return this.reject(e, 'PAY_STALE', 'Ödeme sonucu ayırmayla eşleşmedi.');
+    }
     const known = this.d.ticket(e.ticketId);
     if (!known && this.d.otherPriceChanges?.(e.ticketId, who)) {
       return this.reject(e, 'PAY_STALE', 'Başka kasada adisyon değişti. Tutar doğrulanmadan para almayın.');

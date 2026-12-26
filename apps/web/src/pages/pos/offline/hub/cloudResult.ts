@@ -1,0 +1,56 @@
+import type { SalePaymentMethod, Ticket, TicketCommand } from '../../../../lib/pos';
+import type { NewOutboxEntry } from '../outbox';
+import type { CloudResult, HubEntry } from './protocol';
+import type { PosDb } from '../idb';
+import type { HubLink } from './link';
+
+type Message = { hold: NewOutboxEntry; result: CloudResult };
+const key = (terminal: string) => 'hubCloudResult:' + terminal;
+
+export class ResultQueue {
+  private sending = new Set<string>();
+  constructor(private db: PosDb, private hub: HubLink, private current: () => string) {}
+
+  async save(hold: NewOutboxEntry, result: CloudResult) {
+    await this.db.updateMeta<Message[]>(key(hold.terminalId), (rows = []) =>
+      rows.some(r => r.hold.opId === hold.opId) ? rows : [...rows, { hold, result }]);
+    void this.flush().catch(() => {});
+  }
+
+  async flush() {
+    const terminal = this.current();
+    if (!terminal || this.hub.route !== 'hub') return;
+    const rows = await this.db.get<Message[]>('meta', key(terminal));
+    for (const { hold, result } of rows ?? []) {
+      if (terminal !== this.current() || this.hub.route !== 'hub') return;
+      if (this.sending.has(hold.opId)) continue;
+      this.sending.add(hold.opId);
+      try {
+        const cmd = { ...hold.cmd, cloudResult: result } as unknown as TicketCommand;
+        const ack = await this.hub.payCheck({ ...hold, cmd }, undefined, 'result');
+        if (ack.kind === 'accepted' && ack.response.opId === hold.opId && ack.response.cloudHeld === true) {
+          await this.db.updateMeta<Message[]>(key(terminal), (pending = []) => pending.filter(m => m.hold.opId !== hold.opId));
+        }
+      } finally { this.sending.delete(hold.opId); }
+    }
+  }
+}
+
+export function partialSettlement(base: Ticket, entry: HubEntry, result: CloudResult, method?: SalePaymentMethod): Ticket | null {
+  const cmd = entry.cmd;
+  if (result.status !== 'SUCCESS' || cmd?.type !== 'PAY' || !cmd.amount || base.id !== entry.ticketId) return null;
+  const prior = base.payments.find(p => p.id === result.paymentId);
+  if (prior) return prior.amount === cmd.amount && (prior.status ?? 'SUCCESS') === 'SUCCESS' ? base : null;
+  const left = base.remaining ?? base.total - base.paidTotal;
+  if (base.status !== 'OPEN' || base.pendingTotal || result.version !== base.version + 1 ||
+      cmd.expectedRemaining !== left || result.remaining <= 0 || left - cmd.amount !== result.remaining ||
+      base.appliedOps?.includes(entry.opId)) return null;
+  return {
+    ...base, version: result.version, paidTotal: base.paidTotal + cmd.amount, remaining: result.remaining,
+    appliedOps: [...(base.appliedOps ?? []), entry.opId],
+    payments: [...base.payments, {
+      id: result.paymentId, paymentMethodId: cmd.paymentMethodId, name: method?.name ?? 'Diğer kasada ödeme', kind: method?.kind ?? 'OTHER',
+      amount: cmd.amount, tendered: null, change: 0, takenByName: entry.staffName, createdAt: entry.createdAt, status: 'SUCCESS',
+    }],
+  };
+}

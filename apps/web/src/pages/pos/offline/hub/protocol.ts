@@ -104,6 +104,10 @@ export function relayablePay(cmd: Partial<Record<string, unknown>> | null | unde
 
 // ---------------------------------------------------------------- tipler
 
+export type CloudResult =
+  | { status: 'REJECTED' }
+  | { status: 'SUCCESS' | 'FAILED' | 'VOIDED'; paymentId: string; version: number; remaining: number };
+
 export interface HubOrigin {
   /** Komutu yapan cihaz (terminal kimliği). */
   terminalId: string;
@@ -308,6 +312,7 @@ export interface LockResponse extends HubEnvelope {
 }
 
 export interface HubStatus {
+  cloudReservations?: true;
   terminalId: string;
   cloud: 'online' | 'offline';
   pending: number;
@@ -396,7 +401,7 @@ const CMD_FIELDS: Partial<Record<TicketCommand['type'], readonly string[]>> = {
   SET_STAGE: ['stage'],
   DISCARD: [],
   SEND: ['lineIds', 'holdCourses', 'localPrinted'],
-  PAY: ['paymentMethodId', 'amount', 'mode', 'tendered', 'tip', 'expectedRemaining', 'localPrinted', 'reserve', 'cloudPhase'],
+  PAY: ['paymentMethodId', 'amount', 'mode', 'tendered', 'tip', 'expectedRemaining', 'localPrinted', 'reserve', 'cloudPhase', 'cloudResult'],
 };
 
 /** Mutfak işareti (sunucudaki `LOCAL_PRINTED` biçiminin SEND'de anlamlı olan kısmı). */
@@ -417,10 +422,21 @@ function command(v: unknown, where: string): TicketCommand {
     for (const k of ['amount', 'tendered', 'tip', 'expectedRemaining']) optType(o, k, where, ['number']);
     optType(o, 'mode', where, ['string']);
     optType(o, 'reserve', where, ['boolean']);
-    if (o.cloudPhase !== undefined && (o.reserve !== true || !['hold', 'check'].includes(String(o.cloudPhase)) ||
+    if (o.cloudPhase !== undefined && (o.reserve !== true || !['hold', 'check', 'result'].includes(String(o.cloudPhase)) ||
         typeof o.cloudPhase !== 'string' || !Number.isSafeInteger(o.amount) || !Number.isSafeInteger(o.expectedRemaining) ||
         Number(o.expectedRemaining) < Number(o.amount) || o.localPrinted !== undefined)) {
       throw new Bad('HUB_BAD_REQUEST', 'Kart ayırması geçersiz.');
+    }
+    if (o.cloudPhase === 'result' || o.cloudResult !== undefined) {
+      if (o.cloudPhase !== 'result') throw new Bad('HUB_BAD_REQUEST', 'Sonuç yalnız ayırma kaydıyla gönderilir.');
+      const result = obj(o.cloudResult, where, ['status', 'paymentId', 'version', 'remaining']);
+      if (result.status === 'REJECTED') {
+        if (Object.keys(result).length !== 1) throw new Bad('HUB_BAD_REQUEST', 'Ret bilgisi geçersiz.');
+      } else if (!['SUCCESS', 'FAILED', 'VOIDED'].includes(str(result, 'status', where)!) ||
+          !str(result, 'paymentId', where)?.trim() || !Number.isSafeInteger(result.version) || Number(result.version) <= 0 ||
+          !Number.isSafeInteger(result.remaining) || Number(result.remaining) < 0) {
+        throw new Bad('HUB_BAD_REQUEST', 'Ödeme sonucu geçersiz.');
+      }
     }
     if (typeof o.amount !== 'number' || !(o.amount > 0) || !relayablePay(o)) throw new Bad('HUB_BAD_REQUEST', `${where}: yalnız tutarla nakit ödeme`);
     // Mutfağa henüz gönderilmemiş ürünleri kasa, kapanış sırasında

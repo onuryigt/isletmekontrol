@@ -29,6 +29,7 @@ type Method = SalePackage['paymentMethods'][number];
 
 /** Onaylanacak ödeme. */
 export interface PayStep {
+  reserved?: boolean;
   splitLabel?: string;
   method: Method;
   /** Bu ödemenin adisyona sayılacak tutarı. */
@@ -62,6 +63,7 @@ export function PaymentDialog({
   step,
   warning,
   checking = false,
+  attempted = false,
   onRestart,
   restartLabel = 'Güncel tutarla devam et',
   onClose,
@@ -74,6 +76,7 @@ export function PaymentDialog({
   warning?: string;
   /** Hesap eşitleniyor: yazılan tutar ve odak korunur, onay kısa süre bekler. */
   checking?: boolean;
+  attempted?: boolean;
   onRestart?(): void;
   restartLabel?: string;
   method?: Method | null;
@@ -136,14 +139,15 @@ export function PaymentDialog({
     }
   }
 
+  const reservedLabel = attempted ? t('Kapat, ödemeyi kontrol et', 'Close and check payment') : t('Çekim yapılmadı', 'Card not charged');
   if (warning && method) {
     return (
-      <Dialog open onClose={onClose} fullWidth maxWidth="xs" aria-labelledby="pos-pay-changed">
+      <Dialog open onClose={s?.reserved ? undefined : onClose} fullWidth maxWidth="xs" aria-labelledby="pos-pay-changed">
         <DialogTitle id="pos-pay-changed">{method.name} ile ödeme</DialogTitle>
         <DialogContent>
           <Alert severity="warning">{warning}</Alert>
           {onRestart && <Button onClick={onRestart} fullWidth sx={{ mt: 2, minHeight: 52 }} variant="outlined">{restartLabel}</Button>}
-          <Button onClick={onClose} fullWidth sx={{ mt: 2, minHeight: 52 }} variant="contained">Vazgeç</Button>
+          <Button onClick={onClose} fullWidth sx={{ mt: 2, minHeight: 52 }} variant="contained">{s?.reserved ? reservedLabel : 'Vazgeç'}</Button>
         </DialogContent>
       </Dialog>
     );
@@ -153,7 +157,7 @@ export function PaymentDialog({
   return (
     <Dialog
       open={!!s}
-      onClose={submitting ? undefined : onClose}
+      onClose={submitting || s?.reserved ? undefined : onClose}
       fullWidth
       maxWidth={cash ? 'sm' : 'xs'}
       aria-labelledby="pos-pay-title"
@@ -306,7 +310,7 @@ export function PaymentDialog({
           </DialogContent>
           <Stack direction="row" spacing={1} sx={{ flexShrink: 0, p: 1.5, borderTop: `1px solid ${ds.line}` }}>
               <Button onClick={onClose} disabled={submitting} sx={{ flex: 1, minHeight: 52 }} aria-keyshortcuts="Escape">
-                Vazgeç <Kbd sx={{ ml: 1 }}>Esc</Kbd>
+                {s?.reserved ? reservedLabel : <>Vazgeç <Kbd sx={{ ml: 1 }}>Esc</Kbd></>}
               </Button>
               <Button
                 ref={confirmRef}

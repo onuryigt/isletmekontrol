@@ -4,6 +4,8 @@ import type { PosDb } from './idb';
 // Gerçek ödeme kuyruğundan ayrı tutulur. Bu kayıt hiçbir zaman PAY'e dönüşmez.
 export interface PrintReview {
   originTerminalId?: string;
+  methodId?: string;
+  expectedRemaining?: number;
   confirmation?: true;
   abandonBy?: string;
   opId: string;

@@ -188,16 +188,20 @@ describe('iki ekran, aynı adisyon', () => {
 });
 
 describe('ikinci kasanın ekranı: yanıt yolda kaybolursa', () => {
-  it('ayırma yanıtı kaybolur: kasiyer bilgi alır, ödeme ana kasaya ve buluta bir kez yazılır', async () => {
+  it('ayırma yanıtı kaybolur: para alınmaz, bağlantı dönünce kasiyer bir kez tahsil eder', async () => {
     s = await sahne({ ikinci: true });
     await kes(s);
     const ikinci = s.ikinci!;
     const id = await adisyon(ikinci, ['Çay', 'Tost'], '₺75,00');
     s.kabuk.yanitKayip = (cmd) => cmd.reserve === true;
     await nakitAl(ikinci);
-    await waitFor(() => expect(uyarilar(ikinci).join(' ')).toMatch(/Ana kasaya ulaşılamadı: ödeme bu cihazda bekliyor/), UZUN);
+    await waitFor(() => expect(uyarilar(ikinci).join(' ')).toContain('kalan tutarı doğrulamadan para almayın'), UZUN);
+    expect(await odemeler(ikinci, id)).toEqual([]);
+    expect(await odemeler(s.ana, id)).toEqual([]);
+    expect(s.srv.paymentsByOp.size).toBe(0);
+    s.kabuk.yanitKayip = () => false;
+    onayla(ikinci.q.getByRole('dialog', { name: 'Nakit ile ödeme' }));
     await waitFor(async () => expect(ozet(await odemeler(ikinci, id))).toEqual([[IKINCI, 7500]]), UZUN);
-    // Kuyruk ödemeyi sonra kendisi iletir.
     await waitFor(async () => expect(ozet(await odemeler(s.ana, id))).toEqual([[IKINCI, 7500]]), { timeout: 40_000 });
     expect((await odemeler(s.ana, id))[0].opId).toBe((await odemeler(ikinci, id))[0].opId);
     s.srv.net.down = false;
