@@ -31,7 +31,7 @@ import { actorName, coveredBranch, coveredWarehouse, dbDay, documentDay, documen
 import { DEFAULT_HISTORY_DAYS } from '../stock/stock-consumption';
 import { StockEntriesService } from '../stock/stock-entries.service';
 import { LedgerActor } from '../stock/stock-ledger';
-import { lockRows } from '../stock/stock-locks';
+import { lockProducts, lockRows } from '../stock/stock-locks';
 import { NotificationsService } from '../notifications/notifications.service';
 import { checkScoreAlert } from './purchasing-score';
 import { CloseOrderDto, CreateOrderDto, CreateRequestDto, DecisionDto, MatchDto, OrderLineDto, OrderQueryDto, ReceiptLineDto, ReceiveDto, RequestQueryDto, RequestsToOrdersDto, ScheduleDto, ScopeQueryDto, SettingsDto, UnmatchQueryDto, UpdateOrderDto } from './purchasing.dto';
@@ -955,6 +955,8 @@ export class PurchasingService {
             lines: toStock.map(({ l, ol, price }) => ({ productId: ol.productId, unitId: ol.unitId, unitPrice: price, storedPrice: (l.unitPrice ?? null) === null })),
             confirmPriceDeviation: dto.confirmPriceDeviation === true,
           }, seesCost(access, [branch]));
+      // Stoğa giren ve geri çevrilen ürünler bir seferde, sırayla kilitlenir: aynı ürünleri tersine alan iki teslim birbirini beklemez.
+      if (rejects.length) await lockProducts(tx, prepared.map(({ ol }) => ol.productId));
       let entryId: string | null = null;
       if (toStock.length) {
         const entry = await this.entries.createIn(tx, actor, {

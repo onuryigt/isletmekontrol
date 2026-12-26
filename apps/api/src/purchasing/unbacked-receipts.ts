@@ -96,7 +96,8 @@ interface Refused {
 async function refusedNow(tx: Tx, lineIds: string[]): Promise<Refused[]> {
   const out = new Map<string, Refused>();
   for (const { id: _, sourceId, quantity, ...m } of await partsOf(tx, { sourceType: REFUSED, sourceId: { in: lineIds } })) {
-    const key = [sourceId, m.originId, m.businessDate.getTime(), m.lotId].join('|');
+    // Girişi yazılmamış eski düşüm: iki deponun ya da iki fiyatın malı tek satırda toplanıp yanlış yere dönmez.
+    const key = [sourceId, m.originId ?? `${m.warehouseId}|${m.unitCost}`, m.businessDate.getTime(), m.lotId].join('|');
     out.set(key, { ...m, lineId: sourceId!, invoiceId: null, quantity: (out.get(key)?.quantity ?? ZERO).sub(quantity) });
   }
   const rows = [...out.values()].filter((g) => g.quantity.gt(0));
