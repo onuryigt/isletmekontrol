@@ -73,7 +73,8 @@ Değiştiren her istek `clientRequestId` (UUID) taşır. Yanıt gelmezse **aynı
 - **Liste:** `day` verilmezse bugünün iş günü. `items` o günün bütün kayıtları, `requests` gününe bakılmadan saati geçmemiş bütün onay bekleyenlerdir. Bekleme listesi, `items` içindeki `WAITING` kayıtlarıdır; sırası `createdAt`.
 - **Açma:** `status` verilmezse `CONFIRMED`; `PENDING` istek, `WAITING` bekleme. `WAITING` için gün ve saat gerekmez (şu an sayılır). `tableIds` boş olabilir, masa sonra verilir. İlk masa adisyonun açılacağı masadır; en çok 10 masa.
 - **Güncelleme:** gönderilmeyen alan değişmez, `note` ve `phone` için `null` boşaltır. Oturan misafirde gün, saat ve masa değişmez (`409 RESERVATION_STATE`); masası adisyonun "Masa taşı" işlemiyle değişir, `durationMinutes` oturduğu andan sayılır.
-- **Onay:** isteği onaylar, bekleyeni rezervasyona çevirir, yanlış kapatılanı (iptal, ret, gelmedi) geri açar. Masa yeniden denetlenir.
+- **Kaldırılmış masa:** istek yoldayken masa kaldırıldıysa gönderilen `tableIds` için `400 POS_TABLE_NOT_FOUND` döner; yeniden masa seçtirin.
+- **Onay:** isteği onaylar, bekleyeni rezervasyona çevirir, yanlış kapatılanı (iptal, ret, gelmedi) geri açar. Masa yeniden denetlenir. `tableIds` verilmezse isteğin kendi masaları kalır; aralarında kaldırılmış olan varsa onay yine geçer ama yanıtta `tableRemoved: true` gelir: kaldırılan masa ayrılmış sayılmaz, personele başka masa seçtirin.
 - **Gelmedi:** yalnız `CONFIRMED` ve saati gelmiş kayıtta.
 - **Öneri:** `tables` her masa için `{ id, name, seats, areaId, areaName, free, occupied }`; `free` aralıkta rezervasyon yok, `occupied` şu an açık adisyon var. `suggested` yeten en küçük masa, yoksa aynı bölümde birlikte yeten masalar; yer yoksa `[]`. `exceptId`: düzenlenen kaydın kendi masaları boş sayılır.
 
@@ -134,13 +135,13 @@ Ayrı defter yoktur: misafir, paket servisteki müşteri kartıdır (`docs/sozle
 - `block` dolu metinse misafir engellenir, `null` engeli kaldırır. İzni olmayanın gönderdiği `block` her zaman `403` alır; ekran alanı göstermemeli ve göndermemelidir.
 - Engelli misafire kayıt açarken izinli kişi `409 RESERVATION_GUEST_BLOCKED` alır. Notu gösterin, onaylarsa isteği `acceptBlocked: true` ile yeniden gönderin.
 - Silme (KVKK): kart, adresler, not ve engel silinir; rezervasyonlar "Silinmiş misafir" adıyla sayı olarak kalır. Engel de silindiği için kişi yeniden gelirse tanınmaz; silmeden önce bunu söyleyin. Açık rezervasyonu, siparişi ya da adisyonu olan misafir silinmez (`409 GUEST_BUSY`).
-- Sadakat üyeliği ayrıdır. Üye silinince aynı kişinin rezervasyon ve adisyondaki adı, misafir notu ve engel notu da silinir. Saati geçmemiş onaylı, bekleyen ve bekleme listesindeki kayıtları "Üyelik silindi" nedeniyle iptal edilir, masaları boşalır; oturan misafirin kaydı ve hesabı sürer. Kasalara ayrıca olay gitmez, plan bir sonraki yenilemede güncellenir.
+- Sadakat üyeliği ayrıdır. Aynı kişi, aynı telefon demektir: üyeye elle bağlanmış başka telefonlu kartın yalnız üyelik bağı kopar, rezervasyonu, adı ve notu kalır. Üye silinince aynı kişinin rezervasyon ve adisyondaki adı, misafir notu ve engel notu da silinir. Saati geçmemiş onaylı, bekleyen ve bekleme listesindeki kayıtları "Üyelik silindi" nedeniyle iptal edilir, masaları boşalır; oturan misafirin kaydı ve hesabı sürer: açık adisyonda ad ve etiket hemen silinir, müşteriye özel kampanya kapanışa kadar geçerli kalır, puan yazılmaz ve kimlik satışa geçmez. Kasalara ayrıca olay gitmez, plan bir sonraki yenilemede güncellenir.
 
 **Silmede ne gider, ne kalır**
 
 | Yer | Sonuç |
 |---|---|
-| Rezervasyonun bugüne dek açtığı ya da bağlandığı bütün adisyonlar (iptal edilip yeniden oturtulan dahil) | Ad ve müşteri etiketi silinir |
+| Rezervasyonun bugüne dek açtığı ya da bağlandığı bütün adisyonlar (iptal edilip yeniden oturtulan dahil) | Misafirin adı ve telefonunu taşıyan etiket silinir. Bağlanılan adisyonda başkasının adı ya da etiketi varsa kalır |
 | Misafirin telefonu ya da aynı telefonlu üyeliğin kartı okutulmuş öteki adisyonlar | Ad ve etiket silinir; tutar ve ürünler kalır |
 | Müşterisi seçilmemiş adisyona elle yazılmış ad | **Kalır.** Serbest metindir, kime ait olduğu bilinemez. Silinmesi istenirse adisyonda elle boşaltılır |
 | Adisyon olay kaydı: açılışta ya da sonradan elle yazılan ad, müşteri seçerken yazılan kısa ad ve maskeli telefon ("Ayşe U. · 0532 *** ** 01") | **Kalır.** Olay kaydı değiştirilemez, veritabanı güncellemeyi reddeder. Rezervasyondan açılan adisyonun açılış olayında ad yoktur, yalnız rezervasyon kimliği vardır |

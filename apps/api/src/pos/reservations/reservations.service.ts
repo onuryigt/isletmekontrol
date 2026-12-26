@@ -20,7 +20,7 @@ import { PosEventsService } from '../events.service';
 import type { StaffCtx } from '../pos-auth.service';
 import { tableLock } from '../ticket-ops';
 import { maskCustomer, PosTicketsService, type SeatedGuest, shortName } from '../tickets.service';
-import { eraseGuest, guestByPhone, guestPhone, guestRefs, guestViews, resolveGuest, sealBlock } from './guests';
+import { eraseGuest, guestByPhone, guestPhone, guestViews, resolveGuest, sealBlock } from './guests';
 import { assertFree, branchTables, type BranchScope, holdsIn, liveTickets, type LiveTicket, seatedTables, suggestTables } from './holds';
 import type { CloseReservationDto, ConfirmReservationDto, CreateReservationDto, GuestCardDto, SeatReservationDto, SlotDto, SuggestDto, UpdateReservationDto } from './reservations.dto';
 import { businessDayOf, dayRange, DEFAULT_DURATION, LATE_AFTER, MAX_DURATION, MINUTE, minutesBetween, OCCUPIED_WARNING, plus, startOf } from './time';
@@ -48,8 +48,6 @@ function statusOf(r: { status: string }, ticket: LiveTicket | undefined): Status
   return ticket?.status === 'OPEN' ? 'SEATED' : ticket?.status === 'CANCELLED' ? 'TICKET_CANCELLED' : 'COMPLETED';
 }
 const removed = (t: Row['tables'][number]['table']) => !!(t.archivedAt || t.area.archivedAt);
-/** Kayıttaki masalardan duranlar; arşivlenen masa ne oturtulur ne ayrılır. */
-const standing = (r: Row) => r.tables.filter((t) => !removed(t.table)).map((t) => t.table);
 /** Oturan misafirin süresi oturduğu andan sayılır. */
 const durationOf = (r: Row) => minutesBetween(r.seatedAt ?? r.startsAt, r.endsAt);
 
@@ -179,6 +177,22 @@ export class ReservationsService {
     if (tableIds.length) await tx.posReservationTable.createMany({ data: tableIds.map((tableId, sortOrder) => ({ reservationId, tableId, sortOrder, accountId: s.accountId })) });
   }
 
+  /** Masaları kilitler, sonra okur: kilidi beklerken kaldırılan masaya kayıt yazılmaz. */
+  private async hold(tx: Tx, s: Desk, ids: string[]) {
+    await tableLock(tx, ids);
+    return branchTables(tx, s.branchId, ids);
+  }
+  /** Kayıttaki masalardan duranlar; kaldırılan masa ne oturtulur ne ayrılır. `tableLock` altında çağrılır. */
+  private async standing(tx: Tx, s: Desk, row: Row) {
+    const ids = row.tables.map((t) => t.tableId);
+    const rows = await tx.posTable.findMany({ where: { id: { in: ids }, branchId: s.branchId, archivedAt: null, area: { archivedAt: null } }, select: { id: true, name: true } });
+    return ids.flatMap((x) => rows.filter((t) => t.id === x));
+  }
+  private async holdOwn(tx: Tx, s: Desk, row: Row) {
+    await tableLock(tx, row.tables.map((t) => t.tableId));
+    return this.standing(tx, s, row);
+  }
+
   async create(tx: Tx, s: Desk, dto: CreateReservationDto) {
     await this.once(tx, s, dto.clientRequestId);
     const seen = await tx.posReservation.findUnique({ where: { accountId_requestId: { accountId: s.accountId, requestId: dto.clientRequestId } }, select: { id: true, branchId: true } });
@@ -193,11 +207,8 @@ export class ReservationsService {
     if (endsAt <= now) throw pastError();
     const guest = dto.phone ? await resolveGuest(tx, s, dto.phone, dto.name) : null;
     this.guardBlocked(s, guest, dto.acceptBlocked);
-    const tables = await branchTables(tx, s.branchId, dto.tableIds ?? []);
-    if (status === 'CONFIRMED') {
-      await tableLock(tx, tables.map((t) => t.id));
-      await assertFree(tx, s, tables, startsAt, endsAt);
-    }
+    const tables = await this.hold(tx, s, dto.tableIds ?? []);
+    if (status === 'CONFIRMED') await assertFree(tx, s, tables, startsAt, endsAt);
     const id = randomUUID();
     await tx.posReservation.create({ data: { id, accountId: s.accountId, branchId: s.branchId, requestId: dto.clientRequestId, status, customerId: guest?.id ?? null, name: dto.name, partySize: dto.partySize, startsAt, endsAt, note: dto.note || null, createdByName: s.name } });
     await this.assign(tx, s, id, tables.map((t) => t.id));
@@ -245,12 +256,8 @@ export class ReservationsService {
     } else {
       ({ startsAt, endsAt } = this.slot(s, dto, { startsAt: row.startsAt, minutes: durationOf(row) }));
       if ((timed || dto.durationMinutes) && endsAt <= now) throw pastError();
-      if (dto.tableIds) tables = await branchTables(tx, s.branchId, dto.tableIds);
-      const held = tables ?? standing(row);
-      if (status === 'CONFIRMED' && (tables || timed || dto.durationMinutes)) {
-        await tableLock(tx, held.map((x) => x.id));
-        await assertFree(tx, s, held, startsAt, endsAt, { id });
-      }
+      if (dto.tableIds) tables = await this.hold(tx, s, dto.tableIds);
+      if (status === 'CONFIRMED' && (tables || timed || dto.durationMinutes)) await assertFree(tx, s, tables ?? await this.holdOwn(tx, s, row), startsAt, endsAt, { id });
     }
     await this.save(tx, s, id, dto, {
       startsAt, endsAt, ...(dto.name !== undefined ? { name: dto.name } : {}), ...(dto.partySize !== undefined ? { partySize: dto.partySize } : {}),
@@ -271,11 +278,11 @@ export class ReservationsService {
     const { startsAt, endsAt } = this.slot(s, dto, { startsAt: row.startsAt, minutes: durationOf(row) });
     if (endsAt <= new Date()) throw pastError();
     this.guardBlocked(s, row.customer, dto.acceptBlocked);
-    const tables = await branchTables(tx, s.branchId, dto.tableIds ?? standing(row).map((x) => x.id));
-    await tableLock(tx, tables.map((x) => x.id));
+    // Masa verilmediyse isteğin kendi masaları kalır; kaldırılmış olan ayrılmaz ama yanıtta `tableRemoved` ile bildirilir.
+    const tables = dto.tableIds ? await this.hold(tx, s, dto.tableIds) : await this.holdOwn(tx, s, row);
     await assertFree(tx, s, tables, startsAt, endsAt, { id });
     await this.save(tx, s, id, dto, { status: 'CONFIRMED', startsAt, endsAt, ticketId: null, seatedAt: null, closedAt: null, closedByName: null, closeReason: null });
-    await this.assign(tx, s, id, tables.map((x) => x.id));
+    if (dto.tableIds) await this.assign(tx, s, id, tables.map((x) => x.id));
     await this.log(tx, s, 'pos.reservation_confirmed', id);
     return this.one(tx, s, id);
   }
@@ -310,20 +317,20 @@ export class ReservationsService {
     if (row.startsAt < plus(now, -MAX_DURATION)) throw pastError();
 
     // Adisyon satırı masa kilidinden önce kilitlenir: taşıma ve birleştirme de bu sırayla ilerler.
-    let wanted = dto.tableIds ?? standing(row).map((x) => x.id);
+    let at: string | null = null;
     if (dto.ticketId) {
       await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_tickets WHERE account_id = ${s.accountId}::uuid AND id = ${dto.ticketId}::uuid FOR UPDATE`);
       const target = await tx.posTicket.findFirst({ where: { id: dto.ticketId, branchId: s.branchId }, select: { tableId: true } });
       if (!target) throw new NotFoundException('Adisyon bulunamadı.');
       if (!target.tableId) throw bad('RESERVATION_TICKET_NO_TABLE', tmsg('Seçilen adisyon bir masada değil.'));
-      if (!wanted.includes(target.tableId)) {
-        if (dto.tableIds) throw bad('RESERVATION_TICKET_NO_TABLE', tmsg('Seçilen adisyon bu masalarda değil.'));
-        wanted = [target.tableId];
-      }
+      at = target.tableId;
+      if (dto.tableIds && !dto.tableIds.includes(at)) throw bad('RESERVATION_TICKET_NO_TABLE', tmsg('Seçilen adisyon bu masalarda değil.'));
     }
+    await tableLock(tx, [...(dto.tableIds ?? row.tables.map((x) => x.tableId)), at]);
+    let wanted = dto.tableIds ?? (await this.standing(tx, s, row)).map((x) => x.id);
+    if (at && !wanted.includes(at)) wanted = [at];
     if (!wanted.length) throw bad('RESERVATION_TABLE_REQUIRED', tmsg('Misafirin oturacağı masayı seçin.'));
     const tables = await branchTables(tx, s.branchId, wanted);
-    await tableLock(tx, wanted);
 
     // Süre kendiliğinden geldiyse sıradaki rezervasyona kadar kısalır; geç gelen misafir kapıda kalmaz.
     let endsAt = plus(now, dto.durationMinutes ?? durationOf(row));
@@ -401,14 +408,14 @@ export class ReservationsService {
   /** Misafirin silme isteği (KVKK). Açık işi olan misafir silinmez: masa ya da paket sahipsiz kalmasın. */
   async erase(tx: Tx, s: Desk, id: string) {
     const c = await this.card(tx, s, id, true);
-    const active = await tx.posReservation.count({ where: { customerId: id, OR: [{ status: { in: ['PENDING', 'WAITING', 'CONFIRMED'] }, endsAt: { gt: new Date() } }] } });
-    const seated = await tx.posReservation.findMany({ where: { customerId: id, status: 'SEATED', ticketId: { not: null } }, select: { ticketId: true } });
-    const live = await liveTickets(tx, s.accountId, seated.map((r) => r.ticketId!));
-    const delivery = await tx.posDelivery.count({ where: { branchId: s.branchId, customerId: id, ticket: { status: 'OPEN' } } });
-    const { refs } = await guestRefs(tx, s, c);
-    const open = await tx.posTicket.count({ where: { branchId: s.branchId, customerRef: { in: refs }, status: 'OPEN' } });
-    if (active || delivery || open || [...live.values()].some((t) => t.status === 'OPEN')) throw conflict('GUEST_BUSY', tmsg('Misafirin açık rezervasyonu ya da siparişi var. Önce onu kapatın.'));
-    await eraseGuest(tx, s, c);
+    await eraseGuest(tx, s, c, async (refs) => {
+      const active = await tx.posReservation.count({ where: { customerId: id, status: { in: ['PENDING', 'WAITING', 'CONFIRMED'] }, endsAt: { gt: new Date() } } });
+      const seated = await tx.posReservation.findMany({ where: { customerId: id, status: 'SEATED', ticketId: { not: null } }, select: { ticketId: true } });
+      const live = await liveTickets(tx, s.accountId, seated.map((r) => r.ticketId!));
+      const delivery = await tx.posDelivery.count({ where: { branchId: s.branchId, customerId: id, ticket: { status: 'OPEN' } } });
+      const open = await tx.posTicket.count({ where: { branchId: s.branchId, customerRef: { in: refs }, status: 'OPEN' } });
+      if (active || delivery || open || [...live.values()].some((t) => t.status === 'OPEN')) throw conflict('GUEST_BUSY', tmsg('Misafirin açık rezervasyonu ya da siparişi var. Önce onu kapatın.'));
+    });
     await audit(tx, { accountId: s.accountId, userId: s.userId }, { action: 'pos.guest_erased', entityType: 'PosCustomer', entityId: id, meta: { branchId: s.branchId } });
     return { id, erased: true };
   }
