@@ -27,6 +27,8 @@ export interface KitchenEvent {
   reason?: string;
   /** Ek veri (çağrı, marş, iş özeti). */
   data?: Record<string, unknown>;
+  /** `waiter_call`: olayın gideceği terminaller; istemciye yazılmaz. */
+  terminalIds?: string[];
 }
 
 type Listener = (e: KitchenEvent) => void;

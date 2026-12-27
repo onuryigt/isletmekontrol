@@ -15,6 +15,7 @@ import { tillExpired } from '../drawer/session-day';
 import { loadMenuDefs } from '../option-defs';
 import { StaffCtx } from '../pos-auth.service';
 import { terminalSettings } from '../profiles.service';
+import { callReceivers, receivesCalls } from '../call-receivers';
 import { CONTENT_CHANNELS } from '../qr/channel-content';
 import { PRICE_SOURCES } from '../qr/price-source';
 import { storedCart } from '../qr/cart';
@@ -233,9 +234,10 @@ export async function inbox(tx: Tx, ctx: StaffCtx) {
   const marketplace = prefs.marketplaceWatch && bridgeMode()
     ? await marketplaceInbox(tx, ctx, cfg.platforms)
     : undefined;
+  const receives = await receivesCalls(tx, branchId, ctx.terminalId);
   const calls = await tx.posServiceCall.findMany({
     where: { branchId, answeredAt: null, OR: [
-      ...(prefs.waiterCalls ? [{ kind: { not: 'PHONE' } }] : []),
+      ...(receives ? [{ kind: { not: 'PHONE' } }] : []),
       ...(cfg.branch.phone ? [{ kind: 'PHONE', createdAt: { gte: new Date(Date.now() - 300_000) } }] : []),
     ] },
     orderBy: { createdAt: 'asc' },
@@ -312,12 +314,13 @@ export async function panel(tx: Tx, s: BranchScope) {
       unmatched: items.filter(i => !c?.mappings.some(m => m.itemId === i.id)).length
     };
   });
-  const terminals = await tx.posTerminal.findMany({ where: { branchId, revokedAt: null }, select: { name: true, id: true } });
-  const receivers = [];
-  for (const t of terminals) if ((await terminalSettings(tx, t.id)).settings.waiterCalls) receivers.push(t.name);
+  const terminals = await callReceivers(tx, branchId);
+  const receivers = terminals.filter(t => t.chosen).map(t => t.name);
+  /** Seçili alıcı olmadığı için çağrıyı alan terminaller. */
+  const fallbackReceivers = terminals.filter(t => !t.chosen).map(t => t.name);
   return {
     printPolicy: deliveryPrintPolicy(await tx.posPrintSettings.findUnique({ where: { businessId }, select: { settings: true, rules: true } })),
-    bridgeMode: bridgeMode(), acceptsZones: true, acceptsCustomerCards: true, acceptsKioskSettings: true, acceptsKioskMembers: true, acceptsAppSettings: true, acceptsSalesCounter: true, contentChannels: CONTENT_CHANNELS, acceptsMenuDraft: true, priceSources: PRICE_SOURCES, zonesActive: await zonesOn(tx, s), branch: cfg.branch, qr: cfg.qr, labels: LABELS, platforms, receivers, staff: await staffList(tx, s), links: menuLinks(s, await tables(tx, s)),
+    bridgeMode: bridgeMode(), acceptsZones: true, acceptsCustomerCards: true, acceptsKioskSettings: true, acceptsKioskMembers: true, acceptsAppSettings: true, acceptsSalesCounter: true, contentChannels: CONTENT_CHANNELS, acceptsMenuDraft: true, priceSources: PRICE_SOURCES, zonesActive: await zonesOn(tx, s), branch: cfg.branch, qr: cfg.qr, labels: LABELS, platforms, receivers, fallbackReceivers, staff: await staffList(tx, s), links: menuLinks(s, await tables(tx, s)),
     targets: channelPrices(defs.items.values(), new Map()), prices: await tx.posChannelPrice.findMany({ where: { branchId } }),
     items: items.map(i => ({ id: i.id, name: i.name, imageUrl: imageUrlOf(i.imageKey) }))
   };
