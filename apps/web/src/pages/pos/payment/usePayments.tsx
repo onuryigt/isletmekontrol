@@ -244,21 +244,21 @@ export function usePayments(d: PaymentDeps) {
   // Bu pencerenin açılışından önceki isteği sakla, sonradan gelen gerçek isteği silme.
   const stage = useRef<{ before: Ticket; closing: boolean; result?: Ticket } | null>(null);
   useLayoutEffect(() => () => { stage.current = null; },
-    [d.server?.id, d.server?.tableId, d.cashierId, d.payAllowed, d.readOnly, d.online, d.queue?.hubCash]);
+    [d.server?.id, d.server?.tableId, d.cashierId]);
 
   const restoreStage = useCallback(() => {
     const dd = ref.current;
     const cur = dd.server;
     const active = stage.current;
     if (!active?.closing || !active.result || !cur || !sameSale(active.before, cur, dd)) return;
-    if (cur.version < active.result.version) return;
+    // Kesintide kapatılan pencereyi aynı kasiyer ve masada bağlantı dönünce temizle.
+    if (cur.version < active.result.version || !dd.online || dd.readOnly || !dd.payAllowed || dd.queue?.hubCash) return;
     stage.current = null;
-    if (!cur.payingAt || cur.payingAt !== active.result.payingAt || cur.status !== 'OPEN' ||
-        !dd.online || dd.readOnly || !dd.payAllowed || dd.queue?.hubCash) return;
-    const requested = cur.billRequestedAt && (active.before.billRequestedAt || cur.billRequestedAt !== cur.payingAt);
+    if (!cur.payingAt || cur.payingAt !== active.result.payingAt || cur.status !== 'OPEN') return;
+    const requested = cur.billRequestedAt && cur.billRequestedAt !== cur.payingAt;
     void dd.run({ type: 'SET_STAGE', stage: requested ? 'BILL' : 'ORDERING' }).catch(() => undefined);
   }, []);
-  useEffect(restoreStage, [d.server, restoreStage]);
+  useEffect(restoreStage, [d.server, d.online, d.readOnly, d.payAllowed, d.queue?.hubCash, restoreStage]);
 
   const beginStage = useCallback(() => {
     const dd = ref.current;
