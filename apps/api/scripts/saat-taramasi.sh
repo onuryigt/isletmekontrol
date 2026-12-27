@@ -23,7 +23,7 @@ FARK="$(( $(date -ud "$AN" +%s) - $(date +%s) ))"
 gcc -O2 -shared -fPIC -o "$WORK/saat.so" scripts/saat-kaydir.c
 sahte() { env LD_PRELOAD="$WORK/saat.so" SAAT_FARKI="$FARK" "$@"; }
 
-"$PG_BIN/initdb" -D "$WORK/data" -U postgres --auth=trust --encoding=UTF8 --locale=C.UTF-8 --locale-provider=icu --icu-locale=en-US >/dev/null
+"$PG_BIN/initdb" -D "$WORK/data" -U postgres --auth=trust --encoding=UTF8 --locale=en_US.UTF-8 >/dev/null
 trap '"$PG_BIN/pg_ctl" -D "$WORK/data" -m fast stop >/dev/null; rm -rf "$WORK"' EXIT
 sahte "$PG_BIN/pg_ctl" -D "$WORK/data" -o "-p $PORT -k $WORK -c listen_addresses=localhost -c timezone=UTC" -l "$WORK/pg.log" -w start >/dev/null </dev/null
 
