@@ -121,12 +121,14 @@ describe('personelin gözünden görme', () => {
       expect([r.status, r.body.code]).toEqual([403, 'MEMBER_VIEW_READ_ONLY']);
     }
     expect((await db.query('SELECT count(*)::int AS n FROM audit_logs WHERE account_id = $1', [A.accountId])).rows[0].n).toBe(before);
-    // Okurken ilk kaydı oluşturan uç: istek reddedilir, kayıt oluşmaz.
+    // Okurken kayıt yazan uç: kayıt oluşmaz; yazmadan açılamıyorsa istek reddedilir.
     const methods = async () => (await db.query('SELECT count(*)::int AS n FROM pos_payment_methods WHERE account_id = $1', [A.accountId])).rows[0].n;
     expect(await methods()).toBe(0);
     const chief = await kit.invite('İşletme Yöneticisi', [{ businessId: A.businessId }], 'İdil Yönetici');
     const wide = await start(chief.membershipId);
-    const get = await api(wide).get('/pos/payment-methods').query({ businessId: A.businessId }).expect(403);
+    // Hazır yöntemleri ilk okuyan açar; görüntüleme açmaz, sayfa boş listeyle gelir.
+    expect((await api(wide).get('/pos/payment-methods').query({ businessId: A.businessId }).expect(200)).body.methods).toEqual([]);
+    const get = await api(wide).get('/operational-requests').expect(403);
     expect(get.body).toMatchObject({ code: 'MEMBER_VIEW_READ_ONLY', message: 'Salt okunur görüntüleme: değişiklik yapılamaz.' });
     expect(await methods()).toBe(0);
     // Görüntüleme jetonu başka hesapta ve normal oturum yerine geçmez.

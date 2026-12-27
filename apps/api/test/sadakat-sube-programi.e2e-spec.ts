@@ -167,6 +167,24 @@ describe('Şubenin kendi sadakat programı', () => {
     expect((await api(A).get('/loyalty/scope').expect(200)).body.items.map((x: any) => [x.branchId, x.ownProgram?.name ?? null])).toEqual(expect.arrayContaining([[kadikoy, 'Kadıköy Kart'], [A.branchId, null]]));
   });
 
+  it('yinelenen istek ikinci hareketi yazmaz ve şubenin kendi bakiyesini döndürür', async () => {
+    const [before] = await own(m.k.id);
+    for (const [path, body] of [['earn', { branchId: kadikoy, amount: 1_000 }], ['adjust', { branchId: kadikoy, points: 70, note: 'Yineleme denemesi' }]] as const) {
+      const req = { ...body, clientRequestId: randomUUID() };
+      const url = `/loyalty/members/${m.k.id}/${path}`;
+      const first = (await api(A).post(url).send(req).expect((r) => expect(r.status).toBeLessThan(300))).body;
+      const again = (await api(A).post(url).send(req).expect((r) => expect(r.status).toBeLessThan(300))).body;
+      expect(again.duplicate).toBe(true);
+      expect((again.member ?? again).balance).toBe((first.member ?? first).balance);
+      expect((again.member ?? again).balance).toBe((await own(m.k.id))[0][1]);
+    }
+    const points = (await own(m.k.id))[0][1] - before![1];
+    expect(points).toBeGreaterThan(70);
+    // Sonraki testler eski bakiyeyle sürer.
+    await api(A).post(`/loyalty/members/${m.k.id}/adjust`).send({ branchId: kadikoy, points: -points, note: 'Deneme geri alındı' }).expect((r) => expect(r.status).toBeLessThan(300));
+    expect(await own(m.k.id)).toEqual([before]);
+  });
+
   it('hareketin düzeltmesi, hareketin yazıldığı programa gider', async () => {
     const line = (await db.query(`SELECT id FROM loyalty_transactions WHERE member_id = $1 AND program_branch_id = $2 AND kind = 'EARN'`, [m.main.id, kadikoy])).rows[0].id;
     const second = await invite('İşletme Yöneticisi', [{ businessId: A.businessId }], 'İkinci Yönetici');

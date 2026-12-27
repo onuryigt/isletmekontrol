@@ -362,7 +362,7 @@ export function TicketPanel({
 
       </Box>
       <Box sx={{ flexShrink: 0, containerName: 'checkout', containerType: 'inline-size',
-        '& .MuiButton-root': { borderRadius: '10px', lineHeight: 1.2 },
+        '& .MuiButton-root': { borderRadius: '9999px', lineHeight: 1.2 },
         mx: 'calc(-1 * var(--pad))', px: 'var(--pad)',
         '@container checkout (max-width: 352px)': { '& .MuiButton-endIcon': { display: 'none' } },
         maxHeight: { md: '54%' }, overflowY: 'auto', pt: 1.5, borderTop: '1px solid '+ds.line, pb: { xs: 'max(16px, env(safe-area-inset-bottom))', lg: 2.5 } }}>

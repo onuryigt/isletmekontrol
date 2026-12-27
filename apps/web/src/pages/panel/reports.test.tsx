@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import { ACCOUNT_ID, BRANCH_ID, ownerAccess, signedInRoutes } from '../../test/fakeApi';
+import { lightTokens } from '../../design/tokens';
 import { renderApp } from '../../test/render';
 import type { AttendanceReport, LeaveReport, PunctualityReport, TaskReport, TaskReportRow } from '../../api/types';
 import { defaultFilters, rangeError, rateStatus, reportQuery, signedDuration } from './ReportsPage';
@@ -228,7 +229,10 @@ describe('rapor özetleri', () => {
     });
     const table = await screen.findByRole('table', { name: 'Mesai raporu' });
     expect(within(screen.getByRole('region', { name: 'Net çalışılan' })).getByText('238 sa')).toBeInTheDocument();
-    expect(within(screen.getByRole('region', { name: 'Öne çıkanlar' })).getByText('Zeynep Ak planlanandan 5 sa az çalıştı.')).toBeInTheDocument();
+    const highlights = within(screen.getByRole('region', { name: 'Öne çıkanlar' }));
+    expect(highlights.getByText('Zeynep Ak planlanandan 5 sa az çalıştı.')).toBeInTheDocument();
+    const overtime = highlights.getByText(/Ali Can planın 3 sa üstünde/).closest('li');
+    expect(overtime?.querySelector('[aria-hidden="true"]')).toHaveStyle({ backgroundColor: lightTokens.warn });
     expect(screen.getByRole('region', { name: 'Diğer raporlar' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Personel maliyeti/ })).toHaveAttribute('href', '/panel/personel-maliyeti');
 

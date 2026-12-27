@@ -190,4 +190,39 @@ describe('kasaya yalnız QR ile giriş', () => {
     await api(A).post(`/personnel/people/${p.membershipId}/departure`).send({ leftOn: new Date().toISOString().slice(0, 10), reason: 'RESIGNED' }).expect(200);
     expect((await db.query('SELECT 1 FROM pos_staff_pins WHERE membership_id = $1', [p.membershipId])).rowCount).toBe(0);
   });
+
+  it('kasa listesi PIN olup olmadığını ve PIN sürümünü söyler: yalnız PIN değişince değişir, giriş yanıtında da gelir, özet sızmaz', async () => {
+    const person = await invite('Personel', [{ branchId: A.branchId }], 'Sürüm Kişisi');
+    const loginBody = async (pin: string) => (await byName(person, pin).expect(200)).body;
+    await setPin(person, '7391').expect(200);
+    const first = await onTill(person);
+    expect(first).toMatchObject({ hasPin: true, qrOnly: false, pinVersion: expect.stringMatching(/^[\w-]{10}$/) });
+    expect((await loginBody('7391')).staff).toMatchObject({ membershipId: person.membershipId, pinVersion: first.pinVersion });
+    expect((await terminal(deviceToken).post('/pos/session/pin').send({ pin: '7391' }).expect(200)).body.staff.pinVersion).toBe(first.pinVersion);
+    // Hatalı deneme ve kilit sürümü değiştirmez.
+    for (let i = 0; i < 5; i += 1) await byName(person, '9091');
+    expect(await onTill(person)).toMatchObject({ locked: true, hasPin: true, pinVersion: first.pinVersion });
+    // Aynı PIN yeniden verilse de kayıt yenilenir.
+    await setPin(person, '7391').expect(200);
+    const second = await onTill(person);
+    expect(second.pinVersion).not.toBe(first.pinVersion);
+    expect((await loginBody('7391')).staff.pinVersion).toBe(second.pinVersion);
+    // Yalnız QR: PIN yok, sürüm yok; QR girişinin yanıtı da sürüm vermez.
+    await setQr(person, true).expect(200);
+    expect(await onTill(person)).toMatchObject({ hasPin: false, pinVersion: null, qrOnly: true });
+    const { token } = (await terminal(deviceToken).post('/pos/terminal/qr').expect(201)).body;
+    await api(person).post('/pos/terminal/qr/confirm').send({ token }).expect(200);
+    expect((await terminal(deviceToken).post('/pos/terminal/qr/session').send({ token }).expect(200)).body.staff.pinVersion).toBeNull();
+    // İşaret kalkınca kişinin PIN'i yoktur: listeden düşer; yeni PIN yeni sürümdür.
+    await setQr(person, false).expect(200);
+    expect(await onTill(person)).toBeUndefined();
+    await setPin(person, '7391').expect(200);
+    const third = await onTill(person);
+    expect(third.hasPin).toBe(true);
+    expect([first.pinVersion, second.pinVersion]).not.toContain(third.pinVersion);
+    const { pin_hash: hash } = (await db.query('SELECT pin_hash FROM pos_staff_pins WHERE membership_id = $1', [person.membershipId])).rows[0];
+    const raw = JSON.stringify([(await terminal(deviceToken).get('/pos/terminal').expect(200)).body, await loginBody('7391')]);
+    expect(raw).not.toContain('pinHash');
+    expect(raw).not.toContain(hash);
+  });
 });

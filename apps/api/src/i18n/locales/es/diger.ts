@@ -236,6 +236,8 @@ const sozluk: Record<string, string> = {
   "En fazla {sayi} etkin kurs olabilir.": "Puede haber como máximo {sayi} cursos activos.",
   "En iyi puan": "Mejor puntuación",
   "En çok satan ürünler": "Productos más vendidos",
+  "En çok 100 şube seçilebilir.": "Se pueden seleccionar como máximo 100 sucursales.",
+  "Şube geçersiz.": "Sucursal no válida.",
   "En çok {gun} günlük aralık seçilebilir.": "Se puede seleccionar un intervalo de {gun} días como máximo.",
   "En çok {max} alıcı eklenebilir.": "Se pueden añadir como máximo {max} destinatarios.",
   "En çok {sayi} kişi seçilebilir.": "Se pueden seleccionar como máximo {sayi} personas.",

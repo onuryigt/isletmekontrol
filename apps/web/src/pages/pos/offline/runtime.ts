@@ -332,6 +332,8 @@ export class OfflineRuntime {
       isOffline: () => this.conn.offline,
       canTakeover: () => this.canTakeover,
       onTicket: (t) => this.serverTicket(t),
+      finishTransfer: (entry) => this.snapshots.finishTransfer(entry.ticketId,
+        key => this.outbox.finishVerifiedPayment(entry, key)),
       onEvent: (e) => this.onSyncEvent(e),
       newId: newOpId,
       assignTempNumber: () => this.assignTempNumber(),
@@ -1269,6 +1271,7 @@ export class OfflineRuntime {
         void this.log.add('resolved', `Kasa farkı (${this.staff?.name ?? 'personel'}): ${this.describe(e.entry)} için kaydedilen fark — ${fmtMoney(e.amount)} ${e.resolution === 'REFUNDED' ? 'müşteriye iade edildi' : 'kasada fazla'}.`);
         break;
       case 'paymentVerified': {
+        if (e.transferred) this.ui({ type: 'paymentTransferred', ticketId: e.entry.ticketId, opId: e.entry.opId });
         const detail = e.entry.conflict?.code === 'POS_OP_APPLIED' ? e.entry.conflict.message : undefined;
         const text = {
           paid: 'Ödeme adisyona daha önce işlenmiş. Kasa farkı yazılmadı. Yeniden para almayın veya iade yapmayın.',
@@ -1684,6 +1687,14 @@ export class OfflineRuntime {
     const left = ticket.remaining ?? ticket.total - ticket.paidTotal;
     return ticket.status === 'PAID' || ticket.status === 'CANCELLED' || ticket.status === 'MERGED' ||
       (ticket.status === 'OPEN' && Number.isSafeInteger(left) && left >= 0 && left < row.amount);
+  }
+
+  async hideReleasedTicket(ticketId: string, staff: NonNullable<OfflineRuntime['staff']>, version: number) {
+    if (this.staff !== staff || this.outbox.forTicket(ticketId).length) return;
+    const known = this.engine.knownTicket(ticketId);
+    if (known?.status !== 'OPEN' || known.version !== version) return;
+    this.engine.forgetTransferredTicket(ticketId);
+    await this.snapshots.removeTicket(ticketId, version);
   }
 
   private async paymentTransferred(ticketId: string, opId: string, current: () => boolean, paid: boolean) {

@@ -37,8 +37,8 @@ describe('yeni işletmede aynı anda gelen ilk istekler', () => {
       await api(A).put(`/pos/staff/${m.membershipId}/pin`).send({ pin: '8642' }).expect(200);
       const device = (await pairedTerminal(A, A.branchId, 'Kasa')).deviceToken;
       const T = terminal(device, await login(device, m.membershipId, '8642'));
-      const before = await twice('pos_payment_methods');
-      expect(before.n).toBe(0);
+      // Cihaz eşlenirken de açılabilir; yarış, paket ilk okuyan olunca denenir.
+      await db.query('DELETE FROM pos_payment_methods WHERE business_id = $1', [A.businessId]);
       const packages = await together(() => T.get('/pos/menu/terminal')) as { paymentMethods: { id: string }[] }[];
       const ids = packages.map((p) => p.paymentMethods.map((x) => x.id));
       expect(ids[0]!.length).toBeGreaterThan(0);

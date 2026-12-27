@@ -62,6 +62,8 @@ export class CreateStaffPaymentDto {
   /** k5-finans: havale ödemesinde paranın çıktığı banka hesabı (isteğe bağlı). */
   @IsOptional() @ValidateIf(nullable) @IsUUID() bankAccountId?: string | null;
   @IsOptional() @Transform(trimOrNull) @ValidateIf(nullable) @IsString() @Length(1, 300) description?: string | null;
+  /** Yanıtı kaybolan isteğin tekrarını tanır (docs/istek-tekrari.md). */
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 
 export class UpdateStaffPaymentDto {

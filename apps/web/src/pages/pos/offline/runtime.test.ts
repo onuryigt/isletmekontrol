@@ -28,6 +28,36 @@ describe('çalışma ortamı (runtime)', () => {
     }
   });
 
+  it.each(['devir', 'oturum', 'sürüm', 'ödeme', 'kapanış', 'sekme'])('geç kilit yanıtı yalnız aynı açık kopyayı kaldırır (%s)', async mode => {
+    const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: new IDBFactory(), fetchImpl: vi.fn(), getDeviceToken: () => 'ipt', getSessionToken: () => 'pss' });
+    try {
+      const staff = { membershipId: 's', name: 'Ali' };
+      rt.staff = staff;
+      const ticket = { id: 'tk', version: 4, status: 'OPEN', lines: [], payments: [] };
+      rt.noteTicket(ticket as never);
+      if (mode === 'oturum') rt.staff = { ...staff };
+      if (mode === 'sürüm') rt.noteTicket({ ...ticket, version: 5 } as never);
+      if (mode === 'sekme') await rt.snapshots.saveTicket({ ...ticket, version: 5 } as never);
+      if (mode === 'kapanış') rt.noteTicket({ ...ticket, status: 'PAID', version: 5 } as never);
+      if (mode === 'ödeme') {
+        rt.engine.stop();
+        await rt.outbox.add({ opId: crypto.randomUUID(), terminalId: 't', ticketId: 'tk', kind: 'COMMAND', membershipId: 's', staffName: 'Ali', createdAt: '', offline: true,
+          cmd: { type: 'PAY', amount: 2000, paymentMethodId: 'cash', mode: 'AMOUNT' }, state: 'queued' });
+      }
+      await rt.hideReleasedTicket('tk', staff, 4);
+      const disk = await rt.snapshots.ticket('tk');
+      const memory = rt.engine.knownTicket('tk');
+      if (mode === 'kapanış') {
+        expect(memory?.status).toBe('PAID');
+        expect(await rt.snapshots.closedTickets()).toHaveLength(1);
+      } else {
+        expect(disk?.version).toBe(mode === 'devir' ? undefined : ['sürüm', 'sekme'].includes(mode) ? 5 : 4);
+        expect(memory?.version).toBe(['devir', 'sekme'].includes(mode) ? undefined : mode === 'sürüm' ? 5 : 4);
+      }
+      if (mode === 'ödeme') expect(rt.outbox.forTicket('tk')).toHaveLength(1);
+    } finally { rt.stop(); }
+  });
+
   it('kapanan adisyon uygulama yeniden açılınca da kapalı bilinir (ana kasa ona ödeme kabul etmesin)', async () => {
     const idbFactory = new IDBFactory();
     const ac = () => new OfflineRuntime({ apiBase: '/api', idbFactory, fetchImpl: vi.fn(async () => { throw new TypeError('ağ yok'); }), getDeviceToken: () => 'ipt', getSessionToken: () => null });

@@ -49,11 +49,13 @@ describe('Yanıtı kaybolan nakit ödeme', () => {
     expect(first.rt.outbox.size).toBe(0);
     sessionStorage.clear();
     const { rt } = setup(idb, initial);
-    await rt.db.ready;
-    const [entry] = await rt.printReviews.interrupted('first');
-    expect(entry).toMatchObject({ opId: first.command.mock.calls[0][1].clientOpId, expectedRemaining: 7000,
-      amount: 3500, tip: 50, tendered: 4000, cashShare: { parts: 2, paidParts: 0, nextShare: 3500 } });
-    expect(rt.canRecoverCash(entry, 'staff')).toBe(true);
+    await act(async () => {
+      await rt.db.ready;
+      const [entry] = await rt.printReviews.interrupted('first');
+      expect(entry).toMatchObject({ opId: first.command.mock.calls[0][1].clientOpId, expectedRemaining: 7000,
+        amount: 3500, tip: 50, tendered: 4000, cashShare: { parts: 2, paidParts: 0, nextShare: 3500 } });
+      expect(rt.canRecoverCash(entry, 'staff')).toBe(true);
+    });
   });
 
   it('canlı güncelleme gelse de ilk bakiyeyi ve işlem kimliğini korur', async () => {
@@ -66,7 +68,7 @@ describe('Yanıtı kaybolan nakit ödeme', () => {
     opStatus.mockImplementationOnce(() => new Promise<never>((_, reject) => { fail = () => reject(new TypeError('offline')); }));
     let pending!: ReturnType<typeof result.current.runPay>;
     await act(async () => { pending = result.current.runPay(pay, options); });
-    await vi.waitFor(() => expect(opStatus).toHaveBeenCalledTimes(1));
+    await act(async () => { await vi.waitFor(() => expect(opStatus).toHaveBeenCalledTimes(1)); });
     act(() => result.current.adopt({ ...ticket, version: 2, remaining: 4000 }));
     await act(async () => {
       fail();
@@ -151,7 +153,7 @@ describe('Ödeme komutu gönderilmeden önce', () => {
     vi.spyOn(rt, 'verifyBeforePayment').mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
     let pending!: ReturnType<typeof result.current.runPay>;
     await act(async () => { pending = result.current.runPay(pay, options); });
-    await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+    await act(async () => { await vi.waitFor(() => expect(finish).toBeTypeOf('function')); });
     act(() => result.current.adopt({ ...ticket, version: 2, paidTotal: 5000 }));
     await act(async () => {
       finish();
@@ -195,7 +197,7 @@ describe('Kesintide cihazdan çekilmiş kart', () => {
     vi.spyOn(rt, 'verifyBeforePayment').mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
     let pending!: ReturnType<typeof result.current.runPay>;
     await act(async () => { pending = result.current.runPay(saved, { queue: true }); });
-    await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+    await act(async () => { await vi.waitFor(() => expect(finish).toBeTypeOf('function')); });
     if (kind === 'izin') rt.policy = { ...rt.policy, cardLater: false };
     else act(() => result.current.adopt({ ...ticket, version: 2, remaining: 100 }));
     await act(async () => {
@@ -211,17 +213,22 @@ it.each([true, false])('ilk beklemede yenilenen sayfa aynı ödemeyi göndermez 
   const first = setup();
   let finish!: () => void;
   vi.spyOn(first.rt, 'verifyBeforePayment').mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
-  const pending = first.result.current.runPay(pay, { queue });
+  let pending!: ReturnType<typeof first.result.current.runPay>;
+  act(() => { pending = first.result.current.runPay(pay, { queue }); });
   const reopened = setup();
-  await expect(reopened.result.current.runPay(pay, { queue })).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
-  const [review] = await reopened.rt.printReviews.interrupted('first');
-  expect(review).toMatchObject({ ticketId: ticket.id, amount: pay.amount, membershipId: 'staff', confirmation: true });
-  expect(reopened.command).not.toHaveBeenCalled();
-  expect(reopened.rt.outbox.entries()).toHaveLength(0);
-  await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+  await act(async () => {
+    await expect(reopened.result.current.runPay(pay, { queue })).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
+    const [review] = await reopened.rt.printReviews.interrupted('first');
+    expect(review).toMatchObject({ ticketId: ticket.id, amount: pay.amount, membershipId: 'staff', confirmation: true });
+    expect(reopened.command).not.toHaveBeenCalled();
+    expect(reopened.rt.outbox.entries()).toHaveLength(0);
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+  });
   first.rt.staff = null;
-  finish();
-  await expect(pending).rejects.toMatchObject({ code: 'POS_PAY_CHANGED' });
+  await act(async () => {
+    finish();
+    await expect(pending).rejects.toMatchObject({ code: 'POS_PAY_CHANGED' });
+  });
   expect(first.command).not.toHaveBeenCalled();
 });
 
@@ -233,7 +240,9 @@ it('kalıcı kayıt yoksa belirsiz nakdi sessizce belleğe yazmaz ve yenilemede 
   });
   expect(submit).not.toHaveBeenCalled();
   const reopened = setup(null);
-  expect(await reopened.rt.printReviews.interrupted('first')).toMatchObject([{ opId: command.mock.calls[0][1].clientOpId }]);
+  await act(async () => {
+    expect(await reopened.rt.printReviews.interrupted('first')).toMatchObject([{ opId: command.mock.calls[0][1].clientOpId }]);
+  });
   await act(async () => {
     await expect(reopened.result.current.runPay(pay, options)).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
   });

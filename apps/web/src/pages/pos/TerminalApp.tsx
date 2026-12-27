@@ -9,7 +9,7 @@ import { useKeepScreen } from './Handheld';
  */
 import { DeliveryScreen, ServiceNotices } from './delivery/DeliveryScreen';
 import { Alert, Button, Snackbar } from '@mui/material';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { ApiError } from '../../api/client';
 import { errorText } from '../../components/common';
@@ -27,6 +27,7 @@ import { useIdleHold, useIdleLock, useTerminalMenus } from './hooks';
 import { ConnectionIndicator } from './ConnectionIndicator';
 import { withLocalTickets } from './offline/localFloor';
 import { withHubTickets } from './offline/hub/adapt';
+import { readOpenTickets, watchOpenTickets } from './openTickets';
 import { useOffline } from './offline/OfflineContext';
 import { offlinePolicyOf } from './offline/runtime';
 import { canReadSnapshot, classifyPosError, newOpId, type PosApi } from './posApi';
@@ -142,6 +143,35 @@ export function TerminalApp({
   const [historyOpen, setHistoryOpen] = useState(() => route === HISTORY_SCREEN);
   const opsFatal = useCallback((err: unknown) => onFatal(err), [onFatal]);
   const opsState = useTerminalOps(api, live, opsFatal, membershipId, historyOpen || (tableSales && view.kind === 'floor'));
+  const floorOnly = tableSales && view.kind === 'floor' && online;
+  const subscribeTickets = live.subscribe;
+  const limitedTo = opsState.ops?.can.viewAllTickets === true ? undefined : membershipId;
+  useLayoutEffect(() => {
+    if (!floorOnly) return;
+    let active = true;
+    let reading = false;
+    let again = false;
+    const current = () => active && !rt.offline;
+    const stop = watchOpenTickets({ subscribe: subscribeTickets }, async () => {
+      // Yoğun serviste yeni olay, yavaş bağlantıdaki okumayı iptal etmesin.
+      // Okuma boyunca gelen tüm olaylar için tek yenileme yeterli.
+      if (reading) { again = true; return; }
+      reading = true;
+      try {
+        do {
+          again = false;
+          try {
+            const before = await rt.snapshots.openVersions();
+            const rows = await readOpenTickets(api, current);
+            if (rows && current()) await rt.snapshots.saveOpenTickets(rows, limitedTo, before);
+          } catch (err) {
+            if (current()) onFatal(err);
+          }
+        } while (again && current());
+      } finally { reading = false; }
+    });
+    return () => { active = false; stop(); };
+  }, [api, floorOnly, limitedTo, subscribeTickets, onFatal, rt]);
   const [permission, setPermission] = useState<{ owner: string; access: CachedAccess }>();
   const owner = JSON.stringify([home.terminal.id, membershipId]);
   useEffect(() => {
@@ -155,16 +185,22 @@ export function TerminalApp({
   const access = stored === 'all' && opsState.ops?.can.viewAllTickets === false ? 'own' : stored;
   const floorView = useMemo(() => {
     const merged = withHubTickets(withLocalTickets(floor.floor, off.entries), off.hub.tickets);
-    if (!merged || (!floor.cached && !off.entries.length && !off.hub.tickets.length)) return merged;
-    return cachedFloor(merged, membershipId, access, !!floor.cached, floor.cached ? undefined : floor.floor);
-  }, [floor.floor, floor.cached, off.entries, off.hub.tickets, membershipId, access]);
+    // Bağlantı kesildiği anda ekrandaki planı da süz, sonraki yoklamayı bekleme.
+    const cached = !online || !!floor.cached;
+    if (!merged || (!cached && !off.entries.length && !off.hub.tickets.length)) return merged;
+    return cachedFloor(merged, membershipId, access, cached, cached ? undefined : floor.floor);
+  }, [floor.floor, floor.cached, online, off.entries, off.hub.tickets, membershipId, access]);
   const charge = opsState.ops?.policy;
   const perGuest = !!charge?.serviceChargeAuto && charge.serviceChargeType === 'PER_GUEST'
     && charge.serviceChargeValue > 0 && charge.serviceChargeOrderTypes.includes('DINE_IN');
   const askGuests = settings.askGuestCount || perGuest;
   const [openBusy, setOpenBusy] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
-  const [chooser, setChooser] = useState<{ table: FloorTable } | null>(null);
+  const [chooserId, setChooser] = useState<string | null>(null);
+  const chooser = chooserId ? floorView?.areas.flatMap(a => a.tables).find(t => t.id === chooserId) : undefined;
+  useEffect(() => {
+    if (chooserId && !chooser) setChooser(null);
+  }, [chooserId, chooser]);
   // D3-8: masa planından da tükendi penceresi.
   const [pendingTickets, setPendingTickets] = useState<ReadonlySet<string>>(() => new Set());
   const [stockOpen, setStockOpen] = useState(false);
@@ -303,7 +339,7 @@ export function TerminalApp({
       if (!table.tickets.length) return startTable(table, area);
       if (table.tickets.length === 1 && !settings.multiTicket) return void openTicket(table.tickets[0]);
       if (!settings.multiTicket && table.tickets.every(t => t.hidden && !t.amountUnknown)) return void openTicket(table.tickets[0]);
-      setChooser({ table });
+      setChooser(table.id);
     },
     [startTable, openTicket, settings.multiTicket],
   );
@@ -525,9 +561,8 @@ export function TerminalApp({
       {chooser && (
         <TicketChooser
           open
-          tableName={chooser.table.name}
-          tickets={(floorView?.areas.flatMap(a => a.tables).find(t => t.id === chooser.table.id) ?? chooser.table)
-            .tickets.filter(t => !t.hidden || t.amountUnknown)}
+          tableName={chooser.name}
+          tickets={chooser.tickets.filter(t => !t.hidden || t.amountUnknown)}
           now={floor.now()}
           membershipId={membershipId}
           canAdd={settings.multiTicket}
@@ -537,7 +572,7 @@ export function TerminalApp({
             void openTicket(t);
           }}
           onNew={() => {
-            const t = chooser.table;
+            const t = chooser;
             const area = floorView?.areas.find((a) => a.tables.some((x) => x.id === t.id));
             setChooser(null);
             if (area) startTable(t, area);

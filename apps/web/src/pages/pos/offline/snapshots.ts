@@ -263,14 +263,14 @@ export class Snapshots {
   }
 
   /** Sunucunun açık adisyon listesi: listede olmayan (kapanmış) eski kayıtlar düşer. */
-  async saveOpenTickets(list: Ticket[], limitedTo?: string, before?: ReadonlyMap<string, number>): Promise<Ticket[]> {
+  async saveOpenTickets(list: Ticket[], limitedTo?: string, before?: ReadonlyMap<string, number>, complete = true): Promise<Ticket[]> {
     let accepted: Ticket[] = [];
     await this.writeTickets((m, closed) => {
       const ids = new Set(list.map((t) => t.id));
       for (const id of Object.keys(m)) {
         // Süzülmüş yanıtta başka görevlinin adisyonunun yokluğu kapanış kanıtı değildir.
         if (limitedTo !== undefined && !mayReadCached('own', limitedTo, m[id])) continue;
-        if (!ids.has(id) && (!before || before.get(id) === m[id].version)) delete m[id];
+        if (complete && !ids.has(id) && (!before || before.get(id) === m[id].version)) delete m[id];
       }
       for (const t of list) {
         if (t.status !== 'OPEN') continue;
@@ -287,14 +287,33 @@ export class Snapshots {
         if (!prev || ((t.version > prev.version || (t.version === prev.version && !losesSent(prev, t))) && (t.lines?.length || !prev.lines?.length))) m[t.id] = t;
       }
       // Ekrana da aynı işlemde geçerli kalan satırları ver.
-      accepted = list.filter(t => t.status === 'OPEN' && !!m[t.id]);
+      accepted = list.flatMap(t => {
+        const saved = m[t.id];
+        if (t.status !== 'OPEN' || !saved) return [];
+        if (saved.version <= t.version) return [t];
+        // Başka sekme hesabı güncelledi veya devretti. Eski yanıt yeni sahibin izni değildir.
+        if (limitedTo !== undefined && !mayReadCached('own', limitedTo, saved)) return [];
+        return [saved];
+      });
     });
     return accepted;
   }
 
-  removeTicket(id: string): Promise<void> {
+  /** Bekleyen yazma bittiğinde disk kontrolünü yap. Başarısızsa yerel kopyayı koru. */
+  finishTransfer(id: string, finish: (snapshotKey: string) => Promise<boolean>): Promise<boolean> {
+    const run = this.ticketChain.then(async () => {
+      if (!await finish(TICKETS)) return false;
+      delete this.tickets[id];
+      this.pending.delete(id);
+      return true;
+    });
+    this.ticketChain = run.catch(() => undefined);
+    return run;
+  }
+
+  removeTicket(id: string, version?: number): Promise<void> {
     return this.writeTickets((m) => {
-      delete m[id];
+      if (version === undefined || m[id]?.version === version) delete m[id];
     });
   }
 

@@ -157,7 +157,9 @@ test('koyu renkler: iki tanım aynı, sayfa stillerinde renk kodu yok, karşıtl
     for (const z of ['--zemin', '--kutu']) for (const y of ['--kenarlik', '--kirmizi']) assert.ok(oran(r[y], r[z]) >= 3, `${ad} ${y} ${z}`);
     for (const [c, z] of [['--cizgi', '--zemin'], ['--cizgi-tas', '--tas']]) assert.ok(oran(r[c], r[z]) > 1.2 && oran(r[c], r[z]) < 3, `${ad} ${c} ${z}`); // çizgi görünür ama öne çıkmaz
   }
-  assert.ok(oran('#16262c', '#ffc233') >= 4.5);
+  assert.ok(oran('#111111', '#ffedb3') >= 4.5);
+  assert.equal(acik['--ink'], '#111111');
+  assert.equal(acik['--tas'], '#f1f1f1');
 });
 
 /* İki sürümü olan ekran: deponun kopyasına bir koyu dosya konarak denenir. */

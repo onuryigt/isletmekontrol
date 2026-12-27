@@ -135,3 +135,33 @@ it.each([
   expect(toplam()).toContain('₺75,00');
   expect(srv.applied.filter(c => c.type === 'ADD_ITEM')).toHaveLength(2);
 }, 90_000);
+
+it('sürüm reddinin hemen ardından bağlantı koparsa gönderilemeyen tost toplamda kalır', async () => {
+  const srv = offlineServer();
+  const asil = srv.fetchImpl;
+  let ret = 0;
+  srv.fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const kilit = /\/pos\/tickets\/([^/]+)\/lock$/.exec(url)?.[1];
+    if (kilit && !srv.net.down) return Response.json({ ticket: srv.tickets.get(kilit) });
+    const id = /\/pos\/tickets\/([^/]+)\/commands$/.exec(url)?.[1];
+    if (id && !srv.net.down && srv.applied.some(c => c.type === 'ADD_ITEM')) {
+      const ticket = srv.tickets.get(id)!;
+      srv.tickets.set(id, { ...ticket, version: ticket.version + 1 });
+      const res = await asil(input, init);
+      ret = res.status;
+      srv.net.down = true;
+      return res;
+    }
+    return asil(input, init);
+  }) as typeof fetch;
+  renderPos(srv, { signedIn: true, factory: new IDBFactory() });
+  fireEvent.click(await screen.findByRole('button', { name: /^Çay, ₺/ }, uzun));
+  await waitFor(() => expect(srv.applied.filter(c => c.type === 'ADD_ITEM')).toHaveLength(1), uzun);
+  await act(async () => { await new Promise(r => setTimeout(r, 600)); });
+  fireEvent.click(screen.getByRole('button', { name: /^Tost, ₺/ }));
+  await waitFor(() => expect(ret).toBe(409), uzun);
+  await act(async () => { await new Promise(r => setTimeout(r, 600)); });
+  expect(screen.getByLabelText('Toplam').textContent).toContain('₺75,00');
+  expect(srv.applied.filter(c => c.type === 'ADD_ITEM')).toHaveLength(1);
+});

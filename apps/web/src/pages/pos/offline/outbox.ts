@@ -257,7 +257,7 @@ export function paymentDecisionKey(e: OutboxEntry): string | undefined {
   const d = e.cashDiffRequest;
   return JSON.stringify([
     e.opId, e.ticketId, e.terminalId, e.membershipId, e.cmd.paymentMethodId,
-    e.cmd.amount, e.cmd.expectedRemaining, e.cmd.tendered, e.cmd.mode,
+    e.cmd.amount, e.cmd.expectedRemaining, e.cmd.tendered, e.cmd.mode, e.cmd.tip ?? 0,
     e.conflict?.kind, e.conflict?.at, e.conflict?.code, e.conflict?.options,
     p?.amount, p?.remaining, p?.expectedRemaining, p?.closed, p?.drawer, p?.expiredDrawer,
     d?.clientOpId, d?.ticketId, d?.paymentMethodId, d?.amount, d?.resolution, d?.reason,
@@ -528,12 +528,19 @@ export class Outbox {
   }
 
   /** Sorgu sürerken başka sekmede tutar ya da işlem değişmişse yeni kaydı koru. */
-  finishVerifiedPayment(entry: OutboxEntry): Promise<boolean> {
+  finishVerifiedPayment(entry: OutboxEntry, snapshotKey?: string): Promise<boolean> {
     return this.serial(async () => {
-      const removed = await this.db.deleteIf<OutboxEntry>('outbox', entry.seq, row =>
+      const matches = (row: OutboxEntry) =>
         row.opId === entry.opId && row.ticketId === entry.ticketId && row.state === entry.state &&
         (row.state === 'conflict' || (row.state === 'queued' && !!row.maybeSent && !row.cashDiffRequest)) &&
-        entry.cmd?.type === 'PAY' && paymentDecisionKey(row) === paymentDecisionKey(entry));
+        entry.cmd?.type === 'PAY' && paymentDecisionKey(row) === paymentDecisionKey(entry);
+      const removed = snapshotKey
+        ? await this.db.finishTransfer<OutboxEntry>(entry.seq, snapshotKey, entry.ticketId, rows => {
+            const same = rows.filter(row => this.alias(row.ticketId) === this.alias(entry.ticketId));
+            return same.length === 1 && same[0].seq === entry.seq && !same[0].relayed &&
+              !!same[0].maybeSent && !same[0].cashDiffRequest && matches(same[0]);
+          })
+        : await this.db.deleteIf<OutboxEntry>('outbox', entry.seq, matches);
       if (removed) {
         this.sending.delete(entry.seq);
         this.list = this.list.filter(row => row.seq !== entry.seq);
