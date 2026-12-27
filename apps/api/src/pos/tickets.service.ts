@@ -100,7 +100,7 @@ import { discardEmptyTickets } from './empty-ticket';
 import { scopeLineNote } from './note-presets';
 import { clientTime, offlineCommandAt } from './offline-time';
 import { prepareLanguage } from '../i18n/language';
-import { assertTicketsVisible, OWNER_FIELDS, publicTickets, seesAllTickets, ticketOwner, visibleTickets } from './ticket-visibility';
+import { assertTicketsVisible, OWNER_FIELDS, publicTickets, seesAllTickets, seesTicket, ticketOwner, visibleTickets } from './ticket-visibility';
 import { tmsg } from '../i18n/msg';
 
 /** Aynı kapatılmış kimlik için saklanan en çok geç ödeme kaydı (gönderen ve tutar başına bir satır). */
@@ -1120,11 +1120,14 @@ export class PosTicketsService {
       }
       // D3-4: hiç kalem eklenmeden bırakılan masa adisyonu açık kalmaz.
       const discarded = mine ? await discardEmptyTickets(tx, { id, accountId: ctx.accountId, branchId: ctx.branchId }, 'released', { name: ctx.staffName, terminalId: ctx.terminalId, membershipId: ctx.membershipId }) : [];
-      return { ticket: mine ? ticketView(await this.load(tx, ctx, id)) : ticketView(t), released: mine, discarded: discarded.length > 0 };
+      const after = mine ? await this.load(tx, ctx, id) : t;
+      return { ticket: ticketView(after), seen: seesTicket(ctx, after), released: mine, discarded: discarded.length > 0 };
     });
-    if (res.released) this.events.publish(ctx.branchId, { type: 'ticket', ticketId: id, tableId: res.ticket.tableId, version: res.ticket.version });
-    if (res.discarded) this.events.publish(ctx.branchId, { type: 'floor', tableId: res.ticket.tableId });
-    return res;
+    const { seen, ticket, ...done } = res;
+    if (done.released) this.events.publish(ctx.branchId, { type: 'ticket', ticketId: id, tableId: ticket.tableId, version: ticket.version });
+    if (done.discarded) this.events.publish(ctx.branchId, { type: 'floor', tableId: ticket.tableId });
+    // Adisyon bu arada başkasına geçtiyse kira yine bırakılır, içeriği gitmez: kasa onu kesinti kopyasına yazmasın.
+    return seen ? { ticket, ...done } : { ticket: null, hidden: true as const, ...done };
   }
 
   private async byOp(ctx: StaffCtx, clientOpId: string, type: string, ticketId?: string, missing?: () => Error) {
