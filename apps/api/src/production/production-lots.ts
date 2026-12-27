@@ -21,7 +21,7 @@ export interface LotInput {
 /**
  * Geri çağrılan ya da karantinadaki parti üretimde kullanılmaz: çıkan ürün
  * temiz partiyle satışa girer ve geri çağırma zincirinde görünmezdi. Parti
- * seçilmediyse depoda kalan temiz miktar yetmelidir. Eksi stok onayı bunu
+ * seçilmediyse temiz partiler ya da partisiz mal yetmelidir. Eksi stok onayı bunu
  * geçemez.
  */
 export async function refuseBlockedLots(tx: Tx, warehouseId: string, inputs: readonly LotInput[]): Promise<void> {
@@ -42,8 +42,10 @@ export async function refuseBlockedLots(tx: Tx, warehouseId: string, inputs: rea
     const chosen = own.find((l) => l.id === lotId);
     if (lotId && !chosen) throw new BadRequestException({ statusCode: 400, code: 'LOT_NOT_FOUND', message: tmsg('{ad}: seçilen parti bu depoda bulunamadı.', { ad: product.name }), productId: product.id, lotId });
     const blocked = own.filter((l) => isBlocked(l) && l.remaining.gt(0));
-    const clean = (levels.get(product.id) ?? ZERO).sub(blocked.reduce((n: Dec, l) => n.add(l.remaining), ZERO));
-    const lot = chosen && isBlocked(chosen) ? chosen : blocked.length && clean.lt(quantity) ? blocked[0] : null;
+    const sum = (rows: typeof own) => rows.reduce((n: Dec, l) => n.add(l.remaining), ZERO);
+    // Partisiz satış depoyu partilerin toplamının altına indirebilir; temiz parti yetiyorsa üretim durmaz.
+    const enough = sum(own.filter((l) => !isBlocked(l))).gte(quantity) || (levels.get(product.id) ?? ZERO).sub(sum(blocked)).gte(quantity);
+    const lot = chosen && isBlocked(chosen) ? chosen : blocked.length && !enough ? blocked[0] : null;
     if (!lot) continue;
     throw new ConflictException({
       statusCode: 409,
@@ -57,9 +59,20 @@ export async function refuseBlockedLots(tx: Tx, warehouseId: string, inputs: rea
 
 /**
  * Geri almada çıkan ürün hâlâ kendi partisinde durmalı. Durmuyorsa stok
- * defteri eksik kalanı başka bir üretimin partisinden düşerdi.
+ * defteri eksik kalanı başka bir üretimin partisinden düşerdi. Parti takibi
+ * üretimden sonra açılmış ürünün kendi partisi yoktur; depoda başka parti
+ * varken o da geri alınmaz.
  */
 export async function refuseUsedLots(tx: Tx, sourceId: string, outputIds: readonly string[]): Promise<void> {
+  const at = { sourceType: PRODUCTION_SOURCE, sourceId, product: { trackLots: true }, productId: { in: [...outputIds] } };
+  const made = await tx.stockMovement.groupBy({ by: ['productId', 'warehouseId'], where: at, _sum: { quantity: true } });
+  const lotted = await tx.stockLotAllocation.groupBy({ by: ['productId', 'warehouseId'], where: { sourceType: PRODUCTION_SOURCE, sourceId, productId: at.productId }, _sum: { quantity: true } });
+  for (const m of made) {
+    const own = lotted.find((s) => s.productId === m.productId && s.warehouseId === m.warehouseId)?._sum.quantity ?? ZERO;
+    if (own.gte(m._sum.quantity ?? ZERO)) continue;
+    const other = await tx.stockLot.findFirst({ where: { productId: m.productId, warehouseId: m.warehouseId, remaining: { gt: 0 } }, select: { product: { select: { name: true } } } });
+    if (other) throw new ConflictException({ statusCode: 409, code: 'PRODUCED_LOT_UNKNOWN', message: tmsg('{ad}: parti takibi bu üretimden sonra açılmış. Geri alınırsa başka partinin malı düşerdi; stok düzeltmesi yapın.', { ad: other.product.name }), productId: m.productId });
+  }
   const shares = await tx.stockLotAllocation.groupBy({ by: ['lotId'], where: { sourceType: PRODUCTION_SOURCE, sourceId, productId: { in: [...outputIds] } }, _sum: { quantity: true } });
   const lots = await tx.stockLot.findMany({ where: { id: { in: shares.map((s) => s.lotId) } }, select: { id: true, lotNo: true, remaining: true, product: { select: { name: true, unit: { select: { abbreviation: true } } } } } });
   const share = new Map(shares.map((s) => [s.lotId, s._sum.quantity ?? ZERO]));

@@ -859,6 +859,7 @@ const sozluk: Record<string, string> = {
   "{ad}: {lotNo} partisi geri çağrıldı; üretimde kullanılamaz.": "{ad}: партия {lotNo} отозвана, использовать в производстве нельзя.",
   "{ad}: {lotNo} partisi karantinada; üretimde kullanılamaz.": "{ad}: партия {lotNo} на карантине, использовать в производстве нельзя.",
   "{ad}: {lotNo} partisinin bir kısmı kullanılmış, {miktar} {birim} kalmış. Geri alınamaz.": "{ad}: часть партии {lotNo} израсходована, осталось {miktar} {birim}. Отмена невозможна.",
+  "{ad}: parti takibi bu üretimden sonra açılmış. Geri alınırsa başka partinin malı düşerdi; stok düzeltmesi yapın.": "{ad}: учёт по партиям включён после этого производства. Отмена списала бы товар из другой партии; сделайте корректировку остатка.",
   "{ad} deposu arşivde; önce arşivden geri alın.": "Склад {ad} в архиве. Сначала восстановите его.",
 };
 

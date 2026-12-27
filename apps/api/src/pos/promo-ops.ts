@@ -24,7 +24,7 @@ import { lineTotal } from './money';
 import { OFFLINE_CLOSE_MAX_AGE_MS } from './offline-time';
 import type { StaffCtx } from './pos-auth.service';
 import { type findCoupon, freeCoupon, promotionOfCode, reserveCoupon } from './coupon-codes.service';
-import { lostCoupons, memberByRef, promoUsage, usageCounts } from './promo-rights';
+import { entitledMember, lostCoupons, memberByRef, promoUsage, usageCounts } from './promo-rights';
 import { applyPromotions, conditionsOf, isLimited, isPersonal, PromoLine, promoTouches, type PromoSide, type PromotionDef } from './promotions';
 import type { OpsEnv } from './ticket-ops';
 import { promoNoteText } from './promo-note-language';
@@ -55,7 +55,7 @@ export async function ticketPromotions(tx: Tx, s: CardScope, selectedIds: string
   const typed = !!o.customerRef && rows.some((r) => r.customerTypeIds.length);
   const customerTypeId = typed ? await customerTypeOf(tx, s, o.customerRef!, o) : null;
   const member = o.customerRef && rows.some((r) => r.memberIds.length) ? await memberByRef(tx, businessId, o.customerRef) : null;
-  return { rows, promos: rows.map(promoDefOf), ...usage, customerTypeId, memberId: member && !member.archivedAt ? member.id : null, lostCoupons: await lostCoupons(tx, rows.filter((r) => selectedIds.includes(r.id)), o.ticketId, o.lock) };
+  return { rows, promos: rows.map(promoDefOf), ...usage, customerTypeId, memberId: entitledMember(member), lostCoupons: await lostCoupons(tx, rows.filter((r) => selectedIds.includes(r.id)), o.ticketId, o.lock) };
 }
 
 /** Müşterinin türü ödeme anına dek kartından okunur; kart yoksa ya da tür belirsizse boştur. */

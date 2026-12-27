@@ -51,7 +51,12 @@ describe('POS-4b promosyon motoru: elle seçim, kupon, kullanım sınırı', () 
     const p = promo({ name: 'Ayşe', memberIds: ['uye'] });
     const run = (c: object) => applyPromotions([p], [line('a', 10_000)], { ...ctx, ...c });
     expect(run({ hasCustomer: true, memberId: 'uye' }).lines.get('a')?.amount).toBe(1000);
-    for (const memberId of ['baska', null, undefined]) expect(run({ hasCustomer: true, memberId }).notes).toMatchObject([{ applied: false, text: 'Bu müşteriye tanımlı değil.' }]);
+    for (const memberId of ['baska', null, undefined]) {
+      // Adı başkasının adisyonunda görünmez; seçilince ya da denemede neden yazar.
+      expect(run({ hasCustomer: true, memberId }).notes).toEqual([]);
+      expect(run({ hasCustomer: true, memberId, offline: true }).notes).toEqual([]);
+      for (const c of [{ selectedIds: [p.id] }, { explainAll: true }]) expect(run({ hasCustomer: true, memberId, ...c }).notes).toMatchObject([{ applied: false, text: 'Bu müşteriye tanımlı değil.' }]);
+    }
     expect(run({ hasCustomer: true, memberId: 'uye', offline: true }).notes).toMatchObject([{ applied: false, offline: true }]);
     expect(isLimited(p)).toBe(true);
   });

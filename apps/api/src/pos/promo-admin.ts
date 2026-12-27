@@ -25,7 +25,7 @@ import type { StaffCtx } from './pos-auth.service';
 import { assertTicketsVisible } from './ticket-visibility';
 import { priceTicket } from './pricing';
 import { CouponReason, customerTypeOf, manualChoices, promoDefOf } from './promo-ops';
-import { customerRights, memberByRef, usageCounts } from './promo-rights';
+import { customerRights, entitledMember, holdsPromoRight, memberByRef, usageCounts } from './promo-rights';
 import { applyPromotions, formatPromoWindow, localDateRange, PROMO_STATUS_LABEL, promoStatus, type PromoLine, type PromotionDef } from './promotions';
 import { promoNotesView, promoNoteText } from './promo-note-language';
 import { prepareLanguage } from '../i18n/language';
@@ -460,20 +460,20 @@ export class PosPromoService {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
       await assertTicketsVisible(tx, ctx, [ticketId]);
       const promotions = await manualChoices(tx, ctx, ticketId ?? null);
-      const t = ticketId ? await tx.posTicket.findUnique({ where: { id: ticketId }, select: { customerRef: true } }) : null;
+      const t = ticketId ? await tx.posTicket.findUnique({ where: { id: ticketId }, select: { customerRef: true, status: true, channel: true, reopenedAt: true, payments: { select: { status: true, createdAt: true } } } }) : null;
       if (!t?.customerRef) return { promotions, customerRights: [] };
       const member = await memberByRef(tx, ctx.businessId, t.customerRef);
       const customerTypeId = await customerTypeOf(tx, ctx, t.customerRef, { ticketId });
-      return { promotions, customerRights: await customerRights(tx, ctx.businessId, { ref: t.customerRef, memberId: member && !member.archivedAt ? member.id : null, customerTypeId, branchId: ctx.branchId, ticketId }) };
+      return { promotions, customerRights: await customerRights(tx, ctx.businessId, { ref: t.customerRef, memberId: entitledMember(member), customerTypeId, branchId: ctx.branchId, ticketId: holdsPromoRight(t, t.payments) ? undefined : ticketId }) };
     });
   }
 
   /** Panel: üyenin kişiye özel ve müşteri başına sınırlı kampanyaları, kalan hakkıyla. */
   memberRights(access: Access, memberId: string) {
     return this.db.run(access, async (tx) => {
-      const m = await tx.loyaltyMember.findFirst({ where: { id: memberId, accountId: access.accountId, deletedAt: null }, select: { id: true, name: true, code: true, businessId: true, archivedAt: true } });
+      const m = await tx.loyaltyMember.findFirst({ where: { id: memberId, accountId: access.accountId, deletedAt: null }, select: { id: true, name: true, code: true, businessId: true, archivedAt: true, frozenAt: true } });
       if (!m || !access.coversBusiness(PERM, m.businessId)) throw new NotFoundException('Üye bulunamadı.');
-      return { member: { id: m.id, name: m.name }, promotions: m.archivedAt ? [] : await customerRights(tx, m.businessId, { ref: `c:${m.code}`, memberId: m.id }) };
+      return { member: { id: m.id, name: m.name }, promotions: m.archivedAt ? [] : await customerRights(tx, m.businessId, { ref: `c:${m.code}`, memberId: entitledMember(m) }) };
     });
   }
 }

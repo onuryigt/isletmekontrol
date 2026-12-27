@@ -28,6 +28,7 @@ import { assertRefundRuleKept, refundRuleOwnerOnly, secondApprovals } from './re
 import { assertCouponFree, checkPromoScope, couponClash, promoData, promotionRows } from './promo-admin';
 import { methodRestricted } from './payment-methods.service';
 import { autoPromotions } from './promo-ops';
+import { maskCustomer } from '../sales/customer-ref';
 import { tmsg } from '../i18n/msg';
 import { escapeLike } from '../db/tr-search';
 
@@ -97,10 +98,13 @@ async function promoAudit(tx: Tx, { effectValue, ...p }: Omit<PosPromotion, 'id'
   const { effectType } = p;
   const names = async (ids: string[], find: (ids: string[]) => Promise<{ name: string }[]>) => (ids.length ? (await find([...new Set(ids)])).map((x) => x.name).sort((a, b) => a.localeCompare(b, 'tr')) : []);
   const select = { name: true };
-  const [items, categories, branches] = [
+  const [items, categories, branches, customerTypes, members] = [
     await names(p.itemIds, (ids) => tx.posMenuItem.findMany({ where: { id: { in: ids } }, select })),
     await names(p.categoryIds, (ids) => tx.posMenuCategory.findMany({ where: { id: { in: ids } }, select })),
     await names(p.branchIds, (ids) => tx.branch.findMany({ where: { id: { in: ids } }, select })),
+    await names(p.customerTypeIds, (ids) => tx.posCustomerType.findMany({ where: { id: { in: ids } }, select })),
+    // Ad yazılmaz: üye silinince kayıtta kalmasın.
+    await names(p.memberIds, async (ids) => (await tx.loyaltyMember.findMany({ where: { id: { in: ids } }, select: { code: true } })).map((m) => ({ name: maskCustomer(m.code) ?? m.code }))),
   ];
   const json = (v: unknown) => (v === Prisma.DbNull ? null : v);
   return {
@@ -108,8 +112,8 @@ async function promoAudit(tx: Tx, { effectValue, ...p }: Omit<PosPromotion, 'id'
     discountRateBp: effectType === 'PERCENT' ? effectValue : null,
     effectAmount: effectType === 'AMOUNT' || effectType === 'FIXED_PRICE' ? effectValue : null,
     buyQty: p.buyQty, payQty: p.payQty, minSubtotal: p.minSubtotal, startsAt: p.startsAt, endsAt: p.endsAt, dailyStart: p.dailyStart, dailyEnd: p.dailyEnd, weekdays: p.weekdays, schedule: json(p.schedule),
-    applyMode: p.applyMode, couponCode: p.couponCode, usageLimit: p.usageLimit, customerLimit: p.customerLimit, stackable: p.stackable, requireCustomer: p.requireCustomer, /* Ad yazılmaz: üye silinince kayıtta kalmasın. */ memberCount: p.memberIds.length, orderTypes: p.orderTypes,
-    items, categories, branches, conditions: json(p.conditions),
+    applyMode: p.applyMode, couponCode: p.couponCode, usageLimit: p.usageLimit, customerLimit: p.customerLimit, stackable: p.stackable, requireCustomer: p.requireCustomer, orderTypes: p.orderTypes,
+    items, categories, branches, customerTypes, members, conditions: json(p.conditions),
   };
 }
 
@@ -680,8 +684,8 @@ export class PosOpsService {
       const tz = (await tx.business.findUnique({ where: { id: p.businessId }, select: { timezone: true } }))!.timezone;
       const data = promoData(dto, tz);
       // Müşteri türünü ya da üyeyi bilmeyen eski ekran alanı göndermez; koşul sessizce kalkmaz.
-      if (dto.customerTypeIds === undefined) data.customerTypeIds = p.customerTypeIds;
-      if (dto.memberIds === undefined) data.memberIds = p.memberIds;
+      if (dto.customerTypeIds == null) data.customerTypeIds = p.customerTypeIds;
+      if (dto.memberIds == null) data.memberIds = p.memberIds;
       await checkPromoScope(tx, p.businessId, dto);
       const archived = dto.archived !== undefined ? dto.archived : !!p.archivedAt;
       if (!archived) await assertCouponFree(tx, p.businessId, data.couponCode, id);

@@ -604,6 +604,19 @@ export class PosTicketsService {
     return { points: -Number(payload.points ?? 0), remaining: view.remaining };
   }
 
+  /**
+   * Müşteri uygulamasından verilen siparişte üye adisyona yazılır; kampanyalar kasada müşteri eklenmiş gibi
+   * yeniden hesaplanır. Müşterisi olan ya da kapanmış adisyona dokunulmaz.
+   */
+  async linkMember(tx: Tx, ctx: StaffCtx, id: string, customer: { ref: string; label: string }): Promise<boolean> {
+    await tx.$queryRaw`SELECT id FROM pos_tickets WHERE account_id = ${ctx.accountId}::uuid AND branch_id = ${ctx.branchId}::uuid AND id = ${id}::uuid FOR UPDATE`;
+    const t = await this.load(tx, ctx, id);
+    if (t.status !== 'OPEN' || t.customerRef) return t.customerRef === customer.ref;
+    const { version } = await this.commit(tx, ctx, t, { customerRef: customer.ref, customerLabel: customer.label }, { clientOpId: null, type: 'SET_CUSTOMER', payload: { member: true, label: customer.label } });
+    onCommit(() => this.events.publish(ctx.branchId, { type: 'ticket', ticketId: id, tableId: t.tableId, version }));
+    return true;
+  }
+
   /** Onaydan sonraki iptal POS-4 limitlerinden ve yerinde onaydan geçer. */
   async finishDelivery(tx: Tx, ctx: StaffCtx, id: string, action: string, reason: string, approver: MemberAccess | null, collection?: { channel: string; amount: number }) {
     await tx.$queryRaw`SELECT id FROM pos_tickets WHERE account_id = ${ctx.accountId}::uuid AND branch_id = ${ctx.branchId}::uuid AND id = ${id}::uuid FOR UPDATE`;

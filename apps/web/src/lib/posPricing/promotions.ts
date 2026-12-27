@@ -426,6 +426,9 @@ export function applyPromotions(promos: PromotionDef[], lines: PromoLine[], ctx:
       if (loud) note(false, 0, 'Adisyonda kapsamdaki ürün yok.');
       continue;
     }
+    const stranger = !!p.memberIds?.length && !p.memberIds.includes(ctx.memberId ?? '');
+    // Başkasına tanımlı kampanyanın adı her adisyonda görünmez.
+    if (stranger && !loud) continue;
     if (ctx.offline && mode === 'AUTO' && isLimited(p)) {
       out.notes.push({ promotionId: p.id, name: p.name, applied: false, amount: 0, text: 'Bağlantı yokken uygulanmaz: kullanım hakkı doğrulanamıyor.', scope: p.scope, mode, selected: false, offline: true });
       continue;
@@ -447,7 +450,7 @@ export function applyPromotions(promos: PromotionDef[], lines: PromoLine[], ctx:
       note(false, 0, 'Bu müşteri türünde geçerli değil.');
       continue;
     }
-    if (p.memberIds?.length && !p.memberIds.includes(ctx.memberId ?? '')) {
+    if (stranger) {
       note(false, 0, 'Bu müşteriye tanımlı değil.');
       continue;
     }

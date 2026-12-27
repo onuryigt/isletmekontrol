@@ -59,6 +59,9 @@ export function pickupStage(status: string | null | undefined) {
 
 const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
 
+/** Uygulamadan sipariş veren üyenin adisyondaki kimliği. */
+export const ticketMember = (m: { code: string; name: string }) => ({ ref: `c:${m.code}`, label: `${firstName(m.name)} · ${maskCustomer(m.code) ?? ''}`.trim() });
+
 type Branch = { id: string; name: string; businessId: string; timezone: string | null; business: { name: string; timezone: string; currency: string } };
 
 export function ctxOf(accountId: string, b: Branch, staffName: string, access: Access, who: { membershipId?: string | null; userId?: string | null } = {}): StaffCtx {
@@ -119,7 +122,12 @@ export class MobilePosService {
     };
   }
 
-  private async prepareCart(tx: Tx, member: { id: string; accountId: string; businessId: string }, branchId: string, dto: { lines?: CartLineDto[]; line?: CartLineDto; ticketToken?: string }) {
+  /** Masa siparişini veren üyeyi adisyona yazar. */
+  async linkTicket(tx: Tx, member: { accountId: string; code: string; name: string }, branch: Branch, ticketId: string) {
+    return this.tickets.linkMember(tx, ctxOf(member.accountId, branch, APP_ACTOR, appAccess(member.accountId, [])), ticketId, ticketMember(member));
+  }
+
+  private async prepareCart(tx: Tx, member: { id: string; accountId: string; businessId: string; code: string }, branchId: string, dto: { lines?: CartLineDto[]; line?: CartLineDto; ticketToken?: string }) {
     const { branch, cfg } = await this.pickupScope(tx, member, branchId);
     if (!dto.ticketToken || !validTicketToken(`pickup:${member.id}:${branchId}`, dto.ticketToken)) throw new ForbiddenException('Oturum değişti. Menüyü yenileyin.');
     // Menüde "kapalı" görünen mutfak ve saati dışındaki ürün ödeme alınmadan reddedilir.
@@ -129,7 +137,7 @@ export class MobilePosService {
     await checkOrderRules(tx, { businessId: member.businessId, timezone }, cfg.qr, lines, null, 'APP');
     const ctx = ctxOf(member.accountId, branch, APP_ACTOR, appAccess(member.accountId, []));
     const cart = await validateCart(tx, ctx, cfg.qr, lines, 'APP', priceSourceOf(cfg, 'APP'));
-    const price = await quote(tx, ctx, cart);
+    const price = await quote(tx, ctx, cart, undefined, `c:${member.code}`);
     return { branch, cfg, lines, price };
   }
 
@@ -190,12 +198,11 @@ export class MobilePosService {
         const created = await this.orders.create(tx, ctx, {
           clientOpId: dto.requestId, orderType: 'TAKEAWAY', paymentChannel: payment ? 'ONLINE' : 'CASH',
           ...(payment ? { confirmedOnlineKurus: payment.amount } : {}), items: lines, note,
-        }, undefined, { priceChannel: priceSource });
+        }, undefined, { priceChannel: priceSource, member: ticketMember(member) });
         if (!('ticketId' in created) || !created.ticketId) throw new ConflictException('Sipariş açılamadı. Menüyü yenileyin.');
-        const r = await tx.posTicket.updateMany({ where: { id: created.ticketId, status: 'OPEN', customerRef: null }, data: { customerRef: `c:${member.code}`, customerLabel: `${firstName(member.name)} · ${maskCustomer(member.code) ?? ''}`.trim() } });
         const order = await tx.mobileOrder.create({ data: {
           accountId: member.accountId, businessId: member.businessId, branchId: branch.id, memberId: member.id, kind: 'PICKUP',
-          ticketId: created.ticketId, deliveryId: created.id, clientOpId: dto.requestId, payMode: app ? 'APP' : 'CASHIER', paymentId: payment?.id ?? null, cardLinked: r.count > 0,
+          ticketId: created.ticketId, deliveryId: created.id, clientOpId: dto.requestId, payMode: app ? 'APP' : 'CASHIER', paymentId: payment?.id ?? null, cardLinked: true,
         } });
         // Tahsilat paket akışında "çevrimiçi ödendi" olarak teslimde adisyona yazılır; ayrıca işlenmez.
         if (payment) await tx.mobilePayment.update({ where: { id: payment.id }, data: { ticketId: created.ticketId, postedAt: new Date(), note: 'Gel-al siparişi (paket panosunda çevrimiçi ödendi)' } });

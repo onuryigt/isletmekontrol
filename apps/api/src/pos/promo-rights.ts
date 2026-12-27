@@ -52,11 +52,14 @@ export async function usageCounts(tx: Tx, businessId: string, ids: string[], exc
   return new Map(rows.map((r) => [r.id, Number(r.n)]));
 }
 
-/** Adisyonun müşterisi olan üye (telefon özeti ya da kart kodu). Arşivdeki üye kişiye özel indirim almaz. */
+/** Adisyonun müşterisi olan üye (telefon özeti ya da kart kodu). */
 export async function memberByRef(tx: Tx, businessId: string, ref: string) {
   const value = ref.slice(2);
-  return tx.loyaltyMember.findFirst({ where: { businessId, deletedAt: null, ...(ref.startsWith('p:') ? { phoneHash: value } : { code: value }) }, select: { id: true, phoneHash: true, code: true, archivedAt: true } });
+  return tx.loyaltyMember.findFirst({ where: { businessId, deletedAt: null, ...(ref.startsWith('p:') ? { phoneHash: value } : { code: value }) }, select: { id: true, phoneHash: true, code: true, archivedAt: true, frozenAt: true } });
 }
+
+/** Kişiye özel indirimi alabilen üye. Arşivdeki ve dondurulmuş üye alamaz. */
+export const entitledMember = (m: { id: string; archivedAt: Date | null; frozenAt: Date | null } | null) => (m && !m.archivedAt && !m.frozenAt ? m.id : null);
 
 /** Aynı üyenin telefonu ve kart kodu tek müşteridir. */
 async function customerRefs(tx: Tx, businessId: string, ref: string): Promise<string[]> {
@@ -157,7 +160,7 @@ export interface CustomerRight {
   left: number | null;
 }
 
-/** Müşterinin kişiye özel ve müşteri başına sınırlı kampanyaları, kalan hakkıyla. Açık adisyonun kendi hakkı sayılmaz. */
+/** Müşterinin kişiye özel ve müşteri başına sınırlı kampanyaları, kalan hakkıyla. `ticketId`: hakkı henüz almamış adisyon; sayıma katılmaz. */
 export async function customerRights(tx: Tx, businessId: string, o: { ref: string; memberId: string | null; customerTypeId?: string | null; branchId?: string; ticketId?: string; now?: Date }): Promise<CustomerRight[]> {
   const now = o.now ?? new Date();
   const rows = (await tx.posPromotion.findMany({

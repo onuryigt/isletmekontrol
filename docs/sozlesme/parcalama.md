@@ -29,7 +29,7 @@ Geri çağrılan ya da karantinadaki parti parçalanmaz; temiz miktar yetmiyorsa
 
 ## `POST /production/cuttings/:id/reverse`
 
-`{ "reason": "sebep" }`. Ürün geldiği partiye döner, parçalar düşer. Parti takipli parçanın bir kısmı kullanılmışsa 409 `PRODUCED_LOT_USED` döner. Parti takipsiz parçada yalnız depo miktarına bakılır: yetmiyorsa 409. Depolardan biri arşivdeyse 409 `WAREHOUSE_ARCHIVED`. Hiçbirinde stok değişmez. İkinci deneme 409 `CUTTING_REVERSED` alır. Parçalara yazılmış son alış fiyatı geri dönmez.
+`{ "reason": "sebep" }`. Ürün geldiği partiye döner, parçalar düşer. Parti takipli parçanın bir kısmı kullanılmışsa 409 `PRODUCED_LOT_USED` döner. Parti takibi parçalamadan sonra açılmışsa ve depoda başka parti varsa 409 `PRODUCED_LOT_UNKNOWN` döner. Parti takipsiz parçada yalnız depo miktarına bakılır: yetmiyorsa 409. Depolardan biri arşivdeyse 409 `WAREHOUSE_ARCHIVED`. Hiçbirinde stok değişmez. İkinci deneme 409 `CUTTING_REVERSED` alır. Parçalara yazılmış son alış fiyatı geri dönmez.
 
 ## Yetki
 
