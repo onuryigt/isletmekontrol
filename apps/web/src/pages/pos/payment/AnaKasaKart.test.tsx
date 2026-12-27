@@ -280,8 +280,39 @@ it('başka sekme çekimi kaydedince eski pencereden çekim yapılmadı denilse d
     expect(ask).toMatchObject({ ticketId: id, external: 'ASK', reservedHub: true });
     await reviews.markCharged(ask);
     fireEvent.click(within(dialog).getByRole('button', { name: /Çekim yapılmadı/ }));
-    await bekle(1000);
+    await bekle(7000);
+    const main = createPosDb(s.ana.depo);
+    try {
+      const hub = new PrintReviews(main, key => key);
+      await waitFor(async () => expect(await hub.interrupted(ANA)).toMatchObject([
+        { opId: ask.opId, external: 'CHARGED', originTerminalId: IKINCI },
+      ]), UZUN);
+    } finally { main.close(); }
     expect(await reviews.interrupted(IKINCI)).toMatchObject([{ opId: ask.opId, external: 'CHARGED' }]);
     expect(await ayir(s, id, UCUNCU, 6000, 6000)).toMatchObject({ result: 'rejected', paymentUncertain: true });
+  } finally { db.close(); }
+});
+
+it('bildirilen çekim ana kasada saklanır, eski ekrandan para alınmadı denemez', async () => {
+  const id = await ac();
+  const opId = crypto.randomUUID();
+  const ask = (cloudPhase: string, terminal = IKINCI, tutar = 2000) => gonder(s, istek(id, terminal, {
+    tutar, kalan: 6000, ayir: true, opId, ek: { cloudPhase, paymentMethodId: KART },
+  }));
+  expect((await ask('hold')).body).toMatchObject({ result: 'accepted' });
+  const db = createPosDb(s.ana.depo);
+  try {
+    const fresh = new PrintReviews(db, id => id);
+    const [old] = await fresh.interrupted(ANA);
+    for (const reply of [await ask('charged', UCUNCU), await ask('charged', IKINCI, 1000)]) {
+      expect(reply.body).toMatchObject({ result: 'rejected' });
+    }
+    expect((await fresh.interrupted(ANA))[0].external).toBeUndefined();
+    for (let i = 0; i < 2; i++) expect((await ask('charged')).body).toMatchObject({ result: 'accepted', cloudHeld: true });
+    expect(await fresh.interrupted(ANA)).toMatchObject([{ opId, originTerminalId: IKINCI, external: 'CHARGED' }]);
+    await expect(fresh.remove(ANA, opId, old)).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
+    await expect(fresh.deferAbandon(old, old.membershipId)).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
+    expect(await ayir(s, id, UCUNCU, 6000, 6000)).toMatchObject({ result: 'rejected', paymentUncertain: true });
+    expect(await odemeler(s.ana, id)).toEqual([]);
   } finally { db.close(); }
 });

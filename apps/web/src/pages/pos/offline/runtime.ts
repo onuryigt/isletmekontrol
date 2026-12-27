@@ -378,6 +378,12 @@ export class OfflineRuntime {
         // Sonucu işlenmiş bir ayırmanın gecikmiş tekrarı hesabı yeniden kilitlemesin.
         const receipts = await this.db.get<string[]>('meta', receiptKey);
         if (receipts?.some(identity => JSON.parse(identity)[0] === e.opId)) return false;
+        if (phase === 'charged') {
+          if (this.terminalId !== terminalId) return false;
+          return this.printReviews.noteRemoteCharge(terminalId, r => !!r.confirmation && r.opId === e.opId &&
+            r.ticketId === e.ticketId && r.originTerminalId === originTerminalId && r.amount === amount &&
+            r.membershipId === e.membershipId && r.methodId === paymentMethodId && r.expectedRemaining === expectedRemaining);
+        }
         if (phase === 'check') {
           const rows = await this.printReviews.list(terminalId);
           if (!rows.some(r => r.confirmation && !r.abandonBy && r.opId === e.opId && r.ticketId === e.ticketId &&
@@ -1324,14 +1330,21 @@ export class OfflineRuntime {
     const member = this.staff?.membershipId;
     if (!member || !terminalId || this.hub.route !== 'hub' || !this.hub.mirror.hub?.cloudReservations) return;
     for (const row of await this.printReviews.interrupted(terminalId)) {
-      if (row.external !== 'CHARGED' || row.membershipId !== member || row.abandonBy ||
-          (row.reservedHub && !row.notifyingHub) || this.outbox.byOp(row.opId)) continue;
+      if (row.external !== 'CHARGED' || row.originTerminalId || row.returnedBy || row.abandonBy ||
+          row.chargeNotified || this.outbox.byOp(row.opId)) continue;
       const hold = this.chargeHold(row);
-      if (!hold || !await this.printReviews.routeCharge(row, false)) continue;
-      if (!this.started || this.terminalId !== terminalId || this.staff?.membershipId !== member || this.hub.route !== 'hub') return;
-      const reply = await this.hub.payCheck(hold, undefined, 'hold').catch(() => null);
-      if (reply?.kind === 'accepted' && reply.response.cloudHeld && reply.response.opId === hold.opId) {
+      const current = () => this.started && this.terminalId === terminalId && this.staff?.membershipId === member && this.hub.route === 'hub';
+      if (!hold || !current()) continue;
+      if (!row.reservedHub || row.notifyingHub) {
+        if (!await this.printReviews.routeCharge(row, false) || !current()) continue;
+        const reply = await this.hub.payCheck(hold, undefined, 'hold').catch(() => null);
+        if (reply?.kind !== 'accepted' || !reply.response.cloudHeld || reply.response.opId !== hold.opId) continue;
         await this.printReviews.routeCharge(row, true);
+      }
+      if (!current() || !this.hub.mirror.hub?.chargeNotice) continue;
+      const reply = await this.hub.payCheck(hold, undefined, 'charged').catch(() => null);
+      if (reply?.kind === 'accepted' && reply.response.cloudHeld && reply.response.opId === hold.opId) {
+        await this.printReviews.chargeDelivered(row);
       }
     }
   }
@@ -1374,7 +1387,7 @@ export class OfflineRuntime {
     const current = () => this.terminalId === row.terminalId && this.staff?.membershipId === member &&
       row.membershipId === member && this.o.getSessionToken() === token && !this.offline &&
       !this.outbox.forTicket(row.ticketId).length;
-    if (!token || !current() || row.external !== 'CHARGED' || !row.confirmation) return false;
+    if (!token || !current() || row.originTerminalId || row.external !== 'CHARGED' || !row.confirmation) return false;
     const ticket = await this.api(token).getTicket(row.ticketId);
     if (!current() || ticket.id !== row.ticketId || ticket.pendingTotal) return false;
     const left = ticket.remaining ?? ticket.total - ticket.paidTotal;
@@ -1408,6 +1421,10 @@ export class OfflineRuntime {
         onStatus?.(status);
         return 'missing';
       }
+      if (row.originTerminalId) {
+        const saved = (await this.printReviews.list(row.terminalId)).find(r => r.opId === row.opId);
+        if (!current() || !saved || saved.external === 'CHARGED') return 'unknown';
+      }
       if (row.external === 'CHARGED') {
         if (!returned || !await this.cannotRecordCharge(row, member) || !current()) return 'unknown';
         await this.printReviews.confirmDeviceReturn(row, member);
@@ -1439,6 +1456,10 @@ export class OfflineRuntime {
     const hold = row.reservedHub ? this.chargeHold(row) : undefined;
     if (row.reservedHub && !hold) return 'unknown';
     if (status.applied === false && status.abandoned?.at && status.ticketId === ticketId && !status.payment) {
+      if (row.originTerminalId) {
+        const saved = (await this.printReviews.list(row.terminalId)).find(r => r.opId === row.opId);
+        if (!current() || !saved || saved.external === 'CHARGED') return 'unknown';
+      }
       if (row.external) {
         const decision = await this.printReviews.guardAbandoned(row);
         if (!current() || decision === 'unknown') return 'unknown';
@@ -1480,7 +1501,7 @@ export class OfflineRuntime {
 
   async finishPaymentReview(row: PrintReview) {
     await this.updateLost(new Set([row.opId]));
-    await this.printReviews.remove(row.terminalId, row.opId);
+    await this.printReviews.remove(row.terminalId, row.opId, row);
   }
 
   async checkLostOps() {

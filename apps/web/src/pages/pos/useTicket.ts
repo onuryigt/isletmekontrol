@@ -809,6 +809,10 @@ export function useTicket(
           const heldError = () => new ApiError(409, 'Ana kasada ödeme doğrulanamadı. Yeniden tahsil etmeyin. Ödeme geçmişini kontrol edin.', 'POS_HUB_CARD_HELD');
 
           if (prepared) {
+            if (cmd.externalCardConfirmed && rt.hub.mirror.hub?.chargeNotice) {
+              const ack = await rt.hub.payCheck(prepared, undefined, 'charged').catch(() => null);
+              if (ack?.kind !== 'accepted' || !ack.response.cloudHeld || ack.response.opId !== opId) throw heldError();
+            }
             const check = await rt.hub.payCheck(prepared, undefined, 'check').catch(() => null);
             if (check?.kind !== 'accepted' || check.response.opId !== prepared.opId) throw heldError();
             external.current = undefined;

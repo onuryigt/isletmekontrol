@@ -109,7 +109,7 @@ const NONE: HubSnapshot = { role: 'none', hubName: null, light: null, route: nul
 export interface HubLinkDeps {
   /** Tam ödenen adisyon kendiliğinden kapanır mı (işletme ayarı). */
   autoClose?: () => boolean;
-  cloudPayment?: (entry: HubEntry, phase: 'hold' | 'check' | 'result') => Promise<boolean>;
+  cloudPayment?: (entry: HubEntry, phase: 'hold' | 'check' | 'charged' | 'result') => Promise<boolean>;
   pendingAmount?: (terminalId: string, ticketId: string) => Promise<number | undefined>;
   app: string;
   store?: Store;
@@ -524,7 +524,7 @@ export class HubLink {
     this.published = new Set(views.filter((v) => v.open).map((v) => v.ticket.id));
     const relayed = this.d.outbox.entries().filter((e) => e.relayed);
     server.state.setStatus({
-      ...(this.d.cloudPayment ? { cloudReservations: true as const, settlementProof: true as const } : {}),
+      ...(this.d.cloudPayment ? { cloudReservations: true as const, chargeNotice: true as const, settlementProof: true as const } : {}),
       cloud: this.d.cloudReachable() ? 'online' : 'offline',
       pending: relayed.filter((e) => e.state !== 'conflict').length,
       conflicts: relayed.filter((e) => e.state === 'conflict').length,
@@ -1172,7 +1172,7 @@ export class HubLink {
    * 2. aşama kesin kayıttır: para alındıktan sonra kuyruktaki kayıt fiş işaretiyle
    * (`localPrinted`) ana kasaya gönderilir (`sendPay`).
    */
-  async payCheck(e: NewOutboxEntry, timeoutMs: number = HUB_LIMITS.payCheckMs, cloudPhase?: 'hold' | 'check' | 'result'): Promise<
+  async payCheck(e: NewOutboxEntry, timeoutMs: number = HUB_LIMITS.payCheckMs, cloudPhase?: 'hold' | 'check' | 'charged' | 'result'): Promise<
     | { kind: 'accepted'; response: CommandResponse }
     | { kind: 'rejected'; response: CommandResponse }
     | { kind: 'unreachable' }

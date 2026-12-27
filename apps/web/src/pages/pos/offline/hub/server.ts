@@ -320,7 +320,7 @@ export function payStale(cmd: Record<string, unknown>, view: HubTicketView | nul
 // ------------------------------------------------------------ çekirdek
 
 export interface HubServerDeps {
-  cloudPayment?: (entry: HubEntry, phase: 'hold' | 'check' | 'result') => Promise<boolean>;
+  cloudPayment?: (entry: HubEntry, phase: 'hold' | 'check' | 'charged' | 'result') => Promise<boolean>;
   pendingAmount?: (terminalId: string, ticketId: string) => Promise<number | undefined>;
   /** Ana kasanın terminal kimliği ve görünen adı. */
   terminalId: string;
@@ -750,6 +750,11 @@ export class HubServer {
     const who = e.origin.terminalId;
     const max = HUB_LIMITS.payReserveMaxMs;
     for (const [id, r] of this.payReservations) if (!r.localOp && r.until <= now && now >= r.since + 2 * max) this.payReservations.delete(id);
+    // Bu yalnız mevcut ayırmayı işaretler. Hesap değişse de para çekilmiş olabilir.
+    if (cmd.cloudPhase === 'charged') {
+      if (await this.d.cloudPayment?.(e, 'charged').catch(() => false)) return this.reply(e, 'accepted', { cloudHeld: true });
+      return this.reject(e, 'PAY_STALE', 'Çekim bildirimi ayırmayla eşleşmedi.');
+    }
     if (cmd.cloudPhase === 'result') {
       if (await this.d.cloudPayment?.(e, 'result').catch(() => false)) return this.reply(e, 'accepted', { cloudHeld: true });
       return this.reject(e, 'PAY_STALE', 'Ödeme sonucu ayırmayla eşleşmedi.');

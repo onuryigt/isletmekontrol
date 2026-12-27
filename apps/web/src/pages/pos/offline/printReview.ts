@@ -10,6 +10,7 @@ export interface PrintReview {
   closeEpoch?: number;
   reservedHub?: boolean;
   notifyingHub?: boolean;
+  chargeNotified?: boolean;
   returnedBy?: string;
   scope?: string;
   recovery?: { mode: 'FULL' | 'AMOUNT'; tip: number; allocated?: boolean };
@@ -177,6 +178,26 @@ export class PrintReviews {
     this.refresh();
   }
 
+  // Başka kasadan gelen bilgi yerel bir PAY komutu oluşturmaz.
+  async noteRemoteCharge(terminalId: string, match: (r: PrintReview) => boolean) {
+    let found = false;
+    const rows = await this.db.updateMeta<PrintReview[]>(key(terminalId), (items = []) =>
+      items.map(r => {
+        if (r.terminalId !== terminalId || !r.originTerminalId || !match(r)) return r;
+        found = true;
+        return { ...r, external: 'CHARGED' as const, abandonBy: undefined, closingExternal: undefined };
+      }));
+    if (found) this.refresh();
+    return found && rows.some(r => match(r) && r.external === 'CHARGED');
+  }
+
+  async chargeDelivered(item: PrintReview) {
+    await this.db.updateMeta<PrintReview[]>(key(item.terminalId), (items = []) => items.map(r =>
+      r.opId === item.opId && r.ticketId === item.ticketId && r.membershipId === item.membershipId &&
+      r.methodId === item.methodId && r.amount === item.amount && r.external === 'CHARGED' && !r.originTerminalId
+        ? { ...r, chargeNotified: true } : r));
+  }
+
   async routeCharge(item: PrintReview, accepted: boolean) {
     const rows = await this.db.updateMeta<PrintReview[]>(key(item.terminalId), (items = []) =>
       items.map(r => r.opId === item.opId && r.external === 'CHARGED' && !r.abandonBy &&
@@ -314,9 +335,13 @@ export class PrintReviews {
     for (const listener of this.listeners) listener();
   }
 
-  async remove(terminalId: string, opId: string) {
+  async remove(terminalId: string, opId: string, reviewed?: PrintReview) {
     this.clearConfirmation(terminalId, opId);
-    await this.db.updateMeta<PrintReview[]>(key(terminalId), (rows = []) => rows.filter(row => row.opId !== opId));
+    await this.db.updateMeta<PrintReview[]>(key(terminalId), (rows = []) => {
+      if (reviewed && rows.some(r => r.opId === opId && r.originTerminalId && r.external === 'CHARGED' &&
+          reviewed.external !== 'CHARGED')) throw review();
+      return rows.filter(row => row.opId !== opId);
+    });
   }
 
   refresh() { for (const listener of this.listeners) listener(); }
