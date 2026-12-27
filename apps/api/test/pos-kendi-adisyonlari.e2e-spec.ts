@@ -37,6 +37,8 @@ describe('yalnız kendi adisyonları', () => {
     const { all } = await floorTickets();
     expect(all.map((t) => t.id).sort()).toEqual([mine.id, other.id, quick.id].sort());
     expect(all.some((t) => t.hidden)).toBe(false);
+    expect(mine.ownerMembershipId).toBe(k.cashier.membershipId);
+    expect(all.find((t) => t.id === other.id).ownerMembershipId).toBe(k.manager.membershipId);
     expect((await k.W().get('/pos/terminal/ops').expect(200)).body.can.viewAllTickets).toBe(true);
     await k.W().get(`/pos/tickets/${other.id}`).expect(200);
   });
@@ -46,7 +48,7 @@ describe('yalnız kendi adisyonları', () => {
     expect((await k.W().get('/pos/terminal/ops').expect(200)).body.can.viewAllTickets).toBe(false);
     const { f, all } = await floorTickets();
     expect(all.map((t) => t.id).sort()).toEqual([mine.id, other.id].sort());
-    expect(all.find((t) => t.id === other.id)).toMatchObject({ hidden: true, total: 0, itemCount: 0, customerName: null, waiterName: k.manager.name });
+    expect(all.find((t) => t.id === other.id)).toMatchObject({ hidden: true, total: 0, itemCount: 0, customerName: null, waiterName: k.manager.name, ownerMembershipId: k.manager.membershipId });
     expect(all.find((t) => t.id === mine.id)).toMatchObject({ total: mine.total, itemCount: 1 });
     expect(f.areas.flatMap((a: any) => a.tables).find((t: any) => t.id === tables[1]).state).not.toBe('EMPTY');
     expect((await k.W().get('/pos/tickets').query({ view: 'OPEN' }).expect(200)).body.map((t: any) => t.id)).toEqual([mine.id]);
@@ -162,9 +164,17 @@ describe('yalnız kendi adisyonları', () => {
     const own = (await k.W().get(`/pos/ops/${paid}`).expect(200)).body;
     expect(own).toMatchObject({ applied: true, ticket: { id: t.id } });
     expect(own.hidden).toBeUndefined();
+    expect(own.payment).not.toHaveProperty('originalPaymentMethodId');
+    await k.W().post(`/pos/tickets/${t.id}/unlock`).expect(200);
     await k.db.query('UPDATE pos_tickets SET waiter_membership_id = $2 WHERE id = $1', [t.id, k.manager.membershipId]);
     await k.W().get(`/pos/tickets/${t.id}`).expect(403);
     expect((await k.W().get(`/pos/ops/${paid}`).expect(200)).body).toMatchObject({ applied: true, ticket: null, hidden: true, payment: { status: 'SUCCESS', paymentMethodId: cash, amount: 1_000, tip: 0 } });
+    // Yöntemi sonradan düzeltilen ödemede ilk yöntem de söylenir; düzeltmenin öteki bilgisi gelmez.
+    const now = (await k.M().get(`/pos/tickets/${t.id}`).expect(200)).body;
+    await k.kit.cmd(k.M(), now, { type: 'PAYMENT_EDIT', paymentId: now.payments[0].id, paymentMethodId: k.methods.meal.id });
+    const edited = (await k.W().get(`/pos/ops/${paid}`).expect(200)).body;
+    expect(edited).toMatchObject({ hidden: true, payment: { paymentMethodId: k.methods.meal.id, originalPaymentMethodId: cash, amount: 1_000 } });
+    expect(edited.payment.edits).toBeUndefined();
     const closed = (await k.W().post(`/pos/ops/${lost}/abandon`).send({ ticketId: t.id, startedByMembershipId: k.cashier.membershipId, amount: 500 }).expect(200)).body;
     expect(closed).toMatchObject({ applied: false, abandoned: {}, ticket: null, hidden: true });
     expect((await k.M().get(`/pos/ops/${paid}`).expect(200)).body).toMatchObject({ applied: true, ticket: { id: t.id } });

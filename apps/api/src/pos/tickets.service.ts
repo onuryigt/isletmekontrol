@@ -98,7 +98,7 @@ import { discardEmptyTickets } from './empty-ticket';
 import { scopeLineNote } from './note-presets';
 import { clientTime, offlineCommandAt } from './offline-time';
 import { prepareLanguage } from '../i18n/language';
-import { assertTicketsVisible, OWNER_FIELDS, publicTickets, seesAllTickets, visibleTickets } from './ticket-visibility';
+import { assertTicketsVisible, OWNER_FIELDS, publicTickets, seesAllTickets, ticketOwner, visibleTickets } from './ticket-visibility';
 import { tmsg } from '../i18n/msg';
 
 /** Aynı kapatılmış kimlik için saklanan en çok geç ödeme kaydı (gönderen ve tutar başına bir satır). */
@@ -222,6 +222,7 @@ export function ticketView(t: TicketRow) {
     typeName: t.typeName,
     waiterMembershipId: t.waiterMembershipId,
     waiterName: t.waiterName,
+    ownerMembershipId: ticketOwner(t),
     billRequestedAt: t.billRequestedAt,
     payingAt: t.payingAt,
     lastOrderAt: t.lastOrderAt,
