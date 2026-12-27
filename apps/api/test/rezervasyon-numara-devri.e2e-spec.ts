@@ -113,6 +113,27 @@ describe('numara el değiştirince üye silme', () => {
       expect((await points(heir.id)).balance).toBe(100);
     });
 
+    it('kapanmış satışın puanı numara devredilse de eski sahibinde kalır; yeniden seçilen müşteri geçerlidir', async () => {
+      const p = phone();
+      const old = await member(p, 'Eski Sahip');
+      const close = async (quantity: number) => pay((await add(await choose(await open(), p), quantity)).id);
+      const refunded = await close(2), again = await close(1), chosen = await close(1);
+      expect(await points(old.id)).toEqual({ balance: 400, earned: 400, visits: 3 });
+      await change(old.id, phone());
+      const heir = await member(p, 'Yeni Sahip');
+      // İade yalnız eski sahibinin puanını, iade edilen kadar düşer.
+      await cmd(M(), refunded, { type: 'REFUND', lines: [{ lineId: refunded.lines[0].id, quantity: 1 }], reason: 'Müşteri iade etti' });
+      expect([(await points(old.id)).balance, (await points(heir.id)).balance]).toEqual([300, 0]);
+      await repay(again.id);
+      expect([(await points(old.id)).balance, (await points(heir.id)).balance]).toEqual([300, 0]);
+      // Kasiyer yeniden açılan adisyonda müşteriyi yeniden seçerse adisyon numaranın bugünkü sahibinindir.
+      let t = (await cmd(M(), await ticketOf(chosen.id), { type: 'REOPEN', reason: 'Ödeme düzeltme' })).ticket;
+      t = (await cmd(M(), t, { type: 'PAYMENT_VOID', paymentId: t.payments[0].id, reason: 'Yanlış yöntem' })).ticket;
+      await choose(t, p);
+      await pay(t.id);
+      expect([(await points(old.id)).balance, (await points(heir.id)).balance]).toEqual([200, 100]);
+    });
+
     it('iade fişi asıl adisyonun sahibini izler', async () => {
       const p = phone();
       const old = await member(p, 'Eski Sahip');
