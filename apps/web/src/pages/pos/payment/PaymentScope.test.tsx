@@ -236,3 +236,34 @@ it.each([true, false])('ana kasaya bağlı masada kart yolu aşama kuyruğuna d�
   if (quick) expect(prepareExternal).toHaveBeenCalledWith(card.id, 5000, initial, expect.objectContaining({ mode: 'FULL' }));
   else expect(screen.getByRole('dialog')).toBeVisible();
 });
+
+it.each(['beklerken', 'yanıt anında', 'pencere açılınca'])('kart ayırması yalnız hiç gösterilmeyen pencere için bırakılır (ekran %s kapandı)', async phase => {
+  const shown = phase === 'pencere açılınca';
+  let accept!: () => void;
+  const prepareExternal = vi.fn(() => new Promise<void>(resolve => { accept = resolve; }));
+  const cancelExternal = vi.fn();
+  const runPay = vi.fn();
+  const deps = {
+    api: {}, methods: [card], ops: null, staff: { name: 'Kasiyer' }, server: initial,
+    settings: { confirmPayment: true }, online: true, busy: false, readOnly: false, payAllowed: true,
+    queue: { active: false, hubCash: true, shared: true, allowCash: true, cardLater: false },
+    prepareExternal, cancelExternal, isDraft: () => false, run: vi.fn(), runPay, adopt: vi.fn(),
+    notify: vi.fn(), onFatal: () => false, onPaid: vi.fn(),
+  } as unknown as PaymentDeps;
+  const ui = render(<Pos deps={deps} method={card} />);
+  await act(async () => { fireEvent.click(screen.getByText('Öde')); });
+  expect(prepareExternal).toHaveBeenCalledOnce();
+  if (shown) {
+    await act(async () => { accept(); });
+    expect(screen.getByRole('dialog')).toBeVisible();
+  }
+  if (phase === 'yanıt anında') {
+    await act(async () => { accept(); await Promise.resolve(); ui.unmount(); });
+  } else {
+    ui.unmount();
+    if (!shown) await act(async () => { accept(); });
+  }
+  expect(cancelExternal).toHaveBeenCalledTimes(shown ? 0 : 1);
+  if (!shown) expect(cancelExternal).toHaveBeenCalledWith();
+  expect(runPay).not.toHaveBeenCalled();
+});

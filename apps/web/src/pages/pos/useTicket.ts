@@ -704,15 +704,16 @@ export function useTicket(
     });
   }, [rt, optimisticNow, tr]);
 
-  const external = useRef<NewOutboxEntry | undefined>(undefined);
+  type CardHold = NewOutboxEntry & { localReservation?: true };
+  const external = useRef<CardHold | undefined>(undefined);
   useEffect(() => () => {
     const pending = external.current;
     if (pending) rt.printReviews.finish(pending.opId);
   }, [rt]);
-  const releaseExternal = useCallback(async (hold: NewOutboxEntry) => {
+  const releaseExternal = useCallback(async (hold: CardHold) => {
     try {
       if (!await rt.printReviews.claimExternalCancel(hold.terminalId, hold.opId)) return;
-      await rt.results.save(hold, { status: 'REJECTED' });
+      if (!hold.localReservation) await rt.results.save(hold, { status: 'REJECTED' });
       await rt.printReviews.remove(hold.terminalId, hold.opId);
     } finally { rt.printReviews.finish(hold.opId); }
   }, [rt]);
@@ -729,10 +730,11 @@ export function useTicket(
     const staff = rt.staff;
     const terminalId = rt.terminalId;
     const remaining = amountsOf(ticket).remaining;
+    const local = rt.hub.role === 'hub';
     const online = rt.hub.onlineHoldReady;
-    const ready = () => online ? rt.hub.onlineHoldReady : rt.hub.route === 'hub';
+    const ready = () => local ? rt.hub.role === 'hub' : online ? rt.hub.onlineHoldReady : rt.hub.route === 'hub';
     if (!staff || rt.offline || !rt.db.persistent || !ready() ||
-        rt.hub.mirror.hub?.cloudReservations !== true || external.current) {
+        (!local && rt.hub.mirror.hub?.cloudReservations !== true) || external.current) {
       throw new ApiError(409, 'Ana kasa ayırmaya hazır değil. Kart çekmeyin.', 'POS_HUB_CARD_HELD');
     }
     const current = () => rt.terminalId === terminalId && rt.staff?.membershipId === staff.membershipId &&
@@ -754,8 +756,17 @@ export function useTicket(
     await rt.printReviews.begin({
       opId: hold.opId, ticketId: ticket.id, terminalId, membershipId: staff.membershipId, staffName: staff.name,
       amount, at: hold.createdAt, ticket: rt.ticketName(ticket.id), card: true, confirmation: true,
-      external: 'ASK', reservedHub: true, methodId, expectedRemaining: remaining, scope: externalScope(ticket), recovery: recoveryFields(intent),
+      external: 'ASK', ...(local ? { reservedHere: true } : { reservedHub: true }), methodId, expectedRemaining: remaining, scope: externalScope(ticket), recovery: recoveryFields(intent),
     });
+    if (local) {
+      const saved = { ...hold, localReservation: true as const };
+      if (!current()) {
+        await releaseExternal(saved);
+        throw new ApiError(409, 'Hesap değişti. Kart çekmeyin.', 'POS_PAY_CHANGED');
+      }
+      external.current = saved;
+      return;
+    }
     const ack = await rt.hub.payCheck(hold, undefined, online ? 'onlineHold' : 'hold').catch(() => null);
     if (!current() || ack?.kind !== 'accepted' || ack.response.cloudHeld !== true || ack.response.opId !== hold.opId) {
       await releaseExternal(hold).catch(() => {});
@@ -814,7 +825,7 @@ export function useTicket(
       if (prepared && (prepared.cmd?.type !== 'PAY' || prepared.terminalId !== terminalId ||
           prepared.membershipId !== staff.membershipId || prepared.ticketId !== ticketId || o.queue ||
           prepared.cmd.paymentMethodId !== cmd.paymentMethodId || prepared.cmd.amount !== cmd.amount ||
-          prepared.cmd.expectedRemaining !== expectedRemaining || (rt.hub.route !== 'hub' && !rt.hub.onlineHoldReady))) {
+          prepared.cmd.expectedRemaining !== expectedRemaining || (prepared.localReservation ? rt.hub.role !== 'hub' : rt.hub.route !== 'hub' && !rt.hub.onlineHoldReady))) {
         if (cmd.externalCardConfirmed && !o.queue && prepared.cmd?.type === 'PAY' &&
             prepared.terminalId === terminalId && prepared.ticketId === ticketId && prepared.membershipId === staff.membershipId &&
             prepared.cmd.paymentMethodId === cmd.paymentMethodId && prepared.cmd.amount === cmd.amount) {
@@ -833,7 +844,7 @@ export function useTicket(
           ...((o.cashMethod || o.cashFallback) && !simpleCash && !cashShare && { manualCash: true }),
           ...(cashShare && { cashShare }),
           ...((cashShare || simpleCash) && cmd.tendered !== undefined && { tendered: cmd.tendered }) }),
-        ...(cmd.externalCardConfirmed && { external: 'CHARGED' as const, reservedHub: !!prepared,
+        ...(cmd.externalCardConfirmed && { external: 'CHARGED' as const, reservedHub: !!prepared && !prepared.localReservation, reservedHere: prepared?.localReservation,
           expectedRemaining, scope: seen ? externalScope(seen) : undefined, recovery: recoveryFields(cmd) }),
         terminalId, opId, ticketId, membershipId: staff.membershipId, staffName: staff.name, ticket: rt.ticketName(ticketId),
         methodId: cmd.paymentMethodId, tip: cmd.tip ?? 0,
@@ -842,7 +853,7 @@ export function useTicket(
         await rt.verifyBeforePayment(ticketId);
         verify(serverRef.current);
         if (o.queue) return queuePay(cmd, opId, o.label, !!o.force, o.cash ? 'cash' : 'new');
-        let hold = prepared;
+        let hold: NewOutboxEntry | undefined = prepared?.localReservation ? undefined : prepared;
         const report = async (ticket: Ticket, paymentId?: string) => {
           const p = ticket.payments.find(p => p.id === paymentId);
           if (!hold || hold.cmd?.type !== 'PAY' || !p?.id || p.amount !== hold.cmd.amount ||
@@ -861,13 +872,19 @@ export function useTicket(
         try {
           const heldError = () => new ApiError(409, 'Ana kasada ödeme doğrulanamadı. Yeniden tahsil etmeyin. Ödeme geçmişini kontrol edin.', 'POS_HUB_CARD_HELD');
 
-          if (prepared) {
+          if (prepared?.localReservation) {
+            external.current = undefined;
+          } else if (prepared) {
+            const beforeSendFailure = async (): Promise<never> => {
+              if (cmd.externalCardConfirmed) await rt.printReviews.markUnsentCharge(terminalId, opId).catch(() => {});
+              throw heldError();
+            };
             if (cmd.externalCardConfirmed && rt.hub.mirror.hub?.chargeNotice) {
               const ack = await rt.hub.payCheck(prepared, undefined, 'charged').catch(() => null);
-              if (ack?.kind !== 'accepted' || !ack.response.cloudHeld || ack.response.opId !== opId) throw heldError();
+              if (ack?.kind !== 'accepted' || !ack.response.cloudHeld || ack.response.opId !== opId) return beforeSendFailure();
             }
             const check = await rt.hub.payCheck(prepared, undefined, 'check').catch(() => null);
-            if (check?.kind !== 'accepted' || check.response.opId !== prepared.opId) throw heldError();
+            if (check?.kind !== 'accepted' || check.response.opId !== prepared.opId) return beforeSendFailure();
             external.current = undefined;
           } else if (rt.hub.route === 'hub') {
             // Yalnız tutar ve işlem kimliği. Kalemler, kart bilgileri ve onay ana kasaya gitmez.
