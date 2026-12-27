@@ -5,8 +5,9 @@ import { normalizePackage } from '../../lib/posOptions';
 import { fmtMoney } from '../../lib/format';
 import { useLanguage } from './terminalLanguage';
 
-export function useLegacyMenu(id: string, channel: SaleChannel, eligible: boolean) {
+export function useLegacyMenu(id: string, channel: SaleChannel, eligible: boolean, retry?: () => Promise<void>) {
   const { t } = useLanguage();
+  const [busy, setBusy] = useState(false);
   const [revision, update] = useState(0);
   useEffect(() => {
     if (!eligible) return;
@@ -30,7 +31,13 @@ export function useLegacyMenu(id: string, channel: SaleChannel, eligible: boolea
     update(n => n + 1);
   }
   const notice = <>
-    <Alert severity="warning" action={!pkg && <Button color="inherit" onClick={() => setReview(record)}>{title}</Button>}>
+    <Alert severity="warning" action={<Stack sx={{ gap: 0.5 }}>
+      {retry && <Button color="inherit" disabled={busy} sx={{ minHeight: 44 }} onClick={async () => {
+        setBusy(true);
+        try { await retry(); } finally { setBusy(false); }
+      }}>{t('Tekrar dene', 'Try again')}</Button>}
+      {!pkg && <Button color="inherit" disabled={busy} onClick={() => setReview(record)}>{title}</Button>}
+    </Stack>}>
       {t('Fiyatlar güncel olmayabilir', 'Prices may be outdated')}
     </Alert>
     <Dialog open={open} onClose={close} aria-labelledby="legacy-prices">

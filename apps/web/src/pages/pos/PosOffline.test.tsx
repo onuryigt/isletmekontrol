@@ -85,6 +85,24 @@ describe('çevrimdışı satış (POS-10a)', () => {
     expect(srv.reports[0]).toMatchObject({ test: false, queued: 4, sent: 4, conflicts: 0 });
   });
 
+  it('eski fiyatı onaylamadan menüyü yeniden ister ve yalnız güncel fiyatı açar', async () => {
+    const srv = offlineServer();
+    const fetch = srv.fetchImpl;
+    let fail = true;
+    srv.fetchImpl = async (url, init) => fail && String(url).includes('/pos/menu/terminal')
+      ? new Response('{}', { status: 503 }) : fetch(url, init);
+    localStorage.setItem(POS_PACKAGE_KEY, JSON.stringify({ ...pkg, items: pkg.items.map(i => ({ ...i, price: 123456 })) }));
+    renderPos(srv, { signedIn: true });
+    await screen.findByRole('button', { name: 'Eski fiyatları incele' });
+    expect(screen.queryByRole('button', { name: /^Çay, ₺/ })).toBeNull();
+    fail = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Tekrar dene' }));
+    const item = await screen.findByRole('button', { name: /^Çay, ₺/ });
+    expect(item).not.toHaveAccessibleName(/1.234,56/);
+    expect(screen.queryByText('Fiyatlar güncel olmayabilir')).toBeNull();
+    expect(srv.opens).toHaveLength(0);
+  });
+
   it.each([502, 503, 504])('sadece menü %i dönerse eski fiyatlar onaydan önce kullanılamaz', async status => {
     const srv = offlineServer();
     const fetch = srv.fetchImpl;

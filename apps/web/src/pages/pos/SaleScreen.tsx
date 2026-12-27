@@ -156,7 +156,7 @@ export function SaleScreen({
   const [tablePrices, setTablePrices] = useState(!!initialTicket?.tableId);
   const { pkg: verifiedMenu, error: pkgError, loading: pkgLoading, refresh: refreshPkg } = tablePrices ? menus.table : menus.quick;
   const legacy = useLegacyMenu(terminal.id, tablePrices ? 'DINE_IN' : 'TAKEAWAY',
-    !verifiedMenu && rt.policy.enabled && canReviewPrices(pkgError, off.offline));
+    !verifiedMenu && rt.policy.enabled && canReviewPrices(pkgError, off.offline), off.offline ? undefined : refreshPkg);
   const pkg = verifiedMenu ?? legacy.pkg;
   const narrow = useMediaQuery('(max-width:599px)');
   const wide = useMediaQuery('(min-width:900px)');
