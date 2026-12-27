@@ -233,6 +233,7 @@ describe('ödeme formu: iskonto', () => {
       ...signedIn,
       routes: {
         ...baseRoutes(ledgerAccess()),
+        'GET /finance/ledger/meta': { paymentMethods: [{ key: 'CASH', label: 'Nakit' }] },
         'GET /finance/invoices': { today: '2026-12-13', items: [], truncated: false, totals: { count: 0, open: 0, byKind: [] }, canCreate: true, canApprove: true },
         'GET /finance/invoices/open': { total: 100000, items: [{ id: 'o1', documentNo: 'SF-1', documentDate: '2026-11-01', dueDate: null, branchName: 'Kadıköy', grandTotal: 100000, paid: 0, open: 100000, overdue: false }] },
         'POST /finance/invoices': (r: FakeRequest) => reply(201, detail({ id: 'i9', kind: 'PAYMENT', kindLabel: 'Ödeme', lines: [], ...(r.body as object) })),
@@ -250,9 +251,13 @@ describe('ödeme formu: iskonto', () => {
     expect(within(dialog).getByLabelText(/İskonto tutarı/)).toHaveValue('50');
     expect(within(dialog).getByLabelText(/Tutar \(ödenen\)/)).toHaveValue('950');
     expect(within(dialog).getByText(/hesaptan kapanan/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Kaydet ve onaya gönder' })).toBeDisabled();
+    await user.click(within(dialog).getByRole('combobox', { name: /Ödeme şekli/ }));
+    await user.click(await screen.findByRole('option', { name: 'Nakit' }));
     await user.click(within(dialog).getByRole('button', { name: 'Kaydet ve onaya gönder' }));
     await waitFor(() => expect(api.find('POST', '/finance/invoices')).toHaveLength(1));
     expect(api.find('POST', '/finance/invoices')[0].body).toMatchObject({
+      paymentMethod: 'CASH',
       kind: 'PAYMENT',
       amount: 95000,
       settlementDiscount: 5000,
