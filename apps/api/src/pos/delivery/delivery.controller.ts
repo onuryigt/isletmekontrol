@@ -16,6 +16,7 @@ import { requestLanguage } from '../../i18n/language';
 import { sealConnectionSecret } from '../../pos-hub/secret';
 import { PosAuthService, StaffCtx } from '../pos-auth.service';
 import { terminalSettings } from '../profiles.service';
+import { receivesCalls } from '../call-receivers';
 import { seenFilter } from '../qr/feedback-seen';
 import { menuLinks, menuPdf, menuSvg, menuSvgZip } from '../qr/menu';
 import { audit } from '../../audit/audit';
@@ -340,8 +341,8 @@ export class DeliveryTerminalController {
   @Post('answer/:id')
   answer(@Headers() h: Head, @Id() id: string) {
     return this.run(h, async (tx, c) => {
-      const prefs = await terminalSettings(tx, c.terminalId);
-      const hit = await tx.posServiceCall.updateMany({ where: { branchId: c.branchId, id, answeredAt: null, ...(!prefs.settings.waiterCalls ? { kind: 'PHONE' } : {}) }, data: { answeredAt: new Date() } });
+      const receives = await receivesCalls(tx, c.branchId, c.terminalId);
+      const hit = await tx.posServiceCall.updateMany({ where: { branchId: c.branchId, id, answeredAt: null, ...(!receives ? { kind: 'PHONE' } : {}) }, data: { answeredAt: new Date() } });
       if (!hit.count) throw new NotFoundException('Açık çağrı bulunamadı.');
       return { ok: true };
     });
