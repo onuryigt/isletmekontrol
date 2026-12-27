@@ -1365,17 +1365,19 @@ export function SaleScreen({
       const previous = serverRef.current?.id;
       const stale = () => request !== resumeRequest.current || previous !== serverRef.current?.id;
       const local = t && rt.outbox.entries().find((e) => e.ticketId === id && e.kind === 'OPEN');
-      if (local) {
-        const [allowed] = await visibleCached([rt.localTicket(local)]);
-        if (!allowed || stale()) return;
-        ticket.switchTo(allowed);
-        setSelectedLineId(null);
-        return;
-      }
       let restore = true;
       openingId.current = id;
       setOpening([tr('Adisyon açılıyor', 'Opening ticket'), t && ticketLabel(t)].filter(Boolean).join(' '));
       try {
+        // Yerel yetki okuması da beklerken hesap devredilebilir veya açılış iptal edilebilir.
+        if (local) {
+          const [allowed] = await visibleCached([rt.localTicket(local)]);
+          if (!allowed || stale()) return;
+          ticket.switchTo(allowed);
+          restore = false;
+          setSelectedLineId(null);
+          return;
+        }
         if (rt.offline) throw new TypeError('Çevrimdışı');
         const fresh = await api.getTicket(id);
         if (stale()) return;
@@ -1406,7 +1408,7 @@ export function SaleScreen({
           return;
         }
         if (stale()) return;
-        if (t && canReadSnapshot(err)) {
+        if (!local && t && canReadSnapshot(err)) {
           // Liste açıkken başka sekme hesabı devretmiş olabilir. Ekrandaki eski satır kanıt değildir.
           // Kesintide yalnız ana kasada açılan hesap bu cihazın deposunda yoktur. Güncel yayından doğrula.
           const known = (await rt.latestCachedTicket(t.id, t, { requireListed: true })) ?? rt.hub.hubTicket(t.id);
