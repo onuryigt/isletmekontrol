@@ -40,4 +40,6 @@ Kasa ve tabletlerde adisyon toplamı ile ana eylemi dar ekranda da erişilebilir
 
 Ana kaynak [web renkleri ve ölçüleri](apps/web/src/design/tokens.ts) ile [ortak bileşen teması](apps/web/src/theme.ts). Uygulama ve test adımları [tasarım uygulama rehberinde](docs/tasarim-dili.md). Yeni ekranlarda bu belgeden renk kodu kopyalamak yerine ortak bileşen ve tema değerlerini alın.
 
+Web uygulamasının açılış rengi ve simgeleri, mobil tema, Android telefon kurulumu ve Windows kasa pencereleri de bu paleti izler. Ortak temayı kullanamayan yerel kontrollerde sistem yazı tipi, erişilebilirlik ve platformun odak davranışı korunur. Renk değiştiğinde açılış dosyalarını ve simge üreticisini de kontrol edin.
+
 Görsel esin kaynağı [VoltAgent koleksiyonundaki OpenAI incelemesi](https://github.com/VoltAgent/awesome-design-md/blob/990a5dcc995de6690a4af28ad65c2cad0b2eb475/design-md/openai/DESIGN.md). Masa durumları ve satış akışı RoofPOS'a özgüdür.

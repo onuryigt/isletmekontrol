@@ -177,6 +177,22 @@ describe('görünüm kuralları (docs/tasarim-dili.md)', () => {
     expect(offenders(/#(00F5B8|00DCA5|006E51|91FADA|56FACA|72FFDB|063B2B|062A20|FF7824|FFAE7C)\b|\b(mint|deepMint|mandarin)\b/i)).toEqual([]);
   });
 
+  it('DESIGN.md ve uygulama açılış renkleri ortak temayı izler', () => {
+    const guide = readFileSync(join(root, '../../../DESIGN.md'), 'utf8');
+    const colors = (label: string) => guide.split('\n')
+      .find((line) => line.split('|')[1]?.trim() === label)?.toUpperCase().match(/#[A-F0-9]{6}\b/g);
+    expect(colors('Ana düğme ve yazısı')).toEqual([
+      lightTokens.button, lightTokens.buttonText, darkTokens.button, darkTokens.buttonText,
+    ]);
+    expect(colors('Dolu masa')).toEqual([tableFills.light.busy.bg, tableFills.dark.busy.bg]);
+    expect(colors('Hesap istendi')).toEqual([tableFills.light.bill.bg, tableFills.dark.bill.bg]);
+    for (const name of ['manifest', 'satis', 'uye']) {
+      const manifest = JSON.parse(readFileSync(join(root, '../public', `${name}.webmanifest`), 'utf8'));
+      expect(manifest.background_color.toUpperCase()).toBe(lightTokens.bg);
+      expect(manifest.theme_color.toUpperCase()).toBe(lightTokens.bg);
+    }
+  });
+
   it('Windows kabukları ve sunucu sayfaları eski neon rengi taşımaz; yazı lisansı derlemeye girer', () => {
     const repo = join(root, '../../..');
     const shells = readdirSync(join(repo, 'apps')).filter((d) => d.startsWith('windows-'))
