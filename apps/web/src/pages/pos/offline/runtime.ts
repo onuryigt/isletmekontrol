@@ -2037,10 +2037,19 @@ export class OfflineRuntime {
     this.kitNextAt = now + 600_000;
     const request = ++this.kitRequest;
     try {
+      const before = loadKit()?.at;
       const kit = await this.api(token).printKit();
-      if (request !== this.kitRequest || device !== this.o.getDeviceToken() ||
-          device !== readTerminalToken()) return;
-      saveKit(kit);
+      const commit = () => {
+        if (request !== this.kitRequest || device !== this.o.getDeviceToken() ||
+            device !== readTerminalToken()) return;
+        // Diğer sekme beklerken yazdıysa dönüş sırasına değil, sunucunun paket saatine bak.
+        const current = loadKit()?.at;
+        if (current && current !== before && Date.parse(current) >= Date.parse(kit.at)) return;
+        saveKit(kit);
+      };
+      const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+      if (locks?.request) await locks.request('ik.pos.printkit.write', commit);
+      else commit();
     } catch (err) {
       // Ağ hatasında normal on dakikalık süreyi bekleme. Kuyruk boşaldıkça da istek yağdırma.
       if (request === this.kitRequest && (err instanceof TypeError ||

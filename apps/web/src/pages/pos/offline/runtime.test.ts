@@ -836,3 +836,48 @@ it('yazdırma paketi eski isteği geç bitse de yeni ayar korunur', async () => 
     expect(loadKit()?.terminalName).toBe('Yeni');
   } finally { rt.stop(); writeTerminalToken(null); }
 });
+
+it.each([true, false])('iki sekmede fiş ayarı değişince daha yeni paket kalır (eski yanıt gecikti: %s)', async lateOld => {
+  const { loadKit } = await import('./localPrint');
+  writeTerminalToken('ipt');
+  const reply = (old: boolean) => Response.json({
+    version: 1, at: old ? '2026-12-01T10:00:00Z' : '2026-12-01T10:00:02Z',
+    printers: [], billPrinterId: old ? 'eski' : 'yeni',
+    ...(old ? { billLogoByColumns: { 32: { stride: 1, height: 1, bits: 'gA==' } } } : {}),
+  });
+  let finish!: (r: Response) => void;
+  const slow = new Promise<Response>(resolve => { finish = resolve; });
+  const tab = (response: Promise<Response>) => new OfflineRuntime({
+    apiBase: '/api', idbFactory: null, getDeviceToken: () => 'ipt', getSessionToken: () => 'pss',
+    fetchImpl: vi.fn(async () => response),
+  });
+  const a = tab(slow);
+  const b = tab(Promise.resolve(reply(!lateOld)));
+  try {
+    const pending = a.refreshPrintKit();
+    await b.refreshPrintKit(true);
+    finish(reply(lateOld));
+    await pending;
+    expect(loadKit()?.billPrinterId).toBe('yeni');
+    expect(loadKit()?.billLogoByColumns).toBeUndefined();
+  } finally { a.stop(); b.stop(); writeTerminalToken(null); }
+});
+
+it('fiş paketi yazma sırasındayken eşleme kalkarsa eski yazıcı dönmez', async () => {
+  const { loadKit } = await import('./localPrint');
+  writeTerminalToken('ipt');
+  const rt = new OfflineRuntime({
+    apiBase: '/api', idbFactory: null, getDeviceToken: () => 'ipt', getSessionToken: () => 'pss',
+    fetchImpl: vi.fn(async () => Response.json({ version: 1, printers: [], terminalName: 'Eski' })),
+  });
+  const request = vi.fn(async (_key: string, run: () => void) => {
+    writeTerminalToken(null);
+    run();
+  });
+  vi.stubGlobal('navigator', { locks: { request } });
+  try {
+    await rt.refreshPrintKit();
+    expect(request).toHaveBeenCalledOnce();
+    expect(loadKit()).toBeNull();
+  } finally { vi.unstubAllGlobals(); rt.stop(); writeTerminalToken(null); }
+});
