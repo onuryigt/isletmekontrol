@@ -1,5 +1,6 @@
 import type { Tx } from '../../db/prisma.service';
 import { onCommit } from '../../db/request-context';
+import { callReceivers } from '../call-receivers';
 import { effectiveSettings } from '../settings';
 
 type Kind = 'ORDER' | 'WAITER';
@@ -37,6 +38,11 @@ export const fakeKitchenPush = new FakeKitchenPush();
 
 export async function notifyTerminals(tx: Tx, scope: { accountId: string; branchId: string }, kind: Kind, id: string, driver: KitchenPushDriver = fakeKitchenPush) {
   const { accountId, branchId } = scope;
+  const send = (terminalId: string, sound: boolean) => onCommit(() => driver.send({ accountId, branchId, kind, sound, terminalId, messageId: kind + '/' + id }));
+  if (kind === 'WAITER') {
+    for (const t of await callReceivers(tx, branchId)) send(t.id, t.sound);
+    return;
+  }
   const terms = await tx.posTerminal.findMany({
     where: { accountId, branchId, revokedAt: null },
     select: { id: true, settings: true, profile: { select: { settings: true, role: true, archivedAt: true } }, branch: { select: { businessId: true } } },
@@ -47,8 +53,6 @@ export async function notifyTerminals(tx: Tx, scope: { accountId: string; branch
     const profile = t.profile?.archivedAt ? null : t.profile;
     if (['CUSTOMER_DISPLAY', 'KIOSK', 'PRINT_BRIDGE'].includes(profile?.role ?? '')) continue;
     const { values } = effectiveSettings({ business: business?.settings, profile: profile?.settings, terminal: t.settings });
-    if (kind === 'ORDER' ? !values.orderBell : !values.waiterCalls) continue;
-    const sound = kind === 'ORDER' ? values.orderBell : values.waiterCallBell;
-    onCommit(() => driver.send({ accountId, branchId, kind, sound, terminalId: t.id, messageId: kind + '/' + id }));
+    if (values.orderBell) send(t.id, true);
   }
 }
