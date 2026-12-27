@@ -145,7 +145,7 @@ export class ExpensesService {
 
   /** Listenin ilk satırları ile kategori ve ödeme türü toplamları. */
   private async listed(tx: Tx, where: Prisma.ExpenseWhereInput, keep: ((id: string) => boolean) | null) {
-    const orderBy: Prisma.ExpenseOrderByWithRelationInput[] = [{ businessDate: 'desc' }, { createdAt: 'desc' }];
+    const orderBy: Prisma.ExpenseOrderByWithRelationInput[] = [{ businessDate: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }];
     if (!keep) {
       return Promise.all([
         tx.expense.findMany({ where, include: EXPENSE_INCLUDE, orderBy, take: LIST_LIMIT + 1 }),
@@ -225,7 +225,7 @@ export class ExpensesService {
       const branches = await visibleBranches(tx, access, ['FINANCE_VIEW', 'FINANCE_MANAGE'], { ...q, includeArchived: true });
       const range = resolveRange(q.from, q.to, dayIn(this.now(), branches[0]?.tz ?? 'Europe/Istanbul'), 30);
       const { where: tagged, keep } = await tagFilter(tx, 'EXPENSE', q.tagId);
-      const orderBy: Prisma.ExpenseOrderByWithRelationInput[] = [{ businessDate: 'asc' }, { createdAt: 'asc' }];
+      const orderBy: Prisma.ExpenseOrderByWithRelationInput[] = [{ businessDate: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }];
       // Bağlı kayıtlar satır başına iki değerle sorulur: 16 binden uzun dosya tek seferde açılamaz.
       const found = await tx.expense.findMany({ where: this.where(branches, range, q, tagged), select: { id: true }, orderBy, ...(keep ? {} : { take: EXPORT_LIMIT }) });
       const ids = (keep ? found.filter((e) => keep(e.id)) : found).slice(0, EXPORT_LIMIT).map((e) => e.id);

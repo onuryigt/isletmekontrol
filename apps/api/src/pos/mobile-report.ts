@@ -132,7 +132,7 @@ export async function mobileReport(tx: Tx, accountId: string, branchId: string, 
   const names = new Map(tables.map(t => [t.id, t.name]));
   const events = await tx.posTicketEvent.findMany({
     where: { accountId, ticket: scope, type: { in: Object.keys(kinds) }, amount: { not: null }, createdAt: range },
-    orderBy: { createdAt: 'desc' }, select: { id: true, type: true, amount: true, actorName: true, payload: true, createdAt: true, ticketId: true, ticket: { select: { number: true } } },
+    orderBy: [{ createdAt: 'desc' }, { versionAfter: 'desc' }, { id: 'asc' }], select: { id: true, type: true, amount: true, actorName: true, payload: true, createdAt: true, ticketId: true, ticket: { select: { number: true } } },
   });
   const undone = await undoneEvents(tx, { accountId, ticket: scope }, dates.from, dates.to);
   const losses = events.filter(e => !undone.has(e.id)).map(operation);

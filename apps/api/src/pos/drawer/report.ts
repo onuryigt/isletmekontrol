@@ -91,7 +91,7 @@ export async function offlineChecks(tx: Tx, p: Period) {
   const branchId = p.site.id;
   const date = new Date(p.day);
   const queues = await tx.posTerminal.findMany({ where: { branchId, revokedAt: null, queuePayments: { gt: 0 } },
-    select: { id: true, name: true, queuePayments: true, queuePaymentTotal: true, queueReportedAt: true }, orderBy: { name: 'asc' } });
+    select: { id: true, name: true, queuePayments: true, queuePaymentTotal: true, queueReportedAt: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }] });
   const paid = await tx.posTicketPayment.aggregate({ where: { offline: true, status: 'SUCCESS', ticket: { branchId, businessDate: date } }, _count: true, _sum: { amount: true } });
   const unmatched = await tx.posTicketPayment.aggregate({ where: { matchStatus: 'UNMATCHED', status: 'SUCCESS', ticket: { branchId, businessDate: date } }, _count: true, _sum: { amount: true } });
   const diffs = await tx.posCashDiff.findMany({ where: { branchId, createdAt: { gte: p.from, lt: p.to } }, select: { amount: true, resolution: true } });
@@ -342,6 +342,7 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportScope =
   const { payments, refunds, collections } = await tenders(tx, p, filter);
   const logged = await tx.posTicketEvent.findMany({ where: { ticket: { branchId, ...(tables && { tableId: { in: tables } }) }, createdAt: range, terminalId, membershipId: memberId,
     type: { in: ['TREAT','VOID_LINE','CANCEL_TICKET','PRICE_OVERRIDE','DISCOUNT','WASTE_LINE' ] } },
+    orderBy: [{ createdAt: 'asc' }, { versionAfter: 'asc' }, { id: 'asc' }],
     select: { id: true, type: true, payload: true, actorName: true, membershipId: true, createdAt: true, amount: true } });
   const undone = logged.some(e => VOIDS.includes(e.type) || e.type === 'WASTE_LINE') ? await undoneEvents(tx, { ticket: { branchId } }, from, to) : new Set<string>();
   const events = logged.filter(e => !undone.has(e.id));
@@ -475,7 +476,7 @@ export async function warnings(tx: Tx, p: Period, now: Date) {
   if (noSale > (drawer?.noSaleLimit ?? 3)) alerts.push('POS_NO_SALE');
   if (counted.some(c => Object.values(c.diff).some(Boolean))) alerts.push('POS_CASH_DIFF');
   if (late.length) alerts.push('POS_TILL_OPEN');
-  const session = await tx.posDrawerSession.findFirst({ where: { branchId, closedAt: null } });
+  const session = await tx.posDrawerSession.findFirst({ where: { branchId, closedAt: null }, orderBy: [{ openedAt: 'asc' }, { id: 'asc' }] });
   const till = session && await tillCash(tx, site, session, now);
   if (till?.over) alerts.push('POS_TILL_CASH');
   return { ...(till ? { tillCash: till } : {}), alerts, staleCount, staleMinutes, ratio, past, noSale, diff: sum(counted, c => c.totalDiff), drawer, tills, late };

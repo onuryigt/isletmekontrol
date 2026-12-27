@@ -218,9 +218,9 @@ export class DrawerService {
       const open = await this.ownOnly(tx, ctx, control.open);
       const issues = await mismatches(tx, branchId, await sales(tx, p));
       const expenses = await tx.expense.findMany({ where: { branchId, businessDate: new Date(p.day), paymentMethod: 'CASH_REGISTER', deletedAt: null },
-        select: { id: true, categoryId: true, description: true, amount: true, createdByName: true, createdAt: true, source: true }, orderBy: { createdAt: 'desc' } });
-      const categories = await tx.expenseCategory.findMany({ where: { businessId, archivedAt: null }, select: { id: true, name: true }, orderBy: { sortOrder: 'asc' } });
-      const terminals = await tx.posTerminal.findMany({ where: { branchId, revokedAt: null }, select: { id: true, name: true } });
+        select: { id: true, categoryId: true, description: true, amount: true, createdByName: true, createdAt: true, source: true }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }] });
+      const categories = await tx.expenseCategory.findMany({ where: { businessId, archivedAt: null }, select: { id: true, name: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }, { id: 'asc' }] });
+      const terminals = await tx.posTerminal.findMany({ where: { branchId, revokedAt: null }, select: { id: true, name: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }] });
       const { counts, toDecide } = await spotCounts(tx, ctx.access, site, session ? [session] : []);
       const offline = await offlineChecks(tx, p);
       const today = businessToday(p.site, now);
@@ -256,8 +256,8 @@ export class DrawerService {
   /** Raporun yazıcı ve salon seçenekleri. */
   private async reportChoices(tx: Tx, accountId: string, branchId: string) {
     const where = { accountId, branchId, archivedAt: null };
-    const printers = await tx.posPrinter.findMany({ where: { ...where, ...REPORT_PRINTER }, orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true, isDefault: true } });
-    const areas = await tx.posArea.findMany({ where, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true } });
+    const printers = await tx.posPrinter.findMany({ where: { ...where, ...REPORT_PRINTER }, orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }], select: { id: true, name: true, isDefault: true } });
+    const areas = await tx.posArea.findMany({ where, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }], select: { id: true, name: true } });
     return { reportPrinters: printers, reportAreas: areas };
   }
 
