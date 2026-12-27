@@ -751,3 +751,23 @@ it('kaynak kasa dönmezse ana kasada yalnız adisyon iptaliyle çekim kalkmaz, d
   await waitFor(async () => expect(await rt.printReviews.interrupted('k')).toEqual([]));
   expect(abandon).not.toHaveBeenCalled();
 });
+
+it.each([true, false])('ana kasada kaynağı belirtilen çekimde ikinci işlem önerilmez (isim: %s)', async named => {
+  const { rt, query, abandon } = await setup();
+  await rt.printReviews.remove('k', 'op');
+  const remote = { ...row, card: true, external: 'CHARGED' as const, confirmation: true as const,
+    originTerminalId: 'private-id', originTerminalName: named ? 'Teras 2' : undefined, methodId: 'card' };
+  await rt.printReviews.restore(remote);
+  query.mockResolvedValue({ ...missing, ticketId: 't', abandoned: { at: 'now' } });
+  render(<InterruptedPayment rt={rt} terminalId="k" member="first" />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Kontrol et' }));
+  const dialog = await screen.findByRole('dialog');
+  expect(dialog).toHaveTextContent('Çekimi bildiren kasa');
+  if (named) expect(dialog).toHaveTextContent('Teras 2');
+  expect(dialog).not.toHaveTextContent('private-id');
+  expect(dialog).toHaveTextContent('Kasaya erişemiyorsanız');
+  expect(dialog).not.toHaveTextContent('Ödeme kaydı kontrol ediliyor.');
+  expect(screen.queryByRole('button', { name: /kaydet|iptal veya iadeyi bildir|Para alınmadı/i })).toBeNull();
+  expect(abandon).not.toHaveBeenCalled();
+  expect(await rt.printReviews.interrupted('k')).toHaveLength(1);
+});

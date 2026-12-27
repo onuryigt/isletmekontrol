@@ -400,7 +400,7 @@ export class OfflineRuntime {
             if (this.terminalId !== terminalId || !this.db.persistent || !paymentMethodId || !expectedRemaining || amount <= 0) return false;
             // Ana kasa bu adisyonu hiç görmemiş olabilir. Yalnız doğrulama kaydı oluştur.
             await this.printReviews.restore({
-              terminalId, originTerminalId, opId: e.opId, ticketId: e.ticketId, methodId: paymentMethodId, expectedRemaining,
+              terminalId, originTerminalId, originTerminalName: e.origin.terminalName?.trim(), opId: e.opId, ticketId: e.ticketId, methodId: paymentMethodId, expectedRemaining,
               membershipId: e.membershipId, staffName: e.staffName, ticket: this.ticketName(e.ticketId),
               card: true, confirmation: true, amount, at: new Date().toISOString(), external: 'CHARGED',
             });
@@ -429,7 +429,7 @@ export class OfflineRuntime {
               !expectedRemaining || amount <= 0 || amount > expectedRemaining) return false;
         }
         await this.printReviews.begin({
-          terminalId, originTerminalId, opId: e.opId, ticketId: e.ticketId, methodId: e.cmd.paymentMethodId, expectedRemaining: e.cmd.expectedRemaining,
+          terminalId, originTerminalId, originTerminalName: e.origin.terminalName?.trim(), opId: e.opId, ticketId: e.ticketId, methodId: e.cmd.paymentMethodId, expectedRemaining: e.cmd.expectedRemaining,
           membershipId: e.membershipId, staffName: e.staffName, ticket: this.ticketName(e.ticketId),
           card: true, confirmation: true, amount, at: new Date().toISOString(),
         });

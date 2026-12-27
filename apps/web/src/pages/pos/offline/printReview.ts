@@ -15,6 +15,7 @@ export interface PrintReview {
   scope?: string;
   recovery?: { mode: 'FULL' | 'AMOUNT'; tip: number; allocated?: boolean };
   originTerminalId?: string;
+  originTerminalName?: string;
   methodId?: string;
   tip?: number;
   expectedRemaining?: number;

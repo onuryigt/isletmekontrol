@@ -309,7 +309,7 @@ it('bildirilen çekim ana kasada saklanır, eski ekrandan para alınmadı deneme
     }
     expect((await fresh.interrupted(ANA))[0].external).toBeUndefined();
     for (let i = 0; i < 2; i++) expect((await ask('charged')).body).toMatchObject({ result: 'accepted', cloudHeld: true });
-    expect(await fresh.interrupted(ANA)).toMatchObject([{ opId, originTerminalId: IKINCI, external: 'CHARGED' }]);
+    expect(await fresh.interrupted(ANA)).toMatchObject([{ opId, originTerminalId: IKINCI, originTerminalName: 'Kasa 2', external: 'CHARGED' }]);
     await expect(fresh.remove(ANA, opId, old)).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
     await expect(fresh.deferAbandon(old, old.membershipId)).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
     expect(await ayir(s, id, UCUNCU, 6000, 6000)).toMatchObject({ result: 'rejected', paymentUncertain: true });

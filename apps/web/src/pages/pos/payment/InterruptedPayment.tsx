@@ -131,6 +131,8 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
   const allowed = local || (!rt.offline && missing === entry.opId) || busy;
   const scope = JSON.stringify([entry.opId, member, terminalId]);
   const returning = returnFor === scope && entry.external === 'CHARGED' && own;
+  const remoteCharge = !!entry.originTerminalId && entry.external === 'CHARGED';
+  const source = remoteCharge && <>{t('Çekimi bildiren kasa', 'Reporting till')} · <bdi>{entry.originTerminalName || t('Diğer kasa', 'Other till')}</bdi></>;
   const recorded = !!rt.outbox.byOp(entry.opId);
   const label = `${entry.ticket} · ${fmtMoney(entry.amount)}`;
   const parts = difference?.clientOpId === entry.opId ? [difference.cashDiff, difference.cashDiffRest]
@@ -246,15 +248,18 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
   }}>{t('Sonraki kayıt', 'Next record')}</Button>;
   return <>
     <Snackbar open={!open || !allowed} anchorOrigin={{ vertical: 'top', horizontal: 'center' }}>
-      <Alert severity="warning" action={allowed ? <Button color="inherit" sx={{ minHeight: 44 }} onClick={() => { setReturnFor(undefined); setChanged(undefined); setOpen(true); }}>{t('Kontrol et', 'Review')}</Button> : nextRecord}>
-        {error && !allowed ? t('Kayıt güncellenemedi.', 'Could not update the record.') : allowed ? label + ' · ' + t('Ödeme belirsiz. Tekrar para almayın.', 'Payment uncertain. Do not collect again.')
+      <Alert severity="warning" sx={{ overflowWrap: 'anywhere' }} action={allowed ? <Button color="inherit" sx={{ minHeight: 44 }} onClick={() => { setReturnFor(undefined); setChanged(undefined); setOpen(true); }}>{t('Kontrol et', 'Review')}</Button> : nextRecord}>
+        {remoteCharge ? <>{label} · {source} · {t('Ödeme belirsiz. Tekrar para almayın.', 'Payment uncertain. Do not collect again.')}</> : error && !allowed ? t('Kayıt güncellenemedi.', 'Could not update the record.') : allowed ? label + ' · ' + t('Ödeme belirsiz. Tekrar para almayın.', 'Payment uncertain. Do not collect again.')
           : [label, entry.staffName, t('Önceki kasiyerin kontrol etmesi gereken ödeme var.', 'The previous cashier must review a payment.')].filter(Boolean).join(' · ')}
       </Alert>
     </Snackbar>
     <Dialog open={allowed && open && pinFor !== scope && chargePin !== scope} onClose={() => setOpen(false)} aria-labelledby="print-review-title">
       <DialogTitle id="print-review-title">{label}</DialogTitle>
       <DialogContent>
-        {returnConflict === entry.opId ? <Alert severity="error">{t('Çekim sunucuda kayıtlı. Cihaz iadesini yöneticiyle karşılaştırın. Tekrar iade yapmayın.', 'Charge recorded on server. Reconcile with a manager. Do not refund again.')}</Alert>
+        {remoteCharge ? <Alert severity="warning" sx={{ overflowWrap: 'anywhere' }}>
+          <strong>{source}</strong>
+          <Typography>{t('İşlemi o kasada kontrol edin. Kasaya erişemiyorsanız cihaz fişini ve işlem numarasını yöneticiye iletin.', 'Check the transaction on that till. If it is unavailable, give the terminal slip and transaction reference to a manager.')}</Typography>
+        </Alert> : returnConflict === entry.opId ? <Alert severity="error">{t('Çekim sunucuda kayıtlı. Cihaz iadesini yöneticiyle karşılaştırın. Tekrar iade yapmayın.', 'Charge recorded on server. Reconcile with a manager. Do not refund again.')}</Alert>
           : entry.returnedBy ? <Alert severity="warning">{t('Cihaz iadesi bildirildi. Sunucu onayı bekleniyor. Tekrar iade yapmayın.', 'Device return reported. Waiting for server confirmation. Do not refund again.')}</Alert>
           : closedCharge === entry.opId ? <Alert severity="warning">{t('Kart çekildi ancak işlem kapatılmış. Tekrar tahsil etmeyin. Cihaz fişini kontrol edin ve cihazdan iptal veya iade yapın. Bu ekran bankaya talimat göndermez.', 'Card charged but the payment attempt was closed. Do not collect again. Check the terminal slip and reverse or refund on the device. This screen does not issue a refund.')}</Alert>
           : cannotRecord === entry.opId ? <Alert severity="warning">{t('Kart çekildi ancak hesaba yazılamadı. Önce cihaz fişini ve ödeme geçmişini kontrol edin. Gerekirse cihazdan iptal veya iade yapın. Bu ekran bankaya talimat göndermez.', 'Charge not recorded. Check the terminal slip and payment history before any reversal. This screen does not issue a refund.')}</Alert>
@@ -262,10 +267,12 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
           ? t('Karttan para çekildi mi? Cihazın son işlemini kontrol edin.', 'Was the card charged? Check the last terminal transaction.')
           : t('Kart çekimi onaylandı. Kayıt doğrulanana kadar tekrar çekim yapmayın.', 'Charge confirmed. Do not charge again while the record is being checked.')}</Alert>}
         <Typography>{entry.confirmation ? t('Ödeme belirsiz. Tekrar para almayın.', 'Payment uncertain. Do not collect again.') : t('Fiş basımı yarıda kaldı. Fiş tek başına ödeme kanıtı değildir.', 'Printing was interrupted. The receipt alone does not confirm payment.')}</Typography>
-        <Typography sx={{ my: 1 }}>{entry.card || entry.external
+        {!remoteCharge && <Typography sx={{ my: 1 }}>{entry.card || entry.external
           ? t('Kart cihazını ve ödeme geçmişini kontrol edin. Yeniden çekim yapmayın.', 'Check the card terminal and payment history. Do not charge again.')
-          : t('Çekmeceyi ve iki kasanın ödeme geçmişini kontrol edin. Tekrar nakit almayın.', 'Check the drawer and both payment histories. Do not collect cash again.')}</Typography>
-        <Typography variant="body2">{new Date(entry.at).toLocaleString()} · {entry.opId.slice(-8)}</Typography>
+          : t('Çekmeceyi ve iki kasanın ödeme geçmişini kontrol edin. Tekrar nakit almayın.', 'Check the drawer and both payment histories. Do not collect cash again.')}</Typography>}
+        <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
+          {new Date(entry.at).toLocaleString()} · <bdi>{remoteCharge ? entry.opId : entry.opId.slice(-8)}</bdi>
+        </Typography>
         {change && missing === entry.opId && cannotRecord !== entry.opId && <Alert severity="warning">
           {t('Hesap veya ödeme dağılımı değişti. Çekilen tutar adisyona yazılacak.', 'Bill or allocation changed. The charge will be applied as an amount.')}
           {' '}{t('Kalan', 'Remaining')} {fmtMoney(change.remaining)} · {t('Kayıttan sonra', 'After recording')} {fmtMoney(change.remaining - entry.amount)}
@@ -273,11 +280,11 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
             : (change.split === 'ITEMS' || change.allocated) && ' ' + t('Tutar kişiye veya ürüne yazılmayacak. Kalanı tutarla kapatın.', 'No item or guest allocation. Settle the rest by amount.')}
         </Alert>}
         {recorded && <Alert severity="info">{t('Bu işlem ödeme kuyruğunda.', 'This payment is queued.')}</Alert>}
-        <Alert severity="warning">{difference?.clientOpId === entry.opId
+        {(!remoteCharge || difference?.clientOpId === entry.opId) && <Alert severity="warning">{difference?.clientOpId === entry.opId
           ? t('İşlem kasa farkında. Yeniden tahsil etmeyin.', 'Cash discrepancy recorded. Do not collect again.')
           : entry.abandonBy ? t('Alınmadı kararı sunucuda doğrulanana kadar ödeme kapalı.', 'Payment is blocked until the server confirms the decision.')
           : entry.external === 'CHARGED' ? t('Ödeme kaydı kontrol ediliyor.', 'Checking the payment record.')
-          : t('Yalnız para alınmadıysa işlemi kapatın. Bu işlem iade yapmaz.', 'Only close this attempt if no money was collected. This does not issue a refund.')}</Alert>
+          : t('Yalnız para alınmadıysa işlemi kapatın. Bu işlem iade yapmaz.', 'Only close this attempt if no money was collected. This does not issue a refund.')}</Alert>}
         {parts.length > 0 && new Set(parts.map(p => p.id)).size === parts.length && Number.isSafeInteger(sum) &&
           <div>
             {parts.map(part => <Typography key={part.id}>{part.resolution === 'REFUNDED' ? t('İade edildi', 'Refunded')
@@ -294,11 +301,11 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
       <DialogActions sx={{ flexWrap: 'wrap', '& button': { minHeight: 48 } }}>
         {nextRecord}
         <Button disabled={busy} onClick={() => setOpen(false)}>{t('Sonra', 'Later')}</Button>
-        {own && cannotRecord === entry.opId && !recorded && !rt.offline && missing === entry.opId && returnConflict !== entry.opId &&
+        {!remoteCharge && own && cannotRecord === entry.opId && !recorded && !rt.offline && missing === entry.opId && returnConflict !== entry.opId &&
           <Button disabled={busy} onClick={() => returning ? void resolve() : setReturnFor(scope)}>{returning
             ? t('Cihaz fişini kontrol ettim, iptal veya iade tamamlandı', 'I checked the receipt and confirmed the reversal')
             : t('Cihazdaki iptal veya iadeyi bildir', 'Report terminal reversal')}</Button>}
-        {canRecord && !entry.returnedBy && !entry.closingExternal && cannotRecord !== entry.opId && entry.external && entry.recovery && !recorded && !entry.abandonBy && !rt.offline && missing === entry.opId &&
+        {!remoteCharge && canRecord && !entry.returnedBy && !entry.closingExternal && cannotRecord !== entry.opId && entry.external && entry.recovery && !recorded && !entry.abandonBy && !rt.offline && missing === entry.opId &&
           <Button disabled={busy} onClick={() => void recordExternal()}>{change ? t('Tutar olarak kaydet', 'Record as amount')
             : own ? t('Karttan çekildi, kaydet', 'Already charged, record payment') : t('Önceki kasiyerin çekimini kaydet', 'Record previous cashier’s charge')} · {fmtMoney(entry.amount)}</Button>}
         {entry.external !== 'CHARGED' && !recorded && !entry.abandonBy && difference?.clientOpId !== entry.opId && (defer || missing === entry.opId) &&
