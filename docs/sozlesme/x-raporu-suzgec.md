@@ -23,7 +23,7 @@ Etiket yazıcısı ve mutfak ekranı listede yoktur. Tek yazıcı varsa seçim g
 `ticketState=OPEN|CLOSED` (X, panel ve fiş isteğinde). Bayrak: `GET /pos/day-end` yanıtında `reportTicketStates: ["OPEN", "CLOSED"]`; yoksa gönderilmez. X yanıtında `applied.ticketState` gelir.
 
 - `CLOSED`: ciro, iade ve ürünler aynıdır; açık masalar, açık adisyona alınmış ön ödeme ve açık adisyondaki işlemler çıkar.
-- `OPEN`: açık adisyon satış olmadığı için ciro `0`dır, tutar "Açık masa tutarı" kartındadır. Ürün listesi açık adisyonların ürünleri, ödemeler onlara alınmış ön ödemelerdir. Tarih başından önce açılmış ve hâlâ açık olan adisyon da girer.
+- `OPEN`: açık adisyon satış olmadığı için ciro `0`dır, tutar "Açık masa tutarı" kartındadır. Ürün listesi açık adisyonların ürünleri, ödemeler onlara alınmış ön ödemelerdir. Tarih başından önce açılmış ve hâlâ açık olan adisyon da girer. `products.reconcile.revenue` burada açık adisyonların tutarıdır, ciro değildir: ekran "Ciro" değil "Açık adisyon tutarı" yazmalıdır. Fişte böyle yazar.
 - İkisinde de cari tahsilat ve kurye vardiya nakdi yoktur (salon süzgecindeki gibi). Fişte `Adisyonlar: Açık` ya da `Kapalı` yazar.
 
 ## Fiş
