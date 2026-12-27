@@ -214,7 +214,7 @@ function PlanCard({ plan, onOpen }: { plan: BonusPlan; onOpen(): void }) {
               </Box>
             </Stack>
           )}
-          {c && <PeriodMeter start={c.periodStart} end={c.periodEnd} ended={plan.state === 'PAST'} />}
+          {c && <PeriodMeter today={plan.businessToday} start={c.periodStart} end={c.periodEnd} ended={plan.state === 'PAST'} />}
           {c?.salesUnavailable && (
             <Typography variant="body2" color="warning.main" sx={{ mt: 1 }}>
               {c.salesUnavailable === 'LOYALTY_MODULE_OFF' ? translate('Sadakat modülü kapalı, yeni üye sayısı hesaplanmıyor.') : translate('Satış modülü kapalı, satışa bağlı değer hesaplanmıyor.')}
@@ -260,7 +260,7 @@ function PlanDetail({ id, onBack }: { id: string; onBack(): void }) {
     );
   const r = q.data;
   const p = r.plan;
-  const elapsed = periodElapsed(r.period);
+  const elapsed = periodElapsed(r.period, r.plan.businessToday);
 
   return (
     <>
@@ -313,7 +313,7 @@ function PlanDetail({ id, onBack }: { id: string; onBack(): void }) {
         )}
         {!r.period.ended && (
           <Box sx={{ flex: '1 1 160px', maxWidth: 260 }}>
-            <PeriodMeter start={r.period.start} end={r.period.end} ended={r.period.ended} />
+            <PeriodMeter today={r.plan.businessToday} start={r.period.start} end={r.period.end} ended={r.period.ended} />
           </Box>
         )}
       </Stack>
@@ -404,8 +404,8 @@ function PlanRules({ plan: p }: { plan: BonusPlan }) {
 }
 
 /** "Dönemin %40'ı geçti" çubuğu. */
-function PeriodMeter({ start, end, ended }: { start: string; end: string; ended: boolean }) {
-  const e = periodElapsed({ start, end, ended });
+function PeriodMeter({ start, end, ended, today }: { today: string | undefined; start: string; end: string; ended: boolean }) {
+  const e = periodElapsed({ start, end, ended }, today);
   const pct = Math.round(e * 100);
   return (
     <Box sx={{ mt: 1.5 }}>
