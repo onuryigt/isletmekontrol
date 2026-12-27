@@ -63,8 +63,6 @@
 20270301279400_api_adisyon_iptal_izni 4dab1e765f7fd6e6e6a132030da1a2be6344716296f82ef6d6cc209c54df34a1
 # Boş geçilebilen sütunlar ve genişleyen kural; eski sürüm iade bağını okumaz, iadeli faturanın açık tutarını eskisi gibi gösterir.
 20270301279500_fatura_iade_bagi 3ad3e328a534fc1ed39c74b8d8657890eb557c46c2ab247c69f90737b6d30b7c
-# Yalnız boş değerli yeni sütunlar; eski sürüm okumaz. Eski sürüme dönülecekse kategori oranlı ve şubeye özel indirimler pasife alınır (docs/sozlesme/indirim-kapsami.md).
-20270301280000_indirim_kapsami ab215b59cf88d7b889c06a8c833afe7f9164fb9142ae99a00d7b96a939276f73
 # Yeni tablo, boş geçilebilen sütunlar ve yalnız yeni sütunu yazan tetik; merkez açılmadıkça boş kalır. Eski sürüm okumaz.
 20270301279600_gelir_merkezi e08cc62fad6fa34fa5b1066e35d2e5cf692039f987d3990542b3880e1297ce21
 # Yeni tablo; şube sıra kaydetmedikçe boş kalır. Eski sürüm okumaz.
@@ -73,3 +71,5 @@
 20270301279800_dis_satinalma 0065a83f20473b45dddca1270c8216edda3631ea97ba4a1d99280d6a4ae67975
 # Boş geçilebilen iki sütun ve dizin; eski sürüm okumaz.
 20270301279900_uygulama_kuponu b4dbe5997bd677d8dd74605fd9faa3b82fee61d316d68a49f3fda98899587913
+# Yalnız boş değerli yeni sütunlar; eski sürüm okumaz. Eski sürüme dönülecekse kategori oranlı ve şubeye özel indirimler pasife alınır (docs/sozlesme/indirim-kapsami.md).
+20270301280000_indirim_kapsami ab215b59cf88d7b889c06a8c833afe7f9164fb9142ae99a00d7b96a939276f73
