@@ -136,3 +136,74 @@ it.each(['ret', 'bekleme'])('QR zorunluluğunda silme sorunu (%s) çevrimiçi a�
   expect(deletion).toHaveBeenCalledTimes(2);
   await expect(offlineLogin(db, 'term-1', ayse, '4826', { now: T0 + 1000 })).rejects.toThrow();
 }, 2500);
+
+it('tam listeden düşüp yeniden eklenen görevlinin eski kaydı geri dönmez, diğer terminal korunur', async () => {
+  const db = await setup();
+  await rememberPin(db, { terminalId: 'term-2', staff: ayse, pin: '4826', session }, { iterations: 1000, now: T0 });
+  await syncQrOnly(db, 'term-1', [], { complete: true });
+  await syncQrOnly(db, 'term-1', [{ ...ayse, qrOnly: false }], { complete: true });
+  expect(await offlineAvailability(db, 'term-1', T0 + 100)).toEqual({});
+  expect(await offlineAvailability(db, 'term-2', T0 + 100)).toHaveProperty(ayse.membershipId);
+  await rememberPin(db, { terminalId: 'term-1', staff: ayse, pin: '6392', session }, { iterations: 1000, now: T0 + 200 });
+  await expect(offlineLogin(db, 'term-1', ayse, '6392', { now: T0 + 300 })).resolves.toMatchObject({ staff: ayse });
+});
+
+it('geciken giriş tam listeden çıkarılan kişinin kaydını geri getirmez', async () => {
+  const db = createPosDb(new IDBFactory());
+  const pending = rememberPin(db, { terminalId: 'term-1', staff: ayse, pin: '4826', session }, { iterations: 1000, now: T0 });
+  await syncQrOnly(db, 'term-1', [], { complete: true });
+  await pending;
+  expect(await db.getAll('pins')).toEqual([]);
+});
+
+it('yeni açılan kasada önceki oturumun listeden düşen kaydı temizlenir, kalan personel korunur', async () => {
+  const factory = new IDBFactory();
+  const db = createPosDb(factory);
+  const other = { ...ayse, membershipId: 'second' };
+  for (const staff of [ayse, other]) {
+    await rememberPin(db, { terminalId: 'term-1', staff, pin: '4826', session: { ...session, staff } }, { iterations: 1000, now: T0 });
+  }
+  const next = createPosDb(factory);
+  await syncQrOnly(next, 'term-1', [{ ...other, qrOnly: false }], { complete: true });
+  expect(await offlineAvailability(next, 'term-1', T0 + 500)).toEqual({ second: { ok: true } });
+});
+
+describe('sunucudan gelen PIN durumu', () => {
+  const save = (db: ReturnType<typeof createPosDb>, pinVersion: string) =>
+    rememberPin(db, { terminalId: 'term-1', staff: ayse, pin: '4826', session: { ...session, staff: { ...ayse, pinVersion } } }, { iterations: 1000, now: T0 });
+  const update = (db: ReturnType<typeof createPosDb>, pinVersion: string | null) =>
+    syncQrOnly(db, 'term-1', [{ ...ayse, hasPin: !!pinVersion, pinVersion }], { complete: true });
+  it('sürüm değişince eski kayıt silinir, yeni çevrimiçi giriş kullanılabilir', async () => {
+    const db = await setup();
+    await save(db, 'a');
+    await update(db, 'a');
+    await syncQrOnly(db, 'term-1', [ayse], { complete: true });
+    expect(await db.getAll('pins')).toHaveLength(1);
+    await update(db, 'b');
+    expect(await db.getAll('pins')).toHaveLength(0);
+    await save(db, 'b');
+    await expect(offlineLogin(db, 'term-1', ayse, '4826', { now: T0 })).resolves.toMatchObject({ offline: true });
+  });
+  it('eski sürümsüz kayıt korunur ama PIN kaldırılırsa silinir', async () => {
+    const db = await setup();
+    await update(db, 'a');
+    expect(await db.getAll('pins')).toHaveLength(1);
+    await update(db, null);
+    expect(await db.getAll('pins')).toHaveLength(0);
+    await update(db, 'b');
+    await save(db, 'b');
+    expect(await db.getAll('pins')).toHaveLength(1);
+  });
+  it('çevrimiçi girişin yeni sürümü eski listeden önceliklidir', async () => {
+    const db = await setup();
+    await update(db, 'a');
+    await rememberPin(db, { terminalId: 'term-1', staff: ayse, pin: '4826', session: { ...session, staff: { ...ayse, pinVersion: 'b' } } }, { previousVersion: 'a', iterations: 1000, now: T0 });
+    expect(await db.getAll('pins')).toMatchObject([{ pinVersion: 'b' }]);
+  });
+  it('geç tamamlanan eski yazım sürüm değişikliğini geri alamaz', async () => {
+    const db = await setup();
+    await save(db, 'a');
+    await Promise.all([save(db, 'a'), update(db, 'b')]);
+    expect(await db.getAll('pins')).toHaveLength(0);
+  });
+});

@@ -504,7 +504,7 @@ export interface TerminalInfo {
 export interface TerminalHome {
   minimumVersion?: number;
   terminal: TerminalInfo;
-  staff: { membershipId: string; name: string; initials: string; locked: boolean; qrOnly?: boolean; /** D1-11: PIN hane sayısı (bilinmiyorsa yok/null). */ pinLength?: number | null }[];
+  staff: { membershipId: string; name: string; initials: string; locked: boolean; qrOnly?: boolean; hasPin?: boolean; pinVersion?: string | null; /** D1-11: PIN hane sayısı (bilinmiyorsa yok/null). */ pinLength?: number | null }[];
   /** POS-3: terminalin rolü ve geçerli ayarı. Eski sunucuda yoktur. */
   settings?: import('./posFloor').TerminalSettings;
 }
@@ -513,7 +513,7 @@ export interface TerminalHome {
 export interface StaffSession {
   sessionToken: string;
   expiresAt: string;
-  staff: { membershipId: string; name: string; initials: string };
+  staff: { membershipId: string; name: string; initials: string; pinVersion?: string | null };
 }
 
 export interface SaleCategory {
