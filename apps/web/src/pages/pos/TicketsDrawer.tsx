@@ -81,13 +81,25 @@ function TicketList({
     if (!loader.current || serial !== generation.current) return;
     setPage({ key, rows: initial, skip, more: true, busy: true });
     try {
-      const result = open && initial.length
-        ? await loader.current(term, order, skip, initial)
-        : await loader.current(term, order, skip);
+      // Önceki sayfadan bir hesap kapanırsa sıradaki satır bir basamak öne kayar.
+      // Sınırdaki kaydı tekrar oku. Aynı kimlik geldiyse keepLatest tek sürümü tutar.
+      let start = open && skip > 0 ? skip - 1 : skip;
+      let result = open && initial.length
+        ? await loader.current(term, order, start, initial)
+        : await loader.current(term, order, start);
       if (serial !== generation.current) return;
+      // Önceki arama sonuçlarından aynı anda birkaç hesap düşmüşse sınırı
+      // bir kez düzelt. Yoğun serviste arka arkaya sorgu döngüsüne girme.
+      if (open && result.previous && initial.length - result.previous.length > 1 && start > 0) {
+        start = Math.max(0, skip - (initial.length - result.previous.length));
+        initial = result.previous;
+        skip = start + 1; // Yeniden denemede bir satır geri gidilince aynı sınırdan başla.
+        result = await loader.current(term, order, start, initial);
+        if (serial !== generation.current) return;
+      }
       const unique = new Map((result.previous ?? initial).map(row => [row.id, row]));
       for (const row of result.tickets) keepLatest(unique, row);
-      setPage({ key, rows: [...unique.values()], skip: skip + result.count, more: result.count === pageSize, busy: false });
+      setPage({ key, rows: [...unique.values()], skip: start + result.count, more: result.count === pageSize, busy: false });
     } catch (error) {
       if (serial === generation.current) setPage({ key, rows: initial, skip, more: true, busy: false, error });
     }

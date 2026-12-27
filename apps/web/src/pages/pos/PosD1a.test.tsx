@@ -1198,7 +1198,7 @@ it.each(['devredildi', 'kapandı', 'ad değişti', 'ikinci sayfa', 'yanıtta yok
   } finally { watched.mockRestore(); }
 }, 20000);
 
-it.each(['devredildi', 'kapandı', 'ad değişti', 'yeni ad eşleşiyor'])('arama sayfası ilerlerken önceki sonuçtaki eski bilgiyi bırakmaz (%s)', async durum => {
+it.each(['üç hesap kapandı', 'sayfa kaydı', 'devredildi', 'kapandı', 'ad değişti', 'yeni ad eşleşiyor'])('arama sayfası ilerlerken önceki sonuçtaki eski bilgiyi bırakmaz (%s)', async durum => {
   const s = server();
   const first = renderPos(s.routes);
   await addTea();
@@ -1220,6 +1220,13 @@ it.each(['devredildi', 'kapandı', 'ad değişti', 'yeni ad eşleşiyor'])('aram
       if (req.query.get('skip') === '0') {
         await other.saveTicket(old);
         return results;
+      }
+      if (durum === 'sayfa kaydı' || durum === 'üç hesap kapandı') {
+        // İlk sayfadaki hesaplar ikinci sorgudan hemen önce kapandı. 101. hesap atlanmamalı.
+        const gone = durum === 'sayfa kaydı' ? 1 : 3;
+        for (const t of results.slice(0, gone)) await other.saveTicket({ ...t, version: t.version + 1, status: 'PAID' });
+        const shifted = [...results.slice(gone), { ...old, id: 'son', number: 201, customerName: 'Deniz Son' }];
+        return shifted.slice(Number(req.query.get('skip')));
       }
       if (durum === 'devredildi') await other.removeTicket(old.id);
       else await other.saveTicket({ ...old, version: old.version + 1, customerName: durum === 'yeni ad eşleşiyor' ? 'Deniz Güncel' : 'Ege', status: durum === 'kapandı' ? 'PAID' : 'OPEN' });

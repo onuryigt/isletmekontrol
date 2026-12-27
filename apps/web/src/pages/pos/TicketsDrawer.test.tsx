@@ -73,7 +73,7 @@ it('sonraki sayfadaki yinelenen adisyonu ve açık masayı ayıklar, sonraki ara
     .mockResolvedValueOnce({ tickets: [{ ...base, id: 'd', number: 92, customerName: 'Deniz' }], count: 1 });
   render(<TicketsDrawer {...props} mode="OPEN" tickets={[base]} loadPage={page} />);
   await userEvent.click(screen.getByRole('button', { name: 'Daha fazla göster' }));
-  expect(page).toHaveBeenCalledWith('', 'NEWEST', 100);
+  expect(page).toHaveBeenCalledWith('', 'NEWEST', 99);
   expect(buttons()).toHaveLength(2);
   search('Deniz');
   expect(await screen.findByText('Deniz')).toBeVisible();
@@ -124,6 +124,7 @@ it('sayfalar arasında yinelenen hesapta en yeni sürümün tutarını ve müşt
   await userEvent.click(screen.getByRole('button', { name: 'Daha fazla göster' }));
   await userEvent.click(screen.getByRole('button', { name: 'Daha fazla göster' }));
   expect(buttons()).toHaveLength(2);
+  expect(page.mock.calls.map(args => args[2])).toEqual([99, 198]);
   expect(screen.getByText('Güncel masa')).toBeVisible();
   expect(screen.getByText('Güncel bahçe')).toBeVisible();
   await userEvent.click(buttons()[0]);
@@ -142,4 +143,19 @@ it('arama eski müşteri kaydını geri getirmez, daha yeni sonucu gösterir', a
   expect(screen.queryByText('Deniz Eski')).toBeNull();
   expect(screen.queryByText('Ege')).toBeNull();
   expect(buttons()).toHaveLength(1);
+});
+
+it('arama sınırı düzeltildiğinde bağlantı koparsa düzeltilmiş satırdan tekrar dener', async () => {
+  const page = vi.fn()
+    .mockResolvedValueOnce({ tickets: tickets.slice(0, 3), count: 100 })
+    .mockResolvedValueOnce({ tickets: [], previous: [], count: 0 })
+    .mockRejectedValueOnce(new Error('Bağlantı yok'))
+    .mockResolvedValueOnce({ tickets: [{ ...base, customerName: 'Deniz Son' }], count: 1 });
+  render(<TicketsDrawer {...props} mode="OPEN" tickets={[]} loadPage={page} />);
+  search('Deniz');
+  await screen.findByText('Çağrı · Özgür');
+  await userEvent.click(screen.getByRole('button', { name: 'Daha fazla göster' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Yeniden dene' }));
+  expect(await screen.findByText('Deniz Son')).toBeVisible();
+  expect(page.mock.calls.map(args => args[2])).toEqual([0, 99, 97, 97]);
 });
