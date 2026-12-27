@@ -154,7 +154,8 @@ export default {
 
     // X raporu: 405 satış, 20 iade, 385 ciro
     await dialog.getByRole('tab', { name: 'X raporu' }).click();
-    for (const amount of ['₺385,00', '₺405,00', '₺20,00']) await visible(dialog.getByText(amount, { exact: true }), 10_000, `X raporunda ${amount}`);
+    const xReport = [/Toplam ciro\s+₺385,00/, /Ürün tutarı\s+₺405,00/, /İptal ve iade tutarı\s+₺20,00/, /Ödeme tutarı\s+Brüt[^\n]*\s+₺405,00/];
+    await until(async () => { const text = await dialog.innerText(); return xReport.every((row) => row.test(text)); }, { message: 'X raporu: ciro 385, ürün 405, iade 20, brüt ödeme 405 değil' });
 
     // Sayım: 500 + 130 + 45 + 100 − 20 − 30 = 725
     await dialog.getByRole('tab', { name: 'Gün sonu' }).click();
