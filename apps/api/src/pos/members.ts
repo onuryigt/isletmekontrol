@@ -78,3 +78,9 @@ export function initialsOf(name: string): string {
   const last = parts.length > 1 ? parts[parts.length - 1][0] : '';
   return `${first}${last}`.toLocaleUpperCase('tr-TR');
 }
+
+/** Bir ödemeyi başlatan kişinin adı. Hesaptan çıkarılmış kişi de bulunur; hesapta izi yoksa null. */
+export async function starterName(tx: Tx, accountId: string, id: string): Promise<string | null> {
+  const m = await tx.membership.findUnique({ where: { id }, select: { user: { select: { fullName: true } } } });
+  return m?.user.fullName ?? removedMemberName(tx, accountId, id);
+}

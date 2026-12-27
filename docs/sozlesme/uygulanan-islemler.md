@@ -84,3 +84,22 @@ Tabloda olmayan bir `payment.status` gelirse hesap kapalı kalır.
 - Çevrimdışıyken çağrılamaz: karar cihazda "sunucuda kapatılacak" diye saklanır ve bağlantı gelince, o ödemenin kuyruktaki kopyasından **önce** gönderilir. O zamana kadar cihazdaki karar geçicidir. Sunucu `applied: true` derse ödeme geçerlidir ve ekran bunu bildirir.
 - Eski sunucuda uç 404 döner: hesap tahsile açılmaz, yalnız `GET` ile işlenip işlenmediği izlenir.
 - Ödeme cihazında bekleyen kart bu yolla kapatılmaz; sunucuda kaydı olduğu için `applied: true` döner ve bugünkü "cihaza sor" adımları sürer.
+
+## Çekilmiş kartı başka personelin kaydetmesi
+
+Ayrı cihazdan kart çekildi, yanıt kayboldu ve kartı çeken kişi yok. Başka personel aynı kimlikle ödemeyi yazar:
+
+```
+POST /pos/tickets/:id/commands
+{ "type": "PAY", "clientOpId": "<aynı kimlik>", "version": 7, "paymentMethodId": "…", "mode": "AMOUNT", "amount": 2000,
+  "externalCardConfirmed": true, "startedByMembershipId": "…", "approval": { "membershipId": "…", "pin": "…" } }
+```
+
+- Destek işareti: `GET /pos/ops/:clientOpId` uygulanmamış ve kapatılmamış işlemde `acceptsStartedBy: true` döner. İşaret yoksa alan gönderilmez; eski sunucu 400 verir.
+- Başlatan gönderenin kendisiyse alan etkisizdir. Başkasıysa gönderenin onay yetkisi ya da `approval` gerekir: 403 `POS_CHARGE_APPROVAL_REQUIRED`.
+- Alan gönderilmezse sunucu başka kişinin çektiğini bilemez ve onay istemez. Göndermek ekranın sorumluluğudur.
+- Onaylayabilecek kişiler: `GET /pos/terminal/approvers?action=CHARGE_RECORD`. PIN hataları kapatmadakiyle aynıdır.
+- Hesapta izi olmayan başlatan 400 `POS_ABANDON_STARTER_INVALID`; `externalCardConfirmed` olmadan gelen alan 400 `POS_STARTER_NOT_ALLOWED`.
+- Ödemeyi alan (`takenByName`) kaydeden kişidir. Adisyon olayında `startedByName` ve onaylayan görünür; PIN onayı geçmişe `CHARGE_RECORD` işlemiyle yazılır ve onay kuralları ekranında yer almaz.
+- Tutar kalandan fazlaysa 422 `PAYMENT_EXCEEDS_REMAINING`; ne ödeme ne onay kaydı oluşur.
+- Bölme sürerken `AMOUNT` kabul edilir. Eşit bölme biter. Kişi/kalem bölmesi sürer, tutar hiçbir kişiye yazılmaz.

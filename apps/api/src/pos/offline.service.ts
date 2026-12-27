@@ -28,7 +28,7 @@ import { clientTime } from './offline-time';
 import { jobView } from './printing/print-queue.service';
 import { requestStatus } from './printing/print-terminal.service';
 import { OpenTicketDto, TicketCommandDto } from './pos.dto';
-import { type MemberAccess, removedMemberName } from './members';
+import { type MemberAccess, starterName } from './members';
 import { PAYMENT_ABANDONED } from './ops-policy';
 import { inCashDiffText, lockPayChain, remainingChain, remainingPaymentKey, restDiffKey, restDiffs } from './pay-chain';
 import { requireTakePayment } from './payments';
@@ -767,7 +767,7 @@ export class PosOfflineService {
       const cashDiff = diffView(diff ?? rest);
       const cashDiffRest = diff ? diffView(rest) : null;
       // Başka şubenin işlemi görünmez (aynı hesapta da).
-      if (!ev || ev.ticket.branchId !== ctx.branchId) return { clientOpId, applied: false as const, cashDiff, print: printJobs.length ? { status: requestStatus(printJobs), jobs: printJobs } : null };
+      if (!ev || ev.ticket.branchId !== ctx.branchId) return { clientOpId, applied: false as const, acceptsStartedBy: true as const, cashDiff, print: printJobs.length ? { status: requestStatus(printJobs), jobs: printJobs } : null };
       const ticket = await this.tickets.viewIn(tx, ctx, ev.ticketId);
       // "Alınmadı" diye kapatılmış ödeme uygulanmamıştır ve artık uygulanamaz.
       if (ev.type === PAYMENT_ABANDONED) return { clientOpId, applied: false as const, abandoned: { at: ev.createdAt, byName: ev.actorName }, ticketId: ev.ticketId, ticket, cashDiff, ...(cashDiffRest ? { cashDiffRest } : {}), print: null };
@@ -786,7 +786,7 @@ export class PosOfflineService {
     const startedBy = dto.startedByMembershipId.toLowerCase();
     const { role, starter, head } = await this.db.run({ accountId: ctx.accountId }, async (tx) => ({
       role: (await terminalSettings(tx, ctx.terminalId)).role,
-      starter: (await tx.membership.findUnique({ where: { id: startedBy }, select: { user: { select: { fullName: true } } } }))?.user.fullName ?? (await removedMemberName(tx, ctx.accountId, startedBy)),
+      starter: await starterName(tx, ctx.accountId, startedBy),
       head: await tx.posTicket.findUnique({ where: { id: dto.ticketId }, select: { id: true, number: true, branchId: true } }),
     }));
     requireTakePayment({ ctx, role });

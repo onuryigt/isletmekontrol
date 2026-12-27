@@ -25,6 +25,8 @@ export type ApprovalAction = (typeof APPROVAL_ACTIONS)[number];
  * Onayı kurala bağlı değildir; bu yüzden `APPROVAL_ACTIONS` içinde yer almaz (o liste kural ekranını besler).
  */
 export const PAYMENT_ABANDONED = 'PAYMENT_ABANDONED';
+/** Başka personelin ayrı cihazdan çektiği kartın ödeme olarak yazılması. Onayı kurala bağlı değildir. */
+export const CHARGE_RECORD = 'CHARGE_RECORD';
 
 export const APPROVAL_ACTION_LABEL: Record<ApprovalAction, string> = {
   LINE_VOID: 'Kalem iptali',
