@@ -84,6 +84,8 @@ interface SessionValue {
   swapToken(token: string): void;
   logout(): void;
   selectAccount(id: string | null): void;
+  /** Ekran kapanmış olsa da ardışık istekten önce ilk oturumu doğrular. */
+  isCurrentSession(): boolean;
   refreshMe(): Promise<void>;
   /** Destek ekibinin salt okunur görüntülemesi açıksa bilgisi. */
   view: PlatformViewState | null;
@@ -135,6 +137,9 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
   const interval = useRef<number | undefined>(undefined);
   const tokenRef = useRef(token);
   const accountRef = useRef(accountId);
+  // Aynı oturumun jetonu yenilenirken dosya yüklemesi sürebilir. Yeni
+  // girişte, kullanıcı aynı olsa bile önceki formun işlemi devralınmaz.
+  const sessionVersion = useRef(0);
   tokenRef.current = token;
   accountRef.current = accountId;
 
@@ -159,6 +164,7 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
     setLocked(false);
     tokenRef.current = null;
     accountRef.current = null;
+    sessionVersion.current++;
     setToken(null);
     setAccountId(null);
     qc.clear();
@@ -245,6 +251,7 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
       write(ACCOUNT_KEY, newAccountId);
       tokenRef.current = newToken;
       accountRef.current = newAccountId;
+      sessionVersion.current++;
       qc.clear();
       setToken(newToken);
       setAccountId(newAccountId);
@@ -485,6 +492,8 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
     leaveView();
   }, [api, leaveView]);
 
+  const version = sessionVersion.current;
+  const owner = me.data?.user?.id;
   const value: SessionValue = {
     locked,
     setInteractive,
@@ -501,6 +510,11 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
     swapToken,
     logout,
     selectAccount,
+    isCurrentSession: () => {
+      if (!owner || !validAccountId || !tokenRef.current || sessionVersion.current !== version || accountRef.current !== validAccountId) return false;
+      const current = qc.getQueryData<{ user: User; accounts: AccountSummary[] }>(['me', tokenRef.current]);
+      return current?.user?.id === owner && current.accounts.some(account => account.id === validAccountId);
+    },
     refreshMe,
     view,
     endView,
