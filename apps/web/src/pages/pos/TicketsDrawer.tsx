@@ -24,7 +24,7 @@ type LoadPage = (q: string, sort: typeof orders[Sort], skip: number) => Promise<
 const fold = (text: string) => text.toLocaleLowerCase('tr-TR').replace(/ı/g, 'i').normalize('NFD').replace(/\p{M}/gu, '').trim();
 
 // Sayfalar çakışabilir. Yanıt sırası adisyonun sürüm sırası değildir.
-function keepLatest(rows: Map<string, Ticket>, ticket: Ticket) {
+export function keepLatest(rows: Map<string, Ticket>, ticket: Ticket) {
   const known = rows.get(ticket.id);
   if (!known || ticket.version >= known.version) rows.set(ticket.id, ticket);
 }

@@ -70,7 +70,7 @@ import { isRetryable, canReadSnapshot, conflictTicket, type PosApi } from './pos
 import { entryQuantity, MAX_ENTRY, KgDialog, MultiplierDialog } from './QuantityDialogs';
 import { SetMenuDialog } from './SetMenuDialog';
 import { TicketPanel } from './TicketPanel';
-import { type DrawerMode, ticketSearchMatch, TicketsDrawer } from './TicketsDrawer';
+import { type DrawerMode, keepLatest, ticketSearchMatch, TicketsDrawer } from './TicketsDrawer';
 import { OpsRetry } from './OpsRetry';
 import { TopBar } from './TopBar';
 import { PosShellContext, shellNav, usePosShell } from './PosShell';
@@ -2147,14 +2147,32 @@ export function SaleScreen({
         transferred={transferred}
         loadPage={drawer && canPage && !rt.offline ? async (q, sort, skip) => {
           try {
+            const request = drawerRequest.current;
+            const before = drawer === 'OPEN' ? new Set((await rt.snapshots.openTickets()).map(t => t.id)) : undefined;
             const rows = await api.listTickets(drawer, { q, sort, skip });
             if (drawer !== 'OPEN') return { tickets: rows, count: rows.length };
             const member = opsCtl.ops?.can.viewAllTickets === true ? undefined : session.staff.membershipId;
-            const page = await rt.snapshots.openPage(rows, member);
+            // İlk sayfa da aramaya katılır. Arama temizlenince eski bilgi geri gelmesin.
+            const base = drawerTickets ?? [];
+            const candidates = [...rows, ...base];
+            const checked = await rt.snapshots.openPage(candidates, member, before);
+            const versions = new Map<string, Ticket>();
+            for (const row of checked) keepLatest(versions, row);
+            const latest = new Map(stillOpen([...versions.values()]).map(t => [t.id, t]));
+            const page = rows.flatMap(row => latest.get(row.id) ?? []);
+            if (request === drawerRequest.current) {
+              const removed = candidates.filter(t => !latest.has(t.id));
+              if (removed.length) setTransferred(ids => new Set([...ids, ...removed.map(t => t.id)]));
+              if (base.some(t => latest.get(t.id) !== t)) {
+                const updated = base.flatMap(t => latest.get(t.id) ?? []);
+                setDrawerTickets(existing => existing === base ? updated : existing);
+                setOpenTickets(existing => existing === base ? updated : existing);
+              }
+            }
             // Sunucunun bulduğu sürümden farklı bir kayıt dönerse aramayı tekrar uygula.
             const original = new Set(rows);
             const matches = ticketSearchMatch(q);
-            return { tickets: stillOpen(page).filter(row => original.has(row) || matches(row)), count: rows.length };
+            return { tickets: page.filter(row => original.has(row) || matches(row)), count: rows.length };
           } catch (err) {
             onFatal(err);
             throw err;

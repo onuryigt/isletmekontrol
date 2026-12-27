@@ -1156,3 +1156,44 @@ it.each(['güncel', 'devredildi', 'kapandı', 'ad değişti'])('arama ikinci say
     watched.mockRestore();
   }
 }, 20000);
+
+it.each(['devredildi', 'kapandı', 'ad değişti', 'ikinci sayfa', 'yanıtta yok'])('arama sürerken başka sekmede değişen hesabı eski adıyla göstermez (%s)', async durum => {
+  const s = server();
+  const first = renderPos(s.routes);
+  await addTea();
+  first.unmount();
+  const rows = Array.from({ length: 100 }, (_, i) => ({ ...s.ticket!, id: 'ara' + i, number: i + 1 }));
+  const old = { ...rows[0], customerName: 'Deniz Eski', ownerMembershipId: session.staff.membershipId };
+  if (durum !== 'ikinci sayfa') rows[0] = old;
+  else rows[0] = { ...rows[0], id: 'farklı' };
+  const marker = { ...old, id: 'kontrol', number: 102, customerName: 'Deniz Kontrol' };
+  const { OfflineRuntime } = await import('./offline/runtime');
+  const { Snapshots } = await import('./offline/snapshots');
+  const watched = vi.spyOn(OfflineRuntime.prototype, 'onUi');
+  try {
+    s.routes['GET /pos/tickets'] = async (req: FakeRequest) => {
+      if (!req.query.get('q')) return req.query.get('skip') ? rows.slice(99) : rows;
+      const rt = watched.mock.contexts.at(-1);
+      if (!(rt instanceof OfflineRuntime)) throw new Error('Kasa başlatılamadı');
+      const other = new Snapshots(rt.db);
+      if (durum === 'kapandı' || durum === 'ad değişti') {
+        await other.saveTicket({ ...old, version: old.version + 1, customerName: 'Ege', status: durum === 'kapandı' ? 'PAID' : 'OPEN' });
+      } else await other.removeTicket(old.id);
+      return durum === 'yanıtta yok' ? [marker] : [old, marker];
+    };
+    renderPos(s.routes);
+    fireEvent.click(await screen.findByLabelText(/^Bekleyenler \(100\+?\)$/));
+    const search = await screen.findByLabelText('Adisyon, masa, müşteri veya görevli');
+    const rt = watched.mock.contexts.at(-1);
+    if (!(rt instanceof OfflineRuntime)) throw new Error('Kasa başlatılamadı');
+    if (durum === 'ikinci sayfa') await rt.snapshots.saveTicket(old);
+    await waitFor(async () => expect(await rt.snapshots.ticket(old.id)).not.toBeNull());
+    fireEvent.change(search, { target: { value: 'Deniz' } });
+    expect(await screen.findByText(/Deniz Kontrol/, {}, { timeout: 5000 })).toBeVisible();
+    expect(screen.queryByText(/Deniz Eski/)).toBeNull();
+    expect(screen.queryByText('Ege')).toBeNull();
+    fireEvent.change(search, { target: { value: '' } });
+    expect(screen.queryByText(/Deniz Eski/)).toBeNull();
+    expect(!!screen.queryByText('Ege')).toBe(durum === 'ad değişti');
+  } finally { watched.mockRestore(); }
+}, 20000);
