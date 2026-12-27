@@ -829,7 +829,8 @@ export async function tableLock(tx: Tx, ids: (string | null | undefined)[]) {
 }
 
 /** Terminalde gizli bölümün masasında yeni adisyon açılmaz, oraya adisyon ya da ürün taşınmaz, oradakiyle birleştirilmez. Seçilen bölümlerin hepsi kaldırılmışsa kural yok. */
-export async function assertAreaVisible(tx: Tx, branchId: string, areaIds: string[], areaId: string) {
+export async function assertAreaVisible(tx: Tx, { branchId, terminalId }: Pick<StaffCtx, 'branchId' | 'terminalId'>, areaIds: string[], areaId: string) {
+  if (!terminalId) return;
   if (!areaIds.length || areaIds.includes(areaId) || !(await tx.posArea.count({ where: { id: { in: areaIds }, branchId, archivedAt: null } }))) return;
   throw new ForbiddenException({ statusCode: 403, code: 'POS_AREA_HIDDEN', message: tmsg('Bu bölüm bu terminalde kapalı.') });
 }
@@ -848,7 +849,7 @@ async function moveTable(env: OpsEnv) {
   await gate(env, { action: 'MOVE_TABLE', amount: 0, summary: `Masa taşıma #${t.number}` });
   await tableLock(tx, [t.tableId, dto.tableId]);
   const target = await loadTable(tx, ctx, dto.tableId);
-  await assertAreaVisible(tx, ctx.branchId, env.settings.areaIds, target.areaId);
+  await assertAreaVisible(tx, ctx, env.settings.areaIds, target.areaId);
   const open = await tx.posTicket.findMany({ where: { tableId: target.id, status: 'OPEN', id: { not: t.id } }, select: { id: true, number: true, total: true, ...OWNER_FIELDS } });
   if (open.length && !env.settings.multiTicket) {
     throw new ConflictException({ statusCode: 409, code: 'TABLE_OCCUPIED', message: tmsg('{name} masasında açık adisyon var (#{number}); birleştirmeyi seçebilirsiniz.', { name: target.name, number: open[0].number }), tickets: publicTickets(ctx, open) });
@@ -867,7 +868,7 @@ async function loadTarget(env: OpsEnv, id: string) {
   const held = lockOf(target, env.now.getTime());
   if (held && held.membershipId !== env.ctx.membershipId) throw env.host.lockedError(target, held);
   const table = target.tableId && env.settings.areaIds.length ? await env.tx.posTable.findUnique({ where: { id: target.tableId }, select: { areaId: true } }) : null;
-  if (table) await assertAreaVisible(env.tx, env.ctx.branchId, env.settings.areaIds, table.areaId);
+  if (table) await assertAreaVisible(env.tx, env.ctx, env.settings.areaIds, table.areaId);
   return target;
 }
 
@@ -959,7 +960,7 @@ async function moveLines(env: OpsEnv) {
         throw new ConflictException({ statusCode: 409, code: 'POS_TARGET_CHANGED', message: tmsg('Masadaki adisyon bu sırada değişti. Yeniden deneyin.') });
       }
     } else {
-      await assertAreaVisible(tx, ctx.branchId, env.settings.areaIds, table.areaId);
+      await assertAreaVisible(tx, ctx, env.settings.areaIds, table.areaId);
       targetId = await env.host.createTableTicket(tx, ctx, table.id);
       created = true;
     }
