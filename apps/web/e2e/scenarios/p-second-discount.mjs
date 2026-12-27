@@ -44,8 +44,11 @@ export default {
     const total = async () => (await sql('SELECT total FROM pos_tickets WHERE branch_id = $1', [branchId]))[0].total;
     const dialog = page.getByRole('dialog').last();
     const discount = async (action, rate) => {
-      await until(async () => (await dialog.count()) || (await page.keyboard.press('F6'), false), { message: 'adisyon işlemleri açılmadı' });
-      await dialog.locator('button', { hasText: action }).click();
+      // Kapanmakta olan önceki pencere açılmış sayılmasın.
+      await until(async () => !(await page.getByRole('dialog').count()), { message: 'önceki pencere kapanmadı' });
+      const item = dialog.locator('button', { hasText: action });
+      await until(async () => (await item.count()) || (await page.keyboard.press('F6'), false), { message: 'adisyon işlemleri açılmadı' });
+      await item.click();
       await dialog.locator('button', { hasText: new RegExp(`^%${rate}$`) }).click();
       await dialog.getByRole('radio', { name: 'Sadık müşteri' }).click();
       await dialog.locator('button', { hasText: /^İndirim uygula/ }).click();
