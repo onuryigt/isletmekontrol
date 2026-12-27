@@ -13,7 +13,7 @@ import { PosEventsService } from './events.service';
 import { membersWithAccess } from './members';
 import { verifyPin } from './pin-check';
 import { StaffCtx } from './pos-auth.service';
-import { assertTicketsVisible } from './ticket-visibility';
+import { assertTicketsVisible, seesAllTickets, visibleTickets } from './ticket-visibility';
 import { ApprovalPinDto, TicketCommandDto } from './pos.dto';
 import { PosTicketsService } from './tickets.service';
 import { guard as guardFiscal } from './edocument/fiscal.service';
@@ -135,6 +135,9 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
       const policies = await tx.posRemotePolicy.findMany({ where: { accountId: access.accountId, branchId: { in: branches.map(b => b.id) } } });
       const byBranch = new Map(policies.map(p => [p.branchId, p.settings as unknown as RemotePolicyDto]));
       // u-pano: panelde bekleyenler en uzun bekleyenden başlar; terminalin sırası değişmez.
+      // Kasada başkasının adisyonunu göremeyen kişi, onun bekleyen talebinin tutarını da görmez.
+      const shown = terminal && !seesAllTickets(terminal)
+        ? new Set((await tx.posTicket.findMany({ where: { id: { in: rows.map(r => r.ticketId) }, ...visibleTickets(terminal) }, select: { id: true } })).map(t => t.id)) : null;
       const now = new Date();
       const ordered = terminal ? rows : panelOrder(rows, now);
       return { branches: branches.map(b => ({ ...b, requesters: requesterSummary(rows.filter(r => r.branchId === b.id)) })),
@@ -147,6 +150,7 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
           canDecideHere(policy, access.membershipId, terminal?.terminalId) &&
           canDecide({ access, membershipId: access.membershipId }, branch, r.action, policy);
         // Diğer garsonlar açık talebin yalnız işlem özetini görür.
+        if (terminal && !own && !permitted && shown && !shown.has(r.ticketId)) return { id: r.id, ticketId: r.ticketId, summary: '', decision: r.decision, expiresAt: r.expiresAt, action: r.action, amount: 0, hidden: true };
         if (terminal && !own && !permitted) return { id: r.id, ticketId: r.ticketId, summary: r.summary, decision: r.decision, expiresAt: r.expiresAt, action: r.action, amount: r.amount };
         const local = !terminal || r.terminalId === terminal.terminalId;
         return { ...r, own, scheduled, local, canDecide: permitted && !own, ...waitInfo(r, now) };

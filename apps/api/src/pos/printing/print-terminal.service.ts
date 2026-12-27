@@ -37,6 +37,9 @@ export function requestStatus(jobs: { status: string }[]): string {
   return 'DISPATCHED';
 }
 
+/** Müşterinin tutarlarını taşıyan fişler. */
+const MONEY_RECEIPTS: string[] = ['BILL', 'RECEIPT'];
+
 @Injectable()
 export class PosPrintTerminalService {
   constructor(
@@ -423,13 +426,15 @@ export class PosPrintTerminalService {
   }
 
   private guard(ctx: StaffCtx) {
-    return (job: PosPrintJob) => {
+    return async (job: PosPrintJob, tx: Tx) => {
       if (job.branchId !== ctx.branchId)
         throw new NotFoundException({
           statusCode: 404,
           code: 'POS_PRINT_JOB_NOT_FOUND',
           message: 'Yazdırma işi bulunamadı.',
         });
+      // Mutfak fişini herkes yeniden bastırır (yazıcı arızası beklemez); tutar taşıyan fiş adisyonun iznine bağlıdır.
+      if (MONEY_RECEIPTS.includes(job.kind)) await assertTicketsVisible(tx, ctx, [job.ticketId]);
     };
   }
 

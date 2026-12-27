@@ -38,6 +38,7 @@ import { cashInTill, clearTillCash, onlySession, systemTotals, tillCash, tillCas
 import { MAIN_TILL, openMinutes, overdueTill } from './tills';
 import { assignMoney, dayMoney, type Late, lateRefunds, lateSum, lateView, lockUnassigned, loose, type MoneyRows, oneUnit, outsideTotals, type OutsideTotals, sessionMoney, share, type Share } from './sessions';
 import { isDayClosed, unfinishedDays } from './days';
+import { seesAllTickets, visibleTickets } from '../ticket-visibility';
 import { type Earlier, earlierParts, reopenDay } from './day-parts';
 import { dayTotals, json, saveClosing, type DayTotals, type SessionCount } from './finance';
 import { currencyCode, moneyUnit } from '../../sales/currency';
@@ -214,6 +215,7 @@ export class DrawerService {
       const till = session && tillState(p.site, session, now);
       const people = (await membersWithAccess(tx, accountId)).filter(m => m.access.coversBranch('POS_TAKE_PAYMENT', site));
       const control = await checks(tx, p, now);
+      const open = await this.ownOnly(tx, ctx, control.open);
       const issues = await mismatches(tx, branchId, await sales(tx, p));
       const expenses = await tx.expense.findMany({ where: { branchId, businessDate: new Date(p.day), paymentMethod: 'CASH_REGISTER', deletedAt: null },
         select: { id: true, categoryId: true, description: true, amount: true, createdByName: true, createdAt: true, source: true }, orderBy: { createdAt: 'desc' } });
@@ -235,7 +237,7 @@ export class DrawerService {
         unmatched: numbers.map(t => ({ ...t, reason: reasons.get(t.id) })), suggested: (counted ?? previous)?.carryOver ?? null,
         canReport, canSpotCount: !!session && canSpotCount(ctx, session.cashierId), acceptsRequestId: true, acceptsSessionId: true, canOpenDrawer: permission(ctx, 'POS_CASH_DRAWER'), canApprove: permission(ctx, 'POS_APPROVE'),
         people: people.map(m => ({ id: m.membershipId, name: m.fullName, approve: m.access.coversBranch('POS_APPROVE', site) })),
-        terminals, control: { ...control, issues: issues.length, offline }, expenses, categories, denominations: DENOMINATIONS,
+        terminals, control: { ...control, open, issues: issues.length, offline }, expenses, categories, denominations: DENOMINATIONS,
         timeline: canReport ? await history(tx, accountId, branchId, p.from, p.to) : [],
         drawer: { id: drawer.id, name: MAIN_TILL, main: true }, part: session?.part ?? (closed ? Math.max(1, parts.part - 1) : parts.part),
         canReopenDay: closed && parts.days.length > 0 && p.day === today && payer && todays?.status !== 'APPROVED', reopened: parts.days.filter(d => d.reopenedAt).map(d => ({ part: d.part, at: d.reopenedAt, by: d.reopenedBy, reason: d.reopenReason })),
@@ -268,6 +270,13 @@ export class DrawerService {
   }
 
   /** Gün sonunun önündeki ilk engel; sıra `finish` ile aynıdır. */
+  /** Başkasının adisyonunu göremeyen kişiye onun tutarı ve sahibi gitmez; satır, günün neden bitmediğini anlatmak için kalır. */
+  private async ownOnly(tx: Tx, ctx: StaffCtx, open: Awaited<ReturnType<typeof checks>>['open']) {
+    if (seesAllTickets(ctx) || !open.length) return open;
+    const own = new Set((await tx.posTicket.findMany({ where: { id: { in: open.map(t => t.id) }, ...visibleTickets(ctx) }, select: { id: true } })).map(t => t.id));
+    return open.map(t => own.has(t.id) ? t : { ...t, total: 0, unpaid: 0, terminalId: null, memberId: null, hidden: true });
+  }
+
   private async finishBlock(tx: Tx, p: Period, { session, counted, closed, control, past, expired }: { session: PosDrawerSession | null; counted: number; closed: boolean;
     control: Awaited<ReturnType<typeof checks>>; past: boolean; expired: boolean }) {
     if (closed) return 'DAY_CLOSED';

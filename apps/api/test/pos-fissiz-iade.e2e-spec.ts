@@ -97,6 +97,23 @@ describe('fişsiz iade', () => {
     await k.M().put('/pos/stock-outs').send({ menuItemId: k.items.kebap, out: false }).expect(200);
   });
 
+  it('satıştan sonra tükenen seçenek ve ciro dışı ürün de doğru iade edilir', async () => {
+    const api = k.kit.api(k.A);
+    const { businessId } = k.A;
+    const group = (await api.post('/pos/option-groups').send({ businessId, name: 'Süt', minSelect: 0, maxSelect: 1, options: [{ name: 'Yulaf sütü', priceDelta: 1_000 }] }).expect(201)).body;
+    const category = (await api.post('/pos/menu/categories').send({ businessId, name: 'Depozito', kind: 'EXCLUDED' }).expect(201)).body.id;
+    const item = async (body: object) => (await api.post('/pos/menu/items').send({ businessId, taxRateBp: 1000, ...body }).expect(201)).body.id as string;
+    const latte = await item({ name: 'Latte', price: 9_000 });
+    await api.put(`/pos/menu/items/${latte}/option-groups`).send({ groupIds: [group.id] }).expect(200);
+    const deposit = await item({ name: 'Şişe depozitosu', price: 5_000, menuCategoryId: category });
+    const optionId = (await k.db.query('SELECT id FROM pos_options WHERE group_id = $1', [group.id])).rows[0].id;
+    await k.M().put('/pos/stock-outs').send({ optionId, out: true }).expect(200);
+    const r = (await send(O, { items: [{ menuItemId: latte, quantity: 1, options: [{ optionId }] }, { menuItemId: deposit, quantity: 1 }] }).expect(200)).body;
+    expect(r.amount).toBe(15_000);
+    expect((await k.db.query('SELECT total, non_revenue_total FROM sales WHERE id = $1', [r.saleId])).rows[0]).toEqual({ total: 15_000, non_revenue_total: 5_000 });
+    expect((await k.db.query('SELECT name FROM sale_items WHERE sale_id = $1 AND non_revenue', [r.saleId])).rows).toEqual([{ name: 'Şişe depozitosu' }]);
+  });
+
   it('hesap sahibi onaysız yapar; iade raporunda ve satış ayrıntısında adıyla görünür', async () => {
     const r = (await send(O, {}).expect(200)).body;
     const api = k.kit.api(k.A);

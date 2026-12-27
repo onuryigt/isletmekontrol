@@ -97,7 +97,7 @@ import { discardEmptyTickets } from './empty-ticket';
 import { scopeLineNote } from './note-presets';
 import { clientTime, offlineCommandAt } from './offline-time';
 import { prepareLanguage } from '../i18n/language';
-import { assertTicketsVisible, seesAllTickets, visibleTickets } from './ticket-visibility';
+import { assertTicketsVisible, OWNER_FIELDS, publicTickets, seesAllTickets, visibleTickets } from './ticket-visibility';
 import { tmsg } from '../i18n/msg';
 
 export const TICKET_INCLUDE = {
@@ -673,9 +673,9 @@ export class PosTicketsService {
       if (!row || row.branchId !== ctx.branchId || row.archivedAt || row.area.archivedAt) throw bad('POS_TABLE_NOT_FOUND', tmsg('Masa bulunamadı.'));
       // Kesintide açılmış adisyon, ayar o arada değişse de kaybolmaz.
       if (!(dto.offline && cfg.offline?.enabled)) await assertAreaVisible(tx, ctx.branchId, cfg.settings.areaIds, row.areaId);
-      const open = await tx.posTicket.findMany({ where: { tableId: row.id, status: 'OPEN' }, select: { id: true, number: true } });
+      const open = await tx.posTicket.findMany({ where: { tableId: row.id, status: 'OPEN' }, select: { id: true, number: true, total: true, ...OWNER_FIELDS } });
       if (open.length && !cfg.settings.multiTicket) {
-        throw new ConflictException({ statusCode: 409, code: 'TABLE_OCCUPIED', message: tmsg('{name} masasında açık adisyon var (#{number}).', { name: row.name, number: open[0].number }), tickets: open });
+        throw new ConflictException({ statusCode: 409, code: 'TABLE_OCCUPIED', message: tmsg('{name} masasında açık adisyon var (#{number}).', { name: row.name, number: open[0].number }), tickets: publicTickets(ctx, open) });
       }
       if (cfg.settings.guestCountRequired && !dto.guestCount && !dto.guests) throw bad('POS_GUEST_COUNT_REQUIRED', tmsg('Kişi sayısını girin.'));
       table = row;
@@ -1422,8 +1422,8 @@ export class PosTicketsService {
   }
 
   /** Ürünün şubedeki tanımıyla seçimi çözer (`choosable`: kasa seçim penceresi açar); seçim hatası 400 ve açıklamalı kod. */
-  private async resolve(tx: Tx, ctx: StaffCtx, menuItemId: string, dto: TicketCommandDto, portionPick: string | null = null, channel = 'TAKEAWAY', tableId: string | null = null) {
-    const defs = await loadMenuDefs(tx, ctx.businessId, ctx.branchId, [menuItemId]);
+  private async resolve(tx: Tx, ctx: StaffCtx, menuItemId: string, dto: TicketCommandDto, portionPick: string | null = null, channel = 'TAKEAWAY', tableId: string | null = null, returned = false) {
+    const defs = await loadMenuDefs(tx, ctx.businessId, ctx.branchId, [menuItemId], { returned });
     await applyChannel(tx, ctx.branchId, channel, defs, tableId);
     const def = defs.items.get(menuItemId);
     if (!def) throw bad('POS_ITEM_NOT_FOUND', tmsg('Ürün bulunamadı.'));
@@ -1599,13 +1599,13 @@ export class PosTicketsService {
     }
     checkNights(item.saleUnit, qty);
     const e = effectivePrice(item, item.prices[0]);
-    if (!e.available) throw bad('POS_ITEM_UNAVAILABLE', tmsg('{name} bu şubede satışa kapalı.', { name: item.name }));
+    if (!e.available && !effects.returned) throw bad('POS_ITEM_UNAVAILABLE', tmsg('{name} bu şubede satışa kapalı.', { name: item.name }));
     // Müşterinin sipariş kanallarında saati menü kuralları denetler; burada personelin girdiği satışta aranır.
     const saleAt = effects.waste || effects.returned ? undefined : fromCart ? effects.saleAt : orderedAt ?? new Date();
     if (saleAt) assertSaleWindow(item, ctx.timezone, saleAt);
     // POS-3: şubede tükendi işaretli ürün eklenemez; sayaçlıysa sayaç düşer (bütün terminallere anında yayılır).
     const limitStart = await this.consume(tx, ctx, item.id, item.name, qty, effects);
-    const r = await this.resolve(tx, ctx, item.id, dto, portionPick, channel, t.tableId);
+    const r = await this.resolve(tx, ctx, item.id, dto, portionPick, channel, t.tableId, effects.returned);
     if (saleAt) await assertSaleWindowOf(tx, ctx, r.children.map((c) => c.menuItemId), saleAt);
     // POS-4: açık fiyatlı ürün — fiyat satışta girilir (katalog fiyatı önerilen fiyattır).
     let listUnitPrice: number | null = null;
@@ -1665,7 +1665,7 @@ export class PosTicketsService {
       });
       await this.createChildren(tx, ctx, t.id, line.id, item.menuCategory?.name ?? null, r.children, qty, t.lines.length + 1);
       // POS-4b: açık fiyatlı ürün önerilen fiyattan farklı fiyatla satıldıysa fiyat değişikliği kaydı ("Açık fiyat").
-      if (listUnitPrice !== null && listUnitPrice !== r.unitPrice) {
+      if (listUnitPrice !== null && listUnitPrice !== r.unitPrice && !effects.returned) {
         await recordPriceChanges(tx, { accountId: ctx.accountId, businessId: ctx.businessId }, [
           { externalId: `pos-line:${line.id}:${dto.clientOpId}`, productName: line.name, productCode: line.code, category: line.categoryName, oldPrice: listUnitPrice, newPrice: r.unitPrice, reason: 'Açık fiyat', changedById: ctx.membershipId, changedByName: ctx.staffName, changedAt: new Date(), branchId: ctx.branchId },
         ]);

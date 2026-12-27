@@ -13,7 +13,7 @@ Sunucu hazır, ekran yapılmadı. Müşteri ürünü getirir ama adisyon bulunam
   "reason": "sebep", "reasonNote": null, "approval": { "membershipId": "uuid", "pin": "0000" } }
 ```
 
-- En çok 40 ürün. Seçenek, menü bileşeni ve açık fiyatlı üründe `unitPrice` adisyona eklemedeki gibidir. Tükenen ya da satış saati dışındaki ürün de iade edilir; kalan adet değişmez.
+- En çok 40 ürün. Seçenek, menü bileşeni ve açık fiyatlı üründe `unitPrice` adisyona eklemedeki gibidir. Tükenen, şubede satışa kapatılan ya da satış saati dışındaki ürün de iade edilir; kalan adet değişmez.
 - `amount` kuruştur ve isteğe bağlıdır: boşsa ürünlerin bugünkü fiyatı. Daha azı ürünlere oranla bölünür, fazlası 400 `POS_REFUND_INVALID` alır.
 - `restock` boşsa ürün stoğa dönmez.
 - Sebepler `GET /pos/terminal/ops` içindeki `reasons.REFUND` listesidir.

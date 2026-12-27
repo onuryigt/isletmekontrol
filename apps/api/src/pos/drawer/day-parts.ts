@@ -74,3 +74,9 @@ export async function reopenDay(tx: Tx, ctx: StaffCtx, day: string, reason: stri
       ...(closing ? { closing: { countedCash: closing.countedCash, carryOver: closing.carryOver, openingFloat: closing.openingFloat, lines: closing.lines.map(l => ({ name: l.name, declared: l.declaredAmount })) } } : {}) } });
   return { day, part: last.part + 1, reopenedAt: now };
 }
+
+/** Bu gün sonları yeniden açılmış ve henüz kapanmamış bir güne mi ait. */
+export async function dayReopened(tx: Tx, branchId: string, businessDate: Date, closeIds: string[]): Promise<boolean> {
+  const last = await tx.posDrawerDay.findFirst({ where: { branchId, businessDate }, orderBy: { part: 'desc' }, select: { reopenedAt: true, dayCloseId: true } });
+  return !!last?.reopenedAt && !!last.dayCloseId && closeIds.includes(last.dayCloseId);
+}

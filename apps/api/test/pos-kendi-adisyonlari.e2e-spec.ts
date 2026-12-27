@@ -54,6 +54,27 @@ describe('yalnız kendi adisyonları', () => {
     expect((await floorTickets(k.M())).all).toHaveLength(3);
   });
 
+  it('kasa durumunda ve bekleyen onayda başkasının tutarı gelmez', async () => {
+    const rows = (await k.W().get('/pos/day-end').expect(200)).body.control.open;
+    expect(rows).toHaveLength(3);
+    expect(rows.find((t: any) => t.id === other.id)).toMatchObject({ hidden: true, total: 0, unpaid: 0, memberId: null });
+    expect(rows.find((t: any) => t.id === mine.id)).toMatchObject({ total: mine.total, unpaid: mine.total });
+    expect((await k.M().get('/pos/day-end').expect(200)).body.control.open.find((t: any) => t.id === other.id).total).toBe(other.total);
+    const twice = await k.W().post('/pos/tickets').send({ clientOpId: randomUUID(), tableId: tables[1] }).expect(409);
+    expect(twice.body.tickets).toEqual([{ id: other.id, number: other.number, hidden: true }]);
+  });
+
+  it('başkasının tutarlı fişini yeniden bastıramaz; mutfak fişi beklemez', async () => {
+    const add = async (kind: string) => (await k.db.query(
+      `INSERT INTO pos_print_jobs (id, account_id, branch_id, printer_id, kind, ticket_id, content, document, status, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, '', '{}', 'FAILED', now()) RETURNING id`, [randomUUID(), k.A.accountId, k.A.branchId, randomUUID(), kind, other.id])).rows[0].id as string;
+    const retry = async (kind: string) => (await k.W().post(`/pos/print/jobs/${await add(kind)}/retry`).send({ expectedRevision: '0' })).body.code;
+    expect(await retry('BILL')).toBe('POS_TICKET_NOT_YOURS');
+    expect(await retry('RECEIPT')).toBe('POS_TICKET_NOT_YOURS');
+    expect(await retry('KITCHEN')).toBe('POS_PRINT_CHANGED');
+    await k.db.query('DELETE FROM pos_print_jobs WHERE ticket_id = $1', [other.id]);
+  });
+
   it('başkasının adisyonunu açamaz, değiştiremez, ona ürün taşıyamaz ve yazdıramaz', async () => {
     const no = async (r: any) => expect((await r.expect(403)).body.code).toBe('POS_TICKET_NOT_YOURS');
     const cmd = (body: object, id = other.id, version = other.version) => k.W().post(`/pos/tickets/${id}/commands`).send({ clientOpId: randomUUID(), version, ...body });

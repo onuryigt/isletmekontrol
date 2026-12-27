@@ -86,8 +86,9 @@ export async function linkedSaleKeys(tx: Tx, businessId: string, keys: string[])
  * Ürün tanımları. `rootIds` verilirse yalnız o ürünler (ve set menü
  * bileşenleri) okunur; verilmezse işletmenin satıştaki bütün ürünleri.
  */
-export async function loadMenuDefs(tx: Tx, businessId: string, branchId: string, rootIds: string[] | null): Promise<MenuDefs> {
-  const out = await loadStockOuts(tx, branchId);
+export async function loadMenuDefs(tx: Tx, businessId: string, branchId: string, rootIds: string[] | null, { returned = false } = {}): Promise<MenuDefs> {
+  // İade edilen ürün satıldıktan sonra tükenmiş olabilir: tükendi işaretine bakılmaz.
+  const out = returned ? { items: new Set<string>(), options: new Set<string>(), remaining: new Map<string, number>() } : await loadStockOuts(tx, branchId);
   const readItems = async (args: Pick<Prisma.PosMenuItemFindManyArgs, 'where' | 'orderBy'>): Promise<ItemRow[]> => {
     const items = await tx.posMenuItem.findMany({ ...args, select: ITEM_SELECT });
     if (!items.length) return [];

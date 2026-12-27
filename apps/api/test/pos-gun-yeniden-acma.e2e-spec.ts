@@ -1,5 +1,6 @@
 /** Erken alınan gün sonunun aynı gün geri açılması (docs/pos-8.md "Günü yeniden açmak"). */
 import { Client } from 'pg';
+import { PosSyncService } from '../src/pos-hub/pos-sync.service';
 import { testEnv } from './helpers';
 import { Till, tillKit } from './pos-kasa-gun-kit';
 import { setup } from './pos9-kit';
@@ -67,6 +68,12 @@ describe('Gün yeniden açılır', () => {
     const late = await k.offlineSale(k.items.cay, 2000, new Date(Date.now() - 10 * 60_000));
     expect(late.results.map(r => r.status)).toEqual(['ok', 'ok', 'ok']);
     expect((await k.payment(late.id)).drawer_session_id).toBe(second.id);
+    // İki gün sonu arasında satış Z'den fazladır; bu bir uyuşmazlık değildir.
+    const sync = k.app.get(PosSyncService);
+    const soon = new Date(Date.now() + 2 * 3600_000);
+    expect((await sync.checkAccount(k.A.accountId, soon)).zMismatches).toBe(0);
+    const today = (await k.state()).day;
+    expect((await k.kit.api(k.A).get('/pos-hub/day-closes').query({ from: today, to: today }).expect(200)).body.groups).toEqual([expect.objectContaining({ reopened: true, status: 'OK' })]);
     const end = await k.count(second.id, { cash: 12900, carryOver: 500, reason: 'Eksik' });
     expect(end).toMatchObject({ dayEnded: true, part: 2, z: { total: 12000, receiptCount: 2, cashTotal: 12000, cardTotal: 0 }, diff: { cash: -100, card: 0, mobile: 0 }, dayDifference: 0,
       cash: 42900, card: 2000, tills: [{ sessionId: first.id, share: { total: 32000 } }, { sessionId: second.id, share: { total: 12000 } }] });
