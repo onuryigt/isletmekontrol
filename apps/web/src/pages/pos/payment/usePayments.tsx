@@ -10,7 +10,7 @@
  * POS_APPROVAL_REQUIRED'de yerinde onayla yeniden gönderilir.
  */
 import { ToggleButton, ToggleButtonGroup } from '@mui/material';
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { usePosShell } from '../PosShell';
 import { ApiError } from '../../../api/client';
@@ -262,6 +262,17 @@ export function usePayments(d: PaymentDeps) {
   /** Açık pencereden kayıt denendi: sonucu bilinmeden aynı kart bir daha kaydedilmez. */
   const tried = useRef(false);
   const drawerLock = useRef(false);
+  // Sadece kart penceresi açılmadan kapanan ekranın ayırmasını bırak.
+  // Pencere gösterildiyse cihazdan çekim yapılmış olabilir, inceleme kaydı kalmalı.
+  const openingCard = useRef<{ release?: () => void } | null>(null);
+  useLayoutEffect(() => () => {
+    const pending = openingCard.current;
+    openingCard.current = null;
+    pending?.release?.();
+  }, []);
+  useLayoutEffect(() => {
+    if (step?.reserved) openingCard.current = null;
+  }, [step]);
 
   const queued = !!d.queue?.active;
   // POS-10b: kuyruk kipinde tutarlar iyimser görünümden (kuyruktaki ürünler ve ödemeler dahil).
@@ -597,14 +608,26 @@ export function usePayments(d: PaymentDeps) {
         if (isExternalCard(m) && (deps.queue?.hubCash || deps.queue?.onlineHold || deps.queue?.shared) && deps.prepareExternal) {
           payLock.current = true;
           setPaying(true);
+          const request: { release?: () => void } = {};
+          openingCard.current = request;
           void deps.prepareExternal(m.id, intent.amount, opened, { ...intent, tip }).then(() => {
+            if (openingCard.current !== request) {
+              deps.cancelExternal?.();
+              return;
+            }
             if (!paymentScopeValid(opened, m, ref.current)) {
+              openingCard.current = null;
               deps.cancelExternal?.();
               deps.notify({ severity: 'warning', text: CHECK_PAYMENT });
               return;
             }
+            request.release = () => deps.cancelExternal?.();
             setStep({ ...base, ticket: opened, confirm: s.confirmPayment, reserved: true });
-          }).catch(err => deps.notify({ severity: 'warning', sticky: true, text: payErrorText(err) }))
+          }).catch(err => {
+            if (openingCard.current !== request) return;
+            openingCard.current = null;
+            deps.notify({ severity: 'warning', sticky: true, text: payErrorText(err) });
+          })
             .finally(() => { payLock.current = false; setPaying(false); });
           return;
         }
