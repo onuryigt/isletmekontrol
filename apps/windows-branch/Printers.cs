@@ -221,7 +221,7 @@ internal sealed class Printers : Form
     {
         var b = bridge();
         if (b == null) {
-            status.ForeColor = Color.FromArgb(22, 38, 44);
+            status.ForeColor = Color.FromArgb(17, 17, 17);
             status.Text = "Kasa henüz eşlenmedi. Önce satış ekranında eşleme kodunu girin; yazıcılar ardından kendiliğinden bağlanır.";
             list.Items.Clear();
             shown = null;
@@ -233,7 +233,7 @@ internal sealed class Printers : Form
         if (b.Blocked) { status.ForeColor = Color.FromArgb(163, 39, 27); status.Text = b.LastError; }
         else if (!b.Connected) { status.ForeColor = Color.FromArgb(163, 39, 27); status.Text = "Panele bağlı değil. " + (b.LastError ?? "Bağlanılıyor…"); }
         else {
-            status.ForeColor = Color.FromArgb(22, 38, 44);
+            status.ForeColor = Color.FromArgb(17, 17, 17);
             status.Text = (ready > 0 ? "Bağlı. " + ready + " yazıcı hazır." : "Bağlı, ancak kullanılabilir yazıcı yok.") +
                 "  Basılan: " + b.PrintedCount + "  Sırada: " + b.Waiting + (b.PendingAcks > 0 ? "  Onay bekleyen: " + b.PendingAcks : "");
         }

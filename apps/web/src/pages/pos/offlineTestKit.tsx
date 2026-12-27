@@ -57,7 +57,7 @@ export const terminalOps = (o: Partial<TerminalOps> = {}): TerminalOps => ({
 });
 
 /** Yeni sunucu (POS-10a): istemci kimlikli açılış, clientOpId tekrarı, toplu yeniden oynatma, eşitleme raporu. */
-export function offlineServer(opts: { unsent?: boolean; replay?: boolean; allowCash?: boolean; cardLater?: boolean; drawerOpen?: boolean; ops?: Partial<TerminalOps> | null; serviceBp?: number; layout?: 'PHONE' } = {}) {
+export function offlineServer(opts: { ticketOwner?: string | null; unsent?: boolean; replay?: boolean; allowCash?: boolean; cardLater?: boolean; drawerOpen?: boolean; ops?: Partial<TerminalOps> | null; serviceBp?: number; layout?: 'PHONE' } = {}) {
   const tickets = new Map<string, Ticket>();
   const seen = new Map<string, Ticket>();
   /** POS-10a sunucusu: eklemenin kalemi (tekrar gelen istekte de döner). */
@@ -91,7 +91,7 @@ export function offlineServer(opts: { unsent?: boolean; replay?: boolean; allowC
     if (seen.has(body.clientOpId)) return { status: 200, body: { ticket: seen.get(body.clientOpId), duplicate: true } };
     opens.push(body);
     const id = body.id ?? `srv-${n + 1}`;
-    const t: Ticket = { id, number: ++n, status: 'OPEN', version: 1, orderType: 'TAKEAWAY', openedAt: new Date().toISOString(), openedByName: 'Ayşe Yılmaz', closedAt: null, closedByName: null, terminalName: 'Kasa 1', businessDate: '2026-12-13', total: 0, taxTotal: 0, paidTotal: 0, changeGiven: 0, itemCount: 0, customerLabel: null, hasSale: false, lines: [], payments: [] };
+    const t: Ticket = { ...(opts.ticketOwner !== undefined && { ownerMembershipId: opts.ticketOwner }), id, number: ++n, status: 'OPEN', version: 1, orderType: 'TAKEAWAY', openedAt: new Date().toISOString(), openedByName: 'Ayşe Yılmaz', closedAt: null, closedByName: null, terminalName: 'Kasa 1', businessDate: '2026-12-13', total: 0, taxTotal: 0, paidTotal: 0, changeGiven: 0, itemCount: 0, customerLabel: null, hasSale: false, lines: [], payments: [] };
     tickets.set(id, t);
     seen.set(body.clientOpId, t);
     return { status: 200, body: { ticket: t, duplicate: false } };

@@ -22,7 +22,7 @@ import { Connectivity, type ConnectivityOptions, type ConnSnapshot } from './con
 import { createPosDb, type PosDb } from './idb';
 import { PrintReviews, type PrintReview } from './printReview';
 import { clearPins } from './offlinePin';
-import { type NewOutboxEntry, Outbox, OUTBOX_LIMIT, OUTBOX_WARN, type OutboxEntry, OutboxFullError } from './outbox';
+import { addSentVersion, type NewOutboxEntry, Outbox, OUTBOX_LIMIT, OUTBOX_WARN, type OutboxEntry, OutboxFullError } from './outbox';
 import { ticketLabel } from './labels';
 import { droppedNotesText } from '../droppedNotes';
 import { Snapshots } from './snapshots';
@@ -245,6 +245,7 @@ export class OfflineRuntime {
   /** POS-10b: işin sunucudaki hali (testte sahte yazıcı verilebilir). */
   printDriver: PrintDriver;
   /** POS-10b: bağlantı gelince mutfağa gönderilmeyi bekleyen adisyonlar (kesikte ürün eklendi). */
+  private kitchenEpoch = 0;
   private kitchenWait = new Set<string>();
   private kitchenListeners = new Set<() => void>();
   private kitchenSnap: string[] = [];
@@ -282,6 +283,12 @@ export class OfflineRuntime {
   private revokes = new Map<string, string>();
   private lastState: ConnSnapshot['state'];
   private started = false;
+  private initialTickets: Promise<void> = Promise.resolve();
+
+  /** Açılıştaki sunucu yanıtını kuyrukla birleştirmeden önce eski bakiyeleri öğren. */
+  async waitForTicketHistory() {
+    await Promise.all([this.outbox.ready, this.initialTickets]);
+  }
   private onNoticeLogin?: () => void;
   private waitingForFirstReply = false;
   get running() { return this.started; }
@@ -327,6 +334,8 @@ export class OfflineRuntime {
       isOffline: () => this.conn.offline,
       canTakeover: () => this.canTakeover,
       onTicket: (t) => this.serverTicket(t),
+      finishTransfer: (entry) => this.snapshots.finishTransfer(entry.ticketId,
+        key => this.outbox.finishVerifiedPayment(entry, key)),
       onEvent: (e) => this.onSyncEvent(e),
       newId: newOpId,
       assignTempNumber: () => this.assignTempNumber(),
@@ -674,8 +683,8 @@ export class OfflineRuntime {
     }
     // Tarayıcının ilk 'online' bilgisi buluta erişimi kanıtlamaz. Eski adisyonları
     // geçici olarak 'sending' durumuna sokup kesintide satırları kilitleme.
-    const known = Promise.all([this.snapshots.openTickets(), this.snapshots.closedTickets()]).then((lists) => lists.flat().forEach((t) => this.engine.noteTicket(t)));
-    void Promise.all([this.outbox.ready, known]).then(() => {
+    this.initialTickets = Promise.all([this.snapshots.openTickets(), this.snapshots.closedTickets()]).then((lists) => lists.flat().forEach((t) => this.engine.noteTicket(t)));
+    void this.waitForTicketHistory().then(() => {
       if (!this.started) return;
       if (!this.outbox.size) this.waitingForFirstReply = false;
       else if (!this.conn.offline) {
@@ -708,6 +717,7 @@ export class OfflineRuntime {
 
   stop() {
     this.started = false;
+    this.kitchenEpoch++;
     this.kitRequest++;
     this.kitNextAt = 0;
     this.resetQueueReport();
@@ -835,6 +845,7 @@ export class OfflineRuntime {
     this.kitRequest++;
     this.kitNextAt = 0;
     this.hubOwner = owner;
+    this.kitchenEpoch++;
     this.terminalId = id;
     if (id) this.lostWrite = this.lostWrite.then(async () => {
       await this.db.ready;
@@ -967,7 +978,11 @@ export class OfflineRuntime {
     const known = this.engine.knownTicket(t.id);
     if (!known || known.version >= t.version || known.status !== 'OPEN' || t.status !== 'OPEN' ||
       (known.paidTotal ?? 0) !== (t.paidTotal ?? 0) || (known.pendingTotal ?? 0) !== (t.pendingTotal ?? 0)) return t;
-    const unsure = this.outbox.forTicket(t.id).some((e) => e.kind === 'COMMAND' && e.maybeSent && !e.relayed && !e.relay &&
+    const entries = this.outbox.forTicket(t.id);
+    // Eski kuyrukta hangi sürümün ekleme öncesine ait olduğu bilinmiyor.
+    // Son sunucu halini göster. İşlem listesi yoksa ödeme kilidini görünüm koyar.
+    if (entries.some(e => addSentVersion(e) === null)) return t;
+    const unsure = entries.some((e) => e.kind === 'COMMAND' && e.maybeSent && !e.relayed && !e.relay &&
       e.cmd?.type !== 'PAY' && (e.state === 'queued' || e.state === 'sending'));
     return unsure ? known : t;
   }
@@ -1040,13 +1055,14 @@ export class OfflineRuntime {
   }
 
   /** Eski sekmenin belleği, başka sekmenin daha yeni adisyonunu gölgelememeli. */
-  async latestCachedTicket(id: string, fallback?: Ticket): Promise<Ticket | null> {
+  async latestCachedTicket(id: string, fallback?: Ticket, options?: { requireListed?: boolean }): Promise<Ticket | null> {
     const [open, closed] = await Promise.all([this.snapshots.ticket(id), this.snapshots.closedTickets()]);
     let latest = fallback ?? null;
     for (const t of [this.engine.knownTicket(id), open, closed.find(t => t.id === id)]) {
       if (t && (!latest || t.version > latest.version ||
           (t.version === latest.version && latest.status === 'OPEN'))) latest = t;
     }
+    if (options?.requireListed && !open && latest?.status === 'OPEN') return null;
     return latest;
   }
 
@@ -1266,6 +1282,7 @@ export class OfflineRuntime {
         void this.log.add('resolved', `Kasa farkı (${this.staff?.name ?? 'personel'}): ${this.describe(e.entry)} için kaydedilen fark — ${fmtMoney(e.amount)} ${e.resolution === 'REFUNDED' ? 'müşteriye iade edildi' : 'kasada fazla'}.`);
         break;
       case 'paymentVerified': {
+        if (e.transferred) this.ui({ type: 'paymentTransferred', ticketId: e.entry.ticketId, opId: e.entry.opId });
         const detail = e.entry.conflict?.code === 'POS_OP_APPLIED' ? e.entry.conflict.message : undefined;
         const text = {
           paid: 'Ödeme adisyona daha önce işlenmiş. Kasa farkı yazılmadı. Yeniden para almayın veya iade yapmayın.',
@@ -1684,6 +1701,14 @@ export class OfflineRuntime {
       (ticket.status === 'OPEN' && Number.isSafeInteger(left) && left >= 0 && left < row.amount);
   }
 
+  async hideReleasedTicket(ticketId: string, staff: NonNullable<OfflineRuntime['staff']>, version: number) {
+    if (this.staff !== staff || this.outbox.forTicket(ticketId).length) return;
+    const known = this.engine.knownTicket(ticketId);
+    if (known?.status !== 'OPEN' || known.version !== version) return;
+    this.engine.forgetTransferredTicket(ticketId);
+    await this.snapshots.removeTicket(ticketId, version);
+  }
+
   private async paymentTransferred(ticketId: string, opId: string, current: () => boolean, paid: boolean) {
     if (!current() || this.outbox.forTicket(ticketId).length) return false;
     await this.snapshots.removeTicket(ticketId);
@@ -2063,6 +2088,18 @@ export class OfflineRuntime {
     }
   }
 
+  // Kuyruk ve adisyon okumaları sürerken kilit, eşleme veya görevli değişebilir.
+  private kitchenSession() {
+    const epoch = this.kitchenEpoch;
+    const staff = this.staff;
+    const token = this.o.getSessionToken();
+    const device = this.o.getDeviceToken();
+    const terminal = this.terminalId;
+    return () => this.started && epoch === this.kitchenEpoch && this.terminalId === terminal &&
+      !!staff && staff === this.staff && !!token && token === this.o.getSessionToken() &&
+      !!device && device === this.o.getDeviceToken();
+  }
+
   private async afterDrain() {
     void this.refreshPrintKit();
     void this.refreshPrints();
@@ -2072,12 +2109,18 @@ export class OfflineRuntime {
     // Ödeme fişi sonuçlanmadan PAY kuyruğa girmez. Bu aralıkta veya
     // yarım kalan bir ödemede aynı ürünleri yeniden gönderme ya da önerme.
     const terminalId = this.terminalId;
+    const current = this.kitchenSession();
     const reviews = await this.printReviews.list(terminalId).catch(() => null);
-    if (!reviews || this.conn.offline || terminalId !== this.terminalId) return this.emitKitchen([]);
+    if (!current()) return;
+    if (!reviews || this.conn.offline) return this.emitKitchen([]);
     const held = new Set(reviews.map(row => this.engine.ticketAlias(row.ticketId)));
     const ready = [...this.kitchenWait].filter(id => !held.has(this.engine.ticketAlias(id)) && this.kitchenReady(id));
     if (this.policy.kitchenOnSync === 'AUTO') {
-      for (const id of ready) await this.sendKitchen(id).catch(() => undefined);
+      for (const id of ready) {
+        if (!current()) return;
+        await this.sendKitchen(id).catch(() => undefined);
+      }
+      if (!current()) return;
     } else if (ready.length) this.ui({ type: 'kitchen', ticketIds: ready });
     this.emitKitchen(ready);
   }
@@ -2087,9 +2130,12 @@ export class OfflineRuntime {
     const token = this.o.getSessionToken();
     if (this.conn.offline) throw new ApiError(0, 'İnternet gerekli: mutfağa gönderme bağlantı gelince yapılır.', 'OFFLINE');
     if (!this.kitchenReady(ticketId)) return this.emitKitchen();
+    const current = this.kitchenSession();
+    if (!current()) return;
     const api = this.api(token);
     const terminalId = this.terminalId;
     const t = await api.getTicket(ticketId);
+    if (!current()) return;
     // Sunucu yanıtı beklenirken ödeme başlamış ya da başka bir eşitleme
     // bu adisyonu göndermiş olabilir. Komuttan hemen önce yeniden doğrula.
     try {
@@ -2098,7 +2144,8 @@ export class OfflineRuntime {
       this.emitKitchen(this.kitchenSnap.filter(id => id !== ticketId));
       throw err;
     }
-    if (this.conn.offline || terminalId !== this.terminalId || !this.kitchenReady(ticketId)) return this.emitKitchen();
+    if (!current()) return;
+    if (this.conn.offline || !this.kitchenReady(ticketId)) return this.emitKitchen();
     this.kitchenWait.delete(ticketId);
     if (t.status !== 'OPEN') return this.emitKitchen();
     const opId = newOpId();

@@ -75,12 +75,17 @@ async function waitForLock(editor: Editor) {
 }
 
 async function unlock(api: PosApi, editor: Editor, off: { rt: OfflineRuntime } | null) {
+  const staff = off?.rt.staff;
+  const version = staff && off?.rt.engine.knownTicket(editor.id)?.version;
   const task = api.unlock(editor.id);
   closing.set(editor.key, task);
   try {
     const res = await task;
     // Bırakınca ürünler mutfağa gider. Ekran kapansa da kesinti kopyası bunu bilsin, yoksa kasa aynı fişi bir daha basar.
-    if (res.ticket) off?.rt.noteTicket(res.ticket);
+    if (res.hidden && res.ticket === null) {
+      // Eski görevlinin geç yanıtı yeni oturumun yerel kopyasını silemez.
+      if (staff && off && version != null) await off.rt.hideReleasedTicket(editor.id, staff, version);
+    } else if (res.ticket) off?.rt.noteTicket(res.ticket);
     return res;
   }
   finally { if (closing.get(editor.key) === task) closing.delete(editor.key); }
@@ -274,7 +279,7 @@ export function useLease(
         saved = await unlock(api, editor, offRef.current);
         // Sunucu kilidi bırakmadıysa sipariş gitmemiştir; sonraki deneme yine istek göndermeli.
         // İlk isteğin yanıtı kaybolup istek yinelendiyse kilit zaten boştur ve bütün ürünler gönderilmiştir.
-        if (!saved.released && !alreadySaved(saved.ticket)) throw new ApiError(409, 'Sipariş kayda geçmedi. Adisyonu yeniden açın.', 'POS_ORDER_NOT_SAVED');
+        if (!saved.hidden && !saved.released && !alreadySaved(saved.ticket)) throw new ApiError(409, 'Sipariş kayda geçmedi. Adisyonu yeniden açın.', 'POS_ORDER_NOT_SAVED');
       } catch (err) {
         // Yenilemeden önce çıkılırsa bu ekranın kendi kilidini bırakabilmesini sağla.
         // Devralınmış ya da değişmiş bir oturumun kilidine dokunma.

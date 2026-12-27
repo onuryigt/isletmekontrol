@@ -346,7 +346,7 @@ export function AttendancePanelPage() {
                             {r.longBreaks > 0 && <StatusBadge status="behind" label={translate('Uzun mola')} />}
                           </Stack>
                         </TableCell>
-                        <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                        <TableCell align="right" sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
                           {r.clockOutAt && !r.missingClockOut ? fmtDuration(r.netMinutes) : ''}
                         </TableCell>
                         <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
@@ -425,11 +425,11 @@ export function AttendancePanelPage() {
                             t.name
                           )}
                         </TableCell>
-                        <TableCell>{translate('{n} gün', { n: t.days })}</TableCell>
-                        {hasPlanInfo && <TableCell>{t.late ? translate('{n} kez · {sure}', { n: t.late, sure: minutesText(t.lateMinutes) }) : '—'}</TableCell>}
-                        {hasPlanInfo && <TableCell>{t.early ? translate('{n} kez', { n: t.early }) : '—'}</TableCell>}
-                        {hasPlanInfo && <TableCell>{t.absent ? <StatusBadge status="critical" label={translate('{absent} vardiya', { absent: t.absent })} /> : '—'}</TableCell>}
-                        <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                        <TableCell sx={{ whiteSpace: 'nowrap' }}>{translate('{n} gün', { n: t.days })}</TableCell>
+                        {hasPlanInfo && <TableCell sx={{ whiteSpace: 'nowrap' }}>{t.late ? translate('{n} kez · {sure}', { n: t.late, sure: minutesText(t.lateMinutes) }) : '—'}</TableCell>}
+                        {hasPlanInfo && <TableCell sx={{ whiteSpace: 'nowrap' }}>{t.early ? translate('{n} kez', { n: t.early }) : '—'}</TableCell>}
+                        {hasPlanInfo && <TableCell sx={{ whiteSpace: 'nowrap' }}>{t.absent ? <StatusBadge status="critical" label={translate('{absent} vardiya', { absent: t.absent })} /> : '—'}</TableCell>}
+                        <TableCell align="right" sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
                           {fmtDuration(t.minutes)}
                         </TableCell>
                       </TableRow>

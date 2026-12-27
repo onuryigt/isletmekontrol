@@ -326,7 +326,7 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
       async (h) => {
         if (stopped || !accepts(h)) return;
         // Bellek engeli eşzamanlı kurulur. Yerel diskin yanıtı giriş ekranını bekletmez.
-        void syncQrOnly(rt.db, h.terminal.id, h.staff).catch(() => undefined);
+        void syncQrOnly(rt.db, h.terminal.id, h.staff, { complete: true }).catch(() => undefined);
         setBlocked(undefined);
         setHome(h);
         setHomeOffline(false);
@@ -386,7 +386,7 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
         const next = await api.home(panelAccountId);
         if (stopped || sessionRef.current || next.terminal.id !== home.terminal.id ||
             next.terminal.accountId !== home.terminal.accountId || next.terminal.businessId !== home.terminal.businessId) return;
-        void syncQrOnly(rt.db, next.terminal.id, next.staff).catch(() => undefined);
+        void syncQrOnly(rt.db, next.terminal.id, next.staff, { complete: true }).catch(() => undefined);
         if (JSON.stringify(next.staff) === JSON.stringify(home.staff)) return;
         const updated = { ...home, staff: next.staff };
         setHome(cur => cur === home ? updated : cur);
@@ -464,7 +464,7 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
         }
         throw err;
       });
-      if (tid) void rememberPin(rt.db, { terminalId: tid, staff: { membershipId, name: s.staff.name, initials: s.staff.initials }, pin, session: s }, { iterations: pinIterations }).catch(() => undefined);
+      if (tid) void rememberPin(rt.db, { terminalId: tid, staff: { membershipId, name: s.staff.name, initials: s.staff.initials }, pin, session: s }, { iterations: pinIterations, previousVersion: home?.staff.find(p => p.membershipId === membershipId)?.pinVersion }).catch(() => undefined);
       return s;
     },
     [api, rt, pinIterations, home],

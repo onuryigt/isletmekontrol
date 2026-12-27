@@ -574,6 +574,12 @@ export class PosTerminalController {
     return this.tickets.list(ctx, q);
   }
 
+  @Get('tickets/count')
+  async count(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Query() q: TicketListQueryDto) {
+    const ctx = await this.auth.staff(authorization, session);
+    return this.tickets.count(ctx, q);
+  }
+
   @Get('tickets/:id')
   async get(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Id() id: string, @Query('offline') offline?: string) {
     const ctx = await this.auth.staff(authorization, session);

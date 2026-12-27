@@ -179,7 +179,7 @@ function SettingsCard({ course: c, editable }: { course: TrainingCourseDetail; e
             <TextField label={t('Kategori')} value={f.category} onChange={set('category')} disabled={!editable} sx={{ flex: 1 }} inputProps={{ maxLength: 60 }} />
           </Stack>
           <TextField label={t('Açıklama')} value={f.description} onChange={set('description')} disabled={!editable} multiline minRows={2} inputProps={{ maxLength: 5000 }} />
-          <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' } }}>
+          <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', lg: 'repeat(4, 1fr)' } }}>
             <TextField label={t('Geçme notu (%)')} type="number" value={f.passScore} onChange={set('passScore')} disabled={!editable} inputProps={{ min: 0, max: 100 }} />
             <TextField label={t('Deneme hakkı')} type="number" value={f.maxAttempts} onChange={set('maxAttempts')} disabled={!editable} helperText={t('0: sınırsız')} inputProps={{ min: 0, max: 20 }} />
             <TextField label={t('Tamamlama süresi (gün)')} type="number" value={f.dueDays} onChange={set('dueDays')} disabled={!editable} helperText={t('Sonradan katılana katıldığı günden')} inputProps={{ min: 1, max: 365 }} />

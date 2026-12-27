@@ -22,6 +22,7 @@ import { effectiveSettings, normalizeColorRules, SettingsError, type ColorRule }
 import { tmsg } from '../i18n/msg';
 import { escapeLike } from '../db/tr-search';
 import { assertNoReservation } from './reservations/holds';
+import { centerFor } from './revenue-centers/revenue-centers.service';
 
 const PERM = 'POS_MANAGE';
 
@@ -157,6 +158,7 @@ export class PosFloorAdminService {
       showPlan: a.showPlan,
       colorRules: readRules(a.colorRules),
       colorBase: readColorBase(a.colorBase),
+      revenueCenterId: a.revenueCenterId,
       fixtures: readFixtures(a.fixtures),
       layoutVersion: a.layoutVersion,
       archived: !!a.archivedAt,
@@ -221,7 +223,8 @@ export class PosFloorAdminService {
     const res = await this.db.run(access, async (tx) => {
       if (dto.archived) await tx.$queryRaw`SELECT id FROM pos_areas WHERE account_id = ${access.accountId}::uuid AND id = ${id}::uuid FOR UPDATE`;
       const a = await this.area(tx, access, id);
-      const data: Prisma.PosAreaUpdateInput = {};
+      const data: Prisma.PosAreaUncheckedUpdateInput = {};
+      if (dto.revenueCenterId !== undefined) data.revenueCenterId = await centerFor(tx, a.branchId, dto.revenueCenterId);
       if (dto.name !== undefined && dto.name !== a.name) {
         await this.assertAreaName(tx, a.branchId, dto.name, a.id);
         data.name = dto.name;

@@ -510,7 +510,7 @@ function ReportCell({ col, row, previous, currency }: { currency?: string | null
     const up = dev > 0;
     return <Box component="span" title={up ? translate('Ortalamadan %{oran} yüksek', { oran: Math.abs(dev).toLocaleString(currentLocale()) }) : translate('Ortalamadan %{oran} düşük', { oran: Math.abs(dev).toLocaleString(currentLocale()) })}
       sx={{ px: 0.75, py: 0.25, borderRadius: 1, bgcolor: (t) => alpha(up ? t.palette.success.main : t.palette.error.main, 0.14) }}>
-      {text}<Box component="span" sx={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>{` (${up ? translate('ortalamadan %{oran} yüksek', { oran: Math.abs(dev).toLocaleString(currentLocale()) }) : translate('ortalamadan %{oran} düşük', { oran: Math.abs(dev).toLocaleString(currentLocale()) })})`}</Box>
+      {text}<Box component="span" sx={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>{` (${up ? translate('ortalamadan %{oran} yüksek', { oran: Math.abs(dev).toLocaleString(currentLocale()) }) : translate('ortalamadan %{oran} düşük', { oran: Math.abs(dev).toLocaleString(currentLocale()) })})`}</Box>
     </Box>;
   }
   const delta = col.key === 'change' || col.key === 'diff' || col.key === 'qtyDiff' ? Number(value)
@@ -788,7 +788,7 @@ export function SalesReportPage() {
       <Filters key={entry.slug} mixed={isMixedCurrency(error)} result={data} entry={entry} params={params} set={set} options={options.data} />
 
       {report.isLoading && slug === 'discounts' && <Box role="group" aria-label={translate('İndirim kartları yükleniyor')}
-        sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: 'repeat(2,1fr)', md: 'repeat(5,1fr)' }, mb: 2 }}>
+        sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: 'repeat(2,1fr)', sm: 'repeat(auto-fit, minmax(170px, 1fr))' }, mb: 2 }}>
         {Array.from({ length: 5 }, (_, i) => <Skeleton key={i} variant="rounded" height={96}/>)}
       </Box>}
       {report.isLoading && <Loading rows={5} />}
@@ -803,7 +803,7 @@ export function SalesReportPage() {
             {!!data.averageExcluded?.length && <Typography sx={{ fontSize: 12 }}>{averageExcludedText(data.averageExcluded)}</Typography>}
           </Box>
           {!!data.cards?.length && (
-            <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: 'repeat(2, 1fr)', md: `repeat(${Math.min(data.cards.length, 6)}, 1fr)` }, mb: 2.5 }} role="group" aria-label={translate('Özet')}>
+            <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(auto-fit, minmax(170px, 1fr))' }, mb: 2.5 }} role="group" aria-label={translate('Özet')}>
               {data.cards.map((card) => (
                 <StatTile key={card.key} label={card.label} value={cellText(card.kind, card.value)} note={card.hint} />
               ))}

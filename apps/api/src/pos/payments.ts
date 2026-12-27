@@ -116,6 +116,8 @@ export interface PayEnv extends OpsEnv {
   proof?: PaymentProof;
   /** Kiosk hesabı: ödeme denenir ve geri alınır, satış kaydı yazılmaz. */
   rehearsal?: boolean;
+  /** Kesintide alınmış ödeme (ana kasanın taşıdığı ya da kasanın kendi kuyruğundaki). */
+  taken?: boolean;
 }
 
 /** Ödemenin toplamlarını güncelleyen yerler (komut ya da terminal sonucu) için en dar bağlam. */
@@ -224,9 +226,11 @@ export function requireTakePayment(env: Pick<PayEnv, 'ctx' | 'role'>) {
  * Kasa kesintide ödemeyle birlikte mutfak fişini de bastıysa o fişte herkesin ürünü vardır: hepsi kayda geçer,
  * yoksa başkasının ürünü kapanışta bir kez daha basılır. */
 async function settleDrafts(env: PayEnv) {
-  const drafts = env.top.filter((l) => !l.sentAt);
-  if (!drafts.length) return;
-  if (env.settings.payRequiresSaved) {
+  const all = env.top.filter((l) => !l.sentAt);
+  // Kesintide alınmış para: başkasının o an yazdığı taslak (düzenleme kirası gibi) onu durdurmaz.
+  const drafts = env.taken ? all.filter((l) => l.addedByMembershipId === env.ctx.membershipId) : all;
+  if (!all.length) return;
+  if (drafts.length && env.settings.payRequiresSaved) {
     throw conflict('POS_DRAFT_LINES', tmsg('Kaydedilmemiş ürünler var: {lines}. Önce kaydedin.', { lines: drafts.map((l) => l.name).join(', ') }), { lines: drafts.map((l) => ({ id: l.id, name: l.name, mine: isDraft(l, env.t, env.ctx.membershipId) })) });
   }
   const printed = env.dto.offline === true && !!env.dto.localPrinted?.some(m => m.includes(':KITCHEN:'));

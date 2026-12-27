@@ -178,9 +178,9 @@ describe('iki kasa aynı anda', () => {
       yanit = s.kabuk.anaKasayaBirak(IKINCI, govde);
       if (onceObur) onayla(pencere);
     });
-    const obur = (await yanit).body;
+    const obur = await act(async () => (await yanit).body);
     await karar(s.ana, id);
-    if (obur.result === 'accepted') await kesinKayit(s, id, IKINCI, 6000, 6000);
+    if (obur.result === 'accepted') await act(async () => { await kesinKayit(s, id, IKINCI, 6000, 6000); });
     await bekle(300);
     expect(ozet(await odemeler(s.ana, id))).toEqual([[obur.result === 'accepted' ? IKINCI : ANA, 6000]]);
     if (obur.result === 'accepted') expect(mesgulUyarisi(s.ana)).not.toEqual([]);

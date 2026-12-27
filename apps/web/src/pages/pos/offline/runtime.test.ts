@@ -28,6 +28,36 @@ describe('çalışma ortamı (runtime)', () => {
     }
   });
 
+  it.each(['devir', 'oturum', 'sürüm', 'ödeme', 'kapanış', 'sekme'])('geç kilit yanıtı yalnız aynı açık kopyayı kaldırır (%s)', async mode => {
+    const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: new IDBFactory(), fetchImpl: vi.fn(), getDeviceToken: () => 'ipt', getSessionToken: () => 'pss' });
+    try {
+      const staff = { membershipId: 's', name: 'Ali' };
+      rt.staff = staff;
+      const ticket = { id: 'tk', version: 4, status: 'OPEN', lines: [], payments: [] };
+      rt.noteTicket(ticket as never);
+      if (mode === 'oturum') rt.staff = { ...staff };
+      if (mode === 'sürüm') rt.noteTicket({ ...ticket, version: 5 } as never);
+      if (mode === 'sekme') await rt.snapshots.saveTicket({ ...ticket, version: 5 } as never);
+      if (mode === 'kapanış') rt.noteTicket({ ...ticket, status: 'PAID', version: 5 } as never);
+      if (mode === 'ödeme') {
+        rt.engine.stop();
+        await rt.outbox.add({ opId: crypto.randomUUID(), terminalId: 't', ticketId: 'tk', kind: 'COMMAND', membershipId: 's', staffName: 'Ali', createdAt: '', offline: true,
+          cmd: { type: 'PAY', amount: 2000, paymentMethodId: 'cash', mode: 'AMOUNT' }, state: 'queued' });
+      }
+      await rt.hideReleasedTicket('tk', staff, 4);
+      const disk = await rt.snapshots.ticket('tk');
+      const memory = rt.engine.knownTicket('tk');
+      if (mode === 'kapanış') {
+        expect(memory?.status).toBe('PAID');
+        expect(await rt.snapshots.closedTickets()).toHaveLength(1);
+      } else {
+        expect(disk?.version).toBe(mode === 'devir' ? undefined : ['sürüm', 'sekme'].includes(mode) ? 5 : 4);
+        expect(memory?.version).toBe(['devir', 'sekme'].includes(mode) ? undefined : mode === 'sürüm' ? 5 : 4);
+      }
+      if (mode === 'ödeme') expect(rt.outbox.forTicket('tk')).toHaveLength(1);
+    } finally { rt.stop(); }
+  });
+
   it('kapanan adisyon uygulama yeniden açılınca da kapalı bilinir (ana kasa ona ödeme kabul etmesin)', async () => {
     const idbFactory = new IDBFactory();
     const ac = () => new OfflineRuntime({ apiBase: '/api', idbFactory, fetchImpl: vi.fn(async () => { throw new TypeError('ağ yok'); }), getDeviceToken: () => 'ipt', getSessionToken: () => null });
@@ -890,4 +920,60 @@ it('kapanmış kasanın geç gelen kuyruk bildirimi yeni kasanın yazıcı ayarl
   const refresh = vi.spyOn(rt, 'refreshPrintKit').mockResolvedValue(undefined);
   rt['onSyncEvent']({ type: 'drained', remaining: 0 });
   expect(refresh).not.toHaveBeenCalled();
+});
+
+it.each(['aynı', 'kilit', 'görevli', 'kapat', 'eşleme', 'yeniden aç', 'fiş kontrolü'])('mutfak isteğinde adisyon okunurken oturum değişimi (%s)', async mode => {
+  let token = 's';
+  let device = 'd';
+  const commands: string[] = [];
+  const ticket = { id: 'tk', number: 1, version: 1, status: 'OPEN', lines: [], payments: [] };
+  const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: new IDBFactory(), getDeviceToken: () => device, getSessionToken: () => token,
+    fetchImpl: async input => {
+      const path = String(input);
+      if (path.endsWith('/tickets/tk/commands')) {
+        commands.push(path);
+        return Response.json({ ticket });
+      }
+      if (path.endsWith('/tickets/tk')) {
+        if (mode === 'kilit') rt.onLock();
+        if (mode === 'görevli') { token = 's2'; rt.setStaff({ membershipId: '2', name: 'Ece' }); }
+        if (mode === 'kapat') rt.stop();
+        if (mode === 'yeniden aç') { rt.stop(); rt['started'] = true; }
+        if (mode === 'eşleme') device = 'd2';
+        return Response.json(ticket);
+      }
+      return Response.json({});
+    } });
+  try {
+    rt['started'] = true;
+    rt.setStaff({ membershipId: '1', name: 'Ali' });
+    if (mode === 'fiş kontrolü') vi.spyOn(rt.printReviews, 'verify').mockImplementationOnce(async () => { rt.onLock(); });
+    rt['kitchenWait'].add('tk');
+    await rt.sendKitchen('tk');
+    expect(commands).toHaveLength(mode === 'aynı' ? 1 : 0);
+    expect(rt['kitchenWait'].has('tk')).toBe(mode !== 'aynı');
+  } finally { rt.stop(); }
+});
+
+it.each(['normal', 'kontrol', 'ilk gönderim'])('otomatik mutfak listesi oturum değiştirmez (%s)', async mode => {
+  const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: new IDBFactory(), getDeviceToken: () => 'd', getSessionToken: () => 's', fetchImpl: vi.fn() });
+  try {
+    rt['started'] = true;
+    rt.setStaff({ membershipId: '1', name: 'Ali' });
+    rt.setPolicy({ enabled: true, maxMinutes: 240, allowCash: true, cardLater: false, kitchenOnSync: 'AUTO' });
+    for (const name of ['refreshPrintKit', 'refreshPrints', 'refreshDrawer', 'checkLostOps'] as const) {
+      vi.spyOn(rt, name).mockResolvedValue(undefined);
+    }
+    rt['kitchenWait'].add('a');
+    rt['kitchenWait'].add('b');
+    vi.spyOn(rt.printReviews, 'list').mockImplementationOnce(async () => {
+      if (mode === 'kontrol') rt.onLock();
+      return [];
+    });
+    const send = vi.spyOn(rt, 'sendKitchen').mockImplementation(async () => {
+      if (mode === 'ilk gönderim') rt.setStaff({ membershipId: '2', name: 'Ece' });
+    });
+    await rt['afterDrain']();
+    expect(send.mock.calls.map(([id]) => id)).toEqual(mode === 'normal' ? ['a', 'b'] : mode === 'kontrol' ? [] : ['a']);
+  } finally { rt.stop(); }
 });

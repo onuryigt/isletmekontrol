@@ -265,7 +265,11 @@ describe('ürün kartları', () => {
     await user.type(within(dialog).getByLabelText(/Ürün adı/), 'Pirinç');
     await user.click(within(dialog).getByLabelText(/Kategori/));
     await user.click(await screen.findByRole('option', { name: 'Kuru gıda' }));
-    await user.click(within(dialog).getByLabelText(/Stok birimi/));
+    const stockUnit = within(dialog).getByRole('combobox', { name: /^Stok birimi/ });
+    const displayUnit = within(dialog).getByRole('combobox', { name: /^Gösterim birimi/ });
+    expect(displayUnit).toHaveTextContent('Stok birimiyle aynı');
+    expect(displayUnit).toHaveAttribute('aria-disabled', 'true');
+    await user.click(stockUnit);
     await user.click(await screen.findByRole('option', { name: 'Gram (g)' }));
     await user.click(within(dialog).getByLabelText(/Gösterim birimi/));
     // Gösterim birimi yalnızca aynı aileden seçilir.

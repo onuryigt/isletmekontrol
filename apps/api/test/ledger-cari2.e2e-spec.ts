@@ -143,7 +143,12 @@ describe('cari2: şubeye taşıma, belge PDF i, tahsilatta iskonto', () => {
       const a = await create(purchase({ stockWarehouseId: merkezW }));
       const movedA = await api(A).post(`/finance/invoices/${a.id}/move-branch`).send({ branchId: kadikoyId, reason: 'Depo deneme' }).expect(200);
       expect(movedA.body).toMatchObject({ warehouseCleared: true, stockWarehouseId: null });
-      const b = await create(purchase({ stockWarehouseId: kadikoyW }));
+      // Başka şubenin deposu artık seçilemez; eski kayıtta kalmışsa hedef şubeninki korunur.
+      const wrong = await api(A).post('/finance/invoices').send(purchase({ stockWarehouseId: kadikoyW })).expect(400);
+      expect(wrong.body.message).toBe('Depo belgenin şubesine ait değil. Belgenin şubesindeki bir depoyu seçin.');
+      const b = await create(purchase());
+      await api(A).patch(`/finance/invoices/${b.id}`).send({ stockWarehouseId: kadikoyW }).expect(400);
+      await db.query('UPDATE ledger_invoices SET stock_warehouse_id = $1 WHERE id = $2', [kadikoyW, b.id]);
       const movedB = await api(A).post(`/finance/invoices/${b.id}/move-branch`).send({ branchId: kadikoyId, reason: 'Depo deneme' }).expect(200);
       expect(movedB.body).toMatchObject({ warehouseCleared: false, stockWarehouseId: kadikoyW });
     });

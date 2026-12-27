@@ -103,7 +103,7 @@ export function MobileShowcase() {
                   }}>
                   <Box component="span" sx={{
                     display: 'grid', placeItems: 'center', width: 44, height: 44, flexShrink: 0,
-                    borderRadius: '14px', bgcolor: active ? brandColors.saffron : colors.bg, color: brandColors.ink,
+                    borderRadius: '14px', bgcolor: active ? brandColors.onInk : colors.bg, color: brandColors.ink,
                   }}>
                     <Icon />
                   </Box>

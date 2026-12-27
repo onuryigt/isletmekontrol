@@ -195,6 +195,35 @@ describe('iyimser adisyon ve yardımcılar', () => {
     ['g-boy', { id: 'g-boy', name: 'Boy', prompt: null, kind: 'PORTION', minSelect: 1, maxSelect: 1, allowRepeat: false, options: [{ id: 'o-buyuk', name: 'Büyük', priceDelta: 1500, isDefault: true }] }],
   ]);
 
+  it('yanıtı belirsiz eklemede yalnız yeni ve işlem listesiz kayıt tahsilatı durdurur', () => {
+    const op = { opId: 'o1', cmd: { type: 'ADD_ITEM', menuItemId: 'cay' } as const, sentFromVersion: 1 };
+    const view = (over: Partial<Ticket>) => applyOptimistic(ticket(over), [op], items)!;
+    expect(view({ version: 1 }).total).toBe(1500);
+    expect(view({ version: 2, total: 7500, paidTotal: 1500, remaining: 6000 })).toMatchObject({
+      total: 7500, paidTotal: 1500, remaining: 6000, localPriceIssue: 'INCOMPLETE',
+    });
+    const missing = view({ version: 2, appliedOps: [] });
+    expect(missing.total).toBe(1500);
+    expect(missing.localPriceIssue).toBeUndefined();
+    const applied = view({ version: 2, appliedOps: ['O1'], total: 1500 });
+    expect(applied.total).toBe(1500);
+    expect(applied.localPriceIssue).toBeUndefined();
+  });
+
+  it('sürümsüz eski kuyrukta işlem listesi varsa o listeye göre hesaplar, yoksa tahsilatı durdurur', () => {
+    const op = { opId: 'eski', cmd: { type: 'ADD_ITEM', menuItemId: 'cay' } as const, sentFromVersion: null };
+    const view = (over: Partial<Ticket>) => applyOptimistic(ticket(over), [op], items)!;
+    expect(view({ total: 1500 })).toMatchObject({ total: 1500, localPriceIssue: 'INCOMPLETE' });
+    expect(view({ appliedOps: [] }).total).toBe(1500);
+    const done = view({ total: 1500, appliedOps: ['eski'] });
+    expect(done.total).toBe(1500);
+    expect(done.localPriceIssue).toBeUndefined();
+    const base = { ...ticket(), localOnly: true };
+    const local = applyOptimistic(base, [op], items)!;
+    expect(local.total).toBe(1500);
+    expect(local.localPriceIssue).toBeUndefined();
+  });
+
   it('bekleyen ürün ekleme satır ekler ya da adedi artırır; toplam ve KDV yeniden hesaplanır', () => {
     const a = applyOptimistic(null, [{ opId: 'o1', cmd: { type: 'ADD_ITEM', menuItemId: 'cay' } }], items)!;
     expect(a.lines).toHaveLength(1);

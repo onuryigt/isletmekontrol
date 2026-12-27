@@ -404,9 +404,9 @@ export function MobileAppPage() {
             </Stack>
           </SectionCard>
           <Grid container spacing={2} data-tour="k-mobil-ozet">
-            <Grid size={{ xs: 4 }}><StatTile label={t('Üye')} value={String(q.data.stats.members)} /></Grid>
-            <Grid size={{ xs: 4 }}><StatTile label={t('Uygulamayı kullanan')} value={String(q.data.stats.appUsers)} /></Grid>
-            <Grid size={{ xs: 4 }}><StatTile label={t('Bildirimi açık')} value={String(q.data.stats.withDevice)} /></Grid>
+            <Grid size={{ xs: 12, sm: 4 }}><StatTile label={t('Üye')} value={String(q.data.stats.members)} /></Grid>
+            <Grid size={{ xs: 12, sm: 4 }}><StatTile label={t('Uygulamayı kullanan')} value={String(q.data.stats.appUsers)} /></Grid>
+            <Grid size={{ xs: 12, sm: 4 }}><StatTile label={t('Bildirimi açık')} value={String(q.data.stats.withDevice)} /></Grid>
           </Grid>
           <Tabs value={tab} onChange={(_, v: number) => setTab(v)} variant="scrollable" allowScrollButtonsMobile aria-label={t('Uygulama bölümleri')} data-tour="k-mobil-sekmeler">
             <Tab label={t('İçerik')} />
