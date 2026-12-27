@@ -8,15 +8,18 @@ function fixture() {
   const ticket = { id: 'tk', version: 3, number: 8, status: 'OPEN', payments: [], lines: [{ id: 'l', sent: false, quantity: 1 }] } as unknown as Ticket;
   const sends: string[] = [];
   const keys: string[] = [];
-  const open = (who = 'a', businessId = 'restaurant') => {
-    const rt = new OfflineRuntime({ apiBase: '/api', idbFactory, getDeviceToken: () => 'd', getSessionToken: () => who,
+  const open = (who = 'a', businessId = 'restaurant', control?: { token: string; onRead?: () => void }) => {
+    const rt = new OfflineRuntime({ apiBase: '/api', idbFactory, getDeviceToken: () => 'd', getSessionToken: () => control?.token ?? who,
       fetchImpl: async (input, init) => {
         if (String(input).endsWith('/tickets/tk/commands')) {
           keys.push(JSON.parse(String(init?.body)).clientOpId);
-          sends.push(who);
+          sends.push(control?.token ?? who);
           return Response.json({ ticket: { ...ticket, version: 4 } });
         }
-        if (String(input).endsWith('/tickets/tk')) return Response.json(ticket);
+        if (String(input).endsWith('/tickets/tk')) {
+          control?.onRead?.();
+          return Response.json(ticket);
+        }
         return Response.json({});
       } });
     rt['started'] = true;
@@ -25,16 +28,19 @@ function fixture() {
     rt.setStaff({ membershipId: who, name: who });
     return rt;
   };
-  const closeAfterSync = async () => {
-    const rt = open();
+  const sync = async (rt: OfflineRuntime) => {
     await rt.outbox.ready;
     const entry = await rt.outbox.add({ opId: crypto.randomUUID(), terminalId: 'term', ticketId: 'tk', membershipId: 'a',
       staffName: 'Ali', offline: true, createdAt: new Date().toISOString(), kind: 'COMMAND', state: 'queued',
       cmd: { type: 'ADD_ITEM', menuItemId: 'm', quantity: 1 } });
     await rt.engine['applyOk'](entry, ticket, false, ['l']);
+  };
+  const closeAfterSync = async () => {
+    const rt = open();
+    await sync(rt);
     rt.stop();
   };
-  return { open, closeAfterSync, ticket, sends, keys };
+  return { open, sync, closeAfterSync, ticket, sends, keys };
 }
 
 it('son ekleme eşitlenince kapanan kasa yeniden açıldığında gönderim onayı ister', async () => {
@@ -129,4 +135,39 @@ it('eşzamanlı iki sekme sunucuya aynı işlem anahtarını yollar', async () =
     expect(f.keys[0]).toBeTruthy();
     expect(new Set(f.keys).size).toBe(1);
   } finally { a.stop(); b.stop(); }
+});
+
+it.each(['a', 'b'])('otomatik gönderim sırasında kilitlenince PIN girişinde onay yalnız ilk görevliye döner (%s)', async who => {
+  const f = fixture();
+  const control: { token: string; onRead?: () => void } = { token: 'a' };
+  const rt = f.open('a', 'restaurant', control);
+  const login = (id: string) => {
+    control.token = id;
+    const staff = { membershipId: id, name: id, initials: id };
+    rt.registerSession({ sessionToken: id, expiresAt: new Date(Date.now() + 3600000).toISOString(), staff });
+    rt.setStaff(staff);
+  };
+  try {
+    await f.sync(rt);
+    control.onRead = () => {
+      delete control.onRead;
+      control.token = '';
+      rt.onLock();
+    };
+    await rt['afterDrain']();
+    expect(rt.staff).toBeNull();
+    expect(f.sends).toEqual([]);
+    login(who);
+    if (who !== 'a') {
+      await rt['restoreKitchen'](rt['kitchenStore']!, who, rt['kitchenSession']());
+      expect(rt.kitchenPending()).toEqual([]);
+      rt.onLock();
+      login('a');
+    }
+    await vi.waitFor(() => expect(rt.kitchenPending()).toEqual(['tk']));
+    expect(f.sends).toEqual([]);
+    await rt.sendKitchen('tk');
+    expect(f.sends).toEqual(['a']);
+    expect(rt.kitchenPending()).toEqual([]);
+  } finally { rt.stop(); }
 });
