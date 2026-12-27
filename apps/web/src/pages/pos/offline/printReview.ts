@@ -11,6 +11,7 @@ export interface PrintReview {
   reservedHub?: boolean;
   notifyingHub?: boolean;
   chargeNotified?: boolean;
+  notifiedHubId?: string;
   returnedBy?: string;
   awaitingDeviceReport?: true;
   scope?: string;
@@ -195,11 +196,11 @@ export class PrintReviews {
     return found && rows.some(r => match(r) && r.external === 'CHARGED');
   }
 
-  async chargeDelivered(item: PrintReview) {
+  async chargeDelivered(item: PrintReview, notifiedHubId: string) {
     await this.db.updateMeta<PrintReview[]>(key(item.terminalId), (items = []) => items.map(r =>
       r.opId === item.opId && r.ticketId === item.ticketId && r.membershipId === item.membershipId &&
       r.methodId === item.methodId && r.amount === item.amount && r.external === 'CHARGED' && !r.originTerminalId
-        ? { ...r, chargeNotified: true } : r));
+        ? { ...r, chargeNotified: true, notifiedHubId } : r));
   }
 
   async routeCharge(item: PrintReview, accepted: boolean) {

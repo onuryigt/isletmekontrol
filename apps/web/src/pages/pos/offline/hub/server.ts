@@ -524,13 +524,14 @@ export class HubServer {
 
     // 1. Aynı opId: ilk sonuç (yeniden yüklemeden sonra da).
     const seen = await this.d.relayLog.get(e.opId);
-    // İade/iptal sonucu adisyona yeni komut yazmaz. Önceki sürümün TICKET_CLOSED
+    // Çekim bildirimi ve iade/iptal sonucu adisyona komut yazmaz. Eski TICKET_CLOSED
     // yanıtı da aynı ayırmanın kimlik denetiminden geçmesine engel olmamalı.
     const cmd = e.cmd as unknown as Record<string, unknown> | undefined;
-    const closing = e.kind === 'COMMAND' && cmd?.type === 'PAY' && cmd.reserve === true &&
-      cmd.cloudPhase === 'result' && ['REJECTED', 'FAILED', 'VOIDED', 'RETURNED'].includes(
-        String((cmd.cloudResult as { status?: string } | undefined)?.status));
-    if (seen && !(closing && seen.fingerprint === fp && seen.terminalId === e.origin.terminalId &&
+    const reviewOnly = e.kind === 'COMMAND' && cmd?.type === 'PAY' && cmd.reserve === true &&
+      (cmd.cloudPhase === 'notice' || cmd.cloudPhase === 'charged' ||
+       (cmd.cloudPhase === 'result' && ['REJECTED', 'FAILED', 'VOIDED', 'RETURNED'].includes(
+          String((cmd.cloudResult as { status?: string } | undefined)?.status))));
+    if (seen && !(reviewOnly && seen.fingerprint === fp && seen.terminalId === e.origin.terminalId &&
         seen.response.code === 'TICKET_CLOSED' && seen.response.result === 'rejected')) {
       if (seen.fingerprint !== fp) return { status: 200, body: this.reject(e, 'OP_ID_MISMATCH', 'Bu işlem kimliği başka bir içerikle kullanılmış.') };
       const first = seen.response;
@@ -582,7 +583,7 @@ export class HubServer {
       // Hesabı başka kasanın ödemesi bitirdiyse ödemeye aşağıdaki kalan denetimi karar verir: ayırma "hesap değişti" alır,
       // geç gelen kesin nakit kaydı yine yazılır (para alınmıştır, fazlası görünür).
       const late = !verdict.ok && verdict.code === 'TICKET_CLOSED' && e.cmd?.type === 'PAY' && !!this.d.closedByRelay?.(e.ticketId);
-      if (!verdict.ok && verdict.code === 'TICKET_CLOSED' && closing) {
+      if (!verdict.ok && verdict.code === 'TICKET_CLOSED' && reviewOnly) {
         return { status: 200, body: await this.reservePay(e, cmd, now) };
       }
       if (!verdict.ok && !late) return this.finish(e, fp, now, this.reject(e, verdict.code, verdict.message, { ticket: this.view(e.ticketId, now) }));

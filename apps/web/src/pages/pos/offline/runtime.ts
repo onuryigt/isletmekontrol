@@ -1393,18 +1393,22 @@ export class OfflineRuntime {
     const reachable = () => this.hub.route === 'hub' || this.hub.onlineNoticeReady;
     if (!member || !terminalId || !reachable() || !this.hub.mirror.hub?.cloudReservations) return;
     for (const row of await this.printReviews.interrupted(terminalId)) {
-      if (row.external !== 'CHARGED' || row.originTerminalId || row.returnedBy || row.abandonBy ||
-          row.chargeNotified || this.outbox.byOp(row.opId)) continue;
+      const hubId = this.hub.mirror.hub?.terminalId;
+      if (!hubId || hubId === terminalId || row.external !== 'CHARGED' || row.originTerminalId || row.returnedBy || row.abandonBy ||
+          (row.chargeNotified && row.notifiedHubId === hubId) || this.outbox.byOp(row.opId)) continue;
       const hold = this.chargeHold(row);
-      const current = () => this.started && this.terminalId === terminalId && this.staff?.membershipId === member && reachable();
+      const current = () => this.started && this.terminalId === terminalId && this.staff?.membershipId === member && reachable() &&
+        this.hub.mirror.hub?.terminalId === hubId;
       if (!hold || !current()) continue;
-      if (this.hub.onlineNoticeReady) {
+      // Yeni ana kasada eski ayırma yoktur. Destekliyorsa yalnız inceleme
+      // bildirimi gönder. Eski kayıtta hedef bilinmiyorsa bir kez doğrula.
+      if (this.hub.mirror.hub?.onlineNotice) {
         if ((!row.reservedHub || row.notifyingHub) && !await this.printReviews.routeCharge(row, false)) continue;
         if (!current()) continue;
         const reply = await this.hub.payCheck(hold, undefined, 'notice').catch(() => null);
-        if (reply?.kind === 'accepted' && reply.response.cloudHeld && reply.response.opId === hold.opId) {
+        if (current() && reply?.kind === 'accepted' && reply.response.cloudHeld && reply.response.opId === hold.opId) {
           await this.printReviews.routeCharge(row, true);
-          await this.printReviews.chargeDelivered(row);
+          await this.printReviews.chargeDelivered(row, hubId);
         }
         continue;
       }
@@ -1416,8 +1420,8 @@ export class OfflineRuntime {
       }
       if (!current() || !this.hub.mirror.hub?.chargeNotice) continue;
       const reply = await this.hub.payCheck(hold, undefined, 'charged').catch(() => null);
-      if (reply?.kind === 'accepted' && reply.response.cloudHeld && reply.response.opId === hold.opId) {
-        await this.printReviews.chargeDelivered(row);
+      if (current() && reply?.kind === 'accepted' && reply.response.cloudHeld && reply.response.opId === hold.opId) {
+        await this.printReviews.chargeDelivered(row, hubId);
       }
     }
   }

@@ -444,3 +444,33 @@ describe('ana kasanın sonradan doğruladığı kısmi kart çekimi', () => {
     } finally { rt.stop(); }
   });
 });
+
+it.each(['cloud', 'hub'] as const)('ana kasa değişince bekleyen çekim yeni kasaya bir kez bildirilir (%s)', async route => {
+  const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: new IDBFactory(), getSessionToken: () => 'session',
+    getDeviceToken: () => 'device', fetchImpl: async () => Response.json({}) });
+  const opId = crypto.randomUUID();
+  try {
+    rt.setTerminal('ikinci');
+    rt.registerSession(session('m1', 'session'));
+    await rt.db.ready;
+    await rt.printReviews.restore({ terminalId: 'ikinci', opId, ticketId: 't1', membershipId: 'm1',
+      ticket: '#41', methodId: 'kart', expectedRemaining: 6000, amount: 6000, card: true, confirmation: true,
+      external: 'CHARGED', reservedHub: true, at: new Date().toISOString() });
+    const hub = { cloud: 'online' as const, pending: 0, conflicts: 0, cloudReservations: true, onlineNotice: true, chargeNotice: true } as const;
+    rt['started'] = true;
+    vi.spyOn(rt.hub, 'route', 'get').mockReturnValue(route);
+    vi.spyOn(rt.hub, 'onlineNoticeReady', 'get').mockReturnValue(route === 'cloud');
+    const send = vi.spyOn(rt.hub, 'payCheck').mockResolvedValue({ kind: 'accepted',
+      response: { opId, cloudHeld: true } as import('./hub/protocol').CommandResponse });
+    rt.hub.mirror.hub = { ...hub, terminalId: 'ilk' };
+    await rt['announceInterruptedCharges']();
+    await rt['announceInterruptedCharges']();
+    expect(send).toHaveBeenCalledTimes(1);
+    rt.hub.mirror.hub = { ...hub, terminalId: 'yeni' };
+    await rt['announceInterruptedCharges']();
+    await rt['announceInterruptedCharges']();
+    expect(send.mock.calls.map(c => [c[0].opId, c[2]])).toEqual([[opId, 'notice'], [opId, 'notice']]);
+    expect(rt.outbox.size).toBe(0);
+    expect(await rt.printReviews.list('ikinci')).toMatchObject([{ external: 'CHARGED' }]);
+  } finally { rt.stop(); }
+});
