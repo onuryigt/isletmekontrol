@@ -87,6 +87,7 @@ export interface OpsCan {
   priceOverride: boolean;
   moveTable: boolean;
   mergeTable: boolean;
+  mergeAreas?: boolean;
   moveLines: boolean;
   approve: boolean;
   /** POS-4b: fiyat artırma (POS_PRICE_INCREASE); yoksa eski sunucu: fiyat değiştirme yetkisi geçer. */
