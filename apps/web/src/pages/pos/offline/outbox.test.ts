@@ -1,5 +1,5 @@
 import { IDBFactory } from 'fake-indexeddb';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createPosDb, memoryDb } from './idb';
 import { type NewOutboxEntry, Outbox, OUTBOX_LIMIT, OutboxFullError, tmpOwner } from './outbox';
@@ -117,6 +117,70 @@ describe('anlık görüntüler ve eşitleme günlüğü', () => {
     await s.saveTicket(closed as never);
     expect(await reload().openTickets()).toEqual([]);
     expect(await reload().closedTickets()).toEqual([closed]);
+  });
+
+  it('başka sekmenin gecikmiş kapanışı güncel hesabı ve diğer masaları silmez', async () => {
+    const factory = new IDBFactory();
+    const reload = () => new Snapshots(createPosDb(factory));
+    const a = reload(), b = reload();
+    const ticket = { id: 'a', number: 1, version: 1, status: 'OPEN', lines: [] };
+    await a.saveTicket(ticket as never);
+    await b.openTickets();
+    await a.saveTicket({ ...ticket, version: 3 } as never);
+    await a.saveTicket({ ...ticket, id: 'b' } as never);
+    await b.saveTicket({ ...ticket, status: 'PAID', version: 2 } as never);
+    expect(await reload().closedTickets()).toEqual([]);
+    expect(await reload().ticket('a')).toMatchObject({ version: 3 });
+    expect(await reload().ticket('b')).toMatchObject({ version: 1 });
+  });
+
+  it('kapalı liste kaydedilemezse açık liste de yarım yazılmaz', async () => {
+    const db = createPosDb(new IDBFactory());
+    await db.put('snapshots', ['a'], 'tickets');
+    await db.put('snapshots', ['b'], 'closedTickets');
+    // İşlev IndexedDB'de saklanamaz. İlk yazı sıraya girdikten sonra ikincisi reddedilir.
+    await expect(db.updateSnapshotPair('tickets', 'closedTickets', () => [[], [() => {}]])).rejects.toThrow();
+    expect(await db.get('snapshots', 'tickets')).toEqual(['a']);
+    expect(await db.get('snapshots', 'closedTickets')).toEqual(['b']);
+  });
+
+  it('aynı anda yazan sekmeler iki masayı da korur ve kapanışı birbirinden okur', async () => {
+    const factory = new IDBFactory();
+    const a = new Snapshots(createPosDb(factory));
+    const b = new Snapshots(createPosDb(factory));
+    const ticket = { id: 'a', number: 1, version: 1, status: 'OPEN', lines: [] };
+    await Promise.all([a.saveTicket(ticket as never), b.saveTicket({ ...ticket, id: 'b' } as never)]);
+    expect((await a.openTickets()).map(t => t.id).sort()).toEqual(['a', 'b']);
+    await a.saveTicket({ ...ticket, status: 'PAID', version: 2 } as never);
+    expect(await b.ticket('a')).toBeNull();
+    expect(await b.closedTickets()).toMatchObject([{ id: 'a', status: 'PAID' }]);
+  });
+
+  it('yazma hatası sonrası başka masayı kaydederken ödenmiş hesabı yeniden açmaz', async () => {
+    const db = createPosDb(new IDBFactory());
+    const s = new Snapshots(db);
+    const ticket = { id: 'a', number: 1, version: 1, status: 'OPEN', lines: [] };
+    await s.saveTicket(ticket as never);
+    vi.spyOn(db, 'updateSnapshotPair').mockRejectedValueOnce(new Error('yazılamadı'));
+    await s.saveTicket({ ...ticket, status: 'PAID', version: 2 } as never);
+    expect(await s.ticket('a')).toBeNull();
+    await s.saveTicket({ ...ticket, id: 'b' } as never);
+    expect(await s.ticket('a')).toBeNull();
+    expect(await new Snapshots(db).closedTickets()).toMatchObject([{ id: 'a', status: 'PAID' }]);
+  });
+
+  it.each([1, 3])('geçici yazma hatasından sonra diğer sekmenin kapanışını geri almaz (sürüm %i)', async version => {
+    const factory = new IDBFactory();
+    const db = createPosDb(factory);
+    const a = new Snapshots(db), b = new Snapshots(createPosDb(factory));
+    const ticket = { id: 'a', number: 1, version: 1, status: 'OPEN', lines: [] };
+    await a.saveTicket(ticket as never);
+    vi.spyOn(db, 'updateSnapshotPair').mockRejectedValueOnce(new Error('yazılamadı'));
+    await a.saveTicket({ ...ticket, version: 2 } as never);
+    await b.saveTicket({ ...ticket, status: 'PAID', version } as never);
+    await a.saveTicket({ ...ticket, id: 'b' } as never);
+    expect(await a.ticket('a')).toBeNull();
+    expect(await b.closedTickets()).toMatchObject([{ id: 'a', status: 'PAID', version }]);
   });
 
   it('liste aynı sürümde gelen "mutfağa gönderildi" bilgisini alır; geç gelen eski liste onu geri almaz', async () => {

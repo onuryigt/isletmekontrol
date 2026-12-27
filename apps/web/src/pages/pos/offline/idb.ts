@@ -23,7 +23,11 @@ export const POS_DB_NAME = 'ik-pos';
 export const POS_DB_VERSION = 2;
 const DB_VERSION = POS_DB_VERSION;
 
+type PairUpdate<A, B> = (first: A | undefined, second: B | undefined) => [A, B];
+
 export interface PosDb {
+  /** Açık ve kapalı adisyonları tek işlemde oku, değiştir ve birlikte kaydet. */
+  updateSnapshotPair<A, B>(a: string, b: string, update: PairUpdate<A, B>): Promise<[A, B]>;
   /** false: veriler yalnız bellekte (sayfa kapanınca gider). */
   readonly persistent: boolean;
   /** Veritabanı açıldı (ya da belleğe düşüldü). */
@@ -67,6 +71,14 @@ export function memoryDb(): PosDb {
     ready: Promise.resolve(),
     async get<T>(s: StoreName, key: IDBValidKey) {
       return clone(m(s).get(key) as T | undefined);
+    },
+    async updateSnapshotPair<A, B>(a: string, b: string, update: PairUpdate<A, B>) {
+      const store = m('snapshots');
+      const pair = update(clone(store.get(a) as A | undefined), clone(store.get(b) as B | undefined));
+      const [first, second] = clone(pair);
+      store.set(a, first);
+      store.set(b, second);
+      return pair;
     },
     async updateMeta<T>(key: string, update: (current: T | undefined) => T) {
       const value = update(clone(m('meta').get(key) as T | undefined));
@@ -206,6 +218,30 @@ export function createPosDb(factory?: IDBFactory | null, name = POS_DB_NAME): Po
       await ready;
       if (fallback) return fallback.get<T>(s, key);
       return withStore<T>(s, 'readonly', (st) => st.get(key) as IDBRequest<T>);
+    },
+    async updateSnapshotPair<A, B>(a: string, b: string, update: PairUpdate<A, B>) {
+      await ready;
+      if (fallback) return fallback.updateSnapshotPair(a, b, update);
+      const tx = transaction('snapshots', 'readwrite');
+      const done = txDone(tx);
+      const store = tx.objectStore('snapshots');
+      const first = store.get(a);
+      const second = store.get(b);
+      let pair!: [A, B];
+      let failure: unknown;
+      // Aynı işlemde istekler sırayla biter. Yazıları işlem kapanmadan ekle.
+      second.onsuccess = () => {
+        try {
+          pair = update(first.result, second.result);
+          store.put(pair[0], a);
+          if (pair[1] !== second.result) store.put(pair[1], b);
+        } catch (err) {
+          failure = err;
+          tx.abort();
+        }
+      };
+      await done.catch(err => { throw failure ?? err; });
+      return pair;
     },
     async updateMeta<T>(key: string, update: (current: T | undefined) => T) {
       await ready;
