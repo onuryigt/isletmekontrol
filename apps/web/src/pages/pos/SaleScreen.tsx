@@ -70,7 +70,7 @@ import { isRetryable, canReadSnapshot, conflictTicket, type PosApi } from './pos
 import { entryQuantity, MAX_ENTRY, KgDialog, MultiplierDialog } from './QuantityDialogs';
 import { SetMenuDialog } from './SetMenuDialog';
 import { TicketPanel } from './TicketPanel';
-import { type DrawerMode, TicketsDrawer } from './TicketsDrawer';
+import { type DrawerMode, ticketSearchMatch, TicketsDrawer } from './TicketsDrawer';
 import { OpsRetry } from './OpsRetry';
 import { TopBar } from './TopBar';
 import { PosShellContext, shellNav, usePosShell } from './PosShell';
@@ -2148,7 +2148,13 @@ export function SaleScreen({
         loadPage={drawer && canPage && !rt.offline ? async (q, sort, skip) => {
           try {
             const rows = await api.listTickets(drawer, { q, sort, skip });
-            return { tickets: drawer === 'OPEN' ? stillOpen(rows) : rows, count: rows.length };
+            if (drawer !== 'OPEN') return { tickets: rows, count: rows.length };
+            const member = opsCtl.ops?.can.viewAllTickets === true ? undefined : session.staff.membershipId;
+            const page = await rt.snapshots.openPage(rows, member);
+            // Sunucunun bulduğu sürümden farklı bir kayıt dönerse aramayı tekrar uygula.
+            const original = new Set(rows);
+            const matches = ticketSearchMatch(q);
+            return { tickets: stillOpen(page).filter(row => original.has(row) || matches(row)), count: rows.length };
           } catch (err) {
             onFatal(err);
             throw err;

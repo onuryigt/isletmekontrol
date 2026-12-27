@@ -1124,3 +1124,35 @@ it('açık pencereye girilen rakamlar arka plandaki PIN ile giriş yapmaz', asyn
     expect(api.find('POST', '/pos/session')).toHaveLength(0);
   } finally { dialog.remove(); }
 });
+
+it.each(['güncel', 'devredildi', 'kapandı', 'ad değişti'])('arama ikinci sayfanın eski bilgisini geri getirmez (%s)', async durum => {
+  const s = server();
+  const first = renderPos(s.routes);
+  await addTea();
+  first.unmount();
+  const rows = Array.from({ length: 100 }, (_, i) => ({ ...s.ticket!, id: 'al' + i, number: i + 1 }));
+  const old = { ...s.ticket!, id: 'son', number: 101, version: 3, customerName: 'Deniz Eski' };
+  const marker = { ...old, id: 'kontrol', number: 102, customerName: 'Deniz Kontrol' };
+  const { OfflineRuntime } = await import('./offline/runtime');
+  const watched = vi.spyOn(OfflineRuntime.prototype, 'onUi');
+  try {
+    s.routes['GET /pos/tickets'] = async (req: FakeRequest) => {
+      if (!req.query.get('q')) return req.query.get('skip') ? rows.slice(99) : rows;
+      const rt = watched.mock.contexts.at(-1);
+      if (!(rt instanceof OfflineRuntime)) throw new Error('Kasa başlatılamadı');
+      await rt.snapshots.saveTicket({ ...old, version: 5, customerName: durum === 'ad değişti' ? 'Ege' : 'Deniz Güncel',
+        status: durum === 'kapandı' ? 'PAID' : 'OPEN',
+        ownerMembershipId: durum === 'devredildi' ? 'm-ali' : session.staff.membershipId });
+      return [old, marker];
+    };
+    renderPos(s.routes);
+    fireEvent.click(await screen.findByLabelText(/^Bekleyenler \(100\+?\)$/));
+    fireEvent.change(await screen.findByLabelText('Adisyon, masa, müşteri veya görevli'), { target: { value: 'Deniz' } });
+    expect(await screen.findByText(/Deniz Kontrol/, {}, { timeout: 5000 })).toBeVisible();
+    expect(screen.queryByText(/Deniz Eski/)).toBeNull();
+    expect(screen.queryByText('Ege')).toBeNull();
+    expect(!!screen.queryByText(/Deniz Güncel/)).toBe(durum === 'güncel');
+  } finally {
+    watched.mockRestore();
+  }
+}, 20000);

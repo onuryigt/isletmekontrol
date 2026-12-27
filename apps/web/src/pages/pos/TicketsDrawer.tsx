@@ -34,6 +34,11 @@ function matches(t: Ticket, terms: string[]) {
   return terms.every(term => term.startsWith('#') ? ticketLabel(t) === term : values.some(v => v.includes(term)));
 }
 
+export function ticketSearchMatch(query: string) {
+  const terms = fold(query).split(/\s+/).filter(Boolean);
+  return (ticket: Ticket) => matches(ticket, terms);
+}
+
 export function TicketsDrawer(props: DrawerProps) {
   return <TicketList key={props.mode ?? 'closed'} {...props} />;
 }
@@ -92,7 +97,7 @@ function TicketList({
     return () => { generation.current++; clearTimeout(timer); };
   }, [key]);
   const available = (tickets ?? []).filter(t => !open || t.id !== activeId);
-  const terms = fold(term).split(/\s+/).filter(Boolean);
+  const matchesTerm = ticketSearchMatch(term);
   const byId = new Map(available.map(t => [t.id, t]));
   const remote = new Set<string>();
   for (const row of current?.rows ?? []) {
@@ -101,7 +106,7 @@ function TicketList({
     if (byId.get(row.id) === row) remote.add(row.id);
   }
   const rows = [...byId.values()].filter(row => !transferred?.has(row.id) &&
-    (!terms.length || remote.has(row.id) || matches(row, terms)));
+    (!term || remote.has(row.id) || matchesTerm(row)));
   // Yalnız son sayfası gelen süzülmemiş açık liste genel sayacı günceller.
   const complete = open && !term && current && !current.more && !current.busy && !current.error;
   useEffect(() => {
