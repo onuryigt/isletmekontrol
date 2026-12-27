@@ -814,6 +814,7 @@ export interface TicketPayment {
   kind: PaymentKind;
   name: string;
   amount: number;
+  foreign?: { code: string; amount: number; rate: number };
   tendered: number | null;
   change: number;
   takenByName: string;

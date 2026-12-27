@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
+import * as renderer from '../../../lib/printRender/receipt-render';
 import { defaultBlocks } from '../../../lib/printRender/receipt-blocks';
 import { kitchenJobs, type LocalLine, type LocalTicket, loadKit, localTaxes, markSent, printedMarks, printLocally, type PrintKit, receiptJobs, saveKit, toLocalLines, unsentLines } from './localPrint';
 import { printOnTill, QUEUE_KEY, RESULT_KEY, TILL_KEY, tillAlive, type TillJob } from './tillPrint';
@@ -260,6 +261,24 @@ describe('kesintide paylı kapanış', () => {
     expect(text(jobs[0])).toContain('İlk nakit');
     expect(text(jobs[0])).toContain('Son kart');
     expect(text(jobs[0])).not.toContain('İptal kart');
+  });
+
+  it('kesintide kapanış fişi ilk ödemenin döviz tutarını ve işlem kurunu korur', () => {
+    const sale = ticket({ paidTotal: 10000, payments: [
+      { name: 'Nakit', amount: 10000, tendered: 10000, foreign: { code: 'EUR', amount: 250, rate: 40 }, status: 'SUCCESS' },
+      { name: 'İptal', amount: 10000, foreign: { code: 'USD', amount: 400, rate: 25 }, status: 'VOIDED' },
+    ] });
+    const render = vi.spyOn(renderer, 'renderReceipt');
+    try {
+      const jobs = receiptJobs(kit(), 'fx', sale, rows, last, 'Mine', true);
+      expect(jobs).toHaveLength(1);
+      expect(render).toHaveBeenCalledOnce();
+      expect(render.mock.calls[0][2]).toMatchObject({ payments: [
+        { name: 'Nakit', amount: 10000, foreign: { code: 'EUR', amount: 250, rate: 40 } },
+        { name: 'Son kart', amount: 17000 },
+      ] });
+      expect(jobs[0].document?.openDrawer).toBeFalsy();
+    } finally { render.mockRestore(); }
   });
 
   it('eski tahsilatın yöntemi bilinmiyorsa son karta yüklemez', () => {

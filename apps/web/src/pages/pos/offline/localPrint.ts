@@ -220,7 +220,11 @@ export function kitchenPlan(kit: PrintKit, opId: string, t: LocalTicket, lines: 
   };
 }
 
-export interface LocalPayment { name: string; amount: number; tendered?: number | null; change?: number; printReceipt?: boolean; openDrawer?: boolean }
+export type LocalPayment = BillReceiptData['payments'][number] & {
+  foreign?: import('../../../lib/pos').TicketPayment['foreign'];
+  printReceipt?: boolean;
+  openDrawer?: boolean;
+};
 
 // Sunucudaki sıra: kalem netleri, kampanya, adisyon indirimi, oranlara göre servis ücreti.
 export function localTaxes(t: LocalTicket, lines: LocalLine[]): BillReceiptData['taxes'] {
@@ -310,7 +314,10 @@ function receiptPlan(kit: PrintKit, opId: string, t: LocalTicket, lines: LocalLi
       treatTotal: t.treatTotal ?? 0,
       total: t.total,
       taxes: localTaxes(t, lines),
-      payments: [...priorPayments(t), ...payments].map((p) => ({ name: p.name, amount: p.amount, tendered: p.tendered ?? null, change: p.change ?? 0 })),
+      payments: [...priorPayments(t), ...payments].map(p => ({
+        name: p.name, amount: p.amount, tendered: p.tendered ?? null, change: p.change ?? 0,
+        ...(p.foreign && { foreign: p.foreign }),
+      })),
       paidTotal: paid,
       wifi: kit.wifi,
       qr: kit.qr,
