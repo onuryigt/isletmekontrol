@@ -379,25 +379,30 @@ describe('eşitleyici (sync)', () => {
     expect(s.outbox.size).toBe(0);
   });
 
-  it('DENET10 kapatilmis kimlik, fark yok: kuyruktaki nakdin cikisi', async () => {
+  it.each(['KEPT', 'REFUNDED'] as const)('DENET10 kapatilmis kimlik, fark yok: once sorgu, sonra kasiyerin karari kuyrugu bosaltir (%s)', async resolution => {
     const s = setup();
     const { id } = await s.openOffline([]);
     s.flags.offline = false;
     await s.engine.drain();
     const transport: SyncTransport = s.srv.transport;
-    const cevap = { code: 'POS_PAYMENT_ABANDONED', status: 409, message: 'Bu ödeme kapatılmış.' };
     const { rebase } = await import('./rebase');
-    const d = rebase({ kind: 'COMMAND', cmd: { type: 'PAY', paymentMethodId: 'cash', mode: 'AMOUNT', amount: 2000 } } as never, cevap as never, { canTakeover: false } as never) as { conflict: never };
+    const d = rebase({ kind: 'COMMAND', cmd: { type: 'PAY', paymentMethodId: 'cash', mode: 'AMOUNT', amount: 2000 } } as never,
+      { code: 'POS_PAYMENT_ABANDONED', status: 409, message: 'Bu ödeme kapatılmış.' } as never, { canTakeover: false } as never) as { conflict: never };
     const e = await s.outbox.add(s.base({ ticketId: id, state: 'conflict',
       cmd: { type: 'PAY', paymentMethodId: 'cash', mode: 'AMOUNT', amount: 2000, expectedRemaining: 2000 }, conflict: d.conflict }));
     transport.opStatus = async clientOpId => ({ clientOpId, applied: false, ticketId: id, abandoned: { at: '2026-12-01', byName: 'Ali' }, cashDiff: null });
-    const diff = vi.fn(async () => ({ id: 'd1' }) as never);
-    transport.cashDiff = diff;
+    const diff = vi.fn(async (_body: unknown) => ({ id: 'd1' }) as never);
+    transport.cashDiff = diff as never;
+    // Sorgu para hareketi yazmaz, kaydı da silmez: kararı kasiyer verir.
+    if (s.outbox.find(e.seq)!.conflict!.options.includes('verify_payment')) await s.engine.resolve(e.seq, 'verify_payment').catch(() => undefined);
+    expect(diff).not.toHaveBeenCalled();
+    expect(s.outbox.size).toBe(1);
     const options = s.outbox.find(e.seq)!.conflict!.options;
-    let sonuc = 'cozuldu';
-    try { await s.engine.resolve(e.seq, options[options.length - 1]); } catch (x) { sonuc = String((x as { code?: string }).code); }
+    expect(options).toEqual(expect.arrayContaining(['pay_diff_kept', 'pay_diff_refunded']));
+    await s.engine.resolve(e.seq, resolution === 'KEPT' ? 'pay_diff_kept' : 'pay_diff_refunded');
     s.engine.stop();
-    console.log('DENET10', JSON.stringify({ options, sonuc, kalan: s.outbox.size, fark: diff.mock.calls.length }));
+    expect(diff).toHaveBeenCalledTimes(1);
+    expect(diff.mock.calls[0][0]).toMatchObject({ clientOpId: e.opId, amount: 2000, resolution });
     expect(s.outbox.size).toBe(0);
   });
 
