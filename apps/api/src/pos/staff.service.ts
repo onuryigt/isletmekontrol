@@ -22,7 +22,7 @@ import { actorName } from '../stock/stock-common';
 import { loadBranch } from '../workforce/workplace';
 import { nextLoginHistory } from './hub.state';
 import { initialsOf, membersWithAccess } from './members';
-import { DIRECT_PIN_LOCK_MS, DIRECT_PIN_MAX_FAILS, isQrOnly, pinVersion, qrOnlyRefused, SESSION_TTL_MS, signStaffSession, WITH_PIN } from './pin';
+import { DIRECT_PIN_LOCK_MS, DIRECT_PIN_MAX_FAILS, isQrOnly, pinVersion, qrOnlyRefused, SESSION_TTL_MS, shownPinVersion, signStaffSession, WITH_PIN } from './pin';
 import { assignPin, lockAccountPins, qrOnlyNoPin, setQrOnly } from './pin-assign';
 import { lockPin, pinLockedUntil, tryPin } from './pin-guard';
 import { runPinTx } from './pin-queue';
@@ -206,15 +206,24 @@ export class PosStaffService {
       if (!pins.length) return [];
       const branch = { id: ctx.branchId, businessId: ctx.businessId };
       const members = (await membersWithAccess(tx, ctx.accountId, { ids: pins.map((p) => p.membershipId) })).filter((m) => m.access.coversBranch(SELL, branch));
-      const lockOf = new Map(pins.map((p) => [p.membershipId, p.lockedUntil]));
-      const qrOnly = new Set(pins.filter(isQrOnly).map((p) => p.membershipId));
-      const lenOf = new Map(pins.map((p) => [p.membershipId, p.pinLength]));
+      const pinOf = new Map(pins.map((p) => [p.membershipId, p]));
       const now = Date.now();
       return members
         .map((m) => {
-          const until = lockOf.get(m.membershipId);
-          // D1-11: hane sayısı bilinen PIN'de terminal son haneyle kendiliğinden girer.
-          return { membershipId: m.membershipId, name: m.fullName, initials: initialsOf(m.fullName), locked: !!until && until.getTime() > now, pinLength: lenOf.get(m.membershipId) ?? null, qrOnly: qrOnly.has(m.membershipId) };
+          const p = pinOf.get(m.membershipId)!;
+          const qrOnly = isQrOnly(p);
+          return {
+            membershipId: m.membershipId,
+            name: m.fullName,
+            initials: initialsOf(m.fullName),
+            locked: !!p.lockedUntil && p.lockedUntil.getTime() > now,
+            // D1-11: hane sayısı bilinen PIN'de terminal son haneyle kendiliğinden girer.
+            pinLength: p.pinLength,
+            qrOnly,
+            // Kasa, cihazdaki çevrimdışı PIN kaydını bununla geçersiz sayar (silinen ya da değişen PIN).
+            hasPin: !qrOnly,
+            pinVersion: shownPinVersion(p),
+          };
         })
         .sort((a, b) => a.name.localeCompare(b.name, 'tr'));
     });
@@ -328,7 +337,7 @@ export class PosStaffService {
     return {
       sessionToken: token,
       expiresAt: new Date(expiresAt),
-      staff: { membershipId, name: m.fullName, initials: initialsOf(m.fullName) },
+      staff: { membershipId, name: m.fullName, initials: initialsOf(m.fullName), pinVersion: shownPinVersion({ pinHash: hash }) },
     };
   }
 }
