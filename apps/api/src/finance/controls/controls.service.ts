@@ -621,7 +621,7 @@ export class FinanceControlsService {
     const plans = await tx.ledgerPaymentPlan.findMany({ where: { status: 'ACTIVE', side: 'PAYABLE', partyId: { in: [...new Set(due.flatMap((r) => r.partyId ?? []))] } }, select: { invoiceIds: true } });
     const planned = new Set(plans.flatMap((p) => (Array.isArray(p.invoiceIds) ? p.invoiceIds : [])));
     for (const inv of due) {
-      const open = inv.grandTotal - (paid.get(inv.id)?.paid ?? 0);
+      const open = inv.grandTotal - (paid.get(inv.id)?.closed ?? 0);
       if (open <= 0 || planned.has(inv.id)) continue;
       const day = dayOf(inv.dueDate!);
       const marker = await tx.ledgerDueReminder.createMany({ data: [{ accountId, kind: 'INVOICE', refId: inv.id, dueDate: dbDay(day) }], skipDuplicates: true });

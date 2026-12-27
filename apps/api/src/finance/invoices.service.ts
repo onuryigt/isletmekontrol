@@ -17,6 +17,8 @@ import { documentsOf } from './expenses.service';
 import { PAYMENT_METHOD_LABEL, PaymentMethodKey } from './finance';
 import { actorName, businessToday, coveredBranch, dbDate, FinBranch, mustDay, requireAny } from './finance-common';
 import { AppliedEffect, EffectInvoice, InvoiceEffects } from './invoice-effects';
+import { assertNoReturns, eDocumentOf, InvoiceReturns, linkedReturnEdit, returnLocked, returnRef, returnsOf } from './invoice-return-links';
+import { ReturnState } from './invoice-returns';
 import { learnLineMatches } from './line-matches.service';
 import { assertVatOpen, priceDeviations } from './controls/controls.service';
 import {
@@ -47,6 +49,7 @@ import {
 import { agreementWarnings } from '../purchasing/supplier-prices';
 import { keepLinks, readLinks } from '../purchasing/order-line-links';
 import { ordersOfInvoice } from '../purchasing/unbacked-receipts';
+import { askOpenOrders, openOrdersForInvoice } from '../purchasing/open-orders';
 import { lockRows } from '../stock/stock-locks';
 import { buildInvoicePdf, invoicePdfFilename } from './invoice-pdf';
 import {
@@ -59,8 +62,10 @@ import {
   openRange,
   invoicesWithTag,
   ownersWithTag,
+  PaidAmount,
   paidAmounts,
   plusDays,
+  returnedAmounts,
   setTags,
   tableFile,
   tagsOf,
@@ -121,10 +126,11 @@ const INVOICE_INCLUDE = {
   party: { select: { id: true, name: true, archivedAt: true, isSupplier: true, isCustomer: true, paymentTermDays: true } },
   counterBranch: { select: { id: true, name: true } },
   accountingExport: { select: { approvedAt: true, exportedAt: true, exportedByName: true, layout: true, batchId: true } },
+  returnOf: { select: { id: true, documentNo: true, documentDate: true } },
   _count: { select: { lines: true } },
 } satisfies Prisma.LedgerInvoiceInclude;
 
-type InvoiceRow = Prisma.LedgerInvoiceGetPayload<{ include: typeof INVOICE_INCLUDE }>;
+export type InvoiceRow = Prisma.LedgerInvoiceGetPayload<{ include: typeof INVOICE_INCLUDE }>;
 type LineRow = Prisma.LedgerInvoiceLineGetPayload<object>;
 
 const LIST_LIMIT = 1000;
@@ -148,7 +154,8 @@ const lineInput = (l: LineRow): LineInput => ({
 });
 
 interface ListExtras {
-  paid: Map<string, { paid: number; pending: number }>;
+  paid: Map<string, PaidAmount>;
+  returns: Map<string, InvoiceReturns>;
   allocated: Map<string, number>;
   tags: Awaited<ReturnType<typeof tagsOf>>;
   docCounts: Map<string, number>;
@@ -169,7 +176,7 @@ export class InvoicesService {
   // Görünüm
   // -------------------------------------------------------------------------
 
-  private can(access: Access, i: { branchId: string; businessId: string; status: string; kind: string; stockTransferId?: string | null; franchiseFeeBillId?: string | null }) {
+  private can(access: Access, i: { branchId: string; businessId: string; status: string; kind: string; isReturn: boolean; partyType: string; returnOfId: string | null; stockTransferId?: string | null; franchiseFeeBillId?: string | null }, returnState: ReturnState) {
     const ref = { id: i.branchId, businessId: i.businessId };
     const creator = access.coversBranch('INVOICE_CREATE', ref);
     const approver = access.coversBranch('INVOICE_APPROVE', ref);
@@ -185,7 +192,9 @@ export class InvoicesService {
       delete: deleter && editable,
       allocate: isMoneyDoc(i.kind as InvoiceKind) && ((i.status === 'APPROVED' && approver) || (editable && creator)),
       /** cari2: onaysız belgeyi başka şubeye taşıma (hedef şubede de yazma yetkisi serviste denetlenir). */
-      moveBranch: creator && editable && !i.stockTransferId,
+      moveBranch: creator && editable && !i.stockTransferId && !i.returnOfId,
+      /** Onaylı faturadan iade açma (kalanı varsa). */
+      return: creator && i.status === 'APPROVED' && (i.kind === 'PURCHASE' || i.kind === 'SALES') && !i.isReturn && i.partyType !== 'BRANCH' && !i.stockTransferId && !i.franchiseFeeBillId && returnState !== 'FULL',
     };
   }
 
@@ -194,7 +203,9 @@ export class InvoicesService {
     const status = i.status as InvoiceStatus;
     const settled = status === 'APPROVED' && (kind === 'PURCHASE' || kind === 'SALES') && !i.isReturn && i.partyType !== 'BRANCH';
     const paid = settled ? (x.paid.get(i.id)?.paid ?? 0) : 0;
-    const open = settled ? Math.max(0, i.grandTotal - paid) : null;
+    const returned = settled ? (x.paid.get(i.id)?.returned ?? 0) : 0;
+    const returnState = x.returns.get(i.id)?.remaining.state ?? 'NONE';
+    const open = settled ? Math.max(0, i.grandTotal - paid - returned) : null;
     const dueDate = i.dueDate ? dayOf(i.dueDate) : null;
     const due = i.partyType === 'BRANCH' ? 'NONE' : dueState({ kind, status, isReturn: i.isReturn, open: open ?? 0, dueDate }, today);
     const allocated = isMoneyDoc(kind) ? (x.allocated.get(i.id) ?? 0) : null;
@@ -227,6 +238,13 @@ export class InvoicesService {
       closingTotal: closingTotal({ kind, grandTotal: i.grandTotal, settlementDiscount: i.settlementDiscount }),
       /** Onaylı faturada kapanan ve açık kalan tutar; diğerlerinde null. */
       paid: settled ? paid : null,
+      /** Bağlı onaylı iadeler: faturanın ödenmeyecek kısmı. */
+      returned: settled ? returned : null,
+      /** İadesi olan fatura listede işaretlenir: onaylanmamış iade de sayılır. */
+      returnState,
+      /** İade belgesinde: ORIGINAL asıl faturadan açıldı, LINKED sonradan bağlandı, UNLINKED asıl faturası belli değil. */
+      returnLink: i.isReturn && i.partyType !== 'BRANCH' ? (i.returnOfId ? i.returnSource : 'UNLINKED') : null,
+      returnOf: i.returnOf && { id: i.returnOf.id, documentNo: i.returnOf.documentNo, documentDate: dayOf(i.returnOf.documentDate) },
       open,
       /** Onaylanmamış ödemelerin bu faturaya ayırdığı tutar. */
       pendingPayments: settled ? (x.paid.get(i.id)?.pending ?? 0) : 0,
@@ -250,7 +268,7 @@ export class InvoicesService {
       decidedByName: i.decidedByName,
       decidedAt: i.decidedAt,
       decisionReason: i.decisionReason,
-      can: this.can(access, i),
+      can: this.can(access, i, returnState),
     };
   }
 
@@ -258,14 +276,16 @@ export class InvoicesService {
     const ids = rows.map((r) => r.id);
     const invoiceIds = rows.filter((r) => r.status === 'APPROVED' && (r.kind === 'PURCHASE' || r.kind === 'SALES')).map((r) => r.id);
     const moneyIds = rows.filter((r) => isMoneyDoc(r.kind as InvoiceKind)).map((r) => r.id);
-    const [paid, allocated, tags, docs] = await Promise.all([
+    const [paid, returns, allocated, tags, docs] = await Promise.all([
       paidAmounts(tx, invoiceIds),
+      returnsOf(tx, rows.filter((r) => r.status === 'APPROVED' && (r.kind === 'PURCHASE' || r.kind === 'SALES') && !r.isReturn)),
       moneyIds.length ? tx.ledgerAllocation.groupBy({ by: ['paymentId'], where: { paymentId: { in: moneyIds } }, _sum: { amount: true } }) : [],
       tagsOf(tx, 'INVOICE', ids),
       ids.length ? tx.financeDocument.groupBy({ by: ['ownerId'], where: { ownerType: 'INVOICE', ownerId: { in: ids } }, _count: { _all: true } }) : [],
     ]);
     return {
       paid,
+      returns,
       allocated: new Map(allocated.map((a) => [a.paymentId, a._sum.amount ?? 0])),
       tags,
       docCounts: new Map(docs.map((d) => [d.ownerId, d._count._all])),
@@ -370,7 +390,7 @@ export class InvoicesService {
       );
       const paid = await paidAmounts(tx, candidates.map((c) => c.id));
       const matching = candidates.filter((c) => {
-        const open = c.grandTotal - (paid.get(c.id)?.paid ?? 0);
+        const open = c.grandTotal - (paid.get(c.id)?.closed ?? 0);
         return q.due === 'PAID' ? open <= 0 : open > 0;
       });
       truncated = candidates.length >= DUE_SCAN_LIMIT || matching.length > limit;
@@ -431,7 +451,7 @@ export class InvoicesService {
         { header: t(lang, 'KDV hariç (TL)'), value: (r) => tl(r.grandTotal - r.vatTotal), width: 16 },
         { header: t(lang, 'KDV (TL)'), value: (r) => tl(r.vatTotal), width: 14 },
         { header: t(lang, 'Toplam (TL)'), value: (r) => tl(r.grandTotal), width: 16 },
-        { header: t(lang, 'Kapanan (TL)'), value: (r) => (r.paid === null ? null : tl(r.paid)), width: 16 },
+        { header: t(lang, 'Kapanan (TL)'), value: (r) => (r.paid === null ? null : tl(r.paid + (r.returned ?? 0))), width: 16 },
         { header: t(lang, 'Açık (TL)'), value: (r) => (r.open === null ? null : tl(r.open)), width: 16 },
         { header: t(lang, 'Etiketler'), value: (r) => r.tags.map((t) => t.name).join(', '), width: 22 },
         { header: t(lang, 'Açıklama'), value: (r) => r.description, width: 30 },
@@ -482,7 +502,7 @@ export class InvoicesService {
       const bucket = () => ({ count: 0, amount: 0 });
       const due = { overduePayable: bucket(), overdueReceivable: bucket(), soonPayable: bucket(), soonReceivable: bucket() };
       for (const d of dueRows) {
-        const open = d.grandTotal - (paid.get(d.id)?.paid ?? 0);
+        const open = d.grandTotal - (paid.get(d.id)?.closed ?? 0);
         if (open <= 0 || !d.dueDate) continue;
         const overdue = dayOf(d.dueDate) < today;
         const key = d.kind === 'PURCHASE' ? (overdue ? 'overduePayable' : 'soonPayable') : overdue ? 'overdueReceivable' : 'soonReceivable';
@@ -521,7 +541,8 @@ export class InvoicesService {
           dueDate: t.dueDate ? dayOf(t.dueDate) : null,
           branchName: t.branch.name,
           grandTotal: t.grandTotal,
-          paid: t.grandTotal - t.open,
+          paid: t.paid,
+          returned: t.returned,
           open: t.open,
           overdue: !!t.dueDate && dayOf(t.dueDate) < today,
         })),
@@ -559,7 +580,11 @@ export class InvoicesService {
       _sum: { amount: true },
     });
     const usedOf = new Map(used.map((u) => [u.invoiceId, u._sum.amount ?? 0]));
-    return rows.map((r) => ({ ...r, open: Math.max(0, r.grandTotal - (usedOf.get(r.id) ?? 0)) })).filter((r) => o.ids || r.open > 0);
+    const returned = await returnedAmounts(tx, rows.map((r) => r.id));
+    return rows
+      .map((r) => ({ ...r, paid: usedOf.get(r.id) ?? 0, returned: returned.get(r.id) ?? 0 }))
+      .map((r) => ({ ...r, open: Math.max(0, r.grandTotal - r.paid - r.returned) }))
+      .filter((r) => o.ids || r.open > 0);
   }
 
   // -------------------------------------------------------------------------
@@ -567,14 +592,14 @@ export class InvoicesService {
   // -------------------------------------------------------------------------
 
   /** `lock`: durumu değiştiren işlemler belgeyi kilitleyip okur; aynı belgeye gelen ikinci istek güncel durumu görür. */
-  private async load(tx: Tx, id: string, lock = false) {
+  async load(tx: Tx, id: string, lock = false) {
     if (lock) await lockRows(tx, 'ledger_invoices', [id]);
     const row = await tx.ledgerInvoice.findUnique({ where: { id }, include: INVOICE_INCLUDE });
     if (!row || row.deletedAt) throw new NotFoundException('Belge bulunamadı.');
     return row;
   }
 
-  private async detailOf(tx: Tx, access: Access, row: InvoiceRow, applied?: AppliedEffect[]) {
+  async detailOf(tx: Tx, access: Access, row: InvoiceRow, applied?: AppliedEffect[]) {
     const branch = await coveredBranch(tx, access, row.branchId, LEDGER_READERS);
     const today = businessToday(branch, this.now());
     const kind = row.kind as InvoiceKind;
@@ -601,8 +626,16 @@ export class InvoicesService {
     ]);
     const lineTags = await tagsOf(tx, 'INVOICE_LINE', lines.map((l) => l.id));
     const view = this.view(row, x, access, today);
+    const linked = x.returns.get(row.id);
     return {
       ...view,
+      ...(await eDocumentOf(tx, row)),
+      /** Asıl faturadan açılan ya da ona bağlanan iadeler ve kalan iade edilebilir tutar. */
+      returnSummary: linked
+        ? { state: linked.remaining.state, returnedTotal: linked.remaining.returnedTotal, pendingTotal: linked.remaining.pendingTotal, remainingTotal: linked.remaining.remainingTotal, returns: linked.returns.map(returnRef) }
+        : null,
+      /** Onaylanınca stoğa girecek malın bekleyen siparişi varsa önceden söylenir. */
+      openOrderWarning: EDITABLE.includes(row.status as InvoiceStatus) ? await openOrdersForInvoice(tx, access, { ...row, lines }) : null,
       lineDiscountTotal: row.lineDiscountTotal,
       discount: row.discount,
       otvTotal: row.otvTotal,
@@ -638,6 +671,7 @@ export class InvoicesService {
         tags: lineTags.get(l.id) ?? [],
         stockProductId: l.stockProductId,
         stockUnitId: l.stockUnitId,
+        returnOfLineId: l.returnOfLineId,
       })),
       /** Belge gününde tedarikçiyle anlaşılan fiyattan pahalı kalemler (stok kartına bağlı satırlarda). */
       agreementWarnings: row.status !== 'CANCELLED' && access.moduleEnabled('STOCK') ? await agreementWarnings(tx, row, lines) : [],
@@ -685,7 +719,7 @@ export class InvoicesService {
   // Kaydetme
   // -------------------------------------------------------------------------
 
-  private async validTags(tx: Tx, businessId: string, kind: InvoiceKind, ids: string[], already: Set<string> = new Set()) {
+  async validTags(tx: Tx, businessId: string, kind: InvoiceKind, ids: string[], already: Set<string> = new Set()) {
     const fresh = [...new Set(ids)].filter((id) => !already.has(id));
     if (!fresh.length) return;
     const tags = await tx.ledgerTag.findMany({ where: { id: { in: fresh }, businessId } });
@@ -734,7 +768,7 @@ export class InvoicesService {
   }
 
   /** Aynı cariye aynı numarayla ikinci belge girilmesin. */
-  private async assertNoDuplicate(tx: Tx, o: { businessId: string; kind: InvoiceKind; documentNo: string; partyId: string | null; counterBranchId: string | null; exceptId?: string }) {
+  async assertNoDuplicate(tx: Tx, o: { businessId: string; kind: InvoiceKind; documentNo: string; partyId: string | null; counterBranchId: string | null; exceptId?: string }) {
     const same = await tx.ledgerInvoice.findFirst({
       where: {
         businessId: o.businessId,
@@ -762,7 +796,7 @@ export class InvoicesService {
    * Başlık alanlarını doğrular ve belge türüne göre sadeleştirir. `current`
    * varsa (düzeltme) verilmeyen alanlar eski değerini korur.
    */
-  private async header(tx: Tx, branch: FinBranch, kind: InvoiceKind, dto: CreateInvoiceDto | UpdateInvoiceDto, current: InvoiceRow | null) {
+  async header(tx: Tx, branch: FinBranch, kind: InvoiceKind, dto: CreateInvoiceDto | UpdateInvoiceDto, current: InvoiceRow | null) {
     const partyType = (dto.partyType ?? current?.partyType) as PartyType;
     if (!PARTY_TYPES_OF[kind].includes(partyType)) throw new BadRequestException(tmsg('{kind} için karşı taraf "{partyType}" olamaz.', { kind: INVOICE_KIND_LABEL[kind], partyType: PARTY_TYPE_LABEL[partyType] }));
     let partyId: string | null = null;
@@ -960,7 +994,9 @@ export class InvoicesService {
       if (status === 'APPROVED') throw new ConflictException('Onaylı belge düzeltilemez. Düzeltmek için önce onayı kaldırın.');
       if (status === 'CANCELLED') throw new ConflictException('İptal edilen belge düzeltilemez.');
       const kind = row.kind as InvoiceKind;
+      if (row.returnOfId) dto = linkedReturnEdit(row, await tx.ledgerInvoiceLine.findMany({ where: { invoiceId: id }, orderBy: { sortOrder: 'asc' } }), dto);
       const h = await this.header(tx, branch, kind, dto, row);
+      if (row.returnOf && h.documentDate < dayOf(row.returnOf.documentDate)) throw new BadRequestException('İade tarihi asıl faturanın tarihinden önce olamaz.');
       let inputs: LineInput[] | null = null;
       const headerChanged = dto.discount !== undefined || dto.shipping !== undefined || dto.shippingVatRate !== undefined || dto.rounding !== undefined;
       let existing: LineRow[] = [];
@@ -973,7 +1009,8 @@ export class InvoicesService {
           inputs = existing.map(lineInput);
         }
       }
-      const t = this.totals(kind, dto, row, inputs);
+      // Bağlı iadenin tutarları asıl faturanın payıdır; yeniden hesaplanmaz.
+      const t = row.returnOfId ? { calc: null, data: { grandTotal: row.grandTotal, settlementDiscount: 0 } } : this.totals(kind, dto, row, inputs);
       if (h.documentNo !== row.documentNo || h.partyId !== row.partyId || h.counterBranchId !== row.counterBranchId) {
         await this.assertNoDuplicate(tx, { businessId: row.businessId, kind, documentNo: h.documentNo, partyId: h.partyId, counterBranchId: h.counterBranchId, exceptId: id });
       }
@@ -1039,7 +1076,7 @@ export class InvoicesService {
           documentNo: h.documentNo,
           branchName: branch.name,
           before: { documentNo: row.documentNo, documentDate: dayOf(row.documentDate), partyName: partyNameOf(row), grandTotal: row.grandTotal, settlementDiscount: row.settlementDiscount, status, ...headerAudit(row), dueDate: row.dueDate ? dayOf(row.dueDate) : null },
-          after: { documentNo: h.documentNo, documentDate: h.documentDate, partyName: h.partyName, grandTotal: t.data.grandTotal, settlementDiscount: t.data.settlementDiscount, ...headerAudit({ ...h, ...t.data }), dueDate: h.dueDate ?? null },
+          after: { documentNo: h.documentNo, documentDate: h.documentDate, partyName: h.partyName, grandTotal: t.data.grandTotal, settlementDiscount: t.data.settlementDiscount, ...headerAudit({ ...row, ...h, ...t.data }), dueDate: h.dueDate ?? null },
           linesRewritten: !!dto.lines,
           ...changeRows(lines),
           ...(allocated !== undefined ? { allocated } : {}),
@@ -1176,6 +1213,7 @@ export class InvoicesService {
       expenseCategoryId: row.expenseCategoryId,
       stockWarehouseId: row.stockWarehouseId,
       stockTransferId: row.stockTransferId,
+      returnOfId: row.returnOfId,
       lines: lines.map((l) => ({
         id: l.id,
         productName: l.productName,
@@ -1187,6 +1225,7 @@ export class InvoicesService {
         total: l.total,
         stockProductId: l.stockProductId,
         stockUnitId: l.stockUnitId,
+        returnOfLineId: l.returnOfLineId,
       })),
     };
   }
@@ -1209,7 +1248,7 @@ export class InvoicesService {
     return `${lang === 'tr' ? INVOICE_KIND_LABEL[row.kind as InvoiceKind] : invoiceKindL(lang, row.kind as InvoiceKind)} ${row.documentNo}`;
   }
 
-  private async doSubmit(tx: Tx, access: Access, row: InvoiceRow, branch: FinBranch, actor: string) {
+  async doSubmit(tx: Tx, access: Access, row: InvoiceRow, branch: FinBranch, actor: string) {
     await tx.ledgerInvoice.update({
       where: { id: row.id },
       data: { status: 'PENDING', submittedAt: this.now(), submittedById: access.membershipId, submittedByName: actor, decidedAt: null, decidedById: null, decidedByName: null, decisionReason: null },
@@ -1251,7 +1290,7 @@ export class InvoicesService {
    * Belgeyi onaylar. Bakiyeye, raporlara ve gidere etkisi bu anda başlar:
    * yan etkilerin tamamı `InvoiceEffects.onApproved` içinde çalışır.
    */
-  approve(access: Access, id: string, acknowledgePriceDeviation = false, confirmAgreementPrice?: boolean) {
+  approve(access: Access, id: string, acknowledgePriceDeviation = false, confirmAgreementPrice?: boolean, confirmOpenOrder?: boolean) {
     requireAny(access, ['INVOICE_APPROVE']);
     return this.db.run(access, async (tx) => {
       const row = await this.load(tx, id, true);
@@ -1262,6 +1301,9 @@ export class InvoicesService {
       const kind = row.kind as InvoiceKind;
       // u-muhasebe B5 ve A8: KDV beyanname kilidi ve son alış fiyatından sapma.
       if (kind === 'SALES' || kind === 'PURCHASE') await assertVatOpen(tx, row.businessId, dayOf(row.documentDate));
+      const goods = await this.effectInvoice(tx, row);
+      const openOrderWarning = await openOrdersForInvoice(tx, access, goods);
+      askOpenOrders(openOrderWarning, confirmOpenOrder, 'Bu malın ya da tedarikçinin teslim bekleyen onaylı siparişi var. Faturayı siparişle eşleyin ya da malı siparişten teslim alın; ayrı bir mal ise bilerek devam edin.');
       const deviations = kind === 'PURCHASE' ? await priceDeviations(tx, id) : { threshold: 0, items: [] };
       const overAgreed = kind === 'PURCHASE' && access.moduleEnabled('STOCK') ? await agreementWarnings(tx, row, await tx.ledgerInvoiceLine.findMany({ where: { invoiceId: id } })) : [];
       if (deviations.items.length && !acknowledgePriceDeviation) {
@@ -1306,7 +1348,7 @@ export class InvoicesService {
       const actor = await actorName(tx, access);
       await tx.ledgerInvoice.update({ where: { id }, data: { status: 'APPROVED', decidedAt: this.now(), decidedById: access.membershipId, decidedByName: actor, decisionReason: null } });
       await keepExportMark(tx, id);
-      const applied = await this.effects.onApproved(tx, access, await this.effectInvoice(tx, row), actor);
+      const applied = await this.effects.onApproved(tx, access, goods, actor);
       // 55. aşama: stok kartına bağlanan alış satırları tedarikçiye göre eşleşme olarak öğrenilir.
       await learnLineMatches(tx, access, id, actor);
       await audit(tx, access, {
@@ -1323,13 +1365,14 @@ export class InvoicesService {
           ...(row.settlementDiscount ? { settlementDiscount: row.settlementDiscount } : {}),
           from: row.status,
           effects: applied.map((e) => e.text),
+          ...(openOrderWarning ? { openOrders: openOrderWarning.orders.map((o) => o.no), openOrdersSeen: confirmOpenOrder === true } : {}),
         },
       });
       await this.notifyCreator(tx, access, row, 'FINANCE_INVOICE_APPROVED',
         (lang) => t(lang, 'Belge onaylandı: {label}', { label: this.label(row, lang) }),
         (lang) => t(lang, '{actor}, {amount} tutarındaki belgeyi onayladı.', { actor, amount: money(row.grandTotal) }),
       );
-      return this.detailOf(tx, access, await this.load(tx, id), applied);
+      return { ...(await this.detailOf(tx, access, await this.load(tx, id), applied)), openOrderWarning };
     });
   }
 
@@ -1374,6 +1417,7 @@ export class InvoicesService {
       if (row.status !== 'APPROVED') throw new ConflictException(cancel ? 'Yalnızca onaylı belge iptal edilir. Onaylanmamış belgeyi silebilirsiniz.' : 'Belge onaylı değil.');
       await assertPeriodOpen(tx, row.businessId, dayOf(row.documentDate));
       if (row.kind === 'SALES' || row.kind === 'PURCHASE') await assertVatOpen(tx, row.businessId, dayOf(row.documentDate));
+      await assertNoReturns(tx, id);
       const reason = clean(dto.reason) as string;
       const actor = await actorName(tx, access);
       const kind = row.kind as InvoiceKind;
@@ -1453,6 +1497,7 @@ export class InvoicesService {
       if (row.stockTransferId) throw new ConflictException(TRANSFER_LOCKED);
       if (row.status === 'APPROVED') throw new ConflictException('Onaylı belge başka şubeye taşınamaz. Taşımak için önce onayı kaldırın.');
       if (row.status === 'CANCELLED') throw new ConflictException('İptal edilen belge başka şubeye taşınamaz.');
+      if (row.returnOfId) returnLocked('Asıl faturaya bağlı iade başka şubeye taşınamaz.');
       if (dto.branchId === row.branchId) throw new BadRequestException('Belge zaten bu şubede.');
       const to = await coveredBranch(tx, access, dto.branchId, ['INVOICE_CREATE'], { active: true });
       if (to.businessId !== row.businessId) throw new BadRequestException('Belge yalnızca aynı işletmenin başka bir şubesine taşınabilir.');

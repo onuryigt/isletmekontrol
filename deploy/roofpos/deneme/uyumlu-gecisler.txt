@@ -61,3 +61,5 @@
 20270301279200_hediye_karti 13484b8d50dd4dcee4a4a52fa825bc855cef8d6b55806a4963176bc47875a0a5
 # Yalnız izin kuralı genişler; eski sürüm yeni izni tanımaz ve vermez.
 20270301279400_api_adisyon_iptal_izni 4dab1e765f7fd6e6e6a132030da1a2be6344716296f82ef6d6cc209c54df34a1
+# Boş geçilebilen sütunlar ve genişleyen kural; eski sürüm iade bağını okumaz, iadeli faturanın açık tutarını eskisi gibi gösterir.
+20270301279500_fatura_iade_bagi 3ad3e328a534fc1ed39c74b8d8657890eb557c46c2ab247c69f90737b6d30b7c
