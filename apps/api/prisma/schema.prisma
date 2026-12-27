@@ -14915,6 +14915,8 @@ model MobilePushCampaign {
   /// İleri tarihli gönderim zamanı.
   scheduledAt   DateTime? @map("scheduled_at")
   imageUrl      String?   @map("image_url")
+  /// Gönderilmiş bildirimin listeden silindiği an. Satır durur: gönderim kaydı ona bağlıdır.
+  hiddenAt      DateTime? @map("hidden_at")
   /// Seçilen üyeler. Doluysa kitle MIN_BALANCE ve erişilemez bakiyedir: eski sürüm kimseye göndermez.
   memberIds     String[]  @default([]) @map("member_ids") @db.Uuid
 

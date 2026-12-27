@@ -89,3 +89,5 @@
 20270301280700_platform_istek_kaydi 2f6aaf50725a7747a81bc6f837b733ef158f5b72bc442eb23d392d20a5595475
 # Şubenin tek kasa kuralı kalkar, kasaya ve cihaza boş geçilebilen ya da varsayılanı olan sütunlar eklenir; tek kasalı şubede satış kapısı aynı sonucu verir. Önceki sürüm kasayı tekil anahtara bağlı olmadan yazan sürümden (mainTill, drawer/tills.ts) eski olmamalıdır. İkinci kasa eklendikten sonra eski sürüme dönülecekse önce ek kasalar kapatılıp kaldırılır.
 20270301280800_cok_kasa 19dc777f9c3896450ac4e95cb53c2f52604944f630ff547f226c4f64ec8b8808
+# Listeden silinen gönderilmiş bildirimin zamanı: tek boş sütun; eski sürüm okumaz, silinen bildirimi listede yeniden gösterir.
+20270301280900_silinen_bildirim b77860653c8b1966d9d2fb75721de03d92413c97769770dd53a6acb89b1ae7b6

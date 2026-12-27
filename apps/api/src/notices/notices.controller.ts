@@ -214,7 +214,7 @@ export class AnnouncementsController {
     return this.service.update(access, id, dto);
   }
 
-  /** Yalnızca gönderilmemiş taslak silinir. */
+  /** Taslak ve gönderilmiş duyuru silinir; zamanlanmış duyurunun önce zamanlaması kaldırılır. */
   @Delete(':id')
   @HttpCode(204)
   @RequirePermission('ANNOUNCEMENT_MANAGE')

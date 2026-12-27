@@ -115,6 +115,45 @@ describe('duyuru: şu an mesaide olanlar', () => {
     expect(names).not.toContain('Kasım Kasa');
   });
 
+  it('gönderilmiş duyurunun yazısı düzeltilir: okuyan okumuş kalır, eski yazı kayıtta durur, alıcılar değişmez', async () => {
+    const c = (await api(A).post('/announcements').send({ title: 'Toplanti', body: 'Saat 15', audience: 'MEMBERS', memberIds: [ali.membershipId] }).expect(201)).body;
+    expect(c).toMatchObject({ canEdit: true, canEditText: true, canDelete: true });
+    const s = (await api(A).post(`/announcements/${c.id}/send`).send({}).expect(200)).body;
+    expect(s).toMatchObject({ canEdit: false, canEditText: true, canDelete: true });
+    await api(ali).post(`/announcements/my/${c.id}/read`).expect(200);
+    const u = (await api(A).put(`/announcements/${c.id}`).send({ title: 'Toplantı', body: 'Saat 16' }).expect(200)).body;
+    expect(u).toMatchObject({ title: 'Toplantı', body: 'Saat 16', status: 'SENT', recipientCount: 1, readCount: 1 });
+    expect((await api(ali).get(`/announcements/my/${c.id}`).expect(200)).body).toMatchObject({ title: 'Toplantı', body: 'Saat 16', read: true });
+    // Zildeki bildirim de düzeltilmiş yazıyı gösterir.
+    const bell = await owner.query(`SELECT title, body FROM notifications WHERE entity_id = $1`, [c.id]);
+    expect(bell.rows).toEqual([{ title: 'Toplantı', body: 'Saat 16' }]);
+    await api(A).put(`/announcements/${c.id}`).send({ audience: 'ALL' }).expect(409);
+    await api(A).put(`/announcements/${c.id}`).send({ title: 'x', memberIds: [cem.membershipId] }).expect(409);
+    await api(ali).put(`/announcements/${c.id}`).send({ title: 'x' }).expect(403);
+    await api(B, B).put(`/announcements/${c.id}`).send({ title: 'x' }).expect(404);
+    const log = await owner.query(`SELECT meta FROM audit_logs WHERE entity_id = $1 AND action = 'announcement.updated'`, [c.id]);
+    expect(log.rows.map((r) => r.meta)).toEqual([expect.objectContaining({ title: 'Toplantı', sent: true, before: { title: 'Toplanti', body: 'Saat 15' } })]);
+    await api(A).post(`/announcements/${c.id}/archive`).expect(200);
+    await api(A).put(`/announcements/${c.id}`).send({ title: 'x' }).expect(409);
+  });
+
+  it('gönderilmiş duyuru silinir: herkesin listesinden kalkar, metni ve sayıları kayıtta durur; zamanlanmış duyuru önce iptal edilir', async () => {
+    const c = (await api(A).post('/announcements').send({ title: 'Yanlış', body: 'Yanlış metin', audience: 'MEMBERS', memberIds: [ali.membershipId, cem.membershipId] }).expect(201)).body;
+    await api(A).post(`/announcements/${c.id}/send`).send({}).expect(200);
+    await api(ali).post(`/announcements/my/${c.id}/read`).expect(200);
+    await api(B, B).delete(`/announcements/${c.id}`).expect(404);
+    await api(ali).delete(`/announcements/${c.id}`).expect(403);
+    await api(A).delete(`/announcements/${c.id}`).expect(204);
+    await api(ali).get(`/announcements/my/${c.id}`).expect(404);
+    await api(A).get(`/announcements/${c.id}`).expect(404);
+    expect((await owner.query(`SELECT 1 FROM notifications WHERE entity_id = $1`, [c.id])).rowCount).toBe(0);
+    const log = await owner.query(`SELECT meta FROM audit_logs WHERE entity_id = $1 AND action = 'announcement.deleted'`, [c.id]);
+    expect(log.rows.map((r) => r.meta)).toEqual([expect.objectContaining({ title: 'Yanlış', body: 'Yanlış metin', sent: true, recipients: 2, read: 1 })]);
+    const later = (await api(A).post('/announcements').send({ title: 'Sonra', body: 'x', audience: 'ALL' }).expect(201)).body;
+    await api(A).post(`/announcements/${later.id}/send`).send({ sendAt: new Date(T.getTime() + HOUR).toISOString() }).expect(200);
+    await api(A).delete(`/announcements/${later.id}`).expect(409);
+  });
+
   it('başka hesabın mesaidekileri sayılmaz', async () => {
     const b = (await api(B, B).post('/announcements/audience-preview').send({ audience: 'CLOCKED_IN' }).expect(200)).body;
     expect(b).toEqual({ count: 1, names: ['Bora Başka'] });
