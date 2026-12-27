@@ -16,6 +16,7 @@ describe('bekleyen adisyonlarda arama ve sıralama', () => {
     second = await k.ticketWith(k.M(), [[k.items.cay, 1]]);
     third = await k.ticketWith(k.W(), [[k.items.tatli, 1]]);
     await k.db.query(`UPDATE pos_tickets SET customer_name = 'Şükrü Çağlar' WHERE id = $1`, [second.id]);
+    await k.db.query(`UPDATE pos_tickets SET customer_name = 'Şükrü Bey', customer_label = 'Köşe grubu' WHERE id = $1`, [third.id]);
   });
   afterAll(async () => k?.close());
 
@@ -25,6 +26,10 @@ describe('bekleyen adisyonlarda arama ve sıralama', () => {
     expect(await numbers({ q: 'sukru cag' })).toEqual([second.number]);
     expect(await numbers({ q: second.openedByName })).toEqual([second.number]);
     expect(await numbers({ q: 'yok böyle' })).toEqual([]);
+    // Kelimeler ayrı alanlarda olabilir; sıra önemsizdir, her kelime bulunmalıdır.
+    for (const q of [`KÖŞE ${third.number}`, `#${third.number}  kose`, `köşe sukru ${third.number}`]) expect(await numbers({ q })).toEqual([third.number]);
+    expect(await numbers({ q: `cag ${second.openedByName}` })).toEqual([second.number]);
+    expect(await numbers({ q: `kose ${third.number} yok` })).toEqual([]);
     expect(await numbers({ q: '  ' })).toHaveLength(3);
   });
 
