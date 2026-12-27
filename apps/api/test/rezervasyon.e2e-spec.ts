@@ -411,7 +411,7 @@ describe('rezervasyon', () => {
 
       // Veritabanı ve işlem kaydı: engel notu şifreli, kayıtta telefon, ad ve neden yok; iptal ile gelmeme aynı adla.
       expect((await db.query('SELECT block_cipher FROM pos_customers WHERE id = $1', [gone.guest.id])).rows[0].block_cipher).not.toContain('Kavga');
-      const logs = (await db.query(`SELECT action, entity_id, meta::text AS meta FROM audit_logs WHERE account_id = $1 AND (action LIKE 'pos.reservation%' OR action LIKE 'pos.guest%')`, [A.accountId])).rows;
+      const logs = (await db.query(`SELECT action, entity_id, meta::text AS meta FROM audit_logs WHERE account_id = $1 AND (action LIKE 'pos.reservation%' OR action LIKE 'pos.guest%') ORDER BY created_at`, [A.accountId])).rows;
       expect(logs.map((l) => l.meta).join()).not.toMatch(/Kavga|532111|Deniz|NO_SHOW|CANCELLED|block/);
       const closing = [gone.id, cancelled.id].map((id) => logs.filter((l) => l.entity_id === id).map((l) => [l.action, l.meta]).pop());
       expect(closing[0]).toEqual(closing[1]);

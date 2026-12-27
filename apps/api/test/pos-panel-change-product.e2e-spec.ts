@@ -110,6 +110,14 @@ describe('Adisyon düzeltme: kalemin ürününü değiştir', () => {
     expect(q.items).toEqual([expect.objectContaining({ menuItemId: ids.ayran, name: 'Ayran', unitPrice: 2_500, needsSelection: false })]);
   });
 
+  it('sığmayan tutar açık hatayla reddedilir', async () => {
+    const pahali = (await api(A).post('/pos/menu/items').send({ businessId: A.businessId, name: 'Pahalı', price: 100_000_000, taxRateBp: 1000 }).expect(201)).body.id;
+    const t = await ticketWith([[ids.cay, 30]]);
+    const cay = lineOf(t, ids.cay);
+    expect((await post(`${base(t, cay.id)}/change-product/preview`, { menuItemId: pahali }).expect(400)).body.code).toBe('POS_AMOUNT_TOO_LARGE');
+    expect((await post(`${base(t, cay.id)}/change-product`, { menuItemId: pahali, reason: 'Hatalı giriş' }).expect(400)).body.code).toBe('POS_AMOUNT_TOO_LARGE');
+  });
+
   it('açık adisyon: önizleme fark gösterir; gerekçe zorunlu; değişim adedi korur, toplamı ve satış kaydını günceller; olay ve işlem kaydı yazılır', async () => {
     const t = await ticketWith([[ids.kebap, 1], [ids.cay, 2]]);
     const cay = lineOf(t, ids.cay);

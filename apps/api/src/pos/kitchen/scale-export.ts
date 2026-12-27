@@ -15,6 +15,7 @@ import { PrismaService } from '../../db/prisma.service';
 import { requestLanguage } from '../../i18n/language';
 import { byItem } from '../catalog-rows';
 import { effectivePrice } from '../catalog.service';
+import { branchListPrices } from '../price-lists/price-lists';
 import { localizedTableFile } from '../export-lang';
 import { applyDuePrices } from '../price-schedule';
 
@@ -73,6 +74,7 @@ export class PosScaleExportService {
         select: { id: true, name: true, code: true, barcode: true, createdAt: true, price: true, active: true, archivedAt: true, openPrice: true },
       });
       const pricesOf = byItem(await tx.posMenuItemPrice.findMany({ where: { branchId: branch.id, itemId: { in: all.map((i) => i.id) } }, select: { itemId: true, branchId: true, price: true, available: true } }));
+      const listed = await branchListPrices(tx, branch.id);
       const owners = scaleOwners(all, prefix);
       const items: { itemId: string; code: string; name: string; pricePerKg: number }[] = [];
       const skipped: { itemId: string; name: string; reason: ScaleSkip; takenBy: string | null }[] = [];
@@ -84,7 +86,7 @@ export class PosScaleExportService {
         if (i.openPrice) skipped.push({ itemId: i.id, name: i.name, reason: 'OPEN_PRICE', takenBy: null });
         else if (!codes.length) skipped.push({ itemId: i.id, name: i.name, reason: 'NO_CODE', takenBy: null });
         else if (!code) skipped.push({ itemId: i.id, name: i.name, reason: 'CODE_TAKEN', takenBy: owners.get(codes[0])!.name });
-        else items.push({ itemId: i.id, code, name: i.name, pricePerKg: e.price });
+        else items.push({ itemId: i.id, code, name: i.name, pricePerKg: listed.get(i.id) ?? e.price });
       }
       if (q.format !== 'json') await audit(tx, access, { action: 'pos.price_list_exported', entityType: 'Branch', entityId: branch.id, meta: { kind: 'scale', items: items.length, skipped: skipped.length, prefix, format: q.format ?? 'csv' } });
       return { branchId: branch.id, branchName: branch.name, prefix, items, skipped };

@@ -62,5 +62,11 @@ const dict: Record<string, string> = {
   "Rapordan çıkarılan şubeler toplama girmez: {liste}": "Branches left out of the report are not in the total: {liste}",
   "Şube sayfaları için şube sayısı ya da dönem çok büyük. Daha az şube ya da daha kısa dönem seçin.": "Too many branches or days for branch sheets. Choose fewer branches or a shorter period.",
   "Rapordan çıkarılan bir şubede {n} kişiden az personel var; gizlilik için bu seçimle dağılım gösterilmez.": "A branch left out of the report has fewer than {n} staff; for privacy, the breakdown is not shown with this selection.",
+  "Kadın, erkek ve çocuk": "Women, men and children",
+  "Kişi türü": "Guest type",
+  "Kadın": "Women",
+  "Erkek": "Men",
+  "Çocuk": "Children",
+  "Kadın, erkek ve çocuk dağılımı yalnız ayrımı girilmiş adisyonlardan sayılır.": "The breakdown of women, men and children counts only tickets where it was entered.",
 };
 export default dict;

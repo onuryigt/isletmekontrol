@@ -41,7 +41,7 @@ export function guestActor(term: TerminalCtx, kiosk: boolean): StaffCtx {
   };
 }
 
-export async function validateCart(tx: Tx, ctx: TerminalCtx, qr: MenuDto, lines: CartLineDto[], channel: MenuChannel = 'QR', priceSource: PriceSource = priceSourceOf({ qr }, 'QR')) {
+export async function validateCart(tx: Tx, ctx: TerminalCtx, qr: MenuDto, lines: CartLineDto[], channel: MenuChannel = 'QR', priceSource: PriceSource = priceSourceOf({ qr }, 'QR'), tableId: string | null = null) {
   const { accountId, businessId, branchId } = ctx;
   const ids = [...new Set(lines.map(l => l.menuItemId))];
   const rows = await tx.posMenuItem.findMany({ where: { accountId, businessId, id: { in: ids }, active: true, archivedAt: null, openPrice: false }, select: { menuCategoryId: true } });
@@ -59,7 +59,7 @@ export async function validateCart(tx: Tx, ctx: TerminalCtx, qr: MenuDto, lines:
     }
   }
   const defs = await loadMenuDefs(tx, businessId, branchId, ids);
-  await applyChannel(tx, branchId, priceSource, defs);
+  await applyChannel(tx, branchId, priceSource, defs, tableId);
   const at = new Date();
   const used = new Map<string, number>();
   return lines.map((line, i) => {
@@ -98,7 +98,7 @@ export function checkMinimum(price: { total: number }, minimum: number, show: bo
 }
 
 /** Ekrana yalnız yeni kalemlerin payı çıkar. Masadaki diğer kişilerin hesabını göstermeyiz. */
-export async function quote(tx: Tx, ctx: TerminalCtx, cart: Awaited<ReturnType<typeof validateCart>>, ticket?: PosTicket, customerRef: string | null | undefined = ticket?.customerRef) {
+export async function quote(tx: Tx, ctx: TerminalCtx, cart: Awaited<ReturnType<typeof validateCart>>, ticket?: PosTicket, customerRef: string | null | undefined = ticket?.customerRef, orderType: 'DINE_IN' | 'TAKEAWAY' = 'TAKEAWAY') {
   const { accountId, branchId, businessId, timezone } = ctx;
   const selectedIds = ticket?.selectedPromoIds ?? [];
   const { promos, usage, customerUsage, customerTypeId, lostCoupons } = await ticketPromotions(tx, ctx, selectedIds, { customerRef, ticketId: ticket?.id });
@@ -107,13 +107,13 @@ export async function quote(tx: Tx, ctx: TerminalCtx, cart: Awaited<ReturnType<t
     where: { accountId, ticketId: ticket.id }, select: { status: true },
   }) }).length > 0;
   const promo = applyPromotions(frozen ? [] : promos, [...existing, ...cart], {
-    now: new Date(), timezone, orderType: ticket?.orderType ?? 'TAKEAWAY', branchId, hasCustomer: !!customerRef, customerTypeId, selectedIds, usage, customerUsage, lostCoupons,
+    now: new Date(), timezone, orderType: ticket?.orderType ?? orderType, branchId, hasCustomer: !!customerRef, customerTypeId, selectedIds, usage, customerUsage, lostCoupons,
   });
   const rows = ticket ? await tx.posTicketLine.findMany({ where: { accountId, ticketId: ticket.id, removedAt: null } }) : [];
   const pricing = priceTicket([
     ...rows.map(r => ({ ...r, quantity: Number(r.quantity), promoAmount: frozen ? r.promoDiscount : promo.lines.get(r.id)?.amount })),
     ...cart.map(c => ({ id: c.id, parentLineId: null, unitPrice: c.gross, quantity: 1, taxRateBp: 0, promoAmount: promo.lines.get(c.id)?.amount })),
-  ], { ...(ticket ?? autoServiceCharge(await opsPolicy(tx, businessId), 'TAKEAWAY')), promoAmount: frozen ? ticket.promoDiscount : promo.ticket.amount });
+  ], { ...(ticket ?? autoServiceCharge(await opsPolicy(tx, businessId), orderType)), promoAmount: frozen ? ticket.promoDiscount : promo.ticket.amount });
   const lines = cart.map(c => pricing.tops.get(c.id)!);
   const sum = (key: 'gross' | 'promo' | 'net') => lines.reduce((n, l) => n + l[key], 0);
   const service = ticket ? 0 : pricing.serviceCharge;

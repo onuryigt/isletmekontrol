@@ -76,7 +76,7 @@ export class BranchCopyService {
       const canCopy = this.allowedParts(access, source);
       const where = { branchId: source.id };
       const areas = await tx.posArea.findMany({ where: { ...where, archivedAt: null }, select: { id: true } });
-      const [tables, stations, prices, channelPrices, scheduledPrices, shared, active, limit, optionPrices] = await Promise.all([
+      const [tables, stations, prices, channelPrices, scheduledPrices, shared, active, limit, optionPrices, priceLists] = await Promise.all([
         tx.posTable.count({ where: { ...where, archivedAt: null, areaId: { in: areas.map((a) => a.id) } } }),
         tx.posStation.count({ where: { ...where, archivedAt: null } }),
         tx.posMenuItemPrice.count({ where }),
@@ -86,6 +86,7 @@ export class BranchCopyService {
         countActiveBranches(tx),
         branchLimitOf(tx, access.accountId, this.pricing),
         tx.posOptionPrice.count({ where }),
+        tx.posPriceListLink.count({ where: { ...where, OR: [{ areaId: null }, { areaId: { in: areas.map((a) => a.id) } }] } }),
       ]);
       const team = access.has('MEMBER_MANAGE')
         ? (await tx.membership.findMany({
@@ -95,7 +96,7 @@ export class BranchCopyService {
       const grants = await this.extraGrants(tx, team.map((m) => m.id));
       return {
         source: { id: source.id, name: source.name, businessId: source.businessId },
-        copies: { areas: areas.length, tables, stations, prices, channelPrices, ...(optionPrices ? { optionPrices } : {}) },
+        copies: { areas: areas.length, tables, stations, prices, channelPrices, ...(optionPrices ? { optionPrices } : {}), ...(priceLists ? { priceLists } : {}) },
         shared,
         /** İleri tarihli şube fiyatları taşınmaz: fiyat versiyonu yalnız kendi şubesinde geri alınabilir. */
         scheduledPrices,
@@ -141,11 +142,12 @@ export class BranchCopyService {
         },
       });
       const by = await actorName(tx, access);
-      const floor = parts.has('FLOOR') ? await this.copyFloor(tx, source, branch, by) : { areas: 0, tables: 0 };
+      const floor = parts.has('FLOOR') ? await this.copyFloor(tx, source, branch, by) : { areas: 0, tables: 0, areaIds: new Map<string, string>() };
       const kitchen = parts.has('STATIONS') ? await this.copyStations(tx, source, branch, by) : { stations: [], routes: 0 };
-      const prices = parts.has('PRICES') ? await this.copyPrices(tx, source, branch, by) : { prices: 0, channelPrices: 0 };
+      const { areaIds, ...floorCounts } = floor;
+      const prices = parts.has('PRICES') ? await this.copyPrices(tx, source, branch, by, areaIds) : { prices: 0, channelPrices: 0 };
       const team = await this.copyTeam(tx, access, source, branch, members, memberIds);
-      const copied = { ...floor, stations: kitchen.stations.length, routes: kitchen.routes, ...prices };
+      const copied = { ...floorCounts, stations: kitchen.stations.length, routes: kitchen.routes, ...prices };
       await audit(tx, access, {
         action: 'branch.copied', entityType: 'Branch', entityId: branch.id,
         meta: { name: branch.name, sourceId: source.id, source: source.name, ...copied, members: team.added.length, skipped: team.skipped.length },
@@ -211,7 +213,7 @@ export class BranchCopyService {
         ...to, areaId: ids.get(x.areaId)!, name: x.name, shape: x.shape, x: x.x, y: x.y, w: x.w, h: x.h, rotation: x.rotation, seats: x.seats, sortOrder: x.sortOrder,
       })),
     });
-    return { areas: areas.length, tables: tables.length };
+    return { areas: areas.length, tables: tables.length, areaIds: ids };
   }
 
   /**
@@ -242,8 +244,8 @@ export class BranchCopyService {
     return { stations: plan.map((p) => ({ from: p.s.name, id: p.id, name: p.name })), routes: routes.length };
   }
 
-  /** Şubenin ürün fiyatı, satışa kapalılığı, personel puanı, kanal ve seçenek fiyatları; binlerce satır tek komutta. */
-  private async copyPrices(tx: Tx, source: Source, branch: Source, by: string | null) {
+  /** Şubenin ürün fiyatı, satışa kapalılığı, personel puanı, kanal ve seçenek fiyatları, fiyat listesi bağları; binlerce satır tek komutta. */
+  private async copyPrices(tx: Tx, source: Source, branch: Source, by: string | null, areaIds: Map<string, string>) {
     const now = new Date();
     const prices = await tx.$executeRaw`
       INSERT INTO pos_menu_item_prices (id, account_id, item_id, branch_id, price, available, staff_points, updated_by_name, created_at, updated_at)
@@ -257,7 +259,10 @@ export class BranchCopyService {
       INSERT INTO pos_option_prices (id, account_id, option_id, branch_id, price_delta, updated_by_name, created_at, updated_at)
       SELECT gen_random_uuid(), p.account_id, p.option_id, ${branch.id}::uuid, p.price_delta, ${by}, ${now}::timestamp, ${now}::timestamp
       FROM pos_option_prices p WHERE p.account_id = ${source.accountId}::uuid AND p.branch_id = ${source.id}::uuid`;
-    return { prices, channelPrices, ...(optionPrices ? { optionPrices } : {}) };
+    // Bölümün listesi ancak bölüm de taşındıysa bağlanır.
+    const linked = (await tx.posPriceListLink.findMany({ where: { branchId: source.id } })).filter((l) => !l.areaId || areaIds.has(l.areaId));
+    if (linked.length) await tx.posPriceListLink.createMany({ data: linked.map((l) => ({ accountId: l.accountId, listId: l.listId, branchId: branch.id, areaId: l.areaId && areaIds.get(l.areaId)! })) });
+    return { prices, channelPrices, ...(optionPrices ? { optionPrices } : {}), ...(linked.length ? { priceLists: linked.length } : {}) };
   }
 
   /** Kişiler kilitlenir, sonra okunur: rolü ya da birimi aynı anda değişen kişi eski yetkisiyle taşınmaz. NO KEY: kişinin süren satışı beklemez. */
