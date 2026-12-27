@@ -61,7 +61,8 @@ import { defaultOptions, portionDeltaOf, ResolvedChild, resolveSelection, Select
 import { CUSTOM_CATEGORY, customItemKey, knownTaxRate } from './custom-item';
 import { assertSaleWindow, assertSaleWindowOf } from './sale-window';
 import { OpenTicketDto, RefundPreviewDto, TicketCommandDto, TicketListQueryDto, LooseRefundDto, WasteEntryDto, WasteUndoDto } from './pos.dto';
-import type { StaffCtx } from './pos-auth.service';
+import { noSession, type StaffCtx } from './pos-auth.service';
+import { sessionEnded } from './session-locks';
 import { writeMirror } from './sales-bridge';
 import { audit } from '../audit/audit';
 import { PosEventsService } from './events.service';
@@ -762,6 +763,8 @@ export class PosTicketsService {
         clientAt,
       },
     });
+    // İstek yoldayken oturum bittiyse adisyon açılır, kira alınmaz.
+    if (await sessionEnded(tx, ctx)) await tx.posTicket.update({ where: { id: t.id }, data: NO_LOCK });
     return { ticket: ticketView(await this.load(tx, ctx, t.id)), duplicate: false };
   }
 
@@ -1057,6 +1060,8 @@ export class PosTicketsService {
         lost = { terminalId: held.terminalId, sameStaff: true };
       }
       const since = held && !lost ? held.since : now;
+      // İstek yoldayken oturum bitti: yenileme, bırakılan kirayı geri almasın.
+      if (await sessionEnded(tx, ctx)) throw noSession(tmsg('Oturum kapatıldı. PIN ile yeniden giriş yapın.'));
       await tx.posTicket.update({ where: { id: t.id }, data: { ...this.lease(ctx, now), lockSince: since } });
       return { ticket: ticketView(await this.load(tx, ctx, t.id)), lost, changed: !held || !!lost };
     });
@@ -2199,6 +2204,11 @@ export class PosTicketsService {
     if (bulk.length && payload.lineId) payload = { ...payload, lineIds: [payload.lineId, ...bulk.map((x) => x.payload.lineId)] };
     // POS-6: mutfak kaydı ve fişler aynı işlemde (gönderim, iptal, taşıma, kapanış).
     await runKitchenHook({ tx, ctx, ticketId: t.id, type: dto.type, payload, before: { tableId: t.tableId, tableName: t.table?.name ?? null, status: t.status, number: t.number }, dto: dto as unknown as Record<string, unknown> });
+    // İstek yoldayken oturum bittiyse komut uygulanır, kira komuttan önceki haline döner.
+    if (ticketData.lockExpiresAt && (await sessionEnded(tx, ctx))) {
+      const { lockMembershipId, lockName, lockTerminalId, lockTerminalName, lockSince, lockExpiresAt } = t;
+      await tx.posTicket.update({ where: { id: t.id }, data: { lockMembershipId, lockName, lockTerminalId, lockTerminalName, lockSince, lockExpiresAt } });
+    }
     const ticket = ticketView(await this.load(tx, ctx, t.id));
     return { ticket, duplicate: false, ...addedLines({ type: dto.type, payload }), menuChanged: effects.menu, others: effects.others, floor: effects.floor, eventId: done.eventId, result: eventPayloadFor(dto.type, payload, seesCost(ctx.access, [{ id: ctx.branchId, businessId: ctx.businessId }])), ...undoOffer(dto.type, payload, done.eventId, t.id, now), ...droppedNotesOf(payload) };
   }
