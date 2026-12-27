@@ -136,7 +136,8 @@ async function ensureBusiness(tx: Tx, businessId: string) {
 export async function activePaymentMethods(tx: Tx, accountId: string, businessId: string) {
   const any = await tx.posPaymentMethod.findFirst({ where: { businessId }, select: { id: true } });
   if (!any) {
-    await tx.posPaymentMethod.createMany({ data: DEFAULT_METHODS.map(({ kind, name, ...flags }, i) => ({ accountId, businessId, kind, name, ...flagData(flags), sortOrder: i })) });
+    // İki cihazın ilk isteği aynı anda gelebilir: sonraki, öncekinin açtığı yöntemleri bekleyip aynen okur (etkin ad işletmede tektir).
+    await tx.posPaymentMethod.createMany({ data: DEFAULT_METHODS.map(({ kind, name, ...flags }, i) => ({ accountId, businessId, kind, name, ...flagData(flags), sortOrder: i })), skipDuplicates: true });
   }
   const methods = await tx.posPaymentMethod.findMany({ where: { businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] });
   return methods.filter(paymentMethodAvailable);
