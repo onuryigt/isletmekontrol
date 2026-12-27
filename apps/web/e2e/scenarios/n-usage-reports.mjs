@@ -45,7 +45,7 @@ async function member(api, fullName, branchId, { roleName, permissions }) {
 
 export default {
   name: 'n',
-  title: 'Malzeme hangi üründe kullanıldı: dağılım penceresi, Excel ve CSV aynı miktarı verir; yetkisi olmayan görmez',
+  title: 'Malzeme hangi üründe kullanıldı: dağılım penceresi ve CSV aynı miktarı verir, Excel iner; yetkisi olmayan görmez',
   timeoutMs: 200_000,
   async run(t) {
     const { owner, staff, terminals: [till] } = await seed();
