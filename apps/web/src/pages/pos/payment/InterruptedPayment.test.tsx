@@ -457,3 +457,64 @@ it('ertelenen kart kapatması iki yanıtsız istekten sonra son denemeden itibar
   expect(abandon).toHaveBeenCalledTimes(2);
   await rt.printReviews.markCharged(ask);
 });
+
+it('kapatılmış işlemde çekim kaydı ve ana kasa kilidi yalnız cihaz iadesi teyidinden sonra kalkar', async () => {
+  const { rt, query, abandon } = await setup();
+  const charged = { ...row, card: true, external: 'CHARGED' as const, confirmation: true as const,
+    methodId: 'kart', reservedHub: true, expectedRemaining: row.amount };
+  await rt.printReviews.remove('k', 'op');
+  await rt.printReviews.restore(charged);
+  query.mockResolvedValue({ ...missing, ticketId: 't', abandoned: { at: row.at, byName: 'Mert' } });
+  const save = vi.spyOn(rt.results, 'save');
+  render(<InterruptedPayment rt={rt} terminalId="k" member="first" />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Kontrol et' }));
+  await screen.findByText(/Kart çekildi ancak işlem kapatılmış/);
+  expect(screen.queryByRole('button', { name: /Para alınmadı|Karttan çekildi, kaydet/ })).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Cihazdaki iptal veya iadeyi bildir' }));
+  await expect(rt.verifyBeforePayment('t')).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
+  expect(save).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole('button', { name: /Cihaz fişini kontrol ettim/ }));
+  await waitFor(async () => expect(await rt.printReviews.interrupted('k')).toHaveLength(0));
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({ opId: 'op' }), { status: 'REJECTED' });
+  expect(abandon).not.toHaveBeenCalled();
+});
+
+it('eski sorgu sırasında başka sekme çekimi doğrularsa kapatıldı yanıtı ayırmayı bırakamaz', async () => {
+  const { rt, query } = await setup();
+  const ask = { ...row, card: true, external: 'ASK' as const, confirmation: true as const,
+    methodId: 'kart', reservedHub: true, expectedRemaining: row.amount };
+  await rt.printReviews.remove('k', 'op');
+  await rt.printReviews.restore(ask);
+  query.mockImplementation(async () => {
+    await rt.printReviews.markCharged(ask);
+    return { ...missing, ticketId: 't', abandoned: { at: row.at, byName: 'Mert' } };
+  });
+  const save = vi.spyOn(rt.results, 'save');
+  expect(await rt.inspectPaymentReview(ask, 'first')).not.toBe('abandoned');
+  expect(save).not.toHaveBeenCalled();
+  expect(await rt.printReviews.interrupted('k')).toMatchObject([{ external: 'CHARGED' }]);
+});
+
+it('kayıp işlem taraması ana kasaya ayrılmamış kart çekimini kapatıldı yanıtıyla silemez', async () => {
+  const { rt, query } = await setup();
+  await rt.printReviews.remove('k', 'op');
+  const charged = { ...row, card: true, external: 'CHARGED' as const, methodId: 'kart' };
+  await rt.printReviews.restore(charged);
+  await rt.rememberLostOp({ ...charged, label: 'Kart' });
+  query.mockResolvedValue({ ...missing, ticketId: 't', abandoned: { at: row.at, byName: 'Mert' } });
+  await rt.checkLostOps();
+  expect(query).toHaveBeenCalledWith('op');
+  expect(rt.hasLostPayment('t')).toBe(true);
+  expect(await rt.printReviews.interrupted('k')).toMatchObject([{ external: 'CHARGED' }]);
+});
+
+it('kapatılmış çekimin cihaz iadesini başka kullanıcı teyit edemez', async () => {
+  const { rt, query, abandon } = await setup('other');
+  const charged = { ...row, card: true, external: 'CHARGED' as const, methodId: 'kart', confirmation: true as const };
+  await rt.printReviews.remove('k', 'op');
+  await rt.printReviews.restore(charged);
+  query.mockResolvedValue({ ...missing, ticketId: 't', abandoned: { at: row.at, byName: 'Mert' } });
+  expect(await rt.inspectPaymentReview(charged, 'other', true, undefined, true)).toBe('closedCharge');
+  expect((await rt.printReviews.interrupted('k'))[0].returnedBy).toBeUndefined();
+  expect(abandon).not.toHaveBeenCalled();
+});

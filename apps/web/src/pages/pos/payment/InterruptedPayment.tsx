@@ -16,6 +16,7 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
   const [cannotRecord, setCannotRecord] = useState<string>();
   const [returnFor, setReturnFor] = useState<string>();
   const [returnConflict, setReturnConflict] = useState<string>();
+  const [closedCharge, setClosedCharge] = useState<string>();
   const [missing, setMissing] = useState<string>();
   const [open, setOpen] = useState(false);
   const [pinFor, setPinFor] = useState<string>();
@@ -63,10 +64,12 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
             const result = await rt.inspectPaymentReview(row, member, row.abandonBy === member);
             if (!current()) return;
             if (row.opId === entry.opId) {
-              setMissing(result === 'missing' ? row.opId : undefined);
+              setClosedCharge(result === 'closedCharge' ? row.opId : undefined);
+              setMissing(result === 'missing' || result === 'closedCharge' ? row.opId : undefined);
+              if (entry.external !== row.external || entry.returnedBy !== row.returnedBy) setEntry(row);
               if (result === 'reviewReturn') setReturnConflict(row.opId);
               if (row.external === 'CHARGED') {
-                const blocked = result === 'missing' && await rt.cannotRecordCharge(row, member).catch(() => false);
+                const blocked = result === 'closedCharge' || (result === 'missing' && await rt.cannotRecordCharge(row, member).catch(() => false));
                 if (!current()) return;
                 setCannotRecord(blocked ? row.opId : undefined);
               }
@@ -143,6 +146,10 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
       } else {
         const result = await rt.inspectPaymentReview(entry, member, true, approval, returning);
         if (!current()) return;
+        if (result === 'missing' || result === 'closedCharge') {
+          rt.printReviews.refresh();
+          return;
+        }
         if (result === 'reviewReturn') { setReturnConflict(entry.opId); return; }
         if (result !== 'recorded' && result !== 'abandoned' && result !== 'failed') throw new Error();
         if (returning) await rt.log.add('report', `${label} · Harici cihaz iptal/iade teyidi · ${entry.opId} · ${member}`);
@@ -176,6 +183,7 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
       <DialogContent>
         {returnConflict === entry.opId ? <Alert severity="error">{t('Çekim sunucuda kayıtlı. Cihaz iadesini yöneticiyle karşılaştırın. Tekrar iade yapmayın.', 'Charge recorded on server. Reconcile with a manager. Do not refund again.')}</Alert>
           : entry.returnedBy ? <Alert severity="warning">{t('Cihaz iadesi bildirildi. Sunucu onayı bekleniyor. Tekrar iade yapmayın.', 'Device return reported. Waiting for server confirmation. Do not refund again.')}</Alert>
+          : closedCharge === entry.opId ? <Alert severity="warning">{t('Kart çekildi ancak işlem kapatılmış. Tekrar tahsil etmeyin. Cihaz fişini kontrol edin ve cihazdan iptal veya iade yapın. Bu ekran bankaya talimat göndermez.', 'Card charged but the payment attempt was closed. Do not collect again. Check the terminal slip and reverse or refund on the device. This screen does not issue a refund.')}</Alert>
           : cannotRecord === entry.opId ? <Alert severity="warning">{t('Kart çekildi ancak hesaba yazılamadı. Önce cihaz fişini ve ödeme geçmişini kontrol edin. Gerekirse cihazdan iptal veya iade yapın. Bu ekran bankaya talimat göndermez.', 'Charge not recorded. Check the terminal slip and payment history before any reversal. This screen does not issue a refund.')}</Alert>
           : entry.external && <Alert severity="warning">{entry.external === 'ASK'
           ? t('Karttan para çekildi mi? Cihazın son işlemini kontrol edin.', 'Was the card charged? Check the last terminal transaction.')

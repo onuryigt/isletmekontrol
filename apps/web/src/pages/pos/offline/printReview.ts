@@ -269,6 +269,27 @@ export class PrintReviews {
     this.refresh();
   }
 
+  // Sunucu kapatması harici kartın çekilmediğini kanıtlamaz. Son karar
+  // sorgu sırasında değişebilir. Silinmeden önce aynı kayıtta onayı durdur.
+  async guardAbandoned(item: PrintReview) {
+    let result: 'unknown' | 'charged' | 'clear' = 'unknown';
+    await this.db.updateMeta<PrintReview[]>(key(item.terminalId), (rows = []) => {
+      const saved = rows.find(r => r.opId === item.opId);
+      if (!saved || saved.ticketId !== item.ticketId || saved.terminalId !== item.terminalId ||
+          saved.membershipId !== item.membershipId || saved.amount !== item.amount ||
+          saved.methodId !== item.methodId || saved.external !== item.external ||
+          saved.reservedHub !== item.reservedHub) return rows;
+      if (saved.external === 'CHARGED') {
+        result = saved.returnedBy ? 'clear' : 'charged';
+        return rows;
+      }
+      result = 'clear';
+      return rows.map(r => r === saved ? { ...r, closingExternal: true as const,
+        lastCloseAt: undefined, closeEpoch: (r.closeEpoch ?? 0) + 1 } : r);
+    });
+    return result as 'unknown' | 'charged' | 'clear';
+  }
+
   async markCharged(item: PrintReview) {
     await this.db.updateMeta<PrintReview[]>(key(item.terminalId), (rows = []) => {
       const saved = rows.find(r => r.opId === item.opId);

@@ -1421,6 +1421,15 @@ export class OfflineRuntime {
     const hold = row.reservedHub ? this.chargeHold(row) : undefined;
     if (row.reservedHub && !hold) return 'unknown';
     if (status.applied === false && status.abandoned?.at && status.ticketId === ticketId && !status.payment) {
+      if (row.external) {
+        const decision = await this.printReviews.guardAbandoned(row);
+        if (!current() || decision === 'unknown') return 'unknown';
+        if (decision === 'charged') {
+          if (!returned || !abandon || row.membershipId !== member || !row.card || !row.confirmation) return 'closedCharge';
+          await this.printReviews.confirmDeviceReturn(row, member);
+          if (!current()) return 'unknown';
+        }
+      }
       if (hold) await this.results.save(hold, { status: 'REJECTED' });
       return 'abandoned';
     }
@@ -1467,7 +1476,7 @@ export class OfflineRuntime {
     for (const op of await this.listLost()) {
       try {
         const st = await this.api(this.tokens.get(op.membershipId) ?? this.o.getSessionToken()).opStatus(op.opId);
-        if (op.terminalId && (await this.printReviews.list(op.terminalId)).some(row => row.opId === op.opId && (row.returnedBy || row.reservedHub))) continue;
+        if (op.terminalId && (await this.printReviews.list(op.terminalId)).some(row => row.opId === op.opId && (row.returnedBy || row.reservedHub || row.external))) continue;
         if (st?.clientOpId !== op.opId || st.cashDiff || (st.ticketId && st.ticketId !== op.ticketId)) continue;
         if (st.applied && (!st.payment?.id || !['SUCCESS', 'FAILED', 'VOIDED'].includes(st.payment.status) ||
           (op.amount !== undefined && op.amount !== st.payment.amount))) continue;
