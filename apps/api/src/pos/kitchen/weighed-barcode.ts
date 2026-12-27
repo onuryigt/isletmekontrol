@@ -13,6 +13,7 @@
 import type { Tx } from '../../db/prisma.service';
 import { effectivePrice } from '../catalog.service';
 import { specialPrices } from '../delivery/channels';
+import type { PricePlace } from '../price-lists/price-lists';
 
 export const WEIGHED_BARCODE = /^2[789]\d{11}$/;
 
@@ -64,7 +65,7 @@ export function weighedQuantity(w: WeighedBarcode, unitPrice: number): number | 
  * Yalnız kilogramla satılan ürün eşleşir. Fiyatlı etikette miktar, kalemin gireceği fiyata bölünür:
  * müşteri etikette yazanı öder.
  */
-export async function resolveWeighedBarcode(tx: Tx, businessId: string, branchId: string, barcode: string, channel: string, tableId: string | null): Promise<{ menuItemId: string; quantity: number } | null> {
+export async function resolveWeighedBarcode(tx: Tx, businessId: string, branchId: string, barcode: string, channel: string, place: PricePlace): Promise<{ menuItemId: string; quantity: number } | null> {
   const w = parseWeighedBarcode(barcode);
   if (!w) return null;
   const exact =
@@ -78,7 +79,7 @@ export async function resolveWeighedBarcode(tx: Tx, businessId: string, branchId
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], // sıra terazi dosyasıyla aynı: `scaleOwners`
   });
   if (!item) return null;
-  const special = w.price === null ? undefined : (await specialPrices(tx, branchId, channel, tableId)).get(`item:${item.id}`);
+  const special = w.price === null ? undefined : (await specialPrices(tx, branchId, channel, place)).get(`item:${item.id}`);
   const quantity = weighedQuantity(w, special ?? effectivePrice(item, item.prices[0]).price);
   return quantity ? { menuItemId: item.id, quantity } : null;
 }

@@ -59,7 +59,7 @@ export async function validateCart(tx: Tx, ctx: TerminalCtx, qr: MenuDto, lines:
     }
   }
   const defs = await loadMenuDefs(tx, businessId, branchId, ids);
-  await applyChannel(tx, branchId, priceSource, defs, tableId);
+  await applyChannel(tx, branchId, priceSource, defs, { tableId });
   const at = new Date();
   const used = new Map<string, number>();
   return lines.map((line, i) => {

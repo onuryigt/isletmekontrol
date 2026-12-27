@@ -8119,6 +8119,8 @@ model PosTerminal {
   /// M15: kasanın son çektiği satış paketi sürümü ve zamanı.
   catalogVersion   String?   @map("catalog_version") @db.VarChar(40)
   catalogFetchedAt DateTime? @map("catalog_fetched_at")
+  /// Kasa ekranının gösterebildiği ayrı fiyatlar: AREA (bölüm), TYPE (sipariş türü). Satış paketini her istediğinde bildirir.
+  priceScopes      String[]  @default([]) @map("price_scopes")
   releaseVersion String?   @map("release_version") @db.VarChar(40)
   releaseHealth  String?   @map("release_health")
   releaseAppliedRevision Int? @map("release_applied_revision")
@@ -11670,6 +11672,8 @@ model PosPriceList {
   accountId     String   @map("account_id") @db.Uuid
   businessId    String   @map("business_id") @db.Uuid
   name          String
+  /// Listenin geçtiği sipariş türleri (`settings.orderTypes` adları); işletmenin bütün şubelerinde.
+  orderTypes    String[] @default([]) @map("order_types")
   updatedByName String   @map("updated_by_name")
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @default(now()) @updatedAt @map("updated_at")

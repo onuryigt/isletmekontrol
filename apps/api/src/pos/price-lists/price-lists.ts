@@ -1,18 +1,50 @@
 /** Adlı fiyat listelerinin satış tarafı (docs/sozlesme/fiyat-listeleri.md). */
+import { ConflictException } from '@nestjs/common';
+
 import type { Tx } from '../../db/prisma.service';
+import { tmsg } from '../../i18n/msg';
+import { canSell, isRole } from '../settings';
 
 type Price = { target: string; price: number };
 
-/** Şubeye ve (masadaki adisyonda) masanın bölümüne bağlı listelerin fiyatları. */
-export async function listPrices(tx: Tx, branchId: string, tableId?: string | null): Promise<{ branch: Price[]; area: Price[] }> {
-  const links = await tx.posPriceListLink.findMany({ where: { branchId }, select: { listId: true, areaId: true } });
-  if (!links.length) return { branch: [], area: [] };
+/** Kasa ekranının ayrıca göstermesi gereken fiyatlar: bölümün ve sipariş türünün listesi. */
+export type PriceScope = 'AREA' | 'TYPE';
+export type PricePlace = {
+  /** Masadaki adisyonun masası. */
+  tableId?: string | null;
+  /** Adisyonun kendi türü (`settings.orderTypes`). */
+  typeName?: string | null;
+  /** Kalemi giren kasa: gösteremediği fiyatla satamaz. Kesintideki satışta ve müşterinin siparişinde verilmez. */
+  terminalId?: string | null;
+};
+
+/** Şubeye, (masadaki adisyonda) masanın bölümüne ve adisyonun türüne bağlı listelerin fiyatları. */
+export async function listPrices(tx: Tx, branchId: string, place: PricePlace = {}): Promise<{ branch: Price[]; area: Price[]; type: Price[] }> {
+  const { tableId, typeName, terminalId } = place;
+  const [links, typed] = await Promise.all([
+    tx.posPriceListLink.findMany({ where: { branchId }, select: { listId: true, areaId: true } }),
+    typeName ? tx.branch.findUniqueOrThrow({ where: { id: branchId }, select: { businessId: true } }).then(({ businessId }) => tx.posPriceList.findFirst({ where: { businessId, orderTypes: { has: typeName } }, select: { id: true } })) : null,
+  ]);
   const areaId = tableId && links.some((l) => l.areaId) ? (await tx.posTable.findFirst({ where: { id: tableId, branchId }, select: { areaId: true } }))?.areaId : null;
   const branch = links.find((l) => !l.areaId)?.listId, area = areaId ? links.find((l) => l.areaId === areaId)?.listId : undefined;
-  const ids = [branch, area].filter((x): x is string => !!x);
+  const ids = [branch, area, typed?.id].filter((x): x is string => !!x);
   const rows = ids.length ? await tx.posPriceListPrice.findMany({ where: { listId: { in: ids } }, select: { listId: true, target: true, price: true } }) : [];
-  const of = (id?: string) => rows.filter((r) => r.listId === id);
-  return { branch: of(branch), area: of(area) };
+  const of = (id?: string) => (id ? rows.filter((r) => r.listId === id) : []);
+  const out = { branch: of(branch), area: of(area), type: of(typed?.id) };
+  if (terminalId && (out.area.length || out.type.length)) {
+    const { priceScopes } = await tx.posTerminal.findUniqueOrThrow({ where: { id: terminalId }, select: { priceScopes: true } });
+    if ((out.area.length && !priceScopes.includes('AREA')) || (out.type.length && !priceScopes.includes('TYPE'))) throw new ConflictException({ statusCode: 409, code: 'POS_SCREEN_OUTDATED', message: tmsg('Bu kasanın ekranı eski, ayrı fiyatı gösteremiyor. Ekranı yenileyip yeniden deneyin.') });
+  }
+  return out;
+}
+
+/** Şubelerde son 7 günde açılmış, bu fiyatı gösterebildiğini bildirmemiş satış ekranlarının adları. */
+export async function terminalsWithout(tx: Tx, branchIds: string[], scope: PriceScope): Promise<string[]> {
+  const rows = await tx.posTerminal.findMany({
+    where: { branchId: { in: branchIds }, revokedAt: null, pairedAt: { not: null }, lastSeenAt: { gte: new Date(Date.now() - 7 * 86_400_000) }, NOT: { priceScopes: { has: scope } } },
+    select: { name: true, profile: { select: { role: true, archivedAt: true } } }, orderBy: { name: 'asc' },
+  });
+  return rows.filter(({ profile: p }) => !p || p.archivedAt || !isRole(p.role) || canSell(p.role)).map((r) => r.name);
 }
 
 /** Şubeye bağlı listede fiyatı olan ürünler: etiket, terazi, basılı menü ve tanıtım ekranı kasayla aynı fiyatı yazar. */
@@ -27,4 +59,10 @@ export async function areaPrices(tx: Tx, branchId: string) {
   if (!links.length) return [];
   const lists = await tx.posPriceList.findMany({ where: { id: { in: links.map((l) => l.listId) } }, select: { id: true, name: true, prices: { select: { target: true, price: true }, orderBy: { target: 'asc' } } }, orderBy: { id: 'asc' } });
   return lists.map((l) => ({ name: l.name, areaIds: links.filter((k) => k.listId === l.id).map((k) => k.areaId!), prices: l.prices }));
+}
+
+/** Satış paketi: sipariş türlerine bağlı listeler. */
+export async function typePrices(tx: Tx, businessId: string) {
+  const lists = await tx.posPriceList.findMany({ where: { businessId, orderTypes: { isEmpty: false } }, select: { name: true, orderTypes: true, prices: { select: { target: true, price: true }, orderBy: { target: 'asc' } } }, orderBy: { id: 'asc' } });
+  return lists.filter((l) => l.prices.length);
 }

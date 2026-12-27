@@ -25,6 +25,8 @@ export class OrderDto {
   @IsOptional() @IsInt() @Min(0) @Max(2147483647) confirmedOnlineKurus?: number;
   @IsOptional() @IsUUID() customerId?: string;
   @IsOptional() @IsUUID() addressId?: string;
+  /** İşletmenin kendi sipariş türü (`settings.orderTypes`), ör. kendi satış kanalı. Platform siparişinde okunmaz. */
+  @IsOptional() @IsString() @MaxLength(30) typeName?: string;
   @IsOptional() @IsString() @MaxLength(300) note?: string;
   @IsOptional() @Matches(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/) promisedLocal?: string;
   @IsOptional() @IsIn(['OWN', 'PLATFORM', ...CARRIERS]) courier?: string;

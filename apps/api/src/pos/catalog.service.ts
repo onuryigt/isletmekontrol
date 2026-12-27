@@ -48,7 +48,7 @@ import { type CatalogActor, draftChannelPrice, draftPrice, draftPrices, lockDraf
 import { lockItems, PricedItem, saveBranchPrices } from './price-writer';
 import { editor, MenuChanges, noteNewItems, trackChannel, trackMenu } from './menu-changes';
 import { applyChannel } from './delivery/channels';
-import { areaPrices } from './price-lists/price-lists';
+import { areaPrices, typePrices, type PriceScope } from './price-lists/price-lists';
 import { dailyLimits } from './daily-limits.service';
 import { noteUsage, packageNote, rankNotes } from './note-presets';
 import { inBranchOrder } from './branch-order/branch-order';
@@ -859,7 +859,7 @@ export class PosCatalogService {
   // ---- Terminal ----
 
   /** Terminalin satış paketi: kategoriler, şubede satıştaki ürünler (geçerli fiyatla) ve ödeme yöntemleri. */
-  terminalPackage(ctx: TerminalCtx, channel = 'TAKEAWAY', opts: { preview?: boolean } = {}) {
+  terminalPackage(ctx: TerminalCtx, channel = 'TAKEAWAY', opts: { preview?: boolean; /** Ekranın gösterebildiği ayrı fiyatlar. */ priceScopes?: PriceScope[] } = {}) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
       // POS-1b: zamanı gelen ileri tarihli fiyat pakete girmeden uygulanır.
       await applyDuePrices(tx, ctx.accountId, ctx.businessId);
@@ -929,7 +929,7 @@ export class PosCatalogService {
         .filter((i) => i.kind !== 'SET' || setSellable(defs.items.get(i.id)?.slots ?? []))
         // Koşulsuz zorunlu seçim grubu geçici kapalı ürün satılamaz.
         .filter((i) => i.kind === 'SET' || !pausedGroupBlocker(defs.items.get(i.id)?.groups ?? []));
-      const byArea = await areaPrices(tx, ctx.branchId);
+      const [byArea, byType] = await Promise.all([areaPrices(tx, ctx.branchId), typePrices(tx, ctx.businessId)]);
       const rates = await tx.posCurrencyRate.findMany({ where: { businessId: ctx.businessId, active: true }, orderBy: { code: 'asc' } });
       const body = {
         terminal: { id: ctx.terminalId, name: ctx.terminalName, branchName: ctx.branchName, businessName: ctx.businessName, timezone: ctx.timezone, currency: ctx.currency },
@@ -941,6 +941,8 @@ export class PosCatalogService {
         optionGroups: [...optionGroups.values()],
         /** Bölüme bağlı fiyat listeleri; o bölümün masasında `items` ve seçenek fiyatının yerine geçer. */
         ...(byArea.length ? { areaPrices: byArea } : {}),
+        /** Kendi sipariş türüne bağlı listeler; o türdeki adisyonda bölüm fiyatının da önündedir. */
+        ...(byType.length ? { typePrices: byType } : {}),
         // u-sadakat-qr 9: en çok kullanılanlar önde, kapsam ürün/kategori kimlikleriyle.
         notePresets: rankNotes(notes, await noteUsage(tx, ctx.accountId, ctx.businessId)).map(packageNote),
       };
@@ -953,6 +955,8 @@ export class PosCatalogService {
           where: { id: ctx.terminalId, OR: [{ catalogVersion: null }, { catalogVersion: { not: version } }, { catalogFetchedAt: null }, { catalogFetchedAt: { lt: new Date(now.getTime() - 60_000) } }] },
           data: { catalogVersion: version, catalogFetchedAt: now },
         });
+        const priceScopes = opts.priceScopes ?? [];
+        await tx.posTerminal.updateMany({ where: { id: ctx.terminalId, NOT: { priceScopes: { equals: priceScopes } } }, data: { priceScopes } });
       }
       return { etag, body: { ...body, version } };
     }, { timeoutMs: 15_000 });

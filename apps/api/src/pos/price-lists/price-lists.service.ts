@@ -9,6 +9,8 @@ import { visibleBranches } from '../../finance/finance-common';
 import { tmsg } from '../../i18n/msg';
 import { actorName } from '../../stock/stock-common';
 import { PosEventsService } from '../events.service';
+import { readLayer } from '../settings';
+import { type PriceScope, terminalsWithout } from './price-lists';
 import { type CreatePriceListDto, type FillPriceListDto, type ListPriceDto, MAX_LIST_PRICE, type PriceListLinksDto } from './price-lists.dto';
 
 const idsOf = (rows: { target: string }[], kind: 'item' | 'option') => rows.filter((r) => r.target.startsWith(`${kind}:`)).map((r) => r.target.slice(kind.length + 1));
@@ -27,7 +29,7 @@ export class PriceListsService {
       if (!(await visibleBranches(tx, access, ['POS_MANAGE'], { businessId })).length) throw new ForbiddenException('Bu şube yetki alanınızda değil.');
       const rows = await tx.posPriceList.findMany({ where: { businessId }, orderBy: { name: 'asc' }, include: { links: true, _count: { select: { prices: true } } } });
       const open = await openAreas(tx, rows.flatMap((r) => r.links));
-      return { canEdit: access.coversBusiness('POS_MANAGE', businessId), lists: rows.map((r) => ({ id: r.id, name: r.name, priceCount: r._count.prices, ...links(r.links, open), updatedByName: r.updatedByName, updatedAt: r.updatedAt })) };
+      return { canEdit: access.coversBusiness('POS_MANAGE', businessId), lists: rows.map((r) => ({ id: r.id, name: r.name, priceCount: r._count.prices, ...links(r.links, open), orderTypes: r.orderTypes, updatedByName: r.updatedByName, updatedAt: r.updatedAt })) };
     });
   }
 
@@ -51,7 +53,7 @@ export class PriceListsService {
     ]);
     const known = new Map<string, { name: string; centerPrice: number }>([...items.map((i) => [`item:${i.id}`, { name: i.name, centerPrice: i.price }] as const), ...options.map((o) => [`option:${o.id}`, { name: `${o.group.name} · ${o.name}`, centerPrice: o.priceDelta }] as const)]);
     return {
-      id, businessId: row.businessId, name: row.name, ...links(linked, await openAreas(tx, linked)), updatedByName: row.updatedByName, updatedAt: row.updatedAt,
+      id, businessId: row.businessId, name: row.name, ...links(linked, await openAreas(tx, linked)), orderTypes: row.orderTypes, updatedByName: row.updatedByName, updatedAt: row.updatedAt,
       // Arşivdeki ürünün fiyatı kayıtta kalır, listede gösterilmez.
       prices: prices.flatMap((p) => { const k = known.get(p.target); return k ? [{ target: p.target, ...k, price: p.price }] : []; }).sort((a, b) => a.name.localeCompare(b.name, 'tr')),
     };
@@ -154,14 +156,33 @@ export class PriceListsService {
       if (branches.length !== dto.branchIds.length || areas.length !== dto.areaIds.length) throw new BadRequestException(tmsg('Seçilen şube ya da bölüm bu işletmede yok.'));
       // Arşivdeki bölüm yanıtta görünmez; bağı kalır ki geri alınınca fiyatı değişmesin.
       const linked = await tx.posPriceListLink.findMany({ where: { listId: id } });
-      // Kasa ekranı `areaPrices` alanını okumadan bölüm bağlanırsa kasa bir tutar gösterir, sunucu başka tutar yazar. Var olan bağ kalır.
-      if (dto.areaIds.some((a) => !linked.some((l) => l.areaId === a))) throw new ConflictException({ statusCode: 409, code: 'POS_AREA_PRICES_NOT_READY', message: tmsg('Bölüme özel fiyat henüz açılmadı: kasa ekranı bu fiyatı göstermiyor. Listeyi şimdilik şubeye bağlayın.') });
+      // Kasa ekranı ayrı fiyatı göstermeden yer bağlanırsa kasa bir tutar gösterir, sunucu başka tutar yazar. Var olan bağ kalır.
+      const ready = async (scope: PriceScope, branchIds: string[]) => {
+        const terminals = await terminalsWithout(tx, branchIds, scope);
+        if (terminals.length) throw new ConflictException({ statusCode: 409, code: `POS_${scope}_PRICES_NOT_READY`, terminals, message: tmsg('Şu kasaların ekranı ayrı fiyatı göstermiyor: {kasalar}. Ekranlarını yenileyip yeniden deneyin.', { kasalar: terminals.join(', ') }) });
+      };
+      const newAreas = areas.filter((a) => !linked.some((l) => l.areaId === a.id));
+      if (newAreas.length) await ready('AREA', newAreas.map((a) => a.branchId));
+      const every = dto.orderTypes ? (await tx.branch.findMany({ where: { businessId }, select: { id: true } })).map((b) => b.id) : [];
+      if (dto.orderTypes) {
+        const known = readLayer((await tx.posSettings.findUnique({ where: { businessId }, select: { settings: true } }))?.settings).orderTypes ?? [];
+        const lower = (n: string) => n.trim().toLocaleLowerCase('tr');
+        const orderTypes = [...new Set(dto.orderTypes.map((n) => known.find((x) => lower(x) === lower(n))))];
+        if (orderTypes.includes(undefined)) throw new BadRequestException({ statusCode: 400, code: 'POS_ORDER_TYPE_INVALID', message: tmsg('Bu sipariş türü listede yok; ekranı yenileyip yeniden seçin.') });
+        const names = orderTypes as string[];
+        const { orderTypes: before } = await tx.posPriceList.findUniqueOrThrow({ where: { id }, select: { orderTypes: true } });
+        if (names.some((n) => !before.includes(n))) await ready('TYPE', every);
+        for (const other of await tx.posPriceList.findMany({ where: { businessId, id: { not: id }, orderTypes: { hasSome: names } }, select: { id: true, orderTypes: true } })) {
+          await tx.posPriceList.update({ where: { id: other.id }, data: { orderTypes: other.orderTypes.filter((n) => !names.includes(n)) } });
+        }
+        await tx.posPriceList.update({ where: { id }, data: { orderTypes: names } });
+      }
       const open = await openAreas(tx, linked);
       const dropped = linked.filter((l) => !l.areaId || open.has(l.areaId)).map((l) => l.id);
       await tx.posPriceListLink.deleteMany({ where: { OR: [{ id: { in: dropped } }, { areaId: { in: dto.areaIds } }, { areaId: null, branchId: { in: dto.branchIds } }] } });
       const row = { accountId: access.accountId, listId: id };
       await tx.posPriceListLink.createMany({ data: [...branches.map((b) => ({ id: randomUUID(), ...row, branchId: b.id, areaId: null })), ...areas.map((a) => ({ id: randomUUID(), ...row, branchId: a.branchId, areaId: a.id }))] });
-      return { meta: { branches: branches.length, areas: areas.length }, branchIds: [...branches.map((b) => b.id), ...areas.map((a) => a.branchId)] };
+      return { meta: { branches: branches.length, areas: areas.length, ...(dto.orderTypes ? { orderTypes: dto.orderTypes } : {}) }, branchIds: [...every, ...branches.map((b) => b.id), ...areas.map((a) => a.branchId)] };
     });
   }
 
