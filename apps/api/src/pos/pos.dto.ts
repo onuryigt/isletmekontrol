@@ -844,7 +844,7 @@ export class TicketCommandDto {
   @IsOptional() @IsInt() @Min(0) @Max(100_000_000) expectedRemaining?: number;
   /** Kasa, ayrı cihazdan onaylı tutarı kaydeder. Bu bayrak asla entegre çekimi atlayamaz. */
   @IsOptional() @IsBoolean() externalCardConfirmed?: boolean;
-  /** PAY (yalnız `externalCardConfirmed` ile): kartı çeken personel. Gönderenden başkasıysa onay yetkisi ya da `approval` gerekir. */
+  /** PAY (nakit ya da `externalCardConfirmed`): parayı alan personel. Gönderenden başkasıysa onay yetkisi ya da `approval` gerekir. */
   @IsOptional() @IsUUID() startedByMembershipId?: string;
   /** PAY (yalnız kuyruktan, `offline: true`): kart bağımsız cihazdan çekildi; ödeme "sonra eşle" (UNMATCHED) yazılır, terminale gitmez. */
   @IsOptional() @IsBoolean() matchLater?: boolean;
