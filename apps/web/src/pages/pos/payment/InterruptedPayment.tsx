@@ -11,7 +11,14 @@ import type { OpStatus } from '../offline/sync';
 import type { OfflineRuntime } from '../offline/runtime';
 import { useLanguage } from '../terminalLanguage';
 
-export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRuntime; terminalId: string; member: string }) {
+type ReviewProps = { rt: OfflineRuntime; terminalId: string; member: string };
+
+export function InterruptedPayment(props: ReviewProps) {
+  // İşlem kaydı kasada korunur. Açık pencere ve yetki sorguları yalnız o oturuma aittir.
+  return <PaymentReviewSession key={JSON.stringify([props.terminalId, props.member])} {...props} />;
+}
+
+function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
   const { t } = useLanguage();
   const [queue, setQueue] = useState<PrintReview[]>([]);
   const [entry, setEntry] = useState<PrintReview>();

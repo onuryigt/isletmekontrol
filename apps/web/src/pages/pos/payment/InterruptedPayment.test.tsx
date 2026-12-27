@@ -808,3 +808,20 @@ it('eski ana kasanın sıraya aldığı kapatma farklı kasiyer girince de kayna
   expect(rows[0].abandonBy).toBeUndefined();
   await expect(rt.verifyBeforePayment('t')).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
 });
+
+it('inceleme açıkken kasiyer değişirse önceki kasiyerin kapatma ekranı devredilmez', async () => {
+  const { rt, query, abandon } = await setup();
+  query.mockResolvedValue(missing);
+  const view = render(<InterruptedPayment rt={rt} terminalId="k" member="first" />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Kontrol et' }));
+  expect(await screen.findByRole('button', { name: 'Para alınmadı, işlemi kapat' })).toBeVisible();
+
+  query.mockClear().mockRejectedValue(new Error('Yeni oturum henüz doğrulanamadı'));
+  rt.staff = { membershipId: 'other', name: 'Ada' };
+  view.rerender(<InterruptedPayment rt={rt} terminalId="k" member="other" />);
+  await waitFor(() => expect(query).toHaveBeenCalledWith('op'));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Kontrol et' })).toBeNull();
+  expect(abandon).not.toHaveBeenCalled();
+  await expect(rt.verifyBeforePayment('t')).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
+});
