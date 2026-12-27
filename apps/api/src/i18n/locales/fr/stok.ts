@@ -846,6 +846,16 @@ const sozluk: Record<string, string> = {
   "Liste adı zorunlu.": "Le nom de la liste est obligatoire.",
   "Hazır liste, kategori ya da ürün seçimiyle birlikte kullanılamaz.": "Une liste de produits ne peut pas être combinée avec une sélection de catégories ou de produits.",
   "Miktar en çok 4 ondalık haneli bir sayı olmalı.": "La quantité doit être un nombre avec au plus 4 décimales.",
+  "Aynı parça iki kez yazılmış. Miktarlarını toplayıp tek satır yapın.": "La même pièce est saisie deux fois. Regroupez les quantités sur une seule ligne.",
+  "Bu parçalama zaten geri alınmış.": "Cette découpe a déjà été annulée.",
+  "Birimi parçalanan ürünle kıyaslanamayan parça var. Bütün parçalara maliyet payı yazın.": "Une pièce a une unité non comparable à celle du produit découpé. Indiquez une part de coût pour toutes les pièces.",
+  "En az bir parça ekleyin.": "Ajoutez au moins une pièce.",
+  "Maliyet payını ya bütün parçalara yazın ya da hiçbirine yazmayın.": "Indiquez une part de coût pour toutes les pièces ou pour aucune.",
+  "Parçalama bulunamadı.": "Découpe introuvable.",
+  "Parçalanan ürün parçaların arasında olamaz.": "Le produit découpé ne peut pas figurer parmi les pièces.",
+  "Parçaların maliyet payları toplamı yüzde 100 olmalı.": "Les parts de coût des pièces doivent totaliser 100 %.",
+  "Parçaların toplamı parçalanan miktardan fazla olamaz.": "Le total des pièces ne peut pas dépasser la quantité découpée.",
+  "{ad} arşivde; parçalamada kullanılamaz.": "{ad} est archivé et ne peut pas être utilisé pour la découpe.",
 };
 
 export default sozluk;

@@ -517,7 +517,12 @@ export class StockLotsService {
     const chain = await recallChain(tx, base);
     const nodes = [...chain.lots.values()].filter((n) => n.produced);
     const orders = await tx.productionWorkOrder.findMany({ where: { id: { in: chain.workOrderIds } }, select: { id: true, no: true, branchId: true, productId: true, producedQuantity: true, status: true }, orderBy: [{ createdAt: 'asc' }] });
-    const products = new Map((await tx.stockProduct.findMany({ where: { id: { in: orders.map((o) => o.productId) } }, select: { id: true, name: true, trackLots: true, unit: { select: { abbreviation: true } } } })).map((p) => [p.id, p]));
+    // Parçalamalar da üretim kaynağıyla yazılır; zincirdeki kimliklerin bir kısmı onlardır.
+    const cuttings = await tx.stockCutting.findMany({ where: { id: { in: chain.workOrderIds } }, select: { id: true, no: true, branchId: true, status: true, lines: { where: { lotNo: null }, orderBy: { sortOrder: 'asc' }, select: { productId: true, baseQuantity: true, baseUnitId: true } } }, orderBy: [{ createdAt: 'asc' }] });
+    const cuttingOf = new Map(cuttings.map((c) => [c.id, { id: c.id, no: c.no }]));
+    const pieceIds = cuttings.flatMap((c) => c.lines);
+    const pieceUnits = new Map((await tx.stockUnit.findMany({ where: { id: { in: pieceIds.map((l) => l.baseUnitId) } }, select: { id: true, abbreviation: true } })).map((u) => [u.id, u.abbreviation]));
+    const products = new Map((await tx.stockProduct.findMany({ where: { id: { in: [...orders, ...pieceIds].map((o) => o.productId) } }, select: { id: true, name: true, trackLots: true, unit: { select: { abbreviation: true } } } })).map((p) => [p.id, p]));
     const lots = await tx.stockLot.findMany({ where: { id: { in: nodes.map((n) => n.lotId) } }, select: LOT_SELECT, orderBy: { createdAt: 'asc' } });
     const orderOf = new Map(orders.map((o) => [o.id, o]));
     const traced = new Set(nodes.flatMap((n) => n.workOrderIds));
@@ -540,6 +545,7 @@ export class StockLotsService {
           transferred: !!l.parentLotId,
           viaLotIds: node.viaLotIds,
           workOrders: visible ? node.workOrderIds.map((id) => orderOf.get(id)).filter((o) => !!o).map((o) => orderView(o!)) : [],
+          cuttings: visible ? node.workOrderIds.flatMap((id) => cuttingOf.get(id) ?? []) : [],
           /** Bu geri çağırmayla kullanımdan çekildi. */
           inRecall: l.recallId === r.id,
           /** Başka bir geri çağırmayla kullanımdan çekilmiş. */
@@ -551,6 +557,10 @@ export class StockLotsService {
       untracked: orders
         .filter((o) => !traced.has(o.id) && branchOf.has(o.branchId) && products.get(o.productId)?.trackLots === false)
         .map((o) => ({ workOrder: orderView(o), branchName: branchOf.get(o.branchId)!.name, product: { id: o.productId, name: products.get(o.productId)!.name, unit: products.get(o.productId)!.unit.abbreviation }, producedQuantity: Number(o.producedQuantity) })),
+      /** Parçalamadan çıkan parti takipsiz parçalar: bunlar da elle aranmalı. */
+      untrackedPieces: cuttings
+        .filter((c) => c.status === 'DONE' && branchOf.has(c.branchId))
+        .flatMap((c) => c.lines.map((l) => ({ cutting: { id: c.id, no: c.no }, branchName: branchOf.get(c.branchId)!.name, product: { id: l.productId, name: products.get(l.productId)!.name, unit: pieceUnits.get(l.baseUnitId)! }, quantity: Number(l.baseQuantity) }))),
     };
   }
 

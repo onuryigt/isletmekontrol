@@ -379,6 +379,8 @@ export const AUDIT_ACTIONS = {
   'production.order_completed': 'İş emri tamamlandı',
   'production.order_reversed': 'İş emri geri alındı (stok hareketleri ters çevrildi)',
   'production.order_cancelled': 'İş emri iptal edildi',
+  'production.cutting_recorded': 'Parçalama kaydedildi (ürün düştü, parçalar girdi)',
+  'production.cutting_reversed': 'Parçalama geri alındı (stok hareketleri ters çevrildi)',
   // Kardo üstünlük turu (sevkiyat)
   'stock.transfer_difference': 'Depo transferi farkla teslim alındı (eksik, fazla ya da hasarlı)',
   'stock.transfer_difference_invoice_drafted': 'Teslim farkından fark (iade) faturası taslağı açıldı',

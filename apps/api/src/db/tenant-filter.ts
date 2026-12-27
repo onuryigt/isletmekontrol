@@ -226,6 +226,8 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   ProductionPlan: 'accountId',
   ProductionPlanItem: 'accountId',
   ProductionWorkOrder: 'accountId',
+  StockCutting: 'accountId',
+  StockCuttingLine: 'accountId',
   ProductionWorkOrderEvent: 'accountId',
   StockRecipeStep: 'accountId',
   ProductionWorkOrderStep: 'accountId',

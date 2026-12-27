@@ -45,3 +45,5 @@
 20270301278800_siparis_turu_adi 3fd4083bf64153d95377fca63a682f2e7215fc0590f38ef07c30fcd2c5d5e5a1
 # Gün sonu kaydına varsayılanı 1 olan bölüm sütunu; eski sürüm okumaz, yazdığı kayıt 1. bölüm olur ve teklik kuralı aynı kalır.
 20270301278900_gun_sonu_bolumu d7770d1e96e1ee2b87ba452731cf7e36fa488ec3ff2579fc29951b26b294c8d4
+# Yalnız iki yeni tablo (parçalama); eski sürüm okumaz ve yazmaz.
+20270301279000_parcalama 34d79de86950c79aa5c4c5079c6f24ccf0150edff24d038794d9702982f4c8c7
