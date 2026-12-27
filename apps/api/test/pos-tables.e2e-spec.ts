@@ -192,15 +192,19 @@ describe('POS-3 salon ve masalar', () => {
     // Boş adisyonda hesap istenemez.
     expect((await L().post(`/pos/tickets/${t.id}/commands`).send({ clientOpId: randomUUID(), version: t.version, type: 'SET_STAGE', stage: 'BILL' }).expect(400)).body.code).toBe('POS_TICKET_EMPTY');
     t = (await cmd(L(), t, { type: 'ADD_ITEM', menuItemId: cayId })).ticket;
+    // Ödeme ekranını açmak hesap istemek değildir; istenmiş hesabın anı korunur.
+    t = (await cmd(L(), t, { type: 'SET_STAGE', stage: 'PAYING' })).ticket;
+    expect(t).toMatchObject({ billRequestedAt: null, payingAt: expect.any(String) });
     t = (await cmd(L(), t, { type: 'SET_STAGE', stage: 'BILL' })).ticket;
     expect(t.billRequestedAt).toBeTruthy();
     expect(t.payingAt).toBeNull();
+    const asked = t.billRequestedAt;
     t = (await cmd(L(), t, { type: 'SET_STAGE', stage: 'PAYING' })).ticket;
-    expect(t.payingAt).toBeTruthy();
+    expect(t).toMatchObject({ billRequestedAt: asked, payingAt: expect.any(String) });
     t = (await cmd(L(), t, { type: 'SET_STAGE', stage: 'ORDERING' })).ticket;
     expect(t).toMatchObject({ billRequestedAt: null, payingAt: null });
     const events = (await db.query(`SELECT type FROM pos_ticket_events WHERE ticket_id = $1 ORDER BY version_after`, [t.id])).rows.map((r) => r.type);
-    expect(events).toEqual(['OPEN', 'SET_INFO', 'SET_WAITER', 'SET_WAITER', 'ADD_ITEM', 'SET_STAGE', 'SET_STAGE', 'SET_STAGE']);
+    expect(events).toEqual(['OPEN', 'SET_INFO', 'SET_WAITER', 'SET_WAITER', 'ADD_ITEM', 'SET_STAGE', 'SET_STAGE', 'SET_STAGE', 'SET_STAGE']);
     t = (await cmd(L(), t, { type: 'REMOVE_LINE', lineId: t.lines[0].id })).ticket;
     await cmd(L(), t, { type: 'DISCARD' });
   });
