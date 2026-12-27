@@ -142,11 +142,11 @@ export class PrintReviews {
     return () => { this.listeners.delete(fn); };
   }
 
-  async list(terminalId: string, includeConfirming = false) {
+  async list(terminalId: string, includeLocalCard = false) {
     const items = await this.db.get<PrintReview[]>('meta', key(terminalId));
-    const rows = (items ?? []).filter(r => includeConfirming || !r.confirmation || !this.confirming.has(r.opId));
+    const rows = (items ?? []).filter(r => (includeLocalCard && r.reservedHere) || !r.confirmation || !this.confirming.has(r.opId));
     const confirmations = this.confirmations(terminalId).filter(r =>
-      (includeConfirming || !this.confirming.has(r.opId)) && !rows.some(item => item.opId === r.opId));
+      ((includeLocalCard && r.reservedHere) || !this.confirming.has(r.opId)) && !rows.some(item => item.opId === r.opId));
     return [...rows, ...confirmations];
   }
 
@@ -162,6 +162,7 @@ export class PrintReviews {
   }
 
   async pendingAmount(terminalId: string, ticketId: string) {
+    // Yerel nakit kendi ayırma isteğini burada sınar. Onaylanan kart ise diğer kasaları durdurmalı.
     const rows = await this.list(terminalId, true);
     return rows.find(row => this.alias(row.ticketId) === this.alias(ticketId))?.amount;
   }

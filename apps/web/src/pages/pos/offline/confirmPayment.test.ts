@@ -81,3 +81,22 @@ it('eşzamanlı ikinci sekme ödeme başlatamaz ve ilk sekmenin baskı izi korun
   });
   expect(await b.interrupted('k')).toEqual([item]);
 });
+
+it('ana kasa kendi nakdini engellemez, kart onayını ise diğer kasadan gizlemez', async () => {
+  const db = createPosDb(new IDBFactory());
+  const a = new PrintReviews(db, id => id);
+  try {
+    await a.confirm({ ...item, card: false }, async () => {
+      expect(await a.pendingAmount('k', 'tmp')).toBeUndefined();
+    });
+    const hold = { ...item, opId: 'card', methodId: 'credit', expectedRemaining: item.amount, reservedHere: true, confirmation: true };
+    await a.begin({ ...hold, external: 'ASK' });
+    expect(await a.pendingAmount('k', 'tmp')).toBe(item.amount);
+    await a.confirm({ ...hold, external: 'CHARGED' }, async () => {
+      await a.verify('k', 'tmp');
+      expect(await a.pendingAmount('k', 'tmp')).toBe(item.amount);
+      expect(await a.pendingAmount('k', 'other')).toBeUndefined();
+    });
+    expect(await a.pendingAmount('k', 'tmp')).toBeUndefined();
+  } finally { db.close(); }
+});
