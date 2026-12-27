@@ -100,6 +100,7 @@ export interface SalesReport {
 }
 
 export interface CatalogEntry {
+  exportFormats?: string[];
   slug: string;
   title: string;
   group: string;

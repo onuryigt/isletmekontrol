@@ -585,6 +585,39 @@ describe('k4-muhasebe 49–50: tüketimden eyleme', () => {
     }
   });
 
+  it('kullanım dosyası dönem ve ölçüyü korur, malzeme dağılımı gizli maliyeti göstermez', async () => {
+    const user = userEvent.setup({ delay: null });
+    const path = '/stock/products/p-sut/consumption-breakdown';
+    const { api } = renderApp('/panel/stok/tuketim?gorunum=kullanim&donem=week', {
+      ...signedIn, routes: {
+        ...baseRoutes(stockAccess()),
+        'GET /stock/categories': { items: [] },
+        'GET /stock/sale-deduction/settings': { canManage: false, usageDeviationAlert: null },
+        'GET /stock/usage': { ...usage, periodExport: true, period: 'week' },
+        'GET /stock/usage/export': 'dosya',
+        ['GET ' + path]: {
+          product: { name: 'Süt', unit: 'lt' }, seesCost: false, total: { quantity: 10, value: null },
+          items: [{ productKey: 'latte', name: 'Latte', via: 'RECIPE', soldQuantity: 40, quantity: 9, share: 90, receipts: 10, value: null }],
+          unmatched: { quantity: 1, share: 10, value: null, receipts: 1 },
+          withoutRecipe: { count: 1, items: [{ productKey: 'simit', name: 'Simit', quantity: 2 }] },
+        },
+      },
+    });
+    await user.click(await screen.findByRole('combobox', { name: 'Ölçü' }));
+    await user.click(await screen.findByRole('option', { name: 'Zayi' }));
+    await user.click(screen.getByRole('button', { name: 'Excel' }));
+    const query = api.find('GET', '/stock/usage/export')[0].query;
+    expect([query.get('period'), query.get('measure'), query.get('format')]).toEqual(['week', 'waste', 'xlsx']);
+    await user.click(screen.getAllByRole('button', { name: 'Reçetelerde kullanım' })[0]);
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(await dialog.findByText('Latte')).toBeVisible();
+    expect(dialog.getByText('Eşleşmedi')).toBeVisible();
+    expect(dialog.getByText('10 lt')).toBeVisible();
+    expect(dialog.queryByText('Maliyet')).toBeNull();
+    expect(dialog.getByRole('link', { name: /Simit/ })).toHaveAttribute('href', '/panel/stok/receteler?ara=Simit');
+    expect(api.find('GET', path)[0].query.get('from')).toBe(query.get('from'));
+  });
+
   it('hafta, ay, yıl kırılımı ve kategori süzgeci sorguya ve adrese yazılır', async () => {
     const user = userEvent.setup();
     const { api } = renderApp('/panel/stok/tuketim?gorunum=kullanim', {
@@ -597,6 +630,8 @@ describe('k4-muhasebe 49–50: tüketimden eyleme', () => {
       },
     });
     await screen.findByRole('table', { name: 'Dönemlere göre kullanım' });
+    expect(screen.queryByRole('combobox', { name: 'Ölçü' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reçetelerde kullanım' })).toBeNull();
     const last = () => api.find('GET', '/stock/usage').at(-1)!.query;
     expect(last().get('period')).toBe('day');
     for (const [label, key] of [['Haftalık', 'week'], ['Aylık', 'month'], ['Yıllık', 'year']]) {

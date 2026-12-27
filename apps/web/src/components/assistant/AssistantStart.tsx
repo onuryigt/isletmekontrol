@@ -6,7 +6,7 @@ import { useId, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { t } from '../../i18n';
-import { AI_PATH, filterPresets, type AiCategory, type AiOverview, type AiPreset } from '../../lib/ai';
+import { AI_PATH, filterPresets, type PresetCategory, type AiOverview, type AiPreset } from '../../lib/ai';
 import { moduleOn } from '../../lib/modules';
 import { can, isOwner } from '../../lib/permissions';
 import { useAccess, useSession } from '../../lib/session';
@@ -49,7 +49,7 @@ export function AssistantStart({ overview, name, disabled, onAsk }: {
 }) {
   const [expanded, setExpanded] = useState(false);
   const [term, setTerm] = useState('');
-  const [category, setCategory] = useState<AiCategory | 'ALL'>('ALL');
+  const [category, setCategory] = useState<PresetCategory | 'ALL'>('ALL');
   const id = useId();
   const { presets, greeting } = overview;
   // Katalog sunucuda erişime göre süzülür. Pasif kategoride boş sekme gösterme.
@@ -81,7 +81,7 @@ export function AssistantStart({ overview, name, disabled, onAsk }: {
         <>
           {!expanded && categories.length > 1 && (
             <Tabs variant="scrollable" scrollButtons="auto" value={active} aria-label={t('Soru kategorisi')}
-              onChange={(_e, value: AiCategory | 'ALL') => setCategory(value)}>
+              onChange={(_e, value: PresetCategory | 'ALL') => setCategory(value)}>
               <Tab id={id + 'ALL'} aria-controls={id} label={t('Öne çıkanlar')} value="ALL" />
               {categories.map((c) => <Tab key={c.key} id={id + c.key} aria-controls={id} label={c.label} value={c.key} />)}
             </Tabs>

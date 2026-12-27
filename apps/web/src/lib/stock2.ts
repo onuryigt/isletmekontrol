@@ -625,7 +625,24 @@ interface UsageCells {
   deviation: number | null;
 }
 
+interface ConsumptionShare {
+  quantity: number;
+  value: number | null;
+  receipts: number;
+  share: number | null;
+}
+
+export interface ConsumptionBreakdown {
+  product: { name: string; unit: string };
+  seesCost: boolean;
+  total: Pick<ConsumptionShare, 'quantity' | 'value'>;
+  items: (ConsumptionShare & { productKey: string; name: string; via: 'RECIPE' | 'OPTION'; soldQuantity: number })[];
+  unmatched: ConsumptionShare;
+  withoutRecipe: { count: number; items: { productKey: string; name: string; quantity: number }[] };
+}
+
 export interface UsageReport {
+  periodExport?: boolean;
   from: string;
   to: string;
   period: UsagePeriod;
@@ -744,6 +761,8 @@ export const useTransfer = (id: string | null) => useQ<TransferDetail>('stock-tr
 export const useTransferTargets = (sourceWarehouseId: string) => useQ<TransferTargets>('stock-transfer-targets', `/stock/transfers/targets${stockQs({ sourceWarehouseId })}`, !!sourceWarehouseId);
 export const useConsumption = (f: { branchId?: string; warehouseId?: string; categoryId?: string; q?: string; from?: string; to?: string }, enabled = true) =>
   useQ<ConsumptionReport>('stock-consumption', `/stock/consumption${stockQs(f)}`, enabled, true);
+export const useConsumptionBreakdown = (id: string, f: { from?: string; to?: string; branchId?: string; warehouseId?: string }) =>
+  useQ<ConsumptionBreakdown>('stock-consumption-breakdown', `/stock/products/${encodeURIComponent(id)}/consumption-breakdown${stockQs(f)}`);
 export const useUsage = (f: { branchId?: string; warehouseId?: string; q?: string; from?: string; to?: string; period?: UsagePeriod }, enabled = true) =>
   useQ<UsageReport>('stock-usage', `/stock/usage${stockQs(f)}`, enabled, true);
 export const useTransferDifferences = (f: { branchId?: string; warehouseId?: string; reason?: string; from?: string; to?: string }, enabled = true) =>

@@ -16,7 +16,7 @@ import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
 import CloudOffIcon from '@mui/icons-material/CloudOff';
 import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Link, MenuItem, Pagination, Radio, RadioGroup, Switch, Stack, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tabs, TextField, Typography } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
@@ -475,6 +475,9 @@ export function PosPaymentReportsPage() {
             </>}
             {f.tab === 'loyalty-tickets' && <TextField size="small" label={translate('Müşteri veya adisyon no')} value={f.q ?? ''} onChange={e => update({ q: e.target.value })} />}
             {f.tab === 'staff-consumption' && <Button component={RouterLink} to={`/panel/satis-raporlari/treats?from=${f.from}&to=${f.to}&branchId=${f.branchId}`}>{translate('İkramlar')}</Button>}
+            {f.tab === 'payments' && canAny(access, ['SALES_VIEW']) && report.data?.scopeLabel && !report.isError && (
+              <CsvButton key={path} path={reportPdfPath(f, businessId)} name="pos-odemeler" disabled={!businessId || !rangeOk || !count} pdf />
+            )}
             {f.tab === 'payments' && <CsvButton path={reportPath(f, businessId, { format: 'xlsx' }, false)} name="pos-odemeler" disabled={!businessId || !rangeOk} xlsx />}
             {f.tab === 'daily-methods' && <CsvButton path={reportPath(f, businessId, { format: 'xlsx' }, false)} name={`gunluk-hesap-${f.from}_${f.to}`} disabled={!businessId || !rangeOk} xlsx />}
             {f.tab === 'daily-methods' && <CsvButton path={reportPdfPath(f, businessId)} name={`gunluk-hesap-${f.from}_${f.to}`} disabled={!businessId || !rangeOk} pdf />}
@@ -792,6 +795,11 @@ function Totals({ tab, data }: { tab: ReportTab; data: ReportPage | undefined })
 
 function CsvButton({ path, name, disabled, xlsx, pdf }: { xlsx?: boolean; pdf?: boolean; path: string; name: string; disabled?: boolean }) {
   const { api } = useSession();
+  const active = useRef(false);
+  useEffect(() => {
+    active.current = !disabled;
+    return () => { active.current = false; };
+  }, [path, disabled]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   return (
@@ -806,7 +814,7 @@ function CsvButton({ path, name, disabled, xlsx, pdf }: { xlsx?: boolean; pdf?: 
           setError(null);
           try {
             const file = await api.download(path, `${name}.${pdf ? 'pdf' : xlsx ? 'xlsx' : 'csv'}`);
-            saveBlob(file.blob, file.filename);
+            if (active.current) saveBlob(file.blob, file.filename);
           } catch (e) {
             setError(e);
           } finally {

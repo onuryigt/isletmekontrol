@@ -748,7 +748,7 @@ export function SalesReportPage() {
           {slug === 'royalty' && <Button size="small" variant="outlined" startIcon={<PercentIcon />} onClick={() => setRoyaltyOpen(true)}>
             {can(access.data, 'SALES_MANAGE') ? translate('Oranları düzenle') : translate('Oranları gör')}
           </Button>}
-          <ExportButtons key={scope} onMixedCurrency={onMixedCurrency} path={`/sales-reports/${entry.slug}/export${qs ? `?${qs}` : ''}`} name={`satis-${entry.slug}`} disabled={!data || report.isPlaceholderData || data.rows.length === 0} />
+          <ExportButtons key={scope} pdf={can(access.data, 'SALES_VIEW') && entry.exportFormats?.includes('pdf')} onMixedCurrency={onMixedCurrency} path={`/sales-reports/${entry.slug}/export${qs ? `?${qs}` : ''}`} name={`satis-${entry.slug}`} disabled={!data || report.isPlaceholderData || data.rows.length === 0} />
           <BackgroundExportButton slug={entry.slug} qs={qs} disabled={!data || report.isPlaceholderData || data.rows.length === 0} />
           <Button size="small" variant="outlined" startIcon={<PrintIcon />} onClick={() => window.print()} disabled={!data || report.isPlaceholderData || data.rows.length === 0}>
             {translate('Yazdır / PDF')}

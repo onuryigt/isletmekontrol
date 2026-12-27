@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
@@ -488,11 +488,12 @@ describe('gider ekranları', () => {
   it('k4-muhasebe 41: gelir kaynağı dağılımında önceki döneme göre değişim tutar ve yüzdeyle görünür', async () => {
     const user = userEvent.setup();
     const change = (current: number, previous: number, pct: number | null) => ({ current, previous, diff: current - previous, pct });
-    renderApp('/panel/finans/raporlar', {
+    const { api } = renderApp('/panel/finans/raporlar', {
       ...signedIn,
       routes: {
         ...baseRoutes(financeAccess()),
         'GET /finance/reports/daily': { from: '2026-12-01', to: '2026-12-13', branches: [], days: [], byBranch: [], total: { revenue: 0, expenses: 0, net: 0, expenseRatioPct: null, diff: 0 }, sourceLabels: {}, wasteIncluded: false },
+        'GET /finance/reports/expenses/export': 'dosya',
         'GET /finance/reports/expenses': {
           total: { amount: 45000, manual: 45000, recurring: 0, closing: 0, ratioPct: 15 },
           sourceLabels: {}, categories: [],
@@ -512,6 +513,20 @@ describe('gider ekranları', () => {
     expect(rows[2]).toHaveTextContent(/Elle girilen ciro.*-₺400,00.*-%100/);
     expect(rows[3]).toHaveTextContent(/Cari tahsilat.*yeni/);
     expect(rows[4]).toHaveTextContent(/Toplam.*\+%33,3/);
+    fireEvent.change(screen.getByLabelText('Başlangıç'), { target: { value: '2024-01-01' } });
+    fireEvent.change(screen.getByLabelText('Bitiş'), { target: { value: '2025-12-31' } });
+    await waitFor(() => expect(api.find('GET', '/finance/reports/expenses').at(-1)?.query.get('groupBy')).toBe('month'));
+    for (const [label, format] of [['CSV', 'csv'], ['Excel', 'xlsx']]) {
+      const button = await screen.findByRole('button', { name: label });
+      await waitFor(() => expect(button).toBeEnabled());
+      await user.click(button);
+      const query = api.find('GET', '/finance/reports/expenses/export').at(-1)!.query;
+      expect([query.get('from'), query.get('to'), query.get('groupBy'), query.get('format')]).toEqual(['2024-01-01', '2025-12-31', 'month', format]);
+    }
+    fireEvent.change(screen.getByLabelText('Bitiş'), { target: { value: '2026-01-01' } });
+    expect(screen.getByText(/732 gün seçili/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'CSV' })).toBeNull();
+    expect(api.find('GET', '/finance/reports/expenses').at(-1)?.query.get('to')).toBe('2025-12-31');
   });
 
   it('raporlar: günlük özet ve tahmini kâr; kâr görünümü muhasebe olmadığını söyler', async () => {
