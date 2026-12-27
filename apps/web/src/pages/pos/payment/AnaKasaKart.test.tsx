@@ -413,3 +413,52 @@ it('çevrimiçi kart iki dokunuşta yalnız bir kez tahsil edilir, ana kasada ek
     expect(s.kabuk.fisler).toHaveLength(0);
   } finally { db.close(); }
 });
+
+it('kaynak kasa cihaz iadesini bildirince on dakika sonra ana kasada kilit kalmaz', async () => {
+  s = await sahne({ ikinci: true });
+  const id = crypto.randomUUID();
+  await s.srv.fetchImpl('/api/pos/tickets', { method: 'POST', body: JSON.stringify({ id, clientOpId: crypto.randomUUID() }) });
+  s.srv.otherDevice(id, { type: 'ADD_ITEM', menuItemId: ITEM_TOST, quantity: 1 });
+  const source = s.ikinci!;
+  await bekleyeniAc(source, '₺60,00');
+  await bekleyeniAc(s.ana, '₺60,00');
+  await bekle(3000);
+  const fetch = s.srv.fetchImpl;
+  let opId = '';
+  let abandoned = false;
+  s.srv.fetchImpl = async (url, init) => {
+    if (String(init?.body).includes('"PAY"')) {
+      opId = JSON.parse(String(init?.body)).clientOpId;
+      const ticket = s.srv.tickets.get(id)!;
+      s.srv.tickets.set(id, { ...ticket, version: ticket.version + 1, status: 'CANCELLED' });
+      throw new TypeError('Yanıt alınamadı');
+    }
+    if (opId && String(url).endsWith('/ops/' + opId + '/abandon')) abandoned = true;
+    if (opId && String(url).includes('/ops/' + opId)) {
+      return Response.json({ clientOpId: opId, applied: false, ...(abandoned ? { ticketId: id, abandoned: { at: new Date().toISOString() } } : {}) });
+    }
+    return fetch(url, init);
+  };
+  const db = createPosDb(s.ana.depo);
+  const second = createPosDb(source.depo);
+  try {
+    const main = new PrintReviews(db, value => value);
+    const reviews = new PrintReviews(second, value => value);
+    fireEvent.click(within(await nakitPenceresi(source, 'Kredi kartı')).getByRole('button', { name: /Cihazda onaylandı/ }));
+    await waitFor(() => expect(opId).not.toBe(''), UZUN);
+    await waitFor(async () => expect(await main.interrupted(ANA)).toMatchObject([{ opId, external: 'CHARGED' }]), UZUN);
+    s.ileri(180000);
+    source.kapat();
+    const next = s.yenidenAc(source);
+    fireEvent.click(await next.q.findByRole('button', { name: 'Kontrol et' }, UZUN));
+    fireEvent.click(await next.q.findByRole('button', { name: 'Cihazdaki iptal veya iadeyi bildir' }));
+    fireEvent.click(await next.q.findByRole('button', { name: /Cihaz fişini kontrol ettim/ }));
+    await waitFor(() => expect(abandoned).toBe(true), UZUN);
+    await waitFor(async () => expect(await reviews.interrupted(IKINCI)).toEqual([]), UZUN);
+    s.ileri(600000);
+    await waitFor(async () => expect(await main.interrupted(ANA)).toEqual([]), UZUN);
+    await expect(main.verify(ANA, id)).resolves.toBeUndefined();
+    expect(s.srv.paymentsByOp.size).toBe(0);
+    expect(s.kabuk.fisler).toHaveLength(0);
+  } finally { db.close(); second.close(); }
+});
