@@ -322,6 +322,8 @@ describe('Yerel merkez: bulut tarafı', () => {
     const again = await direct.post('/pos/replay').send({ ops: [{ kind: 'COMMAND', ticketId: t.id, body: b }] }).expect(200);
     expect(again.body.results[0]).toMatchObject({ status: 'duplicate', ticket: { id: t.id, version: hubFirst.body.results[0].ticket.version } });
     expect(await events(b.clientOpId)).toEqual(viaHub());
+    // Hangi yoldan gelirse gelsin kimlikler adisyonda, birer kez.
+    expect(again.body.results[0].ticket.appliedOps.filter((op: string) => op === a.clientOpId || op === b.clientOpId)).toEqual([a.clientOpId, b.clientOpId]);
     // İki ekleme, iki adet (aynı ürün tek kalemde birleşir); hiçbiri iki kez uygulanmadı.
     const qty = (await k.db.query(`SELECT coalesce(sum(quantity), 0)::float AS n FROM pos_ticket_lines WHERE ticket_id = $1 AND parent_line_id IS NULL`, [t.id])).rows[0].n;
     expect(qty).toBe(2);

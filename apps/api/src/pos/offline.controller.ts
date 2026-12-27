@@ -6,7 +6,7 @@
 import { Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post } from '@nestjs/common';
 
 import { Public } from '../common/decorators';
-import { CashDiffDto, QueueStatusDto, ReplayDto, SyncReportDto } from './offline.dto';
+import { AbandonPaymentDto, CashDiffDto, QueueStatusDto, ReplayDto, SyncReportDto } from './offline.dto';
 import { PosOfflineService } from './offline.service';
 import { PosAuthService } from './pos-auth.service';
 
@@ -40,6 +40,14 @@ export class PosOfflineController {
   async opStatus(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Param('clientOpId', new ParseUUIDPipe()) clientOpId: string) {
     const ctx = await this.auth.staff(authorization, session);
     return this.offline.opStatus(ctx, clientOpId);
+  }
+
+  /** Yanıtı kaybolan ödeme alınmadı: kimliği kapatılır, geç gelen aynı ödeme işlenmez. */
+  @Post('ops/:clientOpId/abandon')
+  @HttpCode(200)
+  async abandon(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Param('clientOpId', new ParseUUIDPipe()) clientOpId: string, @Body() dto: AbandonPaymentDto) {
+    const ctx = await this.auth.staff(authorization, session, { write: true });
+    return this.offline.abandonPayment(ctx, clientOpId, dto);
   }
 
   /** Kuyruktaki nakit adisyona işlenemedi: kasa farkı (müşteriye iade ya da kasada fazla). */

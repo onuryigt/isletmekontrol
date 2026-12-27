@@ -19,9 +19,10 @@ import { DEFAULT_WASTE_REASONS } from '../stock/stock';
 import { cashLimits } from './cash-limit';
 import { PosEventsService } from './events.service';
 import type { RemotePolicyDto } from './remote-policy';
-import { ACTION_PERMISSION, APPROVAL_ACTION_LABEL, APPROVAL_ACTIONS, ApprovalAction, defaultReasonOptions, MERGE_UNDO_MS, MOVE_UNDO_MS, REASON_KIND_LABEL, REASON_KINDS, ReasonKind, UNDO_REMOVE_BUTTON_SECONDS, UNDO_REMOVE_MS } from './ops-policy';
+import { ACTION_PERMISSION, APPROVAL_ACTION_LABEL, APPROVAL_ACTIONS, ApprovalAction, CHARGE_RECORD, defaultReasonOptions, MERGE_UNDO_MS, MOVE_UNDO_MS, PAYMENT_ABANDONED, REASON_KIND_LABEL, REASON_KINDS, ReasonKind, UNDO_REMOVE_BUTTON_SECONDS, UNDO_REMOVE_MS } from './ops-policy';
 import { CreateDiscountDto, CreatePromotionDto, UpdatePromotionDto, CreateReasonDto, OpsLogQueryDto, PutLimitsDto, PutPolicyDto, PutRulesDto, UpdateDiscountDto, UpdateReasonDto } from './ops.dto';
 import type { StaffCtx } from './pos-auth.service';
+import { canApproveHere } from './pin-check';
 import { approversFor, canApprove, opsPolicy, pinHolders, reasonOptions } from './ticket-ops';
 import { resolveRule, suspiciousFlags } from './approvals';
 import { assertRefundRuleKept, refundRuleOwnerOnly, secondApprovals } from './refund-rule';
@@ -789,6 +790,15 @@ export class PosOpsService {
   }
 
   approvers(ctx: StaffCtx, action: string) {
+    // "Alınmadı" kapatması ve başkasının çektiği kartın kaydı yalnız PIN denetiminden geçer; liste onun kabul edeceği kişilerdir.
+    if (action === PAYMENT_ABANDONED || action === CHARGE_RECORD) {
+      return this.db.run({ accountId: ctx.accountId }, async (tx) =>
+        (await pinHolders(tx, ctx.accountId))
+          .filter((m) => canApproveHere(m, ctx))
+          .map((m) => ({ membershipId: m.membershipId, name: m.fullName }))
+          .sort((a, b) => a.name.localeCompare(b.name, 'tr')),
+      );
+    }
     // POS-5: cari limit aşımını cari yetkilisi onaylar.
     const permission = action === 'ACCOUNT_LIMIT' ? 'POS_ACCOUNT_MANAGE' : ACTION_PERMISSION[action as keyof typeof ACTION_PERMISSION];
     if (!permission) throw bad('POS_COMMAND_INVALID', tmsg('Bilinmeyen işlem.'));
