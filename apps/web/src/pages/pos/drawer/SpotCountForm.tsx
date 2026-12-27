@@ -1,3 +1,4 @@
+import { countCurrencies, CurrencyInputs, CurrencySummary } from './ForeignCount';
 import { Alert, Box, Button, Checkbox, FormControlLabel, Stack, TextField, Typography } from '@mui/material';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { ApiError } from '../../../api/client';
@@ -36,27 +37,29 @@ export function SpotCountForm({ state, api, memberId, run, refresh, sameShift, b
   const [stale, setStale] = useState(false);
   const money = (amount: number) => countMoney(amount, state.currency);
   const units = state.denominations;
-  const field = byUnits ? (units.some(n => String(n) === focus) ? focus : String(units[0])) : 'cash';
+  const fx = countCurrencies(state, values);
+  const localUnits = byUnits && !focus.startsWith('fx-');
+  const field = focus.startsWith('fx-') ? focus : byUnits ? (units.some(n => String(n) === focus) ? focus : String(units[0])) : 'cash';
   const coins = units.map(value => ({ value, count: Number(values[value] || 0) }));
   const raw = values.cash ?? '';
   const entered = byUnits ? units.some(value => !!values[value]) : !!raw;
   const cash = byUnits ? coins.reduce((n, c) => n + c.value * c.count, 0)
     : /^\d+([,.]\d{0,2})?$/.test(raw) ? kurus(raw) : NaN;
-  const valid = entered && Number.isSafeInteger(cash) && cash >= 0 && cash <= 2_000_000_000 &&
+  const valid = !!fx && entered && Number.isSafeInteger(cash) && cash >= 0 && cash <= 2_000_000_000 &&
     (!byUnits || units.every(value => validCount(values[value] ?? ''))) && note.length <= 300;
   const change = (key: string, value: string) => {
     setValues(old => ({ ...old, [key]: value }));
     setSaved(undefined);
   };
   const submit = () => run(async () => {
-    if (!valid) return;
+    if (!valid || !fx) return;
     const current = await refresh();
     if (!active.current || !sameShift(state, current) || !allowsSpot(current) || state.currency !== current.currency) return;
     if (byUnits && units.join() !== current.denominations.join()) {
       setValues({});
       throw new Error(t('Kasa oturumu değişti. Yeni sayım için tutarları tekrar girin.', 'Register session changed. Enter fresh amounts for this count.'));
     }
-    const entry = { ...(byUnits ? { denominations: coins } : { cash }), ...(note.trim() && { note: note.trim() }) };
+    const entry = { ...fx, ...(byUnits ? { denominations: coins } : { cash }), ...(note.trim() && { note: note.trim() }) };
     const attempt = await beginSpot(api, JSON.stringify([
       current.id, current.session.id, current.session.cashierId, memberId,
     ]), JSON.stringify([current.day, current.currency, entry]));
@@ -91,6 +94,7 @@ export function SpotCountForm({ state, api, memberId, run, refresh, sameShift, b
         {replayed ? <>
           {localInput(saved.createdAt, state.timezone).replace('T', ' ')} · {t('Önceki sayım doğrulandı. Yeni sayım için tutarı tekrar girin.', 'Previous count confirmed. Enter the amount again for a new count.')}
         </> : t('Ara sayım kaydedildi.', 'Spot count saved.')} {money(saved.cash)}
+        <CurrencySummary rows={saved.foreign} report={state.canReport} currency={state.currency}/>
         {state.canReport && saved.expected != null && saved.diff != null && <>
           <div>{t('Beklenen nakit', 'Expected cash')} {money(saved.expected)} · {t('Fark', 'Difference')} {money(saved.diff)}</div>
           {!!saved.courierOutside && <div>{t('Kuryedeki nakit', 'Cash with couriers')} {money(saved.courierOutside)}</div>}
@@ -103,6 +107,7 @@ export function SpotCountForm({ state, api, memberId, run, refresh, sameShift, b
       {byUnits ? <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(120px,1fr))', gap: 1.5 }}>
         {units.map(value => input(String(value), money(value) + ' ' + t('× adet', '× units')))}
       </Box> : input('cash', t('Sayılan nakit', 'Counted cash'))}
+      <CurrencyInputs state={state} values={values} focus={field} select={setFocus} change={change}/>
       {entered && !valid && <Alert severity="error">{t('Sayım tutarını kontrol edin.', 'Check the counted amount.')}</Alert>}
       <NoteKeyboard value={note} onChange={setNote} label={t('Not (isteğe bağlı)', 'Optional note')} maxLength={300}>
         <TextField size="small" label={t('Not (isteğe bağlı)', 'Optional note')} value={note} inputProps={{ maxLength: 300 }} onChange={e => setNote(e.target.value)}/>
@@ -112,15 +117,16 @@ export function SpotCountForm({ state, api, memberId, run, refresh, sameShift, b
       </Button>
     </Stack>
     <Stack spacing={0.75} sx={{ position: { md: 'sticky' }, top: 0, alignSelf: 'start' }}>
-      {byUnits && <Typography aria-live="polite" color="text.secondary" align="center" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+      {localUnits && <Typography aria-live="polite" color="text.secondary" align="center" sx={{ fontVariantNumeric: 'tabular-nums' }}>
         {money(Number(field))} × {values[field] || '—'}
       </Typography>}
-      <CountPad whole={byUnits} value={values[field]} change={v => change(field, v)}/>
+      <CountPad whole={localUnits} value={values[field]} change={v => change(field, v)}/>
     </Stack>
     {!!history.length && <Stack sx={{ gridColumn: '1 / -1' }}>
       {history.map(row => <Box key={row.id} sx={{ display: 'flex', gap: 1, py: 1, flexWrap: 'wrap', borderTop: 1, borderColor: 'divider' }}>
         <span>{localInput(row.createdAt, state.timezone).replace('T',' ')}</span><span>{row.actor}</span>
         <b>{money(row.cash)}</b>
+        <CurrencySummary rows={row.foreign} report={state.canReport} currency={state.currency}/>
         {state.canReport && row.diff != null && <span>{t('Fark','Difference')} {money(row.diff)}</span>}
       </Box>)}
     </Stack>}

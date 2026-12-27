@@ -82,6 +82,29 @@ export class OrderWriteController {
     return this.orders.note(req.apiKey, id, body, requestId);
   }
 
+  /** Adisyonu dış program çalışırken kasaya kapatır; süre kendiliğinden biter. */
+  @Post('tickets/:id/lock')
+  @ApiData('TICKETS_WRITE')
+  @HttpCode(200)
+  lock(@Req() req: ApiRequest, @Param('id', TicketId) id: string, @Body() body: unknown, @Headers('idempotency-key') requestId?: string) {
+    return this.orders.hold(req.apiKey, id, body, requestId);
+  }
+
+  @Post('tickets/:id/unlock')
+  @ApiData('TICKETS_WRITE')
+  @HttpCode(200)
+  unlock(@Req() req: ApiRequest, @Param('id', TicketId) id: string, @Body() body: unknown, @Headers('idempotency-key') requestId?: string) {
+    return this.orders.release(req.apiKey, id, body, requestId);
+  }
+
+  /** Ödemesi alınmamış adisyonu iptal eder; ayrı izindir. */
+  @Post('tickets/:id/cancel')
+  @ApiData('TICKETS_CANCEL')
+  @HttpCode(200)
+  cancel(@Req() req: ApiRequest, @Param('id', TicketId) id: string, @Body() body: unknown, @Headers('idempotency-key') requestId?: string) {
+    return this.orders.cancel(req.apiKey, id, body, requestId);
+  }
+
   /** Kalanı alır ve adisyonu kapatır; ayrı izindir. */
   @Post('tickets/:id/close')
   @ApiData('TICKETS_PAY')

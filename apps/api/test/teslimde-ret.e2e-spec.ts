@@ -126,6 +126,55 @@ describe('teslimde geri çevrilen mal', () => {
     await approve(all); expect(await level(q)).toBe(0);
   });
 
+  const refund = async (inv: string, quantity: number) => {
+    const [line] = (await db.query('SELECT id FROM ledger_invoice_lines WHERE invoice_id = $1', [inv])).rows;
+    const r = (await api().post(`/finance/invoices/${inv}/returns`).send({ documentNo: `IADE${++no}`, documentDate: today(), lines: [{ lineId: line.id, quantity }] }).expect(201)).body.id as string;
+    await approve(r);
+    return r;
+  };
+
+  it.each(['bütün', 'satır'])('geri çevrilen malın iade faturası stoktan ikinci kez düşmez, fazlası düşer (%s)', async (how) => {
+    // Mal faturayla girdi, 3 kilosu geri çevrildi.
+    const p = await product(`Kiraz ${how}`), o = await order(p), inv = await invoice(p, 10);
+    if (how === 'satır') expect((await link(inv, o.line, 10)).status).toBe(200);
+    await approve(inv);
+    if (how === 'bütün') await match(o.id, inv);
+    await receive(o.id, reject(o.line, 7, 3), 0).expect(201);
+    expect(await level(p)).toBe(7);
+    await refund(inv, 2);
+    expect(await level(p)).toBe(7);
+    const more = await refund(inv, 3);
+    expect(await level(p)).toBe(5);
+    await unapprove(more);
+    expect(await level(p)).toBe(7);
+    await approve(more);
+    expect(await level(p)).toBe(5);
+    await refund(inv, 5);
+    expect(await level(p)).toBe(0);
+
+    // Mal teslimle girdi, fatura sonra geldi.
+    const q = await product(`Vişne ${how}`), x = await order(q), late = await invoice(q, 10);
+    await receive(x.id, reject(x.line, 7, 3), 0).expect(201);
+    if (how === 'satır') expect((await link(late, x.line, 10)).status).toBe(200);
+    else await match(x.id, late);
+    await approve(late);
+    const before = await level(q);
+    await refund(late, 3);
+    expect(await level(q)).toBe(before);
+    await refund(late, 1);
+    expect(await level(q)).toBe(before - 1);
+  });
+
+  it('geri çevrilenin yerine yenisi geldiyse iade faturası stoktan düşer', async () => {
+    const p = await product('Dut'), o = await order(p), inv = await invoice(p, 10);
+    await approve(inv); await match(o.id, inv);
+    await receive(o.id, reject(o.line, 7, 3), 0).expect(201);
+    await receive(o.id, { orderLineId: o.line, quantity: 3 }, 1).expect(201);
+    expect(await level(p)).toBe(10);
+    await refund(inv, 2);
+    expect(await level(p)).toBe(8);
+  });
+
   it('ikinci fatura geri çevrilen malı stoğa sokmaz', async () => {
     const p = await product('Havuç'), o = await order(p), first = await invoice(p, 7), second = await invoice(p, 3);
     expect((await link(first, o.line, 7)).status).toBe(200);

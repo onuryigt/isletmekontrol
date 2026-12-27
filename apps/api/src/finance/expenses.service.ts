@@ -145,7 +145,7 @@ export class ExpensesService {
 
   /** Listenin ilk satırları ile kategori ve ödeme türü toplamları. */
   private async listed(tx: Tx, where: Prisma.ExpenseWhereInput, keep: ((id: string) => boolean) | null) {
-    const orderBy: Prisma.ExpenseOrderByWithRelationInput[] = [{ businessDate: 'desc' }, { createdAt: 'desc' }];
+    const orderBy: Prisma.ExpenseOrderByWithRelationInput[] = [{ businessDate: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }];
     if (!keep) {
       return Promise.all([
         tx.expense.findMany({ where, include: EXPENSE_INCLUDE, orderBy, take: LIST_LIMIT + 1 }),
@@ -208,10 +208,10 @@ export class ExpensesService {
         total: { amount: total, count },
         byCategory: byCategory
           .map((r) => ({ categoryId: r.categoryId, name: nameOf.get(r.categoryId) ?? '', amount: r._sum.amount ?? 0, count: r._count._all, sharePct: ratioPct(r._sum.amount ?? 0, total) ?? 0 }))
-          .sort((a, b) => b.amount - a.amount),
+          .sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name, 'tr')),
         byMethod: byMethod
           .map((r) => ({ method: r.paymentMethod, label: PAYMENT_METHOD_LABEL[r.paymentMethod as PaymentMethodKey], amount: r._sum.amount ?? 0, count: r._count._all }))
-          .sort((a, b) => b.amount - a.amount),
+          .sort((a, b) => b.amount - a.amount || a.label.localeCompare(b.label, 'tr')),
         revenue,
         canCreate: branches.some((b) => access.coversBranch('FINANCE_MANAGE', b)),
       };
@@ -225,7 +225,7 @@ export class ExpensesService {
       const branches = await visibleBranches(tx, access, ['FINANCE_VIEW', 'FINANCE_MANAGE'], { ...q, includeArchived: true });
       const range = resolveRange(q.from, q.to, dayIn(this.now(), branches[0]?.tz ?? 'Europe/Istanbul'), 30);
       const { where: tagged, keep } = await tagFilter(tx, 'EXPENSE', q.tagId);
-      const orderBy: Prisma.ExpenseOrderByWithRelationInput[] = [{ businessDate: 'asc' }, { createdAt: 'asc' }];
+      const orderBy: Prisma.ExpenseOrderByWithRelationInput[] = [{ businessDate: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }];
       // Bağlı kayıtlar satır başına iki değerle sorulur: 16 binden uzun dosya tek seferde açılamaz.
       const found = await tx.expense.findMany({ where: this.where(branches, range, q, tagged), select: { id: true }, orderBy, ...(keep ? {} : { take: EXPORT_LIMIT }) });
       const ids = (keep ? found.filter((e) => keep(e.id)) : found).slice(0, EXPORT_LIMIT).map((e) => e.id);

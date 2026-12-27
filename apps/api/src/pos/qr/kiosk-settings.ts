@@ -27,6 +27,7 @@ export async function readKiosk(tx: Tx, s: BranchScope) {
     askPlace: kiosk.askPlace ?? false,
     memberLogin: kiosk.memberLogin ?? 'OFF', memberSpend: kiosk.memberSpend ?? true,
     suggestions: kiosk.suggestions ?? true, priceSource: kiosk.priceSource ?? null, theme: kiosk.theme ?? null, color: kiosk.color ?? null,
+    receiptFooter: kiosk.receiptFooter ?? null,
     categoryIds: (kiosk.categoryIds ?? []).filter((id) => categories.has(id)),
     home: (kiosk.home ?? []).filter((h) => (h.kind === 'CATEGORY' ? categories : items).has(h.id)),
   };
@@ -49,7 +50,8 @@ export async function writeKiosk(tx: Tx, s: BranchScope, access: Access, dto: Ki
     throw bad('POS_KIOSK_REFERENCE', 'Seçilen kategori ya da ürün bu işletmede yok.');
   }
   const next: Record<string, unknown> = { ...cfg.kiosk };
-  for (const [key, value] of Object.entries(dto)) {
+  for (const [key, raw] of Object.entries(dto)) {
+    const value = key === 'receiptFooter' && typeof raw === 'string' ? raw.trim() || null : raw;
     if (value === undefined) continue;
     if (value === null || (Array.isArray(value) && !value.length)) delete next[key];
     else next[key] = value;
@@ -63,6 +65,14 @@ export async function writeKiosk(tx: Tx, s: BranchScope, access: Access, dto: Ki
     await audit(tx, access, { action: 'pos.kiosk_settings', entityType: 'Branch', entityId: s.branchId, meta: { changed, outOfService: !!cfg.kiosk.outOfService } });
   }
   return after;
+}
+
+/** Fişin alt metni: kiosk siparişinde kioskun kendi metni varsa o, yoksa şubenin metni. */
+export async function footerOf(tx: Tx, s: { accountId: string; branchId: string }, ticketId: string, branchFooter: string | null) {
+  const own = (await settings(tx, s)).kiosk?.receiptFooter;
+  if (!own) return branchFooter;
+  const fromKiosk = await tx.posQrRequest.findFirst({ where: { accountId: s.accountId, ticketId, kiosk: true }, select: { id: true } });
+  return fromKiosk ? own : branchFooter;
 }
 
 export function checkInService(kiosk: KioskSettings) {

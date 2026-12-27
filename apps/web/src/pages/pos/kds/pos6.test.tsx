@@ -229,6 +229,7 @@ it.each([
   } as unknown as Summary;
   render(<KitchenTools api={{} as PosApi} open toggle={() => { }} send={send}
     ticket={{ id: 't', tableId: 'm' } as Ticket} summary={summary} disabled={false} />);
+  expect(screen.getByText('Hesap iste')).toBeVisible();
   fireEvent.click(screen.getByLabelText(/Çay/));
   fireEvent.click(screen.getByText(label));
   await tick();

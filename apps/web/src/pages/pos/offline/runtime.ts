@@ -1,33 +1,48 @@
+import { APP_HEADERS } from '../../../config';
+import { paymentProof, transferredPaymentProof } from './paymentProof';
+import { externalRecord, type RecordOptions } from './externalReview';
+import { ResultQueue, partialSettlement, settlementProof } from './hub/cloudResult';
+import type { CloudResult } from './hub/protocol';
+import { fillWords } from '../terminalWords';
+import { openingService, trackPriceLifetime, type PriceRules } from '../automaticPricing';
 /**
  * POS-10a: çevrimdışı çalışmanın parçalarını bir araya getirir (çerçeveden
  * bağımsız). Satış ekranı (`PosScreen`) bir tane oluşturur; React tarafı
  * `OfflineContext` ile okur.
  */
+import { kitchenSend } from './kitchenGuard';
 import { forgetSent, loadKit, saveKit } from './localPrint';
 import { ApiError } from '../../../api/client';
 import { fmtMoney } from '../../../lib/format';
 import { type PrintDriver, type PrintJob, PrintQueue, printJobId, statusFromServer } from './printQueue';
 import type { StaffSession, Ticket, TicketCommand } from '../../../lib/pos';
-import { readCachedPackage } from '../../../lib/posTerminal';
+import { cachedMenuRevision, POS_PACKAGE_KEY, readCachedPackage } from '../../../lib/posTerminal';
 import { createPosApi, newOpId, POS_VERSION, type PosApi, validPrintRevision } from '../posApi';
 import { Connectivity, type ConnectivityOptions, type ConnSnapshot } from './connectivity';
 import { createPosDb, type PosDb } from './idb';
+import { PrintReviews, type PrintReview } from './printReview';
 import { clearPins } from './offlinePin';
 import { type NewOutboxEntry, Outbox, OUTBOX_LIMIT, OUTBOX_WARN, type OutboxEntry, OutboxFullError } from './outbox';
 import { ticketLabel } from './labels';
 import { droppedNotesText } from '../droppedNotes';
-import { openingService } from '../automaticPricing';
 import { Snapshots } from './snapshots';
 import { remainingPaymentId, type OpStatus, type SendOutcome, SyncEngine, type SyncEvent } from './sync';
 import { SyncLog, type SyncReport } from './syncLog';
 import type { HubMenu } from './hub/adapt';
 import { HubLink } from './hub/link';
 import { idbRelayLog } from './hub/server';
-import type { PriceRules } from '../automaticPricing';
 
 // applied:false only means no event yet. Allow in-flight PAYs to settle before a manual review.
+function missingCloseRoute(err: unknown, id: string) {
+  if (!(err instanceof ApiError) || err.status !== 404 || err.code) return false;
+  const body = err.details as { statusCode?: number; message?: string } | undefined;
+  const path = '/pos/ops/' + encodeURIComponent(id) + '/abandon';
+  return body?.statusCode === 404 && (body.message === 'Cannot POST ' + path || body.message === 'Cannot POST /api' + path);
+}
+
 const PAYMENT_REVIEW_DELAY_MS = 120_000;
-type LostPayment = { opId: string; ticketId: string; label: string; at: string; membershipId: string };
+type SettlementCheck = { opId: string; ticketId: string; version: number };
+type LostPayment = { methodId?: string; tip?: number; amount?: number; card?: boolean; terminalId?: string; opId: string; ticketId: string; label: string; at: string; membershipId: string };
 
 type ServerPrintJob = NonNullable<OpStatus['print']>['jobs'][number];
 const UNCERTAIN = 'Teslim belirsiz. Çıktıyı kontrol edin.';
@@ -88,7 +103,9 @@ export type DrawerState = 'open' | 'closed' | 'none' | null;
 export type LocalTicket = Ticket & { localOnly?: true; tempNumber?: number };
 
 export type UiEvent =
-  | { type: 'toast'; severity: 'info' | 'success' | 'warning' | 'error'; text: string }
+  | { type: 'paymentTransferred'; ticketId: string; opId: string }
+  | { type: 'paymentReviewed'; opId: string; terminalId: string }
+  | { type: 'toast'; severity: 'info' | 'success' | 'warning' | 'error'; text: string; /** Öteki dillerde: İngilizce kalıp ve yerine konacaklar. */ words?: { tr: string; en: string; vars: Record<string, string> }; /** Kasiyer kapatana kadar durur. */ sticky?: true }
   | { type: 'conflict'; entry: OutboxEntry }
   | { type: 'auth'; membershipId: string; staffName: string }
   | { type: 'remap'; from: string; to: string }
@@ -205,8 +222,16 @@ export function deviceLock(locks: LockManager | undefined = typeof navigator !==
   return <T,>(fn: () => Promise<T>) => locks.request('ik-pos-outbox', { ifAvailable: true }, async (lock) => (lock ? fn() : null)) as Promise<T | null>;
 }
 
+// Aynı ödeme için ağdan gelen sonuç ile sunucudan doğrulanan sonucu eşleştir.
+// Alan sırası eski terminallerin kalıcı alındı kayıtlarıyla aynı kalmalı.
+function receiptIdentity(row: Pick<PrintReview, 'opId' | 'ticketId' | 'originTerminalId' | 'membershipId' | 'amount' | 'methodId' | 'expectedRemaining'>, result: CloudResult) {
+  return JSON.stringify([row.opId, row.ticketId, row.originTerminalId, row.membershipId, row.amount, row.methodId,
+    row.expectedRemaining, result.status, result.status === 'REJECTED' ? null : [result.paymentId, result.version, result.remaining]]);
+}
+
 export class OfflineRuntime {
   readonly db: PosDb;
+  readonly printReviews: PrintReviews;
   readonly outbox: Outbox;
   readonly snapshots: Snapshots;
   readonly log: SyncLog;
@@ -214,6 +239,7 @@ export class OfflineRuntime {
   readonly engine: SyncEngine;
   /** Yerel merkez (kasa uygulaması yoksa etkisiz). */
   readonly hub: HubLink;
+  readonly results: ResultQueue;
   /** POS-10b: çevrimdışı işlemlerin yazdırma kuyruğu (cihazda izlenir; basım sunucuda). */
   readonly prints: PrintQueue;
   /** POS-10b: işin sunucudaki hali (testte sahte yazıcı verilebilir). */
@@ -248,12 +274,18 @@ export class OfflineRuntime {
   private itemNames = new Map<string, string>();
   /** Yazdırma paketinin son istendiği an (10 dakikada bir tazelenir). */
   private kitAt = 0;
+  private reportFlight?: Promise<void>;
+  private revoking = new Set<string>();
   private pendingReports: SyncReport[] = [];
   /** Kilitte iptali ertelenen oturumlar (jeton → personel). */
   private revokes = new Map<string, string>();
   private lastState: ConnSnapshot['state'];
   private started = false;
+  private onNoticeLogin?: () => void;
+  private waitingForFirstReply = false;
+  get running() { return this.started; }
   terminalId = '';
+  private hubOwner = '';
   staff: { membershipId: string; name: string } | null = null;
   policy: OfflinePolicy = DEFAULT_OFFLINE_POLICY;
   canTakeover = false;
@@ -269,12 +301,13 @@ export class OfflineRuntime {
   constructor(private readonly o: RuntimeOptions) {
     const raw = o.fetchImpl ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
     this.db = createPosDb(o.idbFactory);
-    this.outbox = new Outbox(this.db);
+    this.printReviews = new PrintReviews(this.db, id => this.engine.ticketAlias(id));
+    this.outbox = new Outbox(this.db, id => this.engine.ticketAlias(id));
     this.snapshots = new Snapshots(this.db);
     this.log = new SyncLog(this.db);
     this.conn = new Connectivity({
       probe: async () => {
-        const response = await raw(`${o.apiBase}/health`, { cache: 'no-store', headers: { Accept: 'application/json' } });
+        const response = await raw(`${o.apiBase}/health`, { cache: 'no-store', headers: { ...APP_HEADERS, Accept: 'application/json' }, signal: AbortSignal.timeout(5000) });
         return response.status < 500;
       },
       internetProbe: async () => {
@@ -298,7 +331,7 @@ export class OfflineRuntime {
       assignTempNumber: () => this.assignTempNumber(),
       exclusive: deviceLock(),
       anyToken: () => this.o.getSessionToken(),
-      holdEntry: (e) => this.hub.holds(e),
+      holdEntry: (e) => this.waitingForFirstReply || this.hub.holds(e),
       isHub: () => this.hub.role === 'hub',
       // Geçici kalem eşlemesi sayfa yenilense de kalır (aktarılmış komutun imza eşlemesi için).
       aliasStore: {
@@ -327,28 +360,156 @@ export class OfflineRuntime {
     this.hub = new HubLink({
       app: String(POS_VERSION),
       terminalId: () => this.terminalId,
+      roleOwner: () => this.hubOwner,
+      snapshots: this.snapshots,
       fetchAssignment: () => this.api(null).hub(),
+      cloudPayment: async (e, phase) => {
+        const terminalId = this.terminalId;
+        const originTerminalId = e.origin.terminalId;
+        if (e.cmd?.type !== 'PAY' || !e.cmd.amount || !originTerminalId || !terminalId) return false;
+        const { amount, paymentMethodId, expectedRemaining } = e.cmd;
+        const receiptKey = 'cloudReceipt:' + terminalId;
+        if (phase === 'result') {
+          const result = (e.cmd as { cloudResult?: CloudResult }).cloudResult;
+          if (!result) return false;
+          const identity = receiptIdentity({ opId: e.opId, ticketId: e.ticketId, originTerminalId,
+            membershipId: e.membershipId, amount, methodId: paymentMethodId, expectedRemaining }, result);
+          const seen = await this.db.get<string[]>('meta', receiptKey);
+          const row = (await this.printReviews.list(terminalId)).find(r => r.opId === e.opId);
+          if (!row) {
+            if (this.terminalId !== terminalId) return false;
+            if (seen?.includes(identity)) return true;
+            // Ayırma reddedilmiş olabilir. Olmayan ayırmaya yalnızca olumsuz
+            // sonuç kaydedilir. Geciken aynı ayırma artık kilit oluşturamaz.
+            if (result.status !== 'REJECTED') return false;
+            const ids = await this.db.updateMeta<string[]>(receiptKey, (items = []) =>
+              items.some(item => JSON.parse(item)[0] === e.opId) ? items : [...items.slice(-511), identity]);
+            return ids.includes(identity);
+          }
+          if (this.terminalId !== terminalId || row.awaitingDeviceReport || row.abandonBy || row.ticketId !== e.ticketId || row.originTerminalId !== originTerminalId ||
+              row.membershipId !== e.membershipId || row.amount !== amount || row.methodId !== e.cmd.paymentMethodId ||
+              row.expectedRemaining !== e.cmd.expectedRemaining) return false;
+          if (row.external === 'CHARGED' && result.status !== 'SUCCESS') {
+            // Cihaz iadesinin nedeni başka kasada yapılmış bir indirim olabilir.
+            // Eski tutara yeniden izin vermeden önce sunucudaki adisyonu yayınla.
+            const token = this.o.getSessionToken();
+            if (!token || this.offline) return false;
+            const ticket = await this.api(token).getTicket(e.ticketId);
+            const known = this.engine.knownTicket(e.ticketId);
+            if (this.terminalId !== terminalId || this.o.getSessionToken() !== token ||
+                ticket.id !== e.ticketId || !Number.isSafeInteger(ticket.version) ||
+                (result.status !== 'REJECTED' && ticket.version < result.version) ||
+                (known && ticket.version < known.version)) return false;
+            await this.publishSettlement(ticket);
+          }
+          if (result.status === 'SUCCESS') {
+            const base = this.engine.knownTicket(e.ticketId);
+            const methodId = e.cmd.paymentMethodId;
+            const method = readCachedPackage(terminalId, base?.tableId ? 'DINE_IN' : 'TAKEAWAY')?.paymentMethods?.find(m => m.id === methodId)
+              ?? loadKit()?.methods?.find(m => m.id === methodId);
+            const updated = base && partialSettlement(base, e, result, method);
+            // Kilitli ana kasa yeni hesabı hiç görmemiş olabilir. Yalnız
+            // ayırmayla eşleşen kısmi tahsilatı alındı say, sahte hesap üretme.
+            if (base && !updated) return false;
+            if (!base && (!result.paymentId?.trim() || !Number.isSafeInteger(result.version) || result.version <= 0 ||
+                !Number.isSafeInteger(result.remaining) || result.remaining <= 0 ||
+                !Number.isSafeInteger(expectedRemaining) || result.remaining + amount !== expectedRemaining ||
+                (result.proof && result.proof.total - result.proof.paid !== expectedRemaining))) return false;
+            await this.db.updateMeta<SettlementCheck[]>('hubChecks:' + terminalId, (rows = []) =>
+              rows.some(r => r.opId === e.opId) ? rows : [...rows, { opId: e.opId, ticketId: e.ticketId, version: result.version }]);
+            if (updated) await this.publishSettlement(updated);
+          }
+          await this.db.updateMeta<string[]>(receiptKey, (ids = []) => [...ids.slice(-511), identity]);
+          await this.printReviews.remove(terminalId, e.opId);
+          this.printReviews.refresh();
+          return true;
+        }
+        // Sonucu işlenmiş bir ayırmanın gecikmiş tekrarı hesabı yeniden kilitlemesin.
+        const receipts = await this.db.get<string[]>('meta', receiptKey);
+        if (receipts?.some(identity => JSON.parse(identity)[0] === e.opId)) return false;
+        if (phase === 'notice' || phase === 'charged') {
+          if (phase === 'notice') {
+            if (this.terminalId !== terminalId || !this.db.persistent || !paymentMethodId || !expectedRemaining || amount <= 0) return false;
+            // Ana kasa bu adisyonu hiç görmemiş olabilir. Yalnız doğrulama kaydı oluştur.
+            await this.printReviews.restore({
+              terminalId, originTerminalId, originTerminalName: e.origin.terminalName?.trim(), opId: e.opId, ticketId: e.ticketId, methodId: paymentMethodId, expectedRemaining,
+              membershipId: e.membershipId, staffName: e.staffName, ticket: this.ticketName(e.ticketId),
+              card: true, confirmation: true, amount, at: new Date().toISOString(), external: 'CHARGED',
+            });
+          }
+          if (this.terminalId !== terminalId) return false;
+          return this.printReviews.noteRemoteCharge(terminalId, r => !!r.confirmation && r.opId === e.opId &&
+            r.ticketId === e.ticketId && r.originTerminalId === originTerminalId && r.amount === amount &&
+            r.membershipId === e.membershipId && r.methodId === paymentMethodId && r.expectedRemaining === expectedRemaining);
+        }
+        if (phase === 'check') {
+          const rows = await this.printReviews.list(terminalId);
+          if (!rows.some(r => r.confirmation && !r.abandonBy && r.opId === e.opId && r.ticketId === e.ticketId &&
+              r.originTerminalId === originTerminalId && r.amount === amount && r.membershipId === e.membershipId &&
+              r.methodId === paymentMethodId && r.expectedRemaining === expectedRemaining)) return false;
+          this.printReviews.refresh();
+          return true;
+        }
+        if (phase === 'onlineHold') {
+          // İkinci kasa güncel tutarı kendi oturumuyla doğruladı. Ana kasada
+          // oturum veya okuma yetkisi olmayabilir. Yerel çakışma denetimi hep geçerli.
+          const token = this.o.getSessionToken();
+          const available = () => this.terminalId === terminalId && !this.offline &&
+            this.db.persistent && !this.outbox.forTicket(e.ticketId).length;
+          if (!available() || !Number.isSafeInteger(expectedRemaining) || !expectedRemaining ||
+              !Number.isSafeInteger(amount) || amount <= 0 || amount > expectedRemaining) return false;
+          if (token) {
+            try {
+              const fresh = await this.api(token).getTicket(e.ticketId);
+              if (fresh.id !== e.ticketId || fresh.status !== 'OPEN' || fresh.pendingTotal || !fresh.lines.length ||
+                  (fresh.remaining ?? fresh.total - fresh.paidTotal) !== expectedRemaining) return false;
+              const known = this.engine.knownTicket(e.ticketId);
+              if (!available() || this.o.getSessionToken() !== token || (known && fresh.version < known.version)) return false;
+              if (known && fresh.version > known.version) await this.publishSettlement(fresh);
+            } catch (err) {
+              if (!(err instanceof ApiError && err.status === 403)) throw err;
+            }
+            if (!available() || this.o.getSessionToken() !== token) return false;
+          }
+        }
+        await this.printReviews.begin({
+          terminalId, originTerminalId, originTerminalName: e.origin.terminalName?.trim(), opId: e.opId, ticketId: e.ticketId, methodId: e.cmd.paymentMethodId, expectedRemaining: e.cmd.expectedRemaining,
+          membershipId: e.membershipId, staffName: e.staffName, ticket: this.ticketName(e.ticketId),
+          card: true, confirmation: true, amount, at: new Date().toISOString(),
+        });
+        this.printReviews.finish(e.opId);
+        return true;
+      },
+      pendingAmount: (terminalId, ticketId) => this.printReviews.pendingAmount(terminalId, ticketId),
       cloudReachable: () => !this.conn.offline,
       outbox: this.outbox,
       relayLog: idbRelayLog(this.db),
       enqueueRelayed: async (e) => {
         try {
           await this.engine.enqueue(e);
+          if (e.hubUnverified && e.cmd?.type === 'PAY') this.unverifiedPayment(e, !!e.hubOtherTill);
+          if (e.hubExcess && e.cmd?.type === 'PAY') {
+            const text = `${this.ticketName(e.ticketId)} · ${fmtMoney(e.hubExcess)} fazla tahsilat. ${e.origin?.terminalName ?? 'Diğer kasa'} üzerinden ${fmtMoney(e.cmd.amount ?? 0)} alındı. İki kasayı kontrol edin. Tekrar para almayın.`;
+            void this.log.add('conflict', `${text} · Adisyon ${e.ticketId} · İşlem ${e.opId}`);
+            this.ui({ type: 'toast', severity: 'warning', text });
+          }
         } catch (err) {
           throw this.fullError(err);
         }
       },
+      autoClose: () => this.autoCloseOnPaid,
       assignTempNumber: () => this.assignTempNumber(),
       knownTicket: (id) => this.engine.knownTicket(id),
       knownTickets: () => this.engine.knownTickets(),
       localTicket: (e) => this.localTicket(e),
       itemName: (id) => this.itemNames.get(id),
-      menu: () => this.hubMenu(),
+      menu: table => this.hubMenu(table),
       lineAlias: (tmp) => {
         const real = this.engine.alias(tmp);
         return real === tmp ? undefined : real;
       },
       reject: (seq, err) => this.engine.rejectFromHub(seq, err),
+      unverifiedPayment: (e, otherTill) => this.unverifiedPayment(e, otherTill),
       kick: () => this.engine.kick(),
       newId: newOpId,
       // Ana kasanın bastığı mutfak fişinde bu cihazın adı (yazdırma paketindeki ad).
@@ -358,9 +519,10 @@ export class OfflineRuntime {
         const token = this.o.getSessionToken();
         if (!token) return null;
         const st = await this.api(token).opStatus(opId).catch(() => null);
-        return st && typeof st.applied === 'boolean' ? st.applied : null;
+        return st?.clientOpId === opId && typeof st.applied === 'boolean' ? st.applied : null;
       },
     });
+    this.results = new ResultQueue(this.db, this.hub, () => this.terminalId);
     this.prints = new PrintQueue(this.db);
     // Kısmi iadeden sonra fiş eski fark kaydına değil, kalan
     // ödemenin işlem kimliğine bağlanır. Yeniden açılışta da izlenir.
@@ -422,26 +584,86 @@ export class OfflineRuntime {
     return this.conn.offline;
   }
 
-  /** Fiyat kuralları ve bağlantı durumu: sınırlı kampanya kesintide uygulanmaz. */
-  pricing(): PriceRules | null {
-    const rules = this.snapshots.peek('ops');
-    return rules && { ...rules, offline: this.offline };
-  }
-
   start() {
     if (this.started) return;
     this.started = true;
+    this.waitingForFirstReply = this.conn.snapshot().lastOnlineAt === null;
     this.engine.start();
     this.conn.start();
     this.hub.start();
+    let announcing = false;
+    let queued = false;
+    const announce = async () => {
+      if (!this.staff || this.hub.role !== 'client') return;
+      if (announcing) { queued = true; return; }
+      announcing = true;
+      try {
+        do {
+          queued = false;
+          await this.announceInterruptedCharges();
+        } while (queued && this.started);
+      } finally { announcing = false; }
+    };
+    let checking = false;
+    const checkResults = async () => {
+      if (checking || !this.staff || this.hub.role !== 'client') return;
+      checking = true;
+      try {
+        if (this.offline) return;
+        for (const { hold, paymentId } of await this.results.pending()) {
+          const token = this.o.getSessionToken();
+          if (!token || hold.terminalId !== this.terminalId || hold.membershipId !== this.staff?.membershipId) continue;
+          const st = await this.api(token).opStatus(hold.opId).catch(() => null);
+          if (!this.started || this.terminalId !== hold.terminalId || this.o.getSessionToken() !== token ||
+              st?.clientOpId !== hold.opId || st.applied !== true || st.cashDiff || st.cashDiffRest || st.abandoned ||
+              (st.type && st.type !== 'PAY') || (st.ticketId && st.ticketId !== hold.ticketId) ||
+              st.ticket?.id !== hold.ticketId || st.payment?.id !== paymentId ||
+              !st.ticket.payments.some(p => p.id === paymentId && p.status === st.payment?.status && p.amount === st.payment?.amount)) continue;
+          await this.results.observe(st.ticket);
+        }
+      } finally { checking = false; }
+    };
+    // Bağlantı ve çekim farklı sırada gelebilir. İkisi de hazır olur olmaz
+    // ana kasayı uyar. Her adisyon güncellemesinde sonuç sorgusu başlatma.
+    const noticeTarget = () => (this.hub.route === 'hub' || this.hub.onlineNoticeReady) &&
+      this.hub.mirror.hub?.cloudReservations ? this.hub.mirror.hub.terminalId : undefined;
+    let lastTarget: string | undefined;
+    const onRouteChange = () => {
+      const target = noticeTarget();
+      if (target === lastTarget) return;
+      lastTarget = target;
+      if (target) void announce().catch(() => {});
+    };
+    this.stops.push(this.hub.subscribe(onRouteChange));
+    const onNotice = () => {
+      if (noticeTarget()) void announce().catch(() => {});
+    };
+    this.onNoticeLogin = onNotice;
+    this.stops.push(() => { this.onNoticeLogin = undefined; });
+    this.stops.push(this.printReviews.onChange(source => {
+      if (source === 'route') return;
+      onNotice();
+      if (this.hub.onlineNoticeReady) void checkResults().catch(() => {});
+    }));
+    onRouteChange();
+    const sendResults = setInterval(() => {
+      void announce().catch(() => {});
+      void checkResults().catch(() => {});
+      void this.results.flush().catch(() => {});
+    }, 5000);
+    this.stops.push(() => clearInterval(sendResults));
     this.stops.push(() => this.hub.stop());
     // Ana kasada başka cihazın masası için kendi planı (masa adı) baştan bellekte olsun.
     void this.snapshots.load('floor').catch(() => null);
-    void this.snapshots.load('ops').catch(() => null);
     this.stops.push(this.conn.subscribe((s) => this.onConn(s)));
     if (typeof window !== 'undefined') {
       const on = () => this.conn.setBrowserOnline(true);
       const off = () => this.conn.setBrowserOnline(false);
+      const menuChanged = (e: StorageEvent) => {
+        if (!e.key || e.key.startsWith(POS_PACKAGE_KEY)) this.menuCache = null;
+      };
+      window.addEventListener('storage', menuChanged);
+      this.stops.push(() => window.removeEventListener('storage', menuChanged));
       window.addEventListener('online', on);
       window.addEventListener('offline', off);
       this.stops.push(() => {
@@ -449,9 +671,16 @@ export class OfflineRuntime {
         window.removeEventListener('offline', off);
       });
     }
-    // Sayfa yenilendiyse: açık adisyonların son hali eşitleyiciye, bekleyen kuyruk hemen denenir.
-    void Promise.all([this.outbox.ready, this.snapshots.openTickets().then((list) => list.forEach((t) => this.engine.noteTicket(t)))]).then(() => {
-      if (this.outbox.size && !this.conn.offline) this.engine.kick();
+    // Tarayıcının ilk 'online' bilgisi buluta erişimi kanıtlamaz. Eski adisyonları
+    // geçici olarak 'sending' durumuna sokup kesintide satırları kilitleme.
+    const known = Promise.all([this.snapshots.openTickets(), this.snapshots.closedTickets()]).then((lists) => lists.flat().forEach((t) => this.engine.noteTicket(t)));
+    void Promise.all([this.outbox.ready, known]).then(() => {
+      if (!this.started) return;
+      if (!this.outbox.size) this.waitingForFirstReply = false;
+      else if (!this.conn.offline) {
+        if (this.waitingForFirstReply) void this.conn.probeNow();
+        else this.engine.kick();
+      }
     });
     // POS-10b: kuyruk özeti sunucuya (gün sonu uyarısı); yazdırma kuyruğu izlenir.
     this.stops.push(this.outbox.subscribe(() => this.scheduleQueueReport()));
@@ -467,6 +696,7 @@ export class OfflineRuntime {
     this.stops.push(() => clearInterval(heartbeat));
     this.printTimer = setInterval(() => {
       void this.refreshPrints();
+      if (this.hub.role === 'hub' && !this.offline) void this.checkLostOps();
       void this.refreshPrintKit();
     }, 10_000);
     this.stops.push(() => {
@@ -491,7 +721,9 @@ export class OfflineRuntime {
     this.queuePaused = false;
     this.resetQueueReport();
     this.staff = { membershipId: s.staff.membershipId, name: s.staff.name };
+    this.onNoticeLogin?.();
     void this.engine.reauth(s.staff.membershipId);
+    void this.flushReports();
     void this.refreshDrawer();
   }
 
@@ -528,6 +760,7 @@ export class OfflineRuntime {
   registerToken(s: StaffSession) {
     this.tokens.set(s);
     void this.engine.reauth(s.staff.membershipId);
+    void this.flushReports();
   }
 
   setStaff(staff: { membershipId: string; name: string } | null) {
@@ -554,12 +787,14 @@ export class OfflineRuntime {
     if (this.conn.offline) return;
     for (const [token, membershipId] of [...this.revokes]) {
       if (this.outbox.entries().some((e) => e.membershipId === membershipId)) continue;
+      if (this.revoking.has(token) || !this.revokes.has(token)) continue;
+      this.revoking.add(token);
       try {
         // D1-13 ucu: `DELETE /pos/session` (jeton başlıkta).
         await this.api(null).endSession(token);
       } catch (err) {
         if (!(err instanceof ApiError) || err.status === 0 || err.status >= 500) continue; // sonra yeniden
-      }
+      } finally { this.revoking.delete(token); }
       this.revokes.delete(token);
       if (this.tokens.get(membershipId) === token) this.tokens.forget(membershipId);
     }
@@ -573,6 +808,8 @@ export class OfflineRuntime {
     this.queuePaused = true;
     this.resetQueueReport(false);
     this.staff = null;
+    // Kilitli terminal diğer kasalara fiyat vermeye devam eder.
+    // Yalnız şubenin fiyat kuralları kalır, personel yetkileri saklanmaz.
     this.tokens.prune(new Set(this.outbox.entries().map((x) => x.membershipId)), null);
   }
 
@@ -583,12 +820,27 @@ export class OfflineRuntime {
     this.resetQueueReport(false);
     this.tokens.clear();
     this.revokes.clear();
+    this.notePricing(null, true);
     this.noteDrawer('closed');
   }
 
-  setTerminal(id: string) {
-    if (id === this.terminalId) return;
+  setTerminal(id: string, scope?: { accountId?: string; businessId?: string }) {
+    const owner = JSON.stringify([scope?.accountId, scope?.businessId, id]);
+    if (id === this.terminalId && owner === this.hubOwner) return;
+    this.pendingReports = [];
+    this.reportFlight = undefined;
+    this.hubOwner = owner;
     this.terminalId = id;
+    if (id) this.lostWrite = this.lostWrite.then(async () => {
+      await this.db.ready;
+      for (const op of await this.listLost()) {
+        if (this.terminalId !== id || this.hubOwner !== owner) return;
+        if (op.terminalId !== id || !op.amount || !op.membershipId || !op.opId || !op.ticketId) continue;
+        await this.printReviews.restore({ ...op, ticket: this.ticketName(op.ticketId), terminalId: id, amount: op.amount, card: !!op.card });
+      }
+    }).catch(() => undefined);
+    this.notePricing(null);
+    this.menuCache = null;
     this.resetQueueReport();
     void this.hub.refresh();
   }
@@ -606,19 +858,55 @@ export class OfflineRuntime {
     };
   }
 
-  private menuCache: { at: number; menu: HubMenu | undefined } | null = null;
+  pricing: PriceRules | null = null;
+  private priceListeners = new Set<() => void>();
+  readonly onPricing = (fn: () => void) => {
+    this.priceListeners.add(fn);
+    return () => { this.priceListeners.delete(fn); };
+  };
+
+  // Yalnız bu işletmenin aynı terminaline ait şube kurallarını geri yükle.
+  // Kişisel yetkiler hiçbir zaman bu kayda girmez.
+  async restorePricing() {
+    const owner = this.hubOwner;
+    if (!owner) return;
+    const cached = await this.snapshots.load(`pricing:${owner}`);
+    if (owner !== this.hubOwner || !cached?.policy || cached.fetchedAt == null || cached.expiresAt == null) return;
+    const now = Date.now();
+    if (!Number.isFinite(cached.fetchedAt) || !Number.isFinite(cached.expiresAt) || cached.fetchedAt > now || cached.expiresAt <= now ||
+        (this.pricing?.fetchedAt ?? 0) >= cached.fetchedAt) return;
+    this.notePricing(cached);
+  }
+
+  notePricing(next: PriceRules | null, fromServer = false) {
+    if (!next && !this.pricing && !fromServer) return;
+    if (next) {
+      const { serviceChargeType, serviceChargeValue, serviceChargeOrderTypes, serviceChargeAuto } = next.policy;
+      const fetchedAt = next.fetchedAt ?? Date.now();
+      this.pricing = { offline: this.offline, policy: { serviceChargeType, serviceChargeValue, serviceChargeOrderTypes, serviceChargeAuto },
+        autoPromotions: next.autoPromotions, fetchedAt,
+        expiresAt: Math.min(next.expiresAt ?? Infinity, fetchedAt + this.policy.maxMinutes * 60_000) };
+      if (fromServer) trackPriceLifetime(this.pricing);
+    } else this.pricing = null;
+    if (fromServer && this.hubOwner) void this.snapshots.save(`pricing:${this.hubOwner}`, this.pricing);
+    this.menuCache = null;
+    for (const fn of this.priceListeners) fn();
+  }
+
+  private menuCache: { revision: number; table: boolean; at: number; menu: HubMenu | undefined } | null = null;
 
   /**
    * Ana kasa: başka cihazın kalemlerini tamamlamak için kendi menü paketi
    * (kasada saklanan son paket; en çok 30 sn'de bir yeniden okunur).
    */
-  private hubMenu(): HubMenu | undefined {
+  private hubMenu(table: boolean): HubMenu | undefined {
     const n = Date.now();
-    // Bağlantı her an kesilebilir: kurallar saklanmaz.
-    if (this.menuCache && n - this.menuCache.at < 30_000) return this.menuCache.menu && { ...this.menuCache.menu, rules: this.pricing() };
-    const pkg = readCachedPackage(this.terminalId || undefined);
-    const menu = pkg ? { items: new Map(pkg.items.map((i) => [i.id, i])), groups: new Map((pkg.optionGroups ?? []).map((g) => [g.id, g])), rules: this.pricing() } : undefined;
-    this.menuCache = { at: n, menu };
+    if (!this.terminalId) return undefined;
+    const revision = cachedMenuRevision();
+    if (this.menuCache && this.menuCache.table === table && this.menuCache.revision === revision && n - this.menuCache.at < 30_000) return this.menuCache.menu;
+    const pkg = readCachedPackage(this.terminalId, table ? 'DINE_IN' : 'TAKEAWAY');
+    const menu: HubMenu | undefined = pkg || this.pricing ? { pricing: this.pricing, items: new Map((pkg?.items ?? []).map(i => [i.id, i])), groups: new Map((pkg?.optionGroups ?? []).map(g => [g.id, g])) } : undefined;
+    this.menuCache = { revision, table, at: n, menu };
     return menu;
   }
 
@@ -652,10 +940,31 @@ export class OfflineRuntime {
     };
   }
 
-  /** Ekrana gelen sunucu hali (canlı akış, kira, liste): eşitleyici ve anlık görüntü tazelenir. */
-  noteTicket(t: Ticket) {
+  /** Ekrana gelen sunucu hali (canlı akış, kira, liste): eşitleyici ve anlık görüntü tazelenir. `false`: şimdilik alınmadı (`beforeOwnOps`). */
+  noteTicket(t: Ticket): boolean {
+    if (this.beforeOwnOps(t) !== t) {
+      // Kuyruk eşitlenince sunucunun son hali zaten gelir.
+      if (!this.conn.offline) this.engine.kick();
+      return false;
+    }
     this.engine.noteTicket(t);
+    if (t.payments?.length && this.hub.role === 'client') void this.results.observe(t).catch(() => {});
     void this.snapshots.saveTicket(t);
+    return true;
+  }
+
+  /**
+   * Yanıtı kaybolmuş bir işlem sunucuda uygulanmış olabilir: yeni sunucu hali onu zaten içerir,
+   * kuyruktaki kayıt da üstüne eklenirse aynı ürün iki kez sayılır. O kayıt eşitlenene kadar bilinen
+   * önceki hal kullanılır. Kapanış ve başka kasanın ödemesi beklemeden gösterilir.
+   */
+  beforeOwnOps(t: Ticket): Ticket {
+    const known = this.engine.knownTicket(t.id);
+    if (!known || known.version >= t.version || known.status !== 'OPEN' || t.status !== 'OPEN' ||
+      (known.paidTotal ?? 0) !== (t.paidTotal ?? 0) || (known.pendingTotal ?? 0) !== (t.pendingTotal ?? 0)) return t;
+    const unsure = this.outbox.forTicket(t.id).some((e) => e.kind === 'COMMAND' && e.maybeSent && !e.relayed && !e.relay &&
+      e.cmd?.type !== 'PAY' && (e.state === 'queued' || e.state === 'sending'));
+    return unsure ? known : t;
   }
 
   private serverTicket(t: Ticket) {
@@ -669,6 +978,7 @@ export class OfflineRuntime {
     // Başka cihazdan aktarılan açılışta masa adı yok (imzalı alanlar yalnız kimlikler): kendi planından.
     const table = o.tableName ? null : this.tableInfo(o.tableId);
     const orderType = o.tableId ? 'DINE_IN' : 'TAKEAWAY';
+    const serviceCharge = openingService(this.pricing?.policy, orderType, o.guestCount);
     return {
       id: e.ticketId,
       number: 0,
@@ -677,6 +987,7 @@ export class OfflineRuntime {
       status: 'OPEN',
       version: 0,
       orderType,
+      ...(serviceCharge ? { serviceCharge, needsGuestCount: serviceCharge.guestCountMissing } : {}),
       openedAt: e.createdAt,
       openedByName: e.staffName,
       closedAt: null,
@@ -697,7 +1008,6 @@ export class OfflineRuntime {
       tableName: o.tableName ?? table?.tableName ?? null,
       areaName: o.areaName ?? table?.areaName ?? null,
       guestCount: o.guestCount ?? null,
-      serviceCharge: openingService(this.snapshots.peek('ops')?.policy, orderType, o.guestCount),
       customerName: o.customerName ?? null,
       waiterMembershipId: e.membershipId,
       waiterName: e.staffName,
@@ -706,6 +1016,33 @@ export class OfflineRuntime {
       lastOrderAt: null,
       lock: null,
     };
+  }
+
+  /**
+   * Alınan ödemenin tutarı ana kasada doğrulanamadı (iki kasada da gösterilir).
+   * Güçlü uyarı yalnız başka kasa da bu hesaptan aldıysa ya da ayırdıysa: olağan ilk ödemede çıkarsa kimse dikkate almaz.
+   */
+  private unverifiedPayment(e: Pick<OutboxEntry, 'opId' | 'ticketId' | 'cmd'>, otherTill: boolean) {
+    const [tr, en] = otherTill
+      ? ['{hesap} · {tutar} tahsilat kaydedildi. Hesap tutarı doğrulanamadı. Başka kasa da ödeme almış olabilir. Tekrar para almayın. Ana kasada menüyü yenileyip ödeme geçmişini kontrol edin.',
+        '{hesap} · {tutar} payment saved. The bill total could not be verified. Another till may also have taken a payment. Do not collect again. Refresh the menu on the main till and check the payment history.']
+      : ['{hesap} · {tutar} tahsilat kaydedildi. Hesap tutarı doğrulanamadı. Ana kasada menüyü yenileyin.',
+        '{hesap} · {tutar} payment saved. The bill total could not be verified. Refresh the menu on the main till.'];
+    const vars = { hesap: this.ticketName(e.ticketId), tutar: fmtMoney((e.cmd?.type === 'PAY' && e.cmd.amount) || 0) };
+    const text = fillWords(tr, vars);
+    void this.log.add('conflict', `${text} · Adisyon ${e.ticketId} · İşlem ${e.opId}`);
+    this.ui({ type: 'toast', severity: 'warning', text, words: { tr, en, vars }, ...(otherTill ? { sticky: true as const } : {}) });
+  }
+
+  /** Eski sekmenin belleği, başka sekmenin daha yeni adisyonunu gölgelememeli. */
+  async latestCachedTicket(id: string, fallback?: Ticket): Promise<Ticket | null> {
+    const [open, closed] = await Promise.all([this.snapshots.ticket(id), this.snapshots.closedTickets()]);
+    let latest = fallback ?? null;
+    for (const t of [this.engine.knownTicket(id), open, closed.find(t => t.id === id)]) {
+      if (t && (!latest || t.version > latest.version ||
+          (t.version === latest.version && latest.status === 'OPEN'))) latest = t;
+    }
+    return latest;
   }
 
   /** Panel ve çakışma ekranı için adisyonun adı ("Masa 3 · #12", "Ç-2"). */
@@ -840,6 +1177,15 @@ export class OfflineRuntime {
   }
 
   private onConn(s: ConnSnapshot) {
+    if (this.waitingForFirstReply && s.lastOnlineAt !== null) {
+      this.waitingForFirstReply = false;
+      if (s.state !== 'offline' && this.outbox.size) this.engine.kick();
+    }
+    if (this.pricing && this.pricing.offline !== this.offline) {
+      this.pricing.offline = this.offline;
+      this.menuCache = null;
+      for (const fn of this.priceListeners) fn();
+    }
     const prev = this.lastState;
     this.lastState = s.state;
     if (s.state === 'offline' && prev !== 'offline') {
@@ -854,6 +1200,7 @@ export class OfflineRuntime {
       const n = this.outbox.size;
       this.ui({ type: 'toast', severity: 'success', text: n ? `Bağlantı geldi: kuyruktaki ${n} işlem gönderiliyor.` : 'Bağlantı geldi.' });
       void this.engine.wake();
+      void this.checkLostOps();
       void this.refreshDrawer();
       void this.hub.refresh();
     }
@@ -877,8 +1224,11 @@ export class OfflineRuntime {
         // POS-10b: kesikte eklenen ürün, adisyon açık kaldıysa bağlantı gelince mutfağa (ayara göre).
         if (e.entry.offline && e.entry.cmd?.type === 'ADD_ITEM' && e.ticket.status === 'OPEN') this.kitchenWait.add(e.ticket.id);
         // Kesikte kasadan basılıp kuyruğa yazılan gönderim de mutfağa gitmiş sayılır.
-        if (e.entry.cmd?.type === 'PAY' || e.entry.cmd?.type === 'SEND' || e.ticket.status !== 'OPEN') this.kitchenWait.delete(e.ticket.id);
-        if (e.entry.cmd?.type === 'PAY' || e.entry.cmd?.type === 'SEND') forgetSent(e.entry.ticketId);
+        if (e.entry.cmd?.type === 'SEND' || e.ticket.status !== 'OPEN') this.kitchenWait.delete(e.ticket.id);
+        if (e.entry.cmd?.type === 'PAY' || e.entry.cmd?.type === 'SEND') {
+          // İlk fiş eşitlenirken sıradaki basılmış kalemlerin izini silme.
+          if (!this.outbox.entries().some(x => x.ticketId === e.entry.ticketId && kitchenSend(x.cmd))) forgetSent(e.entry.ticketId);
+        }
         {
           // k5-kapanis (9): kuyruktan eşitlenen kalemin notundan kapsam dışı hazır not ayıklandı.
           const dropped = droppedNotesText(e.droppedNotes);
@@ -907,15 +1257,31 @@ export class OfflineRuntime {
       case 'cashdiff':
         void this.log.add('resolved', `Kasa farkı (${this.staff?.name ?? 'personel'}): ${this.describe(e.entry)} için kaydedilen fark — ${fmtMoney(e.amount)} ${e.resolution === 'REFUNDED' ? 'müşteriye iade edildi' : 'kasada fazla'}.`);
         break;
+      case 'paymentVerified': {
+        const detail = e.entry.conflict?.code === 'POS_OP_APPLIED' ? e.entry.conflict.message : undefined;
+        const text = {
+          paid: 'Ödeme adisyona daha önce işlenmiş. Kasa farkı yazılmadı. Yeniden para almayın veya iade yapmayın.',
+          refunded: 'İade kaydı doğrulandı. Müşteriye ikinci kez para vermeyin.',
+          voided: 'Ödeme iptal edilmiş. Güncel adisyonu ve kasa hareketlerini kontrol edin.',
+          kept: 'Tutar kasa farkına kaydedilmiş. Yeniden para almayın.',
+          partialKept: 'Ödemenin bir kısmı adisyona, kalanı kasa farkına kaydedilmiş. Yeniden para almayın.',
+          partialRefund: 'Ödemenin bir kısmı adisyona kaydedilmiş, kalanı iade edilmiş. Tekrar iade yapmayın.',
+        }[e.outcome] + (detail ? ' ' + detail : '');
+        void this.log.add('resolved', `${this.describe(e.entry)} · ${e.entry.staffName} · ${e.entry.opId} · ${text}`);
+        this.ui({ type: 'toast', severity: 'warning', text: `${this.ticketName(e.entry.ticketId)} · ${text}` });
+        break;
+      }
       case 'hubpay': {
         // §24: ana kasa (ve kayıt) için kısa bilgi: hesap değişmişti ya da fazla tahsilat kasa farkına yazıldı.
-        const who = `${e.entry.origin?.terminalName ?? 'İkinci kasa'} · ${e.entry.staffName}`;
+        const who = `${e.entry.origin?.terminalName ?? this.ticketName(e.entry.ticketId)} · ${e.entry.staffName}`;
         const text = e.manager
           ? `Yöneticide: ${who} — ${this.describe(e.entry)} bulutta işlenemedi (${e.manager.message}). Kayıt kuyruktan çıktı, bu günlükte duruyor; para izi panelde (kasa farkı / denetim kaydı). Yönetici çözecek.`
           : e.hubRejected
           ? `Ana kasa ödemeyi almadı (${e.hubRejected.message}). ${this.describe(e.entry)} bu cihazda kayıtlı; internet gelince buluta gider. Parayı yeniden tahsil etmeyin.`
+          : e.held?.resolution === 'REFUNDED'
+          ? `${who} · ${fmtMoney(e.held.amount)} için iade kayıtlı. İkinci kez para vermeyin.`
           : e.held
-          ? `${who}: ${this.describe(e.entry)} — ${e.held.applied ? `${fmtMoney(e.held.applied)} adisyona işlendi, ` : ''}${fmtMoney(e.held.amount)} kasa farkına yazıldı (${HELD_TEXT[e.held.reason] ?? e.held.reason}). İade/kontrol gerekli.`
+          ? `${who}: ${this.describe(e.entry)} — ${e.held.applied ? `${fmtMoney(e.held.applied)} adisyona işlendi, ` : ''}${fmtMoney(e.held.amount)} kasa farkına yazıldı (${HELD_TEXT[e.held.reason] ?? e.held.reason}). Para almadan veya iade yapmadan önce kasa hareketlerini kontrol edin.`
           : e.rebased
             ? `${who}: hesap değişmişti, ödeme ${fmtMoney(e.rebased.amount)} ile işlendi (güncel kalan ${fmtMoney(e.rebased.remaining)}${e.rebased.change ? `, para üstü ${fmtMoney(e.rebased.change)}` : ''}).`
             : '';
@@ -961,13 +1327,28 @@ export class OfflineRuntime {
         this.ui({ type: 'moved', from: e.from, to: e.to });
         break;
       case 'drained':
-        if (!this.conn.offline) void this.finishOutage();
+        if (!this.conn.offline) void this.completeDrain();
         if (!this.conn.offline) void this.afterDrain();
-        void this.flushRevokes();
         this.tokens.prune(new Set(this.outbox.entries().map((x) => x.membershipId)), this.staff?.membershipId ?? null);
         break;
       case 'lines':
         break;
+    }
+  }
+
+  private async completeDrain() {
+    // Son raporlar aynı oturumu kullanır. Ağ takılırsa kilit iptalini bekletme.
+    const reports = this.finishOutage();
+    if (!this.revokes.size) return reports;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        Promise.allSettled([reports, this.reportQueue()]),
+        new Promise<void>(resolve => { timer = setTimeout(resolve, 3000); }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+      await this.flushRevokes();
     }
   }
 
@@ -979,16 +1360,33 @@ export class OfflineRuntime {
     await this.flushReports();
   }
 
-  private async flushReports() {
-    while (this.pendingReports.length) {
-      const r = this.pendingReports[0];
+  private flushReports(): Promise<void> {
+    if (this.reportFlight) return this.reportFlight;
+    if (!this.pendingReports.length || this.conn.offline) return Promise.resolve();
+    const flight = this.sendReports(this.pendingReports).finally(() => {
+      if (this.reportFlight === flight) this.reportFlight = undefined;
+    });
+    this.reportFlight = flight;
+    return flight;
+  }
+
+  private async sendReports(batch: SyncReport[]) {
+    while (batch.length && batch === this.pendingReports) {
+      const r = batch[0];
+      const token = this.o.getSessionToken();
+      if (!token) return;
       try {
-        await this.api(this.o.getSessionToken()).syncReport(r);
+        await this.api(token).syncReport(r);
       } catch (err) {
-        if (err instanceof ApiError && err.status > 0 && err.status < 500) {
-          // 404 (eski sunucu) ya da reddedildi: rapor bırakılır, günlük cihazda kalır.
-        } else return;
+        if (err instanceof ApiError && [400, 404, 413, 422].includes(err.status)) {
+          // Kalıcı ret veya eski sunucu. Yalnızca yerel günlük kalır.
+          batch.shift();
+          continue;
+        }
+        if (token !== this.o.getSessionToken() && err instanceof ApiError && err.status === 401) continue;
+        return;
       }
+      if (batch !== this.pendingReports) return;
       this.pendingReports.shift();
       void this.log.add('report', `Eşitleme raporu gönderildi (${r.queued} kuyruğa alındı, ${r.sent} gönderildi, ${r.conflicts} çakışma${r.test ? ', deneme' : ''}).`);
     }
@@ -1008,6 +1406,7 @@ export class OfflineRuntime {
 
   /** Eşleme kaldırıldı: bu cihazdaki bütün çevrimdışı veriler silinir. */
   async forgetDevice() {
+    this.hub.forgetRole();
     this.tokens.clear();
     await Promise.all([this.snapshots.clear(), clearPins(this.db), this.outbox.clear(), this.log.clear(), this.prints.clear()]);
   }
@@ -1039,47 +1438,546 @@ export class OfflineRuntime {
   async rememberLostOp(op: LostPayment) {
     this.lostPayments.set(op.opId, op);
     await this.updateLost(new Set());
+    if (op.terminalId && op.amount && this.db.persistent) {
+      try {
+        await this.printReviews.restore({ ...op, ticket: this.ticketName(op.ticketId), terminalId: op.terminalId,
+          amount: op.amount, card: !!op.card, confirmation: true });
+      } catch { /* Kayıp ödeme kaydı ve sekme koruması devam eder. */
+        return false;
+      }
+    }
     void this.log.add('queued', op.label + ' · Ödeme sonucu bilinmiyor. Yeniden tahsil etmeyin.');
+    return true;
   }
 
   /** A new tap on an unresolved ticket only checks the old operation. Never turn
    * that same gesture into a second PAY, even if the old response has just arrived. */
+  hasLostPayment(ticketId: string) {
+    return [...this.lostPayments.values()].some(op => op.ticketId === ticketId);
+  }
+
+  async paymentReviewApprovers(member: string, terminalId: string, action: 'CHARGE_RECORD' | 'PAYMENT_ABANDONED' = 'PAYMENT_ABANDONED') {
+    const token = this.o.getSessionToken();
+    const valid = () => token && token === this.o.getSessionToken() && this.staff?.membershipId === member &&
+      this.terminalId === terminalId && !this.offline;
+    if (!valid()) throw new Error();
+    const result = await this.api(token).approvers(action);
+    if (!valid()) throw new Error();
+    return result;
+  }
+
   async verifyBeforePayment(ticketId: string) {
+    if (!this.hasLostPayment(ticketId)) await this.printReviews.verify(this.terminalId, ticketId);
     const blocked = () => new ApiError(409, 'Önceki ödemenin sonucu bilinmiyor. Yeniden tahsil etmeyin. Bağlantıyı ve ödeme geçmişini kontrol edin.', 'POS_PAY_UNKNOWN');
     const unresolved = async () => {
       try { return (await this.listLost()).some(op => op.ticketId === ticketId); }
       catch { throw blocked(); }
     };
     if (!await unresolved()) return;
-    await this.checkLostOps(ticketId);
+    await this.checkLostOps();
     if (await unresolved()) throw blocked();
     throw new ApiError(409, 'Önceki işlem sorgulandı. Yeni tahsilat yapılmadı. Adisyonu ve ödeme geçmişini kontrol edin.', 'POS_PAY_REVIEW');
   }
 
-  async checkLostOps(reviewTicketId?: string) {
+  // İşlem sorgusu tahsilat yapmaz. Tek başına bir "bulunamadı" yanıtı
+  // yeni tahsilat izni değildir; yalnız elle kontrol seçeneğini açabilir.
+  private chargeHold(row: PrintReview): NewOutboxEntry | undefined {
+    return row.external && row.methodId && row.expectedRemaining ? {
+      terminalId: row.terminalId, opId: row.opId, ticketId: row.ticketId, membershipId: row.membershipId,
+      staffName: row.staffName || (this.staff?.membershipId === row.membershipId ? this.staff.name : 'Kasiyer'), kind: 'COMMAND', offline: false, createdAt: row.at,
+      cmd: { type: 'PAY', mode: 'AMOUNT', amount: row.amount, paymentMethodId: row.methodId, expectedRemaining: row.expectedRemaining },
+    } : undefined;
+  }
+
+  // Kart onayı sırasında bulut kaybolduysa ana kasa yolu sonradan açılabilir.
+  // Yalnız bekleyen çekimi bildir. Yeni tahsilat veya baskı başlatma.
+  private async announceInterruptedCharges() {
+    const terminalId = this.terminalId;
+    const member = this.staff?.membershipId;
+    const reachable = () => this.hub.route === 'hub' || this.hub.onlineNoticeReady;
+    if (!member || !terminalId || !reachable() || !this.hub.mirror.hub?.cloudReservations) return;
+    for (const row of await this.printReviews.interrupted(terminalId)) {
+      const hubId = this.hub.mirror.hub?.terminalId;
+      if (!hubId || hubId === terminalId || row.external !== 'CHARGED' || row.originTerminalId || row.returnedBy || row.abandonBy ||
+          (row.chargeNotified && row.notifiedHubId === hubId) || this.outbox.byOp(row.opId)) continue;
+      const hold = this.chargeHold(row);
+      const current = () => this.started && this.terminalId === terminalId && this.staff?.membershipId === member && reachable() &&
+        this.hub.mirror.hub?.terminalId === hubId;
+      if (!hold || !current()) continue;
+      // Çekilmiş kart için yeni ayırma isteme. Eski ana kasada ancak
+      // önceden ayrılmış bir işlemin onayı "charged" ile iletilebilir.
+      if (this.hub.mirror.hub?.onlineNotice || !row.reservedHub || row.notifyingHub || (row.notifiedHubId && row.notifiedHubId !== hubId)) {
+        if ((!row.reservedHub || row.notifyingHub) && !await this.printReviews.routeCharge(row, false)) continue;
+        if (!current()) continue;
+        const reply = await this.hub.payCheck(hold, undefined, 'notice').catch(() => null);
+        if (current() && reply?.kind === 'accepted' && reply.response.cloudHeld && reply.response.opId === hold.opId) {
+          await this.printReviews.routeCharge(row, true);
+          await this.printReviews.chargeDelivered(row, hubId);
+        }
+        continue;
+      }
+      if (!current() || !this.hub.mirror.hub?.chargeNotice) continue;
+      const reply = await this.hub.payCheck(hold, undefined, 'charged').catch(() => null);
+      if (current() && reply?.kind === 'accepted' && reply.response.cloudHeld && reply.response.opId === hold.opId) {
+        await this.printReviews.chargeDelivered(row, hubId);
+      }
+    }
+  }
+
+  private async pendingRemoteHold(row: PrintReview) {
+    if (!row.originTerminalId || row.originTerminalId === row.terminalId || !row.card || !row.confirmation ||
+        !row.methodId || !row.membershipId || row.external || row.abandonBy || row.returnedBy || row.reservedHub ||
+        !Number.isSafeInteger(row.amount) || row.amount <= 0 || !Number.isSafeInteger(row.expectedRemaining) ||
+        row.amount > (row.expectedRemaining ?? 0) || this.outbox.byOp(row.opId)) return false;
+    return (await this.printReviews.interrupted(row.terminalId)).some(r =>
+      r.opId === row.opId && r.ticketId === row.ticketId && r.originTerminalId === row.originTerminalId &&
+      r.membershipId === row.membershipId && r.methodId === row.methodId && r.amount === row.amount &&
+      r.expectedRemaining === row.expectedRemaining && r.card && r.confirmation && !r.external &&
+      !r.returnedBy && !r.abandonBy && !r.closingExternal);
+  }
+
+  async recordExternal(row: PrintReview, member: string, options: RecordOptions = {}) {
+    const remote = !!row.originTerminalId;
+    const other = remote || member !== row.membershipId;
+    if (remote && (row.originTerminalId === row.terminalId || !row.card || !row.confirmation ||
+        row.reservedHub || row.closingExternal || row.tip || row.recovery || this.outbox.byOp(row.opId))) return false;
+    const pending = remote && !row.external && await this.pendingRemoteHold(row);
+    if (other && !pending && (row.external !== 'CHARGED' || !row.membershipId)) return false;
+    const token = this.o.getSessionToken();
+    const current = () => !!token && this.o.getSessionToken() === token && this.staff?.membershipId === member &&
+      this.terminalId === row.terminalId && !this.offline &&
+      !this.outbox.forTicket(row.ticketId).length && !this.hub.mirror.get(row.ticketId)?.priceIncomplete;
+    if (!current() || (!pending && !row.external) || row.returnedBy || row.abandonBy || (!remote && !row.recovery)) return false;
+    if (!pending) await this.printReviews.markCharged(row, other);
+    let supportsStarter = false;
+    const probe = (status: OpStatus) => { supportsStarter = status.acceptsStartedBy === true; };
+    if (!current() || await this.inspectPaymentReview(row, member, false, undefined, false, probe) !== 'missing' ||
+        !current() || (other && !supportsStarter)) return false;
+    const api = this.api(token);
+    const ticket = await api.getTicket(row.ticketId);
+    if (!current()) return false;
+    // Kaynak kasa sadece tutarı iletti. Tutar ve güncel bakiye önce gösterilir.
+    // Aynı kasiyer başka kasaya geçmiş olsa da yetkili PIN onayı gerekir.
+    const candidate: PrintReview = remote ? { ...row, external: 'CHARGED', scope: undefined, recovery: { mode: 'AMOUNT', tip: 0 } } : row;
+    const body = externalRecord(candidate, ticket, options, other);
+    if (remote && (!options.accepted || !options.approval?.membershipId || !options.approval.pin)) return false;
+    if (!body || !current()) return false;
+    // Yalnız daha önce çekilmiş harici kartı kaydet. Aynı anahtarı gönder;
+    // sunucu entegre cihaza dönüşen yöntemi ve eski sürümü reddeder.
+    // Sorgu sırasında başka sekmede cihaz iadesi yapılmış olabilir.
+    if (pending) {
+      // Önizleme ve reddedilen PIN, çekim kanıtı değildir.
+      if (!await this.pendingRemoteHold(row)) return false;
+    } else await this.printReviews.markCharged(row, true, true);
+    const charged: PrintReview = { ...row, external: 'CHARGED' };
+    if (!current()) return false;
+    await api.command(row.ticketId, body);
+    if (!current() || await this.inspectPaymentReview(charged, member) !== 'recorded' || !current()) return false;
+    if (ticket.split?.mode === 'ITEMS' || row.recovery?.allocated) {
+      const tr = 'Tutar kişiye veya ürüne yazılmadı. Kalanı tutarla kapatın.';
+      this.ui({ type: 'toast', severity: 'warning', text: tr,
+        words: { tr, en: 'No item or guest allocation. Settle the rest by amount.', vars: {} } });
+    }
+    await this.finishPaymentReview(charged);
+    this.printReviews.refresh();
+    return true;
+  }
+
+  canRecoverCash(row: PrintReview, member: string, allowOther = false) {
+    if ((!allowOther && row.membershipId !== member) || !row.membershipId || !row.confirmation || !row.methodId || row.card || row.external ||
+        row.abandonBy || row.returnedBy || row.originTerminalId || row.reservedHub ||
+        !Number.isSafeInteger(row.amount) || row.amount <= 0 ||
+        !Number.isSafeInteger(row.tip ?? 0) || (row.tip ?? 0) < 0) return false;
+    if (row.tendered !== undefined && (!Number.isSafeInteger(row.tendered) || row.tendered < row.amount + (row.tip ?? 0))) return false;
+    const share = row.cashShare;
+    if (share) return row.simpleCash === false && Number.isSafeInteger(share.parts) && share.parts >= 2 &&
+      Number.isSafeInteger(share.paidParts) && share.paidParts >= 0 && share.paidParts < share.parts &&
+      row.amount === share.nextShare && row.expectedRemaining != null;
+    if (row.simpleCash === false) return false;
+    // Önceki sürümde nakit işareti yoktu. Yöntemi tahmin etme.
+    return row.simpleCash === true || (['DINE_IN', 'TAKEAWAY'] as const).some(mode =>
+      readCachedPackage(row.terminalId, mode)?.paymentMethods?.some(m => m.id === row.methodId && m.kind === 'CASH'));
+  }
+
+  async recoverCash(row: PrintReview, member: string, options: RecordOptions = {}) {
+    const token = this.o.getSessionToken();
+    const other = member !== row.membershipId;
+    const current = () => !!token && this.o.getSessionToken() === token && this.staff?.membershipId === member &&
+      this.terminalId === row.terminalId && !this.offline && !this.outbox.forTicket(row.ticketId).length &&
+      !this.hub.mirror.get(row.ticketId)?.priceIncomplete && this.canRecoverCash(row, member, true);
+    let supportsStarter = false;
+    const probe = (status: OpStatus) => { supportsStarter = status.acceptsCashStarter === true; };
+    if (!row.methodId || !current() || await this.inspectPaymentReview(row, member, false, undefined, false, probe) !== 'missing' ||
+        !current() || (other && !supportsStarter)) return false;
+    const api = this.api(token);
+    const ticket = await api.getTicket(row.ticketId);
+    const left = ticket.remaining ?? ticket.total - ticket.paidTotal;
+    if (!current() || ticket.id !== row.ticketId || ticket.pendingTotal || ticket.localPriceIssue ||
+        ticket.needsGuestCount || !Number.isSafeInteger(ticket.version) || !Number.isSafeInteger(left) || left < 0) return false;
+    const share = row.cashShare;
+    const keepShare = !!share && ticket.split?.mode === 'EQUAL' && ticket.split.parts === share.parts &&
+      ticket.split.paidParts === share.paidParts && ticket.split.nextShare === share.nextShare && row.expectedRemaining === left;
+    const allocationChanged = !keepShare && (!!share || !!ticket.split);
+    const balanceKey = (version: number, remaining: number) =>
+      JSON.stringify([row.opId, member, row.methodId, row.amount, row.tip, ticket.id, version, remaining, ticket.split, share]);
+    if (ticket.status !== 'OPEN' || left < row.amount) {
+      options.onChange?.({ key: '', remaining: left, allocated: false, manualCash: true });
+      return false;
+    }
+    if (allocationChanged || (row.expectedRemaining != null && row.expectedRemaining !== left) || options.accepted) {
+      const key = balanceKey(ticket.version, left);
+      if (key !== options.accepted) {
+        options.onChange?.({ key, remaining: left, allocated: allocationChanged, split: ticket.split?.mode });
+        return false;
+      }
+    }
+    const stored = (await this.printReviews.interrupted(row.terminalId)).find(item => item.opId === row.opId);
+    if (!stored || !current() || !this.canRecoverCash(stored, member, true) || stored.ticketId !== row.ticketId ||
+        stored.tendered !== row.tendered || stored.membershipId !== row.membershipId || stored.expectedRemaining !== row.expectedRemaining ||
+        JSON.stringify(stored.cashShare) !== JSON.stringify(share) ||
+        stored.methodId !== row.methodId || stored.amount !== row.amount || stored.tip !== row.tip || stored.at !== row.at) return false;
+    // Aynı işlem anahtarını koru. Pay ve kasiyer devri sunucuda çevrimiçi denetlenir.
+    try {
+      await api.command(row.ticketId, { type: 'PAY', mode: keepShare ? 'SPLIT' : 'AMOUNT',
+        ...(row.tendered !== undefined && { tendered: row.tendered }),
+        ...(!share && !allocationChanged && !other && { offline: true, clientAt: row.at }),
+        ...(other && { startedByMembershipId: row.membershipId, ...(options.approval && { approval: options.approval }) }),
+        version: ticket.version, clientOpId: row.opId, amount: row.amount, paymentMethodId: row.methodId,
+        expectedRemaining: left, ...(row.tip && { tip: row.tip }) });
+    } catch (err) {
+      if (!other || !(err instanceof ApiError) || err.status !== 409 || err.code !== 'POS_CASH_AMOUNT_CHANGED' ||
+          !options.onChange || !current()) throw err;
+      // Sunucunun hata içindeki tutarı yeni tahsilat tutarı değildir.
+      const fresh = await api.getTicket(row.ticketId);
+      const remaining = fresh.remaining ?? fresh.total - fresh.paidTotal;
+      if (!current() || fresh.id !== row.ticketId || fresh.status !== 'OPEN' ||
+          !Number.isSafeInteger(remaining) || remaining < 0 || !Number.isSafeInteger(fresh.version)) throw err;
+      options.onChange({ key: balanceKey(fresh.version, remaining), remaining, allocated: false, cashConflict: true });
+      return false;
+    }
+    if (!current() || await this.inspectPaymentReview(row, member) !== 'recorded' || !current()) return false;
+    await this.finishPaymentReview(row);
+    this.printReviews.refresh();
+    return true;
+  }
+
+  async cannotRecordCharge(row: PrintReview, member: string) {
+    const token = this.o.getSessionToken();
+    const current = () => this.terminalId === row.terminalId && this.staff?.membershipId === member &&
+      this.o.getSessionToken() === token && !this.offline &&
+      !this.outbox.forTicket(row.ticketId).length;
+    if (!token || !current() || row.originTerminalId || row.external !== 'CHARGED' || !row.confirmation) return false;
+    if (row.returnedBy) return true;
+    const ticket = await this.api(token).getTicket(row.ticketId);
+    if (!current() || ticket.id !== row.ticketId || ticket.pendingTotal) return false;
+    const left = ticket.remaining ?? ticket.total - ticket.paidTotal;
+    return ticket.status === 'PAID' || ticket.status === 'CANCELLED' || ticket.status === 'MERGED' ||
+      (ticket.status === 'OPEN' && Number.isSafeInteger(left) && left >= 0 && left < row.amount);
+  }
+
+  private async paymentTransferred(ticketId: string, opId: string, current: () => boolean, paid: boolean) {
+    if (!current() || this.outbox.forTicket(ticketId).length) return false;
+    await this.snapshots.removeTicket(ticketId);
+    if (!current() || this.outbox.forTicket(ticketId).length) return false;
+    this.engine.forgetTransferredTicket(ticketId);
+    this.ui({ type: 'paymentTransferred', ticketId, opId });
+    if (!paid) return true;
+    const tr = 'Ödeme işlendi. Adisyon başka bir görevliye geçti. Tekrar tahsil etmeyin.';
+    const en = 'Payment recorded. Another staff member now has the ticket. Do not collect again.';
+    this.ui({ type: 'toast', severity: 'warning', text: tr, sticky: true, words: { tr, en, vars: {} } });
+    return true;
+  }
+
+  async inspectPaymentReview(row: PrintReview, member: string, abandon = false, approval?: { membershipId: string; pin: string }, returned = false, onStatus?: (status: OpStatus) => void) {
+    const token = this.o.getSessionToken();
+    const staff = this.staff;
+    const current = () => this.terminalId === row.terminalId && staff === this.staff && staff?.membershipId === member &&
+      this.o.getSessionToken() === token && !this.offline;
+    if (!token || !current()) return 'unknown';
+    // Önceki sürüm ana kasadan uzak işlem için kapatma kararı saklayabiliyordu.
+    // Kasiyer değişmiş olsa da yalnız bu kararı kaldır, ödeme kilidini koru.
+    if (row.originTerminalId && row.abandonBy) {
+      await this.printReviews.rejectDeferredClose(row);
+      if (!current()) return 'unknown';
+    }
+    const api = this.api(token);
+    const ticketId = this.engine.ticketAlias(row.ticketId);
+    const checkedAt = Date.now();
+    let status = await api.opStatus(row.opId).catch(() => null);
+    if (!current() || status?.clientOpId !== row.opId || (status.ticketId && status.ticketId !== ticketId) ||
+        (status.type && status.type !== 'PAY')) return 'unknown';
+    if (status.hidden && (status.ticket !== null || status.ticketId !== ticketId ||
+        (!status.applied && !status.abandoned))) return 'unknown';
+    // Düz kapatma cihazda paranın geri verildiğini kanıtlamaz. Yeni sunucuda
+    // iki kasa da aynı yetkili beyanını okur; bu uç bankaya iade göndermez.
+    const charged = row.external === 'CHARGED' && row.confirmation;
+    const needsReport = charged && returned && abandon && status.acceptsDeviceReturn === true;
+    if (charged && status.applied === false && !status.payment && !status.cashDiff && !status.cashDiffRest &&
+        !status.print && (!status.ticket || status.ticket.id === ticketId) &&
+        (needsReport || status.abandoned?.returnedOnDevice)) {
+      if (!status.abandoned?.returnedOnDevice) {
+        if (!approval?.membershipId || !approval.pin || this.outbox.byOp(row.opId) ||
+            (status.abandoned ? status.ticketId !== ticketId || !status.abandoned.at : status.ticket ||
+              !(Date.now() - Date.parse(row.at) >= PAYMENT_REVIEW_DELAY_MS))) return 'unknown';
+        // Sunucu yanıtı kaybolursa kaydı ödeme olarak yeniden göndermeyi önle.
+        const reportId = newOpId();
+        await this.printReviews.confirmDeviceReturn(row, member, true, reportId);
+        if (!current()) {
+          await this.printReviews.undoDeclinedReport(row, reportId);
+          return 'unknown';
+        }
+        try {
+          status = await api.abandonPayment(row.opId, { ticketId, startedByMembershipId: row.membershipId,
+            amount: row.amount, approval, returnedOnDevice: true });
+        } catch (err) {
+          if (err instanceof ApiError && [400, 403, 404, 423].includes(err.status)) {
+            await this.printReviews.undoDeclinedReport(row, reportId);
+          }
+          throw err;
+        }
+        if (!current() || status?.clientOpId !== row.opId || status.ticketId !== ticketId ||
+            (status.type && status.type !== 'PAY')) return 'unknown';
+        if (status.applied === true) return 'reviewReturn';
+      }
+      const report = status.abandoned?.returnedOnDevice;
+      if (status.applied !== false || status.ticketId !== ticketId || status.payment || status.print ||
+          status.cashDiff || status.cashDiffRest || (status.ticket && status.ticket.id !== ticketId) ||
+          !status.abandoned?.at || !report || typeof report.at !== 'string' || !Number.isFinite(Date.parse(report.at)) ||
+          typeof report.byName !== 'string' || !report.byName.trim() ||
+          typeof report.approvedBy !== 'string' || !report.approvedBy.trim()) return 'unknown';
+      if (status.hidden) {
+        if (status.ticket !== null || !await this.paymentTransferred(ticketId, row.opId, current, false)) return 'unknown';
+      } else if (row.originTerminalId) {
+        const ticket = await api.getTicket(ticketId);
+        if (!current() || ticket.id !== ticketId || !Number.isSafeInteger(ticket.version) ||
+            ticket.version < (this.engine.knownTicket(ticketId)?.version ?? 0)) return 'unknown';
+        await this.publishSettlement(ticket, current);
+      }
+      return current() ? 'reversed' : 'unknown';
+    }
+    if (charged && status.applied === false && status.acceptsDeviceReturn === true &&
+        status.abandoned?.at && status.ticketId === ticketId && !status.payment && !status.cashDiff && !status.cashDiffRest) {
+      onStatus?.(status);
+      return 'closedCharge';
+    }
+    if (status.applied === false && ((returned && approval) || (row.awaitingDeviceReport && !status.acceptsDeviceReturn))) return 'unknown';
+    if (status.applied === false && !status.abandoned && !status.ticket && !status.payment && !status.cashDiff && !status.cashDiffRest && !status.print &&
+        !this.outbox.byOp(row.opId) && (Date.now() - Date.parse(row.at) >= PAYMENT_REVIEW_DELAY_MS ||
+          (charged && row.unsentCharge && row.reservedHub && !row.originTerminalId && !abandon))) {
+      if (row.external === 'ASK' && row.closingExternal && row.lastCloseAt !== undefined) {
+        const cutoff = checkedAt - PAYMENT_REVIEW_DELAY_MS;
+        if (row.lastCloseAt <= cutoff) {
+          const reset = await this.printReviews.reopenExternalReview(row, cutoff);
+          return reset && current() ? 'missing' : 'unknown';
+        }
+        // Otomatik tekrar son deneme zamanını öteleyip incelemeyi kilitlemesin.
+        if (row.abandonBy && Number(row.closingExternal) >= 2) return 'unknown';
+      }
+      if (!abandon) {
+        onStatus?.(status);
+        return 'missing';
+      }
+      // Kaynak kasa kayıpsa yalnız çevrimiçi yönetici kararıyla aynı anahtarı kapat.
+      if (row.originTerminalId && (!approval?.membershipId || !approval.pin || !status.acceptsStartedBy ||
+          !await this.pendingRemoteHold(row) || !current())) return 'unknown';
+      if (row.external === 'CHARGED') {
+        if (!returned || row.membershipId !== member || !await this.cannotRecordCharge(row, member) || !current()) return 'unknown';
+        await this.printReviews.confirmDeviceReturn(row, member);
+        if (!current()) return 'unknown';
+      } else if (returned) return 'unknown';
+      const claimed = row.external === 'ASK';
+      if (claimed && !await this.printReviews.claimExternalClose(row)) return 'unknown';
+      if (!current()) {
+        if (claimed) await this.printReviews.undoExternalClose(row);
+        return 'unknown';
+      }
+      try {
+        status = await api.abandonPayment(row.opId, { ticketId, startedByMembershipId: row.membershipId, amount: row.amount, ...(approval ? { approval } : {}) });
+      } catch (err) {
+        // Eski sunucuda yalnız sahibinin elle reddettiği çekim sorusu yerelde kapanabilir.
+        // Genel 404, yetki hatası veya başka şubenin görünmeyen işlemi yeterli değil.
+        if (claimed && current() && row.confirmation && row.card && !row.originTerminalId && !row.abandonBy &&
+            !row.closingExternal && !row.returnedBy && !approval && row.membershipId === member &&
+            !status.type && !status.ticketId && !status.acceptsStartedBy && missingCloseRoute(err, row.opId)) {
+          const hold = this.chargeHold(row);
+          const ticket = await api.getTicket?.(ticketId).catch(() => null);
+          const probe = current() && ticket?.id === ticketId && !ticket.appliedOps?.some(id => id.toLowerCase() === row.opId.toLowerCase())
+            ? await api.opStatus(row.opId).catch(() => null) : null;
+          if (hold && current() && probe?.clientOpId === row.opId && probe.applied === false &&
+              !probe.acceptsStartedBy && !probe.ticketId && !probe.type && !probe.ticket && !probe.abandoned &&
+              !probe.payment && !probe.print && !probe.cashDiff && !probe.cashDiffRest && !this.outbox.byOp(row.opId) &&
+              await this.printReviews.sealLocalRejection(row) && current()) {
+            if (row.reservedHub) await this.results.save(hold, { status: 'REJECTED' });
+            return 'localRejected';
+          }
+        }
+        if (err instanceof ApiError && [400, 403, 404].includes(err.status)) {
+          if (claimed) await this.printReviews.undoExternalClose(row, true);
+          else if (row.abandonBy) await this.printReviews.rejectDeferredClose(row);
+        }
+        throw err;
+      }
+      if (!current() || status?.clientOpId !== row.opId) return 'unknown';
+    }
+    const reported = returned || !!row.returnedBy;
+    const reversed = status.payment?.status === 'RETURNED' || (reported && status.payment?.status === 'VOIDED');
+    if (reported && status.applied && !reversed) return 'reviewReturn';
+    // Yöntemi olan satırın kanıtı aşağıda görünür veya devredilmiş adisyona göre doğrulanır.
+    if (reversed && !row.methodId) {
+      const payment = status.payment;
+      const matches = status.ticket?.payments?.filter(p => p.id === payment?.id);
+      if (!payment?.id || row.card || row.external || payment.kind !== 'CASH' || status.ticketId !== ticketId || status.abandoned || (status.type && status.type !== 'PAY') ||
+          !matches || matches.length !== 1 || matches[0].kind !== 'CASH' ||
+          matches[0].amount !== row.amount || matches[0].status !== payment.status) return 'unknown';
+    }
+    if ((status.ticketId && status.ticketId !== ticketId) || (status.ticket && status.ticket.id !== ticketId)) return 'unknown';
+    if (status.cashDiff || status.cashDiffRest) {
+      onStatus?.(status);
+      return 'difference';
+    }
+    const hold = row.reservedHub ? this.chargeHold(row) : undefined;
+    if (row.reservedHub && !hold) return 'unknown';
+    if (status.applied === false && status.abandoned?.at && status.ticketId === ticketId && !status.payment) {
+      if (row.originTerminalId) {
+        const saved = (await this.printReviews.list(row.terminalId)).find(r => r.opId === row.opId);
+        if (!current() || !saved || saved.external === 'CHARGED') return 'unknown';
+      }
+      if (row.external) {
+        const decision = await this.printReviews.guardAbandoned(row);
+        if (!current() || decision === 'unknown') return 'unknown';
+        if (decision === 'charged') {
+          if (!returned || !abandon || row.membershipId !== member || !row.confirmation) return 'closedCharge';
+          await this.printReviews.confirmDeviceReturn(row, member);
+          if (!current()) return 'unknown';
+        }
+      }
+      if (status.hidden && (status.ticket !== null || !await this.paymentTransferred(ticketId, row.opId, current, false))) return 'unknown';
+      if (hold) await this.results.save(hold, { status: 'REJECTED' });
+      return 'abandoned';
+    }
+    if (status.hidden) {
+      // Ana kasadaki ayırma için kalan tutar ve sürüm de gerekir. Gizli
+      // yanıttan bu bilgileri tahmin edip ayırmayı kapatma.
+      if (hold || !transferredPaymentProof(status, ticketId, row.methodId, row.amount, row.tip ?? row.recovery?.tip) ||
+          !await this.paymentTransferred(ticketId, row.opId, current, status.payment?.status === 'SUCCESS') || !current()) return 'unknown';
+      if (reversed) return 'reversed';
+      return status.payment?.status === 'VOIDED' ? 'failed' : 'recorded';
+    }
+    if (status.applied !== true || !status.ticket || !status.payment?.id || status.payment.amount !== row.amount) return 'unknown';
+    // Ana kasaya gelen ayırma yalnız ödeme tutarını taşır. Bahşişi kaynak kasa doğrular.
+    if (row.methodId && !paymentProof(status, ticketId, row.methodId, row.amount, row.originTerminalId ? null : row.tip ?? row.recovery?.tip)) return 'unknown';
+    if (hold) {
+      const payment = status.payment;
+      const item = status.ticket.payments.find(p => p.id === payment.id);
+      if (!item || !row.methodId || item.amount !== row.amount || item.status !== payment.status) return 'unknown';
+      const remaining = status.ticket.remaining ?? status.ticket.total - status.ticket.paidTotal;
+      if (item.status === 'FAILED' || item.status === 'VOIDED' || item.status === 'RETURNED' || (item.status === 'SUCCESS' && remaining > 0)) {
+        const proof = item.status === 'SUCCESS' && this.hub.mirror.hub?.settlementProof ? settlementProof(status.ticket, item.id) : undefined;
+        await this.results.save(hold, { status: item.status, paymentId: item.id, version: status.ticket.version, remaining, ...(proof && { proof }) });
+      }
+    }
+    if (!current()) return 'unknown';
+    await this.publishSettlement(status.ticket, current);
+    if (!current()) return 'unknown';
+    // Fiş incelemesi, uzak kasanın sonucu ulaşmadan kapanabilir. Yeniden gelen
+    // bildirimi ancak sunucuda doğrulanıp yerelde saklanan aynı pay için onayla.
+    if (row.originTerminalId && row.methodId && row.expectedRemaining && status.payment.status === 'SUCCESS') {
+      const remaining = status.ticket.remaining ?? status.ticket.total - status.ticket.paidTotal;
+      // Tam ödemede de alındıyı sakla. Geciken çekim bildirimi kapanan incelemeyi yeniden açmasın.
+      if (remaining >= 0 && Number.isSafeInteger(remaining) && Number.isSafeInteger(status.ticket.version)) {
+        const identity = receiptIdentity(row, { status: 'SUCCESS', paymentId: status.payment.id, version: status.ticket.version, remaining });
+        await this.db.updateMeta<string[]>('cloudReceipt:' + row.terminalId, (ids = []) =>
+          ids.some(item => JSON.parse(item)[0] === row.opId) ? ids : [...ids.slice(-511), identity]);
+        if (!current()) return 'unknown';
+      }
+    }
+    if (reversed) return 'reversed';
+    if (status.payment.status === 'SUCCESS') return 'recorded';
+    if (status.payment.status === 'FAILED' || status.payment.status === 'VOIDED') return 'failed';
+    return 'unknown';
+  }
+
+  // Ana kasadaki eski bakiye yeni bir ayırmaya açılmadan önce güncellenir.
+  private async publishSettlement(ticket: Ticket, current?: () => boolean) {
+    this.engine.noteTicket(ticket);
+    const latest = this.engine.knownTicket(ticket.id) ?? ticket;
+    await this.snapshots.saveTicket(latest);
+    if (current && !current()) return;
+    this.outbox.touch();
+    for (const fn of [...this.ticketListeners]) fn(latest);
+  }
+
+  async finishPaymentReview(row: PrintReview) {
+    await this.updateLost(new Set([row.opId]));
+    await this.printReviews.remove(row.terminalId, row.opId, row);
+    this.ui({ type: 'paymentReviewed', opId: row.opId, terminalId: row.terminalId });
+  }
+
+  async checkLostOps() {
     if (this.conn.offline) return;
-    this.checkingLost ??= this.resolveLost(reviewTicketId).catch(() => undefined).finally(() => { this.checkingLost = null; });
+    this.checkingLost ??= this.resolveLost().catch(() => undefined).finally(() => { this.checkingLost = null; });
     return this.checkingLost;
   }
 
-  private async resolveLost(reviewTicketId?: string) {
+  private async resolveLost() {
     const resolved = new Set<string>();
+    // Kilit veya yeniden giriş aynı kasiyerle bile yeni bir oturum başlatır.
+    // Eski oturumun cevabını yeni ekrana ya da başka terminale taşıma.
+    const staff = this.staff;
+    const token = this.o.getSessionToken();
+    const terminal = this.terminalId;
+    const owner = this.hubOwner;
+    const current = () => !!token && token === this.o.getSessionToken() && staff === this.staff &&
+      terminal === this.terminalId && owner === this.hubOwner && !this.queuePaused && !this.offline;
+    if (!current()) return;
     for (const op of await this.listLost()) {
       try {
-        const st = await this.api(this.tokens.get(op.membershipId) ?? this.o.getSessionToken()).opStatus(op.opId);
-        if (st?.clientOpId !== op.opId) continue;
-        if (st.applied === true && st.ticket?.id === op.ticketId) {
-          this.serverTicket(st.ticket);
+        if (!current()) break;
+        if (op.terminalId && op.terminalId !== terminal) continue;
+        // Eski, terminal bilgisi olmayan kayıtlar da etkin kasiyerle çelişmemeli.
+        if (staff ? op.membershipId !== staff.membershipId : terminal || op.terminalId) continue;
+        const st = await this.api(token).opStatus(op.opId);
+        if (!current()) break;
+        if (op.terminalId && (await this.printReviews.list(op.terminalId)).some(row => row.opId === op.opId && (row.returnedBy || row.reservedHub || row.external))) continue;
+        if (!current()) break;
+        if (st?.clientOpId !== op.opId || (st.hidden && !staff) || st.cashDiff || st.cashDiffRest || (st.ticketId && st.ticketId !== op.ticketId)) continue;
+        const transferred = transferredPaymentProof(st, op.ticketId, op.methodId, op.amount, op.tip);
+        if (st.hidden && st.applied && !transferred) continue;
+        if (!transferred && st.applied && op.methodId && !paymentProof(st, op.ticketId, op.methodId, op.amount, op.tip)) continue;
+        if (st.applied && (!st.payment?.id || !['SUCCESS', 'FAILED', 'VOIDED', 'RETURNED'].includes(st.payment.status) ||
+          (st.payment.status === 'RETURNED' && !op.methodId) ||
+          (op.amount !== undefined && op.amount !== st.payment.amount))) continue;
+        if (transferred) {
+          if (!await this.paymentTransferred(op.ticketId, op.opId, current, st.payment?.status === 'SUCCESS') || !current()) continue;
+        } else if (st.applied === true && st.ticket?.id === op.ticketId) {
+          await this.publishSettlement(st.ticket, current);
+          if (!current()) break;
           this.ui({ type: 'toast', severity: 'warning', text: op.label + ' · İşlem kaydı bulundu. Yeniden tahsil etmeyin. Ödeme durumunu kontrol edin.' });
           void this.log.add('sent', op.label + ' · İşlem kaydı bulundu (' + ticketLabel(st.ticket) + ').');
-        } else if (st.applied === false && op.ticketId === reviewTicketId && Date.now() - Date.parse(op.at) >= PAYMENT_REVIEW_DELAY_MS) {
-          this.ui({ type: 'toast', severity: 'warning', text: op.label + ' · Sunucuda işlem kaydı bulunamadı. Tahsilattan önce cihazı kontrol edin.' });
-          void this.log.add('discarded', op.label + ' · Sunucuda işlem kaydı bulunamadı.');
+        } else if (st.applied === false && st.abandoned?.at && st.ticketId === op.ticketId && !st.payment && (!st.ticket || st.ticket.id === op.ticketId)) {
+          if (st.hidden && (st.ticket !== null || !await this.paymentTransferred(op.ticketId, op.opId, current, false))) continue;
+          this.ui({ type: 'toast', severity: 'warning', text: op.label + ' · İşlem sunucuda alınmadı olarak kapatıldı.' });
+          void this.log.add('discarded', op.label + ' · İşlem sunucuda kapatıldı.');
         } else continue;
+        if (op.terminalId) await this.printReviews.remove(op.terminalId, op.opId);
+        else if (this.lostPayments.has(op.opId)) this.printReviews.clearConfirmation(this.terminalId, op.opId);
         resolved.add(op.opId);
       } catch { /* Keep unresolved until a later independent status check. */ }
     }
     if (resolved.size) await this.updateLost(resolved);
+    if (!current() || !terminal) return;
+    const key = 'hubChecks:' + terminal;
+    for (const row of await this.db.get<SettlementCheck[]>('meta', key) ?? []) {
+      if (!current()) return;
+      const st = await this.api(token).opStatus(row.opId).catch(() => null);
+      if (st?.clientOpId !== row.opId || st.applied !== true || st.cashDiff || st.cashDiffRest || !st.payment?.id ||
+          !['SUCCESS', 'FAILED', 'VOIDED'].includes(st.payment.status) ||
+          st.ticket?.id !== row.ticketId || st.ticket.version < row.version) continue;
+      if (!current()) return;
+      await this.publishSettlement(st.ticket, current);
+      if (!current()) return;
+      await this.db.updateMeta<SettlementCheck[]>(key, (rows = []) => rows.filter(r => r.opId !== row.opId));
+    }
   }
 
   // ---- POS-10b: yazdırma kuyruğu, mutfağa gönderme, kuyruk özeti ----
@@ -1107,8 +2005,14 @@ export class OfflineRuntime {
     };
   }
 
-  private emitKitchen() {
-    this.kitchenSnap = [...this.kitchenWait];
+  private kitchenReady(id: string) {
+    const ticketId = this.engine.ticketAlias(id);
+    return this.kitchenWait.has(id) && !this.printReviews.inProgress(this.terminalId, ticketId) &&
+      !this.outbox.entries().some(e => this.engine.ticketAlias(e.ticketId) === ticketId);
+  }
+
+  private emitKitchen(ready = this.kitchenSnap) {
+    this.kitchenSnap = ready.filter(id => this.kitchenReady(id));
     for (const fn of [...this.kitchenListeners]) fn();
   }
 
@@ -1130,20 +2034,37 @@ export class OfflineRuntime {
     void this.refreshPrints();
     void this.refreshDrawer();
     void this.checkLostOps();
-    const ready = [...this.kitchenWait].filter((id) => !this.outbox.entries().some((e) => e.ticketId === id));
-    if (!ready.length) return this.emitKitchen();
+    if (!this.kitchenWait.size) return this.emitKitchen([]);
+    // Ödeme fişi sonuçlanmadan PAY kuyruğa girmez. Bu aralıkta veya
+    // yarım kalan bir ödemede aynı ürünleri yeniden gönderme ya da önerme.
+    const terminalId = this.terminalId;
+    const reviews = await this.printReviews.list(terminalId).catch(() => null);
+    if (!reviews || this.conn.offline || terminalId !== this.terminalId) return this.emitKitchen([]);
+    const held = new Set(reviews.map(row => this.engine.ticketAlias(row.ticketId)));
+    const ready = [...this.kitchenWait].filter(id => !held.has(this.engine.ticketAlias(id)) && this.kitchenReady(id));
     if (this.policy.kitchenOnSync === 'AUTO') {
       for (const id of ready) await this.sendKitchen(id).catch(() => undefined);
-    } else this.ui({ type: 'kitchen', ticketIds: ready });
-    this.emitKitchen();
+    } else if (ready.length) this.ui({ type: 'kitchen', ticketIds: ready });
+    this.emitKitchen(ready);
   }
 
   /** Adisyonun kayda geçmemiş ürünlerini mutfağa gönderir (POS-6 `SEND`; anahtar yazdırma kuyruğunda izlenir). */
   async sendKitchen(ticketId: string): Promise<void> {
     const token = this.o.getSessionToken();
     if (this.conn.offline) throw new ApiError(0, 'İnternet gerekli: mutfağa gönderme bağlantı gelince yapılır.', 'OFFLINE');
+    if (!this.kitchenReady(ticketId)) return this.emitKitchen();
     const api = this.api(token);
+    const terminalId = this.terminalId;
     const t = await api.getTicket(ticketId);
+    // Sunucu yanıtı beklenirken ödeme başlamış ya da başka bir eşitleme
+    // bu adisyonu göndermiş olabilir. Komuttan hemen önce yeniden doğrula.
+    try {
+      await this.printReviews.verify(terminalId, ticketId);
+    } catch (err) {
+      this.emitKitchen(this.kitchenSnap.filter(id => id !== ticketId));
+      throw err;
+    }
+    if (this.conn.offline || terminalId !== this.terminalId || !this.kitchenReady(ticketId)) return this.emitKitchen();
     this.kitchenWait.delete(ticketId);
     if (t.status !== 'OPEN') return this.emitKitchen();
     const opId = newOpId();

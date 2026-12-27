@@ -7,8 +7,8 @@ import type { Ticket, TicketCommand } from '../../../lib/pos';
 import { DEFAULT_RETRY_DELAYS } from '../commandQueue';
 import { isRetryable, newOpId, type PosApi } from '../posApi';
 
-export async function sendDirect(api: PosApi, ticket: Pick<Ticket, 'id' | 'version'>, cmd: TicketCommand, opts: { retryDelays?: number[]; sleep?(ms: number): Promise<void> } = {}): Promise<Ticket> {
-  const clientOpId = newOpId();
+export async function sendDirect(api: PosApi, ticket: Pick<Ticket, 'id' | 'version'>, cmd: TicketCommand, opts: { clientOpId?: string; retryDelays?: number[]; sleep?(ms: number): Promise<void> } = {}): Promise<Ticket> {
+  const clientOpId = opts.clientOpId ?? newOpId();
   const delays = opts.retryDelays ?? DEFAULT_RETRY_DELAYS;
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   for (let attempt = 0; ; attempt++) {

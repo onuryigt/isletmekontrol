@@ -12,7 +12,7 @@
  *   yeniden denenmez.
  */
 import { ApiError, toApiError } from '../../api/client';
-import { API_BASE } from '../../config';
+import { APP_HEADERS, API_BASE } from '../../config';
 
 export type LiveStatus = 'connecting' | 'live' | 'polling';
 
@@ -101,7 +101,7 @@ export function connectLive(opts: LiveOptions): () => void {
     armIdle();
     let res: Response;
     try {
-      res = await (opts.fetchImpl ?? fetch)(`${API_BASE}${opts.path ?? '/pos/stream'}`, { headers: { Accept: 'text/event-stream', ...opts.headers() }, signal: controller.signal });
+      res = await (opts.fetchImpl ?? fetch)(`${API_BASE}${opts.path ?? '/pos/stream'}`, { headers: { ...APP_HEADERS, Accept: 'text/event-stream', ...opts.headers() }, signal: controller.signal });
     } catch {
       return scheduleRetry();
     }

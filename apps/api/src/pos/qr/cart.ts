@@ -10,7 +10,7 @@ import { lineTotal, toMilli } from '../money';
 import { loadMenuDefs } from '../option-defs';
 import type { StaffCtx, TerminalCtx } from '../pos-auth.service';
 import { priceTicket } from '../pricing';
-import { ticketPromoLines, ticketPromotions } from '../promo-ops';
+import { erasedNotes, ticketPromoLines, ticketPromotions } from '../promo-ops';
 import { applyPromotions } from '../promotions';
 import { resolveSelection, SelectionError } from '../selection';
 import { livePayments, opsPolicy } from '../ticket-ops';
@@ -98,16 +98,18 @@ export function checkMinimum(price: { total: number }, minimum: number, show: bo
 }
 
 /** Ekrana yalnız yeni kalemlerin payı çıkar. Masadaki diğer kişilerin hesabını göstermeyiz. */
-export async function quote(tx: Tx, ctx: TerminalCtx, cart: Awaited<ReturnType<typeof validateCart>>, ticket?: PosTicket, customerRef: string | null | undefined = ticket?.customerRef, orderType: 'DINE_IN' | 'TAKEAWAY' = 'TAKEAWAY') {
+export async function quote(tx: Tx, ctx: TerminalCtx, cart: Awaited<ReturnType<typeof validateCart>>, ticket?: PosTicket, guestRef?: string | null, orderType: 'DINE_IN' | 'TAKEAWAY' = 'TAKEAWAY') {
   const { accountId, branchId, businessId, timezone } = ctx;
   const selectedIds = ticket?.selectedPromoIds ?? [];
-  const { promos, usage, customerUsage, customerTypeId, lostCoupons } = await ticketPromotions(tx, ctx, selectedIds, { customerRef, ticketId: ticket?.id, frozen: ticket?.customerErasedAt ? ticket.promoNotes : null });
+  // Kartıyla giren misafirin siparişi adisyona onun adıyla yazılır; giriş yoksa adisyonun müşterisi geçerlidir.
+  const customerRef = guestRef === undefined ? ticket?.customerRef : guestRef;
+  const { promos, usage, customerUsage, hasCustomer, customerTypeId, memberId, lostCoupons } = await ticketPromotions(tx, ctx, selectedIds, { customerRef, ticketId: ticket?.id, frozen: guestRef === undefined ? erasedNotes(ticket?.customerErasedAt, ticket?.promoNotes) : null });
   const existing = ticket ? (await ticketPromoLines(tx, ticket.id)).promoLines : [];
   const frozen = ticket && livePayments({ payments: await tx.posTicketPayment.findMany({
     where: { accountId, ticketId: ticket.id }, select: { status: true },
   }) }).length > 0;
   const promo = applyPromotions(frozen ? [] : promos, [...existing, ...cart], {
-    now: new Date(), timezone, orderType: ticket?.orderType ?? orderType, branchId, hasCustomer: !!customerRef, customerTypeId, selectedIds, usage, customerUsage, lostCoupons,
+    now: new Date(), timezone, orderType: ticket?.orderType ?? orderType, branchId, hasCustomer, customerTypeId, memberId, selectedIds, usage, customerUsage, lostCoupons,
   });
   const rows = ticket ? await tx.posTicketLine.findMany({ where: { accountId, ticketId: ticket.id, removedAt: null } }) : [];
   const pricing = priceTicket([

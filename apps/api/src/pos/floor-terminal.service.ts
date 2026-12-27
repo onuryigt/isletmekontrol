@@ -25,6 +25,7 @@ import { StockOutDto } from './pos3.dto';
 import { terminalSettings } from './profiles.service';
 import { upcomingByTable } from './reservations/upcoming';
 import { lockView } from './tickets.service';
+import { OWNER_FIELDS, seesTicket, ticketOwner } from './ticket-visibility';
 import { tmsg } from '../i18n/msg';
 
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
@@ -63,8 +64,8 @@ export class PosFloorTerminalService {
           where: { branchId: ctx.branchId, status: 'OPEN', deliveries: { none: {} } },
           orderBy: { openedAt: 'asc' },
           select: {
-            id: true, number: true, version: true, tableId: true, total: true, guestCount: true, customerName: true, customerLabel: true,
-            waiterMembershipId: true, waiterName: true, openedAt: true, openedByName: true, lastOrderAt: true, billPrintedAt: true, billRequestedAt: true, payingAt: true,
+            id: true, number: true, version: true, tableId: true, total: true, guestCount: true, typeName: true, customerName: true, customerLabel: true,
+            ...OWNER_FIELDS, waiterName: true, openedAt: true, openedByName: true, lastOrderAt: true, billPrintedAt: true, billRequestedAt: true, payingAt: true,
             lockMembershipId: true, lockName: true, lockTerminalId: true, lockTerminalName: true, lockSince: true, lockExpiresAt: true,
             _count: { select: { lines: { where: { removedAt: null, parentLineId: null } } } },
           },
@@ -81,10 +82,12 @@ export class PosFloorTerminalService {
         total: t.total,
         itemCount: t._count.lines,
         guestCount: t.guestCount,
+        typeName: t.typeName,
         customerName: t.customerName,
         customerLabel: t.customerLabel,
         waiterMembershipId: t.waiterMembershipId,
         waiterName: t.waiterName,
+        ownerMembershipId: ticketOwner(t),
         openedAt: t.openedAt,
         openedByName: t.openedByName,
         lastOrderAt: t.lastOrderAt,
@@ -92,13 +95,15 @@ export class PosFloorTerminalService {
         billRequestedAt: t.billRequestedAt,
         payingAt: t.payingAt,
         lock: lockView(t, now),
+        // Kişiye kapalı adisyon: masanın dolu olduğu, kimin baktığı ve süresi görünür; tutar, ürün sayısı ve müşteri görünmez.
+        ...(seesTicket(ctx, t) ? {} : { hidden: true, total: 0, itemCount: 0, customerName: null, customerLabel: null }),
       });
       const byTable = new Map<string, ReturnType<typeof summary>[]>();
       const quick: ReturnType<typeof summary>[] = [];
       for (const t of tickets) {
         const s = summary(t);
         if (t.tableId) byTable.set(t.tableId, [...(byTable.get(t.tableId) ?? []), s]);
-        else quick.push(s);
+        else if (seesTicket(ctx, t)) quick.push(s);
       }
       // Masası arşivlenmiş ya da bölümü kapatılmış açık adisyonlar kaybolmasın: masasızlarla listelenir.
       const shown = new Set(areas.flatMap((a) => a.tables.map((t) => t.id)));

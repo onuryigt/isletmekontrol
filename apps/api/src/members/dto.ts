@@ -31,9 +31,9 @@ export class BulkMemberDto {
   @IsString() @Length(1, 100) expectedVersion: string;
 }
 
-/** Seçilen kişilere aynı rolü verme ya da hepsini pasife alma. */
+/** Seçilen kişilere aynı rolü verme hepsini pasife alma ya da yeniden etkinleştirme. */
 export class BulkMembersDto {
-  @IsIn(['ROLE', 'DISABLE']) action: 'ROLE' | 'DISABLE';
+  @IsIn(['ROLE', 'DISABLE', 'ENABLE']) action: 'ROLE' | 'DISABLE' | 'ENABLE';
   @ValidateIf((o: BulkMembersDto) => o.action === 'ROLE') @Transform(({ value }) => lower(value)) @IsUUID() roleId?: string;
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(BULK_MAX) @ArrayUnique((m: BulkMemberDto) => m?.id) @ValidateNested({ each: true }) @Type(() => BulkMemberDto)
   members: BulkMemberDto[];

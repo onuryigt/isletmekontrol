@@ -1,5 +1,5 @@
 import { IDBFactory } from 'fake-indexeddb';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { ApiError } from '../../../api/client';
 import { classifyPosError } from '../posApi';
@@ -118,4 +118,52 @@ it('geciken yerel kayıt QR zorunluluğunu geri alamaz, diğer görevli ve termi
   await expect(login()).rejects.toThrow();
   await save(ayse);
   await expect(login()).resolves.toMatchObject({ staff: ayse });
+});
+
+it.each(['ret', 'bekleme'])('QR zorunluluğunda silme sorunu (%s) çevrimiçi açılışı ve diğer personeli durdurmaz', async kind => {
+  const db = await setup();
+  const other = { ...ayse, membershipId: 'm-other' };
+  await rememberPin(db, { terminalId: 'term-1', staff: other, pin: '4826', session: { ...session, staff: other } }, { iterations: 1000, now: T0 });
+  const deletion = vi.spyOn(db, 'delete');
+  if (kind === 'ret') deletion.mockRejectedValueOnce(new Error('depo reddetti'));
+  else deletion.mockImplementationOnce(() => new Promise(() => undefined));
+  const roster = [{ ...ayse, qrOnly: true }, other];
+  await syncQrOnly(db, 'term-1', roster);
+  expect(await offlineAvailability(db, 'term-1', T0 + 1000)).toEqual({ 'm-other': { ok: true } });
+  await expect(offlineLogin(db, 'term-1', ayse, '4826', { now: T0 + 1000 })).rejects.toMatchObject({ code: 'POS_QR_ONLY' });
+  await expect(offlineLogin(db, 'term-1', other, '4826', { now: T0 + 1000 })).resolves.toMatchObject({ staff: other });
+  await syncQrOnly(db, 'term-1', [{ ...ayse, qrOnly: false }]);
+  expect(deletion).toHaveBeenCalledTimes(2);
+  await expect(offlineLogin(db, 'term-1', ayse, '4826', { now: T0 + 1000 })).rejects.toThrow();
+}, 2500);
+
+it('tam listeden düşüp yeniden eklenen görevlinin eski kaydı geri dönmez, diğer terminal korunur', async () => {
+  const db = await setup();
+  await rememberPin(db, { terminalId: 'term-2', staff: ayse, pin: '4826', session }, { iterations: 1000, now: T0 });
+  await syncQrOnly(db, 'term-1', [], { complete: true });
+  await syncQrOnly(db, 'term-1', [{ ...ayse, qrOnly: false }], { complete: true });
+  expect(await offlineAvailability(db, 'term-1', T0 + 100)).toEqual({});
+  expect(await offlineAvailability(db, 'term-2', T0 + 100)).toHaveProperty(ayse.membershipId);
+  await rememberPin(db, { terminalId: 'term-1', staff: ayse, pin: '6392', session }, { iterations: 1000, now: T0 + 200 });
+  await expect(offlineLogin(db, 'term-1', ayse, '6392', { now: T0 + 300 })).resolves.toMatchObject({ staff: ayse });
+});
+
+it('geciken giriş tam listeden çıkarılan kişinin kaydını geri getirmez', async () => {
+  const db = createPosDb(new IDBFactory());
+  const pending = rememberPin(db, { terminalId: 'term-1', staff: ayse, pin: '4826', session }, { iterations: 1000, now: T0 });
+  await syncQrOnly(db, 'term-1', [], { complete: true });
+  await pending;
+  expect(await db.getAll('pins')).toEqual([]);
+});
+
+it('yeni açılan kasada önceki oturumun listeden düşen kaydı temizlenir, kalan personel korunur', async () => {
+  const factory = new IDBFactory();
+  const db = createPosDb(factory);
+  const other = { ...ayse, membershipId: 'second' };
+  for (const staff of [ayse, other]) {
+    await rememberPin(db, { terminalId: 'term-1', staff, pin: '4826', session: { ...session, staff } }, { iterations: 1000, now: T0 });
+  }
+  const next = createPosDb(factory);
+  await syncQrOnly(next, 'term-1', [{ ...other, qrOnly: false }], { complete: true });
+  expect(await offlineAvailability(next, 'term-1', T0 + 500)).toEqual({ second: { ok: true } });
 });

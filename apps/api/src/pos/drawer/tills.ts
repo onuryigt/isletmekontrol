@@ -2,6 +2,8 @@
  * Açık kasanın durumu: iş günü bitti mi, süre sınırı aşıldı mı, bildirim
  * zamanı geldi mi. Ekran, panel özeti, ana sayfa ve zamanlayıcı aynı kuralı kullanır.
  */
+import type { PosDrawer } from '@prisma/client';
+
 import type { Tx } from '../../db/prisma.service';
 import { dayOf } from '../../finance/finance';
 import { businessToday, dayEnd, type FinBranch } from '../../finance/finance-common';
@@ -9,6 +11,17 @@ import { tmsg } from '../../i18n/msg';
 
 /** Şubenin tek kasası; ekranda ve bildirimde bu adla yazılır. */
 export const MAIN_TILL = tmsg('Ana kasa');
+
+/** Şubenin kasası; ilk istendiğinde oluşur. Yazım belli bir tekil anahtara bağlı değildir: şubeye ikinci kasa ekleyen geçiş bu sürüm açıkken çalışabilir. */
+export async function mainTill(tx: Tx, scope: { accountId: string; branchId: string }): Promise<PosDrawer> {
+  const where = { branchId: scope.branchId };
+  const found = await tx.posDrawer.findFirst({ where });
+  if (found) return found;
+  // Aynı anda iki ekran isteyebilir: ikincisi birincinin satırını okur.
+  await tx.posDrawer.createMany({ data: [{ accountId: scope.accountId, branchId: scope.branchId }], skipDuplicates: true });
+  return tx.posDrawer.findFirstOrThrow({ where });
+}
+
 /** İş günü bittikten sonra yöneticiye bildirim gitmeden önce beklenen süre. */
 export const TILL_GRACE_MINUTES = 60;
 

@@ -8,7 +8,7 @@
  * yalnızca işletmeyi kapsayan kişiye görünür. Satış ve kasa modülü de açık
  * olmalı.
  */
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PosMappingKind, Prisma, SalesSource } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 
@@ -38,6 +38,7 @@ import { dayCloseStatus, ISSUE_LABEL, receiptIssues, ReceiptIssue } from './reco
 import { discover, lockMappings, MAPPING_KINDS, resolve } from './resolve';
 import { openConnectionSecret, sealConnectionSecret } from './secret';
 import { syncStateOf } from './sync-state';
+import { dayReopened } from '../pos/drawer/day-parts';
 import { tmsg } from '../i18n/msg';
 import { trContains } from '../db/tr-search';
 
@@ -153,6 +154,18 @@ export interface DayCloseInput {
   enteredByName?: string | null;
 }
 
+/**
+ * Yeniden açılan günde her bölümün Z'si ötekinden düşülerek bulunur; elle değişirse sonraki gün sonu yanlış çıkar.
+ * Kasa kilidi alınır: gün o sırada yeniden açılıyor olabilir.
+ */
+async function assertNotDayPart(tx: Tx, branchId: string, date: Date, dayCloseId: string) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-kasa:' + branchId},0))`;
+  const days = await tx.posDrawerDay.findMany({ where: { branchId, businessDate: date }, select: { dayCloseId: true, reopenedAt: true } });
+  if (days.some((d) => d.dayCloseId === dayCloseId) && (days.length > 1 || days.some((d) => d.reopenedAt))) {
+    throw new ConflictException({ statusCode: 409, code: 'DAY_CLOSE_PART', message: tmsg('Bu gün yeniden açıldı ve gün sonları satış ekranında bölüm bölüm alındı. Bölümlerin kaydı elle değiştirilemez.') });
+  }
+}
+
 /** Aynı şube, gün, kaynak ve Z no için tek kayıt: varsa günceller. */
 export async function upsertDayClose(tx: Tx, z: DayCloseInput) {
   const date = new Date(`${z.businessDate}T00:00:00.000Z`);
@@ -170,6 +183,7 @@ export async function upsertDayClose(tx: Tx, z: DayCloseInput) {
     enteredByName: z.enteredByName ?? null,
   };
   if (existing) {
+    if (z.origin === 'MANUAL') await assertNotDayPart(tx, z.branchId, date, existing.id);
     // Değişen rapor yeniden kontrol edilir; aynısı tekrar geldiyse dokunulmaz.
     const same =
       existing.total === z.total && existing.receiptCount === z.receiptCount && existing.cashTotal === z.cashTotal && existing.cardTotal === z.cardTotal;
@@ -829,6 +843,8 @@ export class PosHubService {
         const zTotal = list.reduce((a, c) => a + c.total, 0);
         const tol = sourceId ? list[0].source?.reconcileTolerance ?? 100 : tolerance.get(branchId) ?? 100;
         const st = dayCloseStatus(zTotal, ours.net, tol);
+        // Yeniden açılan günün satışı sürüyor; fark ikinci gün sonuna kadar uyuşmazlık değildir.
+        const reopened = await dayReopened(tx, branchId, list[0].businessDate, list.map((c) => c.id));
         const zReceipts = list.every((c) => c.receiptCount !== null) ? list.reduce((a, c) => a + (c.receiptCount ?? 0), 0) : null;
         out.push({
           branchId,
@@ -841,7 +857,8 @@ export class PosHubService {
           ourTotal: toTl(ours.net),
           ourReceipts: ours.receipts,
           diff: toTl(st.diff),
-          status: st.status,
+          status: reopened ? 'OK' : st.status,
+          ...(reopened ? { reopened: true } : {}),
           toleranceTl: toTl(tol),
           closes: list.map((c) => ({
             id: c.id,
@@ -918,6 +935,7 @@ export class PosHubService {
       const z = await tx.posDayClose.findUnique({ where: { id }, include: { branch: { select: { name: true } } } });
       if (!z) throw new NotFoundException('Gün sonu raporu bulunamadı.');
       if (!access.coversBranch(PERM, { id: z.branchId, businessId: z.businessId })) throw new ForbiddenException('Bu şubenin gün sonu raporlarını değiştiremezsiniz.');
+      await assertNotDayPart(tx, z.branchId, z.businessDate, z.id);
       await tx.posDayClose.delete({ where: { id } });
       await audit(tx, access, {
         action: 'pos.day_close_deleted',

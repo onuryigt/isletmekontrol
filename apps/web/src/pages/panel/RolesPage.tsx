@@ -220,7 +220,7 @@ function RoleList({ access }: { access: MyAccess }) {
 
 export function initialMoves(catalog: PermissionDef[], access?: MyAccess): Record<string, Scope> {
   if (!access) return {};
-  const keys = ['POS_MOVE_TABLE', 'POS_MERGE_TABLE', 'POS_MOVE_LINES'];
+  const keys = ['POS_MOVE_TABLE', 'POS_MERGE_TABLE', 'POS_MERGE_AREAS', 'POS_MOVE_LINES'];
   return Object.fromEntries(catalog.filter((d) => keys.includes(d.key) && scopeOptions(d, access).includes('BRANCH')).map((d) => [d.key, 'BRANCH']));
 }
 

@@ -21,6 +21,7 @@ import type { StaffCtx } from '../pos-auth.service';
 import { tableLock } from '../ticket-ops';
 import { maskCustomer, PosTicketsService, type SeatedGuest, shortName } from '../tickets.service';
 import { eraseGuest, guestBlock, guestByPhone, guestPhone, guestViews, resolveGuest, sealBlock } from './guests';
+import { assertTicketsVisible, OWNER_FIELDS, publicTickets } from '../ticket-visibility';
 import { assertFree, branchTables, type BranchScope, holdsIn, liveTickets, type LiveTicket, seatedTables, suggestTables } from './holds';
 import type { CloseReservationDto, ConfirmReservationDto, CreateReservationDto, GuestCardDto, SeatReservationDto, SlotDto, SuggestDto, UpdateReservationDto } from './reservations.dto';
 import { businessDayOf, dayRange, DEFAULT_DURATION, LATE_AFTER, MAX_DURATION, MINUTE, minutesBetween, OCCUPIED_WARNING, plus, startOf } from './time';
@@ -322,6 +323,7 @@ export class ReservationsService {
       await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_tickets WHERE account_id = ${s.accountId}::uuid AND id = ${dto.ticketId}::uuid FOR UPDATE`);
       const target = await tx.posTicket.findFirst({ where: { id: dto.ticketId, branchId: s.branchId }, select: { tableId: true } });
       if (!target) throw new NotFoundException('Adisyon bulunamadı.');
+      await assertTicketsVisible(tx, ctx, [dto.ticketId]);
       if (!target.tableId) throw bad('RESERVATION_TICKET_NO_TABLE', tmsg('Seçilen adisyon bir masada değil.'));
       at = target.tableId;
       if (dto.tableIds && !dto.tableIds.includes(at)) throw bad('RESERVATION_TICKET_NO_TABLE', tmsg('Seçilen adisyon bu masalarda değil.'));
@@ -342,10 +344,10 @@ export class ReservationsService {
     await assertFree(tx, s, tables, now, endsAt, { id, ticketId: dto.ticketId });
 
     if (!dto.ticketId && !dto.newTicket) {
-      const open = await tx.posTicket.findMany({ where: { tableId: { in: wanted }, status: 'OPEN' }, select: { id: true, number: true, tableId: true }, orderBy: { openedAt: 'asc' } });
+      const open = await tx.posTicket.findMany({ where: { tableId: { in: wanted }, status: 'OPEN' }, select: { id: true, number: true, tableId: true, total: true, ...OWNER_FIELDS }, orderBy: { openedAt: 'asc' } });
       if (open.length) {
         const at = tables.find((x) => x.id === open[0].tableId)!;
-        throw conflict('TABLE_OCCUPIED', tmsg('{name} masasında açık adisyon var (#{number}).', { name: at.name, number: open[0].number }), { tickets: open });
+        throw conflict('TABLE_OCCUPIED', tmsg('{name} masasında açık adisyon var (#{number}).', { name: at.name, number: open[0].number }), { tickets: publicTickets(ctx, open) });
       }
     }
     const guest: SeatedGuest = { reservationId: id, customerRef: null, customerLabel: null };

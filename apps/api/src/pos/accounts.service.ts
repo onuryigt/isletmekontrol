@@ -13,13 +13,14 @@ import { tmsg } from '../i18n/msg';
 
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
-import { accountsDisabled, accountsEnabled, accountSummaries, COLLECT_METHOD_LABEL, CollectMethod, DEFAULT_TERM_DAYS, entryLabel, reversalView, type CollectionReversal } from './accounts';
-import { collectionResult, discountNote, discountOf, findCollection, picksOf, openTill, refuseReusedCollection, sameTill } from './collection-repeat';
+import { accountsDisabled, accountsEnabled, accountSummaries, COLLECT_METHOD_LABEL, CollectMethod, DEFAULT_TERM_DAYS, entryLabel, reversalView } from './accounts';
+import { collectionResult, discountNote, discountOf, findCollection, picksOf, openTill, refuseReusedCollection, sameTill, undoCollection } from './collection-repeat';
 import { entryMatches, aging, link, loadBook, lockParty, matchOldest, releaseCredits, ticketRows, wanted, type MatchBook } from './account-matching';
 import { takeCash } from './cash-limit';
 import { businessDayAt } from './drawer/session-day';
 import { loyaltyQuote } from './loyalty-pay';
 import type { StaffCtx } from './pos-auth.service';
+import { assertTicketsVisible } from './ticket-visibility';
 import type { CollectDto, CreatePosAccountDto, MatchAccountDto, ReverseCollectionDto } from './pos5-extras.dto';
 import { escapeLike, trContains } from '../db/tr-search';
 
@@ -415,22 +416,9 @@ export class PosAccountsService {
       if (e.branchId !== ctx.branchId) throw new ConflictException({ statusCode: 409, code: 'COLLECTION_OTHER_BRANCH', message: tmsg('Bu tahsilatı yalnız alındığı şube geri alabilir.') });
       await sameTill(tx, ctx.branchId, dto.sessionId, e.method === 'CASH');
       const now = new Date();
-      // Satır kasa kilidinden sonra yeniden okunur: süren sayım, kasasız tahsilatı bu arada kendi açılışına bağlamış olabilir.
-      const [state] = await tx.$queryRaw<{ counted: boolean }[]>(Prisma.sql`
-        SELECT s.closed_at IS NOT NULL OR pos_day_closed(e.account_id, e.branch_id, pos_business_day(e.account_id, e.branch_id, e.created_at AT TIME ZONE 'UTC')) AS counted
-        FROM pos_account_entries e LEFT JOIN pos_drawer_sessions s ON s.id = e.drawer_session_id AND s.account_id = e.account_id
-        WHERE e.id = ${e.id}::uuid`);
-      let back: string | null = null;
-      if (state.counted) {
-        const day = await businessDayAt(tx, ctx.accountId, ctx.branchId, now);
-        back = (await tx.posAccountEntry.create({ data: {
-          accountId: ctx.accountId, businessId: ctx.businessId, partyId: p.id, branchId: ctx.branchId, kind: 'COLLECTION', amount: -e.amount, method: e.method, note: dto.reason,
-          byMembershipId: ctx.membershipId, byName: ctx.staffName, terminalId: ctx.terminalId, businessDate: new Date(`${day}T00:00:00.000Z`), createdAt: now, reversesId: e.id,
-        } })).id;
-      }
-      const reversal: CollectionReversal = { at: now.toISOString(), byName: ctx.staffName, reason: dto.reason, entryId: back };
+      const { reversal, back } = await undoCollection(tx, ctx, e, dto.reason, now);
       const cut = await discountOf(tx, e);
-      const done = await tx.posAccountEntry.update({ where: { id: e.id }, data: { reversal: reversal as unknown as Prisma.InputJsonValue, ...(back ? {} : { reversedAt: now }) } });
+      const done = await tx.posAccountEntry.update({ where: { id: e.id }, data: { reversal, ...(back ? {} : { reversedAt: now }) } });
       if (cut) await tx.posAccountEntry.update({ where: { id: cut.id }, data: { reversedAt: now } });
       await releaseCredits(tx, cut ? [e.id, cut.id] : [e.id], dto.reason);
       await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, { action: 'ledger.party_updated', entityType: 'LEDGER_PARTY', entityId: p.id, meta: { posCollectionReversed: true, name: p.name, amount: e.amount + (cut?.amount ?? 0), method: e.method, reason: dto.reason, terminalId: ctx.terminalId } });
@@ -452,6 +440,9 @@ export class PosAccountsService {
 
   /** Ödeme ekranı: adisyonun sadakat durumu ve önerilen tutar. */
   loyalty(ctx: StaffCtx, ticketId: string) {
-    return this.run(ctx, (tx) => loyaltyQuote(tx, ctx, ticketId));
+    return this.run(ctx, async (tx) => {
+      await assertTicketsVisible(tx, ctx, [ticketId]);
+      return loyaltyQuote(tx, ctx, ticketId);
+    });
   }
 }

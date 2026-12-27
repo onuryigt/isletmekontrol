@@ -108,6 +108,7 @@ export async function rememberPin(
 ): Promise<void> {
   const id = keyOf(input.terminalId, input.staff.membershipId);
   if (input.staff.qrOnly) return revokePin(db, input.terminalId, input.staff.membershipId);
+  knownStaff(db, input.terminalId).add(input.staff.membershipId);
   const generation = revoked.get(db)?.get(id);
   if (generation?.blocked) return;
   const iterations = opts.iterations ?? PIN_ITERATIONS;
@@ -141,7 +142,7 @@ export async function rememberPin(
 export async function offlineAvailability(db: PosDb, terminalId: string, now = Date.now()): Promise<Record<string, OfflineAvailability>> {
   const out: Record<string, OfflineAvailability> = {};
   for (const r of await db.getAll<PinRecord>('pins')) {
-    if (r.terminalId !== terminalId) continue;
+    if (r.terminalId !== terminalId || revoked.get(db)?.get(r.key)?.blocked) continue;
     if (Date.parse(r.lastOnlineLoginAt) + PIN_RECORD_TTL_MS <= now) out[r.membershipId] = { ok: false, reason: 'Çevrimdışı giriş süresi doldu (7 gün)' };
     else if (r.lockedUntil && Date.parse(r.lockedUntil) > now) out[r.membershipId] = { ok: false, reason: `Çevrimdışı giriş ${timeOf(r.lockedUntil)}'e kadar kilitli` };
     else out[r.membershipId] = { ok: true };
@@ -157,7 +158,8 @@ export async function offlineAvailability(db: PosDb, terminalId: string, now = D
 const attemptChains = new Map<string, Promise<unknown>>();
 
 // Eski girişin geç tamamlanan yazımı, QR zorunluluğunu geri alamaz.
-const revoked = new WeakMap<PosDb, Map<string, { blocked: boolean }>>();
+type PinGuard = { blocked: boolean; cleaned?: boolean };
+const revoked = new WeakMap<PosDb, Map<string, PinGuard>>();
 
 function serialized<T>(key: string, work: () => Promise<T>): Promise<T> {
   const prev = attemptChains.get(key) ?? Promise.resolve();
@@ -170,21 +172,64 @@ function serialized<T>(key: string, work: () => Promise<T>): Promise<T> {
   return run;
 }
 
-export function revokePin(db: PosDb, terminalId: string, membershipId: string) {
-  const key = keyOf(terminalId, membershipId);
-  const map = revoked.get(db) ?? new Map<string, { blocked: boolean }>();
-  revoked.set(db, map);
-  map.set(key, { blocked: true });
-  return serialized(key, () => db.delete('pins', key));
+// Depo yanıt vermezse kasa kullanılabilir kalır. Eski PIN, silme başarıyla
+// tamamlanıp sunucu tekrar izin verene kadar hiçbir koşulda açılmaz.
+async function clearPin(db: PosDb, key: string, guard: PinGuard) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      db.delete('pins', key).then(() => { guard.cleaned = true; }),
+      new Promise<void>(resolve => { timer = setTimeout(resolve, 500); }),
+    ]);
+  } catch { /* Bir sonraki liste yenilemesinde yeniden dene. */ }
+  finally { clearTimeout(timer); }
 }
 
-export async function syncQrOnly(db: PosDb, terminalId: string, staff: { membershipId: string; qrOnly?: boolean }[]) {
-  await Promise.all(staff.map(person => {
+export function revokePin(db: PosDb, terminalId: string, membershipId: string) {
+  const key = keyOf(terminalId, membershipId);
+  const map = revoked.get(db) ?? new Map<string, PinGuard>();
+  revoked.set(db, map);
+  const guard = { blocked: true };
+  map.set(key, guard);
+  return serialized(key, () => clearPin(db, key, guard));
+}
+
+// Tam liste yenilenirken, henüz diske yazılmamış girişler de iptal edilebilmeli.
+const knownByTerminal = new WeakMap<PosDb, Map<string, Set<string>>>();
+function knownStaff(db: PosDb, terminalId: string) {
+  const terminals = knownByTerminal.get(db) ?? new Map<string, Set<string>>();
+  knownByTerminal.set(db, terminals);
+  const known = terminals.get(terminalId) ?? new Set<string>();
+  terminals.set(terminalId, known);
+  return known;
+}
+
+export async function syncQrOnly(db: PosDb, terminalId: string, staff: { membershipId: string; qrOnly?: boolean }[], options?: { complete: boolean }) {
+  const tasks: Promise<void>[] = [];
+  if (options?.complete) {
+    // Sadece sunucudan dönen tam terminal listesinde yokluk geçerlidir.
+    const current = new Set(staff.map(p => p.membershipId));
+    const known = knownStaff(db, terminalId);
+    const removed = new Set([...known].filter(id => !current.has(id)));
+    for (const id of removed) tasks.push(revokePin(db, terminalId, id));
+    known.clear();
+    for (const id of current) known.add(id);
+    tasks.push(db.getAll<PinRecord>('pins').then(async records => {
+      for (const r of records) {
+        if (r.terminalId !== terminalId || current.has(r.membershipId) || removed.has(r.membershipId)) continue;
+        await revokePin(db, terminalId, r.membershipId);
+      }
+    }));
+  }
+  await Promise.all([...tasks, ...staff.map(async person => {
     if (person.qrOnly) return revokePin(db, terminalId, person.membershipId);
     const key = keyOf(terminalId, person.membershipId);
     const map = revoked.get(db);
-    if (person.qrOnly === false && map?.get(key)?.blocked) map.set(key, { blocked: false });
-  }));
+    const guard = map?.get(key);
+    if (person.qrOnly !== false || !map || !guard?.blocked) return;
+    if (!guard.cleaned) await serialized(key, () => clearPin(db, key, guard));
+    if (map.get(key) === guard && guard.cleaned) map.set(key, { blocked: false });
+  })]);
 }
 
 const qrRequired = () => new ApiError(403, 'Bu hesap için telefonunuzla QR kodu okutun.', 'POS_QR_ONLY');

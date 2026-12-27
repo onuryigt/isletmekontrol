@@ -19,7 +19,7 @@ import { orderLineUnits, skippedBase } from './order-line-links';
 const EPS = 1e-6;
 
 /** Teslimde geri çevrilip stoktan düşülen malın hareketleri; `sourceId` teslim satırıdır. */
-const REFUSED = 'PURCHASE_REJECT';
+export const REFUSED = 'PURCHASE_REJECT';
 
 const wholeInvoices = async (tx: Tx, orderId: string) =>
   [

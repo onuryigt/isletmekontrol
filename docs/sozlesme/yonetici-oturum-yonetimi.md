@@ -36,7 +36,7 @@ Kapatma işlem kaydına yazılır, kişiye bildirim gider. "Hepsini kapat" bu he
 
 Oturumu kapatılan istemci 401 `SESSION_ENDED` alır ve giriş ekranına döner; bu davranış yeni değildir.
 
-## 2. Toplu rol ve pasife alma
+## 2. Toplu rol, pasife alma ve geri alma
 
 `POST /members/bulk` (200)
 
@@ -44,7 +44,7 @@ Oturumu kapatılan istemci 401 `SESSION_ENDED` alır ve giriş ekranına döner;
 { "action": "ROLE", "roleId": "uuid", "members": [{ "id": "uuid", "expectedVersion": "q3ZkT0…" }] }
 ```
 
-`action`: `ROLE` (`roleId` zorunlu) ya da `DISABLE`. En çok 100 kişi, her kişi bir kez. `expectedVersion` kişi listesindeki `version`'dır: sayı değil, içeriği anlamsız bir **metindir**. Listeden geldiği gibi geri gönderilir, hesaplanmaz ve karşılaştırılmaz; başka türde gönderilirse istek 400 ile reddedilir.
+`action`: `ROLE` (`roleId` zorunlu), `DISABLE` ya da `ENABLE` (pasife alınanı yeniden etkinleştirir). En çok 100 kişi, her kişi bir kez. `expectedVersion` kişi listesindeki `version`'dır: sayı değil, içeriği anlamsız bir **metindir**. Listeden geldiği gibi geri gönderilir, hesaplanmaz ve karşılaştırılmaz; başka türde gönderilirse istek 400 ile reddedilir.
 
 ```json
 { "done": 1, "unchanged": 1, "skipped": 1, "items": [
@@ -56,7 +56,7 @@ Oturumu kapatılan istemci 401 `SESSION_ENDED` alır ve giriş ekranına döner;
 - Her kişi ayrı işlenir ve tek kişilik `PATCH /members/:id` ile aynı kurallardan geçer. Birinin atlanması ötekileri durdurmaz.
 - `UNCHANGED`: kişi zaten istenen durumda. Yarıda kalan istek aynen tekrarlanabilir; ikinci kayıt ya da bildirim oluşmaz.
 - `pinRemoved`: yeni rol kasada geçmediği için kasa PIN'i kaldırıldı.
-- Atlama kodları: ortak kodlar ve `MEMBER_CHANGED` (sürüm eski, listeyi yenileyin), `ROLE_NOT_FOUND`, `ROLE_OWNER_ONLY`, `ROLE_ABOVE_YOUR_RIGHTS`, `LAST_OWNER`, `MEMBER_COURIER_SHIFT_OPEN`, `TILL_ROLE_NOT_ALLOWED`, `POS_PIN_BUSY` (tekrar deneyin), `NOT_ALLOWED`, `FAILED`. Bilinmeyen kodda `message` gösterilir. Tek kişilik uçta ayrı onay isteyen durumlar burada atlanır; kişi kendi sayfasından işlenir.
+- Atlama kodları: ortak kodlar ve `MEMBER_CHANGED` (sürüm eski, listeyi yenileyin), `ROLE_NOT_FOUND`, `ROLE_OWNER_ONLY`, `ROLE_ABOVE_YOUR_RIGHTS`, `LAST_OWNER`, `MEMBER_COURIER_SHIFT_OPEN`, `MEMBER_DEPARTED` (`ENABLE`: işten ayrılan kişi kendi kartından yeniden işe alınır), `TILL_ROLE_NOT_ALLOWED`, `POS_PIN_BUSY` (tekrar deneyin), `NOT_ALLOWED`, `FAILED`. Bilinmeyen kodda `message` gösterilir. Tek kişilik uçta ayrı onay isteyen durumlar burada atlanır; kişi kendi sayfasından işlenir.
 
 Ekran: sonucu özetler ("12 kişi güncellendi, 2 kişi atlandı"), atlananları adı ve `message` ile listeler.
 

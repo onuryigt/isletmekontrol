@@ -676,3 +676,11 @@ it('yalnız QR kullanıcısı PIN’im sayfasında PIN oluşturamaz', async () =
   expect(await screen.findByText(/telefonunuzdan QR kodu okutun/)).toBeVisible();
   expect(screen.queryByRole('button', { name: 'PIN belirle' })).toBeNull();
 });
+
+it('PIN yönetimi yasak kişide terminal listesinden QR ve PIN değiştirilemez', async () => {
+  renderApp('/panel/satis-ekrani/terminaller', { ...signedIn, routes: routes(posAccess(), {
+    'GET /pos/staff': [{ ...staffRow(), qrOnly: false, canManage: false }],
+  }) });
+  await screen.findByText('Deniz Kaya');
+  expect(screen.queryByRole('button', { name: /Yalnız QR ile giriş · Deniz Kaya|Deniz Kaya için PIN/ })).toBeNull();
+});

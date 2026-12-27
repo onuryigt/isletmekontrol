@@ -1,3 +1,4 @@
+import { useLanguage } from './terminalLanguage';
 /**
  * POS-4: masa taşıma, birleştirme ve ürün taşıma için hedef seçimi (masa
  * planının güncel özetinden: boş/dolu masalar, masasız açık adisyonlar) ve
@@ -81,18 +82,19 @@ export function TablePickerDialog({
   const ds = useDs();
   const ring = useFocusRing();
   const titleId = useId();
+  const { t: tr } = useLanguage();
   const [emptyOnly, setEmptyOnly] = useState(false);
   const [q, setQ] = useState('');
   const [multi, setMulti] = useState<{ table: FloorTable; area: FloorArea; tickets: FloorTicket[] } | null>(() =>
-    startTable ? { ...startTable, tickets: startTable.table.tickets.filter((x) => x.id !== current.id) } : null,
+    startTable ? { ...startTable, tickets: startTable.table.tickets.filter((x) => x.id !== current.id && !x.hidden) } : null,
   );
 
-  const candidates = (t: FloorTable) => t.tickets.filter((x) => x.id !== current.id);
+  const candidates = (t: FloorTable) => t.tickets.filter((x) => x.id !== current.id && !x.hidden);
   const areas = useMemo(
     () => (floor?.areas ?? []).map((a) => ({ area: a, tables: a.tables.filter((t) => (!emptyOnly || !t.tickets.length) && (!q.trim() || matchTable(t, a, q))) })).filter((a) => a.tables.length),
     [floor, q, emptyOnly],
   );
-  const quick = (floor?.quickTickets ?? []).filter((t) => !emptyOnly && t.id !== current.id);
+  const quick = (floor?.quickTickets ?? []).filter((t) => !t.hidden && !emptyOnly && t.id !== current.id);
 
   const pickTable = (table: FloorTable, area: FloorArea) => {
     const others = candidates(table);
@@ -104,6 +106,7 @@ export function TablePickerDialog({
 
   const disabledWhy = (t: FloorTable): string | null => {
     const others = candidates(t);
+    if (t.tickets.some(x => x.hidden) && (mode === 'MOVE_TABLE' || !others.length)) return tr('Tutar gizli', 'Amount hidden');
     if (mode === 'MOVE_TABLE' && t.id === current.tableId) return 'Bu masa';
     if (mode === 'MERGE' && !others.length) return t.tickets.length ? 'Bu adisyon' : 'Boş';
     if (mode === 'MOVE_LINES' && t.id === current.tableId && !others.length) return 'Bu masa';
@@ -189,6 +192,7 @@ export function TablePickerDialog({
                       {tables.map((t) => {
                         const why = disabledWhy(t);
                         const busy = t.tickets.length > 0;
+                        const hidden = t.tickets.some(x => x.hidden);
                         // Masa taşımada dolu masa = birleştirme önerisi: ayrı ton ve simge (seçili gibi görünmesin).
                         const mergeHint = busy && mode === 'MOVE_TABLE' && !why;
                         const total = t.tickets.reduce((a, x) => a + x.total, 0);
@@ -200,7 +204,7 @@ export function TablePickerDialog({
                             data-grid-item
                             disabled={!!why}
                             onClick={() => pickTable(t, area)}
-                            aria-label={`${t.name}, ${TABLE_STATE_LABEL[t.state]}${busy ? `, ${fmtMoney(total)}` : ''}${guests ? `, ${guests} kişi` : ''}${mergeHint ? ', birleştirme önerilir' : ''}${why ? ` (${why})` : ''}`}
+                            aria-label={`${t.name}, ${TABLE_STATE_LABEL[t.state]}${busy && !hidden ? `, ${fmtMoney(total)}` : ''}${guests ? `, ${guests} kişi` : ''}${mergeHint ? ', birleştirme önerilir' : ''}${why ? ` (${why})` : ''}`}
                             sx={{
                               display: 'block',
                               textAlign: 'left',
@@ -224,7 +228,7 @@ export function TablePickerDialog({
                             <Typography variant="caption" sx={{ display: 'block', color: ds.ink3 }}>
                               {why ?? (mergeHint ? 'Dolu · birleştirilir' : TABLE_STATE_LABEL[t.state])}
                             </Typography>
-                            {busy && (
+                            {busy && !hidden && (
                               <Typography variant="body2" fontWeight={600} sx={{ fontVariantNumeric: 'tabular-nums' }}>
                                 {fmtMoney(total)}
                                 {guests ? ` · ${guests} kişi` : ''}

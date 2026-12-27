@@ -1,3 +1,5 @@
+import { CurrencySummary } from './ForeignCount';
+import { CountSummary } from './CountSummary';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PosLanguage } from '../../../lib/posFloor';
@@ -572,4 +574,71 @@ it.each<PosLanguage>(['nl', 'ru', 'uz', 'pl', 'ro', 'sr'])('ara sayım metinleri
   text += page();
   for (const word of ['Ara sayım', 'önceki iş gününden', 'Kasa açık kalır', 'kaydedildi', 'Beklenen nakit', 'Fark', 'Kuryedeki',
     'Küpür', 'Sayılan', 'kontrol edin', 'isteğe bağlı', 'Liste yenilenemedi']) expect(text).not.toContain(word);
+});
+
+describe('Döviz sayımı', () => {
+  it('ara sayımda ayrı tuş takımı, sıfır ve boş değer ayrımı', async () => {
+    const { open, counts } = till({ foreignCurrencies: ['EUR', 'GBP', 'USD'] });
+    await open('spot');
+    type('Sayılan nakit', '12,50');
+    fireEvent.focus(screen.getByLabelText('Sayılan nakit (EUR)'));
+    key('3');
+    type('Sayılan nakit (GBP)', '0');
+    await send();
+    expect(counts()[0]).toMatchObject({ cash: 1250, foreign: [{ code: 'EUR', amount: 300 }, { code: 'GBP', amount: 0 }] });
+  });
+  it('bozuk, eksi veya sınır dışı döviz tutarı gönderilmez', async () => {
+    const { open } = till({ foreignCurrencies: ['EUR'] });
+    await open('spot');
+    type('Sayılan nakit', '0');
+    for (const bad of ['-1', '1,234', '3e2', '20000000.01']) {
+      type('Sayılan nakit (EUR)', bad);
+      expect(save()).toBeDisabled();
+    }
+    type('Sayılan nakit (EUR)', '3,01');
+    expect(save()).toBeEnabled();
+  });
+  it('gün sonunda 3 EUR yerel küpürlere eklenmeden gönderilir', async () => {
+    const { open, find } = till({ foreignCurrencies: ['EUR'] });
+    await open('close');
+    type('₺0,05 × adet', '2');
+    type('Sayılan nakit (EUR)', '3,00');
+    fireEvent.click(screen.getByText('Sayımı kaydet ve Z al'));
+    const confirm = screen.getByText('Günü kapat');
+    await waitFor(() => expect(confirm).toBeEnabled(), { timeout: 2500 });
+    fireEvent.click(confirm);
+    await waitFor(() => expect(find('POST', '/pos/day-end')).toHaveLength(1));
+    expect(find('POST', '/pos/day-end')[0].body).toMatchObject({
+      foreign: [{ code: 'EUR', amount: 300 }], denominations: [{ value: 50000, count: 0 }, { value: 5, count: 2 }],
+    });
+  });
+});
+
+it('kör sayımda beklenen döviz ve fark gizli kalır', () => {
+  const rows = [{ code: 'EUR', counted: 300, expected: 700, countedValue: 14500, diff: -400 }];
+  const ui = render(<CurrencySummary rows={rows} report={false} currency="TRY"/>);
+  expect(screen.getByText(/EUR/)).toHaveTextContent('3,00');
+  expect(ui.container).not.toHaveTextContent(/Beklenen|Fark|7,00|145,00/);
+  ui.rerender(<CountSummary data={{ ...result, countHidden: true, foreign: rows }}/>);
+  expect(ui.container).not.toHaveTextContent(/EUR|7,00|145,00/);
+});
+
+it('kısmi sayımın farkını sıfır göstermez, eski kayıtta TL karşılığı uydurmaz', () => {
+  const ui = render(<CurrencySummary rows={[{ code: 'EUR', counted: 300, partial: true, diff: null }]} report currency="TRY"/>);
+  expect(ui.container).toHaveTextContent('En az bir kasada sayılmadı');
+  expect(ui.container).not.toHaveTextContent(/Fark|₺/);
+  ui.rerender(<CurrencySummary rows={[{ code: 'EUR', counted: 0, expected: 300, diff: -300 }]} report currency="TRY"/>);
+  expect(ui.container).toHaveTextContent(/Beklenen nakit.*3,00.*Fark.*3,00/);
+});
+
+it('yenilemede döviz listesi değişirse eski sayımı göndermez', async () => {
+  const { open, counts, server } = till({ foreignCurrencies: ['EUR'] });
+  await open('spot');
+  type('Sayılan nakit', '12');
+  type('Sayılan nakit (EUR)', '3');
+  server.state = { ...server.state, foreignCurrencies: ['USD'] };
+  fireEvent.click(save());
+  await screen.findByLabelText('Sayılan nakit (USD)');
+  expect(counts()).toEqual([]);
+  expect(screen.getByLabelText('Sayılan nakit (USD)')).toHaveValue('');
 });

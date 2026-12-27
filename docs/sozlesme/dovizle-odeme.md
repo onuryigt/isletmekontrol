@@ -16,5 +16,5 @@ Sunucu hazır, ekran yapılmadı. Döviz tutarları dövizin yüzde biridir (25,
 ## Kasa sayımı
 - `GET /pos/day-end`: `foreignCurrencies` sayım formunda gösterilecek dövizler. O kasada döviz alındığını söylemez.
 - Ara sayım, kasa kapanışı ve gün sonu isteğinde `foreign: [{ code, amount }]`. `cash` ve `denominations` yalnız işletmenin birimidir; sunucu dövizi alındığı ortalama kurla ekler. Tam sayımda kur değişmiş olsa da fark çıkmaz.
-- Yanıtta `foreign: [{ code, expected, value, counted, diff }]`; `counted: null` sayılmadığını gösterir ve karşılığı nakit farkına düşer. Rapor yetkisi olmayan ara sayımda yalnız kendi yazdığını görür.
+- Yanıtta `foreign: [{ code, expected, value, counted, countedValue, diff }]`; `countedValue` sayılan dövizin karşılığıdır, eski kayıtlarda yoktur. `counted: null` sayılmadığını gösterir ve karşılığı nakit farkına düşer. Günün bir kasasında döviz sayılmadıysa gün toplamında `partial: true` gelir: `counted` öteki kasalarda sayılandır, `diff: null`; ekran "bir kasada sayılmadı" yazar. Rapor yetkisi olmayan ara sayımda yalnız kendi yazdığını görür.
 - Döviz kasada bırakılmaz: `carryOver` yalnız işletme birimidir. Dövizi sayımda teslim alın.

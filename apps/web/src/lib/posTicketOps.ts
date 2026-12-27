@@ -80,6 +80,7 @@ export interface OpsRoleLimit {
 }
 
 export interface OpsCan {
+  viewAllTickets?: boolean;
   treat: boolean;
   void: boolean;
   waste: boolean;
@@ -87,6 +88,7 @@ export interface OpsCan {
   priceOverride: boolean;
   moveTable: boolean;
   mergeTable: boolean;
+  mergeAreas?: boolean;
   moveLines: boolean;
   approve: boolean;
   /** POS-4b: fiyat artırma (POS_PRICE_INCREASE); yoksa eski sunucu: fiyat değiştirme yetkisi geçer. */
@@ -98,7 +100,7 @@ export interface OpsCan {
 }
 
 export interface TerminalOps {
-  /** Kesintide aynı hesabı yapmak için otomatik kampanyalar. */
+  /** Yalnız bu şubede geçerli otomatik kurallar. Alan yoksa koşullar bilinmiyor. */
   autoPromotions?: {
     timezone: string;
     items: (Omit<PromotionDef, 'startsAt' | 'endsAt'> & { startsAt: string | null; endsAt: string | null; used: number | null })[];
@@ -331,7 +333,7 @@ export function reasonError(err: unknown): { kind: ReasonKind; options: OpsReaso
 /** 409 yanıtındaki adisyon listesi (TABLE_OCCUPIED, POS_TARGET_AMBIGUOUS). */
 export function conflictTickets(err: unknown): { id: string; number: number; total?: number; customerName?: string | null }[] {
   const t = detailsOf(err).tickets;
-  return Array.isArray(t) ? (t as { id: string; number: number }[]).filter((x) => x && typeof x.id === 'string') : [];
+  return Array.isArray(t) ? (t as { id: string; number: number; hidden?: boolean }[]).filter((x) => x && !x.hidden && typeof x.id === 'string' && x.id.length > 0) : [];
 }
 
 export const isNetworkError = (err: unknown) => (err instanceof ApiError ? err.status === 0 : err instanceof TypeError);

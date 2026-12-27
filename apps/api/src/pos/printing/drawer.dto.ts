@@ -1,6 +1,6 @@
 /** POS-6 para çekmecesi, tartı ve cihaz komutu istek gövdeleri. */
-import { Transform } from 'class-transformer';
-import { IsDateString, IsIn, IsObject, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import { IsDateString, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
@@ -20,9 +20,14 @@ export class DrawerPaymentDto {
 }
 
 export class DrawerLogQueryDto {
-  @IsUUID() branchId!: string;
+  /** Boşsa `businessId`nin (o da boşsa hesabın) yetkili olunan bütün şubeleri. */
+  @IsOptional() @IsUUID() branchId?: string;
+  @IsOptional() @IsUUID() businessId?: string;
   @IsOptional() @IsDateString() from?: string;
   @IsOptional() @IsDateString() to?: string;
+  @IsOptional() @IsIn(['SALE', ...DRAWER_REASONS]) reason?: string;
+  @IsOptional() @IsUUID() staffId?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(1_000_000) skip?: number;
 }
 
 export class DeviceCommandDto {

@@ -20,8 +20,9 @@ const key = 'ik.pos.appearance';
 
 export function RegisterWorkspace({ children }: { children: ReactNode }) {
   const [mode, setMode] = useState<ColorMode>(() => {
-    try { return localStorage.getItem(key) === 'light' ? 'light' : 'dark'; }
-    catch { return 'dark'; }
+    // Açık görünüm varsayılandır; koyuyu seçmiş kişinin seçimi korunur.
+    try { return localStorage.getItem(key) === 'dark' ? 'dark' : 'light'; }
+    catch { return 'light'; }
   });
   const [tools, openTools] = useState(false);
   const [pending, setPending] = useState(0);

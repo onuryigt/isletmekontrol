@@ -59,6 +59,7 @@ export const POS_PANEL_FILES = [
   'pages/pos/delivery/statement.ts',
   'pages/pos/delivery/types.ts',
   'pages/pos/drawer/CountSummary.tsx',
+  'pages/pos/drawer/ForeignCount.tsx',
   'pages/pos/drawer/DrawerHistory.tsx',
   'pages/pos/drawer/Panel.tsx',
   'pages/pos/drawer/countMoney.ts',

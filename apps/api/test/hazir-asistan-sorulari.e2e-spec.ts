@@ -13,6 +13,7 @@ import { as, createTestApp, secretScan, signup, SignedUp, testEnv, uniqueEmail }
 import { AiConnectionsService } from '../src/ai/connections.service';
 import { AiService } from '../src/ai/ai.service';
 import { money } from '../src/ai/business-day';
+import { toolMeta } from '../src/ai/catalog';
 import { FinanceReportsService } from '../src/finance/finance-reports.service';
 import { SalesDepthService } from '../src/sales/sales-depth.service';
 
@@ -538,6 +539,139 @@ describe('hazır asistan soruları ve veri araçları', () => {
       expect(JSON.stringify(a)).not.toContain('Marjı düşük');
       expect((await ask('Eylül ayında menü önerileri', bare)).table ?? null).toBeNull();
       expect((await ask('Kadıköy Eylül ayında menü önerileri')).content).toContain('öneri çıkarılamıyor');
+    });
+  });
+
+  describe('mobil uygulama, personel dağılımı ve satın alan kişi', () => {
+    let C: SignedUp;
+    let second: string;
+    let oneBranch: string;
+    let noSales: string;
+    const askC = (body: string | Record<string, unknown>, token = C.token) => ask(body, token, C);
+    const KEYS = ['app_usage', 'app_payments', 'app_products', 'staff_demographics', 'staff_purchases'];
+
+    beforeAll(async () => {
+      C = await signup(app, 'Uygulamalı Kafe');
+      for (const m of ['AI', 'STOCK', 'POS', 'LOYALTY']) await api(C.token, C).put(`/modules/${m}`).send({ enabled: true }).expect(200);
+      second = (await api(C.token, C).post('/branches').send({ businessId: C.businessId, name: 'Sahil' }).expect(201)).body.id;
+      const ai = { permission: 'AI_USE', scope: 'ACCOUNT' };
+      const rights = ['SALES_VIEW', 'LOYALTY_MANAGE', 'STOCK_VIEW', 'PERSONNEL_VIEW'];
+      oneBranch = (await member('Tek Şube Müdürü', [ai, ...rights.map((permission) => ({ permission, scope: 'BRANCH' }))], C.branchId, C)).token;
+      noSales = (await member('İnsan Kaynakları', [ai, { permission: 'PERSONNEL_VIEW', scope: 'ACCOUNT' }], C.branchId, C)).token;
+      for (const [name, branch] of [['Kasa Görevlisi', C.branchId], ['Sahil Görevlisi', second]] as const) await member(name, [{ permission: 'SHIFT_VIEW', scope: 'OWN' }], branch, C);
+
+      const own = { account_id: C.accountId, business_id: C.businessId };
+      const person = (name: string) => insert('loyalty_members', { ...own, code: `U${randomUUID().slice(0, 7)}`, name, consent_at: new Date(), created_by_name: 'Test', created_at: new Date(), updated_at: new Date() });
+      const [zeynep, mert] = [await person('Müşteri Zeynep'), await person('Müşteri Mert')];
+      for (const [member_id, day] of [[zeynep, '2026-11-20'], [zeynep, '2026-12-03'], [zeynep, '2026-12-10'], [mert, '2026-12-10']] as const)
+        await db.query('INSERT INTO mobile_activity_days (account_id, business_id, member_id, day) VALUES ($1, $2, $3, $4)', [C.accountId, C.businessId, member_id, day]);
+      let number = 0;
+      const order = async (memberId: string, branch: string, at: string, items: Item[], back?: Item[]) => {
+        const total = items.reduce((a, i) => a + i[3], 0);
+        const saleId = await sale(C, C.businessId, branch, at, items);
+        const ticket = await insert('pos_tickets', { ...own, branch_id: branch, number: ++number, status: 'PAID', opened_by_name: 'Uygulama', sale_id: saleId, total, updated_at: new Date() });
+        // Aynı adisyondaki iki sipariş ürünleri iki kez saydırmaz.
+        for (let i = 0; i < 2; i++) await insert('mobile_orders', { ...own, branch_id: branch, member_id: memberId, ticket_id: ticket, kind: 'PICKUP', delivery_id: randomUUID(), client_op_id: randomUUID(), created_at: utc(at) });
+        if (!back) return;
+        const returned = await sale(C, C.businessId, branch, at, back, { type: 'RETURN' });
+        await insert('pos_refunds', { account_id: C.accountId, branch_id: branch, business_id: C.businessId, ticket_id: ticket, seq: 1, kind: 'PARTIAL', lines: '[]', payments: '[]', amount: back.reduce((a, i) => a + i[3], 0), sale_id: returned, reason: 'Test', by_name: 'Test' });
+      };
+      await order(zeynep, C.branchId, '2026-12-03T12:00', [['Tost', 'Yiyecek', 3, 30_000], ['Çay', 'İçecek', 5, 10_000]], [['Çay', 'İçecek', 1, 2_000]]);
+      await order(mert, second, '2026-12-10T12:00', [['Tost', 'Yiyecek', 2, 20_000]]);
+      await order(zeynep, C.branchId, '2026-11-20T12:00', [['Kahve', 'İçecek', 9, 90_000]]);
+      // Uygulamadan gelmeyen satış.
+      await sale(C, C.businessId, C.branchId, '2026-12-11T12:00', [['Limonata', 'İçecek', 50, 500_000]]);
+      const pay = (memberId: string, amount: number, at: string, status = 'PAID') => insert('mobile_payments', { ...own, member_id: memberId, amount, provider: 'TEST', status, created_at: utc(at), ...(status === 'PAID' ? {} : { closed_at: utc(at) }) });
+      await pay(zeynep, 30_000, '2026-12-03T12:00');
+      await pay(mert, 20_000, '2026-12-10T12:00');
+      await pay(mert, 5_000, '2026-12-11T12:00', 'REFUNDED');
+      await pay(zeynep, 90_000, '2026-11-20T12:00');
+
+      const store = async (branch: string) => (await db.query('SELECT id FROM stock_warehouses WHERE branch_id = $1 LIMIT 1', [branch])).rows[0]?.id ?? insert('stock_warehouses', { ...own, branch_id: branch, name: 'Depo', updated_at: new Date() });
+      const [w1, w2] = [await store(C.branchId), await store(second)];
+      const entry = (branch: string, warehouse: string, by: string, total: number, day: string, status = 'ACTIVE') => insert('stock_entries', { ...own, branch_id: branch, warehouse_id: warehouse, entry_date: day, total_amount: total, status, created_by_name: by, updated_at: new Date() });
+      await entry(C.branchId, w1, 'Ali Yılmaz', 40_000, '2026-12-05');
+      await entry(C.branchId, w1, 'Ali Yılmaz', 10_000, '2026-12-06');
+      await entry(second, w2, 'Ayşe Demir', 70_000, '2026-12-07');
+      await entry(C.branchId, w1, 'Ayşe Demir', 99_000, '2026-12-08', 'CANCELLED');
+      await entry(C.branchId, w1, 'Ali Yılmaz', 77_000, '2026-11-08');
+      const supplier = await insert('ledger_parties', { ...own, name: 'Toptancı', is_supplier: true, created_by_name: 'Test', updated_at: new Date() });
+      let no = 0;
+      const purchase = (branch: string, warehouse: string, by: string, total: number, status: string) => insert('purchase_orders', { ...own, branch_id: branch, warehouse_id: warehouse, number: ++no, supplier_id: supplier, status, approved_at: status === 'SENT' ? new Date() : null, order_date: '2026-12-09', total_amount: total, created_by_name: by, updated_at: new Date() });
+      await purchase(C.branchId, w1, 'Ali Yılmaz', 25_000, 'SENT');
+      await purchase(C.branchId, w1, 'Ali Yılmaz', 88_000, 'DRAFT');
+      await purchase(C.branchId, w1, 'Ali Yılmaz', 88_000, 'CANCELLED');
+    });
+
+    it('beş soru hazır sorularda görünür; izinsiz kişi görmez ve yanıt almaz', async () => {
+      const keys = async (token: string) => (await panel('/ai', {}, token, C)).presets.map((p: any) => p.key).filter((k: string) => KEYS.includes(k)).sort();
+      expect(await keys(C.token)).toEqual([...KEYS].sort());
+      expect(await keys(noSales)).toEqual([]);
+      for (const key of KEYS) expect([key, (await askC({ tool: key, text: toolMeta(key)!.question }, noSales)).table ?? null]).toEqual([key, null]);
+    });
+
+    it('uygulamayı kullananlar uygulama raporuyla aynıdır', async () => {
+      const a = await askC('Bu ay mobil uygulamayı kaç kişi kullandı?');
+      expect(a.intent).toBe('app_usage');
+      const r = (await panel('/mobile-admin/reports', { businessId: C.businessId, ...DECEMBER }, C.token, C)) as any;
+      expect([r.current.activeMembers, r.current.newUsers, r.current.inAppOrders]).toEqual([2, 1, 4]);
+      expect(a.table.rows).toEqual([['Uygulamalı Kafe', 2, r.previous.activeMembers, 1, 0, 4, tl(r.current.inAppSales - r.current.inAppRefunds)]]);
+      expect(a.content).toContain('2 üye kullandı');
+      expect(a.content).toContain('1 yeni kullanıcı');
+      expect(JSON.stringify(a)).not.toContain('Zeynep');
+    });
+
+    it('uygulama ödemeleri raporun ödeme özetiyle aynıdır', async () => {
+      const a = await askC('Bu ay mobil uygulamadan ne kadar ödeme alındı?');
+      expect(a.intent).toBe('app_payments');
+      const { payments } = (await panel('/mobile-admin/reports', { businessId: C.businessId, ...DECEMBER }, C.token, C)) as any;
+      expect([payments.count, payments.total, payments.refundTotal, payments.net]).toEqual([3, 55_000, 5_000, 50_000]);
+      expect(a.table.rows).toEqual([['Uygulamalı Kafe', 3, 2, tl(55_000), 1, tl(5_000), tl(50_000)]]);
+      expect(a.content).toContain(`3 ödeme, ${tl(55_000)}`);
+      expect((await askC('Mart ayında uygulama ödemeleri')).content).toContain('uygulamadan alınan ödeme yok');
+    });
+
+    it('uygulamada satılan ürünler: iade düşer, ortak adisyon bir kez sayılır', async () => {
+      const a = await askC('Bu ay mobil uygulamada en çok hangi ürünler satıldı?');
+      expect(a.intent).toBe('app_products');
+      expect(a.table.rows).toEqual([['Uygulamalı Kafe', 'Tost', 5, tl(50_000)], ['Uygulamalı Kafe', 'Çay', 4, tl(8_000)]]);
+      expect(a.content).toContain('Tost (5 adet)');
+      expect((await askC('Mart ayında uygulamada satılan ürünler')).content).toContain('uygulamadan satılan ürün yok');
+    });
+
+    it('uygulama sayıları işletmenindir: şube adıyla ve tek şube yetkisiyle verilmez', async () => {
+      for (const key of ['app_usage', 'app_payments', 'app_products']) {
+        const q = toolMeta(key)!.question;
+        const byBranch = await askC(`Sahil ${q}`);
+        expect([key, byBranch.table ?? null]).toEqual([key, null]);
+        expect(byBranch.content).toContain('şubelere ayrılmaz');
+        const limited = await askC({ tool: key, text: q }, oneBranch);
+        expect([key, limited.table ?? null]).toEqual([key, null]);
+        expect(limited.content).toContain('işletmenin tamamında');
+      }
+    });
+
+    it('personel dağılımı raporun gizlediği küçük grupları açmaz', async () => {
+      const few = await askC('Personelin yaş, cinsiyet ve kıdem dağılımı nasıl?');
+      expect(few.intent).toBe('staff_demographics');
+      expect(few.table.rows.length).toBeGreaterThan(0);
+      const r = await panel('/sales-reports/staff-demographics', TODAY, C.token, C);
+      expect(few.table.rows).toEqual(r.rows.map((x: any) => [x.dimension, x.group, x.count ?? 'Gizli', x.share === null ? 'Gizli' : pct(x.share)]));
+      expect(few.content).toContain('4 personel');
+      expect((await askC('Sahil personelinin yaş dağılımı')).content).toContain('3 kişiden az');
+      expect((await askC({ tool: 'staff_demographics', text: 'Geçen ay personelin yaş dağılımı' })).table ?? null).toBeNull();
+    });
+
+    it('kimin ne kadar satın aldığı: iptal ve taslak sayılmaz, ad yalnız tabloda', async () => {
+      const a = await askC('Bu ay kim ne kadar satın alma yaptı?');
+      expect(a.intent).toBe('staff_purchases');
+      expect(a.table.rows).toEqual([['Ayşe Demir', 1, tl(70_000), 0, tl(0)], ['Ali Yılmaz', 2, tl(50_000), 1, tl(25_000)]]);
+      expect(a.content).toContain(`3 mal girişi, ${tl(120_000)}`);
+      expect(a.content).toContain(`1 satın alma siparişi, ${tl(25_000)}`);
+      expect(a.content).not.toMatch(/Ayşe|Ali/);
+      const own = await askC('Bu ay kim ne kadar satın alma yaptı?', oneBranch);
+      expect(own.table.rows).toEqual([['Ali Yılmaz', 2, tl(50_000), 1, tl(25_000)]]);
+      expect((await askC('Mart ayında kim ne kadar satın alma yaptı?')).content).toContain('mal girişi ya da satın alma siparişi yok');
     });
   });
 

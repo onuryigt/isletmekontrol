@@ -21,7 +21,7 @@ export function QrOnlyButton({ membershipId, name, enabled }: {
       onClick={() => { save.reset(); setChoice(!enabled); }}>{label}</Button>
     <ConfirmDialog open={choice === !enabled} title={name + ' · ' + label} confirmLabel={label}
       text={enabled ? t('Eski PIN geri gelmez. PIN ile giriş için yeni bir PIN belirleyin.')
-        : t('Mevcut PIN silinir. Giriş ve onay için telefon gerekir. Çevrimdışı kasalarda değişiklik personel listesi yenilenince uygulanır.')}
+        : t('Mevcut PIN silinir. Giriş ve onay için telefon gerekir. Çevrimdışı kasalarda değişiklik personel listesi yenilenince uygulanır. İnternet kesilirse bu kişi giriş yapamaz. Şubede PIN ile girebilen en az bir kişi bırakın.')}
       danger={!enabled} busy={save.isPending} error={save.error} onClose={() => setChoice(undefined)}
       onConfirm={() => { if (choice === !enabled) save.mutate(choice, { onSuccess: () => setChoice(undefined) }); }} />
   </>;

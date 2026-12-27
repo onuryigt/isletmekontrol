@@ -526,11 +526,11 @@ function StaffPins({ branchId, branchName, narrow }: { branchId: string; branchN
       .join(' · ');
   const actions = (p: PosStaffRow) => (
     <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap justifyContent={narrow ? 'flex-start' : 'flex-end'}>
-      <QrOnlyButton key={p.membershipId} membershipId={p.membershipId} name={p.name} enabled={p.qrOnly} />
-      {!p.qrOnly && <Button size="small" onClick={() => { setPin.reset(); setSetting(p); }} aria-label={(p.hasPin ? translate('{ad} için PIN\'i yenile', { ad: p.name }) : translate('{ad} için PIN belirle', { ad: p.name }))}>
+      {p.canManage !== false && <QrOnlyButton key={p.membershipId} membershipId={p.membershipId} name={p.name} enabled={p.qrOnly} />}
+      {p.canManage !== false && !p.qrOnly && <Button size="small" onClick={() => { setPin.reset(); setSetting(p); }} aria-label={(p.hasPin ? translate('{ad} için PIN\'i yenile', { ad: p.name }) : translate('{ad} için PIN belirle', { ad: p.name }))}>
         {p.hasPin ? translate("PIN'i yenile") : translate('PIN belirle')}
       </Button>}
-      {!p.qrOnly && p.hasPin && (
+      {p.canManage !== false && !p.qrOnly && p.hasPin && (
         <Button size="small" color="error" onClick={() => setClearing(p)} aria-label={translate('{name} PIN\'ini kaldır', { name: p.name })}>
           {translate('PIN\'i kaldır')}
         </Button>

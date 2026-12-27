@@ -266,6 +266,9 @@ export const AUDIT_ACTIONS = {
   'ledger.invoice_unapproved': 'Fatura onayı kaldırıldı',
   'ledger.invoice_cancelled': 'Fatura iptal edildi',
   'ledger.invoice_branch_moved': 'Belge başka şubeye taşındı',
+  'ledger.invoice_return_created': 'Faturadan iade açıldı',
+  'ledger.invoice_return_linked': 'İade faturası asıl faturaya bağlandı',
+  'ledger.invoice_return_unlinked': 'İade faturasının bağı kaldırıldı',
   'ledger.allocations_saved': 'Ödeme ya da tahsilat faturalarla eşlendi',
   // cari2 (B): cari ilişkileri.
   'ledger.payment_plan_created': 'Taksitli ödeme planı oluşturuldu',
@@ -385,6 +388,8 @@ export const AUDIT_ACTIONS = {
   'production.order_completed': 'İş emri tamamlandı',
   'production.order_reversed': 'İş emri geri alındı (stok hareketleri ters çevrildi)',
   'production.order_cancelled': 'İş emri iptal edildi',
+  'production.cutting_recorded': 'Parçalama kaydedildi (ürün düştü, parçalar girdi)',
+  'production.cutting_reversed': 'Parçalama geri alındı (stok hareketleri ters çevrildi)',
   // Kardo üstünlük turu (sevkiyat)
   'stock.transfer_difference': 'Depo transferi farkla teslim alındı (eksik, fazla ya da hasarlı)',
   'stock.transfer_difference_invoice_drafted': 'Teslim farkından fark (iade) faturası taslağı açıldı',
@@ -498,6 +503,7 @@ export const AUDIT_ACTIONS = {
   'pos.category_archived': 'Ürün kategorisi kaldırıldı',
   'pos.day_close_saved': 'Gün sonu (Z) raporu girildi',
   'pos.day_close_deleted': 'Gün sonu (Z) raporu silindi',
+  'pos.day_reopened': 'Alınan gün sonu yeniden açıldı',
   // 52. aşama: yerel kasa ajanı, kaynak duraklatma, veri API'si
   'pos.source_paused': 'Satış kaynağı duraklatıldı',
   'pos.source_resumed': 'Satış kaynağı yeniden açıldı',
@@ -709,6 +715,7 @@ export const AUDIT_ACTIONS = {
   'pos.item_tag_updated': 'Ürün etiketi değişti',
   'pos.item_tag_archived': 'Ürün etiketi arşivlendi',
   'pos.item_tag_items': 'Etiketin ürünleri değişti',
+  'pos.sales_counter_settings': 'Misafire gösterilen satış sayacı değişti',
   'pos.app_menu_settings': 'Uygulama menüsü ayarları değişti',
   'pos.qr_slug_changed': 'Özel menü adresi değişti',
   'pos.qr_view_created': 'QR menü görünümü eklendi',
@@ -775,6 +782,12 @@ export const AUDIT_ACTIONS = {
   'pos.promotion_restored': 'Promosyon arşivden çıkarıldı',
   'pos.coupons_generated': 'Kupon kodu üretildi',
   'pos.coupons_cancelled': 'Kupon kodu iptal edildi',
+  'pos.gift_group_saved': 'Hediye kartı grubu eklendi ya da değişti',
+  'pos.gift_cards_created': 'Hediye kartı eklendi',
+  'pos.gift_card_updated': 'Hediye kartı değişti',
+  'pos.gift_card_granted': 'Hediye kartına bakiye verildi ya da düşüldü',
+  'pos.gift_card_loaded': 'Hediye kartına para yüklendi',
+  'pos.gift_card_load_reversed': 'Hediye kartı yüklemesi geri alındı',
   'pos.promotion_order_updated': 'Promosyon öncelik sırası değişti',
   // POS-3 geriye dönük (D3-1)
   'pos.tables_reordered': 'Masa sırası değiştirildi',
@@ -785,6 +798,7 @@ export const AUDIT_ACTIONS = {
   'pos.offline_cash_diff': 'Çevrimdışı alınan nakit adisyona işlenemedi: kasa farkı yazıldı',
   'pos.cash_diff_declared': 'Kasa farkındaki nakit için kasada başka karar yazıldı, fark değişmedi',
   'pos.payment_abandoned': 'Yanıtı kaybolan ödeme "alınmadı" diye kapatıldı',
+  'pos.payment_device_returned': 'Yanıtı kaybolan kart ödemesi cihazdan iade edildi diye kapatıldı',
   'pos.payment_abandoned_late': '"Alınmadı" diye kapatılan ödeme sonradan geldi, adisyona işlenmedi',
   'pos.offline_card_matched': 'Çevrimdışı alınan kart ödemesi eşlendi',
   // Adisyon düzeltme: satılmış kalemin ürünü

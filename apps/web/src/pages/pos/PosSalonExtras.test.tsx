@@ -1,3 +1,6 @@
+import { TicketChooser } from './TableDialogs';
+import { cachedFloor } from './offline/cachedAccess';
+import { TablePickerDialog } from './TableMoveDialogs';
 import { openBasketTools } from './ticketPanelTestTools';
 /**
  * POS-3 geriye dönük düzeltmeler, satış ekranı (Kardo çizelgesi §2.5):
@@ -381,12 +384,12 @@ describe('renk tabanı ve aksesuar şekli satış ekranında (D3-13, D3-2)', () 
     // Akış yokken bir yoklama aralığı ilerlet, yeni bölüm ayarı aynı karta yansısın.
     await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
     expect(card).toHaveAttribute('data-timer', '#E6A700');
-    expect(card).toHaveAccessibleName(/renk eşiği aşıldı/);
+    expect(card).toHaveAccessibleName(/bekleme sınırı aşıldı/);
   });
 
   it('hesap istenen masada renk nötr', async () => {
     renderPos(baseRoutes(cfgOf({}), () => floorOf([open({ billRequestedAt: ago(1), lastOrderAt: null })], { colorBase: 'OPENED' })));
-    const card = await screen.findByRole('button', { name: /^Masa 2, Hesap istendi/ });
+    const card = await screen.findByRole('button', { name: /^Masa 2, Hesap istedi/ });
     expect(card).not.toHaveAttribute('data-timer');
   });
 
@@ -398,22 +401,27 @@ describe('renk tabanı ve aksesuar şekli satış ekranında (D3-13, D3-2)', () 
     renderPos(baseRoutes(cfgOf({}), () => floorOf([
       printed(1, 4, 40), printed(2, 5, 40), printed(3, 5, 10),
     ], { colorBase: 'LAST_ORDER' })));
-    const first = await screen.findByRole('button', { name: /^Masa 1, Hesap istendi/ });
+    const first = await screen.findByRole('button', { name: /^Masa 1, Hesap istedi/ });
     expect(first).not.toHaveAttribute('data-timer');
-    expect(first).toHaveAccessibleName(/Hesap yazdırıldı/);
-    expect(first).toHaveStyle({ borderColor: '#9e9e9e' });
-    const second = screen.getByRole('button', { name: /^Masa 2, Hesap istendi/ });
-    expect(second).not.toHaveAccessibleName(/Hesap yazdırıldı/);
+    expect(first).toHaveAccessibleName(/Hesap basıldı/);
+    // Basılmış hesap artık istek değildir: safran dolgu yazıya döner.
+    expect(first).toHaveAttribute('data-fill', 'busy');
+    expect(within(first).getByText('Hesap basıldı')).toBeVisible();
+    const second = screen.getByRole('button', { name: /^Masa 2, Hesap istedi/ });
+    expect(second).not.toHaveAccessibleName(/Hesap basıldı/);
+    expect(second).toHaveAttribute('data-fill', 'bill');
     expect(second).toHaveAttribute('data-table-id', 'tb-2');
     expect(second).toHaveAttribute('data-timer', '#E6A700');
-    expect(screen.getByRole('button', { name: /^Masa 3, Hesap istendi/ })).not.toHaveAttribute('data-timer');
+    expect(screen.getByRole('button', { name: /^Masa 3, Hesap istedi/ })).not.toHaveAttribute('data-timer');
   });
 
   it('daire aksesuar krokide daire çizilir', async () => {
+    localStorage.setItem('ik.pos.floorView', 'plan');
     renderPos(baseRoutes(cfgOf({}), () => floorOf([table({})])));
     await screen.findByRole('button', { name: /^Masa 1, Boş/ });
     const pool = screen.getByText('Havuz');
     expect(pool).toHaveAttribute('data-shape', 'ROUND');
+    expect(pool).toHaveStyle({ borderRadius: '50%' });
   });
 });
 
@@ -570,4 +578,75 @@ it('kg sayacında virgüllü gram kabul eder, fazla ondalığı yuvarlamaz', asy
   expect(toggle).not.toHaveBeenCalled();
   await userEvent.type(input, '{Backspace}{Enter}');
   expect(toggle).toHaveBeenCalledWith({ menuItemId: menu.items[0].id }, true, 0.123);
+});
+
+describe('Kişiye kapalı masa', () => {
+  const restricted = () => fticket({ hidden: true, itemCount: 0, total: 0 });
+  it.each([false, true])('dolu masada sıfır bakiye göstermez, adisyonu açmayı denemez (çoklu %s)', async multiTicket => {
+    const api = renderPos(baseRoutes(cfgOf({ multiTicket, askGuestCount: true }), () => floorOf([
+      table({ id: 'tb-2', name: 'Masa 2', tickets: [restricted()] }),
+    ])));
+    const card = await screen.findByRole('button', { name: /^Masa 2,/ });
+    expect(card).toHaveTextContent('Tutar gizli');
+    expect(card).not.toHaveTextContent('₺0,00');
+    expect(screen.queryByRole('button', { name: /^Adisyon #40,/ })).toBeNull();
+    await userEvent.click(card);
+    if (multiTicket) {
+      const dialog = await screen.findByRole('dialog', { name: /adisyon seçin/ });
+      expect(within(dialog).queryByRole('button', { name: /^Adisyon #40/ })).toBeNull();
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Yeni adisyon' }));
+      expect(await screen.findByRole('dialog', { name: /Salon · Masa 2/ })).toBeVisible();
+    } else {
+      expect(await screen.findByText('Bu adisyonu görüntüleme yetkiniz yok.')).toBeVisible();
+    }
+    expect(api.find('GET', '/pos/tickets/tk-2')).toHaveLength(0);
+  });
+  it('aynı masada yalnız erişilebilen adisyonu seçtirir ve kısmi toplamı masa toplamı diye göstermez', async () => {
+    renderPos(baseRoutes(cfgOf({ multiTicket: true }), () => floorOf([
+      table({ id: 'tb-2', name: 'Masa 2', tickets: [restricted(), fticket({ id: 'mine', number: 41, waiterMembershipId: 'm-ayse' })] }),
+    ])));
+    const card = await screen.findByRole('button', { name: /^Masa 2,/ });
+    expect(card).toHaveTextContent('Tutar gizli');
+    expect(card).not.toHaveTextContent('₺45,00');
+    await userEvent.click(card);
+    const dialog = await screen.findByRole('dialog', { name: /adisyon seçin/ });
+    expect(within(dialog).queryByRole('button', { name: /^Adisyon #40/ })).toBeNull();
+    expect(within(dialog).getByRole('button', { name: /^Adisyon #41/ })).toBeEnabled();
+  });
+});
+
+it.each(['MOVE_LINES', 'MOVE_TABLE', 'MERGE'] as const)('gizli adisyonu hedef olarak sunmaz (%s)', async mode => {
+  const onPick = vi.fn();
+  const floor = floorOf([table({ id: 'tb-2', name: 'Masa 2', state: 'OPEN', tickets: [fticket({ hidden: true, total: 0, itemCount: 0 })] })]);
+  render(<ThemeProvider theme={makeTheme('light')}>
+    <TablePickerDialog mode={mode} floor={floor} current={ticketOf()} loading={false} error={null} now={Date.now()}
+      membershipId="m-ayse" onClose={vi.fn()} onRetry={vi.fn()} onPick={onPick} />
+  </ThemeProvider>);
+  const target = await screen.findByRole('button', { name: /^Masa 2,/ });
+  expect(target).toBeDisabled();
+  expect(target).toHaveTextContent('Tutar gizli');
+  expect(target).not.toHaveAccessibleName(/₺0,00/);
+  target.click();
+  expect(onPick).not.toHaveBeenCalled();
+});
+
+it('eksik kayıtta adisyon seçici bilinmeyen tutarı sıfır diye okumaz', () => {
+  const floor = floorOf([table({ tickets: [fticket({ hidden: true, total: 0 })] })]);
+  const tickets = cachedFloor(floor, 'ali', 'all', true).areas[0].tables[0].tickets;
+  render(<TicketChooser open tableName="Masa 2" tickets={tickets} now={Date.now()} membershipId="ali"
+    canAdd={false} onClose={vi.fn()} onPick={vi.fn()} onNew={vi.fn()} />);
+  const button = screen.getByRole('button', { name: /Adisyon #40/ });
+  expect(button).toHaveAccessibleName(/Tutar bilinmiyor/);
+  expect(button).toHaveTextContent('Tutar bilinmiyor');
+  expect(button).not.toHaveTextContent('₺0,00');
+});
+
+it('kayıtlı izin reddedilmişse ana kasa ve yerel kayıttan müşteri ve tutar göstermez', () => {
+  const mine = fticket({ ownerMembershipId: 'ali', customerName: 'Deneme', customerLabel: 'Etiket' });
+  const floor = { ...floorOf([table({ tickets: [mine] })]), quickTickets: [mine] };
+  const result = cachedFloor(floor, 'ali', 'denied', true);
+  expect(result.quickTickets).toEqual([]);
+  expect(result.areas[0].tables[0].tickets[0]).toMatchObject({
+    hidden: true, amountUnknown: false, total: 0, itemCount: 0, customerName: null, customerLabel: null,
+  });
 });
