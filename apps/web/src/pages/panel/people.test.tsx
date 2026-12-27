@@ -151,6 +151,53 @@ describe('kişiler listesi', () => {
     ],
   });
 
+  async function inviteConflict(code: string) {
+    let sent = false;
+    const email = 'davet@ornek.com';
+    const { api } = renderApp('/panel/kisiler', { ...signedIn, routes: {
+      ...routes(),
+      'GET /roles': [{ id: STAFF_ROLE, name: 'Personel', templateKey: 'STAFF', isOwner: false, permissions: [] }],
+      'GET /invitations': () => sent ? [{
+        id: 'inv-1', email, roleId: STAFF_ROLE, units: [], createdAt: '2026-12-01T00:00:00Z', expiresAt: '2026-12-08T00:00:00Z',
+      }] : [],
+      'POST /invitations': () => {
+        sent = true;
+        return { status: 409, body: { code, message: 'Davet kaydedilemedi.' } };
+      },
+    } });
+    await screen.findByRole('list', { name: 'Ekip' });
+    await userEvent.click(screen.getByRole('button', { name: 'Kişi davet et' }));
+    const form = within(await screen.findByRole('dialog'));
+    const field = form.getByRole('textbox', { name: 'E-posta' });
+    await userEvent.type(field, email);
+    const create = form.getByRole('button', { name: 'Davet oluştur' });
+    await userEvent.click(create);
+    await form.findByText('Davet kaydedilemedi.');
+    return { api, form, field, create, email };
+  }
+
+  it('ikinci daveti engeller ve yenilenen bekleyen davetler listesini açar', async () => {
+    const { api, form, field, create, email } = await inviteConflict('INVITATION_PENDING');
+    expect(create).toBeDisabled();
+    await userEvent.type(field, '{Enter}');
+    await userEvent.click(await form.findByRole('button', { name: 'Bekleyen davetler (1)' }));
+    expect(await screen.findByRole('button', { name: email + ' davetini yeniden gönder' })).toBeInTheDocument();
+    expect(api.find('POST', '/invitations')).toHaveLength(1);
+  });
+
+  it('bekleyen davet uyarısı yeni adresin gönderilmesini engellemez', async () => {
+    const { field, create } = await inviteConflict('INVITATION_PENDING');
+    await userEvent.clear(field);
+    await userEvent.type(field, 'baska@ornek.com');
+    expect(create).toBeEnabled();
+  });
+
+  it('başka bir çakışmayı bekleyen davet saymaz', async () => {
+    const { form, create } = await inviteConflict('BRANCH_LIMIT');
+    expect(form.queryByRole('button', { name: /Bekleyen davetler/ })).not.toBeInTheDocument();
+    expect(create).toBeEnabled();
+  });
+
   it('her kişinin şu anki durumunu ve ayın saatlerini gösterir', async () => {
     renderApp('/panel/kisiler', { ...signedIn, routes: routes() });
     const list = await screen.findByRole('list', { name: 'Ekip' });

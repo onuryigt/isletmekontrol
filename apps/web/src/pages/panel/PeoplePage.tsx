@@ -345,6 +345,7 @@ export function PeoplePage() {
         </Tabs>
       )}
       <ErrorAlert error={members.error ?? remove.error} />
+      {tab === 'invitations' && canManage && <ErrorAlert error={invitations.error} />}
 
       {listing &&
         (members.isPending ? (
@@ -603,10 +604,20 @@ export function PeoplePage() {
             )}
           </>
         ))}
-      {tab === 'invitations' && canManage && <PendingInvitations invitations={invitations.data} loading={invitations.isPending} roles={roles.data ?? []} label={label} />}
+      {tab === 'invitations' && canManage && !invitations.isError && <PendingInvitations invitations={invitations.data} loading={invitations.isPending} roles={roles.data ?? []} label={label} />}
       {tab === 'changes' && canFile && <PendingChanges changes={pendingChanges} loading={changes.isPending} />}
 
-      {inviting && <InviteDialog roles={roles.data ?? []} onClose={() => setInviting(false)} />}
+      {inviting && canManage && (
+        <InviteDialog
+          roles={roles.data ?? []}
+          onClose={() => setInviting(false)}
+          pending={{
+            count: pendingInvites,
+            refresh: () => { void invitations.refetch(); },
+            open: () => { setInviting(false); setTab('invitations'); },
+          }}
+        />
+      )}
       {wage && <WageDialog membershipId={wage.id} personName={wage.user.fullName} onClose={() => setWage(null)} />}
       {editing && <MemberDialog member={editing} roles={roles.data ?? []} onClose={() => setEditing(null)} />}
       <ConfirmDialog

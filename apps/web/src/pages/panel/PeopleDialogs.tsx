@@ -25,6 +25,7 @@ import {
 } from '@mui/material';
 import { FormEvent, useState } from 'react';
 
+import { ApiError } from '../../api/client';
 import type { CreatedInvitation, Invitation, Member, PersonRights, ResentInvitation, Role, Unit } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading } from '../../components/common';
 import { UnitPicker } from '../../components/UnitPicker';
@@ -122,7 +123,11 @@ export function PendingInvitations({ invitations, loading, roles, label }: { inv
   );
 }
 
-export function InviteDialog({ roles, onClose }: { roles: Role[]; onClose(): void }) {
+export function InviteDialog({ roles, onClose, pending }: {
+  roles: Role[];
+  onClose(): void;
+  pending?: { count: number; refresh(): void; open(): void };
+}) {
   const { data: access } = useAccess();
   const businesses = useBusinesses(can(access, 'BUSINESS_VIEW'));
   const branches = useBranches(can(access, 'BRANCH_VIEW'));
@@ -143,7 +148,16 @@ export function InviteDialog({ roles, onClose }: { roles: Role[]; onClose(): voi
   const accountScope = access?.permissions.MEMBER_MANAGE === 'ACCOUNT';
   const unitsMissing = !accountScope && units.length === 0;
 
-  const send = () => invite.mutate(undefined, { onSuccess: setCreated });
+  const duplicate = (error: unknown) => error instanceof ApiError && error.status === 409 && error.code === 'INVITATION_PENDING';
+  const showPending = duplicate(invite.error);
+  const disabled = showPending || invite.isPending || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) || !roleId || unitsMissing || (pinAllowed && invitePinInvalid(posPin));
+  const send = () => {
+    if (disabled) return;
+    invite.mutate(undefined, {
+      onSuccess: setCreated,
+      onError: (error) => { if (duplicate(error)) pending?.refresh(); },
+    });
+  };
   function submit(e: FormEvent) {
     e.preventDefault();
     send();
@@ -200,8 +214,14 @@ export function InviteDialog({ roles, onClose }: { roles: Role[]; onClose(): voi
         <DialogTitle>{t('Kişi davet et')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={invite.error} onRetry={retryIfBusy(invite.error, send)} />
+          {showPending && pending && (
+            <Button type="button" onClick={pending.open}>{t('Bekleyen davetler ({n})', { n: pending.count })}</Button>
+          )}
           <Stack spacing={2} sx={{ pt: 1 }}>
-            <TextField label={t('E-posta')} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
+            <TextField label={t('E-posta')} type="email" value={email} disabled={invite.isPending} onChange={(e) => {
+              if (invite.isError && email.trim().toLowerCase() !== e.target.value.trim().toLowerCase()) invite.reset();
+              setEmail(e.target.value);
+            }} autoFocus />
             <TextField select label={t('Rol')} value={roleId} onChange={(e) => setRoleId(e.target.value)} helperText={choosable.find((r) => r.id === roleId)?.description ?? undefined}>
               {choosable.map((r) => (
                 <MenuItem key={r.id} value={r.id}>
@@ -227,7 +247,7 @@ export function InviteDialog({ roles, onClose }: { roles: Role[]; onClose(): voi
         </DialogContent>
         <DialogActions>
           <Button onClick={onClose}>{t('Vazgeç')}</Button>
-          <Button type="submit" variant="contained" disabled={invite.isPending || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) || !roleId || unitsMissing || (pinAllowed && invitePinInvalid(posPin))}>
+          <Button type="submit" variant="contained" disabled={disabled}>
             {t('Davet oluştur')}
           </Button>
         </DialogActions>
