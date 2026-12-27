@@ -20,6 +20,7 @@ export const channels: Record<string, string> = { APP: tx('Yönetici uygulaması
 
 interface Daily { count: number; amount: number }
 export interface RequestRow {
+  hidden?: boolean;
   id: string; ticketId: string; action: ApprovalAction; summary: string; amount: number; expiresAt: string; decision: string;
   result?: string; failureCode?: string; branchId?: string; createdAt?: string; requesterName?: string; requesterId?: string;
   local?: boolean; scheduled?: boolean;
@@ -32,7 +33,7 @@ export interface RequestRow {
     reason?: string; note?: string; unitPrice?: number; discountType?: string; discountValue?: number; suspicious: boolean;
     targetNumber?: number; targetVersion?: number; targetTable?: string; targetTotal?: number;
     paid?: number; pending?: number; refunded?: number; refundable?: number; restock?: boolean;
-    voids: Daily; treats: Daily; payments: { id: string; name: string; amount: number; status?: string; refunded?: number; requestedRefund?: number; selected?: boolean; device?: boolean }[];
+    voids: Daily; treats: Daily; payments: { id: string; name: string; kind?: string; amount: number; status?: string; refunded?: number; requestedRefund?: number; selected?: boolean; device?: boolean }[];
     lines: { id: string; name: string; quantity: number; unitPrice: number; selected: boolean; requestedQuantity?: number; refundedQuantity?: number }[];
   };
 }

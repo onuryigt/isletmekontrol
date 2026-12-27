@@ -13,7 +13,7 @@ import { useRef, useState } from 'react';
 import { ApiError } from '../../api/client';
 import { ErrorAlert, Loading } from '../../components/common';
 import { StatusBadge } from '../../components/ui';
-import { API_BASE } from '../../config';
+import { APP_HEADERS, API_BASE } from '../../config';
 import { type DownloadPlatform, type DownloadRelease, fmtSize, PLATFORM_LABEL } from '../../lib/downloads';
 import { useSession } from '../../lib/session';
 import { usePlatform } from './platformApi';
@@ -102,7 +102,7 @@ export function PlatformDownloadsPage() {
     mutationFn: async ({ id, f }: { id: string; f: File }) => {
       const res = await fetch(`${API_BASE}/platform/downloads/${id}/file?ad=${encodeURIComponent(f.name)}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/octet-stream', Authorization: `Bearer ${token}`, 'X-Platform-Session': p.session?.token ?? '' },
+        headers: { ...APP_HEADERS, 'Content-Type': 'application/octet-stream', Authorization: `Bearer ${token}`, 'X-Platform-Session': p.session?.token ?? '' },
         body: f,
       });
       const body = await res.json().catch(() => ({}));

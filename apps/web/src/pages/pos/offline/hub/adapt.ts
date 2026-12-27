@@ -1,4 +1,5 @@
-import { dropsLimited, evaluateAutomatic, type PriceRules } from '../../automaticPricing';
+import { unapplied } from '../../appliedOps';
+import { appliedIds, dropsLimited, evaluateAutomatic, type PriceRules } from '../../automaticPricing';
 /**
  * Yerel merkez: `HubTicket` ↔ ekran adisyonu dönüşümünün TEK yeri.
  *
@@ -14,7 +15,7 @@ import { kitchenSend, markKitchenLines } from '../kitchenGuard';
 import { mergeUnits } from '../../../../lib/posOptions';
 import { applyOptimistic, pricingUnit, type ViewLine } from '../../ticketModel';
 import { isTmpLine, type OutboxEntry, ticketCommand, tmpOwner } from '../outbox';
-import { changesPrice, missingRules, stackedDiscount, priceRows, rowNet, ticketPromo } from '../../ticketPricing';
+import { changesPrice, lastPriceTime, missingRules, stackedDiscount, priceRows, rowNet, ticketPromo } from '../../ticketPricing';
 import type { HubDiscount, HubLine, HubTicket } from './protocol';
 import type { HubTicketView } from './server';
 
@@ -106,6 +107,7 @@ function shareTaxParts(line: TicketLine) {
 }
 
 export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxEntry[], itemName: (id: string) => string | undefined, menu?: HubMenu): HubTicketView {
+  entries = unapplied(base, entries);
   // Ürünler biliniyorsa aynı komutları ekrandaki sırayla, aynı hesapta işle.
   // Menüde bulunmayan eklemeler aşağıda eksik kalem olarak bildirilir.
   const canProject = menu && entries.every(({ cmd }) => {
@@ -135,13 +137,16 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
   }));
   let open = base.status === 'OPEN';
   // §24: ödenen = sunucuda ödenen + bekleyen + kuyruktaki nakit ödemeler.
-  let paid = (base.paidTotal ?? 0) + (base.pendingTotal ?? 0);
+  const confirmed = base.paidTotal ?? 0;
+  let paid = confirmed + (base.pendingTotal ?? 0);
   if (base.remaining != null && Number.isSafeInteger(base.remaining) && base.remaining >= 0 && base.remaining <= base.total) {
     paid = Math.max(paid, base.total - base.remaining);
   }
   // Eksik kalemde ödeme öncesi bakiyeyi yalnız kesintisiz tahsilat dizisi boyunca kullan.
   // Satır fiyatı yerine geçmez ve diğer kasalara doğrulanmış fiyat olarak yayılmaz.
   let paymentBalance: number | undefined;
+  // Bundan sonraki eklemeler yerel kuyruk ödemeleri. Bekleyen kartı fişte ödenmiş sayma.
+  const paidConfirmed = !base.localReceiptDeferred && paid === confirmed && !base.pendingTotal;
   const paidOps: Record<string, number> = {};
   if (projected) {
     for (const e of entries) {
@@ -192,7 +197,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
   const changed = dropsLimited(base, menu?.pricing) || edits.some(e => e.cmd && changesPrice(e.cmd));
   const priced = lines.every(l => !l.incomplete && l.total != null);
   const auto = changed && menu ? evaluateAutomatic(base,
-    lines.map(l => ({ ...l, createdAt: addedAt.get(l.id) })), menu.items, menu.pricing) : null;
+    lines.map(l => ({ ...l, createdAt: addedAt.get(l.id) })), menu.items, menu.pricing, lastPriceTime(edits.filter(e => e.cmd && changesPrice(e.cmd)))) : null;
   const result = auto?.result;
   if (result) for (const l of lines) l.promo = result.lines.get(l.id)?.amount;
   const p = priceRows(lines.map(l => ({
@@ -201,7 +206,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
   const requiresRules = !!(base.discount || base.discountTotal || base.treatTotal || base.serviceCharge
     || base.serviceChargeTotal || base.promoTotal || base.selectedPromotionIds?.length
     || base.lines.some(l => l.treat || l.discount || l.promo || l.netTotal != null && l.netTotal !== (l.displayTotal ?? l.total)));
-  const unverified = stackedDiscount(base) || !!base.localPriceIssue || (changed && (auto?.valid === false || missingRules(base, !!result))) ||
+  const unverified = stackedDiscount(base) || !!base.localPriceIssue || (changed && (auto?.valid === false || missingRules(base, !!result || auto?.frozen))) ||
     p.guestCountMissing || (!priced && (requiresRules || !!menu?.pricing?.autoPromotions?.items.length));
   // Ödeme ve not, son doğrulanmış adisyon tutarını değiştirmez.
   const total = !changed && Number.isSafeInteger(base.total) ? base.total : p.total;
@@ -221,12 +226,18 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
   const label = hubLabel(base);
   const manual = base.hubManualPromotion || base.selectedPromotionIds?.length ||
     base.promotions?.some(p => p.applied && p.mode && p.mode !== 'AUTO');
+  const promotionIds = result ? result.notes.filter(n => n.applied).map(n => n.promotionId) : appliedIds(base);
+  const promotionsAt = auto?.promotionsAt ?? base.promotionsAt;
   const ticket: HubTicket = {
+    ...(base.appliedOps?.length ? { appliedOps: base.appliedOps } : {}),
+    ...(promotionIds.length ? { promotionIds } : {}),
+    ...(promotionsAt ? { promotionsAt } : {}),
     orderType: base.orderType,
     ...(manual ? { manualPromotion: true } : {}),
     id: base.id,
     tableId: base.tableId ?? null,
     label,
+    ownerMembershipId: base.ownerMembershipId !== undefined ? base.ownerMembershipId : base.waiterMembershipId ?? undefined,
     ...(base.tempNumber ? { tempNumber: base.tempNumber } : {}),
     ...(base.number ? { number: base.number } : {}),
     version: base.version + entries.length,
@@ -249,6 +260,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
       : p.serviceCharge ? { type: 'FIXED', value: p.serviceCharge, amount: p.serviceCharge, guestCountMissing: false } : null,
     guestCount: base.guestCount ?? null,
     paid,
+    ...(paid > 0 && paidConfirmed ? { paidConfirmed: true as const } : {}),
     ...(Object.keys(paidOps).length ? { paidOps } : {}),
     lockedBy: null,
   };
@@ -279,6 +291,11 @@ function paidSeen(h: HubTicket, ownOps: ReadonlySet<string>): number {
 }
 
 export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Set()): HubLocalTicket {
+  if (Array.isArray(h.appliedOps) && h.appliedOps.length) {
+    const applied = new Set(h.appliedOps.map(id => id.toLowerCase()));
+    const pending = new Set([...ownOps].filter(id => !applied.has(id.toLowerCase())));
+    ownOps = pending;
+  }
   const lines: TicketLine[] = h.lines
     .flatMap(l => {
       const own = isTmpLine(l.id) && ownOps.has(tmpOwner(l.id) ?? '');
@@ -332,10 +349,13 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
     ...(h.tempNumber ? { tempNumber: h.tempNumber } : {}),
     localOnly: true,
     fromHub: true,
+    ...(Array.isArray(h.appliedOps) ? { appliedOps: h.appliedOps } : {}),
     ...(adjustedAdds.length ? { hubAdjustedAdds: adjustedAdds } : {}),
     status: 'OPEN',
     version: 0,
     orderType: h.orderType ?? (h.tableId ? 'DINE_IN' : 'TAKEAWAY'),
+    ...(h.promotionsAt ? { promotionsAt: h.promotionsAt } : {}),
+    ...(Array.isArray(h.promotionIds) ? { hubPromotionIds: h.promotionIds } : {}),
     ...(h.manualPromotion ? { hubManualPromotion: true } : {}),
     openedAt: at,
     openedByName: '',
@@ -355,6 +375,7 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
     ...(!known ? { localPriceIssue: h.priceIncomplete || h.lines.some(l => l.incomplete) ? 'INCOMPLETE' as const : 'OLD_HUB' as const } : {}),
     // §24: ana kasanın bildirdiği ödenen; kalan buna göre (ikinci kasa nakit alırken `expectedRemaining`).
     paidTotal: paid,
+    ...(paid > 0 && h.paidConfirmed !== true ? { localReceiptDeferred: true } : {}),
     ...(typeof h.paid === 'number' ? { remaining: Math.max(0, total - paid) } : {}),
     changeGiven: 0,
     itemCount: lines.reduce((n, l) => n + l.quantity, 0),
@@ -367,6 +388,7 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
     areaName: null,
     customerName: null,
     waiterMembershipId: null,
+    ownerMembershipId: h.ownerMembershipId,
     waiterName: h.lockedBy?.staffName ?? null,
     billRequestedAt: null,
     payingAt: null,
@@ -378,6 +400,7 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
 function floorTicket(h: HubTicket): FloorTicket {
   return {
     id: h.id,
+    fromHub: true,
     number: h.number ?? 0,
     ...(h.tempNumber ? { tempNumber: h.tempNumber } : {}),
     version: 0,
@@ -388,6 +411,7 @@ function floorTicket(h: HubTicket): FloorTicket {
     customerName: null,
     customerLabel: null,
     waiterMembershipId: null,
+    ownerMembershipId: h.ownerMembershipId,
     waiterName: h.lockedBy?.staffName ?? null,
     openedAt: new Date(0).toISOString(),
     openedByName: '',

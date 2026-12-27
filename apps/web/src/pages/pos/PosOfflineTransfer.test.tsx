@@ -176,3 +176,32 @@ describe('çakışmada yeni adisyona aktarma', () => {
     await yeniAdisyonda(srv, { Çay: 1 }, [{ Çay: 1 }]);
   });
 });
+
+it('basılı üründe ikinci ret önceki uyarının süresi dolunca kaybolmaz', async () => {
+  const { srv, aktar } = await cakisma(ikiGonderim);
+  await kes(srv);
+  await aktar();
+  await waitFor(() => expect([adet('Çay'), adet('Tost')]).toEqual([1, 2]));
+  await cikarilamaz('Çay', 1);
+  await dur(2450);
+  await eksi('Tost');
+  expect(await screen.findByText(RET)).toBeVisible();
+  await dur(2100);
+  expect(screen.getByText(RET)).toBeVisible();
+  expect([adet('Çay'), adet('Tost')]).toEqual([1, 2]);
+  expect(fisler(kasa)).toEqual([{ Çay: 1 }, { Tost: 2 }]);
+});
+
+it('aynı basılı ürünün azaltılması iki kez reddedildiğinde ikinci uyarı yeniden açılır', async () => {
+  const { srv, aktar } = await cakisma(ikiGonderim);
+  await kes(srv);
+  await aktar();
+  await waitFor(() => expect(adet('Tost')).toBe(2));
+  await eksi('Tost');
+  const first = await screen.findByText(RET);
+  await eksi('Tost');
+  await waitFor(() => expect(first).not.toBeInTheDocument());
+  expect(screen.getByText(RET)).toBeVisible();
+  expect(adet('Tost')).toBe(2);
+  expect(fisler(kasa)).toEqual([{ Çay: 1 }, { Tost: 2 }]);
+});

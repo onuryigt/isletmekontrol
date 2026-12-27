@@ -10,6 +10,7 @@ import { closedWindow, formatHm, OpenHours, parseHm } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { onCommit } from '../db/request-context';
 import { personKey, PosEventsService } from '../pos/events.service';
+import { holdMembers } from '../members/hold-members';
 import { isValidTimeZone } from '../reports/period';
 import { DigestItem, NOTIFICATION_CHANNELS, NotificationChannel, OutgoingNotification, PushChannel } from './channels';
 import {
@@ -190,7 +191,10 @@ export class NotificationsService {
     const prefs = await tx.notificationPreference.findMany({ where: { membershipId: { in: candidates } } });
     const prefOf = new Map(prefs.map((p) => [p.membershipId, p]));
     const now = this.now();
-    const recipients = candidates.filter((id) => wantsInApp(prefOf.get(id), n.kind, now));
+    const wanted = candidates.filter((id) => wantsInApp(prefOf.get(id), n.kind, now));
+    // Alıcı o anda hesaptan çıkarılıyorsa bildirimi atlanır; bildirimi doğuran işlem (ör. ödeme) durmaz.
+    const live = await holdMembers(tx, wanted);
+    const recipients = wanted.filter((id) => live.has(id));
     // Türü sessize alan kişide bildirim oluşmaz, açık ekranı yine tazelenir.
     this.signal(topic, candidates.filter((id) => !recipients.includes(id)));
     if (recipients.length === 0) return 0;
@@ -592,14 +596,14 @@ export class NotificationsService {
   }
 
   /** Telefonu bildirim almak üzere kaydeder (giriş yapınca). Aynı cihaz başka kişideyse ona geçer. */
-  async registerDevice(access: Access, token: string, platform: 'IOS' | 'ANDROID') {
+  async registerDevice(access: Access, token: string, platform: 'IOS' | 'ANDROID', sessionId: string | null = null) {
     if (!isExpoPushToken(token)) throw new BadRequestException('Bildirim adresi geçersiz.');
     return this.db.run(access, async (tx) => {
       const existing = await tx.pushDevice.findFirst({ where: { token } });
       if (existing) {
-        await tx.pushDevice.update({ where: { id: existing.id }, data: { membershipId: access.membershipId, platform } });
+        await tx.pushDevice.update({ where: { id: existing.id }, data: { membershipId: access.membershipId, platform, sessionId } });
       } else {
-        await tx.pushDevice.create({ data: { accountId: access.accountId, membershipId: access.membershipId, token, platform } });
+        await tx.pushDevice.create({ data: { accountId: access.accountId, membershipId: access.membershipId, token, platform, sessionId } });
       }
       return { registered: true };
     });

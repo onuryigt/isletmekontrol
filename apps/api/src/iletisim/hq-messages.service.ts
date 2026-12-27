@@ -125,11 +125,11 @@ export class HqMessagesService {
     return { ...r, side: r.seat.side };
   }
 
-  /** Yanın okuma bilgisi; iki yanı da yöneten kişi ikisi adına okur. */
+  /** Yanın okuma bilgisi. İki yanı da yöneten kişi yalnız sırası gelen yan adına okur; karşı şubenin öteki yetkilisi mesajı görmüş sayılmaz. */
   private readData(seat: Seat, now: Date, name: string) {
     return {
-      ...(seat.side === 'HQ' || seat.both ? { hqReadAt: now, hqReadByName: name } : {}),
-      ...(seat.side === 'BRANCH' || seat.both ? { branchReadAt: now, branchReadByName: name } : {}),
+      ...(seat.side === 'HQ' ? { hqReadAt: now, hqReadByName: name } : {}),
+      ...(seat.side === 'BRANCH' ? { branchReadAt: now, branchReadByName: name } : {}),
     };
   }
 
@@ -684,40 +684,58 @@ export class HqMessagesService {
     });
   }
 
+  /**
+   * Yazışmayı kilitler ve yeniden okur: iki kez basılınca ikinci istek ilkini
+   * bekler, tek kayıt açılır. Kilit hesap satırından önce alınır (yanıt da bu
+   * sırayı izler: önce yazışma, sonra hesaba bağlı mesaj satırı).
+   */
+  private async lockToWrite(tx: Tx, access: Access, id: string) {
+    await tx.$queryRaw`SELECT id FROM hq_conversations WHERE id = ${id}::uuid FOR UPDATE`;
+    return this.loadToWrite(tx, access, id);
+  }
+
   /** Genel merkez yazışmayı şubeye göreve çevirir; görev şubedeki ekibe açılır. */
   async toTask(access: Access, id: string, dto: HqToTaskDto) {
-    const { c, branch, last } = await this.db.run(access, async (tx) => {
-      const r = await this.loadToWrite(tx, access, id);
+    const check = (r: Loaded & { side: HqSide }) => {
       if (r.side !== 'HQ' || r.peer) throw new ForbiddenException('Yazışmayı göreve yalnız genel merkez çevirir.');
       if (r.c.taskId) throw new BadRequestException('Bu yazışmadan zaten görev açıldı.');
+    };
+    const { c, branch, last } = await this.db.run(access, async (tx) => {
+      const r = await this.loadToWrite(tx, access, id);
+      check(r);
       const msgs = await tx.hqMessage.findMany({ where: { conversationId: r.c.id }, orderBy: { createdAt: 'desc' }, take: 3 });
       return { ...r, last: msgs.reverse() };
     });
     const description = [`Genel merkez yazışması #${c.number}: ${c.subject}`, ...last.map((m) => `${m.authorName}: ${m.body}`)].join('\n\n').slice(0, 2000);
-    const task = await this.tasks.create(access, {
-      branchId: branch.id,
-      title: (dto.title ?? c.subject).slice(0, 160),
-      description,
-      dueAt: dto.dueAt,
-      urgent: dto.urgent ?? c.priority === 'URGENT',
-    });
-    return this.db.run(access, async (tx) => {
-      const name = await this.userName(tx, access);
-      const now = new Date();
-      await tx.hqMessage.create({
-        data: { accountId: access.accountId, conversationId: c.id, side: 'HQ', authorMembershipId: access.membershipId, authorName: name, body: `Yazışmadan şubeye görev açıldı: ${task.title}` },
-      });
-      await tx.hqConversation.update({ where: { id: c.id }, data: { taskId: task.id, messageCount: { increment: 1 }, lastMessageAt: now, lastMessageSide: 'HQ', lastMessageById: access.membershipId, hqReadAt: now, hqReadByName: name } });
-      await audit(tx, access, { action: 'hq_message.to_task', entityType: 'HQ_CONVERSATION', entityId: c.id, meta: { branchId: branch.id, number: c.number, taskId: task.id } });
-      return { taskId: task.id };
-    });
+    const task = await this.tasks.create(
+      access,
+      { branchId: branch.id, title: (dto.title ?? c.subject).slice(0, 160), description, dueAt: dto.dueAt, urgent: dto.urgent ?? c.priority === 'URGENT' },
+      {
+        link: {
+          before: async (tx) => check(await this.lockToWrite(tx, access, id)),
+          after: async (tx, made) => {
+            const name = await this.userName(tx, access);
+            const now = new Date();
+            await tx.hqMessage.create({
+              data: { accountId: access.accountId, conversationId: c.id, side: 'HQ', authorMembershipId: access.membershipId, authorName: name, body: `Yazışmadan şubeye görev açıldı: ${made.title}` },
+            });
+            await tx.hqConversation.update({ where: { id: c.id }, data: { taskId: made.id, messageCount: { increment: 1 }, lastMessageAt: now, lastMessageSide: 'HQ', lastMessageById: access.membershipId, hqReadAt: now, hqReadByName: name } });
+            await audit(tx, access, { action: 'hq_message.to_task', entityType: 'HQ_CONVERSATION', entityId: c.id, meta: { branchId: branch.id, number: c.number, taskId: made.id } });
+          },
+        },
+      },
+    );
+    return { taskId: task.id };
   }
 
   /** Yazışmayı destek ekibine talebe çevirir; son mesajlar talebin açıklaması olur. */
   async toTicket(access: Access, id: string, dto: HqToTicketDto) {
+    const check = (r: Loaded) => {
+      if (r.c.supportTicketId) throw new BadRequestException('Bu yazışmadan zaten destek talebi açıldı.');
+    };
     const { c, branch, peer, side, last } = await this.db.run(access, async (tx) => {
       const r = await this.loadToWrite(tx, access, id);
-      if (r.c.supportTicketId) throw new BadRequestException('Bu yazışmadan zaten destek talebi açıldı.');
+      check(r);
       const msgs = await tx.hqMessage.findMany({ where: { conversationId: r.c.id }, orderBy: { createdAt: 'desc' }, take: 5 });
       return { ...r, last: msgs.reverse() };
     });
@@ -727,17 +745,20 @@ export class HqMessagesService {
       { category: dto.category, subject: c.subject.length >= 3 ? c.subject : `Yazışma #${c.number}`, body, context: { page: `/panel/sube-yazismalari/${c.id}` } },
       undefined,
       undefined,
+      {
+        before: async (tx) => check(await this.lockToWrite(tx, access, id)),
+        after: async (tx, made) => {
+          const name = await this.userName(tx, access);
+          const now = new Date();
+          await tx.hqMessage.create({
+            data: { accountId: access.accountId, conversationId: c.id, side, authorMembershipId: access.membershipId, authorName: name, body: `Yazışma destek ekibine talep olarak iletildi (#${made.number}).` },
+          });
+          await tx.hqConversation.update({ where: { id: c.id }, data: { supportTicketId: made.id, messageCount: { increment: 1 }, lastMessageAt: now, lastMessageSide: side, lastMessageById: access.membershipId } });
+          await audit(tx, access, { action: 'hq_message.to_ticket', entityType: 'HQ_CONVERSATION', entityId: c.id, meta: { branchId: branch.id, number: c.number, ticket: made.number } });
+        },
+      },
     );
-    return this.db.run(access, async (tx) => {
-      const name = await this.userName(tx, access);
-      const now = new Date();
-      await tx.hqMessage.create({
-        data: { accountId: access.accountId, conversationId: c.id, side, authorMembershipId: access.membershipId, authorName: name, body: `Yazışma destek ekibine talep olarak iletildi (#${ticket.number}).` },
-      });
-      await tx.hqConversation.update({ where: { id: c.id }, data: { supportTicketId: ticket.id, messageCount: { increment: 1 }, lastMessageAt: now, lastMessageSide: side, lastMessageById: access.membershipId } });
-      await audit(tx, access, { action: 'hq_message.to_ticket', entityType: 'HQ_CONVERSATION', entityId: c.id, meta: { branchId: branch.id, number: c.number, ticket: ticket.number } });
-      return { ticketId: ticket.id, ticketNumber: ticket.number };
-    });
+    return { ticketId: ticket.id, ticketNumber: ticket.number };
   }
 
   async attachment(access: Access, fileId: string) {

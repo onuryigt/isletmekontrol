@@ -474,7 +474,7 @@ export function PeoplePage() {
                     <TableBody>
                       {shown.map((m) => {
                         const self = m.id === access?.membershipId;
-                        const editable = canManage && !self && (!m.role.isOwner || access?.role.isOwner);
+                        const editable = canManage && m.manageable !== false && !self && (!m.role.isOwner || access?.role.isOwner);
                         return (
                           <PersonRow
                             key={m.id}
@@ -496,7 +496,7 @@ export function PeoplePage() {
                 <List disablePadding aria-label={translate('Ekip')}>
                   {shown.map((m, i) => {
                     const self = m.id === access?.membershipId;
-                    const editable = canManage && (!self || access?.role.isOwner) && (!m.role.isOwner || access?.role.isOwner);
+                    const editable = canManage && m.manageable !== false && (!self || access?.role.isOwner) && (!m.role.isOwner || access?.role.isOwner);
                     const pay = rateOf.get(m.id);
                     const row = ov.get(m.id);
                     const line = monthLine(row);
@@ -660,7 +660,7 @@ function PersonRow(props: {
           </Avatar>
           <Box sx={{ minWidth: 0 }}>
             <Stack direction="row" spacing={1} alignItems="center" sx={{ flexWrap: 'wrap', rowGap: 0.5 }}>
-              <Link component={RouterLink} to={`/panel/kisiler/${m.id}`} underline="hover" color="inherit" sx={{ fontWeight: 600 }}>
+              <Link component={RouterLink} to={`/panel/kisiler/${m.id}`} underline="hover" color="inherit" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
                 {m.user.fullName}
               </Link>
               {props.self && <Chip size="small" label={translate('Siz')} />}

@@ -13,6 +13,7 @@ import { marketPaused } from '../modules/market-runtime';
  *   çekilmez; "koptu" eşiği ve yerel ajanın kopması için ayrıca bir kez
  *   haber verilir.
  */
+import { dayReopened } from '../pos/drawer/day-parts';
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
@@ -502,6 +503,8 @@ export class PosSyncService {
             select: { id: true, name: true, businessId: true },
           });
           const all = await tx.posDayClose.findMany({ where: { branchId: g.branchId, businessDate: g.businessDate, sourceId: g.sourceId } });
+          // Yeniden açılan gün satışa devam ediyor: ikinci gün sonu alınınca birlikte bakılır.
+          if (await dayReopened(tx, g.branchId, g.businessDate, all.map((a) => a.id))) continue;
           await tx.posDayClose.updateMany({ where: { id: { in: all.map((a) => a.id) } }, data: { notifiedAt: now } });
           if (!b) continue;
           const date = g.businessDate.toISOString().slice(0, 10);

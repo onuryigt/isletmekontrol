@@ -2,7 +2,7 @@
 import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 
-import { APPROVAL_ACTIONS, REASON_KINDS } from './ops-policy';
+import { APPROVAL_ACTIONS, CHARGE_RECORD, PAYMENT_ABANDONED, REASON_KINDS } from './ops-policy';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const nullable = (_: unknown, v: unknown) => v !== null;
@@ -113,7 +113,7 @@ export class ApprovalsQueryDto {
   @IsUUID() businessId!: string;
   @IsOptional() @IsUUID() branchId?: string;
   @IsOptional() @IsIn(['APPROVED', 'PIN_FAILED']) status?: 'APPROVED' | 'PIN_FAILED';
-  @IsOptional() @IsIn([...APPROVAL_ACTIONS, 'MOVE_TABLE', 'MERGE', 'MOVE_LINES', 'PRICE_INCREASE']) action?: string;
+  @IsOptional() @IsIn([...APPROVAL_ACTIONS, 'MOVE_TABLE', 'MERGE', 'MOVE_LINES', 'PRICE_INCREASE', PAYMENT_ABANDONED, CHARGE_RECORD]) action?: string;
   /** İsteyen personel (üyelik kimliği). */
   @IsOptional() @IsUUID() requester?: string;
   /** Onaylayan (üyelik kimliği). */
@@ -149,7 +149,7 @@ export class OpsLogQueryDto {
 }
 
 export class ApproversQueryDto {
-  @IsIn([...APPROVAL_ACTIONS, 'MOVE_TABLE', 'MERGE', 'MOVE_LINES', 'PRICE_INCREASE', 'ACCOUNT_LIMIT']) action!: string;
+  @IsIn([...APPROVAL_ACTIONS, 'MOVE_TABLE', 'MERGE', 'MOVE_LINES', 'PRICE_INCREASE', 'ACCOUNT_LIMIT', PAYMENT_ABANDONED, CHARGE_RECORD]) action!: string;
 }
 
 const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;
@@ -196,6 +196,8 @@ export class PromotionDto {
   @IsOptional() @IsBoolean() requireCustomer?: boolean;
   /** Yalnız bu müşteri türlerinde. Boş dizi: tür koşulu yok; güncellemede gönderilmezse kayıtlı koşul kalır. */
   @IsOptional() @IsArray() @ArrayMaxSize(100) @IsUUID('all', { each: true }) customerTypeIds?: string[];
+  /** Kişiye özel: yalnız bu sadakat üyelerinde. Boş dizi: üye koşulu yok; güncellemede gönderilmezse kayıtlı koşul kalır. */
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @IsUUID('all', { each: true }) memberIds?: string[];
   @IsOptional() @ValidateIf(nullable) @IsDateString() startsAt?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsDateString() endsAt?: string | null;
   @IsOptional() @IsArray() @ArrayMaxSize(7) @IsInt({ each: true }) @Min(1, { each: true }) @Max(7, { each: true }) weekdays?: number[];
@@ -310,6 +312,8 @@ export class SimulatePromotionDto {
   @IsOptional() @IsBoolean() hasCustomer?: boolean;
   /** Denenen müşterinin türü. */
   @IsOptional() @IsUUID() customerTypeId?: string;
+  /** Denenen müşterinin sadakat üyeliği. */
+  @IsOptional() @IsUUID() memberId?: string;
   /** Kaydedilmemiş taslak tanım. */
   @IsOptional() @ValidateNested() @Type(() => PromotionDto) promotion?: PromotionDto;
   /** Kayıtlı (arşivde olmayan) promosyonlar da değerlendirilsin (varsayılan true). */

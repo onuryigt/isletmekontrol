@@ -6,6 +6,7 @@ import { fireEvent, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { cihazBasinaMenu, menuKutulariniBosalt, menuyuSil } from '../cihazMenusu';
+import { HubLink } from '../offline/hub/link';
 import { createPosDb } from '../offline/idb';
 import { ITEM_CAY, ITEM_TOST, type Json, pkg } from '../offlineTestKit';
 import {
@@ -277,7 +278,7 @@ describe('"Yine de al"', () => {
     await waitFor(async () => expect(ozet(await odemeler(s.ana, id))).toEqual([[IKINCI, kurus]]), UZUN);
   });
 
-  it('onay anında ana kasaya ulaşılamazsa para alınmaz; yeniden onaylayınca ödeme cihazda saklanır, kasiyer kilitlenmez', async () => {
+  it('onay anında ana kasaya ulaşılamazsa para alınmaz; tekrar dokunmak da ayırmayı atlayamaz', async () => {
     s = await sahne({ ikinci: true });
     await kes(s);
     const id = await adisyon(s.ikinci!, ['Çay', 'Tost'], '₺75,00');
@@ -288,7 +289,9 @@ describe('"Yine de al"', () => {
     await waitFor(() => expect(uyarilar(s.ikinci!).join(' ')).toContain('Ana kasa yanıt vermedi'), { timeout: 60_000 });
     expect(await kendi(s.ikinci!, id)).toEqual([]);
     onayla(s.ikinci!.q.getByRole('dialog', { name: 'Nakit ile ödeme' }));
-    await waitFor(async () => expect(await kendi(s.ikinci!, id)).toEqual([7500]), { timeout: 60_000 });
+    await waitFor(() => expect(uyarilar(s.ikinci!).join(' ')).toContain('kalan tutarı doğrulamadan para almayın'), UZUN);
+    expect(await kendi(s.ikinci!, id)).toEqual([]);
+    expect(s.srv.paymentsByOp.size).toBe(0);
   });
 });
 
@@ -310,24 +313,80 @@ describe('internet varken açılmış hesap', () => {
   const INDIRIM = { total: 6500, remaining: 6500, discount: { amount: 1000, type: 'AMOUNT', value: 1000, reason: null } };
   const SERVIS = { total: 8250, remaining: 8250, serviceChargeTotal: 750 };
 
+  async function anaKasayaBaglananaKadar(kesinti: () => Promise<void>) {
+    const durum = vi.spyOn(HubLink.prototype, 'snapshot');
+    try {
+      await kesinti();
+      await waitFor(() => {
+        const ikinci = durum.mock.contexts.find((kasa): kasa is HubLink => kasa instanceof HubLink && kasa.role === 'client');
+        expect(ikinci?.route).toBe('hub');
+      }, UZUN);
+    } finally {
+      durum.mockRestore();
+    }
+  }
+
+  it('indirimli hesapta yol değişene kadar para almaz, bağlantı gelince yalnız yeni onayla net tutarı alır', async () => {
+    s = await sahne({ ikinci: true });
+    const id = await buluttaAc(INDIRIM);
+    const kasa = s.ikinci!;
+    // Ana kasa kesintiyi yayımlasın. İkinci kasanın sıradaki bağlantı kontrolünü geciktir.
+    await anaKasayaBaglananaKadar(async () => {
+      const kontrol = HubLink.prototype.slow;
+      const gecikme = vi.spyOn(HubLink.prototype, 'slow').mockImplementation(async function (this: HubLink) {
+        if (this.role !== 'client') await kontrol.call(this);
+      });
+      try {
+        await kes(s);
+        await dene(kasa, id);
+        expect(uyarilar(kasa).join(' ')).toContain('kalan tutarı doğrulamadan para almayın');
+        expect(await kendi(kasa, id)).toEqual([]);
+        expect(await odemeler(s.ana, id)).toEqual([]);
+        expect(s.srv.paymentsByOp.size).toBe(0);
+      } finally {
+        gecikme.mockRestore();
+      }
+    });
+    expect(await kendi(kasa, id)).toEqual([]);
+    onayla(kasa.q.getByRole('dialog', { name: 'Nakit ile ödeme' }));
+    await waitFor(async () => expect(await kendi(kasa, id)).toEqual([INDIRIM.total]), UZUN);
+    await waitFor(async () => expect((await odemeler(s.ana, id)).map(p => p.tutar)).toEqual([INDIRIM.total]), UZUN);
+  });
+
   it.each([['indirimli', INDIRIM], ['servis ücretli', SERVIS]])('%s hesapta ikinci kasa net tutarı alır', async (_ad, ek) => {
     s = await sahne({ ikinci: true });
     const id = await buluttaAc(ek);
-    await kes(s);
-    await bekle(1_000);
+    // Ana kasanın kesintiyi yayımlaması, ikinci kasanın o yayını okuduğu anlamına gelmez.
+    await anaKasayaBaglananaKadar(() => kes(s));
     await dene(s.ikinci!, id);
-    expect(await kendi(s.ikinci!, id)).toEqual([ek.total]);
+    expect(await kendi(s.ikinci!, id), uyarilar(s.ikinci!).join(' ')).toEqual([ek.total]);
   });
 
   // Hesabı tanımayan ana kasa kendi kuyruğundaki ₺35,00 ödemeyi hesaba katmalı.
-  it('ana kasanın hiç açmadığı hesapta üçüncü kasa ₺35,00 aldıktan sonra eski ₺75,00 alınmaz', async () => {
+  it('ana kasa adisyonu tanımıyorsa başka kasanın eklediği ürün eski tutarla kapatılamaz', async () => {
     s = await sahne({ ikinci: true });
     const id = await buluttaAc({}, false);
     await kes(s);
     await bekle(1_000);
+    const ek = istek(id, UCUNCU, { tutar: 1, kalan: 1 });
+    ek.entry.cmd = { type: 'ADD_ITEM', menuItemId: ITEM_CAY, quantity: 1 };
+    expect(y((await gonder(s, ek)).body)).toBe('accepted');
+    const result = await ayir(s, id, IKINCI, 7500, 7500);
+    expect(y(result)).toBe('rejected PAY_STALE');
+    expect(result.paidElsewhere).toBeUndefined();
+    expect(await odemeler(s.ana, id)).toEqual([]);
+  });
+
+  it.each([[0, false], [100, false], [1_000, false], [0, true]] as const)('%i ms sonra ana kasanın hiç açmadığı hesapta üçüncü kasa ₺35,00 aldıktan sonra eski ₺75,00 alınmaz (istek kayıp %s)', async (gecikme, kayip) => {
+    s = await sahne({ ikinci: true });
+    const id = await buluttaAc({}, false);
+    await kes(s);
+    if (gecikme) await bekle(gecikme);
     expect(y(await ayir(s, id, UCUNCU, 3500, 7500))).toBe('accepted');
     expect(y(await kesinKayit(s, id, UCUNCU, 3500, 7500))).toBe('accepted');
+    if (kayip) s.kabuk.istekKayip = cmd => cmd.reserve === true;
     await dene(s.ikinci!, id);
+    expect(await kendi(s.ikinci!, id)).toEqual([]);
     await bekle(1_000);
     expect(ozet(await odemeler(s.ana, id))).toEqual([[UCUNCU, 3500]]);
   });

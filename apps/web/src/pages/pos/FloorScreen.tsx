@@ -155,6 +155,7 @@ export function FloorScreen({ floor, loading, dayStatusStale, error, now: server
   const verdict = useCallback(
     (from: Spot, to: Spot | null): DropMark | null => {
       if (!to || !moves || to.table.id === from.table.id) return null;
+      if (to.table.tickets.some(t => t.hidden)) return 'BAD';
       const others = to.table.tickets.filter((x) => !from.table.tickets.some((y) => y.id === x.id));
       if (!others.length) return moves.canMove ? 'MOVE_TABLE' : 'BAD';
       if (!moves.canMerge) return 'BAD';
@@ -168,7 +169,7 @@ export function FloorScreen({ floor, loading, dayStatusStale, error, now: server
     (t: FloorTable, a: FloorArea): CardDrag | undefined => {
       if (!moves || (!moves.canMove && !moves.canMerge)) return undefined;
       const one = t.tickets.length === 1 ? t.tickets[0] : null;
-      const canDrag = !!one && !lockedByOtherFn(one.lock, membershipId, now);
+      const canDrag = !!one && !one.hidden && !lockedByOtherFn(one.lock, membershipId, now);
       return {
         canDrag,
         onDragStart: (x, y) => setDrag({ from: { table: t, area: a }, x, y, over: null, mark: null }),
@@ -192,10 +193,12 @@ export function FloorScreen({ floor, loading, dayStatusStale, error, now: server
     [moves, membershipId, now, spotAt, verdict],
   );
   const markOf = (t: FloorTable): DropMark | null => (drag && drag.over?.table.id === t.id ? (drag.mark ?? 'BAD') : null);
-  const menuFor = (t: FloorTable, a: FloorArea) => (onTableMenu ? () => onTableMenu(t, a) : undefined);
+  const menuFor = (t: FloorTable, a: FloorArea) => (onTableMenu && !t.tickets.some(x => x.hidden) ? () => onTableMenu(t, a) : undefined);
 
   // Geçerli sekme: seçili bölüm yoksa ilki.
-  const current = tab === MINE ? MINE : (areas.find((a) => a.id === tab)?.id ?? areas[0]?.id ?? null);
+  const showMine = settings.myTablesTab;
+  const current = showMine && tab === MINE ? MINE
+    : (areas.find((a) => a.id === tab)?.id ?? areas[0]?.id ?? (showMine ? MINE : null));
   const area = areas.find((a) => a.id === current) ?? null;
   const shownView: 'plan' | 'list' = query || current === MINE || filter !== 'ALL' ? 'list'
     : view === 'plan' && area?.showPlan ? 'plan' : 'list';
@@ -215,14 +218,16 @@ export function FloorScreen({ floor, loading, dayStatusStale, error, now: server
     const rows: { ticket: FloorTicket; label: string }[] = [];
     for (const a of floor.areas) for (const t of a.tables) for (const x of t.tickets) rows.push({ ticket: x, label: `${t.name}${x.customerName ? ` · ${x.customerName}` : ''}` });
     for (const x of floor.quickTickets) rows.push({ ticket: x, label: x.customerName ?? 'Masasız' });
-    return rows.sort((p, q) => p.ticket.openedAt.localeCompare(q.ticket.openedAt));
+    return rows.filter(row => !row.ticket.hidden).sort((p, q) => p.ticket.openedAt.localeCompare(q.ticket.openedAt));
   }, [floor]);
-  const hasOccupied = areas.some(a => a.tables.some(t => t.tickets.length));
+  const hasOccupied = areas.some(a => a.tables.some(t => t.tickets.some(x => !x.hidden)));
   const summaryTables = listTables.map(({ t }) => t);
   const occupiedCount = summaryTables.filter(t => t.tickets.length > 0).length;
   const emptyCount = summaryTables.length - occupiedCount;
+  const hiddenTotal = summaryTables.some(t => t.tickets.some(x => x.hidden));
   const areaTotal = summaryTables.reduce((sum, t) => sum + t.tickets.reduce((n, ticket) => n + ticket.total, 0), 0);
-  const openTotal = openTickets.reduce((s, r) => s + r.ticket.total, 0);
+  const restricted = areas.some(a => a.tables.some(t => t.tickets.some(x => x.hidden))) || floor?.quickTickets.some(t => t.hidden);
+  const openTotal = restricted ? null : openTickets.reduce((s, r) => s + r.ticket.total, 0);
 
   // Klavye: rakam/harf yazınca arama kutusuna; F4 hızlı satış.
   useEffect(() => {
@@ -277,7 +282,6 @@ export function FloorScreen({ floor, loading, dayStatusStale, error, now: server
   const target = normalize(settings.selfServiceTable ?? 'Self Servis');
   const matches = areas.flatMap(area => area.tables.filter(table => target &&
     [normalize(table.name), normalize(area.name + '/' + table.name)].includes(target)).map(table => ({ table, area })));
-  const showMine = settings.myTablesTab;
   const mineCount = areas.reduce((n, a) => n + a.tables.filter((t) => isMine(t, membershipId)).length, 0);
 
   return (
@@ -293,11 +297,23 @@ export function FloorScreen({ floor, loading, dayStatusStale, error, now: server
         <Typography component="h1" sx={srOnly}>{tr('Masalar', 'Tables')}</Typography>
         <Stack direction="row" useFlexGap alignItems="center" sx={{ px: { xs: 1.5, sm: 3 }, pt: { xs: 0.5, sm: 1.25 }, pb: { xs: 1, sm: 1.5 }, flexWrap: 'wrap', columnGap: 2, rowGap: 0.5 }}>
           {/* Sekmeler sığmazsa alt satıra iner (kesik görünmesin). */}
-          <Box role="tablist" aria-label="Bölümler" sx={{ display: 'flex', flexWrap: 'wrap', columnGap: { xs: 2, sm: 3.25 }, flex: '1 1 auto', minWidth: 0 }}>
+          <Box role="tablist" aria-label={tr('Bölümler', 'Sections')} onKeyDown={event => {
+            if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
+            const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]'));
+            const index = tabs.indexOf(event.target as HTMLElement);
+            if (index < 0) return;
+            const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
+              : event.key === 'ArrowRight' ? (index + 1) % tabs.length
+              : event.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length : -1;
+            if (next < 0) return;
+            event.preventDefault();
+            tabs[next].focus();
+            tabs[next].click();
+          }} sx={{ display: 'flex', flexWrap: 'wrap', columnGap: { xs: 2, sm: 3.25 }, flex: '1 1 auto', minWidth: 0 }}>
             {areas.map((a) => (
-              <AreaTab key={a.id} selected={!query && current === a.id} onClick={() => setTab(a.id)} label={a.name} total={a.tables.length} count={a.tables.filter((t) => t.tickets.length).length} />
+              <AreaTab key={a.id} focusable={current === a.id} selected={!query && current === a.id} onClick={() => setTab(a.id)} label={a.name} total={a.tables.length} count={a.tables.filter((t) => t.tickets.length).length} />
             ))}
-            {showMine && <AreaTab selected={!query && current === MINE} onClick={() => setTab(MINE)} label={tr('Benim masalarım', 'My tables')} count={mineCount} />}
+            {showMine && <AreaTab focusable={current === MINE} selected={!query && current === MINE} onClick={() => setTab(MINE)} label={tr('Benim masalarım', 'My tables')} count={mineCount} />}
           </Box>
           <Stack direction="row" useFlexGap sx={{ flex: { xs: '1 1 100%', sm: '0 1 auto' }, flexWrap: 'wrap', gap: 1, minWidth: 0,
             '& > .MuiButton-root': { minHeight: 48, px: 2, flex: { xs: '1 1 auto', sm: 'none' }, bgcolor: ds.surface, color: ds.ink, whiteSpace: 'nowrap', '&:hover': { bgcolor: ds.accentSoft }, '&.Mui-disabled': { bgcolor: 'transparent', color: ds.ink2 } } }}>
@@ -307,6 +323,7 @@ export function FloorScreen({ floor, loading, dayStatusStale, error, now: server
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.repeat) return;
               if (e.key === 'Enter') submitSearch();
               if (e.key === 'Escape') setQuery('');
             }}
@@ -341,7 +358,7 @@ export function FloorScreen({ floor, loading, dayStatusStale, error, now: server
           {onQuick && <Button color="inherit" onClick={onQuick} aria-keyshortcuts="F4" title="F4">{tr('Hızlı satış', 'Quick sale')}</Button>}
           {settings.showOpenTickets && narrow && (
             <Button color="inherit" onClick={() => setTicketsOpen(true)} aria-haspopup="dialog">
-              {tr('Açık adisyonlar', 'Open tickets')} · {fmtMoney(openTotal)} ({openTickets.length})
+              {tr('Açık adisyonlar', 'Open tickets')} · {openTotal === null ? tr('Tutar gizli', 'Amount hidden') : fmtMoney(openTotal)} ({openTickets.length})
             </Button>
           )}
           </Stack>
@@ -350,7 +367,7 @@ export function FloorScreen({ floor, loading, dayStatusStale, error, now: server
           <Box id="floor-tools" sx={{ px: { xs: 1.5, sm: 3 }, pb: 1.5 }}>
             {areas.length > 0 && (
               <Typography variant="body2" sx={{ color: ds.ink2, mb: 1 }}>
-                {query ? tr('Arama sonuçları', 'Search results') : current === MINE ? tr('Benim masalarım', 'My tables') : area?.name} · {occupiedCount}/{summaryTables.length} {tr('dolu', 'occupied')} · {tr('Açık hesap', 'Open balance')} {fmtMoney(areaTotal)}
+                {query ? tr('Arama sonuçları', 'Search results') : current === MINE ? tr('Benim masalarım', 'My tables') : area?.name} · {occupiedCount}/{summaryTables.length} {tr('dolu', 'occupied')} · {tr('Açık hesap', 'Open balance')} {hiddenTotal ? tr('Tutar gizli', 'Amount hidden') : fmtMoney(areaTotal)}
               </Typography>
             )}
             <Stack direction="row" spacing={1} useFlexGap alignItems="center" sx={{ flexWrap: 'wrap', rowGap: 1, mb: 1 }}>
@@ -442,7 +459,7 @@ export function FloorScreen({ floor, loading, dayStatusStale, error, now: server
             ) : !hasOccupied ? (
               <Alert severity="info">{tr('Taşınacak açık masa kalmadı.', 'There are no occupied tables left.')}</Alert>
             ) : areas.map(area => {
-              const occupied = area.tables.filter(t => t.tickets.length);
+              const occupied = area.tables.filter(t => t.tickets.some(x => !x.hidden));
               if (!occupied.length) return null;
               return (
                 <Box key={area.id} sx={{ mb: 1.5 }}>
@@ -512,7 +529,7 @@ export function FloorScreen({ floor, loading, dayStatusStale, error, now: server
 }
 
 /** Açık adisyonlar listesi: geniş ekranda yan panel, dar ekranda alttan çekmece. */
-function OpenTicketsPanel({ rows, total, now, membershipId, onTicket, onClose, staleMin }: { rows: { ticket: FloorTicket; label: string }[]; total: number; now: number; membershipId: string; onTicket(t: FloorTicket): void; onClose?(): void; staleMin?: number }) {
+function OpenTicketsPanel({ rows, total, now, membershipId, onTicket, onClose, staleMin }: { rows: { ticket: FloorTicket; label: string }[]; total: number | null; now: number; membershipId: string; onTicket(t: FloorTicket): void; onClose?(): void; staleMin?: number }) {
   const ds = useDs();
   const { t: tr } = useLanguage();
   return (
@@ -522,7 +539,7 @@ function OpenTicketsPanel({ rows, total, now, membershipId, onTicket, onClose, s
           {tr('Açık adisyonlar', 'Open tickets')} ({rows.length})
         </Typography>
         <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums', color: ds.ink2 }} aria-label={tr('Açık toplam', 'Open total')}>
-          {fmtMoney(total)}
+          {total === null ? tr('Tutar gizli', 'Amount hidden') : fmtMoney(total)}
         </Typography>
         {onClose && (
           <IconButton onClick={onClose} aria-label={tr('Açık adisyonları kapat', 'Close')} sx={{ width: 48, height: 48 }}>
@@ -543,7 +560,7 @@ function OpenTicketsPanel({ rows, total, now, membershipId, onTicket, onClose, s
   );
 }
 
-function AreaTab({ selected, onClick, label, count, total }: { selected: boolean; onClick(): void; label: string; count: number; total?: number }) {
+function AreaTab({ selected, focusable, onClick, label, count, total }: { selected: boolean; focusable: boolean; onClick(): void; label: string; count: number; total?: number }) {
   const ds = useDs();
   const { t: tr } = useLanguage();
   const ring = useFocusRing();
@@ -552,6 +569,7 @@ function AreaTab({ selected, onClick, label, count, total }: { selected: boolean
   return (
     <ButtonBase
       role="tab"
+      tabIndex={focusable ? 0 : -1}
       aria-selected={selected}
       onClick={onClick}
       sx={{
@@ -677,6 +695,9 @@ export function TableCard({
   const fill = fillOf(state, printed);
   const c = tableFills[useTheme().palette.mode][fill];
   const timer = colorFor(timerMinutes(t.tickets, area.colorBase, now), rules);
+  const hidden = t.tickets.some(x => x.hidden);
+  const masked = t.tickets.some(x => x.hidden && !x.amountUnknown)
+    ? tr('Tutar gizli', 'Amount hidden') : tr('Tutar bilinmiyor', 'Amount unavailable');
   const total = t.tickets.reduce((s, x) => s + x.total, 0);
   const guests = t.tickets.reduce((s, x) => s + (x.guestCount ?? 0), 0);
   const last = t.tickets.map((x) => x.lastOrderAt).filter(Boolean).sort().pop() ?? null;
@@ -692,7 +713,7 @@ export function TableCard({
     `${showArea ? `${area.name}, ` : ''}${t.name}`,
     stateLabel(state, TABLE_STATE_LABEL[state]),
     t.tickets.length > 1 ? `${t.tickets.length} adisyon` : null,
-    total ? fmtMoney(total) : null,
+    hidden ? masked : total ? fmtMoney(total) : null,
     state === 'EMPTY' && t.seats ? `${t.seats} ${tr('kişilik', 'seats')}` : null,
     guests ? `${guests} kişi` : null,
     minutes !== null ? `${durationText(minutes)} açık` : null,
@@ -780,11 +801,11 @@ export function TableCard({
         {alerts.map((text) => <Box component="span" key={text} sx={{ fontWeight: 700 }}>{text}</Box>)}
         <KitchenCallBadge id={t.id} />
         <CallBadge tableId={t.id} />
-        {t.tickets.map(row => <FiscalBadge key={row.id} id={row.id} />)}
+        {t.tickets.filter(row => !row.hidden).map(row => <FiscalBadge key={row.id} id={row.id} />)}
         {!empty && (
           <Box component="span" sx={{ mt: 'auto', pt: 0.75, display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: 1 }}>
             <Box component="span" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: compact ? 18 : { xs: 18, sm: 21 }, lineHeight: 1.3, whiteSpace: 'nowrap', '@container (max-width: 130px)': { fontSize: 16 } }}>
-              {fmtMoney(total)}
+              {hidden ? masked : fmtMoney(total)}
             </Box>
             {minutes !== null && <Box component="span" sx={{ color: c.sub, whiteSpace: 'nowrap' }}>{durationText(minutes)}</Box>}
           </Box>

@@ -125,7 +125,7 @@ export class FiscalService implements OnApplicationBootstrap {
     const target = dto?.targetTicketId as string|undefined ?? (type === 'UNDO_MOVE' ? await undoPeer(tx,id,dto?.eventId as string) : undefined);
     await guard(tx,c,id,type,target ?? undefined);
     const save = type === 'SEND' || type === 'DELIVERY_CONFIRM' || (type === 'UNLOCK' && !!(payload?.lineIds as string[])?.length);
-    const payment = ['PAY','PAYMENT_RESULT','CLOSE','DELIVERY_DELIVER'].includes(type);
+    const payment = ['PAY','PAYMENT_RESULT','PAYMENT_RESTORE','CLOSE','DELIVERY_DELIVER'].includes(type);
     if (!save && !payment && type !== 'REFUND') return;
     const cfg = await tx.posFiscalConfig.findUnique({where:{branchId}});
     if (!cfg) return;
@@ -194,7 +194,12 @@ export class FiscalService implements OnApplicationBootstrap {
       const permitted = !methods.has(null) && methods.size && await tx.posPaymentMethod.count({where:{businessId:c.businessId,
         id:{in:[...methods] as string[]},allowCloseWithoutIntegration:true}}) === methods.size;
       if (!permitted || !state?.reason || state.actorId !== c.membershipId || !allowed(c,'POS_MANAGE') ||
-          (state.version !== t.version-1 && !(type === 'PAYMENT_RESULT' && state.version === t.version-2))) return unavailable(error ?? 'OFFLINE');
+          (state.version !== t.version-1 && !(type === 'PAYMENT_RESULT' && state.version === t.version-2))) {
+        // Panelin kasası yoktur: kasaya bağlı cihaz oradan bulunamaz, bozuk değildir.
+        if (!d && !c.terminalId && type === 'PAYMENT_RESTORE' && await tx.posFiscalDevice.count({where:{branchId,terminalId:{not:null}}}))
+          fail(503,'FISCAL_UNAVAILABLE',tmsg('Yazarkasa kasaya bağlı. Bu ödemeyi kasadan geri alın.'));
+        return unavailable(error ?? 'OFFLINE');
+      }
       if (t.status === 'PAID') {
         await saveState(tx,c,id,{state:'UNMATCHED',deviceId:d?.id,owner:d?.name});
         await tx.posFiscalDocument.create({data:{accountId,branchId,ticketId:id,deviceId:d?.id,key:'escape:'+id,kind:'BYPASS',

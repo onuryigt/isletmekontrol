@@ -13,7 +13,21 @@ describe('Kapanmış adisyonu yeniden açma ve iade kontrolü', () => {
   it('yalnız sürüm ilerlediyse aynı ödemeyi tanır', () => {
     expect(matchesClosedTicket(paid, { ...paid, version: 5 })).toBe(true);
   });
+  it.each([
+    ['adet', { quantity: 1 }],
+    ['ürün tutarı', { amount: 2900 }],
+    ['servis payı', { service: 150 }],
+  ] as const)('toplam aynı olsa da iade kaleminde %s değişirse önceki onay geçmez', (_, delta) => {
+    const refundable = { quantity: 2, amount: 3000, service: 200 };
+    const line = { ...paid.lines[0], refundable };
+    const ticket = { ...paid, lines: [line] };
+    expect(matchesClosedTicket(ticket, { ...ticket, version: 5, lines: [
+      { ...line, refundable: { ...refundable, ...delta } },
+    ] })).toBe(false);
+  });
   it.each<[string, Partial<Ticket>]>([
+    ['iade edilecek servis', { refundableService: 180 }],
+    ['servis ücreti', { serviceChargeTotal: 200 }],
     ['başka adisyon', { id: 'r2' }],
     ['geride kalmış yanıt', { version: 3 }],
     ['tekrar açılan adisyon', { status: 'OPEN' }],

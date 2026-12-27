@@ -93,7 +93,7 @@ export function serverPrice(rows0: Row[], t: Terms, defs: AutoPromo[], ops: Op[]
     const g = gross(r);
     return { id: r.id, menuItemId: r.item, categoryId: items.get(r.item)?.categoryId ?? null, quantity: r.qty, unitGross: Math.round(g / r.qty), gross: g, at: new Date(r.at), excluded: !!r.treat || !!r.discount };
   }), {
-    now: new Date(), timezone, orderType: t.orderType ?? 'DINE_IN', branchId: 'sube', hasCustomer: !!customerAfter(t, ops),
+    now: ops.length ? new Date(Math.max(...ops.map(op => Date.parse(op.at)))) : new Date(), timezone, orderType: t.orderType ?? 'DINE_IN', branchId: 'sube', hasCustomer: !!customerAfter(t, ops),
     usage: new Map(defs.flatMap((d) => (d.used == null ? [] : [[d.id, d.used] as [string, number]]))),
   });
   const lines: PriceLine[] = rows.flatMap((r) => [

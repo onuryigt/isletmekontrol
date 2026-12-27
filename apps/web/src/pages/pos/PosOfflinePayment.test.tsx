@@ -7,7 +7,8 @@ import { openBasketTools } from './ticketPanelTestTools';
  */
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { IDBFactory } from 'fake-indexeddb';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ITEM_CAY, ITEM_TOST, offlineServer, pkg, renderPos, terminalOps } from './offlineTestKit';
 
@@ -248,7 +249,7 @@ describe('çevrimdışı nakit ödeme (POS-10b)', () => {
     expect(screen.queryByRole('button', { name: 'Çakışmayı aç' })).not.toBeInTheDocument();
   });
 
-  it('sınırlı kampanya kesintide doğrulanamazsa indirimsiz tutar gösterilir ama tahsil edilmez', async () => {
+  it('sınırlı kampanya kesintide uygulanmaz: ekran nedenini yazar, nakit indirimsiz tutarla alınır', async () => {
     const limited = {
       id: 'p1', name: 'İlk yüz tost', active: true, priority: 0, stackable: false, itemIds: [ITEM_TOST], categoryIds: [], triggerItemIds: [], triggerCategoryIds: [], triggerQty: 1,
       minSubtotal: null, orderTypes: [], branchIds: [], requireCustomer: false, createdAt: '2026-01-01T00:00:00.000Z', startsAt: null, endsAt: null, weekdays: [], dailyStart: null, dailyEnd: null,
@@ -261,13 +262,7 @@ describe('çevrimdışı nakit ödeme (POS-10b)', () => {
     await userEvent.click(screen.getByRole('button', { name: /^Tost, ₺/ }));
     expect(await screen.findByText('İlk yüz tost: bağlantı yokken uygulanmaz')).toBeInTheDocument();
     expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺60,00');
-    expect((await screen.findAllByText(/Hesap tutarı doğrulanamadı/))[0]).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeDisabled();
-    await userEvent.keyboard('{F8}');
-    expect(screen.queryByRole('dialog', { name: 'Nakit ile ödeme' })).not.toBeInTheDocument();
-    srv.net.down = false;
-    await waitFor(() => expect(srv.applied.map(c => c.type)).toEqual(['ADD_ITEM']), { timeout: 10_000 });
-    expect(srv.paymentsByOp.size).toBe(0);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeEnabled());
   });
 
   it('kampanya kuralı cihazda yoksa kesintide eklenen üründen sonra nakit alınmaz, nedeni yazılır', async () => {
@@ -338,4 +333,33 @@ describe('çevrimdışı nakit ödeme (POS-10b)', () => {
     expect(srv.applied.find((c) => c.type === 'PAY')).toMatchObject({ amount: 7500, expectedRemaining: 7500, tendered: 10000 });
     expect([...srv.tickets.values()][0].status).toBe('PAID');
   });
+});
+
+it('kalıcı depolama açılmadığında kesinti ödemesini önce sorar ve yalnız bellekte olduğunu belirtir', async () => {
+  const srv = offlineServer({ replay: true });
+  const factory = new IDBFactory();
+  vi.spyOn(factory, 'open').mockImplementation(() => { throw new Error('IDB unavailable'); });
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
+  try {
+    renderPos(srv, { signedIn: true, factory });
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺/ }));
+    await waitFor(() => expect(srv.applied).toHaveLength(1));
+    srv.net.down = true;
+    act(() => { window.dispatchEvent(new Event('offline')); });
+    await userEvent.click(await screen.findByRole('button', { name: 'Nakit ile öde' }));
+    const take = () => screen.findByRole('button', { name: /^Ödemeyi al/ });
+    await userEvent.click(await take());
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('₺15,00'));
+    expect(screen.queryByRole('dialog', { name: 'Ödeme alındı' })).toBeNull();
+    if (!screen.queryByRole('dialog', { name: 'Nakit ile ödeme' })) {
+      await userEvent.click(await screen.findByRole('button', { name: 'Nakit ile öde' }));
+    }
+    await userEvent.click(await take());
+    const done = await screen.findByRole('dialog', { name: 'Ödeme alındı' });
+    expect(done).toHaveTextContent('yalnızca bellekte');
+    expect(done).not.toHaveTextContent('Ödeme bu cihazda kayıtlı');
+    srv.net.down = false;
+    act(() => { window.dispatchEvent(new Event('online')); });
+    await waitFor(() => expect(srv.paymentsByOp.size).toBe(1));
+  } finally { confirm.mockRestore(); }
 });

@@ -40,10 +40,13 @@ export function deadlines(now: Date, policy: RemotePolicyDto) {
   return { smsAt, expiresAt };
 }
 
+/** Şubenin uzaktan onay ayarında onaycı mı (kimse seçilmemişse herkes)? */
+export const chosen = (m: Pick<MemberAccess, 'access' | 'membershipId'>, policy: RemotePolicyDto) =>
+  !policy.roles.length && !policy.people.length || policy.roles.includes(m.access.roleId) || policy.people.some(p => p.membershipId === m.membershipId);
+
 export function eligible(m: Pick<MemberAccess, 'access' | 'membershipId'>, branch: { id: string; businessId: string }, action: string, policy: RemotePolicyDto) {
   const permission = ACTION_PERMISSION[action as keyof typeof ACTION_PERMISSION];
-  const selected = !policy.roles.length && !policy.people.length || policy.roles.includes(m.access.roleId) || policy.people.some(p => p.membershipId === m.membershipId);
-  return selected && !!permission && m.access.coversBranch('POS_APPROVE', branch) && m.access.coversBranch(permission, branch);
+  return chosen(m, policy) && !!permission && m.access.coversBranch('POS_APPROVE', branch) && m.access.coversBranch(permission, branch);
 }
 
 /**

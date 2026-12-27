@@ -8,6 +8,7 @@ import { sealConnectionSecret } from '../../pos-hub/secret';
 import { reopenDeviceChecks } from '../onboarding/device-check';
 import { terminalSettings } from '../profiles.service';
 import { PosAuthService } from '../pos-auth.service';
+import { assertTicketsVisible } from '../ticket-visibility';
 import type { PosHeaders } from '../remote-approval.controller';
 import { deliveryMethods, ActionDto, BuyerDto, RecipientDto, CheckDto, ConfigDto, DeviceDto, DocumentDto, GroupDto, LinkDto, OfficeDto, TaxPreviewDto, TsmDto } from './fiscal.dto';
 import { applyDueTaxChanges, taxChangePreview, todayTr } from './tax-change';
@@ -302,6 +303,7 @@ export class FiscalTerminal {
     return this.db.run(c,async tx => {
       const {branchId} = c;
       if (!await tx.posTicket.count({where:{id,branchId}})) throw hidden();
+      await assertTicketsVisible(tx,c,[id]);
       const state = await tx.posFiscalTicket.findFirst({where:{ticketId:id,branchId},select:{state:true,owner:true,number:true,single:true,copy:true,decision:true,reason:true}});
       const documents = await tx.posFiscalDocument.findMany({where:{ticketId:id,branchId,kind:{not:'TRANSFER'}},select:visible});
       const offices = await tx.posTaxOffice.findMany({orderBy:{version:'desc'}});
@@ -323,10 +325,10 @@ export class FiscalTerminal {
   }
   @Post('document/:id')
   document(@Headers() h:PosHeaders,@Id() id:string,@Body() dto:DocumentDto) {
-    return this.run(h,(tx,c) => { requireFiscal(c); return issue(tx,c,this.docs,id,dto); });
+    return this.run(h,(tx,c) => { requireFiscal(c); return assertTicketsVisible(tx,c,[id]).then(() => issue(tx,c,this.docs,id,dto)); });
   }
   @Post('action/:id')
   action(@Headers() h:PosHeaders,@Id() id:string,@Body() dto:ActionDto) {
-    return this.run(h,(tx,c) => this.service.action(tx,c,id,dto));
+    return this.run(h,async (tx,c) => { await assertTicketsVisible(tx,c,[id]); return this.service.action(tx,c,id,dto); });
   }
 }

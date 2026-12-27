@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { memoryDb } from '../idb';
-import { HUB_LIMITS, type CommandResponse, type HubErrorBody, type HubLine, type HubTicket, type LockResponse, type StateBroadcast } from './protocol';
+import { entryFingerprint, HUB_LIMITS, type CommandResponse, type HubErrorBody, type HubLine, type HubTicket, type LockResponse, type StateBroadcast } from './protocol';
 import { answerState, HubState, idbRelayLog, payStale, type RelayLog } from './server';
 import { cmdEntry, fakeHub, openEntry, req, uuid } from './testkit';
 
@@ -366,7 +366,58 @@ describe('ana kasa: durum yayını', () => {
   it('§24: indirimli adisyonda kalan, satır toplamından değil net tutardan hesaplanır', () => {
     const view = { open: true, lines: [], ticket: { id: 't', tableId: null, label: 'Ç-1', version: 1, total: 10000, net: 9000, paid: 4000, lockedBy: null, lines: [{ id: 'L', name: 'X', quantity: 1, note: null, total: 10000 }] } };
     expect(payStale({ amount: 5000, expectedRemaining: 5000 }, view)).toBeNull();
-    expect(payStale({ amount: 5000, expectedRemaining: 6000 }, view)).toMatch(/kalan 5000/);
+    expect(payStale({ amount: 5000, expectedRemaining: 6000 }, view)).toMatch(/kalan ₺50,00/);
     expect(payStale({ amount: 5001 }, view)).toMatch(/kalandan fazla/);
   });
+});
+
+it('adisyon kapandıktan sonra cihaz iadesinin sonucu doğrulanır, yeni ödeme başlatılmaz', async () => {
+  const opId = uuid();
+  const h = fakeHub({ cloudPayment: async (e, phase) => phase === 'result' && e.opId === opId && e.origin.terminalId === 'kasa-2' });
+  const o = openEntry();
+  await h.server.command(req(o));
+  h.tickets.get(o.ticketId)!.open = false;
+  const cmd = { type: 'PAY' as const, paymentMethodId: 'card', amount: 2000, expectedRemaining: 2000,
+    reserve: true, cloudPhase: 'result', cloudResult: { status: 'REJECTED' } };
+  const result = cmdEntry(o.ticketId, cmd, { opId });
+  const reply = body(await h.server.command(req(result)));
+  expect(reply).toMatchObject({ result: 'accepted', cloudHeld: true });
+  await idbRelayLog(h.db).put({ opId, fingerprint: entryFingerprint(result), terminalId: result.origin.terminalId,
+    at: h.clock.t, response: { ...reply, result: 'rejected', code: 'TICKET_CLOSED', cloudHeld: undefined } });
+  expect(body(await h.server.command(req(result)))).toMatchObject({ result: 'accepted', cloudHeld: true });
+  expect(body(await h.server.command(req({ ...result, origin: { ...result.origin, terminalId: 'kasa-3' } })))).toMatchObject({ result: 'rejected' });
+  expect(body(await h.server.command(req(cmdEntry(o.ticketId, cmd))))).toMatchObject({ result: 'rejected' });
+  expect(body(await h.server.command(req(cmdEntry(o.ticketId, { type: 'PAY', paymentMethodId: 'card', amount: 2000 }))))).toMatchObject({ code: 'TICKET_CLOSED' });
+  expect(h.queue).toHaveLength(1);
+});
+
+it.each(['notice', 'charged'] as const)('kapalı hesaba yalnız çekim bildirimi ulaşır (%s)', async phase => {
+  const opId = uuid();
+  const h = fakeHub({ cloudPayment: async (entry, stage) => entry.opId === opId && stage === phase });
+  const o = openEntry();
+  await h.server.command(req(o));
+  h.tickets.get(o.ticketId)!.open = false;
+  const cmd = { type: 'PAY' as const, paymentMethodId: 'card', amount: 2000, expectedRemaining: 2000, reserve: true, cloudPhase: phase };
+  const notice = cmdEntry(o.ticketId, cmd, { opId });
+  expect(body(await h.server.command(req(notice)))).toMatchObject({ result: 'accepted', cloudHeld: true });
+  expect(body(await h.server.command(req(cmdEntry(o.ticketId, cmd))))).toMatchObject({ result: 'rejected' });
+  const hold = { ...cmd, cloudPhase: 'hold' };
+  expect(body(await h.server.command(req(cmdEntry(o.ticketId, hold))))).toMatchObject({ code: 'TICKET_CLOSED' });
+  expect(h.tickets.get(o.ticketId)?.open).toBe(false);
+  expect(h.queue).toHaveLength(1);
+});
+
+it('çevrimiçi kartta eski 60 TL kopyası güncel 120 TL denetimini engellemez, kesinti ayırması eski tutarı aşamaz', async () => {
+  const checked: string[] = [];
+  const h = fakeHub({ cloudPayment: async (_, phase) => { checked.push(phase); return phase === 'onlineHold'; } });
+  const id = uuid();
+  h.tickets.set(id, { open: true, lines: [], ticket: { id, tableId: null, label: 'Masa', version: 1,
+    total: 6000, paid: 0, lockedBy: null, lines: [{ id: 'a', name: 'Çay', quantity: 1, note: null, total: 6000 }] } });
+  const reserve = (cloudPhase: string) => {
+    const cmd = { type: 'PAY' as const, paymentMethodId: 'card', amount: 12000, expectedRemaining: 12000, reserve: true, cloudPhase };
+    return h.server.command(req(cmdEntry(id, cmd))).then(body);
+  };
+  expect(await reserve('hold')).toMatchObject({ result: 'rejected', code: 'PAY_STALE' });
+  expect(await reserve('onlineHold')).toMatchObject({ result: 'accepted', cloudHeld: true });
+  expect(checked).toEqual(['onlineHold']);
 });

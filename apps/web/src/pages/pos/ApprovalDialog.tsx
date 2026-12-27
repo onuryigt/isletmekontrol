@@ -59,7 +59,7 @@ export function ApprovalDialog({
 }: {
   remote?(): Promise<void>;
   offline?: boolean;
-  request: ApprovalRequest;
+  request: Omit<ApprovalRequest, 'action'> & { action: ApprovalRequest['action'] | 'PAYMENT_ABANDONED' | 'CHARGE_RECORD' };
   /** Onaylanacak işlemin kısa özeti ("2 × Çay iptali"). */
   summary?: string | null;
   /** Komutu onayla yeniden gönderir; hata fırlatırsa pencere gösterir. */
@@ -225,9 +225,9 @@ export function ApprovalDialog({
               setBusy(true);
               remote().catch(e => setError(opsErrorText(e))).finally(() => setBusy(false));
             }}>{t('Uzaktan onay iste', 'Request remote approval')}</Button>}
-        <Typography fontWeight={600} id={`${titleId}-who`} sx={{ mb: 1 }}>
+        {(!remote || offline || !!list.length) && <Typography fontWeight={600} id={`${titleId}-who`} sx={{ mb: 1 }}>
           {t('Onaylayacak kişi', 'Approver')}
-        </Typography>
+        </Typography>}
         {loadingList ? (
           <Box sx={{ display: 'grid', placeItems: 'center', py: 2 }}>
             <CircularProgress size={24} aria-label={t('Yükleniyor')} />
@@ -260,7 +260,7 @@ export function ApprovalDialog({
               );
             })}
           </Box>
-        ) : (
+        ) : remote && !offline ? null : (
           <Alert
             severity="warning"
             sx={{ mb: 2 }}

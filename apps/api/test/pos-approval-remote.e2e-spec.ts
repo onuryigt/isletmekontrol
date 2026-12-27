@@ -67,6 +67,17 @@ describe('POS-10c uzaktan karar, terminal ve telefon', () => {
     return { id: id as string, ticket, requestPath, body };
   }
 
+  it('başkasının adisyonunu göremeyen kişi, bekleyen talebin tutarını da görmez', async () => {
+    const { id, ticket } = await prepare();
+    const peer = await invite('Deneme Satış', [{ branchId: a.branchId }], 'Satıcı İki');
+    await api(a).put('/pos/staff/' + peer.membershipId + '/pin').send({ pin: '7391' }).expect(200);
+    const token = await login(device.deviceToken, peer.membershipId, '7391');
+    const seen = async (session: string) => (await terminal(device.deviceToken, session).get(endpoint).expect(200)).body.rows.find((r: { id: string }) => r.id === id);
+    expect(await seen(token)).toMatchObject({ ticketId: ticket.id, summary: '', amount: 0, hidden: true });
+    expect(await seen(sellerToken)).toMatchObject({ own: true, amount: 2000 });
+    await pos().post(endpoint + '/' + id + '/withdraw').expect(200);
+  });
+
   it('eşikte tek talep ve bildirim, beşinci dakikada imzalı SMS, ikinci karar ve çift uygulama engeli', async () => {
     const { id, ticket, requestPath, body } = await prepare();
     expect((await pos().post(requestPath).send(body).expect(201)).body.id).toBe(id);
@@ -281,7 +292,9 @@ describe('POS-10c uzaktan karar, terminal ve telefon', () => {
     const { id } = await prepare();
     expect((await lookup(id)).recipients).toEqual([manager.membershipId]);
     const override = '/members/' + seller.membershipId + '/permission-overrides/POS_APPROVE';
-    await api(a).put(override).send({ effect: 'GRANT', scope: 'BRANCH' }).expect(200);
+    // Onay yetkisi kazanan kişinin başkasının belirlediği PIN'i silinir, kasadaki oturumu biter; talebi durur.
+    expect((await api(a).put(override).send({ effect: 'GRANT', scope: 'BRANCH' }).expect(200)).body.pinRemoved).toBe(true);
+    await pos().get(endpoint).expect(401);
     try {
       await api(a).put(settings()).send({ ...policy(), people: [{ membershipId: manager.membershipId }, { membershipId: seller.membershipId }] }).expect(200);
       // Alıcılara girse bile: yetkisi ve onaycı seçimi tamken tek engel talebin kendisinin olmasıdır.
@@ -297,6 +310,8 @@ describe('POS-10c uzaktan karar, terminal ve telefon', () => {
     } finally {
       await api(a).put(settings()).send(policy()).expect(200);
       await api(a).delete(override).expect(200);
+      await api(a).put('/pos/staff/' + seller.membershipId + '/pin').send({ pin: '5829' }).expect(200);
+      sellerToken = await login(device.deviceToken, seller.membershipId, '5829');
     }
   });
 

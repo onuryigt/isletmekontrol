@@ -11,11 +11,11 @@ afterEach(() => {
   localStorage.clear();
 });
 const slow = { timeout: 20_000 };
-
 const NEDEN = /Hesap tutarı doğrulanamadı\. Bağlantı gelene kadar ödeme almayın/;
 
+
 /** Kuralları bağlantı varken öğrenen kasada, internet kesikken satılan ilk Tost (₺60,00). */
-async function ilkSatis(usage: { usageLimit: number | null; used: number | null }) {
+async function ilkSatis(usage: { usageLimit: number | null; used: number | null; startsAt?: string }) {
   const srv = offlineServer({ replay: true, ops: terminalOps({ autoPromotions: autoPromotions(autoPromo({ scope: 'TICKET', ...usage })) }) });
   renderPos(srv, { signedIn: true });
   const tost = await screen.findByRole('button', { name: /^Tost, ₺/ }, slow);
@@ -41,19 +41,9 @@ async function nakitAl(srv: Awaited<ReturnType<typeof ilkSatis>>, tutar: string)
   return srv.replays.flat().map((o) => o.body).find((b) => b.type === 'PAY')!;
 }
 
-it('kullanım sınırı olan kampanya uygulanacaksa daha ilk satışta ödeme durur ve nedeni yazar: hakkı başka kasa kullanmış olabilir', async () => {
+it('ortak hakkı olan kampanya kesintide düşer, nakit indirimsiz tutarla alınır', async () => {
   const srv = await ilkSatis({ usageLimit: 1, used: 0 });
-  expect((await screen.findAllByText(NEDEN, undefined, slow))[0]).toBeVisible();
-  // Düğme işlem sürerken de kısa süre kapalıdır: ekran yerleştikten sonra da kapalı kalmalı.
-  await new Promise((r) => setTimeout(r, 1_000));
-  expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeDisabled();
-  expect(screen.getByRole('button', { name: 'Kredi kartı ile öde' })).toBeDisabled();
-  await userEvent.keyboard('{F2}{F8}{F9}');
-  expect(screen.queryByRole('dialog', { name: /ile ödeme$|^Ödeme alındı$/ })).not.toBeInTheDocument();
-  // Satış kaybolmaz: bağlantı gelince ürün gider, ödeme hiç oluşmamıştır.
-  srv.net.down = false;
-  await waitFor(() => expect(srv.applied.map((c) => c.type)).toEqual(['ADD_ITEM']), slow);
-  expect(srv.paymentsByOp.size).toBe(0);
+  expect(await nakitAl(srv, '₺60,00')).toMatchObject({ amount: 6000, expectedRemaining: 6000 });
 }, 60_000);
 
 it('yalnız çay için kalan son kampanya hakkı, tostun nakit satışını durdurmaz', async () => {
@@ -93,4 +83,9 @@ it('bağlantı varken dolan kullanım sınırı kesintide unutulmaz', async () =
   // Kesin tutar (60,00) ya da ödemenin durması kabul; bitmiş indirimle ödeme açmak değil.
   const stopped = !!screen.queryByText(/Hesap tutarı doğrulanamadı/);
   expect(['durdu', '₺60,00']).toContain(stopped ? 'durdu' : screen.getByLabelText('Toplam').textContent);
+}, 60_000);
+
+it('başlangıcı geçmiş kampanyanın indirimli tutarı kesintide alınır', async () => {
+  const srv = await ilkSatis({ usageLimit: null, used: null, startsAt: '2020-01-01T00:00:00.000Z' });
+  expect(await nakitAl(srv, '₺54,00')).toMatchObject({ amount: 5400, expectedRemaining: 5400 });
 }, 60_000);

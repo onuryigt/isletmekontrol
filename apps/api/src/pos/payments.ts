@@ -38,7 +38,10 @@ import { changed } from '../audit/changes';
 import type { Tx } from '../db/prisma.service';
 import type { NotificationsService } from '../notifications/notifications.service';
 import type { NormalizedSale } from '../sales/normalized';
+import { clampRequestedAt } from './approvals';
 import type { CardTerminal, TerminalResult } from './card-terminal';
+import { starterName } from './members';
+import { CHARGE_RECORD } from './ops-policy';
 import { openShares, posTableKey, saleItemKey, SaleItemOut, saleItemsByLine, taxLabelOf } from './mirror';
 import { allocate, vatOf } from './money';
 import { prepareAccountPayment, prepareLoyaltyPayment, prepareStaffPointsPayment, reverseAccountPayment, reverseLoyaltyPayment, reverseStaffPointsPayment, type AllocationRow, type KindInput, type KindResult, type PaymentRef } from './payment-kinds';
@@ -49,15 +52,17 @@ import type { StaffCtx } from './pos-auth.service';
 import { priceOf, type Pricing } from './pricing';
 import { LINE_MODES, returnedPoints, type LoyaltySnapshot } from './loyalty-products';
 import { bump, holdProgram } from '../loyalty/loyalty-pool';
-import { assertMethodLoyaltyAllowed } from './loyalty-pay';
+import { assertMethodLoyaltyAllowed, loyaltyRef } from './loyalty-pay';
 import { paidOut } from './refund-rule';
 import { NOT_COLLECTED, pointsBack, quoteRefund, refundablePayments, serviceOf, sharesOf, type RefundLine } from './refund-quote';
-import { writeMirror } from './sales-bridge';
+import { lockSales, writeMirror } from './sales-bridge';
 import { canTakePayment, ROLE_LABEL, type PosSettingsValues, type TerminalRole } from './settings';
-import { allocateOpen, equalShare, isValidSplitParts, itemShares, lineShare, SERVICE_ROW, ShareError, ShareLine, unpaidNetOf } from './split';
+import { allocateOpen, equalShare, isValidSplitParts, itemShares, sameShare, lineShare, SERVICE_ROW, ShareError, ShareLine, unpaidNetOf } from './split';
 import { gate, gateAppAmount, isDraft, livePayments, OpsEnv, takeReason, tl, type LineRow, type TicketRowLike } from './ticket-ops';
 import { lockAccounts } from './account-matching';
 import { cashOf, takeCash, type CashOver } from './cash-limit';
+import { foreignValue } from './foreign-cash';
+import { currencyCode } from '../sales/currency';
 import { movesToOpenDay } from './drawer/session-day';
 import { dayClosed, refuse, tillRequired } from './drawer/rules';
 import { clientTime, offlineCloseAt } from './offline-time';
@@ -109,6 +114,8 @@ export interface PayEnv extends OpsEnv {
   after: AfterOps;
   /** Ayrı işlemde doğrulanan personel PIN'i ya da sadakat kodu. */
   proof?: PaymentProof;
+  /** Kiosk hesabı: ödeme denenir ve geri alınır, satış kaydı yazılmaz. */
+  rehearsal?: boolean;
 }
 
 /** Ödemenin toplamlarını güncelleyen yerler (komut ya da terminal sonucu) için en dar bağlam. */
@@ -207,7 +214,8 @@ export function splitView(t: { split: Prisma.JsonValue | null; payments: Payment
 
 // ---- Ortak ----
 
-function requireTakePayment(env: Pick<PayEnv, 'ctx' | 'role'>) {
+/** Terminalin rolü ve kişinin yetkisi ödeme almaya yetiyor mu. */
+export function requireTakePayment(env: Pick<PayEnv, 'ctx' | 'role'>) {
   if (!canTakePayment(env.role)) throw new ForbiddenException({ statusCode: 403, code: 'TERMINAL_ROLE', role: env.role, message: tmsg('Bu terminal "{role}" olarak ayarlı; ödeme alamaz, hesabı kasaya gönderin.', { role: ROLE_LABEL[env.role] }) });
   if (!env.ctx.access.coversBranch('POS_TAKE_PAYMENT', branchOf(env.ctx))) throw new ForbiddenException({ statusCode: 403, code: 'POS_PAYMENT_NOT_ALLOWED', message: 'Ödeme alma yetkiniz yok.' });
 }
@@ -239,6 +247,12 @@ async function findMethod(env: PayEnv, id: string | undefined) {
 function assertMethodRole(env: PayEnv, method: { name: string; roleIds: string[] }) {
   if (!env.ctx.membershipId || env.proof?.kioskMemberId || env.dto.offline || !methodRestricted(method, env.ctx.access)) return;
   throw new ForbiddenException({ statusCode: 403, code: 'POS_METHOD_ROLE', message: tmsg('{name} ile ödemeyi rolünüz alamaz. Yetkili birinden isteyin ya da başka yöntem seçin.', { name: method.name }) });
+}
+
+/** Sadakat kullanılan adisyonda izinsiz yöntem. */
+async function assertLoyaltyMethod({ tx, ctx, t }: PayEnv, method: { name: string; kind: string; loyaltyAllowed: boolean }, live: PaymentRow[]) {
+  if (!method.loyaltyAllowed && live.some((p) => p.kind === 'LOYALTY')) throw unprocessable('METHOD_NOT_LOYALTY', tmsg('Sadakat kullanılan adisyonda {name} ile ödeme alınamaz.', { name: method.name }));
+  await assertMethodLoyaltyAllowed(tx, { id: t.id, businessId: ctx.businessId, branchId: ctx.branchId, customerRef: loyaltyRef(t) }, method);
 }
 
 /** Bahşiş yöntemin tavanını aşamaz. Bağlantı kesikken alınmış bahşiş reddedilmez. */
@@ -341,6 +355,15 @@ async function reverseKind(tx: Tx, ctx: StaffCtx, p: PaymentRow, amount: number,
   else if (p.kind === 'STAFF_POINTS') await reverseStaffPointsPayment(tx, ctx, refOf(p), amount, why);
 }
 
+/**
+ * Parayı geri alan işlem cariyi ve üyeyi baştan, tahsilatla aynı sırada kilitler. `earned`: kapanmış adisyonun iadesi
+ * kazanılmış puanı da geri alır; açık adisyonda üye yalnız puanla ödeme varsa beklenir.
+ */
+export async function lockReturn(tx: Tx, ctx: StaffCtx, payments: { kind: string; partyId: string | null }[], earned: boolean) {
+  await lockAccounts(tx, payments);
+  if (earned || payments.some((p) => p.kind === 'LOYALTY')) await lockSales(tx, ctx);
+}
+
 /** Ödemeyi siler (VOIDED): kalem payları ve tür hareketi geri alınır. */
 export async function voidPaymentRow(tx: Tx, ctx: StaffCtx, p: PaymentRow, info: { at: Date; reason: string | null; note: string | null; approvalId: string | null }) {
   await tx.posTicketPayment.update({ where: { id: p.id }, data: { status: 'VOIDED', voidedAt: info.at, voidedByName: ctx.staffName, voidReason: info.reason, voidNote: info.note, ...(info.approvalId ? { approvalId: info.approvalId } : {}) } });
@@ -377,6 +400,53 @@ export async function applyChargeResult(tx: Tx, p: PaymentRow, r: TerminalResult
 function ticketCash({ tx, ctx, t }: Pick<PayEnv, 'tx' | 'ctx' | 't'>, recordId: string, payments: PaymentRow[], amount: number, taken?: 'OFFLINE' | 'COURIER'): Promise<CashOver | null> {
   const { accountId, businessId, branchId, staffName } = ctx;
   return takeCash(tx, { accountId, businessId, branchId, staffName, source: 'TICKET', recordId, ownerId: t.id, before: cashOf(payments, recordId), amount, taken });
+}
+
+/**
+ * Kartı başka personel çekti ya da nakdi o aldı, sonucu bu kişi yazıyor: gönderenin onay yetkisi ya da yerinde PIN onayı gerekir.
+ * PIN `runCommand` içinde doğrulanmıştır. Başlatan cihazın beyanıdır; kayıtta öyle gösterilir.
+ */
+async function chargedByOther(env: PayEnv, cash: boolean, amount: number) {
+  const { tx, ctx, t, dto, approver } = env;
+  if (!dto.externalCardConfirmed && (!cash || dto.offline)) throw bad('POS_STARTER_NOT_ALLOWED', tmsg('Başlatan kişi yalnız nakitte ve ayrı cihazdan çekilmiş kartta gönderilir.'));
+  const startedBy = dto.startedByMembershipId!.toLowerCase();
+  if (startedBy === ctx.membershipId) return null;
+  // Yetkili, sayılmış parayı onaylar: adisyon bu arada değiştiyse başka tutar yazılmaz.
+  if (cash && dto.amount !== amount) throw conflict('POS_CASH_AMOUNT_CHANGED', tmsg('Alınan nakit, adisyonda yazılacak tutarı tutmuyor. Parayı ve adisyonu kontrol edin.'), { amount });
+  const starter = await starterName(tx, ctx.accountId, startedBy);
+  if (!starter) throw bad('POS_ABANDON_STARTER_INVALID', tmsg('Ödemeyi başlatan kişi bu hesapta bulunamadı.'));
+  const meta = { startedBy, startedByName: starter, declared: ['startedBy'], approvedBy: approver?.fullName ?? null };
+  if (!approver) {
+    if (ctx.access.coversBranch('POS_APPROVE', branchOf(ctx))) return meta;
+    throw new ForbiddenException({ statusCode: 403, code: 'POS_CHARGE_APPROVAL_REQUIRED', message: cash ? tmsg('Bu nakdi başka biri almış. Kaydetmek için bir yetkili PIN girmeli.') : tmsg('Bu kartı başka biri çekmiş. Kaydetmek için bir yetkili PIN girmeli.') });
+  }
+  const approval = await tx.posApproval.create({
+    data: {
+      accountId: ctx.accountId, businessId: ctx.businessId, branchId: ctx.branchId, ticketId: t.id, ticketNumber: t.number,
+      action: CHARGE_RECORD, amount, reasons: ['PERMISSION'], method: 'PIN', status: 'APPROVED', decidedVia: 'POS_PIN', applyStatus: 'APPLIED',
+      requestedByMembershipId: ctx.membershipId, requestedByName: ctx.staffName, approverMembershipId: approver.membershipId, approverName: approver.fullName,
+      terminalId: ctx.terminalId, terminalName: ctx.terminalName,
+      summary: `${cash ? 'Alınmış nakit kaydedildi. Alan' : 'Çekilmiş kart kaydedildi. Çeken'}: ${starter}`.slice(0, 300),
+      ...(clampRequestedAt(dto.approval?.requestedAt, env.now) ?? {}),
+      snapshot: { command: CHARGE_RECORD, ticketId: t.id, number: t.number, version: t.version, ticketTotal: t.total, lines: [] },
+    },
+  });
+  env.event.approvalId = approval.id;
+  await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, { action: 'pos.approval_granted', entityType: 'PosTicket', entityId: t.id, meta: { action: CHARGE_RECORD, amount, approver: approver.fullName, number: t.number } });
+  return meta;
+}
+
+/** Müşterinin verdiği döviz ve karşılığı. Kur ekranda görünenden farklıysa ödeme alınmaz: müşteriye başka tutar söylenmiştir. */
+async function foreignCash({ tx, ctx, dto }: PayEnv, method: { kind: string }) {
+  const { code, amount, rate } = dto.foreign!;
+  if (method.kind !== 'CASH' || dto.tendered !== undefined) throw bad('POS_FOREIGN_INVALID', tmsg('Döviz yalnız nakit ödemede alınır; alınan tutar dövizle girilir.'));
+  if (dto.offline) throw bad('POS_FOREIGN_OFFLINE', tmsg('Dövizle ödeme internet ister. İnternet yokken işletmenin para birimiyle nakit alın.'));
+  const row = await tx.posCurrencyRate.findFirst({ where: { businessId: ctx.businessId, code, active: true } });
+  if (!row || code === currencyCode(ctx.currency)) throw conflict('POS_CURRENCY_CLOSED', tmsg('{birim} kasada kabul edilmiyor. Kurlar yönetim panelinden eklenir.', { birim: code }));
+  if (Number(row.rate) !== rate) throw conflict('POS_CURRENCY_RATE_CHANGED', tmsg('{birim} kuru değişti. Yeni tutarı müşteriye söyleyip yeniden deneyin.', { birim: code }), { currency: code, rate: Number(row.rate) });
+  const value = foreignValue(amount, rate);
+  if (value < 1 || value > 1_000_000_000) throw bad('POS_PAYMENT_AMOUNT', tmsg('Tutarı girin.'));
+  return { code, amount, rate, value };
 }
 
 async function pay(env: PayEnv) {
@@ -482,8 +552,7 @@ async function pay(env: PayEnv) {
     throw unprocessable('PAYMENT_EXCEEDS_REMAINING', tmsg('Tutar kalan tutardan ({remaining}) fazla.', { remaining: tl(Math.max(0, remaining)) }), { remaining: Math.max(0, remaining), amount });
   }
   // Sadakatli adisyonda izinsiz yöntem (Kardo `loyalty_payment_method_not_allowed`).
-  if (!method.loyaltyAllowed && live.some((p) => p.kind === 'LOYALTY')) throw unprocessable('METHOD_NOT_LOYALTY', tmsg('Sadakat kullanılan adisyonda {name} ile ödeme alınamaz.', { name: method.name }));
-  await assertMethodLoyaltyAllowed(tx, { id: t.id, businessId: ctx.businessId, branchId: ctx.branchId, customerRef: t.customerRef }, method);
+  await assertLoyaltyMethod(env, method, live);
   const special = SPECIAL_KINDS.includes(method.kind);
   const tip = dto.tip ?? 0;
   if (tip > 0) {
@@ -493,8 +562,9 @@ async function pay(env: PayEnv) {
   // Nakit: alınan ve para üstü kaydedilir. Alınan kalan tutardan azsa kısmi ödemedir (yalnız biçim verilmişse).
   let tendered: number | null = null;
   let change = 0;
+  const foreign = dto.foreign ? await foreignCash(env, method) : null;
   if (method.kind === 'CASH') {
-    tendered = dto.tendered ?? amount + tip;
+    tendered = foreign?.value ?? dto.tendered ?? amount + tip;
     if (tendered < amount + tip) {
       if (explicit && (mode === 'FULL' || mode === 'AMOUNT') && tendered > tip) amount = tendered - tip;
       else throw bad('POS_TENDERED_SHORT', tmsg('Alınan nakit tutardan az.'), { due: amount + tip });
@@ -524,6 +594,7 @@ async function pay(env: PayEnv) {
   }
   if ((dto.externalCardConfirmed || matchLater || (integrated && dto.amount !== undefined)) && dto.amount !== amount)
     throw conflict('POS_CARD_AMOUNT_CHANGED', tmsg('Adisyon tutarı değişti. Kartı yeniden çekmeden önce cihaz kaydını kontrol edin.'));
+  const charged = dto.startedByMembershipId ? await chargedByOther(env, method.kind === 'CASH', amount) : null;
   const paymentId = randomUUID();
   const cashLimit = method.kind === 'CASH' ? await ticketCash(env, paymentId, live, amount, fromQueue ? 'OFFLINE' : undefined) : null;
   const clientAt = clientTime(dto.clientAt, now.getTime());
@@ -547,15 +618,18 @@ async function pay(env: PayEnv) {
     const input: KindInput = {
       tx,
       ctx,
-      ticket: { id: t.id, number: t.number, businessId: ctx.businessId, branchId: ctx.branchId, customerRef: t.customerRef, partyId: t.partyId, businessDate: t.businessDate, openedAt: t.openedAt, clientOpenedAt: t.clientOpenedAt, offline: t.offline, hasManualDiscount: !!t.discountType || env.top.some((l) => !!l.discountType) },
+      ticket: { id: t.id, number: t.number, businessId: ctx.businessId, branchId: ctx.branchId, customerRef: loyaltyRef(t), partyId: t.partyId, businessDate: t.businessDate, openedAt: t.openedAt, clientOpenedAt: t.clientOpenedAt, offline: t.offline, hasManualDiscount: !!t.discountType || env.top.some((l) => !!l.discountType) },
       amount,
       allocation,
       picked: !!lineShares,
       paymentId,
-      dto: { clientOpId: dto.clientOpId, partyId: dto.partyId, staffMembershipId: dto.staffMembershipId, staffPin: dto.staffPin, loyaltyCode: dto.loyaltyCode, reason: dto.reason, reasonNote: dto.reasonNote, employeeCode: dto.employeeCode },
+      dto: { clientOpId: dto.clientOpId, partyId: dto.partyId, staffMembershipId: dto.staffMembershipId, staffPin: dto.staffPin, loyaltyCode: dto.loyaltyCode, reason: dto.reason, reasonNote: dto.reasonNote, employeeCode: dto.employeeCode, giftCardNumber: dto.giftCardNumber },
+      provider: method.provider,
       approver: env.approver,
       proof: env.proof,
     };
+    // Deneme satış kaydı yazmaz, eşlemeyi de istemez: kasaları bekletmez.
+    if (method.kind === 'LOYALTY' && !env.rehearsal) await lockSales(tx, ctx);
     kind = method.kind === 'ACCOUNT' ? await prepareAccountPayment(input) : method.kind === 'LOYALTY' ? await prepareLoyaltyPayment(input) : await prepareStaffPointsPayment(input);
     if (kind.approvalId) env.event.approvalId = kind.approvalId;
   }
@@ -587,6 +661,7 @@ async function pay(env: PayEnv) {
       amount,
       tendered,
       change,
+      ...(foreign ? { foreignCode: foreign.code, foreignAmount: foreign.amount, foreignRate: foreign.rate } : {}),
       takenByMembershipId: ctx.membershipId,
       takenByName: ctx.staffName,
       status,
@@ -633,8 +708,10 @@ async function pay(env: PayEnv) {
     tip,
     tendered,
     change,
+    ...(foreign ? { foreign: { code: foreign.code, amount: foreign.amount, rate: foreign.rate } } : {}),
     status,
     remainingBefore: remaining,
+    ...charged,
     partial: amount < remaining,
     ...(lineShares ? { lines: lineShares } : {}),
     ...(splitPart ? { splitPart, splitOf: splitOfN } : {}),
@@ -761,16 +838,25 @@ async function paymentRestore(env: PayEnv) {
   const p = findPayment(env, env.dto.paymentId);
   if (p.status !== 'VOIDED') throw bad('POS_PAYMENT_STATE', tmsg('Yalnız silinmiş ödeme geri alınır.'));
   if (SPECIAL_KINDS.includes(p.kind) || TERMINAL_SOURCES.includes(p.source) || p.refundedAmount > 0 || (await mobilePaymentOf(tx, p))) throw conflict('POS_PAYMENT_NOT_RESTORABLE', tmsg('Bu ödemenin parası geri verildi ya da hesabı geri alındı. Ödemeyi yeniden alın.'));
-  const total = priceOf(env.t).total;
-  const s = paymentSums(livePayments(env.t));
+  const live = livePayments(env.t);
+  // Silinmiş yöntemle alınmış ödeme geri gelir; duran yöntemin bugünkü kısıtları aranır.
+  const method = p.paymentMethodId ? await tx.posPaymentMethod.findUnique({ where: { id: p.paymentMethodId } }) : null;
+  if (method) {
+    assertMethodRole(env, method);
+    await assertLoyaltyMethod(env, method, live);
+  }
+  const pricing = priceOf(env.t);
+  const total = pricing.total;
+  const s = paymentSums(live);
   const remaining = total - s.paid - s.pending;
   if (p.amount > remaining) throw conflict('POS_PAYMENT_EXCEEDS', tmsg('Silinen ödeme ({amount}) kalan tutardan ({remaining}) fazla. Kalan tutarı yeniden alın.', { amount: tl(p.amount), remaining: tl(Math.max(0, remaining)) }), { remaining });
-  const top = new Map(env.top.map((l) => [l.id, l]));
+  const lines = new Map(shareLines(env.t, pricing).map((l) => [l.id, l]));
   for (const x of (p.lineShares as { lineId: string; quantity: number; amount: number }[] | null) ?? []) {
-    const line = top.get(x.lineId);
-    if (!line || Number(line.paidQuantity) + x.quantity > Number(line.quantity) + 1e-9) throw conflict('POS_PAYMENT_LINES_CHANGED', tmsg('Bu ödemenin ürünleri değişti ya da başka ödemeyle ödendi. Ödemeyi yeniden alın.'));
+    const line = lines.get(x.lineId);
+    if (!line || !sameShare(line, x)) throw conflict('POS_PAYMENT_LINES_CHANGED', tmsg('Bu ödemenin ürünleri değişti ya da başka ödemeyle ödendi. Ödemeyi yeniden alın.'));
   }
-  const cashLimit = p.kind === 'CASH' ? await ticketCash(env, p.id, livePayments(env.t), p.amount) : null;
+  await settleDrafts(env);
+  const cashLimit = p.kind === 'CASH' ? await ticketCash(env, p.id, live, p.amount) : null;
   await tx.posTicketPayment.update({ where: { id: p.id }, data: { status: 'SUCCESS', voidedAt: null, voidedByName: null, voidReason: null, voidNote: null } });
   await applyLineShares(tx, p.lineShares, 1);
   env.event.amount = p.amount;
@@ -806,7 +892,7 @@ async function paymentEdit(env: PayEnv) {
   const cashLimit = cash ? await ticketCash(env, p.id, livePayments(env.t), p.amount) : null;
   await tx.posTicketPayment.update({
     where: { id: p.id },
-    data: { paymentMethodId: method.id, kind: method.kind, name: method.name, provider: method.provider, edits: edits as Prisma.InputJsonValue, ...(cash ? (p.kind === 'CASH' ? {} : { tendered: p.amount + p.tip, change: 0 }) : { tendered: null, change: 0 }) },
+    data: { paymentMethodId: method.id, kind: method.kind, name: method.name, provider: method.provider, edits: edits as Prisma.InputJsonValue, ...(cash ? (p.kind === 'CASH' ? {} : { tendered: p.amount + p.tip, change: 0 }) : { tendered: null, change: 0, foreignCode: null, foreignAmount: null, foreignRate: null }) },
   });
   await finishTotals(env, priceOf(env.t).total);
   await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, {
@@ -1061,6 +1147,17 @@ async function soldRows(env: RefundEnv): Promise<{ rows: SoldRow[]; ofLine: Map<
   const rows: SoldRow[] = [...saleItemsByLine(active, payments, priceOf(t))].flatMap(([lineId, items]) => items.map((item) => ({ lineId, item, weight: item.treat ? 0 : item.total, excluded: false })));
   const ofLine = new Map<string, number>();
   const sold = t.saleId ? await tx.saleItem.findMany({ where: { saleId: t.saleId, nonRevenue: true }, select: { productKey: true, note: true, inBundle: true, total: true } }) : [];
+  // Fişsiz iadede okunacak satış yoktur: işaret ürünün bugünkü menü kategorisinden gelir.
+  if (!t.saleId) {
+    const ids = [...new Set(active.map((l) => l.menuItemId).filter((x): x is string => !!x))];
+    const out = new Set(ids.length ? (await tx.posMenuItem.findMany({ where: { id: { in: ids }, OR: [{ menuCategory: { kind: 'EXCLUDED' } }, { menuCategory: { parent: { kind: 'EXCLUDED' } } }] }, select: { id: true } })).map((i) => i.id) : []);
+    const marked = [...saleItemsByLine(active.map((l) => ({ ...l, nonRevenue: !!l.menuItemId && out.has(l.menuItemId) })), payments, priceOf(t)).values()].flat();
+    rows.forEach((r, i) => {
+      if (!marked[i].nonRevenue) return;
+      r.excluded = true;
+      ofLine.set(r.lineId, (ofLine.get(r.lineId) ?? 0) + r.weight);
+    });
+  }
   const totals = new Map<string, { productKey: string | null; total: number }>();
   for (const s of sold) totals.set(saleItemKey(s), { productKey: s.productKey, total: (totals.get(saleItemKey(s))?.total ?? 0) + s.total });
   for (const [key, { productKey, total }] of totals) {
@@ -1305,8 +1402,7 @@ export async function runPayment(env: PayEnv): Promise<Record<string, unknown>> 
   if (['PAY', 'CLOSE', 'PAYMENT_EDIT', 'PAYMENT_RESTORE'].includes(env.dto.type) && hasDisabledAppPayment(env.t.payments)) {
     throw conflict('MOBILE_PAYMENT_DISABLED', tmsg('Adisyonda deneme ödemesi var. Önce bu ödemeyi silin, ardından gerçek tahsilatı kaydedin.'));
   }
-  // Cariyi geri alan komut cariyi baştan kilitler: tahsilatla aynı sıra (cari, sonra kasa).
-  if (['PAYMENT_VOID', 'PAYMENT_RETURN', 'REFUND'].includes(env.dto.type)) await lockAccounts(env.tx, env.t.payments);
+  if (['PAYMENT_VOID', 'PAYMENT_RETURN', 'REFUND'].includes(env.dto.type)) await lockReturn(env.tx, env.ctx, env.t.payments, env.dto.type === 'REFUND');
   switch (env.dto.type) {
     case 'PAY':
       return pay(env);
@@ -1331,4 +1427,5 @@ export async function runPayment(env: PayEnv): Promise<Record<string, unknown>> 
   }
 }
 
+export { assertMethodRole, findMethod, requireOpenTill, writeReturnSale };
 export type { PosSettingsValues };

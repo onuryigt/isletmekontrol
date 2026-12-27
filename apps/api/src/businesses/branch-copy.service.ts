@@ -6,6 +6,9 @@
  * İşletme geneli kayıtlar (terminal profilleri, şubesiz istasyonlar, menü)
  * yeni şubede zaten geçerlidir, çoğaltılmaz. Cihaza bağlı olanlar (yazıcı,
  * kasa, yazıcı yönlendirmesi) taşınmaz.
+ *
+ * Yeni şubede onay ya da kasa yönetimi yetkisi kazanan kişinin, kendisinin
+ * seçmediği PIN'i kişi düzenlemedeki gibi kaldırılır (`pos/pin-authority`).
  */
 import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -21,6 +24,9 @@ import { PrismaService, type Tx } from '../db/prisma.service';
 import { t } from '../i18n/dictionary';
 import { requestLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
+import { beginMemberChange, type MemberChange } from '../pos/member-change';
+import { dropGivenPins } from '../pos/pin-authority';
+import { runPinTx } from '../pos/pin-queue';
 import { applyDuePrices } from '../pos/price-schedule';
 import { actorName } from '../stock/stock-common';
 import { shorten } from '../common/shorten';
@@ -76,7 +82,7 @@ export class BranchCopyService {
       const canCopy = this.allowedParts(access, source);
       const where = { branchId: source.id };
       const areas = await tx.posArea.findMany({ where: { ...where, archivedAt: null }, select: { id: true } });
-      const [tables, stations, prices, channelPrices, scheduledPrices, shared, active, limit, optionPrices] = await Promise.all([
+      const [tables, stations, prices, channelPrices, scheduledPrices, shared, active, limit, optionPrices, priceLists] = await Promise.all([
         tx.posTable.count({ where: { ...where, archivedAt: null, areaId: { in: areas.map((a) => a.id) } } }),
         tx.posStation.count({ where: { ...where, archivedAt: null } }),
         tx.posMenuItemPrice.count({ where }),
@@ -86,6 +92,7 @@ export class BranchCopyService {
         countActiveBranches(tx),
         branchLimitOf(tx, access.accountId, this.pricing),
         tx.posOptionPrice.count({ where }),
+        tx.posPriceListLink.count({ where: { ...where, OR: [{ areaId: null }, { areaId: { in: areas.map((a) => a.id) } }] } }),
       ]);
       const team = access.has('MEMBER_MANAGE')
         ? (await tx.membership.findMany({
@@ -95,7 +102,7 @@ export class BranchCopyService {
       const grants = await this.extraGrants(tx, team.map((m) => m.id));
       return {
         source: { id: source.id, name: source.name, businessId: source.businessId },
-        copies: { areas: areas.length, tables, stations, prices, channelPrices, ...(optionPrices ? { optionPrices } : {}) },
+        copies: { areas: areas.length, tables, stations, prices, channelPrices, ...(optionPrices ? { optionPrices } : {}), ...(priceLists ? { priceLists } : {}) },
         shared,
         /** İleri tarihli şube fiyatları taşınmaz: fiyat versiyonu yalnız kendi şubesinde geri alınabilir. */
         scheduledPrices,
@@ -113,7 +120,9 @@ export class BranchCopyService {
     const lang = await requestLanguage();
     const parts = new Set<CopyPart>(dto.parts ?? COPY_PARTS);
     const memberIds = [...new Set((dto.memberIds ?? []).map((id) => id.toLowerCase()))].sort();
-    return this.db.run(access, async (tx) => {
+    const work = async (tx: Tx) => {
+      // Kilit sırası: PIN → paket → kişiler → hesap. Kaynak şube beklemeden sonra okunur.
+      const change = memberIds.length ? await beginMemberChange(tx, access.accountId, { ids: memberIds }) : null;
       const source = await this.source(tx, access, sourceId);
       if (source.archivedAt) throw new ConflictException({ statusCode: 409, code: 'BRANCH_ARCHIVED', message: tmsg('Arşivdeki şube kopyalanamaz. Önce şubeyi geri alın.') });
       const allowed = this.allowedParts(access, source);
@@ -141,11 +150,12 @@ export class BranchCopyService {
         },
       });
       const by = await actorName(tx, access);
-      const floor = parts.has('FLOOR') ? await this.copyFloor(tx, source, branch, by) : { areas: 0, tables: 0 };
+      const floor = parts.has('FLOOR') ? await this.copyFloor(tx, source, branch, by) : { areas: 0, tables: 0, areaIds: new Map<string, string>() };
       const kitchen = parts.has('STATIONS') ? await this.copyStations(tx, source, branch, by) : { stations: [], routes: 0 };
-      const prices = parts.has('PRICES') ? await this.copyPrices(tx, source, branch, by) : { prices: 0, channelPrices: 0 };
-      const team = await this.copyTeam(tx, access, source, branch, members, memberIds);
-      const copied = { ...floor, stations: kitchen.stations.length, routes: kitchen.routes, ...prices };
+      const { areaIds, ...floorCounts } = floor;
+      const prices = parts.has('PRICES') ? await this.copyPrices(tx, source, branch, by, areaIds) : { prices: 0, channelPrices: 0 };
+      const team = await this.copyTeam(tx, access, source, branch, members, memberIds, change);
+      const copied = { ...floorCounts, stations: kitchen.stations.length, routes: kitchen.routes, ...prices };
       await audit(tx, access, {
         action: 'branch.copied', entityType: 'Branch', entityId: branch.id,
         meta: { name: branch.name, sourceId: source.id, source: source.name, ...copied, members: team.added.length, skipped: team.skipped.length },
@@ -158,7 +168,10 @@ export class BranchCopyService {
         stations: kitchen.stations,
         members: { added: team.added, skipped: team.skipped.map((s) => ({ ...s, message: t(lang, SKIP_REASONS[s.reason]) })) },
       };
-    }, { timeoutMs: 20_000 });
+    };
+    // Kişi taşıyan kopyalama hesabın PIN sırasına girer; büyük planın süresi ikisinde de aynıdır.
+    const opts = { timeoutMs: 20_000 };
+    return memberIds.length ? runPinTx(this.db, access, work, opts) : this.db.run(access, work, opts);
   }
 
   /** Yeni şube kaynağın işletmesinde açılır; kimliği baştan belli ki yetki ona göre sınansın. */
@@ -211,7 +224,7 @@ export class BranchCopyService {
         ...to, areaId: ids.get(x.areaId)!, name: x.name, shape: x.shape, x: x.x, y: x.y, w: x.w, h: x.h, rotation: x.rotation, seats: x.seats, sortOrder: x.sortOrder,
       })),
     });
-    return { areas: areas.length, tables: tables.length };
+    return { areas: areas.length, tables: tables.length, areaIds: ids };
   }
 
   /**
@@ -242,8 +255,8 @@ export class BranchCopyService {
     return { stations: plan.map((p) => ({ from: p.s.name, id: p.id, name: p.name })), routes: routes.length };
   }
 
-  /** Şubenin ürün fiyatı, satışa kapalılığı, personel puanı, kanal ve seçenek fiyatları; binlerce satır tek komutta. */
-  private async copyPrices(tx: Tx, source: Source, branch: Source, by: string | null) {
+  /** Şubenin ürün fiyatı, satışa kapalılığı, personel puanı, kanal ve seçenek fiyatları, fiyat listesi bağları; binlerce satır tek komutta. */
+  private async copyPrices(tx: Tx, source: Source, branch: Source, by: string | null, areaIds: Map<string, string>) {
     const now = new Date();
     const prices = await tx.$executeRaw`
       INSERT INTO pos_menu_item_prices (id, account_id, item_id, branch_id, price, available, staff_points, updated_by_name, created_at, updated_at)
@@ -257,7 +270,10 @@ export class BranchCopyService {
       INSERT INTO pos_option_prices (id, account_id, option_id, branch_id, price_delta, updated_by_name, created_at, updated_at)
       SELECT gen_random_uuid(), p.account_id, p.option_id, ${branch.id}::uuid, p.price_delta, ${by}, ${now}::timestamp, ${now}::timestamp
       FROM pos_option_prices p WHERE p.account_id = ${source.accountId}::uuid AND p.branch_id = ${source.id}::uuid`;
-    return { prices, channelPrices, ...(optionPrices ? { optionPrices } : {}) };
+    // Bölümün listesi ancak bölüm de taşındıysa bağlanır.
+    const linked = (await tx.posPriceListLink.findMany({ where: { branchId: source.id } })).filter((l) => !l.areaId || areaIds.has(l.areaId));
+    if (linked.length) await tx.posPriceListLink.createMany({ data: linked.map((l) => ({ accountId: l.accountId, listId: l.listId, branchId: branch.id, areaId: l.areaId && areaIds.get(l.areaId)! })) });
+    return { prices, channelPrices, ...(optionPrices ? { optionPrices } : {}), ...(linked.length ? { priceLists: linked.length } : {}) };
   }
 
   /** Kişiler kilitlenir, sonra okunur: rolü ya da birimi aynı anda değişen kişi eski yetkisiyle taşınmaz. NO KEY: kişinin süren satışı beklemez. */
@@ -293,9 +309,9 @@ export class BranchCopyService {
     return null;
   }
 
-  private async copyTeam(tx: Tx, access: Access, source: Source, branch: Source, members: Member[], ids: string[]) {
+  private async copyTeam(tx: Tx, access: Access, source: Source, branch: Source, members: Member[], ids: string[], change: MemberChange | null) {
     const grants = await this.extraGrants(tx, members.map((m) => m.id));
-    const added: { membershipId: string; name: string; roleName: string }[] = [];
+    const added: { membershipId: string; name: string; roleName: string; pinRemoved?: true }[] = [];
     const skipped: { membershipId: string; name: string | null; reason: SkipReason }[] = [];
     for (const m of members) {
       const reason = this.skipReason(access, source, branch, m, grants.get(m.id) ?? []);
@@ -304,11 +320,20 @@ export class BranchCopyService {
         continue;
       }
       added.push({ membershipId: m.id, name: m.user.fullName, roleName: m.role.name });
-      await audit(tx, access, { action: 'member.updated', entityType: 'Membership', entityId: m.id, meta: { email: m.user.email, unitsChanged: true, branch: branch.name } });
     }
     const known = new Set(members.map((m) => m.id));
     for (const id of ids) if (!known.has(id)) skipped.push({ membershipId: id, name: null, reason: 'NOT_FOUND' });
     await tx.membershipUnit.createMany({ data: added.map((a) => ({ accountId: access.accountId, membershipId: a.membershipId, branchId: branch.id })) });
+    // Yalnız eklenenler: atlanan kişinin PIN'ine dokunulmaz. Şube eklemek satış yetkisi yitirtmez, kurye vardiyası sorulmaz.
+    const removed = new Set(change ? await dropGivenPins(tx, access.accountId, change.authority, { ids: added.map((a) => a.membershipId) }) : []);
+    const emails = new Map(members.map((m) => [m.id, m.user.email]));
+    for (const a of added) {
+      if (removed.has(a.membershipId)) a.pinRemoved = true;
+      await audit(tx, access, {
+        action: 'member.updated', entityType: 'Membership', entityId: a.membershipId,
+        meta: { email: emails.get(a.membershipId), unitsChanged: true, branch: branch.name, ...(a.pinRemoved ? { pinRemoved: true } : {}) },
+      });
+    }
     return { added, skipped };
   }
 }

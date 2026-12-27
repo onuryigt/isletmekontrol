@@ -7,13 +7,59 @@
 
 # Bildirim tercihine varsayılanı olan beş sütun ve bir işlev ekler; eski sürüm ikisine de dokunmaz.
 20270301259100_asistan_aylik_oneri def56b5534ddffd3fd71eb6d71cf259f968f7fea893ca7fe45a095f5606a185b
+# İki yeni tablo ve bildirim adresine boş geçilebilen oturum sütunu; eski sürüm üçünü de okumaz ve yazmaz.
+20270301259300_kisi_oturumlari 3e9a14e2c338eb068ed85903d70bf5a9bd4207c3ee529a71cfa3c7553824b121
+# Yeni tablo: telefona bağlama bağlantıları; eski sürüm kullanmaz.
+20270301259310_telefona_baglama 64bd0782424e07e2cfae4badb43e3e30177fa7e4a727ce2c79a30b805d5f1431
+# Yeni tablo: salt okunur görüntülemeler; eski sürüm kullanmaz.
+20270301259320_personelin_gozunden b05f6e1ef1e759bb7da55dffd335603ef7f9fff9d5409fa7dcde8e73e61cd6d0
 # Yazışma tablosuna boş geçilebilen sütunlar, yeni dosya tablosu; eski sürüm ikisini de kullanmaz.
 20270301265000_merkez_yazismasi_sorumlu c43c29da6fcbf19bf0eb44e8d9927613c7046a6a55cab6d65a17dbe3e2bd7779
+# Anahtar izin listesinin kısıtını genişletir (dört yeni ad); eski sürüm bu adları yazmaz, yazdıkları reddedilmez.
+20270301264000_api_siparis_izni 9545ce9bc408dc8a977703ad214eca95d3de6b70ba6cc747e5d6a2f49777bb5e
+# Boş geçilebilen ya da varsayılanlı sütunlar, yeni dosya tablosu, genişleyen iki tür denetimi (içerik, otomatik kural), yalnız yeni
+# sütunu dolduranı bağlayan bir denetim, saatin işlevine zamanı gelmiş taslak ve sadakat yöneten rollere üç yeni izin ekler.
+# Yeni durumlar eski sürümün tanıdığı değerlerle saklanır; eski sürüm bilmediği izni atlar.
+20270301271000_uygulama_icerigi 2a22853fbd745f671a56c1984f26b0d17056f2d0d88a4a27d66899421b8f3cd5
 # Stok hareketine boş geçilebilen bir sütun; eski sürüm kullanmaz.
 20270301265100_ret_hareketinin_girisi eb722d3eb875a2df4bc4b35b766bb4fd0ff145da149505bc4bca13498aec291d
+# Üç yeni tablo ve müşteri kartına boş geçilebilen dört sütun; eski sürüm hiçbirini kullanmaz.
+20270301257000_rezervasyon 8a858eb41489ff3644a57e83d79fa2d624a02a1097f165143e6d81f86d4f1f6a
+# Var olan rollere iki yeni izin satırı. Eski sürüm bu izinleri tanımaz: erişimde etkisizdirler, ama böyle bir rolün izinleri eski sürümde aynen kaydedilirse "Tanımsız izin" (400) döner.
+20270301257100_rezervasyon_izinleri f79c0c178b608856c31302f40551e573f705bbfa5be6047a6511a3d3e5fb78f3
+# Adisyona boş geçilebilen bir zaman sütunu; eski sürüm okumaz ve yazmaz.
+20270301257200_silinen_musteri_isareti c63d1b4f2ac3448edc753a48fb3e00ef1c5904a606510da88f45edae9162d641
+# Yeni tablo (üyenin eski telefonlarının özeti) ve iki boş geçilebilen sütun (misafir notu ile rezervasyondaki kartın yazıldığı an); eski sürüm hiçbirini kullanmaz.
+20270301259400_uye_eski_telefonlari dfa0522ec63ac688d5a0e4972e9429a0e2ed61b41eb4dff77162dc0254e5eb0d
 # Ödeme yöntemine varsayılanı olan rol listesi ve boş geçilebilen bahşiş tavanı; eski sürüm ikisini de yazmaz.
 20270301270000_odeme_yontemi_kurallari 22cc85fae42651bc1f17e34f1b93b112f388e76ff99e5d31cabca3fc19e2acb8
 # Ürüne boş geçilebilen satış saati; eski sürüm okumaz ve yazmaz.
 20270301275000_urun_satis_saati 51aed7a4c961d592407a19b7d4c75ade916fa16c45ffdf395055e23b72ec7447
 # Adisyona varsayılanı boş liste olan ek indirim sütunu; eski sürüm okumaz ve yazmaz.
 20270301277000_ek_adisyon_indirimi b4cd44d4b164eea86a690e364c1ed528180afcc8f6976e4b83ca3a34731827ad
+# Yeni kur tablosu ve ödemeye boş geçilebilen döviz sütunları; eski sürüm ikisini de kullanmaz.
+20270301278000_dovizle_odeme 78f268a6a1b64ae0329fadf0d2ade2baf78219aee5dc258bf852a73f62917391
+# Adisyona boş geçilebilen kişi dağılımı; eski sürüm okumaz ve yazmaz.
+20270301278100_kisi_dagilimi e63f28a8d4533909ce217eae90cee03eae078ac06a9aa68308a4d6474f6304dc
+# Yeni fiyat listesi tabloları; eski sürüm bilmez ve bugünkü fiyatı kullanır.
+20270301278300_fiyat_listeleri 46a0cee856a9f6752aaf47f8edc7ea574b8aa8ac6c89017f234e78bd56217521
+# Terminale boş geçilebilen bir tarih sütunu; eski sürüm okumaz ve yazmaz.
+20270301278400_menu_disi_urun_kapanisi 8fff3ec4b459c3709b5869e81969d6df675af78c1297b0d6b5c0281e8ebf3cd2
+# Birleştirme izni olan rollere yeni izin satırı; eski sürüm bu adı bilmez ve yok sayar.
+20270301278500_bolumler_arasi_birlestirme_izni 376671fd666e3fc4a2e4ffb2639579ffb8f8e9d64267f84ba4c098cf039ebf08
+# Satış yapan rollere yeni izin satırı; eski sürüm bu adı bilmez ve yok sayar.
+20270301278600_baskasinin_adisyonunu_gorme_izni dcea45846fc48d7b249cd164e0a319f2fa4864866324802a40d066ada0c95e74
+# Adisyona boş geçilebilen bir sütun; eski sürüm okumaz ve yazmaz.
+20270301278800_siparis_turu_adi 3fd4083bf64153d95377fca63a682f2e7215fc0590f38ef07c30fcd2c5d5e5a1
+# Gün sonu kaydına varsayılanı 1 olan bölüm sütunu; eski sürüm okumaz, yazdığı kayıt 1. bölüm olur ve teklik kuralı aynı kalır.
+20270301278900_gun_sonu_bolumu d7770d1e96e1ee2b87ba452731cf7e36fa488ec3ff2579fc29951b26b294c8d4
+# Yalnız iki yeni tablo (parçalama); eski sürüm okumaz ve yazmaz.
+20270301279000_parcalama 34d79de86950c79aa5c4c5079c6f24ccf0150edff24d038794d9702982f4c8c7
+# Kampanyaya varsayılanı boş olan üye listesi; eski sürüm okumaz. Eski sürüme dönülecekse önce üye listesi dolu kampanyalar kapatılır; eski sürüm onları herkese uygular (docs/sozlesme/kisiye-ozel-kampanya.md).
+20270301279100_kisiye_ozel_kampanya d204fbe1a77010552ebdace585c196ef04ed79cb3c47a14aaf120bbcb928eaf1
+# Yalnız yeni tablolar (hediye kartı); eski sürüm okumaz. Eski sürüme dönülecekse hediye kartı ödeme yöntemi arşivlenir (docs/sozlesme/hediye-karti.md).
+20270301279200_hediye_karti 13484b8d50dd4dcee4a4a52fa825bc855cef8d6b55806a4963176bc47875a0a5
+# Yalnız izin kuralı genişler; eski sürüm yeni izni tanımaz ve vermez.
+20270301279400_api_adisyon_iptal_izni 4dab1e765f7fd6e6e6a132030da1a2be6344716296f82ef6d6cc209c54df34a1
+# Boş geçilebilen sütunlar ve genişleyen kural; eski sürüm iade bağını okumaz, iadeli faturanın açık tutarını eskisi gibi gösterir.
+20270301279500_fatura_iade_bagi 3ad3e328a534fc1ed39c74b8d8657890eb557c46c2ab247c69f90737b6d30b7c

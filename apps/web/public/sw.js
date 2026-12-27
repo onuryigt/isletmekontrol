@@ -129,6 +129,16 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // PIN ekranındaki varsayılan simge kesikken de açılsın. İşletmeye
+  // ait görseller ve parametreli istekler bu listeye dahil değil.
+  if (!url.search && url.pathname.startsWith('/icons/') && PRECACHE.includes(url.pathname)) {
+    event.respondWith(
+      caches.open(SHELL).then(cache => cache.match(req)).catch(() => undefined)
+        .then(hit => hit || fetch(req)),
+    );
+    return;
+  }
+
   if (url.pathname.startsWith('/assets/')) {
     event.respondWith(
       caches.match(req).catch(() => undefined).then(

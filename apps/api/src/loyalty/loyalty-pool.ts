@@ -7,7 +7,7 @@
  * onu taşır (`programBranchId`); iptal ve iade her zaman aynı bakiyeye döner.
  * Ziyaret sayısı ve son geliş kişiye aittir, programa göre ayrılmaz.
  */
-import type { LoyaltyBranchProgram, LoyaltyMember, LoyaltyProgram } from '@prisma/client';
+import { type LoyaltyBranchProgram, type LoyaltyMember, type LoyaltyProgram, Prisma } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
 import { lockRow } from '../db/row-lock';
@@ -39,6 +39,25 @@ export const lockProgram = (tx: Tx, accountId: string, businessId: string) =>
 export async function lockedMember(tx: Tx, m: Pick<LoyaltyMember, 'id' | 'accountId' | 'businessId'>): Promise<LoyaltyMember> {
   await holdProgram(tx, m.accountId, m.businessId);
   await lockRow(tx, 'loyalty_members', m.id);
+  return tx.loyaltyMember.findUniqueOrThrow({ where: { id: m.id } });
+}
+
+type Held = { id: string; deletedAt: Date | null };
+/**
+ * Adisyona üye yazan işlem üyeyi bununla okur: silme bizi bekler, biz silmeyi beklediysek üye silinmiş görünür.
+ * Kendi adisyon satırını kilitledikten SONRA çağrılır; bakiyeye dokunmaz, yazımlar birbirini beklemez. Arşivdeki üye de tutulur.
+ */
+export async function holdMember(tx: Tx, businessId: string, by: { id: string } | { ref: string }): Promise<Held | null> {
+  const is = 'id' in by ? Prisma.sql`id = ${by.id}::uuid`
+    : by.ref.startsWith('p:') ? Prisma.sql`phone_hash = ${by.ref.slice(2)} AND deleted_at IS NULL` : Prisma.sql`code = ${by.ref.slice(2)}`;
+  const rows = await tx.$queryRaw<Held[]>(Prisma.sql`SELECT id, deleted_at AS "deletedAt" FROM loyalty_members WHERE business_id = ${businessId}::uuid AND ${is} ORDER BY id FOR KEY SHARE`);
+  return rows[0] ?? null;
+}
+
+/** Silinecek ya da numarası değişecek üye: `holdMember` ile okumuş süren işlemler beklenir (`lockedMember` onları beklemez). */
+export async function lockedForErase(tx: Tx, m: Pick<LoyaltyMember, 'id' | 'accountId' | 'businessId'>): Promise<LoyaltyMember> {
+  await holdProgram(tx, m.accountId, m.businessId);
+  await tx.$queryRaw`SELECT id FROM loyalty_members WHERE id = ${m.id}::uuid FOR UPDATE`;
   return tx.loyaltyMember.findUniqueOrThrow({ where: { id: m.id } });
 }
 

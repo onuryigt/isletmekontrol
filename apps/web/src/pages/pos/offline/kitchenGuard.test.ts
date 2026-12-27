@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { HubTicket } from './hub/protocol';
-import { sentAtHub } from './kitchenGuard';
+import { movedKitchenMarks, sentAtHub } from './kitchenGuard';
 
 const hub = (...lines: { id: string; quantity: number; sent?: boolean }[]) => ({ lines }) as unknown as HubTicket;
 const view = (...lines: { id: string; quantity: number; sent?: boolean }[]) => ({ id: 't', lines });
@@ -16,4 +16,12 @@ describe('ana kasanın yayınında mutfağa gitmiş kalem (sentAtHub)', () => {
       expect(sentAtHub(view({ id: 'a', quantity: 3, sent: false }), h).lines[0].sent).toBe(false);
     }
   });
+});
+
+it('aktarımda yalnız taşınan miktar kendi yazıcısında kalır, çekmeceye dokunulmaz', () => {
+  const lines = [{ id: 'a', quantity: 0.125 }, { id: 'b', quantity: 0.875 }, { id: 'c', quantity: 1 }];
+  const print = { lines, routes: { bar: ['a', 'b'], firin: ['c'] } };
+  const marks = ['bar:KITCHEN:1000', 'firin:KITCHEN:1000', 'DRAWER'];
+  expect(movedKitchenMarks(marks, print, new Set(['a']))).toEqual(['bar:KITCHEN:125', 'DRAWER']);
+  expect(movedKitchenMarks(marks, { lines }, new Set(['a']))).toEqual(marks);
 });

@@ -310,6 +310,7 @@ const sozluk: Record<string, string> = {
   "Kurye çağrısını kontrol edin.": "Vérifiez l’appel du livreur.",
   "Köprü terminali aynı şubedeki bir terminal olmalı.": "Le terminal pont doit être un terminal du même établissement.",
   "Kısa bir kurulum sorusu yazın. Kişisel veri, bağlantı, kod veya şifre eklemeyin.": "Rédigez une courte question de configuration. N’ajoutez ni données personnelles, ni lien, ni code, ni mot de passe.",
+  "Fişsiz iade": "Remboursement sans ticket",
   "Kısmi iade": "Remboursement partiel",
   "Limit": "Plafond",
   "Limit (TL)": "Plafond (TL)",
@@ -702,6 +703,9 @@ const sozluk: Record<string, string> = {
   "Teslim edilen hediye": "Cadeaux remis",
   "Kiosk şu an hizmet dışı. Siparişinizi kasadan verin.": "Cette borne est hors service. Veuillez commander à la caisse.",
   "Numaranızı girin.": "Saisissez votre numéro.",
+  "Bu kioskta yer seçimi kapalı. Menüyü yenileyin.": "Cette borne ne propose pas le choix du lieu. Actualisez le menu.",
+  "Burada mı yiyeceğinizi, paket mi alacağınızı seçin.": "Choisissez sur place ou à emporter.",
+  "Yer seçimi yalnız kioskta yapılır.": "Ce choix n'est possible que sur la borne.",
   "Bu kioskta numara alınmıyor. Menüyü yenileyin.": "Cette borne ne demande pas de numéro. Actualisez le menu.",
   "Bu numara şu an başka bir siparişte. Numaranızı kontrol edin.": "Ce numéro est déjà utilisé pour une autre commande. Vérifiez votre numéro.",
   "Numara yalnız kioskta girilir.": "Le numéro se saisit uniquement sur la borne.",
@@ -722,6 +726,8 @@ const sozluk: Record<string, string> = {
   "Bu müşteri türünde geçerli değil.": "Non valable pour ce type de client.",
   "Başlangıç tarihini kontrol edin; en çok bir yıl sonrası girilebilir.": "Vérifiez la date de début ; elle peut être au plus tard dans un an.",
   "Oran girilmedi": "Taux non saisi",
+  "Bu müşteriye tanımlı değil.": "Non défini pour ce client.",
+  "Kampanyadaki üye bu işletmede bulunamadı.": "Le membre de la promotion est introuvable dans cet établissement.",
 };
 
 export default sozluk;

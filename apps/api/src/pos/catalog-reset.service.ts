@@ -28,6 +28,7 @@ import { PosEventsService } from './events.service';
 import { trackMenu } from './menu-changes';
 import { tmsg } from '../i18n/msg';
 import { actorName } from '../stock/stock-common';
+import { removeStockOuts } from './stock-out-locks';
 
 const PERM = 'POS_MANAGE';
 /** Sahip dışında temizleme yapabilen rol şablonları. */
@@ -300,8 +301,9 @@ export class PosCatalogResetService {
     const branches = (await tx.branch.findMany({ where: { businessId }, select: { id: true } })).map((b) => b.id);
     const targets = [...d.removeItemIds.map((id) => `item:${id}`), ...d.removeOptionIds.map((id) => `option:${id}`)];
     if (targets.length && branches.length) await tx.posChannelPrice.deleteMany({ where: { branchId: { in: branches }, target: { in: targets } } });
+    if (targets.length) await tx.posPriceListPrice.deleteMany({ where: { list: { businessId }, target: { in: targets } } });
     if (branches.length && (d.removeItemIds.length || d.removeOptionIds.length)) {
-      await tx.posStockOut.deleteMany({ where: { branchId: { in: branches }, OR: [{ menuItemId: { in: d.removeItemIds } }, { optionId: { in: d.removeOptionIds } }] } });
+      await removeStockOuts(tx, { branchId: { in: branches }, OR: [{ menuItemId: { in: d.removeItemIds } }, { optionId: { in: d.removeOptionIds } }] });
     }
     if (d.removeItemIds.length || d.removeCategoryIds.length) {
       await tx.posStationRoute.deleteMany({ where: { businessId, OR: [{ menuItemId: { in: d.removeItemIds } }, { menuCategoryId: { in: d.removeCategoryIds } }] } });

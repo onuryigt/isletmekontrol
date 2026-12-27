@@ -322,6 +322,8 @@ describe('Yerel merkez: bulut tarafı', () => {
     const again = await direct.post('/pos/replay').send({ ops: [{ kind: 'COMMAND', ticketId: t.id, body: b }] }).expect(200);
     expect(again.body.results[0]).toMatchObject({ status: 'duplicate', ticket: { id: t.id, version: hubFirst.body.results[0].ticket.version } });
     expect(await events(b.clientOpId)).toEqual(viaHub());
+    // Hangi yoldan gelirse gelsin kimlikler adisyonda, birer kez.
+    expect(again.body.results[0].ticket.appliedOps.filter((op: string) => op === a.clientOpId || op === b.clientOpId)).toEqual([a.clientOpId, b.clientOpId]);
     // İki ekleme, iki adet (aynı ürün tek kalemde birleşir); hiçbiri iki kez uygulanmadı.
     const qty = (await k.db.query(`SELECT coalesce(sum(quantity), 0)::float AS n FROM pos_ticket_lines WHERE ticket_id = $1 AND parent_line_id IS NULL`, [t.id])).rows[0].n;
     expect(qty).toBe(2);
@@ -578,6 +580,17 @@ describe('Yerel merkez: bulut tarafı', () => {
     }
     // Sonraki tanışma yine notu yazar.
     expect((await hello(s.till.deviceToken, { hub: { addresses: ['192.168.1.20'], port: 47820 } })).body.hub).toMatchObject({ isHub: true });
+  });
+
+  it('yalnız QR ile girişe alınan kişinin önceki PIN girişine dayanan satışı kaybolmaz', async () => {
+    const p = await s.kit.invite('Personel', [{ branchId: s.A.branchId }], 'Kerem Garson');
+    await s.admin().put(`/pos/staff/${p.membershipId}/pin`).send({ pin: '7391' }).expect(200);
+    await s.kit.login(kasa2.deviceToken, p.membershipId, '7391');
+    const t = await relayedTicket(null, { membershipId: p.membershipId });
+    await s.admin().put(`/pos/staff/${p.membershipId}/qr-only`).send({ enabled: true }).expect(200);
+    const sold = addItem(t);
+    expect((await relay([op(k2Key, kasa2.id, p.membershipId, 'COMMAND', t.id, sold)]).expect(200)).body.results[0].status).toBe('ok');
+    expect(await events(sold.clientOpId)).toEqual(viaHub(kasa2.id, p.membershipId));
   });
 
   it('ana kasa değişince eskisi 7 gün aktarım yapabilir; süre dolunca ya da kapatılınca kimse sır almaz', async () => {

@@ -160,6 +160,7 @@ describe('Garson telefonu ve yönetici onayı', () => {
     await order();
     const dialog = await treat();
     expect(dialog.queryByRole('group', { name: 'Onay PIN tuş takımı' })).toBeNull();
+    expect(dialog.queryByText(/PIN'i tanımlı bir yönetici yok/)).toBeNull();
     await userEvent.click(dialog.getByRole('button', { name: 'Uzaktan onay iste' }));
     await waitFor(() => expect(api.find('POST', '/pos/terminal/approvals/ticket/tk')).toHaveLength(1));
   });

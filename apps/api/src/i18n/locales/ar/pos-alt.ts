@@ -310,6 +310,7 @@ const sozluk: Record<string, string> = {
   "Kurye çağrısını kontrol edin.": "تحقق من استدعاء المندوب.",
   "Köprü terminali aynı şubedeki bir terminal olmalı.": "يجب أن تكون طرفية الوسيط طرفية في الفرع نفسه.",
   "Kısa bir kurulum sorusu yazın. Kişisel veri, bağlantı, kod veya şifre eklemeyin.": "اكتب سؤال إعداد قصيرًا. لا تضف بيانات شخصية أو روابط أو رموزًا أو كلمات مرور.",
+  "Fişsiz iade": "استرداد بدون إيصال",
   "Kısmi iade": "استرداد جزئي",
   "Limit": "الحد",
   "Limit (TL)": "الحد (TL)",
@@ -702,6 +703,9 @@ const sozluk: Record<string, string> = {
   "Teslim edilen hediye": "الهدايا المسلّمة",
   "Kiosk şu an hizmet dışı. Siparişinizi kasadan verin.": "هذا الكشك خارج الخدمة. يُرجى الطلب من الصندوق.",
   "Numaranızı girin.": "أدخل رقمك.",
+  "Bu kioskta yer seçimi kapalı. Menüyü yenileyin.": "لا يتيح هذا الكشك اختيار مكان الأكل. حدّث القائمة.",
+  "Burada mı yiyeceğinizi, paket mi alacağınızı seçin.": "اختر الأكل هنا أو أخذ الطلب معك.",
+  "Yer seçimi yalnız kioskta yapılır.": "هذا الاختيار متاح في الكشك فقط.",
   "Bu kioskta numara alınmıyor. Menüyü yenileyin.": "هذا الكشك لا يطلب رقمًا. حدّث القائمة.",
   "Bu numara şu an başka bir siparişte. Numaranızı kontrol edin.": "هذا الرقم مستخدم حاليًا في طلب آخر. تحقّق من رقمك.",
   "Numara yalnız kioskta girilir.": "يُدخَل الرقم في الكشك فقط.",
@@ -722,6 +726,8 @@ const sozluk: Record<string, string> = {
   "Bu müşteri türünde geçerli değil.": "غير صالح لنوع العميل هذا.",
   "Başlangıç tarihini kontrol edin; en çok bir yıl sonrası girilebilir.": "تحقق من تاريخ البدء؛ يمكن أن يكون بعد سنة واحدة كحد أقصى.",
   "Oran girilmedi": "لم تُدخل النسبة",
+  "Bu müşteriye tanımlı değil.": "غير مخصص لهذا العميل.",
+  "Kampanyadaki üye bu işletmede bulunamadı.": "لم يتم العثور على العضو المحدد في العرض في هذه المنشأة.",
 };
 
 export default sozluk;

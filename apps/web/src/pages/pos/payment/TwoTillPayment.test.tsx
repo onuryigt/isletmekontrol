@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   adisyon, ANA, ayir, basariEkrani, baskaKasaninAdisyonu, bekle, bekleyeniAc, fazlaUyarisi, gonder, IKINCI, istek, kes, kesinKayit, mesgulUyarisi, nakitAl, nakitPenceresi,
   odemeler, onayla, ozet, pencereKapandi, type Sahne, sahne, toplam, tutarYaz, UCUNCU, uyarilar,
+  tekFisKontrolu, YAZICI,
 } from '../twoTillTestKit';
 
 vi.setConfig({ testTimeout: 120_000 });
@@ -84,7 +85,20 @@ describe('iki kasa, aynı adisyon: kesintide nakit', () => {
     fireEvent.click(within(pencere).getByRole('button', { name: /^Vazgeç/ }));
     await waitFor(() => expect(s.ana.q.queryByRole('dialog', { name: 'Nakit ile ödeme' })).not.toBeInTheDocument(), UZUN);
     expect(await ayir(s, id, IKINCI, 6000, 6000)).toMatchObject({ result: 'accepted' });
-    expect(await kesinKayit(s, id, IKINCI, 6000, 6000)).toMatchObject({ result: 'accepted' });
+    const opId = crypto.randomUUID();
+    expect(await kesinKayit(s, id, IKINCI, 6000, 6000, opId)).toMatchObject({ result: 'accepted' });
+    expect(ozet(await odemeler(s.ana, id))).toEqual([[IKINCI, 6000]]);
+    // İkinci kasa yalnız çekmeceyi açtı. Ana kasa sadece bu ödemeye ait tek fişi basar.
+    await tekFisKontrolu(s, id, opId);
+  });
+
+  it('ikinci kasa fişi de bastıysa ana kasa ne fişi tekrarlar ne çekmeceyi açar', async () => {
+    s = await sahne();
+    await kes(s);
+    const id = await adisyon(s.ana, ['Tost'], '₺60,00');
+    expect(await ayir(s, id, IKINCI, 6000, 6000)).toMatchObject({ result: 'accepted' });
+    const request = istek(id, IKINCI, { tutar: 6000, kalan: 6000, ek: { localPrinted: ['DRAWER', `${YAZICI}:RECEIPT`] } });
+    expect((await gonder(s, request)).body).toMatchObject({ result: 'accepted' });
     expect(ozet(await odemeler(s.ana, id))).toEqual([[IKINCI, 6000]]);
     expect(s.kabuk.isler).toEqual([]);
   });
@@ -174,16 +188,20 @@ describe('iki ekran, aynı adisyon', () => {
 });
 
 describe('ikinci kasanın ekranı: yanıt yolda kaybolursa', () => {
-  it('ayırma yanıtı kaybolur: kasiyer bilgi alır, ödeme ana kasaya ve buluta bir kez yazılır', async () => {
+  it('ayırma yanıtı kaybolur: para alınmaz, bağlantı dönünce kasiyer bir kez tahsil eder', async () => {
     s = await sahne({ ikinci: true });
     await kes(s);
     const ikinci = s.ikinci!;
     const id = await adisyon(ikinci, ['Çay', 'Tost'], '₺75,00');
     s.kabuk.yanitKayip = (cmd) => cmd.reserve === true;
     await nakitAl(ikinci);
-    await waitFor(() => expect(uyarilar(ikinci).join(' ')).toMatch(/Ana kasaya ulaşılamadı: ödeme bu cihazda bekliyor/), UZUN);
+    await waitFor(() => expect(uyarilar(ikinci).join(' ')).toContain('kalan tutarı doğrulamadan para almayın'), UZUN);
+    expect(await odemeler(ikinci, id)).toEqual([]);
+    expect(await odemeler(s.ana, id)).toEqual([]);
+    expect(s.srv.paymentsByOp.size).toBe(0);
+    s.kabuk.yanitKayip = () => false;
+    onayla(ikinci.q.getByRole('dialog', { name: 'Nakit ile ödeme' }));
     await waitFor(async () => expect(ozet(await odemeler(ikinci, id))).toEqual([[IKINCI, 7500]]), UZUN);
-    // Kuyruk ödemeyi sonra kendisi iletir.
     await waitFor(async () => expect(ozet(await odemeler(s.ana, id))).toEqual([[IKINCI, 7500]]), { timeout: 40_000 });
     expect((await odemeler(s.ana, id))[0].opId).toBe((await odemeler(ikinci, id))[0].opId);
     s.srv.net.down = false;

@@ -24,8 +24,10 @@ export async function readKiosk(tx: Tx, s: BranchScope) {
   return {
     outOfService: kiosk.outOfService ?? false, idleSeconds: kiosk.idleSeconds ?? null,
     callNumber: kiosk.callNumber ?? 'OFF', callNumberKind: kiosk.callNumberKind ?? 'MARKER',
+    askPlace: kiosk.askPlace ?? false,
     memberLogin: kiosk.memberLogin ?? 'OFF', memberSpend: kiosk.memberSpend ?? true,
     suggestions: kiosk.suggestions ?? true, priceSource: kiosk.priceSource ?? null, theme: kiosk.theme ?? null, color: kiosk.color ?? null,
+    receiptFooter: kiosk.receiptFooter ?? null,
     categoryIds: (kiosk.categoryIds ?? []).filter((id) => categories.has(id)),
     home: (kiosk.home ?? []).filter((h) => (h.kind === 'CATEGORY' ? categories : items).has(h.id)),
   };
@@ -48,7 +50,8 @@ export async function writeKiosk(tx: Tx, s: BranchScope, access: Access, dto: Ki
     throw bad('POS_KIOSK_REFERENCE', 'Seçilen kategori ya da ürün bu işletmede yok.');
   }
   const next: Record<string, unknown> = { ...cfg.kiosk };
-  for (const [key, value] of Object.entries(dto)) {
+  for (const [key, raw] of Object.entries(dto)) {
+    const value = key === 'receiptFooter' && typeof raw === 'string' ? raw.trim() || null : raw;
     if (value === undefined) continue;
     if (value === null || (Array.isArray(value) && !value.length)) delete next[key];
     else next[key] = value;
@@ -62,6 +65,14 @@ export async function writeKiosk(tx: Tx, s: BranchScope, access: Access, dto: Ki
     await audit(tx, access, { action: 'pos.kiosk_settings', entityType: 'Branch', entityId: s.branchId, meta: { changed, outOfService: !!cfg.kiosk.outOfService } });
   }
   return after;
+}
+
+/** Fişin alt metni: kiosk siparişinde kioskun kendi metni varsa o, yoksa şubenin metni. */
+export async function footerOf(tx: Tx, s: { accountId: string; branchId: string }, ticketId: string, branchFooter: string | null) {
+  const own = (await settings(tx, s)).kiosk?.receiptFooter;
+  if (!own) return branchFooter;
+  const fromKiosk = await tx.posQrRequest.findFirst({ where: { accountId: s.accountId, ticketId, kiosk: true }, select: { id: true } });
+  return fromKiosk ? own : branchFooter;
 }
 
 export function checkInService(kiosk: KioskSettings) {
@@ -87,6 +98,13 @@ export async function kioskCallNumber(tx: Tx, branchId: string, kiosk: KioskSett
     throw new ConflictException({ statusCode: 409, code: 'POS_CALL_NUMBER_TAKEN', message: 'Bu numara şu an başka bir siparişte. Numaranızı kontrol edin.' });
   }
   return value;
+}
+
+/** Kiosk siparişinin türü. Fiyat önizlemesinde seçim henüz yapılmamış olabilir; o zaman paket sayılır. */
+export function kioskOrderType(kiosk: KioskSettings, place: 'HERE' | 'TAKEAWAY' | undefined, preview: boolean): 'DINE_IN' | 'TAKEAWAY' {
+  if (place && !kiosk.askPlace) throw bad('POS_KIOSK_PLACE_OFF', 'Bu kioskta yer seçimi kapalı. Menüyü yenileyin.');
+  if (!place && kiosk.askPlace && !preview) throw bad('POS_KIOSK_PLACE_REQUIRED', 'Burada mı yiyeceğinizi, paket mi alacağınızı seçin.');
+  return place === 'HERE' ? 'DINE_IN' : 'TAKEAWAY';
 }
 
 type HomeEntry = { kind: 'ITEM'; id: string } | { kind: 'CATEGORY'; id: string; name: string; names?: Record<string, string>; path: string[]; imageUrl: string | null };
@@ -129,6 +147,7 @@ export function kioskView(kiosk: KioskSettings, cats: readonly VisibilityCategor
     ...(kiosk.outOfService ? { outOfService: true } : {}),
     ...(kiosk.idleSeconds ? { idleSeconds: kiosk.idleSeconds } : {}),
     ...(kiosk.callNumber && kiosk.callNumber !== 'OFF' ? { callNumber: { required: kiosk.callNumber === 'REQUIRED', kind: kiosk.callNumberKind ?? 'MARKER', maxLength: CALL_NUMBER_MAX } } : {}),
+    ...(kiosk.askPlace ? { askPlace: true } : {}),
     ...(home.length ? { home } : {}),
     ...(memberLogin ? { memberLogin } : {}),
   };

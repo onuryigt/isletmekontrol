@@ -310,6 +310,7 @@ const sozluk: Record<string, string> = {
   "Kurye çağrısını kontrol edin.": "Prüfen Sie den Kurierruf.",
   "Köprü terminali aynı şubedeki bir terminal olmalı.": "Das Bridge-Terminal muss ein Terminal derselben Filiale sein.",
   "Kısa bir kurulum sorusu yazın. Kişisel veri, bağlantı, kod veya şifre eklemeyin.": "Geben Sie eine kurze Einrichtungsfrage ein. Fügen Sie keine personenbezogenen Daten, Links, Codes oder Passwörter hinzu.",
+  "Fişsiz iade": "Erstattung ohne Beleg",
   "Kısmi iade": "Teilerstattung",
   "Limit": "Limit",
   "Limit (TL)": "Limit (TL)",
@@ -702,6 +703,9 @@ const sozluk: Record<string, string> = {
   "Teslim edilen hediye": "Eingelöste Geschenke",
   "Kiosk şu an hizmet dışı. Siparişinizi kasadan verin.": "Dieser Kiosk ist außer Betrieb. Bitte bestellen Sie an der Kasse.",
   "Numaranızı girin.": "Geben Sie Ihre Nummer ein.",
+  "Bu kioskta yer seçimi kapalı. Menüyü yenileyin.": "An diesem Kiosk gibt es keine Auswahl zum Verzehrort. Aktualisieren Sie das Menü.",
+  "Burada mı yiyeceğinizi, paket mi alacağınızı seçin.": "Wählen Sie, ob Sie hier essen oder mitnehmen.",
+  "Yer seçimi yalnız kioskta yapılır.": "Diese Auswahl gibt es nur am Kiosk.",
   "Bu kioskta numara alınmıyor. Menüyü yenileyin.": "An diesem Kiosk wird keine Nummer abgefragt. Aktualisieren Sie die Karte.",
   "Bu numara şu an başka bir siparişte. Numaranızı kontrol edin.": "Diese Nummer wird gerade für eine andere Bestellung verwendet. Prüfen Sie Ihre Nummer.",
   "Numara yalnız kioskta girilir.": "Eine Nummer kann nur am Kiosk eingegeben werden.",
@@ -722,6 +726,8 @@ const sozluk: Record<string, string> = {
   "Bu müşteri türünde geçerli değil.": "Für diesen Kundentyp nicht gültig.",
   "Başlangıç tarihini kontrol edin; en çok bir yıl sonrası girilebilir.": "Prüfen Sie das Startdatum; es darf höchstens ein Jahr in der Zukunft liegen.",
   "Oran girilmedi": "Satz nicht eingetragen",
+  "Bu müşteriye tanımlı değil.": "Für diesen Kunden nicht festgelegt.",
+  "Kampanyadaki üye bu işletmede bulunamadı.": "Das Mitglied der Aktion wurde in diesem Betrieb nicht gefunden.",
 };
 
 export default sozluk;

@@ -21,7 +21,7 @@ import { hashPassword, verifyPassword } from '../auth/password';
 import type { Tx } from '../db/prisma.service';
 import { tmsg } from '../i18n/msg';
 import { membersWithAccess, type MemberAccess } from './members';
-import { pinProblem } from './pin';
+import { isQrOnly, newQrOnlyMark, pinProblem } from './pin';
 import { lockPin } from './pin-guard';
 import { pinBusy } from './pin-queue';
 
@@ -51,12 +51,14 @@ const pinTryLimit = (self: boolean) =>
 
 /** Hesapta PIN veren ve kaldıran işlemleri sıraya koyar; işlem bitince kalkar. */
 export async function lockAccountPins(tx: Tx, accountId: string): Promise<void> {
+  const [{ was }] = await tx.$queryRaw<{ was: string }[]>`SELECT current_setting('lock_timeout') AS was`;
   await tx.$executeRaw`SELECT set_config('lock_timeout', ${String(LOCK_WAIT_MS)}, true)`;
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-pin:' + accountId.toLowerCase()}, 0))`.catch((e: unknown) => {
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.meta?.code === '55P03') throw pinBusy();
     throw e;
   });
-  await tx.$executeRaw`SET LOCAL lock_timeout TO DEFAULT`;
+  // İşlemin kendi kilit sınırı (`PrismaService.run`) geri konur.
+  await tx.$executeRaw`SELECT set_config('lock_timeout', ${was}, true)`;
 }
 
 /** Bu yetkiyle satış yapılabilen açık şubeler. */
@@ -125,6 +127,7 @@ export async function assignPin(
   const members = await membersWithAccess(tx, o.accountId);
   const target = members.find((m) => m.membershipId === o.membershipId);
   if (!target) throw new NotFoundException('Kişi bulunamadı ya da pasif.');
+  if (isQrOnly(await tx.posStaffPin.findUnique({ where: { membershipId: o.membershipId }, select: { pinHash: true } }))) throw qrOnlyNoPin();
   const chosen = await choosePin(tx, { ...o, branches: await sellBranches(tx, target.access) }, members);
   if (chosen instanceof Error) return chosen;
   const data = { pinHash: chosen.pinHash, pinLength: chosen.pin.length, setByName: o.setByName, temporary: o.temporary };
@@ -134,6 +137,27 @@ export async function assignPin(
     update: { ...data, failedAttempts: 0, lockedUntil: null },
   });
   return { pin: chosen.pin };
+}
+
+export const qrOnlyNoPin = () =>
+  new ConflictException({ statusCode: 409, code: 'POS_QR_ONLY', message: 'Bu kişi kasaya yalnız QR ile giriyor. PIN vermek için önce bu ayarı kapatın.' });
+
+/**
+ * Kişi kasaya yalnız QR ile girsin ya da yeniden PIN kullanabilsin. Açılınca
+ * PIN'i silinir ve açık kasa oturumları biter; kapanınca PIN'i yoktur, yenisi
+ * verilir. `lockAccountPins` alınmış olmalı. Değişen bir şey var mıydı?
+ */
+export async function setQrOnly(tx: Tx, o: { accountId: string; membershipId: string; enabled: boolean; byName: string }): Promise<boolean> {
+  const was = isQrOnly(await lockPin(tx, o.membershipId));
+  if (was === o.enabled) return false;
+  if (o.enabled) {
+    const data = { pinHash: newQrOnlyMark(), pinLength: null, setByName: o.byName, temporary: false, failedAttempts: 0, lockedUntil: null };
+    await tx.posStaffPin.upsert({ where: { membershipId: o.membershipId }, create: { accountId: o.accountId, membershipId: o.membershipId, ...data }, update: data });
+  } else {
+    await tx.posStaffPin.deleteMany({ where: { membershipId: o.membershipId } });
+  }
+  await tx.posAccessGrant.deleteMany({ where: { membershipId: o.membershipId } });
+  return true;
 }
 
 /**
@@ -151,4 +175,19 @@ export async function removeStaffPin(tx: Tx, accountId: string, membershipId: st
   const { count } = await tx.posStaffPin.deleteMany({ where: { membershipId } });
   await tx.posAccessGrant.deleteMany({ where: { membershipId } });
   return count > 0;
+}
+
+/**
+ * Kişi hesap sahibi olurken: PIN'ini kendisi seçmediyse kaldırılır, yenisini
+ * kendisi belirler. `temporary` sütunu gelmeden önce verilmiş PIN'ler
+ * işaretsizdir; onlarda PIN'i kimin verdiğinin adına bakılır.
+ */
+export async function removeGivenPin(tx: Tx, accountId: string, membershipId: string): Promise<boolean> {
+  await lockAccountPins(tx, accountId);
+  const pin = await tx.posStaffPin.findUnique({
+    where: { membershipId },
+    select: { pinHash: true, temporary: true, setByName: true, membership: { select: { user: { select: { fullName: true } } } } },
+  });
+  if (!pin || isQrOnly(pin) || (!pin.temporary && pin.setByName === pin.membership.user.fullName)) return false;
+  return removeStaffPin(tx, accountId, membershipId);
 }

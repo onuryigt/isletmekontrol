@@ -142,7 +142,7 @@ export class OrdersService {
     if (pending && !pending.externalOrders.some(row=>wasCancelled(row.raw))) await this.act(tx, ctx, id, { action: 'approve', minutes: cfg.minutes });
   }
 
-  async create(tx: Tx, ctx: StaffCtx, input: OrderDto | PullDto, received?: RemoteOrder, opts: { staffForm?: boolean; priceChannel?: string } = {}) {
+  async create(tx: Tx, ctx: StaffCtx, input: OrderDto | PullDto, received?: RemoteOrder, opts: { staffForm?: boolean; priceChannel?: string; /** Uygulamadan sipariş veren üye. */ member?: { ref: string; label: string } } = {}) {
     const { accountId, branchId, businessId } = ctx;
     const cfg = await settings(tx, ctx, true);
     const now = new Date();
@@ -177,6 +177,8 @@ export class OrdersService {
     if (prev) return { id: prev.id, duplicate: true, ...(received ? {} : await this.droppedOf(tx, prev.id)) };
     const customer = dto.customerId ? await tx.posCustomer.findFirst({ where: { id: dto.customerId, branchId } }) : null;
     if (dto.customerId && !customer) throw new NotFoundException('Müşteri bulunamadı.');
+    // Kart üyeden önce tutulur: üye silme de bu sırayla kilitler, sipariş yazılırken karta sonradan dönülmez.
+    if (customer) await tx.$queryRaw`SELECT id FROM pos_customers WHERE id = ${customer.id}::uuid FOR KEY SHARE`;
     const links = customer && await orderLinks(tx, ctx, customer);
     const address = dto.addressId && customer ? await tx.posAddress.findFirst({ where: { id: dto.addressId, branchId, customerId: customer.id, expiresAt: { gt: now } } }) : null;
     if (dto.addressId && !address) throw new NotFoundException('Adres bulunamadı.');
@@ -190,7 +192,7 @@ export class OrdersService {
     const area = !platform && address && courier !== 'PICKUP' ? await resolveZone(tx, ctx, address) : null;
     const zone = area?.zone ?? null;
     // k4-sadakat 4: kapsam dışı hazır not yalnız personelin doldurduğu formda ayıklanır; platform ve uygulama siparişinin notu müşterinindir.
-    const ticket = await this.tickets.orderLines(tx, ctx, dto.orderType, channel, dto.items, links?.customerRef ?? null, undefined, { scopeNotes: !!opts.staffForm && !platform, priceChannel: opts.priceChannel, partyId: links?.partyId, customerId: customer?.id, fee: zone && { amount: zone.fee, taxRateBp: zone.taxRateBp } });
+    const ticket = await this.tickets.orderLines(tx, ctx, dto.orderType, channel, dto.items, links?.customerRef ?? opts.member?.ref ?? null, undefined, { customerLabel: links ? undefined : opts.member?.label, scopeNotes: !!opts.staffForm && !platform, saleAt: opts.staffForm && !platform ? promised ?? now : undefined, priceChannel: opts.priceChannel, partyId: links?.partyId, customerId: customer?.id, fee: zone && { amount: zone.fee, taxRateBp: zone.taxRateBp } });
     const deliveryFee = zone?.fee ?? 0;
     if (!platform && dto.paymentChannel === 'ONLINE' && dto.confirmedOnlineKurus !== ticket.total) {
       throw new ConflictException({ statusCode: 409, code: 'DELIVERY_ONLINE_CONFIRMATION',

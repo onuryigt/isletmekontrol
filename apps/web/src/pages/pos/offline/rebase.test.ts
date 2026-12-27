@@ -145,3 +145,16 @@ describe('POS-8 kasası ve gün sonu (POS-10b)', () => {
     expect(rebase({ kind: 'COMMAND', cmd: { type: 'ADD_ITEM', menuItemId: 'cay' } }, err(409, 'DAY_CLOSED'), opts)).toMatchObject({ conflict: { kind: 'closed', options: ['to_new_ticket', 'discard'] } });
   });
 });
+
+it.each(['POS_PAYMENT_ABANDONED', 'POS_OP_APPLIED'])('%s sunucu açıklamasını korur ve ikinci ödeme önermez', code => {
+  const message = 'Bu nakit kasa farkına yazılmış. Ödemeyi yeniden girmeyin.';
+  const result = rebase({ kind: 'COMMAND', cmd: { type: 'PAY', amount: 1500, paymentMethodId: 'cash' } },
+    { status: 409, code, message }, opts);
+  expect(result).toMatchObject({ action: 'conflict', conflict: { message, options: ['verify_payment'] } });
+});
+
+it.each([{ tickets: [{ id: 'secret', number: 42, hidden: true }] }, { ticket: { id: 'secret', number: 42, hidden: true } }, {}])('erişilebilir hedef yoksa masaya ekleme önermez (%j)', details => {
+  const result = rebase({ kind: 'OPEN' }, err(409, 'TABLE_OCCUPIED', details), opts);
+  expect(result).toMatchObject({ action: 'conflict', conflict: { options: ['to_new_ticket', 'discard'], message: 'Masa başka cihazda açıldı.' } });
+  expect(JSON.stringify(result)).not.toContain('secret');
+});

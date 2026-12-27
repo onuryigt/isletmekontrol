@@ -44,12 +44,30 @@ export function refundPreview(ticket: Ticket, amount: number): Part[] | null {
   return preview;
 }
 
-export function refundDestination(p: TicketPayment) {
+type Translate = (tr: string, english: string) => string;
+
+/** Ödeme satırının ekrandaki adı. Puan para değildir: üyenin puanına döner. */
+export function refundDestination(p: TicketPayment, t: Translate = (tr) => tr) {
   const suffix = /^\d{4}$/.test(p.cardLast4 ?? '') ? ' •••• ' + p.cardLast4 : '';
-  if (p.kind === 'ACCOUNT') return p.partyName ? 'Cari hesap · ' + p.partyName : 'Cari hesap';
-  if (p.kind === 'LOYALTY') return 'Sadakat hesabı';
-  if (p.kind === 'CASH') return 'Nakit';
-  if (p.source === 'QR') return 'Banka QR';
-  if (p.kind === 'CARD' || p.kind === 'MEAL_CARD') return (p.kind === 'CARD' ? 'Kart' : 'Yemek kartı') + suffix;
-  return p.name || 'Diğer ödeme';
+  if (p.kind === 'ACCOUNT') return t('Cari hesap', 'Customer account') + (p.partyName ? ' · ' + p.partyName : '');
+  if (p.kind === 'LOYALTY') return t('Puan olarak dönecek', 'Returned as points');
+  if (p.kind === 'CASH') return t('Nakit', 'Cash');
+  if (p.source === 'QR') return t('Banka QR', 'Bank QR');
+  if (p.kind === 'CARD') return t('Kart', 'Card') + suffix;
+  if (p.kind === 'MEAL_CARD') return t('Yemek kartı', 'Meal card') + suffix;
+  return p.name || t('Diğer ödeme', 'Other payment');
 }
+
+/** Puanlı iade: toplam puanı içerir, elden verilecek para yalnız nakit satırlarıdır. Puan yoksa null. */
+export function pointsSplit(parts: { kind: string; amount: number }[]) {
+  const sum = (kind: string) => parts.reduce((a, p) => a + (p.kind === kind ? p.amount : 0), 0);
+  const points = sum('LOYALTY');
+  return points > 0 ? { points, cash: sum('CASH') } : null;
+}
+
+/** İade tutarını belirleyen bilgiler. Yalnız sürümü artıran işlem (fiş gibi) yeniden onay istetmez. */
+export const refundBasis = (t: Ticket) => JSON.stringify([
+  t.status, t.total, t.refundedTotal ?? 0, t.refundableTotal ?? null,
+  t.payments?.map((p) => [p.id, p.kind, p.status, p.amount, p.refundedAmount ?? 0]) ?? [],
+  t.lines.map((l) => [l.id, l.quantity, l.refundedQuantity ?? 0]),
+]);

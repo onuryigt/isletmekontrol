@@ -18,10 +18,15 @@ import { useAccess } from '../../../lib/session';
 import { PinDialog } from './common';
 import { t } from '../../../i18n';
 
-/** Davette PIN alanı gösterilsin mi: satış ekranı modülü açık, davet eden PIN yönetebiliyor, rolde satış yetkisi var. */
-export function useInvitePinAllowed(role: Role | undefined) {
+/**
+ * Davette PIN: satış ekranı modülü açık, davet eden PIN yönetebiliyor ve rolde satış yetkisi varsa sorulur (`field`).
+ * Onay ya da kasa yönetimi yetkisi taşıyan rolde kişi PIN'ini kendisi belirler (`own`).
+ */
+export function useInvitePin(role: Role | undefined): 'field' | 'own' | null {
   const { data: access } = useAccess();
-  return !!role && access?.modules?.POS !== false && can(access, 'POS_MANAGE') && role.permissions.some((p) => p.permission === 'POS_SELL');
+  const has = (...keys: string[]) => !!role?.permissions.some((p) => keys.includes(p.permission));
+  if (access?.modules?.POS === false || !can(access, 'POS_MANAGE') || !has('POS_SELL')) return null;
+  return has('POS_APPROVE', 'POS_MANAGE') ? 'own' : 'field';
 }
 
 /** Davet formunda isteğe bağlı satış ekranı PIN'i. Boşsa gönderilmez; kural istemcide anında söylenir. */
@@ -54,7 +59,7 @@ export function MyPinCard() {
   if (!enabled) return null;
   const d = pin.data;
   return (
-    <SectionCard title={t('Satış ekranı PIN\'i')} subtitle={t('Satış ekranında adınıza dokunup bu PIN\'i girersiniz. PIN\'inizi kimseyle paylaşmayın; kimse göremez.')}>
+    <SectionCard title={t('Satış ekranı PIN\'i')} subtitle={d?.qrOnly ? undefined : t('Satış ekranında adınıza dokunup bu PIN\'i girersiniz. PIN\'inizi kimseyle paylaşmayın; kimse göremez.')}>
       <ErrorAlert error={pin.error} />
       {saved && (
         <Alert severity="success" sx={{ mb: 2 }} onClose={() => setSaved(false)}>
@@ -63,6 +68,8 @@ export function MyPinCard() {
       )}
       {pin.isPending ? (
         <Loading rows={1} label={t('PIN durumu yükleniyor')} />
+      ) : d?.qrOnly ? (
+        <Alert severity="info">{t('Kasaya giriş ve onay için telefonunuzdan QR kodu okutun.')}</Alert>
       ) : d ? (
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} justifyContent="space-between">
           <Stack spacing={0.5} alignItems="flex-start">
@@ -92,7 +99,7 @@ export function MyPinCard() {
           </Stack>
         </Stack>
       ) : null}
-      {open && (
+      {open && !d?.qrOnly && (
         <PinDialog
           title={d?.hasPin ? t('PIN\'imi değiştir') : t('PIN belirle')}
           busy={save.isPending}

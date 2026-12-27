@@ -1,7 +1,7 @@
 /**
  * §24: kesintide ikinci kasadan nakit (ana kasa yolu), ekran düzeyi: parayı almadan
  * önce ana kasadan ayırma, tam nakit ve para üstü, "başka kasada ödeme alınıyor" /
- * "kalan değişti" uyarısı, ana kasaya ulaşılamayınca kuyruk bilgisi.
+ * "kalan değişti" uyarısı, ana kasa yanıt vermeyince doğrulamaya kadar tahsilat engeli.
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -173,14 +173,24 @@ describe('§24 ikinci kasadan kesintide nakit (ekran)', () => {
     expect(srv.applied.filter((c) => c.type === 'PAY')).toEqual([]);
   });
 
-  it('ana kasaya ulaşılamadı: ödeme bu cihazda kuyrukta, kasiyere bilgi; bağlantı gelince buluta tek ödeme', async () => {
-    hub = stubHub(() => ({ kind: 'unreachable' }));
+  it('ayırma yanıtı yoksa para alınmaz, ana kasa onaylayınca tek ödeme gider', async () => {
+    let ready = false;
+    hub = stubHub(() => ready
+      ? { kind: 'accepted', response: { v: 1, app: 't', opId: 'x', result: 'accepted', boot: 'b', stateVersion: 1 } }
+      : { kind: 'unreachable' });
     const srv = offlineServer({ replay: true });
     const dialog = await cashDialog(srv);
-    await userEvent.click(within(dialog).getByRole('button', { name: /Ödemeyi al/ }));
-    expect(await screen.findByText(/Ana kasaya ulaşılamadı: ödeme bu cihazda bekliyor/)).toBeInTheDocument();
-    expect(await screen.findByRole('dialog', { name: 'Ödeme alındı' })).toBeInTheDocument();
+    const confirm = () => userEvent.click(within(dialog).getByRole('button', { name: /Ödemeyi al/ }));
+    await confirm();
+    expect(await screen.findByText(/kalan tutarı doğrulamadan para almayın/)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Ödeme alındı' })).not.toBeInTheDocument();
     expect(hub.sent).toEqual([]);
+    expect(srv.paymentsByOp.size).toBe(0);
+    ready = true;
+    await confirm();
+    expect(await screen.findByRole('dialog', { name: 'Ödeme alındı' })).toBeInTheDocument();
+    expect(hub.checks).toHaveLength(2);
+    await waitFor(() => expect(hub!.sent).toHaveLength(1));
     hub.restore();
     hub = null;
     srv.net.down = false;

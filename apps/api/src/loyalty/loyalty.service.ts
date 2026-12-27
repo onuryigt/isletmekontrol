@@ -6,6 +6,7 @@ import { PermissionKey } from '../access/permissions';
 import { audit } from '../audit/audit';
 import { changed, changeRows } from '../audit/changes';
 import { addDays, zonedInstant } from '../common/clock';
+import { DatabaseBusy } from '../db/pool';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName, coveredBranch } from '../finance/finance-common';
 import { coversAnyBranch, ledgerScope } from '../finance/ledger-common';
@@ -33,13 +34,15 @@ import {
 import { loyaltyProducts, saveScope } from './loyalty-scope';
 import { txDetails } from './tx-details';
 import { type EarnRule, earnRuleOf, pauseTiers, type Tier, tierChanges, tierIndex, tierRow, tiersApply, tierSpends, withTier, writeTiers } from './loyalty-tiers';
-import { type BranchedProgram, branchBalances, bump, lockedMember, lockRules, type PooledMember, pooled, programAt, unitLocked, walletTotals } from './loyalty-pool';
+import { keepOldPhone } from './member-traces';
+import { type BranchedProgram, branchBalances, bump, lockedForErase, lockedMember, lockRules, type PooledMember, pooled, programAt, unitLocked, walletTotals } from './loyalty-pool';
 import { sourceOf, sourceWhere, type TxSource } from './tx-source';
 import { checkRedeemCode, spendRedeemCode } from './redeem-code';
 import { tmsg } from '../i18n/msg';
 import { t } from '../i18n/dictionary';
 import { accountLanguage } from '../i18n/language';
 import { foldTr, trContains } from '../db/tr-search';
+import { forgetMemberGuest } from '../pos/reservations/guests';
 
 export const LOYALTY_ALL = ['LOYALTY_MANAGE', 'LOYALTY_OPERATE'] as const satisfies readonly PermissionKey[];
 const MANAGE = ['LOYALTY_MANAGE'] as const satisfies readonly PermissionKey[];
@@ -59,6 +62,8 @@ const FREQUENCY_LIMIT_MESSAGE = {
 export const UNIT_BRANCH = tmsg('Kendi sadakat programı olan şube varken program türü değiştirilemez. Önce şubeleri ortak programa döndürün.');
 export const NO_OWN_PROGRAM = tmsg('Bu şubenin kendi sadakat programı yok.');
 const DELETED_NAME = 'Silinmiş üye';
+/** Üye silinirken kimliği başka bir kayda yazıldı: işlem geri alınır, baştan yapılır. */
+class TraceAdded extends Error {}
 
 /** Sadakat izinlerinden biri yoksa: modül kapalıysa 403 MODULE_DISABLED, değilse 403. */
 export function requireLoyalty(access: Access, perms: readonly PermissionKey[]) {
@@ -583,8 +588,11 @@ export class LoyaltyService {
   updateMember(access: Access, id: string, dto: UpdateMemberDto) {
     requireLoyalty(access, MANAGE);
     return this.db.run(access, async (tx) => {
-      const m = await this.loadMember(tx, access, id, MANAGE);
+      // Numara değişecekse üyeyi adisyona yazmakta olanlar beklenir: yazdıkları, eski numaranın süresinde kalsın.
+      const m = await (dto.phone === undefined ? lockedMember : lockedForErase)(tx, await this.loadMember(tx, access, id, MANAGE));
+      if (m.deletedAt) throw new NotFoundException('Üye bulunamadı.');
       const phone = await this.phoneFields(tx, m.businessId, dto.phone, id);
+      if (phone.phoneHash !== undefined && phone.phoneHash !== m.phoneHash) await keepOldPhone(tx, m);
       const partyId = await this.validParty(tx, m.businessId, dto.partyId);
       const row = await tx.loyaltyMember.update({
         where: { id },
@@ -613,20 +621,41 @@ export class LoyaltyService {
 
   /**
    * Üyeyi siler: ad, telefon, not ve cari bağlantısı silinir, kayıt
-   * anonimleşir; hareketler tutarlarıyla kalır (raporlar bozulmaz), notları
+   * anonimleşir; aynı kişinin rezervasyon adları, misafir ve engel notu da silinir; hareketler tutarlarıyla kalır (raporlar bozulmaz), notları
    * silinir. Bu üyeyle eşleşen fişlerin müşteri alanı da boşaltılır.
    */
-  deleteMember(access: Access, id: string) {
+  async deleteMember(access: Access, id: string) {
     requireLoyalty(access, MANAGE);
+    // Üyeyi beklerken başka adisyona yazılan iz, o adisyon üyeden önce kilitlensin diye baştan aranır.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const done = await this.eraseMember(access, id).catch((e: unknown) => {
+        if (e instanceof TraceAdded) return null;
+        throw e;
+      });
+      if (done) return done;
+    }
+    throw new DatabaseBusy();
+  }
+
+  private eraseMember(access: Access, id: string) {
     return this.db.run(access, async (tx) => {
       const m = await this.loadMember(tx, access, id, MANAGE);
-      const refs = [`c:${m.code}`, ...(m.phoneHash ? [`p:${m.phoneHash}`] : [])];
-      await tx.sale.updateMany({ where: { businessId: m.businessId, customerRef: { in: refs } }, data: { customerRef: null } });
+      // Kilit sırası kasayla aynı: önce rezervasyon ve adisyonlar, sonra satışlar, puan hareketleri, kiosk girişi ve üye (bkz. reservations/guests `lockTrail`).
+      const added = await forgetMemberGuest(tx, { accountId: access.accountId, userId: access.userId, name: await actorName(tx, access) }, m);
       await tx.loyaltyTransaction.updateMany({ where: { memberId: id }, data: { note: null } });
+      const kiosk = { OR: [{ memberId: id }, ...(m.phoneHash ? [{ accountId: m.accountId, phoneHash: m.phoneHash }] : [])] };
+      await tx.posKioskMember.deleteMany({ where: kiosk });
+      // Puan geri alma hareketten, kiosk girişten sonra üyeyi kilitler; üye bu yüzden ikisinin ardından gelir.
+      const held = await lockedForErase(tx, m);
+      if (held.deletedAt) throw new NotFoundException('Üye bulunamadı.');
+      if (held.phoneHash !== m.phoneHash || (await added()) || (await tx.posKioskMember.count({ where: kiosk }))) throw new TraceAdded();
+      await tx.loyaltyMemberPhone.deleteMany({ where: { memberId: id } });
+      // Puan kullanma önce üyeyi, sonra kodunu kilitler.
       await tx.loyaltyRedeemCode.deleteMany({ where: { memberId: id } });
-      await tx.posKioskMember.deleteMany({ where: { OR: [{ memberId: id }, ...(m.phoneHash ? [{ phoneHash: m.phoneHash }] : [])] } });
       // Doğum günü, doğum yılı ve cinsiyet de kişisel veridir.
       await tx.mobileMemberProfile.deleteMany({ where: { memberId: id } });
+      // Uygulamadan gönderdiği öneri şikâyet kaydı olarak kalır, kişiyle bağı kopar.
+      await tx.posComplaint.updateMany({ where: { memberId: id }, data: { memberId: null } });
       await tx.loyaltyMember.update({
         where: { id },
         data: { name: DELETED_NAME, phone: null, phoneHash: null, note: null, partyId: null, deletedAt: new Date(), archivedAt: m.archivedAt ?? new Date() },

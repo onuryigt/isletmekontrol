@@ -50,6 +50,7 @@ async function nextNumber(tx: Tx, s: { accountId: string; branchId: string }) {
   return (last._max.number ?? 0) + 1;
 }
 
+
 async function tableNames(tx: Tx, branchId: string, ids: (string | null)[]) {
   const list = [...new Set(ids.filter((x): x is string => !!x))];
   if (!list.length) return new Map<string, string>();
@@ -76,7 +77,7 @@ export async function listComplaints(tx: Tx, s: BranchScope, tab: string = 'ALL'
   return {
     counts, responseHours: settings.responseHours, criticalHours: hoursFor(settings, true), model: await businessModel(tx, s.accountId),
     items: rows.map(r => ({
-      id: r.id, number: r.number, source: r.source, category: r.category, critical: r.critical, status: r.status, summary: r.summary,
+      id: r.id, number: r.number, source: r.source, fromApp: r.fromApp, category: r.category, critical: r.critical, status: r.status, summary: r.summary,
       stars: r.stars, table: r.tableId ? tables.get(r.tableId) ?? null : null, assignee: r.assigneeId ? members.get(r.assigneeId) ?? null : null,
       createdAt: r.createdAt, dueAt: r.dueAt, overdue: r.status === 'NEW' && r.dueAt < now, escalatedAt: r.escalatedAt, escalatedTo: r.escalatedTo,
       responseMinutes: r.firstResponseAt ? Math.round((r.firstResponseAt.getTime() - r.createdAt.getTime()) / 60000) : null,
@@ -94,9 +95,10 @@ export async function complaintDetail(tx: Tx, s: BranchScope, id: string, now = 
   }
   const members = await membersWithAccess(tx, s.accountId);
   const branch = await tx.branch.findFirst({ where: { id: s.branchId }, select: { name: true, business: { select: { name: true } } } });
-  const { contactCipher: _c, events, ...rest } = r;
+  const { contactCipher: _c, events, memberId, ...rest } = r;
+  const member = memberId ? await tx.loyaltyMember.findFirst({ where: { id: memberId, deletedAt: null }, select: { name: true } }) : null;
   return {
-    ...rest, contact, branchName: branch?.name ?? '', businessName: branch?.business.name ?? '', model: await businessModel(tx, s.accountId),
+    ...rest, memberName: member?.name ?? null, canReplyInApp: !!member, contact, branchName: branch?.name ?? '', businessName: branch?.business.name ?? '', model: await businessModel(tx, s.accountId),
     attachments: await listAttachments(tx, s.accountId, r.id), table: r.tableId ? tables.get(r.tableId) ?? null : null, overdue: r.status === 'NEW' && r.dueAt < now,
     assignee: r.assigneeId ? members.find(m => m.membershipId === r.assigneeId)?.fullName ?? null : null,
     events: events.map(e => ({ id: e.id, kind: e.kind, note: e.note, data: e.data, actor: e.actorName, createdAt: e.createdAt })),
@@ -143,6 +145,17 @@ export async function fromFeedback(tx: Tx, s: { accountId: string; branchId: str
   } });
   await record(tx, s.accountId, a, id, 'OPENED', null, { source: 'QR', automatic: !a });
   return { id, created: true };
+}
+
+/** Üyenin uygulamadan gönderdiği öneri. `general`: üye şube seçmedi, şubeyi sunucu belirledi. */
+export async function fromMember(tx: Tx, s: { accountId: string; branchId: string }, m: { id?: string; memberId: string; message: string; general: boolean }) {
+  const now = new Date();
+  const row = await tx.posComplaint.create({ data: {
+    id: m.id ?? randomUUID(), accountId: s.accountId, branchId: s.branchId, number: await nextNumber(tx, s), source: 'OTHER', fromApp: true, summary: m.message,
+    memberId: m.memberId, dueAt: dueFor(await complaintSettings(tx, s), now, false), createdAt: now,
+  } });
+  await record(tx, s.accountId, null, row.id, 'OPENED', null, { source: 'APP', automatic: true, general: m.general });
+  return { id: row.id, createdAt: row.createdAt };
 }
 
 /** Misafirin olumsuz ve yorumlu görüşü kendiliğinden şikâyet olur; aynı oturumdaki güncelleme özeti yeniler. */
@@ -212,6 +225,15 @@ export async function actOnComplaint(tx: Tx, s: BranchScope, a: Actor, id: strin
     }
     case 'REPLY': {
       if (r.status === 'CLOSED') throw closed();
+      if (dto.channel === 'APP') {
+        // Uygulamadan gelen önerinin yanıtı üyenin telefonuna gider; şube açıklaması beklenmez.
+        if (!r.memberId || !await tx.loyaltyMember.findFirst({ where: { id: r.memberId, deletedAt: null }, select: { id: true } })) throw new BadRequestException('Uygulamadan yanıt yalnız uygulamadan gelen öneriye verilir.');
+        if (!note) throw new BadRequestException('Müşteriye verilen yanıtı kısaca yazın.');
+        await tx.posComplaint.update({ where: { id }, data: { status: 'AWAITING_CLOSURE', repliedAt: now, firstResponseAt: r.firstResponseAt ?? now } });
+        // Kanal `channel` alanına yazılmaz: eski ekran bu kanalı tanımaz.
+        await event(tx, a, id, 'REPLIED', note, { toApp: true, ...tpl });
+        break;
+      }
       if (!r.explanation) throw new BadRequestException('Müşteriye dönmeden önce şube açıklamasını yazın.');
       if (!dto.channel) throw new BadRequestException('Müşteriye nasıl dönüldüğünü seçin.');
       if (dto.channel !== 'NO_CONTACT' && dto.channel !== 'IN_PERSON' && (!r.contactCipher || r.consent === 'NONE')) {

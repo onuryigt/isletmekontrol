@@ -13,12 +13,13 @@ import type { LoyaltyMember, PosKioskMember } from '@prisma/client';
 import type { Tx } from '../../db/prisma.service';
 import { lockRow } from '../../db/row-lock';
 import { expiresAt } from '../../loyalty/loyalty';
-import { type BranchedProgram, holdProgram, pooled } from '../../loyalty/loyalty-pool';
+import { type BranchedProgram, holdMember, holdProgram, pooled } from '../../loyalty/loyalty-pool';
 import { codeHash, codeMatches, newPhoneCode, PHONE_WINDOWS, RESEND_COOLDOWN_SECONDS, windowWait } from '../../phone/phone-code';
 import { normalizeMemberCode, phoneRefHash } from '../../sales/customer-ref';
 import { tmsg } from '../../i18n/msg';
 import { activeProgram, expireBalance, loyaltyQuote, memberOfRef } from '../loyalty-pay';
 import type { StaffCtx, TerminalCtx } from '../pos-auth.service';
+import { lockSales } from '../sales-bridge';
 import { maskCustomer, type PosTicketsService, shortName } from '../tickets.service';
 import { memberLoginOf } from './kiosk-settings';
 import type { KioskSettings } from './kiosk-settings.dto';
@@ -124,7 +125,12 @@ export type KioskLogin = { row: PosKioskMember; member: LoyaltyMember; ref: stri
 /** Oturumda en son tanınan üye. Siparişte satır kilitlenir ve bir kez harcanır (`useLogin`). */
 export async function currentLogin(tx: Tx, s: KioskSession): Promise<KioskLogin> {
   const gone = () => conflict('POS_KIOSK_MEMBER_EXPIRED', 'Üye girişi sona erdi. Yeniden giriş yapın.');
-  const row = await tx.posKioskMember.findFirst({ where: { ...scopeOf(s), verifiedAt: { not: null }, usedAt: null, expiresAt: { gt: new Date() } }, orderBy: { verifiedAt: 'desc' } });
+  const where = { ...scopeOf(s), verifiedAt: { not: null }, usedAt: null, expiresAt: { gt: new Date() } };
+  const last = await tx.posKioskMember.findFirst({ where, orderBy: { verifiedAt: 'desc' }, select: { id: true } });
+  // Sıra üye silmeyle aynı: önce giriş, sonra üye. Silme siparişi bekler ya da giriş sona ermiş görünür.
+  if (last) await lockRow(tx, 'pos_kiosk_members', last.id);
+  const row = last && await tx.posKioskMember.findFirst({ where: { ...where, id: last.id } });
+  if (row?.memberId) await holdMember(tx, s.term.businessId, { id: row.memberId });
   const member = row?.memberId ? await tx.loyaltyMember.findFirst({ where: { id: row.memberId, businessId: s.term.businessId, deletedAt: null, archivedAt: null } }) : null;
   if (!row || !member) throw gone();
   // Doğrulanan telefon bu arada başka üyeye geçtiyse sipariş ona yazılmaz.
@@ -164,7 +170,8 @@ async function offer(tx: Tx, ctx: StaffCtx, order: Order, login: KioskLogin, kio
   if (!method) return { reason: 'NO_METHOD' };
   // Ödemenin kendisiyle aynı kilitler: iki kiosk ya da kasa aynı bakiyeyi iki kez kullanamaz.
   await holdProgram(tx, ctx.accountId, ctx.businessId);
-  await tx.$queryRaw`SELECT id FROM loyalty_members WHERE account_id = ${ctx.accountId}::uuid AND id = ${login.member.id}::uuid FOR UPDATE`;
+  // Üye `currentLogin`den beri tutulur; FOR UPDATE olsaydı aynı üyenin iki kioskı birbirini beklerdi.
+  await lockRow(tx, 'loyalty_members', login.member.id);
   const member = await memberOfRef(tx, ctx.businessId, login.ref);
   if (!member || member.id !== login.member.id) return { reason: 'NOT_AVAILABLE' };
   if (member.frozenAt) return { reason: 'FROZEN' };
@@ -207,6 +214,8 @@ export async function quoteSpend(tx: Tx, ctx: StaffCtx, tickets: PosTicketsServi
 /** Sipariş: üyenin ekranda gördüğü tutar geçerli değilse sipariş de yazılmaz, hesap yenilenir. */
 export async function spend(tx: Tx, ctx: StaffCtx, tickets: PosTicketsService, order: Order, login: KioskLogin, kiosk: KioskSettings, dto: RequestDto, amount: number) {
   const changed = (extra: object = {}) => conflict('POS_KIOSK_LOYALTY_CHANGED', 'Kullanılabilir puan ya da tutar değişti. Hesabı yenileyin.', extra);
+  // Satış kaydı üyeden önce: kasadaki ödemeyle aynı sıra. Hesapta (`quoteSpend`) satış yazılmaz, beklenmez.
+  await lockSales(tx, ctx);
   const o = await offer(tx, ctx, order, login, kiosk, dto);
   if (o.reason) throw changed({ reason: o.reason });
   if (o.exact ? amount !== o.amount : amount > o.amount) throw changed({ maxAmount: o.amount });

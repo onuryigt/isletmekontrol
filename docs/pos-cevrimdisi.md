@@ -91,7 +91,7 @@ Kayıtta personel jetonu tutulmaz (bkz. §6 "Ne nerede saklanır").
 | Aynı | Hedef kalem silinmiş ya da hali değişmiş | Çakışma: "Kalem başka cihazda değişti." Seçenek: *Benim değişikliğimi uygula* (komut olduğu gibi güncel sürüme gönderilir: adet mutlak değerdir, son yazan kazanır) / *Sunucudakini koru*. Bu denetim 409 beklenmeden, gönderimden önce `base` ile de yapılır. |
 | Aynı | Hedef kalem kayda geçmiş (taslak değil) ve adet düşürülüyor | Sunucu 400 (`POS_LINE_SENT`): çakışma, seçenek *Vazgeç* (kayda geçmiş kalem iptal/zayi ile çıkar; kesikken kapalı). |
 | Her komut | `TICKET_CLOSED` | Çakışma: "Adisyon başka cihazda kapandı/iptal edildi." Seçenek: *Kuyruktaki ürünleri yeni adisyona aktar* / *Vazgeç*. |
-| Her komut | `TICKET_LOCKED` (başka personelin kirası) | Çakışma: "Adisyonu X (Y cihazında) düzenliyor." Seçenek: *Devral* (yetkiliyse) / *Yeni adisyona aktar* / *Vazgeç*. Kesintide alınmış ödeme (`expectedRemaining` taşıyan `PAY`) kiraya takılmaz ve kirayı almaz. |
+| Her komut | `TICKET_LOCKED` (başka personelin kirası) | Çakışma: "Adisyonu X (Y cihazında) düzenliyor." Seçenek: *Devral* (yetkiliyse) / *Yeni adisyona aktar* / *Vazgeç*. |
 | `OPEN` masaya | `TABLE_OCCUPIED` | Çakışma: "Masa başka cihazda açıldı (#N)." Seçenek: *Masadaki adisyona ekle* / *Vazgeç*. (*Ayrı adisyon aç* yok: sunucu bu hatayı yalnız çoklu adisyon kapalıyken verir.) |
 | Her komut | 400 (ürün silinmiş, seçim geçersiz) | Çakışma: sunucunun mesajı. Seçenek: *Vazgeç*. |
 | Her komut | 403 geçici (hesap salt okunur/askıda, şube kapalı, terminal rolü, modül kapalı) | Çakışma: *Yeniden dene* / *Vazgeç*. |
@@ -146,6 +146,10 @@ Kayıtta personel jetonu tutulmaz (bkz. §6 "Ne nerede saklanır").
   sıfırlamaz). Kayıt son çevrimiçi girişten **7 gün** sonra geçersizdir.
   PIN sunucuda değişirse eski jeton sunucuda reddedilir (PIN sürümü); bir
   sonraki çevrimiçi girişte kayıt yenilenir.
+- **Kasaya yalnız QR ile giren kişi** (`qrOnly`): çevrimdışı PIN kaydı
+  oluşturulmaz; varsa personel listesi ilk alındığında silinir (ekran işi,
+  henüz yapılmadı: o zamana kadar eski kayıt 7 gün geçerli kalır). Ayrıntı:
+  `docs/sozlesme/yonetici-oturum-yonetimi.md`.
 - Hareketsizlik kilidi kesikken oturumu silmez; kilit ekranına düşer. Aynı
   kişi PIN'iyle açar; başka kişi kendi kaydıyla girer. Aynı kişinin
   çevrimdışı denemeleri sırayla değerlendirilir (aynı anda gelen tahminlerin
@@ -355,7 +359,11 @@ sunucudaki kalanı gösterir; seçenekler tutarla yazılır.
 ile RLS'li `pos_cash_diffs` tablosuna yazılır (denetim `pos.offline_cash_diff`).
 Aynı `clientOpId` ikinci kez aynı kaydı döner; ödeme o anahtarla zaten
 işlendiyse (fazlası dışında) 409 `POS_OP_APPLIED`: aynı para hem adisyona
-hem farka yazılmaz. Onay iste­yen seçenekler (iade/kasada fazla, kısmi)
+hem farka yazılmaz. Farkı ana kasa kopyası yazdıysa ya da nakit asıl ödemenin
+kalanı olarak zaten farktaysa da aynı kod döner; cihazın kendi yazdığı farkta
+içerik değişirse 409 `POS_CASH_DIFF_CONFLICT` (`sozlesme/uygulanan-islemler.md`).
+Aynı ödemeden türeyen kimlikler sunucuda ortak kilitle sıraya girer (`pay-chain.ts`:
+önce adisyon satırı, sonra zincir kilidi, sonra kasa oturumu). Onay iste­yen seçenekler (iade/kasada fazla, kısmi)
 ikinci dokunuşla onaylanır.
 
 ## 16. Kasa ve gün sonu mutabakatı (POS-10b)
@@ -831,11 +839,6 @@ koyduğunda eşitleyici bugünkü gibi çalışır.
   komut `base` taşıdığından (§2) kilitsiz gelen eski komut `rebase.ts`
   kurallarıyla yeniden uygulanır ya da çakışmaya düşer. Kilit kolaylıktır,
   güvence `base` denetimidir.
-- **Buluta aktarım ve kira:** ana kasanın taşıdığı işlem buluttaki düzenleme
-  kirasını almaz ve ana kasanın kirasına takılmaz (sıra zaten ana kasadadır).
-  Taşınan ödeme hiçbir kiraya takılmaz: nakit alınmıştır, tutarı
-  `expectedRemaining` denetler. Üçüncü bir kasanın kirasındaki adisyona taşınan
-  ürün ise bugünkü gibi çakışmaya düşer.
 - **Ana kasa yeniden başlarsa:** kiralamalar bellektedir ve kaybolur; `epoch`
   değişir, istemciler tam anlık görüntü alır ve açık ekranlar kiralamayı
   yeniden ister. Kuyruk ve adisyonlar IndexedDB'de kalır.
@@ -1185,6 +1188,7 @@ ulaştı) bulut ödemeleri sırayla uygular; ana kasadan gelen nakit reddedilmez
 | Kaldırılan kasa, iptalden önce alınmış | İşlenir, `pos.hub_relay_flagged` ile işaretlenir (§23.6). |
 | Kaldırılan kasa, iptalden sonra | Reddedilir (`HUB_TERMINAL_REVOKED`); `pos.hub_relay_rejected` denetim kaydında tutar, alınan ve bahşişle görünür. |
 | İmza geçerli, personel kalıcı reddedildi (`HUB_STAFF_NOT_ALLOWED`) | Ödeme işlenmez; tutarın tamamı kasa farkı (`UNAUTHORIZED`), kesin sonuç. İmza geçersizse yazılmaz (sahte kayıtla fark şişirilemez). |
+| Ödeme kasada "alınmadı" diye kapatılmıştı | Tamamı kasa farkı (`PAYMENT_ABANDONED`); cihaz bir kısmını önceden farka yazdıysa kalanı ikinci fark olur. Notu kimin, ne zaman kapattığını yazar ve paranın gerçekten alınıp alınmadığının kontrolünü ister; adisyonda başka ödeme varsa "olası mükerrer" der (`docs/sozlesme/uygulanan-islemler.md`). |
 | Öteki kalıcı sunucu reddi (nakit) | Tamamı kasa farkı (`REJECTED`), kesin sonuç. Geçici hatalar (oturum, bulunamadı, sürüm, bekleyen kart, 5xx) yeniden denenir. |
 | Kasiyer çakışmayı cihazda zaten çözdü | Güvenilir bağ: aynı anahtarla cihazın yazdığı kasa farkı ya da "kalanı işle, fazlasını iade et"in türetilmiş anahtarlı ödemesi. Ana kasa kopyası işlenmez, fark yazılmaz. Bağ yoksa fark yazılır; aynı adisyonda aynı personelin başka ödemesi varsa notu "olası mükerrer: şu ödemeyle karşılaştırın" der. |
 

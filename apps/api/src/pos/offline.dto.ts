@@ -2,7 +2,7 @@
 import { plainToInstance, Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 
-import { OpenTicketDto, TicketCommandDto } from './pos.dto';
+import { ApprovalPinDto, OpenTicketDto, TicketCommandDto } from './pos.dto';
 import { tmsg } from '../i18n/msg';
 
 /** Bir istekte en çok bu kadar işlem. */
@@ -105,6 +105,17 @@ export const CASH_DIFF_REASONS = ['TICKET_CLOSED', 'AMOUNT_CHANGED', 'OVERPAID']
  * verildi (REFUNDED) ya da kasada fazla olarak kaldı (KEPT). `clientOpId`
  * kuyruktaki PAY'inkidir: aynı fark iki kez yazılmaz.
  */
+export class AbandonPaymentDto {
+  @IsUUID() ticketId!: string;
+  /** Ödemeyi başlatan personel (cihazın niyet kaydından). */
+  @IsUUID() startedByMembershipId!: string;
+  @IsInt() @Min(1) @Max(100_000_000) amount!: number;
+  /** Kart çekilmişti, tutar ödeme cihazından iade ya da iptal edildi. Her zaman `approval` ister. */
+  @IsOptional() @IsBoolean() returnedOnDevice?: boolean;
+  /** Başkasının başlattığı ödemede oturumdaki kişinin onay yetkisi yoksa, `returnedOnDevice` ile her zaman. Gönderildiyse PIN hep sınanır. */
+  @IsOptional() @ValidateNested() @Type(() => ApprovalPinDto) approval?: ApprovalPinDto;
+}
+
 export class CashDiffDto {
   @IsUUID() clientOpId!: string;
   @IsOptional() @IsUUID() ticketId?: string;

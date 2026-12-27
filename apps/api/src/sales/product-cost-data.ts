@@ -8,6 +8,7 @@ import { Prisma } from '@prisma/client';
 import type { Tx } from '../db/prisma.service';
 import { CostHistoryRow, costOnDay } from '../stock/cost-on-day';
 import { type CostMethod, costRules, type DailyCosts, loadDailyCosts } from '../stock/daily-costs';
+import { isCustomItem } from '../pos/custom-item';
 import { isFeeItem } from '../pos/delivery-fee';
 import { dec, ZERO } from '../stock/stock';
 import { CostLookup, menuUnitCost, optionUnitCost } from '../stock/stock-calc';
@@ -103,6 +104,8 @@ export class UnitCosts {
   private source(productKey: string, companions: string[]): (day: string) => UnitCostResult {
     // Teslimat ücreti ürün değildir: reçetesi aranmaz, malzeme maliyeti yoktur.
     if (isFeeItem({ productKey })) return () => ({ cost: ZERO });
+    // Menüde olmayan ürünün reçetesi olmaz; maliyeti bilinmez ama reçete de önerilmez.
+    if (isCustomItem({ productKey })) return () => ({ cost: null, reason: 'IGNORED' });
     const keys = new Set([productKey, ...companions]);
     const source = saleRecipe(productKey, keys, this.data);
     if (!('recipe' in source)) {
@@ -138,6 +141,8 @@ export interface CostQuery {
   label: Sql;
   /** `s`, `br`, `b` takma adlarıyla satışlar. */
   from: Sql;
+  /** Kalemin ürün anahtarı; rapor kalemi başka ürüne bağlıyorsa onun anahtarı. */
+  productKey?: Sql;
   /** Raporun satır çoğaltan ek birleştirmesi (rapor grupları). */
   join?: Sql;
   /** Raporun satışlarını belirleyen koşul (şube, gün, fiş durumu). */
@@ -195,11 +200,12 @@ export async function loadCostParts(tx: Tx, q: CostQuery, businesses: { id: stri
   }
   // Fişteki ilgili satırlar kalem süzgecinden bağımsız aranır: maliyet süzgece göre değişmez.
   // Yalnız kuralı olan satır kendi fişine bakar; süre satır sayısıyla orantılı kalır, plan tahminine bağlı değildir.
+  const productKey = q.productKey ?? sql`i.product_key`;
   const ruled = [...new Set([...rules.values()].map((r) => r.productKey))];
   const companions = ruled.length
-    ? sql`CASE WHEN i.product_key = ANY(${ruled}::text[]) THEN ARRAY(
+    ? sql`CASE WHEN ${productKey} = ANY(${ruled}::text[]) THEN ARRAY(
         SELECT (r.rule ->> o.product_key)::int
-        FROM (SELECT (SELECT ${JSON.stringify(links)}::jsonb) -> (s.business_id::text || '|' || i.product_key) AS rule OFFSET 0) r
+        FROM (SELECT (SELECT ${JSON.stringify(links)}::jsonb) -> (s.business_id::text || '|' || ${productKey}) AS rule OFFSET 0) r
         JOIN sale_items o ON r.rule ? o.product_key
         WHERE o.account_id = s.account_id AND o.sale_id = s.id) END`
     : sql`NULL::int[]`;
@@ -212,7 +218,7 @@ export async function loadCostParts(tx: Tx, q: CostQuery, businesses: { id: stri
     SELECT x.label, x.business_id::text AS business_id, x.branch_id::text AS branch_id, x.product_key, MAX(x.name) AS name, UPPER(BTRIM(x.currency)) AS currency, x.day::text AS day, x.treat, x.is_return, x.restocked, x.taxed, x.companions,
       COUNT(*)::int AS lines, SUM(x.quantity)::float8 AS quantity, SUM(x.portions)::float8 AS portions, SUM(x.revenue)::float8 AS revenue, SUM(x.base)::float8 AS base
     FROM (
-      SELECT ${bytes(q.label)} AS label, s.business_id, ${branchPriced.length ? sql`CASE WHEN s.business_id = ANY(${branchPriced}::uuid[]) THEN s.branch_id END` : sql`NULL::uuid`} AS branch_id, ${bytes(sql`s.currency`)} AS currency, s.business_date AS day, ${bytes(sql`i.product_key`)} AS product_key, i.name, i.treat, s.type = 'RETURN' AS is_return, ${restocked} AS restocked, i.tax_rate_bp IS NOT NULL AS taxed,
+      SELECT ${bytes(q.label)} AS label, s.business_id, ${branchPriced.length ? sql`CASE WHEN s.business_id = ANY(${branchPriced}::uuid[]) THEN s.branch_id END` : sql`NULL::uuid`} AS branch_id, ${bytes(sql`s.currency`)} AS currency, s.business_date AS day, ${bytes(productKey)} AS product_key, i.name, i.treat, s.type = 'RETURN' AS is_return, ${restocked} AS restocked, i.tax_rate_bp IS NOT NULL AS taxed,
         ${companions} AS companions, i.quantity, CASE WHEN i.portion_milli IS NULL THEN i.quantity ELSE i.quantity * i.portion_milli / 1000 END AS portions, ${q.revenue} AS revenue, ${q.base} AS base
       ${q.from} JOIN sale_items i ON i.account_id = s.account_id AND i.sale_id = s.id ${q.join ?? Prisma.empty}
       WHERE ${q.sales} AND ${q.items} AND NOT i.non_revenue

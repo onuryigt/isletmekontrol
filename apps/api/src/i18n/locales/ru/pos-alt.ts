@@ -310,6 +310,7 @@ const sozluk: Record<string, string> = {
   "Kurye çağrısını kontrol edin.": "Проверьте вызов курьера.",
   "Köprü terminali aynı şubedeki bir terminal olmalı.": "Терминал-мост должен быть терминалом того же филиала.",
   "Kısa bir kurulum sorusu yazın. Kişisel veri, bağlantı, kod veya şifre eklemeyin.": "Напишите короткий вопрос по настройке. Не добавляйте персональные данные, ссылки, код или пароли.",
+  "Fişsiz iade": "Возврат без чека",
   "Kısmi iade": "Частичный возврат",
   "Limit": "Лимит",
   "Limit (TL)": "Лимит (TL)",
@@ -702,6 +703,9 @@ const sozluk: Record<string, string> = {
   "Teslim edilen hediye": "Выдано подарков",
   "Kiosk şu an hizmet dışı. Siparişinizi kasadan verin.": "Киоск временно не работает. Сделайте заказ на кассе.",
   "Numaranızı girin.": "Введите ваш номер.",
+  "Bu kioskta yer seçimi kapalı. Menüyü yenileyin.": "В этом киоске нет выбора места. Обновите меню.",
+  "Burada mı yiyeceğinizi, paket mi alacağınızı seçin.": "Выберите: здесь или с собой.",
+  "Yer seçimi yalnız kioskta yapılır.": "Этот выбор доступен только в киоске.",
   "Bu kioskta numara alınmıyor. Menüyü yenileyin.": "Этот киоск не запрашивает номер. Обновите меню.",
   "Bu numara şu an başka bir siparişte. Numaranızı kontrol edin.": "Этот номер уже используется в другом заказе. Проверьте свой номер.",
   "Numara yalnız kioskta girilir.": "Номер вводится только в киоске.",
@@ -722,6 +726,8 @@ const sozluk: Record<string, string> = {
   "Bu müşteri türünde geçerli değil.": "Не действует для этого типа клиента.",
   "Başlangıç tarihini kontrol edin; en çok bir yıl sonrası girilebilir.": "Проверьте дату начала; она может быть не позднее чем через год.",
   "Oran girilmedi": "Ставка не указана",
+  "Bu müşteriye tanımlı değil.": "Не назначена этому клиенту.",
+  "Kampanyadaki üye bu işletmede bulunamadı.": "Участник из акции не найден в этом заведении.",
 };
 
 export default sozluk;

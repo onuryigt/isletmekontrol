@@ -216,3 +216,23 @@ it('salt okunur hale gelen adisyondan vazgeçmek masa aşamasını değiştirmez
   fireEvent.click(screen.getByRole('button', { name: /Vazgeç/ }));
   expect(run).not.toHaveBeenCalled();
 });
+
+it.each([true, false])('ana kasaya bağlı masada kart yolu aşama kuyruğuna düşmez (hızlı %s)', async quick => {
+  const run = vi.fn().mockResolvedValue(undefined);
+  const prepareExternal = vi.fn().mockResolvedValue(undefined);
+  const deps = {
+    api: {}, methods: [card], ops: null, staff: { name: 'Kasiyer' },
+    server: initial, settings: { confirmPayment: true }, online: true, busy: false, readOnly: false, payAllowed: true,
+    queue: { active: false, hubCash: true, shared: true, allowCash: true, cardLater: false },
+    prepareExternal, isDraft: () => false, run, adopt: vi.fn(), notify: vi.fn(), onFatal: () => false, onPaid: vi.fn(),
+  } as unknown as PaymentDeps;
+  function Sale() {
+    const p = usePayments(deps);
+    return <><button onClick={() => quick ? p.quick(card) : p.openScreen()}>Öde</button>{p.layer}</>;
+  }
+  render(<Sale />);
+  await act(async () => { fireEvent.click(screen.getByText('Öde')); });
+  expect(run).not.toHaveBeenCalled();
+  if (quick) expect(prepareExternal).toHaveBeenCalledWith(card.id, 5000, initial, expect.objectContaining({ mode: 'FULL' }));
+  else expect(screen.getByRole('dialog')).toBeVisible();
+});

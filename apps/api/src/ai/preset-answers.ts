@@ -20,11 +20,12 @@ import { money } from './business-day';
 import type { TransactionQueryDto } from '../loyalty/loyalty.dto';
 import type { LoyaltyService } from '../loyalty/loyalty.service';
 import { hoursText } from '../workforce/shift-issues';
+import { activeMembers, appProducts, dailyFigures, paymentSummary, sumFigures } from '../mobile-app/mobile-reports';
 import type { WorkingHoursService } from '../workforce/working-hours.service';
 import type { Answer, Cell, CollectOpts, Ctx, Part, Scope } from './report-answers';
 import type { ToolSource } from './tools';
 
-export type ReportPermission = 'LOYALTY_MANAGE' | 'POS_REPORTS_VIEW' | 'REPORT_VIEW' | 'SALES_VIEW' | 'FINANCE_VIEW' | 'ATTENDANCE_VIEW';
+export type ReportPermission = 'LOYALTY_MANAGE' | 'POS_REPORTS_VIEW' | 'REPORT_VIEW' | 'SALES_VIEW' | 'FINANCE_VIEW' | 'ATTENDANCE_VIEW' | 'PERSONNEL_VIEW' | 'STOCK_VIEW';
 
 /** Aracın dayandığı izin; panel raporuyla aynı. */
 export const PRESET_PERMISSION: Record<string, ReportPermission> = {
@@ -44,6 +45,11 @@ export const PRESET_PERMISSION: Record<string, ReportPermission> = {
   cash_out: 'POS_REPORTS_VIEW',
   daily_sales: 'SALES_VIEW',
   top_products: 'SALES_VIEW',
+  app_usage: 'LOYALTY_MANAGE',
+  app_payments: 'LOYALTY_MANAGE',
+  app_products: 'LOYALTY_MANAGE',
+  staff_demographics: 'PERSONNEL_VIEW',
+  staff_purchases: 'STOCK_VIEW',
 };
 
 /** `AiReportAnswers` içindeki ortak parçalar. */
@@ -487,6 +493,125 @@ const customerTransactions: Run = async (kit, ctx) => {
   };
 };
 
+// ---- Mobil uygulama ----
+
+/** Bir yanıtta en çok bu kadar işletmenin uygulaması okunur. */
+const APP_BUSINESSES = 10;
+interface AppBusiness { id: string; name: string; tz: string; money: (minor: number) => string }
+
+/**
+ * Uygulama raporu işletmenindir: üye, kurulum ve ödeme şubelere ayrılmaz. Şube adı yazılırsa ya da
+ * kişi işletmenin yalnız bazı şubelerini görüyorsa, panelde olduğu gibi, rakam verilmez.
+ */
+const overApps = (run: (tx: Tx, b: AppBusiness, ctx: Ctx) => Promise<Part>, columns: string[]): Run => async (kit, ctx) => {
+  const refuse = (text: string): Answer => ({ text, sources: [], denied: true });
+  if (ctx.branch) return refuse('Mobil uygulama sayıları şubelere ayrılmaz; şube adı yazmadan, işletmenin tamamı için sorabilirsiniz.');
+  const ids = [...new Set(ctx.branches.map((b) => b.businessId))].filter((id) => ctx.access.coversBusiness('LOYALTY_MANAGE', id));
+  if (!ids.length) return refuse('Mobil uygulama sayılarını görmek için işletmenin tamamında sadakat yetkisi gerekir.');
+  const shown = ids.slice(0, APP_BUSINESSES);
+  const parts = await kit.read(async (tx) => {
+    const found = await tx.business.findMany({ where: { id: { in: shown } }, select: { id: true, name: true, timezone: true, currency: true }, orderBy: { name: 'asc' } });
+    const out: { name: string; currency: string; part: Part }[] = [];
+    for (const b of found) out.push({ name: b.name, currency: b.currency, part: await run(tx, { id: b.id, name: b.name, tz: b.timezone, money: (minor) => money(minor, b.currency) }, ctx) });
+    return out;
+  });
+  const many = parts.length > 1;
+  const rows = parts.flatMap((p) => p.part.rows);
+  return {
+    text: `${ctx.when}: ${parts.map((p) => (many ? `${p.name}: ` : '') + p.part.text).join(' ')}${ids.length > shown.length ? ` İlk ${APP_BUSINESSES} işletme okundu; diğerleri için işletmenin adını yazın.` : ''}`,
+    table: rows.length ? { columns, rows } : undefined,
+    sources: [{ label: 'Mobil uygulama raporu', path: '/panel/sadakat/mobil-uygulama' }],
+    data: { from: ctx.period.from, to: ctx.period.to, unit: 'minor', results: parts.map((p) => ({ business: p.name, currency: p.currency, ...p.part.data })) },
+  };
+};
+
+const appUsage = overApps(async (tx, b, ctx) => {
+  const { from, to, previous } = ctx.period;
+  const { inAppOrders: orders, inAppSales, inAppRefunds, newUsers, installs } = sumFigures(await dailyFigures(tx, b.id, b.tz, from, to));
+  const used = (await activeMembers(tx, b.id, from, to)).get('all') ?? 0;
+  const before = (await activeMembers(tx, b.id, previous.from, previous.to)).get('all') ?? 0;
+  const sales = inAppSales - inAppRefunds;
+  const any = used || orders || installs || sales;
+  return {
+    text: any
+      ? `mobil uygulamayı ${nf(used)} üye kullandı (önceki dönem ${nf(before)}); ${nf(newUsers)} yeni kullanıcı, ${nf(installs)} bildirim açan kurulum. Uygulamadan ${nf(orders)} sipariş, iadesi düşülmüş satış ${b.money(sales)}.`
+      : 'mobil uygulama kullanımı yok.',
+    rows: any ? [[b.name, used, before, newUsers, installs, orders, b.money(sales)]] : [],
+    data: { activeMembers: used, previousActiveMembers: before, newUsers, installs, orders, sales },
+  };
+}, ['İşletme', 'Kullanan üye', 'Önceki dönem', 'Yeni kullanıcı', 'Kurulum', 'Sipariş', 'Satış']);
+
+const appPayments = overApps(async (tx, b, ctx) => {
+  const p = await paymentSummary(tx, b.id, b.tz, ctx.period.from, ctx.period.to);
+  const any = p.count || p.refunds || p.pendingRefunds;
+  return {
+    text: any
+      ? `uygulamadan ${nf(p.count)} ödeme, ${b.money(p.total)} (${nf(p.payers)} üye). İade ${b.money(p.refundTotal)}, kalan ${b.money(p.net)}.${p.pendingRefunds ? ` Bankadan sonucu beklenen ${nf(p.pendingRefunds)} iade (${b.money(p.pendingRefundTotal)}) düşülmedi.` : ''}`
+      : 'uygulamadan alınan ödeme yok.',
+    rows: any ? [[b.name, p.count, p.payers, b.money(p.total), p.refunds, b.money(p.refundTotal), b.money(p.net)]] : [],
+    data: { ...p },
+  };
+}, ['İşletme', 'Ödeme', 'Ödeyen üye', 'Tutar', 'İade', 'İade tutarı', 'Kalan']);
+
+const APP_PRODUCTS = 15;
+const appProductSales = overApps(async (tx, b, ctx) => {
+  const products = await appProducts(tx, b.id, b.tz, ctx.period.from, ctx.period.to);
+  const list = products.slice(0, APP_PRODUCTS);
+  return {
+    text: list.length
+      ? `mobil uygulamadan en çok satılan: ${list.slice(0, TOP).map((p) => `${p.product} (${nf(p.quantity)} adet)`).join(', ')}. İadeler düşüldü.${products.length > list.length ? ` Tabloda ilk ${APP_PRODUCTS} ürün gösteriliyor.` : ''}`
+      : 'uygulamadan satılan ürün yok.',
+    rows: list.map((p): Cell[] => [b.name, p.product, p.quantity, b.money(p.revenue)]),
+    data: { products: list },
+  };
+}, ['İşletme', 'Ürün', 'Adet', 'Satış tutarı']);
+
+// ---- Kadro ve satın alma ----
+
+/** Yalnız raporun toplu sayıları: gizlenen küçük grup burada da gizlidir. */
+const staffDemographics: Run = async (kit, ctx) => {
+  const r = await kit.report('staff-demographics', ctx.branch ? { branchId: ctx.branch.id } : ctx.business ? { businessId: ctx.business.id } : {});
+  const total = r.cards?.find((x) => x.key === 'total')?.value ?? 0;
+  const groups = r.rows.map((x) => ({ dimension: String(x.dimension), group: String(x.group), count: x.count === null ? null : num(x.count), sharePct: x.share === null ? null : num(x.share) }));
+  // Rapor satış iznini de ister; o iznin olmadığı şube sayılmaz.
+  const left = ctx.branches.filter((b) => !ctx.access.coversBranch('SALES_VIEW', { id: b.id, businessId: b.businessId })).length;
+  return {
+    text: `${ctx.when}: ` + (groups.length
+      ? `${typeof total === 'number' ? nf(total) : total} personel; yaş bandı, cinsiyet, medeni durum, eğitim, kıdem ve rol dağılımı tabloda. 3 kişiden az olan gruplar gizlidir.`
+      : total === 0 ? 'etkin personel yok.' : 'bu kapsamda 3 kişiden az personel var; gizlilik için dağılım gösterilmez.') +
+      (left ? ` Satışını göremediğiniz ${nf(left)} şube sayılmadı.` : ''),
+    table: groups.length ? { columns: ['Boyut', 'Grup', 'Kişi', 'Pay'], rows: groups.map((g) => [g.dimension, g.group, g.count ?? 'Gizli', g.sharePct === null ? 'Gizli' : pctText(g.sharePct)]) } : undefined,
+    sources: [kit.link('Personel demografisi', 'staff-demographics')],
+    data: { groups },
+  };
+};
+
+const BUYERS = 30;
+/** Mal girişini kaydeden ve satın alma siparişini açan kişi. Siparişin teslimi de mal girişidir: iki tutar toplanmaz. */
+const staffPurchases: Run = (kit, ctx) => {
+  const sources = [{ label: 'Mal girişleri', path: '/panel/stok/giris' }, { label: 'Satın alma', path: '/panel/stok/satin-alma' }];
+  return kit.collect(['Kişi', 'Mal girişi', 'Giriş tutarı', 'Satın alma siparişi', 'Sipariş tutarı'], sources, { idle: 'purchase', rows: BUYERS }, async (s, fmt) => {
+    const ids = ctx.branches.filter((b) => !s.q.businessId || b.businessId === s.q.businessId).map((b) => b.id);
+    const inRange = (col: string) => Prisma.sql`branch_id = ANY(${ids}::uuid[]) AND ${Prisma.raw(col)} BETWEEN ${ctx.period.from}::date AND ${ctx.period.to}::date`;
+    const people = await kit.read((tx) => tx.$queryRaw<{ name: string; entries: number; entered: number; orders: number; ordered: number }[]>(Prisma.sql`
+      SELECT MAX(name) AS name, COUNT(*) FILTER (WHERE kind = 'E')::int AS entries, COALESCE(SUM(amount) FILTER (WHERE kind = 'E'), 0)::float8 AS entered,
+        COUNT(*) FILTER (WHERE kind = 'O')::int AS orders, COALESCE(SUM(amount) FILTER (WHERE kind = 'O'), 0)::float8 AS ordered
+      FROM (
+        SELECT 'E' AS kind, created_by_id AS person, created_by_name AS name, total_amount AS amount FROM stock_entries WHERE ${inRange('entry_date')} AND status = 'ACTIVE'
+        UNION ALL SELECT 'O', created_by_id, created_by_name, total_amount FROM purchase_orders WHERE ${inRange('order_date')} AND status NOT IN ('DRAFT', 'CANCELLED')
+      ) x GROUP BY COALESCE(person::text, name) ORDER BY entered DESC, ordered DESC, name`));
+    const sum = (k: 'entries' | 'entered' | 'orders' | 'ordered') => people.reduce((a, p) => a + p[k], 0);
+    const totals = { entries: sum('entries'), entered: sum('entered'), orders: sum('orders'), ordered: sum('ordered') };
+    return {
+      text: people.length
+        ? `${nf(people.length)} kişi: ${nf(totals.entries)} mal girişi, ${fmt(totals.entered)}; ${nf(totals.orders)} satın alma siparişi, ${fmt(totals.ordered)}. Siparişin teslimi mal girişine de yazılır, iki tutar toplanmaz. Fiyatı girilmeyen ürün tutara girmez.`
+        : 'mal girişi ya da satın alma siparişi yok.',
+      rows: people.map((p) => [p.name, p.entries, fmt(p.entered), p.orders, fmt(p.ordered)]),
+      data: totals,
+    };
+  });
+};
+
 // ---- Menü önerileri ----
 
 /** Bir ürün, ürün başına ortalama adedin bu payından az sattıysa az satan sayılır. */
@@ -559,4 +684,9 @@ export const PRESET_ANSWERS: Record<string, Run> = {
   cash_out: cashOut,
   daily_sales: dailySales,
   top_products: topProducts,
+  app_usage: appUsage,
+  app_payments: appPayments,
+  app_products: appProductSales,
+  staff_demographics: staffDemographics,
+  staff_purchases: staffPurchases,
 };

@@ -310,6 +310,7 @@ const sozluk: Record<string, string> = {
   "Kurye çağrısını kontrol edin.": "Compruebe la llamada al repartidor.",
   "Köprü terminali aynı şubedeki bir terminal olmalı.": "El terminal puente debe ser un terminal de la misma sucursal.",
   "Kısa bir kurulum sorusu yazın. Kişisel veri, bağlantı, kod veya şifre eklemeyin.": "Escriba una pregunta breve sobre la configuración. No incluya datos personales, enlaces, código ni contraseñas.",
+  "Fişsiz iade": "Reembolso sin recibo",
   "Kısmi iade": "Devolución parcial",
   "Limit": "Límite",
   "Limit (TL)": "Límite (TL)",
@@ -702,6 +703,9 @@ const sozluk: Record<string, string> = {
   "Teslim edilen hediye": "Regalos entregados",
   "Kiosk şu an hizmet dışı. Siparişinizi kasadan verin.": "Este quiosco está fuera de servicio. Haga su pedido en la caja.",
   "Numaranızı girin.": "Introduzca su número.",
+  "Bu kioskta yer seçimi kapalı. Menüyü yenileyin.": "Este quiosco no permite elegir dónde comer. Actualice el menú.",
+  "Burada mı yiyeceğinizi, paket mi alacağınızı seçin.": "Elija si come aquí o para llevar.",
+  "Yer seçimi yalnız kioskta yapılır.": "Esta elección solo está disponible en el quiosco.",
   "Bu kioskta numara alınmıyor. Menüyü yenileyin.": "Este quiosco no pide número. Actualice el menú.",
   "Bu numara şu an başka bir siparişte. Numaranızı kontrol edin.": "Este número ya se usa en otro pedido. Compruebe su número.",
   "Numara yalnız kioskta girilir.": "El número solo se introduce en el quiosco.",
@@ -722,6 +726,8 @@ const sozluk: Record<string, string> = {
   "Bu müşteri türünde geçerli değil.": "No es válido para este tipo de cliente.",
   "Başlangıç tarihini kontrol edin; en çok bir yıl sonrası girilebilir.": "Revise la fecha de inicio; puede ser como máximo dentro de un año.",
   "Oran girilmedi": "Tasa no introducida",
+  "Bu müşteriye tanımlı değil.": "No está definida para este cliente.",
+  "Kampanyadaki üye bu işletmede bulunamadı.": "No se encontró en este negocio el miembro de la promoción.",
 };
 
 export default sozluk;

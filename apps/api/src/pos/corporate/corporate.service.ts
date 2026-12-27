@@ -23,6 +23,7 @@ import { csvCell } from '../../reports/csv';
 import { buildXlsx, type XlsxCell } from '../../timesheet/xlsx';
 import { accountBalances, accountsEnabled } from '../accounts';
 import type { StaffCtx } from '../pos-auth.service';
+import { assertTicketsVisible } from '../ticket-visibility';
 import { assertUsable, businessDayOf, resolveEmployee, usageRows, usageState, type UsageRow } from './corporate-db';
 import { addMonths, companyShareCap, contractCovers, corporateCheck, dayIn, dbDay, employeeLimitOf, fillPercent, isValidCode, monthBounds, monthIn, monthsBetween, normalizeCode, remainingOf, type SubsidyType } from './corporate';
 import type { CompanyFieldsDto, CompanyListQueryDto, CreateCompanyDto, CreateEmployeeDto, EmployeeDto, LookupDto, StatementQueryDto, UsageQueryDto } from './corporate.dto';
@@ -205,6 +206,7 @@ export class CorporateService {
         const p = await tx.ledgerParty.findUnique({ where: { id: partyId } });
         if (!p || p.businessId !== dto.businessId) throw new NotFoundException('Cari kart bulunamadı.');
         if (p.archivedAt) throw new ConflictException('Cari kart arşivde.');
+        if (await tx.posGiftCardGroup.count({ where: { partyId } })) throw new ConflictException({ statusCode: 409, code: 'GIFT_CARD_PARTY', message: tmsg('Bu cari kart bir hediye kartı grubuna ait. Hediye kartları ekranından yönetilir.') });
         const linked = await tx.corporateCompany.findUnique({ where: { partyId } });
         if (linked) throw new ConflictException({ statusCode: 409, code: 'CORPORATE_PARTY_IN_USE', message: 'Bu cari başka bir anlaşmalı şirkete bağlı.', companyId: linked.id });
         if (!p.posAccount || !p.allowNegative || !p.isCustomer) {
@@ -531,6 +533,7 @@ export class CorporateService {
       throw new ForbiddenException({ statusCode: 403, code: 'POS_PAYMENT_NOT_ALLOWED', message: 'Ödeme almaya yetkiniz yok.' });
     }
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      await assertTicketsVisible(tx, ctx, [dto.ticketId]);
       const r = await resolveEmployee(tx, ctx.businessId, dto.code);
       const ticket = dto.ticketId ? await tx.posTicket.findUnique({ where: { id: dto.ticketId }, select: { id: true, branchId: true, businessDate: true, total: true, paidTotal: true } }) : null;
       if (dto.ticketId && (!ticket || ticket.branchId !== ctx.branchId)) throw new NotFoundException('Adisyon bulunamadı.');

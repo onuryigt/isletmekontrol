@@ -12,7 +12,7 @@ import { Prisma, type PosPromotion } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
 import { tmsg } from '../i18n/msg';
-import type { PromoNote } from './promotions';
+import { isPersonal, type PromoNote } from './promotions';
 import { livePayments } from './ticket-ops';
 
 /** Paket ve platform siparişi: fiyat müşteriye söylendi, tahsilat teslimde. Hak sipariş anında tutulur. */
@@ -52,10 +52,18 @@ export async function usageCounts(tx: Tx, businessId: string, ids: string[], exc
   return new Map(rows.map((r) => [r.id, Number(r.n)]));
 }
 
+/** Adisyonun müşterisi olan üye (telefon özeti ya da kart kodu). */
+export async function memberByRef(tx: Tx, businessId: string, ref: string) {
+  const value = ref.slice(2);
+  return tx.loyaltyMember.findFirst({ where: { businessId, deletedAt: null, ...(ref.startsWith('p:') ? { phoneHash: value } : { code: value }) }, select: { id: true, phoneHash: true, code: true, archivedAt: true, frozenAt: true } });
+}
+
+/** Kişiye özel indirimi alabilen üye. Arşivdeki ve dondurulmuş üye alamaz. */
+export const entitledMember = (m: { id: string; archivedAt: Date | null; frozenAt: Date | null } | null) => (m && !m.archivedAt && !m.frozenAt ? m.id : null);
+
 /** Aynı üyenin telefonu ve kart kodu tek müşteridir. */
 async function customerRefs(tx: Tx, businessId: string, ref: string): Promise<string[]> {
-  const value = ref.slice(2);
-  const m = await tx.loyaltyMember.findFirst({ where: { businessId, deletedAt: null, ...(ref.startsWith('p:') ? { phoneHash: value } : { code: value }) }, select: { phoneHash: true, code: true } });
+  const m = await memberByRef(tx, businessId, ref);
   return [...new Set([ref, ...(m ? [`c:${m.code}`, ...(m.phoneHash ? [`p:${m.phoneHash}`] : [])] : [])])].sort();
 }
 
@@ -88,12 +96,12 @@ export async function promoUsage(tx: Tx, businessId: string, rows: Limits[], o: 
   return { usage, customerUsage: new Map(mine.map((r) => [r.id, Number(r.n)])) };
 }
 
-const appliedIds = (notes: unknown) => ((notes ?? []) as PromoNote[]).filter((n) => n.applied).map((n) => n.promotionId);
+export const appliedIds = (notes: unknown) => ((notes ?? []) as PromoNote[]).filter((n) => n.applied).map((n) => n.promotionId);
 
-/** Adisyonda uygulanmış, hakkı ödemede denetlenen kampanyalar: sınırlı, müşteri türüne bağlı ya da tek kullanımlık kodlu. */
+/** Adisyonda uygulanmış, hakkı ödemede denetlenen kampanyalar: sınırlı, müşteri türüne ya da üyeye bağlı ya da tek kullanımlık kodlu. */
 export async function limitedApplied(tx: Tx, businessId: string, notes: unknown): Promise<PosPromotion[]> {
   const ids = Array.isArray(notes) ? appliedIds(notes) : [];
-  return ids.length ? tx.posPromotion.findMany({ where: { businessId, id: { in: ids }, OR: [{ usageLimit: { not: null } }, { customerLimit: { not: null } }, { customerTypeIds: { isEmpty: false } }, { couponKind: 'SINGLE' }] } }) : [];
+  return ids.length ? tx.posPromotion.findMany({ where: { businessId, id: { in: ids }, OR: [{ usageLimit: { not: null } }, { customerLimit: { not: null } }, { customerTypeIds: { isEmpty: false } }, { memberIds: { isEmpty: false } }, { couponKind: 'SINGLE' }] } }) : [];
 }
 
 /**
@@ -118,20 +126,55 @@ export class PromoRightLost extends ConflictException {
   }
 }
 
-/** Ödeme alan adisyon adına hakkı ister. Kampanyalar sabit sırayla kilitlenir ve başka adisyonların hakkı yeniden sayılır. */
-export async function claimPromoRights(tx: Tx, t: { id: string; businessId: string; promoNotes: unknown; customerRef: string | null }): Promise<void> {
+/**
+ * Ödeme alan adisyon adına hakkı ister. Müşterisi silinmiş adisyonda kişi başı sınır sorulmaz:
+ * hak uygulanırken değil burada alınır, ama kimin olduğu artık bilinmez. Üyenin birden çok açık adisyonu varsa hepsi indirimi korur
+ * (docs/sozlesme/rezervasyon.md "Silmeden sonra adisyon"). Kampanyalar sabit sırayla kilitlenir ve başka adisyonların hakkı yeniden sayılır.
+ */
+export async function claimPromoRights(tx: Tx, t: { id: string; businessId: string; promoNotes: unknown; customerRef: string | null; customerErasedAt: Date | null }): Promise<void> {
   const rows = await limitedApplied(tx, t.businessId, t.promoNotes);
   if (!rows.length) return;
   const { usage, customerUsage } = await promoUsage(tx, t.businessId, rows, { customerRef: t.customerRef, ticketId: t.id, lock: true });
   const gone = await lostCoupons(tx, rows, t.id, true);
   const lost = rows.filter((p) => gone.includes(p.id) || (p.usageLimit != null && (usage.get(p.id) ?? 0) >= p.usageLimit)
-    || (p.customerLimit != null && (!t.customerRef || (customerUsage.get(p.id) ?? 0) >= p.customerLimit)));
+    || (p.customerLimit != null && !t.customerErasedAt && (!t.customerRef || (customerUsage.get(p.id) ?? 0) >= p.customerLimit)));
   if (lost.length) throw new PromoRightLost(lost.map((p) => p.name));
 }
 
 /** Ödeme alındıktan sonra müşteri değişirse hak başkasına geçerdi. */
 export async function assertPromoCustomerFree(tx: Tx, t: { businessId: string; promoNotes: unknown }) {
-  if ((await limitedApplied(tx, t.businessId, t.promoNotes)).some((p) => p.customerLimit != null || p.customerTypeIds.length)) {
+  if ((await limitedApplied(tx, t.businessId, t.promoNotes)).some((p) => p.customerLimit != null || isPersonal(p))) {
     throw new ConflictException({ statusCode: 409, code: 'POS_PROMO_CUSTOMER_FIXED', message: tmsg('Müşteriye özel kampanyayla ödeme alındı. Müşteriyi değiştirmek için önce ödemeyi silin.') });
   }
+}
+
+export interface CustomerRight {
+  id: string;
+  name: string;
+  /** Yalnız seçilen üyelere tanımlı. */
+  personal: boolean;
+  applyMode: string;
+  endsAt: Date | null;
+  /** Müşteri başına sınır; yoksa null. Gün boşsa tek seferliktir, doluysa son N gün sayılır. */
+  limit: number | null;
+  limitDays: number | null;
+  /** Bu müşterinin kullandığı hak; sınır yoksa null. */
+  used: number | null;
+  /** Kalan hak (müşterinin ve kampanyanın kalanından azı); sınırsızsa null. */
+  left: number | null;
+}
+
+/** Müşterinin kişiye özel ve müşteri başına sınırlı kampanyaları, kalan hakkıyla. `ticketId`: hakkı henüz almamış adisyon; sayıma katılmaz. */
+export async function customerRights(tx: Tx, businessId: string, o: { ref: string; memberId: string | null; customerTypeId?: string | null; branchId?: string; ticketId?: string; now?: Date }): Promise<CustomerRight[]> {
+  const now = o.now ?? new Date();
+  const rows = (await tx.posPromotion.findMany({
+    where: { businessId, active: true, archivedAt: null, AND: [{ OR: [{ startsAt: null }, { startsAt: { lte: now } }] }, { OR: [{ endsAt: null }, { endsAt: { gte: now } }] }, { OR: [{ customerLimit: { not: null } }, { memberIds: { isEmpty: false } }] }] },
+    orderBy: [{ priority: 'desc' }, { name: 'asc' }],
+  })).filter((p) => (!p.memberIds.length || p.memberIds.includes(o.memberId ?? '')) && (!p.customerTypeIds.length || p.customerTypeIds.includes(o.customerTypeId ?? '')) && (!o.branchId || !p.branchIds.length || p.branchIds.includes(o.branchId)));
+  const { usage, customerUsage } = await promoUsage(tx, businessId, rows, { customerRef: o.ref, ticketId: o.ticketId, now });
+  return rows.map((p) => {
+    const used = p.customerLimit === null ? null : (customerUsage.get(p.id) ?? 0);
+    const lefts = [...(p.customerLimit === null ? [] : [p.customerLimit - used!]), ...(p.usageLimit === null ? [] : [p.usageLimit - (usage.get(p.id) ?? 0)])];
+    return { id: p.id, name: p.name, personal: !!p.memberIds.length, applyMode: p.applyMode, endsAt: p.endsAt, limit: p.customerLimit, limitDays: p.customerLimitDays, used, left: lefts.length ? Math.max(0, Math.min(...lefts)) : null };
+  });
 }

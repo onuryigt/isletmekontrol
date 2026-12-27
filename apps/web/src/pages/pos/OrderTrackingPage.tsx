@@ -1,7 +1,7 @@
 import { Alert, Box, Button, LinearProgress, Paper, Stack, Typography } from '@mui/material';
 import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { API_BASE } from '../../config';
+import { APP_HEADERS, API_BASE } from '../../config';
 
 const labels = {
   RECEIVED: 'Siparişiniz alındı',
@@ -42,7 +42,7 @@ function OrderStatus({ token }: { token: string }) {
         const deadline = setTimeout(cancel, 12000);
         try {
           const res = await fetch(API_BASE + '/pos/qr/receipt-status', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'omit', cache: 'no-store',
+            method: 'POST', headers: { ...APP_HEADERS, 'Content-Type': 'application/json' }, credentials: 'omit', cache: 'no-store',
             body: JSON.stringify({ token }), signal: request.signal,
           });
           if (controller.signal.aborted) return;

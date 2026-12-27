@@ -37,7 +37,7 @@ import { eventPayloadFor, seesCost } from '../stock/cost-access';
 import { actorName } from '../stock/stock-common';
 import { effectivePrice } from './catalog.service';
 import { applyChannel } from './delivery/channels';
-import { lineTotal } from './money';
+import { amountOf, fits } from './line-amount';
 import { loadMenuDefs } from './option-defs';
 import { OPEN_RETURN, refundParts } from './payments';
 import type { ApprovalPinDto, TicketCommandDto } from './pos.dto';
@@ -110,6 +110,9 @@ export const EVENT_LABEL: Record<string, string> = {
   APPLY_PROMOTION: 'Kampanya seçildi',
   REMOVE_PROMOTION: 'Kampanya kaldırıldı',
   PROMO_LOST: 'Kampanya hakkı bitti',
+  PAYMENT_ABANDONED: 'Yanıtı kaybolan ödeme "alınmadı" diye kapatıldı',
+  PAYMENT_DEVICE_RETURNED: 'Kart tutarı ödeme cihazından iade edildi',
+  RESERVATION: 'Rezervasyon oturtuldu',
 };
 
 /** Yetkiyi yalnız bu istekte genişletir (panel düzeltme zincirinin iç adımları için). */
@@ -319,13 +322,13 @@ export class PosPanelTicketsService {
       // Asıl satışın kayıtlı para birimi; iade fişinden gelindiğinde de satışınki.
       const sale = await tx.sale.findFirst({ where: { id: t.saleId ?? saleId }, select: { currency: true } });
       return { ...detail, currency: sale!.currency };
-    });
+    }, { snapshot: true });
   }
 
   /** Adisyon kimliğiyle aynı görünüm. */
   async detail(access: Access, id: string) {
     this.assertModule(access);
-    return this.db.run({ accountId: access.accountId }, (tx) => this.detailIn(tx, access, id));
+    return this.db.run({ accountId: access.accountId }, (tx) => this.detailIn(tx, access, id), { snapshot: true });
   }
 
   private async detailIn(tx: Tx, access: Access, id: string) {
@@ -377,6 +380,8 @@ export class PosPanelTicketsService {
           terminalName: e.terminalId ? (termName.get(e.terminalId) ?? null) : PANEL_TERMINAL_NAME,
           amount: e.amount,
           approverName: e.approvalId ? (approverOf.get(e.approvalId) ?? null) : null,
+          /** "Alınmadı" diye kapatılan ödemeyi başlatan (cihazın bildirdiği kişi). */
+          startedByName: typeof payload?.startedByName === 'string' ? payload.startedByName : null,
           panel: !e.terminalId || payload?.panel === true,
           version: e.versionAfter,
           payload: eventPayloadFor(e.type, payload, showCost),
@@ -794,7 +799,7 @@ export class PosPanelTicketsService {
     // Fiyat: satıştaki kuralın aynısı (zamanı gelen ileri tarihli fiyat, şube fiyatı, kanal fiyatı).
     await applyDuePrices(tx, ctx.accountId, ctx.businessId);
     const defs = await loadMenuDefs(tx, ctx.businessId, ctx.branchId, [item.id]);
-    await applyChannel(tx, ctx.branchId, ticket.orderType, defs);
+    await applyChannel(tx, ctx.branchId, ticket.orderType, defs, ticket.tableId);
     const def = defs.items.get(item.id);
     const row = defs.rows.get(item.id);
     if (!def || !row || !effectivePrice(row, row.prices[0]).available) throw conflict('POS_ITEM_UNAVAILABLE', tmsg('{name} bu şubede satışa kapalı.', { name: item.name }));
@@ -827,7 +832,7 @@ export class PosPanelTicketsService {
       for (const c of list) {
         const q = roundQty(parentQty * c.unitQuantity);
         const fid = randomUUID();
-        fakeChildren.push({ ...line, id: fid, parentLineId: parentId, menuItemId: c.menuItemId ?? null, kind: c.kind, name: c.name, productKey: c.productKey, taxRateBp: c.taxRateBp, unitPrice: c.unitPrice, quantity: new Prisma.Decimal(q), portionMilli: c.portionMilli ?? null, total: lineTotal(c.unitPrice, q), treat: false, discountType: null, discountValue: null, discountMaxAmount: null, promoDiscount: 0, removedAt: null });
+        fakeChildren.push({ ...line, id: fid, parentLineId: parentId, menuItemId: c.menuItemId ?? null, kind: c.kind, name: c.name, productKey: c.productKey, taxRateBp: c.taxRateBp, unitPrice: c.unitPrice, quantity: new Prisma.Decimal(q), portionMilli: c.portionMilli ?? null, total: amountOf(c.unitPrice, q), treat: false, discountType: null, discountValue: null, discountMaxAmount: null, promoDiscount: 0, removedAt: null });
         flatten(c.children, fid, q);
       }
     };
@@ -840,9 +845,10 @@ export class PosPanelTicketsService {
       unitPrice = Math.round((oldAmount - childAmount) / qty);
       if (unitPrice < 0) throw new BadRequestException({ statusCode: 400, code: 'POS_KEEP_PRICE_IMPOSSIBLE', message: 'Yeni ürünün seçim tutarı eski kalem tutarını aşıyor; fiyat korunamaz.' });
     }
-    const newTop: LineRow = { ...line, menuItemId: item.id, name: r.name, unitPrice, total: lineTotal(unitPrice, qty), portionMilli: r.portionMilli ?? null, taxRateBp: item.taxRateBp, promoDiscount: 0 };
+    const newTop: LineRow = { ...line, menuItemId: item.id, name: r.name, unitPrice, total: amountOf(unitPrice, qty), portionMilli: r.portionMilli ?? null, taxRateBp: item.taxRateBp, promoDiscount: 0 };
     const before = pricingOf({ ...ticket, lines });
     const after = pricingOf({ ...ticket, lines: [...lines.filter((l) => !subtreeIds.has(l.id)), newTop, ...fakeChildren] });
+    fits(after.total);
     const payments = await tx.posTicketPayment.findMany({ where: { ticketId }, select: { amount: true, status: true } });
     const paid = payments.filter((p) => p.status === 'SUCCESS').reduce((a, p) => a + p.amount, 0);
     const pending = payments.filter((p) => p.status === 'PENDING').reduce((a, p) => a + p.amount, 0);
@@ -914,7 +920,7 @@ export class PosPanelTicketsService {
     return this.db.run({ accountId: access.accountId }, async (tx) => {
       const line = await tx.posTicketLine.findUnique({ where: { id: lineId }, select: { ticketId: true, parentLineId: true, removedAt: true, menuItemId: true, quantity: true, unitPrice: true, total: true } });
       if (!line || line.ticketId !== id || line.parentLineId || line.removedAt) throw new NotFoundException({ statusCode: 404, code: 'POS_LINE_NOT_FOUND', message: 'Kalem bulunamadı.' });
-      const ticket = await tx.posTicket.findUniqueOrThrow({ where: { id }, select: { orderType: true } });
+      const ticket = await tx.posTicket.findUniqueOrThrow({ where: { id }, select: { orderType: true, tableId: true } });
       const unit = line.menuItemId ? (await tx.posMenuItem.findUnique({ where: { id: line.menuItemId }, select: { saleUnit: true } }))?.saleUnit : null;
       const needle = foldTr(q ?? '');
       const rows = await tx.posMenuItem.findMany({
@@ -925,7 +931,7 @@ export class PosPanelTicketsService {
       const hits = rows.filter((x) => !needle || foldTr(x.name).includes(needle) || foldTr(x.code ?? '').includes(needle)).slice(0, 40);
       if (!hits.length) return { items: [], current: { unitPrice: line.unitPrice, quantity: Number(line.quantity) } };
       const defs = await loadMenuDefs(tx, ctx.businessId, ctx.branchId, hits.map((h) => h.id));
-      await applyChannel(tx, ctx.branchId, ticket.orderType, defs);
+      await applyChannel(tx, ctx.branchId, ticket.orderType, defs, ticket.tableId);
       const items = hits.flatMap((h) => {
         const def = defs.items.get(h.id);
         const row = defs.rows.get(h.id);
@@ -974,7 +980,7 @@ export class PosPanelTicketsService {
           quantity: new Prisma.Decimal(qty),
           unitQuantity: new Prisma.Decimal(c.unitQuantity),
           portionMilli: c.portionMilli ?? null,
-          total: lineTotal(c.unitPrice, qty),
+          total: amountOf(c.unitPrice, qty),
           optionGroupId: c.groupId ?? null,
           groupName: c.groupName ?? null,
           optionId: c.optionId ?? null,
@@ -1042,7 +1048,7 @@ export class PosPanelTicketsService {
             categoryName: p.item.categoryName,
             taxRateBp: p.item.taxRateBp,
             unitPrice: p.unitPrice,
-            total: lineTotal(p.unitPrice, p.quantity),
+            total: amountOf(p.unitPrice, p.quantity),
             portionMilli: p.portionMilli,
             configKey: p.configKey,
             listUnitPrice: p.keepPrice && p.listUnitPrice !== p.unitPrice ? p.listUnitPrice : null,

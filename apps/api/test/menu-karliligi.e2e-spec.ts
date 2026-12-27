@@ -49,6 +49,55 @@ describe('menü kârlılığı raporu', () => {
     expect(r.totals.profit).toBe(400_000 + 100_000 + 80_000 + 4_000);
   });
 
+  it('aynı adlı menü dışı ürün, ücretli seçenek ve teslimat ücreti kıyasa girmez', async () => {
+    const before = await report();
+    await k.putSettings({ customItems: true });
+    let t = await k.ticketWith(k.M(), []);
+    t = (await k.kit.cmd(k.M(), t, { type: 'ADD_ITEM', customItem: { name: 'Kuzu', price: 100, taxRateBp: 1000 }, quantity: 40 })).ticket;
+    const api = k.kit.api(k.A);
+    const { businessId } = k.A;
+    await api.post('/pos/option-groups').send({ businessId, name: 'Süt', minSelect: 0, maxSelect: 1, options: [{ name: 'Yulaf sütü', priceDelta: 1000 }] }).expect(201);
+    const groups = (await api.get('/pos/option-groups').query({ businessId }).expect(200)).body;
+    const [group] = groups.items ?? groups.groups ?? groups;
+    await api.put(`/pos/menu/items/${k.items.cay}/option-groups`).send({ groupIds: [group.id] }).expect(200);
+    t = (await k.kit.cmd(k.M(), t, { type: 'ADD_ITEM', menuItemId: k.items.cay, quantity: 1, options: [{ optionId: group.options[0].id, quantity: 1 }] })).ticket;
+    t = (await k.M().post(`/pos/tickets/${t.id}/unlock`).expect(200)).body.ticket;
+    await k.kit.cmd(k.M(), t, { type: 'PAY', paymentMethodId: k.methods.cash.id });
+    const after = await report();
+    const of = (r: any, label: string) => r.rows.find((x: any) => x.label === label);
+    expect(of(after, 'Kuzu')).toEqual(of(before, 'Kuzu'));
+    expect(of(after, 'Çay').sold).toBe(2);
+    expect(after.rows.map((x: any) => x.label)).not.toContain('Yulaf sütü');
+    // Satış sayıları raporu değişmez: menü dışı satış orada görünür, reçete önerisi çıkmaz.
+    const counts = (await api.get('/sales-reports/sell-counts').query({ businessId, from: istDay(1), to: istDay(0), cost: 'yes' }).expect(200)).body;
+    expect(of(counts, 'Kuzu').quantity).toBe(72);
+    expect(JSON.stringify(counts.costInfo)).not.toContain('pos:custom:');
+  });
+
+  it('eski kasadan kodsuz gelen ürün, aynı adlı tek menü ürünüyle aynı satırda toplanır', async () => {
+    const api = k.kit.api(k.A);
+    const { businessId } = k.A;
+    const item = async (name: string, code: string) => (await api.post('/pos/menu/items').send({ businessId, name, code, price: 33_000, taxRateBp: 1000 }).expect(201)).body.productKey as string;
+    const key = await item('Ali Nazik', 'A9');
+    await item('Lahmacun', 'L1');
+    await item('Lahmacun', 'L2');
+    const kg = (await api.get('/stock/units').expect(200)).body.items.find((u: any) => u.abbreviation === 'kg').id;
+    const et = (await api.get('/stock/products').query({ businessId }).expect(200)).body.items.find((p: any) => p.name === 'Et').id;
+    await api.post('/stock/recipes').send({ businessId, kind: 'MENU', productKey: key, name: 'Ali Nazik', lines: [{ productId: et, quantity: 1, unitId: kg }] }).expect(201);
+    const source = (await api.post('/sales-sources').send({ businessId, name: 'Eski kasa', kind: 'API' }).expect(201)).body.id;
+    const auth = (await api.post(`/sales-sources/${source}/keys`).send({ branchId: k.A.branchId, name: 'Eski' }).expect(201)).body.key;
+    const line = (name: string, quantity: number, code?: string) => ({ name, quantity, unitPrice: 330, taxRate: 10, category: 'Yöresel', ...(code ? { code } : {}) });
+    const items = [line('Ali Nazik', 3, 'A9'), line('ALİ NAZİK', 2), line('Lahmacun', 1, 'L1'), line('Lahmacun', 1)];
+    const res = await request(k.app.getHttpServer()).post('/integrations/sales').set('Authorization', `Bearer ${auth}`).send({ sales: [{ externalId: 'e1', soldAt: new Date(Date.now() - 60_000).toISOString(), total: 7 * 330, items }] }).expect(200);
+    expect(JSON.stringify(res.body)).not.toContain('"rejected":1');
+    const rows = (await report()).rows.filter((x: any) => x.category === 'Yöresel');
+    const nazik = rows.filter((x: any) => x.label.toLocaleLowerCase('tr') === 'ali nazik');
+    expect(nazik).toHaveLength(1);
+    expect(nazik[0]).toMatchObject({ sold: 5, unitCost: 10_000, unitProfit: 20_000, profit: 100_000 });
+    // Aynı adda iki menü ürünü varsa hangisi olduğu bilinmez; satır ayrı kalır.
+    expect(rows.filter((x: any) => x.label === 'Lahmacun')).toHaveLength(2);
+  });
+
   it('katalogda görünür; kategoriyle süzülür; dosya iner', async () => {
     const list = (await k.kit.api(k.A).get('/sales-reports').query({ businessId: k.A.businessId }).expect(200)).body;
     expect(JSON.stringify(list)).toContain('menu-engineering');

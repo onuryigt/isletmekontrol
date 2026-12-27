@@ -823,16 +823,8 @@ describe('kapanmış adisyon', () => {
     expect(screen.queryByText('İade')).toBeNull();
   });
 
-  it.each(['tutar', 'yöntem', 'bekleyen', 'bağlantı'])('iade onayı güncel adisyonla uyuşmazsa komut göndermez (%s)', async durum => {
+  it.each(['tutar', 'yöntem', 'bekleyen', 'bağlantı', 'servis payı', 'kalem hakkı'])('iade onayı güncel adisyonla uyuşmazsa komut göndermez (%s)', async durum => {
     const srv = payServer();
-    srv.routes['GET /pos/tickets/t1'] = () => {
-      const t = srv.ticket;
-      if (t.status !== 'PAID') return t;
-      if (durum === 'bağlantı') return reply(503, { message: 'Geçici kesinti' });
-      if (durum === 'yöntem') return { ...t, payments: t.payments.map(p => ({ ...p, kind: 'CASH' })) };
-      if (durum === 'bekleyen') return { ...t, refundAttempts: [{ id: 'p', seq: 1, amount: 500, status: 'PENDING' }] };
-      return { ...t, version: t.version + 1, refundedTotal: 500, refundableTotal: 1000 };
-    };
     renderPos(srv.routes);
     await addItems(srv, ['Çay']);
     await userEvent.click(screen.getByRole('button', { name: /^Kredi kartı ile öde( |$)/ }));
@@ -840,10 +832,21 @@ describe('kapanmış adisyon', () => {
     await userEvent.click(within(paid).getByRole('button', { name: 'İade' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Adisyon #12: iade' }));
     await userEvent.click(dialog.getByRole('radio', { name: 'Müşteri iade etti' }));
+    // Ekrandaki tutarın gösterilmesi ile onay arasındaki değişikliği canlandır.
+    srv.routes['GET /pos/tickets/t1'] = () => {
+      const t = srv.ticket;
+      if (t.status !== 'PAID') return t;
+      if (durum === 'bağlantı') return reply(503, { message: 'Geçici kesinti' });
+      if (durum === 'servis payı') return { ...t, refundableService: 100 };
+      if (durum === 'kalem hakkı') return { ...t, lines: t.lines.map(l => ({ ...l, refundable: { quantity: 0, amount: 0, service: 0 } })) };
+      if (durum === 'yöntem') return { ...t, payments: t.payments.map(p => ({ ...p, kind: 'CASH' })) };
+      if (durum === 'bekleyen') return { ...t, refundAttempts: [{ id: 'p', seq: 1, amount: 500, status: 'PENDING' }] };
+      return { ...t, version: t.version + 1, refundedTotal: 500, refundableTotal: 1000 };
+    };
     await userEvent.click(dialog.getByRole('button', { name: 'İade et · ₺15,00' }));
     await waitFor(() => {
       expect(srv.cmds.filter(c => c.body.type === 'REFUND')).toHaveLength(0);
-      expect(dialog.getByText(durum === 'bağlantı' ? /Adisyon doğrulanamadı/ : /Adisyon değişti/)).toBeVisible();
+      expect(dialog.getByText(durum === 'bağlantı' ? /Adisyon doğrulanamadı/ : /Adisyon (?:değişti veya bekleyen bir iade var|bu sırada değişti)\./)).toBeVisible();
     }, { timeout: 1500 });
   });
 
@@ -862,6 +865,20 @@ describe('kapanmış adisyon', () => {
     expect(srv.cmds.at(-1)!.body.lines).toBeUndefined();
     expect(await screen.findByText(/Adisyon #12: iade alındı/)).toHaveTextContent('₺15,00');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Ödeme alındı' })).toBeNull());
+  });
+
+  it('iade sonrası masalara dönülse de iade sonucu görünür', async () => {
+    const srv = payServer({ cfg: cfgOf({ tableSales: true, afterPayment: 'TABLES' }) });
+    srv.routes['GET /pos/floor'] = { areas: [], quickTickets: [], settingsVersion: '1', serverNow: new Date().toISOString() };
+    renderPos(srv.routes);
+    await addItems(srv, ['Çay']);
+    await userEvent.click(screen.getByRole('button', { name: /^Kredi kartı ile öde( |$)/ }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Ödeme alındı' })).getByRole('button', { name: 'İade' }));
+    const dlg = await screen.findByRole('dialog', { name: 'Adisyon #12: iade' });
+    await userEvent.click(within(dlg).getByRole('radio', { name: 'Müşteri iade etti' }));
+    await userEvent.click(within(dlg).getByRole('button', { name: 'İade et · ₺15,00' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Çay,/ })).toBeNull());
+    expect(screen.getByText(/Adisyon #12: iade alındı/)).toHaveTextContent('₺15,00');
   });
 });
 

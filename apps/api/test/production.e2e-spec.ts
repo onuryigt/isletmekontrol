@@ -233,6 +233,75 @@ describe('üretim: reçete sürümü, iş emri ve plan', () => {
     expect([await level(merkez, un), await level(merkez, seker), await level(merkez, hamur)]).toEqual([10, 5, 0]);
   });
 
+  it('geri çağrılan malzeme üretimde kullanılmaz; bir kısmı kullanılan ürün geri alınırken başka üretimin malı düşmez', async () => {
+    const make = async () => {
+      const wo = (await api(A).post('/production/work-orders').send({ recipeId, sourceWarehouseId: merkez, plannedDate: istDay(0), quantity: 2 }).expect(201)).body.order;
+      await api(A).post(`/production/work-orders/${wo.id}/start`).send({}).expect(201);
+      return wo.id as string;
+    };
+    const finish = (id: string, body: object = {}) => api(A).post(`/production/work-orders/${id}/complete`).send({ quantity: 2, ...body });
+    const [x, y] = [await make(), await make()];
+    await db.query(`UPDATE stock_lots SET quarantined_at = now() WHERE product_id = $1`, [seker]);
+    expect((await finish(x).expect(409)).body.code).toBe('LOT_BLOCKED');
+    expect((await finish(x, { force: true }).expect(409)).body.code).toBe('LOT_BLOCKED');
+    // Partisiz satış depoyu eksiye indirmiş olsa da temiz parti yeter.
+    await db.query(`UPDATE stock_levels SET quantity = 0 WHERE warehouse_id = $1 AND product_id = $2`, [merkez, seker]);
+    // Temiz parti yetiyorsa üretim sürer ve yalnız ondan düşer.
+    await db.query(`UPDATE stock_lots SET quarantined_at = NULL WHERE product_id = $1 AND lot_no = 'S-GEC'`, [seker]);
+    const lotX = (await finish(x, { force: true }).expect(201)).body.order.lotNo;
+    await db.query(`UPDATE stock_levels SET quantity = quantity + 5 WHERE warehouse_id = $1 AND product_id = $2`, [merkez, seker]);
+    expect(await lotRemaining(merkez, seker)).toEqual({ 'S-ERKEN': 3, 'S-GEC': 1.75 });
+    await db.query(`UPDATE stock_lots SET quarantined_at = NULL WHERE product_id = $1`, [seker]);
+    const lotY = (await finish(y).expect(201)).body.order.lotNo;
+
+    await db.query(`UPDATE stock_lots SET remaining = remaining - 1 WHERE product_id = $1 AND lot_no = $2`, [hamur, lotX]);
+    const no = await api(A).post(`/production/work-orders/${x}/reverse`).send({ reason: 'Olmaz' }).expect(409);
+    expect(no.body.code).toBe('PRODUCED_LOT_USED');
+    expect(await lotRemaining(merkez, hamur)).toMatchObject({ [lotX]: 1, [lotY]: 2 });
+    await db.query(`UPDATE stock_lots SET remaining = remaining + 1 WHERE product_id = $1 AND lot_no = $2`, [hamur, lotX]);
+    for (const id of [x, y]) await api(A).post(`/production/work-orders/${id}/reverse`).send({ reason: 'Deneme' }).expect(201);
+    expect([await level(merkez, un), await level(merkez, seker), await level(merkez, hamur)]).toEqual([10, 5, 0]);
+  });
+
+  it('parti takibi üretimden sonra açılmış ürün, depoda başka parti varken geri alınmaz', async () => {
+    const make = async () => {
+      const id = (await api(A).post('/production/work-orders').send({ recipeId, sourceWarehouseId: merkez, plannedDate: istDay(0), quantity: 2 }).expect(201)).body.order.id as string;
+      await api(A).post(`/production/work-orders/${id}/start`).send({}).expect(201);
+      await api(A).post(`/production/work-orders/${id}/complete`).send({ quantity: 2 }).expect(201);
+      return id;
+    };
+    const reverse = (id: string, status: number) => api(A).post(`/production/work-orders/${id}/reverse`).send({ reason: 'Deneme' }).expect(status);
+    const track = (on: boolean) => db.query(`UPDATE stock_products SET track_lots = $2 WHERE id = $1`, [hamur, on]);
+    await track(false);
+    const old = await make();
+    await track(true);
+    const next = await make();
+    expect((await reverse(old, 409)).body.code).toBe('PRODUCED_LOT_UNKNOWN');
+    await reverse(next, 201);
+    // Başka parti kalmadı: düşülecek yanlış mal yok.
+    await reverse(old, 201);
+    expect([await level(merkez, un), await level(merkez, seker), await level(merkez, hamur)]).toEqual([10, 5, 0]);
+  });
+
+  it('ürün başka şubeye girmişse geri almak o şubede de yetki ister; arşivdeki depoya geri alınmaz', async () => {
+    const branchId = (await api(A).post('/branches').send({ businessId: A.businessId, name: 'İkinci Şube' }).expect(201)).body.id;
+    const out = (await api(A).post('/stock/warehouses').send({ branchId, name: 'İkinci Depo' }).expect(201)).body.id;
+    const wo = (await api(A).post('/production/work-orders').send({ recipeId, sourceWarehouseId: merkez, outputWarehouseId: out, plannedDate: istDay(0), quantity: 2 }).expect(201)).body.order.id;
+    await api(A).post(`/production/work-orders/${wo}/start`).send({}).expect(201);
+    await api(A).post(`/production/work-orders/${wo}/complete`).send({ quantity: 2 }).expect(201);
+    const roleId = (await api(A).post('/roles').send({ name: 'Şube onaycısı', permissions: ['STOCK_VIEW', 'PRODUCTION_MANAGE', 'PRODUCTION_APPROVE'].map((permission) => ({ permission, scope: 'BRANCH' })) }).expect(201)).body.id;
+    const inv = await api(A).post('/invitations').send({ email: uniqueEmail('onayci'), roleId, units: [{ branchId: A.branchId }] }).expect(201);
+    const acc = await request(app.getHttpServer()).post('/invitations/accept').send({ token: inv.body.token, fullName: 'Şube Onaycısı', password: 'parola-12345', acceptTerms: true, acceptPrivacyNotice: true }).expect(200);
+    const reverse = (p: { token: string }) => api(p).post(`/production/work-orders/${wo}/reverse`).send({ reason: 'Deneme' });
+    expect([403, 404]).toContain((await reverse({ token: acc.body.accessToken })).status);
+    expect(await level(out, hamur)).toBe(2);
+    await db.query(`UPDATE stock_warehouses SET archived_at = now() WHERE id = $1`, [out]);
+    expect((await reverse(A).expect(409)).body.code).toBe('WAREHOUSE_ARCHIVED');
+    await db.query(`UPDATE stock_warehouses SET archived_at = NULL WHERE id = $1`, [out]);
+    await reverse(A).expect(201);
+    expect([await level(merkez, un), await level(merkez, seker), await level(out, hamur)]).toEqual([10, 5, 0]);
+  });
+
   it('plan: hat kapasitesi aşımı, malzeme eksiği; kilit iş emri açar, kilit açma iptal eder, başlamış iş emri varsa açılmaz', async () => {
     const line = (await api(A).post('/production/lines').send({ branchId: A.branchId, warehouseId: merkez, name: 'Hamur hattı', dailyMinutes: 480 }).expect(201)).body.id;
     await api(A).post('/production/lines').send({ branchId: A.branchId, warehouseId: merkez, name: 'hamur hattı', dailyMinutes: 60 }).expect(409);

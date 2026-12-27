@@ -45,6 +45,8 @@ export class UpdateAreaDto {
   /** null: işletmenin renk kuralları geçer. */
   @IsOptional() @ValidateIf(nullable) @IsArray() @ArrayMaxSize(10) @ValidateNested({ each: true }) @Type(() => ColorRuleDto) colorRules?: ColorRuleDto[] | null;
   @IsOptional() @IsBoolean() archived?: boolean;
+  /** Yaklaşan rezervasyonu olan masayı yine de kaldır (409 POS_TABLE_HAS_RESERVATION sonrası). */
+  @IsOptional() @IsBoolean() acceptReservations?: boolean;
   /** D3-13: renk zamanlayıcısı tabanı; null: işletme ayarı geçer. */
   @IsOptional() @ValidateIf(nullable) @IsIn(['OPENED', 'LAST_ORDER']) colorBase?: 'OPENED' | 'LAST_ORDER' | null;
 }
@@ -57,6 +59,8 @@ export class TableOrderDto {
 /** D3-1: arşivlenmiş masayı geri al (bölümünde ilk boş hücreye döner). */
 export class UpdateTableDto {
   @IsBoolean() archived!: boolean;
+  /** Yaklaşan rezervasyonu olan masayı yine de kaldır (409 POS_TABLE_HAS_RESERVATION sonrası). */
+  @IsOptional() @IsBoolean() acceptReservations?: boolean;
 }
 
 /** D3-8: panelde şubenin tükendi listesi. */
@@ -68,6 +72,9 @@ export class AreaOrderDto {
   @IsUUID() branchId!: string;
   @IsArray() @ArrayMaxSize(100) @IsUUID('all', { each: true }) ids!: string[];
 }
+
+/** Bir bölümdeki en çok masa: toplu ekleme bunu aşan masa açmaz, yerleşim hep kaydedilebilir. */
+export const AREA_TABLES_MAX = 400;
 
 export class LayoutTableDto {
   /** Var olan masa (boş: yeni). Başka bölümdeki masa verilirse bu bölüme taşınır. */
@@ -98,12 +105,14 @@ export class LayoutFixtureDto {
 export class SaveLayoutDto {
   /** Bilinen yerleşim sürümü; tutmazsa 409 POS_LAYOUT_VERSION. */
   @IsInt() @Min(1) layoutVersion!: number;
-  @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => LayoutTableDto) tables!: LayoutTableDto[];
+  @IsArray() @ArrayMaxSize(AREA_TABLES_MAX) @ValidateNested({ each: true }) @Type(() => LayoutTableDto) tables!: LayoutTableDto[];
   @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => LayoutFixtureDto) fixtures!: LayoutFixtureDto[];
+  /** Yaklaşan rezervasyonu olan masayı yine de kaldır (409 POS_TABLE_HAS_RESERVATION sonrası). */
+  @IsOptional() @IsBoolean() acceptReservations?: boolean;
 }
 
 export class BulkTablesDto {
-  @IsInt() @Min(1) @Max(100) count!: number;
+  @IsInt() @Min(1) @Max(200) count!: number;
   /** Ad öneki ("Masa", "B"); sıra numarası şubede kaldığı yerden devam eder. */
   @IsOptional() @Transform(trim) @IsString() @Length(1, 12) prefix?: string;
   @IsOptional() @IsInt() @Min(0) @Max(40) seats?: number;

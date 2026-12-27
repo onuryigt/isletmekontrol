@@ -1,10 +1,19 @@
 import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateBy, ValidateIf, ValidateNested } from 'class-validator';
 
+import { FOREIGN_CODES, type ForeignCode } from './foreign-cash';
 import { GROUP_SELECT_MAX, ITEM_GROUP_MAX, MULTIPLIER_MAX } from './item-groups';
 
 const nullable = (_: unknown, v: unknown) => v !== null;
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+/**
+ * Fişe basılan ad: satır sonu ve denetim karakteri boşluk olur, görünmeyen yön ve biçim işaretleri kalkar.
+ * İki harfin ya da emojinin arasındaki birleştirici (U+200C, U+200D) yazının parçasıdır, kalır.
+ */
+const plainName = ({ value }: { value: unknown }) =>
+  typeof value === 'string'
+    ? value.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').replace(/(?![\u200c\u200d])\p{Cf}/gu, '').replace(/(^|\s)[\u200c\u200d]+|[\u200c\u200d]+(?=\s|$)/g, '$1').replace(/ {2,}/g, ' ').trim()
+    : value;
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 const LOCAL_PRINTED = /^(?:[0-9a-fA-F-]{36}:(?:KITCHEN:\d{1,9}|RECEIPT)|DRAWER)$/;
 const COLOR_MSG = { message: 'Renk #RRGGBB biçiminde olmalı.' };
@@ -70,6 +79,11 @@ export class SetPinDto {
 export class SetStaffPinDto {
   @IsOptional() @IsString() @Matches(/^\d{4,6}$/, { message: 'PIN 4 ile 6 arasında rakamdan oluşmalı.' }) pin?: string;
   @IsOptional() @IsBoolean() generate?: boolean;
+}
+
+/** Kişi kasaya yalnız telefondan QR onayıyla girsin mi? */
+export class QrOnlyDto {
+  @IsBoolean() enabled!: boolean;
 }
 
 export class PinLoginDto {
@@ -203,7 +217,7 @@ export class CreateItemDto {
   /** AB 14 alerjen kodları (pos/allergens.ts); bilinmeyen kod 400. */
   @IsOptional() @IsArray() @ArrayMaxSize(14) allergens?: string[];
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(20_000) calories?: number | null;
-  /** Misafir menüsünde gösterilen hazırlama süresi (dakika); null kaldırır. */
+  /** Hazırlama süresi (dakika): misafir menüsünde gösterilir, mutfak ekranında hedef olur; null kaldırır. */
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(600) prepMinutes?: number | null;
   /** Kasada satış saatleri; null ya da gönderilmezse kısıt yok (güncellemede gönderilmezse değişmez). */
   @IsOptional() @ValidateIf(nullable) @IsObject() @ValidateNested() @Type(() => SaleWindowDto) saleWindow?: SaleWindowDto | null;
@@ -247,7 +261,7 @@ export class UpdateItemDto {
   /** AB 14 alerjen kodları (pos/allergens.ts); bilinmeyen kod 400. */
   @IsOptional() @IsArray() @ArrayMaxSize(14) allergens?: string[];
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(20_000) calories?: number | null;
-  /** Misafir menüsünde gösterilen hazırlama süresi (dakika); null kaldırır. */
+  /** Hazırlama süresi (dakika): misafir menüsünde gösterilir, mutfak ekranında hedef olur; null kaldırır. */
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(600) prepMinutes?: number | null;
   /** Kasada satış saatleri; null ya da gönderilmezse kısıt yok (güncellemede gönderilmezse değişmez). */
   @IsOptional() @ValidateIf(nullable) @IsObject() @ValidateNested() @Type(() => SaleWindowDto) saleWindow?: SaleWindowDto | null;
@@ -582,11 +596,22 @@ export class UpdateNotePresetDto {
 
 // ---- Adisyon ----
 
+/** Kadın, erkek ve çocuk sayısı; toplamı kişi sayısıdır. */
+export class GuestMixDto {
+  @IsInt() @Min(0) @Max(333) women!: number;
+  @IsInt() @Min(0) @Max(333) men!: number;
+  @IsOptional() @IsInt() @Min(0) @Max(333) children?: number;
+}
+
 export class OpenTicketDto {
   // ---- POS-3: masa ----
   @IsOptional() @IsUUID() tableId?: string;
   @IsOptional() @IsInt() @Min(1) @Max(999) guestCount?: number;
+  /** Verilirse kişi sayısı bu toplamdır. */
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => GuestMixDto) guests?: GuestMixDto;
   @IsOptional() @Transform(trim) @IsString() @Length(0, 60) customerName?: string;
+  /** İşletmenin kendi sipariş türlerinden biri. */
+  @IsOptional() @Transform(trim) @IsString() @Length(0, 30) typeName?: string;
   @IsUUID() clientOpId!: string;
   // ---- POS-10a: çevrimdışı açılış (docs/pos-cevrimdisi.md §7) ----
   /** İstemcinin ürettiği adisyon kimliği (UUID v4). Kuyruktaki komutlar bu kimliği hedefler. */
@@ -601,6 +626,11 @@ export class OpenTicketDto {
 
 export class TicketListQueryDto {
   @IsOptional() @IsIn(['OPEN', 'RECENT']) view?: 'OPEN' | 'RECENT';
+  /** Adisyon numarası, masa, müşteri, garson, açan kişi ya da not. */
+  @IsOptional() @Transform(trim) @IsString() @Length(0, 60) q?: string;
+  @IsOptional() @IsIn(['NEWEST', 'OLDEST', 'TOTAL_DESC', 'TOTAL_ASC']) sort?: 'NEWEST' | 'OLDEST' | 'TOTAL_DESC' | 'TOTAL_ASC';
+  /** Baştan atlanacak adisyon sayısı (sonraki sayfa). */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(100_000) skip?: number;
 }
 
 /** POS-2b: bir adedin seçimi. */
@@ -666,6 +696,15 @@ export class WasteEntryDto {
   @IsOptional() @ValidateNested() @Type(() => ApprovalPinDto) approval?: ApprovalPinDto;
 }
 
+/** Fişsiz iade: ürünler, para çıkan yöntem ve sebep. */
+export class LooseRefundDto extends WasteEntryDto {
+  @IsUUID() methodId!: string;
+  /** Geri verilen tutar (kuruş); boşsa ürünlerin toplamı. Toplamı aşamaz. */
+  @IsOptional() @IsInt() @Min(1) @Max(100_000_000) amount?: number;
+  /** Ürün stoğa döner. */
+  @IsOptional() @IsBoolean() restock?: boolean;
+}
+
 export class WasteUndoDto {
   @IsUUID() clientOpId!: string;
 }
@@ -679,10 +718,18 @@ export type CommandType = (typeof COMMAND_TYPES)[number];
 
 /** ADD_ITEM: menüde olmayan ürün. KDV bilerek zorunludur: yanlış oranla fiş kesilmesin. */
 export class CustomItemDto {
-  @Transform(trim) @IsString() @Length(1, 60) name!: string;
+  @Transform(plainName) @IsString() @Length(1, 60) name!: string;
   /** Kuruş, KDV dahil. */
   @IsInt() @Min(1) @Max(100_000_000) price!: number;
   @IsInt() @Min(0) @Max(10_000) taxRateBp!: number;
+}
+
+export class ForeignCashDto {
+  @IsIn(FOREIGN_CODES) code!: ForeignCode;
+  /** Dövizin yüzde biri (sent). */
+  @IsInt() @Min(1) @Max(1_000_000_000) amount!: number;
+  /** Ekranda görünen kur; bu arada değiştiyse ödeme alınmaz. */
+  @IsNumber({ maxDecimalPlaces: 6 }) @Min(0.0001) @Max(1_000_000) rate!: number;
 }
 
 /** Komut: tür ve türün alanları. Alanların türe göre doğrulaması serviste yapılır. */
@@ -704,6 +751,8 @@ export class TicketCommandDto {
   @IsOptional() @IsInt() @Min(0) amount?: number;
   /** Kuruş: nakitte müşterinin verdiği. */
   @IsOptional() @IsInt() @Min(0) @Max(1_000_000_000) tendered?: number;
+  /** PAY: müşterinin verdiği döviz (`tendered` yerine); karşılığını sunucu hesaplar, para üstü işletme birimindedir. */
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => ForeignCashDto) foreign?: ForeignCashDto;
   // ---- POS-2 ----
   /** ADD_ITEM / UPDATE_LINE: seçenekler. Verilmezse varsayılanlar uygulanır. */
   @IsOptional() @IsArray() @ArrayMaxSize(60) @ValidateNested({ each: true }) @Type(() => OptionPickDto) options?: OptionPickDto[];
@@ -714,6 +763,10 @@ export class TicketCommandDto {
   // ---- POS-3 ----
   /** SET_INFO: kişi sayısı (null: sil). */
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(999) guestCount?: number | null;
+  /** SET_INFO: kadın, erkek ve çocuk ayrımı. Yalnız `guestCount` gelirse eski ayrım silinir. */
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => GuestMixDto) guests?: GuestMixDto;
+  /** SET_INFO: işletmenin kendi sipariş türü; boş değer kaldırır. */
+  @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 30) typeName?: string | null;
   /** SET_INFO: müşteri adı (masada, çoklu adisyonda ayırt edici). */
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 60) customerName?: string | null;
   /** SET_WAITER: masanın garsonu. */
@@ -770,6 +823,9 @@ export class TicketCommandDto {
   @IsOptional() @IsUUID() partyId?: string;
   /** PAY (ACCOUNT): anlaşmalı şirket çalışanının kart/sicil kodu; cari şirketten bulunur, şirket ve çalışan limitleri denetlenir. */
   @IsOptional() @IsString() @Length(2, 40) employeeCode?: string;
+  /** PAY (hediye kartı yöntemi): okutulan ya da yazılan kart numarası ve grup istiyorsa SMS kodu. */
+  @IsOptional() @IsString() @Length(4, 60) giftCardNumber?: string;
+  @IsOptional() @IsString() @Length(4, 8) giftCardCode?: string;
   /** PAY (STAFF_POINTS, PIN yolu): puanıyla alan personel ve PIN'i. QR yolu ayrı uçtan. */
   @IsOptional() @IsUUID() staffMembershipId?: string;
   @IsOptional() @IsString() @Length(4, 6) staffPin?: string;
@@ -788,6 +844,8 @@ export class TicketCommandDto {
   @IsOptional() @IsInt() @Min(0) @Max(100_000_000) expectedRemaining?: number;
   /** Kasa, ayrı cihazdan onaylı tutarı kaydeder. Bu bayrak asla entegre çekimi atlayamaz. */
   @IsOptional() @IsBoolean() externalCardConfirmed?: boolean;
+  /** PAY (nakit ya da `externalCardConfirmed`): parayı alan personel. Gönderenden başkasıysa onay yetkisi ya da `approval` gerekir. */
+  @IsOptional() @IsUUID() startedByMembershipId?: string;
   /** PAY (yalnız kuyruktan, `offline: true`): kart bağımsız cihazdan çekildi; ödeme "sonra eşle" (UNMATCHED) yazılır, terminale gitmez. */
   @IsOptional() @IsBoolean() matchLater?: boolean;
   // ---- POS-4b ----

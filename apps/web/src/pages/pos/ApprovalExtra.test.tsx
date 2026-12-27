@@ -1,3 +1,4 @@
+import { OpenList } from './drawer/Report';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
@@ -53,6 +54,16 @@ describe('Onay ekranı', () => {
   it('yanıt gelene kadar beş satır gösterir', async () => {
     panel([], '', { 'GET /pos/approvals': () => new Promise(() => {}) });
     expect((await screen.findByLabelText('Talepler yükleniyor')).children).toHaveLength(5);
+  });
+
+  it('puanlı iade talebinde tutarın puan dahil olduğunu ve payları ayrı yazar', () => {
+    const s = row.snapshot!;
+    const payments = [{ id: 'n', name: 'Nakit', kind: 'CASH', amount: 2800, selected: true, status: 'SUCCESS', requestedRefund: 834 },
+      { id: 'p', name: 'Sadakat', kind: 'LOYALTY', amount: 400, selected: true, status: 'SUCCESS', requestedRefund: 400 }];
+    render(<ApprovalCard row={{ ...row, snapshot: { ...s, payments } }} decide={vi.fn()} expanded onToggle={vi.fn()} />);
+    expect(screen.getByText('İade · ₺12,34 (puan dahil)')).toBeVisible();
+    expect(screen.getByText(/Sadakat ·/)).toHaveTextContent('Puan olarak dönecek ₺4,00');
+    expect(screen.getByText(/Nakit ·/)).toHaveTextContent('İade talebi ₺8,34');
   });
 
   it('cihaz iptali bekleyenler süzgeci nakit ödemeyi dışarıda bırakır', async () => {
@@ -363,4 +374,22 @@ describe('Onay ekranı', () => {
     await userEvent.click(screen.getByText('Kaydet'));
     await waitFor(() => expect(view.api.find('POST', '/roles')[0].body).toEqual({ name: preset.name, permissions: preset.permissions }));
   });
+});
+
+it('gizli onayda sıfır tutar, ayrıntı ve karar düğmeleri gösterilmez', () => {
+  render(<ApprovalCard row={{ ...row, hidden: true, amount: 0 }} decide={vi.fn()} expanded onToggle={vi.fn()} />);
+  const card = screen.getByRole('article');
+  expect(card).toHaveTextContent('Tutar gizli');
+  expect(card).not.toHaveTextContent('0,00');
+  expect(card).not.toHaveTextContent(row.summary);
+  expect(within(card).queryAllByRole('button')).toHaveLength(0);
+});
+
+it('gizli açık adisyonu gerçek sıfır bakiyeden ayırır', () => {
+  const item = { id: '1', name: 'Masa 1', openedAt: time, total: 0, unpaid: 0, stale: false };
+  render(<OpenList rows={[{ ...item, hidden: true }, { ...item, id: '2', name: 'Masa 2' }]} />);
+  const [hidden, visible] = screen.getAllByRole('alert');
+  expect(hidden).toHaveTextContent('Tutar gizli');
+  expect(hidden).not.toHaveTextContent('0,00');
+  expect(visible).toHaveTextContent('0,00');
 });

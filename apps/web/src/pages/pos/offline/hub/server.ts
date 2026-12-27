@@ -9,6 +9,7 @@
  * Kiralamalar bellektedir: ana kasa yeniden başlarsa düşer, `boot` değişir ve
  * istemciler tam anlık görüntü alıp kiralamayı yeniden ister (§23.7).
  */
+import { fmtMoney } from '../../../../lib/format';
 import type { TicketLine } from '../../../../lib/pos';
 import type { PosDb } from '../idb';
 import { changesPrintedLine, KITCHEN_SENT_TEXT } from '../kitchenGuard';
@@ -30,6 +31,7 @@ import {
   type StateQuery,
   entryFingerprint,
   HUB_LIMITS,
+  type CloudPhase,
   HUB_MAX_V,
   HUB_MIN_V,
   HUB_PROTOCOL_V,
@@ -312,14 +314,15 @@ export function payStale(cmd: Record<string, unknown>, view: HubTicketView | nul
   if (remaining === undefined) return 'Ana kasa hesap tutarını doğrulayamadı. Para almayın.';
   const amount = typeof cmd.amount === 'number' ? cmd.amount : 0;
   if (remaining === 0) return 'Bu adisyonun hesabı ödenmiş.';
-  if (typeof cmd.expectedRemaining === 'number' && cmd.expectedRemaining !== remaining) return `Hesap değişmiş: kalan ${remaining}.`;
-  if (amount > remaining) return `Tutar kalandan fazla: kalan ${remaining}.`;
+  if (typeof cmd.expectedRemaining === 'number' && cmd.expectedRemaining !== remaining) return `Hesap değişmiş: kalan ${fmtMoney(remaining)}.`;
+  if (amount > remaining) return `Tutar kalandan fazla: kalan ${fmtMoney(remaining)}.`;
   return null;
 }
 
 // ------------------------------------------------------------ çekirdek
 
 export interface HubServerDeps {
+  cloudPayment?: (entry: HubEntry, phase: CloudPhase) => Promise<boolean>;
   pendingAmount?: (terminalId: string, ticketId: string) => Promise<number | undefined>;
   /** Ana kasanın terminal kimliği ve görünen adı. */
   terminalId: string;
@@ -339,6 +342,7 @@ export interface HubServerDeps {
   queued: (opId: string) => boolean;
   /** Kuyrukta bu adisyon için `terminalId` dışında bir kasanın ödemesi var mı. */
   otherPayments?: (ticketId: string, terminalId: string) => boolean;
+  otherPriceChanges?: (ticketId: string, terminalId: string) => boolean;
   /** Kuyruğa yaz (kalıcı). Kuyruk doluysa `OutboxFullError` (kod `POS_OUTBOX_FULL`) atar. */
   enqueue: (entry: RelayedOutboxEntry) => Promise<void>;
   /** Ana kasanın geçici numara sayacı (`Ç-n`). */
@@ -521,7 +525,15 @@ export class HubServer {
 
     // 1. Aynı opId: ilk sonuç (yeniden yüklemeden sonra da).
     const seen = await this.d.relayLog.get(e.opId);
-    if (seen) {
+    // Çekim bildirimi ve iade/iptal sonucu adisyona komut yazmaz. Eski TICKET_CLOSED
+    // yanıtı da aynı ayırmanın kimlik denetiminden geçmesine engel olmamalı.
+    const cmd = e.cmd as unknown as Record<string, unknown> | undefined;
+    const reviewOnly = e.kind === 'COMMAND' && cmd?.type === 'PAY' && cmd.reserve === true &&
+      (cmd.cloudPhase === 'notice' || cmd.cloudPhase === 'charged' ||
+       (cmd.cloudPhase === 'result' && ['REJECTED', 'FAILED', 'VOIDED', 'RETURNED'].includes(
+          String((cmd.cloudResult as { status?: string } | undefined)?.status))));
+    if (seen && !(reviewOnly && seen.fingerprint === fp && seen.terminalId === e.origin.terminalId &&
+        seen.response.code === 'TICKET_CLOSED' && seen.response.result === 'rejected')) {
       if (seen.fingerprint !== fp) return { status: 200, body: this.reject(e, 'OP_ID_MISMATCH', 'Bu işlem kimliği başka bir içerikle kullanılmış.') };
       const first = seen.response;
       // §24: ödemenin fiş sonucu (aynı opId, işaretle): ana kasa kaydını tamamlar ya da fişi kendisi basar.
@@ -572,6 +584,9 @@ export class HubServer {
       // Hesabı başka kasanın ödemesi bitirdiyse ödemeye aşağıdaki kalan denetimi karar verir: ayırma "hesap değişti" alır,
       // geç gelen kesin nakit kaydı yine yazılır (para alınmıştır, fazlası görünür).
       const late = !verdict.ok && verdict.code === 'TICKET_CLOSED' && e.cmd?.type === 'PAY' && !!this.d.closedByRelay?.(e.ticketId);
+      if (!verdict.ok && verdict.code === 'TICKET_CLOSED' && reviewOnly) {
+        return { status: 200, body: await this.reservePay(e, cmd, now) };
+      }
       if (!verdict.ok && !late) return this.finish(e, fp, now, this.reject(e, verdict.code, verdict.message, { ticket: this.view(e.ticketId, now) }));
       // §24 iki aşama. 1) Ayırma (`reserve`): para alınmadan önce kalan ve kilit denetlenir,
       // kısa süreli ayırma tutulur; kuyruğa bir şey yazılmaz. 2) Kesin kayıt: para alınmıştır,
@@ -748,9 +763,37 @@ export class HubServer {
     const who = e.origin.terminalId;
     const max = HUB_LIMITS.payReserveMaxMs;
     for (const [id, r] of this.payReservations) if (!r.localOp && r.until <= now && now >= r.since + 2 * max) this.payReservations.delete(id);
+    // charged mevcut ayırmayı, notice önceden ayırma yapılmamış çekimi de işaretler. Hesap değişse de para çekilmiş olabilir.
+    if (cmd.cloudPhase === 'charged' || cmd.cloudPhase === 'notice') {
+      if (await this.d.cloudPayment?.(e, cmd.cloudPhase).catch(() => false)) return this.reply(e, 'accepted', { cloudHeld: true });
+      return this.reject(e, 'PAY_STALE', 'Çekim bildirimi ayırmayla eşleşmedi.');
+    }
+    if (cmd.cloudPhase === 'result') {
+      if (await this.d.cloudPayment?.(e, 'result').catch(() => false)) return this.reply(e, 'accepted', { cloudHeld: true });
+      return this.reject(e, 'PAY_STALE', 'Ödeme sonucu ayırmayla eşleşmedi.');
+    }
     const known = this.d.ticket(e.ticketId);
-    const stale = payStale(cmd, known, this.otherPaid(e));
+    // Çevrimiçi kartta kalanı cloudPayment güncel adisyondan doğrular.
+    // Bellekteki eski fiyat bu kontrolü engellemesin. Yerel işlemler öncelikli.
+    const online = cmd.cloudPhase === 'onlineHold';
+    if ((!known || online) && this.d.otherPriceChanges?.(e.ticketId, who)) {
+      return this.reject(e, 'PAY_STALE', 'Başka kasada adisyon değişti. Tutar doğrulanmadan para almayın.');
+    }
+    const stale = payStale(cmd, online ? null : known, this.otherPaid(e));
     if (stale) return this.reject(e, 'PAY_STALE', stale, { ticket: this.view(e.ticketId, now), ...(known ? {} : { paidElsewhere: true as const }) });
+    if (cmd.cloudPhase === 'check') {
+      // İkinci kasa yalnızca sorguyu hızlandırabilir. Kararı sunucu verir.
+      if (await this.d.cloudPayment?.(e, 'check').catch(() => false)) return this.reply(e, 'accepted');
+      return this.reject(e, 'PAY_STALE', 'Kart işlemi bulunamadı.');
+    }
+    if (cmd.cloudPhase === 'hold') {
+      const t = known?.ticket;
+      if (!known?.open || !t?.lines.length || t.lines.some(l => l.incomplete) ||
+          !Number.isSafeInteger(t.paid) || (t.net ?? t.total) - t.paid! !== cmd.expectedRemaining ||
+          Object.keys(t.paidOps ?? {}).length || this.otherPaid(e)) {
+        return this.reject(e, 'PAY_STALE', 'Ana kasa kalanı doğrulayamadı. Kart çekmeyin.');
+      }
+    }
     const held = this.payReservations.get(e.ticketId);
     // Yazıcı yanıtı beklenen gerçek bir tahsilat, geçici bir ayırmadan farklıdır.
     if (held?.localOp) {
@@ -765,6 +808,11 @@ export class HubServer {
       let unreadable = false;
       try { amount = await this.d.pendingAmount(this.d.terminalId, e.ticketId); }
       catch { unreadable = true; }
+      if (!unreadable && amount === cmd.amount && (cmd.cloudPhase === 'hold' || cmd.cloudPhase === 'onlineHold') &&
+          await this.d.cloudPayment?.(e, 'check').catch(() => false)) {
+        // İlk ayırmanın yanıtı yolda kalmış. Aynı işlemi yeniden ayırma.
+        return this.reply(e, 'accepted', { cloudHeld: true });
+      }
       if (unreadable || amount !== undefined) {
         return this.reject(e, 'PAY_BUSY', 'Ana kasada ödeme belirsiz. Tekrar para almayın.', {
           ticket: this.view(e.ticketId, now), paymentInProgress: true, paymentTerminal: this.d.name,
@@ -775,6 +823,12 @@ export class HubServer {
     // Başka kasanın geçici ayırmasında kasiyerin o kasaya sorması gerekir.
     if (held && held.until > now && held.terminalId !== who) {
       return this.reject(e, 'PAY_BUSY', `Başka kasada (${held.name}) ödeme alınıyor olabilir. Önce oraya sorun.`, { ticket: this.view(e.ticketId, now) });
+    }
+    if (cmd.cloudPhase === 'hold' || cmd.cloudPhase === 'onlineHold') {
+      if ((held && held.until > now) || !await this.d.cloudPayment?.(e, cmd.cloudPhase).catch(() => false)) {
+        return this.reject(e, 'PAY_BUSY', 'Ana kasa tutarı veya bekleyen işlemleri doğrulayamadı. Kart çekmeyin. Bağlantıyı kontrol edip hesabı yenileyin.');
+      }
+      return this.reply(e, 'accepted', { cloudHeld: true });
     }
     // Aynı cihaz art arda yeniden ayırırsa süre uzar ama ilk ayırmadan en çok `payReserveMaxMs`;
     // sonra ayırma tutulmaz (adisyon süresiz kilitlenmez), bir süre sonra yeniden başlayabilir.

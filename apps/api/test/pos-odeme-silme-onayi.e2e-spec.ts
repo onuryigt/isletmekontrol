@@ -136,7 +136,7 @@ describe('ödeme silmede ikinci onay', () => {
   });
 
   it('onay yetkisi olmayan ama ödeme silebilen kişi müdürden serbest değildir', async () => {
-    await owner().post('/roles').send({ name: 'Kasa Sorumlusu', permissions: ['POS_SELL', 'POS_TAKE_PAYMENT', 'POS_PAYMENT_VOID', 'POS_REOPEN'].map((permission) => ({ permission, scope: 'BRANCH' })) }).expect(201);
+    await owner().post('/roles').send({ name: 'Kasa Sorumlusu', permissions: ['POS_SELL', 'POS_VIEW_ALL_TICKETS', 'POS_TAKE_PAYMENT', 'POS_PAYMENT_VOID', 'POS_REOPEN'].map((permission) => ({ permission, scope: 'BRANCH' })) }).expect(201);
     const p = await k.kit.invite('Kasa Sorumlusu', [{ branchId: k.A.branchId }], 'Can Sorumlu');
     await owner().put(`/pos/staff/${p.membershipId}/pin`).send({ pin: '1597' }).expect(200);
     const P = k.kit.terminal(k.deviceToken, await k.kit.login(k.deviceToken, p.membershipId, '1597'));
@@ -195,7 +195,8 @@ describe('ödeme silmede ikinci onay', () => {
     // İade onayı kapalıyken de ortak sınırı ve onay verenin PIN'ini müdür değiştiremez.
     await put(k.A, { refundSecondApproval: false }).expect(200);
     await refuse(put(boss, rule(60_000)));
-    const pin = () => k.kit.api(k.manager).put(`/pos/staff/${boss.membershipId}/pin`).send({ pin: '4682' });
+    const other = await k.kit.invite('Şube Müdürü', [{ branchId: k.A.branchId }], 'Nil Müdür');
+    const pin = () => k.kit.api(boss).put(`/pos/staff/${other.membershipId}/pin`).send({ pin: '4682' });
     expect((await pin().expect(403)).body.code).toBe('POS_APPROVER_PIN_OWNER');
     const t = await reopened([[k.items.buyuk, 1]]);
     expect((await cmd(k.M(), t, del(t), 403)).code).toBe('POS_APPROVAL_REQUIRED');

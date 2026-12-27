@@ -1,4 +1,4 @@
-import { API_BASE } from '../config';
+import { API_BASE, APP_HEADERS } from '../config';
 import { currentLanguage, t, tx } from '../i18n';
 
 /** API'nin döndürdüğü hata. `message` her zaman kullanıcıya gösterilebilir Türkçe metindir. */
@@ -139,6 +139,7 @@ export function createApi(opts: ApiOptions) {
    */
   function baseHeaders(extra: Record<string, string> | undefined, account: boolean): { headers: Record<string, string>; token: string | null } {
     const headers: Record<string, string> = { 'Accept-Language': currentLanguage(), ...(extra ?? {}) };
+    Object.assign(headers, APP_HEADERS);
     const token = opts.getToken();
     if (token) headers.Authorization = `Bearer ${token}`;
     const accountId = account ? opts.getAccountId() : null;

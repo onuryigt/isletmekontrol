@@ -16,6 +16,14 @@ const sozluk: Record<string, string> = {
   "Şu anda başka personel ve PIN işlemleri sürüyor. Biraz sonra yeniden deneyin.": "D'autres modifications du personnel et des codes PIN sont en cours. Réessayez dans un instant.",
   "Kişinin bilgileri siz düzenlerken değişti. Sayfayı yenileyip yeniden deneyin.": "Les informations de cette personne ont changé pendant votre modification. Actualisez la page et réessayez.",
   "Kişinin çalıştığı şubelerden birinde PIN yönetme yetkiniz yok; kişiyi o şubeden çıkaramazsınız.": "Vous n'avez pas le droit de gérer les codes PIN dans l'un des établissements de cette personne ; vous ne pouvez donc pas l'en retirer.",
+  "Başka bir şube": "Une autre succursale",
+  "Bu kişinin yetkileri sizinkinden geniş. PIN'ini kendisi ya da daha yetkili bir yönetici belirleyebilir.": "Cette personne a des droits plus étendus que les vôtres. Son PIN peut être défini par elle-même ou par un responsable ayant des droits plus étendus.",
+  "Bu kişinin işten ayrılışı kayıtlı. Yeniden çalışacaksa kişi kartından yeniden işe alın.": "Le départ de cette personne est enregistré. Si elle doit retravailler, réembauchez-la depuis sa fiche.",
+  "Bu kişi yetkiniz dışındaki bir şubede de çalışıyor. Bu işlemi bütün şubelerini yöneten biri yapabilir.": "Cette personne travaille aussi dans une succursale hors de vos droits. Une personne gérant toutes ses succursales peut effectuer cette opération.",
+  "Bu kişinin yetkileri sizinkinden geniş. Bu değişikliği daha yetkili bir yönetici yapabilir.": "Cette personne a des droits plus étendus que les vôtres. Un responsable ayant des droits plus étendus peut effectuer cette modification.",
+  "Bu rolün izinleri sizinkinden geniş. Bu rolü daha yetkili bir yönetici değiştirebilir ya da silebilir.": "Ce rôle a des droits plus étendus que les vôtres. Un responsable ayant des droits plus étendus peut le modifier ou le supprimer.",
+  "Bu kişinin kapanmamış kurye vardiyası var. Önce satış ekranında paketleri sonuçlandırın, elindeki nakdi teslim alıp vardiyayı kapatın.": "Cette personne a un service de livraison non clôturé. Terminez d'abord les livraisons sur l'écran de vente, récupérez les espèces qu'elle détient et clôturez le service.",
+  "Bu roldeki {sayi} kişinin kapanmamış kurye vardiyası var. Önce satış ekranında paketleri sonuçlandırın, ellerindeki nakdi teslim alıp vardiyaları kapatın.": "Personnes de ce rôle ayant un service de livraison non clôturé : {sayi}. Terminez d'abord les livraisons sur l'écran de vente, récupérez les espèces qu'elles détiennent et clôturez les services.",
 };
 
 export default sozluk;

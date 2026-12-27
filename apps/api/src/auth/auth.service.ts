@@ -34,11 +34,15 @@ import { EmailVerificationService, markEmailVerified } from './email-verificatio
 import { SessionsService } from '../account/sessions.service';
 import { TwoFactorService } from '../account/two-factor.service';
 import { t } from '../i18n/dictionary';
+import type { MemberViewContext } from '../members/member-view.service';
+import { emailText } from '../members/login-type';
+import { lockAccountPins } from '../pos/pin-assign';
+import { dropGivenPins } from '../pos/pin-authority';
+import { runPinTx } from '../pos/pin-queue';
 import { accountSettingUp } from '../onboarding/onboarding.service';
 import { looksAutomated } from './form-guard';
-import { emailText } from '../members/login-type';
 
-const PUBLIC_USER = { id: true, email: true, fullName: true, phone: true, emailVerifiedAt: true, phoneVerifiedAt: true, avatarUpdatedAt: true } as const;
+export const PUBLIC_USER = { id: true, email: true, fullName: true, phone: true, emailVerifiedAt: true, phoneVerifiedAt: true, avatarUpdatedAt: true } as const;
 
 @Injectable()
 export class AuthService {
@@ -201,6 +205,16 @@ export class AuthService {
     );
     if (!user) throw new UnauthorizedException();
     return { user: publicUser(user), accounts: await this.listAccounts(userId) };
+  }
+
+  /** Personelin gözünden görmede `GET /me`: yalnız adı ve bu hesap. İletişim bilgisi ve başka hesapları söylenmez. */
+  async viewedMe(view: MemberViewContext) {
+    const accounts = await this.listAccounts(view.userId);
+    return {
+      user: { ...publicUser({ id: view.userId, email: null, fullName: view.fullName, phone: null, emailVerifiedAt: null }), emailVerified: true },
+      accounts: accounts.filter((a) => a.id === view.accountId),
+      memberView: { sessionId: view.sessionId, accountId: view.accountId, membershipId: view.membershipId, fullName: view.fullName, expiresAt: view.expiresAt },
+    };
   }
 
   async myAccess(access: Access) {
@@ -395,7 +409,11 @@ export class AuthService {
     const userId = currentUserId ?? newUser!.id;
 
     try {
-      const result = await this.db.run({ userId, accountId }, async (tx) => {
+      // PIN'li davet: PIN kilidi alınır ki rolün izinleri bu sırada değişmesin. İşlem daveti kilitten sonra yeniden okur.
+      const seen = await this.db.run({ userId, accountId }, (tx) => tx.invitation.findUnique({ where: { id: invitationId }, select: { posPinHash: true, secretHash: true } }));
+      const withPin = !!seen?.posPinHash && secretMatches(secret, seen.secretHash);
+      const work = async (tx: Tx) => {
+        if (withPin) await lockAccountPins(tx, accountId);
         const inv = await tx.invitation.findUnique({ where: { id: invitationId } });
         if (
           !inv ||
@@ -443,6 +461,8 @@ export class AuthService {
         await tx.invitation.update({ where: { id: inv.id }, data: { acceptedAt: new Date(), posPinHash: null } });
         // D1b: davette belirlenen satış ekranı PIN'i kişiye geçer.
         if (inv.posPinHash) await tx.posStaffPin.create({ data: { accountId, membershipId: membership.id, pinHash: inv.posPinHash, setByName: 'Davette belirlendi', temporary: true } });
+        // Onay ya da kasa yönetimi yetkisiyle katılan kişi, davet edenin bildiği PIN'le kalmaz.
+        const pinRemoved = !!inv.posPinHash && (await dropGivenPins(tx, accountId, new Map(), { ids: [membership.id] })).length > 0;
         const joined = await tx.user.findUnique({ where: { id: userId }, select: { fullName: true } });
         // Davette doldurulan özlük bilgileri yönetici onayına düşer (39. aşama).
         if (dto.profile) {
@@ -461,11 +481,12 @@ export class AuthService {
           action: 'member.joined',
           entityType: 'Membership',
           entityId: membership.id,
-          meta: { email: inv.email, invitationId: inv.id },
+          meta: { email: inv.email, invitationId: inv.id, ...(pinRemoved ? { pinRemoved } : {}) },
         });
         const account = await tx.account.findUnique({ where: { id: accountId }, select: { id: true, name: true } });
-        return { account, membershipId: membership.id };
-      });
+        return { account, membershipId: membership.id, ...(pinRemoved ? { pinRemoved } : {}) };
+      };
+      const result = await (withPin ? runPinTx(this.db, { userId, accountId }, work) : this.db.run({ userId, accountId }, work));
       return {
         accessToken: newUser ? await this.issueToken(userId, newUser.passwordHash) : undefined,
         ...result,
@@ -480,7 +501,7 @@ export class AuthService {
 }
 
 /** Kişinin yanıttaki hali: parola özeti yok, doğrulama durumu var. */
-function publicUser(u: { id: string; email: string | null; fullName: string; phone: string | null; emailVerifiedAt: Date | null; phoneVerifiedAt?: Date | null; avatarUpdatedAt?: Date | null }) {
+export function publicUser(u: { id: string; email: string | null; fullName: string; phone: string | null; emailVerifiedAt: Date | null; phoneVerifiedAt?: Date | null; avatarUpdatedAt?: Date | null }) {
   return {
     id: u.id,
     email: emailText(u.email),

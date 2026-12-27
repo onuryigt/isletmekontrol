@@ -64,11 +64,7 @@ export const TEXT = {
   newSale: /^Yeni satış/,
 };
 
-const CONN_RE = new RegExp(`(${[TEXT.online, TEXT.weak, TEXT.offline].map(esc).join('|')})`);
-
 export const sel = {
-  /** Üst çubuktaki bağlantı göstergesi (role=status, metinli). */
-  conn: (page) => page.getByRole('status').filter({ hasText: CONN_RE }).first(),
   /** Göstergeye dokunulacak öğe (düğme ise düğme, değilse göstergenin kendisi). */
   connButton: (page) => page.getByRole('button', { name: /^Bağlantı: / }),
   /** Kalem üzerindeki "Kuyrukta" rozeti (tam metin). */

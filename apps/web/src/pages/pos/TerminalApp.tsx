@@ -1,3 +1,4 @@
+import { cachedFloor, type CachedAccess } from './offline/cachedAccess';
 import { FiscalBoundary } from './FiscalTools';
 import { useKeepScreen } from './Handheld';
 /**
@@ -86,9 +87,9 @@ export function TerminalApp({
   const settings = cfg.settings;
   const sells = canSell(cfg.role);
   const tableSales = settings.tableSales && sells;
-  const floor = useFloor(api, live, fatal, tableSales);
   const membershipId = session.staff.membershipId;
-  const floorView = useMemo(() => withHubTickets(withLocalTickets(floor.floor, off.entries), off.hub.tickets), [floor.floor, off.entries, off.hub.tickets]);
+  const floor = useFloor(api, live, fatal, tableSales, membershipId);
+
 
   // POS-10a: çevrimdışı ayarı (eski sunucuda yok: açık, 240 dk), devralma yetkisi, deneme kipi yetkisi.
   useEffect(() => {
@@ -141,6 +142,22 @@ export function TerminalApp({
   const [historyOpen, setHistoryOpen] = useState(() => route === HISTORY_SCREEN);
   const opsFatal = useCallback((err: unknown) => onFatal(err), [onFatal]);
   const opsState = useTerminalOps(api, live, opsFatal, membershipId, historyOpen || (tableSales && view.kind === 'floor'));
+  const [permission, setPermission] = useState<{ owner: string; access: CachedAccess }>();
+  const owner = JSON.stringify([home.terminal.id, membershipId]);
+  useEffect(() => {
+    let current = true;
+    void rt.snapshots.cachedAccess(home.terminal.id, membershipId).then(access => {
+      if (current) setPermission({ owner, access });
+    });
+    return () => { current = false; };
+  }, [rt, owner, home.terminal.id, membershipId, floor.floor, opsState.ops, online]);
+  const stored = permission?.owner === owner ? permission.access : 'denied';
+  const access = stored === 'all' && opsState.ops?.can.viewAllTickets === false ? 'own' : stored;
+  const floorView = useMemo(() => {
+    const merged = withHubTickets(withLocalTickets(floor.floor, off.entries), off.hub.tickets);
+    if (!merged || (!floor.cached && !off.entries.length && !off.hub.tickets.length)) return merged;
+    return cachedFloor(merged, membershipId, access, !!floor.cached, floor.cached ? undefined : floor.floor);
+  }, [floor.floor, floor.cached, off.entries, off.hub.tickets, membershipId, access]);
   const charge = opsState.ops?.policy;
   const perGuest = !!charge?.serviceChargeAuto && charge.serviceChargeType === 'PER_GUEST'
     && charge.serviceChargeValue > 0 && charge.serviceChargeOrderTypes.includes('DINE_IN');
@@ -162,19 +179,37 @@ export function TerminalApp({
   const lastKnown = useCallback(
     async (id: string): Promise<Ticket | null> => {
       const open = rt.outbox.entries().find((e) => e.ticketId === id && e.kind === 'OPEN');
-      if (open) return rt.localTicket(open);
-      return rt.engine.knownTicket(id) ?? (await rt.snapshots.ticket(id));
+      const known = open ? rt.localTicket(open) : await rt.latestCachedTicket(id);
+      if (!known || known.status !== 'OPEN') return null;
+      const [allowed] = await rt.snapshots.visibleCached(home.terminal.id, membershipId, [known]);
+      return allowed ?? null;
     },
-    [rt],
+    [rt, home.terminal.id, membershipId],
   );
 
+  const hiddenTickets = useRef(new Set<string>());
+  if (floorView) {
+    hiddenTickets.current = new Set([...floorView.quickTickets, ...floorView.areas.flatMap(a => a.tables.flatMap(t => t.tickets))]
+      .filter(t => t.hidden && !t.amountUnknown).map(t => t.id));
+  }
   const openTicket = useCallback(
-    async (t: { id: string }) => {
+    async (t: { id: string; hidden?: boolean; amountUnknown?: boolean }) => {
+      const restricted = () => {
+        if ((!t.hidden || t.amountUnknown) && !hiddenTickets.current.has(t.id)) return false;
+        setNotice({ severity: 'warning', text: tr('Bu adisyonu görüntüleme yetkiniz yok.', 'You cannot view this ticket.') });
+        return true;
+      };
+      if (restricted()) return;
       const local = rt.outbox.entries().find((e) => e.ticketId === t.id && e.kind === 'OPEN');
-      if (local) return setView({ kind: 'sale', ticket: rt.localTicket(local), key: ++viewSeq });
+      if (local) {
+        const known = await lastKnown(t.id);
+        if (known && !restricted()) setView({ kind: 'sale', ticket: known, key: ++viewSeq });
+        return;
+      }
       try {
         if (rt.offline) throw new TypeError('Çevrimdışı');
         const fresh = await api.getTicket(t.id);
+        if (restricted()) return;
         if (fresh.status !== 'OPEN') {
           setNotice({ severity: 'warning', text: tr(`Adisyon #${fresh.number} artık açık değil.`, 'Ticket #{n} is closed.').replace('{n}', String(fresh.number)) });
           void floor.refresh();
@@ -185,6 +220,7 @@ export function TerminalApp({
         if (onFatal(err)) return;
         if (canReadSnapshot(err)) {
           const known = await lastKnown(t.id);
+          if (restricted()) return;
           if (known) {
             setView({ kind: 'sale', ticket: known, key: ++viewSeq });
             return;
@@ -266,6 +302,7 @@ export function TerminalApp({
     (table: FloorTable, area: FloorArea) => {
       if (!table.tickets.length) return startTable(table, area);
       if (table.tickets.length === 1 && !settings.multiTicket) return void openTicket(table.tickets[0]);
+      if (!settings.multiTicket && table.tickets.every(t => t.hidden && !t.amountUnknown)) return void openTicket(table.tickets[0]);
       setChooser({ table });
     },
     [startTable, openTicket, settings.multiTicket],
@@ -466,6 +503,7 @@ export function TerminalApp({
           staff={home.staff}
           initialTicket={view.ticket}
           onFloor={tableSales ? goFloor : undefined}
+          onFloorNotice={setNotice}
         />
       )}
       </ServiceNotices>
@@ -488,7 +526,8 @@ export function TerminalApp({
         <TicketChooser
           open
           tableName={chooser.table.name}
-          tickets={chooser.table.tickets}
+          tickets={(floorView?.areas.flatMap(a => a.tables).find(t => t.id === chooser.table.id) ?? chooser.table)
+            .tickets.filter(t => !t.hidden || t.amountUnknown)}
           now={floor.now()}
           membershipId={membershipId}
           canAdd={settings.multiTicket}

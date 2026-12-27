@@ -40,6 +40,26 @@ describe('dış asistan bağlama izni', () => {
   });
 });
 
+describe('başkasının adisyonunu görme izni', () => {
+  it('satış yapan her hazır rolde aynı kapsamla vardır', () => {
+    expect(moduleOfPermission('POS_VIEW_ALL_TICKETS')).toBe('POS');
+    for (const t of ROLE_TEMPLATES) {
+      const scope = new Map(t.permissions);
+      expect([t.key, scope.get('POS_VIEW_ALL_TICKETS')]).toEqual([t.key, scope.get('POS_SELL')]);
+    }
+  });
+});
+
+describe('bölümler arası birleştirme izni', () => {
+  it('masa birleştirebilen her hazır rolde aynı kapsamla vardır', () => {
+    expect(moduleOfPermission('POS_MERGE_AREAS')).toBe('POS');
+    for (const t of ROLE_TEMPLATES) {
+      const scope = new Map(t.permissions);
+      expect([t.key, scope.get('POS_MERGE_AREAS')]).toEqual([t.key, scope.get('POS_MERGE_TABLE')]);
+    }
+  });
+});
+
 describe('satış ekranı izin ayrıntısı (Kardo eşlemesi)', () => {
   it('adisyon iptali ve fiş yeniden yazdırma katalogda, POS modülüne bağlı', () => {
     for (const key of ['POS_TICKET_CANCEL', 'POS_REPRINT']) {
@@ -58,5 +78,23 @@ describe('satış ekranı izin ayrıntısı (Kardo eşlemesi)', () => {
     for (const key of ['SHIFT_LEAD', 'STAFF']) {
       expect(ROLE_TEMPLATES.find((t) => t.key === key)!.permissions.some(([p]) => p === 'POS_TICKET_CANCEL')).toBe(false);
     }
+  });
+});
+
+describe('rezervasyon izinleri', () => {
+  it('POS modülüne bağlı; göçteki eşlemeyle aynı dağılım', () => {
+    // Göç: garson atayabilen rezervasyon alır, satış ekranını yöneten gelmeme geçmişini görür.
+    for (const [key, source] of [['POS_RESERVATION', 'POS_ASSIGN_WAITER'], ['POS_GUEST_HISTORY', 'POS_MANAGE']] as const) {
+      expect(moduleOfPermission(key)).toBe('POS');
+      for (const t of ROLE_TEMPLATES) {
+        const scope = new Map(t.permissions);
+        expect([t.key, key, scope.get(key)]).toEqual([t.key, key, scope.get(source)]);
+      }
+    }
+  });
+
+  it('vardiya sorumlusu rezervasyonu yönetir ama gelmeme geçmişini görmez; personel ikisini de görmez', () => {
+    const has = (key: string) => (['POS_RESERVATION', 'POS_GUEST_HISTORY'] as const).map((p) => ROLE_TEMPLATES.find((t) => t.key === key)!.permissions.some(([k]) => k === p));
+    expect([has('SHIFT_LEAD'), has('STAFF'), has('BRANCH_MANAGER')]).toEqual([[true, false], [false, false], [true, true]]);
   });
 });

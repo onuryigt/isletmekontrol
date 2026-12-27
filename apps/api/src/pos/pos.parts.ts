@@ -116,8 +116,12 @@ import { OpenTicketNoticeService } from './drawer/open-ticket-notice.service';
 import { TillCashService } from './drawer/till-cash.service';
 import { CashLimitsController } from './cash-limits.controller';
 import { CashLimitsService } from './cash-limits.service';
-(POS_CONTROLLERS as unknown[]).push(DrawerController, DrawerPanelController, CashLimitsController);
-(POS_PROVIDERS as unknown[]).push(DrawerService, FiscalEnd, DrawerDayBackfill, TillWarningService, TillCashService, OpenTicketNoticeService, TillWarningScheduler, CashLimitsService, { provide: APP_INTERCEPTOR, useClass: DrawerErrors });
+import { CurrencyRatesController } from './currency-rates.controller';
+import { CurrencyRatesService } from './currency-rates.service';
+import { PriceListsController } from './price-lists/price-lists.controller';
+import { PriceListsService } from './price-lists/price-lists.service';
+(POS_CONTROLLERS as unknown[]).push(DrawerController, DrawerPanelController, CashLimitsController, CurrencyRatesController, PriceListsController);
+(POS_PROVIDERS as unknown[]).push(DrawerService, FiscalEnd, DrawerDayBackfill, TillWarningService, TillCashService, OpenTicketNoticeService, TillWarningScheduler, CashLimitsService, CurrencyRatesService, PriceListsService, { provide: APP_INTERCEPTOR, useClass: DrawerErrors });
 
 // POS sadakat programı, kartlar ve ürün kuralları
 import { PosLoyaltyController } from './pos-loyalty.controller';
@@ -198,7 +202,8 @@ import { KioskSettingsController } from './qr/kiosk-settings.controller';
 (POS_CONTROLLERS as unknown[]).push(KioskSettingsController);
 // Üye uygulamasındaki menünün şube ayarı (panel).
 import { AppSettingsController } from './qr/app-settings.controller';
-(POS_CONTROLLERS as unknown[]).push(AppSettingsController);
+import { SalesCounterController } from './qr/sales-counter.controller';
+(POS_CONTROLLERS as unknown[]).push(AppSettingsController, SalesCounterController);
 // Ürün etiketleri (misafir menüsünde süzgeç).
 import { ItemTagsController } from './qr/item-tags.controller';
 import { ItemTagsService } from './qr/item-tags';
@@ -225,6 +230,12 @@ import { CorporateService } from './corporate/corporate.service';
 (POS_CONTROLLERS as unknown[]).push(CorporatePanelController, CorporateTerminalController);
 (POS_PROVIDERS as unknown[]).push(CorporateService);
 
+// Hediye ve ön ödemeli kart (docs/sozlesme/hediye-karti.md)
+import { GiftCardPanelController, GiftCardTerminalController } from './gift-cards/gift-cards.controller';
+import { GiftCardsService } from './gift-cards/gift-cards.service';
+(POS_CONTROLLERS as unknown[]).push(GiftCardPanelController, GiftCardTerminalController);
+(POS_PROVIDERS as unknown[]).push(GiftCardsService);
+
 // Üstünlük turu (menü): ön izleme, şube fiyat matrisi, versiyon ulaşma durumu, seçenek satışları, zamanlı tükendi açılışı.
 import { PosMenuInsightsController } from './menu-insights.controller';
 import { PosMenuInsightsService } from './menu-insights.service';
@@ -241,3 +252,9 @@ import { PosSetupController } from './setup/setup.controller';
 import { PosSetupService } from './setup/setup.service';
 (POS_CONTROLLERS as unknown[]).push(PosSetupController);
 (POS_PROVIDERS as unknown[]).push(PosSetupService);
+
+// Rezervasyon, bekleme listesi ve misafir kartı: panel ve kasa uçları.
+import { ReservationsPanelController, ReservationsTerminalController } from './reservations/reservations.controller';
+import { ReservationsService } from './reservations/reservations.service';
+(POS_CONTROLLERS as unknown[]).push(ReservationsPanelController, ReservationsTerminalController);
+(POS_PROVIDERS as unknown[]).push(ReservationsService);

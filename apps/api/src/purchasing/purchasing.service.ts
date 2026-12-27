@@ -34,7 +34,7 @@ import { LedgerActor } from '../stock/stock-ledger';
 import { lockProducts, lockRows } from '../stock/stock-locks';
 import { NotificationsService } from '../notifications/notifications.service';
 import { checkScoreAlert } from './purchasing-score';
-import { CloseOrderDto, CreateOrderDto, CreateRequestDto, DecisionDto, MatchDto, OrderLineDto, OrderQueryDto, ReceiptLineDto, ReceiveDto, RequestQueryDto, RequestsToOrdersDto, ScheduleDto, ScopeQueryDto, SettingsDto, UnmatchQueryDto, UpdateOrderDto } from './purchasing.dto';
+import { CloseOrderDto, CreateOrderDto, CreateRequestDto, DecisionDto, MatchDto, OrderEditLineDto, OrderLineDto, OrderQueryDto, ReceiptLineDto, ReceiveDto, RequestQueryDto, RequestsToOrdersDto, ScheduleDto, ScopeQueryDto, SettingsDto, UnmatchQueryDto, UpdateOrderDto } from './purchasing.dto';
 import {
   compareInvoice,
   CompareInvoiceLine,
@@ -54,7 +54,7 @@ import {
 } from './purchasing';
 import { mailStatus } from './order-mail';
 import { orderLineUnits, refusedOnly } from './order-line-links';
-import { enterUnbackedReceipts, freeInvoiceStock, removeRefused, restoreRefused, settleRefused } from './unbacked-receipts';
+import { enterUnbackedReceipts, freeInvoiceStock, removeRefused, restoreRefused, settleRefused, lockSettled } from './unbacked-receipts';
 import { loadPriceBook, priceIn } from './supplier-prices';
 import { tmsg } from '../i18n/msg';
 import { trContains } from '../db/tr-search';
@@ -94,6 +94,15 @@ export const linePrice = (l: { unitPrice: Dec | null; exactUnitPrice: Dec | null
 const priceColumns = (price: Dec | null) => {
   const unitPrice = price && price.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
   return { unitPrice, exactUnitPrice: price && unitPrice && !price.eq(unitPrice) ? price : null };
+};
+/**
+ * Teslimde yazılan fiyat siparişinkinden farklı mı. Yarım kuruşa kadar fark,
+ * fiyatın yüzde 1'inden azsa yuvarlamadır; küçük fiyatta gerçek değişimdir
+ * (0,4 kuruştan 0'a inmek gibi).
+ */
+const priceDiffers = (ordered: Dec, received: number): boolean => {
+  const diff = dec(received).sub(ordered).abs();
+  return diff.gt(0.5) || (diff.gt(0) && diff.gte(ordered.mul(0.01)));
 };
 /** Fiyatı girilmemiş satır sayısı (tutarı toplama girmeyenler). */
 export const unpricedLines = (lines: readonly { unitPrice: Dec | null }[]): number => lines.filter((l) => l.unitPrice === null).length;
@@ -169,12 +178,23 @@ export class PurchasingService {
    * Sipariş satırlarını doğrular; fiyatsız satıra tedarikçinin sipariş günü
    * geçerli fiyatını, yoksa son alış fiyatını koyar.
    * Ekran fiyatı tam kuruş gösterir: düzeltmede değişmeden dönen yuvarlanmış
-   * fiyat, eski satırın (`old`) asıl fiyatını silmez.
+   * fiyat, eski satırın (`old`) asıl fiyatını silmez. Satır `priceMode` ile
+   * geldiyse tahmin yapılmaz: KEEP kimliği verilen satırın fiyatını korur, NEW
+   * yazılan fiyatı alır. Yalnız kimliği verilen satırda tahmin o satırla sınırlıdır.
    */
-  private async prepareLines(tx: Tx, businessId: string, supplierId: string, day: string, lines: OrderLineDto[], old: OrderRow['lines'] = []) {
+  private async prepareLines(tx: Tx, businessId: string, supplierId: string, day: string, lines: OrderEditLineDto[], old: OrderRow['lines'] = []) {
+    const oldOf = new Map(old.map((o) => [o.id, o]));
+    const named = new Set<string>();
+    for (const { id } of lines) {
+      if (!id) continue;
+      if (named.has(id)) throw new BadRequestException('Aynı satır iki kez girilmiş.');
+      // Satırlar her düzeltmede yeniden yazılır: tanınmayan kimlik eski ekrandan gelir.
+      if (!oldOf.has(id)) throw new ConflictException('Belge bu arada değişti; sayfayı yenileyip yeniden deneyin.');
+      named.add(id);
+    }
     const left = old.filter((o) => linePrice(o)?.isInteger() === false);
-    const keptPrice = (l: OrderLineDto): Dec | null => {
-      const same = left.filter((o) => o.productId === l.productId && o.unitId === l.unitId && Math.round(Number(linePrice(o))) === l.unitPrice);
+    const keptPrice = (l: OrderEditLineDto): Dec | null => {
+      const same = left.filter((o) => (l.id ? o.id === l.id : !named.has(o.id))).filter((o) => o.productId === l.productId && o.unitId === l.unitId && Math.round(Number(linePrice(o))) === l.unitPrice);
       const o = same.find((x) => x.quantity.eq(l.quantity)) ?? same[0];
       if (!o) return null;
       left.splice(left.indexOf(o), 1);
@@ -188,9 +208,18 @@ export class PurchasingService {
       if (!p || p.businessId !== businessId) throw new BadRequestException(tmsg('{sira}. satır: ürün bulunamadı.', { sira: i + 1 }));
       if (p.archivedAt) throw new BadRequestException(tmsg('{ad} arşivde; siparişe eklenemez.', { ad: p.name }));
       const { from, to } = unitsFor(units, l.unitId, p.unitId, p.name);
+      const given = (l.unitPrice ?? null) !== null;
+      if (l.priceMode && (l.priceMode === 'NEW' ? !given : given || !l.id)) throw new BadRequestException(tmsg('{sira}. satır: fiyat ya korunur ya da yeni fiyat yazılır; birini seçin.', { sira: i + 1 }));
+      const row = { productId: p.id, unitId: l.unitId, quantity: dec(l.quantity), note: l.note?.trim() || null, sortOrder: i };
+      if (l.priceMode === 'NEW') return { ...row, ...priceColumns(dec(l.unitPrice!)) };
+      if (l.priceMode === 'KEEP') {
+        const o = oldOf.get(l.id!)!;
+        if (o.productId !== l.productId || o.unitId !== l.unitId) throw new BadRequestException(tmsg('{sira}. satır: ürünü ya da birimi değişen satırın eski fiyatı korunamaz; yeni fiyat yazın.', { sira: i + 1 }));
+        return { ...row, unitPrice: o.unitPrice, exactUnitPrice: o.exactUnitPrice };
+      }
       const agreed = book.on(supplierId, p.id, day);
-      const price = (l.unitPrice ?? null) !== null ? (keptPrice(l) ?? dec(l.unitPrice!)) : ((agreed && priceIn(agreed, units, l.unitId)) ?? (p.lastCost ? convertUnitPrice(p.lastCost, to, from) : null));
-      return { productId: p.id, unitId: l.unitId, quantity: dec(l.quantity), ...priceColumns(price), note: l.note?.trim() || null, sortOrder: i };
+      const price = given ? (keptPrice(l) ?? dec(l.unitPrice!)) : ((agreed && priceIn(agreed, units, l.unitId)) ?? (p.lastCost ? convertUnitPrice(p.lastCost, to, from) : null));
+      return { ...row, ...priceColumns(price) };
     });
     documentTotal(prepared.map((l) => ({ name: products.get(l.productId)!.name, price: linePrice(l), total: money(l.quantity, linePrice(l)) })));
     return prepared;
@@ -994,7 +1023,10 @@ export class PurchasingService {
       await tx.purchaseOrder.update({ where: { id }, data: { status: next } });
       const short = fresh.filter((x) => Number(x.receivedQuantity) + EPS < Number(x.quantity)).length;
       const over = fresh.filter((x) => Number(x.receivedQuantity) > Number(x.quantity) + EPS).length;
-      const priceChanged = prepared.filter(({ l, ol }) => l.unitPrice !== undefined && l.unitPrice !== null && ol.unitPrice !== null && Math.abs(l.unitPrice - Number(linePrice(ol))) > 0.5).length;
+      const priceChanged = prepared.filter(({ l, ol }) => {
+        const ordered = linePrice(ol);
+        return ordered !== null && l.unitPrice !== undefined && l.unitPrice !== null && priceDiffers(ordered, l.unitPrice);
+      }).length;
       await audit(tx, access, {
         action: 'purchase.received',
         entityType: 'PURCHASE_ORDER',
@@ -1021,8 +1053,11 @@ export class PurchasingService {
       if (order.matches.length) throw new ConflictException('Sipariş faturayla eşlenmiş; önce eşlemeyi kaldırın.');
       if (order.invoiceLinks.length) throw new ConflictException('Siparişin satırları faturaya bağlı; önce bağları kaldırın.');
       const name = await actorName(tx, access);
-      for (const entryId of [...(r.stockEntryId ? [r.stockEntryId] : []), ...r.lateEntryIds]) {
-        await lockRows(tx, 'stock_entries', [entryId]);
+      const entryIds = [...(r.stockEntryId ? [r.stockEntryId] : []), ...r.lateEntryIds];
+      // Giriş iptali ve geri çevrilenin dönüşü ayrı yazılır; ürünler baştan birlikte kilitlenmezse ters sıralı iki istek birbirini bekler.
+      await lockRows(tx, 'stock_entries', entryIds);
+      await lockProducts(tx, r.lines.map((l) => l.productId));
+      for (const entryId of entryIds) {
         const entry = await tx.stockEntry.findUnique({ where: { id: entryId }, select: { status: true } });
         if (entry?.status === 'ACTIVE') await this.entries.cancelIn(tx, { accountId: access.accountId, userId: access.userId, name }, entryId, `Sipariş ${orderNo(order.number)} teslimi geri alındı: ${dto.reason.trim()}`, access);
       }
@@ -1108,6 +1143,8 @@ export class PurchasingService {
     return this.db.run(access, async (tx) => {
       // Fatura siparişten önce kilitlenir (fatura onayı da bu sırayı izler).
       await lockRows(tx, 'ledger_invoices', [dto.invoiceId]);
+      const guard = await tx.purchaseInvoiceStockGuard.findUnique({ where: { invoiceId: dto.invoiceId }, select: { orderId: true } });
+      await lockRows(tx, 'purchase_orders', guard ? [id, guard.orderId] : [id]);
       const { order } = await this.loadOrder(tx, access, id, ['STOCK_MANAGE'], true);
       if (['DRAFT', 'CANCELLED'].includes(order.status)) throw new ConflictException('Taslak ya da iptal edilmiş sipariş faturayla eşlenemez.');
       const inv = await tx.ledgerInvoice.findUnique({ where: { id: dto.invoiceId }, select: { id: true, businessId: true, kind: true, partyType: true, partyId: true, isReturn: true, status: true, documentNo: true, deletedAt: true } });
@@ -1141,8 +1178,9 @@ export class PurchasingService {
         },
       });
       // Eşleme yeniden kurulunca önceki kaldırmanın stok koruması gereksizdir (eşleme kendisi korur).
-      const guard = await tx.purchaseInvoiceStockGuard.findUnique({ where: { invoiceId: inv.id }, select: { orderId: true } });
       await tx.purchaseInvoiceStockGuard.deleteMany({ where: { invoiceId: inv.id } });
+      // İki siparişin ve faturanın girişinin ürünleri baştan birlikte kilitlenir.
+      await lockSettled(tx, guard ? [id, guard.orderId] : [id], inv.id);
       // Koruma başka bir siparişindi: o siparişin teslimini artık bu fatura karşılamaz.
       if (guard && guard.orderId !== id) await enterUnbackedReceipts(tx, this.entries, { accountId: access.accountId, userId: access.userId, name }, [guard.orderId], `${inv.documentNo} faturası ${orderNo(order.number)} siparişine eşlendi`);
       // Mal teslimle stoğa girdiyse, faturanın kendi stok girişi mükerrerdir.

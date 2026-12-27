@@ -6,11 +6,12 @@
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { IDBFactory } from 'fake-indexeddb';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_SETTINGS } from '../../lib/posFloor';
 import { ac, adet, dur, ekle, korumaSunucusu, kuyruk, opsOf, urun } from './kesintiKorumaKit';
 import { home } from './offlineTestKit';
+import { Snapshots } from './offline/snapshots';
 
 const UYARI = 'İşlem ayarları alınamadı.';
 const yenile = () => screen.queryByRole('button', { name: 'Yenile' });
@@ -100,4 +101,16 @@ describe('işlem ayarları alınamayınca', () => {
     expect(screen.queryByText(UYARI)).toBeNull();
     expect(yenile()).toBeNull();
   });
+});
+
+it.each([401, 403])('işlem ayarı %s gelince yalnız yetki reddi kaydedilir', async kod => {
+  const write = vi.spyOn(Snapshots.prototype, 'saveOps');
+  try {
+    const { srv, durum } = kur(kod);
+    ac(srv, new IDBFactory(), true);
+    await waitFor(() => expect(durum.istek).toBeGreaterThan(0));
+    await dur();
+    if (kod === 401) expect(write).not.toHaveBeenCalled();
+    else expect(write).toHaveBeenCalledWith(expect.any(String), 'm-ayse', null, true);
+  } finally { write.mockRestore(); }
 });

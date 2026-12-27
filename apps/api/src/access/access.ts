@@ -39,6 +39,8 @@ export interface AccessInput {
    * kuran her yer bunu verir.
    */
   tillOnly?: boolean;
+  /** Gözünden görme: bakan ve görülen kişi. Bkz. `Access.isAbout`. */
+  about?: readonly string[];
 }
 
 export interface BranchRef {
@@ -78,10 +80,12 @@ export class Access {
   private readonly memberBusinessIds: Set<string>;
 
   private readonly unitBranches: AccessInput['unitBranches'];
+  private readonly about: readonly string[];
   private restrictedBranches?: ReadonlySet<string>;
 
   constructor(input: AccessInput) {
     this.unitBranches = input.unitBranches;
+    this.about = input.about ?? [];
     this.userId = input.userId;
     this.accountId = input.accountId;
     this.membershipId = input.membershipId;
@@ -139,13 +143,32 @@ export class Access {
       userId: this.userId, accountId: this.accountId, membershipId: this.membershipId,
       roleId: this.roleId, isOwner: this.isOwner,
       unitBusinessIds: [...this.directBusinessIds], unitBranches: this.unitBranches,
-      modules: [...this.modules],
+      modules: [...this.modules], about: this.about,
       permissions: [...this.rolePerms].map(([permission, scope]) => ({
         permission, scope: SCOPE_RANK[scope] > SCOPE_RANK[max] ? max : scope,
       })),
     });
     for (const [key, ids] of this.excluded) limited.excluded.set(key, ids);
     limited.restrictedBranches = new Set([...(this.restrictedBranches ?? []), ...(blocked ?? [])]);
+    return limited;
+  }
+
+  /**
+   * Aynı kişi, yalnız verilen izinlerle. PIN'le açılan kasa oturumu kişinin
+   * panel yetkisini taşımaz (`PIN_PERMISSIONS`). Birimleri, açık modüller ve
+   * şube kapamaları değişmez; hiçbir izin eklenmez. `as`: yetki kişinin
+   * kendisi olarak kullanılmıyor (gözünden görme); kişinin yerine bu kimlik geçer.
+   */
+  only(keys: ReadonlySet<string>, as?: { userId: string; membershipId: string; about: readonly string[] }): Access {
+    const limited = new Access({
+      userId: as?.userId ?? this.userId, accountId: this.accountId, membershipId: as?.membershipId ?? this.membershipId,
+      roleId: this.roleId, isOwner: this.isOwner,
+      unitBusinessIds: [...this.directBusinessIds], unitBranches: this.unitBranches,
+      modules: [...this.modules], about: as?.about ?? this.about,
+      permissions: [...this.rolePerms].filter(([permission]) => keys.has(permission)).map(([permission, scope]) => ({ permission, scope })),
+    });
+    for (const [key, ids] of this.excluded) limited.excluded.set(key, ids);
+    limited.restrictedBranches = this.restrictedBranches;
     return limited;
   }
 
@@ -159,7 +182,7 @@ export class Access {
       userId: this.userId, accountId: this.accountId, membershipId: this.membershipId,
       roleId: this.roleId, isOwner: this.isOwner,
       unitBusinessIds: [...this.directBusinessIds], unitBranches: this.unitBranches,
-      modules: [...this.modules],
+      modules: [...this.modules], about: this.about,
       permissions: [...this.rolePerms].map(([permission, scope]) => ({ permission, scope })),
     });
     for (const [key, ids] of this.excluded) limited.excluded.set(key, ids);
@@ -177,6 +200,16 @@ export class Access {
       [...this.excluded].map(([key, ids]) => [key, [...ids].sort()]),
       [...(this.restrictedBranches ?? [])].sort(),
     ]);
+  }
+
+  /**
+   * Kayıt, bakanın kendisi hakkında mı? "Kimse kendi hakkındaki kaydı yönetici
+   * gözüyle göremez" kuralı buna bakar. Gözünden görmede hem bakan hem görülen
+   * kişi için doğrudur; kişinin kendine ait olanı AÇAN yerler bunu kullanmaz,
+   * `membershipId`ye bakar.
+   */
+  isAbout(membershipId: string): boolean {
+    return membershipId === this.membershipId || this.about.includes(membershipId);
   }
 
   scopeOf(permission: string): PermissionScope | undefined {
@@ -329,5 +362,18 @@ export class Access {
       if (mine === 'BUSINESS') return this.memberBusinessIds.has(branch.businessId);
       return this.branchIds.has(branch.id) || this.directBusinessIds.has(branch.businessId);
     });
+  }
+
+  /**
+   * Bu kişi, diğerinin bütün yetkilerini en az aynı genişlikte taşıyor mu?
+   * İki tarafta da kişiye özel istisnalar sayılır; hesap sahibinin yetkisini
+   * yalnız hesap sahibi taşır. "Kendisi" kapsamındaki izinler (kendi mesaisi,
+   * kendi izni) başkası üzerinde yetki vermediği için karşılaştırılmaz.
+   * `counted`: yalnız bu izinler karşılaştırılır.
+   */
+  holdsAllOf(other: Access, counted: (permission: string) => boolean = () => true): boolean {
+    if (this.isOwner) return true;
+    if (other.isOwner) return false;
+    return this.canGrant([...other.rolePerms].filter(([permission, scope]) => scope !== 'OWN' && counted(permission)).map(([permission, scope]) => ({ permission, scope })));
   }
 }

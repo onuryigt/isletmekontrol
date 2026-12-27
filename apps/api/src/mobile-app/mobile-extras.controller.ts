@@ -5,9 +5,10 @@ import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, Public } from '../common/decorators';
 import { RateLimit } from '../common/rate-limit';
-import { AppConsentDto, AppOrderDto, AppProfileDto, AppRateDto, AppRedeemDto, AutoRuleDto, BranchInfoDto, BusinessQueryDto, GiftProductDto, RedeemCodeDto, RatingQueryDto, ReplyDto, ReportExportQueryDto, ReportQueryDto } from './mobile-app.dto';
+import { AppConsentDto, AppOrderDto, AppProfileDto, AppRateDto, AppRedeemDto, AppSuggestionDto, AutoRuleDto, BranchInfoDto, BusinessQueryDto, GiftProductDto, RedeemCodeDto, RatingQueryDto, ReplyDto, ReportExportQueryDto, ReportQueryDto } from './mobile-app.dto';
 import { requestLanguage } from '../i18n/language';
 import { AutoKind, MobileExtrasService } from './mobile-extras.service';
+import { MobileSuggestionsService } from './mobile-suggestions.service';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 
@@ -16,7 +17,7 @@ const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 @Public()
 @RateLimit({ name: 'musteri-uygulamasi', limit: 120, windowSec: 60, by: ['ip'] })
 export class MobileExtrasAppController {
-  constructor(private readonly x: MobileExtrasService) {}
+  constructor(private readonly x: MobileExtrasService, private readonly suggestions: MobileSuggestionsService) {}
 
   @Get('branches')
   branches(@Headers('x-app-token') token: string) {
@@ -43,6 +44,17 @@ export class MobileExtrasAppController {
   @Post('ratings')
   rate(@Headers('x-member-session') session: string, @Body() dto: AppRateDto) {
     return this.x.rate(session, dto);
+  }
+
+  @Get('suggestions')
+  mySuggestions(@Headers('x-member-session') session: string) {
+    return this.suggestions.list(session);
+  }
+
+  @Post('suggestions')
+  @RateLimit({ name: 'musteri-uygulamasi-oneri', limit: 20, windowSec: 3600, by: ['ip'] })
+  suggest(@Headers('x-member-session') session: string, @Body() dto: AppSuggestionDto) {
+    return this.suggestions.create(session, dto);
   }
 
   @Put('profile')

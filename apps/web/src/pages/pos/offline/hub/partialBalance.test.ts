@@ -14,7 +14,7 @@ describe('eksik fiyatla kısmi ödeme', () => {
   it('ilk ödemeden sonra kalan doğrulanır, ana kasanın ürün fiyatı gibi yayınlanmaz', () => {
     const v = view(pay(3500, 7500));
     expect(v.ticket.net).toBeUndefined();
-    expect(payStale(pay(7500, 7500), v)).toMatch(/4000/);
+    expect(payStale(pay(7500, 7500), v)).toMatch(/kalan ₺40,00/);
     expect(payStale(pay(4000, 4000), v)).toBeNull();
     expect(payStale(pay(1), v)).toBeTruthy();
     expect(payStale(pay(4001, 4000), v)).toBeTruthy();

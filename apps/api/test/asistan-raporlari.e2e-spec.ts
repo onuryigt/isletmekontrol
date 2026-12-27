@@ -33,6 +33,7 @@ const DEFAULT_RANGE: Record<string, string> = {
   menu_suggestions: '22 Kasım 2026 – 21 Aralık 2026',
   weekly_deviations: '15 Aralık 2026 – 21 Aralık 2026',
   staff_hours: '21 Aralık 2026',
+  staff_demographics: 'Bugün (21 Aralık 2026)',
   daily_sales: '15 Aralık 2026 – 21 Aralık 2026',
   top_products: '14 Aralık 2026 – 20 Aralık 2026',
 };
@@ -119,7 +120,7 @@ describe('asistan rapor yanıtları', () => {
     A = await signup(app, 'Rapor Kafe');
     B = await signup(app, 'Öbür Lokanta');
     for (const m of ['AI', 'FINANCE', 'STOCK', 'POS', 'LOYALTY']) await api().put(`/modules/${m}`).send({ enabled: true }).expect(200);
-    for (const m of ['AI', 'FINANCE', 'POS', 'LOYALTY']) await api(B.token, B).put(`/modules/${m}`).send({ enabled: true }).expect(200);
+    for (const m of ['AI', 'FINANCE', 'STOCK', 'POS', 'LOYALTY']) await api(B.token, B).put(`/modules/${m}`).send({ enabled: true }).expect(200);
     kadikoy = (await api().post('/branches').send({ businessId: A.businessId, name: 'Kadıköy' }).expect(201)).body.id;
 
     const wide = ['SALES_VIEW', 'ATTENDANCE_VIEW', 'FINANCE_VIEW'].map((permission) => ({ permission, scope: 'ACCOUNT' }));

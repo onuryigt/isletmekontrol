@@ -318,7 +318,7 @@ export async function escalatedAcrossBranches(tx: Tx, a: Access, now: Date, noti
   return {
     model: await businessModel(tx, a.accountId), hq: isHq(a),
     items: rows.map(r => ({
-      id: r.id, branchId: r.branchId, branch: names.get(r.branchId) ?? '', number: r.number, source: r.source, category: r.category, critical: r.critical,
+      id: r.id, branchId: r.branchId, branch: names.get(r.branchId) ?? '', number: r.number, source: r.source, fromApp: r.fromApp, category: r.category, critical: r.critical,
       status: r.status, summary: r.summary, createdAt: r.createdAt, dueAt: r.dueAt, escalatedAt: r.escalatedAt, escalatedTo: r.escalatedTo,
     })),
   };

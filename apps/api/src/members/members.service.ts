@@ -9,7 +9,8 @@ import {
 } from '@nestjs/common';
 
 import { Access } from '../access/access';
-import { seesMember } from '../access/member-visibility';
+import { coversAllUnits, seesMember } from '../access/member-visibility';
+import { assertMayChange } from '../access/person-rights';
 import { audit } from '../audit/audit';
 import { changed } from '../audit/changes';
 import { PrismaService, Tx } from '../db/prisma.service';
@@ -17,18 +18,23 @@ import { onCommit } from '../db/request-context';
 import { lockRow } from '../db/row-lock';
 import { MAIL_SENDER, MailSender, sendsRealMail } from '../mail/mail';
 import { invitationMail } from '../mail/templates';
-import { choosePin, endTillSessions, lockAccountPins, removeStaffPin, sellBranches } from '../pos/pin-assign';
+import { settleCourierShifts, lockCourierShifts } from '../pos/delivery/courier-guard';
+import { beginMemberChange, finishMemberChange } from '../pos/member-change';
+import { choosePin, endTillSessions, lockAccountPins, removeGivenPin, removeStaffPin, sellBranches } from '../pos/pin-assign';
 import { runPinTx } from '../pos/pin-queue';
+import { assertApproverPinKept } from '../pos/refund-rule';
+import { coversWhole } from '../personnel/person';
 import { PersonnelFileStorage } from '../personnel/personnel-file-storage';
 import { CreateInvitationDto, UnitDto, UpdateMemberDto } from './dto';
 import { buildInvitationToken, newInvitationSecret } from './invitation-token';
 import { tmsg } from '../i18n/msg';
-import { accountLanguage } from '../i18n/language';
+import { accountLanguage, requestLanguage } from '../i18n/language';
 import { customerUrl } from '../platform/portal';
 import { checkOnboardingInvitation } from './onboarding-invitation';
 import { loginTypeOf } from './login-type';
 import { MEMBER_ROW_INCLUDE, memberRow, unitViews } from './member-row';
 import { assertMemberVersion, memberVersion } from './member-version';
+import { revokePhoneLinks } from './revoke-phone-links';
 import { assertTillBranches, assertTillRole, assertTillRoom, canRemoveTillStaff, tillBranchInvalid, tillHistory, TILL_MAX_BRANCHES } from './till-rules';
 
 export const INVITATION_TTL_DAYS = 7;
@@ -44,6 +50,8 @@ interface ResolvedUnit {
   branchArchivedAt?: Date | null;
 }
 
+const unitKeys = (units: { businessId?: string | null; branchId?: string | null }[]) =>
+  [...new Set(units.map((u) => `${u.businessId ?? ''}/${u.branchId ?? ''}`.toLowerCase()))].sort().join();
 const uniqueBranches = (units: UnitDto[]) => [...new Map(units.map((u) => [u.branchId!.toLowerCase(), u])).values()];
 
 @Injectable()
@@ -77,9 +85,7 @@ export class MembersService {
   }
 
   private unitsCovered(access: Access, permission: string, units: ResolvedUnit[]) {
-    if (access.scopeOf(permission) === 'ACCOUNT') return true;
-    if (units.length === 0) return false;
-    return units.every((u) => access.coversUnit(permission, u, u.branchBusinessId));
+    return coversAllUnits(access, permission, units);
   }
 
   private toResolved(units: { businessId: string | null; branchId: string | null; branch: { businessId: string; archivedAt?: Date | null } | null }[]) {
@@ -103,12 +109,10 @@ export class MembersService {
     });
   }
 
-  /** Kişinin işlem açılmadan önceki hali: hesabın PIN kilidi gerekecek mi? */
-  private async peek(access: Access, membershipId: string) {
-    const m = await this.db.run(access, (tx) =>
-      tx.membership.findUnique({ where: { id: membershipId }, select: { leftOn: true, user: { select: { tillAccountId: true } } } }),
-    );
-    return { till: !!m && loginTypeOf(m.user) === 'TILL', departed: !!m?.leftOn };
+  /** Kişi işlem açılmadan önce de ayrılmış mıydı? */
+  private async departed(access: Access, membershipId: string) {
+    const m = await this.db.run(access, (tx) => tx.membership.findUnique({ where: { id: membershipId }, select: { leftOn: true } }));
+    return !!m?.leftOn;
   }
 
   /** İşlem kaydı için birimlerin adları (şube yoksa bütün işletme). */
@@ -121,32 +125,44 @@ export class MembersService {
   }
 
   async update(access: Access, membershipId: string, dto: UpdateMemberDto) {
-    const seen = await this.peek(access, membershipId);
-    const pins = seen.till || (dto.status === 'ACTIVE' && seen.departed);
-    const work = async (tx: Tx) => {
-      // Kilit sırası her yerde aynı: hesabın PIN kilidi, sonra üyelik satırı. Kişi kilitlerden sonra okunur.
-      if (pins) await lockAccountPins(tx, access.accountId);
+    const seenDeparted = dto.status === 'ACTIVE' && (await this.departed(access, membershipId));
+    const lang = await requestLanguage();
+    return runPinTx(this.db, access, async (tx) => {
+      // Kilit sırası her yerde aynı: hesabın PIN kilidi, şubelerin paket kilidi, sonra üyelik satırı. Kişi kilitlerden sonra okunur.
+      const change = await beginMemberChange(tx, access.accountId, { ids: [membershipId] });
       await lockRow(tx, 'memberships', membershipId);
       const target = await tx.membership.findUnique({
         where: { id: membershipId },
         include: { role: true, user: { select: { fullName: true, tillAccountId: true } }, units: { include: { branch: { select: { businessId: true, archivedAt: true } } } } },
       });
-      if (!target) throw new NotFoundException('Kişi bulunamadı.');
+      if (!target) throw new NotFoundException({ statusCode: 404, code: 'MEMBER_NOT_FOUND', message: 'Kişi bulunamadı.' });
       if (target.id === access.membershipId && !access.isOwner) {
-        throw new ForbiddenException('Kendi rolünüzü veya şubenizi değiştiremezsiniz.');
+        throw new ForbiddenException({ statusCode: 403, code: 'MEMBER_SELF', message: 'Kendi rolünüzü veya şubenizi değiştiremezsiniz.' });
       }
       if (target.role.isOwner && !access.isOwner) {
-        throw new ForbiddenException('Hesap sahibini yalnızca hesap sahibi değiştirebilir.');
+        throw new ForbiddenException({ statusCode: 403, code: 'MEMBER_OWNER', message: 'Hesap sahibini yalnızca hesap sahibi değiştirebilir.' });
       }
-      if (!this.unitsCovered(access, 'MEMBER_MANAGE', this.toResolved(target.units))) {
-        throw new ForbiddenException('Bu kişiyi yönetme yetkiniz yok.');
-      }
+      const renamed = dto.fullName != null && dto.fullName !== target.user.fullName;
+      const roleChanges = !!dto.roleId && dto.roleId !== target.roleId;
+      const unitsChange = !!dto.units && unitKeys(dto.units) !== unitKeys(target.units);
+      const statusChanges = !!dto.status && dto.status !== target.status;
+      const disables = statusChanges && dto.status === 'DISABLED';
+      // Yalnız pasife almada işten çıkıştaki kural da yeter: kapatılmış şubeye bakılmaz.
+      const covered =
+        this.unitsCovered(access, 'MEMBER_MANAGE', this.toResolved(target.units)) ||
+        (disables && !roleChanges && !unitsChange && !renamed && coversWhole(access, 'MEMBER_MANAGE', target));
+      if (!covered) throw new ForbiddenException({ statusCode: 403, code: 'MEMBER_NOT_COVERED', message: 'Bu kişiyi yönetme yetkiniz yok.' });
+      await assertMayChange(tx, access, target.id, ...(roleChanges || unitsChange ? (['RIGHTS'] as const) : []), ...(statusChanges ? (['EMPLOYMENT'] as const) : []));
 
       assertMemberVersion(dto.expectedVersion, target);
 
       // Ayrılışı bu sırada kaydedilen kişi, ayrılıştan habersiz gönderilen istekle geri alınmaz.
-      if (dto.status === 'ACTIVE' && target.leftOn && !seen.departed) {
+      if (dto.status === 'ACTIVE' && target.leftOn && !seenDeparted) {
         throw new ConflictException({ statusCode: 409, code: 'MEMBER_CHANGED', message: 'Kişinin işten ayrılışı az önce kaydedildi. Sayfayı yenileyip yeniden deneyin.' });
+      }
+      // Sürüm göndermeyen ekran kişiyi hâlâ çalışıyor sanıyor olabilir: ayrılış sessizce silinmez.
+      if (dto.status === 'ACTIVE' && target.leftOn && dto.expectedVersion == null) {
+        throw new ConflictException({ statusCode: 409, code: 'MEMBER_DEPARTED', message: 'Bu kişinin işten ayrılışı kayıtlı. Yeniden çalışacaksa kişi kartından yeniden işe alın.' });
       }
 
       const till = loginTypeOf(target.user) === 'TILL';
@@ -154,37 +170,36 @@ export class MembersService {
         throw new BadRequestException({ statusCode: 400, code: 'MEMBER_NAME_LOCKED', message: 'Panel üyesi adını kendi hesabından değiştirir.' });
       }
       if (till && dto.units) this.assertTillUnits(dto.units);
+      // İş kalan vardiya, ayrılıştaki gibi, kişi pasife alınmadan önce kapatılır.
+      if (disables) await settleCourierShifts(tx, access, change.shifts);
 
-      if (dto.roleId && dto.roleId !== target.roleId) {
+      if (roleChanges) {
         const role = await tx.role.findUnique({ where: { id: dto.roleId }, include: { permissions: true } });
-        if (!role) throw new BadRequestException('Rol bulunamadı.');
+        if (!role) throw new BadRequestException({ statusCode: 400, code: 'ROLE_NOT_FOUND', message: 'Rol bulunamadı.' });
         if (role.isOwner && !access.isOwner) {
-          throw new ForbiddenException('Hesap Sahibi rolünü yalnızca hesap sahibi verebilir.');
+          throw new ForbiddenException({ statusCode: 403, code: 'ROLE_OWNER_ONLY', message: 'Hesap Sahibi rolünü yalnızca hesap sahibi verebilir.' });
         }
         if (!access.canGrant(role.permissions)) {
-          throw new ForbiddenException('Kendi yetkinizden geniş bir rol veremezsiniz.');
+          throw new ForbiddenException({ statusCode: 403, code: 'ROLE_ABOVE_YOUR_RIGHTS', message: 'Kendi yetkinizden geniş bir rol veremezsiniz.' });
         }
-        if (till) assertTillRole(access, role);
+        if (till) assertTillRole(access, role, lang);
       }
 
       let newUnits: ResolvedUnit[] | undefined;
-      if (dto.units) {
+      if (dto.units && unitsChange) {
         newUnits = await this.resolveUnits(tx, till ? uniqueBranches(dto.units) : dto.units);
         if (!this.unitsCovered(access, 'MEMBER_MANAGE', newUnits)) {
           throw new ForbiddenException('Kişiyi yetkiniz dışındaki bir birime atayamazsınız.');
         }
       }
 
-      const losesOwner =
-        target.role.isOwner &&
-        ((dto.roleId && dto.roleId !== target.roleId) || dto.status === 'DISABLED');
+      const losesOwner = target.role.isOwner && (roleChanges || dto.status === 'DISABLED');
       if (losesOwner) await this.assertAnotherOwner(tx, target.id);
       if (till) await this.checkTillPlace(tx, access, target.id, { status: target.status, units: this.toResolved(target.units) }, dto.status ?? target.status, newUnits);
 
       // Ayrılmış kişi yeniden etkinleştirilirse ayrılış bilgileri de kalkar
       // (39. aşama): "ayrıldı" yalnızca pasif üyelikte durabilir.
       const rehired = dto.status === 'ACTIVE' && !!target.leftOn;
-      const renamed = dto.fullName != null && dto.fullName !== target.user.fullName;
       if (renamed) await tx.user.update({ where: { id: target.userId }, data: { fullName: dto.fullName! } });
       await tx.membership.update({
         where: { id: target.id },
@@ -197,6 +212,7 @@ export class MembersService {
       // Pasif kişi kasadan düşer, PIN'i durur (pasiflik geçicidir). Yeniden işe alınana yeni PIN verilir.
       if (rehired) await removeStaffPin(tx, access.accountId, target.id);
       else if (dto.status === 'DISABLED') await endTillSessions(tx, target.id);
+      if (disables) await revokePhoneLinks(tx, target.id);
       if (newUnits) {
         await tx.membershipUnit.deleteMany({ where: { membershipId: target.id } });
         if (newUnits.length) {
@@ -205,28 +221,31 @@ export class MembersService {
           });
         }
       }
+      // Kasada yetkisi artan kişi (`pin-authority`), başkasının verdiği PIN'le kalmaz; hesap sahibi olan da.
+      const gained = await finishMemberChange(tx, access, { ...change, shifts: disables ? [] : change.shifts });
       const after = await tx.membership.findUnique({
         where: { id: target.id },
-        include: { role: { select: { id: true, name: true } }, units: { select: { businessId: true, branchId: true, branch: { select: { businessId: true, archivedAt: true } } } }, user: { select: { email: true, fullName: true, tillAccountId: true } } },
+        include: { role: { select: { id: true, name: true, isOwner: true } }, units: { select: { businessId: true, branchId: true, branch: { select: { businessId: true, archivedAt: true } } } }, user: { select: { email: true, fullName: true, tillAccountId: true } } },
       });
+      const pinRemoved = gained > 0 || (!!after?.role.isOwner && !target.role.isOwner && (await removeGivenPin(tx, access.accountId, target.id)));
       await audit(tx, access, {
         action: 'member.updated',
         entityType: 'Membership',
         entityId: target.id,
         meta: {
           email: after?.user.email,
-          ...(dto.roleId && dto.roleId !== target.roleId ? { roleFrom: target.role.name, roleTo: after?.role.name } : {}),
-          ...(dto.status && dto.status !== target.status ? { statusFrom: target.status, statusTo: dto.status } : {}),
+          ...(roleChanges ? { roleFrom: target.role.name, roleTo: after?.role.name } : {}),
+          ...(statusChanges ? { statusFrom: target.status, statusTo: dto.status } : {}),
           ...(newUnits ? { unitsChanged: true, ...changed({ units: await this.unitNames(tx, target.units) }, { units: await this.unitNames(tx, newUnits) }) } : {}),
           ...(renamed ? { nameChanged: true } : {}),
           ...(rehired ? { rehired: true } : {}),
+          ...(pinRemoved ? { pinRemoved: true } : {}),
         },
       });
       if (!after) return after;
-      const { user: _user, ...rest } = after;
-      return { ...rest, units: unitViews(access, after), version: memberVersion(after) };
-    };
-    return pins ? runPinTx(this.db, access, work) : this.db.run(access, work);
+      const { user: _user, role, ...rest } = after;
+      return { ...rest, role: { id: role.id, name: role.name }, units: unitViews(access, after), version: memberVersion(after), ...(pinRemoved ? { pinRemoved } : {}) };
+    });
   }
 
   /** Kasa personeli yalnız şubeye bağlanır; işletmenin tamamına ya da hiçbir yere bağlanamaz. */
@@ -268,24 +287,25 @@ export class MembersService {
   }
 
   private async removeRow(access: Access, membershipId: string) {
-    const { till } = await this.peek(access, membershipId);
-    const work = async (tx: Tx) => {
-      // Süren giriş ve kayıt bitsin; bundan sonra bu kişiye yeni kayıt bağlanamaz.
-      if (till) {
-        await lockAccountPins(tx, access.accountId);
-        await tx.$queryRaw`SELECT id FROM memberships WHERE id = ${membershipId}::uuid FOR UPDATE`;
-      }
+    return runPinTx(this.db, access, async (tx) => {
+      // Süren giriş, teslimat ve kayıt bitsin; bundan sonra bu kişiye yeni kayıt bağlanamaz.
+      await lockAccountPins(tx, access.accountId);
+      const shifts = await lockCourierShifts(tx, access.accountId, [membershipId]);
+      await tx.$queryRaw`SELECT id FROM memberships WHERE id = ${membershipId}::uuid FOR UPDATE`;
       const target = await tx.membership.findUnique({
         where: { id: membershipId },
-        include: { role: true, units: { include: { branch: { select: { businessId: true } } } } },
+        include: { role: true, user: { select: { tillAccountId: true } }, units: { include: { branch: { select: { businessId: true } } } } },
       });
       if (!target) throw new NotFoundException('Kişi bulunamadı.');
+      const till = loginTypeOf(target.user) === 'TILL';
       if (target.role.isOwner) {
         if (!access.isOwner) throw new ForbiddenException('Hesap sahibini yalnızca hesap sahibi çıkarabilir.');
         await this.assertAnotherOwner(tx, target.id);
       } else if (!this.unitsCovered(access, 'MEMBER_MANAGE', this.toResolved(target.units))) {
         throw new ForbiddenException('Bu kişiyi yönetme yetkiniz yok.');
       }
+      await assertMayChange(tx, access, target.id, 'EMPLOYMENT');
+      await settleCourierShifts(tx, access, shifts);
       const person = await tx.user.findUnique({ where: { id: target.userId }, select: { email: true, fullName: true } });
       if (till) {
         const history = await tillHistory(tx, target.id);
@@ -314,15 +334,14 @@ export class MembersService {
         meta: { ...(till ? { name: person?.fullName } : { email: person?.email }), role: target.role.name },
       });
       return { deleted: true };
-    };
-    return till ? runPinTx(this.db, access, work) : this.db.run(access, work);
+    });
   }
 
   private async assertAnotherOwner(tx: Tx, exceptMembershipId: string) {
     const others = await tx.membership.count({
       where: { id: { not: exceptMembershipId }, status: 'ACTIVE', role: { isOwner: true } },
     });
-    if (others === 0) throw new ConflictException('Hesapta en az bir hesap sahibi kalmalı.');
+    if (others === 0) throw new ConflictException({ statusCode: 409, code: 'LAST_OWNER', message: 'Hesapta en az bir hesap sahibi kalmalı.' });
   }
 
   async invite(access: Access, dto: CreateInvitationDto) {
@@ -358,7 +377,9 @@ export class MembersService {
           unitBusinessIds: units.filter((u) => u.businessId).map((u) => u.businessId!),
           unitBranches: units.filter((u) => u.branchId).map((u) => ({ branchId: u.branchId!, businessId: u.branchBusinessId! })),
         });
-        const chosen = await choosePin(tx, { accountId: access.accountId, branches: await sellBranches(tx, invitee), pin: dto.posPin, actorUserId: access.userId });
+        const branches = await sellBranches(tx, invitee);
+        await assertApproverPinKept(tx, access, invitee, branches);
+        const chosen = await choosePin(tx, { accountId: access.accountId, branches, pin: dto.posPin, actorUserId: access.userId });
         // Hata işlem bittikten sonra atılır: kullanılan PIN'in denetim kaydı kalır.
         if (chosen instanceof Error) return chosen;
         posPinHash = chosen.pinHash;
@@ -439,11 +460,15 @@ export class MembersService {
    */
   async resendInvitation(access: Access, id: string, now = new Date()) {
     return this.db.run(access, async (tx) => {
-      const inv = await tx.invitation.findUnique({ where: { id }, include: { role: { select: { name: true } } } });
+      const inv = await tx.invitation.findUnique({ where: { id }, include: { role: { include: { permissions: true } } } });
       if (!inv || inv.acceptedAt || inv.revokedAt) throw new NotFoundException('Davet bulunamadı.');
       const units = await this.resolveUnits(tx, inv.units as UnitDto[]);
       if (!this.unitsCovered(access, 'MEMBER_MANAGE', units)) {
         throw new ForbiddenException('Bu daveti yeniden gönderme yetkiniz yok.');
+      }
+      // Yanıttaki bağlantıyla davet kabul edilebilir: rolü veremeyen kişi bağlantısını da alamaz.
+      if (!access.canGrant(inv.role.permissions)) {
+        throw new ForbiddenException('Kendi yetkinizden geniş bir rolle davet gönderemezsiniz.');
       }
       const existingMember = await tx.membership.findFirst({ where: { user: { email: inv.email } } });
       if (existingMember) throw new ConflictException('Bu kişi zaten hesapta.');

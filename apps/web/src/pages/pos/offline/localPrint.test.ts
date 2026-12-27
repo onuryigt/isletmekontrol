@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { IDBFactory } from 'fake-indexeddb';
+import { describe, expect, it, vi } from 'vitest';
 
+import * as renderer from '../../../lib/printRender/receipt-render';
 import { defaultBlocks } from '../../../lib/printRender/receipt-blocks';
 import { kitchenJobs, type LocalLine, type LocalTicket, loadKit, localTaxes, markSent, printedMarks, printLocally, type PrintKit, receiptJobs, saveKit, toLocalLines, unsentLines } from './localPrint';
+import { createPosDb } from './idb';
 import { printOnTill, QUEUE_KEY, RESULT_KEY, TILL_KEY, tillAlive, type TillJob } from './tillPrint';
 
 class Mem {
@@ -156,6 +159,260 @@ describe('kasa uygulamasıyla yazdırma kanalı', () => {
     return { now: () => t, sleep: async (ms: number) => { t += ms; } };
   };
 
+  it.each(['RECEIPT', 'DRAWER'] as const)('geç gelen başarılı %s yanıtıyla aynı işi ikinci kez sıraya koymaz', async kind => {
+    const store = new Mem();
+    const c = clock();
+    const id = 'op:' + kind;
+    const result = { ok: true, at: c.now() };
+    store.setItem(TILL_KEY, JSON.stringify({ at: c.now() }));
+    store.setItem(RESULT_KEY, JSON.stringify({ [id]: result }));
+    const other = job('other');
+    store.setItem(QUEUE_KEY, JSON.stringify([other]));
+    const r = await printOnTill([{ ...job(id), kind }], { store, ...c });
+    expect(r[id]).toEqual(result);
+    expect(JSON.parse(store.getItem(QUEUE_KEY)!)).toEqual([other]);
+  });
+
+  it.each(['RECEIPT', 'DRAWER'] as const)('kasa %s işini aldıktan sonra yanıt beklerken aynı işi tekrar göndermez', async kind => {
+    const store = new Mem();
+    const c = clock();
+    store.setItem(TILL_KEY, JSON.stringify({ at: c.now() }));
+    const item = { ...job('claimed'), kind };
+    const sleep = async () => {
+      store.setItem(QUEUE_KEY, '[]');
+      const second = await printOnTill([item], { store, ...c, timeoutMs: 50 });
+      expect(second.claimed.code).toBe('DELIVERY_UNKNOWN');
+      expect(store.getItem(QUEUE_KEY)).toBe('[]');
+      store.setItem(RESULT_KEY, JSON.stringify({ claimed: { ok: true, at: c.now() } }));
+    };
+    const first = await printOnTill([item], { store, now: c.now, sleep });
+    expect(first.claimed.ok).toBe(true);
+  });
+
+  it('kasa aldıktan sonra süre dolarsa geç gelen yanıta kadar komutu saklar', async () => {
+    const store = new Mem();
+    const c = clock();
+    store.setItem(TILL_KEY, JSON.stringify({ at: c.now() }));
+    const item = { ...job('drawer'), kind: 'DRAWER' as const };
+    const sleep = async (ms: number) => {
+      await c.sleep(ms);
+      store.setItem(QUEUE_KEY, '[]');
+    };
+    const first = await printOnTill([item], { store, now: c.now, sleep, claimedTimeoutMs: 50 });
+    expect(first.drawer.code).toBe('DELIVERY_UNKNOWN');
+    const retry = await printOnTill([item], { store, ...c, timeoutMs: 50 });
+    expect(retry.drawer.code).toBe('DELIVERY_UNKNOWN');
+    store.setItem(RESULT_KEY, JSON.stringify({ drawer: { ok: true, at: c.now() } }));
+    expect((await printOnTill([item], { store, ...c })).drawer.ok).toBe(true);
+    expect(store.getItem(QUEUE_KEY)).toBe('[]');
+  });
+
+  it('yer kalmadığı için kuyruk yazılamazsa hiç gönderilmemiş işi beklemede bırakmaz', async () => {
+    const store = new Mem();
+    const c = clock();
+    store.setItem(TILL_KEY, JSON.stringify({ at: c.now() }));
+    const write = store.setItem.bind(store);
+    store.setItem = (key, value) => {
+      if (key === QUEUE_KEY) throw new Error('Dolu');
+      write(key, value);
+    };
+    const first = await printOnTill([job('new')], { store, ...c });
+    expect(first.new.code).toBe('DRIVER_ERROR');
+    store.setItem = write;
+    for (let i = 0; i < 2; i++) {
+      const retry = await printOnTill([job('new')], { store, ...c, timeoutMs: 50 });
+      expect(retry.new.code).toBe('TIMEOUT');
+    }
+  });
+
+  it('sekmeler arasında yalnız kuyruk ve sonuç yazımlarını kilitler, yazıcı beklerken kilidi bırakır', async () => {
+    const store = new Mem();
+    const c = clock();
+    store.setItem(TILL_KEY, JSON.stringify({ at: c.now() }));
+    let locked = false;
+    const writes: boolean[] = [];
+    const write = store.setItem.bind(store);
+    store.setItem = (key, value) => { writes.push(locked); write(key, value); };
+    vi.stubGlobal('navigator', { locks: { request: async (_key: string, run: () => unknown) => {
+      locked = true;
+      try { return await run(); } finally { locked = false; }
+    } } });
+    try {
+      const sleep = async (ms: number) => { expect(locked).toBe(false); await c.sleep(ms); };
+      const result = await printOnTill([job('a')], { store, now: c.now, sleep, timeoutMs: 20 });
+      expect(result.a.code).toBe('TIMEOUT');
+      expect(writes.length).toBeGreaterThan(0);
+      expect(writes.every(Boolean)).toBe(true);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('sekme kilidi reddedilirse kilitsiz yazmaz ve teslimi belirsiz tutar', async () => {
+    const store = new Mem();
+    const c = clock();
+    store.setItem(TILL_KEY, JSON.stringify({ at: c.now() }));
+    vi.stubGlobal('navigator', { locks: { request: async () => { throw new Error('Kilit yok'); } } });
+    try {
+      const result = await printOnTill([job('a')], { store, ...c });
+      expect(result.a.code).toBe('DELIVERY_UNKNOWN');
+      expect(store.getItem(QUEUE_KEY)).toBeNull();
+      expect(store.getItem(RESULT_KEY)).toBeNull();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it.each(['kilit', 'depo'])('%s yanıt vermeyince fişi belirsiz bırakır ve geç gelen izinle yazmaz', async wait => {
+    const store = new Mem();
+    const c = clock();
+    store.setItem(TILL_KEY, JSON.stringify({ at: c.now() }));
+    const request = {} as IDBOpenDBRequest;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let unlocked = false;
+    vi.useFakeTimers();
+    vi.stubGlobal('localStorage', store);
+    vi.stubGlobal('indexedDB', { open: () => request });
+    vi.stubGlobal('navigator', { locks: { request: async (_key: string, run: () => unknown) => {
+      if (wait === 'kilit') await gate;
+      try { return await run(); } finally { unlocked = true; }
+    } } });
+    try {
+      let code: string | undefined;
+      const result = printOnTill([job('x')], { store, ...c }).then(r => { code = r.x.code; });
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(code).toBe('DELIVERY_UNKNOWN');
+      if (wait === 'depo') expect(unlocked).toBe(true);
+      release();
+      request.onerror?.(new Event('error'));
+      await vi.advanceTimersByTimeAsync(100);
+      await result;
+      expect(store.getItem(QUEUE_KEY)).toBeNull();
+      expect(store.getItem(RESULT_KEY)).toBeNull();
+    } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
+  });
+
+  it.each([true, false])('diğer sekmenin son yazımını görmeden sırayı değiştirmez (yazım ulaştı: %s)', async arrives => {
+    const store = new Mem();
+    const c = clock();
+    store.setItem(TILL_KEY, JSON.stringify({ at: c.now() }));
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    vi.stubGlobal('localStorage', store);
+    vi.stubGlobal('navigator', { locks: { request: async (_key: string, run: () => unknown) => run() } });
+    const db = createPosDb();
+    try {
+      await db.put('meta', { id: 'other-tab', at: Date.now() }, 'ik.pos.lp.rev');
+      const read = store.getItem.bind(store);
+      const old = job('old');
+      let checked = 0;
+      store.getItem = key => {
+        if (key === 'ik.pos.lp.rev' && ++checked === 2 && arrives) {
+          store.setItem(QUEUE_KEY, JSON.stringify([old]));
+          store.setItem(key, 'other-tab');
+        }
+        return read(key);
+      };
+      const result = await printOnTill([job('new')], { store, ...c, timeoutMs: 50 });
+      expect(result.new.code).toBe(arrives ? 'TIMEOUT' : 'DELIVERY_UNKNOWN');
+      expect(read(QUEUE_KEY)).toBe(arrives ? JSON.stringify([old]) : null);
+      if (arrives) expect(await db.get('meta', 'ik.pos.lp.rev')).toMatchObject({ id: read('ik.pos.lp.rev') });
+      else expect(read(RESULT_KEY)).toBeNull();
+    } finally {
+      db.close();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each(['{', 'null', '[]', '{"drawer":{"ok":true}}'])('okunamayan sonucu boş sayarak çekmeceyi yeniden açmaz: %s', async raw => {
+    const store = new Mem();
+    const c = clock();
+    store.setItem(TILL_KEY, JSON.stringify({ at: c.now() }));
+    store.setItem(RESULT_KEY, raw);
+    const item = { ...job('drawer'), kind: 'DRAWER' as const };
+    const reply = await printOnTill([item], { store, ...c, timeoutMs: 50 });
+    expect(reply.drawer.code).toBe('DELIVERY_UNKNOWN');
+    expect(store.getItem(QUEUE_KEY)).toBeNull();
+    expect(store.getItem(RESULT_KEY)).toBe(raw);
+  });
+
+  it('sonuç okunamazken başka bir fişin başarılı yanıtını silmez', async () => {
+    const store = new Mem();
+    const c = clock();
+    store.setItem(TILL_KEY, JSON.stringify({ at: c.now() }));
+    const read = store.getItem.bind(store);
+    const result = JSON.stringify({ old: { ok: true, at: c.now() } });
+    const sleep = async (ms: number) => {
+      await c.sleep(ms);
+      store.setItem(QUEUE_KEY, '[]');
+      store.setItem(RESULT_KEY, result);
+      store.getItem = key => {
+        if (key === RESULT_KEY) throw new Error('Okunamadı');
+        return read(key);
+      };
+    };
+    const reply = await printOnTill([job('new')], { store, now: c.now, sleep, claimedTimeoutMs: 50 });
+    expect(reply.new.code).toBe('DELIVERY_UNKNOWN');
+    expect(read(RESULT_KEY)).toBe(result);
+  });
+
+  it('karışık grupta yalnız sonucu olmayan işi bir kez yollar', async () => {
+    const store = new Mem();
+    const c = clock();
+    store.setItem(TILL_KEY, JSON.stringify({ at: c.now() }));
+    store.setItem(RESULT_KEY, JSON.stringify({ old: { ok: true, at: c.now() } }));
+    const sent: string[] = [];
+    const sleep = async (ms: number) => {
+      await c.sleep(ms);
+      sent.push(...(JSON.parse(store.getItem(QUEUE_KEY)!) as TillJob[]).map(item => item.id));
+      store.setItem(QUEUE_KEY, '[]');
+      store.setItem(RESULT_KEY, JSON.stringify({ fresh: { ok: true, at: c.now() } }));
+    };
+    const result = await printOnTill([job('old'), job('fresh'), job('fresh')], { store, now: c.now, sleep });
+    expect(result).toMatchObject({ old: { ok: true }, fresh: { ok: true } });
+    expect(sent).toEqual(['fresh']);
+  });
+
+  it('yeni iş yazılamazsa zaten sırada bekleyen çekmeceyi basılmadı saymaz', async () => {
+    const store = new Mem();
+    const c = clock();
+    store.setItem(TILL_KEY, JSON.stringify({ at: c.now() }));
+    const drawer: TillJob = { ...job('old'), kind: 'DRAWER' };
+    store.setItem(QUEUE_KEY, JSON.stringify([drawer]));
+    store.setItem = () => { throw new Error('Dolu'); };
+    const results = await printOnTill([drawer, job('fresh')], { store, ...c });
+    expect(results.old.code).toBe('DELIVERY_UNKNOWN');
+    expect(results.fresh.code).toBe('DRIVER_ERROR');
+  });
+
+  it('kasa bağlantısı kesilse de önceki başarılı yanıtı korur', async () => {
+    const store = new Mem();
+    const c = clock();
+    store.setItem(RESULT_KEY, JSON.stringify({ old: { ok: true, at: c.now() } }));
+    const results = await printOnTill([job('old'), job('fresh')], { store, ...c });
+    expect(results.old.ok).toBe(true);
+    expect(results.fresh.code).toBe('NO_TILL');
+    expect(store.getItem(QUEUE_KEY)).toBeNull();
+  });
+
+  it('ikinci çağrının süresi dolduğunda önceki çağrının bekleyen işini geri çekmez', async () => {
+    const store = new Mem();
+    const c = clock();
+    store.setItem(TILL_KEY, JSON.stringify({ at: c.now() }));
+    const drawer: TillJob = { ...job('drawer'), kind: 'DRAWER' };
+    store.setItem(QUEUE_KEY, JSON.stringify([drawer]));
+    const r = await printOnTill([drawer, job('new')], { store, ...c, timeoutMs: 500, claimedTimeoutMs: 1000 });
+    expect(r.drawer.code).toBe('DELIVERY_UNKNOWN');
+    expect(r.new.code).toBe('TIMEOUT');
+    expect(JSON.parse(store.getItem(QUEUE_KEY)!)).toEqual([drawer]);
+  });
+
+  it('okunamayan kuyruğun üzerine yazmaz ve çekmece işini tekrarlanabilir saymaz', async () => {
+    const store = new Mem();
+    const c = clock();
+    store.setItem(TILL_KEY, JSON.stringify({ at: c.now() }));
+    store.setItem(QUEUE_KEY, '[{"id":"drawer"');
+    const r = await printOnTill([{ ...job('drawer'), kind: 'DRAWER' }], { store, ...c });
+    expect(r.drawer.code).toBe('DELIVERY_UNKNOWN');
+    expect(store.getItem(QUEUE_KEY)).toBe('[{"id":"drawer"');
+  });
+
   it('kasa uygulaması yoksa iş kuyruğa yazılmaz', async () => {
     const store = new Mem();
     const c = clock();
@@ -200,6 +457,24 @@ describe('kasa uygulamasıyla yazdırma kanalı', () => {
     expect(r.j1).toMatchObject({ ok: false, code: 'DELIVERY_UNKNOWN' });
   });
 
+  it('fırın çıktısı başarılı olsa da kasada bulunmayan bar yazıcısını adlandırır', async () => {
+    const store = new Mem();
+    const c = clock();
+    saveKit(kit({ printers: kit().printers.filter(p => p.id !== BAR) }), store);
+    store.setItem(TILL_KEY, JSON.stringify({ at: c.now() }));
+    const sleep = async (ms: number) => {
+      await c.sleep(ms);
+      store.setItem(RESULT_KEY, JSON.stringify({ [`partial:${OVEN}:KITCHEN`]: { ok: true, at: c.now() } }));
+    };
+    const view = { ...ticket(), lines: [
+      { ...line('a', 'pide', 'Pide', 2, 12000), queued: true },
+      { ...line('b', 'ayran', 'Ayran', 1, 3000), queued: true },
+    ] };
+    const report = await printLocally('partial', view, 'Mine', null, { store, now: c.now, sleep });
+    expect(report.missingStations).toEqual(['Bar']);
+    expect(report.marks).toEqual([`${OVEN}:KITCHEN:2000`]);
+  });
+
   it('kesikte eklenen kalemleri basar, işaretleri döndürür ve ikinci kez basmaz', async () => {
     const store = new Mem();
     const c = clock();
@@ -225,5 +500,64 @@ describe('kasa uygulamasıyla yazdırma kanalı', () => {
     expect(second.jobs).toBe(0);
     const pay = await printLocally('op3', view, 'Mine', { methodId: 'cash', amount: 36000, tendered: 40000, closes: true }, { store, now: c.now, sleep });
     expect(pay.marks.sort()).toEqual([`${TILL}:RECEIPT`, 'DRAWER'].sort());
+  });
+});
+
+describe('kesintide paylı kapanış', () => {
+  const rows = [line('a', 'pide', 'Pide', 1, 27000)];
+  const last = [{ name: 'Son kart', amount: 17000 }];
+  it('ilk nakdi ve son kartı ayrı gösterir, eski nakit çekmeceyi yeniden açmaz', () => {
+    const sale = ticket({ paidTotal: 10000, payments: [
+      { name: 'İlk nakit', amount: 10000, openDrawer: true, status: 'SUCCESS' },
+      { name: 'İptal kart', amount: 10000, status: 'VOIDED' },
+    ] });
+    const jobs = receiptJobs(kit(), 'op', sale, rows, last, 'Mine', true);
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0].document?.openDrawer).toBeFalsy();
+    expect(text(jobs[0])).toContain('İlk nakit');
+    expect(text(jobs[0])).toContain('Son kart');
+    expect(text(jobs[0])).not.toContain('İptal kart');
+  });
+
+  it('kesintide kapanış fişi ilk ödemenin döviz tutarını ve işlem kurunu korur', () => {
+    const sale = ticket({ paidTotal: 10000, payments: [
+      { name: 'Nakit', amount: 10000, tendered: 10000, foreign: { code: 'EUR', amount: 250, rate: 40 }, status: 'SUCCESS' },
+      { name: 'İptal', amount: 10000, foreign: { code: 'USD', amount: 400, rate: 25 }, status: 'VOIDED' },
+    ] });
+    const render = vi.spyOn(renderer, 'renderReceipt');
+    try {
+      const jobs = receiptJobs(kit(), 'fx', sale, rows, last, 'Mine', true);
+      expect(jobs).toHaveLength(1);
+      expect(render).toHaveBeenCalledOnce();
+      expect(render.mock.calls[0][2]).toMatchObject({ payments: [
+        { name: 'Nakit', amount: 10000, foreign: { code: 'EUR', amount: 250, rate: 40 } },
+        { name: 'Son kart', amount: 17000 },
+      ] });
+      expect(jobs[0].document?.openDrawer).toBeFalsy();
+    } finally { render.mockRestore(); }
+  });
+
+  it('eski tahsilatın yöntemi bilinmiyorsa son karta yüklemez', () => {
+    const [bill] = receiptJobs(kit(), 'op', ticket({ paidTotal: 10000 }), rows, last, 'Mine', true);
+    expect(text(bill)).toContain('Önceki ödemeler');
+    expect(text(bill)).toContain('Son kart');
+  });
+
+  it.each([{ pendingTotal: 10000 }, { paidTotal: 10000, localReceiptDeferred: true }, { paidTotal: 9000 }])(
+    'önceki pay kesin değilse kapandı fişi basmaz %#', previous => {
+      expect(receiptJobs(kit(), 'op', ticket(previous), rows, last, 'Mine', true)).toEqual([]);
+    });
+
+  it('700 gram basılı ve 300 gram baskıdayken yalnız eklenen miktarı çıkarır', () => {
+    const store = new Mem();
+    const item = (qty: number) => line('a', 'pide', 'Pide', qty, 12000);
+    markSent('t1', [item(0.7)], store);
+    const earlier: Parameters<typeof unsentLines>[3] = [{
+      seq: 1, opId: 'print', terminalId: 'k', ticketId: 't1', kind: 'COMMAND',
+      membershipId: 'm', staffName: 'Mine', createdAt: ticket().openedAt, offline: true, state: 'queued', attempts: 0,
+      hubPrint: { state: 'printing', lines: [{ id: 'a', quantity: 0.3 }], marks: [], label: 'Pide', at: 1 },
+    }];
+    expect(unsentLines('t1', [item(1)], store, earlier)).toEqual([]);
+    expect(unsentLines('t1', [item(1.125)], store, earlier).map(l => l.quantity)).toEqual([0.125]);
   });
 });

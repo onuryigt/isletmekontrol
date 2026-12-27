@@ -142,6 +142,38 @@ describe('POS-4 masa taşıma, birleştirme ve kalem taşıma', () => {
     expect((await cmd(W(), merged, { type: 'UNDO_MERGE', targetTicketId: src.id }, 403)).action).toBe('MERGE');
   });
 
+  it('farklı bölümlerin adisyonunu birleştirmek ayrı yetkidir; yetkisi olmayan, o yetkisi olan yöneticinin onayıyla birleştirir', async () => {
+    const area = (await api(A).post('/pos/areas').send({ branchId: A.branchId, name: 'Bahçe' }).expect(201)).body;
+    const garden = (await api(A).put(`/pos/areas/${area.id}/layout`).send({ layoutVersion: 1, tables: [tbl('B1', 0, 0), tbl('B2', 1, 0)], fixtures: [] }).expect(200)).body.tables;
+    const other = (await api(A).post('/pos/areas').send({ branchId: A.branchId, name: 'Teras' }).expect(201)).body;
+    const terrace = (await api(A).put(`/pos/areas/${other.id}/layout`).send({ layoutVersion: 1, tables: [1, 2, 3, 4].map((n) => tbl(`T${n}`, n, 0)), fixtures: [] }).expect(200)).body.tables;
+    for (const t of [...garden, ...terrace]) tables[t.name] = t.id;
+    const roles = (await api(A).get('/roles').expect(200)).body;
+    const role = roles.find((r: any) => r.name === 'Vardiya Sorumlusu');
+    expect(role.permissions).toContainEqual(expect.objectContaining({ permission: 'POS_MERGE_AREAS', scope: 'BRANCH' }));
+    // Hazır rolde açıktır: bugünkü davranış değişmez.
+    const open = await openTable(L1(), 'T1', [[cayId, 1]]);
+    await cmd(L1(), open, { type: 'MERGE', targetTicketId: (await openTable(L1(), 'B2', [[cayId, 1]])).id });
+    const grants = role.permissions.map(({ permission, scope }: any) => ({ permission, scope }));
+    const setRole = (permissions: object[]) => api(A).patch(`/roles/${role.id}`).send({ permissions }).expect(200);
+    await setRole(grants.filter((g: any) => g.permission !== 'POS_MERGE_AREAS'));
+    try {
+      const a = await openTable(L1(), 'T2', [[cayId, 1]]);
+      const same = await openTable(L1(), 'T3', [[cayId, 1]]);
+      const b = await openTable(L1(), 'B1', [[cayId, 1]]);
+      const denied = await cmd(L1(), a, { type: 'MERGE', targetTicketId: b.id }, 403);
+      expect(denied).toMatchObject({ code: 'POS_APPROVAL_REQUIRED', action: 'MERGE' });
+      expect((await L1().get('/pos/terminal/ops').expect(200)).body.can).toMatchObject({ mergeTable: true, mergeAreas: false });
+      const merged = await cmd(L1(), a, { type: 'MERGE', targetTicketId: b.id, approval: { membershipId: manager.membershipId, pin: '8642' } });
+      expect(merged.ticket.status).toBe('MERGED');
+      // Aynı bölümde birleştirme eskisi gibi onaysızdır.
+      const more = await openTable(L1(), 'T4', [[cayId, 1]]);
+      expect((await cmd(L1(), more, { type: 'MERGE', targetTicketId: same.id })).ticket.status).toBe('MERGED');
+    } finally {
+      await setRole(grants);
+    }
+  });
+
   it('birleştirme 30 dakika sonra geri alınamaz (409 POS_UNDO_EXPIRED), 29. dakikada alınır', async () => {
     const src = await openTable(L1(), 'M19', [[kebapId, 1]]);
     const target = await openTable(L1(), 'M20', [[cayId, 1]]);

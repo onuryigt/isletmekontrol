@@ -5,19 +5,22 @@ import type { Prisma, PosSpotCountDecision } from '@prisma/client';
 import type { Access } from '../../access/access';
 import type { Tx } from '../../db/prisma.service';
 import { tmsg } from '../../i18n/msg';
+import type { ForeignLine } from '../foreign-cash';
 import type { SpotCountDecision } from './drawer.dto';
 import { COUNT_KINDS, conflict, reason, type KindCount } from './rules';
 
 /** Sayım satırının `detail` alanı. `counts` yalnız nakit dışı türler de sayıldıysa, `cashierId` yeni kayıtlarda bulunur. */
-export type CountDetail = { expected: number; diff: number; courierOutside: number; cashierId?: string; counts?: KindCount[]; totalDiff?: number };
+export type CountDetail = { expected: number; diff: number; courierOutside: number; cashierId?: string; counts?: KindCount[]; totalDiff?: number; foreign?: ForeignLine[] };
 
 /**
  * Tür satırları. Rapor yetkisi olmayana yalnız kendi yazdığı sayılar döner (`own`): farkı gören
  * yetkilinin saydığı tutar beklenen tutara yakındır. Sayılmayan türün adı da dönmez, çünkü o
  * türde para beklendiğini söyler.
  */
-export const countLines = ({ counts, totalDiff }: CountDetail, reports: boolean, own: boolean) => !counts || !(reports || own) ? {} : reports ? { counts, totalDiff }
-  : { counts: counts.flatMap(({ kind, counted }) => counted === null ? [] : [{ kind, counted }]) };
+export const countLines = ({ counts, totalDiff, foreign }: CountDetail, reports: boolean, own: boolean) => !(reports || own) ? {} : reports
+  ? { ...(counts ? { counts, totalDiff } : {}), ...(foreign ? { foreign } : {}) }
+  : { ...(counts ? { counts: counts.flatMap(({ kind, counted }) => counted === null ? [] : [{ kind, counted }]) } : {}),
+    ...(foreign?.some(f => f.counted !== null) ? { foreign: foreign.flatMap(({ code, counted }) => counted === null ? [] : [{ code, counted }]) } : {}) };
 
 /** Kararın görünümü; not tutar içerebilir, yalnız rapor yetkisi olana verilir. */
 const decisionView = (d: PosSpotCountDecision, reports: boolean) => ({ decision: d.decision, byName: d.byName, at: d.createdAt, ...(reports && d.note ? { note: d.note } : {}) });

@@ -33,6 +33,7 @@ import { fileSlug } from '../pdf/pdf';
 import { paymentsPdf, PDF_ROWS } from './payments-pdf';
 import { dailyMethodsPdf, dailyMethodsPdfName } from './daily-methods-pdf';
 import { PAYMENT_LABEL } from '../sales/normalized';
+import { LOOSE_REFUND } from './loose-refund';
 import { OPEN_RETURN, PAID_STATUSES, TAKEN_STATUSES } from './payments';
 import { priceOf } from './pricing';
 import { serviceOf } from './refund-quote';
@@ -74,7 +75,7 @@ export const MISMATCH_SIDE_LABEL: Record<string, string> = { OVER: 'Fazla ödenm
 /** POS-10b: kart "sonra eşle" durumları. */
 export const MATCH_LABEL: Record<string, string> = { UNMATCHED: 'Eşlenecek', MATCHED: 'Eşlendi', NOT_FOUND: 'Cihazda bulunamadı' };
 export const CASH_DIFF_LABEL: Record<string, string> = { REFUNDED: 'Müşteriye iade edildi', KEPT: 'Kasada fazla' };
-export const CASH_DIFF_REASON_LABEL: Record<string, string> = { TICKET_CLOSED: 'Adisyon başka cihazda kapandı', AMOUNT_CHANGED: 'Tutar başka cihazda değişti', OVERPAID: 'Alınan, kalandan fazla', UNAUTHORIZED: 'Ödeme alma yetkisi yok (yetki kontrolü gerekli)', DAY_CLOSED: 'İş günü kapanmış', DRAWER_REQUIRED: 'Kasa oturumu kapalıydı (kasaya işlenmeli)', REJECTED: 'Sunucu ödemeyi kabul etmedi' };
+export const CASH_DIFF_REASON_LABEL: Record<string, string> = { TICKET_CLOSED: 'Adisyon başka cihazda kapandı', AMOUNT_CHANGED: 'Tutar başka cihazda değişti', OVERPAID: 'Alınan, kalandan fazla', UNAUTHORIZED: 'Ödeme alma yetkisi yok (yetki kontrolü gerekli)', DAY_CLOSED: 'İş günü kapanmış', DRAWER_REQUIRED: 'Kasa oturumu kapalıydı (kasaya işlenmeli)', REJECTED: 'Sunucu ödemeyi kabul etmedi', PAYMENT_ABANDONED: '"Alınmadı" diye kapatılan ödeme sonradan geldi' };
 
 export interface PaymentReportQuery {
   businessId?: string;
@@ -310,6 +311,7 @@ export class PosPaymentReportsService {
         tip: p.tip,
         tendered: p.tendered,
         change: p.change,
+        ...(p.foreignCode ? { foreign: { code: p.foreignCode, amount: p.foreignAmount, rate: Number(p.foreignRate) } } : {}),
         status: p.status,
         statusLabel: STATUS_LABEL[p.status] ?? p.status,
         deleted: DELETED.includes(p.status),
@@ -396,7 +398,7 @@ export class PosPaymentReportsService {
     }
     const all = [...acc.values()]
       .map((r) => ({ ...r, branchName: branchOf.get(r.branchId)?.name ?? null, rule: ruleFor(r.branchId), ruleLabel: TIP_RULE_LABEL[ruleFor(r.branchId)] ?? ruleFor(r.branchId) }))
-      .sort((a, b) => (b.businessDate ?? '').localeCompare(a.businessDate ?? '') || a.staffName.localeCompare(b.staffName, 'tr') || a.methodName.localeCompare(b.methodName, 'tr'));
+      .sort((a, b) => (b.businessDate ?? '').localeCompare(a.businessDate ?? '') || a.staffName.localeCompare(b.staffName, 'tr') || a.methodName.localeCompare(b.methodName, 'tr') || (a.branchName ?? '').localeCompare(b.branchName ?? '', 'tr'));
     const byStaff = new Map<string, { staffName: string; tip: number; cashPayout: number }>();
     for (const r of all) {
       const x = byStaff.get(r.staffName) ?? { staffName: r.staffName, tip: 0, cashPayout: 0 };
@@ -411,7 +413,7 @@ export class PosPaymentReportsService {
       count: all.length,
       rows: all.slice(skip, skip + take),
       totals: { tip: all.reduce((a, r) => a + r.tip, 0), cashPayout: all.reduce((a, r) => a + r.cashPayout, 0) },
-      byStaff: [...byStaff.values()].sort((a, b) => b.tip - a.tip),
+      byStaff: [...byStaff.values()].sort((a, b) => b.tip - a.tip || a.staffName.localeCompare(b.staffName, 'tr')),
       rules: [...new Set(s.branches.map((b) => b.businessId))].map((id) => ({ businessId: id, rule: ruleOf.get(id) ?? 'TAKER', label: TIP_RULE_LABEL[ruleOf.get(id) ?? 'TAKER'] })),
     };
   }
@@ -468,7 +470,7 @@ export class PosPaymentReportsService {
         saleId: r.sale_id,
         seq: r.seq,
         kind: r.kind,
-        kindLabel: r.kind === OPEN_RETURN ? 'Açık adisyon iadesi' : r.kind === 'FULL' ? 'Tam iade' : 'Kısmi iade',
+        kindLabel: r.kind === OPEN_RETURN ? 'Açık adisyon iadesi' : r.kind === LOOSE_REFUND ? 'Fişsiz iade' : r.kind === 'FULL' ? 'Tam iade' : 'Kısmi iade',
         amount: r.amount,
         methods: [...methods].map(([name, amount]) => ({ name, amount })),
         lines: lines.map((l) => ({ name: l.name ?? '', quantity: Number(l.quantity ?? 0) })),
@@ -550,7 +552,7 @@ export class PosPaymentReportsService {
       tx.posTicketPayment.findMany({
         where,
         include: { ticket: { select: { id: true, number: true, status: true, branchId: true, table: { select: { name: true } }, terminal: { select: { name: true } } } } },
-        orderBy: [{ requestedAt: 'asc' }, { createdAt: 'asc' }],
+        orderBy: [{ requestedAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
         ...this.page(q, exporting),
       }),
       tx.posTicketPayment.count({ where }),
@@ -931,7 +933,7 @@ export class PosPaymentReportsService {
   private async dailyMethods(tx: Tx, access: Access, q: PaymentReportQuery): Promise<ReportOut> {
     const s = await this.scope(tx, access, q);
     const inRange = Prisma.sql`t.branch_id = ANY(${s.branchIds}::uuid[]) AND t.business_date BETWEEN ${s.fromDay}::date AND ${s.toDay}::date`;
-    const [tickets, pays, removed, open] = await Promise.all([
+    const [tickets, taken, removed, open, loose] = await Promise.all([
       tx.$queryRaw<{ d: string; n: number; total: number; tax: number; discount: number; treat: number; service: number; refunded: number }[]>(Prisma.sql`
         SELECT to_char(t.business_date, 'YYYY-MM-DD') AS d, count(*)::int AS n, COALESCE(SUM(t.total), 0)::float8 AS total, COALESCE(SUM(t.tax_total), 0)::float8 AS tax,
           COALESCE(SUM(t.discount_total), 0)::float8 AS discount, COALESCE(SUM(t.treat_total), 0)::float8 AS treat, COALESCE(SUM(t.service_charge_total), 0)::float8 AS service,
@@ -952,7 +954,14 @@ export class PosPaymentReportsService {
         WHERE l.parent_line_id IS NULL AND l.removed_at IS NOT NULL AND t.status <> 'MERGED' AND ${inRange}
         GROUP BY 1`),
       tx.posTicket.count({ where: { branchId: { in: s.branchIds }, status: 'OPEN' } }),
+      // Fişsiz iadenin düşülecek ödemesi yoktur: yapıldığı günün yönteminden çıkar.
+      tx.$queryRaw<{ d: string; method_id: string | null; name: string; kind: string; amount: number; n: number }[]>(Prisma.sql`
+        SELECT to_char(x.business_date, 'YYYY-MM-DD') AS d, q->>'methodId' AS method_id, q->>'name' AS name, q->>'kind' AS kind, -SUM((q->>'amount')::int)::float8 AS amount, 0 AS n
+        FROM pos_refunds r JOIN sales x ON x.id = r.sale_id AND x.branch_id = r.branch_id, jsonb_array_elements(r.payments) q
+        WHERE r.kind = ${LOOSE_REFUND} AND r.branch_id = ANY(${s.branchIds}::uuid[]) AND x.business_date BETWEEN ${s.fromDay}::date AND ${s.toDay}::date
+        GROUP BY 1, 2, 3, 4`),
     ]);
+    const pays = [...taken, ...loose];
     // Yöntem sütunları: aynı yöntem kimliği bir sütun; kimliksizler adıyla.
     const methodKey = (p: { method_id: string | null; name: string }) => p.method_id ?? `ad:${p.name}`;
     const methods = new Map<string, DailyMethod>();
@@ -983,6 +992,7 @@ export class PosPaymentReportsService {
       if (p.kind === 'UNPAID') r.unpaid = Number(r.unpaid) + Number(p.amount);
       else r.collected = Number(r.collected) + Number(p.amount);
     }
+    for (const x of loose) dayRow(x.d).refunded = Number(dayRow(x.d).refunded) - Number(x.amount);
     for (const x of removed) Object.assign(dayRow(x.d), { voided: Number(x.voided), waste: Number(x.waste) });
     const rows = [...days.values()].sort((a, b) => String(b.businessDate).localeCompare(String(a.businessDate)));
     const sum = (k: string) => rows.reduce((acc, r) => acc + Number(r[k] ?? 0), 0);

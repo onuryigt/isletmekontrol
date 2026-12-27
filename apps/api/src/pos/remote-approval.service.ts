@@ -13,6 +13,7 @@ import { PosEventsService } from './events.service';
 import { membersWithAccess } from './members';
 import { verifyPin } from './pin-check';
 import { StaffCtx } from './pos-auth.service';
+import { assertTicketsVisible, seesAllTickets, visibleTickets } from './ticket-visibility';
 import { ApprovalPinDto, TicketCommandDto } from './pos.dto';
 import { PosTicketsService } from './tickets.service';
 import { guard as guardFiscal } from './edocument/fiscal.service';
@@ -26,6 +27,7 @@ import { ApprovalDevices, approvalError, assertPending, canDecide, canDecideHere
 import { tmsg } from '../i18n/msg';
 import { t, translateText } from '../i18n/dictionary';
 import { recipientLanguage } from '../i18n/language';
+import { undoneEvents } from './undone-events';
 
 const json = (value: unknown): Prisma.InputJsonValue => JSON.parse(JSON.stringify(value));
 const missing = () => new NotFoundException('Onay talebi bulunamadı.');
@@ -133,6 +135,9 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
       const policies = await tx.posRemotePolicy.findMany({ where: { accountId: access.accountId, branchId: { in: branches.map(b => b.id) } } });
       const byBranch = new Map(policies.map(p => [p.branchId, p.settings as unknown as RemotePolicyDto]));
       // u-pano: panelde bekleyenler en uzun bekleyenden başlar; terminalin sırası değişmez.
+      // Kasada başkasının adisyonunu göremeyen kişi, onun bekleyen talebinin tutarını da görmez.
+      const shown = terminal && !seesAllTickets(terminal)
+        ? new Set((await tx.posTicket.findMany({ where: { id: { in: rows.map(r => r.ticketId) }, ...visibleTickets(terminal) }, select: { id: true } })).map(t => t.id)) : null;
       const now = new Date();
       const ordered = terminal ? rows : panelOrder(rows, now);
       return { branches: branches.map(b => ({ ...b, requesters: requesterSummary(rows.filter(r => r.branchId === b.id)) })),
@@ -145,6 +150,7 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
           canDecideHere(policy, access.membershipId, terminal?.terminalId) &&
           canDecide({ access, membershipId: access.membershipId }, branch, r.action, policy);
         // Diğer garsonlar açık talebin yalnız işlem özetini görür.
+        if (terminal && !own && !permitted && shown && !shown.has(r.ticketId)) return { id: r.id, ticketId: r.ticketId, summary: '', decision: r.decision, expiresAt: r.expiresAt, action: r.action, amount: 0, hidden: true };
         if (terminal && !own && !permitted) return { id: r.id, ticketId: r.ticketId, summary: r.summary, decision: r.decision, expiresAt: r.expiresAt, action: r.action, amount: r.amount };
         const local = !terminal || r.terminalId === terminal.terminalId;
         return { ...r, own, scheduled, local, canDecide: permitted && !own, ...waitInfo(r, now) };
@@ -165,6 +171,7 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
         if (old.requesterId !== requesterId || old.ticketId !== ticketId || old.terminalId !== terminalId) throw missing();
         return { id: old.id, decision: old.decision };
       }
+      await assertTicketsVisible(tx, ctx, [ticketId, command.targetTicketId]);
       const targets = await approvalTargets(tx, ctx, ticketId, command);
       const gate = await this.tickets.preview(tx, ctx, ticketId, targets.command);
       const { ticket } = targets;
@@ -177,8 +184,9 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
       }, gate.ownerDecides).map(m => m.membershipId);
       if (!recipients.length) throw required();
       const now = new Date();
+      const undone = [...await undoneEvents(tx, { membershipId: requesterId }, startOfDay(ctx.timezone, now))];
       const daily = async (types: string[]) => {
-        const v = await tx.posTicketEvent.aggregate({ where: { membershipId: requesterId, ticket: { branchId }, type: { in: types },
+        const v = await tx.posTicketEvent.aggregate({ where: { membershipId: requesterId, ticket: { branchId }, type: { in: types }, id: { notIn: undone },
           createdAt: { gte: startOfDay(ctx.timezone, now), lte: now } }, _sum: { amount: true }, _count: true });
         return { count: v._count, amount: v._sum.amount ?? 0 };
       };
@@ -192,7 +200,7 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
         lines: ticket.lines.map(l => ({ id: l.id, name: l.name, quantity: Number(l.quantity), refundedQuantity: Number(l.refundedQuantity),
           requestedQuantity: command.lines?.filter(p => p.lineId === l.id).reduce((n, p) => n + (p.quantity ?? Number(l.quantity) - Number(l.refundedQuantity)), 0),
           unitPrice: l.unitPrice, selected: l.id === command.lineId || !!command.lineIds?.includes(l.id) || !!command.lines?.some(p => p.lineId === l.id) })),
-        payments: ticket.payments.map(p => ({ id: p.id, name: p.name, amount: p.amount, status: p.status,
+        payments: ticket.payments.map(p => ({ id: p.id, name: p.name, kind: p.kind, amount: p.amount, status: p.status,
           selected: command.type === 'REFUND' ? parts.some(part => part.id === p.id) : p.id === command.paymentId,
           requestedRefund: parts.find(part => part.id === p.id)?.amount, refunded: p.refundedAmount, device: ['TERMINAL', 'QR'].includes(p.source) })),
         restock: command.type === 'REFUND' ? command.restock ?? true : undefined,

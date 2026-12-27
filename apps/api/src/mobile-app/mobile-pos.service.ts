@@ -27,14 +27,16 @@ import { checkOrderRules } from '../pos/qr/menu-rules';
 import { priceSourceOf } from '../pos/qr/price-source';
 import { menuToken, ticketToken, validTicketToken } from '../pos/qr/menu';
 import { QrService } from '../pos/qr/qr.service';
-import { quoteRefund, refundablePayments } from '../pos/refund-quote';
 import { returnablePayments } from '../pos/payments';
+import { openLines, quoteRefund, refundablePayments } from '../pos/refund-quote';
 import { gateAppRefund, reasonOptions } from '../pos/ticket-ops';
+import { assertTicketsVisible } from '../pos/ticket-visibility';
 import { maskCustomer, PosTicketsService } from '../pos/tickets.service';
 import { CloseAction, leftOf, lockFree, onTicketRefund, opId, postingOp, PreparedRefund, RefundIntent, RefundLine, reserveRefund, settleRefund, withRefundIntent } from './mobile-refund';
 import { lockRequest, requestReused } from './mobile-repeat';
 import { APP_METHOD_PROVIDER, MOBILE_PAYMENT_UNAVAILABLE, requireMobilePay } from './mobile-pay';
-import { MobileAppService } from './mobile-app.service';
+import { holdMember } from '../loyalty/loyalty-pool';
+import { memberGone, MobileAppService } from './mobile-app.service';
 import { tmsg } from '../i18n/msg';
 import { t } from '../i18n/dictionary';
 import { accountLanguage } from '../i18n/language';
@@ -58,9 +60,12 @@ export function pickupStage(status: string | null | undefined) {
 
 const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
 
+/** Uygulamadan sipariş veren üyenin adisyondaki kimliği. */
+export const ticketMember = (m: { code: string; name: string }) => ({ ref: `c:${m.code}`, label: `${firstName(m.name)} · ${maskCustomer(m.code) ?? ''}`.trim() });
+
 type Branch = { id: string; name: string; businessId: string; timezone: string | null; business: { name: string; timezone: string; currency: string } };
 
-function ctxOf(accountId: string, b: Branch, staffName: string, access: Access, who: { membershipId?: string | null; userId?: string | null } = {}): StaffCtx {
+export function ctxOf(accountId: string, b: Branch, staffName: string, access: Access, who: { membershipId?: string | null; userId?: string | null } = {}): StaffCtx {
   const absent = null as unknown as string;
   currentRequestMeta().branchId = b.id;
   return {
@@ -72,7 +77,7 @@ function ctxOf(accountId: string, b: Branch, staffName: string, access: Access, 
 }
 
 /** Üyenin uygulamada yaptığı tahsilatı adisyona yazan dar yetkili aktör (yalnız ödeme alma). */
-function appAccess(accountId: string, permissions: string[]) {
+export function appAccess(accountId: string, permissions: string[]) {
   const absent = null as unknown as string;
   return new Access({
     accountId, userId: absent, membershipId: absent, roleId: absent, isOwner: false,
@@ -80,7 +85,7 @@ function appAccess(accountId: string, permissions: string[]) {
   });
 }
 
-const branchSelect = { id: true, name: true, businessId: true, timezone: true, business: { select: { name: true, timezone: true, currency: true } } } as const;
+export const branchSelect = { id: true, name: true, businessId: true, timezone: true, business: { select: { name: true, timezone: true, currency: true } } } as const;
 
 @Injectable()
 export class MobilePosService {
@@ -118,7 +123,8 @@ export class MobilePosService {
     };
   }
 
-  private async prepareCart(tx: Tx, member: { id: string; accountId: string; businessId: string }, branchId: string, dto: { lines?: CartLineDto[]; line?: CartLineDto; ticketToken?: string }) {
+
+  private async prepareCart(tx: Tx, member: { id: string; accountId: string; businessId: string; code: string }, branchId: string, dto: { lines?: CartLineDto[]; line?: CartLineDto; ticketToken?: string }) {
     const { branch, cfg } = await this.pickupScope(tx, member, branchId);
     if (!dto.ticketToken || !validTicketToken(`pickup:${member.id}:${branchId}`, dto.ticketToken)) throw new ForbiddenException('Oturum değişti. Menüyü yenileyin.');
     // Menüde "kapalı" görünen mutfak ve saati dışındaki ürün ödeme alınmadan reddedilir.
@@ -128,7 +134,7 @@ export class MobilePosService {
     await checkOrderRules(tx, { businessId: member.businessId, timezone }, cfg.qr, lines, null, 'APP');
     const ctx = ctxOf(member.accountId, branch, APP_ACTOR, appAccess(member.accountId, []));
     const cart = await validateCart(tx, ctx, cfg.qr, lines, 'APP', priceSourceOf(cfg, 'APP'));
-    const price = await quote(tx, ctx, cart);
+    const price = await quote(tx, ctx, cart, undefined, `c:${member.code}`);
     return { branch, cfg, lines, price };
   }
 
@@ -139,6 +145,11 @@ export class MobilePosService {
       const missing = cfg.branch.minimum - price.total;
       return missing > 0 ? { ...price, minimum: cfg.branch.minimum, missing } : price;
     });
+  }
+
+  /** Masadaki açık adisyona üyenin kartını yazar; adisyon satırı ve üye kilitlidir. */
+  linkMember(tx: Tx, member: { accountId: string; code: string; name: string }, branch: Branch, ticketId: string) {
+    return this.tickets.linkMember(tx, ctxOf(member.accountId, branch, APP_ACTOR, appAccess(member.accountId, [])), ticketId, ticketMember(member));
   }
 
   /**
@@ -189,12 +200,13 @@ export class MobilePosService {
         const created = await this.orders.create(tx, ctx, {
           clientOpId: dto.requestId, orderType: 'TAKEAWAY', paymentChannel: payment ? 'ONLINE' : 'CASH',
           ...(payment ? { confirmedOnlineKurus: payment.amount } : {}), items: lines, note,
-        }, undefined, { priceChannel: priceSource });
+        }, undefined, { priceChannel: priceSource, member: ticketMember(member) });
         if (!('ticketId' in created) || !created.ticketId) throw new ConflictException('Sipariş açılamadı. Menüyü yenileyin.');
-        const r = await tx.posTicket.updateMany({ where: { id: created.ticketId, status: 'OPEN', customerRef: null }, data: { customerRef: `c:${member.code}`, customerLabel: `${firstName(member.name)} · ${maskCustomer(member.code) ?? ''}`.trim() } });
+        // Yeni adisyon bizde kilitli; üye bu arada silindiyse sipariş açılmaz, ödeme iade edilir.
+        if ((await holdMember(tx, member.businessId, { id: member.id }))?.deletedAt !== null) throw memberGone();
         const order = await tx.mobileOrder.create({ data: {
           accountId: member.accountId, businessId: member.businessId, branchId: branch.id, memberId: member.id, kind: 'PICKUP',
-          ticketId: created.ticketId, deliveryId: created.id, clientOpId: dto.requestId, payMode: app ? 'APP' : 'CASHIER', paymentId: payment?.id ?? null, cardLinked: r.count > 0,
+          ticketId: created.ticketId, deliveryId: created.id, clientOpId: dto.requestId, payMode: app ? 'APP' : 'CASHIER', paymentId: payment?.id ?? null, cardLinked: true,
         } });
         // Tahsilat paket akışında "çevrimiçi ödendi" olarak teslimde adisyona yazılır; ayrıca işlenmez.
         if (payment) await tx.mobilePayment.update({ where: { id: payment.id }, data: { ticketId: created.ticketId, postedAt: new Date(), note: 'Gel-al siparişi (paket panosunda çevrimiçi ödendi)' } });
@@ -357,7 +369,7 @@ export class MobilePosService {
     const key = clientRequestId?.toLowerCase();
     const repeated = async (tx: Tx) => !!key && !!(await tx.mobilePaymentRefund.findFirst({ where: { clientRequestId: key }, select: { id: true } }));
     const prep = await this.db.run(access, async (tx) => {
-      await this.app.business(tx, access, businessId);
+      await this.app.business(tx, access, businessId, ['MOBILE_PAYMENT']);
       const p = await tx.mobilePayment.findFirst({ where: { id: paymentId, businessId } });
       if (!p) throw new NotFoundException('Ödeme bulunamadı.');
       requireMobilePay(this.app.pay, p.provider);
@@ -418,17 +430,23 @@ export class MobilePosService {
   /** İade penceresi: kalan iade edilebilir tutar, seçilebilen adisyon kalemleri, geçmiş iadeler. */
   async refundInfo(access: Access, businessId: string, paymentId: string) {
     return this.db.run(access, async (tx) => {
-      await this.app.business(tx, access, businessId);
+      await this.app.business(tx, access, businessId, ['MOBILE_PAYMENT']);
       const p = await tx.mobilePayment.findFirst({ where: { id: paymentId, businessId } });
       if (!p) throw new NotFoundException('Ödeme bulunamadı.');
       const view = await this.refundView(tx, p);
+      // Kapalı adisyonda kalemin puanla ödenen payı: pencere bunu gösterir, o kalemin iadesi kasadan yapılır.
+      const points = new Map<string, number>();
+      if (view.posted && view.closed) {
+        const t = await tx.posTicket.findUniqueOrThrow({ where: { id: view.ticket!.id }, include: { lines: true, payments: true, refunds: true } });
+        for (const l of openLines(t, t.refunds).lines) points.set(l.line.id, l.points + l.servicePointsFor(l.open));
+      }
       const refunds = await tx.mobilePaymentRefund.findMany({ where: { paymentId: p.id, status: { not: 'CANCELLED' } }, orderBy: { createdAt: 'desc' } });
       return {
         id: p.id, amount: p.amount, refundedAmount: p.refundedAmount, remaining: p.status === 'PAID' ? p.amount - p.refundedAmount : 0, status: p.status,
         ticket: view.ticket ? { number: view.ticket.number, status: view.ticket.status } : null,
         modes: this.app.pay.driver === 'NONE' || p.provider !== this.app.pay.driver
           ? { amount: MOBILE_PAYMENT_UNAVAILABLE, lines: MOBILE_PAYMENT_UNAVAILABLE } : view.modes,
-        lines: view.lines,
+        lines: view.lines.map((l) => ({ ...l, points: points.get(l.id) ?? 0 })),
         refunds: refunds.map((r) => ({ id: r.id, amount: r.amount, lines: r.lines, reason: r.reason, byName: r.byName, ticketAction: r.ticketAction, status: r.status, error: r.error, createdAt: r.createdAt })),
         acceptsRequestId: true,
       };
@@ -479,7 +497,7 @@ export class MobilePosService {
     const { approval } = dto;
     const staff = await this.refundStaff(access, businessId, paymentId, approval);
     const prep = await this.db.run(access, async (tx) => {
-      await this.app.business(tx, access, businessId);
+      await this.app.business(tx, access, businessId, ['MOBILE_PAYMENT']);
       const p = await tx.mobilePayment.findFirst({ where: { id: paymentId, businessId } });
       if (!p) throw new NotFoundException('Ödeme bulunamadı.');
       requireMobilePay(this.app.pay, p.provider);
@@ -614,7 +632,7 @@ export class MobilePosService {
   async retryRefund(access: Access, businessId: string, paymentId: string, refundId: string) {
     requireMobilePay(this.app.pay);
     const before = await this.db.run(access, async (tx) => {
-      await this.app.business(tx, access, businessId);
+      await this.app.business(tx, access, businessId, ['MOBILE_PAYMENT']);
       const row = await tx.mobilePaymentRefund.findFirst({ where: { id: refundId, paymentId, businessId, status: { not: 'CANCELLED' } } });
       if (!row) throw new NotFoundException('İade bulunamadı.');
       return row;
@@ -641,6 +659,7 @@ export class MobilePosService {
     const prep = await this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const t = await tx.posTicket.findFirst({ where: { id: ticketId, branchId: ctx.branchId }, select: { id: true, status: true, version: true } });
       if (!t) throw new NotFoundException('Adisyon bulunamadı.');
+      await assertTicketsVisible(tx, ctx, [ticketId]);
       // Yanıtı kaybolan teslimin tekrarı: kod bu adisyonda kullanılmış ve kalemi eklenmiş.
       const past = repeatable && (await tx.mobileGiftRedemption.findFirst({ where: { businessId: ctx.businessId, code, ticketId, status: 'REDEEMED', ticketLineId: { not: null } }, orderBy: { closedAt: 'desc' } }));
       if (past) {

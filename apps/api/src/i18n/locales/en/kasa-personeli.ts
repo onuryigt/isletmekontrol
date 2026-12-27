@@ -16,6 +16,14 @@ const sozluk: Record<string, string> = {
   "Şu anda başka personel ve PIN işlemleri sürüyor. Biraz sonra yeniden deneyin.": "Other staff and PIN changes are in progress. Try again shortly.",
   "Kişinin bilgileri siz düzenlerken değişti. Sayfayı yenileyip yeniden deneyin.": "This person's details changed while you were editing. Refresh the page and try again.",
   "Kişinin çalıştığı şubelerden birinde PIN yönetme yetkiniz yok; kişiyi o şubeden çıkaramazsınız.": "You do not have permission to manage PINs at one of this person's branches, so you cannot remove them from it.",
+  "Başka bir şube": "Another branch",
+  "Bu kişinin yetkileri sizinkinden geniş. PIN'ini kendisi ya da daha yetkili bir yönetici belirleyebilir.": "This person has broader permissions than you. Their PIN can be set by themselves or by a manager with broader permissions.",
+  "Bu kişinin işten ayrılışı kayıtlı. Yeniden çalışacaksa kişi kartından yeniden işe alın.": "This person's departure is recorded. If they will work again, rehire them from their person card.",
+  "Bu kişi yetkiniz dışındaki bir şubede de çalışıyor. Bu işlemi bütün şubelerini yöneten biri yapabilir.": "This person also works at a branch outside your permissions. Someone who manages all of their branches can do this.",
+  "Bu kişinin yetkileri sizinkinden geniş. Bu değişikliği daha yetkili bir yönetici yapabilir.": "This person has broader permissions than you. A manager with broader permissions can make this change.",
+  "Bu rolün izinleri sizinkinden geniş. Bu rolü daha yetkili bir yönetici değiştirebilir ya da silebilir.": "This role has broader permissions than you. A manager with broader permissions can change or delete it.",
+  "Bu kişinin kapanmamış kurye vardiyası var. Önce satış ekranında paketleri sonuçlandırın, elindeki nakdi teslim alıp vardiyayı kapatın.": "This person has a courier shift that is not closed. First complete the deliveries on the sales screen, collect the cash they hold and close the shift.",
+  "Bu roldeki {sayi} kişinin kapanmamış kurye vardiyası var. Önce satış ekranında paketleri sonuçlandırın, ellerindeki nakdi teslim alıp vardiyaları kapatın.": "People in this role with a courier shift that is not closed: {sayi}. First complete the deliveries on the sales screen, collect the cash they hold and close the shifts.",
 };
 
 export default sozluk;

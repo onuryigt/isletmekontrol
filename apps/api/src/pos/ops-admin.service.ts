@@ -19,15 +19,17 @@ import { DEFAULT_WASTE_REASONS } from '../stock/stock';
 import { cashLimits } from './cash-limit';
 import { PosEventsService } from './events.service';
 import type { RemotePolicyDto } from './remote-policy';
-import { ACTION_PERMISSION, APPROVAL_ACTION_LABEL, APPROVAL_ACTIONS, ApprovalAction, defaultReasonOptions, MERGE_UNDO_MS, MOVE_UNDO_MS, REASON_KIND_LABEL, REASON_KINDS, ReasonKind, UNDO_REMOVE_BUTTON_SECONDS, UNDO_REMOVE_MS } from './ops-policy';
+import { ACTION_PERMISSION, APPROVAL_ACTION_LABEL, APPROVAL_ACTIONS, ApprovalAction, CHARGE_RECORD, defaultReasonOptions, MERGE_UNDO_MS, MOVE_UNDO_MS, PAYMENT_ABANDONED, REASON_KIND_LABEL, REASON_KINDS, ReasonKind, UNDO_REMOVE_BUTTON_SECONDS, UNDO_REMOVE_MS } from './ops-policy';
 import { CreateDiscountDto, CreatePromotionDto, UpdatePromotionDto, CreateReasonDto, OpsLogQueryDto, PutLimitsDto, PutPolicyDto, PutRulesDto, UpdateDiscountDto, UpdateReasonDto } from './ops.dto';
 import type { StaffCtx } from './pos-auth.service';
-import { approversFor, canApprove, opsPolicy, pinHolders, reasonOptions } from './ticket-ops';
+import { canApproveHere } from './pin-check';
+import { approverPool, approversFor, canApprove, opsPolicy, pinHolders, reasonOptions } from './ticket-ops';
 import { resolveRule, suspiciousFlags } from './approvals';
 import { assertRefundRuleKept, refundRuleOwnerOnly, secondApprovals } from './refund-rule';
 import { assertCouponFree, checkPromoScope, couponClash, promoData, promotionRows } from './promo-admin';
 import { methodRestricted } from './payment-methods.service';
 import { autoPromotions } from './promo-ops';
+import { maskCustomer } from '../sales/customer-ref';
 import { tmsg } from '../i18n/msg';
 import { escapeLike } from '../db/tr-search';
 
@@ -97,10 +99,13 @@ async function promoAudit(tx: Tx, { effectValue, ...p }: Omit<PosPromotion, 'id'
   const { effectType } = p;
   const names = async (ids: string[], find: (ids: string[]) => Promise<{ name: string }[]>) => (ids.length ? (await find([...new Set(ids)])).map((x) => x.name).sort((a, b) => a.localeCompare(b, 'tr')) : []);
   const select = { name: true };
-  const [items, categories, branches] = [
+  const [items, categories, branches, customerTypes, members] = [
     await names(p.itemIds, (ids) => tx.posMenuItem.findMany({ where: { id: { in: ids } }, select })),
     await names(p.categoryIds, (ids) => tx.posMenuCategory.findMany({ where: { id: { in: ids } }, select })),
     await names(p.branchIds, (ids) => tx.branch.findMany({ where: { id: { in: ids } }, select })),
+    await names(p.customerTypeIds, (ids) => tx.posCustomerType.findMany({ where: { id: { in: ids } }, select })),
+    // Ad yazılmaz: üye silinince kayıtta kalmasın.
+    await names(p.memberIds, async (ids) => (await tx.loyaltyMember.findMany({ where: { id: { in: ids } }, select: { code: true } })).map((m) => ({ name: maskCustomer(m.code) ?? m.code }))),
   ];
   const json = (v: unknown) => (v === Prisma.DbNull ? null : v);
   return {
@@ -109,7 +114,7 @@ async function promoAudit(tx: Tx, { effectValue, ...p }: Omit<PosPromotion, 'id'
     effectAmount: effectType === 'AMOUNT' || effectType === 'FIXED_PRICE' ? effectValue : null,
     buyQty: p.buyQty, payQty: p.payQty, minSubtotal: p.minSubtotal, startsAt: p.startsAt, endsAt: p.endsAt, dailyStart: p.dailyStart, dailyEnd: p.dailyEnd, weekdays: p.weekdays, schedule: json(p.schedule),
     applyMode: p.applyMode, couponCode: p.couponCode, usageLimit: p.usageLimit, customerLimit: p.customerLimit, stackable: p.stackable, requireCustomer: p.requireCustomer, orderTypes: p.orderTypes,
-    items, categories, branches, conditions: json(p.conditions),
+    items, categories, branches, customerTypes, members, conditions: json(p.conditions),
   };
 }
 
@@ -144,7 +149,7 @@ export class PosOpsService {
       const b = await this.business(tx, businessId);
       await ensureWasteReasons(tx, access.accountId, businessId);
       const since = new Date(Date.now() - 30 * 86_400_000);
-      const [policy, reasons, wasteReasons, discounts, allRules, limits, roles, branches, pinned, usage] = await Promise.all([
+      const [policy, reasons, wasteReasons, discounts, allRules, limits, roles, branches, approversOf, usage] = await Promise.all([
         opsPolicy(tx, businessId),
         tx.posReason.findMany({ where: { businessId, kind: { not: 'WASTE' } }, orderBy: [{ kind: 'asc' }, { sortOrder: 'asc' }, { name: 'asc' }] }),
         tx.stockWasteReason.findMany({ where: { businessId }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] }),
@@ -153,7 +158,7 @@ export class PosOpsService {
         tx.posRoleLimit.findMany({ where: { businessId } }),
         tx.role.findMany({ orderBy: { name: 'asc' }, select: { id: true, name: true, isOwner: true, permissions: { select: { permission: true } } } }),
         tx.branch.findMany({ where: { businessId, archivedAt: null }, orderBy: { name: 'asc' }, select: { id: true, name: true, businessId: true } }),
-        pinHolders(tx, access.accountId),
+        approverPool(tx, access.accountId),
         // POS-4b: indirim türlerinin son 30 gündeki kullanımı (uygulama sayısı ve indirim tutarı).
         tx.$queryRaw<{ id: string; n: number; amount: bigint }[]>(Prisma.sql`
           SELECT e.payload->>'discountId' AS id, count(*)::int AS n, COALESCE(sum(e.amount), 0)::bigint AS amount
@@ -164,7 +169,7 @@ export class PosOpsService {
       // POS-4b: işletme geneli (branchId boş) ve şube kuralları ayrı listelenir.
       const rules = allRules.filter((r) => !r.branchId);
       const branchName = new Map(branches.map((x) => [x.id, x.name]));
-      const approversAt = (br: { id: string; businessId: string }) => pinned.filter((m) => m.access.coversBranch('POS_APPROVE', br)).length;
+      const approversAt = (br: { id: string; businessId: string }) => approversOf(br.id).filter((m) => m.access.coversBranch('POS_APPROVE', br)).map((m) => m.membershipId);
       const usageOf = new Map(usage.map((u) => [u.id, u]));
       const ruleOf = new Map(rules.map((r) => [r.action, r]));
       const limitOf = new Map(limits.map((l) => [l.roleId, l]));
@@ -229,9 +234,9 @@ export class PosOpsService {
           .filter((r) => r.branchId)
           .map((r) => ({ branchId: r.branchId, branchName: branchName.get(r.branchId!) ?? null, action: r.action, label: APPROVAL_ACTION_LABEL[r.action as ApprovalAction] ?? r.action, enabled: r.enabled, threshold: r.threshold, permission: ACTION_PERMISSION[r.action as ApprovalAction] ?? null, updatedByName: r.updatedByName, updatedAt: r.updatedAt }))
           .sort((a, b) => (a.branchName ?? '').localeCompare(b.branchName ?? '', 'tr') || a.action.localeCompare(b.action)),
-        /** POS-4b: şubeler ve satış ekranı PIN'i + onay yetkisi olan kişi sayısı (0 ise o şubede etkin kural kaydedilemez). */
-        branches: branches.map((x) => ({ id: x.id, name: x.name, approverCount: approversAt(x) })),
-        approverCount: pinned.filter((m) => branches.some((x) => m.access.coversBranch('POS_APPROVE', x))).length,
+        /** POS-4b: şubeler ve onay verebilecek kişi sayısı: kasada PIN'iyle ya da (yalnız QR ile giriyorsa) telefonundan (0 ise o şubede etkin kural kaydedilemez). */
+        branches: branches.map((x) => ({ id: x.id, name: x.name, approverCount: approversAt(x).length })),
+        approverCount: new Set(branches.flatMap(approversAt)).size,
         mergeUndoMinutes: MERGE_UNDO_MS / 60_000,
         roles: roles.filter((r) => !r.isOwner).map((r) => ({ id: r.id, name: r.name })),
       };
@@ -434,7 +439,7 @@ export class PosOpsService {
   /**
    * Onay kuralları. `branchId` verilirse şube kuralıdır (o işlem için işletme
    * kuralını ezer); `inherit: true` şube kuralını siler (işletme kuralına döner).
-   * Etkin kural, o kapsamda onaylayabilecek kimse (satış ekranı PIN'i, POS_APPROVE
+   * Etkin kural, o kapsamda onaylayabilecek kimse (satış ekranı PIN'i ya da yalnız QR ile giriş, POS_APPROVE
    * ve işlemin yetkisi) yoksa kaydedilmez: 422 APPROVER_REQUIRED.
    */
   putRules(access: Access, dto: PutRulesDto) {
@@ -447,8 +452,8 @@ export class PosOpsService {
       if (!branchId && dto.rules.some((r) => r.inherit)) throw bad('POS_RULE_INVALID', tmsg('İşletme kuralına dönüş yalnız şube kuralında seçilir.'));
       const enabled = dto.rules.filter((r) => !r.inherit && r.enabled);
       if (enabled.length) {
-        const pinned = await pinHolders(tx, access.accountId);
-        const missing = enabled.filter((r) => !pinned.some((m) => scope.some((b) => canApprove(m, b, ACTION_PERMISSION[r.action]))));
+        const approversOf = await approverPool(tx, access.accountId);
+        const missing = enabled.filter((r) => !scope.some((b) => approversOf(b.id).some((m) => canApprove(m, b, ACTION_PERMISSION[r.action]))));
         if (missing.length) {
           throw new UnprocessableEntityException({
             statusCode: 422,
@@ -456,8 +461,8 @@ export class PosOpsService {
             actions: missing.map((r) => r.action),
             ...(branchId ? { branchId } : {}),
             message: branchId
-              ? tmsg("{branch} şubesinde {actions} için onay verebilecek kimse yok. Önce bir yöneticiye satış ekranı PIN'i ve onay yetkisi tanımlayın.", { branch: scope[0].name, actions: missing.map((r) => APPROVAL_ACTION_LABEL[r.action]).join(', ') })
-              : tmsg("Bu işletmede {actions} için onay verebilecek kimse yok. Önce bir yöneticiye satış ekranı PIN'i ve onay yetkisi tanımlayın.", { actions: missing.map((r) => APPROVAL_ACTION_LABEL[r.action]).join(', ') }),
+              ? tmsg("{branch} şubesinde {actions} için onay verebilecek kimse yok. Önce bir yöneticiye onay yetkisi ve satış ekranı PIN'i ya da yalnız QR ile giriş tanımlayın.", { branch: scope[0].name, actions: missing.map((r) => APPROVAL_ACTION_LABEL[r.action]).join(', ') })
+              : tmsg("Bu işletmede {actions} için onay verebilecek kimse yok. Önce bir yöneticiye onay yetkisi ve satış ekranı PIN'i ya da yalnız QR ile giriş tanımlayın.", { actions: missing.map((r) => APPROVAL_ACTION_LABEL[r.action]).join(', ') }),
           });
         }
       }
@@ -570,7 +575,7 @@ export class PosOpsService {
       const dayFmt = new Intl.DateTimeFormat('en-CA', { timeZone: biz?.timezone ?? 'Europe/Istanbul', year: 'numeric', month: '2-digit', day: '2-digit' });
       const dayKey = (e: { membershipId: string | null; createdAt: Date }) => `${e.membershipId}|${dayFmt.format(e.createdAt)}`;
       const voidsPerDay = new Map<string, number>();
-      for (const e of events) if ((e.type === 'VOID_LINE' || e.type === 'WASTE_LINE') && e.amount) voidsPerDay.set(dayKey(e), (voidsPerDay.get(dayKey(e)) ?? 0) + 1);
+      for (const e of events) if ((e.type === 'VOID_LINE' || e.type === 'WASTE_LINE') && e.amount && !undoneAt.has(e.id)) voidsPerDay.set(dayKey(e), (voidsPerDay.get(dayKey(e)) ?? 0) + 1);
       const rows = events.map((e) => {
         const showCost = costBranches.has(e.ticket.branchId);
         const p = eventPayloadFor(e.type, (e.payload ?? {}) as Record<string, unknown>, showCost);
@@ -679,8 +684,9 @@ export class PosOpsService {
       this.assert(access, p.businessId);
       const tz = (await tx.business.findUnique({ where: { id: p.businessId }, select: { timezone: true } }))!.timezone;
       const data = promoData(dto, tz);
-      // Müşteri türünü bilmeyen eski ekran alanı göndermez; koşul sessizce kalkmaz.
-      if (dto.customerTypeIds === undefined) data.customerTypeIds = p.customerTypeIds;
+      // Müşteri türünü ya da üyeyi bilmeyen eski ekran alanı göndermez; koşul sessizce kalkmaz.
+      if (dto.customerTypeIds == null) data.customerTypeIds = p.customerTypeIds;
+      if (dto.memberIds == null) data.memberIds = p.memberIds;
       await checkPromoScope(tx, p.businessId, dto);
       const archived = dto.archived !== undefined ? dto.archived : !!p.archivedAt;
       if (!archived) await assertCouponFree(tx, p.businessId, data.couponCode, id);
@@ -758,7 +764,11 @@ export class PosOpsService {
           priceIncrease: has('POS_PRICE_INCREASE'),
           moveTable: has('POS_MOVE_TABLE'),
           mergeTable: has('POS_MERGE_TABLE'),
+          /** Farklı bölümlerin adisyonlarını birleştirme; `mergeTable` ile birlikte gerekir. */
+          mergeAreas: has('POS_MERGE_AREAS'),
           moveLines: has('POS_MOVE_LINES'),
+          /** Yoksa yalnız kendi adisyonları görünür (bkz. `ticket-visibility.ts`). */
+          viewAllTickets: has('POS_VIEW_ALL_TICKETS'),
           approve: has('POS_APPROVE'),
           // POS-5: ödeme işlemleri.
           takePayment: has('POS_TAKE_PAYMENT'),
@@ -780,6 +790,15 @@ export class PosOpsService {
   }
 
   approvers(ctx: StaffCtx, action: string) {
+    // "Alınmadı" kapatması ve başkasının çektiği kartın kaydı yalnız PIN denetiminden geçer; liste onun kabul edeceği kişilerdir.
+    if (action === PAYMENT_ABANDONED || action === CHARGE_RECORD) {
+      return this.db.run({ accountId: ctx.accountId }, async (tx) =>
+        (await pinHolders(tx, ctx.accountId))
+          .filter((m) => canApproveHere(m, ctx))
+          .map((m) => ({ membershipId: m.membershipId, name: m.fullName }))
+          .sort((a, b) => a.name.localeCompare(b.name, 'tr')),
+      );
+    }
     // POS-5: cari limit aşımını cari yetkilisi onaylar.
     const permission = action === 'ACCOUNT_LIMIT' ? 'POS_ACCOUNT_MANAGE' : ACTION_PERMISSION[action as keyof typeof ACTION_PERMISSION];
     if (!permission) throw bad('POS_COMMAND_INVALID', tmsg('Bilinmeyen işlem.'));

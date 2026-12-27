@@ -52,6 +52,7 @@ const TICKET_SELECT = {
   status: true,
   tableId: true,
   orderType: true,
+  typeName: true,
   channel: true,
   callNumber: true,
   waiterName: true,
@@ -568,6 +569,7 @@ export class PosKitchenService implements OnModuleInit {
       }
       case 'CLOSE':
       case 'PAY':
+      case 'PAYMENT_RESTORE':
       case 'PAYMENT_RESULT': {
         // Kart sonucu dışarıdan geldikten sonra tahsilatı geri çeviremeyiz.
         if (a.type !== 'PAYMENT_RESULT') {
@@ -577,6 +579,7 @@ export class PosKitchenService implements OnModuleInit {
           }
         }
         const { paymentMethodId, paymentId } = p;
+        // Geri alınan ödemede (`status` yok) para el değiştirmez: çekmece açılmaz.
         if ('membershipId' in ctx && ctx.terminalId && p.status === 'SUCCESS' && p.amount > 0 && typeof paymentId === 'string' && typeof paymentMethodId === 'string' &&
             await tx.posPaymentMethod.count({ where: { id: paymentMethodId, businessId: ctx.businessId, openDrawer: true } })) {
           // Bekleyen çekimi başka bir kasa veya personel yokladığında oradaki çekmeceyi açma.
@@ -1026,6 +1029,7 @@ export class PosKitchenService implements OnModuleInit {
             areaName: env.ticket.table?.area.name ?? null,
             fromTableName: bs.find((b) => b.fromTableName)?.fromTableName ?? null,
             orderType: env.ticket.orderType,
+            typeName: env.ticket.typeName,
             guestCount: env.ticket.guestCount,
             waiterName: env.ticket.waiterName,
             staffName: ctx.staffName,

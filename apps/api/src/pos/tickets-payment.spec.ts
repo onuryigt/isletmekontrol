@@ -27,7 +27,7 @@ const payment = (status: string, amount: number) => ({
 /** Komutun gördüğü eski adisyonla işlem içinde yazılan ödeme satırlarını ayrı tut. */
 function setup(rows: ReturnType<typeof payment>[] = []) {
   const ticket = {
-    id: 'adisyon', branchId: ctx.branchId, status: 'OPEN', version: 1, lines: [{ ...line }], refunds: [] as Prisma.PosRefundGetPayload<object>[], refundedTotal: 0,
+    id: 'adisyon', branchId: ctx.branchId, status: 'OPEN', version: 1, lines: [{ ...line }], events: [], refunds: [] as Prisma.PosRefundGetPayload<object>[], refundedTotal: 0,
     selectedPromoIds: ['kupon'], promoDiscount: 100, discountType: 'PERCENT', discountValue: 5000, discountMaxAmount: 101,
   };
   const trace: string[] = [];
@@ -76,6 +76,7 @@ function setup(rows: ReturnType<typeof payment>[] = []) {
     // İade kuralı artık onay yetkisi olan kişi için de okunur.
     posApprovalRule: { findMany: async () => [] },
     posTicketEvent: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn((_event: { data: { type: string; payload: unknown } }) => ({ id: 'olay' })) },
+    posCashDiff: { findUnique: jest.fn().mockResolvedValue(null) },
   };
   const db = {
     run: jest.fn(async (scope, fn) => {
@@ -91,6 +92,8 @@ function setup(rows: ReturnType<typeof payment>[] = []) {
   const evaluate = jest.fn().mockResolvedValue(undefined);
   service['evaluatePromotions'] = evaluate;
   jest.spyOn(bridge, 'writeMirror').mockResolvedValue({ saleId: null, businessDate: null });
+  // Satış kaydı gibi kilidi de veritabanı ister; sırası rezervasyon-numara-devri testinde gerçek veritabanıyla denenir.
+  jest.spyOn(bridge, 'lockSales').mockResolvedValue(undefined);
   const send = (dto: Pick<TicketCommandDto, 'type'> & Partial<TicketCommandDto>) =>
     service.command(ctx, ticket.id, { ...command, ...dto });
   return { service, send, ticket, tx, trace, terminal, evaluate };
