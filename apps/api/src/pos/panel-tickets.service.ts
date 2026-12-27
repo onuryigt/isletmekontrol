@@ -110,6 +110,7 @@ export const EVENT_LABEL: Record<string, string> = {
   APPLY_PROMOTION: 'Kampanya seçildi',
   REMOVE_PROMOTION: 'Kampanya kaldırıldı',
   PROMO_LOST: 'Kampanya hakkı bitti',
+  PAYMENT_ABANDONED: 'Yanıtı kaybolan ödeme "alınmadı" diye kapatıldı',
   RESERVATION: 'Rezervasyon oturtuldu',
 };
 
@@ -320,13 +321,13 @@ export class PosPanelTicketsService {
       // Asıl satışın kayıtlı para birimi; iade fişinden gelindiğinde de satışınki.
       const sale = await tx.sale.findFirst({ where: { id: t.saleId ?? saleId }, select: { currency: true } });
       return { ...detail, currency: sale!.currency };
-    });
+    }, { snapshot: true });
   }
 
   /** Adisyon kimliğiyle aynı görünüm. */
   async detail(access: Access, id: string) {
     this.assertModule(access);
-    return this.db.run({ accountId: access.accountId }, (tx) => this.detailIn(tx, access, id));
+    return this.db.run({ accountId: access.accountId }, (tx) => this.detailIn(tx, access, id), { snapshot: true });
   }
 
   private async detailIn(tx: Tx, access: Access, id: string) {
@@ -378,6 +379,8 @@ export class PosPanelTicketsService {
           terminalName: e.terminalId ? (termName.get(e.terminalId) ?? null) : PANEL_TERMINAL_NAME,
           amount: e.amount,
           approverName: e.approvalId ? (approverOf.get(e.approvalId) ?? null) : null,
+          /** "Alınmadı" diye kapatılan ödemeyi başlatan (cihazın bildirdiği kişi). */
+          startedByName: typeof payload?.startedByName === 'string' ? payload.startedByName : null,
           panel: !e.terminalId || payload?.panel === true,
           version: e.versionAfter,
           payload: eventPayloadFor(e.type, payload, showCost),

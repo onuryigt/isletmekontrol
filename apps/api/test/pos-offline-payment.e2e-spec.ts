@@ -48,15 +48,24 @@ describe('POS-10b çevrimdışı ödeme', () => {
   const paymentsOf = async (ticketId: string) => (await db.query(`SELECT * FROM pos_ticket_payments WHERE ticket_id = $1 ORDER BY created_at`, [ticketId])).rows;
   const get = async (id: string) => (await C().get(`/pos/tickets/${id}`).expect(200)).body;
 
+  /**
+   * Cihaz saati, bugünün içinde kalarak. Dünden kalan ödemenin satışı süren güne yazılır; test gece
+   * yarısından hemen sonra koşarsa birkaç dakika öncesi dündür (İstanbul, gün 00.00'da başlar).
+   */
+  const minutesAgo = (n: number) => {
+    const now = Date.now();
+    const midnight = now - ((now + 3 * 3600_000) % (24 * 3600_000));
+    return new Date(Math.max(now - n * 60_000, midnight));
+  };
   /** Kesikte açılan hızlı satış: açılış + ürünler (kuyruk sırası). */
-  function offlineSale(items: string[], at = new Date(Date.now() - 10 * 60_000)) {
+  function offlineSale(items: string[], at = minutesAgo(10)) {
     const id = randomUUID();
     const clientAt = at.toISOString();
     const ops: any[] = [{ kind: 'OPEN', body: { clientOpId: randomUUID(), id, offline: true, clientAt, tempNumber: 1 } }];
     items.forEach((menuItemId, i) => ops.push({ kind: 'COMMAND', ticketId: id, body: { clientOpId: randomUUID(), version: 1 + i, type: 'ADD_ITEM', menuItemId, offline: true, clientAt } }));
     return { id, ops, nextVersion: 1 + items.length, clientAt };
   }
-  const payOp = (ticketId: string, version: number, body: Record<string, unknown>) => ({ kind: 'COMMAND', ticketId, body: { clientOpId: randomUUID(), version, type: 'PAY', paymentMethodId: cash.id, mode: 'AMOUNT', offline: true, clientAt: new Date(Date.now() - 5 * 60_000).toISOString(), ...body } });
+  const payOp = (ticketId: string, version: number, body: Record<string, unknown>) => ({ kind: 'COMMAND', ticketId, body: { clientOpId: randomUUID(), version, type: 'PAY', paymentMethodId: cash.id, mode: 'AMOUNT', offline: true, clientAt: minutesAgo(5).toISOString(), ...body } });
 
   beforeAll(async () => {
     app = await createTestApp();
@@ -114,6 +123,7 @@ describe('POS-10b çevrimdışı ödeme', () => {
     // İstek sunucuya ulaştı, yanıt kayboldu (istemci yanıtı görmedi).
     await C().post(`/pos/tickets/${t1.id}/commands`).send({ clientOpId: key, version: t1.version, type: 'PAY', paymentMethodId: cash.id, mode: 'AMOUNT', amount: 4_000, tendered: 5_000, expectedRemaining: 4_000 }).expect(200);
     const st = (await C().get(`/pos/ops/${key}`).expect(200)).body;
+    expect(st.ticket.appliedOps.filter((op: string) => op === key)).toHaveLength(1);
     expect(st).toMatchObject({ clientOpId: key, applied: true, type: 'PAY', ticketId: t1.id, payment: { kind: 'CASH', amount: 4_000, change: 1_000, status: 'SUCCESS' } });
     expect(st.ticket).toMatchObject({ id: t1.id, status: 'PAID' });
     // Eski sürümle yeniden deneme bile tekrar sayılır (anahtar sürüm denetiminden önce bakılır).
@@ -124,6 +134,68 @@ describe('POS-10b çevrimdışı ödeme', () => {
     const unknown = (await C().get(`/pos/ops/${randomUUID()}`).expect(200)).body;
     expect(unknown).toMatchObject({ applied: false, cashDiff: null });
     await C().get('/pos/ops/bozuk').expect(400);
+  });
+
+  it('"alınmadı" diye kapatılan ödeme geç gelse de işlenmez; işlenmiş ödeme kapatılamaz; ikisi aynı anda gelirse biri kazanır', async () => {
+    const open = async () => {
+      const t0 = (await C().post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket;
+      return (await cmd(C(), t0, { type: 'ADD_ITEM', menuItemId: cayId })).ticket;
+    };
+    const direct = (t: any, key: string) => ({ clientOpId: key, version: t.version, type: 'PAY', paymentMethodId: cash.id, mode: 'AMOUNT', amount: 2_000, tendered: 2_000, expectedRemaining: 2_000 });
+    const abandon = (t: any, key: string, more = {}) => C().post(`/pos/ops/${key}/abandon`).send({ ticketId: t.id, startedByMembershipId: cashier.membershipId, amount: 2_000, ...more });
+
+    const t = await open();
+    const key = randomUUID();
+    const closed = (await abandon(t, key).expect(200)).body;
+    expect(closed).toMatchObject({ clientOpId: key, applied: false, abandoned: { byName: 'Ayşe Kasiyer' }, ticket: { id: t.id, version: t.version, remaining: 2_000 } });
+    expect(closed.ticket.appliedOps).not.toContain(key);
+    expect((await abandon(t, key).expect(200)).body.abandoned).toEqual(closed.abandoned);
+    expect((await C().get(`/pos/ops/${key}`).expect(200)).body).toMatchObject({ applied: false, abandoned: { byName: 'Ayşe Kasiyer' } });
+    // Yolda kalan istek ve kuyruk kopyası sonradan geldi.
+    expect((await C().post(`/pos/tickets/${t.id}/commands`).send(direct(t, key)).expect(409)).body.code).toBe('POS_PAYMENT_ABANDONED');
+    expect((await replay([payOp(t.id, t.version, { ...direct(t, key) })]))[0]).toMatchObject({ status: 'error', error: { status: 409, code: 'POS_PAYMENT_ABANDONED' } });
+    expect(await paymentsOf(t.id)).toHaveLength(0);
+    // Hesap yeni bir ödemeyle kapanır.
+    await C().post(`/pos/tickets/${t.id}/commands`).send(direct(t, randomUUID())).expect(200);
+    expect(await paymentsOf(t.id)).toHaveLength(1);
+    expect((await db.query(`SELECT count(*)::int AS n FROM audit_logs WHERE action = 'pos.payment_abandoned' AND entity_id = $1`, [t.id])).rows[0].n).toBe(1);
+
+    const paid = await open();
+    const done = randomUUID();
+    await C().post(`/pos/tickets/${paid.id}/commands`).send(direct(paid, done)).expect(200);
+    const late = (await abandon(paid, done).expect(200)).body;
+    expect(late).toMatchObject({ applied: true, type: 'PAY', payment: { amount: 2_000, status: 'SUCCESS' } });
+    expect(late.abandoned).toBeUndefined();
+
+    for (let i = 0; i < 6; i++) {
+      const race = await open();
+      const op = randomUUID();
+      const [p, a] = await Promise.all([C().post(`/pos/tickets/${race.id}/commands`).send(direct(race, op)), abandon(race, op)]);
+      expect(a.status).toBe(200);
+      expect(await paymentsOf(race.id)).toHaveLength(a.body.applied ? 1 : 0);
+      expect(p.status).toBe(a.body.applied ? 200 : 409);
+    }
+  });
+
+  it('başkasının başlattığı ödemeyi yalnız onay yetkisi olan kapatır; başka hesap kapatamaz', async () => {
+    const t0 = (await C().post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket;
+    const boss = await invite('Şube Müdürü', [{ branchId: A.branchId }], 'Meral Müdür');
+    await api(A).put(`/pos/staff/${boss.membershipId}/pin`).send({ pin: '8642' }).expect(200);
+    const key = randomUUID();
+    const body = { ticketId: t0.id, startedByMembershipId: boss.membershipId, amount: 2_000 };
+    const url = `/pos/ops/${key}/abandon`;
+    expect((await C().post(url).send(body).expect(403)).body.code).toBe('POS_ABANDON_APPROVAL_REQUIRED');
+    expect((await C().post(url).send({ ...body, approval: { membershipId: cashier.membershipId, pin: '1357' } }).expect(403)).body.code).toBe('POS_APPROVER_INVALID');
+    expect((await C().get(`/pos/ops/${key}`).expect(200)).body.abandoned).toBeUndefined();
+    expect((await C().post(url).send({ ...body, approval: { membershipId: boss.membershipId, pin: '8642' } }).expect(200)).body).toMatchObject({ applied: false, abandoned: { byName: 'Ayşe Kasiyer' } });
+    const log = (await db.query(`SELECT meta FROM audit_logs WHERE action = 'pos.payment_abandoned' AND entity_id = $1`, [t0.id])).rows;
+    expect(log).toEqual([{ meta: expect.objectContaining({ approvedBy: 'Meral Müdür', staff: 'Ayşe Kasiyer', amount: 2_000 }) }]);
+
+    const other = await invite('Personel', [{ branchId: B.branchId }], 'Bora Kasa', B);
+    await api(B, B).put(`/pos/staff/${other.membershipId}/pin`).send({ pin: '9753' }).expect(200);
+    const term = await pairedTerminal(B, B.branchId, 'B Yedek Kasa');
+    const sB = await login(term.deviceToken, other.membershipId, '9753');
+    await terminal(term.deviceToken, sB).post(`/pos/ops/${randomUUID()}/abandon`).send({ ...body, startedByMembershipId: other.membershipId }).expect(404);
   });
 
   it('adisyon başka cihazda değişti: 409 POS_OFFLINE_PAY_STALE (güncel kalanla), ödeme yazılmaz; aynı tutarla kalan değişmediyse uygulanır', async () => {
