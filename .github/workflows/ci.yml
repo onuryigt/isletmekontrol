@@ -55,15 +55,22 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
       - if: matrix.suite == 'build'
-        run: npm run typecheck -w apps/web && npm run build -w apps/web
+        run: |
+          node --test apps/web/scripts/ci-web.check.mjs
+          npm run typecheck -w apps/web && npm run build -w apps/web
       - if: matrix.suite != 'build'
-        run: npm test -w apps/web -- --shard=${{ matrix.suite }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node apps/web/scripts/ci-web.mjs ${{ matrix.suite }}
   mobile:
     runs-on: ubuntu-latest
     timeout-minutes: 20
