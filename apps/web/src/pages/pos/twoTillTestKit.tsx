@@ -305,7 +305,8 @@ export async function tekFisKontrolu(s: Sahne, ticketId: string, opId: string) {
 export async function odemeler(kasa: Kasa, ticketId?: string): Promise<{ opId: string; kasa: string; tutar: number; kart: boolean }[]> {
   const db = createPosDb(kasa.depo);
   try {
-    const all = await db.getAll<Json>('outbox');
+    // Kuyruk okunurken ana kasanın bildirimi iki ekranı da güncelleyebilir.
+    const all = await act(async () => db.getAll<Json>('outbox'));
     return all
       .filter((e) => e.cmd?.type === 'PAY' && (!ticketId || e.ticketId === ticketId))
       .map((e) => ({ opId: e.opId, kasa: e.relayed ? e.origin?.terminalId ?? e.terminalId : e.terminalId, tutar: e.cmd.amount, kart: !!e.cmd.matchLater }));
@@ -348,13 +349,13 @@ export async function ikinciyiYenidenAc(s: Sahne): Promise<Kasa> {
 }
 
 /** Kasaları internet varken açar, rolleri öğrenmelerini bekler. */
-export async function sahne(o: { ikinci?: boolean; kartSonra?: boolean; menu?: MenuSec; masasiz?: boolean } = {}): Promise<Sahne> {
+export async function sahne(o: { anaMenusu?: boolean; ownTicket?: boolean; ikinci?: boolean; kartSonra?: boolean; menu?: MenuSec; masasiz?: boolean } = {}): Promise<Sahne> {
   let fark = 0;
   const gercek = Date.now.bind(Date);
   const saat = vi.spyOn(Date, 'now').mockImplementation(() => gercek() + fark);
   localStorage.setItem(POS_TERMINAL_KEY, 'ipt_device');
   sessionStorage.setItem(POS_SESSION_KEY, JSON.stringify(session));
-  const srv = offlineServer({ replay: true });
+  const srv = offlineServer({ replay: true, ticketOwner: o.ownTicket ? session.staff.membershipId : undefined });
   const kabuk = new Kabuk();
   const acik: Kasa[] = [];
   const ac = (id: string, ad: string, rol: 'hub' | 'client', depo?: IDBFactory) => {
@@ -365,8 +366,16 @@ export async function sahne(o: { ikinci?: boolean; kartSonra?: boolean; menu?: M
   const ana = ac(ANA, 'Kasa 1', 'hub');
   await ana.q.findByRole('button', { name: /^Tost, ₺/ }, { timeout: 20_000 });
   await waitFor(() => expect(localStorage.getItem(HUB_KEYS.state)).not.toBeNull(), { timeout: 20_000 });
+  // İki sanal cihaz aynı localStorage'ı kullanıyor. Ana kasa kendi paketinden
+  // fiyat okuyacaksa ikinci ekran açıldıktan sonra özgün paketi geri koy.
+  const key = POS_PACKAGE_KEY + '.TAKEAWAY';
+  const anaMenu = o.anaMenusu ? localStorage.getItem(key) : null;
   const ikinci = o.ikinci ? ac(IKINCI, 'Kasa 2', 'client') : null;
   if (ikinci) await ikinci.q.findByRole('button', { name: /^Tost, ₺/ }, { timeout: 20_000 });
+  if (o.anaMenusu) {
+    if (!anaMenu || JSON.parse(anaMenu).terminal.id !== ANA) throw new Error('Ana kasa menüsü bulunamadı');
+    localStorage.setItem(key, anaMenu);
+  }
   await bekle(150); // kasa (çekmece) durumu ve baskı paketi öğrenildi
   return {
     srv, kabuk, ana, ikinci,

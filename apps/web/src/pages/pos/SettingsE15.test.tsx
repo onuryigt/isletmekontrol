@@ -71,6 +71,23 @@ it.each([360, 768, 1366])('§7/15 · %i px kilit ve bekleyenler tek dokunuş, k�
   expect(path).toHaveAttribute('title', 'Şube'.repeat(14) + ' › Terminal › Hızlı satış');
 });
 
+it.each([
+  [{ area: 'Salon', table: 'Masa 12', ticket: '#141' }, 'Salon › Masa 12', 'Masa 12'],
+  [{ area: null, table: 'Bahçe 3', ticket: 'Ç-2' }, 'Bahçe 3', 'Bahçe 3'],
+  [{ ticket: '#141' }, 'Merkez › Hızlı satış › #141', 'Kasa'],
+])('Adisyon yolu konumu kısa tutar ve tam bilgiyi korur · %s', (trail, visible, heading) => {
+  render(<ThemeProvider theme={theme}>
+    <TopBar branchName="Merkez" terminalName="Kasa" staffName="Deneme" staffInitials="D" openCount={0} online
+      modeLabel={heading === 'Kasa' ? 'Hızlı satış' : 'Masalar'} trail={trail}
+      onOpenTickets={vi.fn()} onRecent={vi.fn()} onLock={vi.fn()} />
+  </ThemeProvider>);
+  const path = screen.getByRole('navigation', { name: 'Sayfa yolu' });
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(heading);
+  expect(path.textContent).toBe(visible);
+  expect(path.querySelector('[aria-current="page"]')).toHaveTextContent(visible.split(' › ').at(-1)!);
+  expect(path.title).toBe(heading === 'Kasa' ? 'Merkez › Kasa › Hızlı satış › #141' : `Merkez › Kasa › Masalar › ${visible} › ${trail.ticket}`);
+});
+
 it('X-26/01 · kesintide ağ, sunucu ve akış ayrı, menü ve yardım açıkken kısayol işlemez', async () => {
   const srv = offlineServer({ replay: true });
   renderPos(srv, { signedIn: true });

@@ -6,7 +6,7 @@ using System.Windows.Forms;
 
 // No listener, unattended access, credentials or remote input. Windows owns the session.
 sealed class Support : Form {
-    static readonly Color saffron = Color.FromArgb(255,194,51);
+    static readonly Color primaryFill = Color.White;
     const string store = "https://apps.microsoft.com/store/detail/quick-assist/9P7BP5VNWKX5";
     static Label Line(string text, float size, Color color) {
         return new Label {Text=text, AutoSize=true, MaximumSize=new Size(516,0), ForeColor=color,
@@ -14,18 +14,18 @@ sealed class Support : Form {
     }
     static Button ActionButton(string text, bool primary) {
         var b=new Button {Text=text, Width=508, Height=51, FlatStyle=FlatStyle.Flat,
-            BackColor=primary?saffron:Color.FromArgb(45,64,72), ForeColor=primary?Color.FromArgb(22,38,44):Color.White,
+            BackColor=primary?primaryFill:Color.FromArgb(48,48,48), ForeColor=primary?Color.FromArgb(17,17,17):Color.White,
             Margin=new Padding(0,6,0,2), Cursor=Cursors.Hand};
         b.FlatAppearance.BorderSize=primary?0:1;
-        b.FlatAppearance.BorderColor=Color.FromArgb(133,149,155);
-        b.FlatAppearance.MouseOverBackColor=primary?Color.FromArgb(237,169,12):Color.FromArgb(66,87,95);
-        b.FlatAppearance.MouseDownBackColor=primary?Color.FromArgb(237,169,12):Color.FromArgb(66,87,95);
+        b.FlatAppearance.BorderColor=Color.FromArgb(150,150,150);
+        b.FlatAppearance.MouseOverBackColor=primary?Color.FromArgb(222,222,222):Color.FromArgb(73,73,73);
+        b.FlatAppearance.MouseDownBackColor=primary?Color.FromArgb(222,222,222):Color.FromArgb(73,73,73);
         return b;
     }
     Support() {
         Text="Kasa Destek";
         Font=new Font("Segoe UI",11);
-        BackColor=Color.FromArgb(22,38,44);
+        BackColor=Color.FromArgb(17,17,17);
         ForeColor=Color.White;
         AutoScaleMode=AutoScaleMode.Dpi;
         StartPosition=FormStartPosition.CenterScreen;
@@ -33,7 +33,7 @@ sealed class Support : Form {
         var list=new FlowLayoutPanel { Dock=DockStyle.Fill, AutoScroll=true, WrapContents=false,
             FlowDirection=FlowDirection.TopDown, Padding=new Padding(29,24,16,12)};
         Controls.Add(list);
-        list.Controls.Add(Line("Kasa teknik destek",10,Color.FromArgb(179,193,197)));
+        list.Controls.Add(Line("Kasa teknik destek",10,Color.FromArgb(198,198,198)));
         list.Controls.Add(Line("Ekran paylaşımına hazırlan",20,Color.White));
         list.Controls.Add(Line("1    Talebi sen açtıysan kayıtlı destek numarasını ara. Müşteri bilgilerini, ödeme ekranını ve diğer uygulamaları kapat.",11,Color.White));
         list.Controls.Add(Line("2    Yetkili kişinin verdiği geçici kodu yalnızca Microsoft Hızlı Yardım’a gir. İsmi doğruladıktan sonra ekran paylaşımına izin ver.",11,Color.White));

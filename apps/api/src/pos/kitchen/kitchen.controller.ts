@@ -21,6 +21,7 @@ import { DatabaseBusy } from '../../db/pool';
 import { PrismaService } from '../../db/prisma.service';
 import { PosAuthService } from '../pos-auth.service';
 import { terminalSettings } from '../profiles.service';
+import { receivesCalls } from '../call-receivers';
 import { PosBoardsService } from './boards.service';
 import { PosKdsService } from './kds.service';
 import { PosKitchenEventsService, type KitchenEvent } from './kitchen-events.service';
@@ -379,16 +380,23 @@ export class PosKitchenTerminalController {
   @Get('terminal-events/stream')
   async terminalStream(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Req() req: Request, @Res() res: Response) {
     const ctx = await this.auth.staff(authorization, session);
-    const read = () => this.db.run({ accountId: ctx.accountId }, (tx) => terminalSettings(tx, ctx.terminalId));
+    const read = () => this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      const own = await terminalSettings(tx, ctx.terminalId);
+      return { ...own, receives: await receivesCalls(tx, ctx.branchId, ctx.terminalId) };
+    });
     let cfg = await read();
     let unsubscribe = () => {};
     const sse = openSse(req, res, () => unsubscribe());
-    const prefs = () => ({ role: cfg.role, waiterCalls: !!cfg.settings.waiterCalls, waiterCallBell: !!cfg.settings.waiterCallBell });
+    const prefs = () => ({ role: cfg.role, waiterCalls: cfg.receives, waiterCallBell: !!cfg.settings.waiterCallBell });
     sse.send('hello', { serverNow: new Date().toISOString(), terminalId: ctx.terminalId, branchId: ctx.branchId, ...prefs() });
     const waiterDevice = () => cfg.role !== 'KDS' && cfg.role !== 'CUSTOMER_DISPLAY';
     unsubscribe = this.events.subscribe(ctx.branchId, (e: KitchenEvent) => {
       if (e.type === 'barcode' && (!waiterDevice() || (cfg.bridge?.id ?? ctx.terminalId) !== e.data?.bridgeTerminalId)) return;
-      if (e.type === 'waiter_call' && !cfg.settings.waiterCalls) return;
+      if (e.type === 'waiter_call') {
+        const { terminalIds, ...event } = e;
+        if (terminalIds?.includes(ctx.terminalId)) sse.send(e.type, event, e.seq);
+        return;
+      }
       if (e.type === 'course_ready' && !waiterDevice()) return;
       if (e.type === 'print_failed' && !waiterDevice()) return;
       if (e.type === 'kitchen') return sse.send('kitchen', { type: e.type, seq: e.seq, at: e.at, ticketId: e.ticketId, reason: e.reason }, e.seq);
@@ -399,7 +407,7 @@ export class PosKitchenTerminalController {
         .staff(authorization, session)
         .then(read)
         .then((next) => {
-          const changed = JSON.stringify(prefs()) !== JSON.stringify({ role: next.role, waiterCalls: !!next.settings.waiterCalls, waiterCallBell: !!next.settings.waiterCallBell });
+          const changed = JSON.stringify(prefs()) !== JSON.stringify({ role: next.role, waiterCalls: next.receives, waiterCallBell: !!next.settings.waiterCallBell });
           cfg = next;
           if (changed) sse.send('settings', prefs());
         })

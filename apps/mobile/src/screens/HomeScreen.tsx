@@ -108,7 +108,7 @@ export function HomeScreen() {
           </View>
           <Pressable accessibilityRole="button" accessibilityLabel={`Bildirimler, ${unreadCount} okunmamış`} onPress={() => router.push('/bildirimler')} hitSlop={8}>
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-              <Text style={{ color: brandColors.saffron, fontSize: 15 }}>Bildirimler</Text>
+              <Text style={{ color: colors.card, fontSize: 15 }}>Bildirimler</Text>
               {unreadCount > 0 ? (
                 <View style={{ marginLeft: 6, backgroundColor: colors.danger, borderRadius: 999, minWidth: 20, paddingHorizontal: 5, alignItems: 'center' }}>
                   <Text style={{ color: colors.card, fontWeight: '700', fontSize: 12 }}>{unreadCount > 99 ? '99+' : unreadCount}</Text>

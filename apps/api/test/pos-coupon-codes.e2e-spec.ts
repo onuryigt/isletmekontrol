@@ -236,6 +236,57 @@ describe('Tek kullanımlık kupon', () => {
     expect((xlsx.body as Buffer).toString('utf8')).toContain(held);
   });
 
+  it('ön ekli kod: üretilir, ön ekiyle basılır, her yazımla kasada geçer, ortasından da aranır; kötü ön ek üretilmez', async () => {
+    const p = await create({ name: 'Yaz broşürü', itemIds: [burgerId] });
+    const make = (prefix: unknown, status = 201) => api(A).post(`${P}/${p.id}/coupons`).send({ requestId: randomUUID(), count: 3, prefix }).expect(status);
+    await make('indirim');
+    const [x, y, z] = (await codes(p.id)).rows.map((r: any) => r.code);
+    for (const code of [x, y, z]) expect(code).toMatch(/^INDIRIM-[2-9A-HJ-KM-NP-TV-Z]{5}-[2-9A-HJ-KM-NP-TV-Z]{5}$/);
+    // Türkçe klavye büyük harfte İ yazar; ön ekte I sayılır.
+    const typed = x.replace('INDIRIM', 'İndırım').replace(/-/g, ' ');
+    expect((await cmd(M(), await ticketWith(M(), [[burgerId, 1]]), use(typed))).ticket.total).toBe(18_000);
+    // Yırtık broşür: elde yalnız kodun sonu var.
+    expect((await codes(p.id, { q: y.slice(-5).toLowerCase() })).rows.map((r: any) => r.code)).toEqual([y]);
+    expect((await codes(p.id, { q: 'indirim' })).total).toBe(3);
+    // Rastgele bölüm ön ekten bağımsızdır: yalnız ön eki yazan kod bulamaz.
+    expect((await post(M(), await ticketWith(M(), [[burgerId, 1]]), use('INDIRIM'))).body).toMatchObject({ code: 'POS_COUPON_INVALID', reason: 'NOT_FOUND' });
+    for (const bad of ['UZUNONEK1', 'KIŞ', 'A_B', '%', 5]) await make(bad, 400);
+    // Boş ön ek, ön eksiz kod demektir.
+    await make('');
+    await make(null);
+    expect((await codes(p.id)).total).toBe(9);
+    const csv = await api(A).get(`${P}/${p.id}/coupons/export`).query({ format: 'csv' }).expect(200);
+    expect(csv.text).toContain(y);
+  });
+
+  it('oluşturma ve kullanım tarihi ayrı gelir; liste seçilen sütuna göre sıralanır, sayfalar örtüşmez', async () => {
+    const p = await create({ name: 'Sıralı', itemIds: [burgerId] });
+    const older = (await generate(p.id, 30)).batch;
+    const newer = (await generate(p.id, 30)).batch;
+    await db.query(`UPDATE pos_coupon_batches SET created_at = created_at - interval '2 days' WHERE id = $1`, [older.id]);
+    const [first, second] = (await codes(p.id, { batchId: older.id })).rows.map((r: any) => r.code);
+    await pay(M(), (await cmd(M(), await ticketWith(M(), [[burgerId, 1]]), use(first))).ticket);
+    await pay(M(), (await cmd(M(), await ticketWith(M(), [[burgerId, 1]]), use(second))).ticket);
+    await cmd(K(), await ticketWith(K(), [[burgerId, 1]]), use((await codes(p.id, { batchId: newer.id })).rows[0].code));
+    const list = async (sort: string, dir: string, page = 1) => (await codes(p.id, { sort, dir, page })).rows;
+    const byUse = await list('usedAt', 'desc');
+    // Kullanılmayan ve adisyonda duran kodun kullanım tarihi boştur, hep sonda durur.
+    expect(byUse.slice(0, 3).map((r: any) => [r.code, r.usedAt !== null])).toEqual([[second, true], [first, true], [byUse[2].code, false]]);
+    expect((await list('usedAt', 'asc')).slice(0, 2).map((r: any) => r.code)).toEqual([first, second]);
+    expect(byUse[0].createdAt < byUse[0].usedAt).toBe(true);
+    const all = [...await list('createdAt', 'asc'), ...await list('createdAt', 'asc', 2)];
+    expect(all.map((r: any) => r.batchId)).toEqual([...Array(30).fill(older.id), ...Array(30).fill(newer.id)]);
+    expect(new Set(all.map((r: any) => r.id)).size).toBe(60);
+    const byCode = (await list('code', 'asc')).map((r: any) => r.code);
+    expect(byCode).toEqual([...byCode].sort());
+    await api(A).get(`${P}/${p.id}/coupons`).query({ sort: 'cashier' }).expect(400);
+    const csv = await api(A).get(`${P}/${p.id}/coupons/export`).query({ format: 'csv', sort: 'usedAt', dir: 'desc' }).expect(200);
+    const lines = csv.text.trim().split('\r\n');
+    expect(lines[0]).toContain('Oluşturulma tarihi');
+    expect(lines[0]).toContain('Kullanılma tarihi');
+    expect(lines[1]).toContain(second);
+  });
+
   it('kesintide kod kabul edilmez; eski ortak kod aynen çalışır; art arda yanlış kod bir süre durdurur', async () => {
     const p = await create({ name: 'Sınırlı deneme', itemIds: [burgerId] });
     const [code] = await some(p.id);
