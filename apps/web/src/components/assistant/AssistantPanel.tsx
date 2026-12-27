@@ -4,6 +4,7 @@
  * yanıtlanır; serbest soru ve belge bir sağlayıcı ve kredi ister.
  */
 import AttachFileIcon from '@mui/icons-material/AttachFile';
+import DocumentIcon from '@mui/icons-material/FindInPageOutlined';
 import CloseIcon from '@mui/icons-material/Close';
 import ArchiveIcon from '@mui/icons-material/ArchiveOutlined';
 import DeleteIcon from '@mui/icons-material/DeleteOutline';
@@ -29,6 +30,7 @@ import {
   IconButton,
   InputAdornment,
   ListSubheader,
+  Menu,
   MenuItem,
   Select,
   Stack,
@@ -88,6 +90,8 @@ import { StatusBadge } from '../ui';
 import { ASSISTANT_CHART_COLORS } from '../../design/tokens';
 import { currentLocale, t as translate } from '../../i18n';
 import { AssistantActions, AssistantStart } from './AssistantStart';
+import { DocumentQuestion } from './DocumentQuestion';
+import { documentLimits, pendingApproval, questionLabel } from './documentRequest';
 import { AnswerText, GroundingNote, isPanelSource, sourceLabel } from './AnswerSources';
 
 /** Ses tanıma dili: panelin etkin dili (Arapçada bölge etiketi gerekir). */
@@ -151,7 +155,7 @@ function MessageBubble({ m, onPick, onRate, disabled }: { m: AiMessage; disabled
         })}
       >
         {m.attachmentName && (
-          <Typography variant="caption" color="text.secondary" component="div">
+          <Typography variant="caption" color="text.secondary" component="div" sx={{ overflowWrap: 'anywhere' }}>
             {translate('Eklenen belge:')}{' '}{m.attachmentName}
           </Typography>
         )}
@@ -473,7 +477,7 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
   // Başka bir sekmede ödeme kaynağı değişmiş olabilir. Devam eden isteği paylaş.
   const refreshOverview = overview.refetch;
   useEffect(() => { void refreshOverview({ cancelRefetch: false }); }, [refreshOverview]);
-  const { api, user, view: supportView } = useSession();
+  const { api, user, accountId, view: supportView } = useSession();
   const access = useAccess();
   const qc = useQueryClient();
   const [view, setView] = useState<View>('chat');
@@ -495,6 +499,9 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
   const [attachment, setAttachment] = useState<{ name: string; text: string } | null>(null);
   const [attachError, setAttachError] = useState<string | null>(null);
   const [readingFile, setReadingFile] = useState(false);
+  const [documentOpen, setDocumentOpen] = useState(false);
+  const [otherAnswer, setOtherAnswer] = useState(false);
+  const [attachAnchor, setAttachAnchor] = useState<HTMLElement | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const invoiceRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -550,6 +557,22 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
     const ids = new Set(saved.map((m) => m.id));
     return [...saved, ...pending.filter((m) => !ids.has(m.id))];
   }, [conversation.data, pending]);
+
+  const fileScope = !supportView && !access.error && can(access.data, 'AI_USE') && accountId && user?.id
+    && access.data?.account.id === accountId && access.data.membershipId && overview.data?.fileQuestion && !overview.error
+    ? 'ik.document.' + JSON.stringify([accountId, user.id, access.data.membershipId]) : null;
+  const limits = fileScope && overview.data ? documentLimits(overview.data) : null;
+  const resume = fileScope && pendingApproval(fileScope);
+  // Bekleyen onay sonuçlanınca kayıt silinir. Sonucu, kullanıcı kapatana kadar koru.
+  const keepQuestion = !!fileScope && !invoiceFile && !attachment && !editingId && !listening
+    && !ask.isPending && !invoiceDraft.isPending && !readingFile && view === 'chat';
+  const allowQuestion = keepQuestion && !!(limits || resume);
+  useEffect(() => {
+    if (!keepQuestion) {
+      setDocumentOpen(false);
+      setAttachAnchor(null);
+    }
+  }, [keepQuestion]);
 
   if (overview.isPending || overview.error) {
     return (
@@ -630,8 +653,8 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
     const f = e.target.files?.[0];
     e.target.value = '';
     if (!f || disabled) return;
-    // Fotoğraf ve PDF metin olarak okunmaz: fatura taslağı yoluna gider.
-    if (canInvoice && isInvoiceFile(f)) {
+    // Yeni sunucuda fatura okuma yalnızca açıkça seçilen fatura yolunda başlar.
+    if (!limits && canInvoice && isInvoiceFile(f)) {
       setAttachError(null);
       invoiceDraft.reset();
       setInvoiceFile(f);
@@ -683,6 +706,9 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
     setAttachment(null);
     setAttachError(null);
     setInvoiceFile(null);
+    setOtherAnswer(false);
+    setDocumentOpen(false);
+    setAttachAnchor(null);
     setInvoiceBranch('');
     setInvoiceKind('PURCHASE');
     invoiceDraft.reset();
@@ -785,6 +811,17 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
                   : translate('Serbest soru ve belge okuma için bir yapay zekâ sağlayıcısı tanımlı değil; hazır sorular ve onlara benzeyen sorular yanıtlanır.')}
               </Typography>
             )}
+            {fileScope && !limits && (o.fileQuestion?.message || !globalThis.crypto?.subtle) && (
+              <Typography variant="body2" color="text.secondary">
+                {o.fileQuestion?.message || translate('Belge soruları için güvenli bağlantı gerekiyor.')}
+              </Typography>
+            )}
+            {(limits || resume) && !invoiceFile && !attachment && !editing && (
+              <Button startIcon={<DocumentIcon />} onClick={() => setDocumentOpen(true)}
+                disabled={!allowQuestion} sx={{ minHeight: 44, alignSelf: 'flex-start' }}>
+                {resume || !limits ? translate('Sonucu tekrar kontrol et') : questionLabel(limits)}
+              </Button>
+            )}
             {canInvoice && !invoiceFile && !attachment && (
               <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
                 <Button size="small" startIcon={<ReceiptIcon fontSize="small" />} onClick={() => invoiceRef.current?.click()} disabled={disabled}>
@@ -868,6 +905,40 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
             )}
             <div ref={endRef} />
           </Stack>
+          {fileScope && keepQuestion && documentOpen && (
+            <DocumentQuestion key={JSON.stringify([fileScope, conversationId, limits, model])}
+              storageKey={fileScope} model={o.models.some(m => m.key === model) ? model : 'auto'}
+              limits={limits} conversationId={conversationId} initialText={text}
+              onClose={() => setDocumentOpen(false)}
+              onAnswer={(id, resumed) => {
+                setDocumentOpen(false);
+                // Önceki bir işlemin sonucu, yeni taslağın sohbetini değiştirmesin.
+                if (resumed && id !== conversationId && text.trim()) {
+                  setOtherAnswer(true);
+                  return;
+                }
+                setOtherAnswer(false);
+                setConversationId(id);
+                setPending([]);
+                if (!resumed) setText('');
+                setAttachError(null);
+                ask.reset();
+              }} />
+          )}
+          {limits && <Menu anchorEl={attachAnchor} open={!!attachAnchor} onClose={() => setAttachAnchor(null)}>
+            <MenuItem disabled={!allowQuestion} onClick={() => { setAttachAnchor(null); setDocumentOpen(true); }}>
+              {resume ? translate('Sonucu tekrar kontrol et') : questionLabel(limits)}
+            </MenuItem>
+            <MenuItem disabled={disabled} onClick={() => { setAttachAnchor(null); fileRef.current?.click(); }}>
+              {translate('Metin dosyası ekle')}
+            </MenuItem>
+            {canInvoice && <MenuItem disabled={disabled} onClick={() => { setAttachAnchor(null); invoiceRef.current?.click(); }}>
+              {translate("Fatura fotoğrafı ya da PDF'inden taslak")}
+            </MenuItem>}
+          </Menu>}
+          {otherAnswer && <Alert severity="success" onClose={() => setOtherAnswer(false)}>
+            {translate('Belge yanıtı hazır. Taslağınız burada kaldı. Yanıtı konuşma geçmişinden açabilirsiniz.')}
+          </Alert>}
           <Box component="form" onSubmit={submit} sx={{ flexShrink: 0 }}>
             {o.features.assistant && !supportView && !composingInvoice && !editing && !duplicateWithoutFile && (!!text.trim() || !!attachment) &&
               (inputTool || canFree || (attachment && canDoc)) && (
@@ -917,9 +988,9 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
                 input: {
                   endAdornment: (
                     <InputAdornment position="end">
-                      <Tooltip title={canDoc ? (canInvoice ? translate('Belge ekle (.txt, .csv, .md, .json; fatura fotoğrafı ya da PDF)') : translate('Belge ekle (.txt, .csv, .md, .json)')) : canInvoice ? translate('Fatura fotoğrafı ya da PDF\'inden taslak') : translate('Belge okuma için sağlayıcı gerekir')}>
+                      <Tooltip title={limits ? translate('Belge ekle') : canDoc ? (canInvoice ? translate('Belge ekle (.txt, .csv, .md, .json; fatura fotoğrafı ya da PDF)') : translate('Belge ekle (.txt, .csv, .md, .json)')) : canInvoice ? translate('Fatura fotoğrafı ya da PDF\'inden taslak') : translate('Belge okuma için sağlayıcı gerekir')}>
                         <span>
-                          <IconButton aria-label={translate('Belge ekle')} onClick={() => fileRef.current?.click()} disabled={disabled || composingInvoice || !!editing || (!canDoc && !canInvoice) || !!attachment}>
+                          <IconButton aria-label={translate('Belge ekle')} onClick={e => limits ? setAttachAnchor(e.currentTarget) : fileRef.current?.click()} disabled={disabled || composingInvoice || !!editing || (!canDoc && !canInvoice) || !!attachment}>
                             <AttachFileIcon fontSize="small" />
                           </IconButton>
                         </span>
@@ -945,7 +1016,7 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
               ref={fileRef}
               type="file"
               hidden
-              accept={[canDoc && '.txt,.csv,.md,.json,text/plain,text/csv,application/json', canInvoice && INVOICE_FILE_ACCEPT].filter(Boolean).join(',')}
+              accept={[canDoc && '.txt,.csv,.md,.json,text/plain,text/csv,application/json', !limits && canInvoice && INVOICE_FILE_ACCEPT].filter(Boolean).join(',')}
               onChange={onFile}
               data-testid="ai-file"
             />
