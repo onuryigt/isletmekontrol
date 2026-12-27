@@ -1448,8 +1448,43 @@ export class OfflineRuntime {
     await api.command(row.ticketId, body);
     if (!current() || await this.inspectPaymentReview(row, member) !== 'recorded' || !current()) return false;
     if (ticket.split?.mode === 'ITEMS' || row.recovery?.allocated) {
-      this.ui({ type: 'toast', severity: 'warning', text: 'Tutar kişiye veya ürüne yazılmadı. Kalanı tutarla kapatın.' });
+      const tr = 'Tutar kişiye veya ürüne yazılmadı. Kalanı tutarla kapatın.';
+      this.ui({ type: 'toast', severity: 'warning', text: tr,
+        words: { tr, en: 'No item or guest allocation. Settle the rest by amount.', vars: {} } });
     }
+    await this.finishPaymentReview(row);
+    this.printReviews.refresh();
+    return true;
+  }
+
+  canRecoverCash(row: PrintReview, member: string) {
+    if (row.membershipId !== member || !row.confirmation || !row.methodId || row.card || row.external ||
+        row.abandonBy || row.returnedBy || row.originTerminalId || row.reservedHub || row.simpleCash === false ||
+        !Number.isSafeInteger(row.amount) || row.amount <= 0) return false;
+    // Önceki sürümde nakit işareti yoktu. Yöntemi tahmin etme.
+    return row.simpleCash === true || (['DINE_IN', 'TAKEAWAY'] as const).some(mode =>
+      readCachedPackage(row.terminalId, mode)?.paymentMethods?.some(m => m.id === row.methodId && m.kind === 'CASH'));
+  }
+
+  async recoverCash(row: PrintReview, member: string) {
+    const token = this.o.getSessionToken();
+    const current = () => !!token && this.o.getSessionToken() === token && this.staff?.membershipId === member &&
+      this.terminalId === row.terminalId && !this.offline && !this.outbox.forTicket(row.ticketId).length &&
+      this.canRecoverCash(row, member);
+    if (!row.methodId || !current() || await this.inspectPaymentReview(row, member) !== 'missing' || !current()) return false;
+    const api = this.api(token);
+    const ticket = await api.getTicket(row.ticketId);
+    const left = ticket.remaining ?? ticket.total - ticket.paidTotal;
+    if (ticket.id !== row.ticketId || ticket.status !== 'OPEN' || ticket.pendingTotal || ticket.split ||
+        !Number.isSafeInteger(left) || left < row.amount || (row.expectedRemaining != null && row.expectedRemaining !== left)) return false;
+    const stored = (await this.printReviews.interrupted(row.terminalId)).find(item => item.opId === row.opId);
+    if (!stored || !current() || !this.canRecoverCash(stored, member) || stored.ticketId !== row.ticketId ||
+        stored.methodId !== row.methodId || stored.amount !== row.amount || stored.tip !== row.tip || stored.at !== row.at) return false;
+    // Sunucu bu biçimde yalnız nakit kabul eder. İlk istek gecikse bile işlem numarası değişmez.
+    await api.command(row.ticketId, { type: 'PAY', mode: 'AMOUNT', offline: true, clientAt: row.at,
+      version: ticket.version, clientOpId: row.opId, amount: row.amount, paymentMethodId: row.methodId,
+      expectedRemaining: left, ...(row.tip && { tip: row.tip }) });
+    if (!current() || await this.inspectPaymentReview(row, member) !== 'recorded' || !current()) return false;
     await this.finishPaymentReview(row);
     this.printReviews.refresh();
     return true;
@@ -1458,9 +1493,10 @@ export class OfflineRuntime {
   async cannotRecordCharge(row: PrintReview, member: string) {
     const token = this.o.getSessionToken();
     const current = () => this.terminalId === row.terminalId && this.staff?.membershipId === member &&
-      row.membershipId === member && this.o.getSessionToken() === token && !this.offline &&
+      this.o.getSessionToken() === token && !this.offline &&
       !this.outbox.forTicket(row.ticketId).length;
     if (!token || !current() || row.originTerminalId || row.external !== 'CHARGED' || !row.confirmation) return false;
+    if (row.returnedBy) return true;
     const ticket = await this.api(token).getTicket(row.ticketId);
     if (!current() || ticket.id !== row.ticketId || ticket.pendingTotal) return false;
     const left = ticket.remaining ?? ticket.total - ticket.paidTotal;
@@ -1560,7 +1596,7 @@ export class OfflineRuntime {
       // Diğer kasadaki cihaz hâlâ çekim bekleyebilir. Onun adına vazgeçme.
       if (row.originTerminalId) return 'unknown';
       if (row.external === 'CHARGED') {
-        if (!returned || !await this.cannotRecordCharge(row, member) || !current()) return 'unknown';
+        if (!returned || row.membershipId !== member || !await this.cannotRecordCharge(row, member) || !current()) return 'unknown';
         await this.printReviews.confirmDeviceReturn(row, member);
         if (!current()) return 'unknown';
       } else if (returned) return 'unknown';
@@ -1604,8 +1640,8 @@ export class OfflineRuntime {
     if (reversed) {
       const payment = status.payment;
       const matches = status.ticket?.payments?.filter(p => p.id === payment?.id);
-      if (!payment?.id || !row.methodId || status.abandoned || (status.type && status.type !== 'PAY') ||
-          !matches || matches.length !== 1 || matches[0].paymentMethodId !== row.methodId ||
+      if (!payment?.id || (!row.methodId && (row.card || row.external || payment.kind !== 'CASH' || status.ticketId !== ticketId)) || status.abandoned || (status.type && status.type !== 'PAY') ||
+          !matches || matches.length !== 1 || (row.methodId ? matches[0].paymentMethodId !== row.methodId : matches[0].kind !== 'CASH') ||
           matches[0].amount !== row.amount || matches[0].status !== payment.status) return 'unknown';
     }
     if ((status.ticketId && status.ticketId !== ticketId) || (status.ticket && status.ticket.id !== ticketId)) return 'unknown';
@@ -1646,7 +1682,7 @@ export class OfflineRuntime {
     if (hold) {
       const payment = status.payment;
       const item = status.ticket.payments.find(p => p.id === payment.id);
-      if (!item || item.paymentMethodId !== row.methodId || item.amount !== row.amount || item.status !== payment.status) return 'unknown';
+      if (!item || !row.methodId || item.amount !== row.amount || item.status !== payment.status) return 'unknown';
       const remaining = status.ticket.remaining ?? status.ticket.total - status.ticket.paidTotal;
       if (item.status === 'FAILED' || item.status === 'VOIDED' || item.status === 'RETURNED' || (item.status === 'SUCCESS' && remaining > 0)) {
         const proof = item.status === 'SUCCESS' && this.hub.mirror.hub?.settlementProof ? settlementProof(status.ticket, item.id) : undefined;

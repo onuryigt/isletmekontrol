@@ -162,7 +162,8 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
     setReason(undefined);
     try {
       let updated = false;
-      const ok = await rt.recordExternal(entry, member, {
+      const ok = rt.canRecoverCash(entry, member) ? await rt.recoverCash(entry, member)
+        : await rt.recordExternal(entry, member, {
         accepted: change?.key, approval,
         onChange: next => {
           updated = true;
@@ -318,13 +319,14 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
       <DialogActions sx={{ flexWrap: 'wrap', '& button': { minHeight: 48 } }}>
         {nextRecord}
         <Button disabled={busy} onClick={() => setOpen(false)}>{t('Sonra', 'Later')}</Button>
-        {entry.external === 'CHARGED' && (remote ? deviceSupported : own && cannotRecord === entry.opId) && !recorded && !rt.offline && missing === entry.opId && returnConflict !== entry.opId &&
+        {entry.external === 'CHARGED' && (remote ? deviceSupported : (own || deviceSupported) && cannotRecord === entry.opId) && !recorded && !rt.offline && missing === entry.opId && returnConflict !== entry.opId &&
           <Button disabled={busy} onClick={() => {
             if (!returning) { setChanged(undefined); setReturnFor(scope); }
             else if (deviceSupported) setPinFor(scope);
             else void resolve();
           }}>{returning
             ? t('Cihaz fişini kontrol ettim, iptal veya iade tamamlandı', 'I checked the receipt and confirmed the reversal')
+            : entry.returnedBy ? t('İade bildirimini tekrar gönder', 'Retry reversal report')
             : t('Cihazdaki iptal veya iadeyi bildir', 'Report terminal reversal')}</Button>}
         {remote && !returning && returnConflict !== entry.opId && canRecord && !recorded && !rt.offline && missing === entry.opId && !entry.abandonBy && !entry.returnedBy &&
           <Button disabled={busy} onClick={() => change ? setChargePin(scope) : void recordExternal()}>
@@ -333,6 +335,8 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
         {!remote && canRecord && !entry.returnedBy && !entry.closingExternal && cannotRecord !== entry.opId && entry.external && entry.recovery && !recorded && !entry.abandonBy && !rt.offline && missing === entry.opId &&
           <Button disabled={busy} onClick={() => void recordExternal()}>{change ? t('Tutar olarak kaydet', 'Record as amount')
             : own ? t('Karttan çekildi, kaydet', 'Already charged, record payment') : t('Önceki kasiyerin çekimini kaydet', 'Record previous cashier’s charge')} · {fmtMoney(entry.amount)}</Button>}
+        {missing === entry.opId && !rt.offline && !recorded && rt.canRecoverCash(entry, member) &&
+          <Button disabled={busy} onClick={() => void recordExternal()}>{t('Para alındı, kaydet', 'Record collected cash')} · {fmtMoney(entry.amount)}</Button>}
         {!remote && entry.external !== 'CHARGED' && !recorded && !entry.abandonBy && difference?.clientOpId !== entry.opId && (defer || missing === entry.opId) &&
           <Button disabled={busy} onClick={() => void resolve()}>{defer
             ? t('Para alınmadı, bağlantıyı bekle', 'Not collected, wait for connection')

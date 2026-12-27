@@ -30,6 +30,7 @@ export interface PrintReview {
   ticket: string;
   amount: number;
   card: boolean;
+  simpleCash?: boolean;
   at: string;
 }
 
@@ -216,7 +217,7 @@ export class PrintReviews {
       const stored = rows.find(r => r.opId === item.opId);
       if (!stored || stored.external !== 'CHARGED' || stored.abandonBy || stored.closingExternal ||
           stored.membershipId !== item.membershipId || stored.originTerminalId !== item.originTerminalId ||
-          (stored.membershipId !== member && !(awaitingDeviceReport && stored.originTerminalId)) ||
+          (stored.membershipId !== member && !awaitingDeviceReport) ||
           stored.amount !== item.amount || stored.methodId !== item.methodId || stored.ticketId !== item.ticketId ||
           stored.terminalId !== item.terminalId || !stored.confirmation) throw review();
       return rows.map(r => r === stored ? { ...r, returnedBy: member, ...(awaitingDeviceReport && { awaitingDeviceReport: true as const }) } : r);
@@ -232,6 +233,20 @@ export class PrintReviews {
   }
 
   // Açık kalmış kart penceresi, başka sekmenin kesinleştirdiği çekimi silemez.
+  // Pencere açıkken hesap değişse de cihazda alınan para ilk işlemle izlenir.
+  async retainCharge(terminalId: string, opId: string) {
+    const item = this.active.get(opId);
+    if (!item?.reservedHub || item.external !== 'ASK' || item.terminalId !== terminalId) throw review();
+    await this.db.updateMeta<PrintReview[]>(key(terminalId), (rows = []) => {
+      const stored = rows.find(r => r.opId === opId);
+      if (!stored || stored.external !== 'ASK' || stored.abandonBy || stored.closingExternal || !stored.reservedHub ||
+          stored.membershipId !== item.membershipId || stored.ticketId !== item.ticketId ||
+          stored.amount !== item.amount || stored.methodId !== item.methodId || stored.closeEpoch !== item.closeEpoch) throw review();
+      return rows.map(r => r === stored ? { ...r, external: 'CHARGED' as const, notifyingHub: true } : r);
+    });
+    this.finish(opId);
+  }
+
   async claimExternalCancel(terminalId: string, opId: string) {
     const item = this.active.get(opId);
     if (!this.db.persistent || item?.external !== 'ASK' || !item.reservedHub || item.terminalId !== terminalId) return false;

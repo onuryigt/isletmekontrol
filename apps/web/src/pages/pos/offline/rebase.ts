@@ -37,6 +37,11 @@ export type ConflictOption =
   | 'verify_payment';
 
 /** Eski sürümde saklanmış seçimleri de geçersiz kıl. Yalnızca mevcut kaydı oku. */
+export const CASH_DECISION_NOTICE = {
+  tr: 'İşlem kapalı. Kasa farkı yok. Yalnız daha önce alınmış nakdin durumunu bildirin.',
+  en: 'Attempt closed. No cash difference recorded. Report only cash already collected.',
+};
+
 export function paymentReview(code?: string, detail?: string): string | undefined {
   if (code === 'POS_PAYMENT_UNVERIFIED') return 'Ödeme sonucu belirsiz. Tekrar para almayın veya iade yapmayın.';
   if (code === 'POS_PAYMENT_ABANDONED') return detail?.trim() || 'İşlem kapatılmış. Yeniden tahsil etmeyin. Kasa farkını kontrol edin.';

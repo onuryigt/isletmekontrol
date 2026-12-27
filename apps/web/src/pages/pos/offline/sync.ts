@@ -23,7 +23,7 @@ import { mergeUnits } from '../../../lib/posOptions';
 import { kitchenSend, movedKitchenMarks } from './kitchenGuard';
 import { printedAtTill, remapPrinted } from './localPrint';
 import { paymentDecisionKey, resolvePaymentPrint, cmdLineId, cmdLineRefs, isTmpLine, movedFromHub, type NewOutboxEntry, type Outbox, type OutboxEntry, relinkPatch, tmpOwner } from './outbox';
-import { type ConflictInfo, type ConflictOption, LINE_COMMANDS, lineUnchanged, type OpError, paymentReview, rebase, toOpError } from './rebase';
+import { CASH_DECISION_NOTICE, type ConflictInfo, type ConflictOption, LINE_COMMANDS, lineUnchanged, type OpError, paymentReview, rebase, toOpError } from './rebase';
 import { losesSent } from './snapshots';
 
 export const REPLAY_MAX = 100;
@@ -1257,7 +1257,7 @@ export class SyncEngine {
         (code === 'POS_PAYMENT_ABANDONED' || code === 'POS_PAYMENT_UNVERIFIED') && e.cmd?.type === 'PAY' &&
         !e.cmd.externalCardConfirmed && !e.cmd.matchLater && !e.relayed && (!e.conflict?.pay || e.conflict.pay.amount === amount)) {
       await this.d.outbox.transitionPayment(e, { ...e, conflict: { ...e.conflict!, code: 'POS_CASH_DECISION_REQUIRED',
-        message: e.conflict!.message + ' İşlem kapalı. Kasa farkı yok. Yalnız daha önce alınmış nakdin durumunu bildirin.',
+        message: CASH_DECISION_NOTICE.tr,
         options: ['pay_diff_refunded', 'pay_diff_kept'] } });
       return;
     }

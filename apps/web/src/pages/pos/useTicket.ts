@@ -690,6 +690,9 @@ export function useTicket(
     if (saved && !attempted) void releaseExternal(saved).catch(() => {});
     else if (saved) rt.printReviews.finish(saved.opId);
   }, [rt, releaseExternal]);
+  useEffect(() => {
+    if (external.current && external.current.ticketId !== ticketId) cancelExternal(true);
+  }, [ticketId, cancelExternal]);
   const prepareExternal = useCallback(async (methodId: string, amount: number, ticket: Ticket, intent: import('../../lib/pos').PayFields) => {
     const staff = rt.staff;
     const terminalId = rt.terminalId;
@@ -780,10 +783,17 @@ export function useTicket(
           prepared.membershipId !== staff.membershipId || prepared.ticketId !== ticketId || o.queue ||
           prepared.cmd.paymentMethodId !== cmd.paymentMethodId || prepared.cmd.amount !== cmd.amount ||
           prepared.cmd.expectedRemaining !== expectedRemaining || (rt.hub.route !== 'hub' && !rt.hub.onlineHoldReady))) {
+        if (cmd.externalCardConfirmed && !o.queue && prepared.cmd?.type === 'PAY' &&
+            prepared.terminalId === terminalId && prepared.ticketId === ticketId && prepared.membershipId === staff.membershipId &&
+            prepared.cmd.paymentMethodId === cmd.paymentMethodId && prepared.cmd.amount === cmd.amount) {
+          await rt.printReviews.retainCharge(terminalId, prepared.opId);
+        }
         throw new ApiError(409, 'Hesap değişti. Kartı yeniden çekmeyin.', 'POS_PAY_CHANGED');
       }
+      const simpleCash = !!o.cashFallback && !cmd.approval && (!cmd.mode || cmd.mode === 'AMOUNT' || cmd.mode === 'FULL') && !cmd.lines?.length;
       const opId = prepared?.opId ?? newOpId();
       return rt.printReviews.confirm({
+        ...(!o.queue && !o.card && { simpleCash, expectedRemaining }),
         ...(cmd.externalCardConfirmed && { external: 'CHARGED' as const, reservedHub: !!prepared,
           expectedRemaining, scope: seen ? externalScope(seen) : undefined, recovery: recoveryFields(cmd) }),
         terminalId, opId, ticketId, membershipId: staff.membershipId, staffName: staff.name, ticket: rt.ticketName(ticketId),
@@ -880,8 +890,10 @@ export function useTicket(
           // Sunucuya sorulamadı: nakit aynı anahtarla kuyruğa (sunucuya ulaşmışsa tekrar sayılır); diğerleri bilinmiyor.
           // Kalem veya kişi dağılımını düz tutar olarak yeniden göndermek
           // aynı bakiye ile farklı bir ödeme kaydı yaratabilir.
-          const simpleCash = (!cmd.mode || cmd.mode === 'AMOUNT' || cmd.mode === 'FULL') && !cmd.lines?.length;
-          if (o.cashFallback && rt.db.persistent && simpleCash && !cmd.approval && !st && terminalId === rt.terminalId && ticketId === idRef.current && rt.staff?.membershipId === staff.membershipId &&
+          const missing = !st || (st.clientOpId === opId && st.applied === false && !st.hidden && !st.abandoned &&
+            (!st.type || st.type === 'PAY') && (!st.ticketId || st.ticketId === ticketId) &&
+            !st.ticket && !st.payment && !st.cashDiff && !st.cashDiffRest && !st.print);
+          if (o.cashFallback && rt.db.persistent && simpleCash && !cmd.approval && missing && terminalId === rt.terminalId && ticketId === idRef.current && rt.staff?.membershipId === staff.membershipId &&
               rt.policy.enabled && rt.policy.allowCash && expectedRemaining !== undefined) {
             try {
               return await queuePay({ ...cmd, mode: 'AMOUNT', expectedRemaining }, opId, o.label, false, 'recovery');

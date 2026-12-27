@@ -8,7 +8,13 @@ export function paymentProof(status: OpStatus, ticketId: string, methodId: strin
       status.ticket?.id !== ticketId || !p?.id || !methodId || !Number.isSafeInteger(amount) ||
       p.amount !== amount || !['SUCCESS', 'FAILED', 'PENDING', 'PENDING_DEVICE_VOID', 'VOIDED', 'RETURNED'].includes(p.status)) return false;
   const items = status.ticket.payments?.filter(item => item.id === p.id);
-  return items?.length === 1 && items[0].paymentMethodId === methodId && items[0].amount === amount &&
+  // Yöntem düzeltmesi ödeme kimliğini değiştirmez. Yalnız tam olarak
+  // eşleşen, sonuçlanmış ve bu adisyona bağlı işlemi kabul et.
+  if (items?.length !== 1) return false;
+  const actual = items[0].paymentMethodId;
+  const edited = status.ticketId === ticketId && !!status.clientOpId && !!actual && p.status === 'SUCCESS' &&
+    (!p.paymentMethodId || p.paymentMethodId === actual || p.paymentMethodId === methodId);
+  return (actual === methodId || edited) && items[0].amount === amount &&
     (tip === null || (items[0].tip ?? 0) === tip) && items[0].status === p.status;
 }
 

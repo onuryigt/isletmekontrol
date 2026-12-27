@@ -1,3 +1,4 @@
+import { useLanguage } from './terminalLanguage';
 /**
  * POS-10a: çakışma ekranı. Kuyruktaki bir işlem sunucuda uygulanamadığında
  * (adisyon başka cihazda değişti, kapandı, kilitli, masa doluydu, ürün
@@ -16,7 +17,7 @@ import { timeOf } from '../../lib/format';
 import { useOffline } from './offline/OfflineContext';
 import { paymentDecisionKey, type OutboxEntry } from './offline/outbox';
 import { fmtMoney } from '../../lib/format';
-import { type ConflictOption, OPTION_HINT, OPTION_LABEL, paymentReview, payOptionText } from './offline/rebase';
+import { CASH_DECISION_NOTICE, type ConflictOption, OPTION_HINT, OPTION_LABEL, paymentReview, payOptionText } from './offline/rebase';
 
 /** POS-10b: geri alınamayan seçenekler ikinci dokunuşla onaylanır. */
 const CONFIRM: ConflictOption[] = ['discard', 'keep_server', 'pay_part_refunded', 'pay_diff_refunded', 'pay_diff_kept'];
@@ -51,6 +52,7 @@ export function ConflictDialog() {
 }
 
 function ConflictCard({ entry }: { entry: OutboxEntry }) {
+  const { t: translateNotice } = useLanguage();
   const off = useOffline();
   const ds = useDs();
   const { rt } = off;
@@ -98,7 +100,7 @@ function ConflictCard({ entry }: { entry: OutboxEntry }) {
         <ReportProblemOutlinedIcon sx={{ color: ds.crit, mt: '2px' }} aria-hidden />
         <Box sx={{ minWidth: 0, flex: 1 }}>
           <Typography fontWeight={700}>{name}</Typography>
-          <Typography sx={{ fontWeight: 600 }}>{paymentReview(c.code, c.message) || c.message}</Typography>
+          <Typography sx={{ fontWeight: 600 }}>{c.code === 'POS_CASH_DECISION_REQUIRED' ? translateNotice(CASH_DECISION_NOTICE.tr, CASH_DECISION_NOTICE.en) : paymentReview(c.code, c.message) || c.message}</Typography>
           <Typography variant="body2" color="text.secondary">
             {entry.staffName} · {timeOf(entry.createdAt)} · {rt.describe(entry)}
           </Typography>

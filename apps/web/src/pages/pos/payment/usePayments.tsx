@@ -127,8 +127,8 @@ interface Wait {
 
 const APPROVAL = (action: string, actionLabel: string, amount: number): ApprovalRequest => ({ action: action as ApprovalAction, actionLabel, amount, reasons: ['PERMISSION'], details: [], approvers: null });
 
-const CHECK_CARD = 'Kartı yeniden çekmeyin. Cihazda onaylandıysa önce ödeme geçmişine ve bekleyen ödemelere bakın. Kayıt yoksa aynı kart yöntemini yeniden seçin ve kartı çekmeden cihazdaki tutarı kaydedin.';
-const CHECK_CARD_EN = 'Do not charge the card again. If the device approved it, first check the payment history and pending payments. If there is no record, select the same card method again and record the amount from the device without charging the card.';
+const CHECK_CARD = 'Kartı yeniden çekmeyin. Cihazda onaylandıysa önce ödeme geçmişine ve bekleyen ödemelere bakın. Kayıt yoksa Kontrol et’e dokunun. İki dakika sonra kartı çekmeden cihazdaki tutarı kaydedin.';
+const CHECK_CARD_EN = 'Do not charge the card again. If the device approved it, first check the payment history and pending payments. If there is no record, tap Check. After two minutes, record the amount without charging again.';
 /** Bağlı cihazda aynı yöntemi seçmek kartı yeniden çeker; oraya yönlendirme. */
 const CHECK_TERMINAL_CARD = 'Kartı yeniden çekmeyin. Cihazda onaylandıysa önce ödeme geçmişine ve bekleyen ödemelere bakın. Kayıt yoksa bu kart yöntemini yeniden seçmeyin, cihaz ikinci kez çeker. Yöneticinize haber verin.';
 const CHECK_TERMINAL_CARD_EN = 'Do not charge the card again. If the device approved it, first check the payment history and pending payments. If there is no record, do not select this card method again, because the device would charge twice. Tell your manager.';
@@ -507,6 +507,11 @@ export function usePayments(d: PaymentDeps) {
         after(result.ticket, before, isTerminalMethod(method) ? { method, intent, tip: extra.tip ?? 0 } : null, intent.amount, cur.id, result.paymentId, cardWarning);
         return result.ticket;
       } catch (err) {
+        if (cardTaken && err instanceof ApiError && ['POS_PAY_CHANGED', 'POS_HUB_CARD_HELD'].includes(err.code ?? '')) {
+          closeAll();
+          dd.notify({ severity: 'warning', text: err.code === 'POS_PAY_CHANGED' ? checkCard : err.message + ' ' + checkCard, sticky: true });
+          return null;
+        }
         if (err instanceof ApiError && ['POS_PAY_REVIEW', 'POS_PAY_UNKNOWN', 'POS_PAYMENT_CHANGED', 'POS_PAYMENT_ABANDONED', 'POS_OP_APPLIED'].includes(err.code ?? '')) {
           closeAll();
           const reviewOpId = err.code === 'POS_PAY_UNKNOWN' ? (err.details as { reviewOpId?: unknown } | null)?.reviewOpId : undefined;
@@ -689,7 +694,7 @@ export function usePayments(d: PaymentDeps) {
     if (!step || tried.current || !canRecordCard(step, dd)) return;
     const queuedNow = !!dd.queue?.active;
     const ticket = (queuedNow && dd.view ? dd.view : dd.server)!;
-    setStep({ method: step.method, ticket, amount: step.amount, remaining: amountsOf(ticket).remaining, mode: 'AMOUNT', tip: 0,
+    setStep({ reserved: step.reserved, method: step.method, ticket, amount: step.amount, remaining: amountsOf(ticket).remaining, mode: 'AMOUNT', tip: 0,
       ...(step.matchLater ? { matchLater: true, ...(queuedNow ? { offline: true } : { recordedOffline: true }) } : { confirm: s.confirmPayment }) });
   };
   const cardStep = !!step && (!!step.matchLater || isExternalCard(step.method));
@@ -705,10 +710,18 @@ export function usePayments(d: PaymentDeps) {
       if (step.expired || !paymentScopeValid(step.ticket, step.method, ref.current)) {
         throw new ApiError(409, step.matchLater || isExternalCard(step.method) ? checkCardOf(step.method) : CHECK_PAYMENT, 'POS_PAYMENT_CHANGED');
       }
+      if (step.reserved && tried.current) return;
       tried.current = true;
-      await pay(step.method, { mode: r.mode, amount: r.amount, splitLabel: r.mode === 'SPLIT' ? step.splitLabel : undefined, lines: r.mode === 'ITEMS' || r.mode === 'SPLIT' ? step.lines : undefined }, { ...(r.tendered !== undefined ? { tendered: r.tendered } : {}), ...(r.tip ? { tip: r.tip } : {}),
-        ...(step.matchLater ? { matchLater: true } : isExternalCard(step.method) ? { externalCardConfirmed: true } : {}),
-      }, undefined, !!r.force);
+      try {
+        await pay(step.method, { mode: r.mode, amount: r.amount, splitLabel: r.mode === 'SPLIT' ? step.splitLabel : undefined, lines: r.mode === 'ITEMS' || r.mode === 'SPLIT' ? step.lines : undefined }, { ...(r.tendered !== undefined ? { tendered: r.tendered } : {}), ...(r.tip ? { tip: r.tip } : {}),
+          ...(step.matchLater ? { matchLater: true } : isExternalCard(step.method) ? { externalCardConfirmed: true } : {}),
+        }, undefined, !!r.force);
+      } finally {
+        if (step.reserved) {
+          ref.current.cancelExternal?.(true);
+          setStep(current => current === step ? null : current);
+        }
+      }
     },
     [step, pay, waitingItems, checkCardOf],
   );
