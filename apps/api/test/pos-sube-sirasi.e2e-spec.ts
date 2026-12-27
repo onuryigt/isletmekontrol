@@ -61,7 +61,7 @@ describe('Şubeye özel ürün sırası', () => {
     const token = menuToken({ accountId: k.A.accountId, branchId: k.A.branchId, tableId: null });
     const guest = (await request(k.app.getHttpServer()).get('/pos/qr').set('x-menu-token', token).expect(200)).body;
     expect(names(guest.items)).toBe('c p a r b');
-    const s = { accountId: k.A.accountId, businessId: k.A.businessId, branchId: k.A.branchId };
+    const s = { accountId: k.A.accountId, businessId: k.A.businessId, branchId: k.A.branchId, timezone: 'Europe/Istanbul' };
     const printed = await k.app.get(PrismaService).run({ accountId: k.A.accountId }, (tx) => printedMenu(tx, s, { lang: 'tr', description: false, allergens: false, calories: false, qr: false }));
     expect(printed.groups.find((g) => g.name === 'Sıcaklar')!.items.map((i) => i.name)).toEqual(['c', 'a', 'b']);
   });
