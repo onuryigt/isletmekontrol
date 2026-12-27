@@ -1,3 +1,4 @@
+import { canBulk } from './BulkLinesDialog';
 import LoyaltyIcon from '@mui/icons-material/Loyalty';
 /**
  * POS-4 işlem menüleri: seçili kalemin işlemleri (ikram, iptal, zayi,
@@ -34,7 +35,7 @@ import { qtyText, shownTotal, type ViewLine } from './ticketModel';
 import { Kbd, useFocusRing } from './ui';
 
 export type LineAction = 'TREAT' | 'UNTREAT' | 'VOID' | 'WASTE' | 'REMOVE' | 'DISCOUNT' | 'REMOVE_DISCOUNT' | 'PRICE' | 'MOVE';
-export type TicketAction = 'LOYALTY' | 'NOTE' | 'DISCOUNT' | 'REMOVE_DISCOUNT' | 'SERVICE_APPLY' | 'SERVICE_REMOVE' | 'MOVE_TABLE' | 'MERGE' | 'MOVE_LINES' | 'GUESTS' | 'WAITER' | 'CANCEL' | 'UNDO' | 'PROMO' | 'PRICE_MULTI' | 'MOBILE_GIFT';
+export type TicketAction = 'BULK' | 'LOYALTY' | 'NOTE' | 'DISCOUNT' | 'REMOVE_DISCOUNT' | 'SERVICE_APPLY' | 'SERVICE_REMOVE' | 'MOVE_TABLE' | 'MERGE' | 'MOVE_LINES' | 'GUESTS' | 'WAITER' | 'CANCEL' | 'UNDO' | 'PROMO' | 'PRICE_MULTI' | 'MOBILE_GIFT';
 
 /** İpucu cümle başı büyük harf ("kişi başı …" → "Kişi başı …"). */
 const cap = (t: string) => (t ? t.charAt(0).toLocaleUpperCase('tr-TR') + t.slice(1) : t);
@@ -229,6 +230,7 @@ export function TicketMenuDialog({
     else items.push({ action: 'SERVICE_APPLY', label: 'Servis ücreti uygula', hint: cap(serviceChargeText(policy)), icon: <RoomServiceOutlinedIcon />, disabled: off ?? (hasLines ? null : 'Adisyon boş') });
   }
   // POS-4b: birden çok kaleme tek fiyat (düşürme ve artırma ayrı yetki).
+  if (ticket.lines.length > 1 && canBulk(ops)) items.push({ action: 'BULK', label: 'Toplu işlem', hint: 'İkram, indirim, iptal veya zayi', icon: <PriceChangeOutlinedIcon />, disabled: off ?? (ticket.lines.filter(l => !l.paidAmount && !l.paidQuantity).length < 2 ? 'En az iki ödenmemiş kalem gerekir' : null) });
   const priceable = ticket.lines.filter((l) => l.kind !== 'SET' && !l.treat).length;
   items.push({ action: 'PRICE_MULTI', label: 'Fiyat değiştir (çoklu)', hint: 'Seçilen kalemlere tek fiyat', icon: <PriceChangeOutlinedIcon />, needsApproval: lacks(ops, 'priceOverride') && !ops?.can.priceIncrease, disabled: off ?? (priceable > 1 ? null : 'En az iki kalem gerekir') });
   // POS-4b: elle kampanya ve kupon.

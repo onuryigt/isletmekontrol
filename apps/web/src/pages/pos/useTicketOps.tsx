@@ -31,6 +31,7 @@ import {
   ticketDiscountBase,
   wholeQuantity,
 } from '../../lib/posTicketOps';
+import { BulkLinesDialog } from './BulkLinesDialog';
 import { ApprovalDialog } from './ApprovalDialog';
 import { RemoveUndoSnack } from './RemoveUndoSnack';
 import { TicketNoteDialog } from './TicketNoteDialog';
@@ -66,6 +67,7 @@ interface ReasonSpec {
 type Flow =
   | { kind: 'line'; line: ViewLine }
   | { kind: 'ticket' }
+  | { kind: 'bulk'; id: string; version: number; member: string }
   | { kind: 'reason'; spec: ReasonSpec; seq: number }
   | { kind: 'discount'; line: ViewLine | null }
   | { kind: 'price'; line: ViewLine }
@@ -201,10 +203,10 @@ export function useTicketOps(d: TicketOpsDeps) {
     lastRef.current = { cmd, res };
     const u = res.undo;
     if (u?.type !== 'UNDO_REMOVE' || suppressRemoveUndo.current) return;
-    const r = (res.result ?? {}) as { name?: string; quantity?: number };
+    const r = (res.result ?? {}) as { name?: string; quantity?: number; bulk?: { count: number } };
     const verb = cmd.type === 'WASTE_LINE' ? 'zayi olarak düşüldü' : cmd.type === 'VOID_LINE' ? 'iptal edildi' : 'çıkarıldı';
     const secs = u.buttonSeconds ?? opsRef.current?.undo?.removeButtonSeconds ?? 5;
-    setRemoveUndo({ offer: u, text: `${typeof r.quantity === 'number' ? `${qtyText(r.quantity)} × ` : ''}${r.name ?? 'Kalem'} ${verb}.`, until: Date.now() + secs * 1000 });
+    setRemoveUndo({ offer: u, text: r.bulk ? `${r.bulk.count} kalem ${verb}.` : `${typeof r.quantity === 'number' ? `${qtyText(r.quantity)} × ` : ''}${r.name ?? 'Kalem'} ${verb}.`, until: Date.now() + secs * 1000 });
   }, []);
   /** Son komutun geri alma önerisi (komut türü tutuyorsa). */
   const lastOffer = (type: TicketCommand['type']) => (lastRef.current?.cmd.type === type ? (lastRef.current.res.undo ?? null) : null);
@@ -527,6 +529,8 @@ export function useTicketOps(d: TicketOpsDeps) {
           return void direct({ type: 'REMOVE_DISCOUNT' }, 'Adisyon indirimi kaldırıldı.');
         case 'SERVICE_APPLY':
           return void applyService();
+        case 'BULK':
+          return setFlow({ kind: 'bulk', id: t.id, version: t.version, member: depsRef.current.membershipId });
         case 'PRICE_MULTI':
           return setFlow({ kind: 'priceMulti' });
         case 'SERVICE_REMOVE':
@@ -632,6 +636,17 @@ export function useTicketOps(d: TicketOpsDeps) {
     const u = undoFor(server.id);
     const undoItem = u && (u.kind !== 'move' || u.tableId || u.eventId) ? { label: undoTexts(u).menu, hint: `${minutesLeft(u.expiresAt, Date.now())} dk içinde geri alınabilir` } : null;
     layer = <TicketMenuDialog ticket={server} ops={ops} tableSales={d.tableSales} canAssignWaiter={d.canAssignWaiter} canUseLoyalty={!!d.onLoyalty} undo={undoItem} blocked={blocked} onPick={pickTicket} onClose={close} />;
+  } else if (flow?.kind === 'bulk' && server && ops && server.id === flow.id && flow.member === d.membershipId) {
+    const changed = 'Adisyon değişti. Kalemleri yeniden seçin.';
+    layer = <BulkLinesDialog ticket={server} ops={ops} settings={s} onClose={close}
+      blocked={blocked ?? (server.version !== flow.version ? changed : null)}
+      submit={async (cmd, summary) => {
+        const now = depsRef.current;
+        if (now.readOnly || now.server?.id !== flow.id || now.server.version !== flow.version || now.membershipId !== flow.member) throw new Error(changed);
+        if (!await exec(cmd, summary)) return;
+        close();
+        if (lastOffer(cmd.type)?.type !== 'UNDO_REMOVE') now.notify({ severity: 'success', text: `${summary} · Tamamlandı` });
+      }} />;
   } else if (flow?.kind === 'reason') {
     const sp = flow.spec;
     layer = (
