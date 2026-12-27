@@ -1258,7 +1258,11 @@ export class SyncEngine {
     const exactDiff = same && typeof st.cashDiff?.id === 'string' && !!st.cashDiff.id.trim() && st.cashDiff.amount === amount;
     const refunded = exactDiff && st.cashDiff?.resolution === 'REFUNDED' &&
       (code === 'POS_PAYMENT_HELD_RESOLVED' || code === 'POS_PAYMENT_UNVERIFIED' || code === 'POS_PAYMENT_ABANDONED' || code === 'POS_OP_APPLIED');
-    const kept = exactDiff && st.cashDiff?.resolution === 'KEPT' && (code === 'POS_OP_APPLIED' || code === 'POS_PAYMENT_ABANDONED');
+    // Yanıtı kayıp nakit, 409 alınmadan da ana kasa tarafından farka yazılabilir.
+    const verifiedHold = code === 'POS_PAYMENT_UNVERIFIED' && !!st.abandoned?.at && st.ticketId === e.ticketId &&
+      !e.cashDiffRequest && !e.relayed && e.cmd?.type === 'PAY' && !e.cmd.matchLater && !e.cmd.externalCardConfirmed;
+    const kept = exactDiff && st.cashDiff?.resolution === 'KEPT' &&
+      (code === 'POS_OP_APPLIED' || code === 'POS_PAYMENT_ABANDONED' || verifiedHold);
     if (st.clientOpId !== e.opId || !Number.isSafeInteger(amount) || (amount ?? 0) <= 0 || (!paid && !refunded && !kept)) {
       throw new ApiError(409, 'Sonuç doğrulanamadı. Para almayın veya iade yapmayın. Yöneticiyle kasa hareketlerini kontrol edin.', 'POS_PAYMENT_UNVERIFIED');
     }

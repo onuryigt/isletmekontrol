@@ -1133,6 +1133,29 @@ describe('eşitleyici (sync)', () => {
     expect(s.events).toContainEqual(expect.objectContaining({ type: 'sent', entry: expect.objectContaining({ opId: op.opId }) }));
   });
 
+  it('yanıtı yolda kaybolan nakit kapatılmış ve tam tutarla kasada kalmışsa doğrulama kuyruğu çözer', async () => {
+    const s = setup();
+    const { id } = await s.openOffline([]);
+    s.flags.offline = false;
+    await s.engine.drain();
+    const op = await s.outbox.add(s.base({ ticketId: id, maybeSent: true,
+      cmd: { type: 'PAY', paymentMethodId: 'cash', amount: 2000, mode: 'AMOUNT' } }));
+    const transport: SyncTransport = s.srv.transport;
+    const diff = vi.fn();
+    transport.cashDiff = diff;
+    transport.opStatus = async clientOpId => ({ clientOpId, applied: false, ticketId: id,
+      abandoned: { at: '2026-12-01', byName: 'Ali' }, cashDiff: { ...refund, resolution: 'KEPT' } });
+    const calls = s.srv.calls.length;
+    await s.engine.drain();
+    s.engine.stop();
+    expect(s.outbox.find(op.seq)?.conflict?.options).toEqual(['verify_payment']);
+    await s.engine.resolve(op.seq, 'verify_payment');
+    expect(s.events).toContainEqual(expect.objectContaining({ type: 'paymentVerified', outcome: 'kept' }));
+    expect(s.outbox.size).toBe(0);
+    expect(diff).not.toHaveBeenCalled();
+    expect(s.srv.calls).toHaveLength(calls);
+  });
+
   it.each(['voided', 'kept', 'partialRefund', 'partialKept', '400', '403', '404'])('kayıp ödeme sorgusunda %s sonucu yeniden para almadan ayrıştırılır', async outcome => {
     const s = setup();
     const { id } = await s.openOffline([]);
