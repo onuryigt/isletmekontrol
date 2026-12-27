@@ -510,7 +510,7 @@ function ReportCell({ col, row, previous, currency }: { currency?: string | null
     const up = dev > 0;
     return <Box component="span" title={up ? translate('Ortalamadan %{oran} yüksek', { oran: Math.abs(dev).toLocaleString(currentLocale()) }) : translate('Ortalamadan %{oran} düşük', { oran: Math.abs(dev).toLocaleString(currentLocale()) })}
       sx={{ px: 0.75, py: 0.25, borderRadius: 1, bgcolor: (t) => alpha(up ? t.palette.success.main : t.palette.error.main, 0.14) }}>
-      {text}<Box component="span" sx={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>{` (${up ? translate('ortalamadan %{oran} yüksek', { oran: Math.abs(dev).toLocaleString(currentLocale()) }) : translate('ortalamadan %{oran} düşük', { oran: Math.abs(dev).toLocaleString(currentLocale()) })})`}</Box>
+      {text}<Box component="span" sx={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>{` (${up ? translate('ortalamadan %{oran} yüksek', { oran: Math.abs(dev).toLocaleString(currentLocale()) }) : translate('ortalamadan %{oran} düşük', { oran: Math.abs(dev).toLocaleString(currentLocale()) })})`}</Box>
     </Box>;
   }
   const delta = col.key === 'change' || col.key === 'diff' || col.key === 'qtyDiff' ? Number(value)

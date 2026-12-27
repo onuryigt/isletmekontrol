@@ -2,12 +2,12 @@ import { alpha, createTheme, type Theme } from '@mui/material/styles';
 
 import { SelectLabelSlot, SelectSlot, UNCHOSEN_CLASS } from './components/ui/SelectSlots';
 import { TOUCH_TARGET } from './design/touch';
-import { brandColors, type ColorMode, type DesignTokens, FONT_BODY, FONT_DISPLAY, navTokens, tokensFor } from './design/tokens';
+import { brandColors, type ColorMode, type DesignTokens, FONT_BODY, FONT_DISPLAY, navTokens, shape, tokensFor } from './design/tokens';
 
 /**
  * Panel, kasa ve telefon aynı temayı kullanır (docs/tasarim-dili.md).
  * `primary` okunur renktir (açıkta mürekkep, koyuda beyaz): yazı, simge ve
- * seçili dolgu. Safran yalnız dolu ana düğme ve bekleyen iş sayısındadır.
+ * seçili dolgu. Sarı yalnız uyarı ve bekleyen işlemlerde kullanılır.
  */
 declare module '@mui/material/styles' {
   interface Palette {
@@ -51,7 +51,7 @@ export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): T
   const dark = mode === 'dark';
   const action = t.accent;
   const onAction = dark ? brandColors.ink : '#FFFFFF';
-  const focusRing = { outline: `2px solid ${dark ? brandColors.saffron : t.ink}`, outlineOffset: 2 };
+  const focusRing = { outline: `2px solid ${dark ? brandColors.focusDark : brandColors.focus}`, outlineOffset: 2 };
   const touch = '@media (any-pointer: coarse)';
   const status = (main: string, soft: string) => ({ main, light: soft, dark: main, contrastText: dark ? brandColors.ink : '#FFFFFF' });
 
@@ -59,7 +59,7 @@ export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): T
     palette: {
       mode,
       ds: t,
-      primary: { main: action, dark: dark ? '#C9D1D3' : brandColors.ink2, light: t.accentSoft, contrastText: onAction },
+      primary: { main: action, dark: t.buttonPressed, light: t.accentSoft, contrastText: onAction },
       secondary: { main: t.ink2, contrastText: t.surface },
       info: status(t.accent, t.accentSoft),
       success: status(t.good, t.goodSoft),
@@ -86,7 +86,7 @@ export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): T
       h6: { fontFamily: FONT_DISPLAY, fontWeight: 650, fontSize: 17, lineHeight: 1.35, letterSpacing: 0 },
       subtitle1: { fontWeight: 600, fontSize: 15, lineHeight: 1.4 },
       subtitle2: { fontWeight: 600, fontSize: 14, lineHeight: 1.4 },
-      body1: { fontSize: 15, lineHeight: 1.5 },
+      body1: { fontSize: 16, lineHeight: 1.5, letterSpacing: '-0.01em' },
       body2: { fontSize: 14, lineHeight: 1.45 },
       caption: { fontSize: 13, lineHeight: 1.4 },
       // Büyük harf + geniş aralıklı etiket kullanılmaz (tasarım dili).
@@ -109,7 +109,7 @@ export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): T
             '--pos-warn-soft': t.warnSoft, '--pos-control': t.controlLine, '--pos-surface2': t.surface2,
             '--pos-crit': t.crit, '--pos-crit-soft': t.critSoft, colorScheme: mode, WebkitFontSmoothing: 'antialiased', MozOsxFontSmoothing: 'grayscale' },
           body: { textRendering: 'optimizeLegibility' },
-          '::selection': { background: brandColors.saffron, color: brandColors.ink },
+          '::selection': { background: t.button, color: t.buttonText },
           'a:focus-visible, button:focus-visible': focusRing,
           // Tablolarda ve hizalanan rakamlarda eşit genişlikli rakam.
           '.tnum': { fontVariantNumeric: 'tabular-nums' },
@@ -123,7 +123,7 @@ export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): T
         defaultProps: { disableElevation: true },
         styleOverrides: {
           root: {
-            borderRadius: 10, minHeight: 40, paddingInline: 16,
+            borderRadius: shape.pill, minHeight: 44, paddingInline: 16,
             transition: 'background-color 100ms',
             '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
             [touch]: { minHeight: TOUCH_TARGET },
@@ -135,7 +135,7 @@ export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): T
           },
           containedPrimary: {
             backgroundColor: t.button, color: t.buttonText,
-            '&:hover, &:active': { backgroundColor: brandColors.saffronPressed },
+            '&:hover, &:active': { backgroundColor: t.buttonPressed },
             // Seçim düğmesi (sekme, süzgeç, gün) ana düğme değildir: mürekkep dolgu.
             '&[aria-pressed="true"]:not(.Mui-disabled), &[aria-current="page"]:not(.Mui-disabled)': { backgroundColor: action, color: onAction },
           },
@@ -156,22 +156,21 @@ export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): T
         },
       },
       MuiIconButton: {
-        styleOverrides: { root: { borderRadius: 10, [touch]: { minWidth: TOUCH_TARGET, minHeight: TOUCH_TARGET }, '&:hover': { backgroundColor: alpha(t.ink, dark ? 0.08 : 0.05) } } },
+        styleOverrides: { root: { borderRadius: '50%', [touch]: { minWidth: TOUCH_TARGET, minHeight: TOUCH_TARGET }, '&:hover': { backgroundColor: alpha(t.ink, dark ? 0.08 : 0.05) } } },
       },
       MuiPaper: {
         styleOverrides: {
           root: { backgroundImage: 'none' },
-          rounded: { borderRadius: 12 },
+          rounded: { borderRadius: shape.card },
           outlined: { borderColor: t.line },
         },
       },
       MuiCard: {
         defaultProps: { variant: 'outlined' },
-        // Taş zeminde kutuyu renk ayırır; başka bir kutunun içindeyse ince çizgi.
+        // Beyaz zeminde gölge yerine ince bir sınır.
         styleOverrides: {
           root: {
-            borderRadius: 12, borderColor: 'transparent', boxShadow: dark ? 'none' : '0 1px 2px rgba(22,38,44,.10)',
-            ':where(.MuiPaper-root) &': { borderColor: t.line, boxShadow: 'none' },
+            borderRadius: shape.card, borderColor: t.line, boxShadow: 'none',
           },
         },
       },
@@ -242,7 +241,8 @@ export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): T
       MuiOutlinedInput: {
         styleOverrides: {
           root: {
-            borderRadius: 10,
+            borderRadius: shape.table,
+            '&:has(input[type=search])': { borderRadius: shape.pill },
             backgroundColor: t.surface,
             '& .MuiOutlinedInput-notchedOutline': { borderColor: t.controlLine },
             '&:hover .MuiOutlinedInput-notchedOutline': { borderColor: t.ink3 },
@@ -256,7 +256,7 @@ export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): T
       MuiFormHelperText: { styleOverrides: { root: { marginInline: 2 } } },
       MuiChip: {
         styleOverrides: {
-          root: { height: 26, borderRadius: 6, fontSize: 13, fontWeight: 550 },
+          root: { height: 26, borderRadius: shape.pill, fontSize: 13, fontWeight: 550 },
           label: { paddingInline: 8 },
           filled: { backgroundColor: t.accentSoft, color: t.ink },
           filledSuccess: { backgroundColor: t.goodSoft, color: t.good },
@@ -290,8 +290,8 @@ export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): T
       },
       MuiToggleButtonGroup: {
         styleOverrides: {
-          root: ({ ownerState }: { ownerState?: { fullWidth?: boolean } }) => ({ backgroundColor: t.accentSoft, borderRadius: 10, padding: 3, gap: 2, flexWrap: ownerState?.fullWidth ? 'nowrap' : 'wrap' }),
-          grouped: { border: 0, borderRadius: '8px !important', margin: 0 },
+          root: ({ ownerState }: { ownerState?: { fullWidth?: boolean } }) => ({ backgroundColor: t.surface2, borderRadius: shape.pill, padding: 3, gap: 2, flexWrap: ownerState?.fullWidth ? 'nowrap' : 'wrap' }),
+          grouped: { border: 0, borderRadius: `${shape.pill} !important`, margin: 0 },
         },
       },
       MuiToggleButton: {
@@ -372,7 +372,7 @@ export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): T
 }
 
 /** Koyu gezinme alanı (panel menüsü): sayfa açıkken de koyu yüzeyde okunur parçalar. */
-export const makeNavTheme = (mode: ColorMode): Theme => makeTheme('dark', navTokens(mode));
+export const makeNavTheme = (mode: ColorMode): Theme => makeTheme(mode, navTokens(mode));
 
 /** Açık tema: testler ve tek tema isteyen yerler için. */
 export const theme = makeTheme('light');

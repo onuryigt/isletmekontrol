@@ -18,6 +18,8 @@ const RESERVE = 'pos-reserve-v1';
 const PRECACHE = ['/', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon.svg'];
 /** Satış ekranının tembel parçaları (Vite: `assets/PosScreenPage-<özet>.js`). */
 const SALE_CHUNK = /(?:assets\/|\.\/)(PosScreenPage-[\w-]+\.js)/g;
+/** Vite, satışın ve ortak bileşenlerin stilini JS import yerine bağımlılık listesine koyar. */
+const SALE_STYLE = /["'](?:assets\/|\.\/)((?:PosScreenPage|shared)-[\w-]+\.css)["']/g;
 /** Bir parçanın durağan içe aktarımları (`from"./x.js"`, `import"./x.js"`). */
 const STATIC_IMPORT = /(?:from|import)\s*["']\.\/([\w.-]+\.(?:js|css))["']/g;
 /** index.html'deki /assets bağlantıları. */
@@ -70,6 +72,7 @@ async function cacheVersion(htmlResponse) {
     if (!url.endsWith('.js')) continue;
     const text = await hit.text();
     for (const name of matches(STATIC_IMPORT, text)) queue.push(`/assets/${name}`);
+    for (const name of matches(SALE_STYLE, text)) queue.push(`/assets/${name}`);
     for (const name of matches(SALE_CHUNK, text)) queue.push(`/assets/${name}`);
   }
   if (!complete || queue.length || !seen.size) return;

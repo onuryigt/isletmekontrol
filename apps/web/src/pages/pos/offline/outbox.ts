@@ -77,6 +77,8 @@ export interface OutboxEntry {
    * kaybolmuş olabilir: sunucuda uygulanmış sayılır, kuyruktan sessizce silinemez.
    */
   maybeSent?: boolean;
+  /** İlk gönderimde bilinen sunucu sürümü. Aynı işlem tekrar denenirken ilerletilmez. */
+  sentFrom?: { ticketId: string; version: number };
   /**
    * POS-10b: bu ödeme kuyruğa yazıldığında adisyonun cihazdaki kalanı sıfırlandı
    * (adisyon yerelde "Kapandı (kuyrukta)"; açık listelerden çıkar, masa boşalır).
@@ -255,11 +257,18 @@ export function paymentDecisionKey(e: OutboxEntry): string | undefined {
   const d = e.cashDiffRequest;
   return JSON.stringify([
     e.opId, e.ticketId, e.terminalId, e.membershipId, e.cmd.paymentMethodId,
-    e.cmd.amount, e.cmd.expectedRemaining, e.cmd.tendered, e.cmd.mode,
+    e.cmd.amount, e.cmd.expectedRemaining, e.cmd.tendered, e.cmd.mode, e.cmd.tip ?? 0,
     e.conflict?.kind, e.conflict?.at, e.conflict?.code, e.conflict?.options,
     p?.amount, p?.remaining, p?.expectedRemaining, p?.closed, p?.drawer, p?.expiredDrawer,
     d?.clientOpId, d?.ticketId, d?.paymentMethodId, d?.amount, d?.resolution, d?.reason,
   ]);
+}
+
+// undefined: bu hesapta belirsiz bir ekleme yok. null: eski kuyrukta sürüm yazılmamış.
+export function addSentVersion(e: OutboxEntry): number | null | undefined {
+  if (e.cmd?.type !== 'ADD_ITEM' || !e.maybeSent || e.relay || e.relayed) return undefined;
+  if (!e.sentFrom) return null;
+  return e.sentFrom.ticketId === e.ticketId ? e.sentFrom.version : undefined;
 }
 
 export type NewOutboxEntry = Omit<OutboxEntry, 'seq' | 'state' | 'attempts'> & Partial<Pick<OutboxEntry, 'state' | 'attempts'>>;
@@ -459,7 +468,10 @@ export class Outbox {
       // kaybetme. Burada yalnız bu ekrandaki yeni tahsilatı denetle.
       const seq = (entry.cmd?.type === 'PAY' && !entry.relayed
         ? await this.db.put('outbox', value, undefined, rows => this.checkPayments(entry.ticketId, rows))
-        : await this.db.put('outbox', value)) as number;
+        : await this.db.put('outbox', value).catch(err => {
+          if (err instanceof ApiError || (entry.kind !== 'OPEN' && entry.cmd?.type !== 'ADD_ITEM')) throw err;
+          throw new ApiError(507, 'Cihaza yazılamadı. Boş alanı ve depolama iznini kontrol edin.', 'POS_STORAGE_WRITE');
+        })) as number;
       const stored = { ...value, seq } as OutboxEntry;
       this.list = [...this.list, stored].sort((a, b) => a.seq - b.seq);
       this.emit();
@@ -516,12 +528,19 @@ export class Outbox {
   }
 
   /** Sorgu sürerken başka sekmede tutar ya da işlem değişmişse yeni kaydı koru. */
-  finishVerifiedPayment(entry: OutboxEntry): Promise<boolean> {
+  finishVerifiedPayment(entry: OutboxEntry, snapshotKey?: string): Promise<boolean> {
     return this.serial(async () => {
-      const removed = await this.db.deleteIf<OutboxEntry>('outbox', entry.seq, row =>
+      const matches = (row: OutboxEntry) =>
         row.opId === entry.opId && row.ticketId === entry.ticketId && row.state === entry.state &&
         (row.state === 'conflict' || (row.state === 'queued' && !!row.maybeSent && !row.cashDiffRequest)) &&
-        entry.cmd?.type === 'PAY' && paymentDecisionKey(row) === paymentDecisionKey(entry));
+        entry.cmd?.type === 'PAY' && paymentDecisionKey(row) === paymentDecisionKey(entry);
+      const removed = snapshotKey
+        ? await this.db.finishTransfer<OutboxEntry>(entry.seq, snapshotKey, entry.ticketId, rows => {
+            const same = rows.filter(row => this.alias(row.ticketId) === this.alias(entry.ticketId));
+            return same.length === 1 && same[0].seq === entry.seq && !same[0].relayed &&
+              !!same[0].maybeSent && !same[0].cashDiffRequest && matches(same[0]);
+          })
+        : await this.db.deleteIf<OutboxEntry>('outbox', entry.seq, matches);
       if (removed) {
         this.sending.delete(entry.seq);
         this.list = this.list.filter(row => row.seq !== entry.seq);

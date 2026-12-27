@@ -19,7 +19,7 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useM
 import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
 import { CallBadge as KitchenCallBadge } from './kds/TerminalKitchen';
-import { FONT_DISPLAY, tableFills } from '../../design/tokens';
+import { FONT_DISPLAY, shape, tableFills } from '../../design/tokens';
 import { fmtMoney } from '../../lib/format';
 import {
   colorFor,
@@ -309,7 +309,7 @@ export function FloorScreen({ floor, loading, dayStatusStale, error, now: server
             event.preventDefault();
             tabs[next].focus();
             tabs[next].click();
-          }} sx={{ display: 'flex', flexWrap: 'wrap', columnGap: { xs: 2, sm: 3.25 }, flex: '1 1 auto', minWidth: 0 }}>
+          }} sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, flex: '1 1 auto', minWidth: 0 }}>
             {areas.map((a) => (
               <AreaTab key={a.id} focusable={current === a.id} selected={!query && current === a.id} onClick={() => setTab(a.id)} label={a.name} total={a.tables.length} count={a.tables.filter((t) => t.tickets.length).length} />
             ))}
@@ -431,7 +431,7 @@ export function FloorScreen({ floor, loading, dayStatusStale, error, now: server
           ) : shownView === 'plan' && area && area.tables.length ? (
             <PlanGrid area={area} now={now} settings={settings} membershipId={membershipId} onTable={(t) => onTable(t, area)} onClean={onClean} menuFor={(t) => menuFor(t, area)} dragFor={(t) => dragFor(t, area)} markOf={markOf} />
           ) : sortedTables.length ? (
-            <Box component="ul" aria-label="Masalar" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: { xs: 1, sm: 1.75 }, gridTemplateColumns: { xs: 'repeat(auto-fill, minmax(min(100%, 150px), 1fr))', sm: 'repeat(auto-fill, minmax(168px, 1fr))', lg: 'repeat(auto-fill, minmax(190px, 1fr))' }, alignContent: 'start' }}>
+            <Box component="ul" aria-label="Masalar" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: { xs: 1, sm: 1.75 }, py: 1, gridTemplateColumns: { xs: 'repeat(auto-fill, minmax(min(100%, 150px), 1fr))', sm: 'repeat(auto-fill, minmax(168px, 1fr))', lg: 'repeat(auto-fill, minmax(190px, 1fr))' }, alignContent: 'start' }}>
               {sortedTables.map(({ t, a }) => (
                 <li key={t.id}>
                   <TableCard table={t} area={a} showArea={!!query || current === MINE} now={now} rules={a.colorRules} settings={settings} membershipId={membershipId} onOpen={() => onTable(t, a)} onClean={() => onClean(t)} onMenu={menuFor(t, a)} drag={dragFor(t, a)} dropMark={markOf(t)} />
@@ -573,13 +573,14 @@ function AreaTab({ selected, focusable, onClick, label, count, total }: { select
       aria-selected={selected}
       onClick={onClick}
       sx={{
-        maxWidth: '100%', minHeight: 48, gap: 0.75, textAlign: 'start', borderRadius: '6px', overflowWrap: 'anywhere',
-        fontWeight: selected ? 700 : 500, fontSize: { xs: 17, sm: 20 }, color: selected ? ds.ink : ds.ink2,
-        '&:hover': { color: ds.ink }, ...ring,
+        maxWidth: '100%', minHeight: 48, px: 2, gap: 0.75, textAlign: 'start', borderRadius: shape.pill, overflowWrap: 'anywhere',
+        fontWeight: selected ? 700 : 500, fontSize: { xs: 15, sm: 16 }, color: selected ? ds.buttonText : ds.ink,
+        bgcolor: selected ? ds.button : 'transparent',
+        '&:hover': { bgcolor: selected ? ds.buttonPressed : ds.surface2 }, ...ring,
       }}
     >
       {label}
-      {text && <Box component="span" sx={{ fontWeight: 500, color: ds.ink2 }}>{text}</Box>}
+      {text && <Box component="span" sx={{ fontWeight: 500, color: selected ? 'inherit' : ds.ink2 }}>{text}</Box>}
     </ButtonBase>
   );
 }
@@ -766,13 +767,14 @@ export function TableCard({
           width: '100%',
           display: 'flex',
           flexDirection: 'column',
-          alignItems: 'stretch',
-          justifyContent: 'flex-start',
-          textAlign: 'start',
+          alignItems: 'center',
+          justifyContent: 'center',
+          textAlign: 'center',
           px: compact ? 1.5 : { xs: 1.5, sm: 2 },
           py: compact ? 1.25 : { xs: 1.25, sm: 1.75 },
           pb: state === 'DIRTY' ? 8 : undefined,
-          borderRadius: '12px',
+          borderRadius: shape.table + 'px',
+          border: `1px solid ${empty ? ds.line2 : c.border}`,
           bgcolor: c.bg,
           color: c.fg,
           fontSize: compact ? 14 : 15,
@@ -782,8 +784,11 @@ export function TableCard({
           '& .MuiTypography-caption': { color: 'inherit' },
           // Sürüklerken hedef: kesik çizgi "olmaz", düz çizgi "bırakılabilir"; ne olacağı sürüklenen etikette yazar.
           ...(dropMark ? { outline: `3px ${dropMark === 'BAD' ? 'dashed' : 'solid'} ${ds.ink}`, outlineOffset: 2 } : {}),
-          '@media (hover: hover)': { '&:hover': { filter: `brightness(${empty ? 0.98 : 1.08})` } },
-          '&:active': { transform: 'scale(0.98)' },
+          '@media (hover: hover)': { '&:hover': { borderColor: c.fg } },
+          '&:active': {
+            transform: 'scale(0.98)', bgcolor: ds.button, color: ds.buttonText,
+            '& > span, & > span > span': { color: 'inherit' },
+          },
           ...ring,
         }}
       >
@@ -803,7 +808,7 @@ export function TableCard({
         <CallBadge tableId={t.id} />
         {t.tickets.filter(row => !row.hidden).map(row => <FiscalBadge key={row.id} id={row.id} />)}
         {!empty && (
-          <Box component="span" sx={{ mt: 'auto', pt: 0.75, display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: 1 }}>
+          <Box component="span" sx={{ pt: 0.5, display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'center', maxWidth: '100%', columnGap: 1 }}>
             <Box component="span" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: compact ? 18 : { xs: 18, sm: 21 }, lineHeight: 1.3, whiteSpace: 'nowrap', '@container (max-width: 130px)': { fontSize: 16 } }}>
               {hidden ? masked : fmtMoney(total)}
             </Box>

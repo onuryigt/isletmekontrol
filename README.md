@@ -1,5 +1,7 @@
 # isletmekontrol (çalışma adı: isletme-saas)
 
+[RoofPOS tasarım dili](DESIGN.md) · [Ekran uygulama ve test rehberi](docs/tasarim-dili.md)
+
 [Karaali satışa geçiş durumu, ekip teslimleri ve açık işler](KARAALI-DURUM.md)
 
 İnsanların üye olup kendi hesaplarını açtığı, bir hesap altında birden çok

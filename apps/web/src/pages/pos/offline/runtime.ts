@@ -22,7 +22,7 @@ import { Connectivity, type ConnectivityOptions, type ConnSnapshot } from './con
 import { createPosDb, type PosDb } from './idb';
 import { PrintReviews, type PrintReview } from './printReview';
 import { clearPins } from './offlinePin';
-import { type NewOutboxEntry, Outbox, OUTBOX_LIMIT, OUTBOX_WARN, type OutboxEntry, OutboxFullError } from './outbox';
+import { addSentVersion, type NewOutboxEntry, Outbox, OUTBOX_LIMIT, OUTBOX_WARN, type OutboxEntry, OutboxFullError } from './outbox';
 import { ticketLabel } from './labels';
 import { droppedNotesText } from '../droppedNotes';
 import { Snapshots } from './snapshots';
@@ -281,6 +281,12 @@ export class OfflineRuntime {
   private revokes = new Map<string, string>();
   private lastState: ConnSnapshot['state'];
   private started = false;
+  private initialTickets: Promise<void> = Promise.resolve();
+
+  /** Açılıştaki sunucu yanıtını kuyrukla birleştirmeden önce eski bakiyeleri öğren. */
+  async waitForTicketHistory() {
+    await Promise.all([this.outbox.ready, this.initialTickets]);
+  }
   private onNoticeLogin?: () => void;
   private waitingForFirstReply = false;
   get running() { return this.started; }
@@ -326,6 +332,8 @@ export class OfflineRuntime {
       isOffline: () => this.conn.offline,
       canTakeover: () => this.canTakeover,
       onTicket: (t) => this.serverTicket(t),
+      finishTransfer: (entry) => this.snapshots.finishTransfer(entry.ticketId,
+        key => this.outbox.finishVerifiedPayment(entry, key)),
       onEvent: (e) => this.onSyncEvent(e),
       newId: newOpId,
       assignTempNumber: () => this.assignTempNumber(),
@@ -673,8 +681,8 @@ export class OfflineRuntime {
     }
     // Tarayıcının ilk 'online' bilgisi buluta erişimi kanıtlamaz. Eski adisyonları
     // geçici olarak 'sending' durumuna sokup kesintide satırları kilitleme.
-    const known = Promise.all([this.snapshots.openTickets(), this.snapshots.closedTickets()]).then((lists) => lists.flat().forEach((t) => this.engine.noteTicket(t)));
-    void Promise.all([this.outbox.ready, known]).then(() => {
+    this.initialTickets = Promise.all([this.snapshots.openTickets(), this.snapshots.closedTickets()]).then((lists) => lists.flat().forEach((t) => this.engine.noteTicket(t)));
+    void this.waitForTicketHistory().then(() => {
       if (!this.started) return;
       if (!this.outbox.size) this.waitingForFirstReply = false;
       else if (!this.conn.offline) {
@@ -962,7 +970,11 @@ export class OfflineRuntime {
     const known = this.engine.knownTicket(t.id);
     if (!known || known.version >= t.version || known.status !== 'OPEN' || t.status !== 'OPEN' ||
       (known.paidTotal ?? 0) !== (t.paidTotal ?? 0) || (known.pendingTotal ?? 0) !== (t.pendingTotal ?? 0)) return t;
-    const unsure = this.outbox.forTicket(t.id).some((e) => e.kind === 'COMMAND' && e.maybeSent && !e.relayed && !e.relay &&
+    const entries = this.outbox.forTicket(t.id);
+    // Eski kuyrukta hangi sürümün ekleme öncesine ait olduğu bilinmiyor.
+    // Son sunucu halini göster. İşlem listesi yoksa ödeme kilidini görünüm koyar.
+    if (entries.some(e => addSentVersion(e) === null)) return t;
+    const unsure = entries.some((e) => e.kind === 'COMMAND' && e.maybeSent && !e.relayed && !e.relay &&
       e.cmd?.type !== 'PAY' && (e.state === 'queued' || e.state === 'sending'));
     return unsure ? known : t;
   }
@@ -1035,13 +1047,14 @@ export class OfflineRuntime {
   }
 
   /** Eski sekmenin belleği, başka sekmenin daha yeni adisyonunu gölgelememeli. */
-  async latestCachedTicket(id: string, fallback?: Ticket): Promise<Ticket | null> {
+  async latestCachedTicket(id: string, fallback?: Ticket, options?: { requireListed?: boolean }): Promise<Ticket | null> {
     const [open, closed] = await Promise.all([this.snapshots.ticket(id), this.snapshots.closedTickets()]);
     let latest = fallback ?? null;
     for (const t of [this.engine.knownTicket(id), open, closed.find(t => t.id === id)]) {
       if (t && (!latest || t.version > latest.version ||
           (t.version === latest.version && latest.status === 'OPEN'))) latest = t;
     }
+    if (options?.requireListed && !open && latest?.status === 'OPEN') return null;
     return latest;
   }
 
@@ -1258,6 +1271,7 @@ export class OfflineRuntime {
         void this.log.add('resolved', `Kasa farkı (${this.staff?.name ?? 'personel'}): ${this.describe(e.entry)} için kaydedilen fark — ${fmtMoney(e.amount)} ${e.resolution === 'REFUNDED' ? 'müşteriye iade edildi' : 'kasada fazla'}.`);
         break;
       case 'paymentVerified': {
+        if (e.transferred) this.ui({ type: 'paymentTransferred', ticketId: e.entry.ticketId, opId: e.entry.opId });
         const detail = e.entry.conflict?.code === 'POS_OP_APPLIED' ? e.entry.conflict.message : undefined;
         const text = {
           paid: 'Ödeme adisyona daha önce işlenmiş. Kasa farkı yazılmadı. Yeniden para almayın veya iade yapmayın.',
@@ -1673,6 +1687,14 @@ export class OfflineRuntime {
     const left = ticket.remaining ?? ticket.total - ticket.paidTotal;
     return ticket.status === 'PAID' || ticket.status === 'CANCELLED' || ticket.status === 'MERGED' ||
       (ticket.status === 'OPEN' && Number.isSafeInteger(left) && left >= 0 && left < row.amount);
+  }
+
+  async hideReleasedTicket(ticketId: string, staff: NonNullable<OfflineRuntime['staff']>, version: number) {
+    if (this.staff !== staff || this.outbox.forTicket(ticketId).length) return;
+    const known = this.engine.knownTicket(ticketId);
+    if (known?.status !== 'OPEN' || known.version !== version) return;
+    this.engine.forgetTransferredTicket(ticketId);
+    await this.snapshots.removeTicket(ticketId, version);
   }
 
   private async paymentTransferred(ticketId: string, opId: string, current: () => boolean, paid: boolean) {

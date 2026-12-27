@@ -2,10 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { ApiError } from '../../../api/client';
 import type { Ticket, TicketLine } from '../../../lib/pos';
-import { IDBFactory } from 'fake-indexeddb';
+import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 
 import { createPosDb, memoryDb, type PosDb } from './idb';
 import { type NewOutboxEntry, Outbox } from './outbox';
+import { Snapshots } from './snapshots';
 import { type CashDiffBody, remainingPaymentId, lineMapFor, mapAddedLines, type OpStatus, type OpenBody, type ReplayCommandBody, type ReplayOp, type ReplayResult, SyncEngine, type SyncDeps, type SyncEvent, type SyncTransport } from './sync';
 
 const uuid = () => crypto.randomUUID();
@@ -135,7 +136,9 @@ function fakeServer() {
 
 function setup(opts: { offline?: boolean; tokens?: Record<string, string>; db?: PosDb; exclusive?: SyncDeps['exclusive']; server?: ReturnType<typeof fakeServer> } = {}) {
   const srv = opts.server ?? fakeServer();
-  const outbox = new Outbox(opts.db ?? memoryDb());
+  const db = opts.db ?? memoryDb();
+  const outbox = new Outbox(db);
+  const snapshots = new Snapshots(db);
   const events: SyncEvent[] = [];
   const seen: Ticket[] = [];
   const flags = { offline: opts.offline ?? true };
@@ -148,6 +151,7 @@ function setup(opts: { offline?: boolean; tokens?: Record<string, string>; db?: 
     isOffline: () => flags.offline,
     canTakeover: () => true,
     onTicket: (t) => seen.push(t),
+    finishTransfer: entry => snapshots.finishTransfer(entry.ticketId, key => outbox.finishVerifiedPayment(entry, key)),
     onEvent: (e) => events.push(e),
     newId: uuid,
     assignTempNumber: async () => ++temp,
@@ -324,6 +328,122 @@ describe('eşitleyici (sync)', () => {
 
   const receipt = { id: 'p1', kind: 'CASH', name: 'Nakit', amount: 2000, tendered: null, change: 0, status: 'SUCCESS', offline: true, matchStatus: null };
   const refund = { id: 'd1', amount: 2000, resolution: 'REFUNDED', reason: 'CLOSED' };
+
+  it('ödeme silinemediğinde açık adisyon da korunur ve aynı işlem yeniden doğrulanabilir', async () => {
+    const factory = new IDBFactory();
+    const db = createPosDb(factory);
+    const peer = createPosDb(factory);
+    const s = setup({ db });
+    try {
+      const { id } = await s.openOffline([]);
+      s.flags.offline = false;
+      await s.engine.drain();
+      s.engine.stop();
+      const snapshots = new Snapshots(db);
+      await snapshots.saveTicket(s.srv.tickets.get(id)!);
+      const entry = await s.outbox.add(s.base({
+        ticketId: id, maybeSent: true, cmd: { type: 'PAY', paymentMethodId: 'cash', amount: 2000, mode: 'AMOUNT' },
+      }));
+      const finish = () => snapshots.finishTransfer(id, key => s.outbox.finishVerifiedPayment(entry, key));
+      const remove = IDBObjectStore.prototype.delete;
+      const fault = vi.spyOn(IDBObjectStore.prototype, 'delete').mockImplementation(function (this: IDBObjectStore, key) {
+        if (this.name === 'outbox' && key === entry.seq) throw new Error('Ödeme kaydı silinemedi');
+        return remove.call(this, key);
+      });
+      try {
+        await expect(finish()).rejects.toThrow('Ödeme kaydı silinemedi');
+      } finally { fault.mockRestore(); }
+      const other = new Outbox(peer);
+      await other.ready;
+      const cached = new Snapshots(peer);
+      expect(other.byOp(entry.opId)).toBeDefined();
+      expect((await cached.ticket(id))?.id).toBe(id);
+      expect(s.outbox.byOp(entry.opId)).toBeDefined();
+      await expect(finish()).resolves.toBe(true);
+      await other.reload();
+      expect(other.byOp(entry.opId)).toBeUndefined();
+      expect(await cached.ticket(id)).toBeNull();
+    } finally { s.engine.stop(); }
+  });
+
+  it.each(['aynı hesap', 'başka hesap', 'bahşiş değişti', 'aynı kayıt'])(
+    'devredilen ödemenin disk kontrolü ve açık kopyanın temizliği tek işlem (%s)', async durum => {
+      const factory = new IDBFactory();
+      const db = createPosDb(factory);
+      const peer = createPosDb(factory);
+      const s = setup({ db });
+      try {
+        const { id } = await s.openOffline([]);
+        s.flags.offline = false;
+        await s.engine.drain();
+        const snapshots = new Snapshots(db);
+        await snapshots.saveTicket(s.srv.tickets.get(id)!);
+        expect(await snapshots.ticket(id)).toBeDefined();
+        const entry = await s.outbox.add(s.base({
+          ticketId: id, maybeSent: true, cmd: { type: 'PAY', paymentMethodId: 'cash', amount: 2000, tip: 0, mode: 'AMOUNT' },
+        }));
+        const other = new Outbox(peer);
+        await other.ready;
+        if (durum === 'bahşiş değişti') {
+          await peer.put('outbox', { ...entry, cmd: { ...entry.cmd, tip: 50 } });
+        } else if (durum !== 'aynı kayıt') {
+          await other.add(s.base({ ticketId: durum === 'aynı hesap' ? id : uuid(),
+            cmd: { type: 'PAY', paymentMethodId: 'cash', amount: 100, mode: 'AMOUNT' } }));
+        }
+        const ok = durum === 'aynı kayıt' || durum === 'başka hesap';
+        const result = await snapshots.finishTransfer(id, key => s.outbox.finishVerifiedPayment(entry, key));
+        expect(result).toBe(ok);
+        expect(!!(await snapshots.ticket(id))).toBe(!ok);
+        await other.reload();
+        expect(!!other.byOp(entry.opId)).toBe(!ok);
+        expect(other.size).toBe(durum === 'aynı kayıt' ? 0 : durum === 'aynı hesap' ? 2 : 1);
+      } finally { s.engine.stop(); }
+    },
+  );
+
+  it.each(['tam', 'yöntem düzeltildi', 'tutar', 'bahşiş', 'başka adisyon', 'işlem', 'yöntem', 'bekliyor', 'tam adisyon', 'başka kayıt'])(
+    'devredilen hesabın yanıtı kayıp nakdi yalnız kesin ödeme kanıtıyla kapanır (%s)', async durum => {
+      const db = memoryDb();
+      const prepare = vi.spyOn(db, 'finishTransfer');
+      const s = setup({ db });
+      try {
+        const { id } = await s.openOffline([]);
+        s.flags.offline = false;
+        await s.engine.drain();
+        const shown = s.seen.length;
+        const entry = await s.outbox.add(s.base({
+          ticketId: id, maybeSent: true,
+          cmd: { type: 'PAY', paymentMethodId: 'cash', amount: 2000, mode: 'AMOUNT' },
+        }));
+        if (durum === 'başka kayıt') {
+          await s.outbox.add(s.base({ ticketId: id, cmd: { type: 'PAY', paymentMethodId: 'cash', amount: 500, mode: 'AMOUNT' } }));
+        }
+        (s.srv.transport as SyncTransport).opStatus = async clientOpId => ({
+          clientOpId: durum === 'işlem' ? 'başka' : clientOpId, type: 'PAY', applied: true, hidden: true,
+          ticketId: durum === 'başka adisyon' ? 'başka' : id,
+          ticket: durum === 'tam adisyon' ? s.srv.tickets.get(id)! : null,
+          payment: {
+            ...receipt, tip: durum === 'bahşiş' ? 50 : 0, amount: durum === 'tutar' ? 1999 : 2000,
+            status: durum === 'bekliyor' ? 'PENDING' : 'SUCCESS',
+            paymentMethodId: durum === 'yöntem' || durum === 'yöntem düzeltildi' ? 'other' : 'cash',
+            ...(durum === 'yöntem düzeltildi' ? { originalPaymentMethodId: 'cash' } : {}),
+          },
+        });
+        await s.engine.drain();
+        const paid = durum === 'tam' || durum === 'yöntem düzeltildi';
+        expect(prepare).toHaveBeenCalledTimes(paid ? 1 : 0);
+        if (paid) {
+          expect(prepare).toHaveBeenCalledWith(entry.seq, 'tickets', id, expect.any(Function));
+          expect(s.outbox.size).toBe(0);
+          expect(s.events).toContainEqual(expect.objectContaining({ type: 'paymentVerified', transferred: true, outcome: 'paid' }));
+        } else {
+          expect(s.outbox.byOp(entry.opId)?.conflict?.code).toBe('POS_PAYMENT_UNVERIFIED');
+        }
+        expect(s.srv.calls.some(c => c.startsWith('command PAY'))).toBe(false);
+        expect(s.seen).toHaveLength(shown);
+      } finally { s.engine.stop(); }
+    },
+  );
 
   it.each<[string, Partial<OpStatus>]>([
     ['ödeme yok', {}], ['kimlik boş', { payment: { ...receipt, id: '' } }],
@@ -679,6 +799,35 @@ describe('eşitleyici (sync)', () => {
     expect(s.srv.tickets.get(id)!.lines[0].quantity).toBe(1);
   });
 
+  it.each(['tek', 'toplu', 'sıralı'])('sürüm reddinden hemen sonra kesilirse eklemeler görünür kalır (%s)', async yol => {
+    const s = setup();
+    const { id } = await s.openOffline([{ type: 'ADD_ITEM', menuItemId: 'cay' }]);
+    s.flags.offline = false;
+    await s.engine.drain();
+    s.flags.offline = true;
+    s.srv.st.replaySupported = yol !== 'sıralı';
+    for (const menuItemId of yol === 'tek' ? ['tost'] : ['tost', 'su']) {
+      await s.engine.enqueue(s.base({ ticketId: id, cmd: { type: 'ADD_ITEM', menuItemId } }));
+    }
+    s.srv.edit(id, t => ({ ...t }));
+    const version = s.srv.tickets.get(id)!.version;
+    const { replay, command } = s.srv.transport;
+    s.srv.transport.replay = async ops => {
+      const result = await replay(ops);
+      s.flags.offline = true;
+      return result;
+    };
+    s.srv.transport.command = async (tid, body) => {
+      try { return await command(tid, body); }
+      finally { s.flags.offline = true; }
+    };
+    s.flags.offline = false;
+    await s.engine.drain();
+    s.engine.stop();
+    expect(s.seen.at(-1)?.version).toBe(version);
+    expect(s.outbox.size).toBe(yol === 'tek' ? 1 : 2);
+    for (const e of s.outbox.entries()) expect(e.sentFrom).toEqual({ ticketId: id, version });
+  });
   it('toplu yanıtta "duplicate" kayıt düşer; hata çakışma olur, aynı adisyonun sonrakiler "skipped" ile bekler, diğer adisyon sürer', async () => {
     const s = setup();
     const first = await s.openOffline([{ type: 'ADD_ITEM', menuItemId: 'cay' }, { type: 'ADD_ITEM', menuItemId: 'yok' }, { type: 'ADD_ITEM', menuItemId: 'tost' }]);

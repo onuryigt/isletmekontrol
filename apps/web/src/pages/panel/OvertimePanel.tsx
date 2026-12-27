@@ -19,6 +19,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableContainer,
   TableHead,
   TableRow,
   TextField,
@@ -173,7 +174,7 @@ export function OvertimePanel({ pendingOnly = false }: { pendingOnly?: boolean }
         </Alert>
       )}
       {canManage && chosen.length > 0 && (
-        <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.5 }} role="toolbar" aria-label={translate('Toplu işlem')}>
+        <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap" sx={{ mb: 1.5 }} role="toolbar" aria-label={translate('Toplu işlem')}>
           <Typography variant="body2">
             {translate('{n} kayıt seçili · {sure}', { n: chosen.length, sure: minutesLabel(chosen.reduce((t, r) => t + r.declaredMinutes, 0)) })}
           </Typography>
@@ -193,143 +194,147 @@ export function OvertimePanel({ pendingOnly = false }: { pendingOnly?: boolean }
           text={pendingOnly ? translate('Çalışanlar geç çıkışta fazla mesai bildirdiğinde burada görünür.') : translate('Süzgeçleri değiştirin ya da fazla mesaiyi elle ekleyin. Geç çıkış bildirimi için ikinci onayı Mola ve mesai kuralları sayfasından açın.')}
         />
       ) : (
-        <Table size="small" aria-label={translate('Fazla mesai kayıtları')}>
-          <TableHead>
-            <TableRow>
-              {canManage && (
-                <TableCell padding="checkbox">
-                  <Checkbox
-                    slotProps={{ input: { 'aria-label': translate('Bekleyenlerin tümünü seç') } }}
-                    disabled={selectable.length === 0}
-                    checked={selectable.length > 0 && chosen.length === selectable.length}
-                    indeterminate={chosen.length > 0 && chosen.length < selectable.length}
-                    onChange={(e) => setSelected(e.target.checked ? new Set(selectable.map((r) => r.id)) : new Set())}
-                  />
-                </TableCell>
-              )}
-              <TableCell>{translate('Tarih')}</TableCell>
-              <TableCell>{translate('Kişi')}</TableCell>
-              <TableCell>{translate('Şube')}</TableCell>
-              <TableCell align="right">{translate('Bildirilen')}</TableCell>
-              <TableCell align="right">{translate('Onaylanan')}</TableCell>
-              <TableCell>{translate('Durum')}</TableCell>
-              <TableCell>{translate('Not')}</TableCell>
-              {canManage && <TableCell align="right">{translate('İşlem|eylem')}</TableCell>}
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {rows.map((r) => (
-              <TableRow key={r.id} selected={selected.has(r.id)}>
+        <TableContainer>
+          <Table size="small" aria-label={translate('Fazla mesai kayıtları')}>
+            <TableHead>
+              <TableRow>
                 {canManage && (
                   <TableCell padding="checkbox">
-                    {r.status === 'PENDING' && r.canDecide && (
-                      <Checkbox
-                        slotProps={{ input: { 'aria-label': translate('{kisi} {tarih} kaydını seç', { kisi: r.personName, tarih: fmtDate(r.workDate) }) } }}
-                        checked={selected.has(r.id)}
-                        onChange={(e) => {
-                          const next = new Set(selected);
-                          if (e.target.checked) next.add(r.id);
-                          else next.delete(r.id);
-                          setSelected(next);
-                        }}
-                      />
-                    )}
+                    <Checkbox
+                      slotProps={{ input: { 'aria-label': translate('Bekleyenlerin tümünü seç') } }}
+                      disabled={selectable.length === 0}
+                      checked={selectable.length > 0 && chosen.length === selectable.length}
+                      indeterminate={chosen.length > 0 && chosen.length < selectable.length}
+                      onChange={(e) => setSelected(e.target.checked ? new Set(selectable.map((r) => r.id)) : new Set())}
+                    />
                   </TableCell>
                 )}
-                <TableCell>{fmtDate(r.workDate)}</TableCell>
-                <TableCell>
-                  {can(access, 'MEMBER_VIEW') ? (
-                    <Link component="button" type="button" onClick={() => navigate(`/panel/kisiler/${r.membershipId}`)} sx={{ textAlign: 'left' }}>
-                      {r.personName}
-                    </Link>
-                  ) : (
-                    r.personName
-                  )}
-                </TableCell>
-                <TableCell>{r.branchName}</TableCell>
-                <TableCell align="right">{minutesLabel(r.declaredMinutes)}</TableCell>
-                <TableCell align="right" sx={{ fontWeight: r.adjusted ? 600 : undefined }}>
-                  {r.approvedMinutes === null ? '—' : minutesLabel(r.approvedMinutes)}
-                </TableCell>
-                <TableCell>
-                  <StatusBadge status={STATUS_BADGE[r.status]} label={r.adjusted ? translate('Düzeltilerek onaylandı') : r.statusLabel} />
-                  <Typography variant="caption" color="text.secondary" component="div">
-                    {r.sourceLabel}
-                    {r.decidedByName ? ` · ${r.decidedByName}` : ''}
-                  </Typography>
-                </TableCell>
-                <TableCell sx={{ maxWidth: 240 }}>
-                  {r.note && <Typography variant="body2">{r.note}</Typography>}
-                  {r.decisionNote && (
-                    <Typography variant="body2" color="text.secondary">
-                      {translate('Karar: {not}', { not: r.decisionNote })}
-                    </Typography>
-                  )}
-                </TableCell>
-                {canManage && (
-                  <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                    {r.canDecide && r.status === 'PENDING' && (
-                      <>
-                        <Button size="small" onClick={() => setDeciding({ row: r, mode: 'approve' })}>
-                          {translate('Onayla')}
-                        </Button>
-                        <Button size="small" onClick={() => setDeciding({ row: r, mode: 'adjust' })}>
-                          {translate('Düzelt')}
-                        </Button>
-                        <Button size="small" color="error" onClick={() => setDeciding({ row: r, mode: 'reject' })}>
-                          {translate('Reddet')}
-                        </Button>
-                      </>
-                    )}
-                    {r.canDecide && (r.status === 'APPROVED' || r.status === 'REJECTED') && (
-                      <Button size="small" onClick={() => setDeciding({ row: r, mode: 'adjust' })}>
-                        {translate('Kararı değiştir')}
-                      </Button>
-                    )}
-                  </TableCell>
-                )}
+                <TableCell>{translate('Tarih')}</TableCell>
+                <TableCell>{translate('Kişi')}</TableCell>
+                <TableCell>{translate('Şube')}</TableCell>
+                <TableCell align="right">{translate('Bildirilen')}</TableCell>
+                <TableCell align="right">{translate('Onaylanan')}</TableCell>
+                <TableCell>{translate('Durum')}</TableCell>
+                <TableCell>{translate('Not')}</TableCell>
+                {canManage && <TableCell align="right">{translate('İşlem|eylem')}</TableCell>}
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+            </TableHead>
+            <TableBody>
+              {rows.map((r) => (
+                <TableRow key={r.id} selected={selected.has(r.id)}>
+                  {canManage && (
+                    <TableCell padding="checkbox">
+                      {r.status === 'PENDING' && r.canDecide && (
+                        <Checkbox
+                          slotProps={{ input: { 'aria-label': translate('{kisi} {tarih} kaydını seç', { kisi: r.personName, tarih: fmtDate(r.workDate) }) } }}
+                          checked={selected.has(r.id)}
+                          onChange={(e) => {
+                            const next = new Set(selected);
+                            if (e.target.checked) next.add(r.id);
+                            else next.delete(r.id);
+                            setSelected(next);
+                          }}
+                        />
+                      )}
+                    </TableCell>
+                  )}
+                  <TableCell>{fmtDate(r.workDate)}</TableCell>
+                  <TableCell>
+                    {can(access, 'MEMBER_VIEW') ? (
+                      <Link component="button" type="button" onClick={() => navigate(`/panel/kisiler/${r.membershipId}`)} sx={{ textAlign: 'left' }}>
+                        {r.personName}
+                      </Link>
+                    ) : (
+                      r.personName
+                    )}
+                  </TableCell>
+                  <TableCell>{r.branchName}</TableCell>
+                  <TableCell align="right">{minutesLabel(r.declaredMinutes)}</TableCell>
+                  <TableCell align="right" sx={{ fontWeight: r.adjusted ? 600 : undefined }}>
+                    {r.approvedMinutes === null ? '—' : minutesLabel(r.approvedMinutes)}
+                  </TableCell>
+                  <TableCell>
+                    <StatusBadge status={STATUS_BADGE[r.status]} label={r.adjusted ? translate('Düzeltilerek onaylandı') : r.statusLabel} />
+                    <Typography variant="caption" color="text.secondary" component="div">
+                      {r.sourceLabel}
+                      {r.decidedByName ? ` · ${r.decidedByName}` : ''}
+                    </Typography>
+                  </TableCell>
+                  <TableCell sx={{ maxWidth: 240 }}>
+                    {r.note && <Typography variant="body2">{r.note}</Typography>}
+                    {r.decisionNote && (
+                      <Typography variant="body2" color="text.secondary">
+                        {translate('Karar: {not}', { not: r.decisionNote })}
+                      </Typography>
+                    )}
+                  </TableCell>
+                  {canManage && (
+                    <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                      {r.canDecide && r.status === 'PENDING' && (
+                        <>
+                          <Button size="small" onClick={() => setDeciding({ row: r, mode: 'approve' })}>
+                            {translate('Onayla')}
+                          </Button>
+                          <Button size="small" onClick={() => setDeciding({ row: r, mode: 'adjust' })}>
+                            {translate('Düzelt')}
+                          </Button>
+                          <Button size="small" color="error" onClick={() => setDeciding({ row: r, mode: 'reject' })}>
+                            {translate('Reddet')}
+                          </Button>
+                        </>
+                      )}
+                      {r.canDecide && (r.status === 'APPROVED' || r.status === 'REJECTED') && (
+                        <Button size="small" onClick={() => setDeciding({ row: r, mode: 'adjust' })}>
+                          {translate('Kararı değiştir')}
+                        </Button>
+                      )}
+                    </TableCell>
+                  )}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
       )}
       {!pendingOnly && (list.data?.people.length ?? 0) > 0 && (
         <Box sx={{ mt: 3 }}>
           <Typography variant="h6" component="h2" sx={{ mb: 1 }}>
             {translate('Kişi bazında toplam')}
           </Typography>
-          <Table size="small" aria-label={translate('Kişi bazında fazla mesai')}>
-            <TableHead>
-              <TableRow>
-                <TableCell>{translate('Kişi')}</TableCell>
-                <TableCell align="right">{translate('Kayıt')}</TableCell>
-                <TableCell align="right">{translate('Onaylanan')}</TableCell>
-                <TableCell align="right">{translate('Onay bekleyen')}</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {list.data!.people.map((p) => (
-                <TableRow key={p.membershipId}>
-                  <TableCell>{p.personName}</TableCell>
-                  <TableCell align="right">{p.count}</TableCell>
-                  <TableCell align="right">{minutesLabel(p.approvedMinutes)}</TableCell>
-                  <TableCell align="right">{p.pendingMinutes ? minutesLabel(p.pendingMinutes) : '—'}</TableCell>
+          <TableContainer>
+            <Table size="small" aria-label={translate('Kişi bazında fazla mesai')}>
+              <TableHead>
+                <TableRow>
+                  <TableCell>{translate('Kişi')}</TableCell>
+                  <TableCell align="right">{translate('Kayıt')}</TableCell>
+                  <TableCell align="right">{translate('Onaylanan')}</TableCell>
+                  <TableCell align="right">{translate('Onay bekleyen')}</TableCell>
                 </TableRow>
-              ))}
-              <TableRow>
-                <TableCell sx={{ fontWeight: 600 }}>{translate('Toplam')}</TableCell>
-                <TableCell align="right" sx={{ fontWeight: 600 }}>
-                  {list.data!.people.reduce((t, p) => t + p.count, 0)}
-                </TableCell>
-                <TableCell align="right" sx={{ fontWeight: 600 }}>
-                  {minutesLabel(list.data!.people.reduce((t, p) => t + p.approvedMinutes, 0))}
-                </TableCell>
-                <TableCell align="right" sx={{ fontWeight: 600 }}>
-                  {minutesLabel(list.data!.people.reduce((t, p) => t + p.pendingMinutes, 0))}
-                </TableCell>
-              </TableRow>
-            </TableBody>
-          </Table>
+              </TableHead>
+              <TableBody>
+                {list.data!.people.map((p) => (
+                  <TableRow key={p.membershipId}>
+                    <TableCell>{p.personName}</TableCell>
+                    <TableCell align="right">{p.count}</TableCell>
+                    <TableCell align="right">{minutesLabel(p.approvedMinutes)}</TableCell>
+                    <TableCell align="right">{p.pendingMinutes ? minutesLabel(p.pendingMinutes) : '—'}</TableCell>
+                  </TableRow>
+                ))}
+                <TableRow>
+                  <TableCell sx={{ fontWeight: 600 }}>{translate('Toplam')}</TableCell>
+                  <TableCell align="right" sx={{ fontWeight: 600 }}>
+                    {list.data!.people.reduce((t, p) => t + p.count, 0)}
+                  </TableCell>
+                  <TableCell align="right" sx={{ fontWeight: 600 }}>
+                    {minutesLabel(list.data!.people.reduce((t, p) => t + p.approvedMinutes, 0))}
+                  </TableCell>
+                  <TableCell align="right" sx={{ fontWeight: 600 }}>
+                    {minutesLabel(list.data!.people.reduce((t, p) => t + p.pendingMinutes, 0))}
+                  </TableCell>
+                </TableRow>
+              </TableBody>
+            </Table>
+          </TableContainer>
         </Box>
       )}
       {deciding && <DecideDialog row={deciding.row} mode={deciding.mode} onClose={() => setDeciding(null)} />}

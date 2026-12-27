@@ -165,7 +165,7 @@ export function DateRangeField({ value, onChange, presets = DEFAULT_PRESETS, max
         onClick={(e) => open(e.currentTarget)}
         aria-label={`${label}: ${current === 'custom' ? rangeText(value) : RANGE_PRESET_LABEL[current]}`}
         aria-haspopup="dialog"
-        sx={{ borderColor: 'divider', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}
+        sx={{ borderColor: 'divider', fontVariantNumeric: 'tabular-nums', maxWidth: '100%', whiteSpace: 'normal', textWrap: 'balance' }}
       >
         {current === 'custom' ? rangeText(value) : `${RANGE_PRESET_LABEL[current]} · ${rangeText(value)}`}
       </Button>
