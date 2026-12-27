@@ -331,7 +331,7 @@ export class PrintReviews {
   async markCharged(item: PrintReview, requireCharged = false) {
     await this.db.updateMeta<PrintReview[]>(key(item.terminalId), (rows = []) => {
       const saved = rows.find(r => r.opId === item.opId);
-      if (!saved || !saved.external || (requireCharged && saved.external !== 'CHARGED') || saved.closingExternal || saved.returnedBy || saved.abandonBy || saved.scope !== item.scope ||
+      if (!saved || !saved.external || (requireCharged && saved.external !== 'CHARGED') || saved.closingExternal || saved.returnedBy || saved.abandonBy || saved.scope !== item.scope || saved.originTerminalId !== item.originTerminalId ||
           saved.membershipId !== item.membershipId || saved.ticketId !== item.ticketId ||
           saved.methodId !== item.methodId || saved.amount !== item.amount ||
           saved.expectedRemaining !== item.expectedRemaining || saved.recovery?.mode !== item.recovery?.mode ||

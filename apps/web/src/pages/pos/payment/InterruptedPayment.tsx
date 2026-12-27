@@ -147,7 +147,8 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
   const sum = parts.reduce((n, part) => n + part.amount, 0);
   const defer = rt.offline && rt.db.persistent && !entry.abandonBy;
   const change = changed?.scope === scope ? changed.change : undefined;
-  const canRecord = own || (entry.external === 'CHARGED' && supports === scope);
+  const canRecord = (!remote && own) || (entry.external === 'CHARGED' && supports === scope);
+  const remoteAction = t('Yetkiliyle çöz', 'Review with manager');
   const recordExternal = async (approval?: RecordOptions['approval']) => {
     const current = () => rt.staff?.membershipId === member && rt.terminalId === terminalId;
     if (busy || !current() || !canRecord || rt.offline || missing !== entry.opId || (approval && chargePin !== scope)) return;
@@ -281,7 +282,8 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
           {new Date(entry.at).toLocaleString()} · <bdi>{remote ? entry.opId : entry.opId.slice(-8)}</bdi>
         </Typography>
         {change && missing === entry.opId && cannotRecord !== entry.opId && <Alert severity="warning">
-          {t('Hesap veya ödeme dağılımı değişti. Çekilen tutar adisyona yazılacak.', 'Bill or allocation changed. The charge will be applied as an amount.')}
+          {remote ? t('Bahşiş ve kişi dağılımı aktarılmaz. Yalnızca cihaz fişi tutarla eşleşiyorsa ve iade yapılmadıysa onaylayın.', 'Tips and guest allocations are excluded. Confirm only if the terminal slip matches the amount and no refund was made.')
+            : t('Hesap veya ödeme dağılımı değişti. Çekilen tutar adisyona yazılacak.', 'Bill or allocation changed. The charge will be applied as an amount.')}
           {' '}{t('Kalan', 'Remaining')} {fmtMoney(change.remaining)} · {t('Kayıttan sonra', 'After recording')} {fmtMoney(change.remaining - entry.amount)}
           {change.split === 'EQUAL' ? ' ' + t('Eşit bölme sona erecek.', 'Equal split will end.')
             : (change.split === 'ITEMS' || change.allocated) && ' ' + t('Tutar kişiye veya ürüne yazılmayacak. Kalanı tutarla kapatın.', 'No item or guest allocation. Settle the rest by amount.')}
@@ -312,6 +314,10 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
           <Button disabled={busy} onClick={() => returning ? void resolve() : setReturnFor(scope)}>{returning
             ? t('Cihaz fişini kontrol ettim, iptal veya iade tamamlandı', 'I checked the receipt and confirmed the reversal')
             : t('Cihazdaki iptal veya iadeyi bildir', 'Report terminal reversal')}</Button>}
+        {remote && canRecord && !recorded && !rt.offline && missing === entry.opId && !entry.abandonBy && !entry.returnedBy &&
+          <Button disabled={busy} onClick={() => change ? setChargePin(scope) : void recordExternal()}>
+            {change ? t('Fişi doğruladım, hesaba yaz', 'Slip verified, record payment') : remoteAction} · {fmtMoney(entry.amount)}
+          </Button>}
         {!remote && canRecord && !entry.returnedBy && !entry.closingExternal && cannotRecord !== entry.opId && entry.external && entry.recovery && !recorded && !entry.abandonBy && !rt.offline && missing === entry.opId &&
           <Button disabled={busy} onClick={() => void recordExternal()}>{change ? t('Tutar olarak kaydet', 'Record as amount')
             : own ? t('Karttan çekildi, kaydet', 'Already charged, record payment') : t('Önceki kasiyerin çekimini kaydet', 'Record previous cashier’s charge')} · {fmtMoney(entry.amount)}</Button>}
@@ -321,11 +327,11 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
             : t('Para alınmadı, işlemi kapat', 'Not collected, close attempt')}</Button>}
       </DialogActions>
     </Dialog>
-    {chargePin === scope && open && !rt.offline && canRecord && !own && <ApprovalDialog
+    {chargePin === scope && open && !rt.offline && canRecord && (!own || remote) && <ApprovalDialog
       key={'charge' + scope}
       request={{ action: 'CHARGE_RECORD', amount: entry.amount, reasons: ['PERMISSION'], approvers: null,
-        actionLabel: t('Önceki kasiyerin çekimini kaydet', 'Record previous cashier’s charge'), details: [] }}
-      summary={[entry.staffName, label].filter(Boolean).join(' · ')}
+        actionLabel: remote ? remoteAction : t('Önceki kasiyerin çekimini kaydet', 'Record previous cashier’s charge'), details: [] }}
+      summary={[remote && entry.originTerminalName, entry.staffName, label].filter(Boolean).join(' · ')}
       loadApprovers={() => rt.paymentReviewApprovers(member, terminalId, 'CHARGE_RECORD')}
       onClose={() => { setChargePin(undefined); setChanged(undefined); }}
       onSubmit={recordExternal}

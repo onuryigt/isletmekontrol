@@ -825,3 +825,82 @@ it('inceleme açıkken kasiyer değişirse önceki kasiyerin kapatma ekranı dev
   expect(abandon).not.toHaveBeenCalled();
   await expect(rt.verifyBeforePayment('t')).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
 });
+
+async function remoteReview(member: string, supported = true) {
+  const ctx = await recovered(member, supported);
+  const { rt, entry, command, query, ticket } = ctx;
+  const remote = { ...entry, originTerminalId: 'remote', originTerminalName: 'Teras', card: true,
+    scope: undefined, recovery: undefined };
+  await rt.printReviews.remove('k', 'op');
+  await rt.printReviews.restore(remote);
+  command.mockImplementation(async () => {
+    const receipt = { ...ticket, version: 3, status: 'PAID', paidTotal: 3500, remaining: 0,
+      payments: [{ ...paid.payment, paymentMethodId: entry.methodId, tip: 0 }] };
+    query.mockResolvedValue({ ...paid, ticket: receipt });
+    return receipt;
+  });
+  return { ...ctx, remote };
+}
+
+it.each(['first', 'other'])('uzak çekimde %s tutarı görüp yönetici PIN’i vermeden kayıt oluşmaz', async member => {
+  const { rt, command, approvers, abandon } = await remoteReview(member);
+  render(<InterruptedPayment rt={rt} terminalId="k" member={member} />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Kontrol et' }));
+  await userEvent.click(await screen.findByRole('button', { name: /Yetkiliyle çöz/ }));
+  expect(await screen.findByText(/Bahşiş ve kişi dağılımı/)).toBeVisible();
+  await userEvent.click(await screen.findByRole('button', { name: /Fişi doğruladım.*35,00/ }));
+  await screen.findByText('Müdür');
+  expect(approvers).toHaveBeenCalledWith('CHARGE_RECORD');
+  expect(command).not.toHaveBeenCalled();
+  for (const name of '1234') await userEvent.click(screen.getByRole('button', { name }));
+  await userEvent.click(screen.getByRole('button', { name: 'Onayla' }));
+  await waitFor(async () => expect(await rt.printReviews.interrupted('k')).toEqual([]));
+  expect(command).toHaveBeenCalledTimes(1);
+  expect(command).toHaveBeenCalledWith('t', { type: 'PAY', version: 2, mode: 'AMOUNT', amount: 3500,
+    paymentMethodId: 'mobile', externalCardConfirmed: true, clientOpId: 'op', startedByMembershipId: 'first',
+    approval: { membershipId: 'manager', pin: '1234' } });
+  expect(abandon).not.toHaveBeenCalled();
+  expect(JSON.stringify(sessionStorage)).not.toContain('1234');
+});
+
+it.each(['eski', 'onaysız', 'değişen', 'fazla'])('uzak çekimde %s kayıt gönderilmez', async why => {
+  const { rt, remote, ticket, command } = await remoteReview('first', why !== 'eski');
+  let key: string | undefined;
+  const preview = () => rt.recordExternal(remote, 'first', { onChange: change => { key = change.key; } });
+  expect(await preview()).toBe(false);
+  if (why !== 'eski') expect(key).toBeTruthy();
+  if (why === 'değişen') ticket.version++;
+  if (why === 'fazla') ticket.remaining = 2500;
+  expect(await rt.recordExternal(remote, 'first', { accepted: key, approval: why === 'onaysız' ? undefined :
+    { membershipId: 'manager', pin: '1234' } })).toBe(false);
+  expect(command).not.toHaveBeenCalled();
+  await expect(rt.verifyBeforePayment('t')).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
+});
+
+it('uzak çekimde yönetici PIN ekranındayken adisyon değişirse eski onay kullanılamaz', async () => {
+  const { rt, ticket, command, abandon } = await remoteReview('first');
+  render(<InterruptedPayment rt={rt} terminalId="k" member="first" />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Kontrol et' }));
+  await userEvent.click(await screen.findByRole('button', { name: /Yetkiliyle çöz/ }));
+  await userEvent.click(await screen.findByRole('button', { name: /Fişi doğruladım/ }));
+  await screen.findByText('Müdür');
+  ticket.version++;
+  ticket.total = ticket.remaining = 4100;
+  for (const name of '1234') await userEvent.click(screen.getByRole('button', { name }));
+  await userEvent.click(screen.getByRole('button', { name: 'Onayla' }));
+  expect(await screen.findByText(/₺41,00/)).toHaveTextContent('₺6,00');
+  expect(command).not.toHaveBeenCalled();
+  expect(abandon).not.toHaveBeenCalled();
+  await expect(rt.verifyBeforePayment('t')).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
+});
+
+it('uzak çekimde işlem diğer kasada kapanmışsa açık kalan onay ekranı tahsilat yazamaz', async () => {
+  const { rt, remote, query, command } = await remoteReview('other');
+  let accepted: string | undefined;
+  await rt.recordExternal(remote, 'other', { onChange: change => { accepted = change.key; } });
+  expect(accepted).toBeTruthy();
+  query.mockResolvedValue({ ...missing, ticketId: 't', abandoned: { at: 'now' } });
+  expect(await rt.recordExternal(remote, 'other', { accepted, approval: { membershipId: 'manager', pin: '1234' } })).toBe(false);
+  expect(command).not.toHaveBeenCalled();
+  await expect(rt.verifyBeforePayment('t')).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
+});

@@ -1415,13 +1415,16 @@ export class OfflineRuntime {
   }
 
   async recordExternal(row: PrintReview, member: string, options: RecordOptions = {}) {
-    const other = member !== row.membershipId;
+    const remote = !!row.originTerminalId;
+    const other = remote || member !== row.membershipId;
+    if (remote && (row.originTerminalId === row.terminalId || !row.card || !row.confirmation ||
+        row.reservedHub || row.closingExternal || row.tip || row.recovery || this.outbox.byOp(row.opId))) return false;
     if (other && (row.external !== 'CHARGED' || !row.membershipId)) return false;
     const token = this.o.getSessionToken();
     const current = () => !!token && this.o.getSessionToken() === token && this.staff?.membershipId === member &&
       this.terminalId === row.terminalId && !this.offline &&
       !this.outbox.forTicket(row.ticketId).length && !this.hub.mirror.get(row.ticketId)?.priceIncomplete;
-    if (!current() || !row.external || row.returnedBy || row.abandonBy || !row.recovery) return false;
+    if (!current() || !row.external || row.returnedBy || row.abandonBy || (!remote && !row.recovery)) return false;
     await this.printReviews.markCharged(row, other);
     let supportsStarter = false;
     const probe = (status: OpStatus) => { supportsStarter = status.acceptsStartedBy === true; };
@@ -1430,7 +1433,11 @@ export class OfflineRuntime {
     const api = this.api(token);
     const ticket = await api.getTicket(row.ticketId);
     if (!current()) return false;
-    const body = externalRecord(row, ticket, options, other);
+    // Kaynak kasa sadece tutarı iletti. Tutar ve güncel bakiye önce gösterilir.
+    // Aynı kasiyer başka kasaya geçmiş olsa da yetkili PIN onayı gerekir.
+    const candidate: PrintReview = remote ? { ...row, scope: undefined, recovery: { mode: 'AMOUNT', tip: 0 } } : row;
+    const body = externalRecord(candidate, ticket, options, other);
+    if (remote && (!options.accepted || !options.approval?.membershipId || !options.approval.pin)) return false;
     if (!body || !current()) return false;
     // Yalnız daha önce çekilmiş harici kartı kaydet. Aynı anahtarı gönder;
     // sunucu entegre cihaza dönüşen yöntemi ve eski sürümü reddeder.
@@ -1439,7 +1446,7 @@ export class OfflineRuntime {
     if (!current()) return false;
     await api.command(row.ticketId, body);
     if (!current() || await this.inspectPaymentReview(row, member) !== 'recorded' || !current()) return false;
-    if (ticket.split?.mode === 'ITEMS' || row.recovery.allocated) {
+    if (ticket.split?.mode === 'ITEMS' || row.recovery?.allocated) {
       this.ui({ type: 'toast', severity: 'warning', text: 'Tutar kişiye veya ürüne yazılmadı. Kalanı tutarla kapatın.' });
     }
     await this.finishPaymentReview(row);
