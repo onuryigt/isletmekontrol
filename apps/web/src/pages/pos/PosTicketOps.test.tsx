@@ -1345,3 +1345,50 @@ describe('kalem işlemleri ekleri (POS-4b)', () => {
     expect(APPROVAL_REASON_LABEL.ROLE).toBe('Rol kısıtı');
   });
 });
+
+describe('ardışık adisyon indirimleri', () => {
+  const first = { id: 'first', type: 'PERCENT' as const, value: 1000, amount: 300, name: null, reason: null, byName: null, maxAmount: null };
+  const second = { ...first, id: 'next', name: 'Üye', amount: 270 };
+
+  async function menu(multi = false) {
+    const srv = opsServer({ ops: baseOps({ rules: [{ action: 'DISCOUNT', threshold: 500 }], policy: { ...baseOps().policy, allowedDiscountRates: [10, 20] } }) });
+    const amount = multi ? 570 : 300;
+    Object.assign(srv.tickets['tk-1'], { discounts: multi ? [first, second] : [first], discount: { ...first, amount }, discountTotal: amount, total: 3000 - amount });
+    await openTable1(renderPos(srv.routes));
+    if (multi) {
+      expect(screen.getByLabelText('1. adisyon indirimi')).toHaveTextContent('−₺3,00');
+      expect(screen.getByLabelText('2. adisyon indirimi')).toHaveTextContent('−₺2,70');
+    }
+    await openBasketTools();
+    await userEvent.click(screen.getByRole('button', { name: 'Adisyon işlemleri' }));
+    const panel = within(await screen.findByRole('dialog', { name: 'Adisyon işlemleri' }));
+    return { srv, panel };
+  }
+
+  it('kesintide de yüzde 10 ardından yüzde 10 toplam yüzde 19 eder', async () => {
+    const { priceRows } = await import('./ticketPricing');
+    const p = priceRows([{ id: 'a', quantity: 1, total: 10000, taxRateBp: 1000 }], { discount: first, discounts: [first, second] }, 0);
+    expect(p.ticketDiscounts).toEqual([1000, 900]);
+    expect(p.total).toBe(8100);
+  });
+
+  it('öncekini değiştirmeden kalan tutara ekler', async () => {
+    const { panel, srv } = await menu();
+    await userEvent.click(panel.getByRole('menuitem', { name: /^Ek indirim/ }));
+    const dialog = within(await screen.findByRole('dialog', { name: /ek indirim/ }));
+    await userEvent.click(dialog.getByRole('radio', { name: '%10' }));
+    expect(dialog.getByLabelText('Yeni tutar')).toHaveTextContent('₺24,30');
+    expect(dialog.getByLabelText('Toplam adisyon indirimi')).toHaveTextContent('−₺5,70');
+    expect(dialog.getByText(/ve üstü yönetici onayı ister/)).toBeInTheDocument();
+    await userEvent.click(dialog.getByRole('radio', { name: 'Sadık müşteri' }));
+    await userEvent.click(dialog.getByRole('button', { name: /^İndirim uygula/ }));
+    await waitFor(() => expect(srv.cmds.at(-1)?.body).toMatchObject({ type: 'DISCOUNT', addDiscount: true, discountValue: 1000 }));
+  });
+
+  it('tek bir indirim kaldırılırken bütün liste silinmez', async () => {
+    const { panel, srv } = await menu(true);
+    expect(panel.queryByRole('menuitem', { name: /^Adisyon indirimini değiştir/ })).toBeNull();
+    await userEvent.click(panel.getByRole('menuitem', { name: /^2\. indirimi kaldır/ }));
+    await waitFor(() => expect(srv.cmds.at(-1)?.body).toMatchObject({ type: 'REMOVE_DISCOUNT', discountKey: 'next' }));
+  });
+});

@@ -98,6 +98,7 @@ export function DiscountDialog({
   title,
   scope,
   base,
+  previous = 0,
   ops,
   settings,
   current,
@@ -110,6 +111,7 @@ export function DiscountDialog({
   scope: 'LINE' | 'TICKET';
   /** İndirimin tabanı (kuruş): kalemde brüt tutar, adisyonda kalem indirimleri ve ikram sonrası. */
   base: number;
+  previous?: number;
   ops: TerminalOps;
   settings?: Partial<PosSettingsValues>;
   /** Var olan indirim (yenisi onun yerine geçer). */
@@ -161,8 +163,9 @@ export function DiscountDialog({
   const needsNote = forceNote || !!picked?.def?.noteRequired || noteRequired('DISCOUNT', reason, options, settings);
   const missingReason = !reasonOptional && !reason;
   const missingNote = needsNote && !note.trim();
-  const percentWhole = preview && base > 0 ? Math.ceil((preview.amount * 100) / base - 1e-9) : 0;
-  const hint = picked?.def?.restricted ? 'Bu indirim türü rolünüze kapalı: yönetici onayı gerekir.' : preview ? approvalHint(ops, 'DISCOUNT', preview.amount, percentWhole) : null;
+  const combined = previous + (preview?.amount ?? 0);
+  const percentWhole = preview && base + previous > 0 ? Math.ceil((combined * 100) / (base + previous) - 1e-9) : 0;
+  const hint = picked?.def?.restricted ? 'Bu indirim türü rolünüze kapalı: yönetici onayı gerekir.' : preview ? approvalHint(ops, 'DISCOUNT', combined, percentWhole) : null;
   const invalid = !picked || !preview || preview.amount <= 0 || tooBig || percentNotAllowed;
 
   const submit = async () => {
@@ -351,6 +354,10 @@ export function DiscountDialog({
                 Üst sınır uygulandı: {picked.def.name} en çok {fmtMoney(picked.def.maxAmount)}.
               </Typography>
             )}
+            {previous > 0 && <>
+              <Typography color="text.secondary">Toplam indirim</Typography>
+              <Typography aria-label="Toplam adisyon indirimi" align="right">−{fmtMoney(combined)}</Typography>
+            </>}
             <Typography color="text.secondary">Yeni tutar</Typography>
             <Typography aria-label="Yeni tutar" sx={{ ...displayNumberSx, fontSize: 24, textAlign: 'right' }}>
               {fmtMoney(preview ? preview.after : base)}

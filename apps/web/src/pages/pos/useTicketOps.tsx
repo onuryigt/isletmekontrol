@@ -67,7 +67,7 @@ type Flow =
   | { kind: 'line'; line: ViewLine }
   | { kind: 'ticket' }
   | { kind: 'reason'; spec: ReasonSpec; seq: number }
-  | { kind: 'discount'; line: ViewLine | null }
+  | { kind: 'discount'; line: ViewLine | null; add?: boolean }
   | { kind: 'price'; line: ViewLine }
   | { kind: 'openPrice'; item: SaleItem; suggested: number; resolve(price: number | null): void }
   | { kind: 'pick'; mode: MoveMode; lines?: LinePick[] }
@@ -519,7 +519,15 @@ export function useTicketOps(d: TicketOpsDeps) {
     (a: TicketAction) => {
       const t = depsRef.current.server;
       if (!t) return;
+      if (a.startsWith('REMOVE_ONE:')) {
+        const discountKey = a.slice('REMOVE_ONE:'.length);
+        if (!discountKey || !t.discounts?.some(d => d.id === discountKey)) return;
+        setFlow(null);
+        return void direct({ type: 'REMOVE_DISCOUNT', discountKey }, 'Seçilen indirim kaldırıldı.');
+      }
       switch (a) {
+        case 'ADD_DISCOUNT':
+          return setFlow({ kind: 'discount', line: null, add: true });
         case 'DISCOUNT':
           return setFlow({ kind: 'discount', line: null });
         case 'REMOVE_DISCOUNT':
@@ -657,19 +665,21 @@ export function useTicketOps(d: TicketOpsDeps) {
     );
   } else if (flow?.kind === 'discount' && ops && server) {
     const line = flow.line;
+    const add = !line && flow.add;
     layer = (
       <DiscountDialog
-        title={line ? `${line.name}: indirim` : `Adisyon #${server.number}: indirim`}
+        title={line ? `${line.name}: indirim` : `Adisyon #${server.number}: ${add ? 'ek indirim' : 'indirim'}`}
         scope={line ? 'LINE' : 'TICKET'}
-        base={line ? (line.displayTotal ?? line.total) : ticketDiscountBase(server)}
+        base={line ? (line.displayTotal ?? line.total) : Math.max(0, ticketDiscountBase(server) - (add ? server.discount?.amount ?? 0 : 0))}
         ops={ops}
         settings={s}
-        current={line ? line.discount : server.discount}
+        previous={add ? server.discount?.amount : undefined}
+        current={line ? line.discount : add ? null : server.discount}
         promo={line?.promo ?? null}
         blocked={blocked}
         onClose={close}
         onSubmit={async (choice, why, note) => {
-          const t = await exec({ type: 'DISCOUNT', ...(line ? { lineId: line.id } : {}), ...choice, ...(why ? { reason: why } : {}), ...(note ? { reasonNote: note } : {}) }, line ? `${line.name} indirimi` : `Adisyon #${server.number} indirimi`);
+          const t = await exec({ type: 'DISCOUNT', ...(line ? { lineId: line.id } : add ? { addDiscount: true } : {}), ...choice, ...(why ? { reason: why } : {}), ...(note ? { reasonNote: note } : {}) }, line ? `${line.name} indirimi` : `Adisyon #${server.number} indirimi`);
           if (!t) return;
           setFlow(null);
           depsRef.current.notify({ severity: 'success', text: line ? `${line.name}: indirim uygulandı.` : 'Adisyon indirimi uygulandı.' });
