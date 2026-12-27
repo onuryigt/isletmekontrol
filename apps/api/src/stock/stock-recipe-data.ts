@@ -13,6 +13,7 @@ import { convertQuantity, Dec, dec, type UnitRef } from './stock';
 import { Consumption, consumeMenu, consumeOption, CostInfo, CostLookup, grossQuantity, RecipeShape, SemiLookup } from './stock-calc';
 import { trMatch } from '../db/tr-search';
 import { tmsg } from '../i18n/msg';
+import { isModuleEnabled } from '../modules/module-state';
 
 export const RECIPE_INCLUDE = {
   groups: { orderBy: { sortOrder: 'asc' }, include: { options: { orderBy: { sortOrder: 'asc' } } } },
@@ -264,8 +265,41 @@ export async function saleProducts(tx: Tx, businessId: string, days = 90, q?: st
   return rows.map((r) => ({ key: r.key, name: r.name, category: r.category, price: Number(r.price), quantity: Number(r.quantity), lastSoldAt: r.last }));
 }
 
+export interface MenuProductRow {
+  key: string;
+  name: string;
+  category: string | null;
+  /** Menüdeki fiyat; açık fiyatlı üründe girilmemişse null. */
+  price: number | null;
+}
+
+/**
+ * Kasa menüsündeki etkin ürünler: satılmadan da reçetesi yazılabilsin.
+ * Menü ürünü (SET) girmez, stoğu bileşenlerinden düşer. Satış ekranı modülü
+ * kapalıysa boştur.
+ */
+export async function menuProducts(tx: Tx, businessId: string): Promise<MenuProductRow[]> {
+  if (!(await isModuleEnabled(tx, 'POS'))) return [];
+  const rows = await tx.posMenuItem.findMany({
+    where: { businessId, kind: 'ITEM', active: true, archivedAt: null },
+    select: { productKey: true, name: true, price: true, menuCategory: { select: { name: true } } },
+    orderBy: [{ name: 'asc' }, { id: 'asc' }],
+  });
+  return rows.map((r) => ({ key: r.productKey, name: r.name, category: r.menuCategory?.name ?? null, price: r.price || null }));
+}
+
+/** Reçete satış fiyatı: son satıştaki fiyat, hiç satılmadıysa menüdeki fiyat. */
+export async function recipeSalePrices(tx: Tx, businessId: string, keys: string[]): Promise<Map<string, number>> {
+  const out = await lastSalePrices(tx, businessId, keys);
+  const rest = keys.filter((k) => !out.has(k));
+  if (!rest.length || !(await isModuleEnabled(tx, 'POS'))) return out;
+  const items = await tx.posMenuItem.findMany({ where: { businessId, productKey: { in: rest }, active: true, archivedAt: null, price: { gt: 0 } }, select: { productKey: true, price: true } });
+  for (const i of items) out.set(i.productKey, i.price);
+  return out;
+}
+
 /** Kasadaki son satış fiyatları (kuruş, KDV dahil): ürün anahtarı → fiyat. */
-export async function lastSalePrices(tx: Tx, businessId: string, keys: string[]): Promise<Map<string, number>> {
+async function lastSalePrices(tx: Tx, businessId: string, keys: string[]): Promise<Map<string, number>> {
   if (!keys.length) return new Map();
   const rows = await tx.$queryRaw<{ key: string; price: number }[]>(Prisma.sql`
     SELECT DISTINCT ON (si."product_key") si."product_key" AS key, ${PORTION_PRICE} AS price

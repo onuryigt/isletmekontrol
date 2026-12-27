@@ -23,7 +23,7 @@ import { convertUnitPrice, Dec, num, ZERO } from './stock';
 import { type CostLookup, profitOf, recipeCost, suggestPrice, unitCostOf } from './stock-calc';
 import { actorName, assertSeesBusiness, coveredBusiness, dbDay, iso, requireAny, stockReportDay, unitMap, unitsFor, visibleBranches } from './stock-common';
 import { ExportFile, exportFile } from './stock-products.service';
-import { extraCostsOf, lastSalePrices, loadRecipeData, RecipeData, recipeIngredients, RecipeRow, saleTaxRates, toShape } from './stock-recipe-data';
+import { extraCostsOf, recipeSalePrices, loadRecipeData, RecipeData, recipeIngredients, RecipeRow, saleTaxRates, toShape } from './stock-recipe-data';
 import { CostQueryDto, CostRecordDto, ReasonDto, RecalculateDto } from './stock2.dto';
 import { lockProducts } from './stock-locks';
 import { tmsg } from '../i18n/msg';
@@ -155,7 +155,7 @@ export class StockCostsService {
     if (!targets.length) return 0;
     const latest = await tx.stockRecipeCost.findMany({ where: { recipeId: { in: targets.map((r) => r.id) } }, orderBy: { createdAt: 'desc' }, distinct: ['recipeId'] });
     const latestOf = new Map(latest.map((l) => [l.recipeId, l]));
-    const prices = await lastSalePrices(tx, targets[0].businessId, targets.filter((r) => r.productKey && r.salePrice === null).map((r) => r.productKey!));
+    const prices = await recipeSalePrices(tx, targets[0].businessId, targets.filter((r) => r.productKey && r.salePrice === null).map((r) => r.productKey!));
     const rows: Prisma.StockRecipeCostCreateManyInput[] = [];
     for (const r of targets) {
       const c = this.costOf(r, data);
@@ -190,7 +190,7 @@ export class StockCostsService {
     });
     const text = foldTr(q.q ?? '');
     const filtered = text ? recipes.filter((r) => foldTr(r.name).includes(text) || foldTr(r.category ?? '').includes(text)) : recipes;
-    const prices = await lastSalePrices(tx, q.businessId, filtered.filter((r) => r.productKey && r.salePrice === null).map((r) => r.productKey!));
+    const prices = await recipeSalePrices(tx, q.businessId, filtered.filter((r) => r.productKey && r.salePrice === null).map((r) => r.productKey!));
     const rates = await saleTaxRates(tx, q.businessId, filtered.filter((r) => r.productKey).map((r) => r.productKey!));
     const units = await unitMap(tx);
     const { costJumpPct } = await controlsOf(tx, q.businessId);
