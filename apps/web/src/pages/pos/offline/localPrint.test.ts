@@ -290,6 +290,38 @@ describe('kasa uygulamasıyla yazdırma kanalı', () => {
     }
   });
 
+  it.each(['{', 'null', '[]', '{"drawer":{"ok":true}}'])('okunamayan sonucu boş sayarak çekmeceyi yeniden açmaz: %s', async raw => {
+    const store = new Mem();
+    const c = clock();
+    store.setItem(TILL_KEY, JSON.stringify({ at: c.now() }));
+    store.setItem(RESULT_KEY, raw);
+    const item = { ...job('drawer'), kind: 'DRAWER' as const };
+    const reply = await printOnTill([item], { store, ...c, timeoutMs: 50 });
+    expect(reply.drawer.code).toBe('DELIVERY_UNKNOWN');
+    expect(store.getItem(QUEUE_KEY)).toBeNull();
+    expect(store.getItem(RESULT_KEY)).toBe(raw);
+  });
+
+  it('sonuç okunamazken başka bir fişin başarılı yanıtını silmez', async () => {
+    const store = new Mem();
+    const c = clock();
+    store.setItem(TILL_KEY, JSON.stringify({ at: c.now() }));
+    const read = store.getItem.bind(store);
+    const result = JSON.stringify({ old: { ok: true, at: c.now() } });
+    const sleep = async (ms: number) => {
+      await c.sleep(ms);
+      store.setItem(QUEUE_KEY, '[]');
+      store.setItem(RESULT_KEY, result);
+      store.getItem = key => {
+        if (key === RESULT_KEY) throw new Error('Okunamadı');
+        return read(key);
+      };
+    };
+    const reply = await printOnTill([job('new')], { store, now: c.now, sleep, claimedTimeoutMs: 50 });
+    expect(reply.new.code).toBe('DELIVERY_UNKNOWN');
+    expect(read(RESULT_KEY)).toBe(result);
+  });
+
   it('karışık grupta yalnız sonucu olmayan işi bir kez yollar', async () => {
     const store = new Mem();
     const c = clock();

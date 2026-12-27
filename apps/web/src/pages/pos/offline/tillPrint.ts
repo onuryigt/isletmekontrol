@@ -57,9 +57,17 @@ const read = <T>(store: Store, key: string, fallback: T): T => {
 
 /** Başka bir işin veya bozuk bir kaydın yanıtı baskı kararı veremez. */
 type StoredResult = TillResult & { waiting?: true };
-function resultsOf(store: Store): Record<string, StoredResult> {
-  const results = read<Record<string, TillResult>>(store, RESULT_KEY, {});
-  return results && typeof results === 'object' && !Array.isArray(results) ? results : {};
+function resultsOf(store: Store): Record<string, StoredResult> | null {
+  // Yalnız hiç kayıt olmaması boş sonuçtur. Okuma hatasında diğer işlerin
+  // yanıtlarını ezmek veya kayıp bir yanıt yüzünden tekrar basmak güvenli değil.
+  try {
+    const raw = store.getItem(RESULT_KEY);
+    if (raw === null) return {};
+    const results = JSON.parse(raw);
+    return results && typeof results === 'object' && !Array.isArray(results) ? results : null;
+  } catch {
+    return null;
+  }
 }
 
 function validResult(r: TillResult | undefined): r is TillResult {
@@ -86,7 +94,7 @@ export function paymentPrintMarks(marks: string[], pending: PendingPaymentPrint[
   const results = resultsOf(store);
   const keep = new Set(marks);
   for (const job of pending) {
-    if (notDelivered(results[job.id])) {
+    if (notDelivered(results?.[job.id])) {
       for (const mark of job.marks) keep.delete(mark);
     }
   }
@@ -144,10 +152,12 @@ function enqueue(jobs: TillJob[], store: Store, now: () => number, out: Record<s
   const previous = resultsOf(store);
   const pending = new Map<string, TillJob>();
   for (const job of jobs) {
-    if (validResult(previous[job.id])) out[job.id] = previous[job.id];
+    if (!previous) out[job.id] = unknown();
+    else if (validResult(previous[job.id])) out[job.id] = previous[job.id];
+    else if (Object.hasOwn(previous, job.id)) out[job.id] = unknown();
     else if (!pending.has(job.id)) pending.set(job.id, job);
   }
-  if (!pending.size) return new Map<string, TillJob>();
+  if (!previous || !pending.size) return pending;
   let queue: TillJob[];
   try {
     queue = JSON.parse(store.getItem(QUEUE_KEY) ?? '[]');
@@ -220,7 +230,7 @@ export async function printOnTill(jobs: TillJob[], o: TillOptions = {}): Promise
   while (want.size) {
     const results = resultsOf(store);
     for (const id of [...want]) {
-      if (!results[id]?.waiting && validResult(results[id])) {
+      if (results && !results[id]?.waiting && validResult(results[id])) {
         out[id] = results[id];
         want.delete(id);
       }
@@ -255,6 +265,7 @@ export async function printOnTill(jobs: TillJob[], o: TillOptions = {}): Promise
   try {
     await withTillLock(store, () => {
       const rest = resultsOf(store);
+      if (!rest) return;
       for (const j of pending.values()) {
         // Henüz okunmamış geç sonucu veya daha yeni bir yazımı silme.
         if (rest[j.id]?.waiting && out[j.id]?.code === 'TIMEOUT') delete rest[j.id];
