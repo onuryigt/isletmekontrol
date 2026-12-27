@@ -2,6 +2,7 @@
 import type { INestApplication } from '@nestjs/common';
 import { Client } from 'pg';
 
+import { PrismaService } from '../src/db/prisma.service';
 import { createTestApp, setBusinessModel, testEnv } from './helpers';
 import { type DeliveryKit, deliveryKit } from './pos-delivery-kit';
 
@@ -80,6 +81,50 @@ describe('merkezden platform yönetimi', () => {
     const logs = (await db.query(`SELECT entity_id, meta FROM audit_logs WHERE account_id = $1 AND action = 'pos.channel_switched' ORDER BY created_at`, [A.accountId])).rows;
     expect(logs.map((l) => [l.entity_id, l.meta.platform, l.meta.enabled])).toEqual(expect.arrayContaining([[A.branchId, 'GETIR', false], [second, 'GETIR', false], [A.branchId, 'GETIR', true]]));
     expect(logs).toHaveLength(3);
+  });
+
+  it('bir satırın teknik hatası ötekileri kesmez: yanıt bütün şubeler bitince ve satır satır gelir', async () => {
+    const all = [A.branchId, second, third];
+    await connect(third, 'GETIR');
+    await change({ branchIds: all, platforms: ['GETIR'], enabled: false }).expect(200);
+    const real = A.drivers.provider.bind(A.drivers);
+    const order: string[] = [];
+    const after = (ms: number) => new Promise(r => setTimeout(r, ms));
+    // Birinci hemen yazar, ikinci 15 ms sonra teknik hata verir, üçüncü 45 ms sonra yazar.
+    const spy = jest.spyOn(A.drivers, 'provider').mockImplementation(((s: any, c: any) => ({ ...real(s, c), test: async () => {
+      if (s.branchId === second) { await after(15); order.push('B'); throw new Error('10.0.0.7:5432 parola'); }
+      if (s.branchId === third) { await after(45); order.push('C'); } else order.push('A');
+      return true;
+    } })) as any);
+    const r = (await change({ branchIds: all, platforms: ['GETIR'], enabled: true }).set('Accept-Language', 'en').expect(200)).body;
+    spy.mockRestore();
+    expect(order).toEqual(['A', 'B', 'C']);
+    expect(r).toMatchObject({ changed: 2, failed: 1, unknown: 0 });
+    expect(r.results.map((x: any) => [x.branchId, x.status])).toEqual([[A.branchId, 'CHANGED'], [second, 'FAILED'], [third, 'CHANGED']]);
+    expect(r.results[1]).toMatchObject({ code: 'NOT_APPLIED', message: 'The change could not be made. Nothing was changed on this row.' });
+    expect(JSON.stringify(r)).not.toMatch(/10\.0\.0\.7|parola/);
+    expect(await Promise.all(all.map(async id => stateOf(await branch(id), 'GETIR').state))).toEqual(['OPEN', 'CLOSED', 'OPEN']);
+  });
+
+  it('kaydın sonucu doğrulanamazsa satır ayrı döner ve kendiliğinden yinelenmez', async () => {
+    const prisma = app.get(PrismaService);
+    const run = prisma.run.bind(prisma);
+    let writes = 0;
+    // İşin kendisi biter, yanıtı yolda kaybolur: yazılıp yazılmadığını sunucu bilemez.
+    const spy = jest.spyOn(prisma, 'run').mockImplementation((async (ctx: any, fn: any, opts: any) => {
+      const result = await run(ctx, fn, opts);
+      if (opts?.timeoutMs === 30000 && (result as any)?.branchId === second) { writes++; throw new Error('Connection terminated'); }
+      return result;
+    }) as any);
+    const r = (await change({ branchIds: [A.branchId, second, third], platforms: ['GETIR'], minutes: 30 }).expect(200)).body;
+    spy.mockRestore();
+    expect(writes).toBe(1);
+    expect(r).toMatchObject({ changed: 2, failed: 0, unknown: 1 });
+    expect(r.results[1]).toMatchObject({ branchId: second, status: 'UNKNOWN', code: 'RESULT_UNKNOWN', message: 'Sonuç doğrulanamadı. Listeyi yenileyip bu satıra yeniden bakın.' });
+    expect(stateOf(await branch(second), 'GETIR').minutes).toBe(30);
+    await db.query(`UPDATE pos_delivery_settings SET settings = settings #- '{platforms,GETIR}' WHERE branch_id = $1`, [third]);
+    await change({ branchIds: [A.branchId, second], platforms: ['GETIR'], minutes: 15 }).expect(200);
+    await change({ branchIds: [second], platforms: ['GETIR'], enabled: false }).expect(200);
   });
 
   it('satır nedeni ekranın dilinde gelir', async () => {

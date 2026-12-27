@@ -102,6 +102,9 @@ describe('X raporunda salon ve yazıcı', () => {
     const slip = text(await job((await print({ ticketState: 'OPEN', sections: ['PRODUCTS'] })).body.jobId));
     expect(slip).toContain('Adisyonlar: Açık');
     expect(slip).toContain('Kebap');
+    // Açık adisyon satış değildir: fiş bu tutara "Ciro" demez.
+    expect(slip).toContain('Açık adisyon tutarı');
+    expect(slip).not.toMatch(/^\s*Ciro {2,}/m);
     expect(text(await job((await print({ ticketState: 'CLOSED', language: 'en' })).body.jobId))).toContain('Checks: Closed');
     const panel = (await api().get('/pos-admin/drawers/' + k.A.branchId).query({ ticketState: 'OPEN' }).expect(200)).body;
     expect([panel.stats.revenue, names(panel.stats)]).toEqual([0, names(open)]);
