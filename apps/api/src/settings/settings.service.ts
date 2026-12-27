@@ -16,6 +16,8 @@ import { Access } from '../access/access';
 import { AccountFileStorage, detectSupportFile, LOGO_MAX_BYTES, TAX_CERTIFICATE_MAX_BYTES } from '../account/account-files';
 import { audit, AUDIT_ACTIONS } from '../audit/audit';
 import { PrismaService, type Tx } from '../db/prisma.service';
+import { PosEventsService } from '../pos/events.service';
+import { printKitChanged } from '../pos/printing/print-kit-changed';
 import { defaultIntradayFrom, validateHours } from '../sales/targets.service';
 import { detectImage } from '../workforce/task-photo-storage';
 import { HolidayPolicyDto, SpecialDayDto, WorkingHoursDto } from './settings.dto';
@@ -75,6 +77,7 @@ export class SettingsService {
   constructor(
     private readonly db: PrismaService,
     private readonly files: AccountFileStorage,
+    private readonly events: PosEventsService,
   ) {}
 
   // ---- logo ----
@@ -100,6 +103,7 @@ export class SettingsService {
       const updated = await this.db.run(access, async (tx) => {
         const b = await tx.business.update({ where: { id: businessId }, data: { logoKey: key, logoMime: kind.mime, logoUpdatedAt: new Date() } });
         await audit(tx, access, { action: 'business.logo_updated', entityType: 'Business', entityId: businessId, meta: { name: b.name, bytes: file.size } });
+        await printKitChanged(tx, this.events, { businessId });
         return b;
       });
       if (old.logoKey && old.logoKey !== key) await this.files.remove(old.logoKey);
@@ -116,6 +120,7 @@ export class SettingsService {
       if (!b.logoKey) return { business: b, oldKey: null };
       const u = await tx.business.update({ where: { id: businessId }, data: { logoKey: null, logoMime: null, logoUpdatedAt: new Date() } });
       await audit(tx, access, { action: 'business.logo_removed', entityType: 'Business', entityId: businessId, meta: { name: b.name } });
+      await printKitChanged(tx, this.events, { businessId });
       return { business: u, oldKey: b.logoKey };
     });
     await this.files.remove(oldKey);

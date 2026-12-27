@@ -113,6 +113,8 @@ export class ReopenDay {
   @IsOptional() @ValidateNested() @Type(() => ApprovalPinDto) approval?: ApprovalPinDto;
 }
 
+export const TICKET_STATES = ['OPEN', 'CLOSED'] as const;
+export type TicketState = typeof TICKET_STATES[number];
 export class ReportFilter {
   @IsOptional() @IsISO8601() from?: string;
   @IsOptional() @IsISO8601() to?: string;
@@ -121,6 +123,8 @@ export class ReportFilter {
   @IsOptional() @IsIn(['shift', 'branch']) scope?: string;
   /** Yalnız bu salonun masalarındaki adisyonlar. Masasız satış ve cari tahsilat hiçbir salona girmez. */
   @IsOptional() @IsUUID() areaId?: string;
+  /** Açık ya da kapanmış (ödenmiş, iptal) adisyonlar; verilmezse ikisi de. */
+  @IsOptional() @IsIn(TICKET_STATES) ticketState?: TicketState;
   @IsOptional() @IsIn(['yes']) print?: string;
   /** Yalnız `print` ile: fişin basılacağı yazıcı. Verilmezse şubenin varsayılanı. */
   @IsOptional() @IsUUID() printerId?: string;
@@ -137,6 +141,8 @@ export class ReportPrint {
   @IsOptional() @IsUUID() terminalId?: string | null;
   /** `ReportFilter.areaId` ile aynı. */
   @IsOptional() @IsUUID() areaId?: string | null;
+  /** `ReportFilter.ticketState` ile aynı. */
+  @IsOptional() @IsIn(TICKET_STATES) ticketState?: TicketState | null;
   /** Fişin basılacağı yazıcı; verilmezse terminalin adisyon yazıcısı. */
   @IsOptional() @IsUUID() printerId?: string | null;
   @IsOptional() @IsArray() @ArrayMaxSize(50) @IsString({ each: true }) @MaxLength(200, { each: true }) categories?: string[] | null;

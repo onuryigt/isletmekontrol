@@ -25,7 +25,7 @@ import { channelPrices } from './channels';
 import { commissionView, orderRate } from './commission';
 import { lastCourierReceipt } from './courier';
 import { addressContact } from './customers';
-import { PAYMENTS, PROVIDERS } from './delivery.dto';
+import { PAYMENTS, PLATFORMS, PREP_MINUTES, PROVIDERS } from './delivery.dto';
 import { connectionId, DeliveryDrivers, deliveryDemoEnabled, type Connection } from './drivers';
 import { allowedReasons, manager } from './orders.service';
 import { BranchScope, settings, staffList } from './settings';
@@ -36,6 +36,9 @@ import { deliveryTimeSource, LABELS, nextActions, timing } from './workflow';
 function compatible(c: Connection) {
   return c.driver === 'bridge' ? bridgeMode() && marketplaces.includes(c.platform) : deliveryDemoEnabled();
 }
+
+/** Bağlantının kasada ve panelde görünen durumu. */
+export const connectionState = (c?: Connection) => !c || !compatible(c) ? 'NONE' : c.enabled ? 'OPEN' : 'CLOSED';
 
 const mean = (values: number[]) => values.length ? Math.round(values.reduce((a, b) => a + b, 0) / values.length) : null;
 const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
@@ -116,14 +119,15 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
   });
   const platforms = PROVIDERS.map(platform => {
     const c = cfg.platforms[platform];
-    return { platform, state: !c || !compatible(c) ? 'NONE' : c.enabled ? 'OPEN' : 'CLOSED' };
+    const state = connectionState(c);
+    return { platform, state, ...(state !== 'NONE' && PLATFORMS.includes(platform) ? { minutes: c.minutes } : {}) };
   });
   const staff = (await staffList(tx, s)).filter(m => cfg.branch.couriers.includes(m.membershipId) && (!mine || m.membershipId === ctx?.membershipId));
   const base = {
     bridgeMode: bridgeMode(),
     bridgePlatforms: bridgeMode() ? marketplaces.filter(p => cfg.platforms[p]?.enabled && cfg.platforms[p].driver === 'bridge') : [],
     counts, orders, couriers, staff, platforms, branch: cfg.branch, timezone: s.timezone, labels: LABELS,
-    acceptsZones: true, acceptsCustomerCards: true, zonesActive: await zonesOn(tx, s),
+    acceptsPrepTime: true, prepMinutes: PREP_MINUTES, acceptsZones: true, acceptsCustomerCards: true, zonesActive: await zonesOn(tx, s),
     canManage: !ctx || manager(ctx), urgent: all.filter(d => d.urgent).map(d => d.id)
   };
   if (ctx) return base;
