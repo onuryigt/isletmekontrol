@@ -245,7 +245,7 @@ export class PartyRelationsService {
     });
     const paid = await paidAmounts(tx, rows.map((r) => r.id));
     return rows
-      .map((r) => ({ id: r.id, documentNo: r.documentNo, documentDate: dayOf(r.documentDate), dueDate: r.dueDate ? dayOf(r.dueDate) : null, grandTotal: r.grandTotal, open: r.grandTotal - (paid.get(r.id)?.paid ?? 0) }))
+      .map((r) => ({ id: r.id, documentNo: r.documentNo, documentDate: dayOf(r.documentDate), dueDate: r.dueDate ? dayOf(r.dueDate) : null, grandTotal: r.grandTotal, open: r.grandTotal - (paid.get(r.id)?.closed ?? 0) }))
       .filter((r) => r.open > 0);
   }
 

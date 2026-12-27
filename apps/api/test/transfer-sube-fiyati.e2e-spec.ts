@@ -255,4 +255,55 @@ describe('transferde önerilen fiyat', () => {
       expect((await view(manual.id, subeM)).lines[0]).toMatchObject({ unitPrice: 1_300, priceSource: null, suggestedUnitPrice: null, suggestedDiscountBp: null });
     });
   });
+
+  describe('ürün talebinde birim fiyat ve toplam', () => {
+    const PR = '/stock/product-requests';
+    const ask = async (lines: object[], who: { token: string } = subeM) => (await api(who).post(PR).send({ warehouseId: subeDepo, supplyWarehouseId: merkezDepo, lines }).expect(201)).body;
+    const seen = async (id: string, who: { token: string } = subeM) => (await api(who).get(`${PR}/${id}`).expect(200)).body;
+
+    it('talepte görünen fiyat ve toplam, sevk edilen transferinkiyle aynıdır; onayda miktarla değişir', async () => {
+      const p = await card('Bulgur talep', { branchPrice: 1_400, branchDiscountBp: 500 }), q = await card('Pirinç talep');
+      const r = await ask([kg(p, 10), { productId: q, quantity: 500, unitId: unit.g }]);
+      expect(r.pricing).toEqual({ currency: 'TRY', total: 13_800, unpricedCount: 0 });
+      expect(r.lines[0]).toMatchObject({ unitPrice: 1_400, exactUnitPrice: null, discountBp: 500, lineTotal: 13_300 });
+      expect(r.lines[1]).toMatchObject({ unitPrice: 1, exactUnitPrice: null, discountBp: 0, lineTotal: 500 });
+      const approved = (await api(merkezM).post(`${PR}/${r.id}/approve`).send({ lines: [{ lineId: r.lines[0].id, approvedQuantity: 4 }] }).expect(200)).body;
+      expect(approved.pricing).toMatchObject({ total: 5_820 });
+      const out = (await api(merkezM).post(`${PR}/ship`).send({ ids: [r.id], force: true }).expect(200)).body;
+      expect((await view(out.transfers[0].transferId)).totalAmount).toBe(5_820);
+      // Sevk edilen talepte geçerli tutar transferindir; bugünkü kart fiyatıyla yeniden hesaplanmaz.
+      const shipped = await seen(r.id);
+      expect(shipped.pricing).toBeNull();
+      expect(shipped.lines[0]).toMatchObject({ unitPrice: null, lineTotal: null });
+    });
+
+    it('maliyeti bilinmeyen ürün toplamı sıfır göstermez, sayısı ayrıca gelir', async () => {
+      const p = await card('Tarhun talep', {}, null), q = await card('Nane talep');
+      const r = await ask([kg(p, 3), kg(q, 2)]);
+      expect(r.pricing).toMatchObject({ total: 2_000, unpricedCount: 1 });
+      expect(r.lines[0]).toMatchObject({ unitPrice: null, lineTotal: null });
+      expect((await ask([kg(p, 1)])).pricing).toMatchObject({ total: null, unpricedCount: 1 });
+    });
+
+    it('stok maliyetini görmeyen kişi talepte, hesapta ve ürün listesinde fiyat görmez', async () => {
+      const p = await card('Kekik talep', { branchPrice: 1_400 });
+      const talep = (await api(A).post('/roles').send({ name: 'Talep açan', permissions: [{ permission: 'STOCK_REQUEST', scope: 'BRANCH' }] }).expect(201)).body.id;
+      const isteyen = await invite(talep, [{ branchId: subeId }], 'Talep Açan');
+      const r = await ask([kg(p, 2)], isteyen);
+      expect(r.pricing).toBeNull();
+      expect(r.lines[0]).toMatchObject({ unitPrice: null, exactUnitPrice: null, discountBp: null, lineTotal: null });
+      expect((await seen(r.id)).pricing).toMatchObject({ total: 2_800 });
+      const check = async (who: { token: string }) => (await api(who).post(`${PR}/check`).send({ warehouseId: subeDepo, supplyWarehouseId: merkezDepo, lines: [kg(p, 2)] }).expect(200)).body.pricing;
+      expect(await check(isteyen)).toBeNull();
+      expect(await check(subeM)).toEqual({ currency: 'TRY', total: 2_800, unpricedCount: 0, lines: [{ productId: p, unitPrice: 1_400, exactUnitPrice: null, discountBp: 0, lineTotal: 2_800 }] });
+      const listed = async (who: { token: string }, warehouseId?: string) => (await api(who).get(`${PR}/catalog`).query({ supplyWarehouseId: merkezDepo, ...(warehouseId ? { warehouseId } : {}) }).expect(200)).body;
+      const own = await listed(subeM, subeDepo);
+      expect(own.pricesCurrency).toBe('TRY');
+      expect(own.items.find((i: any) => i.id === p)).toMatchObject({ unitPrice: 1_400, discountBp: 0 });
+      for (const list of [await listed(isteyen, subeDepo), await listed(subeM)]) {
+        expect(list.pricesCurrency).toBeNull();
+        expect(list.items.find((i: any) => i.id === p)).toMatchObject({ unitPrice: null, discountBp: null });
+      }
+    });
+  });
 });

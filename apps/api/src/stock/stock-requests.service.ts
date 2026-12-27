@@ -32,6 +32,7 @@ import { closeNextShipment, nextRequestNo, nextShipmentIds, nextShipmentOf, open
 import { combineLines } from './stock-request-lines';
 import { type Violation, violationView } from './stock-request-rules';
 import { orderCalendar, orderCheck, type OrderSides, refuseOrder, seesOrderCost } from './stock-request-rules.service';
+import { NO_PRICE, requestPrices } from './stock-request-prices';
 import { lineRemaining, shipmentLines } from './stock-request-shipments';
 import type { ApproveRequestDto, CreateRequestDto, DispatchTransferDto, PendingDemandQueryDto, RequestBodyDto, RequestCatalogQueryDto, RequestIdsDto, RequestNoteDto, RequestQueryDto, RequestSourcesQueryDto, ShipRequestsDto } from './stock-shipping.dto';
 import { StockTransfersService } from './stock-transfers.service';
@@ -133,9 +134,10 @@ export class StockRequestsService {
   catalog(access: Access, q: RequestCatalogQueryDto) {
     requireAny(access, REQUESTERS);
     return this.db.run(access, async (tx) => {
-      const w = await tx.stockWarehouse.findUnique({ where: { id: q.supplyWarehouseId }, select: { id: true, businessId: true, archivedAt: true } });
+      const w = await tx.stockWarehouse.findUnique({ where: { id: q.supplyWarehouseId }, select: { id: true, branchId: true, businessId: true, archivedAt: true } });
       if (!w || w.archivedAt) throw new NotFoundException('Tedarik deposu bulunamadı.');
-      const order = q.warehouseId ? await orderCalendar(tx, w, (await coveredWarehouse(tx, access, q.warehouseId, REQUESTERS)).branch) : null;
+      const asking = q.warehouseId ? await coveredWarehouse(tx, access, q.warehouseId, REQUESTERS) : null;
+      const order = asking ? await orderCalendar(tx, w, asking.branch) : null;
       const products = await tx.stockProduct.findMany({
         where: { businessId: w.businessId, requestable: true, archivedAt: null },
         select: { id: true, name: true, code: true, unitId: true, displayUnitId: true, requestPackQuantity: true, category: { select: { name: true } }, barcodes: { select: { barcode: true }, orderBy: BARCODE_ORDER } },
@@ -145,7 +147,11 @@ export class StockRequestsService {
       const levels = products.length ? await tx.stockLevel.findMany({ where: { warehouseId: w.id, productId: { in: products.map((p) => p.id) } }, select: { productId: true, quantity: true } }) : [];
       const levelOf = new Map(levels.map((l) => [l.productId, Number(l.quantity)]));
       const units = await unitMap(tx);
+      const target = asking && { id: asking.warehouse.id, branchId: asking.branch.id, businessId: asking.warehouse.businessId };
+      const prices = target && seesOrderCost(access, { supplyBranchId: w.branchId, supplyBusinessId: w.businessId, branchId: target.branchId, businessId: target.businessId }) ? await requestPrices(tx, w, target, products.map((p) => p.id)) : null;
       return {
+        /** Fiyatların para birimi; kişi fiyatı göremiyorsa ya da talep eden depo verilmediyse boş. */
+        pricesCurrency: prices?.currency ?? null,
         items: products.map((p) => ({
           id: p.id,
           name: p.name,
@@ -159,6 +165,8 @@ export class StockRequestsService {
           available: levelOf.get(p.id) ?? 0,
           /** Talep kolisi (stok birimiyle); boşsa serbest. */
           packQuantity: num(p.requestPackQuantity),
+          /** Bugün sevk edilse uygulanacak fiyat, `unitId` birimiyle. */
+          ...(prices?.of(p.id, p.displayUnitId ?? p.unitId) ?? NO_PRICE),
         })),
         /** Depo verildiyse geçerli sipariş kuralı ve yetişilecek teslim günleri; kural yoksa boş. */
         order,
@@ -205,13 +213,15 @@ export class StockRequestsService {
     requireAny(access, REQUESTERS);
     const lang = await requestLanguage();
     return this.db.run(access, async (tx) => {
-      const { sides, order } = await this.draft(tx, access, dto);
+      const { warehouse, supply, lines, sides, order } = await this.draft(tx, access, dto);
       const seesCost = seesOrderCost(access, sides);
       return {
         ok: order.violations.length === 0,
         mode: order.rule?.mode ?? null,
         neededDate: order.neededDate,
         amount: seesCost ? order.amount : null,
+        /** Bugün sevk edilse uygulanacak fiyatlar; kişi fiyatı göremiyorsa boş. */
+        pricing: seesCost ? (await requestPrices(tx, supply, { id: warehouse.id, branchId: sides.branchId, businessId: sides.businessId }, lines.map((l) => l.productId))).lines(lines) : null,
         unpricedCount: order.unpricedCount,
         minAmount: order.rule?.minAmount ?? null,
         /** Tutarların birimi: tedarik eden işletmenin para birimi. */
@@ -697,6 +707,11 @@ export class StockRequestsService {
         const to = units.get(productOf.get(l.productId)?.unitId ?? '');
         if (to) needOf.set(l.productId, (needOf.get(l.productId) ?? ZERO).plus(convertQuantity(ready ? lineRemaining(l) : l.quantity, units.get(l.unitId)!, to)));
       }
+    // Sevk edilen talebin tutarı transferindedir; burada yalnız bekleyen miktar fiyatlanır.
+    const priced = (ready || r.status === 'PENDING') && seesOrderCost(access, r)
+      ? (await requestPrices(tx, { id: r.supplyWarehouseId, branchId: r.supplyBranchId, businessId: r.supplyBusinessId }, { id: r.warehouseId, branchId: r.branchId, businessId: r.businessId }, lines.map((l) => l.productId)))
+          .lines(lines.map((l) => ({ ...l, quantity: ready ? lineRemaining(l) : l.quantity })))
+      : null;
     const isSupplier = view.role !== 'REQUESTER';
     const reservedOf = isSupplier && needOf.size ? await this.reserved(tx, r, [...needOf.keys()], new Map(products.map((p) => [p.id, p.unitId])), units) : new Map<string, Dec>();
     const carriedRequest = r.carriedFromRequestId ? await tx.stockProductRequest.findUnique({ where: { id: r.carriedFromRequestId }, select: { id: true, documentNo: true } }) : null;
@@ -727,8 +742,11 @@ export class StockRequestsService {
       nextShipment: await nextShipmentOf(tx, { carriedFromRequestId: id }),
       /** Bu taslak hangi belgeden kaldı. */
       carriedFrom: carriedRequest ? { type: 'REQUEST' as const, ...carriedRequest } : carriedTransfer ? { type: 'TRANSFER' as const, ...carriedTransfer } : null,
-      lines: lines.map((l) => {
+      /** Bekleyen miktarın bugünkü tutarı; kişi fiyatı göremiyorsa ya da bekleyen miktar yoksa boş. */
+      pricing: priced && { currency: priced.currency, total: priced.total, unpricedCount: priced.unpricedCount },
+      lines: lines.map((l, i) => {
         const p = productOf.get(l.productId);
+        const { productId: _priced, ...price } = priced?.lines[i] ?? { productId: l.productId, ...NO_PRICE, lineTotal: null };
         return {
           id: l.id,
           productId: l.productId,
@@ -743,6 +761,7 @@ export class StockRequestsService {
           remaining: r.status === 'APPROVED' || r.status === 'PARTIAL' ? Number(lineRemaining(l)) : 0,
           available: levelOf.get(l.productId) ?? 0,
           ...stockLeft(l),
+          ...price,
           note: l.note,
         };
       }),

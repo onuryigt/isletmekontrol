@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsUUID, Matches, Max, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { MAX_FOOTER } from '../printing/print-types';
 import { PRICE_SOURCES, type PriceSource } from './price-source';
 
 export const CALL_NUMBER_MODES = ['OFF', 'OPTIONAL', 'REQUIRED'] as const;
@@ -34,6 +35,8 @@ export class KioskSettingsDto {
   @IsOptional() @IsIn(PRICE_SOURCES) priceSource?: PriceSource | null;
   @IsOptional() @IsIn(['LIGHT', 'DARK', 'OLIVE', 'SEA', 'SPICE']) theme?: string | null;
   @IsOptional() @Matches(/^#[a-fA-F0-9]{6}$/) color?: string | null;
+  /** Kiosk siparişinin fişindeki alt metin; boşsa şubenin fiş metni basılır. */
+  @IsOptional() @IsString() @MaxLength(MAX_FOOTER) receiptFooter?: string | null;
   /** Kioska özel kategori sırası; yazılmayan kategori sona kalır. */
   @IsOptional() @IsArray() @ArrayMaxSize(200) @ArrayUnique() @IsUUID('all', { each: true }) categoryIds?: string[] | null;
   @IsOptional() @IsArray() @ArrayMaxSize(9) @ArrayUnique((h: KioskHomeDto) => h?.kind + ':' + h?.id) @ValidateNested({ each: true }) @Type(() => KioskHomeDto) home?: KioskHomeDto[] | null;
