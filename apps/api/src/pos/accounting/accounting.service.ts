@@ -24,6 +24,7 @@ import {
   autoBlockers, buildItems, MappingRule, MAX_AUTO_ATTEMPTS, methodKey, MethodRow, missingMappings, ruleProblem, shouldRetry, TenderIn,
   transferKey, TransferType, TargetKind,
 } from './transfer-logic';
+import { ensurePaymentMethods } from '../payment-methods.service';
 
 type Trigger = 'AUTO' | 'MANUAL';
 type Candidate = { ticketId: string; seq: number };
@@ -93,6 +94,7 @@ export class PosAccountingService implements OnModuleInit, OnModuleDestroy {
 
   // ---- okuma ----
   async methods(tx: Tx, s: BranchScope): Promise<(MethodRow & { kind: string })[]> {
+    await ensurePaymentMethods(tx, s.accountId, s.businessId);
     const rows = await tx.posPaymentMethod.findMany({ where: { businessId: s.businessId, archivedAt: null }, select: { id: true, name: true, kind: true }, orderBy: { name: 'asc' } });
     return [
       ...rows.map((m) => ({ key: m.id, name: m.name, kind: m.kind as string })),

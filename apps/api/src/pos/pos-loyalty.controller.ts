@@ -22,7 +22,7 @@ import { txDetails, type TxItem } from '../loyalty/tx-details';
 import { sourceWhere, TX_SOURCES, type TxSource } from '../loyalty/tx-source';
 import { appUrl, MAIL_SENDER, MailSender } from '../mail/mail';
 import { isModuleEnabled } from '../modules/module-state';
-import { activePaymentMethods } from './payment-methods.service';
+import { activePaymentMethods, ensurePaymentMethods } from './payment-methods.service';
 import { joinToken } from './loyalty-join.controller';
 import { cardBranches, checkCardBranch } from './loyalty-location';
 import { productRules } from './loyalty-products';
@@ -118,6 +118,7 @@ export class PosLoyaltyController {
         select: { id: true, name: true, price: true, menuCategoryId: true, menuCategory: { select: { name: true } } },
         orderBy: { name: 'asc' },
       });
+      await ensurePaymentMethods(tx, access.accountId, businessId);
       const methods = await tx.posPaymentMethod.findMany({ where: { businessId, archivedAt: null, kind: { not: 'LOYALTY' } }, select: { id: true, name: true, loyaltyAllowed: true }, orderBy: { sortOrder: 'asc' } });
       const members = await tx.loyaltyMember.aggregate({ where: { businessId, deletedAt: null, archivedAt: null }, _count: true, _sum: { balance: true } });
       // Kaydetmeden önce uyarı: bakiyeli üye varken program birimi değiştirilemez.
