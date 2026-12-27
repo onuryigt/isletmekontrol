@@ -22,7 +22,7 @@ import { Connectivity, type ConnectivityOptions, type ConnSnapshot } from './con
 import { createPosDb, type PosDb } from './idb';
 import { PrintReviews, type PrintReview } from './printReview';
 import { clearPins } from './offlinePin';
-import { type NewOutboxEntry, Outbox, OUTBOX_LIMIT, OUTBOX_WARN, type OutboxEntry, OutboxFullError } from './outbox';
+import { addSentVersion, type NewOutboxEntry, Outbox, OUTBOX_LIMIT, OUTBOX_WARN, type OutboxEntry, OutboxFullError } from './outbox';
 import { ticketLabel } from './labels';
 import { droppedNotesText } from '../droppedNotes';
 import { Snapshots } from './snapshots';
@@ -968,7 +968,11 @@ export class OfflineRuntime {
     const known = this.engine.knownTicket(t.id);
     if (!known || known.version >= t.version || known.status !== 'OPEN' || t.status !== 'OPEN' ||
       (known.paidTotal ?? 0) !== (t.paidTotal ?? 0) || (known.pendingTotal ?? 0) !== (t.pendingTotal ?? 0)) return t;
-    const unsure = this.outbox.forTicket(t.id).some((e) => e.kind === 'COMMAND' && e.maybeSent && !e.relayed && !e.relay &&
+    const entries = this.outbox.forTicket(t.id);
+    // Eski kuyrukta hangi sürümün ekleme öncesine ait olduğu bilinmiyor.
+    // Son sunucu halini göster. İşlem listesi yoksa ödeme kilidini görünüm koyar.
+    if (entries.some(e => addSentVersion(e) === null)) return t;
+    const unsure = entries.some((e) => e.kind === 'COMMAND' && e.maybeSent && !e.relayed && !e.relay &&
       e.cmd?.type !== 'PAY' && (e.state === 'queued' || e.state === 'sending'));
     return unsure ? known : t;
   }

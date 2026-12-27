@@ -264,6 +264,13 @@ export function paymentDecisionKey(e: OutboxEntry): string | undefined {
   ]);
 }
 
+// undefined: bu hesapta belirsiz bir ekleme yok. null: eski kuyrukta sürüm yazılmamış.
+export function addSentVersion(e: OutboxEntry): number | null | undefined {
+  if (e.cmd?.type !== 'ADD_ITEM' || !e.maybeSent || e.relay || e.relayed) return undefined;
+  if (!e.sentFrom) return null;
+  return e.sentFrom.ticketId === e.ticketId ? e.sentFrom.version : undefined;
+}
+
 export type NewOutboxEntry = Omit<OutboxEntry, 'seq' | 'state' | 'attempts'> & Partial<Pick<OutboxEntry, 'state' | 'attempts'>>;
 
 export class OutboxFullError extends Error {

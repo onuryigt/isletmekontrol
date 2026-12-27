@@ -1,4 +1,4 @@
-import { unapplied } from './appliedOps';
+import { unapplied, uncertainAdd } from './appliedOps';
 import { dropsLimited, type PriceRules } from './automaticPricing';
 /**
  * Adisyonun iyimser görünümü: sunucu yanıtı gelene kadar bekleyen komutlar
@@ -28,7 +28,7 @@ import { changesPrice, lastPriceTime, reprice } from './ticketPricing';
 export { vatOf } from '../../lib/posPricing/money';
 
 export interface PendingOp {
-  sentFromVersion?: number;
+  sentFromVersion?: number | null;
   createdAt?: string;
   opId: string;
   cmd: TicketCommand;
@@ -214,11 +214,10 @@ export function applyOptimistic(
   pricing?: PriceRules | null,
 ): TicketView | null {
   pending = unapplied(ticket, pending);
-  // Eski sunucu işlenen kimlikleri bildirmediğinde yeni sürüm eklemeyi zaten
-  // içerebilir. Kuyruğu koru, çift sayma ve yanıt netleşmeden ödeme alma.
-  if (ticket?.status === 'OPEN' && !Array.isArray(ticket.appliedOps)) {
-    const version = ticket.version;
-    const safe = pending.filter(p => p.cmd.type !== 'ADD_ITEM' || p.sentFromVersion == null || p.sentFromVersion >= version);
+  // Kuyruğu koru, çift sayma ve yanıt netleşmeden ödeme alma.
+  if (ticket && pending.length) {
+    const base = ticket;
+    const safe = pending.filter(p => p.cmd.type !== 'ADD_ITEM' || !uncertainAdd(base, p.sentFromVersion));
     if (safe.length !== pending.length) {
       ticket = { ...ticket, localPriceIssue: ticket.localPriceIssue ?? 'INCOMPLETE' };
       pending = safe;

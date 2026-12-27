@@ -29,7 +29,7 @@ import type { SaleItem, SaleOptionGroup, Ticket, TicketCommand } from '../../lib
 import { CommandQueue, type CommandQueueOptions } from './commandQueue';
 import { requiresOnlinePrice } from './automaticPricing';
 import { useOffline } from './offline/OfflineContext';
-import { cmdLineId, isTmpLine, type NewOutboxEntry, type OutboxEntry, ticketCommand, tmpOwner } from './offline/outbox';
+import { addSentVersion, cmdLineId, isTmpLine, type NewOutboxEntry, type OutboxEntry, ticketCommand, tmpOwner } from './offline/outbox';
 import { QUEUEABLE_COMMANDS } from './offline/rebase';
 import type { LocalTicket } from './offline/runtime';
 import { amountsOf } from './payment/paymentModel';
@@ -262,7 +262,7 @@ export function useTicket(
         const cmd = ticketCommand(e);
         if (e.kind !== 'COMMAND' || !cmd) return [];
         return [{ opId: e.opId, cmd, createdAt: e.createdAt, queued: !inFlight(e), outbox: true,
-          sentFromVersion: e.maybeSent && e.sentFrom?.ticketId === e.ticketId ? e.sentFrom.version : undefined,
+          sentFromVersion: addSentVersion(e),
           ...(cmd.type === 'PAY' ? { closes: !!e.closes } : {}), ...(cmd.type === 'ADD_ITEM' && printed.has(e.opId) ? { kitchenSent: true } : {}) }];
       });
     },

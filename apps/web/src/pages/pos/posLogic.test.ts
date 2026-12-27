@@ -210,6 +210,20 @@ describe('iyimser adisyon ve yardımcılar', () => {
     expect(applied.localPriceIssue).toBeUndefined();
   });
 
+  it('sürümsüz eski kuyrukta işlem listesi varsa o listeye göre hesaplar, yoksa tahsilatı durdurur', () => {
+    const op = { opId: 'eski', cmd: { type: 'ADD_ITEM', menuItemId: 'cay' } as const, sentFromVersion: null };
+    const view = (over: Partial<Ticket>) => applyOptimistic(ticket(over), [op], items)!;
+    expect(view({ total: 1500 })).toMatchObject({ total: 1500, localPriceIssue: 'INCOMPLETE' });
+    expect(view({ appliedOps: [] }).total).toBe(1500);
+    const done = view({ total: 1500, appliedOps: ['eski'] });
+    expect(done.total).toBe(1500);
+    expect(done.localPriceIssue).toBeUndefined();
+    const base = { ...ticket(), localOnly: true };
+    const local = applyOptimistic(base, [op], items)!;
+    expect(local.total).toBe(1500);
+    expect(local.localPriceIssue).toBeUndefined();
+  });
+
   it('bekleyen ürün ekleme satır ekler ya da adedi artırır; toplam ve KDV yeniden hesaplanır', () => {
     const a = applyOptimistic(null, [{ opId: 'o1', cmd: { type: 'ADD_ITEM', menuItemId: 'cay' } }], items)!;
     expect(a.lines).toHaveLength(1);

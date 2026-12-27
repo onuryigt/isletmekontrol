@@ -3,7 +3,7 @@
  * henüz gidememiştir. Ürün ekranda iki kez sayılmamalı, kesinti sürerse müşteriden iki katı para istenmemeli.
  */
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
-import { IDBFactory } from 'fake-indexeddb';
+import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { Snapshots } from './offline/snapshots';
@@ -17,12 +17,13 @@ afterEach(() => {
 });
 
 it.each([
-  ['kısa dönüşte', false, false, false, false],
-  ['sayfa yenilenince', true, false, false, false],
-  ['cihaz deposu boşken sayfa yenilenince', true, true, false, false],
-  ['kayıtlar geç okunurken sayfa yenilenince', true, false, true, false],
-  ['iki kez yenilenince', true, false, false, true],
-] as const)('yanıtı kaybolan ürün %s iki kez sayılmaz', async (_ad, yenile, bosDepo, yavas, tekrar) => {
+  { ad: 'kısa dönüşte' },
+  { ad: 'sayfa yenilenince', yenile: true },
+  { ad: 'cihaz deposu boşken sayfa yenilenince', yenile: true, bosDepo: true },
+  { ad: 'kayıtlar geç okunurken sayfa yenilenince', yenile: true, yavas: true },
+  { ad: 'iki kez yenilenince', yenile: true, tekrar: true },
+  { ad: 'eski sürümden iki kez yenilenince', yenile: true, tekrar: true, eski: true },
+])('yanıtı kaybolan ürün $ad iki kez sayılmaz', async ({ yenile, bosDepo, yavas, tekrar, eski }) => {
   const factory = new IDBFactory();
   const srv = offlineServer();
   const asil = srv.fetchImpl;
@@ -57,9 +58,24 @@ it.each([
   await act(async () => { await new Promise((r) => setTimeout(r, 600)); });
 
   kayip = true;
-  ekle('Tost');
-  await waitFor(() => expect(srv.applied.filter((c) => c.type === 'ADD_ITEM')).toHaveLength(2), uzun);
-  await waitFor(() => expect(toplam()).toContain('₺75,00'), uzun);
+  // Önceki sürüm ilk gönderim sürümünü diske yazmıyordu.
+  const put = IDBObjectStore.prototype.put;
+  let eksikYazildi = false;
+  const onceki = eski && vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, ...args) {
+    if (this.name === 'outbox' && args[0]?.sentFrom) {
+      args[0] = { ...args[0] };
+      delete args[0].sentFrom;
+      eksikYazildi = true;
+    }
+    return put.apply(this, args);
+  });
+  try {
+    ekle('Tost');
+    await waitFor(() => expect(srv.applied.filter((c) => c.type === 'ADD_ITEM')).toHaveLength(2), uzun);
+    await waitFor(() => expect(toplam()).toContain('₺75,00'), uzun);
+    if (eski) expect(eksikYazildi).toBe(true);
+    await act(async () => { await new Promise(r => setTimeout(r, 300)); });
+  } finally { if (onceki) onceki.mockRestore(); }
 
   // Bağlantı döner: okuma ve kilit çalışır, kuyruk gönderilemez.
   kapali = true;
@@ -96,6 +112,8 @@ it.each([
     await act(async () => { await new Promise(r => setTimeout(r, 500)); });
     expect(toplam()).toContain('₺75,00');
   }
+
+  if (eski) expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeDisabled();
 
   // Başka kasanın ödemesi beklemeden görünür.
   if (!yenile) {
