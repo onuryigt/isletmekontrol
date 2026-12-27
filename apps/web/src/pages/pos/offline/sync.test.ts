@@ -1283,3 +1283,29 @@ it('bağlantı döndüğünde diğer kasanın kapattığı adisyonda kart reddi 
     conflict: { kind: 'payment', pay: { amount: 30000, closed: true } } }]);
   again.engine.stop();
 });
+
+it('gizli masa çakışmasında ürün ve alınan nakit kendi işlem numaralarıyla masasız hesaba taşınır', async () => {
+  const s = setup();
+  const open = s.srv.transport.open;
+  s.srv.transport.open = async body => {
+    if (body.tableId === 'tb-1') throw new ApiError(409, 'Dolu', 'TABLE_OCCUPIED', { tickets: [{ id: 'secret', hidden: true }] });
+    return open(body);
+  };
+  s.srv.st.replaySupported = false;
+  const { id, ops } = await s.openOffline([{ type: 'ADD_ITEM', menuItemId: 'cay' },
+    { type: 'PAY', mode: 'AMOUNT', paymentMethodId: 'cash', amount: 1000, expectedRemaining: 1000 }], 'tb-1');
+  s.flags.offline = false;
+  await s.engine.drain();
+  const c = s.outbox.entries()[0];
+  expect(c.conflict?.options).toContain('to_new_ticket');
+  expect(JSON.stringify(c.conflict)).not.toContain('secret');
+  s.flags.offline = true;
+  await s.engine.resolve(c.seq, 'to_new_ticket');
+  const [start, item, cash] = s.outbox.entries();
+  expect(start.ticketId).not.toBe(id);
+  expect(start.open?.tableId).toBeUndefined();
+  expect([item.opId, cash.opId]).toEqual(ops);
+  expect(item.ticketId).toBe(start.ticketId);
+  expect(cash.ticketId).toBe(start.ticketId);
+  expect(cash.cmd).toMatchObject({ type: 'PAY', amount: 1000 });
+});

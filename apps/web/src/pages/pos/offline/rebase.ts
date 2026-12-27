@@ -164,13 +164,13 @@ export function rebase(entry: Pick<OutboxEntry, 'kind' | 'cmd' | 'base'>, err: O
   }
   if (err.code === 'TABLE_OCCUPIED') {
     // Sunucu masadaki açık adisyonları `tickets: [{ id, number, … }]` ile verir.
-    // "Ayrı adisyon aç" seçeneği yok: masada çoklu adisyon açıkken sunucu TABLE_OCCUPIED dönmez,
-    // bu hata yalnız çoklu adisyon kapalıyken gelir (ikinci adisyon zaten açılamaz).
+    // Gizli hesaba ekleme yapmadan ürün ve ödemeyi masasız hızlı satışa taşı.
+    // Masada çoklu adisyon kapalı olduğu için aynı masaya ikinci hesap açılmaz.
     type Target = { id?: string; number?: number; hidden?: boolean };
     const d = (err.details ?? {}) as Target & { ticketId?: string; ticket?: Target; tickets?: Target[] };
     const target = Array.isArray(d.tickets) ? d.tickets[0] : d.ticket ?? { id: d.ticketId, number: d.number };
     if (d.hidden || target?.hidden || typeof target?.id !== 'string' || !target.id) {
-      return { action: 'conflict', ticket: null, conflict: { ...base, kind: 'table_occupied', message: 'Masa başka cihazda açıldı.', options: ['discard'] } };
+      return { action: 'conflict', ticket: null, conflict: { ...base, kind: 'table_occupied', message: 'Masa başka cihazda açıldı.', options: ['to_new_ticket', 'discard'] } };
     }
     const { id, number } = target;
     return {

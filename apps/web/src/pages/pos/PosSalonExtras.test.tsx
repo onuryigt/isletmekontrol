@@ -583,7 +583,7 @@ it('kg sayacında virgüllü gram kabul eder, fazla ondalığı yuvarlamaz', asy
 describe('Kişiye kapalı masa', () => {
   const restricted = () => fticket({ hidden: true, itemCount: 0, total: 0 });
   it.each([false, true])('dolu masada sıfır bakiye göstermez, adisyonu açmayı denemez (çoklu %s)', async multiTicket => {
-    const api = renderPos(baseRoutes(cfgOf({ multiTicket }), () => floorOf([
+    const api = renderPos(baseRoutes(cfgOf({ multiTicket, askGuestCount: true }), () => floorOf([
       table({ id: 'tb-2', name: 'Masa 2', tickets: [restricted()] }),
     ])));
     const card = await screen.findByRole('button', { name: /^Masa 2,/ });
@@ -591,7 +591,14 @@ describe('Kişiye kapalı masa', () => {
     expect(card).not.toHaveTextContent('₺0,00');
     expect(screen.queryByRole('button', { name: /^Adisyon #40,/ })).toBeNull();
     await userEvent.click(card);
-    expect(await screen.findByText('Bu adisyonu görüntüleme yetkiniz yok.')).toBeVisible();
+    if (multiTicket) {
+      const dialog = await screen.findByRole('dialog', { name: /adisyon seçin/ });
+      expect(within(dialog).queryByRole('button', { name: /^Adisyon #40/ })).toBeNull();
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Yeni adisyon' }));
+      expect(await screen.findByRole('dialog', { name: /Salon · Masa 2/ })).toBeVisible();
+    } else {
+      expect(await screen.findByText('Bu adisyonu görüntüleme yetkiniz yok.')).toBeVisible();
+    }
     expect(api.find('GET', '/pos/tickets/tk-2')).toHaveLength(0);
   });
   it('aynı masada yalnız erişilebilen adisyonu seçtirir ve kısmi toplamı masa toplamı diye göstermez', async () => {

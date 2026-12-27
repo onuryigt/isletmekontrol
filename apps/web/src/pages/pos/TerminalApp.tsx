@@ -302,7 +302,7 @@ export function TerminalApp({
     (table: FloorTable, area: FloorArea) => {
       if (!table.tickets.length) return startTable(table, area);
       if (table.tickets.length === 1 && !settings.multiTicket) return void openTicket(table.tickets[0]);
-      if (table.tickets.every(t => t.hidden && !t.amountUnknown)) return void openTicket(table.tickets[0]);
+      if (!settings.multiTicket && table.tickets.every(t => t.hidden && !t.amountUnknown)) return void openTicket(table.tickets[0]);
       setChooser({ table });
     },
     [startTable, openTicket, settings.multiTicket],

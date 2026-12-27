@@ -155,6 +155,6 @@ it.each(['POS_PAYMENT_ABANDONED', 'POS_OP_APPLIED'])('%s sunucu açıklamasını
 
 it.each([{ tickets: [{ id: 'secret', number: 42, hidden: true }] }, { ticket: { id: 'secret', number: 42, hidden: true } }, {}])('erişilebilir hedef yoksa masaya ekleme önermez (%j)', details => {
   const result = rebase({ kind: 'OPEN' }, err(409, 'TABLE_OCCUPIED', details), opts);
-  expect(result).toMatchObject({ action: 'conflict', conflict: { options: ['discard'], message: 'Masa başka cihazda açıldı.' } });
+  expect(result).toMatchObject({ action: 'conflict', conflict: { options: ['to_new_ticket', 'discard'], message: 'Masa başka cihazda açıldı.' } });
   expect(JSON.stringify(result)).not.toContain('secret');
 });
