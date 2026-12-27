@@ -9,6 +9,7 @@ import { Client } from 'pg';
 import request from 'supertest';
 
 import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
+import { istanbulDay } from './saat-kit';
 import { codes, raceKit } from './yaris-kit';
 
 jest.setTimeout(180_000);
@@ -142,7 +143,7 @@ describe('merkez faturasına itiraz ve hesap mutabakatı', () => {
     expect(after.lines.at(-1)).toMatchObject({ kind: 'FEE_BILL', credit: 4_001, reference: `${bill.number}-F1` });
     expect(await inbox(mgr, 'FINANCE_INVOICE_DISPUTE_DECIDED')).toEqual([expect.objectContaining({ entityId: bill.purchaseInvoiceId })]);
     // Yevmiye çift yazmaz: fark yalnız iki belgeden gelir ve defter dengededir.
-    const j = (await api().get('/accounting/journal').query({ businessId: A.businessId, from: '2026-11-01', to: today() }).expect(200)).body;
+    const j = (await api().get('/accounting/journal').query({ businessId: A.businessId, from: istanbulDay(Date.now() - 30 * 24 * 3_600_000), to: today() }).expect(200)).body;
     expect(j.entries.filter((e: any) => e.documentNo === `${bill.number}-F1`)).toHaveLength(2);
     expect(j.totals.debit).toBe(j.totals.credit);
     // Belge elle iptal edilemez; miktar geri gitmiş sayılmaz, kalan tutar düşer.

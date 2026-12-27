@@ -1174,6 +1174,10 @@ const sozluk: Record<string, string> = {
   "İade tutarı ürünlerin toplamını ({tutar}) aşamaz.": "Сумма возврата не может превышать сумму товаров ({tutar}).",
   "Fişsiz iade her zaman başka bir yetkilinin onayını ister.": "Возврат без чека всегда требует одобрения другого уполномоченного сотрудника.",
   "Bu gün yeniden açıldı ve gün sonları satış ekranında bölüm bölüm alındı. Bölümlerin kaydı elle değiştirilemez.": "Этот день был открыт заново и закрыт по частям на экране продаж. Записи этих частей нельзя изменить вручную.",
+  "Aynı seçenek iki kez yazılmış.": "Один и тот же вариант указан дважды.",
+  "Bu adda bir alan var.": "Поле с таким названием уже есть.",
+  "Alan bulunamadı.": "Поле не найдено.",
+  "Sıralamada bu işletmeye ait olmayan alan var.": "В порядке есть поле, которое не принадлежит этому заведению.",
 };
 
 export default sozluk;

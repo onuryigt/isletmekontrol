@@ -1149,6 +1149,10 @@ const sozluk: Record<string, string> = {
   "İade tutarı ürünlerin toplamını ({tutar}) aşamaz.": "Der Erstattungsbetrag darf die Summe der Produkte ({tutar}) nicht überschreiten.",
   "Fişsiz iade her zaman başka bir yetkilinin onayını ister.": "Eine Erstattung ohne Beleg braucht immer die Freigabe einer anderen berechtigten Person.",
   "Bu gün yeniden açıldı ve gün sonları satış ekranında bölüm bölüm alındı. Bölümlerin kaydı elle değiştirilemez.": "Dieser Tag wurde wieder geöffnet und auf dem Verkaufsbildschirm in Abschnitten abgeschlossen. Die Einträge der Abschnitte können nicht von Hand geändert werden.",
+  "Aynı seçenek iki kez yazılmış.": "Dieselbe Option wurde zweimal eingegeben.",
+  "Bu adda bir alan var.": "Es gibt bereits ein Feld mit diesem Namen.",
+  "Alan bulunamadı.": "Feld nicht gefunden.",
+  "Sıralamada bu işletmeye ait olmayan alan var.": "Die Reihenfolge enthält ein Feld, das nicht zu diesem Betrieb gehört.",
 };
 
 export default sozluk;

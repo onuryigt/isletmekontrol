@@ -1172,6 +1172,10 @@ const sozluk: Record<string, string> = {
   "İade tutarı ürünlerin toplamını ({tutar}) aşamaz.": "لا يمكن أن يتجاوز مبلغ الاسترداد مجموع المنتجات ({tutar}).",
   "Fişsiz iade her zaman başka bir yetkilinin onayını ister.": "يتطلب الاسترداد بدون إيصال دائمًا موافقة شخص مخوّل آخر.",
   "Bu gün yeniden açıldı ve gün sonları satış ekranında bölüm bölüm alındı. Bölümlerin kaydı elle değiştirilemez.": "أُعيد فتح هذا اليوم وأُغلق على أجزاء من شاشة البيع. لا يمكن تعديل سجلات هذه الأجزاء يدويًا.",
+  "Aynı seçenek iki kez yazılmış.": "تمت كتابة الخيار نفسه مرتين.",
+  "Bu adda bir alan var.": "يوجد حقل بهذا الاسم بالفعل.",
+  "Alan bulunamadı.": "لم يتم العثور على الحقل.",
+  "Sıralamada bu işletmeye ait olmayan alan var.": "يحتوي الترتيب على حقل لا ينتمي إلى هذه المنشأة.",
 };
 
 export default sozluk;

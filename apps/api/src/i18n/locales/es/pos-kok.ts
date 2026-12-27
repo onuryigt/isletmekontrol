@@ -1168,6 +1168,10 @@ const sozluk: Record<string, string> = {
   "İade tutarı ürünlerin toplamını ({tutar}) aşamaz.": "El importe del reembolso no puede superar el total de los productos ({tutar}).",
   "Fişsiz iade her zaman başka bir yetkilinin onayını ister.": "Un reembolso sin recibo siempre requiere la aprobación de otra persona autorizada.",
   "Bu gün yeniden açıldı ve gün sonları satış ekranında bölüm bölüm alındı. Bölümlerin kaydı elle değiştirilemez.": "Este día se reabrió y se cerró por partes en la pantalla de ventas. Los registros de las partes no se pueden modificar a mano.",
+  "Aynı seçenek iki kez yazılmış.": "La misma opción está escrita dos veces.",
+  "Bu adda bir alan var.": "Ya existe un campo con este nombre.",
+  "Alan bulunamadı.": "Campo no encontrado.",
+  "Sıralamada bu işletmeye ait olmayan alan var.": "El orden contiene un campo que no pertenece a este negocio.",
 };
 
 export default sozluk;

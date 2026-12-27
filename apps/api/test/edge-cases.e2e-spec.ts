@@ -15,6 +15,7 @@ import request from 'supertest';
 import { ALLOW_READ_ONLY_KEY, PUBLIC_KEY, USER_ONLY_KEY } from '../src/common/decorators';
 import { PLATFORM_KEY } from '../src/platform/decorators';
 import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
+import { istanbulDay } from './saat-kit';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -277,7 +278,7 @@ describe('kenar durumları', () => {
         .send({ branchId: B.branchId, membershipId: bStaff.membershipId, clockInAt: new Date(Date.now() - 30 * HOUR).toISOString(), clockOutAt: new Date(Date.now() - 22 * HOUR).toISOString(), note: `gizli kayıt ${MARK}` })
         .expect(201);
       const task = await api(B, B).post('/tasks').send({ branchId: B.branchId, title: `Gizli görev ${MARK}` }).expect(201);
-      const leave = await api(bStaff, B).post('/leaves').send({ type: 'ANNUAL', startDate: '2027-03-01', endDate: '2027-03-02', note: `gizli izin ${MARK}` }).expect(201);
+      const leave = await api(bStaff, B).post('/leaves').send({ type: 'ANNUAL', startDate: istanbulDay(Date.now() + 10 * DAY), endDate: istanbulDay(Date.now() + 10 * DAY), note: `gizli izin ${MARK}` }).expect(201);
       const roles = await api(B, B).get('/roles').expect(200);
       bIds = [B.accountId, B.businessId, B.branchId, branch.body.id, bStaff.membershipId, shift.body.id, rec.body.id, task.body.id, leave.body.id, roles.body[0].id];
 

@@ -61,7 +61,7 @@ describe('Ürün ek alanları', () => {
     expect((await row()).fields[f.life]).toBe('30');
     await api().patch('/pos/menu/items/' + item).send({ favorite: true }).expect(200);
     expect(Object.keys((await row()).fields)).toHaveLength(3);
-    const log = (await api().get('/audit').query({ entityType: 'PosMenuItem', entityId: item }).expect(200)).body;
+    const log = (await api().get('/audit-trail').query({ entityType: 'PosMenuItem', entityId: item }).expect(200)).body;
     expect(JSON.stringify(log)).toContain('Raf ömrü (gün): 30');
   });
 
