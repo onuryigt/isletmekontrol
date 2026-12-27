@@ -23,5 +23,7 @@ const sozluk: Record<string, string> = {
   "Idempotency-Key başlığı zorunlu; her yeni işlem için yeni değer gönderin.": "The Idempotency-Key header is required; send a new value for each new operation.",
   "Bu Idempotency-Key daha önce kullanıldı ve yanıtı artık saklanmıyor; yeni istek için yeni değer gönderin.": "This Idempotency-Key was used before and its response is no longer stored; send a new value for a new request.",
   'Gövde çok fazla iç içe.': 'The body is nested too deeply.',
+  "Bu iptal yönetici onayı ister; kasadan yapılmalı.": "This cancellation needs manager approval; do it at the register.",
+  "Bu istek gövdede alan almaz.": "This request takes no fields in the body.",
 };
 export default sozluk;

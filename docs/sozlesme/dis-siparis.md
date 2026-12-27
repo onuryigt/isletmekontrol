@@ -6,16 +6,17 @@ Sunucu hazır, ekran yapılmadı. Bugünkü ekran ve bugünkü anahtarlar deği�
 
 Ayarlar > Veri API'si, anahtar oluşturma. **Yetenek bayrağı:** `GET /api-access/keys` → `acceptsOrderGroups: true`. Yoksa bu seçenekleri göstermeyin.
 
-`POST /api-access/keys` gövdesindeki `dataGroups` dört yeni değer alır:
+`POST /api-access/keys` gövdesindeki `dataGroups` beş yeni değer alır:
 
 | İzin | Ne açar | Ekranda |
 |---|---|---|
 | `CUSTOMERS_WRITE` | Müşteri açar, tam telefonla bulur | "Müşteri açar ve bulur" |
 | `ORDERS_WRITE` | Paket ve gel-al siparişi açar | "Paket siparişi açar" |
-| `TICKETS_WRITE` | Açık adisyonları görür, adisyon açar, ürün ve not ekler | "Adisyon açar, ürün ve not ekler" |
+| `TICKETS_WRITE` | Açık adisyonları görür, adisyon açar, ürün ve not ekler, adisyonu kısa süre tutar | "Adisyon açar, ürün ve not ekler" |
 | `TICKETS_PAY` | Adisyonun ödemesini yazar ve kapatır | "Adisyonu öder ve kapatır"; tek başına yetmez, `TICKETS_WRITE` ile birlikte seçtirin (adisyonu ve ödeme yöntemlerini o izin okur); yanında "Dış programın bildirdiği nakit ve kart satışa ve gün sonuna yazılır" deyin |
+| `TICKETS_CANCEL` | Ödemesi alınmamış adisyonu iptal eder | "Adisyonu iptal eder"; `TICKETS_WRITE` ile birlikte seçtirin. Yalnız `GET /api-access/keys` → `acceptsTicketCancel: true` ise gösterin |
 
-- Dördü de yalnız `scope: "READ_WRITE"` ile verilir (yoksa `400`) ve kendiliğinden açılmaz: `dataGroups: null` olan ya da başka izin taşıyan eski anahtarda kapalıdır. İzin sonradan eklenmez, yeni anahtar açılır.
+- Beşi de yalnız `scope: "READ_WRITE"` ile verilir (yoksa `400`) ve kendiliğinden açılmaz: `dataGroups: null` olan ya da başka izin taşıyan eski anahtarda kapalıdır. İzin sonradan eklenmez, yeni anahtar açılır.
 - Şube seçtirin. `branchIds` boşsa anahtar bütün şubelere yazar.
 - Ürün kimliklerini okuyacak program için `CATALOG` da seçilmelidir.
 - Satış ekranında, paket panosunda, adisyon geçmişinde ve ödemede işlem yapan `Dış program: <anahtarın adı>` görünür. İşlem kayıtlarına `api.order_written` düşer (`meta.route`, `meta.keyName`, `meta.keyPrefix`); kişi yoktur.
@@ -35,7 +36,9 @@ Ayarlar > Veri API'si, anahtar oluşturma. **Yetenek bayrağı:** `GET /api-acce
 | `POST /v1/tickets` | `TICKETS_WRITE` |
 | `POST /v1/tickets/:id/items` | `TICKETS_WRITE` |
 | `POST /v1/tickets/:id/note` | `TICKETS_WRITE` |
+| `POST /v1/tickets/:id/lock`, `POST /v1/tickets/:id/unlock` | `TICKETS_WRITE` |
 | `POST /v1/tickets/:id/close` | `TICKETS_PAY` |
+| `POST /v1/tickets/:id/cancel` | `TICKETS_CANCEL` |
 
 **Tekrar kimliği zorunlu.** Her yazma `Idempotency-Key` başlığı ister (1-200 karakter, boşluksuz; `customers/find` hariç); yoksa `400 IDEMPOTENCY_REQUIRED`.
 
@@ -99,7 +102,7 @@ Kimlikler `GET /v1/catalog/items` ve `GET /v1/catalog/option-groups` yanıtında
 
 ## 5. Adisyon
 
-`GET /v1/tickets/options` masaları (`tables`: `id`, `name`, `area`) ve kapatmada kullanılabilecek yöntemleri (`paymentMethods`: `id`, `name`, `kind`) verir. `GET /v1/tickets` açık adisyonları verir (en yeni 500; paket siparişleri yoktur). `GET /v1/tickets/:id` ayrıca `lines` döner. Müşteri ve personel bilgisi gelmez.
+`GET /v1/tickets/options` masaları (`tables`: `id`, `name`, `area`) ve kapatmada kullanılabilecek yöntemleri (`paymentMethods`: `id`, `name`, `kind`) ve iptal sebeplerini (`cancelReasons`: `name`, `needsNote`) verir. `GET /v1/tickets` açık adisyonları verir (en yeni 500; paket siparişleri yoktur). `GET /v1/tickets/:id` ayrıca `lines` döner. Müşteri ve personel bilgisi gelmez.
 
 Her yazma ve okuma şu alanları döner:
 
@@ -109,7 +112,7 @@ Her yazma ve okuma şu alanları döner:
 
 **Açma**, `POST /v1/tickets`: `{ "branchId": "…", "tableId": "…", "guestCount": 2, "items": [] }`. Yalnız `branchId` zorunludur; masa yoksa hızlı satış adisyonu açılır. Ürünleri açarken gönderin: ürünü ve kişi sayısı olmayan masa adisyonu satış ekranındaki kuralla bir dakika sonra kendiliğinden iptal olur. Masada açık adisyon varsa `409 TABLE_OCCUPIED` (şubede çoklu adisyon kapalıysa); açık olana `GET /v1/tickets` ile ulaşıp ürün ekleyin.
 
-**Ürün ekleme**, `POST /v1/tickets/:id/items`: `{ "items": [] }`. Eklenenler hemen kayda geçer, mutfağa gider ve stoktan düşer. Çıkarma, iptal, ikram ve indirim dışarıdan yapılamaz; kasadan yapılır.
+**Ürün ekleme**, `POST /v1/tickets/:id/items`: `{ "items": [] }`. Eklenenler hemen kayda geçer, mutfağa gider ve stoktan düşer. Tek ürün çıkarma, ikram ve indirim dışarıdan yapılamaz; kasadan yapılır.
 
 **Kısa not**, `POST /v1/tickets/:id/note`: `{ "note": "Oda 204 havlu istedi" }`, en çok 140 karakter. Adisyon notunun sonuna ` · ` ile eklenir, kasanın yazdığı silinmez; kasada, mutfakta ve fişte adisyon notunun göründüğü yerde çıkar. Adisyon notu toplam 300 karakterdir, dolarsa `409 NOTE_FULL`. Adisyon kasada açıkken de not bırakılabilir.
 
@@ -120,6 +123,20 @@ Her yazma ve okuma şu alanları döner:
 ```
 
 Kalanın tamamını tek ödemeyle yazar ve adisyonu kapatır; yanıtta `change` para üstüdür. `tendered` yalnız nakitte, isteğe bağlıdır.
+
+**Tutma**, `POST /v1/tickets/:id/lock`: `{ "seconds": 60 }` (10-300, verilmezse 60). Siz çalışırken (örneğin kart çekilirken) kasa adisyonu salt okunur açar ve başka program yazamaz (`409 TICKET_LOCKED`); siz ürün ekler, kapatır ya da iptal edersiniz. Yanıtta `lockedUntil` vardır, süre kendiliğinden biter.
+
+- Uzatmak için yeni bir `Idempotency-Key` ile yeniden isteyin; süre o andan başlar. Aynı kimliğin yinelenmesi süreyi uzatmaz, ilk yanıtı döner.
+- Kasada açık olan ya da yazarkasanın işlediği adisyon tutulamaz (`409 TICKET_LOCKED`, `423 TICKET_FISCAL_LOCKED`).
+- Kasada devralma yetkisi olan personel adisyonu sizden alabilir, panelden işlem de sürer. Bu yüzden parayı çektikten sonra yine `expectedRemaining` ile kapatın; `TICKET_LOCKED`, `TOTAL_CHANGED` ya da `TICKET_CLOSED` gelirse çekimi iade edin ya da kasaya haber verin.
+- `POST /v1/tickets/:id/unlock`: `{}`. Yalnız kendi tuttuğunuzu bırakır; `released: false` süresinin dolduğunu ya da kasanın devraldığını söyler. Kapatma ve iptal zaten bırakır.
+- Ekranda: `lock.terminalId` boş gelir, ad `Dış program: <anahtarın adı>` olur; ayrı iş gerekmez.
+
+**İptal**, `POST /v1/tickets/:id/cancel`: `{ "reason": "Müşteri ayrıldı", "note": "Telefonla vazgeçti", "expectedTotal": 340 }`. `reason` listedeki adlardan biridir (`400 POS_REASON_INVALID`); `needsNote` olan sebepte `note` zorunludur (`422 NOTE_REQUIRED`). `expectedTotal` adisyonun toplamıdır; kasada ürün eklendiyse `409 TOTAL_CHANGED` gelir ve iptal olmaz.
+
+- Ürünler mutfakta iptal görünür, stok ve kalan adet geri döner; kasadaki iptalle aynıdır ve iptal raporlarında anahtarın adıyla çıkar.
+- Ödemesi alınmış ya da bekleyen adisyon iptal edilmez (`409 POS_TICKET_PAID`).
+- İşletmenin onay kuralı bu iptali onaya bağlıyorsa `409 APPROVAL_REQUIRED`: iptal kasadan yapılır. Rol sınırları dış programa uygulanmaz; tutar sınırı isteyen işletme onay kuralını açar.
 
 ### Hangi ödeme dışarıdan alınır
 
@@ -147,7 +164,8 @@ Kısmi ödeme, bahşiş, ödeme silme ve iade dışarıdan yapılmaz. Kapanmış
 | 404 | `NOT_FOUND` | Şube, adisyon ya da müşteri yok, başka şubede ya da başka hesapta |
 | 409 | `IDEMPOTENCY_CONFLICT`, `IDEMPOTENCY_EXPIRED` | Kimlik daha önce kullanıldı |
 | 409 | `TOTAL_CHANGED` | Beklenen tutar tutmuyor; `total` ya da `remaining` doğrusudur |
-| 409 | `TICKET_LOCKED` | Adisyon kasada düzenleniyor; biraz sonra aynı kimlikle yeniden gönderin |
+| 409 | `POS_TICKET_PAID`, `APPROVAL_REQUIRED` | İptal edilecek adisyonun ödemesi var; iptal yönetici onayı ister |
+| 409 | `TICKET_LOCKED` | Adisyon kasada düzenleniyor ya da başka program tutuyor; biraz sonra aynı kimlikle yeniden gönderin |
 | 409 | `TICKET_CLOSED`, `TICKET_DELIVERY` | Adisyon kapanmış; adisyon paket siparişidir, panodan yönetilir |
 | 409 | `POS_DRAFT_LINES`, `POS_PENDING_COURSES` | Kapatmadan önce kasada kaydedilmemiş ürün ya da bekleyen marş sonuçlanmalı |
 | 409 | `PAYMENT_PENDING`, `DRAWER_REQUIRED`, `DAY_CLOSED`, `POS_PROMO_CHANGED` | Ödeme şu an alınamaz |
