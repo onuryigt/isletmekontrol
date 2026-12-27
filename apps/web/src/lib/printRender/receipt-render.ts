@@ -607,7 +607,7 @@ function renderProducts(out: Out, d: ReportReceiptData) {
     amountRow(out, w.returned, less(r.returned));
     amountRow(out, w.service, r.service);
     amountRow(out, w.nonRevenue, less(r.nonRevenue));
-    amountRow(out, w.revenue, r.revenue, { bold: true });
+    amountRow(out, d.openTickets ? w.openAmount : w.revenue, r.revenue, { bold: true });
     if (r.difference) amountRow(out, w.difference, r.difference, { bold: true });
   };
   if (!mixed) return bridge(list.reconcile);
