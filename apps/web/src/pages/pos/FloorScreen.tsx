@@ -196,7 +196,9 @@ export function FloorScreen({ floor, loading, dayStatusStale, error, now: server
   const menuFor = (t: FloorTable, a: FloorArea) => (onTableMenu && !t.tickets.some(x => x.hidden) ? () => onTableMenu(t, a) : undefined);
 
   // Geçerli sekme: seçili bölüm yoksa ilki.
-  const current = tab === MINE ? MINE : (areas.find((a) => a.id === tab)?.id ?? areas[0]?.id ?? null);
+  const showMine = settings.myTablesTab;
+  const current = showMine && tab === MINE ? MINE
+    : (areas.find((a) => a.id === tab)?.id ?? areas[0]?.id ?? (showMine ? MINE : null));
   const area = areas.find((a) => a.id === current) ?? null;
   const shownView: 'plan' | 'list' = query || current === MINE || filter !== 'ALL' ? 'list'
     : view === 'plan' && area?.showPlan ? 'plan' : 'list';
@@ -280,7 +282,6 @@ export function FloorScreen({ floor, loading, dayStatusStale, error, now: server
   const target = normalize(settings.selfServiceTable ?? 'Self Servis');
   const matches = areas.flatMap(area => area.tables.filter(table => target &&
     [normalize(table.name), normalize(area.name + '/' + table.name)].includes(target)).map(table => ({ table, area })));
-  const showMine = settings.myTablesTab;
   const mineCount = areas.reduce((n, a) => n + a.tables.filter((t) => isMine(t, membershipId)).length, 0);
 
   return (
@@ -296,11 +297,23 @@ export function FloorScreen({ floor, loading, dayStatusStale, error, now: server
         <Typography component="h1" sx={srOnly}>{tr('Masalar', 'Tables')}</Typography>
         <Stack direction="row" useFlexGap alignItems="center" sx={{ px: { xs: 1.5, sm: 3 }, pt: { xs: 0.5, sm: 1.25 }, pb: { xs: 1, sm: 1.5 }, flexWrap: 'wrap', columnGap: 2, rowGap: 0.5 }}>
           {/* Sekmeler sığmazsa alt satıra iner (kesik görünmesin). */}
-          <Box role="tablist" aria-label="Bölümler" sx={{ display: 'flex', flexWrap: 'wrap', columnGap: { xs: 2, sm: 3.25 }, flex: '1 1 auto', minWidth: 0 }}>
+          <Box role="tablist" aria-label={tr('Bölümler', 'Sections')} onKeyDown={event => {
+            if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
+            const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]'));
+            const index = tabs.indexOf(event.target as HTMLElement);
+            if (index < 0) return;
+            const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
+              : event.key === 'ArrowRight' ? (index + 1) % tabs.length
+              : event.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length : -1;
+            if (next < 0) return;
+            event.preventDefault();
+            tabs[next].focus();
+            tabs[next].click();
+          }} sx={{ display: 'flex', flexWrap: 'wrap', columnGap: { xs: 2, sm: 3.25 }, flex: '1 1 auto', minWidth: 0 }}>
             {areas.map((a) => (
-              <AreaTab key={a.id} selected={!query && current === a.id} onClick={() => setTab(a.id)} label={a.name} total={a.tables.length} count={a.tables.filter((t) => t.tickets.length).length} />
+              <AreaTab key={a.id} focusable={current === a.id} selected={!query && current === a.id} onClick={() => setTab(a.id)} label={a.name} total={a.tables.length} count={a.tables.filter((t) => t.tickets.length).length} />
             ))}
-            {showMine && <AreaTab selected={!query && current === MINE} onClick={() => setTab(MINE)} label={tr('Benim masalarım', 'My tables')} count={mineCount} />}
+            {showMine && <AreaTab focusable={current === MINE} selected={!query && current === MINE} onClick={() => setTab(MINE)} label={tr('Benim masalarım', 'My tables')} count={mineCount} />}
           </Box>
           <Stack direction="row" useFlexGap sx={{ flex: { xs: '1 1 100%', sm: '0 1 auto' }, flexWrap: 'wrap', gap: 1, minWidth: 0,
             '& > .MuiButton-root': { minHeight: 48, px: 2, flex: { xs: '1 1 auto', sm: 'none' }, bgcolor: ds.surface, color: ds.ink, whiteSpace: 'nowrap', '&:hover': { bgcolor: ds.accentSoft }, '&.Mui-disabled': { bgcolor: 'transparent', color: ds.ink2 } } }}>
@@ -310,6 +323,7 @@ export function FloorScreen({ floor, loading, dayStatusStale, error, now: server
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.repeat) return;
               if (e.key === 'Enter') submitSearch();
               if (e.key === 'Escape') setQuery('');
             }}
@@ -546,7 +560,7 @@ function OpenTicketsPanel({ rows, total, now, membershipId, onTicket, onClose, s
   );
 }
 
-function AreaTab({ selected, onClick, label, count, total }: { selected: boolean; onClick(): void; label: string; count: number; total?: number }) {
+function AreaTab({ selected, focusable, onClick, label, count, total }: { selected: boolean; focusable: boolean; onClick(): void; label: string; count: number; total?: number }) {
   const ds = useDs();
   const { t: tr } = useLanguage();
   const ring = useFocusRing();
@@ -555,6 +569,7 @@ function AreaTab({ selected, onClick, label, count, total }: { selected: boolean
   return (
     <ButtonBase
       role="tab"
+      tabIndex={focusable ? 0 : -1}
       aria-selected={selected}
       onClick={onClick}
       sx={{
