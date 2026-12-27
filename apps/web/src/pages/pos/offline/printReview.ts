@@ -5,6 +5,7 @@ import type { PosDb } from './idb';
 export interface PrintReview {
   external?: 'ASK' | 'CHARGED';
   reservedHub?: boolean;
+  notifyingHub?: boolean;
   returnedBy?: string;
   scope?: string;
   recovery?: { mode: 'FULL' | 'AMOUNT'; tip: number };
@@ -170,6 +171,16 @@ export class PrintReviews {
     await this.db.updateMeta<PrintReview[]>(key(item.terminalId), (rows = []) =>
       rows.some(r => r.opId === item.opId) ? rows : [...rows, { ...item, confirmation: true }]);
     this.refresh();
+  }
+
+  async routeCharge(item: PrintReview, accepted: boolean) {
+    const rows = await this.db.updateMeta<PrintReview[]>(key(item.terminalId), (items = []) =>
+      items.map(r => r.opId === item.opId && r.external === 'CHARGED' && !r.abandonBy &&
+        r.terminalId === item.terminalId && r.ticketId === item.ticketId && r.membershipId === item.membershipId &&
+        r.amount === item.amount && r.methodId === item.methodId && r.expectedRemaining === item.expectedRemaining &&
+        (!r.reservedHub || r.notifyingHub) ? { ...r, reservedHub: true, notifyingHub: !accepted } : r));
+    this.refresh();
+    return rows.some(r => r.opId === item.opId && r.notifyingHub);
   }
 
   async confirmDeviceReturn(item: PrintReview, member: string) {

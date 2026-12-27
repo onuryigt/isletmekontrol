@@ -246,3 +246,25 @@ it('tek kasada kart kaydı ve sorgu yanıtı kaybolduğunda ilk anahtar yeniden 
     expect(s.srv.paymentsByOp.size).toBe(0);
   } finally { db.close(); }
 });
+
+it('kart penceresi açıkken internet kesilirse bağlantı kurulduğunda ana kasa yeni nakdi durdurur', async () => {
+  s = await sahne({ ikinci: true });
+  const id = crypto.randomUUID();
+  await s.srv.fetchImpl('/api/pos/tickets', { method: 'POST', body: JSON.stringify({ id, clientOpId: crypto.randomUUID() }) });
+  s.srv.otherDevice(id, { type: 'ADD_ITEM', menuItemId: ITEM_TOST, quantity: 1 });
+  await bekleyeniAc(s.ikinci!, '₺60,00');
+  await bekleyeniAc(s.ana, '₺60,00');
+  const dialog = await nakitPenceresi(s.ikinci!, 'Kredi kartı');
+  s.srv.net.down = true;
+  fireEvent.click(within(dialog).getByRole('button', { name: /Cihazda onaylandı/ }));
+  const db = createPosDb(s.ana.depo);
+  try {
+    const rows = new PrintReviews(db, value => value);
+    await waitFor(async () => expect(await rows.interrupted(ANA)).toMatchObject([
+      { ticketId: id, amount: 6000, originTerminalId: IKINCI, methodId: KART },
+    ]), UZUN);
+    expect(await ayir(s, id, UCUNCU, 6000, 6000)).toMatchObject({ result: 'rejected', paymentUncertain: true });
+    expect(s.srv.paymentsByOp.size).toBe(0);
+    expect(await odemeler(s.ana, id)).toEqual([]);
+  } finally { db.close(); }
+});

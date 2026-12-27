@@ -507,9 +507,11 @@ export class OfflineRuntime {
     this.hub.start();
     let checking = false;
     const checkResults = async () => {
-      if (checking || this.offline || !this.staff || this.hub.role !== 'client') return;
+      if (checking || !this.staff || this.hub.role !== 'client') return;
       checking = true;
       try {
+        await this.announceInterruptedCharges();
+        if (this.offline) return;
         for (const { hold, paymentId } of await this.results.pending()) {
           const token = this.o.getSessionToken();
           if (!token || hold.terminalId !== this.terminalId || hold.membershipId !== this.staff?.membershipId) continue;
@@ -1306,6 +1308,33 @@ export class OfflineRuntime {
 
   // İşlem sorgusu tahsilat yapmaz. Tek başına bir "bulunamadı" yanıtı
   // yeni tahsilat izni değildir; yalnız elle kontrol seçeneğini açabilir.
+  private chargeHold(row: PrintReview): NewOutboxEntry | undefined {
+    return row.external && row.methodId && row.expectedRemaining ? {
+      terminalId: row.terminalId, opId: row.opId, ticketId: row.ticketId, membershipId: row.membershipId,
+      staffName: row.staffName || (this.staff?.membershipId === row.membershipId ? this.staff.name : 'Kasiyer'), kind: 'COMMAND', offline: false, createdAt: row.at,
+      cmd: { type: 'PAY', mode: 'AMOUNT', amount: row.amount, paymentMethodId: row.methodId, expectedRemaining: row.expectedRemaining },
+    } : undefined;
+  }
+
+  // Kart onayı sırasında bulut kaybolduysa ana kasa yolu sonradan açılabilir.
+  // Yalnız bekleyen çekimi bildir. Yeni tahsilat veya baskı başlatma.
+  private async announceInterruptedCharges() {
+    const terminalId = this.terminalId;
+    const member = this.staff?.membershipId;
+    if (!member || !terminalId || this.hub.route !== 'hub' || !this.hub.mirror.hub?.cloudReservations) return;
+    for (const row of await this.printReviews.interrupted(terminalId)) {
+      if (row.external !== 'CHARGED' || row.membershipId !== member || row.abandonBy ||
+          (row.reservedHub && !row.notifyingHub) || this.outbox.byOp(row.opId)) continue;
+      const hold = this.chargeHold(row);
+      if (!hold || !await this.printReviews.routeCharge(row, false)) continue;
+      if (!this.started || this.terminalId !== terminalId || this.staff?.membershipId !== member || this.hub.route !== 'hub') return;
+      const reply = await this.hub.payCheck(hold, undefined, 'hold').catch(() => null);
+      if (reply?.kind === 'accepted' && reply.response.cloudHeld && reply.response.opId === hold.opId) {
+        await this.printReviews.routeCharge(row, true);
+      }
+    }
+  }
+
   async recordExternal(row: PrintReview, member: string) {
     const token = this.o.getSessionToken();
     const current = () => !!token && this.o.getSessionToken() === token && this.staff?.membershipId === member &&
@@ -1365,11 +1394,7 @@ export class OfflineRuntime {
     if (status.cashDiff) return 'difference';
     if (status.ticketId && status.ticketId !== ticketId) return 'unknown';
     if (status.ticket && status.ticket.id !== ticketId) return 'unknown';
-    const hold: NewOutboxEntry | undefined = row.reservedHub && row.external && row.methodId && row.expectedRemaining ? {
-      terminalId: row.terminalId, opId: row.opId, ticketId: row.ticketId, membershipId: row.membershipId,
-      staffName: row.staffName ?? '', kind: 'COMMAND', offline: false, createdAt: row.at,
-      cmd: { type: 'PAY', mode: 'AMOUNT', amount: row.amount, paymentMethodId: row.methodId, expectedRemaining: row.expectedRemaining },
-    } : undefined;
+    const hold = row.reservedHub ? this.chargeHold(row) : undefined;
     if (row.reservedHub && !hold) return 'unknown';
     if (status.applied === false && status.abandoned?.at && status.ticketId === ticketId && !status.payment) {
       if (hold) await this.results.save(hold, { status: 'REJECTED' });

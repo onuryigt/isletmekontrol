@@ -782,7 +782,7 @@ export function useTicket(
       return rt.printReviews.confirm({
         ...(cmd.externalCardConfirmed && { external: 'CHARGED' as const, reservedHub: !!prepared,
           methodId: cmd.paymentMethodId, expectedRemaining, scope: seen ? externalScope(seen) : undefined, recovery: recoveryFields(cmd) }),
-        terminalId, opId, ticketId, membershipId: staff.membershipId, ticket: rt.ticketName(ticketId),
+        terminalId, opId, ticketId, membershipId: staff.membershipId, staffName: staff.name, ticket: rt.ticketName(ticketId),
         amount: cmd.amount ?? expectedRemaining ?? 0, card: !!(o.card || cmd.matchLater), at: new Date().toISOString(),
       }, async retain => {
         await rt.verifyBeforePayment(ticketId);
