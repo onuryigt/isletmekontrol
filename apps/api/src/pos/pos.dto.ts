@@ -15,7 +15,7 @@ const plainName = ({ value }: { value: unknown }) =>
     ? value.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').replace(/(?![\u200c\u200d])\p{Cf}/gu, '').replace(/(^|\s)[\u200c\u200d]+|[\u200c\u200d]+(?=\s|$)/g, '$1').replace(/ {2,}/g, ' ').trim()
     : value;
 const COLOR = /^#[0-9a-fA-F]{6}$/;
-const LOCAL_PRINTED = /^(?:[0-9a-fA-F-]{36}:(?:KITCHEN:\d{1,9}|RECEIPT)|DRAWER)$/;
+const LOCAL_PRINTED = /^(?:[0-9a-fA-F-]{36}:(?:KITCHEN:\d{1,9}|KITCHEN_PART:[0-9a-fA-F-]{36}:\d{1,9}:[1-9]\d?|RECEIPT)|DRAWER)$/;
 const COLOR_MSG = { message: 'Renk #RRGGBB biçiminde olmalı.' };
 // POS-5: MOBILE, ACCOUNT (cari), LOYALTY (sadakat puanı), UNPAID (ödenmez), STAFF_POINTS (personel puanı).
 const PAYMENT_KINDS = ['CASH', 'CARD', 'MEAL_CARD', 'ONLINE', 'OTHER', 'MOBILE', 'ACCOUNT', 'LOYALTY', 'UNPAID', 'STAFF_POINTS'] as const;
@@ -806,10 +806,11 @@ export class TicketCommandDto {
   @IsOptional() @IsBoolean() offline?: boolean;
   /**
    * Yalnız `offline: true` ile: bağlantı yokken kasanın kendisinin bastığı fişler.
-   * Öğe `<yazıcı kimliği>:KITCHEN`, `<yazıcı kimliği>:RECEIPT` ya da `DRAWER` (çekmece kasada açıldı).
+   * Öğe `<yazıcı>:KITCHEN:<toplam adet × 1000>`, `<yazıcı>:RECEIPT` ya da `DRAWER` (çekmece kasada açıldı).
+   * Ürün başına fişte bir bölümü basıldıysa `<yazıcı>:KITCHEN_PART:<ürün>:<adet × 1000>:<fiş sayısı>`.
    * Bu işler kuyruğa "kasada basıldı" olarak yazılır, yeniden basılmaz.
    */
-  @IsOptional() @IsArray() @ArrayMaxSize(40) @IsString({ each: true }) @Matches(LOCAL_PRINTED, { each: true }) localPrinted?: string[];
+  @IsOptional() @IsArray() @ArrayMaxSize(100) @IsString({ each: true }) @Matches(LOCAL_PRINTED, { each: true }) localPrinted?: string[];
   /** Cihaz saatiyle işlem anı (ISO 8601). 5 dk'dan çok ilerideyse sunucu saati yazılır. */
   @IsOptional() @IsDateString({ strict: true }, { message: 'clientAt ISO 8601 tarih-saat olmalı.' }) clientAt?: string;
   // ---- POS-5: ödeme, bölme, iade ----
