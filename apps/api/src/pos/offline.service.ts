@@ -15,7 +15,6 @@
  */
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { type PosCashDiff, Prisma } from '@prisma/client';
-import { createHash } from 'node:crypto';
 
 import { audit } from '../audit/audit';
 import { rejectedValue, saveableCopy } from '../common/unsaveable-value';
@@ -31,11 +30,14 @@ import { requestStatus } from './printing/print-terminal.service';
 import { OpenTicketDto, TicketCommandDto } from './pos.dto';
 import { type MemberAccess, removedMemberName } from './members';
 import { PAYMENT_ABANDONED } from './ops-policy';
+import { inCashDiffText, lockPayChain, remainingChain, remainingPaymentKey, restDiffKey, restDiffs } from './pay-chain';
 import { requireTakePayment } from './payments';
 import { verifyPin } from './pin-check';
 import type { StaffCtx, TerminalCtx } from './pos-auth.service';
 import { terminalSettings } from './profiles.service';
 import { type DroppedNote, PosTicketsService, type TicketView } from './tickets.service';
+
+export { remainingPaymentKey, restDiffKey } from './pay-chain';
 
 export type ReplayStatus = 'ok' | 'duplicate' | 'error' | 'skipped';
 
@@ -121,28 +123,15 @@ const DECLARED_LIMIT = 5;
 /** Aynı ödemenin iki yoldan eşzamanlı yazımı çözülemedi: tek kayıt hatası (paket durmaz). */
 class PayRace extends Error {}
 
-/** İstemcinin `remainingPaymentId` kuralı (POS-10b kısmi iade sonrası kalan ödemenin anahtarı). */
-export function remainingPaymentKey(opId: string): string | null {
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(opId)) return null;
-  const seq = (parseInt(opId.slice(-12), 16) + 1) % 2 ** 48;
-  return opId.slice(0, 14) + '8' + opId.slice(15, -12) + seq.toString(16).padStart(12, '0');
-}
-
-/** Art arda kısmi iadelerin türettiği kimlikler (`opId`den sonrakiler); istemci de en çok 16 halka izler. */
-function remainingChain(opId: string): string[] {
-  const keys: string[] = [];
-  for (let next = remainingPaymentKey(opId.toLowerCase()); next && keys.length < 16; next = remainingPaymentKey(next)) keys.push(next);
-  return keys;
-}
-
 /**
- * Kısmi farkla "alınmadı" diye kapatılmış ödemenin kalanı için kasa farkı anahtarı. Fark kimlik başına
- * tek satırdır; kalan aynı kimlikten hep aynı çıkan bu anahtarla yazılır, tekrarı yeni kayıt açmaz.
+ * Aynı kimliği zincir kilidini almayan bir yol (yayın sırasında çalışan eski sürüm) yazdıysa işlem bir kez
+ * daha koşar; ikinci deneme kazanan kaydı görür ve aynı denetimlerden geçirir.
  */
-export function restDiffKey(opId: string): string {
-  const h = createHash('sha256').update(`pos-cash-diff-rest:${opId.toLowerCase()}`).digest('hex');
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
-}
+const retryClash = <T>(work: () => Promise<T>): Promise<T> =>
+  work().catch((e) => {
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') return work();
+    throw e;
+  });
 
 /** Alınan nakit ve müşteriye verilen para üstü (cihazın beyanı). */
 const cashOf = (body: TicketCommandDto) => {
@@ -310,11 +299,9 @@ export class PosOfflineService {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const key = (clientOpId: string) => ({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId } } });
       const diff = await tx.posCashDiff.findUnique(key(body.clientOpId));
-      const covered = await this.coveredByRest(tx, ctx, body.clientOpId);
-      if (covered) return this.restHeld(tx, ctx, op, diff ?? { amount: 0 }, covered);
+      const rests = await restDiffs(tx, ctx, body.clientOpId);
+      if (rests.length) return this.restHeld(tx, ctx, op, diff, rests);
       if (!diff || diff.branchId !== ctx.branchId) return null;
-      const rest = await tx.posCashDiff.findUnique(key(restDiffKey(body.clientOpId)));
-      if (rest) return this.restHeld(tx, ctx, op, diff, rest);
       if (diff.amount < (body.amount ?? 0)) return null;
       const paid = await tx.posTicketPayment.findUnique({ ...key(body.clientOpId), select: { id: true } });
       if (paid) return null;
@@ -344,26 +331,16 @@ export class PosOfflineService {
     return chain;
   }
 
-  /** Türetilmiş kimlik, asıl kimliğin kalanı farka yazılırken kapandıysa o fark (nakit oradadır). */
-  private async coveredByRest(tx: Tx, ctx: StaffCtx, clientOpId: string): Promise<PosCashDiff | null> {
-    const id = clientOpId.toLowerCase();
-    const own = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: id } }, select: { type: true, ticketId: true } });
-    if (own?.type !== PAYMENT_ABANDONED) return null;
-    const closed = await tx.posTicketEvent.findMany({ where: { ticketId: own.ticketId, type: PAYMENT_ABANDONED, clientOpId: { not: null } }, select: { clientOpId: true } });
-    const origins = closed.filter((e) => remainingChain(e.clientOpId!).includes(id));
-    if (!origins.length) return null;
-    return tx.posCashDiff.findFirst({ where: { accountId: ctx.accountId, branchId: ctx.branchId, clientOpId: { in: origins.map((e) => restDiffKey(e.clientOpId!)) } } });
-  }
-
-  /** Kısmi farklar + kalan farkının yanıtı: toplamları, kalan kaydın kimliği ve nedeniyle. */
-  private async restHeld(tx: Tx, ctx: StaffCtx, op: ReplayOpDto, first: { amount: number }, rest: PosCashDiff): Promise<ReplayResult> {
+  /** Kimliğin kendi farkı, kalan farklar ve sonraki kimliklerin farkları tek yanıtta: hepsinin toplamı, en yakın kalan kaydın kimliği ve nedeniyle. */
+  private async restHeld(tx: Tx, ctx: StaffCtx, op: ReplayOpDto, first: { amount: number } | null, rests: PosCashDiff[]): Promise<ReplayResult> {
     const body = op.body as TicketCommandDto;
     const chain = await this.restChain(tx, ctx, body.clientOpId);
+    const amount = rests.reduce((sum, d) => sum + d.amount, (first?.amount ?? 0) + chain.diffs);
     return {
       opId: body.clientOpId,
       status: 'ok',
       ticket: await this.tickets.viewIn(tx, ctx, op.ticketId!),
-      held: { applied: chain.amount, amount: first.amount + chain.diffs + rest.amount, reason: rest.reason as HeldReason, cashDiffId: rest.id, ...cashOf(body), tip: chain.tip },
+      held: { applied: chain.amount, amount, reason: rests[0].reason as HeldReason, cashDiffId: rests[0].id, ...cashOf(body), tip: chain.tip },
     };
   }
 
@@ -378,15 +355,16 @@ export class PosOfflineService {
     if (!op.ticketId || typeof body.amount !== 'number' || body.amount <= 0) return null;
     const ticketId = op.ticketId.toLowerCase();
     const due = body.amount + (body.tip ?? 0);
-    const write = () => this.db.run({ accountId: ctx.accountId }, async (tx) => {
+    return retryClash(() => this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const key = (clientOpId: string) => ({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId } } });
       const closed = await tx.posTicketEvent.findUnique({ ...key(body.clientOpId), select: { type: true, ticketId: true, actorName: true, createdAt: true, payload: true, terminalId: true, membershipId: true } });
       if (closed?.type !== PAYMENT_ABANDONED || closed.ticketId !== ticketId || !(await this.isCashIn(tx, ctx, body.paymentMethodId))) return null;
       await lockTicket(tx, ticketId);
+      await lockPayChain(tx, ctx.accountId, body.clientOpId);
       const first = await tx.posCashDiff.findUnique(key(body.clientOpId));
       if (!first || first.branchId !== ctx.branchId) return null;
-      const seen = await tx.posCashDiff.findUnique(key(restDiffKey(body.clientOpId)));
-      if (seen) return this.restHeld(tx, ctx, op, first, seen);
+      const seen = await restDiffs(tx, ctx, body.clientOpId);
+      if (seen.length) return this.restHeld(tx, ctx, op, first, seen);
       const chain = await this.restChain(tx, ctx, body.clientOpId);
       const before = first.amount + chain.diffs;
       const left = due - before - chain.amount - chain.tip;
@@ -406,13 +384,8 @@ export class PosOfflineService {
           },
         });
       }
-      return this.restHeld(tx, ctx, op, first, rest);
-    });
-    // Türetilmiş ödeme başka adisyona taşınmışsa adisyon kilidi ikisini sıralamaz: kazanan ödeme yeniden okunur.
-    return write().catch((e) => {
-      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') return write();
-      throw e;
-    });
+      return this.restHeld(tx, ctx, op, first, [rest]);
+    }));
   }
 
   /**
@@ -562,11 +535,12 @@ export class PosOfflineService {
     const save = () =>
       this.db.run({ accountId: ctx.accountId }, async (tx) => {
         await lockTicket(tx, ticketId);
+        await lockPayChain(tx, ctx.accountId, body.clientOpId);
         // Kimlik "alınmadı" diye kapatılmışsa asıl neden odur (ret başka bir nedenle dönmüş olsa da).
         const ev = applied ? null : await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: body.clientOpId } }, select: { type: true, actorName: true, createdAt: true } });
         const closed = ev?.type === PAYMENT_ABANDONED ? ev : null;
         // Kapatılan kimliğin nakdi bu arada asıl ödemenin kalanıyla farka yazılmış olabilir.
-        if (closed && (await this.coveredByRest(tx, ctx, body.clientOpId))) return null;
+        if (closed && (await restDiffs(tx, ctx, body.clientOpId)).length) return null;
         const diff = await this.saveHeld(tx, ctx, op, { clientOpId: body.clientOpId, amount, applied, tipApplied, reason: closed ? PAYMENT_ABANDONED : reason, cause, money, closed });
         return { diff, ticket: await this.tickets.viewIn(tx, ctx, ticketId) };
       });
@@ -664,16 +638,23 @@ export class PosOfflineService {
     if (!op.ticketId) return null;
     const key = body.clientOpId;
     const linked = await this.db.run({ accountId: ctx.accountId }, async (tx) => {
-      const diff = await tx.posCashDiff.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: key } }, select: { id: true } });
-      if (diff) {
-        const byHub = await tx.auditLog.findFirst({ where: { accountId: ctx.accountId, action: 'pos.hub_pay_held', entityId: diff.id }, select: { id: true } });
-        if (!byHub) return true;
-      }
+      const diff = await tx.posCashDiff.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: key } }, select: { id: true, createdAt: true } });
+      if (diff && !(await this.writtenByHub(tx, ctx, diff))) return true;
       const next = remainingPaymentKey(key);
       return !!next && !!(await tx.posTicketPayment.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: next } }, select: { id: true } }));
     });
     if (!linked) return null;
     return (await this.recordedPay(ctx, op, false)) ?? { opId: key, status: 'duplicate', ticket: await this.db.run({ accountId: ctx.accountId }, (tx) => this.tickets.viewIn(tx, ctx, op.ticketId!), { snapshot: true }) };
+  }
+
+  /** Farkı ana kasa kopyası mı yazdı. İz farkla aynı işlemde yazılır: işlem kaydının yalnız o anına bakılır. */
+  private async writtenByHub(tx: Tx, ctx: StaffCtx, diff: { id: string; createdAt: Date }): Promise<boolean> {
+    const at = diff.createdAt.getTime();
+    const mark = await tx.auditLog.findFirst({
+      where: { accountId: ctx.accountId, createdAt: { gte: new Date(at - 60_000), lte: new Date(at + 60_000) }, action: 'pos.hub_pay_held', entityId: diff.id },
+      select: { id: true },
+    });
+    return !!mark;
   }
 
   /** Kalıcı retteki ödemenin tamamı (bahşiş dahil) kasa farkına; adisyon yoksa null (ret olarak kalır). */
@@ -768,10 +749,7 @@ export class PosOfflineService {
       });
       const diff = await tx.posCashDiff.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId } } });
       // Kalan fark: kimliğin kendi kalanı ya da (türetilmişse) asıl kimliğin kalanı.
-      const rest =
-        ev?.type === PAYMENT_ABANDONED
-          ? ((diff && (await tx.posCashDiff.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: restDiffKey(clientOpId) } } }))) ?? (await this.coveredByRest(tx, ctx, clientOpId)))
-          : null;
+      const [rest = null] = await restDiffs(tx, ctx, clientOpId);
       const jobs = await tx.posPrintJob.findMany({ where: { branchId: ctx.branchId, dedupeKey: { startsWith: `${clientOpId}:` } }, orderBy: { createdAt: 'asc' } });
       const names = new Map((await tx.posPrinter.findMany({ where: { id: { in: [...new Set(jobs.map((j) => j.printerId))] } }, select: { id: true, name: true } })).map((p) => [p.id, p.name]));
       const printJobs = jobs.map((j) => jobView(j, names.get(j.printerId) ?? null));
@@ -813,6 +791,8 @@ export class PosOfflineService {
       await lockTicket(tx, dto.ticketId);
       const t = await tx.posTicket.findUnique({ where: { id: dto.ticketId }, select: { id: true, branchId: true, number: true, version: true, total: true } });
       if (!t || t.branchId !== ctx.branchId) throw new NotFoundException({ statusCode: 404, code: 'POS_TICKET_NOT_FOUND', message: 'Adisyon bulunamadı.' });
+      // Aynı kimlik başka adisyonda ödeniyor ya da asıl kimliğin kalanıyla kapanıyor olabilir.
+      await lockPayChain(tx, ctx.accountId, clientOpId);
       const key = { accountId_clientOpId: { accountId: ctx.accountId, clientOpId } };
       // İşlenmiş ya da kapatılmış: sonuç `opStatus`tan okunur. Kasa farkı kapatmayı engellemez: tamamı farkta
       // olsa da yoldaki aynı ödeme sonradan işlenirse para iki yerde görünürdü. Yanıtta fark önceliklidir.
@@ -861,40 +841,22 @@ export class PosOfflineService {
    * Kasa farkı: kuyruktaki nakit ödeme adisyona işlenemedi (adisyon kapandı,
    * tutar değişti) ya da fazlası işlenemedi. Aynı `clientOpId` ile ikinci istek
    * ilk kaydı döner. Ödeme o anahtarla zaten işlendiyse yeni fark oluşturulmaz:
-   * aynı para hem adisyona hem farka yazılmaz. Nakit asıl kimliğin kalanı olarak zaten farktaysa da
-   * öyle: istemci bu kodda kaydı kuyruktan siler. Var olan farkı `duplicate` dönmek yanlış olurdu:
-   * istemci "kalanı işle" seçeneğinde kalanı yeni kimlikle ödeme olarak gönderirdi.
+   * aynı para hem adisyona hem farka yazılmaz. Nakdi ana kasa kopyası farka yazdıysa ya da
+   * nakit asıl kimliğin kalanı olarak zaten farktaysa da öyle: istemci bu kodda kaydı kuyruktan
+   * siler. Var olan farkı `duplicate` dönmek yanlış olurdu: istemci "kalanı işle" seçeneğinde
+   * kalanı yeni kimlikle ödeme olarak gönderirdi.
    */
   async cashDiff(ctx: StaffCtx, dto: CashDiffDto) {
-    try {
-      const saved = await this.saveCashDiff(ctx, dto);
-      if (!saved.covered) return saved;
-      const { id, amount } = saved.covered;
-      throw new ConflictException({ statusCode: 409, code: 'POS_OP_APPLIED', message: tmsg('Bu nakit kasa farkına yazılmış; ödemeyi yeniden girmeyin. Kasa farkını kontrol edin.'), cashDiffId: id, amount });
-    } catch (e) {
-      // İki eşzamanlı deneme aynı anahtarı boş görebilir. Hatalı işlem kapandıktan
-      // sonra kazanan kaydı yeni işlemde aynı şube ve içerik denetiminden geçir.
-      if (!(e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002')) throw e;
-      const seen = await this.db.run({ accountId: ctx.accountId }, (tx) => this.existingDiff(tx, ctx, dto));
-      if (!seen) throw e;
-      return { diff: seen, duplicate: true };
-    }
+    const saved = await retryClash(() => this.saveCashDiff(ctx, dto));
+    if (!saved.covered) return saved;
+    const { id, amount } = saved.covered;
+    throw new ConflictException({ statusCode: 409, code: 'POS_OP_APPLIED', message: inCashDiffText(), cashDiffId: id, amount });
   }
 
   private diffConflict() {
     // POS_OP_APPLIED istemcide kuyruktan silme anlamına gelir. Başka bir
     // işleme ait sonuçla ödeme uzlaştırılmasın, şube dışı veri de dönmesin.
     return new ConflictException({ statusCode: 409, code: 'POS_CASH_DIFF_CONFLICT', message: 'İşlem kimliği farklı bir kayıtla eşleşiyor. Ödemeyi ve kasa farkını kontrol edin.' });
-  }
-
-  private async existingDiff(tx: Tx, ctx: StaffCtx, dto: CashDiffDto) {
-    const seen = await tx.posCashDiff.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: dto.clientOpId } } });
-    if (seen && (
-      seen.branchId !== ctx.branchId || seen.ticketId !== (dto.ticketId?.toLowerCase() ?? null) ||
-      seen.paymentMethodId !== (dto.paymentMethodId?.toLowerCase() ?? null) ||
-      seen.amount !== dto.amount || seen.resolution !== dto.resolution || seen.reason !== dto.reason
-    )) throw this.diffConflict();
-    return seen;
   }
 
   /**
@@ -925,15 +887,20 @@ export class PosOfflineService {
 
   private saveCashDiff(ctx: StaffCtx, dto: CashDiffDto) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
-      // Ödeme ve "alınmadı" kapatmasıyla aynı kilit: ikisi aynı anda gelirse biri ötekinin sonucunu görür.
+      // Ödeme ve "alınmadı" kapatmasıyla aynı kilitler: biri ötekinin sonucunu görür. İstek adisyonu
+      // tanımayabilir ya da başka adisyonla gelebilir; o zaman sıraya zincir kilidi sokar.
       if (dto.ticketId) await lockTicket(tx, dto.ticketId);
-      const seen = await this.existingDiff(tx, ctx, dto);
-      if (seen) return { diff: seen, duplicate: true };
-      // Nakit, asıl kimliğin kalanı olarak zaten farkta: ikinci fark aynı parayı iki kez sayar.
-      // Bağ kimliğin türetilmesinden gelir; ödeme başka adisyona taşınmış olabilir, adisyon karşılaştırılmaz.
-      const covered = await this.coveredByRest(tx, ctx, dto.clientOpId);
+      await lockPayChain(tx, ctx.accountId, dto.clientOpId);
+      const methodId = dto.paymentMethodId?.toLowerCase() ?? null;
+      const seen = await tx.posCashDiff.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: dto.clientOpId } } });
+      if (seen && seen.branchId === ctx.branchId && seen.ticketId === (dto.ticketId?.toLowerCase() ?? null) && seen.paymentMethodId === methodId &&
+        seen.amount === dto.amount && seen.resolution === dto.resolution && seen.reason === dto.reason) return { diff: seen, duplicate: true };
+      // Cihazın kendi yazdığı farkta başka içerik çakışmadır. Farkı ana kasa kopyası yazdıysa cihaz içeriğini
+      // bilemez; asıl kimliğin kalanı farktaysa nakit zaten oradadır. İkisinde de ikinci fark açılmaz.
+      if (seen && (seen.branchId !== ctx.branchId || !(await this.writtenByHub(tx, ctx, seen)))) throw this.diffConflict();
+      const covered = seen ?? (await restDiffs(tx, ctx, dto.clientOpId))[0];
       if (covered) {
-        if (dto.paymentMethodId && covered.paymentMethodId !== dto.paymentMethodId.toLowerCase()) throw this.diffConflict();
+        if (methodId && covered.paymentMethodId !== methodId) throw this.diffConflict();
         await this.noteDeclared(tx, ctx, dto, covered.id);
         return { covered };
       }

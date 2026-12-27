@@ -75,6 +75,7 @@ import { applyPromotions, type PromoNote } from './promotions';
 import { branchTimezone, manualChoices, ticketPromoLines, ticketPromotions } from './promo-ops';
 import { assertPromoCustomerFree, claimPromoRights, holdsPromoRight, limitedApplied, PromoRightLost } from './promo-rights';
 import { ApprovalNeeded, type AppRefund, isDraft, livePayments, tl, lockOf, paidGuard, opsPolicy, OpsEnv, OpsHost, POS4_COMMANDS, reasonOptions, runOp, ticketDiscounts, TWO_TICKET_COMMANDS, tablePeer, undoPeer, type EventInfo } from './ticket-ops';
+import { lockPayChain, paidIntoDiff, restDiffs } from './pay-chain';
 import { MOVE_UNDO_MS, PAYMENT_ABANDONED, UNDO_OF, UNDO_REMOVE_BUTTON_SECONDS, UNDO_REMOVE_MS, undoExpired } from './ops-policy';
 import { recordPriceChanges } from './sales-bridge';
 // POS-6: mutfağa gönderim, iptal/taşıma fişi (docs/pos-6.md).
@@ -979,7 +980,11 @@ export class PosTicketsService {
     try {
       return await this.runCommand(ctx, id, dto, relayedAt, appRefund);
     } catch (e) {
-      if (e instanceof ConflictException && (e.getResponse() as { code?: string }).code === 'POS_PAYMENT_ABANDONED') await this.noteLatePay(ctx, dto);
+      if (e instanceof ConflictException && (e.getResponse() as { code?: string }).code === 'POS_PAYMENT_ABANDONED') {
+        await this.noteLatePay(ctx, dto);
+        // Kimlik elle kapatılmış olsa da nakit asıl ödemenin kalanıyla farka yazılmış olabilir: ileti yeniden girmeye çağırmasın.
+        if ((await this.db.run({ accountId: ctx.accountId }, (tx) => restDiffs(tx, ctx, dto.clientOpId))).length) throw paidIntoDiff();
+      }
       throw e;
     }
   }
@@ -1721,6 +1726,7 @@ export class PosTicketsService {
       await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_tickets WHERE id IN (${id}::uuid, ${peer}::uuid) ORDER BY id FOR UPDATE`);
     }
     await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_tickets WHERE id = ${id}::uuid FOR UPDATE`);
+    if (dto.type === 'PAY') await lockPayChain(tx, ctx.accountId, dto.clientOpId);
     // Beklediğimiz komut aynı işlem olabilir. Kilidi aldıktan sonra kontrol et
     // ki tekrar, sürüm çakışmasına düşmeden kayıtlı kalem kimliklerini alsın.
     const seen = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: dto.clientOpId } }, select: { ticketId: true, type: true, payload: true } });
@@ -1747,6 +1753,9 @@ export class PosTicketsService {
       }
       return { ticket, duplicate: true, ...addedLines(seen), ...droppedNotesOf(seen.payload) };
     }
+    // Kuyruktan gelen nakdin tamamı, bu istek yoldayken farka yazıldı: işlenirse iki kez sayılır (bkz. `heldBefore`).
+    if (dto.type === 'PAY' && dto.offline && typeof dto.amount === 'number' &&
+        await tx.posCashDiff.findFirst({ where: { accountId: ctx.accountId, branchId: ctx.branchId, clientOpId: dto.clientOpId, amount: { gte: dto.amount } }, select: { id: true } })) throw paidIntoDiff();
     let t = await this.load(tx, ctx, id);
     // Paket durumunu, tutarını ve kurye hesabını yalnız paket komutu birlikte değiştirebilir.
     if (t.channel && t.channel !== 'QR_ORDER' || (TWO_TICKET_COMMANDS.has(dto.type) && dto.targetTicketId &&

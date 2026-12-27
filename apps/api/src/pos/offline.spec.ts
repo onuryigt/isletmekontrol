@@ -30,13 +30,15 @@ describe('POS-10a yeniden oynatma hatası', () => {
 describe('POS-10b kasa farkı tekrarları', () => {
   const ctx = { accountId: 'a', branchId: 'b' } as StaffCtx;
   const body = { clientOpId: 'op', ticketId: 't', paymentMethodId: 'cash', amount: 2000, reason: 'TICKET_CLOSED', resolution: 'REFUNDED' } as const;
-  const diff = { ...body, id: 'd', branchId: 'b', staffName: 'Ayşe' };
+  const diff = { ...body, id: 'd', branchId: 'b', staffName: 'Ayşe', createdAt: new Date() };
   const paid = { id: 'p', status: 'SUCCESS', paymentMethodId: 'cash', amount: body.amount, ticketId: 't', ticket: { branchId: 'b' } };
   const conflict = { response: { code: 'POS_CASH_DIFF_CONFLICT', statusCode: 409 } };
 
-  function harness(seen: unknown, payment: unknown = null) {
+  /** `byHub`: farkı ana kasa kopyasının yazdığını gösteren işlem kaydı. */
+  function harness(seen: unknown, payment: unknown = null, byHub: unknown = null) {
     const tx = {
       $queryRaw: jest.fn(),
+      auditLog: { findFirst: jest.fn().mockResolvedValue(byHub) },
       posCashDiff: { findUnique: jest.fn().mockResolvedValue(seen), create: jest.fn() },
       posTicketPayment: { findUnique: jest.fn().mockResolvedValue(payment) },
       posTicketEvent: { findUnique: jest.fn().mockResolvedValue(null) },
@@ -57,6 +59,11 @@ describe('POS-10b kasa farkı tekrarları', () => {
       expect(tx.posCashDiff.create).not.toHaveBeenCalled();
     },
   );
+
+  it.each([{ branchId: 'başka' }, { paymentMethodId: 'başka' }])('farkı ana kasa yazmış olsa da başka şube ya da yöntem çakışmadır %j', async (change) => {
+    const { service } = harness({ ...diff, ...change }, null, { id: 'iz' });
+    await expect(service.cashDiff(ctx, body)).rejects.toMatchObject(conflict);
+  });
 
   it.each([{ ticket: { branchId: 'başka' } }, { ticketId: 'başka' }, { status: 'VOIDED' }, { paymentMethodId: 'kart' }])('başka ödeme için kuyruktan silme talimatı vermez %j', async change => {
     const { service, tx } = harness(null, { ...paid, ...change });

@@ -427,6 +427,118 @@ describe('Yerel merkez: ana kasa üzerinden nakit ödeme', () => {
       }
       expect([...seen].sort()).toEqual(['fark', 'ödeme']);
     });
+
+    /** Cihazın kasa farkı isteği; `ticketId` verilmezse cihaz adisyonu tanımıyordur. */
+    const declare = (clientOpId: string, extra: Record<string, unknown> = {}) =>
+      own.post('/pos/offline/cash-diffs').send({ clientOpId, paymentMethodId: cash, amount: 10000, resolution: 'KEPT', reason: 'TICKET_CLOSED', ...extra });
+    const total = async (...ids: string[]) =>
+      (await k.db.query('SELECT coalesce(sum(amount), 0)::int AS n FROM pos_cash_diffs WHERE ticket_id = ANY($1::uuid[]) OR client_op_id = ANY($1::uuid[])', [ids])).rows[0].n as number;
+
+    it('farkı ana kasa kopyası yazdıysa cihazın kasa farkı isteği çözülmüş döner; cihazın kendi yazdığı farkta eşitlik aranır', async () => {
+      // Kapatılmış türetilmiş kimliğin kendi kopyası önce geldi: fark doğrudan o kimlikle yazıldı.
+      const a = await partial();
+      await abandon(a.t, a.rest.clientOpId, 10000);
+      const wrote = (await one(k2Pay(a.t, a.rest))).held;
+      expect(wrote).toMatchObject({ applied: 0, amount: 10000 });
+      await one(k2Pay(a.t, a.body));
+      for (const extra of [{}, { resolution: 'REFUNDED' }, { ticketId: a.t.id, amount: 7000 }]) {
+        const r = await declare(a.rest.clientOpId, extra).expect(409);
+        expect(r.body).toMatchObject({ code: 'POS_OP_APPLIED', cashDiffId: wrote.cashDiffId, amount: 10000 });
+      }
+      expect((await declare(a.rest.clientOpId, { paymentMethodId: card }).expect(409)).body.code).toBe('POS_CASH_DIFF_CONFLICT');
+      expect(await money(a.t)).toEqual({ paid: [], diffs: [2000, 10000] });
+      // Kapatma yok: adisyon ödenmişti, nakdin tamamı ana kasadan farka yazıldı; kasiyer iade ettiğini söylüyor.
+      const t = await ticketWith([pide]);
+      await one(k2Pay(t, pay(t, 12000, 12000)));
+      const late = pay(t, 12000, 12000);
+      const { cashDiffId } = (await one(k2Pay(t, late))).held;
+      const say = { ticketId: t.id, amount: 12000, resolution: 'REFUNDED' };
+      const both = await Promise.all([declare(late.clientOpId, say), declare(late.clientOpId, say)]);
+      expect(both.map((r) => [r.status, r.body.code])).toEqual([[409, 'POS_OP_APPLIED'], [409, 'POS_OP_APPLIED']]);
+      expect((await k.db.query(`SELECT meta FROM audit_logs WHERE action = 'pos.cash_diff_declared' AND entity_id = $1`, [cashDiffId])).rows).toHaveLength(1);
+      expect(await money(t)).toEqual({ paid: [12000], diffs: [12000] });
+      // Bir kısmı adisyona işlendi, fazlası ana kasadan farkta: "kalanı işle" isteği yeni ödeme türetmesin diye yine 409.
+      const u = await ticketWith([pide, ayran]);
+      await one(k2Pay(u, pay(u, 10000, 15000)));
+      const over = pay(u, 12000, 15000);
+      expect((await one(k2Pay(u, over))).held).toMatchObject({ applied: 5000, amount: 7000 });
+      expect((await declare(over.clientOpId, { ticketId: u.id, amount: 7000, resolution: 'REFUNDED', reason: 'OVERPAID' }).expect(409)).body.code).toBe('POS_OP_APPLIED');
+      // Cihazın kendi yazdığı fark: başka tutar ya da karar hâlâ çakışmadır.
+      const w = await ticketWith([pide]);
+      const mine = randomUUID();
+      await declare(mine, { ticketId: w.id }).expect(201);
+      expect((await declare(mine, { ticketId: w.id }).expect(201)).body.duplicate).toBe(true);
+      expect((await declare(mine, { ticketId: w.id, resolution: 'REFUNDED' }).expect(409)).body.code).toBe('POS_CASH_DIFF_CONFLICT');
+    });
+
+    it('adisyonsuz ya da başka adisyonla gelen kasa farkı, asıl kimliğin ana kasa kopyasıyla aynı anda gelse de nakit bir kez yazılır', async () => {
+      const other = await ticketWith([pide]);
+      const got: number[] = [];
+      for (let i = 0; i < 24; i++) {
+        const { t, body, rest } = await partial();
+        const [d, h] = await Promise.all([
+          new Promise((r) => setTimeout(r, (i % 8) * 3)).then(() => declare(rest.clientOpId, i % 2 ? { ticketId: other.id } : {})),
+          one(k2Pay(t, body)),
+        ]);
+        expect([201, 409]).toContain(d.status);
+        if (d.status === 409) expect(d.body.code).toBe('POS_OP_APPLIED');
+        expect(['ok', 'duplicate']).toContain(h.status);
+        got.push(await total(t.id, rest.clientOpId));
+      }
+      expect(got).toEqual(got.map(() => 12000));
+    });
+
+    it('aynı kimliğin ödemesi, kapatması ve adisyonsuz kasa farkı aynı anda gelirse nakit bir yerdedir ve istek hata vermez', async () => {
+      const other = await ticketWith([pide]);
+      for (let i = 0; i < 16; i++) {
+        const t = await ticketWith([pide]);
+        const body = pay(t, 12000, 12000, { tendered: 12000 });
+        const [p, d] = await Promise.all([
+          queue(t, body),
+          new Promise((r) => setTimeout(r, (i % 8) * 3)).then(() => declare(body.clientOpId, { amount: 12000 })),
+        ]);
+        expect([p.status, d.status]).toEqual(['ok', d.status === 201 ? 201 : 409]);
+        expect([(await money(t)).paid, await total(body.clientOpId)]).toEqual(d.status === 201 ? [[], 12000] : [[12000], 0]);
+        // Türetilmiş kimlik başka adisyonda kapatılırken asıl kimliğin kopyası gelir.
+        const x = await partial();
+        const [a, h] = await Promise.all([
+          own.post(`/pos/ops/${x.rest.clientOpId}/abandon`).send({ ticketId: other.id, startedByMembershipId: s.waiter.membershipId, amount: 10000 }),
+          new Promise((r) => setTimeout(r, (i % 4) * 4)).then(() => one(k2Pay(x.t, x.body))),
+        ]);
+        expect([a.status, h.status]).toEqual([200, 'ok']);
+        expect(await money(x.t)).toEqual({ paid: [], diffs: [2000, 10000] });
+      }
+    });
+
+    it('kimliğin hem kendi kalan farkı hem asıl kimliğin kalan farkı varsa toplam hepsini sayar', async () => {
+      const { t, body, rest } = await partial();
+      await diff(t, rest.clientOpId, 1000);
+      await abandon(t, rest.clientOpId, 10000);
+      expect((await one(k2Pay(t, rest))).held).toMatchObject({ applied: 0, amount: 10000 });
+      expect((await one(k2Pay(t, { ...body, tip: 500, tendered: 12500 }))).held).toMatchObject({ applied: 0, amount: 12500 });
+      expect(await money(t)).toEqual({ paid: [], diffs: [2000, 1000, 9000, 500] });
+      const held = { applied: 0, amount: 10500, reason: 'PAYMENT_ABANDONED' };
+      expect((await queue(t, rest)).held).toMatchObject(held);
+      expect((await one(k2Pay(t, rest))).held).toMatchObject(held);
+    });
+
+    it('türetilmiş kimlik başka adisyonda elle kapatılmışsa da nakit asıl kimliğin kalan farkındadır', async () => {
+      const { t, body, rest } = await partial();
+      const moved = await ticketWith([pide]);
+      await abandon(moved, rest.clientOpId, 10000);
+      const { cashDiffId } = (await one(k2Pay(t, body))).held;
+      for (const extra of [{ ticketId: moved.id }, {}, { ticketId: moved.id, resolution: 'REFUNDED' }])
+        expect((await declare(rest.clientOpId, extra).expect(409)).body).toMatchObject({ code: 'POS_OP_APPLIED', cashDiffId, amount: 10000 });
+      const held = { applied: 0, amount: 10000, cashDiffId };
+      expect(await queue(moved, rest)).toMatchObject({ status: 'ok', held });
+      expect(await one(k2Pay(moved, rest))).toMatchObject({ status: 'ok', held });
+      expect((await own.get(`/pos/ops/${rest.clientOpId}`).expect(200)).body).toMatchObject({ applied: false, cashDiff: { id: cashDiffId, amount: 10000 } });
+      // Doğrudan gelirse ileti parayı yeniden girmeye çağırmaz.
+      const refused = (await direct(moved, rest).expect(409)).body;
+      expect(refused.code).toBe('POS_PAYMENT_ABANDONED');
+      expect(refused.message).toMatch(/kasa farkına yazılmış.*yeniden girmeyin/);
+      expect([await money(t), await money(moved)]).toEqual([{ paid: [], diffs: [2000, 10000] }, { paid: [], diffs: [] }]);
+    });
   });
 
   it('kalan kısmen yetiyorsa kalan kadarı adisyona, fazlası kasa farkına; kalan değişip yetiyorsa ödeme işlenir', async () => {
