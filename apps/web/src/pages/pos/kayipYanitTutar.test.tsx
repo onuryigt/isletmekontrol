@@ -18,14 +18,16 @@ afterEach(() => {
 
 it.each([
   { ad: 'kısa dönüşte' },
+  { ad: 'işlem listesiyle kısa dönüşte', liste: true },
+  { ad: 'işlem listesiyle eski sürümden iki kez yenilenince', liste: true, yenile: true, tekrar: true, eski: true },
   { ad: 'sayfa yenilenince', yenile: true },
   { ad: 'cihaz deposu boşken sayfa yenilenince', yenile: true, bosDepo: true },
   { ad: 'kayıtlar geç okunurken sayfa yenilenince', yenile: true, yavas: true },
   { ad: 'iki kez yenilenince', yenile: true, tekrar: true },
   { ad: 'eski sürümden iki kez yenilenince', yenile: true, tekrar: true, eski: true },
-])('yanıtı kaybolan ürün $ad iki kez sayılmaz', async ({ yenile, bosDepo, yavas, tekrar, eski }) => {
+])('yanıtı kaybolan ürün $ad iki kez sayılmaz', async ({ yenile, bosDepo, yavas, tekrar, eski, liste }) => {
   const factory = new IDBFactory();
-  const srv = offlineServer();
+  const srv = offlineServer({ appliedOps: liste });
   const asil = srv.fetchImpl;
   let yeniden = false;
   let kayip = false; let kapali = false; let kilit = 0; let degistir: ((t: Ticket) => Ticket) | null = null;
@@ -113,7 +115,18 @@ it.each([
     expect(toplam()).toContain('₺75,00');
   }
 
-  if (eski) expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeDisabled();
+  // Yalnızca sunucunun işlem listesi yanıtı kaybolan eklemeyi kesinleştirir.
+  const kontrolEt = () => {
+    const nakit = screen.getByRole('button', { name: 'Nakit ile öde' });
+    if (liste) {
+      expect(screen.queryByText('Tahmini toplam')).not.toBeInTheDocument();
+      expect(nakit).toBeEnabled();
+    } else {
+      expect(screen.getByText('Tahmini toplam')).toBeVisible();
+      expect(nakit).toBeDisabled();
+    }
+  };
+  if (eski) await waitFor(kontrolEt, uzun);
 
   // Başka kasanın ödemesi beklemeden görünür.
   if (!yenile) {
@@ -122,8 +135,9 @@ it.each([
     await waitFor(() => expect(kilit).toBeGreaterThan(simdi), { timeout: 30_000 });
     await waitFor(() => expect(document.body.textContent).toMatch(/Ödenen/), uzun);
     expect(toplam()).toContain('₺75,00');
-    expect(screen.getByText('Tahmini toplam')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeDisabled();
+    expect(screen.getByLabelText('Ödenen')).toHaveTextContent('₺15,00');
+    expect(screen.getByLabelText('Kalan')).toHaveTextContent(liste ? '₺60,00' : 'Kalan —');
+    kontrolEt();
     degistir = null;
   }
 

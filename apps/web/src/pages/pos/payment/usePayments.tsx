@@ -60,6 +60,7 @@ import { useApproval } from './useApproval';
 type Notice = { severity: 'error' | 'warning' | 'success' | 'info'; text: string; sticky?: boolean; reviewOpId?: string };
 
 export interface PaymentDeps {
+  cashierId?: string;
   prepareExternal?(methodId: string, amount: number, ticket: Ticket, intent: import('../../../lib/pos').PayFields): Promise<void>;
   cancelExternal?(attempted?: boolean): void;
   hubOutdated?: boolean;
@@ -239,6 +240,51 @@ export function usePayments(d: PaymentDeps) {
   const [cashSplitOpen, setCashSplitOpen] = useState(false);
   const [startSplit, setStartSplit] = useState(false);
   const [screen, setScreen] = useState(false);
+  // Eski sunucular PAYING ile aynı anda hesap isteği de oluşturuyor.
+  // Bu pencerenin açılışından önceki isteği sakla, sonradan gelen gerçek isteği silme.
+  const stage = useRef<{ before: Ticket; closing: boolean; result?: Ticket } | null>(null);
+  useLayoutEffect(() => () => { stage.current = null; },
+    [d.server?.id, d.server?.tableId, d.cashierId]);
+
+  const restoreStage = useCallback(() => {
+    const dd = ref.current;
+    const cur = dd.server;
+    const active = stage.current;
+    if (!active?.closing || !active.result || !cur || !sameSale(active.before, cur, dd)) return;
+    // Kesintide kapatılan pencereyi aynı kasiyer ve masada bağlantı dönünce temizle.
+    if (cur.version < active.result.version || !dd.online || dd.readOnly || !dd.payAllowed || dd.queue?.hubCash) return;
+    stage.current = null;
+    if (!cur.payingAt || cur.payingAt !== active.result.payingAt || cur.status !== 'OPEN') return;
+    const requested = cur.billRequestedAt && cur.billRequestedAt !== cur.payingAt;
+    void dd.run({ type: 'SET_STAGE', stage: requested ? 'BILL' : 'ORDERING' }).catch(() => undefined);
+  }, []);
+  useEffect(restoreStage, [d.server, d.online, d.readOnly, d.payAllowed, d.queue?.hubCash, restoreStage]);
+
+  const beginStage = useCallback(() => {
+    const dd = ref.current;
+    const cur = dd.server;
+    if (!cur?.tableId || cur.status !== 'OPEN' || dd.queue?.hubCash || !dd.online || dd.readOnly || !dd.payAllowed) return;
+    const active = stage.current;
+    if (active && sameSale(active.before, cur, dd) && (!active.result || active.result.payingAt === cur.payingAt)) {
+      active.closing = false;
+      return;
+    }
+    const mark = { before: cur, closing: false, result: cur.payingAt ? cur : undefined };
+    stage.current = mark;
+    if (cur.payingAt) return;
+    void dd.run({ type: 'SET_STAGE', stage: 'PAYING' }).then(result => {
+      if (stage.current !== mark) return;
+      if (!result?.payingAt || !sameSale(cur, result, ref.current)) { stage.current = null; return; }
+      mark.result = result;
+      restoreStage();
+    }).catch(() => { if (stage.current === mark) stage.current = null; });
+  }, [restoreStage]);
+
+  const leaveStage = useCallback(() => {
+    if (!stage.current) return;
+    stage.current.closing = true;
+    restoreStage();
+  }, [restoreStage]);
   const [step, setStep] = useState<ScopedStep | null>(null);
   const [special, setSpecial] = useState<Special | null>(null);
   const correction = useRef<Correction | null>(null);
@@ -383,6 +429,7 @@ export function usePayments(d: PaymentDeps) {
     Number.isSafeInteger(amounts.remaining) && amounts.remaining >= (cashSplitOpen ? 1 : 2) && splitCash.length > 0;
 
   const closeAll = useCallback(() => {
+    stage.current = null;
     setCashSplitOpen(false);
     setStep(null);
     setSpecial(null);
@@ -681,9 +728,9 @@ export function usePayments(d: PaymentDeps) {
       const dialog = !oneTouch || s.confirmPayment || usesCashStep(m) || SPECIAL_KINDS.has(m.kind);
       // Ana kasaya bağlıyken aşama bildirimi ödeme yolunu kuyruğa
       // çevirebilir. Kart ayırması zaten diğer kasaları koruyor.
-      if (dialog && !dd.queue?.hubCash && dd.server?.tableId && !dd.server.payingAt) void dd.run({ type: 'SET_STAGE', stage: 'PAYING' }).catch(() => undefined);
+      if (dialog) beginStage();
     },
-    [paying, blocked, states, choose, s.confirmPayment],
+    [paying, blocked, states, choose, s.confirmPayment, beginStage],
   );
 
   const openScreen = useCallback((split = false) => {
@@ -696,26 +743,19 @@ export function usePayments(d: PaymentDeps) {
     }
     setStartSplit(split);
     setScreen(true);
-    if (!dd.queue?.hubCash && dd.server.tableId && dd.server.status === 'OPEN' && !dd.server.payingAt && !dd.readOnly) void dd.run({ type: 'SET_STAGE', stage: 'PAYING' }).catch(() => undefined);
-  }, [blocked, offlineSplit]);
+    beginStage();
+  }, [blocked, offlineSplit, beginStage]);
 
   const closeScreen = useCallback(() => {
     setScreen(false);
-    const dd = ref.current;
-    const cur = dd.server;
-    if (!dd.queue?.hubCash && cur?.tableId && cur.status === 'OPEN' && cur.payingAt && !dd.readOnly) void dd.run({ type: 'SET_STAGE', stage: cur.billRequestedAt ? 'BILL' : 'ORDERING' }).catch(() => undefined);
-  }, []);
+    leaveStage();
+  }, [leaveStage]);
 
   const cancelStep = useCallback(() => {
     if (step?.reserved && !payLock.current) ref.current.cancelExternal?.(tried.current);
     setStep(null);
-    if (!screen && step && !payLock.current) {
-      const dd = ref.current;
-      const cur = dd.server;
-      if (cur?.tableId && sameSale(step.ticket, cur, dd) &&
-          cur.status === 'OPEN' && cur.payingAt && !dd.readOnly && dd.payAllowed) void dd.run({ type: 'SET_STAGE', stage: cur.billRequestedAt ? 'BILL' : 'ORDERING' }).catch(() => undefined);
-    }
-  }, [screen, step]);
+    if (!screen && step && !payLock.current) leaveStage();
+  }, [screen, step, leaveStage]);
 
   const restartCash = () => {
     const dd = ref.current;
