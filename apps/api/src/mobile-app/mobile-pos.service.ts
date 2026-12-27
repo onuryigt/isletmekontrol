@@ -40,6 +40,7 @@ import { memberGone, MobileAppService } from './mobile-app.service';
 import { tmsg } from '../i18n/msg';
 import { t } from '../i18n/dictionary';
 import { accountLanguage } from '../i18n/language';
+import { ensurePaymentMethods } from '../pos/payment-methods.service';
 
 /** Uygulama ödemesinin adisyondaki yöntemi (var olan MOBILE türü; sağlayıcı anahtarı). */
 export { APP_METHOD_PROVIDER } from './mobile-pay';
@@ -274,6 +275,8 @@ export class MobilePosService {
   private async appMethod(tx: Tx, accountId: string, businessId: string) {
     const found = await tx.posPaymentMethod.findFirst({ where: { accountId, businessId, kind: 'MOBILE', provider: APP_METHOD_PROVIDER, archivedAt: null } });
     if (found) return found;
+    // Önce hazırlar açılır: işletmenin ilk yöntemi bu olursa nakit ve kart hiç açılmaz.
+    await ensurePaymentMethods(tx, accountId, businessId);
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'mobil-odeme-yontemi:' + businessId},0))`;
     return (await tx.posPaymentMethod.findFirst({ where: { accountId, businessId, kind: 'MOBILE', provider: APP_METHOD_PROVIDER, archivedAt: null } }))
       ?? tx.posPaymentMethod.create({ data: { accountId, businessId, kind: 'MOBILE', name: APP_METHOD_NAME, provider: APP_METHOD_PROVIDER, terminalType: 'NONE', allowCloseWithoutIntegration: true, sortOrder: 90 } });
