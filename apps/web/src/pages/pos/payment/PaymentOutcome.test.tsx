@@ -160,3 +160,46 @@ describe('kasa yanıt beklerken açık adisyon değişirse', () => {
     expect(run).toHaveBeenCalledOnce();
   });
 });
+
+describe('ödeme aşamasından vazgeçme', () => {
+  const table = { ...initial, payingAt: null, billRequestedAt: null };
+  const paying = { ...table, version: 6, payingAt: '12:10', billRequestedAt: '12:10' };
+  it.each([
+    [null, 'ORDERING'],
+    ['12:00', 'BILL'],
+  ] as const)('önceki hesap isteğini korur (%s)', async (billRequestedAt, stage) => {
+    const { run, update } = setup(M.cash, {}, { ...table, billRequestedAt });
+    const result = { ...paying, billRequestedAt: billRequestedAt ?? paying.payingAt };
+    run.mockResolvedValue(result);
+    await act(async () => { fireEvent.click(screen.getByText('Öde')); });
+    update(result);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Vazgeç/ })); });
+    expect(run.mock.calls.map(([cmd]) => cmd.stage)).toEqual(['PAYING', stage]);
+  });
+
+  it.each(['aynı masa', 'başka adisyon', 'yetki kaybı', 'kasiyer değişimi'])('geciken yanıtta %s', async mode => {
+    const { run, update } = setup(M.cash, {}, table);
+    let finish!: (ticket: Ticket) => void;
+    run.mockReturnValueOnce(new Promise<Ticket>(resolve => { finish = resolve; })).mockResolvedValue(table);
+    fireEvent.click(screen.getByText('Öde'));
+    fireEvent.click(screen.getByRole('button', { name: /Vazgeç/ }));
+    expect(run).toHaveBeenCalledTimes(1);
+    update(mode === 'başka adisyon' ? { ...paying, id: 'other' } : paying, { payAllowed: mode !== 'yetki kaybı', cashierId: mode === 'kasiyer değişimi' ? 'other' : undefined });
+    await act(async () => finish(paying));
+    expect(run.mock.calls.map(([cmd]) => cmd.stage)).toEqual(mode === 'aynı masa' ? ['PAYING', 'ORDERING'] : ['PAYING']);
+  });
+
+  it('ilk pencere kapanıp yeniden açılmışsa geç yanıt ikinci pencereyi kapatmaz', async () => {
+    const { run, update } = setup(M.cash, {}, table);
+    let finish!: (ticket: Ticket) => void;
+    run.mockReturnValueOnce(new Promise<Ticket>(resolve => { finish = resolve; })).mockResolvedValue(table);
+    fireEvent.click(screen.getByText('Öde'));
+    fireEvent.click(screen.getByRole('button', { name: /Vazgeç/ }));
+    fireEvent.click(screen.getByText('Öde'));
+    update(paying);
+    await act(async () => finish(paying));
+    expect(run).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: /Vazgeç/ }));
+    expect(run.mock.calls.map(([cmd]) => cmd.stage)).toEqual(['PAYING', 'ORDERING']);
+  });
+});
