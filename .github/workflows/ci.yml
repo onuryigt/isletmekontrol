@@ -1,8 +1,14 @@
 name: CI
+run-name: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'CI · Taslak (birleştirme onayı vermez)' || 'CI · Tam doğrulama' }} · ${{ github.head_ref || github.ref_name }}
 on:
   push:
     branches: [main, test/pos]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+# Aynı taslakta çalışan işi kesmeden en yeni bekleyeni tut. Hazır ve push koşuları bağımsızdır.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.event.pull_request.draft && github.run_attempt == '1' && format('taslak-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: false
 # Testler GitHub makinelerinde koşar: depo herkese açıkken dışarıdan gelen kod
 # kendi makinelerimize ulaşmasın. Yazma yetkisi yalnız pos-ready işindedir.
 permissions:
@@ -11,7 +17,26 @@ permissions:
 env:
   NODE_OPTIONS: --max-old-space-size=4096
 jobs:
+  kapsam:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      profile: ${{ steps.plan.outputs.profile }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: node --test .github/ci/draft.test.mjs
+      - id: plan
+        run: node .github/ci/draft.mjs
   api:
+    needs: kapsam
+    if: github.event_name == 'push' || !github.event.pull_request.draft || needs.kapsam.outputs.profile == 'full'
     strategy:
       fail-fast: false
       matrix:
@@ -47,6 +72,8 @@ jobs:
       - if: matrix.suite != 'unit'
         run: npm run test:db -w apps/api -- --shard=${{ matrix.suite }}
   web:
+    needs: kapsam
+    if: github.event_name == 'push' || !github.event.pull_request.draft || needs.kapsam.outputs.profile == 'full'
     strategy:
       fail-fast: false
       matrix:
@@ -65,6 +92,8 @@ jobs:
       - if: matrix.suite != 'build'
         run: npm test -w apps/web -- --shard=${{ matrix.suite }}
   mobile:
+    needs: kapsam
+    if: github.event_name == 'push' || !github.event.pull_request.draft || needs.kapsam.outputs.profile == 'full' || needs.kapsam.outputs.profile == 'mobile'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -81,6 +110,8 @@ jobs:
       - run: npm run typecheck
       - run: npm test
   deploy:
+    needs: kapsam
+    if: github.event_name == 'push' || !github.event.pull_request.draft || needs.kapsam.outputs.profile == 'full'
     # Öteki testleri beklemez; sürümün işaretlenmesi (pos-ready) hepsini bekler.
     # Üretim kurulumunun uçtan uca denemesi: imajlar, HTTPS, kayıt/giriş,
     # yedek, geri yükleme denemesi ve felaket provası (deploy/smoke-test.sh),
@@ -104,6 +135,8 @@ jobs:
       - run: deploy/smoke-test.sh
       - run: deploy/deploy-test.sh
   sunucu-betikleri:
+    needs: kapsam
+    if: github.event_name == 'push' || !github.event.pull_request.draft || needs.kapsam.outputs.profile == 'full'
     # roofpos.com sunucusunda root olarak çalışan betikler: kurulum, otomatik yayın, nginx.
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -120,6 +153,8 @@ jobs:
           sudo systemctl disable --now nginx
           ROOF_NGINX=/usr/sbin/nginx python3 -B deploy/roofpos/test_nginx_kur.py
   gecisler:
+    needs: kapsam
+    if: github.event_name == 'push' || !github.event.pull_request.draft || needs.kapsam.outputs.profile == 'full'
     # Yayımlanmış veritabanı geçişi değişmez: yayın dalıyla karşılaştırmak için bütün geçmiş gerekir.
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -129,6 +164,25 @@ jobs:
           fetch-depth: 0
       - run: python3 -B deploy/test_yayin_gecisleri.py
       - run: python3 -B deploy/yayin-gecisleri.py
+  # Yalnız incelemeye açılmış PR'da, aynı çalışmadaki tüm gruplar başarılıysa onay ver.
+  # Atlama da hata sayılır. Taslakta bu işin atlanması birleşim izni değildir.
+  tam-kontrol:
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.draft == false }}
+    needs: [kapsam, api, web, mobile, deploy, sunucu-betikleri, gecisler]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Tam denetimi doğrula
+        env:
+          PROFIL: ${{ needs.kapsam.outputs.profile }}
+          SONUCLAR: ${{ toJSON(needs) }}
+          UC: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$PROFIL" = full
+          jq -e 'length == 7 and all(.[]; .result == "success")' <<< "$SONUCLAR"
+          echo "Tam denetim geçti. PR sürümü $UC" >> "$GITHUB_STEP_SUMMARY"
   pos-ready:
     if: github.event_name == 'push' && github.repository == 'onuryigt/isletmekontrol' && github.ref == 'refs/heads/test/pos'
     needs: [api, web, mobile, deploy, sunucu-betikleri, gecisler]
