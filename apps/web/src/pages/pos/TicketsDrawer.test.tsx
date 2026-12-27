@@ -180,3 +180,29 @@ it.each([false, true])('bildirilmeyen iki kapanışta arama hesap atlamaz (ilk l
   expect(screen.queryByText('Deniz 2')).toBeNull();
   expect(page.mock.calls.length).toBeLessThanOrEqual(3);
 });
+
+it('arama baştan alınınca cihazdaki siparişi ve daha yeni adisyonu korur', async () => {
+  const all = Array.from({ length: 101 }, (_, i) => ({
+    ...base, id: 'koru-' + i, number: i + 1, customerName: 'Deniz ' + (i + 1),
+  }));
+  const local: LocalTicket[] = [
+    { ...all[0], localOnly: true, number: 0, tempNumber: 7, customerName: 'Deniz Yerel' },
+    { ...all[1], version: base.version + 1, customerName: 'Deniz Güncel' },
+    all[2],
+  ];
+  let live = all;
+  const page = vi.fn(async (_q: string, _order: string, skip: number, previous: Ticket[] = []) => {
+    const rows = live.slice(skip, skip + 100);
+    return { tickets: rows, count: rows.length, previous };
+  });
+  render(<TicketsDrawer {...props} mode="OPEN" tickets={local} loadPage={page} />);
+  search('Deniz');
+  await screen.findByText('Deniz 100');
+  live = all.slice(3);
+  await userEvent.click(screen.getByRole('button', { name: 'Daha fazla göster' }));
+  expect(await screen.findByText('Deniz 101')).toBeVisible();
+  expect(screen.getByText('Deniz Yerel')).toBeVisible();
+  expect(screen.getByText('Deniz Güncel')).toBeVisible();
+  expect(screen.queryByText('Deniz 3')).toBeNull();
+  expect(page.mock.calls.map(args => args[2])).toEqual([0, 99, 0]);
+});
