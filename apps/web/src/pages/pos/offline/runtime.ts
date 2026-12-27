@@ -273,7 +273,7 @@ export class OfflineRuntime {
   private tempChain: Promise<unknown> = Promise.resolve();
   private itemNames = new Map<string, string>();
   /** Yazdırma paketinin son istendiği an (10 dakikada bir tazelenir). */
-  private kitAt = 0;
+  private kitNextAt = 0;
   private kitRequest = 0;
   private reportFlight?: Promise<void>;
   private revoking = new Set<string>();
@@ -709,7 +709,7 @@ export class OfflineRuntime {
   stop() {
     this.started = false;
     this.kitRequest++;
-    this.kitAt = 0;
+    this.kitNextAt = 0;
     this.resetQueueReport();
     for (const s of this.stops.splice(0)) s();
     this.conn.stop();
@@ -833,7 +833,7 @@ export class OfflineRuntime {
     this.pendingReports = [];
     this.reportFlight = undefined;
     this.kitRequest++;
-    this.kitAt = 0;
+    this.kitNextAt = 0;
     this.hubOwner = owner;
     this.terminalId = id;
     if (id) this.lostWrite = this.lostWrite.then(async () => {
@@ -2023,20 +2023,30 @@ export class OfflineRuntime {
 
   /** Bağlantı geldi ve kuyruk boşaldı: yazdırmalar yoklanır; kesikte eklenen ürünler mutfağa (AUTO) ya da sorulur (ASK). */
   /** Kesikte kasanın fişi kendisi basabilmesi için gerekenleri tazeler (çevrimiçiyken). */
-  async refreshPrintKit() {
+  async refreshPrintKit(force = false) {
+    if (force) {
+      // Yeni ayar gelince eski istek artık bu terminalin paketini değiştiremez.
+      this.kitNextAt = 0;
+      this.kitRequest++;
+    }
     const token = this.o.getSessionToken();
-    if (this.conn.offline || !token || Date.now() - this.kitAt < 600_000) return;
+    const now = Date.now();
+    if (this.conn.offline || !token || now < this.kitNextAt) return;
     const device = this.o.getDeviceToken();
     if (!device || device !== readTerminalToken()) return;
-    this.kitAt = Date.now();
+    this.kitNextAt = now + 600_000;
+    const request = ++this.kitRequest;
     try {
-      const request = ++this.kitRequest;
       const kit = await this.api(token).printKit();
       if (request !== this.kitRequest || device !== this.o.getDeviceToken() ||
           device !== readTerminalToken()) return;
       saveKit(kit);
-    } catch {
-      /* eski paket kalır */
+    } catch (err) {
+      // Ağ hatasında normal on dakikalık süreyi bekleme. Kuyruk boşaldıkça da istek yağdırma.
+      if (request === this.kitRequest && (err instanceof TypeError ||
+          (err instanceof ApiError && (err.status === 0 || err.status >= 500)))) {
+        this.kitNextAt = now + 10_000;
+      }
     }
   }
 

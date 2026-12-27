@@ -408,6 +408,21 @@ describe('masa planı (POS-3)', () => {
     expect(await screen.findByRole('button', { name: /^Çay, ₺18,00/ }, { timeout: 5000 })).toBeInTheDocument();
   });
 
+  it('yazdırma paketi açılışta alınır, ayar değişince eski logo beklemeden kaldırılır', async () => {
+    const { loadKit } = await import('./offline/localPrint');
+    const live = liveChannel();
+    let logo = true;
+    const kit = () => ({ version: 1, printers: [], terminalName: logo ? 'Önce' : 'Sonra',
+      ...(logo ? { billLogoByColumns: {} } : {}) });
+    renderPos(baseRoutes(cfgOf({}), () => floorOf([table({})]), { 'GET /pos/print/kit': kit }), live);
+    await waitFor(() => expect(live.opened).toBe(1));
+    await waitFor(() => expect(loadKit()?.terminalName).toBe('Önce'), { timeout: 3000 });
+    logo = false;
+    live.push('settings', { type: 'settings' });
+    await waitFor(() => expect(loadKit()?.terminalName).toBe('Sonra'), { timeout: 3000 });
+    expect(loadKit()?.billLogoByColumns).toBeUndefined();
+  });
+
   it('ayar değişince açık ekran yeni ayarı kendiliğinden uygular: başlangıç ekranı masalara dönünce masa planı açılır', async () => {
     const live = liveChannel();
     let cfg = cfgOf({ startPage: 'QUICK' });

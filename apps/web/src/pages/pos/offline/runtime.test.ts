@@ -790,3 +790,49 @@ it('diğer sekme eşlemeyi kaldırınca eski oturum fiş paketini geri yazamaz',
     expect(loadKit()).toBeNull();
   } finally { rt.stop(); writeTerminalToken(null); }
 });
+
+it('yazdırma paketi geçici hatadan sonra sonraki yoklamada alınır, başarılı istek tekrarlanmaz', async () => {
+  writeTerminalToken('ipt');
+  let calls = 0;
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
+  const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+    if (!String(input).endsWith('/pos/print/kit')) return Response.json({});
+    if (++calls === 1) throw new TypeError('Ağ kesildi');
+    return Response.json({ version: 1, printers: [] });
+  });
+  const rt = new OfflineRuntime({
+    apiBase: '/api', idbFactory: null, getDeviceToken: () => 'ipt', getSessionToken: () => 'pss', fetchImpl,
+  });
+  try {
+    await rt.refreshPrintKit();
+    await rt.refreshPrintKit();
+    expect(calls).toBe(1);
+    clock.mockReturnValue(Date.now() + 10_000);
+    await rt.refreshPrintKit();
+    expect(calls).toBe(2);
+    clock.mockReturnValue(Date.now() + 10_000);
+    await rt.refreshPrintKit();
+    expect(calls).toBe(2);
+  } finally { clock.mockRestore(); rt.stop(); writeTerminalToken(null); }
+});
+
+it('yazdırma paketi eski isteği geç bitse de yeni ayar korunur', async () => {
+  const { loadKit } = await import('./localPrint');
+  let finish!: (r: Response) => void;
+  const pending = new Promise<Response>(resolve => { finish = resolve; });
+  const reply = (terminalName: string) => Response.json({ version: 1, printers: [], terminalName });
+  let calls = 0;
+  writeTerminalToken('ipt');
+  const rt = new OfflineRuntime({
+    apiBase: '/api', idbFactory: null, getDeviceToken: () => 'ipt', getSessionToken: () => 'pss',
+    fetchImpl: vi.fn(async (input: RequestInfo | URL) => String(input).endsWith('/pos/print/kit')
+      ? (++calls === 1 ? pending : reply('Yeni')) : Response.json({})),
+  });
+  try {
+    const old = rt.refreshPrintKit();
+    await rt.refreshPrintKit(true);
+    finish(reply('Eski'));
+    await old;
+    expect(loadKit()?.terminalName).toBe('Yeni');
+  } finally { rt.stop(); writeTerminalToken(null); }
+});
