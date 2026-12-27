@@ -69,11 +69,29 @@ describe('reçetede menü ürünleri', () => {
     expect((await k.db.query('SELECT sum(quantity)::float8 AS q FROM stock_movements WHERE source_id = $1', [sale.id])).rows[0].q).toBe(-2);
   });
 
+  it('seçicide menüdeki ürünler öndedir: çok sayıda eski satış henüz satılmamış ürünü listeden düşürmez', async () => {
+    await k.db.query(
+      `INSERT INTO sale_items SELECT (jsonb_populate_record(NULL::sale_items, to_jsonb(si) || jsonb_build_object('id', gen_random_uuid(), 'name', 'Eski ürün ' || g, 'product_key', 'n:eski ürün ' || g, 'quantity', 50))).*
+         FROM (SELECT i.* FROM sale_items i JOIN sales s ON s.id = i.sale_id WHERE s.business_id = $1 LIMIT 1) si, generate_series(1, 200) g`,
+      [k.A.businessId],
+    );
+    await menuItem({ name: 'Ürün yeni' });
+    for (const q of [{}, { q: 'ürün' }]) {
+      const res = (await api().get('/stock/recipes/sale-products').query({ businessId: k.A.businessId, ...q }).expect(200)).body;
+      expect(res.items).toHaveLength(200);
+      expect(res.more).toBe(true);
+      expect(named(res.items, 'Ürün yeni')).toEqual([expect.objectContaining({ onMenu: true, quantity: 0 })]);
+      const menu = res.items.map((r: any) => r.onMenu);
+      expect(menu).toEqual([...menu].sort((x, y) => Number(y) - Number(x)));
+    }
+    expect((await api().get('/stock/recipes/sale-products').query({ businessId: k.A.businessId, q: 'ayran' }).expect(200)).body.more).toBe(false);
+  });
+
   it('yok sayılan ürün yok sayılı kalır; menüde olmayan reçete işaretlenmez', async () => {
     await api().post('/stock/recipes/ignore').send({ businessId: k.A.businessId, productKey: 'n:tatlı', name: 'Tatlı', ignored: true }).expect((r) => expect(r.status).toBeLessThan(300));
     expect(named((await recipes()).items, 'Tatlı')).toEqual([expect.objectContaining({ status: 'IGNORED', salePrice: 10_000 })]);
-    await recipe({ name: 'Eski ürün' }).expect(201);
-    expect(named((await recipes()).items, 'Eski ürün')).toEqual([expect.objectContaining({ status: 'RECIPE', salePrice: null, onMenu: false })]);
+    await recipe({ name: 'Kaldırılmış' }).expect(201);
+    expect(named((await recipes()).items, 'Kaldırılmış')).toEqual([expect.objectContaining({ status: 'RECIPE', salePrice: null, onMenu: false })]);
   });
 
   it('başka işletmenin menüsü karışmaz; satış ekranı modülü kapalıyken menü okunmaz', async () => {
