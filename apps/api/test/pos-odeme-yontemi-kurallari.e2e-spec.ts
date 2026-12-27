@@ -103,7 +103,7 @@ describe('ödeme yöntemi kuralları', () => {
   it('tek düğmeye adım zinciri bağlanır; adımlar ve seçilen kayıtlar denetlenir', async () => {
     const save = (payButtons: unknown, status = 200) => owner().put('/pos/settings').send({ businessId: k.A.businessId, settings: { payButtons } }).expect(status);
     const cash = { type: 'PAY', paymentMethodId: k.methods.cash.id };
-    const discount = (await owner().post('/pos/discounts').send({ businessId: k.A.businessId, name: 'Komşu', type: 'PERCENT', value: 1_000 }).expect(201)).body;
+    const discount = (await owner().post('/pos/ops/discounts').send({ businessId: k.A.businessId, name: 'Komşu', type: 'PERCENT', value: 1_000 }).expect(201)).body;
     const steps = [{ type: 'DISCOUNT', discountId: discount.id }, { type: 'CONFIRM', text: 'Komşu indirimi uygulansın mı?' }, { ...cash, note: 'Komşu' }, { type: 'PRINT' }, { type: 'GO', to: 'TABLES' }];
     for (const bad of [
       [{ name: 'Boş', steps: [] }],
