@@ -6,6 +6,7 @@
  * Sınırlar: marş bekletme yok (kesikte gönderilen her ürün hemen basılır), set
  * menü bileşenleri ayrı istasyona bölünmez. Logo, yazıcıya uygun veri pakette varsa basılır.
  */
+import { POS_PRINT_KIT_KEY } from '../../../lib/posTerminal';
 import { DEFAULT_PRINT_SETTINGS, targetsFor, type PrintSettingsValues } from '../../../lib/printRender/print-settings';
 import type { BillReceiptData, KitchenReceiptData, PrintLine, PrintChannel, PrintEvent, PrintRule, ReceiptBlock, ReceiptDetail } from '../../../lib/printRender/print-types';
 import { allocate, QTY_SCALE, toMilli, vatOf } from '../../../lib/posPricing/money';
@@ -13,7 +14,7 @@ import { renderReceipt } from '../../../lib/printRender/receipt-render';
 import type { OutboxEntry } from './outbox';
 import { notDelivered, printOnTill, tillAlive, type TillJob, type TillOptions, type TillPrinter, type TillResult, type PendingPaymentPrint } from './tillPrint';
 
-export const KIT_KEY = 'ik.pos.printkit';
+export const KIT_KEY = POS_PRINT_KIT_KEY;
 export const SENT_KEY = 'ik.pos.lp.sent';
 
 interface Destination { stationId: string | null; printerIds: string[] }
@@ -48,7 +49,14 @@ export function saveKit(kit: PrintKit, store: Store = localStorage) {
   try {
     store.setItem(KIT_KEY, JSON.stringify(kit));
   } catch {
-    /* depo doluysa eski paket kalır */
+    // Görsel sığmıyorsa yazıcı yönlendirmesini ve fiş içeriğini yine de güncelle.
+    if (kit.billLogoByColumns) {
+      try {
+        store.setItem(KIT_KEY, JSON.stringify({ ...kit, billLogoByColumns: undefined }));
+        return;
+      } catch { /* Eski yazıcıya yönlendirme. */ }
+    }
+    try { store.removeItem(KIT_KEY); } catch { /* Depolama kapalı. */ }
   }
 }
 

@@ -1,3 +1,4 @@
+import { writeTerminalToken } from '../../../lib/posTerminal';
 import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -589,4 +590,31 @@ describe('çevrimdışı kapanış logosu', () => {
     expect(doc.lines.some(l => l.text?.includes('Pide'))).toBe(true);
     expect(doc.openDrawer).toBe(true);
   });
+});
+
+it('eşleme değişirse eski kasanın yazıcı ve logo paketini bırakmaz', () => {
+  try {
+    writeTerminalToken('ipt_first');
+    saveKit(kit());
+    writeTerminalToken('ipt_first');
+    expect(loadKit()?.billPrinterId).toBe(TILL);
+    writeTerminalToken('ipt_second');
+    expect(loadKit()).toBeNull();
+    saveKit(kit());
+    writeTerminalToken(null);
+    expect(loadKit()).toBeNull();
+  } finally { writeTerminalToken(null); localStorage.removeItem('ik.pos.printkit'); }
+});
+
+it('logo sığmayınca eski fiş yerine güncel şablonu logosuz saklar', () => {
+  const store = new Mem();
+  saveKit(kit({ footer: 'Eski' }), store);
+  const put = store.setItem.bind(store);
+  store.setItem = (k, v) => {
+    if (v.includes('billLogoByColumns')) throw new DOMException('Dolu', 'QuotaExceededError');
+    put(k, v);
+  };
+  saveKit(kit({ footer: 'Yeni', billLogoByColumns: { 32: { stride: 1, height: 1, bits: 'gA==' } } }), store);
+  expect(loadKit(store)?.footer).toBe('Yeni');
+  expect(loadKit(store)?.billLogoByColumns).toBeUndefined();
 });

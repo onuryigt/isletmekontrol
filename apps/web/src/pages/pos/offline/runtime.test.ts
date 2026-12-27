@@ -2,7 +2,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { SalePackage } from '../../../lib/pos';
-import { writeCachedPackage } from '../../../lib/posTerminal';
+import { writeCachedPackage, writeTerminalToken } from '../../../lib/posTerminal';
 import { deviceLock, OfflineRuntime } from './runtime';
 import { toHubEntry } from './hub/client';
 
@@ -751,4 +751,42 @@ it('kilitli ana kasanın görmediği adisyonda doğrulanan ilk kart, ikinci pay�
     expect(await rt.printReviews.pendingAmount('ana', 'new')).toBeUndefined();
     expect(await cloud({ ...first, opId: crypto.randomUUID(), cmd: { ...first.cmd, expectedRemaining: 3000 } }, 'onlineHold')).toBe(true);
   } finally { rt.stop(); }
+});
+
+it('geç dönen fiş paketi yeni terminalin yazıcılarını ezmez', async () => {
+  const { loadKit } = await import('./localPrint');
+  writeTerminalToken('ipt');
+  let release!: (r: Response) => void;
+  const first = new Promise<Response>(resolve => { release = resolve; });
+  const reply = (terminalName: string) => Response.json({ version: 1, printers: [], terminalName });
+  const rt: OfflineRuntime = new OfflineRuntime({
+    apiBase: '/api', idbFactory: null, getDeviceToken: () => 'ipt', getSessionToken: () => 'pss',
+    fetchImpl: vi.fn(async (input: RequestInfo | URL) => String(input).includes('/print/kit')
+      ? (rt.terminalId === 'a' ? first : reply('Yeni')) : Response.json({})),
+  });
+  try {
+    rt.setTerminal('a');
+    const old = rt.refreshPrintKit();
+    rt.setTerminal('b');
+    await rt.refreshPrintKit();
+    release(reply('Eski'));
+    await old;
+    expect(loadKit()?.terminalName).toBe('Yeni');
+  } finally { rt.stop(); writeTerminalToken(null); }
+});
+
+it('diğer sekme eşlemeyi kaldırınca eski oturum fiş paketini geri yazamaz', async () => {
+  const { loadKit } = await import('./localPrint');
+  writeTerminalToken('ipt');
+  const rt = new OfflineRuntime({
+    apiBase: '/api', idbFactory: null, getDeviceToken: () => 'ipt', getSessionToken: () => 'pss',
+    fetchImpl: vi.fn(async () => {
+      writeTerminalToken(null);
+      return Response.json({ version: 1, printers: [], terminalName: 'Eski' });
+    }),
+  });
+  try {
+    await rt.refreshPrintKit();
+    expect(loadKit()).toBeNull();
+  } finally { rt.stop(); writeTerminalToken(null); }
 });

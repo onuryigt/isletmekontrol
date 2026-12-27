@@ -16,7 +16,7 @@ import { ApiError } from '../../../api/client';
 import { fmtMoney } from '../../../lib/format';
 import { type PrintDriver, type PrintJob, PrintQueue, printJobId, statusFromServer } from './printQueue';
 import type { StaffSession, Ticket, TicketCommand } from '../../../lib/pos';
-import { cachedMenuRevision, POS_PACKAGE_KEY, readCachedPackage } from '../../../lib/posTerminal';
+import { cachedMenuRevision, POS_PACKAGE_KEY, readCachedPackage, readTerminalToken } from '../../../lib/posTerminal';
 import { createPosApi, newOpId, POS_VERSION, type PosApi, validPrintRevision } from '../posApi';
 import { Connectivity, type ConnectivityOptions, type ConnSnapshot } from './connectivity';
 import { createPosDb, type PosDb } from './idb';
@@ -274,6 +274,7 @@ export class OfflineRuntime {
   private itemNames = new Map<string, string>();
   /** Yazdırma paketinin son istendiği an (10 dakikada bir tazelenir). */
   private kitAt = 0;
+  private kitRequest = 0;
   private reportFlight?: Promise<void>;
   private revoking = new Set<string>();
   private pendingReports: SyncReport[] = [];
@@ -707,6 +708,8 @@ export class OfflineRuntime {
 
   stop() {
     this.started = false;
+    this.kitRequest++;
+    this.kitAt = 0;
     this.resetQueueReport();
     for (const s of this.stops.splice(0)) s();
     this.conn.stop();
@@ -829,6 +832,8 @@ export class OfflineRuntime {
     if (id === this.terminalId && owner === this.hubOwner) return;
     this.pendingReports = [];
     this.reportFlight = undefined;
+    this.kitRequest++;
+    this.kitAt = 0;
     this.hubOwner = owner;
     this.terminalId = id;
     if (id) this.lostWrite = this.lostWrite.then(async () => {
@@ -2021,9 +2026,15 @@ export class OfflineRuntime {
   async refreshPrintKit() {
     const token = this.o.getSessionToken();
     if (this.conn.offline || !token || Date.now() - this.kitAt < 600_000) return;
+    const device = this.o.getDeviceToken();
+    if (!device || device !== readTerminalToken()) return;
     this.kitAt = Date.now();
     try {
-      saveKit(await this.api(token).printKit());
+      const request = ++this.kitRequest;
+      const kit = await this.api(token).printKit();
+      if (request !== this.kitRequest || device !== this.o.getDeviceToken() ||
+          device !== readTerminalToken()) return;
+      saveKit(kit);
     } catch {
       /* eski paket kalır */
     }
