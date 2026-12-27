@@ -1478,3 +1478,38 @@ it('ana kasanın sonuç denetimi kilitlenirse bekler, yeni girişte aynı işlem
     expect(await rt.db.get('meta', key)).toEqual([]);
   } finally { rt.stop(); }
 });
+
+it.each(['görevli değişti', 'aynı görevli tekrar girdi'])('elle ödeme kontrolünde kayıt sırasında %s ise eski adisyonu göstermez', async change => {
+  const { rt, query } = await setup();
+  try {
+    query.mockResolvedValue(paid);
+    const listener = vi.fn();
+    rt.onTicket(listener);
+    vi.spyOn(rt.snapshots, 'saveTicket').mockImplementationOnce(async () => {
+      rt.onLock();
+      rt.registerSession({ sessionToken: 'staff', expiresAt: new Date(Date.now() + 60000).toISOString(),
+        staff: { membershipId: change === 'görevli değişti' ? 'other' : 'first', name: 'Mert', initials: 'M' } });
+    });
+    const result = await rt.inspectPaymentReview(row, 'first');
+    expect(rt.snapshots.saveTicket).toHaveBeenCalledOnce();
+    expect(listener).not.toHaveBeenCalled();
+    expect(result).toBe('unknown');
+    expect(await rt.printReviews.interrupted('k')).toHaveLength(1);
+    expect(await rt.inspectPaymentReview(row, rt.staff!.membershipId)).toBe('recorded');
+    expect(listener).toHaveBeenCalledOnce();
+  } finally { rt.stop(); }
+});
+
+it('uzak cihaz iadesi kaydedilirken kilitlenirse adisyonu kilitli ekrana göndermez', async () => {
+  const { rt, entry, ticket, query } = await recovered('first', true);
+  try {
+    vi.mocked(rt.api).mockReturnValue({ opStatus: query, getTicket: async () => ticket } as never);
+    query.mockResolvedValue(returnedOp);
+    const listener = vi.fn();
+    rt.onTicket(listener);
+    vi.spyOn(rt.snapshots, 'saveTicket').mockImplementationOnce(async () => rt.onLock());
+    expect(await rt.inspectPaymentReview({ ...entry, originTerminalId: 'source' }, 'first')).toBe('unknown');
+    expect(rt.snapshots.saveTicket).toHaveBeenCalledOnce();
+    expect(listener).not.toHaveBeenCalled();
+  } finally { rt.stop(); }
+});

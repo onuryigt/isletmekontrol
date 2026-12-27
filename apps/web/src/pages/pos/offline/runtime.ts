@@ -1668,7 +1668,8 @@ export class OfflineRuntime {
 
   async inspectPaymentReview(row: PrintReview, member: string, abandon = false, approval?: { membershipId: string; pin: string }, returned = false, onStatus?: (status: OpStatus) => void) {
     const token = this.o.getSessionToken();
-    const current = () => this.terminalId === row.terminalId && this.staff?.membershipId === member &&
+    const staff = this.staff;
+    const current = () => this.terminalId === row.terminalId && staff === this.staff && staff?.membershipId === member &&
       this.o.getSessionToken() === token && !this.offline;
     if (!token || !current()) return 'unknown';
     // Önceki sürüm ana kasadan uzak işlem için kapatma kararı saklayabiliyordu.
@@ -1728,7 +1729,7 @@ export class OfflineRuntime {
         const ticket = await api.getTicket(ticketId);
         if (!current() || ticket.id !== ticketId || !Number.isSafeInteger(ticket.version) ||
             ticket.version < (this.engine.knownTicket(ticketId)?.version ?? 0)) return 'unknown';
-        await this.publishSettlement(ticket);
+        await this.publishSettlement(ticket, current);
       }
       return current() ? 'reversed' : 'unknown';
     }
@@ -1853,7 +1854,8 @@ export class OfflineRuntime {
         await this.results.save(hold, { status: item.status, paymentId: item.id, version: status.ticket.version, remaining, ...(proof && { proof }) });
       }
     }
-    await this.publishSettlement(status.ticket);
+    if (!current()) return 'unknown';
+    await this.publishSettlement(status.ticket, current);
     if (!current()) return 'unknown';
     // Fiş incelemesi, uzak kasanın sonucu ulaşmadan kapanabilir. Yeniden gelen
     // bildirimi ancak sunucuda doğrulanıp yerelde saklanan aynı pay için onayla.
