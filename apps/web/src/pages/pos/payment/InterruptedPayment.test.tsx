@@ -368,3 +368,92 @@ it('ertelenen kararın ilk yanıtı kayıpsa sonraki ret yalnız otomatik tekrar
   expect(await rt.inspectPaymentReview(queued, 'first', true)).toBe('unknown');
   expect(abandon).toHaveBeenCalledTimes(2);
 });
+
+it('yanıtı kayıp kart kapatması ancak son denemeden iki dakika sonra kesin yok yanıtıyla çözülür', async () => {
+  const { rt, query, abandon } = await setup();
+  const ask = { ...row, card: true, external: 'ASK' as const, confirmation: true as const, methodId: 'kart' };
+  await rt.printReviews.remove('k', 'op');
+  await rt.printReviews.restore(ask);
+  const start = Date.now();
+  const time = vi.spyOn(Date, 'now').mockReturnValue(start);
+  query.mockResolvedValue(missing);
+  abandon.mockRejectedValue(new Error('Ağ'));
+  await expect(rt.inspectPaymentReview(ask, 'first', true)).rejects.toThrow('Ağ');
+  const [locked] = await rt.printReviews.interrupted('k');
+  time.mockReturnValue(start + 119_999);
+  await rt.inspectPaymentReview(locked, 'first');
+  await expect(rt.printReviews.markCharged(ask)).rejects.toThrow();
+  time.mockReturnValue(start + 120_000);
+  query.mockRejectedValueOnce(new Error('Kesinti'));
+  await rt.inspectPaymentReview(locked, 'first');
+  await expect(rt.printReviews.markCharged(ask)).rejects.toThrow();
+  await rt.inspectPaymentReview(locked, 'first');
+  await rt.printReviews.markCharged(ask);
+  expect(await rt.printReviews.interrupted('k')).toMatchObject([{ external: 'CHARGED' }]);
+  expect(abandon).toHaveBeenCalledOnce();
+});
+
+it('gecikmiş sorgu ve eski ret daha yeni kapatmanın kilidini kaldıramaz', async () => {
+  const { rt, query } = await setup();
+  const ask = { ...row, card: true, external: 'ASK' as const, confirmation: true as const, methodId: 'kart' };
+  await rt.printReviews.remove('k', 'op');
+  await rt.printReviews.restore(ask);
+  const start = Date.now();
+  const time = vi.spyOn(Date, 'now').mockReturnValue(start);
+  expect(await rt.printReviews.claimExternalClose(ask)).toBe(true);
+  const [before] = await rt.printReviews.interrupted('k');
+  time.mockReturnValue(start + 120_000);
+  query.mockImplementationOnce(async () => {
+    expect(await rt.printReviews.claimExternalClose(before)).toBe(true);
+    return missing;
+  }).mockResolvedValue(missing);
+  expect(await rt.inspectPaymentReview(before, 'first')).toBe('unknown');
+  const [pending] = await rt.printReviews.interrupted('k');
+  expect(pending.closingExternal).toBe(2);
+  time.mockReturnValue(start + 240_000);
+  expect(await rt.inspectPaymentReview(pending, 'first')).toBe('missing');
+  const [fresh] = await rt.printReviews.interrupted('k');
+  expect(await rt.printReviews.claimExternalClose(fresh)).toBe(true);
+  await rt.printReviews.undoExternalClose(before, true);
+  await expect(rt.printReviews.markCharged(fresh)).rejects.toThrow();
+});
+
+it('ertelenen nakit kapatması reddedilince yönetici onayı yeniden istenebilir', async () => {
+  const { rt, query, abandon } = await setup('other');
+  await rt.printReviews.deferAbandon(row, 'other');
+  query.mockResolvedValue(missing);
+  const approvers = vi.fn().mockResolvedValue([{ membershipId: 'manager', name: 'Müdür' }]);
+  vi.mocked(rt.api).mockReturnValue({ opStatus: query, abandonPayment: abandon, approvers } as never);
+  abandon.mockRejectedValue(new ApiError(403, 'Onay', 'POS_ABANDON_APPROVAL_REQUIRED'));
+  render(<InterruptedPayment rt={rt} terminalId="k" member="other" />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Kontrol et' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Para alınmadı, işlemi kapat' }));
+  await screen.findByText('Müdür');
+  expect(abandon).toHaveBeenCalledTimes(2);
+  expect((await rt.printReviews.interrupted('k'))[0].abandonBy).toBeUndefined();
+  await expect(rt.verifyBeforePayment('t')).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
+});
+
+it('ertelenen kart kapatması iki yanıtsız istekten sonra son denemeden itibaren doğrulama bekler', async () => {
+  const { rt, query, abandon } = await setup();
+  const ask = { ...row, card: true, external: 'ASK' as const, confirmation: true as const, methodId: 'kart' };
+  await rt.printReviews.remove('k', 'op');
+  await rt.printReviews.restore(ask);
+  await rt.printReviews.deferAbandon(ask, 'first');
+  const start = Date.now();
+  const time = vi.spyOn(Date, 'now').mockReturnValue(start);
+  const read = async () => (await rt.printReviews.interrupted('k'))[0];
+  query.mockResolvedValue(missing);
+  abandon.mockRejectedValue(new Error('Ağ'));
+  await expect(rt.inspectPaymentReview(await read(), 'first', true)).rejects.toThrow('Ağ');
+  time.mockReturnValue(start + 30_000);
+  await expect(rt.inspectPaymentReview(await read(), 'first', true)).rejects.toThrow('Ağ');
+  time.mockReturnValue(start + 120_000);
+  expect(await rt.inspectPaymentReview(await read(), 'first', true)).toBe('unknown');
+  await expect(rt.printReviews.markCharged(ask)).rejects.toThrow();
+  time.mockReturnValue(start + 150_000);
+  expect(await rt.inspectPaymentReview(await read(), 'first', true)).toBe('missing');
+  expect((await read()).abandonBy).toBeUndefined();
+  expect(abandon).toHaveBeenCalledTimes(2);
+  await rt.printReviews.markCharged(ask);
+});

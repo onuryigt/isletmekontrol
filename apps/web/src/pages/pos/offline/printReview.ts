@@ -6,6 +6,8 @@ export interface PrintReview {
   external?: 'ASK' | 'CHARGED';
   // Sonucu belirsiz veya yolda olan kapatmalar. Eski true kaydı da bir denemedir.
   closingExternal?: true | number;
+  lastCloseAt?: number;
+  closeEpoch?: number;
   reservedHub?: boolean;
   notifyingHub?: boolean;
   returnedBy?: string;
@@ -217,9 +219,9 @@ export class PrintReviews {
     let claimed = false;
     await this.db.updateMeta<PrintReview[]>(key(item.terminalId), (items = []) => {
       const saved = items.find(matches);
-      if (!saved || item.abandonBy !== saved.abandonBy || (cancel && (saved.abandonBy || saved.closingExternal || !saved.reservedHub))) return items;
+      if (!saved || item.closeEpoch !== saved.closeEpoch || item.abandonBy !== saved.abandonBy || (cancel && (saved.abandonBy || saved.closingExternal || !saved.reservedHub))) return items;
       claimed = true;
-      return items.map(r => r === saved ? { ...r, closingExternal: Number(r.closingExternal ?? 0) + 1 } : r);
+      return items.map(r => r === saved ? { ...r, lastCloseAt: Date.now(), closingExternal: Number(r.closingExternal ?? 0) + 1 } : r);
     });
     // Çevrimdışı kararı zaten arka planda izliyoruz. Yeni bildirim sorguyu yeniden başlatır.
     if (!cancel && !item.abandonBy && !item.closingExternal) this.refresh();
@@ -231,7 +233,7 @@ export class PrintReviews {
   async undoExternalClose(item: PrintReview, rejected = false) {
     await this.db.updateMeta<PrintReview[]>(key(item.terminalId), (rows = []) =>
       rows.map(r => {
-        if (r.opId !== item.opId || r.ticketId !== item.ticketId || r.external !== 'ASK' || !r.closingExternal) return r;
+        if (r.opId !== item.opId || r.ticketId !== item.ticketId || r.external !== 'ASK' || !r.closingExternal || r.closeEpoch !== item.closeEpoch) return r;
         const left = Number(r.closingExternal) - 1;
         // Sunucu reddettiyse aynı kararı arka planda tekrar göndermeyelim.
         // Önceki yanıtsız deneme varsa çekim kilidi ayrıca korunur.
@@ -239,6 +241,32 @@ export class PrintReviews {
         return { ...r, closingExternal: left || undefined, ...(clear ? { abandonBy: undefined } : {}) };
       }));
     if (rejected || !item.abandonBy) this.refresh();
+  }
+
+  // Sunucunun olumsuz yanıtı yalnız sorgudan önce yeterince beklemiş,
+  // o sırada değişmemiş kapatma için geçerli. Ödeme inceleme kaydı silinmez.
+  async reopenExternalReview(item: PrintReview, cutoff: number) {
+    let reopened = false;
+    await this.db.updateMeta<PrintReview[]>(key(item.terminalId), (rows = []) =>
+      rows.map(r => {
+        if (r.opId !== item.opId || r.ticketId !== item.ticketId || r.membershipId !== item.membershipId ||
+            r.external !== 'ASK' || !r.closingExternal || r.closeEpoch !== item.closeEpoch ||
+            r.lastCloseAt !== item.lastCloseAt || r.lastCloseAt === undefined || !(r.lastCloseAt <= cutoff)) return r;
+        reopened = true;
+        return { ...r, closingExternal: undefined, lastCloseAt: undefined, abandonBy: undefined,
+          closeEpoch: (r.closeEpoch ?? 0) + 1 };
+      }));
+    if (reopened) this.refresh();
+    return reopened;
+  }
+
+  async rejectDeferredClose(item: PrintReview) {
+    if (!item.abandonBy || item.external) return;
+    await this.db.updateMeta<PrintReview[]>(key(item.terminalId), (rows = []) =>
+      rows.map(r => !r.external && r.opId === item.opId && r.ticketId === item.ticketId &&
+        r.abandonBy === item.abandonBy && r.membershipId === item.membershipId && r.amount === item.amount
+        ? { ...r, abandonBy: undefined } : r));
+    this.refresh();
   }
 
   async markCharged(item: PrintReview) {

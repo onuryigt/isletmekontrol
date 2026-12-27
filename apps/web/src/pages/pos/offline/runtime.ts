@@ -1376,11 +1376,21 @@ export class OfflineRuntime {
     if (!token || !current()) return 'unknown';
     const api = this.api(token);
     const ticketId = this.engine.ticketAlias(row.ticketId);
+    const checkedAt = Date.now();
     let status = await api.opStatus(row.opId).catch(() => null);
     if (!current() || status?.clientOpId !== row.opId || (status.ticketId && status.ticketId !== ticketId) ||
         (status.type && status.type !== 'PAY')) return 'unknown';
     if (status.applied === false && !status.abandoned && !status.ticket && !status.payment && !status.cashDiff && !status.print &&
         !this.outbox.byOp(row.opId) && Date.now() - Date.parse(row.at) >= PAYMENT_REVIEW_DELAY_MS) {
+      if (row.external === 'ASK' && row.closingExternal && row.lastCloseAt !== undefined) {
+        const cutoff = checkedAt - PAYMENT_REVIEW_DELAY_MS;
+        if (row.lastCloseAt <= cutoff) {
+          const reset = await this.printReviews.reopenExternalReview(row, cutoff);
+          return reset && current() ? 'missing' : 'unknown';
+        }
+        // Otomatik tekrar son deneme zamanını öteleyip incelemeyi kilitlemesin.
+        if (row.abandonBy && Number(row.closingExternal) >= 2) return 'unknown';
+      }
       if (!abandon) return 'missing';
       if (row.external === 'CHARGED') {
         if (!returned || !await this.cannotRecordCharge(row, member) || !current()) return 'unknown';
@@ -1396,8 +1406,9 @@ export class OfflineRuntime {
       try {
         status = await api.abandonPayment(row.opId, { ticketId, startedByMembershipId: row.membershipId, amount: row.amount, ...(approval ? { approval } : {}) });
       } catch (err) {
-        if (claimed && err instanceof ApiError && [400, 403, 404].includes(err.status)) {
-          await this.printReviews.undoExternalClose(row, true);
+        if (err instanceof ApiError && [400, 403, 404].includes(err.status)) {
+          if (claimed) await this.printReviews.undoExternalClose(row, true);
+          else if (row.abandonBy) await this.printReviews.rejectDeferredClose(row);
         }
         throw err;
       }
