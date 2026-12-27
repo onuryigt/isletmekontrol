@@ -645,11 +645,6 @@ export function SaleScreen({
   const openScope = useRef<typeof scope | null>(null);
   useLayoutEffect(() => {
     openScope.current = scope;
-    // Yeni görevli veya değişen yetki, önceki kapsamın listelerini görmesin.
-    setDrawer(null);
-    setDrawerTickets(null);
-    setDrawerLoading(false);
-    setDrawerError(null);
     setOpenTickets([]);
     setOpenCountLimited(false);
     setCanPage(false);
@@ -658,7 +653,7 @@ export function SaleScreen({
       openScope.current = null;
       openRead.current.shown = ++openRead.current.asked;
     };
-  }, [scope, setDrawer]);
+  }, [scope]);
   const loadOpen = useCallback(async () => {
     if (openScope.current !== scope) return;
     const n = ++openRead.current.asked;
@@ -1367,6 +1362,26 @@ export function SaleScreen({
     },
     [api, onFatal, rt, lastKnownOpen, visibleCached, stillOpen, setDrawer, limitedTo, scope],
   );
+  const drawerScope = useRef(scope);
+  useLayoutEffect(() => {
+    const previous = drawerScope.current;
+    if (previous === scope) return;
+    drawerScope.current = scope;
+    // İlk izin yanıtı gecikebilir. Yalnız aynı görevlinin kapsamı genişlediyse
+    // açık pencereyi koru ve eski isteğin yerine yeni yetkiyle tekrar oku.
+    if (drawer && previous.rt === scope.rt && previous.member === scope.member &&
+        previous.limitedTo !== undefined && scope.limitedTo === undefined) {
+      void showDrawer(drawer);
+      return;
+    }
+    setDrawer(null);
+    setDrawerTickets(null);
+    setDrawerLoading(false);
+    setDrawerError(null);
+    setCanPage(false);
+    setTransferred(new Set());
+  }, [scope, drawer, setDrawer, showDrawer]);
+
 
   const [closedPreview, setClosedPreview] = useState<Ticket | null>(null);
   useEffect(() => () => { resumeRequest.current += 1; }, []);
