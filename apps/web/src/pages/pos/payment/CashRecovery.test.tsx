@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Ticket, TicketResult } from '../../../lib/pos';
 import { OfflineProvider } from '../offline/OfflineContext';
+import * as localPrint from '../offline/localPrint';
 import { OfflineRuntime } from '../offline/runtime';
 import type { CommandBody, PosApi } from '../posApi';
 import { useTicket } from '../useTicket';
@@ -387,19 +388,27 @@ it('fiş yazdırmayı bekleyen mutfak komutu masa değişse de ilk hesaba bir ke
   } finally { rt.stop(); }
 });
 
-it.each(['kısmi ödeme', 'kapalı hesap', 'başka görevliye devir ve ödeme'])('diğer sekmede %s kaydedildiyse eski bakiye kesintide tahsil edilmez', async change => {
+it.each(['kısmi ödeme', 'yalnız devir', 'yalnız masa taşıma', 'yalnız ürün değişimi', 'kapalı hesap', 'başka görevliye devir ve ödeme', 'sahibi belirsiz eski kayıt'])('diğer sekmede %s kaydedildiyse eski bakiye kesintide tahsil edilmez', async change => {
   const factory = new IDBFactory();
-  const initial = { ...ticket, paidTotal: 0, pendingTotal: 0 };
+  const initial = { ...ticket, ownerMembershipId: 'staff', paidTotal: 0, pendingTotal: 0 };
   const { rt, result, command } = setup(factory, initial);
   const other = new OfflineRuntime({ idbFactory: factory, apiBase: '/api', getDeviceToken: () => 'device',
     getSessionToken: () => 'staff', fetchImpl: vi.fn() });
+  const print = vi.spyOn(localPrint, 'printLocally');
   try {
     await act(async () => { await rt.snapshots.ticket(ticket.id); });
     const latest: Ticket = change === 'kapalı hesap'
       ? { ...initial, version: 2, status: 'PAID', paidTotal: 10000 }
       : { ...initial, version: 2, paidTotal: 3500 };
-    const hidden = change === 'başka görevliye devir ve ödeme';
-    if (hidden) {
+    const unknown = change === 'sahibi belirsiz eski kayıt';
+    if (change.startsWith('yalnız')) latest.paidTotal = 0;
+    if (change === 'yalnız masa taşıma') latest.tableId = 'table-b';
+    if (change === 'yalnız ürün değişimi') latest.lines = [{ id: 'new', name: 'Yeni ürün', total: 10000, quantity: 1 } as Ticket['lines'][number]];
+    const hidden = unknown || change === 'yalnız devir' || change === 'başka görevliye devir ve ödeme';
+    if (unknown) {
+      delete latest.ownerMembershipId;
+      delete latest.waiterMembershipId;
+    } else if (hidden) {
       latest.ownerMembershipId = 'other';
       await rt.snapshots.saveOps('first', 'staff', { can: { viewAllTickets: false } } as never);
     }
@@ -413,6 +422,7 @@ it.each(['kısmi ödeme', 'kapalı hesap', 'başka görevliye devir ve ödeme'])
       await expect(result.current.runPay({ ...pay, amount: 10000, expectedRemaining: 10000 },
         { queue: true, cash: true })).rejects.toMatchObject({ code: 'POS_HUB_PAY_STALE' });
     });
+    expect(print).not.toHaveBeenCalled();
     expect(command).not.toHaveBeenCalled();
     expect(submit).not.toHaveBeenCalled();
     expect(rt.outbox.size).toBe(0);
@@ -425,12 +435,83 @@ it.each(['kısmi ödeme', 'kapalı hesap', 'başka görevliye devir ve ödeme'])
     }
     expect(result.current.server).toMatchObject(latest);
     if (fresh?.status === 'OPEN') {
+      const remaining = latest.total - latest.paidTotal;
       await act(async () => {
-        await result.current.runPay({ ...pay, amount: 6500, expectedRemaining: 6500 }, { queue: true, cash: true });
+        await result.current.runPay({ ...pay, amount: remaining, expectedRemaining: remaining }, { queue: true, cash: true });
       });
       expect(submit).toHaveBeenCalledOnce();
       expect(submit).toHaveBeenCalledWith(expect.objectContaining({ ticketId: ticket.id,
-        cmd: expect.objectContaining({ amount: 6500, expectedRemaining: 6500 }) }));
+        cmd: expect.objectContaining({ amount: remaining, expectedRemaining: remaining }) }));
     }
-  } finally { act(() => { rt.stop(); other.stop(); }); }
+  } finally { print.mockRestore(); act(() => { rt.stop(); other.stop(); }); }
+});
+
+it('ortak adisyon başka sekmenin açık listesinden düştüğünde eski ödeme penceresi nakit alamaz', async () => {
+  const factory = new IDBFactory();
+  const initial = { ...ticket, ownerMembershipId: null, paidTotal: 0, pendingTotal: 0 };
+  const { rt, result, command } = setup(factory, initial);
+  const other = new OfflineRuntime({ idbFactory: factory, apiBase: '/api', getDeviceToken: () => 'device',
+    getSessionToken: () => 'staff', fetchImpl: vi.fn() });
+  try {
+    await act(async () => { expect(await rt.snapshots.ticket(ticket.id)).toMatchObject({ id: ticket.id }); });
+    await other.snapshots.saveOpenTickets([], 'staff');
+    expect(await rt.snapshots.ticket(ticket.id)).toBeNull();
+    vi.spyOn(rt, 'offline', 'get').mockReturnValue(true);
+    const submit = vi.spyOn(rt, 'submit').mockImplementation(async entry => ({
+      stored: { ...entry, seq: 1, state: 'queued', attempts: 0 },
+      outcome: Promise.resolve({ status: 'queued', entry: undefined }),
+    }));
+    await act(async () => {
+      await expect(result.current.runPay({ ...pay, amount: 10000, expectedRemaining: 10000 },
+        { queue: true, cash: true })).rejects.toMatchObject({ code: 'POS_HUB_PAY_STALE' });
+    });
+    expect(command).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+    expect(rt.outbox.size).toBe(0);
+    expect(await rt.printReviews.interrupted('first')).toEqual([]);
+  } finally { other.stop(); rt.stop(); }
+});
+
+it('fiş hazırlığı sırasında başka sekme tahsilat yaparsa yazıcı ve çekmeceye iş gitmez', async () => {
+  const factory = new IDBFactory();
+  const initial = { ...ticket, ownerMembershipId: 'staff', paidTotal: 0, pendingTotal: 0 };
+  const { rt, result } = setup(factory, initial);
+  const other = new OfflineRuntime({ idbFactory: factory, apiBase: '/api', getDeviceToken: () => 'device',
+    getSessionToken: () => 'staff', fetchImpl: vi.fn() });
+  const dispatched = vi.fn();
+  const print = vi.spyOn(localPrint, 'printLocally').mockImplementation(async (_op, _ticket, _staff, _payment, opts) => {
+    await opts?.beforePayment?.();
+    dispatched();
+    return { marks: [], error: null, kitchen: [], jobs: 1 };
+  });
+  try {
+    await act(async () => { await rt.snapshots.ticket(ticket.id); });
+    vi.spyOn(rt, 'offline', 'get').mockReturnValue(true);
+    vi.spyOn(rt, 'running', 'get').mockReturnValue(true);
+    const begin = rt.printReviews.begin.bind(rt.printReviews);
+    const pause = vi.spyOn(rt.printReviews, 'begin').mockImplementation(async row => {
+      await begin(row);
+      await other.snapshots.saveTicket({ ...initial, version: 2, paidTotal: 3500 });
+    });
+    const submit = vi.spyOn(rt, 'submit').mockImplementation(async entry => ({
+      stored: { ...entry, seq: 1, state: 'queued', attempts: 0 },
+      outcome: Promise.resolve({ status: 'queued', entry: undefined }),
+    }));
+    await act(async () => {
+      await expect(result.current.runPay({ ...pay, amount: 10000, expectedRemaining: 10000 },
+        { queue: true, cash: true })).rejects.toMatchObject({ code: 'POS_HUB_PAY_STALE' });
+    });
+    expect(pause).toHaveBeenCalledOnce();
+    expect(dispatched).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+    expect(await rt.printReviews.interrupted('first')).toEqual([]);
+    pause.mockRestore();
+    await act(async () => {
+      await result.current.runPay({ ...pay, amount: 6500, expectedRemaining: 6500 }, { queue: true, cash: true });
+    });
+    expect(dispatched).toHaveBeenCalledOnce();
+    expect(submit).toHaveBeenCalledOnce();
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({ cmd: expect.objectContaining({ amount: 6500 }) }));
+    expect(await rt.printReviews.interrupted('first')).toEqual([]);
+  } finally { print.mockRestore(); act(() => { rt.stop(); other.stop(); }); }
 });

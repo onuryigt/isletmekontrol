@@ -3,8 +3,10 @@
  * henüz gidememiştir. Ürün ekranda iki kez sayılmamalı, kesinti sürerse müşteriden iki katı para istenmemeli.
  */
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
-import { afterEach, expect, it } from 'vitest';
+import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
+import { afterEach, expect, it, vi } from 'vitest';
 
+import { Snapshots } from './offline/snapshots';
 import type { Ticket } from '../../lib/pos';
 import { offlineServer, renderPos } from './offlineTestKit';
 
@@ -14,9 +16,18 @@ afterEach(() => {
   localStorage.clear();
 });
 
-it.each([['kısa dönüşte', false], ['sayfa yenilenince', true]])('yanıtı kaybolan ürün %s iki kez sayılmaz', async (_ad, yenile) => {
+it.each([
+  { ad: 'kısa dönüşte' },
+  { ad: 'sayfa yenilenince', yenile: true },
+  { ad: 'cihaz deposu boşken sayfa yenilenince', yenile: true, bosDepo: true },
+  { ad: 'kayıtlar geç okunurken sayfa yenilenince', yenile: true, yavas: true },
+  { ad: 'iki kez yenilenince', yenile: true, tekrar: true },
+  { ad: 'eski sürümden iki kez yenilenince', yenile: true, tekrar: true, eski: true },
+])('yanıtı kaybolan ürün $ad iki kez sayılmaz', async ({ yenile, bosDepo, yavas, tekrar, eski }) => {
+  const factory = new IDBFactory();
   const srv = offlineServer();
   const asil = srv.fetchImpl;
+  let yeniden = false;
   let kayip = false; let kapali = false; let kilit = 0; let degistir: ((t: Ticket) => Ticket) | null = null;
   srv.fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -26,12 +37,17 @@ it.each([['kısa dönüşte', false], ['sayfa yenilenince', true]])('yanıtı ka
       if (t) { kilit++; return new Response(JSON.stringify({ ticket: degistir ? degistir(t) : t }), { status: 200 }); }
     }
     if (init?.method === 'POST' && /\/(commands|replay)$/.test(url)) {
+      if (yeniden) {
+        const res = await asil(input, init);
+        if (res.ok) yeniden = false;
+        return res;
+      }
       if (kapali) return new Response(JSON.stringify({ message: 'x' }), { status: 502 });
       if (kayip) { await asil(input, init); srv.net.down = true; throw new TypeError('yanıt kayboldu'); }
     }
     return asil(input, init);
   }) as typeof fetch;
-  const ekran = renderPos(srv, { signedIn: true });
+  let ekran = renderPos(srv, { signedIn: true, factory });
   const ekle = (ad: string) => fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${ad}, ₺`) }));
   const toplam = () => screen.getByLabelText('Toplam').textContent;
   await screen.findByRole('button', { name: /^Çay, ₺/ }, uzun);
@@ -42,18 +58,62 @@ it.each([['kısa dönüşte', false], ['sayfa yenilenince', true]])('yanıtı ka
   await act(async () => { await new Promise((r) => setTimeout(r, 600)); });
 
   kayip = true;
-  ekle('Tost');
-  await waitFor(() => expect(srv.applied.filter((c) => c.type === 'ADD_ITEM')).toHaveLength(2), uzun);
-  await waitFor(() => expect(toplam()).toContain('₺75,00'), uzun);
+  // Önceki sürüm ilk gönderim sürümünü diske yazmıyordu.
+  const put = IDBObjectStore.prototype.put;
+  let eksikYazildi = false;
+  const onceki = eski && vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, ...args) {
+    if (this.name === 'outbox' && args[0]?.sentFrom) {
+      args[0] = { ...args[0] };
+      delete args[0].sentFrom;
+      eksikYazildi = true;
+    }
+    return put.apply(this, args);
+  });
+  try {
+    ekle('Tost');
+    await waitFor(() => expect(srv.applied.filter((c) => c.type === 'ADD_ITEM')).toHaveLength(2), uzun);
+    await waitFor(() => expect(toplam()).toContain('₺75,00'), uzun);
+    if (eski) expect(eksikYazildi).toBe(true);
+    await act(async () => { await new Promise(r => setTimeout(r, 300)); });
+  } finally { if (onceki) onceki.mockRestore(); }
 
   // Bağlantı döner: okuma ve kilit çalışır, kuyruk gönderilemez.
   kapali = true;
   const once = kilit;
   srv.net.down = false;
-  if (yenile) { ekran.unmount(); renderPos(srv, { signedIn: true }); } else window.dispatchEvent(new Event('online'));
+  if (yenile) {
+    ekran.unmount();
+    if (yavas) {
+      let birak!: () => void;
+      const bekle = new Promise<void>(resolve => { birak = resolve; });
+      const oku = Snapshots.prototype.openTickets;
+      const gecikme = vi.spyOn(Snapshots.prototype, 'openTickets').mockImplementationOnce(async function (this: Snapshots) {
+        const rows = await oku.call(this);
+        await bekle;
+        return rows;
+      });
+      try {
+        renderPos(srv, { signedIn: true, factory });
+        await screen.findByRole('button', { name: /^Çay, ₺/ }, uzun);
+        await waitFor(() => expect(gecikme).toHaveBeenCalled(), uzun);
+        expect(kilit).toBe(once);
+      } finally { birak(); gecikme.mockRestore(); }
+    } else ekran = renderPos(srv, { signedIn: true, factory: bosDepo ? new IDBFactory() : factory });
+  } else window.dispatchEvent(new Event('online'));
   await waitFor(() => expect(kilit).toBeGreaterThan(once), uzun);
   await act(async () => { await new Promise((r) => setTimeout(r, 500)); });
   expect(toplam()).toContain('₺75,00');
+
+  if (tekrar) {
+    const ilk = kilit;
+    ekran.unmount();
+    ekran = renderPos(srv, { signedIn: true, factory });
+    await waitFor(() => expect(kilit).toBeGreaterThan(ilk), uzun);
+    await act(async () => { await new Promise(r => setTimeout(r, 500)); });
+    expect(toplam()).toContain('₺75,00');
+  }
+
+  if (eski) expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeDisabled();
 
   // Başka kasanın ödemesi beklemeden görünür.
   if (!yenile) {
@@ -61,11 +121,47 @@ it.each([['kısa dönüşte', false], ['sayfa yenilenince', true]])('yanıtı ka
     const simdi = kilit;
     await waitFor(() => expect(kilit).toBeGreaterThan(simdi), { timeout: 30_000 });
     await waitFor(() => expect(document.body.textContent).toMatch(/Ödenen/), uzun);
+    expect(toplam()).toContain('₺75,00');
+    expect(screen.getByText('Tahmini toplam')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeDisabled();
     degistir = null;
   }
 
-  kapali = false; kayip = false;
+  kapali = false; kayip = false; yeniden = !bosDepo;
   await act(async () => { window.dispatchEvent(new Event('online')); });
   await waitFor(() => expect(srv.applied.filter((c) => c.type === 'ADD_ITEM')).toHaveLength(2), uzun);
-  if (yenile) await waitFor(() => expect(toplam()).toContain('₺75,00'), uzun);
+  await waitFor(() => expect(yeniden).toBe(false), uzun);
+  await waitFor(() => expect(screen.queryByText('Tahmini toplam')).not.toBeInTheDocument(), uzun);
+  expect(toplam()).toContain('₺75,00');
+  expect(srv.applied.filter(c => c.type === 'ADD_ITEM')).toHaveLength(2);
 }, 90_000);
+
+it('sürüm reddinin hemen ardından bağlantı koparsa gönderilemeyen tost toplamda kalır', async () => {
+  const srv = offlineServer();
+  const asil = srv.fetchImpl;
+  let ret = 0;
+  srv.fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const kilit = /\/pos\/tickets\/([^/]+)\/lock$/.exec(url)?.[1];
+    if (kilit && !srv.net.down) return Response.json({ ticket: srv.tickets.get(kilit) });
+    const id = /\/pos\/tickets\/([^/]+)\/commands$/.exec(url)?.[1];
+    if (id && !srv.net.down && srv.applied.some(c => c.type === 'ADD_ITEM')) {
+      const ticket = srv.tickets.get(id)!;
+      srv.tickets.set(id, { ...ticket, version: ticket.version + 1 });
+      const res = await asil(input, init);
+      ret = res.status;
+      srv.net.down = true;
+      return res;
+    }
+    return asil(input, init);
+  }) as typeof fetch;
+  renderPos(srv, { signedIn: true, factory: new IDBFactory() });
+  fireEvent.click(await screen.findByRole('button', { name: /^Çay, ₺/ }, uzun));
+  await waitFor(() => expect(srv.applied.filter(c => c.type === 'ADD_ITEM')).toHaveLength(1), uzun);
+  await act(async () => { await new Promise(r => setTimeout(r, 600)); });
+  fireEvent.click(screen.getByRole('button', { name: /^Tost, ₺/ }));
+  await waitFor(() => expect(ret).toBe(409), uzun);
+  await act(async () => { await new Promise(r => setTimeout(r, 600)); });
+  expect(screen.getByLabelText('Toplam').textContent).toContain('₺75,00');
+  expect(srv.applied.filter(c => c.type === 'ADD_ITEM')).toHaveLength(1);
+});

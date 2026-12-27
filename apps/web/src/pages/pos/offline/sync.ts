@@ -813,7 +813,12 @@ export class SyncEngine {
       // Gönderimden ÖNCE kalıcı işaret: yanıt kaybolsa / sayfa kapansa da "gönderilmiş olabilir" bilinir.
       const unmarked = fresh.filter((e) => !e.maybeSent).map((e) => e.seq);
       if (unmarked.length) {
-        const marked = await this.d.outbox.updateMany(unmarked, e => ({ ...resolvePaymentPrint(e), maybeSent: true }));
+        const marked = await this.d.outbox.updateMany(unmarked, e => {
+          const patch = { ...resolvePaymentPrint(e), maybeSent: true };
+          if (e.cmd?.type !== 'ADD_ITEM' || e.relay || e.relayed) return patch;
+          const version = this.known.get(e.ticketId)?.version ?? this.heads.get(e.ticketId)?.version;
+          return { ...patch, sentFrom: version == null ? undefined : { ticketId: e.ticketId, version } };
+        });
         // Başka sekme ürünü sildiyse eski paketi gönderme. Kalan komutların
         // sürüm sırasını ve geçici kalem bağımlılıklarını yeniden hesapla.
         if (marked.length !== unmarked.length) return true;
@@ -844,14 +849,18 @@ export class SyncEngine {
             if ((r.status === 'ok' || r.status === 'duplicate') && r.ticket) {
               if (r.held || r.rebased) this.d.onEvent({ type: 'hubpay', entry: cur, held: r.held, rebased: r.rebased });
               await this.applyOk(cur, r.ticket, r.status === 'duplicate', r.addedLineIds, { ticket: r.ticket, duplicate: r.status === 'duplicate', ...(r.addedLineIds ? { addedLineIds: r.addedLineIds } : {}), ...(r.droppedNotes?.length ? { droppedNotes: r.droppedNotes } : {}) });
-            } else if (r.status === 'error' && r.error) await this.applyError(cur, r.error);
+            } else if (r.status === 'error' && r.error) {
+              const skipped = batch.filter(next => next.ticketId === cur.ticketId && unmarked.includes(next.seq)
+                && results.some(result => result.opId === next.opId && result.status === 'skipped'));
+              await this.applyError(cur, r.error, undefined, skipped);
+            }
             else continue;
             changed = true;
           }
           return changed;
         }
       }
-      await this.sequential(batch, token!);
+      await this.sequential(batch, token!, unmarked);
       return true;
     } catch (err) {
       // Bütün çağrı başarısız (ağ, 5xx, oturum).
@@ -960,7 +969,7 @@ export class SyncEngine {
     return changed;
   }
 
-  private async sequential(batch: OutboxEntry[], token: string) {
+  private async sequential(batch: OutboxEntry[], token: string, unmarked: number[]) {
     const failed = new Set<string>();
     for (const b of batch) {
       const e = this.d.outbox.find(b.seq);
@@ -981,7 +990,8 @@ export class SyncEngine {
         const oe = toOpError(err);
         if (oe.status <= 0 || oe.status === 401) throw err;
         failed.add(e.ticketId);
-        await this.applyError(e, oe, err);
+        const skipped = batch.slice(batch.indexOf(b) + 1).filter(next => next.ticketId === e.ticketId && unmarked.includes(next.seq));
+        await this.applyError(e, oe, err, skipped);
       }
     }
   }
@@ -1115,7 +1125,7 @@ export class SyncEngine {
     this.d.onEvent({ type: 'conflict', entry: next ?? e, conflict });
   }
 
-  private async applyError(e: OutboxEntry, err: OpError, raw?: unknown) {
+  private async applyError(e: OutboxEntry, err: OpError, raw?: unknown, skipped: OutboxEntry[] = []) {
     const d = rebase(e, err, { canTakeover: this.d.canTakeover(), now: () => new Date(this.now()) });
     const asError = () => (raw instanceof ApiError ? raw : new ApiError(err.status, err.message, err.code, err.details));
     switch (d.action) {
@@ -1129,6 +1139,15 @@ export class SyncEngine {
         return this.markAuth(e.membershipId, e.staffName, asError());
       case 'resend': {
         if (d.ticket) {
+          // Sürüm reddi kesin: sunucu işlem kimliğini sürümden önce arar.
+          // Bu pakette ilk kez denenip atlananlar da uygulanmadı. Önceki
+          // denemesinde yanıtı kaybolmuş bir takipçinin işaretine dokunma.
+          if (err.code === 'TICKET_VERSION' && d.ticket.id === e.ticketId) {
+            const sentFrom = { ticketId: d.ticket.id, version: d.ticket.version };
+            const seqs = [e, ...skipped].filter(item => item.cmd?.type === 'ADD_ITEM' && !item.relay && !item.relayed).map(item => item.seq);
+            if (seqs.length) await this.d.outbox.updateMany(seqs, item =>
+              item.ticketId === sentFrom.ticketId && item.cmd?.type === 'ADD_ITEM' ? { sentFrom } : null);
+          }
           this.noteTicket(d.ticket);
           this.d.onTicket(d.ticket);
         } else this.known.delete(e.ticketId);
