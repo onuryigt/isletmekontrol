@@ -108,7 +108,7 @@ export function storedActionsOf(action: string): string[] {
   return [action, ...Object.entries(COMMAND_ACTION).filter(([, a]) => a === action).map(([c]) => c)];
 }
 
-export const NON_RULE_ACTION_LABEL: Record<string, string> = { PRICE_INCREASE: 'Fiyat artırma', MOVE_TABLE: 'Masa taşıma', MERGE: 'Birleştirme', MOVE_LINES: 'Ürün taşıma', [PAYMENT_ABANDONED]: 'Ödemeyi "alınmadı" diye kapatma', [CHARGE_RECORD]: 'Başkasının çektiği kartı kaydetme' };
+export const NON_RULE_ACTION_LABEL: Record<string, string> = { PRICE_INCREASE: 'Fiyat artırma', MOVE_TABLE: 'Masa taşıma', MERGE: 'Birleştirme', MOVE_LINES: 'Ürün taşıma', [PAYMENT_ABANDONED]: 'Ödemeyi "alınmadı" diye kapatma', [CHARGE_RECORD]: 'Başkasının aldığı ödemeyi kaydetme' };
 export const actionLabel = (a: string) => APPROVAL_ACTION_LABEL[a as ApprovalAction] ?? NON_RULE_ACTION_LABEL[a] ?? a;
 
 // ---- Önizleme ----

@@ -144,6 +144,12 @@ const cashOf = (body: TicketCommandDto) => {
 /** Adisyon satırını kilitler. Kasadaki sıra: önce adisyon, sonra kasa oturumu ve ötekiler. */
 const lockTicket = (tx: Tx, id: string) => tx.$queryRaw`SELECT id FROM pos_tickets WHERE id = ${id}::uuid FOR UPDATE`;
 
+/** Düzeltilmiş ödemede ilk yöntem: cihazın niyet kaydı onu tutar. Kimin neden düzelttiği söylenmez. */
+function withOriginalMethod<P extends { edits: Prisma.JsonValue }>({ edits, ...payment }: P) {
+  const [first] = (edits ?? []) as unknown as { from: { paymentMethodId: string | null } }[];
+  return { ...payment, ...(first ? { originalPaymentMethodId: first.from.paymentMethodId } : {}) };
+}
+
 const isPayOp = (op: ReplayOpDto) => op.kind === 'COMMAND' && (op.body as TicketCommandDto).type === 'PAY';
 
 /** HttpException → istemciye dönen hata özeti. */
@@ -768,14 +774,15 @@ export class PosOfflineService {
       const cashDiff = diffView(diff ?? rest);
       const cashDiffRest = diff ? diffView(rest) : null;
       // Başka şubenin işlemi görünmez (aynı hesapta da).
-      if (!ev || ev.ticket.branchId !== ctx.branchId) return { clientOpId, applied: false as const, acceptsStartedBy: true as const, acceptsDeviceReturn: true as const, cashDiff, print: printJobs.length ? { status: requestStatus(printJobs), jobs: printJobs } : null };
+      if (!ev || ev.ticket.branchId !== ctx.branchId) return { clientOpId, applied: false as const, acceptsStartedBy: true as const, acceptsCashStarter: true as const, acceptsDeviceReturn: true as const, cashDiff, print: printJobs.length ? { status: requestStatus(printJobs), jobs: printJobs } : null };
       // Kişiye kapalı adisyonda (bu arada başkasına devredilmiş olabilir) paranın sonucu yine söylenir, adisyonun içeriği gelmez.
       const seen = seesTicket(ctx, ev.ticket);
       const ticket = seen ? await this.tickets.viewIn(tx, ctx, ev.ticketId) : null;
       const hidden = seen ? {} : { hidden: true as const };
       // "Alınmadı" diye kapatılmış ödeme uygulanmamıştır ve artık uygulanamaz.
       if (ev.type === PAYMENT_ABANDONED) return { clientOpId, applied: false as const, acceptsDeviceReturn: true as const, abandoned: { at: ev.createdAt, byName: ev.actorName, returnedOnDevice: await deviceReturn(tx, ev.ticketId, clientOpId) }, ticketId: ev.ticketId, ticket, ...hidden, cashDiff, ...(cashDiffRest ? { cashDiffRest } : {}), print: null };
-      const payment = await tx.posTicketPayment.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId } }, select: { id: true, paymentMethodId: true, kind: true, name: true, amount: true, tip: true, tendered: true, change: true, status: true, offline: true, matchStatus: true } });
+      const row = await tx.posTicketPayment.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId } }, select: { id: true, paymentMethodId: true, kind: true, name: true, amount: true, tip: true, tendered: true, change: true, status: true, offline: true, matchStatus: true, edits: true } });
+      const payment = row && withOriginalMethod(row);
       return { clientOpId, applied: true as const, type: ev.type, ticketId: ev.ticketId, appliedAt: ev.createdAt, offline: ev.offline, ticket, ...hidden, payment, cashDiff, print: printJobs.length ? { status: requestStatus(printJobs), jobs: printJobs } : null };
     }, { snapshot: true });
   }
