@@ -290,6 +290,14 @@ export function useTicket(
       if (!QUEUEABLE_COMMANDS.has(input.type) || !rt.policy.enabled) return runDirect(input);
       const staff = rt.staff;
       if (!staff) throw new ApiError(401, 'Oturum düştü. PIN ile yeniden giriş yapın.', 'POS_SESSION_REQUIRED');
+      const submit = async (entry: NewOutboxEntry) => {
+        try { return await rt.submit(entry); }
+        catch (err) {
+          if (!(err instanceof ApiError) || err.code !== 'POS_STORAGE_WRITE') throw err;
+          throw new ApiError(err.status, tr('Cihaza yazılamadı. Boş alanı ve depolama iznini kontrol edin.',
+            'Could not save on this device. Check free space and storage permissions.'), err.code);
+        }
+      };
       let cmd = rt.engine.aliasCmd(input);
       const offline = rt.offline;
       let lineId = cmdLineId(cmd);
@@ -349,7 +357,7 @@ export function useTicket(
           const open = await rt.newOpenEntry({}, offline);
           setTicketId(open.ticketId);
           try {
-            const { stored, outcome } = await rt.submit(open);
+            const { stored, outcome } = await submit(open);
             outcome.catch(() => undefined); // hata komutun sonucuyla da gelir
             if (idRef.current === open.ticketId) setServer((prev) => (prev && !prev.localOnly ? prev : rt.localTicket(stored)));
           } catch (err) {
@@ -364,7 +372,7 @@ export function useTicket(
       }
       tid = rt.engine.ticketAlias(tid);
       const line = lineId ? optimisticNow().lines.find((l) => l.id === lineId) : undefined;
-      const { outcome } = await rt.submit({
+      const { outcome } = await submit({
         opId: newOpId(),
         terminalId: rt.terminalId,
         ticketId: tid,
@@ -382,7 +390,7 @@ export function useTicket(
       if (res.result) optsRef.current?.onResult?.(cmd, res.result);
       return res.ticket;
     },
-    [rt, runDirect, optimisticNow, setTicketId, ensureNotPrinting],
+    [rt, runDirect, optimisticNow, setTicketId, ensureNotPrinting, tr],
   );
 
   /** POS-10b: ödemeyi kalıcı kuyruğa yazar; çevrimiçiyse sunucunun yanıtını bekler, kesikse iyimser (yerelde kapanmış) hali döner. */

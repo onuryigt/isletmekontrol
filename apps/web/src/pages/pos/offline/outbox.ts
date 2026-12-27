@@ -459,7 +459,10 @@ export class Outbox {
       // kaybetme. Burada yalnız bu ekrandaki yeni tahsilatı denetle.
       const seq = (entry.cmd?.type === 'PAY' && !entry.relayed
         ? await this.db.put('outbox', value, undefined, rows => this.checkPayments(entry.ticketId, rows))
-        : await this.db.put('outbox', value)) as number;
+        : await this.db.put('outbox', value).catch(err => {
+          if (err instanceof ApiError || (entry.kind !== 'OPEN' && entry.cmd?.type !== 'ADD_ITEM')) throw err;
+          throw new ApiError(507, 'Cihaza yazılamadı. Boş alanı ve depolama iznini kontrol edin.', 'POS_STORAGE_WRITE');
+        })) as number;
       const stored = { ...value, seq } as OutboxEntry;
       this.list = [...this.list, stored].sort((a, b) => a.seq - b.seq);
       this.emit();
