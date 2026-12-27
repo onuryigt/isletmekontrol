@@ -8,7 +8,7 @@
  * kapalıysa 403 MODULE_DISABLED. Kullanım satırları görülen şubelerle sınırlı.
  */
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import type { CorporateCompany, CorporateEmployee, Prisma } from '@prisma/client';
+import { type CorporateCompany, type CorporateEmployee, Prisma } from '@prisma/client';
 
 import { Access } from '../../access/access';
 import { audit } from '../../audit/audit';
@@ -25,7 +25,7 @@ import { accountBalances, accountsEnabled } from '../accounts';
 import type { StaffCtx } from '../pos-auth.service';
 import { assertTicketsVisible } from '../ticket-visibility';
 import { assertUsable, businessDayOf, resolveEmployee, usageRows, usageState, type UsageRow } from './corporate-db';
-import { addMonths, companyShareCap, contractCovers, corporateCheck, dayIn, dbDay, employeeLimitOf, fillPercent, isValidCode, monthBounds, monthIn, monthsBetween, normalizeCode, remainingOf, type SubsidyType } from './corporate';
+import { addMonths, companyShareCap, contractCovers, corporateCheck, dayIn, dbDay, employeeLimitOf, type EmployeeRole, fillPercent, isValidCode, monthBounds, monthIn, monthsBetween, normalizeCode, remainingOf, type SubsidyType } from './corporate';
 import type { CompanyFieldsDto, CompanyListQueryDto, CreateCompanyDto, CreateEmployeeDto, EmployeeDto, LookupDto, StatementQueryDto, UsageQueryDto } from './corporate.dto';
 import { escapeLike, trContains } from '../../db/tr-search';
 
@@ -90,6 +90,9 @@ export class CorporateService {
       dailyMealLimit: c.dailyMealLimit,
       subsidyType: c.subsidyType as SubsidyType,
       subsidyValue: c.subsidyValue,
+      maxPerMeal: c.maxPerMeal,
+      maxEmployees: c.maxEmployees,
+      earnPoints: c.earnPoints,
       overLimit: c.overLimit,
       active: c.active,
       note: c.note,
@@ -125,6 +128,9 @@ export class CorporateService {
     if (dto.dailyMealLimit !== undefined) out.dailyMealLimit = dto.dailyMealLimit;
     if (dto.subsidyType !== undefined) out.subsidyType = dto.subsidyType;
     if (dto.subsidyValue !== undefined) out.subsidyValue = dto.subsidyValue;
+    if (dto.maxPerMeal !== undefined) out.maxPerMeal = dto.maxPerMeal;
+    if (dto.maxEmployees !== undefined) out.maxEmployees = dto.maxEmployees;
+    if (dto.earnPoints !== undefined) out.earnPoints = dto.earnPoints;
     if (dto.overLimit !== undefined) out.overLimit = dto.overLimit;
     if (dto.active !== undefined) out.active = dto.active;
     if (dto.note !== undefined) out.note = dto.note || null;
@@ -286,6 +292,7 @@ export class CorporateService {
         tx.ledgerParty.findUnique({ where: { id: c.partyId }, select: { name: true } }),
         accountBalances(tx, [c.partyId]),
       ]);
+      const apps = await this.appStatus(tx, c.businessId, employees.map((e) => e.email));
       const seen = this.scoped(rows, scope.branchIds);
       const ofMonth = seen.filter((r) => r.month === month);
       const months = monthsBetween(first, month).map((m) => {
@@ -304,11 +311,25 @@ export class CorporateService {
           employees: employees.length,
           activeEmployees: employees.filter((e) => e.active).length,
         }),
-        employees: employees.map((e) => this.employeeView(e, c, ofMonth)),
+        employees: employees.map((e) => ({ ...this.employeeView(e, c, ofMonth), app: (e.email && apps.get(e.email)) || null })),
         months,
         canManage: await this.canManage(tx, access, c.businessId),
       };
     });
+  }
+
+  /** E-postasıyla müşteri uygulamasına kayıtlı mı; doğrulanmamış e-postayı başkası da yazmış olabilir. */
+  private async appStatus(tx: Tx, businessId: string, emails: (string | null)[]) {
+    const wanted = [...new Set(emails.filter((e): e is string => !!e))];
+    const out = new Map<string, 'VERIFIED' | 'UNVERIFIED'>();
+    if (!wanted.length) return out;
+    const rows = await tx.$queryRaw<{ email: string; verified: boolean }[]>(Prisma.sql`
+      SELECT lower(w.email) AS email, bool_or(w.verified_at IS NOT NULL) AS verified
+      FROM pos_member_wallets w JOIN loyalty_members m ON m.account_id = w.account_id AND m.id = w.member_id
+      WHERE m.business_id = ${businessId}::uuid AND m.archived_at IS NULL AND m.deleted_at IS NULL AND lower(w.email) = ANY(${wanted}::text[])
+      GROUP BY 1`);
+    for (const r of rows) out.set(r.email, r.verified ? 'VERIFIED' : 'UNVERIFIED');
+    return out;
   }
 
   private employeeView(e: CorporateEmployee, c: CorporateCompany, monthRows: UsageRow[]) {
@@ -319,6 +340,8 @@ export class CorporateService {
       id: e.id,
       fullName: e.fullName,
       code: e.code,
+      email: e.email,
+      role: e.role as EmployeeRole,
       monthlyLimit: e.monthlyLimit,
       effectiveLimit: limit,
       usesCompanyLimit: e.monthlyLimit === null,
@@ -340,6 +363,13 @@ export class CorporateService {
     return code;
   }
 
+  /** Etkin çalışan sınırı. Şirket satırı kilitlenir: aynı anda iki ekleme sınırı birlikte aşamaz. */
+  private async assertRoom(tx: Tx, companyId: string) {
+    const [c] = await tx.$queryRaw<{ max: number | null }[]>(Prisma.sql`SELECT max_employees AS max FROM corporate_companies WHERE id = ${companyId}::uuid FOR UPDATE`);
+    if (c.max === null || (await tx.corporateEmployee.count({ where: { companyId, active: true } })) < c.max) return;
+    throw new ConflictException({ statusCode: 409, code: 'CORPORATE_EMPLOYEE_LIMIT', message: tmsg('Bu şirketle en çok {sayi} çalışan için anlaşıldı. Ayrılan çalışanı pasif yapın ya da sınırı artırın.', { sayi: c.max }), maxEmployees: c.max });
+  }
+
   addEmployee(access: Access, companyId: string, dto: CreateEmployeeDto) {
     requireAny(access, PARTY_WRITERS);
     return this.db.run(access, async (tx) => {
@@ -347,11 +377,12 @@ export class CorporateService {
       await this.mustManage(tx, access, c.businessId);
       const code = await this.uniqueCode(tx, c.businessId, dto.code);
       if ((await tx.corporateEmployee.count({ where: { companyId } })) >= MAX_EMPLOYEES) throw new ConflictException(tmsg('Bir şirkette en çok {sayi} çalışan olabilir.', { sayi: MAX_EMPLOYEES }));
+      if (dto.active !== false) await this.assertRoom(tx, companyId);
       const row = await tx.corporateEmployee.create({
-        data: { accountId: access.accountId, businessId: c.businessId, companyId, fullName: dto.fullName.replace(/\s+/g, ' '), code, monthlyLimit: dto.monthlyLimit ?? null, active: dto.active ?? true },
+        data: { accountId: access.accountId, businessId: c.businessId, companyId, fullName: dto.fullName.replace(/\s+/g, ' '), code, email: dto.email ?? null, role: dto.role ?? 'EMPLOYEE', monthlyLimit: dto.monthlyLimit ?? null, active: dto.active ?? true },
       });
       // Kişisel veri (ad, kod) günlüğe yazılmaz.
-      await audit(tx, { accountId: access.accountId, userId: access.userId }, { action: 'corporate.employee_saved', entityType: 'CORPORATE_EMPLOYEE', entityId: row.id, meta: { created: true, companyId, monthlyLimit: row.monthlyLimit, active: row.active } });
+      await audit(tx, { accountId: access.accountId, userId: access.userId }, { action: 'corporate.employee_saved', entityType: 'CORPORATE_EMPLOYEE', entityId: row.id, meta: { created: true, companyId, role: row.role, monthlyLimit: row.monthlyLimit, active: row.active } });
       return { id: row.id, code };
     });
   }
@@ -368,12 +399,15 @@ export class CorporateService {
       if (dto.code !== undefined) data.code = await this.uniqueCode(tx, c.businessId, dto.code, id);
       if (dto.monthlyLimit !== undefined) data.monthlyLimit = dto.monthlyLimit;
       if (dto.active !== undefined) data.active = dto.active;
+      if (dto.email !== undefined) data.email = dto.email;
+      if (dto.role !== undefined) data.role = dto.role;
+      if (dto.active && !e.active) await this.assertRoom(tx, c.id);
       const row = await tx.corporateEmployee.update({ where: { id }, data });
       await audit(tx, { accountId: access.accountId, userId: access.userId }, {
         action: 'corporate.employee_saved',
         entityType: 'CORPORATE_EMPLOYEE',
         entityId: id,
-        meta: { companyId: c.id, nameChanged: dto.fullName !== undefined && dto.fullName !== e.fullName, codeChanged: data.code !== undefined && data.code !== e.code, monthlyLimit: row.monthlyLimit, active: row.active },
+        meta: { companyId: c.id, nameChanged: dto.fullName !== undefined && dto.fullName !== e.fullName, codeChanged: data.code !== undefined && data.code !== e.code, emailChanged: row.email !== e.email, role: row.role, monthlyLimit: row.monthlyLimit, active: row.active },
       });
       return { id };
     });
@@ -547,7 +581,7 @@ export class CorporateService {
       }
       const s = await usageState(tx, r, day, ticket?.id ?? null);
       const open = ticket ? Math.max(0, ticket.total - ticket.paidTotal) : null;
-      const cap = ticket ? companyShareCap(ticket.total, r.company.subsidyType as SubsidyType, r.company.subsidyValue) : null;
+      const cap = ticket ? companyShareCap(ticket.total, r.company) : null;
       const shareLeft = cap === null ? open : Math.max(0, cap - s.chargedOnTicket);
       const companyShare = open === null ? null : Math.min(open, shareLeft ?? open);
       const amount = dto.amount ?? companyShare ?? 0;
@@ -556,7 +590,7 @@ export class CorporateService {
         usable: !problem,
         problem,
         partyId: r.company.partyId,
-        company: { id: r.company.id, title: r.company.title, overLimit: r.company.overLimit, subsidyType: r.company.subsidyType, subsidyValue: r.company.subsidyValue },
+        company: { id: r.company.id, title: r.company.title, overLimit: r.company.overLimit, subsidyType: r.company.subsidyType, subsidyValue: r.company.subsidyValue, maxPerMeal: r.company.maxPerMeal },
         employee: { id: r.employee.id, fullName: r.employee.fullName },
         month: s.month,
         employeeUsed: s.employeeUsed,

@@ -77,3 +77,5 @@
 20270301280100_merkez_itirazi 958ba90cf196f249110bea9a13549200ed4412d016b5094e8aa4c7a7a6b01dee
 # Reçetede miktarla fire ve transfer gideri: yalnız varsayılanı 0 olan sütun ekler; eski sürüm brüt miktarı okur, yeni sütunları yazmaz.
 20270301280200_recete_fire_miktar c9245f506131ccf3e5af74bd48bad59072c18b6d4706b31ff57029163e4d72b1
+# Anlaşmalı şirket: boş ya da varsayılanlı sütunlar; eski sürüm sınırları bilmez, bugünkü gibi çalışır.
+20270301280300_anlasmali_firma db9607fd4630699951407d4653b499d10abda7670dbbfc57317fc1439d321099

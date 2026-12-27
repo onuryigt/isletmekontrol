@@ -6,6 +6,7 @@ import { earnFor, type ProgramType } from '../loyalty/loyalty';
 import { scopeAt, scopedReturn, scopedRows, scopeTest, ticketStart, type ScopedRow, type ScopedRules } from '../loyalty/loyalty-scope';
 import { bump, programAt } from '../loyalty/loyalty-pool';
 import { type EarnRule, withRule } from '../loyalty/loyalty-tiers';
+import { pointlessPayments } from './corporate/corporate-db';
 import type { Pricing } from './pricing';
 import { lineShare } from './split';
 
@@ -75,22 +76,25 @@ export const LINE_MODES = ['PRODUCT', 'SCOPED'];
 
 /** Satış kancası uygun alışverişte tek kazanım yazar. Aynı işlem içinde
  * yüzdeyi ürün puanına çeviririz. Sonraki iade kapanış kuralını kullanır. */
-export async function settleProductEarn(tx: Tx, ticket: PosTicket, saleId: string, lines: Line[], pricing: Pricing, payments: PosTicketPayment[]) {
+export async function settleProductEarn(tx: Tx, ticket: PosTicket, saleId: string, lines: Line[], pricing: Pricing, taken: PosTicketPayment[]) {
   if (ticket.status !== 'PAID' || !ticket.customerRef) return;
   const where = { businessId: ticket.businessId, accountId: ticket.accountId };
   const earn = await tx.loyaltyTransaction.findFirst({ where: { ...where, saleId, kind: 'EARN', reversedAt: null } });
-  const memberId = earn?.memberId ?? payments.find((p) => p.status === 'SUCCESS' && p.loyaltyMemberId)?.loyaltyMemberId;
+  const memberId = earn?.memberId ?? taken.find((p) => p.status === 'SUCCESS' && p.loyaltyMemberId)?.loyaltyMemberId;
   if (!memberId) return;
   let snapshot = ticket.loyaltySnapshot as LoyaltySnapshot | null;
   if (!snapshot) {
     // Kazanım hangi programa yazıldıysa kuralı da odur.
     const program = await programAt(tx, ticket.businessId, earn ? earn.programBranchId : ticket.branchId);
     if (!program) return;
+    // Puan kapalı anlaşmalı şirketin payı, Ödenmez yazılan pay gibi kazandırmaz.
+    const silent = await pointlessPayments(tx, ticket.accountId, taken);
+    const payments = taken.map((p) => (silent.has(p.id) ? { ...p, kind: 'UNPAID' as const } : p));
     const rules = program.type === 'POINTS' ? await productRules(tx, ticket.businessId) : null;
     const rows = rules && earn ? productEarn(rules, lines, pricing, payments) : [];
     // Ürün seçimi varsa kazanım yalnız seçilen kalemlerin ödenen tutarından (adisyonun açıldığı andaki seçimle).
     const side = !rules && program.type !== 'DISCOUNT' ? (await scopeAt(tx, ticket.businessId, ticketStart(ticket))).earn : null;
-    const scoped = side ? scopedRows(lines, (id) => pricing.tops.get(id)?.net ?? 0, payments, await scopeTest(tx, ticket.businessId, side, lines.map((l) => l.menuItemId))) : undefined;
+    const scoped = side || (silent.size && !rules && program.type !== 'DISCOUNT') ? scopedRows(lines, (id) => pricing.tops.get(id)?.net ?? 0, payments, await scopeTest(tx, ticket.businessId, side, lines.map((l) => l.menuItemId))) : undefined;
     // Oran, kazanımın yazıldığı andaki kademeninkidir.
     const applied = earn?.earnRule && program.type === 'POINTS' ? withRule(program, earn.earnRule as EarnRule) : program;
     const programRules = { ...applied, type: applied.type as ProgramType };

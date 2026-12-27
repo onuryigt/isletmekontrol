@@ -14128,6 +14128,12 @@ model CorporateCompany {
   /// NONE, PERCENT (on binde), FIXED (öğün başı kuruş): şirketin karşıladığı pay.
   subsidyType          String    @default("NONE") @map("subsidy_type")
   subsidyValue         Int       @default(0) @map("subsidy_value")
+  /// Bir adisyonda çalışan başına şirkete yazılabilecek en çok tutar; boş: sınırsız.
+  maxPerMeal           Int?      @map("max_per_meal")
+  /// Etkin çalışan sayısı sınırı; boş: sınırsız.
+  maxEmployees         Int?      @map("max_employees")
+  /// Kapalıysa şirketin ödediği pay müşteriye puan kazandırmaz.
+  earnPoints           Boolean   @default(true) @map("earn_points")
   /// Limit aşımında: REJECT (ret) ya da APPROVAL (cari yetkilisinin PIN onayı).
   overLimit            String    @default("APPROVAL") @map("over_limit")
   active               Boolean   @default(true)
@@ -14149,6 +14155,10 @@ model CorporateEmployee {
   companyId    String   @map("company_id") @db.Uuid
   fullName     String   @map("full_name")
   code         String
+  /// Uygulamaya kaydını bulmak için; giriş ya da ileti için kullanılmaz.
+  email        String?
+  /// EMPLOYEE ya da MANAGER (şirketin yemek işini yürüten kişi). Yetki vermez.
+  role         String   @default("EMPLOYEE")
   /// Boş: şirketin çalışan başı limiti geçerli.
   monthlyLimit Int?     @map("monthly_limit")
   active       Boolean  @default(true)
