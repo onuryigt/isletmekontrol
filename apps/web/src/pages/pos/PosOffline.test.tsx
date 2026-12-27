@@ -405,3 +405,28 @@ it('telefon satış uyarısı alt çubuktaki işlem düğmelerini örtmez', asyn
   const alert = await screen.findByText(/Adisyon bulunamadı|Sipariş reddedildi/);
   expect(getComputedStyle(alert.closest('.MuiSnackbar-root')!).bottom).toContain('var(--pos-sale-bar');
 });
+
+it('cihaz kaydı okunamazsa yanlış ret göstermez, Yenile ile kayıt yeniden okunur', async () => {
+  const srv = offlineServer();
+  const factory = new IDBFactory();
+  renderPos(srv, { factory });
+  await userEvent.click(await screen.findByRole('button', { name: 'Ayşe Yılmaz' }));
+  await userEvent.keyboard('1234{Enter}');
+  await screen.findByRole('button', { name: /^Çay, ₺/ });
+  const db = createPosDb(factory);
+  await waitFor(async () => expect(await db.count('pins')).toBe(1));
+  const failed = vi.spyOn(pinRecords, 'offlineAvailability').mockRejectedValue(new Error('read'));
+  try {
+    srv.net.down = true;
+    await userEvent.click(screen.getByRole('button', { name: 'Ekranı kilitle' }));
+    expect(await screen.findByText('Cihaz kaydı okunamadı.')).toBeVisible();
+    expect(screen.getByRole('list', { name: 'Personel' })).toHaveAttribute('aria-busy', 'false');
+    expect(screen.queryByText('Bu cihazda çevrimdışı kaydı yok')).toBeNull();
+  } finally {
+    failed.mockRestore();
+    db.close();
+  }
+  await userEvent.click(screen.getByRole('button', { name: 'Yenile' }));
+  expect(await screen.findByRole('button', { name: 'Ayşe Yılmaz, çevrimdışı girebilir' })).toBeVisible();
+  expect(screen.queryByText('Cihaz kaydı okunamadı.')).toBeNull();
+});

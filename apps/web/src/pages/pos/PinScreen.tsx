@@ -44,8 +44,9 @@ type Staff = TerminalHome['staff'][number];
 export interface PinOfflineInfo {
   /** Sunucuya ulaşılamıyor: giriş cihazdaki kayıtla yapılır. */
   active: boolean;
-  /** Kimin çevrimdışı girebileceği (kaydı olmayan listede yok). */
   pending?: boolean;
+  retryRead?: () => void;
+  /** Kimin çevrimdışı girebileceği (kaydı olmayan listede yok). */
   available: Record<string, OfflineAvailability>;
 }
 
@@ -170,6 +171,11 @@ export function PinScreen({
               <b>{t('Çevrimdışı giriş.', 'Offline sign-in')}</b> {t('Sunucuya ulaşılamıyor; yalnız bu cihazda daha önce internet varken PIN ile giriş yapmış personel girebilir. İşlemler bağlantı gelene kadar bekler.', 'Only previous users of this device can sign in. Sales will be queued until the connection returns.')}
             </Alert>
           )}
+          {offline?.active && offline.retryRead && (
+            <Alert severity="error" action={<Button color="inherit" onClick={offline.retryRead}>{t('Yenile', 'Refresh')}</Button>}>
+              {t('Cihaz kaydı okunamadı.', 'Could not read the device record.')}
+            </Alert>
+          )}
           {target && <Alert severity="info" onClose={() => choose(target)}>{destinations[target]} · {t('PIN gerekli', 'PIN required')}</Alert>}
           {api && target === 'shift' && <AttendanceCode api={api} />}
           <div className="pin-panel">
@@ -287,7 +293,7 @@ function StaffPicker({ staff, recent, onPick, offline, compact }: { compact: boo
       )}
       <Box component="ul" aria-busy={offline?.active ? !!offline.pending : undefined} aria-label={t('Personel', 'Staff')} sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1, ...(compact && { gridTemplateColumns: 'repeat(2,minmax(0,1fr))', maxHeight: 116, overflowY: 'auto' }) }}>
         {staff.map((s) => {
-          const avail = offline?.active && !offline.pending ? (offline.available[s.membershipId] ?? { ok: false, reason: t('Bu cihazda çevrimdışı kaydı yok', 'No offline profile on this device') }) : null;
+          const avail = offline?.active && !offline.pending && !offline.retryRead ? (offline.available[s.membershipId] ?? { ok: false, reason: t('Bu cihazda çevrimdışı kaydı yok', 'No offline profile on this device') }) : null;
           return (
             <li key={s.membershipId}>
               <ButtonBase
@@ -442,8 +448,8 @@ function PinPad({
           />
         ))}
       </Box>
-      {(error || (offline?.active && !offline.pending && staff && !offline.available[staff.membershipId])) && <Box sx={{ width: '100%' }}>
-        {!error && offline?.active && !offline.pending && staff && !offline.available[staff.membershipId] && (
+      {(error || (offline?.active && !offline.pending && !offline.retryRead && staff && !offline.available[staff.membershipId])) && <Box sx={{ width: '100%' }}>
+        {!error && offline?.active && !offline.pending && !offline.retryRead && staff && !offline.available[staff.membershipId] && (
           <Alert severity="info" role="note">
             {NO_RECORD_TEXT}
           </Alert>

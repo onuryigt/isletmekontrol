@@ -145,7 +145,8 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
   const [homeOffline, setHomeOffline] = useState(false);
   const [moduleError, setModuleError] = useState<unknown>(null);
   const [reload, setReload] = useState(0);
-  const [pinStatus, setPinStatus] = useState<{ terminalId: string; reload: number; offline: boolean; available: Record<string, OfflineAvailability> }>();
+  const [pinAttempt, setPinAttempt] = useState(0);
+  const [pinStatus, setPinStatus] = useState<{ terminalId: string; reload: number; offline: boolean; available: Record<string, OfflineAvailability> | null }>();
 
   const tokenRef = useRef(deviceToken);
   tokenRef.current = deviceToken;
@@ -408,13 +409,13 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
       return;
     }
     let stopped = false;
-    void offlineAvailability(rt.db, terminalId).then(available => {
+    void offlineAvailability(rt.db, terminalId).catch(() => null).then(available => {
       if (!stopped) setPinStatus({ terminalId, reload, offline, available });
     });
     return () => {
       stopped = true;
     };
-  }, [session, terminalId, rt, reload, offline]);
+  }, [session, terminalId, rt, reload, offline, pinAttempt]);
 
   // POS-3: canlı akış (personel girişliyken).
   const live = usePosLive(api, !!session && !!home, (err) => void onFatal(err), { fetchImpl: rt.fetch, backoffMs: liveBackoffMs });
@@ -525,7 +526,10 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
     screen = <ClosingResult data={closing} dismiss={dismissClosing} />;
   } else if (!session) {
     screen = <>{closing === 'unknown' && <UnknownClosing dismiss={dismissClosing} />}
-      <PinScreen api={api} key={reload} home={home} login={login} directLogin={api.directLogin} onSession={onSession} onFatal={onFatal} offline={{ active: offline || homeOffline, pending: !available, available: available ?? {} }} /></>;
+      <PinScreen api={api} key={reload} home={home} login={login} directLogin={api.directLogin} onSession={onSession} onFatal={onFatal} offline={{ active: offline || homeOffline, pending: available === undefined,
+        available: available ?? {},
+        retryRead: available === null ? () => { setPinStatus(undefined); setPinAttempt(n => n + 1); } : undefined,
+      }} /></>;
   } else {
     const start = destination ?? (new URLSearchParams(window.location.search).get('ekran') === 'masalar' ? 'floor' : undefined);
     screen = <TerminalApp destination={start} key={session.sessionToken} api={api} home={home} session={session} live={live} onFatal={onStaffFatal} onLock={userLock} onDayEnd={onDayEnd} idleMs={idleMs} retryDelays={retryDelays} />;

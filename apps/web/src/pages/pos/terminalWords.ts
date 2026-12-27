@@ -460,6 +460,7 @@ const words: Record<string, [string, string, string, string, string, string]> = 
   "Payment": ["Betaling", "Платёж", "To‘lov", "Płatność", "Plată", "Plaćanje"],
   "Tip": ["Fooi", "Чаевые", "Choychaqa", "Napiwek", "Bacșiș", "Napojnica"],
   "Numbers for staff with identical names apply only to this report.": ["Nummers van medewerkers met dezelfde naam gelden alleen voor dit rapport.", "Номера сотрудников с одинаковыми именами действуют только в этом отчёте.", "Ismlari bir xil xodimlarning raqamlari faqat shu hisobotga tegishli.", "Numery pracowników o tym samym imieniu dotyczą tylko tego raportu.", "Numerele angajaților cu același nume sunt valabile doar în acest raport.", "Brojevi zaposlenih sa istim imenom važe samo za ovaj izveštaj."],
+  "Could not read the device record.": ["De registratie op dit apparaat kon niet worden gelezen.","Не удалось прочитать запись на устройстве.","Qurilmadagi yozuvni o‘qib bo‘lmadi.","Nie udało się odczytać wpisu na urządzeniu.","Înregistrarea de pe dispozitiv nu a putut fi citită.","Zapis na uređaju nije moguće pročitati."],
   "Refresh": ["Vernieuwen", "Обновить", "Yangilash", "Odśwież", "Actualizează", "Osveži"],
   "Filters": ["Filters", "Фильтры", "Filtrlar", "Filtry", "Filtre", "Filteri"],
   "X report queued.": ["X-rapport in wachtrij.", "X-отчёт в очереди.", "X-hisobot navbatda.", "Raport X w kolejce.", "Raportul X este în coadă.", "X izveštaj čeka na štampu."],
