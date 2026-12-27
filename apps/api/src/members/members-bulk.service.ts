@@ -1,5 +1,5 @@
 /**
- * Seçilen kişilere tek istekte rol verme ve pasife alma.
+ * Seçilen kişilere tek istekte rol verme, pasife alma ve geri alma.
  *
  * Her kişi tek kişilik uçla (`MembersService.update`) ve kendi işleminde
  * yapılır: PIN kaldırma, kurye vardiyası, yetki ve sürüm kuralları tek
@@ -9,7 +9,7 @@
  * Yarıda kalan istek aynen yinelenebilir: istenen halde olan kişi `UNCHANGED`
  * döner, ona ikinci kez yazılmaz ve kayıt düşülmez.
  */
-import { HttpException, Injectable, Logger } from '@nestjs/common';
+import { ConflictException, HttpException, Injectable, Logger } from '@nestjs/common';
 
 import type { Access } from '../access/access';
 import { PrismaService } from '../db/prisma.service';
@@ -31,6 +31,8 @@ export interface BulkResult {
   code?: string;
   message?: string;
 }
+
+const STATUS = { DISABLE: 'DISABLED', ENABLE: 'ACTIVE' } as const;
 
 @Injectable()
 export class MembersBulkService {
@@ -58,7 +60,7 @@ export class MembersBulkService {
       const before = await this.reached(access, dto, id);
       if (before) return { id, result: 'UNCHANGED', version: before };
       try {
-        const saved = await this.members.update(access, id, { expectedVersion: m.expectedVersion, ...(dto.action === 'ROLE' ? { roleId: dto.roleId } : { status: 'DISABLED' }) });
+        const saved = await this.members.update(access, id, { expectedVersion: m.expectedVersion, ...(dto.action === 'ROLE' ? { roleId: dto.roleId } : { status: STATUS[dto.action] }) });
         return { id, result: 'DONE', version: saved?.version, ...(saved && 'pinRemoved' in saved ? { pinRemoved: true } : {}) };
       } catch (e) {
         // Aynı istek iki kez gelmiş olabilir: öteki bu kişiyi az önce istenen hale getirdiyse sorun yoktur.
@@ -77,7 +79,11 @@ export class MembersBulkService {
   private reached(access: Access, dto: BulkMembersDto, id: string): Promise<string | null> {
     return this.db.run(access, async (tx) => {
       const person = await managedPerson(tx, access, id, dto.action === 'ROLE' ? 'RIGHTS' : 'EMPLOYMENT');
-      return (dto.action === 'ROLE' ? person.roleId === dto.roleId : person.status === 'DISABLED') ? memberVersion(person) : null;
+      // Ayrılan kişiyi yeniden işe almak topluca yapılmaz: kişi kartında tarihiyle yapılır.
+      if (dto.action === 'ENABLE' && person.leftOn) {
+        throw new ConflictException({ statusCode: 409, code: 'MEMBER_DEPARTED', message: 'Bu kişinin işten ayrılışı kayıtlı. Yeniden çalışacaksa kişi kartından yeniden işe alın.' });
+      }
+      return (dto.action === 'ROLE' ? person.roleId === dto.roleId : person.status === STATUS[dto.action]) ? memberVersion(person) : null;
     });
   }
 }

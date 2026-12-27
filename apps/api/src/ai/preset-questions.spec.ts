@@ -124,6 +124,27 @@ describe('hazır soruların eşleşmesi: menü önerisi', () => {
   });
 });
 
+describe('hazır soruların eşleşmesi: uygulama, kadro ve satın alma', () => {
+  it('mobil uygulamanın kullanıcısı, ödemesi ve ürünleri', () => {
+    all('app_usage', ['Bu ay mobil uygulamayı kaç kişi kullandı?', 'Uygulama kullanıcıları', 'Geçen hafta uygulamayı kaç müşteri kullandı', 'Bu ay uygulamayı kaç kişi kurdu'], NAMES);
+    all('app_payments', ['Bu ay mobil uygulamadan ne kadar ödeme alındı?', 'Uygulama ödemeleri', 'Dün uygulamadan yapılan ödemeler', 'Bugün uygulama ödemeleri'], NAMES);
+    all('app_products', ['Bu ay mobil uygulamada en çok hangi ürünler satıldı?', 'Uygulamadan satılan ürünler', 'Geçen hafta uygulamada en çok satan ürünler'], NAMES);
+  });
+
+  it('personelin dağılımı ve kimin ne kadar satın aldığı', () => {
+    all('staff_demographics', ['Personelin yaş, cinsiyet ve kıdem dağılımı nasıl?', 'Personel demografisi', 'Çalışanların cinsiyet dağılımı', 'Kadıköy personelinin yaş dağılımı'], NAMES);
+    all('staff_purchases', ['Bu ay kim ne kadar satın alma yaptı?', 'Geçen hafta hangi personel mal girişi yaptı', 'Personelin satın almaları'], NAMES);
+  });
+
+  it('komşu sorular bu araçlara düşmez', () => {
+    not('app_usage', ['Uygulamayı nasıl kurarım', 'Uygulamayı kullanan garsonlar', 'İndirim uygulamasını kaç kişi kullandı', 'Uygulama bildirimleri nasıl gönderilir']);
+    not('app_payments', ['Bugünkü ödemeler', 'Uygulamada ödeme nasıl alınır', 'Yemek uygulaması ödemeleri']);
+    not('app_products', ['En çok satan ürünler', 'Uygulamaya ürün nasıl eklenir', 'Yemek uygulamalarında en çok satan ürünler']);
+    not('staff_demographics', ['Müşterilerin yaş dağılımı', 'Geçen ay personelin yaş dağılımı', 'Personelin kıdem tazminatı', 'Personel yaş ortalaması', 'Garson satış dağılımı']);
+    not('staff_purchases', ['Kimden satın alma yaptık', 'Satın alma nasıl yapılır', 'Tedarikçi borçları', 'Bu ay satın alma ne kadar', 'Personelin aldığı izinler']);
+  });
+});
+
 describe('hazır sorular eski yanıtların önüne geçmez', () => {
   it('"çok sattık mı" en çok satan ürünü değil ciroyu sorar', () => {
     for (const q of ['Geçen hafta çok sattık mı', 'Geçen ay çok satış var mıydı']) expect([q, matchTool(q, NAMES)]).toEqual([q, 'revenue_period']);

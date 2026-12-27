@@ -4,6 +4,9 @@
  * (printing/receipt*, print-settings*) bu türler üzerinden konuşur.
  */
 
+/** Fişin alt metni (şubenin ya da kioskun) en çok bu kadar karakterdir. */
+export const MAX_FOOTER = 300;
+
 /** Fiş/iş türü. */
 export type ReceiptKind = 'BILL' | 'KITCHEN' | 'VOID' | 'MOVE' | 'REPORT' | 'LABEL';
 export type PrintJobKind = ReceiptKind | 'RECEIPT' | 'TEST' | 'MESSAGE';

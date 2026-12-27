@@ -29,8 +29,8 @@ import { jobView } from './printing/print-queue.service';
 import { requestStatus } from './printing/print-terminal.service';
 import { OpenTicketDto, TicketCommandDto } from './pos.dto';
 import { type MemberAccess, starterName } from './members';
-import { PAYMENT_ABANDONED } from './ops-policy';
-import { inCashDiffText, lockPayChain, remainingChain, remainingPaymentKey, restDiffKey, restDiffs } from './pay-chain';
+import { DEVICE_RETURNED, PAYMENT_ABANDONED } from './ops-policy';
+import { inCashDiffText, lockPayChain, remainingChain, remainingPaymentKey, restDiffKey, restDiffs, deviceReturn } from './pay-chain';
 import { requireTakePayment } from './payments';
 import { OWNER_FIELDS, seesTicket } from './ticket-visibility';
 import { verifyPin } from './pin-check';
@@ -143,6 +143,12 @@ const cashOf = (body: TicketCommandDto) => {
 
 /** Adisyon satırını kilitler. Kasadaki sıra: önce adisyon, sonra kasa oturumu ve ötekiler. */
 const lockTicket = (tx: Tx, id: string) => tx.$queryRaw`SELECT id FROM pos_tickets WHERE id = ${id}::uuid FOR UPDATE`;
+
+/** Düzeltilmiş ödemede ilk yöntem: cihazın niyet kaydı onu tutar. Kimin neden düzelttiği söylenmez. */
+function withOriginalMethod<P extends { edits: Prisma.JsonValue }>({ edits, ...payment }: P) {
+  const [first] = (edits ?? []) as unknown as { from: { paymentMethodId: string | null } }[];
+  return { ...payment, ...(first ? { originalPaymentMethodId: first.from.paymentMethodId } : {}) };
+}
 
 const isPayOp = (op: ReplayOpDto) => op.kind === 'COMMAND' && (op.body as TicketCommandDto).type === 'PAY';
 
@@ -768,14 +774,15 @@ export class PosOfflineService {
       const cashDiff = diffView(diff ?? rest);
       const cashDiffRest = diff ? diffView(rest) : null;
       // Başka şubenin işlemi görünmez (aynı hesapta da).
-      if (!ev || ev.ticket.branchId !== ctx.branchId) return { clientOpId, applied: false as const, acceptsStartedBy: true as const, cashDiff, print: printJobs.length ? { status: requestStatus(printJobs), jobs: printJobs } : null };
+      if (!ev || ev.ticket.branchId !== ctx.branchId) return { clientOpId, applied: false as const, acceptsStartedBy: true as const, acceptsCashStarter: true as const, acceptsDeviceReturn: true as const, cashDiff, print: printJobs.length ? { status: requestStatus(printJobs), jobs: printJobs } : null };
       // Kişiye kapalı adisyonda (bu arada başkasına devredilmiş olabilir) paranın sonucu yine söylenir, adisyonun içeriği gelmez.
       const seen = seesTicket(ctx, ev.ticket);
       const ticket = seen ? await this.tickets.viewIn(tx, ctx, ev.ticketId) : null;
       const hidden = seen ? {} : { hidden: true as const };
       // "Alınmadı" diye kapatılmış ödeme uygulanmamıştır ve artık uygulanamaz.
-      if (ev.type === PAYMENT_ABANDONED) return { clientOpId, applied: false as const, abandoned: { at: ev.createdAt, byName: ev.actorName }, ticketId: ev.ticketId, ticket, ...hidden, cashDiff, ...(cashDiffRest ? { cashDiffRest } : {}), print: null };
-      const payment = await tx.posTicketPayment.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId } }, select: { id: true, paymentMethodId: true, kind: true, name: true, amount: true, tip: true, tendered: true, change: true, status: true, offline: true, matchStatus: true } });
+      if (ev.type === PAYMENT_ABANDONED) return { clientOpId, applied: false as const, acceptsDeviceReturn: true as const, abandoned: { at: ev.createdAt, byName: ev.actorName, returnedOnDevice: await deviceReturn(tx, ev.ticketId, clientOpId) }, ticketId: ev.ticketId, ticket, ...hidden, cashDiff, ...(cashDiffRest ? { cashDiffRest } : {}), print: null };
+      const row = await tx.posTicketPayment.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId } }, select: { id: true, paymentMethodId: true, kind: true, name: true, amount: true, tip: true, tendered: true, change: true, status: true, offline: true, matchStatus: true, edits: true } });
+      const payment = row && withOriginalMethod(row);
       return { clientOpId, applied: true as const, type: ev.type, ticketId: ev.ticketId, appliedAt: ev.createdAt, offline: ev.offline, ticket, ...hidden, payment, cashDiff, print: printJobs.length ? { status: requestStatus(printJobs), jobs: printJobs } : null };
     }, { snapshot: true });
   }
@@ -785,6 +792,8 @@ export class PosOfflineService {
    * `opStatus`un "uygulanmadı" yanıtı kesin değildir: istek hâlâ yolda olabilir. Bu uç, ödemeyle
    * aynı adisyon kilidinde ya işlenmiş ödemeyi döner ya da kimliği kapatır; sonra gelen aynı
    * ödeme 409 `POS_PAYMENT_ABANDONED` alır. Başkasının başlattığı ödemeyi onay yetkisi olan kapatır.
+   * `returnedOnDevice`: çekilmiş kartın tutarı cihazdan geri verildi. Para hareketi beyan edildiği için her zaman bir
+   * yetkilinin PIN'i istenir; önceden düz kapatılmış kimliğe sonradan da eklenir, geri alınmaz.
    */
   async abandonPayment(ctx: StaffCtx, clientOpId: string, dto: AbandonPaymentDto) {
     const startedBy = dto.startedByMembershipId.toLowerCase();
@@ -797,8 +806,12 @@ export class PosOfflineService {
     // İşten ayrılmış ya da hesaptan çıkarılmış kişi kapatmayı engellemez; hesapta izi olmayan kimlik kabul edilmez.
     if (!starter) throw new BadRequestException({ statusCode: 400, code: 'POS_ABANDON_STARTER_INVALID', message: tmsg('Ödemeyi başlatan kişi bu hesapta bulunamadı.') });
     let approver: MemberAccess | null = null;
-    if (startedBy !== ctx.membershipId && !ctx.access.coversBranch('POS_APPROVE', { id: ctx.branchId, businessId: ctx.businessId })) {
-      if (!dto.approval) throw new ForbiddenException({ statusCode: 403, code: 'POS_ABANDON_APPROVAL_REQUIRED', message: tmsg('Bu ödemeyi başka biri başlatmış. Kapatmak için bir yetkili PIN girmeli.') });
+    const returned = !!dto.returnedOnDevice;
+    if (!dto.approval && returned) throw new ForbiddenException({ statusCode: 403, code: 'POS_ABANDON_APPROVAL_REQUIRED', message: tmsg('Tutarın ödeme cihazından iade edildiğini bir yetkili PIN ile onaylamalı.') });
+    if (!dto.approval && startedBy !== ctx.membershipId && !ctx.access.coversBranch('POS_APPROVE', { id: ctx.branchId, businessId: ctx.businessId })) {
+      throw new ForbiddenException({ statusCode: 403, code: 'POS_ABANDON_APPROVAL_REQUIRED', message: tmsg('Bu ödemeyi başka biri başlatmış. Kapatmak için bir yetkili PIN girmeli.') });
+    }
+    if (dto.approval) {
       approver = await verifyPin(this.db, ctx, dto.approval.membershipId, dto.approval.pin, PAYMENT_ABANDONED, head?.branchId === ctx.branchId ? head : null);
     }
     await this.db.run({ accountId: ctx.accountId }, async (tx) => {
@@ -810,7 +823,8 @@ export class PosOfflineService {
       const key = { accountId_clientOpId: { accountId: ctx.accountId, clientOpId } };
       // İşlenmiş ya da kapatılmış: sonuç `opStatus`tan okunur. Kasa farkı kapatmayı engellemez: tamamı farkta
       // olsa da yoldaki aynı ödeme sonradan işlenirse para iki yerde görünürdü. Yanıtta fark önceliklidir.
-      if (await tx.posTicketEvent.findUnique({ where: key, select: { id: true } })) return;
+      const seen = await tx.posTicketEvent.findUnique({ where: key, select: { type: true, ticketId: true } });
+      if (seen && !(returned && seen.type === PAYMENT_ABANDONED && seen.ticketId === t.id && !(await deviceReturn(tx, t.id, clientOpId)))) return;
       const approval = approver && (await tx.posApproval.create({
         data: {
           accountId: ctx.accountId,
@@ -829,7 +843,7 @@ export class PosOfflineService {
           approverName: approver.fullName,
           terminalId: ctx.terminalId,
           terminalName: ctx.terminalName,
-          summary: `Ödeme "alınmadı" diye kapatıldı. Başlatan: ${starter}`.slice(0, 300),
+          summary: `${returned ? 'Çekilen kart ödeme cihazından iade edildi, ödeme kapatıldı' : 'Ödeme "alınmadı" diye kapatıldı'}. Başlatan: ${starter}`.slice(0, 300),
           ...(clampRequestedAt(dto.approval?.requestedAt, new Date()) ?? {}),
           decidedVia: 'POS_PIN',
           snapshot: { command: PAYMENT_ABANDONED, ticketId: t.id, number: t.number, version: t.version, ticketTotal: t.total, lines: [] },
@@ -837,14 +851,14 @@ export class PosOfflineService {
         },
       }));
       // Başlatan ve tutar cihazın beyanıdır; ödeme sonradan gelirse gerçeği `noteLatePay` yazar.
-      const meta = { amount: dto.amount, startedBy, startedByName: starter, declared: ['startedBy', 'amount'], approvedBy: approver?.fullName ?? null };
+      const meta = { amount: dto.amount, startedBy, startedByName: starter, declared: ['startedBy', 'amount', ...(returned ? ['returnedOnDevice'] : [])], approvedBy: approver?.fullName ?? null };
+      const event = { accountId: ctx.accountId, ticketId: t.id, versionAfter: t.version, terminalId: ctx.terminalId, membershipId: ctx.membershipId, actorName: ctx.staffName, amount: dto.amount, approvalId: approval?.id ?? null };
       // Sürüm artmaz: adisyonun kalemi ve tutarı değişmedi, kuyruktaki işlemler çakışmaya düşmesin.
-      await tx.posTicketEvent.create({
-        data: { accountId: ctx.accountId, ticketId: t.id, clientOpId, type: PAYMENT_ABANDONED, payload: meta, versionAfter: t.version, terminalId: ctx.terminalId, membershipId: ctx.membershipId, actorName: ctx.staffName, amount: dto.amount, approvalId: approval?.id ?? null },
-      });
+      if (!seen) await tx.posTicketEvent.create({ data: { ...event, clientOpId, type: PAYMENT_ABANDONED, payload: meta } });
+      if (returned) await tx.posTicketEvent.create({ data: { ...event, type: DEVICE_RETURNED, payload: { ...meta, of: clientOpId.toLowerCase() } } });
       if (approver) await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, { action: 'pos.approval_granted', entityType: 'PosTicket', entityId: t.id, meta: { action: PAYMENT_ABANDONED, amount: dto.amount, approver: approver.fullName, number: t.number } });
       await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, {
-        action: 'pos.payment_abandoned', entityType: 'PosTicket', entityId: t.id,
+        action: returned ? 'pos.payment_device_returned' : 'pos.payment_abandoned', entityType: 'PosTicket', entityId: t.id,
         meta: { terminal: ctx.terminalName, staff: ctx.staffName, ticketNumber: t.number, clientOpId: clientOpId.toLowerCase(), ...meta },
       });
     });

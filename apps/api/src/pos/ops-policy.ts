@@ -25,6 +25,8 @@ export type ApprovalAction = (typeof APPROVAL_ACTIONS)[number];
  * Onayı kurala bağlı değildir; bu yüzden `APPROVAL_ACTIONS` içinde yer almaz (o liste kural ekranını besler).
  */
 export const PAYMENT_ABANDONED = 'PAYMENT_ABANDONED';
+/** Kapatılmış ödemenin kartı çekilmişti, tutar ödeme cihazından iade ya da iptal edildi (yetkili onaylı beyan). Kimliği `payload.of`. */
+export const DEVICE_RETURNED = 'PAYMENT_DEVICE_RETURNED';
 /** Başka personelin ayrı cihazdan çektiği kartın ödeme olarak yazılması. Onayı kurala bağlı değildir. */
 export const CHARGE_RECORD = 'CHARGE_RECORD';
 

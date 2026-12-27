@@ -71,6 +71,8 @@ const CHANGED_BRANCH = /^(?!.*\bdegis)(?=.*\b(?:hangi sube|en (?:\w+ ){1,3}sube)
 /** Karşılaştırma yazılmadan da şubelerin değişimini soran yazımlar. */
 const asksChange = (n: string) => (CHANGED.test(n) && (SOLD.test(n) || CHANGED_BRANCH.test(n))) || (SOLD.test(n) && /\bperformans/.test(n));
 
+const APP = /\buygulama(?!l)\w*/;
+
 /** Verilen kalıplardan birine baştan sona uyan sözcük. */
 const only = (...parts: (string | RegExp)[]) => new RegExp(`^(?:${parts.map((p) => (typeof p === 'string' ? p : p.source)).join('|')})$`);
 /** Hangi raporda geçerse geçsin sorunun konusunu değiştirmeyen sözcükler. */
@@ -208,6 +210,34 @@ export const REPORT_RULES: ReportRule[] = [
     all: [/\b(?:musteri|uye|sadakat)\w*/, /\b(?:islem|hareket)\w*|\bpuan (?:kazan|kullan)\w*|\bsadakat puan\w*/],
     not: /\b(?:cari|borc|alaca[kg]|tedarikci|fatura|yeni)\w*/,
     words: only('musteri\\w*|uye(?:ler\\w*)?|sadakat\\w*|islem\\w*|hareket\\w*|puan\\w*|kazan\\w*|kullan\\w*|son'),
+  },
+  // ---- Hazır sorular: mobil uygulama ----
+  {
+    key: 'app_usage', period: MONTH, first: true,
+    all: [APP, /\bkullan\w*|\bkur(?:du|an|ulum)\w*|\bindir(?:di|en)\w*/],
+    words: only('mobil|uygulama\\w*|kullan\\w*|kur(?:du|an|ulum)\\w*|indir(?:di|en)\\w*|kisi|musteri\\w*|uye\\w*|sayisi'),
+  },
+  {
+    key: 'app_payments', period: MONTH, first: true,
+    all: [APP, /\bodeme\w*|\btahsilat\w*/],
+    words: only('mobil|uygulama\\w*|odeme\\w*|tahsilat\\w*|alin\\w*|yapil\\w*'),
+  },
+  {
+    key: 'app_products', period: MONTH, first: true,
+    all: [APP, /\burun\w*|\bne sat\w*/, /\bsat\w*/],
+    words: only('mobil|uygulama\\w*|urun\\w*', SELLS),
+  },
+  // ---- Hazır sorular: kadro ve satın alma ----
+  {
+    // Rapor bugünkü kadroyu sayar; geçmişin dağılımı bilinmez.
+    key: 'staff_demographics', period: { kind: 'today' }, first: true, refuses: (spec) => spec.kind !== 'today',
+    all: [STAFF, /\bdemograf\w*|\b(?:yas|cinsiyet|medeni|egitim|kidem)\w*(?: \w+){0,3} dagilim\w*/],
+    words: only(STAFF, 'demograf\\w*|yas(?:i|lari)?|cinsiyet\\w*|medeni|egitim\\w*|kidem\\w*|durum\\w*|duzey\\w*|dagilim\\w*'),
+  },
+  {
+    key: 'staff_purchases', period: MONTH, first: true,
+    all: [STAFF, /\bsatin al(?:ma|dik|di)\w*|\bmal (?:giris|alim)\w*/],
+    words: only(STAFF, 'satin|al(?:ma|di)\\w*|mal|giris\\w*|alim\\w*|yap(?:ti|an|mis)\\w*|tutar\\w*'),
   },
   // ---- Hazır sorular: menü önerisi ----
   {

@@ -38,6 +38,8 @@ Ana kasadan geçen nakdin **tamamı** kasa farkına yazıldıysa (`held.applied 
 
 Personel yalnız kendi adisyonlarını görebiliyorsa ve adisyon başkasınınsa (ödemeden sonra devredilmiş de olabilir) hem bu yanıtta hem kapatmada `ticket: null, hidden: true` gelir. Ödemenin sonucu yine tam söylenir: ekran tablodaki kararı uygular, niyet kaydını kapatır ve adisyonu açmadan masalara döner. `ticket` boşken ekran, işlemin kendi ödemesi olduğunu `payment` alanından doğrular: `paymentMethodId` (silinmiş yöntemde `null`), `kind`, `amount` ve `tip` (kuruş, yoksa 0). Bu alanlar işlemin kimliğini bilen herkese gelir: ödemeyi başka kasiyer sonuçlandırabilir.
 
+Ödemenin yöntemi sonradan düzeltildiyse `payment.originalPaymentMethodId` ilk yöntemi söyler; `hidden` yanıtında da gelir. Ekran niyet kaydını önce `paymentMethodId`, uymuyorsa bu alanla karşılaştırır. Düzeltme yoksa alan gelmez. Kimin neden düzelttiği burada söylenmez.
+
 `applied: false` tek başına **kesin değildir**: istek hâlâ yolda olabilir. Kesin sonuç için:
 
 ```
@@ -87,6 +89,27 @@ Tabloda olmayan bir `payment.status` gelirse hesap kapalı kalır.
 - Eski sunucuda uç 404 döner: hesap tahsile açılmaz, yalnız `GET` ile işlenip işlenmediği izlenir.
 - Ödeme cihazında bekleyen kart bu yolla kapatılmaz; sunucuda kaydı olduğu için `applied: true` döner ve bugünkü "cihaza sor" adımları sürer.
 
+### Kart çekilmişti, tutar cihazdan iade edildi
+
+Kartı çeken kasa bozuldu ya da açılmıyor, müşterinin parası ödeme cihazından iade ya da iptal edildi. Aynı uca `returnedOnDevice: true` eklenir:
+
+```
+POST /pos/ops/:clientOpId/abandon
+{ "ticketId": "…", "startedByMembershipId": "…", "amount": 2000, "returnedOnDevice": true, "approval": { "membershipId": "…", "pin": "…" } }
+```
+
+- Yetkili PIN'i **her zaman** gerekir; başlatan kendisi olsa da, oturumdaki kişinin onay yetkisi olsa da. Yoksa 403 `POS_ABANDON_APPROVAL_REQUIRED`. Yetkili kendi oturumunda kendi PIN'ini girebilir. Onaylayan listesi kapatmadakiyle aynıdır.
+- Yanıt ve sonraki her `GET /pos/ops/:clientOpId`: `applied: false`, `abandoned: { at, byName, returnedOnDevice: { at, byName, approvedBy } }`. Düz kapatmada `returnedOnDevice: null` gelir. Doluysa sonradan dönen kasa müşteriye **ikinci kez iade önermez**, niyet kaydını siler.
+- Önce düz kapatılmış kimliğe bu beyan sonradan eklenebilir (aynı istek, aynı adisyon). `at` ve `byName` ilk kapatmanın kalır. Tersi yoktur: beyan geri alınmaz, sonradan gelen düz kapatma onu silmez. İkinci beyan ilkini değiştirmez.
+- Ödeme sunucuya işlenmişse (`applied: true`) beyan **yazılmaz**: ödeme adisyondadır, iadesi adisyondan yapılır. Ekran yanıtta `abandoned.returnedOnDevice` görmeden kilidi açmaz.
+- Nakit kasa farkını etkilemez; `cashDiff` doluysa yine önceliklidir.
+- Kapatılmış kimlikle ödeme gelirse 409 `POS_PAYMENT_ABANDONED` yanıtında da `returnedOnDevice` bulunur; ödeme başka adisyona gelse de. Kimlik başka şubede kapatıldıysa alan gelmez.
+- Beyan varken `at` (ISO tarih), `byName` ve `approvedBy` her zaman dolu metindir.
+- Sunucu iadeyi cihazdan doğrulayamaz, bu bir beyandır (`payload.declared` içinde). Adisyon geçmişinde ayrı satırdır (`PAYMENT_DEVICE_RETURNED`), işlem kaydında `pos.payment_device_returned`, onay geçmişinde ayrı özetle görünür.
+- Destek işareti: `GET /pos/ops/:clientOpId` uygulanmamış ya da kapatılmış işlemde `acceptsDeviceReturn: true` döner. İşaret yoksa alan gönderilmez; eski sunucu 400 verir.
+
+`approval` gönderildiyse PIN artık her durumda sınanır, gerekmese de; hatalıysa istek geri çevrilir.
+
 ## Çekilmiş kartı başka personelin kaydetmesi
 
 Ayrı cihazdan kart çekildi, yanıt kayboldu ve kartı çeken kişi yok. Başka personel aynı kimlikle ödemeyi yazar:
@@ -101,7 +124,19 @@ POST /pos/tickets/:id/commands
 - Başlatan gönderenin kendisiyse alan etkisizdir. Başkasıysa gönderenin onay yetkisi ya da `approval` gerekir: 403 `POS_CHARGE_APPROVAL_REQUIRED`.
 - Alan gönderilmezse sunucu başka kişinin çektiğini bilemez ve onay istemez. Göndermek ekranın sorumluluğudur.
 - Onaylayabilecek kişiler: `GET /pos/terminal/approvers?action=CHARGE_RECORD`. PIN hataları kapatmadakiyle aynıdır.
-- Hesapta izi olmayan başlatan 400 `POS_ABANDON_STARTER_INVALID`; `externalCardConfirmed` olmadan gelen alan 400 `POS_STARTER_NOT_ALLOWED`.
+- Hesapta izi olmayan başlatan 400 `POS_ABANDON_STARTER_INVALID`; nakit ve `externalCardConfirmed` dışındaki ödemede gelen alan 400 `POS_STARTER_NOT_ALLOWED`.
 - Ödemeyi alan (`takenByName`) kaydeden kişidir. Adisyon olayında `startedByName` ve onaylayan görünür; PIN onayı geçmişe `CHARGE_RECORD` işlemiyle yazılır ve onay kuralları ekranında yer almaz.
 - Tutar kalandan fazlaysa 422 `PAYMENT_EXCEEDS_REMAINING`; ne ödeme ne onay kaydı oluşur.
 - Bölme sürerken `AMOUNT` kabul edilir. Eşit bölme biter. Kişi/kalem bölmesi sürer, tutar hiçbir kişiye yazılmaz.
+
+### Alınmış nakit
+
+Aynı komut nakitte de kullanılır; `externalCardConfirmed` gönderilmez. Kişi, onay, PIN ve kayıt kuralları karttakiyle aynıdır. Farkları:
+
+- Destek işareti ayrıdır: `acceptsCashStarter: true`. Yalnız `acceptsStartedBy` dönen sunucu nakdi 400 ile reddeder.
+- `amount` her biçimde (`FULL`, `AMOUNT`, `ITEMS`, `SPLIT`) zorunludur ve adisyona yazılacak tutardır; bahşiş ve para üstü katılmaz. Adisyon değiştiği için tutmuyorsa ya da gönderilmediyse 409 `POS_CASH_AMOUNT_CHANGED` (`amount`: yazılacak tutar); hiçbir şey yazılmaz. Başlatan gönderenin kendisiyse bu denetim yapılmaz.
+- `tendered`, `tip`, `lines`, `splitLabel` ve `foreign` olağan ödemedeki gibi gönderilir.
+- Nakit, kaydeden cihazın kasasına girer; kasa açık olmalıdır. Nakit sınırı da olağan ödemedeki gibi uygulanır.
+- Asıl istek sonradan ya da aynı anda gelirse tek ödeme yazılır; ikincisi `duplicate: true` ile var olan ödemeyi alır.
+- Kuyruktan (`offline: true`) gönderilmez: 400 `POS_STARTER_NOT_ALLOWED`.
+- Onay geçmişindeki özet "Alınmış nakit kaydedildi. Alan: …" olur.

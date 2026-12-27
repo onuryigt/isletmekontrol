@@ -35,7 +35,7 @@ import { checkEnd, conflict, countedCash, dayClosed, declaration, expected, kind
 import { cashLines, countForeign } from '../foreign-cash';
 import { coverAtClose, dayExpired, tillState } from './session-day';
 import { cashInTill, clearTillCash, onlySession, systemTotals, tillCash, tillCashView } from './till-cash';
-import { MAIN_TILL, openMinutes, overdueTill } from './tills';
+import { MAIN_TILL, mainTill, openMinutes, overdueTill } from './tills';
 import { assignMoney, dayMoney, type Late, lateRefunds, lateSum, lateView, lockUnassigned, loose, type MoneyRows, oneUnit, outsideTotals, type OutsideTotals, sessionMoney, share, type Share } from './sessions';
 import { isDayClosed, unfinishedDays } from './days';
 import { seesAllTickets, visibleTickets } from '../ticket-visibility';
@@ -145,7 +145,7 @@ async function history(tx: Tx, accountId: string, branchId: string, from: Date, 
   });
   return [...lines, ...commands.map(c => ({ id: c.id, actor: c.requestedByName, amount: 0, kind: 'NO_SALE',
     status: c.status, note: c.note, errorCode: c.errorCode, terminal: names.get(c.requestedTerminalId ?? ''),
-    reason: [c.note, c.status].filter(Boolean).join(' · '), createdAt: c.createdAt }))].sort((a,b) => +a.createdAt - +b.createdAt);
+    reason: [c.note, c.status].filter(Boolean).join(' · '), createdAt: c.createdAt }))].sort((a,b) => +a.createdAt - +b.createdAt || (a.id < b.id ? -1 : 1));
 }
 
 @Injectable()
@@ -192,7 +192,7 @@ export class DrawerService {
     return this.db.run(ctx, async tx => {
       const { branchId, accountId, businessId } = ctx;
       const site = await coveredBranch(tx, ctx.access, branchId, ['POS_TAKE_PAYMENT','POS_REPORTS_VIEW']);
-      const drawer = await tx.posDrawer.upsert({ where: { branchId }, create: scope(ctx), update: {} });
+      const drawer = await mainTill(tx, scope(ctx));
       const session = await active(tx, branchId);
       const now = new Date();
       const p = await period(tx, site, now, session ? dayOf(session.businessDate) : undefined);
@@ -209,7 +209,7 @@ export class DrawerService {
       const unmatched = await tx.posFiscalTicket.findMany({ where: { accountId, branchId, state: 'UNMATCHED' },
         select: { ticketId: true, reason: true } });
       const numbers = unmatched.length ? await tx.posTicket.findMany({ where: { accountId, branchId, id: { in: unmatched.map(t => t.ticketId) },
-        closedAt: { gte: p.from, lt: p.to } }, select: { id: true, number: true } }) : [];
+        closedAt: { gte: p.from, lt: p.to } }, select: { id: true, number: true }, orderBy: [{ number: 'asc' }, { id: 'asc' }] }) : [];
       const reasons = new Map(unmatched.map(t => [t.ticketId, t.reason]));
       const canReport = permission(ctx, 'POS_REPORTS_VIEW');
       const till = session && tillState(p.site, session, now);
@@ -218,9 +218,9 @@ export class DrawerService {
       const open = await this.ownOnly(tx, ctx, control.open);
       const issues = await mismatches(tx, branchId, await sales(tx, p));
       const expenses = await tx.expense.findMany({ where: { branchId, businessDate: new Date(p.day), paymentMethod: 'CASH_REGISTER', deletedAt: null },
-        select: { id: true, categoryId: true, description: true, amount: true, createdByName: true, createdAt: true, source: true }, orderBy: { createdAt: 'desc' } });
-      const categories = await tx.expenseCategory.findMany({ where: { businessId, archivedAt: null }, select: { id: true, name: true }, orderBy: { sortOrder: 'asc' } });
-      const terminals = await tx.posTerminal.findMany({ where: { branchId, revokedAt: null }, select: { id: true, name: true } });
+        select: { id: true, categoryId: true, description: true, amount: true, createdByName: true, createdAt: true, source: true }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }] });
+      const categories = await tx.expenseCategory.findMany({ where: { businessId, archivedAt: null }, select: { id: true, name: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }, { id: 'asc' }] });
+      const terminals = await tx.posTerminal.findMany({ where: { branchId, revokedAt: null }, select: { id: true, name: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }] });
       const { counts, toDecide } = await spotCounts(tx, ctx.access, site, session ? [session] : []);
       const offline = await offlineChecks(tx, p);
       const today = businessToday(p.site, now);
@@ -256,8 +256,8 @@ export class DrawerService {
   /** Raporun yazıcı ve salon seçenekleri. */
   private async reportChoices(tx: Tx, accountId: string, branchId: string) {
     const where = { accountId, branchId, archivedAt: null };
-    const printers = await tx.posPrinter.findMany({ where: { ...where, ...REPORT_PRINTER }, orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true, isDefault: true } });
-    const areas = await tx.posArea.findMany({ where, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true } });
+    const printers = await tx.posPrinter.findMany({ where: { ...where, ...REPORT_PRINTER }, orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }], select: { id: true, name: true, isDefault: true } });
+    const areas = await tx.posArea.findMany({ where, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }], select: { id: true, name: true } });
     return { reportPrinters: printers, reportAreas: areas };
   }
 
@@ -919,7 +919,7 @@ export class DrawerService {
       const { stats, rows } = await report(tx, p, now, filter, all);
       const lists = await reportLists(tx, p, rows, stats.openCurrency, filter);
       const issues = await mismatches(tx, id, all);
-      const sessions = await tx.posDrawerSession.findMany({ where: { branchId: id, openedAt: { gte: p.from, lt: p.to } }, orderBy: { openedAt: 'desc' } });
+      const sessions = await tx.posDrawerSession.findMany({ where: { branchId: id, openedAt: { gte: p.from, lt: p.to } }, orderBy: [{ openedAt: 'desc' }, { id: 'asc' }] });
       const closings = await tx.cashClosing.findMany({ where: { branchId: id, businessDate: { in: sessions.map(s => s.businessDate) } }, select: { businessDate: true, status: true } });
       const { counts, toDecide } = await spotCounts(tx, access, site, sessions);
       const today = businessToday(site, now);
@@ -946,7 +946,8 @@ export class DrawerService {
   rules(access: Access, id: string, input: DrawerRules) {
     return this.db.run(access, async tx => {
       await coveredBranch(tx, access, id, ['POS_MANAGE']);
-      return tx.posDrawer.upsert({ where: { branchId: id }, create: { accountId: access.accountId, branchId: id, ...input }, update: input });
+      const { id: drawerId } = await mainTill(tx, { accountId: access.accountId, branchId: id });
+      return tx.posDrawer.update({ where: { id: drawerId }, data: input });
     });
   }
 

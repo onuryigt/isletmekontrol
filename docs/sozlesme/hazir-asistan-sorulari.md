@@ -45,6 +45,13 @@ Yetenek bayrağı yoktur: bir soru `presets` içindeyse sunucu destekler ve kiş
 | `weekly_deviations` | Operasyon | Son 7 gün | `SALES_VIEW` | `ledger` ve önceki hafta |
 | `table_history` | Operasyon | Bu ay | `SALES_VIEW` | `table-history` (en son 15) |
 | `customer_transactions` | Operasyon | Bu ay | `LOYALTY_MANAGE` | `/loyalty/transactions` (en son 15) |
+| `app_usage` | Satış | Bu ay | `LOYALTY_MANAGE`, işletmenin tamamında | `/mobile-admin/reports` |
+| `app_payments` | Satış | Bu ay | `LOYALTY_MANAGE`, işletmenin tamamında | `/mobile-admin/reports` (`payments`) |
+| `app_products` | Satış | Bu ay | `LOYALTY_MANAGE`, işletmenin tamamında | Uygulama siparişlerinin ürünleri (en çok 15) |
+| `staff_demographics` | Personel | Yalnız bugün | `PERSONNEL_VIEW` ve `SALES_VIEW` | `staff-demographics` |
+| `staff_purchases` | Operasyon | Bu ay | `STOCK_VIEW` | Mal girişleri ve satın alma siparişleri |
+
+Üç uygulama sorusu şubelere ayrılmaz: şube adı yazılırsa ya da kişi işletmenin yalnız bazı şubelerini görüyorsa tablo yerine nedeni yazan metin gelir. `staff_demographics` 3 kişiden az olan grupları "Gizli" yazar.
 
 `cancellations` yanıtı artık iptal edilen fişlerdeki, silinen ve zayi olan ürünlerin adını da yazar; tablosu değişmedi.
 

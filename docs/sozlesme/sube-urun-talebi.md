@@ -78,6 +78,20 @@ Hepsinde `blocking` ve hazır cümle `message` vardır. `nextDate` ve `suggested
 
 Liste satırında `ruleWarningCount`, ayrıntıda `ruleWarnings` (yukarıdaki biçimde) vardır; onaylayan görsün.
 
+### Fiyat ve toplam
+
+Bayrak: `catalog` yanıtının kökünde `pricesCurrency` anahtarı varsa sunucu fiyat verir. Fiyat, talep bugün sevk edilse transfere yazılacak fiyattır (depo çiftinin kuralı, kartın şube fiyatı ve indirimi, son maliyet); saklanmaz. İki şubeden birinde stok maliyetini göremeyene (`STOCK_VIEW` ya da `STOCK_MANAGE`) bütün alanlar `null` gelir: sütunu göstermeyin, "0,00" yazmayın.
+
+| Nerede | Alanlar |
+|---|---|
+| `catalog?…&warehouseId=` ürünü | `unitPrice` (ürünün `unitId` birimiyle), `exactUnitPrice` (kuruşun küsuratı varsa), `discountBp` |
+| `check` kökü | `pricing: { currency, total, unpricedCount, lines: [{ productId, unitPrice, exactUnitPrice, discountBp, lineTotal }] }`; satırlar gönderilen sırayla |
+| Talep ayrıntısı | kökte `pricing: { currency, total, unpricedCount }`, satırda `unitPrice`, `exactUnitPrice`, `discountBp`, `lineTotal` |
+
+- Toplamı ekranda hesaplamayın. `unpricedCount` sıfırdan büyükse toplamın yanında "N ürünün fiyatı bilinmiyor" yazın; hiçbirinin fiyatı yoksa `total` `null` gelir.
+- Ayrıntıda onay bekleyende istenen, onaylıda henüz gitmemiş miktar fiyatlanır. Sevk edilmiş ya da kapanmış talepte `pricing` `null` gelir: geçerli tutar transferdedir.
+- `amount` değişmedi: yalnız en düşük tutar kuralı içindir ve son maliyetle ölçülür. Ekranda toplam olarak `pricing.total` gösterin.
+
 ## 3. Onayda kalan stok
 
 `GET /stock/product-requests/:id` satırlarında (stok birimiyle; `available` eskiden de vardı):
