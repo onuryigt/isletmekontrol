@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, type FloorView } from '../../lib/posFloor';
+import { LanguageScope } from './terminalLanguage';
 import { FloorScreen } from './FloorScreen';
 
 describe('masa araması', () => {
@@ -100,6 +101,17 @@ describe('salon klavyesi', () => {
     id: name, name, colorRules: [], fixtures: [], showPlan: false,
     tables: [{ id: name, name: 'Masa ' + (i + 1), tickets: [], dirtyAt: null }],
   })), quickTickets: [] } as unknown as FloorView;
+  it.each([
+    ['tr', 'Bölümler'], ['en', 'Sections'], ['nl', 'Secties'], ['ru', 'Зоны'],
+    ['uz', 'Bo‘limlar'], ['pl', 'Sekcje'], ['ro', 'Secțiuni'], ['sr', 'Zone'],
+  ] as const)('%s dilinde bölüm sekmelerinin erişilebilir adı çevrilir', (language, name) => {
+    render(<LanguageScope.Provider value={{ id: 'floor', languages: [language] }}>
+      <FloorScreen floor={floor} loading={false} error={null} now={Date.now}
+        settings={DEFAULT_SETTINGS} membershipId="floor" onRetry={vi.fn()} onTable={vi.fn()}
+        onTicket={vi.fn()} onClean={vi.fn()} />
+    </LanguageScope.Provider>);
+    expect(screen.getByRole('tablist', { name })).toBeVisible();
+  });
   function salon(member: string) {
     const onTable = vi.fn();
     const view = (myTablesTab: boolean) => <FloorScreen floor={floor} loading={false} error={null}
