@@ -144,6 +144,7 @@ const FIELDS: Record<string, readonly [label: string, kind: ChangeKind]> = {
   favorite: [tmsg('Favori'), 'bool'],
   calories: [tmsg('Kalori'), 'number'],
   prepMinutes: [tmsg('Hazırlama süresi (dakika)'), 'number'],
+  platformTarget: [tmsg('Platform kodunun eşlendiği ürün'), 'text'],
   saleWindow: [tmsg('Satış saatleri'), 'text'],
   allergens: [tmsg('Alerjenler'), 'list'],
   tags: [tmsg('Etiketler'), 'list'],

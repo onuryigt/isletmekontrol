@@ -11,7 +11,11 @@ import { LABELS } from './workflow';
 import { type ChannelResult, traced } from './channel-trace';
 
 export type Scope = { accountId: string; branchId: string };
-export type Connection = Omit<PlatformDto, 'key'> & { secret: string; driver?: 'bridge' };
+export type Connection = Omit<PlatformDto, 'key'> & {
+  secret: string; driver?: 'bridge';
+  /** Platformun seçenek kodu ile bizim seçenek; bağlantı ekranı bu alanı bilmez. */
+  optionMappings?: { code: string; optionId: string }[];
+};
 
 /** Recheck after loading the channel under the branch lock, even for queued polls. */
 export function serverWatchEnabled(c: Connection | undefined | null, platform: string): c is Connection & { driver: 'bridge'; enabled: true; serverWatch: true } {

@@ -718,6 +718,7 @@ export const AUDIT_ACTIONS = {
   'pos.channel_commission': 'Kanal komisyon oranı değişti',
   'pos.channel_switched': 'Yemek platformu açıldı ya da kapatıldı',
   'pos.channel_prep_time': 'Platform hazırlama süresi değişti',
+  'pos.channel_mapping': 'Platform ürün eşlemesi değişti',
   'pos.qr_menu_settings': 'QR menü ayarları değişti',
   'pos.kiosk_settings': 'Kiosk ayarları değişti',
   'pos.item_tag_created': 'Ürün etiketi eklendi',

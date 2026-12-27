@@ -41,7 +41,7 @@ describe('Pazaryeri bağlantısı', () => {
     for (let n = 0; n < 6; n++) await expect(driver.pullBatch!()).rejects.toThrow();
     expect(log.map(([, , r]) => [r.kind, r.ok, r.code, r.message])).toEqual([
       ['ORDERS', false, 'HTTP_503', null], ['ORDERS', false, 'TIMEOUT', null], ['ORDERS', false, 'UNREACHABLE', null], ['ORDERS', false, 'INVALID_REPLY', null],
-      ['ORDERS', false, 'REFUSED', 'Platform ürün kodunu katalogla eşleyin.'], ['ORDERS', false, 'INVALID_REPLY', null]]);
+      ['ORDERS', false, 'REFUSED', 'Platform ürün kodunu katalogla eşleyin: yok'], ['ORDERS', false, 'INVALID_REPLY', null]]);
     // İptal gelen yanıtta bozuk sipariş iptali durdurmaz; kayıt da onu okumaz.
     mock.mockResolvedValueOnce(response({ cancellations: ['S9'], orders: 'bozuk' })).mockResolvedValueOnce(response({ orders: [order] }))
       .mockResolvedValueOnce(response({ externalId: 'S1', action: 'approve' }));
@@ -149,6 +149,16 @@ describe('Pazaryeri bağlantısı', () => {
   ].map(cancellations => ({ cancellations })))('geçersiz iptal listesinde tüm paketi reddeder %#', async ({ cancellations }) => {
     const client = new MarketplaceBridge(config(), 'key', async () => response({ orders: [order], cancellations }));
     await expect(client.pullBatch()).rejects.toMatchObject({ status: 502 });
+  });
+
+  it('platformun seçenek kodunu üründe ve menü bileşeninde bizim seçeneğe çevirir; bilinmeyen kod adıyla reddedilir', async () => {
+    const line = (options: object[]) => ({ orders: [{ ...order, items: [{ code: 'pide', quantity: 1, options, components: [{ slotId: itemId, menuItemId: itemId, options }] }] }] });
+    const pull = (options: object[]) => new MarketplaceBridge({ ...config(), optionMappings: [{ code: 'ACI', optionId: itemId }] }, 'key', async () => response(line(options))).pullOrders();
+    const [{ order: got }] = await pull([{ code: 'ACI', quantity: 1 }]);
+    expect(got.items[0].options).toEqual([{ optionId: itemId, quantity: 1 }]);
+    expect(got.items[0].components?.[0].options).toEqual([{ optionId: itemId, quantity: 1 }]);
+    await expect(pull([{ code: 'SOS', quantity: 1 }])).rejects.toMatchObject({ status: 409, message: 'Platform seçenek kodunu katalogla eşleyin: SOS' });
+    for (const bad of [{ code: 'ACI', optionId: itemId }, { code: 5 }, { code: 'ACI', price: 1 }]) await expect(pull([bad])).rejects.toMatchObject({ status: 502 });
   });
 
   it('iptal önceliği yinelenen veya bozuk sipariş kimliklerini gizlemez', async () => {
