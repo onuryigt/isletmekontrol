@@ -101,7 +101,8 @@ POST /pos/ops/:clientOpId/abandon
 - Önce düz kapatılmış kimliğe bu beyan sonradan eklenebilir (aynı istek, aynı adisyon). `at` ve `byName` ilk kapatmanın kalır. Tersi yoktur: beyan geri alınmaz, sonradan gelen düz kapatma onu silmez. İkinci beyan ilkini değiştirmez.
 - Ödeme sunucuya işlenmişse (`applied: true`) beyan **yazılmaz**: ödeme adisyondadır, iadesi adisyondan yapılır. Ekran yanıtta `abandoned.returnedOnDevice` görmeden kilidi açmaz.
 - Nakit kasa farkını etkilemez; `cashDiff` doluysa yine önceliklidir.
-- Kapatılmış kimlikle ödeme gelirse 409 `POS_PAYMENT_ABANDONED` yanıtında da `returnedOnDevice` bulunur.
+- Kapatılmış kimlikle ödeme gelirse 409 `POS_PAYMENT_ABANDONED` yanıtında da `returnedOnDevice` bulunur; ödeme başka adisyona gelse de. Kimlik başka şubede kapatıldıysa alan gelmez.
+- Beyan varken `at` (ISO tarih), `byName` ve `approvedBy` her zaman dolu metindir.
 - Sunucu iadeyi cihazdan doğrulayamaz, bu bir beyandır (`payload.declared` içinde). Adisyon geçmişinde ayrı satırdır (`PAYMENT_DEVICE_RETURNED`), işlem kaydında `pos.payment_device_returned`, onay geçmişinde ayrı özetle görünür.
 - Destek işareti: `GET /pos/ops/:clientOpId` uygulanmamış ya da kapatılmış işlemde `acceptsDeviceReturn: true` döner. İşaret yoksa alan gönderilmez; eski sunucu 400 verir.
 
