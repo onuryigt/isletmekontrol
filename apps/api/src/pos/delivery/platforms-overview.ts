@@ -3,7 +3,7 @@
  * hazırlama süresi (docs/sozlesme/merkez-platformlar.md).
  * Şube başına kural `settings.ts`tedir; burada yalnız dolaşılır.
  */
-import { BadRequestException, HttpException } from '@nestjs/common';
+import { BadRequestException, HttpException, Logger } from '@nestjs/common';
 import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsOptional, IsUUID } from 'class-validator';
 import type { Access } from '../../access/access';
 import { recordedClock, recordedDayShift, zonedInstant } from '../../common/clock';
@@ -19,6 +19,7 @@ import { adminScope, settings, setPrepTime, switchChannel, type Settings } from 
 /** Açarken her satır platforma sorulur (en çok 4 sn); istek bu sınırla dakikalarca sürmez. */
 const MAX_ROWS = 100;
 const PARALLEL = 4;
+const logger = new Logger('PlatformToplu');
 
 export class PlatformBulkDto {
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(MAX_ROWS) @ArrayUnique() @IsUUID(undefined, { each: true }) branchIds!: string[];
@@ -27,7 +28,7 @@ export class PlatformBulkDto {
   @IsOptional() @IsIn(PREP_MINUTES) minutes?: number;
 }
 
-type Row = { branchId: string; platform: string; status: 'CHANGED' | 'UNCHANGED' | 'SKIPPED' | 'FAILED'; code?: string; message?: string };
+type Row = { branchId: string; platform: string; status: 'CHANGED' | 'UNCHANGED' | 'SKIPPED' | 'FAILED' | 'UNKNOWN'; code?: string; message?: string };
 type Today = { branch_id: string; channel: string; orders: number; total: number; cancelled: number; waiting: number };
 const NONE = { orders: 0, total: 0, cancelled: 0, waiting: 0 };
 
@@ -75,7 +76,11 @@ export async function platformsOverview(tx: Tx, access: Access, now = new Date()
   };
 }
 
-/** Her satır kendi işleminde: birinin hatası ötekini geri almaz. */
+/**
+ * Her satır kendi işleminde: birinin hatası ötekini geri almaz ve yanıtı kesmez. İş bitmeden çıkan
+ * hatada işlem kesin geri alınmıştır (`FAILED`). İş bitip kayıt yanıtı gelmezse yazılıp yazılmadığı
+ * bilinmez (`UNKNOWN`); yinelenmez, kişi listeyi yeniden okur.
+ */
 export async function platformsBulk(db: PrismaService, access: Access, dto: PlatformBulkDto, drivers: DeliveryDrivers) {
   const { enabled, minutes } = dto;
   if (enabled == null && minutes == null) throw new BadRequestException(tmsg('Açık/kapalı durumunu ya da hazırlama süresini seçin.'));
@@ -84,6 +89,7 @@ export async function platformsBulk(db: PrismaService, access: Access, dto: Plat
   }
   const apply = async (branchId: string, platform: string): Promise<Row> => {
     const row = { branchId, platform };
+    let finished = false;
     try {
       return await db.run(access, async (tx): Promise<Row> => {
         const s = await adminScope(tx, access, branchId);
@@ -92,10 +98,17 @@ export async function platformsBulk(db: PrismaService, access: Access, dto: Plat
         let changed = false;
         if (minutes != null) changed = await setPrepTime(tx, s, access, platform, minutes) || changed;
         if (enabled != null) changed = await switchChannel(tx, s, access, platform, enabled, drivers) || changed;
+        finished = true;
         return { ...row, status: changed ? 'CHANGED' : 'UNCHANGED' };
       }, { timeoutMs: 30000 });
     } catch (e) {
-      if (!(e instanceof HttpException)) throw e;
+      if (finished || !(e instanceof HttpException)) {
+        const { name, message } = e instanceof Error ? e : { name: 'Hata', message: String(e) };
+        logger.error(`Toplu platform değişikliği ${finished ? 'doğrulanamadı' : 'yapılamadı'} (${branchId}, ${platform}): ${name}: ${message}`);
+        return finished
+          ? { ...row, status: 'UNKNOWN', code: 'RESULT_UNKNOWN', message: tmsg('Sonuç doğrulanamadı. Listeyi yenileyip bu satıra yeniden bakın.') }
+          : { ...row, status: 'FAILED', code: 'NOT_APPLIED', message: tmsg('Değişiklik yapılamadı. Bu satırda hiçbir şey değişmedi.') };
+      }
       const body = e.getResponse();
       const { code, message } = (typeof body === 'string' ? { message: body } : body) as { code?: string; message?: string };
       return { ...row, status: 'FAILED', ...(code ? { code } : {}), message: message ?? e.message };
@@ -115,5 +128,5 @@ export async function platformsBulk(db: PrismaService, access: Access, dto: Plat
   const lang = await requestLanguage();
   const all = results.flat().map(r => r.message ? { ...r, message: translateText(lang, r.message) } : r);
   const n = (status: Row['status']) => all.filter(r => r.status === status).length;
-  return { changed: n('CHANGED'), unchanged: n('UNCHANGED'), skipped: n('SKIPPED'), failed: n('FAILED'), results: all };
+  return { changed: n('CHANGED'), unchanged: n('UNCHANGED'), skipped: n('SKIPPED'), failed: n('FAILED'), unknown: n('UNKNOWN'), results: all };
 }
