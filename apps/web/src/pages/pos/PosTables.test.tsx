@@ -473,7 +473,7 @@ describe('masa planı (POS-3)', () => {
       // POS-10a: üç durumlu gösterge; canlı akış kopuk ama sunucu yanıt veriyor → "Bağlantı zayıf".
       expect(await screen.findByRole('button', { name: /^Bağlantı: Bağlantı zayıf/ })).toBeInTheDocument();
       const n = api.find('GET', '/pos/floor').length;
-      await vi.advanceTimersByTimeAsync(5_100);
+      await act(async () => { await vi.advanceTimersByTimeAsync(5_100); });
       await waitFor(() => expect(api.find('GET', '/pos/floor').length).toBeGreaterThan(n));
     } finally {
       vi.useRealTimers();
