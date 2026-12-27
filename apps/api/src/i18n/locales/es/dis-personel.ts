@@ -17,6 +17,7 @@ const sozluk: Record<string, string> = {
   "Gider düzeltmesi": "Corrección de gasto",
   "Gider silindi": "Gasto eliminado",
   "Kasa devri": "Traspaso de caja",
+  "Kurye nakdi bu kasaya alındı": "Efectivo del repartidor pasado a esta caja",
   "Ara sayım": "Recuento intermedio",
   "Ara rapor": "Informe intermedio",
   "Gün sonu": "Cierre del día",
