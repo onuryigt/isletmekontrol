@@ -1,8 +1,11 @@
 import { Prisma, type PosAccountEntry } from '@prisma/client';
 import type { Tx } from '../db/prisma.service';
 import { tmsg } from '../i18n/msg';
+import type { CollectionReversal } from './accounts';
 import { conflict, sameSession } from './drawer/rules';
 import { terminalTillId } from './drawer/tills';
+import { businessDayAt } from './drawer/session-day';
+import type { StaffCtx } from './pos-auth.service';
 import type { CollectDto } from './pos5-extras.dto';
 
 /**
@@ -23,7 +26,7 @@ export const discountOf = (tx: Tx, e: PosAccountEntry) =>
  * Aynı kimlikli istekler sıraya girer; sonucu soran da süren isteğin bitmesini bekler.
  * İşlemin ilk kilididir ve yalnız aynı kimlikte beklenir; öteki kilitlerle döngü kurmaz.
  */
-const lockRequest = (tx: Tx, id: string) =>
+export const lockRequest = (tx: Tx, id: string) =>
   tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-tahsilat:' + id.toLowerCase()},0))`;
 
 /** Seçimin karşılaştırılan hâli; boş seçim ile alanın hiç gönderilmemesi aynıdır. */
@@ -76,9 +79,33 @@ export async function sameTill(tx: Tx, ctx: TillOwner, seen: string | null | und
   // Kasa hiç açık değilse nakdi veritabanı kuralı reddeder (DRAWER_REQUIRED, DAY_CLOSED).
   else if (!cash) conflict('POS_DRAWER_SESSION_CHANGED', tmsg('Kasa bu arada kapandı. Bu tahsilat kaydedilmedi. Ekranı yenileyip yeniden girin.'));
 }
+
 type TillOwner = Parameters<typeof terminalTillId>[1];
 /** Cihazın kasasının açık oturumu; cihazsız (panel) işlemde Ana kasanın. */
 export async function openTill(tx: Tx, ctx: TillOwner) {
   const drawerId = await terminalTillId(tx, ctx);
   return drawerId ? tx.posDrawerSession.findFirst({ where: { branchId: ctx.branchId, drawerId, closedAt: null }, select: { id: true } }) : null;
+}
+
+/**
+ * Tahsilatın kasadaki yanını geri alır. Kasası sayılmışsa o sayım ve kapanan gün
+ * değişmez: para bugün açık kasadan çıkar ve karşı satırın kimliği `back` döner.
+ * Tahsilat satırını çağıran işaretler. `sameTill` kilidinden sonra çağrılır.
+ */
+export async function undoCollection(tx: Tx, ctx: StaffCtx, e: PosAccountEntry, reason: string, now: Date) {
+  // Satır kasa kilidinden sonra yeniden okunur: süren sayım, kasasız tahsilatı bu arada kendi açılışına bağlamış olabilir.
+  const [state] = await tx.$queryRaw<{ counted: boolean }[]>(Prisma.sql`
+    SELECT s.closed_at IS NOT NULL OR pos_day_closed(e.account_id, e.branch_id, pos_business_day(e.account_id, e.branch_id, e.created_at AT TIME ZONE 'UTC')) AS counted
+    FROM pos_account_entries e LEFT JOIN pos_drawer_sessions s ON s.id = e.drawer_session_id AND s.account_id = e.account_id
+    WHERE e.id = ${e.id}::uuid`);
+  let back: string | null = null;
+  if (state.counted) {
+    const day = await businessDayAt(tx, ctx.accountId, ctx.branchId, now);
+    back = (await tx.posAccountEntry.create({ data: {
+      accountId: ctx.accountId, businessId: ctx.businessId, partyId: e.partyId, branchId: ctx.branchId, kind: 'COLLECTION', amount: -e.amount, method: e.method, note: reason,
+      byMembershipId: ctx.membershipId, byName: ctx.staffName, terminalId: ctx.terminalId, businessDate: new Date(`${day}T00:00:00.000Z`), createdAt: now, reversesId: e.id,
+    } })).id;
+  }
+  const reversal: CollectionReversal = { at: now.toISOString(), byName: ctx.staffName, reason, entryId: back };
+  return { back, reversal: reversal as unknown as Prisma.InputJsonValue };
 }

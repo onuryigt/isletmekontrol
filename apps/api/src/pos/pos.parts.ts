@@ -230,6 +230,12 @@ import { CorporateService } from './corporate/corporate.service';
 (POS_CONTROLLERS as unknown[]).push(CorporatePanelController, CorporateTerminalController);
 (POS_PROVIDERS as unknown[]).push(CorporateService);
 
+// Hediye ve ön ödemeli kart (docs/sozlesme/hediye-karti.md)
+import { GiftCardPanelController, GiftCardTerminalController } from './gift-cards/gift-cards.controller';
+import { GiftCardsService } from './gift-cards/gift-cards.service';
+(POS_CONTROLLERS as unknown[]).push(GiftCardPanelController, GiftCardTerminalController);
+(POS_PROVIDERS as unknown[]).push(GiftCardsService);
+
 // Üstünlük turu (menü): ön izleme, şube fiyat matrisi, versiyon ulaşma durumu, seçenek satışları, zamanlı tükendi açılışı.
 import { PosMenuInsightsController } from './menu-insights.controller';
 import { PosMenuInsightsService } from './menu-insights.service';

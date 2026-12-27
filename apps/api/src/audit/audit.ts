@@ -781,6 +781,12 @@ export const AUDIT_ACTIONS = {
   'pos.promotion_restored': 'Promosyon arşivden çıkarıldı',
   'pos.coupons_generated': 'Kupon kodu üretildi',
   'pos.coupons_cancelled': 'Kupon kodu iptal edildi',
+  'pos.gift_group_saved': 'Hediye kartı grubu eklendi ya da değişti',
+  'pos.gift_cards_created': 'Hediye kartı eklendi',
+  'pos.gift_card_updated': 'Hediye kartı değişti',
+  'pos.gift_card_granted': 'Hediye kartına bakiye verildi ya da düşüldü',
+  'pos.gift_card_loaded': 'Hediye kartına para yüklendi',
+  'pos.gift_card_load_reversed': 'Hediye kartı yüklemesi geri alındı',
   'pos.promotion_order_updated': 'Promosyon öncelik sırası değişti',
   // POS-3 geriye dönük (D3-1)
   'pos.tables_reordered': 'Masa sırası değiştirildi',
