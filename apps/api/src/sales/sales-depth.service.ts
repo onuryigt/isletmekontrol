@@ -172,6 +172,9 @@ const daySpan = (r: DayRange) => Math.round((Date.parse(r.toDay) - Date.parse(r.
 const FROM = sql`FROM sales s JOIN branches br ON br.id = s.branch_id JOIN businesses b ON b.id = s.business_id`;
 /** İşletmenin kendi sipariş türü. İade fişinin dış kimliği adisyonunkiyle başlar; iade de aynı türe yazılır. */
 const OWN_TYPE = sql`LEFT JOIN (SELECT id::text AS id, account_id, type_name FROM pos_tickets WHERE type_name IS NOT NULL) ot ON ot.account_id = s.account_id AND ot.id = split_part(s.external_id, ':', 1)`;
+/** Fişin gelir merkezi, bugünkü adıyla (docs/sozlesme/gelir-merkezi.md). */
+const CENTER = sql`LEFT JOIN (SELECT t.id::text AS id, t.account_id, c.name FROM pos_tickets t JOIN pos_revenue_centers c ON c.account_id = t.account_id AND c.id = t.revenue_center_id) rc ON rc.account_id = s.account_id AND rc.id = split_part(s.external_id, ':', 1)`;
+const CENTER_NAME = sql`COALESCE(rc.name, 'Gelir merkezi yok')`;
 /** Şube ve işletme sütunu kullanmayan toplamlar için: bir yıllık fiş ve kalemde iki boş birleştirme saniyeler tutar. */
 const SALES = sql`FROM sales s`;
 const LOCAL = sql`((s.sold_at AT TIME ZONE 'UTC') AT TIME ZONE COALESCE(br.timezone, b.timezone))`;
@@ -1380,7 +1383,7 @@ export class SalesDepthService {
   private async register(ctx: Ctx): Promise<ReportResult> {
     const range = await this.range(ctx);
     const unit = moneyUnit(ctx.money.currency);
-    const by = ['payment', 'channel', 'orderType', 'device', 'staff', 'bank', 'origin', 'section'].includes(ctx.q.groupBy ?? '') ? ctx.q.groupBy! : 'payment';
+    const by = ['payment', 'channel', 'orderType', 'device', 'staff', 'bank', 'origin', 'section', 'revenueCenter'].includes(ctx.q.groupBy ?? '') ? ctx.q.groupBy! : 'payment';
     const f = await this.dayFigures(ctx, range, sql`'d'`);
     const fig = f.rows.get('d') ?? {};
     const W = sql`${this.ids(ctx.scope)} AND ${this.days(range)} AND ${and(this.saleFilters(ctx.q))} AND ${DONE}`;
@@ -1394,6 +1397,7 @@ export class SalesDepthService {
       device: sql`COALESCE(s.device_name, 'Cihaz bilgisi yok')`,
       staff: sql`COALESCE(s.staff_name, ${NO_STAFF})`,
       section: sql`COALESCE(s.table_section, 'Bölüm bilgisi yok')`,
+      revenueCenter: CENTER_NAME,
     };
     const raw = payBased
       ? await ctx.tx.$queryRaw<Row[]>(sql`
@@ -1402,9 +1406,9 @@ export class SalesDepthService {
       : await ctx.tx.$queryRaw<Row[]>(sql`
           SELECT ${label[by]} AS label, COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS n, COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS receipts, COALESCE(SUM(${SIGNED}), 0)::float8 AS amount,
             COALESCE(SUM(s.guest_count) FILTER (WHERE s.type = 'SALE'), 0)::int AS guests
-          ${FROM} ${by === 'orderType' ? OWN_TYPE : sql``} WHERE ${W} GROUP BY 1 ORDER BY 4 DESC LIMIT ${MAX_ROWS}`);
+          ${FROM} ${by === 'orderType' ? OWN_TYPE : by === 'revenueCenter' ? CENTER : sql``} WHERE ${W} GROUP BY 1 ORDER BY 4 DESC LIMIT ${MAX_ROWS}`);
     const total = raw.reduce((a, r) => a + num(r.amount), 0);
-    const title: Record<string, string> = { payment: 'Ödeme', bank: 'Banka', origin: 'Ödeme kaynağı', channel: 'Kanal', orderType: 'Satış türü', device: 'Cihaz', staff: 'Kasiyer / garson', section: 'Bölüm' };
+    const title: Record<string, string> = { payment: 'Ödeme', bank: 'Banka', origin: 'Ödeme kaynağı', channel: 'Kanal', orderType: 'Satış türü', device: 'Cihaz', staff: 'Kasiyer / garson', section: 'Bölüm', revenueCenter: 'Gelir merkezi' };
     const base = raw.map((r) => ({
       _raw: String(r.label),
       label: by === 'orderType' ? (orderTypeText(r.label === '-' ? null : r.label) ?? 'Tür bilgisi yok') : by === 'payment' && METHODS.includes(String(r.label) as (typeof METHODS)[number]) ? methodText(r.label) : r.label,
@@ -1762,6 +1766,7 @@ export class SalesDepthService {
       channel: sql`COALESCE(s.channel, 'Kanal bilgisi yok')`,
       staff: itemLevel ? ITEM_STAFF : sql`COALESCE(s.staff_name, ${NO_STAFF})`,
       section: sql`COALESCE(s.table_section, 'Bölüm bilgisi yok')`,
+      revenueCenter: CENTER_NAME,
       payment: sql`COALESCE(NULLIF(p.label, ''), p.method::text)`,
       category: sql`COALESCE(i.category, 'Kategorisiz')`,
       product: sql`i.name`,
@@ -1794,7 +1799,7 @@ export class SalesDepthService {
     const min = itemLevel && ctx.q.minQty ? sql`HAVING SUM(${signed(ITEM_UNITS)}) >= ${ctx.q.minQty}` : Prisma.empty;
     const raw = await ctx.tx.$queryRaw<{ d: string; k: string; v: number; units: number; revenue: number }[]>(sql`
       SELECT ${dimKey[dim]} AS d, ${bk.key} AS k, (${value})::float8 AS v, ${paired}
-      ${FROM} ${join} WHERE ${W} GROUP BY 1, 2 ${min}`);
+      ${FROM} ${join} ${dim === 'revenueCenter' ? CENTER : Prisma.empty} WHERE ${W} GROUP BY 1, 2 ${min}`);
     // Saat ekseni iş gününün başladığı saatten döner (ör. kesim 05:00 ise 05 → 04).
     const startHour = bucket === 'hour' ? await this.dayStartHour(ctx) : 0;
     const keys = bk.fill ? bk.fill(range).map((_, i, all) => (bucket === 'hour' ? all[(i + startHour) % all.length] : all[i])) : [...new Set(raw.map((r) => r.k))].sort();
@@ -1828,7 +1833,7 @@ export class SalesDepthService {
       rows = [...rows.slice(0, cap), other];
       note = `İlk ${cap} satır gösterilir; kalanı "Diğer" satırında toplanır. Tamamı için dışa aktarın.`;
     }
-    const columns = [c('label', { total: 'Kırılım', branch: 'Şube', channel: 'Kanal', staff: 'Garson', section: 'Bölüm', payment: 'Ödeme', category: 'Kategori', product: 'Ürün' }[dim]!), ...keys.map((k) => c(`b_${k}`, bk.label(k), kind)), c('total', 'Toplam', kind)];
+    const columns = [c('label', { total: 'Kırılım', branch: 'Şube', channel: 'Kanal', staff: 'Garson', section: 'Bölüm', revenueCenter: 'Gelir merkezi', payment: 'Ödeme', category: 'Kategori', product: 'Ürün' }[dim]!), ...keys.map((k) => c(`b_${k}`, bk.label(k), kind)), c('total', 'Toplam', kind)];
     const totals: Row = { total: round(rows.reduce((a, r) => a + num(r.total), 0)) };
     for (const k of keys) totals[`b_${k}`] = round(rows.reduce((a, r) => a + num(r[`b_${k}`]), 0));
     const best = keys.filter(k => num(totals[`b_${k}`]) !== 0).reduce<string | null>((a, k) => (a === null || num(totals[`b_${k}`]) > num(totals[`b_${a}`]) ? k : a), null);
@@ -2471,10 +2476,14 @@ export class SalesDepthService {
     if (ctx.q.category) parts.push(sql`COALESCE(pc.category, 'Kategorisiz') = ${ctx.q.category}`);
     const W = and(parts);
     const J = sql`FROM sale_price_changes pc JOIN branches br ON br.id = pc.branch_id JOIN businesses b ON b.id = pc.business_id`;
+    // Adisyonda değişen fiyatın kaydı kalemin kimliğini taşır; kalem başka adisyona geçtiyse bugünkü fişi açılır.
+    const SALE_OF = sql`SELECT s.id::text AS sale_id, ${RECEIPT} AS receipt FROM pos_ticket_lines l
+      JOIN sales s ON s.account_id = pc.account_id AND s.source_id = pc.source_id AND s.external_id = l.ticket_id::text
+      WHERE l.account_id = pc.account_id AND l.id = CASE WHEN pc.external_id ~ '^pos-line:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}:' THEN substr(pc.external_id, 10, 36)::uuid END`;
     const [rows, [t]] = await Promise.all([
       // POS-4b: değişiklikten önceki ve sonraki 7 günde o ürünün (aynı şube, ürün kodu/adı anahtarı) satış adedi.
       ctx.tx.$queryRaw<Row[]>(sql`
-        SELECT ${stamp(AT)} AS at, br.name AS branch, pc.product_name, pc.product_code, pc.category, pc.old_price, pc.new_price, pc.reason, pc.changed_by_name,
+        SELECT ${stamp(AT)} AS at, br.name AS branch, fis.sale_id, fis.receipt, pc.product_name, pc.product_code, pc.category, pc.old_price, pc.new_price, pc.reason, pc.changed_by_name,
           (pc.changed_at + interval '7 days' > now()) AS partial,
           COALESCE((SELECT SUM(CASE WHEN s.type = 'RETURN' THEN -si.quantity ELSE si.quantity END) FROM sale_items si JOIN sales s ON s.id = si.sale_id
             WHERE s.branch_id = pc.branch_id AND s.status = 'COMPLETED' AND ${PC_ITEM}
@@ -2482,7 +2491,7 @@ export class SalesDepthService {
           COALESCE((SELECT SUM(CASE WHEN s.type = 'RETURN' THEN -si.quantity ELSE si.quantity END) FROM sale_items si JOIN sales s ON s.id = si.sale_id
             WHERE s.branch_id = pc.branch_id AND s.status = 'COMPLETED' AND ${PC_ITEM}
               AND s.sold_at >= pc.changed_at AND s.sold_at < pc.changed_at + interval '7 days'), 0)::float8 AS qty_after
-        ${J} WHERE ${W} ORDER BY pc.changed_at DESC, pc.id ${this.page(ctx)}`),
+        ${J} LEFT JOIN LATERAL (${SALE_OF}) fis ON true WHERE ${W} ORDER BY pc.changed_at DESC, pc.id ${this.page(ctx)}`),
       ctx.tx.$queryRaw<Row[]>(sql`
         SELECT COUNT(*)::int AS n, COUNT(*) FILTER (WHERE pc.new_price > pc.old_price)::int AS up, COUNT(*) FILTER (WHERE pc.new_price < pc.old_price)::int AS down, COUNT(DISTINCT pc.product_key)::int AS products
         ${J} WHERE ${W}`),
@@ -2490,13 +2499,13 @@ export class SalesDepthService {
     return {
       range,
       count: num(t.n),
-      columns: [c('at', 'Zaman'), c('branch', 'Şube'), c('name', 'Ürün'), c('code', 'Kod'), c('category', 'Kategori'), c('oldPrice', 'Eski fiyat', 'money'), c('newPrice', 'Yeni fiyat', 'money'), c('diff', 'Fark', 'money'), c('change', 'Değişim', 'percent'), c('reason', 'Sebep'), c('changedBy', 'Değiştiren'),
+      columns: [c('at', 'Zaman'), c('branch', 'Şube'), c('receipt', 'Fiş no'), c('name', 'Ürün'), c('code', 'Kod'), c('category', 'Kategori'), c('oldPrice', 'Eski fiyat', 'money'), c('newPrice', 'Yeni fiyat', 'money'), c('diff', 'Fark', 'money'), c('change', 'Değişim', 'percent'), c('reason', 'Sebep'), c('changedBy', 'Değiştiren'),
         // POS-4b: fiyat değişikliğinin 7 günlük adet etkisi.
         c('qtyBefore7', 'Önceki 7 gün adet', 'number'), c('qtyAfter7', 'Sonraki 7 gün adet', 'number'), c('qtyChangePercent', 'Adet değişimi', 'percent')],
       rows: rows.map((r) => ({
-        at: r.at, branch: r.branch, name: r.product_name, code: r.product_code, category: r.category, oldPrice: num(r.old_price), newPrice: num(r.new_price), diff: num(r.new_price) - num(r.old_price),
+        at: r.at, branch: r.branch, receipt: r.receipt ?? null, name: r.product_name, code: r.product_code, category: r.category, oldPrice: num(r.old_price), newPrice: num(r.new_price), diff: num(r.new_price) - num(r.old_price),
         change: change(num(r.new_price), num(r.old_price)), reason: r.reason, changedBy: r.changed_by_name,
-        qtyBefore7: qty(r.qty_before), qtyAfter7: qty(r.qty_after), qtyChangePercent: change(num(r.qty_after), num(r.qty_before)), partial: !!r.partial,
+        qtyBefore7: qty(r.qty_before), qtyAfter7: qty(r.qty_after), qtyChangePercent: change(num(r.qty_after), num(r.qty_before)), partial: !!r.partial, _saleId: r.sale_id ?? null,
       })),
       cards: [
         { key: 'count', label: 'Değişiklik', value: num(t.n), kind: 'number' },

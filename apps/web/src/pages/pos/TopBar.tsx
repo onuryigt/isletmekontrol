@@ -80,7 +80,7 @@ export function TopBar({
   onRecent(): void;
   onLock(): void;
   // ---- POS-3 ----
-  trail?: string[];
+  trail?: { area?: string | null; table?: string | null; ticket: string };
   scanner?: ReactNode;
   search?: ReactNode;
   modeLabel?: string;
@@ -103,6 +103,9 @@ export function TopBar({
   const compact = useMediaQuery(useTheme().breakpoints.down('md'));
   const deliveries = useContext(OpenDeliveryCount);
   const now = useClock();
+  const location = [trail?.area, trail?.table].filter((part): part is string => !!part);
+  const details = trail?.ticket ? [...location, trail.ticket] : location;
+  const visiblePath = trail?.table ? location : [branchName, modeLabel, ...details];
   // D1-15: kabuk durum verirse üç parçalı gösterge, yoksa POS-1/3 rozetleri.
   const shell = usePosShell();
   const { t } = useLanguage();
@@ -165,13 +168,13 @@ export function TopBar({
       ) : !search && <Box aria-hidden sx={{ display: { xs: 'none', sm: 'grid' }, placeItems: 'center', width: 40, height: 40, borderRadius: '12px', bgcolor: ds.accentSoft, color: ds.accent }}><StorefrontRoundedIcon /></Box>}
       <Box className="pos-title" sx={{ minWidth: 0, mr: 'auto', flex: '1 1 auto' }}>
         <Typography component="h1" noWrap title={`${branchName} · ${terminalName}`} sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: { xs: 16, lg: 20 }, letterSpacing: '-.035em', lineHeight: 1.2 }}>
-          {trail?.[1] || terminalName}
+          {trail?.table || terminalName}
         </Typography>
         <Typography variant="caption" color="text.secondary" noWrap component="nav" aria-label={t('Sayfa yolu', 'Page path')}
           sx={{
             display: 'flex',
             '& > span': { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'pre' },
-            ...(!!trail?.length && {
+            ...(!!trail?.ticket && !trail.table && {
               '@media (max-width: 599.95px)': {
                 '& > span:not([aria-current])': { position: 'absolute', clipPath: 'inset(50%)', width: 1, height: 1 },
                 '& > [aria-current] > span': { display: 'none' },
@@ -179,8 +182,8 @@ export function TopBar({
             }),
             '& > [aria-current]': { flexShrink: 0, maxWidth: '75%' },
           }}
-          title={[branchName, terminalName, modeLabel, ...(trail ?? [])].join(' › ')}>
-          {[branchName, modeLabel, ...(trail ?? [])].map((part, i, path) =>
+          title={[branchName, terminalName, modeLabel, ...details].join(' › ')}>
+          {visiblePath.map((part, i, path) =>
             <span key={i} aria-current={i === path.length - 1 ? 'page' : undefined}>{i > 0 && <span>{trail ? ' › ' : ' / '}</span>}{part}</span>)}
         </Typography>
       </Box>

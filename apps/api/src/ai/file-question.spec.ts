@@ -109,10 +109,18 @@ describe('dosyaya soru: fotoğraf', () => {
     expect(jpegScans(file(scan, [0xff, 0x02, 0xff, 0xff], scan, scan))).toBe(3);
     expect(jpegScans(Buffer.from([0xff, 0xd8, ...scan, 0xff]))).toBe(1);
     expect(jpegScans(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0]))).toBe(0);
-    for (const unit of [[0xff], [0xff, 0x00], [0xff, 0xda], [0xff, 0xe0, 0, 2], scan]) {
+    // Süre dosya boyuyla doğru orantılı kalmalı. Tek başına saniye sınırı makinenin hızını ölçer:
+    // 8 kat büyük dosya düzgün okumada 8, her işarette başa dönen okumada 64 kat sürer.
+    const cost = (unit: number[], megabytes: number) => {
+      const bytes = Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(megabytes * 1024 * 1024, Buffer.from(unit))]);
       const cpu = process.cpuUsage();
-      jpegScans(Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(8 * 1024 * 1024, Buffer.from(unit))]));
-      expect({ unit, slow: process.cpuUsage(cpu).user / 1000 > 1_000 }).toEqual({ unit, slow: false });
+      jpegScans(bytes);
+      return process.cpuUsage(cpu).user / 1000;
+    };
+    for (const unit of [[0xff], [0xff, 0x00], [0xff, 0xda], [0xff, 0xe0, 0, 2], scan]) {
+      const small = cost(unit, 1);
+      const large = cost(unit, 8);
+      expect({ unit, slow: large > 1_000 && large > small * 24 }).toEqual({ unit, slow: false });
     }
   });
 

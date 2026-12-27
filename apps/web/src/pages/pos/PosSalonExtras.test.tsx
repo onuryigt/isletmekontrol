@@ -581,6 +581,20 @@ it('kg sayacında virgüllü gram kabul eder, fazla ondalığı yuvarlamaz', asy
 });
 
 describe('Kişiye kapalı masa', () => {
+  it('masa plandan çıkınca açık adisyon seçicisi eski hesabı göstermez', async () => {
+    vi.useRealTimers();
+    vi.useFakeTimers({ now: new Date(now), toFake: ['Date', 'setInterval', 'clearInterval'] });
+    let tables = [table({ id: 'tb-2', name: 'Masa 2', tickets: [fticket({ id: 'mine', number: 41 })] })];
+    const api = renderPos(baseRoutes(cfgOf({ multiTicket: true }), () => floorOf(tables)));
+    await userEvent.click(await screen.findByRole('button', { name: /^Masa 2,/ }));
+    const dialog = await screen.findByRole('dialog', { name: /adisyon seçin/ });
+    expect(within(dialog).getByRole('button', { name: /^Adisyon #41/ })).toBeEnabled();
+    tables = [];
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(api.find('GET', '/pos/floor').length).toBeGreaterThan(1);
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(api.find('GET', '/pos/tickets/mine')).toHaveLength(0);
+  });
   const restricted = () => fticket({ hidden: true, itemCount: 0, total: 0 });
   it.each([false, true])('dolu masada sıfır bakiye göstermez, adisyonu açmayı denemez (çoklu %s)', async multiTicket => {
     const api = renderPos(baseRoutes(cfgOf({ multiTicket, askGuestCount: true }), () => floorOf([

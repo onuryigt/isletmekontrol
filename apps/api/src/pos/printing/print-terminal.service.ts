@@ -22,6 +22,7 @@ import { activeTemplate, parseWifi, PosReceiptsService } from './receipts.servic
 import { defaultBlocks, safeBlocks } from './receipt-blocks';
 import { destinationsFor, type RouteContext } from '../kitchen/kitchen-routing';
 import { tmsg } from '../../i18n/msg';
+import { ensurePaymentMethods } from '../payment-methods.service';
 
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
 
@@ -64,6 +65,7 @@ export class PosPrintTerminalService {
   async kit(ctx: StaffCtx) {
     const { logoKey, ...kit } = await this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const scope = { accountId: ctx.accountId, businessId: ctx.businessId, branchId: ctx.branchId };
+      await ensurePaymentMethods(tx, ctx.accountId, ctx.businessId);
       const [ps, stations, printers, routes, categories, items, business, info, terminal, bill, methods] = await Promise.all([
         this.receipts.printSettings(tx, ctx.businessId),
         tx.posStation.findMany({ where: { businessId: ctx.businessId, archivedAt: null, OR: [{ branchId: null }, { branchId: ctx.branchId }] }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] }),
@@ -120,6 +122,8 @@ export class PosPrintTerminalService {
       return {
         logoKey: await this.receipts.billLogoKey(tx, scope, billBlocks, values),
         version: 1,
+        // Kasa, ürün başına fişte yalnız basabildiği parçaları bildirebilir (`KITCHEN_PART`).
+        acceptsPrintedParts: true,
         at: new Date().toISOString(),
         business: {
           name: business?.name ?? ctx.businessName,

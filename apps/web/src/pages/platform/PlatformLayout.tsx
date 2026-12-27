@@ -131,7 +131,7 @@ export function PlatformLayout() {
       <Box component="header" sx={{ bgcolor: brandColors.ink, color: darkTokens.ink }}>
         <Stack direction="row" alignItems="center" flexWrap="wrap" gap={1} sx={{ maxWidth: 1550, mx: 'auto', px: { xs: 2, md: 3 }, py: 1.5,
           '& .MuiButton-root': { minHeight: 44, px: 1.25, fontSize: { xs: 13, sm: 14 },
-            '&:hover': { bgcolor: darkTokens.surface2 }, '&:focus-visible': { outlineColor: brandColors.saffron } } }}>
+            '&:hover': { bgcolor: darkTokens.surface2 }, '&:focus-visible': { outlineColor: brandColors.focusDark } } }}>
           <Box sx={{ flex: { xs: '1 1 150px', sm: '1 1 220px' }, minWidth: 0 }}>
             <PanelIdentity context={portal ? portal + ' · ' + (portal === 'HQ' ? 'Şirket sahibi' : ROLE_LABEL[role]) : ROLE_LABEL[role]} />
           </Box>

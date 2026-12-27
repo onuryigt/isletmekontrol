@@ -1,7 +1,8 @@
-import { fireEvent, within, waitFor } from '@testing-library/react';
+import { act, fireEvent, within, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { createPosDb } from '../offline/idb';
+import { HubLink } from '../offline/hub/link';
 import { PrintReviews } from '../offline/printReview';
 import { ITEM_TOST, pkg } from '../offlineTestKit';
 import { ANA, adisyon, kes, kesinKayit, uyarilar, anaKasayiKes, bekle, bekleyeniAc, nakitAl, nakitPenceresi, odemeler, type Sahne, sahne, UCUNCU, IKINCI, KART, istek, gonder, ayir } from '../twoTillTestKit';
@@ -303,15 +304,17 @@ it('bildirilen çekim ana kasada saklanır, eski ekrandan para alınmadı deneme
   const db = createPosDb(s.ana.depo);
   try {
     const fresh = new PrintReviews(db, id => id);
-    const [old] = await fresh.interrupted(ANA);
+    const [old] = await act(() => fresh.interrupted(ANA));
     for (const reply of [await ask('charged', UCUNCU), await ask('charged', IKINCI, 1000), await ask('notice', UCUNCU), await ask('notice', IKINCI, 1000)]) {
       expect(reply.body).toMatchObject({ result: 'rejected' });
     }
-    expect((await fresh.interrupted(ANA))[0].external).toBeUndefined();
+    expect((await act(() => fresh.interrupted(ANA)))[0].external).toBeUndefined();
     for (let i = 0; i < 2; i++) expect((await ask('charged')).body).toMatchObject({ result: 'accepted', cloudHeld: true });
-    expect(await fresh.interrupted(ANA)).toMatchObject([{ opId, originTerminalId: IKINCI, originTerminalName: 'Kasa 2', external: 'CHARGED' }]);
-    await expect(fresh.remove(ANA, opId, old)).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
-    await expect(fresh.deferAbandon(old, old.membershipId)).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
+    await act(async () => {
+      expect(await fresh.interrupted(ANA)).toMatchObject([{ opId, originTerminalId: IKINCI, originTerminalName: 'Kasa 2', external: 'CHARGED' }]);
+      await expect(fresh.remove(ANA, opId, old)).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
+      await expect(fresh.deferAbandon(old, old.membershipId)).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
+    });
     expect(await ayir(s, id, UCUNCU, 6000, 6000)).toMatchObject({ result: 'rejected', paymentUncertain: true });
     expect(await odemeler(s.ana, id)).toEqual([]);
   } finally { db.close(); }
@@ -359,7 +362,7 @@ it.each([true, false])('iki kasa çevrimiçiyken ikinci kasanın belirsiz çekim
     await waitFor(async () => expect(await rows.interrupted(ANA)).toMatchObject([
       { opId: [...keys][0], ticketId: id, originTerminalId: IKINCI, amount: 6000, external: 'CHARGED' },
     ]), { timeout: 15000 });
-    await expect(rows.verify(ANA, id)).rejects.toThrow();
+    await act(async () => { await expect(rows.verify(ANA, id)).rejects.toThrow(); });
     if (!opened) await bekleyeniAc(s.ana, '₺60,00');
     await nakitAl(s.ana);
     await waitFor(() => expect(uyarilar(s.ana).join(' ')).toMatch(/kontrol|belirsiz|doğrula/i));
@@ -382,7 +385,7 @@ it.each([true, false])('çevrimiçi kart onayından önce ana kasa kilitlenir, v
   const db = createPosDb(s.ana.depo);
   try {
     const reviews = new PrintReviews(db, value => value);
-    await expect(reviews.verify(ANA, id)).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
+    await act(async () => { await expect(reviews.verify(ANA, id)).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' }); });
     expect(await reviews.interrupted(ANA)).toMatchObject([{ ticketId: id, originTerminalId: IKINCI, amount: 6000 }]);
     fireEvent.click(within(dialog).getByRole('button', { name: /Çekim yapılmadı/ }));
     await waitFor(async () => expect(await reviews.interrupted(ANA)).toEqual([]), UZUN);
@@ -499,7 +502,7 @@ it('indirim sonrası bildirilen cihaz iadesi aynı ekranda yalnız ilgili belirs
     await waitFor(() => expect(closed).toBe(true), UZUN);
     await waitFor(async () => expect(await main.interrupted(ANA)).toEqual([]), UZUN);
     s.ileri(600000);
-    await expect(main.verify(ANA, id)).resolves.toBeUndefined();
+    await act(async () => { await expect(main.verify(ANA, id)).resolves.toBeUndefined(); });
     await waitFor(() => expect(unknown()).toBe(false));
     expect(s.srv.tickets.get(id)).toMatchObject({ remaining: 4000, payments: [] });
     expect(s.kabuk.fisler).toHaveLength(0);
@@ -546,4 +549,54 @@ it('önceden ayrılmayan çekim eski bakiye ile bildirilince yeni tahsilat engel
       { opId, ticketId: id, external: 'CHARGED', amount: 3000, originTerminalId: IKINCI },
     ]);
   } finally { db.close(); }
+});
+
+it.each([true, false])('ana kasada kart sorusu açıkken diğer kasaya çekim izni vermez (onay: %s)', async onay => {
+  s = await sahne({ ikinci: true });
+  const id = crypto.randomUUID();
+  await s.srv.fetchImpl('/api/pos/tickets', { method: 'POST', body: JSON.stringify({ id, clientOpId: crypto.randomUUID() }) });
+  s.srv.otherDevice(id, { type: 'ADD_ITEM', menuItemId: ITEM_TOST, quantity: 1 });
+  await bekleyeniAc(s.ana, '₺60,00');
+  await bekle(3000);
+  const dialog = await nakitPenceresi(s.ana, 'Kredi kartı');
+  const ask = () => gonder(s, istek(id, IKINCI, {
+    tutar: 6000, kalan: 6000, ayir: true, ek: { cloudPhase: 'onlineHold', paymentMethodId: KART },
+  }));
+  expect((await ask()).body).toMatchObject({ result: 'rejected' });
+  expect(s.srv.tickets.get(id)?.paidTotal).toBe(0);
+  fireEvent.click(within(dialog).getByRole('button', { name: onay ? /Cihazda onaylandı/ : /Çekim yapılmadı/ }));
+  if (onay) {
+    await waitFor(() => expect(s.srv.tickets.get(id)?.paidTotal).toBe(6000), UZUN);
+    expect(s.srv.tickets.get(id)?.payments).toHaveLength(1);
+    expect((await ask()).body).toMatchObject({ result: 'rejected' });
+  } else {
+    await waitFor(async () => expect((await ask()).body).toMatchObject({ result: 'accepted', cloudHeld: true }), UZUN);
+    expect(s.srv.tickets.get(id)?.paidTotal).toBe(0);
+  }
+});
+
+it('ana kasa onay anında giderse henüz gönderilmemiş kart çekimi beklemeden incelenebilir', async () => {
+  s = await sahne({ ikinci: true });
+  const id = crypto.randomUUID();
+  await s.srv.fetchImpl('/api/pos/tickets', { method: 'POST', body: JSON.stringify({ id, clientOpId: crypto.randomUUID() }) });
+  s.srv.otherDevice(id, { type: 'ADD_ITEM', menuItemId: ITEM_TOST, quantity: 1 });
+  await bekleyeniAc(s.ikinci!, '₺60,00');
+  await bekle(3000);
+  const dialog = await nakitPenceresi(s.ikinci!, 'Kredi kartı');
+  const link = vi.spyOn(HubLink.prototype, 'payCheck').mockResolvedValue({ kind: 'unreachable' });
+  const db = createPosDb(s.ikinci!.depo);
+  try {
+    const rows = new PrintReviews(db, value => value);
+    fireEvent.click(within(dialog).getByRole('button', { name: /Cihazda onaylandı/ }));
+    await waitFor(() => expect(link).toHaveBeenCalled(), UZUN);
+    await waitFor(async () => expect(await rows.interrupted(IKINCI)).toMatchObject([
+      { ticketId: id, external: 'CHARGED', reservedHub: true, unsentCharge: true },
+    ]));
+    expect(s.srv.paymentsByOp.size).toBe(0);
+    const [hold] = await rows.interrupted(IKINCI);
+    fireEvent.click(await s.ikinci!.q.findByRole('button', { name: 'Kontrol et' }, UZUN));
+    fireEvent.click(await s.ikinci!.q.findByRole('button', { name: /Karttan çekildi, kaydet/ }, UZUN));
+    await waitFor(() => expect([...s.srv.paymentsByOp.keys()]).toEqual([hold.opId]), UZUN);
+    expect(s.srv.tickets.get(id)?.paidTotal).toBe(6000);
+  } finally { link.mockRestore(); db.close(); }
 });

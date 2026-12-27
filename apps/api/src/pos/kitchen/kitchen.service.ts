@@ -90,6 +90,20 @@ interface PrintBatch {
   fromTableName?: string | null;
 }
 
+/**
+ * Ürün başına fişte kasanın bastığı parçalar. Ürünü ve adedi aynı olan parçaların bir bölümü
+ * basıldıysa hangisi olduğu bilinemez (notları farklı olabilir): hepsi yeniden basılır.
+ */
+function locallyPrintedParts(local: Set<string>, printerId: string, items: PrintItem[]): Set<PrintItem> {
+  const same = new Map<string, PrintItem[]>();
+  for (const i of items) {
+    if (!i.menuItemId) continue;
+    const key = `${printerId}:KITCHEN_PART:${i.menuItemId}:${Math.round(i.quantity * 1000)}`;
+    same.set(key, [...(same.get(key) ?? []), i]);
+  }
+  return new Set([...same].flatMap(([key, group]) => (local.has(`${key}:${group.length}`) ? group : [])));
+}
+
 interface Env {
   tx: Tx;
   ctx: KitchenActor;
@@ -1015,6 +1029,8 @@ export class PosKitchenService implements OnModuleInit {
         const stationId = bs.find((b) => b.stationId)?.stationId ?? printer.stationId ?? null;
         const allItems = bs.flatMap((b) => b.items);
         const parts = env.values.singleTicket ? [allItems] : allItems.map(item => [item]);
+        const wholeLocal = env.local.has(`${printerId}:KITCHEN:${Math.round(allItems.reduce((sum, x) => sum + x.quantity, 0) * 1000)}`);
+        const partLocal = env.values.singleTicket ? new Set<PrintItem>() : locallyPrintedParts(env.local, printerId, allItems);
         for (const [index, items] of parts.entries()) {
           const courses = [...new Set(items.map((i) => i.course ?? null))];
           const course = courses.length === 1 ? courses[0] : null;
@@ -1062,7 +1078,7 @@ export class PosKitchenService implements OnModuleInit {
             dedupeKey: `${env.opKey}:${printerId}:${tag}` + (index ? ':' + index : ''),
             createdByName: ctx.staffName,
             createdTerminalId: ctx.terminalId,
-            printedLocally: tag === 'KITCHEN' && env.local.has(`${printerId}:KITCHEN:${Math.round(allItems.reduce((sum, x) => sum + x.quantity, 0) * 1000)}`),
+            printedLocally: tag === 'KITCHEN' && (wholeLocal || partLocal.has(items[0])),
           });
         }
       }

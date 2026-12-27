@@ -670,7 +670,7 @@ function MappingsTab({ sources, sourceId, onSource }: { sources: PosSource[]; so
 
   return (
     <Stack spacing={2}>
-      <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }}>
+      <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} useFlexGap flexWrap={{ md: 'wrap' }} alignItems={{ md: 'center' }}>
         <TextField select size="small" label={translate('Kaynak')} value={selected.id} onChange={(e) => onSource(e.target.value)} sx={{ minWidth: 240 }}>
           {sources.map((s) => (
             <MenuItem key={s.id} value={s.id}>
@@ -990,7 +990,7 @@ function ReconcileTab({ sources, branches, day, branchId: initialBranch }: { sou
 
   return (
     <Stack spacing={3}>
-      <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }}>
+      <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} useFlexGap flexWrap={{ md: 'wrap' }} alignItems={{ md: 'center' }}>
         <TextField size="small" type="date" label={translate('Başlangıç')} value={from} onChange={(e) => setFrom(e.target.value)} InputLabelProps={{ shrink: true }} />
         <TextField size="small" type="date" label={translate('Bitiş')} value={to} onChange={(e) => setTo(e.target.value)} InputLabelProps={{ shrink: true }} error={!rangeOk} />
         <TextField select size="small" label={translate('Şube')} value={branchId} onChange={(e) => setBranchId(e.target.value)} sx={{ minWidth: 200 }}>
@@ -1250,12 +1250,12 @@ function DayCloseDialog({ sources, branches, defaultBranch, defaultDay, onClose 
               </TextField>
             )}
             <TextField type="date" label={translate('Gün')} value={businessDate} onChange={(e) => setBusinessDate(e.target.value)} InputLabelProps={{ shrink: true }} helperText={translate('Gece yarısından sonra kapanan günlerde açılış günü.')} />
-            <Stack direction="row" spacing={2}>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
               <TextField label={translate('Z no (isteğe bağlı)')} value={zNo} onChange={(e) => setZNo(e.target.value)} inputProps={{ maxLength: 40 }} fullWidth />
               <TextField label={translate('Fiş sayısı (isteğe bağlı)')} value={receipts} onChange={(e) => setReceipts(e.target.value)} inputProps={{ inputMode: 'numeric' }} fullWidth />
             </Stack>
             <TextField label={translate('Z toplamı (TL)')} value={total} onChange={(e) => setTotal(e.target.value)} error={!!total && totalTl === null} inputProps={{ inputMode: 'decimal' }} />
-            <Stack direction="row" spacing={2}>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
               <TextField label={translate('Nakit (isteğe bağlı)')} value={cash} onChange={(e) => setCash(e.target.value)} error={cashTl === null} fullWidth inputProps={{ inputMode: 'decimal' }} />
               <TextField label={translate('Kart (isteğe bağlı)')} value={card} onChange={(e) => setCard(e.target.value)} error={cardTl === null} fullWidth inputProps={{ inputMode: 'decimal' }} />
             </Stack>

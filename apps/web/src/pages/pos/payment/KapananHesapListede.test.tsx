@@ -3,9 +3,11 @@
  * tazelenmezse bu kasa kapanmış hesabı eski listeden açıp yeniden tahsil eder.
  */
 import { act, screen, waitFor } from '@testing-library/react';
-import { afterEach, expect, it } from 'vitest';
+import userEvent from '@testing-library/user-event';
+import { afterEach, expect, it, vi } from 'vitest';
 
-import { ITEM_CAY, offlineServer, renderPos } from '../offlineTestKit';
+import { Snapshots } from '../offline/snapshots';
+import { ITEM_CAY, offlineServer, renderPos, terminalOps } from '../offlineTestKit';
 
 afterEach(() => {
   sessionStorage.clear();
@@ -34,12 +36,12 @@ async function acilis() {
     }
     return res;
   }) as typeof fetch;
-  renderPos(srv, { signedIn: true });
+  const { unmount } = renderPos(srv, { signedIn: true });
   await screen.findByRole('button', { name: 'Bekleyenler (1)' }, { timeout: 20_000 });
   await waitFor(() => expect(akis).toBeTruthy());
   const olay = () => act(() => akis.enqueue(new TextEncoder().encode(`event: ticket\ndata: ${JSON.stringify({ ticketId: id, version: srv.tickets.get(id)!.version })}\n\n`)));
   const kapat = () => { const t = srv.tickets.get(id)!; srv.tickets.set(id, { ...t, status: 'PAID', version: t.version + 1 }); };
-  return { srv, yol, olay, kapat };
+  return { srv, yol, olay, kapat, unmount };
 }
 
 it('başka kasanın kapattığı hesap canlı bildirimle listeden düşer, kesintide yeniden açılamaz', async () => {
@@ -64,3 +66,77 @@ it('geç gelen eski liste yanıtı kapanmış hesabı geri getirmez', async () =
   await act(async () => { birak(); await new Promise((r) => setTimeout(r, 300)); });
   expect(screen.getByRole('button', { name: 'Bekleyenler (0)' })).toBeInTheDocument();
 }, 60_000);
+
+it.each(['yanıt', 'kesinti'])('ekran kapandıktan sonra geciken %s eski kasanın listesini kullanmaz', async durum => {
+  const { yol, olay, unmount } = await acilis();
+  let bitir!: () => void;
+  yol.bekle = new Promise<void>((resolve, reject) => {
+    bitir = () => durum === 'kesinti' ? reject(new TypeError('Çevrimdışı')) : resolve();
+  });
+  olay();
+  await waitFor(() => expect(yol.bekleyen).toBe(1), { timeout: 5_000 });
+  unmount();
+  const yaz = vi.spyOn(Snapshots.prototype, 'saveOpenTickets');
+  const oku = vi.spyOn(Snapshots.prototype, 'openTickets');
+  try {
+    await act(async () => { bitir(); await new Promise(r => setTimeout(r, 300)); });
+    expect(yaz).not.toHaveBeenCalled();
+    expect(oku).not.toHaveBeenCalled();
+  } finally {
+    yaz.mockRestore();
+    oku.mockRestore();
+  }
+}, 20_000);
+
+it('bekleyenler penceresi kapanan kasanın yerel hesaplarına gecikmiş yanıtla bakmaz', async () => {
+  const { yol, unmount } = await acilis();
+  let birak!: () => void;
+  yol.bekle = new Promise<void>(resolve => { birak = resolve; });
+  await userEvent.click(screen.getByRole('button', { name: 'Bekleyenler (1)' }));
+  await waitFor(() => expect(yol.bekleyen).toBe(1), { timeout: 5_000 });
+  unmount();
+  const yerel = vi.spyOn(Snapshots.prototype, 'visibleCached');
+  const yaz = vi.spyOn(Snapshots.prototype, 'saveOpenTickets');
+  try {
+    await act(async () => { birak(); await new Promise(r => setTimeout(r, 300)); });
+    expect(yerel).not.toHaveBeenCalled();
+    expect(yaz).not.toHaveBeenCalled();
+  } finally {
+    yerel.mockRestore();
+    yaz.mockRestore();
+  }
+}, 20_000);
+
+it('müdürün izni geç gelince son satışlar açık kalır ve yeni kapsamla tekrar okunur', async () => {
+  const srv = offlineServer({ ops: { can: { ...terminalOps().can, viewAllTickets: true } } });
+  const sunucu = srv.fetchImpl;
+  let izinVer!: () => void;
+  let ilkiniBitir!: () => void;
+  const izin = new Promise<void>(resolve => { izinVer = resolve; });
+  const ilk = new Promise<void>(resolve => { ilkiniBitir = resolve; });
+  let okuma = 0;
+  srv.fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input), 'http://localhost');
+    if (url.pathname.endsWith('/pos/terminal/ops')) await izin;
+    if (url.pathname.endsWith('/pos/tickets') && url.searchParams.get('view') === 'RECENT' && ++okuma === 1) {
+      await ilk;
+      throw new TypeError('Eski istek kesildi');
+    }
+    return sunucu(input, init);
+  }) as typeof fetch;
+  renderPos(srv, { signedIn: true });
+  try {
+    const buttons = await screen.findAllByRole('button', { name: 'Son satışlar' }, { timeout: 10_000 });
+    await userEvent.click(buttons[0]!);
+    await waitFor(() => expect(okuma).toBe(1));
+    await act(async () => { izinVer(); });
+    const bos = 'Son 24 saatte kapanan satış yok.';
+    await screen.findByText(bos, {}, { timeout: 5_000 });
+    expect(okuma).toBe(2);
+    await act(async () => { ilkiniBitir(); });
+    expect(screen.getByText(bos)).toBeInTheDocument();
+  } finally {
+    izinVer();
+    ilkiniBitir();
+  }
+}, 25_000);

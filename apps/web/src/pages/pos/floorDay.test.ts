@@ -1,3 +1,4 @@
+import { ApiError } from '../../api/client';
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useFloor, type LiveHub } from './floorHooks';
@@ -124,4 +125,59 @@ it.each(['all', 'own'])('kesintide görevli değişince kendi ve ortak hesabın�
   const view = result.current.floor!;
   expect(view.areas[0].tables[0].tickets.map(t => t.total)).toEqual([2400, access === 'all' ? 2400 : 0, 2400]);
   expect(view.quickTickets.map(t => t.id)).toEqual(access === 'all' ? ['0', '1', '2'] : ['0', '2']);
+});
+
+it.each(['own', 'expired', 'denied'])('açık kalan salonda kesinti izni daralınca son canlı hesapları yeniden süzer (%s)', async access => {
+  const rows = ['ali', 'ayse'].map(ownerMembershipId => ({
+    id: ownerMembershipId, ownerMembershipId, customerName: 'Konuk', total: 2400, itemCount: 1,
+  }));
+  const full = { ...floor, dayClosed: true, areas: [{ tables: [{ tickets: rows }] }], quickTickets: rows };
+  const get = vi.fn().mockResolvedValue(full);
+  const api = { floor: get } as unknown as PosApi;
+  const { result } = renderHook(() => useFloor(api, live, vi.fn(), true, 'ali'));
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(result.current.floor?.quickTickets).toHaveLength(2);
+  runtime.snapshots.load.mockResolvedValue(access === 'denied' ? null : { ...full, dayClosed: false });
+  runtime.snapshots.cachedAccess.mockResolvedValueOnce(access);
+  runtime.offline = true;
+  await act(async () => { await result.current.refresh(); });
+  const view = result.current.floor!;
+  expect(view.quickTickets.map(t => t.id)).toEqual(access === 'denied' ? [] : ['ali']);
+  expect(view.areas[0].tables[0].tickets[1]).toMatchObject({ hidden: true, customerName: null, total: 0, itemCount: 0 });
+  expect(view.dayClosed).toBe(true);
+  expect(result.current.cached).toBe(true);
+  runtime.offline = false;
+  await act(async () => { await result.current.refresh(); });
+  expect(result.current.floor?.quickTickets).toHaveLength(2);
+  expect(result.current.cached).toBeFalsy();
+});
+
+it('kesintide diskten açılan plan sonraki yoklamada kapanan hesabı düşürür', async () => {
+  runtime.offline = true;
+  const quickTickets = [{ id: 'ortak', ownerMembershipId: null, total: 1000 }];
+  runtime.snapshots.load.mockResolvedValueOnce({ ...floor, quickTickets }).mockResolvedValueOnce(floor);
+  const api = { floor: vi.fn() } as unknown as PosApi;
+  const { result } = renderHook(() => useFloor(api, live, vi.fn(), true, 'ali'));
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(result.current.floor?.quickTickets).toHaveLength(1);
+  await act(async () => { await result.current.refresh(); });
+  expect(result.current.floor?.quickTickets).toHaveLength(0);
+});
+
+it('erişim reddinden sonra bağlantı kopsa da aynı görevliye eski plan dönmez', async () => {
+  const get = vi.fn().mockResolvedValueOnce(floor)
+    .mockRejectedValueOnce(new ApiError(403, 'Yetki yok', 'POS_NOT_ALLOWED'))
+    .mockRejectedValueOnce(new TypeError('Çevrimdışı')).mockResolvedValue(floor);
+  runtime.snapshots.load.mockResolvedValue(floor);
+  const api = { floor: get } as unknown as PosApi;
+  const { result } = renderHook(() => useFloor(api, live, vi.fn(), true, 'ali'));
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(result.current.floor).toEqual(floor);
+  await act(async () => { await result.current.refresh(); });
+  expect(result.current.floor).toBeNull();
+  await act(async () => { await result.current.refresh(); });
+  expect(result.current.floor).toBeNull();
+  expect(runtime.snapshots.load).not.toHaveBeenCalled();
+  await act(async () => { await result.current.refresh(); });
+  expect(result.current.floor).toEqual(floor);
 });

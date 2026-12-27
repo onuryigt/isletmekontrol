@@ -10,6 +10,7 @@ import { ID_FILTER_LIMIT, inChunks, ROW_CHUNK } from '../db/id-list';
 import { changeRows, type ChangeRow } from '../audit/changes';
 import { lineChanges } from './invoice-changes';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { refuseReused, requestKey, requestReused, seenRequest } from '../db/request-repeat';
 import { NotificationsService } from '../notifications/notifications.service';
 import { membersCoveringBranch } from '../notifications/recipients';
 import { dayIn } from '../workforce/dates';
@@ -113,10 +114,12 @@ async function validStockLinks(tx: Tx, businessId: string, lines: InvoiceLineDto
   }
 }
 
-async function validStockWarehouse(tx: Tx, businessId: string, warehouseId: string | null): Promise<string | null> {
+/** Mal, belgenin şubesindeki bir depoya girer; başka şubenin deposu stoğu yanlış şubeye yazar. */
+async function validStockWarehouse(tx: Tx, branch: { id: string; businessId: string }, warehouseId: string | null): Promise<string | null> {
   if (!warehouseId) return null;
-  const w = await tx.stockWarehouse.findUnique({ where: { id: warehouseId }, select: { businessId: true, archivedAt: true } });
-  if (!w || w.businessId !== businessId) throw new BadRequestException('Depo bu işletmeye ait değil.');
+  const w = await tx.stockWarehouse.findUnique({ where: { id: warehouseId }, select: { businessId: true, branchId: true, archivedAt: true } });
+  if (!w || w.businessId !== branch.businessId) throw new BadRequestException('Depo bu işletmeye ait değil.');
+  if (w.branchId !== branch.id) throw new BadRequestException('Depo belgenin şubesine ait değil. Belgenin şubesindeki bir depoyu seçin.');
   if (w.archivedAt) throw new BadRequestException('Arşivlenmiş depo seçilemez.');
   return warehouseId;
 }
@@ -769,6 +772,8 @@ export class InvoicesService {
 
   /** Aynı cariye aynı numarayla ikinci belge girilmesin. */
   async assertNoDuplicate(tx: Tx, o: { businessId: string; kind: InvoiceKind; documentNo: string; partyId: string | null; counterBranchId: string | null; exceptId?: string }) {
+    // Aynı numara aynı anda iki kez yazılmasın: ikinci istek birincinin bitmesini bekler ve onu görür.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(concat_ws(':', 'belge-no', ${o.businessId}, ${o.kind}, ${o.partyId ?? o.counterBranchId}, lower(${o.documentNo})), 0))`;
     const same = await tx.ledgerInvoice.findFirst({
       where: {
         businessId: o.businessId,
@@ -919,8 +924,14 @@ export class InvoicesService {
    */
   create(access: Access, dto: CreateInvoiceDto) {
     requireAny(access, ['INVOICE_CREATE']);
-    return this.db.run(access, async (tx) => {
+    const request = requestKey(access, ['invoice'], dto);
+    return refuseReused(request, this.db.run(access, async (tx) => {
       const branch = await coveredBranch(tx, access, dto.branchId, ['INVOICE_CREATE'], { active: true });
+      if (request && (await seenRequest(tx, access, request))) {
+        const old = await tx.ledgerInvoice.findUnique({ where: { id: request.id }, select: { deletedAt: true, status: true } });
+        if (!old || old.deletedAt || old.status === 'CANCELLED') return requestReused();
+        return { ...(await this.detailOf(tx, access, await this.load(tx, request.id))), duplicate: true };
+      }
       const kind = dto.kind as InvoiceKind;
       const h = await this.header(tx, branch, kind, dto, null);
       if (hasLines(kind)) this.assertLines(dto.lines ?? []);
@@ -930,6 +941,7 @@ export class InvoicesService {
       const actor = await actorName(tx, access);
       const row = await tx.ledgerInvoice.create({
         data: {
+          id: request?.id,
           accountId: access.accountId,
           businessId: branch.businessId,
           branchId: branch.id,
@@ -945,7 +957,7 @@ export class InvoicesService {
           description: h.description,
           paymentMethod: h.paymentMethod,
           expenseCategoryId: h.expenseCategoryId,
-          stockWarehouseId: await validStockWarehouse(tx, branch.businessId, dto.stockWarehouseId ?? null),
+          stockWarehouseId: await validStockWarehouse(tx, branch, dto.stockWarehouseId ?? null),
           ...t.data,
           createdById: access.membershipId,
           createdByName: actor,
@@ -977,10 +989,11 @@ export class InvoicesService {
           lines: dto.lines?.length ?? 0,
           allocated,
         },
+        request,
       });
       if (dto.submit) await this.doSubmit(tx, access, await this.load(tx, row.id), branch, actor);
       return this.detailOf(tx, access, await this.load(tx, row.id));
-    });
+    }));
   }
 
   /** Taslak, onay bekleyen ya da reddedilen belgeyi düzeltir. Onaylı belge düzeltilemez: önce onayı kaldırılır. */
@@ -1033,7 +1046,7 @@ export class InvoicesService {
           description: h.description,
           paymentMethod: h.paymentMethod,
           expenseCategoryId: h.expenseCategoryId,
-          ...(dto.stockWarehouseId !== undefined ? { stockWarehouseId: await validStockWarehouse(tx, row.businessId, dto.stockWarehouseId) } : {}),
+          ...(dto.stockWarehouseId !== undefined ? { stockWarehouseId: await validStockWarehouse(tx, branch, dto.stockWarehouseId) } : {}),
           ...t.data,
           updatedById: access.membershipId,
           updatedByName: actor,

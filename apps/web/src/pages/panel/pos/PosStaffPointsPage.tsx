@@ -222,7 +222,7 @@ function ItemRow({ item, branchId, compact }: { item: StaffPointItem; branchId?:
             error={!!problem}
             disabled={save.isPending}
             slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 6, 'aria-label': t('{name} puanı', { name: item.name }), 'aria-describedby': hintId } }}
-            sx={{ width: compact ? '100%' : 110 }}
+            sx={{ width: compact ? '100%' : 110, minWidth: 96 }}
           />
           <Typography id={hintId} variant="body2" color={problem || save.error ? 'error' : 'text.secondary'} role={problem || save.error ? 'alert' : undefined} sx={{ fontSize: 12 }}>
             {problem ?? (save.error ? errorText(save.error) : saved ? t('Kaydedildi') : !item.staffAllowed ? t('Personele kapalı') : item.staffPoints === null ? t('Puan yok') : '')}

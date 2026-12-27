@@ -98,7 +98,7 @@ export function ResponsiveTable<T>(props: { label: string; rows: T[]; columns: C
           {props.rows.map((r) => (
             <TableRow key={props.rowKey(r)} sx={props.rowSx?.(r)}>
               {props.columns.map((c) => (
-                <TableCell key={c.id} align={c.align} sx={c.align === 'right' ? { fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' } : undefined}>
+                <TableCell key={c.id} align={c.align} sx={c.align === 'right' ? { fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' } : { minWidth: 110 }}>
                   {c.cell(r)}
                 </TableCell>
               ))}

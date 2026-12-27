@@ -46,3 +46,28 @@ it('büyük harfli yerel kimlik sunucunun küçük harfli kaydıyla aynı tahsil
   expect(view.paid).toBe(3500);
   expect(fromHubTicket({ ...view, paidOps: { [id]: 3500 } }, new Set([id]))).toMatchObject({ paidTotal: 3500 });
 });
+
+it.each([true, false])('işlemleri bildirmeyen sunucuda belirsiz ürün diğer kasaya ikinci kez yansımaz (menü %s)', menu => {
+  const base = { ...serverTicket([tea], { paid: 3500 }), version: 4, appliedOps: undefined };
+  const pack = menu ? { items, groups, pricing: price } : undefined;
+  const entry = { ...queue([add])[0], ticketId: base.id, maybeSent: true };
+  for (const sentFrom of [undefined, { ticketId: base.id, version: 3 }]) {
+    const h = hubView(base, [{ ...entry, sentFrom }], () => undefined, pack).ticket;
+    expect(h.lines.reduce((sum, line) => sum + line.quantity, 0)).toBe(3);
+    expect(h.priceIncomplete).toBe(true);
+    expect(h.net).toBeUndefined();
+    expect(h.remaining).toBeUndefined();
+    expect(fromHubTicket(h).localPriceIssue).toBe('INCOMPLETE');
+  }
+});
+
+it('ana kasa doğrulanmış işlemleri ayırır, henüz işlenmeyen çayı yalnız bir kez ekler', () => {
+  const base = { ...serverTicket([tea], { paid: 3500 }), version: 4 };
+  const entry = { ...queue([add])[0], ticketId: base.id, maybeSent: true };
+  const publish = (appliedOps: string[] | undefined, version?: number) =>
+    hubView({ ...base, appliedOps }, [{ ...entry, sentFrom: version == null ? undefined : { ticketId: base.id, version } }],
+      () => undefined, { items, groups, pricing: price }).ticket;
+  expect(publish([entry.opId])).toMatchObject({ net: 6000, remaining: 2500 });
+  expect(publish([])).toMatchObject({ net: 8000, remaining: 4500 });
+  expect(publish(undefined, 4)).toMatchObject({ net: 8000, remaining: 4500 });
+});
