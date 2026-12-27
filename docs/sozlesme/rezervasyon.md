@@ -165,7 +165,7 @@ Silme ekranında "kişinin bütün izleri silindi" denmemelidir.
 - Müşteri boşaltılırsa ya da yeni müşteri seçilirse donma biter, kampanyalar yeni duruma göre hesaplanır.
 - Silinmiş üyenin kart koduyla gelen müşteri seçimi (geç gelen çevrimdışı komut dahil) kabul edilir ama kimlik yazılmaz; adisyon müşterisiz görünür.
 - Masadaki adisyona yeni misafir oturtulur ya da uygulamadan sipariş bağlanırsa silinmiş kimlik boş sayılır, yeni kişininki yazılır ve kampanyalar yeni kişiye göre yeniden hesaplanır (toplam değişebilir). Ödeme alınmışsa kimlik ve toplam değişmez.
-- Kapanmış adisyonun puanı, numara sonradan başkasına geçse de kazanan üyede kalır: iade ve yeniden açma onun puanını düzeltir, yeni sahibine geçmez. Yeniden açılan adisyonda müşteri yeniden seçilirse adisyon numaranın bugünkü sahibinindir. Kazanımı başka üyede duran kaydın kimliğine silme dokunmaz.
+- Kapanmış adisyonun puanı, numara sonradan başkasına geçse de kazanan üyede kalır: iade ve yeniden açma onun puanını düzeltir, yeni sahibine geçmez. Yeniden açılan adisyonda müşteri yeniden seçilirse ya da numaranın bugünkü sahibi kendi puanıyla öderse adisyon onundur. Yeniden açılan adisyonun sadakat kartı numaranın bugünkü sahibini gösterir; kasiyer müşteriyi yeniden seçmezse ve puanla ödeme olmazsa kazanım yine eski sahibinindir. Kazanımı başka üyede duran kaydın kimliğine silme dokunmaz.
 
 ## 7. Hatalar
 
