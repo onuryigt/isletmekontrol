@@ -369,6 +369,8 @@ export function SaleScreen({
     setDrawerMode(mode);
   }, []);
   useEffect(() => () => { drawerRequest.current += 1; }, []);
+  const [transferred, setTransferred] = useState<ReadonlySet<string>>(() => new Set());
+  const [canPage, setCanPage] = useState(false);
   const [drawerTickets, setDrawerTickets] = useState<Ticket[] | null>(null);
   const [drawerLoading, setDrawerLoading] = useState(false);
   const [drawerError, setDrawerError] = useState<unknown>(null);
@@ -392,6 +394,7 @@ export function SaleScreen({
       // Devirden önce yola çıkan liste ve detay, eski hesabı geri getirmesin.
       openRead.current.shown = ++openRead.current.asked;
       setOpenTickets(rows => rows.filter(t => t.id !== event.ticketId));
+      if (drawer) setTransferred(ids => new Set(ids).add(event.ticketId));
       setDrawerTickets(rows => rows?.filter(t => t.id !== event.ticketId) ?? null);
       if (drawer && drawerLoading) setDrawer(null);
       if (openingId.current === event.ticketId) {
@@ -1262,6 +1265,8 @@ export function SaleScreen({
       setDrawer(mode);
       const request = drawerRequest.current;
       setDrawerTickets(null);
+      setCanPage(false);
+      setTransferred(new Set());
       setDrawerError(null);
       setDrawerLoading(true);
       try {
@@ -1271,6 +1276,7 @@ export function SaleScreen({
         const local = mode === 'OPEN' ? await visibleCached(rt.localTickets()) : [];
         if (request !== drawerRequest.current) return;
         const all = mode === 'OPEN' ? stillOpen([...rows, ...local]) : rows;
+        setCanPage(rows.length === (mode === 'OPEN' ? 100 : 30));
         setDrawerTickets(all);
         if (mode === 'OPEN' && n >= openRead.current.shown) {
           openRead.current.shown = n;
@@ -2127,6 +2133,16 @@ export function SaleScreen({
       <TicketsDrawer
         mode={drawer}
         tickets={drawerTickets}
+        transferred={transferred}
+        loadPage={drawer && canPage && !rt.offline ? async (q, sort, skip) => {
+          try {
+            const rows = await api.listTickets(drawer, { q, sort, skip });
+            return { tickets: drawer === 'OPEN' ? stillOpen(rows) : rows, count: rows.length };
+          } catch (err) {
+            onFatal(err);
+            throw err;
+          }
+        } : undefined}
         loading={drawerLoading}
         error={drawerError}
         activeId={activeId}

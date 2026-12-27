@@ -1,5 +1,5 @@
 /** Bekleyen (açık) adisyonlar ve son satışlar çekmecesi. */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { InputAdornment, MenuItem, TextField } from '@mui/material';
 import { useLanguage } from './terminalLanguage';
 import { useOskField } from './OnScreenKeyboard';
@@ -17,11 +17,14 @@ import { HistoryButton } from './HistoryButton';
 
 export type DrawerMode = 'OPEN' | 'RECENT';
 
-type Sort = 'default' | 'old' | 'new' | 'total';
+const orders = { default: 'NEWEST', old: 'OLDEST', new: 'NEWEST', total: 'TOTAL_DESC', low: 'TOTAL_ASC' } as const;
+type Sort = keyof typeof orders;
+type LoadPage = (q: string, sort: typeof orders[Sort], skip: number) => Promise<{ tickets: Ticket[]; count: number }>;
+
 const fold = (text: string) => text.toLocaleLowerCase('tr-TR').replace(/ı/g, 'i').normalize('NFD').replace(/\p{M}/gu, '').trim();
 
 function matches(t: Ticket, terms: string[]) {
-  const values = [ticketLabel(t), t.tableName, t.areaName, t.customerLabel, t.customerName, t.openedByName, t.waiterName].filter((v): v is string => !!v).map(fold);
+  const values = [ticketLabel(t), t.tableName, t.areaName, t.customerLabel, t.customerName, t.openedByName, t.waiterName, t.ticketNote].filter((v): v is string => !!v).map(fold);
   return terms.every(term => term.startsWith('#') ? ticketLabel(t) === term : values.some(v => v.includes(term)));
 }
 
@@ -31,6 +34,8 @@ export function TicketsDrawer(props: DrawerProps) {
 
 function TicketList({
   mode,
+  loadPage,
+  transferred,
   tickets,
   loading,
   error,
@@ -48,12 +53,47 @@ function TicketList({
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<Sort>('default');
   const label = tr('Adisyon, masa, müşteri veya görevli', 'Ticket, table, customer or staff');
-  const keyboard = useOskField({ value: query, onChange: setQuery, label });
+  const changeQuery = (v: string) => setQuery(v.slice(0, 60));
+  const keyboard = useOskField({ value: query, onChange: changeQuery, label });
+  const pageSize = open ? 100 : 30;
+  const term = query.trim();
+  const order = orders[sort];
+  const key = JSON.stringify([term, order, !!loadPage]);
+  const loader = useRef(loadPage);
+  loader.current = loadPage;
+  const generation = useRef(0);
+  const [page, setPage] = useState<{ key: string; rows: Ticket[]; skip: number; more: boolean; busy: boolean; error?: unknown }>();
+  const current = page?.key === key ? page : undefined;
+  const fetchPage = async (skip: number, initial: Ticket[], serial: number) => {
+    if (!loader.current || serial !== generation.current) return;
+    setPage({ key, rows: initial, skip, more: true, busy: true });
+    try {
+      const result = await loader.current(term, order, skip);
+      if (serial !== generation.current) return;
+      const unique = new Map(initial.map(row => [row.id, row]));
+      for (const row of result.tickets) unique.set(row.id, row);
+      setPage({ key, rows: [...unique.values()], skip: skip + result.count, more: result.count === pageSize, busy: false });
+    } catch (error) {
+      if (serial === generation.current) setPage({ key, rows: initial, skip, more: true, busy: false, error });
+    }
+  };
+  useEffect(() => {
+    const serial = ++generation.current;
+    setPage(undefined);
+    const timer = loader.current && (term || order !== 'NEWEST')
+      ? setTimeout(() => void fetchPage(0, [], serial), 250) : undefined;
+    return () => { generation.current++; clearTimeout(timer); };
+  }, [key]);
   const available = (tickets ?? []).filter(t => !open || t.id !== activeId);
-  const terms = fold(query).split(/\s+/).filter(Boolean);
-  const rows = available.length > 1 && terms.length ? available.filter(t => matches(t, terms)) : available;
-  if (sort === 'total') rows.sort((a, b) => b.total - a.total);
-  if (sort === 'old' || sort === 'new') rows.sort((a, b) => (sort === 'old' ? 1 : -1) * (Date.parse(a.openedAt) - Date.parse(b.openedAt)));
+  const terms = fold(term).split(/\s+/).filter(Boolean);
+  const local = terms.length ? available.filter(t => matches(t, terms)) : available;
+  const byId = new Map(local.map(t => [t.id, t]));
+  for (const row of current?.rows ?? []) if (!open || row.id !== activeId) byId.set(row.id, row);
+  const rows = [...byId.values()].filter(row => !transferred?.has(row.id));
+  const searching = !!loadPage && !current && (!!term || order !== 'NEWEST');
+  const time = (row: Ticket) => Date.parse(open ? row.openedAt : row.closedAt ?? row.openedAt);
+  if (sort === 'total' || sort === 'low') rows.sort((a, b) => sort === 'low' ? a.total - b.total : b.total - a.total);
+  if (sort === 'old' || sort === 'new') rows.sort((a, b) => (sort === 'old' ? 1 : -1) * (time(a) - time(b)));
   return (
     <Drawer anchor="right" open={!!mode} onClose={onClose} slotProps={{ paper: { sx: { width: { xs: '100%', sm: 440 }, bgcolor: ds.bg }, 'aria-labelledby': 'pos-drawer-title' } as object }}>
       <Stack direction="row" alignItems="center" sx={{ px: 2, py: 1.5, bgcolor: ds.surface, borderBottom: `1px solid ${ds.line}` }}>
@@ -64,9 +104,9 @@ function TicketList({
           <CloseIcon />
         </IconButton>
       </Stack>
-      {open && !error && available.length > 1 && (
+      {(open || loadPage) && !error && (available.length > 0 || loadPage) && (
         <Stack spacing={1.5} sx={{ px: 1.5, pt: 2 }}>
-          <TextField type="text" size="small" label={label} value={query} onChange={e => setQuery(e.target.value)}
+          <TextField type="text" size="small" label={label} value={query} onChange={e => changeQuery(e.target.value)}
             autoComplete="off" inputProps={{ inputMode: 'search', ...keyboard }}
             InputProps={{ endAdornment: query && <InputAdornment position="end">
               <IconButton aria-label={tr('Temizle', 'Clear')} onClick={() => setQuery('')}><CloseIcon /></IconButton>
@@ -76,9 +116,10 @@ function TicketList({
               <MenuItem value="default">{tr('Varsayılan sıra', 'Default order')}</MenuItem>
               <MenuItem value="old">{tr('En uzun bekleyen', 'Longest waiting')}</MenuItem>
               <MenuItem value="new">{tr('En yeni', 'Newest first')}</MenuItem>
+              <MenuItem value="low">{tr('En düşük tutar', 'Lowest total')}</MenuItem>
               <MenuItem value="total">{tr('En yüksek tutar', 'Highest total')}</MenuItem>
             </TextField>
-            <Typography role="status">{rows.length} / {available.length}</Typography>
+            <Typography role="status">{rows.length}{!loadPage && ' / ' + available.length}</Typography>
           </Stack>
         </Stack>
       )}
@@ -91,7 +132,7 @@ function TicketList({
               <Skeleton key={i} variant="rounded" height={84} />
             ))}
           </Stack>
-        ) : !rows.length ? (
+        ) : !rows.length && (searching || current?.busy || current?.error) ? null : !rows.length ? (
           <Typography color="text.secondary" sx={{ textAlign: 'center', py: 6 }}>
             {available.length ? tr('Eşleşen adisyon yok.', 'No matching tickets.') : open ? 'Bekleyen adisyon yok.' : 'Son 24 saatte kapanan satış yok.'}
           </Typography>
@@ -148,6 +189,11 @@ function TicketList({
             })}
           </Stack>
         )}
+        {!!current?.error && <Alert severity="warning">{errorText(current.error)}</Alert>}
+        {loadPage && (current?.more ?? true) && <Button fullWidth disabled={searching || current?.busy}
+          onClick={() => void fetchPage(current?.skip ?? pageSize, current?.rows ?? [], ++generation.current)}>
+          {current?.error ? tr('Yeniden dene', 'Retry') : searching || current?.busy ? tr('Yükleniyor…', 'Loading…') : tr('Daha fazla göster', 'Show more')}
+        </Button>}
       </Box>
       {mode === 'RECENT' && <HistoryButton onLeave={onClose} />}
     </Drawer>
@@ -155,6 +201,8 @@ function TicketList({
 }
 
 interface DrawerProps {
+  loadPage?: LoadPage;
+  transferred?: ReadonlySet<string>;
   mode: DrawerMode | null;
   tickets: Ticket[] | null;
   loading: boolean;
