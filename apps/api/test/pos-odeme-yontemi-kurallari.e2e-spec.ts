@@ -79,4 +79,45 @@ describe('ödeme yöntemi kuralları', () => {
     expect((await patch(k.methods.cash.id, { roleIds: [foreign] }).expect(400)).body.code).toBe('POS_ROLE_NOT_FOUND');
     await patch(k.methods.cash.id, { roleIds: [waiterRole] }, k.cashier).expect(403);
   });
+
+  it('kasada ödeme notu yazılır; zorunluysa notsuz ödeme alınmaz, kesintide alınan reddedilmez', async () => {
+    const list = async () => (await owner().get('/pos/payment-methods').query({ businessId: k.A.businessId }).expect(200)).body.methods.find((m: any) => m.id === k.methods.cash.id);
+    expect(await list()).toMatchObject({ askConfirm: false, noteMode: 'NONE', notePresets: [] });
+    await patch(k.methods.cash.id, { noteMode: 'BELKİ' }).expect(400);
+    await patch(k.methods.cash.id, { notePresets: Array.from({ length: 13 }, (_, i) => `Not ${i}`) }).expect(400);
+    await patch(k.methods.cash.id, { notePresets: ['  '] }).expect(400);
+    await patch(k.methods.cash.id, { askConfirm: true, noteMode: 'REQUIRED', notePresets: [' Kasiyer  değişimi ', 'kasiyer değişimi', 'Ev sahibi'] }).expect(200);
+    const rule = { askConfirm: true, noteMode: 'REQUIRED', notePresets: ['Kasiyer değişimi', 'Ev sahibi'] };
+    expect(await list()).toMatchObject(rule);
+    expect((await k.W().get('/pos/menu/terminal').expect(200)).body.paymentMethods.find((m: any) => m.id === k.methods.cash.id)).toMatchObject(rule);
+
+    const t = await ticket();
+    expect((await pay(k.W(), t, k.methods.cash, { note: '  ' }, 400)).code).toBe('POS_PAY_NOTE_REQUIRED');
+    const paid = (await pay(k.W(), t, k.methods.cash, { note: ' Ev sahibi ' })).ticket;
+    expect(paid.payments[0].note).toBe('Ev sahibi');
+    const off = await ticket();
+    expect((await pay(k.W(), off, k.methods.cash, { mode: 'AMOUNT', amount: off.total, expectedRemaining: off.total, offline: true, clientAt: new Date().toISOString() })).ticket.status).toBe('PAID');
+    await patch(k.methods.cash.id, { askConfirm: false, noteMode: 'NONE', notePresets: [] }).expect(200);
+  });
+
+  it('tek düğmeye adım zinciri bağlanır; adımlar ve seçilen kayıtlar denetlenir', async () => {
+    const save = (payButtons: unknown, status = 200) => owner().put('/pos/settings').send({ businessId: k.A.businessId, settings: { payButtons } }).expect(status);
+    const cash = { type: 'PAY', paymentMethodId: k.methods.cash.id };
+    const discount = (await owner().post('/pos/discounts').send({ businessId: k.A.businessId, name: 'Komşu', type: 'PERCENT', value: 1_000 }).expect(201)).body;
+    const steps = [{ type: 'DISCOUNT', discountId: discount.id }, { type: 'CONFIRM', text: 'Komşu indirimi uygulansın mı?' }, { ...cash, note: 'Komşu' }, { type: 'PRINT' }, { type: 'GO', to: 'TABLES' }];
+    for (const bad of [
+      [{ name: 'Boş', steps: [] }],
+      [{ name: 'Ödemesiz', steps: [{ type: 'PRINT' }] }],
+      [{ name: 'İki ödeme', steps: [cash, cash] }],
+      [{ name: 'Sonra indirim', steps: [cash, steps[0]] }],
+      [{ name: 'Önce fiş', steps: [{ type: 'PRINT' }, cash] }],
+      [{ name: 'Bilinmeyen', steps: [{ type: 'SİL' }, cash] }],
+      [{ name: 'Aynı', steps: [cash] }, { name: 'aynı', steps: [cash] }],
+      [{ name: 'Yok', steps: [{ type: 'PAY', paymentMethodId: discount.id }] }],
+      [{ name: 'Yok', steps: [{ type: 'DISCOUNT', discountId: k.methods.cash.id }, cash] }],
+    ]) expect((await save(bad, 400)).body.code).toBe('POS_SETTINGS_INVALID');
+    await save([{ name: ' Komşu  nakit ', steps }]);
+    expect((await k.W().get('/pos/terminal/settings').expect(200)).body.settings.payButtons).toEqual([{ name: 'Komşu nakit', steps }]);
+    await save([]);
+  });
 });

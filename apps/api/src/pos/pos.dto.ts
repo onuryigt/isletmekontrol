@@ -365,6 +365,14 @@ export class ImportItemsDto {
 export const PAYMENT_SHORTCUTS = ['F1', 'F3', 'F5', 'F8', 'F9', 'F10', 'F11', 'F12'] as const;
 export type PaymentShortcut = (typeof PAYMENT_SHORTCUTS)[number];
 
+/** Boşlukları toplar, büyük küçük harf ayrımı olmadan yinelenen metni düşürür. */
+const cleanList = ({ value }: { value: unknown }) => {
+  if (!Array.isArray(value) || value.some((v) => typeof v !== 'string')) return value;
+  const texts = (value as string[]).map((v) => v.replace(/\s+/g, ' ').trim());
+  const lower = texts.map((v) => v.toLocaleLowerCase('tr'));
+  return texts.filter((_, i) => lower.indexOf(lower[i]) === i);
+};
+
 export class CreatePaymentMethodDto {
   @IsUUID() businessId!: string;
   @IsIn(PAYMENT_KINDS) kind!: PaymentKind;
@@ -385,6 +393,12 @@ export class CreatePaymentMethodDto {
   @IsOptional() @ValidateIf(nullable) @IsIn(PAYMENT_SHORTCUTS) shortcut?: PaymentShortcut | null;
   /** Bahşiş tavanı (tutarın yüzdesi); null: tavan yok. */
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(100) tipMaxPercent?: number | null;
+  /** Seçilince onay istenir (ekran uygular). */
+  @IsOptional() @IsBoolean() askConfirm?: boolean;
+  /** Ödeme notu istenmez, istenir ya da zorunludur. */
+  @IsOptional() @IsIn(['NONE', 'OPTIONAL', 'REQUIRED']) noteMode?: 'NONE' | 'OPTIONAL' | 'REQUIRED';
+  /** Hazır ödeme notları; yinelenen düşer. */
+  @IsOptional() @IsArray() @ArrayMaxSize(12) @Transform(cleanList) @IsString({ each: true }) @Length(1, 60, { each: true }) notePresets?: string[];
   /** Yöntemi kullanabilen roller; boş liste: herkes. */
   @IsOptional() @IsArray() @ArrayMaxSize(50) @IsUUID('all', { each: true }) roleIds?: string[];
 }
@@ -408,6 +422,12 @@ export class UpdatePaymentMethodDto {
   @IsOptional() @ValidateIf(nullable) @IsIn(PAYMENT_SHORTCUTS) shortcut?: PaymentShortcut | null;
   /** Bahşiş tavanı (tutarın yüzdesi); null: tavan yok. */
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(100) tipMaxPercent?: number | null;
+  /** Seçilince onay istenir (ekran uygular). */
+  @IsOptional() @IsBoolean() askConfirm?: boolean;
+  /** Ödeme notu istenmez, istenir ya da zorunludur. */
+  @IsOptional() @IsIn(['NONE', 'OPTIONAL', 'REQUIRED']) noteMode?: 'NONE' | 'OPTIONAL' | 'REQUIRED';
+  /** Hazır ödeme notları; yinelenen düşer. */
+  @IsOptional() @IsArray() @ArrayMaxSize(12) @Transform(cleanList) @IsString({ each: true }) @Length(1, 60, { each: true }) notePresets?: string[];
   /** Yöntemi kullanabilen roller; boş liste: herkes. */
   @IsOptional() @IsArray() @ArrayMaxSize(50) @IsUUID('all', { each: true }) roleIds?: string[];
 }

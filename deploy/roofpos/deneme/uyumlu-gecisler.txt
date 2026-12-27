@@ -93,3 +93,5 @@
 20270301280900_silinen_bildirim b77860653c8b1966d9d2fb75721de03d92413c97769770dd53a6acb89b1ae7b6
 # Sipariş türüne bağlı fiyat listesi ve kasanın gösterebildiği fiyatlar: varsayılanı boş iki sütun; eski sürüm okumaz, türe bağlı fiyat yerine olağan fiyatla satar.
 20270301281000_kendi_kanal_fiyati 52b9f8f32563641b76319d2b1c9de9553cac899f06346f94dfd4d37a7df313fd
+# Ödeme yönteminde onay ve not kuralı: varsayılanlı üç sütun; eski sürüm okumaz, not istemeden ödeme alır.
+20270301281100_odeme_notu 384ebb4e9d4efa998fcf37725f36718e03577c601fae4b258b863981d013c1a3
