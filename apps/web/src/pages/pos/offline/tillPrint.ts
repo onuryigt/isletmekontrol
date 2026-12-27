@@ -125,7 +125,16 @@ const PRINT_REV = 'ik.pos.lp.rev';
 export async function withTillLock<T>(store: Store, run: () => T): Promise<T> {
   const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
   if (!locks?.request) return run();
-  return locks.request('ik-pos-till-print', async () => {
+  let expired = false;
+  let timer: ReturnType<typeof setTimeout>;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      expired = true;
+      reject(new Error('PRINT_LOCK_TIMEOUT'));
+    }, 2000);
+  });
+  const write = async () => {
+    if (expired) throw new Error('PRINT_LOCK_TIMEOUT');
     if (typeof indexedDB === 'undefined' || store !== localStorage) return run();
     const db = createPosDb();
     try {
@@ -137,13 +146,19 @@ export async function withTillLock<T>(store: Store, run: () => T): Promise<T> {
           await new Promise(resolve => setTimeout(resolve, 5));
         }
       }
+      if (expired) throw new Error('PRINT_LOCK_TIMEOUT');
       const result = run();
       const id = crypto.randomUUID();
       store.setItem(PRINT_REV, id);
       await db.put('meta', { id, at: Date.now() }, PRINT_REV);
       return result;
     } finally { db.close(); }
-  });
+  };
+  try {
+    // Hem kilit sırasına hem kilit altındaki depo işlemine aynı üst sınırı uygula.
+    const locked = locks.request('ik-pos-till-print', () => Promise.race([write(), timeout]));
+    return await Promise.race([locked, timeout]);
+  } finally { clearTimeout(timer!); }
 }
 
 function enqueue(jobs: TillJob[], store: Store, now: () => number, out: Record<string, TillResult>, unknown: () => TillResult) {

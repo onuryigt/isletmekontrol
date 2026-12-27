@@ -259,6 +259,36 @@ describe('kasa uygulamasıyla yazdırma kanalı', () => {
     } finally { vi.unstubAllGlobals(); }
   });
 
+  it.each(['kilit', 'depo'])('%s yanıt vermeyince fişi belirsiz bırakır ve geç gelen izinle yazmaz', async wait => {
+    const store = new Mem();
+    const c = clock();
+    store.setItem(TILL_KEY, JSON.stringify({ at: c.now() }));
+    const request = {} as IDBOpenDBRequest;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let unlocked = false;
+    vi.useFakeTimers();
+    vi.stubGlobal('localStorage', store);
+    vi.stubGlobal('indexedDB', { open: () => request });
+    vi.stubGlobal('navigator', { locks: { request: async (_key: string, run: () => unknown) => {
+      if (wait === 'kilit') await gate;
+      try { return await run(); } finally { unlocked = true; }
+    } } });
+    try {
+      let code: string | undefined;
+      const result = printOnTill([job('x')], { store, ...c }).then(r => { code = r.x.code; });
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(code).toBe('DELIVERY_UNKNOWN');
+      if (wait === 'depo') expect(unlocked).toBe(true);
+      release();
+      request.onerror?.(new Event('error'));
+      await vi.advanceTimersByTimeAsync(100);
+      await result;
+      expect(store.getItem(QUEUE_KEY)).toBeNull();
+      expect(store.getItem(RESULT_KEY)).toBeNull();
+    } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
+  });
+
   it.each([true, false])('diğer sekmenin son yazımını görmeden sırayı değiştirmez (yazım ulaştı: %s)', async arrives => {
     const store = new Mem();
     const c = clock();
