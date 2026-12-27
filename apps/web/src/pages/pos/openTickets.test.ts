@@ -13,10 +13,10 @@ const page: Ticket[] = Array.from({ length: 100 }, (_, i): Ticket => ({
 }));
 
 describe('kesinti kopyası', () => {
-  it('tam sayfa sonrasında boş sayfayı da doğrular', async () => {
-    const listTickets = vi.fn().mockResolvedValueOnce(page).mockResolvedValueOnce([]);
+  it('tam yüz hesap varsa son hesap yeniden doğrulanır ve iki kez eklenmez', async () => {
+    const listTickets = vi.fn().mockResolvedValueOnce(page).mockResolvedValueOnce([page[99]]);
     expect(await readOpenTickets({ listTickets }, () => true)).toEqual(page);
-    expect(listTickets).toHaveBeenLastCalledWith('OPEN', { q: '', sort: 'NEWEST', skip: 100 });
+    expect(listTickets).toHaveBeenLastCalledWith('OPEN', { q: '', sort: 'NEWEST', skip: 99 });
   });
 
   it('ikinci sayfada ağ hatası olursa ilk yüzü tam liste saymaz', async () => {
@@ -49,4 +49,35 @@ describe('kesinti kopyası', () => {
     await snapshots.saveOpenTickets([...page, last], undefined, before);
     expect(await snapshots.ticket(last.id)).toBeNull();
   });
+});
+
+it.each([1, 8])('iki sayfa arasında ilk %i hesap kapanırsa ödenmiş olanları bırakır ve sonraki hesabı atlamaz', async count => {
+  const list = [...page, ...page.map(t => ({ ...t, id: 'b-' + t.id }))];
+  let first = true;
+  const listTickets = vi.fn(async (_view: string, options?: { skip: number }) => {
+    const start = options?.skip ?? 0;
+    const result = list.slice(start, start + 100);
+    if (first) {
+      first = false;
+      list.splice(0, count);
+    }
+    return result;
+  });
+  const result = await readOpenTickets({ listTickets }, () => true);
+  expect(result?.map(t => t.id)).toEqual(list.map(t => t.id));
+});
+
+it('sınırdaki hesabın tutarı değiştiyse güncel sürümle baştan okur', async () => {
+  const revised = { ...page[99], version: 2, total: 1500 };
+  const updated = [...page.slice(0, 99), revised];
+  const listTickets = vi.fn().mockResolvedValueOnce(page).mockResolvedValueOnce([revised])
+    .mockResolvedValueOnce(updated).mockResolvedValueOnce([revised]);
+  expect(await readOpenTickets({ listTickets }, () => true)).toEqual(updated);
+});
+
+it('iki denemede de sayfa kayarsa eksik listeyi geçerli kabul etmez', async () => {
+  const listTickets = vi.fn().mockResolvedValueOnce(page).mockResolvedValueOnce([])
+    .mockResolvedValueOnce(page).mockResolvedValueOnce([]);
+  expect(await readOpenTickets({ listTickets }, () => true)).toBeNull();
+  expect(listTickets).toHaveBeenCalledTimes(4);
 });
