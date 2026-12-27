@@ -321,6 +321,7 @@ export interface LockResponse extends HubEnvelope {
 export interface HubStatus {
   cloudReservations?: true;
   chargeNotice?: true;
+  onlineNotice?: true;
   settlementProof?: true;
   terminalId: string;
   cloud: 'online' | 'offline';
@@ -431,7 +432,7 @@ function command(v: unknown, where: string): TicketCommand {
     for (const k of ['amount', 'tendered', 'tip', 'expectedRemaining']) optType(o, k, where, ['number']);
     optType(o, 'mode', where, ['string']);
     optType(o, 'reserve', where, ['boolean']);
-    if (o.cloudPhase !== undefined && (o.reserve !== true || !['hold', 'check', 'charged', 'result'].includes(String(o.cloudPhase)) ||
+    if (o.cloudPhase !== undefined && (o.reserve !== true || !['hold', 'check', 'charged', 'notice', 'result'].includes(String(o.cloudPhase)) ||
         typeof o.cloudPhase !== 'string' || !Number.isSafeInteger(o.amount) || !Number.isSafeInteger(o.expectedRemaining) ||
         Number(o.expectedRemaining) < Number(o.amount) || o.localPrinted !== undefined)) {
       throw new Bad('HUB_BAD_REQUEST', 'Kart ayırması geçersiz.');

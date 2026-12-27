@@ -109,7 +109,7 @@ const NONE: HubSnapshot = { role: 'none', hubName: null, light: null, route: nul
 export interface HubLinkDeps {
   /** Tam ödenen adisyon kendiliğinden kapanır mı (işletme ayarı). */
   autoClose?: () => boolean;
-  cloudPayment?: (entry: HubEntry, phase: 'hold' | 'check' | 'charged' | 'result') => Promise<boolean>;
+  cloudPayment?: (entry: HubEntry, phase: 'hold' | 'check' | 'charged' | 'notice' | 'result') => Promise<boolean>;
   pendingAmount?: (terminalId: string, ticketId: string) => Promise<number | undefined>;
   app: string;
   store?: Store;
@@ -524,7 +524,7 @@ export class HubLink {
     this.published = new Set(views.filter((v) => v.open).map((v) => v.ticket.id));
     const relayed = this.d.outbox.entries().filter((e) => e.relayed);
     server.state.setStatus({
-      ...(this.d.cloudPayment ? { cloudReservations: true as const, chargeNotice: true as const, settlementProof: true as const } : {}),
+      ...(this.d.cloudPayment ? { cloudReservations: true as const, chargeNotice: true as const, onlineNotice: true as const, settlementProof: true as const } : {}),
       cloud: this.d.cloudReachable() ? 'online' : 'offline',
       pending: relayed.filter((e) => e.state !== 'conflict').length,
       conflicts: relayed.filter((e) => e.state === 'conflict').length,
@@ -1163,6 +1163,10 @@ export class HubLink {
     }
   }
 
+  get onlineNoticeReady() {
+    return this.route === 'cloud' && !!this.mirror.hub?.onlineNotice && this.liveness.reachable(this.now());
+  }
+
   /**
    * §24 istemci, 1. aşama: kasiyer parayı almadan ÖNCE ana kasadan kısa süreli
    * ödeme ayırması istenir (ayrı kimlikle; ana kasada ödeme oluşmaz, kuyruğa yazılmaz).
@@ -1172,13 +1176,15 @@ export class HubLink {
    * 2. aşama kesin kayıttır: para alındıktan sonra kuyruktaki kayıt fiş işaretiyle
    * (`localPrinted`) ana kasaya gönderilir (`sendPay`).
    */
-  async payCheck(e: NewOutboxEntry, timeoutMs: number = HUB_LIMITS.payCheckMs, cloudPhase?: 'hold' | 'check' | 'charged' | 'result'): Promise<
+  async payCheck(e: NewOutboxEntry, timeoutMs: number = HUB_LIMITS.payCheckMs, cloudPhase?: 'hold' | 'check' | 'charged' | 'notice' | 'result'): Promise<
     | { kind: 'accepted'; response: CommandResponse }
     | { kind: 'rejected'; response: CommandResponse }
     | { kind: 'unreachable' }
     | { kind: 'waiting' }
   > {
-    if (this.info?.role !== 'client' || this.routeNow !== 'hub' || !e.cmd || !relayablePay(e.cmd as unknown as Record<string, unknown>)) return { kind: 'unreachable' };
+    // Bulut yolunda yalnızca gerçekleşmiş çekimi ve sonucunu bildir, yeni ödeme ayırma.
+    const connected = () => this.route === 'hub' || ((cloudPhase === 'notice' || cloudPhase === 'result') && this.onlineNoticeReady);
+    if (!connected() || !e.cmd || !relayablePay(e.cmd as unknown as Record<string, unknown>)) return { kind: 'unreachable' };
     const { signal } = this.relaySession;
     if (signal.aborted || !await this.previousPaymentSent(e.ticketId, timeoutMs)) return { kind: 'waiting' };
     const entry = toHubEntry({ ...e, opId: cloudPhase ? e.opId : this.d.newId(), cmd: { ...e.cmd, reserve: true, ...(cloudPhase ? { cloudPhase } : {}) } as unknown as TicketCommand });
@@ -1194,7 +1200,7 @@ export class HubLink {
       sleep: (ms) => (this.d.sleep ?? ((x: number) => new Promise<void>((r) => setTimeout(r, x))))(Math.max(0, Math.min(ms, deadline - this.now()))),
       newRequestId: this.d.newId,
       persist: async () => {},
-      keepGoing: () => this.routeNow === 'hub' && this.now() < deadline,
+      keepGoing: () => connected() && this.now() < deadline,
       timeoutMs: Math.max(200, timeoutMs),
       retryMs: [250, 500],
     }).catch(() => null);

@@ -51,10 +51,10 @@ export class ResultQueue {
 
   async flush() {
     const terminal = this.current();
-    if (!terminal || this.hub.route !== 'hub') return;
+    if (!terminal || (this.hub.route !== 'hub' && !this.hub.onlineNoticeReady)) return;
     const rows = await this.db.get<Message[]>('meta', key(terminal));
     for (const { hold, result } of rows ?? []) {
-      if (terminal !== this.current() || this.hub.route !== 'hub') return;
+      if (terminal !== this.current() || (this.hub.route !== 'hub' && !this.hub.onlineNoticeReady)) return;
       if (this.sending.has(hold.opId)) continue;
       this.sending.add(hold.opId);
       try {

@@ -387,7 +387,16 @@ export class OfflineRuntime {
         // Sonucu işlenmiş bir ayırmanın gecikmiş tekrarı hesabı yeniden kilitlemesin.
         const receipts = await this.db.get<string[]>('meta', receiptKey);
         if (receipts?.some(identity => JSON.parse(identity)[0] === e.opId)) return false;
-        if (phase === 'charged') {
+        if (phase === 'notice' || phase === 'charged') {
+          if (phase === 'notice') {
+            if (this.terminalId !== terminalId || !this.db.persistent || !paymentMethodId || !expectedRemaining || amount <= 0) return false;
+            // Ana kasa bu adisyonu hiç görmemiş olabilir. Yalnız doğrulama kaydı oluştur.
+            await this.printReviews.restore({
+              terminalId, originTerminalId, opId: e.opId, ticketId: e.ticketId, methodId: paymentMethodId, expectedRemaining,
+              membershipId: e.membershipId, staffName: e.staffName, ticket: this.ticketName(e.ticketId),
+              card: true, confirmation: true, amount, at: new Date().toISOString(), external: 'CHARGED',
+            });
+          }
           if (this.terminalId !== terminalId) return false;
           return this.printReviews.noteRemoteCharge(terminalId, r => !!r.confirmation && r.opId === e.opId &&
             r.ticketId === e.ticketId && r.originTerminalId === originTerminalId && r.amount === amount &&
@@ -540,6 +549,10 @@ export class OfflineRuntime {
         }
       } finally { checking = false; }
     };
+    // Belirsiz çekimi beş saniyelik yeniden deneme turunu beklemeden bildir.
+    this.stops.push(this.printReviews.onChange(() => {
+      if (this.hub.onlineNoticeReady) void checkResults().catch(() => {});
+    }));
     const sendResults = setInterval(() => {
       void checkResults().catch(() => {});
       void this.results.flush().catch(() => {});
@@ -1337,13 +1350,24 @@ export class OfflineRuntime {
   private async announceInterruptedCharges() {
     const terminalId = this.terminalId;
     const member = this.staff?.membershipId;
-    if (!member || !terminalId || this.hub.route !== 'hub' || !this.hub.mirror.hub?.cloudReservations) return;
+    const reachable = () => this.hub.route === 'hub' || this.hub.onlineNoticeReady;
+    if (!member || !terminalId || !reachable() || !this.hub.mirror.hub?.cloudReservations) return;
     for (const row of await this.printReviews.interrupted(terminalId)) {
       if (row.external !== 'CHARGED' || row.originTerminalId || row.returnedBy || row.abandonBy ||
           row.chargeNotified || this.outbox.byOp(row.opId)) continue;
       const hold = this.chargeHold(row);
-      const current = () => this.started && this.terminalId === terminalId && this.staff?.membershipId === member && this.hub.route === 'hub';
+      const current = () => this.started && this.terminalId === terminalId && this.staff?.membershipId === member && reachable();
       if (!hold || !current()) continue;
+      if (this.hub.onlineNoticeReady) {
+        if ((!row.reservedHub || row.notifyingHub) && !await this.printReviews.routeCharge(row, false)) continue;
+        if (!current()) continue;
+        const reply = await this.hub.payCheck(hold, undefined, 'notice').catch(() => null);
+        if (reply?.kind === 'accepted' && reply.response.cloudHeld && reply.response.opId === hold.opId) {
+          await this.printReviews.routeCharge(row, true);
+          await this.printReviews.chargeDelivered(row);
+        }
+        continue;
+      }
       if (!row.reservedHub || row.notifyingHub) {
         if (!await this.printReviews.routeCharge(row, false) || !current()) continue;
         const reply = await this.hub.payCheck(hold, undefined, 'hold').catch(() => null);

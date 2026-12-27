@@ -304,7 +304,7 @@ it('bildirilen çekim ana kasada saklanır, eski ekrandan para alınmadı deneme
   try {
     const fresh = new PrintReviews(db, id => id);
     const [old] = await fresh.interrupted(ANA);
-    for (const reply of [await ask('charged', UCUNCU), await ask('charged', IKINCI, 1000)]) {
+    for (const reply of [await ask('charged', UCUNCU), await ask('charged', IKINCI, 1000), await ask('notice', UCUNCU), await ask('notice', IKINCI, 1000)]) {
       expect(reply.body).toMatchObject({ result: 'rejected' });
     }
     expect((await fresh.interrupted(ANA))[0].external).toBeUndefined();
@@ -333,4 +333,39 @@ it('reddedilen ayırma için gelen iptal bildirimi bir kez kayda alınır ve yen
   expect((await message('hold', 6000)).body).toMatchObject({ result: 'rejected' });
   expect(await ayir(s, id, UCUNCU, 6000, 6000)).toMatchObject({ result: 'accepted' });
   expect(await odemeler(s.ana)).toEqual([]);
+});
+
+it.each([true, false])('iki kasa çevrimiçiyken ikinci kasanın belirsiz çekimi ana kasada tekrar tahsilatı engeller (önceden açık: %s)', async opened => {
+  s = await sahne({ ikinci: true });
+  const id = crypto.randomUUID();
+  await s.srv.fetchImpl('/api/pos/tickets', { method: 'POST', body: JSON.stringify({ id, clientOpId: crypto.randomUUID() }) });
+  s.srv.otherDevice(id, { type: 'ADD_ITEM', menuItemId: ITEM_TOST, quantity: 1 });
+  await bekleyeniAc(s.ikinci!, '₺60,00');
+  if (opened) await bekleyeniAc(s.ana, '₺60,00');
+  const fetch = s.srv.fetchImpl;
+  const keys = new Set<string>();
+  s.srv.fetchImpl = async (url, init) => {
+    if (String(init?.body).includes('"PAY"')) {
+      keys.add(JSON.parse(String(init!.body)).clientOpId);
+      throw new TypeError('Ödeme yanıtı kayboldu');
+    }
+    return fetch(url, init);
+  };
+  fireEvent.click(within(await nakitPenceresi(s.ikinci!, 'Kredi kartı')).getByRole('button', { name: /Cihazda onaylandı/ }));
+  const db = createPosDb(s.ana.depo);
+  try {
+    const rows = new PrintReviews(db, value => value);
+    await waitFor(() => expect(keys.size).toBe(1), UZUN);
+    await waitFor(async () => expect(await rows.interrupted(ANA)).toMatchObject([
+      { opId: [...keys][0], ticketId: id, originTerminalId: IKINCI, amount: 6000, external: 'CHARGED' },
+    ]), { timeout: 15000 });
+    await expect(rows.verify(ANA, id)).rejects.toThrow();
+    if (!opened) await bekleyeniAc(s.ana, '₺60,00');
+    await nakitAl(s.ana);
+    await waitFor(() => expect(uyarilar(s.ana).join(' ')).toMatch(/kontrol|belirsiz|doğrula/i));
+    await bekle(500);
+    expect(s.srv.net.down).toBeFalsy();
+    expect(s.srv.paymentsByOp.size).toBe(0);
+    expect(keys.size).toBe(1);
+  } finally { db.close(); }
 });
