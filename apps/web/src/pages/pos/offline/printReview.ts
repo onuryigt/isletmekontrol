@@ -217,7 +217,7 @@ export class PrintReviews {
     let claimed = false;
     await this.db.updateMeta<PrintReview[]>(key(item.terminalId), (items = []) => {
       const saved = items.find(matches);
-      if (!saved || (cancel && (saved.abandonBy || saved.closingExternal || !saved.reservedHub))) return items;
+      if (!saved || item.abandonBy !== saved.abandonBy || (cancel && (saved.abandonBy || saved.closingExternal || !saved.reservedHub))) return items;
       claimed = true;
       return items.map(r => r === saved ? { ...r, closingExternal: Number(r.closingExternal ?? 0) + 1 } : r);
     });
@@ -228,14 +228,17 @@ export class PrintReviews {
 
   // Yalnız bu çağrıyı düş. Başka sekmedeki istek veya yanıtı kayıp önceki
   // kapatma varken kesin ret kartın tekrar kaydedilmesine izin vermemeli.
-  async undoExternalClose(item: PrintReview) {
+  async undoExternalClose(item: PrintReview, rejected = false) {
     await this.db.updateMeta<PrintReview[]>(key(item.terminalId), (rows = []) =>
       rows.map(r => {
         if (r.opId !== item.opId || r.ticketId !== item.ticketId || r.external !== 'ASK' || !r.closingExternal) return r;
         const left = Number(r.closingExternal) - 1;
-        return { ...r, closingExternal: left || undefined };
+        // Sunucu reddettiyse aynı kararı arka planda tekrar göndermeyelim.
+        // Önceki yanıtsız deneme varsa çekim kilidi ayrıca korunur.
+        const clear = rejected && item.abandonBy && item.abandonBy === r.abandonBy;
+        return { ...r, closingExternal: left || undefined, ...(clear ? { abandonBy: undefined } : {}) };
       }));
-    if (!item.abandonBy) this.refresh();
+    if (rejected || !item.abandonBy) this.refresh();
   }
 
   async markCharged(item: PrintReview) {

@@ -331,3 +331,40 @@ it('iki sekme de kapatma isterse ilk ret ikinci istek sonuçlanmadan çekim kayd
   await rt.printReviews.markCharged(ask);
   expect(await rt.printReviews.interrupted('k')).toMatchObject([{ external: 'CHARGED' }]);
 });
+
+it.each([403, 404])('kesintide ertelenen kart kapatması %i ile reddedilince otomatik tekrar durur, fiş kontrolü açılır', async status => {
+  const { rt, query, abandon } = await setup();
+  const ask = { ...row, card: true, external: 'ASK' as const, confirmation: true as const,
+    methodId: 'kart', recovery: { mode: 'FULL' as const, tip: 0 }, expectedRemaining: row.amount };
+  await rt.printReviews.remove('k', 'op');
+  await rt.printReviews.restore(ask);
+  await rt.printReviews.deferAbandon(ask, 'first');
+  query.mockResolvedValue(missing);
+  abandon.mockRejectedValue(new ApiError(status, 'Ret'));
+  render(<InterruptedPayment rt={rt} terminalId="k" member="first" />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Kontrol et' }));
+  await screen.findByRole('button', { name: /Karttan çekildi, kaydet/ });
+  expect(abandon).toHaveBeenCalledOnce();
+  const [saved] = await rt.printReviews.interrupted('k');
+  expect(saved.abandonBy).toBeUndefined();
+  await expect(rt.verifyBeforePayment('t')).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
+});
+
+it('ertelenen kararın ilk yanıtı kayıpsa sonraki ret yalnız otomatik tekrarı durdurur', async () => {
+  const { rt, query, abandon } = await setup();
+  const ask = { ...row, card: true, external: 'ASK' as const, confirmation: true as const, methodId: 'kart' };
+  await rt.printReviews.remove('k', 'op');
+  await rt.printReviews.restore(ask);
+  await rt.printReviews.deferAbandon(ask, 'first');
+  const [queued] = await rt.printReviews.interrupted('k');
+  query.mockResolvedValue(missing);
+  abandon.mockRejectedValueOnce(new Error('Ağ')).mockRejectedValue(new ApiError(403, 'Ret'));
+  await expect(rt.inspectPaymentReview(queued, 'first', true)).rejects.toThrow('Ağ');
+  expect((await rt.printReviews.interrupted('k'))[0].abandonBy).toBe('first');
+  await expect(rt.inspectPaymentReview(queued, 'first', true)).rejects.toThrow('Ret');
+  const [saved] = await rt.printReviews.interrupted('k');
+  expect(saved.abandonBy).toBeUndefined();
+  await expect(rt.printReviews.markCharged(ask)).rejects.toThrow();
+  expect(await rt.inspectPaymentReview(queued, 'first', true)).toBe('unknown');
+  expect(abandon).toHaveBeenCalledTimes(2);
+});

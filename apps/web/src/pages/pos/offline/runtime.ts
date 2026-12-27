@@ -1397,7 +1397,7 @@ export class OfflineRuntime {
         status = await api.abandonPayment(row.opId, { ticketId, startedByMembershipId: row.membershipId, amount: row.amount, ...(approval ? { approval } : {}) });
       } catch (err) {
         if (claimed && err instanceof ApiError && [400, 403, 404].includes(err.status)) {
-          await this.printReviews.undoExternalClose(row);
+          await this.printReviews.undoExternalClose(row, true);
         }
         throw err;
       }
