@@ -1197,3 +1197,43 @@ it.each(['devredildi', 'kapandı', 'ad değişti', 'ikinci sayfa', 'yanıtta yok
     expect(!!screen.queryByText('Ege')).toBe(durum === 'ad değişti');
   } finally { watched.mockRestore(); }
 }, 20000);
+
+it.each(['devredildi', 'kapandı', 'ad değişti', 'yeni ad eşleşiyor'])('arama sayfası ilerlerken önceki sonuçtaki eski bilgiyi bırakmaz (%s)', async durum => {
+  const s = server();
+  const first = renderPos(s.routes);
+  await addTea();
+  first.unmount();
+  const list = Array.from({ length: 100 }, (_, i) => ({ ...s.ticket!, id: 'ana' + i, number: i + 1 }));
+  const results = list.map((t, i) => ({
+    ...t, id: 'sonuc' + i, number: i + 101, customerName: 'Deniz ' + i, ownerMembershipId: session.staff.membershipId,
+  }));
+  const old = results[0];
+  const { OfflineRuntime } = await import('./offline/runtime');
+  const { Snapshots } = await import('./offline/snapshots');
+  const watched = vi.spyOn(OfflineRuntime.prototype, 'onUi');
+  try {
+    s.routes['GET /pos/tickets'] = async (req: FakeRequest) => {
+      if (!req.query.get('q')) return req.query.get('skip') ? list.slice(99) : list;
+      const rt = watched.mock.contexts.at(-1);
+      if (!(rt instanceof OfflineRuntime)) throw new Error('Kasa başlatılamadı');
+      const other = new Snapshots(rt.db);
+      if (req.query.get('skip') === '0') {
+        await other.saveTicket(old);
+        return results;
+      }
+      if (durum === 'devredildi') await other.removeTicket(old.id);
+      else await other.saveTicket({ ...old, version: old.version + 1, customerName: durum === 'yeni ad eşleşiyor' ? 'Deniz Güncel' : 'Ege', status: durum === 'kapandı' ? 'PAID' : 'OPEN' });
+      return [{ ...old, id: 'son', number: 201, customerName: 'Deniz Son' }];
+    };
+    renderPos(s.routes);
+    fireEvent.click(await screen.findByLabelText(/^Bekleyenler \(100\+?\)$/));
+    fireEvent.change(await screen.findByLabelText('Adisyon, masa, müşteri veya görevli'), { target: { value: 'Deniz' } });
+    expect(await screen.findByText('Deniz 0', {}, { timeout: 5000 })).toBeVisible();
+    fireEvent.click(screen.getByText('Daha fazla göster'));
+    expect(await screen.findByText('Deniz Son', {}, { timeout: 5000 })).toBeVisible();
+    expect(screen.queryByText('Deniz 0')).toBeNull();
+    expect(screen.queryByText('Ege')).toBeNull();
+    expect(!!screen.queryByText('Deniz Güncel')).toBe(durum === 'yeni ad eşleşiyor');
+    expect(screen.getByText('Deniz 99')).toBeVisible();
+  } finally { watched.mockRestore(); }
+}, 30000);

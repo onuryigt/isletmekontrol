@@ -19,7 +19,8 @@ export type DrawerMode = 'OPEN' | 'RECENT';
 
 const orders = { default: 'NEWEST', old: 'OLDEST', new: 'NEWEST', total: 'TOTAL_DESC', low: 'TOTAL_ASC' } as const;
 type Sort = keyof typeof orders;
-type LoadPage = (q: string, sort: typeof orders[Sort], skip: number) => Promise<{ tickets: Ticket[]; count: number }>;
+type LoadPage = (q: string, sort: typeof orders[Sort], skip: number, previous?: Ticket[]) =>
+  Promise<{ tickets: Ticket[]; count: number; previous?: Ticket[] }>;
 
 const fold = (text: string) => text.toLocaleLowerCase('tr-TR').replace(/ı/g, 'i').normalize('NFD').replace(/\p{M}/gu, '').trim();
 
@@ -80,9 +81,11 @@ function TicketList({
     if (!loader.current || serial !== generation.current) return;
     setPage({ key, rows: initial, skip, more: true, busy: true });
     try {
-      const result = await loader.current(term, order, skip);
+      const result = open && initial.length
+        ? await loader.current(term, order, skip, initial)
+        : await loader.current(term, order, skip);
       if (serial !== generation.current) return;
-      const unique = new Map(initial.map(row => [row.id, row]));
+      const unique = new Map((result.previous ?? initial).map(row => [row.id, row]));
       for (const row of result.tickets) keepLatest(unique, row);
       setPage({ key, rows: [...unique.values()], skip: skip + result.count, more: result.count === pageSize, busy: false });
     } catch (error) {

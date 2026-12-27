@@ -2145,7 +2145,7 @@ export function SaleScreen({
         mode={drawer}
         tickets={drawerTickets}
         transferred={transferred}
-        loadPage={drawer && canPage && !rt.offline ? async (q, sort, skip) => {
+        loadPage={drawer && canPage && !rt.offline ? async (q, sort, skip, previous = []) => {
           try {
             const request = drawerRequest.current;
             const before = drawer === 'OPEN' ? new Set((await rt.snapshots.openTickets()).map(t => t.id)) : undefined;
@@ -2154,12 +2154,12 @@ export function SaleScreen({
             const member = opsCtl.ops?.can.viewAllTickets === true ? undefined : session.staff.membershipId;
             // İlk sayfa da aramaya katılır. Arama temizlenince eski bilgi geri gelmesin.
             const base = drawerTickets ?? [];
-            const candidates = [...rows, ...base];
+            // Daha önce yüklenen arama sonuçları da ekranda kalır.
+            const candidates = [...base, ...previous, ...rows];
             const checked = await rt.snapshots.openPage(candidates, member, before);
             const versions = new Map<string, Ticket>();
             for (const row of checked) keepLatest(versions, row);
             const latest = new Map(stillOpen([...versions.values()]).map(t => [t.id, t]));
-            const page = rows.flatMap(row => latest.get(row.id) ?? []);
             if (request === drawerRequest.current) {
               const removed = candidates.filter(t => !latest.has(t.id));
               if (removed.length) setTransferred(ids => new Set([...ids, ...removed.map(t => t.id)]));
@@ -2170,9 +2170,12 @@ export function SaleScreen({
               }
             }
             // Sunucunun bulduğu sürümden farklı bir kayıt dönerse aramayı tekrar uygula.
-            const original = new Set(rows);
             const matches = ticketSearchMatch(q);
-            return { tickets: page.filter(row => original.has(row) || matches(row)), count: rows.length };
+            const reconcile = (list: Ticket[]) => list.flatMap(row => {
+              const current = latest.get(row.id);
+              return current && (current === row || matches(current)) ? [current] : [];
+            });
+            return { tickets: reconcile(rows), previous: reconcile(previous), count: rows.length };
           } catch (err) {
             onFatal(err);
             throw err;
