@@ -43,9 +43,19 @@ jobs:
         env:
           NODE_OPTIONS: --max-old-space-size=8192
       - if: matrix.suite == 'unit'
-        run: npm run test:unit -w apps/api
+        run: npm run test:unit -w apps/api -- --json --outputFile="$RUNNER_TEMP/roof-tests.json"
       - if: matrix.suite != 'unit'
-        run: npm run test:db -w apps/api -- --shard=${{ matrix.suite }}
+        run: npm run test:db -w apps/api -- --shard=${{ matrix.suite }} --json --outputFile="$RUNNER_TEMP/roof-tests.json"
+      - name: Test geçmişini kaydet
+        if: >-
+          !cancelled() && (github.event_name == 'push' ||
+          github.event.pull_request.head.repo.full_name == github.repository)
+        continue-on-error: true
+        uses: ./.github/actions/test-history
+        with:
+          suite: ${{ matrix.suite }}
+          outcome: ${{ job.status }}
+          index: ${{ strategy.job-index }}
   web:
     strategy:
       fail-fast: false
@@ -63,7 +73,17 @@ jobs:
       - if: matrix.suite == 'build'
         run: npm run typecheck -w apps/web && npm run build -w apps/web
       - if: matrix.suite != 'build'
-        run: npm test -w apps/web -- --shard=${{ matrix.suite }}
+        run: npm test -w apps/web -- --shard=${{ matrix.suite }} --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/roof-tests.json"
+      - name: Test geçmişini kaydet
+        if: >-
+          !cancelled() && matrix.suite != 'build' && (github.event_name == 'push' ||
+          github.event.pull_request.head.repo.full_name == github.repository)
+        continue-on-error: true
+        uses: ./.github/actions/test-history
+        with:
+          suite: ${{ matrix.suite }}
+          outcome: ${{ job.status }}
+          index: ${{ strategy.job-index }}
   mobile:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -79,7 +99,17 @@ jobs:
           cache-dependency-path: apps/mobile/package-lock.json
       - run: npm ci
       - run: npm run typecheck
-      - run: npm test
+      - run: npm test -- --json --outputFile="$RUNNER_TEMP/roof-tests.json"
+      - name: Test geçmişini kaydet
+        if: >-
+          !cancelled() && (github.event_name == 'push' ||
+          github.event.pull_request.head.repo.full_name == github.repository)
+        continue-on-error: true
+        uses: ./.github/actions/test-history
+        with:
+          suite: mobile
+          outcome: ${{ job.status }}
+          index: '0'
   deploy:
     # Öteki testleri beklemez; sürümün işaretlenmesi (pos-ready) hepsini bekler.
     # Üretim kurulumunun uçtan uca denemesi: imajlar, HTTPS, kayıt/giriş,

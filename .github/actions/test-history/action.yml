@@ -1,0 +1,27 @@
+name: Test geçmişi
+description: Jest ve Vitest sonuçlarından yalnız yapılandırılmış özet çıkarır.
+inputs:
+  suite:
+    description: Test grubu
+    required: true
+  index:
+    description: Matris sırası
+    required: true
+  outcome:
+    description: Kayıt öncesi iş sonucu
+    required: true
+runs:
+  using: composite
+  steps:
+    - id: collect
+      shell: bash
+      env:
+        HISTORY_SUITE: ${{ inputs.suite }}
+        HISTORY_OUTCOME: ${{ inputs.outcome }}
+      run: node "$GITHUB_WORKSPACE/.github/ci/history.mjs"
+    - uses: actions/upload-artifact@v7
+      with:
+        name: history-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}-${{ inputs.index }}
+        path: ${{ runner.temp }}/roof-history.json
+        if-no-files-found: error
+        retention-days: 30
