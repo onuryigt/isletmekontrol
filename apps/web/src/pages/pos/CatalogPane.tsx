@@ -857,5 +857,6 @@ const gridSx = {
     xs: 'repeat(auto-fill, minmax(min(160px, calc(50% - 5px)), 1fr))',
     lg: 'repeat(auto-fill, minmax(min(188px, calc(50% - 8px)), 1fr))',
   },
-  gridAutoRows: 'minmax(104px, auto)',
+  // Alt kenardan 12 + 44 px yer kaplayan azalt düğmesi kartın merkezini örtmesin.
+  gridAutoRows: 'minmax(128px, auto)',
 } as const;
