@@ -1981,6 +1981,7 @@ const dict: Dictionary = {
   'Kayıt yapılmadı: sistem güncelleniyor. Biraz sonra yeniden deneyin.': 'Не сохранено: система обновляется. Повторите попытку чуть позже.',
   'Kayıt yapılmış olabilir. Aynı bilgilerle yeniden kaydedin; ikinci kayıt açılmaz. Vazgeçerseniz önce listeyi kontrol edin.': 'Возможно, запись уже сохранена. Сохраните ещё раз с теми же данными: вторая запись не появится. Если отменяете, сначала проверьте список.',
   'Sunucudan yanıt alınamadı.': 'Сервер не ответил.',
+  'Önceki kayıt sürüyor. Sonucunu bekleyin.': 'Предыдущее сохранение ещё выполняется. Дождитесь результата.',
 };
 
 export default dict;

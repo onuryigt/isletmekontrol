@@ -1981,6 +1981,7 @@ const dict: Dictionary = {
   'Kayıt yapılmadı: sistem güncelleniyor. Biraz sonra yeniden deneyin.': 'Non enregistré : le système est en cours de mise à jour. Réessayez dans un instant.',
   'Kayıt yapılmış olabilir. Aynı bilgilerle yeniden kaydedin; ikinci kayıt açılmaz. Vazgeçerseniz önce listeyi kontrol edin.': 'L\'enregistrement a peut-être été effectué. Enregistrez à nouveau avec les mêmes informations ; aucun doublon ne sera créé. Si vous annulez, vérifiez d\'abord la liste.',
   'Sunucudan yanıt alınamadı.': 'Aucune réponse du serveur.',
+  'Önceki kayıt sürüyor. Sonucunu bekleyin.': 'L’enregistrement précédent est en cours. Attendez le résultat.',
 };
 
 export default dict;

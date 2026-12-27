@@ -127,3 +127,29 @@ it('aynı fatura taslağında farklı içerik eski kimlikle sunucuya gider ve ç
   await expect(second.post(p.api, path, B)).rejects.toMatchObject({ code: 'REQUEST_ID_REUSED' });
   expect(p.ids()).toEqual([id, id]);
 });
+
+it('çift dokunma tek istek açar, sonuç gelmeden farklı tutar gönderilmez', async () => {
+  const safe = createSafePost();
+  const p = post({ id: 'a' }, { id: 'b' });
+  const first = safe.post(p.api, '/a', A);
+  const second = safe.post(p.api, '/a', A);
+  const other = post({ id: 'other' });
+  const changed = safe.post(p.api, '/a', B);
+  const switched = safe.post(other.api, '/a', A);
+  await Promise.all([changed, switched].map(answer => expect(answer).rejects.toMatchObject({ code: 'REQUEST_PENDING' })));
+  expect(other.fn).not.toHaveBeenCalled();
+  expect(p.fn).toHaveBeenCalledTimes(1);
+  await expect(Promise.all([first, second])).resolves.toEqual([{ id: 'a' }, { id: 'a' }]);
+  await expect(safe.post(p.api, '/a', B)).resolves.toEqual({ id: 'b' });
+  expect(p.ids()[1]).not.toBe(p.ids()[0]);
+});
+
+it.each([undefined, null, false, ''])('boş yanıt (%s) başarılı kayıt sayılmaz ve kimlik değişmez', async value => {
+  const safe = createSafePost();
+  const p = post();
+  p.fn.mockResolvedValueOnce(value).mockResolvedValueOnce({ id: 'a', duplicate: true });
+  await expect(safe.post(p.api, '/a', A)).rejects.toMatchObject({ status: 0 });
+  expect(safe.uncertain()).toBe(true);
+  await expect(safe.post(p.api, '/a', A)).resolves.toMatchObject({ duplicate: true });
+  expect(p.ids()[0]).toBe(p.ids()[1]);
+});

@@ -49,6 +49,43 @@ function unknownField(err: ApiError): boolean {
 
 export function createSafePost({ keepAfterSuccess = false, onHold }: SafePostOptions = {}) {
   let draft: Draft | null = null;
+  let pending: { api: Pick<Api, 'post'>; path: string; content: string; result: Promise<unknown> } | null = null;
+
+  async function send<T>(api: Pick<Api, 'post'>, path: string, body: object, content: string): Promise<T> {
+    if (!draft || draft.path !== path || (!draft.held && draft.content !== content)) {
+      draft = { id: newOpId(), path, content, held: false, uncertain: false };
+    }
+    const sent = draft;
+    sent.content = content;
+    onHold?.(sent.id);
+    try {
+      const saved = await api.post<T>(path, { ...body, clientRequestId: sent.id });
+      // Bu uçların tümü kayıt nesnesi döner. Boş yanıt yazılmadığını kanıtlamaz.
+      if (!saved || typeof saved !== 'object' || Array.isArray(saved)) throw new ApiError(0, t('Sunucudan yanıt alınamadı.'));
+      sent.uncertain = false;
+      sent.held = keepAfterSuccess;
+      if (!keepAfterSuccess && draft === sent) draft = null;
+      return saved;
+    } catch (err) {
+      if (answerLost(err)) {
+        sent.held = true;
+        sent.uncertain = true;
+        const base = err instanceof ApiError ? err : new ApiError(0, t('Sunucudan yanıt alınamadı.'));
+        throw new ApiError(base.status, `${base.message} ${t('Kayıt yapılmış olabilir. Aynı bilgilerle yeniden kaydedin; ikinci kayıt açılmaz. Vazgeçerseniz önce listeyi kontrol edin.')}`, base.code, base.details);
+      }
+      const known = err as ApiError;
+      if (!sent.held || known.code === 'REQUEST_ID_REUSED') onHold?.(null);
+      if (known.code === 'REQUEST_ID_REUSED') {
+        if (draft === sent) draft = null;
+        throw new ApiError(known.status, t('Bu formun ilk hali daha önce kaydedilmiş; değişiklikler kaydedilmedi. Listeyi kontrol edin. Yeniden kaydederseniz ayrı bir kayıt açılır.'), known.code, known.details);
+      }
+      if (unknownField(known)) {
+        throw new ApiError(known.status, t('Kayıt yapılmadı: sistem güncelleniyor. Biraz sonra yeniden deneyin.'), known.code, known.details);
+      }
+      // Yetki ve doğrulama hatası ilk isteğin yazılmadığını kanıtlamaz: belirsiz taslağın kimliği korunur.
+      throw err;
+    }
+  }
 
   return {
     /** Son yanıt kayboldu mu: ekrandaki bakiye ilk isteğin sonucu olabilir, istemci sınırı uygulanmaz. */
@@ -69,36 +106,16 @@ export function createSafePost({ keepAfterSuccess = false, onHold }: SafePostOpt
 
     async post<T>(api: Pick<Api, 'post'>, path: string, body: object): Promise<T> {
       const content = JSON.stringify(body);
-      if (!draft || draft.path !== path || (!draft.held && draft.content !== content)) {
-        draft = { id: newOpId(), path, content, held: false, uncertain: false };
+      if (pending) {
+        if (pending.api === api && pending.path === path && pending.content === content) return pending.result as Promise<T>;
+        throw new ApiError(409, t('Önceki kayıt sürüyor. Sonucunu bekleyin.'), 'REQUEST_PENDING');
       }
-      const sent = draft;
-      sent.content = content;
-      onHold?.(sent.id);
+      const result = send<T>(api, path, body, content);
+      pending = { api, path, content, result };
       try {
-        const saved = await api.post<T>(path, { ...body, clientRequestId: sent.id });
-        sent.uncertain = false;
-        sent.held = keepAfterSuccess;
-        if (!keepAfterSuccess && draft === sent) draft = null;
-        return saved;
-      } catch (err) {
-        if (answerLost(err)) {
-          sent.held = true;
-          sent.uncertain = true;
-          const base = err instanceof ApiError ? err : new ApiError(0, t('Sunucudan yanıt alınamadı.'));
-          throw new ApiError(base.status, `${base.message} ${t('Kayıt yapılmış olabilir. Aynı bilgilerle yeniden kaydedin; ikinci kayıt açılmaz. Vazgeçerseniz önce listeyi kontrol edin.')}`, base.code, base.details);
-        }
-        const known = err as ApiError;
-        if (!sent.held || known.code === 'REQUEST_ID_REUSED') onHold?.(null);
-        if (known.code === 'REQUEST_ID_REUSED') {
-          if (draft === sent) draft = null;
-          throw new ApiError(known.status, t('Bu formun ilk hali daha önce kaydedilmiş; değişiklikler kaydedilmedi. Listeyi kontrol edin. Yeniden kaydederseniz ayrı bir kayıt açılır.'), known.code, known.details);
-        }
-        if (unknownField(known)) {
-          throw new ApiError(known.status, t('Kayıt yapılmadı: sistem güncelleniyor. Biraz sonra yeniden deneyin.'), known.code, known.details);
-        }
-        // Yetki ve doğrulama hatası ilk isteğin yazılmadığını kanıtlamaz: belirsiz taslağın kimliği korunur.
-        throw err;
+        return await result;
+      } finally {
+        pending = null;
       }
     },
   };
