@@ -2,7 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { onCommit } from '../../db/request-context';
 import type { Tx } from '../../db/prisma.service';
 import { openConnectionSecret } from '../../pos-hub/secret';
-import { terminalSettings } from '../profiles.service';
+import { callReceivers } from '../call-receivers';
 import { CARRIERS, PAYMENTS, PlatformDto, PROVIDERS, PullDto } from './delivery.dto';
 import type { CourierRequest, CourierReceipt, CourierService } from './courier';
 export type { CourierService } from './courier';
@@ -161,10 +161,9 @@ export class DeliveryDrivers {
   }
 
   async notify(tx: Tx, s: Scope, kind: string, id: string, waiter = false) {
-    const terminals = await tx.posTerminal.findMany({ where: { branchId: s.branchId, revokedAt: null, pairedAt: { not: null } }, select: { id: true } });
-    for (const t of terminals) {
-      if (waiter && !(await terminalSettings(tx, t.id)).settings.waiterCalls) continue;
-      onCommit(() => this.push.send(s, t.id, kind, id));
-    }
+    const terminals = waiter
+      ? await callReceivers(tx, s.branchId)
+      : await tx.posTerminal.findMany({ where: { branchId: s.branchId, revokedAt: null, pairedAt: { not: null } }, select: { id: true } });
+    for (const t of terminals) onCommit(() => this.push.send(s, t.id, kind, id));
   }
 }

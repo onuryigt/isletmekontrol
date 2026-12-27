@@ -12,9 +12,9 @@ import { as, createTestApp, signup, SignedUp, uniqueEmail } from './helpers';
 
 const DAY = 86_400_000;
 
-/** İki hafta önceki pazartesi (UTC gece yarısı). */
+/** İki hafta önceki pazartesi (UTC gece yarısı). Hafta İstanbul gününe göre: pazar 21:00 UTC'de yeni hafta başlamıştır. */
 const monday = (() => {
-  const d = new Date(Date.now() - 14 * DAY);
+  const d = new Date(Date.now() + 3 * 3_600_000 - 14 * DAY);
   d.setUTCHours(0, 0, 0, 0);
   const dow = (d.getUTCDay() + 6) % 7;
   return new Date(d.getTime() - dow * DAY);

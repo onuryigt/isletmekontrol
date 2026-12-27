@@ -78,7 +78,7 @@ describe('Pazaryeri gelen kutusu', () => {
     const empty = { findMany: async () => [] };
     const tx = {
       $queryRaw: query,
-      posTerminal: { findUniqueOrThrow: async () => ({
+      posTerminal: { ...empty, findUniqueOrThrow: async () => ({
         branch: { businessId: ctx.businessId }, profile: { role: 'CASHIER' },
         settings: { marketplaceWatch: watch, orderBell: false },
       }) },

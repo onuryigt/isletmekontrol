@@ -19,7 +19,7 @@ import type { Prisma } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
 
-const NO_LOCK = { lockMembershipId: null, lockName: null, lockTerminalId: null, lockTerminalName: null, lockSince: null, lockExpiresAt: null };
+export const NO_LOCK = { lockMembershipId: null, lockName: null, lockTerminalId: null, lockTerminalName: null, lockSince: null, lockExpiresAt: null };
 
 /** Kira süresi dolmuş sayılmadan önce açılıştan beklenen en az süre. */
 export const EMPTY_TICKET_GRACE_MS = 60_000;

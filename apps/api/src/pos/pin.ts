@@ -40,6 +40,9 @@ export function pinProblem(pin: string): string | null {
 const QR_ONLY = '!qr-';
 export const newQrOnlyMark = () => QR_ONLY + randomUUID();
 export const isQrOnly = (p: { pinHash: string } | null | undefined): boolean => !!p?.pinHash.startsWith(QR_ONLY);
+
+/** Kasaya söylenen PIN sürümü: PIN değişince değişir, PIN'i ele vermez; yalnız QR ile girende yoktur. */
+export const shownPinVersion = (p: { pinHash: string }): string | null => (isQrOnly(p) ? null : pinVersion(p.pinHash));
 /** Sorgu koşulları: işaretli kişiler; kasada PIN'i geçerli kişiler. */
 export const QR_ONLY_PIN = { pinHash: { startsWith: QR_ONLY } };
 export const WITH_PIN = { NOT: QR_ONLY_PIN };
