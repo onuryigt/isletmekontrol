@@ -197,8 +197,11 @@ export function ChannelPrices({ p, save }: SettingsProps) {
 
 /** Masa kodu biçimi (u-sadakat-qr 22): PDF, tek masa SVG, bütün masalar SVG zip. */
 export type CodeFormat = 'pdf' | 'svg' | 'zip';
-export function MenuSettings({ p, save, download, upload }: { download: (card?: string, format?: CodeFormat) => void; upload: (file: File) => Promise<string> } & SettingsProps) {
+export function MenuSettings({ p, save, download, upload, businessId }: { businessId?: string; download: (card?: string, format?: CodeFormat) => void; upload: (file: File) => Promise<string> } & SettingsProps) {
   const q = p.qr;
+  const [calls, setCalls] = useState(!!q.calls);
+  const preferences = new URLSearchParams({ ayar: 'waiterCalls' });
+  if (businessId) preferences.set('isletme', businessId);
   const [products, setProducts] = useState(q.products);
   const [images, setImages] = useState({ logo: q.logo, cover: q.cover });
   const [slides, setSlides] = useState(q.slides ?? []);
@@ -229,7 +232,7 @@ export function MenuSettings({ p, save, download, upload }: { download: (card?: 
         <Check name="published" label={translate('Yayında')} value={q.published} /><Check name="orders" label={translate('Masadan sipariş')} value={q.orders} />
         <Check name="direct" label={translate('Masadan doğrudan mutfağa gönder')} value={!!q.direct} />
         <Check name="kiosk" label={translate('Kiosk siparişlerini aç')} value={!!q.kiosk} />
-        <Check name="calls" label={translate('Garson çağırma')} value={q.calls} /><Check name="show" label={translate('Fiyatları göster')} value={q.showRequestPrice} />
+        <label><input type="checkbox" name="calls" checked={calls} onChange={e => setCalls(e.target.checked)} />{translate('Garson çağırma')}</label><Check name="show" label={translate('Fiyatları göster')} value={q.showRequestPrice} />
         <Check name="validate" label={translate('Göndermeden önce müşteriye doğrulat')} value={q.validateProductRequest} />
         <Check name="gps" label={translate('Şube konumunu doğrula')} value={q.gps} />
         <Check name="requireName" label={translate('Siparişte ad zorunlu')} value={!!q.requireName} />
@@ -237,7 +240,17 @@ export function MenuSettings({ p, save, download, upload }: { download: (card?: 
       </div>
       <small>{translate('Wi-Fi karekodu şubenin Yazdırma ayarlarındaki Wi-Fi ağlarından üretilir; ağ adı ve şifre menüde herkese görünür.')}</small>
       <small>{translate('Ad zorunluysa misafir yalnız adını yazar (telefon istenmez); ad mutfak fişinde ve adisyonda satır notunun başında görünür.')}</small>
-      <small>{translate('Bildirim alan terminaller')} · {p.receivers.join(', ') || translate('Henüz yok')} · <a href="/panel/satis-ekrani/terminaller">{translate('Terminal tercihleri')}</a></small>
+      {calls && !p.receivers.length ? (
+        <div role="alert" className="card call-receivers">
+          <strong>{translate('Uyarı')} · {translate('Bildirim alan terminaller')} · {translate('Henüz yok')}</strong>
+          <a href={`/panel/satis-ekrani/ayarlar?${preferences}`} target="_blank" rel="noopener noreferrer">
+            {translate('İşletme geneli')} → {translate('Cihaz')} → {translate('Garson çağrısı bildirimi alır')}
+            <span aria-label={translate('Yeni sekmede aç')} role="img"> ↗</span>
+          </a>
+        </div>
+      ) : (
+        <small>{translate('Bildirim alan terminaller')} · {p.receivers.join(', ') || translate('Henüz yok')} · <a href={`/panel/satis-ekrani/ayarlar?${preferences}`} target="_blank" rel="noopener noreferrer">{translate('Terminal tercihleri')}</a></small>
+      )}
       <div className="grid">
         <label>{translate('Mutfak açılışı')}<input type="time" name="start" defaultValue={q.start} required /></label>
         <label>{translate('Mutfak kapanışı')}<input type="time" name="end" defaultValue={q.end} required /></label>

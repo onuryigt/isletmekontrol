@@ -53,7 +53,7 @@ function Section({ branchId, businessId, section }: { branchId: string; business
   if (section === 'rapor') return <Reports api={client} convert={id => api.post('/pos/complaints/' + branchId + '/from-feedback/' + id, {})} />;
   return <>
     {error && <p role="alert">{error}</p>}
-    {section === 'adresler' ? <PanelAddressBook api={client} download={() => download('export')} /> : <Config api={client} section={section} download={(card, format) => download('codes', card, format)} upload={async file => {
+    {section === 'adresler' ? <PanelAddressBook api={client} download={() => download('export')} /> : <Config businessId={businessId} api={client} section={section} download={(card, format) => download('codes', card, format)} upload={async file => {
         const form = new FormData();
         form.append('file', file);
         return (await api.upload<{ url: string }>(base + '/image', form)).url;
@@ -66,7 +66,7 @@ export function saveNotice(r: unknown): string {
   const draft = (r as { draft?: { number?: number } } | null)?.draft;
   return draft ? translate('Fiyat henüz yayında değil: fiyat versiyonu #{number} taslağına yazıldı. Yayınlamak için Fiyat versiyonları sayfasını açın.', { number: draft.number ?? '' }) : translate('Değişiklikler kaydedildi.');
 }
-function Config({ api, section, download, upload }: { api: Client; section: string; download: (card?: string, format?: CodeFormat) => void; upload: (file: File) => Promise<string> }) {
+function Config({ api, section, download, upload, businessId }: { businessId?: string; api: Client; section: string; download: (card?: string, format?: CodeFormat) => void; upload: (file: File) => Promise<string> }) {
   const { data: p, error, setError, refresh } = useRead<Panel>(api, '');
   const [notice, setNotice] = useState('');
   async function save(path: string, body: unknown) {
@@ -77,7 +77,7 @@ function Config({ api, section, download, upload }: { api: Client; section: stri
   if (!p) return error ? <p role="alert">{error}</p> : <Loading />;
   return <>
     {error && <p className="card warn" role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
-    {section === 'menu' ? <MenuSettings p={p} save={save} download={download} upload={upload} /> : section === 'fiyatlar' ? <ChannelPrices p={p} save={save} /> : <div className="p7-admin__settings">
+    {section === 'menu' ? <MenuSettings businessId={businessId} p={p} save={save} download={download} upload={upload} /> : section === 'fiyatlar' ? <ChannelPrices p={p} save={save} /> : <div className="p7-admin__settings">
       <div className="stack">
         <BranchSettings p={p} save={save} />
         <CallerDevices api={api} enabled={p.branch.phone} />

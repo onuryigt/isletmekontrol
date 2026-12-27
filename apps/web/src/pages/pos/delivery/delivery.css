@@ -79,3 +79,6 @@
 .p7.kiosk .card {width:min(100%,560px);padding:32px}
 .p7.kiosk button {min-height:64px;font-size:22px}
 .p7.kiosk h2 {font-size:clamp(30px,6vw,58px)}
+
+.p7 .card.call-receivers {background:var(--warn-soft);color:var(--ink);border-inline-start:4px solid currentColor;overflow-wrap:anywhere}
+.p7 .call-receivers a {display:block;min-height:44px;padding-block:12px;color:inherit;text-decoration:underline;text-underline-offset:3px}

@@ -360,3 +360,14 @@ describe('E15 · işletme ayarı ve şube özeti', () => {
     expect(await screen.findByText(/Cihazda işletme ve şubeyi/)).toBeVisible();
   });
 });
+
+it.each([BUSINESS_ID, 'baska-isletme'])('QR çağrı bağlantısı işletme eşleşirse yalnız anahtara odaklanır (%s)', async id => {
+  const { api } = renderApp(SETTINGS_PATH + '?ayar=waiterCalls&isletme=' + id, { ...signedIn, routes: routes() });
+  const section = await screen.findByRole('region', { name: 'İşletme geneli' });
+  const input = section.querySelector('[data-setting="waiterCalls"] input');
+  expect(input).toBeInTheDocument();
+  if (id === BUSINESS_ID) expect(input).toHaveFocus();
+  else expect(input).not.toHaveFocus();
+  expect(input).not.toBeChecked();
+  expect(api.find('PUT', '/pos/settings')).toHaveLength(0);
+});

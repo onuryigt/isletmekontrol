@@ -289,3 +289,26 @@ it.each([true, false])('QR tekrarlı seçeneklerde grup sınırı, menü bileşe
     lines: [expect.objectContaining(child ? { components: [expect.objectContaining({ options })] } : { options })],
   })));
 });
+
+it('çağrı alıcısı yoksa QR menüden aynı işletmenin bildirim ayarına yönlendirir', () => {
+  const save = vi.fn();
+  const p = { items: [], receivers: [], links: [], qr: { calls: false, products: [], start: '00:00', end: '00:00', theme: 'LIGHT', logo: '', cover: '' } } as unknown as Panel;
+  const props = { businessId: 'b&1', save, download: vi.fn(), upload: vi.fn() };
+  const view = render(<MenuSettings p={p} {...props} />);
+  expect(screen.queryByRole('alert')).toBeNull();
+  click('Garson çağırma');
+  const warning = screen.getByRole('alert');
+  expect(warning).toHaveTextContent('Bildirim alan terminaller · Henüz yok');
+  const link = within(warning).getByRole('link', { name: /İşletme geneli.*Garson çağrısı bildirimi alır/ });
+  expect(link).toHaveAttribute('href', '/panel/satis-ekrani/ayarlar?ayar=waiterCalls&isletme=b%261');
+  expect(link).toHaveAttribute('target', '_blank');
+  expect(save).not.toHaveBeenCalled();
+  click('Garson çağırma');
+  expect(screen.queryByRole('alert')).toBeNull();
+  click('Garson çağırma');
+  view.rerender(<MenuSettings p={{ ...p, receivers: ['Ana kasa'] }} {...props} />);
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByText(/Ana kasa/)).toBeVisible();
+  click('Menüyü kaydet');
+  expect(save).toHaveBeenCalledWith('/menu', expect.objectContaining({ calls: true }));
+});
