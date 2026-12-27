@@ -146,7 +146,7 @@ Ayrı defter yoktur: misafir, paket servisteki müşteri kartıdır (`docs/sozle
 | Üyenin eski telefonuyla yazılmış adisyon, satış ve rezervasyonlar | Numaranın onda durduğu güne kadar olanlar silinir. Ölçü, müşterinin adisyona ya da rezervasyona **yazıldığı** andır; adisyonun açıldığı an değil. Numara sonradan başkasına geçtiyse yeni sahibinin kayıtları, puanı ve etiketi kalır |
 | Silinenin adıyla yazılmış ama puanı numaranın yeni sahibine işlenmiş satış | Ad ve etiket silinir. Kimlik ve puan yeni sahibinindir, **kalır** |
 | Kimin olduğu bilinemeyen kayıt: eski sürümün oturttuğu adisyon, numara değişirken açık olan başka kasa satışı, yazıldığı an saklanmadan değiştirilmiş eski rezervasyon | Numara iki kişide de durduysa **kalır**; başkasının verisi silinmesin diye |
-| Misafir kartındaki not ve engel | Yazıldığı gün numara silinen üyedeyse silinir. Numara başkasına geçtikten sonra yazılan not ve engel **kalır**; ekran notu değiştirmeden yeniden kaydederse yazılma anı ilerlemez. Ne zaman yazıldığı bilinmeyen not (bu alan gelmeden önceki notlar), numara başka üyede de durduysa **kalır** |
+| Misafir kartındaki not ve engel | Yazıldığı gün numara silinen üyedeyse silinir. Numara başkasına geçtikten sonra yazılan not ve engel **kalır**; ekran notu ya da engeli değiştirmeden yeniden kaydederse yazılma anı ilerlemez. Sunucu bir süre eski sürüme döndürülürse o arada yazılan notun anı eski kalabilir ve not önceki sahibininmiş gibi silinebilir. Ne zaman yazıldığı bilinmeyen not (bu alan gelmeden önceki notlar), numara başka üyede de durduysa **kalır** |
 | Çevrimdışı kasadan geç gelen müşteri seçimi, silinen üyenin telefonuyla | Numara artık üyesizdir: adisyona ve satışa numaranın özeti ve maskeli telefon yeniden yazılır, **kalır**. Kart koduyla gelen seçim yazılmaz |
 | Telefonu bu kaydı tutmayan sürüm çalışırken değişmiş üye (`20270301259400` göçünden önce ya da eski sürüme dönülen sürede) | Puan kazandığı ya da puanla ödediği fişler ve aynı numarayla son puan hareketine kadar yazılanlar silinir. Hiç puan hareketi yoksa eski numara bilinemez, o kayıtlar **kalır** |
 | Silinenin kartı ya da telefonu seçilmiş adisyondaki ad | Silinir. Ad, adisyona bağlanan başka misafirin rezervasyonundan geldiyse kalır; iki kişinin adı aynıysa silinir |
@@ -165,7 +165,7 @@ Silme ekranında "kişinin bütün izleri silindi" denmemelidir.
 - Müşteri boşaltılırsa ya da yeni müşteri seçilirse donma biter, kampanyalar yeni duruma göre hesaplanır.
 - Silinmiş üyenin kart koduyla gelen müşteri seçimi (geç gelen çevrimdışı komut dahil) kabul edilir ama kimlik yazılmaz; adisyon müşterisiz görünür.
 - Masadaki adisyona yeni misafir oturtulur ya da uygulamadan sipariş bağlanırsa silinmiş kimlik boş sayılır, yeni kişininki yazılır ve kampanyalar yeni kişiye göre yeniden hesaplanır (toplam değişebilir). Ödeme alınmışsa kimlik ve toplam değişmez.
-- Numara değiştikten sonra eski sahibinin kapanmış adisyonu iade edilir ya da yeniden açılırsa satış numaranın bugünkü sahibine göre yeniden yazılır, kazanımı da ona geçer. Kazanımı başka üyede duran kaydın kimliğine silme dokunmaz.
+- Numara değiştikten sonra eski sahibinin kapanmış adisyonu iade edilir ya da yeniden açılırsa satış numaranın bugünkü sahibine göre yeniden yazılır, kazanımı da ona geçer; eski sahibinin kazandığı puan geri alınır, puanını harcadıysa bakiyesi eksiye düşebilir. Kazanımı başka üyede duran kaydın kimliğine silme dokunmaz.
 
 ## 7. Hatalar
 

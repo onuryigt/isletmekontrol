@@ -1747,10 +1747,6 @@ export class PosTicketsService {
     if (POS5_COMMANDS.has(dto.type)) {
       // Hak, sadakat ve kasa kayıtlarından önce kilitlenir; ters sıra iki ödemeyi birbirine kilitlerdi.
       if (settles && !holdsPromoRight(t, t.payments)) await claimPromoRights(tx, t);
-      // Paket siparişi ödemesi silinince hakkı yeniden alır (`evaluatePromotions`); puanı geri verilecekse o kilitler de önce gelir.
-      if (!settles && t.status === 'OPEN' && holdsPromoRight({ ...t, reopenedAt: null }, []) && t.payments.some((p) => p.kind === 'LOYALTY')) {
-        await ticketPromotions(tx, ctx, t.selectedPromoIds, { customerRef: t.customerRef, ticketId: t.id, lock: true });
-      }
       if ((t.status === 'OPEN' || PAID_TICKET_COMMANDS.has(dto.type)) && t.refunds.some(refundInProgress)) {
         throw new ConflictException({
           statusCode: 409, code: 'POS_REFUND_PENDING',

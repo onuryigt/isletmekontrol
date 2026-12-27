@@ -20,7 +20,7 @@ import { PosEventsService } from '../events.service';
 import type { StaffCtx } from '../pos-auth.service';
 import { tableLock } from '../ticket-ops';
 import { maskCustomer, PosTicketsService, type SeatedGuest, shortName } from '../tickets.service';
-import { eraseGuest, guestByPhone, guestPhone, guestViews, resolveGuest, sealBlock } from './guests';
+import { eraseGuest, guestBlock, guestByPhone, guestPhone, guestViews, resolveGuest, sealBlock } from './guests';
 import { assertFree, branchTables, type BranchScope, holdsIn, liveTickets, type LiveTicket, seatedTables, suggestTables } from './holds';
 import type { CloseReservationDto, ConfirmReservationDto, CreateReservationDto, GuestCardDto, SeatReservationDto, SlotDto, SuggestDto, UpdateReservationDto } from './reservations.dto';
 import { businessDayOf, dayRange, DEFAULT_DURATION, LATE_AFTER, MAX_DURATION, MINUTE, minutesBetween, OCCUPIED_WARNING, plus, startOf } from './time';
@@ -398,9 +398,9 @@ export class ReservationsService {
     const card = await this.card(tx, s, id, true);
     if (dto.note !== undefined || dto.block !== undefined) {
       await tx.posCustomer.update({ where: { id }, data: {
-        // Ekran notu değişmese de gönderir: yazılma anı ancak metin değişince ilerler.
+        // Ekran notu ve engeli değişmese de gönderir: yazılma anı ancak metin değişince ilerler.
         ...(dto.note !== undefined && (dto.note || null) !== card.guestNote ? { guestNote: dto.note || null, guestNoteAt: dto.note ? new Date() : null } : {}),
-        ...(dto.block !== undefined ? (dto.block ? { blockCipher: sealBlock(s, id, dto.block), blockedAt: new Date(), blockedByName: s.name } : { blockCipher: null, blockedAt: null, blockedByName: null }) : {}),
+        ...(dto.block !== undefined && (!dto.block || dto.block !== guestBlock(s, card)) ? (dto.block ? { blockCipher: sealBlock(s, id, dto.block), blockedAt: new Date(), blockedByName: s.name } : { blockCipher: null, blockedAt: null, blockedByName: null }) : {}),
       } });
       await audit(tx, { accountId: s.accountId, userId: s.userId }, { action: 'pos.guest_card_updated', entityType: 'PosCustomer', entityId: id, meta: { branchId: s.branchId } });
     }

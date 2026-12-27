@@ -214,6 +214,20 @@ describe('numara el değiştirince üye silme', () => {
       expect(await look(p)).toEqual({ note: null, blocked: true, why: 'Gelmedi' });
     });
 
+    it('eski sahibinin engeli değişmeden yeniden kaydedilse de onunla gider; açılamayan engel kaldırılabilir', async () => {
+      let id = '';
+      const { p, old } = await handover(async (_t, q) => { id = await card(q); await write(id, { note: 'Eski not', block: 'Eski engel' }); });
+      await write(id, { note: 'Eski not', block: 'Eski engel' });
+      await drop(old.id);
+      expect(await look(p)).toEqual({ note: null, blocked: false, why: null });
+
+      await write(id, { block: 'Yeni engel' });
+      await db.query("UPDATE pos_customers SET block_cipher = 'bozuk' WHERE id = $1", [id]);
+      expect(await look(p)).toEqual({ note: null, blocked: true, why: null });
+      await write(id, { block: '' });
+      expect(await look(p)).toEqual({ note: null, blocked: false, why: null });
+    });
+
     it('üyeliği olmayan yeni sahibin engeli de kalır; ne zaman yazıldığı bilinmeyen not korunur', async () => {
       const p = phone();
       const old = await member(p, 'Eski Sahip');

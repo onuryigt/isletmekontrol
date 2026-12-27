@@ -34,6 +34,7 @@ export const sealBlock = (s: Scope, id: string, note: string) => sealConnectionS
 function open(key: string, cipher: string): string | null {
   try { return openConnectionSecret<string>(key, cipher); } catch { return null; }
 }
+export const guestBlock = (s: Scope, c: Pick<PosCustomer, 'id' | 'blockCipher'>) => (c.blockCipher ? open(blockKey(s, c.id), c.blockCipher) : null);
 export const guestPhone = (s: Scope, c: Pick<PosCustomer, 'id' | 'phoneCipher'>) => open(connectionId(s, c.id), c.phoneCipher);
 
 export const guestByPhone = (tx: Tx, s: BranchScope, raw: string) => tx.posCustomer.findFirst({ where: { branchId: s.branchId, phoneHash: phoneRefHash(phoneOf(raw)) } });
@@ -93,7 +94,7 @@ export async function guestViews(tx: Tx, s: BranchScope, cards: PosCustomer[], h
     const { visits, lastVisitAt, ...missed } = stats.get(c.id) ?? NONE;
     return [c.id, {
       id: c.id, name: c.name, phone: guestPhone(s, c), note: c.guestNote, visits, lastVisitAt, member: linkView(links.get(c.id)!).member,
-      ...(history ? { ...missed, blocked: !!c.blockCipher, block: c.blockCipher ? { note: open(blockKey(s, c.id), c.blockCipher), at: c.blockedAt, byName: c.blockedByName } : null } : {}),
+      ...(history ? { ...missed, blocked: !!c.blockCipher, block: c.blockCipher ? { note: guestBlock(s, c), at: c.blockedAt, byName: c.blockedByName } : null } : {}),
     }] as const;
   }));
 }
