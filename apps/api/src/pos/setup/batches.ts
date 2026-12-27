@@ -119,6 +119,7 @@ export async function menuPlan(tx: Tx, b: Batch, includeEdited: boolean): Promis
         OR EXISTS (SELECT 1 FROM pos_station_routes x WHERE x.menu_item_id = i.id)
         OR EXISTS (SELECT 1 FROM pos_stock_outs x WHERE x.menu_item_id = i.id)
         OR EXISTS (SELECT 1 FROM pos_channel_prices x JOIN branches b ON b.id = x.branch_id WHERE b.business_id = ${biz}::uuid AND x.target = 'item:' || i.id)
+        OR EXISTS (SELECT 1 FROM pos_price_list_prices x JOIN pos_price_lists l ON l.id = x.list_id WHERE l.business_id = ${biz}::uuid AND x.target = 'item:' || i.id)
         OR i.id IN (SELECT x.item_id FROM pos_price_version_items x JOIN pos_price_versions v ON v.id = x.version_id WHERE v.business_id = ${biz}::uuid AND v.status IN ('DRAFT', 'SCHEDULED'))
         OR i.id::text IN (SELECT q.id FROM qr q)
     ] AS why
@@ -243,6 +244,7 @@ export async function reviveItems(tx: Tx, access: Access, businessId: string, it
   await tx.posStationRoute.deleteMany({ where: { menuItemId: itemId } });
   await tx.posStockOut.deleteMany({ where: { menuItemId: itemId } });
   await tx.posChannelPrice.deleteMany({ where: { accountId, target: { in: ids.map((id) => `item:${id}`) } } });
+  await tx.posPriceListPrice.deleteMany({ where: { accountId, target: { in: ids.map((id) => `item:${id}`) } } });
   const json = (v: unknown) => (v === Prisma.DbNull ? null : (v ?? null));
   const rows = items.map((i) => ({ id: i.id, name: i.name, code: i.code, barcode: i.barcode, price: i.price, tax: i.taxRateBp ?? 1000, unit: i.saleUnit ?? 'PIECE', description: i.description,
     name_i18n: json(i.nameI18n), description_i18n: json(i.descriptionI18n), category: i.menuCategoryId, report: i.productCategoryId, sort: i.sortOrder ?? 0, active: i.active ?? true, by: i.updatedByName }));
