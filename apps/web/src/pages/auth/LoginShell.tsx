@@ -24,7 +24,7 @@ export function LoginShell({ title, subtitle, children }: { title: string; subti
           minHeight: 'var(--rp-screen-height, 100dvh)', bgcolor: 'background.paper', color: 'text.primary', overflowWrap: 'anywhere' }}>
           <Stack sx={{ px: { xs: 3, md: 5 }, py: { xs: 1.5, md: 5 }, justifyContent: 'space-between', color: brandColors.onInk, bgcolor: mode === 'dark' ? brandColors.night : brandColors.ink }}>
             <Stack component={Link} to="/" aria-label={t('{BRAND} ana sayfa', { BRAND })} direction="row" alignItems="center" gap={1.25}
-              sx={{ color: 'inherit', textDecoration: 'none', width: 'fit-content', minHeight: 44, fontSize: { xs: 20, md: 24 }, fontWeight: 650, '&:focus-visible': { outlineColor: brandColors.saffron } }}>
+              sx={{ color: 'inherit', textDecoration: 'none', width: 'fit-content', minHeight: 44, fontSize: { xs: 20, md: 24 }, fontWeight: 650, '&:focus-visible': { outlineColor: brandColors.focusDark } }}>
               <BrandMark size={34} />{BRAND}
             </Stack>
             {(portal || staff) && <Typography sx={{ fontSize: { xs: 15, md: 20 }, fontWeight: 600, color: brandColors.onInk2 }}>

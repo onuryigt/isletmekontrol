@@ -1720,7 +1720,7 @@ export function SaleScreen({
         onLock={() => !online || queued ? onLock() : requestLeave(onLock)}
         modeLabel={tableMode ? tr('Masalar', 'Tables') : tr('Hızlı satış', 'Quick sale')}
         scanner={pkg && !readOnly && <SaleScanner {...scanner} />}
-        trail={[ticket.server?.areaName, ticket.server?.tableName, ticket.server && ticketLabel(ticket.server)].filter((v): v is string => !!v)}
+        trail={{ area: ticket.server?.areaName, table: ticket.server?.tableName, ticket: ticketLabel(ticket.server) }}
         liveStatus={live?.status}
         onFloor={backToFloor}
         onStockOut={cfg?.can?.stockOut ? () => (online ? setStockOpen(true) : setNotice({ severity: 'warning', text: tr('İnternet gerekli: tükendi işaretleme diğer cihazları etkiler. Bağlantı gelince yeniden deneyin.', 'Internet required') })) : undefined}

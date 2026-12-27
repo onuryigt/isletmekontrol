@@ -6,6 +6,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
+import { BrandMark } from './BrandMark';
 import { ColorModeButton } from '../components/ColorModeButton';
 import { ColorModeSwitch } from '../components/ColorModeSwitch';
 import { Meter, StatTile, StatusBadge } from '../components/ui';
@@ -58,13 +59,16 @@ describe('tasarım tokenları', () => {
     expect(contrastRatio(palette.primary.dark, palette.primary.contrastText)).toBeGreaterThanOrEqual(4.5);
   });
 
-  it.each(['light', 'dark'] as const)('%s temada ana düğme safran zemin ve mürekkep yazıdır', (mode) => {
+  it.each(['light', 'dark'] as const)('%s temada ana düğme ve basılı hali zeminle karşıtlık oluşturur', (mode) => {
     render(<ThemeProvider theme={makeTheme(mode)}><Button variant="contained">Kaydet</Button></ThemeProvider>);
-    expect(screen.getByRole('button', { name: 'Kaydet' })).toHaveStyle({ color: brandColors.ink, backgroundColor: brandColors.saffron });
-    expect(contrastRatio(brandColors.ink, brandColors.saffronPressed)).toBeGreaterThanOrEqual(4.5);
+    const t = mode === 'dark' ? darkTokens : lightTokens;
+    const button = screen.getByRole('button', { name: 'Kaydet' });
+    expect(button).toHaveStyle({ color: t.buttonText, backgroundColor: t.button, borderRadius: '9999px' });
+    expect(contrastRatio(t.button, t.surface)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(t.buttonText, t.buttonPressed)).toBeGreaterThanOrEqual(4.5);
   });
 
-  it.each(['light', 'dark'] as const)('%s temada seçili düğme ana düğmeye benzemez: safran değil, yazı renginde dolgu', (mode) => {
+  it.each(['light', 'dark'] as const)('%s temada seçili düğmede de yazı ve dolgu birlikte değişir', (mode) => {
     const { ds } = makeTheme(mode).palette;
     render(<ThemeProvider theme={makeTheme(mode)}><Button variant="contained" aria-pressed>Açık</Button><Button variant="contained" aria-current="page">Görevler</Button></ThemeProvider>);
     for (const name of ['Açık', 'Görevler']) expect(screen.getByRole('button', { name })).toHaveStyle({ backgroundColor: ds.ink, color: mode === 'dark' ? brandColors.ink : '#FFFFFF' });
@@ -72,13 +76,14 @@ describe('tasarım tokenları', () => {
 
   it('safran açık zeminde yazı rengi olmaz', () => {
     for (const t of [lightTokens, registerTokens('light')]) {
-      const { button, buttonText: _, ...text } = t;
-      expect(Object.values(text)).not.toContain(button);
+      const { ink, ink2, ink3, accent, good, crit, warn } = t;
+      expect([ink, ink2, ink3, accent, good, crit, warn]).not.toContain(brandColors.saffron);
     }
   });
 
-  it.each(['light', 'dark'] as const)('%s görünümde koyu menünün yazıları ve bulunulan sayfa okunur', (mode) => {
+  it.each(['light', 'dark'] as const)('%s görünümde menünün yazıları ve bulunulan sayfa okunur', (mode) => {
     const nav = navTokens(mode);
+    expect(nav.bg).toBe(mode === 'dark' ? darkTokens.bg : lightTokens.bg);
     for (const bg of [nav.bg, nav.surface2, nav.accentSoft]) for (const fg of [nav.ink, nav.ink2]) expect(contrastRatio(fg, bg)).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(brandColors.ink, brandColors.saffron)).toBeGreaterThanOrEqual(4.5);
   });
@@ -103,7 +108,13 @@ describe('tasarım tokenları', () => {
       expect(contrastRatio(fg, bg)).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(sub, bg)).toBeGreaterThanOrEqual(4.5);
     }
-    expect(contrastRatio(fills.busy.bg, fills.empty.bg)).toBeGreaterThanOrEqual(1.8);
+    // Pastel dolguya ek olarak masa kenarı da ayrışır.
+    expect(new Set(Object.values(fills).map(x => x.bg)).size).toBe(3);
+    expect(contrastRatio(fills.busy.border, fills.empty.bg)).toBeGreaterThanOrEqual(3);
+    if (mode === 'light') {
+      expect(fills.busy.bg).toBe('#DCF1E5');
+      expect(fills.bill.bg).toBe('#FFEDB3');
+    }
   });
 
   it('ödeme, mutfak ve sipariş ekranında tutar ve durumlar kolayca okunur', () => {
@@ -167,6 +178,22 @@ describe('görünüm kuralları (docs/tasarim-dili.md)', () => {
     expect(offenders(/#(00F5B8|00DCA5|006E51|91FADA|56FACA|72FFDB|063B2B|062A20|FF7824|FFAE7C)\b|\b(mint|deepMint|mandarin)\b/i)).toEqual([]);
   });
 
+  it('DESIGN.md ve uygulama açılış renkleri ortak temayı izler', () => {
+    const guide = readFileSync(join(root, '../../../DESIGN.md'), 'utf8');
+    const colors = (label: string) => guide.split('\n')
+      .find((line) => line.split('|')[1]?.trim() === label)?.toUpperCase().match(/#[A-F0-9]{6}\b/g);
+    expect(colors('Ana düğme ve yazısı')).toEqual([
+      lightTokens.button, lightTokens.buttonText, darkTokens.button, darkTokens.buttonText,
+    ]);
+    expect(colors('Dolu masa')).toEqual([tableFills.light.busy.bg, tableFills.dark.busy.bg]);
+    expect(colors('Hesap istendi')).toEqual([tableFills.light.bill.bg, tableFills.dark.bill.bg]);
+    for (const name of ['manifest', 'satis', 'uye']) {
+      const manifest = JSON.parse(readFileSync(join(root, '../public', `${name}.webmanifest`), 'utf8'));
+      expect(manifest.background_color.toUpperCase()).toBe(lightTokens.bg);
+      expect(manifest.theme_color.toUpperCase()).toBe(lightTokens.bg);
+    }
+  });
+
   it('Windows kabukları ve sunucu sayfaları eski neon rengi taşımaz; yazı lisansı derlemeye girer', () => {
     const repo = join(root, '../../..');
     const shells = readdirSync(join(repo, 'apps')).filter((d) => d.startsWith('windows-'))
@@ -179,7 +206,7 @@ describe('görünüm kuralları (docs/tasarim-dili.md)', () => {
     expect(build).not.toContain('@fontsource');
   });
 
-  it('cam, büyük harfli başlık, parıltı simgesi ve hap yok', () => {
+  it('cam, büyük harfli başlık, parıltı simgesi ve eski sabit köşe değerleri yok', () => {
     expect(offenders(/backdropFilter|backdrop-filter/, site)).toEqual([]);
     // Büyük harf yalnız elle yazılan kodlarda (monospace kutular) ve ay adının ilk harfinde.
     expect(offenders(/textTransform: 'uppercase'|text-transform: *uppercase/, (_file, line) => /monospace|first-letter|autoCapitalize/.test(line))).toEqual([]);
@@ -214,7 +241,9 @@ describe('görünüm kuralları (docs/tasarim-dili.md)', () => {
     expect(urls.length).toBeGreaterThanOrEqual(5);
     for (const url of urls) expect(existsSync(join(root, 'design/font', url))).toBe(true);
     expect(css).not.toMatch(/https?:/);
-    for (const name of ['Onest-OFL.txt', 'NotoSansArabic-OFL.txt']) expect(readFileSync(join(root, 'design/font', name), 'utf8')).toContain('SIL Open Font License');
+    expect(FONT_BODY.startsWith('"Inter Variable"')).toBe(true);
+    expect(urls).toContain('./inter-latin-ext-wght-normal.woff2');
+    for (const name of ['Inter-OFL.txt', 'Onest-OFL.txt', 'NotoSansArabic-OFL.txt']) expect(readFileSync(join(root, 'design/font', name), 'utf8')).toContain('SIL Open Font License');
     // Türkçe (ğ, ş, ı, ₺), Kiril ve Arapça aralıkları.
     for (const range of ['U+0100-02BA', 'U+20AD-20C0', 'U+0400-045F', 'U+0600-06FF']) expect(css).toContain(range);
   });
@@ -232,6 +261,17 @@ describe('biçimler', () => {
 });
 
 describe('ortak bileşenler', () => {
+  it.each([24, 64])('%i px marka işaretinde sarı fişi korur', size => {
+    const { container } = render(<BrandMark size={size} />);
+    expect(container.querySelector('path:last-child')).toHaveAttribute('fill', '#FFC233');
+  });
+
+  it.each(['light', 'dark'] as const)('%s temada geride işareti uyarı rengindedir', mode => {
+    const theme = makeTheme(mode);
+    render(<ThemeProvider theme={theme}><StatusBadge status="behind" /></ThemeProvider>);
+    expect(screen.getByText('Geride').querySelector('svg')).toHaveStyle({ color: theme.palette.ds.warn });
+  });
+
   it('durum rozeti yazıyla ve biçimle gelir, renk tek başına değil', () => {
     render(<StatusBadge status="behind" />);
     const badge = screen.getByText('Geride');

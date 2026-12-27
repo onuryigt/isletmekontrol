@@ -28,7 +28,7 @@ import type { PosApi } from './posApi';
 import { ApiError } from '../../api/client';
 import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
-import { FONT_DISPLAY, lightTokens, navTokens } from '../../design/tokens';
+import { brandColors, FONT_DISPLAY, lightTokens } from '../../design/tokens';
 import { fmtLongDay, timeOf } from '../../lib/format';
 import type { StaffSession, TerminalHome } from '../../lib/pos';
 import { useClock } from './hooks';
@@ -139,7 +139,7 @@ export function PinScreen({
   const round = { width: 44, height: 44, border: '1px solid ' + ds.line, color: ds.ink };
 
   return (
-    <Box component="main" className="pin-screen" sx={{ bgcolor: ds.surface, color: ds.ink, '--pin-area': navTokens(ds.ink === lightTokens.ink ? 'light' : 'dark').bg }}>
+    <Box component="main" className="pin-screen" sx={{ bgcolor: ds.surface, color: ds.ink, '--pin-area': ds.ink === lightTokens.ink ? brandColors.ink : brandColors.night }}>
       <div className="pin-cover">
         {/* Yalnız işletmenin kendi yüklediği görsel; yoksa düz koyu alan. */}
         {cover && <img src={cover} alt="" onError={e => { e.currentTarget.hidden = true; }} />}
@@ -286,7 +286,7 @@ function StaffPicker({ staff, recent, onPick, offline, compact }: { compact: boo
           <Typography variant="body2" sx={{ color: ds.ink2 }}>{t('Son kullanıcılar', 'Recent users')}</Typography>
           <Stack direction="row" gap={1} flexWrap="wrap">
             {recentStaff.map(person => (
-              <Button key={person.membershipId} variant="outlined" sx={{ minHeight: 44, color: ds.ink, borderColor: ds.line2, ...ring }} aria-label={t('Hızlı geçiş ', 'Switch to ') + person.name} onClick={() => onPick(person)}>{person.name}</Button>
+              <Button key={person.membershipId} variant="outlined" sx={{ minHeight: 44, maxWidth: '100%', overflowWrap: 'anywhere', color: ds.ink, borderColor: ds.line2, ...ring }} aria-label={t('Hızlı geçiş ', 'Switch to ') + person.name} onClick={() => onPick(person)}>{person.name}</Button>
             ))}
           </Stack>
         </Stack>
@@ -314,7 +314,7 @@ function StaffPicker({ staff, recent, onPick, offline, compact }: { compact: boo
                 }}
               >
                 <Initials text={s.initials} size={compact ? 30 : 40} muted={s.locked} />
-                <Stack sx={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
+                <Stack sx={{ flex: 1, minWidth: 0, textAlign: 'start' }}>
                   <Typography fontWeight={650} sx={{ overflowWrap: 'anywhere', lineHeight: 1.25 }}>
                     {s.name}
                   </Typography>
@@ -491,7 +491,7 @@ function PinPad({
       </Box>
       <ButtonBase className="pin-submit" disabled={busy || pin.length < PIN_MIN} onClick={() => press('ok')}
         aria-label={t('Giriş', 'Sign in')}
-        sx={{ width: '100%', justifyContent: 'space-between', px: 2.5, borderRadius: '11px', fontWeight: 650, bgcolor: ds.button, color: ds.buttonText, ...ring }}>
+        sx={{ width: '100%', justifyContent: 'space-between', px: 2.5, borderRadius: '9999px', fontWeight: 650, bgcolor: ds.button, color: ds.buttonText, ...ring }}>
         {busy ? '…' : t('Kasaya giriş yap', 'Sign in')}
         <ArrowForwardIcon fontSize="small" />
       </ButtonBase>

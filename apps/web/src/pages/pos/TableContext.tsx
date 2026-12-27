@@ -17,7 +17,7 @@ import type { ReadOnlyReason } from './useLease';
 
 /** Adisyon altındaki düğme. Safran yalnız "Ödeme al"dadır; ödeme alınamıyorsa sıradaki iş mürekkep dolguludur. */
 export const footerButtonSx = (ds: DesignTokens, strong = false) => ({
-  minHeight: 60, px: 1, borderRadius: '10px', fontSize: 18, fontWeight: 700, lineHeight: 1.2,
+  minHeight: 60, px: 1, borderRadius: '9999px', fontSize: 18, fontWeight: 700, lineHeight: 1.2,
   bgcolor: strong ? ds.ink : ds.surface2, color: strong ? ds.surface : ds.ink,
   '&:hover': { bgcolor: strong ? ds.ink : ds.accentSoft },
   '&.Mui-disabled': { bgcolor: ds.surface2, color: ds.ink2 },
@@ -79,7 +79,7 @@ export function TableContext({
   const state = ticketState({ itemCount: ticket.lines.length, billRequestedAt: ticket.billRequestedAt ?? null, payingAt: ticket.payingAt ?? null });
   return (
     <Stack direction="row" useFlexGap flexWrap="wrap" gap={0.5}
-      sx={{ py: 0.75, '& .MuiChip-root': { height: 32, borderRadius: '10px', fontSize: 13, borderColor: ds.line2 }, '& .MuiChip-clickable': { height: 44 } }}
+      sx={{ py: 0.75, '& .MuiChip-root': { height: 32, borderRadius: '9999px', fontSize: 13, borderColor: ds.line2 }, '& .MuiChip-clickable': { height: 44 } }}
       aria-label="Masa bilgisi">
       {ticket.areaName && <Chip size="small" label={ticket.areaName} variant="outlined" />}
       <Chip
@@ -140,7 +140,7 @@ export function TableFooter({
   const ds = useDs();
   if (layout === 'tools') return (
     <Stack direction="row" gap={0.5} flexWrap="wrap">
-      <Button variant="outlined" color="error" onClick={onClear} disabled={!canClear || busy || readOnly} sx={{ borderColor: ds.line2, borderRadius: '10px', minHeight: 44 }}>
+      <Button variant="outlined" color="error" onClick={onClear} disabled={!canClear || busy || readOnly} sx={{ borderColor: ds.line2, borderRadius: '9999px', minHeight: 44 }}>
         {t('Temizle', 'Clear')}
       </Button>
       <Button
@@ -149,7 +149,7 @@ export function TableFooter({
         onClick={onBill}
         disabled={!hasLines || busy || readOnly}
         aria-pressed={billRequested}
-        sx={{ borderColor: ds.line2, borderRadius: '10px', minHeight: 44, whiteSpace: 'nowrap', minWidth: 0, px: 1, ...(billRequested && { bgcolor: ds.accentSoft }) }}
+        sx={{ borderColor: ds.line2, borderRadius: '9999px', minHeight: 44, whiteSpace: 'nowrap', minWidth: 0, px: 1, ...(billRequested && { bgcolor: ds.accentSoft }) }}
       >
         {billRequested ? t('Hesap istedi', 'Bill requested') : t('Hesap iste', 'Request bill')}
       </Button>
