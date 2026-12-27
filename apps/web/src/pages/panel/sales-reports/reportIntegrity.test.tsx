@@ -280,3 +280,14 @@ describe('E14 rapor denetimleri', () => {
     await waitFor(() => expect(api.find('GET',path).at(-1)!.query.get('q')).toBe('Kart sahibi'));
   });
 });
+
+it('kanal satırında ve toplamda eksik oranı sıfır komisyondan ayırır', async () => {
+  const missing = { commission: null, after: null, commissionMissing: 1 };
+  page('channels', [], {
+    columns: [{ key: 'label', kind: 'text', label: 'Kanal' }, { key: 'commission', kind: 'money', label: 'Komisyon' }, { key: 'after', kind: 'money', label: 'Kalan' }],
+    rows: [{ label: 'Birinci', ...missing }, { label: 'İkinci', commission: 0, after: 300 }],
+    totals: missing,
+  });
+  expect(await screen.findAllByText('Oran girilmedi')).toHaveLength(4);
+  expect(screen.getByText('İkinci').closest('tr')).toHaveTextContent('0,00');
+});
