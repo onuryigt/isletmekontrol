@@ -1,5 +1,6 @@
 import { MenuItem, Stack, TextField, ThemeProvider, Typography } from '@mui/material';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
 
@@ -21,6 +22,19 @@ describe('boş değerli seçim kutusu', () => {
     expect(label()).toHaveAttribute('data-shrink', 'true');
     expect(document.querySelector('legend')).toHaveTextContent('Şube');
     expect(box().closest('.MuiInputBase-root')).not.toHaveClass(UNCHOSEN_CLASS);
+  });
+
+  it('klavyeyle şube seçilip bütün şubelere dönünce kapsam okunur ve odak kutuda kalır', async () => {
+    const user = userEvent.setup();
+    show(<TextField select label="Şube" defaultValue="">{options('Bütün şubeler')}</TextField>);
+    await user.tab();
+    expect(box()).toHaveFocus();
+    await user.keyboard('{Enter}{ArrowDown}{Enter}');
+    expect(box()).toHaveTextContent('Alsancak');
+    await user.keyboard('{Enter}{ArrowUp}{Enter}');
+    expect(screen.getByLabelText('Şube')).toHaveTextContent('Bütün şubeler');
+    expect(label()).toHaveAttribute('data-shrink', 'true');
+    expect(box()).toHaveFocus();
   });
 
   it('denetimsiz kutuda da çalışır', () => {
