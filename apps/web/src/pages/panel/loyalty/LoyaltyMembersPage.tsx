@@ -3,6 +3,7 @@
  * bakiye, son hareketler, puan verme ve ödül, bakiye düzeltme, arşivleme ve
  * silme (silmede kişisel bilgiler silinir, hareketler tutarlarıyla kalır).
  */
+import { useSafePost } from '../../../lib/safePost';
 import AddIcon from '@mui/icons-material/Add';
 import {
   Alert,
@@ -92,7 +93,8 @@ function AdjustDialog({ member, onClose }: { member: MemberDetail; onClose(): vo
   const [value, setValue] = useState('');
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const adjust = useAccountMutation((api, body: object) => api.post(`/loyalty/members/${member.id}/adjust`, body), LOYALTY_INVALIDATE);
+  const safe = useSafePost();
+  const adjust = useAccountMutation((api, body: object) => safe.post(api, `/loyalty/members/${member.id}/adjust`, body), LOYALTY_INVALIDATE);
   const submit = () => {
     const t = value.trim().replace(',', '.');
     if (!/^-?\d+(\.\d{1,2})?$/.test(t) || Number(t) === 0) return setError(points ? translate('Eklenecek ya da düşülecek puanı TL olarak yazın (eksi: düşer).') : translate('Eklenecek ya da düşülecek damga sayısını yazın (eksi: düşer).'));
