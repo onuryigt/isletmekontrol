@@ -431,7 +431,7 @@ export function FloorScreen({ floor, loading, dayStatusStale, error, now: server
           ) : shownView === 'plan' && area && area.tables.length ? (
             <PlanGrid area={area} now={now} settings={settings} membershipId={membershipId} onTable={(t) => onTable(t, area)} onClean={onClean} menuFor={(t) => menuFor(t, area)} dragFor={(t) => dragFor(t, area)} markOf={markOf} />
           ) : sortedTables.length ? (
-            <Box component="ul" aria-label="Masalar" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', columnGap: { xs: 1, sm: 1.75 }, rowGap: 3, py: 1, gridTemplateColumns: { xs: 'repeat(auto-fill, minmax(min(100%, 150px), 1fr))', sm: 'repeat(auto-fill, minmax(168px, 1fr))', lg: 'repeat(auto-fill, minmax(190px, 1fr))' }, alignContent: 'start' }}>
+            <Box component="ul" aria-label="Masalar" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: { xs: 1, sm: 1.75 }, py: 1, gridTemplateColumns: { xs: 'repeat(auto-fill, minmax(min(100%, 150px), 1fr))', sm: 'repeat(auto-fill, minmax(168px, 1fr))', lg: 'repeat(auto-fill, minmax(190px, 1fr))' }, alignContent: 'start' }}>
               {sortedTables.map(({ t, a }) => (
                 <li key={t.id}>
                   <TableCard table={t} area={a} showArea={!!query || current === MINE} now={now} rules={a.colorRules} settings={settings} membershipId={membershipId} onOpen={() => onTable(t, a)} onClean={() => onClean(t)} onMenu={menuFor(t, a)} drag={dragFor(t, a)} dropMark={markOf(t)} />
@@ -747,15 +747,6 @@ export function TableCard({
     <Box sx={{ position: 'relative', height: '100%', display: 'grid', containerType: 'inline-size',
       // Alçak ekranda dört sıra masa kaydırmadan görünsün.
       minHeight: 124, ...(!compact && { '@media (min-width: 600px) and (min-height: 900px)': { minHeight: 150 } }) }}>
-      {!compact && !!t.seats && (['top', 'bottom'] as const).map(side => (
-        <Box key={side} aria-hidden sx={{ position: 'absolute', [side]: -7, insetInline: 0,
-          display: 'flex', gap: '7%', justifyContent: 'center', pointerEvents: 'none' }}>
-          {Array.from({ length: Math.min(3, Math.ceil(((t.seats ?? 0) - (side === 'bottom' ? 1 : 0)) / 2)) }, (_, i) => (
-            <Box key={i} sx={{ width: '20%', maxWidth: 42, height: 5, bgcolor: c.seat,
-              borderRadius: side === 'top' ? '5px 5px 1px 1px' : '1px 1px 5px 5px' }} />
-          ))}
-        </Box>
-      ))}
       <ButtonBase
         {...gesture}
         onClick={onOpen}
@@ -783,7 +774,7 @@ export function TableCard({
           py: compact ? 1.25 : { xs: 1.25, sm: 1.75 },
           pb: state === 'DIRTY' ? 8 : undefined,
           borderRadius: shape.table + 'px',
-          border: `1px solid ${empty ? ds.line2 : c.seat}`,
+          border: `1px solid ${empty ? ds.line2 : c.border}`,
           bgcolor: c.bg,
           color: c.fg,
           fontSize: compact ? 14 : 15,

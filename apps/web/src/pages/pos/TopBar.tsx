@@ -1,7 +1,7 @@
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import { useContext } from 'react';
-import { BrandMark } from '../../design/BrandMark';
+import { registerActions } from '../../design/tokens';
 import StorefrontRoundedIcon from '@mui/icons-material/StorefrontRounded';
 import { OpenDeliveryCount, useRegister } from './RegisterWorkspace';
 /** Satış ekranının üst çubuğu. */
@@ -147,9 +147,11 @@ export function TopBar({
         display: { xs: 'none', md: 'grid' }, placeItems: 'center',
         position: 'absolute', left: 0, top: 0, bottom: '-1px',
         width: 'var(--rail-width, 0px)', overflow: 'hidden',
-        bgcolor: ds.surface, color: ds.ink, borderInlineEnd: `1px solid ${ds.line}`,
+        bgcolor: registerActions.panel, color: ds.button,
       }}>
-        <ScreenLogo size={46} fallback={<BrandMark size={36} />} />
+        <ScreenLogo size={46} fallback={
+          <img src="/icons/icon.svg" width={46} height={46} alt="" />
+        } />
       </Box>}
       {onFloor ? (
         <TopButton onClick={onFloor} color="inherit" icon={<ArrowBackOutlinedIcon />} aria-keyshortcuts="Escape" label={t('Masalar', 'Tables')} sx={{ borderRadius: '12px', mr: 0.5 }} />

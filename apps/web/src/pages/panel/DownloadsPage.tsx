@@ -52,7 +52,7 @@ function Sha({ sha }: { sha: string | null }) {
           <ContentCopyIcon fontSize="inherit" />
         </IconButton>
       </Tooltip>
-      <Box component="span" role="status" sx={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>
+      <Box component="span" role="status" sx={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>
         {copied ? t('SHA-256 kopyalandı') : ''}
       </Box>
     </Stack>

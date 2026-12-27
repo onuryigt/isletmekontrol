@@ -286,7 +286,7 @@ function StaffPicker({ staff, recent, onPick, offline, compact }: { compact: boo
           <Typography variant="body2" sx={{ color: ds.ink2 }}>{t('Son kullanıcılar', 'Recent users')}</Typography>
           <Stack direction="row" gap={1} flexWrap="wrap">
             {recentStaff.map(person => (
-              <Button key={person.membershipId} variant="outlined" sx={{ minHeight: 44, color: ds.ink, borderColor: ds.line2, ...ring }} aria-label={t('Hızlı geçiş ', 'Switch to ') + person.name} onClick={() => onPick(person)}>{person.name}</Button>
+              <Button key={person.membershipId} variant="outlined" sx={{ minHeight: 44, maxWidth: '100%', overflowWrap: 'anywhere', color: ds.ink, borderColor: ds.line2, ...ring }} aria-label={t('Hızlı geçiş ', 'Switch to ') + person.name} onClick={() => onPick(person)}>{person.name}</Button>
             ))}
           </Stack>
         </Stack>
@@ -314,7 +314,7 @@ function StaffPicker({ staff, recent, onPick, offline, compact }: { compact: boo
                 }}
               >
                 <Initials text={s.initials} size={compact ? 30 : 40} muted={s.locked} />
-                <Stack sx={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
+                <Stack sx={{ flex: 1, minWidth: 0, textAlign: 'start' }}>
                   <Typography fontWeight={650} sx={{ overflowWrap: 'anywhere', lineHeight: 1.25 }}>
                     {s.name}
                   </Typography>

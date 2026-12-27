@@ -29,7 +29,7 @@ Web uygulamasında Türkçe ve Latin metinler için yerel Inter, Kiril için One
 | Başlık | Sayfada 24–36 px, bölümde 17–22 px. Kısa, cümle düzeninde. |
 | Metin | Gövde 16 px, etiket 14 px, ikincil bilgi en az 13 px. Tutar ve tablo sütunlarında eş genişlikli rakamlar. |
 | Kart ve tablo | 6 px köşe, ince ayırıcı, gölgesiz. Satır toplamları sağa, rakamlar alt alta hizalanır. |
-| Masa | 10 px köşe. Sandalye işaretleri dar krokide yer kaplamaz. Masa adı ve durum okunur kalır. |
+| Masa | 10 px köşe. Kapasite kartta metinle gösterilir. Masa adı ve durum okunur kalır. |
 | Düğme ve seçim | Kapsül biçim, simge düğmesinde daire. Dokunmatik alan en az 44 px, mobil uygulamada 48 px. |
 | Alan ve pencere | Etiketli giriş 10 px köşe, arama tek satırda kapsül, pencere 14 px köşe. |
 | Aralık | 8 px taban, ilişkili kontroller 8–12 px, bölümler 16–24 px. Tanıtım sayfasında daha geniş boşluk kullanılabilir. |

@@ -10,6 +10,8 @@ Güncel ürün kuralları [DESIGN.md](../DESIGN.md) dosyasındadır. Yeni görü
 - Web yazıları ve lisansları [design/font](../apps/web/src/design/font) altında yer alır. Inter Latin ve Latin Extended dosyaları `@fontsource-variable/inter` 6.0.1 paketindendir. Windows web kabuğunda yazılar çevrimdışı açılmalıdır.
 - [Mobil tema](../apps/mobile/src/ui/theme.ts) ve [tanıtım sitesi](../apps/site/dosya/stil.css) ayrı derlenir. Temel renkler değiştiğinde ikisini de kontrol edin. Uygulama simgeleri için `npm run icons -w apps/web` kullanılır. E-posta ve basılı PDF ayrı ortamlardır, ekran temasını bu çıktılara zorlamayın.
 
+[27 Aralık 2026 ekran kontrolü](ekran-kontrolu.md) web ve mobilde denenen sayfaları listeler.
+
 ## Bir ekranı bitirmeden önce
 
 1. 390, 768, 1366 ve 1440 px genişlikte açık ve koyu görünümü, Türkçe ve sağdan sola metni deneyin. Uzun ürün adı, boş liste, bağlantı hatası ve yüklenme halini kontrol edin.

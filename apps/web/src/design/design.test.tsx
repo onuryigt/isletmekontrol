@@ -107,9 +107,9 @@ describe('tasarım tokenları', () => {
       expect(contrastRatio(fg, bg)).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(sub, bg)).toBeGreaterThanOrEqual(4.5);
     }
-    // Pastel dolguya ek olarak masa kenarı ve sandalye işaretleri ayrışır.
+    // Pastel dolguya ek olarak masa kenarı da ayrışır.
     expect(new Set(Object.values(fills).map(x => x.bg)).size).toBe(3);
-    expect(contrastRatio(fills.busy.seat, fills.empty.bg)).toBeGreaterThanOrEqual(3);
+    expect(contrastRatio(fills.busy.border, fills.empty.bg)).toBeGreaterThanOrEqual(3);
     if (mode === 'light') {
       expect(fills.busy.bg).toBe('#DCF1E5');
       expect(fills.bill.bg).toBe('#FFEDB3');

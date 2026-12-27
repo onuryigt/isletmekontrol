@@ -230,13 +230,13 @@ export const columnStripes = (line: string, span: number) => `repeating-linear-g
  */
 export const tableFills = {
   light: {
-    empty: { bg: lightTokens.surface, fg: lightTokens.ink, sub: lightTokens.ink2, seat: '#DADADA' },
-    busy: { bg: brandColors.occupied, fg: lightTokens.ink, sub: '#365346', seat: '#619676' },
-    bill: { bg: brandColors.saffron, fg: lightTokens.ink, sub: '#674400', seat: '#D5AF4A' },
+    empty: { bg: lightTokens.surface, fg: lightTokens.ink, sub: lightTokens.ink2, border: '#DADADA' },
+    busy: { bg: brandColors.occupied, fg: lightTokens.ink, sub: '#365346', border: '#619676' },
+    bill: { bg: brandColors.saffron, fg: lightTokens.ink, sub: '#674400', border: '#D5AF4A' },
   },
   dark: {
-    empty: { bg: darkTokens.surface, fg: darkTokens.ink, sub: darkTokens.ink2, seat: '#525252' },
-    busy: { bg: '#244D39', fg: darkTokens.ink, sub: '#D2ECDD', seat: '#8ECEAA' },
-    bill: { bg: brandColors.saffron, fg: brandColors.ink, sub: '#674400', seat: '#D5AF4A' },
+    empty: { bg: darkTokens.surface, fg: darkTokens.ink, sub: darkTokens.ink2, border: '#525252' },
+    busy: { bg: '#244D39', fg: darkTokens.ink, sub: '#D2ECDD', border: '#8ECEAA' },
+    bill: { bg: brandColors.saffron, fg: brandColors.ink, sub: '#674400', border: '#D5AF4A' },
   },
 } as const;
