@@ -62,6 +62,8 @@ export async function activeTemplate(tx: Tx, scope: { businessId: string; branch
   return fits[0] ?? null;
 }
 
+type LogoRaster = Awaited<ReturnType<typeof receiptLogo>>['raster'];
+
 @Injectable()
 export class PosReceiptsService {
   constructor(private readonly files: AccountFileStorage = new AccountFileStorage()) {}
@@ -74,6 +76,28 @@ export class PosReceiptsService {
     return effectiveSettings({ business: row?.settings }).values.tipPresets;
   }
 
+  private async logoKey(tx: Tx, { accountId, businessId }: Pick<ReceiptScope, 'accountId' | 'businessId'>): Promise<string | null> {
+    const key = (await tx.business.findFirst({ where: { id: businessId, accountId }, select: { logoKey: true } }))?.logoKey;
+    return key?.startsWith(`${accountId}/settings/logo/${businessId}/`) ? key : null;
+  }
+
+  /** Hesap fişine basılacak logonun dosyası; ayar ya da şablondaki logo kapalıysa null. */
+  async billLogoKey(tx: Tx, scope: Pick<ReceiptScope, 'accountId' | 'businessId'>, blocks: ReceiptBlock[], settings: { logoOnReceipt: boolean }): Promise<string | null> {
+    return settings.logoOnReceipt && blocks.some((b) => b.type === 'LOGO' && b.enabled) ? this.logoKey(tx, scope) : null;
+  }
+
+  /** Kasanın bağlantı yokken basacağı logo, yazıcı genişliğine göre. Okunamayan görselde null: fiş logosuz basılır. */
+  async logoByColumns(key: string, columns: number[]): Promise<Record<string, LogoRaster> | null> {
+    try {
+      const file = await this.files.read(key);
+      const out: Record<string, LogoRaster> = {};
+      for (const c of new Set(columns)) out[c] = (await receiptLogo(file, c, false)).raster;
+      return Object.keys(out).length ? out : null;
+    } catch {
+      return null;
+    }
+  }
+
   async render(tx: Tx, scope: Pick<ReceiptScope, 'accountId' | 'businessId'>,
     args: Parameters<typeof renderReceipt>, preview = false) {
     const [kind, blocks, given, columns, settings] = args;
@@ -83,10 +107,9 @@ export class PosReceiptsService {
     const plain = () => renderReceipt(kind, blocks, data, columns, { ...settings, logoOnReceipt: false });
     if (kind !== 'BILL' || !blocks.some(b => b.type === 'LOGO' && b.enabled)) return { document: plain() };
     if (!settings?.logoOnReceipt) return { document: plain(), logoWarning: 'Yazdırma ayarlarında “Fişte logo” kapalı.' };
-    const { accountId, businessId } = scope;
-    const business = await tx.business.findFirst({ where: { id: businessId, accountId }, select: { logoKey: true } });
-    const key = business?.logoKey;
-    if (!key?.startsWith(`${accountId}/settings/logo/${businessId}/`)) {
+    const { businessId } = scope;
+    const key = await this.logoKey(tx, scope);
+    if (!key) {
       return { document: plain(), logoWarning: 'İşletme ayarlarından bir logo yükleyin.' };
     }
     try {
