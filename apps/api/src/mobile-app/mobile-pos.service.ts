@@ -35,7 +35,8 @@ import { maskCustomer, PosTicketsService } from '../pos/tickets.service';
 import { CloseAction, leftOf, lockFree, onTicketRefund, opId, postingOp, PreparedRefund, RefundIntent, RefundLine, reserveRefund, settleRefund, withRefundIntent } from './mobile-refund';
 import { lockRequest, requestReused } from './mobile-repeat';
 import { APP_METHOD_PROVIDER, MOBILE_PAYMENT_UNAVAILABLE, requireMobilePay } from './mobile-pay';
-import { MobileAppService } from './mobile-app.service';
+import { holdMember } from '../loyalty/loyalty-pool';
+import { memberGone, MobileAppService } from './mobile-app.service';
 import { tmsg } from '../i18n/msg';
 import { t } from '../i18n/dictionary';
 import { accountLanguage } from '../i18n/language';
@@ -122,10 +123,6 @@ export class MobilePosService {
     };
   }
 
-  /** Masa siparişini veren üyeyi adisyona yazar. */
-  async linkTicket(tx: Tx, member: { accountId: string; code: string; name: string }, branch: Branch, ticketId: string) {
-    return this.tickets.linkMember(tx, ctxOf(member.accountId, branch, APP_ACTOR, appAccess(member.accountId, [])), ticketId, ticketMember(member));
-  }
 
   private async prepareCart(tx: Tx, member: { id: string; accountId: string; businessId: string; code: string }, branchId: string, dto: { lines?: CartLineDto[]; line?: CartLineDto; ticketToken?: string }) {
     const { branch, cfg } = await this.pickupScope(tx, member, branchId);
@@ -148,6 +145,11 @@ export class MobilePosService {
       const missing = cfg.branch.minimum - price.total;
       return missing > 0 ? { ...price, minimum: cfg.branch.minimum, missing } : price;
     });
+  }
+
+  /** Masadaki açık adisyona üyenin kartını yazar; adisyon satırı ve üye kilitlidir. */
+  linkMember(tx: Tx, member: { accountId: string; code: string; name: string }, branch: Branch, ticketId: string) {
+    return this.tickets.linkMember(tx, ctxOf(member.accountId, branch, APP_ACTOR, appAccess(member.accountId, [])), ticketId, ticketMember(member));
   }
 
   /**
@@ -200,6 +202,8 @@ export class MobilePosService {
           ...(payment ? { confirmedOnlineKurus: payment.amount } : {}), items: lines, note,
         }, undefined, { priceChannel: priceSource, member: ticketMember(member) });
         if (!('ticketId' in created) || !created.ticketId) throw new ConflictException('Sipariş açılamadı. Menüyü yenileyin.');
+        // Yeni adisyon bizde kilitli; üye bu arada silindiyse sipariş açılmaz, ödeme iade edilir.
+        if ((await holdMember(tx, member.businessId, { id: member.id }))?.deletedAt !== null) throw memberGone();
         const order = await tx.mobileOrder.create({ data: {
           accountId: member.accountId, businessId: member.businessId, branchId: branch.id, memberId: member.id, kind: 'PICKUP',
           ticketId: created.ticketId, deliveryId: created.id, clientOpId: dto.requestId, payMode: app ? 'APP' : 'CASHIER', paymentId: payment?.id ?? null, cardLinked: true,

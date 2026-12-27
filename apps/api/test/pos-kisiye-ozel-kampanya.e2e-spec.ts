@@ -212,4 +212,20 @@ describe('Kişiye özel kampanya', () => {
     const { businessId: _b, ...edit } = body();
     await a.api.put(`${PROMOS}/${promo}`).send({ ...edit, effectValue: 1500 }).expect(200);
   });
+
+  it('silinen üyenin açık adisyonunda indirimi durur; numaranın yeni sahibinin hakkı ve indirimi görünmez', async () => {
+    const PHONE = '05321110009';
+    const personal = (id: string, name: string, effectValue: number) => a.api.post(PROMOS).send({ ...body(), name, effectValue, memberIds: [id] }).expect(201);
+    const old = await member(a, 'Zeynep Deneme', PHONE);
+    await personal(old, 'Zeynep indirimi', 5000);
+    let t = await open(PHONE);
+    expect(t.total).toBe(5000);
+    await a.api.delete(`/loyalty/members/${old}`).expect((x) => { if (x.status >= 300) throw new Error(`silme ${x.status} ${x.text}`); });
+    await personal(await member(a, 'Yeni Sahip', PHONE), 'Yeni sahip indirimi', 9000);
+    t = (await a.kit.cmd(a.t, t, { type: 'ADD_ITEM', menuItemId: a.item, quantity: 1 })).ticket;
+    expect(t.total).toBe(10000);
+    expect(JSON.stringify(t.promotions)).not.toContain('Yeni sahip');
+    expect((await a.t.get('/pos/terminal/promotions').query({ ticketId: t.id }).expect(200)).body.customerRights).toEqual([]);
+    expect((await open(PHONE)).total).toBe(1000);
+  });
 });

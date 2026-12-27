@@ -24,7 +24,7 @@ import { sessionEnded, sessionExpired } from './session-errors';
 /** Son görülme en fazla bu sıklıkla yazılır (her istekte yazmamak için). */
 export const TOUCH_INTERVAL_MS = 5 * 60_000;
 
-export type RevokeReason = 'LOGOUT' | 'USER' | 'OTHERS' | 'PASSWORD' | 'EMAIL' | 'RESET';
+export type RevokeReason = 'LOGOUT' | 'USER' | 'OTHERS' | 'PASSWORD' | 'EMAIL' | 'RESET' | 'MANAGER';
 
 /** Jeton ömrü: kişi bu süre boyunca hiçbir şey yapmazsa yeniden giriş yapar. */
 export function tokenTtlSeconds(): number {
@@ -51,6 +51,7 @@ export const SECURITY_EVENT_LABEL: Record<string, string> = {
   PROFILE_UPDATED: 'Profil bilgileri değişti',
   SESSION_REVOKED: 'Bir oturum kapatıldı',
   SESSIONS_REVOKED: 'Diğer bütün oturumlar kapatıldı',
+  SESSION_CLOSED_BY_MANAGER: 'Yöneticiniz oturumunuzu kapattı',
   // u-merkez G10
   TWO_FACTOR_ENABLED: 'İki adımlı doğrulama açıldı',
   TWO_FACTOR_DISABLED: 'İki adımlı doğrulama kapatıldı',
@@ -80,16 +81,16 @@ export async function sessionActive(
   userId: string,
   sessionId: string,
   opts: { passwordChangedAt: Date | null; touch: boolean; now: Date },
-): Promise<SessionState> {
+): Promise<{ state: SessionState; openedAt?: Date }> {
   const { passwordChangedAt, touch, now } = opts;
   const s = await tx.userSession.findUnique({ where: { id: sessionId } });
-  if (!s || s.userId !== userId || s.revokedAt || (passwordChangedAt && s.createdAt < passwordChangedAt)) return 'ended';
-  if (s.expiresAt <= now) return 'expired';
+  if (!s || s.userId !== userId || s.revokedAt || (passwordChangedAt && s.createdAt < passwordChangedAt)) return { state: 'ended' };
+  if (s.expiresAt <= now) return { state: 'expired', openedAt: s.createdAt };
   if (touch && now.getTime() - s.lastSeenAt.getTime() >= TOUCH_INTERVAL_MS) {
     const ip = currentRequestMeta().ip ?? null;
     await tx.userSession.update({ where: { id: s.id }, data: { lastSeenAt: now, ...(ip ? { lastIp: ip } : {}) } });
   }
-  return 'open';
+  return { state: 'open', openedAt: s.createdAt };
 }
 
 const seconds = (at: Date) => Math.floor(at.getTime() / 1000);
@@ -221,6 +222,36 @@ export class SessionsService {
     return tx.userSession.updateMany({
       where: { userId, revokedAt: null, ...(keepSessionId ? { id: { not: keepSessionId } } : {}) },
       data: { revokedAt: now, revokedReason: reason },
+    });
+  }
+
+  /** Kişinin hâlâ açık oturumları ve açılış anları. Başka hesapta kullandıklarını da içerir: yöneticiye olduğu gibi gösterilmez. */
+  async openSessions(userId: string, now = this.now()): Promise<Map<string, Date>> {
+    return this.db.run({ userId }, async (tx) => {
+      const user = await tx.user.findUnique({ where: { id: userId }, select: { passwordChangedAt: true } });
+      const rows = await tx.userSession.findMany({
+        where: { userId, revokedAt: null, expiresAt: { gt: now }, ...(user?.passwordChangedAt ? { createdAt: { gte: user.passwordChangedAt } } : {}) },
+        select: { id: true, createdAt: true },
+      });
+      return new Map(rows.map((r) => [r.id, r.createdAt]));
+    });
+  }
+
+  /**
+   * Yöneticinin kapattığı oturum, kişi yalnız bu hesapta üyeyse bütünüyle
+   * kapanır. Başka hesapta da üye olan (ya da platform görevi olan) kişinin
+   * oturumuna dokunulmaz: orada yalnız bu hesaptaki kullanımı kapanmıştır.
+   * Yetkiyi çağıran denetler; `sessionIds` verilmezse hepsi.
+   */
+  async endForAccount(userId: string, accountId: string, sessionIds?: string[], now = this.now()): Promise<void> {
+    await this.db.run({ userId }, async (tx) => {
+      const elsewhere = await tx.membership.count({ where: { userId, accountId: { not: accountId } } });
+      if (elsewhere || (await tx.platformAdmin.count({ where: { userId } }))) return;
+      const res = await tx.userSession.updateMany({
+        where: { userId, revokedAt: null, ...(sessionIds ? { id: { in: sessionIds } } : { createdAt: { lte: now } }) },
+        data: { revokedAt: now, revokedReason: 'MANAGER' satisfies RevokeReason },
+      });
+      if (res.count) await recordSecurityEvent(tx, userId, 'SESSION_CLOSED_BY_MANAGER', { count: res.count });
     });
   }
 }

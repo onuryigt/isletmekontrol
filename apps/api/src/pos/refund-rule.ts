@@ -98,6 +98,7 @@ export async function assertRefundRuleKept(tx: Tx, access: Access, businessId: s
 /**
  * İade ya da ödeme silme onayı veren kişinin PIN'ini yalnız kendisi ya da hesap sahibi belirler.
  * Yoksa müdür başka onaycıya PIN yazıp kendi iadesini onun adına onaylar.
+ * `target`: kişinin süreli geri almalar yok sayılmış yetkisi (`MemberAccess.lasting`).
  * İkinci onay ya da kişinin şubelerindeki iade kuralı kapalıysa bugünkü gibidir.
  */
 export async function assertApproverPinKept(tx: Tx, access: Access, target: Access, branches: { id: string; businessId: string }[]) {

@@ -5,7 +5,7 @@
  */
 import type { PrismaService } from '../db/prisma.service';
 import { checkRedeemCode } from '../loyalty/redeem-code';
-import { activeProgram, memberOfRef } from './loyalty-pay';
+import { activeProgram, loyaltyRef, memberOfRef } from './loyalty-pay';
 import type { TicketCommandDto } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { staffByPin } from './staff-points';
@@ -27,7 +27,7 @@ export async function paymentProof(db: PrismaService, ctx: StaffCtx, ticketId: s
     if (await seen()) return {};
     // Aynı istek aynı anda iki kez geldiyse kopya, kod satırını beklerken ilki ödemeyi bitirip kodu harcamış olabilir: ödeme işlemi kayıtlı sonucu döner.
     const refused = async (e: Error) => ((await seen()) ? {} : e);
-    const t = await tx.posTicket.findUnique({ where: { id: ticketId }, select: { branchId: true, status: true, version: true, customerRef: true } });
+    const t = await tx.posTicket.findUnique({ where: { id: ticketId }, select: { branchId: true, status: true, version: true, customerRef: true, customerErasedAt: true } });
     if (!t || t.branchId !== ctx.branchId || t.status !== 'OPEN' || t.version !== dto.version) return {};
     if (!ctx.access.coversBranch('POS_TAKE_PAYMENT', { id: ctx.branchId, businessId: ctx.businessId })) return {};
     const method = await tx.posPaymentMethod.findUnique({ where: { id: dto.paymentMethodId }, select: { businessId: true, archivedAt: true, kind: true } });
@@ -36,8 +36,8 @@ export async function paymentProof(db: PrismaService, ctx: StaffCtx, ticketId: s
       const staff = await staffByPin(tx, dto.staffMembershipId, dto.staffPin, ctx.terminalId);
       return staff instanceof Error ? refused(staff) : { staff };
     }
-    if (method.kind === 'LOYALTY' && dto.loyaltyCode && !t.customerRef?.startsWith('c:')) {
-      const member = (await activeProgram(tx, ctx.businessId, ctx.branchId)) && (await memberOfRef(tx, ctx.businessId, t.customerRef));
+    if (method.kind === 'LOYALTY' && dto.loyaltyCode && !loyaltyRef(t)?.startsWith('c:')) {
+      const member = (await activeProgram(tx, ctx.businessId, ctx.branchId)) && (await memberOfRef(tx, ctx.businessId, loyaltyRef(t)));
       if (!member || member.frozenAt) return {};
       const code = await checkRedeemCode(tx, member.id, dto.loyaltyCode);
       return code instanceof Error ? refused(code) : { loyaltyCodeId: code.id };

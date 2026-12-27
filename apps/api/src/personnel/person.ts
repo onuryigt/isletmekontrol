@@ -58,6 +58,8 @@ export interface PersonCtx {
   units: ReturnType<typeof unitViews>;
   wp: { all: boolean; branches: WorkBranch[] };
   self: boolean;
+  /** Kendi hakkındaki kayıtları yönetici gözüyle göremez ve yönetemez (hesap sahibi hariç). */
+  selfBlocked: boolean;
 }
 
 export type PersonState = 'ACTIVE' | 'PASSIVE' | 'DEPARTED';
@@ -68,7 +70,7 @@ export function personState(m: { status: string; leftOn: Date | null }): PersonS
 }
 
 export function personCtx(access: Access, member: PersonRow, branches: WorkBranch[]): PersonCtx {
-  return { member, units: unitViews(access, member), wp: expandUnits(member.units, branches), self: member.id === access.membershipId };
+  return { member, units: unitViews(access, member), wp: expandUnits(member.units, branches), self: member.id === access.membershipId, selfBlocked: access.isAbout(member.id) && !access.isOwner };
 }
 
 /** Kişiyi getirir; yoksa 404. Yetki ayrıca `covers` ile denetlenir. */
@@ -105,7 +107,7 @@ export function coversWhole(access: Access, permission: string, m: Pick<PersonRo
  *  - Hesap sahibinin hesap bölümünü yalnızca hesap sahibi değiştirir.
  */
 export function personRights(access: Access, ctx: PersonCtx) {
-  const selfBlocked = ctx.self && !access.isOwner;
+  const { selfBlocked } = ctx;
   const ownerBlocked = ctx.member.role.isOwner && !access.isOwner;
   const view = ctx.self || covers(access, 'MEMBER_VIEW', ctx);
   const manageAccount = covers(access, 'MEMBER_MANAGE', ctx) && !selfBlocked && !ownerBlocked;
