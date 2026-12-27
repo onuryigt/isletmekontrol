@@ -70,11 +70,41 @@ export function RefundDialog({ loadPreview, ticket, reasons, hint, onSubmit, onC
   const device = preview?.some(({ payment: p }) => p.source === 'TERMINAL' || p.source === 'QR');
   const manual = preview?.some(({ payment: p }) => !['CASH', 'ACCOUNT', 'LOYALTY'].includes(p.kind) && p.source !== 'TERMINAL' && p.source !== 'QR');
 
+  // Gecikmiş tutar, servis ve cihaz uyarıları sebep düğmelerini kaydırmasın.
+  const breakdown = (
+    <>
+      {error && <Alert severity="error" action={<Button color="inherit" onClick={retry} sx={{ minHeight: 48 }}>{t('Tekrar dene', 'Retry')}</Button>}>{t('İade tutarı doğrulanamadı. Adisyonu kontrol edin.', 'The refund amount could not be confirmed. Check the ticket.')}</Alert>}
+      {quote && quote.service > 0 && <Stack direction="row" justifyContent="space-between" spacing={1} sx={{ my: 1 }}>
+        <Typography>{t('Toplama dahil servis ücreti', 'Service charge included in the total')}</Typography><Typography>{fmtMoney(quote.service)}</Typography>
+      </Stack>}
+      {!waiting && amount > 0 && (preview ? (
+        <Stack component="section" aria-label={t('İade dağılımı', 'Refund breakdown')} spacing={0.75} sx={{ my: 1.5 }} aria-live="polite">
+          <Typography variant="subtitle2">{t('İade dağılımı', 'Refund breakdown')}</Typography>
+          {rows.map(({ payment, amount: part }) => (
+            <Stack key={payment.id} direction="row" justifyContent="space-between" spacing={1}>
+              <Typography sx={{ overflowWrap: 'anywhere' }}>{refundDestination(payment, t)}</Typography>
+              <Typography fontWeight={700} sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(part)}</Typography>
+            </Stack>
+          ))}
+          {split && (
+            <Stack direction="row" justifyContent="space-between" spacing={1} sx={{ borderTop: `1px solid ${ds.line}`, pt: 0.75 }}>
+              <Typography fontWeight={700}>{t('Müşteriye verilecek nakit', 'Cash to give the customer')}</Typography>
+              <Typography fontWeight={700} sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(split.cash)}</Typography>
+            </Stack>
+          )}
+          {device && <Alert severity="info">{t('Cihaz onayını bekleyin. İşlem sonuçlanmadan nakit vermeyin.', 'Wait for the device to confirm. Do not hand over cash before it finishes.')}</Alert>}
+          {manual && <Alert severity="warning">{t('Harici ödemede para aktarımını ilgili sistemden ayrıca doğrulayın.', 'For external payments, confirm the transfer in that system as well.')}</Alert>}
+        </Stack>
+      ) : <Alert severity="warning">{t('İade dağılımı kesinleştirilemedi. Ödeme kayıtlarını kontrol edin.', 'The refund breakdown could not be confirmed. Check the payment records.')}</Alert>)}
+      {serviceKept && <Typography variant="body2" role="status" sx={{ mb: 1 }}>{translate('Bu iadede servis ücreti geri verilmez.')}</Typography>}
+    </>
+  );
   return (
     <ReasonPrompt
       title={`Adisyon #${ticket.number}: iade`}
       subtitle={`Toplam ${fmtMoney(ticket.total)}${ticket.refundedTotal ? ` · daha önce iade ${fmtMoney(ticket.refundedTotal)}` : ''}`}
       reasons={reasons}
+      afterReason={breakdown}
       effect={waiting || !amount ? null : { label: split ? t('İade edilecek tutar (puan dahil)', 'Amount to refund (points included)') : t('İade edilecek tutar', 'Amount to refund'), amount }}
       confirmLabel={waiting ? t('İade bekliyor', 'Refund pending') : loading ? t('Hesaplanıyor…', 'Calculating…')
         : t('İade et', 'Refund') + (amount ? ` · ${fmtMoney(amount)}` : '') + (split ? ` (${t('puan dahil', 'points included')})` : '')}
@@ -113,7 +143,12 @@ export function RefundDialog({ loadPreview, ticket, reasons, hint, onSubmit, onC
                     {l.name}
                   </Typography>
                   <Typography variant="body2" color="text.secondary">
-                    {qtyText(max)} adet iade edilebilir{q > 0 && (quote || legacy) && ` · ${fmtMoney(quote?.shares.get(l.id) ?? share(l))}`}
+                    {qtyText(max)} adet iade edilebilir
+                    {q > 0 && (
+                      <Box component="span" sx={{ display: 'block', fontVariantNumeric: 'tabular-nums' }}>
+                        {quote || legacy ? fmtMoney(quote?.shares.get(l.id) ?? share(l)) : '—'}
+                      </Box>
+                    )}
                   </Typography>
                 </Box>
                 <QtyStepper value={q} min={0} max={max} onChange={(n) => setSelection({ basis, qty: new Map(qty).set(l.id, n) })} label={`${l.name} iade adedi`} size={48} />
@@ -122,30 +157,6 @@ export function RefundDialog({ loadPreview, ticket, reasons, hint, onSubmit, onC
           })}
         </Box>
       )}
-      {error && <Alert severity="error" action={<Button color="inherit" onClick={retry} sx={{ minHeight: 48 }}>{t('Tekrar dene', 'Retry')}</Button>}>{t('İade tutarı doğrulanamadı. Adisyonu kontrol edin.', 'The refund amount could not be confirmed. Check the ticket.')}</Alert>}
-      {quote && quote.service > 0 && <Stack direction="row" justifyContent="space-between" spacing={1} sx={{ my: 1 }}>
-        <Typography>{t('Toplama dahil servis ücreti', 'Service charge included in the total')}</Typography><Typography>{fmtMoney(quote.service)}</Typography>
-      </Stack>}
-      {!waiting && amount > 0 && (preview ? (
-        <Stack component="section" aria-label={t('İade dağılımı', 'Refund breakdown')} spacing={0.75} sx={{ my: 1.5 }} aria-live="polite">
-          <Typography variant="subtitle2">{t('İade dağılımı', 'Refund breakdown')}</Typography>
-          {rows.map(({ payment, amount: part }) => (
-            <Stack key={payment.id} direction="row" justifyContent="space-between" spacing={1}>
-              <Typography sx={{ overflowWrap: 'anywhere' }}>{refundDestination(payment, t)}</Typography>
-              <Typography fontWeight={700} sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(part)}</Typography>
-            </Stack>
-          ))}
-          {split && (
-            <Stack direction="row" justifyContent="space-between" spacing={1} sx={{ borderTop: `1px solid ${ds.line}`, pt: 0.75 }}>
-              <Typography fontWeight={700}>{t('Müşteriye verilecek nakit', 'Cash to give the customer')}</Typography>
-              <Typography fontWeight={700} sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(split.cash)}</Typography>
-            </Stack>
-          )}
-          {device && <Alert severity="info">{t('Cihaz onayını bekleyin. İşlem sonuçlanmadan nakit vermeyin.', 'Wait for the device to confirm. Do not hand over cash before it finishes.')}</Alert>}
-          {manual && <Alert severity="warning">{t('Harici ödemede para aktarımını ilgili sistemden ayrıca doğrulayın.', 'For external payments, confirm the transfer in that system as well.')}</Alert>}
-        </Stack>
-      ) : <Alert severity="warning">{t('İade dağılımı kesinleştirilemedi. Ödeme kayıtlarını kontrol edin.', 'The refund breakdown could not be confirmed. Check the payment records.')}</Alert>)}
-      {serviceKept && <Typography variant="body2" role="status" sx={{ mb: 1 }}>{translate('Bu iadede servis ücreti geri verilmez.')}</Typography>}
       <FormControlLabel control={<Checkbox checked={restock} onChange={(e) => setRestock(e.target.checked)} />} label="Ürünleri stoğa geri al" sx={{ minHeight: 48 }} />
     </ReasonPrompt>
   );
