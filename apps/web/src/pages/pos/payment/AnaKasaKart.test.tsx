@@ -268,3 +268,20 @@ it('kart penceresi açıkken internet kesilirse bağlantı kurulduğunda ana kas
     expect(await odemeler(s.ana, id)).toEqual([]);
   } finally { db.close(); }
 });
+
+it('başka sekme çekimi kaydedince eski pencereden çekim yapılmadı denilse de ayırma korunur', async () => {
+  const id = await ac();
+  await bekle(4000);
+  const dialog = await nakitPenceresi(s.ikinci!, 'Kredi kartı');
+  const db = createPosDb(s.ikinci!.depo);
+  try {
+    const reviews = new PrintReviews(db, key => key);
+    const [ask] = await reviews.interrupted(IKINCI);
+    expect(ask).toMatchObject({ ticketId: id, external: 'ASK', reservedHub: true });
+    await reviews.markCharged(ask);
+    fireEvent.click(within(dialog).getByRole('button', { name: /Çekim yapılmadı/ }));
+    await bekle(1000);
+    expect(await reviews.interrupted(IKINCI)).toMatchObject([{ opId: ask.opId, external: 'CHARGED' }]);
+    expect(await ayir(s, id, UCUNCU, 6000, 6000)).toMatchObject({ result: 'rejected', paymentUncertain: true });
+  } finally { db.close(); }
+});

@@ -678,6 +678,7 @@ export function useTicket(
   }, [rt]);
   const releaseExternal = useCallback(async (hold: NewOutboxEntry) => {
     try {
+      if (!await rt.printReviews.claimExternalCancel(hold.terminalId, hold.opId)) return;
       await rt.results.save(hold, { status: 'REJECTED' });
       await rt.printReviews.remove(hold.terminalId, hold.opId);
     } finally { rt.printReviews.finish(hold.opId); }

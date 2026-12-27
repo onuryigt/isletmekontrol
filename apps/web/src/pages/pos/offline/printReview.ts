@@ -4,7 +4,8 @@ import type { PosDb } from './idb';
 // Gerçek ödeme kuyruğundan ayrı tutulur. Bu kayıt hiçbir zaman PAY'e dönüşmez.
 export interface PrintReview {
   external?: 'ASK' | 'CHARGED';
-  closingExternal?: true;
+  // Sonucu belirsiz veya yolda olan kapatmalar. Eski true kaydı da bir denemedir.
+  closingExternal?: true | number;
   reservedHub?: boolean;
   notifyingHub?: boolean;
   returnedBy?: string;
@@ -199,14 +200,42 @@ export class PrintReviews {
   // çekim onayını aynı kayıt üzerinde sırala. Ağ hatasında aynı karar yinelenebilir.
   async claimExternalClose(item: PrintReview) {
     if (!this.db.persistent || this.active.has(item.opId)) return false;
+    return this.lockExternalClose(item, false);
+  }
+
+  // Açık kalmış kart penceresi, başka sekmenin kesinleştirdiği çekimi silemez.
+  async claimExternalCancel(terminalId: string, opId: string) {
+    const item = this.active.get(opId);
+    if (!this.db.persistent || item?.external !== 'ASK' || !item.reservedHub || item.terminalId !== terminalId) return false;
+    return this.lockExternalClose(item, true);
+  }
+
+  private async lockExternalClose(item: PrintReview, cancel: boolean) {
     const matches = (r: PrintReview) => r.opId === item.opId && r.external === 'ASK' && !r.returnedBy &&
       r.ticketId === item.ticketId && r.terminalId === item.terminalId && r.membershipId === item.membershipId &&
       r.amount === item.amount && r.methodId === item.methodId && r.expectedRemaining === item.expectedRemaining;
-    const rows = await this.db.updateMeta<PrintReview[]>(key(item.terminalId), (items = []) =>
-      items.map(r => matches(r) ? { ...r, closingExternal: true as const } : r));
+    let claimed = false;
+    await this.db.updateMeta<PrintReview[]>(key(item.terminalId), (items = []) => {
+      const saved = items.find(matches);
+      if (!saved || (cancel && (saved.abandonBy || saved.closingExternal || !saved.reservedHub))) return items;
+      claimed = true;
+      return items.map(r => r === saved ? { ...r, closingExternal: Number(r.closingExternal ?? 0) + 1 } : r);
+    });
     // Çevrimdışı kararı zaten arka planda izliyoruz. Yeni bildirim sorguyu yeniden başlatır.
-    if (!item.abandonBy && !item.closingExternal) this.refresh();
-    return rows.some(r => matches(r) && r.closingExternal);
+    if (!cancel && !item.abandonBy && !item.closingExternal) this.refresh();
+    return claimed;
+  }
+
+  // Yalnız bu çağrıyı düş. Başka sekmedeki istek veya yanıtı kayıp önceki
+  // kapatma varken kesin ret kartın tekrar kaydedilmesine izin vermemeli.
+  async undoExternalClose(item: PrintReview) {
+    await this.db.updateMeta<PrintReview[]>(key(item.terminalId), (rows = []) =>
+      rows.map(r => {
+        if (r.opId !== item.opId || r.ticketId !== item.ticketId || r.external !== 'ASK' || !r.closingExternal) return r;
+        const left = Number(r.closingExternal) - 1;
+        return { ...r, closingExternal: left || undefined };
+      }));
+    if (!item.abandonBy) this.refresh();
   }
 
   async markCharged(item: PrintReview) {

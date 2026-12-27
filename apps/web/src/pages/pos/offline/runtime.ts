@@ -1387,8 +1387,20 @@ export class OfflineRuntime {
         await this.printReviews.confirmDeviceReturn(row, member);
         if (!current()) return 'unknown';
       } else if (returned) return 'unknown';
-      if (row.external === 'ASK' && (!await this.printReviews.claimExternalClose(row) || !current())) return 'unknown';
-      status = await api.abandonPayment(row.opId, { ticketId, startedByMembershipId: row.membershipId, amount: row.amount, ...(approval ? { approval } : {}) });
+      const claimed = row.external === 'ASK';
+      if (claimed && !await this.printReviews.claimExternalClose(row)) return 'unknown';
+      if (!current()) {
+        if (claimed) await this.printReviews.undoExternalClose(row);
+        return 'unknown';
+      }
+      try {
+        status = await api.abandonPayment(row.opId, { ticketId, startedByMembershipId: row.membershipId, amount: row.amount, ...(approval ? { approval } : {}) });
+      } catch (err) {
+        if (claimed && err instanceof ApiError && [400, 403, 404].includes(err.status)) {
+          await this.printReviews.undoExternalClose(row);
+        }
+        throw err;
+      }
       if (!current() || status?.clientOpId !== row.opId) return 'unknown';
     }
     if ((returned || row.returnedBy) && status.applied) return 'reviewReturn';

@@ -292,3 +292,42 @@ it('alınmadı kararı yoldayken eski sekme çekimi kaydedemez, bağlantı gelin
   await expect(rt.inspectPaymentReview(ask, 'first', true)).rejects.toThrow('Yanıt kayboldu');
   expect(await rt.inspectPaymentReview(ask, 'first', true)).toBe('abandoned');
 });
+
+it.each([400, 403, 404, 408, 409, 429, 500])('harici kart kapatma yanıtı %i iken yalnız kesin ret çekim kaydını açar', async status => {
+  const { rt, query, abandon } = await setup();
+  const ask = { ...row, card: true, external: 'ASK' as const, confirmation: true as const, methodId: 'kart' };
+  await rt.printReviews.remove('k', 'op');
+  await rt.printReviews.restore(ask);
+  query.mockResolvedValue(missing);
+  abandon.mockRejectedValueOnce(new ApiError(status, 'İlk yanıt')).mockRejectedValue(new ApiError(403, 'İkinci yanıt'));
+  await expect(rt.inspectPaymentReview(ask, 'first', true)).rejects.toThrow('İlk yanıt');
+  if ([400, 403, 404].includes(status)) {
+    await rt.printReviews.markCharged(ask);
+    expect(await rt.printReviews.interrupted('k')).toMatchObject([{ external: 'CHARGED' }]);
+  } else {
+    await expect(rt.inspectPaymentReview(ask, 'first', true)).rejects.toThrow('İkinci yanıt');
+    await expect(rt.printReviews.markCharged(ask)).rejects.toThrow();
+  }
+});
+
+it('iki sekme de kapatma isterse ilk ret ikinci istek sonuçlanmadan çekim kaydını açmaz', async () => {
+  const { rt, query, abandon } = await setup();
+  const ask = { ...row, card: true, external: 'ASK' as const, confirmation: true as const, methodId: 'kart' };
+  await rt.printReviews.remove('k', 'op');
+  await rt.printReviews.restore(ask);
+  query.mockResolvedValue(missing);
+  const reject: (() => void)[] = [];
+  abandon.mockImplementation(() => new Promise((_, fail) => reject.push(() => fail(new ApiError(404, 'Yok')))));
+  const close = () => expect(rt.inspectPaymentReview(ask, 'first', true)).rejects.toThrow('Yok');
+  const first = close();
+  await waitFor(() => expect(reject).toHaveLength(1));
+  const second = close();
+  await waitFor(() => expect(reject).toHaveLength(2));
+  reject[0]();
+  await first;
+  await expect(rt.printReviews.markCharged(ask)).rejects.toThrow();
+  reject[1]();
+  await second;
+  await rt.printReviews.markCharged(ask);
+  expect(await rt.printReviews.interrupted('k')).toMatchObject([{ external: 'CHARGED' }]);
+});
