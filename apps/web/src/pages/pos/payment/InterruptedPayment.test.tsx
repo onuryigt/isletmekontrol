@@ -713,3 +713,41 @@ it.each([{ id: 'elsewhere' }, { id: 't', appliedOps: ['OP'] }])('eski sunucuda a
   expect(await rt.printReviews.interrupted('k')).toMatchObject([{ opId: 'op', external: 'ASK' }]);
   expect(await rt.db.get('meta', 'hubCloudResult:k')).toBeUndefined();
 });
+
+it.each([
+  [403, 'POS_APPROVER_PIN_INVALID', 'Yanlış PIN', /Onay PIN'i hatalı.*2 deneme/],
+  [423, 'POS_PIN_LOCKED', 'PIN kilitli', /Çok fazla hatalı deneme/],
+  [409, 'TICKET_VERSION', 'Adisyon değişti. Hesabı kontrol edin.', /Adisyon değişti. Hesabı kontrol edin/],
+] as const)('başka kasiyerin kartını işlerken %i yanıtının nedenini gösterir, çekimi korur', async (status, code, message, expected) => {
+  const { rt, command, abandon } = await recovered('other', true);
+  command.mockRejectedValueOnce(new ApiError(403, 'Onay', 'POS_CHARGE_APPROVAL_REQUIRED'))
+    .mockRejectedValueOnce(new ApiError(status, message, code, { attemptsLeft: 2 }));
+  render(<InterruptedPayment rt={rt} terminalId="k" member="other" />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Kontrol et' }));
+  await userEvent.click(await screen.findByRole('button', { name: /Önceki kasiyerin çekimini kaydet/ }));
+  await screen.findByText('Müdür');
+  for (const name of '1234') await userEvent.click(screen.getByRole('button', { name }));
+  await userEvent.click(screen.getByRole('button', { name: 'Onayla' }));
+  expect(await screen.findByText(expected)).toBeVisible();
+  expect(await rt.printReviews.interrupted('k')).toMatchObject([{ opId: 'op', external: 'CHARGED' }]);
+  expect(command).toHaveBeenCalledTimes(2);
+  expect(abandon).not.toHaveBeenCalled();
+  expect(JSON.stringify(sessionStorage)).not.toContain('1234');
+});
+
+it('kaynak kasa dönmezse ana kasada yalnız adisyon iptaliyle çekim kalkmaz, doğrulanmış iade çözebilir', async () => {
+  const { rt, query, abandon } = await setup();
+  const remote = { ...row, card: true, external: 'CHARGED' as const, methodId: 'card', confirmation: true as const,
+    originTerminalId: 'source', expectedRemaining: 3500 };
+  await rt.printReviews.remove('k', 'op');
+  await rt.printReviews.restore(remote);
+  query.mockResolvedValue({ ...missing, ticketId: 't', abandoned: { at: 'now' } });
+  expect(await rt.inspectPaymentReview(remote, 'first', true, undefined, true)).toBe('unknown');
+  await expect(rt.verifyBeforePayment('t')).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
+  const payment = { ...paid.payment, status: 'RETURNED' };
+  query.mockResolvedValue({ ...paid, payment, ticket: { ...paid.ticket, payments: [{ ...payment, paymentMethodId: 'card' }],
+    total: 3500, paidTotal: 0, remaining: 3500, lines: [] } });
+  render(<InterruptedPayment rt={rt} terminalId="k" member="first" />);
+  await waitFor(async () => expect(await rt.printReviews.interrupted('k')).toEqual([]));
+  expect(abandon).not.toHaveBeenCalled();
+});

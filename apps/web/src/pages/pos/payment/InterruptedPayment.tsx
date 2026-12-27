@@ -166,11 +166,11 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
         setChargePin(scope);
         return;
       }
-      if (approval && err instanceof ApiError && err.status === 403) throw err;
+      if (approval && err instanceof ApiError && (err.status === 403 || err.status === 423)) throw err;
       setChargePin(undefined);
       setChanged(undefined);
-      if (err instanceof ApiError && ['POS_PAYMENT_ABANDONED', 'POS_OP_APPLIED', 'POS_CARD_ROUTE_CHANGED',
-        'PAYMENT_EXCEEDS_REMAINING', 'PAYMENT_PENDING', 'POS_ABANDON_STARTER_INVALID'].includes(err.code ?? '')) {
+      if (err instanceof ApiError && (err.status === 409 || ['POS_PAYMENT_ABANDONED', 'POS_OP_APPLIED', 'POS_CARD_ROUTE_CHANGED',
+        'PAYMENT_EXCEEDS_REMAINING', 'PAYMENT_PENDING', 'POS_ABANDON_STARTER_INVALID'].includes(err.code ?? ''))) {
         setMissing(undefined);
         setReason({ id: entry.opId, status: err.status, message: err.message });
       }
@@ -284,7 +284,7 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
               : part.resolution === 'KEPT' ? t('Kasada kaldı', 'Kept in drawer') : t('Kontrol et', 'Review')} · {fmtMoney(part.amount)}</Typography>)}
             {parts.length > 1 && <Typography>{t('Görünen farkların toplamı', 'Sum of displayed differences')} · {fmtMoney(sum)}</Typography>}
           </div>}
-        {error && allowed && <Alert severity="error">{reason?.id === entry.opId && reason.message ? reason.message
+        {(error || (reason?.id === entry.opId && reason.message)) && allowed && <Alert severity="error">{reason?.id === entry.opId && reason.message ? reason.message
           : reason?.id === entry.opId && reason.status === 404
           ? t('Sunucuda kapatma işlemi bulunamadı. Ödeme kilitli kaldı. Sunucu sürümünü kontrol edin.', 'Close operation unavailable. Payment remains locked. Check the server version.')
           : reason?.id === entry.opId && reason.status === 400

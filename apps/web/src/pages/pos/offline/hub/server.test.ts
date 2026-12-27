@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { memoryDb } from '../idb';
-import { HUB_LIMITS, type CommandResponse, type HubErrorBody, type HubLine, type HubTicket, type LockResponse, type StateBroadcast } from './protocol';
+import { entryFingerprint, HUB_LIMITS, type CommandResponse, type HubErrorBody, type HubLine, type HubTicket, type LockResponse, type StateBroadcast } from './protocol';
 import { answerState, HubState, idbRelayLog, payStale, type RelayLog } from './server';
 import { cmdEntry, fakeHub, openEntry, req, uuid } from './testkit';
 
@@ -369,4 +369,24 @@ describe('ana kasa: durum yayını', () => {
     expect(payStale({ amount: 5000, expectedRemaining: 6000 }, view)).toMatch(/kalan 5000/);
     expect(payStale({ amount: 5001 }, view)).toMatch(/kalandan fazla/);
   });
+});
+
+it('adisyon kapandıktan sonra cihaz iadesinin sonucu doğrulanır, yeni ödeme başlatılmaz', async () => {
+  const opId = uuid();
+  const h = fakeHub({ cloudPayment: async (e, phase) => phase === 'result' && e.opId === opId && e.origin.terminalId === 'kasa-2' });
+  const o = openEntry();
+  await h.server.command(req(o));
+  h.tickets.get(o.ticketId)!.open = false;
+  const cmd = { type: 'PAY' as const, paymentMethodId: 'card', amount: 2000, expectedRemaining: 2000,
+    reserve: true, cloudPhase: 'result', cloudResult: { status: 'REJECTED' } };
+  const result = cmdEntry(o.ticketId, cmd, { opId });
+  const reply = body(await h.server.command(req(result)));
+  expect(reply).toMatchObject({ result: 'accepted', cloudHeld: true });
+  await idbRelayLog(h.db).put({ opId, fingerprint: entryFingerprint(result), terminalId: result.origin.terminalId,
+    at: h.clock.t, response: { ...reply, result: 'rejected', code: 'TICKET_CLOSED', cloudHeld: undefined } });
+  expect(body(await h.server.command(req(result)))).toMatchObject({ result: 'accepted', cloudHeld: true });
+  expect(body(await h.server.command(req({ ...result, origin: { ...result.origin, terminalId: 'kasa-3' } })))).toMatchObject({ result: 'rejected' });
+  expect(body(await h.server.command(req(cmdEntry(o.ticketId, cmd))))).toMatchObject({ result: 'rejected' });
+  expect(body(await h.server.command(req(cmdEntry(o.ticketId, { type: 'PAY', paymentMethodId: 'card', amount: 2000 }))))).toMatchObject({ code: 'TICKET_CLOSED' });
+  expect(h.queue).toHaveLength(1);
 });
