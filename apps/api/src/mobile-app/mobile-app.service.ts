@@ -238,9 +238,9 @@ export class MobileAppService {
       const shape = (c: (typeof contents)[number]) => ({ id: c.id, title: c.title, body: c.body, imageUrl: c.imageUrl, frames: (c.frames as { imageUrl: string; caption?: string }[] | null) ?? [], linkUrl: c.linkUrl, updatedAt: c.updatedAt });
       const covers = new Map(contents.map((c) => [c.id, c.coverUrl]));
       const intro = await tx.mobileContent.findMany({ where: { businessId, kind: 'INTRO', ...live(now) }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], take: INTRO_LIMIT });
-      // Türe özel kampanya herkese duyurulmaz: uygulamayı açanın türü burada bilinmez.
+      // Türe ya da kişiye özel kampanya herkese duyurulmaz: uygulamayı açanın türü burada bilinmez.
       const promos = await tx.posPromotion.findMany({
-        where: { businessId, active: true, archivedAt: null, customerTypeIds: { isEmpty: true }, AND: [{ OR: [{ startsAt: null }, { startsAt: { lte: now } }] }, { OR: [{ endsAt: null }, { endsAt: { gt: now } }] }] },
+        where: { businessId, active: true, archivedAt: null, customerTypeIds: { isEmpty: true }, memberIds: { isEmpty: true }, AND: [{ OR: [{ startsAt: null }, { startsAt: { lte: now } }] }, { OR: [{ endsAt: null }, { endsAt: { gt: now } }] }] },
         orderBy: [{ priority: 'desc' }, { name: 'asc' }],
         take: 30,
         select: { id: true, name: true, description: true, endsAt: true, weekdays: true, dailyStart: true, dailyEnd: true, applyMode: true, couponCode: true, requireCustomer: true },

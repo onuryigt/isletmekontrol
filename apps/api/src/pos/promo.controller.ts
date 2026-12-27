@@ -33,6 +33,13 @@ export class PosPromoAdminController {
     return this.promos.simulate(access, dto);
   }
 
+  /** Üyenin kampanyaları ve kalan hakkı. */
+  @Get('members/:id')
+  @RequirePermission('POS_MANAGE')
+  memberRights(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.promos.memberRights(access, id);
+  }
+
   @Get(':id')
   @RequirePermission('POS_MANAGE')
   detail(@CurrentAccess() access: Access, @Id() id: string) {

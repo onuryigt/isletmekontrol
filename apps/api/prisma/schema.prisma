@@ -9857,6 +9857,8 @@ model PosPromotion {
   requireCustomer    Boolean   @default(false) @map("require_customer")
   /// Yalnız bu müşteri türlerinde (PosCustomerType); boş: tür koşulu yok.
   customerTypeIds    String[]  @default([]) @map("customer_type_ids") @db.Uuid
+  /// Yalnız bu sadakat üyelerinde (kişiye özel indirim); boş: üye koşulu yok.
+  memberIds          String[]  @default([]) @map("member_ids") @db.Uuid
   // ---- Zaman (şubenin saat diliminde) ----
   startsAt           DateTime? @map("starts_at")
   endsAt             DateTime? @map("ends_at")

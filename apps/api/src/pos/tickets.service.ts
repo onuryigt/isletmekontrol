@@ -2235,7 +2235,7 @@ export class PosTicketsService {
     // POS-4b: etkinler + adisyonda seçili (elle/kupon) olanlar. Paket siparişi hakkı ödemede değil burada alır.
     const kept = keepApplied ? ((t.promoNotes ?? []) as unknown as PromoNote[]).filter((n) => n.applied).map((n) => n.promotionId) : null;
     const found = await ticketPromotions(tx, ctx, kept ?? info.selectedPromoIds, { customerRef: info.customerRef, customerId: info.customerId, ticketId: t.id, lock: holdsPromoRight({ status: 'OPEN', channel: t.channel, reopenedAt: null }, []) });
-    const { usage, customerUsage, customerTypeId, lostCoupons } = found;
+    const { usage, customerUsage, customerTypeId, memberId, lostCoupons } = found;
     const promos = kept ? found.promos.filter((p) => kept.includes(p.id)).map((p) => ({ ...p, active: true })) : found.promos;
     const { tops, promoLines } = await ticketPromoLines(tx, t.id);
     const dirty = tops.filter((l) => l.promoDiscount || l.promoId);
@@ -2251,6 +2251,7 @@ export class PosTicketsService {
       branchId: ctx.branchId,
       hasCustomer: !!info.customerRef,
       customerTypeId,
+      memberId,
       selectedIds: info.selectedPromoIds,
       usage,
       customerUsage,

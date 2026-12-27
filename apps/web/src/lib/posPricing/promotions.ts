@@ -49,6 +49,8 @@ export interface PromotionDef {
   requireCustomer: boolean;
   /** Yalnız bu müşteri türlerinde; boş: tür koşulu yok. */
   customerTypeIds?: string[];
+  /** Yalnız bu sadakat üyelerinde (kişiye özel indirim); boş: üye koşulu yok. */
+  memberIds?: string[];
   startsAt: Date | null;
   endsAt: Date | null;
   weekdays: number[];
@@ -122,6 +124,8 @@ export interface PromoContext {
   hasCustomer: boolean;
   /** Müşterinin tanımlı türü; bilinmiyorsa türe bağlı kampanya uygulanmaz. */
   customerTypeId?: string | null;
+  /** Müşterinin sadakat üyeliği; bilinmiyorsa kişiye özel kampanya uygulanmaz. */
+  memberId?: string | null;
   /** POS-4b: adisyonda seçili (elle/kupon) promosyonlar. */
   selectedIds?: string[];
   /** POS-4b: promosyon → hakkı tutan adisyon sayısı (sınırlı olanlar için). */
@@ -164,8 +168,10 @@ export interface PromoResult {
 }
 
 const tl = (k: number) => `${(k / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₺`;
-/** Hakkı ya da müşterinin türü yalnız sunucuda doğrulanan promosyon. */
-export const isLimited = (p: Pick<PromotionDef, 'usageLimit' | 'customerLimit' | 'customerTypeIds'>) => p.usageLimit != null || p.customerLimit != null || !!p.customerTypeIds?.length;
+/** Yalnız belli müşterilere açık promosyon (tür ya da üye). */
+export const isPersonal = (p: Pick<PromotionDef, 'customerTypeIds' | 'memberIds'>) => !!p.customerTypeIds?.length || !!p.memberIds?.length;
+/** Hakkı ya da müşterisi yalnız sunucuda doğrulanan promosyon. */
+export const isLimited = (p: Pick<PromotionDef, 'usageLimit' | 'customerLimit' | 'customerTypeIds' | 'memberIds'>) => p.usageLimit != null || p.customerLimit != null || isPersonal(p);
 const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 export function isValidHhmm(v: string | null | undefined): boolean {
@@ -433,12 +439,16 @@ export function applyPromotions(promos: PromotionDef[], lines: PromoLine[], ctx:
       note(false, 0, `Kullanım sınırı doldu (${used}/${p.usageLimit}).`);
       continue;
     }
-    if ((p.requireCustomer || p.customerTypeIds?.length) && !ctx.hasCustomer) {
+    if ((p.requireCustomer || isPersonal(p)) && !ctx.hasCustomer) {
       note(false, 0, 'Müşteri (sadakat) tanımlı adisyonda geçerli.');
       continue;
     }
     if (p.customerTypeIds?.length && !p.customerTypeIds.includes(ctx.customerTypeId ?? '')) {
       note(false, 0, 'Bu müşteri türünde geçerli değil.');
+      continue;
+    }
+    if (p.memberIds?.length && !p.memberIds.includes(ctx.memberId ?? '')) {
+      note(false, 0, 'Bu müşteriye tanımlı değil.');
       continue;
     }
     if (p.customerLimit != null) {

@@ -726,6 +726,8 @@ const sozluk: Record<string, string> = {
   "Bu müşteri türünde geçerli değil.": "غير صالح لنوع العميل هذا.",
   "Başlangıç tarihini kontrol edin; en çok bir yıl sonrası girilebilir.": "تحقق من تاريخ البدء؛ يمكن أن يكون بعد سنة واحدة كحد أقصى.",
   "Oran girilmedi": "لم تُدخل النسبة",
+  "Bu müşteriye tanımlı değil.": "غير مخصص لهذا العميل.",
+  "Kampanyadaki üye bu işletmede bulunamadı.": "لم يتم العثور على العضو المحدد في العرض في هذه المنشأة.",
 };
 
 export default sozluk;

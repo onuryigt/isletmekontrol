@@ -47,6 +47,15 @@ describe('POS-4b promosyon motoru: elle seçim, kupon, kullanım sınırı', () 
     expect(isLimited(p)).toBe(true);
   });
 
+  it('kişiye özel kampanya yalnız o üyede uygulanır; üye bilinmiyorsa ve kesintide uygulanmaz', () => {
+    const p = promo({ name: 'Ayşe', memberIds: ['uye'] });
+    const run = (c: object) => applyPromotions([p], [line('a', 10_000)], { ...ctx, ...c });
+    expect(run({ hasCustomer: true, memberId: 'uye' }).lines.get('a')?.amount).toBe(1000);
+    for (const memberId of ['baska', null, undefined]) expect(run({ hasCustomer: true, memberId }).notes).toMatchObject([{ applied: false, text: 'Bu müşteriye tanımlı değil.' }]);
+    expect(run({ hasCustomer: true, memberId: 'uye', offline: true }).notes).toMatchObject([{ applied: false, offline: true }]);
+    expect(isLimited(p)).toBe(true);
+  });
+
   it('MANUAL/COUPON promosyon seçilmedikçe değerlendirilmez; seçilince uygulanır', () => {
     const m = promo({ name: 'Öğrenci', applyMode: 'MANUAL', effectValue: 2000 });
     expect(applyPromotions([m], [line('a', 10_000)], ctx).lines.size).toBe(0);
