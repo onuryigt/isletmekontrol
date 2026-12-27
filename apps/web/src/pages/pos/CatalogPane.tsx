@@ -29,6 +29,7 @@ import { multiplierText } from '../../lib/posCatalog';
 import { qtyText } from './ticketModel';
 import { categoryColor, displayNumberSx, Kbd, searchKey, useFocusRing } from './ui';
 
+import { productFood } from './productFood';
 import { useLanguage } from './terminalLanguage';
 
 export const ALL = 'all';
@@ -487,6 +488,7 @@ const ProductGrid = memo(function ProductGrid({
         const demoPosition = showImages && !item.imageUrl ? demoImagePosition(item.name) : undefined;
         const minus = !soldOut && !readOnly && count > 0 && count < 100 ? subtract?.get(item.id) : undefined;
         const photo = !!(showImages && item.imageUrl) || !!demoPosition;
+        const food = productFood(item, t);
         const detail = !!onDetail && !readOnly && !soldOut && !isSet && !hasOptions && !kg;
         return (
           <Box component="li" key={item.id} sx={{
@@ -534,7 +536,7 @@ const ProductGrid = memo(function ProductGrid({
                   : undefined
               }
               disabled={readOnly || soldOut}
-              aria-label={`${item.name}, ${fmtMoney(item.price)}${kg ? ' / kg' : ''}${kindText}${daily ? ', ' + daily : ''}${soldOut ? ', tükendi' : item.remaining ? `, ${item.remaining.toLocaleString('tr-TR')} ${kg ? 'kg' : 'adet'} kaldı` : ''}${count ? `, adisyonda ${qtyText(count)}${night ? ' gece' : ''}` : ''}`}
+              aria-label={`${item.name}, ${fmtMoney(item.price)}${kg ? ' / kg' : ''}${kindText}${food ? ', ' + food : ''}${daily ? ', ' + daily : ''}${soldOut ? ', tükendi' : item.remaining ? `, ${item.remaining.toLocaleString('tr-TR')} ${kg ? 'kg' : 'adet'} kaldı` : ''}${count ? `, adisyonda ${qtyText(count)}${night ? ' gece' : ''}` : ''}`}
               aria-haspopup={!readOnly && !soldOut && (isSet || hasOptions || kg) ? 'dialog' : undefined}
               sx={{
                 flex: 1, width: '100%', flexDirection: 'column', alignItems: 'stretch', textAlign: 'left', justifyContent: 'flex-start',
@@ -550,9 +552,7 @@ const ProductGrid = memo(function ProductGrid({
                   <Box aria-hidden sx={{ width: '100%', aspectRatio: '1', overflow: 'hidden', display: 'grid', alignItems: 'center',
                     '&::before': { content: '""', width: '100%', aspectRatio: '1', gridArea: '1/1', backgroundImage: 'url(/demo-menu.webp)', backgroundSize: '400% 200%', backgroundPosition: demoPosition },
                     gridTemplateRows: 'minmax(0, 1fr)' }} />
-                ) : (
-                  <Box aria-hidden sx={{ height: 3, bgcolor: color }} />
-                )}
+                ) : null}
                 <Box sx={{ px: 1.375, pt: 1.25, pr: detail && !photo ? 5.75 : 1.375 }}>
                   <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.75 }}>
                     <Typography
@@ -561,14 +561,16 @@ const ProductGrid = memo(function ProductGrid({
                       {item.name}
                     </Typography>
                     {count > 0 && !minus && (
-                      <Box aria-hidden sx={{ minWidth: 24, minHeight: 24, px: 0.625, borderRadius: '6px', bgcolor: ds.button, color: ds.buttonText, fontSize: 12, fontWeight: 700, display: 'grid', placeItems: 'center' }}>
+                      <Box aria-hidden sx={{ minWidth: 24, minHeight: 24, px: 0.625, borderRadius: '6px', bgcolor: ds.ink, color: ds.surface, fontSize: 12, fontWeight: 700, display: 'grid', placeItems: 'center' }}>
                         {qtyText(count)}
                       </Box>
                     )}
                   </Box>
+                  {food && <Typography component="p" variant="caption" sx={{ mt: 0.5, fontWeight: 600, color: ds.ink2, overflowWrap: 'anywhere' }}>{food}</Typography>}
                   {daily && <Typography variant="caption" component="p" fontWeight={700} color={soldOut ? 'error' : 'text.secondary'}>{daily}</Typography>}
                   {(cat || item.code) && (
                     <Typography variant="caption" sx={{ color: ds.ink3, display: 'block', mt: 0.25 }} noWrap>
+                      {cat && <Box component="span" aria-hidden sx={{ display: 'inline-block', width: 9, height: 9, borderRadius: '3px', bgcolor: color, marginInlineEnd: 0.75 }} />}
                       {[cat, item.code].filter(Boolean).join(' · ')}
                     </Typography>
                   )}
@@ -610,7 +612,7 @@ const ProductGrid = memo(function ProductGrid({
                   </Box>
                 </Box>
               ) : !soldOut && !readOnly && (
-                <Box aria-hidden sx={{ display: 'flex', alignItems: 'center', ml: 'auto', gap: 0.25, bgcolor: ds.button, color: ds.buttonText, fontSize: 14, fontWeight: 650, borderRadius: '22px', minHeight: 40, px: 1.25 }}>
+                <Box aria-hidden sx={{ display: 'flex', alignItems: 'center', ml: 'auto', gap: 0.25, bgcolor: ds.surface2, color: ds.ink, fontSize: 14, fontWeight: 650, borderRadius: '10px', minHeight: 40, px: 1.25 }}>
                   <AddIcon sx={{ fontSize: 18 }} />{t('Ekle', 'Add')}
                 </Box>
               )}
@@ -855,5 +857,6 @@ const gridSx = {
     xs: 'repeat(auto-fill, minmax(min(160px, calc(50% - 5px)), 1fr))',
     lg: 'repeat(auto-fill, minmax(min(188px, calc(50% - 8px)), 1fr))',
   },
-  gridAutoRows: 'minmax(104px, auto)',
+  // Alt kenardan 12 + 44 px yer kaplayan azalt düğmesi kartın merkezini örtmesin.
+  gridAutoRows: 'minmax(128px, auto)',
 } as const;

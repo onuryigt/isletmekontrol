@@ -19,3 +19,7 @@ declare const __APP_VERSION__: string | undefined;
 
 /** D1-3: satış ekranında görünen sürüm (derlemede `VITE_APP_VERSION`, yoksa paket sürümü ve derleme günü). */
 export const APP_VERSION: string = (import.meta.env.VITE_APP_VERSION as string | undefined)?.trim() || (typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'geliştirme'); // i18n-ignore: sürüm etiketi (yalnız yerel derlemede görünür)
+
+// Sürüm etiketindeki yerel harfler ve ortadaki nokta HTTP başlığına doğrudan yazılamaz.
+const versionHeader = APP_VERSION?.replace(/[^ -~]+/g, '-').trim().slice(0, 40);
+export const APP_HEADERS: Readonly<Record<string, string>> = versionHeader ? { 'X-App-Version': versionHeader } : {};

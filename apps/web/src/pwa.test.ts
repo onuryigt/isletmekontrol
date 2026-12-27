@@ -34,6 +34,19 @@ describe('ana ekrana eklenebilir uygulama (PWA)', () => {
     expect(sw.fetched).toEqual([]);
   });
 
+  it('kesikken PIN simgesi yerel kopyadan gelir, işletme logosu ve başka görseller saklanmaz', async () => {
+    const sw = loadSw();
+    await sw.install();
+    sw.offline = true;
+    for (const [path, body] of [['/icons/icon.svg', 'svg'], ['/icons/icon-192.png', 'png']]) {
+      const icon = await sw.fetchEvent(path, 'no-cors');
+      expect(await icon?.text()).toBe(body);
+    }
+    for (const path of ['/api/pos/terminal/logo', '/api/pos/terminal/pin-cover', '/icons/other.svg', '/icons/icon.svg?v=1']) {
+      expect(await sw.fetchEvent(path, 'no-cors')).toBeNull();
+    }
+  });
+
   it('X-17/08 · iki ana önbellek silinince yedek açılır, tümü silinirse açıklama çıkar', async () => {
     const sw = loadSw();
     await sw.install();

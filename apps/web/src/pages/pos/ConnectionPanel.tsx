@@ -1,3 +1,5 @@
+import { useLanguage } from './terminalLanguage';
+import { CASH_DECISION_NOTICE } from './offline/rebase';
 /**
  * POS-10a: Bağlantı paneli (göstergeye dokununca). Durum ve nedeni, son
  * bağlantı zamanı, kuyruktaki işlemler (adisyon, işlem, kim, ne zaman, durum),
@@ -47,6 +49,7 @@ export const OFFLINE_CLOSED = [
 const probeLabel = (value?: boolean | null) => value == null ? 'Bekleniyor' : value ? 'Erişiliyor' : 'Erişilemiyor';
 
 export function ConnectionPanel() {
+  const { t: translateNotice } = useLanguage();
   const off = useOffline();
   const ds = useDs();
   const titleId = useId();
@@ -160,7 +163,7 @@ export function ConnectionPanel() {
                           <Typography variant="caption" color="text.secondary">
                             {e.staffName} · {timeOf(e.createdAt)}
                             {e.attempts ? ` · ${e.attempts}. deneme` : ''}
-                            {e.state === 'conflict' && e.conflict ? ` · ${e.conflict.message}` : ''}
+                            {e.state === 'conflict' && e.conflict ? ` · ${e.conflict.code === 'POS_CASH_DECISION_REQUIRED' ? translateNotice(CASH_DECISION_NOTICE.tr, CASH_DECISION_NOTICE.en) : e.conflict.message}` : ''}
                           </Typography>
                         </Box>
                         <Chip size="small" label={STATE_LABEL[e.state]} color={e.state === 'conflict' ? 'error' : e.state === 'auth' ? 'warning' : 'default'} variant={e.state === 'queued' ? 'outlined' : 'filled'} />

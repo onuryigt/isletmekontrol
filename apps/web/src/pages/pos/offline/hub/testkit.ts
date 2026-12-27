@@ -5,7 +5,7 @@
 import { memoryDb, type PosDb } from '../idb';
 import { OutboxFullError } from '../outbox';
 import type { HubEntry, HubTicket, RelayedOutboxEntry } from './protocol';
-import { HubServer, type HubTicketView, idbRelayLog, type RelayLog } from './server';
+import { HubServer, type HubServerDeps, type HubTicketView, idbRelayLog, type RelayLog } from './server';
 
 export const uuid = () => crypto.randomUUID();
 
@@ -19,7 +19,7 @@ export interface FakeHub {
 }
 
 /** Ana kasa: `db` paylaşılırsa yeniden başlama sınanır (kuyruk ve günlük kalır). */
-export function fakeHub(o: { db?: PosDb; queue?: RelayedOutboxEntry[]; tickets?: Map<string, HubTicketView>; clock?: { t: number }; boot?: string; relayLog?: RelayLog; limit?: number } = {}): FakeHub {
+export function fakeHub(o: { cloudPayment?: HubServerDeps['cloudPayment']; db?: PosDb; queue?: RelayedOutboxEntry[]; tickets?: Map<string, HubTicketView>; clock?: { t: number }; boot?: string; relayLog?: RelayLog; limit?: number } = {}): FakeHub {
   const db = o.db ?? memoryDb();
   const queue = o.queue ?? [];
   const tickets = o.tickets ?? new Map<string, HubTicketView>();
@@ -27,6 +27,7 @@ export function fakeHub(o: { db?: PosDb; queue?: RelayedOutboxEntry[]; tickets?:
   const limit = { n: o.limit ?? 500 };
   let temp = 0;
   const server = new HubServer({
+    cloudPayment: o.cloudPayment,
     terminalId: 'hub-1',
     name: 'Ana kasa',
     app: 'test',
@@ -36,6 +37,7 @@ export function fakeHub(o: { db?: PosDb; queue?: RelayedOutboxEntry[]; tickets?:
     ticket: (id) => tickets.get(id) ?? null,
     tableTicket: (tableId) => [...tickets.values()].find((v) => v.open && v.ticket.tableId === tableId)?.ticket.id ?? null,
     queued: (opId) => queue.some((q) => q.opId === opId),
+    otherPayments: (id, terminalId) => queue.some((q) => q.ticketId === id && q.cmd?.type === 'PAY' && q.terminalId !== terminalId),
     enqueue: async (e) => {
       if (queue.length >= limit.n) throw new OutboxFullError();
       queue.push(e);
