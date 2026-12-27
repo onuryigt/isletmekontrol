@@ -178,12 +178,14 @@ function RecipeForm({ target, businessId, recipe, loadError, onClose }: { target
   const menu = useSaleProducts(businessId, settled, chooseProduct && !picked);
   const looking = query !== settled || menu.isFetching || menu.isPlaceholderData;
   const options = looking || menu.isError ? [] : menu.data?.items ?? [];
-  const exact = options.filter(item => item.name.trim().normalize() === name.trim().normalize());
+  const normalizeName = (text: string) => text.trim().normalize().toLocaleLowerCase('tr-TR');
+  const exact = options.filter(item => normalizeName(item.name) === normalizeName(name));
   // Sunucu en fazla 200 sonuç döndürüyor. Kesilmiş listede tek eşleşme garanti değil.
   const match = picked ?? (exact.length === 1 && options.length < 200 ? exact[0] : null);
   const ambiguous = chooseProduct && !match && (exact.length > 0 || options.length >= 200);
   const checking = chooseProduct && !picked && !!query && (looking || menu.isError);
-  const [category, setCategory] = useState(recipe?.category ?? target.category ?? '');
+  const [categoryOverride, setCategory] = useState<string | undefined>(recipe?.category ?? target.category ?? undefined);
+  const category = categoryOverride ?? match?.category ?? '';
   const [salePrice, setSalePrice] = useState(tlInput(recipe?.salePrice ?? null));
   const [yieldQty, setYieldQty] = useState(recipe ? String(recipe.yieldQuantity).replace('.', ',') : '1');
   const [explode, setExplode] = useState(recipe?.explodeOnSale ?? true);
@@ -307,7 +309,6 @@ function RecipeForm({ target, businessId, recipe, loadError, onClose }: { target
                         isOptionEqualToValue={(item, value) => item.key === value.key}
                         onInputChange={(_, text, reason) => {
                           if (reason !== 'input' && reason !== 'clear') return;
-                          if (picked && category === (picked.category ?? '')) setCategory('');
                           setPicked(null);
                           setName(text);
                         }}
@@ -315,7 +316,7 @@ function RecipeForm({ target, businessId, recipe, loadError, onClose }: { target
                           if (!item || typeof item === 'string') return;
                           setPicked(item);
                           setName(item.name);
-                          setCategory(item.category ?? '');
+                          setCategory(undefined);
                         }}
                         renderOption={({ key, ...props }, item) => (
                           <li key={key} {...props}>

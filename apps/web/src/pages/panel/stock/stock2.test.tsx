@@ -108,6 +108,15 @@ describe('reçeteler', () => {
     expect(save).toBeEnabled();
   });
 
+  it('Türkçe harflerle tam yazılan adı doğru kod ve kategoriyle eşleştirir', async () => {
+    const { user, dialog, field } = await newRecipe([{ ...latte, name: 'IŞIK İçecek' }]);
+    await user.type(field, 'ışık içecek');
+    expect(await dialog.findByText('K-01')).toBeVisible();
+    expect(dialog.getByLabelText('Kategori')).toHaveValue('Sıcak');
+    await user.clear(field);
+    expect(dialog.getByLabelText('Kategori')).toHaveValue('');
+  });
+
   it('arama hatasını ürün yok gibi göstermez, yeniden denemede tek tam eşleşmeyi bulur', async () => {
     const { user, dialog, field, save } = await newRecipe([latte], true);
     await user.type(field, 'Latte');
