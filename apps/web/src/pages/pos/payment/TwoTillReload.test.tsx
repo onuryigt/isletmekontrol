@@ -2,10 +2,11 @@
  * Kesintide sayfa yenilenince iki kasa: ikinci kasa ana kasayı unutmaz, ana kasa
  * görevine döner. Her kasa kendi menü kopyasıyla açılır.
  */
+import { fireEvent, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  adisyon, ayir, bekle, bekleyeniAc, ikinciyiYenidenAc, kes, kesinKayit,
+  adisyon, ayir, bekle, ikinciyiYenidenAc, kes, kesinKayit,
   odemeler, onayla, nakitPenceresi, ozet, type Sahne, sahne, UCUNCU, uyarilar,
 } from '../twoTillTestKit';
 
@@ -27,7 +28,19 @@ describe('kesintide sayfa yenilenirse', () => {
     await kes(s);
     const id = await adisyon(s.ikinci!, ['Çay', 'Tost'], '₺75,00');
     const k = await ikinciyiYenidenAc(s);
-    if (!k.q.queryByLabelText('Toplam')?.textContent?.includes('75,00')) await bekleyeniAc(k, '₺75,00');
+    // Menü, saklanan adisyondan önce yüklenebilir. Açık adisyon, bekleyenler
+    // listesinde gösterilmez. Bu sahnede tek bir hesap var.
+    const acik = () => k.q.queryByLabelText('Toplam')?.textContent?.includes('₺75,00');
+    const bekleyen = await waitFor(() => acik() ? null : k.q.getByRole('button', { name: /^Bekleyenler \(1\)/ }), UZUN);
+    if (bekleyen && !acik()) {
+      fireEvent.click(bekleyen);
+      const secim = await waitFor(() => acik()
+        ? k.q.getByRole('button', { name: 'Kapat' })
+        : k.q.getByRole('button', { name: /devam et$/ }), UZUN);
+      fireEvent.click(secim);
+    }
+    await waitFor(() => expect(k.q.getByLabelText('Toplam')).toHaveTextContent('₺75,00'), UZUN);
+    await waitFor(() => expect(k.q.queryByRole('heading', { name: 'Bekleyen adisyonlar' })).not.toBeInTheDocument(), UZUN);
     // Üçüncü kasa hesabın tamamını ana kasadan geçirerek aldı.
     expect(await kesinKayit(s, id, UCUNCU, 7500, 7500)).toMatchObject({ result: 'accepted' });
     await bekle(3_000); // rolünü ve yayını öğrenmesi için süre
