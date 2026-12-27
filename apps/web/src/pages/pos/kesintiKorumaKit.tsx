@@ -50,7 +50,8 @@ export interface Istek { method: string; path: string; body?: Json; kisi: string
 
 /** `offlineServer` + kişi başına PIN, oturum ve işlem ayarı. `ops[kişi]` yoksa o kişinin ayar isteği yolda düşer. */
 export function korumaSunucusu(ops: Record<string, TerminalOps> = {}) {
-  const srv = offlineServer({ replay: true });
+  // İki görevli aynı ortak adisyonda farklı işlem izinlerini sınar.
+  const srv = offlineServer({ replay: true, ticketOwner: null });
   const asil = srv.fetchImpl;
   /** Cihazdan çıkan her istek; ağ kesikken denenenler de. */
   const istekler: Istek[] = [];

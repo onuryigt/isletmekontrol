@@ -73,7 +73,8 @@ describe('kayıtlı görev kullanılamıyor, kasa uygulaması da yeni açılmı�
 
   // Yeni açılan uygulama görevini sayfadan öğrenir; o ana kadar kaydında "ikinci kasa" yazmaz.
   it.each([['saat 2 saat geri alınmış', -2], ['görev kaydı 25 saatlik', 25]])('%s: başka kasanın ödediği hesaptan uyarısız para alınmaz', async (_ad, saat) => {
-    s = await sahne({ ikinci: true });
+    // Sunucu bu adisyonda açan kişinin kimliğini de gönderir (ticketOwner).
+    s = await sahne({ ikinci: true, ownTicket: true });
     fireEvent.click(s.ikinci!.q.getByRole('button', { name: /^Tost, ₺/ }));
     await bekle(3_000);
     const id = [...s.srv.tickets.keys()][0];
