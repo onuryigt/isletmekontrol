@@ -97,14 +97,17 @@ export class ChannelRequestLog implements OnModuleInit {
   /** Sırayla yazılır: tekrar sayımı bir önceki satıra bakar. */
   private tail: Promise<void> = Promise.resolve();
   private waiting = 0;
+  private lastAt = 0;
   constructor(private readonly db: PrismaService, private readonly drivers: DeliveryDrivers) {}
 
   onModuleInit() {
     this.drivers.record = (s, platform, r) => this.push(s, platform, r);
   }
 
-  private push(s: Scope, platform: string, r: ChannelResult, at = new Date()) {
+  private push(s: Scope, platform: string, r: ChannelResult) {
     if (this.db.closing || this.waiting >= MAX_WAITING) return;
+    // Aynı milisaniyedeki iki kaydın sırası belli kalsın: hangisinin son olduğu tekrar sayımını belirler.
+    const at = new Date((this.lastAt = Math.max(Date.now(), this.lastAt + 1)));
     this.waiting++;
     const work = this.tail.then(() => requestMetaStorage.exit(() => this.write(s, platform, r, at)))
       .catch((e: Error) => this.logger.warn(`Platform isteği kaydedilemedi: ${e.message}`))
