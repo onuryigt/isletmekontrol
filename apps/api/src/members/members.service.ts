@@ -30,7 +30,7 @@ import { buildInvitationToken, newInvitationSecret } from './invitation-token';
 import { tmsg } from '../i18n/msg';
 import { accountLanguage, requestLanguage } from '../i18n/language';
 import { customerUrl } from '../platform/portal';
-import { checkOnboardingInvitation } from './onboarding-invitation';
+import { checkOnboardingInvitation, hasPendingInvitation, invitationPending, lockInvitee } from './onboarding-invitation';
 import { loginTypeOf } from './login-type';
 import { MEMBER_ROW_INCLUDE, memberRow, unitViews } from './member-row';
 import { assertMemberVersion, memberVersion } from './member-version';
@@ -357,8 +357,12 @@ export class MembersService {
       if (!this.unitsCovered(access, 'MEMBER_MANAGE', units)) {
         throw new ForbiddenException('Yetkiniz dışındaki bir birime davet gönderemezsiniz.');
       }
+      await lockInvitee(tx, access.accountId, dto.email);
+      // Üyelik sonra okunur: davet tam bu arada kabul edilirse kişi üye olarak görülür.
+      const pending = await hasPendingInvitation(tx, access.accountId, dto.email);
       const existingMember = await tx.membership.findFirst({ where: { user: { email: dto.email } } });
       if (existingMember) throw new ConflictException('Bu kişi zaten hesapta.');
+      if (pending) throw invitationPending();
 
       // D1b: davette satış ekranı PIN'i (yalnız özeti saklanır).
       let posPinHash: string | null = null;
@@ -434,22 +438,31 @@ export class MembersService {
     return r;
   }
 
+  /** Bekleyen davetler; birim kapsamlı yönetici yalnız yönetebildiği birimlerin davetini görür. */
   listInvitations(access: Access) {
-    return this.db.run(access, (tx) =>
-      tx.invitation.findMany({
+    return this.db.run(access, async (tx) => {
+      const rows = await tx.invitation.findMany({
         where: { acceptedAt: null, revokedAt: null },
         select: { id: true, email: true, roleId: true, units: true, expiresAt: true, createdAt: true, posPinHash: true, sendCount: true, lastSentAt: true, firstOpenedAt: true, lastOpenedAt: true, openCount: true },
         orderBy: { createdAt: 'desc' },
-      }).then((rows) => {
-        const now = Date.now();
-        return rows.map(({ posPinHash, lastSentAt, ...r }) => ({
-          ...r,
-          hasPosPin: !!posPinHash,
-          lastSentAt: lastSentAt ?? r.createdAt,
-          expired: r.expiresAt.getTime() <= now,
-        }));
-      }),
-    );
+      });
+      const wide = access.scopeOf('MEMBER_MANAGE') === 'ACCOUNT';
+      const businessOf = wide ? null : new Map((await tx.branch.findMany({ select: { id: true, businessId: true } })).map((b) => [b.id, b.businessId]));
+      const visible = businessOf
+        ? rows.filter((r) => this.unitsCovered(access, 'MEMBER_MANAGE', (r.units as UnitDto[]).map((u) => ({
+            businessId: u.businessId ?? null,
+            branchId: u.branchId ?? null,
+            branchBusinessId: u.branchId ? businessOf.get(u.branchId) : undefined,
+          }))))
+        : rows;
+      const now = Date.now();
+      return visible.map(({ posPinHash, lastSentAt, ...r }) => ({
+        ...r,
+        hasPosPin: !!posPinHash,
+        lastSentAt: lastSentAt ?? r.createdAt,
+        expired: r.expiresAt.getTime() <= now,
+      }));
+    });
   }
 
   /**
@@ -460,6 +473,8 @@ export class MembersService {
    */
   async resendInvitation(access: Access, id: string, now = new Date()) {
     return this.db.run(access, async (tx) => {
+      const target = await tx.invitation.findUnique({ where: { id }, select: { email: true } });
+      if (target) await lockInvitee(tx, access.accountId, target.email);
       const inv = await tx.invitation.findUnique({ where: { id }, include: { role: { include: { permissions: true } } } });
       if (!inv || inv.acceptedAt || inv.revokedAt) throw new NotFoundException('Davet bulunamadı.');
       const units = await this.resolveUnits(tx, inv.units as UnitDto[]);
@@ -480,6 +495,8 @@ export class MembersService {
         throw new ConflictException({ statusCode: 409, code: 'INVITATION_RESEND_LIMIT', message: tmsg('Bu davet {sayi} kez gönderildi. Daveti iptal edip yenisini oluşturun.', { sayi: INVITATION_MAX_SENDS }) });
       }
       const wasExpired = inv.expiresAt.getTime() <= now.getTime();
+      // Süresi dolmuş davet yeniden canlanırken o arada açılmış davetin yanına ikincisi eklenmesin.
+      if (wasExpired && (await hasPendingInvitation(tx, access.accountId, inv.email, now))) throw invitationPending();
       const { secret, secretHash } = newInvitationSecret();
       const updated = await tx.invitation.update({
         where: { id },

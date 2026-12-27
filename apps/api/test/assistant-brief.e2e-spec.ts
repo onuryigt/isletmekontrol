@@ -140,4 +140,68 @@ describe('Asistan özeti • kişisel bildirim ve e-posta', () => {
     expect(await briefs().runAccount(owner.accountId, at(6, 10))).toBe(0);
     expect(await sent()).toBe(before + 1);
   });
+
+  it('duraklamış seçimi hiç seçilmemişten ayırır, diğer alanlar kaydedilince korur', async () => {
+    now = at(6, 11);
+    const view = async () => (await api().get(path).expect(200)).body;
+    const saved = async () => (await db.query('SELECT assistant_brief_branch_id AS id, assistant_brief_hour AS hour FROM notification_preferences WHERE account_id=$1', [owner.accountId])).rows[0];
+    expect((await as(app, other.token, other.accountId).get(path).expect(200)).body.assistantBriefPaused).toBe(false);
+    await api().put(path).send({ assistantBrief: brief() }).expect(200);
+    expect(await view()).toMatchObject({ assistantBriefPaused: false, assistantBrief: { enabled: true } });
+
+    // Dört duraklama yolu da aynı görünür; şubenin adı ve kimliği dönmez.
+    const second = (await api().post('/branches').send({ businessId: owner.businessId, name: 'Yedek' }).expect(201)).body.id;
+    const pauses: [() => Promise<unknown>, () => Promise<unknown>][] = [
+      [() => api().put('/modules/AI').send({ enabled: false }).expect(200), () => api().put('/modules/AI').send({ enabled: true }).expect(200)],
+      [() => api().put('/modules/SALES').send({ enabled: false }).expect(200), () => api().put('/modules/SALES').send({ enabled: true }).expect(200)],
+      [() => api().put('/ai/settings').send({ assistantEnabled: false }).expect(200), () => api().put('/ai/settings').send({ assistantEnabled: true }).expect(200)],
+      [() => api().post(`/branches/${owner.branchId}/archive`), () => api().post(`/branches/${owner.branchId}/restore`)],
+    ];
+    for (const [pause, resume] of pauses) {
+      await pause();
+      const paused = await view();
+      expect(paused).toMatchObject({ assistantBriefPaused: true, assistantBriefNextAt: null, assistantBrief: { enabled: false, branchId: null } });
+      expect(JSON.stringify(paused)).not.toContain(owner.branchId);
+      // Ekranın aldığı değerleri başka saatle ve başka tercihle geri kaydetmesi seçimi silmez.
+      const put = (await api().put(path).send({ assistantBrief: { ...paused.assistantBrief, sendHour: 12 }, categories }).expect(200)).body;
+      expect(put).toMatchObject({ assistantBriefPaused: true, assistantBrief: { enabled: false, branchId: null, sendHour: 12 } });
+      await api().put(path).send({ categories }).expect(200);
+      expect(await saved()).toEqual({ id: owner.branchId, hour: 12 });
+      await resume();
+      expect(await view()).toMatchObject({ assistantBriefPaused: false, assistantBrief: { enabled: true, branchId: owner.branchId, sendHour: 12 } });
+    }
+    now = at(7, 12);
+    expect(await briefs().runAccount(owner.accountId, now)).toBe(1);
+
+    await api().post(`/branches/${owner.branchId}/archive`);
+    const replaced = (await api().put(path).send({ assistantBrief: brief({ branchId: second }) }).expect(200)).body;
+    expect(replaced).toMatchObject({ assistantBriefPaused: false, assistantBrief: { enabled: true, branchId: second } });
+    const off = (await api().put(path).send({ assistantBrief: brief({ enabled: false, branchId: second }) }).expect(200)).body;
+    expect(off).toMatchObject({ assistantBriefPaused: false, assistantBrief: { enabled: false, branchId: null } });
+    await api().post(`/branches/${owner.branchId}/restore`);
+    expect((await saved()).id).toBeNull();
+  });
+
+  it('ekran duraklamışken erişim geri gelirse yalnız saati kaydetmek seçimi silmez', async () => {
+    now = at(8, 8);
+    const put = async (assistantBrief: object) => (await api().put(path).send({ assistantBrief }).expect(200)).body;
+    await put(brief());
+    await api().put('/modules/SALES').send({ enabled: false }).expect(200);
+    const stale = (await api().get(path).expect(200)).body;
+    expect(stale).toMatchObject({ assistantBriefPaused: true, assistantBrief: { enabled: false, branchId: null, sendHour: 9 } });
+    await api().put('/modules/SALES').send({ enabled: true }).expect(200);
+
+    expect(await put({ ...stale.assistantBrief, sendHour: 12 })).toMatchObject({
+      assistantBriefPaused: false, assistantBriefNextAt: at(8, 12).toISOString(),
+      assistantBrief: { enabled: true, branchId: owner.branchId, sendHour: 12 },
+    });
+    expect(await briefs().runAccount(owner.accountId, at(8, 9))).toBe(0);
+    now = at(8, 12);
+    expect(await briefs().runAccount(owner.accountId, now)).toBe(1);
+
+    // Şubeyi taşıyan açık kapatma seçimi siler; sonraki saat kaydı onu geri getirmez.
+    const off = await put(brief({ enabled: false }));
+    expect(off).toMatchObject({ assistantBriefPaused: false, assistantBriefNextAt: null, assistantBrief: { enabled: false, branchId: null } });
+    expect(await put({ ...off.assistantBrief, sendHour: 10 })).toMatchObject({ assistantBriefPaused: false, assistantBrief: { enabled: false, branchId: null, sendHour: 10 } });
+  });
 });
