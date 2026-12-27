@@ -187,6 +187,14 @@ it('kartı cihazda çekme talimatı açılmadan hesap ayrılır, çekim yapılma
   const id = await ac();
   await bekle(4000);
   const dialog = await nakitPenceresi(s.ikinci!, 'Kredi kartı');
+  const db = createPosDb(s.ikinci!.depo);
+  try {
+    const reviews = new PrintReviews(db, id => id);
+    expect(await reviews.interrupted(IKINCI)).toMatchObject([
+      { ticketId: id, methodId: KART, amount: 6000, card: true, confirmation: true, external: 'ASK' },
+    ]);
+    await expect(reviews.verify(IKINCI, id)).rejects.toThrow();
+  } finally { db.close(); }
   expect(await ayir(s, id, UCUNCU, 6000, 6000)).toMatchObject({ result: 'rejected', paymentUncertain: true });
   fireEvent.click(within(dialog).getByRole('button', { name: /Çekim yapılmadı/ }));
   await bekle(1000);

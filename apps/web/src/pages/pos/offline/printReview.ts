@@ -3,6 +3,7 @@ import type { PosDb } from './idb';
 
 // Gerçek ödeme kuyruğundan ayrı tutulur. Bu kayıt hiçbir zaman PAY'e dönüşmez.
 export interface PrintReview {
+  external?: 'ASK' | 'CHARGED';
   originTerminalId?: string;
   methodId?: string;
   expectedRemaining?: number;
@@ -68,12 +69,28 @@ export class PrintReviews {
         await this.db.ready;
         if (!this.db.persistent) throw review();
         await this.db.updateMeta<PrintReview[]>(key(terminalId), (pending = []) => {
+          if (entry.external === 'CHARGED') {
+            const previous = pending.find(r => r.opId === opId);
+            if (this.active.get(opId)?.external !== 'ASK' || previous?.external !== 'ASK' || previous.abandonBy ||
+                previous.ticketId !== entry.ticketId || previous.terminalId !== terminalId ||
+                previous.amount !== entry.amount || previous.membershipId !== entry.membershipId ||
+                previous.methodId !== entry.methodId || previous.expectedRemaining !== entry.expectedRemaining) throw review();
+            pending = pending.filter(r => r !== previous);
+          }
           if (pending.some(r => r.opId === opId || this.alias(r.ticketId) === this.alias(entry.ticketId))) throw review();
           return [...pending, { ...entry, confirmation: true }];
         }).catch(() => { throw review(); });
         durable = true;
+        if (entry.external) this.active.delete(opId);
       }
+      if (entry.external && !durable) throw review();
       return await run(() => { retained = true; });
+    } catch (error) {
+      if (entry.external) {
+        this.active.delete(opId);
+        retained = true;
+      }
+      throw error;
     } finally {
       // Kesinleşen ödemeyi kayıt temizliği yüzünden başarısız gösterme.
       try {

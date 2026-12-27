@@ -151,6 +151,9 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
     <Dialog open={allowed && open && pinFor !== scope} onClose={() => setOpen(false)} aria-labelledby="print-review-title">
       <DialogTitle id="print-review-title">{label}</DialogTitle>
       <DialogContent>
+        {entry.external && <Alert severity="warning">{entry.external === 'ASK'
+          ? t('Karttan para çekildi mi? Cihazın son işlemini kontrol edin.', 'Was the card charged? Check the last terminal transaction.')
+          : t('Kart çekimi onaylandı. Kayıt doğrulanana kadar tekrar çekim yapmayın.', 'Charge confirmed. Do not charge again while the record is being checked.')}</Alert>}
         <Typography>{entry.confirmation ? t('Ödeme belirsiz. Tekrar para almayın.', 'Payment uncertain. Do not collect again.') : t('Fiş basımı yarıda kaldı. Fiş tek başına ödeme kanıtı değildir.', 'Printing was interrupted. The receipt alone does not confirm payment.')}</Typography>
         <Typography sx={{ my: 1 }}>{entry.card
           ? t('Kart cihazını ve ödeme geçmişini kontrol edin. Yeniden çekim yapmayın.', 'Check the card terminal and payment history. Do not charge again.')
@@ -160,6 +163,7 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
         <Alert severity="warning">{difference === entry.opId
           ? t('İşlem kasa farkında. Yeniden tahsil etmeyin.', 'Cash discrepancy recorded. Do not collect again.')
           : entry.abandonBy ? t('Alınmadı kararı sunucuda doğrulanana kadar ödeme kapalı.', 'Payment is blocked until the server confirms the decision.')
+          : entry.external === 'CHARGED' ? t('Ödeme kaydı kontrol ediliyor.', 'Checking the payment record.')
           : t('Yalnız para alınmadıysa işlemi kapatın. Bu işlem iade yapmaz.', 'Only close this attempt if no money was collected. This does not issue a refund.')}</Alert>
         {error && allowed && <Alert severity="error">{reason?.id === entry.opId && reason.status === 404
           ? t('Sunucuda kapatma işlemi bulunamadı. Ödeme kilitli kaldı. Sunucu sürümünü kontrol edin.', 'Close operation unavailable. Payment remains locked. Check the server version.')
@@ -169,7 +173,7 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
       </DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap', '& button': { minHeight: 48 } }}>
         <Button disabled={busy} onClick={() => setOpen(false)}>{t('Sonra', 'Later')}</Button>
-        {!recorded && !entry.abandonBy && difference !== entry.opId && (defer || missing === entry.opId) &&
+        {entry.external !== 'CHARGED' && !recorded && !entry.abandonBy && difference !== entry.opId && (defer || missing === entry.opId) &&
           <Button disabled={busy} onClick={() => void resolve()}>{defer
             ? t('Para alınmadı, bağlantıyı bekle', 'Not collected, wait for connection')
             : t('Para alınmadı, işlemi kapat', 'Not collected, close attempt')}</Button>}

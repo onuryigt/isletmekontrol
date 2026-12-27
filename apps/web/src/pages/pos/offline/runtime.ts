@@ -1,4 +1,4 @@
-import { ResultQueue, partialSettlement } from './hub/cloudResult';
+import { ResultQueue, partialSettlement, settlementProof } from './hub/cloudResult';
 import type { CloudResult } from './hub/protocol';
 import { fillWords } from '../terminalWords';
 import { openingService, trackPriceLifetime, type PriceRules } from '../automaticPricing';
@@ -1316,8 +1316,27 @@ export class OfflineRuntime {
     if (status.cashDiff) return 'difference';
     if (status.ticketId && status.ticketId !== ticketId) return 'unknown';
     if (status.ticket && status.ticket.id !== ticketId) return 'unknown';
-    if (status.applied === false && status.abandoned?.at && status.ticketId === ticketId && !status.payment) return 'abandoned';
+    const hold: NewOutboxEntry | undefined = row.external && row.methodId && row.expectedRemaining ? {
+      terminalId: row.terminalId, opId: row.opId, ticketId: row.ticketId, membershipId: row.membershipId,
+      staffName: row.staffName ?? '', kind: 'COMMAND', offline: false, createdAt: row.at,
+      cmd: { type: 'PAY', mode: 'AMOUNT', amount: row.amount, paymentMethodId: row.methodId, expectedRemaining: row.expectedRemaining },
+    } : undefined;
+    if (row.external && !hold) return 'unknown';
+    if (status.applied === false && status.abandoned?.at && status.ticketId === ticketId && !status.payment) {
+      if (hold) await this.results.save(hold, { status: 'REJECTED' });
+      return 'abandoned';
+    }
     if (status.applied !== true || !status.ticket || !status.payment?.id || status.payment.amount !== row.amount) return 'unknown';
+    if (hold) {
+      const payment = status.payment;
+      const item = status.ticket.payments.find(p => p.id === payment.id);
+      if (!item || item.paymentMethodId !== row.methodId || item.amount !== row.amount || item.status !== payment.status) return 'unknown';
+      const remaining = status.ticket.remaining ?? status.ticket.total - status.ticket.paidTotal;
+      if (item.status === 'FAILED' || item.status === 'VOIDED' || (item.status === 'SUCCESS' && remaining > 0)) {
+        const proof = item.status === 'SUCCESS' && this.hub.mirror.hub?.settlementProof ? settlementProof(status.ticket, item.id) : undefined;
+        await this.results.save(hold, { status: item.status, paymentId: item.id, version: status.ticket.version, remaining, ...(proof && { proof }) });
+      }
+    }
     await this.publishSettlement(status.ticket);
     if (!current()) return 'unknown';
     if (status.payment.status === 'SUCCESS') return 'recorded';

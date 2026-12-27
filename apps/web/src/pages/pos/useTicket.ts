@@ -671,11 +671,22 @@ export function useTicket(
   }, [rt, optimisticNow, tr]);
 
   const external = useRef<NewOutboxEntry | undefined>(undefined);
+  useEffect(() => () => {
+    const pending = external.current;
+    if (pending) rt.printReviews.finish(pending.opId);
+  }, [rt]);
+  const releaseExternal = useCallback(async (hold: NewOutboxEntry) => {
+    try {
+      await rt.results.save(hold, { status: 'REJECTED' });
+      await rt.printReviews.remove(hold.terminalId, hold.opId);
+    } finally { rt.printReviews.finish(hold.opId); }
+  }, [rt]);
   const cancelExternal = useCallback((attempted = false) => {
     const saved = external.current;
     external.current = undefined;
-    if (saved && !attempted) void rt.results.save(saved, { status: 'REJECTED' }).catch(() => {});
-  }, [rt]);
+    if (saved && !attempted) void releaseExternal(saved).catch(() => {});
+    else if (saved) rt.printReviews.finish(saved.opId);
+  }, [rt, releaseExternal]);
   const prepareExternal = useCallback(async (methodId: string, amount: number, ticket: Ticket) => {
     const staff = rt.staff;
     const terminalId = rt.terminalId;
@@ -699,13 +710,19 @@ export function useTicket(
       staffName: staff.name, createdAt: new Date().toISOString(), offline: false,
       cmd: { type: 'PAY', mode: 'AMOUNT', paymentMethodId: methodId, amount, expectedRemaining: remaining },
     };
+    // Pencere gösterilmeden önce aynı kimlikle yeniden bulunabilecek bir iz bırak.
+    await rt.printReviews.begin({
+      opId: hold.opId, ticketId: ticket.id, terminalId, membershipId: staff.membershipId, staffName: staff.name,
+      amount, at: hold.createdAt, ticket: rt.ticketName(ticket.id), card: true, confirmation: true,
+      external: 'ASK', methodId, expectedRemaining: remaining,
+    });
     const ack = await rt.hub.payCheck(hold, undefined, 'hold').catch(() => null);
     if (!current() || ack?.kind !== 'accepted' || ack.response.cloudHeld !== true || ack.response.opId !== hold.opId) {
-      if (ack?.kind !== 'rejected') void rt.results.save(hold, { status: 'REJECTED' }).catch(() => {});
+      await releaseExternal(hold).catch(() => {});
       throw new ApiError(409, ack?.kind === 'rejected' && ack.response.message || 'Hesap ayrılamadı. Kart çekmeyin.', 'POS_HUB_CARD_HELD');
     }
     external.current = hold;
-  }, [rt]);
+  }, [rt, releaseExternal]);
 
   const runPay = useCallback(
     async (cmd: PayCommand, o: { queue: boolean; cash?: boolean; card?: boolean; cashFallback?: boolean; label?: string; force?: boolean }): Promise<{ ticket: Ticket; queued: boolean; paymentId?: string | null }> => {
@@ -762,6 +779,7 @@ export function useTicket(
       }
       const opId = prepared?.opId ?? newOpId();
       return rt.printReviews.confirm({
+        ...(prepared && { external: 'CHARGED' as const, methodId: cmd.paymentMethodId, expectedRemaining }),
         terminalId, opId, ticketId, membershipId: staff.membershipId, ticket: rt.ticketName(ticketId),
         amount: cmd.amount ?? expectedRemaining ?? 0, card: !!(o.card || cmd.matchLater), at: new Date().toISOString(),
       }, async retain => {

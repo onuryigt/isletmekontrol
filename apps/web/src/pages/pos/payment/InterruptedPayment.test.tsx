@@ -150,3 +150,25 @@ it.each([[400, /Sunucu kapatma bilgilerini kabul etmedi/], [404, /Sunucuda kapat
     expect(await screen.findByText(text)).toHaveTextContent('Ödeme kilitli kaldı');
     await expect(rt.verifyBeforePayment('t')).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
   });
+
+it.each(['ASK', 'CHARGED'] as const)('harici kart yeniden açıldığında çekim durumu korunur (%s)', async external => {
+  const { rt, query, abandon } = await setup();
+  await rt.printReviews.remove('k', 'op');
+  await rt.printReviews.begin({ ...row, external, confirmation: true, methodId: 'kart', card: true, expectedRemaining: row.amount });
+  rt.printReviews.finish('op');
+  query.mockResolvedValue(missing);
+  render(<InterruptedPayment rt={rt} terminalId="k" member="first" />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Kontrol et' }));
+  if (external === 'CHARGED') {
+    expect(await screen.findByText(/Kart çekimi onaylandı/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Para alınmadı/ })).toBeNull();
+  } else {
+    expect(await screen.findByText(/Karttan para çekildi mi/)).toBeVisible();
+    abandon.mockResolvedValue({ ...missing, ticketId: 't', abandoned: { at: row.at, byName: 'Mert' } });
+    const send = vi.spyOn(rt.results, 'save');
+    await userEvent.click(await screen.findByRole('button', { name: 'Para alınmadı, işlemi kapat' }));
+    await waitFor(() => expect(send).toHaveBeenCalledWith(expect.objectContaining({
+      opId: 'op', terminalId: 'k', ticketId: 't', cmd: expect.objectContaining({ amount: 3500, paymentMethodId: 'kart' }),
+    }), { status: 'REJECTED' }));
+  }
+});
