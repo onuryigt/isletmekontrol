@@ -332,18 +332,24 @@ export function createPosDb(factory?: IDBFactory | null, name = POS_DB_NAME): Po
       const rows = queue.getAll();
       const snapshot = store.get(snapshotKey);
       let removed = false;
+      let failure: unknown;
       snapshot.onsuccess = () => {
-        // İstekler aynı işlemde, sırayla tamamlanır. Başka sekme araya yazamaz.
-        if (!matches(rows.result as T[])) return;
-        const open = snapshot.result as Record<string, unknown> | undefined;
-        if (open) {
-          delete open[ticketId];
-          store.put(open, snapshotKey);
+        try {
+          // İstekler aynı işlemde, sırayla tamamlanır. Başka sekme araya yazamaz.
+          if (!matches(rows.result as T[])) return;
+          const open = snapshot.result as Record<string, unknown> | undefined;
+          if (open) {
+            delete open[ticketId];
+            store.put(open, snapshotKey);
+          }
+          queue.delete(seq);
+          removed = true;
+        } catch (err) {
+          failure = err;
+          tx.abort();
         }
-        queue.delete(seq);
-        removed = true;
       };
-      await done;
+      await done.catch(err => { throw failure ?? err; });
       return removed;
     },
     async deleteIf<T>(s: StoreName, key: IDBValidKey, matches: (current: T) => boolean) {

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { ApiError } from '../../../api/client';
 import type { Ticket, TicketLine } from '../../../lib/pos';
-import { IDBFactory } from 'fake-indexeddb';
+import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 
 import { createPosDb, memoryDb, type PosDb } from './idb';
 import { type NewOutboxEntry, Outbox } from './outbox';
@@ -328,6 +328,43 @@ describe('eşitleyici (sync)', () => {
 
   const receipt = { id: 'p1', kind: 'CASH', name: 'Nakit', amount: 2000, tendered: null, change: 0, status: 'SUCCESS', offline: true, matchStatus: null };
   const refund = { id: 'd1', amount: 2000, resolution: 'REFUNDED', reason: 'CLOSED' };
+
+  it('ödeme silinemediğinde açık adisyon da korunur ve aynı işlem yeniden doğrulanabilir', async () => {
+    const factory = new IDBFactory();
+    const db = createPosDb(factory);
+    const peer = createPosDb(factory);
+    const s = setup({ db });
+    try {
+      const { id } = await s.openOffline([]);
+      s.flags.offline = false;
+      await s.engine.drain();
+      s.engine.stop();
+      const snapshots = new Snapshots(db);
+      await snapshots.saveTicket(s.srv.tickets.get(id)!);
+      const entry = await s.outbox.add(s.base({
+        ticketId: id, maybeSent: true, cmd: { type: 'PAY', paymentMethodId: 'cash', amount: 2000, mode: 'AMOUNT' },
+      }));
+      const finish = () => snapshots.finishTransfer(id, key => s.outbox.finishVerifiedPayment(entry, key));
+      const remove = IDBObjectStore.prototype.delete;
+      const fault = vi.spyOn(IDBObjectStore.prototype, 'delete').mockImplementation(function (this: IDBObjectStore, key) {
+        if (this.name === 'outbox' && key === entry.seq) throw new Error('Ödeme kaydı silinemedi');
+        return remove.call(this, key);
+      });
+      try {
+        await expect(finish()).rejects.toThrow('Ödeme kaydı silinemedi');
+      } finally { fault.mockRestore(); }
+      const other = new Outbox(peer);
+      await other.ready;
+      const cached = new Snapshots(peer);
+      expect(other.byOp(entry.opId)).toBeDefined();
+      expect((await cached.ticket(id))?.id).toBe(id);
+      expect(s.outbox.byOp(entry.opId)).toBeDefined();
+      await expect(finish()).resolves.toBe(true);
+      await other.reload();
+      expect(other.byOp(entry.opId)).toBeUndefined();
+      expect(await cached.ticket(id)).toBeNull();
+    } finally { s.engine.stop(); }
+  });
 
   it.each(['aynı hesap', 'başka hesap', 'bahşiş değişti', 'aynı kayıt'])(
     'devredilen ödemenin disk kontrolü ve açık kopyanın temizliği tek işlem (%s)', async durum => {
