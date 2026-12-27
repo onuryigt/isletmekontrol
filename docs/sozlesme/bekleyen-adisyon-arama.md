@@ -8,4 +8,5 @@ Sunucu hazır, ekran yapılmadı. Eski istek aynı yanıtı alır.
   - `skip`: baştan atlanacak kayıt sayısı.
 - Yanıt yine adisyon dizisidir. Bekleyenlerde en çok 100, son satışlarda en çok 30 kayıt gelir. Dizi doluysa sonraki sayfa `skip` ile istenir; araya yeni adisyon girebileceği için ekran kayıtları kimliğiyle birleştirir.
 - Dünden kalanları ayrı göstermek için `OLDEST` ve satırdaki `openedAt` yeter.
+- `GET /pos/tickets/count` aynı `view` ve `q` ile bütün listenin sayısını verir: `{ "count": 123 }`. Kişinin göremediği adisyonlar sayılmaz, `skip` ve `sort` etkisizdir.
 - Kesintide arama cihazdaki liste üzerinde yapılır.

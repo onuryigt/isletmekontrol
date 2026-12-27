@@ -180,7 +180,7 @@ describe('Uygulama ödemesi · kasada iade', () => {
     post.mockRestore();
     // Ödeme işlenmeden adisyon kapandı; kasiyer yeniden açıp elle işler.
     const app = (await k.rows(`SELECT id FROM pos_payment_methods WHERE business_id = $1 AND kind = 'MOBILE' AND provider = 'UYGULAMA'`, k.a.businessId))[0].id;
-    const cash = (await k.a.api.post('/pos/payment-methods').send({ ...k.q, kind: 'CASH', name: 'Nakit' }).expect(201)).body.id;
+    const cash = (await k.a.api.get('/pos/payment-methods').query(k.q).expect(200)).body.methods.find((x: any) => x.kind === 'CASH').id;
     expect((await k.cmd(o.ticketId, { type: 'PAY', paymentMethodId: cash, mode: 'FULL' })).status).toBe(200);
     expect(await pos.postPayment(k.a.accountId, paymentId)).toBe('FAILED');
     expect((await k.cmd(o.ticketId, { type: 'REOPEN', ...why('REOPEN') })).status).toBe(200);
