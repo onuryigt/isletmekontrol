@@ -35,7 +35,8 @@ import { checkEnd, conflict, countedCash, dayClosed, declaration, expected, kind
 import { cashLines, countForeign } from '../foreign-cash';
 import { coverAtClose, dayExpired, tillState } from './session-day';
 import { cashInTill, clearTillCash, onlySession, systemTotals, tillCash, tillCashView } from './till-cash';
-import { MAIN_TILL, openMinutes, overdueTill } from './tills';
+import { listTills, mainTill, openMinutes, overdueTill, terminalTillId, tillName, tillNames, tillScope } from './tills';
+import { cashTransfer, closedTills } from './transfers';
 import { assignMoney, dayMoney, type Late, lateRefunds, lateSum, lateView, lockUnassigned, loose, type MoneyRows, oneUnit, outsideTotals, type OutsideTotals, sessionMoney, share, type Share } from './sessions';
 import { isDayClosed, unfinishedDays } from './days';
 import { seesAllTickets, visibleTickets } from '../ticket-visibility';
@@ -56,7 +57,7 @@ const logged = (stats: Stats) => stats.currencies.length > 1 ? 0 : stats.revenue
 const missing = () => new NotFoundException('Kasa kaydı bulunamadı.');
 const permission = (ctx: StaffCtx, key: string) => ctx.access.coversBranch(key, { id: ctx.branchId, businessId: ctx.businessId });
 const scope = (ctx: StaffCtx) => ({ accountId: ctx.accountId, branchId: ctx.branchId });
-const active = (tx: Tx, branchId: string) => tx.posDrawerSession.findFirst({ where: { branchId, closedAt: null } });
+const active = (tx: Tx, branchId: string, drawerId: string) => tx.posDrawerSession.findFirst({ where: { branchId, drawerId, closedAt: null } });
 
 /** Bildirim işareti sunucunun iç kaydıdır, yanıta girmez. */
 const sessionView = <T extends { openWarnedAt: Date | null }>({ openWarnedAt: _, ...session }: T) => session;
@@ -79,7 +80,7 @@ async function carried(tx: Tx, s: PosDrawerSession, before?: PosDrawerSession): 
 }
 type Till = Carried & { cashierId: string; drawerId: string; name: string; sessionId: string; cashier: string; opening: number; cash: number; carryOver: number;
   diff: SessionCount['diff']; totalDiff: number; share: Share };
-const tillView = (s: PosDrawerSession, count: Pick<SessionCount, 'cash' | 'diff' | 'totalDiff'>, carryOver: number, part: Share, before: Carried): Till => ({ drawerId: s.drawerId, name: MAIN_TILL,
+const tillView = (name: string, s: PosDrawerSession, count: Pick<SessionCount, 'cash' | 'diff' | 'totalDiff'>, carryOver: number, part: Share, before: Carried): Till => ({ drawerId: s.drawerId, name,
   sessionId: s.id, cashier: s.cashier, cashierId: s.cashierId, opening: s.opening, cash: count.cash, carryOver, diff: count.diff, totalDiff: count.totalDiff, share: part, ...before });
 /**
  * Gün sonunun yanıtı. Başkasının sayımı ve onu ele veren gün toplamı yalnız rapor
@@ -153,11 +154,26 @@ export class DrawerService {
   constructor(private db: PrismaService, private fiscal: FiscalEnd, private receipts: PosReceiptsService,
     private queue: PosPrintQueueService, private storage: FinanceDocumentStorage, private events: PosEventsService) {}
 
+  /**
+   * İşlemin yapılacağı kasa: verilmezse bu cihazın kasası. Başka kasada yalnız yönetici işlem
+   * yapar. Tek kasalı şubede cihazın kasası her zaman Ana kasadır.
+   */
+  private async till(tx: Tx, ctx: StaffCtx, id?: string) {
+    const main = await mainTill(tx, scope(ctx));
+    const tills = await listTills(tx, ctx.branchId);
+    const ownId = await terminalTillId(tx, ctx) ?? main.id;
+    const drawer = tills.find(t => t.id === (id ?? ownId));
+    if (!drawer) throw missing();
+    if (drawer.id !== ownId && !permission(ctx, 'POS_MANAGE'))
+      throw new ForbiddenException({ statusCode: 403, code: 'TILL_OTHER', message: tmsg('Bu cihaz başka kasaya bağlı. O kasada yalnız yönetici işlem yapabilir.') });
+    return { drawer, tills, multi: tills.length > 1 };
+  }
+
   /** `seen`: işlemin girildiği ekranda açık görünen oturum. Verilmezse bakılmaz. */
   private async current(tx: Tx, ctx: StaffCtx, drawerId?: string, seen?: string) {
-    const s = await active(tx, ctx.branchId);
+    const { drawer } = await this.till(tx, ctx, drawerId);
+    const s = await active(tx, ctx.branchId, drawer.id);
     if (!s) refuse({ ...tillRequired(), message: tmsg('Önce kasayı başlatın.') });
-    if (drawerId && drawerId !== s.drawerId) throw missing();
     if (!await canPayHere(tx, ctx)) throw new ForbiddenException();
     // "Kasayı devralın" demeden önce: ekran eskiyse kişi işlemi yeni kasaya yazmasın.
     sameSession(s, seen);
@@ -182,18 +198,23 @@ export class DrawerService {
       const site = await coveredBranch(tx, ctx.access, ctx.branchId, ['POS_TAKE_PAYMENT']);
       const now = new Date();
       const p = await period(tx, site, now);
-      const s = await active(tx, ctx.branchId);
+      const own = await terminalTillId(tx, ctx);
+      const tills = await listTills(tx, ctx.branchId);
+      const s = own && await active(tx, ctx.branchId, own);
       const till = s && tillState(p.site, s, now);
-      return till ? { open: !till.expired, ...till, overdue: overdueTill(s, businessToday(p.site, now)), ...tillCashView(await tillCash(tx, site, s, now), permission(ctx, 'POS_REPORTS_VIEW')) } : { open: false, overdue: false };
+      const drawer = tills.length > 1 ? { drawerId: own, drawerName: tillName(tills.find(t => t.id === own)) } : {};
+      return till ? { ...drawer, open: !till.expired, ...till, overdue: overdueTill(s, businessToday(p.site, now)), ...tillCashView(await tillCash(tx, site, s, now), permission(ctx, 'POS_REPORTS_VIEW')) } : { ...drawer, open: false, overdue: false };
     });
   }
 
-  state(ctx: StaffCtx) {
+  /** `drawerId`: yöneticinin bakmak istediği başka kasa. Verilmezse cihazın kasası. */
+  state(ctx: StaffCtx, drawerId?: string) {
     return this.db.run(ctx, async tx => {
       const { branchId, accountId, businessId } = ctx;
       const site = await coveredBranch(tx, ctx.access, branchId, ['POS_TAKE_PAYMENT','POS_REPORTS_VIEW']);
-      const drawer = await tx.posDrawer.upsert({ where: { branchId }, create: scope(ctx), update: {} });
-      const session = await active(tx, branchId);
+      const { drawer, tills, multi } = await this.till(tx, ctx, drawerId);
+      const opens = await tx.posDrawerSession.findMany({ where: { accountId, branchId, closedAt: null } });
+      const session = opens.find(s => s.drawerId === drawer.id) ?? null;
       const now = new Date();
       const p = await period(tx, site, now, session ? dayOf(session.businessDate) : undefined);
       const previous = await tx.cashClosing.findFirst({ where: { branchId, businessDate: { lt: new Date(p.day) } }, orderBy: { businessDate: 'desc' } });
@@ -202,10 +223,10 @@ export class DrawerService {
       const parts = await earlierParts(tx, accountId, branchId, p.day);
       const lastPart = parts.days.at(-1)?.dayCloseId ? await tx.posDayClose.findFirst({ where: { accountId, branchId, id: parts.days.at(-1)!.dayCloseId! }, select: { fiscalZ: true } }) : null;
       const todays = closed ? await tx.cashClosing.findFirst({ where: { accountId, branchId, businessDate: new Date(p.day) }, select: { status: true } }) : null;
-      const last = await tx.posDrawerSession.findFirst({ where: { accountId, branchId, businessDate: { lte: new Date(p.day) }, closedAt: { not: null } },
+      const last = await tx.posDrawerSession.findFirst({ where: { accountId, branchId, drawerId: drawer.id, businessDate: { lte: new Date(p.day) }, closedAt: { not: null } },
         orderBy: [{ businessDate: 'desc' }, { closedAt: 'desc' }], select: { businessDate: true, carryOver: true } });
-      // Gün sonu bekleyen sayımda bırakılan para, eski finans kapanışından yenidir.
-      const counted = last && !(closed && dayOf(last.businessDate) === p.day) && (!previous || last.businessDate > previous.businessDate) ? last : null;
+      // Gün sonu bekleyen sayımda bırakılan para, eski finans kapanışından yenidir. Çok kasada kapanış bütün kasaların toplamıdır, önerilmez.
+      const counted = multi ? last : last && !(closed && dayOf(last.businessDate) === p.day) && (!previous || last.businessDate > previous.businessDate) ? last : null;
       const unmatched = await tx.posFiscalTicket.findMany({ where: { accountId, branchId, state: 'UNMATCHED' },
         select: { ticketId: true, reason: true } });
       const numbers = unmatched.length ? await tx.posTicket.findMany({ where: { accountId, branchId, id: { in: unmatched.map(t => t.ticketId) },
@@ -217,7 +238,7 @@ export class DrawerService {
       const control = await checks(tx, p, now);
       const open = await this.ownOnly(tx, ctx, control.open);
       const issues = await mismatches(tx, branchId, await sales(tx, p));
-      const expenses = await tx.expense.findMany({ where: { branchId, businessDate: new Date(p.day), paymentMethod: 'CASH_REGISTER', deletedAt: null },
+      const expenses = await tx.expense.findMany({ where: { branchId, businessDate: new Date(p.day), paymentMethod: 'CASH_REGISTER', deletedAt: null, ...(multi ? { drawerSessionId: { in: session ? [session.id] : [] } } : {}) },
         select: { id: true, categoryId: true, description: true, amount: true, createdByName: true, createdAt: true, source: true }, orderBy: { createdAt: 'desc' } });
       const categories = await tx.expenseCategory.findMany({ where: { businessId, archivedAt: null }, select: { id: true, name: true }, orderBy: { sortOrder: 'asc' } });
       const terminals = await tx.posTerminal.findMany({ where: { branchId, revokedAt: null }, select: { id: true, name: true } });
@@ -227,26 +248,34 @@ export class DrawerService {
       const payer = await canPayHere(tx, ctx);
       // Kasadan bağımsızdır: günün bütün kasaları aynı süreyi kullanır (docs/pos-8.md "Açık adisyonun devri").
       const expired = dayExpired(p.site, p.day, now);
-      const block = await this.finishBlock(tx, p, { session, counted: days.length, closed, control, past: p.day < today, expired });
-      const unfinished = (await unfinishedDays(tx, accountId, [branchId])).map(d => d.businessDate).filter(d => d < today && (!session || d !== dayOf(session.businessDate)));
+      // Günün başka kasası açıksa gün bitmez.
+      const openToday = opens.filter(s => dayOf(s.businessDate) === p.day);
+      const tillScopeHere = await tillScope(tx, { branchId, drawerId: drawer.id });
+      const own = tillScopeHere ? await checks(tx, p, now, { scope: tillScopeHere, sessionId: session?.id ?? randomUUID() }) : control;
+      const ownQueues = tillScopeHere ? (await offlineChecks(tx, p, tillScopeHere)).queues : offline.queues;
+      const block = await this.finishBlock(tx, p, { tillsOpen: openToday.length > 0, counted: days.length, closed, control, past: p.day < today, expired });
+      const unfinished = (await unfinishedDays(tx, accountId, [branchId])).map(d => d.businessDate).filter(d => d < today && !opens.some(s => dayOf(s.businessDate) === d));
       const late = session ? await tx.posTicketPayment.findMany({ where: { accountId, drawerSessionId: session.id, offline: true, status: 'SUCCESS',
         clientAt: { lt: session.openedAt } }, select: { kind: true, amount: true, tip: true } }) : [];
       return { id: drawer.id, session: session && { ...sessionView(session), overdue: overdueTill(session, today), openedMinutes: openMinutes(session, now), ...await carried(tx, session) },
         spotCounts: counts.map(c => c.view), spotCountKinds: await countKinds(tx, businessId), foreignCurrencies: (await tx.posCurrencyRate.findMany({ where: { businessId }, select: { code: true }, orderBy: { code: 'asc' } })).map(r => r.code).filter(c => c !== currencyCode(ctx.currency)), spotCountsToDecide: toDecide, currency: currencyCode(ctx.currency), day: p.day, timezone: site.tz, from: p.from, to: p.to, closed, till,
         fiscalZ: closed ? lastPart?.fiscalZ ?? days.map(d => snapshotOf(d)?.fiscalZ).find(Boolean) : undefined,
-        unmatched: numbers.map(t => ({ ...t, reason: reasons.get(t.id) })), suggested: (counted ?? previous)?.carryOver ?? null,
+        unmatched: numbers.map(t => ({ ...t, reason: reasons.get(t.id) })), suggested: (counted ?? (multi ? null : previous))?.carryOver ?? null,
         canReport, canSpotCount: !!session && canSpotCount(ctx, session.cashierId), acceptsRequestId: true, acceptsSessionId: true, canOpenDrawer: permission(ctx, 'POS_CASH_DRAWER'), canApprove: permission(ctx, 'POS_APPROVE'),
         people: people.map(m => ({ id: m.membershipId, name: m.fullName, approve: m.access.coversBranch('POS_APPROVE', site) })),
         terminals, control: { ...control, open, issues: issues.length, offline }, expenses, categories, denominations: DENOMINATIONS,
         timeline: canReport ? await history(tx, accountId, branchId, p.from, p.to) : [],
-        drawer: { id: drawer.id, name: MAIN_TILL, main: true }, part: session?.part ?? (closed ? Math.max(1, parts.part - 1) : parts.part),
+        drawer: { id: drawer.id, name: tillName(drawer), main: drawer.main }, multi, part: session?.part ?? (closed ? Math.max(1, parts.part - 1) : parts.part),
         canReopenDay: closed && parts.days.length > 0 && p.day === today && payer && todays?.status !== 'APPROVED', reopened: parts.days.filter(d => d.reopenedAt).map(d => ({ part: d.part, at: d.reopenedAt, by: d.reopenedBy, reason: d.reopenReason })),
-        tills: [{ id: drawer.id, name: MAIN_TILL, main: true, countedToday: days.length, session: session && { id: session.id, cashier: session.cashier,
-          openedAt: session.openedAt, businessDate: dayOf(session.businessDate), overdue: overdueTill(session, today) } }],
-        canFinishDay: !session && !closed && days.length > 0, finishBlock: block, carriesOpenTickets: expired,
+        tills: tills.map(d => {
+          const s = opens.find(x => x.drawerId === d.id);
+          return { id: d.id, name: tillName(d), main: d.main, countedToday: days.filter(x => x.drawerId === d.id).length, session: s ? { id: s.id, cashier: s.cashier,
+            openedAt: s.openedAt, businessDate: dayOf(s.businessDate), overdue: overdueTill(s, today) } : null };
+        }),
+        canFinishDay: !openToday.length && !closed && days.length > 0, finishBlock: block, carriesOpenTickets: expired,
         canCloseTill: !!session && payer && holdsTill(ctx, session.cashierId), canFinalizeDay: payer,
         unfinishedDays: unfinished, carryOpenTicketDays: unfinished.filter(d => dayExpired(p.site, d, now)),
-        tillControl: { pending: control.pending, pendingVoid: control.pendingVoid, couriers: control.couriers, offline: { queues: offline.queues },
+        tillControl: { pending: own.pending, pendingVoid: own.pendingVoid, couriers: own.couriers, offline: { queues: ownQueues },
           lateOffline: { count: late.length, cash: sum(late, y => y.kind === 'CASH' ? y.amount : 0) } },
         ...(canReport ? await this.reportChoices(tx, accountId, branchId) : {}),
         ...(session ? tillCashView(await tillCash(tx, site, session, now), canReport) : {}) };
@@ -277,10 +306,10 @@ export class DrawerService {
     return open.map(t => own.has(t.id) ? t : { ...t, total: 0, unpaid: 0, terminalId: null, memberId: null, hidden: true });
   }
 
-  private async finishBlock(tx: Tx, p: Period, { session, counted, closed, control, past, expired }: { session: PosDrawerSession | null; counted: number; closed: boolean;
+  private async finishBlock(tx: Tx, p: Period, { tillsOpen, counted, closed, control, past, expired }: { tillsOpen: boolean; counted: number; closed: boolean;
     control: Awaited<ReturnType<typeof checks>>; past: boolean; expired: boolean }) {
     if (closed) return 'DAY_CLOSED';
-    if (session) return 'TILLS_OPEN';
+    if (tillsOpen) return 'TILLS_OPEN';
     if (!counted) return 'NO_SESSION';
     if (control.pending || control.pendingVoid) return 'PENDING_PAYMENTS';
     if (control.couriers) return 'COURIER_CASH_PENDING';
@@ -296,8 +325,7 @@ export class DrawerService {
       const site = await coveredBranch(tx, ctx.access, branchId, ['POS_TAKE_PAYMENT']);
       if (!canTakePayment((await terminalSettings(tx, terminalId)).role)) throw new ForbiddenException();
       await lock(tx, branchId);
-      const drawer = await tx.posDrawer.findFirst({ where: { id, branchId } });
-      if (!drawer) throw missing();
+      const { multi } = await this.till(tx, ctx, id);
       const repeat = await findRepeat(tx, branchId, key, async () => true);
       if (repeat) {
         // Kasa bu arada sayılmış olabilir: yalnız açılışta yazılan alanlar döner, sayım ve fark dönmez.
@@ -308,10 +336,10 @@ export class DrawerService {
       const now = new Date();
       const p = await period(tx, site, now);
       const { day } = p;
-      const open = await active(tx, branchId);
+      const open = await active(tx, branchId, id);
       if (open) {
         const till = tillState(p.site, open, now);
-        conflict('ALREADY_OPEN', till.expired ? tillRequired(till.businessDate).message : tmsg('Şubede açık bir kasa var.'), { ...till, cashier: open.cashier });
+        conflict('ALREADY_OPEN', till.expired ? tillRequired(till.businessDate).message : multi ? tmsg('Bu kasa zaten açık.') : tmsg('Şubede açık bir kasa var.'), { ...till, cashier: open.cashier });
       }
       if (await isDayClosed(tx, accountId, branchId, day)) refuse(dayClosed(day));
       await ensureCategories(tx, accountId, businessId);
@@ -351,7 +379,11 @@ export class DrawerService {
       } else {
         if (!body.amount) throw new BadRequestException('Pozitif tutar girin.');
         await this.accepting(tx, ctx, session);
-        await log(tx, ctx, session, body.kind, body.amount, why, undefined, undefined, key);
+        if (body.kind === 'TRANSFER') {
+          const { target, reference, detail } = await cashTransfer(tx, session, body.toDrawerId, key?.id);
+          await log(tx, ctx, session, 'OUT', body.amount, why, reference, detail, key);
+          await log(tx, ctx, target, 'IN', body.amount, why, reference, detail);
+        } else await log(tx, ctx, session, body.kind, body.amount, why, undefined, undefined, key);
         await this.cashLeft(tx, ctx, session);
       }
       return { ok: true };
@@ -381,7 +413,7 @@ export class DrawerService {
     return refuseReused(this.db.run(ctx, async tx => {
       const { branchId, membershipId } = ctx;
       await lock(tx, branchId);
-      if (!await tx.posDrawer.findFirst({ where: { id, branchId } })) throw missing();
+      if (!await tx.posDrawer.findFirst({ where: { id, branchId, archivedAt: null } })) throw missing();
       const allowed = (cashierId?: string) => canSpotCount(ctx, cashierId);
       const denied = () => new ForbiddenException({ statusCode: 403, code: 'SPOT_COUNT_NOT_ALLOWED', message: tmsg('Ara sayımı kasiyer ya da onay yetkisi olan kişi yapabilir.') });
       const answer = (row: PosCashMovement) => {
@@ -397,7 +429,7 @@ export class DrawerService {
         if (!allowed(earlier.memberId)) throw denied();
         return answer(earlier);
       }
-      const session = await active(tx, branchId);
+      const session = await active(tx, branchId, id);
       if (!allowed(session?.cashierId)) {
         if (session || !permission(ctx, 'POS_TAKE_PAYMENT')) throw denied();
       }
@@ -537,7 +569,8 @@ export class DrawerService {
   /** X raporunun kapsamı, aralığı ve listeleri. Ekran ve fiş aynı hesabı kullanır. */
   private async collect(tx: Tx, ctx: StaffCtx, site: Awaited<ReturnType<typeof coveredBranch>>, query: ReportFilter) {
     const { accountId, branchId } = ctx;
-    const session = await active(tx, branchId);
+    const { drawer } = await this.till(tx, ctx);
+    const session = await active(tx, branchId, drawer.id);
     const now = new Date();
     // Açık kasa varsa onun günü: süresi dolan kasada da kapatılacak gün okunur, takvim günü değil.
     const p = await period(tx, site, now, session ? dayOf(session.businessDate) : undefined, query);
@@ -642,6 +675,7 @@ export class DrawerService {
       const { branchId } = ctx;
       const s = await this.current(tx, ctx, drawerId);
       if (s.id !== input.sessionId) throw missing();
+      if (input.endDay !== false) await closedTills(tx, branchId, s.businessDate, s.id);
       const now = new Date();
       const site = await coveredBranch(tx, ctx.access, branchId, ['POS_TAKE_PAYMENT']);
       const running = await period(tx, site, now, dayOf(s.businessDate));
@@ -681,8 +715,9 @@ export class DrawerService {
   /** Bu açılışa ait parayı kesinleştirir ve sayımla karşılaştırır. */
   private async countSession(tx: Tx, s: PosDrawerSession, p: Period, input: DayEnd, currency: string) {
     const unit = currencyCode(currency);
-    const late = lateView(await lateRefunds(tx, p), unit);
-    await assignMoney(tx, s, p, false);
+    const till = await tillScope(tx, s);
+    const late = lateView(await lateRefunds(tx, p, till), unit);
+    await assignMoney(tx, s, p, false, till);
     const rows = await sessionMoney(tx, s.branchId, [s.id]);
     const system = await systemTotals(tx, s, rows, 'counted');
     return { system, count: declaration(input, system, rows.payments), part: share(rows, unit), late, paymentBreakdown: paymentBreakdown(rows.payments, rows.refunds, unit) };
@@ -690,14 +725,15 @@ export class DrawerService {
 
   /** Yalnız kasayı kapatır; açık adisyon ve onay beklemesi gün sonuna kalır, gün sürer. */
   private async countOnly(tx: Tx, ctx: StaffCtx, s: PosDrawerSession, p: Period, input: DayEnd, now: Date, coversUntil: Date | null) {
-    checkEnd({ ...await checks(tx, p, now), approvals: 0, open: [] });
-    const { queues } = await offlineChecks(tx, p);
+    const till = await tillScope(tx, s);
+    checkEnd({ ...await checks(tx, p, now, { scope: till, sessionId: s.id }), approvals: 0, open: [] });
+    const { queues } = await offlineChecks(tx, p, till);
     this.assertQueues(queues, input);
     const counted = await this.countSession(tx, s, p, input, ctx.currency);
     const { system, count, part, late } = counted;
     await this.saveCount(tx, ctx, s, counted, input.carryOver, now, coversUntil);
     await log(tx, ctx, s, 'TILL_CLOSE', count.cash, count.note, undefined, { diff: count.diff, totalDiff: count.totalDiff, ...(queues.length ? { offlineQueue: queues } : {}) });
-    return { dayEnded: false as const, sessionId: s.id, drawer: { id: s.drawerId, name: MAIN_TILL }, ...countView(count), note: count.note ?? null, system, share: part, job: null, ...late, paymentBreakdown: counted.paymentBreakdown };
+    return { dayEnded: false as const, sessionId: s.id, drawer: { id: s.drawerId, name: (await tillNames(tx, s.branchId)).get(s.drawerId) }, ...countView(count), note: count.note ?? null, system, share: part, job: null, ...late, paymentBreakdown: counted.paymentBreakdown };
   }
 
   private saveCount(tx: Tx, ctx: StaffCtx, s: PosDrawerSession, { system, count, part, late, paymentBreakdown }: Awaited<ReturnType<DrawerService['countSession']>>, carryOver: number, now: Date, coversUntil: Date | null) {
@@ -711,22 +747,22 @@ export class DrawerService {
     checkEnd(summary.control, tillState(p.site, s, now).expired);
     const offline = await offlineChecks(tx, p);
     this.assertQueues(offline.queues, input);
-    if (!await onlySession(tx, s)) {
+    if (await tillScope(tx, s) || !await onlySession(tx, s)) {
       await this.saveCount(tx, ctx, s, await this.countSession(tx, s, p, input, ctx.currency), input.carryOver, now, coversUntil);
       return this.finishDay(tx, ctx, p, { summary, offline, print: input.print }, now, s.id);
     }
     // Günün tek sayımı: hesap gün aralığından yapılır, kasaya girmeyen para da bu sayımdadır.
     const { stats } = summary;
-    const late = await lateRefunds(tx, p);
+    const late = await lateRefunds(tx, p, null);
     const rows = await dayMoney(tx, p);
     rows.refunds.push(...late);
     const system = await systemTotals(tx, s, rows, 'day');
     const count = declaration(input, system, rows.payments);
-    await assignMoney(tx, s, p, true);
+    await assignMoney(tx, s, p, true, null);
     const part = share(rows, stats.openCurrency);
     const result = await this.writeDay(tx, ctx, p, { summary, offline, print: input.print }, now, {
       earlier: await earlierParts(tx, ctx.accountId, ctx.branchId, p.day), sessions: [s], closes: true, coversUntil, rows, uncounted: NOTHING, late: lateView(late, stats.openCurrency), totals: { opening: s.opening, carryOver: input.carryOver, system, count, noTillMobile: 0 },
-      tills: [tillView(s, count, input.carryOver, part, await carried(tx, s))], shares: [part], noTill: null, unassignedExpenses: 0,
+      tills: [tillView(tillName(await mainTill(tx, s)), s, count, input.carryOver, part, await carried(tx, s))], shares: [part], noTill: null, unassignedExpenses: 0,
     });
     return dayView(ctx, result, s.id);
   }
@@ -741,11 +777,7 @@ export class DrawerService {
       const p = await period(tx, site, now, input.businessDate);
       if (await isDayClosed(tx, accountId, branchId, p.day)) refuse(dayClosed(p.day));
       const sessions = await tx.posDrawerSession.findMany({ where: { accountId, branchId, businessDate: new Date(p.day) } });
-      const open = sessions.filter(s => !s.closedAt);
-      if (open.length) {
-        const tills = open.map(s => ({ drawerId: s.drawerId, name: MAIN_TILL, cashier: s.cashier }));
-        conflict('TILLS_OPEN', tmsg('Önce diğer kasaları kapatın: {liste}.', { liste: tills.map(x => `${x.name} (${x.cashier})`).join(', ') }), { tills });
-      }
+      await closedTills(tx, branchId, new Date(p.day));
       if (!sessions.length) conflict('NO_SESSION', tmsg('Bu gün için sayılmış kasa yok.'));
       const summary = await report(tx, p, now);
       // Süre kasadan değil günden okunur: sonraki iş gününün sonunda açık adisyon devredilir, öteki engeller kalır.
@@ -788,11 +820,16 @@ export class DrawerService {
     const { stats } = day.summary;
     const businessDate = new Date(p.day);
     const { uncounted, noTill } = await loose(tx, p, p.day < businessToday(p.site, now));
+    const names = await tillNames(tx, branchId);
     if (uncounted.count) {
-      const drawer = await tx.posDrawer.findUniqueOrThrow({ where: { branchId } });
-      const { total: amount, currencyTotals } = share(uncounted.rows, stats.openCurrency);
-      conflict('UNCOUNTED_PAYMENTS', tmsg('{kasa} kapalıyken {n} ödeme alındı. Kasayı açıp sayın.', { kasa: MAIN_TILL, n: uncounted.count }),
-        { tills: [{ drawerId: drawer.id, name: MAIN_TILL, count: uncounted.count, amount, currencyTotals }] });
+      const list = await listTills(tx, branchId);
+      const main = await mainTill(tx, { accountId, branchId });
+      // Kaldırılan kasanın sayılmamış parasını Ana kasa üstlenir.
+      const tills = uncounted.byTill(id => list.find(d => d.id === id)?.id ?? main.id).map(({ drawerId, count, rows }) => {
+        const { total: amount, currencyTotals } = share(rows, stats.openCurrency);
+        return { drawerId, name: names.get(drawerId)!, count, amount, currencyTotals };
+      });
+      conflict('UNCOUNTED_PAYMENTS', tmsg('{kasa} kapalıyken {n} ödeme alındı. Kasayı açıp sayın.', { kasa: tills.map(x => x.name).join(', '), n: uncounted.count }), { tills });
     }
     const sessions = await tx.posDrawerSession.findMany({ where: { accountId, branchId, businessDate }, orderBy: [{ openedAt: 'asc' }, { closedAt: 'asc' }] });
     const earlier = await earlierParts(tx, accountId, branchId, p.day);
@@ -817,12 +854,12 @@ export class DrawerService {
         const part = earlier.days.find(d => d.dayCloseId && d.dayCloseId === count.dayCloseId);
         count.lateRefunds ??= (part?.snapshot as { lateRefunds?: Late } | null)?.lateRefunds;
       }
-      tills.push({ s, count, view: tillView(s, count, s.carryOver ?? 0, share(taken, stats.openCurrency), await carried(tx, s)) });
+      tills.push({ s, count, view: tillView(names.get(s.drawerId)!, s, count, s.carryOver ?? 0, share(taken, stats.openCurrency), await carried(tx, s)) });
     }
     const loan = await tx.expense.aggregate({ where: { branchId, businessDate, paymentMethod: 'CASH_REGISTER', deletedAt: null, drawerSessionId: null }, _sum: { amount: true } });
     const unassignedExpenses = loan._sum.amount ?? 0;
     const outside = expected(0, [], 0, noTill.rows.payments, noTill.rows.refunds, noTill.rows.collections);
-    const totals = dayTotals(tills.map(({ s, count }) => ({ opening: s.opening, carryOver: s.carryOver ?? 0, system: count.system, count })), outside, unassignedExpenses);
+    const totals = dayTotals(tills.map(({ s, count }) => ({ drawerId: s.drawerId, opening: s.opening, carryOver: s.carryOver ?? 0, system: count.system, count })), outside, unassignedExpenses);
     const late = tills.flatMap(x => x.count.lateRefunds ?? []);
     const outsideShare = share(noTill.rows, stats.openCurrency);
     const result = await this.writeDay(tx, ctx, p, day, now, { earlier, sessions, closes: false, coversUntil: null, rows, uncounted: noTill.rows, late: lateSum(late, stats.openCurrency), totals, tills: tills.map(x => x.view),
@@ -857,7 +894,7 @@ export class DrawerService {
       coversUntil: d.coversUntil, uncounted: d.uncounted, carried: between, detail: lines, earlier: d.earlier }, now);
     await log(tx, ctx, d.sessions.at(-1)!, 'Z', saved.z.total, count.note ?? undefined, saved.z.id, { diff: count.diff, manual: control.manual, job: job?.id, ...(offline.queues.length ? { offlineQueue: offline.queues } : {}), offline: offline.payments,
       ...(control.open.length ? { carriedTickets: control.open.map(t => t.id) } : {}) });
-    if ((await tx.posDrawer.findUnique({ where: { branchId } }))?.resetStock) {
+    if ((await mainTill(tx, scope(ctx))).resetStock) {
       await removeStockOuts(tx, { branchId, OR: [{ remaining: null }, { remaining: 0, remainingMilli: 0 }] });
     }
     return { ...saved, system, ...count, job, dayEnded: true as const, part: d.earlier.part, ...lines, carriedTickets: control.open.length, paymentBreakdown: stats.paymentBreakdown };
@@ -923,7 +960,8 @@ export class DrawerService {
       const closings = await tx.cashClosing.findMany({ where: { branchId: id, businessDate: { in: sessions.map(s => s.businessDate) } }, select: { businessDate: true, status: true } });
       const { counts, toDecide } = await spotCounts(tx, access, site, sessions);
       const today = businessToday(site, now);
-      return { stats: { ...withCosts(access, site, stats), ...lists }, issues, sessions: await Promise.all(sessions.map(async (s, i) => ({ ...sessionView(s),
+      const names = await tillNames(tx, id);
+      return { stats: { ...withCosts(access, site, stats), ...lists }, issues, sessions: await Promise.all(sessions.map(async (s, i) => ({ ...sessionView(s), drawerName: names.get(s.drawerId),
         // Önceki sayım çoğunlukla listededir; yalnız aralığın ilk açılışı için aranır.
         ...await carried(tx, s, sessions.find((x, j) => j > i && x.drawerId === s.drawerId && x.closedAt)), snapshot: withBreakdown(s.snapshot), overdue: !s.closedAt && overdueTill(s, today),
         spotCounts: counts.filter(c => c.sessionId === s.id).map(c => ({ ...c.view, note: c.note })), status: closings.find(c => +c.businessDate === +s.businessDate)?.status }))),
@@ -946,7 +984,8 @@ export class DrawerService {
   rules(access: Access, id: string, input: DrawerRules) {
     return this.db.run(access, async tx => {
       await coveredBranch(tx, access, id, ['POS_MANAGE']);
-      return tx.posDrawer.upsert({ where: { branchId: id }, create: { accountId: access.accountId, branchId: id, ...input }, update: input });
+      const { id: drawerId } = await mainTill(tx, { accountId: access.accountId, branchId: id });
+      return tx.posDrawer.update({ where: { id: drawerId }, data: input });
     });
   }
 

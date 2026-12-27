@@ -1,13 +1,14 @@
-import { Body, CallHandler, Controller, ExecutionContext, Get, Headers, HttpCode, Injectable, NestInterceptor, Param, ParseUUIDPipe, Post, Put, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, CallHandler, Controller, Delete, ExecutionContext, Get, Headers, HttpCode, Injectable, NestInterceptor, Param, ParseUUIDPipe, Patch, Post, Put, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { catchError } from 'rxjs';
 import { Access } from '../../access/access';
 import { CurrentAccess, Public, RequirePermission } from '../../common/decorators';
 import { FinanceDocumentUploadInterceptor } from '../../finance/finance-document-upload.interceptor';
 import { PosAuthService } from '../pos-auth.service';
 import type { PosHeaders } from '../remote-approval.controller';
-import { DayEnd, DrawerRules, ExpenseInput, FinishDay, Movement, Opening, ReopenDay, ReportFilter, ReportPrint, Resolution, SpotCount, SpotCountDecision } from './drawer.dto';
+import { DayEnd, DrawerRules, ExpenseInput, FinishDay, Movement, Opening, ReopenDay, ReportFilter, ReportPrint, Resolution, SpotCount, SpotCountDecision, TillInput, TillUpdate } from './drawer.dto';
 import { DrawerService } from './drawer.service';
 import { refuse, tillRefusal } from './rules';
+import { TillAdminService } from './till-admin.service';
 
 const Id = () => Param('id', new ParseUUIDPipe());
 
@@ -36,7 +37,7 @@ export class DrawerController {
   async request(@Headers() h: PosHeaders, @Id() id: string) { return this.service.requestResult(await this.staff(h), id); }
 
   @Get(['drawers','day-end'])
-  async state(@Headers() h: PosHeaders) { return this.service.state(await this.staff(h)); }
+  async state(@Headers() h: PosHeaders, @Query('drawerId', new ParseUUIDPipe({ optional: true })) id?: string) { return this.service.state(await this.staff(h), id); }
 
   @Post('drawers/:id/open') @HttpCode(200)
   async open(@Headers() h: PosHeaders, @Id() id: string, @Body() b: Opening) { return this.service.open(await this.staff(h), id, b); }
@@ -80,7 +81,7 @@ export class DrawerController {
 
 @Controller('pos-admin/drawers')
 export class DrawerPanelController {
-  constructor(private service: DrawerService) {}
+  constructor(private service: DrawerService, private tills: TillAdminService) {}
 
   @Get() @RequirePermission('POS_REPORTS_VIEW')
   dashboard(@CurrentAccess() a: Access, @Query('branchId', new ParseUUIDPipe({ optional: true })) id?: string) { return this.service.dashboard(a, id); }
@@ -97,6 +98,18 @@ export class DrawerPanelController {
   decideCount(@CurrentAccess() a: Access, @Id() id: string, @Param('countId', new ParseUUIDPipe()) countId: string, @Body() b: SpotCountDecision) {
     return this.service.decideCountInPanel(a, id, countId, b);
   }
+
+  @Get(':id/tills') @RequirePermission('POS_REPORTS_VIEW')
+  listTills(@CurrentAccess() a: Access, @Id() id: string) { return this.tills.list(a, id); }
+
+  @Post(':id/tills') @RequirePermission('POS_MANAGE')
+  createTill(@CurrentAccess() a: Access, @Id() id: string, @Body() b: TillInput) { return this.tills.create(a, id, b); }
+
+  @Patch(':id/tills/:tillId') @RequirePermission('POS_MANAGE')
+  updateTill(@CurrentAccess() a: Access, @Id() id: string, @Param('tillId', new ParseUUIDPipe()) tillId: string, @Body() b: TillUpdate) { return this.tills.update(a, id, tillId, b); }
+
+  @Delete(':id/tills/:tillId') @RequirePermission('POS_MANAGE')
+  archiveTill(@CurrentAccess() a: Access, @Id() id: string, @Param('tillId', new ParseUUIDPipe()) tillId: string) { return this.tills.archive(a, id, tillId); }
 
   @Put(':id/rules') @RequirePermission('POS_MANAGE')
   rules(@CurrentAccess() a: Access, @Id() id: string, @Body() b: DrawerRules) { return this.service.rules(a, id, b); }

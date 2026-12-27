@@ -111,6 +111,7 @@ import { DrawerService } from './drawer/drawer.service';
 import { FiscalEnd } from './drawer/fiscal';
 import { DrawerDayBackfill } from './drawer/day-backfill.service';
 import { TillWarningScheduler } from './drawer/till-warning.scheduler';
+import { TillAdminService } from './drawer/till-admin.service';
 import { TillWarningService } from './drawer/till-warning.service';
 import { OpenTicketNoticeService } from './drawer/open-ticket-notice.service';
 import { TillCashService } from './drawer/till-cash.service';
@@ -121,7 +122,7 @@ import { CurrencyRatesService } from './currency-rates.service';
 import { PriceListsController } from './price-lists/price-lists.controller';
 import { PriceListsService } from './price-lists/price-lists.service';
 (POS_CONTROLLERS as unknown[]).push(DrawerController, DrawerPanelController, CashLimitsController, CurrencyRatesController, PriceListsController);
-(POS_PROVIDERS as unknown[]).push(DrawerService, FiscalEnd, DrawerDayBackfill, TillWarningService, TillCashService, OpenTicketNoticeService, TillWarningScheduler, CashLimitsService, CurrencyRatesService, PriceListsService, { provide: APP_INTERCEPTOR, useClass: DrawerErrors });
+(POS_PROVIDERS as unknown[]).push(DrawerService, FiscalEnd, DrawerDayBackfill, TillAdminService, TillWarningService, TillCashService, OpenTicketNoticeService, TillWarningScheduler, CashLimitsService, CurrencyRatesService, PriceListsService, { provide: APP_INTERCEPTOR, useClass: DrawerErrors });
 
 // POS sadakat programı, kartlar ve ürün kuralları
 import { PosLoyaltyController } from './pos-loyalty.controller';

@@ -2,6 +2,7 @@ import { Prisma, type PosAccountEntry } from '@prisma/client';
 import type { Tx } from '../db/prisma.service';
 import { tmsg } from '../i18n/msg';
 import { conflict, sameSession } from './drawer/rules';
+import { terminalTillId } from './drawer/tills';
 import type { CollectDto } from './pos5-extras.dto';
 
 /**
@@ -67,12 +68,17 @@ export async function refuseReusedCollection<T>(work: Promise<T>): Promise<T> {
  * sayım ve açılış araya girmez. Cari satırından sonra alınır; cariye yazılan ödeme de aynı
  * sırayı izler (cari, sonra `pos_check_drawer` içindeki paylaşılan kasa kilidi).
  */
-export async function sameTill(tx: Tx, branchId: string, seen: string | null | undefined, cash: boolean) {
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtextextended(${'pos-kasa:' + branchId},0))`;
+export async function sameTill(tx: Tx, ctx: TillOwner, seen: string | null | undefined, cash: boolean) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtextextended(${'pos-kasa:' + ctx.branchId},0))`;
   if (!seen) return;
-  const open = await openTill(tx, branchId);
+  const open = await openTill(tx, ctx);
   if (open) sameSession(open, seen);
   // Kasa hiç açık değilse nakdi veritabanı kuralı reddeder (DRAWER_REQUIRED, DAY_CLOSED).
   else if (!cash) conflict('POS_DRAWER_SESSION_CHANGED', tmsg('Kasa bu arada kapandı. Bu tahsilat kaydedilmedi. Ekranı yenileyip yeniden girin.'));
 }
-export const openTill = (tx: Tx, branchId: string) => tx.posDrawerSession.findFirst({ where: { branchId, closedAt: null }, select: { id: true } });
+type TillOwner = Parameters<typeof terminalTillId>[1];
+/** Cihazın kasasının açık oturumu; cihazsız (panel) işlemde Ana kasanın. */
+export async function openTill(tx: Tx, ctx: TillOwner) {
+  const drawerId = await terminalTillId(tx, ctx);
+  return drawerId ? tx.posDrawerSession.findFirst({ where: { branchId: ctx.branchId, drawerId, closedAt: null }, select: { id: true } }) : null;
+}
