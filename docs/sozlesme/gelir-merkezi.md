@@ -1,0 +1,44 @@
+# Gelir merkezi: ekran sözleşmesi
+
+Sunucu hazır, ekran yapılmadı. Göç: `20270301279600_gelir_merkezi`. Merkez açılmadıkça hiçbir ekranda ve hesapta değişiklik olmaz.
+
+Gelir merkezi, şube içinde geliri ayrı izlenen satış yeridir: bar, bahçe, vitrin. Salon bölümü masaların yerini, gelir merkezi satışın kime yazılacağını söyler; birden çok bölüm aynı merkeze bağlanabilir.
+
+## Kurallar
+
+- Masadaki adisyon, masanın bölümünün merkezine yazılır. Bölümün merkezi yoksa ya da satış masasızsa adisyonu açan cihazın merkezi geçer. O da yoksa satış merkezsizdir.
+- Merkez adisyon açılırken yazılır, açık adisyon başka masaya geçince yeniden belirlenir. Birleştirmede hedef adisyonun merkezi kalır. İade, asıl satışın merkezinden düşer.
+- Bölümün ya da cihazın merkezi sonradan değişirse yalnız yeni adisyonları etkiler; geçmiş raporlar değişmez.
+- Müşterinin masadan verdiği sipariş bölümün merkezine yazılır. Cihazdan geçmeyen paket siparişi merkezsizdir.
+- Merkez silinmez: kaldırılınca eski satışları adıyla kalır, bölümleri ve cihazları merkezsiz olur. Adı değişince geçmiş raporlarda da yeni adı görünür.
+- Şube kopyalanırken bölümler taşınıyorsa merkezler de bölüm bağlarıyla taşınır; cihazlar taşınmaz.
+- Merkeze özel fiyat, menü ve servis kuralı yoktur.
+
+## Yönetim (panel, `POS_MANAGE`)
+
+| Uç | Gövde |
+| --- | --- |
+| `GET /pos-admin/revenue-centers?branchId=…` | |
+| `POST /pos-admin/revenue-centers` | `{ "branchId", "name" }` |
+| `PATCH /pos-admin/revenue-centers/:id` | `{ "name"?, "sortOrder"? }` |
+| `DELETE /pos-admin/revenue-centers/:id` | |
+| `PATCH /pos/areas/:id` | `{ "revenueCenterId": "…" }`, ayırmak için `null` |
+| `PATCH /pos/terminals/:id` | `{ "revenueCenterId": "…" }`, ayırmak için `null` |
+
+Liste: `{ "limit": 30, "centers": [{ "id", "name", "sortOrder", "areas": [{ "id", "name" }], "terminals": [{ "id", "name" }] }] }`. Ekleme ve düzeltme aynı satırı döner.
+
+`GET /pos/floor-plan` bölümlerinde ve terminal listesinde `revenueCenterId` gelir. Alan hiç yoksa sunucu eskidir; seçici gösterilmez.
+
+| Kod | Durum |
+| --- | --- |
+| 409 `REVENUE_CENTER_NAME_TAKEN` | Şubede bu adda merkez var (büyük küçük harf ayrılmaz) |
+| 409 `REVENUE_CENTER_LIMIT` | Şubede 30 merkez sınırı |
+| 404 `REVENUE_CENTER_NOT_FOUND` | Merkez yok ya da kaldırılmış |
+| 400 `POS_REVENUE_CENTER_INVALID` | Bağlanacak merkez bu şubede kullanımda değil |
+
+## Raporlar
+
+- `GET /sales-reports/matrix?dim=revenueCenter`: satır merkez, sütun gün (ya da seçilen `bucket`). `measure` ve ürün süzgeçleri öteki kırılımlardaki gibidir. Eski sunucu 400 döner.
+- `GET /sales-reports/register?groupBy=revenueCenter`: kasa özetinin merkez kırılımı.
+- Merkezi olmayan satış "Gelir merkezi yok" satırındadır; satırların toplamı dönemin net cirosudur. Birden çok şubede aynı adlı merkezler tek satırda toplanır; ayırmak için şube süzgeci kullanılır.
+- Bölüm kırılımı (`dim=section`) olduğu gibi kalır.

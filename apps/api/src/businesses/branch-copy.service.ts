@@ -211,11 +211,15 @@ export class BranchCopyService {
     const areas = await tx.posArea.findMany({ where: { branchId: source.id, archivedAt: null }, orderBy: LISTED, include: { tables: { where: { archivedAt: null } } } });
     const to = { accountId: source.accountId, branchId: branch.id };
     const ids = new Map(areas.map((a) => [a.id, randomUUID()]));
+    const centers = await tx.posRevenueCenter.findMany({ where: { branchId: source.id, archivedAt: null }, orderBy: LISTED });
+    const centerIds = new Map(centers.map((c) => [c.id, randomUUID()]));
+    await tx.posRevenueCenter.createMany({ data: centers.map((c, i) => ({ ...to, id: centerIds.get(c.id)!, name: c.name, sortOrder: c.sortOrder, createdAt: nth(i) })) });
     const json = (v: Prisma.JsonValue) => (v === null ? Prisma.DbNull : (v as Prisma.InputJsonValue));
     await tx.posArea.createMany({
       data: areas.map((a, i) => ({
         ...to, createdAt: nth(i), id: ids.get(a.id)!, name: a.name, sortOrder: a.sortOrder, gridCols: a.gridCols, gridRows: a.gridRows, showPlan: a.showPlan,
         colorRules: json(a.colorRules), colorBase: a.colorBase, fixtures: json(a.fixtures), updatedByName: by,
+        revenueCenterId: a.revenueCenterId && centerIds.get(a.revenueCenterId),
       })),
     });
     const tables = areas.flatMap((a) => a.tables);

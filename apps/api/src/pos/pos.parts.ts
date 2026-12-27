@@ -120,8 +120,10 @@ import { CurrencyRatesController } from './currency-rates.controller';
 import { CurrencyRatesService } from './currency-rates.service';
 import { PriceListsController } from './price-lists/price-lists.controller';
 import { PriceListsService } from './price-lists/price-lists.service';
-(POS_CONTROLLERS as unknown[]).push(DrawerController, DrawerPanelController, CashLimitsController, CurrencyRatesController, PriceListsController);
-(POS_PROVIDERS as unknown[]).push(DrawerService, FiscalEnd, DrawerDayBackfill, TillWarningService, TillCashService, OpenTicketNoticeService, TillWarningScheduler, CashLimitsService, CurrencyRatesService, PriceListsService, { provide: APP_INTERCEPTOR, useClass: DrawerErrors });
+import { RevenueCentersController } from './revenue-centers/revenue-centers.controller';
+import { RevenueCentersService } from './revenue-centers/revenue-centers.service';
+(POS_CONTROLLERS as unknown[]).push(DrawerController, DrawerPanelController, CashLimitsController, CurrencyRatesController, PriceListsController, RevenueCentersController);
+(POS_PROVIDERS as unknown[]).push(DrawerService, FiscalEnd, DrawerDayBackfill, TillWarningService, TillCashService, OpenTicketNoticeService, TillWarningScheduler, CashLimitsService, CurrencyRatesService, PriceListsService, RevenueCentersService, { provide: APP_INTERCEPTOR, useClass: DrawerErrors });
 
 // POS sadakat programı, kartlar ve ürün kuralları
 import { PosLoyaltyController } from './pos-loyalty.controller';
