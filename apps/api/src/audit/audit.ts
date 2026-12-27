@@ -715,6 +715,7 @@ export const AUDIT_ACTIONS = {
   'pos.item_tag_updated': 'Ürün etiketi değişti',
   'pos.item_tag_archived': 'Ürün etiketi arşivlendi',
   'pos.item_tag_items': 'Etiketin ürünleri değişti',
+  'pos.sales_counter_settings': 'Misafire gösterilen satış sayacı değişti',
   'pos.app_menu_settings': 'Uygulama menüsü ayarları değişti',
   'pos.qr_slug_changed': 'Özel menü adresi değişti',
   'pos.qr_view_created': 'QR menü görünümü eklendi',

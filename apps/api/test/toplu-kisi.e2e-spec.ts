@@ -120,6 +120,23 @@ describe('toplu rol verme ve pasife alma', () => {
     expect((await state(other)).status).toBe('DISABLED');
   });
 
+  it('pasife alınanlar toplu geri alınır; işten ayrılan ve yetki dışındaki atlanır, yinelenen istek yazmaz', async () => {
+    const ids = [await person(), await person()];
+    const gone = await person();
+    const wider = await person('İşletme Yöneticisi');
+    await bulk({ action: 'DISABLE', members: await pick(...ids, wider) }).expect(200);
+    await db.query("UPDATE memberships SET status = 'DISABLED', left_on = CURRENT_DATE - 1, leave_reason = 'RESIGNED' WHERE id = $1", [gone]);
+    const body = { action: 'ENABLE', members: await pick(...ids, gone, wider) };
+    const first = (await bulk(body, manager).expect(200)).body;
+    expect(first).toMatchObject({ done: 2, unchanged: 0, skipped: 2 });
+    expect(first.items.map((i: any) => i.code ?? i.result)).toEqual(['DONE', 'DONE', 'MEMBER_DEPARTED', 'MEMBER_WIDER_RIGHTS']);
+    for (const id of ids) expect((await state(id)).status).toBe('ACTIVE');
+    for (const id of [gone, wider]) expect((await state(id)).status).toBe('DISABLED');
+    expect((await db.query('SELECT left_on FROM memberships WHERE id = $1', [gone])).rows[0].left_on).not.toBeNull();
+    expect((await bulk({ ...body, members: body.members.slice(0, 2) }, manager).expect(200)).body).toMatchObject({ done: 0, unchanged: 2, skipped: 0 });
+    for (const id of ids) expect(await audits(id)).toBe(2);
+  });
+
   it('alan denetimi ve hesap sınırı', async () => {
     const id = await person();
     const [m] = await pick(id);
