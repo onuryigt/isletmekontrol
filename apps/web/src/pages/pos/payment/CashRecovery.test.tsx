@@ -387,9 +387,9 @@ it('fiş yazdırmayı bekleyen mutfak komutu masa değişse de ilk hesaba bir ke
   } finally { rt.stop(); }
 });
 
-it.each(['kısmi ödeme', 'kapalı hesap', 'başka görevliye devir ve ödeme'])('diğer sekmede %s kaydedildiyse eski bakiye kesintide tahsil edilmez', async change => {
+it.each(['kısmi ödeme', 'kapalı hesap', 'başka görevliye devir ve ödeme', 'sahibi belirsiz eski kayıt'])('diğer sekmede %s kaydedildiyse eski bakiye kesintide tahsil edilmez', async change => {
   const factory = new IDBFactory();
-  const initial = { ...ticket, paidTotal: 0, pendingTotal: 0 };
+  const initial = { ...ticket, ownerMembershipId: 'staff', paidTotal: 0, pendingTotal: 0 };
   const { rt, result, command } = setup(factory, initial);
   const other = new OfflineRuntime({ idbFactory: factory, apiBase: '/api', getDeviceToken: () => 'device',
     getSessionToken: () => 'staff', fetchImpl: vi.fn() });
@@ -398,8 +398,12 @@ it.each(['kısmi ödeme', 'kapalı hesap', 'başka görevliye devir ve ödeme'])
     const latest: Ticket = change === 'kapalı hesap'
       ? { ...initial, version: 2, status: 'PAID', paidTotal: 10000 }
       : { ...initial, version: 2, paidTotal: 3500 };
-    const hidden = change === 'başka görevliye devir ve ödeme';
-    if (hidden) {
+    const unknown = change === 'sahibi belirsiz eski kayıt';
+    const hidden = unknown || change === 'başka görevliye devir ve ödeme';
+    if (unknown) {
+      delete latest.ownerMembershipId;
+      delete latest.waiterMembershipId;
+    } else if (hidden) {
       latest.ownerMembershipId = 'other';
       await rt.snapshots.saveOps('first', 'staff', { can: { viewAllTickets: false } } as never);
     }

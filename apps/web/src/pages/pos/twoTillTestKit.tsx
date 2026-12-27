@@ -348,13 +348,13 @@ export async function ikinciyiYenidenAc(s: Sahne): Promise<Kasa> {
 }
 
 /** Kasaları internet varken açar, rolleri öğrenmelerini bekler. */
-export async function sahne(o: { ikinci?: boolean; kartSonra?: boolean; menu?: MenuSec; masasiz?: boolean } = {}): Promise<Sahne> {
+export async function sahne(o: { ownTicket?: boolean; ikinci?: boolean; kartSonra?: boolean; menu?: MenuSec; masasiz?: boolean } = {}): Promise<Sahne> {
   let fark = 0;
   const gercek = Date.now.bind(Date);
   const saat = vi.spyOn(Date, 'now').mockImplementation(() => gercek() + fark);
   localStorage.setItem(POS_TERMINAL_KEY, 'ipt_device');
   sessionStorage.setItem(POS_SESSION_KEY, JSON.stringify(session));
-  const srv = offlineServer({ replay: true });
+  const srv = offlineServer({ replay: true, ticketOwner: o.ownTicket ? session.staff.membershipId : undefined });
   const kabuk = new Kabuk();
   const acik: Kasa[] = [];
   const ac = (id: string, ad: string, rol: 'hub' | 'client', depo?: IDBFactory) => {
