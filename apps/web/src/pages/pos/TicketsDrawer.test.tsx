@@ -1,5 +1,5 @@
 import type { LocalTicket } from './offline/runtime';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import type { Ticket } from '../../lib/pos';
@@ -73,11 +73,11 @@ it('sonraki sayfadaki yinelenen adisyonu ve açık masayı ayıklar, sonraki ara
     .mockResolvedValueOnce({ tickets: [{ ...base, id: 'd', number: 92, customerName: 'Deniz' }], count: 1 });
   render(<TicketsDrawer {...props} mode="OPEN" tickets={[base]} loadPage={page} />);
   await userEvent.click(screen.getByRole('button', { name: 'Daha fazla göster' }));
-  expect(page).toHaveBeenCalledWith('', 'NEWEST', 99);
+  expect(page).toHaveBeenCalledWith('', 'NEWEST', 99, [], expect.any(Function));
   expect(buttons()).toHaveLength(2);
   search('Deniz');
   expect(await screen.findByText('Deniz')).toBeVisible();
-  expect(page).toHaveBeenLastCalledWith('Deniz', 'NEWEST', 0);
+  expect(page).toHaveBeenLastCalledWith('Deniz', 'NEWEST', 0, [], expect.any(Function));
   expect(buttons()).toHaveLength(1);
 });
 
@@ -97,7 +97,7 @@ it('son satışların ikinci sayfası için 30 kayıt atlar ve hata alınca ayn�
   render(<TicketsDrawer {...props} mode="RECENT" tickets={[base]} loadPage={page} />);
   await userEvent.click(screen.getByRole('button', { name: 'Daha fazla göster' }));
   await userEvent.click(await screen.findByRole('button', { name: 'Yeniden dene' }));
-  expect(page.mock.calls).toEqual([['', 'NEWEST', 30], ['', 'NEWEST', 30]]);
+  expect(page.mock.calls).toEqual([['', 'NEWEST', 30, [], expect.any(Function)], ['', 'NEWEST', 30, [], expect.any(Function)]]);
   expect(screen.queryByRole('button', { name: 'Daha fazla göster' })).toBeNull();
 });
 
@@ -205,4 +205,28 @@ it('arama baştan alınınca cihazdaki siparişi ve daha yeni adisyonu korur', a
   expect(screen.getByText('Deniz Güncel')).toBeVisible();
   expect(screen.queryByText('Deniz 3')).toBeNull();
   expect(page.mock.calls.map(args => args[2])).toEqual([0, 99, 0]);
+});
+
+it.each(['OPEN', 'RECENT'] as const)('arama değişince ve pencere kapanınca eski %s isteği geçersiz olur', async mode => {
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  const checks: Array<() => boolean> = [];
+  const loadPage = async (term: string, _order: string, _skip: number, _rows: Ticket[], isLatest: () => boolean) => {
+    checks.push(isLatest);
+    if (term === 'Eski') await wait;
+    return { tickets: [{ ...base, customerName: term }], count: 1 };
+  };
+  const { unmount } = render(<TicketsDrawer {...props} tickets={[]} mode={mode} loadPage={loadPage} />);
+  search('Eski');
+  await vi.waitFor(() => expect(checks).toHaveLength(1));
+  expect(checks[0]()).toBe(true);
+  search('Deniz');
+  expect(checks[0]()).toBe(false);
+  expect(await screen.findByText('Deniz')).toBeVisible();
+  expect(checks[1]()).toBe(true);
+  await act(async () => { release(); await wait; });
+  expect(screen.queryByText('Eski')).not.toBeInTheDocument();
+  expect(screen.getByText('Deniz')).toBeVisible();
+  unmount();
+  expect(checks[1]()).toBe(false);
 });

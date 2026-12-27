@@ -3,6 +3,7 @@
  * tazelenmezse bu kasa kapanmış hesabı eski listeden açıp yeniden tahsil eder.
  */
 import { act, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { Snapshots } from '../offline/snapshots';
@@ -84,5 +85,24 @@ it.each(['yanıt', 'kesinti'])('ekran kapandıktan sonra geciken %s eski kasanı
   } finally {
     yaz.mockRestore();
     oku.mockRestore();
+  }
+}, 20_000);
+
+it('bekleyenler penceresi kapanan kasanın yerel hesaplarına gecikmiş yanıtla bakmaz', async () => {
+  const { yol, unmount } = await acilis();
+  let birak!: () => void;
+  yol.bekle = new Promise<void>(resolve => { birak = resolve; });
+  await userEvent.click(screen.getByRole('button', { name: 'Bekleyenler (1)' }));
+  await waitFor(() => expect(yol.bekleyen).toBe(1), { timeout: 5_000 });
+  unmount();
+  const yerel = vi.spyOn(Snapshots.prototype, 'visibleCached');
+  const yaz = vi.spyOn(Snapshots.prototype, 'saveOpenTickets');
+  try {
+    await act(async () => { birak(); await new Promise(r => setTimeout(r, 300)); });
+    expect(yerel).not.toHaveBeenCalled();
+    expect(yaz).not.toHaveBeenCalled();
+  } finally {
+    yerel.mockRestore();
+    yaz.mockRestore();
   }
 }, 20_000);

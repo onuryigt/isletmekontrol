@@ -1,5 +1,5 @@
 /** Bekleyen (açık) adisyonlar ve son satışlar çekmecesi. */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { InputAdornment, MenuItem, TextField } from '@mui/material';
 import { useLanguage } from './terminalLanguage';
 import { useOskField } from './OnScreenKeyboard';
@@ -19,7 +19,7 @@ export type DrawerMode = 'OPEN' | 'RECENT';
 
 const orders = { default: 'NEWEST', old: 'OLDEST', new: 'NEWEST', total: 'TOTAL_DESC', low: 'TOTAL_ASC' } as const;
 type Sort = keyof typeof orders;
-type LoadPage = (q: string, sort: typeof orders[Sort], skip: number, previous?: Ticket[]) =>
+type LoadPage = (q: string, sort: typeof orders[Sort], skip: number, previous: Ticket[], isLatest: () => boolean) =>
   Promise<{ tickets: Ticket[]; count: number; previous?: Ticket[] }>;
 
 const fold = (text: string) => text.toLocaleLowerCase('tr-TR').replace(/ı/g, 'i').normalize('NFD').replace(/\p{M}/gu, '').trim();
@@ -79,15 +79,14 @@ function TicketList({
   const current = page?.key === key ? page : undefined;
   const fetchPage = async (skip: number, initial: Ticket[], serial: number) => {
     if (!loader.current || serial !== generation.current) return;
+    const isLatest = () => serial === generation.current;
     let superseded = current?.superseded;
     setPage({ key, rows: initial, skip, more: true, busy: true, superseded });
     try {
       // Önceki sayfadan bir hesap kapanırsa sıradaki satır bir basamak öne kayar.
       // Sınırdaki kaydı tekrar oku. Aynı kimlik geldiyse keepLatest tek sürümü tutar.
       let start = open && skip > 0 ? skip - 1 : skip;
-      let result = open && initial.length
-        ? await loader.current(term, order, start, initial)
-        : await loader.current(term, order, start);
+      let result = await loader.current(term, order, start, initial, isLatest);
       if (serial !== generation.current) return;
       // Diğer kasadaki kapanış henüz bu cihaza gelmediyse yerel liste eksilmeyebilir.
       // Sınır satırı da yoksa eski sayfaya eklemek hesap atlar. Tek sefer baştan oku.
@@ -96,7 +95,7 @@ function TicketList({
           result.previous?.length === initial.length &&
           result.previous.every((row, i) => row.id === initial[i].id && row.version === initial[i].version) &&
           !result.tickets.some(row => row.id === boundary.id)) {
-        result = await loader.current(term, order, 0);
+        result = await loader.current(term, order, 0, [], isLatest);
         if (serial !== generation.current) return;
         // İlk liste aynı hesapları içerebilir. Yalnız bu aramada eski sürümleri
         // gizle, daha yeni kayıtları ve cihazın yerel siparişlerini koru.
@@ -111,7 +110,7 @@ function TicketList({
         start = Math.max(0, skip - (initial.length - result.previous.length));
         initial = result.previous;
         skip = start + 1; // Yeniden denemede bir satır geri gidilince aynı sınırdan başla.
-        result = await loader.current(term, order, start, initial);
+        result = await loader.current(term, order, start, initial, isLatest);
         if (serial !== generation.current) return;
       }
       const unique = new Map((result.previous ?? initial).map(row => [row.id, row]));
@@ -121,7 +120,7 @@ function TicketList({
       if (serial === generation.current) setPage({ key, rows: initial, skip, more: true, busy: false, error, superseded });
     }
   };
-  useEffect(() => {
+  useLayoutEffect(() => {
     const serial = ++generation.current;
     setPage(undefined);
     const timer = loader.current && (term || order !== 'NEWEST')
