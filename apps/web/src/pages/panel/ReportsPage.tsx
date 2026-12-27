@@ -297,7 +297,7 @@ function Tiles({ tiles }: { tiles: TileSpec[] }) {
 function Highlights({ items, onOpen }: { items: Highlight[]; onOpen: OpenPerson }) {
   const ds = useDs();
   if (items.length === 0) return null;
-  const dot = { good: ds.ink, warn: ds.button, crit: ds.crit, info: ds.line2 };
+  const dot = { good: ds.good, warn: ds.warn, crit: ds.crit, info: ds.line2 };
   return (
     <SectionCard title={translate('Öne çıkanlar')} padding={2}>
       <Stack component="ul" spacing={1} sx={{ listStyle: 'none', m: 0, p: 0 }}>

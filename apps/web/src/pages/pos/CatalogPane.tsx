@@ -348,7 +348,7 @@ export function CategoryRail({
     ...categories,
   ];
   return (
-    <Box component="nav" aria-label="Kategoriler" sx={{ bgcolor: nav.bg, color: nav.ink2, minHeight: 0, display: 'flex', alignItems: vertical ? 'stretch' : 'center' }}>
+    <Box component="nav" aria-label="Kategoriler" sx={{ bgcolor: nav.bg, color: nav.ink2, borderInlineEnd: vertical ? '1px solid ' + nav.line : undefined, minHeight: 0, display: 'flex', alignItems: vertical ? 'stretch' : 'center' }}>
       <Box ref={rail} onScroll={measure} sx={{
         minWidth: 0, flex: 1, display: 'flex', flexDirection: vertical ? 'column' : 'row',
         gap: vertical ? 1 : 0.5, p: vertical ? { xs: 0.75, lg: 1.375 } : 0.75,
@@ -368,11 +368,11 @@ export function CategoryRail({
                 borderRadius: '11px', lineHeight: 1.25, textAlign: 'center', overflowWrap: 'anywhere',
                 bgcolor: active ? ds.button : 'transparent', color: active ? ds.buttonText : 'inherit',
                 fontSize: vertical ? 13 : 12, whiteSpace: vertical ? 'normal' : 'nowrap',
-                '&:hover': { bgcolor: active ? ds.button : 'rgba(255,255,255,.09)' },
-                '&:focus-visible': { ...ring['&:focus-visible'], outlineColor: 'white', outlineOffset: -3 },
+                '&:hover': { bgcolor: active ? ds.button : nav.surface2 },
+                '&:focus-visible': { ...ring['&:focus-visible'], outlineColor: active ? ds.buttonText : nav.ink, outlineOffset: -3 },
               }}
             >
-              <Icon sx={{ fontSize: vertical ? 26 : 21, color: !active && c.color ? `color-mix(in srgb, ${colors.get(c.id)} 40%, white)` : 'inherit' }} />
+              <Icon sx={{ fontSize: vertical ? 26 : 21, color: !active && c.color ? `color-mix(in srgb, ${colors.get(c.id)} 55%, ${nav.ink})` : 'inherit' }} />
               {c.name}
             </ButtonBase>
           );

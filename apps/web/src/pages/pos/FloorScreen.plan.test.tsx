@@ -51,7 +51,7 @@ it('opens the same table from its plan and list, keeping capacity and fixture la
 });
 
 it.each([
-  ['safran masada mürekkep', null, brandColors.ink],
+  ['sarı masada mürekkep', null, brandColors.ink],
   ['hesap basılınca nötr zeminde açık renk', new Date().toISOString(), darkTokens.ink],
 ])('koyu görünümde hesap isteyen masanın yazısı okunur: %s', (_, billPrintedAt, color) => {
   choosePlan();

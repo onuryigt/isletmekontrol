@@ -166,7 +166,7 @@ export function LandingPage({ page }: { page?: SitePath }) {
             Bugün başlayın
           </Typography>
           <Typography sx={{ mt: 1.5, opacity: 0.9 }}>{trialLine(p)}</Typography>
-          <Button component={RouterLink} to={siteLinks.signup} variant="contained" color="inherit" size="large" sx={{ mt: 3, borderRadius: 99, color: brandColors.ink, bgcolor: brandColors.saffron, '&:hover': { bgcolor: 'white' } }}>
+          <Button component={RouterLink} to={siteLinks.signup} variant="contained" color="inherit" size="large" sx={{ mt: 3, borderRadius: 99, color: brandColors.ink, bgcolor: brandColors.onInk, '&:hover': { bgcolor: 'white' } }}>
             Ücretsiz hesap açın
           </Button>
         </Box>
