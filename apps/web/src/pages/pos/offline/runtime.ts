@@ -1,3 +1,4 @@
+import { paymentProof } from './paymentProof';
 import { externalRecord, type RecordOptions } from './externalReview';
 import { ResultQueue, partialSettlement, settlementProof } from './hub/cloudResult';
 import type { CloudResult } from './hub/protocol';
@@ -40,7 +41,7 @@ function missingCloseRoute(err: unknown, id: string) {
 
 const PAYMENT_REVIEW_DELAY_MS = 120_000;
 type SettlementCheck = { opId: string; ticketId: string; version: number };
-type LostPayment = { amount?: number; card?: boolean; terminalId?: string; opId: string; ticketId: string; label: string; at: string; membershipId: string };
+type LostPayment = { methodId?: string; tip?: number; amount?: number; card?: boolean; terminalId?: string; opId: string; ticketId: string; label: string; at: string; membershipId: string };
 
 type ServerPrintJob = NonNullable<OpStatus['print']>['jobs'][number];
 const UNCERTAIN = 'Teslim belirsiz. Çıktıyı kontrol edin.';
@@ -1539,6 +1540,8 @@ export class OfflineRuntime {
       return 'abandoned';
     }
     if (status.applied !== true || !status.ticket || !status.payment?.id || status.payment.amount !== row.amount) return 'unknown';
+    // Ana kasaya gelen ayırma yalnız ödeme tutarını taşır. Bahşişi kaynak kasa doğrular.
+    if (row.methodId && !paymentProof(status, ticketId, row.methodId, row.amount, row.originTerminalId ? null : row.tip ?? row.recovery?.tip)) return 'unknown';
     if (hold) {
       const payment = status.payment;
       const item = status.ticket.payments.find(p => p.id === payment.id);
@@ -1584,6 +1587,7 @@ export class OfflineRuntime {
         const st = await this.api(this.tokens.get(op.membershipId) ?? this.o.getSessionToken()).opStatus(op.opId);
         if (op.terminalId && (await this.printReviews.list(op.terminalId)).some(row => row.opId === op.opId && (row.returnedBy || row.reservedHub || row.external))) continue;
         if (st?.clientOpId !== op.opId || st.cashDiff || st.cashDiffRest || (st.ticketId && st.ticketId !== op.ticketId)) continue;
+        if (st.applied && op.methodId && !paymentProof(st, op.ticketId, op.methodId, op.amount, op.tip)) continue;
         if (st.applied && (!st.payment?.id || !['SUCCESS', 'FAILED', 'VOIDED'].includes(st.payment.status) ||
           (op.amount !== undefined && op.amount !== st.payment.amount))) continue;
         if (st.applied === true && st.ticket?.id === op.ticketId) {

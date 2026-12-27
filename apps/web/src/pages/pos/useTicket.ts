@@ -11,6 +11,7 @@
  * - Çevrimdışı ayarı kapalıysa (`settings.offline.enabled === false`) her
  *   şey eski yoldan (bellekte, 3 deneme) gider.
  */
+import { paymentProof } from './offline/paymentProof';
 import { externalScope, recoveryFields } from './offline/externalReview';
 import { settlementProof } from './offline/hub/cloudResult';
 import { changesPrintedLine, hubPrintedAdds, KITCHEN_SENT_TEXT, sentAtHub } from './offline/kitchenGuard';
@@ -782,8 +783,9 @@ export function useTicket(
       const opId = prepared?.opId ?? newOpId();
       return rt.printReviews.confirm({
         ...(cmd.externalCardConfirmed && { external: 'CHARGED' as const, reservedHub: !!prepared,
-          methodId: cmd.paymentMethodId, expectedRemaining, scope: seen ? externalScope(seen) : undefined, recovery: recoveryFields(cmd) }),
+          expectedRemaining, scope: seen ? externalScope(seen) : undefined, recovery: recoveryFields(cmd) }),
         terminalId, opId, ticketId, membershipId: staff.membershipId, staffName: staff.name, ticket: rt.ticketName(ticketId),
+        methodId: cmd.paymentMethodId, tip: cmd.tip ?? 0,
         amount: cmd.amount ?? expectedRemaining ?? 0, card: !!(o.card || cmd.matchLater), at: new Date().toISOString(),
       }, async retain => {
         await rt.verifyBeforePayment(ticketId);
@@ -866,7 +868,8 @@ export function useTicket(
           if (!sent) throw err;
           // Yanıt kayboldu: yeniden denemeden önce aynı anahtarla sorulur (çift tahsilat olmasın).
           const st = await apiRef.current.opStatus(opId).catch(() => null);
-          if (st?.clientOpId === opId && st.applied === true && st.ticket?.id === ticketId) {
+          if (st?.clientOpId === opId && st.ticket &&
+              paymentProof(st, ticketId, cmd.paymentMethodId, cmd.amount ?? expectedRemaining, cmd.tip)) {
             await report(st.ticket, st.payment?.id);
             rt.noteTicket(st.ticket);
             if (st.ticket.id === idRef.current) setServer((prev) => newer(prev, st.ticket!));
@@ -886,7 +889,7 @@ export function useTicket(
             }
           }
           retain();
-          await rt.rememberLostOp({ opId, ticketId, terminalId, amount: cmd.amount ?? expectedRemaining, card: o.card, label: o.label ?? 'Ödeme', at: new Date().toISOString(), membershipId: staff.membershipId });
+          await rt.rememberLostOp({ opId, ticketId, terminalId, methodId: cmd.paymentMethodId, tip: cmd.tip ?? 0, amount: cmd.amount ?? expectedRemaining, card: o.card, label: o.label ?? 'Ödeme', at: new Date().toISOString(), membershipId: staff.membershipId });
           throw new ApiError(409, 'Ödemenin sonucu bilinmiyor. Yeniden tahsil etmeyin. Bağlantıyı ve ödeme geçmişini kontrol edin.', 'POS_PAY_UNKNOWN');
         }
       });

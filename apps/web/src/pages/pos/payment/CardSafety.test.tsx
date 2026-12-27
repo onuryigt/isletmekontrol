@@ -24,7 +24,7 @@ const failed = {
   ...pending, remaining: 6000, pendingTotal: 0, version: 2,
   payments: [{ ...pending.payments[0], status: 'FAILED' as const, failureMessage: 'Banka reddetti.' }],
 };
-afterEach(() => { vi.useRealTimers(); });
+afterEach(() => { vi.useRealTimers(); sessionStorage.clear(); });
 
 describe('Kart güvenliği · sahte cihaz', () => {
   it.each(['NONE','CARD','CASH'] as const)('ayrı cihazda tahsilat hızlı tuşta bile açık onay ister (%s)', async terminalType => {
@@ -196,6 +196,11 @@ describe('İki terminal, aynı adisyon ve aynı kart yöntemi', () => {
     if (lost || other) expect(opStatus).toHaveBeenCalledWith(command.mock.calls[0][1].clientOpId);
     else expect(opStatus).not.toHaveBeenCalled();
     expect(onPaid).toHaveBeenCalledTimes(identified && mine === 'SUCCESS' ? 1 : 0);
+    if (!identified) {
+      expect(await rt.printReviews.interrupted('first')).toMatchObject([{ opId: command.mock.calls[0][1].clientOpId, methodId: 'bank' }]);
+      await act(async () => { fireEvent.click(screen.getByText('Kart al')); });
+      expect(command).toHaveBeenCalledTimes(1);
+    }
     if (!identified) expect(notify).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warning', text: expect.stringContaining('Yeniden tahsil etmeyin') }));
     else if (mine === 'FAILED') expect(screen.getByRole('dialog', { name: 'Ödeme geçmedi' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Yeniden dene' })).toBeNull();

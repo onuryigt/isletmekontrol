@@ -16,6 +16,7 @@ export interface PrintReview {
   recovery?: { mode: 'FULL' | 'AMOUNT'; tip: number; allocated?: boolean };
   originTerminalId?: string;
   methodId?: string;
+  tip?: number;
   expectedRemaining?: number;
   confirmation?: true;
   abandonBy?: string;

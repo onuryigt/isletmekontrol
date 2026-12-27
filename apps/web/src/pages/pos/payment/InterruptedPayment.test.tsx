@@ -541,8 +541,10 @@ async function recovered(member: string, acceptsStartedBy: boolean, mode: 'FULL'
   await rt.printReviews.restore(entry);
   query.mockResolvedValue({ ...missing, acceptsStartedBy });
   const command = vi.fn(async () => {
-    query.mockResolvedValue(paid);
-    return paid.ticket;
+    const receipt = { ...ticket, version: 3, status: 'PAID', paidTotal: 3500, remaining: 0,
+      payments: [{ ...paid.payment, paymentMethodId: entry.methodId, tip: 75 }] };
+    query.mockResolvedValue({ ...paid, ticket: receipt });
+    return receipt;
   });
   const approvers = vi.fn().mockResolvedValue([{ membershipId: 'manager', name: 'Müdür' }]);
   vi.mocked(rt.api).mockReturnValue({ command, approvers, abandonPayment: abandon, opStatus: query, getTicket: async () => ticket } as never);

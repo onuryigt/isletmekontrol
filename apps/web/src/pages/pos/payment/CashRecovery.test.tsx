@@ -219,3 +219,52 @@ it('kalıcı kayıt yoksa belirsiz nakdi sessizce belleğe yazmaz ve yenilemede 
   });
   expect(reopened.command).not.toHaveBeenCalled();
 });
+
+it.each(['missing', 'method', 'amount', 'status', 'id', 'diff', 'abandoned', 'type', 'duplicate'])(
+  'kayıp nakit yanıtının çelişkili kanıtı (%s) ikinci tahsilata izin vermez', async kind => {
+    const { command, opStatus, result } = setup();
+    const payment = { id: 'mine', amount: pay.amount, status: 'SUCCESS', paymentMethodId: pay.paymentMethodId };
+    const item = { ...payment, ...({ method: { paymentMethodId: 'other' }, amount: { amount: 1 },
+      status: { status: 'FAILED' }, id: { id: 'other' } } as Record<string, object>)[kind] };
+    opStatus.mockImplementation(async clientOpId => ({
+      clientOpId, applied: true, type: kind === 'type' ? 'ADD_ITEM' : 'PAY',
+      ticket: { ...ticket, payments: kind === 'duplicate' ? [item, item] : [item] },
+      payment: kind === 'missing' ? null : payment,
+      cashDiff: kind === 'diff' ? { amount: 1 } : null,
+      abandoned: kind === 'abandoned' ? { at: 'now' } : undefined,
+    } as never));
+    await act(async () => {
+      await expect(result.current.runPay(pay, options)).rejects.toMatchObject({ code: 'POS_PAY_UNKNOWN' });
+      await expect(result.current.runPay(pay, options)).rejects.toMatchObject({ code: 'POS_PAY_UNKNOWN' });
+    });
+    expect(command).toHaveBeenCalledTimes(1);
+  });
+
+it('aynı tutar ve yöntem kanıtlanınca ilk nakit işlemini bulur, ikinci komut üretmez', async () => {
+  const { command, opStatus, result, rt } = setup();
+  const payment = { id: 'mine', amount: pay.amount, status: 'SUCCESS', paymentMethodId: pay.paymentMethodId, tip: 0 };
+  opStatus.mockImplementation(async clientOpId => ({ clientOpId, applied: true, type: 'PAY', ticketId: ticket.id,
+    ticket: { ...ticket, version: 2, payments: [payment] }, payment } as never));
+  await act(async () => {
+    await expect(result.current.runPay(pay, options)).resolves.toMatchObject({ paymentId: 'mine', queued: false });
+  });
+  expect(command).toHaveBeenCalledTimes(1);
+  expect(await rt.printReviews.interrupted('first')).toEqual([]);
+});
+
+it('arka plan sorgusu da başka yöntemle ödenen tutarı kayıp nakit sayamaz', async () => {
+  const { rt, result, command, opStatus } = setup();
+  const payment = { id: 'mine', amount: pay.amount, status: 'SUCCESS', paymentMethodId: 'card' };
+  opStatus.mockImplementation(async clientOpId => ({ clientOpId, applied: true,
+    ticket: { ...ticket, payments: [payment] }, payment } as never));
+  vi.spyOn(rt, 'api').mockReturnValue({ opStatus } as unknown as PosApi);
+  await act(async () => {
+    await expect(result.current.runPay(pay, options)).rejects.toMatchObject({ code: 'POS_PAY_UNKNOWN' });
+    const [entry] = await rt.printReviews.interrupted('first');
+    expect(await rt.inspectPaymentReview(entry, 'staff')).toBe('unknown');
+    await rt.checkLostOps();
+    expect(rt.hasLostPayment(ticket.id)).toBe(true);
+    await expect(result.current.runPay(pay, options)).rejects.toMatchObject({ code: 'POS_PAY_UNKNOWN' });
+  });
+  expect(command).toHaveBeenCalledTimes(1);
+});
