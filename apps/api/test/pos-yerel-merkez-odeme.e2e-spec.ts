@@ -510,6 +510,46 @@ describe('Yerel merkez: ana kasa üzerinden nakit ödeme', () => {
       }
     });
 
+    it('kapatılmamış ödemenin kısmi farkı ile ana kasa kopyası aynı anda gelirse nakit bir kez sayılır, kopya hata dönmez', async () => {
+      const seen = new Set<string>();
+      for (let i = 0; i < 30; i++) {
+        // Adisyonda alınandan az kalmış: kasiyer cihazda "kalanı işle, fazlasını iade et" seçiyor.
+        const left = i % 2 ? 10000 : 5000;
+        const t = await ticketWith([pide]);
+        await one(k2Pay(t, pay(t, 12000 - left, 12000)));
+        const body = pay(t, 12000, 12000, { tendered: 12000 });
+        const [d, h] = await Promise.all([
+          new Promise((r) => setTimeout(r, (i % 10) * 25)).then(() => declare(body.clientOpId, { ticketId: t.id, amount: 12000 - left, resolution: 'REFUNDED', reason: 'OVERPAID' })),
+          one(k2Pay(t, body)),
+        ]);
+        expect([201, 409]).toContain(d.status);
+        expect(['ok', 'duplicate']).toContain(h.status);
+        if (d.status === 201) {
+          // Kalanı cihaz türetilmiş kimlikle kendisi işler.
+          const rest = { ...body, clientOpId: next(body.clientOpId), amount: left, tendered: left, expectedRemaining: left };
+          expect((await queue(t, rest)).status).toBe('error'); // eski sürüm; istemci güncel sürümle yineler
+          const version = (await k.db.query('SELECT version FROM pos_tickets WHERE id = $1', [t.id])).rows[0].version;
+          expect((await queue(t, { ...rest, version })).status).toBe('ok');
+          expect((await one(k2Pay(t, body))).status).toBe('duplicate');
+        }
+        seen.add(d.status === 201 ? 'cihaz' : 'kopya');
+        expect(await money(t)).toEqual({ paid: [12000 - left, left], diffs: [12000 - left] });
+      }
+      expect([...seen].sort()).toEqual(['cihaz', 'kopya']);
+    });
+
+    it('tamamı kasa farkına yazılmış ödeme geç ve doğrudan gelirse işlenmez', async () => {
+      for (const extra of [{}, { mode: 'FULL', amount: undefined }]) {
+        const t = await ticketWith([pide]);
+        const body = pay(t, 12000, 12000, { tendered: 12000 });
+        await declare(body.clientOpId, { ticketId: t.id, amount: 12000 }).expect(201);
+        const refused = (await direct(t, { ...body, ...extra }).expect(409)).body;
+        expect(refused.code).toBe('POS_PAYMENT_ABANDONED');
+        expect(refused.message).toMatch(/kasa farkına yazılmış/);
+        expect(await money(t)).toEqual({ paid: [], diffs: [12000] });
+      }
+    });
+
     it('kimliğin hem kendi kalan farkı hem asıl kimliğin kalan farkı varsa toplam hepsini sayar', async () => {
       const { t, body, rest } = await partial();
       await diff(t, rest.clientOpId, 1000);

@@ -38,7 +38,7 @@ import { BadRequestException, ConflictException, ForbiddenException, HttpExcepti
 import { Prisma } from '@prisma/client';
 import QRCode from 'qrcode';
 
-import { onCommit } from '../db/request-context';
+import { onCommit, relayMarkStorage } from '../db/request-context';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { eventPayloadFor, seesCost } from '../stock/cost-access';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -75,7 +75,7 @@ import { applyPromotions, type PromoNote } from './promotions';
 import { branchTimezone, manualChoices, ticketPromoLines, ticketPromotions } from './promo-ops';
 import { assertPromoCustomerFree, claimPromoRights, holdsPromoRight, limitedApplied, PromoRightLost } from './promo-rights';
 import { ApprovalNeeded, type AppRefund, isDraft, livePayments, tl, lockOf, paidGuard, opsPolicy, OpsEnv, OpsHost, POS4_COMMANDS, reasonOptions, runOp, ticketDiscounts, TWO_TICKET_COMMANDS, tablePeer, undoPeer, type EventInfo } from './ticket-ops';
-import { lockPayChain, paidIntoDiff, restDiffs } from './pay-chain';
+import { inDeviceDiff, lockPayChain, paidIntoDiff, restDiffs } from './pay-chain';
 import { MOVE_UNDO_MS, PAYMENT_ABANDONED, UNDO_OF, UNDO_REMOVE_BUTTON_SECONDS, UNDO_REMOVE_MS, undoExpired } from './ops-policy';
 import { recordPriceChanges } from './sales-bridge';
 // POS-6: mutfağa gönderim, iptal/taşıma fişi (docs/pos-6.md).
@@ -1753,9 +1753,7 @@ export class PosTicketsService {
       }
       return { ticket, duplicate: true, ...addedLines(seen), ...droppedNotesOf(seen.payload) };
     }
-    // Kuyruktan gelen nakdin tamamı, bu istek yoldayken farka yazıldı: işlenirse iki kez sayılır (bkz. `heldBefore`).
-    if (dto.type === 'PAY' && dto.offline && typeof dto.amount === 'number' &&
-        await tx.posCashDiff.findFirst({ where: { accountId: ctx.accountId, branchId: ctx.branchId, clientOpId: dto.clientOpId, amount: { gte: dto.amount } }, select: { id: true } })) throw paidIntoDiff();
+    if (dto.type === 'PAY' && (await inDeviceDiff(tx, ctx, dto, relayMarkStorage.getStore()?.clientOpId === dto.clientOpId))) throw paidIntoDiff();
     let t = await this.load(tx, ctx, id);
     // Paket durumunu, tutarını ve kurye hesabını yalnız paket komutu birlikte değiştirebilir.
     if (t.channel && t.channel !== 'QR_ORDER' || (TWO_TICKET_COMMANDS.has(dto.type) && dto.targetTicketId &&

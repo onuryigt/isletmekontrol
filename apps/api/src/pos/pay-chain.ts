@@ -69,6 +69,18 @@ export async function restDiffs(tx: Tx, ctx: { accountId: string; branchId: stri
   return rows.sort((a, b) => keys.indexOf(a.clientOpId) - keys.indexOf(b.clientOpId));
 }
 
+/**
+ * Zincir kilidi altında: ödeme yoldayken nakdi farka yazıldı mı, işlenirse iki kez sayılır. Cihaz fazlayı farka yazınca
+ * kalanı türetilmiş kimlikle kendisi işler; ana kasadan aktarılan kopya kısmi farkta da durur (bkz. `resolvedOnDevice`).
+ */
+export async function inDeviceDiff(tx: Tx, ctx: { accountId: string; branchId: string }, pay: { clientOpId: string; amount?: number }, relayed: boolean): Promise<boolean> {
+  const key = (clientOpId: string) => ({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId } } });
+  const diff = await tx.posCashDiff.findUnique({ ...key(pay.clientOpId), select: { branchId: true, amount: true } });
+  if (diff?.branchId === ctx.branchId && (relayed || diff.amount >= (pay.amount ?? 0))) return true;
+  const next = relayed ? remainingPaymentKey(pay.clientOpId.toLowerCase()) : null;
+  return !!next && !!(await tx.posTicketPayment.findUnique({ ...key(next), select: { id: true } }));
+}
+
 export const inCashDiffText = () => tmsg('Bu nakit kasa farkına yazılmış; ödemeyi yeniden girmeyin. Kasa farkını kontrol edin.');
 
 /** Nakdi kasa farkında olan ödeme gelirse: yeniden girilirse para iki kez sayılır. */

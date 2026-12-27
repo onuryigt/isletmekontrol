@@ -246,7 +246,7 @@ export class PosOfflineService {
         } catch (e) {
           // §24: ana kasa üzerinden gelen nakit; para alınmıştır, ret yerine adisyona işlenir ya da kasa farkına yazılır.
           // Kimlik biz denerken kapatılıp nakdi farka yazıldıysa işlem çözülmüştür.
-          const raced = isPayOp(op) && e instanceof HttpException && replayError(e).code === 'POS_PAYMENT_ABANDONED' ? await this.heldBefore(ctx, op) : null;
+          const raced = isPayOp(op) ? await this.racedPay(ctx, op, e, !!relayTerminalId) : null;
           const held = raced ?? (relayTerminalId && isPayOp(op) ? await this.holdRelayedPay(ctx, op, e, exec) : null);
           if (!held) throw e;
           results.push(held);
@@ -466,6 +466,8 @@ export class PosOfflineService {
         const r = await exec(body);
         return settled(r, () => ({ opId: body.clientOpId, status: 'ok', ticket: r.ticket }));
       } catch (again) {
+        const raced = await this.racedPay(ctx, op, again, true);
+        if (raced) return raced;
         err = again instanceof HttpException ? replayError(again) : drawerGate(again);
         if (!err?.code || err.code === 'TICKET_VERSION') throw again;
       }
@@ -486,6 +488,8 @@ export class PosOfflineService {
         try {
           done = await exec(partBody);
         } catch (again) {
+          const raced = await this.racedPay(ctx, op, again, true);
+          if (raced) return raced;
           // İkinci deneme de olmadıysa (kalan yine değişti) tamamı kasa farkına yazılır.
           const next = again instanceof HttpException ? replayError(again) : drawerGate(again);
           if (next?.code !== 'POS_OFFLINE_PAY_STALE' && next?.code !== 'PAYMENT_EXCEEDS_REMAINING') throw again;
@@ -645,6 +649,12 @@ export class PosOfflineService {
     });
     if (!linked) return null;
     return (await this.recordedPay(ctx, op, false)) ?? { opId: key, status: 'duplicate', ticket: await this.db.run({ accountId: ctx.accountId }, (tx) => this.tickets.viewIn(tx, ctx, op.ticketId!), { snapshot: true }) };
+  }
+
+  /** Ödeme yoldayken kimliği kapatılmış ya da nakdi farka yazılmışsa kayıtlı sonuç; başka hatada ya da kayıt yoksa null. */
+  private async racedPay(ctx: StaffCtx, op: ReplayOpDto, e: unknown, relayed: boolean): Promise<ReplayResult | null> {
+    if (!(e instanceof HttpException) || replayError(e).code !== 'POS_PAYMENT_ABANDONED') return null;
+    return (await this.heldBefore(ctx, op)) ?? (relayed ? ((await this.holdRest(ctx, op)) ?? (await this.resolvedOnDevice(ctx, op))) : null);
   }
 
   /** Farkı ana kasa kopyası mı yazdı. İz farkla aynı işlemde yazılır: işlem kaydının yalnız o anına bakılır. */
