@@ -18,7 +18,7 @@ const M: Record<string, Method> = {
 };
 function Pos({ deps }: { deps: PaymentDeps }) {
   const p = usePayments(deps);
-  return <><button onClick={() => p.quick(deps.methods[0])}>Öde</button><button onClick={() => p.openScreen()}>Ekran</button>{p.layer}</>;
+  return <><button onClick={() => p.quick(deps.methods[0])}>Öde</button><button onClick={() => p.openScreen()}>Ekran</button><button onClick={p.closeTicket}>Kapatmayı onayla</button>{p.layer}</>;
 }
 function setup(m: Method, api = {}, ticket = initial, extra: Partial<PaymentDeps> = {}) {
   const run = vi.fn(), notify = vi.fn(), onPaid = vi.fn();
@@ -123,4 +123,40 @@ it('geç ödeme kasa farkına yazılmışsa sunucu uyarısını ekranda tutar', 
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Ödemeyi al/i })); });
   expect(notify).toHaveBeenCalledWith(expect.objectContaining({ text: message, sticky: true }));
   expect(onPaid).not.toHaveBeenCalled();
+});
+
+describe('kasa yanıt beklerken açık adisyon değişirse', () => {
+  it.each([
+    ['başka masa', { id: 'other' }, false],
+    ['yeniden açılan hesap', { version: 7 }, false],
+    ['çelişen kapanış', { version: 6 }, false],
+    ['güncel kapanış', {}, true],
+  ] as [string, Partial<Ticket>, boolean][])('elle kapatma · %s', async (_, change, current) => {
+    const paid = { ...initial, paidTotal: initial.total };
+    const { run, notify, update, onPaid } = setup(M.cash, {}, paid);
+    let finish!: (t: Ticket) => void;
+    run.mockImplementation(() => new Promise<Ticket>(resolve => { finish = resolve; }));
+    fireEvent.click(screen.getByText('Kapatmayı onayla'));
+    expect(run).toHaveBeenCalledWith({ type: 'CLOSE' });
+    update(change);
+    await act(async () => finish({ ...paid, status: 'PAID', version: 6 }));
+    expect(onPaid).toHaveBeenCalledTimes(current ? 1 : 0);
+    if (!current) expect(notify).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warning' }));
+    expect(run).toHaveBeenCalledOnce();
+  });
+
+  it.each(['PAID', 'OPEN'] as const)('gecikmiş nakit yanıtı (%s) eski hesabı kapatmaz ve eski kalanı göstermez', async status => {
+    const { run, update, notify, onPaid } = setup(M.cash);
+    let finish!: (t: Ticket) => void;
+    run.mockImplementation(() => new Promise<Ticket>(resolve => { finish = resolve; }));
+    await act(async () => { fireEvent.click(screen.getByText('Öde')); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Ödemeyi al/i })); });
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ type: 'PAY' }));
+    update({ version: 7, total: 7000, paidTotal: 5000 });
+    await act(async () => finish({ ...initial, version: 6, status, paidTotal: 5000 }));
+    expect(onPaid).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warning' }));
+    expect(notify).not.toHaveBeenCalledWith(expect.objectContaining({ severity: 'success' }));
+    expect(run).toHaveBeenCalledOnce();
+  });
 });

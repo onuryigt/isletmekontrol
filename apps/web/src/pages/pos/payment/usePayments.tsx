@@ -176,6 +176,16 @@ function paymentScopeValid(opened: Ticket, method: Method, d: PaymentDeps) {
     m.allowCloseWithoutIntegration === method.allowCloseWithoutIntegration);
 }
 
+// Sunucu yanıtı yoldayken başka bir kasa hesabı yeniden açmış olabilir.
+// Geçici ve sunucu kimlikleri birbirine dönüşürken sürümler karşılaştırılamaz.
+// Kalıcı kuyruğa giren nakit ödeme aynı sunucu sürümünde yerel bakiyeyi değiştirir.
+function stalePaymentResult(result: Ticket, current: Ticket, queued = false) {
+  if (result.id !== current.id || ('localOnly' in current && current.localOnly)) return false;
+  return !Number.isSafeInteger(result.version) || result.version < current.version ||
+    (!queued && result.version === current.version && (result.status !== current.status ||
+      result.paidTotal !== current.paidTotal || result.total !== current.total));
+}
+
 // Yerel kimlik ancak bu cihazın eşitleme kaydına göre değişebilir.
 function sameSale(opened: Ticket, current: Ticket, d: PaymentDeps) {
   return (opened.id === current.id || d.resolveTicket?.(opened.id) === current.id) &&
@@ -371,10 +381,11 @@ export function usePayments(d: PaymentDeps) {
 
   /** Ödeme sonrası: bekleyen/başarısız terminal ödemesi, kapanış ya da kalan bildirimi. */
   const after = useCallback(
-    (res: Ticket, before: Set<string>, retry: Wait['retry'], amount: number, ticketId: string, paymentId?: string | null, cardWarning?: string) => {
+    (res: Ticket, before: Set<string>, retry: Wait['retry'], amount: number, ticketId: string, paymentId?: string | null, cardWarning?: string, queuedResult = false) => {
       const dd = ref.current;
       const resolvedId = dd.resolveTicket?.(ticketId) ?? ticketId;
-      if ((dd.server?.id !== ticketId && dd.server?.id !== resolvedId) || (res.id !== ticketId && res.id !== resolvedId)) {
+      if ((dd.server?.id !== ticketId && dd.server?.id !== resolvedId) ||
+          (res.id !== ticketId && res.id !== resolvedId) || stalePaymentResult(res, dd.server, queuedResult)) {
         closeAll();
         dd.notify({ severity: 'warning', text: cardWarning ?? CHECK_PAYMENT, ...(cardWarning ? { sticky: true } : {}) });
         return;
@@ -493,7 +504,7 @@ export function usePayments(d: PaymentDeps) {
           }
           return r.ticket;
         }
-        const result = await approval.run<{ ticket: Ticket; paymentId?: string | null }>(
+        const result = await approval.run<{ ticket: Ticket; queued?: boolean; paymentId?: string | null }>(
           async (a) => {
             if (a && !paymentScopeValid(cur, method, ref.current)) {
               throw new ApiError(409, CHECK_PAYMENT, 'POS_PAYMENT_CHANGED');
@@ -506,7 +517,7 @@ export function usePayments(d: PaymentDeps) {
           override?.request,
         );
         if (!result) return null;
-        after(result.ticket, before, isTerminalMethod(method) ? { method, intent, tip: extra.tip ?? 0 } : null, intent.amount, cur.id, result.paymentId, cardWarning);
+        after(result.ticket, before, isTerminalMethod(method) ? { method, intent, tip: extra.tip ?? 0 } : null, intent.amount, cur.id, result.paymentId, cardWarning, result.queued);
         return result.ticket;
       } catch (err) {
         if (cardTaken && err instanceof ApiError && ['POS_PAY_CHANGED', 'POS_HUB_CARD_HELD'].includes(err.code ?? '')) {
@@ -755,8 +766,16 @@ export function usePayments(d: PaymentDeps) {
     [runCmd],
   );
   const closeTicket = useCallback(async () => {
+    const opened = ref.current.server;
+    if (!opened) return;
     const res = await runCmd({ type: 'CLOSE' });
     if (res?.status === 'PAID') {
+      const current = ref.current.server;
+      if (!current || current.id !== opened.id || res.id !== opened.id ||
+          stalePaymentResult(res, opened) || stalePaymentResult(res, current)) {
+        ref.current.notify({ severity: 'warning', text: CHECK_PAYMENT });
+        return;
+      }
       closeAll();
       ref.current.onPaid(res);
     }
@@ -855,12 +874,9 @@ export function usePayments(d: PaymentDeps) {
         staff={d.staff}
         onClose={() => setSpecial(null)}
         onTicket={(res) => {
-          // QR yanıtı gelene kadar adisyon başka kasada yeniden açılmış olabilir.
-          // Eski bir kapanış, güncel satış ekranını boşaltmamalı.
           const active = ref.current.server;
           if (res.id !== sp.ticket.id || active?.id !== sp.ticket.id || !ref.current.payAllowed || ref.current.readOnly ||
-              !Number.isSafeInteger(res.version) || res.version < Math.max(active.version, sp.ticket.version) ||
-              (res.version === active.version && (res.status !== active.status || res.paidTotal !== active.paidTotal || res.total !== active.total))) {
+              stalePaymentResult(res, active) || stalePaymentResult(res, sp.ticket)) {
             setSpecial(null);
             ref.current.notify({ severity: 'warning', text: CHECK_PAYMENT });
             return;

@@ -213,15 +213,25 @@ export function useTicket(
       if (rt.offline) throw new ApiError(0, ONLINE_ONLY_TEXT, 'OFFLINE');
       const cur = serverRef.current;
       if (cur?.localOnly) throw new ApiError(0, 'Bu adisyon henüz sunucuya ulaşmadı; bağlantı gelince yeniden deneyin.', 'POS_TICKET_LOCAL');
+      const member = rt.staff?.membershipId;
+      const terminal = rt.terminalId;
+      // Kuyruk boşalırken hedef değişirse eski komutu yeni hesaba yönlendirme.
+      const checkTarget = (target: Ticket | null) => {
+        if (cur && (idRef.current !== cur.id || target?.id !== cur.id ||
+            rt.staff?.membershipId !== member || rt.terminalId !== terminal)) {
+          throw new ApiError(409, 'Adisyon veya kasiyer değişti. İşlem gönderilmedi.', 'POS_PAY_CHANGED');
+        }
+        beforeSend?.(target);
+      };
       if (cur && rt.outbox.forTicket(cur.id).length) {
         await rt.engine.drain();
         if (rt.outbox.forTicket(cur.id).length) throw new ApiError(0, 'Kuyruktaki işlemler henüz gönderilmedi; gönderilince yeniden deneyin.', 'POS_QUEUE_PENDING');
       }
-      beforeSend?.(serverRef.current);
+      checkTarget(serverRef.current);
       const q = directQueue();
       setDirect((p) => [...p, { opId, cmd }]);
       try {
-        return await q.run(cmd, opId, beforeSend);
+        return await q.run(cmd, opId, checkTarget);
       } finally {
         setDirect((p) => p.filter((x) => x.opId !== opId));
       }

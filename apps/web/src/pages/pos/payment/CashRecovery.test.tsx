@@ -287,3 +287,33 @@ it('arka plan sorgusu da başka yöntemle ödenen tutarı kayıp nakit sayamaz',
   });
   expect(command).toHaveBeenCalledTimes(1);
 });
+
+it.each(['başka masa', 'yeni satış', 'başka görevli', 'başka terminal', 'aynı hesap'])('kapanış öncesi kuyruk boşalırken %s seçiminde yalnız aynı hedefe gönderir', async change => {
+  const { rt, result, command } = setup(new IDBFactory(), { ...ticket, paidTotal: ticket.total, pendingTotal: 0 });
+  try {
+    let release!: () => void;
+    const pause = new Promise<void>(resolve => { release = resolve; });
+    const entry = await act(async () => rt.outbox.add({ opId: crypto.randomUUID(), terminalId: 'first',
+      ticketId: ticket.id, kind: 'COMMAND', cmd: { type: 'SET_STAGE', stage: 'PAYING' },
+      membershipId: 'staff', staffName: 'Ayşe', createdAt: new Date().toISOString(), offline: true }));
+    const drain = vi.spyOn(rt.engine, 'drain').mockImplementationOnce(async () => {
+      await pause;
+      await rt.outbox.remove(entry.seq);
+    });
+    const closing = result.current.run({ type: 'CLOSE' }).catch(error => error);
+    expect(drain).toHaveBeenCalledOnce();
+    act(() => {
+      if (change === 'başka görevli') rt.staff = { membershipId: 'other', name: 'Ali' };
+      else if (change === 'başka terminal') rt.setTerminal('second');
+      else if (change !== 'aynı hesap') result.current.switchTo(change === 'başka masa' ? { ...ticket, id: 'other' } : null);
+    });
+    const error = await act(async () => { release(); return await closing; });
+    if (change === 'aynı hesap') {
+      expect(command).toHaveBeenCalledOnce();
+      expect(command).toHaveBeenCalledWith(ticket.id, expect.objectContaining({ type: 'CLOSE' }));
+    } else {
+      expect(command).not.toHaveBeenCalled();
+      expect(error).toMatchObject({ status: 409, code: 'POS_PAY_CHANGED' });
+    }
+  } finally { rt.stop(); }
+});
