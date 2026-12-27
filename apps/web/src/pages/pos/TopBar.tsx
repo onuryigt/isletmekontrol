@@ -105,7 +105,10 @@ export function TopBar({
   const now = useClock();
   // D1-15: kabuk durum verirse üç parçalı gösterge, yoksa POS-1/3 rozetleri.
   const shell = usePosShell();
+  const narrowPhone = useMediaQuery('(max-width: 439.95px)');
+  const waitingInMenu = narrowPhone && !!(shell || menu?.length);
   const { t } = useLanguage();
+  const waitingLabel = t('Bekleyenler', 'Open tickets') + (openCount ? ` (${openCount})` : '');
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.repeat || e.defaultPrevented || e.isComposing) return;
@@ -140,8 +143,8 @@ export function TopBar({
         '& > .pos-title': { flex: { xs: '1 1 90px', sm: '1 1 112px' } },
         ...(search && {
           '@media (max-width: 599.95px)': {
-            columnGap: 0, px: 0.5,
-            '& > .pos-title': { flexBasis: 60 },
+            '&&': { columnGap: 0, px: 0.5 },
+            '&& > .pos-title': { flexBasis: 60 },
           },
         }),
         '& > .pos-user > div:last-child': { display: { xs: 'none', lg: 'block' } },
@@ -240,8 +243,8 @@ export function TopBar({
           <TopButton variant="outlined" color="inherit" onClick={onRecent} icon={<HistoryIcon />} sx={{ borderColor: ds.line2, ...(shell?.onHistory ? { display: { xs: 'inline-flex', md: 'none', lg: 'inline-flex' } } : {}) }} label={t('Son satışlar', 'Recent sales')} />
         </>
       )}
-      {register && !hideTicketButtons && openCount > 0 && (
-        <TopButton color="inherit" sx={{ display: { lg: 'none' } }} icon={<PauseCircleOutlineIcon />} label={`${t('Bekleyenler', 'Open tickets')} (${openCount})`} onClick={onOpenTickets} aria-keyshortcuts="Alt+B" />
+      {register && !hideTicketButtons && openCount > 0 && !waitingInMenu && (
+        <TopButton color="inherit" sx={{ display: { lg: 'none' } }} icon={<PauseCircleOutlineIcon />} label={waitingLabel} onClick={onOpenTickets} aria-keyshortcuts="Alt+B" />
       )}
       {register && <TopButton color="inherit" icon={<HistoryIcon />} label={t('Son satışlar', 'Recent sales')} onClick={hideTicketButtons ? shell?.onHistory : onRecent} sx={{ display: { xs: 'none', md: 'inline-flex' } }} />}
       {register && <Button color="inherit" onClick={register.toggle} aria-label={register.mode === 'light' ? t('Koyu mod', 'Dark mode') : t('Açık mod', 'Light mode')}
@@ -265,7 +268,7 @@ export function TopBar({
       <TopButton className="pos-lock" aria-keyshortcuts="Alt+L" color="inherit" onClick={onLock} icon={<LockIcon />} aria-label={t('Ekranı kilitle', 'Lock screen')} label={t('Kilitle', 'Lock')} />
       {(shell || !!menu?.length) && <MoreMenu extra={[
         ...(compact && register && !hideTicketButtons ? [{ key: 'recent', label: t('Son satışlar', 'Recent sales'), icon: <HistoryIcon />, run: onRecent }] : []),
-        ...(register && !hideTicketButtons && !openCount ? [{ key: 'open', label: t('Bekleyenler', 'Open tickets'), icon: <PauseCircleOutlineIcon />, run: onOpenTickets }] : []),
+        ...(register && !hideTicketButtons && (!openCount || waitingInMenu) ? [{ key: 'open', label: waitingLabel, icon: <PauseCircleOutlineIcon />, run: onOpenTickets }] : []),
         ...(register && onStockOut && !shell?.onStockOut ? [{ key: 'availability', label: t('Tükendi', 'Sold out'), icon: <RemoveShoppingCartOutlinedIcon />, run: onStockOut }] : []),
         ...(menu ?? []).map(m => ({ key: m.label, label: m.label, run: m.onClick, icon: <PaymentsOutlinedIcon /> })),
         { key: 'kitchen', label: t('Mutfak ekranı', 'Kitchen display'), run: () => window.open('/mutfak', '_blank', 'noopener'), icon: <ReceiptLongIcon /> },

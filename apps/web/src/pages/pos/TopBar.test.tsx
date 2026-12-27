@@ -5,16 +5,20 @@ import { TopBar } from './TopBar';
 
 afterEach(() => vi.unstubAllGlobals());
 
+function setWidth(width: number) {
+  vi.stubGlobal('matchMedia', (media: string) => ({
+    media, matches: width <= Number(media.match(/max-width:\s*([\d.]+)px/)?.[1]),
+    addEventListener: vi.fn(), removeEventListener: vi.fn(),
+  }));
+}
+
 it.each([
   [390, false, true],
   [768, false, true],
   [390, true, false],
   [1366, false, false],
 ] as const)('%i pikselde masa planı=%s iken son satışlar menüsü=%s', (width, floor, inMenu) => {
-  vi.stubGlobal('matchMedia', (media: string) => ({
-    media, matches: width <= Number(media.match(/max-width:\s*([\d.]+)px/)?.[1]),
-    addEventListener: vi.fn(), removeEventListener: vi.fn(),
-  }));
+  setWidth(width);
   const recent = vi.fn();
   render(<RegisterWorkspace>
     <TopBar branchName="Merkez" terminalName="Ana kasa" staffName="Görevli" staffInitials="G"
@@ -31,4 +35,26 @@ it.each([
   } else {
     expect(item).toBeNull();
   }
+});
+
+it.each([360, 390, 400, 412, 439, 440, 768])('%i pikselde açık adisyonlar yalnız bir yoldan erişilebilir', width => {
+  setWidth(width);
+  const open = vi.fn();
+  render(<RegisterWorkspace>
+    <TopBar branchName="Merkez" terminalName="Ana kasa" staffName="Görevli" staffInitials="G"
+      openCount={2} online onOpenTickets={open} onRecent={vi.fn()} onLock={vi.fn()}
+      search={<input />} menu={[{ label: 'Diğer', onClick: vi.fn() }]} />
+  </RegisterWorkspace>);
+  const name = 'Bekleyenler (2)';
+  const direct = screen.queryByRole('button', { name });
+  fireEvent.click(screen.getByRole('button', { name: 'Diğer işlemler' }));
+  const item = screen.queryByRole('menuitem', { name });
+  if (width < 440) {
+    expect(direct).toBeNull();
+    fireEvent.click(item!);
+  } else {
+    expect(item).toBeNull();
+    fireEvent.click(direct!);
+  }
+  expect(open).toHaveBeenCalledOnce();
 });
