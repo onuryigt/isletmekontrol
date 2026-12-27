@@ -324,11 +324,12 @@ export class PosOfflineService {
    * ödenen ya da hiç farkı olmayan kimlikte biter (sonraki kimlik ancak kısmi farkla doğar).
    */
   private async restChain(tx: Tx, ctx: StaffCtx, opId: string) {
-    const chain = { amount: 0, tip: 0, diffs: 0, unpaid: [] as string[] };
+    const chain = { amount: 0, tip: 0, diffs: 0, kept: false, unpaid: [] as string[] };
     for (const clientOpId of remainingChain(opId)) {
       const paid = await tx.posTicketPayment.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId } }, select: { amount: true, tip: true } });
-      const diffs = await tx.posCashDiff.findMany({ where: { accountId: ctx.accountId, clientOpId: { in: [clientOpId, restDiffKey(clientOpId)] } }, select: { amount: true } });
+      const diffs = await tx.posCashDiff.findMany({ where: { accountId: ctx.accountId, clientOpId: { in: [clientOpId, restDiffKey(clientOpId)] } }, select: { amount: true, resolution: true } });
       chain.diffs += diffs.reduce((sum, d) => sum + d.amount, 0);
+      chain.kept ||= diffs.some((d) => d.resolution !== 'REFUNDED');
       if (paid) {
         chain.amount = paid.amount;
         chain.tip = paid.tip;
@@ -349,7 +350,7 @@ export class PosOfflineService {
       opId: body.clientOpId,
       status: 'ok',
       ticket: await this.tickets.viewIn(tx, ctx, op.ticketId!),
-      held: { applied: chain.amount, amount, reason: rests[0].reason as HeldReason, cashDiffId: rests[0].id, resolution: [...(first ? [first] : []), ...rests].every((d) => d.resolution === 'REFUNDED') ? 'REFUNDED' : 'KEPT', ...cashOf(body), tip: chain.tip },
+      held: { applied: chain.amount, amount, reason: rests[0].reason as HeldReason, cashDiffId: rests[0].id, resolution: !chain.kept && [...(first ? [first] : []), ...rests].every((d) => d.resolution === 'REFUNDED') ? 'REFUNDED' : 'KEPT', ...cashOf(body), tip: chain.tip },
     };
   }
 
