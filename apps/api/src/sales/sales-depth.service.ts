@@ -2476,10 +2476,14 @@ export class SalesDepthService {
     if (ctx.q.category) parts.push(sql`COALESCE(pc.category, 'Kategorisiz') = ${ctx.q.category}`);
     const W = and(parts);
     const J = sql`FROM sale_price_changes pc JOIN branches br ON br.id = pc.branch_id JOIN businesses b ON b.id = pc.business_id`;
+    // Adisyonda değişen fiyatın kaydı kalemin kimliğini taşır; kalem başka adisyona geçtiyse bugünkü fişi açılır.
+    const SALE_OF = sql`SELECT s.id::text AS sale_id, ${RECEIPT} AS receipt FROM pos_ticket_lines l
+      JOIN sales s ON s.account_id = pc.account_id AND s.source_id = pc.source_id AND s.external_id = l.ticket_id::text
+      WHERE l.account_id = pc.account_id AND l.id = CASE WHEN pc.external_id ~ '^pos-line:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}:' THEN substr(pc.external_id, 10, 36)::uuid END`;
     const [rows, [t]] = await Promise.all([
       // POS-4b: değişiklikten önceki ve sonraki 7 günde o ürünün (aynı şube, ürün kodu/adı anahtarı) satış adedi.
       ctx.tx.$queryRaw<Row[]>(sql`
-        SELECT ${stamp(AT)} AS at, br.name AS branch, pc.product_name, pc.product_code, pc.category, pc.old_price, pc.new_price, pc.reason, pc.changed_by_name,
+        SELECT ${stamp(AT)} AS at, br.name AS branch, fis.sale_id, fis.receipt, pc.product_name, pc.product_code, pc.category, pc.old_price, pc.new_price, pc.reason, pc.changed_by_name,
           (pc.changed_at + interval '7 days' > now()) AS partial,
           COALESCE((SELECT SUM(CASE WHEN s.type = 'RETURN' THEN -si.quantity ELSE si.quantity END) FROM sale_items si JOIN sales s ON s.id = si.sale_id
             WHERE s.branch_id = pc.branch_id AND s.status = 'COMPLETED' AND ${PC_ITEM}
@@ -2487,7 +2491,7 @@ export class SalesDepthService {
           COALESCE((SELECT SUM(CASE WHEN s.type = 'RETURN' THEN -si.quantity ELSE si.quantity END) FROM sale_items si JOIN sales s ON s.id = si.sale_id
             WHERE s.branch_id = pc.branch_id AND s.status = 'COMPLETED' AND ${PC_ITEM}
               AND s.sold_at >= pc.changed_at AND s.sold_at < pc.changed_at + interval '7 days'), 0)::float8 AS qty_after
-        ${J} WHERE ${W} ORDER BY pc.changed_at DESC, pc.id ${this.page(ctx)}`),
+        ${J} LEFT JOIN LATERAL (${SALE_OF}) fis ON true WHERE ${W} ORDER BY pc.changed_at DESC, pc.id ${this.page(ctx)}`),
       ctx.tx.$queryRaw<Row[]>(sql`
         SELECT COUNT(*)::int AS n, COUNT(*) FILTER (WHERE pc.new_price > pc.old_price)::int AS up, COUNT(*) FILTER (WHERE pc.new_price < pc.old_price)::int AS down, COUNT(DISTINCT pc.product_key)::int AS products
         ${J} WHERE ${W}`),
@@ -2495,13 +2499,13 @@ export class SalesDepthService {
     return {
       range,
       count: num(t.n),
-      columns: [c('at', 'Zaman'), c('branch', 'Şube'), c('name', 'Ürün'), c('code', 'Kod'), c('category', 'Kategori'), c('oldPrice', 'Eski fiyat', 'money'), c('newPrice', 'Yeni fiyat', 'money'), c('diff', 'Fark', 'money'), c('change', 'Değişim', 'percent'), c('reason', 'Sebep'), c('changedBy', 'Değiştiren'),
+      columns: [c('at', 'Zaman'), c('branch', 'Şube'), c('receipt', 'Fiş no'), c('name', 'Ürün'), c('code', 'Kod'), c('category', 'Kategori'), c('oldPrice', 'Eski fiyat', 'money'), c('newPrice', 'Yeni fiyat', 'money'), c('diff', 'Fark', 'money'), c('change', 'Değişim', 'percent'), c('reason', 'Sebep'), c('changedBy', 'Değiştiren'),
         // POS-4b: fiyat değişikliğinin 7 günlük adet etkisi.
         c('qtyBefore7', 'Önceki 7 gün adet', 'number'), c('qtyAfter7', 'Sonraki 7 gün adet', 'number'), c('qtyChangePercent', 'Adet değişimi', 'percent')],
       rows: rows.map((r) => ({
-        at: r.at, branch: r.branch, name: r.product_name, code: r.product_code, category: r.category, oldPrice: num(r.old_price), newPrice: num(r.new_price), diff: num(r.new_price) - num(r.old_price),
+        at: r.at, branch: r.branch, receipt: r.receipt ?? null, name: r.product_name, code: r.product_code, category: r.category, oldPrice: num(r.old_price), newPrice: num(r.new_price), diff: num(r.new_price) - num(r.old_price),
         change: change(num(r.new_price), num(r.old_price)), reason: r.reason, changedBy: r.changed_by_name,
-        qtyBefore7: qty(r.qty_before), qtyAfter7: qty(r.qty_after), qtyChangePercent: change(num(r.qty_after), num(r.qty_before)), partial: !!r.partial,
+        qtyBefore7: qty(r.qty_before), qtyAfter7: qty(r.qty_after), qtyChangePercent: change(num(r.qty_after), num(r.qty_before)), partial: !!r.partial, _saleId: r.sale_id ?? null,
       })),
       cards: [
         { key: 'count', label: 'Değişiklik', value: num(t.n), kind: 'number' },

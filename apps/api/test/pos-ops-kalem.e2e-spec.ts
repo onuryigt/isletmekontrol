@@ -455,6 +455,15 @@ describe('POS-4b kalem işlemleri', () => {
     const row = report.rows.find((r: any) => r.name === 'Pide' && r.newPrice === 22_000);
     expect(row).toMatchObject({ qtyBefore7: 2, qtyAfter7: 1, qtyChangePercent: -50, partial: true });
     expect(report.columns.map((c: any) => c.key)).toEqual(expect.arrayContaining(['qtyBefore7', 'qtyAfter7', 'qtyChangePercent']));
+    // Adisyonda değişen fiyat kendi fişini açar; katalogdan değişen fiyatın fişi yoktur.
+    expect(report.columns.find((c: any) => c.key === 'receipt')).toMatchObject({ label: 'Fiş no' });
+    const sale = (await db.query(`SELECT id, receipt_no FROM sales WHERE account_id = $1 AND external_id = $2`, [A.accountId, t.id])).rows[0];
+    expect(row).toMatchObject({ _saleId: sale.id, receipt: sale.receipt_no });
+    await api(A).patch(`/pos/menu/items/${pideId}`).send({ price: 20_500, priceReason: 'Zam' }).expect(200);
+    await db.query(`UPDATE sale_price_changes SET external_id = 'pos-line:kasa:1' WHERE account_id = $1 AND reason = 'Zam'`, [A.accountId]);
+    const again = (await api(A).get('/sales-reports/price-changes').query({ from: istDay(1), to: istDay(0) }).expect(200)).body;
+    expect(again.rows.find((r: any) => r.reason === 'Zam')).toMatchObject({ receipt: null, _saleId: null });
+    await api(A).patch(`/pos/menu/items/${pideId}`).send({ price: 20_000 }).expect(200);
   });
 
   // ---- 9. İndirim türü ekleri ----

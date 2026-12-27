@@ -1,6 +1,7 @@
 /** POS-4: işlem kuralları panelinin istek gövdeleri. */
 import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { tmsg } from '../i18n/msg';
 
 import { APPROVAL_ACTIONS, CHARGE_RECORD, PAYMENT_ABANDONED, REASON_KINDS } from './ops-policy';
 
@@ -250,10 +251,15 @@ export class PatchPromotionDto {
 export class GenerateCouponsDto {
   @IsUUID() requestId!: string;
   @IsInt() @Min(1) @Max(10_000) count!: number;
+  /** Kodun başına gelen kısa ad, YAZ26 gibi. Boşluk ve tire atılır, büyük harfe çevrilir; boşsa kod ön eksizdir. */
+  @IsOptional() @Transform(({ value }) => (typeof value === 'string' ? value.toUpperCase().replace(/İ/g, 'I').replace(/[\s-]/g, '') : value))
+  @Matches(/^[A-Z0-9]{0,8}$/, { message: tmsg('Ön ek en çok 8 harf ya da rakam olur; Türkçe harf ve işaret kullanılmaz.') }) prefix?: string | null;
 }
 
 export const COUPON_STATUSES = ['AVAILABLE', 'RESERVED', 'USED', 'CANCELLED'] as const;
 export type CouponStatus = (typeof COUPON_STATUSES)[number];
+export const COUPON_SORTS = ['at', 'createdAt', 'usedAt', 'code'] as const;
+export type CouponSort = (typeof COUPON_SORTS)[number];
 
 /** Kod listesi süzgeci. Tarih: kodun son işlemi (iptal, adisyona girilme ya da üretim), işletmenin saatinde. */
 export class CouponListQueryDto {
@@ -265,6 +271,8 @@ export class CouponListQueryDto {
   @IsOptional() @Transform(trim) @IsString() @Length(0, 80) cashier?: string;
   @IsOptional() @Transform(trim) @IsString() @Length(0, 32) q?: string;
   @IsOptional() @IsUUID() batchId?: string;
+  @IsOptional() @IsIn(COUPON_SORTS) sort?: CouponSort;
+  @IsOptional() @IsIn(['asc', 'desc']) dir?: 'asc' | 'desc';
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100_000) page?: number;
 }
 

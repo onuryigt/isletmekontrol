@@ -120,6 +120,8 @@ export class PosPrintTerminalService {
       return {
         logoKey: await this.receipts.billLogoKey(tx, scope, billBlocks, values),
         version: 1,
+        // Kasa, ürün başına fişte yalnız basabildiği parçaları bildirebilir (`KITCHEN_PART`).
+        acceptsPrintedParts: true,
         at: new Date().toISOString(),
         business: {
           name: business?.name ?? ctx.businessName,
