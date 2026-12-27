@@ -856,9 +856,9 @@ const sozluk: Record<string, string> = {
   "Parçaların maliyet payları toplamı yüzde 100 olmalı.": "The cost shares of the cuts must add up to 100 percent.",
   "Parçaların toplamı parçalanan miktardan fazla olamaz.": "The cuts cannot add up to more than the quantity being cut.",
   "{ad} arşivde; parçalamada kullanılamaz.": "{ad} is archived and cannot be used in cutting.",
-  "{ad}: {lotNo} partisi geri çağrıldı; parçalanamaz.": "{ad}: lot {lotNo} has been recalled; it cannot be cut.",
-  "{ad}: {lotNo} partisi karantinada; parçalanamaz.": "{ad}: lot {lotNo} is in quarantine; it cannot be cut.",
-  "{ad}: {lotNo} partisinin bir kısmı kullanılmış, {miktar} {birim} kalmış. Parçalama geri alınamaz.": "{ad}: part of lot {lotNo} has been used, {miktar} {birim} left. The cutting cannot be reversed.",
+  "{ad}: {lotNo} partisi geri çağrıldı; üretimde kullanılamaz.": "{ad}: lot {lotNo} has been recalled; it cannot be used in production.",
+  "{ad}: {lotNo} partisi karantinada; üretimde kullanılamaz.": "{ad}: lot {lotNo} is in quarantine; it cannot be used in production.",
+  "{ad}: {lotNo} partisinin bir kısmı kullanılmış, {miktar} {birim} kalmış. Geri alınamaz.": "{ad}: part of lot {lotNo} has been used, {miktar} {birim} left. It cannot be reversed.",
   "{ad} deposu arşivde; önce arşivden geri alın.": "Warehouse {ad} is archived; restore it first.",
 };
 

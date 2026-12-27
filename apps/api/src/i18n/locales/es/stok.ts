@@ -856,9 +856,9 @@ const sozluk: Record<string, string> = {
   "Parçaların maliyet payları toplamı yüzde 100 olmalı.": "Las partes de coste de las piezas deben sumar el 100 %.",
   "Parçaların toplamı parçalanan miktardan fazla olamaz.": "El total de las piezas no puede superar la cantidad despiezada.",
   "{ad} arşivde; parçalamada kullanılamaz.": "{ad} está archivado y no se puede usar en el despiece.",
-  "{ad}: {lotNo} partisi geri çağrıldı; parçalanamaz.": "{ad}: el lote {lotNo} se ha retirado y no se puede despiezar.",
-  "{ad}: {lotNo} partisi karantinada; parçalanamaz.": "{ad}: el lote {lotNo} está en cuarentena y no se puede despiezar.",
-  "{ad}: {lotNo} partisinin bir kısmı kullanılmış, {miktar} {birim} kalmış. Parçalama geri alınamaz.": "{ad}: parte del lote {lotNo} ya se ha usado, quedan {miktar} {birim}. El despiece no se puede revertir.",
+  "{ad}: {lotNo} partisi geri çağrıldı; üretimde kullanılamaz.": "{ad}: el lote {lotNo} se ha retirado y no se puede usar en producción.",
+  "{ad}: {lotNo} partisi karantinada; üretimde kullanılamaz.": "{ad}: el lote {lotNo} está en cuarentena y no se puede usar en producción.",
+  "{ad}: {lotNo} partisinin bir kısmı kullanılmış, {miktar} {birim} kalmış. Geri alınamaz.": "{ad}: parte del lote {lotNo} ya se ha usado, quedan {miktar} {birim}. No se puede revertir.",
   "{ad} deposu arşivde; önce arşivden geri alın.": "El almacén {ad} está archivado; restáurelo primero.",
 };
 

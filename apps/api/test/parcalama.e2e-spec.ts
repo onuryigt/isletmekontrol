@@ -247,7 +247,7 @@ describe('parçalama', () => {
     // Yarısı başka işte kullanıldı: partinin kalanı azalır, deponun toplamı hâlâ yeter.
     await db.query(`UPDATE stock_lots SET remaining = remaining - 0.5 WHERE id = $1`, [xLot.id]);
     const before = await level(depo, kuzu);
-    expect((await api().post(`/production/cuttings/${x.id}/reverse`).send({ reason: 'Olmaz' }).expect(409)).body.code).toBe('CUTTING_USED');
+    expect((await api().post(`/production/cuttings/${x.id}/reverse`).send({ reason: 'Olmaz' }).expect(409)).body.code).toBe('PRODUCED_LOT_USED');
     expect([await level(depo, kuzu), (await lot(y.lines[0].lotNo)).r]).toEqual([before, 1]);
     await db.query(`UPDATE stock_lots SET remaining = remaining + 0.5 WHERE id = $1`, [xLot.id]);
     await api().post(`/production/cuttings/${x.id}/reverse`).send({ reason: 'Oldu' }).expect(200);

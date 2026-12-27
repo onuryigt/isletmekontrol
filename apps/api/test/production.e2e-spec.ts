@@ -233,6 +233,33 @@ describe('üretim: reçete sürümü, iş emri ve plan', () => {
     expect([await level(merkez, un), await level(merkez, seker), await level(merkez, hamur)]).toEqual([10, 5, 0]);
   });
 
+  it('geri çağrılan malzeme üretimde kullanılmaz; bir kısmı kullanılan ürün geri alınırken başka üretimin malı düşmez', async () => {
+    const make = async () => {
+      const wo = (await api(A).post('/production/work-orders').send({ recipeId, sourceWarehouseId: merkez, plannedDate: istDay(0), quantity: 2 }).expect(201)).body.order;
+      await api(A).post(`/production/work-orders/${wo.id}/start`).send({}).expect(201);
+      return wo.id as string;
+    };
+    const finish = (id: string, body: object = {}) => api(A).post(`/production/work-orders/${id}/complete`).send({ quantity: 2, ...body });
+    const [x, y] = [await make(), await make()];
+    await db.query(`UPDATE stock_lots SET quarantined_at = now() WHERE product_id = $1`, [seker]);
+    expect((await finish(x).expect(409)).body.code).toBe('LOT_BLOCKED');
+    expect((await finish(x, { force: true }).expect(409)).body.code).toBe('LOT_BLOCKED');
+    // Temiz parti yetiyorsa üretim sürer ve yalnız ondan düşer.
+    await db.query(`UPDATE stock_lots SET quarantined_at = NULL WHERE product_id = $1 AND lot_no = 'S-GEC'`, [seker]);
+    const lotX = (await finish(x).expect(201)).body.order.lotNo;
+    expect(await lotRemaining(merkez, seker)).toEqual({ 'S-ERKEN': 3, 'S-GEC': 1.75 });
+    await db.query(`UPDATE stock_lots SET quarantined_at = NULL WHERE product_id = $1`, [seker]);
+    const lotY = (await finish(y).expect(201)).body.order.lotNo;
+
+    await db.query(`UPDATE stock_lots SET remaining = remaining - 1 WHERE product_id = $1 AND lot_no = $2`, [hamur, lotX]);
+    const no = await api(A).post(`/production/work-orders/${x}/reverse`).send({ reason: 'Olmaz' }).expect(409);
+    expect(no.body.code).toBe('PRODUCED_LOT_USED');
+    expect(await lotRemaining(merkez, hamur)).toMatchObject({ [lotX]: 1, [lotY]: 2 });
+    await db.query(`UPDATE stock_lots SET remaining = remaining + 1 WHERE product_id = $1 AND lot_no = $2`, [hamur, lotX]);
+    for (const id of [x, y]) await api(A).post(`/production/work-orders/${id}/reverse`).send({ reason: 'Deneme' }).expect(201);
+    expect([await level(merkez, un), await level(merkez, seker), await level(merkez, hamur)]).toEqual([10, 5, 0]);
+  });
+
   it('plan: hat kapasitesi aşımı, malzeme eksiği; kilit iş emri açar, kilit açma iptal eder, başlamış iş emri varsa açılmaz', async () => {
     const line = (await api(A).post('/production/lines').send({ branchId: A.branchId, warehouseId: merkez, name: 'Hamur hattı', dailyMinutes: 480 }).expect(201)).body.id;
     await api(A).post('/production/lines').send({ branchId: A.branchId, warehouseId: merkez, name: 'hamur hattı', dailyMinutes: 60 }).expect(409);

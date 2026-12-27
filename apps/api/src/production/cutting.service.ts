@@ -17,17 +17,17 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { tmsg } from '../i18n/msg';
 import { seesCost } from '../stock/cost-access';
-import { convertQuantity, Dec, dec, formatQty, num, roundCost, ZERO } from '../stock/stock';
+import { convertQuantity, Dec, dec, num, roundCost, ZERO } from '../stock/stock';
 import { actorName, assertSeesBusiness, coveredBranch, coveredWarehouse, dbDay, documentDay, iso, requireAny, resolveRange, type StockBranch, stockReportDay, unitMap, type UnitRow, unitsFor, visibleBranches } from '../stock/stock-common';
 import { MovementInput, StockLedger } from '../stock/stock-ledger';
-import { lockProducts, lockRows } from '../stock/stock-locks';
+import { lockProducts } from '../stock/stock-locks';
 import { normalizeLotNo, shelfLifeExpiry } from '../stock/stock-lots';
 import { requestReused } from '../stock/stock-repeat';
 import { allocateCost, comparable, cuttingLotNo, type CuttingProblem, cuttingProblem, percent, wasteOf } from './cutting';
 import type { CreateCuttingDto, CuttingQueryDto, CuttingYieldQueryDto } from './cutting.dto';
 import { unitCostOf } from './production';
 import type { ReasonDto } from './production.dto';
-import { PRODUCTION_SOURCE } from './production-orders.service';
+import { PRODUCTION_SOURCE, refuseArchivedWarehouse, refuseBlockedLots, refuseUsedLots } from './production-lots';
 import { PRODUCTION_READERS } from './production-setup.service';
 
 const PAGE_SIZE = 50;
@@ -112,7 +112,7 @@ export class CuttingService {
       });
       const problem = cuttingProblem(input.base, cuts);
       if (problem) throw new BadRequestException({ statusCode: 400, code: `CUTTING_${problem}`, message: PROBLEMS[problem] });
-      await this.refuseBlocked(tx, source, input.product, input.base, lower(dto.lotId));
+      await refuseBlockedLots(tx, source.id, [{ product: input.product, quantity: input.base, lotId: lower(dto.lotId) }]);
 
       const known = input.product.lastCost !== null;
       const total = known ? roundCost(input.base.mul(input.product.lastCost!)) : ZERO;
@@ -166,41 +166,6 @@ export class CuttingService {
       });
       return (await this.view(tx, access, [await tx.stockCutting.findUniqueOrThrow({ where: { id: saved.id }, include: INCLUDE })]))[0];
     });
-  }
-
-  /**
-   * Geri çağrılan ya da karantinadaki et parçalanmaz: parçalar temiz partiyle
-   * satışa çıkardı. Parti seçilmediyse depoda kalan temiz miktar yetmelidir.
-   * Eksi stok onayı (`force`) bunu geçemez.
-   */
-  private async refuseBlocked(tx: Tx, warehouse: { id: string }, product: Card & { trackLots: boolean }, quantity: Dec, lotId: string | null) {
-    if (!product.trackLots) {
-      if (lotId) throw new BadRequestException({ statusCode: 400, code: 'LOT_NOT_TRACKED', message: tmsg('{ad} parti takipli değil; parti seçilemez.', { ad: product.name }) });
-      return;
-    }
-    const where = { warehouseId: warehouse.id, productId: product.id };
-    // Karantina yalnız parti satırını kilitler: o sırada karantinaya alınan parti eski haliyle okunmaz.
-    await lockRows(tx, 'stock_lots', (await tx.stockLot.findMany({ where, select: { id: true } })).map((l) => l.id));
-    const lots = await tx.stockLot.findMany({ where: { ...where, OR: [{ remaining: { gt: 0 } }, ...(lotId ? [{ id: lotId }] : [])] }, select: { id: true, lotNo: true, remaining: true, recallId: true, quarantinedAt: true } });
-    const refuse = (lot: (typeof lots)[number]): never => {
-      throw new ConflictException({
-        statusCode: 409,
-        code: 'LOT_BLOCKED',
-        message: lot.recallId ? tmsg('{ad}: {lotNo} partisi geri çağrıldı; parçalanamaz.', { ad: product.name, lotNo: lot.lotNo }) : tmsg('{ad}: {lotNo} partisi karantinada; parçalanamaz.', { ad: product.name, lotNo: lot.lotNo }),
-        lotId: lot.id,
-      });
-    };
-    const isBlocked = (l: (typeof lots)[number]) => !!(l.recallId || l.quarantinedAt);
-    if (lotId) {
-      const chosen = lots.find((l) => l.id === lotId);
-      if (!chosen) throw new BadRequestException({ statusCode: 400, code: 'LOT_NOT_FOUND', message: tmsg('{ad}: seçilen parti bu depoda bulunamadı.', { ad: product.name }) });
-      if (isBlocked(chosen)) refuse(chosen);
-    }
-    const blocked = lots.filter((l) => isBlocked(l) && l.remaining.gt(0));
-    if (!blocked.length) return;
-    const level = await tx.stockLevel.findFirst({ where, select: { quantity: true } });
-    const clean = (level?.quantity ?? ZERO).sub(blocked.reduce((n: Dec, l) => n.add(l.remaining), ZERO));
-    if (clean.lt(quantity)) refuse(blocked[0]);
   }
 
   /** İşletmenin sıradaki numarası; aynı anda gelen ikinci kayıt birincinin bitmesini bekler. */
@@ -285,10 +250,9 @@ export class CuttingService {
       const { warehouse: output } = await coveredWarehouse(tx, access, row.outputWarehouseId, ['PRODUCTION_APPROVE']);
       const { warehouse: source } = await coveredWarehouse(tx, access, row.sourceWarehouseId, ['PRODUCTION_APPROVE']);
       if (row.status !== 'DONE') throw new ConflictException({ statusCode: 409, code: 'CUTTING_REVERSED', message: 'Bu parçalama zaten geri alınmış.' });
-      const archived = [source, output].find((w) => w.archivedAt);
-      if (archived) throw new ConflictException({ statusCode: 409, code: 'WAREHOUSE_ARCHIVED', message: tmsg('{ad} deposu arşivde; önce arşivden geri alın.', { ad: archived.name }) });
+      refuseArchivedWarehouse([source, output]);
       await lockProducts(tx, [row.productId, ...row.lines.map((l) => l.productId)]);
-      await this.refuseUsed(tx, row);
+      await refuseUsedLots(tx, row.id, row.lines.map((l) => l.productId));
       const name = await actorName(tx, access);
       const reason = dto.reason.trim();
       const day = documentDay(undefined, branch.tz);
@@ -304,25 +268,6 @@ export class CuttingService {
       await audit(tx, access, { action: 'production.cutting_reversed', entityType: 'STOCK_CUTTING', entityId: id, meta: { no: row.no, reason, movements: inputs.length } });
       return (await this.view(tx, access, [saved]))[0];
     });
-  }
-
-  /** Parti takipli parça hâlâ kendi partisinde durmalı; yoksa ledger başka partiden düşerdi. */
-  private async refuseUsed(tx: Tx, row: Row) {
-    const shares = await tx.stockLotAllocation.groupBy({
-      by: ['lotId', 'productId'],
-      where: { sourceType: PRODUCTION_SOURCE, sourceId: row.id, productId: { in: row.lines.map((l) => l.productId) } },
-      _sum: { quantity: true },
-    });
-    const lots = new Map((await tx.stockLot.findMany({ where: { id: { in: shares.map((s) => s.lotId) } }, select: { id: true, lotNo: true, remaining: true, product: { select: { name: true, unit: { select: { abbreviation: true } } } } } })).map((l) => [l.id, l]));
-    for (const s of shares) {
-      const lot = lots.get(s.lotId)!;
-      if ((s._sum.quantity ?? ZERO).lte(lot.remaining)) continue;
-      throw new ConflictException({
-        statusCode: 409,
-        code: 'CUTTING_USED',
-        message: tmsg('{ad}: {lotNo} partisinin bir kısmı kullanılmış, {miktar} {birim} kalmış. Parçalama geri alınamaz.', { ad: lot.product.name, lotNo: lot.lotNo, miktar: formatQty(lot.remaining), birim: lot.product.unit.abbreviation }),
-      });
-    }
   }
 
   private async scope(tx: Tx, access: Access, q: CuttingYieldQueryDto, days: number): Promise<{ branches: StockBranch[]; range: ReturnType<typeof resolveRange> }> {

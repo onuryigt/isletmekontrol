@@ -29,11 +29,15 @@ Geri çağrılan ya da karantinadaki parti parçalanmaz; temiz miktar yetmiyorsa
 
 ## `POST /production/cuttings/:id/reverse`
 
-`{ "reason": "sebep" }`. Ürün geldiği partiye döner, parçalar düşer. Parti takipli parçanın bir kısmı kullanılmışsa 409 `CUTTING_USED` döner. Parti takipsiz parçada yalnız depo miktarına bakılır: yetmiyorsa 409. Depolardan biri arşivdeyse 409 `WAREHOUSE_ARCHIVED`. Hiçbirinde stok değişmez. İkinci deneme 409 `CUTTING_REVERSED` alır. Parçalara yazılmış son alış fiyatı geri dönmez.
+`{ "reason": "sebep" }`. Ürün geldiği partiye döner, parçalar düşer. Parti takipli parçanın bir kısmı kullanılmışsa 409 `PRODUCED_LOT_USED` döner. Parti takipsiz parçada yalnız depo miktarına bakılır: yetmiyorsa 409. Depolardan biri arşivdeyse 409 `WAREHOUSE_ARCHIVED`. Hiçbirinde stok değişmez. İkinci deneme 409 `CUTTING_REVERSED` alır. Parçalara yazılmış son alış fiyatı geri dönmez.
 
 ## Yetki
 
 Kaydetme üretim yönetme, geri alma üretim onaylama yetkisi ister; ikisi de hem kaynak hem ürün deposunun şubesinde aranır. Maliyeti yalnız stok değerini görebilen görür.
+
+## Üretim iş emri
+
+Aynı kurallar iş emrinde de geçer: malzemenin geri çağrılan ya da karantinadaki partisi kullanılmaz (409 `LOT_BLOCKED`), üretilen partinin bir kısmı kullanılmışsa üretim geri alınmaz (409 `PRODUCED_LOT_USED`), ürün başka şubeye girdiyse geri almak için orada da yetki gerekir. Yeni mal gelmişse önce girişi yapılır.
 
 ## Geri çağırma
 
