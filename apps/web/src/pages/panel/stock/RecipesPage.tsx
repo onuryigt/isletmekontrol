@@ -42,6 +42,7 @@ import { useMemo, useRef, useState } from 'react';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { StatTile, StatusBadge } from '../../../components/ui';
 import { fmtDateTime, fmtMoney } from '../../../lib/format';
+import { useDebounced } from '../../../lib/useDebounced';
 import { useAccountMutation } from '../../../lib/queries';
 import { fmtQty, type LookupProduct, parseQty, stockQs, type UnitRef, useProductLookup } from '../../../lib/stock';
 import {
@@ -49,6 +50,7 @@ import {
   type RecipeDetail,
   type RecipeKind,
   type RecipeRow,
+  type SaleProduct,
   STOCK2_INVALIDATE,
   useRecipe,
   useRecipes,
@@ -169,6 +171,18 @@ function RecipeForm({ target, businessId, recipe, loadError, onClose }: { target
   const products = useMemo(() => lookup.data?.items ?? [], [lookup.data]);
   const units = lookup.data?.units ?? [];
   const [name, setName] = useState(recipe?.name ?? target.name ?? '');
+  const chooseProduct = kind === 'MENU' && !recipe && !target.productKey && !target.catalog;
+  const [picked, setPicked] = useState<SaleProduct | null>(null);
+  const query = name.trim().slice(0, 80);
+  const settled = useDebounced(query);
+  const menu = useSaleProducts(businessId, settled, chooseProduct && !picked);
+  const looking = query !== settled || menu.isFetching || menu.isPlaceholderData;
+  const options = looking || menu.isError ? [] : menu.data?.items ?? [];
+  const exact = options.filter(item => item.name.trim().normalize() === name.trim().normalize());
+  // Sunucu en fazla 200 sonuç döndürüyor. Kesilmiş listede tek eşleşme garanti değil.
+  const match = picked ?? (exact.length === 1 && options.length < 200 ? exact[0] : null);
+  const ambiguous = chooseProduct && !match && (exact.length > 0 || options.length >= 200);
+  const checking = chooseProduct && !picked && !!query && (looking || menu.isError);
   const [category, setCategory] = useState(recipe?.category ?? target.category ?? '');
   const [salePrice, setSalePrice] = useState(tlInput(recipe?.salePrice ?? null));
   const [yieldQty, setYieldQty] = useState(recipe ? String(recipe.yieldQuantity).replace('.', ',') : '1');
@@ -219,6 +233,7 @@ function RecipeForm({ target, businessId, recipe, loadError, onClose }: { target
   /** Gönderilecek içerik; eksikse ileti. Kayıt ve deneme aynı içeriği kullanır. */
   const build = (): Record<string, unknown> | string => {
     if (!name.trim() && kind === 'MENU') return t('Ürün adını yazın.');
+    if (checking || ambiguous) return t('Ürün seçin.');
     if (kind === 'SEMI' && !recipe && !stockProductId) return t('Reçetesi yazılan yarı mamul kartını seçin.');
     const main = linesOut(lines, t('Ana malzemeler'));
     if (typeof main === 'string') return main;
@@ -248,7 +263,7 @@ function RecipeForm({ target, businessId, recipe, loadError, onClose }: { target
     const extraCosts = extrasOut(extras);
     if (typeof extraCosts === 'string') return extraCosts;
     return {
-      ...(recipe ? {} : { businessId, kind, ...(kind === 'MENU' ? { productKey: target.productKey ?? undefined } : { stockProductId }) }),
+      ...(recipe ? {} : { businessId, kind, ...(kind === 'MENU' ? { productKey: target.productKey ?? match?.key } : { stockProductId }) }),
       ...(kind === 'MENU' ? { name: name.trim(), category: category.trim() || null, salePrice: price } : { yieldQuantity: yq, explodeOnSale: explode }),
       note: note.trim() || null,
       lines: main,
@@ -281,7 +296,51 @@ function RecipeForm({ target, businessId, recipe, loadError, onClose }: { target
             {kind === 'MENU' ? (
               <Grid container spacing={2}>
                 <Grid size={{ xs: 12, sm: 6 }}>
-                  <TextField size="small" label={t('Ürün adı')} value={name} onChange={(e) => setName(e.target.value)} required fullWidth slotProps={{ htmlInput: { maxLength: 160 } }} />
+                  {chooseProduct ? (
+                    <>
+                      <Autocomplete<SaleProduct, false, false, true>
+                        size="small" freeSolo openOnFocus forcePopupIcon
+                        options={options} filterOptions={items => items}
+                        value={picked} inputValue={name}
+                        getOptionKey={item => typeof item === 'string' ? item : item.key}
+                        getOptionLabel={item => typeof item === 'string' ? item : item.name}
+                        isOptionEqualToValue={(item, value) => item.key === value.key}
+                        onInputChange={(_, text, reason) => {
+                          if (reason !== 'input' && reason !== 'clear') return;
+                          if (picked && category === (picked.category ?? '')) setCategory('');
+                          setPicked(null);
+                          setName(text);
+                        }}
+                        onChange={(_, item) => {
+                          if (!item || typeof item === 'string') return;
+                          setPicked(item);
+                          setName(item.name);
+                          setCategory(item.category ?? '');
+                        }}
+                        renderOption={({ key, ...props }, item) => (
+                          <li key={key} {...props}>
+                            {[item.name, item.category, item.price !== null ? fmtMoney(item.price) : null, item.key].filter(Boolean).join(' · ')}
+                          </li>
+                        )}
+                        renderInput={params => (
+                          <TextField {...params} label={t('Ürün adı')} required
+                            inputProps={{ ...params.inputProps, maxLength: 160 }}
+                            error={ambiguous}
+                            helperText={checking && !menu.isError ? t('Yükleniyor…') : ambiguous ? t('Ürün seçin.') : match?.key}
+                          />
+                        )}
+                      />
+                      {!picked && menu.isError && <>
+                        <ErrorAlert error={menu.error} />
+                        <Button onClick={() => void menu.refetch()}>{t('Yeniden dene')}</Button>
+                      </>}
+                      {!!query && !checking && !match && !ambiguous && (
+                        <Alert severity="warning">{t('Kasadan gelen ürün bulunamadı')}</Alert>
+                      )}
+                    </>
+                  ) : (
+                    <TextField size="small" label={t('Ürün adı')} value={name} onChange={(e) => setName(e.target.value)} required fullWidth slotProps={{ htmlInput: { maxLength: 160 } }} />
+                  )}
                 </Grid>
                 <Grid size={{ xs: 12, sm: 3 }}>
                   <TextField size="small" label={t('Kategori')} value={category} onChange={(e) => setCategory(e.target.value)} fullWidth slotProps={{ htmlInput: { maxLength: 100 } }} />
@@ -390,7 +449,7 @@ function RecipeForm({ target, businessId, recipe, loadError, onClose }: { target
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{t('Vazgeç')}</Button>
-        <Button variant="contained" onClick={submit} disabled={save.isPending || lookup.isPending}>
+        <Button variant="contained" onClick={submit} disabled={save.isPending || lookup.isPending || checking || ambiguous}>
           {t('Reçeteyi kaydet')}
         </Button>
       </DialogActions>
