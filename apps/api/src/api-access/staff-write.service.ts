@@ -14,6 +14,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { Access } from '../access/access';
 import { AccessService } from '../access/access.service';
+import { managesMember } from '../access/member-visibility';
 import { audit } from '../audit/audit';
 import type { Tx } from '../db/prisma.service';
 import { currentRequestMeta, requestMetaStorage } from '../db/request-context';
@@ -22,6 +23,7 @@ import { loginTypeOf } from '../members/login-type';
 import { MembersService } from '../members/members.service';
 import { tillRoleCheck } from '../members/till-rules';
 import { externalCodeUsed, TillStaffService } from '../members/till-staff.service';
+import { coversWhole } from '../personnel/person';
 import { PersonnelService } from '../personnel/personnel.service';
 import { isoDay } from '../personnel/validators';
 import { describeError, validateBody } from '../pos-hub/source-events';
@@ -33,7 +35,7 @@ export const mayWriteStaff = (access: Access) => access.has('MEMBER_MANAGE') && 
 
 const PERSON = {
   user: { select: { fullName: true, tillAccountId: true } },
-  units: { select: { branchId: true } },
+  units: { select: { businessId: true, branchId: true, branch: { select: { businessId: true, archivedAt: true } } } },
   externalCode: { select: { code: true } },
 } satisfies Prisma.MembershipInclude;
 type Person = Prisma.MembershipGetPayload<{ include: typeof PERSON }>;
@@ -152,6 +154,10 @@ export class StaffWriteService {
 
   private assertTill(by: Caller, p: Person) {
     this.assertScope(by, p.units.map((u) => u.branchId));
+    // Yazılacak fark olmasa da bakılır: kod bağlamak ve "değişmedi" demek de kişiyi yönetenindir.
+    if (!managesMember(by.access, p.units) && !coversWhole(by.access, 'MEMBER_MANAGE', p)) {
+      throw new ForbiddenException({ statusCode: 403, code: 'MEMBER_NOT_COVERED', message: 'Bu kişiyi yönetme yetkiniz yok.' });
+    }
     if (loginTypeOf(p.user) !== 'TILL') throw new ConflictException({ statusCode: 409, code: 'STAFF_PANEL_MEMBER', message: 'Panele giren kişi dışarıdan değiştirilmez; panelden düzenleyin.' });
   }
 

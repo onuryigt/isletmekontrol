@@ -144,6 +144,19 @@ describe('dış programın personel yazması ve hareket okuması', () => {
     expect(await one({ externalId: 'A-1', fullName: 'Geri Gelen' })).toMatchObject({ status: 'FAILED', code: 'MEMBER_DEPARTED' });
   });
 
+  it('anahtarı açan kişinin şubesi daralırsa öteki şubedeki kişi koda bağlanmaz, sorgulanmaz', async () => {
+    const by = await invite('Şube Müdürü', [{ branchId: A.branchId }], 'Derya Daralan');
+    await db.query(`UPDATE memberships SET role_id = (SELECT id FROM roles WHERE account_id = $1 AND is_owner) WHERE id = $2`, [A.accountId, by.membershipId]);
+    const k = (await newKey({ dataGroups: ['STAFF_WRITE'] }, by).expect(201)).body.key;
+    expect(await one(person('D-1', { branchIds: [second] }), k)).toMatchObject({ status: 'CREATED' });
+    await db.query(`UPDATE memberships SET role_id = $1 WHERE id = $2`, [panelRole, by.membershipId]);
+    const id = randomUUID();
+    await api(A).post('/members/till').send({ id, fullName: 'Öteki Şube', roleId: tillRole, branchIds: [second], pin: '6284' }).expect(201);
+    for (const row of [{ externalId: 'D-2', id }, person('D-1', { branchIds: [second] })]) expect(await one(row, k)).toMatchObject({ status: 'FAILED', code: 'MEMBER_NOT_COVERED' });
+    expect((await db.query('SELECT count(*)::int n FROM member_external_codes WHERE membership_id = $1', [id])).rows[0].n).toBe(0);
+    expect(await one(person('D-3'), k)).toMatchObject({ status: 'CREATED' });
+  });
+
   it('anahtarı açan kişi yetkisini yitirirse anahtar personel yazamaz', async () => {
     const by = manager;
     await db.query(`UPDATE memberships SET role_id = (SELECT id FROM roles WHERE account_id = $1 AND is_owner) WHERE id = $2`, [A.accountId, by.membershipId]);

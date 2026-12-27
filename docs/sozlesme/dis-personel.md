@@ -69,7 +69,7 @@ Ayarlar > Veri API'si, anahtar oluşturma. İki yeni izin; ikisi de kendiliğind
 { "id": "…", "branchId": "…", "sessionId": "…", "membershipId": "…", "staffName": "Selin Şef", "kind": "IN", "label": "Kasaya giriş", "direction": "IN", "amount": 500, "currency": "TRY", "reason": "Bozuk para", "at": "…" }
 ```
 
-`kind`: `OPEN`, `IN`, `OUT`, `DROP`, `EXPENSE`, `EXPENSE_EDIT`, `EXPENSE_DELETE`, `HANDOVER`, `COUNT`, `X`, `TILL_CLOSE`, `Z`, `DAY_REOPEN`, `RESOLVE`. `direction` yalnız parayı kasaya sokan ya da çıkaran satırda doludur. `EXPENSE_EDIT` giderin yeni tutarını taşır, eklenen para değildir. Satıştan gelen nakit burada yoktur; `GET /v1/pos/payments` verir. Satış yapmadan çekmece açma da burada yoktur.
+`kind`: `OPEN`, `IN`, `OUT`, `DROP`, `EXPENSE`, `EXPENSE_EDIT`, `EXPENSE_DELETE`, `HANDOVER`, `COURIER`, `COUNT`, `X`, `TILL_CLOSE`, `Z`, `DAY_REOPEN`, `RESOLVE`. `direction` yalnız parayı kasaya sokan ya da çıkaran satırda doludur. `EXPENSE_EDIT` giderin yeni tutarını taşır, eklenen para değildir. Satıştan gelen nakit burada yoktur; `GET /v1/pos/payments` verir. Satış yapmadan çekmece açma da burada yoktur. `COURIER`, kuryenin başka kasaya yazılmış satış nakdinin bu kasaya alınmasıdır; günün toplam nakdini değiştirmez.
 
 ```json
 { "id": "…", "ticketId": "…", "number": 128, "branchId": "…", "terminalId": "…", "membershipId": "…", "staffName": "Selin Şef", "type": "CANCEL_TICKET", "label": "Adisyon iptali", "amount": 251, "currency": "TRY", "reason": "Müşteri ayrıldı", "offline": false, "deviceAt": null, "at": "…" }

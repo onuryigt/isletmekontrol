@@ -22,6 +22,7 @@ const CASH_KINDS: Record<string, { label: string; direction?: 'IN' | 'OUT' }> = 
   EXPENSE_EDIT: { label: 'Gider düzeltmesi' },
   EXPENSE_DELETE: { label: 'Gider silindi', direction: 'IN' },
   HANDOVER: { label: 'Kasa devri' },
+  COURIER: { label: 'Kurye nakdi bu kasaya alındı' },
   COUNT: { label: 'Ara sayım' },
   X: { label: 'Ara rapor' },
   TILL_CLOSE: { label: 'Kasa kapanışı' },
