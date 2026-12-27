@@ -42,7 +42,7 @@ export async function invoiceFingerprints(tx: Tx, ids: readonly string[]): Promi
       select: {
         id: true, decidedAt: true, kind: true, isReturn: true, documentNo: true, documentDate: true, partyId: true, counterBranchId: true, branchId: true, paymentMethod: true, expenseCategoryId: true,
         shipping: true, shippingVat: true, shippingVatRate: true, grandTotal: true, settlementDiscount: true,
-        lines: { select: { id: true, productName: true, base: true, otv: true, vat: true, vatRate: true, stockProductId: true }, orderBy: { sortOrder: 'asc' } },
+        lines: { select: { id: true, productName: true, base: true, otv: true, vat: true, vatRate: true, withheld: true, stockProductId: true }, orderBy: { sortOrder: 'asc' } },
       },
     });
     const owners = rows.flatMap((r) => [r.id, ...r.lines.map((l) => l.id)]);
@@ -51,7 +51,7 @@ export async function invoiceFingerprints(tx: Tx, ids: readonly string[]): Promi
       for (const l of await tx.ledgerTagLink.findMany({ where: { ownerType: { in: ['INVOICE', 'INVOICE_LINE'] }, ownerId: { in: owners.slice(j, j + CHUNK * 5) } }, select: { ownerId: true, tagId: true } })) tags.set(l.ownerId, [...(tags.get(l.ownerId) ?? []), l.tagId]);
     const tagsOf = (id: string) => (tags.get(id) ?? []).sort();
     for (const { id, decidedAt, lines, ...head } of rows) {
-      const content = [head.kind, head.isReturn, head.documentNo, head.documentDate.toISOString(), head.partyId, head.counterBranchId, head.branchId, head.paymentMethod, head.expenseCategoryId, head.shipping, head.shippingVat, head.shippingVatRate, head.grandTotal, head.settlementDiscount, tagsOf(id), lines.map((l) => [l.productName, l.base, l.otv, l.vat, l.vatRate, l.stockProductId, tagsOf(l.id)])];
+      const content = [head.kind, head.isReturn, head.documentNo, head.documentDate.toISOString(), head.partyId, head.counterBranchId, head.branchId, head.paymentMethod, head.expenseCategoryId, head.shipping, head.shippingVat, head.shippingVatRate, head.grandTotal, head.settlementDiscount, tagsOf(id), lines.map((l) => [l.productName, l.base, l.otv, l.vat, l.vatRate, l.stockProductId, tagsOf(l.id), ...(l.withheld ? [l.withheld] : [])])];
       out.set(id, { fingerprint: createHash('sha256').update(JSON.stringify(content)).digest('hex'), approvedAt: decidedAt });
     }
   }

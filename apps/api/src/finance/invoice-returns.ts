@@ -11,8 +11,10 @@ import { BadRequestException, ConflictException } from '@nestjs/common';
 import { tmsg } from '../i18n/msg';
 import { MAX_ROUNDING, roundDiv, VatBucket } from './ledger';
 
-const PARTS = ['gross', 'discount', 'discountShare', 'otv', 'base', 'vat'] as const;
+const PARTS = ['gross', 'discount', 'discountShare', 'otv', 'base', 'vat', 'withheld'] as const;
 export type LineAmounts = Record<(typeof PARTS)[number], number>;
+/** Karşı tarafa ödenen (iadede geri alınan) tutar: tevkif edilen KDV hariç. */
+export const payableOf = (a: Pick<LineAmounts, 'base' | 'vat' | 'withheld'>) => a.base + a.vat - a.withheld;
 
 export interface ReturnSource {
   shipping: number;
@@ -105,7 +107,7 @@ export function returnState(source: ReturnSource, taken: readonly TakenReturn[])
     returnedTotal,
     pendingTotal,
     // Kalanın tamamı iade edilirse çıkacak tutar.
-    remainingTotal: left ? lines.reduce((a, l) => a + l.remaining.base + l.remaining.vat, shipping + shippingVat + rounding) : 0,
+    remainingTotal: left ? lines.reduce((a, l) => a + payableOf(l.remaining), shipping + shippingVat + rounding) : 0,
     shipping,
     shippingVat,
     rounding,
@@ -159,6 +161,7 @@ function totalsOf<L extends PlannedLine>(source: ReturnSource, lines: L[], cargo
   if (cargo > 0) add(source.shippingVatRate, cargo, shippingVat);
   const sum = (f: (l: (typeof lines)[number]) => number) => lines.reduce((a, l) => a + f(l), 0);
   const vatTotal = sum((l) => l.amounts.vat) + shippingVat;
+  const withheldVat = sum((l) => l.amounts.withheld);
   return {
     lines,
     subtotal: sum((l) => l.net),
@@ -169,17 +172,18 @@ function totalsOf<L extends PlannedLine>(source: ReturnSource, lines: L[], cargo
     shippingVat,
     vatTotal,
     rounding,
-    grandTotal: sum((l) => l.amounts.base) + cargo + vatTotal + rounding,
+    withheldVat,
+    grandTotal: sum((l) => l.amounts.base) + cargo + vatTotal - withheldVat + rounding,
     vatBreakdown: [...buckets.values()].sort((a, b) => b.rate - a.rate),
   };
 }
 
 /**
- * Fark faturasının satırları: mal kalır, tutar düşer. `lines` KDV dahil tutarlardır; `amount` faturanın
+ * Fark faturasının satırları: mal kalır, tutar düşer. `lines` ödenecek (KDV dahil, tevkifat düşülmüş) tutarlardır; `amount` faturanın
  * tamamından istenir ve kalemlere kalan tutarları oranında dağıtılır.
  */
 export function planDifference(source: ReturnSource, state: ReturnRemaining, want: { lines: readonly { lineId: string; amount: number }[] } | { amount: number }) {
-  const leftOf = (l: RemainingLine) => l.remaining.base + l.remaining.vat;
+  const leftOf = (l: RemainingLine) => payableOf(l.remaining);
   const whole = 'amount' in want && want.amount === state.remainingTotal;
   let wanted = 'lines' in want ? want.lines : [];
   if ('amount' in want) {
@@ -203,8 +207,8 @@ export function planDifference(source: ReturnSource, state: ReturnRemaining, wan
     const max = leftOf(left);
     if (w.amount > max) differenceExceeds(max, original.productName);
     const share = (k: (typeof PARTS)[number]) => (w.amount === max ? left.remaining[k] : roundDiv(BigInt(left.remaining[k]) * BigInt(w.amount), BigInt(max)));
-    const amounts = { ...amountsOf(share), vat: w.amount - share('base') };
-    return { lineId: w.lineId, quantity: 1, vatRate: original.vatRate, amounts, net: amounts.base + amounts.discountShare - amounts.otv, total: w.amount };
+    const amounts = { ...amountsOf(share), vat: w.amount - share('base') + share('withheld') };
+    return { lineId: w.lineId, quantity: 1, vatRate: original.vatRate, amounts, net: amounts.base + amounts.discountShare - amounts.otv, total: amounts.base + amounts.vat };
   });
   return whole ? totalsOf(source, lines, state.shipping, state.shippingVat, state.rounding) : totalsOf(source, lines, 0, 0, 0);
 }

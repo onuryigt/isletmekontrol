@@ -98,11 +98,12 @@ export async function buildJournal(
       shippingVat: true,
       shippingVatRate: true,
       grandTotal: true,
+      withheldVat: true,
       settlementDiscount: true,
       branch: { select: { name: true } },
       counterBranch: { select: { name: true } },
       party: { select: { name: true, taxId: true } },
-      lines: { select: { id: true, productName: true, base: true, otv: true, vat: true, vatRate: true, stockProductId: true }, orderBy: { sortOrder: 'asc' } },
+      lines: { select: { id: true, productName: true, base: true, otv: true, vat: true, vatRate: true, withheld: true, stockProductId: true }, orderBy: { sortOrder: 'asc' } },
     },
     orderBy: [{ documentDate: 'asc' }, { createdAt: 'asc' }],
     take: JOURNAL_INVOICE_LIMIT + 1,
@@ -174,9 +175,11 @@ export async function buildJournal(
           ? (tagAccount(l.id) ?? docTag ?? (l.stockProductId ? systemAccount(maps, 'INVENTORY') : null) ?? categoryAccount(d.expenseCategoryId) ?? systemAccount(maps, 'EXPENSE_DEFAULT'))
           : (tagAccount(l.id) ?? docTag ?? systemAccount(maps, 'SALES_REVENUE'));
         lines.push(buy ? { account, debit: amount, credit: 0, text: l.productName } : { account, debit: 0, credit: amount, text: l.productName });
-        if (l.vat) {
+        // Satışta alıcıda kalan KDV'yi alıcı beyan eder; alışta KDV'nin tamamı indirilir, tevkifatı aşağıda ayrı borçtur.
+        const vat = buy ? l.vat : l.vat - l.withheld;
+        if (vat) {
           const va = vatAccount(buy ? 'IN' : 'OUT', l.vatRate);
-          lines.push(buy ? { account: va, debit: l.vat, credit: 0, text: `KDV %${l.vatRate}` } : { account: va, debit: 0, credit: l.vat, text: `KDV %${l.vatRate}` });
+          lines.push(buy ? { account: va, debit: vat, credit: 0, text: `KDV %${l.vatRate}` } : { account: va, debit: 0, credit: vat, text: `KDV %${l.vatRate}` });
         }
       }
       if (d.shipping) {
@@ -187,6 +190,7 @@ export async function buildJournal(
         const va = vatAccount(buy ? 'IN' : 'OUT', d.shippingVatRate);
         lines.push(buy ? { account: va, debit: d.shippingVat, credit: 0, text: `KDV %${d.shippingVatRate}` } : { account: va, debit: 0, credit: d.shippingVat, text: `KDV %${d.shippingVatRate}` });
       }
+      if (buy && d.withheldVat) lines.push({ account: systemAccount(maps, 'VAT_WITHHELD'), debit: 0, credit: d.withheldVat, text: 'Sorumlu sıfatıyla KDV' });
       const party = feeDocs.has(d.id) ? systemAccount(maps, buy ? 'FRANCHISE_PAYABLE' : 'FRANCHISE_RECEIVABLE') : systemAccount(maps, buy ? 'PAYABLE' : 'RECEIVABLE');
       lines.push(buy ? { account: party, debit: 0, credit: d.grandTotal, text: partyName ?? 'Cari' } : { account: party, debit: d.grandTotal, credit: 0, text: partyName ?? 'Cari' });
       // İade belgesi ters kayıttır.

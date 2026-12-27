@@ -56,6 +56,18 @@ describe('asıl faturadan iade hesabı', () => {
     expect(end.returnedTotal + end.pendingTotal).toBe(inv.grandTotal);
   });
 
+  it('tevkifatlı faturada iade ve fark, ödenecek tutar üzerinden bölünür ve kuruşu kuruşuna tutar', () => {
+    const t = source([{ quantity: 3, unitPrice: 3_337, vatRate: 20, withholdingRate: 9 }, { quantity: 1, unitPrice: 999, vatRate: 10 }], { discount: 101 });
+    expect(returnState(t, []).remainingTotal).toBe(t.grandTotal);
+    const one = asTaken(planReturn(t, returnState(t, []), [{ lineId: 'k0', quantity: 1 }]));
+    const diff = planDifference(t, returnState(t, [one]), { lines: [{ lineId: 'k0', amount: 1_001 }] });
+    expect(diff.grandTotal).toBe(1_001);
+    expect(diff.withheldVat).toBeGreaterThan(0);
+    const rest = planDifference(t, returnState(t, [one, { ...asTaken(diff), lines: asTaken(diff).lines.map((l) => ({ ...l, difference: true })) }]), { amount: t.grandTotal - one.grandTotal - 1_001 });
+    expect(one.grandTotal + diff.grandTotal + rest.grandTotal).toBe(t.grandTotal);
+    expect(one.lines[0].withheld + diff.withheldVat + rest.withheldVat).toBe(t.lines[0].withheld);
+  });
+
   it('aradaki bir iade düşünce kalan yeniden doğru bölünür', () => {
     const a = asTaken(planReturn(inv, returnState(inv, []), [{ lineId: 'k0', quantity: 1 }]));
     const b = asTaken(planReturn(inv, returnState(inv, [a]), [{ lineId: 'k0', quantity: 1 }]));
@@ -65,7 +77,7 @@ describe('asıl faturadan iade hesabı', () => {
 
   it('elle bağlanan ucuz iadenin fiyat farkı ve yuvarlaması kalana eklenmez', () => {
     const plain = source([{ quantity: 10, unitPrice: 1_000, vatRate: 10 }]);
-    const cheap: TakenReturn = { status: 'APPROVED', linked: true, shipping: 0, shippingVat: 0, rounding: -40, grandTotal: 4_360, lines: [{ lineId: 'k0', quantity: 5, gross: 4_000, discount: 0, discountShare: 0, otv: 0, base: 4_000, vat: 400 }] };
+    const cheap: TakenReturn = { status: 'APPROVED', linked: true, shipping: 0, shippingVat: 0, rounding: -40, grandTotal: 4_360, lines: [{ lineId: 'k0', quantity: 5, gross: 4_000, discount: 0, discountShare: 0, otv: 0, base: 4_000, vat: 400, withheld: 0 }] };
     const s = returnState(plain, [cheap]);
     expect(s.remainingTotal).toBe(5_500);
     expect(planReturn(plain, s, 'ALL').grandTotal).toBe(5_500);

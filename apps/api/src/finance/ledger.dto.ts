@@ -157,6 +157,11 @@ export class InvoiceLineDto {
   @IsOptional() @IsBoolean() vatIncluded?: boolean;
   @IsOptional() @IsInt() @Min(0) @Max(MAX_DOC_AMOUNT) discount?: number;
   @IsOptional() @IsInt() @Min(0) @Max(MAX_DOC_AMOUNT) otv?: number;
+  /** GİB tevkifat kodu (6xx kısmi, 8xx tam) ve KDV'nin onda kaçının alıcıda kaldığı (1-10). */
+  @IsOptional() @ValidateIf(nullable) @Matches(/^[68]\d{2}$/, { message: 'Tevkifat kodu 6 ya da 8 ile başlayan üç rakamdır.' }) withholdingCode?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(10) withholdingRate?: number | null;
+  /** GİB KDV istisna kodu; yalnız %0 KDV'li kalemde. */
+  @IsOptional() @ValidateIf(nullable) @Matches(/^[23]\d{2}$/, { message: 'KDV istisna kodu 2 ya da 3 ile başlayan üç rakamdır.' }) exemptionCode?: string | null;
   @TagIds() tagIds?: string[];
   /** 50. aşama: kalemin bağlı olduğu stok kartı ve birimi (alış faturası onayında stoğa girer). */
   @IsOptional() @ValidateIf(nullable) @IsUUID() stockProductId?: string | null;

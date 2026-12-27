@@ -9,7 +9,7 @@ import { lockRows } from '../stock/stock-locks';
 import { findRepeat, refuseReused, rememberRequest, RequestKey } from '../stock/stock-repeat';
 import { actorName, coveredBranch, dbDate, requireAny } from './finance-common';
 import { eDocumentOf, liveReturns, returnLocked, returnRef, sourceOf, takenOf } from './invoice-return-links';
-import { planDifference, planReturn, returnExceeds, ReturnRemaining, returnState } from './invoice-returns';
+import { payableOf, planDifference, planReturn, returnExceeds, ReturnRemaining, returnState } from './invoice-returns';
 import { InvoiceRow, InvoicesService } from './invoices.service';
 import { clean, dayOf, LEDGER_READERS, setTags } from './ledger-common';
 import { CreateReturnDto, LinkReturnDto } from './ledger.dto';
@@ -116,7 +116,9 @@ export class InvoiceReturnsService {
             total: l.total,
             remainingBase: r.remaining.base,
             remainingVat: r.remaining.vat,
-            remainingTotal: r.remaining.base + r.remaining.vat,
+            remainingWithheld: r.remaining.withheld,
+            /** İade edilirse karşı taraftan alınacak tutar (tevkifat düşülmüş). */
+            remainingTotal: payableOf(r.remaining),
           };
         }),
         returns: returns.map(returnRef),
@@ -213,6 +215,9 @@ export class InvoiceReturnsService {
           vatIncluded: l.vatIncluded,
           vatRate: l.vatRate,
           vatGroupId: l.vatGroupId,
+          withholdingCode: l.withholdingCode,
+          withholdingRate: l.withholdingRate,
+          exemptionCode: l.exemptionCode,
           ...(difference
             ? { differenceOfLineId: l.id, productName: `Fark: ${l.productName}`.slice(0, 200), unit: 'Adet', unitPrice: l.vatIncluded ? p.total : p.amounts.gross }
             : { returnOfLineId: l.id, productName: l.productName, unit: l.unit, unitPrice: l.unitPrice, stockProductId: l.stockProductId, stockUnitId: l.stockUnitId }),

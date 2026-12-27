@@ -95,7 +95,8 @@ export function linkedReturnEdit(row: LedgerInvoice, lines: LedgerInvoiceLine[],
   const same = <K extends keyof UpdateInvoiceDto & keyof LedgerInvoice>(...keys: K[]) => keys.every((k) => dto[k] === undefined || dto[k] === (row[k] as unknown));
   // Birim fiyat ekranda tam kuruşa yuvarlanabilir; tutarlar zaten yeniden hesaplanmaz.
   const sameLine = (a: InvoiceLineDto, b: LedgerInvoiceLine | undefined) =>
-    !!b && a.productName.trim() === b.productName && a.quantity === Number(b.quantity) && Math.abs(a.unitPrice - Number(b.unitPrice)) < 1 && a.vatRate === b.vatRate && (a.discount ?? 0) === b.discount && (a.otv ?? 0) === b.otv;
+    !!b && a.productName.trim() === b.productName && a.quantity === Number(b.quantity) && Math.abs(a.unitPrice - Number(b.unitPrice)) < 1 && a.vatRate === b.vatRate && (a.discount ?? 0) === b.discount && (a.otv ?? 0) === b.otv &&
+    (['withholdingCode', 'withholdingRate', 'exemptionCode'] as const).every((k) => a[k] === undefined || a[k] === b[k]);
   const kept =
     same('isReturn', 'partyType', 'partyId', 'counterBranchId', 'stockWarehouseId', 'discount', 'shipping', 'rounding') &&
     (!row.shipping || same('shippingVatRate')) &&

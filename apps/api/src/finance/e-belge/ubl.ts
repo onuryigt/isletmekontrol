@@ -190,6 +190,9 @@ export interface ParsedLine {
   discount: number;
   /** KDV hariç satır tutarı (kuruş). */
   lineTotal: number;
+  withholdingCode?: string | null;
+  withholdingRate?: number | null;
+  exemptionCode?: string | null;
 }
 
 export interface ParsedEInvoice {
@@ -269,6 +272,47 @@ const rateOf = (v: string | null): number | null => {
   return Number.isFinite(n) && n > 0 && n <= 100_000 ? n : null;
 };
 
+interface Withholding { code: string; tenths: number; amount: number }
+
+function withholdingsOf(node: XmlNode): Withholding[] {
+  return children(node, 'WithholdingTaxTotal').flatMap((t) => children(t, 'TaxSubtotal')).flatMap((s) => {
+    const code = text(s, 'TaxCategory', 'TaxScheme', 'TaxTypeCode')?.trim() ?? '';
+    const tenths = Number((text(s, 'Percent') ?? '').replace(',', '.')) / 10;
+    const amount = amountToKurus(text(s, 'TaxAmount'));
+    return /^[68]\d{2}$/.test(code) && Number.isInteger(tenths) && tenths >= 1 && tenths <= 10 && (tenths === 10) === code.startsWith('8') && amount ? [{ code, tenths, amount }] : [];
+  });
+}
+
+const exemptionOf = (node: XmlNode | undefined): string | null => {
+  const codes = children(node, 'TaxTotal').flatMap((t) => children(t, 'TaxSubtotal')).map((s) => text(s, 'TaxCategory', 'TaxExemptionReasonCode')?.trim()).filter((c): c is string => !!c && /^[23]\d{2}$/.test(c));
+  return new Set(codes).size === 1 ? codes[0] : null;
+};
+
+/**
+ * Kalemlerin tevkifat ve istisna kodunu yazar. Kod kalemde değil yalnız belge toplamında yazıyorsa,
+ * tevkifat tutarı tek bir kalem kümesiyle tutuyorsa ona yazılır; tutmuyorsa tahmin edilmez, taslakta tutar farkı uyarısı çıkar.
+ */
+function readVatCodes(doc: XmlNode, lines: ParsedLine[]) {
+  const nodes = children(doc, 'InvoiceLine');
+  const set = (l: ParsedLine, w: Withholding) => Object.assign(l, { withholdingCode: w.code, withholdingRate: w.tenths });
+  lines.forEach((l, i) => {
+    const own = withholdingsOf(nodes[i]);
+    if (own.length === 1 && l.vatRate) set(l, own[0]);
+  });
+  const vatOf = (l: ParsedLine) => Math.round((l.lineTotal * l.vatRate) / 100);
+  if (!lines.some((l) => l.withholdingCode))
+    for (const w of withholdingsOf(doc)) {
+      const free = lines.filter((l) => l.vatRate && !l.withholdingCode);
+      const groups = [free, ...[...new Set(free.map((l) => l.vatRate))].map((r) => free.filter((l) => l.vatRate === r)), ...free.map((l) => [l])];
+      const fits = new Map(groups.filter((g) => g.length && Math.abs((g.reduce((a, l) => a + vatOf(l), 0) * w.tenths) / 10 - w.amount) <= g.length).map((g) => [g.map((l) => lines.indexOf(l)).join(), g]));
+      if (fits.size === 1) for (const l of [...fits.values()][0]) set(l, w);
+    }
+  const common = exemptionOf(doc);
+  lines.forEach((l, i) => {
+    if (!l.vatRate) l.exemptionCode = exemptionOf(nodes[i]) ?? common;
+  });
+}
+
 export function parseUblInvoice(xml: string): ParsedEInvoice {
   const doc = parseXml(xml);
   if (doc.name !== 'Invoice') throw new UblError('Dosya bir UBL-TR e-Fatura değil (Invoice kökü bulunamadı).');
@@ -320,6 +364,8 @@ export function parseUblInvoice(xml: string): ParsedEInvoice {
     };
   });
 
+  readVatCodes(doc, lines);
+
   const lineTotal = amountToKurus(text(monetary, 'LineExtensionAmount')) ?? lines.reduce((s, l) => s + l.lineTotal, 0);
   const payable = amountToKurus(text(monetary, 'PayableAmount')) ?? amountToKurus(text(monetary, 'TaxInclusiveAmount')) ?? 0;
   const taxTotal = children(doc, 'TaxTotal').reduce((s, t) => s + (amountToKurus(text(t, 'TaxAmount')) ?? 0), 0);
@@ -367,6 +413,10 @@ export interface InvoiceDraftLine {
   discount: number;
   barcode?: string | null;
   sellerCode?: string | null;
+  /** Belgede tevkifat ya da istisna varsa: kod ve KDV'nin onda kaçı. */
+  withholdingCode?: string | null;
+  withholdingRate?: number | null;
+  exemptionCode?: string | null;
 }
 
 export interface InvoiceDraft {
@@ -416,6 +466,8 @@ export function draftFromEInvoice(p: ParsedEInvoice, compute: (lines: InvoiceDra
     discount: Math.max(0, l.discount),
     barcode: l.barcode,
     sellerCode: l.sellerCode,
+    ...(l.withholdingCode ? { withholdingCode: l.withholdingCode, withholdingRate: l.withholdingRate } : {}),
+    ...(l.exemptionCode ? { exemptionCode: l.exemptionCode } : {}),
   }));
   if (lines.length > MAX_LINES) {
     warnings.push(`Belgede ${lines.length} kalem var; ilk ${MAX_LINES} kalem aktarıldı.`);

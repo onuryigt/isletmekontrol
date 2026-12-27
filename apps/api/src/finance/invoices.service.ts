@@ -8,7 +8,7 @@ import { changedAfterExport, EXPORTED_KINDS, exportState, keepExportMark } from 
 import { audit } from '../audit/audit';
 import { ID_FILTER_LIMIT, inChunks, ROW_CHUNK } from '../db/id-list';
 import { changeRows, type ChangeRow } from '../audit/changes';
-import { lineChanges } from './invoice-changes';
+import { keepVatCodes, lineChanges } from './invoice-changes';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { membersCoveringBranch } from '../notifications/recipients';
@@ -25,6 +25,7 @@ import {
   balanceEffect,
   closingTotal,
   computeInvoice,
+  vatCodesError,
   daysBetween,
   DUE_SOON_DAYS,
   DUE_STATE_LABEL,
@@ -151,6 +152,7 @@ const lineInput = (l: LineRow): LineInput => ({
   vatIncluded: l.vatIncluded,
   discount: l.discount,
   otv: l.otv,
+  withholdingRate: l.withholdingRate,
 });
 
 interface ListExtras {
@@ -232,6 +234,8 @@ export class InvoicesService {
       paymentMethodLabel: i.paymentMethod ? PAYMENT_METHOD_LABEL[i.paymentMethod as PaymentMethodKey] : null,
       subtotal: i.subtotal,
       vatTotal: i.vatTotal,
+      /** Alıcının vergi dairesine yatıracağı KDV; grandTotal bu düşülmüş, ödenecek tutardır. */
+      withheldVat: i.withheldVat,
       grandTotal: i.grandTotal,
       /** cari2: ödeme / tahsilatta iskonto ve carinin hesabından kapanan tutar (tutar + iskonto). */
       settlementDiscount: i.settlementDiscount,
@@ -448,8 +452,9 @@ export class InvoicesService {
         { header: t(lang, 'Şube'), value: (r) => r.branchName, width: 18 },
         { header: t(lang, 'Durum'), value: (r) => r.statusLabel, width: 16 },
         { header: t(lang, 'Vade'), value: (r) => r.dueDate, width: 12 },
-        { header: t(lang, 'KDV hariç (TL)'), value: (r) => tl(r.grandTotal - r.vatTotal), width: 16 },
+        { header: t(lang, 'KDV hariç (TL)'), value: (r) => tl(r.grandTotal - r.vatTotal + r.withheldVat), width: 16 },
         { header: t(lang, 'KDV (TL)'), value: (r) => tl(r.vatTotal), width: 14 },
+        { header: t(lang, 'Tevkifat (TL)'), value: (r) => tl(r.withheldVat), width: 14 },
         { header: t(lang, 'Toplam (TL)'), value: (r) => tl(r.grandTotal), width: 16 },
         { header: t(lang, 'Kapanan (TL)'), value: (r) => (r.paid === null ? null : tl(r.paid + (r.returned ?? 0))), width: 16 },
         { header: t(lang, 'Açık (TL)'), value: (r) => (r.open === null ? null : tl(r.open)), width: 16 },
@@ -668,6 +673,10 @@ export class InvoicesService {
         base: l.base,
         vat: l.vat,
         total: l.total,
+        withholdingCode: l.withholdingCode,
+        withholdingRate: l.withholdingRate,
+        withheld: l.withheld,
+        exemptionCode: l.exemptionCode,
         tags: lineTags.get(l.id) ?? [],
         stockProductId: l.stockProductId,
         stockUnitId: l.stockUnitId,
@@ -759,6 +768,9 @@ export class InvoicesService {
         vatGroupId: l.vatGroupId ?? null,
         stockProductId: l.stockProductId ?? null,
         stockUnitId: l.stockProductId ? (l.stockUnitId ?? null) : null,
+        withholdingCode: l.withholdingCode ?? null,
+        withholdingRate: l.withholdingRate ?? null,
+        exemptionCode: l.exemptionCode ?? null,
         ...calc.lines[i],
       })),
       select: { id: true, sortOrder: true },
@@ -869,7 +881,7 @@ export class InvoicesService {
       if (error) throw new BadRequestException(error);
       return {
         calc: null,
-        data: { subtotal: 0, lineDiscountTotal: 0, discount: 0, otvTotal: 0, shipping: 0, shippingVatRate: 0, shippingVat: 0, vatTotal: 0, rounding: 0, grandTotal: amount, settlementDiscount, vatBreakdown: [] },
+        data: { subtotal: 0, lineDiscountTotal: 0, discount: 0, otvTotal: 0, shipping: 0, shippingVatRate: 0, shippingVat: 0, vatTotal: 0, rounding: 0, withheldVat: 0, grandTotal: amount, settlementDiscount, vatBreakdown: [] },
       };
     }
     if (dto.amount !== undefined) throw new BadRequestException('Bu belgenin tutarı kalemlerden hesaplanır.');
@@ -898,6 +910,7 @@ export class InvoicesService {
         shippingVat: calc.shippingVat,
         vatTotal: calc.vatTotal,
         rounding: calc.rounding,
+        withheldVat: calc.withheldVat,
         grandTotal: calc.grandTotal,
         settlementDiscount: 0,
         vatBreakdown: calc.vatBreakdown as unknown as Prisma.InputJsonValue,
@@ -905,8 +918,11 @@ export class InvoicesService {
     };
   }
 
-  private assertLines(lines: InvoiceLineDto[]) {
+  private assertLines(kind: InvoiceKind, lines: InvoiceLineDto[]) {
     lines.forEach((l, i) => {
+      const codes = vatCodesError(l);
+      if (codes) throw new BadRequestException(codes);
+      if (kind === 'DISPATCH' && (l.withholdingCode || l.exemptionCode)) throw new BadRequestException('Tevkifat ve KDV istisnası irsaliyede yazılmaz; faturada yazın.');
       if (!clean(l.productName)) throw new BadRequestException(tmsg('{n}. kalemin ürün adı boş.', { n: i + 1 }));
       if (!clean(l.unit)) throw new BadRequestException(tmsg('{n}. kalemin birimi boş.', { n: i + 1 }));
     });
@@ -923,7 +939,7 @@ export class InvoicesService {
       const branch = await coveredBranch(tx, access, dto.branchId, ['INVOICE_CREATE'], { active: true });
       const kind = dto.kind as InvoiceKind;
       const h = await this.header(tx, branch, kind, dto, null);
-      if (hasLines(kind)) this.assertLines(dto.lines ?? []);
+      if (hasLines(kind)) this.assertLines(kind, dto.lines ?? []);
       const t = this.totals(kind, dto, null, hasLines(kind) ? (dto.lines ?? []) : null);
       await this.assertNoDuplicate(tx, { businessId: branch.businessId, kind, documentNo: h.documentNo, partyId: h.partyId, counterBranchId: h.counterBranchId });
       await this.validTags(tx, branch.businessId, kind, dto.tagIds ?? []);
@@ -1002,8 +1018,9 @@ export class InvoicesService {
       let existing: LineRow[] = [];
       if (hasLines(kind)) {
         if (dto.lines) {
-          this.assertLines(dto.lines);
-          inputs = dto.lines;
+          dto = { ...dto, lines: keepVatCodes(dto.lines, await tx.ledgerInvoiceLine.findMany({ where: { invoiceId: id }, orderBy: { sortOrder: 'asc' } })) };
+          this.assertLines(kind, dto.lines!);
+          inputs = dto.lines!;
         } else {
           existing = await tx.ledgerInvoiceLine.findMany({ where: { invoiceId: id }, orderBy: { sortOrder: 'asc' } });
           inputs = existing.map(lineInput);
@@ -1209,6 +1226,7 @@ export class InvoicesService {
       documentDate: row.documentDate,
       description: row.description,
       grandTotal: row.grandTotal,
+      withheldVat: row.withheldVat,
       settlementDiscount: row.settlementDiscount,
       expenseCategoryId: row.expenseCategoryId,
       stockWarehouseId: row.stockWarehouseId,
@@ -1592,6 +1610,7 @@ export class InvoicesService {
         subtotal: row.subtotal,
         discount: row.discount,
         vatTotal: row.vatTotal,
+        withheldVat: row.withheldVat,
         shipping: row.shipping,
         rounding: row.rounding,
         grandTotal: row.grandTotal,

@@ -79,3 +79,5 @@
 20270301280200_recete_fire_miktar c9245f506131ccf3e5af74bd48bad59072c18b6d4706b31ff57029163e4d72b1
 # Anlaşmalı şirket: boş ya da varsayılanlı sütunlar; eski sürüm sınırları bilmez, bugünkü gibi çalışır.
 20270301280300_anlasmali_firma db9607fd4630699951407d4653b499d10abda7670dbbfc57317fc1439d321099
+# Faturada tevkifat ve istisna kodu: boş ya da varsayılanı 0 olan sütunlar; eski sürüm kodu bilmez, tevkifatsız belge bugünkü gibi yazılır.
+20270301280400_fatura_tevkifat 22e63be33401c4d5f49d3edd0afffcb116a7ea978c67fc6a5a4729d0a44a296c

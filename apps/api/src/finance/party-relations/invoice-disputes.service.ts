@@ -26,7 +26,7 @@ import { actorName, dbDate, requireAny } from '../finance-common';
 import { InvoiceReturnsService } from '../invoice-returns.service';
 import { InvoicesService, type InvoiceRow } from '../invoices.service';
 import { clean, coversAnyBranch, dayOf, LEDGER_READERS, ledgerScope, PARTY_WRITERS } from '../ledger-common';
-import { planReturn } from '../invoice-returns';
+import { payableOf, planReturn } from '../invoice-returns';
 import {
   DISPUTE_RAISED_BY_LABEL, DISPUTE_REASONS, DISPUTE_SETTLEMENT_LABEL, DISPUTE_STATUS_LABEL, disputeAmountError, DisputeLine, DisputeRaisedBy, disputeReason, DisputeSettlement, DisputeStatus,
 } from './party-relations.calc';
@@ -193,10 +193,10 @@ export class InvoiceDisputesService {
       const line = lines.find((l) => l.id === w.lineId);
       const left = remaining.lines.find((l) => l.lineId === w.lineId);
       if (!line || !left) throw new BadRequestException('Seçilen kalem bu faturada yok.');
-      const max = left.remaining.base + left.remaining.vat;
+      const max = payableOf(left.remaining);
       const quantity = w.quantity ?? (w.amount === undefined && left.remainingQuantity > 0 ? left.remainingQuantity : null);
       if (quantity !== null && quantity > left.remainingQuantity) throw new BadRequestException(tmsg('{product} kaleminde en çok {remaining} {unit} kaldı; daha fazlasına itiraz edilemez.', { product: line.productName, remaining: left.remainingQuantity.toLocaleString('tr-TR', { maximumFractionDigits: 3 }), unit: line.unit }));
-      const worth = quantity === null ? max : planReturn(source, remaining, [{ lineId: w.lineId, quantity }]).lines[0].total;
+      const worth = quantity === null ? max : payableOf(planReturn(source, remaining, [{ lineId: w.lineId, quantity }]).lines[0].amounts);
       const amount = w.amount ?? worth;
       if (amount > worth || amount <= 0) throw new BadRequestException(tmsg('{product} kaleminde itiraz edilen tutar kalan tutarı aşamaz.', { product: line.productName }));
       return { lineId: w.lineId, productName: line.productName, unit: line.unit, quantity, amount };

@@ -4564,6 +4564,8 @@ model LedgerInvoice {
   settlementDiscount Int                  @default(0) @map("settlement_discount")
   /// [{ rate, base, vat }]
   vatBreakdown      Json                  @default("[]") @map("vat_breakdown")
+  /// Alıcının vergi dairesine yatıracağı KDV (tevkifat). grandTotal bu düşülmüş, cariye borç yazılan tutardır.
+  withheldVat       Int                   @default(0) @map("withheld_vat")
   createdById       String?               @map("created_by_id") @db.Uuid
   createdByName     String                @map("created_by_name")
   updatedById       String?               @map("updated_by_id") @db.Uuid
@@ -4669,6 +4671,12 @@ model LedgerInvoiceLine {
   base           Int
   vat            Int
   total          Int
+  /// GİB tevkifat kodu (6xx kısmi, 8xx tam), KDV'nin onda kaçının alıcıda kaldığı ve tutarı.
+  withholdingCode String? @map("withholding_code")
+  withholdingRate Int?    @map("withholding_rate")
+  withheld        Int     @default(0)
+  /// GİB KDV istisna ya da muafiyet kodu (yalnız %0 KDV'li kalemde).
+  exemptionCode   String? @map("exemption_code")
   createdAt      DateTime @default(now()) @map("created_at")
 
   account  Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
@@ -7545,6 +7553,10 @@ model IncomingEInvoiceLine {
   discount   Int      @default(0)
   /// KDV hariç satır tutarı (kuruş).
   lineTotal  Int      @map("line_total")
+  /// Belgede yazan tevkifat ve istisna kodu.
+  withholdingCode String? @map("withholding_code")
+  withholdingRate Int?    @map("withholding_rate")
+  exemptionCode   String? @map("exemption_code")
   createdAt  DateTime @default(now()) @map("created_at")
 
   account  Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)

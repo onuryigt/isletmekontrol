@@ -223,6 +223,10 @@ const FIELDS: Record<string, readonly [label: string, kind: ChangeKind]> = {
   lineDiscount: [tmsg('Satır iskontosu'), 'money'],
   lineTotal: [tmsg('Satır toplamı'), 'money'],
   vatIncluded: [tmsg('KDV dahil'), 'bool'],
+  withheldVat: [tmsg('Tevkifat'), 'money'],
+  withholdingCode: [tmsg('Tevkifat kodu'), 'text'],
+  withholdingRate: [tmsg('Tevkifat oranı (onda)'), 'number'],
+  exemptionCode: [tmsg('KDV istisna kodu'), 'text'],
 };
 
 const ORDER_TYPES = { DINE_IN: tmsg('Salon'), TAKEAWAY: tmsg('Gel al'), DELIVERY: tmsg('Paket') };
