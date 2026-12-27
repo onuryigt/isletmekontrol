@@ -1348,6 +1348,81 @@ describe('kalem işlemleri ekleri (POS-4b)', () => {
   });
 });
 
+describe('toplu kalem', () => {
+  it('yüzde yuvarlaması, sabit tutar ve üst sınır her satırda ayrı hesaplanır', async () => {
+    const { selectionPreview } = await import('./DiscountDialog');
+    expect(selectionPreview([105, 105], { type: 'PERCENT', value: 1000 }).amount).toBe(22);
+    expect(selectionPreview([3000, 9000], { type: 'AMOUNT', value: 500 })).toMatchObject({ amount: 1000, after: 11000 });
+    expect(selectionPreview([3000, 9000], { type: 'PERCENT', value: 1000, maxAmount: 400 })).toMatchObject({ amount: 700, capped: true });
+  });
+
+  async function show(extra: Partial<TicketLine> = {}) {
+    const { BulkLinesDialog } = await import('./BulkLinesDialog');
+    const commands: unknown[] = [];
+    const ticket = ticketOf({ lines: [
+      line({ id: 'a', name: 'Çay', ...extra }),
+      line({ id: 'b', name: 'Su', ...extra }),
+      line({ id: 'c', name: 'Tost', paidQuantity: 0.5, paidAmount: 750 }),
+    ] });
+    const view = (blocked: string | null) => <BulkLinesDialog ticket={ticket} ops={baseOps()} settings={DEFAULT_SETTINGS}
+      blocked={blocked} onClose={() => {}} submit={async command => { commands.push(command); }} />;
+    const mounted = render(view(null));
+    expect(screen.getByRole('checkbox', { name: /Tost/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Çay/ }));
+    expect(screen.queryByRole('button', { name: 'İptal et' })).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Su/ }));
+    return { commands, block: () => mounted.rerender(view('Adisyon değişti.')) };
+  }
+
+  it.each([
+    ['İptal et', 'Müşteri vazgeçti', 'VOID_LINE'],
+    ['Zayi olarak düş', 'Yere düştü / döküldü', 'WASTE_LINE'],
+    ['İkram et', 'Sadık müşteri', 'TREAT'],
+  ])('%s için tek sebep ve tek komut', async (label, reason, type) => {
+    const { commands } = await show();
+    fireEvent.click(screen.getByRole('button', { name: label }));
+    fireEvent.click(screen.getByRole('radio', { name: reason }));
+    fireEvent.click(screen.getByRole('button', { name: label + ' · ₺30,00' }));
+    await waitFor(() => expect(commands).toEqual([{ type, lineIds: ['a', 'b'], reason }]));
+  });
+
+  it('adisyon değiştiğinde eski seçim işlenemez', async () => {
+    const { commands, block } = await show();
+    block();
+    expect(screen.getByRole('button', { name: 'İkram et' })).toBeDisabled();
+    expect(commands).toEqual([]);
+  });
+
+  it('ikramı kaldırmadan önce kapsamı doğrulatır', async () => {
+    const { commands } = await show({ treat: { reason: 'Misafir', byName: 'Ada', note: null } });
+    fireEvent.click(screen.getByRole('button', { name: 'İkramı kaldır' }));
+    expect(commands).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: 'İkramı kaldır' }));
+    await waitFor(() => expect(commands).toEqual([{ type: 'UNTREAT', lineIds: ['a', 'b'] }]));
+  });
+
+  it('her satıra sabit indirim uygular, toplamı gösterir ve tek komut gönderir', async () => {
+    const { commands } = await show();
+    fireEvent.click(screen.getByRole('button', { name: 'İndirim uygula' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Tutar' }));
+    const pad = within(screen.getByRole('group', { name: 'Tutar tuş takımı' }));
+    fireEvent.click(pad.getByRole('button', { name: '5' }));
+    expect(screen.getByText(/Her kalemden ₺5,00/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Yeni tutar')).toHaveTextContent('₺20,00');
+    fireEvent.click(screen.getByRole('radio', { name: 'Sadık müşteri' }));
+    fireEvent.click(screen.getByRole('button', { name: 'İndirim uygula · −₺10,00' }));
+    await waitFor(() => expect(commands).toEqual([{ type: 'DISCOUNT', discountType: 'AMOUNT', discountValue: 500, reason: 'Sadık müşteri', lineIds: ['a', 'b'] }]));
+  });
+
+  it('indirim kaldırmayı yalnız indirimli satırlarda sunar', async () => {
+    const { commands } = await show({ discount: { type: 'AMOUNT', value: 100, amount: 100, name: null, byName: null, reason: null } });
+    fireEvent.click(screen.getByRole('button', { name: 'İndirimi kaldır' }));
+    expect(commands).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: 'İndirimi kaldır' }));
+    await waitFor(() => expect(commands).toEqual([{ type: 'REMOVE_DISCOUNT', lineIds: ['a', 'b'] }]));
+  });
+});
+
 describe('ardışık adisyon indirimleri', () => {
   const first = { id: 'first', type: 'PERCENT' as const, value: 1000, amount: 300, name: null, reason: null, byName: null, maxAmount: null };
   const second = { ...first, id: 'next', name: 'Üye', amount: 270 };
@@ -1392,5 +1467,27 @@ describe('ardışık adisyon indirimleri', () => {
     expect(panel.queryByRole('menuitem', { name: /^Adisyon indirimini değiştir/ })).toBeNull();
     await userEvent.click(panel.getByRole('menuitem', { name: /^2\. indirimi kaldır/ }));
     await waitFor(() => expect(srv.cmds.at(-1)?.body).toMatchObject({ type: 'REMOVE_DISCOUNT', discountKey: 'next' }));
+  });
+});
+
+describe('indirim onayında rol sınırı', () => {
+  it.each([
+    { scope: 'LINE', base: 10000, bases: [2000, 8000], previous: 0, limit: 24, approval: true },
+    { scope: 'LINE', base: 10000, bases: [2000, 8000], previous: 0, limit: 25, approval: false },
+    { scope: 'TICKET', base: 9000, bases: undefined, previous: 1000, limit: 14, approval: true },
+    { scope: 'TICKET', base: 9000, bases: undefined, previous: 1000, limit: 15, approval: false },
+  ] as const)('$scope için 5 TL indirim, sınır %$limit', async ({ scope, base, bases, previous, limit, approval }) => {
+    const { DiscountDialog } = await import('./DiscountDialog');
+    const ops = baseOps({ limit: {
+      maxDiscountPercent: limit, maxDiscountAmount: null, maxPriceDropPercent: null,
+      maxTreatDaily: null, maxVoidCountDaily: null, maxVoidAmountDaily: null,
+    } });
+    render(<DiscountDialog title="İndirim" scope={scope} base={base} bases={bases && [...bases]}
+      previous={previous} ops={ops} settings={DEFAULT_SETTINGS} onClose={() => {}} onSubmit={async () => {}} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Tutar' }));
+    const pad = within(screen.getByRole('group', { name: 'Tutar tuş takımı' }));
+    fireEvent.click(pad.getByRole('button', { name: '5' }));
+    expect(screen.getByLabelText('Yeni tutar')).toHaveTextContent(scope === 'LINE' ? '₺90,00' : '₺85,00');
+    expect(!!screen.queryByText(/Rol limitiniz en çok/)).toBe(approval);
   });
 });
