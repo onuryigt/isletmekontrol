@@ -42,6 +42,8 @@ import {
   nextDeliveries,
   OPEN_ORDER,
   ORDER_SOURCES,
+  EXTERNAL_STATUSES,
+  type ExternalStatus,
   ORDER_STATUSES,
   orderNo,
   OrderSource,
@@ -714,6 +716,11 @@ export class PurchasingService {
       closedAt: o.closedAt?.toISOString() ?? null,
       closedByName: o.closedByName,
       closeReason: o.closeReason,
+      /** Dış programın bildirdiği durum (docs/sozlesme/dis-satinalma.md); bildirim yoksa null. */
+      external: o.externalStatus && {
+        status: o.externalStatus, statusLabel: EXTERNAL_STATUSES[o.externalStatus as ExternalStatus] ?? o.externalStatus,
+        reference: o.externalReference, note: o.externalNote, source: o.externalSource, at: o.externalAt?.toISOString() ?? null,
+      },
       lines,
       receipts: o.receipts.map((r) => ({
         id: r.id,

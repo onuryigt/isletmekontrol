@@ -12982,6 +12982,15 @@ model PurchaseOrder {
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
 
+  /// Dış programın bildirdiği durum: ACCEPTED, PREPARING, SHIPPED, DELIVERED, INVOICED, REJECTED. Siparişin kendi durumunu değiştirmez.
+  externalStatus    String?   @map("external_status")
+  /// Siparişin dış programdaki numarası.
+  externalReference String?   @map("external_reference")
+  externalNote      String?   @map("external_note")
+  /// Yazan anahtarın adı.
+  externalSource    String?   @map("external_source")
+  externalAt        DateTime? @map("external_at")
+
   lines    PurchaseOrderLine[]
   receipts PurchaseReceipt[]
   matches  PurchaseInvoiceMatch[]
