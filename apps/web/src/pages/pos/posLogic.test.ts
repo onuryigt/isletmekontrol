@@ -195,6 +195,21 @@ describe('iyimser adisyon ve yardımcılar', () => {
     ['g-boy', { id: 'g-boy', name: 'Boy', prompt: null, kind: 'PORTION', minSelect: 1, maxSelect: 1, allowRepeat: false, options: [{ id: 'o-buyuk', name: 'Büyük', priceDelta: 1500, isDefault: true }] }],
   ]);
 
+  it('yanıtı belirsiz eklemede yalnız yeni ve işlem listesiz kayıt tahsilatı durdurur', () => {
+    const op = { opId: 'o1', cmd: { type: 'ADD_ITEM', menuItemId: 'cay' } as const, sentFromVersion: 1 };
+    const view = (over: Partial<Ticket>) => applyOptimistic(ticket(over), [op], items)!;
+    expect(view({ version: 1 }).total).toBe(1500);
+    expect(view({ version: 2, total: 7500, paidTotal: 1500, remaining: 6000 })).toMatchObject({
+      total: 7500, paidTotal: 1500, remaining: 6000, localPriceIssue: 'INCOMPLETE',
+    });
+    const missing = view({ version: 2, appliedOps: [] });
+    expect(missing.total).toBe(1500);
+    expect(missing.localPriceIssue).toBeUndefined();
+    const applied = view({ version: 2, appliedOps: ['O1'], total: 1500 });
+    expect(applied.total).toBe(1500);
+    expect(applied.localPriceIssue).toBeUndefined();
+  });
+
   it('bekleyen ürün ekleme satır ekler ya da adedi artırır; toplam ve KDV yeniden hesaplanır', () => {
     const a = applyOptimistic(null, [{ opId: 'o1', cmd: { type: 'ADD_ITEM', menuItemId: 'cay' } }], items)!;
     expect(a.lines).toHaveLength(1);

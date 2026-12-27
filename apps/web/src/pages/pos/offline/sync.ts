@@ -813,7 +813,12 @@ export class SyncEngine {
       // Gönderimden ÖNCE kalıcı işaret: yanıt kaybolsa / sayfa kapansa da "gönderilmiş olabilir" bilinir.
       const unmarked = fresh.filter((e) => !e.maybeSent).map((e) => e.seq);
       if (unmarked.length) {
-        const marked = await this.d.outbox.updateMany(unmarked, e => ({ ...resolvePaymentPrint(e), maybeSent: true }));
+        const marked = await this.d.outbox.updateMany(unmarked, e => {
+          const patch = { ...resolvePaymentPrint(e), maybeSent: true };
+          if (e.cmd?.type !== 'ADD_ITEM' || e.relay || e.relayed) return patch;
+          const version = this.known.get(e.ticketId)?.version ?? this.heads.get(e.ticketId)?.version;
+          return { ...patch, sentFrom: version == null ? undefined : { ticketId: e.ticketId, version } };
+        });
         // Başka sekme ürünü sildiyse eski paketi gönderme. Kalan komutların
         // sürüm sırasını ve geçici kalem bağımlılıklarını yeniden hesapla.
         if (marked.length !== unmarked.length) return true;

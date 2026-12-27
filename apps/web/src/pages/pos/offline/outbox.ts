@@ -77,6 +77,8 @@ export interface OutboxEntry {
    * kaybolmuş olabilir: sunucuda uygulanmış sayılır, kuyruktan sessizce silinemez.
    */
   maybeSent?: boolean;
+  /** İlk gönderimde bilinen sunucu sürümü. Aynı işlem tekrar denenirken ilerletilmez. */
+  sentFrom?: { ticketId: string; version: number };
   /**
    * POS-10b: bu ödeme kuyruğa yazıldığında adisyonun cihazdaki kalanı sıfırlandı
    * (adisyon yerelde "Kapandı (kuyrukta)"; açık listelerden çıkar, masa boşalır).

@@ -17,14 +17,16 @@ afterEach(() => {
 });
 
 it.each([
-  ['kısa dönüşte', false, false, false],
-  ['sayfa yenilenince', true, false, false],
-  ['cihaz deposu boşken sayfa yenilenince', true, true, false],
-  ['kayıtlar geç okunurken sayfa yenilenince', true, false, true],
-] as const)('yanıtı kaybolan ürün %s iki kez sayılmaz', async (_ad, yenile, bosDepo, yavas) => {
+  ['kısa dönüşte', false, false, false, false],
+  ['sayfa yenilenince', true, false, false, false],
+  ['cihaz deposu boşken sayfa yenilenince', true, true, false, false],
+  ['kayıtlar geç okunurken sayfa yenilenince', true, false, true, false],
+  ['iki kez yenilenince', true, false, false, true],
+] as const)('yanıtı kaybolan ürün %s iki kez sayılmaz', async (_ad, yenile, bosDepo, yavas, tekrar) => {
   const factory = new IDBFactory();
   const srv = offlineServer();
   const asil = srv.fetchImpl;
+  let yeniden = false;
   let kayip = false; let kapali = false; let kilit = 0; let degistir: ((t: Ticket) => Ticket) | null = null;
   srv.fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -34,12 +36,17 @@ it.each([
       if (t) { kilit++; return new Response(JSON.stringify({ ticket: degistir ? degistir(t) : t }), { status: 200 }); }
     }
     if (init?.method === 'POST' && /\/(commands|replay)$/.test(url)) {
+      if (yeniden) {
+        const res = await asil(input, init);
+        if (res.ok) yeniden = false;
+        return res;
+      }
       if (kapali) return new Response(JSON.stringify({ message: 'x' }), { status: 502 });
       if (kayip) { await asil(input, init); srv.net.down = true; throw new TypeError('yanıt kayboldu'); }
     }
     return asil(input, init);
   }) as typeof fetch;
-  const ekran = renderPos(srv, { signedIn: true, factory });
+  let ekran = renderPos(srv, { signedIn: true, factory });
   const ekle = (ad: string) => fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${ad}, ₺`) }));
   const toplam = () => screen.getByLabelText('Toplam').textContent;
   await screen.findByRole('button', { name: /^Çay, ₺/ }, uzun);
@@ -75,11 +82,20 @@ it.each([
         await waitFor(() => expect(gecikme).toHaveBeenCalled(), uzun);
         expect(kilit).toBe(once);
       } finally { birak(); gecikme.mockRestore(); }
-    } else renderPos(srv, { signedIn: true, factory: bosDepo ? new IDBFactory() : factory });
+    } else ekran = renderPos(srv, { signedIn: true, factory: bosDepo ? new IDBFactory() : factory });
   } else window.dispatchEvent(new Event('online'));
   await waitFor(() => expect(kilit).toBeGreaterThan(once), uzun);
   await act(async () => { await new Promise((r) => setTimeout(r, 500)); });
   expect(toplam()).toContain('₺75,00');
+
+  if (tekrar) {
+    const ilk = kilit;
+    ekran.unmount();
+    ekran = renderPos(srv, { signedIn: true, factory });
+    await waitFor(() => expect(kilit).toBeGreaterThan(ilk), uzun);
+    await act(async () => { await new Promise(r => setTimeout(r, 500)); });
+    expect(toplam()).toContain('₺75,00');
+  }
 
   // Başka kasanın ödemesi beklemeden görünür.
   if (!yenile) {
@@ -87,11 +103,17 @@ it.each([
     const simdi = kilit;
     await waitFor(() => expect(kilit).toBeGreaterThan(simdi), { timeout: 30_000 });
     await waitFor(() => expect(document.body.textContent).toMatch(/Ödenen/), uzun);
+    expect(toplam()).toContain('₺75,00');
+    expect(screen.getByText('Tahmini toplam')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeDisabled();
     degistir = null;
   }
 
-  kapali = false; kayip = false;
+  kapali = false; kayip = false; yeniden = !bosDepo;
   await act(async () => { window.dispatchEvent(new Event('online')); });
   await waitFor(() => expect(srv.applied.filter((c) => c.type === 'ADD_ITEM')).toHaveLength(2), uzun);
-  if (yenile) await waitFor(() => expect(toplam()).toContain('₺75,00'), uzun);
+  await waitFor(() => expect(yeniden).toBe(false), uzun);
+  await waitFor(() => expect(screen.queryByText('Tahmini toplam')).not.toBeInTheDocument(), uzun);
+  expect(toplam()).toContain('₺75,00');
+  expect(srv.applied.filter(c => c.type === 'ADD_ITEM')).toHaveLength(2);
 }, 90_000);

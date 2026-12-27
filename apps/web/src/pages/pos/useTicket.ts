@@ -261,7 +261,9 @@ export function useTicket(
       return entries.flatMap((e): PendingOp[] => {
         const cmd = ticketCommand(e);
         if (e.kind !== 'COMMAND' || !cmd) return [];
-        return [{ opId: e.opId, cmd, createdAt: e.createdAt, queued: !inFlight(e), outbox: true, ...(cmd.type === 'PAY' ? { closes: !!e.closes } : {}), ...(cmd.type === 'ADD_ITEM' && printed.has(e.opId) ? { kitchenSent: true } : {}) }];
+        return [{ opId: e.opId, cmd, createdAt: e.createdAt, queued: !inFlight(e), outbox: true,
+          sentFromVersion: e.maybeSent && e.sentFrom?.ticketId === e.ticketId ? e.sentFrom.version : undefined,
+          ...(cmd.type === 'PAY' ? { closes: !!e.closes } : {}), ...(cmd.type === 'ADD_ITEM' && printed.has(e.opId) ? { kitchenSent: true } : {}) }];
       });
     },
     [inFlight, rt],
