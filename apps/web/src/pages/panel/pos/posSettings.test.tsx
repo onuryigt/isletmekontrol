@@ -132,10 +132,14 @@ describe('satış ekranı ayarları ve profiller', () => {
     const section = within(await screen.findByRole('region', { name: 'İşletme geneli' }));
     const input = section.getByLabelText('Açılış kasası');
     const add = section.getByRole('button', { name: 'Açılış kasası · Ekle' });
+    expect(section.getByText('Kasa açılışında tek dokunuşla seçmek için en fazla 6 tutar ekleyin.')).toBeVisible();
     for (const value of ['500,25', '0']) {
       await user.type(input, value);
       await user.click(add);
     }
+    await user.type(input, '500.25');
+    expect(add).toBeDisabled();
+    expect(input).toHaveAccessibleDescription('Bu tutar zaten listede.');
     for (const value of ['500,25', '20000000,01', '-1', '1,111']) {
       await user.clear(input);
       await user.type(input, value);
@@ -145,6 +149,23 @@ describe('satış ekranı ayarları ve profiller', () => {
     await user.click(section.getByRole('button', { name: 'Ayarları kaydet' }));
     await waitFor(() => expect(api.find('PUT', '/pos/settings')).toHaveLength(1));
     expect(api.find('PUT', '/pos/settings')[0].body.settings).toEqual({ noteOnTreat: true, openingPresets: [0, 50025] });
+  });
+
+  it('altı hazır tutar dolunca nedenini söyler ve kaldırınca yeni tutara izin verir', async () => {
+    const user = userEvent.setup({ delay: null });
+    renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({
+      'GET /pos/settings': settings({ settings: { openingPresets: [0, 100, 200, 300, 400, 500] } }),
+    }) });
+    const section = within(await screen.findByRole('region', { name: 'İşletme geneli' }));
+    await user.type(section.getByLabelText('Ayar ara'), 'tek dokunuşla');
+    const input = section.getByLabelText('Açılış kasası');
+    expect(input).toBeDisabled();
+    expect(input).toHaveAccessibleDescription('6 tutar eklediniz. Yeni bir tutar eklemek için birini kaldırın.');
+    await user.click(section.getByRole('button', { name: 'Kaldır · 5,00' }));
+    expect(input).toBeEnabled();
+    await user.type(input, '6{Enter}');
+    expect(section.getByRole('button', { name: 'Kaldır · 6,00' })).toBeEnabled();
+    expect(input).toBeDisabled();
   });
 
   it('hazır açılış anahtarı eski sunucuda yoksa alan görünmez', async () => {

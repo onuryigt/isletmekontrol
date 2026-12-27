@@ -214,7 +214,7 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
   { key: 'breakQr', label: tx('Satış terminalinde mola QR kodu'), hint: tx('PIN ve mesai ekranında mola kodu gösterilir. Personel uygulamasındaki mola hakkı değişmez.'), group: tx('Cihaz') },
   { key: 'mobileTips', label: tx('Mobil menüde bahşiş öner'), hint: tx('Masada fiyatı görünen sepette hızlı yüzdeleri gösterir. Ödeme kasada yapılır.'), group: tx('Ödeme') },
   { key: 'tipsEnabled', label: tx('Bahşiş alınır'), hint: tx('Yalnız "Bahşiş alınabilir" işaretli yöntemlerde. Bahşiş adisyon toplamına ve ciroya girmez.'), group: tx('Ödeme') },
-  { key: 'openingPresets', label: tx('Açılış kasası'), group: tx('Ödeme') },
+  { key: 'openingPresets', label: tx('Açılış kasası'), hint: tx('Kasa açılışında tek dokunuşla seçmek için en fazla 6 tutar ekleyin.'), group: tx('Ödeme') },
   { key: 'tipPresets', label: tx('Bahşiş yüzdeleri'), hint: tx('Ödeme ekranındaki hızlı bahşiş düğmeleri (en çok 5, 1–100).'), group: tx('Ödeme') },
   { key: 'payRequiresSaved', label: tx('Ödemeye geçmeden önce kalemler kaydedilmiş olmalı'), hint: tx('Kapalıysa ödemede taslak kalemler kendiliğinden kayda geçer.'), group: tx('Ödeme') },
   { key: 'averageExcludesAccountAndTreat', label: tx('Cari ödemeler ve ikramlar ortalamaya katılmasın'), hint: tx('Anasayfadaki ortalama sepet hesabında cari hesaba yazılan ve tamamı ikram edilen adisyonlar sayılmaz. Ciro ve adisyon sayısı değişmez.'), group: tx('Ödeme') },

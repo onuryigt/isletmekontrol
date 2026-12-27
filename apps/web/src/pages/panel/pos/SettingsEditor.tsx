@@ -18,7 +18,7 @@ import { canSell, POS_LANGUAGES, type TerminalRole } from '../../../lib/posFloor
 import { languageNames } from '../../pos/terminalLanguage';
 import { ColorRulesEditor, ColorSwatch } from './ColorRulesEditor';
 import { dropKey, type Layer, parseTipPresets, setKey, valueText } from './settingsLayers';
-import { t as translate, tx } from '../../../i18n';
+import { currentLocale, t as translate, tx } from '../../../i18n';
 
 /** Üst katman: işletme ayarında varsayılan, profilde işletme, terminalde profil (ya da profilsizse işletme). */
 export type ParentLayer = 'default' | 'business' | 'profile';
@@ -70,12 +70,17 @@ export function SettingsEditor({
   const preset = profiles.find(p => p.id === selected);
   const [query, search] = useState('');
   const [onlyOwn, toggleOwn] = useState(false);
-  const match = (s: string) => s.toLocaleLowerCase('tr').includes(query.trim().toLocaleLowerCase('tr'));
+  const locale = currentLocale();
+  const term = query.trim().toLocaleLowerCase(locale);
+  const sourceTerm = query.trim().toLocaleLowerCase('tr');
+  const match = (group: string, label: string, hint?: string) =>
+    !term || [group, label, hint].join(' ').toLocaleLowerCase('tr').includes(sourceTerm) ||
+    [translate(group), translate(label), hint && translate(hint)].join(' ').toLocaleLowerCase(locale).includes(term);
   const visible = SETTING_META.filter(m => (m.key === 'openingPresets' ? known?.has(m.key) : !known || known.has(m.key)) &&
     (m.key !== 'marketplaceWatch' || (terminalRole && canSell(terminalRole))) &&
     (parent === 'default' || !['mobileTips', 'breakQr', 'averageExcludesAccountAndTreat'].includes(m.key)) &&
-    (!onlyOwn || m.key in layer) && match([m.group, m.label, m.hint].join(' ')));
-  const printRows = PRINT_LINKS.filter(m => !onlyOwn && match([m.group, m.label, m.hint].join(' ')));
+    (!onlyOwn || m.key in layer) && match(m.group, m.label, m.hint));
+  const printRows = PRINT_LINKS.filter(m => !onlyOwn && match(m.group, m.label, m.hint));
 
   const value = <K extends SettingKey>(k: K): PosSettingsValues[K] => (k in layer ? (layer[k] as PosSettingsValues[K]) : inherited[k]);
   const set = <K extends SettingKey>(k: K, v: PosSettingsValues[K]) => onChange(setKey(layer, k, v, inherited));
@@ -253,7 +258,9 @@ function OpeningAmounts({ label, value, onChange, disabled }: { label: string; v
         onChange={e => setText(e.target.value.trim())} disabled={disabled || value.length >= 6}
         onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); add(); } }}
         error={!!text && (invalid || duplicate)}
-        helperText={text && invalid ? translate('Açılış kasası geçerli bir tutar olmalı.') : value.length + ' / 6'}
+        helperText={value.length >= 6 ? translate('6 tutar eklediniz. Yeni bir tutar eklemek için birini kaldırın.')
+          : duplicate ? translate('Bu tutar zaten listede.')
+          : text && invalid ? translate('Açılış kasası geçerli bir tutar olmalı.') : value.length + ' / 6'}
         slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 11 } }} />
       <Button onClick={add} disabled={disabled || invalid || duplicate || value.length >= 6}
         aria-label={label + ' · ' + translate('Ekle')}>{translate('Ekle')}</Button>
