@@ -118,17 +118,22 @@ describe('telefonda yönetici ekranları (53. aşama)', () => {
 
   // ---------------------------------------------------------------------------
   describe('yönetici "Durum" özeti ve canlı durum', () => {
-    const setZone = async (zone: string) => {
+    const query = async (sql: string, values: unknown[]) => {
       const db = new Client({ connectionString: testEnv().ownerUrl });
       await db.connect();
       try {
-        await db.query('UPDATE branches SET timezone = $2 WHERE account_id = $1', [A.accountId, zone]);
+        await db.query(sql, values);
       } finally {
         await db.end();
       }
     };
-    // Sonraki bölümler İstanbul saatiyle kurulu.
-    afterAll(() => setZone('Europe/Istanbul'));
+    const setZone = (zone: string) => query('UPDATE branches SET timezone = $2 WHERE account_id = $1', [A.accountId, zone]);
+    // Sonraki bölümler İstanbul saatiyle ve kendi kayıtlarıyla kurulu: pazar gecesi 00:00-03:00 arasında
+    // "bir saat önceki" vardiya geçen haftaya düşer ve haftalık özete karışırdı.
+    afterAll(async () => {
+      await setZone('Europe/Istanbul');
+      for (const table of ['attendance_records', 'shifts']) await query(`DELETE FROM ${table} WHERE account_id = $1`, [A.accountId]);
+    });
 
     beforeAll(async () => {
       await setZone(noonZone());
