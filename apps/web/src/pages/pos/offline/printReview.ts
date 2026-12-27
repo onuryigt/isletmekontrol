@@ -249,6 +249,21 @@ export class PrintReviews {
     return claimed;
   }
 
+  // Bir başka sekmenin açık veya eski isteği çekim kararını değiştiremesin.
+  async sealLocalRejection(item: PrintReview) {
+    let sealed = false;
+    await this.db.updateMeta<PrintReview[]>(key(item.terminalId), (rows = []) => rows.map(r => {
+      if (r.opId !== item.opId || r.terminalId !== item.terminalId || r.membershipId !== item.membershipId ||
+          r.external !== 'ASK' || !r.confirmation || r.originTerminalId || r.returnedBy || r.abandonBy ||
+          r.methodId !== item.methodId || r.amount !== item.amount || r.expectedRemaining !== item.expectedRemaining ||
+          r.reservedHub !== item.reservedHub || r.ticketId !== item.ticketId || r.closeEpoch !== item.closeEpoch ||
+          r.closingExternal !== 1) return r;
+      sealed = true;
+      return { ...r, closeEpoch: (r.closeEpoch ?? 0) + 1 };
+    }));
+    return sealed;
+  }
+
   // Yalnız bu çağrıyı düş. Başka sekmedeki istek veya yanıtı kayıp önceki
   // kapatma varken kesin ret kartın tekrar kaydedilmesine izin vermemeli.
   async undoExternalClose(item: PrintReview, rejected = false) {

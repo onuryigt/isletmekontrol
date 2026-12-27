@@ -31,6 +31,13 @@ import { HubLink } from './hub/link';
 import { idbRelayLog } from './hub/server';
 
 // applied:false only means no event yet. Allow in-flight PAYs to settle before a manual review.
+function missingCloseRoute(err: unknown, id: string) {
+  if (!(err instanceof ApiError) || err.status !== 404 || err.code) return false;
+  const body = err.details as { statusCode?: number; message?: string } | undefined;
+  const path = '/pos/ops/' + encodeURIComponent(id) + '/abandon';
+  return body?.statusCode === 404 && (body.message === 'Cannot POST ' + path || body.message === 'Cannot POST /api' + path);
+}
+
 const PAYMENT_REVIEW_DELAY_MS = 120_000;
 type SettlementCheck = { opId: string; ticketId: string; version: number };
 type LostPayment = { amount?: number; card?: boolean; terminalId?: string; opId: string; ticketId: string; label: string; at: string; membershipId: string };
@@ -1472,6 +1479,23 @@ export class OfflineRuntime {
       try {
         status = await api.abandonPayment(row.opId, { ticketId, startedByMembershipId: row.membershipId, amount: row.amount, ...(approval ? { approval } : {}) });
       } catch (err) {
+        // Eski sunucuda yalnız sahibinin elle reddettiği çekim sorusu yerelde kapanabilir.
+        // Genel 404, yetki hatası veya başka şubenin görünmeyen işlemi yeterli değil.
+        if (claimed && current() && row.confirmation && row.card && !row.originTerminalId && !row.abandonBy &&
+            !row.closingExternal && !row.returnedBy && !approval && row.membershipId === member &&
+            !status.type && !status.ticketId && !status.acceptsStartedBy && missingCloseRoute(err, row.opId)) {
+          const hold = this.chargeHold(row);
+          const ticket = await api.getTicket?.(ticketId).catch(() => null);
+          const probe = current() && ticket?.id === ticketId && !ticket.appliedOps?.some(id => id.toLowerCase() === row.opId.toLowerCase())
+            ? await api.opStatus(row.opId).catch(() => null) : null;
+          if (hold && current() && probe?.clientOpId === row.opId && probe.applied === false &&
+              !probe.acceptsStartedBy && !probe.ticketId && !probe.type && !probe.ticket && !probe.abandoned &&
+              !probe.payment && !probe.print && !probe.cashDiff && !probe.cashDiffRest && !this.outbox.byOp(row.opId) &&
+              await this.printReviews.sealLocalRejection(row) && current()) {
+            if (row.reservedHub) await this.results.save(hold, { status: 'REJECTED' });
+            return 'localRejected';
+          }
+        }
         if (err instanceof ApiError && [400, 403, 404].includes(err.status)) {
           if (claimed) await this.printReviews.undoExternalClose(row, true);
           else if (row.abandonBy) await this.printReviews.rejectDeferredClose(row);

@@ -665,3 +665,49 @@ it('önceki kasiyerin kilitli kaydı kendi ödememe erişimi engellemez', async 
   expect(query).not.toHaveBeenCalled();
   expect(abandon).not.toHaveBeenCalled();
 });
+
+const askLegacy = { ...row, card: true, external: 'ASK' as const, methodId: 'kart', expectedRemaining: 3500, reservedHub: true, confirmation: true as const };
+const missingRoute = new ApiError(404, 'Yok', undefined, { statusCode: 404, message: 'Cannot POST /api/pos/ops/op/abandon', error: 'Not Found' });
+
+it('eski sunucuda yalnız kasiyerin çekilmediğini onayladığı kartı ikinci sorgudan sonra yerelde kapatır', async () => {
+  const { rt, query, abandon } = await setup();
+  await rt.printReviews.remove('k', 'op');
+  await rt.printReviews.restore(askLegacy);
+  query.mockResolvedValue(missing);
+  vi.mocked(rt.api).mockReturnValue({ opStatus: query, abandonPayment: abandon, getTicket: async () => ({ id: 't', appliedOps: [] }) } as never);
+  abandon.mockRejectedValue(missingRoute);
+  const log = vi.spyOn(rt.log, 'add');
+  render(<InterruptedPayment rt={rt} terminalId="k" member="first" />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Kontrol et' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Para alınmadı, işlemi kapat' }));
+  await waitFor(async () => expect(await rt.printReviews.interrupted('k')).toEqual([]));
+  expect(query.mock.invocationCallOrder.at(-1)).toBeGreaterThan(abandon.mock.invocationCallOrder[0]);
+  expect(await rt.db.get('meta', 'hubCloudResult:k')).toMatchObject([{ hold: { opId: 'op' }, result: { status: 'REJECTED' } }]);
+  expect(log).toHaveBeenCalledWith('report', expect.stringContaining('yerelde kapatıldı'));
+});
+
+it.each([paid, null, { ...missing, clientOpId: 'other' }, { ...missing, ticketId: 'wrong' }, { ...missing, cashDiff: {} },
+  { ...missing, abandoned: { at: 'now' } }, { ...missing, payment: paid.payment }, { ...missing, print: {} }])(
+  'eski sunucuda ikinci yanıt kesin değilse çekim kontrolü korunur (%#)', async reply => {
+    const { rt, query, abandon } = await setup();
+    await rt.printReviews.remove('k', 'op');
+    await rt.printReviews.restore(askLegacy);
+    query.mockResolvedValueOnce(missing).mockResolvedValueOnce(reply);
+    vi.mocked(rt.api).mockReturnValue({ opStatus: query, abandonPayment: abandon, getTicket: async () => ({ id: 't', appliedOps: [] }) } as never);
+    abandon.mockRejectedValue(missingRoute);
+    await expect(rt.inspectPaymentReview(askLegacy, 'first', true)).rejects.toThrow('Yok');
+    expect(await rt.printReviews.interrupted('k')).toMatchObject([{ opId: 'op', external: 'ASK' }]);
+    expect(await rt.db.get('meta', 'hubCloudResult:k')).toBeUndefined();
+  });
+
+it.each([{ id: 'elsewhere' }, { id: 't', appliedOps: ['OP'] }])('eski sunucuda adisyon kanıtı çelişkiliyse kasayı açmaz (%#)', async ticket => {
+  const { rt, query, abandon } = await setup();
+  await rt.printReviews.remove('k', 'op');
+  await rt.printReviews.restore(askLegacy);
+  query.mockResolvedValue(missing);
+  vi.mocked(rt.api).mockReturnValue({ opStatus: query, abandonPayment: abandon, getTicket: async () => ticket } as never);
+  abandon.mockRejectedValue(missingRoute);
+  await expect(rt.inspectPaymentReview(askLegacy, 'first', true)).rejects.toThrow('Yok');
+  expect(await rt.printReviews.interrupted('k')).toMatchObject([{ opId: 'op', external: 'ASK' }]);
+  expect(await rt.db.get('meta', 'hubCloudResult:k')).toBeUndefined();
+});

@@ -197,9 +197,9 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
           return;
         }
         if (result === 'reviewReturn') { setReturnConflict(entry.opId); return; }
-        if (result !== 'recorded' && result !== 'abandoned' && result !== 'failed' && result !== 'reversed') throw new Error();
+        if (result !== 'recorded' && result !== 'abandoned' && result !== 'failed' && result !== 'reversed' && result !== 'localRejected') throw new Error();
         if (returning) await rt.log.add('report', `${label} · Harici cihaz iptal/iade teyidi · ${entry.opId} · ${member}`);
-        await rt.log.add('report', `${label} · ${result} · ${entry.opId} · ${entry.membershipId} → ${member}`);
+        await rt.log.add('report', `${label} · ${result === 'localRejected' ? 'Çekim yapılmadı, yerelde kapatıldı' : result} · ${entry.opId} · ${entry.membershipId} → ${member}`);
         await rt.finishPaymentReview(entry);
       }
       const rows = await rt.printReviews.interrupted(terminalId);
