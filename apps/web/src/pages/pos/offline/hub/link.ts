@@ -542,18 +542,20 @@ export class HubLink {
       await this.refresh();
       return;
     }
-    if (!this.info) return;
+    // Önceki görevin fiş bekleyişi görevle birlikte kaybolmaz.
+    if (!this.info) return this.settlePrints();
     if (!this.available()) {
       // Kasa uygulaması yazıcıyı beklerken canlılık bildirimi gecikebilir.
       // Kimlik ve görev değişiklikleri yine setInfo üzerinden işlenir.
       if (this.info.role === 'hub' && this.paying.size) return;
       this.waitingForShell = true;
       this.setInfo(null);
-      return;
+      return this.settlePrints();
     }
     this.epochCheck();
     if (this.info.role === 'hub') {
       this.server?.tick();
+      await this.settlePrints();
       this.dirty = true;
       this.emit();
       return;
@@ -626,18 +628,21 @@ export class HubLink {
    * gitmesi `duplicate` olur. `HUB_PRINT_UNSURE_MS` geçerse belirsiz uyarısıyla bırakılır.
    */
   private async settlePrints() {
-    if (this.settling || this.info?.role !== 'client') return;
+    const terminalId = this.d.terminalId();
+    if (this.settling || !terminalId) return;
     this.settling = true;
     try {
       for (const e of this.d.outbox.entries()) {
         const since = e.relay?.relayState === 'relayed' ? e.relay.printPending : undefined;
-        if (since === undefined || e.state !== 'queued') continue;
+        if (since === undefined || e.relayed || e.terminalId !== terminalId || (e.state !== 'queued' && e.state !== 'conflict')) continue;
+        if (terminalId !== this.d.terminalId()) return;
         if (this.now() - since >= HUB_PRINT_UNSURE_MS) {
           await this.clearPrintPending(e);
           this.d.notify?.('warning', 'Mutfak fişinin ana kasada basılıp basılmadığı öğrenilemedi; sunucudan basılabilir. Mutfakta kontrol edin.');
           continue;
         }
-        if (this.liveness.reachable(this.now())) {
+        if (e.state === 'queued' && this.info?.role === 'client' && this.liveness.reachable(this.now()) &&
+            (!e.relay?.printHub || e.relay.printHub === this.info.terminalId)) {
           await this.relayOne(e, true);
           continue;
         }
@@ -654,8 +659,9 @@ export class HubLink {
 
   private async clearPrintPending(e: OutboxEntry) {
     const cur = this.d.outbox.byOp(e.opId);
-    if (!cur?.relay) return;
-    const { printPending: _done, ...relay } = cur.relay;
+    if (!cur?.relay || cur.terminalId !== this.d.terminalId() || cur.seq !== e.seq ||
+        cur.relay.printPending !== e.relay?.printPending || cur.relay.requestId !== e.relay?.requestId) return;
+    const { printPending: _done, printHub: _hub, ...relay } = cur.relay;
     await this.d.outbox.update(cur.seq, { relay });
     this.d.kick();
   }
@@ -1091,7 +1097,7 @@ export class HubLink {
         const pending = cur?.relay?.printPending;
         if (cur) await this.d.outbox.update(cur.seq, {
           ...(cur.pendingPaymentPrint ? printPatch : {}),
-          relay: { ...(mark as OutboxRelay), ...(pending !== undefined ? { printPending: pending } : {}) },
+          relay: { ...(mark as OutboxRelay), ...(pending !== undefined ? { printPending: pending, printHub: cur.relay?.printHub } : {}) },
         });
       },
       keepGoing: () => (reask ? this.liveness.reachable(this.now()) : this.routeNow === 'hub') && this.d.outbox.byOp(e.opId)?.state === 'queued',
@@ -1118,8 +1124,8 @@ export class HubLink {
         const pending = print.by === 'hub' && !print.done;
         const after = this.d.outbox.byOp(e.opId);
         if (after?.relay && pending !== (after.relay.printPending !== undefined)) {
-          const { printPending: _old, ...relay } = after.relay;
-          await this.d.outbox.update(after.seq, { relay: pending ? { ...relay, printPending: this.now() } : relay });
+          const { printPending: _old, printHub: _hub, ...relay } = after.relay;
+          await this.d.outbox.update(after.seq, { relay: pending ? { ...relay, printPending: this.now(), printHub: this.info?.terminalId } : relay });
           if (!pending) this.d.kick();
         }
         const note = describeHubPrint(print, cur?.cmd?.type === 'PAY');
@@ -1223,6 +1229,7 @@ export class HubLink {
     const entry = toHubEntry({ ...e, cmd: { ...cmd, localPrinted: cmd.localPrinted ?? [] } as TicketCommand });
     const name = this.d.terminalName?.()?.trim();
     if (name) entry.origin.terminalName = name.slice(0, 80);
+    const printHub = this.info?.terminalId;
     const deadline = this.now() + HUB_LIMITS.payMarkWaitMs / 2;
     const out = await relayEntry(entry, { ...e.relay, relayState: 'sending', requestId: this.d.newId(), maybeRelayed: true }, {
       signal: this.relaySession.signal,
@@ -1243,7 +1250,7 @@ export class HubLink {
       if (!print.done) {
         // Basım sürüyor: sonuç gelene kadar kayıt kendi kuyruğundan işaretsiz gitmez (çift fiş olmasın).
         const after = this.d.outbox.byOp(opId);
-        if (after?.relay) await this.d.outbox.update(after.seq, { relay: { ...after.relay, printPending: this.now() } });
+        if (after?.relay) await this.d.outbox.update(after.seq, { relay: { ...after.relay, printPending: after.relay.printPending ?? this.now(), printHub: after.relay.printHub ?? printHub } });
         this.d.notify?.('info', 'Fiş ana kasada basılıyor.');
       }
       else {

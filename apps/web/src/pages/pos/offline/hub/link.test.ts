@@ -10,7 +10,7 @@ import { type OpenBody, type ReplayCommandBody, type ReplayOp, type ReplayResult
 import { fromHubTicket } from './adapt';
 import { HUB_KEYS } from './channel';
 import { type RelayTransport, toHubEntry } from './client';
-import { type HubAssignment, HubLink, type HubLinkDeps, relayable } from './link';
+import { type HubAssignment, HUB_PRINT_UNSURE_MS, HubLink, type HubLinkDeps, relayable } from './link';
 import { type CommandRequest, HUB_LIMITS, type HubTicket } from './protocol';
 import { answerState, idbRelayLog, type HubStateRecord, payStale } from './server';
 import { memStore, uuid } from './testkit';
@@ -1222,6 +1222,46 @@ describe('ana kasa: kesintide mutfak fişi', () => {
     await k.hub.link.fast();
     expect(k.till.jobs).toHaveLength(1);
     expect(JSON.parse(k.hub.store.getItem(HUB_KEYS.outbox) ?? '{}')[rid]?.body.print).toEqual({ by: 'hub', done: true, marks, missed: [] });
+  });
+
+  it('yeni ana kasaya önceki mutfak fişini sorgu adıyla göndermez', async () => {
+    const k = await kitchenPair({ waitForever: false });
+    k.till.st.hold = true;
+    const op = await orderAndSend(k);
+    const sent = k.sent.length;
+    const deps = (k.client.link as unknown as { d: HubLinkDeps }).d;
+    deps.fetchAssignment = async () => ({ hub: { role: 'client', terminalId: 'hub-2', name: 'Yeni kasa', epoch: 4,
+      addresses: ['192.168.1.21'], port: 47613, deviceKey: DEVICE_KEY } });
+    k.client.flags.offline = false;
+    await k.client.link.refresh();
+    expect(k.client.link.snapshot().hubName).toBe('Yeni kasa');
+    (k.client.link as unknown as { liveness: { reachable: () => boolean } }).liveness.reachable = () => true;
+    await k.client.link.slow();
+    expect(k.client.outbox.byOp(op.opId)?.relay?.printHub).toBe('hub-1');
+    expect(k.sent).toHaveLength(sent);
+    k.till.release();
+  });
+
+  it.each([true, false])('görev değiştiğinde fiş bekleme yalnız bulut kanıtı veya süre uyarısıyla biter (bulut=%s)', async applied => {
+    const k = await kitchenPair({ waitForever: false });
+    k.till.st.hold = true;
+    const op = await orderAndSend(k);
+    const sent = k.sent.length;
+    k.client.link.forgetRole();
+    k.client.flags.offline = false;
+    const deps = (k.client.link as unknown as { d: HubLinkDeps }).d;
+    deps.opApplied = async id => id === op.opId && applied;
+    await k.client.link.slow();
+    if (!applied) {
+      expect(k.client.outbox.byOp(op.opId)?.relay?.printPending).toBeDefined();
+      k.clock.t += HUB_PRINT_UNSURE_MS;
+      await k.client.link.slow();
+      expect(k.notes.client.join(' ')).toMatch(/öğrenilemedi/);
+    }
+    expect(k.client.outbox.byOp(op.opId)?.relay?.printPending).toBeUndefined();
+    expect(k.sent).toHaveLength(sent);
+    expect(k.till.jobs).toHaveLength(1);
+    k.till.release();
   });
 
   it('istemci: fiş sonucu gelmeyen gönderim kendi kuyruğundan işaretsiz gitmez; ana kasa yeniden sorulunca işaret yazılır', async () => {

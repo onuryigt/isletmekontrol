@@ -147,6 +147,8 @@ export interface OutboxRelay {
    * kayıt kendi kuyruğundan işaretsiz gönderilmez (çift fiş olmasın, §23.9).
    */
   printPending?: number;
+  /** Fiş sorgusunun yeni ana kasada ilk gönderim sanılmasını önler. */
+  printHub?: string;
 }
 
 /**

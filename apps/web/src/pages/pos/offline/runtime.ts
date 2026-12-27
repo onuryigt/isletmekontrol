@@ -433,7 +433,7 @@ export class OfflineRuntime {
         const token = this.o.getSessionToken();
         if (!token) return null;
         const st = await this.api(token).opStatus(opId).catch(() => null);
-        return st && typeof st.applied === 'boolean' ? st.applied : null;
+        return st?.clientOpId === opId && typeof st.applied === 'boolean' ? st.applied : null;
       },
     });
     this.results = new ResultQueue(this.db, this.hub, () => this.terminalId);
