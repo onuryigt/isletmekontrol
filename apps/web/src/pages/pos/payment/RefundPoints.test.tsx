@@ -142,3 +142,13 @@ it('seçili kalem başka kasada iade edildiyse seçimden düşer, pencere kilitl
   expect(await screen.findByRole('button', { name: 'İade et · ₺300,00 (puan dahil)' })).toBeEnabled();
   expect(command).not.toHaveBeenCalled();
 });
+
+it('bekleyen iadede eski hesap dönerse de düğme kapalı kalır', async () => {
+  const command = vi.fn().mockRejectedValue(new ApiError(409, 'Cihaz iadesi henüz tamamlanmadı.', 'POS_REFUND_PENDING'));
+  mount({ getTicket: vi.fn().mockResolvedValue({ ...ticket }), refundPreview: vi.fn().mockResolvedValue(full()), command });
+  await screen.findByRole('button', { name: /^İade et ·/ });
+  await userEvent.click(screen.getAllByRole('radio')[0]);
+  await userEvent.click(screen.getByRole('button', { name: /^İade et ·/ }));
+  expect(await screen.findByRole('button', { name: 'İade bekliyor' })).toBeDisabled();
+  expect(command).toHaveBeenCalledOnce();
+});
