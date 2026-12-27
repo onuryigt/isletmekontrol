@@ -700,21 +700,23 @@ export function SaleScreen({
   useEffect(() => watchOpenTickets(liveHub, loadOpen), [loadOpen, liveHub]);
   const activeId = ticket.server?.id ?? null;
   const [completeCount, setCompleteCount] = useState<number | null>(null);
-  useLayoutEffect(() => { setCompleteCount(null); }, [openTickets, activeId]);
+  useLayoutEffect(() => { setCompleteCount(null); }, [openTickets, activeId, online]);
   // Sunucu yerel hesapları ve etkin hesabın listede olup olmadığını bilemez.
   // Eksik veya eski sayım tam listeyle doğrulanan toplamın önüne geçmesin.
   useEffect(() => {
     if (!online || !openCountLimited || openTickets.length !== OPEN_PAGE_SIZE || completeCount !== null) return;
     if (activeId && !openTickets.some(t => t.id === activeId)) return;
-    if (rt.localTickets().length || rt.outbox.closedTickets().size) return;
+    const hasLocalChanges = () => rt.localTickets().length > 0 || rt.outbox.closedTickets().size > 0;
+    if (hasLocalChanges()) return;
     let current = true;
     void api.countOpenTickets().then(({ count }) => {
-      if (!current || rt.offline || !Number.isSafeInteger(count) || count < openTickets.length) return;
+      if (!current || rt.offline || !Number.isSafeInteger(count) || count < openTickets.length || hasLocalChanges()) return;
       setCompleteCount(known => known ?? count - (activeId ? 1 : 0));
     }).catch(() => { /* Eski sunucuda veya kesintide alt sınır görünür. */ });
     return () => { current = false; };
   }, [activeId, api, completeCount, online, openCountLimited, openTickets, rt]);
-  const openCount = completeCount ?? openTickets.filter((t) => t.id !== activeId).length;
+  const visibleCount = online ? completeCount : null;
+  const openCount = visibleCount ?? openTickets.filter((t) => t.id !== activeId).length;
 
   // ---- Eylemler ----
   const openChoice = useCallback((item: SaleItem, quantity?: number, unitPrice?: number) => {
@@ -1793,7 +1795,7 @@ export function SaleScreen({
         staffName={session.staff.name}
         staffInitials={session.staff.initials}
         openCount={openCount}
-        openCountLimited={completeCount === null && openCountLimited}
+        openCountLimited={visibleCount === null && openCountLimited}
         online={online}
         onOpenTickets={() => void showDrawer('OPEN')}
         onRecent={() => void showDrawer('RECENT')}
@@ -2206,7 +2208,7 @@ export function SaleScreen({
       <PaidScreen persistent={rt.db.persistent} ticket={paid} onNew={newSale} onRefund={payAllowed && !paid?.queuedClose ? (t) => netGate('iade', () => payments.refund(t))() : undefined} onReopen={payAllowed && !paid?.queuedClose ? (t) => netGate('yeniden açma', () => payments.reopen(t))() : undefined} />
       <CustomerDialog open={customerOpen} current={view?.customerLabel ?? null} onClose={() => setCustomerOpen(false)} onSave={saveCustomer} />
       <TicketsDrawer
-        onCompleteCount={drawerTickets === openTickets ? setCompleteCount : undefined}
+        onCompleteCount={online && drawerTickets === openTickets ? setCompleteCount : undefined}
         mode={drawer}
         tickets={drawerTickets}
         transferred={transferred}

@@ -1310,6 +1310,50 @@ it.each(['sayı geldi', 'eski sunucu', 'geç yanıt'])('bekleyen sayısı tam li
   expect(count).toHaveBeenCalled();
 }, 20000);
 
+it.each(['kesinti', 'yerel açılış', 'yerel kapanış'])('sunucu sayısı güncelliğini yitirince kesin toplam göstermez (%s)', async durum => {
+  const s = server();
+  await fakeApi(s.routes).fetchImpl('/api/pos/tickets', { method: 'POST', body: '{}' });
+  const rows = Array.from({ length: 101 }, (_, i) => ({ ...s.ticket!, id: 'sayac' + i, number: i + 1 }));
+  s.routes['GET /pos/tickets'] = (req: FakeRequest) => {
+    const skip = Number(req.query.get('skip'));
+    return rows.slice(skip, skip + 100);
+  };
+  let finish!: (answer: { count: number }) => void;
+  const pending = new Promise<{ count: number }>(resolve => { finish = resolve; });
+  const count = vi.fn(() => pending);
+  s.routes['GET /pos/tickets/count'] = count;
+  const { OfflineRuntime } = await import('./offline/runtime');
+  const watched = vi.spyOn(OfflineRuntime.prototype, 'onUi');
+  let restore: (() => void) | undefined;
+  try {
+    renderPos(s.routes);
+    await screen.findByLabelText('Bekleyenler (101)');
+    fireEvent.keyDown(window, { code: 'KeyB', altKey: true });
+    await waitFor(() => expect(count).toHaveBeenCalled());
+    const rt = watched.mock.contexts.at(-1);
+    if (!(rt instanceof OfflineRuntime)) throw new Error('Kasa başlatılamadı');
+    if (durum === 'yerel açılış') {
+      const local = vi.spyOn(rt, 'localTickets').mockReturnValue([{ ...rows[0], id: 'yerel', localOnly: true, tempNumber: 1 }]);
+      restore = () => local.mockRestore();
+    } else if (durum === 'yerel kapanış') {
+      const closed = vi.spyOn(rt.outbox, 'closedTickets').mockReturnValue(new Set([rows[0].id]));
+      restore = () => closed.mockRestore();
+    }
+    await act(async () => { finish({ count: 127 }); await pending; });
+    if (durum === 'kesinti') {
+      await screen.findByLabelText('Bekleyenler (127)');
+      act(() => { window.dispatchEvent(new Event('offline')); });
+      await screen.findByLabelText(/^Bekleyenler \((100\+|101\+?)\)$/);
+    } else {
+      expect(screen.getByLabelText('Bekleyenler (100+)')).toBeInTheDocument();
+    }
+  } finally {
+    restore?.();
+    watched.mockRestore();
+    if (durum === 'kesinti') act(() => { window.dispatchEvent(new Event('online')); });
+  }
+}, 20_000);
+
 it('başka adisyonun devri açılışta bekleyen hızlı satışı silmez', async () => {
   const s = server();
   const first = renderPos(s.routes);
