@@ -1237,3 +1237,53 @@ it.each(['devredildi', 'kapandı', 'ad değişti', 'yeni ad eşleşiyor'])('aram
     expect(screen.getByText('Deniz 99')).toBeVisible();
   } finally { watched.mockRestore(); }
 }, 30000);
+
+it.each([
+  ['etkin ilk sayfada', 121, '120'],
+  ['eksik yanıt', 97, '99+'],
+  ['etkin görünmüyor', 121, '100+'],
+  ['tam yüz', 100, '99'],
+] as const)('bekleyen sayısı etkin hesabı ikinci kez saymaz (%s)', async (durum, count, expected) => {
+  const s = server();
+  const query = vi.fn((req: FakeRequest) => ({ count: req.query.get('view') === 'OPEN' ? count : 0 }));
+  s.routes['GET /pos/tickets/count'] = query;
+  s.routes['GET /pos/tickets'] = (req: FakeRequest) => {
+    if (!s.ticket || req.query.has('skip')) return [];
+    const rows = Array.from({length: 100}, (_,i) => ({ ...s.ticket!, id: 'other'+i, number: i+100 }));
+    if (durum !== 'etkin görünmüyor') rows[0] = s.ticket;
+    return rows;
+  };
+  renderPos(s.routes);
+  await addTea();
+  fireEvent.keyDown(window, { code:'KeyB', altKey:true });
+  expect(await screen.findByText('Daha fazla göster')).toBeVisible();
+  expect(await screen.findByLabelText('Bekleyenler (' + expected + ')', {}, { timeout: 2500 })).toBeInTheDocument();
+  if (durum !== 'etkin görünmüyor') expect(query).toHaveBeenCalled();
+}, 20000);
+
+it.each(['sayı geldi', 'eski sunucu', 'geç yanıt'])('bekleyen sayısı tam listenin üzerine yazılmaz (%s)', async durum => {
+  const s = server();
+  // Hesabı başka cihazda oluştur. Bu terminalin geri yükleyeceği etkin hesap yok.
+  await fakeApi(s.routes).fetchImpl('/api/pos/tickets', { method: 'POST', body: '{}' });
+  const rows = Array.from({ length: 100 }, (_, i) => ({ ...s.ticket!, id: 'sayi' + i, number: i + 1 }));
+  let finish!: (answer: { count: number }) => void;
+  const pending = new Promise<{ count: number }>(resolve => { finish = resolve; });
+  const count = vi.fn(() => durum === 'eski sunucu' ? reply(404, {}) : durum === 'geç yanıt' ? pending : { count: 127 });
+  s.routes['GET /pos/tickets/count'] = count;
+  const all = [...rows, { ...rows[0], id: 'son', number: 101, customerName: 'Son Hesap' }];
+  s.routes['GET /pos/tickets'] = (req: FakeRequest) => {
+    const skip = Number(req.query.get('skip'));
+    return all.slice(skip, skip + 100);
+  };
+  renderPos(s.routes);
+  await screen.findByLabelText(/^Bekleyenler \((100|101|127)\+?\)$/);
+  fireEvent.keyDown(window, { code: 'KeyB', altKey: true });
+  const label = durum === 'sayı geldi' ? 'Bekleyenler (127)' : 'Bekleyenler (100+)';
+  expect(await screen.findByLabelText(label)).toBeInTheDocument();
+  fireEvent.click(await screen.findByText('Daha fazla göster'));
+  expect(await screen.findByText('Son Hesap')).toBeVisible();
+  expect(await screen.findByLabelText('Bekleyenler (101)')).toBeInTheDocument();
+  await act(async () => { finish({ count: 500 }); });
+  expect(screen.getByLabelText('Bekleyenler (101)')).toBeInTheDocument();
+  expect(count).toHaveBeenCalled();
+}, 20000);

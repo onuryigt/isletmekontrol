@@ -674,6 +674,19 @@ export function SaleScreen({
   const activeId = ticket.server?.id ?? null;
   const [completeCount, setCompleteCount] = useState<number | null>(null);
   useLayoutEffect(() => { setCompleteCount(null); }, [openTickets, activeId]);
+  // Sunucu yerel hesapları ve etkin hesabın listede olup olmadığını bilemez.
+  // Eksik veya eski sayım tam listeyle doğrulanan toplamın önüne geçmesin.
+  useEffect(() => {
+    if (!online || !openCountLimited || openTickets.length !== 100 || completeCount !== null) return;
+    if (activeId && !openTickets.some(t => t.id === activeId)) return;
+    if (rt.localTickets().length || rt.outbox.closedTickets().size) return;
+    let current = true;
+    void api.countOpenTickets().then(({ count }) => {
+      if (!current || rt.offline || !Number.isSafeInteger(count) || count < openTickets.length) return;
+      setCompleteCount(known => known ?? count - (activeId ? 1 : 0));
+    }).catch(() => { /* Eski sunucuda veya kesintide alt sınır görünür. */ });
+    return () => { current = false; };
+  }, [activeId, api, completeCount, online, openCountLimited, openTickets, rt]);
   const openCount = completeCount ?? openTickets.filter((t) => t.id !== activeId).length;
 
   // ---- Eylemler ----
