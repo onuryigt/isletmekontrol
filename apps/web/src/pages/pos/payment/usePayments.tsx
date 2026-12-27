@@ -855,7 +855,12 @@ export function usePayments(d: PaymentDeps) {
         staff={d.staff}
         onClose={() => setSpecial(null)}
         onTicket={(res) => {
-          if (res.id !== sp.ticket.id || ref.current.server?.id !== sp.ticket.id || !ref.current.payAllowed || ref.current.readOnly) {
+          // QR yanıtı gelene kadar adisyon başka kasada yeniden açılmış olabilir.
+          // Eski bir kapanış, güncel satış ekranını boşaltmamalı.
+          const active = ref.current.server;
+          if (res.id !== sp.ticket.id || active?.id !== sp.ticket.id || !ref.current.payAllowed || ref.current.readOnly ||
+              !Number.isSafeInteger(res.version) || res.version < Math.max(active.version, sp.ticket.version) ||
+              (res.version === active.version && (res.status !== active.status || res.paidTotal !== active.paidTotal || res.total !== active.total))) {
             setSpecial(null);
             ref.current.notify({ severity: 'warning', text: CHECK_PAYMENT });
             return;

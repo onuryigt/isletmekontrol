@@ -33,7 +33,7 @@ async function open(selected: Method = method, api = {}) {
   expect(screen.getByRole('dialog')).toBeVisible();
   if (selected === method) expect(screen.getByRole('button', { name: /puanla öde$/ })).toBeEnabled();
   expect(run).toHaveBeenCalledWith({ type: 'SET_STAGE', stage: 'PAYING' });
-  return { run, loyaltyQuote, notify: deps.notify, adopt: deps.adopt, update: (patch: Partial<Ticket>, flags: Partial<PaymentDeps> = {}) =>
+  return { run, loyaltyQuote, notify: deps.notify, adopt: deps.adopt, onPaid: deps.onPaid, update: (patch: Partial<Ticket>, flags: Partial<PaymentDeps> = {}) =>
     rerender(<Pos deps={{ ...deps, ...flags, server: { ...initial, ...patch } }} />) };
 }
 
@@ -116,12 +116,24 @@ it.each(['masa değişti', 'farklı adisyon', 'farklı istek', 'geçerli'] as co
   }
 });
 
-it.each(['geç onay', 'yanlış yanıt', 'başka masa'])('puan tamamlama beklerken %s', async scenario => {
+it.each([
+  ['geç onay', {}, {}, 'partial'],
+  ['yanlış yanıt', {}, { id: 'wrong' }, 'warn'],
+  ['başka masa', { id: 'second' }, {}, 'warn'],
+  ['yeniden açılan adisyon', { version: 9 }, { status: 'PAID', paidTotal: 5000 }, 'warn'],
+  ['güncel kapanış', {}, { status: 'PAID', paidTotal: 5000 }, 'paid'],
+  ['eski kısmi ödeme', { version: 9 }, { paidTotal: 1000 }, 'warn'],
+  ['sürümü eksik kapanış', {}, { version: undefined, status: 'PAID', paidTotal: 5000 }, 'warn'],
+  ['aynı sürümde doğrulanan kısmi ödeme', { version: 8, paidTotal: 1000 }, { paidTotal: 1000 }, 'partial'],
+  ['aynı sürümde farklı tahsilat', { version: 8, paidTotal: 1000 }, { paidTotal: 2000 }, 'warn'],
+  ['aynı sürümde farklı toplam', { version: 8, total: 5500 }, {}, 'warn'],
+  ['aynı sürümde çelişen kapanış', { version: 8 }, { status: 'PAID', paidTotal: 5000 }, 'warn'],
+] as [string, Partial<Ticket>, Partial<Ticket>, 'paid' | 'partial' | 'warn'][])('puan tamamlama beklerken %s', async (_, current, response, outcome) => {
   vi.useFakeTimers();
   try {
     let finish!: (r: unknown) => void;
     const complete = vi.fn(() => new Promise(resolve => { finish = resolve; }));
-    const { update, notify, adopt } = await open({ id: 'staff', name: 'Personel puanı', kind: 'STAFF_POINTS' }, {
+    const { update, notify, adopt, onPaid } = await open({ id: 'staff', name: 'Personel puanı', kind: 'STAFF_POINTS' }, {
       staffEligible: async () => [{ lineId: 'l', unpaidQuantity: 1, points: 10, eligible: true }],
       staffPurchase: async () => ({ id: 'qr' }),
       staffPurchaseStatus: async () => ({ id: 'qr', status: 'CONFIRMED', ticketId: initial.id }),
@@ -131,15 +143,17 @@ it.each(['geç onay', 'yanlış yanıt', 'başka masa'])('puan tamamlama beklerk
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'QR oluştur' })); });
     await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
     expect(complete).toHaveBeenCalledOnce();
-    update({ version: 7, id: scenario === 'başka masa' ? 'other' : initial.id });
+    update({ version: 7, ...current });
     expect(screen.getByRole('dialog')).toBeVisible();
-    await act(async () => { finish({ ticket: { ...initial, id: scenario === 'yanlış yanıt' ? 'wrong' : initial.id, version: 8 } }); });
-    if (scenario === 'geç onay') {
-      expect(adopt).toHaveBeenCalledOnce();
+    await act(async () => { finish({ ticket: { ...initial, version: 8, ...response } }); });
+    expect(complete).toHaveBeenCalledOnce();
+    expect(onPaid).toHaveBeenCalledTimes(outcome === 'paid' ? 1 : 0);
+    expect(adopt).toHaveBeenCalledTimes(outcome === 'warn' ? 0 : 1);
+    if (outcome === 'partial') {
       expect(notify).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success' }));
-    } else {
-      expect(adopt).not.toHaveBeenCalled();
-      expect(notify).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warning' }));
+    } else if (outcome === 'warn') {
+      expect(notify).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warning', text: expect.stringContaining('ödeme geçmişini') }));
+      expect(notify).not.toHaveBeenCalledWith(expect.objectContaining({ severity: 'success' }));
     }
   } finally { vi.useRealTimers(); }
 });
