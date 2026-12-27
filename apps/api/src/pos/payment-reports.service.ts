@@ -74,7 +74,7 @@ export const MISMATCH_SIDE_LABEL: Record<string, string> = { OVER: 'Fazla ödenm
 /** POS-10b: kart "sonra eşle" durumları. */
 export const MATCH_LABEL: Record<string, string> = { UNMATCHED: 'Eşlenecek', MATCHED: 'Eşlendi', NOT_FOUND: 'Cihazda bulunamadı' };
 export const CASH_DIFF_LABEL: Record<string, string> = { REFUNDED: 'Müşteriye iade edildi', KEPT: 'Kasada fazla' };
-export const CASH_DIFF_REASON_LABEL: Record<string, string> = { TICKET_CLOSED: 'Adisyon başka cihazda kapandı', AMOUNT_CHANGED: 'Tutar başka cihazda değişti', OVERPAID: 'Alınan, kalandan fazla', UNAUTHORIZED: 'Ödeme alma yetkisi yok (yetki kontrolü gerekli)', DAY_CLOSED: 'İş günü kapanmış', DRAWER_REQUIRED: 'Kasa oturumu kapalıydı (kasaya işlenmeli)', REJECTED: 'Sunucu ödemeyi kabul etmedi' };
+export const CASH_DIFF_REASON_LABEL: Record<string, string> = { TICKET_CLOSED: 'Adisyon başka cihazda kapandı', AMOUNT_CHANGED: 'Tutar başka cihazda değişti', OVERPAID: 'Alınan, kalandan fazla', UNAUTHORIZED: 'Ödeme alma yetkisi yok (yetki kontrolü gerekli)', DAY_CLOSED: 'İş günü kapanmış', DRAWER_REQUIRED: 'Kasa oturumu kapalıydı (kasaya işlenmeli)', REJECTED: 'Sunucu ödemeyi kabul etmedi', PAYMENT_ABANDONED: '"Alınmadı" diye kapatılan ödeme sonradan geldi' };
 
 export interface PaymentReportQuery {
   businessId?: string;

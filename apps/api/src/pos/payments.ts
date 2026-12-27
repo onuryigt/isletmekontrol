@@ -38,7 +38,10 @@ import { changed } from '../audit/changes';
 import type { Tx } from '../db/prisma.service';
 import type { NotificationsService } from '../notifications/notifications.service';
 import type { NormalizedSale } from '../sales/normalized';
+import { clampRequestedAt } from './approvals';
 import type { CardTerminal, TerminalResult } from './card-terminal';
+import { starterName } from './members';
+import { CHARGE_RECORD } from './ops-policy';
 import { openShares, posTableKey, saleItemKey, SaleItemOut, saleItemsByLine, taxLabelOf } from './mirror';
 import { allocate, vatOf } from './money';
 import { prepareAccountPayment, prepareLoyaltyPayment, prepareStaffPointsPayment, reverseAccountPayment, reverseLoyaltyPayment, reverseStaffPointsPayment, type AllocationRow, type KindInput, type KindResult, type PaymentRef } from './payment-kinds';
@@ -211,7 +214,8 @@ export function splitView(t: { split: Prisma.JsonValue | null; payments: Payment
 
 // ---- Ortak ----
 
-function requireTakePayment(env: Pick<PayEnv, 'ctx' | 'role'>) {
+/** Terminalin rolü ve kişinin yetkisi ödeme almaya yetiyor mu. */
+export function requireTakePayment(env: Pick<PayEnv, 'ctx' | 'role'>) {
   if (!canTakePayment(env.role)) throw new ForbiddenException({ statusCode: 403, code: 'TERMINAL_ROLE', role: env.role, message: tmsg('Bu terminal "{role}" olarak ayarlı; ödeme alamaz, hesabı kasaya gönderin.', { role: ROLE_LABEL[env.role] }) });
   if (!env.ctx.access.coversBranch('POS_TAKE_PAYMENT', branchOf(env.ctx))) throw new ForbiddenException({ statusCode: 403, code: 'POS_PAYMENT_NOT_ALLOWED', message: 'Ödeme alma yetkiniz yok.' });
 }
@@ -395,6 +399,38 @@ function ticketCash({ tx, ctx, t }: Pick<PayEnv, 'tx' | 'ctx' | 't'>, recordId: 
   return takeCash(tx, { accountId, businessId, branchId, staffName, source: 'TICKET', recordId, ownerId: t.id, before: cashOf(payments, recordId), amount, taken });
 }
 
+/**
+ * Kartı başka personel çekti, sonucu bu kişi yazıyor: gönderenin onay yetkisi ya da yerinde PIN onayı gerekir.
+ * PIN `runCommand` içinde doğrulanmıştır. Başlatan cihazın beyanıdır; kayıtta öyle gösterilir.
+ */
+async function chargedByOther(env: PayEnv, amount: number) {
+  const { tx, ctx, t, dto, approver } = env;
+  if (!dto.externalCardConfirmed) throw bad('POS_STARTER_NOT_ALLOWED', tmsg('Başlatan kişi yalnız ayrı cihazdan çekilmiş kartta gönderilir.'));
+  const startedBy = dto.startedByMembershipId!.toLowerCase();
+  if (startedBy === ctx.membershipId) return null;
+  const starter = await starterName(tx, ctx.accountId, startedBy);
+  if (!starter) throw bad('POS_ABANDON_STARTER_INVALID', tmsg('Ödemeyi başlatan kişi bu hesapta bulunamadı.'));
+  const meta = { startedBy, startedByName: starter, declared: ['startedBy'], approvedBy: approver?.fullName ?? null };
+  if (!approver) {
+    if (ctx.access.coversBranch('POS_APPROVE', branchOf(ctx))) return meta;
+    throw new ForbiddenException({ statusCode: 403, code: 'POS_CHARGE_APPROVAL_REQUIRED', message: tmsg('Bu kartı başka biri çekmiş. Kaydetmek için bir yetkili PIN girmeli.') });
+  }
+  const approval = await tx.posApproval.create({
+    data: {
+      accountId: ctx.accountId, businessId: ctx.businessId, branchId: ctx.branchId, ticketId: t.id, ticketNumber: t.number,
+      action: CHARGE_RECORD, amount, reasons: ['PERMISSION'], method: 'PIN', status: 'APPROVED', decidedVia: 'POS_PIN', applyStatus: 'APPLIED',
+      requestedByMembershipId: ctx.membershipId, requestedByName: ctx.staffName, approverMembershipId: approver.membershipId, approverName: approver.fullName,
+      terminalId: ctx.terminalId, terminalName: ctx.terminalName,
+      summary: `Çekilmiş kart kaydedildi. Çeken: ${starter}`.slice(0, 300),
+      ...(clampRequestedAt(dto.approval?.requestedAt, env.now) ?? {}),
+      snapshot: { command: CHARGE_RECORD, ticketId: t.id, number: t.number, version: t.version, ticketTotal: t.total, lines: [] },
+    },
+  });
+  env.event.approvalId = approval.id;
+  await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, { action: 'pos.approval_granted', entityType: 'PosTicket', entityId: t.id, meta: { action: CHARGE_RECORD, amount, approver: approver.fullName, number: t.number } });
+  return meta;
+}
+
 /** Müşterinin verdiği döviz ve karşılığı. Kur ekranda görünenden farklıysa ödeme alınmaz: müşteriye başka tutar söylenmiştir. */
 async function foreignCash({ tx, ctx, dto }: PayEnv, method: { kind: string }) {
   const { code, amount, rate } = dto.foreign!;
@@ -553,6 +589,7 @@ async function pay(env: PayEnv) {
   }
   if ((dto.externalCardConfirmed || matchLater || (integrated && dto.amount !== undefined)) && dto.amount !== amount)
     throw conflict('POS_CARD_AMOUNT_CHANGED', tmsg('Adisyon tutarı değişti. Kartı yeniden çekmeden önce cihaz kaydını kontrol edin.'));
+  const charged = dto.startedByMembershipId ? await chargedByOther(env, amount) : null;
   const paymentId = randomUUID();
   const cashLimit = method.kind === 'CASH' ? await ticketCash(env, paymentId, live, amount, fromQueue ? 'OFFLINE' : undefined) : null;
   const clientAt = clientTime(dto.clientAt, now.getTime());
@@ -668,6 +705,7 @@ async function pay(env: PayEnv) {
     ...(foreign ? { foreign: { code: foreign.code, amount: foreign.amount, rate: foreign.rate } } : {}),
     status,
     remainingBefore: remaining,
+    ...charged,
     partial: amount < remaining,
     ...(lineShares ? { lines: lineShares } : {}),
     ...(splitPart ? { splitPart, splitOf: splitOfN } : {}),

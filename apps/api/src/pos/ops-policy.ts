@@ -20,6 +20,13 @@ import { tmsg } from '../i18n/msg';
 /** Onay kuralı işlemleri: Kardo'nun 7 işlemi + iade; POS-5: ödeme düzenleme ve yeniden açma. */
 export const APPROVAL_ACTIONS = ['LINE_VOID', 'TICKET_CANCEL', 'TREAT', 'PRICE_DROP', 'PAYMENT_DELETE', 'WASTE', 'DISCOUNT', 'REFUND', 'PAYMENT_EDIT', 'REOPEN'] as const;
 export type ApprovalAction = (typeof APPROVAL_ACTIONS)[number];
+/**
+ * Yanıtı kaybolan ödeme "alınmadı" diye kapatıldı: aynı kimlikle gelen ödeme artık işlenmez.
+ * Onayı kurala bağlı değildir; bu yüzden `APPROVAL_ACTIONS` içinde yer almaz (o liste kural ekranını besler).
+ */
+export const PAYMENT_ABANDONED = 'PAYMENT_ABANDONED';
+/** Başka personelin ayrı cihazdan çektiği kartın ödeme olarak yazılması. Onayı kurala bağlı değildir. */
+export const CHARGE_RECORD = 'CHARGE_RECORD';
 
 export const APPROVAL_ACTION_LABEL: Record<ApprovalAction, string> = {
   LINE_VOID: 'Kalem iptali',
