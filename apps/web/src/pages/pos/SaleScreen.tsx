@@ -363,18 +363,32 @@ export function SaleScreen({
   const [drawerTickets, setDrawerTickets] = useState<Ticket[] | null>(null);
   const [drawerLoading, setDrawerLoading] = useState(false);
   const [drawerError, setDrawerError] = useState<unknown>(null);
+  const openRead = useRef({ asked: 0, shown: 0 });
+  const openingId = useRef<string | null>(null);
+  const resumeRequest = useRef(0);
+  const [opening, setOpening] = useState<string | null>(null);
   const [openTickets, setOpenTickets] = useState<Ticket[]>([]);
   const [notice, setNotice] = useState<Notice | null>(null);
   useEffect(() => rt.onUi(event => {
     if (event.type === 'paymentTransferred') {
+      // Devirden önce yola çıkan liste ve detay, eski hesabı geri getirmesin.
+      openRead.current.shown = ++openRead.current.asked;
       setOpenTickets(rows => rows.filter(t => t.id !== event.ticketId));
+      setDrawerTickets(rows => rows?.filter(t => t.id !== event.ticketId) ?? null);
+      if (drawer && drawerLoading) setDrawer(null);
+      if (openingId.current === event.ticketId) {
+        resumeRequest.current += 1;
+        openingId.current = null;
+        setOpening(null);
+        lease.restoreReleased();
+      }
       if (serverRef.current?.id === event.ticketId) ticket.switchTo(null);
       setNotice(current => current?.reviewOpId === event.opId ? null : current);
       return;
     }
     if (event.type !== 'paymentReviewed' || event.terminalId !== rt.terminalId) return;
     setNotice(current => current?.reviewOpId === event.opId ? null : current);
-  }), [rt, ticket.switchTo]);
+  }), [rt, ticket.switchTo, drawer, drawerLoading, setDrawer, lease.restoreReleased]);
   // Kesikte mutfak fişi kasadan basılabilir mi (kasa uygulaması açık ve yazdırma paketi alınmış).
   const [localKitchen, setLocalKitchen] = useState(false);
   const [sendingLocal, setSendingLocal] = useState(false);
@@ -590,7 +604,6 @@ export function SaleScreen({
     return stillOpen([...snap.map((t) => rt.engine.knownTicket(t.id) ?? t), ...rt.localTickets().filter((t) => !ids.has(t.id))]);
   }, [rt, stillOpen]);
   /** Art arda okumalarda geç gelen eski yanıt yeni listenin (ve kesinti kopyasının) üstüne yazmasın. */
-  const openRead = useRef({ asked: 0, shown: 0 });
   const loadOpen = useCallback(async () => {
     const n = ++openRead.current.asked;
     try {
@@ -602,7 +615,10 @@ export function SaleScreen({
       void rt.snapshots.saveOpenTickets(list);
     } catch (err) {
       if (onFatal(err)) return;
-      if (canReadSnapshot(err)) setOpenTickets(await lastKnownOpen());
+      if (canReadSnapshot(err)) {
+        const rows = await lastKnownOpen();
+        if (n >= openRead.current.shown) setOpenTickets(rows);
+      }
     }
   }, [api, onFatal, rt, lastKnownOpen, stillOpen]);
   loadOpenRef.current = loadOpen;
@@ -1251,11 +1267,10 @@ export function SaleScreen({
   );
 
   const [closedPreview, setClosedPreview] = useState<Ticket | null>(null);
-  const resumeRequest = useRef(0);
-  const [opening, setOpening] = useState<string | null>(null);
   useEffect(() => () => { resumeRequest.current += 1; }, []);
   const cancelOpening = () => {
     resumeRequest.current += 1;
+    openingId.current = null;
     setOpening(null);
     lease.restoreReleased();
   };
@@ -1275,6 +1290,7 @@ export function SaleScreen({
         return;
       }
       let restore = true;
+      openingId.current = id;
       setOpening([tr('Adisyon açılıyor', 'Opening ticket'), t && ticketLabel(t)].filter(Boolean).join(' '));
       try {
         if (rt.offline) throw new TypeError('Çevrimdışı');
@@ -1325,7 +1341,10 @@ export function SaleScreen({
         setNotice({ severity: 'error', text: errorText(err) });
       } finally {
         if (restore && !stale()) lease.restoreReleased();
-        if (request === resumeRequest.current) setOpening(null);
+        if (request === resumeRequest.current) {
+          openingId.current = null;
+          setOpening(null);
+        }
       }
     },
     [api, ticket, loadOpen, rt, setDrawer, language, tr, onFatal, lease.restoreReleased],

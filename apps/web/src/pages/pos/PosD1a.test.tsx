@@ -1002,3 +1002,52 @@ describe('D1a ve ana dal birlikte', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Ödeme cihazı yok');
   });
 });
+
+it.each(['açık liste', 'geç liste', 'geç detay'])('devirden sonra bekleyenler listesi eski adisyonu geri getirmez (%s)', async mode => {
+  const delayed = mode === 'geç liste';
+  const s = server();
+  const first = renderPos(s.routes);
+  await addTea();
+  first.unmount();
+  const open = s.ticket!;
+  let finish!: (rows: Ticket[]) => void;
+  const pending = new Promise<Ticket[]>(resolve => { finish = resolve; });
+  let release!: (ticket: Ticket) => void;
+  const detail = new Promise<Ticket>(resolve => { release = resolve; });
+  s.routes['GET /pos/tickets/t1'] = () => detail;
+  let wait = false;
+  s.routes['GET /pos/tickets'] = () => wait && delayed ? pending : [open];
+  s.routes['GET /pos/ops/op-devir'] = {
+    clientOpId: 'op-devir', type: 'PAY', applied: true, ticketId: open.id, ticket: null, hidden: true,
+    payment: { id: 'pay', status: 'SUCCESS', amount: open.total, paymentMethodId: 'card', tip: 0 },
+  };
+  const { OfflineRuntime } = await import('./offline/runtime');
+  const watched = vi.spyOn(OfflineRuntime.prototype, 'onUi');
+  try {
+    const api = renderPos(s.routes);
+    const button = await screen.findByRole('button', { name: 'Bekleyenler (1)' });
+    const count = api.find('GET', '/pos/tickets').length;
+    wait = true;
+    await userEvent.click(button);
+    await waitFor(() => expect(api.find('GET', '/pos/tickets').length).toBeGreaterThan(count));
+    if (!delayed) await screen.findByRole('button', { name: 'Adisyon #12 devam et' });
+    if (mode === 'geç detay') {
+      await userEvent.click(screen.getByRole('button', { name: 'Adisyon #12 devam et' }));
+      await waitFor(() => expect(api.find('GET', '/pos/tickets/t1')).toHaveLength(1));
+    }
+    const rt = watched.mock.contexts.at(-1);
+    if (!(rt instanceof OfflineRuntime)) throw new Error('Kasa başlatılamadı');
+    await act(async () => {
+      const result = await rt.inspectPaymentReview({
+        terminalId: terminal.id, membershipId: session.staff.membershipId, opId: 'op-devir', ticketId: open.id,
+        ticket: '#12', amount: open.total, methodId: 'card', card: true, at: new Date().toISOString(),
+      }, session.staff.membershipId);
+      expect(result).toBe('recorded');
+    });
+    await act(async () => { finish([open]); release(open); });
+    expect(screen.queryByRole('button', { name: 'Adisyon #12 devam et' })).toBeNull();
+    expect(await rt.snapshots.ticket(open.id)).toBeNull();
+  } finally {
+    watched.mockRestore();
+  }
+});
