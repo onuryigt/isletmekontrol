@@ -34,7 +34,7 @@ import { asksFutureRevenue, asksRevenue, EXCLUDING, FIXED_REVENUE, isRevenue, Na
 import type { AnsweredScope, ToolInput, ToolResult, ToolSource } from './tools';
 
 /** Takvim gününe bakan raporlar; ötekiler iş gününe bakar. */
-const CALENDAR_DAY = new Set(['staff_breaks', 'staff_hours', 'customer_transactions']);
+const CALENDAR_DAY = new Set(['staff_breaks', 'staff_hours', 'customer_transactions', 'app_usage', 'app_payments', 'app_products', 'staff_purchases']);
 /** Aracın dayandığı izin; panel raporuyla aynı. */
 export const REPORT_PERMISSION: Record<string, ReportPermission> = {
   sales_by_category: 'SALES_VIEW',
@@ -611,7 +611,7 @@ const weekly = (p: Period): Period => (p.label === TODAY || p.label === YESTERDA
 const unitOrAll = (unit: Unit | string): Unit => (typeof unit === 'string' ? {} : unit);
 
 /** Satışı olmayan işletmelerin de sayıldığı raporlar ve baktıkları kayıtlar. */
-type Idle = 'finance' | 'stock' | 'till';
+type Idle = 'finance' | 'stock' | 'till' | 'purchase';
 export interface CollectOpts {
   idle?: Idle;
   /** Para birimlerinin arandığı günler; varsayılanı yanıtın dönemi. */
@@ -628,6 +628,8 @@ function recordedIn(idle: Idle, ids: string[], range: DayRange) {
     Prisma.sql`SELECT branch_id::text AS id FROM ${Prisma.raw(table)} WHERE branch_id = ANY(${ids}::uuid[]) AND ${Prisma.raw(day)} BETWEEN ${range.from}::date AND ${range.to}::date AND ${Prisma.raw(live)}`;
   const parts = idle === 'stock'
     ? [from('stock_wastes', 'waste_date', "status = 'ACTIVE'")]
+    : idle === 'purchase'
+    ? [from('stock_entries', 'entry_date', "status = 'ACTIVE'"), from('purchase_orders', 'order_date', "status NOT IN ('DRAFT', 'CANCELLED')")]
     : [
         from('expenses', 'business_date', 'deleted_at IS NULL'),
         from('manual_revenues', 'business_date'),

@@ -182,6 +182,8 @@ export class AiToolsService {
     find_invoice: (a) => LEDGER_READERS.some((p) => a.has(p)),
     find_party: (a) => LEDGER_READERS.some((p) => a.has(p)),
     ...Object.fromEntries(Object.entries(REPORT_PERMISSION).map(([key, perm]) => [key, (a: Access) => managerScope(a, perm)])),
+    // Demografi, satış raporlarının içindedir: iki izin de gerekir.
+    staff_demographics: (a) => managerScope(a, 'PERSONNEL_VIEW') && managerScope(a, 'SALES_VIEW'),
   };
 
   /** Modül kapalı olduğu için yanıtlanamayan araç: hangi modül. */
