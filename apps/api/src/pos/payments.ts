@@ -400,20 +400,22 @@ function ticketCash({ tx, ctx, t }: Pick<PayEnv, 'tx' | 'ctx' | 't'>, recordId: 
 }
 
 /**
- * Kartı başka personel çekti, sonucu bu kişi yazıyor: gönderenin onay yetkisi ya da yerinde PIN onayı gerekir.
+ * Kartı başka personel çekti ya da nakdi o aldı, sonucu bu kişi yazıyor: gönderenin onay yetkisi ya da yerinde PIN onayı gerekir.
  * PIN `runCommand` içinde doğrulanmıştır. Başlatan cihazın beyanıdır; kayıtta öyle gösterilir.
  */
-async function chargedByOther(env: PayEnv, amount: number) {
+async function chargedByOther(env: PayEnv, cash: boolean, amount: number) {
   const { tx, ctx, t, dto, approver } = env;
-  if (!dto.externalCardConfirmed) throw bad('POS_STARTER_NOT_ALLOWED', tmsg('Başlatan kişi yalnız ayrı cihazdan çekilmiş kartta gönderilir.'));
+  if (!dto.externalCardConfirmed && (!cash || dto.offline)) throw bad('POS_STARTER_NOT_ALLOWED', tmsg('Başlatan kişi yalnız nakitte ve ayrı cihazdan çekilmiş kartta gönderilir.'));
   const startedBy = dto.startedByMembershipId!.toLowerCase();
   if (startedBy === ctx.membershipId) return null;
+  // Yetkili, sayılmış parayı onaylar: adisyon bu arada değiştiyse başka tutar yazılmaz.
+  if (cash && dto.amount !== amount) throw conflict('POS_CASH_AMOUNT_CHANGED', tmsg('Alınan nakit, adisyonda yazılacak tutarı tutmuyor. Parayı ve adisyonu kontrol edin.'), { amount });
   const starter = await starterName(tx, ctx.accountId, startedBy);
   if (!starter) throw bad('POS_ABANDON_STARTER_INVALID', tmsg('Ödemeyi başlatan kişi bu hesapta bulunamadı.'));
   const meta = { startedBy, startedByName: starter, declared: ['startedBy'], approvedBy: approver?.fullName ?? null };
   if (!approver) {
     if (ctx.access.coversBranch('POS_APPROVE', branchOf(ctx))) return meta;
-    throw new ForbiddenException({ statusCode: 403, code: 'POS_CHARGE_APPROVAL_REQUIRED', message: tmsg('Bu kartı başka biri çekmiş. Kaydetmek için bir yetkili PIN girmeli.') });
+    throw new ForbiddenException({ statusCode: 403, code: 'POS_CHARGE_APPROVAL_REQUIRED', message: cash ? tmsg('Bu nakdi başka biri almış. Kaydetmek için bir yetkili PIN girmeli.') : tmsg('Bu kartı başka biri çekmiş. Kaydetmek için bir yetkili PIN girmeli.') });
   }
   const approval = await tx.posApproval.create({
     data: {
@@ -421,7 +423,7 @@ async function chargedByOther(env: PayEnv, amount: number) {
       action: CHARGE_RECORD, amount, reasons: ['PERMISSION'], method: 'PIN', status: 'APPROVED', decidedVia: 'POS_PIN', applyStatus: 'APPLIED',
       requestedByMembershipId: ctx.membershipId, requestedByName: ctx.staffName, approverMembershipId: approver.membershipId, approverName: approver.fullName,
       terminalId: ctx.terminalId, terminalName: ctx.terminalName,
-      summary: `Çekilmiş kart kaydedildi. Çeken: ${starter}`.slice(0, 300),
+      summary: `${cash ? 'Alınmış nakit kaydedildi. Alan' : 'Çekilmiş kart kaydedildi. Çeken'}: ${starter}`.slice(0, 300),
       ...(clampRequestedAt(dto.approval?.requestedAt, env.now) ?? {}),
       snapshot: { command: CHARGE_RECORD, ticketId: t.id, number: t.number, version: t.version, ticketTotal: t.total, lines: [] },
     },
@@ -589,7 +591,7 @@ async function pay(env: PayEnv) {
   }
   if ((dto.externalCardConfirmed || matchLater || (integrated && dto.amount !== undefined)) && dto.amount !== amount)
     throw conflict('POS_CARD_AMOUNT_CHANGED', tmsg('Adisyon tutarı değişti. Kartı yeniden çekmeden önce cihaz kaydını kontrol edin.'));
-  const charged = dto.startedByMembershipId ? await chargedByOther(env, amount) : null;
+  const charged = dto.startedByMembershipId ? await chargedByOther(env, method.kind === 'CASH', amount) : null;
   const paymentId = randomUUID();
   const cashLimit = method.kind === 'CASH' ? await ticketCash(env, paymentId, live, amount, fromQueue ? 'OFFLINE' : undefined) : null;
   const clientAt = clientTime(dto.clientAt, now.getTime());
