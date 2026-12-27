@@ -37,11 +37,11 @@ describe('Kasa ekranı', () => {
       system: { cash: 0, card: 0, mobile: 0, courier: 0, cashPayout: 0, collections: 0, expenses: 0, flow: 0, refund: 0 } };
     const view = render(<ClosingResult data="pending" dismiss={dismiss}/>);
     try {
-      vi.advanceTimersByTime(500);
+      act(() => { vi.advanceTimersByTime(500); });
       view.rerender(<ClosingResult data={data} dismiss={dismiss}/>);
-      vi.advanceTimersByTime(9999);
+      act(() => { vi.advanceTimersByTime(9999); });
       expect(dismiss).not.toHaveBeenCalled();
-      vi.advanceTimersByTime(1);
+      act(() => { vi.advanceTimersByTime(1); });
       expect(dismiss).toHaveBeenCalledOnce();
     } finally { view.unmount(); vi.useRealTimers(); }
   });
@@ -66,6 +66,22 @@ describe('Kasa ekranı', () => {
     fireEvent.change(input,{ target: { value: '20,05' } });
     fireEvent.click(screen.getByText('Kasayı aç'));
     await waitFor(() => expect(post).toHaveBeenCalledWith('/drawers/d/open',{ opening: 2005 }));
+  });
+  it('kayıt sürerken X raporu kapalıdır, kayıt bitince yeniden açılır', async () => {
+    const { post, get } = show('cash', { session: null });
+    let finish!: () => void;
+    post.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve({ id: 'g' }); }));
+    fireEvent.click(await screen.findByText('Kasayı aç'));
+    await waitFor(() => expect(post).toHaveBeenCalledOnce());
+    const report = () => screen.getByRole('tab', { name: 'X raporu' });
+    expect(report()).toBeDisabled();
+    await act(async () => finish());
+    await waitFor(() => expect(report()).toBeEnabled());
+    get.mockResolvedValueOnce({ currency: 'TRY', currencies: ['TRY'], openCurrency: 'TRY', from, to, timezone, average: 0,
+      categories: [], staff: [], staffDetail: [], cards: [], open: [], operations: [], payments: [] });
+    fireEvent.click(report());
+    expect(await screen.findByRole('button', { name: 'Personel' })).toBeVisible();
+    expect(report()).toHaveAttribute('aria-selected', 'true');
   });
   it('gideri kategori, açıklama ve tuş takımıyla kaydeder', async () => {
     const { post } = show('expense');
@@ -643,7 +659,8 @@ describe('kasa kayıt sınırları', () => {
     fireEvent.change(screen.getByLabelText('Gider tutarı (₺)'), { target: { value: '120' } });
     await act(async () => fireEvent.click(screen.getByText('Gider ekle')));
     expect(post).toHaveBeenCalledTimes(1);
-    expect(screen.getByText(/Önce bekleyen işlemi/)).toBeVisible();
+    expect(await screen.findByText(/Önce bekleyen işlemi/)).toBeVisible();
+    expect(post).toHaveBeenCalledTimes(1);
   });
 });
 

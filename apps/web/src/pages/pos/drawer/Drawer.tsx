@@ -599,11 +599,11 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
       {s && <Chip sx={{ maxWidth: '100%', height: 'auto', '& .MuiChip-label': { whiteSpace: 'normal', overflowWrap: 'anywhere', py: 0.5 } }}
         label={s.cashier + ' · ' + t('Açılış','Opening') + ' ' + countMoney(s.opening, state?.currency)}/>}</DialogTitle>
     {state && <Tabs variant="scrollable" value={view} onChange={(_,v: DrawerView) => { if (busy) return; switchTab(v); }}>
-      <Tab disabled={expired && !handover} value="cash" label={handover ? t('Vardiya devri','Handover') : t('Kasa','Register')}/><Tab disabled={!s || (expired && view !== 'expense')} value="expense" label={t('Giderler','Expenses')}/>
-      {allowsSpot(state) && <Tab value="spot" label={t('Ara sayım','Spot count')}/>}
-      <Tab disabled={!expired && !canCount && !waiting} value="close" label={t('Gün sonu','Day end')}/>
-      {state.canReport && <Tab value="report" label={t('X raporu','X report')}/>}
-      {state.canReport && <Tab value="history" label={t('Hareketler','Timeline')}/>}
+      <Tab disabled={busy || (expired && !handover)} value="cash" label={handover ? t('Vardiya devri','Handover') : t('Kasa','Register')}/><Tab disabled={busy || !s || (expired && view !== 'expense')} value="expense" label={t('Giderler','Expenses')}/>
+      {allowsSpot(state) && <Tab disabled={busy} value="spot" label={t('Ara sayım','Spot count')}/>}
+      <Tab disabled={busy || (!expired && !canCount && !waiting)} value="close" label={t('Gün sonu','Day end')}/>
+      {state.canReport && <Tab disabled={busy} value="report" label={t('X raporu','X report')}/>}
+      {state.canReport && <Tab disabled={busy} value="history" label={t('Hareketler','Timeline')}/>}
     </Tabs>}
     <DialogContent ref={contentRef} dividers sx={{ overflowAnchor: 'none', '@media (max-height: 420px)': { py: 0.5 } }}>
       <Box ref={pendingFocus.box} tabIndex={-1} sx={{ outline: 'none' }}>
