@@ -11,12 +11,15 @@
  */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { Client } from 'pg';
 
 export const TEST_DB = 'isletme_test';
 export const APP_ROLE = 'isletme_app_test';
 const APP_PASSWORD = 'isletme_app_test_pw';
+
+/** Aynı klasörden koşan her işlem kendi veritabanının adresini okur (scripts/db-paralel.cjs). */
+export const testEnvFile = () => join(__dirname, '..', '.pgtest', process.env.PGTEST_SLOT ?? '', 'env.json');
 
 export default async function globalSetup() {
   const adminUrl = process.env.TEST_ADMIN_URL;
@@ -53,8 +56,9 @@ export default async function globalSetup() {
   const { applyAppRole } = require('../scripts/apply-app-role.js');
   await applyAppRole(ownerUrl, APP_ROLE);
 
-  mkdirSync(join(apiDir, '.pgtest'), { recursive: true });
-  writeFileSync(join(apiDir, '.pgtest', 'env.json'), JSON.stringify({ ownerUrl, appUrl }));
+  const envFile = testEnvFile();
+  mkdirSync(dirname(envFile), { recursive: true });
+  writeFileSync(envFile, JSON.stringify({ ownerUrl, appUrl }));
 }
 
 /**
