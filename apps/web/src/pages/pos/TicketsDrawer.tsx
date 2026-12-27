@@ -113,7 +113,7 @@ function TicketList({
                       )}
                     </Stack>
                     {open && t.tableName && <Typography fontWeight={600} sx={{ overflowWrap: 'anywhere' }}>{[t.areaName, t.tableName].filter(Boolean).join(' · ')}</Typography>}
-                    <Typography variant="body2" color="text.secondary" noWrap={!open}>
+                    <Typography variant="body2" color="text.secondary">
                       {open
                         ? `${[t.openedByName, t.waiterName !== t.openedByName && t.waiterName].filter(Boolean).join(' · ')} · ${t.itemCount.toLocaleString('tr-TR')} ürün · ${fmtDuration(minutesBetween(t.openedAt, now))}`
                         : `${t.closedAt ? timeOf(t.closedAt) : ''} · ${t.closedByName ?? ''}${payment ? ` · ${payment}` : ''}${t.changeGiven ? ` · para üstü ${fmtMoney(t.changeGiven)}` : ''}`}
