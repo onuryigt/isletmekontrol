@@ -775,7 +775,7 @@ export class PosOfflineService {
       const hidden = seen ? {} : { hidden: true as const };
       // "Alınmadı" diye kapatılmış ödeme uygulanmamıştır ve artık uygulanamaz.
       if (ev.type === PAYMENT_ABANDONED) return { clientOpId, applied: false as const, abandoned: { at: ev.createdAt, byName: ev.actorName }, ticketId: ev.ticketId, ticket, ...hidden, cashDiff, ...(cashDiffRest ? { cashDiffRest } : {}), print: null };
-      const payment = await tx.posTicketPayment.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId } }, select: { id: true, kind: true, name: true, amount: true, tendered: true, change: true, status: true, offline: true, matchStatus: true } });
+      const payment = await tx.posTicketPayment.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId } }, select: { id: true, paymentMethodId: true, kind: true, name: true, amount: true, tip: true, tendered: true, change: true, status: true, offline: true, matchStatus: true } });
       return { clientOpId, applied: true as const, type: ev.type, ticketId: ev.ticketId, appliedAt: ev.createdAt, offline: ev.offline, ticket, ...hidden, payment, cashDiff, print: printJobs.length ? { status: requestStatus(printJobs), jobs: printJobs } : null };
     }, { snapshot: true });
   }

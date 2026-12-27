@@ -164,9 +164,16 @@ describe('yalnız kendi adisyonları', () => {
     expect(own.hidden).toBeUndefined();
     await k.db.query('UPDATE pos_tickets SET waiter_membership_id = $2 WHERE id = $1', [t.id, k.manager.membershipId]);
     await k.W().get(`/pos/tickets/${t.id}`).expect(403);
-    expect((await k.W().get(`/pos/ops/${paid}`).expect(200)).body).toMatchObject({ applied: true, ticket: null, hidden: true, payment: { status: 'SUCCESS', amount: 1_000 } });
+    expect((await k.W().get(`/pos/ops/${paid}`).expect(200)).body).toMatchObject({ applied: true, ticket: null, hidden: true, payment: { status: 'SUCCESS', paymentMethodId: cash, amount: 1_000, tip: 0 } });
     const closed = (await k.W().post(`/pos/ops/${lost}/abandon`).send({ ticketId: t.id, startedByMembershipId: k.cashier.membershipId, amount: 500 }).expect(200)).body;
     expect(closed).toMatchObject({ applied: false, abandoned: {}, ticket: null, hidden: true });
     expect((await k.M().get(`/pos/ops/${paid}`).expect(200)).body).toMatchObject({ applied: true, ticket: { id: t.id } });
+  });
+
+  it('yemek kartı sorgusu başkasının adisyonunun kalan tutarını söylemez', async () => {
+    await deny(k.cashier.membershipId);
+    const ask = (ticketId: string, status: number) => k.W().post('/pos/corporate/lookup').send({ code: 'YOK-1', ticketId }).expect(status);
+    expect((await ask(other.id, 403)).body.code).toBe('POS_TICKET_NOT_YOURS');
+    expect((await ask(mine.id, 404)).body.code).toBe('CORPORATE_EMPLOYEE_NOT_FOUND');
   });
 });
