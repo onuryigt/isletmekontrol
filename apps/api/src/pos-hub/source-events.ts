@@ -97,6 +97,18 @@ function flatten(errors: ValidationError[], parent = ''): string[] {
   return out;
 }
 
+/** Tanımlı gövdelerin en derini bunun çok altındadır; doğrulama iç içe çağrıyla gezdiğinden derin gövde yığını taşırır. */
+export const MAX_BODY_DEPTH = 100;
+
+function tooDeep(body: object): boolean {
+  let level: unknown[] = [body];
+  for (let depth = 0; level.length; depth++) {
+    if (depth > MAX_BODY_DEPTH) return true;
+    level = level.flatMap((v) => (v && typeof v === 'object' ? Object.values(v) : []));
+  }
+  return false;
+}
+
 /**
  * Gövdeyi DTO sınıfıyla doğrular (genel doğrulama hattının yaptığının
  * aynısı). Kasa uçları gövdeyi elle doğrular: hatalı gönderim, anahtar
@@ -106,6 +118,7 @@ export async function validateBody<T extends object>(cls: new () => T, body: unk
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     throw new BadRequestException({ statusCode: 400, code: 'VALIDATION', message: [tmsg('Gövde bir JSON nesnesi olmalı.')], error: 'Bad Request' });
   }
+  if (tooDeep(body)) throw new BadRequestException({ statusCode: 400, code: 'VALIDATION', message: [tmsg('Gövde çok fazla iç içe.')], error: 'Bad Request' });
   const instance = plainToInstance(cls, body);
   const errors = await validate(instance, { whitelist: true, forbidNonWhitelisted: true });
   if (errors.length) {

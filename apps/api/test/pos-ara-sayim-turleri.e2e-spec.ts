@@ -106,6 +106,11 @@ describe('Ödeme türü başına ara sayım', () => {
     const other = 'permission-overrides/POS_APPROVE';
     await k.kit.api(k.A).put(`/members/${k.cashier.membershipId}/${other}`).send({ effect: 'GRANT', scope: 'BRANCH' }).expect(200);
     await k.kit.api(k.A).put(`/members/${k.cashier.membershipId}/permission-overrides/POS_REPORTS_VIEW`).send({ effect: 'GRANT', scope: 'BRANCH' }).expect(200);
+    // Yetkisi artan kişinin başkasının belirlediği PIN'i silinir, kasadaki oturumu biter; yeni PIN'le girer.
+    await k.W().get('/pos/day-end').expect(401);
+    await k.kit.api(k.A).put(`/pos/staff/${k.cashier.membershipId}/pin`).send({ pin: '5829' }).expect(200);
+    const session = await k.kit.login(k.deviceToken, k.cashier.membershipId, '5829');
+    k.W = () => k.kit.terminal(k.deviceToken, session);
     // Kasanın kasiyeri, kendi kasasını başkası saymış olsa da onaylayamaz.
     expect((await decide(k.W(), mine.id, { decision: 'APPROVED' }).expect(403)).body.code).toBe('SPOT_COUNT_SAME_PERSON');
     await k.kit.api(k.A).delete(`/members/${k.cashier.membershipId}/${other}`).expect(200);

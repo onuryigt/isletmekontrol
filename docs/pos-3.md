@@ -173,7 +173,7 @@ Yeni hata kodları: 409 `TABLE_OCCUPIED` (`tickets`), 409 `TICKET_LOCKED`
 `POS_BRIDGE_INVALID`, `POS_LAYOUT_INVALID`, `POS_LAYOUT_OUT_OF_GRID`,
 `POS_LAYOUT_FULL`, `POS_AREA_NAME_TAKEN`, `POS_TABLE_NAME_TAKEN`,
 `POS_PROFILE_NAME_TAKEN`, `POS_AREA_ARCHIVED`; 409 `POS_LAYOUT_VERSION`,
-`POS_TABLE_HAS_OPEN`, `POS_AREA_HAS_OPEN`, `POS_PROFILE_IN_USE`.
+`POS_TABLE_HAS_OPEN`, `POS_TABLE_HAS_RESERVATION` (`docs/sozlesme/rezervasyon.md`), `POS_AREA_HAS_OPEN`, `POS_PROFILE_IN_USE`.
 
 Göç: `20270301000400_pos_3_masalar` (beş yeni tablo RLS'li; adisyona masa,
 kişi, müşteri adı, garson, kira ve durum alanları; terminale profil, ayar,

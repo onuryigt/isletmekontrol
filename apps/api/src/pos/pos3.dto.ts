@@ -45,6 +45,8 @@ export class UpdateAreaDto {
   /** null: işletmenin renk kuralları geçer. */
   @IsOptional() @ValidateIf(nullable) @IsArray() @ArrayMaxSize(10) @ValidateNested({ each: true }) @Type(() => ColorRuleDto) colorRules?: ColorRuleDto[] | null;
   @IsOptional() @IsBoolean() archived?: boolean;
+  /** Yaklaşan rezervasyonu olan masayı yine de kaldır (409 POS_TABLE_HAS_RESERVATION sonrası). */
+  @IsOptional() @IsBoolean() acceptReservations?: boolean;
   /** D3-13: renk zamanlayıcısı tabanı; null: işletme ayarı geçer. */
   @IsOptional() @ValidateIf(nullable) @IsIn(['OPENED', 'LAST_ORDER']) colorBase?: 'OPENED' | 'LAST_ORDER' | null;
 }
@@ -57,6 +59,8 @@ export class TableOrderDto {
 /** D3-1: arşivlenmiş masayı geri al (bölümünde ilk boş hücreye döner). */
 export class UpdateTableDto {
   @IsBoolean() archived!: boolean;
+  /** Yaklaşan rezervasyonu olan masayı yine de kaldır (409 POS_TABLE_HAS_RESERVATION sonrası). */
+  @IsOptional() @IsBoolean() acceptReservations?: boolean;
 }
 
 /** D3-8: panelde şubenin tükendi listesi. */
@@ -100,6 +104,8 @@ export class SaveLayoutDto {
   @IsInt() @Min(1) layoutVersion!: number;
   @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => LayoutTableDto) tables!: LayoutTableDto[];
   @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => LayoutFixtureDto) fixtures!: LayoutFixtureDto[];
+  /** Yaklaşan rezervasyonu olan masayı yine de kaldır (409 POS_TABLE_HAS_RESERVATION sonrası). */
+  @IsOptional() @IsBoolean() acceptReservations?: boolean;
 }
 
 export class BulkTablesDto {

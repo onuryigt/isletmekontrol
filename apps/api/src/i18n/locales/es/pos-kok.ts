@@ -980,6 +980,8 @@ const sozluk: Record<string, string> = {
   "İstek ödemeye dönüştü; ödemeyi silin.": "La solicitud se ha convertido en un pago; elimine el pago.",
   "İsteğin süresi doldu. Kasadan yeni QR isteyin.": "La solicitud ha caducado. Pida un QR nuevo en caja.",
   "İzin verilen oranlar: {rates}.": "Porcentajes permitidos: {rates}.",
+  "İndirimlerin toplamı izin verilen en yüksek oranı (%{max}) aşıyor.": "Los descuentos sumados superan el porcentaje máximo permitido ({max} %).",
+  "İşlem yapılacak ürünleri seçin.": "Seleccione los productos a los que se aplicará.",
   "İş günü": "Jornada",
   "İşaret": "Marca",
   "İşaret geçersiz.": "La marca no es válida.",
@@ -1097,11 +1099,14 @@ const sozluk: Record<string, string> = {
   "Bir şubede eksi fark girilmiş; porsiyonu seçeneğe çevirmeden önce şube fiyatlarını kaldırın.": "Una sucursal tiene una diferencia negativa; elimine los precios de sucursal antes de convertir las porciones en opciones.",
   "{name}: seçilen boyların çarpanları birlikte sıfırın altına iniyor.": "{name}: los multiplicadores de los tamaños elegidos suman cero o menos.",
   "Çarpan yalnız boyda verilir; seçeneğe ek fiyat girin.": "El multiplicador solo se define en un tamaño; introduzca un recargo para la opción.",
+  "Masadaki adisyon bu sırada değişti. Yeniden deneyin.": "La cuenta de la mesa ha cambiado mientras tanto. Inténtelo de nuevo.",
   "Birden çok kalem seçiliyken işlem kalemlerin tamamına uygulanır; adet girilmez.": "Con varias líneas seleccionadas, la acción se aplica a cada línea completa; no se puede indicar una cantidad.",
   "{name} yalnız şu saatlerde satılır: {saatler}.": "{name} solo se vende en este horario: {saatler}.",
   "Satış saatleri": "Horario de venta",
   "Menüde olmayan ürün satışı kapalı. Satış ekranı ayarlarından açılabilir.": "La venta de artículos fuera del menú está desactivada. Se puede activar en los ajustes de la caja.",
   "Menüde olmayan üründe yalnız ad, fiyat, KDV, adet ve not girilir.": "En un artículo fuera del menú solo se indican nombre, precio, IVA, cantidad y nota.",
+  "Tutar çok büyük; adedi ya da fiyatı düşürün.": "El importe es demasiado alto; reduzca la cantidad o el precio.",
+  "Bu KDV oranı işletmede tanımlı değil.": "Este tipo de IVA no está definido en el negocio.",
 };
 
 export default sozluk;

@@ -985,6 +985,8 @@ const sozluk: Record<string, string> = {
   "İstek ödemeye dönüştü; ödemeyi silin.": "Запрос уже превращён в платёж; удалите платёж.",
   "İsteğin süresi doldu. Kasadan yeni QR isteyin.": "Срок действия запроса истёк. Попросите на кассе новый QR-код.",
   "İzin verilen oranlar: {rates}.": "Допустимые ставки: {rates}.",
+  "İndirimlerin toplamı izin verilen en yüksek oranı (%{max}) aşıyor.": "Скидки вместе превышают максимально допустимую ставку ({max} %).",
+  "İşlem yapılacak ürünleri seçin.": "Выберите позиции, к которым применить действие.",
   "İş günü": "Рабочий день",
   "İşaret": "Отметка",
   "İşaret geçersiz.": "Недопустимая отметка.",
@@ -1103,11 +1105,14 @@ const sozluk: Record<string, string> = {
   "Bir şubede eksi fark girilmiş; porsiyonu seçeneğe çevirmeden önce şube fiyatlarını kaldırın.": "В одном из филиалов указана отрицательная разница; удалите цены филиалов, прежде чем превращать порции в варианты.",
   "{name}: seçilen boyların çarpanları birlikte sıfırın altına iniyor.": "{name}: множители выбранных размеров вместе дают ноль или меньше.",
   "Çarpan yalnız boyda verilir; seçeneğe ek fiyat girin.": "Множитель задаётся только для размера; для опции укажите доплату.",
+  "Masadaki adisyon bu sırada değişti. Yeniden deneyin.": "Счёт за столом за это время изменился. Попробуйте ещё раз.",
   "Birden çok kalem seçiliyken işlem kalemlerin tamamına uygulanır; adet girilmez.": "Если выбрано несколько позиций, действие применяется к ним целиком; количество указать нельзя.",
   "{name} yalnız şu saatlerde satılır: {saatler}.": "{name} продаётся только в это время: {saatler}.",
   "Satış saatleri": "Часы продажи",
   "Menüde olmayan ürün satışı kapalı. Satış ekranı ayarlarından açılabilir.": "Продажа товаров не из меню отключена. Её можно включить в настройках кассы.",
   "Menüde olmayan üründe yalnız ad, fiyat, KDV, adet ve not girilir.": "Для товара не из меню указываются только название, цена, НДС, количество и примечание.",
+  "Tutar çok büyük; adedi ya da fiyatı düşürün.": "Сумма слишком велика; уменьшите количество или цену.",
+  "Bu KDV oranı işletmede tanımlı değil.": "Эта ставка НДС не задана для заведения.",
 };
 
 export default sozluk;

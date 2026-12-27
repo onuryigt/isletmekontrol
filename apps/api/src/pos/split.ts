@@ -64,6 +64,18 @@ export interface ShareLine {
 /** Ekranda gösterilen ödenmemiş net. */
 export const unpaidNetOf = (l: ShareLine) => Math.max(0, l.net - l.paidAmount);
 
+/**
+ * Geri gelen kalem payı bugünkü tutarla uyuşuyor mu: adet ödenmemiş adede sığmalı, tutar o
+ * adedin bugünkü payı olmalı (sonradan indirim ya da fiyat değişikliği payı eskitir). Adedi
+ * tamamlayan pay kalanı kuruşu kuruşuna kapatır; parçada bölme kalanı için 2 kuruş oynar.
+ */
+export function sameShare(l: ShareLine, share: { quantity: number; amount: number }): boolean {
+  const open = round3(l.quantity - l.paidQuantity);
+  if (share.quantity <= 0 || share.quantity > open + 1e-9) return false;
+  const drift = Math.abs(share.amount - lineShare(unpaidNetOf(l), open, share.quantity));
+  return drift <= (toMilli(share.quantity) >= toMilli(open) ? 0 : 2);
+}
+
 export class ShareError extends Error {
   constructor(
     readonly code: string,

@@ -9,6 +9,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { ErrorAlert, Loading } from '../../../components/common';
+import { ApiError } from '../../../api/client';
 import { kurusOf } from '../../../lib/finance';
 import { fmtDateTime, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
@@ -24,7 +25,7 @@ export interface RefundInfo {
   status: string;
   ticket: { number: number; status: string } | null;
   modes: { amount: string | null; lines: string | null };
-  lines: { id: string; name: string; quantity: number; total: number; refundable: number }[];
+  lines: { id: string; name: string; quantity: number; total: number; refundable: number; /** Puanla ödenen pay (eski sunucuda yok). */ points?: number }[];
   refunds: { id: string; amount: number; reason: string; byName: string; ticketAction: string; createdAt: string; lines: { name: string; quantity: number }[] | null }[];
 }
 
@@ -54,6 +55,7 @@ export function PartialRefundDialog({ businessId, paymentId, onClose, invalidate
   const active = d && mode === 'amount' && d.modes.amount && !d.modes.lines ? 'lines' : mode;
   const amount = !d ? 0 : active === 'amount' ? kurusOf(text) ?? 0 : linesAmount(d.lines, picks);
   const block = d ? (active === 'amount' ? d.modes.amount : d.modes.lines) : null;
+  const mixed = save.error instanceof ApiError && save.error.code === 'MOBILE_REFUND_MIXED';
   const over = !!d && amount > d.remaining;
   const valid = !!d && !block && amount > 0 && !over && reason.trim().length >= 2;
   const submit = () => {
@@ -87,19 +89,23 @@ export function PartialRefundDialog({ businessId, paymentId, onClose, invalidate
                 <Stack spacing={1} role="group" aria-label={t('İade edilecek kalemler')}>
                   {d.lines.filter((l) => l.refundable > 0).map((l) => (
                     <Stack key={l.id} direction="row" spacing={1} alignItems="center">
-                      <Typography sx={{ flex: 1 }}>{l.name} · {fmtMoney(l.total)}</Typography>
-                      <TextField size="small" type="number" sx={{ width: 96 }} label={t('Adet')} value={picks[l.id] ?? ''}
+                      <Typography component="div" sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
+                        {l.name} · {fmtMoney(l.total)}
+                        {!!l.points && <Typography variant="body2" color="text.secondary">{t('{tutar} puan dahil', { tutar: fmtMoney(l.points) })}</Typography>}
+                      </Typography>
+                      <TextField size="small" type="number" sx={{ width: 96 }} label={t('Adet')} disabled={!!l.points} value={picks[l.id] ?? ''}
                         slotProps={{ htmlInput: { min: 0, max: l.refundable, step: 1, 'aria-label': `${l.name} ${t('iade adedi')}` } }}
                         onChange={(e) => setPicks((p) => ({ ...p, [l.id]: Math.max(0, Math.min(l.refundable, Number(e.target.value) || 0)) }))} />
                       <Typography variant="caption" color="text.secondary">/ {l.refundable}</Typography>
                     </Stack>
                   ))}
+                  {d.lines.some((l) => l.refundable > 0 && !!l.points) && <Alert severity="info">{t('Puanla ödenen ürünün iadesini kasadan, adisyondan yapın. Puan üyeye puan olarak döner, para olarak verilmez.')}</Alert>}
                   <Typography role="status" color={over ? 'error' : undefined}>{t('Seçilen tutar')}: {fmtMoney(amount)}{over ? ` · ${t('Kalan iade edilebilir tutarı aşıyor.')}` : ''}</Typography>
                 </Stack>
               ) : <Alert severity="info">{t('İade edilebilir kalem kalmadı.')}</Alert>
             )}
             {!block && <TextField label={t('İade nedeni')} value={reason} onChange={(e) => setReason(e.target.value)} required slotProps={{ htmlInput: { maxLength: 200 } }} />}
-            <ErrorAlert error={save.error} />
+            {mixed ? <Alert severity="error">{t('Bu adisyonda puan ya da başka bir ödeme daha var. İadeyi kasadan, adisyondan yapın.')}</Alert> : <ErrorAlert error={save.error} />}
             {save.isSuccess && save.data && <Alert severity="success">{t('Kısmi iade yapıldı.')}</Alert>}
             {!!d.refunds.length && (
               <div>

@@ -60,3 +60,21 @@ describe('satış ekranı izin ayrıntısı (Kardo eşlemesi)', () => {
     }
   });
 });
+
+describe('rezervasyon izinleri', () => {
+  it('POS modülüne bağlı; göçteki eşlemeyle aynı dağılım', () => {
+    // Göç: garson atayabilen rezervasyon alır, satış ekranını yöneten gelmeme geçmişini görür.
+    for (const [key, source] of [['POS_RESERVATION', 'POS_ASSIGN_WAITER'], ['POS_GUEST_HISTORY', 'POS_MANAGE']] as const) {
+      expect(moduleOfPermission(key)).toBe('POS');
+      for (const t of ROLE_TEMPLATES) {
+        const scope = new Map(t.permissions);
+        expect([t.key, key, scope.get(key)]).toEqual([t.key, key, scope.get(source)]);
+      }
+    }
+  });
+
+  it('vardiya sorumlusu rezervasyonu yönetir ama gelmeme geçmişini görmez; personel ikisini de görmez', () => {
+    const has = (key: string) => (['POS_RESERVATION', 'POS_GUEST_HISTORY'] as const).map((p) => ROLE_TEMPLATES.find((t) => t.key === key)!.permissions.some(([k]) => k === p));
+    expect([has('SHIFT_LEAD'), has('STAFF'), has('BRANCH_MANAGER')]).toEqual([[true, false], [false, false], [true, true]]);
+  });
+});

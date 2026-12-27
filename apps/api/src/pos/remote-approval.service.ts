@@ -26,6 +26,7 @@ import { ApprovalDevices, approvalError, assertPending, canDecide, canDecideHere
 import { tmsg } from '../i18n/msg';
 import { t, translateText } from '../i18n/dictionary';
 import { recipientLanguage } from '../i18n/language';
+import { undoneEvents } from './undone-events';
 
 const json = (value: unknown): Prisma.InputJsonValue => JSON.parse(JSON.stringify(value));
 const missing = () => new NotFoundException('Onay talebi bulunamadı.');
@@ -177,8 +178,9 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
       }, gate.ownerDecides).map(m => m.membershipId);
       if (!recipients.length) throw required();
       const now = new Date();
+      const undone = [...await undoneEvents(tx, { membershipId: requesterId }, startOfDay(ctx.timezone, now))];
       const daily = async (types: string[]) => {
-        const v = await tx.posTicketEvent.aggregate({ where: { membershipId: requesterId, ticket: { branchId }, type: { in: types },
+        const v = await tx.posTicketEvent.aggregate({ where: { membershipId: requesterId, ticket: { branchId }, type: { in: types }, id: { notIn: undone },
           createdAt: { gte: startOfDay(ctx.timezone, now), lte: now } }, _sum: { amount: true }, _count: true });
         return { count: v._count, amount: v._sum.amount ?? 0 };
       };
@@ -192,7 +194,7 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
         lines: ticket.lines.map(l => ({ id: l.id, name: l.name, quantity: Number(l.quantity), refundedQuantity: Number(l.refundedQuantity),
           requestedQuantity: command.lines?.filter(p => p.lineId === l.id).reduce((n, p) => n + (p.quantity ?? Number(l.quantity) - Number(l.refundedQuantity)), 0),
           unitPrice: l.unitPrice, selected: l.id === command.lineId || !!command.lineIds?.includes(l.id) || !!command.lines?.some(p => p.lineId === l.id) })),
-        payments: ticket.payments.map(p => ({ id: p.id, name: p.name, amount: p.amount, status: p.status,
+        payments: ticket.payments.map(p => ({ id: p.id, name: p.name, kind: p.kind, amount: p.amount, status: p.status,
           selected: command.type === 'REFUND' ? parts.some(part => part.id === p.id) : p.id === command.paymentId,
           requestedRefund: parts.find(part => part.id === p.id)?.amount, refunded: p.refundedAmount, device: ['TERMINAL', 'QR'].includes(p.source) })),
         restock: command.type === 'REFUND' ? command.restock ?? true : undefined,

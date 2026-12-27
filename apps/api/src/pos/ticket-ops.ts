@@ -30,12 +30,14 @@ import { PosTicket, Prisma } from '@prisma/client';
 
 import { audit } from '../audit/audit';
 import type { Tx } from '../db/prisma.service';
+import { lockCounters } from './daily-limits.service';
 import type { MemberAccess } from './members';
 import { membersWithAccess } from './members';
 import { isValidQuantity, lineTotal } from './money';
 import { ensureWasteReasons } from '../stock/stock-common';
 import { DEFAULT_WASTE_REASONS } from '../stock/stock';
 import { ACTION_PERMISSION, APPROVAL_ACTION_LABEL, ApprovalAction, DAILY_EVENT_TYPES, decide, defaultReasonOptions, GATE_ONLY_LABEL, GateAction, MERGE_UNDO_MS, MOVE_UNDO_MS, NOTE_SETTING, overRefundLimit, ReasonKind, ReasonOption, RoleLimitValues, TICKET_NOTE_COVERS, UNDO_REMOVE_MS, undoExpired } from './ops-policy';
+import { undoneEvents } from './undone-events';
 import type { TicketCommandDto } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { clampRequestedAt, resolveRule } from './approvals';
@@ -105,6 +107,8 @@ export interface OpsEnv {
   appRefund?: AppRefund | null;
   /** Yanlış kupon kodu sınırı doldu (bkz. `couponAttempt`). */
   couponLocked?: Error | null;
+  /** Satırı bu adisyonla birlikte, kimlik sırasıyla kilitlenmiş öbür adisyon. */
+  peer?: string | null;
   host: OpsHost;
   /** Toplu işlemde kalemlerin kapı girdileri burada birikir; hepsi bir kez, toplam tutarla tartılır. */
   collect?: GateInput[];
@@ -324,7 +328,8 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
     if (types && limit) {
       const branch = await tx.branch.findUnique({ where: { id: ctx.branchId }, select: { timezone: true, business: { select: { timezone: true } } } });
       const since = startOfDay(branch?.timezone ?? branch?.business.timezone ?? 'Europe/Istanbul', env.now);
-      const agg = await tx.posTicketEvent.aggregate({ where: { membershipId: ctx.membershipId, type: { in: types }, createdAt: { gte: since } }, _sum: { amount: true }, _count: { _all: true } });
+      const undone = await undoneEvents(tx, { membershipId: ctx.membershipId }, since);
+      const agg = await tx.posTicketEvent.aggregate({ where: { membershipId: ctx.membershipId, type: { in: types }, createdAt: { gte: since }, id: { notIn: [...undone] } }, _sum: { amount: true }, _count: { _all: true } });
       usedToday = { amount: agg._sum.amount ?? 0, count: agg._count._all };
     }
   }
@@ -632,6 +637,14 @@ async function discount(env: OpsEnv) {
   const current = add ? ticketDiscounts(env.t) : [];
   if (current.length >= MAX_TICKET_DISCOUNTS) throw bad('POS_DISCOUNT_LIMIT', tmsg('Bir adisyona en çok {n} indirim eklenir.', { n: MAX_TICKET_DISCOUNTS }));
   if (discountId && current.some((d) => d.discountId === discountId)) throw bad('POS_DISCOUNT_DUPLICATE', tmsg('"{name}" indirimi bu adisyonda zaten var.', { name: name! }));
+  // İzinli oranlar elle girilen yüzdelerin birleşik etkisini de sınırlar: 5 × %10, %41 etmez.
+  const maxRate = Math.max(0, ...policy.allowedDiscountRates);
+  if (maxRate && type === 'PERCENT' && !discountId) {
+    const kept = current.filter((d) => d.type === 'PERCENT' && !d.discountId).reduce((left, d) => left * (1 - d.value / 10_000), 1 - value / 10_000);
+    if (current.length && (1 - kept) * 100 > maxRate + 1e-9) {
+      throw bad('POS_DISCOUNT_RATE_NOT_ALLOWED', tmsg('İndirimlerin toplamı izin verilen en yüksek oranı (%{max}) aşıyor.', { max: maxRate }), { allowed: policy.allowedDiscountRates, max: maxRate });
+    }
+  }
   let base: number;
   /** Eklemede önceki indirimlerin tutarı: sınır ve onay toplam indirimle tartılır. */
   let before = 0;
@@ -786,6 +799,7 @@ async function cancelTicket(env: OpsEnv) {
   if (!allDraft) await gate(env, { action: 'TICKET_CANCEL', amount, summary: `Adisyon iptali #${t.number} (${tl(amount)}) · ${r.reason}` });
   Object.assign(env.ticketData, { status: 'CANCELLED', closedAt: now, closedByName: ctx.staffName, cancelReason: r.reason, cancelNote: r.note, cancelledByName: ctx.staffName, billRequestedAt: null, payingAt: null, ...NO_LOCK });
   // Kalemler adisyonda kalır: satış kaydı "iptal" olarak ürünleriyle görünür. Kalan adet sayaçları geri döner.
+  await lockCounters(env.tx, ctx, env.top.map((l) => l.menuItemId), false);
   for (const l of env.top) if (l.menuItemId) await env.host.consume(env.tx, ctx, l.menuItemId, l.name, -Number(l.quantity), env.effects);
   env.event.amount = allDraft ? null : amount;
   env.effects.floor = !!t.tableId;
@@ -794,8 +808,9 @@ async function cancelTicket(env: OpsEnv) {
 
 // ---- Masa ve adisyonlar arası ----
 
-async function tableLock(tx: Tx, ids: (string | null | undefined)[]) {
-  for (const id of [...new Set(ids.filter((x): x is string => !!x))].sort()) {
+/** Masa kilitleri hep aynı sırayla alınır; adisyon açma, taşıma, birleştirme ve rezervasyon aynı kilidi kullanır. */
+export async function tableLock(tx: Tx, ids: (string | null | undefined)[]) {
+  for (const id of [...new Set(ids.flatMap((x) => x?.toLowerCase() ?? []))].sort()) {
     await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pos-table:${id}`}, 0))`);
   }
 }
@@ -886,6 +901,13 @@ async function undoMerge(env: OpsEnv) {
   return { restored: { ticketId: source.id, number: source.number, tableId: source.tableId }, lineIds: ids };
 }
 
+/** Ürün taşınan masanın tek açık adisyonu. Kilitsiz bakıştır; masa kilidinden sonra yeniden denetlenir. */
+export async function tablePeer(tx: Tx, ctx: Pick<StaffCtx, 'branchId'>, id: string, tableId?: string): Promise<string | null> {
+  if (!tableId) return null;
+  const open = await tx.posTicket.findMany({ where: { branchId: ctx.branchId, tableId, status: 'OPEN', id: { not: id } }, select: { id: true }, take: 2 });
+  return open.length === 1 ? open[0].id : null;
+}
+
 async function moveLines(env: OpsEnv) {
   const { tx, ctx, t, dto, now } = env;
   const picks = dto.lines ?? [];
@@ -900,8 +922,13 @@ async function moveLines(env: OpsEnv) {
     const table = await loadTable(tx, ctx, dto.tableId);
     const open = await tx.posTicket.findMany({ where: { tableId: table.id, status: 'OPEN', id: { not: t.id } }, select: { id: true, number: true, customerName: true, total: true }, orderBy: { openedAt: 'asc' } });
     if (open.length > 1) throw new ConflictException({ statusCode: 409, code: 'POS_TARGET_AMBIGUOUS', message: tmsg('{name} masasında birden çok adisyon var; adisyonu seçin.', { name: table.name }), tickets: open });
-    if (open.length === 1) targetId = open[0].id;
-    else {
+    if (open.length === 1) {
+      targetId = open[0].id;
+      // Masanın adisyonu biz kilidi beklerken değişti. Masa kilidi elimizdeyken satırını beklemek masa taşımayla kilitlenirdi.
+      if (targetId !== env.peer && !(await tx.$queryRaw<unknown[]>(Prisma.sql`SELECT id FROM pos_tickets WHERE id = ${targetId}::uuid FOR UPDATE SKIP LOCKED`)).length) {
+        throw new ConflictException({ statusCode: 409, code: 'POS_TARGET_CHANGED', message: tmsg('Masadaki adisyon bu sırada değişti. Yeniden deneyin.') });
+      }
+    } else {
       targetId = await env.host.createTableTicket(tx, ctx, table.id);
       created = true;
     }
@@ -1167,6 +1194,8 @@ async function runBulk(env: OpsEnv, dtos: TicketCommandDto[], label: string): Pr
 /** POS-4 komutunu uygular; olay günlüğü kaydının gövdesini döner. */
 export async function runOp(env: OpsEnv): Promise<Record<string, unknown>> {
   const { dto } = env;
+  // Boş seçim "bütün adisyon" demek değildir; adisyon işlemi `lineIds` göndermez.
+  if (BULK_COMMANDS.has(dto.type) && dto.lineIds?.length === 0) throw bad('POS_COMMAND_INVALID', tmsg('İşlem yapılacak ürünleri seçin.'));
   if (BULK_COMMANDS.has(dto.type) && dto.lineIds?.length) {
     const ids = [...new Set(dto.lineIds)];
     if (dto.lineId || (dto.quantity !== undefined && ids.length > 1)) throw bad('POS_COMMAND_INVALID', tmsg('Birden çok kalem seçiliyken işlem kalemlerin tamamına uygulanır; adet girilmez.'));

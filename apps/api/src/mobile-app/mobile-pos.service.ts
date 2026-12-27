@@ -27,8 +27,8 @@ import { checkOrderRules } from '../pos/qr/menu-rules';
 import { priceSourceOf } from '../pos/qr/price-source';
 import { menuToken, ticketToken, validTicketToken } from '../pos/qr/menu';
 import { QrService } from '../pos/qr/qr.service';
-import { quoteRefund, refundablePayments } from '../pos/refund-quote';
 import { returnablePayments } from '../pos/payments';
+import { openLines, quoteRefund, refundablePayments } from '../pos/refund-quote';
 import { gateAppRefund, reasonOptions } from '../pos/ticket-ops';
 import { maskCustomer, PosTicketsService } from '../pos/tickets.service';
 import { CloseAction, leftOf, lockFree, onTicketRefund, opId, postingOp, PreparedRefund, RefundIntent, RefundLine, reserveRefund, settleRefund, withRefundIntent } from './mobile-refund';
@@ -60,7 +60,7 @@ const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
 
 type Branch = { id: string; name: string; businessId: string; timezone: string | null; business: { name: string; timezone: string; currency: string } };
 
-function ctxOf(accountId: string, b: Branch, staffName: string, access: Access, who: { membershipId?: string | null; userId?: string | null } = {}): StaffCtx {
+export function ctxOf(accountId: string, b: Branch, staffName: string, access: Access, who: { membershipId?: string | null; userId?: string | null } = {}): StaffCtx {
   const absent = null as unknown as string;
   currentRequestMeta().branchId = b.id;
   return {
@@ -72,7 +72,7 @@ function ctxOf(accountId: string, b: Branch, staffName: string, access: Access, 
 }
 
 /** Üyenin uygulamada yaptığı tahsilatı adisyona yazan dar yetkili aktör (yalnız ödeme alma). */
-function appAccess(accountId: string, permissions: string[]) {
+export function appAccess(accountId: string, permissions: string[]) {
   const absent = null as unknown as string;
   return new Access({
     accountId, userId: absent, membershipId: absent, roleId: absent, isOwner: false,
@@ -80,7 +80,7 @@ function appAccess(accountId: string, permissions: string[]) {
   });
 }
 
-const branchSelect = { id: true, name: true, businessId: true, timezone: true, business: { select: { name: true, timezone: true, currency: true } } } as const;
+export const branchSelect = { id: true, name: true, businessId: true, timezone: true, business: { select: { name: true, timezone: true, currency: true } } } as const;
 
 @Injectable()
 export class MobilePosService {
@@ -357,7 +357,7 @@ export class MobilePosService {
     const key = clientRequestId?.toLowerCase();
     const repeated = async (tx: Tx) => !!key && !!(await tx.mobilePaymentRefund.findFirst({ where: { clientRequestId: key }, select: { id: true } }));
     const prep = await this.db.run(access, async (tx) => {
-      await this.app.business(tx, access, businessId);
+      await this.app.business(tx, access, businessId, ['MOBILE_PAYMENT']);
       const p = await tx.mobilePayment.findFirst({ where: { id: paymentId, businessId } });
       if (!p) throw new NotFoundException('Ödeme bulunamadı.');
       requireMobilePay(this.app.pay, p.provider);
@@ -418,17 +418,23 @@ export class MobilePosService {
   /** İade penceresi: kalan iade edilebilir tutar, seçilebilen adisyon kalemleri, geçmiş iadeler. */
   async refundInfo(access: Access, businessId: string, paymentId: string) {
     return this.db.run(access, async (tx) => {
-      await this.app.business(tx, access, businessId);
+      await this.app.business(tx, access, businessId, ['MOBILE_PAYMENT']);
       const p = await tx.mobilePayment.findFirst({ where: { id: paymentId, businessId } });
       if (!p) throw new NotFoundException('Ödeme bulunamadı.');
       const view = await this.refundView(tx, p);
+      // Kapalı adisyonda kalemin puanla ödenen payı: pencere bunu gösterir, o kalemin iadesi kasadan yapılır.
+      const points = new Map<string, number>();
+      if (view.posted && view.closed) {
+        const t = await tx.posTicket.findUniqueOrThrow({ where: { id: view.ticket!.id }, include: { lines: true, payments: true, refunds: true } });
+        for (const l of openLines(t, t.refunds).lines) points.set(l.line.id, l.points + l.servicePointsFor(l.open));
+      }
       const refunds = await tx.mobilePaymentRefund.findMany({ where: { paymentId: p.id, status: { not: 'CANCELLED' } }, orderBy: { createdAt: 'desc' } });
       return {
         id: p.id, amount: p.amount, refundedAmount: p.refundedAmount, remaining: p.status === 'PAID' ? p.amount - p.refundedAmount : 0, status: p.status,
         ticket: view.ticket ? { number: view.ticket.number, status: view.ticket.status } : null,
         modes: this.app.pay.driver === 'NONE' || p.provider !== this.app.pay.driver
           ? { amount: MOBILE_PAYMENT_UNAVAILABLE, lines: MOBILE_PAYMENT_UNAVAILABLE } : view.modes,
-        lines: view.lines,
+        lines: view.lines.map((l) => ({ ...l, points: points.get(l.id) ?? 0 })),
         refunds: refunds.map((r) => ({ id: r.id, amount: r.amount, lines: r.lines, reason: r.reason, byName: r.byName, ticketAction: r.ticketAction, status: r.status, error: r.error, createdAt: r.createdAt })),
         acceptsRequestId: true,
       };
@@ -479,7 +485,7 @@ export class MobilePosService {
     const { approval } = dto;
     const staff = await this.refundStaff(access, businessId, paymentId, approval);
     const prep = await this.db.run(access, async (tx) => {
-      await this.app.business(tx, access, businessId);
+      await this.app.business(tx, access, businessId, ['MOBILE_PAYMENT']);
       const p = await tx.mobilePayment.findFirst({ where: { id: paymentId, businessId } });
       if (!p) throw new NotFoundException('Ödeme bulunamadı.');
       requireMobilePay(this.app.pay, p.provider);
@@ -614,7 +620,7 @@ export class MobilePosService {
   async retryRefund(access: Access, businessId: string, paymentId: string, refundId: string) {
     requireMobilePay(this.app.pay);
     const before = await this.db.run(access, async (tx) => {
-      await this.app.business(tx, access, businessId);
+      await this.app.business(tx, access, businessId, ['MOBILE_PAYMENT']);
       const row = await tx.mobilePaymentRefund.findFirst({ where: { id: refundId, paymentId, businessId, status: { not: 'CANCELLED' } } });
       if (!row) throw new NotFoundException('İade bulunamadı.');
       return row;

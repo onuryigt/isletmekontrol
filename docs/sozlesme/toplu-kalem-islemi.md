@@ -6,6 +6,7 @@ Sunucu hazır, ekran yapılmadı. Tek kalemlik kullanım (`lineId`) değişmedi.
 
 - Ya hepsi uygulanır ya hiçbiri. Hata, uygun olmayan kalemin kendi hatasıdır (örneğin `POS_ALREADY_TREAT`, `LINE_PAID`).
 - İşlem seçilen kalemlerin tamamınadır. `quantity` ya da `lineId` birlikte gelirse 400 `POS_COMMAND_INVALID`.
+- `lineIds: []` 400 `POS_COMMAND_INVALID` döner. Bütün adisyona indirim için `lineIds` hiç gönderilmez.
 - Sebep ve açıklama bir kez girilir, her kaleme yazılır.
 - Yüzde indirim her kaleme ayrı işler. Tutar indirimi de **her kaleme** o tutarda işler; ekran bunu açıkça yazmalıdır ("Her kalemden 10 ₺").
 - Onay bir kez istenir: 403 `POS_APPROVAL_REQUIRED` içindeki `amount` toplam tutar, `summary` "İptal: 3 kalem (…)" biçimindedir. Uzaktan onay da aynı komutla çalışır.

@@ -72,6 +72,7 @@ describe('adresteki gizli değerler', () => {
     const plain = suspicious.filter(({ path }) => !loggedPath(path.replace(/:\w+/g, 'x')).includes(MASK));
     expect(unique(plain.map((r) => r.path))).toEqual([
       '/guides/progress/:key',
+      '/mobile-app/files/:accountId/:file',
       '/modules/:key',
       '/modules/branches/:branchId/market/installations/:key',
       '/modules/franchise/:key',

@@ -4,7 +4,7 @@ export const SOURCES = ['QR', 'PHONE', 'WHATSAPP', 'EMAIL', 'GOOGLE', 'IN_PERSON
 export const CATEGORIES = ['UNCLASSIFIED', 'FOOD_SAFETY', 'PRODUCT', 'SERVICE', 'WAITING', 'BILLING', 'HYGIENE', 'OTHER'] as const;
 export const CONSENTS = ['NONE', 'EXPLICIT_CONSENT', 'CONTRACT', 'LEGITIMATE_INTEREST'] as const;
 export const ACTIONS = ['CLASSIFY', 'EXPLAIN', 'ASSIGN', 'REPLY', 'CLOSE', 'REOPEN', 'NOTE', 'CONTACT'] as const;
-export const CHANNELS = ['PHONE', 'WHATSAPP', 'EMAIL', 'IN_PERSON', 'NO_CONTACT'] as const;
+export const CHANNELS = ['PHONE', 'WHATSAPP', 'EMAIL', 'IN_PERSON', 'NO_CONTACT', 'APP'] as const;
 
 export class ComplaintCreateDto {
   @IsIn(SOURCES) source!: typeof SOURCES[number];

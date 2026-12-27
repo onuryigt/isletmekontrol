@@ -82,5 +82,12 @@ describe('Türkçe arama: uçlar', () => {
     expect(mine.membershipId).toBeTruthy();
     expect(await titles(K.owner.token, 'ığdır')).toContain('IĞDIR Şubesi');
     expect(await titles(manager.token, 'ığdır')).toEqual([]);
+    // Yakın yazım da aynı sınırda kalır.
+    for (const [q, title] of [['iğdit', 'IĞDIR Şubesi'], ['ilgım', 'ILGIN IŞIKLI']]) {
+      expect(await titles(K.owner.token, q)).toContain(title);
+      expect(await titles(manager.token, q)).not.toContain(title);
+    }
+    expect(await titles(manager.token, 'ısıl çıg')).toContain('Işıl Çığ');
+    expect(await titles(manager.token, 'işil çit')).toEqual(['Işıl Çığ']);
   });
 });
