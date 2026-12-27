@@ -1,4 +1,4 @@
-import { unapplied } from '../../appliedOps';
+import { unapplied, uncertainAdd } from '../../appliedOps';
 import { appliedIds, dropsLimited, evaluateAutomatic, type PriceRules } from '../../automaticPricing';
 /**
  * Yerel merkez: `HubTicket` ↔ ekran adisyonu dönüşümünün TEK yeri.
@@ -14,7 +14,7 @@ import type { FloorTicket, FloorView } from '../../../../lib/posFloor';
 import { kitchenSend, markKitchenLines } from '../kitchenGuard';
 import { mergeUnits } from '../../../../lib/posOptions';
 import { applyOptimistic, pricingUnit, type ViewLine } from '../../ticketModel';
-import { isTmpLine, type OutboxEntry, ticketCommand, tmpOwner } from '../outbox';
+import { addSentVersion, isTmpLine, type OutboxEntry, ticketCommand, tmpOwner } from '../outbox';
 import { changesPrice, lastPriceTime, missingRules, stackedDiscount, priceRows, rowNet, ticketPromo } from '../../ticketPricing';
 import type { HubDiscount, HubLine, HubTicket } from './protocol';
 import type { HubTicketView } from './server';
@@ -108,6 +108,12 @@ function shareTaxParts(line: TicketLine) {
 
 export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxEntry[], itemName: (id: string) => string | undefined, menu?: HubMenu): HubTicketView {
   entries = unapplied(base, entries);
+  // Menü yokken de istemciye aynı kalemi iki kez veya kesin bakiye olarak yayınlama.
+  const safe = entries.filter(e => !uncertainAdd(base, addSentVersion(e)));
+  if (safe.length !== entries.length) {
+    base = { ...base, localPriceIssue: base.localPriceIssue ?? 'INCOMPLETE' };
+    entries = safe;
+  }
   // Ürünler biliniyorsa aynı komutları ekrandaki sırayla, aynı hesapta işle.
   // Menüde bulunmayan eklemeler aşağıda eksik kalem olarak bildirilir.
   const canProject = menu && entries.every(({ cmd }) => {

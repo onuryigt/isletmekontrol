@@ -679,6 +679,35 @@ describe('eşitleyici (sync)', () => {
     expect(s.srv.tickets.get(id)!.lines[0].quantity).toBe(1);
   });
 
+  it.each(['tek', 'toplu', 'sıralı'])('sürüm reddinden hemen sonra kesilirse eklemeler görünür kalır (%s)', async yol => {
+    const s = setup();
+    const { id } = await s.openOffline([{ type: 'ADD_ITEM', menuItemId: 'cay' }]);
+    s.flags.offline = false;
+    await s.engine.drain();
+    s.flags.offline = true;
+    s.srv.st.replaySupported = yol !== 'sıralı';
+    for (const menuItemId of yol === 'tek' ? ['tost'] : ['tost', 'su']) {
+      await s.engine.enqueue(s.base({ ticketId: id, cmd: { type: 'ADD_ITEM', menuItemId } }));
+    }
+    s.srv.edit(id, t => ({ ...t }));
+    const version = s.srv.tickets.get(id)!.version;
+    const { replay, command } = s.srv.transport;
+    s.srv.transport.replay = async ops => {
+      const result = await replay(ops);
+      s.flags.offline = true;
+      return result;
+    };
+    s.srv.transport.command = async (tid, body) => {
+      try { return await command(tid, body); }
+      finally { s.flags.offline = true; }
+    };
+    s.flags.offline = false;
+    await s.engine.drain();
+    s.engine.stop();
+    expect(s.seen.at(-1)?.version).toBe(version);
+    expect(s.outbox.size).toBe(yol === 'tek' ? 1 : 2);
+    for (const e of s.outbox.entries()) expect(e.sentFrom).toEqual({ ticketId: id, version });
+  });
   it('toplu yanıtta "duplicate" kayıt düşer; hata çakışma olur, aynı adisyonun sonrakiler "skipped" ile bekler, diğer adisyon sürer', async () => {
     const s = setup();
     const first = await s.openOffline([{ type: 'ADD_ITEM', menuItemId: 'cay' }, { type: 'ADD_ITEM', menuItemId: 'yok' }, { type: 'ADD_ITEM', menuItemId: 'tost' }]);
