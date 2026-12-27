@@ -110,6 +110,9 @@ export interface SettlementProof {
   prior: [string, string, number, string][];
 }
 
+const CLOUD_PHASES = ['hold', 'onlineHold', 'check', 'charged', 'notice', 'result'] as const;
+export type CloudPhase = typeof CLOUD_PHASES[number];
+
 export type CloudResult =
   | { status: 'REJECTED' }
   | { status: 'SUCCESS' | 'FAILED' | 'VOIDED' | 'RETURNED'; paymentId: string; version: number; remaining: number; proof?: SettlementProof };
@@ -322,6 +325,7 @@ export interface HubStatus {
   cloudReservations?: true;
   chargeNotice?: true;
   onlineNotice?: true;
+  onlineHold?: true;
   settlementProof?: true;
   terminalId: string;
   cloud: 'online' | 'offline';
@@ -432,7 +436,7 @@ function command(v: unknown, where: string): TicketCommand {
     for (const k of ['amount', 'tendered', 'tip', 'expectedRemaining']) optType(o, k, where, ['number']);
     optType(o, 'mode', where, ['string']);
     optType(o, 'reserve', where, ['boolean']);
-    if (o.cloudPhase !== undefined && (o.reserve !== true || !['hold', 'check', 'charged', 'notice', 'result'].includes(String(o.cloudPhase)) ||
+    if (o.cloudPhase !== undefined && (o.reserve !== true || !CLOUD_PHASES.some(phase => phase === o.cloudPhase) ||
         typeof o.cloudPhase !== 'string' || !Number.isSafeInteger(o.amount) || !Number.isSafeInteger(o.expectedRemaining) ||
         Number(o.expectedRemaining) < Number(o.amount) || o.localPrinted !== undefined)) {
       throw new Bad('HUB_BAD_REQUEST', 'Kart ayırması geçersiz.');

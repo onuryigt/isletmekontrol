@@ -29,7 +29,7 @@ import { ApiError } from '../../../../api/client';
 import { canReadSnapshot } from '../../posApi';
 import { clearHubInbox, clearStaleHubConfig, drainHubInbox, HUB_EVENT, localStorageRelay, readRelayLink, readRelayState, readShellStatus, shellSupportsHub, writeHubConfig, writeHubReply, writeHubState } from './channel';
 import { chooseRoute, HubLiveness, type HubLight, HubMirror, type HubRoute, hubRejectionToOpError, relayEntry, type RelayTransport, toHubEntry } from './client';
-import { type HubEntry, type CommandResponse, HUB_LIMITS, MAX_PRINT_MARKS, hubError, type HubLine, type HubPrintReport, type HubTicket, RELAYABLE_COMMANDS, relayablePay, type RelayedOutboxEntry, type StateQuery } from './protocol';
+import { type CloudPhase, type HubEntry, type CommandResponse, HUB_LIMITS, MAX_PRINT_MARKS, hubError, type HubLine, type HubPrintReport, type HubTicket, RELAYABLE_COMMANDS, relayablePay, type RelayedOutboxEntry, type StateQuery } from './protocol';
 import { checkBase, type HubKitchenJob, HubServer, type HubTicketView, type RelayLog } from './server';
 
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -109,7 +109,7 @@ const NONE: HubSnapshot = { role: 'none', hubName: null, light: null, route: nul
 export interface HubLinkDeps {
   /** Tam ödenen adisyon kendiliğinden kapanır mı (işletme ayarı). */
   autoClose?: () => boolean;
-  cloudPayment?: (entry: HubEntry, phase: 'hold' | 'check' | 'charged' | 'notice' | 'result') => Promise<boolean>;
+  cloudPayment?: (entry: HubEntry, phase: CloudPhase) => Promise<boolean>;
   pendingAmount?: (terminalId: string, ticketId: string) => Promise<number | undefined>;
   app: string;
   store?: Store;
@@ -524,7 +524,7 @@ export class HubLink {
     this.published = new Set(views.filter((v) => v.open).map((v) => v.ticket.id));
     const relayed = this.d.outbox.entries().filter((e) => e.relayed);
     server.state.setStatus({
-      ...(this.d.cloudPayment ? { cloudReservations: true as const, chargeNotice: true as const, onlineNotice: true as const, settlementProof: true as const } : {}),
+      ...(this.d.cloudPayment ? { cloudReservations: true as const, chargeNotice: true as const, onlineNotice: true as const, onlineHold: true as const, settlementProof: true as const } : {}),
       cloud: this.d.cloudReachable() ? 'online' : 'offline',
       pending: relayed.filter((e) => e.state !== 'conflict').length,
       conflicts: relayed.filter((e) => e.state === 'conflict').length,
@@ -1163,6 +1163,10 @@ export class HubLink {
     }
   }
 
+  get onlineHoldReady() {
+    return this.onlineNoticeReady && !!this.mirror.hub?.onlineHold;
+  }
+
   get onlineNoticeReady() {
     return this.route === 'cloud' && !!this.mirror.hub?.onlineNotice && this.liveness.reachable(this.now());
   }
@@ -1176,14 +1180,16 @@ export class HubLink {
    * 2. aşama kesin kayıttır: para alındıktan sonra kuyruktaki kayıt fiş işaretiyle
    * (`localPrinted`) ana kasaya gönderilir (`sendPay`).
    */
-  async payCheck(e: NewOutboxEntry, timeoutMs: number = HUB_LIMITS.payCheckMs, cloudPhase?: 'hold' | 'check' | 'charged' | 'notice' | 'result'): Promise<
+  async payCheck(e: NewOutboxEntry, timeoutMs: number = HUB_LIMITS.payCheckMs, cloudPhase?: CloudPhase): Promise<
     | { kind: 'accepted'; response: CommandResponse }
     | { kind: 'rejected'; response: CommandResponse }
     | { kind: 'unreachable' }
     | { kind: 'waiting' }
   > {
-    // Bulut yolunda yalnızca gerçekleşmiş çekimi ve sonucunu bildir, yeni ödeme ayırma.
-    const connected = () => this.route === 'hub' || ((cloudPhase === 'notice' || cloudPhase === 'result') && this.onlineNoticeReady);
+    // Bulut yolunda normal satış ve nakit komutu iletilmez.
+    const connected = () => cloudPhase === 'onlineHold' ? this.onlineHoldReady :
+      this.route === 'hub' || ((cloudPhase === 'notice' || cloudPhase === 'result') && this.onlineNoticeReady) ||
+      ((cloudPhase === 'check' || cloudPhase === 'charged') && this.onlineHoldReady);
     if (!connected() || !e.cmd || !relayablePay(e.cmd as unknown as Record<string, unknown>)) return { kind: 'unreachable' };
     const { signal } = this.relaySession;
     if (signal.aborted || !await this.previousPaymentSent(e.ticketId, timeoutMs)) return { kind: 'waiting' };

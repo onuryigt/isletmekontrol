@@ -418,6 +418,16 @@ export class OfflineRuntime {
           this.printReviews.refresh();
           return true;
         }
+        if (phase === 'onlineHold') {
+          // Ana kasa adisyonu daha önce açmamış olsa da güncel bakiyeyi kendisi doğrular.
+          const token = this.o.getSessionToken();
+          if (!token || this.offline || !this.db.persistent || this.outbox.forTicket(e.ticketId).length) return false;
+          const fresh = await this.api(token).getTicket(e.ticketId);
+          if (this.terminalId !== terminalId || this.o.getSessionToken() !== token || this.offline ||
+              this.outbox.forTicket(e.ticketId).length || fresh.id !== e.ticketId || fresh.status !== 'OPEN' ||
+              fresh.pendingTotal || !fresh.lines.length || (fresh.remaining ?? fresh.total - fresh.paidTotal) !== expectedRemaining ||
+              !expectedRemaining || amount <= 0 || amount > expectedRemaining) return false;
+        }
         await this.printReviews.begin({
           terminalId, originTerminalId, opId: e.opId, ticketId: e.ticketId, methodId: e.cmd.paymentMethodId, expectedRemaining: e.cmd.expectedRemaining,
           membershipId: e.membershipId, staffName: e.staffName, ticket: this.ticketName(e.ticketId),

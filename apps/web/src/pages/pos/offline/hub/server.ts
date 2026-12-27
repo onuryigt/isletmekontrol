@@ -30,6 +30,7 @@ import {
   type StateQuery,
   entryFingerprint,
   HUB_LIMITS,
+  type CloudPhase,
   HUB_MAX_V,
   HUB_MIN_V,
   HUB_PROTOCOL_V,
@@ -320,7 +321,7 @@ export function payStale(cmd: Record<string, unknown>, view: HubTicketView | nul
 // ------------------------------------------------------------ çekirdek
 
 export interface HubServerDeps {
-  cloudPayment?: (entry: HubEntry, phase: 'hold' | 'check' | 'charged' | 'notice' | 'result') => Promise<boolean>;
+  cloudPayment?: (entry: HubEntry, phase: CloudPhase) => Promise<boolean>;
   pendingAmount?: (terminalId: string, ticketId: string) => Promise<number | undefined>;
   /** Ana kasanın terminal kimliği ve görünen adı. */
   terminalId: string;
@@ -792,7 +793,7 @@ export class HubServer {
       let unreadable = false;
       try { amount = await this.d.pendingAmount(this.d.terminalId, e.ticketId); }
       catch { unreadable = true; }
-      if (!unreadable && amount === cmd.amount && cmd.cloudPhase === 'hold' &&
+      if (!unreadable && amount === cmd.amount && (cmd.cloudPhase === 'hold' || cmd.cloudPhase === 'onlineHold') &&
           await this.d.cloudPayment?.(e, 'check').catch(() => false)) {
         // İlk ayırmanın yanıtı yolda kalmış. Aynı işlemi yeniden ayırma.
         return this.reply(e, 'accepted', { cloudHeld: true });
@@ -808,8 +809,8 @@ export class HubServer {
     if (held && held.until > now && held.terminalId !== who) {
       return this.reject(e, 'PAY_BUSY', `Başka kasada (${held.name}) ödeme alınıyor olabilir. Önce oraya sorun.`, { ticket: this.view(e.ticketId, now) });
     }
-    if (cmd.cloudPhase === 'hold') {
-      if ((held && held.until > now) || !await this.d.cloudPayment?.(e, 'hold').catch(() => false)) {
+    if (cmd.cloudPhase === 'hold' || cmd.cloudPhase === 'onlineHold') {
+      if ((held && held.until > now) || !await this.d.cloudPayment?.(e, cmd.cloudPhase).catch(() => false)) {
         return this.reject(e, 'PAY_BUSY', 'Kart işlemi ayrılamadı. Kart çekmeyin.');
       }
       return this.reply(e, 'accepted', { cloudHeld: true });

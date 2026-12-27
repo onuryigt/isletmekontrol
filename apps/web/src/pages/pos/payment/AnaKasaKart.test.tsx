@@ -369,3 +369,47 @@ it.each([true, false])('iki kasa çevrimiçiyken ikinci kasanın belirsiz çekim
     expect(keys.size).toBe(1);
   } finally { db.close(); }
 });
+
+it.each([true, false])('çevrimiçi kart onayından önce ana kasa kilitlenir, vazgeçince açılır (açık: %s)', async opened => {
+  s = await sahne({ ikinci: true });
+  const id = crypto.randomUUID();
+  await s.srv.fetchImpl('/api/pos/tickets', { method: 'POST', body: JSON.stringify({ id, clientOpId: crypto.randomUUID() }) });
+  s.srv.otherDevice(id, { type: 'ADD_ITEM', menuItemId: ITEM_TOST, quantity: 1 });
+  await bekleyeniAc(s.ikinci!, '₺60,00');
+  if (opened) await bekleyeniAc(s.ana, '₺60,00');
+  await bekle(3000);
+  const dialog = await nakitPenceresi(s.ikinci!, 'Kredi kartı');
+  const db = createPosDb(s.ana.depo);
+  try {
+    const reviews = new PrintReviews(db, value => value);
+    await expect(reviews.verify(ANA, id)).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
+    expect(await reviews.interrupted(ANA)).toMatchObject([{ ticketId: id, originTerminalId: IKINCI, amount: 6000 }]);
+    fireEvent.click(within(dialog).getByRole('button', { name: /Çekim yapılmadı/ }));
+    await waitFor(async () => expect(await reviews.interrupted(ANA)).toEqual([]), UZUN);
+    expect(s.srv.tickets.get(id)?.paidTotal).toBe(0);
+  } finally { db.close(); }
+});
+
+it('çevrimiçi kart iki dokunuşta yalnız bir kez tahsil edilir, ana kasada ek fiş üretmez', async () => {
+  s = await sahne({ ikinci: true });
+  const id = crypto.randomUUID();
+  await s.srv.fetchImpl('/api/pos/tickets', { method: 'POST', body: JSON.stringify({ id, clientOpId: crypto.randomUUID() }) });
+  s.srv.otherDevice(id, { type: 'ADD_ITEM', menuItemId: ITEM_TOST, quantity: 1 });
+  await bekleyeniAc(s.ikinci!, '₺60,00');
+  await bekle(3000);
+  const dialog = await nakitPenceresi(s.ikinci!, 'Kredi kartı');
+  const db = createPosDb(s.ana.depo);
+  try {
+    const rows = new PrintReviews(db, value => value);
+    const [hold] = await rows.interrupted(ANA);
+    expect(hold).toMatchObject({ ticketId: id, originTerminalId: IKINCI, amount: 6000 });
+    const ok = within(dialog).getByRole('button', { name: /Cihazda onaylandı/ });
+    fireEvent.click(ok);
+    fireEvent.click(ok);
+    await waitFor(() => expect(s.srv.tickets.get(id)?.paidTotal).toBe(6000), UZUN);
+    await waitFor(async () => expect(await rows.interrupted(ANA)).toEqual([]), UZUN);
+    expect([...s.srv.paymentsByOp.keys()]).toEqual([hold.opId]);
+    expect(s.srv.tickets.get(id)?.payments).toHaveLength(1);
+    expect(s.kabuk.fisler).toHaveLength(0);
+  } finally { db.close(); }
+});

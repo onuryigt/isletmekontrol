@@ -98,7 +98,7 @@ export interface PaymentDeps {
   resolveTicket?(id: string): string;
   /** Kesintide eklenen kalemin geçici kimliğinden sunucudaki kimliğine. */
   resolveLine?(id: string): string;
-  queue?: { active: boolean; hubCash?: boolean; shared?: boolean; allowCash: boolean; cardLater: boolean; /** POS-8 kasası kapalı / bilinmiyor: nakit neden alınmaz. */ cashBlock?: string | null };
+  queue?: { active: boolean; hubCash?: boolean; onlineHold?: boolean; shared?: boolean; allowCash: boolean; cardLater: boolean; /** POS-8 kasası kapalı / bilinmiyor: nakit neden alınmaz. */ cashBlock?: string | null };
   /** POS-10b: çevrimiçi öğrenilen kasa durumu (kesikte nakdin ön koşulu). */
   onDrawerStatus?(open: boolean): void;
   /** İyimser görünüm (kuyruktaki ürünler ve ödemeler dahil). */
@@ -574,7 +574,7 @@ export function usePayments(d: PaymentDeps) {
         }
         if (usesCashStep(m)) return setStep({ ...base, ticket: opened });
         const deps = ref.current;
-        if (isExternalCard(m) && deps.queue?.hubCash && deps.prepareExternal) {
+        if (isExternalCard(m) && (deps.queue?.hubCash || deps.queue?.onlineHold) && deps.prepareExternal) {
           payLock.current = true;
           setPaying(true);
           void deps.prepareExternal(m.id, intent.amount, opened, { ...intent, tip }).then(() => {
