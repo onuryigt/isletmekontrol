@@ -383,6 +383,7 @@ model Account {
   giftCards PosGiftCard[]
   giftCardEntries PosGiftCardEntry[]
   giftCardCodes PosGiftCardCode[]
+  memberExternalCodes MemberExternalCode[]
 
   @@map("accounts")
 }
@@ -704,11 +705,28 @@ model Membership {
   inspections          Inspection[]             @relation("InspectionAuditor")
   announcementReceipts AnnouncementRecipient[]
   panelInvitations     Invitation[]
+  externalCode         MemberExternalCode?
 
   @@unique([accountId, userId])
   @@unique([accountId, id])
   @@index([userId])
   @@map("memberships")
+}
+
+/// Kişinin dış programdaki kodu (docs/sozlesme/dis-personel.md); kod hesapta tektir.
+model MemberExternalCode {
+  id           String   @id @default(uuid()) @db.Uuid
+  accountId    String   @map("account_id") @db.Uuid
+  membershipId String   @map("membership_id") @db.Uuid
+  code         String
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, code])
+  @@unique([accountId, membershipId])
+  @@map("member_external_codes")
 }
 
 /// Üyenin bağlı olduğu işletme veya şube. Tam olarak biri dolu olur.

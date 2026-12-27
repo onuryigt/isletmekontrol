@@ -109,6 +109,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosDrawer: 'accountId',
   PosRevenueCenter: 'accountId',
   PosBranchItemOrder: 'accountId',
+  MemberExternalCode: 'accountId',
   PosDrawerSession: 'accountId',
   PosDrawerDay: 'accountId',
   PosAccountAllocation: 'accountId',

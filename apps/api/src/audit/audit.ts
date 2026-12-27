@@ -56,6 +56,7 @@ export const AUDIT_ACTIONS = {
   'account.closure_cancelled': 'Hesap kapatma geri alındı',
   'member.till_created': 'Kasa personeli eklendi',
   'member.joined': 'Kişi davetle katıldı',
+  'member.external_code_set': 'Kasa personeli dış programın koduna bağlandı',
   'member.updated': 'Kişinin rolü veya birimleri değişti',
   'member.sessions_closed': 'Kişinin açık oturumları kapatıldı',
   'member.phone_link_created': 'Telefona bağlama bağlantısı üretildi',
@@ -1017,11 +1018,11 @@ function auditRow(actor: AuditActor, entry: AuditEntry) {
   const req = currentRequestMeta();
   return {
     accountId: actor.accountId,
-    actorUserId: actor.userId ?? null,
+    actorUserId: req.apiKey ? null : (actor.userId ?? null),
     action: entry.action,
     entityType: entry.entityType ?? null,
     entityId: entry.entityId ?? null,
-    meta: (entry.meta ?? {}) as Prisma.InputJsonValue,
+    meta: { ...entry.meta, ...(req.apiKey ? { via: 'API', keyName: req.apiKey.name, keyPrefix: req.apiKey.prefix } : {}) } as Prisma.InputJsonValue,
     ip: req.ip ?? null,
     userAgent: req.userAgent ? req.userAgent.slice(0, 300) : null,
   };

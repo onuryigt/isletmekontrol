@@ -87,6 +87,8 @@ sürüm notlarına bağlıdır; aşağıdaki "Kararlar" bölümüne bakın.
 Veri grubu (satış, personel, stok) ayrı verilen anahtar, geçiş süreli yenileme ve dış
 sisteme olay bildirimi: `docs/sozlesme/dis-olay-bildirimi.md`. Dış programdan müşteri, paket
 siparişi ve adisyon (`/v1/customers`, `/v1/orders`, `/v1/tickets`): `docs/sozlesme/dis-siparis.md`.
+Kasa personeli yazma (`/v1/staff`), kasa ve adisyon hareketi okuma (`/v1/cash-movements`,
+`/v1/ticket-events`): `docs/sozlesme/dis-personel.md`.
 
 - Sayfalama `limit` (en çok 200) ve `cursor`; tarih aralığı `from`/`to`
   (YYYY-AA-GG) en çok 93 gün.

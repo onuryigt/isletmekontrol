@@ -81,3 +81,5 @@
 20270301280300_anlasmali_firma db9607fd4630699951407d4653b499d10abda7670dbbfc57317fc1439d321099
 # Faturada tevkifat ve istisna kodu: boş ya da varsayılanı 0 olan sütunlar; eski sürüm kodu bilmez, tevkifatsız belge bugünkü gibi yazılır.
 20270301280400_fatura_tevkifat 22e63be33401c4d5f49d3edd0afffcb116a7ea978c67fc6a5a4729d0a44a296c
+# Personelin dış program kodu ve iki yeni anahtar izni: yeni tablo ve genişleyen liste; eski sürüm tanımadığı izni taşıyan anahtara kapıyı kapatır.
+20270301280500_personel_dis_kod d2a4bc9ae184b9d1e83bdc42497e05ad0900045ae18ae8fbe4c25a0e682f14b0
