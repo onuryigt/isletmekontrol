@@ -40,6 +40,8 @@ export interface PosDb {
   /** Kendiliğinden artan depolarda (`outbox`, `synclog`) anahtar kayıttadır; diğerlerinde `key` verilir. */
   put<T>(store: StoreName, value: T, key?: IDBValidKey, check?: (rows: T[]) => void): Promise<IDBValidKey>;
   delete(store: StoreName, key: IDBValidKey | IDBValidKey[]): Promise<void>;
+  /** Devredilmiş adisyonun yerel kopyası ile doğrulanmış ödemeyi birlikte kaldır. */
+  finishTransfer<T>(seq: number, snapshotKey: string, ticketId: string, matches: (rows: T[]) => boolean): Promise<boolean>;
   /** Okuma ve koşullu silme aynı işlemde yapılır. */
   deleteIf<T>(store: StoreName, key: IDBValidKey, matches: (current: T) => boolean): Promise<boolean>;
   /**
@@ -111,6 +113,17 @@ export function memoryDb(): PosDb {
     },
     async delete(s: StoreName, key: IDBValidKey | IDBValidKey[]) {
       for (const k of Array.isArray(key) ? key : [key]) m(s).delete(k);
+    },
+    async finishTransfer<T>(seq: number, snapshotKey: string, ticketId: string, matches: (rows: T[]) => boolean) {
+      const queue = m('outbox');
+      if (!queue.has(seq) || !matches(clone([...queue.values()]) as T[])) return false;
+      const store = m('snapshots');
+      const open = clone(store.get(snapshotKey) as Record<string, unknown> | undefined);
+      if (open) {
+        delete open[ticketId];
+        store.set(snapshotKey, open);
+      }
+      return queue.delete(seq);
     },
     async deleteIf<T>(s: StoreName, key: IDBValidKey, matches: (current: T) => boolean) {
       return m(s).has(key) && matches(m(s).get(key) as T) && m(s).delete(key);
@@ -308,6 +321,36 @@ export function createPosDb(factory?: IDBFactory | null, name = POS_DB_NAME): Po
       const tx = transaction(s, 'readwrite');
       for (const k of keys) tx.objectStore(s).delete(k);
       await txDone(tx);
+    },
+    async finishTransfer<T>(seq: number, snapshotKey: string, ticketId: string, matches: (rows: T[]) => boolean) {
+      await ready;
+      if (fallback) return fallback.finishTransfer(seq, snapshotKey, ticketId, matches);
+      const tx = db!.transaction(['outbox', 'snapshots'], 'readwrite', { durability: 'strict' });
+      const done = txDone(tx);
+      const queue = tx.objectStore('outbox');
+      const store = tx.objectStore('snapshots');
+      const rows = queue.getAll();
+      const snapshot = store.get(snapshotKey);
+      let removed = false;
+      let failure: unknown;
+      snapshot.onsuccess = () => {
+        try {
+          // İstekler aynı işlemde, sırayla tamamlanır. Başka sekme araya yazamaz.
+          if (!matches(rows.result as T[])) return;
+          const open = snapshot.result as Record<string, unknown> | undefined;
+          if (open) {
+            delete open[ticketId];
+            store.put(open, snapshotKey);
+          }
+          queue.delete(seq);
+          removed = true;
+        } catch (err) {
+          failure = err;
+          tx.abort();
+        }
+      };
+      await done.catch(err => { throw failure ?? err; });
+      return removed;
     },
     async deleteIf<T>(s: StoreName, key: IDBValidKey, matches: (current: T) => boolean) {
       await ready;

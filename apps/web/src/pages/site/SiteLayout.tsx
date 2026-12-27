@@ -74,7 +74,7 @@ function AccountLinks({ signedIn, desktop = false }: { signedIn: boolean; deskto
         </Button>
       )}
       {(signedIn || !readDemo()) && <Button component={RouterLink} to={signedIn ? siteLinks.panel : siteLinks.signup} variant="contained"
-        sx={{ bgcolor: brandColors.saffron, color: brandColors.ink, px: 2.5, '&:hover': { bgcolor: 'white' } }}>
+        sx={{ bgcolor: darkTokens.button, color: darkTokens.buttonText, px: 2.5, '&:hover': { bgcolor: darkTokens.buttonPressed } }}>
         {signedIn ? 'Panele git' : 'Ücretsiz deneyin'}
       </Button>}
     </Stack>
@@ -111,7 +111,7 @@ function Navigation({ signedIn }: { signedIn: boolean }) {
           position: 'fixed', insetInline: 0, top: { xs: 'calc(12px + var(--rp-demo-height, 0px))', md: 'calc(22px + var(--rp-demo-height, 0px))' }, zIndex: 'appBar', color: 'white',
           '& .MuiButton-root, & .MuiIconButton-root': { borderRadius: 99, minHeight: 44 },
           '& .MuiButton-text:hover, & .MuiIconButton-root:hover': { bgcolor: alpha(darkTokens.ink, .12) },
-          '& :focus-visible': { outlineColor: brandColors.saffron },
+          '& :focus-visible': { outlineColor: brandColors.onInk },
         }}>
         <Box sx={{
           position: 'relative', display: 'flex', justifyContent: 'space-between', alignItems: 'center',
@@ -157,7 +157,7 @@ function Navigation({ signedIn }: { signedIn: boolean }) {
                         flexDirection: { xs: 'column', sm: 'row' }, justifyContent: { xs: 'center', sm: 'flex-start' },
                         textAlign: { xs: 'center', sm: 'left' }, bgcolor: alpha(darkTokens.ink, .06),
                         borderRadius: '14px', '&:hover': { bgcolor: darkTokens.surface2 } }}>
-                      <Icon sx={{ color: brandColors.saffron }} />
+                      <Icon sx={{ color: brandColors.onInk }} />
                       <Box component="span">
                         <Typography component="span" fontWeight={600} sx={{ fontSize: { xs: 13, md: 15 } }}>{label}</Typography>
                         {desktop && <Typography component="span" display="block" variant="body2" color={darkTokens.ink2}>{detail}</Typography>}
@@ -195,7 +195,7 @@ function Footer() {
   return (
     <Box component="footer" sx={{ bgcolor: brandColors.ink, color: 'white', pt: { xs: 5, md: 9 }, pb: 3 }}>
       <Container component="nav" aria-label="Alt menü" maxWidth="lg"
-        sx={{ '& .MuiLink-root': { color: darkTokens.ink2, '&:hover': { color: brandColors.saffron } } }}>
+        sx={{ '& .MuiLink-root': { color: darkTokens.ink2, '&:hover': { color: brandColors.onInk } } }}>
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: '2fr repeat(3, 1fr)' }, gap: 4, pb: 5 }}>
           <Box sx={{ gridColumn: { xs: '1 / -1', md: 'auto' } }}><Wordmark /></Box>
           {groups.map(({ title, links }) => (
@@ -213,7 +213,7 @@ function Footer() {
             <Link key={path} component={RouterLink} to={path} variant="body2" underline="hover">{title}</Link>
           ))}
           <IconButton component={RouterLink} to="#" aria-label="Sayfa başına dön" color="inherit"
-            sx={{ border: 1, borderColor: darkTokens.line2, borderRadius: '50%', '&:hover': { color: brandColors.saffron } }}>
+            sx={{ border: 1, borderColor: darkTokens.line2, borderRadius: '50%', '&:hover': { color: brandColors.onInk } }}>
             <ArrowUpwardRounded fontSize="small" />
           </IconButton>
         </Stack>

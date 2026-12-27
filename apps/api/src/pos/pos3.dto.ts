@@ -49,6 +49,8 @@ export class UpdateAreaDto {
   @IsOptional() @IsBoolean() acceptReservations?: boolean;
   /** D3-13: renk zamanlayıcısı tabanı; null: işletme ayarı geçer. */
   @IsOptional() @ValidateIf(nullable) @IsIn(['OPENED', 'LAST_ORDER']) colorBase?: 'OPENED' | 'LAST_ORDER' | null;
+  /** Bölümün gelir merkezi; null: cihazınki geçer. */
+  @IsOptional() @ValidateIf(nullable) @IsUUID() revenueCenterId?: string | null;
 }
 
 /** D3-1: bölümdeki masaların sırası (satış ekranında liste ve "Yerleşim sırası"). */

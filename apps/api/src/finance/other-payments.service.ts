@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService } from '../db/prisma.service';
+import { refuseReused, requestKey, requestReused, seenRequest } from '../db/request-repeat';
 import { CsvColumn, toCsv } from '../reports/csv';
 import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
 import { dayIn } from '../workforce/dates';
@@ -123,13 +124,20 @@ export class OtherPaymentsService {
   }
 
   create(access: Access, dto: CreateOtherPaymentDto) {
-    return this.db.run(access, async (tx) => {
+    const request = requestKey(access, ['other-payment'], dto);
+    return refuseReused(request, this.db.run(access, async (tx) => {
       const branch = await coveredBranch(tx, access, dto.branchId, ['FINANCE_MANAGE'], { active: true });
+      if (request && (await seenRequest(tx, access, request))) {
+        const old = await tx.otherPayment.findUnique({ where: { id: request.id }, include: INCLUDE });
+        if (!old || old.deletedAt) return requestReused();
+        return { ...this.view(access, old, await documentsOf(tx, 'OTHER_PAYMENT', [old.id])), duplicate: true };
+      }
       const day = mustDay(dto.businessDate);
       if (day > businessToday(branch, this.now())) throw new BadRequestException('İleri tarihli kayıt girilemez.');
       const name = await actorName(tx, access);
       const row = await tx.otherPayment.create({
         data: {
+          id: request?.id,
           accountId: access.accountId,
           businessId: branch.businessId,
           branchId: branch.id,
@@ -149,9 +157,10 @@ export class OtherPaymentsService {
         entityType: 'OTHER_PAYMENT',
         entityId: row.id,
         meta: { branchName: branch.name, direction: dto.direction, businessDate: day, amount: dto.amount, counterparty: row.counterparty },
+        request,
       });
       return this.view(access, row, new Map());
-    });
+    }));
   }
 
   /** Düzenleme: onaylanmış kayıt değiştirilemez; reddedilen kayıt düzenlenince yeniden onaya düşer. */

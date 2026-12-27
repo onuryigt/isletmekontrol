@@ -70,7 +70,7 @@ export function StatusBadge({ status, label }: { status: Status; label?: string 
   const tone = {
     ahead: { fg: ds.ink, mark: ds.ink },
     ontrack: { fg: ds.ink2, mark: ds.ink2 },
-    behind: { fg: ds.ink, mark: ds.button },
+    behind: { fg: ds.ink, mark: ds.warn },
     critical: { fg: ds.crit, mark: ds.crit },
     info: { fg: ds.ink2, mark: ds.ink2 },
     locked: { fg: ds.ink2, mark: ds.ink2 },
@@ -145,7 +145,7 @@ export function StatTile({
         {value}
       </Typography>
       {(change || note) && (
-        <Stack direction="row" spacing={0.75} alignItems="baseline" sx={{ mt: 0.5, fontSize: 14 }}>
+        <Stack direction="row" columnGap={0.75} flexWrap="wrap" alignItems="baseline" sx={{ mt: 0.5, fontSize: 14 }}>
           {change && (
             <Box component="span" sx={{ color: changeColor, fontWeight: 600 }}>
               {change}

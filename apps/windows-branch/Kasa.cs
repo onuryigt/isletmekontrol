@@ -32,13 +32,13 @@ internal sealed class Kasa : Form
     {
         var b = new Button {
             Dock = DockStyle.Right, Width = width, Text = text, AccessibleName = text,
-            BackColor = Color.FromArgb(22,38,44), ForeColor = Color.White,
+            BackColor = Color.FromArgb(17,17,17), ForeColor = Color.White,
             Font = new Font("Segoe UI", 11, FontStyle.Bold), FlatStyle = FlatStyle.Flat,
             UseVisualStyleBackColor = false, Cursor = Cursors.Hand
         };
         b.FlatAppearance.BorderSize = 0;
-        b.FlatAppearance.MouseOverBackColor = Color.FromArgb(45,64,72);
-        b.FlatAppearance.MouseDownBackColor = Color.FromArgb(66,87,95);
+        b.FlatAppearance.MouseOverBackColor = Color.FromArgb(48,48,48);
+        b.FlatAppearance.MouseDownBackColor = Color.FromArgb(73,73,73);
         return b;
     }
 
@@ -271,7 +271,7 @@ internal sealed class Kasa : Form
     private void ShowHubState()
     {
         var problem = hub.Code != null || (hub.Role == HubRole.Client && !hub.Linked);
-        hubButton.ForeColor = problem ? Color.FromArgb(255, 194, 51) : Color.White;
+        hubButton.ForeColor = problem ? Color.FromArgb(255, 237, 179) : Color.White;
         hubButton.Text = problem ? "Ana kasa !" : hub.Role != HubRole.None ? "Ana kasa ✓" : "Ana kasa";
         hubButton.AccessibleName = problem ? "Ana kasa !" : "Ana kasa";
         hubButton.AccessibleDescription = !problem && hub.Role != HubRole.None ? "Hazır" : null;
@@ -311,7 +311,7 @@ internal sealed class Kasa : Form
         var b = bridge;
         var good = b != null && b.Connected && !b.Blocked && b.Printers.Count > 0 && b.Printers.All(p => p.Problem == null && p.Offline == null);
         var bad = b != null && (b.Blocked || !b.Connected || b.Printers.Any(p => p.Problem != null || p.Offline != null));
-        printers.ForeColor = bad ? Color.FromArgb(255, 194, 51) : Color.White;
+        printers.ForeColor = bad ? Color.FromArgb(255, 237, 179) : Color.White;
         printers.Text = bad ? "Yazıcılar !" : good ? "Yazıcılar ✓" : "Yazıcılar";
         printers.AccessibleName = bad ? "Yazıcılar !" : "Yazıcılar";
         printers.AccessibleDescription = good ? "Hazır" : null;
@@ -333,7 +333,7 @@ internal sealed class Kasa : Form
                 Math.Min(900 * DeviceDpi / 96, area.Height * 9 / 10));
             Location = new Point(area.Left + (area.Width - Width) / 2, area.Top + (area.Height - Height) / 2);
         };
-        BackColor = Color.FromArgb(22, 38, 44);
+        BackColor = Color.FromArgb(17, 17, 17);
         view.Dock = DockStyle.Fill;
         view.DefaultBackgroundColor = BackColor;
         view.CreationProperties = new CoreWebView2CreationProperties {

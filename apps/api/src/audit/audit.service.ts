@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { PrismaService } from '../db/prisma.service';
-import { audit, AUDIT_ACTIONS, AuditActor, AuditEntry } from './audit';
+import { audit, AUDIT_ACTIONS, AuditActor, AuditEntry, publicMeta } from './audit';
 
 export interface AuditListQuery {
   action?: string;
@@ -55,7 +55,7 @@ export class AuditService {
           label: (AUDIT_ACTIONS as Record<string, string>)[r.action] ?? r.action,
           entityType: r.entityType,
           entityId: r.entityId,
-          meta: r.meta,
+          meta: publicMeta(r.meta),
           actor,
           // Destek ekibinin adresi müşteriye gösterilmez.
           ip: platform ? null : r.ip,

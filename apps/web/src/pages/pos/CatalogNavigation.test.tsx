@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { createRef } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import type { SaleCategory, SaleItem } from '../../lib/pos';
@@ -7,6 +7,45 @@ import { ALL, CatalogPane, CategoryRail } from './CatalogPane';
 const drinks = { id: 'tea', name: 'Sıcak içecekler' } as SaleCategory;
 
 describe('Dokunmatik ürün seçimi', () => {
+  it.each([
+    ['tr', 'Tekrar dene'], ['en', 'Retry'], ['nl', 'Opnieuw proberen'], ['ru', 'Повторить'],
+    ['uz', 'Qayta urinish'], ['pl', 'Ponów'], ['ro', 'Reîncearcă'], ['sr', 'Pokušaj ponovo'],
+  ])('menü yeniden yükleme düğmesi terminal dilinde görünür (%s)', (language, label) => {
+    const previous = localStorage.getItem('ik.pos.language');
+    try {
+      localStorage.setItem('ik.pos.language', language);
+      render(<CatalogPane items={[]} allItems={[]} colors={new Map()} categoryNames={new Map()}
+        onAdd={vi.fn()} inTicket={new Map()} loading={false} error={new Error('Yüklenemedi')}
+        query="" onRetry={vi.fn()} />);
+      expect(screen.getByRole('button', { name: label })).toBeEnabled();
+    } finally {
+      if (previous === null) localStorage.removeItem('ik.pos.language');
+      else localStorage.setItem('ik.pos.language', previous);
+    }
+  });
+
+  it('ilk menü hatasında aynı isteği iki kez başlatmadan yeniden dener', async () => {
+    let finish!: () => void;
+    const waiting = new Promise<void>(resolve => { finish = resolve; });
+    const onRetry = vi.fn(() => waiting);
+    const props = {
+      items: [], allItems: [], colors: new Map(), categoryNames: new Map(),
+      onAdd: vi.fn(), inTicket: new Map(), loading: false, error: new Error('Yüklenemedi'),
+      query: '', onRetry,
+    };
+    const { rerender } = render(<CatalogPane {...props} />);
+    const button = screen.getByRole('button', { name: 'Tekrar dene' });
+    fireEvent.click(button);
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    await act(async () => { finish(); await waiting; });
+    expect(button).toBeEnabled();
+    rerender(<CatalogPane {...props} error={null} />);
+    expect(screen.queryByRole('button', { name: 'Tekrar dene' })).toBeNull();
+    expect(props.onAdd).not.toHaveBeenCalled();
+  });
+
   it('yalnız taşan kategori satırında kaydırma düğmelerini açar ve sınırda durur', () => {
     const select = vi.fn();
     render(<CategoryRail categories={[drinks]} colors={new Map()} value={ALL} onChange={select} />);

@@ -24,6 +24,7 @@ import { kitchenSend, movedKitchenMarks } from './kitchenGuard';
 import { printedAtTill, remapPrinted } from './localPrint';
 import { paymentDecisionKey, resolvePaymentPrint, cmdLineId, cmdLineRefs, isTmpLine, movedFromHub, type NewOutboxEntry, type Outbox, type OutboxEntry, relinkPatch, tmpOwner } from './outbox';
 import { CASH_DECISION_NOTICE, type ConflictInfo, type ConflictOption, LINE_COMMANDS, lineUnchanged, type OpError, paymentReview, rebase, toOpError } from './rebase';
+import { transferredPaymentProof } from './paymentProof';
 import { losesSent } from './snapshots';
 
 export const REPLAY_MAX = 100;
@@ -203,7 +204,7 @@ export type SyncEvent =
   | { type: 'cashdiff'; entry: OutboxEntry; amount: number; resolution: 'REFUNDED' | 'KEPT' }
   /** §24: ana kasadan gelen nakit güncel kalanla işlendi ya da (kısmen) kasa farkına yazıldı. */
   | { type: 'hubpay'; entry: OutboxEntry; held?: NonNullable<ReplayResult['held']>; rebased?: NonNullable<ReplayResult['rebased']>; hubRejected?: OpError; manager?: OpError }
-  | { type: 'paymentVerified'; entry: OutboxEntry; outcome: 'paid' | 'refunded' | 'voided' | 'kept' | 'partialKept' | 'partialRefund' }
+  | { type: 'paymentVerified'; entry: OutboxEntry; transferred?: true; outcome: 'paid' | 'refunded' | 'voided' | 'kept' | 'partialKept' | 'partialRefund' }
   /** Yanıtı kaybolmuş olabilecek işlem sunucuya soruldu. */
   | { type: 'probed'; entry: OutboxEntry; applied: boolean }
   | { type: 'drained'; remaining: number };
@@ -219,6 +220,8 @@ export interface SyncDeps {
   canTakeover(): boolean;
   /** Sunucudan gelen her güncel adisyon. */
   onTicket(t: Ticket): void;
+  /** Ödeme ve adisyon kopyasını aynı işlemde doğrulayıp kaldır. */
+  finishTransfer?(entry: OutboxEntry): Promise<boolean>;
   onEvent(e: SyncEvent): void;
   newId(): string;
   assignTempNumber(): Promise<number>;
@@ -1214,6 +1217,19 @@ export class SyncEngine {
     const amount = e.cmd.amount;
     if (!Number.isSafeInteger(amount) || !amount || amount <= 0) return false;
     const { payment, cashDiff, ticket } = st;
+    if (st.hidden) {
+      // Adisyonu tekrar açmadan yalnız bu cihazın tek, kesinleşmiş ödemesini doğrula.
+      // Ana kasaya aktarılanlar, pay farkı ve bekleyen başka işler kendi akışında kalsın.
+      if (!e.maybeSent || e.relayed || !this.d.finishTransfer || !e.opId || !e.ticketId ||
+          payment?.status !== 'SUCCESS' || !payment.id?.trim() ||
+          !transferredPaymentProof(st, e.ticketId, e.cmd.paymentMethodId, amount, e.cmd.tip)) return false;
+      if (this.d.outbox.find(e.seq) !== e || this.d.outbox.forTicket(e.ticketId).length !== 1) return false;
+      if (!await this.d.finishTransfer(e)) return true;
+      this.probed.delete(e.opId);
+      this.forgetTransferredTicket(e.ticketId);
+      this.d.onEvent({ type: 'paymentVerified', entry: e, outcome: 'paid', transferred: true });
+      return true;
+    }
     const validDiff = !!cashDiff && !!cashDiff.id?.trim() && Number.isSafeInteger(cashDiff.amount) && cashDiff.amount > 0;
     let outcome: 'voided' | 'kept' | 'partialKept' | 'partialRefund';
     if (st.applied === false && !payment && validDiff && cashDiff.amount === amount && cashDiff.resolution === 'KEPT') {
@@ -1240,7 +1256,7 @@ export class SyncEngine {
   private confirmedPayment(e: OutboxEntry, st: OpStatus): boolean {
     const amount = e.cmd?.type === 'PAY' ? e.cmd.amount : undefined;
     const ticket = st.ticket;
-    return st.clientOpId === e.opId && Number.isSafeInteger(amount) && (amount ?? 0) > 0 && st.applied === true && ticket?.id === e.ticketId &&
+    return !st.hidden && st.clientOpId === e.opId && Number.isSafeInteger(amount) && (amount ?? 0) > 0 && st.applied === true && ticket?.id === e.ticketId &&
       (!st.ticketId || st.ticketId === e.ticketId) && (!st.type || st.type === 'PAY') &&
       !st.cashDiff && !st.cashDiffRest && !st.abandoned && !!st.payment?.id?.trim() && st.payment.status === 'SUCCESS' && st.payment.amount === amount;
   }

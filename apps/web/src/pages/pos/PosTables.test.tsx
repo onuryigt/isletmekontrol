@@ -473,7 +473,7 @@ describe('masa planı (POS-3)', () => {
       // POS-10a: üç durumlu gösterge; canlı akış kopuk ama sunucu yanıt veriyor → "Bağlantı zayıf".
       expect(await screen.findByRole('button', { name: /^Bağlantı: Bağlantı zayıf/ })).toBeInTheDocument();
       const n = api.find('GET', '/pos/floor').length;
-      await vi.advanceTimersByTimeAsync(5_100);
+      await act(async () => { await vi.advanceTimersByTimeAsync(5_100); });
       await waitFor(() => expect(api.find('GET', '/pos/floor').length).toBeGreaterThan(n));
     } finally {
       vi.useRealTimers();
@@ -576,21 +576,31 @@ describe('masa planı (POS-3)', () => {
   it('yarım hızlı satış, araya masa girse de geri gelir; masaya aktarılmışsa gelmez', async () => {
     const { routes, store, commands } = openTable();
     renderPos(routes);
-    await userEvent.click(await screen.findByRole('button', { name: 'Hızlı satış' }));
+    // Her geçişte tüm ürünlerin erişilebilir adını yeniden hesaplamadan aynı düğmeleri doğrula.
+    const navigate = async (name: 'Masalar' | 'Hızlı satış') => {
+      const button = name === 'Masalar'
+        ? screen.getByLabelText(name, { selector: 'button' })
+        : await screen.findByText(name, { selector: 'button' });
+      expect(button).toHaveRole('button');
+      expect(button).toHaveAccessibleName(name);
+      expect(button).toBeVisible();
+      return button;
+    };
+    await userEvent.click(await navigate('Hızlı satış'));
     await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺15,00/ }));
     await waitFor(() => expect(commands).toHaveLength(1));
     const quick = commands[0].id;
-    await userEvent.click(screen.getByRole('button', { name: 'Masalar' }));
+    await userEvent.click(await navigate('Masalar'));
     await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Açık/ }));
     await screen.findByRole('heading', { name: 'Masa 1 · #41' });
-    await userEvent.click(screen.getByRole('button', { name: 'Masalar' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Hızlı satış' }));
+    await userEvent.click(await navigate('Masalar'));
+    await userEvent.click(await navigate('Hızlı satış'));
     expect(await screen.findByRole('heading', { name: 'Adisyon #42' })).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Masalar' }));
-    await screen.findByRole('button', { name: 'Hızlı satış' });
+    await userEvent.click(await navigate('Masalar'));
+    const quickButton = await navigate('Hızlı satış');
     store.set(quick, { ...store.get(quick)!, version: 9, orderType: 'DINE_IN', tableId: 'tb-9', tableName: 'B1' });
-    await userEvent.click(screen.getByRole('button', { name: 'Hızlı satış' }));
+    await userEvent.click(quickButton);
     await waitFor(() => expect(sessionStorage.getItem(`ik.pos.active.${terminal.id}`)).toBeNull());
     expect(screen.queryByRole('heading', { name: /#42/ })).not.toBeInTheDocument();
   });

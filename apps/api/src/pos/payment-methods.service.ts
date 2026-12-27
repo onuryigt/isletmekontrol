@@ -18,6 +18,7 @@ import { CreatePaymentMethodDto, TERMINAL_TYPES, TerminalType, UpdatePaymentMeth
 import { tmsg } from '../i18n/msg';
 import { escapeLike } from '../db/tr-search';
 import { GIFT_PROVIDER } from './gift-cards/gift-card-db';
+import { currentRequestMeta } from '../db/request-context';
 
 const PERM = 'POS_MANAGE';
 
@@ -133,13 +134,22 @@ async function ensureBusiness(tx: Tx, businessId: string) {
   if (!b || b.archivedAt) throw new NotFoundException('İşletme bulunamadı.');
 }
 
-/** İşletmenin etkin ödeme yöntemleri; işletmede hiç yöntem yoksa hazırları açılır. */
-export async function activePaymentMethods(tx: Tx, accountId: string, businessId: string) {
+/**
+ * İşletmede hiç yöntem yoksa hazırları açar. Yöntemleri doğrudan okuyan yer
+ * önce bunu çağırır: menü daha istenmemiş olabilir. Arşivlenmiş yöntem de
+ * yöntemdir, hazırlar yeniden açılmaz.
+ */
+export async function ensurePaymentMethods(tx: Tx, accountId: string, businessId: string) {
   const any = await tx.posPaymentMethod.findFirst({ where: { businessId }, select: { id: true } });
-  if (!any) {
+  if (!any && !currentRequestMeta().readOnly) {
     // İki cihazın ilk isteği aynı anda gelebilir: sonraki, öncekinin açtığı yöntemleri bekleyip aynen okur (etkin ad işletmede tektir).
     await tx.posPaymentMethod.createMany({ data: DEFAULT_METHODS.map(({ kind, name, ...flags }, i) => ({ accountId, businessId, kind, name, ...flagData(flags), sortOrder: i })), skipDuplicates: true });
   }
+}
+
+/** İşletmenin etkin ödeme yöntemleri. */
+export async function activePaymentMethods(tx: Tx, accountId: string, businessId: string) {
+  await ensurePaymentMethods(tx, accountId, businessId);
   const methods = await tx.posPaymentMethod.findMany({ where: { businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] });
   return methods.filter(paymentMethodAvailable);
 }

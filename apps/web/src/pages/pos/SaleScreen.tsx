@@ -373,7 +373,6 @@ export function SaleScreen({
     drawerRequest.current += 1;
     setDrawerMode(mode);
   }, []);
-  useEffect(() => () => { drawerRequest.current += 1; }, []);
   const [drawerTickets, setDrawerTickets] = useState<Ticket[] | null>(null);
   const [drawerLoading, setDrawerLoading] = useState(false);
   const [drawerError, setDrawerError] = useState<unknown>(null);
@@ -638,18 +637,20 @@ export function SaleScreen({
   /** Art arda okumalarda geç gelen eski yanıt yeni listenin (ve kesinti kopyasının) üstüne yazmasın. */
   const limitedTo = opsCtl.ops?.can.viewAllTickets === true ? undefined : session.staff.membershipId;
   // Kapanan ekranın veya önceki yetki kapsamının yanıtı yeni kasanın kopyasını değiştirmesin.
-  const openActive = useRef(false);
+  const scope = useMemo(() => ({ rt, limitedTo, member: session.staff.membershipId }), [rt, limitedTo, session.staff.membershipId]);
+  const openScope = useRef<typeof scope | null>(null);
   useLayoutEffect(() => {
-    openActive.current = true;
+    openScope.current = scope;
+    setOpenTickets([]);
     return () => {
-      openActive.current = false;
+      openScope.current = null;
       openRead.current.shown = ++openRead.current.asked;
     };
-  }, [rt, limitedTo, session.staff.membershipId]);
+  }, [scope]);
   const loadOpen = useCallback(async () => {
-    if (!openActive.current) return;
+    if (openScope.current !== scope) return;
     const n = ++openRead.current.asked;
-    const current = () => openActive.current && n >= openRead.current.shown;
+    const current = () => openScope.current === scope && n >= openRead.current.shown;
     try {
       if (rt.offline) throw new TypeError('Çevrimdışı');
       const before = await rt.snapshots.openVersions();
@@ -662,7 +663,7 @@ export function SaleScreen({
       const accepted = await rt.snapshots.saveOpenTickets(list, limitedTo, before);
       if (current()) setOpenTickets(stillOpen([...accepted, ...local]));
     } catch (err) {
-      if (onFatal(err) || !current()) return;
+      if (!current() || onFatal(err)) return;
       if (canReadSnapshot(err)) {
         const rows = await lastKnownOpen();
         if (current()) {
@@ -671,7 +672,7 @@ export function SaleScreen({
         }
       }
     }
-  }, [api, onFatal, rt, lastKnownOpen, visibleCached, stillOpen, limitedTo]);
+  }, [api, onFatal, rt, lastKnownOpen, visibleCached, stillOpen, limitedTo, scope]);
   loadOpenRef.current = loadOpen;
   // Kesintide diğer kasanın açtığı hesabı göstermek için 30 saniyelik sorguyu bekleme.
   const hubList = off.offline && rt.hub.role === 'client' ? rt.hub.mirror : null;
@@ -1277,8 +1278,10 @@ export function SaleScreen({
 
   const showDrawer = useCallback(
     async (mode: DrawerMode) => {
+      if (openScope.current !== scope) return;
       setDrawer(mode);
       const request = drawerRequest.current;
+      const current = () => request === drawerRequest.current && openScope.current === scope;
       setDrawerTickets(null);
       setDrawerError(null);
       setDrawerLoading(true);
@@ -1286,9 +1289,11 @@ export function SaleScreen({
         if (rt.offline) throw new TypeError('Çevrimdışı');
         const n = mode === 'OPEN' ? ++openRead.current.asked : 0;
         const before = mode === 'OPEN' ? await rt.snapshots.openVersions() : undefined;
+        if (!current()) return;
         const rows = await api.listTickets(mode);
+        if (!current()) return;
         const local = mode === 'OPEN' ? await visibleCached(rt.localTickets()) : [];
-        if (request !== drawerRequest.current) return;
+        if (!current()) return;
         if (mode !== 'OPEN') {
           setDrawerTickets(rows);
           return;
@@ -1297,32 +1302,50 @@ export function SaleScreen({
         if (n >= openRead.current.shown) {
           openRead.current.shown = n;
           accepted = await rt.snapshots.saveOpenTickets(rows, limitedTo, before, rows.length < OPEN_PAGE_SIZE);
-          if (request !== drawerRequest.current) return;
+          if (!current()) return;
         }
         if (!accepted || n < openRead.current.shown) {
           const latest = await lastKnownOpen();
-          if (request === drawerRequest.current) setDrawerTickets(latest);
+          if (current()) setDrawerTickets(latest);
           return;
         }
         const all = stillOpen([...accepted, ...local]);
         setDrawerTickets(all);
         setOpenTickets(all);
       } catch (err) {
-        if (onFatal(err) || request !== drawerRequest.current) return;
+        if (!current() || onFatal(err)) return;
         if (canReadSnapshot(err)) {
           if (mode === 'OPEN') {
             const rows = await lastKnownOpen();
-            if (request !== drawerRequest.current) return;
+            if (!current()) return;
             setDrawerTickets(rows);
             setOpenTickets(rows);
           } else setDrawerError(new ApiError(0, tr('İnternet gerekli: son satışlar bağlantı gelince listelenir.', 'Internet required'), 'OFFLINE'));
         } else setDrawerError(err);
       } finally {
-        if (request === drawerRequest.current) setDrawerLoading(false);
+        if (current()) setDrawerLoading(false);
       }
     },
-    [api, onFatal, rt, lastKnownOpen, visibleCached, stillOpen, setDrawer, limitedTo],
+    [api, onFatal, rt, lastKnownOpen, visibleCached, stillOpen, setDrawer, limitedTo, scope],
   );
+
+  const drawerScope = useRef(scope);
+  useLayoutEffect(() => {
+    const previous = drawerScope.current;
+    if (previous === scope) return;
+    drawerScope.current = scope;
+    // İlk izin yanıtı gecikebilir. Yalnız aynı görevlinin kapsamı genişlediyse
+    // açık pencereyi koru ve eski isteğin yerine yeni yetkiyle tekrar oku.
+    if (drawer && previous.rt === scope.rt && previous.member === scope.member &&
+        previous.limitedTo !== undefined && scope.limitedTo === undefined) {
+      void showDrawer(drawer);
+      return;
+    }
+    setDrawer(null);
+    setDrawerTickets(null);
+    setDrawerLoading(false);
+    setDrawerError(null);
+  }, [scope, drawer, setDrawer, showDrawer]);
 
   const [closedPreview, setClosedPreview] = useState<Ticket | null>(null);
   useEffect(() => () => { resumeRequest.current += 1; }, []);
@@ -1342,17 +1365,19 @@ export function SaleScreen({
       const previous = serverRef.current?.id;
       const stale = () => request !== resumeRequest.current || previous !== serverRef.current?.id;
       const local = t && rt.outbox.entries().find((e) => e.ticketId === id && e.kind === 'OPEN');
-      if (local) {
-        const [allowed] = await visibleCached([rt.localTicket(local)]);
-        if (!allowed || stale()) return;
-        ticket.switchTo(allowed);
-        setSelectedLineId(null);
-        return;
-      }
       let restore = true;
       openingId.current = id;
       setOpening([tr('Adisyon açılıyor', 'Opening ticket'), t && ticketLabel(t)].filter(Boolean).join(' '));
       try {
+        // Yerel yetki okuması da beklerken hesap devredilebilir veya açılış iptal edilebilir.
+        if (local) {
+          const [allowed] = await visibleCached([rt.localTicket(local)]);
+          if (!allowed || stale()) return;
+          ticket.switchTo(allowed);
+          restore = false;
+          setSelectedLineId(null);
+          return;
+        }
         if (rt.offline) throw new TypeError('Çevrimdışı');
         const fresh = await api.getTicket(id);
         if (stale()) return;
@@ -1383,7 +1408,7 @@ export function SaleScreen({
           return;
         }
         if (stale()) return;
-        if (t && canReadSnapshot(err)) {
+        if (!local && t && canReadSnapshot(err)) {
           // Liste açıkken başka sekme hesabı devretmiş olabilir. Ekrandaki eski satır kanıt değildir.
           // Kesintide yalnız ana kasada açılan hesap bu cihazın deposunda yoktur. Güncel yayından doğrula.
           const known = (await rt.latestCachedTicket(t.id, t, { requireListed: true })) ?? rt.hub.hubTicket(t.id);
@@ -1758,7 +1783,7 @@ export function SaleScreen({
         onLock={() => !online || queued ? onLock() : requestLeave(onLock)}
         modeLabel={tableMode ? tr('Masalar', 'Tables') : tr('Hızlı satış', 'Quick sale')}
         scanner={pkg && !readOnly && <SaleScanner {...scanner} />}
-        trail={[ticket.server?.areaName, ticket.server?.tableName, ticket.server && ticketLabel(ticket.server)].filter((v): v is string => !!v)}
+        trail={{ area: ticket.server?.areaName, table: ticket.server?.tableName, ticket: ticketLabel(ticket.server) }}
         liveStatus={live?.status}
         onFloor={backToFloor}
         onStockOut={cfg?.can?.stockOut ? () => (online ? setStockOpen(true) : setNotice({ severity: 'warning', text: tr('İnternet gerekli: tükendi işaretleme diğer cihazları etkiler. Bağlantı gelince yeniden deneyin.', 'Internet required') })) : undefined}
@@ -1803,6 +1828,7 @@ export function SaleScreen({
           query={query}
           onAdd={addItem}
           inTicket={inTicket}
+          onRetry={refreshPkg}
           loading={pkgLoading}
           error={legacy.notice ? null : pkgError}
           nav={nav}

@@ -1242,7 +1242,7 @@ it.each([true, false])('açılışta bağlantı koparsa yalnız hâlâ kayıtlı
   try {
     const api = renderPos(s.routes);
     await waitFor(() => expect(api.find('GET', '/pos/tickets/t1').length).toBeGreaterThan(0));
-    if (removed) await other.removeTicket(open.id);
+    if (removed) await act(async () => { await other.removeTicket(open.id); });
     await act(async () => { release(); });
     if (removed) {
       await waitFor(() => expect(sessionStorage.getItem(key)).toBeNull(), { timeout: 2500 });

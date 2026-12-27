@@ -29,7 +29,6 @@ import {
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link as RouterLink, NavLink, useLocation } from 'react-router-dom';
 
-import { brandColors } from '../../design/tokens';
 import { NAV_KEYWORDS } from '../../lib/shellIndex';
 import { activeItem, filterMenu, groupKey, initialOpen, isNew, readOpenGroups, sectionsOf, writeOpenGroups, type MenuGroupLike, type MenuItemLike } from '../../lib/navMenu';
 import { openPalette, modKey } from './events';
@@ -265,8 +264,8 @@ export function NavRail({ groups, badge, onNavigate }: Common) {
   const active = activeItem(groups, pathname, search);
   const current = anchor ? groups.find((g) => groupKey(g) === anchor.key) : undefined;
   const close = () => setAnchor(null);
-  const railSelection = { '&, &:hover': { color: brandColors.ink, bgcolor: brandColors.saffron } } as const;
-  const railButton = { width: 44, height: 44, borderRadius: 1.5, color: 'text.secondary' } as const;
+  const railSelection = { '&, &:hover': { color: 'primary.contrastText', bgcolor: 'primary.main' } } as const;
+  const railButton = { width: 44, height: 44, borderRadius: '50%', color: 'text.secondary' } as const;
   return (
     <Box component="nav" aria-label={t('Daraltılmış ana menü')} sx={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.5, py: 1, scrollbarWidth: 'none' }}>
       {groups.map((g) => {

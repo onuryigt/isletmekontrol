@@ -432,6 +432,33 @@ describe('stok 2', () => {
       expect((await auditActions('stock.sale_backfill')).length).toBe(1);
     });
 
+    it('gün kesimi değişip fişin günü kayınca eski günün geriye dönük düşümü stoğu geri almaz; gerçekten silinen fiş geri alınır', async () => {
+      const sale = (externalId: string) => ({ externalId, soldAt: noonOf(5), total: 90, items: [{ name: 'Latte', quantity: 1, unitPrice: 90, category: 'Kahve' }] });
+      const backfill = async (day: string, extra: object = {}) =>
+        (await api(A).post('/stock/sale-deduction/backfill').send({ businessId: A.businessId, from: day, to: day, ...extra }).expect(200)).body;
+      await push(apiKey).send({ sales: [sale('K-KAYAN'), sale('K-SILINEN')] }).expect(200);
+      await backfill(istDay(5));
+      const dusum = { [kahve]: -0.018, [bardak]: -1, [sut]: -0.2 };
+      expect(await saleMoves('K-KAYAN')).toEqual(dusum);
+      const stok = await level(merkezDepo, bardak);
+
+      await db.query(`UPDATE sales SET business_date = $1::date WHERE external_id = 'K-KAYAN' AND account_id = $2`, [istDay(6), A.accountId]);
+      await db.query(`DELETE FROM sales WHERE external_id = 'K-SILINEN' AND account_id = $1`, [A.accountId]);
+
+      expect(await backfill(istDay(5), { dryRun: true })).toMatchObject({ saleCount: 0, syncedCount: 0, pendingCount: 0, orphanCount: 1 });
+      // Kayan fiş yeni gününde zaten düşülmüş görünür, bekliyor sayılmaz.
+      expect(await backfill(istDay(6), { dryRun: true })).toMatchObject({ saleCount: 1, syncedCount: 1, pendingCount: 0, orphanCount: 0 });
+
+      expect(await backfill(istDay(5))).toMatchObject({ orphanCount: 1 });
+      expect(await saleMoves('K-KAYAN')).toEqual(dusum);
+      expect(await syncOf('K-KAYAN')).toMatchObject({ status: 'DEDUCTED' });
+      expect(await level(merkezDepo, bardak)).toBe(stok + 1); // yalnız silinen fişin bardağı döner
+      // Yeni günün düşümü ikinci kez yazmaz.
+      await backfill(istDay(6));
+      expect(await saleMoves('K-KAYAN')).toEqual(dusum);
+      expect(await level(merkezDepo, bardak)).toBe(stok + 1);
+    });
+
     it('stok eksiye düşmesin seçiliyse yetmeyen kart düşülmez ve fiş işaretlenir', async () => {
       await api(A).put('/stock/sale-deduction/settings').send({ businessId: A.businessId, saleDeduction: true, allowNegative: false, restockReturns: false }).expect(200);
       const have = await level(merkezDepo, bardak);
@@ -522,6 +549,22 @@ describe('stok 2', () => {
       expect(await level(merkezDepo, kahve)).toBeCloseTo(before - 2, 4);
       const card = await api(A).get(`/stock/products/${kahve}`).expect(200);
       expect(card.body.product.lastCost).toBe(60_000);
+    });
+
+    it('başka şubenin deposu kalmış eski belge onaylanmaz, stok hiçbir şubeye yazılmaz', async () => {
+      const other = (await api(A).post('/branches').send({ businessId: A.businessId, name: 'Depo şubesi' }).expect(201)).body.id as string;
+      const wrong = (await db.query(`INSERT INTO stock_warehouses (id, account_id, business_id, branch_id, name, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, 'Uzak depo', now()) RETURNING id`, [A.accountId, A.businessId, other])).rows[0].id as string;
+      const inv = (await api(A).post('/finance/invoices').send({
+        branchId: A.branchId, kind: 'PURCHASE', partyType: 'SUPPLIER', partyId: supplierId, documentNo: 'KT-ESKI', documentDate: D0, stockWarehouseId: merkezDepo,
+        lines: [{ productName: 'Kahve çekirdeği', quantity: 1, unit: 'kg', unitPrice: 70_000, vatRate: 1, stockProductId: kahve, stockUnitId: unit.kg }],
+      }).expect(201)).body.id as string;
+      await db.query('UPDATE ledger_invoices SET stock_warehouse_id = $1 WHERE id = $2', [wrong, inv]);
+      const before = await level(merkezDepo, kahve);
+      const res = await api(A).post(`/finance/invoices/${inv}/approve`).expect(409);
+      expect(res.body.message).toContain('başka şubeye ait');
+      expect((await api(A).get(`/finance/invoices/${inv}`).expect(200)).body).toMatchObject({ stockEntryId: null });
+      expect((await db.query('SELECT 1 FROM stock_levels WHERE warehouse_id = $1', [wrong])).rowCount).toBe(0);
+      expect(await level(merkezDepo, kahve)).toBe(before);
     });
 
     it('başka hesabın deposu ya da kartı faturaya bağlanamaz', async () => {

@@ -299,6 +299,18 @@ export class Snapshots {
     return accepted;
   }
 
+  /** Bekleyen yazma bittiğinde disk kontrolünü yap. Başarısızsa yerel kopyayı koru. */
+  finishTransfer(id: string, finish: (snapshotKey: string) => Promise<boolean>): Promise<boolean> {
+    const run = this.ticketChain.then(async () => {
+      if (!await finish(TICKETS)) return false;
+      delete this.tickets[id];
+      this.pending.delete(id);
+      return true;
+    });
+    this.ticketChain = run.catch(() => undefined);
+    return run;
+  }
+
   removeTicket(id: string): Promise<void> {
     return this.writeTickets((m) => {
       delete m[id];
