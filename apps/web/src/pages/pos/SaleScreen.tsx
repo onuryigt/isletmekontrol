@@ -19,7 +19,7 @@ import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
 import StickyNote2OutlinedIcon from '@mui/icons-material/StickyNote2Outlined';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Snackbar, Tooltip, Typography } from '@mui/material';
-import { useCallback, useContext, useEffect, useId, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 
 import { ApiError } from '../../api/client';
 import { errorText } from '../../components/common';
@@ -373,6 +373,15 @@ export function SaleScreen({
   const [drawerLoading, setDrawerLoading] = useState(false);
   const [drawerError, setDrawerError] = useState<unknown>(null);
   const openRead = useRef({ asked: 0, shown: 0 });
+  const openScope = useRef<typeof rt | null>(null);
+  useLayoutEffect(() => {
+    openScope.current = rt;
+    return () => {
+      // Geciken liste eski ekranın kesinti kopyasını değiştirmesin.
+      openScope.current = null;
+      openRead.current.shown = ++openRead.current.asked;
+    };
+  }, [rt]);
   const openingId = useRef<string | null>(null);
   const resumeRequest = useRef(0);
   const [opening, setOpening] = useState<string | null>(null);
@@ -627,17 +636,19 @@ export function SaleScreen({
   }, [rt, stillOpen, visibleCached]);
   /** Art arda okumalarda geç gelen eski yanıt yeni listenin (ve kesinti kopyasının) üstüne yazmasın. */
   const loadOpen = useCallback(async () => {
+    if (openScope.current !== rt) return;
     const n = ++openRead.current.asked;
     try {
       if (rt.offline) throw new TypeError('Çevrimdışı');
       const list = await api.listTickets('OPEN');
+      if (n < openRead.current.shown) return;
       const local = await visibleCached(rt.localTickets());
       if (n < openRead.current.shown) return;
       openRead.current.shown = n;
       setOpenTickets(stillOpen([...list, ...local]));
       void rt.snapshots.saveOpenTickets(list);
     } catch (err) {
-      if (onFatal(err)) return;
+      if (n < openRead.current.shown || onFatal(err)) return;
       if (canReadSnapshot(err)) {
         const rows = await lastKnownOpen();
         if (n >= openRead.current.shown) setOpenTickets(rows);
@@ -1720,7 +1731,7 @@ export function SaleScreen({
         onLock={() => !online || queued ? onLock() : requestLeave(onLock)}
         modeLabel={tableMode ? tr('Masalar', 'Tables') : tr('Hızlı satış', 'Quick sale')}
         scanner={pkg && !readOnly && <SaleScanner {...scanner} />}
-        trail={[ticket.server?.areaName, ticket.server?.tableName, ticket.server && ticketLabel(ticket.server)].filter((v): v is string => !!v)}
+        trail={{ area: ticket.server?.areaName, table: ticket.server?.tableName, ticket: ticketLabel(ticket.server) }}
         liveStatus={live?.status}
         onFloor={backToFloor}
         onStockOut={cfg?.can?.stockOut ? () => (online ? setStockOpen(true) : setNotice({ severity: 'warning', text: tr('İnternet gerekli: tükendi işaretleme diğer cihazları etkiler. Bağlantı gelince yeniden deneyin.', 'Internet required') })) : undefined}

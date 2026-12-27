@@ -514,7 +514,7 @@ export function LiveBadge({ live, lagging = false }: { live: boolean; lagging?: 
   }, [live, token, accountId, fetchImpl]);
   if (!updatedAt) return null;
   const time = clockOf(updatedAt);
-  const tone = lagging ? ds.button : live ? ds.ink : ds.line2;
+  const tone = lagging ? ds.warn : live ? ds.good : ds.line2;
   const text = fetching ? translate('Tazeleniyor…') : `${live ? translate('Canlı') : translate('Güncellendi')} · ${time}`;
   const hint = [translate('Veri {time} itibarıyla', { time }), live ? translate('5 dakikada bir kendiliğinden tazelenir') : '', lagging ? translate('bazı kasa kaynaklarından veri gecikiyor') : ''].filter(Boolean).join('; ') + '. ' + translate('Şimdi tazelemek için tıklayın.');
   return (

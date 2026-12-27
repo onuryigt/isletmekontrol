@@ -1771,6 +1771,18 @@ yalnız 1, 3–9; POS-2 birleştikten sonra açılır (katalog dosyalarında
 çakışmamak için). Kapsam, kabul ve test POS-1 bölümündeki "Kardo
 karşılaştırması ekleri"nde.
 
+### Kasa giriş ekranı tercihleri · Planlandı, uygulama ertelendi
+
+27 Aralık 2026. İşletme yöneticisi kasa için üç giriş biçiminden birini seçebilecek.
+
+- **Çalışan kartları.** Kişi adına dokunur ve kendi PIN’ini girer. Uzun adlar kartta okunur kalır.
+- **Doğrudan PIN.** Personel adları listelenmeden kişisel PIN girilir.
+- **PIN’siz hızlı giriş.** Varsayılan olarak kapalıdır. Açmadan önce “Bu kasaya erişen herkes görünen çalışan adına işlem yapabilir” uyarısı gösterilir. Yönetici erişimi, liste düzenleme ve işlem onayları bu seçenekle atlanamaz.
+
+Çalışan kartına basılı tutunca **Bu kasadan kaldır** seçeneği açılır. Yönetici veya yetkilendirilmiş roldeki kişi kendi PIN’iyle doğrular. Kart yalnız o kasanın giriş listesinden ve son kullanıcılarından gizlenir. Personel kaydı, yetkileri, işlem geçmişi ve diğer kasalar korunur. Yetkili kişi gizlenen adı geri ekleyebilir. Bu işlem için klavye ile erişilebilen bir menü de sunulur.
+
+Uygulama öncesinde son kartın gizlenmesi, çevrimdışı giriş, cihazın başka şubeye eşlenmesi, PIN’siz girişin rol sınırları ve işlemin kimin adına kaydedileceği netleştirilecek. Mevcut kasaların giriş biçimi kendiliğinden değişmeyecek.
+
 ## 10. POS-2 ek işleri
 
 POS-2 başka bir ajanda kodlanıyor; dalı (`pos/02-secenekler`) bu karşılaştırma

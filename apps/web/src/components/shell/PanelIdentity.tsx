@@ -2,7 +2,7 @@ import { Box, Stack, Typography } from '@mui/material';
 
 import { BRAND } from '../../config';
 import { BrandMark } from '../../design/BrandMark';
-import { brandColors, FONT_DISPLAY } from '../../design/tokens';
+import { FONT_DISPLAY, shape } from '../../design/tokens';
 
 /** İşletme ve platform panelinde aynı ad ve işaret. */
 export function PanelIdentity({ context }: { context?: string }) {
@@ -19,11 +19,12 @@ export function PanelIdentity({ context }: { context?: string }) {
   );
 }
 
-/** Koyu menüde bulunulan sayfa: safran zemin, mürekkep yazı. */
+/** Seçilen sayfada yazı ile dolgu birlikte değişir. */
 export const navigationSelection = {
   '&[aria-current="page"], &[aria-current="page"]:hover': {
-    bgcolor: brandColors.saffron,
-    color: brandColors.ink,
+    bgcolor: 'primary.main',
+    borderRadius: shape.pill,
+    color: 'primary.contrastText',
     fontWeight: 650,
     boxShadow: 'none',
     '& .MuiListItemIcon-root, & .MuiListItemIcon-root svg': { color: 'inherit' },

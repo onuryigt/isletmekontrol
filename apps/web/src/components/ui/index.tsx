@@ -70,7 +70,7 @@ export function StatusBadge({ status, label }: { status: Status; label?: string 
   const tone = {
     ahead: { fg: ds.ink, mark: ds.ink },
     ontrack: { fg: ds.ink2, mark: ds.ink2 },
-    behind: { fg: ds.ink, mark: ds.button },
+    behind: { fg: ds.ink, mark: ds.warn },
     critical: { fg: ds.crit, mark: ds.crit },
     info: { fg: ds.ink2, mark: ds.ink2 },
     locked: { fg: ds.ink2, mark: ds.ink2 },
