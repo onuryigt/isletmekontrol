@@ -83,12 +83,14 @@ export function TerminalApp({
   const online = !off.offline;
   const { t: tr } = useLanguage();
   const fatal = useCallback((err: unknown) => void onFatal(err), [onFatal]);
+  const subscribe = live.subscribe;
   useEffect(() => {
-    void rt.refreshPrintKit();
-    return live.subscribe(event => {
+    // PIN ekranında ayar bildirimleri dinlenmez. Her oturumda paketi yeniden doğrula.
+    void rt.refreshPrintKit(true);
+    return subscribe(event => {
       if (event.type === 'settings' || event.type === 'reconnected') void rt.refreshPrintKit(true);
     });
-  }, [live, rt]);
+  }, [subscribe, rt]);
   const cfg = useTerminalSettings(api, home.settings, live, fatal, true);
   const settings = cfg.settings;
   const sells = canSell(cfg.role);

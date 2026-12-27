@@ -407,6 +407,22 @@ describe('önceki adisyonlar (D1-2)', () => {
 });
 
 describe('kilit ve oturum (D1-13, D1-14)', () => {
+  it('kilitliyken değişen fiş ayarını PIN ile dönünce beklemeden alır', async () => {
+    const { loadKit } = await import('./offline/localPrint');
+    const s = server();
+    let printer = 'A';
+    s.routes['GET /pos/print/kit'] = () => ({ version: 1, printers: [], billPrinterId: printer });
+    s.routes['POST /pos/session/pin'] = { ...session, sessionToken: 'pss_yeni' };
+    renderPos(s.routes);
+    await waitFor(() => expect(loadKit()?.billPrinterId).toBe('A'));
+    await userEvent.click(await screen.findByRole('button', { name: 'Ekranı kilitle' }));
+    await screen.findByRole('region', { name: 'PIN ile doğrudan giriş' });
+    printer = 'B';
+    await userEvent.keyboard('2580');
+    await screen.findByRole('button', { name: 'Ekranı kilitle' });
+    await waitFor(() => expect(loadKit()?.billPrinterId).toBe('B'));
+  });
+
   it('Kilitle oturumu sunucuda bitirir; çevrimdışıyken kuyruğa yazar, bağlanınca gönderir', async () => {
     const s = server();
     const api = renderPos(s.routes);
