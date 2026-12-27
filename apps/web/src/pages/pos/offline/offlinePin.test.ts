@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../../api/client';
 import { classifyPosError } from '../posApi';
 import { createPosDb } from './idb';
-import { NO_RECORD_TEXT, offlineAvailability, offlineLogin, PIN_LOCK_MS, PIN_RECORD_TTL_MS, type PinRecord, rememberPin } from './offlinePin';
+import { NO_RECORD_TEXT, offlineAvailability, offlineLogin, PIN_LOCK_MS, PIN_RECORD_TTL_MS, type PinRecord, rememberPin, syncQrOnly } from './offlinePin';
 
 const ayse = { membershipId: 'm-ayse', name: 'Ayşe Yılmaz', initials: 'AY' };
 const TOKEN = 'pss_gizli_oturum_jetonu_123';
@@ -89,4 +89,33 @@ describe('çevrimdışı PIN (§6)', () => {
     const codes = results.map((r) => (r.status === 'rejected' ? (r.reason as ApiError).code : 'OK'));
     expect(codes).toEqual(['POS_PIN_INVALID', 'POS_PIN_INVALID', 'POS_PIN_INVALID', 'POS_PIN_INVALID', 'POS_OFFLINE_PIN_LOCKED', 'POS_OFFLINE_PIN_LOCKED']);
   });
+});
+
+it('yalnız QR durumunda eski PIN giriş vermez ve kayıt yeniden oluşmaz', async () => {
+  const db = await setup();
+  const staff = { ...ayse, qrOnly: true };
+  const err = await failWith(offlineLogin(db, 'term-1', staff, '4826', { now: T0 + 1000 }));
+  expect(err.code).toBe('POS_QR_ONLY');
+  await rememberPin(db, { terminalId: 'term-1', staff, pin: '4826', session }, { iterations: 1000, now: T0 + 1000 });
+  expect(await offlineAvailability(db, 'term-1', T0 + 2000)).toEqual({});
+});
+
+it('geciken yerel kayıt QR zorunluluğunu geri alamaz, diğer görevli ve terminal korunur', async () => {
+  const db = await setup();
+  const other = { ...ayse, membershipId: 'm-2' };
+  const save = (staff: typeof ayse, terminalId = 'term-1') =>
+    rememberPin(db, { terminalId, staff, pin: '4826', session: { ...session, staff } }, { iterations: 1000, now: T0 });
+  await save(other);
+  await save(ayse, 'term-2');
+  const late = save(ayse);
+  await syncQrOnly(db, 'term-1', [{ ...ayse, qrOnly: true }, other]);
+  await late;
+  const login = () => offlineLogin(db, 'term-1', ayse, '4826', { now: T0 + 1000 });
+  await expect(login()).rejects.toMatchObject({ code: 'POS_QR_ONLY' });
+  expect(await offlineAvailability(db, 'term-1', T0 + 1000)).toEqual({ 'm-2': { ok: true } });
+  expect(await offlineAvailability(db, 'term-2', T0 + 1000)).toEqual({ 'm-ayse': { ok: true } });
+  await syncQrOnly(db, 'term-1', [{ ...ayse, qrOnly: false }]);
+  await expect(login()).rejects.toThrow();
+  await save(ayse);
+  await expect(login()).resolves.toMatchObject({ staff: ayse });
 });

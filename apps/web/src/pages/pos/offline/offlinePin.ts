@@ -103,9 +103,13 @@ async function derive(pin: string, salt: Uint8Array, iterations: number): Promis
 /** Çevrimiçi başarılı girişten sonra: kaydı oluşturur / yeniler (sayaç sıfırlanır). */
 export async function rememberPin(
   db: PosDb,
-  input: { terminalId: string; staff: { membershipId: string; name: string; initials: string }; pin: string; session: StaffSession },
+  input: { terminalId: string; staff: { membershipId: string; name: string; initials: string; qrOnly?: boolean }; pin: string; session: StaffSession },
   opts: { iterations?: number; now?: number } = {},
 ): Promise<void> {
+  const id = keyOf(input.terminalId, input.staff.membershipId);
+  if (input.staff.qrOnly) return revokePin(db, input.terminalId, input.staff.membershipId);
+  const generation = revoked.get(db)?.get(id);
+  if (generation?.blocked) return;
   const iterations = opts.iterations ?? PIN_ITERATIONS;
   const salt = random(16);
   const iv = random(12);
@@ -127,7 +131,10 @@ export async function rememberPin(
     fails: 0,
     lockedUntil: null,
   };
-  await db.put('pins', rec, rec.key);
+  await serialized(id, async () => {
+    if (generation !== revoked.get(db)?.get(id)) return;
+    await db.put('pins', rec, rec.key);
+  });
 }
 
 /** Bu terminalde kimin çevrimdışı girebileceği. */
@@ -149,10 +156,12 @@ export async function offlineAvailability(db: PosDb, terminalId: string, now = D
 /** Aynı kişinin denemeleri sırayla: aynı anda gelen tahminlerin her biri sayaca yazılır. */
 const attemptChains = new Map<string, Promise<unknown>>();
 
-export function offlineLogin(db: PosDb, terminalId: string, staff: { membershipId: string; name: string; initials: string }, pin: string, opts: { now?: number } = {}): Promise<OfflineStaffSession> {
-  const key = keyOf(terminalId, staff.membershipId);
+// Eski girişin geç tamamlanan yazımı, QR zorunluluğunu geri alamaz.
+const revoked = new WeakMap<PosDb, Map<string, { blocked: boolean }>>();
+
+function serialized<T>(key: string, work: () => Promise<T>): Promise<T> {
   const prev = attemptChains.get(key) ?? Promise.resolve();
-  const run = prev.then(() => attempt(db, terminalId, staff, pin, opts));
+  const run = prev.then(work);
   const tail = run.catch(() => undefined);
   attemptChains.set(key, tail);
   void tail.then(() => {
@@ -161,7 +170,38 @@ export function offlineLogin(db: PosDb, terminalId: string, staff: { membershipI
   return run;
 }
 
-async function attempt(db: PosDb, terminalId: string, staff: { membershipId: string; name: string; initials: string }, pin: string, opts: { now?: number }): Promise<OfflineStaffSession> {
+export function revokePin(db: PosDb, terminalId: string, membershipId: string) {
+  const key = keyOf(terminalId, membershipId);
+  const map = revoked.get(db) ?? new Map<string, { blocked: boolean }>();
+  revoked.set(db, map);
+  map.set(key, { blocked: true });
+  return serialized(key, () => db.delete('pins', key));
+}
+
+export async function syncQrOnly(db: PosDb, terminalId: string, staff: { membershipId: string; qrOnly?: boolean }[]) {
+  await Promise.all(staff.map(person => {
+    if (person.qrOnly) return revokePin(db, terminalId, person.membershipId);
+    const key = keyOf(terminalId, person.membershipId);
+    const map = revoked.get(db);
+    if (person.qrOnly === false && map?.get(key)?.blocked) map.set(key, { blocked: false });
+  }));
+}
+
+const qrRequired = () => new ApiError(403, 'Bu hesap için telefonunuzla QR kodu okutun.', 'POS_QR_ONLY');
+
+export function offlineLogin(db: PosDb, terminalId: string, staff: { membershipId: string; name: string; initials: string; qrOnly?: boolean }, pin: string, opts: { now?: number } = {}): Promise<OfflineStaffSession> {
+  const key = keyOf(terminalId, staff.membershipId);
+  if (staff.qrOnly) return revokePin(db, terminalId, staff.membershipId).then(() => { throw qrRequired(); });
+  return serialized(key, async () => {
+    const generation = revoked.get(db)?.get(key);
+    if (generation?.blocked) throw qrRequired();
+    const result = await attempt(db, terminalId, staff, pin, opts);
+    if (generation !== revoked.get(db)?.get(key)) throw qrRequired();
+    return result;
+  });
+}
+
+async function attempt(db: PosDb, terminalId: string, staff: { membershipId: string; name: string; initials: string; qrOnly?: boolean }, pin: string, opts: { now?: number }): Promise<OfflineStaffSession> {
   const now = opts.now ?? Date.now();
   const key = keyOf(terminalId, staff.membershipId);
   const rec = await db.get<PinRecord>('pins', key);

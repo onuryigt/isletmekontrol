@@ -120,13 +120,15 @@ export function PinScreen({
     const saved: unknown = JSON.parse(localStorage.getItem('ik.pos.recent.' + home.terminal.id) ?? '[]');
     if (Array.isArray(saved)) recent = [...new Set(saved.filter((id): id is string => typeof id === 'string'))];
   } catch { /* İlk kullanım. */ }
-  const [selected, setSelected] = useState<Staff | null>(() => (home.staff.length === 1 ? home.staff[0] : null));
+  const [choice, setSelected] = useState<Staff | null>(() => (home.staff.length === 1 ? home.staff[0] : null));
+  const selected = home.staff.find(person => person.membershipId === choice?.membershipId) ?? null;
   const selectedCard = useRef<HTMLElement>(null);
   useEffect(() => {
     // Personel listesinde aşağı kaydırılmışsa yeni kartın ilk satırı kesilmesin.
     if (selected && home.staff.length > 1) selectedCard.current?.scrollIntoView?.({ block: 'nearest' });
   }, [selected, home.staff.length]);
-  const direct = !!directLogin && home.staff.length > 1;
+  const pinStaff = home.staff.filter(person => !person.qrOnly);
+  const direct = !!directLogin && home.staff.length > 1 && pinStaff.length > 0;
   const qrPanel = useRef<HTMLDivElement>(null);
   const cover = usePinCover();
   const register = useRegister();
@@ -172,11 +174,21 @@ export function PinScreen({
           <div className="pin-panel">
             {home.settings?.role === 'KDS' && <Button href="/mutfak" variant="contained" sx={{ minHeight: 48 }}>{t('Mutfak ekranını aç', 'Kitchen display')}</Button>}
             {(selected || showDirect) && <div>
-              <Typography className="pin-title" component="h1" sx={{ fontFamily: FONT_DISPLAY }}>{t('PIN ile giriş', 'Enter your PIN')}</Typography>
+              <Typography className="pin-title" component="h1" sx={{ fontFamily: FONT_DISPLAY }}>{selected?.qrOnly ? t('Telefonla giriş', 'Sign in by phone') : t('PIN ile giriş', 'Enter your PIN')}</Typography>
               <Typography className="pin-desc" color={ds.ink2}>{[branchName, name].filter(Boolean).join(' · ')}</Typography>
             </div>}
             {!selected && <StaffPicker staff={home.staff} recent={recent} onPick={setSelected} offline={offline} compact={showDirect} />}
-            {selected ? (
+            {selected?.qrOnly ? (
+              <Stack spacing={2} ref={selectedCard} component="section">
+                <Typography fontWeight={700}>{selected.name}</Typography>
+                <Typography role="status">{offline?.active
+                  ? t('Telefonla giriş için bağlantı gerekiyor.', 'Phone sign-in requires a connection.')
+                  : t('Bu hesap için telefonunuzla QR kodu okutun.', 'Scan the QR code with your phone for this account.')}</Typography>
+                {!offline?.active && target !== 'shift' && <Button variant="contained" sx={{ minHeight: 48 }}
+                  onClick={() => qrPanel.current?.scrollIntoView?.({ block: 'center' })}>{t('QR kodu göster', 'Show QR code')}</Button>}
+                {home.staff.length > 1 && <Button onClick={() => setSelected(null)}>{t('Geri', 'Back')}</Button>}
+              </Stack>
+            ) : selected ? (
               <Box component="section" className="pin-pad" ref={selectedCard} aria-label={t('Personel PIN girişi', 'Staff PIN sign-in')}>
                 <PinPad
                   staff={selected}
@@ -190,7 +202,7 @@ export function PinScreen({
               </Box>
             ) : showDirect && directLogin && (
               <section className="pin-pad" aria-label={t('PIN ile doğrudan giriş', 'Direct PIN sign-in')}>
-                <PinPad subtitle={t('Adınızı seçmeden girebilirsiniz.', 'You can sign in without choosing your name.')} submitPin={directLogin} autoLength={commonPinLength(home.staff)} onSession={enter} onFatal={onFatal} />
+                <PinPad subtitle={t('Adınızı seçmeden girebilirsiniz.', 'You can sign in without choosing your name.')} submitPin={directLogin} autoLength={commonPinLength(pinStaff)} onSession={enter} onFatal={onFatal} />
               </section>
             )}
           </div>

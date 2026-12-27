@@ -26,7 +26,7 @@ import { PanelMember } from './assistantAccess';
 import { usePosLive } from './floorHooks';
 import type { ConnectivityOptions } from './offline/connectivity';
 import { OfflineProvider } from './offline/OfflineContext';
-import { type OfflineAvailability, offlineAvailability, offlineLogin, rememberPin } from './offline/offlinePin';
+import { type OfflineAvailability, offlineAvailability, offlineLogin, rememberPin, revokePin, syncQrOnly } from './offline/offlinePin';
 import { OfflineRuntime } from './offline/runtime';
 import { OfflineLayer } from './OfflineLayer';
 import { PairScreen } from './PairScreen';
@@ -322,8 +322,15 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
       return false;
     };
     api.home(panelAccountId).then(
-      (h) => {
+      async (h) => {
         if (stopped || !accepts(h)) return;
+        try {
+          await syncQrOnly(rt.db, h.terminal.id, h.staff);
+        } catch (err) {
+          if (!stopped) { setHome(null); setHomeError(err); }
+          return;
+        }
+        if (stopped) return;
         setBlocked(undefined);
         setHome(h);
         setHomeOffline(false);
@@ -418,20 +425,31 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
   /** Çevrimiçi PIN girişi; başarılıysa cihazda çevrimdışı giriş kaydı yenilenir (düz PIN/jeton saklanmaz). */
   const loginOnline = useCallback(
     async (membershipId: string, pin: string): Promise<StaffSession> => {
-      const s = await api.login(membershipId, pin);
       const tid = rt.terminalId;
+      const s = await api.login(membershipId, pin).catch(async err => {
+        if (tid && err instanceof ApiError && err.code === 'POS_QR_ONLY') {
+          await revokePin(rt.db, tid, membershipId);
+          if (rt.terminalId === tid && home?.terminal.id === tid) {
+            const updated = { ...home, staff: home.staff.map(person =>
+              person.membershipId === membershipId ? { ...person, qrOnly: true } : person) };
+            setHome(current => current === home ? updated : current);
+            await rt.snapshots.save('home', updated);
+          }
+        }
+        throw err;
+      });
       if (tid) void rememberPin(rt.db, { terminalId: tid, staff: { membershipId, name: s.staff.name, initials: s.staff.initials }, pin, session: s }, { iterations: pinIterations }).catch(() => undefined);
       return s;
     },
-    [api, rt, pinIterations],
+    [api, rt, pinIterations, home],
   );
 
   /** PIN ekranının girişi: sunucuya ulaşılamıyorsa cihazdaki kayıtla. */
   const login = useCallback(
     async (membershipId: string, pin: string): Promise<StaffSession> => {
-      const staff = home?.staff.find((x) => x.membershipId === membershipId) ?? { membershipId, name: '', initials: '' };
+      const staff = home?.staff.find((x) => x.membershipId === membershipId) ?? { membershipId, name: '', initials: '', qrOnly: false };
       const local = () => offlineLogin(rt.db, rt.terminalId, staff, pin);
-      if (rt.offline) return local();
+      if (rt.offline || staff.qrOnly) return local();
       try {
         return await loginOnline(membershipId, pin);
       } catch (err) {

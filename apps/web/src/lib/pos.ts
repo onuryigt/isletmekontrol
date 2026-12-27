@@ -501,7 +501,7 @@ export interface TerminalInfo {
 export interface TerminalHome {
   minimumVersion?: number;
   terminal: TerminalInfo;
-  staff: { membershipId: string; name: string; initials: string; locked: boolean; /** D1-11: PIN hane sayısı (bilinmiyorsa yok/null). */ pinLength?: number | null }[];
+  staff: { membershipId: string; name: string; initials: string; locked: boolean; qrOnly?: boolean; /** D1-11: PIN hane sayısı (bilinmiyorsa yok/null). */ pinLength?: number | null }[];
   /** POS-3: terminalin rolü ve geçerli ayarı. Eski sunucuda yoktur. */
   settings?: import('./posFloor').TerminalSettings;
 }
