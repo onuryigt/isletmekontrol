@@ -191,3 +191,17 @@ it('basılı üründe ikinci ret önceki uyarının süresi dolunca kaybolmaz', 
   expect([adet('Çay'), adet('Tost')]).toEqual([1, 2]);
   expect(fisler(kasa)).toEqual([{ Çay: 1 }, { Tost: 2 }]);
 });
+
+it('aynı basılı ürünün azaltılması iki kez reddedildiğinde ikinci uyarı yeniden açılır', async () => {
+  const { srv, aktar } = await cakisma(ikiGonderim);
+  await kes(srv);
+  await aktar();
+  await waitFor(() => expect(adet('Tost')).toBe(2));
+  await eksi('Tost');
+  const first = await screen.findByText(RET);
+  await eksi('Tost');
+  await waitFor(() => expect(first).not.toBeInTheDocument());
+  expect(screen.getByText(RET)).toBeVisible();
+  expect(adet('Tost')).toBe(2);
+  expect(fisler(kasa)).toEqual([{ Çay: 1 }, { Tost: 2 }]);
+});

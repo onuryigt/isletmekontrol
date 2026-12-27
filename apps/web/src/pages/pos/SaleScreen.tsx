@@ -19,7 +19,7 @@ import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
 import StickyNote2OutlinedIcon from '@mui/icons-material/StickyNote2Outlined';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Snackbar, Tooltip, Typography } from '@mui/material';
-import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useContext, useEffect, useId, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 
 import { ApiError } from '../../api/client';
 import { errorText } from '../../components/common';
@@ -374,7 +374,16 @@ export function SaleScreen({
   const resumeRequest = useRef(0);
   const [opening, setOpening] = useState<string | null>(null);
   const [openTickets, setOpenTickets] = useState<Ticket[]>([]);
-  const [notice, setNotice] = useState<Notice | null>(null);
+  // Aynı metin peş peşe gelse de her bildirim kendi süresiyle görünür.
+  const [{ notice, sequence }, setNotice] = useReducer(
+    (state: { notice: Notice | null; sequence: number }, action: React.SetStateAction<Notice | null>) => {
+      const next = typeof action === 'function' ? action(state.notice) : action;
+      return next === state.notice ? state : { notice: next, sequence: state.sequence + 1 };
+    },
+    { notice: null, sequence: 0 },
+  );
+  // Eski bildirimin son anda çalışan zamanlayıcısı yenisini kapatamaz.
+  const dismissNotice = () => setNotice(current => current === notice ? null : current);
   useEffect(() => rt.onUi(event => {
     if (event.type === 'paymentTransferred') {
       // Devirden önce yola çıkan liste ve detay, eski hesabı geri getirmesin.
@@ -2130,11 +2139,11 @@ export function SaleScreen({
           </Button>
         </DialogActions>
       </Dialog>
-      <Snackbar sx={{ '&&': { bottom: off.conn.testMode
+      <Snackbar key={sequence} sx={{ '&&': { bottom: off.conn.testMode
         ? 'calc(var(--pos-sale-bar, 0px) + var(--pos-test-bar, 80px) + 24px)'
-        : 'calc(var(--pos-sale-bar, 0px) + 12px)' } }} open={!!notice} autoHideDuration={notice?.sticky ? null : notice?.severity === 'error' ? 8000 : 4000} onClose={(_, r) => r !== 'clickaway' && setNotice(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}>
+        : 'calc(var(--pos-sale-bar, 0px) + 12px)' } }} open={!!notice} autoHideDuration={notice?.sticky ? null : notice?.severity === 'error' ? 8000 : 4000} onClose={(_, r) => r !== 'clickaway' && dismissNotice()} anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}>
         {notice ? (
-          <Alert severity={notice.severity} variant="filled" onClose={() => setNotice(null)} sx={{ minWidth: 320, fontSize: 15 }}>
+          <Alert severity={notice.severity} variant="filled" onClose={dismissNotice} sx={{ minWidth: 320, fontSize: 15 }}>
             {notice.text}
           </Alert>
         ) : undefined}
