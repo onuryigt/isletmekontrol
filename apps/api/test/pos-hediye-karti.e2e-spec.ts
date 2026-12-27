@@ -276,6 +276,75 @@ describe('hediye ve ön ödemeli kart', () => {
     expect(logs).not.toMatch(/Ayşe|\d{16}|AB1234|90532/);
   });
 
+  it('eski panelin ödeme yöntemi formu kart yöntemini bozmaz: sağlayıcı ve tür korunur, arşivlenebilir', async () => {
+    const c = await newCard(group, 10_000);
+    const path = `/pos/payment-methods/${gift}`;
+    const saved = (await api(A).patch(path).send({ name: 'Hediye kartı', kind: 'OTHER', provider: null, shortcut: 'F10' }).expect(200)).body;
+    expect(saved).toMatchObject({ kind: 'ACCOUNT', provider: 'GIFT_CARD', shortcut: 'F10' });
+    expect((await pay(await ticket(), c.number)).ticket.status).toBe('PAID');
+    // Yöntem hâlâ bulunur: grup kaydı ikincisini açmaz.
+    await api(A).patch(`/finance/gift-cards/groups/${group}`).send({ validDays: 365 }).expect(200);
+    expect((await db.query(`SELECT count(*)::int AS n FROM pos_payment_methods WHERE account_id = $1 AND provider = 'GIFT_CARD'`, [A.accountId])).rows[0].n).toBe(1);
+    expect((await api(A).patch(path).send({ provider: null, archived: true }).expect(200)).body).toMatchObject({ provider: 'GIFT_CARD', archivedAt: expect.any(String) });
+    await api(A).patch(path).send({ archived: false }).expect(200);
+  });
+
+  it('aynı kartta iade, ödeme, yükleme ve toplu bakiye aynı anda kilitlenmez', async () => {
+    const g = await newGroup({ name: 'Yoğun' });
+    const c = await newCard(g, 200_000);
+    for (let round = 0; round < 6; round++) {
+      const paid = (await pay(await ticket(), c.number)).ticket;
+      const open = await ticket();
+      const send = (t: ReturnType<typeof C>, tk: any, command: object) => t.post(`/pos/tickets/${tk.id}/commands`).send({ clientOpId: randomUUID(), version: tk.version, ...command });
+      const all = await Promise.all([
+        send(M(), paid, { type: 'REFUND', reason: 'Müşteri iade etti' }),
+        send(C(), open, { type: 'PAY', paymentMethodId: gift, giftCardNumber: c.number }),
+        load(c.id, { amount: 1_000 }),
+        api(A).post('/finance/gift-cards/cards/grant').send({ requestId: randomUUID(), groupId: g, amount: 100, note: 'Yoğunluk' }),
+      ]);
+      expect(all.map((r) => [r.status, r.body.code])).toEqual(all.map(() => [200, undefined]));
+    }
+    expect((await look(c.number)).card.balance).toBe(200_000 - 6 * 10_000 + 6 * 1_100);
+  });
+
+  it('kart üretilirken ve dosyadan alınırken grup kaydedilebilir', async () => {
+    const g = await newGroup({ name: 'Üretim' });
+    for (let round = 0; round < 3; round++) {
+      const send = (path: string, body: object) => api(A).post(`/finance/gift-cards/cards/${path}`).send({ requestId: randomUUID(), groupId: g, ...body });
+      const files = Array.from({ length: 1500 }, (_, i) => ({ number: `U${round}-${10_000 + i}`, amount: 10 }));
+      const work = [send('generate', { count: 2000, amount: 10 }), send('import', { cards: files })].map((r) => r.then((x) => x));
+      const saves = [0, 50, 100, 200, 300, 400].map(async (ms, i) => {
+        await new Promise((r) => setTimeout(r, ms));
+        return api(A).patch(`/finance/gift-cards/groups/${g}`).send({ name: `Üretim ${round}${i}` });
+      });
+      expect((await Promise.all([...work, ...saves])).map((r) => r.status)).toEqual([201, 201, ...saves.map(() => 200)]);
+    }
+  });
+
+  it('kaldırılan gruba aynı anda para yüklenemez: ya yükleme ya kaldırma geçer', async () => {
+    for (let round = 0; round < 6; round++) {
+      const g = await newGroup({ name: `Kapanan ${round}` });
+      const c = await newCard(g);
+      const [l, a] = await Promise.all([load(c.id, { amount: 1_000 }), api(A).patch(`/finance/gift-cards/groups/${g}`).send({ archived: true })]);
+      expect([[200, 409], [409, 200]]).toContainEqual([l.status, a.status]);
+    }
+    // Kaldırma sürerken gelen yükleme onu bekler ve kaldırılmış grubu görür.
+    const g = await newGroup({ name: 'Kapanıyor' });
+    const c = await newCard(g);
+    await db.query('BEGIN');
+    try {
+      await db.query('SELECT 1 FROM ledger_parties WHERE id = (SELECT party_id FROM pos_gift_card_groups WHERE id = $1) FOR UPDATE', [g]);
+      await db.query('UPDATE pos_gift_card_groups SET archived_at = now() WHERE id = $1', [g]);
+      const waiting = load(c.id, { amount: 1_000 }).then((r) => r);
+      await new Promise((r) => setTimeout(r, 500));
+      await db.query('COMMIT');
+      expect((await waiting).body.code).toBe('GIFT_CARD_ARCHIVED');
+    } catch (e) {
+      await db.query('ROLLBACK');
+      throw e;
+    }
+  });
+
   it('numara deneyerek kart bulunamaz: art arda yanlış numaradan sonra kasa bekler', async () => {
     const c = await newCard(group, 100);
     for (let i = 0; i < 12; i++) await C().post('/pos/gift-cards/lookup').send({ number: `9999${i}000` });

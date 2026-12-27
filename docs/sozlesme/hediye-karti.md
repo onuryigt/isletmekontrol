@@ -53,6 +53,10 @@ On dakikada 10 yanlış numaradan sonra kasa 10 dakika bekler (429 `POS_COUPON_L
 
 Ekran gelene kadar "Hediye kartı" yöntemine basılırsa sunucu "Kart numarasını okutun ya da yazın" der (400 `GIFT_CARD_REQUIRED`).
 
+Ödeme yöntemi formu bu yöntemi `provider: null` ile kaydetse de sağlayıcı ve tür korunur; ad, kısayol ve bayraklar değişir, yöntem arşivlenebilir.
+
+Nakit sınırı kart başına sayılır: kart isimsizdir, iki kartın aynı kişinin olduğu bilinmez.
+
 ## Eski sürüme dönüş
 
 Eski sürüm yeni tabloları okumaz. Dönülürse "Hediye kartı" yöntemi arşivlenir; eski sürüm onu sıradan cari yöntemi sayar. O arada kart ödemesi iade edilirse para cariye döner, karta dönmez.
