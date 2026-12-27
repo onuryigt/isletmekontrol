@@ -25,7 +25,7 @@ import { StockOutDto } from './pos3.dto';
 import { terminalSettings } from './profiles.service';
 import { upcomingByTable } from './reservations/upcoming';
 import { lockView } from './tickets.service';
-import { OWNER_FIELDS, seesTicket } from './ticket-visibility';
+import { OWNER_FIELDS, seesTicket, ticketOwner } from './ticket-visibility';
 import { tmsg } from '../i18n/msg';
 
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
@@ -87,6 +87,7 @@ export class PosFloorTerminalService {
         customerLabel: t.customerLabel,
         waiterMembershipId: t.waiterMembershipId,
         waiterName: t.waiterName,
+        ownerMembershipId: ticketOwner(t),
         openedAt: t.openedAt,
         openedByName: t.openedByName,
         lastOrderAt: t.lastOrderAt,

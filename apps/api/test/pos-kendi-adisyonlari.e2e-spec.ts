@@ -37,6 +37,8 @@ describe('yalnız kendi adisyonları', () => {
     const { all } = await floorTickets();
     expect(all.map((t) => t.id).sort()).toEqual([mine.id, other.id, quick.id].sort());
     expect(all.some((t) => t.hidden)).toBe(false);
+    expect(mine.ownerMembershipId).toBe(k.cashier.membershipId);
+    expect(all.find((t) => t.id === other.id).ownerMembershipId).toBe(k.manager.membershipId);
     expect((await k.W().get('/pos/terminal/ops').expect(200)).body.can.viewAllTickets).toBe(true);
     await k.W().get(`/pos/tickets/${other.id}`).expect(200);
   });
@@ -46,7 +48,7 @@ describe('yalnız kendi adisyonları', () => {
     expect((await k.W().get('/pos/terminal/ops').expect(200)).body.can.viewAllTickets).toBe(false);
     const { f, all } = await floorTickets();
     expect(all.map((t) => t.id).sort()).toEqual([mine.id, other.id].sort());
-    expect(all.find((t) => t.id === other.id)).toMatchObject({ hidden: true, total: 0, itemCount: 0, customerName: null, waiterName: k.manager.name });
+    expect(all.find((t) => t.id === other.id)).toMatchObject({ hidden: true, total: 0, itemCount: 0, customerName: null, waiterName: k.manager.name, ownerMembershipId: k.manager.membershipId });
     expect(all.find((t) => t.id === mine.id)).toMatchObject({ total: mine.total, itemCount: 1 });
     expect(f.areas.flatMap((a: any) => a.tables).find((t: any) => t.id === tables[1]).state).not.toBe('EMPTY');
     expect((await k.W().get('/pos/tickets').query({ view: 'OPEN' }).expect(200)).body.map((t: any) => t.id)).toEqual([mine.id]);
