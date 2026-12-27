@@ -9798,6 +9798,11 @@ model PosDiscount {
   noteRequired Boolean  @default(false) @map("note_required")
   /// Bu türü kullanabilecek roller; boş: herkes.
   roleIds      String[] @default([]) @map("role_ids") @db.Uuid
+  /// Geçerli olduğu şubeler; boş: hepsi.
+  branchIds     String[] @default([]) @map("branch_ids") @db.Uuid
+  /// [{ categoryId, value }]: kategoriye göre oran (on binde). Listede olmayan ürün `value` oranını alır; 0 indirilmez.
+  categoryRates Json     @default("[]") @map("category_rates")
+  nameI18n      Json?    @map("name_i18n")
   /// Pasif tür terminalde görünmez ve kullanılamaz (arşivden ayrı).
   active       Boolean  @default(true)
   archivedAt DateTime? @map("archived_at")

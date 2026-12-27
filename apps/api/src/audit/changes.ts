@@ -130,6 +130,7 @@ const FIELDS: Record<string, readonly [label: string, kind: ChangeKind]> = {
   items: [tmsg('Ürünler'), 'list'],
   categories: [tmsg('Kategoriler'), 'list'],
   branches: [tmsg('Şubeler'), 'list'],
+  categoryRates: [tmsg('Kategori oranları'), 'list'],
   conditions: [tmsg('Kampanya koşulları'), 'list'],
   accountsEnabled: [tmsg('Cari hesaba satış'), 'bool'],
   excludeAccountFromAvg: [tmsg('Cari satış ortalamaya girmez'), 'bool'],

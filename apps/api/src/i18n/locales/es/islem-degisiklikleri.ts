@@ -123,6 +123,7 @@ const dict: Record<string, string> = {
   "Merkez onayı ister": "Requiere aprobación de la central",
   "Denetimi geçti": "Inspección superada",
   "Sınav puanı": "Nota del examen",
+  "Kategori oranları": "Porcentajes por categoría",
 };
 
 export default dict;

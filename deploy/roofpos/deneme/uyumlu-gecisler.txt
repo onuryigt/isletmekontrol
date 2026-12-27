@@ -63,3 +63,5 @@
 20270301279400_api_adisyon_iptal_izni 4dab1e765f7fd6e6e6a132030da1a2be6344716296f82ef6d6cc209c54df34a1
 # Boş geçilebilen sütunlar ve genişleyen kural; eski sürüm iade bağını okumaz, iadeli faturanın açık tutarını eskisi gibi gösterir.
 20270301279500_fatura_iade_bagi 3ad3e328a534fc1ed39c74b8d8657890eb557c46c2ab247c69f90737b6d30b7c
+# Yalnız boş değerli yeni sütunlar; eski sürüm okumaz. Eski sürüme dönülecekse kategori oranlı ve şubeye özel indirimler pasife alınır (docs/sozlesme/indirim-kapsami.md).
+20270301280000_indirim_kapsami ab215b59cf88d7b889c06a8c833afe7f9164fb9142ae99a00d7b96a939276f73
