@@ -20,7 +20,7 @@ import type { PayMode, TerminalHome, Ticket, TicketCommand, TicketLine, TicketPa
 import type { PosSettingsValues } from '../../../lib/posFloor';
 import { type ApprovalAction, type ApprovalRequest, errorCode, type TerminalOps } from '../../../lib/posTicketOps';
 import { type PayConfirm, PaymentDialog, type PayStep } from '../PaymentDialog';
-import { conflictTicket, type PosApi } from '../posApi';
+import { conflictTicket, isRetryable, newOpId, type PosApi } from '../posApi';
 import { useLanguage } from '../terminalLanguage';
 import { matchesClosedTicket } from './closedTicketCheck';
 import { AccountPicker } from './AccountPicker';
@@ -1116,6 +1116,8 @@ export function ClosedTicketAction({ action: sp, api, retryDelays, ops, can, onC
   }), [api, current]);
   const reasonsOps = ops as unknown as { reasons?: Record<string, { name: string }[] | undefined> } | null;
   const hint = (has: boolean) => (has ? null : 'Yetkiniz yok: yönetici onayı gerekir.');
+  // Yalnız bu pencerenin belirsiz kalan gönderimi. Yönetici bilgilerini saklama.
+  const pendingRefund = useRef<{ ticketId: string; key: string; clientOpId: string } | null>(null);
   // ---- Kapanmış adisyon: iade, yeniden açma ----
   const direct = useCallback(
     async (ticket: Ticket, cmd: TicketCommand, action: string, label: string, amount: number) => {
@@ -1124,15 +1126,32 @@ export function ClosedTicketAction({ action: sp, api, retryDelays, ops, can, onC
         return null;
       });
       if (!current) throw new ApiError(503, 'Adisyon doğrulanamadı. İşlem gönderilmedi. Bağlantıyı kontrol edip yeniden deneyin.');
+      const pending = action === 'REFUND' && pendingRefund.current?.ticketId === ticket.id ? pendingRefund.current : null;
+      const key = JSON.stringify([current.version, cmd, amount]);
+      if (pending && (pending.key !== key || !matchesClosedTicket(ticket, current) || refundBasis(current) !== refundBasis(ticket))) {
+        if (current.id === ticket.id && current.version >= ticket.version) setFresh(current);
+        throw new ApiError(409, t('İade tutarı doğrulanamadı. Adisyonu kontrol edin.', 'The refund amount could not be confirmed. Check the ticket.'), 'POS_REFUND_UNCERTAIN');
+      }
       if (!matchesClosedTicket(ticket, current) || (action === 'REFUND' && refundBasis(current) !== refundBasis(ticket))) {
         if (action === 'REFUND' && current.id === ticket.id && current.version >= ticket.version) setFresh(current);
         throw new ApiError(409, t('Adisyon bu sırada değişti. Yeni tutarı kontrol edip yeniden onaylayın.', 'The ticket has changed. Check the new amount and confirm again.'));
       }
       ticket = current;
-      return approval.run((a) => sendDirect(api, ticket, { ...cmd, ...(a ? { approval: a } : {}) } as TicketCommand, { retryDelays }), `${label} · #${ticket.number}`, undefined,
+      const send = async (approved: TicketCommand) => {
+        const clientOpId = pending?.clientOpId ?? newOpId();
+        try {
+          const result = await sendDirect(api, ticket, approved, { retryDelays, clientOpId });
+          if (action === 'REFUND') pendingRefund.current = null;
+          return result;
+        } catch (err) {
+          if (action === 'REFUND' && isRetryable(err)) pendingRefund.current = { ticketId: ticket.id, key, clientOpId };
+          throw err;
+        }
+      };
+      return approval.run((a) => send({ ...cmd, ...(a ? { approval: a } : {}) } as TicketCommand), `${label} · #${ticket.number}`, undefined,
         { ticket, cmd, sent: () => { onClose(); notify({ severity: 'info', text: `#${ticket.number} için onay istendi.` }); } }).catch((err) => {
         // Sunucu yetkiyi onay penceresi açmadan reddederse (eski sürüm) elle onay.
-        if ((err as { code?: string }).code === 'FORBIDDEN') return approval.run((a) => sendDirect(api, ticket, { ...cmd, approval: a } as TicketCommand, { retryDelays }), label, APPROVAL(action, label, amount));
+        if ((err as { code?: string }).code === 'FORBIDDEN') return approval.run((a) => send({ ...cmd, approval: a } as TicketCommand), label, APPROVAL(action, label, amount));
         throw err;
       });
     },

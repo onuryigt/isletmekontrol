@@ -153,3 +153,32 @@ it('bekleyen iadede eski hesap dönerse de düğme kapalı kalır', async () => 
   expect(await screen.findByRole('button', { name: 'İade bekliyor' })).toBeDisabled();
   expect(command).toHaveBeenCalledOnce();
 });
+
+it.each([true, false])('yanıtı kaybolan kısmi iade ikinci kez işlenmez (ilk istek işlendi: %s)', async applied => {
+  const sale = { ...ticket, lines: [
+    { ...ticket.lines[1], quantity: 4, total: 40000, refundable: { quantity: 4, amount: 40000, service: 0 } },
+  ] } as Ticket;
+  const after = { ...sale, version: 8, refundedTotal: 10000, refundableTotal: 30000, lines: [
+    { ...sale.lines[0], refundedQuantity: 1, refundable: { quantity: 3, amount: 30000, service: 0 } },
+  ] } as Ticket;
+  const command = vi.fn().mockRejectedValueOnce(new ApiError(0, 'Yanıt kayboldu')).mockResolvedValue({ ticket: after });
+  const getTicket = vi.fn().mockResolvedValueOnce(sale).mockResolvedValue(applied ? after : sale);
+  const api = { getTicket, command } as unknown as PosApi;
+  render(<ClosedTicketAction action={{ kind: 'refund', ticket: sale }} api={api} retryDelays={[]} ops={null}
+    can={can} onClose={vi.fn()} onReopened={vi.fn()} notify={vi.fn()} />);
+  await userEvent.click(screen.getByRole('button', { name: 'Kalem seç' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Tatlı iade adedi artır' }));
+  await userEvent.click(screen.getAllByRole('radio')[0]);
+  const submit = () => screen.getByRole('button', { name: /^İade et · ₺100,00/ });
+  await userEvent.click(submit());
+  expect(command).toHaveBeenCalledOnce();
+  await userEvent.click(submit());
+  if (applied) {
+    expect(await screen.findByRole('button', { name: 'İade bekliyor' })).toBeDisabled();
+    screen.getByRole('button', { name: 'İade bekliyor' }).click();
+    expect(command).toHaveBeenCalledOnce();
+  } else {
+    expect(command).toHaveBeenCalledTimes(2);
+    expect(command.mock.calls[1][1]).toEqual(command.mock.calls[0][1]);
+  }
+});

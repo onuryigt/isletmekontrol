@@ -36,7 +36,10 @@ export function RefundDialog({ loadPreview, ticket, reasons, hint, onSubmit, onC
   const ds = useDs();
   const { t } = useLanguage();
   const [mode, setMode] = useState<'FULL' | 'PARTIAL'>('FULL');
-  const [qty, setQty] = useState<Map<string, number>>(() => new Map());
+  // Aynı üründen hâlâ iade edilebilir adet kalsa da önceki onay taşınmaz.
+  const basis = JSON.stringify([ticket.id, ticket.refundedTotal ?? 0, ticket.refundableTotal]);
+  const [selection, setSelection] = useState(() => ({ basis, qty: new Map<string, number>() }));
+  const qty = selection.basis === basis ? selection.qty : new Map<string, number>();
   const [restock, setRestock] = useState(true);
   // Eski hesap yeni bir nesne olarak dönebilir. Aynı pencerede ikinci iade önermeyiz.
   const [unsettledId, setUnsettledId] = useState<Ticket['id'] | null>(null);
@@ -82,7 +85,7 @@ export function RefundDialog({ loadPreview, ticket, reasons, hint, onSubmit, onC
         try {
           await onSubmit({ ...r, restock, ...(mode === 'PARTIAL' ? { lines: picked } : {}) }, amount);
         } catch (err) {
-          if (errorCode(err) === 'POS_REFUND_PENDING') setUnsettledId(ticket.id);
+          if (errorCode(err) === 'POS_REFUND_PENDING' || errorCode(err) === 'POS_REFUND_UNCERTAIN') setUnsettledId(ticket.id);
           throw err;
         }
       }}
@@ -113,7 +116,7 @@ export function RefundDialog({ loadPreview, ticket, reasons, hint, onSubmit, onC
                     {qtyText(max)} adet iade edilebilir{q > 0 && (quote || legacy) && ` · ${fmtMoney(quote?.shares.get(l.id) ?? share(l))}`}
                   </Typography>
                 </Box>
-                <QtyStepper value={q} min={0} max={max} onChange={(n) => setQty((m) => new Map(m).set(l.id, n))} label={`${l.name} iade adedi`} size={48} />
+                <QtyStepper value={q} min={0} max={max} onChange={(n) => setSelection({ basis, qty: new Map(qty).set(l.id, n) })} label={`${l.name} iade adedi`} size={48} />
               </Stack>
             );
           })}
