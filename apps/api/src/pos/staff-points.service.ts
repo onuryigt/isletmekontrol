@@ -26,6 +26,7 @@ import { ticketPricing } from './loyalty-pay';
 import { membersWithAccess } from './members';
 import type { TicketCommandDto } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
+import { assertTicketsVisible } from './ticket-visibility';
 import type { ApplyCategoryDto, GrantPointsDto, PutStaffItemDto, PutWalletDto, StaffItemsQueryDto, StaffPurchaseDto } from './pos5-extras.dto';
 import { lineShare } from './split';
 import { freeItemsToday, drinkPlan, effectivePoints, monthlyLimitState, staffItems, StaffItem, staffMonthUsed, walletToday } from './staff-points';
@@ -81,6 +82,7 @@ export class PosStaffPointsService {
   /** Adisyonun ödenmemiş kalemlerinden puanla alınabilenler, puanları ve tutarları. */
   eligible(ctx: StaffCtx, ticketId: string) {
     return this.run(ctx, async (tx) => {
+      await assertTicketsVisible(tx, ctx, [ticketId]);
       const { ticket, live, pricing } = await ticketPricing(tx, ticketId);
       if (ticket.branchId !== ctx.branchId) throw new NotFoundException('Adisyon bulunamadı.');
       const policy = await this.policy(tx, ticket.businessId);
@@ -141,6 +143,7 @@ export class PosStaffPointsService {
   createPurchase(ctx: StaffCtx, ticketId: string, dto: StaffPurchaseDto) {
     this.requirePay(ctx);
     return this.run(ctx, async (tx) => {
+      await assertTicketsVisible(tx, ctx, [ticketId]);
       const { items, ticket } = await this.itemsFor(tx, ctx, ticketId, dto.lines);
       if (!(await this.method(tx, ticket.businessId))) {
         throw new ConflictException({ statusCode: 409, code: 'STAFF_POINTS_METHOD_MISSING', message: 'İşletmede "Personel puanı" ödeme yöntemi tanımlı değil.' });

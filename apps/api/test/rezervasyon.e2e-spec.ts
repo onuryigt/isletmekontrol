@@ -203,6 +203,19 @@ describe('rezervasyon', () => {
       expect((await get(r.id)).status).toBe('CONFIRMED');
     });
 
+    it('başkasının adisyonunu göremeyen kişi misafiri ona oturtamaz; dolu masa uyarısında ayrıntı gelmez', async () => {
+      const open = (await M().post('/pos/tickets').send({ clientOpId: randomUUID(), tableId: T.M30 }).expect(200)).body.ticket;
+      await cmd(M(), open, { type: 'ADD_ITEM', menuItemId: item, quantity: 1 });
+      await M().post(`/pos/tickets/${open.id}/unlock`).expect(200);
+      const url = `/members/${lead.membershipId}/permission-overrides/POS_VIEW_ALL_TICKETS`;
+      await api(A).put(url).send({ effect: 'REVOKE', note: 'Yalnız kendi masaları' }).expect(200);
+      const r = await create({ ...later(5), tableIds: [T.M30] });
+      expect((await act(r, 'seat', {}, 409)).tickets).toEqual([{ id: open.id, number: open.number, hidden: true }]);
+      expect((await act(r, 'seat', { ticketId: open.id }, 403)).code).toBe('POS_TICKET_NOT_YOURS');
+      expect((await M().get('/pos/tickets/' + open.id).expect(200)).body).toMatchObject({ customerName: null });
+      await api(A).delete(url).expect(200);
+    });
+
     it('masa taşınınca rezervasyon yeni masayı tutar, eski masalar boşalır', async () => {
       const seated = await act(await create({ ...later(5), tableIds: [T.M15, T.M16] }), 'seat');
       const t = await ticketOf(seated.ticket.id);

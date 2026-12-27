@@ -20,6 +20,7 @@ import { takeCash } from './cash-limit';
 import { businessDayAt } from './drawer/session-day';
 import { loyaltyQuote } from './loyalty-pay';
 import type { StaffCtx } from './pos-auth.service';
+import { assertTicketsVisible } from './ticket-visibility';
 import type { CollectDto, CreatePosAccountDto, MatchAccountDto, ReverseCollectionDto } from './pos5-extras.dto';
 import { escapeLike, trContains } from '../db/tr-search';
 
@@ -452,6 +453,9 @@ export class PosAccountsService {
 
   /** Ödeme ekranı: adisyonun sadakat durumu ve önerilen tutar. */
   loyalty(ctx: StaffCtx, ticketId: string) {
-    return this.run(ctx, (tx) => loyaltyQuote(tx, ctx, ticketId));
+    return this.run(ctx, async (tx) => {
+      await assertTicketsVisible(tx, ctx, [ticketId]);
+      return loyaltyQuote(tx, ctx, ticketId);
+    });
   }
 }

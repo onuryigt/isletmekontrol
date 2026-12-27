@@ -82,6 +82,8 @@ const sozluk: Record<string, string> = {
   "Misafirin gelmeme geçmişini ve engel notunu gör, misafiri engelle": "View a guest’s no-show history and block note, and block the guest",
   "Satış ekranında adisyonu başka masaya taşı": "Move a ticket to another table on the sales screen",
   "Satış ekranında masaları (adisyonları) birleştir ve birleştirmeyi geri al": "Merge tables (tickets) and undo the merge on the sales screen",
+  "Satış ekranında başkasının adisyonlarını gör ve aç; kapalıysa yalnız kendi adisyonlarını görür": "See and open other staff's tickets on the sales screen; when off, only their own tickets are shown",
+  "Satış ekranında farklı bölümlerin masalarını (adisyonlarını) birleştir; masa birleştirme yetkisiyle birlikte geçerlidir": "Merge tables (tickets) from different areas on the sales screen; works together with the table merge permission",
   "Satış ekranında ürünleri adisyonlar ve masalar arasında taşı": "Move items between tickets and tables on the sales screen",
   "Satış ekranında ikram yap": "Give complimentary items on the sales screen",
   "Satış ekranında kayda geçmiş ürünü (kalemi) iptal et": "Cancel a recorded item (line) on the sales screen",

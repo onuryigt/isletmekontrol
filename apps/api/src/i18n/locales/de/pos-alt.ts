@@ -310,6 +310,7 @@ const sozluk: Record<string, string> = {
   "Kurye çağrısını kontrol edin.": "Prüfen Sie den Kurierruf.",
   "Köprü terminali aynı şubedeki bir terminal olmalı.": "Das Bridge-Terminal muss ein Terminal derselben Filiale sein.",
   "Kısa bir kurulum sorusu yazın. Kişisel veri, bağlantı, kod veya şifre eklemeyin.": "Geben Sie eine kurze Einrichtungsfrage ein. Fügen Sie keine personenbezogenen Daten, Links, Codes oder Passwörter hinzu.",
+  "Fişsiz iade": "Erstattung ohne Beleg",
   "Kısmi iade": "Teilerstattung",
   "Limit": "Limit",
   "Limit (TL)": "Limit (TL)",
@@ -725,6 +726,8 @@ const sozluk: Record<string, string> = {
   "Bu müşteri türünde geçerli değil.": "Für diesen Kundentyp nicht gültig.",
   "Başlangıç tarihini kontrol edin; en çok bir yıl sonrası girilebilir.": "Prüfen Sie das Startdatum; es darf höchstens ein Jahr in der Zukunft liegen.",
   "Oran girilmedi": "Satz nicht eingetragen",
+  "Bu müşteriye tanımlı değil.": "Für diesen Kunden nicht festgelegt.",
+  "Kampanyadaki üye bu işletmede bulunamadı.": "Das Mitglied der Aktion wurde in diesem Betrieb nicht gefunden.",
 };
 
 export default sozluk;

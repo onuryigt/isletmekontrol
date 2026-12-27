@@ -22,6 +22,7 @@ import { Access } from '../../access/access';
 import { PrismaService, Tx } from '../../db/prisma.service';
 import { tmsg } from '../../i18n/msg';
 import type { StaffCtx, TerminalCtx } from '../pos-auth.service';
+import { assertTicketsVisible } from '../ticket-visibility';
 import { QR_TIMEOUT_MS } from '../card-terminal';
 import { FEE_KIND } from '../delivery-fee';
 import { paymentSums } from '../payments';
@@ -194,6 +195,7 @@ export class PosCustomerDisplayService {
       if (dto.ticketId) {
         const t = await tx.posTicket.findUnique({ where: { id: dto.ticketId }, select: { branchId: true } });
         if (!t || t.branchId !== ctx.branchId) throw new NotFoundException('Adisyon bulunamadı.');
+        await assertTicketsVisible(tx, ctx, [dto.ticketId]);
       }
       if ((dto.mode === 'CART' || dto.mode === 'PAYING') && !dto.ticketId) throw bad('POS_DISPLAY_INVALID', tmsg('Adisyon gösterilecekse adisyon seçin.'));
       const data: Record<string, unknown> = {};

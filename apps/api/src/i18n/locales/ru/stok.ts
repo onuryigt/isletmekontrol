@@ -846,6 +846,21 @@ const sozluk: Record<string, string> = {
   "Liste adı zorunlu.": "Укажите название списка.",
   "Hazır liste, kategori ya da ürün seçimiyle birlikte kullanılamaz.": "Готовый список нельзя использовать вместе с выбором категорий или товаров.",
   "Miktar en çok 4 ondalık haneli bir sayı olmalı.": "Количество должно быть числом не более чем с 4 знаками после запятой.",
+  "Aynı parça iki kez yazılmış. Miktarlarını toplayıp tek satır yapın.": "Одна и та же часть указана дважды. Сложите количество в одной строке.",
+  "Bu parçalama zaten geri alınmış.": "Эта разделка уже отменена.",
+  "Birimi parçalanan ürünle kıyaslanamayan parça var. Bütün parçalara maliyet payı yazın.": "Единица измерения одной из частей несопоставима с разделываемым продуктом. Укажите долю себестоимости для всех частей.",
+  "En az bir parça ekleyin.": "Добавьте хотя бы одну часть.",
+  "Maliyet payını ya bütün parçalara yazın ya da hiçbirine yazmayın.": "Укажите долю себестоимости для всех частей или ни для одной.",
+  "Parçalama bulunamadı.": "Разделка не найдена.",
+  "Parçalanan ürün parçaların arasında olamaz.": "Разделываемый продукт не может быть среди частей.",
+  "Parçaların maliyet payları toplamı yüzde 100 olmalı.": "Сумма долей себестоимости частей должна составлять 100 процентов.",
+  "Parçaların toplamı parçalanan miktardan fazla olamaz.": "Сумма частей не может превышать разделываемое количество.",
+  "{ad} arşivde; parçalamada kullanılamaz.": "{ad} в архиве и не может использоваться при разделке.",
+  "{ad}: {lotNo} partisi geri çağrıldı; üretimde kullanılamaz.": "{ad}: партия {lotNo} отозвана, использовать в производстве нельзя.",
+  "{ad}: {lotNo} partisi karantinada; üretimde kullanılamaz.": "{ad}: партия {lotNo} на карантине, использовать в производстве нельзя.",
+  "{ad}: {lotNo} partisinin bir kısmı kullanılmış, {miktar} {birim} kalmış. Geri alınamaz.": "{ad}: часть партии {lotNo} израсходована, осталось {miktar} {birim}. Отмена невозможна.",
+  "{ad}: parti takibi bu üretimden sonra açılmış. Geri alınırsa başka partinin malı düşerdi; stok düzeltmesi yapın.": "{ad}: учёт по партиям включён после этого производства. Отмена списала бы товар из другой партии; сделайте корректировку остатка.",
+  "{ad} deposu arşivde; önce arşivden geri alın.": "Склад {ad} в архиве. Сначала восстановите его.",
 };
 
 export default sozluk;

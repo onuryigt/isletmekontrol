@@ -101,13 +101,13 @@ export function checkMinimum(price: { total: number }, minimum: number, show: bo
 export async function quote(tx: Tx, ctx: TerminalCtx, cart: Awaited<ReturnType<typeof validateCart>>, ticket?: PosTicket, customerRef: string | null | undefined = ticket?.customerRef, orderType: 'DINE_IN' | 'TAKEAWAY' = 'TAKEAWAY') {
   const { accountId, branchId, businessId, timezone } = ctx;
   const selectedIds = ticket?.selectedPromoIds ?? [];
-  const { promos, usage, customerUsage, customerTypeId, lostCoupons } = await ticketPromotions(tx, ctx, selectedIds, { customerRef, ticketId: ticket?.id, frozen: ticket?.customerErasedAt ? ticket.promoNotes : null });
+  const { promos, usage, customerUsage, customerTypeId, memberId, lostCoupons } = await ticketPromotions(tx, ctx, selectedIds, { customerRef, ticketId: ticket?.id, frozen: ticket?.customerErasedAt ? ticket.promoNotes : null });
   const existing = ticket ? (await ticketPromoLines(tx, ticket.id)).promoLines : [];
   const frozen = ticket && livePayments({ payments: await tx.posTicketPayment.findMany({
     where: { accountId, ticketId: ticket.id }, select: { status: true },
   }) }).length > 0;
   const promo = applyPromotions(frozen ? [] : promos, [...existing, ...cart], {
-    now: new Date(), timezone, orderType: ticket?.orderType ?? orderType, branchId, hasCustomer: !!customerRef, customerTypeId, selectedIds, usage, customerUsage, lostCoupons,
+    now: new Date(), timezone, orderType: ticket?.orderType ?? orderType, branchId, hasCustomer: !!customerRef, customerTypeId, memberId, selectedIds, usage, customerUsage, lostCoupons,
   });
   const rows = ticket ? await tx.posTicketLine.findMany({ where: { accountId, ticketId: ticket.id, removedAt: null } }) : [];
   const pricing = priceTicket([

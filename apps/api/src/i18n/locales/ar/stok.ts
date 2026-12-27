@@ -846,6 +846,21 @@ const sozluk: Record<string, string> = {
   "Liste adı zorunlu.": "اسم القائمة مطلوب.",
   "Hazır liste, kategori ya da ürün seçimiyle birlikte kullanılamaz.": "لا يمكن استخدام القائمة الجاهزة مع تحديد فئات أو منتجات.",
   "Miktar en çok 4 ondalık haneli bir sayı olmalı.": "يجب أن تكون الكمية رقماً بأربع منازل عشرية كحد أقصى.",
+  "Aynı parça iki kez yazılmış. Miktarlarını toplayıp tek satır yapın.": "القطعة نفسها مكتوبة مرتين. اجمع الكميات في سطر واحد.",
+  "Bu parçalama zaten geri alınmış.": "تم التراجع عن هذا التقطيع مسبقًا.",
+  "Birimi parçalanan ürünle kıyaslanamayan parça var. Bütün parçalara maliyet payı yazın.": "توجد قطعة لا يمكن مقارنة وحدتها بالمنتج المقطّع. اكتب حصة التكلفة لكل القطع.",
+  "En az bir parça ekleyin.": "أضف قطعة واحدة على الأقل.",
+  "Maliyet payını ya bütün parçalara yazın ya da hiçbirine yazmayın.": "اكتب حصة التكلفة لكل القطع أو لا تكتبها لأي منها.",
+  "Parçalama bulunamadı.": "لم يتم العثور على التقطيع.",
+  "Parçalanan ürün parçaların arasında olamaz.": "لا يمكن أن يكون المنتج المقطّع ضمن القطع.",
+  "Parçaların maliyet payları toplamı yüzde 100 olmalı.": "يجب أن يكون مجموع حصص تكلفة القطع 100 بالمئة.",
+  "Parçaların toplamı parçalanan miktardan fazla olamaz.": "لا يمكن أن يتجاوز مجموع القطع الكمية المقطّعة.",
+  "{ad} arşivde; parçalamada kullanılamaz.": "{ad} مؤرشف ولا يمكن استخدامه في التقطيع.",
+  "{ad}: {lotNo} partisi geri çağrıldı; üretimde kullanılamaz.": "{ad}: تم استرجاع الدفعة {lotNo}؛ لا يمكن استخدامها في الإنتاج.",
+  "{ad}: {lotNo} partisi karantinada; üretimde kullanılamaz.": "{ad}: الدفعة {lotNo} في الحجر؛ لا يمكن استخدامها في الإنتاج.",
+  "{ad}: {lotNo} partisinin bir kısmı kullanılmış, {miktar} {birim} kalmış. Geri alınamaz.": "{ad}: استُخدم جزء من الدفعة {lotNo} وبقي {miktar} {birim}. لا يمكن التراجع.",
+  "{ad}: parti takibi bu üretimden sonra açılmış. Geri alınırsa başka partinin malı düşerdi; stok düzeltmesi yapın.": "{ad}: فُعّل تتبع الدفعات بعد هذا الإنتاج. التراجع عنه سيخصم بضاعة من دفعة أخرى؛ أجرِ تسوية للمخزون.",
+  "{ad} deposu arşivde; önce arşivden geri alın.": "المستودع {ad} مؤرشف؛ استعده أولاً.",
 };
 
 export default sozluk;

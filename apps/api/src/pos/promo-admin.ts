@@ -22,9 +22,10 @@ import { lineTotal } from './money';
 import { HHMM, PatchPromotionDto, PromotionDto, PromotionOrderDto, SimulatePromotionDto } from './ops.dto';
 import { lockTypes } from './delivery/customer-types';
 import type { StaffCtx } from './pos-auth.service';
+import { assertTicketsVisible } from './ticket-visibility';
 import { priceTicket } from './pricing';
-import { CouponReason, manualChoices, promoDefOf } from './promo-ops';
-import { usageCounts } from './promo-rights';
+import { CouponReason, customerTypeOf, manualChoices, promoDefOf } from './promo-ops';
+import { customerRights, entitledMember, holdsPromoRight, memberByRef, usageCounts } from './promo-rights';
 import { applyPromotions, formatPromoWindow, localDateRange, PROMO_STATUS_LABEL, promoStatus, type PromoLine, type PromotionDef } from './promotions';
 import { promoNotesView, promoNoteText } from './promo-note-language';
 import { prepareLanguage } from '../i18n/language';
@@ -92,6 +93,7 @@ export function promoData(dto: PromotionDto, timezone: string) {
     branchIds: dto.branchIds ?? [],
     requireCustomer: dto.requireCustomer ?? false,
     customerTypeIds: [...new Set(dto.customerTypeIds ?? [])],
+    memberIds: [...new Set(dto.memberIds ?? [])],
     startsAt: range.startsAt,
     endsAt: range.endsAt,
     // Haftalık program doluysa gün ve günlük saat yerine geçer (boşaltılır).
@@ -131,6 +133,9 @@ export async function checkPromoScope(tx: Tx, businessId: string, dto: Promotion
   const types = [...new Set(dto.customerTypeIds ?? [])];
   if (types.length) await lockTypes(tx, businessId);
   if (types.length && await tx.posCustomerType.count({ where: { businessId, archivedAt: null, id: { in: types } } }) !== types.length) throw invalid(tmsg('Kampanyadaki müşteri türü bu işletmede bulunamadı.'));
+  // Silinen üye sayılır: kampanyası başkasına açılmaz, düzenlemesi de kilitlenmez.
+  const members = [...new Set(dto.memberIds ?? [])];
+  if (members.length && await tx.loyaltyMember.count({ where: { businessId, id: { in: members } } }) !== members.length) throw invalid(tmsg('Kampanyadaki üye bu işletmede bulunamadı.'));
   if (items.length && await tx.posMenuItem.count({ where: { businessId, id: { in: items } } }) !== items.length) throw invalid(tmsg('Kampanyadaki ürün bu işletmede bulunamadı.'));
   if (categories.length && await tx.posMenuCategory.count({ where: { businessId, id: { in: categories } } }) !== categories.length) throw invalid(tmsg('Kampanyadaki kategori bu işletmede bulunamadı.'));
   if (branches.length && await tx.branch.count({ where: { businessId, id: { in: branches } } }) !== branches.length) throw invalid(tmsg('Kampanyadaki şube bu işletmede bulunamadı.'));
@@ -208,6 +213,8 @@ export async function promotionRows(tx: Tx, businessId: string, timezone: string
   const now = new Date();
   const stats = await usageStats(tx, businessId, now);
   const held = await usageCounts(tx, businessId, rows.map((r) => r.id));
+  const memberIds = [...new Set(rows.flatMap((r) => r.memberIds))];
+  const members = new Map((memberIds.length ? await tx.loyaltyMember.findMany({ where: { businessId, id: { in: memberIds } }, select: { id: true, name: true } }) : []).map((m) => [m.id, m]));
   return rows.map(({ accountId: _a, businessId: _b, ...p }) => {
     const st = promoStatus(p, now, timezone);
     const s = stats.get(p.id) ?? { last30: { ...EMPTY }, allTime: { ...EMPTY } };
@@ -216,6 +223,8 @@ export async function promotionRows(tx: Tx, businessId: string, timezone: string
     return {
       ...rest,
       kind: promotionKind(p),
+      /** Kişiye özel kampanyanın üyeleri. */
+      members: p.memberIds.flatMap((id) => members.get(id) ?? []),
       archived: !!archivedAt,
       archivedAt,
       activeNow: st.status === 'ACTIVE',
@@ -426,7 +435,7 @@ export class PosPromoService {
       const branchId = dto.branchId ?? '';
       const evalDefs = defs.map((d) => ({ ...d, createdAt: null, ...(!dto.branchId && { branchIds: [] }) }));
       const promoLines: PromoLine[] = lines.map((l) => ({ id: l.key, menuItemId: l.item.id, categoryId: l.categoryId, quantity: l.quantity, unitGross: l.unitPrice, gross: l.gross, at: l.at, excluded: l.excluded }));
-      const res = applyPromotions(evalDefs, promoLines, { now: at, timezone, orderType: dto.orderType ?? 'DINE_IN', branchId, hasCustomer: !!dto.hasCustomer || !!dto.customerTypeId, customerTypeId: dto.customerTypeId, selectedIds: [...selected], usage, explainAll: true });
+      const res = applyPromotions(evalDefs, promoLines, { now: at, timezone, orderType: dto.orderType ?? 'DINE_IN', branchId, hasCustomer: !!dto.hasCustomer || !!dto.customerTypeId || !!dto.memberId, customerTypeId: dto.customerTypeId, memberId: dto.memberId, selectedIds: [...selected], usage, explainAll: true });
       const pricing = priceTicket(
         lines.map((l) => ({ id: l.key, parentLineId: null, unitPrice: l.unitPrice, quantity: l.quantity, taxRateBp: l.item.taxRateBp, promoAmount: res.lines.get(l.key)?.amount ?? 0 })),
         { promoAmount: res.ticket.amount },
@@ -448,6 +457,23 @@ export class PosPromoService {
 
   /** Terminal: elle seçilebilir kampanyalar (adisyona göre uygun mu, değilse neden). */
   terminalPromotions(ctx: StaffCtx, ticketId: string | undefined) {
-    return this.db.run({ accountId: ctx.accountId }, async (tx) => ({ promotions: await manualChoices(tx, ctx, ticketId ?? null) }));
+    return this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      await assertTicketsVisible(tx, ctx, [ticketId]);
+      const promotions = await manualChoices(tx, ctx, ticketId ?? null);
+      const t = ticketId ? await tx.posTicket.findUnique({ where: { id: ticketId }, select: { customerRef: true, customerErasedAt: true, status: true, channel: true, reopenedAt: true, payments: { select: { status: true, createdAt: true } } } }) : null;
+      if (!t?.customerRef || t.customerErasedAt) return { promotions, customerRights: [] };
+      const member = await memberByRef(tx, ctx.businessId, t.customerRef);
+      const customerTypeId = await customerTypeOf(tx, ctx, t.customerRef, { ticketId });
+      return { promotions, customerRights: await customerRights(tx, ctx.businessId, { ref: t.customerRef, memberId: entitledMember(member), customerTypeId, branchId: ctx.branchId, ticketId: holdsPromoRight(t, t.payments) ? undefined : ticketId }) };
+    });
+  }
+
+  /** Panel: üyenin kişiye özel ve müşteri başına sınırlı kampanyaları, kalan hakkıyla. */
+  memberRights(access: Access, memberId: string) {
+    return this.db.run(access, async (tx) => {
+      const m = await tx.loyaltyMember.findFirst({ where: { id: memberId, accountId: access.accountId, deletedAt: null }, select: { id: true, name: true, code: true, businessId: true, archivedAt: true, frozenAt: true } });
+      if (!m || !access.coversBusiness(PERM, m.businessId)) throw new NotFoundException('Üye bulunamadı.');
+      return { member: { id: m.id, name: m.name }, promotions: m.archivedAt ? [] : await customerRights(tx, m.businessId, { ref: `c:${m.code}`, memberId: entitledMember(m) }) };
+    });
   }
 }

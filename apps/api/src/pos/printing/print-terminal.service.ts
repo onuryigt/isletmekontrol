@@ -9,6 +9,7 @@ import type { PosPrinter, PosPrintJob } from '@prisma/client';
 import { PrismaService, type Tx } from '../../db/prisma.service';
 import { i18nOf } from '../catalog-extras';
 import type { StaffCtx } from '../pos-auth.service';
+import { assertTicketsVisible } from '../ticket-visibility';
 import { channelOf } from '../kitchen/board';
 import { isReprint } from './print-queue-machine';
 import { billPrinter } from './terminal-print';
@@ -35,6 +36,9 @@ export function requestStatus(jobs: { status: string }[]): string {
   if (jobs.some((j) => j.status === 'PENDING')) return 'PENDING';
   return 'DISPATCHED';
 }
+
+/** Müşterinin tutarlarını taşıyan fişler. */
+const MONEY_RECEIPTS: string[] = ['BILL', 'RECEIPT'];
 
 @Injectable()
 export class PosPrintTerminalService {
@@ -191,6 +195,7 @@ export class PosPrintTerminalService {
         code: 'POS_TICKET_NOT_FOUND',
         message: 'Adisyon bulunamadı.',
       });
+    await assertTicketsVisible(tx, ctx, [t.id]);
     return t;
   }
 
@@ -421,13 +426,15 @@ export class PosPrintTerminalService {
   }
 
   private guard(ctx: StaffCtx) {
-    return (job: PosPrintJob) => {
+    return async (job: PosPrintJob, tx: Tx) => {
       if (job.branchId !== ctx.branchId)
         throw new NotFoundException({
           statusCode: 404,
           code: 'POS_PRINT_JOB_NOT_FOUND',
           message: 'Yazdırma işi bulunamadı.',
         });
+      // Mutfak fişini herkes yeniden bastırır (yazıcı arızası beklemez); tutar taşıyan fiş adisyonun iznine bağlıdır.
+      if (MONEY_RECEIPTS.includes(job.kind)) await assertTicketsVisible(tx, ctx, [job.ticketId]);
     };
   }
 

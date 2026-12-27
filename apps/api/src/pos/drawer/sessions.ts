@@ -48,6 +48,7 @@ export const dayMoney = async (tx: Tx, p: Period): Promise<MoneyRows> => moneyRo
 
 /** Bir ya da birkaç açılışa yazılmış para. `outside`: aynı iadenin, hiçbir kasaya girmemiş ödemeye ait parçaları. */
 export async function sessionMoney(tx: Tx, branchId: string, ids: string[]): Promise<MoneyRows & { outside: MoneyRows['refunds'] }> {
+  if (!ids.length) return { payments: [], refunds: [], collections: [], outside: [] };
   const list = Prisma.sql`(${Prisma.join(ids.map(id => Prisma.sql`${id}::uuid`))})`;
   const rows = await tenderRows(tx, branchId, { payments: Prisma.sql`AND y.drawer_session_id IN ${list}`,
     refunds: Prisma.sql`AND r.drawer_session_id IN ${list} AND ${DONE}`, collections: { drawerSessionId: { in: ids } } });

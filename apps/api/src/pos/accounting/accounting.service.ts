@@ -42,7 +42,8 @@ export function dayStart(date: string, timeZone: string) {
   return new Date(guess.getTime() - (local - guess.getTime()));
 }
 
-type RefundPart = { paymentId?: string; kind?: string; name?: string; amount?: number; status?: string };
+/** `methodId` yalnız fişsiz iadededir: bağlı ödeme yoktur. */
+type RefundPart = { paymentId?: string; methodId?: string; kind?: string; name?: string; amount?: number; status?: string };
 
 /** Adisyonun satış (seq 0) ya da iade (seq n) tahsilatları. */
 export function tendersOf(t: Ticket, seq: number): { tenders: TenderIn[]; pending: boolean } | null {
@@ -58,7 +59,7 @@ export function tendersOf(t: Ticket, seq: number): { tenders: TenderIn[]; pendin
     tenders: parts.map((p) => {
       const pay = byPayment(p.paymentId);
       return {
-        methodKey: pay ? methodKey(pay) : 'kind-' + (p.kind ?? 'OTHER'),
+        methodKey: pay ? methodKey(pay) : p.methodId ?? 'kind-' + (p.kind ?? 'OTHER'),
         name: pay?.name ?? p.name ?? 'Bilinmeyen yöntem',
         amount: p.amount ?? 0,
         partyId: pay?.partyId ?? t.partyId ?? null,
@@ -251,8 +252,8 @@ export class PosAccountingService implements OnModuleInit, OnModuleDestroy {
   // ---- aday adisyonlar ----
   private async candidates(tx: Tx, s: BranchScope, row: PosAccountingSettings, trigger: Trigger, kind: 'SALE' | 'REFUND', limit: number): Promise<Candidate[]> {
     const manual = trigger === 'MANUAL';
+    const from = dayStart(row.transferFrom.toISOString().slice(0, 10), s.timezone);
     if (kind === 'SALE') {
-      const from = dayStart(row.transferFrom.toISOString().slice(0, 10), s.timezone);
       const rows = await tx.$queryRaw<{ id: string }[]>`
         SELECT t.id FROM pos_tickets t
         LEFT JOIN pos_accounting_transfers x ON x.account_id = t.account_id AND x.ticket_id = t.id AND x.seq = 0
@@ -264,10 +265,12 @@ export class PosAccountingService implements OnModuleInit, OnModuleDestroy {
     }
     const rows = await tx.$queryRaw<{ ticketId: string; seq: number }[]>`
       SELECT r.ticket_id AS "ticketId", r.seq FROM pos_refunds r
-      JOIN pos_accounting_transfers s0 ON s0.account_id = r.account_id AND s0.ticket_id = r.ticket_id AND s0.seq = 0 AND s0.status = 'OK'
+      LEFT JOIN pos_accounting_transfers s0 ON s0.account_id = r.account_id AND s0.ticket_id = r.ticket_id AND s0.seq = 0 AND s0.status = 'OK'
       LEFT JOIN pos_accounting_transfers x ON x.account_id = r.account_id AND x.ticket_id = r.ticket_id AND x.seq = r.seq
       WHERE r.account_id = ${s.accountId}::uuid AND r.branch_id = ${s.branchId}::uuid
         AND r.kind <> 'OPEN_RETURN'
+        -- Fişsiz iadenin önce aktarılacak satışı yoktur; aktarımın başladığı günden sonrası gider.
+        AND (s0.id IS NOT NULL OR (r.kind = 'LOOSE' AND r.created_at >= ${from}))
         AND (x.id IS NULL OR (x.status = 'FAILED' AND (${manual} OR x.attempts < ${MAX_AUTO_ATTEMPTS})))
       ORDER BY r.created_at ASC LIMIT ${limit}`;
     return rows.map((r) => ({ ticketId: r.ticketId, seq: Number(r.seq) }));

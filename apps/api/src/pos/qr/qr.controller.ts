@@ -31,6 +31,11 @@ export class QrController {
   @Header('Cache-Control', 'private, no-store')
   @RateLimit({ name: 'pos-receipt-status', limit: 240, windowSec: 60, by: ['ip'] })
   receiptStatus(@Body('token') token: unknown) { return this.qr.receiptStatus(token); }
+  @Post('receipt')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  @RateLimit({ name: 'pos-digital-receipt', limit: 60, windowSec: 60, by: ['ip'] })
+  digitalReceipt(@Body('token') token: unknown) { return this.qr.digitalReceipt(token); }
   @Post('track')
   track(@Headers('x-menu-token') token: string, @Body() dto: TrackDto) { return this.qr.track(token, dto); }
   @Post('feedback')

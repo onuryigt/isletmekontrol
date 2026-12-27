@@ -129,7 +129,7 @@ describe('X ve Z dökümü', () => {
     const system = expected(1000,[{ kind: 'DROP', amount: 400 }],80,payments,refunds,collections);
     const count = declaration({ sessionId: 'a', cash: 1560, banks: [{ name: 'Bir',amount: 750 }], mobile: 510, carryOver: 0 },system);
     const carried = { total: 100, open: 100, earlier: 0, tickets: [{ ticketId: 'a', number: 1, open: 100, earlier: 0 }], payments: [] };
-    await saveClosing(tx as never, {} as never, { businessDate: new Date(day), sessions: [{ id: 'a' }], stats: { receiptTotal: 1800 }, money: { payments, refunds, collections },
+    await saveClosing(tx as never, {} as never, { businessDate: new Date(day), sessions: [{ id: 'a' }], stats: { receiptTotal: 1800, receipts: 3 }, earlier: { part: 1, days: [], from: null, total: 0, receipts: 0, cash: 0, card: 0, plans: [] }, money: { payments, refunds, collections },
       totals: { opening: 1000, carryOver: 0, system, count, noTillMobile: 0 }, closes: true, coversUntil: null, uncounted: { payments: [], refunds: [], collections: [] }, carried, detail: {},
       fiscalZ: { from: now.toISOString(), to: new Date(+now + 86400000).toISOString(), status: 'PENDING', expected: 1800, devices: [] } } as never,now);
     expect(tx.posDayClose.create).toHaveBeenCalledWith({ data: expect.objectContaining({ cashTotal: 800,cardTotal: 500,total: 1800 }) });
