@@ -454,7 +454,7 @@ const ProductGrid = memo(function ProductGrid({
               setRetrying(true);
               try { await onRetry(); } finally { setRetrying(false); }
             }}>
-              {t('Tekrar dene', 'Try again')}
+              {t('Tekrar dene', 'Retry')}
             </Button>
           )}>
             {errorText(error)}

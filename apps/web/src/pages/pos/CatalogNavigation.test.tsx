@@ -7,6 +7,23 @@ import { ALL, CatalogPane, CategoryRail } from './CatalogPane';
 const drinks = { id: 'tea', name: 'Sıcak içecekler' } as SaleCategory;
 
 describe('Dokunmatik ürün seçimi', () => {
+  it.each([
+    ['tr', 'Tekrar dene'], ['en', 'Retry'], ['nl', 'Opnieuw proberen'], ['ru', 'Повторить'],
+    ['uz', 'Qayta urinish'], ['pl', 'Ponów'], ['ro', 'Reîncearcă'], ['sr', 'Pokušaj ponovo'],
+  ])('menü yeniden yükleme düğmesi terminal dilinde görünür (%s)', (language, label) => {
+    const previous = localStorage.getItem('ik.pos.language');
+    try {
+      localStorage.setItem('ik.pos.language', language);
+      render(<CatalogPane items={[]} allItems={[]} colors={new Map()} categoryNames={new Map()}
+        onAdd={vi.fn()} inTicket={new Map()} loading={false} error={new Error('Yüklenemedi')}
+        query="" onRetry={vi.fn()} />);
+      expect(screen.getByRole('button', { name: label })).toBeEnabled();
+    } finally {
+      if (previous === null) localStorage.removeItem('ik.pos.language');
+      else localStorage.setItem('ik.pos.language', previous);
+    }
+  });
+
   it('ilk menü hatasında aynı isteği iki kez başlatmadan yeniden dener', async () => {
     let finish!: () => void;
     const waiting = new Promise<void>(resolve => { finish = resolve; });
