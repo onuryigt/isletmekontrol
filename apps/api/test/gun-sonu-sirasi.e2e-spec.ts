@@ -25,18 +25,28 @@ describe('gün sonu ve raporlarda eşit satırların sırası', () => {
     await k.db.query('COMMIT');
   }
 
-  /** Her satırı sondan başa yeniden yazar: içerik aynı kalır, diskteki sıra ters döner. */
+  /**
+   * Her tabloyu diske ters sırayla yeniden yazar; içerik aynı kalır. Satırları tek tek güncellemek
+   * yetmez: tabloda başka denemelerin satırları da vardır, sayfa sonundaki boşluğa sığan satır yerinde kalır.
+   */
   async function reverseRows() {
-    for (const table of TABLES) {
-      // Boşluklar önce toplanır; yoksa yeni satır eski bir boşluğa oturabilir.
-      await k.db.query(`VACUUM FULL ${table}`);
-      const rows = (await k.db.query(`SELECT id FROM ${table} WHERE account_id = $1 ORDER BY ctid DESC`, [k.A.accountId])).rows;
-      await rewrite(table, `UPDATE ${table} SET id = id WHERE id = $1`, rows.map(r => [r.id]));
-      const now = (await k.db.query(`SELECT id FROM ${table} WHERE account_id = $1 ORDER BY ctid`, [k.A.accountId])).rows;
-      // Küçük bir satır sayfa sonundaki boşluğa sığabilir; çiftlerin çoğunun yer değiştirmiş olması aranır.
-      const at = new Map(now.map((r, i) => [r.id, i]));
-      const pairs = rows.flatMap((a, i) => rows.slice(i + 1).map(b => at.get(a.id)! < at.get(b.id)!));
-      if (pairs.length) expect([table, pairs.filter(Boolean).length > pairs.length * 0.7]).toEqual([table, true]);
+    const order = async (table: string) => (await k.db.query(`SELECT id FROM ${table} WHERE account_id = $1 ORDER BY ctid`, [k.A.accountId])).rows.map(r => r.id);
+    await k.db.query('CREATE TABLE public.ters_sira (id uuid PRIMARY KEY, n bigint NOT NULL)');
+    await k.db.query(`CREATE FUNCTION public.ters_sira_no(uuid) RETURNS bigint LANGUAGE sql IMMUTABLE AS 'SELECT n FROM public.ters_sira WHERE id = $1'`);
+    try {
+      for (const table of TABLES) {
+        const before = await order(table);
+        await k.db.query('TRUNCATE public.ters_sira');
+        await k.db.query(`INSERT INTO public.ters_sira SELECT id, row_number() OVER (ORDER BY ctid DESC) FROM ${table}`);
+        await k.db.query(`CREATE INDEX ters_sira_dizin ON ${table} (public.ters_sira_no(id))`);
+        await k.db.query(`CLUSTER ${table} USING ters_sira_dizin`);
+        await k.db.query('DROP INDEX ters_sira_dizin');
+        expect([table, await order(table)]).toEqual([table, before.reverse()]);
+      }
+    } finally {
+      await k.db.query('DROP INDEX IF EXISTS ters_sira_dizin');
+      await k.db.query('DROP FUNCTION public.ters_sira_no(uuid)');
+      await k.db.query('DROP TABLE public.ters_sira');
     }
   }
 

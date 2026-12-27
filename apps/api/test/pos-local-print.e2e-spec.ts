@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import sharp from 'sharp';
 
 import { uploadRoot } from '../src/workforce/task-photo-storage';
-import { kitchenApp, kitchenSetup, printJobs } from './pos6-kit';
+import { kitchenApp, kitchenSetup, printJobs, slipWords } from './pos6-kit';
 
 jest.setTimeout(120_000);
 
@@ -86,6 +86,36 @@ describe('Kasanın bağlantı yokken bastığı fişler', () => {
     expect((await jobsOf(t.id)).sort()).toEqual([['KITCHEN', 'Fırın yazıcısı', 'PRINTED'], ['RECEIPT', 'Kasa yazıcısı', 'PRINTED']]);
     const after = (await k.db.query(`SELECT count(*)::int AS n FROM pos_print_jobs WHERE kind = 'DRAWER' OR dedupe_key LIKE '%DRAWER%'`)).rows[0].n;
     expect(after).toBe(before);
+  });
+
+  it('ürün başına fişte yalnız kasada basılamayan parça yeniden basılır; ayırt edilemeyen parçalar birlikte basılır', async () => {
+    const lahmacun = await s.item({ name: 'Lahmacun', price: 9000 });
+    await s.admin().put('/pos/routes').send({ businessId: s.A.businessId, items: [pide, lahmacun].map((menuItemId) => ({ menuItemId, stationIds: [oven] })) }).expect(200);
+    await s.printSettings({ singleTicket: false });
+    expect((await s.M().get('/pos/print/kit').expect(200)).body.acceptsPrintedParts).toBe(true);
+    const states = async (id: string) => (await printJobs(k.db, id)).map((j) => j.status).sort();
+    const part = (item: string, count: number) => `${ovenPrinter}:KITCHEN_PART:${item}:1000:${count}`;
+
+    const one = await s.ticket(s.M(), [pide, lahmacun], { save: false });
+    await replay(one, { type: 'SEND', localPrinted: [part(pide, 1)] });
+    const jobs = await printJobs(k.db, one.id);
+    expect(jobs).toHaveLength(2);
+    expect(jobs.map((j) => [slipWords(j.content).includes('PİDE'), j.status === 'PRINTED']).sort()).toEqual([[false, false], [true, true]]);
+
+    const twins = await s.ticket(s.M(), [pide, { menuItemId: pide, note: 'acılı' }, lahmacun], { save: false });
+    await replay(twins, { type: 'SEND', localPrinted: [part(pide, 1), part(lahmacun, 1)] });
+    const after = await printJobs(k.db, twins.id);
+    expect(after).toHaveLength(3);
+    expect(after.filter((j) => j.status === 'PRINTED').map((j) => slipWords(j.content).includes('LAHMACUN'))).toEqual([true]);
+
+    const both = await s.ticket(s.M(), [pide, { menuItemId: pide, note: 'acılı' }, lahmacun], { save: false });
+    await replay(both, { type: 'SEND', localPrinted: [part(pide, 2)] });
+    expect((await printJobs(k.db, both.id)).filter((j) => j.status === 'PRINTED').map((j) => slipWords(j.content).includes('PİDE'))).toEqual([true, true]);
+
+    const wrong = await s.ticket(s.M(), [pide, lahmacun], { save: false });
+    await replay(wrong, { type: 'SEND', localPrinted: [`${ovenPrinter}:KITCHEN_PART:${pide}:3000:1`] });
+    expect(await states(wrong.id)).not.toContain('PRINTED');
+    await s.printSettings({ singleTicket: true });
   });
 
   it('hesap fişinin logosu kasanın yazıcı genişlikleri için pakete girer; bozuk ya da kapalı logo paketi engellemez', async () => {

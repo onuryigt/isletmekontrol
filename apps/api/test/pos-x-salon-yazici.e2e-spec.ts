@@ -80,6 +80,38 @@ describe('X raporunda salon ve yazıcı', () => {
     expect(text(old)).toMatch(/Salon.*Bahçe/);
   });
 
+  it('adisyon durumu: açık adisyonların ürünleri ve ön ödemesi, kapanmışların cirosu ayrı okunur', async () => {
+    const t = k.M();
+    let tk = (await t.post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket;
+    tk = (await k.kit.cmd(t, tk, { type: 'ADD_ITEM', menuItemId: k.items.kebap, quantity: 2 })).ticket;
+    tk = (await k.kit.cmd(t, tk, { type: 'PAY', paymentMethodId: k.methods.cash.id, mode: 'AMOUNT', amount: 5_000 })).ticket;
+    const names = (r: any) => r.products.categories.flatMap((c: any) => c.products.map((p: any) => [p.name, p.quantity])).sort();
+    const all = await read({}), open = await read({ ticketState: 'OPEN' }), closed = await read({ ticketState: 'CLOSED' });
+    expect(all.applied).not.toHaveProperty('ticketState');
+    expect(open.applied.ticketState).toBe('OPEN');
+    expect([all.revenue, open.revenue, closed.revenue]).toEqual([140_000, 0, 140_000]);
+    expect([card(all, 'Açık masa tutarı'), card(open, 'Açık masa tutarı'), card(closed, 'Açık masa tutarı')]).toEqual([70_000, 70_000, 0]);
+    expect(names(open)).toEqual([['Kebap', 2], ['Tatlı', 1]]);
+    expect(open.products.reconcile).toMatchObject({ items: 70_000, difference: 0 });
+    expect(names(closed)).toEqual(names(all));
+    const paid = (r: any) => r.payments.reduce((n: number, p: any) => n + p.amount, 0);
+    expect(paid(open)).toBe(5_000);
+    expect(paid(closed)).toBe(paid(all) - 5_000);
+    // Salonla birlikte: masasız açık adisyon düşer.
+    expect(names(await read({ ticketState: 'OPEN', areaId: garden }))).toEqual([['Tatlı', 1]]);
+    const slip = text(await job((await print({ ticketState: 'OPEN', sections: ['PRODUCTS'] })).body.jobId));
+    expect(slip).toContain('Adisyonlar: Açık');
+    expect(slip).toContain('Kebap');
+    expect(text(await job((await print({ ticketState: 'CLOSED', language: 'en' })).body.jobId))).toContain('Checks: Closed');
+    const panel = (await api().get('/pos-admin/drawers/' + k.A.branchId).query({ ticketState: 'OPEN' }).expect(200)).body;
+    expect([panel.stats.revenue, names(panel.stats)]).toEqual([0, names(open)]);
+    await k.M().get(X).query({ ticketState: 'x' }).expect(400);
+    expect((await k.M().get('/pos/day-end').expect(200)).body.reportTicketStates).toEqual(['OPEN', 'CLOSED']);
+    await k.kit.cmd(t, tk, { type: 'PAY', paymentMethodId: k.methods.cash.id });
+    await k.db.query(`UPDATE pos_tickets SET closed_at = closed_at - interval '3 days' WHERE id = $1`, [tk.id]);
+    await k.db.query(`UPDATE sales SET sold_at = sold_at - interval '3 days' WHERE account_id = $1 AND external_id = $2`, [k.A.accountId, tk.id]);
+  });
+
   it('önceki gün kapanan fişin bugünkü iadesi de kendi salonunda düşer', async () => {
     const { rows } = await k.db.query(`UPDATE pos_tickets SET closed_at = closed_at - interval '1 day' WHERE id IN (SELECT ticket_id FROM pos_refunds WHERE branch_id = $1) RETURNING sale_id`, [k.A.branchId]);
     expect(rows).toHaveLength(1);
