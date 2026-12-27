@@ -93,11 +93,12 @@ it('sonucu bekleyen iadede hesabı yeniden okur, ikinci iadeyi önermez', async 
 
 it('bekleyen iadede hesap okunamazsa da düğme kapalı kalır', async () => {
   const command = vi.fn().mockRejectedValue(new ApiError(409, 'Cihaz iadesi henüz tamamlanmadı.', 'POS_REFUND_PENDING'));
-  mount({ getTicket: vi.fn().mockRejectedValue(new ApiError(0, 'Bağlantı yok')), refundPreview: vi.fn().mockResolvedValue(full()), command });
+  mount({ getTicket: vi.fn().mockResolvedValueOnce(ticket).mockRejectedValue(new ApiError(0, 'Bağlantı yok')), refundPreview: vi.fn().mockResolvedValue(full()), command });
   await screen.findByRole('button', { name: /^İade et ·/ });
   await userEvent.click(screen.getAllByRole('radio')[0]);
   await userEvent.click(screen.getByRole('button', { name: /^İade et ·/ }));
   expect(await screen.findByRole('button', { name: 'İade bekliyor' })).toBeDisabled();
+  expect(command).toHaveBeenCalledOnce();
 });
 
 it('listedeki hesap eskiyse güncel hesabı okuyup tutarı yeniden sorar', async () => {
@@ -141,4 +142,14 @@ it('seçili kalem başka kasada iade edildiyse seçimden düşer, pencere kilitl
   await userEvent.click(screen.getByRole('button', { name: 'Kebap iade adedi artır' }));
   expect(await screen.findByRole('button', { name: 'İade et · ₺300,00 (puan dahil)' })).toBeEnabled();
   expect(command).not.toHaveBeenCalled();
+});
+
+it('bekleyen iadede eski hesap dönerse de düğme kapalı kalır', async () => {
+  const command = vi.fn().mockRejectedValue(new ApiError(409, 'Cihaz iadesi henüz tamamlanmadı.', 'POS_REFUND_PENDING'));
+  mount({ getTicket: vi.fn().mockResolvedValueOnce(ticket).mockResolvedValue({ ...ticket }), refundPreview: vi.fn().mockResolvedValue(full()), command });
+  await screen.findByRole('button', { name: /^İade et ·/ });
+  await userEvent.click(screen.getAllByRole('radio')[0]);
+  await userEvent.click(screen.getByRole('button', { name: /^İade et ·/ }));
+  expect(await screen.findByRole('button', { name: 'İade bekliyor' })).toBeDisabled();
+  expect(command).toHaveBeenCalledOnce();
 });

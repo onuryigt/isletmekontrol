@@ -78,10 +78,10 @@ export function AccountTab({ id, card }: PersonTabProps) {
         </FactGrid>
       </SectionCard>
 
-      <Employment key={id} id={id} person={p} canManage={card.can.manageAccount} />
+      <Employment key={'Employment-' + id} id={id} person={p} canManage={card.can.manageAccount} />
 
       {/* D1-9: satış ekranı PIN'i (yalnız durum; PIN gösterilmez). */}
-      <PosPinSection key={id} membershipId={id} name={p.user.fullName} self={!!p.self} active={p.state !== 'DEPARTED'} till={p.loginType === 'TILL'} />
+      <PosPinSection key={'PosPinSection-' + id} membershipId={id} name={p.user.fullName} self={!!p.self} active={p.state !== 'DEPARTED'} till={p.loginType === 'TILL'} />
 
       {can(access, 'PAYROLL_VIEW') && p.state !== 'DEPARTED' && (
         <SectionCard title={t('Ücret')} subtitle={t('Saatlik ya da aylık ücret ve geçerlilik tarihleri.')} action={<Button onClick={() => setDialog('wage')}>{t('Ücreti aç')}</Button>}>
@@ -125,10 +125,10 @@ export function AccountTab({ id, card }: PersonTabProps) {
         </SectionCard>
       )}
 
-      {dialog === 'member' && <MemberDialog key={id} member={member} roles={roles.data ?? []} changeRole={changeRole} onClose={() => setDialog(null)} />}
+      {dialog === 'member' && <MemberDialog key={'MemberDialog-' + id} member={member} roles={roles.data ?? []} changeRole={changeRole} onClose={() => setDialog(null)} />}
       {dialog === 'wage' && <WageDialog membershipId={id} personName={p.user.fullName} onClose={() => setDialog(null)} />}
-      {dialog === 'depart' && <DepartDialog version={p.version} key={id} id={id} name={p.user.fullName} hiredOn={p.hiredOn} onClose={() => setDialog(null)} />}
-      {dialog === 'rehire' && <RehireDialog key={id} version={p.version} id={id} name={p.user.fullName} hiredOn={p.hiredOn} onClose={() => setDialog(null)} />}
+      {dialog === 'depart' && <DepartDialog version={p.version} key={'DepartDialog-' + id} id={id} name={p.user.fullName} hiredOn={p.hiredOn} onClose={() => setDialog(null)} />}
+      {dialog === 'rehire' && <RehireDialog key={'RehireDialog-' + id} version={p.version} id={id} name={p.user.fullName} hiredOn={p.hiredOn} onClose={() => setDialog(null)} />}
       {dialog === 'transfer' && <TransferDialog id={id} name={p.user.fullName} onClose={() => setDialog(null)} />}
     </Stack>
   );

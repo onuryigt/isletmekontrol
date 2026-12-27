@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 
-/** Alt çubuğun yüksekliği: bildirimler satış düğmelerinin üstüne gelmesin. */
+/** Sabit bildirimler, yazı boyutu ve güvenli alan değişse de satış düğmelerinin üstüne gelmesin. */
 export function usePosBarHeight(name: '--pos-sale-bar' | '--pos-test-bar', visible: boolean) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {

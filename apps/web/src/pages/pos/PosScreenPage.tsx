@@ -26,7 +26,7 @@ import { PanelMember } from './assistantAccess';
 import { usePosLive } from './floorHooks';
 import type { ConnectivityOptions } from './offline/connectivity';
 import { OfflineProvider } from './offline/OfflineContext';
-import { type OfflineAvailability, offlineAvailability, offlineLogin, rememberPin } from './offline/offlinePin';
+import { type OfflineAvailability, offlineAvailability, offlineLogin, rememberPin, revokePin, syncQrOnly } from './offline/offlinePin';
 import { OfflineRuntime } from './offline/runtime';
 import { OfflineLayer } from './OfflineLayer';
 import { PairScreen } from './PairScreen';
@@ -35,7 +35,7 @@ import { DemoLabel } from '../../components/DemoNotice';
 import type { Destination } from './TerminalTools';
 import { shellNav } from './PosShell';
 import { PinScreen } from './PinScreen';
-import { classifyPosError, createPosApi, isRetryable } from './posApi';
+import { isRetryable, canReadSnapshot, classifyPosError, createPosApi } from './posApi';
 import { clearSessionEnds, endSession, flushSessionEnds } from '../../lib/posD1a';
 import { SalesKiosk } from './delivery/SalesKiosk';
 import { ClosingResult, UnknownClosing } from './drawer/Drawer';
@@ -322,13 +322,15 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
       return false;
     };
     api.home(panelAccountId).then(
-      (h) => {
+      async (h) => {
         if (stopped || !accepts(h)) return;
+        // Bellek engeli eşzamanlı kurulur. Yerel diskin yanıtı giriş ekranını bekletmez.
+        void syncQrOnly(rt.db, h.terminal.id, h.staff).catch(() => undefined);
         setBlocked(undefined);
         setHome(h);
         setHomeOffline(false);
         setModuleError(null);
-        rt.setTerminal(h.terminal.id);
+        rt.setTerminal(h.terminal.id, h.terminal);
         void rt.snapshots.save('home', h);
       },
       async (err) => {
@@ -339,13 +341,13 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
           return;
         }
         if (onFatal(err)) return;
-        if (classifyPosError(err) === 'network') {
+        if (canReadSnapshot(err)) {
           // POS-10a: son bilinen halle çevrimdışı açılış.
           const [snap, settings] = await Promise.all([rt.snapshots.load('home'), rt.snapshots.load('settings')]);
           if (stopped) return;
           if (snap) {
             if (!accepts(snap)) return;
-            rt.setTerminal(snap.terminal.id);
+            rt.setTerminal(snap.terminal.id, snap.terminal);
             setHome((cur) => cur ?? (settings ? { ...snap, settings } : snap));
             setHomeOffline(true);
             return;
@@ -370,6 +372,31 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
     prevState.current = conn.state;
     if (homeOffline && was === 'offline' && conn.state !== 'offline') setReload((n) => n + 1);
   }, [homeOffline, conn.state]);
+
+  // QR zorunluluğu kaldırıldığında kilitli ekrandaki personel listesini de tazele.
+  useEffect(() => {
+    if (!home || session || offline || !deviceToken || home.settings?.role === 'KIOSK') return;
+    let stopped = false;
+    let pending = false;
+    const refresh = async () => {
+      if (pending || document.hidden || sessionRef.current) return;
+      pending = true;
+      try {
+        const next = await api.home(panelAccountId);
+        if (stopped || sessionRef.current || next.terminal.id !== home.terminal.id ||
+            next.terminal.accountId !== home.terminal.accountId || next.terminal.businessId !== home.terminal.businessId) return;
+        void syncQrOnly(rt.db, next.terminal.id, next.staff).catch(() => undefined);
+        if (JSON.stringify(next.staff) === JSON.stringify(home.staff)) return;
+        const updated = { ...home, staff: next.staff };
+        setHome(cur => cur === home ? updated : cur);
+        void rt.snapshots.save('home', updated);
+      } catch (err) { if (!stopped && !sessionRef.current) onFatal(err); }
+      finally { pending = false; }
+    };
+    window.addEventListener('focus', refresh);
+    const timer = setInterval(refresh, 60_000);
+    return () => { stopped = true; clearInterval(timer); window.removeEventListener('focus', refresh); };
+  }, [api, home, session, offline, deviceToken, panelAccountId, rt, onFatal]);
 
   // PIN ekranı: bu cihazda kimin çevrimdışı girebileceği.
   const terminalId = home?.terminal.id;
@@ -418,20 +445,31 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
   /** Çevrimiçi PIN girişi; başarılıysa cihazda çevrimdışı giriş kaydı yenilenir (düz PIN/jeton saklanmaz). */
   const loginOnline = useCallback(
     async (membershipId: string, pin: string): Promise<StaffSession> => {
-      const s = await api.login(membershipId, pin);
       const tid = rt.terminalId;
+      const s = await api.login(membershipId, pin).catch(async err => {
+        if (tid && err instanceof ApiError && err.code === 'POS_QR_ONLY') {
+          await revokePin(rt.db, tid, membershipId);
+          if (rt.terminalId === tid && home?.terminal.id === tid) {
+            const updated = { ...home, staff: home.staff.map(person =>
+              person.membershipId === membershipId ? { ...person, qrOnly: true } : person) };
+            setHome(current => current === home ? updated : current);
+            await rt.snapshots.save('home', updated);
+          }
+        }
+        throw err;
+      });
       if (tid) void rememberPin(rt.db, { terminalId: tid, staff: { membershipId, name: s.staff.name, initials: s.staff.initials }, pin, session: s }, { iterations: pinIterations }).catch(() => undefined);
       return s;
     },
-    [api, rt, pinIterations],
+    [api, rt, pinIterations, home],
   );
 
   /** PIN ekranının girişi: sunucuya ulaşılamıyorsa cihazdaki kayıtla. */
   const login = useCallback(
     async (membershipId: string, pin: string): Promise<StaffSession> => {
-      const staff = home?.staff.find((x) => x.membershipId === membershipId) ?? { membershipId, name: '', initials: '' };
+      const staff = home?.staff.find((x) => x.membershipId === membershipId) ?? { membershipId, name: '', initials: '', qrOnly: false };
       const local = () => offlineLogin(rt.db, rt.terminalId, staff, pin);
-      if (rt.offline) return local();
+      if (rt.offline || staff.qrOnly) return local();
       try {
         return await loginOnline(membershipId, pin);
       } catch (err) {
@@ -467,7 +505,7 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
     );
   } else if (!home) {
     if (homeError) {
-      const network = classifyPosError(homeError) === 'network' || offline;
+      const network = canReadSnapshot(homeError) || offline;
       const queued = rt.outbox.size;
       const note = network
         ? 'Bu cihazda çevrimdışı açılış için kayıtlı veri yok: internet varken satış ekranı bir kez açılmalı. İnternet yokken eşleme kaldırılamaz.'
@@ -494,7 +532,7 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
         <TerminalDemoLabel />
         <TerminalRollout terminalId={moduleError ? undefined : terminalId} token={deviceToken} fetchImpl={fetchImpl}>
           {screen}
-          {deviceToken && home && home.settings?.role !== 'KIOSK' && (!closing || session) && <OfflineLayer login={loginOnline} />}
+          {deviceToken && home && home.settings?.role !== 'KIOSK' && (!closing || session) && <OfflineLayer login={loginOnline} staff={home.staff} />}
         </TerminalRollout>
       </LanguageScope.Provider>
     </OfflineProvider>

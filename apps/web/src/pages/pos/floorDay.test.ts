@@ -5,7 +5,8 @@ import type { PosApi } from './posApi';
 
 const runtime = vi.hoisted(() => ({
   offline: false,
-  snapshots: { save: vi.fn(), load: vi.fn() },
+  terminalId: 'desk',
+  snapshots: { cachedAccess: vi.fn(async () => 'own'), save: vi.fn(), load: vi.fn() },
 }));
 vi.mock('./offline/OfflineContext', () => ({ useOfflineOptional: () => ({ rt: runtime }) }));
 
@@ -85,4 +86,42 @@ it('iş günü değişirken çevrimdışı kalırsa son kapanış kesin sayılma
   expect(result.current.floor).toEqual(floor);
   expect(result.current.dayStatusStale).toBe(false);
   expect(get).toHaveBeenCalledTimes(2);
+});
+
+it.each(['birinci', 'ikinci', 'eski'])('kesintide kayıt kişiye göre gösterilir (%s)', async person => {
+  const ticket = { id: 't', waiterMembershipId: 'birinci', customerName: 'Örnek', customerLabel: 'Özel', total: 12000, itemCount: 1 };
+  const full = { ...floor, areas: [{ tables: [{ tickets: [ticket] }] }], quickTickets: [{ ...ticket, id: 'q' }] };
+  const api = { floor: vi.fn().mockResolvedValue(full) } as unknown as PosApi;
+  const first = renderHook(() => useFloor(api, live, vi.fn(), true, 'birinci'));
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  first.unmount();
+  runtime.offline = true;
+  runtime.snapshots.load.mockResolvedValueOnce(person === 'eski' ? full : runtime.snapshots.save.mock.calls[0][1]);
+  const next = renderHook(() => useFloor(api, live, vi.fn(), true, person));
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  const view = next.result.current.floor!;
+  if (person === 'birinci') {
+    expect(view.areas[0].tables[0].tickets[0]).toMatchObject(ticket);
+    expect(view.quickTickets).toHaveLength(1);
+  } else {
+    expect(view.areas[0].tables[0].tickets[0]).toMatchObject({ id: 't', hidden: true, total: 0, itemCount: 0, customerName: null, customerLabel: null });
+    expect(view.quickTickets).toHaveLength(0);
+  }
+  next.unmount();
+});
+
+it.each(['all', 'own'])('kesintide görevli değişince kendi ve ortak hesabını açar (%s)', async access => {
+  runtime.offline = true;
+  runtime.snapshots.cachedAccess.mockResolvedValueOnce(access);
+  const rows = ['ali', 'ayse', null].map((ownerMembershipId, i) => ({
+    id: String(i), ownerMembershipId, waiterMembershipId: null, total: 2400, customerName: 'Konuk',
+  }));
+  runtime.snapshots.load.mockResolvedValueOnce({ ...floor, cachedFor: 'ayse',
+    areas: [{ tables: [{ tickets: rows }] }], quickTickets: rows });
+  const api = { floor: vi.fn() } as unknown as PosApi;
+  const { result } = renderHook(() => useFloor(api, live, vi.fn(), true, 'ali'));
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  const view = result.current.floor!;
+  expect(view.areas[0].tables[0].tickets.map(t => t.total)).toEqual([2400, access === 'all' ? 2400 : 0, 2400]);
+  expect(view.quickTickets.map(t => t.id)).toEqual(access === 'all' ? ['0', '1', '2'] : ['0', '2']);
 });

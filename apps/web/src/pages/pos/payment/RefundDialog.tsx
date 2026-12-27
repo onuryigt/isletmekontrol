@@ -38,8 +38,8 @@ export function RefundDialog({ loadPreview, ticket, reasons, hint, onSubmit, onC
   const [mode, setMode] = useState<'FULL' | 'PARTIAL'>('FULL');
   const [qty, setQty] = useState<Map<string, number>>(() => new Map());
   const [restock, setRestock] = useState(true);
-  // Sonucu belirsiz iade gönderildi: hesap yeniden okunana kadar ikincisi önerilmez.
-  const [unsettled, setUnsettled] = useState<Ticket | null>(null);
+  // Eski hesap yeni bir nesne olarak dönebilir. Aynı pencerede ikinci iade önermeyiz.
+  const [unsettledId, setUnsettledId] = useState<Ticket['id'] | null>(null);
   const lines = ticket.lines.filter((l) => refundable(l) > 0);
   const fullAmount = ticket.refundableTotal ?? Math.max(0, ticket.total - (ticket.refundedTotal ?? 0));
   const returned = new Map<string, number>();
@@ -54,7 +54,7 @@ export function RefundDialog({ loadPreview, ticket, reasons, hint, onSubmit, onC
   const picked = lines.map((l) => ({ lineId: l.id, quantity: pickedOf(l) })).filter((x) => x.quantity > 0);
   const pending = (ticket.refundAttempts ?? []).filter((a) => a.status === 'PENDING');
   const failed = (ticket.refundAttempts ?? []).filter((a) => a.status === 'FAILED');
-  const waiting = !!pending.length || unsettled === ticket;
+  const waiting = !!pending.length || unsettledId === ticket.id;
   const { quote, legacy, loading, error, retry } = useRefundQuote(ticket, mode === 'FULL' ? undefined : picked, waiting, loadPreview);
   const amount = quote?.amount ?? (legacy ? (mode === 'FULL' ? fullAmount : partialAmount) : 0);
 
@@ -82,7 +82,7 @@ export function RefundDialog({ loadPreview, ticket, reasons, hint, onSubmit, onC
         try {
           await onSubmit({ ...r, restock, ...(mode === 'PARTIAL' ? { lines: picked } : {}) }, amount);
         } catch (err) {
-          if (errorCode(err) === 'POS_REFUND_PENDING') setUnsettled(ticket);
+          if (errorCode(err) === 'POS_REFUND_PENDING') setUnsettledId(ticket.id);
           throw err;
         }
       }}

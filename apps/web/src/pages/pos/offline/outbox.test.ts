@@ -100,6 +100,44 @@ describe('anlık görüntüler ve eşitleme günlüğü', () => {
     expect(await b.load('floor')).toBeNull();
   });
 
+  it('liste aynı sürümde gelen "mutfağa gönderildi" bilgisini alır; geç gelen eski liste onu geri almaz', async () => {
+    const s = new Snapshots(memoryDb());
+    const t = (sent: boolean, lines = [{ id: 'l1', sent }]) => ({ id: 'a', version: 2, status: 'OPEN', number: 1, lines }) as never;
+    const sent = async () => (await s.openTickets()).map((x) => x.lines.map((l) => l.sent));
+    await s.saveTicket(t(false));
+    await s.saveOpenTickets([t(true)]);
+    expect(await sent()).toEqual([[true]]);
+    await s.saveOpenTickets([t(false)]);
+    await s.saveTicket(t(false));
+    expect(await sent()).toEqual([[true]]);
+    // Kalemsiz özet, eldeki zengin hali silmez.
+    await s.saveOpenTickets([t(true, [])]);
+    expect(await sent()).toEqual([[true]]);
+  });
+
+  it('kapanan adisyon yeniden açılışta kapalı bilinir; yeniden açılan listeye döner, eski kayıtlar düşer', async () => {
+    const factory = new IDBFactory();
+    let now = Date.parse('2026-12-13T10:00:00Z');
+    const ac = () => new Snapshots(createPosDb(factory), () => now);
+    const t = (id: string, version: number, status: string) => ({ id, version, status, number: 1, lines: [] }) as never;
+    const a = ac();
+    await a.saveTicket(t('a', 1, 'OPEN'));
+    await a.saveTicket(t('a', 2, 'PAID'));
+    await a.saveTicket(t('b', 5, 'CANCELLED'));
+    // Yolda geciken eski hal ve açık listesi kapanmış adisyonu geri getirmez.
+    await a.saveTicket(t('a', 1, 'OPEN'));
+    await a.saveOpenTickets([t('a', 1, 'OPEN')]);
+    const bilinen = async (s: Snapshots) => (await s.closedTickets()).map((x) => [x.id, x.status, x.version]);
+    expect(await ac().openTickets()).toEqual([]);
+    expect(await bilinen(ac())).toEqual([['a', 'PAID', 2], ['b', 'CANCELLED', 5]]);
+    const b = ac();
+    await b.saveTicket(t('a', 3, 'OPEN'));
+    expect(await bilinen(ac())).toEqual([['b', 'CANCELLED', 5]]);
+    expect((await ac().openTickets()).map((x) => x.id)).toEqual(['a']);
+    now += 25 * 3600_000;
+    expect(await bilinen(ac())).toEqual([]);
+  });
+
   it('günlük son 500 kaydı tutar; kesinti sayaçları kalıcıdır ve rapor üretir', async () => {
     const factory = new IDBFactory();
     let now = Date.parse('2026-12-13T10:00:00Z');
@@ -128,4 +166,80 @@ describe('anlık görüntüler ve eşitleme günlüğü', () => {
     expect(again.entries()).toHaveLength(SYNC_LOG_LIMIT);
     expect(await createPosDb(factory).count('synclog')).toBe(SYNC_LOG_LIMIT);
   });
+});
+
+describe('eski kuyrukta basılı ürün artışı', () => {
+  it.each(['aynı', 'başka ürün', 'belirsiz', 'ikinci yazıcı', 'sonraki düzenleme', 'iletildi'])('%s', async durum => {
+    const db = createPosDb(new IDBFactory());
+    const q = new Outbox(db);
+    const lineId = 'tmp-' + OP;
+    const original = { type: 'ADD_ITEM' as const, menuItemId: 'i1', note: 'Acısız', quantity: 1 };
+    await q.add(entry({ opId: OP, cmd: original }));
+    await q.add(entry({
+      cmd: { type: 'SEND', localPrinted: ['bar:KITCHEN:1000'] },
+      hubPrint: {
+        label: 'Bar', at: 1, state: durum === 'belirsiz' ? 'unsure' : 'done',
+        marks: ['bar:KITCHEN:1000'], lines: [{ id: lineId, quantity: 1 }, { id: 'diger', quantity: 1 }],
+        routes: { bar: [durum === 'başka ürün' ? 'diger' : lineId] },
+      },
+    }));
+    const change = { type: 'SET_QUANTITY' as const, quantity: 3, lineId };
+    const edit = await q.add(entry({ cmd: change, maybeSent: durum === 'iletildi' }));
+    await q.add(entry({ cmd: { type: 'SEND', localPrinted: [(durum === 'ikinci yazıcı' ? 'firin' : 'bar') + ':KITCHEN:2000'] } }));
+    if (durum === 'sonraki düzenleme') await q.add(entry({ cmd: { ...change, quantity: 4 } }));
+    const reopened = new Outbox(db);
+    await reopened.ready;
+    expect(reopened.byOp(edit.opId)?.cmd).toEqual(durum === 'aynı' ? { ...original, quantity: 2 } : change);
+    db.close();
+  });
+});
+
+describe('Kayıtlı adisyonların görünürlüğü', () => {
+  const mine = { waiterMembershipId: 'me' };
+  const other = { waiterMembershipId: 'other' };
+  const rows = [mine, other, { waiterMembershipId: null }];
+  const visible = (s: Snapshots) => s.visibleCached('desk', 'me', rows);
+
+  it('sunucu erişimi reddedince eski izin diskten tekrar gelmez', async () => {
+    const factory = new IDBFactory();
+    const s = new Snapshots(createPosDb(factory));
+    await s.saveOps('desk', 'me', { can: { viewAllTickets: true } } as never);
+    expect(await visible(s)).toEqual(rows);
+    await s.saveOps('desk', 'me', null, true);
+    expect(await visible(new Snapshots(createPosDb(factory)))).toEqual([]);
+    expect(await s.loadOps('desk', 'me')).toBeNull();
+  });
+
+  it('süresi dolan geniş izin başka görevlinin hesabını göstermez', async () => {
+    let now = Date.now();
+    const s = new Snapshots(memoryDb(), () => now);
+    await s.saveOps('desk', 'me', { can: { viewAllTickets: true } } as never);
+    now += 25 * 3600_000;
+    expect(await visible(s)).toEqual([mine]);
+  });
+
+  it('eski sürümün eksik alanını ve başka terminalin kısıtını erişim reddi saymaz', async () => {
+    const s = new Snapshots(memoryDb());
+    await s.saveOps('other', 'me', { can: { viewAllTickets: false } } as never);
+    await s.saveOps('desk', 'me', { can: {} } as never);
+    expect(await visible(s)).toEqual(rows);
+    await s.saveOps('desk', 'me', null);
+    expect(await visible(s)).toEqual(rows);
+  });
+});
+
+it('garson, açan kişi, sahipsiz hesap ve eski cihaz ayrımında kişi iznini korur', async () => {
+  const s = new Snapshots(memoryDb());
+  await s.saveOps('desk', 'ali', { can: { viewAllTickets: false } } as never);
+  const rows = [
+    { ownerMembershipId: 'ali', waiterMembershipId: null },
+    { ownerMembershipId: 'ayse', waiterMembershipId: null },
+    { ownerMembershipId: null, waiterMembershipId: 'ayse' },
+    { waiterMembershipId: null },
+    { waiterMembershipId: 'ayse' },
+    { waiterMembershipId: null, fromHub: true },
+    { ownerMembershipId: 'ali', fromHub: true },
+  ];
+  expect(await s.visibleCached('desk', 'ali', rows)).toEqual([rows[0], rows[2], rows[3], rows[6]]);
+  expect(await s.visibleCached('desk', 'other', rows)).toEqual(rows);
 });

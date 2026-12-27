@@ -27,6 +27,22 @@ describe('çalışma ortamı (runtime)', () => {
     }
   });
 
+  it('kapanan adisyon uygulama yeniden açılınca da kapalı bilinir (ana kasa ona ödeme kabul etmesin)', async () => {
+    const idbFactory = new IDBFactory();
+    const ac = () => new OfflineRuntime({ apiBase: '/api', idbFactory, fetchImpl: vi.fn(async () => { throw new TypeError('ağ yok'); }), getDeviceToken: () => 'ipt', getSessionToken: () => null });
+    const once = ac();
+    once.noteTicket({ id: 'tk', version: 4, status: 'PAID', lines: [], payments: [] } as never);
+    await once.snapshots.closedTickets();
+    once.stop();
+    const rt = ac();
+    try {
+      rt.start();
+      await vi.waitFor(() => expect(rt.engine.knownTicket('tk')).toMatchObject({ status: 'PAID', version: 4 }));
+    } finally {
+      rt.stop();
+    }
+  });
+
   it('ödeme kararı gönderim onayından önce masaya eklenmiş gibi gösterilmez', async () => {
     const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: null, fetchImpl: vi.fn(), getDeviceToken: () => 'ipt', getSessionToken: () => null });
     try {
@@ -330,18 +346,228 @@ describe('terminal kuyruk bildirimi', () => {
   });
 
   it('ana kasa bağlantı kesildiği anda fiyatı kesinti kuralıyla hesaplar: saklanan menü eski bağlantı durumunu taşımaz', async () => {
-    writeCachedPackage({ items: [], categories: [] } as unknown as SalePackage);
+    writeCachedPackage({ terminal: { id: 'test' }, items: [], categories: [] } as unknown as SalePackage);
     const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: null, fetchImpl: vi.fn(), getDeviceToken: () => 'ipt', getSessionToken: () => null });
-    const menu = () => (rt as unknown as { hubMenu(): { rules?: { offline?: boolean } | null } }).hubMenu();
+    const menu = () => (rt as unknown as { hubMenu(table: boolean): { pricing?: { offline?: boolean } | null } }).hubMenu(false);
     try {
-      await rt.snapshots.save('ops', { policy: {} } as never);
-      expect(menu().rules?.offline).toBe(false);
+      rt.start();
+      rt.setTerminal('test');
+      rt.notePricing({ policy: {} } as never);
+      expect(menu().pricing?.offline).toBe(false);
       rt.conn.setBrowserOnline(false);
       expect(rt.offline).toBe(true);
-      expect(menu().rules?.offline).toBe(true);
+      expect(menu().pricing?.offline).toBe(true);
     } finally {
       writeCachedPackage(null);
       rt.stop();
     }
+  });
+});
+
+it.each(['DINE_IN', 'TAKEAWAY'] as const)('ana kasa %s fiyatını menü değiştiği anda yeniler', async channel => {
+  const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: null, fetchImpl: vi.fn(), getDeviceToken: () => 'ipt', getSessionToken: () => null });
+  const save = (price: number) => writeCachedPackage({
+    terminal: { id: 't' }, version: String(price), categories: [], optionGroups: [],
+    items: [{ id: 'tea', name: 'Çay', price, kind: 'ITEM', taxRateBp: 0, groupIds: [], slots: [] }],
+  } as unknown as SalePackage, channel);
+  try {
+    rt.engine.stop();
+    rt.setTerminal('t');
+    rt.setStaff({ membershipId: 'm', name: 'Ali' });
+    const open = await rt.newOpenEntry(channel === 'DINE_IN' ? { tableId: 'table' } : {}, false);
+    await rt.outbox.add(open);
+    save(1000);
+    expect(rt.hub.view(open.ticketId)?.ticket.total).toBe(0);
+    save(1200);
+    await rt.outbox.add({
+      opId: crypto.randomUUID(), terminalId: 't', ticketId: open.ticketId, kind: 'COMMAND', membershipId: 'm',
+      staffName: 'Ali', createdAt: new Date().toISOString(), offline: true,
+      cmd: { type: 'ADD_ITEM', menuItemId: 'tea', quantity: 1 },
+    });
+    expect(rt.hub.view(open.ticketId)?.ticket.total).toBe(1200);
+    writeCachedPackage(null);
+    expect(rt.hub.view(open.ticketId)?.ticket.lines[0].incomplete).toBe(true);
+  } finally {
+    writeCachedPackage(null);
+    rt.stop();
+  }
+});
+
+it('başka görevlinin kısmi ödemesi mutfağı bekleyen ürünü düşürmez, gönderim ve kapanış düşürür', () => {
+  const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: null, fetchImpl: vi.fn(), getDeviceToken: () => 'ipt', getSessionToken: () => 'pss' });
+  const synced = (type: string, status = 'OPEN') => rt['onSyncEvent']({
+    type: 'sent', ticket: { id: 't', status }, entry: { ticketId: 't', cmd: { type }, offline: true, membershipId: type === 'PAY' ? 'b' : 'a' },
+  } as Parameters<OfflineRuntime['onSyncEvent']>[0]);
+  try {
+    synced('ADD_ITEM');
+    synced('PAY');
+    expect(rt['kitchenReady']('t')).toBe(true);
+    synced('SEND');
+    expect(rt['kitchenReady']('t')).toBe(false);
+    synced('ADD_ITEM');
+    synced('PAY', 'PAID');
+    expect(rt['kitchenReady']('t')).toBe(false);
+  } finally { rt.stop(); }
+});
+
+describe('ana kasanın sonradan doğruladığı kısmi kart çekimi', () => {
+  it('inceleme temizlenince yalnız doğrulanan işlemin aynı sonuç bildirimini kabul eder', async () => {
+    const opId = crypto.randomUUID();
+    const at = new Date().toISOString();
+    const row = { terminalId: 'ana', originTerminalId: 'ikinci', opId, ticketId: 't1', membershipId: 'm2',
+      ticket: '#41', methodId: 'kart', expectedRemaining: 6000, amount: 6000, card: true, confirmation: true, external: 'CHARGED', at } as const;
+    const payment = { id: 'p1', paymentMethodId: 'kart', amount: 6000, status: 'SUCCESS', kind: 'CARD' };
+    const ticket = { id: 't1', status: 'OPEN', version: 5, total: 12000, paidTotal: 6000, remaining: 6000, payments: [payment], lines: [] };
+    const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: new IDBFactory(), getSessionToken: () => 'session', getDeviceToken: () => 'device',
+      fetchImpl: async url => Response.json(String(url).endsWith(opId) ? { clientOpId: opId, type: 'PAY', ticketId: 't1', applied: true, ticket, payment } : {}) });
+    try {
+      rt.setTerminal('ana');
+      rt.registerSession(session('m1', 'session'));
+      await rt.printReviews.restore(row);
+      const send = (change = {}, terminalId = 'ikinci') => {
+        const cmd = { type: 'PAY', paymentMethodId: 'kart', amount: 6000, expectedRemaining: 6000, mode: 'AMOUNT',
+          cloudResult: { status: 'SUCCESS', paymentId: 'p1', version: 5, remaining: 6000, ...change } } as const;
+        return rt.hub['d'].cloudPayment!({ opId, ticketId: 't1', membershipId: 'm2', staffName: 'Ece',
+          createdAt: at, kind: 'COMMAND', origin: { terminalId, deviceTime: at }, cmd }, 'result');
+      };
+      expect(await send()).toBe(false);
+      expect(await rt.inspectPaymentReview(row, 'm1')).toBe('recorded');
+      await rt.printReviews.remove('ana', opId, row);
+      expect(await send({ paymentId: 'p2' })).toBe(false);
+      expect(await send({ remaining: 100 })).toBe(false);
+      expect(await send({ version: 6 })).toBe(false);
+      expect(await send({}, 'üçüncü')).toBe(false);
+      expect(await send()).toBe(true);
+      expect(await send()).toBe(true);
+      expect(rt.engine.knownTicket('t1')?.remaining).toBe(6000);
+      expect(rt.outbox.entries()).toHaveLength(0);
+    } finally { rt.stop(); }
+  });
+});
+
+it.each(['cloud', 'hub'] as const)('ana kasa değişince bekleyen çekim yeni kasaya bir kez bildirilir (%s)', async route => {
+  const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: new IDBFactory(), getSessionToken: () => 'session',
+    getDeviceToken: () => 'device', fetchImpl: async () => Response.json({}) });
+  const opId = crypto.randomUUID();
+  try {
+    rt.setTerminal('ikinci');
+    rt.registerSession(session('m1', 'session'));
+    await rt.db.ready;
+    await rt.printReviews.restore({ terminalId: 'ikinci', opId, ticketId: 't1', membershipId: 'm1',
+      ticket: '#41', methodId: 'kart', expectedRemaining: 6000, amount: 6000, card: true, confirmation: true,
+      external: 'CHARGED', reservedHub: true, at: new Date().toISOString() });
+    const hub = { cloud: 'online' as const, pending: 0, conflicts: 0, cloudReservations: true, onlineNotice: true, chargeNotice: true } as const;
+    rt['started'] = true;
+    vi.spyOn(rt.hub, 'route', 'get').mockReturnValue(route);
+    vi.spyOn(rt.hub, 'onlineNoticeReady', 'get').mockReturnValue(route === 'cloud');
+    const send = vi.spyOn(rt.hub, 'payCheck').mockResolvedValue({ kind: 'accepted',
+      response: { opId, cloudHeld: true } as import('./hub/protocol').CommandResponse });
+    rt.hub.mirror.hub = { ...hub, terminalId: 'ilk' };
+    await rt['announceInterruptedCharges']();
+    await rt['announceInterruptedCharges']();
+    expect(send).toHaveBeenCalledTimes(1);
+    rt.hub.mirror.hub = { ...hub, terminalId: 'yeni' };
+    await rt['announceInterruptedCharges']();
+    await rt['announceInterruptedCharges']();
+    expect(send.mock.calls.map(c => [c[0].opId, c[2]])).toEqual([[opId, 'notice'], [opId, 'notice']]);
+    expect(rt.outbox.size).toBe(0);
+    expect(await rt.printReviews.list('ikinci')).toMatchObject([{ external: 'CHARGED' }]);
+  } finally { rt.stop(); }
+});
+
+describe('kesinti raporu ve ertelenen oturum kapatma', () => {
+  it('aynı oturumda kuyruk boşalınca raporun yanıtını bekler ve tek rapor yollar', async () => {
+    const calls: string[] = [];
+    let release!: () => void;
+    const wait = new Promise<void>(resolve => { release = resolve; });
+    const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: new IDBFactory(), getDeviceToken: () => 'dev',
+      getSessionToken: () => 's', fetchImpl: async url => {
+        if (String(url).endsWith('/sync-reports')) { calls.push('rapor'); await wait; }
+        if (String(url).endsWith('/pos/session')) calls.push('kapat');
+        return Response.json({});
+      } });
+    try {
+      rt.setTerminal('k');
+      await rt.log.ready;
+      rt.log.beginOutage(false);
+      rt['revokes'].set('s', 'ali');
+      rt['onSyncEvent']({ type: 'drained', remaining: 0 });
+      rt['onSyncEvent']({ type: 'drained', remaining: 0 });
+      await vi.waitFor(() => expect(calls).toContain('rapor'));
+      expect(calls).toEqual(['rapor']);
+      release();
+      await vi.waitFor(() => expect(calls).toEqual(['rapor', 'kapat']));
+    } finally { release(); rt.stop(); }
+  });
+
+  it('reddedilen rapor gönderilmiş sayılmaz, yeni oturumda tekrar gönderilir', async () => {
+    let token = 'eski';
+    const reports: string[] = [];
+    const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: new IDBFactory(), getDeviceToken: () => 'dev',
+      getSessionToken: () => token, fetchImpl: async url => {
+        if (String(url).endsWith('/sync-reports')) {
+          reports.push(token);
+          if (token === 'eski') return Response.json({ message: 'Oturum kapandı' }, { status: 401 });
+        }
+        return Response.json({});
+      } });
+    try {
+      rt.setTerminal('k');
+      await rt.log.ready;
+      rt.log.beginOutage(false);
+      await rt['finishOutage']();
+      expect(rt.log.entries().some(e => e.text.includes('raporu gönderildi'))).toBe(false);
+      token = 'yeni';
+      rt.registerSession(session('ali', token));
+      await vi.waitFor(() => expect(reports).toEqual(['eski', 'yeni']));
+      await vi.waitFor(() => expect(rt.log.entries().filter(e => e.text.includes('raporu gönderildi'))).toHaveLength(1));
+    } finally { rt.stop(); }
+  });
+
+  it('işletme değişirse reddedilen raporu aynı adlı terminale göndermez', async () => {
+    const reports: string[] = [];
+    const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: new IDBFactory(), getDeviceToken: () => 'dev',
+      getSessionToken: () => 's', fetchImpl: async url => {
+        if (String(url).endsWith('/sync-reports')) {
+          reports.push('rapor');
+          return Response.json({}, { status: 403 });
+        }
+        return Response.json({});
+      } });
+    try {
+      rt.setTerminal('k', { businessId: 'ilk' });
+      await rt.log.ready;
+      rt.log.beginOutage(false);
+      await rt['finishOutage']();
+      expect(rt['pendingReports']).toHaveLength(1);
+      rt.setTerminal('k', { businessId: 'ikinci' });
+      rt.registerSession(session('veli', 's'));
+      await rt['flushReports']();
+      expect(reports).toEqual(['rapor']);
+      expect(rt.log.entries().some(e => e.kind === 'report')).toBe(false);
+    } finally { rt.stop(); }
+  });
+
+  it('rapor yanıtı takılırsa oturum kapatmayı en fazla üç saniye erteler', async () => {
+    let closed = 0;
+    let release!: () => void;
+    const wait = new Promise<void>(resolve => { release = resolve; });
+    const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: new IDBFactory(), getDeviceToken: () => 'dev',
+      getSessionToken: () => 's', fetchImpl: async url => {
+        if (String(url).endsWith('/sync-reports')) await wait;
+        if (String(url).endsWith('/pos/session')) closed++;
+        return Response.json({});
+      } });
+    try {
+      rt.setTerminal('k');
+      await rt.log.ready;
+      rt.log.beginOutage(false);
+      rt['revokes'].set('s', 'ali');
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const drain = rt['completeDrain']();
+      await vi.advanceTimersByTimeAsync(3000);
+      await drain;
+      expect(closed).toBe(1);
+    } finally { release(); vi.useRealTimers(); rt.stop(); }
   });
 });

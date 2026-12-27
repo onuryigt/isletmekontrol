@@ -115,7 +115,7 @@ export type TransportResult =
   | { kind: 'error'; status: number; code?: string; message?: string };
 
 export interface RelayTransport {
-  send(req: CommandRequest, timeoutMs: number): Promise<TransportResult>;
+  send(req: CommandRequest, timeoutMs: number, signal?: AbortSignal): Promise<TransportResult>;
 }
 
 export type RelayOutcome =
@@ -132,6 +132,7 @@ export type RelayOutcome =
 
 export interface RelaySenderOptions {
   transport: RelayTransport;
+  signal?: AbortSignal;
   liveness: HubLiveness;
   app: string;
   now: () => number;
@@ -176,18 +177,20 @@ export async function relayEntry(entry: HubEntry, previous: RelayMark | undefine
   const retry = o.retryMs ?? HUB_LIMITS.retryMs;
   const req: CommandRequest = { v: HUB_PROTOCOL_V, app: o.app, requestId: mark.requestId, entry };
   for (let attempt = 0; ; attempt++) {
-    if (!o.keepGoing()) return { kind: 'paused', mark };
+    if (o.signal?.aborted || !o.keepGoing()) return { kind: 'paused', mark };
     if (!mark.maybeRelayed) {
       mark = { ...mark, maybeRelayed: true };
       await o.persist(entry.opId, mark);
     }
+    if (o.signal?.aborted) return { kind: 'paused', mark };
     const started = o.now();
     let r: TransportResult;
     try {
-      r = await o.transport.send(req, o.timeoutMs ?? HUB_LIMITS.commandTimeoutMs);
+      r = await o.transport.send(req, o.timeoutMs ?? HUB_LIMITS.commandTimeoutMs, o.signal);
     } catch {
       r = { kind: 'timeout' };
     }
+    if (o.signal?.aborted) return { kind: 'paused', mark };
     if (r.kind === 'response') {
       const p = parseCommandResponse(r.body);
       if (p.ok && p.value.opId === entry.opId) {

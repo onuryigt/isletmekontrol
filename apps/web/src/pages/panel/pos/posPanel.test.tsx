@@ -660,3 +660,27 @@ describe("PIN'im", () => {
     expect(await screen.findByText(/PIN'iniz kaydedildi/)).toBeInTheDocument();
   });
 });
+
+it('yalnız QR zorunluluğu terminal listesinde PIN oluşturmayı engeller', async () => {
+  renderApp('/panel/satis-ekrani/terminaller', { ...signedIn, routes: routes(posAccess(), {
+    'GET /pos/staff': [{ ...staffRow(), qrOnly: true }],
+  }) });
+  expect(await screen.findByRole('button', { name: /PIN kullanımına izin ver · Deniz Kaya/ })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Deniz Kaya için PIN belirle' })).toBeNull();
+});
+
+it('yalnız QR kullanıcısı PIN’im sayfasında PIN oluşturamaz', async () => {
+  renderApp('/panel/satis-ekrani/pinim', { ...signedIn, routes: routes(posAccess(), {
+    'GET /pos/me/pin': { qrOnly: true, hasPin: false, locked: false },
+  }) });
+  expect(await screen.findByText(/telefonunuzdan QR kodu okutun/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'PIN belirle' })).toBeNull();
+});
+
+it('PIN yönetimi yasak kişide terminal listesinden QR ve PIN değiştirilemez', async () => {
+  renderApp('/panel/satis-ekrani/terminaller', { ...signedIn, routes: routes(posAccess(), {
+    'GET /pos/staff': [{ ...staffRow(), qrOnly: false, canManage: false }],
+  }) });
+  await screen.findByText('Deniz Kaya');
+  expect(screen.queryByRole('button', { name: /Yalnız QR ile giriş · Deniz Kaya|Deniz Kaya için PIN/ })).toBeNull();
+});

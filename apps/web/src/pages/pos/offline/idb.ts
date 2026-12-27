@@ -34,8 +34,10 @@ export interface PosDb {
   /** Anahtar sırasıyla bütün kayıtlar. */
   getAll<T>(store: StoreName): Promise<T[]>;
   /** Kendiliğinden artan depolarda (`outbox`, `synclog`) anahtar kayıttadır; diğerlerinde `key` verilir. */
-  put<T>(store: StoreName, value: T, key?: IDBValidKey): Promise<IDBValidKey>;
+  put<T>(store: StoreName, value: T, key?: IDBValidKey, check?: (rows: T[]) => void): Promise<IDBValidKey>;
   delete(store: StoreName, key: IDBValidKey | IDBValidKey[]): Promise<void>;
+  /** Okuma ve koşullu silme aynı işlemde yapılır. */
+  deleteIf<T>(store: StoreName, key: IDBValidKey, matches: (current: T) => boolean): Promise<boolean>;
   /**
    * Kendiliğinden artan depoda kaydı yalnız hâlâ duruyorsa yazar (aynı işlemde
    * denetlenir): başka sekme silmişse silinmiş kayıt geri gelmez. Yazıldıysa true.
@@ -74,7 +76,8 @@ export function memoryDb(): PosDb {
     async getAll<T>(s: StoreName) {
       return [...m(s).entries()].sort(([a], [b]) => compareKeys(a, b)).map(([, v]) => clone(v as T));
     },
-    async put<T>(s: StoreName, value: T, key?: IDBValidKey) {
+    async put<T>(s: StoreName, value: T, key?: IDBValidKey, check?: (rows: T[]) => void) {
+      if (check) check(clone([...m(s).values()]) as T[]);
       const field = AUTO_KEY[s];
       let k = key;
       let stored: unknown = value;
@@ -96,6 +99,9 @@ export function memoryDb(): PosDb {
     },
     async delete(s: StoreName, key: IDBValidKey | IDBValidKey[]) {
       for (const k of Array.isArray(key) ? key : [key]) m(s).delete(k);
+    },
+    async deleteIf<T>(s: StoreName, key: IDBValidKey, matches: (current: T) => boolean) {
+      return m(s).has(key) && matches(m(s).get(key) as T) && m(s).delete(key);
     },
     async putIfExists<T>(s: StoreName, value: T, matches?: (current: T) => boolean) {
       const k = (value as Record<string, unknown>)[AUTO_KEY[s]!] as IDBValidKey;
@@ -227,16 +233,36 @@ export function createPosDb(factory?: IDBFactory | null, name = POS_DB_NAME): Po
       if (fallback) return fallback.getAll<T>(s);
       return ((await withStore<T[]>(s, 'readonly', (st) => st.getAll() as IDBRequest<T[]>)) ?? []) as T[];
     },
-    async put<T>(s: StoreName, value: T, key?: IDBValidKey) {
+    async put<T>(s: StoreName, value: T, key?: IDBValidKey, check?: (rows: T[]) => void) {
       await ready;
-      if (fallback) return fallback.put(s, value, key);
+      if (fallback) return fallback.put(s, value, key, check);
       const field = AUTO_KEY[s];
       const v = field && (value as Record<string, unknown>)[field] === undefined ? (() => {
         const copy = { ...(value as object) } as Record<string, unknown>;
         delete copy[field];
         return copy;
       })() : value;
-      return (await withStore<IDBValidKey>(s, 'readwrite', (st) => (field ? st.put(v) : st.put(v, key)))) as IDBValidKey;
+      if (!check) return (await withStore<IDBValidKey>(s, 'readwrite', (st) => (field ? st.put(v) : st.put(v, key)))) as IDBValidKey;
+      // Okuma ve ekleme aynı yazma işleminde. Başka sekme araya girip
+      // aynı bakiye üzerinden ikinci bir ödeme ekleyemez.
+      const tx = transaction(s, 'readwrite');
+      const done = txDone(tx);
+      const store = tx.objectStore(s);
+      const rows = store.getAll();
+      let failure: unknown;
+      let saved!: IDBValidKey;
+      rows.onsuccess = () => {
+        try {
+          check(rows.result as T[]);
+          const write = field ? store.put(v) : store.put(v, key);
+          write.onsuccess = () => { saved = write.result; };
+        } catch (err) {
+          failure = err;
+          tx.abort();
+        }
+      };
+      await done.catch(err => { throw failure ?? err; });
+      return saved;
     },
     async delete(s: StoreName, key: IDBValidKey | IDBValidKey[]) {
       await ready;
@@ -246,6 +272,21 @@ export function createPosDb(factory?: IDBFactory | null, name = POS_DB_NAME): Po
       const tx = transaction(s, 'readwrite');
       for (const k of keys) tx.objectStore(s).delete(k);
       await txDone(tx);
+    },
+    async deleteIf<T>(s: StoreName, key: IDBValidKey, matches: (current: T) => boolean) {
+      await ready;
+      if (fallback) return fallback.deleteIf(s, key, matches);
+      const tx = transaction(s, 'readwrite');
+      const st = tx.objectStore(s);
+      const r = st.get(key);
+      let removed = false;
+      r.onsuccess = () => {
+        if (r.result === undefined || !matches(r.result as T)) return;
+        st.delete(key);
+        removed = true;
+      };
+      await txDone(tx);
+      return removed;
     },
     async putIfExists<T>(s: StoreName, value: T, matches?: (current: T) => boolean) {
       await ready;
