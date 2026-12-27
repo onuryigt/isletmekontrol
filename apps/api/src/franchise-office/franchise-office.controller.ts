@@ -36,6 +36,8 @@ export class EntryDto {
   @IsOptional() @IsIn(['DEBIT', 'CREDIT']) side?: 'DEBIT' | 'CREDIT';
   @IsString() @MinLength(1) @MaxLength(300) description!: string;
   @IsOptional() @IsString() @MaxLength(80) reference?: string | null;
+  /** Yanıtı kaybolan isteğin tekrarını tanır (docs/istek-tekrari.md). */
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 
 export class TransferDto {
@@ -45,6 +47,8 @@ export class TransferDto {
   @Type(() => Number) @IsInt() @Min(1) @Max(MAX_AMOUNT) amount!: number;
   @IsString() @MinLength(1) @MaxLength(300) description!: string;
   @IsOptional() @IsString() @MaxLength(80) reference?: string | null;
+  /** Yanıtı kaybolan isteğin tekrarını tanır (docs/istek-tekrari.md). */
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 
 export class SharedCostPreviewDto {
@@ -59,6 +63,8 @@ export class SharedCostDto extends SharedCostPreviewDto {
   @Matches(DAY) entryDate!: string;
   @IsString() @MinLength(1) @MaxLength(300) description!: string;
   @IsOptional() @IsString() @MaxLength(80) reference?: string | null;
+  /** Yanıtı kaybolan isteğin tekrarını tanır (docs/istek-tekrari.md). */
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 
 export class VoidDto {

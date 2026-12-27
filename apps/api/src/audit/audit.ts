@@ -12,6 +12,7 @@
 import { Prisma } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
+import type { RequestKey } from '../db/request-repeat';
 import { currentRequestMeta } from '../db/request-context';
 
 /** Kaydedilen işlemler. Yeni bir hassas işlem eklenince buraya da eklenir. */
@@ -986,6 +987,7 @@ export const AUDIT_ACTIONS = {
   // Üstünlük turu (u-rapor-isletme): aylık ciro bütçesi, personel indirimi aylık limiti.
   'sales.budgets_saved': 'Aylık ciro bütçesi girildi veya değişti',
   'sales.budgets_imported': 'Aylık ciro bütçesi dosyadan içe aktarıldı',
+  'pos.staff_points_granted': 'Personele puan verildi ya da puanı düşüldü',
   'pos.staff_monthly_limit_set': 'Personel indiriminin aylık limiti değişti',
   // Üstünlük turu (u-pano): anasayfa kartından doğum günü kutlaması
   'pano.birthday_celebrated': 'Doğum günü kutlaması gönderildi',
@@ -1015,6 +1017,15 @@ export interface AuditEntry {
   entityType?: string;
   entityId?: string | null;
   meta?: Record<string, unknown>;
+  /** Kaydı açan panel isteği; tekrarı bununla tanınır (docs/istek-tekrari.md). */
+  request?: RequestKey;
+}
+
+/** İşlem geçmişinde gösterilen ayrıntı: isteğin özeti çıkarılır. */
+export function publicMeta<T>(meta: T): T {
+  if (!meta || typeof meta !== 'object' || !('request' in meta)) return meta;
+  const { request: _request, ...rest } = meta;
+  return rest as T;
 }
 
 function auditRow(actor: AuditActor, entry: AuditEntry) {
@@ -1025,7 +1036,7 @@ function auditRow(actor: AuditActor, entry: AuditEntry) {
     action: entry.action,
     entityType: entry.entityType ?? null,
     entityId: entry.entityId ?? null,
-    meta: { ...entry.meta, ...(req.apiKey ? { via: 'API', keyName: req.apiKey.name, keyPrefix: req.apiKey.prefix } : {}) } as Prisma.InputJsonValue,
+    meta: { ...entry.meta, ...(entry.request ? { request: entry.request } : {}), ...(req.apiKey ? { via: 'API', keyName: req.apiKey.name, keyPrefix: req.apiKey.prefix } : {}) } as unknown as Prisma.InputJsonValue,
     ip: req.ip ?? null,
     userAgent: req.userAgent ? req.userAgent.slice(0, 300) : null,
   };

@@ -1,3 +1,4 @@
+import { QrOnlyButton } from './QrOnlyButton';
 /**
  * D1-9 (A·P-129): kişi kartının Hesap sekmesinde "Satış ekranı PIN'i".
  * Durum (PIN var / yok / kilitli, ne zaman ve kim belirledi, son kullanım)
@@ -34,7 +35,7 @@ export function PosPinSection({ membershipId, name, self, active, till }: { memb
   if (!enabled) return null;
   const s = q.data;
   return (
-    <SectionCard title={t('Satış ekranı PIN\'i')} subtitle={t('Satış ekranında (terminalde) adına dokunup girdiği 4–6 haneli PIN. PIN gizlidir; kimse göremez, yalnız yenilenir.')}>
+    <SectionCard title={t('Satış ekranı PIN\'i')} subtitle={s?.qrOnly ? undefined : t('Satış ekranında (terminalde) adına dokunup girdiği 4–6 haneli PIN. PIN gizlidir; kimse göremez, yalnız yenilenir.')}>
       <ErrorAlert error={q.error} onRetry={() => void q.refetch()} />
       {done && (
         <Alert severity="success" sx={{ mb: 2 }} onClose={() => setDone(null)}>
@@ -51,6 +52,11 @@ export function PosPinSection({ membershipId, name, self, active, till }: { memb
         <Typography variant="body2" color="text.secondary">
           {t('Bu kişinin satış yaptığı şubelerde PIN yönetme yetkiniz yok.')}
         </Typography>
+      ) : s.qrOnly ? (
+        <Stack spacing={1} alignItems="flex-start">
+          <StatusBadge status="ahead" label={t('Yalnız QR ile giriş')} />
+          <QrOnlyButton key={membershipId} membershipId={membershipId} name={name} enabled />
+        </Stack>
       ) : (
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} justifyContent="space-between">
           <Stack spacing={0.5}>
@@ -84,6 +90,7 @@ export function PosPinSection({ membershipId, name, self, active, till }: { memb
             >
               {s.hasPin ? t("PIN'i yenile") : t('PIN belirle')}
             </Button>
+            <QrOnlyButton key={membershipId} membershipId={membershipId} name={name} enabled={s.qrOnly} />
             {till && <GeneratePin membershipId={membershipId} name={name} />}
             {s.hasPin && (
               <Button color="error" onClick={() => setClearing(true)} sx={{ minHeight: 44 }}>
@@ -98,7 +105,7 @@ export function PosPinSection({ membershipId, name, self, active, till }: { memb
           </Stack>
         </Stack>
       )}
-      {setting && s && (
+      {setting && s && !s.qrOnly && (
         <PinDialog
           title={`${name}: ${s.hasPin ? t('PIN\'i yenile') : t('PIN belirle')}`}
           intro={s.locked ? t('PIN çok fazla hatalı deneme yüzünden kilitli. Yeni PIN kaydedilince kilit açılır.') : t('Yeni PIN\'i kişiye kendiniz iletin. PIN değişince kişinin terminallerdeki açık oturumları kapanır.')}
@@ -116,7 +123,7 @@ export function PosPinSection({ membershipId, name, self, active, till }: { memb
         />
       )}
       <ConfirmDialog
-        open={clearing}
+        open={clearing && !s?.qrOnly}
         title={t('PIN\'i kaldır')}
         text={t('{name} kişisinin PIN\'i kaldırılsın mı? Yeni PIN belirlenene kadar terminalde satış yapamaz.', { name })}
         confirmLabel={t('PIN\'i kaldır')}

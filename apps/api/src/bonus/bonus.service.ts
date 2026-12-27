@@ -6,6 +6,7 @@ import { audit } from '../audit/audit';
 import { addDays, zonedInstant } from '../common/clock';
 import { idList } from '../db/id-list';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { refuseReused, requestKey, requestReused, seenRequest } from '../db/request-repeat';
 import { t } from '../i18n/dictionary';
 import { NotificationsService } from '../notifications/notifications.service';
 import { memberAccesses } from '../notifications/recipients';
@@ -424,8 +425,13 @@ export class BonusService {
 
   /** Elle puan (yalnızca puan planında). */
   async adjustPoints(access: Access, planId: string, dto: AdjustPointsDto) {
-    return this.db.run(access, async (tx) => {
+    const request = requestKey(access, ['bonus-points', planId], dto);
+    return refuseReused(request, this.db.run(access, async (tx) => {
       const p = await this.loadPlan(tx, access, planId);
+      if (request && (await seenRequest(tx, access, request))) {
+        const old = (await tx.bonusPointAdjustment.findUnique({ where: { id: request.id } })) ?? requestReused();
+        return { id: old.id, membershipId: old.membershipId, points: old.points, reason: old.reason, businessDate: dateStr(old.businessDate), createdByName: old.createdByName, duplicate: true };
+      }
       if (p.kind !== 'POINTS') throw new BadRequestException('Elle puan yalnızca puan planında verilir.');
       const tz = p.business.timezone;
       const today = dayIn(this.now(), tz);
@@ -437,6 +443,7 @@ export class BonusService {
       const me = await this.myName(tx, access);
       const row = await tx.bonusPointAdjustment.create({
         data: {
+          id: request?.id,
           accountId: access.accountId,
           planId,
           membershipId: m.id,
@@ -452,9 +459,10 @@ export class BonusService {
         entityType: 'BONUS_PLAN',
         entityId: planId,
         meta: { plan: p.name, member: m.name, points: dto.points, reason: row.reason },
+        request,
       });
       return { id: row.id, membershipId: m.id, points: row.points, reason: row.reason, businessDate: day, createdByName: me };
-    });
+    }));
   }
 
   /** Yönetici: bir kişinin bir dönemdeki elle puanları. */

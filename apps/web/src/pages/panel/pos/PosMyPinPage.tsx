@@ -30,6 +30,8 @@ export function PosMyPinPage() {
       )}
       {pin.isPending ? (
         <Loading rows={1} />
+      ) : d?.qrOnly ? (
+        <Alert severity="info">{t('Kasaya giriş ve onay için telefonunuzdan QR kodu okutun.')}</Alert>
       ) : d ? (
         <SectionCard title={t('Satış ekranı PIN\'i')} padding={2.5}>
           <Stack spacing={1.5} alignItems="flex-start" data-tour="g-pinim-durum">
@@ -58,7 +60,7 @@ export function PosMyPinPage() {
           </Stack>
         </SectionCard>
       ) : null}
-      {open && (
+      {open && !d?.qrOnly && (
         <PinDialog
           title={d?.hasPin ? t('PIN\'imi değiştir') : t('PIN belirle')}
           busy={save.isPending}

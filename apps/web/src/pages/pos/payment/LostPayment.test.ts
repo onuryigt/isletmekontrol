@@ -33,6 +33,10 @@ describe('Kayıp ödeme yanıtı', () => {
     status.clientOpId = 'other';
     await expect(rt.verifyBeforePayment('a')).rejects.toMatchObject({ code: 'POS_PAY_UNKNOWN' });
     status.clientOpId = 'op';
+    await expect(rt.verifyBeforePayment('a')).rejects.toMatchObject({ code: 'POS_PAY_UNKNOWN' });
+    Object.assign(status, { abandoned: { at: new Date().toISOString(), byName: 'Ayşe' }, ticketId: 'other' });
+    await expect(rt.verifyBeforePayment('a')).rejects.toMatchObject({ code: 'POS_PAY_UNKNOWN' });
+    Object.assign(status, { ticketId: 'a' });
     await expect(rt.verifyBeforePayment('a')).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
     await expect(rt.verifyBeforePayment('a')).resolves.toBeUndefined();
   });

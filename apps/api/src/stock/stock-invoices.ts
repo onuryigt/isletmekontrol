@@ -12,7 +12,7 @@
  * yazılmaz). Satırları siparişlere bağlanan faturada, teslimle giren miktar
  * ikinci kez girmez (`purchasing/order-line-links.ts`).
  */
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 import type { Access } from '../access/access';
@@ -50,6 +50,8 @@ export class StockInvoiceEffect {
   private async warehouseOf(tx: Tx, inv: EffectInvoice) {
     if (inv.stockWarehouseId) {
       const w = await tx.stockWarehouse.findUnique({ where: { id: inv.stockWarehouseId }, select: { id: true, name: true, businessId: true, branchId: true } });
+      // Eski belgede başka şubenin deposu kalmış olabilir; stok o şubeye yazılmaz.
+      if (w && w.branchId !== inv.branchId) throw new ConflictException('Belgenin deposu başka şubeye ait. Belgeyi düzenleyip kendi şubesindeki bir depoyu seçin.');
       if (w) return w;
     }
     await tx.$executeRaw(Prisma.sql`

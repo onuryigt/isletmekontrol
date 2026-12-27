@@ -61,7 +61,8 @@ import { defaultOptions, portionDeltaOf, ResolvedChild, resolveSelection, Select
 import { CUSTOM_CATEGORY, customItemKey, knownTaxRate } from './custom-item';
 import { assertSaleWindow, assertSaleWindowOf } from './sale-window';
 import { OpenTicketDto, RefundPreviewDto, TicketCommandDto, TicketListQueryDto, LooseRefundDto, WasteEntryDto, WasteUndoDto } from './pos.dto';
-import type { StaffCtx } from './pos-auth.service';
+import { noSession, type StaffCtx } from './pos-auth.service';
+import { sessionEnded } from './session-locks';
 import { writeMirror } from './sales-bridge';
 import { audit } from '../audit/audit';
 import { PosEventsService } from './events.service';
@@ -732,7 +733,7 @@ export class PosTicketsService {
         customerLabel: seat?.customerLabel ?? null,
         waiterMembershipId: ctx.membershipId,
         waiterName: ctx.staffName,
-        ...(ctx.membershipId ? { ...this.lease(ctx, new Date()), lockSince: new Date() } : {}),
+        ...(ctx.membershipId && !this.relayedBy() ? { ...this.lease(ctx, new Date()), lockSince: new Date() } : {}),
         // POS-4: işletmenin otomatik servis ücreti.
         ...autoServiceCharge(await opsPolicy(tx, ctx.businessId), table ? 'DINE_IN' : 'TAKEAWAY'),
       },
@@ -762,6 +763,8 @@ export class PosTicketsService {
         clientAt,
       },
     });
+    // İstek yoldayken oturum bittiyse adisyon açılır, kira alınmaz.
+    if (await sessionEnded(tx, ctx)) await tx.posTicket.update({ where: { id: t.id }, data: NO_LOCK });
     return { ticket: ticketView(await this.load(tx, ctx, t.id)), duplicate: false };
   }
 
@@ -1013,6 +1016,14 @@ export class PosTicketsService {
     }, { snapshot: true });
   }
 
+  /**
+   * Bu işlemi ana kasa mı taşıyor (yerel merkez §23.9): taşıyan ana kasanın terminali. Kira ekranda çalışan kişi
+   * içindir: taşınan işlem kesintide, ana kasanın sırasıyla yapılmıştır, kira almaz ve ana kasanın kirasına takılmaz.
+   */
+  private relayedBy(): string | null {
+    return relayMarkStorage.getStore()?.relayTerminalId ?? null;
+  }
+
   private lease(ctx: StaffCtx, now: Date) {
     return { lockMembershipId: ctx.membershipId, lockName: ctx.staffName, lockTerminalId: ctx.terminalId, lockTerminalName: ctx.terminalName, lockExpiresAt: new Date(now.getTime() + LOCK_LEASE_MS) };
   }
@@ -1049,6 +1060,8 @@ export class PosTicketsService {
         lost = { terminalId: held.terminalId, sameStaff: true };
       }
       const since = held && !lost ? held.since : now;
+      // İstek yoldayken oturum bitti: yenileme, bırakılan kirayı geri almasın.
+      if (await sessionEnded(tx, ctx)) throw noSession(tmsg('Oturum kapatıldı. PIN ile yeniden giriş yapın.'));
       await tx.posTicket.update({ where: { id: t.id }, data: { ...this.lease(ctx, now), lockSince: since } });
       return { ticket: ticketView(await this.load(tx, ctx, t.id)), lost, changed: !held || !!lost };
     });
@@ -1921,7 +1934,12 @@ export class PosTicketsService {
     // POS-5: panel (terminalsiz bağlam) kirayı denetlemez ve almaz; kapanmış adisyonda kira yoktur.
     const editable = t.status === 'OPEN' || dto.type === 'REOPEN';
     const held = lockView(t, now.getTime());
-    if (ctx.terminalId && editable && held && held.membershipId !== ctx.membershipId) throw lockedError(t, held);
+    // Kesintide alınmış ödeme (ana kasanın taşıdığı ya da kasanın kendi kuyruğundaki) hiçbir kiraya takılmaz ve
+    // ekrandaki kişinin kirasını almaz: para alınmıştır, tutarı `expectedRemaining` denetler.
+    const relay = this.relayedBy();
+    const taken = dto.type === 'PAY' && (!!relay || (!!dto.offline && dto.expectedRemaining !== undefined));
+    const ordered = !!held && (taken || (!!relay && held.terminalId === relay));
+    if (ctx.terminalId && editable && held && held.membershipId !== ctx.membershipId && !ordered) throw lockedError(t, held);
     const cfg = await this.settingsFor(tx, ctx);
     if (!canSell(cfg.role)) throw roleError(cfg.role, 'satış yapamaz');
     // Kesintide yapılan komutun kendi anı: yeni kalemin sipariş anı ve kampanya hesabı (§25). Çevrimdışı satışı
@@ -1930,6 +1948,11 @@ export class PosTicketsService {
     // Kesintide azaltılan ya da silinen kalem: kira kesintide dolsa ya da öteki kasa araya girse de, kayda geçmemiş
     // ve aynı kişinin eklediği kalem taslak kalır. Yoksa kasanın gösterdiği tutarla alınan nakit takılırdı (§25).
     const draft = (l: LineRow) => isDraft(l, t, ctx.membershipId) || (!!at && !l.sentAt && l.addedByMembershipId === ctx.membershipId);
+    // Kira sahibinin, taşınan işlemden sonra yazdığı taslaklar: işlemi yapan onları görmedi; ne ürünü onlarla
+    // birleşir ne de "mutfağa gönder"i onları gönderir.
+    const unseen = new Set(relay && held && held.membershipId !== ctx.membershipId
+      ? t.lines.filter((l) => !l.parentLineId && !l.removedAt && !l.sentAt && l.addedByMembershipId === held.membershipId && (l.orderedAt ?? l.createdAt) > (relayedAt ?? now)).map((l) => l.id)
+      : []);
     if (at && dto.type === 'PAY') t = await this.withoutLimited(tx, ctx, t, dto, at);
     if (approver?.request && POS5_COMMANDS.has(dto.type) && !canTakePayment(cfg.role)) throw roleError(cfg.role, 'ödeme alamaz');
     let payload: Record<string, unknown> = {};
@@ -1937,7 +1960,7 @@ export class PosTicketsService {
     const live = active;
     const top = active.filter((l) => !l.parentLineId);
     const effects = { menu: false, floor: false, others: [] as { id: string; tableId: string | null; version: number }[] };
-    const ticketData: Prisma.PosTicketUncheckedUpdateInput = ctx.terminalId && editable && dto.type !== 'SET_WAITER_HANDOVER' ? { ...this.lease(ctx, now), ...(held && held.terminalId === ctx.terminalId ? {} : { lockSince: now }) } : {};
+    const ticketData: Prisma.PosTicketUncheckedUpdateInput = ctx.terminalId && !relay && !(taken && held && held.membershipId !== ctx.membershipId) && editable && dto.type !== 'SET_WAITER_HANDOVER' ? { ...this.lease(ctx, now), ...(held && held.terminalId === ctx.terminalId ? {} : { lockSince: now }) } : {};
     const event: { amount: number | null; approvalId: string | null } = { amount: null, approvalId: null };
     let bulk: NonNullable<OpsEnv['extra']> = [];
     // POS-4: işlemler ayrı dosyada (ticket-ops.ts).
@@ -1962,12 +1985,21 @@ export class PosTicketsService {
           message: 'Bu adisyon için bekleyen cihaz iadesi sonuçlandırılmalı.', ticket: ticketView(t),
         });
       }
-      const env: PayEnv = { tx, ctx, t, dto, now, settings: cfg.settings, live: [...live], top: [...top], ticketData, effects, approver, event, host: this.host, role: cfg.role, cardLaterAllowed: !!cfg.offline?.enabled && cfg.offline.cardLater, terminal: this.terminal, notifications: this.notifications, after, proof, appRefund };
+      const env: PayEnv = { tx, ctx, t, dto, now, settings: cfg.settings, live: [...live], top: [...top], ticketData, effects, approver, event, host: this.host, role: cfg.role, cardLaterAllowed: !!cfg.offline?.enabled && cfg.offline.cardLater, terminal: this.terminal, notifications: this.notifications, after, proof, appRefund, taken };
       payload = await runPayment(env);
     }
     // POS-6: mutfak komutları (gönder, marş, yeniden gönder, hesap fişi) ayrı dosyada.
     if (KITCHEN_COMMANDS.has(dto.type)) {
-      payload = await runKitchenCommand({ tx, ctx, ticket: t, dto: dto as unknown as Record<string, unknown> & { type: string; clientOpId: string }, now, ticketData: ticketData as Record<string, unknown> });
+      const picked = dto.lineIds?.length ? new Set(dto.lineIds) : null;
+      const wanted = relay && dto.type === 'SEND' ? top.filter((l) => (picked ? picked.has(l.id) : !unseen.has(l.id))) : [];
+      const waiting = wanted.filter((l) => !l.sentAt);
+      // Taşınan "gönder"in ürünleri bu arada mutfağa gitmiş (ör. kira sahibi adisyonu bırakınca): iş yapılmıştır.
+      // Hata, arkasındaki ödemeyi de bekletirdi.
+      if (wanted.length && !waiting.length && (!picked || wanted.length === picked.size)) payload = { lineIds: [], sent: 0, held: 0, alreadySent: true };
+      else {
+        const seen = unseen.size && !picked && waiting.length ? { ...dto, lineIds: waiting.map((l) => l.id) } : dto;
+        payload = await runKitchenCommand({ tx, ctx, ticket: t, dto: seen as unknown as Record<string, unknown> & { type: string; clientOpId: string }, now, ticketData: ticketData as Record<string, unknown> });
+      }
     }
 
     switch (dto.type) {
@@ -1977,11 +2009,12 @@ export class PosTicketsService {
           Object.assign(ticketData, { lastOrderAt: now, billRequestedAt: null, payingAt: null });
           break;
         }
+        const seenBy = (row: TicketRow): TicketRow => (unseen.size ? { ...row, lines: row.lines.map((l) => (unseen.has(l.id) ? { ...l, sentAt: now } : l)) } : row);
         // POS-2b: "seçenekleri adet boyunca dağıt" — her adet kendi seçimiyle (aynı seçimler tek kalemde birleşir).
         const units = dto.units?.length ? dto.units : null;
         if (units && dto.quantity !== undefined && dto.quantity !== units.length) throw bad('POS_QUANTITY_INVALID', tmsg('Adet, adet adet seçim sayısına eşit olmalı.'));
         if (!units) {
-          payload = await this.addItem(tx, ctx, t, dto, effects, undefined, false, true, at);
+          payload = await this.addItem(tx, ctx, seenBy(t), dto, effects, undefined, false, true, at);
           // POS-10a: eklenen/birleşen üst kalemler (istemcinin geçici kalem kimliklerini eşlemesi için).
           payload.lineIds = [payload.lineId];
           Object.assign(ticketData, { lastOrderAt: now, billRequestedAt: null, payingAt: null });
@@ -1990,7 +2023,7 @@ export class PosTicketsService {
         const logs: Record<string, unknown>[] = [];
         for (const [k, u] of units.entries()) {
           const cur = k === 0 ? t : await this.load(tx, ctx, t.id);
-          logs.push(await this.addItem(tx, ctx, cur, { ...dto, quantity: 1, options: u.options, components: u.components, note: u.note, units: undefined }, effects, undefined, false, true, at, logs));
+          logs.push(await this.addItem(tx, ctx, seenBy(cur), { ...dto, quantity: 1, options: u.options, components: u.components, note: u.note, units: undefined }, effects, undefined, false, true, at, logs));
         }
         Object.assign(ticketData, { lastOrderAt: now, billRequestedAt: null, payingAt: null });
         payload = { menuItemId: dto.menuItemId ?? null, quantity: units.length, units: logs, lineIds: [...new Set(logs.map((l) => l.lineId as string))] };
@@ -2186,6 +2219,11 @@ export class PosTicketsService {
     if (bulk.length && payload.lineId) payload = { ...payload, lineIds: [payload.lineId, ...bulk.map((x) => x.payload.lineId)] };
     // POS-6: mutfak kaydı ve fişler aynı işlemde (gönderim, iptal, taşıma, kapanış).
     await runKitchenHook({ tx, ctx, ticketId: t.id, type: dto.type, payload, before: { tableId: t.tableId, tableName: t.table?.name ?? null, status: t.status, number: t.number }, dto: dto as unknown as Record<string, unknown> });
+    // İstek yoldayken oturum bittiyse komut uygulanır, kira komuttan önceki haline döner.
+    if (ticketData.lockExpiresAt && (await sessionEnded(tx, ctx))) {
+      const { lockMembershipId, lockName, lockTerminalId, lockTerminalName, lockSince, lockExpiresAt } = t;
+      await tx.posTicket.update({ where: { id: t.id }, data: { lockMembershipId, lockName, lockTerminalId, lockTerminalName, lockSince, lockExpiresAt } });
+    }
     const ticket = ticketView(await this.load(tx, ctx, t.id));
     return { ticket, duplicate: false, ...addedLines({ type: dto.type, payload }), menuChanged: effects.menu, others: effects.others, floor: effects.floor, eventId: done.eventId, result: eventPayloadFor(dto.type, payload, seesCost(ctx.access, [{ id: ctx.branchId, businessId: ctx.businessId }])), ...undoOffer(dto.type, payload, done.eventId, t.id, now), ...droppedNotesOf(payload) };
   }

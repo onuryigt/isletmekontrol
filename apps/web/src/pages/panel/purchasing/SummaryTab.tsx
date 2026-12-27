@@ -59,7 +59,7 @@ export function SummaryTab({ ctx }: { ctx: PurchasingCtx }) {
   const empty = !s.openOrders && !s.pendingRequests && !s.draftOrders && !s.unmatchedOrders && !s.topSuppliers.length && !s.approvedRequests;
   return (
     <Stack spacing={3}>
-      <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(3, 1fr)', md: 'repeat(6, 1fr)' } }}>
+      <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(3, 1fr)', lg: 'repeat(6, 1fr)' } }}>
         <Tile label={translate('Açık siparişler')} value={s.openOrders} note={translate('Teslim bekleyen')} onClick={to('siparisler', { durum: 'OPEN' })} />
         <Tile label={translate('Geciken siparişler')} value={s.overdueOrders} tone="error" note={translate('Beklenen gün geçti')} onClick={to('siparisler', { durum: 'OVERDUE' })} />
         <Tile label={translate('Faturası eşlenmemiş')} value={s.unmatchedOrders} tone="warning" note={translate('Teslim alındı, fatura yok')} onClick={to('siparisler', { durum: 'UNMATCHED' })} />

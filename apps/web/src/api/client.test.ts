@@ -11,6 +11,8 @@ describe('API istemcisi', () => {
     await client.get('/me', { account: false });
     expect(api.calls[0].headers).toMatchObject({ Authorization: 'Bearer tok', 'X-Account-Id': 'acc' });
     expect(api.calls[1].headers['X-Account-Id']).toBeUndefined();
+    expect(api.calls[0].headers['X-App-Version']).toMatch(/^[ -~]{1,40}$/);
+    expect(api.calls[1].headers['X-App-Version']).toEqual(api.calls[0].headers['X-App-Version']);
   });
 
   it('doğrulama hatasını Türkçe ve alan adıyla gösterir', async () => {

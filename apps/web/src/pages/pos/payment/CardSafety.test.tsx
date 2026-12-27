@@ -24,7 +24,7 @@ const failed = {
   ...pending, remaining: 6000, pendingTotal: 0, version: 2,
   payments: [{ ...pending.payments[0], status: 'FAILED' as const, failureMessage: 'Banka reddetti.' }],
 };
-afterEach(() => { vi.useRealTimers(); });
+afterEach(() => { vi.useRealTimers(); sessionStorage.clear(); });
 
 describe('Kart güvenliği · sahte cihaz', () => {
   it.each(['NONE','CARD','CASH'] as const)('ayrı cihazda tahsilat hızlı tuşta bile açık onay ister (%s)', async terminalType => {
@@ -47,6 +47,28 @@ describe('Kart güvenliği · sahte cihaz', () => {
     expect(screen.queryByText('Terminale gönder')).toBeNull();
     await act(async()=>{fireEvent.click(screen.getByRole('button',{name:/Cihazda onaylandı, kaydet/}));});
     expect(run).toHaveBeenCalledWith(expect.objectContaining({type:'PAY',amount:6000,externalCardConfirmed:true}));
+  });
+
+  it.each(['VOIDED', 'PENDING_DEVICE_VOID', 'FAILED', 'PENDING'] as const)('harici ödeme %s ise tahsil edildi sayılmaz', async status => {
+    const method = { id: 'bank', name: 'Banka', kind: 'CARD' as const, terminalType: 'NONE' as const, fastPayment: true, allowCloseWithoutIntegration: true };
+    const notify = vi.fn(), onPaid = vi.fn();
+    const runPay = vi.fn().mockResolvedValue({ ticket: { ...failed, status: 'PAID', remaining: 0,
+      payments: [{ ...payment, id: 'external', status, source: 'MANUAL' }] }, paymentId: 'external', queued: false });
+    const deps = {
+      api: {}, methods: [method], ops: null, staff: { name: 'Kasiyer' }, server: failed, settings: { confirmPayment: false },
+      online: true, busy: false, readOnly: false, payAllowed: true, isDraft: () => false,
+      runPay, adopt: vi.fn(), notify, onFatal: () => false, onPaid, onReopened: vi.fn(),
+    } as unknown as PaymentDeps;
+    function App() {
+      const p = usePayments(deps);
+      return <><button onClick={() => p.quick(method, true)}>Kart</button>{p.layer}</>;
+    }
+    render(<ThemeProvider theme={theme}><App /></ThemeProvider>);
+    fireEvent.click(screen.getByText('Kart'));
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: /Cihazda onaylandı, kaydet/ })); });
+    expect(runPay).toHaveBeenCalledTimes(1);
+    expect(onPaid).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warning' }));
   });
 
   it('ikinci kontrol dokunuşunu engeller, sorgu sürerken 90. saniyede kapatma ve iptal düğmelerini kilitler', () => {
@@ -142,6 +164,7 @@ describe('İki terminal, aynı adisyon ve aynı kart yöntemi', () => {
       idbFactory: null, apiBase: '/api', getDeviceToken: () => 'device', getSessionToken: () => 'staff',
       fetchImpl: async () => { throw new TypeError('offline'); },
     });
+    rt.setTerminal('first');
     rt.staff = { membershipId: 'staff', name: 'Kasiyer' };
     const initial = { ...pending, remaining: 6000, pendingTotal: 0, payments: [] };
     const own = { ...failed.payments[0], id: 'mine', status: mine };
@@ -173,6 +196,11 @@ describe('İki terminal, aynı adisyon ve aynı kart yöntemi', () => {
     if (lost || other) expect(opStatus).toHaveBeenCalledWith(command.mock.calls[0][1].clientOpId);
     else expect(opStatus).not.toHaveBeenCalled();
     expect(onPaid).toHaveBeenCalledTimes(identified && mine === 'SUCCESS' ? 1 : 0);
+    if (!identified) {
+      expect(await rt.printReviews.interrupted('first')).toMatchObject([{ opId: command.mock.calls[0][1].clientOpId, methodId: 'bank' }]);
+      await act(async () => { fireEvent.click(screen.getByText('Kart al')); });
+      expect(command).toHaveBeenCalledTimes(1);
+    }
     if (!identified) expect(notify).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warning', text: expect.stringContaining('Yeniden tahsil etmeyin') }));
     else if (mine === 'FAILED') expect(screen.getByRole('dialog', { name: 'Ödeme geçmedi' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Yeniden dene' })).toBeNull();

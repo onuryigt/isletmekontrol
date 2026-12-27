@@ -48,7 +48,7 @@ function fixture(restriction = 'POS') {
   const db = {
     run: (ctx: { accountId?: string }, fn: Function) => fn(ctx.accountId ? tx : { $queryRaw: resolver }),
   } as unknown as PrismaService;
-  const auth = new PosAuthService(db, {} as never);
+  const auth = new PosAuthService(db, {} as never, {} as never);
   return { db, auth, tx, terminal, policies, enable: () => { restriction = ''; } };
 }
 

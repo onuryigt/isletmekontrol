@@ -138,6 +138,7 @@ function opsServer(
     lines?: TicketLine[];
     ops?: TerminalOps;
     approval?: string[];
+    garden?: boolean;
     cfg?: TerminalSettings;
     noteRequiredFor?: string;
     /** POS-4b: onaylayabilecek kimse yok (403 POS_NO_APPROVER). */
@@ -156,7 +157,7 @@ function opsServer(
 ) {
   const tickets: Record<string, Ticket> = {
     'tk-1': ticketOf({ lines: opts.lines ?? [line({ quantity: 2 })] }),
-    'tk-2': ticketOf({ id: 'tk-2', number: 40, tableId: 'tb-2', tableName: 'Masa 2', guestCount: 3, lines: [line({ id: 'l-tost', menuItemId: ITEM_TOST, name: 'Tost', unitPrice: 6000 })], lock: null }),
+    'tk-2': ticketOf({ id: 'tk-2', number: 40, tableId: 'tb-2', tableName: 'Masa 2', areaName: opts.garden ? 'Bahçe' : 'Salon', guestCount: 3, lines: [line({ id: 'l-tost', menuItemId: ITEM_TOST, name: 'Tost', unitPrice: 6000 })], lock: null }),
   };
   const cmds: FakeRequest[] = [];
   let mergeState: { source: Ticket; lineIds: string[] } | null = null;
@@ -166,7 +167,14 @@ function opsServer(
   function apply(id: string, b: Record<string, any>) {
     const t = tickets[id];
     if (t.status !== 'OPEN') return bad(409, { code: 'TICKET_CLOSED', message: 'Bu adisyon kapatılmış.', ticket: t });
-    if ((opts.approval ?? []).includes(b.type)) {
+    const across = b.type === 'MERGE' && opts.ops?.can.mergeTable && opts.ops.can.mergeAreas === false &&
+      tickets[b.targetTicketId]?.areaName !== t.areaName;
+    if (across || (opts.approval ?? []).includes(b.type)) {
+      if (across && !b.approval) return bad(403, {
+        code: 'POS_APPROVAL_REQUIRED', approvalRequired: true, message: 'Birleştirme için yönetici onayı gerekli.',
+        action: 'MERGE', actionLabel: 'Birleştirme', reasons: ['PERMISSION'], details: ['Bu işlem için yetkiniz yok.'],
+        approvers: [MANAGER], requestedAt: REQUESTED_AT,
+      });
       if (!b.approval) {
         if (opts.noApprover) {
           return bad(403, {
@@ -361,7 +369,15 @@ function opsServer(
     'GET /pos/terminal/ops': opts.ops ?? baseOps(),
     'GET /pos/terminal/approvers': [MANAGER],
     'GET /pos/menu/terminal': pkg,
-    'GET /pos/floor': () => floor(),
+    'GET /pos/floor': () => {
+      const view = floor();
+      if (opts.garden) {
+        const salon = view.areas[0];
+        const tables = salon.tables.splice(1, 1);
+        view.areas.push({ ...salon, id: 'a2', name: 'Bahçe', tables });
+      }
+      return view;
+    },
     'GET /pos/tickets': [],
     'GET /pos/terminal/promotions': (req: FakeRequest) => {
       const t = tickets[req.query.get('ticketId') ?? ''];
@@ -583,9 +599,9 @@ describe('adisyon işlemleri (POS-4)', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Tost: ikram' })).not.toBeInTheDocument());
     expect(srv.cmds.find((c) => c.body.type === 'TREAT')!.body).toMatchObject({ lineId: 'l-tost', reason: 'Sadık müşteri' });
 
-    const row = (await screen.findByText('İkram', { selector: '.MuiChip-label' })).closest('li')!;
+    const row = (await screen.findByText('İkram', { selector: 'li span' })).closest('li')!;
     expect(within(row).getByLabelText('Liste tutarı ₺60,00')).toBeInTheDocument();
-    expect(within(row).getByText('₺0,00')).toBeInTheDocument();
+    expect(within(row).getByText('0,00')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Toplam dökümü' }));
     const totals = screen.getByRole('definition', { name: 'İkram' });
     expect(totals).toHaveTextContent('−₺60,00');
@@ -604,6 +620,7 @@ describe('adisyon işlemleri (POS-4)', () => {
     const srv = opsServer({ lines: [line({ quantity: 3 }), line({ id: 'l-tost', menuItemId: ITEM_TOST, name: 'Tost', unitPrice: 6000, quantity: 2, sent: false, createdAt: new Date().toISOString() })] });
     const api = renderPos(srv.routes);
     await openTable1(api);
+    await openLineTools('Çay');
     await userEvent.click(screen.getByRole('button', { name: 'Çay adedini azalt' }));
     const dlg = await screen.findByRole('dialog', { name: 'Çay: iptal / zayi' });
     expect(within(dlg).getByLabelText('Adet: 1')).toBeInTheDocument();
@@ -611,10 +628,45 @@ describe('adisyon işlemleri (POS-4)', () => {
     await userEvent.click(within(dlg).getByRole('button', { name: /^Vazgeç/ }));
     expect(srv.cmds).toHaveLength(0);
 
+    await openLineTools('Tost');
     await userEvent.click(screen.getByRole('button', { name: 'Tost adedini azalt' }));
     await waitFor(() => expect(srv.cmds).toHaveLength(1));
     expect(srv.cmds[0].body).toMatchObject({ type: 'SET_QUANTITY', lineId: 'l-tost', quantity: 1 });
     expect(screen.queryByRole('dialog', { name: /iptal \/ zayi/ })).not.toBeInTheDocument();
+  });
+
+  it('masa birleştirme izni varken bölümler arası izin yoksa yönetici onayı olmadan birleşmez', async () => {
+    const ops = baseOps();
+    ops.can.mergeTable = true;
+    ops.can.mergeAreas = false;
+    const srv = opsServer({ ops, garden: true });
+    const api = renderPos(srv.routes);
+    await openTable1(api);
+    await openBasketTools();
+    await userEvent.click(screen.getByRole('button', { name: 'Adisyon işlemleri' }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Adisyon işlemleri' })).getByRole('menuitem', { name: /^Masa birleştir/ }));
+    const pick = await screen.findByRole('dialog', { name: 'Hangi adisyonla birleştirilsin?' });
+    expect(within(pick).getByRole('button', { name: /^Masa 3, Boş/ })).toBeDisabled();
+    await userEvent.click(await within(pick).findByRole('button', { name: /^Masa 2, Açık, ₺60,00/ }));
+    const confirm = await screen.findByRole('dialog', { name: 'Birleştirme' });
+    expect(within(confirm).getByTestId('merge-summary')).toHaveTextContent('Birleşince Bahçe · Masa 2: ₺90,00, 5 kişi. Bu adisyon kapanır; 30 dakika içinde geri alınabilir.');
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Birleştir' }));
+
+    const approval = await screen.findByRole('dialog', { name: 'Yönetici onayı' });
+    expect(within(approval).getByText('Birleştirme')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Masa 2 · #40' })).not.toBeInTheDocument();
+    const requests = () => srv.cmds.filter(c => c.body.type === 'MERGE');
+    expect(requests()).toHaveLength(1);
+    expect(requests()[0].body.approval).toBeUndefined();
+    for (const key of '2468') await userEvent.click(within(approval).getByRole('button', { name: key }));
+    await userEvent.click(within(approval).getByRole('button', { name: 'Onayla' }));
+    expect(await screen.findByRole('heading', { name: 'Masa 2 · #40' })).toBeInTheDocument();
+    expect(requests()).toHaveLength(2);
+    // İlk istek kesin olarak reddedildi. Yönetici onayı yeni istekle, aynı hedefe gider.
+    expect(requests()[0]).toMatchObject({ path: 'tk-1', body: { targetTicketId: 'tk-2' } });
+    expect(requests()[1].body.clientOpId).not.toBe(requests()[0].body.clientOpId);
+    expect(requests()[1]).toMatchObject({ path: 'tk-1', body: { targetTicketId: 'tk-2',
+      approval: { membershipId: MANAGER.membershipId, requestedAt: REQUESTED_AT } } });
   });
 
   it('birleştirme: hedef masa seçilir, özet onaylanır, birleşen adisyona geçilir; "Geri al" UNDO_MERGE gönderir ve eski adisyon döner', async () => {
@@ -1066,6 +1118,31 @@ describe('masa planı: menü ve sürükle-bırak (POS-4b)', () => {
       { path: 'tk-1', body: { type: 'MOVE_TABLE', tableId: 'tb-3', version: 1 } },
       { path: 'tk-1', body: { type: 'MOVE_TABLE', tableId: 'tb-1', version: 2 } },
     ]));
+  });
+
+  it('salon planında onaycı listesi boşken taşıma için uzaktan onay ister', async () => {
+    const srv = opsServer();
+    const path = '/pos/terminal/approvals/ticket/tk-1';
+    srv.routes['POST /pos/tickets/tk-1/commands'] = reply(403, {
+      code: 'POS_APPROVAL_REQUIRED', approvalRequired: true, action: 'MOVE_TABLE', actionLabel: 'Masa taşıma',
+      details: [], approvers: [], reasons: ['PERMISSION'], requestedAt: REQUESTED_AT,
+    });
+    srv.routes['GET /pos/terminal/approvers'] = [];
+    srv.routes['POST ' + path] = { id: 'req-1' };
+    const api = renderPos(srv.routes);
+    const masa1 = await screen.findByRole('button', { name: /^Masa 1, Açık/ });
+    fireEvent.contextMenu(masa1);
+    const menu = await screen.findByRole('dialog', { name: 'Salon · Masa 1' });
+    await userEvent.click(within(menu).getByRole('menuitem', { name: /^Masa taşı/ }));
+    const pick = await screen.findByRole('dialog', { name: 'Hangi masaya taşınsın?' });
+    await userEvent.click(await within(pick).findByRole('button', { name: /^Masa 3, Boş/ }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Masa taşıma' })).getByRole('button', { name: 'Taşı' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Uzaktan onay iste' }));
+    expect(await screen.findByText('Talep gönderildi. Yönetici kararı bekleniyor.')).toBeVisible();
+    expect(api.find('POST', path).map(r => r.body)).toEqual([expect.objectContaining({
+      type: 'MOVE_TABLE', tableId: 'tb-3', version: 1, clientOpId: expect.any(String),
+    })]);
+    expect(api.find('POST', '/pos/tickets/tk-1/commands')).toHaveLength(1);
   });
 
   it('sağ tıkla masa menüsü: "Masa taşı" hedef seçimi ve özetle taşır; "Geri al" bildirimi', async () => {

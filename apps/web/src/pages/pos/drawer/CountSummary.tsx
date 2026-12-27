@@ -1,3 +1,4 @@
+import { CurrencySummary } from './ForeignCount';
 import { Alert, Typography } from '@mui/material';
 import { Fragment } from 'react';
 import { fmtDate } from '../../../lib/format';
@@ -25,6 +26,7 @@ export function CountSummary({ data }: { data: Count }) {
   const t = useSharedText();
   const late = data.lateRefunds;
   return <>
+    {!data.countHidden && <CurrencySummary rows={data.foreign} report currency={data.currency}/>}
     {data.businessDate && <Typography fontWeight={700}>{fmtDate(data.businessDate.slice(0, 10))}</Typography>}
     {data.dayEnded !== false && !!data.carriedTickets && <Alert severity="info">{t('Devredilen açık adisyon', 'Open checks carried over')} · {data.carriedTickets}</Alert>}
     {data.dayEnded === false && <Alert severity="success">{t('Kasa kapandı. Gün açık, Z alınmadı.', 'Register closed. Day still open, no Z issued.')}</Alert>}
