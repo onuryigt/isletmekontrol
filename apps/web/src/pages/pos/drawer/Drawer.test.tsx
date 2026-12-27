@@ -53,6 +53,19 @@ describe('Kasa ekranı', () => {
     fireEvent.click(screen.getByText('Kasayı aç'));
     await waitFor(() => expect(post).toHaveBeenCalledWith('/drawers/d/open',{ opening: 2005 }));
   });
+  it('kayıt sürerken X raporu kapalıdır, kayıt bitince yeniden açılır', async () => {
+    const { post } = show('cash', { session: null });
+    let finish!: () => void;
+    post.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve({ id: 'g' }); }));
+    fireEvent.click(await screen.findByText('Kasayı aç'));
+    await waitFor(() => expect(post).toHaveBeenCalledOnce());
+    const report = () => screen.getByRole('tab', { name: 'X raporu' });
+    expect(report()).toBeDisabled();
+    await act(async () => finish());
+    await waitFor(() => expect(report()).toBeEnabled());
+    fireEvent.click(report());
+    expect(report()).toHaveAttribute('aria-selected', 'true');
+  });
   it('gideri kategori, açıklama ve tuş takımıyla kaydeder', async () => {
     const { post } = show('expense');
     fireEvent.click(await screen.findByText('Sarf'));

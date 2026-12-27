@@ -18,7 +18,7 @@ import ArrowBackOutlinedIcon from '@mui/icons-material/ArrowBackOutlined';
 import { ScreenLogo } from './ScreenLogo';
 import RemoveShoppingCartOutlinedIcon from '@mui/icons-material/RemoveShoppingCartOutlined';
 import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined';
-import { Badge, Box, Button, type ButtonProps, Stack, Typography } from '@mui/material';
+import { Badge, Box, Button, type ButtonProps, Stack, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { type ReactNode, useEffect } from 'react';
 
 import { useDs } from '../../design/ds';
@@ -100,6 +100,7 @@ export function TopBar({
 }) {
   const ds = useDs();
   const register = useRegister();
+  const compact = useMediaQuery(useTheme().breakpoints.down('md'));
   const deliveries = useContext(OpenDeliveryCount);
   const now = useClock();
   // D1-15: kabuk durum verirse üç parçalı gösterge, yoksa POS-1/3 rozetleri.
@@ -137,6 +138,12 @@ export function TopBar({
         '& > .pos-clock': { display: { xs: 'none', [search ? 'xl' : 'lg']: 'block' } },
         '& > .pos-user': { display: { xs: 'none', md: 'flex' } },
         '& > .pos-title': { flex: { xs: '1 1 90px', sm: '1 1 112px' } },
+        ...(search && {
+          '@media (max-width: 599.95px)': {
+            columnGap: 0, px: 0.5,
+            '& > .pos-title': { flexBasis: 60 },
+          },
+        }),
         '& > .pos-user > div:last-child': { display: { xs: 'none', lg: 'block' } },
         '& .pos-lock': { minWidth: 44, width: 44, px: 0, '& .MuiButton-startIcon': { m: 0 }, '& span:last-child': { display: 'none' } },
         '& .pos-status [role="status"][aria-label]': { display: { xs: 'none', [search ? 'xl' : 'lg']: 'flex' } },
@@ -150,10 +157,7 @@ export function TopBar({
         bgcolor: registerActions.panel, color: ds.button,
       }}>
         <ScreenLogo size={46} fallback={
-          <svg width="52" height="42" viewBox="0 0 52 42" aria-hidden="true">
-            <path fill="currentColor" d="M14 14a12 12 0 0 1 24 0z" />
-            {[21,29,37].map(y => <path key={y} d={`M2 ${y}q6-4 12 0t12 0t12 0t12 0`} stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" fill="none" />)}
-          </svg>
+          <img src="/icons/icon.svg" width={46} height={46} alt="" />
         } />
       </Box>}
       {onFloor ? (
@@ -167,11 +171,17 @@ export function TopBar({
           sx={{
             display: 'flex',
             '& > span': { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'pre' },
+            ...(!!trail?.length && {
+              '@media (max-width: 599.95px)': {
+                '& > span:not([aria-current])': { position: 'absolute', clipPath: 'inset(50%)', width: 1, height: 1 },
+                '& > [aria-current] > span': { display: 'none' },
+              },
+            }),
             '& > [aria-current]': { flexShrink: 0, maxWidth: '75%' },
           }}
           title={[branchName, terminalName, modeLabel, ...(trail ?? [])].join(' › ')}>
           {[branchName, modeLabel, ...(trail ?? [])].map((part, i, path) =>
-            <span key={i} aria-current={i === path.length - 1 ? 'page' : undefined}>{i > 0 && (trail ? ' › ' : ' / ')}{part}</span>)}
+            <span key={i} aria-current={i === path.length - 1 ? 'page' : undefined}>{i > 0 && <span>{trail ? ' › ' : ' / '}</span>}{part}</span>)}
         </Typography>
       </Box>
       {search && <Box sx={{
@@ -254,6 +264,7 @@ export function TopBar({
       </Typography>
       <TopButton className="pos-lock" aria-keyshortcuts="Alt+L" color="inherit" onClick={onLock} icon={<LockIcon />} aria-label={t('Ekranı kilitle', 'Lock screen')} label={t('Kilitle', 'Lock')} />
       {(shell || !!menu?.length) && <MoreMenu extra={[
+        ...(compact && register && !hideTicketButtons ? [{ key: 'recent', label: t('Son satışlar', 'Recent sales'), icon: <HistoryIcon />, run: onRecent }] : []),
         ...(register && !hideTicketButtons && !openCount ? [{ key: 'open', label: t('Bekleyenler', 'Open tickets'), icon: <PauseCircleOutlineIcon />, run: onOpenTickets }] : []),
         ...(register && onStockOut && !shell?.onStockOut ? [{ key: 'availability', label: t('Tükendi', 'Sold out'), icon: <RemoveShoppingCartOutlinedIcon />, run: onStockOut }] : []),
         ...(menu ?? []).map(m => ({ key: m.label, label: m.label, run: m.onClick, icon: <PaymentsOutlinedIcon /> })),
