@@ -263,7 +263,7 @@ export class Snapshots {
       const ids = new Set(list.map((t) => t.id));
       for (const id of Object.keys(m)) {
         // Süzülmüş yanıtta başka görevlinin adisyonunun yokluğu kapanış kanıtı değildir.
-        if (limitedTo !== undefined && (m[id].ownerMembershipId ?? m[id].waiterMembershipId) !== limitedTo) continue;
+        if (limitedTo !== undefined && !mayReadCached('own', limitedTo, m[id])) continue;
         if (!ids.has(id)) delete m[id];
       }
       for (const t of list) {

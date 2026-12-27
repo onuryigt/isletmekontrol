@@ -186,6 +186,21 @@ describe('anlık görüntüler ve eşitleme günlüğü', () => {
     }
   });
 
+  it.each([
+    ['ortak', { ownerMembershipId: null }],
+    ['paket', { ownerMembershipId: null, waiterMembershipId: 'ayse' }],
+    ['eski ortak', { waiterMembershipId: null }],
+  ] as const)('başka kasada kapanan %s adisyon kesintide yeniden tahsilata açılmaz', async (_, owner) => {
+    const factory = new IDBFactory();
+    const s = new Snapshots(createPosDb(factory));
+    const ticket = { version: 1, status: 'OPEN', lines: [], ...owner };
+    await s.saveOpenTickets([{ ...ticket, id: 'kapandi' }, { ...ticket, id: 'acik' }] as never[], 'ali');
+    await s.saveOpenTickets([{ ...ticket, id: 'acik' }] as never[], 'ali');
+    const next = new Snapshots(createPosDb(factory));
+    expect(await next.ticket('kapandi')).toBeNull();
+    expect(await next.ticket('acik')).toMatchObject({ id: 'acik' });
+  });
+
   it('süzülmüş liste yalnız görevlinin artık açık olmayan hesaplarını düşürür', async () => {
     const s = new Snapshots(memoryDb());
     for (const id of ['ali', 'ayse']) {
