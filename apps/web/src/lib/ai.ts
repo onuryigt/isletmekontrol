@@ -5,7 +5,7 @@
 import { API_BASE } from '../config';
 import { qs } from './notices';
 import { useAccountQuery } from './queries';
-import { numberFormat, t as translate, tx } from '../i18n';
+import { currentLocale, numberFormat, t as translate, tx } from '../i18n';
 
 export const AI_PATH = '/panel/yapay-zeka';
 export const AI_INVALIDATE = ['ai', 'ai-conversations', 'ai-conversation', 'ai-usage', 'ai-connections', 'ai-own-keys', 'ai-write-actions'];
@@ -592,13 +592,58 @@ export const COST_LABEL: Record<1 | 2 | 3, string> = { 1: tx('Ucuz'), 2: tx('Ort
 export type AiEffort = 'low' | 'medium' | 'high';
 export const EFFORT_LABEL: Record<AiEffort, string> = { low: tx('Kısa'), medium: tx('Dengeli'), high: tx('Ayrıntılı') };
 
-/** "1.234,56 ₺", "%12", "12,5 sa" gibi Türkçe sayıları okur; sayı değilse null. */
+const CHART_UNITS = new Map([
+  ['₺', 'TRY'], ['tl', 'TRY'], ['try', 'TRY'], ['€', 'EUR'], ['eur', 'EUR'],
+  ['$', 'USD'], ['usd', 'USD'], ['£', 'GBP'], ['gbp', 'GBP'], ['%', '%'],
+  ['sa', 'sa'], ['saat', 'sa'], ['dk', 'dk'], ['dakika', 'dk'], ['kişi', 'kişi'], ['adet', 'adet'],
+  ['kg', 'kg'], ['g', 'g'], ['gr', 'g'], ['lt', 'l'], ['l', 'l'], ['ml', 'ml'],
+]);
+
+const STOCK_UNITS = new Set(['adet', 'kg', 'g', 'l', 'ml']);
+const CURRENCIES = new Set(['TRY', 'USD', 'EUR', 'GBP']);
+type ChartCell = { value: number; unit: string; dot?: 'group' | 'decimal' };
+
+/** Nokta veya virgül tek başına binlik de ondalık da olabilir. Yazım tek anlamlı
+ * değilse tabloyu olduğu gibi bırak. Sunucu stok miktarını birimiyle Türkçe verir. */
+function chartCell(raw: string | number): ChartCell | null {
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) && Math.abs(raw) <= Number.MAX_SAFE_INTEGER ? { value: raw, unit: '' } : null;
+  }
+  if (typeof raw !== 'string' || raw.length > 32) return null;
+  const match = /^([+\-−]?)\s*(₺|€|\$|£|%|TL|TRY|EUR|USD|GBP)?\s*([+\-−]?)(\d[\d.,]*)\s*([₺€$£%a-zşİı]*)$/iu.exec(raw.trim());
+  if (!match) return null;
+  const [, leading, prefix, inner, digits, suffix] = match;
+  if ((leading && inner) || (prefix && suffix)) return null;
+  const unitText = prefix || suffix;
+  const unit = unitText ? CHART_UNITS.get(unitText.replace(/İ/g, 'i').toLowerCase()) : '';
+  if (unit === undefined || /^0\d/.test(digits)) return null;
+
+  let normalized: string;
+  let dot: ChartCell['dot'];
+  if (/^\d+$/.test(digits)) {
+    normalized = digits;
+  } else if (/^[1-9]\d{0,2}(?:\.\d{3})+(?:,\d+)?$/.test(digits)
+      && (unit === 'TRY' || STOCK_UNITS.has(unit) || digits.includes(',') || digits.split('.').length > 2)) {
+    dot = 'group';
+    normalized = digits.replace(/\./g, '').replace(',', '.');
+  } else if (/^[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/.test(digits)
+      && (digits.includes('.') || digits.split(',').length > 2)) {
+    dot = 'decimal';
+    normalized = digits.replace(/,/g, '');
+  } else if (/^\d+[.,]\d+$/.test(digits) && (STOCK_UNITS.has(unit) || !/^[1-9]\d{0,2}[.,]\d{3}$/.test(digits))) {
+    dot = digits.includes('.') ? 'decimal' : 'group';
+    normalized = digits.replace(',', '.');
+  } else {
+    return null;
+  }
+  if (normalized.includes('.') && normalized.replace('.', '').replace(/^0+/, '').length > 15) return null;
+  const value = Number(normalized) * (/[−-]/.test(leading || inner) ? -1 : 1);
+  return Number.isFinite(value) && Math.abs(value) <= Number.MAX_SAFE_INTEGER ? { value, unit, dot } : null;
+}
+
+/** "1.234,56 ₺", "%12", "12,5 sa" gibi sayıları okur. */
 export function parseTrNumber(v: string | number): number | null {
-  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
-  const t = v.replace(/[\s₺%]|TL|sa|dk|adet|kişi/gi, '');
-  if (!/^-?[\d.]+(,\d+)?$/.test(t) || !/\d/.test(t)) return null;
-  const n = Number(t.replace(/\./g, '').replace(',', '.'));
-  return Number.isFinite(n) ? n : null;
+  return chartCell(v)?.value ?? null;
 }
 
 export interface ChartData {
@@ -606,20 +651,94 @@ export interface ChartData {
   points: { label: string; value: number }[];
 }
 
-/**
- * Tablo grafiğe uygun mu: en az iki satır, ilk sütun etiket ve sayısal en az
- * bir sütun. İlk sayısal sütun çizilir; en çok 12 satır.
- */
-export function chartable(table: AiMessage['table']): ChartData | null {
-  if (!table || table.rows.length < 2 || table.columns.length < 2) return null;
-  const rows = table.rows.slice(0, 12);
-  for (let c = 1; c < table.columns.length; c++) {
-    const values = rows.map((r) => parseTrNumber(r[c] ?? ''));
-    if (values.every((v): v is number => v !== null)) {
-      return { column: table.columns[c]!, points: rows.map((r, i) => ({ label: String(r[0] ?? ''), value: values[i] as number })) };
+export interface ChartSeries {
+  data: ChartData;
+  /** Gösterimde özgün birimi ve hassasiyeti koru. Yalnız çubuk boyu sayısaldır. */
+  display: string[];
+}
+
+// Yalın sayılarda bir ölçü başlığı da iste. Numara, sıra ve barkodları çizme.
+const identifiers = new Set([
+  '#', 'id', 'no', 'numara', 'numarası', 'kod', 'kodu', 'barkod', 'sku', 'sıra', 'rank', 'barcode',
+  'telefon', 'tel', 'vkn', 'tckn', 'tarih', 'date', 'kimlik',
+]);
+const measures = new Set([
+  'ciro', 'satış', 'satışlar', 'kuver', 'gelir', 'gider', 'tutar', 'tutarı', 'fiyat', 'fiyatı', 'adet', 'miktar',
+  'miktarı', 'sayı', 'sayısı', 'toplam', 'stok', 'kalan', 'zayi', 'maliyet', 'kar', 'kâr', 'zarar',
+  'marj', 'pay', 'oran', 'oranı', 'değişim', 'fark', 'indirim', 'iade', 'tahsilat', 'nakit', 'kart',
+  'fiş', 'bekleyen', 'kayıt', 'başvuru', 'borç', 'alacak', 'fazla', 'sınır', 'planlı', 'süre', 'gecikme', 'mesai', 'dakika', 'çalışma', 'mola', 'sipariş', 'misafir', 'değer', 'yüzde',
+  'revenue', 'sales', 'amount', 'total', 'quantity', 'count', 'price', 'profit', 'margin', 'cost', 'change',
+  'umsatz', 'betrag', 'anzahl', 'menge', 'gewinn', 'ventas', 'cantidad', 'importe', 'margen', 'precio',
+  'ventes', 'montant', 'quantité', 'marge', 'prix', 'выручка', 'продажи', 'сумма', 'количество', 'прибыль',
+  'المبيعات', 'الإيرادات', 'المبلغ', 'الكمية', 'الربح', 'السعر',
+]);
+const headerWords = (column: string) => column.replace(/İ/g, 'i').toLowerCase().split(/[\s._/()-]+/u);
+
+/** Her ölçü ayrı çizilir. Karma birimler, eksik değerler ve belirsiz başlıklar
+ * tablo olarak kalır. On iki satır sınırı yalnızca çizim içindir. */
+export function chartSeries(table: AiMessage['table']): ChartSeries[] {
+  if (!table || table.rows.length < 2 || table.columns.length < 2) return [];
+  const { rows, columns } = table;
+  const headers = columns.map(headerWords);
+  const isId = headers.map((words) => words.some((word) => identifiers.has(word)));
+  const isMeasure = headers.map((words) => words.some((word) => measures.has(word) || CHART_UNITS.has(word)));
+  const quantityUnit = columns.findIndex((name) => /^(birim|unit)$/iu.test(name.trim()));
+  const currency = columns.findIndex((name) => /^(para birimi|currency)$/iu.test(name.trim()));
+  // "Sıra / Ürün / Adet" tablosunda etiket sıralama numarası değil ürün adıdır.
+  const dimension = isId[0] && !headers[0].some((word) => word === 'tarih' || word === 'date')
+    ? columns.findIndex((_, i) => i !== quantityUnit && i !== currency && !isId[i] && rows.every((row) => typeof row[i] === 'string' && !chartCell(row[i])))
+    : 0;
+  const labelIndex = Math.max(0, dimension);
+  const labels = rows.slice(0, 12).map((row) => String(row[labelIndex] ?? '').trim());
+  if (labels.some((label) => !label)) return [];
+  const series: ChartSeries[] = [];
+  const fmt = new Intl.NumberFormat(currentLocale(), { maximumFractionDigits: 3 });
+  for (let c = 1; c < columns.length; c++) {
+    const column = columns[c].trim();
+    if (c === labelIndex || c === quantityUnit || c === currency || !column || isId[c] || columns.filter((name) => name.trim() === column).length !== 1) continue;
+    const cells = rows.map((r) => chartCell(r[c]));
+    if (!cells.every((cell): cell is ChartCell => cell !== null)) continue;
+    const unit = cells[0].unit;
+    if (cells.some((cell) => cell.unit !== unit)) continue;
+    // Aynı sütunda nokta hem binlik hem ondalık görünüyorsa bir yorumu dayatma.
+    if (cells.some(cell => cell.dot === 'group') && cells.some(cell => cell.dot === 'decimal')) continue;
+    // "Kişi başı satış" ve "Geçen hafta aynı saat" ölçünün bağlamını anlatır.
+    // "(kişi)" ve "(saat)" gibi açık birimler ise hücreyle uyuşmalıdır.
+    const explicit = column.match(/\([^()]*\)/g)?.flatMap(headerWords) ?? [];
+    const headerUnits = new Set(headers[c]
+      .filter(w => !['kişi', 'saat'].includes(w) || headers[c].length === 1 || explicit.includes(w))
+      .flatMap(word => CHART_UNITS.get(word) ?? []));
+    if (headerUnits.size > 1 || (unit && headerUnits.size && !headerUnits.has(unit))) continue;
+    const headerUnit = headerUnits.values().next().value;
+    if (!unit && !isMeasure[c]) continue;
+    // Birim sütunu miktarı niteler. Ciroya kg, miktara para birimi ekleme.
+    const declared = unit || headerUnit || '';
+    const quantity = STOCK_UNITS.has(declared) || headers[c].some(w => /^(miktar[ı]?|adet|quantity|menge|cantidad|quantité|количество|الكمية)$/.test(w));
+    const monetary = CURRENCIES.has(declared) || headers[c].some(w => /^(ciro|tutar[ı]?|fiyat[ı]?|maliyet|gelir|gider|tahsilat|revenue|amount|price|cost|umsatz|betrag|importe|precio|montant|prix|выручка|сумма|المبلغ|السعر)$/.test(w));
+    if (quantity && monetary) continue;
+    const unitColumn = monetary ? currency : quantity ? quantityUnit : -1;
+    let suffix = '';
+    if (unitColumn >= 0) {
+      const units = new Set(rows.map(row => CHART_UNITS.get(String(row[unitColumn] ?? '').trim().toLowerCase())));
+      const shared = units.values().next().value;
+      if (!shared || units.size !== 1 || (unit && unit !== shared) || (headerUnit && headerUnit !== shared)) continue;
+      if (monetary ? !CURRENCIES.has(shared) : CURRENCIES.has(shared)) continue;
+      if (!unit && !headerUnit) suffix = ' ' + String(rows[0][unitColumn]).trim();
     }
+    series.push({
+      data: { column, points: labels.map((label, i) => ({ label, value: cells[i].value })) },
+      display: labels.map((_, i) => {
+        const raw = rows[i][c];
+        return (typeof raw === 'number' ? fmt.format(raw) : raw) + suffix;
+      }),
+    });
   }
-  return null;
+  return series;
+}
+
+/** Tek seri kullanan çağıranlar için var olan dönüş biçimini koru. */
+export function chartable(table: AiMessage['table']): ChartData | null {
+  return chartSeries(table)[0]?.data ?? null;
 }
 
 /** Tarayıcının konuşma tanıma desteği (yoksa düğme gösterilmez). */

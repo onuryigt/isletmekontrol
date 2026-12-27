@@ -1,4 +1,5 @@
 const dict: Record<string, string> = {
+  "Kişisel sınırınız doldu. Hazır soruları ücretsiz kullanabilirsiniz.": "Has alcanzado tu límite personal. Las preguntas predefinidas siguen siendo gratuitas.",
   "En çok ciro hangi kategoride?": "¿Qué categoría genera más ingresos?",
   "En yoğun saat hangisi?": "¿En qué hora hubo más tickets?",
   "Nakit ve kartla ne kadar tahsil edildi?": "¿Cuánto se cobró en efectivo y con tarjeta?",
@@ -45,6 +46,8 @@ const dict: Record<string, string> = {
   "Bildirimler ve e-posta": "Notificaciones y correo electrónico",
   "Alış faturasında tedarikçi bulunamazsa yeni cari kart açılabilir.": "Si no se encuentra el proveedor de la factura de compra, se puede crear una nueva ficha de proveedor.",
   "Masalar ve salonlar": "Mesas y salas",
+  "{saglayici} hesabınız ücretlendirilebilir. Paket kredisi kullanılmaz.": "Puede haber cargos en tu cuenta de {saglayici}. No se usan créditos del plan.",
+  "Serbest sorular ortak paketinizden kredi harcayabilir.": "Las preguntas personalizadas pueden consumir créditos del plan compartido.",
   "Öneri alınamadı. Elle kuruluma devam edebilirsiniz.": "No se obtuvo una sugerencia. Puedes continuar manualmente.",
   "İşletmemi asistana anlat": "Describir mi negocio al asistente",
   "İşletmenizi kısaca anlatın": "Describe brevemente tu negocio",
