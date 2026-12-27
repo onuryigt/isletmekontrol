@@ -1,3 +1,4 @@
+import { loadKit } from './offline/localPrint';
 import { cachedFloor, type CachedAccess } from './offline/cachedAccess';
 import { FiscalBoundary } from './FiscalTools';
 import { useKeepScreen } from './Handheld';
@@ -84,11 +85,14 @@ export function TerminalApp({
   const { t: tr } = useLanguage();
   const fatal = useCallback((err: unknown) => void onFatal(err), [onFatal]);
   const subscribe = live.subscribe;
+  const firstKit = useRef<Promise<void> | null>(null);
   useEffect(() => {
     // PIN ekranında ayar bildirimleri dinlenmez. Her oturumda paketi yeniden doğrula.
-    void rt.refreshPrintKit(true);
+    firstKit.current = rt.refreshPrintKit(true);
     return subscribe(event => {
-      if (event.type === 'settings' || event.type === 'reconnected') void rt.refreshPrintKit(true);
+      if (event.type === 'settings' || event.type === 'reconnected') {
+        firstKit.current = rt.refreshPrintKit(true);
+      }
     });
   }, [subscribe, rt]);
   const cfg = useTerminalSettings(api, home.settings, live, fatal, true);
@@ -119,6 +123,21 @@ export function TerminalApp({
 
   // Masa planı kapalı bir kasa da bekleyen masa adisyonunu açabilir.
   const menus = useTerminalMenus(api, home.terminal.id, live, sells, online, fatal);
+  // İlk menü isteği işletmenin ödeme yöntemlerini oluşturabilir. Önbellekteki menü
+  // yeterli değil. İki yanıt da geldikten sonra sadece boş paketi bir kez yenile.
+  const methodsReady = [menus.quick, menus.table].some(m => m.confirmed && !!m.pkg?.paymentMethods?.length);
+  useEffect(() => {
+    const initial = firstKit.current;
+    if (!methodsReady || !initial) return;
+    let active = true;
+    void initial.then(() => {
+      if (!active || firstKit.current !== initial) return;
+      firstKit.current = null;
+      if (loadKit()?.methods?.length === 0) void rt.refreshPrintKit(true);
+    });
+    return () => { active = false; };
+  }, [methodsReady, rt, subscribe]);
+
 
   const [route] = useState(() => new URLSearchParams(window.location.search).get('ekran'));
   const [view, setView] = useState<View>(() => (tableSales && (destination === 'floor' || route === 'masalar' || (settings.startPage === 'TABLES' && !(route === 'hizli' && settings.quickSales))) ? { kind: 'floor' } : { kind: 'sale', ticket: null, key: ++viewSeq }));
