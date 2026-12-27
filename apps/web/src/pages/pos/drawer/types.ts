@@ -9,7 +9,11 @@ export interface FiscalZ {
   status: ZStatus | 'NOT_CONFIGURED'; expected: number; amount?: number; difference?: number; message?: string;
   devices: { deviceId: string; name: string; status: ZStatus; expected: number; number?: string; amount?: number; difference?: number; message?: string }[];
 }
+export interface ForeignCount {
+  code: string; counted: number | null; expected?: number; countedValue?: number; diff?: number | null; partial?: boolean;
+}
 export interface SpotCount {
+  foreign?: ForeignCount[];
   id: string; createdAt: string; cash: number; actor?: string; note?: string;
   expected?: number; diff?: number; courierOutside?: number;
 }
@@ -19,6 +23,7 @@ export interface TillStatus {
 }
 export type MoneyShare = { total: number | null; currencyTotals: { currency: string; total: number }[] };
 export interface State {
+  foreignCurrencies?: string[];
   carriesOpenTickets?: boolean; carryOpenTicketDays?: string[];
   till?: { businessDate: string; acceptsUntil: string; expired: boolean } | null;
   acceptsRequestId?: boolean; acceptsSessionId?: boolean;
@@ -41,6 +46,7 @@ export interface PaymentBreakdown {
   rows: { kind: string; name: string; gross: number; refunded: number }[];
 }
 export interface Count {
+  foreign?: ForeignCount[];
   carriedTickets?: number;
   paymentBreakdown?: PaymentBreakdown | null;
   unassignedExpenses?: number; dayEnded?: boolean; currency?: string; businessDate?: string; share?: MoneyShare; dayDifference?: number | null;
