@@ -40,9 +40,12 @@ export default {
     const approvals = async () => (await sql('SELECT count(*)::int AS n FROM pos_approvals WHERE branch_id = $1', [owner.branchId]))[0].n;
     const dialog = page.getByRole('dialog').last();
     const openBulk = async () => {
+      // Kapanmakta olan önceki pencere açılmış sayılmasın.
+      await until(async () => !(await page.getByRole('dialog').count()), { message: 'önceki pencere kapanmadı' });
       // Adisyon yeni açılırken F6 bir an etkisizdir.
-      await until(async () => (await dialog.count()) || (await page.keyboard.press('F6'), false), { message: 'adisyon işlemleri açılmadı' });
-      await dialog.locator('button', { hasText: 'Toplu işlem' }).click();
+      const bulk = dialog.locator('button', { hasText: 'Toplu işlem' });
+      await until(async () => (await bulk.count()) || (await page.keyboard.press('F6'), false), { message: 'adisyon işlemleri açılmadı' });
+      await bulk.click();
     };
     const choose = async (names) => {
       await openBulk();
