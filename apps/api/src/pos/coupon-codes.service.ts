@@ -7,7 +7,7 @@
  * iade kodu kendiliğinden serbest bırakır. Süresi dolan kod, başka adisyon
  * alana ya da iptal edilene dek girildiği adisyonda geçerli kalır.
  */
-import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, type PosPromotion } from '@prisma/client';
 import { randomInt, randomUUID } from 'node:crypto';
 
@@ -23,6 +23,7 @@ import { buildXlsx } from '../timesheet/xlsx';
 import type { CancelCouponsDto, CouponExportQueryDto, CouponListQueryDto, CouponStatus, GenerateCouponsDto } from './ops.dto';
 import type { TicketCommandDto } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
+import { codeLocked, countWrongCode, tooManyCodes } from './code-misses';
 import { applied, HOLDS } from './promo-rights';
 import { localDateRange } from './promotions';
 
@@ -39,13 +40,6 @@ export const couponText = (code: string) => `${code.slice(0, 5)}-${code.slice(5)
 /** Elle yazılan kod: büyük-küçük harf, boşluk ve tire önemsizdir. Türkçe klavyenin ı ve i harfi kodda yoktur. */
 export const couponKey = (typed: string) => typed.toUpperCase().replace(/[\s-]/g, '');
 
-// ---- Yanlış deneme sınırı ----
-
-const MISS_LIMIT = 10;
-const MISS_WINDOW_MS = 10 * 60_000;
-
-const locked = () => new HttpException({ statusCode: 429, code: 'POS_COUPON_LOCKED', message: tmsg('Çok fazla yanlış kod girildi. 10 dakika sonra yeniden deneyin.') }, HttpStatus.TOO_MANY_REQUESTS);
-
 /**
  * Kasada art arda 10 yanlış koddan sonra kod girişi durur: kod deneyerek bulunmasın.
  * Kod, adisyon işleminden önce ayrı bir işlemde aranır: komut reddedilip geri alınsa
@@ -59,20 +53,9 @@ export async function couponAttempt(db: PrismaService, ctx: StaffCtx, ticketId: 
   return db.run({ accountId: ctx.accountId }, async (tx) => {
     const t = await tx.posTicket.findUnique({ where: { id: ticketId }, select: { branchId: true, status: true, version: true } });
     if (!t || t.branchId !== ctx.branchId || t.status !== 'OPEN' || t.version !== dto.version) return null;
-    const actorId = ctx.terminalId || ctx.membershipId;
-    const since = new Date(Date.now() - MISS_WINDOW_MS);
-    const row = await tx.posCouponMiss.findUnique({ where: { accountId_actorId: { accountId: ctx.accountId, actorId } } });
-    if (row && row.count >= MISS_LIMIT && row.windowStartedAt > since) return locked();
+    if (await codeLocked(tx, ctx)) return tooManyCodes();
     if (await promotionOfCode(tx, ctx.businessId, typed)) return null;
-    // Tek cümle: aynı anda gelen yanlış kodlar birbirini ezmez, sınırı aşan da kilitli sayılır.
-    const [miss] = await tx.$queryRaw<{ count: number }[]>(Prisma.sql`
-      INSERT INTO pos_coupon_misses AS m (account_id, actor_id, count, window_started_at)
-      VALUES (${ctx.accountId}::uuid, ${actorId}::uuid, 1, ${new Date()})
-      ON CONFLICT (account_id, actor_id) DO UPDATE SET
-        count = CASE WHEN m.window_started_at > ${since} THEN LEAST(m.count, ${MISS_LIMIT}) + 1 ELSE 1 END,
-        window_started_at = CASE WHEN m.window_started_at > ${since} THEN m.window_started_at ELSE EXCLUDED.window_started_at END
-      RETURNING count`);
-    return miss.count > MISS_LIMIT ? locked() : null;
+    return (await countWrongCode(tx, ctx)) ? tooManyCodes() : null;
   });
 }
 

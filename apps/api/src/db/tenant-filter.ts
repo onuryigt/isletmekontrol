@@ -473,6 +473,11 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   CorporateCompany: 'accountId',
   CorporateEmployee: 'accountId',
   CorporateMealUsage: 'accountId',
+  PosGiftCardGroup: 'accountId',
+  PosGiftCardBatch: 'accountId',
+  PosGiftCard: 'accountId',
+  PosGiftCardEntry: 'accountId',
+  PosGiftCardCode: 'accountId',
   // Muhasebe programına aktarım (ayar, eşleme, günlük, adisyon başına kayıt).
   PosAccountingSettings: 'accountId',
   PosAccountingMapping: 'accountId',

@@ -618,7 +618,8 @@ async function pay(env: PayEnv) {
       allocation,
       picked: !!lineShares,
       paymentId,
-      dto: { clientOpId: dto.clientOpId, partyId: dto.partyId, staffMembershipId: dto.staffMembershipId, staffPin: dto.staffPin, loyaltyCode: dto.loyaltyCode, reason: dto.reason, reasonNote: dto.reasonNote, employeeCode: dto.employeeCode },
+      dto: { clientOpId: dto.clientOpId, partyId: dto.partyId, staffMembershipId: dto.staffMembershipId, staffPin: dto.staffPin, loyaltyCode: dto.loyaltyCode, reason: dto.reason, reasonNote: dto.reasonNote, employeeCode: dto.employeeCode, giftCardNumber: dto.giftCardNumber },
+      provider: method.provider,
       approver: env.approver,
       proof: env.proof,
     };
