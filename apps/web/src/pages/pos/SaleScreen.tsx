@@ -19,7 +19,7 @@ import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
 import StickyNote2OutlinedIcon from '@mui/icons-material/StickyNote2Outlined';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Snackbar, Tooltip, Typography } from '@mui/material';
-import { useCallback, useContext, useEffect, useId, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 
 import { ApiError } from '../../api/client';
 import { errorText } from '../../components/common';
@@ -627,22 +627,35 @@ export function SaleScreen({
   }, [rt, stillOpen, visibleCached]);
   /** Art arda okumalarda geç gelen eski yanıt yeni listenin (ve kesinti kopyasının) üstüne yazmasın. */
   const limitedTo = opsCtl.ops?.can.viewAllTickets === true ? undefined : session.staff.membershipId;
+  // Kapanan ekranın veya önceki yetki kapsamının yanıtı yeni kasanın kopyasını değiştirmesin.
+  const openActive = useRef(false);
+  useLayoutEffect(() => {
+    openActive.current = true;
+    return () => {
+      openActive.current = false;
+      openRead.current.shown = ++openRead.current.asked;
+    };
+  }, [rt, limitedTo, session.staff.membershipId]);
   const loadOpen = useCallback(async () => {
+    if (!openActive.current) return;
     const n = ++openRead.current.asked;
+    const current = () => openActive.current && n >= openRead.current.shown;
     try {
       if (rt.offline) throw new TypeError('Çevrimdışı');
       const before = await rt.snapshots.openVersions();
+      if (!current()) return;
       const list = await api.listTickets('OPEN');
+      if (!current()) return;
       const local = await visibleCached(rt.localTickets());
-      if (n < openRead.current.shown) return;
+      if (!current()) return;
       openRead.current.shown = n;
       setOpenTickets(stillOpen([...list, ...local]));
       void rt.snapshots.saveOpenTickets(list, limitedTo, before);
     } catch (err) {
-      if (onFatal(err)) return;
+      if (onFatal(err) || !current()) return;
       if (canReadSnapshot(err)) {
         const rows = await lastKnownOpen();
-        if (n >= openRead.current.shown) setOpenTickets(rows);
+        if (current()) setOpenTickets(rows);
       }
     }
   }, [api, onFatal, rt, lastKnownOpen, visibleCached, stillOpen, limitedTo]);
