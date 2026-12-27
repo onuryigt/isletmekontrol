@@ -856,6 +856,10 @@ const sozluk: Record<string, string> = {
   "Parçaların maliyet payları toplamı yüzde 100 olmalı.": "Die Kostenanteile der Teilstücke müssen zusammen 100 Prozent ergeben.",
   "Parçaların toplamı parçalanan miktardan fazla olamaz.": "Die Teilstücke dürfen zusammen nicht mehr als die zerlegte Menge ergeben.",
   "{ad} arşivde; parçalamada kullanılamaz.": "{ad} ist archiviert und kann nicht für die Zerlegung verwendet werden.",
+  "{ad}: {lotNo} partisi geri çağrıldı; parçalanamaz.": "{ad}: Charge {lotNo} wurde zurückgerufen und kann nicht zerlegt werden.",
+  "{ad}: {lotNo} partisi karantinada; parçalanamaz.": "{ad}: Charge {lotNo} ist in Quarantäne und kann nicht zerlegt werden.",
+  "{ad}: {lotNo} partisinin bir kısmı kullanılmış, {miktar} {birim} kalmış. Parçalama geri alınamaz.": "{ad}: Ein Teil der Charge {lotNo} wurde verbraucht, {miktar} {birim} übrig. Die Zerlegung kann nicht storniert werden.",
+  "{ad} deposu arşivde; önce arşivden geri alın.": "Das Lager {ad} ist archiviert. Stellen Sie es zuerst wieder her.",
 };
 
 export default sozluk;

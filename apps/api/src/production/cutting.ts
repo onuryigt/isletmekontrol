@@ -12,7 +12,7 @@ export const FULL_SHARE = 10_000;
 export const MAX_CUTS = 40;
 
 export interface Cut {
-  /** Girdinin stok birimiyle miktarı; başka aileden birimde (adet) boş. */
+  /** Girdinin stok birimiyle miktarı; kıyaslanamayan birimde boş (`comparable`). */
   measured: Dec | null;
   shareBp: number | null;
 }
@@ -52,6 +52,12 @@ export function allocateCost(total: Dec, cuts: readonly Cut[]): Dec[] {
     return part;
   });
 }
+
+/**
+ * Miktarı parçalanan ürünle kıyaslanabilir mi: ikisi de ağırlık, hacim ya da
+ * uzunluk olmalı. Adet kıyaslanmaz: 1 bütün tavuktan 2 but, 2 kanat çıkar.
+ */
+export const comparable = (piece: string, input: string): boolean => piece === input && input !== 'PIECE';
 
 /** Parti numarası (elle girilmemişse): P + gün + parçalama no. */
 export const cuttingLotNo = (day: Date, no: number) => `P${day.toISOString().slice(0, 10).replace(/-/g, '')}-${no}`;

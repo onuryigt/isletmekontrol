@@ -1,5 +1,5 @@
 import { dec, ZERO } from '../stock/stock';
-import { allocateCost, type Cut, cuttingLotNo, cuttingProblem, percent, wasteOf } from './cutting';
+import { allocateCost, comparable, type Cut, cuttingLotNo, cuttingProblem, percent, wasteOf } from './cutting';
 
 const cut = (measured: number | null, shareBp: number | null = null): Cut => ({ measured: measured === null ? null : dec(measured), shareBp });
 const sum = (list: { toString(): string }[]) => list.reduce((n: ReturnType<typeof dec>, x) => n.add(dec(x.toString())), ZERO).toString();
@@ -33,6 +33,10 @@ describe('parçalama hesapları', () => {
     expect(cuttingProblem(dec(10), [cut(5, 9_000), cut(null, 1_000)])).toBeNull();
     expect(cuttingProblem(dec(10), [cut(8), cut(2.1)])).toBe('OUTPUT_EXCEEDS_INPUT');
     expect(cuttingProblem(dec(10), [cut(10.1, 9_000), cut(null, 1_000)])).toBe('OUTPUT_EXCEEDS_INPUT');
+  });
+
+  it('adet kıyaslanmaz: bir tavuktan iki but çıkar', () => {
+    expect([comparable('WEIGHT', 'WEIGHT'), comparable('PIECE', 'PIECE'), comparable('PIECE', 'WEIGHT')]).toEqual([true, false, false]);
   });
 
   it('yüzde ve parti numarası', () => {

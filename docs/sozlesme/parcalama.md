@@ -17,22 +17,24 @@ Sunucu hazır, ekran yapılmadı. Bütün et, karkas ya da bütün balık parça
 - Parti takipli parçada `lotNo` boşsa numara kendiliğinden verilir; `expiryDate` boşsa ürünün raf ömründen hesaplanır. `lotId` parçalanan üründe önce düşecek partidir.
 - Parçalanan ürünün fiyatı yoksa kayıt yapılır, `costIncomplete` doğru gelir ve parçaların fiyatı değişmez.
 
-Hatalar (400): `CUTTING_OUTPUT_EXCEEDS_INPUT`, `CUTTING_SHARES_PARTIAL`, `CUTTING_SHARES_TOTAL`, `CUTTING_SHARES_NEEDED` (adetle sayılan parça var, pay yazılmalı). Depoda yeterli ürün yoksa stok çıkışındaki 409 döner; stok düzeltme yetkisi olan `force` ile kaydedebilir.
+Hatalar (400): `CUTTING_OUTPUT_EXCEEDS_INPUT`, `CUTTING_SHARES_PARTIAL`, `CUTTING_SHARES_TOTAL`, `CUTTING_SHARES_NEEDED` (parçalanan ürün ya da bir parça adetle sayılıyor ya da birimleri farklı türden; pay yazılmalı). Bütün tavuk gibi adetle sayılan ürün parçalanabilir: paylar yazılır, fire hesaplanmaz.
+
+Geri çağrılan ya da karantinadaki parti parçalanmaz; temiz miktar yetmiyorsa 409 `LOT_BLOCKED` döner ve `force` bunu geçemez. Depoda yeterli ürün yoksa stok çıkışındaki 409 döner; stok düzeltme yetkisi olan `force` ile kaydedebilir.
 
 ## Okuma
 
 - `GET /production/cuttings?businessId&branchId&productId&status&from&to&page`: varsayılan son 31 gün, sayfada 50 kayıt. `productId` parçalanan üründür. `canCreate` düğmeyi gösterir.
-- `GET /production/cuttings/:id`: tek kayıt. Oluşturma ve geri alma da aynı biçimi döndürür: `no`, `status` (`DONE`, `REVERSED`), `product`, `quantity`, `unit`, `waste` (`quantity`, `unit`, `percent`; birimler kıyaslanamıyorsa boş), `totalCost` (kuruş), `costHidden`, `lines` (`yieldPercent`, `cost`, `lotNo`), `reversed`, `canReverse`.
-- `GET /production/cuttings/yields?businessId&branchId&productId&from&to`: varsayılan son 90 gün. Ürün başına kayıt sayısı, ortalama fire (`wastePercent`) ve her parçanın girene oranı (`yieldPercent`). Yeni kayıtta "genelde yüzde 60 but çıkıyor" karşılaştırması için kullanılabilir.
+- `GET /production/cuttings/:id`: tek kayıt. Oluşturma ve geri alma da aynı biçimi döndürür: `no`, `status` (`DONE`, `REVERSED`), `branch`, `outputBranch`, `sourceWarehouse`, `outputWarehouse`, `product`, `quantity`, `unit`, `waste` (`quantity`, `unit`, `percent`; birimler kıyaslanamıyorsa boş), `totalCost` (kuruş; fiyat bilinmiyorsa ya da görülemiyorsa boş), `costHidden`, `lines` (`yieldPercent`, `cost`, `lotNo`), `reversed`, `canReverse`.
+- `GET /production/cuttings/yields?businessId&branchId&productId&from&to`: varsayılan son 90 gün. Ürün başına kayıt sayısı, ortalama fire (`wastePercent`) ve her parçanın girene oranı (`yieldPercent`; yalnız o parçanın çıktığı kayıtlar sayılır). Yeni kayıtta "genelde yüzde 60 but çıkıyor" karşılaştırması için kullanılabilir.
 
 ## `POST /production/cuttings/:id/reverse`
 
-`{ "reason": "sebep" }`. Ürün geldiği partiye döner, parçalar düşer. Parça kullanılmışsa depo yetmediği için 409 döner ve hiçbir şey değişmez. İkinci deneme 409 `CUTTING_REVERSED` alır. Parçalara yazılmış son alış fiyatı geri dönmez.
+`{ "reason": "sebep" }`. Ürün geldiği partiye döner, parçalar düşer. Parti takipli parçanın bir kısmı kullanılmışsa 409 `CUTTING_USED` döner. Parti takipsiz parçada yalnız depo miktarına bakılır: yetmiyorsa 409. Depolardan biri arşivdeyse 409 `WAREHOUSE_ARCHIVED`. Hiçbirinde stok değişmez. İkinci deneme 409 `CUTTING_REVERSED` alır. Parçalara yazılmış son alış fiyatı geri dönmez.
 
 ## Yetki
 
-Kaydetme üretim yönetme, geri alma üretim onaylama yetkisi ister. Maliyeti yalnız stok değerini görebilen görür.
+Kaydetme üretim yönetme, geri alma üretim onaylama yetkisi ister; ikisi de hem kaynak hem ürün deposunun şubesinde aranır. Maliyeti yalnız stok değerini görebilen görür.
 
 ## Geri çağırma
 
-Geri çağrılan partiden kesilen parçalar da zincirde listelenir. `productionChain.lots[].cuttings` (`id`, `no`) partinin çıktığı parçalamalardır; `productionChain.untrackedPieces` parti takipsiz parçalardır ve elle aranmalıdır.
+Geri çağrılan partiden kesilen parçalar da zincirde listelenir. `productionChain.lots[].cuttings` (`id`, `no`) partinin çıktığı parçalamalardır; `productionChain.untrackedPieces` parti takipsiz parçalardır (`branchName`, `warehouseName`, `product`, `quantity`) ve elle aranmalıdır.

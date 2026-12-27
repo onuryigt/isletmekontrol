@@ -518,8 +518,10 @@ export class StockLotsService {
     const nodes = [...chain.lots.values()].filter((n) => n.produced);
     const orders = await tx.productionWorkOrder.findMany({ where: { id: { in: chain.workOrderIds } }, select: { id: true, no: true, branchId: true, productId: true, producedQuantity: true, status: true }, orderBy: [{ createdAt: 'asc' }] });
     // Parçalamalar da üretim kaynağıyla yazılır; zincirdeki kimliklerin bir kısmı onlardır.
-    const cuttings = await tx.stockCutting.findMany({ where: { id: { in: chain.workOrderIds } }, select: { id: true, no: true, branchId: true, status: true, lines: { where: { lotNo: null }, orderBy: { sortOrder: 'asc' }, select: { productId: true, baseQuantity: true, baseUnitId: true } } }, orderBy: [{ createdAt: 'asc' }] });
+    const cuttings = await tx.stockCutting.findMany({ where: { id: { in: chain.workOrderIds } }, select: { id: true, no: true, outputWarehouseId: true, status: true, lines: { where: { lotNo: null }, orderBy: { sortOrder: 'asc' }, select: { productId: true, baseQuantity: true, baseUnitId: true } } }, orderBy: [{ createdAt: 'asc' }] });
     const cuttingOf = new Map(cuttings.map((c) => [c.id, { id: c.id, no: c.no }]));
+    // Parça, girdinin değil ürün deposunun şubesinde aranır.
+    const outputs = new Map((await tx.stockWarehouse.findMany({ where: { id: { in: cuttings.map((c) => c.outputWarehouseId) } }, select: { id: true, name: true, branchId: true } })).map((w) => [w.id, w]));
     const pieceIds = cuttings.flatMap((c) => c.lines);
     const pieceUnits = new Map((await tx.stockUnit.findMany({ where: { id: { in: pieceIds.map((l) => l.baseUnitId) } }, select: { id: true, abbreviation: true } })).map((u) => [u.id, u.abbreviation]));
     const products = new Map((await tx.stockProduct.findMany({ where: { id: { in: [...orders, ...pieceIds].map((o) => o.productId) } }, select: { id: true, name: true, trackLots: true, unit: { select: { abbreviation: true } } } })).map((p) => [p.id, p]));
@@ -559,8 +561,9 @@ export class StockLotsService {
         .map((o) => ({ workOrder: orderView(o), branchName: branchOf.get(o.branchId)!.name, product: { id: o.productId, name: products.get(o.productId)!.name, unit: products.get(o.productId)!.unit.abbreviation }, producedQuantity: Number(o.producedQuantity) })),
       /** Parçalamadan çıkan parti takipsiz parçalar: bunlar da elle aranmalı. */
       untrackedPieces: cuttings
-        .filter((c) => c.status === 'DONE' && branchOf.has(c.branchId))
-        .flatMap((c) => c.lines.map((l) => ({ cutting: { id: c.id, no: c.no }, branchName: branchOf.get(c.branchId)!.name, product: { id: l.productId, name: products.get(l.productId)!.name, unit: pieceUnits.get(l.baseUnitId)! }, quantity: Number(l.baseQuantity) }))),
+        .map((c) => ({ ...c, output: outputs.get(c.outputWarehouseId)! }))
+        .filter((c) => c.status === 'DONE' && branchOf.has(c.output.branchId))
+        .flatMap((c) => c.lines.map((l) => ({ cutting: { id: c.id, no: c.no }, branchName: branchOf.get(c.output.branchId)!.name, warehouseName: c.output.name, product: { id: l.productId, name: products.get(l.productId)!.name, unit: pieceUnits.get(l.baseUnitId)! }, quantity: Number(l.baseQuantity) }))),
     };
   }
 

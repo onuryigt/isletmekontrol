@@ -23,6 +23,8 @@ describe('parçalama', () => {
   let pirzola: string;
   let kemik: string;
   let kelle: string;
+  let tavuk: string;
+  let tavukBut: string;
   let first: any;
 
   const api = (p: { token: string } = A) => as(app, p.token, A.accountId);
@@ -44,9 +46,9 @@ describe('parçalama', () => {
     ],
     ...over,
   });
-  const member = async (role: string) => {
+  const member = async (role: string, units: object[] = [{ businessId: A.businessId }]) => {
     const roles = await api().get('/roles').expect(200);
-    const inv = await api().post('/invitations').send({ email: uniqueEmail('parca'), roleId: roles.body.find((r: any) => r.name === role).id, units: [{ businessId: A.businessId }] }).expect(201);
+    const inv = await api().post('/invitations').send({ email: uniqueEmail('parca'), roleId: roles.body.find((r: any) => r.name === role).id, units }).expect(201);
     const acc = await request(app.getHttpServer()).post('/invitations/accept').send({ token: inv.body.token, fullName: 'Deneme Kişi', password: 'parola-12345', acceptTerms: true, acceptPrivacyNotice: true }).expect(200);
     return { token: acc.body.accessToken as string };
   };
@@ -70,6 +72,8 @@ describe('parçalama', () => {
     pirzola = await product('Pirzola', 'kg');
     kemik = await product('Kemik', 'kg');
     kelle = await product('Kelle', 'adet');
+    tavuk = await product('Bütün tavuk', 'adet');
+    tavukBut = await product('Tavuk but', 'adet');
     await api()
       .post('/stock/entries')
       .send({ warehouseId: depo, lines: [{ productId: kuzu, quantity: 50, unitId: unit.kg, unitPrice: 45_000, lotNo: 'KUZU-1' }] })
@@ -171,7 +175,7 @@ describe('parçalama', () => {
     // Fire yalnız ölçülebilen kayıtlardan: (1 + 0,5 + 0 + 0 + 0 + 0,75) / (10 + 2 + 3 + 1).
     expect(y.items[0]).toMatchObject({ product: { name: 'Bütün kuzu' }, cuttings: 7, wastePercent: 14.06 });
     const piece = (name: string) => y.items[0].pieces.find((p: any) => p.product.name === name);
-    expect(piece('Kuzu but')).toMatchObject({ cuttings: 2, yieldPercent: 42.31 });
+    expect(piece('Kuzu but')).toMatchObject({ cuttings: 2, yieldPercent: 55 });
     expect(piece('Kelle').yieldPercent).toBeNull();
   });
 
@@ -180,8 +184,20 @@ describe('parçalama', () => {
     const chain = recall.productionChain;
     const lot = chain.lots.find((l: any) => l.lotNo === first.lines[0].lotNo);
     expect(lot).toMatchObject({ product: { name: 'Kuzu but' }, workOrders: [], cuttings: [{ id: first.id, no: 1 }] });
-    expect(chain.untrackedPieces).toEqual(expect.arrayContaining([expect.objectContaining({ cutting: { id: first.id, no: 1 }, product: expect.objectContaining({ name: 'Pirzola', unit: 'kg' }), quantity: 3 })]));
+    expect(chain.untrackedPieces).toEqual(expect.arrayContaining([expect.objectContaining({ cutting: { id: first.id, no: 1 }, warehouseName: 'Soğuk Oda', product: expect.objectContaining({ name: 'Pirzola', unit: 'kg' }), quantity: 3 })]));
+    // Geri çağrılan et parçalanamaz: ne seçilerek, ne kendiliğinden, ne de eksi stok onayıyla.
+    const lotId = (await db.query(`SELECT id FROM stock_lots WHERE product_id = $1`, [kuzu])).rows[0].id;
+    const lines = [{ productId: pirzola, quantity: 1, unitId: unit.kg }];
+    for (const over of [{ lotId }, {}, { force: true }]) {
+      const r = await api().post('/production/cuttings').send(cut({ quantity: 1, ...over }, lines)).expect(409);
+      expect(r.body.code).toBe('LOT_BLOCKED');
+    }
     await db.query(`UPDATE stock_lots SET recall_id = NULL WHERE account_id = $1`, [A.accountId]);
+    await db.query(`UPDATE stock_lots SET quarantined_at = now() WHERE id = $1`, [lotId]);
+    expect((await api().post('/production/cuttings').send(cut({ quantity: 1 }, lines)).expect(409)).body.code).toBe('LOT_BLOCKED');
+    await db.query(`UPDATE stock_lots SET quarantined_at = NULL WHERE id = $1`, [lotId]);
+    const ok = (await api().post('/production/cuttings').send(cut({ quantity: 1, lotId }, lines)).expect(201)).body;
+    await api().post(`/production/cuttings/${ok.id}/reverse`).send({ reason: 'Deneme' }).expect(200);
   });
 
   it('yetki: personel kaydedemez, üretim yetkilisi maliyet görmez ve geri alamaz; başka hesap göremez', async () => {
@@ -219,5 +235,56 @@ describe('parçalama', () => {
     expect(await level(depo, kuzu)).toBe(kuzuNow);
     const audits = await db.query(`SELECT action FROM audit_logs WHERE account_id = $1 AND action LIKE 'production.cutting%' GROUP BY 1 ORDER BY 1`, [A.accountId]);
     expect(audits.rows.map((x) => x.action)).toEqual(['production.cutting_recorded', 'production.cutting_reversed']);
+  });
+
+  it('kullanılmış partili parça geri almayı durdurur, başka parçalamanın malı düşülmez', async () => {
+    const make = async () => (await api().post('/production/cuttings').send(cut({ quantity: 2 }, [{ productId: but, quantity: 1, unitId: unit.kg, lotNo: '  ' }])).expect(201)).body;
+    const [x, y] = [await make(), await make()];
+    // Boş yazılan parti numarası yazılmamış sayılır.
+    expect(x.lines[0].lotNo).toBe(`${x.lines[0].lotNo.split('-')[0]}-${x.no}`);
+    const lot = async (no: string) => (await db.query(`SELECT id, remaining::float8 AS r FROM stock_lots WHERE product_id = $1 AND lot_no = $2`, [but, no])).rows[0];
+    const xLot = await lot(x.lines[0].lotNo);
+    // Yarısı başka işte kullanıldı: partinin kalanı azalır, deponun toplamı hâlâ yeter.
+    await db.query(`UPDATE stock_lots SET remaining = remaining - 0.5 WHERE id = $1`, [xLot.id]);
+    const before = await level(depo, kuzu);
+    expect((await api().post(`/production/cuttings/${x.id}/reverse`).send({ reason: 'Olmaz' }).expect(409)).body.code).toBe('CUTTING_USED');
+    expect([await level(depo, kuzu), (await lot(y.lines[0].lotNo)).r]).toEqual([before, 1]);
+    await db.query(`UPDATE stock_lots SET remaining = remaining + 0.5 WHERE id = $1`, [xLot.id]);
+    await api().post(`/production/cuttings/${x.id}/reverse`).send({ reason: 'Oldu' }).expect(200);
+    expect((await lot(y.lines[0].lotNo)).r).toBe(1);
+  });
+
+  it('adetle sayılan ürün parçalanır: pay ister, fire ve verim yüzdesi göstermez; fiyatı bilinmeyen ürün 0 lira göstermez', async () => {
+    const lines = (a: number | null, b: number | null) => [
+      { productId: pirzola, quantity: 1.2, unitId: unit.kg, costShareBp: a },
+      { productId: tavukBut, quantity: 2, unitId: unit.adet, costShareBp: b },
+    ];
+    const body = (a: number | null, b: number | null) => cut({ productId: tavuk, quantity: 1, unitId: unit.adet, force: true }, lines(a, b));
+    expect((await api().post('/production/cuttings').send(body(null, null)).expect(400)).body.code).toBe('CUTTING_SHARES_NEEDED');
+    const cost = await lastCost(pirzola);
+    const r = (await api().post('/production/cuttings').send(body(7_000, 3_000)).expect(201)).body;
+    expect(r).toMatchObject({ waste: null, costIncomplete: true, totalCost: null });
+    expect(r.lines.map((l: any) => [l.yieldPercent, l.cost])).toEqual([[null, null], [null, null]]);
+    // `force` eksi stokla yazar; fiyatı bilinmeyen üründen parçaya fiyat gelmez.
+    expect(await level(depo, tavuk)).toBe(-1);
+    expect([await lastCost(pirzola), await lastCost(tavukBut)]).toEqual([cost, null]);
+  });
+
+  it('parçalar başka şubeye girince iki şubede de yetki aranır; arşivdeki depoya geri alınmaz', async () => {
+    const branchId = (await api().post('/branches').send({ businessId: A.businessId, name: 'Sahil' }).expect(201)).body.id;
+    const gizli = (await api().post('/stock/warehouses').send({ branchId, name: 'Gizli Depo' }).expect(201)).body.id;
+    const r = (await api().post('/production/cuttings').send(cut({ quantity: 1, outputWarehouseId: gizli }, [{ productId: pirzola, quantity: 1, unitId: unit.kg }])).expect(201)).body;
+    expect(r).toMatchObject({ branch: { id: A.branchId }, outputBranch: { id: branchId, name: 'Sahil' } });
+    await api().post('/roles').send({ name: 'Onaycı', permissions: ['PRODUCTION_MANAGE', 'PRODUCTION_APPROVE'].map((permission) => ({ permission, scope: 'BRANCH' })) }).expect(201);
+    const approver = await member('Onaycı', [{ branchId: A.branchId }]);
+    expect((await api(approver).get(`/production/cuttings/${r.id}`).expect(200)).body.canReverse).toBe(false);
+    const no = await api(approver).post(`/production/cuttings/${r.id}/reverse`).send({ reason: 'deneme' });
+    expect([403, 404]).toContain(no.status);
+    expect(await level(gizli, pirzola)).toBe(1);
+    await db.query(`UPDATE stock_warehouses SET archived_at = now() WHERE id = $1`, [gizli]);
+    expect((await api().post(`/production/cuttings/${r.id}/reverse`).send({ reason: 'deneme' }).expect(409)).body.code).toBe('WAREHOUSE_ARCHIVED');
+    await db.query(`UPDATE stock_warehouses SET archived_at = NULL WHERE id = $1`, [gizli]);
+    await api().post(`/production/cuttings/${r.id}/reverse`).send({ reason: 'deneme' }).expect(200);
+    expect(await level(gizli, pirzola)).toBe(0);
   });
 });
