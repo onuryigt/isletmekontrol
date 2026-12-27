@@ -19,6 +19,7 @@ import { CLOUD_LINK } from './hugin-cloud';
 import { GMP3_BRANDS, GMP3_CONNECTIONS, GMP3_LOCAL } from './gmp3-local';
 import { remote } from './fiscal.service';
 import { currentRequestMeta } from '../../db/request-context';
+import { ensurePaymentMethods } from '../payment-methods.service';
 
 const Id = (name='id') => Param(name,new ParseUUIDPipe());
 const business = (s:Actor) => {
@@ -61,6 +62,7 @@ export class FiscalPanel {
       const profiles = await tx.posTerminalProfile.findMany({where:{businessId,archivedAt:null},select:{id:true,name:true}});
       const groups = await tx.posTaxGroup.findMany({where:{businessId},orderBy:{fiscalDepartment:'asc'}});
       const items = await tx.posMenuItem.findMany({where:{businessId,archivedAt:null},select:{id:true,name:true,taxRateBp:true,fiscalTaxGroupId:true},orderBy:{name:'asc'}});
+      await ensurePaymentMethods(tx,c.accountId,businessId);
       const methods = await tx.posPaymentMethod.findMany({where:{businessId,archivedAt:null},select:{id:true,name:true,allowCloseWithoutIntegration:true}});
       methods.push(...deliveryMethods.map(m=>({...m,allowCloseWithoutIntegration:false})));
       const tickets = await tx.posTicket.findMany({where:{branchId,status:{in:['OPEN','PAID']}},orderBy:{openedAt:'desc'},take:150,
