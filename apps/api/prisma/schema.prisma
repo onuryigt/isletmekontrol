@@ -279,6 +279,8 @@ model Account {
   posMenuItemBarcodes     PosMenuItemBarcode[]
   posItemSuggestions      PosItemSuggestion[]
   posItemTags             PosItemTag[]
+  posItemFields PosItemField[]
+  posMenuItemFieldValues PosMenuItemFieldValue[]
   posMenuItemTags         PosMenuItemTag[]
   posMenuPriceSchedules   PosMenuPriceSchedule[]
   posPaymentMethods       PosPaymentMethod[]
@@ -458,6 +460,7 @@ model Business {
   posMenuItemBarcodes   PosMenuItemBarcode[]
   posItemSuggestions    PosItemSuggestion[]
   posItemTags           PosItemTag[]
+  posItemFields PosItemField[]
   posMenuItemTags       PosMenuItemTag[]
   posMenuPriceSchedules PosMenuPriceSchedule[]
   posPaymentMethods     PosPaymentMethod[]
@@ -8416,12 +8419,55 @@ model PosMenuItem {
   tags            PosMenuItemTag[]
   suggestions     PosItemSuggestion[]      @relation("PosItemSuggestionSource")
   suggestedBy     PosItemSuggestion[]      @relation("PosItemSuggestionTarget")
+  fieldValues     PosMenuItemFieldValue[]
 
   @@unique([accountId, id])
   @@unique([businessId, productKey])
   @@index([accountId])
   @@index([businessId, barcode])
   @@map("pos_menu_items")
+}
+
+/// Ürünün işletmece tanımlanan ek alanı (tedarikçi kodu, raf ömrü…); yalnız panelde görünür.
+model PosItemField {
+  id         String    @id @default(uuid()) @db.Uuid
+  accountId  String    @map("account_id") @db.Uuid
+  businessId String    @map("business_id") @db.Uuid
+  name       String    @db.VarChar(40)
+  nameKey    String    @map("name_key") @db.VarChar(60)
+  /// TEXT, NUMBER, DATE ya da CHOICE.
+  kind       String
+  /// CHOICE alanının seçenekleri.
+  options    String[]  @default([])
+  sortOrder  Int       @default(0) @map("sort_order")
+  archivedAt DateTime? @map("archived_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  account  Account                 @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business Business                @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  values   PosMenuItemFieldValue[]
+
+  @@unique([accountId, id])
+  @@index([accountId, businessId])
+  @@map("pos_item_fields")
+}
+
+model PosMenuItemFieldValue {
+  id        String @id @default(uuid()) @db.Uuid
+  accountId String @map("account_id") @db.Uuid
+  itemId    String @map("item_id") @db.Uuid
+  fieldId   String @map("field_id") @db.Uuid
+  value     String @db.VarChar(500)
+
+  account Account      @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  item    PosMenuItem  @relation(fields: [accountId, itemId], references: [accountId, id], onDelete: Cascade)
+  field   PosItemField @relation(fields: [accountId, fieldId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([itemId, fieldId])
+  @@index([accountId])
+  @@index([fieldId])
+  @@map("pos_menu_item_field_values")
 }
 
 /// Ürün etiketi (Vegan, Acılı…): işletme tanımlar, ürün birden çok etiket alır.

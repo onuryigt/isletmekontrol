@@ -211,10 +211,11 @@ import { AppSettingsController } from './qr/app-settings.controller';
 import { SalesCounterController } from './qr/sales-counter.controller';
 (POS_CONTROLLERS as unknown[]).push(AppSettingsController, SalesCounterController);
 // Ürün etiketleri (misafir menüsünde süzgeç).
+import { ItemFieldsController, ItemFieldsService } from './item-fields';
 import { ItemTagsController } from './qr/item-tags.controller';
 import { ItemTagsService } from './qr/item-tags';
-(POS_CONTROLLERS as unknown[]).push(ItemTagsController);
-(POS_PROVIDERS as unknown[]).push(ItemTagsService);
+(POS_CONTROLLERS as unknown[]).push(ItemTagsController, ItemFieldsController);
+(POS_PROVIDERS as unknown[]).push(ItemTagsService, ItemFieldsService);
 // Kioskta üye girişi (kart kodu, SMS kodu).
 import { KioskMembersController } from './qr/kiosk-members.controller';
 import { KioskMembersService } from './qr/kiosk-members.service';

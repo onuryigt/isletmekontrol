@@ -229,6 +229,8 @@ export class CreateItemDto {
   @ValidateIf((_, v) => v !== undefined) @IsArray() @ArrayMaxSize(5) @IsUUID('all', { each: true }) suggestedItemIds?: string[];
   /** Ürünün etiketleri (tam liste; boş liste kaldırır). */
   @ValidateIf((_, v) => v !== undefined) @IsArray() @ArrayMaxSize(10) @IsUUID('all', { each: true }) tagIds?: string[];
+  /** Ek alanların değerleri: alan kimliği → değer. Gönderilmeyen alan değişmez, boş metin ya da null siler. */
+  @ValidateIf((_, v) => v !== undefined) @IsObject() fields?: Record<string, string | number | null>;
   @IsOptional() @IsBoolean() favorite?: boolean;
 }
 
@@ -273,6 +275,8 @@ export class UpdateItemDto {
   @ValidateIf((_, v) => v !== undefined) @IsArray() @ArrayMaxSize(5) @IsUUID('all', { each: true }) suggestedItemIds?: string[];
   /** Ürünün etiketleri (tam liste; boş liste kaldırır). */
   @ValidateIf((_, v) => v !== undefined) @IsArray() @ArrayMaxSize(10) @IsUUID('all', { each: true }) tagIds?: string[];
+  /** Ek alanların değerleri: alan kimliği → değer. Gönderilmeyen alan değişmez, boş metin ya da null siler. */
+  @ValidateIf((_, v) => v !== undefined) @IsObject() fields?: Record<string, string | number | null>;
   @IsOptional() @IsBoolean() favorite?: boolean;
 }
 

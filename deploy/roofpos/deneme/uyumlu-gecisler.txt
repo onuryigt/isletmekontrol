@@ -95,3 +95,5 @@
 20270301281000_kendi_kanal_fiyati 52b9f8f32563641b76319d2b1c9de9553cac899f06346f94dfd4d37a7df313fd
 # Ödeme yönteminde onay ve not kuralı: varsayılanlı üç sütun; eski sürüm okumaz, not istemeden ödeme alır.
 20270301281100_odeme_notu 384ebb4e9d4efa998fcf37725f36718e03577c601fae4b258b863981d013c1a3
+# Ürünün ek alanları: iki yeni tablo; eski sürüm okumaz.
+20270301281200_urun_ozel_alanlari 950ba765ea6020f27b7efa463e5a53e1616517a32e9ec0950a23e32b7e7e8bc1

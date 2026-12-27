@@ -113,6 +113,7 @@ export async function menuPlan(tx: Tx, b: Batch, includeEdited: boolean): Promis
         OR EXISTS (SELECT 1 FROM pos_menu_item_prices x WHERE x.item_id = i.id)
         OR EXISTS (SELECT 1 FROM pos_set_menu_item_slots x WHERE x.set_item_id = i.id)
         OR EXISTS (SELECT 1 FROM pos_menu_item_tags x WHERE x.item_id = i.id)
+        OR EXISTS (SELECT 1 FROM pos_menu_item_field_values x WHERE x.item_id = i.id)
         OR EXISTS (SELECT 1 FROM pos_menu_price_schedules x WHERE x.item_id = i.id)
         OR EXISTS (SELECT 1 FROM pos_item_suggestions x WHERE x.item_id = i.id OR x.suggested_item_id = i.id)
         OR EXISTS (SELECT 1 FROM pos_daily_limits x WHERE x.item_id = i.id)

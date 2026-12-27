@@ -148,6 +148,7 @@ const FIELDS: Record<string, readonly [label: string, kind: ChangeKind]> = {
   saleWindow: [tmsg('Satış saatleri'), 'text'],
   allergens: [tmsg('Alerjenler'), 'list'],
   tags: [tmsg('Etiketler'), 'list'],
+  fields: [tmsg('Ek alanlar'), 'list'],
   quick: [tmsg('Hızlı süzgeç'), 'bool'],
   saleUnit: [tmsg('Satış birimi'), 'code'],
   // Stok

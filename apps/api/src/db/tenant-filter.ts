@@ -323,6 +323,8 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosItemSuggestion: 'accountId',
   PosItemTag: 'accountId',
   PosMenuItemTag: 'accountId',
+  PosItemField: 'accountId',
+  PosMenuItemFieldValue: 'accountId',
   PosOptionPrice: 'accountId',
   PosMenuPriceSchedule: 'accountId',
   PosPriceBatch: 'accountId',
