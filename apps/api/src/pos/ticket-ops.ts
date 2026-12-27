@@ -288,6 +288,8 @@ interface GateInput {
   roleOnly?: { roleIds: string[]; name: string };
   /** Toplu işlemde kalem sayısı (günlük adet sınırı); boşsa 1. */
   count?: number;
+  /** Kural ne derse desin başka bir yetkilinin PIN'i aranır (hesap sahibi hariç). Adisyonu olmayan işlemdir: uzaktan onay yoktur. */
+  always?: string;
 }
 
 /**
@@ -353,6 +355,11 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
     d.reasons = [...d.reasons, 'ROLE'];
     d.details = [...d.details, `"${i.roleOnly!.name}" indirimini rolünüz kullanamaz; bu türe yetkili biri onaylamalı.`];
   }
+  if (i.always && !ctx.access.isOwner) {
+    d.required = true;
+    if (!d.reasons.includes('RULE')) d.reasons.push('RULE');
+    d.details.push(i.always);
+  }
   const request = env.approver?.request;
   // Karma fiyat değişikliğinde onay yalnız artış için istenmiş olabilir.
   if (!d.required && request?.action !== i.action) return null;
@@ -365,7 +372,7 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
     // PIN'i olmayan bir yönetici şubeye uzaktan onaycı olarak seçilmiş olabilir. İadede ve iade sınırını aşan ödeme silmede hesap sahibi her zaman uzaktan onaylayabilir.
     const ownerDecides = isRefund || overRefundLimit(payoutRule, i.amount + (i.tip ?? 0), refundedToday + voidedToday);
     const others = (m: MemberAccess) => m.membershipId !== ctx.membershipId && allows(m);
-    const away = approvers.length || (ownerDecides ? !ctx.terminalId : !policy) ? [] : remoteApprovers(await membersWithAccess(tx, ctx.accountId), branchOf(ctx), i.action, policy ?? defaults, others, ownerDecides);
+    const away = approvers.length || i.always || (ownerDecides ? !ctx.terminalId : !policy) ? [] : remoteApprovers(await membersWithAccess(tx, ctx.accountId), branchOf(ctx), i.action, policy ?? defaults, others, ownerDecides);
     const available = approvers.length > 0 || away.length > 0;
     if (ownerDecides && away.length) d.details.push(`Kasada onaylayacak kimse yok. Uzaktan onay isteyin. Onaylayabilecek: ${away.slice(0, 3).map((m) => m.fullName).join(', ')}${away.length > 3 ? ` ve ${away.length - 3} kişi daha` : ''}.`);
     const nobody = ownerDecides && !ctx.terminalId

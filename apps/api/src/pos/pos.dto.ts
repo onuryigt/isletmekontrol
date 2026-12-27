@@ -691,6 +691,15 @@ export class WasteEntryDto {
   @IsOptional() @ValidateNested() @Type(() => ApprovalPinDto) approval?: ApprovalPinDto;
 }
 
+/** Fişsiz iade: ürünler, para çıkan yöntem ve sebep. */
+export class LooseRefundDto extends WasteEntryDto {
+  @IsUUID() methodId!: string;
+  /** Geri verilen tutar (kuruş); boşsa ürünlerin toplamı. Toplamı aşamaz. */
+  @IsOptional() @IsInt() @Min(1) @Max(100_000_000) amount?: number;
+  /** Ürün stoğa döner. */
+  @IsOptional() @IsBoolean() restock?: boolean;
+}
+
 export class WasteUndoDto {
   @IsUUID() clientOpId!: string;
 }

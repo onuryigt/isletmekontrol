@@ -204,7 +204,8 @@ function findFilters(q: DepthQueryDto): Sql[] {
   const refund = sql`s.type = 'RETURN' AND EXISTS (SELECT 1 FROM pos_refunds rf WHERE rf.account_id=s.account_id AND rf.sale_id=s.id)`;
   return [sql`((${all(sql`s`)} AND NOT (${refund})) OR (s.type = 'RETURN' AND EXISTS (SELECT 1 FROM pos_refunds rf
     JOIN pos_tickets rt ON rt.account_id=rf.account_id AND rt.id=rf.ticket_id JOIN sales o ON o.account_id=rt.account_id AND o.id=rt.sale_id
-    WHERE rf.account_id=s.account_id AND rf.sale_id=s.id AND ${all(sql`o`)})))`];
+    WHERE rf.account_id=s.account_id AND rf.sale_id=s.id AND ${all(sql`o`)})
+    OR (${all(sql`s`)} AND EXISTS (SELECT 1 FROM pos_refunds rf WHERE rf.account_id=s.account_id AND rf.sale_id=s.id AND rf.kind = 'LOOSE'))))`];
 }
 /** Satış ekranından gelen paket siparişin platformu, kanalı ve komisyon oranı (varsa). */
 const DELIVERY = sql`LEFT JOIN LATERAL (

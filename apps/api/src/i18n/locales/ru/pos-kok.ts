@@ -1147,6 +1147,12 @@ const sozluk: Record<string, string> = {
   "Tutar çok büyük; adedi ya da fiyatı düşürün.": "Сумма слишком велика; уменьшите количество или цену.",
   "Bu KDV oranı işletmede tanımlı değil.": "Эта ставка НДС не задана для заведения.",
   'Bu adisyon başka bir personelin; yalnız kendi adisyonlarınızı açabilirsiniz.': "Этот счёт принадлежит другому сотруднику; вы можете открывать только свои счета.",
+  "Fişsiz iade kapalı. Satış ekranı ayarlarından açılabilir.": "Возврат без чека отключён. Его можно включить в настройках экрана продаж.",
+  "Yazar kasa bağlıyken fişsiz iade yapılamaz. Adisyonu bulup oradan iade edin.": "Пока подключена фискальная касса, возврат без чека невозможен. Найдите счёт и оформите возврат по нему.",
+  "Fişsiz iade yalnız nakit, kart, yemek kartı ya da mobil ödemeyle yapılır.": "Возврат без чека возможен только наличными, картой, картой питания или мобильным платежом.",
+  "Cihaza bağlı yöntemle fişsiz iade yapılamaz. Nakit ya da cihaza bağlı olmayan bir yöntem seçin.": "Возврат без чека нельзя провести способом, подключённым к устройству. Выберите наличные или неподключённый способ.",
+  "İade tutarı ürünlerin toplamını ({tutar}) aşamaz.": "Сумма возврата не может превышать сумму товаров ({tutar}).",
+  "Fişsiz iade her zaman başka bir yetkilinin onayını ister.": "Возврат без чека всегда требует одобрения другого уполномоченного сотрудника.",
 };
 
 export default sozluk;

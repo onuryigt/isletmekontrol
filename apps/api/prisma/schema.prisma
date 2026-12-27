@@ -8958,7 +8958,8 @@ model PosRefund {
   ticketId       String   @map("ticket_id") @db.Uuid
   /// Adisyonda iade sırası (1'den).
   seq            Int
-  /// FULL, PARTIAL ya da OPEN_RETURN (açık adisyonda geri verilen ödeme: kalemi ve satışı yoktur).
+  /// FULL, PARTIAL, OPEN_RETURN (açık adisyonda geri verilen ödeme: kalemi ve satışı yoktur) ya da
+  /// LOOSE (fişsiz iade: asıl satışı yoktur, ödeme parçasında `paymentId` bulunmaz).
   kind           String
   /// İade edilen kalemler: [{lineId, name, quantity, amount, productKey, taxRateBp}].
   lines          Json

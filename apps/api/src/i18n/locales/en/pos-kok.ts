@@ -1113,6 +1113,12 @@ const sozluk: Record<string, string> = {
   "Tutar çok büyük; adedi ya da fiyatı düşürün.": "The amount is too large; lower the quantity or the price.",
   "Bu KDV oranı işletmede tanımlı değil.": "This VAT rate is not defined for the business.",
   'Bu adisyon başka bir personelin; yalnız kendi adisyonlarınızı açabilirsiniz.': "This ticket belongs to another staff member; you can only open your own tickets.",
+  "Fişsiz iade kapalı. Satış ekranı ayarlarından açılabilir.": "Refunds without a receipt are turned off. They can be enabled in the sales screen settings.",
+  "Yazar kasa bağlıyken fişsiz iade yapılamaz. Adisyonu bulup oradan iade edin.": "Refunds without a receipt are not possible while a fiscal device is connected. Find the check and refund it there.",
+  "Fişsiz iade yalnız nakit, kart, yemek kartı ya da mobil ödemeyle yapılır.": "Refunds without a receipt can only be made in cash, by card, meal card or mobile payment.",
+  "Cihaza bağlı yöntemle fişsiz iade yapılamaz. Nakit ya da cihaza bağlı olmayan bir yöntem seçin.": "A refund without a receipt cannot use a method connected to a device. Choose cash or a method that is not connected.",
+  "İade tutarı ürünlerin toplamını ({tutar}) aşamaz.": "The refund amount cannot exceed the total of the products ({tutar}).",
+  "Fişsiz iade her zaman başka bir yetkilinin onayını ister.": "A refund without a receipt always needs approval from another authorised person.",
 };
 
 export default sozluk;

@@ -30,7 +30,7 @@ import {
   ImportItemsDto,
   CatalogQueryDto, MenuQueryDto,
   OpenTicketDto,
-  WasteEntryDto,
+  LooseRefundDto, WasteEntryDto,
   WasteUndoDto,
   PairTerminalDto,
   RenewPairingDto,
@@ -607,6 +607,15 @@ export class PosTerminalController {
     const ctx = await this.auth.staff(authorization, session, { write: true });
     requireVersion(version);
     return this.tickets.waste(ctx, dto);
+  }
+
+  /** Asıl adisyonu bulunamayan satışın iadesi. */
+  @Post('loose-refunds')
+  @HttpCode(200)
+  async looseRefund(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Body() dto: LooseRefundDto, @Headers('x-pos-version') version?: string) {
+    const ctx = await this.auth.staff(authorization, session, { write: true });
+    requireVersion(version);
+    return this.tickets.looseRefund(ctx, dto);
   }
 
   @Post('waste/:id/undo')

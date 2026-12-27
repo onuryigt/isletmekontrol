@@ -1122,6 +1122,12 @@ const sozluk: Record<string, string> = {
   "Tutar çok büyük; adedi ya da fiyatı düşürün.": "Der Betrag ist zu hoch; verringern Sie Menge oder Preis.",
   "Bu KDV oranı işletmede tanımlı değil.": "Dieser Mehrwertsteuersatz ist im Betrieb nicht hinterlegt.",
   'Bu adisyon başka bir personelin; yalnız kendi adisyonlarınızı açabilirsiniz.': "Dieser Bon gehört einem anderen Mitarbeiter; Sie können nur Ihre eigenen Bons öffnen.",
+  "Fişsiz iade kapalı. Satış ekranı ayarlarından açılabilir.": "Erstattungen ohne Beleg sind deaktiviert. Sie können in den Einstellungen des Verkaufsbildschirms aktiviert werden.",
+  "Yazar kasa bağlıyken fişsiz iade yapılamaz. Adisyonu bulup oradan iade edin.": "Solange ein Fiskalgerät verbunden ist, sind Erstattungen ohne Beleg nicht möglich. Suchen Sie die Rechnung und erstatten Sie dort.",
+  "Fişsiz iade yalnız nakit, kart, yemek kartı ya da mobil ödemeyle yapılır.": "Erstattungen ohne Beleg sind nur bar, per Karte, Essenskarte oder mobiler Zahlung möglich.",
+  "Cihaza bağlı yöntemle fişsiz iade yapılamaz. Nakit ya da cihaza bağlı olmayan bir yöntem seçin.": "Eine Erstattung ohne Beleg ist mit einer an ein Gerät gebundenen Zahlungsart nicht möglich. Wählen Sie Bargeld oder eine nicht verbundene Zahlungsart.",
+  "İade tutarı ürünlerin toplamını ({tutar}) aşamaz.": "Der Erstattungsbetrag darf die Summe der Produkte ({tutar}) nicht überschreiten.",
+  "Fişsiz iade her zaman başka bir yetkilinin onayını ister.": "Eine Erstattung ohne Beleg braucht immer die Freigabe einer anderen berechtigten Person.",
 };
 
 export default sozluk;

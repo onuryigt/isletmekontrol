@@ -59,7 +59,7 @@ import { loadMenuDefs } from './option-defs';
 import { defaultOptions, portionDeltaOf, ResolvedChild, resolveSelection, SelectionError } from './selection';
 import { CUSTOM_CATEGORY, customItemKey, knownTaxRate } from './custom-item';
 import { assertSaleWindow, assertSaleWindowOf } from './sale-window';
-import { OpenTicketDto, RefundPreviewDto, TicketCommandDto, TicketListQueryDto, WasteEntryDto, WasteUndoDto } from './pos.dto';
+import { OpenTicketDto, RefundPreviewDto, TicketCommandDto, TicketListQueryDto, LooseRefundDto, WasteEntryDto, WasteUndoDto } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { writeMirror } from './sales-bridge';
 import { audit } from '../audit/audit';
@@ -91,6 +91,7 @@ import { LABELS } from './delivery/workflow';
 import type { CartLineDto } from './delivery/delivery.dto';
 import { couponAttempt } from './coupon-codes.service';
 import { paymentProof, type PaymentProof } from './payment-proof';
+import { assertLooseRefund, looseRefund, LOOSE_REFUND } from './loose-refund';
 import { verifyPin } from './pin-check';
 import { discardEmptyTickets } from './empty-ticket';
 import { scopeLineNote } from './note-presets';
@@ -115,6 +116,8 @@ interface AddEffects {
   menu: boolean;
   /** Adisyonsuz zayi: satış engelleri aranmaz; ürün başına sayaçtan düşen miktar burada toplanır. */
   waste?: Map<string, number>;
+  /** Fişsiz iade: satılmış ürün yazılır; satış engeli aranmaz, sayaç değişmez. */
+  returned?: boolean;
   /** Personelin girdiği paket siparişinde satış saatinin arandığı an. */
   saleAt?: Date;
 }
@@ -816,6 +819,51 @@ export class PosTicketsService {
         this.events.publish(ctx.branchId, { type: 'ticket', ticketId: id, tableId: null, version });
         if (effects.menu) this.events.publish(ctx.branchId, { type: 'menu' });
       });
+      return view(tx, id, false);
+    });
+  }
+
+  /**
+   * Fişsiz iade: asıl adisyon bulunamadığında ürün ve yöntem seçilir. Arkada numaralı bir adisyon açılır,
+   * iade ona yazılır ve adisyon aynı işlemde kapanır; satış kaydında yalnız iade fişi görünür.
+   */
+  async looseRefund(ctx: StaffCtx, dto: LooseRefundDto) {
+    if (dto.approval?.membershipId === ctx.membershipId) throw bad('POS_APPROVER_SELF', tmsg('Kendi işleminizi onaylayamazsınız; başka bir yetkili PIN girmeli.'));
+    const approver = dto.approval ? await verifyPin(this.db, ctx, dto.approval.membershipId, dto.approval.pin, 'REFUND', null) : null;
+    const view = async (tx: Tx, ticketId: string, duplicate: boolean) => {
+      const r = await tx.posRefund.findFirst({ where: { ticketId, kind: LOOSE_REFUND }, include: { ticket: { select: { number: true } } } });
+      if (!r) throw new ConflictException({ statusCode: 409, code: 'POS_OPERATION_CONFLICT', message: 'İşlem kimliği başka bir işlemde kullanılmış. Tekrar denemeden önce adisyonu ve ödemeleri kontrol edin.' });
+      return { ticketId, number: r.ticket.number, refundId: r.id, saleId: r.saleId, amount: r.amount, restock: r.restock, lines: r.lines, payments: r.payments, duplicate };
+    };
+    return this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pos-open:${ctx.accountId}:${dto.clientOpId.toLowerCase()}`}, 0))`);
+      const seen = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: dto.clientOpId } }, select: { ticketId: true, type: true } });
+      if (seen) {
+        assertSameOperation(seen, 'REFUND');
+        return view(tx, seen.ticketId, true);
+      }
+      const cfg = await this.settingsFor(tx, ctx);
+      if (!canSell(cfg.role)) throw roleError(cfg.role, 'satış yapamaz');
+      await assertLooseRefund({ tx, ctx, settings: cfg.settings, role: cfg.role });
+      const number = await this.nextNumber(tx, ctx.branchId);
+      await guardPosOpening(tx, ctx);
+      const { id } = await tx.posTicket.create({ data: {
+        accountId: ctx.accountId, businessId: ctx.businessId, branchId: ctx.branchId, terminalId: ctx.terminalId, number, orderType: 'TAKEAWAY',
+        openedByMembershipId: ctx.membershipId, openedByName: ctx.staffName, waiterMembershipId: ctx.membershipId, waiterName: ctx.staffName,
+      } });
+      await this.writeTicketEvent(tx, ctx, id, 1, { clientOpId: null, type: 'OPEN', payload: { orderType: 'TAKEAWAY', by: 'LOOSE_REFUND' } });
+      const effects = { menu: false, floor: false, others: [], returned: true };
+      for (const item of dto.items) {
+        await this.addItem(tx, ctx, await this.load(tx, ctx, id), { type: 'ADD_ITEM', clientOpId: randomUUID(), version: 1, menuItemId: item.menuItemId, quantity: item.quantity, options: item.options, components: item.components, note: item.note, unitPrice: item.unitPrice }, effects);
+      }
+      const t = await this.load(tx, ctx, id);
+      const now = new Date();
+      const command: TicketCommandDto = { type: 'REFUND', clientOpId: dto.clientOpId, version: 1, reason: dto.reason, reasonNote: dto.reasonNote ?? undefined, approval: dto.approval };
+      const env: PayEnv = { tx, ctx, t, dto: command, now, settings: cfg.settings, live: [...t.lines], top: t.lines.filter((l) => !l.parentLineId), ticketData: {}, effects, approver, event: { amount: null, approvalId: null }, host: this.host, role: cfg.role, terminal: this.terminal, notifications: this.notifications, after: emptyAfter() };
+      const payload = await looseRefund(env, { methodId: dto.methodId, amount: dto.amount, restock: dto.restock ?? false });
+      // Satış olmadığı için adisyonun kendi satış kaydı yazılmaz; iptal edilmiş adisyon sayısına da girmez.
+      const { version } = await this.commit(tx, ctx, await this.load(tx, ctx, id), { status: 'CANCELLED', closedAt: now, closedByName: ctx.staffName, cancelReason: 'Fişsiz iade', refundedTotal: payload.amount, ...NO_LOCK }, { clientOpId: dto.clientOpId, type: 'REFUND', payload, amount: env.event.amount, approvalId: env.event.approvalId }, false, 'NEVER');
+      onCommit(() => this.events.publish(ctx.branchId, { type: 'ticket', ticketId: id, tableId: null, version }));
       return view(tx, id, false);
     });
   }
@@ -1553,7 +1601,7 @@ export class PosTicketsService {
     const e = effectivePrice(item, item.prices[0]);
     if (!e.available) throw bad('POS_ITEM_UNAVAILABLE', tmsg('{name} bu şubede satışa kapalı.', { name: item.name }));
     // Müşterinin sipariş kanallarında saati menü kuralları denetler; burada personelin girdiği satışta aranır.
-    const saleAt = effects.waste ? undefined : fromCart ? effects.saleAt : orderedAt ?? new Date();
+    const saleAt = effects.waste || effects.returned ? undefined : fromCart ? effects.saleAt : orderedAt ?? new Date();
     if (saleAt) assertSaleWindow(item, ctx.timezone, saleAt);
     // POS-3: şubede tükendi işaretli ürün eklenemez; sayaçlıysa sayaç düşer (bütün terminallere anında yayılır).
     const limitStart = await this.consume(tx, ctx, item.id, item.name, qty, effects);
@@ -2267,7 +2315,7 @@ export class PosTicketsService {
    * Satış sayacı düşürür, iade artırır. Değişiklikte `menu` olayı yayılır.
    */
   private async consume(tx: Tx, ctx: StaffCtx, menuItemId: string, name: string, delta: number, effects: AddEffects, createdAt?: Date) {
-    if (!delta) return;
+    if (!delta || effects.returned) return;
     const limitStart = effects.waste ? undefined : await checkDailyLimit(tx, ctx, menuItemId, name, delta, effects, createdAt);
     // Read both fields under the same lock. Concurrent terminals must see the last committed gram.
     const [row] = await tx.$queryRaw<{ id: string; remaining: number | null; remainingMilli: number }[]>`

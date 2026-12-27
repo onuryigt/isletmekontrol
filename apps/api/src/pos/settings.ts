@@ -152,6 +152,8 @@ export interface PosSettingsValues {
   payRequiresSaved: boolean;
   /** Kasiyer adını, fiyatını ve KDV'sini yazarak menüde olmayan ürün satabilir. Stoktan düşmez. */
   customItems: boolean;
+  /** Adisyonu bulunamayan satış, ürün ve yöntem seçilerek iade edilebilir. Hesap sahibi dışında her zaman ikinci onay ister. */
+  looseRefund: boolean;
   /** Kısmi ödemede tek mali fiş (POS-9'da uygulanır). */
   singleFiscalReceipt: boolean;
   /**
@@ -233,6 +235,7 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   openingPresets: [],
   payRequiresSaved: false,
   customItems: false,
+  looseRefund: false,
   singleFiscalReceipt: true,
   colorBase: 'LAST_ORDER',
   staleMinutes: 720,

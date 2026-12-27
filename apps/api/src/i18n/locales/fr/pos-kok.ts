@@ -1141,6 +1141,12 @@ const sozluk: Record<string, string> = {
   "Tutar çok büyük; adedi ya da fiyatı düşürün.": "Le montant est trop élevé ; réduisez la quantité ou le prix.",
   "Bu KDV oranı işletmede tanımlı değil.": "Ce taux de TVA n’est pas défini pour l’établissement.",
   'Bu adisyon başka bir personelin; yalnız kendi adisyonlarınızı açabilirsiniz.': "Cette addition appartient à un autre membre du personnel ; vous ne pouvez ouvrir que les vôtres.",
+  "Fişsiz iade kapalı. Satış ekranı ayarlarından açılabilir.": "Les remboursements sans ticket sont désactivés. Ils peuvent être activés dans les réglages de l’écran de vente.",
+  "Yazar kasa bağlıyken fişsiz iade yapılamaz. Adisyonu bulup oradan iade edin.": "Aucun remboursement sans ticket n’est possible tant qu’un appareil fiscal est connecté. Retrouvez l’addition et remboursez-la.",
+  "Fişsiz iade yalnız nakit, kart, yemek kartı ya da mobil ödemeyle yapılır.": "Un remboursement sans ticket se fait uniquement en espèces, par carte, par carte repas ou par paiement mobile.",
+  "Cihaza bağlı yöntemle fişsiz iade yapılamaz. Nakit ya da cihaza bağlı olmayan bir yöntem seçin.": "Un remboursement sans ticket ne peut pas utiliser un moyen de paiement relié à un appareil. Choisissez les espèces ou un moyen non relié.",
+  "İade tutarı ürünlerin toplamını ({tutar}) aşamaz.": "Le montant remboursé ne peut pas dépasser le total des produits ({tutar}).",
+  "Fişsiz iade her zaman başka bir yetkilinin onayını ister.": "Un remboursement sans ticket exige toujours l’accord d’une autre personne autorisée.",
 };
 
 export default sozluk;

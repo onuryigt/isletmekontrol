@@ -310,6 +310,7 @@ const sozluk: Record<string, string> = {
   "Kurye çağrısını kontrol edin.": "Vérifiez l’appel du livreur.",
   "Köprü terminali aynı şubedeki bir terminal olmalı.": "Le terminal pont doit être un terminal du même établissement.",
   "Kısa bir kurulum sorusu yazın. Kişisel veri, bağlantı, kod veya şifre eklemeyin.": "Rédigez une courte question de configuration. N’ajoutez ni données personnelles, ni lien, ni code, ni mot de passe.",
+  "Fişsiz iade": "Remboursement sans ticket",
   "Kısmi iade": "Remboursement partiel",
   "Limit": "Plafond",
   "Limit (TL)": "Plafond (TL)",

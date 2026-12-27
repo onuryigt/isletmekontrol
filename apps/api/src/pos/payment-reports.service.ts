@@ -33,6 +33,7 @@ import { fileSlug } from '../pdf/pdf';
 import { paymentsPdf, PDF_ROWS } from './payments-pdf';
 import { dailyMethodsPdf, dailyMethodsPdfName } from './daily-methods-pdf';
 import { PAYMENT_LABEL } from '../sales/normalized';
+import { LOOSE_REFUND } from './loose-refund';
 import { OPEN_RETURN, PAID_STATUSES, TAKEN_STATUSES } from './payments';
 import { priceOf } from './pricing';
 import { serviceOf } from './refund-quote';
@@ -469,7 +470,7 @@ export class PosPaymentReportsService {
         saleId: r.sale_id,
         seq: r.seq,
         kind: r.kind,
-        kindLabel: r.kind === OPEN_RETURN ? 'Açık adisyon iadesi' : r.kind === 'FULL' ? 'Tam iade' : 'Kısmi iade',
+        kindLabel: r.kind === OPEN_RETURN ? 'Açık adisyon iadesi' : r.kind === LOOSE_REFUND ? 'Fişsiz iade' : r.kind === 'FULL' ? 'Tam iade' : 'Kısmi iade',
         amount: r.amount,
         methods: [...methods].map(([name, amount]) => ({ name, amount })),
         lines: lines.map((l) => ({ name: l.name ?? '', quantity: Number(l.quantity ?? 0) })),
@@ -932,7 +933,7 @@ export class PosPaymentReportsService {
   private async dailyMethods(tx: Tx, access: Access, q: PaymentReportQuery): Promise<ReportOut> {
     const s = await this.scope(tx, access, q);
     const inRange = Prisma.sql`t.branch_id = ANY(${s.branchIds}::uuid[]) AND t.business_date BETWEEN ${s.fromDay}::date AND ${s.toDay}::date`;
-    const [tickets, pays, removed, open] = await Promise.all([
+    const [tickets, taken, removed, open, loose] = await Promise.all([
       tx.$queryRaw<{ d: string; n: number; total: number; tax: number; discount: number; treat: number; service: number; refunded: number }[]>(Prisma.sql`
         SELECT to_char(t.business_date, 'YYYY-MM-DD') AS d, count(*)::int AS n, COALESCE(SUM(t.total), 0)::float8 AS total, COALESCE(SUM(t.tax_total), 0)::float8 AS tax,
           COALESCE(SUM(t.discount_total), 0)::float8 AS discount, COALESCE(SUM(t.treat_total), 0)::float8 AS treat, COALESCE(SUM(t.service_charge_total), 0)::float8 AS service,
@@ -953,7 +954,14 @@ export class PosPaymentReportsService {
         WHERE l.parent_line_id IS NULL AND l.removed_at IS NOT NULL AND t.status <> 'MERGED' AND ${inRange}
         GROUP BY 1`),
       tx.posTicket.count({ where: { branchId: { in: s.branchIds }, status: 'OPEN' } }),
+      // Fişsiz iadenin düşülecek ödemesi yoktur: yapıldığı günün yönteminden çıkar.
+      tx.$queryRaw<{ d: string; method_id: string | null; name: string; kind: string; amount: number; n: number }[]>(Prisma.sql`
+        SELECT to_char(x.business_date, 'YYYY-MM-DD') AS d, q->>'methodId' AS method_id, q->>'name' AS name, q->>'kind' AS kind, -SUM((q->>'amount')::int)::float8 AS amount, 0 AS n
+        FROM pos_refunds r JOIN sales x ON x.id = r.sale_id AND x.branch_id = r.branch_id, jsonb_array_elements(r.payments) q
+        WHERE r.kind = ${LOOSE_REFUND} AND r.branch_id = ANY(${s.branchIds}::uuid[]) AND x.business_date BETWEEN ${s.fromDay}::date AND ${s.toDay}::date
+        GROUP BY 1, 2, 3, 4`),
     ]);
+    const pays = [...taken, ...loose];
     // Yöntem sütunları: aynı yöntem kimliği bir sütun; kimliksizler adıyla.
     const methodKey = (p: { method_id: string | null; name: string }) => p.method_id ?? `ad:${p.name}`;
     const methods = new Map<string, DailyMethod>();
@@ -984,6 +992,7 @@ export class PosPaymentReportsService {
       if (p.kind === 'UNPAID') r.unpaid = Number(r.unpaid) + Number(p.amount);
       else r.collected = Number(r.collected) + Number(p.amount);
     }
+    for (const x of loose) dayRow(x.d).refunded = Number(dayRow(x.d).refunded) - Number(x.amount);
     for (const x of removed) Object.assign(dayRow(x.d), { voided: Number(x.voided), waste: Number(x.waste) });
     const rows = [...days.values()].sort((a, b) => String(b.businessDate).localeCompare(String(a.businessDate)));
     const sum = (k: string) => rows.reduce((acc, r) => acc + Number(r[k] ?? 0), 0);
