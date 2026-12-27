@@ -137,20 +137,20 @@ export function unitPriceInput(kurus: number): string {
 
 /** Tam sayfa formda yazılan yeni belge tarayıcıda saklanır; sayfa kapanırsa geri yüklenebilir. */
 const draftKey = (accountId: string | null, kind: string) => `ik.invoiceDraft.${accountId ?? '-'}.${kind}`;
-function readStoredDraft(key: string): { d: Draft; incomingId: string | null; savedAt: string; requestId?: string } | null {
+function readStoredDraft(key: string): { d: Draft; incomingId: string | null; savedAt: string; requestId?: string; raw: string } | null {
   try {
     const raw = localStorage.getItem(key);
     if (!raw) return null;
     const v = JSON.parse(raw) as { d?: Draft; incomingId?: string | null; savedAt?: string; requestId?: unknown };
-    return v?.d && Array.isArray(v.d.lines) ? { d: v.d, incomingId: v.incomingId ?? null, savedAt: v.savedAt ?? '', requestId: typeof v.requestId === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v.requestId) ? v.requestId : undefined } : null;
+    return v?.d && Array.isArray(v.d.lines) ? { raw, d: v.d, incomingId: v.incomingId ?? null, savedAt: v.savedAt ?? '', requestId: typeof v.requestId === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v.requestId) ? v.requestId : undefined } : null;
   } catch {
     return null;
   }
 }
-function clearStoredDraft(key: string, expected?: string | null) {
+function clearStoredDraft(key: string, expected: string | null) {
   try {
     // Kayıt beklenirken başka pencerede yazılan taslağı silme.
-    if (expected !== undefined && localStorage.getItem(key) !== expected) return;
+    if (!expected || localStorage.getItem(key) !== expected) return;
     localStorage.removeItem(key);
   } catch {
     // Tarayıcı depolaması kapalıysa saklanmış taslak da yoktur.
@@ -256,7 +256,6 @@ export function InvoiceFormDialog(props: {
     };
   });
   const recorded = useRef(false);
-  const requestId = useRef<string | null>(null);
   const lastDraft = useRef<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -272,6 +271,18 @@ export function InvoiceFormDialog(props: {
   useLayoutEffect(() => { latestDraft.current = d; }, [d]);
   const originalLines = useRef(d.lines);
   const storeKey = draftKey(accountId, props.initial?.kind ?? 'PURCHASE');
+  const safe = useSafePost({
+    keepAfterSuccess: true,
+    onHold: id => {
+      if (!page || invoice || !lastDraft.current || recorded.current) return;
+      try {
+        if (localStorage.getItem(storeKey) !== lastDraft.current) return;
+        const snapshot = JSON.stringify({ ...JSON.parse(lastDraft.current), requestId: id });
+        localStorage.setItem(storeKey, snapshot);
+        lastDraft.current = snapshot;
+      } catch { /* Depolama kapalıysa kimlik yalnız açık formda kalır. */ }
+    },
+  });
   const [stored, setStored] = useState(() => (page && !invoice ? readStoredDraft(storeKey) : null));
   const set = (patch: Partial<Draft>) => {
     if (recorded.current) return;
@@ -471,13 +482,14 @@ export function InvoiceFormDialog(props: {
   useEffect(() => {
     if (!page || invoice || !dirty || recorded.current) return;
     try {
-      const snapshot = JSON.stringify({ d, incomingId, requestId: requestId.current, savedAt: new Date().toISOString() });
+      const requestId = safe.reserve('/finance/invoices');
+      const snapshot = JSON.stringify({ d, incomingId, requestId, savedAt: new Date().toISOString() });
       localStorage.setItem(storeKey, snapshot);
       lastDraft.current = snapshot;
     } catch {
       // Depolama doluysa ya da kapalıysa saklanmaz; form yine çalışır.
     }
-  }, [page, invoice, dirty, d, incomingId, storeKey]);
+  }, [page, invoice, dirty, d, incomingId, storeKey, safe]);
   useLayoutEffect(() => {
     if (!page || !dirty) return;
     const warn = (e: BeforeUnloadEvent) => {
@@ -537,19 +549,6 @@ export function InvoiceFormDialog(props: {
     });
   };
 
-  const safe = useSafePost({
-    keepAfterSuccess: true,
-    onHold: id => {
-      requestId.current = id;
-      if (!page || invoice || !lastDraft.current || recorded.current) return;
-      try {
-        if (localStorage.getItem(storeKey) !== lastDraft.current) return;
-        const snapshot = JSON.stringify({ ...JSON.parse(lastDraft.current), requestId: id });
-        localStorage.setItem(storeKey, snapshot);
-        lastDraft.current = snapshot;
-      } catch { /* Depolama kapalıysa kimlik yalnız açık formda kalır. */ }
-    },
-  });
   const save = useSaveWithDocument<InvoiceDetail>({
     waitFor: invoice ? 'ledger-invoice' : undefined,
     file,
@@ -717,7 +716,7 @@ export function InvoiceFormDialog(props: {
   const kindLabel = KIND_OPTIONS.find((k) => k.key === d.kind)?.label ?? '';
 
   const leave = () => {
-    if (page && !invoice) clearStoredDraft(storeKey);
+    if (page && !invoice) clearStoredDraft(storeKey, lastDraft.current);
     props.onClose();
   };
   const categoryWarning = categoryBlocked
@@ -737,9 +736,14 @@ export function InvoiceFormDialog(props: {
                 color="inherit"
                 size="small"
                 onClick={() => {
+                  // Diğer sekme taslağı kaydetmiş veya yerine yeni bir belge bırakmış olabilir.
+                  const latest = readStoredDraft(storeKey);
+                  if (latest?.raw !== stored.raw) {
+                    setStored(latest);
+                    return;
+                  }
                   setD({ ...stored.d, lines: stored.d.lines.map((l) => ({ ...l, key: ++lineKey })) });
                   if (stored.requestId) {
-                    requestId.current = stored.requestId;
                     safe.resume('/finance/invoices', stored.requestId);
                   }
                   setIncomingId(stored.incomingId);
@@ -753,7 +757,7 @@ export function InvoiceFormDialog(props: {
                 color="inherit"
                 size="small"
                 onClick={() => {
-                  clearStoredDraft(storeKey);
+                  clearStoredDraft(storeKey, stored.raw);
                   setStored(null);
                 }}
               >

@@ -100,3 +100,30 @@ describe('form başına istek kimliği', () => {
     expect(p.fn).toHaveBeenCalledTimes(1);
   });
 });
+
+it('iki sekmede açılan tek fatura taslağı ilk gönderimden önce aynı kimliği taşır', async () => {
+  const path = '/finance/invoices';
+  const original = createSafePost({ keepAfterSuccess: true });
+  const second = createSafePost({ keepAfterSuccess: true });
+  const id = original.reserve(path);
+  expect(original.uncertain()).toBe(false);
+  expect(original.reserve(path)).toBe(id);
+  second.resume(path, id);
+  const p = post(lost(), { duplicate: true });
+  await expect(original.post(p.api, path, A)).rejects.toThrow();
+  await expect(second.post(p.api, path, A)).resolves.toEqual({ duplicate: true });
+  expect(p.ids()).toEqual([id, id]);
+  expect(createSafePost().reserve(path)).not.toBe(id);
+});
+
+it('aynı fatura taslağında farklı içerik eski kimlikle sunucuya gider ve çakışma gizlenmez', async () => {
+  const path = '/finance/invoices';
+  const original = createSafePost({ keepAfterSuccess: true });
+  const second = createSafePost({ keepAfterSuccess: true });
+  const id = original.reserve(path);
+  second.resume(path, id);
+  const p = post({}, new ApiError(409, 'Çakışma', 'REQUEST_ID_REUSED'));
+  await original.post(p.api, path, A);
+  await expect(second.post(p.api, path, B)).rejects.toMatchObject({ code: 'REQUEST_ID_REUSED' });
+  expect(p.ids()).toEqual([id, id]);
+});

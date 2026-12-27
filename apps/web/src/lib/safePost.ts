@@ -54,6 +54,14 @@ export function createSafePost({ keepAfterSuccess = false, onHold }: SafePostOpt
     /** Son yanıt kayboldu mu: ekrandaki bakiye ilk isteğin sonucu olabilir, istemci sınırı uygulanmaz. */
     uncertain: () => !!draft?.uncertain,
 
+    /** Aynı taslak başka sekmede açılmadan önce iki sekmenin de kullanacağı kimliği ayır. */
+    reserve(path: string): string {
+      if (!draft || draft.path !== path) {
+        draft = { id: newOpId(), path, content: '', held: true, uncertain: false };
+      }
+      return draft.id;
+    },
+
     /** Önceki sayfada sonucu öğrenilemeyen istek aynı kimlikle sürer. */
     resume(path: string, id: string) {
       draft = { id, path, content: '', held: true, uncertain: true };
