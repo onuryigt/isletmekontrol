@@ -32,6 +32,7 @@ import { CopyCategoryDto } from './d1b.dto';
 import { PosEventsService } from './events.service';
 import { membersWithAccess } from './members';
 import { editor, noteNewItems } from './menu-changes';
+import { pinRight } from './pin-rights';
 import { applyDuePrices } from './price-schedule';
 import { PriceActor, PricedItem, pricedItems, PriceWriter, saveTaxRates } from './price-writer';
 import { tmsg } from '../i18n/msg';
@@ -256,6 +257,8 @@ export class PosCatalogD1bService {
     if (channels.length) {
       await tx.posChannelPrice.createMany({ data: channels.map((c) => ({ ...c, accountId: access.accountId, target: `item:${item.id}` })) });
     }
+    const listed = await tx.posPriceListPrice.findMany({ where: { target: `item:${src.id}`, list: { businessId: src.businessId } }, select: { listId: true, price: true } });
+    if (listed.length) await tx.posPriceListPrice.createMany({ data: listed.map((l) => ({ ...l, accountId: access.accountId, target: `item:${item.id}` })) });
     if (src.prices.length) {
       await tx.posMenuItemPrice.createMany({ data: src.prices.map((p) => ({ accountId: access.accountId, itemId: item.id, branchId: p.branchId, price: p.price, available: p.available, updatedByName: who })) });
     }
@@ -426,8 +429,8 @@ export class PosCatalogD1bService {
   /**
    * Kişi kartındaki "Satış ekranı PIN'i" satırı (A·P-129). PIN'in kendisi
    * yalnız özetiyle saklanır, hiçbir yanıtta dönmez; burada yalnız durumu.
-   * `canManage`: bakan kişi bu kişinin satış yaptığı şubelerden birini
-   * POS_MANAGE ile kapsıyor (PIN belirle/yenile/kaldır yapabilir).
+   * `canManage`: bakan kişi PIN'i belirleyebilir, yenileyebilir ve
+   * kaldırabilir (kural `pin-rights`tadır).
    */
   pinStatus(access: Access, membershipId: string) {
     return this.db.run(access, async (tx) => {
@@ -435,7 +438,7 @@ export class PosCatalogD1bService {
       if (!m) throw new NotFoundException('Kişi bulunamadı ya da pasif.');
       const branches = await tx.branch.findMany({ where: { archivedAt: null }, select: { id: true, businessId: true } });
       const sells = branches.filter((b) => m.access.coversBranch('POS_SELL', b));
-      const canManage = sells.some((b) => access.coversBranch(PERM, b));
+      const canManage = pinRight(access, m, branches) === 'OK';
       // Yönetemediği kişinin PIN durumu gösterilmez (yalnız satış yetkisi olduğu).
       if (!canManage) {
         return { eligible: sells.length > 0, canManage: false, hasPin: null, locked: null, lockedUntil: null, pinSetAt: null, setByName: null, lastUsedAt: null };

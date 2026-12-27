@@ -230,6 +230,8 @@ export class RequestDto extends GuestDto {
   @IsOptional() @IsString() @MaxLength(40) guestName?: string;
   /** Yalnız kiosk: müşterinin girdiği işaretçi ya da masa numarası. */
   @IsOptional() @IsString() @MaxLength(40) callNumber?: string;
+  /** Yalnız kiosk: burada mı yenecek, paket mi (kiosk ayarı `askPlace` açıkken). */
+  @IsOptional() @IsIn(['HERE', 'TAKEAWAY']) place?: 'HERE' | 'TAKEAWAY';
   /** Yalnız kiosk: sipariş bu oturumda tanınan üyeye yazılır. */
   @IsOptional() @IsBoolean() member?: boolean;
   /** Yalnız kiosk: siparişte puanla (damga, üye indirimi) karşılanacak tutar, kuruş. */

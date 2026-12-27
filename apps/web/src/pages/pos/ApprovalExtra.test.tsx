@@ -55,6 +55,16 @@ describe('Onay ekranı', () => {
     expect((await screen.findByLabelText('Talepler yükleniyor')).children).toHaveLength(5);
   });
 
+  it('puanlı iade talebinde tutarın puan dahil olduğunu ve payları ayrı yazar', () => {
+    const s = row.snapshot!;
+    const payments = [{ id: 'n', name: 'Nakit', kind: 'CASH', amount: 2800, selected: true, status: 'SUCCESS', requestedRefund: 834 },
+      { id: 'p', name: 'Sadakat', kind: 'LOYALTY', amount: 400, selected: true, status: 'SUCCESS', requestedRefund: 400 }];
+    render(<ApprovalCard row={{ ...row, snapshot: { ...s, payments } }} decide={vi.fn()} expanded onToggle={vi.fn()} />);
+    expect(screen.getByText('İade · ₺12,34 (puan dahil)')).toBeVisible();
+    expect(screen.getByText(/Sadakat ·/)).toHaveTextContent('Puan olarak dönecek ₺4,00');
+    expect(screen.getByText(/Nakit ·/)).toHaveTextContent('İade talebi ₺8,34');
+  });
+
   it('cihaz iptali bekleyenler süzgeci nakit ödemeyi dışarıda bırakır', async () => {
     const pending: RequestRow = { ...row, action: 'PAYMENT_DELETE', decision: 'APPROVED', summary: 'Kartlı ödeme',
       snapshot: { ...row.snapshot!, payments: [{ ...row.snapshot!.payments[0], device: true }] } };

@@ -7,6 +7,7 @@ import { Access } from '../access/access';
 import type { Tx } from '../db/prisma.service';
 import { loginTypeOf } from '../members/login-type';
 import { loadModuleState } from '../modules/module-state';
+import { regionManagerBranches } from '../network/region-access';
 
 export interface MemberAccess {
   membershipId: string;
@@ -15,9 +16,20 @@ export interface MemberAccess {
   access: Access;
 }
 
-export async function membersWithAccess(tx: Tx, accountId: string, where: { ids?: string[] } = {}): Promise<MemberAccess[]> {
+export interface MemberFilter {
+  ids?: string[];
+  roleId?: string;
+  /** Pasif ve ayrılmış kişiler de gelir. */
+  anyStatus?: boolean;
+  /** Kapalı modülün izinleri de sayılır: modül açılınca yetki geri gelir. */
+  everyModule?: boolean;
+  /** Bölge sorumlusunun bölgesindeki şubeler de sayılır (panel yetkisi böyledir; kasada sayılmaz). */
+  regions?: boolean;
+}
+
+export async function membersWithAccess(tx: Tx, accountId: string, where: MemberFilter = {}): Promise<MemberAccess[]> {
   const rows = await tx.membership.findMany({
-    where: { status: 'ACTIVE', ...(where.ids ? { id: { in: where.ids } } : {}) },
+    where: { ...(where.anyStatus ? {} : { status: 'ACTIVE' }), ...(where.ids ? { id: { in: where.ids } } : {}), ...(where.roleId ? { roleId: where.roleId } : {}) },
     include: {
       user: { select: { fullName: true, tillAccountId: true } },
       role: { include: { permissions: true } },
@@ -25,7 +37,9 @@ export async function membersWithAccess(tx: Tx, accountId: string, where: { ids?
     },
   });
   if (!rows.length) return [];
-  const moduleState = await loadModuleState(tx, accountId);
+  const modules = where.everyModule ? undefined : (await loadModuleState(tx, accountId)).active;
+  const regions = new Map<string, { branchId: string; businessId: string }[]>();
+  if (where.regions) for (const r of rows) if (loginTypeOf(r.user) === 'PANEL') regions.set(r.id, await regionManagerBranches(tx, r.id));
   const overrides = await tx.memberPermissionOverride.findMany({
     where: { membershipId: { in: rows.map((r) => r.id) }, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
     select: { membershipId: true, permission: true, effect: true, scope: true },
@@ -42,8 +56,8 @@ export async function membersWithAccess(tx: Tx, accountId: string, where: { ids?
       isOwner: m.role.isOwner,
       permissions: m.role.permissions.map((p) => ({ permission: p.permission, scope: p.scope })),
       unitBusinessIds: m.units.filter((u) => u.businessId).map((u) => u.businessId!),
-      unitBranches: m.units.filter((u) => u.branch).map((u) => ({ branchId: u.branch!.id, businessId: u.branch!.businessId })),
-      modules: moduleState.active,
+      unitBranches: [...m.units.filter((u) => u.branch).map((u) => ({ branchId: u.branch!.id, businessId: u.branch!.businessId })), ...(regions.get(m.id) ?? [])],
+      modules,
       tillOnly: loginTypeOf(m.user) === 'TILL',
       overrides: m.role.isOwner
         ? []

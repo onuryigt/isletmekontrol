@@ -461,7 +461,9 @@ describe('POS-4 adisyon işlemleri ve yerinde onay', () => {
   it('adisyon iptali ayrı yetkidir: kalem iptali olan onaycı adisyonu iptal ettiremez', async () => {
     const perms = (keys: string[]) => keys.map((permission) => ({ permission, scope: 'BRANCH' }));
     const base = ['POS_SELL', 'POS_DISCOUNT', 'POS_TREAT', 'POS_VOID', 'POS_PRICE_OVERRIDE', 'POS_PRICE_INCREASE', 'POS_APPROVE'];
-    await api(A).patch(`/roles/${seniorRoleId}`).send({ permissions: perms(base) }).expect(200);
+    // Onay yetkisi kazanan kişinin, yöneticinin verdiği PIN'i kaldırılır; yenisi verilir.
+    expect((await api(A).patch(`/roles/${seniorRoleId}`).send({ permissions: perms(base) }).expect(200)).body.pinRemoved).toBe(1);
+    await api(A).put(`/pos/staff/${senior.membershipId}/pin`).send({ pin: '2468' }).expect(200);
     try {
       const approveSenior = { approval: { membershipId: senior.membershipId, pin: '2468' } };
       const t = await ticketWith(W(), [[cayId, 1]]);

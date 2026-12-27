@@ -622,13 +622,15 @@ export class LoyaltyService {
     return this.db.run(access, async (tx) => {
       const m = await this.loadMember(tx, access, id, MANAGE);
       const refs = [`c:${m.code}`, ...(m.phoneHash ? [`p:${m.phoneHash}`] : [])];
-      // Kilit sırası kasayla aynı: önce rezervasyon ve adisyonlar, sonra satışlar, üye ve hareketleri (bkz. reservations/guests `lockTrail`).
+      // Kilit sırası kasayla aynı: önce rezervasyon ve adisyonlar, sonra satışlar, puan hareketleri, kiosk girişi ve üye (bkz. reservations/guests `lockTrail`).
       await forgetMemberGuest(tx, { accountId: access.accountId, userId: access.userId, name: await actorName(tx, access) }, m);
       await tx.sale.updateMany({ where: { businessId: m.businessId, customerRef: { in: refs } }, data: { customerRef: null } });
-      if ((await lockedMember(tx, m)).deletedAt) throw new NotFoundException('Üye bulunamadı.');
       await tx.loyaltyTransaction.updateMany({ where: { memberId: id }, data: { note: null } });
-      await tx.loyaltyRedeemCode.deleteMany({ where: { memberId: id } });
       await tx.posKioskMember.deleteMany({ where: { OR: [{ memberId: id }, ...(m.phoneHash ? [{ phoneHash: m.phoneHash }] : [])] } });
+      // Puan geri alma hareketten, kiosk girişten sonra üyeyi kilitler; üye bu yüzden ikisinin ardından gelir.
+      if ((await lockedMember(tx, m)).deletedAt) throw new NotFoundException('Üye bulunamadı.');
+      // Puan kullanma önce üyeyi, sonra kodunu kilitler.
+      await tx.loyaltyRedeemCode.deleteMany({ where: { memberId: id } });
       // Doğum günü, doğum yılı ve cinsiyet de kişisel veridir.
       await tx.mobileMemberProfile.deleteMany({ where: { memberId: id } });
       // Uygulamadan gönderdiği öneri şikâyet kaydı olarak kalır, kişiyle bağı kopar.

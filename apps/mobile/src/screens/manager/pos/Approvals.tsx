@@ -38,7 +38,7 @@ interface Request {
     paid?: number; pending?: number; refunded?: number; suspicious: boolean; voids: { count: number }; treats: { count: number }; refundable?: number; restock?: boolean;
     targetNumber?: number; targetTable?: string; targetTotal?: number; quantity?: number;
     lines: { id: string; name: string; quantity: number; unitPrice: number; selected: boolean; refundedQuantity?: number; requestedQuantity?: number }[];
-    payments: { id: string; name: string; amount: number; status: string; selected: boolean; refunded?: number; requestedRefund?: number; device?: boolean }[];
+    payments: { id: string; name: string; kind?: string; amount: number; status: string; selected: boolean; refunded?: number; requestedRefund?: number; device?: boolean }[];
   };
 }
 
@@ -52,6 +52,7 @@ function RequestCard({ row, now, expanded, toggle, reload }: {
   const [busy, setBusy] = useState(false);
   const sent = useRef(false);
   const s = row.snapshot;
+  const pointsBack = row.action === 'REFUND' && s.payments.some(p => p.kind === 'LOYALTY' && p.requestedRefund);
   const left = Math.ceil((Date.parse(row.expiresAt) - now) / 1000);
   const state = row.decision === 'PENDING' && left <= 0 ? 'EXPIRED' : row.decision;
   const pending = state === 'PENDING';
@@ -74,7 +75,7 @@ function RequestCard({ row, now, expanded, toggle, reload }: {
   }
   return <Card style={{ marginBottom: space(1), gap: space(1) }}>
     <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-      <Text style={{ fontWeight: '700', fontSize: 18 }}>{actions[row.action]} · {fmtMoney(row.amount)}</Text>
+      <Text style={{ fontWeight: '700', fontSize: 18 }}>{actions[row.action]} · {fmtMoney(row.amount)}{pointsBack && ' (puan dahil)'}</Text>
       <Chip label={labels[state] ?? state} color={pending ? colors.warning : state === 'APPROVED' ? colors.success : colors.muted} />
     </View>
     <Text>{s.branchName} · {s.tableName || s.terminalName} · #{s.number}</Text>
@@ -98,7 +99,7 @@ function RequestCard({ row, now, expanded, toggle, reload }: {
       {s.paid != null && <Text>Ödenen {fmtMoney(s.paid)} · Bekleyen {fmtMoney(s.pending ?? 0)}</Text>}
       {s.payments.map(p => <Text key={p.id}>{p.selected && 'Seçilen ödeme · '}{p.name} · {fmtMoney(p.amount)} · {paymentLabels[p.status] ?? p.status}
         {!!p.refunded && ' · İade ' + fmtMoney(p.refunded)}
-        {!!p.requestedRefund && ' · İade talebi ' + fmtMoney(p.requestedRefund)}</Text>)}
+        {!!p.requestedRefund && (p.kind === 'LOYALTY' ? ' · Puan olarak dönecek ' : ' · İade talebi ') + fmtMoney(p.requestedRefund)}</Text>)}
       {row.action === 'REFUND' && s.refundable != null && <Text>İade edilebilir {fmtMoney(s.refundable)} · Önceki iade {fmtMoney(s.refunded ?? 0)} · {s.restock ? 'Stoğa dönecek' : 'Stoğa dönmeyecek'}</Text>}
       <Text>{[s.reason, s.note].filter(Boolean).join(' · ')}</Text>
       <Text>Bugün {s.voids.count} iptal ve zayi · {s.treats.count} ikram</Text>

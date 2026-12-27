@@ -7,8 +7,11 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable 
 import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
+import { roleDescription } from '../access/role-text';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import type { Lang } from '../i18n/dictionary';
+import { requestLanguage } from '../i18n/language';
 import { assertHireDay, todayDay } from '../personnel/person';
 import { dayDate } from '../personnel/validators';
 import { choosePin, lockAccountPins } from '../pos/pin-assign';
@@ -31,8 +34,9 @@ export class TillStaffService {
   constructor(private readonly db: PrismaService) {}
 
   /** Ekleme formu: verilebilen ve verilemeyen roller, eklenebilecek şubeler. */
-  options(access: Access) {
+  async options(access: Access) {
     assertMemberManage(access);
+    const lang = await requestLanguage();
     return this.db.run(access, async (tx) => {
       const [roles, branches] = await Promise.all([
         tx.role.findMany({ where: { isOwner: false }, include: { permissions: true }, orderBy: { createdAt: 'asc' } }),
@@ -45,7 +49,7 @@ export class TillStaffService {
       const mine = branches.filter((b) => canAddTillStaff(access, b));
       const counts = await activeTillStaff(tx, mine.map((b) => b.id));
       return {
-        roles: roles.map((r) => ({ id: r.id, name: r.name, description: r.description, ...tillRoleCheck(access, r) })),
+        roles: roles.map((r) => ({ id: r.id, name: r.name, description: roleDescription(r, lang), ...tillRoleCheck(access, r, lang) })),
         branches: mine.map((b) => ({
           id: b.id,
           name: b.name,
@@ -66,7 +70,8 @@ export class TillStaffService {
   async create(access: Access, dto: CreateTillStaffDto) {
     assertMemberManage(access);
     if (dto.hiredOn) assertHireDay(dto.hiredOn, todayDay());
-    const r = await runPinTx(this.db, access, (tx) => this.createIn(tx, access, dto)).catch((e: unknown) => {
+    const lang = await requestLanguage();
+    const r = await runPinTx(this.db, access, (tx) => this.createIn(tx, access, dto, lang)).catch((e: unknown) => {
       // Kimlik başka bir hesabın üyeliğinde: satır bize görünmez, yalnız tekil anahtar söyler.
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002' && e.meta?.modelName === 'Membership') throw idUsed();
       throw e;
@@ -76,7 +81,7 @@ export class TillStaffService {
     return r;
   }
 
-  private async createIn(tx: Tx, access: Access, dto: CreateTillStaffDto) {
+  private async createIn(tx: Tx, access: Access, dto: CreateTillStaffDto, lang: Lang) {
     const { accountId } = access;
     const branches = await tx.branch.findMany({ where: { id: { in: dto.branchIds }, archivedAt: null }, select: { id: true, businessId: true } });
     if (branches.length !== dto.branchIds.length) {
@@ -103,7 +108,7 @@ export class TillStaffService {
 
     const role = await tx.role.findUnique({ where: { id: dto.roleId }, include: { permissions: true } });
     if (!role) throw new BadRequestException('Rol bulunamadı.');
-    assertTillRole(access, role);
+    assertTillRole(access, role, lang);
     await assertTillRoom(tx, dto.branchIds);
 
     // PIN kişi yazılmadan seçilir: hata dönerse işlem yalnız denemenin kaydıyla biter.

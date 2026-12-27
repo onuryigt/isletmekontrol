@@ -152,3 +152,18 @@ export async function removeStaffPin(tx: Tx, accountId: string, membershipId: st
   await tx.posAccessGrant.deleteMany({ where: { membershipId } });
   return count > 0;
 }
+
+/**
+ * Kişi hesap sahibi olurken: PIN'ini kendisi seçmediyse kaldırılır, yenisini
+ * kendisi belirler. `temporary` sütunu gelmeden önce verilmiş PIN'ler
+ * işaretsizdir; onlarda PIN'i kimin verdiğinin adına bakılır.
+ */
+export async function removeGivenPin(tx: Tx, accountId: string, membershipId: string): Promise<boolean> {
+  await lockAccountPins(tx, accountId);
+  const pin = await tx.posStaffPin.findUnique({
+    where: { membershipId },
+    select: { temporary: true, setByName: true, membership: { select: { user: { select: { fullName: true } } } } },
+  });
+  if (!pin || (!pin.temporary && pin.setByName === pin.membership.user.fullName)) return false;
+  return removeStaffPin(tx, accountId, membershipId);
+}

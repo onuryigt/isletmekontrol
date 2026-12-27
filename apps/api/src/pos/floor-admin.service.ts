@@ -17,7 +17,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../stock/stock-common';
 import { loadBranch } from '../workforce/workplace';
 import { PosEventsService } from './events.service';
-import { AreaOrderDto, BulkTablesDto, CreateAreaDto, FIXTURE_KINDS, LayoutFixtureDto, LayoutTableDto, SaveLayoutDto, TableOrderDto, UpdateAreaDto, UpdateTableDto } from './pos3.dto';
+import { AREA_TABLES_MAX, AreaOrderDto, BulkTablesDto, CreateAreaDto, FIXTURE_KINDS, LayoutFixtureDto, LayoutTableDto, SaveLayoutDto, TableOrderDto, UpdateAreaDto, UpdateTableDto } from './pos3.dto';
 import { effectiveSettings, normalizeColorRules, SettingsError, type ColorRule } from './settings';
 import { tmsg } from '../i18n/msg';
 import { escapeLike } from '../db/tr-search';
@@ -429,7 +429,7 @@ export class PosFloorAdminService {
       const base = Math.max(-1, ...a.tables.map((t) => t.sortOrder)) + 1;
       const created: string[] = [];
       for (let i = 0; i < dto.count; i++) {
-        const spot = freeSpot({ cols: a.gridCols, rows: a.gridRows }, taken);
+        const spot = a.tables.length + created.length < AREA_TABLES_MAX ? freeSpot({ cols: a.gridCols, rows: a.gridRows }, taken) : null;
         if (!spot) {
           if (!created.length) throw bad('POS_LAYOUT_FULL', tmsg('Izgarada boş yer yok; ızgarayı büyütün ya da masaları sıkıştırın.'));
           break;
@@ -444,7 +444,7 @@ export class PosFloorAdminService {
       }
       const row = await tx.posArea.update({ where: { id }, data: { layoutVersion: { increment: 1 }, updatedByName: await actorName(tx, access) }, include: { tables: { where: { archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] } } });
       await audit(tx, access, { action: 'pos.tables_bulk', entityType: 'PosArea', entityId: id, meta: { count: created.length } });
-      return { view: { ...this.areaView(row, await this.openCounts(tx, row.tables.map((t) => t.id))), created }, branchId: a.branchId };
+      return { view: { ...this.areaView(row, await this.openCounts(tx, row.tables.map((t) => t.id))), created, requested: dto.count }, branchId: a.branchId };
     });
     this.events.publish(res.branchId, { type: 'floor' });
     return res.view;

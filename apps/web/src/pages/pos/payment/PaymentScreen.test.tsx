@@ -822,6 +822,20 @@ describe('kapanmış adisyon', () => {
     expect(await screen.findByText(/Adisyon #12: iade alındı/)).toHaveTextContent('₺15,00');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Ödeme alındı' })).toBeNull());
   });
+
+  it('iade sonrası masalara dönülse de iade sonucu görünür', async () => {
+    const srv = payServer({ cfg: cfgOf({ tableSales: true, afterPayment: 'TABLES' }) });
+    srv.routes['GET /pos/floor'] = { areas: [], quickTickets: [], settingsVersion: '1', serverNow: new Date().toISOString() };
+    renderPos(srv.routes);
+    await addItems(srv, ['Çay']);
+    await userEvent.click(screen.getByRole('button', { name: /^Kredi kartı ile öde( |$)/ }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Ödeme alındı' })).getByRole('button', { name: 'İade' }));
+    const dlg = await screen.findByRole('dialog', { name: 'Adisyon #12: iade' });
+    await userEvent.click(within(dlg).getByRole('radio', { name: 'Müşteri iade etti' }));
+    await userEvent.click(within(dlg).getByRole('button', { name: 'İade et · ₺15,00' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Çay,/ })).toBeNull());
+    expect(screen.getByText(/Adisyon #12: iade alındı/)).toHaveTextContent('₺15,00');
+  });
 });
 
 describe('kart terminali bekleme', () => {

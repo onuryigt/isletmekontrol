@@ -56,6 +56,22 @@ describe('ödeme geri alma ve indirim denetimi', () => {
     });
   });
 
+  it('cihaz kasaya bağlıysa panelden geri alma kasaya yönlendirir', async () => {
+    await f.set('OK');
+    await f.cfg();
+    const t = await nearlyPaid();
+    const terminalId = (await k.db.query('SELECT id FROM pos_terminals WHERE branch_id = $1', [k.A.branchId])).rows[0].id;
+    await k.db.query('UPDATE pos_fiscal_devices SET terminal_id = $1 WHERE branch_id = $2', [terminalId, k.A.branchId]);
+    try {
+      await k.M().post(`/pos/tickets/${t.id}/unlock`).expect(200);
+      const res = await k.kit.api(k.A).post(`/pos-admin/tickets/${t.id}/payments/${t.payments[0].id}/restore`).send({}).expect(503);
+      expect(res.body).toMatchObject({ code: 'FISCAL_UNAVAILABLE', message: 'Yazarkasa kasaya bağlı. Bu ödemeyi kasadan geri alın.' });
+    } finally {
+      await k.db.query(`UPDATE pos_fiscal_devices SET terminal_id = NULL WHERE branch_id = $1`, [k.A.branchId]);
+      await k.db.query(`UPDATE pos_fiscal_configs SET integration = 'NONE' WHERE branch_id = $1`, [k.A.branchId]);
+    }
+  });
+
   it('kaydedilmemiş ürün mutfağa gider; "kaydetmeden ödeme yok" açıkken geri çevrilir', async () => {
     const add = async (t: any) => (await run(t, { type: 'ADD_ITEM', menuItemId: k.items.cay, quantity: 1 })).ticket;
     // Son ürün hiçbir ödemede kayda geçmesin diye ödemelerden sonra eklenir.
@@ -85,7 +101,10 @@ describe('ödeme geri alma ve indirim denetimi', () => {
     const t = await del(await pay(await k.ticketWith(k.M(), [[k.items.tatli, 1]]), { mode: 'AMOUNT', amount: 1_000 }));
     expect(t.total).toBe(9_000);
     expect(await pay(await k.ticketWith(k.M(), [[k.items.tatli, 1]]))).toMatchObject({ status: 'PAID', total: 9_000 });
-    expect((await run(t, restore(t), 409)).code).toBe('POS_PROMO_CHANGED');
+    // Para kasada olduğundan "ödeme alınmadı" denmez; yeni tutarla ikinci deneme geçer.
+    const lost = await run(t, restore(t), 409);
+    expect(lost).toMatchObject({ code: 'POS_PROMO_CHANGED', total: 10_000, message: 'Bir kez: kullanım hakkı doldu, yeni tutar 100,00 ₺. Ödemeyi yeniden geri alın; ardından 90,00 ₺ kalır.' });
+    expect((await run(lost.ticket, restore(t))).ticket).toMatchObject({ status: 'OPEN', remaining: 9_000 });
     await k.db.query('UPDATE pos_promotions SET active = false WHERE id = $1', [promo.id]);
   });
 

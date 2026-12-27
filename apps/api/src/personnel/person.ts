@@ -6,6 +6,7 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { DepartureReason } from '@prisma/client';
 
 import { Access, BranchRef } from '../access/access';
+import { managesMember } from '../access/member-visibility';
 import type { Tx } from '../db/prisma.service';
 import { emailText, loginTypeOf } from '../members/login-type';
 import { unitViews } from '../members/member-row';
@@ -83,6 +84,19 @@ export function covers(access: Access, permission: string, ctx: { wp: { all: boo
 }
 
 /**
+ * İşten çıkış ve yeniden işe alma kişiyi bütün şubelerinden etkiler: pasife
+ * almada olduğu gibi (`members.service`) yetkili, kişinin bağlı olduğu her
+ * işletmeyi ve şubeyi kapsamalıdır. Kapatılmış şubeye bakılmaz. Birimi olmayan
+ * (bütün hesapta çalışan) ya da açık birimi kalmayan kişiyi yalnız hesap
+ * kapsamı kapsar.
+ */
+export function coversWhole(access: Access, permission: string, m: Pick<PersonRow, 'units'>): boolean {
+  if (access.scopeOf(permission) === 'ACCOUNT') return true;
+  const open = m.units.filter((u) => !u.branch?.archivedAt);
+  return open.length > 0 && open.every((u) => access.coversUnit(permission, u, u.branch?.businessId));
+}
+
+/**
  * Yetkilinin bu kişinin kartında yapabildikleri.
  *
  *  - Kimse kendi özlük dosyasını yönetici olarak değiştiremez, kendisi
@@ -100,8 +114,10 @@ export function personRights(access: Access, ctx: PersonCtx) {
   return {
     view,
     manageAccount,
-    /** İşten çıkış: kendisi için asla. */
-    depart: manageAccount && !ctx.self,
+    /** Rol ve birim değişikliği: kişinin bütün birimleri kapsanmalı. */
+    editMember: manageAccount && managesMember(access, ctx.member.units),
+    /** İşten çıkış ve yeniden işe alma: kendisi için asla. */
+    depart: manageAccount && !ctx.self && coversWhole(access, 'MEMBER_MANAGE', ctx.member),
     fileView,
     fileManage,
     /** Uyarı, ikaz, teşekkür ve notlar. */

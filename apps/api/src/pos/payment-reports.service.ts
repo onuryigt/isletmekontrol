@@ -310,6 +310,7 @@ export class PosPaymentReportsService {
         tip: p.tip,
         tendered: p.tendered,
         change: p.change,
+        ...(p.foreignCode ? { foreign: { code: p.foreignCode, amount: p.foreignAmount, rate: Number(p.foreignRate) } } : {}),
         status: p.status,
         statusLabel: STATUS_LABEL[p.status] ?? p.status,
         deleted: DELETED.includes(p.status),
