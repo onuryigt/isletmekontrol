@@ -47,6 +47,34 @@ describe('rapor kısayolları: yardımcılar', () => {
     expect(shortcutPath('/panel/satis-raporlari/branches', '')).toBe('/panel/satis-raporlari/branches');
   });
 
+  it('ciroda aynı adlı şubeleri kimlikle eşler, eksik şubeyi güncel saymaz ve raporla yeniler', async () => {
+    const access = ownerAccess();
+    access.permissions.PANO_VIEW = 'ACCOUNT';
+    const rows = ['a', 'b', 'c'].map(branchId => ({ branch: 'Merkez', net: 100, _link: { slug: 'ledger', params: { branchId } } }));
+    const { api } = renderApp('/panel/satis-raporlari/branches', {
+      ...signedIn, routes: routes({
+        'GET /sales-reports/branches': report('branches', { rows }),
+        'GET /overview/freshness': {
+          asOf: '2026-12-22T15:00:00Z',
+          branches: [
+            { branchId: 'b', lastSaleAt: null, state: 'STALE', late: false, openNow: false },
+            { branchId: 'a', lastSaleAt: '2026-12-22T12:05:00Z', state: 'STALE', late: true, openNow: true },
+          ],
+        },
+      }, access),
+    });
+    const table = await screen.findByRole('table', { name: 'Şube gelir raporu (ciro)' });
+    expect(await within(table).findByText('Gecikmeli')).toBeVisible();
+    const [a, b, c] = within(table).getAllByRole('row').slice(1);
+    expect(a).toHaveTextContent(/Son satış.*:05.*Gecikmeli/);
+    expect(b).toHaveTextContent(/Son satış · —.*Kapalı/);
+    expect(c).toHaveTextContent('Son satış · —');
+    expect(c).not.toHaveTextContent('Güncel');
+    const calls = api.find('GET', '/overview/freshness').length;
+    await userEvent.click(screen.getByRole('button', { name: /Raporu yenile$/ }));
+    await waitFor(() => expect(api.find('GET', '/overview/freshness').length).toBeGreaterThan(calls));
+  });
+
   it('"Güncel" rozeti saati gösterir; başka günse tarihi de', () => {
     const now = new Date(2026, 11, 13, 15, 0);
     expect(freshnessLabel(new Date(2026, 11, 13, 14, 5).toISOString(), now)).toBe('Güncel · 14:05');
@@ -104,6 +132,7 @@ describe('rapor sayfası: yıldız, güncellik, royalty, eşik', () => {
   it('"Güncel" rozeti çıkar; tıklayınca rapor yenilenir', async () => {
     const { api } = renderApp('/panel/satis-raporlari/branches', { ...signedIn, routes: routes() });
     const chip = await screen.findByRole('button', { name: /^Güncel · \d\d:\d\d\. Raporu yenile$/ });
+    expect(api.find('GET', '/overview/freshness')).toHaveLength(0); // PANO_VIEW yok
     const before = api.find('GET', '/sales-reports/branches').length;
     await userEvent.click(chip);
     await waitFor(() => expect(api.find('GET', '/sales-reports/branches').length).toBeGreaterThan(before));

@@ -20,7 +20,8 @@ import { isDay } from '../../../lib/dateRange';
 import { fmtChange, fmtDate, fmtDateTime, fmtDay, fmtDuration, fmtMoneyWhole, fmtPct } from '../../../lib/format';
 import { useInvoiceSummary, LEDGER_READERS } from '../../../lib/ledger';
 import { moduleOn } from '../../../lib/modules';
-import { agoText, canCompareLabor, FRESHNESS_LABEL, type FreshnessState, isMissing, PANO_MAX_DAYS, PANO_PRESETS, type PanoFilter, type PanoPeriod, type PanoPreset, useActivity, usePanoFreshness, usePanoPeriod } from '../../../lib/pano';
+import { BranchSignal, indexSignals, SignalTime } from './BranchSignal';
+import { type PanoFreshness, agoText, canCompareLabor, FRESHNESS_LABEL, type FreshnessState, isMissing, PANO_MAX_DAYS, PANO_PRESETS, type PanoFilter, type PanoPeriod, type PanoPreset, useActivity, usePanoFreshness, usePanoPeriod } from '../../../lib/pano';
 import { can, canAny } from '../../../lib/permissions';
 import { useBranches, useBusinesses } from '../../../lib/queries';
 import { useAccess } from '../../../lib/session';
@@ -109,7 +110,8 @@ function ChangeCell({ pct, good }: { pct: number | null; good: 'up' | 'down' }) 
   );
 }
 
-function SalesCards({ d }: { d: PanoPeriod }) {
+function SalesCards({ d, freshness }: { d: PanoPeriod; freshness?: PanoFreshness }) {
+  const signals = indexSignals(freshness);
   const s = d.sales!;
   const t = s.total;
   const note = translate('önceki döneme göre ({comparisonNote})', { comparisonNote: comparisonNote(d) });
@@ -144,13 +146,14 @@ function SalesCards({ d }: { d: PanoPeriod }) {
       {s.branches.length > 1 && (
         <Grid size={{ xs: 12, md: 6 }}>
           <SectionCard title={translate('Şubelere göre satış')} padding={2}>
+            <SignalTime data={freshness} />
             <TableContainer>
               <Table size="small" aria-label={translate('Şubelere göre satış')}>
                 <TableHeadRow cells={[{ label: translate('Şube') }, { label: translate('Net'), align: 'right' }, { label: translate('Fark'), align: 'right' }, { label: translate('Fiş'), align: 'right', hideXs: true }]} />
                 <TableBody>
                   {s.branches.map((b) => (
                     <TableRow key={b.id}>
-                      <TableCell>{b.name}</TableCell>
+                      <TableCell>{b.name}<BranchSignal signals={signals} id={b.id} /></TableCell>
                       <TableCell align="right" sx={num}>
                         {fmtMoneyWhole(b.net, d.currency)}
                       </TableCell>
@@ -495,7 +498,7 @@ function PeriodContent() {
             </SectionCard>
           </Grid>
         )}
-        {d?.sales && <SalesCards d={d} />}
+        {d?.sales && <SalesCards d={d} freshness={salesOn && !fresh.error ? fresh.data : undefined} />}
         {d?.sales && salesOn && <PanoBreakdowns range={{ from: d.period.from, to: d.period.to, branchId }} compare={{ from: d.period.previous.from, to: d.period.previous.to, complete: !d.period.includesToday }} />}
         {mixedLabor && d && (
           <Grid size={{ xs: 12 }}>
