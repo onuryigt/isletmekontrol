@@ -3,6 +3,7 @@
  * kasa uygulaması kapalıyken ödenmiş hesaptan uyarısız para almaz; internet varken
  * sunucu geçici hata (502) verirse satış ekranı son bilinen halle yine açılır.
  */
+import { fireEvent, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { POS_PACKAGE_KEY } from '../../../lib/posTerminal';
@@ -32,6 +33,22 @@ async function yenidenAc(eski: Kasa): Promise<Kasa> {
 }
 
 describe('yeniden açılan ikinci kasa', () => {
+  it('yeniden açılınca hiç aktarılmamış yeni adisyonun nakdi yalnız bu cihaza yazılır', async () => {
+    s = await sahne({ ikinci: true });
+    await kes(s);
+    s.kabuk.uygulamaKapandi();
+    const k = await yenidenAc(s.ikinci!);
+    await k.q.findByRole('button', { name: /^Bağlantı: Çevrimdışı/ }, { timeout: 20_000 });
+    fireEvent.click(k.q.getByRole('button', { name: /^Tost, ₺/ }));
+    await waitFor(() => expect(k.q.getByLabelText('Toplam')).toHaveTextContent('₺60,00'));
+    onayla(await nakitPenceresi(k));
+    await waitFor(async () => expect(await odemeler(k), uyarilar(k).join(' ')).toMatchObject([
+      { kasa: k.id, tutar: 6000, kart: false },
+    ]), { timeout: 5000 });
+    expect(await odemeler(s.ana)).toEqual([]);
+    expect(s.srv.paymentsByOp.size).toBe(0);
+  });
+
   it('kasa uygulaması kapalıyken başka kasanın ödediği hesaptan uyarısız para almaz', async () => {
     s = await sahne({ ikinci: true });
     await kes(s);

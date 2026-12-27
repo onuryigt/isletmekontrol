@@ -73,7 +73,7 @@ export interface UseTicket {
    * sorulur: uygulandıysa o hal döner, sorulamıyorsa nakit kuyruğa (aynı
    * anahtarla) yazılır, diğer yöntemde "sonuç bilinmiyor" hatası verilir.
    */
-  runPay(cmd: PayCommand, opts: { queue: boolean; card?: boolean; cashFallback?: boolean; label?: string; force?: boolean }): Promise<{ ticket: Ticket; queued: boolean; paymentId?: string | null }>;
+  runPay(cmd: PayCommand, opts: { queue: boolean; cash?: boolean; card?: boolean; cashFallback?: boolean; label?: string; force?: boolean }): Promise<{ ticket: Ticket; queued: boolean; paymentId?: string | null }>;
   /**
    * Kesikte mutfağa gönder: fiş kasadan basılır, gönderim kuyruğa yazılır ve
    * bağlantı gelince sunucu aynı fişi yeniden bastırmaz. Basılamayan yazıcı varsa `warning` döner.
@@ -373,7 +373,7 @@ export function useTicket(
 
   /** POS-10b: ödemeyi kalıcı kuyruğa yazar; çevrimiçiyse sunucunun yanıtını bekler, kesikse iyimser (yerelde kapanmış) hali döner. */
   const queuePay = useCallback(
-    async (cmd: PayCommand, opId: string, label?: string, force = false, source: 'new' | 'recovery' = 'new'): Promise<{ ticket: Ticket; queued: boolean }> => {
+    async (cmd: PayCommand, opId: string, label?: string, force = false, source: 'new' | 'cash' | 'recovery' = 'new'): Promise<{ ticket: Ticket; queued: boolean }> => {
       if (!rt.policy.enabled) throw new ApiError(0, 'Bu işletmede çevrimdışı satış kapalı: ödeme bağlantı gelince alınır.', 'POS_OFFLINE_DISABLED');
       const staff = rt.staff;
       if (!staff) throw new ApiError(401, 'Oturum düştü. PIN ile yeniden giriş yapın.', 'POS_SESSION_REQUIRED');
@@ -422,11 +422,14 @@ export function useTicket(
       // geçişinde yol henüz seçilmemişse veya yanıt kayıpsa eski bakiyeyi alma.
       const entries = rt.outbox.forTicket(tid);
       const localOpen = !rt.hub.mirror.get(tid) &&
-        !entries.some(e => e.relay || e.noRelay || e.maybeSent || e.relayed) &&
+        !entries.some(e => e.terminalId !== draft.terminalId || e.relay || e.noRelay || e.maybeSent || e.relayed) &&
         entries.some(e => e.kind === 'OPEN' && !e.relayed && e.terminalId === draft.terminalId);
       const strictClient = rt.hub.role === 'client' && (!rt.offline || (!cmd.matchLater && !localOpen));
       const waitForHub = () => new ApiError(409, (verifyAfterReload ? 'Kasa yeniden açıldı. ' : '') + 'Ana kasada kalan tutarı doğrulamadan para almayın. Bağlantıyı kontrol edin.', 'POS_HUB_PAY_HELD');
-      if ((strictClient || verifyAfterReload) && (rt.hub.route !== 'hub' || !relayablePay(cmd as unknown as Record<string, unknown>))) throw waitForHub();
+      // Yeniden açılışta yalnız bu cihazdan hiç çıkmamış yeni nakit işleminde
+      // başka bir kasanın tahsilat yapmış olması mümkün değil.
+      const localCash = localOpen && rt.offline && source === 'cash' && !cmd.matchLater && !cmd.externalCardConfirmed && rt.policy.allowCash;
+      if ((strictClient || (verifyAfterReload && !localCash)) && (rt.hub.route !== 'hub' || !relayablePay(cmd as unknown as Record<string, unknown>))) throw waitForHub();
       const key = JSON.stringify([tid, staff.membershipId, cmd.paymentMethodId, cmd.amount, left]);
       if (force && (!rt.offline || rt.hub.route !== 'hub' || warning?.key !== key)) {
         throw new ApiError(409, 'Ödeme koşulları değişti. Para almadan önce hesabı kontrol edin.', 'POS_PAY_CHANGED');
@@ -682,7 +685,8 @@ export function useTicket(
     }
     const current = () => rt.terminalId === terminalId && rt.staff?.membershipId === staff.membershipId &&
       idRef.current === ticket.id && rt.hub.route === 'hub' && !rt.offline &&
-      amountsOf(serverRef.current).remaining === remaining;
+      serverRef.current?.status === 'OPEN' && !serverRef.current.localOnly &&
+      !rt.outbox.forTicket(ticket.id).length && amountsOf(serverRef.current).remaining === remaining;
     await rt.verifyBeforePayment(ticket.id);
     if (!current()) throw new ApiError(409, 'Hesap değişti. Kart çekmeyin.', 'POS_PAY_CHANGED');
     const applied = new Set(serverRef.current?.appliedOps?.map(id => id.toLowerCase()));
@@ -703,7 +707,7 @@ export function useTicket(
   }, [rt]);
 
   const runPay = useCallback(
-    async (cmd: PayCommand, o: { queue: boolean; card?: boolean; cashFallback?: boolean; label?: string; force?: boolean }): Promise<{ ticket: Ticket; queued: boolean; paymentId?: string | null }> => {
+    async (cmd: PayCommand, o: { queue: boolean; cash?: boolean; card?: boolean; cashFallback?: boolean; label?: string; force?: boolean }): Promise<{ ticket: Ticket; queued: boolean; paymentId?: string | null }> => {
       ensureNotPrinting();
       const ticketId = idRef.current;
       const staff = rt.staff;
@@ -762,7 +766,7 @@ export function useTicket(
       }, async retain => {
         await rt.verifyBeforePayment(ticketId);
         verify(serverRef.current);
-        if (o.queue) return queuePay(cmd, opId, o.label, !!o.force);
+        if (o.queue) return queuePay(cmd, opId, o.label, !!o.force, o.cash ? 'cash' : 'new');
         let hold = prepared;
         const report = async (ticket: Ticket, paymentId?: string) => {
           const p = ticket.payments.find(p => p.id === paymentId);
@@ -797,7 +801,10 @@ export function useTicket(
             verify(current);
             if ((rt.hub.route === 'hub') !== !!hold) throw heldError();
           }).catch(async err => {
-            if (hold && !cmd.externalCardConfirmed && err instanceof ApiError && [400, 403, 422].includes(err.status)) {
+            // Belirsiz sonuç ve devam eden cihaz işlemi ayırmayı korur.
+            const rejected = err instanceof ApiError && ([400, 403, 422].includes(err.status) ||
+              (err.status === 409 && ['TICKET_VERSION', 'POS_PAY_CHANGED', 'POS_PROMO_CHANGED', 'POS_QUEUE_PENDING'].includes(err.code ?? '')));
+            if (hold && !cmd.externalCardConfirmed && rejected) {
               await rt.results.save(hold, { status: 'REJECTED' }).catch(() => {});
             }
             throw err;

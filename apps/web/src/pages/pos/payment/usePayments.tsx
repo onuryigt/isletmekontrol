@@ -104,7 +104,7 @@ export interface PaymentDeps {
   /** İyimser görünüm (kuyruktaki ürünler ve ödemeler dahil). */
   view?: Ticket | null;
   /** PAY gönderimi (kuyruk ya da doğrudan; yanıt kaybında anahtarla sorgu). Verilmezse `run`. */
-  runPay?(cmd: Extract<TicketCommand, { type: 'PAY' }>, opts: { queue: boolean; card?: boolean; cashFallback?: boolean; label?: string; force?: boolean }): Promise<{ ticket: Ticket; queued: boolean; paymentId?: string | null }>;
+  runPay?(cmd: Extract<TicketCommand, { type: 'PAY' }>, opts: { queue: boolean; cash?: boolean; card?: boolean; cashFallback?: boolean; label?: string; force?: boolean }): Promise<{ ticket: Ticket; queued: boolean; paymentId?: string | null }>;
 }
 
 /** POS-10b: kesikte "sonra eşle" ile alınabilen kart türleri (sunucu `CARD_LATER_KINDS`). */
@@ -468,7 +468,7 @@ export function usePayments(d: PaymentDeps) {
       setPaying(true);
       try {
         if (viaQueue) {
-          const r = await dd.runPay!(queuedCmd as Extract<TicketCommand, { type: 'PAY' }>, { queue: true, label, force });
+          const r = await dd.runPay!(queuedCmd as Extract<TicketCommand, { type: 'PAY' }>, { queue: true, cash: method.kind === 'CASH', label, force });
           setStep(null);
           setSpecial(null);
           if (!r.queued) {
@@ -636,7 +636,9 @@ export function usePayments(d: PaymentDeps) {
       const oneTouch = payDirectly(m, dd.settings?.confirmPayment ?? true) || (viaKey && m.fastPayment !== undefined);
       choose(m, fullIntent(), 0, { oneTouch });
       const dialog = !oneTouch || s.confirmPayment || usesCashStep(m) || SPECIAL_KINDS.has(m.kind);
-      if (dialog && dd.server?.tableId && !dd.server.payingAt) void dd.run({ type: 'SET_STAGE', stage: 'PAYING' }).catch(() => undefined);
+      // Ana kasaya bağlıyken aşama bildirimi ödeme yolunu kuyruğa
+      // çevirebilir. Kart ayırması zaten diğer kasaları koruyor.
+      if (dialog && !dd.queue?.hubCash && dd.server?.tableId && !dd.server.payingAt) void dd.run({ type: 'SET_STAGE', stage: 'PAYING' }).catch(() => undefined);
     },
     [paying, blocked, states, choose, s.confirmPayment],
   );
@@ -651,14 +653,14 @@ export function usePayments(d: PaymentDeps) {
     }
     setStartSplit(split);
     setScreen(true);
-    if (dd.server.tableId && dd.server.status === 'OPEN' && !dd.server.payingAt && !dd.readOnly) void dd.run({ type: 'SET_STAGE', stage: 'PAYING' }).catch(() => undefined);
+    if (!dd.queue?.hubCash && dd.server.tableId && dd.server.status === 'OPEN' && !dd.server.payingAt && !dd.readOnly) void dd.run({ type: 'SET_STAGE', stage: 'PAYING' }).catch(() => undefined);
   }, [blocked, offlineSplit]);
 
   const closeScreen = useCallback(() => {
     setScreen(false);
     const dd = ref.current;
     const cur = dd.server;
-    if (cur?.tableId && cur.status === 'OPEN' && cur.payingAt && !dd.readOnly) void dd.run({ type: 'SET_STAGE', stage: cur.billRequestedAt ? 'BILL' : 'ORDERING' }).catch(() => undefined);
+    if (!dd.queue?.hubCash && cur?.tableId && cur.status === 'OPEN' && cur.payingAt && !dd.readOnly) void dd.run({ type: 'SET_STAGE', stage: cur.billRequestedAt ? 'BILL' : 'ORDERING' }).catch(() => undefined);
   }, []);
 
   const cancelStep = useCallback(() => {

@@ -160,7 +160,7 @@ it('ikinci kasada 20 TL karttan sonra ana kasa 60 yerine yalnız kalan 40 TL iç
   } finally { db.close(); }
 });
 
-it.each([true, false])('403 sonrası yalnız çekim onaylanmamışsa kilit kalkar (harici cihaz %s)', async harici => {
+it.each([[true, 403], [false, 403], [true, 409], [false, 409]] as const)('harici cihaz %s, %i sonrası yalnız çekim onaylanmamışsa kilit kalkar', async (harici, status) => {
   const eski = pkg.paymentMethods[1];
   if (!harici) pkg.paymentMethods[1] = { ...eski, terminalType: 'CARD', terminalAvailable: true };
   try {
@@ -171,7 +171,7 @@ it.each([true, false])('403 sonrası yalnız çekim onaylanmamışsa kilit kalka
     s.srv.fetchImpl = async (url, init) => {
       if (String(url).endsWith('/commands') && String(init?.body).includes('"PAY"')) {
         rejected = true;
-        return new Response(JSON.stringify({ statusCode: 403, code: 'FORBIDDEN', message: 'Bu yöntem kapalı.' }), { status: 403, headers: { 'Content-Type': 'application/json' } });
+        return new Response(JSON.stringify({ statusCode: status, code: status === 409 ? 'TICKET_VERSION' : 'FORBIDDEN', message: 'Bu yöntem kapalı.' }), { status, headers: { 'Content-Type': 'application/json' } });
       }
       return fetch(url, init);
     };
