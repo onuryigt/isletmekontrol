@@ -307,6 +307,20 @@ describe('hediye ve ön ödemeli kart', () => {
     expect((await look(c.number)).card.balance).toBe(200_000 - 6 * 10_000 + 6 * 1_100);
   });
 
+  it('kart üretilirken ve dosyadan alınırken grup kaydedilebilir', async () => {
+    const g = await newGroup({ name: 'Üretim' });
+    for (let round = 0; round < 3; round++) {
+      const send = (path: string, body: object) => api(A).post(`/finance/gift-cards/cards/${path}`).send({ requestId: randomUUID(), groupId: g, ...body });
+      const files = Array.from({ length: 1500 }, (_, i) => ({ number: `U${round}-${10_000 + i}`, amount: 10 }));
+      const work = [send('generate', { count: 2000, amount: 10 }), send('import', { cards: files })].map((r) => r.then((x) => x));
+      const saves = [0, 50, 100, 200, 300, 400].map(async (ms, i) => {
+        await new Promise((r) => setTimeout(r, ms));
+        return api(A).patch(`/finance/gift-cards/groups/${g}`).send({ name: `Üretim ${round}${i}` });
+      });
+      expect((await Promise.all([...work, ...saves])).map((r) => r.status)).toEqual([201, 201, ...saves.map(() => 200)]);
+    }
+  });
+
   it('kaldırılan gruba aynı anda para yüklenemez: ya yükleme ya kaldırma geçer', async () => {
     for (let round = 0; round < 6; round++) {
       const g = await newGroup({ name: `Kapanan ${round}` });
