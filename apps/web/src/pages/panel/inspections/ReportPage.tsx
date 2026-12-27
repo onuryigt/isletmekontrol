@@ -378,16 +378,16 @@ export function ReportPage() {
             {fmtDate(r.range.from)} – {fmtDate(r.range.to)} · {translate('karşılaştırma: {aralik}', { aralik: `${fmtDate(r.range.previous.from)} – ${fmtDate(r.range.previous.to)}` })}
           </Typography>
           <Grid data-tour="i-denetim-rapor-ozet" container spacing={2}>
-            <Grid size={{ xs: 6, md: 2 }}>
+            <Grid size={{ xs: 6, md: 4, xl: 2 }}>
               <StatTile label={translate('Ortalama puan')} value={pctText(s.avgPct)} change={deltaText(s.deltaPct)} trend={trendOf(s.deltaPct)} note={translate('önceki {puan}', { puan: pctText(s.prevAvgPct) })} />
             </Grid>
-            <Grid size={{ xs: 6, md: 2 }}>
+            <Grid size={{ xs: 6, md: 4, xl: 2 }}>
               <StatTile label={translate('Geçme oranı')} value={pctText(s.passRate)} change={deltaText(s.deltaPassRate)} trend={trendOf(s.deltaPassRate)} note={translate('{failed} denetim kaldı', { failed: s.failed })} />
             </Grid>
-            <Grid size={{ xs: 6, md: 2 }}>
+            <Grid size={{ xs: 6, md: 4, xl: 2 }}>
               <StatTile label={translate('Tamamlanan')} value={s.count} note={translate('önceki {n} · {sube} şube', { n: s.prevCount, sube: s.branchCount })} />
             </Grid>
-            <Grid size={{ xs: 6, md: 2 }}>
+            <Grid size={{ xs: 6, md: 4, xl: 2 }}>
               <StatTile
                 label={translate('Kritik uygunsuzluk')}
                 value={s.criticalFails}
@@ -396,10 +396,10 @@ export function ReportPage() {
                 note={translate('{n} uygunsuz madde', { n: s.failedItems })}
               />
             </Grid>
-            <Grid size={{ xs: 6, md: 2 }}>
+            <Grid size={{ xs: 6, md: 4, xl: 2 }}>
               <StatTile label={translate('Plana uyum')} value={pctText(s.completionRate)} trend={s.missed ? 'bad' : 'neutral'} note={translate('{missed} kaçan · {openNow} açık · {cancelled} iptal', { missed: s.missed, openNow: s.openNow, cancelled: s.cancelled })} />
             </Grid>
-            <Grid size={{ xs: 6, md: 2 }}>
+            <Grid size={{ xs: 6, md: 4, xl: 2 }}>
               <StatTile label={translate('Düzeltici görev')} value={translate('{openTasks} açık', { openTasks: s.openTasks })} trend={s.overdueTasks ? 'bad' : 'neutral'} note={translate('{tasks} görev · {overdueTasks} gecikmiş', { tasks: s.tasks, overdueTasks: s.overdueTasks })} />
             </Grid>
           </Grid>

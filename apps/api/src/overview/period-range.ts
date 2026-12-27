@@ -413,8 +413,8 @@ function branchRow(b: FreshnessBranch, now: Date): BranchFreshnessRow {
   };
 }
 
-/** Şube başına tek tazelik satırı: gecikenler önce; satırlar sınırlı, sayılar bütün şubelerden. */
-export function branchFreshness(branches: readonly FreshnessBranch[], now: Date): { branchTotal: number; lateCount: number; branches: BranchFreshnessRow[] } {
+/** Şube başına tek tazelik satırı: gecikenler önce; satırlar sınırlı ya da seçilen şubeler, sayılar bütün şubelerden. */
+export function branchFreshness(branches: readonly FreshnessBranch[], now: Date, only?: readonly string[]): { branchTotal: number; lateCount: number; branches: BranchFreshnessRow[] } {
   const rows = branches
     .map((b) => branchRow(b, now))
     .sort(
@@ -424,5 +424,6 @@ export function branchFreshness(branches: readonly FreshnessBranch[], now: Date)
         (b.minutesSince ?? -1) - (a.minutesSince ?? -1) ||
         a.branchName.localeCompare(b.branchName, 'tr'),
     );
-  return { branchTotal: rows.length, lateCount: rows.filter((r) => r.late).length, branches: rows.slice(0, BRANCH_ROW_LIMIT) };
+  const picked = only?.length ? rows.filter((r) => only.includes(r.branchId)) : rows.slice(0, BRANCH_ROW_LIMIT);
+  return { branchTotal: rows.length, lateCount: rows.filter((r) => r.late).length, branches: picked };
 }

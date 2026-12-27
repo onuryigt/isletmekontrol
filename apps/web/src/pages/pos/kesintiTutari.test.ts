@@ -28,7 +28,7 @@ const promo = (o: Partial<Promo>): Promo => ({
   minSubtotal: null, orderTypes: [], branchIds: [], requireCustomer: false, createdAt: '2026-01-01T00:00:00.000Z', startsAt: null, endsAt: null, weekdays: [], dailyStart: null, dailyEnd: null,
   effectType: 'PERCENT', effectValue: 1000, buyQty: null, payQty: null, scope: 'LINE', applyMode: 'AUTO', usageLimit: null, conditions: null, schedule: null, used: null, ...o,
 });
-const rulesOf = (promos: Promo[] = [], policy = NO_SERVICE): PriceRules => ({ policy, autoPromotions: { timezone: 'Europe/Istanbul', items: promos } });
+const rulesOf = (promos: Promo[] = [], policy = NO_SERVICE): PriceRules => ({ offline: false, policy, autoPromotions: { timezone: 'Europe/Istanbul', items: promos } });
 
 const priceLines = (rows: Row[]) => rows.flatMap((r): (PriceLine & { removedAt: null; promoDiscount: number })[] => [
   { id: r.id, parentLineId: null, unitPrice: r.unit, quantity: r.qty, taxRateBp: 1000, treat: r.treat, discountType: r.discount?.type, discountValue: r.discount?.value, discountMaxAmount: r.discount?.maxAmount, removedAt: null, promoDiscount: r.promo ?? 0 },
@@ -253,4 +253,30 @@ describe('kesintide sınırlı kampanya', () => {
 it.each(['money.ts', 'pricing.ts', 'promotions.ts'])('%s sunucudakiyle aynı (değilse: node apps/web/scripts/sync-pricing.mjs)', (name) => {
   const read = (path: string) => readFileSync(join(__dirname, path, name), 'utf8');
   expect(read('../../lib/posPricing')).toBe(`// Kaynak apps/api/src/pos/${name}. Güncellemek için node apps/web/scripts/sync-pricing.mjs\n${read('../../../../api/src/pos')}`);
+});
+
+describe('kesinti sırasında adisyon kampanyası', () => {
+  const p = promo({ scope: 'TICKET', endsAt: '2026-12-21T15:05:00.000Z' });
+  const rules = { ...rulesOf([p]), offline: true };
+  const late = '2026-12-21T15:10:00.000Z';
+  it('son işlem anını kullanır, geç ödeme indirimi değiştirmez', () => {
+    const t = applyOptimistic(ticketOf([tost]), [op(add('cay'), 0), op({ type: 'PAY', amount: 500 } as TicketCommand, 1, late)], items, groups, rules)!;
+    expect(t.total).toBe(19350);
+    expect(t.localPriceIssue).toBeUndefined();
+  });
+  it('geç gelen eski komut hesap anını geriye götürmez', () => {
+    const t = applyOptimistic({ ...ticketOf([tost]), promotionsAt: late }, [op(add('cay'), 0)], items, groups, rules)!;
+    expect(t.total).toBe(21500);
+  });
+  it('listede başka bir kural varken kayıp kampanya için de ödeme durur', () => {
+    const t = applyOptimistic(ticketOf([tost], {}, [promo({})]), [op(add('cay'), 0)], items, groups,
+      { ...rulesOf([promo({ id: 'baska', itemIds: ['peynir'] })]), offline: true })!;
+    expect(t.localPriceIssue).toBe('INCOMPLETE');
+  });
+  it('kısmi ödemeden sonra indirimi dondurur, yeni çayı tam fiyatla ekler', () => {
+    const defs = [promo({})];
+    const t = applyOptimistic(ticketOf([tost], { paid: 5000 }, defs), [op(add('cay'), 0)], items, groups, { ...rulesOf(defs), offline: true })!;
+    expect(t).toMatchObject({ total: 19500, remaining: 14500 });
+    expect(t.localPriceIssue).toBeUndefined();
+  });
 });

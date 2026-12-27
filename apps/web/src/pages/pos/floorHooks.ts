@@ -1,3 +1,5 @@
+import { ApiError } from '../../api/client';
+import { cachedFloor, type CachedAccess } from './offline/cachedAccess';
 /**
  * POS-3 satış ekranı kancaları: canlı akış (abonelikli), masa planı özeti
  * (olayla ve bağlantı yokken 5 sn yoklamayla tazelenir), terminal ayarı.
@@ -7,7 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_SETTINGS, type FloorView, serverClock, type TerminalSettings } from '../../lib/posFloor';
 import { connectLive, type LiveEvent, type LiveStatus } from './liveStream';
 import { useOfflineOptional } from './offline/OfflineContext';
-import { classifyPosError, type PosApi } from './posApi';
+import { canReadSnapshot, type PosApi } from './posApi';
 
 export interface LiveHub {
   status: LiveStatus;
@@ -86,6 +88,7 @@ export function useTerminalSettings(api: PosApi, initial: TerminalSettings | und
 }
 
 export interface FloorState {
+  cached?: boolean;
   floor: FloorView | null;
   dayStatusStale: boolean;
   error: unknown;
@@ -99,21 +102,27 @@ export interface FloorState {
  * Masa planı özeti. Olay gelince (adisyon, masa, ayar) kısa bir gecikmeyle
  * yeniden okunur; akış yokken 5 sn'de bir yoklanır.
  */
-export function useFloor(api: PosApi, live: LiveHub, onFatal: (err: unknown) => void, enabled = true): FloorState {
-  const [floor, setFloor] = useState<FloorView | null>(null);
+export function useFloor(api: PosApi, live: LiveHub, onFatal: (err: unknown) => void, enabled = true, membershipId?: string): FloorState {
+  const rt = useOfflineOptional()?.rt;
+  const viewer = JSON.stringify([rt?.terminalId, membershipId]);
+  const [saved, setSaved] = useState<{ viewer: string; value: FloorView; access?: CachedAccess; fromDisk?: boolean } | null>(null);
+  const floor = useMemo(() => {
+    if (saved?.viewer !== viewer) return null;
+    return saved.access ? cachedFloor(saved.value, membershipId ?? '', saved.access, true) : saved.value;
+  }, [saved, viewer, membershipId]);
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const [dayStatusStale, setDayStatusStale] = useState(false);
   const clockRef = useRef<(local?: number) => number>(() => Date.now());
   const fatalRef = useRef(onFatal);
   fatalRef.current = onFatal;
+  const refused = useRef(new Set<string>());
   const inflight = useRef<Promise<void> | null>(null);
-  const again = useRef(false);
-  const rt = useOfflineOptional()?.rt;
+  const again = useRef<(() => Promise<void>) | null>(null);
 
   const refresh = useCallback(async () => {
     if (inflight.current) {
-      again.current = true;
+      again.current = refresh;
       return inflight.current;
     }
     const run = (async () => {
@@ -121,19 +130,30 @@ export function useFloor(api: PosApi, live: LiveHub, onFatal: (err: unknown) => 
         // POS-10a: kesikken sunucu yoklanmaz; son bilinen masa planı.
         if (rt?.offline && import.meta.env.VITE_IN_MEMORY_FLOOR !== '1') throw new TypeError('Çevrimdışı');
         const f = await api.floor();
+        refused.current.delete(viewer);
         clockRef.current = serverClock(f.serverNow, Date.now());
-        setFloor(f);
+        setSaved({ viewer, value: f });
         setDayStatusStale(false);
         setError(null);
-        void rt?.snapshots.save('floor', f);
+        void rt?.snapshots.save('floor', { ...f, cachedFor: viewer });
       } catch (err) {
         setDayStatusStale(true);
         fatalRef.current(err);
-        const snap = rt && classifyPosError(err) === 'network' ? await rt.snapshots.load('floor') : null;
-        if (snap) {
-          // Önceki iş gününün kapanışını çevrimdışı kopyadan bugüne taşımayalım.
-          setFloor((cur) => cur ?? { ...snap, dayClosed: undefined });
-          setError(null);
+        // Aynı oturumda açık erişim reddini bir ağ hatası geri alamaz.
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+          refused.current.add(viewer);
+          setSaved(cur => cur?.viewer === viewer ? null : cur);
+          setError(err);
+        } else if (rt && !refused.current.has(viewer) && canReadSnapshot(err)) {
+          // Bellekteki son canlı plan da kesintide aynı yetki süzgecinden geçer.
+          const access = await rt.snapshots.cachedAccess(rt.terminalId, membershipId ?? '');
+          const snap = await rt.snapshots.load('floor');
+          setSaved(cur => {
+            if (cur?.viewer === viewer && (!cur.fromDisk || !snap)) return { ...cur, access };
+            // Eski günün kapanışını diskten taşıma.
+            return snap ? { viewer, access, fromDisk: true, value: { ...snap, dayClosed: undefined } } : null;
+          });
+          setError(snap ? null : err);
         } else setError(err);
       } finally {
         setLoading(false);
@@ -143,10 +163,11 @@ export function useFloor(api: PosApi, live: LiveHub, onFatal: (err: unknown) => 
     await run;
     inflight.current = null;
     if (again.current) {
-      again.current = false;
-      await refresh();
+      const next = again.current;
+      again.current = null;
+      await next();
     }
-  }, [api]);
+  }, [api, rt, viewer]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -176,5 +197,5 @@ export function useFloor(api: PosApi, live: LiveHub, onFatal: (err: unknown) => 
   }, [enabled, live.status, refresh, floor?.dayClosed]);
 
   const now = useCallback(() => clockRef.current(), []);
-  return { floor, dayStatusStale, error, loading: loading && !floor, now, refresh };
+  return { floor, cached: saved?.viewer === viewer && !!saved.access, dayStatusStale, error, loading: loading && !floor, now, refresh };
 }

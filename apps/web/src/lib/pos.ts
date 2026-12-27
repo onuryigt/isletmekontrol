@@ -109,9 +109,11 @@ export interface PosPairHereResponse {
 // ---- Panel: personel PIN'leri ----
 
 export interface PosStaffRow {
+  canManage?: boolean;
   membershipId: string;
   name: string;
   initials: string;
+  qrOnly?: boolean;
   hasPin: boolean;
   locked: boolean;
   lockedUntil: string | null;
@@ -121,6 +123,7 @@ export interface PosStaffRow {
 }
 
 export interface MyPinStatus {
+  qrOnly?: boolean;
   hasPin: boolean;
   pinSetAt: string | null;
   lastUsedAt: string | null;
@@ -501,7 +504,7 @@ export interface TerminalInfo {
 export interface TerminalHome {
   minimumVersion?: number;
   terminal: TerminalInfo;
-  staff: { membershipId: string; name: string; initials: string; locked: boolean; /** D1-11: PIN hane sayısı (bilinmiyorsa yok/null). */ pinLength?: number | null }[];
+  staff: { membershipId: string; name: string; initials: string; locked: boolean; qrOnly?: boolean; hasPin?: boolean; pinVersion?: string | null; /** D1-11: PIN hane sayısı (bilinmiyorsa yok/null). */ pinLength?: number | null }[];
   /** POS-3: terminalin rolü ve geçerli ayarı. Eski sunucuda yoktur. */
   settings?: import('./posFloor').TerminalSettings;
 }
@@ -510,7 +513,7 @@ export interface TerminalHome {
 export interface StaffSession {
   sessionToken: string;
   expiresAt: string;
-  staff: { membershipId: string; name: string; initials: string };
+  staff: { membershipId: string; name: string; initials: string; pinVersion?: string | null };
 }
 
 export interface SaleCategory {
@@ -528,6 +531,9 @@ export interface SaleCategory {
 }
 
 export interface SaleItem {
+  /** Eski çevrimdışı paketlerde bulunmayabilir. */
+  allergens?: string[];
+  calories?: number | null;
   nameI18n?: Record<string, string>;
   id: string;
   categoryId: string | null;
@@ -643,6 +649,9 @@ export interface SalePackage {
 export type TicketStatus = 'OPEN' | 'PAID' | 'CANCELLED' | 'MERGED';
 
 export interface TicketLine {
+  localTaxIncomplete?: boolean;
+  /** Yayında bileşen adlarını ve kimliklerini taşımadan KDV paylarını koru. */
+  localTaxParts?: { unit: number; rate: number }[];
   measuredKg?: number;
   id: string;
   menuItemId: string | null;
@@ -808,6 +817,7 @@ export interface TicketPayment {
   kind: PaymentKind;
   name: string;
   amount: number;
+  foreign?: { code: string; amount: number; rate: number };
   tendered: number | null;
   change: number;
   takenByName: string;
@@ -879,8 +889,16 @@ export interface TicketRefund {
 }
 
 export interface Ticket {
-  /** Yalnız cihazda: kesintideki tutar doğrulanamadı, ödeme alınmaz. */
-  localPriceIssue?: 'INCOMPLETE';
+  /** Bu adisyona sunucuda işlenmiş istemci komutları. */
+  appliedOps?: string[];
+  /** Yalnız yerel hesapta. Doğrulanmamış tutardan ödeme oluşturulamaz. */
+  localPriceIssue?: 'OLD_HUB' | 'INCOMPLETE';
+  /** Yalnız cihazda. Ana kasanın menüsünde olmayan ve bu cihazın netleştirebileceği kalemler. */
+  hubUnpricedLines?: string[];
+  /** Ana kasada sonradan değiştirilen satırın içinde tüketilmiş yerel eklemeler. */
+  hubAdjustedAdds?: string[];
+  hubManualPromotion?: boolean;
+  hubPromotionIds?: string[];
   id: string;
   number: number;
   status: TicketStatus;
@@ -907,6 +925,7 @@ export interface Ticket {
   areaName?: string | null;
   guestCount?: number | null;
   customerName?: string | null;
+  ownerMembershipId?: string | null;
   waiterMembershipId?: string | null;
   waiterName?: string | null;
   billRequestedAt?: string | null;
@@ -921,6 +940,8 @@ export interface Ticket {
   treatTotal?: number;
   serviceChargeTotal?: number;
   discount?: LineDiscount | null;
+  /** İlk indirim dahil sunucunun uygulama sırasındaki indirimler. */
+  discounts?: LineDiscount[];
   serviceCharge?: { type: ServiceChargeType; value: number; amount: number; guestCountMissing: boolean } | null;
   serviceChargeRemoved?: boolean;
   cancel?: { reason: string | null; note: string | null; byName: string | null } | null;
@@ -957,6 +978,10 @@ export interface Ticket {
   offline?: boolean;
   /** POS-10b: ödemesi cihazdaki kuyrukta; adisyon yerelde kapandı ("Kapandı (kuyrukta)"). */
   queuedClose?: boolean;
+  /** Yalnız ödeme sonucu ekranında. Fiş ve çekmece uyarısı komuta yazılmaz. */
+  localPrintWarning?: string;
+  /** Ana kasanın bildirdiği bakiyede onaylanmamış tutar olabilir. */
+  localReceiptDeferred?: boolean;
   /** POS-4b: kişi başı servis ücreti var ama kişi sayısı yok (ücret uygulanmadı). */
   needsGuestCount?: boolean;
 }

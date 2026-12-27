@@ -14,7 +14,7 @@ import { fmtMoneyWhole, fmtPct, fmtSignedPct } from '../lib/format';
 import { makeTheme } from '../theme';
 import {
   brandColors, contrastRatio, darkTokens, type DesignTokens, FONT_BODY, FONT_DISPLAY, lightTokens,
-  navTokens, POS_BOARD_COLORS, POS_KDS_NIGHT, registerActions, registerTokens, shareScale,
+  navTokens, POS_BOARD_COLORS, POS_KDS_NIGHT, registerActions, registerTokens, shareScale, tableFills,
 } from './tokens';
 
 const MODES: [string, DesignTokens][] = [
@@ -97,6 +97,15 @@ describe('tasarım tokenları', () => {
     expect(button).toHaveStyle({ color: theme.palette.ds.ink2, backgroundColor: theme.palette.ds.surface2 });
   });
 
+  it.each(['light', 'dark'] as const)('%s görünümde masa kutusunun yazıları okunur, dolu masa boş masadan ayrılır', (mode) => {
+    const fills = tableFills[mode];
+    for (const { bg, fg, sub } of Object.values(fills)) {
+      expect(contrastRatio(fg, bg)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(sub, bg)).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(contrastRatio(fills.busy.bg, fills.empty.bg)).toBeGreaterThanOrEqual(1.8);
+  });
+
   it('ödeme, mutfak ve sipariş ekranında tutar ve durumlar kolayca okunur', () => {
     for (const tint of [registerActions.cash, registerActions.card, registerActions.payment]) {
       expect(contrastRatio(tint, registerActions.ink)).toBeGreaterThanOrEqual(4.5);
@@ -150,8 +159,8 @@ describe('görünüm kuralları (docs/tasarim-dili.md)', () => {
     expect(fixed).toEqual([]);
   });
 
-  it('renk geçişi yok (döşeme ve saat çizgisi deseni dışında)', () => {
-    expect(offenders(/gradient\(/, (f, line) => site(f) || (f === 'design/tokens.ts' && /export const (columnStripes|floorTiles) /.test(line)))).toEqual([]);
+  it('renk geçişi yok (saat çizgisi deseni dışında)', () => {
+    expect(offenders(/gradient\(/, (f, line) => site(f) || (f === 'design/tokens.ts' && /export const columnStripes /.test(line)))).toEqual([]);
   });
 
   it('eski neon nane, turuncu ve mor geri gelmez', () => {
@@ -181,6 +190,22 @@ describe('görünüm kuralları (docs/tasarim-dili.md)', () => {
 
   it('kartın ve satırın sol kenarında renkli çizgi yok', () => {
     expect(offenders(/border(Left|InlineStart)(Width)?: *['`]?[34]|border-(left|inline-start): *[34]/)).toEqual([]);
+  });
+
+  it('kutunun bir kenarında kalın renkli çizgi ya da iç gölgeden şerit yok', () => {
+    const strip = /border(Left|Right|InlineStart|InlineEnd|Top)(Width)?: *(\{[^}]*?)?['"`]?([2-9]|1\d)(px)?\b|border-(left|right|inline-start|inline-end|top)(-width)?: *([2-9]|1\d)(px)?\b|inset *-?([2-9]|1\d)px 0(px)? 0|inset 0(px)? ([2-9]|1\d)px/;
+    // Nötr ayırıcı (ds.line, divider) ve grafiğin çizgi örneği renkli kenar sayılmaz; sekmenin alt çizgisi de.
+    const neutral = (f: string, line: string) => /ds\.line2?\b|'divider'/.test(line) || f.endsWith('/ProductTimelineChart.tsx');
+    // Bugün kalanlar. Liste yalnız kısalır: düzelen dosya buradan silinir, yenisi eklenmez.
+    const left = [
+      'pages/panel/TimesheetPage.tsx',
+      'pages/panel/pos/BulkPriceTab.tsx',
+      'pages/panel/pos/PosPreviewTab.tsx',
+      'pages/pos/board/BoardView.tsx',
+      'pages/pos/delivery/MobileMenu.tsx',
+      'pages/pos/kds/KdsPage.tsx',
+    ];
+    expect(offenders(strip, neutral).map((at) => at.replace(/:\d+$/, '')).sort()).toEqual([...left].sort());
   });
 
   it('yazı dosyaları ve lisansları ürünle gelir', () => {

@@ -689,11 +689,17 @@ export function SimpleTable({
   );
 }
 
+/** Tablo dar ekranda yana kayar: cümleler sözcük sözcük bölünmez, süre ve tarih tek satır kalır. */
+const cellWidth = (cell: ReactNode, i: number) => {
+  if (i === 0 || typeof cell !== 'string') return undefined;
+  return cell.length <= 24 ? { whiteSpace: 'nowrap' } : { minWidth: 160 };
+};
+
 export function Row({ cells, onClick }: { cells: ReactNode[]; onClick?: () => void }) {
   return (
     <TableRow hover={!!onClick} onClick={onClick} sx={onClick ? { cursor: 'pointer' } : undefined}>
       {cells.map((c, i) => (
-        <TableCell key={i} align={i === 0 ? 'left' : 'right'}>
+        <TableCell key={i} align={i === 0 ? 'left' : 'right'} sx={cellWidth(c, i)}>
           {c}
         </TableCell>
       ))}

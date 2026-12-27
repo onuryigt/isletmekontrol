@@ -6,7 +6,7 @@
 import type { CorporateLookup } from './payment/CorporateCode';
 import type { StockOutReason } from '../../lib/stockOutReasons';
 import type { PrintKit } from './offline/localPrint';
-import { API_BASE } from '../../config';
+import { APP_HEADERS, API_BASE } from '../../config';
 import type { RequestList } from './approvals';
 import { ApiError, createApi } from '../../api/client';
 import type { ManualPromotion, SalePackage, StaffSession, TerminalHome, Ticket, TicketCommand, TicketResult } from '../../lib/pos';
@@ -69,7 +69,7 @@ export function createPosApi(deps: PosApiDeps) {
         const form = new FormData();
         form.append('file', file);
         const res = await (deps.fetchImpl ?? fetch)(API_BASE + '/pos/drawer-expenses/' + id + '/photo', {
-          method: 'POST', headers: { ...staff().headers, Authorization: 'Bearer ' + deps.getDeviceToken() }, body: form,
+          method: 'POST', headers: { ...APP_HEADERS, ...staff().headers, Authorization: 'Bearer ' + deps.getDeviceToken() }, body: form,
         });
         if (!res.ok) throw new Error('Gider kaydedildi ancak fiş yüklenemedi. Düzenle ile yeniden deneyin.');
       },
@@ -95,7 +95,7 @@ export function createPosApi(deps: PosApiDeps) {
       const form = new FormData();
       form.append('photo', file);
       const response = await (deps.fetchImpl ?? fetch)(API_BASE + '/pos/terminal/tasks/' + id + '/photos', {
-        method: 'POST', headers: { ...staff().headers, Authorization: 'Bearer ' + deps.getDeviceToken() }, body: form,
+        method: 'POST', headers: { ...APP_HEADERS, ...staff().headers, Authorization: 'Bearer ' + deps.getDeviceToken() }, body: form,
       });
       if (!response.ok) throw new Error('Fotoğraf yüklenemedi.');
     },
@@ -140,6 +140,8 @@ export function createPosApi(deps: PosApiDeps) {
     syncReport: (report: SyncReport) => api.post<unknown>('/pos/terminal/sync-reports', report, staff()),
     // ---- POS-10b: çevrimdışı ödeme ----
     /** İşlem bu anahtarla sunucuda uygulandı mı (yanıtı kaybolan ödeme yeniden denenmeden önce sorulur). */
+    abandonPayment: (clientOpId: string, body: { returnedOnDevice?: true; ticketId: string; startedByMembershipId: string; amount: number; approval?: { membershipId: string; pin: string } }) =>
+      api.post<OpStatus>(`/pos/ops/${encodeURIComponent(clientOpId)}/abandon`, body, staff()),
     opStatus: (clientOpId: string) => api.get<OpStatus>(`/pos/ops/${encodeURIComponent(clientOpId)}`, staff()),
     /** Kuyruktaki nakit adisyona işlenemedi: kasa farkı. */
     cashDiff: (body: CashDiffBody) => api.post<unknown>('/pos/offline/cash-diffs', body, staff()),
@@ -174,7 +176,7 @@ export function createPosApi(deps: PosApiDeps) {
     /** Sebepler, indirim türleri, politika, onay kuralları ve kişinin yetki bayrakları. */
     ops: () => api.get<TerminalOps>('/pos/terminal/ops', staff()),
     /** İşlemi onaylayabilecek kişiler (PIN'i olan, POS_APPROVE ve işlemin yetkisi olan). */
-    approvers: (action: ApprovalAction) => api.get<Approver[]>(`/pos/terminal/approvers?action=${encodeURIComponent(action)}`, staff()),
+    approvers: (action: ApprovalAction | 'PAYMENT_ABANDONED' | 'CHARGE_RECORD') => api.get<Approver[]>(`/pos/terminal/approvers?action=${encodeURIComponent(action)}`, staff()),
     // ---- POS-5: ödeme, cari, personel puanı ----
     checkPayment: (ticketId: string, paymentId: string) => api.post<TicketResult | Ticket>(`/pos/tickets/${encodeURIComponent(ticketId)}/payments/${encodeURIComponent(paymentId)}/check`, {}, staff()),
     cancelPayment: (ticketId: string, paymentId: string) => api.post<TicketResult | Ticket>(`/pos/tickets/${encodeURIComponent(ticketId)}/payments/${encodeURIComponent(paymentId)}/cancel`, {}, staff()),
@@ -249,6 +251,13 @@ export function classifyPosError(err: unknown): PosErrorKind {
   if (err.code === 'MODULE_DISABLED') return 'module';
   if (err.code === 'ACCOUNT_READ_ONLY' || err.code === 'ACCOUNT_SUSPENDED' || err.code === 'POS_BRANCH_CLOSED' || err.code === 'POS_NOT_ALLOWED') return 'blocked';
   return 'other';
+}
+
+/** Yalnız okuma için. Geçit bir yazma isteğini sunucuya iletmiş olabilir. */
+export function canReadSnapshot(err: unknown): boolean {
+  if (classifyPosError(err) === 'network') return true;
+  return err instanceof ApiError && (err.status === 502 || err.status === 503 || err.status === 504) &&
+    (!err.code || ['BAD_GATEWAY', 'SERVICE_UNAVAILABLE', 'GATEWAY_TIMEOUT'].includes(err.code));
 }
 
 /** Aynı `clientOpId` ile yeniden denenebilir mi (sunucuya ulaşılamadı ya da geçici sunucu hatası). */

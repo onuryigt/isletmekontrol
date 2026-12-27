@@ -148,7 +148,7 @@ export function PosLoyaltyRecords({ businessId, view, member, openMember, clearM
   return <SectionCard>
     <Stack spacing={2}>
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={1} useFlexGap flexWrap="wrap" role="group" aria-label={t('Süzgeçler')}>
-        {!products && <TextField sx={{ flex: 1, minWidth: 220 }} size="small" label={t(searchLabel[view])}
+        {!products && <TextField sx={{ flex: 1, minWidth: 'min(300px, 100%)' }} size="small" label={t(searchLabel[view])}
           value={filters.q} onChange={(e) => set({ q: e.target.value })} />}
         <TextField select size="small" sx={{ minWidth: 160 }} label={rangeLabel[view] ? t(rangeLabel[view]) : t('Tarih')} value={preset}
           slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
@@ -214,7 +214,7 @@ export function PosLoyaltyRecords({ businessId, view, member, openMember, clearM
                 {c.sort ? <TableSortLabel active={order.sort === c.sort} direction={order.sort === c.sort ? order.dir : 'asc'} onClick={() => sortBy(c.sort!)}>{t(c.label)}</TableSortLabel> : t(c.label)}
               </TableCell>)
               : headers[view as keyof typeof headers].map((h) => <TableCell key={h}>{t(h)}</TableCell>)}</TableRow></TableHead>
-            <TableBody>{rows.slice(0, 50).map((r) => <TableRow key={r.id}>{cells(r).map((c, i) => <TableCell key={i}>{c}</TableCell>)}</TableRow>)}</TableBody>
+            <TableBody>{rows.slice(0, 50).map((r) => <TableRow key={r.id}>{cells(r).map((c, i) => <TableCell key={i} sx={{ whiteSpace: typeof c === 'string' && c.length <= 24 ? 'nowrap' : undefined }}>{c}</TableCell>)}</TableRow>)}</TableBody>
           </Table>
         </TableContainer>
       )}

@@ -67,6 +67,18 @@ describe('roller ekranı (derinlik)', () => {
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/panel/kisiler/a'));
   });
 
+  it('rol formunda verilmemiş izin "Yok" yazar, adı bölünmeden kutusunun yanında durur', async () => {
+    renderApp('/panel/roller', { ...signedIn, routes: routes() });
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Düzenle' })).at(-1)!);
+    const dialog = await screen.findByRole('dialog');
+    const box = await within(dialog).findByRole('combobox', { name: 'Kişileri yönet' });
+    expect(box).toHaveTextContent(/^Yok$/);
+    const field = box.closest('.MuiTextField-root')!;
+    const css = [...document.styleSheets].flatMap((s) => [...s.cssRules]).map((r) => r.cssText).filter((c) => [...field.classList].some((k) => c.includes(`.${k} {`) || c.includes(`.${k}{`))).join('\n');
+    expect(css).toMatch(/width: ?240px/);
+    expect(css).toMatch(/flex-shrink: ?0/);
+  });
+
   it('karşılaştır sekmesi ve rolü kopyalama', async () => {
     const { api } = renderApp('/panel/roller', { ...signedIn, routes: routes({ 'POST /roles': { id: 'new' } }) });
     await userEvent.click(await screen.findByRole('tab', { name: 'Karşılaştır' }));

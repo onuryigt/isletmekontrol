@@ -84,7 +84,7 @@ export function dayPaymentBlock(state: State) {
 export function sameCarry(before: State, after: State) {
   // Sıralama ve süre uyarısı değişebilir. Onay, görülen hesaplara ve bakiyelere aittir.
   const rows = (state: State) => state.control.open.map(row =>
-    JSON.stringify([row.id, row.name, row.total, row.unpaid, row.openedAt])).sort();
+    JSON.stringify([row.id, row.name, row.total, row.unpaid, row.openedAt, !!row.hidden])).sort();
   const old = rows(before);
   const next = rows(after);
   return old.length === next.length && old.every((key, index) => key === next[index]);

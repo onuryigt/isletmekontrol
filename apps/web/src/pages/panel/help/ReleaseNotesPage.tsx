@@ -207,7 +207,7 @@ export function ReleaseNotesPage() {
       />
       <ErrorAlert error={list.error ?? mark.error} />
       <SectionCard>
-        <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'center' }} sx={{ mb: 1 }}>
+        <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} useFlexGap flexWrap={{ md: 'wrap' }} alignItems={{ md: 'center' }} sx={{ mb: 1 }}>
           <TextField
             size="small"
             placeholder={t('Yeniliklerde ara')}

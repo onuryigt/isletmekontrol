@@ -44,6 +44,8 @@ type Staff = TerminalHome['staff'][number];
 export interface PinOfflineInfo {
   /** Sunucuya ulaşılamıyor: giriş cihazdaki kayıtla yapılır. */
   active: boolean;
+  pending?: boolean;
+  retryRead?: () => void;
   /** Kimin çevrimdışı girebileceği (kaydı olmayan listede yok). */
   available: Record<string, OfflineAvailability>;
 }
@@ -120,13 +122,15 @@ export function PinScreen({
     const saved: unknown = JSON.parse(localStorage.getItem('ik.pos.recent.' + home.terminal.id) ?? '[]');
     if (Array.isArray(saved)) recent = [...new Set(saved.filter((id): id is string => typeof id === 'string'))];
   } catch { /* İlk kullanım. */ }
-  const [selected, setSelected] = useState<Staff | null>(() => (home.staff.length === 1 ? home.staff[0] : null));
+  const [choice, setSelected] = useState<Staff | null>(() => (home.staff.length === 1 ? home.staff[0] : null));
+  const selected = home.staff.find(person => person.membershipId === choice?.membershipId) ?? null;
   const selectedCard = useRef<HTMLElement>(null);
   useEffect(() => {
     // Personel listesinde aşağı kaydırılmışsa yeni kartın ilk satırı kesilmesin.
     if (selected && home.staff.length > 1) selectedCard.current?.scrollIntoView?.({ block: 'nearest' });
   }, [selected, home.staff.length]);
-  const direct = !!directLogin && home.staff.length > 1;
+  const pinStaff = home.staff.filter(person => !person.qrOnly);
+  const direct = !!directLogin && home.staff.length > 1 && pinStaff.length > 0;
   const qrPanel = useRef<HTMLDivElement>(null);
   const cover = usePinCover();
   const register = useRegister();
@@ -167,16 +171,31 @@ export function PinScreen({
               <b>{t('Çevrimdışı giriş.', 'Offline sign-in')}</b> {t('Sunucuya ulaşılamıyor; yalnız bu cihazda daha önce internet varken PIN ile giriş yapmış personel girebilir. İşlemler bağlantı gelene kadar bekler.', 'Only previous users of this device can sign in. Sales will be queued until the connection returns.')}
             </Alert>
           )}
+          {offline?.active && offline.retryRead && (
+            <Alert severity="error" action={<Button color="inherit" onClick={offline.retryRead}>{t('Yenile', 'Refresh')}</Button>}>
+              {t('Cihaz kaydı okunamadı.', 'Could not read the device record.')}
+            </Alert>
+          )}
           {target && <Alert severity="info" onClose={() => choose(target)}>{destinations[target]} · {t('PIN gerekli', 'PIN required')}</Alert>}
           {api && target === 'shift' && <AttendanceCode api={api} />}
           <div className="pin-panel">
             {home.settings?.role === 'KDS' && <Button href="/mutfak" variant="contained" sx={{ minHeight: 48 }}>{t('Mutfak ekranını aç', 'Kitchen display')}</Button>}
             {(selected || showDirect) && <div>
-              <Typography className="pin-title" component="h1" sx={{ fontFamily: FONT_DISPLAY }}>{t('PIN ile giriş', 'Enter your PIN')}</Typography>
+              <Typography className="pin-title" component="h1" sx={{ fontFamily: FONT_DISPLAY }}>{selected?.qrOnly ? t('Telefonla giriş', 'Sign in by phone') : t('PIN ile giriş', 'Enter your PIN')}</Typography>
               <Typography className="pin-desc" color={ds.ink2}>{[branchName, name].filter(Boolean).join(' · ')}</Typography>
             </div>}
             {!selected && <StaffPicker staff={home.staff} recent={recent} onPick={setSelected} offline={offline} compact={showDirect} />}
-            {selected ? (
+            {selected?.qrOnly ? (
+              <Stack spacing={2} ref={selectedCard} component="section">
+                <Typography fontWeight={700}>{selected.name}</Typography>
+                <Typography role="status">{offline?.active
+                  ? t('Telefonla giriş için bağlantı gerekiyor.', 'Phone sign-in requires a connection.')
+                  : t('Bu hesap için telefonunuzla QR kodu okutun.', 'Scan the QR code with your phone for this account.')}</Typography>
+                {!offline?.active && target !== 'shift' && <Button variant="contained" sx={{ minHeight: 48 }}
+                  onClick={() => qrPanel.current?.scrollIntoView?.({ block: 'center' })}>{t('QR kodu göster', 'Show QR code')}</Button>}
+                {home.staff.length > 1 && <Button onClick={() => setSelected(null)}>{t('Geri', 'Back')}</Button>}
+              </Stack>
+            ) : selected ? (
               <Box component="section" className="pin-pad" ref={selectedCard} aria-label={t('Personel PIN girişi', 'Staff PIN sign-in')}>
                 <PinPad
                   staff={selected}
@@ -190,7 +209,7 @@ export function PinScreen({
               </Box>
             ) : showDirect && directLogin && (
               <section className="pin-pad" aria-label={t('PIN ile doğrudan giriş', 'Direct PIN sign-in')}>
-                <PinPad subtitle={t('Adınızı seçmeden girebilirsiniz.', 'You can sign in without choosing your name.')} submitPin={directLogin} autoLength={commonPinLength(home.staff)} onSession={enter} onFatal={onFatal} />
+                <PinPad subtitle={t('Adınızı seçmeden girebilirsiniz.', 'You can sign in without choosing your name.')} submitPin={directLogin} autoLength={commonPinLength(pinStaff)} onSession={enter} onFatal={onFatal} />
               </section>
             )}
           </div>
@@ -272,9 +291,9 @@ function StaffPicker({ staff, recent, onPick, offline, compact }: { compact: boo
           </Stack>
         </Stack>
       )}
-      <Box component="ul" aria-label={t('Personel', 'Staff')} sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1, ...(compact && { gridTemplateColumns: 'repeat(2,minmax(0,1fr))', maxHeight: 116, overflowY: 'auto' }) }}>
+      <Box component="ul" aria-busy={offline?.active ? !!offline.pending : undefined} aria-label={t('Personel', 'Staff')} sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1, ...(compact && { gridTemplateColumns: 'repeat(2,minmax(0,1fr))', maxHeight: 116, overflowY: 'auto' }) }}>
         {staff.map((s) => {
-          const avail = offline?.active ? (offline.available[s.membershipId] ?? { ok: false, reason: t('Bu cihazda çevrimdışı kaydı yok', 'No offline profile on this device') }) : null;
+          const avail = offline?.active && !offline.pending && !offline.retryRead ? (offline.available[s.membershipId] ?? { ok: false, reason: t('Bu cihazda çevrimdışı kaydı yok', 'No offline profile on this device') }) : null;
           return (
             <li key={s.membershipId}>
               <ButtonBase
@@ -392,7 +411,7 @@ function PinPad({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('[role="dialog"], [role="menu"]')) return;
       if (/^[0-9]$/.test(e.key)) press(e.key);
       else if (e.key === 'Backspace') press('back');
       else if (e.key === 'Enter') press('ok');
@@ -429,8 +448,8 @@ function PinPad({
           />
         ))}
       </Box>
-      {(error || (offline?.active && staff && !offline.available[staff.membershipId])) && <Box sx={{ width: '100%' }}>
-        {!error && offline?.active && staff && !offline.available[staff.membershipId] && (
+      {(error || (offline?.active && !offline.pending && !offline.retryRead && staff && !offline.available[staff.membershipId])) && <Box sx={{ width: '100%' }}>
+        {!error && offline?.active && !offline.pending && !offline.retryRead && staff && !offline.available[staff.membershipId] && (
           <Alert severity="info" role="note">
             {NO_RECORD_TEXT}
           </Alert>
