@@ -202,7 +202,8 @@ import { KioskSettingsController } from './qr/kiosk-settings.controller';
 (POS_CONTROLLERS as unknown[]).push(KioskSettingsController);
 // Üye uygulamasındaki menünün şube ayarı (panel).
 import { AppSettingsController } from './qr/app-settings.controller';
-(POS_CONTROLLERS as unknown[]).push(AppSettingsController);
+import { SalesCounterController } from './qr/sales-counter.controller';
+(POS_CONTROLLERS as unknown[]).push(AppSettingsController, SalesCounterController);
 // Ürün etiketleri (misafir menüsünde süzgeç).
 import { ItemTagsController } from './qr/item-tags.controller';
 import { ItemTagsService } from './qr/item-tags';

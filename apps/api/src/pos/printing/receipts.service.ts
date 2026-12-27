@@ -18,6 +18,7 @@ import type { Tx } from '../../db/prisma.service';
 import { allocate, vatOf } from '../money';
 import { i18nOf } from '../catalog-extras';
 import { effectiveSettings } from '../settings';
+import { footerOf } from '../qr/kiosk-settings';
 import { receiptTrackingUrl } from '../qr/receipt-tracking';
 import { priceOf } from '../pricing';
 import type { BillReceiptData, KitchenReceiptData, LabelReceiptData, PrintDocument, PrintRule, ReceiptBlock, ReceiptDetail, ReceiptKind, ReportReceiptData } from './print-types';
@@ -259,7 +260,7 @@ export class PosReceiptsService {
       ...(online || t.payments.some((p) => p.status === 'PENDING') ? { paymentStarted: true } : {}),
       wifi: parseWifi(info?.wifi),
       qr: info?.qrUrl ? { url: info.qrUrl, caption: null } : null,
-      footer: info?.receiptFooter ?? null,
+      footer: await footerOf(tx, scope, t.id, info?.receiptFooter ?? null),
       currency: biz.currency,
     };
   }

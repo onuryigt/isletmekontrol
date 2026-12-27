@@ -38,6 +38,7 @@ import { guestWifi } from './wifi';
 import { signalFeedback } from './feedback-seen';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { checkInService, kioskCallNumber, kioskOrder, kioskOrderType, kioskView, memberLoginOf } from './kiosk-settings';
+import { soldToday } from './sales-counter';
 import { currentLogin, type KioskLogin, memberResult, quoteSpend, spend, useLogin } from './kiosk-members';
 import { SMS_SENDER, type SmsSender } from '../../phone/sms';
 import type { MenuContentDto } from '../delivery/delivery.dto';
@@ -91,7 +92,7 @@ export class QrService {
     const account = await tx.account.findUnique({ where: { id: accountId } });
     const modules = await loadModuleState(tx, accountId);
     const branch = await tx.branch.findFirst({ where: { accountId, id: branchId, archivedAt: null, business: { archivedAt: null } }, include: { business: { select: { timezone: true, currency: true, name: true } } } });
-    const { qr: live, kiosk = {}, app = {}, branch: { minimum } } = await settings(tx, s);
+    const { qr: live, kiosk = {}, app = {}, salesCounter, branch: { minimum } } = await settings(tx, s);
     // Ön izlemede taslak içerik, menü henüz yayında değilken de görünür.
     const qr = preview ? { ...withContent(live, preview), published: true } : live;
     if (term && (!qr.kiosk || (await terminalSettings(tx, term.terminalId)).role !== 'KIOSK')) {
@@ -106,7 +107,7 @@ export class QrService {
     const now = new Date();
     const { week } = await branchWeekNow(tx, { id: branchId, businessId: branch.businessId }, timezone, now);
     const open = kitchenOpen(now, timezone, qr.start, qr.end, week);
-    return { qr, kiosk, app, branch, timezone, table, open, minimum, modules };
+    return { qr, kiosk, app, salesCounter, branch, timezone, table, open, minimum, modules };
   }
 
   /** Kiosk oturumu: kiosk etkin, menü oturumu geçerli. */
@@ -150,7 +151,7 @@ export class QrService {
     if (!term && token?.startsWith('business:')) return this.businessMenu(token);
     const s = scopeOf(token, term);
     return this.db.run(s, async tx => {
-      const { qr, kiosk: kioskCfg, app: appCfg, branch, timezone, table, open, minimum: threshold, modules } = await this.context(tx, s, term, preview);
+      const { qr, kiosk: kioskCfg, app: appCfg, salesCounter, branch, timezone, table, open, minimum: threshold, modules } = await this.context(tx, s, term, preview);
       const noImages = app && !!appCfg.hideImages;
       const surface = term ? 'KIOSK' : app ? 'APP' : 'QR';
       const minimum = qr.showRequestPrice ? threshold : undefined;
@@ -256,6 +257,8 @@ export class QrService {
           if (open.length) Object.assign(i, { suggestions: open });
         }
       }
+      const sold = await soldToday(tx, { ...s, timezone }, salesCounter, surface, items.filter((i) => i.saleUnit === 'PIECE').map((i) => i.id), (id) => categoryOf.get(id) ?? null, cats);
+      for (const i of items) if (sold.has(i.id)) Object.assign(i, { soldToday: sold.get(i.id) });
       // Ürünü olmayan etiket listelenmez; etiket kullanılmıyorsa yanıt değişmez.
       const { tags: allTags, links: tagsOf } = await loadItemTags(tx, businessId);
       for (const i of items) if (tagsOf.has(i.id)) Object.assign(i, { tagIds: tagsOf.get(i.id) });
