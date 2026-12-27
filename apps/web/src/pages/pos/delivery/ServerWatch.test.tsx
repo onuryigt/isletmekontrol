@@ -1,3 +1,4 @@
+import { currentLanguage, setLanguage, t } from '../../../i18n';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Connection } from './Settings';
@@ -12,7 +13,7 @@ function mount(overrides: Partial<Platform> = {}, bridgeMode = true) {
   const save = vi.fn();
   const api = { get: vi.fn(), post: vi.fn() };
   render(<Connection p={p} c={c} save={save} api={api} />);
-  fireEvent.click(screen.getByText('Kanal'));
+  fireEvent.click(screen.getByText(t('Kanal')));
   return { save, api };
 }
 const watch = 'Kasa kapalıyken sunucuda takip et';
@@ -120,6 +121,17 @@ describe('Şubede kanal bazlı sunucu takibi', () => {
 
 describe('Dönem komisyonu', () => {
   const commission = { rateBp: null, history: [{ from: '2027-04-01', rateBp: 0, byName: 'Deniz' }] };
+  it('bugünkü oranı ve geçmişteki sıfırı seçilen dilde biçimlendirir', async () => {
+    const previous = currentLanguage();
+    try {
+      await setLanguage('en', { remember: false });
+      mount({ commission: { ...commission, rateBp: 1275 } });
+      expect(screen.getByText(/· 12\.75%$/)).toBeVisible();
+      expect(screen.getByText(/· 0% · Deniz/)).toBeInTheDocument();
+    } finally {
+      await setLanguage(previous, { remember: false });
+    }
+  });
   it('bağlantıyı kaydetmek oranı değiştirmez', () => {
     const { save } = mount({ commission });
     expect(screen.getByText(/Bugünkü komisyon · Oran girilmedi/)).toBeVisible();

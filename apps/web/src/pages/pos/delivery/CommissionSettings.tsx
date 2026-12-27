@@ -1,10 +1,11 @@
+import { fmtPct } from '../../../lib/format';
 import { t } from '../../../i18n';
 import { useRef, useState } from 'react';
 import type { Platform } from './types';
 import type { SettingsProps } from './Settings';
 
 function percent(bp: number | null) {
-  return bp === null ? t('Oran girilmedi') : '%' + (bp / 100).toLocaleString('tr-TR');
+  return bp === null ? t('Oran girilmedi') : fmtPct(bp / 100, 2);
 }
 
 export function CommissionSettings({ platform, commission, save }: {
