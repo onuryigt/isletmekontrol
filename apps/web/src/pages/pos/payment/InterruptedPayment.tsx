@@ -203,7 +203,7 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
           <Button disabled={busy} onClick={() => returning ? void resolve() : setReturnFor(scope)}>{returning
             ? t('Cihaz fişini kontrol ettim, iptal veya iade tamamlandı', 'I checked the receipt and confirmed the reversal')
             : t('Cihazdaki iptal veya iadeyi bildir', 'Report terminal reversal')}</Button>}
-        {own && !entry.returnedBy && cannotRecord !== entry.opId && entry.external && entry.recovery && !recorded && !entry.abandonBy && !rt.offline && missing === entry.opId &&
+        {own && !entry.returnedBy && !entry.closingExternal && cannotRecord !== entry.opId && entry.external && entry.recovery && !recorded && !entry.abandonBy && !rt.offline && missing === entry.opId &&
           <Button disabled={busy} onClick={() => void recordExternal()}>{t('Karttan çekildi, kaydet', 'Already charged, record payment')} · {fmtMoney(entry.amount)}</Button>}
         {entry.external !== 'CHARGED' && !recorded && !entry.abandonBy && difference !== entry.opId && (defer || missing === entry.opId) &&
           <Button disabled={busy} onClick={() => void resolve()}>{defer

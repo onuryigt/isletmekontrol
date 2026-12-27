@@ -264,3 +264,31 @@ it.each(['açık', 'bekleyen', 'farklı adisyon', 'yanlış sorgu', 'eksik onay'
   expect(abandon).not.toHaveBeenCalled();
   expect(await rt.printReviews.interrupted('k')).toMatchObject([{ opId: 'op' }]);
 });
+
+it('başka sekmede kart çekimi doğrulanınca eski ekrandan alınmadı göndermez', async () => {
+  const { rt, query, abandon } = await setup();
+  const ask = { ...row, card: true, external: 'ASK' as const, confirmation: true as const, methodId: 'kart' };
+  await rt.printReviews.remove('k', 'op');
+  await rt.printReviews.restore(ask);
+  query.mockImplementationOnce(async () => {
+    await rt.printReviews.markCharged(ask);
+    return missing;
+  });
+  await rt.inspectPaymentReview(ask, 'first', true);
+  expect(abandon).not.toHaveBeenCalled();
+  expect(await rt.printReviews.interrupted('k')).toMatchObject([{ external: 'CHARGED' }]);
+});
+
+it('alınmadı kararı yoldayken eski sekme çekimi kaydedemez, bağlantı gelince kapatma yinelenir', async () => {
+  const { rt, query, abandon } = await setup();
+  const ask = { ...row, card: true, external: 'ASK' as const, confirmation: true as const, methodId: 'kart' };
+  await rt.printReviews.remove('k', 'op');
+  await rt.printReviews.restore(ask);
+  query.mockResolvedValue(missing);
+  abandon.mockImplementationOnce(async () => {
+    await expect(rt.printReviews.markCharged(ask)).rejects.toThrow();
+    throw new Error('Yanıt kayboldu');
+  }).mockResolvedValue({ ...missing, ticketId: 't', abandoned: { at: row.at, byName: 'Mert' } });
+  await expect(rt.inspectPaymentReview(ask, 'first', true)).rejects.toThrow('Yanıt kayboldu');
+  expect(await rt.inspectPaymentReview(ask, 'first', true)).toBe('abandoned');
+});

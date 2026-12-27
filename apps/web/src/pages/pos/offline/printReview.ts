@@ -4,6 +4,7 @@ import type { PosDb } from './idb';
 // Gerçek ödeme kuyruğundan ayrı tutulur. Bu kayıt hiçbir zaman PAY'e dönüşmez.
 export interface PrintReview {
   external?: 'ASK' | 'CHARGED';
+  closingExternal?: true;
   reservedHub?: boolean;
   notifyingHub?: boolean;
   returnedBy?: string;
@@ -76,7 +77,7 @@ export class PrintReviews {
         await this.db.updateMeta<PrintReview[]>(key(terminalId), (pending = []) => {
           if (entry.external === 'CHARGED' && entry.reservedHub) {
             const previous = pending.find(r => r.opId === opId);
-            if (this.active.get(opId)?.external !== 'ASK' || previous?.external !== 'ASK' || previous.abandonBy ||
+            if (this.active.get(opId)?.external !== 'ASK' || previous?.external !== 'ASK' || previous.closingExternal || previous.abandonBy ||
                 previous.ticketId !== entry.ticketId || previous.terminalId !== terminalId ||
                 previous.amount !== entry.amount || previous.membershipId !== entry.membershipId ||
                 previous.methodId !== entry.methodId || previous.expectedRemaining !== entry.expectedRemaining) throw review();
@@ -194,10 +195,24 @@ export class PrintReviews {
     this.refresh();
   }
 
+  // Ayrı sekmeler aynı soruya farklı yanıt verebilir. Kapatma kararıyla
+  // çekim onayını aynı kayıt üzerinde sırala. Ağ hatasında aynı karar yinelenebilir.
+  async claimExternalClose(item: PrintReview) {
+    if (!this.db.persistent || this.active.has(item.opId)) return false;
+    const matches = (r: PrintReview) => r.opId === item.opId && r.external === 'ASK' && !r.returnedBy &&
+      r.ticketId === item.ticketId && r.terminalId === item.terminalId && r.membershipId === item.membershipId &&
+      r.amount === item.amount && r.methodId === item.methodId && r.expectedRemaining === item.expectedRemaining;
+    const rows = await this.db.updateMeta<PrintReview[]>(key(item.terminalId), (items = []) =>
+      items.map(r => matches(r) ? { ...r, closingExternal: true as const } : r));
+    // Çevrimdışı kararı zaten arka planda izliyoruz. Yeni bildirim sorguyu yeniden başlatır.
+    if (!item.abandonBy && !item.closingExternal) this.refresh();
+    return rows.some(r => matches(r) && r.closingExternal);
+  }
+
   async markCharged(item: PrintReview) {
     await this.db.updateMeta<PrintReview[]>(key(item.terminalId), (rows = []) => {
       const saved = rows.find(r => r.opId === item.opId);
-      if (!saved || !saved.external || saved.returnedBy || saved.abandonBy || saved.scope !== item.scope ||
+      if (!saved || !saved.external || saved.closingExternal || saved.returnedBy || saved.abandonBy || saved.scope !== item.scope ||
           saved.membershipId !== item.membershipId || saved.ticketId !== item.ticketId ||
           saved.methodId !== item.methodId || saved.amount !== item.amount ||
           saved.expectedRemaining !== item.expectedRemaining || saved.recovery?.mode !== item.recovery?.mode ||

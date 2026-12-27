@@ -1387,6 +1387,7 @@ export class OfflineRuntime {
         await this.printReviews.confirmDeviceReturn(row, member);
         if (!current()) return 'unknown';
       } else if (returned) return 'unknown';
+      if (row.external === 'ASK' && (!await this.printReviews.claimExternalClose(row) || !current())) return 'unknown';
       status = await api.abandonPayment(row.opId, { ticketId, startedByMembershipId: row.membershipId, amount: row.amount, ...(approval ? { approval } : {}) });
       if (!current() || status?.clientOpId !== row.opId) return 'unknown';
     }
