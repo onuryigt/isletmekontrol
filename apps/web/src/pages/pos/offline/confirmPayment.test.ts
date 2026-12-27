@@ -89,7 +89,7 @@ it('ana kasa kendi nakdini engellemez, kart onayını ise diğer kasadan gizleme
     await a.confirm({ ...item, card: false }, async () => {
       expect(await a.pendingAmount('k', 'tmp')).toBeUndefined();
     });
-    const hold = { ...item, opId: 'card', methodId: 'credit', expectedRemaining: item.amount, reservedHere: true, confirmation: true };
+    const hold = { ...item, opId: 'card', methodId: 'credit', expectedRemaining: item.amount, reservedHere: true, confirmation: true as const };
     await a.begin({ ...hold, external: 'ASK' });
     expect(await a.pendingAmount('k', 'tmp')).toBe(item.amount);
     await a.confirm({ ...hold, external: 'CHARGED' }, async () => {
