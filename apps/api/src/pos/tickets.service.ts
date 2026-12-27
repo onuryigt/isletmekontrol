@@ -974,14 +974,15 @@ export class PosTicketsService {
   list(ctx: StaffCtx, q: TicketListQueryDto) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const recent = q.view === 'RECENT';
-      const term = q.q?.replace(/^#/, '').trim();
-      const found: Prisma.PosTicketWhereInput = term
-        ? { OR: [
-            ...(/^\d{1,9}$/.test(term) ? [{ number: Number(term) }] : []),
-            ...(['customerName', 'customerLabel', 'waiterName', 'openedByName', 'ticketNote'] as const).map((f) => trContains(f, term)),
-            { table: { is: trContains('name', term) } },
-          ] }
-        : {};
+      // Her kelime ayrı aranır: "köşe 249" iki kelimeyi ayrı alanlarda da bulur.
+      const terms = [...new Set((q.q ?? '').split(/\s+/).map((w) => w.replace(/^#/, '')).filter(Boolean))];
+      const found: Prisma.PosTicketWhereInput = {
+        AND: terms.map((term) => ({ OR: [
+          ...(/^\d{1,9}$/.test(term) ? [{ number: Number(term) }] : []),
+          ...(['customerName', 'customerLabel', 'waiterName', 'openedByName', 'ticketNote'] as const).map((f) => trContains(f, term)),
+          { table: { is: trContains('name', term) } },
+        ] })),
+      };
       const time = recent ? 'closedAt' : 'openedAt';
       const orderBy: Prisma.PosTicketOrderByWithRelationInput[] = q.sort === 'TOTAL_DESC' || q.sort === 'TOTAL_ASC'
         ? [{ total: q.sort === 'TOTAL_DESC' ? 'desc' : 'asc' }, { [time]: 'desc' }, { id: 'asc' }]
@@ -2159,7 +2160,7 @@ export class PosTicketsService {
         if (!stage) throw bad('POS_COMMAND_INVALID', tmsg('Durumu seçin.'));
         if (stage !== 'ORDERING' && !top.length) throw bad('POS_TICKET_EMPTY', tmsg('Adisyonda ürün yok.'));
         if (stage === 'PAYING' && !canTakePayment(cfg.role)) throw roleError(cfg.role, 'ödeme alamaz');
-        Object.assign(ticketData, stage === 'ORDERING' ? { billRequestedAt: null, payingAt: null } : stage === 'BILL' ? { billRequestedAt: t.billRequestedAt ?? now, payingAt: null } : { payingAt: now, billRequestedAt: t.billRequestedAt ?? now });
+        Object.assign(ticketData, stage === 'ORDERING' ? { billRequestedAt: null, payingAt: null } : stage === 'BILL' ? { billRequestedAt: t.billRequestedAt ?? now, payingAt: null } : { payingAt: now });
         payload = { stage };
         break;
       }
