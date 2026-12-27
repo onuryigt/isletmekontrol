@@ -20,13 +20,13 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { CsvColumn } from '../reports/csv';
 import { productKeyOf } from '../sales/normalized';
 import { convertQuantity, Dec, dec, UnitMismatchError } from './stock';
-import { grossQuantity, MAX_RECIPE_LINES, profitOf, recipeCost, type RecipeShape, suggestPrice, unitCostOf } from './stock-calc';
-import { actorName, assertSeesBusiness, coveredBusiness, requireAny, unitMap, unitsFor } from './stock-common';
+import { MAX_RECIPE_LINES, profitOf, recipeCost, type RecipeShape, suggestPrice, unitCostOf } from './stock-calc';
+import { actorName, assertSeesBusiness, coveredBusiness, requireAny, unitMap, type UnitRow, unitsFor } from './stock-common';
 import { COST_READERS, StockCostsService } from './stock-costs.service';
 import { lockRows } from './stock-locks';
 import { lockUnits } from './stock-unit-change';
 import { ExportFile, exportFile } from './stock-products.service';
-import { createsCycle, extraCostOf, type ExtraCosts, extraCostsOf, lastSalePrices, saleTaxRates, loadRecipeData, mergeExtraCosts, RECIPE_INCLUDE, saleProducts, wasteKeeper } from './stock-recipe-data';
+import { createsCycle, extraCostOf, type ExtraCosts, extraCostsOf, grossBase, lastSalePrices, type LineWaste, saleTaxRates, loadRecipeData, mergeExtraCosts, RECIPE_INCLUDE, saleProducts, wasteKeeper } from './stock-recipe-data';
 import { CreateRecipeDto, IgnoreProductDto, PreviewRecipeDto, RecipeLineDto, RecipeQueryDto, SaleProductQueryDto, UpdateRecipeDto } from './stock2.dto';
 import { requestLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
@@ -36,25 +36,26 @@ import { foldTr } from '../db/tr-search';
 const READERS = [...COST_READERS] as const;
 const clean = (v: string | null | undefined) => (v ? v.trim().replace(/\s+/g, ' ') : '') || null;
 const tl = (kurus: number | null) => (kurus === null ? '' : kurus / 100);
-const NO_EXTRAS: ExtraCosts = { laborCost: 0, packagingCost: 0, otherCost: 0 };
-const EXTRA_LABEL = { laborCost: 'İşçilik', packagingCost: 'Paketleme', otherCost: 'Diğer' } as const;
+const NO_EXTRAS: ExtraCosts = { laborCost: 0, packagingCost: 0, otherCost: 0, transferCost: 0 };
+const EXTRA_LABEL = { laborCost: 'İşçilik', packagingCost: 'Paketleme', otherCost: 'Diğer', transferCost: 'Transfer' } as const;
 
-type WasteLine = { key: string; name: string; wastePercent: Dec };
+type WasteLine = LineWaste & { key: string; name: string; unitId: string; unit: string };
 
 /** Satırın reçetedeki yeri: seçeneğin adı (ana malzemede boş) ve malzeme. */
 const lineKey = (option: string, productId: string) => `${option}|${productId}`;
 
 /** Kayıttan önceki satırların fireleri; istekte fire verilmeyen satır ve geçmiş metni bununla bulunur. */
 async function storedWaste(tx: Tx, recipeId: string): Promise<WasteLine[]> {
-  const lines = await tx.stockRecipeLine.findMany({ where: { recipeId }, orderBy: { sortOrder: 'asc' }, select: { productId: true, wastePercent: true, product: { select: { name: true } }, option: { select: { name: true } } } });
-  return lines.map((l) => ({ key: lineKey(l.option?.name ?? '', l.productId), name: l.option ? `${l.product.name} (${l.option.name})` : l.product.name, wastePercent: l.wastePercent }));
+  const lines = await tx.stockRecipeLine.findMany({ where: { recipeId }, orderBy: { sortOrder: 'asc' }, select: { productId: true, wastePercent: true, wasteQuantity: true, unitId: true, unit: { select: { abbreviation: true } }, product: { select: { name: true } }, option: { select: { name: true } } } });
+  return lines.map((l) => ({ key: lineKey(l.option?.name ?? '', l.productId), name: l.option ? `${l.product.name} (${l.option.name})` : l.product.name, wastePercent: l.wastePercent, wasteQuantity: l.wasteQuantity, unitId: l.unitId, unit: l.unit.abbreviation }));
 }
 
 /** Geçmişe yazılan fark: fire ("Kıyma firesi %0 → %20") ve ek kalemler ("İşçilik 0,00 → 2,50 TL"). Fark yoksa boş. */
 function costInputChanges(before: { waste: WasteLine[]; extras: ExtraCosts }, after: { waste: WasteLine[]; extras: ExtraCosts }): { waste: string[]; extras: string[] } {
+  const text = (l: WasteLine) => (l.wasteQuantity.gt(0) ? [`${Number(l.wasteQuantity).toLocaleString('tr-TR', { maximumFractionDigits: 4 })} ${l.unit}`] : l.wastePercent.isZero() ? [] : [`%${Number(l.wastePercent).toLocaleString('tr-TR')}`]);
   const wasteOf = (lines: WasteLine[]) => {
     const out = new Map<string, { name: string; values: string[] }>();
-    for (const l of lines) out.set(l.key, { name: l.name, values: [...(out.get(l.key)?.values ?? []), ...(l.wastePercent.isZero() ? [] : [`%${Number(l.wastePercent).toLocaleString('tr-TR')}`])] });
+    for (const l of lines) out.set(l.key, { name: l.name, values: [...(out.get(l.key)?.values ?? []), ...text(l)] });
     return out;
   };
   const old = wasteOf(before.waste);
@@ -320,6 +321,7 @@ export class StockRecipesService {
       unitId: l.unitId,
       unit: l.unit.abbreviation,
       wastePercent: Number(l.wastePercent),
+      wasteQuantity: Number(l.wasteQuantity),
       /** Fire dahil, stok birimiyle. */
       baseQuantity: Number(l.baseQuantity),
       baseUnit: units.get(l.product.unitId)?.abbreviation ?? '',
@@ -382,8 +384,7 @@ export class StockRecipesService {
   // Yazma
   // -------------------------------------------------------------------------
 
-  private async prepareLines(tx: Tx, businessId: string, lines: RecipeLineDto[], label: string, waste: (productId: string, given: number | null | undefined) => Dec) {
-    const units = await unitMap(tx);
+  private async prepareLines(tx: Tx, businessId: string, lines: RecipeLineDto[], label: string, units: Map<string, UnitRow>, waste: (line: RecipeLineDto) => LineWaste) {
     const ids = [...new Set(lines.map((l) => l.productId))];
     const cards = ids.length ? await tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, businessId: true, unitId: true, archivedAt: true } }) : [];
     const cardOf = new Map(cards.map((c) => [c.id, c]));
@@ -401,8 +402,8 @@ export class StockRecipesService {
         throw e;
       }
       if (base.isZero()) throw new BadRequestException(tmsg('{ad}: miktar stok birimine çevrilince 0 kalıyor.', { ad: p.name }));
-      const wastePercent = waste(p.id, l.wastePercent);
-      prepared.push({ productId: p.id, quantity: dec(l.quantity), unitId: l.unitId, wastePercent, baseQuantity: grossQuantity(base, wastePercent) });
+      const w = waste(l);
+      prepared.push({ productId: p.id, quantity: dec(l.quantity), unitId: l.unitId, ...w, baseQuantity: grossBase({ quantity: l.quantity, ...w }, from, to) });
     }
     return { lines: prepared, names: new Map(cards.map((c) => [c.id, c.name])) };
   }
@@ -410,11 +411,12 @@ export class StockRecipesService {
   /** İçeriği doğrular ve stok birimine çevirir; hiçbir şey yazmaz. */
   private async prepareContent(tx: Tx, recipe: { businessId: string; kind: string; productKey: string | null; stockProductId: string | null }, dto: UpdateRecipeDto, stored: WasteLine[]) {
     if (!dto.lines.length && !(dto.groups ?? []).some((g) => g.options.some((o) => o.lines.length))) throw new BadRequestException('Reçeteye en az bir malzeme ekleyin.');
-    const keep = wasteKeeper(stored);
+    const units = await unitMap(tx);
+    const keep = wasteKeeper(stored, units);
     const waste: WasteLine[] = [];
     const prepare = async (lines: RecipeLineDto[], label: string, option: string) => {
-      const r = await this.prepareLines(tx, recipe.businessId, lines, label, (productId, given) => keep(lineKey(option, productId), given));
-      for (const l of r.lines) waste.push({ key: lineKey(option, l.productId), name: option ? `${r.names.get(l.productId)} (${option})` : r.names.get(l.productId)!, wastePercent: l.wastePercent });
+      const r = await this.prepareLines(tx, recipe.businessId, lines, label, units, (l) => keep(lineKey(option, l.productId), l));
+      for (const l of r.lines) waste.push({ key: lineKey(option, l.productId), name: option ? `${r.names.get(l.productId)} (${option})` : r.names.get(l.productId)!, wastePercent: l.wastePercent, wasteQuantity: l.wasteQuantity, unitId: l.unitId, unit: units.get(l.unitId)?.abbreviation ?? '' });
       return r.lines;
     };
     const groups = dto.groups ?? [];

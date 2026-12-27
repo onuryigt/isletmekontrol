@@ -16,16 +16,15 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName, unitMap, unitsFor } from '../stock/stock-common';
 import { lockUnits } from '../stock/stock-unit-change';
 import { convertQuantity, dec, UnitMismatchError } from '../stock/stock';
-import { grossQuantity } from '../stock/stock-calc';
 import { lockRows } from '../stock/stock-locks';
-import { wasteKeeper } from '../stock/stock-recipe-data';
+import { grossBase, wasteKeeper } from '../stock/stock-recipe-data';
 import { OptionRecipeLineDto, OptionRecipeDto } from './options-extra.dto';
 import { tmsg } from '../i18n/msg';
 
 const PERM = 'POS_MANAGE';
 const bad = (message: string) => new BadRequestException({ statusCode: 400, code: 'POS_OPTIONS_INVALID', message });
 
-type LineIn = { productId: string; quantity: number; unitId: string; wastePercent?: number };
+type LineIn = { productId: string; quantity: number; unitId: string; wastePercent?: number; wasteQuantity?: number };
 
 @Injectable()
 export class PosOptionRecipesService {
@@ -75,13 +74,13 @@ export class PosOptionRecipesService {
         options: g.options.map((o) => {
           const matches = rows.filter((r) => r.saleKey === o.saleKey);
           const mine = matches.filter((r) => r.recipe.productKey && itemKeys.has(r.recipe.productKey));
-          const sig = (r: (typeof mine)[number]) => JSON.stringify(r.lines.map((l) => [l.productId, l.quantity.toString(), l.unitId, l.wastePercent.toString()]));
+          const sig = (r: (typeof mine)[number]) => JSON.stringify(r.lines.map((l) => [l.productId, l.quantity.toString(), l.unitId, l.wastePercent.toString(), l.wasteQuantity.toString()]));
           const first = mine.find((r) => r.lines.length) ?? mine[0];
           return {
             optionId: o.id,
             name: o.name,
             priceDelta: o.priceDelta,
-            lines: (first?.lines ?? []).map((l) => ({ productId: l.productId, productName: l.product.name, quantity: Number(l.quantity), wastePercent: Number(l.wastePercent), unitId: l.unitId, unit: l.unit.abbreviation })),
+            lines: (first?.lines ?? []).map((l) => ({ productId: l.productId, productName: l.product.name, quantity: Number(l.quantity), wastePercent: Number(l.wastePercent), wasteQuantity: Number(l.wasteQuantity), unitId: l.unitId, unit: l.unit.abbreviation })),
             /** Malzemesi yazılı ürün reçetesi sayısı / grubu kullanan ürün sayısı. */
             covered: items.filter((i) => mine.some((r) => r.recipe.productKey === i.productKey && r.lines.length)).length,
             /** Reçeteler arasında malzeme farkı var. */
@@ -104,7 +103,7 @@ export class PosOptionRecipesService {
       const ids = new Set(lines.map((l) => l.productId));
       if (ids.size !== lines.length) throw bad(tmsg('Aynı stok kartı iki kez yazılmış; miktarı tek satırda toplayın.'));
       const res = await this.write(tx, access, g, [option], lines, 'replace');
-      await audit(tx, access, { action: 'pos.option_recipe_set', entityType: 'PosOption', entityId: option.id, meta: { group: g.name, option: option.name, lines: lines.length, recipes: res.recipes, ...(lines.some((l) => l.wastePercent !== undefined) ? { waste: lines.map((l) => ({ product: l.name, percent: l.wastePercent ?? null })) } : {}) } });
+      await audit(tx, access, { action: 'pos.option_recipe_set', entityType: 'PosOption', entityId: option.id, meta: { group: g.name, option: option.name, lines: lines.length, recipes: res.recipes, ...(lines.some((l) => l.wastePercent !== undefined || l.wasteQuantity !== undefined) ? { waste: lines.map((l) => ({ product: l.name, percent: l.wastePercent ?? null, ...(l.wasteQuantity ? { quantity: l.wasteQuantity } : {}) })) } : {}) } });
       return res;
     });
   }
@@ -129,16 +128,17 @@ export class PosOptionRecipesService {
     return input.map((l) => {
       const p = products.find((x) => x.id === l.productId);
       if (!p || p.businessId !== businessId || p.archivedAt) throw new NotFoundException('Stok kartı bulunamadı.');
+      let pair;
       let base;
       try {
-        const { from, to } = unitsFor(units, l.unitId, p.unitId, p.name);
-        base = convertQuantity(l.quantity, from, to);
+        pair = unitsFor(units, l.unitId, p.unitId, p.name);
+        base = convertQuantity(l.quantity, pair.from, pair.to);
       } catch (e) {
         if (e instanceof UnitMismatchError || e instanceof BadRequestException) throw bad(tmsg('{name}: birim çevrilemedi.', { name: p.name }));
         throw e;
       }
       if (base.isZero()) throw bad(tmsg('{name}: miktar stok birimine çevrilince 0 kalıyor.', { name: p.name }));
-      return { productId: p.id, name: p.name, quantity: l.quantity, unitId: l.unitId, wastePercent: l.wastePercent, base };
+      return { productId: p.id, name: p.name, quantity: l.quantity, unitId: l.unitId, wastePercent: l.wastePercent, wasteQuantity: l.wasteQuantity, ...pair };
     });
   }
 
@@ -151,6 +151,7 @@ export class PosOptionRecipesService {
   private async write(tx: Tx, access: Access, g: { id: string; name: string; businessId: string }, options: { id: string; name: string; saleKey: string; priceDelta: number }[], lines: Awaited<ReturnType<PosOptionRecipesService['prepare']>>, mode: 'replace' | 'merge') {
     const items = await this.items(tx, g);
     const actor = await actorName(tx, access);
+    const units = await unitMap(tx);
     const touched = new Set<string>();
     let recipesCreated = 0;
     // Grubu kullanan ürünlerin reçeteleri (yoksa açılır).
@@ -185,13 +186,13 @@ export class PosOptionRecipesService {
           ro = await tx.stockRecipeOption.create({ data: { accountId: access.accountId, recipeId: recipe.id, groupId: rg.id, name: o.name, saleKey: o.saleKey, extraPrice: o.priceDelta, sortOrder: (omax._max.sortOrder ?? -1) + 1 }, select: { id: true, recipeId: true, saleKey: true } });
           existing.push(ro);
         }
-        const keep = wasteKeeper((await tx.stockRecipeLine.findMany({ where: { optionId: ro.id }, select: { productId: true, wastePercent: true } })).map((l) => ({ key: l.productId, wastePercent: l.wastePercent })));
+        const keep = wasteKeeper((await tx.stockRecipeLine.findMany({ where: { optionId: ro.id }, select: { productId: true, unitId: true, wastePercent: true, wasteQuantity: true } })).map((l) => ({ ...l, key: l.productId })), units);
         if (mode === 'replace') await tx.stockRecipeLine.deleteMany({ where: { optionId: ro.id } });
         else await tx.stockRecipeLine.deleteMany({ where: { optionId: ro.id, productId: { in: lines.map((l) => l.productId) } } });
         const max = mode === 'merge' ? ((await tx.stockRecipeLine.aggregate({ where: { optionId: ro.id }, _max: { sortOrder: true } }))._max.sortOrder ?? -1) + 1 : 0;
         for (const [i, l] of lines.entries()) {
-          const wastePercent = keep(l.productId, l.wastePercent);
-          await tx.stockRecipeLine.create({ data: { accountId: access.accountId, recipeId: recipe.id, optionId: ro.id, productId: l.productId, quantity: dec(l.quantity), unitId: l.unitId, wastePercent, baseQuantity: grossQuantity(l.base, wastePercent), sortOrder: max + i } });
+          const w = keep(l.productId, l);
+          await tx.stockRecipeLine.create({ data: { accountId: access.accountId, recipeId: recipe.id, optionId: ro.id, productId: l.productId, quantity: dec(l.quantity), unitId: l.unitId, ...w, baseQuantity: grossBase({ quantity: l.quantity, ...w }, l.from, l.to), sortOrder: max + i } });
         }
       }
       await tx.stockRecipe.update({ where: { id: recipe.id }, data: { updatedByName: actor } });

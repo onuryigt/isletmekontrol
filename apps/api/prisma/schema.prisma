@@ -6268,6 +6268,7 @@ model StockRecipe {
   laborCost      Int             @default(0) @map("labor_cost")
   packagingCost  Int             @default(0) @map("packaging_cost")
   otherCost      Int             @default(0) @map("other_cost")
+  transferCost   Int             @default(0) @map("transfer_cost")
   /// Satış fiyatı (kuruş, KDV dahil). Boşsa son satış fiyatı kullanılır.
   salePrice      Int?            @map("sale_price")
   /// Stoktan düşülmez (ör. hizmet, deneme ürünü); eşleşmeyenler listesinde görünmez.
@@ -6355,10 +6356,12 @@ model StockRecipeLine {
   /// Girilen miktar ve birim.
   quantity     Decimal  @db.Decimal(18, 4)
   unitId       String   @map("unit_id") @db.Uuid
-  /// Stok birimine çevrilmiş brüt miktar: net ÷ (1 − fire). Stok düşümü ve maliyet bunu okur.
+  /// Stok birimine çevrilmiş brüt miktar: net ÷ (1 − fire) ya da net + fire miktarı. Stok düşümü ve maliyet bunu okur.
   baseQuantity Decimal  @map("base_quantity") @db.Decimal(18, 6)
   /// Net miktarın hazırlanırken verdiği fire (%).
   wastePercent Decimal  @default(0) @map("waste_percent") @db.Decimal(5, 2)
+  /// Fire miktarı, satırın birimiyle. Yüzde ile birlikte dolmaz.
+  wasteQuantity Decimal @default(0) @map("waste_quantity") @db.Decimal(18, 4)
   sortOrder    Int      @default(0) @map("sort_order")
   createdAt    DateTime @default(now()) @map("created_at")
 
@@ -12273,9 +12276,9 @@ model StockRecipeVersion {
   status          String
   yieldQuantity   Decimal   @map("yield_quantity") @db.Decimal(18, 4)
   batchMinutes    Int?      @map("batch_minutes")
-  /// [{ productId, quantity, unitId, baseQuantity, wastePercent? }]
+  /// [{ productId, quantity, unitId, baseQuantity, wastePercent?, wasteQuantity? }]
   lines           Json
-  /// { laborCost, packagingCost, otherCost }; null = sürüm bu kalemleri değiştirmiyor.
+  /// { laborCost, packagingCost, otherCost, transferCost? }; null = sürüm bu kalemleri değiştirmiyor.
   extraCosts      Json?     @map("extra_costs")
   changeNote      String?   @map("change_note")
   submittedById   String?   @map("submitted_by_id") @db.Uuid
