@@ -21,6 +21,13 @@ const MAX_ROWS = 100;
 const PARALLEL = 4;
 const logger = new Logger('PlatformToplu');
 
+/** Günlüğe yazılacak hata türü: ad ve kod. Hatanın metni bağlantı bilgisi taşıyabilir, yazılmaz. */
+function errorKind(e: unknown): string {
+  const { name, code } = (e ?? {}) as { name?: unknown; code?: unknown };
+  const safe = (v: unknown) => (typeof v === 'string' && /^[A-Za-z][A-Za-z0-9_]{1,60}$/.test(v) ? v : null);
+  return [safe(name), safe(code)].filter(Boolean).join(' ') || 'bilinmiyor';
+}
+
 export class PlatformBulkDto {
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(MAX_ROWS) @ArrayUnique() @IsUUID(undefined, { each: true }) branchIds!: string[];
   @IsArray() @ArrayMinSize(1) @ArrayUnique() @IsIn(PLATFORMS, { each: true }) platforms!: string[];
@@ -103,8 +110,8 @@ export async function platformsBulk(db: PrismaService, access: Access, dto: Plat
       }, { timeoutMs: 30000 });
     } catch (e) {
       if (finished || !(e instanceof HttpException)) {
-        const { name, message } = e instanceof Error ? e : { name: 'Hata', message: String(e) };
-        logger.error(`Toplu platform değişikliği ${finished ? 'doğrulanamadı' : 'yapılamadı'} (${branchId}, ${platform}): ${name}: ${message}`);
+        const code = finished ? 'RESULT_UNKNOWN' : 'NOT_APPLIED';
+        logger.error(`Toplu platform değişikliği: ${code} (şube ${branchId}, ${platform}, hata ${errorKind(e)})`);
         return finished
           ? { ...row, status: 'UNKNOWN', code: 'RESULT_UNKNOWN', message: tmsg('Sonuç doğrulanamadı. Listeyi yenileyip bu satıra yeniden bakın.') }
           : { ...row, status: 'FAILED', code: 'NOT_APPLIED', message: tmsg('Değişiklik yapılamadı. Bu satırda hiçbir şey değişmedi.') };

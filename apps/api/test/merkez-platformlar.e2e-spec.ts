@@ -1,5 +1,5 @@
 /** Bütün şubelerin yemek platformları tek listede; toplu açma, kapama ve hazırlama süresi (docs/sozlesme/merkez-platformlar.md). */
-import type { INestApplication } from '@nestjs/common';
+import { type INestApplication, Logger } from '@nestjs/common';
 import { Client } from 'pg';
 
 import { PrismaService } from '../src/db/prisma.service';
@@ -92,12 +92,20 @@ describe('merkezden platform yönetimi', () => {
     const after = (ms: number) => new Promise(r => setTimeout(r, ms));
     // Birinci hemen yazar, ikinci 15 ms sonra teknik hata verir, üçüncü 45 ms sonra yazar.
     const spy = jest.spyOn(A.drivers, 'provider').mockImplementation(((s: any, c: any) => ({ ...real(s, c), test: async () => {
-      if (s.branchId === second) { await after(15); order.push('B'); throw new Error('10.0.0.7:5432 parola'); }
+      if (s.branchId === second) { await after(15); order.push('B'); throw Object.assign(new Error('10.0.0.7:5432 parola'), { code: 'ECONNREFUSED' }); }
       if (s.branchId === third) { await after(45); order.push('C'); } else order.push('A');
       return true;
     } })) as any);
+    const log = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     const r = (await change({ branchIds: all, platforms: ['GETIR'], enabled: true }).set('Accept-Language', 'en').expect(200)).body;
     spy.mockRestore();
+    // Günlükte satır ve hata türü vardır; hatanın metni bağlantı bilgisi taşıyabilir, yazılmaz.
+    const logged = JSON.stringify(log.mock.calls);
+    log.mockRestore();
+    expect(logged).toContain(second);
+    expect(logged).toContain('NOT_APPLIED');
+    expect(logged).toContain('ECONNREFUSED');
+    expect(logged).not.toMatch(/10\.0\.0\.7|parola/);
     expect(order).toEqual(['A', 'B', 'C']);
     expect(r).toMatchObject({ changed: 2, failed: 1, unknown: 0 });
     expect(r.results.map((x: any) => [x.branchId, x.status])).toEqual([[A.branchId, 'CHANGED'], [second, 'FAILED'], [third, 'CHANGED']]);
@@ -113,11 +121,16 @@ describe('merkezden platform yönetimi', () => {
     // İşin kendisi biter, yanıtı yolda kaybolur: yazılıp yazılmadığını sunucu bilemez.
     const spy = jest.spyOn(prisma, 'run').mockImplementation((async (ctx: any, fn: any, opts: any) => {
       const result = await run(ctx, fn, opts);
-      if (opts?.timeoutMs === 30000 && (result as any)?.branchId === second) { writes++; throw new Error('Connection terminated'); }
+      if (opts?.timeoutMs === 30000 && (result as any)?.branchId === second) { writes++; throw Object.assign(new Error('10.0.0.7:5432 parola'), { code: 'p 10.0.0.7' }); }
       return result;
     }) as any);
+    const log = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     const r = (await change({ branchIds: [A.branchId, second, third], platforms: ['GETIR'], minutes: 30 }).expect(200)).body;
     spy.mockRestore();
+    const logged = JSON.stringify(log.mock.calls);
+    log.mockRestore();
+    expect(logged).toContain('RESULT_UNKNOWN');
+    expect(logged).not.toMatch(/10\.0\.0\.7|parola/);
     expect(writes).toBe(1);
     expect(r).toMatchObject({ changed: 2, failed: 0, unknown: 1 });
     expect(r.results[1]).toMatchObject({ branchId: second, status: 'UNKNOWN', code: 'RESULT_UNKNOWN', message: 'Sonuç doğrulanamadı. Listeyi yenileyip bu satıra yeniden bakın.' });
