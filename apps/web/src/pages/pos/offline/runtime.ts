@@ -1378,7 +1378,7 @@ export class OfflineRuntime {
     const ticket = await this.api(token).getTicket(row.ticketId);
     if (!current() || ticket.id !== row.ticketId || ticket.pendingTotal) return false;
     const left = ticket.remaining ?? ticket.total - ticket.paidTotal;
-    return ticket.status === 'PAID' || ticket.status === 'CANCELLED' ||
+    return ticket.status === 'PAID' || ticket.status === 'CANCELLED' || ticket.status === 'MERGED' ||
       (ticket.status === 'OPEN' && Number.isSafeInteger(left) && left >= 0 && left < row.amount);
   }
 

@@ -359,6 +359,55 @@ describe('eşitleyici (sync)', () => {
     expect(diff).toHaveBeenCalledTimes(1);
   });
 
+  it.each([['KEPT', true], ['REFUNDED', true], ['KEPT', false], ['REFUNDED', false]] as const)('ana kasa farkı zaten yazmışsa tek kayıt doğrulanır (%s, kapalı=%s)', async (resolution, closed) => {
+    const s = setup();
+    const { id } = await s.openOffline([]);
+    s.flags.offline = false;
+    await s.engine.drain();
+    const transport: SyncTransport = s.srv.transport;
+    const e = await s.outbox.add(s.base({ ticketId: id, state: 'conflict',
+      cmd: { type: 'PAY', paymentMethodId: 'cash', mode: 'AMOUNT', amount: 2000, expectedRemaining: 2000 },
+      conflict: { kind: 'payment', code: 'TICKET_CLOSED', message: 'kapandi', status: 409, options: ['pay_diff_refunded', 'pay_diff_kept'], at: new Date().toISOString() } }));
+    transport.opStatus = async clientOpId => ({ clientOpId, applied: false, ...(closed && { abandoned: { at: '2026-12-01', byName: 'Ali' } }), cashDiff: { ...refund, amount: 2000, resolution } });
+    transport.cashDiff = vi.fn(async () => { throw new ApiError(409, 'Bu nakit kasa farkına yazılmış.', 'POS_OP_APPLIED'); });
+    await s.engine.resolve(e.seq, 'pay_diff_kept');
+    s.engine.stop();
+    expect(s.outbox.size).toBe(0);
+    expect(transport.cashDiff).toHaveBeenCalledTimes(1);
+    expect(s.events).toContainEqual(expect.objectContaining({ type: 'paymentVerified',
+      outcome: resolution === 'KEPT' ? 'kept' : 'refunded',
+      entry: expect.objectContaining({ conflict: expect.objectContaining({ message: 'Bu nakit kasa farkına yazılmış.' }) }) }));
+  });
+
+  it.each(['pay_diff_kept', 'pay_diff_refunded'] as const)('kapatılan kimlikte kanıt gelmeden kasa kararı açılmaz (%s)', async option => {
+    const s = setup();
+    const { id } = await s.openOffline([]);
+    s.flags.offline = false;
+    await s.engine.drain();
+    const transport: SyncTransport = s.srv.transport;
+    const e = await s.outbox.add(s.base({ ticketId: id, state: 'conflict',
+      cmd: { type: 'PAY', paymentMethodId: 'cash', mode: 'AMOUNT', amount: 2000, expectedRemaining: 2000 },
+      conflict: { kind: 'payment', code: 'POS_PAYMENT_ABANDONED', message: 'Kapalı', status: 409, options: ['verify_payment'], at: new Date().toISOString() } }));
+    const diff = vi.fn(async () => ({ id: 'd1' }));
+    transport.cashDiff = diff;
+    const status = { clientOpId: e.opId, applied: false, ticketId: id, abandoned: { at: '2026-12-01', byName: 'Ali' }, cashDiff: null };
+    for (const patch of [{ ticketId: 'başka' }, { clientOpId: 'başka' }, { abandoned: undefined }, { cashDiffRest: refund }]) {
+      transport.opStatus = async () => ({ ...status, ...patch });
+      await expect(s.engine.resolve(e.seq, 'verify_payment')).rejects.toMatchObject({ code: 'POS_PAYMENT_UNVERIFIED' });
+    }
+    transport.opStatus = async () => status;
+    await s.engine.resolve(e.seq, 'verify_payment');
+    expect(s.outbox.find(e.seq)?.conflict?.options).toEqual(['pay_diff_refunded', 'pay_diff_kept']);
+    expect(diff).not.toHaveBeenCalled();
+    await expect(s.engine.resolve(e.seq, 'retry')).rejects.toMatchObject({ code: 'POS_PAYMENT_CHANGED' });
+    await expect(s.engine.resolve(e.seq, option, e)).rejects.toMatchObject({ code: 'POS_PAYMENT_CHANGED' });
+    await s.engine.resolve(e.seq, option);
+    s.engine.stop();
+    expect(diff).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ clientOpId: e.opId, amount: 2000,
+      resolution: option === 'pay_diff_kept' ? 'KEPT' : 'REFUNDED' }), expect.anything());
+    expect(s.outbox.size).toBe(0);
+  });
+
   it('ikinci fark varken iade tamamlandı sayılmaz', async () => {
     const s = setup();
     const { id } = await s.openOffline([]);

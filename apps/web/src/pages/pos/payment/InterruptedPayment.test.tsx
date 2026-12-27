@@ -212,7 +212,7 @@ it('eski belirsiz tahsilat yalnız kendi cihazında ve tek inceleme olarak geri 
   await expect(rt.printReviews.verify('k', 't')).rejects.toThrow();
 });
 
-it.each([true, false])('kapanmış adisyonda harici iade iki adımla teyit edilir, cihazdan para hareketi yapılmaz (card=%s)', async card => {
+it.each([[true, 'PAID'], [false, 'PAID'], [true, 'MERGED']] as const)('kapanmış adisyonda harici iade iki adımla teyit edilir, cihazdan para hareketi yapılmaz (card=%s, %s)', async (card, status) => {
   const { rt, query, abandon } = await setup();
   const entry = { ...row, card, external: 'CHARGED' as const, methodId: card ? 'card' : 'MOBILE', confirmation: true as const };
   await rt.printReviews.remove('k', 'op');
@@ -221,7 +221,7 @@ it.each([true, false])('kapanmış adisyonda harici iade iki adımla teyit edili
   abandon.mockResolvedValue({ ...missing, ticketId: 't', abandoned: { at: row.at, byName: 'Mert' } });
   const command = vi.fn();
   vi.mocked(rt.api).mockReturnValue({ opStatus: query, abandonPayment: abandon, command,
-    getTicket: async () => ({ id: 't', status: 'PAID', remaining: 0 }) } as never);
+    getTicket: async () => ({ id: 't', status, remaining: status === 'MERGED' ? 3500 : 0 }) } as never);
   render(<InterruptedPayment rt={rt} terminalId="k" member="first" />);
   await userEvent.click(await screen.findByRole('button', { name: 'Kontrol et' }));
   expect(screen.queryByText(/Çekmeceyi/)).toBeNull();

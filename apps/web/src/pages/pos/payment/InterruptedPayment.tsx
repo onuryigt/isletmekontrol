@@ -251,7 +251,7 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
         {parts.length > 0 && new Set(parts.map(p => p.id)).size === parts.length && Number.isSafeInteger(sum) &&
           <div>
             {parts.map(part => <Typography key={part.id}>{part.resolution === 'REFUNDED' ? t('İade edildi', 'Refunded')
-              : part.resolution === 'KEPT' ? t('Kasada kaldı', 'Kept in drawer') : t('Kontrol et', 'Check')} · {fmtMoney(part.amount)}</Typography>)}
+              : part.resolution === 'KEPT' ? t('Kasada kaldı', 'Kept in drawer') : t('Kontrol et', 'Review')} · {fmtMoney(part.amount)}</Typography>)}
             {parts.length > 1 && <Typography>{t('Görünen farkların toplamı', 'Sum of displayed differences')} · {fmtMoney(sum)}</Typography>}
           </div>}
         {error && allowed && <Alert severity="error">{reason?.id === entry.opId && reason.message ? reason.message

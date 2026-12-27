@@ -1077,6 +1077,7 @@ export class HubLink {
   /** `reask`: iletilmiş kayıt yeniden sorulur (ana kasa aynı işleme ilk sonucunu, son fiş durumuyla verir). */
   private async relayOne(e: OutboxEntry, reask = false): Promise<boolean> {
     // Gönderilen karar ve diske yazılan karar aynı olmalı.
+    const printHub = this.info?.terminalId;
     const printPatch = resolvePaymentPrint(e, this.store);
     const entry = toHubEntry({ ...e, ...printPatch });
     if (entry.open) entry.open = signedOpen(entry.open);
@@ -1125,7 +1126,7 @@ export class HubLink {
         const after = this.d.outbox.byOp(e.opId);
         if (after?.relay && pending !== (after.relay.printPending !== undefined)) {
           const { printPending: _old, printHub: _hub, ...relay } = after.relay;
-          await this.d.outbox.update(after.seq, { relay: pending ? { ...relay, printPending: this.now(), printHub: this.info?.terminalId } : relay });
+          await this.d.outbox.update(after.seq, { relay: pending ? { ...relay, printPending: this.now(), printHub } : relay });
           if (!pending) this.d.kick();
         }
         const note = describeHubPrint(print, cur?.cmd?.type === 'PAY');

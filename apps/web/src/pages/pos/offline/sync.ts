@@ -1243,11 +1243,23 @@ export class SyncEngine {
     }
     const ticket = st.ticket;
     const paid = (code === 'POS_OP_APPLIED' || code === 'POS_PAYMENT_UNVERIFIED') && this.confirmedPayment(e, st);
-    const refunded = (!st.type || st.type === 'PAY') && !st.cashDiffRest &&
-      (code === 'POS_PAYMENT_HELD_RESOLVED' || code === 'POS_PAYMENT_UNVERIFIED' || code === 'POS_PAYMENT_ABANDONED') && st.applied === false && !st.payment &&
-      (!st.ticketId || st.ticketId === e.ticketId) && (!ticket || ticket.id === e.ticketId) &&
-      typeof st.cashDiff?.id === 'string' && !!st.cashDiff.id.trim() && st.cashDiff.resolution === 'REFUNDED' && st.cashDiff.amount === amount;
-    if (st.clientOpId !== e.opId || !Number.isSafeInteger(amount) || (amount ?? 0) <= 0 || (!paid && !refunded)) {
+    const same = st.clientOpId === e.opId && st.applied === false && !st.payment && !st.cashDiffRest &&
+      (!st.type || st.type === 'PAY') && (!st.ticketId || st.ticketId === e.ticketId) && (!ticket || ticket.id === e.ticketId) &&
+      Number.isSafeInteger(amount) && (amount ?? 0) > 0;
+    // Kapatma nakdin akıbetini söylemez. Sorgu para hareketi yapmaz.
+    if (same && st.abandoned?.at && st.ticketId === e.ticketId && !st.cashDiff && !e.cashDiffRequest &&
+        (code === 'POS_PAYMENT_ABANDONED' || code === 'POS_PAYMENT_UNVERIFIED') && e.cmd?.type === 'PAY' &&
+        !e.cmd.externalCardConfirmed && !e.cmd.matchLater && !e.relayed && (!e.conflict?.pay || e.conflict.pay.amount === amount)) {
+      await this.d.outbox.transitionPayment(e, { ...e, conflict: { ...e.conflict!, code: 'POS_CASH_DECISION_REQUIRED',
+        message: e.conflict!.message + ' İşlem kapalı. Kasa farkı yok. Yalnız daha önce alınmış nakdin durumunu bildirin.',
+        options: ['pay_diff_refunded', 'pay_diff_kept'] } });
+      return;
+    }
+    const exactDiff = same && typeof st.cashDiff?.id === 'string' && !!st.cashDiff.id.trim() && st.cashDiff.amount === amount;
+    const refunded = exactDiff && st.cashDiff?.resolution === 'REFUNDED' &&
+      (code === 'POS_PAYMENT_HELD_RESOLVED' || code === 'POS_PAYMENT_UNVERIFIED' || code === 'POS_PAYMENT_ABANDONED' || code === 'POS_OP_APPLIED');
+    const kept = exactDiff && st.cashDiff?.resolution === 'KEPT' && (code === 'POS_OP_APPLIED' || code === 'POS_PAYMENT_ABANDONED');
+    if (st.clientOpId !== e.opId || !Number.isSafeInteger(amount) || (amount ?? 0) <= 0 || (!paid && !refunded && !kept)) {
       throw new ApiError(409, 'Sonuç doğrulanamadı. Para almayın veya iade yapmayın. Yöneticiyle kasa hareketlerini kontrol edin.', 'POS_PAYMENT_UNVERIFIED');
     }
     if (!await this.d.outbox.finishVerifiedPayment(e)) return;
@@ -1257,7 +1269,7 @@ export class SyncEngine {
       this.d.onTicket(ticket);
       this.reportSent(e, ticket, true);
     }
-    this.d.onEvent({ type: 'paymentVerified', entry: e, outcome: paid ? 'paid' : 'refunded' });
+    this.d.onEvent({ type: 'paymentVerified', entry: e, outcome: paid ? 'paid' : kept ? 'kept' : 'refunded' });
   }
 
   /** Fark yazılamadıysa doğrulama kararını ağ isteğinden önce kalıcılaştır. */
@@ -1306,6 +1318,9 @@ export class SyncEngine {
       await this.verifyPayment(e);
       this.kick();
       return;
+    }
+    if (c.code === 'POS_CASH_DECISION_REQUIRED' && (!c.options.includes(option) || !['pay_diff_refunded', 'pay_diff_kept'].includes(option))) {
+      throw new ApiError(409, 'Yalnızca alınmış nakdin durumunu bildirin.', 'POS_PAYMENT_CHANGED');
     }
     if (option === 'verify_payment') throw new ApiError(409, 'Ödeme değişti. Güncel kaydı kontrol edin.', 'POS_PAYMENT_CHANGED');
     if (e.cashDiffRequest && !c.options.includes(option)) throw new ApiError(409, 'Önce onaylanan kasa farkı kaydını tamamlayın.', 'POS_CASH_DIFF_PENDING');
