@@ -14,7 +14,7 @@ export interface SnapshotMap {
   home: TerminalHome;
   settings: TerminalSettings;
   ops: TerminalOps;
-  floor: FloorView;
+  floor: FloorView & { cachedFor?: string };
   package: SalePackage;
 }
 export type SnapshotKey = keyof SnapshotMap;

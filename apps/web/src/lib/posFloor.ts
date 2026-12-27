@@ -457,6 +457,8 @@ export interface TicketLock {
 
 /** GET /pos/floor: masadaki açık adisyonun özeti. */
 export interface FloorTicket {
+  /** Sunucu tutar ve adet yerine sıfır döndürür. Bu tutar bir bakiye değildir. */
+  hidden?: boolean;
   id: string;
   number: number;
   version: number;
@@ -518,13 +520,13 @@ export interface FloorView {
 
 const RANK: Record<TableState, number> = { EMPTY: 0, DIRTY: 1, WAITING: 2, OPEN: 3, BILL: 4, PAYING: 5 };
 
-export function ticketState(t: { itemCount: number; billRequestedAt: string | null; payingAt: string | null }): TableState {
+export function ticketState(t: { hidden?: boolean; itemCount: number; billRequestedAt: string | null; payingAt: string | null }): TableState {
   if (t.payingAt) return 'PAYING';
   if (t.billRequestedAt) return 'BILL';
-  return t.itemCount > 0 ? 'OPEN' : 'WAITING';
+  return t.hidden || t.itemCount > 0 ? 'OPEN' : 'WAITING';
 }
 
-export function tableState(tickets: { itemCount: number; billRequestedAt: string | null; payingAt: string | null }[], dirtyAt: string | null): TableState {
+export function tableState(tickets: { hidden?: boolean; itemCount: number; billRequestedAt: string | null; payingAt: string | null }[], dirtyAt: string | null): TableState {
   if (!tickets.length) return dirtyAt ? 'DIRTY' : 'EMPTY';
   return tickets.map(ticketState).reduce<TableState>((a, b) => (RANK[b] > RANK[a] ? b : a), 'WAITING');
 }

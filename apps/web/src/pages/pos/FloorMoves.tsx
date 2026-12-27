@@ -118,7 +118,7 @@ export function useFloorMoves(d: FloorMovesDeps): { moves: FloorMoves | undefine
   const loadSource = useCallback(
     async (spot: Spot): Promise<Ticket | null> => {
       const one = spot.table.tickets.length === 1 ? spot.table.tickets[0] : null;
-      if (!one) return null;
+      if (!one || one.hidden) return null;
       setFlow({ kind: 'loading' });
       try {
         const t = await depsRef.current.api.getTicket(one.id);
@@ -152,6 +152,7 @@ export function useFloorMoves(d: FloorMovesDeps): { moves: FloorMoves | undefine
   /** Sürükle-bırak: hedef belli; birden çok adisyonlu masada önce adisyon seçilir. */
   const drop = useCallback(
     async (from: Spot, to: Spot, mode: Mode) => {
+      if (to.table.tickets.some(t => t.hidden)) return;
       const source = await loadSource(from);
       if (!source) return;
       if (mode === 'MERGE') {

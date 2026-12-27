@@ -213,7 +213,7 @@ export function useTicketOps(d: TicketOpsDeps) {
   const closeRemoveUndo = useCallback(() => setRemoveUndo(null), []);
 
   const floorOn = flow?.kind === 'pick' || flow?.kind === 'confirm';
-  const floor = useFloor(d.api, d.live, fatal, floorOn);
+  const floor = useFloor(d.api, d.live, fatal, floorOn, d.membershipId);
 
   const local = useRef(ops?.local);
   local.current = ops?.local;

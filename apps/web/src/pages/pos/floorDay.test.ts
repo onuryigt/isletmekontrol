@@ -86,3 +86,25 @@ it('iş günü değişirken çevrimdışı kalırsa son kapanış kesin sayılma
   expect(result.current.dayStatusStale).toBe(false);
   expect(get).toHaveBeenCalledTimes(2);
 });
+
+it.each(['birinci', 'ikinci', 'eski'])('kesintide kayıt kişiye göre gösterilir (%s)', async person => {
+  const ticket = { id: 't', customerName: 'Örnek', customerLabel: 'Özel', total: 12000, itemCount: 1 };
+  const full = { ...floor, areas: [{ tables: [{ tickets: [ticket] }] }], quickTickets: [{ ...ticket, id: 'q' }] };
+  const api = { floor: vi.fn().mockResolvedValue(full) } as unknown as PosApi;
+  const first = renderHook(() => useFloor(api, live, vi.fn(), true, 'birinci'));
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  first.unmount();
+  runtime.offline = true;
+  runtime.snapshots.load.mockResolvedValueOnce(person === 'eski' ? full : runtime.snapshots.save.mock.calls[0][1]);
+  const next = renderHook(() => useFloor(api, live, vi.fn(), true, person));
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  const view = next.result.current.floor!;
+  if (person === 'birinci') {
+    expect(view.areas[0].tables[0].tickets[0]).toMatchObject(ticket);
+    expect(view.quickTickets).toHaveLength(1);
+  } else {
+    expect(view.areas[0].tables[0].tickets[0]).toMatchObject({ id: 't', hidden: true, total: 0, itemCount: 0, customerName: null, customerLabel: null });
+    expect(view.quickTickets).toHaveLength(0);
+  }
+  next.unmount();
+});

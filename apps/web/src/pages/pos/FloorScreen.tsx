@@ -164,6 +164,7 @@ export function FloorScreen({ floor, loading, dayStatusStale, error, now: server
   const verdict = useCallback(
     (from: Spot, to: Spot | null): DropMark | null => {
       if (!to || !moves || to.table.id === from.table.id) return null;
+      if (to.table.tickets.some(t => t.hidden)) return 'BAD';
       const others = to.table.tickets.filter((x) => !from.table.tickets.some((y) => y.id === x.id));
       if (!others.length) return moves.canMove ? 'MOVE_TABLE' : 'BAD';
       if (!moves.canMerge) return 'BAD';
@@ -177,7 +178,7 @@ export function FloorScreen({ floor, loading, dayStatusStale, error, now: server
     (t: FloorTable, a: FloorArea): CardDrag | undefined => {
       if (!moves || (!moves.canMove && !moves.canMerge)) return undefined;
       const one = t.tickets.length === 1 ? t.tickets[0] : null;
-      const canDrag = !!one && !lockedByOtherFn(one.lock, membershipId, now);
+      const canDrag = !!one && !one.hidden && !lockedByOtherFn(one.lock, membershipId, now);
       return {
         canDrag,
         onDragStart: (x, y) => setDrag({ from: { table: t, area: a }, x, y, over: null, mark: null }),
@@ -201,7 +202,7 @@ export function FloorScreen({ floor, loading, dayStatusStale, error, now: server
     [moves, membershipId, now, spotAt, verdict],
   );
   const markOf = (t: FloorTable): DropMark | null => (drag && drag.over?.table.id === t.id ? (drag.mark ?? 'BAD') : null);
-  const menuFor = (t: FloorTable, a: FloorArea) => (onTableMenu ? () => onTableMenu(t, a) : undefined);
+  const menuFor = (t: FloorTable, a: FloorArea) => (onTableMenu && !t.tickets.some(x => x.hidden) ? () => onTableMenu(t, a) : undefined);
 
   // Geçerli sekme: seçili bölüm yoksa ilki.
   const current = tab === MINE ? MINE : (areas.find((a) => a.id === tab)?.id ?? areas[0]?.id ?? null);
@@ -222,14 +223,16 @@ export function FloorScreen({ floor, loading, dayStatusStale, error, now: server
     const rows: { ticket: FloorTicket; label: string }[] = [];
     for (const a of floor.areas) for (const t of a.tables) for (const x of t.tickets) rows.push({ ticket: x, label: `${t.name}${x.customerName ? ` · ${x.customerName}` : ''}` });
     for (const x of floor.quickTickets) rows.push({ ticket: x, label: x.customerName ?? 'Masasız' });
-    return rows.sort((p, q) => p.ticket.openedAt.localeCompare(q.ticket.openedAt));
+    return rows.filter(row => !row.ticket.hidden).sort((p, q) => p.ticket.openedAt.localeCompare(q.ticket.openedAt));
   }, [floor]);
-  const hasOccupied = areas.some(a => a.tables.some(t => t.tickets.length));
+  const hasOccupied = areas.some(a => a.tables.some(t => t.tickets.some(x => !x.hidden)));
   const summaryTables = listTables.map(({ t }) => t);
   const occupiedCount = summaryTables.filter(t => t.tickets.length > 0).length;
   const emptyCount = summaryTables.length - occupiedCount;
+  const hiddenTotal = summaryTables.some(t => t.tickets.some(x => x.hidden));
   const areaTotal = summaryTables.reduce((sum, t) => sum + t.tickets.reduce((n, ticket) => n + ticket.total, 0), 0);
-  const openTotal = openTickets.reduce((s, r) => s + r.ticket.total, 0);
+  const restricted = areas.some(a => a.tables.some(t => t.tickets.some(x => x.hidden))) || floor?.quickTickets.some(t => t.hidden);
+  const openTotal = restricted ? null : openTickets.reduce((s, r) => s + r.ticket.total, 0);
 
   // Klavye: rakam/harf yazınca arama kutusuna; F4 hızlı satış.
   useEffect(() => {
@@ -302,7 +305,7 @@ export function FloorScreen({ floor, loading, dayStatusStale, error, now: server
             <Typography component="h1" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 800, fontSize: 25, color: ds.ink }}>{tr('Masalar', 'Tables')}</Typography>
             {areas.length > 0 && (
               <Typography variant="body2" sx={{ color: ds.ink2, fontSize: 13, fontWeight: 500 }}>
-                {query ? tr('Arama sonuçları', 'Search results') : current === MINE ? tr('Benim masalarım', 'My tables') : area?.name} · {occupiedCount}/{summaryTables.length} {tr('dolu', 'occupied')} · {tr('Açık hesap', 'Open balance')} {fmtMoney(areaTotal)}
+                {query ? tr('Arama sonuçları', 'Search results') : current === MINE ? tr('Benim masalarım', 'My tables') : area?.name} · {occupiedCount}/{summaryTables.length} {tr('dolu', 'occupied')} · {tr('Açık hesap', 'Open balance')} {hiddenTotal ? tr('Tutar gizli', 'Amount hidden') : fmtMoney(areaTotal)}
               </Typography>
             )}
           </Box>
@@ -386,7 +389,7 @@ export function FloorScreen({ floor, loading, dayStatusStale, error, now: server
               }
               sx={{ minHeight: 48, flex: { xs: '1 1 100%', sm: 'none' } }}
             >
-              {tr('Açık adisyonlar', 'Open tickets')} · {fmtMoney(openTotal)}
+              {tr('Açık adisyonlar', 'Open tickets')} · {openTotal === null ? tr('Tutar gizli', 'Amount hidden') : fmtMoney(openTotal)}
             </Button>
           )}
         </Stack>
@@ -468,7 +471,7 @@ export function FloorScreen({ floor, loading, dayStatusStale, error, now: server
             ) : !hasOccupied ? (
               <Alert severity="info">{tr('Taşınacak açık masa kalmadı.', 'There are no occupied tables left.')}</Alert>
             ) : areas.map(area => {
-              const occupied = area.tables.filter(t => t.tickets.length);
+              const occupied = area.tables.filter(t => t.tickets.some(x => !x.hidden));
               if (!occupied.length) return null;
               return (
                 <Box key={area.id} sx={{ mb: 1.5 }}>
@@ -538,7 +541,7 @@ export function FloorScreen({ floor, loading, dayStatusStale, error, now: server
 }
 
 /** Açık adisyonlar listesi: geniş ekranda yan panel, dar ekranda alttan çekmece. */
-function OpenTicketsPanel({ rows, total, now, membershipId, onTicket, onClose, staleMin }: { rows: { ticket: FloorTicket; label: string }[]; total: number; now: number; membershipId: string; onTicket(t: FloorTicket): void; onClose?(): void; staleMin?: number }) {
+function OpenTicketsPanel({ rows, total, now, membershipId, onTicket, onClose, staleMin }: { rows: { ticket: FloorTicket; label: string }[]; total: number | null; now: number; membershipId: string; onTicket(t: FloorTicket): void; onClose?(): void; staleMin?: number }) {
   const ds = useDs();
   const { t: tr } = useLanguage();
   return (
@@ -548,7 +551,7 @@ function OpenTicketsPanel({ rows, total, now, membershipId, onTicket, onClose, s
           {tr('Açık adisyonlar', 'Open tickets')} ({rows.length})
         </Typography>
         <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums', color: ds.ink2 }} aria-label={tr('Açık toplam', 'Open total')}>
-          {fmtMoney(total)}
+          {total === null ? tr('Tutar gizli', 'Amount hidden') : fmtMoney(total)}
         </Typography>
         {onClose && (
           <IconButton onClick={onClose} aria-label={tr('Açık adisyonları kapat', 'Close')} sx={{ width: 48, height: 48 }}>
@@ -752,6 +755,7 @@ export function TableCard({
   });
   const timer = colorFor(timerMinutes(t.tickets, area.colorBase, now), rules);
   const recentBill = state === 'BILL' && t.tickets.some(x => x.billPrintedAt && now - Date.parse(x.billPrintedAt) < 5 * 60_000);
+  const hidden = t.tickets.some(x => x.hidden);
   const total = t.tickets.reduce((s, x) => s + x.total, 0);
   const guests = t.tickets.reduce((s, x) => s + (x.guestCount ?? 0), 0);
   const last = t.tickets.map((x) => x.lastOrderAt).filter(Boolean).sort().pop() ?? null;
@@ -770,7 +774,7 @@ export function TableCard({
     `${showArea ? `${area.name}, ` : ''}${t.name}`,
     stateLabel(state, TABLE_STATE_LABEL[state]),
     t.tickets.length > 1 ? `${t.tickets.length} adisyon` : null,
-    total ? fmtMoney(total) : null,
+    hidden ? tr('Tutar gizli', 'Amount hidden') : total ? fmtMoney(total) : null,
     state === 'EMPTY' && t.seats ? `${t.seats} ${tr('kişilik', 'seats')}` : null,
     guests ? `${guests} kişi` : null,
     minutes !== null ? `${durationText(minutes)} açık` : null,
@@ -859,7 +863,7 @@ export function TableCard({
             {t.tickets.length > 1 && badge(`${t.tickets.length}×`, 'info')}
           </Stack>
         </Stack>
-        {t.tickets.map(row => <FiscalBadge key={row.id} id={row.id} />)}
+        {t.tickets.filter(row => !row.hidden).map(row => <FiscalBadge key={row.id} id={row.id} />)}
         {printed && badge(tr('Hesap basıldı', 'Bill printed'), 'info')}
         {state === 'EMPTY' ? (
           <Stack spacing={0.25} sx={{ maxWidth: '100%' }}>
@@ -871,7 +875,7 @@ export function TableCard({
         ) : (
           <>
             <Typography noWrap sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums', fontSize: compact ? 14 : 16, maxWidth: '100%' }}>
-              {fmtMoney(total)}
+              {hidden ? tr('Tutar gizli', 'Amount hidden') : fmtMoney(total)}
             </Typography>
             <Stack direction="row" spacing={1} sx={{ color: ds.ink2, fontSize: 12, flexWrap: 'wrap' }} component="span">
               {guests > 0 && (
