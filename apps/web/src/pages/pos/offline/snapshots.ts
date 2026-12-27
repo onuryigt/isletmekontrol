@@ -263,8 +263,9 @@ export class Snapshots {
   }
 
   /** Sunucunun açık adisyon listesi: listede olmayan (kapanmış) eski kayıtlar düşer. */
-  saveOpenTickets(list: Ticket[], limitedTo?: string, before?: ReadonlyMap<string, number>): Promise<void> {
-    return this.writeTickets((m, closed) => {
+  async saveOpenTickets(list: Ticket[], limitedTo?: string, before?: ReadonlyMap<string, number>): Promise<Ticket[]> {
+    let accepted: Ticket[] = [];
+    await this.writeTickets((m, closed) => {
       const ids = new Set(list.map((t) => t.id));
       for (const id of Object.keys(m)) {
         // Süzülmüş yanıtta başka görevlinin adisyonunun yokluğu kapanış kanıtı değildir.
@@ -273,6 +274,9 @@ export class Snapshots {
       }
       for (const t of list) {
         if (t.status !== 'OPEN') continue;
+        // İstek sürerken başka sekme bu hesabı devretti veya açık listesinden düşürdü.
+        // Yeni bir sorgu tekrar doğrulamadan eski tutarı kesintide kullanılabilir kılma.
+        if (before?.has(t.id) && !m[t.id]) continue;
         const gone = closed[t.id];
         if (gone) {
           if (t.version <= gone.ticket.version) continue;
@@ -282,7 +286,10 @@ export class Snapshots {
         // Liste özeti kalemsiz gelebilir: elde daha zengin hal varsa korunur.
         if (!prev || ((t.version > prev.version || (t.version === prev.version && !losesSent(prev, t))) && (t.lines?.length || !prev.lines?.length))) m[t.id] = t;
       }
+      // Ekrana da aynı işlemde geçerli kalan satırları ver.
+      accepted = list.filter(t => t.status === 'OPEN' && !!m[t.id]);
     });
+    return accepted;
   }
 
   removeTicket(id: string): Promise<void> {

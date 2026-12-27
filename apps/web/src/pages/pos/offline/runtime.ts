@@ -281,6 +281,12 @@ export class OfflineRuntime {
   private revokes = new Map<string, string>();
   private lastState: ConnSnapshot['state'];
   private started = false;
+  private initialTickets: Promise<void> = Promise.resolve();
+
+  /** Açılıştaki sunucu yanıtını kuyrukla birleştirmeden önce eski bakiyeleri öğren. */
+  async waitForTicketHistory() {
+    await Promise.all([this.outbox.ready, this.initialTickets]);
+  }
   private onNoticeLogin?: () => void;
   private waitingForFirstReply = false;
   get running() { return this.started; }
@@ -673,8 +679,8 @@ export class OfflineRuntime {
     }
     // Tarayıcının ilk 'online' bilgisi buluta erişimi kanıtlamaz. Eski adisyonları
     // geçici olarak 'sending' durumuna sokup kesintide satırları kilitleme.
-    const known = Promise.all([this.snapshots.openTickets(), this.snapshots.closedTickets()]).then((lists) => lists.flat().forEach((t) => this.engine.noteTicket(t)));
-    void Promise.all([this.outbox.ready, known]).then(() => {
+    this.initialTickets = Promise.all([this.snapshots.openTickets(), this.snapshots.closedTickets()]).then((lists) => lists.flat().forEach((t) => this.engine.noteTicket(t)));
+    void this.waitForTicketHistory().then(() => {
       if (!this.started) return;
       if (!this.outbox.size) this.waitingForFirstReply = false;
       else if (!this.conn.offline) {

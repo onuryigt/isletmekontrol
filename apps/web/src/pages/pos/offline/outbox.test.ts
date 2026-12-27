@@ -394,3 +394,20 @@ it('garson, açan kişi, sahipsiz hesap ve eski cihaz ayrımında kişi iznini k
   await s.saveOps('desk', 'other', { can: { viewAllTickets: true } } as never);
   expect(await s.visibleCached('desk', 'other', rows)).toEqual(rows);
 });
+
+it.each(['ali', undefined])('başka sekmede devredilen hesabı geç liste kesinti kopyasına geri eklemez (%s)', async scope => {
+  const factory = new IDBFactory();
+  const a = new Snapshots(createPosDb(factory));
+  const b = new Snapshots(createPosDb(factory));
+  const old = { id: 'devir', version: 3, status: 'OPEN', ownerMembershipId: 'ali', lines: [] };
+  const other = { ...old, id: 'diger' };
+  await a.saveOpenTickets([old, other] as never[]);
+  const before = await a.openVersions();
+  await b.removeTicket(old.id);
+  await a.saveOpenTickets([old, other] as never[], scope, before);
+  const reopened = new Snapshots(createPosDb(factory));
+  expect(await reopened.ticket(old.id)).toBeNull();
+  expect(await reopened.ticket(other.id)).toMatchObject(other);
+  await a.saveOpenTickets([{ ...old, version: 5 }, other] as never[], scope, await a.openVersions());
+  expect(await reopened.ticket(old.id)).toMatchObject({ version: 5 });
+});

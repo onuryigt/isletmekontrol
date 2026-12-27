@@ -4,8 +4,9 @@
  */
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { IDBFactory } from 'fake-indexeddb';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 
+import { Snapshots } from './offline/snapshots';
 import type { Ticket } from '../../lib/pos';
 import { offlineServer, renderPos } from './offlineTestKit';
 
@@ -16,10 +17,11 @@ afterEach(() => {
 });
 
 it.each([
-  ['kısa dönüşte', false, false],
-  ['sayfa yenilenince', true, false],
-  ['cihaz deposu boşken sayfa yenilenince', true, true],
-] as const)('yanıtı kaybolan ürün %s iki kez sayılmaz', async (_ad, yenile, bosDepo) => {
+  ['kısa dönüşte', false, false, false],
+  ['sayfa yenilenince', true, false, false],
+  ['cihaz deposu boşken sayfa yenilenince', true, true, false],
+  ['kayıtlar geç okunurken sayfa yenilenince', true, false, true],
+] as const)('yanıtı kaybolan ürün %s iki kez sayılmaz', async (_ad, yenile, bosDepo, yavas) => {
   const factory = new IDBFactory();
   const srv = offlineServer();
   const asil = srv.fetchImpl;
@@ -58,7 +60,22 @@ it.each([
   srv.net.down = false;
   if (yenile) {
     ekran.unmount();
-    renderPos(srv, { signedIn: true, factory: bosDepo ? new IDBFactory() : factory });
+    if (yavas) {
+      let birak!: () => void;
+      const bekle = new Promise<void>(resolve => { birak = resolve; });
+      const oku = Snapshots.prototype.openTickets;
+      const gecikme = vi.spyOn(Snapshots.prototype, 'openTickets').mockImplementationOnce(async function (this: Snapshots) {
+        const rows = await oku.call(this);
+        await bekle;
+        return rows;
+      });
+      try {
+        renderPos(srv, { signedIn: true, factory });
+        await screen.findByRole('button', { name: /^Çay, ₺/ }, uzun);
+        await waitFor(() => expect(gecikme).toHaveBeenCalled(), uzun);
+        expect(kilit).toBe(once);
+      } finally { birak(); gecikme.mockRestore(); }
+    } else renderPos(srv, { signedIn: true, factory: bosDepo ? new IDBFactory() : factory });
   } else window.dispatchEvent(new Event('online'));
   await waitFor(() => expect(kilit).toBeGreaterThan(once), uzun);
   await act(async () => { await new Promise((r) => setTimeout(r, 500)); });

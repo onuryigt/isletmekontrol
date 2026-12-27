@@ -1172,3 +1172,86 @@ it('başka adisyonun devri açılışta bekleyen hızlı satışı silmez', asyn
     expect(sessionStorage.getItem(`ik.pos.active.${terminal.id}`)).toBe(open.id);
   } finally { watched.mockRestore(); }
 });
+
+it.each(['liste', 'kesinti'])('başka sekmede devredilen hesap geri gelmez (%s)', async phase => {
+  const s = server();
+  const first = renderPos(s.routes);
+  await addTea();
+  first.unmount();
+  sessionStorage.removeItem(`ik.pos.active.${terminal.id}`);
+  const open = { ...s.ticket!, ownerMembershipId: session.staff.membershipId };
+  const other = { ...open, id: 'other', number: 13 };
+  let delayed = false;
+  let finish!: (rows: Ticket[]) => void;
+  const pending = new Promise<Ticket[]>(resolve => { finish = resolve; });
+  s.routes['GET /pos/tickets'] = () => delayed ? pending : [open, other];
+  const { OfflineRuntime } = await import('./offline/runtime');
+  const { Snapshots } = await import('./offline/snapshots');
+  const watched = vi.spyOn(OfflineRuntime.prototype, 'onUi');
+  try {
+    const api = renderPos(s.routes);
+    const button = await screen.findByRole('button', { name: 'Bekleyenler (2)' });
+    const rt = watched.mock.contexts.at(-1);
+    if (!(rt instanceof OfflineRuntime)) throw new Error('Kasa başlatılamadı');
+    await waitFor(async () => expect(await rt.snapshots.ticket(open.id)).not.toBeNull());
+    const count = api.find('GET', '/pos/tickets').length;
+    delayed = true;
+    await userEvent.click(button);
+    await waitFor(() => expect(api.find('GET', '/pos/tickets').length).toBeGreaterThan(count));
+    if (phase === 'kesinti') {
+      await act(async () => { finish([open, other]); });
+      const resume = await screen.findByRole('button', { name: 'Adisyon #12 devam et' });
+      await new Snapshots(rt.db).removeTicket(open.id);
+      s.routes['GET /pos/tickets'] = s.routes['GET /pos/tickets/t1'] = () => { throw new TypeError('Çevrimdışı'); };
+      await userEvent.click(resume);
+      await waitFor(() => expect(api.find('GET', '/pos/tickets/t1').length).toBeGreaterThan(0));
+      await screen.findByText(/Hesap tutarı doğrulanamadı/);
+      expect(screen.getByRole('heading', { name: 'Yeni satış' })).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeDisabled();
+      expect(await rt.snapshots.ticket(open.id)).toBeNull();
+      return;
+    }
+    await new Snapshots(rt.db).removeTicket(open.id);
+    await act(async () => { finish([open, other]); });
+    expect(await screen.findByRole('button', { name: 'Adisyon #13 devam et' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Adisyon #12 devam et' })).toBeNull();
+    expect(await rt.snapshots.ticket(open.id)).toBeNull();
+  } finally { watched.mockRestore(); }
+});
+
+it.each([true, false])('açılışta bağlantı koparsa yalnız hâlâ kayıtlı satış geri gelir (devredildi: %s)', async removed => {
+  const s = server();
+  const first = renderPos(s.routes);
+  await addTea();
+  first.unmount();
+  const open = { ...s.ticket!, ownerMembershipId: session.staff.membershipId };
+  const { IDBFactory } = await import('fake-indexeddb');
+  const { createPosDb } = await import('./offline/idb');
+  const { Snapshots } = await import('./offline/snapshots');
+  const factory = new IDBFactory();
+  const db = createPosDb(factory);
+  const other = new Snapshots(db);
+  await other.saveTicket(open);
+  const key = `ik.pos.active.${terminal.id}`;
+  expect(sessionStorage.getItem(key)).toBe(open.id);
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  s.routes['GET /pos/tickets/t1'] = async () => { await pending; throw new TypeError('Çevrimdışı'); };
+  s.routes['GET /pos/tickets'] = async () => { await pending; throw new TypeError('Çevrimdışı'); };
+  vi.stubGlobal('indexedDB', factory);
+  try {
+    const api = renderPos(s.routes);
+    await waitFor(() => expect(api.find('GET', '/pos/tickets/t1').length).toBeGreaterThan(0));
+    if (removed) await other.removeTicket(open.id);
+    await act(async () => { release(); });
+    if (removed) {
+      await waitFor(() => expect(sessionStorage.getItem(key)).toBeNull(), { timeout: 2500 });
+      expect(screen.getByRole('heading', { name: 'Yeni satış' })).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeDisabled();
+      expect(await other.ticket(open.id)).toBeNull();
+    } else {
+      expect(await screen.findByRole('heading', { name: 'Adisyon #12' })).toBeVisible();
+      expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺15,00');
+    }
+  } finally { release(); vi.unstubAllGlobals(); db.close(); }
+});

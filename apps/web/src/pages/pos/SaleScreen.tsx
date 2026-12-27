@@ -226,18 +226,22 @@ export function SaleScreen({
     const want = id;
     restoringId.current = want;
     void (async () => {
-      await rt.outbox.ready;
+      await rt.waitForTicketHistory();
+      if (restoringId.current !== want) return;
       const open = rt.outbox.entries().find((e) => e.ticketId === want && e.kind === 'OPEN');
-      let known = open ? rt.localTicket(open) : await rt.latestCachedTicket(want);
+      let known: Ticket | null = null;
       let confirmed = false;
-      if (!open && !rt.offline) {
+      if (open) known = rt.localTicket(open);
+      else if (rt.offline) known = await rt.latestCachedTicket(want, undefined, { requireListed: true });
+      else {
         // Yerel kayıt eksik ya da eski olabilir. Açık listeyi beklemeden bu satışı doğrula.
         try {
           known = await api.getTicket(want);
           confirmed = true;
         } catch (err) {
           if (onFatal(err)) return;
-          if (!isRetryable(err)) known = null;
+          // İstek beklerken başka sekme bu hesabı devretmiş olabilir. Son kaydı şimdi oku.
+          known = isRetryable(err) ? await rt.latestCachedTicket(want, undefined, { requireListed: true }) : null;
         }
       }
       if (known && !confirmed && !(await visibleCached([known])).length) known = null;
@@ -657,8 +661,8 @@ export function SaleScreen({
       const local = await visibleCached(rt.localTickets());
       if (!current()) return;
       openRead.current.shown = n;
-      setOpenTickets(stillOpen([...list, ...local]));
-      void rt.snapshots.saveOpenTickets(list, limitedTo, before);
+      const accepted = await rt.snapshots.saveOpenTickets(list, limitedTo, before);
+      if (current()) setOpenTickets(stillOpen([...accepted, ...local]));
     } catch (err) {
       if (onFatal(err) || !current()) return;
       if (canReadSnapshot(err)) {
@@ -1294,13 +1298,24 @@ export function SaleScreen({
         const rows = await api.listTickets(mode);
         const local = mode === 'OPEN' ? await visibleCached(rt.localTickets()) : [];
         if (request !== drawerRequest.current) return;
-        const all = mode === 'OPEN' ? stillOpen([...rows, ...local]) : rows;
-        setDrawerTickets(all);
-        if (mode === 'OPEN' && n >= openRead.current.shown) {
-          openRead.current.shown = n;
-          setOpenTickets(all);
-          void rt.snapshots.saveOpenTickets(rows, limitedTo, before);
+        if (mode !== 'OPEN') {
+          setDrawerTickets(rows);
+          return;
         }
+        let accepted: Ticket[] | undefined;
+        if (n >= openRead.current.shown) {
+          openRead.current.shown = n;
+          accepted = await rt.snapshots.saveOpenTickets(rows, limitedTo, before);
+          if (request !== drawerRequest.current) return;
+        }
+        if (!accepted || n < openRead.current.shown) {
+          const latest = await lastKnownOpen();
+          if (request === drawerRequest.current) setDrawerTickets(latest);
+          return;
+        }
+        const all = stillOpen([...accepted, ...local]);
+        setDrawerTickets(all);
+        setOpenTickets(all);
       } catch (err) {
         if (onFatal(err) || request !== drawerRequest.current) return;
         if (canReadSnapshot(err)) {
@@ -1378,7 +1393,14 @@ export function SaleScreen({
         }
         if (stale()) return;
         if (t && canReadSnapshot(err)) {
-          const known = (await rt.latestCachedTicket(t.id, t)) ?? t;
+          // Liste açıkken başka sekme hesabı devretmiş olabilir. Ekrandaki eski satır kanıt değildir.
+          const known = await rt.latestCachedTicket(t.id, t, { requireListed: true });
+          if (stale()) return;
+          if (!known) {
+            setNotice({ severity: 'warning', text: tr('Hesap tutarı doğrulanamadı. Bağlantı gelene kadar ödeme almayın.', 'The total could not be verified. Wait for the connection before taking payment.') });
+            void loadOpen();
+            return;
+          }
           if (!(await visibleCached([known])).length || stale()) return;
           if (known.status !== 'OPEN' || rt.outbox.closedTickets().has(known.id)) {
             setNotice({ severity: 'warning', text: tr(`Adisyon #${known.number} artık açık değil.`, 'Ticket #{n} is closed.').replace('{n}', String(known.number)) });
