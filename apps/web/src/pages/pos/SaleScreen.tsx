@@ -626,6 +626,7 @@ export function SaleScreen({
     return stillOpen(await visibleCached([...latest, ...rt.localTickets().filter((t) => !ids.has(t.id))]));
   }, [rt, stillOpen, visibleCached]);
   /** Art arda okumalarda geç gelen eski yanıt yeni listenin (ve kesinti kopyasının) üstüne yazmasın. */
+  const limitedTo = opsCtl.ops?.can.viewAllTickets === true ? undefined : session.staff.membershipId;
   const loadOpen = useCallback(async () => {
     const n = ++openRead.current.asked;
     try {
@@ -635,7 +636,7 @@ export function SaleScreen({
       if (n < openRead.current.shown) return;
       openRead.current.shown = n;
       setOpenTickets(stillOpen([...list, ...local]));
-      void rt.snapshots.saveOpenTickets(list);
+      void rt.snapshots.saveOpenTickets(list, limitedTo);
     } catch (err) {
       if (onFatal(err)) return;
       if (canReadSnapshot(err)) {
@@ -643,7 +644,7 @@ export function SaleScreen({
         if (n >= openRead.current.shown) setOpenTickets(rows);
       }
     }
-  }, [api, onFatal, rt, lastKnownOpen, visibleCached, stillOpen]);
+  }, [api, onFatal, rt, lastKnownOpen, visibleCached, stillOpen, limitedTo]);
   loadOpenRef.current = loadOpen;
   useEffect(() => {
     void loadOpen();
@@ -1275,7 +1276,7 @@ export function SaleScreen({
         if (mode === 'OPEN' && n >= openRead.current.shown) {
           openRead.current.shown = n;
           setOpenTickets(all);
-          void rt.snapshots.saveOpenTickets(rows);
+          void rt.snapshots.saveOpenTickets(rows, limitedTo);
         }
       } catch (err) {
         if (onFatal(err) || request !== drawerRequest.current) return;
@@ -1291,7 +1292,7 @@ export function SaleScreen({
         if (request === drawerRequest.current) setDrawerLoading(false);
       }
     },
-    [api, onFatal, rt, lastKnownOpen, visibleCached, stillOpen, setDrawer],
+    [api, onFatal, rt, lastKnownOpen, visibleCached, stillOpen, setDrawer, limitedTo],
   );
 
   const [closedPreview, setClosedPreview] = useState<Ticket | null>(null);

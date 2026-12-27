@@ -169,6 +169,33 @@ describe('anlık görüntüler ve eşitleme günlüğü', () => {
     expect(await new Snapshots(db).closedTickets()).toMatchObject([{ id: 'a', status: 'PAID' }]);
   });
 
+  it.each(['OPEN', 'PAID'])('yazılamayan sürüm 8 başka sekmenin açık 7 kaydından yenidir (%s)', async status => {
+    const factory = new IDBFactory();
+    const db = createPosDb(factory);
+    const a = new Snapshots(db), b = new Snapshots(createPosDb(factory));
+    const ticket = { id: 'a', number: 1, version: 6, status: 'OPEN', lines: [] };
+    await a.saveTicket(ticket as never);
+    vi.spyOn(db, 'updateSnapshotPair').mockRejectedValueOnce(new Error('yazılamadı'));
+    await a.saveTicket({ ...ticket, version: 8, status } as never);
+    await b.saveTicket({ ...ticket, version: 7 } as never);
+    await a.saveTicket({ ...ticket, id: 'b' } as never);
+    if (status === 'OPEN') expect(await b.ticket('a')).toMatchObject({ version: 8 });
+    else {
+      expect(await b.ticket('a')).toBeNull();
+      expect(await b.closedTickets()).toMatchObject([{ id: 'a', version: 8 }]);
+    }
+  });
+
+  it('süzülmüş liste yalnız görevlinin artık açık olmayan hesaplarını düşürür', async () => {
+    const s = new Snapshots(memoryDb());
+    for (const id of ['ali', 'ayse']) {
+      await s.saveTicket({ id, ownerMembershipId: id, version: 1, status: 'OPEN', lines: [] } as never);
+    }
+    await s.saveOpenTickets([], 'ali');
+    expect(await s.ticket('ali')).toBeNull();
+    expect(await s.ticket('ayse')).toMatchObject({ id: 'ayse' });
+  });
+
   it.each([1, 3])('geçici yazma hatasından sonra diğer sekmenin kapanışını geri almaz (sürüm %i)', async version => {
     const factory = new IDBFactory();
     const db = createPosDb(factory);
@@ -283,6 +310,13 @@ describe('Kayıtlı adisyonların görünürlüğü', () => {
   const rows = [mine, other, { waiterMembershipId: null }];
   const visible = (s: Snapshots) => s.visibleCached('desk', 'me', rows);
 
+  it('işlem ayarı hiç alınamamışsa başka görevlinin tutarını göstermez', async () => {
+    const s = new Snapshots(memoryDb());
+    expect(await visible(s)).toEqual([mine]);
+    expect(await s.visibleCached('desk', 'me', [{}, { ownerMembershipId: 'other' }, { ownerMembershipId: null }]))
+      .toEqual([{ ownerMembershipId: null }]);
+  });
+
   it('sunucu erişimi reddedince eski izin diskten tekrar gelmez', async () => {
     const factory = new IDBFactory();
     const s = new Snapshots(createPosDb(factory));
@@ -307,7 +341,7 @@ describe('Kayıtlı adisyonların görünürlüğü', () => {
     await s.saveOps('desk', 'me', { can: {} } as never);
     expect(await visible(s)).toEqual(rows);
     await s.saveOps('desk', 'me', null);
-    expect(await visible(s)).toEqual(rows);
+    expect(await visible(s)).toEqual([mine]);
   });
 });
 
@@ -324,5 +358,6 @@ it('garson, açan kişi, sahipsiz hesap ve eski cihaz ayrımında kişi iznini k
     { ownerMembershipId: 'ali', fromHub: true },
   ];
   expect(await s.visibleCached('desk', 'ali', rows)).toEqual([rows[0], rows[2], rows[3], rows[6]]);
+  await s.saveOps('desk', 'other', { can: { viewAllTickets: true } } as never);
   expect(await s.visibleCached('desk', 'other', rows)).toEqual(rows);
 });
