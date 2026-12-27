@@ -1409,5 +1409,5 @@ export async function runPayment(env: PayEnv): Promise<Record<string, unknown>> 
   }
 }
 
-export { assertMethodRole, findMethod, requireOpenTill, requireTakePayment, writeReturnSale };
+export { assertMethodRole, findMethod, requireOpenTill, writeReturnSale };
 export type { PosSettingsValues };

@@ -152,4 +152,21 @@ describe('yalnız kendi adisyonları', () => {
     const res = await k.W().post(`/pos/tickets/${from.id}/commands`).send({ clientOpId: randomUUID(), version: moved.ticket.version, type: 'UNDO_MOVE', eventId: rows[0].id }).expect(403);
     expect(res.body.code).toBe('POS_TICKET_NOT_YOURS');
   });
+
+  it('devredilen adisyondaki ödemenin sonucu söylenir, adisyonun içeriği gelmez', async () => {
+    await deny(k.cashier.membershipId);
+    const cash = k.methods.cash.id;
+    const t = await k.ticketWith(k.W(), [[k.items.kebap, 1]]);
+    const paid = randomUUID(), lost = randomUUID();
+    await k.W().post(`/pos/tickets/${t.id}/commands`).send({ clientOpId: paid, version: t.version, type: 'PAY', paymentMethodId: cash, mode: 'AMOUNT', amount: 1_000 }).expect(200);
+    const own = (await k.W().get(`/pos/ops/${paid}`).expect(200)).body;
+    expect(own).toMatchObject({ applied: true, ticket: { id: t.id } });
+    expect(own.hidden).toBeUndefined();
+    await k.db.query('UPDATE pos_tickets SET waiter_membership_id = $2 WHERE id = $1', [t.id, k.manager.membershipId]);
+    await k.W().get(`/pos/tickets/${t.id}`).expect(403);
+    expect((await k.W().get(`/pos/ops/${paid}`).expect(200)).body).toMatchObject({ applied: true, ticket: null, hidden: true, payment: { status: 'SUCCESS', amount: 1_000 } });
+    const closed = (await k.W().post(`/pos/ops/${lost}/abandon`).send({ ticketId: t.id, startedByMembershipId: k.cashier.membershipId, amount: 500 }).expect(200)).body;
+    expect(closed).toMatchObject({ applied: false, abandoned: {}, ticket: null, hidden: true });
+    expect((await k.M().get(`/pos/ops/${paid}`).expect(200)).body).toMatchObject({ applied: true, ticket: { id: t.id } });
+  });
 });

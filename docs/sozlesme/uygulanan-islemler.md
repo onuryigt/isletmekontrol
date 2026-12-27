@@ -36,6 +36,8 @@ Ana kasadan geçen nakdin **tamamı** kasa farkına yazıldıysa (`held.applied 
 
 `GET /pos/ops/:clientOpId` yanıtını şubede oturum açmış her personel okur; başlatan kişi olması gerekmez.
 
+Personel yalnız kendi adisyonlarını görebiliyorsa ve adisyon başkasınınsa (ödemeden sonra devredilmiş de olabilir) hem bu yanıtta hem kapatmada `ticket: null, hidden: true` gelir. Ödemenin sonucu yine tam söylenir: ekran tablodaki kararı uygular, niyet kaydını kapatır ve adisyonu açmadan masalara döner.
+
 `applied: false` tek başına **kesin değildir**: istek hâlâ yolda olabilir. Kesin sonuç için:
 
 ```

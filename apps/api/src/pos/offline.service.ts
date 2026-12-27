@@ -32,6 +32,7 @@ import { type MemberAccess, starterName } from './members';
 import { PAYMENT_ABANDONED } from './ops-policy';
 import { inCashDiffText, lockPayChain, remainingChain, remainingPaymentKey, restDiffKey, restDiffs } from './pay-chain';
 import { requireTakePayment } from './payments';
+import { OWNER_FIELDS, seesTicket } from './ticket-visibility';
 import { verifyPin } from './pin-check';
 import type { StaffCtx, TerminalCtx } from './pos-auth.service';
 import { terminalSettings } from './profiles.service';
@@ -755,7 +756,7 @@ export class PosOfflineService {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const ev = await tx.posTicketEvent.findUnique({
         where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId } },
-        select: { ticketId: true, type: true, createdAt: true, offline: true, actorName: true, ticket: { select: { branchId: true } } },
+        select: { ticketId: true, type: true, createdAt: true, offline: true, actorName: true, ticket: { select: { branchId: true, ...OWNER_FIELDS } } },
       });
       const diff = await tx.posCashDiff.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId } } });
       // Kalan fark: kimliğin kendi kalanı ya da (türetilmişse) asıl kimliğin kalanı.
@@ -768,11 +769,14 @@ export class PosOfflineService {
       const cashDiffRest = diff ? diffView(rest) : null;
       // Başka şubenin işlemi görünmez (aynı hesapta da).
       if (!ev || ev.ticket.branchId !== ctx.branchId) return { clientOpId, applied: false as const, acceptsStartedBy: true as const, cashDiff, print: printJobs.length ? { status: requestStatus(printJobs), jobs: printJobs } : null };
-      const ticket = await this.tickets.viewIn(tx, ctx, ev.ticketId);
+      // Kişiye kapalı adisyonda (bu arada başkasına devredilmiş olabilir) paranın sonucu yine söylenir, adisyonun içeriği gelmez.
+      const seen = seesTicket(ctx, ev.ticket);
+      const ticket = seen ? await this.tickets.viewIn(tx, ctx, ev.ticketId) : null;
+      const hidden = seen ? {} : { hidden: true as const };
       // "Alınmadı" diye kapatılmış ödeme uygulanmamıştır ve artık uygulanamaz.
-      if (ev.type === PAYMENT_ABANDONED) return { clientOpId, applied: false as const, abandoned: { at: ev.createdAt, byName: ev.actorName }, ticketId: ev.ticketId, ticket, cashDiff, ...(cashDiffRest ? { cashDiffRest } : {}), print: null };
+      if (ev.type === PAYMENT_ABANDONED) return { clientOpId, applied: false as const, abandoned: { at: ev.createdAt, byName: ev.actorName }, ticketId: ev.ticketId, ticket, ...hidden, cashDiff, ...(cashDiffRest ? { cashDiffRest } : {}), print: null };
       const payment = await tx.posTicketPayment.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId } }, select: { id: true, kind: true, name: true, amount: true, tendered: true, change: true, status: true, offline: true, matchStatus: true } });
-      return { clientOpId, applied: true as const, type: ev.type, ticketId: ev.ticketId, appliedAt: ev.createdAt, offline: ev.offline, ticket, payment, cashDiff, print: printJobs.length ? { status: requestStatus(printJobs), jobs: printJobs } : null };
+      return { clientOpId, applied: true as const, type: ev.type, ticketId: ev.ticketId, appliedAt: ev.createdAt, offline: ev.offline, ticket, ...hidden, payment, cashDiff, print: printJobs.length ? { status: requestStatus(printJobs), jobs: printJobs } : null };
     }, { snapshot: true });
   }
 
