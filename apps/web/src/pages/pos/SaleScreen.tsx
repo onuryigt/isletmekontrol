@@ -667,11 +667,21 @@ export function SaleScreen({
       if (onFatal(err) || !current()) return;
       if (canReadSnapshot(err)) {
         const rows = await lastKnownOpen();
-        if (current()) setOpenTickets(rows);
+        if (current()) {
+          openRead.current.shown = n;
+          setOpenTickets(rows);
+        }
       }
     }
   }, [api, onFatal, rt, lastKnownOpen, visibleCached, stillOpen, limitedTo]);
   loadOpenRef.current = loadOpen;
+  // Kesintide diğer kasanın açtığı hesabı göstermek için 30 saniyelik sorguyu bekleme.
+  const hubList = off.offline && rt.hub.role === 'client' ? rt.hub.mirror : null;
+  const hubBoot = hubList?.boot;
+  const hubVersion = hubList?.version;
+  useEffect(() => {
+    if (hubBoot) void loadOpenRef.current();
+  }, [hubBoot, hubVersion]);
   useEffect(() => {
     void loadOpen();
     const t = setInterval(() => void loadOpen(), OPEN_POLL_MS);
@@ -1394,7 +1404,8 @@ export function SaleScreen({
         if (stale()) return;
         if (t && canReadSnapshot(err)) {
           // Liste açıkken başka sekme hesabı devretmiş olabilir. Ekrandaki eski satır kanıt değildir.
-          const known = await rt.latestCachedTicket(t.id, t, { requireListed: true });
+          // Kesintide yalnız ana kasada açılan hesap bu cihazın deposunda yoktur. Güncel yayından doğrula.
+          const known = (await rt.latestCachedTicket(t.id, t, { requireListed: true })) ?? rt.hub.hubTicket(t.id);
           if (stale()) return;
           if (!known) {
             setNotice({ severity: 'warning', text: tr('Hesap tutarı doğrulanamadı. Bağlantı gelene kadar ödeme almayın.', 'The total could not be verified. Wait for the connection before taking payment.') });
