@@ -23,6 +23,7 @@ import { applyChannel } from '../delivery/channels';
 import { CallDto, CartLineDto, FeedbackDto, TrackDto, GuestDto, RequestDto, VisitDto } from '../delivery/delivery.dto';
 import { DeliveryDrivers, Scope } from '../delivery/drivers';
 import { json, settings } from '../delivery/settings';
+import { inBranchOrder } from '../branch-order/branch-order';
 import { loadMenuDefs } from '../option-defs';
 import { sha256, StaffCtx, TerminalCtx } from '../pos-auth.service';
 import { applyPromotions } from '../promotions';
@@ -156,10 +157,10 @@ export class QrService {
       const surface = term ? 'KIOSK' : app ? 'APP' : 'QR';
       const minimum = qr.showRequestPrice ? threshold : undefined;
       const { businessId } = branch;
-      const rows = await tx.posMenuItem.findMany({
+      const rows = await inBranchOrder(tx, s.branchId, await tx.posMenuItem.findMany({
         where: { businessId, active: true, archivedAt: null, openPrice: false },
         include: { menuCategory: { select: { name: true, nameI18n: true } } }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }]
-      });
+      }));
       const defs = await loadMenuDefs(tx, businessId, s.branchId, null);
       await applyChannel(tx, s.branchId, priceSourceOf({ qr, kiosk: kioskCfg, app: appCfg }, surface), defs, s.tableId);
       // M22: kanalda kapalı kategori (ve bütün alt kategorileri) listelenmez. M11: ürün kategori yoluyla gruplanır.

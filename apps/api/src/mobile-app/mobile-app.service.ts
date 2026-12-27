@@ -267,7 +267,7 @@ export class MobileAppService {
         payments: this.pay.driver,
         /** Girişten önce sırayla gösterilen tanıtım; boşsa doğrudan giriş açılır. */
         intro: intro.map((c) => ({ id: c.id, title: c.title, body: c.body, imageUrl: c.imageUrl, linkUrl: c.linkUrl, updatedAt: c.updatedAt })),
-        features: { intro: true, articles: true, branchInfo: true, suggestions: active.includes('POS') },
+        features: { intro: true, articles: true, branchInfo: true, suggestions: active.includes('POS'), coupons: active.includes('POS') },
       };
     });
   }

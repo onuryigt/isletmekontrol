@@ -8112,6 +8112,8 @@ model PosTerminal {
   billPrinterId    String?   @map("bill_printer_id") @db.Uuid
   printBridgeId    String?   @map("print_bridge_id") @db.Uuid
   paymentDrawerEnabled Boolean @default(true) @map("payment_drawer_enabled")
+  /// Masasız satışın gelir merkezi (`PosRevenueCenter`).
+  revenueCenterId  String?   @map("revenue_center_id") @db.Uuid
   // ---- D1-13/D1-11: personel oturumunun sunucuda bitirilmesi, PIN'le doğrudan giriş ----
   /// Bu andan önce (dahil) bu terminalde verilmiş personel oturumları geçersiz ("Kilitle").
   staffSessionsValidAfter DateTime? @map("staff_sessions_valid_after")
@@ -8762,6 +8764,8 @@ model PosTicket {
   customerErasedAt     DateTime?       @map("customer_erased_at")
   // ---- POS-3: masa, kişi, garson, kilit ----
   tableId              String?         @map("table_id") @db.Uuid
+  /// Gelir merkezi: veritabanı kuralı açılışta ve masa değişince yazar (pos_ticket_revenue_center).
+  revenueCenterId      String?         @map("revenue_center_id") @db.Uuid
   /// Kişi sayısı (kuver).
   guestCount           Int?            @map("guest_count")
   /// Kadın, erkek ve çocuk sayısı: {women, men, children}; toplamı `guestCount`. Ayrım girilmediyse boş.
@@ -9626,6 +9630,8 @@ model PosArea {
   /// Yerleşim her kaydedildiğinde artar; iki yöneticinin aynı anda kaydı çakışmasın.
   layoutVersion Int       @default(1) @map("layout_version")
   archivedAt    DateTime? @map("archived_at")
+  /// Bölümün gelir merkezi; boşsa cihazınki geçer.
+  revenueCenterId String? @map("revenue_center_id") @db.Uuid
   updatedByName String?   @map("updated_by_name")
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
@@ -10079,6 +10085,9 @@ model PosCouponCode {
   reservedByName  String?   @map("reserved_by_name")
   cancelledAt     DateTime? @map("cancelled_at")
   cancelledByName String?   @map("cancelled_by_name")
+  /// Kodu uygulamadan kendi adına ekleyen sadakat üyesi.
+  memberId        String?   @map("member_id") @db.Uuid
+  claimedAt       DateTime? @map("claimed_at")
 
   promotion PosPromotion   @relation(fields: [accountId, promotionId], references: [accountId, id], onDelete: Cascade)
   batch     PosCouponBatch @relation(fields: [accountId, batchId], references: [accountId, id], onDelete: Cascade)
@@ -10088,6 +10097,7 @@ model PosCouponCode {
   @@index([promotionId])
   @@index([batchId])
   @@index([ticketId])
+  @@index([memberId])
   @@map("pos_coupon_codes")
 }
 
@@ -11466,6 +11476,36 @@ model PosDrawer {
 
   @@unique([accountId, id])
   @@map("pos_drawers")
+}
+
+/// Şube içindeki ayrı satış yeri: bar, bahçe (docs/sozlesme/gelir-merkezi.md). Silinmez, arşivlenir.
+model PosRevenueCenter {
+  id         String    @id @default(uuid()) @db.Uuid
+  accountId  String    @map("account_id") @db.Uuid
+  branchId   String    @map("branch_id") @db.Uuid
+  name       String
+  sortOrder  Int       @default(0) @map("sort_order")
+  archivedAt DateTime? @map("archived_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  @@unique([accountId, id])
+  @@index([branchId])
+  @@map("pos_revenue_centers")
+}
+
+/// Şubenin kategori içi ürün sırası; satır yoksa işletmenin sırası (`sortOrder`) geçer.
+model PosBranchItemOrder {
+  id         String   @id @default(uuid()) @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  branchId   String   @map("branch_id") @db.Uuid
+  /// Boşsa kategorisiz ürünler.
+  categoryId String?  @map("category_id") @db.Uuid
+  itemIds    String[] @map("item_ids") @db.Uuid
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@unique([branchId, categoryId])
+  @@index([categoryId])
+  @@map("pos_branch_item_orders")
 }
 
 model PosDrawerSession {
@@ -12950,6 +12990,15 @@ model PurchaseOrder {
   closeReason    String?   @map("close_reason")
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  /// Dış programın bildirdiği durum: ACCEPTED, PREPARING, SHIPPED, DELIVERED, INVOICED, REJECTED. Siparişin kendi durumunu değiştirmez.
+  externalStatus    String?   @map("external_status")
+  /// Siparişin dış programdaki numarası.
+  externalReference String?   @map("external_reference")
+  externalNote      String?   @map("external_note")
+  /// Yazan anahtarın adı.
+  externalSource    String?   @map("external_source")
+  externalAt        DateTime? @map("external_at")
 
   lines    PurchaseOrderLine[]
   receipts PurchaseReceipt[]

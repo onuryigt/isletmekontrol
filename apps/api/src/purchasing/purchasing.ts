@@ -18,6 +18,17 @@ export const ORDER_STATUSES = {
 } as const;
 export type OrderStatus = keyof typeof ORDER_STATUSES;
 
+/** Dış programın bildirdiği durum; siparişin kendi durumundan ayrıdır. */
+export const EXTERNAL_STATUSES = {
+  ACCEPTED: 'Kabul edildi',
+  PREPARING: 'Hazırlanıyor',
+  SHIPPED: 'Yola çıktı',
+  DELIVERED: 'Teslim edildi',
+  INVOICED: 'Faturalandı',
+  REJECTED: 'Reddedildi',
+} as const;
+export type ExternalStatus = keyof typeof EXTERNAL_STATUSES;
+
 export const ORDER_SOURCES = { MANUAL: 'Elle', REQUEST: 'Talepten', SUGGESTION: 'Öneriden' } as const;
 export type OrderSource = keyof typeof ORDER_SOURCES;
 

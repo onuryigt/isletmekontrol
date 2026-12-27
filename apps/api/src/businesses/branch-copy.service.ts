@@ -211,11 +211,15 @@ export class BranchCopyService {
     const areas = await tx.posArea.findMany({ where: { branchId: source.id, archivedAt: null }, orderBy: LISTED, include: { tables: { where: { archivedAt: null } } } });
     const to = { accountId: source.accountId, branchId: branch.id };
     const ids = new Map(areas.map((a) => [a.id, randomUUID()]));
+    const centers = await tx.posRevenueCenter.findMany({ where: { branchId: source.id, archivedAt: null }, orderBy: LISTED });
+    const centerIds = new Map(centers.map((c) => [c.id, randomUUID()]));
+    await tx.posRevenueCenter.createMany({ data: centers.map((c, i) => ({ ...to, id: centerIds.get(c.id)!, name: c.name, sortOrder: c.sortOrder, createdAt: nth(i) })) });
     const json = (v: Prisma.JsonValue) => (v === null ? Prisma.DbNull : (v as Prisma.InputJsonValue));
     await tx.posArea.createMany({
       data: areas.map((a, i) => ({
         ...to, createdAt: nth(i), id: ids.get(a.id)!, name: a.name, sortOrder: a.sortOrder, gridCols: a.gridCols, gridRows: a.gridRows, showPlan: a.showPlan,
         colorRules: json(a.colorRules), colorBase: a.colorBase, fixtures: json(a.fixtures), updatedByName: by,
+        revenueCenterId: a.revenueCenterId && centerIds.get(a.revenueCenterId),
       })),
     });
     const tables = areas.flatMap((a) => a.tables);
@@ -255,7 +259,7 @@ export class BranchCopyService {
     return { stations: plan.map((p) => ({ from: p.s.name, id: p.id, name: p.name })), routes: routes.length };
   }
 
-  /** Şubenin ürün fiyatı, satışa kapalılığı, personel puanı, kanal ve seçenek fiyatları, fiyat listesi bağları; binlerce satır tek komutta. */
+  /** Şubenin ürün fiyatı, satışa kapalılığı, personel puanı, kanal ve seçenek fiyatları, ürün sırası, fiyat listesi bağları; binlerce satır tek komutta. */
   private async copyPrices(tx: Tx, source: Source, branch: Source, by: string | null, areaIds: Map<string, string>) {
     const now = new Date();
     const prices = await tx.$executeRaw`
@@ -270,10 +274,14 @@ export class BranchCopyService {
       INSERT INTO pos_option_prices (id, account_id, option_id, branch_id, price_delta, updated_by_name, created_at, updated_at)
       SELECT gen_random_uuid(), p.account_id, p.option_id, ${branch.id}::uuid, p.price_delta, ${by}, ${now}::timestamp, ${now}::timestamp
       FROM pos_option_prices p WHERE p.account_id = ${source.accountId}::uuid AND p.branch_id = ${source.id}::uuid`;
+    const itemOrders = await tx.$executeRaw`
+      INSERT INTO pos_branch_item_orders (id, account_id, branch_id, category_id, item_ids, updated_at)
+      SELECT gen_random_uuid(), o.account_id, ${branch.id}::uuid, o.category_id, o.item_ids, ${now}::timestamp
+      FROM pos_branch_item_orders o WHERE o.account_id = ${source.accountId}::uuid AND o.branch_id = ${source.id}::uuid`;
     // Bölümün listesi ancak bölüm de taşındıysa bağlanır.
     const linked = (await tx.posPriceListLink.findMany({ where: { branchId: source.id } })).filter((l) => !l.areaId || areaIds.has(l.areaId));
     if (linked.length) await tx.posPriceListLink.createMany({ data: linked.map((l) => ({ accountId: l.accountId, listId: l.listId, branchId: branch.id, areaId: l.areaId && areaIds.get(l.areaId)! })) });
-    return { prices, channelPrices, ...(optionPrices ? { optionPrices } : {}), ...(linked.length ? { priceLists: linked.length } : {}) };
+    return { prices, channelPrices, ...(optionPrices ? { optionPrices } : {}), ...(itemOrders ? { itemOrders } : {}), ...(linked.length ? { priceLists: linked.length } : {}) };
   }
 
   /** Kişiler kilitlenir, sonra okunur: rolü ya da birimi aynı anda değişen kişi eski yetkisiyle taşınmaz. NO KEY: kişinin süren satışı beklemez. */

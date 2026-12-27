@@ -115,6 +115,7 @@ export class ApiAccessService {
         acceptsCatalogGroups: true,
         acceptsOrderGroups: true,
         acceptsTicketCancel: true,
+        acceptsPurchases: true,
         limits: { perMinute: apiRateLimitPerMinute(), retentionDays: API_LOG_RETENTION_DAYS, prefix: DATA_API_KEY_PREFIX },
         archivable,
         keys: keys.map((k) => ({

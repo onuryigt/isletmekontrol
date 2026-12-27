@@ -98,7 +98,7 @@ export class DataApiService {
     private readonly notifications: NotificationsService,
   ) {}
 
-  private run<T>(key: ApiKeyContext, modules: ModuleKey[], fn: (tx: Tx) => Promise<T>, timeoutMs?: number) {
+  run<T>(key: ApiKeyContext, modules: ModuleKey[], fn: (tx: Tx) => Promise<T>, timeoutMs?: number) {
     return this.db.run(
       { accountId: key.accountId },
       async (tx) => {
@@ -110,7 +110,7 @@ export class DataApiService {
   }
 
   // null means unrestricted. An empty list must remain an explicit deny-all filter.
-  private async branchFilter(tx: Tx, key: ApiKeyContext, branchId?: string, feature?: ModuleKey): Promise<string[] | null> {
+  async branchFilter(tx: Tx, key: ApiKeyContext, branchId?: string, feature?: ModuleKey): Promise<string[] | null> {
     if (branchId) assertBranchInScope(key, branchId);
     const excluded = (await branchBlocks(tx, key.accountId))
       .filter(({ blocked }) => blocked.includes('API_ACCESS') || (feature && blocked.includes(feature)))
