@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
+import { dirname, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 // Fiyat hesabı, fiş çizimi ve iletileri API ile birebir kalmalı.
@@ -29,7 +30,7 @@ export function plan(changes) {
   if (!files.every(path => /^apps\/web\/src\/.+\.(tsx?|css)$/.test(path))) return full;
   if (files.some(path => shared.some(prefix => path.startsWith(prefix)))) return full;
   const tests = files.filter(path => /\.test\.tsx?$/.test(path));
-  return tests.length && tests.length <= 10 ? { profile: 'web', tests } : full;
+  return tests.length && tests.length <= 10 ? { profile: 'web', tests, files } : full;
 }
 
 function readDiff(base, head) {
@@ -61,8 +62,48 @@ export function scope(env, readChanges = readDiff) {
   }
 }
 
+const dictionary = 'src/i18n/i18n.test.ts';
+
+// Tüm uygulama grafiğini taramak yüzlerce dolaylı test seçebiliyor.
+// Taslakta doğrudan içe aktaran en fazla beş ek test, hazır PR'da tam CI.
+export function webSelection({files, tests}, candidates, read) {
+  const web = file => relative('apps/web', file);
+  const selected = new Set([dictionary, ...tests.map(web)]);
+  const sources = new Set(files.filter(file => !tests.includes(file))
+    .map(file => resolve(file).replace(/\.tsx?$/, '')));
+  if (!sources.size) return [...selected];
+  const limit = selected.size + 5;
+  for (const file of candidates) {
+    if (!/^apps\/web\/src\/[\w./-]+\.test\.tsx?$/.test(file) || selected.has(web(file))) continue;
+    const refs = read(file).matchAll(/['"](\.{1,2}\/[\w./-]+)['"]/g);
+    for (const [, spec] of refs) {
+      const target = resolve(dirname(file), spec).replace(/\.([jt]sx?)$/, '');
+      if (!sources.has(target) && !sources.has(target + '/index')) continue;
+      selected.add(web(file));
+      break;
+    }
+    if (selected.size === limit) break;
+  }
+  return [...selected];
+}
+
+export function webTests(selection) {
+  const candidates = execFileSync('git', ['ls-files', '-z', '--', 'apps/web/src'], {encoding:'utf8'}).split('\0');
+  return webSelection(selection, candidates, file => readFileSync(file, 'utf8'));
+}
+
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  const { profile, tests } = scope(process.env);
+  const selection = scope(process.env);
+  let { profile, tests } = selection;
+  if (profile === 'web') {
+    try {
+      tests = webTests(selection);
+    } catch {
+      console.warn('İlişkili test listesi okunamadı, tam denetim seçildi.');
+      profile = 'full';
+      tests = [];
+    }
+  }
   if (profile === 'full') {
     execFileSync('node', ['apps/web/scripts/sync-pricing.mjs', '--check'], { stdio: 'inherit' });
   }
@@ -72,7 +113,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   }
   if (profile === 'web') {
     execFileSync('npm', ['ci', '--workspace', 'apps/web', '--no-audit', '--no-fund'], { stdio: 'inherit' });
-    execFileSync('npm', ['test', '-w', 'apps/web', '--', ...tests.map(name => name.slice('apps/web/'.length))], { stdio: 'inherit' });
+    execFileSync('timeout', ['--kill-after=10s', '240s', 'npm', 'test', '-w', 'apps/web', '--', ...tests], { stdio: 'inherit' });
     execFileSync('npm', ['run', 'typecheck', '-w', 'apps/web'], { stdio: 'inherit' });
   }
   appendFileSync(process.env.GITHUB_OUTPUT, 'profile=' + profile + '\n');

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { plan, scope } from './draft.mjs';
+import { plan, scope, webSelection } from './draft.mjs';
 
 const web = 'apps/web/src/pages/pos/TopBar.tsx';
 const check = 'apps/web/src/pages/pos/SettingsE15.test.tsx';
@@ -11,7 +11,7 @@ const mobile = 'apps/mobile/src/ui/BrandMark.tsx';
 const example = 'apps/web/e2e/scenarios/q-opening-presets.mjs';
 
 test('web taslağı değişen testleri seçer', () => {
-  assert.deepEqual(plan([['M', web], ['A', check]]), {profile:'web', tests:[check]});
+  assert.deepEqual(plan([['M', web], ['A', check]]), {profile:'web', tests:[check], files:[web,check]});
 });
 
 test('tarayıcı senaryosunu yüklemeden sözdizimini sınar', () => {
@@ -65,4 +65,21 @@ test('yalnız doğrulanmış taslaklar hızlı kontrol alır', t => {
   assert.equal(run('synchronize', {base:{...base, ref:'main'}}), 'full');
   assert.equal(run('opened', {}, 'push'), 'full');
   assert.equal(run('opened', {base:null}), 'full');
+});
+
+test('sözlük, değişen test ve doğrudan kullanan testler bir kez seçilir', () => {
+  const dict = 'src/i18n/i18n.test.ts';
+  const current = 'src/pages/pos/SettingsE15.test.tsx';
+  const other = 'src/pages/pos/extra.test.tsx';
+  const selection = plan([['M',web],['M',check]]);
+  const files = ['apps/web/' + other, check, 'apps/web/' + dict, 'apps/web/src/other.test.ts'];
+  assert.deepEqual(webSelection(selection, files, () => "import { TopBar } from './TopBar'"), [dict,current,other]);
+  assert.deepEqual(webSelection(plan([['M',check]]), [], () => ''), [dict,current]);
+});
+
+test('ek ilişkili test sayısı sınırlı, değişen testler korunur', () => {
+  const candidates = Array.from({length:20}, (_, i) => 'apps/web/src/pages/' + i + '.test.ts');
+  const selected = webSelection(plan([['M',web],['A',check]]), candidates, () => "import('./pos/TopBar.tsx')");
+  assert.equal(selected.length, 7);
+  assert.ok(selected.includes('src/pages/pos/SettingsE15.test.tsx'));
 });

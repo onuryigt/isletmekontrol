@@ -12,7 +12,7 @@ Hızlı kontrol yalnız aynı depodan `test/pos` hedefine açılan taslaklarda g
 
 | Değişiklik | Ön kontrol |
 | --- | --- |
-| Sadece web kaynakları ve değişen 1–10 web test dosyası | Web paketleri kurulur. Değişen testler ve web tip denetimi çalışır. |
+| Sadece web kaynakları ve değişen 1–10 web test dosyası | Web paketleri kurulur. Değişen testler, sözlük testi, değişen kaynaklara göreli yolla doğrudan başvuran en fazla beş ek test ve web tip denetimi çalışır. Test komutunun sınırı 240 saniyedir. Süre aşımı başarısızlık sayılır. Liste okunamazsa tam denetime geçilir. |
 | Yalnız mobil kaynak veya test dosyaları | Tam mobil tip denetimi ve testleri çalışır. |
 | Yalnız tarayıcı senaryoları | Sözdizimi denetlenir. Gerçek tarayıcı denemesini ayrıca yapıp sonucu kaydedin. |
 | Diğer değişiklikler | Tam denetim çalışır. |
