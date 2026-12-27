@@ -80,3 +80,21 @@ it.each([439, 440])('%i pikselde eksik sayımın alt sınırı ve kesinleşen sa
   fireEvent.click(screen.getByRole(role, { name: 'Bekleyenler (100)' }));
   expect(open).toHaveBeenCalledOnce();
 });
+
+it('masasız adisyonda gizlenen yol dar ekranda tam sayfa genişliğine çıkmaz', () => {
+  setWidth(390);
+  render(<RegisterWorkspace>
+    <TopBar branchName="Merkez" terminalName="Ana kasa" staffName="Görevli" staffInitials="G"
+      trail={{ ticket: '#42' }} openCount={2} online onOpenTickets={vi.fn()} onRecent={vi.fn()} onLock={vi.fn()}
+      search={<input />} menu={[{ label: 'Diğer', onClick: vi.fn() }]} />
+  </RegisterWorkspace>);
+  const path = screen.getByRole('navigation', { name: 'Sayfa yolu' });
+  expect(path.querySelector('[aria-current]')).toHaveTextContent('#42');
+  const hidden = path.querySelector('span:not([aria-current])')!;
+  const styles = Array.from(document.styleSheets).flatMap(sheet => Array.from(sheet.cssRules))
+    .filter((rule): rule is CSSMediaRule => rule instanceof CSSMediaRule && rule.conditionText.includes('599.95px'))
+    .flatMap(rule => Array.from(rule.cssRules))
+    .find((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule && rule.style.position === 'absolute' && hidden.matches(rule.selectorText));
+  expect(styles?.style.width).toBe('1px');
+  expect(styles?.style.height).toBe('1px');
+});

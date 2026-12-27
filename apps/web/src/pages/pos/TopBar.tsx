@@ -182,7 +182,7 @@ export function TopBar({
             '& > span': { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'pre' },
             ...(!!trail?.ticket && !trail.table && {
               '@media (max-width: 599.95px)': {
-                '& > span:not([aria-current])': { position: 'absolute', clipPath: 'inset(50%)', width: 1, height: 1 },
+                '& > span:not([aria-current])': { position: 'absolute', clipPath: 'inset(50%)', width: '1px', height: '1px' },
                 '& > [aria-current] > span': { display: 'none' },
               },
             }),
