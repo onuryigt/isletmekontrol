@@ -11,6 +11,7 @@ import { openingService, trackPriceLifetime, type PriceRules } from '../automati
  * `OfflineContext` ile okur.
  */
 import { KitchenResume, type KitchenIntent } from './kitchenResume';
+import { LINE_COMMANDS } from './rebase';
 import { kitchenSend } from './kitchenGuard';
 import { forgetSent, loadKit, saveKit } from './localPrint';
 import { ApiError } from '../../../api/client';
@@ -249,7 +250,7 @@ export class OfflineRuntime {
   private kitchenIntents = new Map<string, KitchenIntent>();
   private recovered = new Set<string>();
   // Yalnız bu oturum sırasında eşitlenen iş otomatik gönderilebilir.
-  private kitchenHandoff = new Set<string>();
+  private kitchenHandoff = new Map<string, string>();
   private kitchenDenied = new Set<string>();
   private kitchenWait = new Set<string>();
   private kitchenListeners = new Set<() => void>();
@@ -348,11 +349,15 @@ export class OfflineRuntime {
           await store.clearThrough(ticket).catch(() => undefined);
           return;
         }
-        if (!entry.offline || entry.cmd?.type !== 'ADD_ITEM') return;
+        if (!entry.offline || !entry.cmd) return;
+        if (entry.cmd.type !== 'ADD_ITEM') {
+          if (!LINE_COMMANDS.has(entry.cmd.type) && entry.cmd.type !== 'SET_TICKET_NOTE') return;
+          if (!(await store.list(entry.membershipId)).some(row => row.id === ticket.id)) return;
+        }
         const row = await store.record(entry, ticket, newOpId());
         if (!row || store !== this.kitchenStore || !this.staff) return;
         if (this.staff.membershipId !== row.member) {
-          this.kitchenHandoff.add(row.op);
+          this.kitchenHandoff.set(row.id, row.op);
         } else {
           this.kitchenIntents.set(row.id, row);
           this.recovered.delete(row.id);
@@ -2103,9 +2108,13 @@ export class OfflineRuntime {
       words: { tr, en: 'The ticket changed. Check the ticket for items not sent to the kitchen.', vars: {} } });
   }
 
+  private takeKitchenHandoff(row: KitchenIntent) {
+    return this.kitchenHandoff.get(row.id) === row.op && this.kitchenHandoff.delete(row.id);
+  }
+
   private kitchenAccessDenied(err: unknown, row: KitchenIntent) {
     if (!(err instanceof ApiError) || (err.status !== 403 && err.status !== 404)) return false;
-    this.kitchenHandoff.delete(row.op);
+    this.takeKitchenHandoff(row);
     if (this.kitchenIntents.get(row.id) === row) {
       this.kitchenIntents.delete(row.id);
       this.kitchenWait.delete(row.id);
@@ -2143,13 +2152,13 @@ export class OfflineRuntime {
         if (!current() || this.conn.offline) return;
         if (t.id !== row.id || this.kitchenIntents.has(row.id) || this.kitchenWait.has(row.id) || this.outbox.forTicket(row.id).length) continue;
         if (t.status !== 'OPEN' || !t.lines.some(l => l.sent === false)) {
-          this.kitchenHandoff.delete(row.op);
+          this.takeKitchenHandoff(row);
           await store.remove(row);
           continue;
         }
         if (t.version !== row.version) {
           if (t.version > row.version) {
-            this.kitchenHandoff.delete(row.op);
+            this.takeKitchenHandoff(row);
             this.kitchenChanged();
             await store.remove(row);
           }
@@ -2158,7 +2167,7 @@ export class OfflineRuntime {
         this.engine.noteTicket(t);
         this.kitchenIntents.set(row.id, row);
         this.kitchenDenied.delete(row.op);
-        const fresh = this.kitchenHandoff.delete(row.op);
+        const fresh = this.takeKitchenHandoff(row);
         if (!fresh) this.recovered.add(row.id);
         this.kitchenWait.add(row.id);
         if (!fresh || this.policy.kitchenOnSync !== 'AUTO') restored.push(row.id);

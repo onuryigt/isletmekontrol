@@ -11,6 +11,9 @@ export class KitchenResume {
   async record(entry: OutboxEntry, ticket: Ticket, op: string) {
     const stored = await this.db.updateMeta<KitchenIntent[]>(this.key, (rows = []) => {
       const old = rows.find(row => row.id === ticket.id);
+      // Düzeltme yeni gönderim başlatamaz veya araya giren başka bir sürümü onaylayamaz.
+      if (entry.cmd?.type !== 'ADD_ITEM' &&
+          (!old || old.member !== entry.membershipId || old.version + 1 !== ticket.version)) return rows;
       if (old && old.version >= ticket.version) return rows;
       const rest = rows.filter(row => row.id !== ticket.id);
       rest.push({ id: ticket.id, member: entry.membershipId, version: ticket.version, op });

@@ -286,3 +286,73 @@ it('ortak kasada otomatik gönderimin ikinci okumasında adisyon değişirse ba�
     expect(f.sends).toEqual([]);
   } finally { rt.stop(); }
 });
+
+it.each([
+  ['ASK', 'SET_QUANTITY'], ['AUTO', 'SET_QUANTITY'],
+  ['ASK', 'SET_NOTE'], ['AUTO', 'SET_NOTE'],
+] as const)('ortak kasada eklemeden sonra aynı görevlinin düzeltmesi korunur (%s, %s)', async (mode, type) => {
+  const f = fixture();
+  f.allowed.add('b');
+  const rt = f.open('b');
+  rt.setPolicy({ ...rt.policy, kitchenOnSync: mode });
+  try {
+    await f.sync(rt);
+    const entry = await rt.outbox.add({ opId: crypto.randomUUID(), terminalId: 'term', ticketId: 'tk', membershipId: 'a',
+      staffName: 'Ali', offline: true, createdAt: new Date().toISOString(), kind: 'COMMAND', state: 'queued',
+      cmd: type === 'SET_NOTE' ? { type, lineId: 'l', note: 'Az tuzlu' } : { type, lineId: 'l', quantity: 2 } });
+    f.ticket.version++;
+    Object.assign(f.ticket.lines[0], type === 'SET_NOTE' ? { note: 'Az tuzlu' } : { quantity: 2 });
+    await rt.engine['applyOk'](entry, f.ticket, false);
+    await rt['afterDrain']();
+    if (mode === 'ASK') {
+      expect(rt.kitchenPending()).toEqual(['tk']);
+      expect(f.sends).toEqual([]);
+      await rt.sendKitchen('tk');
+    }
+    expect(f.sends).toEqual(['b']);
+    expect(rt.kitchenPending()).toEqual([]);
+    expect(await rt['kitchenStore']!.list()).toEqual([]);
+  } finally { rt.stop(); }
+});
+
+it.each(['ekleme yok', 'farklı görevli', 'ara sürüm'])('düzeltme yeni mutfak gönderimi başlatmaz (%s)', async mode => {
+  const f = fixture();
+  f.allowed.add('b');
+  const rt = f.open('b');
+  try {
+    await rt.outbox.ready;
+    if (mode !== 'ekleme yok') await f.sync(rt);
+    const entry = await rt.outbox.add({ opId: crypto.randomUUID(), terminalId: 'term', ticketId: 'tk',
+      membershipId: mode === 'farklı görevli' ? 'b' : 'a', staffName: 'Test', offline: true,
+      createdAt: new Date().toISOString(), kind: 'COMMAND', state: 'queued',
+      cmd: { type: 'SET_NOTE', lineId: 'l', note: 'Az tuzlu' } });
+    f.ticket.version += mode === 'ara sürüm' ? 2 : 1;
+    await rt.engine['applyOk'](entry, f.ticket, false);
+    await rt['afterDrain']();
+    expect(rt.kitchenPending()).toEqual([]);
+    expect(f.sends).toEqual([]);
+    expect(await rt['kitchenStore']!.list()).toEqual([]);
+  } finally { rt.stop(); }
+});
+
+it.each(['UPDATE_LINE', 'SET_TICKET_NOTE', 'REMOVE_LINE'] as const)('ortak kasada %s sonrası kalan ürünü bir kez gönderir', async type => {
+  const f = fixture();
+  f.allowed.add('b');
+  const rt = f.open('b');
+  try {
+    if (type === 'REMOVE_LINE') f.ticket.lines.push({ ...f.ticket.lines[0], id: 'other' });
+    await f.sync(rt);
+    const entry = await rt.outbox.add({ opId: crypto.randomUUID(), terminalId: 'term', ticketId: 'tk',
+      membershipId: 'a', staffName: 'Ali', offline: true, createdAt: new Date().toISOString(), kind: 'COMMAND', state: 'queued',
+      cmd: type === 'UPDATE_LINE' ? { type, lineId: 'l', note: 'Sade' }
+        : type === 'REMOVE_LINE' ? { type, lineId: 'other' } : { type, ticketNote: 'Sade' } });
+    f.ticket.version++;
+    if (type === 'REMOVE_LINE') f.ticket.lines.pop();
+    else Object.assign(type === 'UPDATE_LINE' ? f.ticket.lines[0] : f.ticket,
+      type === 'UPDATE_LINE' ? { note: 'Sade' } : { ticketNote: 'Sade' });
+    await rt.engine['applyOk'](entry, f.ticket, false);
+    await rt['afterDrain']();
+    await rt['afterDrain']();
+    expect(f.sends).toEqual(['b']);
+  } finally { rt.stop(); }
+});

@@ -299,6 +299,8 @@ describe('önceki adisyonlar (D1-2)', () => {
     expect(within(drawer).getByRole('region', { name: 'Fiyat değişiklikleri' })).toHaveTextContent('Fiyat değişikliği yok');
     expect(within(drawer).getByText(/13.12 12:10/)).toBeInTheDocument();
     await userEvent.click(within(drawer).getByRole('button', { name: 'Ayrıntıyı kapat' }));
+    // Çekmece kapanana kadar alttaki liste erişilebilirlik ağacından çıkar.
+    await waitFor(() => expect(drawer).not.toBeInTheDocument());
     detail.priceChanges = [{ id: 'e2', type: 'PRICE_OVERRIDE', label: 'Fiyat değiştirildi', actorName: 'Görevli', createdAt: '2026-12-13T09:02:00Z', payload: { name: 'Çay', from: 1250, to: 1500, reason: 'Fiyat hatalı' } }];
     await userEvent.click((await within(dlg).findAllByRole('button', { name: 'Adisyon #100 ayrıntısı' }))[0]);
     const changes = await screen.findByRole('region', { name: 'Fiyat değişiklikleri' });
