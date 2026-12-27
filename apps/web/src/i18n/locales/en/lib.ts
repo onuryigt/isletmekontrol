@@ -1977,6 +1977,10 @@ const dict: Dictionary = {
   'Zorunlu · 1 seçin': 'Required · select 1',
   'Zorunlu · en az {min}': 'Required · at least {min}',
   'Zorunlu grupta en az bir açık (tükenmemiş) seçenek olmalı.': 'A required group must have at least one active (not sold out) option.',
+  'Bu formun ilk hali daha önce kaydedilmiş; değişiklikler kaydedilmedi. Listeyi kontrol edin. Yeniden kaydederseniz ayrı bir kayıt açılır.': 'The first version of this form was already saved; your changes were not. Check the list. If you save again, a separate record will be created.',
+  'Kayıt yapılmadı: sistem güncelleniyor. Biraz sonra yeniden deneyin.': 'Not saved: the system is being updated. Try again shortly.',
+  'Kayıt yapılmış olabilir. Aynı bilgilerle yeniden kaydedin; ikinci kayıt açılmaz. Vazgeçerseniz önce listeyi kontrol edin.': 'The record may have been saved. Save again with the same details; no second record will be created. If you cancel, check the list first.',
+  'Sunucudan yanıt alınamadı.': 'No response from the server.',
 };
 
 export default dict;

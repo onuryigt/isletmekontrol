@@ -2,6 +2,7 @@
  * Giderler: süzgeçli liste, kategori ve ödeme şekli dökümü, ciroya oran,
  * gider ekleme ve düzeltme (fiş ya da fatura ekiyle), CSV ve Excel.
  */
+import { useSafePost } from '../../../lib/safePost';
 import AddIcon from '@mui/icons-material/Add';
 import {
   Alert,
@@ -105,6 +106,7 @@ function ExpenseDialog({ expense, branches, initialBranch, onClose }: { expense:
   const active = categories.data?.items ?? [];
   // Giderin kategorisi sonradan arşivlendiyse seçenekte yine görünür.
   const options = expense && categories.data && !active.some((c) => c.id === expense.categoryId) ? [...active, { id: expense.categoryId, name: `${expense.categoryName} (arşivli)` }] : active;
+  const safe = useSafePost({ keepAfterSuccess: true });
   const save = useSaveWithDocument<Expense>({
     waitFor: expense ? 'finance-expenses' : undefined,
     file,
@@ -113,7 +115,7 @@ function ExpenseDialog({ expense, branches, initialBranch, onClose }: { expense:
     onClose,
     onDone: onClose,
     write: async (api, body) => {
-      const saved = expense ? await api.patch<Expense>(`/finance/expenses/${expense.id}`, body) : await api.post<Expense>('/finance/expenses', body);
+      const saved = expense ? await api.patch<Expense>(`/finance/expenses/${expense.id}`, body) : await safe.post<Expense>(api, '/finance/expenses', body);
       return saved;
     },
   });

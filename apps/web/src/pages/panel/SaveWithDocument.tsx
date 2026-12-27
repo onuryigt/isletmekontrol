@@ -5,6 +5,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import type { Api } from '../../api/client';
 import { ErrorAlert } from '../../components/common';
 import { t } from '../../i18n';
+import { answerLost } from '../../lib/safePost';
 import { useSession } from '../../lib/session';
 import { duringTransfer, reportMissingDocument } from './DocumentNotices';
 
@@ -85,7 +86,10 @@ export function useSaveWithDocument<T extends { id: string }>(options: Options<T
     networkMode: 'always', retry: false, gcTime: 0,
     mutationFn: ({ body, config, current }: { body: Body; config: Options<T>; current(): boolean }) => duringTransfer(async () => {
       if (!current()) throw new Error(t('Oturum değişti. Dosyayı kaydın bulunduğu hesaptan ekleyin.'));
-      const saved = await config.write(api, body);
+      const saved = await config.write(api, body).catch(async error => {
+        if (current() && answerLost(error)) await refresh(config);
+        throw error;
+      });
       if (current() && config.afterWrite) {
         try { await config.afterWrite(api, saved); } catch { /* Kayıt tamamlandı. Bağlama hatası ikinci kayıt açmamalı. */ }
       }

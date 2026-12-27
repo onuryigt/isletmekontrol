@@ -9,6 +9,7 @@
  * PDF) doldurulabilir; okunan kalemler kullanıcı kaydedene kadar hiçbir
  * yere yazılmaz. Fatura satırı eşleşmeleri kalemlere kendiliğinden uygulanır.
  */
+import { useSafePost } from '../../../lib/safePost';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import {
@@ -136,12 +137,12 @@ export function unitPriceInput(kurus: number): string {
 
 /** Tam sayfa formda yazılan yeni belge tarayıcıda saklanır; sayfa kapanırsa geri yüklenebilir. */
 const draftKey = (accountId: string | null, kind: string) => `ik.invoiceDraft.${accountId ?? '-'}.${kind}`;
-function readStoredDraft(key: string): { d: Draft; incomingId: string | null; savedAt: string } | null {
+function readStoredDraft(key: string): { d: Draft; incomingId: string | null; savedAt: string; requestId?: string } | null {
   try {
     const raw = localStorage.getItem(key);
     if (!raw) return null;
-    const v = JSON.parse(raw) as { d?: Draft; incomingId?: string | null; savedAt?: string };
-    return v?.d && Array.isArray(v.d.lines) ? { d: v.d, incomingId: v.incomingId ?? null, savedAt: v.savedAt ?? '' } : null;
+    const v = JSON.parse(raw) as { d?: Draft; incomingId?: string | null; savedAt?: string; requestId?: unknown };
+    return v?.d && Array.isArray(v.d.lines) ? { d: v.d, incomingId: v.incomingId ?? null, savedAt: v.savedAt ?? '', requestId: typeof v.requestId === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v.requestId) ? v.requestId : undefined } : null;
   } catch {
     return null;
   }
@@ -255,6 +256,7 @@ export function InvoiceFormDialog(props: {
     };
   });
   const recorded = useRef(false);
+  const requestId = useRef<string | null>(null);
   const lastDraft = useRef<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -469,7 +471,7 @@ export function InvoiceFormDialog(props: {
   useEffect(() => {
     if (!page || invoice || !dirty || recorded.current) return;
     try {
-      const snapshot = JSON.stringify({ d, incomingId, savedAt: new Date().toISOString() });
+      const snapshot = JSON.stringify({ d, incomingId, requestId: requestId.current, savedAt: new Date().toISOString() });
       localStorage.setItem(storeKey, snapshot);
       lastDraft.current = snapshot;
     } catch {
@@ -535,6 +537,19 @@ export function InvoiceFormDialog(props: {
     });
   };
 
+  const safe = useSafePost({
+    keepAfterSuccess: true,
+    onHold: id => {
+      requestId.current = id;
+      if (!page || invoice || !lastDraft.current || recorded.current) return;
+      try {
+        if (localStorage.getItem(storeKey) !== lastDraft.current) return;
+        const snapshot = JSON.stringify({ ...JSON.parse(lastDraft.current), requestId: id });
+        localStorage.setItem(storeKey, snapshot);
+        lastDraft.current = snapshot;
+      } catch { /* Depolama kapalıysa kimlik yalnız açık formda kalır. */ }
+    },
+  });
   const save = useSaveWithDocument<InvoiceDetail>({
     waitFor: invoice ? 'ledger-invoice' : undefined,
     file,
@@ -551,8 +566,9 @@ export function InvoiceFormDialog(props: {
       if (!page || !props.onSaved) props.onClose();
     },
     write: async (api, body) => {
+      const writing = invoice ? api.patch<InvoiceDetail>(`/finance/invoices/${invoice.id}`, body) : safe.post<InvoiceDetail>(api, '/finance/invoices', body);
       const submitted = lastDraft.current;
-      const saved = invoice ? await api.patch<InvoiceDetail>(`/finance/invoices/${invoice.id}`, body) : await api.post<InvoiceDetail>('/finance/invoices', body);
+      const saved = await writing;
       if (page && !invoice && saved?.id && submitted) clearStoredDraft(storeKey, submitted);
       return saved;
     },
@@ -722,6 +738,10 @@ export function InvoiceFormDialog(props: {
                 size="small"
                 onClick={() => {
                   setD({ ...stored.d, lines: stored.d.lines.map((l) => ({ ...l, key: ++lineKey })) });
+                  if (stored.requestId) {
+                    requestId.current = stored.requestId;
+                    safe.resume('/finance/invoices', stored.requestId);
+                  }
                   setIncomingId(stored.incomingId);
                   setDirty(true);
                   setStored(null);

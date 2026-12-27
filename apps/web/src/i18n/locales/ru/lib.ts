@@ -1977,6 +1977,10 @@ const dict: Dictionary = {
   'Zorunlu · 1 seçin': 'Обязательно · выберите 1',
   'Zorunlu · en az {min}': 'Обязательно · не менее {min}',
   'Zorunlu grupta en az bir açık (tükenmemiş) seçenek olmalı.': 'В обязательной группе должна быть хотя бы одна доступная (не закончившаяся) опция.',
+  'Bu formun ilk hali daha önce kaydedilmiş; değişiklikler kaydedilmedi. Listeyi kontrol edin. Yeniden kaydederseniz ayrı bir kayıt açılır.': 'Первый вариант этой формы уже сохранён, изменения не сохранены. Проверьте список. При повторном сохранении будет создана отдельная запись.',
+  'Kayıt yapılmadı: sistem güncelleniyor. Biraz sonra yeniden deneyin.': 'Не сохранено: система обновляется. Повторите попытку чуть позже.',
+  'Kayıt yapılmış olabilir. Aynı bilgilerle yeniden kaydedin; ikinci kayıt açılmaz. Vazgeçerseniz önce listeyi kontrol edin.': 'Возможно, запись уже сохранена. Сохраните ещё раз с теми же данными: вторая запись не появится. Если отменяете, сначала проверьте список.',
+  'Sunucudan yanıt alınamadı.': 'Сервер не ответил.',
 };
 
 export default dict;

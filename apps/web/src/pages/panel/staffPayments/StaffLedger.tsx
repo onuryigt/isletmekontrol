@@ -4,6 +4,7 @@
  * Aynı liste iki yerde kullanılır: "Personel ödemeleri" sayfasında (süzgeçler
  * adreste) ve personel kartının "Ödemeler" sekmesinde (kişiye süzülü).
  */
+import { useSafePost } from '../../../lib/safePost';
 import AddIcon from '@mui/icons-material/Add';
 import AttachFileIcon from '@mui/icons-material/AttachFile';
 import DownloadIcon from '@mui/icons-material/Download';
@@ -211,6 +212,7 @@ export function StaffEntryDialog(props: {
   const bankChoices = (banks.data?.items ?? []).filter((b) => !b.archived || b.id === d.bankAccountId);
   const bankLocked = !!entry?.bankLineId;
 
+  const safe = useSafePost({ keepAfterSuccess: true });
   const save = useSaveWithDocument<StaffEntry>({
     waitFor: entry ? 'staff-payments' : undefined,
     file,
@@ -219,7 +221,7 @@ export function StaffEntryDialog(props: {
     onClose: props.onClose,
     onDone: props.onClose,
     write: async (api, body) => {
-      const saved = entry ? await api.patch<StaffEntry>(`/staff-payments/${entry.id}`, body) : await api.post<StaffEntry>('/staff-payments', body);
+      const saved = entry ? await api.patch<StaffEntry>(`/staff-payments/${entry.id}`, body) : await safe.post<StaffEntry>(api, '/staff-payments', body);
       return saved;
     },
   });

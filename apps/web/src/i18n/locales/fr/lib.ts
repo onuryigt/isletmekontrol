@@ -1977,6 +1977,10 @@ const dict: Dictionary = {
   'Zorunlu · 1 seçin': 'Obligatoire · choisissez 1',
   'Zorunlu · en az {min}': 'Obligatoire · au moins {min}',
   'Zorunlu grupta en az bir açık (tükenmemiş) seçenek olmalı.': 'Un groupe obligatoire doit contenir au moins une option active (non épuisée).',
+  'Bu formun ilk hali daha önce kaydedilmiş; değişiklikler kaydedilmedi. Listeyi kontrol edin. Yeniden kaydederseniz ayrı bir kayıt açılır.': 'La première version de ce formulaire a déjà été enregistrée, mais pas vos modifications. Vérifiez la liste. Si vous enregistrez à nouveau, un enregistrement distinct sera créé.',
+  'Kayıt yapılmadı: sistem güncelleniyor. Biraz sonra yeniden deneyin.': 'Non enregistré : le système est en cours de mise à jour. Réessayez dans un instant.',
+  'Kayıt yapılmış olabilir. Aynı bilgilerle yeniden kaydedin; ikinci kayıt açılmaz. Vazgeçerseniz önce listeyi kontrol edin.': 'L\'enregistrement a peut-être été effectué. Enregistrez à nouveau avec les mêmes informations ; aucun doublon ne sera créé. Si vous annulez, vérifiez d\'abord la liste.',
+  'Sunucudan yanıt alınamadı.': 'Aucune réponse du serveur.',
 };
 
 export default dict;
