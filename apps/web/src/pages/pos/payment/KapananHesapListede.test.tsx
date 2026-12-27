@@ -3,8 +3,9 @@
  * tazelenmezse bu kasa kapanmış hesabı eski listeden açıp yeniden tahsil eder.
  */
 import { act, screen, waitFor } from '@testing-library/react';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 
+import { Snapshots } from '../offline/snapshots';
 import { ITEM_CAY, offlineServer, renderPos } from '../offlineTestKit';
 
 afterEach(() => {
@@ -34,12 +35,12 @@ async function acilis() {
     }
     return res;
   }) as typeof fetch;
-  renderPos(srv, { signedIn: true });
+  const { unmount } = renderPos(srv, { signedIn: true });
   await screen.findByRole('button', { name: 'Bekleyenler (1)' }, { timeout: 20_000 });
   await waitFor(() => expect(akis).toBeTruthy());
   const olay = () => act(() => akis.enqueue(new TextEncoder().encode(`event: ticket\ndata: ${JSON.stringify({ ticketId: id, version: srv.tickets.get(id)!.version })}\n\n`)));
   const kapat = () => { const t = srv.tickets.get(id)!; srv.tickets.set(id, { ...t, status: 'PAID', version: t.version + 1 }); };
-  return { srv, yol, olay, kapat };
+  return { srv, yol, olay, kapat, unmount };
 }
 
 it('başka kasanın kapattığı hesap canlı bildirimle listeden düşer, kesintide yeniden açılamaz', async () => {
@@ -64,3 +65,24 @@ it('geç gelen eski liste yanıtı kapanmış hesabı geri getirmez', async () =
   await act(async () => { birak(); await new Promise((r) => setTimeout(r, 300)); });
   expect(screen.getByRole('button', { name: 'Bekleyenler (0)' })).toBeInTheDocument();
 }, 60_000);
+
+it.each(['yanıt', 'kesinti'])('ekran kapandıktan sonra geciken %s eski kasanın listesini kullanmaz', async durum => {
+  const { yol, olay, unmount } = await acilis();
+  let bitir!: () => void;
+  yol.bekle = new Promise<void>((resolve, reject) => {
+    bitir = () => durum === 'kesinti' ? reject(new TypeError('Çevrimdışı')) : resolve();
+  });
+  olay();
+  await waitFor(() => expect(yol.bekleyen).toBe(1), { timeout: 5_000 });
+  unmount();
+  const yaz = vi.spyOn(Snapshots.prototype, 'saveOpenTickets');
+  const oku = vi.spyOn(Snapshots.prototype, 'openTickets');
+  try {
+    await act(async () => { bitir(); await new Promise(r => setTimeout(r, 300)); });
+    expect(yaz).not.toHaveBeenCalled();
+    expect(oku).not.toHaveBeenCalled();
+  } finally {
+    yaz.mockRestore();
+    oku.mockRestore();
+  }
+}, 20_000);
