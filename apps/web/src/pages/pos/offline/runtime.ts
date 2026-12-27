@@ -10,6 +10,7 @@ import { openingService, trackPriceLifetime, type PriceRules } from '../automati
  * bağımsız). Satış ekranı (`PosScreen`) bir tane oluşturur; React tarafı
  * `OfflineContext` ile okur.
  */
+import { KitchenResume, type KitchenIntent } from './kitchenResume';
 import { kitchenSend } from './kitchenGuard';
 import { forgetSent, loadKit, saveKit } from './localPrint';
 import { ApiError } from '../../../api/client';
@@ -246,6 +247,9 @@ export class OfflineRuntime {
   printDriver: PrintDriver;
   /** POS-10b: bağlantı gelince mutfağa gönderilmeyi bekleyen adisyonlar (kesikte ürün eklendi). */
   private kitchenEpoch = 0;
+  private kitchenStore?: KitchenResume;
+  private kitchenIntents = new Map<string, KitchenIntent>();
+  private recovered = new Set<string>();
   private kitchenWait = new Set<string>();
   private kitchenListeners = new Set<() => void>();
   private kitchenSnap: string[] = [];
@@ -334,6 +338,22 @@ export class OfflineRuntime {
       isOffline: () => this.conn.offline,
       canTakeover: () => this.canTakeover,
       onTicket: (t) => this.serverTicket(t),
+      beforeRemove: async (entry, ticket) => {
+        if (this.terminalId !== entry.terminalId || entry.relayed) return;
+        const store = this.kitchenStore;
+        if (!store) return;
+        if (ticket.status !== 'OPEN' || entry.cmd?.type === 'SEND') {
+          // Ödemenin kuyruktan çıkışı isteğe bağlı temizliğe bağlı kalmasın.
+          await store.clearThrough(ticket).catch(() => undefined);
+          return;
+        }
+        if (!entry.offline || entry.cmd?.type !== 'ADD_ITEM') return;
+        const row = await store.record(entry, ticket, newOpId());
+        if (row && store === this.kitchenStore && this.staff?.membershipId === row.member) {
+          this.kitchenIntents.set(row.id, row);
+          this.recovered.delete(row.id);
+        }
+      },
       finishTransfer: (entry) => this.snapshots.finishTransfer(entry.ticketId,
         key => this.outbox.finishVerifiedPayment(entry, key)),
       onEvent: (e) => this.onSyncEvent(e),
@@ -597,6 +617,7 @@ export class OfflineRuntime {
   start() {
     if (this.started) return;
     this.started = true;
+    this.resumeKitchen();
     this.waitingForFirstReply = this.conn.snapshot().lastOnlineAt === null;
     this.engine.start();
     this.conn.start();
@@ -734,6 +755,8 @@ export class OfflineRuntime {
     this.queuePaused = false;
     this.resetQueueReport();
     this.staff = { membershipId: s.staff.membershipId, name: s.staff.name };
+    this.resetKitchen();
+    this.resumeKitchen();
     this.onNoticeLogin?.();
     void this.engine.reauth(s.staff.membershipId);
     void this.flushReports();
@@ -777,7 +800,9 @@ export class OfflineRuntime {
   }
 
   setStaff(staff: { membershipId: string; name: string } | null) {
+    if (staff?.membershipId !== this.staff?.membershipId) this.resetKitchen();
     this.staff = staff;
+    this.resumeKitchen();
   }
 
   /**
@@ -821,6 +846,7 @@ export class OfflineRuntime {
     this.queuePaused = true;
     this.resetQueueReport(false);
     this.staff = null;
+    this.resetKitchen();
     // Kilitli terminal diğer kasalara fiyat vermeye devam eder.
     // Yalnız şubenin fiyat kuralları kalır, personel yetkileri saklanmaz.
     this.tokens.prune(new Set(this.outbox.entries().map((x) => x.membershipId)), null);
@@ -847,6 +873,10 @@ export class OfflineRuntime {
     this.hubOwner = owner;
     this.kitchenEpoch++;
     this.terminalId = id;
+    this.kitchenWait.clear();
+    this.kitchenStore = id ? new KitchenResume(this.db, 'kitchen:' + owner) : undefined;
+    this.resetKitchen();
+    this.resumeKitchen();
     if (id) this.lostWrite = this.lostWrite.then(async () => {
       await this.db.ready;
       for (const op of await this.listLost()) {
@@ -1221,6 +1251,7 @@ export class OfflineRuntime {
       const n = this.outbox.size;
       this.ui({ type: 'toast', severity: 'success', text: n ? `Bağlantı geldi: kuyruktaki ${n} işlem gönderiliyor.` : 'Bağlantı geldi.' });
       void this.engine.wake();
+      this.resumeKitchen();
       void this.checkLostOps();
       void this.refreshDrawer();
       // Kısa kesintide canlı akış kopmayabilir. Boş yöntemlerle ilk tahsilatı
@@ -1246,9 +1277,14 @@ export class OfflineRuntime {
       case 'sent':
         if (this.log.currentOutage() || e.entry.offline) void this.log.add('sent', `${this.describe(e.entry)} gönderildi (${ticketLabel(e.ticket)}${e.duplicate ? ', sunucuda zaten vardı' : ''}).`);
         // POS-10b: kesikte eklenen ürün, adisyon açık kaldıysa bağlantı gelince mutfağa (ayara göre).
-        if (e.entry.offline && e.entry.cmd?.type === 'ADD_ITEM' && e.ticket.status === 'OPEN') this.kitchenWait.add(e.ticket.id);
+        if (e.entry.offline && e.entry.cmd?.type === 'ADD_ITEM' && e.ticket.status === 'OPEN' &&
+            (!this.kitchenStore || e.entry.relayed || (e.entry.terminalId === this.terminalId && this.staff?.membershipId === e.entry.membershipId))) this.kitchenWait.add(e.ticket.id);
         // Kesikte kasadan basılıp kuyruğa yazılan gönderim de mutfağa gitmiş sayılır.
-        if (e.entry.cmd?.type === 'SEND' || e.ticket.status !== 'OPEN') this.kitchenWait.delete(e.ticket.id);
+        if (e.entry.cmd?.type === 'SEND' || e.ticket.status !== 'OPEN') {
+          this.kitchenWait.delete(e.ticket.id);
+          this.kitchenIntents.delete(e.ticket.id);
+          this.recovered.delete(e.ticket.id);
+        }
         if (e.entry.cmd?.type === 'PAY' || e.entry.cmd?.type === 'SEND') {
           // İlk fiş eşitlenirken sıradaki basılmış kalemlerin izini silme.
           if (!this.outbox.entries().some(x => x.ticketId === e.entry.ticketId && kitchenSend(x.cmd))) forgetSent(e.entry.ticketId);
@@ -2039,6 +2075,55 @@ export class OfflineRuntime {
     };
   }
 
+  private resetKitchen() {
+    // Kalıcı işleri yeni görevli için depodan yeniden doğrula.
+    for (const id of this.kitchenIntents.keys()) this.kitchenWait.delete(id);
+    this.recovered.clear();
+    this.kitchenIntents.clear();
+    this.emitKitchen([]);
+  }
+
+  private resumeKitchen() {
+    const store = this.kitchenStore;
+    const member = this.staff?.membershipId;
+    const current = this.kitchenSession();
+    if (!store || !member || !current() || this.conn.offline) return;
+    void this.restoreKitchen(store, member, current).catch(() => undefined);
+  }
+
+  private async restoreKitchen(store: KitchenResume, member: string, current: () => boolean) {
+    await this.outbox.ready;
+    const restored: string[] = [];
+    for (const row of await store.list(member)) {
+      if (!current() || this.conn.offline) return;
+      if (this.kitchenIntents.has(row.id) || this.kitchenWait.has(row.id) || this.outbox.forTicket(row.id).length) continue;
+      try {
+        await this.printReviews.verify(this.terminalId, row.id);
+        if (!current()) return;
+        const t = await this.api(this.o.getSessionToken()).getTicket(row.id);
+        if (!current() || this.conn.offline) return;
+        if (t.id !== row.id || this.kitchenIntents.has(row.id) || this.kitchenWait.has(row.id) || this.outbox.forTicket(row.id).length) continue;
+        if (t.status !== 'OPEN' || !t.lines.some(l => l.sent === false)) {
+          await store.remove(row);
+          continue;
+        }
+        if (t.version !== row.version) {
+          if (t.version > row.version) await store.remove(row);
+          continue;
+        }
+        this.engine.noteTicket(t);
+        this.kitchenIntents.set(row.id, row);
+        this.recovered.add(row.id);
+        this.kitchenWait.add(row.id);
+        restored.push(row.id);
+      } catch { /* Erişilemeyen adisyonun içeriğini yerel kopyadan açma. */ }
+    }
+    if (current() && restored.length) {
+      this.emitKitchen([...this.kitchenSnap, ...restored]);
+      this.ui({ type: 'kitchen', ticketIds: restored });
+    }
+  }
+
   private kitchenReady(id: string) {
     const ticketId = this.engine.ticketAlias(id);
     return this.kitchenWait.has(id) && !this.printReviews.inProgress(this.terminalId, ticketId) &&
@@ -2046,7 +2131,7 @@ export class OfflineRuntime {
   }
 
   private emitKitchen(ready = this.kitchenSnap) {
-    this.kitchenSnap = ready.filter(id => this.kitchenReady(id));
+    this.kitchenSnap = [...new Set(ready)].filter(id => this.kitchenReady(id));
     for (const fn of [...this.kitchenListeners]) fn();
   }
 
@@ -2105,6 +2190,7 @@ export class OfflineRuntime {
     void this.refreshPrints();
     void this.refreshDrawer();
     void this.checkLostOps();
+    this.resumeKitchen();
     if (!this.kitchenWait.size) return this.emitKitchen([]);
     // Ödeme fişi sonuçlanmadan PAY kuyruğa girmez. Bu aralıkta veya
     // yarım kalan bir ödemede aynı ürünleri yeniden gönderme ya da önerme.
@@ -2118,6 +2204,7 @@ export class OfflineRuntime {
     if (this.policy.kitchenOnSync === 'AUTO') {
       for (const id of ready) {
         if (!current()) return;
+        if (this.recovered.has(id)) continue;
         await this.sendKitchen(id).catch(() => undefined);
       }
       if (!current()) return;
@@ -2134,8 +2221,21 @@ export class OfflineRuntime {
     if (!current()) return;
     const api = this.api(token);
     const terminalId = this.terminalId;
+    const intent = this.kitchenIntents.get(ticketId);
     const t = await api.getTicket(ticketId);
-    if (!current()) return;
+    if (!current() || this.kitchenIntents.get(ticketId) !== intent) return;
+    const store = this.kitchenStore;
+    if (intent && store) {
+      const stillPending = (await store.list(intent.member)).some(row => row.op === intent.op);
+      if (!current() || this.conn.offline || !this.kitchenReady(ticketId) || this.kitchenIntents.get(ticketId) !== intent) return;
+      if (!stillPending || t.id !== ticketId || (this.recovered.has(ticketId) &&
+          (t.version !== intent.version || !t.lines.some(l => l.sent === false)))) {
+        this.kitchenWait.delete(ticketId);
+        this.recovered.delete(ticketId);
+        this.kitchenIntents.delete(ticketId);
+        return this.emitKitchen();
+      }
+    }
     // Sunucu yanıtı beklenirken ödeme başlamış ya da başka bir eşitleme
     // bu adisyonu göndermiş olabilir. Komuttan hemen önce yeniden doğrula.
     try {
@@ -2146,18 +2246,26 @@ export class OfflineRuntime {
     }
     if (!current()) return;
     if (this.conn.offline || !this.kitchenReady(ticketId)) return this.emitKitchen();
+    if (this.kitchenIntents.get(ticketId) !== intent) return;
     this.kitchenWait.delete(ticketId);
     if (t.status !== 'OPEN') return this.emitKitchen();
-    const opId = newOpId();
+    const opId = intent?.op ?? newOpId();
     try {
       const res = await api.command(ticketId, { type: 'SEND', clientOpId: opId, version: t.version });
+      if (intent) {
+        await store?.remove(intent).catch(() => undefined);
+        if (this.kitchenIntents.get(ticketId) === intent) {
+          this.kitchenIntents.delete(ticketId);
+          this.recovered.delete(ticketId);
+        }
+      }
       this.serverTicket(res.ticket);
       await this.prints.add({ id: printJobId(opId, 'KITCHEN'), opId, kind: 'KITCHEN', ticketId, label: `${ticketLabel(res.ticket)} · mutfağa gönderildi` });
       void this.log.add('sent', `${ticketLabel(res.ticket)}: kesikte eklenen ürünler mutfağa gönderildi.`);
     } catch (err) {
       // Gönderilecek ürün yok (ödemeyle zaten gitti) ya da mutfak kapalı: sessizce biter.
       if (!(err instanceof ApiError) || err.status === 0 || err.status >= 500) {
-        this.kitchenWait.add(ticketId);
+        if (current() && this.kitchenIntents.get(ticketId) === intent) this.kitchenWait.add(ticketId);
         throw err;
       }
     } finally {
@@ -2167,6 +2275,10 @@ export class OfflineRuntime {
 
   /** Bu adisyonu mutfağa göndermeyi bırak (kasiyer "Gönderme" dedi). */
   skipKitchen(ticketId: string) {
+    const row = this.kitchenIntents.get(ticketId);
+    this.kitchenIntents.delete(ticketId);
+    if (row) void this.kitchenStore?.remove(row).catch(() => undefined);
+    this.recovered.delete(ticketId);
     this.kitchenWait.delete(ticketId);
     void this.log.add('discarded', `${this.ticketName(ticketId)}: kesikte eklenen ürünler mutfağa gönderilmedi (${this.staff?.name ?? 'personel'} gönderme dedi).`);
     this.emitKitchen();

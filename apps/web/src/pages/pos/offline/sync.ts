@@ -220,6 +220,7 @@ export interface SyncDeps {
   canTakeover(): boolean;
   /** Sunucudan gelen her güncel adisyon. */
   onTicket(t: Ticket): void;
+  beforeRemove?(entry: OutboxEntry, ticket: Ticket): Promise<void>;
   /** Ödeme ve adisyon kopyasını aynı işlemde doğrulayıp kaldır. */
   finishTransfer?(entry: OutboxEntry): Promise<boolean>;
   onEvent(e: SyncEvent): void;
@@ -1021,6 +1022,8 @@ export class SyncEngine {
     }
     this.noteTicket(t);
     this.d.onTicket(t);
+    // Kasa kapanırsa son ekleme ya kuyrukta ya da mutfak listesinde kalmalı.
+    await this.d.beforeRemove?.(e, t);
     await this.d.outbox.remove(e.seq);
     this.reportSent(e, t, duplicate, result);
   }

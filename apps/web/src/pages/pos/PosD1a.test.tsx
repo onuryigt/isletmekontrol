@@ -1138,6 +1138,8 @@ it('QR zorunluluğu kaldırılınca açık giriş ekranı odakta yeni PIN seçen
   s.routes['POST /pos/terminal/qr'] = { svg: '<svg/>', token: 'örnek', expiresAt: session.expiresAt };
   renderPos(s.routes, { signedIn: false });
   await screen.findByText('Bu hesap için telefonunuzla QR kodu okutun.');
+  // Metin, pencerenin odak dinleyicisini kuran etkiden önce görünebilir.
+  await act(async () => {});
   qrOnly = false;
   fireEvent.focus(window);
   expect(await screen.findByRole('region', { name: /PIN/ })).toBeVisible();
