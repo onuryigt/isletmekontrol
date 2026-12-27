@@ -220,8 +220,8 @@ export interface SyncDeps {
   canTakeover(): boolean;
   /** Sunucudan gelen her güncel adisyon. */
   onTicket(t: Ticket): void;
-  /** Devredilmiş ödeme kesinleşmeden önce eski açık hesap kopyasını kaldır. */
-  prepareTransfer?(ticketId: string): Promise<void>;
+  /** Ödeme ve adisyon kopyasını aynı işlemde doğrulayıp kaldır. */
+  finishTransfer?(entry: OutboxEntry): Promise<boolean>;
   onEvent(e: SyncEvent): void;
   newId(): string;
   assignTempNumber(): Promise<number>;
@@ -1220,13 +1220,11 @@ export class SyncEngine {
     if (st.hidden) {
       // Adisyonu tekrar açmadan yalnız bu cihazın tek, kesinleşmiş ödemesini doğrula.
       // Ana kasaya aktarılanlar, pay farkı ve bekleyen başka işler kendi akışında kalsın.
-      if (!e.maybeSent || e.relayed || !this.d.prepareTransfer || !e.opId || !e.ticketId ||
+      if (!e.maybeSent || e.relayed || !this.d.finishTransfer || !e.opId || !e.ticketId ||
           payment?.status !== 'SUCCESS' || !payment.id?.trim() ||
           !transferredPaymentProof(st, e.ticketId, e.cmd.paymentMethodId, amount, e.cmd.tip)) return false;
-      const alone = () => this.d.outbox.find(e.seq) === e && this.d.outbox.forTicket(e.ticketId).length === 1;
-      if (!alone()) return false;
-      await this.d.prepareTransfer(e.ticketId);
-      if (!alone() || !await this.d.outbox.finishVerifiedPayment(e)) return true;
+      if (this.d.outbox.find(e.seq) !== e || this.d.outbox.forTicket(e.ticketId).length !== 1) return false;
+      if (!await this.d.finishTransfer(e)) return true;
       this.probed.delete(e.opId);
       this.forgetTransferredTicket(e.ticketId);
       this.d.onEvent({ type: 'paymentVerified', entry: e, outcome: 'paid', transferred: true });

@@ -6,6 +6,7 @@ import { IDBFactory } from 'fake-indexeddb';
 
 import { createPosDb, memoryDb, type PosDb } from './idb';
 import { type NewOutboxEntry, Outbox } from './outbox';
+import { Snapshots } from './snapshots';
 import { type CashDiffBody, remainingPaymentId, lineMapFor, mapAddedLines, type OpStatus, type OpenBody, type ReplayCommandBody, type ReplayOp, type ReplayResult, SyncEngine, type SyncDeps, type SyncEvent, type SyncTransport } from './sync';
 
 const uuid = () => crypto.randomUUID();
@@ -133,9 +134,11 @@ function fakeServer() {
   };
 }
 
-function setup(opts: { prepareTransfer?: SyncDeps['prepareTransfer']; offline?: boolean; tokens?: Record<string, string>; db?: PosDb; exclusive?: SyncDeps['exclusive']; server?: ReturnType<typeof fakeServer> } = {}) {
+function setup(opts: { offline?: boolean; tokens?: Record<string, string>; db?: PosDb; exclusive?: SyncDeps['exclusive']; server?: ReturnType<typeof fakeServer> } = {}) {
   const srv = opts.server ?? fakeServer();
-  const outbox = new Outbox(opts.db ?? memoryDb());
+  const db = opts.db ?? memoryDb();
+  const outbox = new Outbox(db);
+  const snapshots = new Snapshots(db);
   const events: SyncEvent[] = [];
   const seen: Ticket[] = [];
   const flags = { offline: opts.offline ?? true };
@@ -148,7 +151,7 @@ function setup(opts: { prepareTransfer?: SyncDeps['prepareTransfer']; offline?: 
     isOffline: () => flags.offline,
     canTakeover: () => true,
     onTicket: (t) => seen.push(t),
-    prepareTransfer: opts.prepareTransfer,
+    finishTransfer: entry => snapshots.finishTransfer(entry.ticketId, key => outbox.finishVerifiedPayment(entry, key)),
     onEvent: (e) => events.push(e),
     newId: uuid,
     assignTempNumber: async () => ++temp,
@@ -326,10 +329,46 @@ describe('eşitleyici (sync)', () => {
   const receipt = { id: 'p1', kind: 'CASH', name: 'Nakit', amount: 2000, tendered: null, change: 0, status: 'SUCCESS', offline: true, matchStatus: null };
   const refund = { id: 'd1', amount: 2000, resolution: 'REFUNDED', reason: 'CLOSED' };
 
+  it.each(['aynı hesap', 'başka hesap', 'bahşiş değişti', 'aynı kayıt'])(
+    'devredilen ödemenin disk kontrolü ve açık kopyanın temizliği tek işlem (%s)', async durum => {
+      const factory = new IDBFactory();
+      const db = createPosDb(factory);
+      const peer = createPosDb(factory);
+      const s = setup({ db });
+      try {
+        const { id } = await s.openOffline([]);
+        s.flags.offline = false;
+        await s.engine.drain();
+        const snapshots = new Snapshots(db);
+        await snapshots.saveTicket(s.srv.tickets.get(id)!);
+        expect(await snapshots.ticket(id)).toBeDefined();
+        const entry = await s.outbox.add(s.base({
+          ticketId: id, maybeSent: true, cmd: { type: 'PAY', paymentMethodId: 'cash', amount: 2000, tip: 0, mode: 'AMOUNT' },
+        }));
+        const other = new Outbox(peer);
+        await other.ready;
+        if (durum === 'bahşiş değişti') {
+          await peer.put('outbox', { ...entry, cmd: { ...entry.cmd, tip: 50 } });
+        } else if (durum !== 'aynı kayıt') {
+          await other.add(s.base({ ticketId: durum === 'aynı hesap' ? id : uuid(),
+            cmd: { type: 'PAY', paymentMethodId: 'cash', amount: 100, mode: 'AMOUNT' } }));
+        }
+        const ok = durum === 'aynı kayıt' || durum === 'başka hesap';
+        const result = await snapshots.finishTransfer(id, key => s.outbox.finishVerifiedPayment(entry, key));
+        expect(result).toBe(ok);
+        expect(!!(await snapshots.ticket(id))).toBe(!ok);
+        await other.reload();
+        expect(!!other.byOp(entry.opId)).toBe(!ok);
+        expect(other.size).toBe(durum === 'aynı kayıt' ? 0 : durum === 'aynı hesap' ? 2 : 1);
+      } finally { s.engine.stop(); }
+    },
+  );
+
   it.each(['tam', 'yöntem düzeltildi', 'tutar', 'bahşiş', 'başka adisyon', 'işlem', 'yöntem', 'bekliyor', 'tam adisyon', 'başka kayıt'])(
     'devredilen hesabın yanıtı kayıp nakdi yalnız kesin ödeme kanıtıyla kapanır (%s)', async durum => {
-      const prepare = vi.fn(async (_id: string) => {});
-      const s = setup({ prepareTransfer: prepare });
+      const db = memoryDb();
+      const prepare = vi.spyOn(db, 'finishTransfer');
+      const s = setup({ db });
       try {
         const { id } = await s.openOffline([]);
         s.flags.offline = false;
@@ -357,7 +396,7 @@ describe('eşitleyici (sync)', () => {
         const paid = durum === 'tam' || durum === 'yöntem düzeltildi';
         expect(prepare).toHaveBeenCalledTimes(paid ? 1 : 0);
         if (paid) {
-          expect(prepare).toHaveBeenCalledWith(id);
+          expect(prepare).toHaveBeenCalledWith(entry.seq, 'tickets', id, expect.any(Function));
           expect(s.outbox.size).toBe(0);
           expect(s.events).toContainEqual(expect.objectContaining({ type: 'paymentVerified', transferred: true, outcome: 'paid' }));
         } else {
