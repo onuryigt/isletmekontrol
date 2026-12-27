@@ -31,7 +31,7 @@ Sunucu hazır, ekran yapılmadı. Göç yok; uçlar varsa özellik vardır (eski
 `enabled` ve `minutes` ayrı ayrı ya da birlikte gönderilir; biri zorunludur. Yanıt `200`:
 
 ```json
-{ "changed": 1, "unchanged": 0, "skipped": 1, "failed": 1,
+{ "changed": 1, "unchanged": 0, "skipped": 1, "failed": 1, "unknown": 0,
   "results": [{ "branchId": "…", "platform": "GETIR", "status": "SKIPPED", "code": "NOT_CONNECTED", "message": "…" }] }
 ```
 
@@ -39,9 +39,10 @@ Sunucu hazır, ekran yapılmadı. Göç yok; uçlar varsa özellik vardır (eski
 | --- | --- |
 | `CHANGED` / `UNCHANGED` | Değişti / zaten böyleydi |
 | `SKIPPED` | Şubede bu platform bağlı değil |
-| `FAILED` | Yapılamadı; `message` nedeni istek dilinde söyler, satır eski halinde kalır |
+| `FAILED` | Yapılamadı; `message` nedeni istek dilinde söyler, satır eski halinde kalır. Teknik hatada `code: "NOT_APPLIED"` |
+| `UNKNOWN` | Kaydın sonucu doğrulanamadı (`code: "RESULT_UNKNOWN"`): değişmiş de olabilir. Ekran listeyi yenileyip satıra yeniden baktırsın, isteği kendiliğinden yinelemesin |
 
-- Satırlar birbirini etkilemez. Aynı istek yeniden gönderilebilir; yapılmış satır `UNCHANGED` döner.
+- Yanıt bütün satırlar bitince gelir; bir satırın hatası ötekileri kesmez. Satırlar birbirini etkilemez. Aynı istek yeniden gönderilebilir; yapılmış satır `UNCHANGED` döner.
 - Kapalı platform açılırken bağlantı sınanır, bu yüzden açmak kapatmaktan uzun sürer. Açma ve kapama, sunucudan sipariş takibini kapatır (şube sayfasındaki kuralın aynısı).
 - Bir istekte en çok `maxRows` eşleşme (şube × platform) gider; fazlası `400 POS_PLATFORM_ROWS_LIMIT`. Ekran bölerek göndersin.
 
