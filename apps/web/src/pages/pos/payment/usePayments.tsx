@@ -594,7 +594,7 @@ export function usePayments(d: PaymentDeps) {
         }
         if (usesCashStep(m)) return setStep({ ...base, ticket: opened });
         const deps = ref.current;
-        if (isExternalCard(m) && (deps.queue?.hubCash || deps.queue?.onlineHold) && deps.prepareExternal) {
+        if (isExternalCard(m) && (deps.queue?.hubCash || deps.queue?.onlineHold || deps.queue?.shared) && deps.prepareExternal) {
           payLock.current = true;
           setPaying(true);
           void deps.prepareExternal(m.id, intent.amount, opened, { ...intent, tip }).then(() => {
