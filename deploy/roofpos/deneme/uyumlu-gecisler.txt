@@ -37,3 +37,15 @@
 20270301278300_fiyat_listeleri 46a0cee856a9f6752aaf47f8edc7ea574b8aa8ac6c89017f234e78bd56217521
 # Terminale boş geçilebilen bir tarih sütunu; eski sürüm okumaz ve yazmaz.
 20270301278400_menu_disi_urun_kapanisi 8fff3ec4b459c3709b5869e81969d6df675af78c1297b0d6b5c0281e8ebf3cd2
+# Birleştirme izni olan rollere yeni izin satırı; eski sürüm bu adı bilmez ve yok sayar.
+20270301278500_bolumler_arasi_birlestirme_izni 376671fd666e3fc4a2e4ffb2639579ffb8f8e9d64267f84ba4c098cf039ebf08
+# Satış yapan rollere yeni izin satırı; eski sürüm bu adı bilmez ve yok sayar.
+20270301278600_baskasinin_adisyonunu_gorme_izni dcea45846fc48d7b249cd164e0a319f2fa4864866324802a40d066ada0c95e74
+# Adisyona boş geçilebilen bir sütun; eski sürüm okumaz ve yazmaz.
+20270301278800_siparis_turu_adi 3fd4083bf64153d95377fca63a682f2e7215fc0590f38ef07c30fcd2c5d5e5a1
+# Gün sonu kaydına varsayılanı 1 olan bölüm sütunu; eski sürüm okumaz, yazdığı kayıt 1. bölüm olur ve teklik kuralı aynı kalır.
+20270301278900_gun_sonu_bolumu d7770d1e96e1ee2b87ba452731cf7e36fa488ec3ff2579fc29951b26b294c8d4
+# Yalnız iki yeni tablo (parçalama); eski sürüm okumaz ve yazmaz.
+20270301279000_parcalama 34d79de86950c79aa5c4c5079c6f24ccf0150edff24d038794d9702982f4c8c7
+# Kampanyaya varsayılanı boş olan üye listesi; eski sürüm okumaz. Eski sürüme dönülecekse önce üye listesi dolu kampanyalar kapatılır; eski sürüm onları herkese uygular (docs/sozlesme/kisiye-ozel-kampanya.md).
+20270301279100_kisiye_ozel_kampanya d204fbe1a77010552ebdace585c196ef04ed79cb3c47a14aaf120bbcb928eaf1

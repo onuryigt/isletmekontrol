@@ -129,4 +129,31 @@ describe('POS-6 KDS', () => {
     expect(r.stations).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'Sıcak', stationId: id.sicak, targetMinutes: 12 })]));
     expect(r.total.avgPrepSec).toBeGreaterThan(0);
   });
+
+  it('ürünün hazırlama süresi istasyonun süresinin yerine geçer: kart rengi ve rapor', async () => {
+    // Aynı istasyonda (hedef 12, uyarı 8 dk) çabuk ve yavaş ürün.
+    const salata = await S.item({ name: 'Salata', price: 8_000, prepMinutes: 6 });
+    const guvec = await S.item({ name: 'Güveç', price: 40_000, prepMinutes: 30 });
+    const aged = async (items: string[], minutes: number) => {
+      const t = await S.ticket(S.W(), items);
+      await db.query(`UPDATE pos_kitchen_items SET sent_at = (now() AT TIME ZONE 'UTC') - make_interval(mins => $2) WHERE ticket_id = $1`, [t.id, minutes]);
+      return t;
+    };
+    const card = async (t: any) => (await state({ stationId: id.sicak })).orders.find((o: any) => o.ticketId === t.id);
+    const slow = await aged([guvec], 15);
+    expect(await card(slow)).toMatchObject({ urgency: 'OK', items: [{ name: 'Güveç', targetMinutes: 30, warnMinutes: 20, urgency: 'OK' }] });
+    expect(await card(await aged([salata], 5))).toMatchObject({ urgency: 'WARN', items: [{ targetMinutes: 6, warnMinutes: 4 }] });
+    // Kartın rengi en acil kalemindir; süresi olmayan ürün istasyonunkini kullanır.
+    const mixed = await card(await aged([guvec, salata, id.kebap], 9));
+    expect(mixed.urgency).toBe('LATE');
+    expect(Object.fromEntries(mixed.items.map((i: any) => [i.name, i.urgency]))).toEqual({ Güveç: 'OK', Salata: 'LATE', Kebap: 'WARN' });
+    expect(mixed.items.find((i: any) => i.name === 'Kebap')).toMatchObject({ targetMinutes: 12, warnMinutes: 8 });
+
+    const [item] = await kitchenItems(db, slow.id);
+    const done = (await S.K().post(`/pos/kds/items/${item.id}/status`).send({ status: 'READY', version: item.version }).expect(200)).body;
+    expect(done.item.status).toBe('READY');
+    const r = (await S.admin().get('/pos/kitchen/report').query({ branchId: S.A.branchId }).expect(200)).body;
+    expect(r.products.find((p: any) => p.name === 'Güveç')).toMatchObject({ count: 1, late: 0, targetMinutes: 30 });
+    expect(r.products.find((p: any) => p.name === 'Kebap').targetMinutes).toBeNull();
+  });
 });

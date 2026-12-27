@@ -38,6 +38,7 @@ import { dayCloseStatus, ISSUE_LABEL, receiptIssues, ReceiptIssue } from './reco
 import { discover, lockMappings, MAPPING_KINDS, resolve } from './resolve';
 import { openConnectionSecret, sealConnectionSecret } from './secret';
 import { syncStateOf } from './sync-state';
+import { dayReopened } from '../pos/drawer/day-parts';
 import { tmsg } from '../i18n/msg';
 import { trContains } from '../db/tr-search';
 
@@ -829,6 +830,8 @@ export class PosHubService {
         const zTotal = list.reduce((a, c) => a + c.total, 0);
         const tol = sourceId ? list[0].source?.reconcileTolerance ?? 100 : tolerance.get(branchId) ?? 100;
         const st = dayCloseStatus(zTotal, ours.net, tol);
+        // Yeniden açılan günün satışı sürüyor; fark ikinci gün sonuna kadar uyuşmazlık değildir.
+        const reopened = await dayReopened(tx, branchId, list[0].businessDate, list.map((c) => c.id));
         const zReceipts = list.every((c) => c.receiptCount !== null) ? list.reduce((a, c) => a + (c.receiptCount ?? 0), 0) : null;
         out.push({
           branchId,
@@ -841,7 +844,8 @@ export class PosHubService {
           ourTotal: toTl(ours.net),
           ourReceipts: ours.receipts,
           diff: toTl(st.diff),
-          status: st.status,
+          status: reopened ? 'OK' : st.status,
+          ...(reopened ? { reopened: true } : {}),
           toleranceTl: toTl(tol),
           closes: list.map((c) => ({
             id: c.id,

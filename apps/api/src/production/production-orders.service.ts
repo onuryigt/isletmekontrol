@@ -29,6 +29,7 @@ import { Dec, dec, MOVEMENT_TYPES, MovementType, num, roundCost, ZERO } from '..
 import { actorName, coveredBranch, coveredWarehouse, dbDay, documentDay, iso, requireAny, StockBranch, visibleBranches, warehousesOf } from '../stock/stock-common';
 import { lockUnits } from '../stock/stock-unit-change';
 import { MovementInput, StockLedger } from '../stock/stock-ledger';
+import { lockProducts } from '../stock/stock-locks';
 import { normalizeLotNo, shelfLifeExpiry } from '../stock/stock-lots';
 import { ExportFile, exportFile } from '../stock/stock-products.service';
 import { extraCostOf } from '../stock/stock-recipe-data';
@@ -63,12 +64,12 @@ import {
   WorkOrderStatus,
 } from './production';
 import { CompleteDto, CreateWorkOrderDto, MovePlanItemDto, PlanDto, PlanItemsDto, PlanQueryDto, PreviewQueryDto, ReasonDto, RecordDto, StepActionDto, WorkOrderNoteDto, WorkOrderQueryDto } from './production.dto';
+import { PRODUCTION_SOURCE, refuseArchivedWarehouse, refuseBlockedLots, refuseUsedLots } from './production-lots';
 import { PRODUCTION_READERS } from './production-setup.service';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
 import { trContains } from '../db/tr-search';
 
-export const PRODUCTION_SOURCE = 'PRODUCTION';
 const OPEN_STATUSES: WorkOrderStatus[] = ['PLANNED', 'IN_PROGRESS', 'PAUSED'];
 const LIST_LIMIT = 500;
 const clean = (v: string | null | undefined) => (v ? v.trim().replace(/\s+/g, ' ') : '') || null;
@@ -298,7 +299,8 @@ export class ProductionOrdersService {
     const status = wo.status as WorkOrderStatus;
     const produced = wo.producedQuantity.gt(0);
     const canRun = !!branch && access.coversBranch('PRODUCTION_MANAGE', branch);
-    const canApprove = !!branch && access.coversBranch('PRODUCTION_APPROVE', branch);
+    const outputBranch = names.warehouseBranch.get(wo.outputWarehouseId);
+    const canApprove = !!branch && access.coversBranch('PRODUCTION_APPROVE', branch) && (!outputBranch || access.coversBranch('PRODUCTION_APPROVE', { id: outputBranch.id, businessId: branch.businessId }));
     const seesCost = !!branch && access.coversBranch('STOCK_VIEW', branch);
     const actions = allowedActions(status, produced).filter((a) => (a === 'reverse' ? canApprove : canRun));
     const product = names.product.get(wo.productId);
@@ -604,10 +606,13 @@ export class ProductionOrdersService {
     const day = documentDay(dayRaw, branch.tz);
     const snapshot = readSnapshot(wo.recipeSnapshot);
     const req = requirementOf(snapshot, qty);
+    // Kartlar kilitliyken okunur: maliyet ve partiler kayıt bitene kadar değişmez.
+    await lockProducts(tx, new Set([...req.keys(), wo.productId]));
     const products = await tx.stockProduct.findMany({ where: { id: { in: [...req.keys(), wo.productId] } }, select: { id: true, lastCost: true, trackLots: true, archivedAt: true, name: true, shelfLifeDays: true } });
     const pOf = new Map(products.map((p) => [p.id, p]));
     const out = pOf.get(wo.productId);
     if (!out || out.archivedAt) throw new BadRequestException('Üretilen ürünün kartı arşivde.');
+    await refuseBlockedLots(tx, wo.sourceWarehouseId, [...req].flatMap(([id, quantity]) => (pOf.has(id) && quantity.gt(0) ? [{ product: pOf.get(id)!, quantity }] : [])));
     const cost = costOf(req, (pid) => pOf.get(pid)?.lastCost ?? null, extraCostFor(snapshot, qty));
     const unitCost = cost.incomplete ? null : unitCostOf(cost.total, qty);
     const label = `İş emri #${wo.no}${note ? `: ${note.trim()}` : ''}`.slice(0, 300);
@@ -734,14 +739,19 @@ export class ProductionOrdersService {
 
   /**
    * Geri alma: iş emrinin bütün stok hareketleri ters çevrilir (ürün çıkar,
-   * malzeme aynı partilere geri girer). Üretilen ürün kullanılmışsa depo
-   * bakiyesi yetmez ve 409 döner.
+   * malzeme aynı partilere geri girer). Üretilen ürün kullanılmışsa
+   * 409 döner. Ürün başka şubeye girdiyse o şubede de yetki aranır.
    */
   reverse(access: Access, id: string, dto: ReasonDto) {
     return this.db.run(access, async (tx) => {
       const { wo, branch, name } = await this.lockOrder(tx, access, id, 'reverse');
+      const { warehouse: source } = await coveredWarehouse(tx, access, wo.sourceWarehouseId, ['PRODUCTION_APPROVE']);
+      const { warehouse: output } = await coveredWarehouse(tx, access, wo.outputWarehouseId, ['PRODUCTION_APPROVE']);
+      refuseArchivedWarehouse([source, output]);
       const day = documentDay(undefined, branch.tz);
       const sums = await tx.stockMovement.groupBy({ by: ['warehouseId', 'productId'], where: { sourceType: PRODUCTION_SOURCE, sourceId: id }, _sum: { quantity: true } });
+      await lockProducts(tx, new Set(sums.map((s) => s.productId)));
+      await refuseUsedLots(tx, id, [wo.productId]);
       const inputs: MovementInput[] = sums
         .map((s) => ({ ...s, net: s._sum.quantity ?? ZERO }))
         .filter((s) => !s.net.isZero())

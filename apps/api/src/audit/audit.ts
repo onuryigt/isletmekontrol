@@ -379,6 +379,8 @@ export const AUDIT_ACTIONS = {
   'production.order_completed': 'İş emri tamamlandı',
   'production.order_reversed': 'İş emri geri alındı (stok hareketleri ters çevrildi)',
   'production.order_cancelled': 'İş emri iptal edildi',
+  'production.cutting_recorded': 'Parçalama kaydedildi (ürün düştü, parçalar girdi)',
+  'production.cutting_reversed': 'Parçalama geri alındı (stok hareketleri ters çevrildi)',
   // Kardo üstünlük turu (sevkiyat)
   'stock.transfer_difference': 'Depo transferi farkla teslim alındı (eksik, fazla ya da hasarlı)',
   'stock.transfer_difference_invoice_drafted': 'Teslim farkından fark (iade) faturası taslağı açıldı',
@@ -492,6 +494,7 @@ export const AUDIT_ACTIONS = {
   'pos.category_archived': 'Ürün kategorisi kaldırıldı',
   'pos.day_close_saved': 'Gün sonu (Z) raporu girildi',
   'pos.day_close_deleted': 'Gün sonu (Z) raporu silindi',
+  'pos.day_reopened': 'Alınan gün sonu yeniden açıldı',
   // 52. aşama: yerel kasa ajanı, kaynak duraklatma, veri API'si
   'pos.source_paused': 'Satış kaynağı duraklatıldı',
   'pos.source_resumed': 'Satış kaynağı yeniden açıldı',

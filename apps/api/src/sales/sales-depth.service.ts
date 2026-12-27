@@ -170,6 +170,8 @@ const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00
 const daySpan = (r: DayRange) => Math.round((Date.parse(r.toDay) - Date.parse(r.fromDay)) / DAY_MS) + 1;
 
 const FROM = sql`FROM sales s JOIN branches br ON br.id = s.branch_id JOIN businesses b ON b.id = s.business_id`;
+/** İşletmenin kendi sipariş türü. İade fişinin dış kimliği adisyonunkiyle başlar; iade de aynı türe yazılır. */
+const OWN_TYPE = sql`LEFT JOIN (SELECT id::text AS id, account_id, type_name FROM pos_tickets WHERE type_name IS NOT NULL) ot ON ot.account_id = s.account_id AND ot.id = split_part(s.external_id, ':', 1)`;
 /** Şube ve işletme sütunu kullanmayan toplamlar için: bir yıllık fiş ve kalemde iki boş birleştirme saniyeler tutar. */
 const SALES = sql`FROM sales s`;
 const LOCAL = sql`((s.sold_at AT TIME ZONE 'UTC') AT TIME ZONE COALESCE(br.timezone, b.timezone))`;
@@ -202,7 +204,8 @@ function findFilters(q: DepthQueryDto): Sql[] {
   const refund = sql`s.type = 'RETURN' AND EXISTS (SELECT 1 FROM pos_refunds rf WHERE rf.account_id=s.account_id AND rf.sale_id=s.id)`;
   return [sql`((${all(sql`s`)} AND NOT (${refund})) OR (s.type = 'RETURN' AND EXISTS (SELECT 1 FROM pos_refunds rf
     JOIN pos_tickets rt ON rt.account_id=rf.account_id AND rt.id=rf.ticket_id JOIN sales o ON o.account_id=rt.account_id AND o.id=rt.sale_id
-    WHERE rf.account_id=s.account_id AND rf.sale_id=s.id AND ${all(sql`o`)})))`];
+    WHERE rf.account_id=s.account_id AND rf.sale_id=s.id AND ${all(sql`o`)})
+    OR (${all(sql`s`)} AND EXISTS (SELECT 1 FROM pos_refunds rf WHERE rf.account_id=s.account_id AND rf.sale_id=s.id AND rf.kind = 'LOOSE'))))`];
 }
 /** Satış ekranından gelen paket siparişin platformu, kanalı ve komisyon oranı (varsa). */
 const DELIVERY = sql`LEFT JOIN LATERAL (
@@ -1387,7 +1390,7 @@ export class SalesDepthService {
       bank: sql`COALESCE(p.bank_name, 'Banka bilgisi yok')`,
       origin: sql`COALESCE(p.origin, 'Kaynak bilgisi yok')`,
       channel: sql`COALESCE(s.channel, 'Kanal bilgisi yok')`,
-      orderType: sql`COALESCE(s.order_type, '-')`,
+      orderType: sql`COALESCE(ot.type_name, s.order_type, '-')`,
       device: sql`COALESCE(s.device_name, 'Cihaz bilgisi yok')`,
       staff: sql`COALESCE(s.staff_name, ${NO_STAFF})`,
       section: sql`COALESCE(s.table_section, 'Bölüm bilgisi yok')`,
@@ -1399,7 +1402,7 @@ export class SalesDepthService {
       : await ctx.tx.$queryRaw<Row[]>(sql`
           SELECT ${label[by]} AS label, COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS n, COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS receipts, COALESCE(SUM(${SIGNED}), 0)::float8 AS amount,
             COALESCE(SUM(s.guest_count) FILTER (WHERE s.type = 'SALE'), 0)::int AS guests
-          ${FROM} WHERE ${W} GROUP BY 1 ORDER BY 4 DESC LIMIT ${MAX_ROWS}`);
+          ${FROM} ${by === 'orderType' ? OWN_TYPE : sql``} WHERE ${W} GROUP BY 1 ORDER BY 4 DESC LIMIT ${MAX_ROWS}`);
     const total = raw.reduce((a, r) => a + num(r.amount), 0);
     const title: Record<string, string> = { payment: 'Ödeme', bank: 'Banka', origin: 'Ödeme kaynağı', channel: 'Kanal', orderType: 'Satış türü', device: 'Cihaz', staff: 'Kasiyer / garson', section: 'Bölüm' };
     const base = raw.map((r) => ({

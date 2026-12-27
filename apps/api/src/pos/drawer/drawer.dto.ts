@@ -107,6 +107,12 @@ export class FinishDay {
   @IsOptional() @IsArray() @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => SeenQueue) offlineQueueSeen?: SeenQueue[];
 }
 
+/** Bugün alınan gün sonunu geri açar; tarih gönderilmez. `approval`, isteyen yönetici değilse gerekir. */
+export class ReopenDay {
+  @IsOptional() @IsString() @MaxLength(300) reason?: string;
+  @IsOptional() @ValidateNested() @Type(() => ApprovalPinDto) approval?: ApprovalPinDto;
+}
+
 export class ReportFilter {
   @IsOptional() @IsISO8601() from?: string;
   @IsOptional() @IsISO8601() to?: string;

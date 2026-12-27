@@ -196,4 +196,32 @@ describe('POS-6 para çekmecesi', () => {
     expect(sum.noSale).toBe(3);
     expect(answered).toBeGreaterThanOrEqual(3);
   });
+
+  it('sebep, kişi, tarih ve şubeye göre süzer; adisyon numarası ve ödeme yöntemi adı gelir', async () => {
+    const log = async (q: object) => (await S.admin().get('/pos/drawer/log').query(q).expect(200)).body;
+    const branchId = S.A.branchId;
+    const all = await log({ branchId });
+    expect(all.total).toBe(all.items.length);
+    const noSale = await log({ branchId, reason: 'NO_SALE' });
+    expect(noSale.items.map((i: any) => i.reason)).toEqual(['NO_SALE', 'NO_SALE', 'NO_SALE']);
+    expect(noSale).toMatchObject({ total: 3, summary: all.summary });
+    const sale = (await log({ branchId, reason: 'SALE' })).items[0];
+    expect(sale).toMatchObject({ ticketNumber: expect.any(Number), paymentMethodName: 'Nakit Çekmece', branchId, branchName: expect.any(String) });
+
+    const person = all.staff.find((p: any) => p.name === 'Selin Sorumlu');
+    const hers = await log({ branchId, staffId: person.id });
+    expect(hers.items.every((i: any) => i.staffId === person.id)).toBe(true);
+    expect(hers).toMatchObject({ total: person.count, summary: { total: person.count } });
+
+    // Şube verilmeyince yetkili olunan bütün şubeler; eski kayıt yalnız aralığı seçilince gelir.
+    expect((await log({ businessId: S.A.businessId })).total).toBe(all.total);
+    await env.app.get(PrismaService).run({ accountId: S.A.accountId }, (tx) => tx.posDeviceCommand.update({ where: { id: sale.id }, data: { createdAt: new Date('2026-03-05T10:00:00Z') } }));
+    expect((await log({ branchId, reason: 'SALE' })).total).toBe(0);
+    const march = await log({ from: '2026-03-01', to: '2026-04-01' });
+    expect(march).toMatchObject({ total: 1, summary: { total: 1, sale: 1 } });
+    expect((await log({ from: '2026-03-01', to: '2026-04-01', skip: 1 })).items).toEqual([]);
+    await S.admin().get('/pos/drawer/log').query({ branchId, from: '2024-01-01', to: '2026-01-01' }).expect(400);
+    await S.admin().get('/pos/drawer/log').query({ branchId, reason: 'BOZUK' }).expect(400);
+    await S.kit.api(S.cashier).get('/pos/drawer/log').expect(403);
+  });
 });

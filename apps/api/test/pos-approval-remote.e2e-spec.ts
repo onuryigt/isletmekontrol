@@ -67,6 +67,17 @@ describe('POS-10c uzaktan karar, terminal ve telefon', () => {
     return { id: id as string, ticket, requestPath, body };
   }
 
+  it('başkasının adisyonunu göremeyen kişi, bekleyen talebin tutarını da görmez', async () => {
+    const { id, ticket } = await prepare();
+    const peer = await invite('Deneme Satış', [{ branchId: a.branchId }], 'Satıcı İki');
+    await api(a).put('/pos/staff/' + peer.membershipId + '/pin').send({ pin: '7391' }).expect(200);
+    const token = await login(device.deviceToken, peer.membershipId, '7391');
+    const seen = async (session: string) => (await terminal(device.deviceToken, session).get(endpoint).expect(200)).body.rows.find((r: { id: string }) => r.id === id);
+    expect(await seen(token)).toMatchObject({ ticketId: ticket.id, summary: '', amount: 0, hidden: true });
+    expect(await seen(sellerToken)).toMatchObject({ own: true, amount: 2000 });
+    await pos().post(endpoint + '/' + id + '/withdraw').expect(200);
+  });
+
   it('eşikte tek talep ve bildirim, beşinci dakikada imzalı SMS, ikinci karar ve çift uygulama engeli', async () => {
     const { id, ticket, requestPath, body } = await prepare();
     expect((await pos().post(requestPath).send(body).expect(201)).body.id).toBe(id);

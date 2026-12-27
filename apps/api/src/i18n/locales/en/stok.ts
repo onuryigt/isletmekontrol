@@ -846,6 +846,21 @@ const sozluk: Record<string, string> = {
   "Liste adı zorunlu.": "List name is required.",
   "Hazır liste, kategori ya da ürün seçimiyle birlikte kullanılamaz.": "A product list cannot be combined with a category or product selection.",
   "Miktar en çok 4 ondalık haneli bir sayı olmalı.": "The quantity must be a number with at most 4 decimal places.",
+  "Aynı parça iki kez yazılmış. Miktarlarını toplayıp tek satır yapın.": "The same cut is listed twice. Add the quantities together on one line.",
+  "Bu parçalama zaten geri alınmış.": "This cutting has already been reversed.",
+  "Birimi parçalanan ürünle kıyaslanamayan parça var. Bütün parçalara maliyet payı yazın.": "Some cuts use a unit that cannot be compared with the product being cut. Enter a cost share for every cut.",
+  "En az bir parça ekleyin.": "Add at least one cut.",
+  "Maliyet payını ya bütün parçalara yazın ya da hiçbirine yazmayın.": "Enter a cost share for every cut or for none of them.",
+  "Parçalama bulunamadı.": "Cutting not found.",
+  "Parçalanan ürün parçaların arasında olamaz.": "The product being cut cannot also be one of the cuts.",
+  "Parçaların maliyet payları toplamı yüzde 100 olmalı.": "The cost shares of the cuts must add up to 100 percent.",
+  "Parçaların toplamı parçalanan miktardan fazla olamaz.": "The cuts cannot add up to more than the quantity being cut.",
+  "{ad} arşivde; parçalamada kullanılamaz.": "{ad} is archived and cannot be used in cutting.",
+  "{ad}: {lotNo} partisi geri çağrıldı; üretimde kullanılamaz.": "{ad}: lot {lotNo} has been recalled; it cannot be used in production.",
+  "{ad}: {lotNo} partisi karantinada; üretimde kullanılamaz.": "{ad}: lot {lotNo} is in quarantine; it cannot be used in production.",
+  "{ad}: {lotNo} partisinin bir kısmı kullanılmış, {miktar} {birim} kalmış. Geri alınamaz.": "{ad}: part of lot {lotNo} has been used, {miktar} {birim} left. It cannot be reversed.",
+  "{ad}: parti takibi bu üretimden sonra açılmış. Geri alınırsa başka partinin malı düşerdi; stok düzeltmesi yapın.": "{ad}: lot tracking was turned on after this production. Reversing it would take goods from another lot; make a stock adjustment instead.",
+  "{ad} deposu arşivde; önce arşivden geri alın.": "Warehouse {ad} is archived; restore it first.",
 };
 
 export default sozluk;

@@ -212,7 +212,7 @@ export class CreateItemDto {
   /** AB 14 alerjen kodları (pos/allergens.ts); bilinmeyen kod 400. */
   @IsOptional() @IsArray() @ArrayMaxSize(14) allergens?: string[];
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(20_000) calories?: number | null;
-  /** Misafir menüsünde gösterilen hazırlama süresi (dakika); null kaldırır. */
+  /** Hazırlama süresi (dakika): misafir menüsünde gösterilir, mutfak ekranında hedef olur; null kaldırır. */
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(600) prepMinutes?: number | null;
   /** Kasada satış saatleri; null ya da gönderilmezse kısıt yok (güncellemede gönderilmezse değişmez). */
   @IsOptional() @ValidateIf(nullable) @IsObject() @ValidateNested() @Type(() => SaleWindowDto) saleWindow?: SaleWindowDto | null;
@@ -256,7 +256,7 @@ export class UpdateItemDto {
   /** AB 14 alerjen kodları (pos/allergens.ts); bilinmeyen kod 400. */
   @IsOptional() @IsArray() @ArrayMaxSize(14) allergens?: string[];
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(20_000) calories?: number | null;
-  /** Misafir menüsünde gösterilen hazırlama süresi (dakika); null kaldırır. */
+  /** Hazırlama süresi (dakika): misafir menüsünde gösterilir, mutfak ekranında hedef olur; null kaldırır. */
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(600) prepMinutes?: number | null;
   /** Kasada satış saatleri; null ya da gönderilmezse kısıt yok (güncellemede gönderilmezse değişmez). */
   @IsOptional() @ValidateIf(nullable) @IsObject() @ValidateNested() @Type(() => SaleWindowDto) saleWindow?: SaleWindowDto | null;
@@ -605,6 +605,8 @@ export class OpenTicketDto {
   /** Verilirse kişi sayısı bu toplamdır. */
   @IsOptional() @IsObject() @ValidateNested() @Type(() => GuestMixDto) guests?: GuestMixDto;
   @IsOptional() @Transform(trim) @IsString() @Length(0, 60) customerName?: string;
+  /** İşletmenin kendi sipariş türlerinden biri. */
+  @IsOptional() @Transform(trim) @IsString() @Length(0, 30) typeName?: string;
   @IsUUID() clientOpId!: string;
   // ---- POS-10a: çevrimdışı açılış (docs/pos-cevrimdisi.md §7) ----
   /** İstemcinin ürettiği adisyon kimliği (UUID v4). Kuyruktaki komutlar bu kimliği hedefler. */
@@ -619,6 +621,11 @@ export class OpenTicketDto {
 
 export class TicketListQueryDto {
   @IsOptional() @IsIn(['OPEN', 'RECENT']) view?: 'OPEN' | 'RECENT';
+  /** Adisyon numarası, masa, müşteri, garson, açan kişi ya da not. */
+  @IsOptional() @Transform(trim) @IsString() @Length(0, 60) q?: string;
+  @IsOptional() @IsIn(['NEWEST', 'OLDEST', 'TOTAL_DESC', 'TOTAL_ASC']) sort?: 'NEWEST' | 'OLDEST' | 'TOTAL_DESC' | 'TOTAL_ASC';
+  /** Baştan atlanacak adisyon sayısı (sonraki sayfa). */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(100_000) skip?: number;
 }
 
 /** POS-2b: bir adedin seçimi. */
@@ -684,6 +691,15 @@ export class WasteEntryDto {
   @IsOptional() @ValidateNested() @Type(() => ApprovalPinDto) approval?: ApprovalPinDto;
 }
 
+/** Fişsiz iade: ürünler, para çıkan yöntem ve sebep. */
+export class LooseRefundDto extends WasteEntryDto {
+  @IsUUID() methodId!: string;
+  /** Geri verilen tutar (kuruş); boşsa ürünlerin toplamı. Toplamı aşamaz. */
+  @IsOptional() @IsInt() @Min(1) @Max(100_000_000) amount?: number;
+  /** Ürün stoğa döner. */
+  @IsOptional() @IsBoolean() restock?: boolean;
+}
+
 export class WasteUndoDto {
   @IsUUID() clientOpId!: string;
 }
@@ -744,6 +760,8 @@ export class TicketCommandDto {
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(999) guestCount?: number | null;
   /** SET_INFO: kadın, erkek ve çocuk ayrımı. Yalnız `guestCount` gelirse eski ayrım silinir. */
   @IsOptional() @IsObject() @ValidateNested() @Type(() => GuestMixDto) guests?: GuestMixDto;
+  /** SET_INFO: işletmenin kendi sipariş türü; boş değer kaldırır. */
+  @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 30) typeName?: string | null;
   /** SET_INFO: müşteri adı (masada, çoklu adisyonda ayırt edici). */
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 60) customerName?: string | null;
   /** SET_WAITER: masanın garsonu. */

@@ -12,6 +12,7 @@ import { zonedInstant } from '../common/clock';
 import { PrismaService } from '../db/prisma.service';
 import { eventPayloadFor, seesCost } from '../stock/cost-access';
 import type { StaffCtx } from './pos-auth.service';
+import { assertTicketsVisible, visibleTickets } from './ticket-visibility';
 import type { ReceiptQueryDto } from './pos-d1a.dto';
 import { PAID_STATUSES } from './payments';
 import { prepareLanguage } from '../i18n/language';
@@ -101,6 +102,7 @@ export class PosReceiptsService {
     const amount = { gte: q.amountMin, lte: q.amountMax };
     // Aynı alana bakan süzgeçler birbirini ezmesin diye ayrı koşullardır.
     const marks: Prisma.PosTicketWhereInput[] = [
+      visibleTickets(ctx),
       ...(q.amountMin !== undefined || q.amountMax !== undefined ? [{ OR: [{ total: amount }, { payments: { some: { amount, status: { in: PAID_STATUSES } } } }] }] : []),
       ...(q.split ? [{ payments: { some: { mode: { in: ['SPLIT', 'ITEMS'] }, status: { in: PAID_STATUSES } } } }] : []),
       ...(q.service ? [{ serviceChargeTotal: { gt: 0 } }] : []),
@@ -153,6 +155,7 @@ export class PosReceiptsService {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const t = await tx.posTicket.findFirst({ where: { id, accountId: ctx.accountId, branchId: ctx.branchId, status: { in: ['PAID', 'CANCELLED'] } }, include: INCLUDE });
       if (!t) throw new NotFoundException('Adisyon bulunamadı.');
+      await assertTicketsVisible(tx, ctx, [t.id]);
       await prepareLanguage(tx);
       const events = await tx.posTicketEvent.findMany({ where: { accountId: ctx.accountId, ticketId: id }, orderBy: [{ createdAt: 'asc' }, { versionAfter: 'asc' }] });
       const branch = { id: ctx.branchId, businessId: ctx.businessId };

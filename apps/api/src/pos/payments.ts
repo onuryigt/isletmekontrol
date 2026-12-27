@@ -1090,6 +1090,17 @@ async function soldRows(env: RefundEnv): Promise<{ rows: SoldRow[]; ofLine: Map<
   const rows: SoldRow[] = [...saleItemsByLine(active, payments, priceOf(t))].flatMap(([lineId, items]) => items.map((item) => ({ lineId, item, weight: item.treat ? 0 : item.total, excluded: false })));
   const ofLine = new Map<string, number>();
   const sold = t.saleId ? await tx.saleItem.findMany({ where: { saleId: t.saleId, nonRevenue: true }, select: { productKey: true, note: true, inBundle: true, total: true } }) : [];
+  // Fişsiz iadede okunacak satış yoktur: işaret ürünün bugünkü menü kategorisinden gelir.
+  if (!t.saleId) {
+    const ids = [...new Set(active.map((l) => l.menuItemId).filter((x): x is string => !!x))];
+    const out = new Set(ids.length ? (await tx.posMenuItem.findMany({ where: { id: { in: ids }, OR: [{ menuCategory: { kind: 'EXCLUDED' } }, { menuCategory: { parent: { kind: 'EXCLUDED' } } }] }, select: { id: true } })).map((i) => i.id) : []);
+    const marked = [...saleItemsByLine(active.map((l) => ({ ...l, nonRevenue: !!l.menuItemId && out.has(l.menuItemId) })), payments, priceOf(t)).values()].flat();
+    rows.forEach((r, i) => {
+      if (!marked[i].nonRevenue) return;
+      r.excluded = true;
+      ofLine.set(r.lineId, (ofLine.get(r.lineId) ?? 0) + r.weight);
+    });
+  }
   const totals = new Map<string, { productKey: string | null; total: number }>();
   for (const s of sold) totals.set(saleItemKey(s), { productKey: s.productKey, total: (totals.get(saleItemKey(s))?.total ?? 0) + s.total });
   for (const [key, { productKey, total }] of totals) {
@@ -1360,4 +1371,5 @@ export async function runPayment(env: PayEnv): Promise<Record<string, unknown>> 
   }
 }
 
+export { assertMethodRole, findMethod, requireOpenTill, requireTakePayment, writeReturnSale };
 export type { PosSettingsValues };
