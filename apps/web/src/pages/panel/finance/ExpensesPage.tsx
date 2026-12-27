@@ -33,6 +33,7 @@ import { Meter, SectionCard, StatTile } from '../../../components/ui';
 import { type Expense, FINANCE_INVALIDATE, financeQs, kurusOf, type PaymentMethodKey, tlInput, useExpenses, useFinanceCategories, useFinanceMeta } from '../../../lib/finance';
 import { fmtDate, fmtMoney, fmtPct } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
+import { PaymentMethodField, paymentSelection } from './PaymentMethodField';
 import { DayField, Documents, ExportButtons, FilterBar, filterOf, FinanceBranchSelect, MoneyField, type ScopeBranch, todayKey, useFinanceScope, useRange } from './common';
 import { invoicePath, type LedgerTag } from '../../../lib/ledger';
 import { SupplierField, TagChips, TagFilter, TagPicker } from './ledgerCommon';
@@ -113,7 +114,9 @@ function ExpenseDialog({ expense, branches, initialBranch, onClose }: { expense:
     return saved;
   }, FINANCE_INVALIDATE);
 
+  const paymentChoice = paymentSelection(meta, d.paymentMethod);
   const submit = () => {
+    if (paymentChoice.blocked) return;
     const amount = kurusOf(d.amount);
     if (!d.branchId) return setError(translate('Şubeyi seçin.'));
     if (!d.categoryId) return setError(translate('Kategoriyi seçin.'));
@@ -154,13 +157,7 @@ function ExpenseDialog({ expense, branches, initialBranch, onClose }: { expense:
             <DayField label={translate('Gider günü')} value={d.businessDate} onChange={(businessDate) => set({ businessDate })} required fullWidth />
             <MoneyField label={translate('Tutar')} value={d.amount} onChange={(amount) => set({ amount })} required fullWidth />
           </Stack>
-          <TextField select size="small" label={translate('Ödeme şekli')} value={d.paymentMethod} onChange={(e) => set({ paymentMethod: e.target.value as PaymentMethodKey })} fullWidth>
-            {(meta.data?.paymentMethods ?? []).map((m) => (
-              <MenuItem key={m.key} value={m.key}>
-                {m.label}
-              </MenuItem>
-            ))}
-          </TextField>
+          <PaymentMethodField selection={paymentChoice} onChange={paymentMethod => set({ paymentMethod })} />
           <SupplierField businessId={businessId} supplierId={d.supplierId} supplierName={d.supplierName} onChange={(v) => set(v)} label={translate('Tedarikçi ya da ödeme yapılan yer')} />
           <TagPicker businessId={businessId} expenseSide value={d.tags} onChange={(tags) => set({ tags })} />
           <TextField size="small" label={translate('Açıklama')} value={d.description} onChange={(e) => set({ description: e.target.value })} fullWidth multiline minRows={2} slotProps={{ htmlInput: { maxLength: 300 } }} />
@@ -186,7 +183,7 @@ function ExpenseDialog({ expense, branches, initialBranch, onClose }: { expense:
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{translate('Vazgeç')}</Button>
-        <Button variant="contained" onClick={submit} disabled={save.isPending}>
+        <Button variant="contained" onClick={submit} disabled={save.isPending || paymentChoice.blocked}>
           {translate('Kaydet')}
         </Button>
       </DialogActions>

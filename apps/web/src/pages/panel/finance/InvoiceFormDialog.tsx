@@ -62,6 +62,7 @@ import { useAccountMutation } from '../../../lib/queries';
 import { useAccess, useSession } from '../../../lib/session';
 import { useProductLookup, useWarehouses } from '../../../lib/stock';
 import { ProductPicker, unitsOfFamily } from '../stock/common';
+import { PaymentMethodField, paymentSelection } from './PaymentMethodField';
 import { DayField, Documents, FinanceBranchSelect, MoneyField, todayKey } from './common';
 import { type LedgerBranch, NUM, PartySelect, TagPicker } from './ledgerCommon';
 import { type Cari2Fields, discountOf, rateFromDiscount, splitError, updateSplit } from './settlementDiscount';
@@ -537,7 +538,9 @@ export function InvoiceFormDialog(props: {
     set({ allocations: next });
   };
 
+  const paymentChoice = paymentSelection(meta, d.paymentMethod, true);
   const submit = (send: boolean) => {
+    if (money && paymentChoice.blocked) return;
     if (!d.branchId) return setError(translate('Şubeyi seçin.'));
     if (hasParty && !d.partyId) return setError(translate('{tur} seçin.', { tur: translate(PARTY_TYPE_LABEL[d.partyType]) }));
     if (!hasParty && !d.counterBranchId) return setError(translate('Karşı şubeyi seçin.'));
@@ -799,13 +802,7 @@ export function InvoiceFormDialog(props: {
               fullWidth
               helperText={settlementOn ? translate('Kasaya / bankaya giren tutar.') : undefined}
             />
-            <TextField select size="small" label={translate('Ödeme şekli')} value={d.paymentMethod} onChange={(e) => set({ paymentMethod: e.target.value as PaymentMethodKey })} fullWidth>
-              {(meta.data?.paymentMethods ?? []).map((m) => (
-                <MenuItem key={m.key} value={m.key}>
-                  {m.label}
-                </MenuItem>
-              ))}
-            </TextField>
+            <PaymentMethodField selection={paymentChoice} onChange={paymentMethod => set({ paymentMethod })} />
           </Stack>
           <Box role="group" aria-label={translate('İskonto')}>
             <FormControlLabel
@@ -1114,11 +1111,11 @@ export function InvoiceFormDialog(props: {
   const actions = (
     <>
       <Button onClick={close}>{translate('Vazgeç')}</Button>
-      <Button onClick={() => submit(false)} disabled={save.isPending}>
+      <Button onClick={() => submit(false)} disabled={save.isPending || (money && paymentChoice.blocked)}>
         {invoice && invoice.status === 'PENDING' ? translate('Kaydet') : translate('Taslak kaydet')}
       </Button>
       {(!invoice || invoice.status !== 'PENDING') && (
-        <Button variant="contained" onClick={() => submit(true)} disabled={save.isPending}>
+        <Button variant="contained" onClick={() => submit(true)} disabled={save.isPending || (money && paymentChoice.blocked)}>
           {translate('Kaydet ve onaya gönder')}
         </Button>
       )}

@@ -51,6 +51,7 @@ import {
 } from '../../../lib/finance';
 import { fmtDate, fmtLongDay, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
+import { PaymentMethodField, paymentSelection } from './PaymentMethodField';
 import { DayField, Documents, FinanceBranchSelect, MoneyField, type ScopeBranch, todayKey, useFinanceScope } from './common';
 import type { LedgerTag } from '../../../lib/ledger';
 import { SupplierField, TagChips, TagFilter, TagPicker } from './ledgerCommon';
@@ -155,7 +156,9 @@ export function CostDialog({ cost, branches, initialBranch, onClose }: { cost: R
     FINANCE_INVALIDATE,
   );
 
+  const paymentChoice = paymentSelection(meta, d.paymentMethod);
   const submit = () => {
+    if (paymentChoice.blocked) return;
     const amount = kurusOf(d.amount);
     if (!d.branchId) return setError(translate('Şubeyi seçin.'));
     if (!d.categoryId) return setError(translate('Kategoriyi seçin.'));
@@ -262,13 +265,7 @@ export function CostDialog({ cost, branches, initialBranch, onClose }: { cost: R
             <DayField label={translate('Başlangıç')} value={d.startDate} onChange={(startDate) => set({ startDate })} fullWidth />
             <DayField label={translate('Bitiş (isteğe bağlı)')} value={d.endDate} onChange={(endDate) => set({ endDate })} fullWidth />
           </Stack>
-          <TextField select size="small" label={translate('Ödeme şekli')} value={d.paymentMethod} onChange={(e) => set({ paymentMethod: e.target.value as PaymentMethodKey })} fullWidth>
-            {(meta.data?.paymentMethods ?? []).map((m) => (
-              <MenuItem key={m.key} value={m.key}>
-                {m.label}
-              </MenuItem>
-            ))}
-          </TextField>
+          <PaymentMethodField selection={paymentChoice} onChange={paymentMethod => set({ paymentMethod })} />
           <SupplierField businessId={businessId} supplierId={d.supplierId} supplierName={d.supplierName} onChange={(v) => set(v)} label={translate('Tedarikçi ya da ödeme yapılan yer')} />
           <TagPicker businessId={businessId} expenseSide value={d.tags} onChange={(tags) => set({ tags })} />
           <TextField size="small" label={translate('Not')} value={d.note} onChange={(e) => set({ note: e.target.value })} fullWidth multiline minRows={2} slotProps={{ htmlInput: { maxLength: 300 } }} />
@@ -279,7 +276,7 @@ export function CostDialog({ cost, branches, initialBranch, onClose }: { cost: R
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{translate('Vazgeç')}</Button>
-        <Button variant="contained" onClick={submit} disabled={save.isPending}>
+        <Button variant="contained" onClick={submit} disabled={save.isPending || paymentChoice.blocked}>
           {translate('Kaydet')}
         </Button>
       </DialogActions>
@@ -296,8 +293,10 @@ export function DecideDialog({ occurrence: o, action, onClose }: { occurrence: O
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
   const decide = useAccountMutation((api, body: Record<string, unknown>) => api.post(`/finance/recurring-costs/occurrences/${o.id}/${action}`, body), FINANCE_INVALIDATE);
+  const paymentChoice = paymentSelection(meta, method);
   const submit = () => {
     if (action === 'skip') return decide.mutate({ note: note.trim() || null }, { onSuccess: onClose });
+    if (paymentChoice.blocked) return;
     const kurus = kurusOf(amount);
     if (!kurus) return setError(translate('Ödenen tutarı girin.'));
     setError(null);
@@ -315,13 +314,7 @@ export function DecideDialog({ occurrence: o, action, onClose }: { occurrence: O
             <>
               <MoneyField label={translate('Ödenen tutar')} value={amount} onChange={setAmount} fullWidth />
               <DayField label={translate('Ödeme günü')} value={paidDate} onChange={setPaidDate} fullWidth />
-              <TextField select size="small" label={translate('Ödeme şekli')} value={method} onChange={(e) => setMethod(e.target.value as PaymentMethodKey)} fullWidth>
-                {(meta.data?.paymentMethods ?? []).map((m) => (
-                  <MenuItem key={m.key} value={m.key}>
-                    {m.label}
-                  </MenuItem>
-                ))}
-              </TextField>
+              <PaymentMethodField selection={paymentChoice} onChange={setMethod} />
               <Typography variant="body2" color="text.secondary">
                 {translate('Kaydedince bu tutarda bir gider kaydı oluşur ve ödemeye bağlanır.')}
               </Typography>
@@ -338,7 +331,7 @@ export function DecideDialog({ occurrence: o, action, onClose }: { occurrence: O
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{translate('Vazgeç')}</Button>
-        <Button variant="contained" onClick={submit} disabled={decide.isPending}>
+        <Button variant="contained" onClick={submit} disabled={decide.isPending || (action === 'pay' && paymentChoice.blocked)}>
           {action === 'pay' ? translate('Ödendi olarak kaydet') : translate('Atla')}
         </Button>
       </DialogActions>
