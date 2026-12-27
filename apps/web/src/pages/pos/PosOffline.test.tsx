@@ -7,7 +7,7 @@
 import { openLineTools } from './ticketPanelTestTools';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { IDBFactory } from 'fake-indexeddb';
+import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { POS_PACKAGE_KEY, POS_TERMINAL_KEY, writeCachedPackage } from '../../lib/posTerminal';
@@ -61,7 +61,7 @@ describe('çevrimdışı satış (POS-10a)', () => {
 
     srv.net.down = false;
     // Bildirim 5 sn görünür; aradaki denetimler yavaş makinede bundan uzun sürebilir. Göründüğü an yakalanır.
-    const arrived = screen.findByText(/^Ç-1 → #\d+: çevrimdışı açılan adisyon sunucuya ulaştı\.$/).then((el) => el.textContent);
+    const arrived = await screen.findByText(/^Ç-1 → #\d+: çevrimdışı açılan adisyon sunucuya ulaştı\.$/).then((el) => el.textContent);
     await waitFor(() => expect(within(lineList()).queryAllByText('Kuyrukta')).toHaveLength(0));
     expect(await indicator(/^Bağlantı: (Çevrimiçi|Bağlantı zayıf)\. /)).toBeInTheDocument();
     await waitFor(() => expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺90,00'));
@@ -78,7 +78,7 @@ describe('çevrimdışı satış (POS-10a)', () => {
       ['Çay', 2],
       ['Tost', 1],
     ]);
-    expect(await arrived).toBe(`Ç-1 → #${t.number}: çevrimdışı açılan adisyon sunucuya ulaştı.`);
+    expect(arrived).toBe(`Ç-1 → #${t.number}: çevrimdışı açılan adisyon sunucuya ulaştı.`);
     expect(screen.getByRole('heading', { name: `Adisyon #${t.number}` })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeEnabled());
     // Kesinti raporu sunucuya gider.
@@ -429,4 +429,24 @@ it('cihaz kaydı okunamazsa yanlış ret göstermez, Yenile ile kayıt yeniden o
   await userEvent.click(screen.getByRole('button', { name: 'Yenile' }));
   expect(await screen.findByRole('button', { name: 'Ayşe Yılmaz, çevrimdışı girebilir' })).toBeVisible();
   expect(screen.queryByText('Cihaz kaydı okunamadı.')).toBeNull();
+});
+
+it('çevrimiçi satışta cihaz yazma hatasını açıklar, depoya yazılmayan ürünü göndermeden durur', async () => {
+  const srv = offlineServer({ replay: true });
+  renderPos(srv, { signedIn: true, factory: new IDBFactory() });
+  const item = await screen.findByRole('button', { name: /^Çay, ₺/ });
+  const put = IDBObjectStore.prototype.put;
+  const write = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, ...args) {
+    if (this.name === 'outbox') throw new DOMException('disk', 'QuotaExceededError');
+    return put.apply(this, args);
+  });
+  try {
+    await userEvent.click(item);
+    expect(await screen.findByText(/Cihaza yazılamadı/)).toBeVisible();
+    expect(srv.applied).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: /^Çay, 1 adet/ })).toBeNull();
+  } finally { write.mockRestore(); }
+  await userEvent.click(item);
+  expect(await screen.findByRole('button', { name: /^Çay, 1 adet/ })).toBeVisible();
+  await waitFor(() => expect(srv.applied).toHaveLength(1));
 });

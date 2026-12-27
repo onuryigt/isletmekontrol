@@ -3,10 +3,11 @@
  * tazelenmezse bu kasa kapanmış hesabı eski listeden açıp yeniden tahsil eder.
  */
 import { act, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { Snapshots } from '../offline/snapshots';
-import { ITEM_CAY, offlineServer, renderPos } from '../offlineTestKit';
+import { ITEM_CAY, offlineServer, renderPos, terminalOps } from '../offlineTestKit';
 
 afterEach(() => {
   sessionStorage.clear();
@@ -86,3 +87,56 @@ it.each(['yanıt', 'kesinti'])('ekran kapandıktan sonra geciken %s eski kasanı
     oku.mockRestore();
   }
 }, 20_000);
+
+it('bekleyenler penceresi kapanan kasanın yerel hesaplarına gecikmiş yanıtla bakmaz', async () => {
+  const { yol, unmount } = await acilis();
+  let birak!: () => void;
+  yol.bekle = new Promise<void>(resolve => { birak = resolve; });
+  await userEvent.click(screen.getByRole('button', { name: 'Bekleyenler (1)' }));
+  await waitFor(() => expect(yol.bekleyen).toBe(1), { timeout: 5_000 });
+  unmount();
+  const yerel = vi.spyOn(Snapshots.prototype, 'visibleCached');
+  const yaz = vi.spyOn(Snapshots.prototype, 'saveOpenTickets');
+  try {
+    await act(async () => { birak(); await new Promise(r => setTimeout(r, 300)); });
+    expect(yerel).not.toHaveBeenCalled();
+    expect(yaz).not.toHaveBeenCalled();
+  } finally {
+    yerel.mockRestore();
+    yaz.mockRestore();
+  }
+}, 20_000);
+
+it('müdürün izni geç gelince son satışlar açık kalır ve yeni kapsamla tekrar okunur', async () => {
+  const srv = offlineServer({ ops: { can: { ...terminalOps().can, viewAllTickets: true } } });
+  const sunucu = srv.fetchImpl;
+  let izinVer!: () => void;
+  let ilkiniBitir!: () => void;
+  const izin = new Promise<void>(resolve => { izinVer = resolve; });
+  const ilk = new Promise<void>(resolve => { ilkiniBitir = resolve; });
+  let okuma = 0;
+  srv.fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input), 'http://localhost');
+    if (url.pathname.endsWith('/pos/terminal/ops')) await izin;
+    if (url.pathname.endsWith('/pos/tickets') && url.searchParams.get('view') === 'RECENT' && ++okuma === 1) {
+      await ilk;
+      throw new TypeError('Eski istek kesildi');
+    }
+    return sunucu(input, init);
+  }) as typeof fetch;
+  renderPos(srv, { signedIn: true });
+  try {
+    const buttons = await screen.findAllByRole('button', { name: 'Son satışlar' }, { timeout: 10_000 });
+    await userEvent.click(buttons[0]!);
+    await waitFor(() => expect(okuma).toBe(1));
+    await act(async () => { izinVer(); });
+    const bos = 'Son 24 saatte kapanan satış yok.';
+    await screen.findByText(bos, {}, { timeout: 5_000 });
+    expect(okuma).toBe(2);
+    await act(async () => { ilkiniBitir(); });
+    expect(screen.getByText(bos)).toBeInTheDocument();
+  } finally {
+    izinVer();
+    ilkiniBitir();
+  }
+}, 25_000);

@@ -55,6 +55,8 @@ describe('ana ekrana eklenebilir uygulama (PWA)', () => {
     sw.cache('assets-v2').clear();
     expect(await (await sw.fetchEvent('/satis/paket', 'navigate'))!.text()).toContain('index-e1.js');
     expect(await (await sw.fetchEvent('/assets/PosScreenPage-abc123.js', 'no-cors'))!.text()).toContain('CatalogPane');
+    expect(await (await sw.fetchEvent('/assets/PosScreenPage-x2.css', 'no-cors'))!.text()).toBe('.sale{}');
+    expect(await (await sw.fetchEvent('/assets/shared-y2.css', 'no-cors'))!.text()).toBe('.shared{}');
     sw.cache('pos-reserve-v1').clear();
     expect(await (await sw.fetchEvent('/satis', 'navigate'))!.text()).toContain('Yeniden dene');
   });
@@ -72,7 +74,7 @@ describe('ana ekrana eklenebilir uygulama (PWA)', () => {
     const sw = loadSw();
     await sw.install();
     const assets = sw.cache('assets-v2');
-    expect([...assets.keys()].sort()).toEqual(['/assets/CatalogPane-x1.js', '/assets/PosScreenPage-abc123.js', '/assets/index-a1.css', '/assets/index-e1.js', '/assets/pos-y2.js', '/assets/vendor-v1.js']);
+    expect([...assets.keys()].sort()).toEqual(['/assets/CatalogPane-x1.js', '/assets/PosScreenPage-abc123.js', '/assets/PosScreenPage-x2.css', '/assets/index-a1.css', '/assets/index-e1.js', '/assets/pos-y2.js', '/assets/shared-y2.css', '/assets/vendor-v1.js']);
     // Satış dışındaki tembel sayfalar önceden indirilmez.
     expect(sw.fetched).not.toContain('/assets/PanelPage-zz.js');
 
@@ -93,8 +95,11 @@ function loadSw() {
     '/manifest.webmanifest': '{}',
     '/icons/icon-192.png': 'png',
     '/icons/icon.svg': 'svg',
-    '/assets/index-e1.js': 'import{a}from"./vendor-v1.js";const m=["assets/PanelPage-zz.js","assets/PosScreenPage-abc123.js"];()=>import("./PanelPage-zz.js");()=>import("./PosScreenPage-abc123.js");',
+    '/assets/index-e1.js': 'import{a}from"./vendor-v1.js";const m=["assets/PanelPage-zz.js","assets/PosScreenPage-abc123.js","assets/PosScreenPage-x2.css","assets/shared-y2.css","assets/PanelPage-a.css"];()=>import("./PanelPage-zz.js");()=>import("./PosScreenPage-abc123.js");',
     '/assets/vendor-v1.js': 'export const a=1;',
+    '/assets/PosScreenPage-x2.css': '.sale{}',
+    '/assets/shared-y2.css': '.shared{}',
+    '/assets/PanelPage-a.css': '.panel{}',
     '/assets/index-a1.css': 'body{}',
     '/assets/PosScreenPage-abc123.js': 'import{b}from"./CatalogPane-x1.js";import"./pos-y2.js";',
     '/assets/CatalogPane-x1.js': 'export const b=2;',
