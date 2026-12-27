@@ -167,3 +167,43 @@ it('yeni açılan kasada önceki oturumun listeden düşen kaydı temizlenir, ka
   await syncQrOnly(next, 'term-1', [{ ...other, qrOnly: false }], { complete: true });
   expect(await offlineAvailability(next, 'term-1', T0 + 500)).toEqual({ second: { ok: true } });
 });
+
+describe('sunucudan gelen PIN durumu', () => {
+  const save = (db: ReturnType<typeof createPosDb>, pinVersion: string) =>
+    rememberPin(db, { terminalId: 'term-1', staff: ayse, pin: '4826', session: { ...session, staff: { ...ayse, pinVersion } } }, { iterations: 1000, now: T0 });
+  const update = (db: ReturnType<typeof createPosDb>, pinVersion: string | null) =>
+    syncQrOnly(db, 'term-1', [{ ...ayse, hasPin: !!pinVersion, pinVersion }], { complete: true });
+  it('sürüm değişince eski kayıt silinir, yeni çevrimiçi giriş kullanılabilir', async () => {
+    const db = await setup();
+    await save(db, 'a');
+    await update(db, 'a');
+    await syncQrOnly(db, 'term-1', [ayse], { complete: true });
+    expect(await db.getAll('pins')).toHaveLength(1);
+    await update(db, 'b');
+    expect(await db.getAll('pins')).toHaveLength(0);
+    await save(db, 'b');
+    await expect(offlineLogin(db, 'term-1', ayse, '4826', { now: T0 })).resolves.toMatchObject({ offline: true });
+  });
+  it('eski sürümsüz kayıt korunur ama PIN kaldırılırsa silinir', async () => {
+    const db = await setup();
+    await update(db, 'a');
+    expect(await db.getAll('pins')).toHaveLength(1);
+    await update(db, null);
+    expect(await db.getAll('pins')).toHaveLength(0);
+    await update(db, 'b');
+    await save(db, 'b');
+    expect(await db.getAll('pins')).toHaveLength(1);
+  });
+  it('çevrimiçi girişin yeni sürümü eski listeden önceliklidir', async () => {
+    const db = await setup();
+    await update(db, 'a');
+    await rememberPin(db, { terminalId: 'term-1', staff: ayse, pin: '4826', session: { ...session, staff: { ...ayse, pinVersion: 'b' } } }, { previousVersion: 'a', iterations: 1000, now: T0 });
+    expect(await db.getAll('pins')).toMatchObject([{ pinVersion: 'b' }]);
+  });
+  it('geç tamamlanan eski yazım sürüm değişikliğini geri alamaz', async () => {
+    const db = await setup();
+    await save(db, 'a');
+    await Promise.all([save(db, 'a'), update(db, 'b')]);
+    expect(await db.getAll('pins')).toHaveLength(0);
+  });
+});

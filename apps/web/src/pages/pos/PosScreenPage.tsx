@@ -464,7 +464,7 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
         }
         throw err;
       });
-      if (tid) void rememberPin(rt.db, { terminalId: tid, staff: { membershipId, name: s.staff.name, initials: s.staff.initials }, pin, session: s }, { iterations: pinIterations }).catch(() => undefined);
+      if (tid) void rememberPin(rt.db, { terminalId: tid, staff: { membershipId, name: s.staff.name, initials: s.staff.initials }, pin, session: s }, { iterations: pinIterations, previousVersion: home?.staff.find(p => p.membershipId === membershipId)?.pinVersion }).catch(() => undefined);
       return s;
     },
     [api, rt, pinIterations, home],
