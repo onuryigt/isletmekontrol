@@ -54,6 +54,7 @@ export function TopBar({
   staffName,
   staffInitials,
   openCount,
+  openCountLimited,
   online,
   onOpenTickets,
   onRecent,
@@ -75,6 +76,7 @@ export function TopBar({
   staffName: string;
   staffInitials: string;
   openCount: number;
+  openCountLimited?: boolean;
   online: boolean;
   onOpenTickets(): void;
   onRecent(): void;
@@ -100,6 +102,7 @@ export function TopBar({
 }) {
   const ds = useDs();
   const register = useRegister();
+  const countLabel = openCountLimited && openCount > 0 ? `${openCount}+` : String(openCount);
   const deliveries = useContext(OpenDeliveryCount);
   const now = useClock();
   // D1-15: kabuk durum verirse üç parçalı gösterge, yoksa POS-1/3 rozetleri.
@@ -178,8 +181,8 @@ export function TopBar({
         flex: '3 1 280px', minWidth: 240, maxWidth: 540, mx: 'auto',
         [NARROW]: { order: 1, flex: '1 1 100%', minWidth: 0, maxWidth: '100%', pb: 0.5 },
       }}>{search}</Box>}
-      {register && !hideTicketButtons && <TopButton color="inherit" icon={<Badge color="warning" badgeContent={search ? openCount : 0} max={99}><ReceiptLongIcon /></Badge>}
-        label={t('Adisyonlar', 'Tickets') + (openCount ? ' · '+openCount : '')} onClick={onOpenTickets}
+      {register && !hideTicketButtons && <TopButton color="inherit" icon={<Badge color="warning" badgeContent={search && openCount ? countLabel : 0} max={99}><ReceiptLongIcon /></Badge>}
+        label={t('Adisyonlar', 'Tickets') + (openCount ? ' · '+countLabel : '')} onClick={onOpenTickets}
         aria-keyshortcuts="Alt+B" sx={{ display: { xs: 'none', lg: 'inline-flex' } }} />}
       {scanner && <Box sx={{ display: 'flex', '& button': { px: 1, minWidth: 44, minHeight: 44 } }}>{scanner}</Box>}
       {/* D1-15 + POS-10a: tek gösterge — internet parçası bağlantı göstergesi (kuyruk, çakışma, panel), yanında köprü ve cihaz. */}
@@ -220,18 +223,18 @@ export function TopBar({
             onClick={onOpenTickets}
             aria-keyshortcuts="Alt+B"
             icon={
-              <Badge color="warning" badgeContent={openCount} invisible={!openCount} sx={{ '& .MuiBadge-badge': { display: 'none', [NARROW]: { display: 'flex' } } }}>
+              <Badge color="warning" badgeContent={countLabel} invisible={!openCount} sx={{ '& .MuiBadge-badge': { display: 'none', [NARROW]: { display: 'flex' } } }}>
                 <PauseCircleOutlineIcon />
               </Badge>
             }
             sx={{ borderColor: ds.line2 }}
-            label={`${t('Bekleyenler', 'Open tickets')} (${openCount})`}
+            label={`${t('Bekleyenler', 'Open tickets')} (${countLabel})`}
           />
           <TopButton variant="outlined" color="inherit" onClick={onRecent} icon={<HistoryIcon />} sx={{ borderColor: ds.line2, ...(shell?.onHistory ? { display: { xs: 'inline-flex', md: 'none', lg: 'inline-flex' } } : {}) }} label={t('Son satışlar', 'Recent sales')} />
         </>
       )}
       {register && !hideTicketButtons && openCount > 0 && (
-        <TopButton color="inherit" sx={{ display: { lg: 'none' } }} icon={<PauseCircleOutlineIcon />} label={`${t('Bekleyenler', 'Open tickets')} (${openCount})`} onClick={onOpenTickets} aria-keyshortcuts="Alt+B" />
+        <TopButton color="inherit" sx={{ display: { lg: 'none' } }} icon={<PauseCircleOutlineIcon />} label={`${t('Bekleyenler', 'Open tickets')} (${countLabel})`} onClick={onOpenTickets} aria-keyshortcuts="Alt+B" />
       )}
       {register && <TopButton color="inherit" icon={<HistoryIcon />} label={t('Son satışlar', 'Recent sales')} onClick={hideTicketButtons ? shell?.onHistory : onRecent} sx={{ display: { xs: 'none', md: 'inline-flex' } }} />}
       {register && <Button color="inherit" onClick={register.toggle} aria-label={register.mode === 'light' ? t('Koyu mod', 'Dark mode') : t('Açık mod', 'Light mode')}

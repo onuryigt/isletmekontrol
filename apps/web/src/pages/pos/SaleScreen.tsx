@@ -379,6 +379,7 @@ export function SaleScreen({
   const resumeRequest = useRef(0);
   const [opening, setOpening] = useState<string | null>(null);
   const [openTickets, setOpenTickets] = useState<Ticket[]>([]);
+  const [openCountLimited, setOpenCountLimited] = useState(false);
   // Aynı metin peş peşe gelse de her bildirim kendi süresiyle görünür.
   const [{ notice, sequence }, setNotice] = useReducer(
     (state: { notice: Notice | null; sequence: number }, action: React.SetStateAction<Notice | null>) => {
@@ -637,13 +638,17 @@ export function SaleScreen({
       const local = await visibleCached(rt.localTickets());
       if (n < openRead.current.shown) return;
       openRead.current.shown = n;
+      setOpenCountLimited(list.length >= 100);
       setOpenTickets(stillOpen([...list, ...local]));
       void rt.snapshots.saveOpenTickets(list);
     } catch (err) {
       if (onFatal(err)) return;
       if (canReadSnapshot(err)) {
         const rows = await lastKnownOpen();
-        if (n >= openRead.current.shown) setOpenTickets(rows);
+        if (n >= openRead.current.shown) {
+          setOpenCountLimited(rows.length >= 100);
+          setOpenTickets(rows);
+        }
       }
     }
   }, [api, onFatal, rt, lastKnownOpen, visibleCached, stillOpen]);
@@ -1282,6 +1287,7 @@ export function SaleScreen({
         setDrawerTickets(all);
         if (mode === 'OPEN' && n >= openRead.current.shown) {
           openRead.current.shown = n;
+          setOpenCountLimited(rows.length >= 100);
           setOpenTickets(all);
           void rt.snapshots.saveOpenTickets(rows);
         }
@@ -1292,6 +1298,7 @@ export function SaleScreen({
             const rows = await lastKnownOpen();
             if (request !== drawerRequest.current) return;
             setDrawerTickets(rows);
+            setOpenCountLimited(rows.length >= 100);
             setOpenTickets(rows);
           } else setDrawerError(new ApiError(0, tr('İnternet gerekli: son satışlar bağlantı gelince listelenir.', 'Internet required'), 'OFFLINE'));
         } else setDrawerError(err);
@@ -1721,6 +1728,7 @@ export function SaleScreen({
         staffName={session.staff.name}
         staffInitials={session.staff.initials}
         openCount={openCount}
+        openCountLimited={completeCount === null && openCountLimited}
         online={online}
         onOpenTickets={() => void showDrawer('OPEN')}
         onRecent={() => void showDrawer('RECENT')}

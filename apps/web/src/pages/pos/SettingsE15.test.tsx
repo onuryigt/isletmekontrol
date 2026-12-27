@@ -39,6 +39,19 @@ it('X-08/05 · mola kapalıyken giriş ve çıkış kodu çalışır', async () 
   expect(screen.queryByText('Mola')).toBeNull();
 });
 
+it("Bekleyen sayısı yalnız ilk sayfa doluysa alt sınır gösterir", () => {
+  const bar = (count: number, limited: boolean) => <ThemeProvider theme={theme}>
+    <TopBar branchName="Şube" terminalName="Terminal" staffName="Deneme" staffInitials="D" openCount={count} openCountLimited={limited} online
+      onOpenTickets={vi.fn()} onRecent={vi.fn()} onLock={vi.fn()} onFloor={vi.fn()} onStockOut={vi.fn()} menu={[]} />
+  </ThemeProvider>;
+  const { rerender } = render(bar(99, true));
+  expect(screen.getByLabelText("Bekleyenler (99+)")).toBeVisible();
+  rerender(bar(120, false));
+  expect(screen.getByLabelText("Bekleyenler (120)")).toBeVisible();
+  rerender(bar(0, true));
+  expect(screen.getByLabelText("Bekleyenler (0)")).toBeVisible();
+});
+
 it.each([360, 768, 1366])('§7/15 · %i px kilit ve bekleyenler tek dokunuş, kısa yol veya menü yardımı', async width => {
   const lock = vi.fn(), tickets = vi.fn();
   render(<ThemeProvider theme={theme}><div style={{ width }}>
