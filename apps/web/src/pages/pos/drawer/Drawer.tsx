@@ -1,3 +1,4 @@
+import { countCurrencies, currencies, CurrencyInputs } from './ForeignCount';
 import { cashAttempt, cashRequestId, keepDraft, pastCash, readCash, readDraft, writeCash, type CashAction, type CashBody } from './cashRequests';
 import { AbandonedCash, cashKind, cashLabel, PastCash, PendingCash, useAlertFocus } from './PendingCash';
 import { useCloseGuard } from './useCloseGuard';
@@ -49,6 +50,11 @@ export function ClosingResult({ data, dismiss }: { data: Count | 'pending'; dism
     </DialogContent>
     <DialogActions><Button onClick={dismiss}>{t('PIN ekranına dön', 'Return to PIN')}</Button></DialogActions>
   </Dialog>;
+}
+
+function sameCount(before: State, after: State) {
+  return sameShift(before, after) && before.currency === after.currency &&
+    currencies(before).join() === currencies(after).join();
 }
 
 function sameShift(before: State, after: State) {
@@ -137,7 +143,7 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
     if (!before || !sameShift(before, data) || !pendingQueues(data).length || !queuesCovered(before, data)) setQueueAck(false);
     previous.current = data;
     setState(data);
-    if (!before || !sameShift(before, data) || before.currency !== data.currency) {
+    if (!before || !sameCount(before, data)) {
       const first = before ? 'cash' : initial;
       setValues({ opening: decimal(data.suggested ?? 0) });
       // Rapor açıksa yeni iş gününün raporunu yükle. Sayım ve gider formları taşınmaz.
@@ -472,6 +478,7 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
   const blocked = state && control && !!(anotherOpen(state) || (!expired && control.open.length) || dayPaymentBlock(state) || control.approvals || (queued.length && !queueAck));
   const coins = (state?.denominations ?? []).map(value => ({ value, count: Number(values['coin'+value] || 0) }));
   const cashTotal = coins.reduce((total, coin) => total + coin.value * coin.count, 0);
+  const fx = countCurrencies(state, values);
   const invalidCoins = count && (
     coins.some(c => !validCount(values['coin'+c.value] ?? '')) || cashTotal > 2_147_483_647
   );
@@ -493,11 +500,11 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
     }
   };
   const close = async (tillOnly: boolean) => {
-    if (!s || !control || !state || !canCount || state.closed || invalidCoins || (!tillOnly && !legacy && !state.canFinalizeDay)) return;
+    if (!s || !control || !state || !canCount || state.closed || !fx || invalidCoins || (!tillOnly && !legacy && !state.canFinalizeDay)) return;
     if (tillOnly ? !only || countBlocked(state, acknowledged) : blocked) return;
     const rows = banks.map((name,i) => ({ name: name || (banks.length === 1 ? 'Kart' : ''), amount: kurus(values['bank'+i] || '0') }));
     await onDayEnd(api.drawer.post<Count>('/day-end', {
-      sessionId: s.id, reason: diffReason, print: !tillOnly && print, banks: rows,
+      ...fx, sessionId: s.id, reason: diffReason, print: !tillOnly && print, banks: rows,
       ...(tillOnly ? { endDay: false } : {}),
       ...(acknowledged ? { offlineQueueAck: true } : {}), ...seenQueues(state),
       carryOver: kurus(values.carry || '0'), mobile: kurus(values.mobile || '0'),
@@ -514,7 +521,7 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
       const fresh = await refresh();
       if (!active.current) return;
       const checks = fresh.control;
-      if (!splitClose(fresh) || !sameShift(state, fresh) || fresh.closed || !fresh.canCloseTill ||
+      if (!splitClose(fresh) || !sameCount(state, fresh) || fresh.closed || !fresh.canCloseTill ||
           !fresh.canFinalizeDay || fresh.currency !== state.currency ||
           fresh.denominations.join() !== state.denominations.join() ||
           expiredTill(fresh) !== expired || anotherOpen(fresh) ||
@@ -532,7 +539,7 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
     const fresh = await refresh();
     const changed = () => new Error(t('Kapanış bilgileri değişti. Yeniden kontrol edin.', 'Closing details changed. Check again.'));
     if (!active.current) return;
-    if (state.currency !== fresh.currency || !splitClose(fresh) || !sameQueues(fresh) || (queued.length && !acknowledged) || !sameShift(state, fresh)) throw changed();
+    if (state.currency !== fresh.currency || !splitClose(fresh) || !sameQueues(fresh) || (queued.length && !acknowledged) || !sameCount(state, fresh)) throw changed();
     if (choice.kind === 'till') {
       if (!fresh.canCloseTill || choice.sessionId !== fresh.session?.id || countBlocked(fresh, acknowledged) || fresh.closed ||
           fresh.denominations.join() !== state.denominations.join()) throw changed();
@@ -625,8 +632,8 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
         {view === 'report' && state.canReport && <RegisterReport key={JSON.stringify([state.id, memberId, state.day, state.session?.id, state.session?.cashierId])}
           api={api} state={state} memberId={memberId} lock={lock}/>}
         {view === 'history' && <DrawerHistory currency={currency} rows={state.timeline} tz={state.timezone}/>}
-        {view === 'spot' && s && <SpotCountForm key={JSON.stringify([state.id, state.day, s.id, s.cashierId, state.currency])} state={state} api={api} memberId={memberId}
-          refresh={refresh} sameShift={sameShift} run={run} busy={busy}/>}
+        {view === 'spot' && s && <SpotCountForm key={JSON.stringify([state.id, state.day, s.id, s.cashierId, state.currency, currencies(state)])} state={state} api={api} memberId={memberId}
+          refresh={refresh} sameShift={sameCount} run={run} busy={busy}/>}
         {view !== 'spot' && view !== 'history' && view !== 'report' && <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: 'minmax(0,1fr) auto' } }}>
           <Stack spacing={2}>
             {view === 'cash' && waiting && <Button variant="outlined" onClick={() => switchTab('close')}>
@@ -720,6 +727,7 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
                   {t('Küpür adetlerini tam sayı olarak girin ve toplamı kontrol edin.', 'Enter whole banknote counts and check the total.')}
                 </Alert> : <b>{t('Sayılan nakit', 'Counted cash')} {money(cashTotal)}</b>}
               </> : input('cash',amountLabel(t('Nakit', 'Cash')))}
+              <CurrencyInputs state={state} values={values} focus={padField} select={setFocus} change={set}/>
               {banks.map((b,i) => <Box key={i} sx={wrap}>
                 <TextField size="small" label={t('Banka adı','Bank name')} value={b} onChange={e => setBanks(banks.map((v,j) => i === j ? e.target.value : v))}/>
                 {input('bank'+i,amountLabel(t('Kart', 'Card')))}
@@ -740,12 +748,12 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
                 <Typography color="text.secondary" variant="body2">
                   {t('Vardiya bitiyorsa yalnız kasayı kapatın. Gün açık kalır.', 'For a shift change, close only the register. The day stays open.')}
                 </Typography>
-                <Button variant="outlined" disabled={busy || countBlocked(state, acknowledged) || invalidCoins}
+                <Button variant="outlined" disabled={busy || countBlocked(state, acknowledged) || !fx || invalidCoins}
                   onClick={() => setChoice({ kind: 'till', sessionId: s.id, day: state.day })}>
                   {t('Yalnız kasayı kapat', 'Close register only')}
                 </Button>
               </>}
-              {(legacy || state.canFinalizeDay) && <Button color="primary" variant="contained" disabled={busy || state.closed || !!blocked || invalidCoins} onClick={() => setConfirmClose(true)}>{t('Sayımı kaydet ve Z al','Save count and close business day')}</Button>}
+              {(legacy || state.canFinalizeDay) && <Button color="primary" variant="contained" disabled={busy || state.closed || !!blocked || !fx || invalidCoins} onClick={() => setConfirmClose(true)}>{t('Sayımı kaydet ve Z al','Save count and close business day')}</Button>}
             </>}
           </Stack>
           {!state.closed && !(view === 'close' && !canCount) && !(view === 'cash' && s && (move === 'HANDOVER' || move === 'NO_SALE')) &&
@@ -769,7 +777,7 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
       </DialogContent>
       <DialogActions>
         <Button autoFocus onClick={() => setConfirmClose(false)}>{t('Vazgeç','Cancel')}</Button>
-        <Button color="error" variant="contained" disabled={!closeGuard.ready || invalidCoins || busy || !!blocked || !s || state.closed}
+        <Button color="error" variant="contained" disabled={!closeGuard.ready || !fx || invalidCoins || busy || !!blocked || !s || state.closed}
           onClick={event => { if (closeGuard.accepts(event)) void confirmCountAndDay(); }}>{t('Günü kapat','Close day')}</Button>
       </DialogActions>
     </Dialog>}

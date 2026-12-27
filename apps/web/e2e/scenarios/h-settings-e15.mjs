@@ -1,6 +1,6 @@
 /** E15 · jsdom ölçü vermez. Gerçek yerleşimde yatay taşma ve dokunma hedefleri. */
 import assert from 'node:assert/strict';
-import { addItem, goQuickSale, sel, TEXT, until, visible, waitBackOnline, waitConn } from '../lib/pos.mjs';
+import { addItem, goQuickSale, sel, shownQty, TEXT, until, visible, waitBackOnline, waitConn } from '../lib/pos.mjs';
 
 async function checkBar(page, width) {
   const overflow = await page.evaluate(() => {
@@ -26,6 +26,7 @@ export default {
   async run(t) {
     const { page, context } = await t.pairedDevice('E15', 'lead');
     await goQuickSale(page);
+    let expectedQty = 0;
     for (const [width, height] of [[360, 740], [768, 1024], [1366, 900]]) {
       await page.setViewportSize({ width, height });
       await checkBar(page, width);
@@ -38,6 +39,10 @@ export default {
       await addItem(page, 'Çay');
       const ticket = page.getByRole('navigation', { name: 'El terminali' });
       if (await ticket.isVisible()) await ticket.getByRole('button', { name: /^Adisyon/ }).click();
+      expectedQty++;
+      await until(async () => (await shownQty(page, 'Çay')) === expectedQty, {
+        message: width + ' px ürün kartının ortasına dokunmak adedi bir artırmalı',
+      });
       await sel.qtyPlus(page, 'Çay').first().click({ trial: true });
       assert.equal(await sel.lines(page).evaluate(el => el.scrollWidth <= el.clientWidth + 1 &&
         [...el.querySelectorAll('[data-line-controls]')].every(row => row.scrollWidth <= row.clientWidth + 1)), true,

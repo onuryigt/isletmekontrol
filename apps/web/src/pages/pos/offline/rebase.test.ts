@@ -88,6 +88,10 @@ describe('yeniden uygulama kuralları (rebase, §3)', () => {
 
 describe('ödeme çakışması (POS-10b)', () => {
   const pay = { type: 'PAY', paymentMethodId: 'pm-cash', amount: 2000, mode: 'AMOUNT', tendered: 2000, expectedRemaining: 2000 } as const;
+  it('hesap başka kasada kapanmışsa "bulunamadı" değil "kapandı" yazar (sunucu sürüm farkı bildirse de)', () => {
+    const d = rebase({ kind: 'COMMAND', cmd: pay }, err(409, 'TICKET_VERSION', { ticket: { ...ticket(), status: 'PAID' } }), opts);
+    expect(d).toMatchObject({ action: 'conflict', conflict: { message: expect.stringContaining('başka cihazda kapandı'), pay: { closed: true } } });
+  });
   const open = (total: number, paidTotal = 0) => ({ id: 't1', number: 12, version: 7, status: 'OPEN', total, paidTotal, lines: [] }) as unknown as Ticket;
   const money = (k: number) => `${(k / 100).toFixed(2)} ₺`;
 
@@ -140,4 +144,17 @@ describe('POS-8 kasası ve gün sonu (POS-10b)', () => {
     expect(rebase({ kind: 'COMMAND', cmd: pay }, err(409, 'DAY_CLOSED'), opts)).toMatchObject({ conflict: { options: ['pay_diff_refunded', 'pay_diff_kept'] } });
     expect(rebase({ kind: 'COMMAND', cmd: { type: 'ADD_ITEM', menuItemId: 'cay' } }, err(409, 'DAY_CLOSED'), opts)).toMatchObject({ conflict: { kind: 'closed', options: ['to_new_ticket', 'discard'] } });
   });
+});
+
+it.each(['POS_PAYMENT_ABANDONED', 'POS_OP_APPLIED'])('%s sunucu açıklamasını korur ve ikinci ödeme önermez', code => {
+  const message = 'Bu nakit kasa farkına yazılmış. Ödemeyi yeniden girmeyin.';
+  const result = rebase({ kind: 'COMMAND', cmd: { type: 'PAY', amount: 1500, paymentMethodId: 'cash' } },
+    { status: 409, code, message }, opts);
+  expect(result).toMatchObject({ action: 'conflict', conflict: { message, options: ['verify_payment'] } });
+});
+
+it.each([{ tickets: [{ id: 'secret', number: 42, hidden: true }] }, { ticket: { id: 'secret', number: 42, hidden: true } }, {}])('erişilebilir hedef yoksa masaya ekleme önermez (%j)', details => {
+  const result = rebase({ kind: 'OPEN' }, err(409, 'TABLE_OCCUPIED', details), opts);
+  expect(result).toMatchObject({ action: 'conflict', conflict: { options: ['to_new_ticket', 'discard'], message: 'Masa başka cihazda açıldı.' } });
+  expect(JSON.stringify(result)).not.toContain('secret');
 });

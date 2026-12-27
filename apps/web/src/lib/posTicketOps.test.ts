@@ -131,6 +131,7 @@ describe('hata kodları', () => {
     expect(approvalRequest(err)).toEqual({ action: 'LINE_VOID', actionLabel: 'Kalem iptali', amount: 3000, reasons: ['PERMISSION'], details: ['Bu işlem için yetkiniz yok.'], approvers: [{ membershipId: 'm1', name: 'Mehmet' }] });
     expect(approvalRequest(e(400, { code: 'X' }))).toBeNull();
     expect(reasonError(e(400, { code: 'POS_REASON_INVALID', kind: 'WASTE', options: [{ name: 'Döküldü', needsNote: false }] }))).toEqual({ kind: 'WASTE', options: [{ name: 'Döküldü', needsNote: false }] });
+    expect(conflictTickets(e(409, { code: 'TABLE_OCCUPIED', tickets: [{ id: 'secret', number: 42, hidden: true }, { id: 'ok', number: 43 }] }))).toEqual([{ id: 'ok', number: 43 }]);
     expect(conflictTickets(e(409, { code: 'TABLE_OCCUPIED', tickets: [{ id: 't2', number: 40, total: 100 }] }))).toEqual([{ id: 't2', number: 40, total: 100 }]);
   });
   it('Türkçe metinler', () => {

@@ -1,7 +1,7 @@
 import { Alert, Box, Button, Typography } from '@mui/material';
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { API_BASE } from '../../../config';
+import { APP_HEADERS, API_BASE } from '../../../config';
 import { paletteOf, playBoardSound, type BoardColumns, type BoardLook } from '../../../lib/boardLook';
 import { useClock } from '../deviceScreen';
 import { connectLive } from '../liveStream';
@@ -19,7 +19,7 @@ function useLogo(key: string | undefined, on: boolean | undefined) {
     if (!key || !on || typeof URL.createObjectURL !== 'function') return;
     let alive = true;
     let made: string | undefined;
-    fetch(`${API_BASE}/pos/board/${encodeURIComponent(key)}/logo`)
+    fetch(`${API_BASE}/pos/board/${encodeURIComponent(key)}/logo`, { headers: APP_HEADERS })
       .then(r => (r.status === 200 ? r.blob() : null))
       .then(b => { if (alive && b) setUrl(made = URL.createObjectURL(b)); })
       .catch(() => { });

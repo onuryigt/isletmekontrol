@@ -40,7 +40,7 @@ it('uyguladığı revizyonu sonraki bildirimde doğrular, kuyruk düğmesini aç
   expect(fetchImpl).toHaveBeenCalledTimes(1);
   const [path, init] = fetchImpl.mock.calls[0];
   expect(path).toMatch(/\/pos\/terminal\/rollout$/);
-  expect(init.headers).toEqual({ Authorization: 'Bearer ipt-device', 'Content-Type': 'application/json' });
+  expect(init.headers).toEqual({ 'X-App-Version': expect.stringMatching(/^[ -~]{1,40}$/), Authorization: 'Bearer ipt-device', 'Content-Type': 'application/json' });
   expect(JSON.parse(init.body)).toEqual({ version: terminalBuild, health: 'ok' });
   expect(terminalBuild).toMatch(/^[a-zA-Z0-9._-]{1,40}$/);
   expect(screen.getByText(/Planlanan sürüm/)).toHaveTextContent('pilot-2027');

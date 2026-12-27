@@ -6,7 +6,7 @@ import { IDBFactory } from 'fake-indexeddb';
 
 import { createPosDb, memoryDb, type PosDb } from './idb';
 import { type NewOutboxEntry, Outbox } from './outbox';
-import { type CashDiffBody, remainingPaymentId, lineMapFor, mapAddedLines, type OpenBody, type ReplayCommandBody, type ReplayOp, type ReplayResult, SyncEngine, type SyncDeps, type SyncEvent, type SyncTransport } from './sync';
+import { type CashDiffBody, remainingPaymentId, lineMapFor, mapAddedLines, type OpStatus, type OpenBody, type ReplayCommandBody, type ReplayOp, type ReplayResult, SyncEngine, type SyncDeps, type SyncEvent, type SyncTransport } from './sync';
 
 const uuid = () => crypto.randomUUID();
 
@@ -170,6 +170,55 @@ function setup(opts: { offline?: boolean; tokens?: Record<string, string>; db?: 
 }
 
 describe('eşitleyici (sync)', () => {
+  it.each(['sorgu', 'ekran', 'yazım', 'doğrulama'])('aynı zaman damgasında kalan değişirse eski karar uygulanamaz (%s)', async yol => {
+    const factory = new IDBFactory();
+    const s = setup({ db: createPosDb(factory), offline: false });
+    await s.outbox.ready;
+    s.engine.stop();
+    const e = await s.outbox.add(s.base({
+      state: 'conflict', cmd: { type: 'PAY', mode: 'AMOUNT', paymentMethodId: 'cash', amount: 7500 },
+      conflict: { kind: 'payment', status: 409, message: 'Kalan değişti', at: new Date().toISOString(),
+        options: ['pay_part_refunded'], pay: { amount: 7500, remaining: 1500, expectedRemaining: 7500, closed: false } },
+    }));
+    const other = new Outbox(createPosDb(factory));
+    await other.ready;
+    await other.update(e.seq, { conflict: { ...e.conflict!, pay: { ...e.conflict!.pay!, remaining: 2500 } } });
+    const transport: SyncTransport = s.srv.transport;
+    transport.cashDiff = vi.fn();
+    if (yol === 'ekran') {
+      await s.outbox.reload();
+      await expect(s.engine.resolve(e.seq, 'pay_part_refunded', e)).rejects.toMatchObject({ code: 'POS_PAYMENT_CHANGED' });
+    }
+    if (yol === 'sorgu') await expect(s.engine.resolve(e.seq, 'pay_part_refunded')).rejects.toMatchObject({ code: 'POS_PAYMENT_CHANGED' });
+    if (yol === 'yazım') expect(await s.outbox.transitionPayment(e, { state: 'queued' })).toBe(false);
+    if (yol === 'doğrulama') expect(await s.outbox.finishVerifiedPayment(e)).toBe(false);
+    expect(transport.cashDiff).not.toHaveBeenCalled();
+    await other.reload();
+    expect(other.find(e.seq)?.conflict?.pay?.remaining).toBe(2500);
+  });
+
+  it('kasa farkı yanıtı gecikirse ikinci ekrandaki güncel doğrulama kaydını silmez', async () => {
+    const factory = new IDBFactory();
+    const s = setup({ db: createPosDb(factory), offline: false });
+    await s.outbox.ready;
+    s.engine.stop();
+    const e = await s.outbox.add(s.base({
+      state: 'conflict', cmd: { type: 'PAY', mode: 'AMOUNT', paymentMethodId: 'cash', amount: 7500 },
+      conflict: { kind: 'payment', status: 409, message: 'Kapandı', at: new Date().toISOString(),
+        options: ['pay_diff_kept'], pay: { amount: 7500, remaining: 0, expectedRemaining: 7500, closed: true } },
+    }));
+    const other = new Outbox(createPosDb(factory));
+    const transport: SyncTransport = s.srv.transport;
+    transport.cashDiff = async () => {
+      await other.reload();
+      await other.update(e.seq, { conflict: { ...e.conflict!, options: ['verify_payment'], code: 'POS_PAYMENT_UNVERIFIED' } });
+    };
+    await s.engine.resolve(e.seq, 'pay_diff_kept');
+    await other.reload();
+    expect(other.find(e.seq)?.conflict?.options).toEqual(['verify_payment']);
+    expect(s.events.some(event => event.type === 'cashdiff')).toBe(false);
+  });
+
   it('kısmi iadede kayıp yanıt ve çift sekme aynı farkı yineler, kalan ödeme yeni kimlikle bir kez yazılır', async () => {
     const factory = new IDBFactory();
     const first = setup({ db: createPosDb(factory) });
@@ -273,6 +322,151 @@ describe('eşitleyici (sync)', () => {
     }
   });
 
+  const receipt = { id: 'p1', kind: 'CASH', name: 'Nakit', amount: 2000, tendered: null, change: 0, status: 'SUCCESS', offline: true, matchStatus: null };
+  const refund = { id: 'd1', amount: 2000, resolution: 'REFUNDED', reason: 'CLOSED' };
+
+  it.each<[string, Partial<OpStatus>]>([
+    ['ödeme yok', {}], ['kimlik boş', { payment: { ...receipt, id: '' } }],
+    ['tutar farklı', { payment: { ...receipt, amount: 1000 } }],
+    ['işlem farklı', { payment: receipt, clientOpId: 'other' }],
+    ['adisyon farklı', { payment: receipt, ticketId: 'other' }],
+    ['kasa farkı var', { payment: receipt, cashDiff: refund }],
+    ...['PENDING', 'PENDING_DEVICE_VOID', 'FAILED', 'VOIDED'].map((status): [string, Partial<OpStatus>] => [status, { payment: { ...receipt, status } }]),
+  ])('işlenmiş yanıtı tek başına ödemeyi kapatmaz ve ikinci iade engellenir (%s)', async (_, patch) => {
+    const s = setup();
+    const { id } = await s.openOffline([]);
+    s.flags.offline = false;
+    await s.engine.drain();
+    const e = await s.outbox.add(s.base({
+      ticketId: id, state: 'conflict',
+      cmd: { type: 'PAY', paymentMethodId: 'cash', mode: 'AMOUNT', amount: 2000, expectedRemaining: 2000 },
+      conflict: { kind: 'payment', message: 'Kalan değişti', status: 409, options: ['pay_part_refunded'], at: new Date().toISOString(),
+        pay: { amount: 2000, remaining: 1500, expectedRemaining: 2000, closed: false } },
+    }));
+    const transport: SyncTransport = s.srv.transport;
+    const diff = vi.fn(async () => { throw new ApiError(409, 'İşlenmiş', 'POS_OP_APPLIED'); });
+    transport.cashDiff = diff;
+    transport.opStatus = async clientOpId => ({ clientOpId, applied: true, ticket: s.srv.tickets.get(id), ...patch });
+    await expect(s.engine.resolve(e.seq, 'pay_part_refunded')).rejects.toMatchObject({ code: 'POS_PAYMENT_UNVERIFIED' });
+    await expect(s.engine.resolve(e.seq, 'pay_part_refunded')).rejects.toMatchObject({ code: 'POS_PAYMENT_CHANGED' });
+    expect(s.outbox.find(e.seq)?.conflict?.options).toEqual(['verify_payment']);
+    expect(s.outbox.find(e.seq)?.conflict?.message).toContain('İşlenmiş');
+    expect(diff).toHaveBeenCalledTimes(1);
+    transport.opStatus = async clientOpId => ({ clientOpId, applied: true, ticket: s.srv.tickets.get(id), payment: receipt });
+    await s.engine.resolve(e.seq, 'verify_payment');
+    s.engine.stop();
+    expect(s.outbox.size).toBe(0);
+    expect(diff).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([['KEPT', true], ['REFUNDED', true], ['KEPT', false], ['REFUNDED', false]] as const)('ana kasa farkı zaten yazmışsa tek kayıt doğrulanır (%s, kapalı=%s)', async (resolution, closed) => {
+    const s = setup();
+    const { id } = await s.openOffline([]);
+    s.flags.offline = false;
+    await s.engine.drain();
+    const transport: SyncTransport = s.srv.transport;
+    const e = await s.outbox.add(s.base({ ticketId: id, state: 'conflict',
+      cmd: { type: 'PAY', paymentMethodId: 'cash', mode: 'AMOUNT', amount: 2000, expectedRemaining: 2000 },
+      conflict: { kind: 'payment', code: 'TICKET_CLOSED', message: 'kapandi', status: 409, options: ['pay_diff_refunded', 'pay_diff_kept'], at: new Date().toISOString() } }));
+    transport.opStatus = async clientOpId => ({ clientOpId, applied: false, ...(closed && { abandoned: { at: '2026-12-01', byName: 'Ali' } }), cashDiff: { ...refund, amount: 2000, resolution } });
+    transport.cashDiff = vi.fn(async () => { throw new ApiError(409, 'Bu nakit kasa farkına yazılmış.', 'POS_OP_APPLIED'); });
+    await s.engine.resolve(e.seq, 'pay_diff_kept');
+    s.engine.stop();
+    expect(s.outbox.size).toBe(0);
+    expect(transport.cashDiff).toHaveBeenCalledTimes(1);
+    expect(s.events).toContainEqual(expect.objectContaining({ type: 'paymentVerified',
+      outcome: resolution === 'KEPT' ? 'kept' : 'refunded',
+      entry: expect.objectContaining({ conflict: expect.objectContaining({ message: 'Bu nakit kasa farkına yazılmış.' }) }) }));
+  });
+
+  it.each(['pay_diff_kept', 'pay_diff_refunded'] as const)('kapatılan kimlikte kanıt gelmeden kasa kararı açılmaz (%s)', async option => {
+    const s = setup();
+    const { id } = await s.openOffline([]);
+    s.flags.offline = false;
+    await s.engine.drain();
+    const transport: SyncTransport = s.srv.transport;
+    const e = await s.outbox.add(s.base({ ticketId: id, state: 'conflict',
+      cmd: { type: 'PAY', paymentMethodId: 'cash', mode: 'AMOUNT', amount: 2000, expectedRemaining: 2000 },
+      conflict: { kind: 'payment', code: 'POS_PAYMENT_ABANDONED', message: 'Kapalı', status: 409, options: ['verify_payment'], at: new Date().toISOString() } }));
+    const diff = vi.fn(async () => ({ id: 'd1' }));
+    transport.cashDiff = diff;
+    const status = { clientOpId: e.opId, applied: false, ticketId: id, abandoned: { at: '2026-12-01', byName: 'Ali' }, cashDiff: null };
+    for (const patch of [{ ticketId: 'başka' }, { clientOpId: 'başka' }, { abandoned: undefined }, { cashDiffRest: refund }]) {
+      transport.opStatus = async () => ({ ...status, ...patch });
+      await expect(s.engine.resolve(e.seq, 'verify_payment')).rejects.toMatchObject({ code: 'POS_PAYMENT_UNVERIFIED' });
+    }
+    transport.opStatus = async () => status;
+    await s.engine.resolve(e.seq, 'verify_payment');
+    expect(s.outbox.find(e.seq)?.conflict?.options).toEqual(['pay_diff_refunded', 'pay_diff_kept']);
+    expect(diff).not.toHaveBeenCalled();
+    await expect(s.engine.resolve(e.seq, 'retry')).rejects.toMatchObject({ code: 'POS_PAYMENT_CHANGED' });
+    await expect(s.engine.resolve(e.seq, option, e)).rejects.toMatchObject({ code: 'POS_PAYMENT_CHANGED' });
+    await s.engine.resolve(e.seq, option);
+    s.engine.stop();
+    expect(diff).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ clientOpId: e.opId, amount: 2000,
+      resolution: option === 'pay_diff_kept' ? 'KEPT' : 'REFUNDED' }), expect.anything());
+    expect(s.outbox.size).toBe(0);
+  });
+
+  it('ikinci fark varken iade tamamlandı sayılmaz', async () => {
+    const s = setup();
+    const { id } = await s.openOffline([]);
+    s.flags.offline = false;
+    await s.engine.drain();
+    const e = await s.outbox.add(s.base({
+      ticketId: id, state: 'conflict',
+      cmd: { type: 'PAY', paymentMethodId: 'cash', mode: 'AMOUNT', amount: 2000, expectedRemaining: 2000 },
+      conflict: { kind: 'payment', code: 'POS_PAYMENT_HELD_RESOLVED', message: 'Önceki karar', status: 409,
+        options: ['pay_diff_refunded'], at: new Date().toISOString() },
+    }));
+    const transport: SyncTransport = s.srv.transport;
+    const diff = vi.fn(async () => { throw new Error('İkinci iade'); });
+    transport.cashDiff = diff;
+    await expect(s.engine.resolve(e.seq, 'pay_diff_refunded')).rejects.toMatchObject({ code: 'POS_PAYMENT_CHANGED' });
+    const rest = { ...refund, id: 'd2', amount: 1500 };
+    const first = { ...refund, amount: 500 };
+    for (const [cashDiff, cashDiffRest] of [[refund, rest], [null, refund], [first, rest], [first, { ...rest, resolution: 'KEPT' }],
+      [first, { ...rest, id: first.id }], [{ ...first, amount: 2001 }, { ...rest, amount: -1 }],
+      [{ ...first, amount: 500.5 }, { ...rest, amount: 1499.5 }]]) {
+      transport.opStatus = async clientOpId => ({ clientOpId, applied: false, cashDiff, cashDiffRest });
+      await expect(s.engine.resolve(e.seq, 'verify_payment')).rejects.toMatchObject({ code: 'POS_PAYMENT_UNVERIFIED' });
+      expect(s.outbox.size).toBe(1);
+    }
+    transport.opStatus = async clientOpId => ({ clientOpId, applied: false, cashDiff: refund, abandoned: { at: '2026-12-01', byName: 'Ali' } });
+    await s.engine.resolve(e.seq, 'verify_payment');
+    s.engine.stop();
+    expect(s.outbox.size).toBe(0);
+    expect(diff).not.toHaveBeenCalled();
+  });
+
+  it('iade edilmiş fark yalnız aynı işlem ve tutarla kapanır, eski seçenek tekrar para hareketi yaratmaz', async () => {
+    const s = setup();
+    const { id } = await s.openOffline([]);
+    s.flags.offline = false;
+    await s.engine.drain();
+    const e = await s.outbox.add(s.base({
+      ticketId: id, state: 'conflict',
+      cmd: { type: 'PAY', paymentMethodId: 'cash', mode: 'AMOUNT', amount: 2000, expectedRemaining: 2000 },
+      conflict: { kind: 'payment', code: 'POS_PAYMENT_HELD_RESOLVED', message: 'Önceki karar', status: 409,
+        options: ['pay_diff_refunded'], at: new Date().toISOString() },
+    }));
+    const transport: SyncTransport = s.srv.transport;
+    const diff = vi.fn(async () => { throw new Error('İkinci iade'); });
+    transport.cashDiff = diff;
+    await expect(s.engine.resolve(e.seq, 'pay_diff_refunded')).rejects.toMatchObject({ code: 'POS_PAYMENT_CHANGED' });
+    for (const cashDiff of [{ ...refund, amount: 500 }, { ...refund, resolution: 'KEPT' }, { ...refund, id: '' }]) {
+      transport.opStatus = async clientOpId => ({ clientOpId, applied: false, cashDiff });
+      await expect(s.engine.resolve(e.seq, 'verify_payment')).rejects.toMatchObject({ code: 'POS_PAYMENT_UNVERIFIED' });
+      expect(s.outbox.size).toBe(1);
+    }
+    transport.opStatus = async clientOpId => ({ clientOpId, applied: false, cashDiff: refund, abandoned: { at: '2026-12-01', byName: 'Ali' } });
+    await s.engine.resolve(e.seq, 'verify_payment');
+    s.engine.stop();
+    expect(s.outbox.size).toBe(0);
+    expect(s.events).toContainEqual(expect.objectContaining({ type: 'paymentVerified', outcome: 'refunded' }));
+    expect(diff).not.toHaveBeenCalled();
+  });
+
   it('fazla tahsilat çözülürken ödemenin önceden işlendiği doğrulanırsa iade kaydı gösterilmez', async () => {
     const s = setup();
     const { id } = await s.openOffline([]);
@@ -288,7 +482,7 @@ describe('eşitleyici (sync)', () => {
     }));
     const transport: SyncTransport = s.srv.transport;
     transport.cashDiff = async () => { throw new ApiError(409, 'İşlenmiş', 'POS_OP_APPLIED'); };
-    transport.opStatus = async clientOpId => ({ clientOpId, applied: true, ticket: s.srv.tickets.get(id) });
+    transport.opStatus = async clientOpId => ({ clientOpId, applied: true, ticket: s.srv.tickets.get(id), payment: receipt });
     await s.engine.resolve(e.seq, 'pay_part_refunded');
     await s.engine.drain();
     s.engine.stop();
@@ -383,7 +577,7 @@ describe('eşitleyici (sync)', () => {
       }));
       const status = vi.fn<NonNullable<SyncTransport['opStatus']>>()
         .mockRejectedValueOnce(new ApiError(429, 'Bekleyin'))
-        .mockResolvedValue({ clientOpId: entry.opId, applied: true, ticket: s.srv.tickets.get(id)! });
+        .mockResolvedValue({ clientOpId: entry.opId, applied: true, ticket: s.srv.tickets.get(id)!, payment: { ...receipt, amount: 500 } });
       (s.srv.transport as SyncTransport).opStatus = status;
       await s.engine.drain();
       expect(s.outbox.byOp(entry.opId)?.lastError?.status).toBe(429);
@@ -777,6 +971,36 @@ describe('eşitleyici (sync)', () => {
     expect(a.size).toBe(1);
   });
 
+  it.each(['SEND', 'PAY'])('yeni adisyona %s taşınırken yalnız yeni kalemin mutfak gönderimi korunur', async type => {
+    const s = setup();
+    const { id } = await s.openOffline([]);
+    s.flags.offline = false;
+    await s.engine.drain();
+    s.flags.offline = true;
+    s.engine.stop();
+    const add = await s.outbox.add(s.base({ ticketId: id, cmd: { type: 'ADD_ITEM', menuItemId: 'cay' } }));
+    const line = 'tmp-' + add.opId;
+    const marks = ['bar:KITCHEN:2000', 'kasa:RECEIPT'];
+    const task = await s.outbox.add(s.base({ ticketId: id, cmd: type === 'SEND'
+      ? { type: 'SEND', lineIds: ['eski', line] }
+      : { type: 'PAY', paymentMethodId: 'cash', amount: 2000, mode: 'AMOUNT', localPrinted: marks } }));
+    if (type === 'PAY') await s.outbox.update(task.seq, {
+      pendingPaymentPrint: [{ id: 'bar-1', at: 1, marks: [marks[0]] }, { id: 'bill-1', at: 1, marks: [marks[1]] }],
+      hubPrint: { state: 'unsure', marks, at: 1, label: '1',
+      lines: [{ id: line, quantity: 1 }, { id: 'eski', quantity: 1 }], routes: { bar: [line, 'eski'] } } });
+    await s.outbox.update(add.seq, { state: 'conflict', conflict: { kind: 'closed', message: 'kapandı', options: ['to_new_ticket'], status: 409, at: '' } });
+    await s.engine.resolve(add.seq, 'to_new_ticket');
+    const moved = s.outbox.byOp(task.opId);
+    expect(moved?.cmd).toMatchObject(type === 'SEND' ? { type, lineIds: [line] }
+      : { type, amount: 2000, localPrinted: ['bar:KITCHEN:1000', 'kasa:RECEIPT'] });
+    if (type === 'PAY') expect(moved?.pendingPaymentPrint).toEqual([
+      { id: 'bar-1', at: 1, marks: ['bar:KITCHEN:1000'] },
+      { id: 'bill-1', at: 1, marks: ['kasa:RECEIPT'] },
+    ]);
+    expect(moved?.ticketId).toBe(s.outbox.byOp(add.opId)?.ticketId);
+    expect(moved?.ticketId).not.toBe(id);
+  });
+
   it('MED-5: "yeni adisyona aktar" tek işlemde yazılır (yeniden açılışta yeni kayıtlar var, eskiler yok); takas yarıda kalırsa hiçbir şey silinmez', async () => {
     const factory = new IDBFactory();
     const s = setup({ db: createPosDb(factory) });
@@ -871,6 +1095,123 @@ describe('eşitleyici (sync)', () => {
     expect(s.outbox.size).toBe(0);
   });
 
+  it.each(['to_new_ticket', 'add_to_table_ticket'] as const)('ana kasada baskı sonucu gelmeden taşıma eski işlemleri korur (%s)', async option => {
+    const s = setup();
+    const { id } = await s.openOffline([]);
+    s.flags.offline = false;
+    await s.engine.drain();
+    s.flags.offline = true;
+    s.engine.stop();
+    const add = await s.outbox.add(s.base({ ticketId: id, cmd: { type: 'ADD_ITEM', menuItemId: 'cay' },
+      state: 'conflict', conflict: { kind: 'closed', message: 'Kapandı', options: [option], status: 409, at: 'ilk' } }));
+    const send = await s.outbox.add(s.base({ ticketId: id, cmd: { type: 'SEND' },
+      relay: { requestId: 'gonder', relayState: 'relayed', maybeRelayed: true, printPending: 1 } }));
+    await expect(s.engine.resolve(add.seq, option)).rejects.toMatchObject({ code: 'POS_PRINT_PENDING' });
+    expect(s.outbox.entries()).toEqual([add, send]);
+  });
+
+  it.each([400, 403, 404])('sorgu %i sonrası yalnız aynı işlemin açık olumsuz yanıtı sırayı açar', async status => {
+    const s = setup();
+    const { id } = await s.openOffline([{ type: 'ADD_ITEM', menuItemId: 'cay' }]);
+    s.flags.offline = false;
+    await s.engine.drain();
+    const op = await s.outbox.add(s.base({ ticketId: id, maybeSent: true,
+      cmd: { type: 'PAY', paymentMethodId: 'cash', amount: 2000, mode: 'AMOUNT' } }));
+    const next = await s.outbox.add(s.base({ ticketId: id, cmd: { type: 'ADD_ITEM', menuItemId: 'su' } }));
+    const transport: SyncTransport = s.srv.transport;
+    transport.opStatus = async () => { throw new ApiError(status, 'Sorgu reddedildi'); };
+    await s.engine.drain();
+    expect(s.outbox.find(op.seq)?.conflict?.options).toEqual(['verify_payment']);
+    transport.opStatus = async () => ({ clientOpId: 'başka', applied: false });
+    await expect(s.engine.resolve(op.seq, 'verify_payment')).rejects.toMatchObject({ code: 'POS_PAYMENT_UNVERIFIED' });
+    expect(s.outbox.find(next.seq)).toBeDefined();
+    transport.opStatus = async clientOpId => ({ clientOpId, applied: false });
+    await s.engine.resolve(op.seq, 'verify_payment');
+    await s.engine.drain();
+    s.engine.stop();
+    expect(s.outbox.size).toBe(0);
+    expect(s.events).toContainEqual(expect.objectContaining({ type: 'sent', entry: expect.objectContaining({ opId: op.opId }) }));
+  });
+
+  it('yanıtı yolda kaybolan nakit kapatılmış ve tam tutarla kasada kalmışsa doğrulama kuyruğu çözer', async () => {
+    const s = setup();
+    const { id } = await s.openOffline([]);
+    s.flags.offline = false;
+    await s.engine.drain();
+    const op = await s.outbox.add(s.base({ ticketId: id, maybeSent: true,
+      cmd: { type: 'PAY', paymentMethodId: 'cash', amount: 2000, mode: 'AMOUNT' } }));
+    const transport: SyncTransport = s.srv.transport;
+    const diff = vi.fn();
+    transport.cashDiff = diff;
+    transport.opStatus = async clientOpId => ({ clientOpId, applied: false, ticketId: id,
+      abandoned: { at: '2026-12-01', byName: 'Ali' }, cashDiff: { ...refund, resolution: 'KEPT' } });
+    const calls = s.srv.calls.length;
+    await s.engine.drain();
+    s.engine.stop();
+    expect(s.outbox.find(op.seq)?.conflict?.options).toEqual(['verify_payment']);
+    await s.engine.resolve(op.seq, 'verify_payment');
+    expect(s.events).toContainEqual(expect.objectContaining({ type: 'paymentVerified', outcome: 'kept' }));
+    expect(s.outbox.size).toBe(0);
+    expect(diff).not.toHaveBeenCalled();
+    expect(s.srv.calls).toHaveLength(calls);
+  });
+
+  it.each(['voided', 'kept', 'partialRefund', 'partialKept', '400', '403', '404'])('kayıp ödeme sorgusunda %s sonucu yeniden para almadan ayrıştırılır', async outcome => {
+    const s = setup();
+    const { id } = await s.openOffline([]);
+    s.flags.offline = false;
+    await s.engine.drain();
+    const op = await s.outbox.add(s.base({ ticketId: id, maybeSent: true,
+      cmd: { type: 'PAY', paymentMethodId: 'cash', amount: 2000, mode: 'AMOUNT' } }));
+    const add = await s.outbox.add(s.base({ ticketId: id, cmd: { type: 'ADD_ITEM', menuItemId: 'cay' } }));
+    const transport: SyncTransport = s.srv.transport;
+    transport.opStatus = async clientOpId => {
+      if (Number(outcome)) throw new ApiError(Number(outcome), 'Sorgu reddedildi');
+      if (outcome === 'kept') return { clientOpId, applied: false, cashDiff: { ...refund, resolution: 'KEPT' } };
+      const base = { clientOpId, applied: true, type: 'PAY', ticketId: id, ticket: s.srv.tickets.get(id) };
+      if (outcome === 'voided') return { ...base, payment: { ...receipt, status: 'VOIDED' } };
+      return { ...base, payment: { ...receipt, amount: 1500 }, cashDiff: { ...refund, amount: 500,
+        resolution: outcome === 'partialKept' ? 'KEPT' : 'REFUNDED' } };
+    };
+    const calls = s.srv.calls.length;
+    await s.engine.drain();
+    s.engine.stop();
+    if (Number(outcome)) {
+      expect(s.outbox.find(op.seq)?.conflict?.options).toEqual(['verify_payment']);
+      expect(s.srv.calls).toHaveLength(calls);
+    } else {
+      expect(s.outbox.find(op.seq)).toBeUndefined();
+      expect(s.outbox.find(add.seq)).toBeUndefined();
+      expect(s.events).toContainEqual(expect.objectContaining({ type: 'paymentVerified', outcome }));
+      expect(s.srv.calls).toHaveLength(calls + 1);
+    }
+  });
+
+  it.each<Partial<OpStatus>>([
+    { applied: true, payment: { ...receipt, status: 'VOIDED', amount: 1999 } },
+    { applied: true, payment: { ...receipt, amount: 1500 }, cashDiff: { ...refund, amount: 499 } },
+    { applied: true, payment: { ...receipt, amount: 1500 }, cashDiff: { ...refund, amount: 500, resolution: 'OTHER' } },
+    { applied: false, cashDiff: { ...refund, amount: 1999, resolution: 'KEPT' } },
+    { applied: false, cashDiff: { ...refund, resolution: 'KEPT' }, clientOpId: 'other' },
+    { applied: true }, { applied: true, payment: { ...receipt, status: 'PENDING' } },
+    { applied: false, clientOpId: 'other' }, { applied: false, cashDiff: refund },
+    { applied: false, abandoned: { at: '2026-12-01', byName: 'Ali' } },
+  ])('yanıtı kayıp tahsilat belirsiz sorguyla silinmez veya yeniden gönderilmez (%j)', async patch => {
+    const s = setup();
+    const { id } = await s.openOffline([]);
+    s.flags.offline = false;
+    await s.engine.drain();
+    const op = await s.outbox.add(s.base({ ticketId: id, maybeSent: true,
+      cmd: { type: 'PAY', paymentMethodId: 'cash', amount: 2000, mode: 'AMOUNT' } }));
+    const transport: SyncTransport = s.srv.transport;
+    transport.opStatus = async clientOpId => ({ clientOpId, applied: false, ticket: s.srv.tickets.get(id), ...patch });
+    const calls = s.srv.calls.length;
+    await s.engine.drain();
+    s.engine.stop();
+    expect(s.outbox.find(op.seq)?.conflict?.options).toEqual(['verify_payment']);
+    expect(s.srv.calls).toHaveLength(calls);
+  });
+
   it('POS-10b: gönderilmiş olabilecek ödeme yeniden gönderilmeden önce sunucuya sorulur; uygulanmışsa gönderilmez, uygulanmamışsa aynı clientOpId ile gider', async () => {
     const s = setup({ offline: false });
     const { id } = await s.openOffline([{ type: 'ADD_ITEM', menuItemId: 'cay' }]);
@@ -895,7 +1236,7 @@ describe('eşitleyici (sync)', () => {
     (s.srv.transport as Record<string, unknown>).opStatus = async (opId: string) => {
       asked.push(opId);
       const t = [...s.srv.tickets.values()].find((x) => x.id === id)!;
-      return { clientOpId: opId, applied: true, ticket: t };
+      return { clientOpId: opId, applied: true, ticket: t, payment: { ...receipt, amount: 1500 } };
     };
     await s.engine.wake();
     await s.engine.drain();
@@ -920,4 +1261,51 @@ describe('eşitleyici (sync)', () => {
     expect(asked).toEqual([PAY, PAY2]);
     expect(sentPays).toEqual([PAY, PAY2]);
   });
+});
+
+it('bağlantı döndüğünde diğer kasanın kapattığı adisyonda kart reddi bekleyen ekran varken de kalıcıdır', async () => {
+  const factory = new IDBFactory();
+  const s = setup({ db: createPosDb(factory) });
+  const { id } = await s.openOffline([]);
+  s.flags.offline = false;
+  await s.engine.drain();
+  s.srv.edit(id, t => ({ ...t, status: 'PAID', remaining: 0 }));
+  const { stored, outcome } = await s.engine.submit(s.base({
+    ticketId: id, offline: true,
+    cmd: { type: 'PAY', mode: 'AMOUNT', paymentMethodId: uuid(), amount: 30000, expectedRemaining: 30000, matchLater: true },
+  }));
+  await expect(outcome).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
+  s.engine.stop();
+  const again = setup({ db: createPosDb(factory), server: s.srv, offline: false });
+  await again.outbox.ready;
+  await again.engine.drain();
+  expect(again.outbox.entries()).toMatchObject([{ opId: stored.opId, state: 'conflict',
+    conflict: { kind: 'payment', pay: { amount: 30000, closed: true } } }]);
+  again.engine.stop();
+});
+
+it('gizli masa çakışmasında ürün ve alınan nakit kendi işlem numaralarıyla masasız hesaba taşınır', async () => {
+  const s = setup();
+  const open = s.srv.transport.open;
+  s.srv.transport.open = async body => {
+    if (body.tableId === 'tb-1') throw new ApiError(409, 'Dolu', 'TABLE_OCCUPIED', { tickets: [{ id: 'secret', hidden: true }] });
+    return open(body);
+  };
+  s.srv.st.replaySupported = false;
+  const { id, ops } = await s.openOffline([{ type: 'ADD_ITEM', menuItemId: 'cay' },
+    { type: 'PAY', mode: 'AMOUNT', paymentMethodId: 'cash', amount: 1000, expectedRemaining: 1000 }], 'tb-1');
+  s.flags.offline = false;
+  await s.engine.drain();
+  const c = s.outbox.entries()[0];
+  expect(c.conflict?.options).toContain('to_new_ticket');
+  expect(JSON.stringify(c.conflict)).not.toContain('secret');
+  s.flags.offline = true;
+  await s.engine.resolve(c.seq, 'to_new_ticket');
+  const [start, item, cash] = s.outbox.entries();
+  expect(start.ticketId).not.toBe(id);
+  expect(start.open?.tableId).toBeUndefined();
+  expect([item.opId, cash.opId]).toEqual(ops);
+  expect(item.ticketId).toBe(start.ticketId);
+  expect(cash.ticketId).toBe(start.ticketId);
+  expect(cash.cmd).toMatchObject({ type: 'PAY', amount: 1000 });
 });

@@ -6,7 +6,7 @@
  * yanlış tipte alan `HUB_BAD_REQUEST` ile reddedilir. Yerel ağdan gelen gövde
  * imzalı olsa da (imza C# tarafında denetlenir) içerik burada ayrıca denetlenir.
  */
-import type { TicketCommand } from '../../../../lib/pos';
+import type { LineDiscount, Ticket, TicketCommand } from '../../../../lib/pos';
 import type { LineBase, NewOutboxEntry, OpenSpec } from '../outbox';
 import { QUEUEABLE_COMMANDS } from '../rebase';
 
@@ -104,6 +104,19 @@ export function relayablePay(cmd: Partial<Record<string, unknown>> | null | unde
 
 // ---------------------------------------------------------------- tipler
 
+export interface SettlementProof {
+  total: number;
+  paid: number;
+  prior: [string, string, number, string][];
+}
+
+const CLOUD_PHASES = ['hold', 'onlineHold', 'check', 'charged', 'notice', 'result'] as const;
+export type CloudPhase = typeof CLOUD_PHASES[number];
+
+export type CloudResult =
+  | { status: 'REJECTED' }
+  | { status: 'SUCCESS' | 'FAILED' | 'VOIDED' | 'RETURNED'; paymentId: string; version: number; remaining: number; proof?: SettlementProof };
+
 export interface HubOrigin {
   /** Komutu yapan cihaz (terminal kimliği). */
   terminalId: string;
@@ -137,12 +150,17 @@ export interface HubPrintReport {
   marks: string[];
   /**
    * Ana kasanın basamadıkları. `NO_PRINTER`: istasyonun yazıcısı ana kasanın
-   * paketinde yok (ör. başka kasaya USB ile bağlı); `FAILED`: yazıcı basamadı ya
-   * da teslim belirsiz; `NO_KIT`: ana kasada yazdırma paketi yok ya da kasa
+   * paketinde yok (ör. başka kasaya USB ile bağlı); `FAILED`: teslim edilmediği kesin; `NO_KIT`: ana kasada yazdırma paketi yok ya da kasa
    * uygulaması yanıt vermiyor. Bunlar için `localPrinted` yazılmaz: internet
    * gelince sunucu basar.
    */
   missed: { station: string; reason: 'NO_PRINTER' | 'FAILED' | 'NO_KIT' }[];
+  /** Gönderim bilgisi, yazıcı yanıtı veya basılan miktar kontrol gerektiriyor. */
+  kitchenCheck?: boolean;
+  /** Eski kalemin gönderim bilgisi yok, bu işlemde mutfağa basım denenmedi. */
+  kitchenHistoryUnknown?: boolean;
+  /** Aynı yazıcıya düşen miktar iki kasada farklı. */
+  kitchenQuantityMismatch?: boolean;
 }
 
 /** İstemcinin gönderdiği kayıt: `OutboxEntry` alanları + `origin`. */
@@ -187,7 +205,18 @@ export interface CommandRequest extends HubEnvelope {
   entry: HubEntry;
 }
 
+export type HubDiscount = Pick<LineDiscount, 'type' | 'value' | 'amount' | 'maxAmount' | 'name'>;
+
 export interface HubLine {
+  orderedAt?: string;
+  /** Birleşen eklemelerin kaynağı. Gönderen cihaz kendi adedini ikinci kez eklemez. */
+  mergedAdds?: { opId: string; quantity: number }[];
+  taxParts?: { unit: number; rate: number }[];
+  /** Kalem indirimi, kampanya ve ikram sonrası, adisyon indirimi öncesi. */
+  net?: number;
+  discount?: HubDiscount | null;
+  treat?: true;
+  promo?: number;
   id: string;
   name: string;
   quantity: number;
@@ -212,6 +241,25 @@ export interface HubLease {
 }
 
 export interface HubTicket {
+  ownerMembershipId?: string | null;
+  /** Bu adisyona sunucuda işlenmiş istemci komutları. */
+  appliedOps?: string[];
+  orderType?: string;
+  manualPromotion?: true;
+  promotionsAt?: string;
+  promotionIds?: string[];
+  /** Yoksa ana kasanın net tutarı doğrulanamamıştır. */
+  net?: number;
+  remaining?: number;
+  priceIncomplete?: true;
+  subtotal?: number;
+  discountTotal?: number;
+  treatTotal?: number;
+  discount?: HubDiscount | null;
+  promoTotal?: number;
+  serviceCharge?: Ticket['serviceCharge'];
+  guestCount?: number | null;
+  taxTotal?: number;
   id: string;
   tableId: string | null;
   label: string;
@@ -222,10 +270,12 @@ export interface HubTicket {
   total: number;
   /** §24: ödenen (sunucu + bekleyen + ana kasa kuyruğundaki ödemeler). Eski ana kasa yollamaz. */
   paid?: number;
+  /** Ödenenin tamamı kesinleşmiş. Önceki sürümde yok, bekleyen tutar içeriyor olabilir. */
+  paidConfirmed?: true;
   /** `paid` içindeki kuyruk ödemeleri (`opId` → tutar): cihaz kendi ödemesini iki kez saymasın. */
   paidOps?: Record<string, number>;
-  /** Hesapta servis, indirim, ikram ya da kampanya var: ikinci kasa tutarı kalemlerden bulamaz, ödeme almaz. */
-  priceIncomplete?: true;
+  /** Birleşen satıra kesin adet verildi veya satır silindi. Bu eklemeyi yeniden uygulama. */
+  adjustedAdds?: string[];
   lockedBy: HubLease | null;
 }
 
@@ -234,6 +284,16 @@ export interface CommandResponse extends HubEnvelope {
   result: 'accepted' | 'duplicate' | 'rejected';
   code?: HubRejectCode;
   message?: string;
+  /** PAY_BUSY: ana kasa kendi tahsilatını sürdürüyor, ikinci kasa uyarıyı atlayamaz. */
+  paymentInProgress?: true;
+  paymentTerminal?: string;
+  paymentUncertain?: true;
+  cloudHeld?: true;
+  pendingAmount?: number;
+  /** PAY_STALE: ana kasa hesabı bilmiyor ama başka kasanın ödemesi kuyruğunda. */
+  paidElsewhere?: true;
+  /** PAY kaydedildi ama ana kasa tutarı doğrulayamadı. `otherTill`: başka kasa da aldı ya da ayırdı. */
+  paymentUnverified?: { otherTill: boolean };
   /** Ana kasanın verdiği geçici numara (OPEN). */
   tempNumber?: number;
   /** TABLE_BUSY: masadaki adisyon. */
@@ -263,6 +323,11 @@ export interface LockResponse extends HubEnvelope {
 }
 
 export interface HubStatus {
+  cloudReservations?: true;
+  chargeNotice?: true;
+  onlineNotice?: true;
+  onlineHold?: true;
+  settlementProof?: true;
   terminalId: string;
   cloud: 'online' | 'offline';
   pending: number;
@@ -351,14 +416,14 @@ const CMD_FIELDS: Partial<Record<TicketCommand['type'], readonly string[]>> = {
   SET_STAGE: ['stage'],
   DISCARD: [],
   SEND: ['lineIds', 'holdCourses', 'localPrinted'],
-  PAY: ['paymentMethodId', 'amount', 'mode', 'tendered', 'tip', 'expectedRemaining', 'localPrinted', 'reserve'],
+  PAY: ['paymentMethodId', 'amount', 'mode', 'tendered', 'tip', 'expectedRemaining', 'localPrinted', 'reserve', 'cloudPhase', 'cloudResult'],
 };
 
 /** Mutfak işareti (sunucudaki `LOCAL_PRINTED` biçiminin SEND'de anlamlı olan kısmı). */
 const KITCHEN_MARK = /^[0-9a-fA-F-]{36}:KITCHEN:\d{1,9}$/;
 /** Ödeme işareti: fiş (`<yazıcı>:RECEIPT`) ve çekmece (`DRAWER`), §22. */
 const PAY_MARK = /^(?:[0-9a-fA-F-]{36}:RECEIPT|DRAWER)$/;
-const MAX_MARKS = 40;
+export const MAX_PRINT_MARKS = 40;
 
 function command(v: unknown, where: string): TicketCommand {
   if (!isObj(v) || typeof v.type !== 'string') throw new Bad('HUB_BAD_REQUEST', `${where}.type: metin bekleniyor`);
@@ -372,10 +437,40 @@ function command(v: unknown, where: string): TicketCommand {
     for (const k of ['amount', 'tendered', 'tip', 'expectedRemaining']) optType(o, k, where, ['number']);
     optType(o, 'mode', where, ['string']);
     optType(o, 'reserve', where, ['boolean']);
+    if (o.cloudPhase !== undefined && (o.reserve !== true || !CLOUD_PHASES.some(phase => phase === o.cloudPhase) ||
+        typeof o.cloudPhase !== 'string' || !Number.isSafeInteger(o.amount) || !Number.isSafeInteger(o.expectedRemaining) ||
+        Number(o.expectedRemaining) < Number(o.amount) || o.localPrinted !== undefined)) {
+      throw new Bad('HUB_BAD_REQUEST', 'Kart ayırması geçersiz.');
+    }
+    if (o.cloudPhase === 'result' || o.cloudResult !== undefined) {
+      if (o.cloudPhase !== 'result') throw new Bad('HUB_BAD_REQUEST', 'Sonuç yalnız ayırma kaydıyla gönderilir.');
+      const result = obj(o.cloudResult, where, ['status', 'paymentId', 'version', 'remaining', 'proof']);
+      if (result.proof !== undefined) {
+        const proof = obj(result.proof, where, ['total', 'paid', 'prior']);
+        const money = (v: unknown) => Number.isSafeInteger(v) && Number(v) >= 0;
+        const id = (v: unknown) => typeof v === 'string' && v.length > 0 && v.length <= 128;
+        if (result.status !== 'SUCCESS' || !money(proof.total) || !money(proof.paid) ||
+            !Array.isArray(proof.prior) || proof.prior.length > 128 || proof.prior.some(row =>
+              !Array.isArray(row) || row.length !== 4 || !id(row[0]) || !id(row[1]) || !money(row[2]) ||
+              !['SUCCESS', 'FAILED', 'VOIDED', 'RETURNED'].includes(row[3]))) {
+          throw new Bad('HUB_BAD_REQUEST', 'Önceki ödemeler geçersiz.');
+        }
+      }
+      if (result.status === 'REJECTED') {
+        if (Object.keys(result).length !== 1) throw new Bad('HUB_BAD_REQUEST', 'Ret bilgisi geçersiz.');
+      } else if (!['SUCCESS', 'FAILED', 'VOIDED', 'RETURNED'].includes(str(result, 'status', where)!) ||
+          !str(result, 'paymentId', where)?.trim() || !Number.isSafeInteger(result.version) || Number(result.version) <= 0 ||
+          !Number.isSafeInteger(result.remaining) || Number(result.remaining) < 0) {
+        throw new Bad('HUB_BAD_REQUEST', 'Ödeme sonucu geçersiz.');
+      }
+    }
     if (typeof o.amount !== 'number' || !(o.amount > 0) || !relayablePay(o)) throw new Bad('HUB_BAD_REQUEST', `${where}: yalnız tutarla nakit ödeme`);
+    // Mutfağa henüz gönderilmemiş ürünleri kasa, kapanış sırasında
+    // mutfak fişiyle birlikte basabilir. SEND yine yalnız mutfak içindir.
     const marks = o.localPrinted;
-    if (marks !== undefined && (!Array.isArray(marks) || marks.length > MAX_MARKS || marks.some((m) => typeof m !== 'string' || !PAY_MARK.test(m)))) {
-      throw new Bad('HUB_BAD_REQUEST', `${where}.localPrinted: fiş/çekmece işareti listesi bekleniyor`);
+    if (marks !== undefined && (!Array.isArray(marks) || marks.length > MAX_PRINT_MARKS ||
+      marks.some(m => typeof m !== 'string' || (!PAY_MARK.test(m) && !KITCHEN_MARK.test(m))))) {
+      throw new Bad('HUB_BAD_REQUEST', `${where}.localPrinted: fiş, mutfak veya çekmece işaretleri bekleniyor`);
     }
     return o as unknown as TicketCommand;
   }
@@ -386,7 +481,7 @@ function command(v: unknown, where: string): TicketCommand {
   optType(o, 'holdCourses', where, ['boolean']);
   if (o.localPrinted !== undefined) {
     const marks = o.localPrinted;
-    if (!Array.isArray(marks) || marks.length > MAX_MARKS || marks.some((m) => typeof m !== 'string' || !KITCHEN_MARK.test(m))) {
+    if (!Array.isArray(marks) || marks.length > MAX_PRINT_MARKS || marks.some((m) => typeof m !== 'string' || !KITCHEN_MARK.test(m))) {
       throw new Bad('HUB_BAD_REQUEST', `${where}.localPrinted: mutfak işareti listesi bekleniyor`);
     }
   }

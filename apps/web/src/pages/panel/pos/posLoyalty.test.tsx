@@ -167,8 +167,8 @@ describe('Kasada sadakat', () => {
 
   it('X-04 tek ödül seçimi, kademe ve işlem sonrası bakiye', async () => {
     const pay = vi.fn().mockResolvedValue(undefined);
-    render(<LoyaltyPay customer="Üye" amount={1000} onPay={pay} onClose={vi.fn()} loadQuote={async () => ({
-      member: { balance: 500 }, program: { type: 'POINTS' }, tier: { name: 'Gümüş', next: 'Altın', left: 25 },
+    render(<LoyaltyPay ticketId="tk" customer="Üye" amount={1000} onPay={pay} onClose={vi.fn()} loadQuote={async () => ({
+      ticketId: 'tk', remaining: 1000, canPay: true, member: { balance: 500 }, program: { type: 'POINTS' }, tier: { name: 'Gümüş', next: 'Altın', left: 25 },
       rewards: [{ lineId: 'a', amount: 900, cost: 250, name: 'Çay' }, { lineId: 'b', amount: 500, cost: 800, name: 'Su' }],
     })} />);
     expect(await screen.findByText('Gümüş')).toBeVisible();

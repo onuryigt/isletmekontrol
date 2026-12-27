@@ -1,6 +1,6 @@
 import { Alert, Button } from '@mui/material';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { API_BASE, APP_VERSION } from '../../config';
+import { APP_HEADERS, API_BASE, APP_VERSION } from '../../config';
 import { useOffline, useOfflineOptional } from './offline/OfflineContext';
 import { useLanguage } from './terminalLanguage';
 
@@ -74,7 +74,7 @@ export function TerminalRollout({ terminalId, token, fetchImpl, children }: Prop
       const timeout = window.setTimeout(() => request?.abort(), 12_000);
       try {
         const response = await (fetchImpl ?? fetch)(API_BASE + '/pos/terminal/rollout', {
-          method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
+          method: 'POST', headers: { ...APP_HEADERS, 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
           credentials: 'omit', cache: 'no-store', redirect: 'error', signal: request.signal,
           body: JSON.stringify({ version: terminalBuild, health, appliedRevision }),
         });

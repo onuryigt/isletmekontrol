@@ -1,7 +1,7 @@
 import type { CourierList, ProductList } from './ReportLists.types';
 
 export interface Choice { id: string; name: string; approve?: boolean }
-export interface OpenTicket extends Choice { openedAt: string; total: number; unpaid: number; stale: boolean }
+export interface OpenTicket extends Choice { hidden?: boolean; openedAt: string; total: number; unpaid: number; stale: boolean }
 export interface Entry { terminal?: string; note?: string; status?: string; errorCode?: string; id: string; actor: string; kind: string; amount: number; diff?: number; reason?: string; createdAt: string }
 export interface Expense { id: string; description: string; categoryId: string; createdAt: string; createdByName: string; amount: number; source: string }
 type ZStatus = 'OK' | 'PENDING' | 'ERROR';
@@ -9,7 +9,11 @@ export interface FiscalZ {
   status: ZStatus | 'NOT_CONFIGURED'; expected: number; amount?: number; difference?: number; message?: string;
   devices: { deviceId: string; name: string; status: ZStatus; expected: number; number?: string; amount?: number; difference?: number; message?: string }[];
 }
+export interface ForeignCount {
+  code: string; counted: number | null; expected?: number; countedValue?: number; diff?: number | null; partial?: boolean;
+}
 export interface SpotCount {
+  foreign?: ForeignCount[];
   id: string; createdAt: string; cash: number; actor?: string; note?: string;
   expected?: number; diff?: number; courierOutside?: number;
 }
@@ -19,6 +23,7 @@ export interface TillStatus {
 }
 export type MoneyShare = { total: number | null; currencyTotals: { currency: string; total: number }[] };
 export interface State {
+  foreignCurrencies?: string[];
   carriesOpenTickets?: boolean; carryOpenTicketDays?: string[];
   till?: { businessDate: string; acceptsUntil: string; expired: boolean } | null;
   acceptsRequestId?: boolean; acceptsSessionId?: boolean;
@@ -41,6 +46,7 @@ export interface PaymentBreakdown {
   rows: { kind: string; name: string; gross: number; refunded: number }[];
 }
 export interface Count {
+  foreign?: ForeignCount[];
   carriedTickets?: number;
   paymentBreakdown?: PaymentBreakdown | null;
   unassignedExpenses?: number; dayEnded?: boolean; currency?: string; businessDate?: string; share?: MoneyShare; dayDifference?: number | null;
