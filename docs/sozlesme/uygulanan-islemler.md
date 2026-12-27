@@ -38,6 +38,8 @@ Ana kasadan geçen nakdin **tamamı** kasa farkına yazıldıysa (`held.applied 
 
 Personel yalnız kendi adisyonlarını görebiliyorsa ve adisyon başkasınınsa (ödemeden sonra devredilmiş de olabilir) hem bu yanıtta hem kapatmada `ticket: null, hidden: true` gelir. Ödemenin sonucu yine tam söylenir: ekran tablodaki kararı uygular, niyet kaydını kapatır ve adisyonu açmadan masalara döner. `ticket` boşken ekran, işlemin kendi ödemesi olduğunu `payment` alanından doğrular: `paymentMethodId` (silinmiş yöntemde `null`), `kind`, `amount` ve `tip` (kuruş, yoksa 0). Bu alanlar işlemin kimliğini bilen herkese gelir: ödemeyi başka kasiyer sonuçlandırabilir.
 
+Ödemenin yöntemi sonradan düzeltildiyse `payment.originalPaymentMethodId` ilk yöntemi söyler; `hidden` yanıtında da gelir. Ekran niyet kaydını önce `paymentMethodId`, uymuyorsa bu alanla karşılaştırır. Düzeltme yoksa alan gelmez. Kimin neden düzelttiği burada söylenmez.
+
 `applied: false` tek başına **kesin değildir**: istek hâlâ yolda olabilir. Kesin sonuç için:
 
 ```
@@ -122,7 +124,19 @@ POST /pos/tickets/:id/commands
 - Başlatan gönderenin kendisiyse alan etkisizdir. Başkasıysa gönderenin onay yetkisi ya da `approval` gerekir: 403 `POS_CHARGE_APPROVAL_REQUIRED`.
 - Alan gönderilmezse sunucu başka kişinin çektiğini bilemez ve onay istemez. Göndermek ekranın sorumluluğudur.
 - Onaylayabilecek kişiler: `GET /pos/terminal/approvers?action=CHARGE_RECORD`. PIN hataları kapatmadakiyle aynıdır.
-- Hesapta izi olmayan başlatan 400 `POS_ABANDON_STARTER_INVALID`; `externalCardConfirmed` olmadan gelen alan 400 `POS_STARTER_NOT_ALLOWED`.
+- Hesapta izi olmayan başlatan 400 `POS_ABANDON_STARTER_INVALID`; nakit ve `externalCardConfirmed` dışındaki ödemede gelen alan 400 `POS_STARTER_NOT_ALLOWED`.
 - Ödemeyi alan (`takenByName`) kaydeden kişidir. Adisyon olayında `startedByName` ve onaylayan görünür; PIN onayı geçmişe `CHARGE_RECORD` işlemiyle yazılır ve onay kuralları ekranında yer almaz.
 - Tutar kalandan fazlaysa 422 `PAYMENT_EXCEEDS_REMAINING`; ne ödeme ne onay kaydı oluşur.
 - Bölme sürerken `AMOUNT` kabul edilir. Eşit bölme biter. Kişi/kalem bölmesi sürer, tutar hiçbir kişiye yazılmaz.
+
+### Alınmış nakit
+
+Aynı komut nakitte de kullanılır; `externalCardConfirmed` gönderilmez. Kişi, onay, PIN ve kayıt kuralları karttakiyle aynıdır. Farkları:
+
+- Destek işareti ayrıdır: `acceptsCashStarter: true`. Yalnız `acceptsStartedBy` dönen sunucu nakdi 400 ile reddeder.
+- `amount` her biçimde (`FULL`, `AMOUNT`, `ITEMS`, `SPLIT`) zorunludur ve adisyona yazılacak tutardır; bahşiş ve para üstü katılmaz. Adisyon değiştiği için tutmuyorsa ya da gönderilmediyse 409 `POS_CASH_AMOUNT_CHANGED` (`amount`: yazılacak tutar); hiçbir şey yazılmaz. Başlatan gönderenin kendisiyse bu denetim yapılmaz.
+- `tendered`, `tip`, `lines`, `splitLabel` ve `foreign` olağan ödemedeki gibi gönderilir.
+- Nakit, kaydeden cihazın kasasına girer; kasa açık olmalıdır. Nakit sınırı da olağan ödemedeki gibi uygulanır.
+- Asıl istek sonradan ya da aynı anda gelirse tek ödeme yazılır; ikincisi `duplicate: true` ile var olan ödemeyi alır.
+- Kuyruktan (`offline: true`) gönderilmez: 400 `POS_STARTER_NOT_ALLOWED`.
+- Onay geçmişindeki özet "Alınmış nakit kaydedildi. Alan: …" olur.
