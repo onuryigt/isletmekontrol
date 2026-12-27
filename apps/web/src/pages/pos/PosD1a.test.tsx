@@ -1061,10 +1061,10 @@ it.each([false, true, undefined])('kayıtlı izinle diğer görevlinin yerel adi
   const other = { ...mine, id: 'other', number: 98, waiterMembershipId: 'm-ali' };
   const unknown = { ...mine, id: 'unverified', number: 99, waiterMembershipId: null };
   const { OfflineRuntime } = await import('./offline/runtime');
-  const { Snapshots } = await import('./offline/snapshots');
-  const ops = vi.spyOn(Snapshots.prototype, 'load').mockImplementation(async key =>
-    key === `ops:${JSON.stringify([terminal.id, session.staff.membershipId])}` ? opsOf({ viewAllTickets }) : null);
-  const local = vi.spyOn(OfflineRuntime.prototype, 'localTickets').mockReturnValue([mine, other, unknown]);
+  const local = vi.spyOn(OfflineRuntime.prototype, 'localTickets').mockImplementation(function (this: InstanceType<typeof OfflineRuntime>) {
+    void this.snapshots.saveOps(terminal.id, session.staff.membershipId, opsOf({ viewAllTickets }));
+    return [mine, other, unknown];
+  });
   try {
     renderPos(s.routes);
     await userEvent.click(await screen.findByRole('button', { name: viewAllTickets === false ? 'Bekleyenler (1)' : 'Bekleyenler (3)' }));
@@ -1075,7 +1075,6 @@ it.each([false, true, undefined])('kayıtlı izinle diğer görevlinin yerel adi
       else expect(button).toBeVisible();
     }
   } finally {
-    ops.mockRestore();
     local.mockRestore();
   }
 });

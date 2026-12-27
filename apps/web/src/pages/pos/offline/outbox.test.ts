@@ -193,3 +193,37 @@ describe('eski kuyrukta basılı ürün artışı', () => {
     db.close();
   });
 });
+
+describe('Kayıtlı adisyonların görünürlüğü', () => {
+  const mine = { waiterMembershipId: 'me' };
+  const other = { waiterMembershipId: 'other' };
+  const rows = [mine, other, { waiterMembershipId: null }];
+  const visible = (s: Snapshots) => s.visibleCached('desk', 'me', rows);
+
+  it('sunucu erişimi reddedince eski izin diskten tekrar gelmez', async () => {
+    const factory = new IDBFactory();
+    const s = new Snapshots(createPosDb(factory));
+    await s.saveOps('desk', 'me', { can: { viewAllTickets: true } } as never);
+    expect(await visible(s)).toEqual(rows);
+    await s.saveOps('desk', 'me', null, true);
+    expect(await visible(new Snapshots(createPosDb(factory)))).toEqual([]);
+    expect(await s.loadOps('desk', 'me')).toBeNull();
+  });
+
+  it('süresi dolan geniş izin başka görevlinin hesabını göstermez', async () => {
+    let now = Date.now();
+    const s = new Snapshots(memoryDb(), () => now);
+    await s.saveOps('desk', 'me', { can: { viewAllTickets: true } } as never);
+    now += 25 * 3600_000;
+    expect(await visible(s)).toEqual([mine]);
+  });
+
+  it('eski sürümün eksik alanını ve başka terminalin kısıtını erişim reddi saymaz', async () => {
+    const s = new Snapshots(memoryDb());
+    await s.saveOps('other', 'me', { can: { viewAllTickets: false } } as never);
+    await s.saveOps('desk', 'me', { can: {} } as never);
+    expect(await visible(s)).toEqual(rows);
+    await s.saveOps('desk', 'me', null);
+    expect(await visible(s)).toEqual(rows);
+  });
+});

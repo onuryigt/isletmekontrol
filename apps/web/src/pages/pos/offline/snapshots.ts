@@ -24,6 +24,7 @@ export interface SnapshotMap {
 export type SnapshotKey = keyof SnapshotMap;
 
 interface Stored<T> {
+  denied?: true;
   value: T;
   savedAt: string;
 }
@@ -80,8 +81,8 @@ export class Snapshots {
     };
   }
 
-  async save<K extends SnapshotKey>(key: K, value: SnapshotMap[K]): Promise<void> {
-    const s: Stored<SnapshotMap[K]> = { value, savedAt: new Date().toISOString() };
+  async save<K extends SnapshotKey>(key: K, value: SnapshotMap[K], denied = false): Promise<void> {
+    const s: Stored<SnapshotMap[K]> = { value, savedAt: new Date().toISOString(), ...(denied ? { denied: true } : {}) };
     this.cache.set(key, s);
     try {
       await this.db.put('snapshots', s, key);
@@ -119,16 +120,25 @@ export class Snapshots {
   }
 
   /** Ortak eski 'ops' kaydının kime ait olduğu bilinemez. Yalnız bu cihaz ve kişinin kaydı okunur. */
-  async saveOps(terminalId: string, membershipId: string, value: TerminalOps | null): Promise<void> {
-    if (terminalId && membershipId) await this.save(opsKey(terminalId, membershipId), value);
+  async saveOps(terminalId: string, membershipId: string, value: TerminalOps | null, denied = false): Promise<void> {
+    if (terminalId && membershipId) await this.save(opsKey(terminalId, membershipId), value, denied && !value);
   }
 
   /** Bu filtre yalnız yerel kopyalar için. Sunucunun süzdüğü güncel listeye uygulanmaz.
    * İzin kaydı eskise de açık kısıtı kaldırma. Eski sunucuda alan bulunmaz. */
   async visibleCached<T extends Pick<Ticket, 'waiterMembershipId'>>(terminalId: string, membershipId: string, list: T[]): Promise<T[]> {
     if (!list.length || !terminalId || !membershipId) return [];
-    const ops = await this.load(opsKey(terminalId, membershipId));
-    return ops?.can?.viewAllTickets === false ? list.filter(t => t.waiterMembershipId === membershipId) : list;
+    const record = await this.loadStored(opsKey(terminalId, membershipId));
+    // 401/403 bir erişim reddidir. Eski sunucunun 404 yanıtıyla karıştırma.
+    if (record?.denied) return [];
+    const all = record?.value?.can?.viewAllTickets;
+    if (all === undefined || (all === true && record && this.validOps(record.savedAt))) return list;
+    return list.filter(t => t.waiterMembershipId === membershipId);
+  }
+
+  private validOps(savedAt: string) {
+    const age = this.now() - Date.parse(savedAt);
+    return Number.isFinite(age) && age >= 0 && age < OPS_TTL;
   }
 
   async loadOps(terminalId: string, membershipId: string) {
@@ -136,8 +146,7 @@ export class Snapshots {
     const s = await this.loadStored(opsKey(terminalId, membershipId));
     if (!s?.value?.can) return null;
     const at = Date.parse(s.savedAt);
-    const now = Date.now();
-    if (!Number.isFinite(at) || at > now || now - at >= OPS_TTL) return null;
+    if (!this.validOps(s.savedAt)) return null;
     return { ops: s.value, expiresAt: at + OPS_TTL };
   }
 
