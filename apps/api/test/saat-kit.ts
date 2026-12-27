@@ -36,3 +36,6 @@ export const istAt = (ago: number, h: number) => {
   return new Date(Date.parse(`${today}T00:00:00Z`) - ago * 24 * HOUR + (h - 3) * HOUR);
 };
 export const istDayAgo = (ago = 0) => new Date(Date.now() + 3 * HOUR - ago * 24 * HOUR).toISOString().slice(0, 10);
+
+/** İstanbul günü (YYYY-AA-GG). UTC günü gece 00.00–03.00 arasında bir gün geride kalır; hafta ve ay da onunla kayar. */
+export const istanbulDay = (at: number | Date = Date.now()) => new Date(Number(at) + 3 * HOUR).toISOString().slice(0, 10);
