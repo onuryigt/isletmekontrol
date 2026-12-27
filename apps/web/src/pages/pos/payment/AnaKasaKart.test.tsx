@@ -316,3 +316,21 @@ it('bildirilen çekim ana kasada saklanır, eski ekrandan para alınmadı deneme
     expect(await odemeler(s.ana, id)).toEqual([]);
   } finally { db.close(); }
 });
+
+it('reddedilen ayırma için gelen iptal bildirimi bir kez kayda alınır ve yeniden kilitlemez', async () => {
+  const id = await ac();
+  const opId = crypto.randomUUID();
+  const message = (phase: 'hold' | 'result', kalan: number, terminal = IKINCI, status = 'REJECTED') =>
+    gonder(s, istek(id, terminal, { tutar: 2000, kalan, ayir: true, opId, ek: {
+      cloudPhase: phase, paymentMethodId: KART,
+      ...(phase === 'result' && { cloudResult: status === 'REJECTED' ? { status } :
+        { status, paymentId: crypto.randomUUID(), version: 2, remaining: 4000 } }),
+    } }));
+  expect((await message('hold', 7000)).body).toMatchObject({ result: 'rejected' });
+  expect((await message('result', 7000, IKINCI, 'SUCCESS')).body).toMatchObject({ result: 'rejected' });
+  for (let i = 0; i < 2; i++) expect((await message('result', 7000)).body).toMatchObject({ result: 'accepted', cloudHeld: true });
+  expect((await message('result', 7000, UCUNCU)).body).toMatchObject({ result: 'rejected' });
+  expect((await message('hold', 6000)).body).toMatchObject({ result: 'rejected' });
+  expect(await ayir(s, id, UCUNCU, 6000, 6000)).toMatchObject({ result: 'accepted' });
+  expect(await odemeler(s.ana)).toEqual([]);
+});

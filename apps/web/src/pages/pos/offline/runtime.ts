@@ -355,7 +355,16 @@ export class OfflineRuntime {
             e.cmd.expectedRemaining, result.status, result.status === 'REJECTED' ? null : [result.paymentId, result.version, result.remaining]]);
           const seen = await this.db.get<string[]>('meta', receiptKey);
           const row = (await this.printReviews.list(terminalId)).find(r => r.opId === e.opId);
-          if (!row) return !!seen?.includes(identity);
+          if (!row) {
+            if (this.terminalId !== terminalId) return false;
+            if (seen?.includes(identity)) return true;
+            // Ayırma reddedilmiş olabilir. Olmayan ayırmaya yalnızca olumsuz
+            // sonuç kaydedilir. Geciken aynı ayırma artık kilit oluşturamaz.
+            if (result.status !== 'REJECTED') return false;
+            const ids = await this.db.updateMeta<string[]>(receiptKey, (items = []) =>
+              items.some(item => JSON.parse(item)[0] === e.opId) ? items : [...items.slice(-511), identity]);
+            return ids.includes(identity);
+          }
           if (this.terminalId !== terminalId || row.abandonBy || row.ticketId !== e.ticketId || row.originTerminalId !== originTerminalId ||
               row.membershipId !== e.membershipId || row.amount !== amount || row.methodId !== e.cmd.paymentMethodId ||
               row.expectedRemaining !== e.cmd.expectedRemaining) return false;
