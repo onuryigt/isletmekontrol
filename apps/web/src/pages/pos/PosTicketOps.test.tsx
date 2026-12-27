@@ -487,13 +487,15 @@ describe('adisyon işlemleri (POS-4)', () => {
     expect(within(ap).getByText('Kalem iptali')).toBeInTheDocument();
     expect(within(ap).getByText('Bu işlem için yetkiniz yok.')).toBeInTheDocument();
     expect(within(ap).getByRole('radio', { name: 'Mehmet Yönetici' })).toHaveAttribute('aria-checked', 'true');
-    for (const k of '1111') await userEvent.click(within(ap).getByRole('button', { name: k }));
-    await userEvent.click(within(ap).getByRole('button', { name: 'Onayla' }));
+    const manager = userEvent.setup();
+    const one = within(ap).getByRole('button', { name: '1' });
+    for (let i = 0; i < 4; i++) await manager.click(one);
+    await manager.click(within(ap).getByRole('button', { name: 'Onayla' }));
     expect(await within(ap).findByText("Onay PIN'i hatalı. 4 deneme hakkı kaldı.")).toBeInTheDocument();
     expect(within(ap).getByRole('status', { name: "Onay PIN'i: 0 hane girildi" })).toBeInTheDocument();
 
-    for (const k of '2468') await userEvent.click(within(ap).getByRole('button', { name: k }));
-    await userEvent.click(within(ap).getByRole('button', { name: 'Onayla' }));
+    for (const k of '2468') await manager.click(within(ap).getByRole('button', { name: k }));
+    await manager.click(within(ap).getByRole('button', { name: 'Onayla' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Yönetici onayı' })).not.toBeInTheDocument());
     expect(screen.queryByRole('dialog', { name: 'Çay: iptal / zayi' })).not.toBeInTheDocument();
 
