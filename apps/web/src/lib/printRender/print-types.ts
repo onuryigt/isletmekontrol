@@ -247,6 +247,8 @@ export interface ReportReceiptData {
   products?: ReportProductList;
   /** Ürünler kategori seçilerek daraltıldı. */
   selected?: boolean;
+  /** Yalnız açık adisyonlar: tutar henüz satış değildir, "Ciro" yazılmaz. */
+  openTickets?: boolean;
   couriers?: ReportCourierList;
   withOptions?: boolean;
   /** Ürün ve kurye bölümlerinin başlık dili. */
