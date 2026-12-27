@@ -214,3 +214,35 @@ it('karttan sonra nakitle kapanan adisyonun fişi iki yöntemi ayrı gösterir v
   expect(rows.filter(r => r.includes('Nakit'))).toHaveLength(1);
   expect(rows.find(r => r.includes('Nakit'))).toContain('40,00');
 });
+
+it('tek kasada kart kaydı ve sorgu yanıtı kaybolduğunda ilk anahtar yeniden açılışa kalır', async () => {
+  s = await sahne();
+  const id = crypto.randomUUID();
+  await s.srv.fetchImpl('/api/pos/tickets', { method: 'POST', body: JSON.stringify({ id, clientOpId: crypto.randomUUID() }) });
+  s.srv.otherDevice(id, { type: 'ADD_ITEM', menuItemId: ITEM_TOST, quantity: 1 });
+  await bekleyeniAc(s.ana, '₺60,00');
+  const fetch = s.srv.fetchImpl;
+  const keys: string[] = [];
+  s.srv.fetchImpl = async (url, init) => {
+    if (String(init?.body).includes('"PAY"')) {
+      keys.push(JSON.parse(String(init!.body)).clientOpId);
+      s.srv.net.down = true;
+      throw new TypeError('Yanıt alınamadı');
+    }
+    return fetch(url, init);
+  };
+  fireEvent.click(within(await nakitPenceresi(s.ana, 'Kredi kartı')).getByRole('button', { name: /Cihazda onaylandı/ }));
+  await waitFor(() => expect(keys).toHaveLength(1), UZUN);
+  const db = createPosDb(s.ana.depo);
+  try {
+    await waitFor(async () => expect(await db.get('meta', 'lostOps')).toMatchObject([{ opId: keys[0] }]), UZUN);
+    await bekle(500);
+    const reviews = new PrintReviews(db, value => value);
+    expect(await reviews.interrupted(ANA)).toMatchObject([{ ticketId: id, opId: keys[0], external: 'CHARGED',
+      amount: 6000, methodId: KART, recovery: { mode: 'FULL' } }]);
+    await expect(reviews.verify(ANA, id)).rejects.toThrow();
+    // Ağ tekrarları aynı işlem numarasını taşır.
+    expect(new Set(keys)).toEqual(new Set([keys[0]]));
+    expect(s.srv.paymentsByOp.size).toBe(0);
+  } finally { db.close(); }
+});

@@ -108,6 +108,16 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
   const recorded = !!rt.outbox.byOp(entry.opId);
   const label = `${entry.ticket} · ${fmtMoney(entry.amount)}`;
   const defer = rt.offline && rt.db.persistent && !entry.abandonBy;
+  const recordExternal = async () => {
+    if (busy || !own || rt.offline || missing !== entry.opId) return;
+    setBusy(true);
+    try {
+      if (!await rt.recordExternal(entry, member)) throw new Error();
+      setOpen(false);
+      setError(false);
+    } catch { setError(true); }
+    finally { setBusy(false); }
+  };
   const resolve = async (approval?: { membershipId: string; pin: string }) => {
     const current = () => rt.staff?.membershipId === member && rt.terminalId === terminalId;
     if (busy || !allowed || !current() || rt.outbox.byOp(entry.opId)) return;
@@ -173,6 +183,8 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
       </DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap', '& button': { minHeight: 48 } }}>
         <Button disabled={busy} onClick={() => setOpen(false)}>{t('Sonra', 'Later')}</Button>
+        {own && entry.external && entry.recovery && !recorded && !entry.abandonBy && !rt.offline && missing === entry.opId &&
+          <Button disabled={busy} onClick={() => void recordExternal()}>{t('Karttan çekildi, kaydet', 'Already charged, record payment')} · {fmtMoney(entry.amount)}</Button>}
         {entry.external !== 'CHARGED' && !recorded && !entry.abandonBy && difference !== entry.opId && (defer || missing === entry.opId) &&
           <Button disabled={busy} onClick={() => void resolve()}>{defer
             ? t('Para alınmadı, bağlantıyı bekle', 'Not collected, wait for connection')

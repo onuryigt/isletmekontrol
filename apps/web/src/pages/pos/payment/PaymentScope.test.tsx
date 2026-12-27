@@ -233,6 +233,6 @@ it.each([true, false])('ana kasaya bağlı masada kart yolu aşama kuyruğuna d�
   render(<Sale />);
   await act(async () => { fireEvent.click(screen.getByText('Öde')); });
   expect(run).not.toHaveBeenCalled();
-  if (quick) expect(prepareExternal).toHaveBeenCalledWith(card.id, 5000, initial);
+  if (quick) expect(prepareExternal).toHaveBeenCalledWith(card.id, 5000, initial, expect.objectContaining({ mode: 'FULL' }));
   else expect(screen.getByRole('dialog')).toBeVisible();
 });

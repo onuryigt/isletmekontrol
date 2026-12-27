@@ -1,3 +1,5 @@
+import { externalScope } from '../offline/externalReview';
+import type { Ticket } from '../../../lib/pos';
 import { ApiError } from '../../../api/client';
 import { IDBFactory } from 'fake-indexeddb';
 import { render, screen, waitFor } from '@testing-library/react';
@@ -154,7 +156,7 @@ it.each([[400, /Sunucu kapatma bilgilerini kabul etmedi/], [404, /Sunucuda kapat
 it.each(['ASK', 'CHARGED'] as const)('harici kart yeniden açıldığında çekim durumu korunur (%s)', async external => {
   const { rt, query, abandon } = await setup();
   await rt.printReviews.remove('k', 'op');
-  await rt.printReviews.begin({ ...row, external, confirmation: true, methodId: 'kart', card: true, expectedRemaining: row.amount });
+  await rt.printReviews.begin({ ...row, external, reservedHub: true, confirmation: true, methodId: 'kart', card: true, expectedRemaining: row.amount });
   rt.printReviews.finish('op');
   query.mockResolvedValue(missing);
   render(<InterruptedPayment rt={rt} terminalId="k" member="first" />);
@@ -171,4 +173,41 @@ it.each(['ASK', 'CHARGED'] as const)('harici kart yeniden açıldığında çeki
       opId: 'op', terminalId: 'k', ticketId: 't', cmd: expect.objectContaining({ amount: 3500, paymentMethodId: 'kart' }),
     }), { status: 'REJECTED' }));
   }
+});
+
+it.each(['not', 'tutar', 'hesap', 'yanıt kaybı', 'başka kasiyer'] as const)('harici çekim kaydında ilk işlem kimliği korunur (%s)', async durum => {
+  const { rt, query } = await setup();
+  const ticket = { id: 't', status: 'OPEN', version: 2, payments: [], lines: [], total: 3500, paidTotal: 0, remaining: 3500 } as unknown as Ticket;
+  const entry = { ...row, card: true, confirmation: true as const, external: 'ASK' as const, scope: externalScope(ticket),
+    methodId: 'kart', expectedRemaining: 3500, recovery: { mode: 'FULL' as const, tip: 0 } };
+  await rt.printReviews.remove('k', 'op');
+  await rt.printReviews.begin(entry);
+  rt.printReviews.finish('op');
+  const latest = { ...ticket, version: 3, ticketNote: 'acele', id: durum === 'hesap' ? 'başka' : 't', total: durum === 'tutar' ? 4000 : 3500 };
+  const payment = { ...paid.payment, paymentMethodId: 'kart' };
+  query.mockResolvedValueOnce(missing).mockResolvedValue({ ...paid, payment,
+    ticket: { ...ticket, version: 4, payments: [payment], status: 'PAID', paidTotal: 3500, remaining: 0 } });
+  const command = vi.fn();
+  if (durum === 'yanıt kaybı') command.mockRejectedValue(new TypeError('bağlantı'));
+  vi.mocked(rt.api).mockReturnValue({ opStatus: query, getTicket: async () => latest, command } as never);
+  const attempt = rt.recordExternal(entry, durum === 'başka kasiyer' ? 'other' : 'first');
+  if (durum === 'yanıt kaybı') await expect(attempt).rejects.toThrow();
+  else expect(await attempt).toBe(durum === 'not');
+  if (durum === 'not' || durum === 'yanıt kaybı') {
+    expect(command).toHaveBeenCalledTimes(1);
+    expect(command).toHaveBeenCalledWith('t', { type: 'PAY', paymentMethodId: 'kart', clientOpId: 'op', version: 3, mode: 'FULL', amount: 3500, externalCardConfirmed: true });
+  } else expect(command).not.toHaveBeenCalled();
+  const reviews = await rt.printReviews.interrupted('k');
+  if (durum === 'not') expect(reviews).toHaveLength(0);
+  else expect(reviews).toMatchObject([{ opId: 'op', external: durum === 'başka kasiyer' ? 'ASK' : 'CHARGED' }]);
+});
+
+it('eski belirsiz tahsilat yalnız kendi cihazında ve tek inceleme olarak geri gelir', async () => {
+  const { rt } = await setup();
+  await rt.printReviews.remove('k', 'op');
+  await rt.db.put('meta', [{ ...row, card: true }, { ...row, opId: 'other', terminalId: 'other' }], 'lostOps');
+  rt.setTerminal('k', { businessId: 'b' });
+  await waitFor(async () => expect(await rt.printReviews.interrupted('k')).toMatchObject([{ opId: 'op', card: true }]));
+  expect(await rt.printReviews.interrupted('other')).toHaveLength(0);
+  await expect(rt.printReviews.verify('k', 't')).rejects.toThrow();
 });

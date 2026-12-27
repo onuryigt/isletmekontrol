@@ -59,7 +59,7 @@ import { useApproval } from './useApproval';
 type Notice = { severity: 'error' | 'warning' | 'success' | 'info'; text: string; sticky?: boolean };
 
 export interface PaymentDeps {
-  prepareExternal?(methodId: string, amount: number, ticket: Ticket): Promise<void>;
+  prepareExternal?(methodId: string, amount: number, ticket: Ticket, intent: import('../../../lib/pos').PayFields): Promise<void>;
   cancelExternal?(attempted?: boolean): void;
   hubOutdated?: boolean;
   lineImage?(id: string): string | null | undefined;
@@ -577,7 +577,7 @@ export function usePayments(d: PaymentDeps) {
         if (isExternalCard(m) && deps.queue?.hubCash && deps.prepareExternal) {
           payLock.current = true;
           setPaying(true);
-          void deps.prepareExternal(m.id, intent.amount, opened).then(() => {
+          void deps.prepareExternal(m.id, intent.amount, opened, { ...intent, tip }).then(() => {
             if (!paymentScopeValid(opened, m, ref.current)) {
               deps.cancelExternal?.();
               deps.notify({ severity: 'warning', text: CHECK_PAYMENT });

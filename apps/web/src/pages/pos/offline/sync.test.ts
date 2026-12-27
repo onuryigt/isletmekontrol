@@ -1014,6 +1014,29 @@ describe('eşitleyici (sync)', () => {
     expect(s.outbox.size).toBe(0);
   });
 
+  it.each([400, 403, 404])('sorgu %i sonrası yalnız aynı işlemin açık olumsuz yanıtı sırayı açar', async status => {
+    const s = setup();
+    const { id } = await s.openOffline([{ type: 'ADD_ITEM', menuItemId: 'cay' }]);
+    s.flags.offline = false;
+    await s.engine.drain();
+    const op = await s.outbox.add(s.base({ ticketId: id, maybeSent: true,
+      cmd: { type: 'PAY', paymentMethodId: 'cash', amount: 2000, mode: 'AMOUNT' } }));
+    const next = await s.outbox.add(s.base({ ticketId: id, cmd: { type: 'ADD_ITEM', menuItemId: 'su' } }));
+    const transport: SyncTransport = s.srv.transport;
+    transport.opStatus = async () => { throw new ApiError(status, 'Sorgu reddedildi'); };
+    await s.engine.drain();
+    expect(s.outbox.find(op.seq)?.conflict?.options).toEqual(['verify_payment']);
+    transport.opStatus = async () => ({ clientOpId: 'başka', applied: false });
+    await expect(s.engine.resolve(op.seq, 'verify_payment')).rejects.toMatchObject({ code: 'POS_PAYMENT_UNVERIFIED' });
+    expect(s.outbox.find(next.seq)).toBeDefined();
+    transport.opStatus = async clientOpId => ({ clientOpId, applied: false });
+    await s.engine.resolve(op.seq, 'verify_payment');
+    await s.engine.drain();
+    s.engine.stop();
+    expect(s.outbox.size).toBe(0);
+    expect(s.events).toContainEqual(expect.objectContaining({ type: 'sent', entry: expect.objectContaining({ opId: op.opId }) }));
+  });
+
   it.each(['voided', 'kept', 'partialRefund', 'partialKept', '400', '403', '404'])('kayıp ödeme sorgusunda %s sonucu yeniden para almadan ayrıştırılır', async outcome => {
     const s = setup();
     const { id } = await s.openOffline([]);

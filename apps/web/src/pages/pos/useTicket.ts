@@ -11,6 +11,7 @@
  * - Çevrimdışı ayarı kapalıysa (`settings.offline.enabled === false`) her
  *   şey eski yoldan (bellekte, 3 deneme) gider.
  */
+import { externalScope, recoveryFields } from './offline/externalReview';
 import { settlementProof } from './offline/hub/cloudResult';
 import { changesPrintedLine, hubPrintedAdds, KITCHEN_SENT_TEXT, sentAtHub } from './offline/kitchenGuard';
 import { componentPicks, itemGroups, optionPicks, optionSelectionFromChildren, setSelectionFromChildren } from '../../lib/posOptions';
@@ -65,7 +66,7 @@ export interface UseTicket {
   /** D1-15: kuyrukta (gönderilmeyi bekleyen) komut sayısı. */
   pendingCount?: number;
   run(cmd: TicketCommand): Promise<Ticket>;
-  prepareExternal(methodId: string, amount: number, ticket: Ticket): Promise<void>;
+  prepareExternal(methodId: string, amount: number, ticket: Ticket, intent: import('../../lib/pos').PayFields): Promise<void>;
   cancelExternal(attempted?: boolean): void;
   /**
    * POS-10b: ödeme. `queue`: kalıcı kuyruğa yazılır (kesik, adisyonun kuyruğu
@@ -687,7 +688,7 @@ export function useTicket(
     if (saved && !attempted) void releaseExternal(saved).catch(() => {});
     else if (saved) rt.printReviews.finish(saved.opId);
   }, [rt, releaseExternal]);
-  const prepareExternal = useCallback(async (methodId: string, amount: number, ticket: Ticket) => {
+  const prepareExternal = useCallback(async (methodId: string, amount: number, ticket: Ticket, intent: import('../../lib/pos').PayFields) => {
     const staff = rt.staff;
     const terminalId = rt.terminalId;
     const remaining = amountsOf(ticket).remaining;
@@ -714,7 +715,7 @@ export function useTicket(
     await rt.printReviews.begin({
       opId: hold.opId, ticketId: ticket.id, terminalId, membershipId: staff.membershipId, staffName: staff.name,
       amount, at: hold.createdAt, ticket: rt.ticketName(ticket.id), card: true, confirmation: true,
-      external: 'ASK', methodId, expectedRemaining: remaining,
+      external: 'ASK', reservedHub: true, methodId, expectedRemaining: remaining, scope: externalScope(ticket), recovery: recoveryFields(intent),
     });
     const ack = await rt.hub.payCheck(hold, undefined, 'hold').catch(() => null);
     if (!current() || ack?.kind !== 'accepted' || ack.response.cloudHeld !== true || ack.response.opId !== hold.opId) {
@@ -779,7 +780,8 @@ export function useTicket(
       }
       const opId = prepared?.opId ?? newOpId();
       return rt.printReviews.confirm({
-        ...(prepared && { external: 'CHARGED' as const, methodId: cmd.paymentMethodId, expectedRemaining }),
+        ...(cmd.externalCardConfirmed && { external: 'CHARGED' as const, reservedHub: !!prepared,
+          methodId: cmd.paymentMethodId, expectedRemaining, scope: seen ? externalScope(seen) : undefined, recovery: recoveryFields(cmd) }),
         terminalId, opId, ticketId, membershipId: staff.membershipId, ticket: rt.ticketName(ticketId),
         amount: cmd.amount ?? expectedRemaining ?? 0, card: !!(o.card || cmd.matchLater), at: new Date().toISOString(),
       }, async retain => {
@@ -878,9 +880,8 @@ export function useTicket(
               // the server. Preserve that original key for reconciliation below.
             }
           }
-          if (!rt.db.persistent) retain();
-          const stored = await rt.rememberLostOp({ opId, ticketId, terminalId, amount: cmd.amount ?? expectedRemaining, card: o.card, label: o.label ?? 'Ödeme', at: new Date().toISOString(), membershipId: staff.membershipId });
-          if (!stored) retain();
+          retain();
+          await rt.rememberLostOp({ opId, ticketId, terminalId, amount: cmd.amount ?? expectedRemaining, card: o.card, label: o.label ?? 'Ödeme', at: new Date().toISOString(), membershipId: staff.membershipId });
           throw new ApiError(409, 'Ödemenin sonucu bilinmiyor. Yeniden tahsil etmeyin. Bağlantıyı ve ödeme geçmişini kontrol edin.', 'POS_PAY_UNKNOWN');
         }
       });

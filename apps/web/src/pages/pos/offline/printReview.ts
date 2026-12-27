@@ -4,6 +4,9 @@ import type { PosDb } from './idb';
 // Gerçek ödeme kuyruğundan ayrı tutulur. Bu kayıt hiçbir zaman PAY'e dönüşmez.
 export interface PrintReview {
   external?: 'ASK' | 'CHARGED';
+  reservedHub?: boolean;
+  scope?: string;
+  recovery?: { mode: 'FULL' | 'AMOUNT'; tip: number };
   originTerminalId?: string;
   methodId?: string;
   expectedRemaining?: number;
@@ -69,7 +72,7 @@ export class PrintReviews {
         await this.db.ready;
         if (!this.db.persistent) throw review();
         await this.db.updateMeta<PrintReview[]>(key(terminalId), (pending = []) => {
-          if (entry.external === 'CHARGED') {
+          if (entry.external === 'CHARGED' && entry.reservedHub) {
             const previous = pending.find(r => r.opId === opId);
             if (this.active.get(opId)?.external !== 'ASK' || previous?.external !== 'ASK' || previous.abandonBy ||
                 previous.ticketId !== entry.ticketId || previous.terminalId !== terminalId ||
@@ -83,7 +86,7 @@ export class PrintReviews {
         durable = true;
         if (entry.external) this.active.delete(opId);
       }
-      if (entry.external && !durable) throw review();
+      if (entry.reservedHub && !durable) throw review();
       return await run(() => { retained = true; });
     } catch (error) {
       if (entry.external) {
@@ -161,10 +164,31 @@ export class PrintReviews {
     }
   }
 
+  async restore(item: PrintReview) {
+    if (!this.db.persistent || !item.terminalId) return;
+    await this.db.updateMeta<PrintReview[]>(key(item.terminalId), (rows = []) =>
+      rows.some(r => r.opId === item.opId) ? rows : [...rows, { ...item, confirmation: true }]);
+    this.refresh();
+  }
+
+  async markCharged(item: PrintReview) {
+    await this.db.updateMeta<PrintReview[]>(key(item.terminalId), (rows = []) => {
+      const saved = rows.find(r => r.opId === item.opId);
+      if (!saved || !saved.external || saved.abandonBy || saved.scope !== item.scope ||
+          saved.membershipId !== item.membershipId || saved.ticketId !== item.ticketId ||
+          saved.methodId !== item.methodId || saved.amount !== item.amount ||
+          saved.expectedRemaining !== item.expectedRemaining || saved.recovery?.mode !== item.recovery?.mode ||
+          saved.recovery?.tip !== item.recovery?.tip) throw review();
+      return rows.map(row => row === saved ? { ...row, external: 'CHARGED' as const } : row);
+    });
+    this.refresh();
+  }
+
   async deferAbandon(item: PrintReview, member: string) {
     if (!this.db.persistent || this.active.has(item.opId)) throw blocked();
     await this.db.updateMeta<PrintReview[]>(key(item.terminalId), (rows = []) => {
       const existing = rows.find(r => r.opId === item.opId);
+      if (existing?.external === 'CHARGED') throw blocked();
       if (!existing && !this.confirmations(item.terminalId).some(r => r.opId === item.opId)) throw blocked();
       return [...rows.filter(r => r.opId !== item.opId), { ...(existing ?? item), abandonBy: member }];
     });

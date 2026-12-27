@@ -1226,6 +1226,19 @@ export class SyncEngine {
     const amount = e.cmd?.type === 'PAY' ? e.cmd.amount : undefined;
     const code = e.conflict?.code;
     if (code === 'POS_PAYMENT_UNVERIFIED' && await this.finishKnownResult(e, st)) return;
+    // Başarısız durum sorgusu, ödemenin reddi değildir. Ancak aynı anahtara
+    // açıkça işlenmedi denirse özgün komutu ve kuyruk sırasını koru.
+    if (code === 'POS_PAYMENT_UNVERIFIED' && [400, 403, 404].includes(e.conflict!.status) &&
+        !e.cashDiffRequest && e.maybeSent && st.clientOpId === e.opId && st.applied === false &&
+        !st.payment && !st.ticket && !st.cashDiff && !st.abandoned && !st.print &&
+        (!st.ticketId || st.ticketId === e.ticketId) && (!st.type || st.type === 'PAY')) {
+      if (await this.d.outbox.transitionPayment(e, { state: 'queued', conflict: undefined,
+          lastError: undefined, attempts: 0, nextAt: undefined })) {
+        this.probed.add(e.opId);
+        this.d.onEvent({ type: 'probed', entry: e, applied: false });
+      }
+      return;
+    }
     const ticket = st.ticket;
     const paid = (code === 'POS_OP_APPLIED' || code === 'POS_PAYMENT_UNVERIFIED') && this.confirmedPayment(e, st);
     const refunded = (code === 'POS_PAYMENT_HELD_RESOLVED' || code === 'POS_PAYMENT_UNVERIFIED') && st.applied === false && !st.payment &&
