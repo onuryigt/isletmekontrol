@@ -24,7 +24,7 @@ import { lineTotal } from './money';
 import { OFFLINE_CLOSE_MAX_AGE_MS } from './offline-time';
 import type { StaffCtx } from './pos-auth.service';
 import { type findCoupon, freeCoupon, promotionOfCode, reserveCoupon } from './coupon-codes.service';
-import { lostCoupons, promoUsage, usageCounts } from './promo-rights';
+import { appliedIds, lostCoupons, promoUsage, usageCounts } from './promo-rights';
 import { applyPromotions, conditionsOf, PromoLine, promoTouches, type PromoSide, type PromotionDef } from './promotions';
 import type { OpsEnv } from './ticket-ops';
 import { promoNoteText } from './promo-note-language';
@@ -47,15 +47,23 @@ export const promoDefOf = (p: PosPromotion): PromotionDef => ({ ...p, active: p.
  * Adisyonun değerlendireceği promosyonlar: etkinler + seçili olanlar (kapalı/arşivde olsa da nedeni yazılsın)
  * ve sınırlı olanların kullanımı. `ticketId`: adisyonun kendi hakkı sayılmaz.
  * `customerId`: siparişi henüz yazılmamış adisyonda seçilen müşteri kartı.
+ * `frozen`: müşterisi silinmiş adisyonun kampanya notları. Kimin olduğu artık bilinmez; uygulanmış kampanyada müşteri
+ * koşulu yeniden sorulmaz, yoksa silme sonradan açılan hesabın toplamını artırırdı. Yenisi kazanılmaz.
  */
-export async function ticketPromotions(tx: Tx, s: CardScope, selectedIds: string[], o: { customerRef?: string | null; customerId?: string; ticketId?: string; lock?: boolean; now?: Date } = {}) {
+export async function ticketPromotions(tx: Tx, s: CardScope, selectedIds: string[], o: { customerRef?: string | null; customerId?: string; ticketId?: string; lock?: boolean; now?: Date; frozen?: unknown; offline?: boolean } = {}) {
   const { businessId } = s;
   const rows = await tx.posPromotion.findMany({ where: { businessId, OR: [{ active: true, archivedAt: null }, ...(selectedIds.length ? [{ id: { in: selectedIds } }] : [])] } });
   const usage = await promoUsage(tx, businessId, rows, o);
   const typed = !!o.customerRef && rows.some((r) => r.customerTypeIds.length);
   const customerTypeId = typed ? await customerTypeOf(tx, s, o.customerRef!, o) : null;
-  return { rows, promos: rows.map(promoDefOf), ...usage, customerTypeId, lostCoupons: await lostCoupons(tx, rows.filter((r) => selectedIds.includes(r.id)), o.ticketId, o.lock) };
+  const kept = Array.isArray(o.frozen) ? appliedIds(o.frozen) : [];
+  const promos = rows.map((r) => (kept.includes(r.id) ? keepForErased(promoDefOf(r), !!o.offline) : promoDefOf(r)));
+  return { rows, promos, ...usage, customerTypeId, lostCoupons: await lostCoupons(tx, rows.filter((r) => selectedIds.includes(r.id)), o.ticketId, o.lock) };
 }
+
+/** Çevrimdışı kasa sınırlı otomatik kampanyayı kendisi düşürür; o kural (`isLimited`) silinmiş müşteride de geçerlidir. */
+const keepForErased = (p: PromotionDef, offline: boolean): PromotionDef =>
+  ({ ...p, requireCustomer: false, customerTypeIds: [], customerLimit: offline && p.applyMode === 'AUTO' ? p.customerLimit : null });
 
 /** Müşterinin türü ödeme anına dek kartından okunur; kart yoksa ya da tür belirsizse boştur. */
 async function customerTypeOf(tx: Tx, s: CardScope, ref: string, o: { customerId?: string; ticketId?: string }): Promise<string | null> {
@@ -250,7 +258,7 @@ export async function manualChoices(tx: Tx, ctx: StaffCtx, ticketId: string | nu
   const rows = (
     await tx.posPromotion.findMany({ where: { businessId: ctx.businessId, applyMode: 'MANUAL', active: true, archivedAt: null }, orderBy: [{ priority: 'desc' }, { name: 'asc' }] })
   ).filter((p) => (!p.branchIds.length || p.branchIds.includes(ctx.branchId)) && !(p.endsAt && now > p.endsAt) && !(p.startsAt && now < p.startsAt));
-  const ticket = ticketId ? await tx.posTicket.findUnique({ where: { id: ticketId, businessId: ctx.businessId, branchId: ctx.branchId }, select: { id: true, branchId: true, orderType: true, customerRef: true, selectedPromoIds: true } }) : null;
+  const ticket = ticketId ? await tx.posTicket.findUnique({ where: { id: ticketId, businessId: ctx.businessId, branchId: ctx.branchId }, select: { id: true, branchId: true, orderType: true, customerRef: true, selectedPromoIds: true, customerErasedAt: true, promoNotes: true } }) : null;
   if (ticketId && (!ticket || ticket.branchId !== ctx.branchId)) throw bad('POS_TICKET_NOT_FOUND', tmsg('Adisyon bulunamadı.'));
   if (!rows.length) return [];
   await prepareLanguage(tx);
@@ -264,7 +272,7 @@ export async function manualChoices(tx: Tx, ctx: StaffCtx, ticketId: string | nu
   const timezone = await branchTimezone(tx, ctx.branchId);
   const base = (p: PosPromotion) => ({ timezone, id: p.id, name: p.name, description: p.description, itemIds: p.itemIds, categoryIds: p.categoryIds, endsAt: p.endsAt });
   if (!ticket) return list.map((p) => ({ ...base(p), selected: false, eligible: null, amount: 0, reason: null }));
-  const { promos, usage, customerUsage, customerTypeId, lostCoupons } = await ticketPromotions(tx, ctx, ticket.selectedPromoIds, { customerRef: ticket.customerRef, ticketId: ticket.id });
+  const { promos, usage, customerUsage, customerTypeId, lostCoupons } = await ticketPromotions(tx, ctx, ticket.selectedPromoIds, { customerRef: ticket.customerRef, ticketId: ticket.id, frozen: ticket.customerErasedAt ? ticket.promoNotes : null });
   const { promoLines } = await ticketPromoLines(tx, ticket.id);
   return list.map((p) => {
     const defs = promos.some((d) => d.id === p.id) ? promos : [...promos, promoDefOf(p)];

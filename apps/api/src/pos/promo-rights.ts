@@ -88,7 +88,7 @@ export async function promoUsage(tx: Tx, businessId: string, rows: Limits[], o: 
   return { usage, customerUsage: new Map(mine.map((r) => [r.id, Number(r.n)])) };
 }
 
-const appliedIds = (notes: unknown) => ((notes ?? []) as PromoNote[]).filter((n) => n.applied).map((n) => n.promotionId);
+export const appliedIds = (notes: unknown) => ((notes ?? []) as PromoNote[]).filter((n) => n.applied).map((n) => n.promotionId);
 
 /** Adisyonda uygulanmış, hakkı ödemede denetlenen kampanyalar: sınırlı, müşteri türüne bağlı ya da tek kullanımlık kodlu. */
 export async function limitedApplied(tx: Tx, businessId: string, notes: unknown): Promise<PosPromotion[]> {
@@ -118,14 +118,18 @@ export class PromoRightLost extends ConflictException {
   }
 }
 
-/** Ödeme alan adisyon adına hakkı ister. Kampanyalar sabit sırayla kilitlenir ve başka adisyonların hakkı yeniden sayılır. */
-export async function claimPromoRights(tx: Tx, t: { id: string; businessId: string; promoNotes: unknown; customerRef: string | null }): Promise<void> {
+/**
+ * Ödeme alan adisyon adına hakkı ister. Müşterisi silinmiş adisyonda kişi başı sınır sorulmaz:
+ * hak uygulanırken değil burada alınır, ama kimin olduğu artık bilinmez. Üyenin birden çok açık adisyonu varsa hepsi indirimi korur
+ * (docs/sozlesme/rezervasyon.md "Silmeden sonra adisyon"). Kampanyalar sabit sırayla kilitlenir ve başka adisyonların hakkı yeniden sayılır.
+ */
+export async function claimPromoRights(tx: Tx, t: { id: string; businessId: string; promoNotes: unknown; customerRef: string | null; customerErasedAt: Date | null }): Promise<void> {
   const rows = await limitedApplied(tx, t.businessId, t.promoNotes);
   if (!rows.length) return;
   const { usage, customerUsage } = await promoUsage(tx, t.businessId, rows, { customerRef: t.customerRef, ticketId: t.id, lock: true });
   const gone = await lostCoupons(tx, rows, t.id, true);
   const lost = rows.filter((p) => gone.includes(p.id) || (p.usageLimit != null && (usage.get(p.id) ?? 0) >= p.usageLimit)
-    || (p.customerLimit != null && (!t.customerRef || (customerUsage.get(p.id) ?? 0) >= p.customerLimit)));
+    || (p.customerLimit != null && !t.customerErasedAt && (!t.customerRef || (customerUsage.get(p.id) ?? 0) >= p.customerLimit)));
   if (lost.length) throw new PromoRightLost(lost.map((p) => p.name));
 }
 

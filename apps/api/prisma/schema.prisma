@@ -268,6 +268,7 @@ model Account {
   loyaltyPrograms         LoyaltyProgram[]
   loyaltyMembers          LoyaltyMember[]
   loyaltyTransactions     LoyaltyTransaction[]
+  loyaltyMemberPhones     LoyaltyMemberPhone[]
   loyaltyRedeemCodes      LoyaltyRedeemCode[]
   posTerminals            PosTerminal[]
   posStaffPins            PosStaffPin[]
@@ -7682,6 +7683,7 @@ model LoyaltyMember {
   adjustRequests LoyaltyAdjustRequest[]
   fraudReviews   LoyaltyFraudReview[]
   kioskSessions  PosKioskMember[]
+  oldPhones      LoyaltyMemberPhone[]
 
   @@unique([accountId, id])
   @@unique([businessId, code])
@@ -7728,6 +7730,25 @@ model LoyaltyTransaction {
   @@index([businessId, createdAt])
   @@index([saleId])
   @@map("loyalty_transactions")
+}
+
+/// Üyenin bıraktığı telefonun özeti: o güne dek bu numarayla yazılmış izler üye silinince bulunur.
+model LoyaltyMemberPhone {
+  id         String   @id @default(uuid()) @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  memberId   String   @map("member_id") @db.Uuid
+  phoneHash  String   @map("phone_hash")
+  /// Telefonun değiştiği an.
+  until      DateTime
+
+  account Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  member  LoyaltyMember @relation(fields: [accountId, memberId], references: [accountId, id], onDelete: Cascade, map: "loyalty_member_phones_member_fkey")
+
+  @@index([accountId])
+  @@index([memberId])
+  @@index([businessId, phoneHash])
+  @@map("loyalty_member_phones")
 }
 
 /// Ödül kullanımı için üyeye SMS ile giden tek kullanımlık kod (yalnızca özeti saklanır).
@@ -10719,6 +10740,8 @@ model PosCustomer {
   taxCipher   String?      @map("tax_cipher")
   /// Misafir notu (ör. "pencere kenarı sever"); rezervasyona bakan herkes görür.
   guestNote   String?      @map("guest_note")
+  /// Notun yazıldığı an: numara el değiştirdiyse not o gün numara kimdeyse onundur. Eski notta boş.
+  guestNoteAt DateTime?    @map("guest_note_at")
   /// Engel notu, şifreli. Doluysa misafir engellidir; varlığını da yalnız POS_GUEST_HISTORY izni olan görür.
   blockCipher   String?    @map("block_cipher")
   blockedAt     DateTime?  @map("blocked_at")
@@ -10749,6 +10772,8 @@ model PosReservation {
   status        String
   /// Şubenin müşteri kartı; telefonu verilmeyen kayıtta ve silinen misafirde boş.
   customerId    String?   @map("customer_id") @db.Uuid
+  /// Müşteri kartının yazıldığı an (telefon sonradan girilmiş ya da değişmiş olabilir). Eski kayıtta boş.
+  customerSetAt DateTime? @map("customer_set_at")
   name          String
   partySize     Int       @map("party_size")
   startsAt      DateTime  @map("starts_at")
