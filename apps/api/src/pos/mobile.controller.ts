@@ -7,6 +7,7 @@ import { moduleDisabled } from '../modules/errors';
 import { AttendanceService } from '../workforce/attendance.service';
 import { requirePosBranch } from './branch-availability';
 import { unfinishedDays } from './drawer/days';
+import { tillName } from './drawer/tills';
 import { MobilePeriod, mobilePeriod, mobileReport, mobileSummary, mobileTotal } from './mobile-report';
 
 @Controller('pos-admin/mobile')
@@ -25,15 +26,19 @@ export class MobilePosController {
       const deliveries = branches.filter(b => access.coversBranch('SALES_VIEW', b)).map(b => b.id);
       const sessions = await tx.posDrawerSession.findMany({
         where: { accountId, branchId: { in: drawers }, closedAt: null },
-        select: { branchId: true, openedAt: true },
+        select: { branchId: true, drawerId: true, openedAt: true },
+        orderBy: { openedAt: 'asc' },
       });
+      // Kasanın adı yalnız birden çok kasası olan şubede yazılır.
+      const tills = await tx.posDrawer.findMany({ where: { accountId, archivedAt: null, branchId: { in: sessions.map(s => s.branchId) } }, select: { id: true, branchId: true, name: true } });
+      const several = (branchId: string) => tills.filter(t => t.branchId === branchId).length > 1;
       const orders = await tx.posDelivery.groupBy({
         by: ['branchId'], where: { accountId, branchId: { in: deliveries }, status: 'PENDING' }, _count: true,
       });
       // Kasası sayılıp gün sonu alınmamış günler; şube ve modül bu yüzden kapatılamaz.
       const days = await unfinishedDays(tx, accountId, drawers);
       return {
-        sessions,
+        sessions: sessions.map(({ drawerId, ...s }) => several(s.branchId) ? { ...s, drawerName: tillName(tills.find(t => t.id === drawerId)) } : s),
         ...(days.length ? { unfinishedDays: days } : {}),
         orders: orders.map(o => ({ branchId: o.branchId, count: o._count })),
       };

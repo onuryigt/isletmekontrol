@@ -35,7 +35,7 @@ Kardo'nun POS kapanışında açık masa yalnızca uyarı verir, beklenen ile sa
 
 ## Kurallar ve varsayımlar
 
-- Şubede tek ortak kasa vardır, aynı anda tek açılışı olur. Kasa sayıldıktan sonra aynı gün yeniden açılabilir ("Kasa ve gün"); personel değişiminde devir kaydı tutulur. Ödeme alabilen terminalde `POS_TAKE_PAYMENT` ile kasa açılır. Hareketleri ve kapanışı sorumlu kasiyer veya ödeme yetkili POS yöneticisi yapar. Çekmeceyi elle açmak için `POS_CASH_DRAWER`, X ve panel için `POS_REPORTS_VIEW`, şube kuralları ve uzlaştırma için `POS_MANAGE` gerekir.
+- Şube tek ortak kasayla başlar; yönetici yeni kasa ekleyebilir (`sozlesme/cok-kasa.md`). Bir kasanın aynı anda tek açılışı olur. Kasa sayıldıktan sonra aynı gün yeniden açılabilir ("Kasa ve gün"); personel değişiminde devir kaydı tutulur. Ödeme alabilen terminalde `POS_TAKE_PAYMENT` ile kasa açılır. Hareketleri ve kapanışı sorumlu kasiyer veya ödeme yetkili POS yöneticisi yapar. Çekmeceyi elle açmak için `POS_CASH_DRAWER`, X ve panel için `POS_REPORTS_VIEW`, şube kuralları ve uzlaştırma için `POS_MANAGE` gerekir.
 - Gün şubenin saat diliminde, kesim saati varsa o saatte, yoksa geceye taşan çalışma düzeninde kapanış saatinde, diğer durumlarda 00.00'da başlar. Başlangıç dahil, bitiş hariçtir. Başlık son dakikayı gösterir. Tutarlar tam kuruştur.
 - Açık adisyon, bekleyen ödeme, iade, cihaz iptali, uzaktan karar veya uygulanacak onay, teslim edilmemiş kurye nakdi gün sonunu durdurur. Yalnız kasa sayımında açık adisyon ve onay beklenmez. Açık adisyon günün süresi dolmadan devredilmez ("Açık adisyonun devri"). Entegrasyonsuz ödeme ve hatalı fişler inceleme uyarısıdır. POS-10c kararları kendi akışında sonuçlanır. Gider düzeltmesi için yerel POS-4 onayı kullanılır.
 - Nakit, açılış ve net girişe para üstü ve nakit bahşiş düşülmüş satışlar ve nakit cari tahsilat eklenerek bulunur. Kasadan gider, başarılı nakit iade ve personele ödenen nakit dışı bahşiş düşülür. Kurye vardiyası bağlı teslimatın nakdi POS-7 ödemesinde bir kez sayılır. Kurye vardiya toplamı tekrar eklenmez. Kart ve mobilde tahsilat ve bahşiş beyana dahildir. Bir yöntemdeki açık diğerindeki fazlayla kapanmış olsa da gerekçe istenir.
@@ -243,7 +243,7 @@ Toplam 60 dosya. 20 yeni, 40 güncellenen dosya var.
 
 ## Ara sayım ve açık kalan kasa
 
-Çok kasa sözleşmesinin 1. ve 2. dilimi. Şubede hâlâ tek kasa vardır; gün sonu, kapanış ve para hesabı değişmez. Göç: `20270301186000_pos_acik_kasa_uyarisi`.
+Çok kasa sözleşmesinin 1. ve 2. dilimi. Tek kasalı şubede gün sonu, kapanış ve para hesabı değişmez. Göç: `20270301186000_pos_acik_kasa_uyarisi`.
 
 ### Ara sayım
 
@@ -368,7 +368,7 @@ Kimlik almayan öteki kasa istekleri:
 
 ## Kasa ve gün
 
-Çok kasa sözleşmesinin 3. dilimi. Şubede hâlâ tek kasa vardır. "Kasayı kapat" bir açılışı sayar, "gün sonu" iş gününü kapatır; ikisi artık ayrı yapılabilir. Göçler: `20270301187000_pos_kasa_ve_gun` ve `20270301193000_pos_kasa_gun_birlesimi`.
+Çok kasa sözleşmesinin 3. dilimi. Birden çok kasa ve kasalar arası aktarım: `sozlesme/cok-kasa.md`. "Kasayı kapat" bir açılışı sayar, "gün sonu" iş gününü kapatır; ikisi artık ayrı yapılabilir. Göçler: `20270301187000_pos_kasa_ve_gun` ve `20270301193000_pos_kasa_gun_birlesimi`.
 
 Tek adımlı gün sonu değişmez: `endDay` gönderilmezse kasa sayılır, gün kapanır, hesap eskisi gibi gün aralığından yapılır. `pos-tek-kasa-altin` testi bu günün finans kapanışını, kalemlerini, Z kaydını ve yanıtını önceki kodda üretilmiş değerlerle karşılaştırır. O dosyadaki beklenen değerler ayrım öncesi koddan (`c97d978d`) gelir, yeni kodla yeniden üretilmez.
 
@@ -384,10 +384,10 @@ Her adisyon, ödeme, iade ve cari tahsilatta sırayla:
 
 1. Süren gün (para alabilen açık kasanın günü, yoksa takvim günü), kapanmış adisyonun kendi günü ya da paranın sayıldığı anın günü kapalıysa `DAY_CLOSED`. Açık adisyonun eski günü sayılmaz: gün bittikten sonra da ödenebilir. Gün satırı olmayan ama gün sonu kaydı taşıyan kapalı açılış da kapanmış gündür: yayın sırasında çalışan önceki sürüm gün satırı yazmaz. Eksik satırlar sunucu her açıldığında `pos_drawer_days_backfill()` ile tamamlanır.
 2. Ödemenin türü, durumu ya da tutarı değişiyorsa ve açılışı sayılmışsa `TILL_CLOSED`.
-3. Nakit için dün ya da bugün açılmış, süresi dolmamış kasa yoksa `DRAWER_REQUIRED` (`NOT_OPENED` ya da `EXPIRED`).
+3. Nakit için parayı alan cihazın kasası (cihaz yoksa Ana kasa) dün ya da bugün açılmış ve süresi dolmamış değilse `DRAWER_REQUIRED` (`NOT_OPENED` ya da `EXPIRED`).
 4. Para kesinleşince (`SUCCESS`) açık olan açılışa yazılır. Kasa kapalıyken alınan kart boş kalır, aynı günün sonraki sayımı onu üstlenir. Böyle bir ödeme ertesi gün karttan mobile (ya da tersine) çevrilirse yine kendi gününde kalır; nakde çevrilirse o an açık olan kasaya yazılır.
 
-İşlevi 187000 ve 192000 göçleri de baştan yazar. Sunucu 192000'i önce almış olabilir; birleşik gövde bu yüzden en sondaki 193000 göçündedir. İki sırada da aynı şema ve aynı işlevler oluşur, yalnız `pos_drawer_sessions` sütunlarının fiziksel sırası farklıdır.
+Çok kasa göçü (279300) işlevi cihazın kasasına göre yeniden yazar. İşlevi 187000 ve 192000 göçleri de baştan yazar. Sunucu 192000'i önce almış olabilir; birleşik gövde bu yüzden en sondaki 193000 göçündedir. İki sırada da aynı şema ve aynı işlevler oluşur, yalnız `pos_drawer_sessions` sütunlarının fiziksel sırası farklıdır.
 
 Cihaz iadesi banka onaylayınca yazılır. Gün o sırada kapalıysa iade durdurulmaz; sonraki sayıma girer ve `lateRefunds` alanında görünür.
 

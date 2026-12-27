@@ -8,6 +8,7 @@ import { cashLimits } from '../cash-limit';
 import { courierOutside, period, type Period } from './report';
 import { expected, money } from './rules';
 import { dayMoney, openSessionMoney } from './sessions';
+import { tillScope } from './tills';
 
 type TenderRows = { payments: Parameters<typeof expected>[3]; refunds: Parameters<typeof expected>[4]; collections: Parameters<typeof expected>[5] };
 
@@ -15,7 +16,8 @@ type TenderRows = { payments: Parameters<typeof expected>[3]; refunds: Parameter
  * Kasada olması gereken para. Gün sonu, kasa kapanışı ve ara sayım aynı hesabı
  * kullanır. `day`: günün tek sayımıdır, günün bütün kasa giderleri bu kasadan düşer.
  * `open`: ara sayım, henüz kasası yazılmamış gideri de düşer. `counted`: giderler az önce
- * bağlandı; o arada panelden girilen gider bu sayıma değil gün sonuna kalır.
+ * bağlandı; o arada panelden girilen gider bu sayıma değil gün sonuna kalır. Çok kasalı şubede ara
+ * sayım da bunu kullanır: kasası bilinmeyen gider hiçbir kasadan düşmez.
  */
 export async function systemTotals(tx: Tx, s: PosDrawerSession, { payments, refunds, collections }: TenderRows, spent: 'day' | 'open' | 'counted') {
   const of = { day: {}, open: { OR: [{ drawerSessionId: s.id }, { drawerSessionId: null }] }, counted: { drawerSessionId: s.id } }[spent];
@@ -32,10 +34,11 @@ export async function onlySession(tx: Tx, s: PosDrawerSession) {
 
 /** Açık kasanın çekmecesinde şu anda olması gereken para; kuryede duran nakit çıkarılmıştır. */
 export async function cashInTill(tx: Tx, p: Period, session: PosDrawerSession) {
-  const whole = await onlySession(tx, session);
-  const rows = whole ? await dayMoney(tx, p) : await openSessionMoney(tx, p, session.id);
-  const system = await systemTotals(tx, session, rows, whole ? 'day' : 'open');
-  const outside = await courierOutside(tx, p);
+  const scope = await tillScope(tx, session);
+  const whole = !scope && await onlySession(tx, session);
+  const rows = whole ? await dayMoney(tx, p) : await openSessionMoney(tx, p, session.id, scope);
+  const system = await systemTotals(tx, session, rows, whole ? 'day' : scope ? 'counted' : 'open');
+  const outside = await courierOutside(tx, p, scope ? session.id : undefined);
   return { cash: money(system.cash - outside), outside, rows };
 }
 

@@ -928,12 +928,14 @@ export async function returnablePayments(tx: Tx, ticketId: string): Promise<stri
   return rows.map((r) => r.id);
 }
 
-/** Para açık kasadan çıkar. Kasa yoksa, süresi dolduysa ya da gün kapandıysa nedenini söyler. */
-async function requireOpenTill(tx: Tx, { accountId, branchId }: StaffCtx) {
+/** Para cihazın açık kasasından çıkar. Kasa yoksa, süresi dolduysa ya da gün kapandıysa nedenini söyler. */
+async function requireOpenTill(tx: Tx, { accountId, branchId, terminalId }: StaffCtx) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtextextended('pos-kasa:' || ${branchId}::text, 0))`;
   const [till] = await tx.$queryRaw<{ day: string; live: boolean }[]>`
     SELECT to_char(business_date, 'YYYY-MM-DD') AS day, business_date >= pos_calendar_day(account_id, branch_id, now()) - 1 AS live
-    FROM pos_drawer_sessions WHERE branch_id = ${branchId}::uuid AND closed_at IS NULL ORDER BY business_date DESC LIMIT 1`;
+    FROM pos_drawer_sessions WHERE branch_id = ${branchId}::uuid AND closed_at IS NULL
+      AND drawer_id = pos_terminal_drawer(${accountId}::uuid, ${branchId}::uuid, ${terminalId}::uuid)
+    ORDER BY business_date DESC LIMIT 1`;
   if (till?.live) return;
   if (till) refuse(tillRequired(till.day));
   const [today] = await tx.$queryRaw<{ day: string; closed: boolean }[]>`

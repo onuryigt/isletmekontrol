@@ -8155,6 +8155,8 @@ model PosTerminal {
   paymentDrawerEnabled Boolean @default(true) @map("payment_drawer_enabled")
   /// Masasız satışın gelir merkezi (`PosRevenueCenter`).
   revenueCenterId  String?   @map("revenue_center_id") @db.Uuid
+  /// Cihazın kasası (`PosDrawer`); boş: Ana kasa.
+  drawerId         String?   @map("drawer_id") @db.Uuid
   // ---- D1-13/D1-11: personel oturumunun sunucuda bitirilmesi, PIN'le doğrudan giriş ----
   /// Bu andan önce (dahil) bu terminalde verilmiş personel oturumları geçersiz ("Kilitle").
   staffSessionsValidAfter DateTime? @map("staff_sessions_valid_after")
@@ -11528,11 +11530,17 @@ model PosFiscalOrder {
   @@map("pos_fiscal_orders")
 }
 
-// POS-8. Şubenin ortak kasası, kasiyer devirleri hareketlerde tutulur.
+// POS-8. Şubenin kasaları, kasiyer devirleri hareketlerde tutulur. Uyarı sınırları Ana kasanın satırındadır ve bütün kasalarda geçerlidir.
 model PosDrawer {
   id           String @id @default(uuid()) @db.Uuid
   accountId    String @map("account_id") @db.Uuid
-  branchId     String @unique @map("branch_id") @db.Uuid
+  branchId     String @map("branch_id") @db.Uuid
+  /// Boş: "Ana kasa".
+  name         String?
+  /// Şubede bir tane (kısmi tekil dizin: pos_drawers_main_key).
+  main         Boolean @default(true) @map("is_main")
+  sortOrder    Int @default(0) @map("sort_order")
+  archivedAt   DateTime? @map("archived_at")
   noSaleLimit  Int @default(3) @map("no_sale_limit")
   treatPoints  Int @default(5) @map("treat_points")
   deviation    Int @default(50)
@@ -11541,6 +11549,7 @@ model PosDrawer {
   maxOpenHours Int? @map("max_open_hours")
 
   @@unique([accountId, id])
+  @@index([branchId])
   @@map("pos_drawers")
 }
 

@@ -35,12 +35,13 @@ describe('Açık kalan kasa', () => {
     expect(openMinutes(session, at('2026-12-20T06:00:00Z'))).toBe(0);
   });
   it('şube özeti kapalı ve açık kasayı aynı alanlarla verir', async () => {
-    const tx = (row: unknown) => ({ posDrawerSession: { findFirst: async () => row } }) as never;
+    const tx = (row: object | null) => ({ posDrawerSession: { findMany: async () => row ? [{ drawerId: 'k', ...row }] : [] } }) as never;
     const now = at('2026-12-21T07:00:00Z');
-    expect(await branchTills(tx(null), site, now, null)).toEqual({ tills: [], late: [] });
-    const closed = await branchTills(tx(null), site, now, { id: 'k', maxOpenHours: 1 });
+    expect(await branchTills(tx(null), site, now, [])).toEqual({ tills: [], late: [] });
+    const closed = await branchTills(tx(null), site, now, [{ id: 'k', name: null, main: true, maxOpenHours: 1 }]);
     expect(closed).toEqual({ late: [], tills: [{ id: 'k', name: 'Ana kasa', open: false, cashier: null, openedAt: null, businessDate: null, overdue: false }] });
-    const open = await branchTills(tx({ ...session, cashier: 'Ece' }), site, now, { id: 'k', maxOpenHours: null });
+    const open = await branchTills(tx({ ...session, cashier: 'Ece' }), site, now, [{ id: 'k', name: null, main: true, maxOpenHours: null }, { id: 'b', name: 'Bahçe', main: false, maxOpenHours: null }]);
+    expect(open.tills[1]).toMatchObject({ name: 'Bahçe', open: false });
     expect(open.late).toEqual([{ name: 'Ana kasa', minutes: 1440 }]);
     expect(open.tills[0]).toMatchObject({ open: true, cashier: 'Ece', businessDate: '2026-12-20', overdue: true });
   });

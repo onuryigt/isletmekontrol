@@ -61,6 +61,8 @@ export class UpdateTerminalDto {
   @IsOptional() @ValidateIf(nullable) @IsUUID() bridgeTerminalId?: string | null;
   /** Cihazın gelir merkezi: masasız satışta geçer (docs/sozlesme/gelir-merkezi.md). */
   @IsOptional() @ValidateIf(nullable) @IsUUID() revenueCenterId?: string | null;
+  /** Cihazın kasası (docs/sozlesme/cok-kasa.md); null: Ana kasa. */
+  @IsOptional() @ValidateIf(nullable) @IsUUID() drawerId?: string | null;
 }
 
 export class PairTerminalDto {

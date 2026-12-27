@@ -87,3 +87,5 @@
 20270301280600_stok_besin_miktar_sapma 210a9f7be76266ef4550ca07aaca70de509644d05c30663cb0f2170a9f93290b
 # Yemek platformuna giden isteklerin kaydı: yeni tablo ve silme işlevi; eski sürüm okumaz ve yazmaz.
 20270301280700_platform_istek_kaydi 2f6aaf50725a7747a81bc6f837b733ef158f5b72bc442eb23d392d20a5595475
+# Şubenin tek kasa kuralı kalkar, kasaya ve cihaza boş geçilebilen ya da varsayılanı olan sütunlar eklenir; tek kasalı şubede satış kapısı aynı sonucu verir. Önceki sürüm kasayı tekil anahtara bağlı olmadan yazan sürümden (mainTill, drawer/tills.ts) eski olmamalıdır. İkinci kasa eklendikten sonra eski sürüme dönülecekse önce ek kasalar kapatılıp kaldırılır.
+20270301280800_cok_kasa 19dc777f9c3896450ac4e95cb53c2f52604944f630ff547f226c4f64ec8b8808

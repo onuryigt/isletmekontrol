@@ -12,6 +12,7 @@ import type { MemberAccess } from '../members';
 import { verifyPin } from '../pin-check';
 import type { StaffCtx } from '../pos-auth.service';
 import { tillExpired } from '../drawer/session-day';
+import { receiveCourierCash } from '../drawer/transfers';
 import { droppedNotesOf, PosTicketsService } from '../tickets.service';
 import { orderLinks } from './customer-card';
 import { ActionDto, OrderDto, PullDto } from './delivery.dto';
@@ -384,7 +385,8 @@ export class OrdersService {
       // Süresi dolan kasada teslim yazılamaz ama gün sonu kurye nakdini bekler. Toplanan nakit devredilir,
       // yoldaki paketler kuryenin yeni vardiyasına geçer ve teslim edildikleri güne yazılır (docs/pos-8.md).
       if (!open || (active && !(open.cash > 0 && await tillExpired(tx, accountId, branchId)))) throw new ConflictException('Açık vardiya bulunamadı veya teslimat sürüyor.');
-      const closed = await tx.posCourierShift.update({ where: { id: open.id, branchId }, data: { closedAt: new Date() } });
+      const receivedBy = await receiveCourierCash(tx, ctx, open);
+      const closed = { ...await tx.posCourierShift.update({ where: { id: open.id, branchId }, data: { closedAt: new Date() } }), ...(receivedBy ? { receivedBy } : {}) };
       if (!active) return closed;
       const next = await tx.posCourierShift.create({ data: { branchId, accountId, membershipId, name: open.name } });
       const moved = await tx.posDelivery.updateMany({ where: { branchId, shiftId: open.id, completedAt: null }, data: { shiftId: next.id } });

@@ -31,17 +31,17 @@ export interface DayTotals {
 }
 
 /**
- * Birden çok sayımın gün toplamı. Bir sayımda bırakılıp sonraki açılışta yeniden
- * sayılan para iki kez toplanmaz. `outside` kasaya girmeyen paradır; `loan` kasası
+ * Birden çok sayımın gün toplamı. Bir sayımda bırakılıp aynı kasanın sonraki açılışında yeniden
+ * sayılan para iki kez toplanmaz; bırakılan toplam, her kasanın son sayımında kalandır. `outside` kasaya girmeyen paradır; `loan` kasası
  * bilinmeyen gider, günün nakit farkında görünür.
  */
-export function dayTotals(sessions: { opening: number; carryOver: number; system: DayTotals['system']; count: SessionCount }[],
+export function dayTotals(sessions: { drawerId: string; opening: number; carryOver: number; system: DayTotals['system']; count: SessionCount }[],
   outside: DayTotals['system'], loan: number): DayTotals {
   const total = (of: (s: typeof sessions[number]) => number) => sum(sessions, of);
   const openings = total(s => s.opening);
-  const last = sessions.at(-1)!;
+  const isLast = (s: typeof sessions[number]) => !sessions.slice(sessions.indexOf(s) + 1).some(x => x.drawerId === s.drawerId);
   // Finans kapanışında avans eksiye düşemez: bırakılan para açılışa hiç yazılmadıysa kalanı düşülmez.
-  const inner = Math.min(total(s => s === last ? 0 : s.carryOver), openings);
+  const inner = Math.min(total(s => isLast(s) ? 0 : s.carryOver), openings);
   const system = { cash: money(total(s => s.system.cash) - inner - loan), card: money(total(s => s.system.card) + outside.card), mobile: money(total(s => s.system.mobile) + outside.mobile),
     cashPayout: total(s => s.system.cashPayout), expenses: money(total(s => s.system.expenses) + loan), flow: total(s => s.system.flow),
     collections: money(total(s => s.system.collections) + outside.collections), courier: total(s => s.system.courier), refund: money(total(s => s.system.refund) + outside.refund) };
@@ -54,8 +54,8 @@ export function dayTotals(sessions: { opening: number; carryOver: number; system
   const diff = { cash: money(cash - system.cash), card: money(card - system.card), mobile: money(mobile - system.mobile) };
   const foreign = sumForeign(sessions.map(s => s.count.foreign));
   const notes = [...new Set(sessions.flatMap(s => s.count.note ? [s.count.note] : []))];
-  return { opening: money(openings - inner), carryOver: last.carryOver, system, noTillMobile: outside.mobile,
-    count: { cash, banks: [...banks.values()], card, mobile, denominations: sessions.length > 1 ? [] : last.count.denominations, diff,
+  return { opening: money(openings - inner), carryOver: total(s => isLast(s) ? s.carryOver : 0), system, noTillMobile: outside.mobile,
+    count: { cash, banks: [...banks.values()], card, mobile, denominations: sessions.length > 1 ? [] : sessions[0].count.denominations, diff,
       note: notes.join(' · ') || undefined, totalDiff: money(diff.cash + diff.card + diff.mobile), ...(foreign.length ? { foreign } : {}) } };
 }
 
