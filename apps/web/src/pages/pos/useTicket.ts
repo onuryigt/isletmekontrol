@@ -526,39 +526,43 @@ export function useTicket(
       }
       let printWarning: string | undefined;
       let reserved = false;
-      const print = async () => {
+      const verifyCash = source === 'cash' ? async () => {
         // Yeni nakdi fiş veya çekmeceden önce denetle. Daha önce alınmış
         // paranın aynı anahtarla kurtarılmasını bu denetim engellememeli.
-        if (source === 'cash') {
-          // Açık liste başka sekmede yenilenmiş, ekrandaki eski kopya bellekte kalmış olabilir.
-          // Ana kasanın doğruladığı ve henüz yerelde açılan hesaplar bu listede olmayabilir.
-          const requireOpen = !viaHub && !serverRef.current?.localOnly && !entries.some(e => e.kind === 'OPEN');
-          const latest = await rt.latestCachedTicket(tid, undefined, { requireListed: requireOpen });
-          if (rt.terminalId !== draft.terminalId || rt.staff !== staff || idRef.current !== tid0) {
-            throw new ApiError(409, 'Adisyon veya kasiyer değişti. Ödeme gönderilmedi.', 'POS_PAY_CHANGED');
-          }
-          const base = serverRef.current;
-          if (requireOpen && !latest) {
-            const words = {
-              tr: 'Adisyon açık listede yok. Para almadan önce bağlantıyı ve hesabı kontrol edin.',
-              en: 'This ticket is no longer listed as open. Check the connection and the ticket before taking payment.',
-              vars: {},
-            };
-            throw new ApiError(409, words.tr, 'POS_HUB_PAY_STALE', { words });
-          }
-          if (latest && base && latest.version >= base.version && (latest.status !== 'OPEN' ||
-              latest.total !== base.total || latest.paidTotal !== base.paidTotal ||
-              (latest.pendingTotal ?? 0) !== (base.pendingTotal ?? 0) ||
-              amountsOf(latest).remaining !== amountsOf(base).remaining)) {
-            // Sadece aynı görevlinin görmeye yetkili olduğu adisyonu tazele.
-            const [visible] = await rt.snapshots.visibleCached(draft.terminalId, staff.membershipId, [latest]);
-            const refresh = visible && rt.staff === staff && rt.terminalId === draft.terminalId &&
-              tid === idRef.current && !rt.outbox.forTicket(tid).length && latest.version > base.version;
-            if (refresh) setServer(prev => newer(prev, latest));
-            throw new ApiError(409, 'Hesap değişti. Para almadan tutarı yeniden girin.', 'POS_HUB_PAY_STALE',
-              refresh ? { ticket: latest } : undefined);
-          }
+        // Açık liste başka sekmede yenilenmiş, ekrandaki eski kopya bellekte kalmış olabilir.
+        // Ana kasanın doğruladığı ve henüz yerelde açılan hesaplar bu listede olmayabilir.
+        const requireOpen = !viaHub && !serverRef.current?.localOnly && !entries.some(e => e.kind === 'OPEN');
+        const latest = await rt.latestCachedTicket(tid, undefined, { requireListed: requireOpen });
+        if (rt.terminalId !== draft.terminalId || rt.staff !== staff || idRef.current !== tid0) {
+          throw new ApiError(409, 'Adisyon veya kasiyer değişti. Ödeme gönderilmedi.', 'POS_PAY_CHANGED');
         }
+        const base = serverRef.current;
+        if (requireOpen && !latest) {
+          const words = {
+            tr: 'Adisyon açık listede yok. Para almadan önce bağlantıyı ve hesabı kontrol edin.',
+            en: 'This ticket is no longer listed as open. Check the connection and the ticket before taking payment.',
+            vars: {},
+          };
+          throw new ApiError(409, words.tr, 'POS_HUB_PAY_STALE', { words });
+        }
+        // Tutar aynı kalsa bile devir, masa veya ürün değişmiş olabilir.
+        // Yeni nakitte onaylanan sürümü fiş ve çekmeceden önce yeniden doğrula.
+        if (latest && base && latest.version >= base.version && (latest.version !== before.version ||
+            latest.status !== 'OPEN' ||
+            latest.total !== base.total || latest.paidTotal !== base.paidTotal ||
+            (latest.pendingTotal ?? 0) !== (base.pendingTotal ?? 0) ||
+            amountsOf(latest).remaining !== amountsOf(base).remaining)) {
+          // Sadece aynı görevlinin görmeye yetkili olduğu adisyonu tazele.
+          const [visible] = await rt.snapshots.visibleCached(draft.terminalId, staff.membershipId, [latest]);
+          const refresh = visible && rt.staff === staff && rt.terminalId === draft.terminalId &&
+            tid === idRef.current && !rt.outbox.forTicket(tid).length && latest.version > base.version;
+          if (refresh) setServer(prev => newer(prev, latest));
+          throw new ApiError(409, 'Hesap değişti. Para almadan tutarı yeniden girin.', 'POS_HUB_PAY_STALE',
+            refresh ? { ticket: latest } : undefined);
+        }
+      } : null;
+      const print = async () => {
+        if (verifyCash) await verifyCash();
         // Kesikte fiş ve mutfak fişi kasadan basılır; sonuç ödemeyle birlikte kuyruğa yazılır.
         if (rt.offline && !cmd.localPrinted) {
           const local = await printLocally(opId, sentAtHub(before, rt.hub.mirror.get(tid)), staff.name, { methodId: cmd.paymentMethodId, amount: cmd.amount ?? left, tendered: cmd.tendered, closes }, {
@@ -569,6 +573,17 @@ export function useTicket(
                 membershipId: staff.membershipId, staffName: staff.name, amount: cmd.amount ?? left, card: !!cmd.matchLater, at: draft.createdAt,
               });
               reserved = true;
+              // Disk yazımı beklerken başka sekme ödeme almış olabilir.
+              // Bu noktada yazıcıya henüz iş gitmedi. Yalnız bu niyeti kaldır.
+              if (verifyCash) {
+                try {
+                  await verifyCash();
+                } catch (error) {
+                  await rt.printReviews.remove(draft.terminalId, opId);
+                  reserved = false;
+                  throw error;
+                }
+              }
               if (!rt.running || rt.terminalId !== draft.terminalId || rt.staff?.membershipId !== staff.membershipId) throw review();
             },
           });
