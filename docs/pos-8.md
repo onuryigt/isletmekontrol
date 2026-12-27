@@ -280,6 +280,7 @@ Gün sonu erken alındıysa yönetici aynı iş günü içinde günü yeniden a�
 - **Cihaz Z'si.** İkinci bölümün aralığı ilk gün sonunun anında başlar. İlk Z alınamadıysa aralığı o anda biter: sonradan yeniden denenince ikinci bölümün fişlerini almaz.
 - **Finans kapanışı** gün açılınca `REOPENED` olur, ikinci gün sonunda bütün sayımlardan yeniden kurulur. Panelde elle yapılan düzeltme silinir; eski sayım ve beyanlar işlem kaydında (`pos.day_reopened`) durur. Ekran bunu önceden söylemelidir.
 - **Kasa merkezi mutabakatı**: yeniden açılan gün ikinci gün sonuna kadar uyuşmazlık sayılmaz ve bildirim gitmez; `GET /pos-hub/day-closes` satırında `reopened: true` gelir. Ekran "sürüyor" göstermelidir.
+- Yeniden açılan günün bölüm Z'leri panelden elle değiştirilemez ve silinemez (409 `DAY_CLOSE_PART`): sonraki bölüm öncekilerden düşülerek bulunur. Başka Z numarasıyla girilen rapor ayrı kayıttır.
 - Kasa açılmadan da ikinci gün sonu alınabilir (yanlışlıkla açılan gün); o bölümün Z'si sıfırdır.
 - **Denenmedi:** gerçek yazar kasanın aynı gün ikinci Z'yi nasıl karşıladığı.
 

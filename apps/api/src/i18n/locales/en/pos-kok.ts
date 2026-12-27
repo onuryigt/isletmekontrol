@@ -1123,6 +1123,7 @@ const sozluk: Record<string, string> = {
   "Cihaza bağlı yöntemle fişsiz iade yapılamaz. Nakit ya da cihaza bağlı olmayan bir yöntem seçin.": "A refund without a receipt cannot use a method connected to a device. Choose cash or a method that is not connected.",
   "İade tutarı ürünlerin toplamını ({tutar}) aşamaz.": "The refund amount cannot exceed the total of the products ({tutar}).",
   "Fişsiz iade her zaman başka bir yetkilinin onayını ister.": "A refund without a receipt always needs approval from another authorised person.",
+  "Bu gün yeniden açıldı ve gün sonları satış ekranında bölüm bölüm alındı. Bölümlerin kaydı elle değiştirilemez.": "This day was reopened and closed in parts on the sales screen. The records of the parts can't be changed by hand.",
 };
 
 export default sozluk;

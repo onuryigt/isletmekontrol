@@ -1157,6 +1157,7 @@ const sozluk: Record<string, string> = {
   "Cihaza bağlı yöntemle fişsiz iade yapılamaz. Nakit ya da cihaza bağlı olmayan bir yöntem seçin.": "Возврат без чека нельзя провести способом, подключённым к устройству. Выберите наличные или неподключённый способ.",
   "İade tutarı ürünlerin toplamını ({tutar}) aşamaz.": "Сумма возврата не может превышать сумму товаров ({tutar}).",
   "Fişsiz iade her zaman başka bir yetkilinin onayını ister.": "Возврат без чека всегда требует одобрения другого уполномоченного сотрудника.",
+  "Bu gün yeniden açıldı ve gün sonları satış ekranında bölüm bölüm alındı. Bölümlerin kaydı elle değiştirilemez.": "Этот день был открыт заново и закрыт по частям на экране продаж. Записи этих частей нельзя изменить вручную.",
 };
 
 export default sozluk;

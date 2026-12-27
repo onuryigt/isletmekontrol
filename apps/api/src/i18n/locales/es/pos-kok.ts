@@ -1151,6 +1151,7 @@ const sozluk: Record<string, string> = {
   "Cihaza bağlı yöntemle fişsiz iade yapılamaz. Nakit ya da cihaza bağlı olmayan bir yöntem seçin.": "Un reembolso sin recibo no puede usar un método conectado a un dispositivo. Elija efectivo o un método no conectado.",
   "İade tutarı ürünlerin toplamını ({tutar}) aşamaz.": "El importe del reembolso no puede superar el total de los productos ({tutar}).",
   "Fişsiz iade her zaman başka bir yetkilinin onayını ister.": "Un reembolso sin recibo siempre requiere la aprobación de otra persona autorizada.",
+  "Bu gün yeniden açıldı ve gün sonları satış ekranında bölüm bölüm alındı. Bölümlerin kaydı elle değiştirilemez.": "Este día se reabrió y se cerró por partes en la pantalla de ventas. Los registros de las partes no se pueden modificar a mano.",
 };
 
 export default sozluk;

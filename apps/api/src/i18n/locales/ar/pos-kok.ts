@@ -1155,6 +1155,7 @@ const sozluk: Record<string, string> = {
   "Cihaza bağlı yöntemle fişsiz iade yapılamaz. Nakit ya da cihaza bağlı olmayan bir yöntem seçin.": "لا يمكن الاسترداد بدون إيصال بطريقة مرتبطة بجهاز. اختاروا النقد أو طريقة غير مرتبطة.",
   "İade tutarı ürünlerin toplamını ({tutar}) aşamaz.": "لا يمكن أن يتجاوز مبلغ الاسترداد مجموع المنتجات ({tutar}).",
   "Fişsiz iade her zaman başka bir yetkilinin onayını ister.": "يتطلب الاسترداد بدون إيصال دائمًا موافقة شخص مخوّل آخر.",
+  "Bu gün yeniden açıldı ve gün sonları satış ekranında bölüm bölüm alındı. Bölümlerin kaydı elle değiştirilemez.": "أُعيد فتح هذا اليوم وأُغلق على أجزاء من شاشة البيع. لا يمكن تعديل سجلات هذه الأجزاء يدويًا.",
 };
 
 export default sozluk;
