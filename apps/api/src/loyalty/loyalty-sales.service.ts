@@ -29,19 +29,28 @@ async function holdSales(tx: Tx, accountId: string, saleIds: string[]): Promise<
 
 /**
  * Kazanımı bir kez yazılmış satışın üyesi, telefonu sonra başkasına geçse de değişmez: iade ya da yeniden açma eski
- * sahibinin puanını yeni sahibine taşımaz. Müşteri kazanımdan sonra yeniden seçildiyse seçim geçerlidir. Satış → üye kimliği.
+ * sahibinin puanını yeni sahibine taşımaz. Yeniden açılan adisyonda müşteri yeniden seçildiyse ya da başka üye kendi
+ * puanıyla ödediyse o geçerlidir. Sıra olayların adisyon sürümünden okunur: kesintide yapılan işlemin kayıt saati
+ * eşitleme anıdır, cihazdaki kapanıştan sonra görünür. Satış → üye kimliği.
  */
 async function firstEarners(tx: Tx, sales: { id: string; businessId: string; customerRef: string | null }[]): Promise<Map<string, string>> {
   const byPhone = sales.filter((s) => s.customerRef?.startsWith('p:'));
   if (!byPhone.length) return new Map();
   const rows = await tx.$queryRaw<{ saleId: string; memberId: string }[]>(Prisma.sql`
     SELECT s.id AS "saleId", e.member_id AS "memberId" FROM sales s
-      JOIN LATERAL (SELECT x.member_id, x.created_at FROM loyalty_transactions x WHERE x.sale_id = s.id AND x.kind = 'EARN' ORDER BY x.created_at DESC, x.id DESC LIMIT 1) e ON true
       LEFT JOIN pos_tickets t ON t.sale_id = s.id
+      JOIN LATERAL (
+        SELECT COALESCE((t.loyalty_snapshot->>'memberId')::uuid, x.member_id) AS member_id FROM loyalty_transactions x
+        WHERE x.sale_id = s.id AND x.kind = 'EARN' ORDER BY x.reversed_at DESC NULLS FIRST, x.id LIMIT 1
+      ) e ON true
     WHERE s.id = ANY(${byPhone.map((s) => s.id)}::uuid[])
       AND EXISTS (SELECT 1 FROM loyalty_member_phones o WHERE o.member_id = e.member_id AND o.business_id = s.business_id AND 'p:' || o.phone_hash = s.customer_ref)
-      AND NOT EXISTS (SELECT 1 FROM pos_ticket_events v WHERE v.ticket_id = t.id AND v.created_at > e.created_at
-        AND (v.type = 'SET_CUSTOMER' OR (v.type = 'RESERVATION' AND v.payload->>'customer' = 'true')))`);
+      -- Kapanışta dondurulan üye varsa seçim zaten onundur; yeniden açma onu siler.
+      AND (t.loyalty_snapshot IS NOT NULL OR (
+        NOT EXISTS (SELECT 1 FROM pos_ticket_events v WHERE v.ticket_id = t.id
+          AND v.version_after > (SELECT max(r.version_after) FROM pos_ticket_events r WHERE r.ticket_id = t.id AND r.type = 'REOPEN')
+          AND (v.type = 'SET_CUSTOMER' OR (v.type = 'RESERVATION' AND v.payload->>'customer' = 'true')))
+        AND NOT EXISTS (SELECT 1 FROM pos_ticket_payments y WHERE y.ticket_id = t.id AND y.kind = 'LOYALTY' AND y.status = 'SUCCESS' AND y.loyalty_member_id <> e.member_id)))`);
   return new Map(rows.map((r) => [r.saleId, r.memberId]));
 }
 

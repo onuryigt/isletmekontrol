@@ -151,6 +151,10 @@ describe('Yanıtı kaybolan ödemeyi kapatma', () => {
     expect((await status(op.toUpperCase())).abandoned).toEqual(r.abandoned);
     expect((await pay(t, op).expect(409)).body).toMatchObject({ code: 'POS_PAYMENT_ABANDONED', returnedOnDevice: declared });
 
+    // Aynı kimlik başka adisyona gelse de kasiyer kartı yeniden çekmeye ya da iade etmeye çağrılmaz.
+    const other = (await pay(await ticket(), op).expect(409)).body;
+    expect(other).toMatchObject({ code: 'POS_PAYMENT_ABANDONED', returnedOnDevice: declared, message: expect.stringContaining('ödeme cihazından iade edilmiş') });
+
     // Önce düz kapatılmış kimlik: ilk kapatan kalır, beyan eklenir.
     const plain = randomUUID();
     expect((await abandon(t, plain).expect(200)).body.abandoned.returnedOnDevice).toBeNull();
