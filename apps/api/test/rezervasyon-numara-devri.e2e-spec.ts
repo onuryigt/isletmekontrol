@@ -224,7 +224,7 @@ describe('numara el değiştirince üye silme', () => {
       await write(id, { block: 'Yeni engel' });
       await db.query("UPDATE pos_customers SET block_cipher = 'bozuk' WHERE id = $1", [id]);
       expect(await look(p)).toEqual({ note: null, blocked: true, why: null });
-      await write(id, { block: '' });
+      await write(id, { block: null });
       expect(await look(p)).toEqual({ note: null, blocked: false, why: null });
     });
 
