@@ -114,7 +114,7 @@ const PRINT_REV = 'ik.pos.lp.rev';
 
 // Kilit devredildiğinde diğer sekme henüz eski localStorage kopyasını görüyor
 // olabilir. Son yazım işaretini görmeden önceki kuyruğun üzerine yazma.
-async function withTillLock<T>(store: Store, run: () => T): Promise<T> {
+export async function withTillLock<T>(store: Store, run: () => T): Promise<T> {
   const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
   if (!locks?.request) return run();
   return locks.request('ik-pos-till-print', async () => {
