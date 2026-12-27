@@ -48,6 +48,11 @@ describe('bekleyen adisyonlarda arama ve sıralama', () => {
     const pages = [await list(), await list({ skip: 100 }), await list({ skip: 200 })];
     expect(pages.map((p) => p.length)).toEqual([100, 23, 0]);
     expect(new Set(pages.flat().map((t) => t.id)).size).toBe(123);
+    const count = async (q: object = {}) => (await k.W().get('/pos/tickets/count').query(q).expect(200)).body;
+    expect(await count()).toEqual({ count: 123 });
+    expect(await count({ q: 'toplu', skip: 100 })).toEqual({ count: 120 });
+    expect(await count({ q: 'yok böyle' })).toEqual({ count: 0 });
+    expect(await count({ view: 'RECENT' })).toEqual({ count: 0 });
   });
 
   it('kapanan satışta da arar; başka şubenin adisyonu gelmez', async () => {
