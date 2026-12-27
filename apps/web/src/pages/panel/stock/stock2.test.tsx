@@ -78,9 +78,10 @@ describe('reçeteler', () => {
 
   const latte = { key: 'K-01', name: 'Latte', category: 'Sıcak', price: 9000, quantity: 0 };
   it('aynı adlı ürünlerde seçim ister, doğru kasa kodu ve kategoriyle kaydeder', async () => {
-    const { api, user, dialog, field, save } = await newRecipe([latte, { ...latte, key: 'K-02', category: 'Soğuk' }]);
+    const { api, user, dialog, field, save } = await newRecipe([{ ...latte, quantity: 9, onMenu: false }, { ...latte, key: 'K-02', category: 'Soğuk', price: null, onMenu: true }]);
     await user.type(field, 'Latte');
     const option = await screen.findByRole('option', { name: /Soğuk.*K-02/ });
+    expect(screen.getAllByRole('option')[0]).toBe(option);
     expect(save).toBeDisabled();
     await user.click(option);
     expect(field).toHaveValue('Latte');

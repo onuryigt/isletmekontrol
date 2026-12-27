@@ -165,6 +165,10 @@ export function RecipeDialog({ target, businessId, onClose }: { target: Target; 
   return <RecipeForm target={target} businessId={businessId} recipe={existing.data ?? null} loadError={existing.error} onClose={onClose} />;
 }
 
+function menuFirst(items: SaleProduct[] = []) {
+  return [...items].sort((a, b) => Number(b.onMenu === true) - Number(a.onMenu === true));
+}
+
 function RecipeForm({ target, businessId, recipe, loadError, onClose }: { target: Target; businessId: string; recipe: RecipeDetail | null; loadError: unknown; onClose(): void }) {
   const kind = recipe?.kind ?? target.kind;
   const lookup = useProductLookup(businessId);
@@ -177,7 +181,7 @@ function RecipeForm({ target, businessId, recipe, loadError, onClose }: { target
   const settled = useDebounced(query);
   const menu = useSaleProducts(businessId, settled, chooseProduct && !picked);
   const looking = query !== settled || menu.isFetching || menu.isPlaceholderData;
-  const options = looking || menu.isError ? [] : menu.data?.items ?? [];
+  const options = looking || menu.isError ? [] : menuFirst(menu.data?.items);
   const normalizeName = (text: string) => text.trim().normalize().toLocaleLowerCase('tr-TR');
   const exact = options.filter(item => normalizeName(item.name) === normalizeName(name));
   // Sunucu en fazla 200 sonuç döndürüyor. Kesilmiş listede tek eşleşme garanti değil.
@@ -404,10 +408,16 @@ function RecipeForm({ target, businessId, recipe, loadError, onClose }: { target
                               <Autocomplete
                                 size="small"
                                 sx={{ minWidth: 220, flex: 1 }}
-                                options={saleProducts.data?.items ?? []}
+                                options={menuFirst(saleProducts.data?.items)}
                                 value={o.saleKey ? { key: o.saleKey, name: o.saleName ?? o.saleKey, category: null, price: null, quantity: 0 } : null}
                                 isOptionEqualToValue={(a, b) => a.key === b.key}
+                                getOptionKey={item => item.key}
                                 getOptionLabel={(s) => s.name}
+                                renderOption={({ key, ...props }, item) => (
+                                  <li key={key} {...props}>
+                                    {[item.name, item.category, item.key].filter(Boolean).join(' · ')}
+                                  </li>
+                                )}
                                 onInputChange={(_, v) => setSaleQ(v)}
                                 onChange={(_, v) => setOption(g.key, o.key, { saleKey: v?.key ?? null, saleName: v?.name ?? null })}
                                 renderInput={(params) => <TextField {...params} label={t('Kasadaki satır (isteğe bağlı)')} />}
