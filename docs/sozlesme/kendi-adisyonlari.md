@@ -5,6 +5,7 @@ Sunucu hazır, ekran yapılmadı. İzin bugünkü bütün satış rollerinde aç
 - İzin: `POS_VIEW_ALL_TICKETS`. Rolden kaldırılır ya da kişiye özel kapatılır (`PUT /members/:id/permission-overrides/POS_VIEW_ALL_TICKETS`, `effect: "REVOKE"`). Kasada `GET /pos/terminal/ops` yanıtında `can.viewAllTickets`.
 - Kendi adisyonu: garsonu kendisi olan; garson yoksa kendisinin açtığı. Misafirin telefonundan gelen sahipsiz adisyon ve paket adisyonu herkese açıktır.
 - `GET /pos/floor`: başkasının masası dolu görünür. Adisyon özetinde `hidden: true` gelir; `total` ve `itemCount` 0, müşteri alanları boştur. Ekran bu kartta tutar yerine garson adını göstermeli, dokununca adisyonu açmamalıdır. Başkasının masasız adisyonu hiç gelmez.
+- `ownerMembershipId`: `GET /pos/floor` özetinde (`hidden` olanda da) ve kasaya dönen her tam adisyonda gelir. Yukarıdaki kuralın sonucudur: garson, yoksa açan. `null` ise adisyon herkese açıktır (sahipsiz ya da paket). Alan **hiç yoksa** sunucu eskidir; `null` ile karıştırılmaz. Ekran kopyayı süzerken kuralı yeniden yazmaz: alan boşsa, kişinin kendisiyse ya da `can.viewAllTickets` açıksa gösterir.
 - `GET /pos/tickets`, `GET /pos/receipts` ve bekleyen ödemeler yalnız kendisininkini verir; özet toplam da öyledir.
 - Başkasının adisyonunu açma, kilitleme, değiştirme, yazdırma, onay isteme, ona ürün taşıma ve birleştirme: 403 `POS_TICKET_NOT_YOURS`.
 - Dolu masa uyarısında (409 `TABLE_OCCUPIED`, `POS_TARGET_AMBIGUOUS`) kapalı adisyon `{ id, number, hidden: true }` gelir.

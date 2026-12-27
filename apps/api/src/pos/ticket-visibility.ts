@@ -21,9 +21,15 @@ export const OWNER_FIELDS = { waiterMembershipId: true, openedByMembershipId: tr
 /** Panel (terminalsiz bağlam) kendi yetkileriyle çalışır. */
 export const seesAllTickets = (ctx: Viewer) => !ctx.terminalId || ctx.access.coversBranch('POS_VIEW_ALL_TICKETS', { id: ctx.branchId, businessId: ctx.businessId });
 
+/** Adisyonun sahibi; boşsa adisyon herkese açıktır. Yanıtlara `ownerMembershipId` olarak çıkar, kasa kesintide aynı kuralı uygular. */
+export function ticketOwner(t: Owned): string | null {
+  if (t.channel && t.channel !== 'QR_ORDER') return null;
+  return t.waiterMembershipId ?? t.openedByMembershipId;
+}
+
 export function seesTicket(ctx: Viewer, t: Owned): boolean {
-  const owner = t.waiterMembershipId ?? t.openedByMembershipId;
-  return !owner || owner === ctx.membershipId || (!!t.channel && t.channel !== 'QR_ORDER') || seesAllTickets(ctx);
+  const owner = ticketOwner(t);
+  return !owner || owner === ctx.membershipId || seesAllTickets(ctx);
 }
 
 /** `seesTicket` ile aynı kural, sorgu koşulu olarak. */
