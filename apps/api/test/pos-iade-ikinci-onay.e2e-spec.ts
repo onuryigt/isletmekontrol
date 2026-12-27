@@ -184,4 +184,52 @@ describe('iadede ikinci onay', () => {
     await pin(boss, k.manager.membershipId, '8642').expect(200);
     expect((await pin(k.manager, boss.membershipId, '4682').expect(403)).body.code).toBe('POS_PIN_WIDER_RIGHTS');
   });
+
+  it('müdür PIN\'ini bildiği onaycıya sonradan iade yetkisi vererek kendi iadesini onaylayamaz', async () => {
+    await put(k.A, { ...rule(40_000), refundSecondApproval: true, paymentVoidApproval: true }).expect(200);
+    const manager = (await owner().get('/roles').expect(200)).body.find((r: any) => r.name === 'Şube Müdürü');
+    const role = async (name: string, without: string[]) => (await owner().post('/roles').send({ name, permissions: manager.permissions.filter((p: any) => !without.includes(p.permission)).map(({ permission, scope }: any) => ({ permission, scope })) }).expect(201)).body.id;
+    const approver = await role('Onaycı', ['POS_MANAGE', 'POS_REFUND', 'POS_PAYMENT_VOID']);
+    const refunder = await role('İade Onaycısı', ['POS_MANAGE']);
+    const p = await k.kit.invite('Personel', [{ branchId: k.A.branchId }], 'Can Onaycı');
+    await owner().patch(`/members/${p.membershipId}`).send({ roleId: approver }).expect(200);
+    await k.kit.api(boss).put(`/pos/staff/${p.membershipId}/pin`).send({ pin: '8461' }).expect(200);
+    expect((await k.kit.api(boss).patch(`/members/${p.membershipId}`).send({ roleId: refunder }).expect(200)).body.pinRemoved).toBe(true);
+
+    await k.kit.api(boss).put(`/pos/staff/${boss.membershipId}/pin`).send({ pin: '9753' }).expect(200);
+    const mine = terminal(await k.kit.login(k.deviceToken, boss.membershipId, '9753'));
+    const t = (await cmd(mine, await k.ticketWith(mine, [[k.items.buyuk, 1]]), { type: 'PAY', paymentMethodId: k.methods.cash.id })).ticket;
+    await cmd(mine, t, { ...REFUND, approval: { membershipId: p.membershipId, pin: '8461' } }, 403);
+    // Kişinin kendi belirlediği PIN'le onay verilir.
+    await k.kit.api(p).put('/pos/me/pin').send({ pin: '6284' }).expect(200);
+    expect((await cmd(mine, t, { ...REFUND, approval: { membershipId: p.membershipId, pin: '6284' } })).ticket.refundedTotal).toBe(100_000);
+  });
+
+  it('iade ya da onay izni süreyle geri alınmış kişinin PIN\'ini de müdür belirleyemez; kalıcı geri almada belirler', async () => {
+    await put(k.A, { ...rule(40_000), refundSecondApproval: true, paymentVoidApproval: true }).expect(200);
+    const pin = (p: { token: string }, membershipId: string, value: string) => k.kit.api(p).put(`/pos/staff/${membershipId}/pin`).send({ pin: value });
+    const revoke = (id: string, permission: string, expiresAt?: string) => owner().put(`/members/${id}/permission-overrides/${permission}`).send({ effect: 'REVOKE', expiresAt }).expect(200);
+    const later = () => new Date(Date.now() + 3_600_000).toISOString();
+    const hasPin = async (id: string) => (await k.db.query('SELECT 1 FROM pos_staff_pins WHERE membership_id = $1', [id])).rows.length > 0;
+    const person = (name: string) => k.kit.invite('Şube Müdürü', [{ branchId: k.A.branchId }], name);
+    for (const permissions of [['POS_REFUND', 'POS_PAYMENT_VOID'], ['POS_APPROVE']]) {
+      const p = await person('Süreli ' + permissions[0]);
+      await pin(k.A, p.membershipId, '8472').expect(200);
+      // Süreli geri almayı eklemek ve kaldırmak kalıcı yetkiyi değiştirmez: PIN durur.
+      for (const x of permissions) expect((await revoke(p.membershipId, x, later())).body.pinRemoved).toBeUndefined();
+      expect((await pin(boss, p.membershipId, '8473').expect(403)).body.code).toBe('POS_APPROVER_PIN_OWNER');
+      const row = (await k.kit.api(boss).get('/pos/staff').query({ branchId: k.A.branchId }).expect(200)).body.find((m: any) => m.membershipId === p.membershipId);
+      expect(row).toMatchObject({ hasPin: true, canManage: true });
+      for (const x of permissions) expect((await owner().delete(`/members/${p.membershipId}/permission-overrides/${x}`).expect(200)).body.pinRemoved).toBeUndefined();
+      expect(await hasPin(p.membershipId)).toBe(true);
+      for (const x of permissions) await revoke(p.membershipId, x, later());
+      await pin(k.A, p.membershipId, '8474').expect(200);
+      await k.kit.api(p).put('/pos/me/pin').send({ pin: '8475' }).expect(200);
+      // Kalıcı geri alınınca onaycı değildir; geri almaya süre konunca yetki geri gelecek demektir, verilen PIN kalkar.
+      for (const x of permissions) await revoke(p.membershipId, x);
+      await pin(boss, p.membershipId, '8476').expect(200);
+      expect((await revoke(p.membershipId, permissions[0], later())).body.pinRemoved).toBe(true);
+      expect(await hasPin(p.membershipId)).toBe(false);
+    }
+  });
 });

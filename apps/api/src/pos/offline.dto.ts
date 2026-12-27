@@ -110,7 +110,9 @@ export class AbandonPaymentDto {
   /** Ödemeyi başlatan personel (cihazın niyet kaydından). */
   @IsUUID() startedByMembershipId!: string;
   @IsInt() @Min(1) @Max(100_000_000) amount!: number;
-  /** Başkasının başlattığı ödemede, oturumdaki kişinin onay yetkisi yoksa. */
+  /** Kart çekilmişti, tutar ödeme cihazından iade ya da iptal edildi. Her zaman `approval` ister. */
+  @IsOptional() @IsBoolean() returnedOnDevice?: boolean;
+  /** Başkasının başlattığı ödemede oturumdaki kişinin onay yetkisi yoksa, `returnedOnDevice` ile her zaman. Gönderildiyse PIN hep sınanır. */
   @IsOptional() @ValidateNested() @Type(() => ApprovalPinDto) approval?: ApprovalPinDto;
 }
 

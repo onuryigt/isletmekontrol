@@ -21,6 +21,7 @@ import { PrismaService, Tx } from '../../db/prisma.service';
 import { tmsg } from '../../i18n/msg';
 import { onCommit } from '../../db/request-context';
 import { PosAuthService, type StaffCtx, type TerminalCtx } from '../pos-auth.service';
+import { assertTicketsVisible } from '../ticket-visibility';
 import { PosPrintQueueService } from '../printing/print-queue.service';
 import { DEFAULT_PRINT_SETTINGS } from '../printing/print-settings';
 import { PosReceiptsService } from '../printing/receipts.service';
@@ -72,6 +73,23 @@ type OrderRow = Prisma.PosKitchenOrderGetPayload<{ include: typeof ORDER_INCLUDE
 type ItemRow = OrderRow['items'][number];
 
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
+
+type Target = { warn: number; late: number };
+type Urgency = 'OK' | 'WARN' | 'LATE';
+
+/** Ürünün hazırlama süresi varsa hedef odur; uyarı, istasyonun uyarı/hedef oranıyla gelir. */
+export function itemTarget(prepMinutes: number | null | undefined, station: Target): Target {
+  if (!prepMinutes) return station;
+  return { late: prepMinutes, warn: Math.max(1, Math.round((prepMinutes * station.warn) / station.late)) };
+}
+
+const urgencyOf = (sec: number, t: Target): Urgency => (sec >= t.late * 60 ? 'LATE' : sec >= t.warn * 60 ? 'WARN' : 'OK');
+
+const prepTimes = async (tx: Tx, items: { menuItemId: string | null }[]) => {
+  const ids = [...new Set(items.flatMap((i) => i.menuItemId ?? []))];
+  const rows = ids.length ? await tx.posMenuItem.findMany({ where: { id: { in: ids }, prepMinutes: { not: null } }, select: { id: true, prepMinutes: true } }) : [];
+  return new Map(rows.map((r) => [r.id, r.prepMinutes!]));
+};
 
 let lastCursor = 0;
 /** Artan eşitleme imleci (ms; aynı ms'de iki istek de farklı imleç alır). */
@@ -150,8 +168,14 @@ export class PosKdsService {
     });
   }
 
-  private orderView(o: OrderRow, target: { warn: number; late: number }, names: string[], now: Date) {
+  private orderView(o: OrderRow, target: Target, prep: Map<string, number>, names: string[], now: Date) {
     const working = o.items.filter((i) => i.status === 'SENT' || i.status === 'PREPARING');
+    const items = o.items.filter((i) => i.status !== 'HELD').map((i) => {
+      const own = itemTarget(prep.get(i.menuItemId ?? ''), target);
+      const age = working.includes(i) ? Math.max(0, Math.round((now.getTime() - (i.sentAt ?? o.sentAt).getTime()) / 1000)) : null;
+      return { ...itemView(i), targetMinutes: own.late, warnMinutes: own.warn, urgency: age === null ? null : urgencyOf(age, own) };
+    });
+    const worst = (['LATE', 'WARN', 'OK'] as const).find((u) => items.some((i) => i.urgency === u)) ?? null;
     const start = working.length ? Math.min(...working.map((i) => (i.sentAt ?? o.sentAt).getTime())) : null;
     const ageSec = start ? Math.max(0, Math.round((now.getTime() - start) / 1000)) : null;
     return {
@@ -176,9 +200,10 @@ export class PosKdsService {
       completedAt: o.completedAt,
       /** Bekleyen kalemlerin en eskisinden beri geçen süre (sn); iş kalmadıysa null. */
       ageSec,
-      urgency: ageSec === null ? null : ageSec >= target.late * 60 ? 'LATE' : ageSec >= target.warn * 60 ? 'WARN' : 'OK',
+      /** En acil kalemin durumu. */
+      urgency: worst,
       voided: o.status === 'VOIDED',
-      items: o.items.filter((i) => i.status !== 'HELD').map(itemView),
+      items,
     };
   }
 
@@ -256,6 +281,8 @@ export class PosKdsService {
         select: { id: true, orderId: true, name: true, quantity: true, status: true, changeNote: true, changedAt: true, voidReason: true, order: { select: { ticketNumber: true, tableName: true, callNumber: true } } },
       });
       const stopped=await marketplaceStops(tx,ctx,orders.map(o=>o.ticketId));
+      const prep = await prepTimes(tx, orders.flatMap((o) => o.items));
+      const types = new Map((await tx.posTicket.findMany({ where: { id: { in: orders.map((o) => o.ticketId) }, typeName: { not: null } }, select: { id: true, typeName: true } })).map((t) => [t.id, t.typeName]));
       return {
         serverNow: now.toISOString(),
         cursor,
@@ -269,7 +296,7 @@ export class PosKdsService {
         }),
         bell: (await terminalSettings(tx, ctx.terminalId)).settings.orderBell,
         counters,
-        orders: orders.map((o) => ({...this.orderView(o, target, names, now),
+        orders: orders.map((o) => ({...this.orderView(o, target, prep, names, now), typeName: types.get(o.ticketId) ?? null,
           ...(stopped.has(o.ticketId)?{remoteCancelled:true}:{})})),
         ...(removed ? { removed } : {}),
         heldCourses: [...heldMap.values()],
@@ -386,6 +413,7 @@ export class PosKdsService {
   /** Garsonun adisyon mutfak özeti: kalem durumu, marşlar, zil numarası, yazdırma rozeti. */
   async ticketKitchen(ctx: StaffCtx, ticketId: string) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      await assertTicketsVisible(tx, ctx, [ticketId]);
       const t = await tx.posTicket.findUnique({ where: { id: ticketId }, select: { id: true, branchId: true, number: true, callNumber: true, billPrintedAt: true, lines: { where: { removedAt: null, OR: [{ parentLineId: null }, { kind: 'COMPONENT' }] }, orderBy: [{ course: { sort: 'asc', nulls: 'first' } }, { sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, parentLineId: true, name: true, quantity: true, course: true, sentAt: true } } } });
       if (!t || t.branchId !== ctx.branchId) throw new NotFoundException('Adisyon bulunamadı.');
       const values = { ...DEFAULT_PRINT_SETTINGS, ...(await this.receipts.printSettings(tx, ctx.businessId)).values };
@@ -457,6 +485,7 @@ export class PosKdsService {
       });
       const stations = await tx.posStation.findMany({ where: { businessId: { in: [...new Set(allowed.map((b) => b.businessId))] } }, select: { id: true, name: true, targetMinutes: true } });
       const st = new Map(stations.map((s) => [s.id, s]));
+      const prep = await prepTimes(tx, items);
       type Acc = { count: number; sum: number; late: number; max: number };
       const add = (m: Map<string, Acc & { label: string; extra?: object }>, key: string, label: string, sec: number, late: boolean, extra?: object) => {
         const a = m.get(key) ?? { label, count: 0, sum: 0, late: 0, max: 0, extra };
@@ -472,8 +501,10 @@ export class PosKdsService {
       for (const i of items) {
         const sec = Math.max(0, Math.round((i.readyAt!.getTime() - i.sentAt!.getTime()) / 1000));
         const s = i.stationId ? st.get(i.stationId) : undefined;
-        const late = !!s && sec > s.targetMinutes * 60;
-        add(products, i.menuItemId ?? `ad:${i.name}`, i.name, sec, late, { menuItemId: i.menuItemId });
+        const own = prep.get(i.menuItemId ?? '') ?? null;
+        const target = own ?? s?.targetMinutes;
+        const late = !!target && sec > target * 60;
+        add(products, i.menuItemId ?? `ad:${i.name}`, i.name, sec, late, { menuItemId: i.menuItemId, targetMinutes: own });
         add(byStation, i.stationId ?? 'none', s?.name ?? 'İstasyonsuz', sec, late, { stationId: i.stationId, targetMinutes: s?.targetMinutes ?? null });
         total = { count: total.count + 1, sum: total.sum + sec, late: total.late + (late ? 1 : 0) };
       }

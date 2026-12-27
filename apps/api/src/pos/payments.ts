@@ -52,10 +52,10 @@ import type { StaffCtx } from './pos-auth.service';
 import { priceOf, type Pricing } from './pricing';
 import { LINE_MODES, returnedPoints, type LoyaltySnapshot } from './loyalty-products';
 import { bump, holdProgram } from '../loyalty/loyalty-pool';
-import { assertMethodLoyaltyAllowed } from './loyalty-pay';
+import { assertMethodLoyaltyAllowed, loyaltyRef } from './loyalty-pay';
 import { paidOut } from './refund-rule';
 import { NOT_COLLECTED, pointsBack, quoteRefund, refundablePayments, serviceOf, sharesOf, type RefundLine } from './refund-quote';
-import { writeMirror } from './sales-bridge';
+import { lockSales, writeMirror } from './sales-bridge';
 import { canTakePayment, ROLE_LABEL, type PosSettingsValues, type TerminalRole } from './settings';
 import { allocateOpen, equalShare, isValidSplitParts, itemShares, sameShare, lineShare, SERVICE_ROW, ShareError, ShareLine, unpaidNetOf } from './split';
 import { gate, gateAppAmount, isDraft, livePayments, OpsEnv, takeReason, tl, type LineRow, type TicketRowLike } from './ticket-ops';
@@ -114,6 +114,8 @@ export interface PayEnv extends OpsEnv {
   after: AfterOps;
   /** Ayrı işlemde doğrulanan personel PIN'i ya da sadakat kodu. */
   proof?: PaymentProof;
+  /** Kiosk hesabı: ödeme denenir ve geri alınır, satış kaydı yazılmaz. */
+  rehearsal?: boolean;
 }
 
 /** Ödemenin toplamlarını güncelleyen yerler (komut ya da terminal sonucu) için en dar bağlam. */
@@ -218,14 +220,17 @@ export function requireTakePayment(env: Pick<PayEnv, 'ctx' | 'role'>) {
   if (!env.ctx.access.coversBranch('POS_TAKE_PAYMENT', branchOf(env.ctx))) throw new ForbiddenException({ statusCode: 403, code: 'POS_PAYMENT_NOT_ALLOWED', message: 'Ödeme alma yetkiniz yok.' });
 }
 
-/** Taslak kalem kuralı: ayar açıksa taslak varken ödeme/kapanış yok; kapalıysa bu kişinin taslakları kayda geçer. */
+/** Taslak kalem kuralı: ayar açıksa taslak varken ödeme/kapanış yok; kapalıysa bu kişinin taslakları kayda geçer.
+ * Kasa kesintide ödemeyle birlikte mutfak fişini de bastıysa o fişte herkesin ürünü vardır: hepsi kayda geçer,
+ * yoksa başkasının ürünü kapanışta bir kez daha basılır. */
 async function settleDrafts(env: PayEnv) {
   const drafts = env.top.filter((l) => !l.sentAt);
   if (!drafts.length) return;
   if (env.settings.payRequiresSaved) {
     throw conflict('POS_DRAFT_LINES', tmsg('Kaydedilmemiş ürünler var: {lines}. Önce kaydedin.', { lines: drafts.map((l) => l.name).join(', ') }), { lines: drafts.map((l) => ({ id: l.id, name: l.name, mine: isDraft(l, env.t, env.ctx.membershipId) })) });
   }
-  await env.tx.posTicketLine.updateMany({ where: { ticketId: env.t.id, sentAt: null, removedAt: null, addedByMembershipId: env.ctx.membershipId }, data: { sentAt: env.now } });
+  const printed = env.dto.offline === true && !!env.dto.localPrinted?.some(m => m.includes(':KITCHEN:'));
+  await env.tx.posTicketLine.updateMany({ where: { ticketId: env.t.id, sentAt: null, removedAt: null, ...(printed ? {} : { addedByMembershipId: env.ctx.membershipId }) }, data: { sentAt: env.now } });
 }
 
 async function findMethod(env: PayEnv, id: string | undefined) {
@@ -247,7 +252,7 @@ function assertMethodRole(env: PayEnv, method: { name: string; roleIds: string[]
 /** Sadakat kullanılan adisyonda izinsiz yöntem. */
 async function assertLoyaltyMethod({ tx, ctx, t }: PayEnv, method: { name: string; kind: string; loyaltyAllowed: boolean }, live: PaymentRow[]) {
   if (!method.loyaltyAllowed && live.some((p) => p.kind === 'LOYALTY')) throw unprocessable('METHOD_NOT_LOYALTY', tmsg('Sadakat kullanılan adisyonda {name} ile ödeme alınamaz.', { name: method.name }));
-  await assertMethodLoyaltyAllowed(tx, { id: t.id, businessId: ctx.businessId, branchId: ctx.branchId, customerRef: t.customerRef }, method);
+  await assertMethodLoyaltyAllowed(tx, { id: t.id, businessId: ctx.businessId, branchId: ctx.branchId, customerRef: loyaltyRef(t) }, method);
 }
 
 /** Bahşiş yöntemin tavanını aşamaz. Bağlantı kesikken alınmış bahşiş reddedilmez. */
@@ -350,6 +355,15 @@ async function reverseKind(tx: Tx, ctx: StaffCtx, p: PaymentRow, amount: number,
   else if (p.kind === 'STAFF_POINTS') await reverseStaffPointsPayment(tx, ctx, refOf(p), amount, why);
 }
 
+/**
+ * Parayı geri alan işlem cariyi ve üyeyi baştan, tahsilatla aynı sırada kilitler. `earned`: kapanmış adisyonun iadesi
+ * kazanılmış puanı da geri alır; açık adisyonda üye yalnız puanla ödeme varsa beklenir.
+ */
+export async function lockReturn(tx: Tx, ctx: StaffCtx, payments: { kind: string; partyId: string | null }[], earned: boolean) {
+  await lockAccounts(tx, payments);
+  if (earned || payments.some((p) => p.kind === 'LOYALTY')) await lockSales(tx, ctx);
+}
+
 /** Ödemeyi siler (VOIDED): kalem payları ve tür hareketi geri alınır. */
 export async function voidPaymentRow(tx: Tx, ctx: StaffCtx, p: PaymentRow, info: { at: Date; reason: string | null; note: string | null; approvalId: string | null }) {
   await tx.posTicketPayment.update({ where: { id: p.id }, data: { status: 'VOIDED', voidedAt: info.at, voidedByName: ctx.staffName, voidReason: info.reason, voidNote: info.note, ...(info.approvalId ? { approvalId: info.approvalId } : {}) } });
@@ -389,20 +403,22 @@ function ticketCash({ tx, ctx, t }: Pick<PayEnv, 'tx' | 'ctx' | 't'>, recordId: 
 }
 
 /**
- * Kartı başka personel çekti, sonucu bu kişi yazıyor: gönderenin onay yetkisi ya da yerinde PIN onayı gerekir.
+ * Kartı başka personel çekti ya da nakdi o aldı, sonucu bu kişi yazıyor: gönderenin onay yetkisi ya da yerinde PIN onayı gerekir.
  * PIN `runCommand` içinde doğrulanmıştır. Başlatan cihazın beyanıdır; kayıtta öyle gösterilir.
  */
-async function chargedByOther(env: PayEnv, amount: number) {
+async function chargedByOther(env: PayEnv, cash: boolean, amount: number) {
   const { tx, ctx, t, dto, approver } = env;
-  if (!dto.externalCardConfirmed) throw bad('POS_STARTER_NOT_ALLOWED', tmsg('Başlatan kişi yalnız ayrı cihazdan çekilmiş kartta gönderilir.'));
+  if (!dto.externalCardConfirmed && (!cash || dto.offline)) throw bad('POS_STARTER_NOT_ALLOWED', tmsg('Başlatan kişi yalnız nakitte ve ayrı cihazdan çekilmiş kartta gönderilir.'));
   const startedBy = dto.startedByMembershipId!.toLowerCase();
   if (startedBy === ctx.membershipId) return null;
+  // Yetkili, sayılmış parayı onaylar: adisyon bu arada değiştiyse başka tutar yazılmaz.
+  if (cash && dto.amount !== amount) throw conflict('POS_CASH_AMOUNT_CHANGED', tmsg('Alınan nakit, adisyonda yazılacak tutarı tutmuyor. Parayı ve adisyonu kontrol edin.'), { amount });
   const starter = await starterName(tx, ctx.accountId, startedBy);
   if (!starter) throw bad('POS_ABANDON_STARTER_INVALID', tmsg('Ödemeyi başlatan kişi bu hesapta bulunamadı.'));
   const meta = { startedBy, startedByName: starter, declared: ['startedBy'], approvedBy: approver?.fullName ?? null };
   if (!approver) {
     if (ctx.access.coversBranch('POS_APPROVE', branchOf(ctx))) return meta;
-    throw new ForbiddenException({ statusCode: 403, code: 'POS_CHARGE_APPROVAL_REQUIRED', message: tmsg('Bu kartı başka biri çekmiş. Kaydetmek için bir yetkili PIN girmeli.') });
+    throw new ForbiddenException({ statusCode: 403, code: 'POS_CHARGE_APPROVAL_REQUIRED', message: cash ? tmsg('Bu nakdi başka biri almış. Kaydetmek için bir yetkili PIN girmeli.') : tmsg('Bu kartı başka biri çekmiş. Kaydetmek için bir yetkili PIN girmeli.') });
   }
   const approval = await tx.posApproval.create({
     data: {
@@ -410,7 +426,7 @@ async function chargedByOther(env: PayEnv, amount: number) {
       action: CHARGE_RECORD, amount, reasons: ['PERMISSION'], method: 'PIN', status: 'APPROVED', decidedVia: 'POS_PIN', applyStatus: 'APPLIED',
       requestedByMembershipId: ctx.membershipId, requestedByName: ctx.staffName, approverMembershipId: approver.membershipId, approverName: approver.fullName,
       terminalId: ctx.terminalId, terminalName: ctx.terminalName,
-      summary: `Çekilmiş kart kaydedildi. Çeken: ${starter}`.slice(0, 300),
+      summary: `${cash ? 'Alınmış nakit kaydedildi. Alan' : 'Çekilmiş kart kaydedildi. Çeken'}: ${starter}`.slice(0, 300),
       ...(clampRequestedAt(dto.approval?.requestedAt, env.now) ?? {}),
       snapshot: { command: CHARGE_RECORD, ticketId: t.id, number: t.number, version: t.version, ticketTotal: t.total, lines: [] },
     },
@@ -578,7 +594,7 @@ async function pay(env: PayEnv) {
   }
   if ((dto.externalCardConfirmed || matchLater || (integrated && dto.amount !== undefined)) && dto.amount !== amount)
     throw conflict('POS_CARD_AMOUNT_CHANGED', tmsg('Adisyon tutarı değişti. Kartı yeniden çekmeden önce cihaz kaydını kontrol edin.'));
-  const charged = dto.startedByMembershipId ? await chargedByOther(env, amount) : null;
+  const charged = dto.startedByMembershipId ? await chargedByOther(env, method.kind === 'CASH', amount) : null;
   const paymentId = randomUUID();
   const cashLimit = method.kind === 'CASH' ? await ticketCash(env, paymentId, live, amount, fromQueue ? 'OFFLINE' : undefined) : null;
   const clientAt = clientTime(dto.clientAt, now.getTime());
@@ -602,15 +618,18 @@ async function pay(env: PayEnv) {
     const input: KindInput = {
       tx,
       ctx,
-      ticket: { id: t.id, number: t.number, businessId: ctx.businessId, branchId: ctx.branchId, customerRef: t.customerRef, partyId: t.partyId, businessDate: t.businessDate, openedAt: t.openedAt, clientOpenedAt: t.clientOpenedAt, offline: t.offline, hasManualDiscount: !!t.discountType || env.top.some((l) => !!l.discountType) },
+      ticket: { id: t.id, number: t.number, businessId: ctx.businessId, branchId: ctx.branchId, customerRef: loyaltyRef(t), partyId: t.partyId, businessDate: t.businessDate, openedAt: t.openedAt, clientOpenedAt: t.clientOpenedAt, offline: t.offline, hasManualDiscount: !!t.discountType || env.top.some((l) => !!l.discountType) },
       amount,
       allocation,
       picked: !!lineShares,
       paymentId,
-      dto: { clientOpId: dto.clientOpId, partyId: dto.partyId, staffMembershipId: dto.staffMembershipId, staffPin: dto.staffPin, loyaltyCode: dto.loyaltyCode, reason: dto.reason, reasonNote: dto.reasonNote, employeeCode: dto.employeeCode },
+      dto: { clientOpId: dto.clientOpId, partyId: dto.partyId, staffMembershipId: dto.staffMembershipId, staffPin: dto.staffPin, loyaltyCode: dto.loyaltyCode, reason: dto.reason, reasonNote: dto.reasonNote, employeeCode: dto.employeeCode, giftCardNumber: dto.giftCardNumber },
+      provider: method.provider,
       approver: env.approver,
       proof: env.proof,
     };
+    // Deneme satış kaydı yazmaz, eşlemeyi de istemez: kasaları bekletmez.
+    if (method.kind === 'LOYALTY' && !env.rehearsal) await lockSales(tx, ctx);
     kind = method.kind === 'ACCOUNT' ? await prepareAccountPayment(input) : method.kind === 'LOYALTY' ? await prepareLoyaltyPayment(input) : await prepareStaffPointsPayment(input);
     if (kind.approvalId) env.event.approvalId = kind.approvalId;
   }
@@ -1128,6 +1147,17 @@ async function soldRows(env: RefundEnv): Promise<{ rows: SoldRow[]; ofLine: Map<
   const rows: SoldRow[] = [...saleItemsByLine(active, payments, priceOf(t))].flatMap(([lineId, items]) => items.map((item) => ({ lineId, item, weight: item.treat ? 0 : item.total, excluded: false })));
   const ofLine = new Map<string, number>();
   const sold = t.saleId ? await tx.saleItem.findMany({ where: { saleId: t.saleId, nonRevenue: true }, select: { productKey: true, note: true, inBundle: true, total: true } }) : [];
+  // Fişsiz iadede okunacak satış yoktur: işaret ürünün bugünkü menü kategorisinden gelir.
+  if (!t.saleId) {
+    const ids = [...new Set(active.map((l) => l.menuItemId).filter((x): x is string => !!x))];
+    const out = new Set(ids.length ? (await tx.posMenuItem.findMany({ where: { id: { in: ids }, OR: [{ menuCategory: { kind: 'EXCLUDED' } }, { menuCategory: { parent: { kind: 'EXCLUDED' } } }] }, select: { id: true } })).map((i) => i.id) : []);
+    const marked = [...saleItemsByLine(active.map((l) => ({ ...l, nonRevenue: !!l.menuItemId && out.has(l.menuItemId) })), payments, priceOf(t)).values()].flat();
+    rows.forEach((r, i) => {
+      if (!marked[i].nonRevenue) return;
+      r.excluded = true;
+      ofLine.set(r.lineId, (ofLine.get(r.lineId) ?? 0) + r.weight);
+    });
+  }
   const totals = new Map<string, { productKey: string | null; total: number }>();
   for (const s of sold) totals.set(saleItemKey(s), { productKey: s.productKey, total: (totals.get(saleItemKey(s))?.total ?? 0) + s.total });
   for (const [key, { productKey, total }] of totals) {
@@ -1372,8 +1402,7 @@ export async function runPayment(env: PayEnv): Promise<Record<string, unknown>> 
   if (['PAY', 'CLOSE', 'PAYMENT_EDIT', 'PAYMENT_RESTORE'].includes(env.dto.type) && hasDisabledAppPayment(env.t.payments)) {
     throw conflict('MOBILE_PAYMENT_DISABLED', tmsg('Adisyonda deneme ödemesi var. Önce bu ödemeyi silin, ardından gerçek tahsilatı kaydedin.'));
   }
-  // Cariyi geri alan komut cariyi baştan kilitler: tahsilatla aynı sıra (cari, sonra kasa).
-  if (['PAYMENT_VOID', 'PAYMENT_RETURN', 'REFUND'].includes(env.dto.type)) await lockAccounts(env.tx, env.t.payments);
+  if (['PAYMENT_VOID', 'PAYMENT_RETURN', 'REFUND'].includes(env.dto.type)) await lockReturn(env.tx, env.ctx, env.t.payments, env.dto.type === 'REFUND');
   switch (env.dto.type) {
     case 'PAY':
       return pay(env);
@@ -1398,4 +1427,5 @@ export async function runPayment(env: PayEnv): Promise<Record<string, unknown>> 
   }
 }
 
+export { assertMethodRole, findMethod, requireOpenTill, writeReturnSale };
 export type { PosSettingsValues };

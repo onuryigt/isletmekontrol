@@ -111,6 +111,12 @@ export async function addItem(page, name, times = 1) {
   }
 }
 
+/** Kalem satırını açar (açıksa dokunmaz); yeni eklenen kalem zaten açıktır. */
+export async function openLine(page, name) {
+  const button = sel.lineButton(page, name).first();
+  if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click();
+}
+
 /** Kalemler listesinde bir kalemin gösterilen adedi (aria-label "Çay, 2 adet, ..."). */
 export async function shownQty(page, name) {
   const btns = sel.lines(page).getByRole('button', { name: new RegExp(`^${name}, `) });
@@ -131,12 +137,14 @@ export async function noPendingLines(page) {
 
 /** Bağlantı göstergesinin metni (Çevrimiçi / Bağlantı zayıf / Çevrimdışı) ya da null. */
 export async function connState(page) {
-  const loc = sel.conn(page);
+  const loc = sel.connButton(page);
   if (!(await loc.count())) return null;
-  const t = (await loc.innerText().catch(() => '')) || '';
-  if (t.includes(TEXT.offline)) return TEXT.offline;
-  if (t.includes(TEXT.weak)) return TEXT.weak;
-  if (t.includes(TEXT.online)) return TEXT.online;
+  // Simge görünümünde durum düğmenin erişilebilir adında bulunur.
+  const name = await loc.getAttribute('aria-label', { timeout: 500 }).catch(() => null);
+  const label = name?.match(/^Bağlantı: ([^,.]+)[,.]/)?.[1];
+  for (const state of [TEXT.online, TEXT.weak, TEXT.offline]) {
+    if (label === state) return state;
+  }
   return null;
 }
 

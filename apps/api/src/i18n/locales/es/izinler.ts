@@ -82,6 +82,8 @@ const sozluk: Record<string, string> = {
   "Misafirin gelmeme geçmişini ve engel notunu gör, misafiri engelle": "Ver las ausencias y la nota de bloqueo de un cliente, y bloquear al cliente",
   "Satış ekranında adisyonu başka masaya taşı": "Mover una cuenta a otra mesa en la pantalla de ventas",
   "Satış ekranında masaları (adisyonları) birleştir ve birleştirmeyi geri al": "Unir mesas (cuentas) y deshacer la unión en la pantalla de ventas",
+  "Satış ekranında başkasının adisyonlarını gör ve aç; kapalıysa yalnız kendi adisyonlarını görür": "Ver y abrir las cuentas de otros en la pantalla de venta; si está desactivado, solo se ven las propias",
+  "Satış ekranında farklı bölümlerin masalarını (adisyonlarını) birleştir; masa birleştirme yetkisiyle birlikte geçerlidir": "Unir mesas (cuentas) de zonas distintas en la pantalla de venta; se aplica junto con el permiso de unir mesas",
   "Satış ekranında ürünleri adisyonlar ve masalar arasında taşı": "Mover productos entre cuentas y mesas en la pantalla de ventas",
   "Satış ekranında ikram yap": "Dar invitaciones en la pantalla de ventas",
   "Satış ekranında kayda geçmiş ürünü (kalemi) iptal et": "Anular un producto (línea) registrado en la pantalla de ventas",

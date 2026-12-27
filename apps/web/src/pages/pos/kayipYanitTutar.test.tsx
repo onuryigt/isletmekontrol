@@ -1,0 +1,71 @@
+/**
+ * Eklenen ürünün yanıtı kaybolur, bağlantı kısa süre döner: kilit yanıtı ürünü zaten içerir, kuyruktaki kayıt
+ * henüz gidememiştir. Ürün ekranda iki kez sayılmamalı, kesinti sürerse müşteriden iki katı para istenmemeli.
+ */
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it } from 'vitest';
+
+import type { Ticket } from '../../lib/pos';
+import { offlineServer, renderPos } from './offlineTestKit';
+
+const uzun = { timeout: 20_000 };
+afterEach(() => {
+  sessionStorage.clear();
+  localStorage.clear();
+});
+
+it.each([['kısa dönüşte', false], ['sayfa yenilenince', true]])('yanıtı kaybolan ürün %s iki kez sayılmaz', async (_ad, yenile) => {
+  const srv = offlineServer();
+  const asil = srv.fetchImpl;
+  let kayip = false; let kapali = false; let kilit = 0; let degistir: ((t: Ticket) => Ticket) | null = null;
+  srv.fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const id = /\/pos\/tickets\/([^/]+)\/lock$/.exec(url)?.[1];
+    if (id && !srv.net.down) {
+      const t = srv.tickets.get(id);
+      if (t) { kilit++; return new Response(JSON.stringify({ ticket: degistir ? degistir(t) : t }), { status: 200 }); }
+    }
+    if (init?.method === 'POST' && /\/(commands|replay)$/.test(url)) {
+      if (kapali) return new Response(JSON.stringify({ message: 'x' }), { status: 502 });
+      if (kayip) { await asil(input, init); srv.net.down = true; throw new TypeError('yanıt kayboldu'); }
+    }
+    return asil(input, init);
+  }) as typeof fetch;
+  const ekran = renderPos(srv, { signedIn: true });
+  const ekle = (ad: string) => fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${ad}, ₺`) }));
+  const toplam = () => screen.getByLabelText('Toplam').textContent;
+  await screen.findByRole('button', { name: /^Çay, ₺/ }, uzun);
+  ekle('Çay');
+  await waitFor(() => expect(srv.applied.filter((c) => c.type === 'ADD_ITEM')).toHaveLength(1), uzun);
+  await waitFor(() => expect(toplam()).toContain('₺15,00'), uzun);
+  await waitFor(() => expect(kilit).toBeGreaterThan(0), uzun);
+  await act(async () => { await new Promise((r) => setTimeout(r, 600)); });
+
+  kayip = true;
+  ekle('Tost');
+  await waitFor(() => expect(srv.applied.filter((c) => c.type === 'ADD_ITEM')).toHaveLength(2), uzun);
+  await waitFor(() => expect(toplam()).toContain('₺75,00'), uzun);
+
+  // Bağlantı döner: okuma ve kilit çalışır, kuyruk gönderilemez.
+  kapali = true;
+  const once = kilit;
+  srv.net.down = false;
+  if (yenile) { ekran.unmount(); renderPos(srv, { signedIn: true }); } else window.dispatchEvent(new Event('online'));
+  await waitFor(() => expect(kilit).toBeGreaterThan(once), uzun);
+  await act(async () => { await new Promise((r) => setTimeout(r, 500)); });
+  expect(toplam()).toContain('₺75,00');
+
+  // Başka kasanın ödemesi beklemeden görünür.
+  if (!yenile) {
+    degistir = (t) => ({ ...t, version: t.version + 1, paidTotal: 1500, remaining: t.total - 1500 });
+    const simdi = kilit;
+    await waitFor(() => expect(kilit).toBeGreaterThan(simdi), { timeout: 30_000 });
+    await waitFor(() => expect(document.body.textContent).toMatch(/Ödenen/), uzun);
+    degistir = null;
+  }
+
+  kapali = false; kayip = false;
+  await act(async () => { window.dispatchEvent(new Event('online')); });
+  await waitFor(() => expect(srv.applied.filter((c) => c.type === 'ADD_ITEM')).toHaveLength(2), uzun);
+  if (yenile) await waitFor(() => expect(toplam()).toContain('₺75,00'), uzun);
+}, 90_000);

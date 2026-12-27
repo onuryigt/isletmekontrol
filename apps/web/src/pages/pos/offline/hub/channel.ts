@@ -237,7 +237,8 @@ export function localStorageRelay(o: RelayChannelOptions = {}): RelayTransport {
   const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const pickMs = o.pickMs ?? 8000;
   return {
-    async send(req, timeoutMs): Promise<TransportResult> {
+    async send(req, timeoutMs, signal): Promise<TransportResult> {
+      if (signal?.aborted) return { kind: 'not_picked' };
       const opId = req.entry.opId;
       const start = now();
       const queue = read<RelayQueueItem[]>(store, HUB_KEYS.relayQueue, [], isArr).filter((q) => q && q.opId !== opId);
@@ -254,6 +255,9 @@ export function localStorageRelay(o: RelayChannelOptions = {}): RelayTransport {
       const pickBy = start + pickMs;
       const hardBy = start + pickMs + timeoutMs;
       for (;;) {
+        // Aynı işlem yeni ekranda bekliyor olabilir. Eski okuyucu yanıtı
+        // tüketmez ve kabuk kuyruğundan yeni isteği geri çekmez.
+        if (signal?.aborted) return { kind: 'timeout' };
         const r = read<Record<string, unknown>>(store, HUB_KEYS.relayResults, {}, isMap)[opId];
         if (isResult(r) && r.at >= start) {
           const rest = read<Record<string, unknown>>(store, HUB_KEYS.relayResults, {}, isMap);

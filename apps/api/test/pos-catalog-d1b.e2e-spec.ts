@@ -297,7 +297,7 @@ describe('D1b katalog ekleri', () => {
     const st = (await api(A).get(`/pos/staff/${cashier.membershipId}/pin-status`).expect(200)).body;
     expect(st).toMatchObject({ eligible: true, canManage: true, hasPin: true, locked: false, lastUsedAt: expect.any(String) });
     expect(Object.values(st)).not.toContain('2580');
-    expect(Object.keys(st).sort()).toEqual(['canManage', 'eligible', 'hasPin', 'lastUsedAt', 'locked', 'lockedUntil', 'pinSetAt', 'setByName']);
+    expect(Object.keys(st).sort()).toEqual(['canManage', 'eligible', 'hasPin', 'lastUsedAt', 'locked', 'lockedUntil', 'pinSetAt', 'qrOnly', 'setByName']);
     const ownerId = (await db.query(`SELECT id FROM memberships WHERE account_id = $1 AND user_id = $2`, [A.accountId, A.userId])).rows[0].id;
     expect((await api(A).get(`/pos/staff/${ownerId}/pin-status`).expect(200)).body).toMatchObject({ hasPin: false, canManage: true });
     await api(cashier).get(`/pos/staff/${cashier.membershipId}/pin-status`).expect(403);

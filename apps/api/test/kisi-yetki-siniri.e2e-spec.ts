@@ -131,6 +131,73 @@ describe('yetki değişikliğinin sınırları', () => {
       expect((await api(A).patch(`/roles/${id}`).send({ description: 'Yalnız açıklama' }).expect(200)).body.pinRemoved).toBeUndefined();
     });
 
+    it('onaycı, iade ya da ödeme silme iznini kazanınca verilen PIN kalkar: rol, rolün izinleri, istisna, toplu işlem', async () => {
+      const onayci: Scoped = [['POS_SELL', 'BRANCH'], ['POS_APPROVE', 'BRANCH']];
+      const refund: Scoped = [...onayci, ['POS_REFUND', 'BRANCH']];
+      await newRole('Onaycı', onayci);
+      const iadeci = await newRole('Onaycı İade', refund);
+      const silen = await newRole('Onaycı Silme', [...onayci, ['POS_PAYMENT_VOID', 'BRANCH']]);
+      const person = async (name: string) => {
+        const { membershipId } = await invite('Onaycı', here(), name);
+        await give(membershipId);
+        return membershipId;
+      };
+      const gone = async (id: string) => expect(await hasPin(id)).toBe(false);
+
+      for (const roleId of [iadeci, silen]) {
+        const id = await person('Rolü Değişen');
+        expect((await patch(id, { roleId }).expect(200)).body.pinRemoved).toBe(true);
+        await gone(id);
+      }
+      for (const permission of ['POS_REFUND', 'POS_PAYMENT_VOID']) {
+        const id = await person('İstisnayla Kazanan');
+        expect((await override(id, permission, { effect: 'GRANT', scope: 'BRANCH', confirmSensitive: true }).expect(200)).body.pinRemoved).toBe(true);
+        await gone(id);
+      }
+      const back = (await invite('Onaycı İade', here(), 'İzni Geri Verilen')).membershipId;
+      await override(back, 'POS_REFUND', { effect: 'REVOKE' }).expect(200);
+      await give(back);
+      expect((await clearOverride(back, 'POS_REFUND').expect(200)).body).toEqual({ removed: true, pinRemoved: true });
+      await gone(back);
+
+      const many = await person('Toplu');
+      const { version } = (await api(A).get('/members').expect(200)).body.find((m: any) => m.id === many);
+      const bulk = await api(A).post('/members/bulk').send({ action: 'ROLE', roleId: iadeci, members: [{ id: many, expectedVersion: version }] }).expect(200);
+      expect(bulk.body.items[0]).toMatchObject({ result: 'DONE', pinRemoved: true });
+      await gone(many);
+
+      // Rolün kendisi genişler: kendi seçtiği PIN kalır, verilen kalkar.
+      const given = await person('Rolü Genişleyen');
+      const own = await invite('Onaycı', here(), 'Kendi Seçen Onaycı');
+      await api(own).put('/pos/me/pin').send({ pin: '482931' }).expect(200);
+      const save = (permissions: Scoped) => api(A).patch(`/roles/${roles['Onaycı']}`).send({ permissions: scoped(permissions) }).expect(200);
+      expect((await save(refund)).body.pinRemoved).toBe(1);
+      await gone(given);
+      expect(await hasPin(own.membershipId)).toBe(true);
+      // İzni yitirmek PIN'i düşürmez.
+      await give(given);
+      expect((await save(onayci)).body.pinRemoved).toBe(0);
+      expect(await hasPin(given)).toBe(true);
+    });
+
+    it('iade izni onay yetkisiyle aynı şubede birleşince sayılır; onaycı olmayan kasiyerin PIN’i durur', async () => {
+      const kasa: Scoped = [['POS_SELL', 'BRANCH'], ['POS_TAKE_PAYMENT', 'BRANCH']];
+      await newRole('Kasa', kasa);
+      const iadeKasa = await newRole('İade Yapan Kasa', [...kasa, ['POS_REFUND', 'BRANCH'], ['POS_PAYMENT_VOID', 'BRANCH']]);
+      const c = (await invite('Kasa', here(), 'İade Yapan Kasiyer')).membershipId;
+      await give(c);
+      expect((await patch(c, { roleId: iadeKasa }).expect(200)).body.pinRemoved).toBeUndefined();
+      expect((await patch(c, { units: both() }).expect(200)).body.pinRemoved).toBeUndefined();
+      expect(await hasPin(c)).toBe(true);
+
+      // Onayı bütün hesapta, iadesi yalnız kendi şubelerinde: yeni şubeyle o şubede iade onaycısı olur.
+      await newRole('Hesap Onaycısı', [['POS_SELL', 'BRANCH'], ['POS_APPROVE', 'ACCOUNT'], ['POS_REFUND', 'BRANCH']]);
+      const wide = (await invite('Hesap Onaycısı', here(), 'Şubesi Artan')).membershipId;
+      await give(wide);
+      expect((await patch(wide, { units: both() }).expect(200)).body.pinRemoved).toBe(true);
+      expect(await hasPin(wide)).toBe(false);
+    });
+
     it('satış ekranı kapalıyken kazanılan yetki de sayılır: modül açılınca eski PIN geçerli olmaz', async () => {
       const p = await invite('Personel', here(), 'Modül Kapalıyken');
       await give(p.membershipId);
@@ -163,7 +230,7 @@ describe('yetki değişikliğinin sınırları', () => {
 
   describe('PIN’le kullanılan izinler', () => {
     it('panel görme izinleri olmayan kasa müdürü ekibinin PIN’ini yönetir; kasada kullanılan izni eksikse yönetemez', async () => {
-      await newRole('Kasa Müdürü', [['POS_SELL', 'BRANCH'], ['POS_MANAGE', 'BRANCH'], ['POS_TAKE_PAYMENT', 'BRANCH'], ['POS_REPRINT', 'BRANCH']]);
+      await newRole('Kasa Müdürü', [['POS_SELL', 'BRANCH'], ['POS_VIEW_ALL_TICKETS', 'BRANCH'], ['POS_MANAGE', 'BRANCH'], ['POS_TAKE_PAYMENT', 'BRANCH'], ['POS_REPRINT', 'BRANCH']]);
       const till = await invite('Kasa Müdürü', here(), 'Kasa Müdürü');
       const cashier = await invite('Personel', here(), 'Garson');
       await api(till).put(`/pos/staff/${cashier.membershipId}/pin`).send({ generate: true }).expect(200);

@@ -15,13 +15,13 @@ import { audit } from '../../audit/audit';
 import { CurrentAccess, RequirePermission } from '../../common/decorators';
 import { PrismaService, Tx } from '../../db/prisma.service';
 import { actorName } from '../../stock/stock-common';
+import { MAX_FOOTER } from './print-types';
 import { isHttpsUrl } from './receipt-blocks';
 import { parseWifi } from './receipts.service';
 import { tmsg } from '../../i18n/msg';
 
 const PERM = 'POS_MANAGE';
 export const MAX_WIFI = 5;
-export const MAX_FOOTER = 300;
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const nullable = (_: unknown, v: unknown) => v !== null;
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });

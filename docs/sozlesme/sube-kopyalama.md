@@ -75,6 +75,8 @@ Yetki: kaynak şubeyi görmek (`BRANCH_VIEW`) ve o işletmede `BRANCH_CREATE`. Y
 
 - Hepsi tek işlemdir: hata dönerse hiçbir şey açılmamıştır. Kaynak şube değişmez.
 - Seçilen kişiye aynı rolle yeni şube **eklenir**, eski şubesi kalır. Atlanan kişi kaydı durdurmaz; `skipped` doluysa kişileri `message` ile listeleyin.
+- Kişi yeni şubede başkasının işlemini onaylama ya da kasa yönetme yetkisi kazanıyorsa, başkasının belirlediği PIN'i kaldırılır ve o PIN'le açılmış kasa oturumları biter. O kişinin `members.added[]` satırında `pinRemoved: true` gelir (yoksa alan gönderilmez): "Yeni PIN'ini Hesabım sayfasından kendisi belirlemeli" diye gösterin. Kendi belirlediği PIN ve `skipped` kişilerin PIN'i kalır.
+- `memberIds` doluysa istek hesabın PIN sırasına girer; sıra doluysa `409 POS_PIN_BUSY` döner, hiçbir şey açılmamıştır, istek yeniden gönderilir.
 - Yanıt gelmezse isteği yineleyin: `409 BRANCH_NAME_TAKEN` ilk isteğin şubeyi açtığını gösterebilir, şube listesini yenileyin.
 
 | `reason` | Anlamı |
@@ -94,6 +96,8 @@ Yetki: kaynak şubeyi görmek (`BRANCH_VIEW`) ve o işletmede `BRANCH_CREATE`. Y
 | `404` | Kaynak şube yok veya kapsam dışında |
 | `409 BRANCH_ARCHIVED` | Kaynak şube arşivde |
 | `409 BRANCH_NAME_TAKEN` | İşletmede aynı adlı açık şube var |
+| `409 POS_PIN_BUSY` | Kişi seçildi ve hesapta başka personel ya da PIN işlemi sürüyor; yeniden deneyin |
+| `409 MEMBER_CHANGED` | Seçilen kişinin kurye vardiyası o sırada değişti; yeniden deneyin |
 
 ## 2. Şube kartı
 

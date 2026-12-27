@@ -50,6 +50,9 @@ Hata: tanınmayan dil ya da yanlış türde değer `400 POS_TEMPLATE_INVALID`.
 | `itemNames` | bir mutfak şablonunda ikinci dil seçili | `{ "<menuItemId>": { "en": "Lentil soup" } }` |
 | `weighedItemIds` | bir şablonda toplama açık | tartılı ürünlerin kimlikleri |
 | `tipRates` | adisyon şablonunda bahşiş önerisi açık | `[5, 10, 15]` |
+| `billLogoByColumns` | "Fişte logo" ayarı ve etkin adisyon şablonundaki logo açık, işletmenin logosu okunuyor | `{ "42": { "stride": 40, "height": 160, "bits": "<base64>" } }` |
+
+`billLogoByColumns` anahtarı yazıcının `columns` değeridir (32, 42, 48) ve yalnız paketteki yazıcıların genişlikleri gelir; genişlik başına en çok yaklaşık 9 KB. Logo yoksa ya da görsel bozuksa alan hiç gelmez, fiş logosuz basılır. Değer, çevrimiçi fişteki `raster` ile aynıdır: `renderReceipt`'e `logoOnReceipt` açık ve dolu bir `business.logoUrl` verin, çıkan `image` satırının `raster` alanına bu değeri yazın. Yazıcının genişliği için değer yoksa `logoOnReceipt: false` ile basın.
 
 Bugünkü `localPrint.ts` bu alanları kullanmaz. Güncellenene dek kesintide yerel basılan fişte satırlar ayrı kalır, ikinci dil ve bahşiş çıkmaz; kişi başı pay çıkar. Yapılacak iş:
 

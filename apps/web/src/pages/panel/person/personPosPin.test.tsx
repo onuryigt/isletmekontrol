@@ -66,3 +66,22 @@ describe('kişi kartı: satış ekranı PIN\'i', () => {
     expect(api.find('GET', `/pos/staff/${ID}/pin-status`)).toHaveLength(0);
   });
 });
+
+it.each([true, false])('yalnız QR ayarı açıkken PIN verilemez ve değişiklik onaysız gönderilmez (%s)', async qrOnly => {
+  const user = userEvent.setup();
+  const path = `/pos/staff/${ID}/qr-only`;
+  const { api } = renderApp(`/panel/kisiler/${ID}?sekme=hesap`, { ...signedIn, routes: {
+    ...detailRoutes(access()), [`GET /pos/staff/${ID}/pin-status`]: status({ hasPin: !qrOnly, qrOnly }),
+    [`PUT ${path}`]: { qrOnly: !qrOnly },
+  } });
+  const section = within(await screen.findByRole('region', { name: "Satış ekranı PIN'i" }));
+  const label = qrOnly ? 'PIN kullanımına izin ver' : 'Yalnız QR ile giriş';
+  const button = await section.findByRole('button', { name: new RegExp(label) });
+  if (qrOnly) expect(section.queryByRole('button', { name: /PIN belirle|yenile|kaldır/ })).toBeNull();
+  await user.click(button);
+  const dialog = within(await screen.findByRole('dialog'));
+  expect(dialog.getByText(qrOnly ? /Eski PIN geri gelmez/ : /Mevcut PIN silinir/)).toBeVisible();
+  expect(api.find('PUT', path)).toHaveLength(0);
+  await user.click(dialog.getByRole('button', { name: label }));
+  await waitFor(() => expect(api.find('PUT', path).map(r => r.body)).toEqual([{ enabled: !qrOnly }]));
+});

@@ -108,7 +108,8 @@ describe('tek kasalı gün', () => {
     const one = async (sql: string) => (await db.query(sql, [A.branchId])).rows;
     const closing = await one('SELECT * FROM cash_closings WHERE branch_id = $1');
     const lines = await one(`SELECT l.* FROM cash_closing_lines l JOIN cash_closings c ON c.id = l.closing_id WHERE c.branch_id = $1 ORDER BY l.sort_order, l.name`);
-    const day = await one('SELECT * FROM pos_day_closes WHERE branch_id = $1');
+    // `part` eski kodda yoktu: bir kez kapanan günde hep 1'dir.
+    const day = (await one('SELECT * FROM pos_day_closes WHERE branch_id = $1')).map(({ part, ...row }) => { expect(part).toBe(1); return row; });
     const session = await one(`SELECT business_date, cashier, opened_by, opening, counted, carry_over, closed_by, snapshot FROM pos_drawer_sessions WHERE branch_id = $1`);
     const form = (await panel.get('/finance/closings/form').query({ branchId: A.branchId, businessDate: state.day }).expect(200)).body.closing;
     const [pulse] = (await panel.get('/pos-admin/drawers').expect(200)).body;

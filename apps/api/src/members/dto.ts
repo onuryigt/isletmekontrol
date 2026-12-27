@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsEmail, IsEnum, IsOptional, IsString, IsUUID, Length, Matches, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsEmail, IsEnum, IsIn, IsOptional, IsString, IsUUID, Length, Matches, ValidateIf, ValidateNested } from 'class-validator';
 import { MembershipStatus } from '@prisma/client';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -21,6 +21,22 @@ export class UpdateMemberDto {
   @IsOptional() @Transform(trim) @IsString() @Length(2, 120) @Matches(PLAIN_NAME, { message: 'Ad geçersiz karakter içeriyor.' }) fullName?: string;
   /** Formun açıldığı kişinin `version` değeri; kişi o günden beri değiştiyse 409 MEMBER_CHANGED. */
   @IsOptional() @IsString() @Length(1, 100) expectedVersion?: string;
+}
+
+export const BULK_MAX = 100;
+
+export class BulkMemberDto {
+  @Transform(({ value }) => lower(value)) @IsUUID() id: string;
+  /** Kişinin listede görülen `version` değeri; toplu işlemde zorunludur. */
+  @IsString() @Length(1, 100) expectedVersion: string;
+}
+
+/** Seçilen kişilere aynı rolü verme hepsini pasife alma ya da yeniden etkinleştirme. */
+export class BulkMembersDto {
+  @IsIn(['ROLE', 'DISABLE', 'ENABLE']) action: 'ROLE' | 'DISABLE' | 'ENABLE';
+  @ValidateIf((o: BulkMembersDto) => o.action === 'ROLE') @Transform(({ value }) => lower(value)) @IsUUID() roleId?: string;
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(BULK_MAX) @ArrayUnique((m: BulkMemberDto) => m?.id) @ValidateNested({ each: true }) @Type(() => BulkMemberDto)
+  members: BulkMemberDto[];
 }
 
 /** Kasa personeli ekleme. `id` form açılınca üretilir ve üyeliğin kimliği olur. */

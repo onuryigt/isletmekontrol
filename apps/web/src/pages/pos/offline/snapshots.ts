@@ -1,3 +1,4 @@
+import { type CachedAccess, mayReadCached, type Owner } from './cachedAccess';
 /**
  * POS-10a: son bilinen haller (docs/pos-cevrimdisi.md §5). Bağlantı varken
  * gelen her veri burada tazelenir; ağ yokken ekran bunlarla açılır:
@@ -9,48 +10,91 @@ import type { SalePackage, TerminalHome, Ticket } from '../../../lib/pos';
 import type { FloorView, TerminalSettings } from '../../../lib/posFloor';
 import type { TerminalOps } from '../../../lib/posTicketOps';
 import type { PosDb } from './idb';
+import type { PriceRules } from '../automaticPricing';
+import type { HubInfo } from './hub/link';
 
 export interface SnapshotMap {
   home: TerminalHome;
   settings: TerminalSettings;
-  ops: TerminalOps;
+  [key: `ops:${string}`]: TerminalOps | null;
+  [key: `pricing:${string}`]: PriceRules | null;
+  [key: `hubRole:${string}`]: Pick<HubInfo, 'role' | 'terminalId' | 'name' | 'epoch'> | null;
   floor: FloorView & { cachedFor?: string };
   package: SalePackage;
 }
 export type SnapshotKey = keyof SnapshotMap;
 
 interface Stored<T> {
+  denied?: true;
   value: T;
   savedAt: string;
 }
 
 const TICKETS = 'tickets';
+/** Kapanan adisyonlar: yeniden başlayan kasa, başka kasanın eski listesinden gelen ödemeyi kabul etmesin. */
+const CLOSED = 'closedTickets';
+const CLOSED_TTL = 24 * 60 * 60 * 1000;
+const CLOSED_LIMIT = 200;
+export const OPS_TTL = 24 * 60 * 60 * 1000;
+
+function opsKey(terminalId: string, membershipId: string): `ops:${string}` {
+  return `ops:${JSON.stringify([terminalId, membershipId])}`;
+}
+
+/** Mutfağa gönderim sürümü artırmaz. Aynı sürümde geç gelen eski yanıt "gönderildi" bilgisini geri alır mı. */
+export const losesSent = (prev: Ticket, next: Ticket): boolean =>
+  !!prev.lines?.some((l) => l.sent === true && next.lines?.some((n) => n.id === l.id && n.sent === false));
+
+type OpenMap = Record<string, Ticket>;
+type ClosedMap = Record<string, { ticket: Ticket; at: number }>;
+
+function ticketState(open: OpenMap, closed: ClosedMap, id: string) {
+  const ticket = open[id] ?? closed[id]?.ticket;
+  return ticket ? ticket.status + ':' + ticket.version : undefined;
+}
 
 export class Snapshots {
   private cache = new Map<string, Stored<unknown>>();
-  private tickets: Record<string, Ticket> | null = null;
+  private tickets: OpenMap = {};
+  private closed: ClosedMap = {};
+  // Yazma başarısızsa yalnız değişen hesapları, dayandıkları sürümle birlikte tut.
+  private pending = new Map<string, string | undefined>();
   private ticketChain: Promise<unknown> = Promise.resolve();
 
-  private listeners = new Set<() => void>();
+  constructor(private readonly db: PosDb, private readonly now: () => number = Date.now) {}
 
-  constructor(private readonly db: PosDb) {}
-
-  /** Bellekteki kayıt değişince haber verir (`peek` ile okunur). */
-  readonly subscribe = (fn: () => void): (() => void) => {
-    this.listeners.add(fn);
-    return () => {
-      this.listeners.delete(fn);
-    };
-  };
-
-  private remember(key: string, s: Stored<unknown>) {
-    this.cache.set(key, s);
-    for (const fn of [...this.listeners]) fn();
+  // Yerel ağdaki rol, kasa uygulamasının bağlantı yapılandırması değildir.
+  // Sunucunun yanıtını veya adres, parola ve anahtarlarını burada saklama.
+  saveHubRole(owner: string, info: HubInfo | null) {
+    return this.save(`hubRole:${owner}`, info && {
+      role: info.role, terminalId: info.terminalId, name: info.name, epoch: info.epoch,
+    });
   }
 
-  async save<K extends SnapshotKey>(key: K, value: SnapshotMap[K]): Promise<void> {
-    const s: Stored<SnapshotMap[K]> = { value, savedAt: new Date().toISOString() };
-    this.remember(key, s);
+  /** Eski rol bir yetki değildir. İkinci kasada bakiyeyi doğrulama zorunluluğu sürer. */
+  async knownHubClient(owner: string) {
+    const info = (await this.loadStored(`hubRole:${owner}`))?.value;
+    return info?.role === 'client';
+  }
+
+  async loadHubRole(owner: string, device: string): Promise<HubInfo | null> {
+    const row = await this.loadStored(`hubRole:${owner}`);
+    const info = row?.value;
+    if (!row || !info) return null;
+    const age = Date.now() - Date.parse(row.savedAt);
+    if (!Number.isFinite(age) || age < 0 || age >= OPS_TTL ||
+        (info.role !== 'hub' && info.role !== 'client') || typeof info.terminalId !== 'string' ||
+        !info.terminalId || (info.role === 'hub') !== (device === info.terminalId) ||
+        !Number.isSafeInteger(info.epoch) || info.epoch < 0) return null;
+    return {
+      role: info.role, terminalId: info.terminalId, name: typeof info.name === 'string' ? info.name : null,
+      epoch: info.epoch, addresses: [], port: 0,
+    };
+  }
+
+  async save<K extends SnapshotKey>(key: K, value: SnapshotMap[K], denied = false): Promise<void> {
+    const s: Stored<SnapshotMap[K]> = { value, savedAt: new Date().toISOString(), ...(denied ? { denied: true } : {}) };
+    this.cache.set(key, s);
     try {
       await this.db.put('snapshots', s, key);
     } catch {
@@ -76,33 +120,114 @@ export class Snapshots {
     if (hit) return hit;
     try {
       const s = await this.db.get<Stored<SnapshotMap[K]>>('snapshots', key);
-      if (s) this.remember(key, s);
+      // Disk okunurken sunucudan daha güncel bir yanıt (yetki iptali dahil) gelebilir.
+      const latest = this.cache.get(key) as Stored<SnapshotMap[K]> | undefined;
+      if (latest) return latest;
+      if (s) this.cache.set(key, s);
       return s ?? null;
     } catch {
       return null;
     }
   }
 
-  private async ticketMap(): Promise<Record<string, Ticket>> {
-    if (this.tickets) return this.tickets;
-    try {
-      this.tickets = (await this.db.get<Record<string, Ticket>>('snapshots', TICKETS)) ?? {};
-    } catch {
-      this.tickets = {};
+  /** Ortak eski 'ops' kaydının kime ait olduğu bilinemez. Yalnız bu cihaz ve kişinin kaydı okunur. */
+  async saveOps(terminalId: string, membershipId: string, value: TerminalOps | null, denied = false): Promise<void> {
+    if (terminalId && membershipId) await this.save(opsKey(terminalId, membershipId), value, denied && !value);
+  }
+
+  /** Bu filtre yalnız yerel kopyalar için. Sunucunun süzdüğü güncel listeye uygulanmaz.
+   * İzin kaydı eskise de açık kısıtı kaldırma. Eski sunucuda alan bulunmaz. */
+  async cachedAccess(terminalId: string, membershipId: string): Promise<CachedAccess> {
+    if (!terminalId || !membershipId) return 'denied';
+    const record = await this.loadStored(opsKey(terminalId, membershipId));
+    if (record?.denied) return 'denied';
+    const all = record?.value?.can?.viewAllTickets;
+    if (all === undefined) return 'all';
+    if (!all) return 'own';
+    return record && this.validOps(record.savedAt) ? 'all' : 'expired';
+  }
+
+  async visibleCached<T extends Owner>(terminalId: string, membershipId: string, list: T[]): Promise<T[]> {
+    if (!list.length) return [];
+    const access = await this.cachedAccess(terminalId, membershipId);
+    return list.filter(row => mayReadCached(access, membershipId, row));
+  }
+
+  private validOps(savedAt: string) {
+    const age = this.now() - Date.parse(savedAt);
+    return Number.isFinite(age) && age >= 0 && age < OPS_TTL;
+  }
+
+  async loadOps(terminalId: string, membershipId: string) {
+    if (!terminalId || !membershipId) return null;
+    const s = await this.loadStored(opsKey(terminalId, membershipId));
+    if (!s?.value?.can) return null;
+    const at = Date.parse(s.savedAt);
+    if (!this.validOps(s.savedAt)) return null;
+    return { ops: s.value, expiresAt: at + OPS_TTL };
+  }
+
+  private async ticketMap(): Promise<OpenMap> {
+    if (!this.pending.size) {
+      try {
+        this.tickets = (await this.db.get<OpenMap>('snapshots', TICKETS)) ?? {};
+      } catch { /* son bilinen hali kullan */ }
     }
     return this.tickets;
   }
 
-  private writeTickets(mutate: (m: Record<string, Ticket>) => void): Promise<void> {
-    const run = this.ticketChain.then(async () => {
-      const m = { ...(await this.ticketMap()) };
-      mutate(m);
-      this.tickets = m;
+  private async closedMap(): Promise<ClosedMap> {
+    if (!this.pending.size) {
       try {
-        await this.db.put('snapshots', m, TICKETS);
+        this.closed = (await this.db.get<ClosedMap>('snapshots', CLOSED)) ?? {};
+      } catch { /* son bilinen hali kullan */ }
+    }
+    return this.closed;
+  }
+
+  private writeTickets(mutate: (m: OpenMap, closed: ClosedMap) => void): Promise<void> {
+    const run = this.ticketChain.then(async () => {
+      let base: [OpenMap, ClosedMap] = [this.tickets, this.closed];
+      const update = (open: OpenMap = {}, before: ClosedMap = {}): [OpenMap, ClosedMap] => {
+        const m = { ...open };
+        const closed = { ...before };
+        base = [open, before];
+        for (const [id, state] of this.pending) {
+          // Başka sekme bu arada hesabı değiştirdiyse onun kaydını ezme.
+          if (ticketState(open, before, id) !== state) continue;
+          if (open[id] && this.tickets[id] && losesSent(open[id], this.tickets[id])) continue;
+          if (this.tickets[id]) m[id] = this.tickets[id]; else delete m[id];
+          if (this.closed[id]) closed[id] = this.closed[id]; else delete closed[id];
+        }
+        mutate(m, closed);
+        const ids = Object.keys(closed);
+        if (ids.length === Object.keys(before).length && ids.every(id => closed[id] === before[id])) return [m, before];
+        const recent = Object.entries(closed).filter(([, c]) => this.now() - c.at < CLOSED_TTL)
+          .sort((x, y) => x[1].at - y[1].at).slice(-CLOSED_LIMIT);
+        return [m, Object.fromEntries(recent)];
+      };
+      // Sekmeye ait eski kopya başka sekmenin ödemesini ezmemeli.
+      let next: [OpenMap, ClosedMap] | undefined;
+      try {
+        next = await this.db.updateSnapshotPair<OpenMap, ClosedMap>(TICKETS, CLOSED,
+          (open, closed) => (next = update(open, closed)));
+        this.pending.clear();
       } catch {
-        /* bellekte kalır */
+        if (!next) {
+          // İşlem daha okunmadan kesildiyse bekleyen değişiklikler zaten bellekte.
+          const m = { ...this.tickets }, closed = { ...this.closed };
+          mutate(m, closed);
+          next = [m, closed];
+        } else {
+          this.pending.clear();
+        }
+        const [open, before] = base;
+        for (const id of new Set([...Object.keys(open), ...Object.keys(before), ...Object.keys(next[0]), ...Object.keys(next[1])])) {
+          if (open[id] === next[0][id] && before[id] === next[1][id]) continue;
+          if (!this.pending.has(id)) this.pending.set(id, ticketState(open, before, id));
+        }
       }
+      [this.tickets, this.closed] = next;
     });
     this.ticketChain = run.catch(() => undefined);
     return run;
@@ -110,26 +235,39 @@ export class Snapshots {
 
   /** Adisyonun son hali (açık değilse silinir). Yalnız daha yeni sürüm yazılır. */
   saveTicket(t: Ticket): Promise<void> {
-    return this.writeTickets((m) => {
+    return this.writeTickets((m, closed) => {
+      const gone = closed[t.id];
       if (t.status !== 'OPEN') {
+        // Yeniden açılan hesabı gecikmiş bir kapanışla cihazdan silme.
+        if (m[t.id] && t.version < m[t.id].version) return;
         delete m[t.id];
+        if (!gone || t.version >= gone.ticket.version) closed[t.id] = { ticket: t, at: this.now() };
         return;
       }
+      if (gone) {
+        if (t.version <= gone.ticket.version) return;
+        delete closed[t.id];
+      }
       const prev = m[t.id];
-      if (!prev || t.version >= prev.version) m[t.id] = t;
+      if (!prev || t.version > prev.version || (t.version === prev.version && !losesSent(prev, t))) m[t.id] = t;
     });
   }
 
   /** Sunucunun açık adisyon listesi: listede olmayan (kapanmış) eski kayıtlar düşer. */
   saveOpenTickets(list: Ticket[]): Promise<void> {
-    return this.writeTickets((m) => {
+    return this.writeTickets((m, closed) => {
       const ids = new Set(list.map((t) => t.id));
       for (const id of Object.keys(m)) if (!ids.has(id)) delete m[id];
       for (const t of list) {
         if (t.status !== 'OPEN') continue;
+        const gone = closed[t.id];
+        if (gone) {
+          if (t.version <= gone.ticket.version) continue;
+          delete closed[t.id];
+        }
         const prev = m[t.id];
         // Liste özeti kalemsiz gelebilir: elde daha zengin hal varsa korunur.
-        if (!prev || (t.version > prev.version && (t.lines?.length || !prev.lines?.length))) m[t.id] = t;
+        if (!prev || ((t.version > prev.version || (t.version === prev.version && !losesSent(prev, t))) && (t.lines?.length || !prev.lines?.length))) m[t.id] = t;
       }
     });
   }
@@ -150,9 +288,18 @@ export class Snapshots {
     return Object.values(await this.ticketMap()).filter((t) => t.status === 'OPEN');
   }
 
+  /** Son bir günde bu cihazda kapandığı görülen adisyonlar. */
+  async closedTickets(): Promise<Ticket[]> {
+    await this.ticketChain;
+    return Object.values(await this.closedMap()).filter((c) => this.now() - c.at < CLOSED_TTL).map((c) => c.ticket);
+  }
+
   async clear(): Promise<void> {
+    await this.ticketChain;
+    this.pending.clear();
     this.cache.clear();
     this.tickets = {};
+    this.closed = {};
     try {
       await this.db.clear('snapshots');
     } catch {

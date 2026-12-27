@@ -2,7 +2,9 @@ import { Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, P
 import { IsDateString, IsOptional, IsUUID } from 'class-validator';
 import type { Response } from 'express';
 import { Access } from '../access/access';
-import { CurrentAccess, Public, RequirePermission } from '../common/decorators';
+import { LiveSessionsService } from '../account/live-sessions.service';
+import type { UsedSession } from '../account/member-session-gate';
+import { CurrentAccess, CurrentSession, Public, RequirePermission } from '../common/decorators';
 import { openLiveResponse } from '../common/live-response';
 import { PosEventsService } from './events.service';
 import { PosAuthService } from './pos-auth.service';
@@ -21,7 +23,7 @@ export class ApprovalRequestsQueryDto {
 
 @Controller('pos/approvals')
 export class ApprovalPanelController {
-  constructor(private readonly service: RemoteApprovalService, private readonly events: PosEventsService) {}
+  constructor(private readonly service: RemoteApprovalService, private readonly events: PosEventsService, private readonly liveSessions: LiveSessionsService) {}
 
   @Get()
   @RequirePermission('POS_APPROVE')
@@ -42,11 +44,12 @@ export class ApprovalPanelController {
 
   @Get('stream')
   @RequirePermission('POS_APPROVE')
-  async stream(@CurrentAccess() access: Access, @Res() res: Response) {
+  async stream(@CurrentAccess() access: Access, @CurrentSession() session: UsedSession | undefined, @Res() res: Response) {
     const branches = await this.service.branches(access);
-    openLiveResponse(res, (send) => {
+    openLiveResponse(res, (send, end) => {
+      const unfollow = this.liveSessions.follow(access, session, end);
       const off = branches.map(b => this.events.subscribe(b.id, e => { if (e.type === 'approval') send('approval'); }));
-      return () => off.forEach(stop => stop());
+      return () => { unfollow(); off.forEach(stop => stop()); };
     });
   }
 }

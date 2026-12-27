@@ -1,3 +1,4 @@
+import { useLanguage } from './terminalLanguage';
 /**
  * POS-3 satış ekranı pencereleri: masa açılışı (kişi sayısı, müşteri adı),
  * masadaki adisyonlardan seçim (çoklu adisyon), garson atama.
@@ -155,6 +156,7 @@ export function TicketChooser({
   onNew(): void;
 }) {
   const ds = useDs();
+  const { t: tr } = useLanguage();
   const ring = useFocusRing();
   const titleId = useId();
   return (
@@ -165,6 +167,7 @@ export function TicketChooser({
       <DialogContent sx={{ px: 1.5 }}>
         <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1 }}>
           {tickets.map((t, i) => {
+            const amount = t.amountUnknown ? tr('Tutar bilinmiyor', 'Amount unavailable') : fmtMoney(t.total);
             const other = lockActive(t.lock, now) && t.lock!.membershipId !== membershipId;
             return (
               <li key={t.id}>
@@ -172,14 +175,14 @@ export function TicketChooser({
                   onClick={() => onPick(t)}
                   autoFocus={i === 0}
                   sx={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr auto', textAlign: 'left', gap: 0.25, p: 1.5, borderRadius: '10px', border: `1px solid ${ds.line2}`, ...ring }}
-                  aria-label={`Adisyon ${ticketLabel(t)}${t.customerName ? `, ${t.customerName}` : ''}, ${fmtMoney(t.total)}${other ? `, ${t.lock!.name} düzenliyor` : ''}`}
+                  aria-label={`Adisyon ${ticketLabel(t)}${t.customerName ? `, ${t.customerName}` : ''}, ${amount}${other ? `, ${t.lock!.name} düzenliyor` : ''}`}
                 >
                   <Typography fontWeight={700}>
                     {ticketLabel(t)}
                     {t.customerName ? ` · ${t.customerName}` : ''}
                   </Typography>
                   <Typography fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                    {fmtMoney(t.total)}
+                    {amount}
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
                     {t.guestCount ? `${t.guestCount} kişi · ` : ''}

@@ -14,7 +14,8 @@
  *  - Kendinde olmayan izni ya da kendininkinden geniş kapsamı veremez;
  *    kendinde olmayan izni geri de alamaz (yetki yükseltme koruması).
  *  - Yetkisi kendininkinden geniş kişinin istisnasını değiştiremez (`person-rights`).
- *  - Onay ya da kasa yönetimi yetkisi kazanan kişinin, kendisinin seçmediği
+ *  - Onay ya da kasa yönetimi yetkisi, onaycıyken iade ya da ödeme silme
+ *    izni kazanan kişinin (`pos/pin-authority`), kendisinin seçmediği
  *    PIN'i kaldırılır; satış yetkisini yitirenin kurye vardiyası önce kapatılır.
  *  - Hassas izin (özlük, ücret, finans onayı) verilirken açık onay ister.
  *  - Kasa personeline yalnız kasada kullanılan izinler, en çok şube kapsamında verilir.

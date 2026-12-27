@@ -58,6 +58,9 @@ export async function ticketPricing(tx: Tx, ticketId: string, exceptPaymentId?: 
   return { ticket: t, live, pricing, remaining: Math.max(0, pricing.total - taken) };
 }
 
+/** Sadakatin baktığı müşteri. Müşterisi silinen adisyondaki kimlik yalnız kampanya hesabı içindir; numaranın sonraki sahibi onunla bulunmaz. */
+export const loyaltyRef = (t: { customerRef: string | null; customerErasedAt: Date | null }) => (t.customerErasedAt ? null : t.customerRef);
+
 /** Müşteri alanına (p:<özet> / c:<kod>) bağlı, silinmemiş ve arşivde olmayan üye. */
 export async function memberOfRef(tx: Tx, businessId: string, ref: string | null): Promise<LoyaltyMember | null> {
   if (!ref) return null;
@@ -275,7 +278,8 @@ export async function prepareLoyaltyPayment(i: KindInput): Promise<KindResult> {
   if (!found) throw new BadRequestException({ statusCode: 400, code: 'LOYALTY_NO_MEMBER', message: 'Adisyonda sadakat üyesi yok. Müşterinin telefonunu ya da kart kodunu girin.' });
   // Aynı üye için doğrulama kodu ve harcama aynı kilidin içinde.
   const lockedId = found.id;
-  await tx.$queryRawUnsafe('SELECT id FROM loyalty_members WHERE account_id = $1::uuid AND id = $2::uuid FOR UPDATE', ctx.accountId, lockedId);
+  // FOR UPDATE değil: kiosk siparişi aynı işlemde üyeyi `holdMember` ile tutar, iki kiosk birbirini beklemesin.
+  await tx.$queryRawUnsafe('SELECT id FROM loyalty_members WHERE account_id = $1::uuid AND id = $2::uuid FOR NO KEY UPDATE', ctx.accountId, lockedId);
   found = await memberOfRef(tx, ticket.businessId, ticket.customerRef);
   if (!found || found.id !== lockedId) throw new BadRequestException('Üye artık etkin değil.');
   if (found.frozenAt) throw new ConflictException({ statusCode: 409, code: 'LOYALTY_MEMBER_FROZEN', message: 'Üyenin sadakat hesabı donduruldu. Başka bir ödeme yöntemi seçin.' });
@@ -360,7 +364,8 @@ export async function loyaltyQuote(tx: Tx, ctx: StaffCtx, ticketId: string) {
   const { ticket, live, pricing, remaining } = price;
   if (ticket.branchId !== ctx.branchId) throw new BadRequestException('Adisyon bu şubede değil.');
   const active = await activeProgram(tx, ticket.businessId, ticket.branchId);
-  const found = active ? await memberOfRef(tx, ticket.businessId, ticket.customerRef) : null;
+  const ref = loyaltyRef(ticket);
+  const found = active ? await memberOfRef(tx, ticket.businessId, ref) : null;
   const member = active && found ? await pooled(tx, found, active.programBranchId) : null;
   const program = active && member ? await withTier(tx, active, member.id) : active && { ...active, tier: null };
   const hasManualDiscount = !!ticket.discountType || live.some((l) => !!l.discountType);
@@ -384,7 +389,7 @@ export async function loyaltyQuote(tx: Tx, ctx: StaffCtx, ticketId: string) {
     remaining,
     program: program ? { type: program.type, name: program.name, stampThreshold: program.stampThreshold, stampReward: program.stampReward, discountRateBp: program.discountRateBp, discountCap: program.discountCap, discountFrequency: program.discountFrequency } : null,
     member: member ? { id: member.id, name: member.name, balance: member.balance } : null,
-    verification: ticket.customerRef?.startsWith('c:') ? 'CARD' : ticket.customerRef ? 'SMS_OR_STAFF' : null,
+    verification: ref?.startsWith('c:') ? 'CARD' : ref ? 'SMS_OR_STAFF' : null,
     hasManualDiscount,
   };
   if (!program) return { ...base, canPay: false, reason: 'Sadakat programı etkin değil.', suggestedAmount: 0 };

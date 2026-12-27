@@ -1,0 +1,27 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import { ConflictDialog } from './ConflictDialog';
+
+const off = vi.hoisted(() => ({
+  conflictsOpen: true, conflicts: [] as object[], entries: [],
+  rt: { ticketName: () => 'Masa 4', describe: () => 'Nakit', engine: { resolve: vi.fn() } },
+}));
+vi.mock('./offline/OfflineContext', () => ({ useOffline: () => off }));
+
+it('başka ekranda kalan tutar değiştiğinde önceki iade onayı geçmez', () => {
+  const row = (remaining: number) => ({
+    seq: 1, opId: 'op', ticketId: 't', cmd: { type: 'PAY', amount: 7500 },
+    staffName: 'Ayşe', createdAt: '2026-12-01T12:00:00Z',
+    conflict: { kind: 'payment', options: ['pay_part_refunded'], at: '2026-12-01T12:00:01Z',
+      pay: { amount: 7500, remaining, expectedRemaining: 7500, closed: false } },
+  });
+  off.conflicts = [row(1500)];
+  const view = render(<ConflictDialog />);
+  fireEvent.click(screen.getByRole('button', { name: /^Kalanı .*60,00/ }));
+  expect(screen.getByRole('button', { name: /^Kalanı .*onayla/ })).toBeVisible();
+  off.conflicts = [row(2500)];
+  view.rerender(<ConflictDialog />);
+  fireEvent.click(screen.getByRole('button', { name: /^Kalanı .*50,00/ }));
+  expect(off.rt.engine.resolve).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: /^Kalanı .*50,00.*onayla/ })).toBeVisible();
+});

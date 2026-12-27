@@ -101,7 +101,7 @@ describe('Kasada puan harcama', () => {
         },
         $queryRaw: async () => [],
         $queryRawUnsafe: (sql: string, accountId: string, memberId: string) => {
-          expect(sql).toContain('FOR UPDATE');
+          expect(sql).toContain('FOR NO KEY UPDATE');
           expect([accountId, memberId]).toEqual(['hesap', 'üye']);
           const prior = queue;
           queue = new Promise<void>((resolve) => { unlock = resolve; });

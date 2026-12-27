@@ -2,6 +2,7 @@ import { NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { PrismaService, Tx } from '../../db/prisma.service';
 import { defaultBlocks, sampleBill } from '../printing/receipt-blocks';
+import { renderReceipt } from '../printing/receipt-render';
 import { PosReceiptsService } from '../printing/receipts.service';
 import { progress, readReceiptToken, receiptStatus, receiptTrackingUrl } from './receipt-tracking';
 
@@ -44,6 +45,29 @@ it('yalnız takip seçilen gerçek fişe QR kod basar, ön izlemede geçerli ba�
   const link = new URL((await render(scope.ticketId))!);
   expect(link.pathname).toBe('/siparis-takip');
   expect(readReceiptToken(link.hash.slice(1))).toEqual(scope);
+});
+
+it('dijital fiş 30 gün açılır; takip belirteci fişi açmaz', async () => {
+  const now = Date.now();
+  const digital = new URL(receiptTrackingUrl(scope, now, 'receipt')).hash.slice(1);
+  const day = 24 * 3600000;
+  expect(readReceiptToken(digital, now + 29 * day, 'receipt')).toEqual(scope);
+  expect(() => readReceiptToken(digital, now + 30 * day, 'receipt')).toThrow(NotFoundException);
+  expect(() => readReceiptToken(digital, now)).toThrow(NotFoundException);
+  expect(() => readReceiptToken(token(now), now, 'receipt')).toThrow(NotFoundException);
+
+  const blocks = defaultBlocks('BILL');
+  blocks.find((b) => b.type === 'QR')!.options.digitalReceipt = true;
+  const tx = { posReceiptTemplate: { findMany: async () => [{ blocks, stationIds: [] }] }, posPrintSettings: { findUnique: async () => null } } as unknown as Tx;
+  const { document } = await new PosReceiptsService().document(tx, { ...scope, businessId: randomUUID() }, 'BILL', sampleBill(), { columns: 42, trackingTicketId: scope.ticketId });
+  const link = new URL(document.lines.find((l) => l.kind === 'qr')!.value!);
+  expect(readReceiptToken(link.hash.slice(1), Date.now(), 'receipt')).toEqual(scope);
+  expect(JSON.stringify(document.lines)).toContain('Fişinizi telefonunuzda açın');
+
+  // Önizlemede yer tutucu, kesintide kasanın bastığı fişte (adres yok) hiçbir şey çıkmaz.
+  const text = (data: object) => JSON.stringify(renderReceipt('BILL', blocks, data as never, 42));
+  expect(text(sampleBill())).toContain('Takip kodu baskıda oluşur');
+  expect(text({ ...sampleBill(), trackingUrl: undefined })).not.toContain('Fişinizi telefonunuzda açın');
 });
 
 it('hesap ve şube kapsamını doğrular, yalnız durum döndürür', async () => {

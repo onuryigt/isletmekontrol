@@ -13,6 +13,9 @@ import { staffAppUrl } from './mail/mail';
 import { loggedPath } from './observability/adres-maskesi';
 import { accessLogEnabled, accessLogMiddleware, resolveRequestId } from './observability/request-log';
 
+/** Uygulamanın bildirdiği sürüm: kısa ve düz metin değilse yok sayılır. */
+export const appVersionOf = (v: unknown) => (typeof v === 'string' && /^[\w.+() -]{1,40}$/.test(v) ? v : undefined);
+
 /** Uygulama ve testler aynı ayarlarla ayağa kalkar. */
 export function configureApp(app: INestApplication) {
   // Satış dosyaları (binlerce satır) JSON olarak gelir; varsayılan 100 KB yetmez.
@@ -44,6 +47,7 @@ export function configureApp(app: INestApplication) {
         roofHost: /(^|\.)roofpos\.com\.?(?::\d+)?$/i.test(req.headers.host ?? ''),
         ip: req.ip,
         userAgent: typeof ua === 'string' ? ua : undefined,
+        appVersion: appVersionOf(req.headers['x-app-version']),
         requestId,
         method: req.method,
         path: loggedPath(req.originalUrl ?? req.url),
@@ -58,7 +62,7 @@ export function configureApp(app: INestApplication) {
   if (accessLogEnabled()) app.use(accessLogMiddleware());
   const origins = corsOrigins();
   if (origins.length) {
-    app.enableCors({ origin: origins, exposedHeaders: ['X-Diagnostic-Id'], allowedHeaders: ['Authorization', 'Content-Type', 'X-Account-Id', 'X-Platform-Session', 'X-Pos-Session', 'X-Pos-Account-Id', 'X-Menu-Token', 'Accept-Language'] });
+    app.enableCors({ origin: origins, exposedHeaders: ['X-Diagnostic-Id'], allowedHeaders: ['Authorization', 'Content-Type', 'X-Account-Id', 'X-Platform-Session', 'X-Pos-Session', 'X-Pos-Account-Id', 'X-Menu-Token', 'X-App-Version', 'Accept-Language'] });
   }
   return app;
 }

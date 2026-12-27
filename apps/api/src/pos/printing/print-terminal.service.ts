@@ -9,6 +9,7 @@ import type { PosPrinter, PosPrintJob } from '@prisma/client';
 import { PrismaService, type Tx } from '../../db/prisma.service';
 import { i18nOf } from '../catalog-extras';
 import type { StaffCtx } from '../pos-auth.service';
+import { assertTicketsVisible } from '../ticket-visibility';
 import { channelOf } from '../kitchen/board';
 import { isReprint } from './print-queue-machine';
 import { billPrinter } from './terminal-print';
@@ -36,6 +37,9 @@ export function requestStatus(jobs: { status: string }[]): string {
   return 'DISPATCHED';
 }
 
+/** Müşterinin tutarlarını taşıyan fişler. */
+const MONEY_RECEIPTS: string[] = ['BILL', 'RECEIPT'];
+
 @Injectable()
 export class PosPrintTerminalService {
   constructor(
@@ -58,7 +62,7 @@ export class PosPrintTerminalService {
    * Satış ekranı bunu çevrimiçiyken saklar (docs/pos-cevrimdisi.md §22).
    */
   async kit(ctx: StaffCtx) {
-    return this.db.run({ accountId: ctx.accountId }, async (tx) => {
+    const { logoKey, ...kit } = await this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const scope = { accountId: ctx.accountId, businessId: ctx.businessId, branchId: ctx.branchId };
       const [ps, stations, printers, routes, categories, items, business, info, terminal, bill, methods] = await Promise.all([
         this.receipts.printSettings(tx, ctx.businessId),
@@ -114,6 +118,7 @@ export class PosPrintTerminalService {
       // Kasa yalnız kendi basabileceği yazıcıları görür (ağ ve USB; başka kasaya bağlı olanlar hariç).
       const local = printers.filter((p) => p.kind === 'PRINTER' && (p.connection === 'NETWORK' || p.connection === 'USB') && (!p.bridgeTerminalId || p.bridgeTerminalId === ctx.terminalId));
       return {
+        logoKey: await this.receipts.billLogoKey(tx, scope, billBlocks, values),
         version: 1,
         at: new Date().toISOString(),
         business: {
@@ -148,6 +153,9 @@ export class PosPrintTerminalService {
         ...(tipRates ? { tipRates } : {}),
       };
     });
+    // Görsel işlem dışında hazırlanır; en çok üç yazıcı genişliği vardır (32, 42, 48).
+    const logo = logoKey ? await this.receipts.logoByColumns(logoKey, kit.printers.map((p) => p.columns)) : null;
+    return logo ? { ...kit, billLogoByColumns: logo } : kit;
   }
 
   async status(ctx: StaffCtx) {
@@ -191,6 +199,7 @@ export class PosPrintTerminalService {
         code: 'POS_TICKET_NOT_FOUND',
         message: 'Adisyon bulunamadı.',
       });
+    await assertTicketsVisible(tx, ctx, [t.id]);
     return t;
   }
 
@@ -421,13 +430,15 @@ export class PosPrintTerminalService {
   }
 
   private guard(ctx: StaffCtx) {
-    return (job: PosPrintJob) => {
+    return async (job: PosPrintJob, tx: Tx) => {
       if (job.branchId !== ctx.branchId)
         throw new NotFoundException({
           statusCode: 404,
           code: 'POS_PRINT_JOB_NOT_FOUND',
           message: 'Yazdırma işi bulunamadı.',
         });
+      // Mutfak fişini herkes yeniden bastırır (yazıcı arızası beklemez); tutar taşıyan fiş adisyonun iznine bağlıdır.
+      if (MONEY_RECEIPTS.includes(job.kind)) await assertTicketsVisible(tx, ctx, [job.ticketId]);
     };
   }
 

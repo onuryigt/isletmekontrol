@@ -128,6 +128,7 @@ export function LineActionsDialog({
   line,
   ops,
   draft,
+  allowRemoveOffline,
   canMove,
   blocked,
   onPick,
@@ -137,6 +138,7 @@ export function LineActionsDialog({
   ops: TerminalOps | null;
   /** Gönderilmemiş (taslak) kalem: iptal sebepsiz "çıkar"dır. */
   draft: boolean;
+  allowRemoveOffline?: boolean;
   /** Masalı satış açık: ürün başka masaya taşınabilir. */
   canMove: boolean;
   /** İşlem yapılamıyorsa sebebi (bağlantı yok, salt okunur). */
@@ -149,7 +151,7 @@ export function LineActionsDialog({
   const off: true | null = blocked ? true : null;
   if (line.treat) items.push({ action: 'UNTREAT', label: 'İkramı kaldır', hint: line.treat.reason ? `İkram sebebi: ${line.treat.reason}` : undefined, icon: <CardGiftcardOutlinedIcon />, needsApproval: lacks(ops, 'treat'), disabled: off ?? null });
   else items.push({ action: 'TREAT', label: 'İkram', hint: 'Kalem ücretsiz olur; liste değeri raporda kalır', icon: <CardGiftcardOutlinedIcon />, needsApproval: lacks(ops, 'treat'), disabled: off });
-  if (draft) items.push({ action: 'REMOVE', label: 'Çıkar', hint: 'Henüz gönderilmedi; sebep gerekmez', icon: <CancelOutlinedIcon />, danger: true, disabled: off });
+  if (draft) items.push({ action: 'REMOVE', label: 'Çıkar', hint: 'Henüz gönderilmedi; sebep gerekmez', icon: <CancelOutlinedIcon />, danger: true, disabled: allowRemoveOffline ? null : off });
   else items.push({ action: 'VOID', label: 'İptal', hint: 'Hazırlanmadı; stok geri döner', icon: <CancelOutlinedIcon />, danger: true, needsApproval: lacks(ops, 'void'), disabled: off });
   items.push({ action: 'WASTE', label: 'Zayi', hint: 'Hazırlandı ama satılmadı (döküldü, bozuk)', icon: <DeleteSweepOutlinedIcon />, danger: true, needsApproval: lacks(ops, 'waste'), disabled: off });
   const noDiscount = line.treat ? 'İkram kaleme indirim yapılmaz' : null;

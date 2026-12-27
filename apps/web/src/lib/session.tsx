@@ -5,7 +5,7 @@
  * ana ekrana eklenmiş uygulama açılınca oturum sürsün. Kişi çalışırken
  * süreyi sunucu uzatır. Süre dolması ile oturum iptali ayrı ele alınır.
  */
-import { API_BASE } from '../config';
+import { APP_HEADERS, API_BASE } from '../config';
 import { hashKey, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { adminPath, isStaffSite } from './staffSite';
@@ -172,7 +172,7 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
     const current = tokenRef.current;
     if (current && !view) {
       try {
-        void (fetchImpl ?? fetch)(`${API_BASE}/auth/logout`, { method: 'POST', headers: { Authorization: `Bearer ${current}` } }).catch(() => undefined);
+        void (fetchImpl ?? fetch)(`${API_BASE}/auth/logout`, { method: 'POST', headers: { ...APP_HEADERS, Authorization: `Bearer ${current}` } }).catch(() => undefined);
       } catch {
         // Ağ hatası çıkışı engellemez.
       }

@@ -23,5 +23,7 @@ const sozluk: Record<string, string> = {
   "Idempotency-Key başlığı zorunlu; her yeni işlem için yeni değer gönderin.": "La cabecera Idempotency-Key es obligatoria; envíe un valor nuevo para cada operación.",
   "Bu Idempotency-Key daha önce kullanıldı ve yanıtı artık saklanmıyor; yeni istek için yeni değer gönderin.": "Este Idempotency-Key ya se usó y su respuesta ya no se guarda; envíe un valor nuevo para una solicitud nueva.",
   'Gövde çok fazla iç içe.': 'El cuerpo tiene demasiados niveles anidados.',
+  "Bu iptal yönetici onayı ister; kasadan yapılmalı.": "Esta anulación necesita la aprobación de un responsable; hágala en la caja.",
+  "Bu istek gövdede alan almaz.": "Esta solicitud no admite campos en el cuerpo.",
 };
 export default sozluk;

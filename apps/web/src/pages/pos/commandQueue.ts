@@ -63,9 +63,9 @@ export class CommandQueue {
   }
 
   /** Komutu kuyruğa ekler; sunucunun uyguladığı adisyonla çözülür. */
-  run(cmd: TicketCommand, clientOpId: string = (this.opts.newId ?? newOpId)()): Promise<Ticket> {
+  run(cmd: TicketCommand, clientOpId: string = (this.opts.newId ?? newOpId)(), beforeSend?: (ticket: Ticket) => void): Promise<Ticket> {
     this.waiting++;
-    const job = this.tail.then(() => this.execute(cmd, clientOpId));
+    const job = this.tail.then(() => this.execute(cmd, clientOpId, beforeSend));
     this.tail = job.catch(() => undefined);
     return job.finally(() => {
       this.waiting--;
@@ -88,7 +88,7 @@ export class CommandQueue {
     }
   }
 
-  private async execute(cmd: TicketCommand, clientOpId: string): Promise<Ticket> {
+  private async execute(cmd: TicketCommand, clientOpId: string, beforeSend?: (ticket: Ticket) => void): Promise<Ticket> {
     if (!this.current) {
       const openId = (this.openOpId ??= (this.opts.newId ?? newOpId)());
       const opened = await this.withRetry(() => this.opts.open(openId));
@@ -97,6 +97,8 @@ export class CommandQueue {
       this.opts.onTicket?.(opened.ticket);
     }
     const ticket = this.current;
+    // Önceki komutlar bitince kontrol et. Yanıt kaybında aynı işlem kimliğiyle yeniden deneme korunur.
+    beforeSend?.(ticket);
     const body: CommandBody = { ...cmd, clientOpId, version: ticket.version };
     try {
       const res = await this.withRetry(() => this.opts.send(ticket.id, body));

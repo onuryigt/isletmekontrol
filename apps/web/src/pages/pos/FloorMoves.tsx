@@ -46,6 +46,8 @@ type Flow =
 type MenuAction = 'OPEN' | 'MOVE_TABLE' | 'MERGE' | 'UNDO' | 'CLEAN';
 
 interface Pending {
+  membershipId: string;
+  requestRemote(): Promise<unknown>;
   req: ApprovalRequest;
   summary: string | null;
   send(approval: NonNullable<Extract<TicketCommand, { type: 'MERGE' }>['approval']>): Promise<Ticket>;
@@ -97,8 +99,9 @@ export function useFloorMoves(d: FloorMovesDeps): { moves: FloorMoves | undefine
   const exec = useCallback(async (ticket: Ticket, cmd: TicketCommand, summary: string): Promise<Ticket | null> => {
     const dd = depsRef.current;
     if (!dd.online) throw new ApiError(0, 'Bağlantı yok: bu işlem sunucu kararı ister.', 'OFFLINE');
+    const body = { ...cmd, clientOpId: newOpId(), version: ticket.version };
     const send = async (extra: object = {}) => {
-      const res = await dd.api.command(ticket.id, { ...cmd, ...extra, clientOpId: newOpId(), version: ticket.version } as never);
+      const res = await dd.api.command(ticket.id, { ...body, ...extra });
       lastRes.current = res;
       return res.ticket;
     };
@@ -108,7 +111,9 @@ export function useFloorMoves(d: FloorMovesDeps): { moves: FloorMoves | undefine
       const req = approvalRequest(err);
       if (!req) throw err;
       return new Promise<Ticket | null>((resolve, reject) =>
-        setPending({ req, summary, send: (a) => send({ approval: { ...a, ...(req.requestedAt ? { requestedAt: req.requestedAt } : {}) } }), resolve, reject }),
+        setPending({ req, summary, membershipId: dd.membershipId,
+          requestRemote: () => dd.api.requestApproval(ticket.id, body),
+          send: (a) => send({ approval: { ...a, ...(req.requestedAt ? { requestedAt: req.requestedAt } : {}) } }), resolve, reject }),
       );
     }
   }, []);
@@ -364,6 +369,18 @@ export function useFloorMoves(d: FloorMovesDeps): { moves: FloorMoves | undefine
     <ApprovalDialog
       key={`${pending.req.action}-floor`}
       request={pending.req}
+      offline={!d.online || pending.membershipId !== d.membershipId}
+      remote={async () => {
+        const current = () => pendingRef.current === pending && depsRef.current.membershipId === pending.membershipId;
+        if (!current() || !depsRef.current.online) throw new ApiError(0, 'Bağlantı yok: bu işlem sunucu kararı ister.', 'OFFLINE');
+        await pending.requestRemote();
+        if (!current()) return;
+        setPending(null);
+        setFlow(null);
+        pending.resolve(null);
+        depsRef.current.notify({ severity: 'success', text: 'Talep gönderildi. Yönetici kararı bekleniyor.' });
+        window.dispatchEvent(new Event('pos-approval'));
+      }}
       summary={pending.summary}
       loadApprovers={() => d.api.approvers(pending.req.action)}
       onClose={() => {

@@ -5,6 +5,7 @@ import { Access } from '../access/access';
 import { CurrentAccess, CurrentUserId, Public, RequireVerifiedEmail, UserOnly } from '../common/decorators';
 import { LIMITS, RateLimit } from '../common/rate-limit';
 import { TokenVerifier } from '../common/token-verifier';
+import type { MemberViewContext } from '../members/member-view.service';
 import { AllowInPlatformView, CurrentPlatformView, PlatformViewContext } from '../platform/decorators';
 import { currentPortal } from '../platform/portal';
 import { AuthService } from './auth.service';
@@ -107,7 +108,9 @@ export class AuthController {
   @UserOnly()
   @AllowInPlatformView()
   @Get('me')
-  async me(@CurrentUserId() userId: string, @CurrentPlatformView() view?: PlatformViewContext) {
+  async me(@CurrentUserId() userId: string, @CurrentPlatformView() view?: PlatformViewContext, @Req() req?: { memberView?: MemberViewContext }) {
+    const seen = req?.memberView;
+    if (seen) return this.auth.viewedMe(seen);
     const out = await this.auth.me(userId);
     if (!view) return currentPortal() ? { ...out, accounts: [] } : out;
     // Salt okunur görüntüleme: yalnızca görüntülenen hesap görünür.
@@ -125,8 +128,10 @@ export class AuthController {
    */
   @AllowWithoutTwoFactor()
   @Get('me/access')
-  myAccess(@CurrentAccess() access: Access) {
-    return this.auth.myAccess(access);
+  async myAccess(@CurrentAccess() access: Access, @Req() req: { memberView?: MemberViewContext }) {
+    const out = await this.auth.myAccess(access);
+    // Kişinin güvenlik ayarı görüntüleyene söylenmez, kurulum ekranı da açılmaz.
+    return req.memberView ? { ...out, membershipId: req.memberView.membershipId, twoFactor: { required: false, enabled: false } } : out;
   }
 
   @UserOnly()

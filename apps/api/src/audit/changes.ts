@@ -123,6 +123,8 @@ const FIELDS: Record<string, readonly [label: string, kind: ChangeKind]> = {
   customerLimit: [tmsg('Müşteri başına sınır'), 'number'],
   stackable: [tmsg('Başka promosyonla birleşir'), 'bool'],
   requireCustomer: [tmsg('Müşteri seçimi zorunlu'), 'bool'],
+  members: [tmsg('Tanımlı üyeler'), 'list'],
+  customerTypes: [tmsg('Müşteri türleri'), 'list'],
   orderTypes: [tmsg('Sipariş türleri'), 'list'],
   serviceChargeOrderTypes: [tmsg('Servis ücretinin sipariş türleri'), 'list'],
   items: [tmsg('Ürünler'), 'list'],

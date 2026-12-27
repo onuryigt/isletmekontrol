@@ -14,6 +14,7 @@ import { bridgeMode, marketplaces } from './bridge';
 import { channelPrices } from './channels';
 import { channelImages, cleanChannels } from '../qr/channel-content';
 import type { AppSettings } from '../qr/app-settings.dto';
+import type { SalesCounter } from '../qr/sales-counter.dto';
 import type { KioskSettings } from '../qr/kiosk-settings.dto';
 import { COMMISSION_PLATFORMS, commissionOf, setCommission } from './commission';
 import { CARRIERS, BranchDto, MenuContentDto, MenuDto, PlatformDto, PriceDto, PROVIDERS, QrItemDto } from './delivery.dto';
@@ -28,6 +29,8 @@ export interface Settings {
   kiosk?: KioskSettings;
   /** Üye uygulamasındaki menüye özel ayarlar. */
   app?: AppSettings;
+  /** Misafire gösterilen "bugün satılan" sayacı. */
+  salesCounter?: SalesCounter;
 }
 export const defaults: Settings = {
   branch: { phone: true, assign: false, printOnAccept: true, requireMinutes: false, scheduledOrders: false, alertMinutes: 10, minimum: 0, retention: 365, couriers: [] },

@@ -82,6 +82,8 @@ const sozluk: Record<string, string> = {
   "Misafirin gelmeme geçmişini ve engel notunu gör, misafiri engelle": "Видеть неявки гостя и заметку о блокировке, блокировать гостя",
   "Satış ekranında adisyonu başka masaya taşı": "Переносить чек на другой стол на экране продаж",
   "Satış ekranında masaları (adisyonları) birleştir ve birleştirmeyi geri al": "Объединять столы (чеки) и отменять объединение на экране продаж",
+  "Satış ekranında başkasının adisyonlarını gör ve aç; kapalıysa yalnız kendi adisyonlarını görür": "Видеть и открывать чужие счета на экране продаж; если выключено, видны только свои счета",
+  "Satış ekranında farklı bölümlerin masalarını (adisyonlarını) birleştir; masa birleştirme yetkisiyle birlikte geçerlidir": "Объединять столы (счета) из разных залов на экране продаж; действует вместе с правом объединять столы",
   "Satış ekranında ürünleri adisyonlar ve masalar arasında taşı": "Переносить позиции между чеками и столами на экране продаж",
   "Satış ekranında ikram yap": "Оформлять угощения на экране продаж",
   "Satış ekranında kayda geçmiş ürünü (kalemi) iptal et": "Отменять проведённую позицию на экране продаж",

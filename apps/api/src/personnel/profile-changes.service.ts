@@ -352,7 +352,7 @@ export class ProfileChangesService {
 
   /** İstekleri özlük dosyasını görebilen yetkili görür; kendi isteğini yönetici kuyruğunda yalnızca hesap sahibi görür. */
   private canSee(access: Access, ctx: PersonCtx): boolean {
-    return covers(access, 'PERSONNEL_VIEW', ctx) && (!ctx.self || access.isOwner);
+    return covers(access, 'PERSONNEL_VIEW', ctx) && !ctx.selfBlocked;
   }
 
   private async one(tx: Tx, access: Access, id: string) {
