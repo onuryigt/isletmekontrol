@@ -167,12 +167,12 @@ function ExpenseDialog({ expense, branches, initialBranch, onClose }: { expense:
           {expense ? (
             <Documents ownerType="EXPENSE" ownerId={expense.id} documents={expense.documents} canManage={expense.canManage} />
           ) : (
-            <Stack direction="row" spacing={1} alignItems="center">
+            <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
               <Button component="label" size="small" variant="outlined">
                 {translate('Fiş ya da fatura seç')}
                 <input type="file" hidden accept="image/png,image/jpeg,image/webp,application/pdf" aria-label={translate('Fiş ya da fatura dosyası')} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
               </Button>
-              <Typography variant="body2" color="text.secondary" noWrap>
+              <Typography variant="body2" color="text.secondary" noWrap sx={{ minWidth: 0 }}>
                 {file ? file.name : translate('İsteğe bağlı: görsel ya da PDF')}
               </Typography>
             </Stack>

@@ -1,5 +1,6 @@
 import { alpha, createTheme, type Theme } from '@mui/material/styles';
 
+import { SelectLabelSlot, SelectSlot, UNCHOSEN_CLASS } from './components/ui/SelectSlots';
 import { TOUCH_TARGET } from './design/touch';
 import { brandColors, type ColorMode, type DesignTokens, FONT_BODY, FONT_DISPLAY, navTokens, tokensFor } from './design/tokens';
 
@@ -16,6 +17,35 @@ declare module '@mui/material/styles' {
     ds?: DesignTokens;
   }
 }
+
+/**
+ * Alanlar bulunduğu satırı doldurur (`fullWidth`). Yan yana dizilen satırda ise
+ * bu, yanındaki yazıyı ve düğmeyi ezer, her süzgeci ayrı satıra atar. Bu yüzden
+ * yatay `Stack` içindeki alan genişliğini paylaşır: ortak bir tabandan başlar,
+ * boş yer varsa büyür. Kendi `width` ya da `flex` değerini yazan alana dokunulmaz.
+ */
+const ROW_FIELD_WIDTH = 200;
+const WRAPPED_FIELD_MAX = 340;
+type SxLike = { ownerState?: { fullWidth?: boolean; sx?: unknown } };
+const setsOwnWidth = (sx: unknown): boolean =>
+  Array.isArray(sx) ? sx.some(setsOwnWidth) : !!sx && typeof sx === 'object' && ['width', 'flex', 'flexGrow', 'flexBasis'].some((k) => k in sx);
+
+function rowFields(theme: Theme, direction: unknown, wraps: boolean): Record<string, unknown> {
+  const inRow = { '--alan-en': 'auto', '--alan-esnek': `1 1 ${ROW_FIELD_WIDTH}px`, '--alan-en-cok': wraps ? `${WRAPPED_FIELD_MAX}px` : 'none' };
+  const inColumn = { '--alan-en': '100%', '--alan-esnek': '0 1 auto', '--alan-en-cok': 'none' };
+  const rule = (d: unknown) => ({ '& > .MuiTextField-root': String(d).startsWith('row') ? inRow : inColumn });
+  if (typeof direction === 'string') return direction.startsWith('row') ? rule(direction) : {};
+  if (!direction || typeof direction !== 'object') return {};
+  const steps = Array.isArray(direction) ? theme.breakpoints.keys.map((k, i) => [k, direction[i]] as const) : theme.breakpoints.keys.map((k) => [k, (direction as Record<string, unknown>)[k]] as const);
+  return Object.fromEntries(steps.filter(([, d]) => d).map(([k, d]) => [theme.breakpoints.up(k), rule(d)]));
+}
+
+/**
+ * Satır dar gelince önce yazı alt satıra iner, düğmenin adı bölünmez; yazı en dar
+ * hâline gelince düğme de daralır, taşma olmaz. `:where` ile yazıldığı için öğenin
+ * kendi `flexShrink` değeri geçerlidir.
+ */
+const TEXT_YIELDS_FIRST = { ':where(&) > :where(.MuiTypography-root, .MuiBox-root, .MuiStack-root)': { flexShrink: 20 } };
 
 export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): Theme {
   const dark = mode === 'dark';
@@ -183,8 +213,25 @@ export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): T
       MuiDialog: {
         styleOverrides: { paper: { borderRadius: 14, boxShadow: 'none', border: dark ? `1px solid ${t.line}` : undefined } },
       },
+      // Telefonda düğmeler sığmazsa adları bölünmez, alt satıra geçer.
+      MuiDialogActions: { styleOverrides: { root: { flexWrap: 'wrap', rowGap: 8 } } },
       MuiDialogTitle: { styleOverrides: { root: { fontFamily: FONT_DISPLAY, fontWeight: 650, fontSize: 20, lineHeight: 1.3 } } },
-      MuiTextField: { defaultProps: { fullWidth: true, size: 'small' } },
+      MuiTextField: {
+        defaultProps: { fullWidth: true, size: 'small', slots: { select: SelectSlot, inputLabel: SelectLabelSlot } },
+        styleOverrides: {
+          root: ({ ownerState }: SxLike) => (ownerState?.fullWidth && !setsOwnWidth(ownerState.sx)
+            ? { width: 'var(--alan-en, 100%)', flex: 'var(--alan-esnek, 0 1 auto)', maxWidth: 'var(--alan-en-cok, none)' }
+            : {}),
+        },
+      },
+      MuiStack: {
+        styleOverrides: {
+          root: ({ ownerState, theme }: { ownerState?: unknown; theme: Theme }) => {
+            const { direction, useFlexGap } = (ownerState ?? {}) as { direction?: unknown; useFlexGap?: boolean };
+            return { ...rowFields(theme, direction, !!useFlexGap), ...TEXT_YIELDS_FIRST };
+          },
+        },
+      },
       MuiFormControl: { defaultProps: { size: 'small' } },
       MuiInputBase: {
         styleOverrides: {
@@ -201,6 +248,7 @@ export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): T
             '&:hover .MuiOutlinedInput-notchedOutline': { borderColor: t.ink3 },
             '&.Mui-focused .MuiOutlinedInput-notchedOutline': { borderColor: action, borderWidth: 2 },
             '&.Mui-error .MuiOutlinedInput-notchedOutline': { borderColor: t.crit },
+            [`&.${UNCHOSEN_CLASS} .MuiSelect-select`]: { color: t.ink3 },
           },
         },
       },
@@ -242,7 +290,7 @@ export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): T
       },
       MuiToggleButtonGroup: {
         styleOverrides: {
-          root: { backgroundColor: t.accentSoft, borderRadius: 10, padding: 3, gap: 2 },
+          root: ({ ownerState }: { ownerState?: { fullWidth?: boolean } }) => ({ backgroundColor: t.accentSoft, borderRadius: 10, padding: 3, gap: 2, flexWrap: ownerState?.fullWidth ? 'nowrap' : 'wrap' }),
           grouped: { border: 0, borderRadius: '8px !important', margin: 0 },
         },
       },
@@ -260,7 +308,17 @@ export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): T
           },
         },
       },
-      MuiTableContainer: { styleOverrides: { root: { borderRadius: 12 } } },
+      MuiTableContainer: {
+        styleOverrides: {
+          root: {
+            borderRadius: 12,
+            // Kap yana kayar: satırın adı (ilk sütun, varsa onay kutusundan sonraki) ve düğmeler
+            // sözcük sözcük bölünmez, sütun genişler. Hücrenin kendi ayarı geçerlidir.
+            ':where(&) :where(td.MuiTableCell-body:first-of-type:not(.MuiTableCell-paddingCheckbox), .MuiTableCell-paddingCheckbox + td)': { minWidth: 150 },
+            ':where(&) :where(td .MuiButton-root)': { whiteSpace: 'nowrap' },
+          },
+        },
+      },
       MuiTableCell: {
         styleOverrides: {
           root: { borderColor: t.line, fontVariantNumeric: 'tabular-nums' },

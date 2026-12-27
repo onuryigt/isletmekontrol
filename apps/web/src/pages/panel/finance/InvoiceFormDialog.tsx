@@ -1096,12 +1096,12 @@ export function InvoiceFormDialog(props: {
       {invoice ? (
         <Documents ownerType="INVOICE" ownerId={invoice.id} documents={invoice.documents} canManage={invoice.can.edit} />
       ) : (
-        <Stack direction="row" spacing={1} alignItems="center">
+        <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
           <Button component="label" size="small" variant="outlined">
             {translate('Belge dosyası seç')}
             <input type="file" hidden accept="image/png,image/jpeg,image/webp,application/pdf" aria-label={translate('Fatura dosyası')} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
           </Button>
-          <Typography variant="body2" color="text.secondary" noWrap>
+          <Typography variant="body2" color="text.secondary" noWrap sx={{ minWidth: 0 }}>
             {file ? file.name : translate('İsteğe bağlı: görsel ya da PDF')}
           </Typography>
         </Stack>
