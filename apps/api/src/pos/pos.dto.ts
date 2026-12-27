@@ -59,6 +59,8 @@ export class UpdateTerminalDto {
   @IsOptional() @ValidateIf(nullable) @IsObject() settings?: Record<string, unknown> | null;
   /** Yazıcı/ÖKC köprüsü terminali (aynı şube). */
   @IsOptional() @ValidateIf(nullable) @IsUUID() bridgeTerminalId?: string | null;
+  /** Cihazın gelir merkezi: masasız satışta geçer (docs/sozlesme/gelir-merkezi.md). */
+  @IsOptional() @ValidateIf(nullable) @IsUUID() revenueCenterId?: string | null;
 }
 
 export class PairTerminalDto {
