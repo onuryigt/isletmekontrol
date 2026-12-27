@@ -118,14 +118,40 @@ export async function printOnTill(jobs: TillJob[], o: TillOptions = {}): Promise
   const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const out: Record<string, TillResult> = {};
   if (!jobs.length) return out;
+  // Önceki çağrı zaman aşımına uğradıktan sonra kasa yanıt vermiş olabilir.
+  // Sonucu olan işi yazıcıya veya çekmeceye ikinci kez gönderme.
+  const previous = resultsOf(store);
+  const pending = new Map<string, TillJob>();
+  for (const job of jobs) {
+    if (validResult(previous[job.id])) out[job.id] = previous[job.id];
+    else if (!pending.has(job.id)) pending.set(job.id, job);
+  }
+  if (!pending.size) return out;
+  const unknown = (): TillResult => ({ ok: false, code: 'DELIVERY_UNKNOWN', error: 'Yazıcıdan yanıt gelmedi; fiş basılmış olabilir.', at: now() });
+  let queue: TillJob[];
+  try {
+    queue = JSON.parse(store.getItem(QUEUE_KEY) ?? '[]');
+    const queued = new Set(queue.map(j => j.id));
+    // Önceki çağrının sonucu ve zaman aşımı o çağrıya aittir.
+    for (const id of pending.keys()) {
+      if (!queued.has(id)) continue;
+      out[id] = unknown();
+      pending.delete(id);
+    }
+  } catch {
+    // Okunamayan kuyruğu ezme, yeniden baskıya izin verme.
+    for (const id of pending.keys()) out[id] = unknown();
+    return out;
+  }
+  if (!pending.size) return out;
   if (!tillAlive(store, now())) {
-    for (const j of jobs) out[j.id] = { ok: false, code: 'NO_TILL', error: 'Kasa uygulaması açık değil.', at: now() };
+    for (const id of pending.keys()) out[id] = { ok: false, code: 'NO_TILL', error: 'Kasa uygulaması açık değil.', at: now() };
     return out;
   }
   try {
-    store.setItem(QUEUE_KEY, JSON.stringify([...read<TillJob[]>(store, QUEUE_KEY, []).filter((q) => !jobs.some((j) => j.id === q.id)), ...jobs]));
+    store.setItem(QUEUE_KEY, JSON.stringify([...queue, ...pending.values()]));
   } catch {
-    for (const j of jobs) out[j.id] = { ok: false, code: 'DRIVER_ERROR', error: 'Fiş kasaya iletilemedi.', at: now() };
+    for (const id of pending.keys()) out[id] = { ok: false, code: 'DRIVER_ERROR', error: 'Fiş kasaya iletilemedi.', at: now() };
     return out;
   }
   // Kasa işi aldığında kuyruktan çıkarır. Alınmamış iş kısa sürede geri çekilir; alınmış iş
@@ -137,7 +163,7 @@ export async function printOnTill(jobs: TillJob[], o: TillOptions = {}): Promise
   // Gerçek geçen süre arka planda geciken yoklamayı, toplam bekleme
   // ise uyku sırasında duran sayacı da hesaba katar.
   let waited = 0;
-  const want = new Set(jobs.map((j) => j.id));
+  const want = new Set(pending.keys());
   // Son uyku sırasında (tam süre sınırında) gelen yanıtı da oku.
   while (want.size) {
     const results = resultsOf(store);
@@ -171,11 +197,11 @@ export async function printOnTill(jobs: TillJob[], o: TillOptions = {}): Promise
     await sleep(delay);
     waited += delay;
   }
-  for (const id of want) out[id] = { ok: false, code: 'DELIVERY_UNKNOWN', error: 'Yazıcıdan yanıt gelmedi; fiş basılmış olabilir.', at: now() };
+  for (const id of want) out[id] = unknown();
   // Okunan sonuçları temizle (liste büyümesin).
   try {
     const rest = resultsOf(store);
-    for (const j of jobs) {
+    for (const j of pending.values()) {
       // Henüz okunmamış geç sonucu veya daha yeni bir yazımı silme.
       if (!want.has(j.id) && out[j.id]?.at === rest[j.id]?.at && out[j.id]?.ok === rest[j.id]?.ok) delete rest[j.id];
     }

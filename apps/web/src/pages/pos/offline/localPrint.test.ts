@@ -157,6 +157,81 @@ describe('kasa uygulamasıyla yazdırma kanalı', () => {
     return { now: () => t, sleep: async (ms: number) => { t += ms; } };
   };
 
+  it.each(['RECEIPT', 'DRAWER'] as const)('geç gelen başarılı %s yanıtıyla aynı işi ikinci kez sıraya koymaz', async kind => {
+    const store = new Mem();
+    const c = clock();
+    const id = 'op:' + kind;
+    const result = { ok: true, at: c.now() };
+    store.setItem(TILL_KEY, JSON.stringify({ at: c.now() }));
+    store.setItem(RESULT_KEY, JSON.stringify({ [id]: result }));
+    const other = job('other');
+    store.setItem(QUEUE_KEY, JSON.stringify([other]));
+    const r = await printOnTill([{ ...job(id), kind }], { store, ...c });
+    expect(r[id]).toEqual(result);
+    expect(JSON.parse(store.getItem(QUEUE_KEY)!)).toEqual([other]);
+  });
+
+  it('karışık grupta yalnız sonucu olmayan işi bir kez yollar', async () => {
+    const store = new Mem();
+    const c = clock();
+    store.setItem(TILL_KEY, JSON.stringify({ at: c.now() }));
+    store.setItem(RESULT_KEY, JSON.stringify({ old: { ok: true, at: c.now() } }));
+    const sent: string[] = [];
+    const sleep = async (ms: number) => {
+      await c.sleep(ms);
+      sent.push(...(JSON.parse(store.getItem(QUEUE_KEY)!) as TillJob[]).map(item => item.id));
+      store.setItem(QUEUE_KEY, '[]');
+      store.setItem(RESULT_KEY, JSON.stringify({ fresh: { ok: true, at: c.now() } }));
+    };
+    const result = await printOnTill([job('old'), job('fresh'), job('fresh')], { store, now: c.now, sleep });
+    expect(result).toMatchObject({ old: { ok: true }, fresh: { ok: true } });
+    expect(sent).toEqual(['fresh']);
+  });
+
+  it('yeni iş yazılamazsa zaten sırada bekleyen çekmeceyi basılmadı saymaz', async () => {
+    const store = new Mem();
+    const c = clock();
+    store.setItem(TILL_KEY, JSON.stringify({ at: c.now() }));
+    const drawer: TillJob = { ...job('old'), kind: 'DRAWER' };
+    store.setItem(QUEUE_KEY, JSON.stringify([drawer]));
+    store.setItem = () => { throw new Error('Dolu'); };
+    const results = await printOnTill([drawer, job('fresh')], { store, ...c });
+    expect(results.old.code).toBe('DELIVERY_UNKNOWN');
+    expect(results.fresh.code).toBe('DRIVER_ERROR');
+  });
+
+  it('kasa bağlantısı kesilse de önceki başarılı yanıtı korur', async () => {
+    const store = new Mem();
+    const c = clock();
+    store.setItem(RESULT_KEY, JSON.stringify({ old: { ok: true, at: c.now() } }));
+    const results = await printOnTill([job('old'), job('fresh')], { store, ...c });
+    expect(results.old.ok).toBe(true);
+    expect(results.fresh.code).toBe('NO_TILL');
+    expect(store.getItem(QUEUE_KEY)).toBeNull();
+  });
+
+  it('ikinci çağrının süresi dolduğunda önceki çağrının bekleyen işini geri çekmez', async () => {
+    const store = new Mem();
+    const c = clock();
+    store.setItem(TILL_KEY, JSON.stringify({ at: c.now() }));
+    const drawer: TillJob = { ...job('drawer'), kind: 'DRAWER' };
+    store.setItem(QUEUE_KEY, JSON.stringify([drawer]));
+    const r = await printOnTill([drawer, job('new')], { store, ...c, timeoutMs: 500, claimedTimeoutMs: 1000 });
+    expect(r.drawer.code).toBe('DELIVERY_UNKNOWN');
+    expect(r.new.code).toBe('TIMEOUT');
+    expect(JSON.parse(store.getItem(QUEUE_KEY)!)).toEqual([drawer]);
+  });
+
+  it('okunamayan kuyruğun üzerine yazmaz ve çekmece işini tekrarlanabilir saymaz', async () => {
+    const store = new Mem();
+    const c = clock();
+    store.setItem(TILL_KEY, JSON.stringify({ at: c.now() }));
+    store.setItem(QUEUE_KEY, '[{"id":"drawer"');
+    const r = await printOnTill([{ ...job('drawer'), kind: 'DRAWER' }], { store, ...c });
+    expect(r.drawer.code).toBe('DELIVERY_UNKNOWN');
+    expect(store.getItem(QUEUE_KEY)).toBe('[{"id":"drawer"');
+  });
+
   it('kasa uygulaması yoksa iş kuyruğa yazılmaz', async () => {
     const store = new Mem();
     const c = clock();
