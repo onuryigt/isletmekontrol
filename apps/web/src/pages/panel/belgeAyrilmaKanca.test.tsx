@@ -204,18 +204,22 @@ describe('ek dosyalı kayıt: ekrandan ayrılma ve oturum', () => {
     expect(api.find('POST', '/bir')).toHaveLength(1);
   });
 
-  it('başka sekmede başka kişi girse de bu sekmenin dosyası kendi oturumuyla gider', async () => {
+  it('başka sekmede başka kişi girerse dosyayı göndermez ve ayrılınan formun uyarısını gösterir', async () => {
     const record = held();
-    const { api } = await open({ 'POST /bir': () => record.promise });
+    const { api, events } = await open({ 'POST /bir': () => record.promise });
     await press('bir kaydet');
     await press('ekrandan çık');
     localStorage.setItem('ik.token', 'öteki');
     localStorage.setItem('ik.account', 'B');
     await act(async () => void window.dispatchEvent(new StorageEvent('storage', { key: 'ik.token', newValue: 'öteki' })));
     await act(async () => record.release(reply(201, { id: 'k1' })));
-    await waitFor(() => expect(api.find('POST', DOC)).toHaveLength(1));
-    const sent = api.find('POST', DOC)[0];
-    expect([sent.headers.Authorization, sent.headers['X-Account-Id']]).toEqual(['Bearer ilk', 'A']);
+    await screen.findByText('Oturum değişti. Dosyayı kaydın bulunduğu hesaptan ekleyin.');
+    expect(screen.getByRole('alert')).toHaveTextContent('Gönderilmedi');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('bir.pdf');
+    expect(api.find('POST', DOC)).toHaveLength(0);
+    expect(api.find('POST', '/bir')).toHaveLength(1);
+    expect(events.done).not.toHaveBeenCalled();
+    expect(localStorage.getItem('ik.token')).toBe('öteki');
   });
 
   it('destek görüntülemesinde istekler görüntüleme anahtarıyla gider, kişinin kayıtlı oturumu değişmez', async () => {

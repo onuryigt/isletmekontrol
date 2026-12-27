@@ -24,7 +24,7 @@ type Options<T> = {
 
 /** Mali kayıt onaylandıktan sonra aynı formdan artık yalnızca eki göndermek mümkün. */
 export function useSaveWithDocument<T extends { id: string }>(options: Options<T>) {
-  const { api, accountId, user, isCurrentSession } = useSession();
+  const { api, accountId, user, isCurrentSession, reportUnsentFile } = useSession();
   const scope = JSON.stringify([accountId, user?.id]);
   const latest = useRef({ scope, file: options.file });
   latest.current = { scope, file: options.file };
@@ -93,6 +93,7 @@ export function useSaveWithDocument<T extends { id: string }>(options: Options<T
         try { config.onRecorded?.(saved); } catch { /* Yerel taslak hatası kaydı ve dosyayı tekrarlatmamalı. */ }
       }
       const file = latest.current.scope === scope ? latest.current.file : config.file;
+      if (!current() && file && saved?.id) reportUnsentFile();
       if (!current() || !file || !saved?.id) {
         if (current()) await refresh(config);
         return { saved, needsRetry: false };

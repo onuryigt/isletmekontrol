@@ -5,6 +5,7 @@
  * ana ekrana eklenmiş uygulama açılınca oturum sürsün. Kişi çalışırken
  * süreyi sunucu uzatır. Süre dolması ile oturum iptali ayrı ele alınır.
  */
+import { Alert, AlertTitle, Snackbar } from '@mui/material';
 import { APP_HEADERS, API_BASE } from '../config';
 import { hashKey, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -86,6 +87,7 @@ interface SessionValue {
   selectAccount(id: string | null): void;
   /** Ekran kapanmış olsa da ardışık istekten önce ilk oturumu doğrular. */
   isCurrentSession(): boolean;
+  reportUnsentFile(): void;
   refreshMe(): Promise<void>;
   /** Destek ekibinin salt okunur görüntülemesi açıksa bilgisi. */
   view: PlatformViewState | null;
@@ -494,7 +496,10 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
 
   const version = sessionVersion.current;
   const owner = me.data?.user?.id;
+  // Form, oturum değişince kaldırılmış olabilir. Dosya veya hesap bilgisi saklama.
+  const [unsentFile, setUnsentFile] = useState(false);
   const value: SessionValue = {
+    reportUnsentFile: () => setUnsentFile(true),
     locked,
     setInteractive,
     api,
@@ -523,6 +528,12 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
   return (
     <SessionContext.Provider key={screenVersion} value={value}>
       {children}
+      {unsentFile && <Snackbar open>
+        <Alert severity="warning" onClose={() => setUnsentFile(false)}>
+          <AlertTitle>{t('Dosya')} · {t('Gönderilmedi')}</AlertTitle>
+          <span>{t('Oturum değişti. Dosyayı kaydın bulunduğu hesaptan ekleyin.')}</span>
+        </Alert>
+      </Snackbar>}
       {locked && <SessionLock email={user?.email ?? ''} authenticate={authenticate} logout={logout} />}
     </SessionContext.Provider>
   );
