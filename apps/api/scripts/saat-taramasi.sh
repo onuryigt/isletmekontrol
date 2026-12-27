@@ -28,6 +28,6 @@ trap '"$PG_BIN/pg_ctl" -D "$WORK/data" -m fast stop >/dev/null; rm -rf "$WORK"' 
 sahte "$PG_BIN/pg_ctl" -D "$WORK/data" -o "-p $PORT -k $WORK -c listen_addresses=localhost -c timezone=UTC" -l "$WORK/pg.log" -w start >/dev/null </dev/null
 
 echo "Denemelerin saati: $(sahte date -u '+%Y-%m-%d %H:%M:%S UTC')"
-sahte env NODE_OPTIONS="--require $PWD/scripts/saat-taramasi-motor.cjs" \
+sahte env NODE_OPTIONS="${NODE_OPTIONS:-} --require $PWD/scripts/saat-taramasi-motor.cjs" \
   TEST_ADMIN_URL="postgresql://postgres@localhost:$PORT/postgres" \
   npx jest --runInBand --selectProjects db "$@"
