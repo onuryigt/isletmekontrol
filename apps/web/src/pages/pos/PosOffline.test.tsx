@@ -11,6 +11,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { POS_PACKAGE_KEY, POS_TERMINAL_KEY, writeCachedPackage } from '../../lib/posTerminal';
+import * as pinRecords from './offline/offlinePin';
 import { createPosDb } from './offline/idb';
 import { type Json, offlineServer, renderPos, pkg } from './offlineTestKit';
 import type { Ticket } from '../../lib/pos';
@@ -230,9 +231,23 @@ describe('çevrimdışı satış (POS-10a)', () => {
     await waitFor(async () => expect(await db.count('pins')).toBe(1));
     expect(JSON.stringify(await db.getAll('pins'))).not.toMatch(/1234|pss_ayse/);
 
-    srv.net.down = true;
-    await userEvent.click(screen.getByRole('button', { name: 'Ekranı kilitle' }));
-    expect(await screen.findByText(/Sunucuya ulaşılamıyor; yalnız bu cihazda daha önce/)).toBeInTheDocument();
+    const read = pinRecords.offlineAvailability;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const delayed = vi.spyOn(pinRecords, 'offlineAvailability').mockImplementation(async (...args) => {
+      await gate;
+      return read(...args);
+    });
+    try {
+      srv.net.down = true;
+      await userEvent.click(screen.getByRole('button', { name: 'Ekranı kilitle' }));
+      expect(await screen.findByText(/Sunucuya ulaşılamıyor; yalnız bu cihazda daha önce/)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Ayşe Yılmaz, çevrimdışı giremez/ })).toBeNull();
+      expect(screen.getByRole('list', { name: 'Personel' })).toHaveAttribute('aria-busy', 'true');
+    } finally {
+      delayed.mockRestore();
+      release();
+    }
     expect(await screen.findByRole('button', { name: 'Ayşe Yılmaz, çevrimdışı girebilir' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Ali Demir, çevrimdışı giremez/ })).toBeInTheDocument();
 

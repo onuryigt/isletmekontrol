@@ -24,6 +24,7 @@ export default {
     await page.reload();
     await visible(page.getByText(TEXT.whoSells), 20_000, 'kesik yenilemede PIN ekranı (personel listesi)');
     assert.equal(await sel.errorScreen(page).count(), 0, 'hata ekranı görünmemeli');
+    await visible(page.getByRole('list', { name: 'Personel' }).and(page.locator('[aria-busy="false"]')), 10_000, 'çevrimdışı personel kayıtları');
     t.log('kesikken PIN ekranı açıldı');
     assert.match((await sel.staffButton(page, ali.name).getAttribute('aria-label')) ?? '', new RegExp(TEXT.staffOfflineOk), `${ali.name} kartı "çevrimdışı girebilir" demeli`);
     assert.match((await sel.staffButton(page, veli.name).getAttribute('aria-label')) ?? '', new RegExp(TEXT.staffOfflineNo), `${veli.name} kartı "çevrimdışı giremez" demeli`);

@@ -45,6 +45,7 @@ export interface PinOfflineInfo {
   /** Sunucuya ulaşılamıyor: giriş cihazdaki kayıtla yapılır. */
   active: boolean;
   /** Kimin çevrimdışı girebileceği (kaydı olmayan listede yok). */
+  pending?: boolean;
   available: Record<string, OfflineAvailability>;
 }
 
@@ -284,9 +285,9 @@ function StaffPicker({ staff, recent, onPick, offline, compact }: { compact: boo
           </Stack>
         </Stack>
       )}
-      <Box component="ul" aria-label={t('Personel', 'Staff')} sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1, ...(compact && { gridTemplateColumns: 'repeat(2,minmax(0,1fr))', maxHeight: 116, overflowY: 'auto' }) }}>
+      <Box component="ul" aria-busy={offline?.active ? !!offline.pending : undefined} aria-label={t('Personel', 'Staff')} sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1, ...(compact && { gridTemplateColumns: 'repeat(2,minmax(0,1fr))', maxHeight: 116, overflowY: 'auto' }) }}>
         {staff.map((s) => {
-          const avail = offline?.active ? (offline.available[s.membershipId] ?? { ok: false, reason: t('Bu cihazda çevrimdışı kaydı yok', 'No offline profile on this device') }) : null;
+          const avail = offline?.active && !offline.pending ? (offline.available[s.membershipId] ?? { ok: false, reason: t('Bu cihazda çevrimdışı kaydı yok', 'No offline profile on this device') }) : null;
           return (
             <li key={s.membershipId}>
               <ButtonBase
@@ -441,8 +442,8 @@ function PinPad({
           />
         ))}
       </Box>
-      {(error || (offline?.active && staff && !offline.available[staff.membershipId])) && <Box sx={{ width: '100%' }}>
-        {!error && offline?.active && staff && !offline.available[staff.membershipId] && (
+      {(error || (offline?.active && !offline.pending && staff && !offline.available[staff.membershipId])) && <Box sx={{ width: '100%' }}>
+        {!error && offline?.active && !offline.pending && staff && !offline.available[staff.membershipId] && (
           <Alert severity="info" role="note">
             {NO_RECORD_TEXT}
           </Alert>
