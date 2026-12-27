@@ -76,6 +76,7 @@ function setup(rows: ReturnType<typeof payment>[] = []) {
     // İade kuralı artık onay yetkisi olan kişi için de okunur.
     posApprovalRule: { findMany: async () => [] },
     posTicketEvent: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn((_event: { data: { type: string; payload: unknown } }) => ({ id: 'olay' })) },
+    posCashDiff: { findUnique: jest.fn().mockResolvedValue(null) },
   };
   const db = {
     run: jest.fn(async (scope, fn) => {
