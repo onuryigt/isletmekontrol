@@ -79,7 +79,7 @@ export function useTerminalOps(api: PosApi, live: LiveHub, onFatal: (err: unknow
     } catch (error) {
       if (!current()) return null;
       if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
-        void rt?.snapshots.saveOps(terminalId, membershipId, null, error.status === 401 || error.status === 403);
+        if (error.status !== 401) void rt?.snapshots.saveOps(terminalId, membershipId, null, error.status === 403);
         if (error.status === 404 && !error.code) {
           setResult({ ...owner, ops: null, legacy: true });
           return null;

@@ -76,7 +76,7 @@ export interface UseTicket {
    * sorulur: uygulandıysa o hal döner, sorulamıyorsa nakit kuyruğa (aynı
    * anahtarla) yazılır, diğer yöntemde "sonuç bilinmiyor" hatası verilir.
    */
-  runPay(cmd: PayCommand, opts: { queue: boolean; cash?: boolean; card?: boolean; cashFallback?: boolean; label?: string; force?: boolean }): Promise<{ ticket: Ticket; queued: boolean; paymentId?: string | null }>;
+  runPay(cmd: PayCommand, opts: { queue: boolean; cash?: boolean; card?: boolean; cashFallback?: boolean; cashMethod?: boolean; label?: string; force?: boolean }): Promise<{ ticket: Ticket; queued: boolean; paymentId?: string | null }>;
   /**
    * Kesikte mutfağa gönder: fiş kasadan basılır, gönderim kuyruğa yazılır ve
    * bağlantı gelince sunucu aynı fişi yeniden bastırmaz. Basılamayan yazıcı varsa `warning` döner.
@@ -733,7 +733,7 @@ export function useTicket(
   }, [rt, releaseExternal]);
 
   const runPay = useCallback(
-    async (cmd: PayCommand, o: { queue: boolean; cash?: boolean; card?: boolean; cashFallback?: boolean; label?: string; force?: boolean }): Promise<{ ticket: Ticket; queued: boolean; paymentId?: string | null }> => {
+    async (cmd: PayCommand, o: { queue: boolean; cash?: boolean; card?: boolean; cashFallback?: boolean; cashMethod?: boolean; label?: string; force?: boolean }): Promise<{ ticket: Ticket; queued: boolean; paymentId?: string | null }> => {
       ensureNotPrinting();
       const ticketId = idRef.current;
       const staff = rt.staff;
@@ -797,7 +797,9 @@ export function useTicket(
       const simpleCash = !!o.cashFallback && !cmd.approval && (!cmd.mode || cmd.mode === 'AMOUNT' || cmd.mode === 'FULL') && !cmd.lines?.length;
       const opId = prepared?.opId ?? newOpId();
       return rt.printReviews.confirm({
-        ...(!o.queue && !o.card && { simpleCash, expectedRemaining, ...(cashShare && { cashShare }),
+        ...(!o.queue && !o.card && { simpleCash, expectedRemaining,
+          ...((o.cashMethod || o.cashFallback) && !simpleCash && !cashShare && { manualCash: true }),
+          ...(cashShare && { cashShare }),
           ...((cashShare || simpleCash) && cmd.tendered !== undefined && { tendered: cmd.tendered }) }),
         ...(cmd.externalCardConfirmed && { external: 'CHARGED' as const, reservedHub: !!prepared,
           expectedRemaining, scope: seen ? externalScope(seen) : undefined, recovery: recoveryFields(cmd) }),
@@ -843,7 +845,7 @@ export function useTicket(
               cmd: { type: 'PAY', mode: 'AMOUNT', paymentMethodId: cmd.paymentMethodId,
                 amount: cmd.amount ?? expectedRemaining, expectedRemaining },
             };
-            const ack = await rt.hub.payCheck(hold, undefined, 'hold').catch(() => null);
+            const ack = await rt.hub.payCheck(hold, undefined, cmd.externalCardConfirmed ? 'notice' : 'hold').catch(() => null);
             if (ack?.kind === 'rejected' && ack.response.message) throw new ApiError(409, ack.response.message, 'POS_HUB_CARD_HELD');
             if (ack?.kind !== 'accepted' || ack.response.cloudHeld !== true || ack.response.opId !== opId) throw heldError();
           }

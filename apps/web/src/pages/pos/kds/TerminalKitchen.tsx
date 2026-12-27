@@ -1,3 +1,4 @@
+import { splitContext } from '../../../i18n';
 import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
 import { NoteKeyboard } from '../NoteKeyboard';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField } from '@mui/material';
@@ -303,7 +304,7 @@ export function KitchenTools({ api, ticket, summary, send, disabled, open, toggl
           </>}
           {summary.callNumberMode === 'MANUAL' && <Row><TextField size="small" label="Zil numarası" placeholder={summary.callNumber} value={number} onChange={e => numbered(e.target.value)} />
             <Button disabled={busy || disabled} onClick={() => command({ type: 'SET_CALL_NUMBER', callNumber: number })}>Numarayı kaydet</Button></Row>}
-          {ticket.tableId && <Row>{Object.entries(callKinds).map(([kind, label]) => <Button key={kind} disabled={busy} onClick={() => act(() => api.kitchenPost('waiter-calls', { tableId: ticket.tableId, kind }), 'Çağrı gönderildi.')}>{label} iste</Button>)}</Row>}
+          {ticket.tableId && <Row>{Object.entries(callKinds).map(([kind, label]) => <Button key={kind} disabled={busy} onClick={() => act(() => api.kitchenPost('waiter-calls', { tableId: ticket.tableId, kind }), 'Çağrı gönderildi.')}>{splitContext(label).text} iste</Button>)}</Row>}
         </>}
         <Row>
           <Pick label="Yazıcı" empty={defaultName || 'Varsayılan'} value={printerId} options={names(printers)} onChange={pick} />

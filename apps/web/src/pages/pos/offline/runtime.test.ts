@@ -445,7 +445,7 @@ describe('ana kasanın sonradan doğruladığı kısmi kart çekimi', () => {
   });
 });
 
-it.each(['cloud', 'hub'] as const)('ana kasa değişince bekleyen çekim yeni kasaya bir kez bildirilir (%s)', async route => {
+it.each([['cloud', true], ['hub', true], ['hub', false]] as const)('ana kasa değişince bekleyen çekim yeni kasaya bir kez bildirilir (%s, önceden ayrıldı %s)', async (route, reserved) => {
   const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: new IDBFactory(), getSessionToken: () => 'session',
     getDeviceToken: () => 'device', fetchImpl: async () => Response.json({}) });
   const opId = crypto.randomUUID();
@@ -455,8 +455,8 @@ it.each(['cloud', 'hub'] as const)('ana kasa değişince bekleyen çekim yeni ka
     await rt.db.ready;
     await rt.printReviews.restore({ terminalId: 'ikinci', opId, ticketId: 't1', membershipId: 'm1',
       ticket: '#41', methodId: 'kart', expectedRemaining: 6000, amount: 6000, card: true, confirmation: true,
-      external: 'CHARGED', reservedHub: true, at: new Date().toISOString() });
-    const hub = { cloud: 'online' as const, pending: 0, conflicts: 0, cloudReservations: true, onlineNotice: true, chargeNotice: true } as const;
+      external: 'CHARGED', reservedHub: reserved, at: new Date().toISOString() });
+    const hub = { cloud: 'online' as const, pending: 0, conflicts: 0, cloudReservations: true, onlineNotice: reserved ? true : undefined, chargeNotice: true } as const;
     rt['started'] = true;
     vi.spyOn(rt.hub, 'route', 'get').mockReturnValue(route);
     vi.spyOn(rt.hub, 'onlineNoticeReady', 'get').mockReturnValue(route === 'cloud');
@@ -570,4 +570,20 @@ describe('kesinti raporu ve ertelenen oturum kapatma', () => {
       expect(closed).toBe(1);
     } finally { release(); vi.useRealTimers(); rt.stop(); }
   });
+});
+
+it.each([0,403,500,404])('çevrimiçi ikinci kasanın ayırması ana oturumdan bağımsızdır (%i)', async code => {
+  const fetchImpl = vi.fn(async () => Response.json({ message: 'yanıt' }, {status:code || 500}));
+  const rt = new OfflineRuntime({apiBase:'/api', idbFactory:new IDBFactory(), getDeviceToken:()=> 'device', getSessionToken:()=>code?'session':null, fetchImpl});
+  try {
+    rt.setTerminal('ana');
+    await rt.printReviews.list('ana');
+    const at = new Date().toISOString();
+    const reserve = () => rt.hub['d'].cloudPayment!({ opId:'op', ticketId:'t1', membershipId:'m2', staffName:'Ece',
+      createdAt:at, kind:'COMMAND', origin:{terminalId:'ikinci',deviceTime:at},
+      cmd:{ type:'PAY', mode:'AMOUNT', paymentMethodId:'kart', amount:6000, expectedRemaining:6000 } }, 'onlineHold');
+    expect(await reserve().catch(() => false)).toBe(code === 0 || code === 403);
+    expect((await rt.printReviews.interrupted('ana')).length).toBe(code === 0 || code === 403 ? 1 : 0);
+    if (!code) expect(fetchImpl).not.toHaveBeenCalled();
+  } finally {rt.stop();}
 });

@@ -14,6 +14,7 @@ export interface PrintReview {
   notifiedHubId?: string;
   returnedBy?: string;
   awaitingDeviceReport?: true;
+  reportAttempt?: string;
   scope?: string;
   recovery?: { mode: 'FULL' | 'AMOUNT'; tip: number; allocated?: boolean };
   originTerminalId?: string;
@@ -32,6 +33,8 @@ export interface PrintReview {
   amount: number;
   card: boolean;
   simpleCash?: boolean;
+  manualCash?: boolean;
+  unsentCharge?: boolean;
   tendered?: number;
   cashShare?: { parts: number; paidParts: number; nextShare: number };
   at: string;
@@ -226,7 +229,7 @@ export class PrintReviews {
     return rows.some(r => r.opId === item.opId && r.notifyingHub);
   }
 
-  async confirmDeviceReturn(item: PrintReview, member: string, awaitingDeviceReport = false) {
+  async confirmDeviceReturn(item: PrintReview, member: string, awaitingDeviceReport = false, reportId?: string) {
     await this.db.updateMeta<PrintReview[]>(key(item.terminalId), (rows = []) => {
       const stored = rows.find(r => r.opId === item.opId);
       if (!stored || stored.external !== 'CHARGED' || stored.abandonBy || stored.closingExternal ||
@@ -234,8 +237,19 @@ export class PrintReviews {
           (stored.membershipId !== member && !awaitingDeviceReport) ||
           stored.amount !== item.amount || stored.methodId !== item.methodId || stored.ticketId !== item.ticketId ||
           stored.terminalId !== item.terminalId || !stored.confirmation) throw review();
-      return rows.map(r => r === stored ? { ...r, returnedBy: member, ...(awaitingDeviceReport && { awaitingDeviceReport: true as const }) } : r);
+      return rows.map(r => r === stored ? { ...r, returnedBy: r.returnedBy ?? member,
+        reportAttempt: r.returnedBy || r.awaitingDeviceReport ? undefined : reportId, ...(awaitingDeviceReport && { awaitingDeviceReport: true as const }) } : r);
     });
+    this.refresh();
+  }
+
+  // Yanıtı kaybolmuş eski beyan veya diğer sekmenin sonraki kararı silinmez.
+  async undoDeclinedReport(item: PrintReview, reportId: string) {
+    await this.db.updateMeta<PrintReview[]>(key(item.terminalId), (rows = []) => rows.map(r => {
+      if (r.opId !== item.opId || r.reportAttempt !== reportId || !r.awaitingDeviceReport) return r;
+      const { reportAttempt, returnedBy, awaitingDeviceReport, ...previous } = r;
+      return previous;
+    }));
     this.refresh();
   }
 
@@ -253,11 +267,11 @@ export class PrintReviews {
     if (!item?.reservedHub || item.external !== 'ASK' || item.terminalId !== terminalId) throw review();
     await this.db.updateMeta<PrintReview[]>(key(terminalId), (rows = []) => {
       const stored = rows.find(r => r.opId === opId);
-      if (!stored && item.confirmation) return [...rows, { ...item, external: 'CHARGED' as const, notifyingHub: true }];
+      if (!stored && item.confirmation) return [...rows, { ...item, external: 'CHARGED' as const, notifyingHub: true, unsentCharge: true }];
       if (!stored || stored.external !== 'ASK' || stored.abandonBy || stored.closingExternal || !stored.reservedHub ||
           stored.membershipId !== item.membershipId || stored.ticketId !== item.ticketId ||
           stored.amount !== item.amount || stored.methodId !== item.methodId || stored.closeEpoch !== item.closeEpoch) throw review();
-      return rows.map(r => r === stored ? { ...r, external: 'CHARGED' as const, notifyingHub: true } : r);
+      return rows.map(r => r === stored ? { ...r, external: 'CHARGED' as const, notifyingHub: true, unsentCharge: true } : r);
     });
     this.finish(opId);
   }
@@ -361,15 +375,15 @@ export class PrintReviews {
     return result as 'unknown' | 'charged' | 'clear';
   }
 
-  async markCharged(item: PrintReview, requireCharged = false) {
+  async markCharged(item: PrintReview, requireCharged = false, submitting = false) {
     await this.db.updateMeta<PrintReview[]>(key(item.terminalId), (rows = []) => {
       const saved = rows.find(r => r.opId === item.opId);
-      if (!saved || !saved.external || (requireCharged && saved.external !== 'CHARGED') || saved.closingExternal || saved.returnedBy || saved.abandonBy || saved.scope !== item.scope || saved.originTerminalId !== item.originTerminalId ||
+      if (!saved || !saved.external || (submitting && item.unsentCharge && !saved.unsentCharge) || (requireCharged && saved.external !== 'CHARGED') || saved.closingExternal || saved.returnedBy || saved.abandonBy || saved.scope !== item.scope || saved.originTerminalId !== item.originTerminalId ||
           saved.membershipId !== item.membershipId || saved.ticketId !== item.ticketId ||
           saved.methodId !== item.methodId || saved.amount !== item.amount ||
           saved.expectedRemaining !== item.expectedRemaining || saved.recovery?.mode !== item.recovery?.mode ||
           saved.recovery?.allocated !== item.recovery?.allocated || saved.recovery?.tip !== item.recovery?.tip) throw review();
-      return rows.map(row => row === saved ? { ...row, external: 'CHARGED' as const } : row);
+      return rows.map(row => row === saved ? { ...row, external: 'CHARGED' as const, ...(submitting && { unsentCharge: undefined }) } : row);
     });
     this.refresh();
   }

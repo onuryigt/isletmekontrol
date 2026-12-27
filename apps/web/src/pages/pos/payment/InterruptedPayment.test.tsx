@@ -842,11 +842,16 @@ async function remoteReview(member: string, supported = true) {
   return { ...ctx, remote };
 }
 
-it.each(['first', 'other'])('uzak çekimde %s tutarı görüp yönetici PIN’i vermeden kayıt oluşmaz', async member => {
-  const { rt, command, approvers, abandon } = await remoteReview(member);
+it.each(['first', 'other', 'ayırma'])('uzak çekimde %s tutarı görüp yönetici PIN’i vermeden kayıt oluşmaz', async scenario => {
+  const member = scenario === 'ayırma' ? 'other' : scenario;
+  const { rt, command, approvers, abandon, remote } = await remoteReview(member);
+  if (scenario === 'ayırma') {
+    await rt.printReviews.remove('k', 'op');
+    await rt.printReviews.restore({ ...remote, external: undefined });
+  }
   render(<InterruptedPayment rt={rt} terminalId="k" member={member} />);
   await userEvent.click(await screen.findByRole('button', { name: 'Kontrol et' }));
-  await userEvent.click(await screen.findByRole('button', { name: /Yetkiliyle çöz/ }));
+  await userEvent.click(await screen.findByRole('button', { name: /Yetkiliyle çöz|Karttan çekildi/ }));
   expect(await screen.findByText(/Bahşiş ve kişi dağılımı/)).toBeVisible();
   await userEvent.click(await screen.findByRole('button', { name: /Fişi doğruladım.*35,00/ }));
   await screen.findByText('Müdür');
@@ -1329,4 +1334,75 @@ it('nakit devrinde değişen tutar bildirimi kaydı korur, yeni bakiye gösterir
   await screen.findByText('Müdür');
   expect(screen.getByRole('button', { name: 'Onayla' })).toBeDisabled();
   expect(command).toHaveBeenCalledTimes(2);
+});
+
+it.each([400,403,404,423,500])('cihaz iade beyanı %i dönerse yalnız kesin reddedilen yeni işaret geri alınır', async status => {
+  const { rt, remote, query, abandon } = await remoteReview('other');
+  query.mockResolvedValue({ ...missing, acceptsStartedBy: true, acceptsDeviceReturn: true });
+  abandon.mockRejectedValueOnce(new ApiError(status, 'Yanıt'));
+  await expect(rt.inspectPaymentReview(remote, 'other', true, { membershipId: 'manager', pin: '1234' }, true)).rejects.toMatchObject({ status });
+  const [pending] = await rt.printReviews.interrupted('k');
+  expect(pending.returnedBy).toBe(status >= 500 ? 'other' : undefined);
+  expect(pending.awaitingDeviceReport).toBe(status >= 500 ? true : undefined);
+  expect(pending.external).toBe('CHARGED');
+});
+it('yanıt kaybından sonraki yanlış PIN ilk beyanı geri almaz', async () => {
+  const { rt, remote, query, abandon } = await remoteReview('other');
+  query.mockResolvedValue({ ...missing, acceptsStartedBy: true, acceptsDeviceReturn: true });
+  abandon.mockRejectedValueOnce(new Error('Kopuk')).mockRejectedValueOnce(new ApiError(403, 'Yanlış'));
+  const submit = () => rt.inspectPaymentReview(remote, 'other', true, { membershipId: 'manager', pin: '1234' }, true);
+  await expect(submit()).rejects.toThrow('Kopuk');
+  await expect(submit()).rejects.toThrow('Yanlış');
+  expect(await rt.printReviews.interrupted('k')).toMatchObject([{returnedBy: 'other', awaitingDeviceReport: true}]);
+});
+
+it.each([false, true])('uzak ayırmayı yalnız yönetici kapatır, sonradan çekim bildirildiyse korur (%s)', async late => {
+  const { rt, remote, abandon, command } = await remoteReview('first');
+  const pending = { ...remote, external: undefined };
+  await rt.printReviews.remove('k', 'op');
+  await rt.printReviews.restore(pending);
+  abandon.mockResolvedValue({ ...missing, ticketId: 't', abandoned: { at: 'now' } });
+  expect(await rt.inspectPaymentReview(pending, 'first', true)).toBe('unknown');
+  if (late) {
+    await rt.printReviews.noteRemoteCharge('k', () => true);
+    expect(await rt.inspectPaymentReview(pending, 'first', true, { membershipId: 'manager', pin: '1234' })).toBe('unknown');
+    expect(abandon).not.toHaveBeenCalled();
+    return;
+  }
+  render(<InterruptedPayment rt={rt} terminalId="k" member="first" />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Kontrol et' }));
+  await userEvent.click(await screen.findByRole('button', { name: /Cihazda çekim olmadığını/ }));
+  await screen.findByText('Müdür');
+  expect(abandon).not.toHaveBeenCalled();
+  for (const name of '1234') await userEvent.click(screen.getByRole('button', { name }));
+  await userEvent.click(screen.getByRole('button', { name: 'Onayla' }));
+  await waitFor(async () => expect(await rt.printReviews.interrupted('k')).toEqual([]));
+  expect(abandon).toHaveBeenCalledWith('op', { ticketId: 't', startedByMembershipId: 'first', amount: 3500,
+    approval: { membershipId: 'manager', pin: '1234' } });
+  expect(command).not.toHaveBeenCalled();
+});
+
+it('ana kasa kapanınca sunucuya hiç gönderilmeyen çekim hemen sorgulanır, belirsiz deneme bekler', async () => {
+  const { rt, query } = await setup('first');
+  await rt.printReviews.remove('k', 'op');
+  const ask = { ...askLegacy, at: new Date().toISOString() };
+  await rt.printReviews.begin(ask);
+  await rt.printReviews.retainCharge('k', 'op');
+  query.mockResolvedValue(missing);
+  const [saved] = await rt.printReviews.interrupted('k');
+  expect(await rt.inspectPaymentReview(saved, 'first')).toBe('missing');
+  await rt.printReviews.markCharged(saved, true, true);
+  const [retry] = await rt.printReviews.interrupted('k');
+  expect(await rt.inspectPaymentReview(retry, 'first')).toBe('unknown');
+});
+
+it('onaylı veya paylaştırılmış nakit düz tutara çevrilmez, kasiyere güvenli çıkış gösterilir', async () => {
+  const { rt, query } = await setup('first');
+  await rt.printReviews.remove('k', 'op');
+  await rt.printReviews.restore({ ...row, methodId: 'cash', simpleCash: false, manualCash: true });
+  query.mockResolvedValue(missing);
+  render(<InterruptedPayment rt={rt} terminalId="k" member="first" />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Kontrol et' }));
+  expect(await screen.findByText(/Nakdi aldıysanız/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: /Para alındı, kaydet/ })).toBeNull();
 });

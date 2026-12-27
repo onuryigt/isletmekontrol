@@ -822,7 +822,7 @@ export class HubServer {
     }
     if (cmd.cloudPhase === 'hold' || cmd.cloudPhase === 'onlineHold') {
       if ((held && held.until > now) || !await this.d.cloudPayment?.(e, cmd.cloudPhase).catch(() => false)) {
-        return this.reject(e, 'PAY_BUSY', 'Kart işlemi ayrılamadı. Kart çekmeyin.');
+        return this.reject(e, 'PAY_BUSY', 'Ana kasa tutarı veya bekleyen işlemleri doğrulayamadı. Kart çekmeyin. Bağlantıyı kontrol edip hesabı yenileyin.');
       }
       return this.reply(e, 'accepted', { cloudHeld: true });
     }

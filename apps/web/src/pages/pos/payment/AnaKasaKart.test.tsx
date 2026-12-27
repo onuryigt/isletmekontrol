@@ -530,3 +530,20 @@ it('ana kasa iade sonrası yeni tutarı öğrenemezse kilit kalır, aynı sonuç
   expect((await send('result')).body).toMatchObject({ result: 'accepted' });
   expect(s.srv.paymentsByOp.size).toBe(0);
 });
+
+it('önceden ayrılmayan çekim eski bakiye ile bildirilince yeni tahsilat engellenir', async () => {
+  const id = await ac();
+  const opId = crypto.randomUUID();
+  const reply = await gonder(s, istek(id, IKINCI, {
+    tutar: 3000, kalan: 3000, ayir: true, opId, ek: { cloudPhase: 'notice', paymentMethodId: KART },
+  }));
+  expect(reply.body).toMatchObject({ result: 'accepted', cloudHeld: true });
+  expect(await ayir(s, id, UCUNCU, 6000, 6000)).toMatchObject({ result: 'rejected' });
+  expect(await odemeler(s.ana)).toEqual([]);
+  const db = createPosDb(s.ana.depo);
+  try {
+    expect(await new PrintReviews(db, x => x).interrupted(ANA)).toMatchObject([
+      { opId, ticketId: id, external: 'CHARGED', amount: 3000, originTerminalId: IKINCI },
+    ]);
+  } finally { db.close(); }
+});
