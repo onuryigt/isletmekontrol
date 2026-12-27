@@ -4,6 +4,7 @@
  */
 import { randomUUID } from 'node:crypto';
 
+import { Till, tillKit } from './pos-kasa-gun-kit';
 import { pos5Setup, Pos5 } from './pos5-kit';
 
 jest.setTimeout(180_000);
@@ -53,12 +54,48 @@ describe('dövizle ödeme', () => {
     const local = 1_000;
     const spot = (foreign: object[] | undefined, cash = local) => k.M().post(`/pos/drawers/${s.id}/spot-counts`).send({ clientRequestId: randomUUID(), sessionId: s.session.id, cash, foreign });
     const short = (await spot([{ code: 'EUR', amount: 1_900 }]).expect(200)).body;
-    expect(short.foreign).toEqual([{ code: 'EUR', expected: 2_000, value: 89_000, counted: 1_900, diff: -100 }]);
+    expect(short.foreign).toEqual([{ code: 'EUR', expected: 2_000, value: 89_000, counted: 1_900, countedValue: 84_550, diff: -100 }]);
     await spot([{ code: 'USD', amount: 100 }]).expect(400);
     expect((await spot([{ code: 'EUR', amount: 2_000 }]).expect(200)).body.diff).toBe(0);
     const end = (await k.M().post(`/pos/drawers/${s.id}/close`).send({ sessionId: s.session.id, carryOver: 0, cash: local, foreign: [{ code: 'EUR', amount: 2_000 }], banks: [], mobile: 0 }).expect(200)).body;
     expect(end).toMatchObject({ diff: { cash: 0 }, foreign: [{ code: 'EUR', counted: 2_000, diff: 0 }] });
     const closing = (await k.db.query('SELECT counted_cash, denominations FROM cash_closings WHERE branch_id = $1', [k.A.branchId])).rows[0];
     expect(closing).toMatchObject({ counted_cash: local + 89_000, denominations: [] });
+  });
+});
+
+describe('dövizle iki sayımlı gün', () => {
+  let k: Till;
+  const rate = (value: number) => k.kit.api(k.A).put('/pos-admin/currency-rates').send({ businessId: k.A.businessId, rates: [{ code: 'EUR', rate: value }] }).expect(200);
+  /** 300 TL'lik kebap döviz ile; ardından nakit bir kebap daha, kasada yerel para eksiye düşmesin. */
+  const sellForeign = async (amount: number, value: number) => {
+    await k.sell(k.items.kebap, k.methods.cash, { mode: 'FULL', foreign: { code: 'EUR', amount, rate: value } });
+    await k.sell(k.items.kebap);
+  };
+  const paper = async (jobId: string) => JSON.stringify((await k.rows('SELECT * FROM pos_print_jobs WHERE branch_id = $1 AND id = $2', [jobId]))[0]);
+
+  beforeAll(async () => {
+    k = await tillKit('Döviz İki Kasa');
+    await k.kit.api(k.A).post('/pos/printers').send({ branchId: k.A.branchId, name: 'Kasa', connection: 'CLOUD', isDefault: true }).expect(201);
+  });
+  afterAll(async () => k?.close());
+
+  it('kasalar farklı kurla alıp eksik sayınca fişte Nakit yalnız yerel paradır', async () => {
+    const first = await k.open();
+    await rate(40);
+    await sellForeign(1_000, 40);
+    await k.count(first.id, { cash: 20_000, foreign: [{ code: 'EUR', amount: 1_000 }], endDay: false });
+    const second = await k.open();
+    await rate(50);
+    await sellForeign(3_000, 50);
+    const local = 30_000 - 120_000 + 200_000;
+    // İkinci kasada yerel para sayımı beklenenden farklıdır; döviz de 10,00 eksik.
+    const end = await k.count(second.id, { cash: local, foreign: [{ code: 'EUR', amount: 2_000 }], reason: 'Sayım farkı', print: true });
+    expect(end.foreign).toEqual([{ code: 'EUR', expected: 4_000, value: 190_000, counted: 3_000, countedValue: 140_000, diff: -1_000 }]);
+    expect(end.cash).toBe(20_000 + 40_000 + local + 100_000);
+    const text = await paper(end.job.id);
+    // Yerel para 200 + 1.100 TL.
+    expect(text).toContain('1.300,00 TL');
+    expect(text).toContain('30,00 = 1.400,00 TL');
   });
 });
