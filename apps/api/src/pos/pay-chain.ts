@@ -83,7 +83,6 @@ export async function inDeviceDiff(tx: Tx, ctx: { accountId: string; branchId: s
 
 export const inCashDiffText = () => tmsg('Bu nakit kasa farkına yazılmış; ödemeyi yeniden girmeyin. Kasa farkını kontrol edin.');
 
-/** Nakdi kasa farkında olan ödeme gelirse: yeniden girilirse para iki kez sayılır. */
 /** Kapatılmış kimliğin "tutar cihazdan iade edildi" beyanı. */
 export async function deviceReturn(tx: Tx, ticketId: string, clientOpId: string) {
   const e = await tx.posTicketEvent.findFirst({
@@ -93,4 +92,11 @@ export async function deviceReturn(tx: Tx, ticketId: string, clientOpId: string)
   return e && { at: e.createdAt, byName: e.actorName, approvedBy: (e.payload as { approvedBy: string }).approvedBy };
 }
 
+/** Kapatmanın kendi adisyonundan okunur: ödeme başka adisyona gelmiş olabilir. Başka şubenin beyanı söylenmez. */
+export async function closedReturn(tx: Tx, ctx: { accountId: string; branchId: string }, clientOpId: string) {
+  const closed = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId } }, select: { type: true, ticketId: true, ticket: { select: { branchId: true } } } });
+  return closed?.type === PAYMENT_ABANDONED && closed.ticket.branchId === ctx.branchId ? deviceReturn(tx, closed.ticketId, clientOpId) : null;
+}
+
+/** Nakdi kasa farkında olan ödeme gelirse: yeniden girilirse para iki kez sayılır. */
 export const paidIntoDiff = () => new ConflictException({ statusCode: 409, code: 'POS_PAYMENT_ABANDONED', message: inCashDiffText() });
