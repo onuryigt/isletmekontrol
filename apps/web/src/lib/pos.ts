@@ -112,6 +112,7 @@ export interface PosStaffRow {
   membershipId: string;
   name: string;
   initials: string;
+  qrOnly?: boolean;
   hasPin: boolean;
   locked: boolean;
   lockedUntil: string | null;
@@ -121,6 +122,7 @@ export interface PosStaffRow {
 }
 
 export interface MyPinStatus {
+  qrOnly?: boolean;
   hasPin: boolean;
   pinSetAt: string | null;
   lastUsedAt: string | null;

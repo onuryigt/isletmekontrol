@@ -123,6 +123,7 @@ export interface PriceBatchUndo {
 export interface PinStatus {
   eligible: boolean;
   canManage: boolean;
+  qrOnly?: boolean | null;
   hasPin: boolean | null;
   locked: boolean | null;
   lockedUntil: string | null;

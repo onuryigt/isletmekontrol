@@ -1,3 +1,4 @@
+import { QrOnlyButton } from './QrOnlyButton';
 /**
  * Satış ekranı terminalleri ve personel PIN'leri (POS-1). Terminal, şubedeki
  * tablet ya da bilgisayardır: /satis adresinde eşleme koduyla bir kez
@@ -506,6 +507,7 @@ function TerminalSettingsDialog({ terminal: t, settings, onClose }: { terminal: 
 // ---- Personel PIN'leri ----
 
 function pinState(p: PosStaffRow) {
+  if (p.qrOnly) return <StatusBadge status="ahead" label={translate('Yalnız QR ile giriş')} />;
   if (p.locked) return <StatusBadge status="critical" label={p.lockedUntil ? translate('Kilitli ({tarih} zamanına kadar)', { tarih: fmtDateTime(p.lockedUntil) }) : translate('Kilitli')} />;
   return p.hasPin ? <StatusBadge status="ahead" label={translate('PIN var')} /> : <StatusBadge status="behind" label={translate('PIN yok')} />;
 }
@@ -524,10 +526,11 @@ function StaffPins({ branchId, branchName, narrow }: { branchId: string; branchN
       .join(' · ');
   const actions = (p: PosStaffRow) => (
     <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap justifyContent={narrow ? 'flex-start' : 'flex-end'}>
-      <Button size="small" onClick={() => { setPin.reset(); setSetting(p); }} aria-label={(p.hasPin ? translate('{ad} için PIN\'i yenile', { ad: p.name }) : translate('{ad} için PIN belirle', { ad: p.name }))}>
+      <QrOnlyButton key={p.membershipId} membershipId={p.membershipId} name={p.name} enabled={p.qrOnly} />
+      {!p.qrOnly && <Button size="small" onClick={() => { setPin.reset(); setSetting(p); }} aria-label={(p.hasPin ? translate('{ad} için PIN\'i yenile', { ad: p.name }) : translate('{ad} için PIN belirle', { ad: p.name }))}>
         {p.hasPin ? translate("PIN'i yenile") : translate('PIN belirle')}
-      </Button>
-      {p.hasPin && (
+      </Button>}
+      {!p.qrOnly && p.hasPin && (
         <Button size="small" color="error" onClick={() => setClearing(p)} aria-label={translate('{name} PIN\'ini kaldır', { name: p.name })}>
           {translate('PIN\'i kaldır')}
         </Button>
