@@ -1832,6 +1832,7 @@ const dict: Dictionary = {
   'Trendyol Go test servisi 503 yanıtı verdi. Teknik destekten test sunucusunun ağ çıkış IP adresi için sağlayıcı yetkisini doğrulamasını isteyin.': 'El servicio de prueba de Trendyol Go respondió con un 503. Pida al soporte técnico que verifique la autorización del proveedor para la IP de salida de red del servidor de prueba.',
   'Turkuaz': 'Turquesa',
   'Tuş {key}': 'Tecla {key}',
+  'Tutar gizli': 'Importe oculto',
   'Tutar (indirim öncesi)': 'Importe (antes del descuento)',
   'Tutara dokununca o günün ödemeleri açılır. Yöntem tutarlarından iadeler düşülmüştür; ödenmez, liste değeri olarak ayrı gösterilir.': 'Toque un importe para abrir los pagos de ese día. Los reembolsos se restan de los importes por método; lo impagado se muestra aparte como valor de lista.',
   'Tükendi': 'Agotado',
