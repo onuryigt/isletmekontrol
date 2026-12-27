@@ -10,6 +10,7 @@ import type { Tx } from '../db/prisma.service';
 import { isModuleEnabled } from '../modules/module-state';
 import { iso, unitMap } from '../stock/stock-common';
 import { OPEN_ORDER, ORDER_STATUSES, orderNo, OrderStatus } from './purchasing';
+import { ordersOfInvoice } from './unbacked-receipts';
 
 const READERS = ['STOCK_VIEW', 'STOCK_ENTRY', 'STOCK_MANAGE'] as const;
 const LIMIT = 20;
@@ -94,12 +95,12 @@ export function askOpenOrders(warning: OpenOrderWarning | null, confirmed: boole
   if (warning && confirmed === false) throw new ConflictException({ statusCode: 409, message, ...warning });
 }
 
-/** Faturanın malını stoğa sokmuş sipariş teslimleri (eşleme ya da kaldırılmış eşlemenin koruması üzerinden). */
+/** Faturanın malını stoğa sokmuş sipariş teslimleri (eşleme, kaldırılmış eşlemenin koruması ya da satır bağları üzerinden). */
 export async function receiptsOfInvoice(tx: Tx, invoiceId: string) {
-  const match = await tx.purchaseInvoiceMatch.findUnique({ where: { invoiceId }, select: { orderId: true } });
-  const orderId = match?.orderId ?? (await tx.purchaseInvoiceStockGuard.findUnique({ where: { invoiceId }, select: { orderId: true } }))?.orderId;
-  const receipts = orderId ? await tx.purchaseReceipt.findMany({ where: { orderId, status: 'ACTIVE', stockEntryId: { not: null } }, select: { stockEntryId: true } }) : [];
-  return { matched: !!match, entryIds: receipts.map((r) => r.stockEntryId as string) };
+  const matched = !!(await tx.purchaseInvoiceMatch.findUnique({ where: { invoiceId }, select: { orderId: true } }));
+  const orderIds = await ordersOfInvoice(tx, invoiceId);
+  const receipts = await tx.purchaseReceipt.findMany({ where: { orderId: { in: orderIds }, status: 'ACTIVE' }, select: { stockEntryId: true, lines: { select: { orderLineId: true, productId: true, rejectedQuantity: true } } } });
+  return { matched, entryIds: receipts.flatMap((r) => r.stockEntryId ?? []), rejected: receipts.flatMap((r) => r.lines).filter((l) => l.rejectedQuantity.gt(0)) };
 }
 
 interface InvoiceGoods {
@@ -112,16 +113,18 @@ interface InvoiceGoods {
   isReturn: boolean;
   stockTransferId?: string | null;
   stockWarehouseId?: string | null;
-  lines: { stockProductId?: string | null }[];
+  lines: { id: string; stockProductId?: string | null }[];
 }
 
 /** Onaylanınca stoğa mal sokacak faturanın uyarısı; siparişle eşli fatura o siparişin malıdır, sorulmaz. */
 export async function openOrdersForInvoice(tx: Tx, access: Access, i: InvoiceGoods) {
-  const productIds = i.lines.map((l) => l.stockProductId).filter((x): x is string => !!x);
+  // Siparişe bağlı satır o siparişin malıdır, sorulmaz.
+  const linked = new Set((await tx.purchaseInvoiceLineLink.findMany({ where: { invoiceId: i.id }, select: { invoiceLineId: true } })).map((l) => l.invoiceLineId));
+  const productIds = i.lines.filter((l) => !linked.has(l.id)).map((l) => l.stockProductId).filter((x): x is string => !!x);
   if (i.kind !== 'PURCHASE' || i.partyType !== 'SUPPLIER' || i.isReturn || i.stockTransferId || !productIds.length) return null;
   if (!(await isModuleEnabled(tx, 'STOCK'))) return null;
   const receipts = await receiptsOfInvoice(tx, i.id);
-  if (receipts.matched || receipts.entryIds.length) return null;
+  if (receipts.matched || (!linked.size && receipts.entryIds.length)) return null;
   const warehouse = i.stockWarehouseId ? await tx.stockWarehouse.findUnique({ where: { id: i.stockWarehouseId }, select: { branchId: true } }) : null;
   return openOrdersFor(tx, access, { businessId: i.businessId, branchId: warehouse?.branchId ?? i.branchId, productIds, supplierId: i.partyId });
 }

@@ -20,8 +20,8 @@ import type { Tx } from '../db/prisma.service';
 import type { AppliedEffect, EffectInvoice } from '../finance/invoice-effects';
 import { isModuleEnabled } from '../modules/module-state';
 import { receiptsOfInvoice } from '../purchasing/open-orders';
-import { notStockedByLine, planStocked, skippedBase } from '../purchasing/order-line-links';
-import { enterUnbackedReceipts, invoiceStock, ordersOfInvoice } from '../purchasing/unbacked-receipts';
+import { notStockedByLine, orderLineUnits, planStocked, skippedBase } from '../purchasing/order-line-links';
+import { enterUnbackedReceipts, invoiceStock, ordersOfInvoice, REFUSED } from '../purchasing/unbacked-receipts';
 import { convertQuantity, convertUnitPrice, Dec, dec, roundCost, roundQty, ZERO } from './stock';
 import { unitsFor, unitMap } from './stock-common';
 import { StockEntriesService } from './stock-entries.service';
@@ -210,8 +210,12 @@ export class StockInvoiceEffect {
    */
   private async linkedReturn(tx: Tx, access: Access, inv: EffectInvoice, originalId: string, actor: string): Promise<AppliedEffect> {
     const own = await tx.stockEntry.findMany({ where: { invoiceId: originalId, status: 'ACTIVE' }, select: { id: true } });
-    const ids = own.length ? own.map((e) => e.id) : (await receiptsOfInvoice(tx, originalId)).entryIds;
-    const entries = await tx.stockEntry.findMany({ where: { id: { in: ids }, status: 'ACTIVE' }, include: { lines: true, warehouse: { select: { id: true, name: true } } }, orderBy: { createdAt: 'asc' } });
+    const byOrder = await receiptsOfInvoice(tx, originalId);
+    const ownIds = new Set(own.map((e) => e.id));
+    // Satır bağlı faturada malın bir bölümü faturayla, bir bölümü teslimle girmiş olabilir; önce faturanın kendi girişi.
+    const ids = [...ownIds, ...byOrder.entryIds];
+    const found = await tx.stockEntry.findMany({ where: { id: { in: ids }, status: 'ACTIVE' }, include: { lines: true, warehouse: { select: { id: true, name: true } } }, orderBy: { createdAt: 'asc' } });
+    const entries = [...found.filter((e) => ownIds.has(e.id)), ...found.filter((e) => !ownIds.has(e.id))];
     if (!entries.length) return { key: 'STOCK', text: 'Asıl faturanın malı stoğa girmemişti; iade stoktan düşülmedi.', meta: { originalNotStocked: true } };
     const products = [...new Set(inv.lines.map((l) => l.stockProductId).filter((x): x is string => !!x))];
     await lockProducts(tx, products);
@@ -219,16 +223,19 @@ export class StockInvoiceEffect {
       tx.stockProduct.findMany({ where: { id: { in: products } }, select: { id: true, unitId: true } }),
       unitMap(tx),
       tx.stockLotAllocation.findMany({ where: { sourceType: 'STOCK_ENTRY', sourceId: { in: entries.map((e) => e.id) }, productId: { in: products }, quantity: { gt: 0 } }, select: { lot: { select: { id: true, productId: true, warehouseId: true, remaining: true } } } }),
-      tx.ledgerInvoiceLine.findMany({ where: { invoiceId: originalId }, select: { id: true, base: true, quantity: true } }),
+      tx.ledgerInvoiceLine.findMany({ where: { invoiceId: originalId }, select: { id: true, base: true, quantity: true, stockProductId: true, stockUnitId: true, productName: true } }),
       tx.ledgerInvoice.findMany({ where: { returnOfId: originalId }, select: { id: true } }).then((rows) =>
         tx.stockMovement.groupBy({ by: ['productId'], where: { sourceType: 'INVOICE', sourceId: { in: rows.map((r) => r.id) }, productId: { in: products } }, _sum: { quantity: true } }),
       ),
     ]);
     // Eksik teslim alınan siparişin faturasında gelmeyen mal stoktan düşmez: en çok girenin kalanı çıkar.
-    const left = new Map(
-      products.map((id) => [id, entries.flatMap((e) => e.lines).filter((l) => l.productId === id).reduce((a, l) => a.add(l.baseQuantity), gone.find((g) => g.productId === id)?._sum.quantity ?? ZERO)]),
-    );
+    const goneOf = (id: string) => gone.find((g) => g.productId === id)?._sum.quantity ?? ZERO;
+    const refused = await this.refusedOfOriginal(tx, inv, originalId, { products, cards, units, originals, entries, rejected: byOrder.rejected });
+    const left = new Map(products.map((id) => [id, entries.flatMap((e) => e.lines).filter((l) => l.productId === id).reduce((a, l) => a.add(l.baseQuantity), goneOf(id)).add(refused.removed.get(id) ?? ZERO)]));
+    // Teslimde geri çevrilen mal zaten stokta değildir: iade önce onu karşılar, kalanı stoktan düşer.
+    const missing = new Map(products.map((id) => [id, Prisma.Decimal.max(ZERO, (refused.missing.get(id) ?? ZERO).sub(Prisma.Decimal.max(ZERO, (refused.returned.get(id) ?? ZERO).add(goneOf(id)))))]));
     const lots = [...new Map(lotRows.map((r) => [r.lot.id, { ...r.lot }])).values()];
+    const ownProducts = new Set(entries.filter((e) => ownIds.has(e.id)).flatMap((e) => e.lines.map((l) => l.productId)));
     const inputs: MovementInput[] = [];
     for (const l of inv.lines) {
       const card = cards.find((c) => c.id === l.stockProductId);
@@ -237,7 +244,10 @@ export class StockInvoiceEffect {
       if (!entered.length) continue;
       const unitId = l.stockUnitId ?? card.unitId;
       const { from, to } = unitsFor(units, unitId, card.unitId, l.productName);
-      const quantity = Prisma.Decimal.max(ZERO, Prisma.Decimal.min(convertQuantity(l.quantity, from, to), left.get(card.id)!));
+      const asked = convertQuantity(l.quantity, from, to);
+      const absent = Prisma.Decimal.min(asked, missing.get(card.id)!);
+      missing.set(card.id, missing.get(card.id)!.sub(absent));
+      const quantity = Prisma.Decimal.max(ZERO, Prisma.Decimal.min(asked.sub(absent), left.get(card.id)!));
       left.set(card.id, left.get(card.id)!.sub(quantity));
       const { warehouse } = entered[0];
       const original = originals.find((o) => o.id === l.returnOfLineId);
@@ -249,7 +259,7 @@ export class StockInvoiceEffect {
           quantity: qty.neg(),
           enteredUnitId: unitId,
           // Faturayla girdiyse kalemin kendi fiyatı, siparişle girdiyse teslimin fiyatı.
-          unitCost: own.length && original ? convertUnitPrice(dec(original.base).div(original.quantity), from, to) : averageCost(entered),
+          unitCost: original && ownProducts.has(card.id) ? convertUnitPrice(dec(original.base).div(original.quantity), from, to) : averageCost(entered),
           businessDate: inv.documentDate,
           sourceType: 'INVOICE',
           sourceId: inv.id,
@@ -270,6 +280,46 @@ export class StockInvoiceEffect {
     await this.ledger.post(tx, { accountId: inv.accountId, userId: access.userId, name: actor }, inputs, { allowNegative: true });
     const lines = new Set(inputs.map((i) => i.productId)).size;
     return { key: 'STOCK', text: `${lines} kalem ${entries[0].warehouse.name} deposundan iade olarak düşüldü.`, meta: { warehouseId: entries[0].warehouse.id, lines } };
+  }
+
+  /**
+   * Asıl faturanın teslimde geri çevrilen malı, ürün başına stok birimiyle. `removed`: girip sonradan düşülen
+   * (eksi), `missing`: yerine yenisi gelmemiş miktar, `returned`: öteki onaylı iadelerin miktarı.
+   */
+  private async refusedOfOriginal(
+    tx: Tx, inv: EffectInvoice, originalId: string,
+    d: {
+      products: string[]; cards: { id: string; unitId: string }[]; units: Awaited<ReturnType<typeof unitMap>>;
+      originals: { stockProductId: string | null; stockUnitId: string | null; quantity: Dec; productName: string }[];
+      entries: { id: string; lines: { productId: string; baseQuantity: Dec }[] }[];
+      rejected: { orderLineId: string; productId: string; rejectedQuantity: Dec }[];
+    },
+  ) {
+    const removed = new Map<string, Dec>(), missing = new Map<string, Dec>(), returned = new Map<string, Dec>();
+    if (!d.rejected.length) return { removed, missing, returned };
+    const add = (m: Map<string, Dec>, id: string, q: Dec) => m.set(id, (m.get(id) ?? ZERO).add(q));
+    const base = (l: { stockProductId: string | null; stockUnitId: string | null; quantity: Dec; productName: string }) => {
+      const card = d.cards.find((c) => c.id === l.stockProductId);
+      if (!card) return ZERO;
+      const { from, to } = unitsFor(d.units, l.stockUnitId ?? card.unitId, card.unitId, l.productName);
+      return convertQuantity(l.quantity, from, to);
+    };
+    const origins = await tx.stockMovement.findMany({ where: { sourceType: 'STOCK_ENTRY', sourceId: { in: d.entries.map((e) => e.id) }, productId: { in: d.products } }, select: { id: true } });
+    const moves = await tx.stockMovement.groupBy({ by: ['productId'], where: { sourceType: REFUSED, originId: { in: origins.map((o) => o.id) } }, _sum: { quantity: true } });
+    for (const m of moves) add(removed, m.productId, m._sum.quantity ?? ZERO);
+    const others = await tx.ledgerInvoiceLine.findMany({
+      where: { stockProductId: { in: d.products }, invoice: { returnOfId: originalId, id: { not: inv.id }, status: 'APPROVED', deletedAt: null } },
+      select: { stockProductId: true, stockUnitId: true, quantity: true, productName: true },
+    });
+    for (const l of others) add(returned, l.stockProductId!, base(l));
+    const units = await orderLineUnits(tx, d.rejected.map((r) => r.orderLineId));
+    for (const id of d.products) {
+      const refused = d.rejected.filter((r) => r.productId === id && units.has(r.orderLineId)).reduce((a, r) => a.add(convertQuantity(r.rejectedQuantity, units.get(r.orderLineId)!.from, units.get(r.orderLineId)!.to)), ZERO);
+      const invoiced = d.originals.filter((o) => o.stockProductId === id).reduce((a, o) => a.add(base(o)), ZERO);
+      const entered = d.entries.flatMap((e) => e.lines).filter((l) => l.productId === id).reduce((a, l) => a.add(l.baseQuantity), removed.get(id) ?? ZERO);
+      missing.set(id, Prisma.Decimal.min(refused, Prisma.Decimal.max(ZERO, invoiced.sub(entered))));
+    }
+    return { removed, missing, returned };
   }
 
   async onReverted(tx: Tx, access: Access, inv: EffectInvoice, actor: string): Promise<AppliedEffect | null> {

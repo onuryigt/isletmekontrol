@@ -1076,7 +1076,7 @@ export class InvoicesService {
           documentNo: h.documentNo,
           branchName: branch.name,
           before: { documentNo: row.documentNo, documentDate: dayOf(row.documentDate), partyName: partyNameOf(row), grandTotal: row.grandTotal, settlementDiscount: row.settlementDiscount, status, ...headerAudit(row), dueDate: row.dueDate ? dayOf(row.dueDate) : null },
-          after: { documentNo: h.documentNo, documentDate: h.documentDate, partyName: h.partyName, grandTotal: t.data.grandTotal, settlementDiscount: t.data.settlementDiscount, ...headerAudit({ ...h, ...t.data }), dueDate: h.dueDate ?? null },
+          after: { documentNo: h.documentNo, documentDate: h.documentDate, partyName: h.partyName, grandTotal: t.data.grandTotal, settlementDiscount: t.data.settlementDiscount, ...headerAudit({ ...row, ...h, ...t.data }), dueDate: h.dueDate ?? null },
           linesRewritten: !!dto.lines,
           ...changeRows(lines),
           ...(allocated !== undefined ? { allocated } : {}),
