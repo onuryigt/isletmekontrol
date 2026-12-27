@@ -56,7 +56,9 @@ export interface KindInput {
   picked?: boolean;
   /** Ödeme kaydının kimliği (önceden üretilir; hareketler buna bağlanır). */
   paymentId: string;
-  dto: { clientOpId?: string; partyId?: string; staffMembershipId?: string; staffPin?: string; loyaltyCode?: string; reason?: string; reasonNote?: string | null; employeeCode?: string };
+  dto: { clientOpId?: string; partyId?: string; staffMembershipId?: string; staffPin?: string; loyaltyCode?: string; reason?: string; reasonNote?: string | null; employeeCode?: string; giftCardNumber?: string };
+  /** Yöntemin sağlayıcısı (hediye kartı yöntemi bununla ayrılır). */
+  provider: string | null;
   /** Yerinde onay veren yönetici (cari limit aşımı). */
   approver: MemberAccess | null;
   /** Ödeme işleminden önce doğrulanan personel PIN'i ya da sadakat kodu. */

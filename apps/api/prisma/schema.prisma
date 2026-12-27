@@ -373,6 +373,11 @@ model Account {
   posLabelPrints          PosLabelPrint[]
   stockProductLists StockProductList[]
   stockProductListLines StockProductListLine[]
+  giftCardGroups PosGiftCardGroup[]
+  giftCardBatches PosGiftCardBatch[]
+  giftCards PosGiftCard[]
+  giftCardEntries PosGiftCardEntry[]
+  giftCardCodes PosGiftCardCode[]
 
   @@map("accounts")
 }
@@ -467,6 +472,7 @@ model Business {
   posPrintSettings      PosPrintSettings?
   posSlides             PosSlide[]
   stockProductLists StockProductList[]
+  giftCardGroups PosGiftCardGroup[]
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -4420,6 +4426,7 @@ model LedgerParty {
   recurringCosts RecurringCost[]
   posEntries     PosAccountEntry[]
   lineMatches InvoiceLineMatch[]
+  giftCardGroup PosGiftCardGroup?
 
   @@unique([accountId, id])
   @@unique([businessId, taxId])
@@ -15784,4 +15791,146 @@ model FixedShiftWeek {
   @@unique([fixedShiftId, weekStart])
   @@index([accountId])
   @@map("fixed_shift_weeks")
+}
+
+// ---- Hediye ve ön ödemeli kart (docs/sozlesme/hediye-karti.md) ----
+/// Kart grubu. Parası `partyId` carisinde durur: cari bakiyesi = grubun kart bakiyelerinin toplamı.
+model PosGiftCardGroup {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  businessId    String    @map("business_id") @db.Uuid
+  /// Yalnız kartların yazdığı cari; satış ekranı carisi olarak seçilemez.
+  partyId       String    @map("party_id") @db.Uuid
+  name          String
+  /// Kartın geçtiği şubeler. Boş: hepsi.
+  branchIds     String[]  @default([]) @map("branch_ids") @db.Uuid
+  /// Yeni kartın geçerlilik süresi (gün). Boş: süresiz.
+  validDays     Int?      @map("valid_days")
+  /// Harcamadan önce kart sahibinin telefonuna giden kod istenir.
+  smsRequired   Boolean   @default(false) @map("sms_required")
+  /// Doluysa bakiye her iş günü başında bu tutara döner (0: sıfırlanır); böyle gruba para yüklenmez.
+  dailyAmount   Int?      @map("daily_amount")
+  archivedAt    DateTime? @map("archived_at")
+  createdByName String    @map("created_by_name")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  account  Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business Business           @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  party    LedgerParty        @relation(fields: [accountId, partyId], references: [accountId, id], onDelete: Cascade)
+  cards    PosGiftCard[]
+  batches  PosGiftCardBatch[]
+
+  @@unique([accountId, id])
+  @@unique([accountId, partyId])
+  @@index([businessId])
+  @@map("pos_gift_card_groups")
+}
+
+/// Toplu işlem (üretme, dosyadan alma, bakiye verme); aynı istek ikinci kez yazılmaz.
+model PosGiftCardBatch {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  groupId       String   @map("group_id") @db.Uuid
+  requestId     String   @map("request_id") @db.Uuid
+  /// GENERATE, IMPORT, GRANT.
+  kind          String
+  contentHash   String   @map("content_hash")
+  count         Int
+  /// Verilen toplam bakiye (kuruş).
+  amount        Int
+  createdByName String   @map("created_by_name")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  account Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  group   PosGiftCardGroup @relation(fields: [accountId, groupId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, requestId])
+  @@index([groupId, createdAt])
+  @@map("pos_gift_card_batches")
+}
+
+model PosGiftCard {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  businessId    String    @map("business_id") @db.Uuid
+  groupId       String    @map("group_id") @db.Uuid
+  batchId       String?   @map("batch_id") @db.Uuid
+  /// Büyük harf ve rakam; boşluk ve tire yazılmaz.
+  number        String
+  holderName    String?   @map("holder_name")
+  /// Normalleştirilmiş cep telefonu (905xxxxxxxxx).
+  phone         String?
+  /// Kuruş; yalnız hareketle değişir ve eksiye düşemez.
+  balance       Int       @default(0)
+  /// Günlük kartta bakiyenin ait olduğu iş günü.
+  balanceDay    DateTime  @map("balance_day") @db.Date
+  /// Son geçerli gün.
+  expiresOn     DateTime? @map("expires_on") @db.Date
+  blockedAt     DateTime? @map("blocked_at")
+  blockedReason String?   @map("blocked_reason")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  account Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  group   PosGiftCardGroup   @relation(fields: [accountId, groupId], references: [accountId, id], onDelete: Cascade)
+  entries PosGiftCardEntry[]
+  codes   PosGiftCardCode[]
+
+  @@unique([accountId, id])
+  @@unique([businessId, number])
+  @@index([groupId, createdAt, id])
+  @@map("pos_gift_cards")
+}
+
+model PosGiftCardEntry {
+  /// LOAD satırında cari tahsilatının kimliğiyle aynıdır.
+  id           String   @id @default(uuid()) @db.Uuid
+  accountId    String   @map("account_id") @db.Uuid
+  businessId   String   @map("business_id") @db.Uuid
+  groupId      String   @map("group_id") @db.Uuid
+  cardId       String   @map("card_id") @db.Uuid
+  branchId     String?  @map("branch_id") @db.Uuid
+  /// LOAD (paralı yükleme), LOAD_BACK (yüklemenin geri alınması), GRANT (bedelsiz), SPEND, RETURN, RESET.
+  kind         String
+  /// Kuruş, işaretli.
+  amount       Int
+  balanceAfter Int      @map("balance_after")
+  method       String?
+  note         String?
+  reversesId   String?  @unique @map("reverses_id") @db.Uuid
+  paymentId    String?  @map("payment_id") @db.Uuid
+  ticketId     String?  @map("ticket_id") @db.Uuid
+  ticketNumber Int?     @map("ticket_number")
+  batchId      String?  @map("batch_id") @db.Uuid
+  byName       String   @map("by_name")
+  businessDate DateTime @map("business_date") @db.Date
+  seq          BigInt   @default(autoincrement())
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  account Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  card    PosGiftCard @relation(fields: [accountId, cardId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([cardId, seq])
+  @@index([businessId, businessDate])
+  @@index([paymentId])
+  @@map("pos_gift_card_entries")
+}
+
+/// Harcama onay kodu (SMS). Yalnız özeti saklanır.
+model PosGiftCardCode {
+  id        String    @id @default(uuid()) @db.Uuid
+  accountId String    @map("account_id") @db.Uuid
+  cardId    String    @map("card_id") @db.Uuid
+  codeHash  String    @map("code_hash")
+  attempts  Int       @default(0)
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  account Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  card    PosGiftCard @relation(fields: [accountId, cardId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([cardId, createdAt])
+  @@map("pos_gift_card_codes")
 }

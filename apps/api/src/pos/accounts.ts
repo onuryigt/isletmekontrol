@@ -19,6 +19,7 @@ import type { KindInput, KindResult, PaymentRef } from './payment-kinds';
 import type { StaffCtx } from './pos-auth.service';
 import { corporateFor, corporateGate, recordUsage } from './corporate/corporate-db';
 import { tmsg } from '../i18n/msg';
+import { GIFT_PROVIDER, prepareGiftPayment, returnToCard } from './gift-cards/gift-card-db';
 
 /** Tahsilat yöntemleri (Kardo AddBalance: K kod/B:170). */
 export const COLLECT_METHODS = ['CASH', 'CARD', 'EFT', 'PAID_TO_ACCOUNT', 'OTHER'] as const;
@@ -131,6 +132,9 @@ export const accountsDisabled = () => new ConflictException({ statusCode: 409, c
 /** Cariye yazar (ACCOUNT ödemesi). Ödeme kaydıyla aynı işlemde. */
 export async function prepareAccountPayment(i: KindInput): Promise<KindResult> {
   const { tx, ctx, ticket } = i;
+  // Hediye kartı: parası kart grubunun carisinde durur, satış ekranı cari ayarına bağlı değildir.
+  if (i.provider === GIFT_PROVIDER) return prepareGiftPayment(i);
+  if (i.dto.giftCardNumber) throw new BadRequestException({ statusCode: 400, code: 'GIFT_CARD_METHOD', message: tmsg('Kart numarası yalnız hediye kartı ödeme yöntemiyle kullanılır.') });
   if (!(await accountsEnabled(tx, ticket.businessId))) throw accountsDisabled();
   // Anlaşmalı şirket: çalışan kodu verildiyse cari şirketin carisidir.
   const corp = await corporateFor(i);
@@ -221,6 +225,7 @@ export async function reverseAccountPayment(tx: Tx, ctx: Pick<StaffCtx, 'account
   const already = back._sum.amount ?? 0;
   const give = Math.min(amount, -charge.amount - already);
   if (give <= 0) return;
+  await returnToCard(tx, ctx, p, give, why);
   if (already === 0 && give === -charge.amount) {
     await tx.posAccountEntry.update({ where: { id: charge.id }, data: { reversedAt: new Date(), note: why.slice(0, 200) } });
     await releaseOver(tx, charge.id, 0, why);

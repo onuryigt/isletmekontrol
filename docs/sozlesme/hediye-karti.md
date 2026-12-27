@@ -1,0 +1,58 @@
+# Hediye ve ön ödemeli kart (sunucu sözleşmesi)
+
+Ekranlar için uçların ve kuralların özeti. Tutarlar kuruştur.
+
+## Para nasıl yürür
+
+- Her kart grubunun bir carisi vardır; kartın parası orada durur. Carinin bakiyesi her zaman grubun kart bakiyelerinin toplamıdır.
+- Karta para yüklemek satış değildir. Para kasaya cari tahsilatı olarak girer, gün sonunda "cari tahsilat" içinde görünür.
+- Ciro kart harcanınca yazılır: ödeme türü cari (ACCOUNT), yöntemin adı "Hediye kartı".
+- Bedelsiz verilen bakiye cariye düzeltme olarak yazılır.
+- Grubun carisi satış ekranında cari olarak açılamaz ve arşivlenemez (409 `GIFT_CARD_PARTY`).
+- Kart yalnız satan işletmenin şubelerinde geçer; başka firmada geçen kart ödeme kuruluşu izni ister, bu iş onu yapmaz.
+
+## Panel: `/finance/gift-cards`
+
+Görmek: cari okuma izinleri. Değiştirmek: işletmenin tamamında `FINANCE_MANAGE`. FINANCE modülü açık olmalı.
+
+| Uç | İş |
+|---|---|
+| `GET groups?businessId&archived=true` | Gruplar; kart sayısı, kartlarda duran para (`balance`), `loaded`, `granted`, `spent`, `smsEnabled`, `canManage` |
+| `POST groups` | `businessId, name, branchIds?, validDays?, smsRequired?, dailyAmount?`. İlk grupta kasanın "Hediye kartı" ödeme yöntemi kendiliğinden açılır; yanıtta `paymentMethod` |
+| `PATCH groups/:id` | Aynı alanlar ve `archived`. Müşteri parası duran grup kaldırılamaz (409 `GIFT_GROUP_HAS_BALANCE`) |
+| `GET cards?businessId&groupId&batchId&q&state&page` | Kart listesi (50'lik sayfa) |
+| `POST cards/generate` | `requestId, groupId, count (1-5000), amount?, expiresOn?`. 16 haneli, tahmin edilemeyen numara |
+| `POST cards/import` | `requestId, groupId, cards: [{number, holderName?, phone?, amount?}]` (en çok 5000). Ya hepsi ya hiçbiri; hatada `rows` dosyadaki satır sıralarıdır |
+| `PATCH cards/:id` | `holderName, phone, expiresOn, blocked, blockedReason, number`. `number`: kayıp kartın yerine yeni numara, bakiye taşınır |
+| `POST cards/grant` | `requestId, groupId, cardIds?, amount, note`. `cardIds` yoksa gruptaki kullanılabilir bütün kartlar. Eksi tutar yalnız tek kartta |
+| `GET movements?businessId&groupId&cardId&branchId&kind&from&to&page` | Hareketler ve türüne göre toplamlar |
+| `GET cards/export`, `GET movements/export` | Aynı süzgeçler ve `format=xlsx,csv,pdf` |
+
+`requestId` tekrar gönderilirse iş ikinci kez yapılmaz, yanıtta `duplicate: true` gelir. Aynı kimlikle başka içerik 409 `REQUEST_ID_REUSED`.
+
+Dosyayı ekran okur, satırları `cards` olarak gönderir.
+
+### Günlük kart
+
+`dailyAmount` doluysa bakiye her iş günü başında bu tutara döner (0: sıfırlanır). Böyle karta para yüklenmez, çünkü ertesi gün silinirdi (409 `GIFT_CARD_DAILY`). Dünkü ödemenin iadesi bugünkü hakka eklenmez. Kartı olan grupta günlük bakiye açılıp kapatılamaz.
+
+## Satış ekranı: `/pos/gift-cards`
+
+| Uç | İş |
+|---|---|
+| `POST lookup {number}` | Bakiye, durum, son 20 hareket. `usable, validHere, smsRequired, canLoad, canReverse, phoneEnd` |
+| `POST :id/load` | `clientRequestId, amount, method, note?, sessionId?`. Nakit ve kart için ödeme alma yetkisi yeter; öteki yöntemler cari yönetme yetkisi ister |
+| `POST loads/:id/reverse` | `reason, sessionId?`. Ödeme silme yetkisi. Yüklenen para harcandıysa 409 `GIFT_CARD_BALANCE_LOW` |
+| `POST :id/code` | Kart sahibine SMS kodu (5 dakika, tek kullanım) |
+
+Ödeme, var olan komutladır: `PAY` + `provider: "GIFT_CARD"` yöntemi + `giftCardNumber` + (grup istiyorsa) `giftCardCode`. Bakiye yetmezse 422 `GIFT_CARD_BALANCE`, gövdede `balance`: ekran bu tutarı `mode: AMOUNT` ile alıp kalanı başka yöntemle tamamlayabilir. Yönetici onayıyla aşılamaz.
+
+Ödeme silinince ya da iade edilince para karta döner; kart kapalı ya da süresi dolmuş olsa da döner.
+
+On dakikada 10 yanlış numaradan sonra kasa 10 dakika bekler (429 `POS_COUPON_LOCKED`; kupon koduyla ortak sayaç).
+
+Ekran gelene kadar "Hediye kartı" yöntemine basılırsa sunucu "Kart numarasını okutun ya da yazın" der (400 `GIFT_CARD_REQUIRED`).
+
+## Eski sürüme dönüş
+
+Eski sürüm yeni tabloları okumaz. Dönülürse "Hediye kartı" yöntemi arşivlenir; eski sürüm onu sıradan cari yöntemi sayar. O arada kart ödemesi iade edilirse para cariye döner, karta dönmez.

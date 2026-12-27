@@ -359,10 +359,18 @@ export class PartiesService {
     return row;
   }
 
+  /** Hediye kartı grubunun carisi yalnız kartlarla değişir; satış ekranında cari olarak açılamaz, arşivlenemez. */
+  private async refuseGiftParty(tx: Tx, id: string) {
+    if (await tx.posGiftCardGroup.count({ where: { partyId: id } })) {
+      throw new ConflictException({ statusCode: 409, code: 'GIFT_CARD_PARTY', message: tmsg('Bu cari kart bir hediye kartı grubuna ait. Hediye kartları ekranından yönetilir.') });
+    }
+  }
+
   update(access: Access, id: string, dto: UpdatePartyDto) {
     requireAny(access, PARTY_WRITERS);
     return this.db.run(access, async (tx) => {
       const row = await this.load(tx, access, id, PARTY_WRITERS);
+      if (dto.posAccount || dto.isCustomer === false) await this.refuseGiftParty(tx, id);
       const data = this.normalize(dto);
       const name = (data.name as string | undefined) ?? row.name;
       const taxId = data.taxId !== undefined ? (data.taxId as string | null) : row.taxId;
@@ -414,6 +422,7 @@ export class PartiesService {
     requireAny(access, PARTY_WRITERS);
     return this.db.run(access, async (tx) => {
       const row = await this.load(tx, access, id, PARTY_WRITERS);
+      if (archived) await this.refuseGiftParty(tx, id);
       const branches = await tx.branch.findMany({ where: { businessId: row.businessId }, select: { id: true } });
       const today = dayIn(this.now(), 'Europe/Istanbul');
       const balance = (await partyBalances(tx, [id], branches.map((b) => b.id), today)).get(id);

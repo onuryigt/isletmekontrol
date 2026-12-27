@@ -49,3 +49,5 @@
 20270301279000_parcalama 34d79de86950c79aa5c4c5079c6f24ccf0150edff24d038794d9702982f4c8c7
 # Kampanyaya varsayılanı boş olan üye listesi; eski sürüm okumaz. Eski sürüme dönülecekse önce üye listesi dolu kampanyalar kapatılır; eski sürüm onları herkese uygular (docs/sozlesme/kisiye-ozel-kampanya.md).
 20270301279100_kisiye_ozel_kampanya d204fbe1a77010552ebdace585c196ef04ed79cb3c47a14aaf120bbcb928eaf1
+# Yalnız yeni tablolar (hediye kartı); eski sürüm okumaz. Eski sürüme dönülecekse hediye kartı ödeme yöntemi arşivlenir (docs/sozlesme/hediye-karti.md).
+20270301279200_hediye_karti 13484b8d50dd4dcee4a4a52fa825bc855cef8d6b55806a4963176bc47875a0a5

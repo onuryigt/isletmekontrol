@@ -818,6 +818,9 @@ export class TicketCommandDto {
   @IsOptional() @IsUUID() partyId?: string;
   /** PAY (ACCOUNT): anlaşmalı şirket çalışanının kart/sicil kodu; cari şirketten bulunur, şirket ve çalışan limitleri denetlenir. */
   @IsOptional() @IsString() @Length(2, 40) employeeCode?: string;
+  /** PAY (hediye kartı yöntemi): okutulan ya da yazılan kart numarası ve grup istiyorsa SMS kodu. */
+  @IsOptional() @IsString() @Length(4, 60) giftCardNumber?: string;
+  @IsOptional() @IsString() @Length(4, 8) giftCardCode?: string;
   /** PAY (STAFF_POINTS, PIN yolu): puanıyla alan personel ve PIN'i. QR yolu ayrı uçtan. */
   @IsOptional() @IsUUID() staffMembershipId?: string;
   @IsOptional() @IsString() @Length(4, 6) staffPin?: string;

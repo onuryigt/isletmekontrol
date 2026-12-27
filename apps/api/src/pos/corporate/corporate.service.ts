@@ -205,6 +205,7 @@ export class CorporateService {
         const p = await tx.ledgerParty.findUnique({ where: { id: partyId } });
         if (!p || p.businessId !== dto.businessId) throw new NotFoundException('Cari kart bulunamadı.');
         if (p.archivedAt) throw new ConflictException('Cari kart arşivde.');
+        if (await tx.posGiftCardGroup.count({ where: { partyId } })) throw new ConflictException({ statusCode: 409, code: 'GIFT_CARD_PARTY', message: tmsg('Bu cari kart bir hediye kartı grubuna ait. Hediye kartları ekranından yönetilir.') });
         const linked = await tx.corporateCompany.findUnique({ where: { partyId } });
         if (linked) throw new ConflictException({ statusCode: 409, code: 'CORPORATE_PARTY_IN_USE', message: 'Bu cari başka bir anlaşmalı şirkete bağlı.', companyId: linked.id });
         if (!p.posAccount || !p.allowNegative || !p.isCustomer) {
