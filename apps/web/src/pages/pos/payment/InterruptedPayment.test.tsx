@@ -1406,3 +1406,75 @@ it('onaylı veya paylaştırılmış nakit düz tutara çevrilmez, kasiyere güv
   expect(await screen.findByText(/Nakdi aldıysanız/)).toBeVisible();
   expect(screen.queryByRole('button', { name: /Para alındı, kaydet/ })).toBeNull();
 });
+
+it.each(['terminal', 'kasiyer', 'kilit'])('kayıp yanıt sorgusu sürerken %s değişirse önceki hesabı yayımlamaz', async change => {
+  const { rt, query } = await setup();
+  try {
+    await rt.rememberLostOp({ ...row, label: 'Nakit' });
+    let finish!: () => void;
+    const started = new Promise<void>(resolve => {
+      query.mockImplementationOnce(() => new Promise(done => { finish = () => done(paid); resolve(); }));
+    });
+    const checking = rt.checkLostOps();
+    await started;
+    if (change === 'terminal') rt.setTerminal('second');
+    if (change === 'kasiyer') rt.staff = { membershipId: 'other', name: 'Ayşe' };
+    if (change === 'kilit') rt.onLock();
+    finish();
+    await checking;
+    expect(rt.engine.knownTicket(row.ticketId)).toBeFalsy();
+    expect(rt.hasLostPayment(row.ticketId)).toBe(true);
+    expect(await rt.printReviews.list('k')).toMatchObject([{ opId: 'op' }]);
+    await rt.checkLostOps();
+    expect(query).toHaveBeenCalledOnce();
+    rt.setTerminal('k');
+    rt.registerSession({ sessionToken: 'staff', expiresAt: new Date(Date.now() + 60000).toISOString(),
+      staff: { membershipId: 'first', name: 'Mert', initials: 'M' } });
+    query.mockResolvedValue(paid);
+    await rt.checkLostOps();
+    expect(rt.engine.knownTicket(row.ticketId)?.version).toBe(2);
+    expect(rt.hasLostPayment(row.ticketId)).toBe(false);
+  } finally { rt.stop(); }
+});
+
+it('ödeme sonucu cihaza kaydedilirken görevli değişirse ekrana ve bildirimlere taşımaz', async () => {
+  const { rt, query } = await setup();
+  try {
+    await rt.rememberLostOp({ ...row, label: 'Nakit' });
+    query.mockResolvedValue(paid);
+    const ticket = vi.fn();
+    const events = vi.fn();
+    rt.onTicket(ticket);
+    rt.onUi(events);
+    vi.spyOn(rt.snapshots, 'saveTicket').mockImplementationOnce(async () => {
+      rt.staff = { membershipId: 'other', name: 'Ayşe' };
+    });
+    await rt.checkLostOps();
+    expect(rt.snapshots.saveTicket).toHaveBeenCalledOnce();
+    expect(ticket).not.toHaveBeenCalled();
+    expect(events).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'toast' }));
+    expect(rt.hasLostPayment(row.ticketId)).toBe(true);
+  } finally { rt.stop(); }
+});
+
+it('ana kasanın sonuç denetimi kilitlenirse bekler, yeni girişte aynı işlemi doğrular', async () => {
+  const { rt, query } = await setup();
+  try {
+    const key = 'hubChecks:k';
+    const pending = [{ opId: 'op', ticketId: 't', version: 2 }];
+    await rt.db.put('meta', pending, key);
+    query.mockImplementationOnce(async () => { rt.onLock(); return paid; });
+    const ticket = vi.fn();
+    rt.onTicket(ticket);
+    await rt.checkLostOps();
+    expect(query).toHaveBeenCalledOnce();
+    expect(ticket).not.toHaveBeenCalled();
+    expect(await rt.db.get('meta', key)).toEqual(pending);
+    rt.registerSession({ sessionToken: 'staff', expiresAt: new Date(Date.now() + 60000).toISOString(),
+      staff: { membershipId: 'first', name: 'Mert', initials: 'M' } });
+    query.mockResolvedValue(paid);
+    await rt.checkLostOps();
+    expect(ticket).toHaveBeenCalledTimes(1);
+    expect(await rt.db.get('meta', key)).toEqual([]);
+  } finally { rt.stop(); }
+});

@@ -1874,10 +1874,11 @@ export class OfflineRuntime {
   }
 
   // Ana kasadaki eski bakiye yeni bir ayırmaya açılmadan önce güncellenir.
-  private async publishSettlement(ticket: Ticket) {
+  private async publishSettlement(ticket: Ticket, current?: () => boolean) {
     this.engine.noteTicket(ticket);
     const latest = this.engine.knownTicket(ticket.id) ?? ticket;
     await this.snapshots.saveTicket(latest);
+    if (current && !current()) return;
     this.outbox.touch();
     for (const fn of [...this.ticketListeners]) fn(latest);
   }
@@ -1896,14 +1897,26 @@ export class OfflineRuntime {
 
   private async resolveLost() {
     const resolved = new Set<string>();
+    // Kilit veya yeniden giriş aynı kasiyerle bile yeni bir oturum başlatır.
+    // Eski oturumun cevabını yeni ekrana ya da başka terminale taşıma.
+    const staff = this.staff;
+    const token = this.o.getSessionToken();
+    const terminal = this.terminalId;
+    const owner = this.hubOwner;
+    const current = () => !!token && token === this.o.getSessionToken() && staff === this.staff &&
+      terminal === this.terminalId && owner === this.hubOwner && !this.queuePaused && !this.offline;
+    if (!current()) return;
     for (const op of await this.listLost()) {
       try {
-        const token = this.o.getSessionToken();
-        const current = () => !!token && token === this.o.getSessionToken() && op.membershipId === this.staff?.membershipId &&
-          (!op.terminalId || op.terminalId === this.terminalId) && !this.offline;
-        const st = await this.api(this.tokens.get(op.membershipId) ?? token).opStatus(op.opId);
+        if (!current()) break;
+        if (op.terminalId && op.terminalId !== terminal) continue;
+        // Eski, terminal bilgisi olmayan kayıtlar da etkin kasiyerle çelişmemeli.
+        if (staff ? op.membershipId !== staff.membershipId : terminal || op.terminalId) continue;
+        const st = await this.api(token).opStatus(op.opId);
+        if (!current()) break;
         if (op.terminalId && (await this.printReviews.list(op.terminalId)).some(row => row.opId === op.opId && (row.returnedBy || row.reservedHub || row.external))) continue;
-        if (st?.clientOpId !== op.opId || st.cashDiff || st.cashDiffRest || (st.ticketId && st.ticketId !== op.ticketId)) continue;
+        if (!current()) break;
+        if (st?.clientOpId !== op.opId || (st.hidden && !staff) || st.cashDiff || st.cashDiffRest || (st.ticketId && st.ticketId !== op.ticketId)) continue;
         const transferred = transferredPaymentProof(st, op.ticketId, op.methodId, op.amount, op.tip);
         if (st.hidden && st.applied && !transferred) continue;
         if (!transferred && st.applied && op.methodId && !paymentProof(st, op.ticketId, op.methodId, op.amount, op.tip)) continue;
@@ -1913,7 +1926,8 @@ export class OfflineRuntime {
         if (transferred) {
           if (!await this.paymentTransferred(op.ticketId, op.opId, current, st.payment?.status === 'SUCCESS') || !current()) continue;
         } else if (st.applied === true && st.ticket?.id === op.ticketId) {
-          await this.publishSettlement(st.ticket);
+          await this.publishSettlement(st.ticket, current);
+          if (!current()) break;
           this.ui({ type: 'toast', severity: 'warning', text: op.label + ' · İşlem kaydı bulundu. Yeniden tahsil etmeyin. Ödeme durumunu kontrol edin.' });
           void this.log.add('sent', op.label + ' · İşlem kaydı bulundu (' + ticketLabel(st.ticket) + ').');
         } else if (st.applied === false && st.abandoned?.at && st.ticketId === op.ticketId && !st.payment && (!st.ticket || st.ticket.id === op.ticketId)) {
@@ -1927,18 +1941,17 @@ export class OfflineRuntime {
       } catch { /* Keep unresolved until a later independent status check. */ }
     }
     if (resolved.size) await this.updateLost(resolved);
-    const terminal = this.terminalId;
-    const token = this.o.getSessionToken();
-    if (!token || !terminal) return;
+    if (!current() || !terminal) return;
     const key = 'hubChecks:' + terminal;
     for (const row of await this.db.get<SettlementCheck[]>('meta', key) ?? []) {
-      if (this.offline || this.terminalId !== terminal || token !== this.o.getSessionToken()) return;
+      if (!current()) return;
       const st = await this.api(token).opStatus(row.opId).catch(() => null);
       if (st?.clientOpId !== row.opId || st.applied !== true || st.cashDiff || st.cashDiffRest || !st.payment?.id ||
           !['SUCCESS', 'FAILED', 'VOIDED'].includes(st.payment.status) ||
           st.ticket?.id !== row.ticketId || st.ticket.version < row.version) continue;
-      if (this.terminalId !== terminal || token !== this.o.getSessionToken()) return;
-      await this.publishSettlement(st.ticket);
+      if (!current()) return;
+      await this.publishSettlement(st.ticket, current);
+      if (!current()) return;
       await this.db.updateMeta<SettlementCheck[]>(key, (rows = []) => rows.filter(r => r.opId !== row.opId));
     }
   }

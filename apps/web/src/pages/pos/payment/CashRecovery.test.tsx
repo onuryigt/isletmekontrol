@@ -317,3 +317,31 @@ it.each(['başka masa', 'yeni satış', 'başka görevli', 'başka terminal', 'a
     }
   } finally { rt.stop(); }
 });
+
+it('yanıt kaybolup işlem sorgulanırken masa değişirse eski ödeme yeni masaya yazılmaz', async () => {
+  const { rt, result, command, opStatus } = setup();
+  try {
+    let started!: () => void;
+    let release!: () => void;
+    const querying = new Promise<void>(resolve => { started = resolve; });
+    const pause = new Promise<void>(resolve => { release = resolve; });
+    opStatus.mockImplementationOnce(async () => { started(); await pause; throw new TypeError('offline'); });
+    let pending!: ReturnType<typeof result.current.runPay>;
+    await act(async () => {
+      pending = result.current.runPay(pay, options);
+      await querying;
+    });
+    act(() => result.current.switchTo({ ...ticket, id: 't2' }));
+    await act(async () => {
+      release();
+      await expect(pending).rejects.toMatchObject({ code: 'POS_PAY_UNKNOWN' });
+    });
+    const id = command.mock.calls[0][1].clientOpId;
+    expect(command).toHaveBeenCalledOnce();
+    expect(opStatus).toHaveBeenCalledWith(id);
+    expect(rt.outbox.size).toBe(0);
+    expect(await rt.printReviews.interrupted('first')).toMatchObject([{ ticketId: 't1', opId: id }]);
+    expect(result.current.server?.id).toBe('t2');
+    await expect(rt.verifyBeforePayment('t2')).resolves.toBeUndefined();
+  } finally { rt.stop(); }
+});
