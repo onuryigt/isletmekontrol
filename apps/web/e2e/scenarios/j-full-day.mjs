@@ -164,7 +164,11 @@ export default {
     await dialog.getByLabel('Kasada bırakılan (₺)').fill('500');
     await visible(dialog.getByText('Sayılan nakit ₺725,00'), 5_000);
     await dialog.getByRole('button', { name: 'Sayımı kaydet ve Z al' }).click();
-    await page.getByRole('button', { name: 'Günü kapat' }).click();
+    // İstek hiç çıkmadı, sunucu reddetti, özet açılmadı: üçü ayrı görünsün.
+    const closing = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/pos/day-end'), { timeout: 20_000 })
+      .catch((e) => { throw new Error(`gün sonu isteğine yanıt gelmedi: ${e.message}`); });
+    const [closed] = await Promise.all([closing, page.getByRole('button', { name: 'Günü kapat' }).click()]);
+    assert.ok(closed.ok(), `gün sonu reddedildi: ${closed.status()} ${await closed.text().catch(() => '')}`);
     await visible(page.getByText('Toplam fark ₺0,00'), 20_000, 'kapanış özeti');
     await visible(page.getByText('Nakit · Sayılan ₺725,00 · Beklenen ₺725,00 · Fark ₺0,00'), 5_000);
     await visible(page.getByText('Kart · Sayılan ₺130,00 · Beklenen ₺130,00 · Fark ₺0,00'), 5_000);
