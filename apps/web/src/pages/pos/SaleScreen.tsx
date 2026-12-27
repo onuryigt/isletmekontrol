@@ -228,8 +228,8 @@ export function SaleScreen({
       const open = rt.outbox.entries().find((e) => e.ticketId === want && e.kind === 'OPEN');
       let known = open ? rt.localTicket(open) : await rt.latestCachedTicket(want);
       let confirmed = false;
-      if (known && !open && !rt.offline) {
-        // Cihazdaki kopya eski olabilir: bu arada kapanan ya da masaya taşınan satış geri gelmez.
+      if (!open && !rt.offline) {
+        // Yerel kayıt eksik ya da eski olabilir. Açık listeyi beklemeden bu satışı doğrula.
         try {
           known = await api.getTicket(want);
           confirmed = true;
@@ -240,7 +240,7 @@ export function SaleScreen({
       }
       if (known && !confirmed && !(await visibleCached([known])).length) known = null;
       if (isQuick(known)) {
-        if (!occupiedRef.current) ticket.switchTo(known);
+        if (known.id === want && !occupiedRef.current && sessionStorage.getItem(activeKey) === want) ticket.switchTo(known);
       } else if (sessionStorage.getItem(activeKey) === want) sessionStorage.removeItem(activeKey);
     })().catch(() => undefined);
     // yalnız açılışta

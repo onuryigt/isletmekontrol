@@ -3,6 +3,7 @@
  * henüz gidememiştir. Ürün ekranda iki kez sayılmamalı, kesinti sürerse müşteriden iki katı para istenmemeli.
  */
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, expect, it } from 'vitest';
 
 import type { Ticket } from '../../lib/pos';
@@ -14,7 +15,12 @@ afterEach(() => {
   localStorage.clear();
 });
 
-it.each([['kısa dönüşte', false], ['sayfa yenilenince', true]])('yanıtı kaybolan ürün %s iki kez sayılmaz', async (_ad, yenile) => {
+it.each([
+  ['kısa dönüşte', false, false],
+  ['sayfa yenilenince', true, false],
+  ['cihaz deposu boşken sayfa yenilenince', true, true],
+] as const)('yanıtı kaybolan ürün %s iki kez sayılmaz', async (_ad, yenile, bosDepo) => {
+  const factory = new IDBFactory();
   const srv = offlineServer();
   const asil = srv.fetchImpl;
   let kayip = false; let kapali = false; let kilit = 0; let degistir: ((t: Ticket) => Ticket) | null = null;
@@ -31,7 +37,7 @@ it.each([['kısa dönüşte', false], ['sayfa yenilenince', true]])('yanıtı ka
     }
     return asil(input, init);
   }) as typeof fetch;
-  const ekran = renderPos(srv, { signedIn: true });
+  const ekran = renderPos(srv, { signedIn: true, factory });
   const ekle = (ad: string) => fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${ad}, ₺`) }));
   const toplam = () => screen.getByLabelText('Toplam').textContent;
   await screen.findByRole('button', { name: /^Çay, ₺/ }, uzun);
@@ -50,7 +56,10 @@ it.each([['kısa dönüşte', false], ['sayfa yenilenince', true]])('yanıtı ka
   kapali = true;
   const once = kilit;
   srv.net.down = false;
-  if (yenile) { ekran.unmount(); renderPos(srv, { signedIn: true }); } else window.dispatchEvent(new Event('online'));
+  if (yenile) {
+    ekran.unmount();
+    renderPos(srv, { signedIn: true, factory: bosDepo ? new IDBFactory() : factory });
+  } else window.dispatchEvent(new Event('online'));
   await waitFor(() => expect(kilit).toBeGreaterThan(once), uzun);
   await act(async () => { await new Promise((r) => setTimeout(r, 500)); });
   expect(toplam()).toContain('₺75,00');
