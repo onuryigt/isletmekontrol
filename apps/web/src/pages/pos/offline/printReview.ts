@@ -32,6 +32,8 @@ export interface PrintReview {
   amount: number;
   card: boolean;
   simpleCash?: boolean;
+  tendered?: number;
+  cashShare?: { parts: number; paidParts: number; nextShare: number };
   at: string;
 }
 

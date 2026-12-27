@@ -1212,3 +1212,99 @@ it.each(['SUCCESS', 'VOIDED', 'RETURNED'])('devredilen ve yöntemi değişen %s 
     status === 'SUCCESS' ? 'recorded' : status === 'RETURNED' ? 'reversed' : 'failed');
   expect(abandon).not.toHaveBeenCalled();
 });
+
+async function lostCash(member = 'first', share = false, supports = true) {
+  const ctx = await setup(member);
+  const { rt, query } = ctx;
+  const split = { mode: 'EQUAL' as const, parts: 2, paidParts: 0, nextShare: 3500 };
+  const entry = { ...row, simpleCash: !share, confirmation: true as const, methodId: 'cash',
+    expectedRemaining: share ? 7000 : 3500, ...(share && { cashShare: split }), tip: 50, tendered: 4000 };
+  await rt.printReviews.remove('k', 'op');
+  await rt.printReviews.restore(entry);
+  query.mockResolvedValue({ ...missing, acceptsCashStarter: supports });
+  const ticket = { id: 't', status: 'OPEN', remaining: entry.expectedRemaining, version: 4,
+    lines: [], payments: [], split: share ? { ...split } : null };
+  const command = vi.fn(async () => {
+    query.mockResolvedValue({ ...paid, ticket: { ...ticket, version: ticket.version + 1,
+      payments: [{ ...paid.payment, paymentMethodId: 'cash', tip: 50 }], remaining: ticket.remaining - entry.amount } });
+  });
+  const approvers = vi.fn().mockResolvedValue([{ membershipId: 'manager', name: 'Müdür' }]);
+  vi.mocked(rt.api).mockReturnValue({ command, approvers, getTicket: async () => ticket, opStatus: query } as never);
+  return { ...ctx, ticket, command, entry };
+}
+
+it('nakit payı aynı sırada ve aynı işlemle kaydeder, başka paya taşımaz', async () => {
+  const { rt, ticket, command, entry } = await lostCash('first', true);
+  ticket.split!.paidParts = 1;
+  expect(await rt.recoverCash(entry, 'first')).toBe(false);
+  expect(command).not.toHaveBeenCalled();
+  ticket.split!.paidParts = 0;
+  expect(await rt.recoverCash(entry, 'first')).toBe(true);
+  expect(command).toHaveBeenCalledWith('t', expect.objectContaining({
+    mode: 'SPLIT', clientOpId: 'op', amount: 3500, expectedRemaining: 7000, tip: 50, tendered: 4000,
+  }));
+  expect(command).not.toHaveBeenCalledWith('t', expect.objectContaining({ offline: true }));
+});
+
+it('nakit tutarını artan hesaba yalnız güncel sürümün onayıyla kaydeder', async () => {
+  const { rt, ticket, command, entry } = await lostCash();
+  ticket.remaining = 5600;
+  let accepted = '';
+  const onChange = (next: { key: string }) => { accepted = next.key; };
+  expect(await rt.recoverCash(entry, 'first', { onChange })).toBe(false);
+  expect(accepted).toBeTruthy();
+  ticket.version++;
+  expect(await rt.recoverCash(entry, 'first', { accepted, onChange })).toBe(false);
+  expect(command).not.toHaveBeenCalled();
+  expect(await rt.recoverCash(entry, 'first', { accepted })).toBe(true);
+  expect(command).toHaveBeenCalledWith('t', expect.objectContaining({
+    mode: 'AMOUNT', clientOpId: 'op', amount: 3500, expectedRemaining: 5600, tip: 50, version: 5,
+  }));
+});
+
+it('nakit devrinde sunucu desteği yoksa ilk kasiyere yönlendirir', async () => {
+  const { rt, entry, command } = await lostCash('other', false, false);
+  expect(await rt.recoverCash(entry, 'other')).toBe(false);
+  render(<InterruptedPayment rt={rt} terminalId="k" member="other" />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Kontrol et' }));
+  await screen.findByText(/Nakdi alan kasiyer/);
+  expect(screen.queryByRole('button', { name: /Para alındı, kaydet/ })).toBeNull();
+  expect(command).not.toHaveBeenCalled();
+});
+
+it('nakit devrinde yetkili PIN ile ilk kasiyeri ve işlem numarasını korur', async () => {
+  const { rt, command } = await lostCash('other');
+  command.mockRejectedValueOnce(new ApiError(403, 'Onay', 'POS_CHARGE_APPROVAL_REQUIRED'));
+  render(<InterruptedPayment rt={rt} terminalId="k" member="other" />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Kontrol et' }));
+  await userEvent.click(await screen.findByRole('button', { name: /Para alındı, kaydet/ }));
+  await screen.findByText('Müdür');
+  for (const name of '1234') await userEvent.click(screen.getByRole('button', { name }));
+  await userEvent.click(screen.getByRole('button', { name: 'Onayla' }));
+  await waitFor(async () => expect(await rt.printReviews.interrupted('k')).toHaveLength(0));
+  expect(command).toHaveBeenLastCalledWith('t', expect.objectContaining({
+    startedByMembershipId: 'first', amount: 3500, clientOpId: 'op', approval: { membershipId: 'manager', pin: '1234' },
+  }));
+});
+
+it('değişen nakit bakiyesinde kasiyer yeni kalanı görmeden PAY gönderilmez', async () => {
+  const { rt, ticket, command } = await lostCash();
+  ticket.remaining = 5600;
+  render(<InterruptedPayment rt={rt} terminalId="k" member="first" />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Kontrol et' }));
+  await userEvent.click(await screen.findByRole('button', { name: /Para alındı, kaydet/ }));
+  const confirm = await screen.findByRole('button', { name: /Yeni bakiyeyi onayla/ });
+  expect(screen.getByText(/Kayıttan sonra/)).toHaveTextContent(/56,00.*21,00/);
+  expect(command).not.toHaveBeenCalled();
+  await userEvent.click(confirm);
+  await waitFor(() => expect(command).toHaveBeenCalledTimes(1));
+  expect(command).toHaveBeenCalledWith('t', expect.objectContaining({ clientOpId: 'op', amount: 3500, tendered: 4000, expectedRemaining: 5600 }));
+});
+
+it('nakit devri yetki penceresi açıkken destek kalkarsa komutu göndermeden kilidi korur', async () => {
+  const { rt, command, entry, query } = await lostCash('other');
+  query.mockResolvedValue(missing);
+  expect(await rt.recoverCash(entry, 'other', { approval: { membershipId: 'manager', pin: '1234' } })).toBe(false);
+  expect(await rt.printReviews.interrupted('k')).toHaveLength(1);
+  expect(command).not.toHaveBeenCalled();
+});

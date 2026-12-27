@@ -31,6 +31,7 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
   const [missing, setMissing] = useState<string>();
   const [open, setOpen] = useState(false);
   const [chargePin, setChargePin] = useState<string>();
+  const [cashSupport, setCashSupport] = useState<string>();
   const [supports, setSupports] = useState<string>();
   const [changed, setChanged] = useState<{ scope: string; change: ChargeChange }>();
   const [pinFor, setPinFor] = useState<string>();
@@ -92,6 +93,7 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
               setDeviceSupport((result === 'missing' || result === 'closedCharge') && diff?.acceptsDeviceReturn === true
                 ? JSON.stringify([row.opId, member, terminalId]) : undefined);
               setDifference(result === 'difference' ? diff : undefined);
+              setCashSupport(result === 'missing' && diff?.acceptsCashStarter ? JSON.stringify([row.opId, member, terminalId]) : undefined);
               setSupports(result === 'missing' && diff?.acceptsStartedBy ? JSON.stringify([row.opId, member, terminalId]) : undefined);
             }
             if (result !== 'recorded' && result !== 'abandoned' && result !== 'failed' && result !== 'reversed') continue;
@@ -125,6 +127,7 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
       offline = rt.offline;
       setApprover(undefined);
       setMissing(undefined);
+      setCashSupport(undefined);
       setSupports(undefined);
       setDeviceSupport(undefined);
       setChargePin(undefined);
@@ -152,7 +155,8 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
   const sum = parts.reduce((n, part) => n + part.amount, 0);
   const defer = rt.offline && rt.db.persistent && !entry.abandonBy;
   const change = changed?.scope === scope ? changed.change : undefined;
-  const canRecord = (!remote && own) || (entry.external === 'CHARGED' && supports === scope);
+  const cash = rt.canRecoverCash(entry, member, true);
+  const canRecord = (cash && cashSupport === scope) || (!remote && own) || (entry.external === 'CHARGED' && supports === scope);
   const remoteAction = t('Yetkiliyle çöz', 'Review with manager');
   const recordExternal = async (approval?: RecordOptions['approval']) => {
     const current = () => rt.staff?.membershipId === member && rt.terminalId === terminalId;
@@ -162,15 +166,15 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
     setReason(undefined);
     try {
       let updated = false;
-      const ok = rt.canRecoverCash(entry, member) ? await rt.recoverCash(entry, member)
-        : await rt.recordExternal(entry, member, {
+      const options: RecordOptions = {
         accepted: change?.key, approval,
         onChange: next => {
           updated = true;
           setChanged({ scope, change: next });
           setChargePin(undefined);
         },
-      });
+      };
+      const ok = cash ? await rt.recoverCash(entry, member, options) : await rt.recordExternal(entry, member, options);
       if (updated || !current()) return;
       if (!ok) throw new Error();
       setChargePin(undefined);
@@ -252,6 +256,7 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
       setPinFor(undefined);
       setChargePin(undefined);
       setMissing(undefined);
+      setCashSupport(undefined);
       setSupports(undefined);
       setDeviceSupport(undefined);
       setDifference(undefined);
@@ -290,8 +295,12 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
         <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
           {new Date(entry.at).toLocaleString()} · <bdi>{remote ? entry.opId : entry.opId.slice(-8)}</bdi>
         </Typography>
+        {cash && !canRecord && missing === entry.opId && <Alert severity="warning">
+          {t('Nakdi alan kasiyer giriş yapıp kaydetmeli. Yeniden para almayın.', 'Ask the original cashier to sign in and record the cash. Do not collect again.')}
+        </Alert>}
         {change && missing === entry.opId && cannotRecord !== entry.opId && <Alert severity="warning">
-          {remote ? t('Bahşiş ve kişi dağılımı aktarılmaz. Yalnızca cihaz fişi tutarla eşleşiyorsa ve iade yapılmadıysa onaylayın.', 'Tips and guest allocations are excluded. Confirm only if the terminal slip matches the amount and no refund was made.')
+          {cash ? t('Hesap değişti. Alınan nakdi ve yeni bakiyeyi doğrulayın.', 'The bill changed. Verify the cash received and the new balance.')
+            : remote ? t('Bahşiş ve kişi dağılımı aktarılmaz. Yalnızca cihaz fişi tutarla eşleşiyorsa ve iade yapılmadıysa onaylayın.', 'Tips and guest allocations are excluded. Confirm only if the terminal slip matches the amount and no refund was made.')
             : t('Hesap veya ödeme dağılımı değişti. Çekilen tutar adisyona yazılacak.', 'Bill or allocation changed. The charge will be applied as an amount.')}
           {' '}{t('Kalan', 'Remaining')} {fmtMoney(change.remaining)} · {t('Kayıttan sonra', 'After recording')} {fmtMoney(change.remaining - entry.amount)}
           {change.split === 'EQUAL' ? ' ' + t('Eşit bölme sona erecek.', 'Equal split will end.')
@@ -335,8 +344,8 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
         {!remote && canRecord && !entry.returnedBy && !entry.closingExternal && cannotRecord !== entry.opId && entry.external && entry.recovery && !recorded && !entry.abandonBy && !rt.offline && missing === entry.opId &&
           <Button disabled={busy} onClick={() => void recordExternal()}>{change ? t('Tutar olarak kaydet', 'Record as amount')
             : own ? t('Karttan çekildi, kaydet', 'Already charged, record payment') : t('Önceki kasiyerin çekimini kaydet', 'Record previous cashier’s charge')} · {fmtMoney(entry.amount)}</Button>}
-        {missing === entry.opId && !rt.offline && !recorded && rt.canRecoverCash(entry, member) &&
-          <Button disabled={busy} onClick={() => void recordExternal()}>{t('Para alındı, kaydet', 'Record collected cash')} · {fmtMoney(entry.amount)}</Button>}
+        {missing === entry.opId && !rt.offline && !recorded && cash && canRecord &&
+          <Button disabled={busy} onClick={() => void recordExternal()}>{change ? t('Yeni bakiyeyi onayla ve kaydet', 'Confirm balance and record') : t('Para alındı, kaydet', 'Record collected cash')} · {fmtMoney(entry.amount)}</Button>}
         {!remote && entry.external !== 'CHARGED' && !recorded && !entry.abandonBy && difference?.clientOpId !== entry.opId && (defer || missing === entry.opId) &&
           <Button disabled={busy} onClick={() => void resolve()}>{defer
             ? t('Para alınmadı, bağlantıyı bekle', 'Not collected, wait for connection')
@@ -346,7 +355,7 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
     {chargePin === scope && open && !rt.offline && canRecord && (!own || remote) && <ApprovalDialog
       key={'charge' + scope}
       request={{ action: 'CHARGE_RECORD', amount: entry.amount, reasons: ['PERMISSION'], approvers: null,
-        actionLabel: remote ? remoteAction : t('Önceki kasiyerin çekimini kaydet', 'Record previous cashier’s charge'), details: [] }}
+        actionLabel: cash ? t('Önceki kasiyerin nakdini kaydet', 'Record previous cashier’s cash') : remote ? remoteAction : t('Önceki kasiyerin çekimini kaydet', 'Record previous cashier’s charge'), details: [] }}
       summary={[remote && entry.originTerminalName, entry.staffName, label].filter(Boolean).join(' · ')}
       loadApprovers={() => rt.paymentReviewApprovers(member, terminalId, 'CHARGE_RECORD')}
       onClose={() => { setChargePin(undefined); setChanged(undefined); }}

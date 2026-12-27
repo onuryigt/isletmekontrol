@@ -18,7 +18,7 @@ const pay = { type: 'PAY', paymentMethodId: 'cash', mode: 'AMOUNT', amount: 2000
 const options = { queue: false, cashFallback: true };
 afterEach(() => sessionStorage.clear());
 
-function setup(idbFactory: IDBFactory | null = new IDBFactory()) {
+function setup(idbFactory: IDBFactory | null = new IDBFactory(), initial = ticket) {
   const rt = new OfflineRuntime({
     idbFactory, apiBase: '/api', getDeviceToken: () => 'device', getSessionToken: () => 'staff',
     fetchImpl: async () => { throw new TypeError('offline'); },
@@ -29,13 +29,32 @@ function setup(idbFactory: IDBFactory | null = new IDBFactory()) {
   const command = vi.fn(async (_ticketId: string, _body: CommandBody) => { throw new TypeError('lost'); });
   const opStatus = vi.fn(async (_id: string) => { throw new TypeError('offline'); });
   const api = { command, opStatus } as unknown as PosApi;
-  const { result } = renderHook(() => useTicket(api, new Map(), { retryDelays: [] }, undefined, ticket), {
+  const { result } = renderHook(() => useTicket(api, new Map(), { retryDelays: [] }, undefined, initial), {
     wrapper: ({ children }: { children: ReactNode }) => <OfflineProvider rt={rt}>{children}</OfflineProvider>,
   });
   return { rt, command, opStatus, result };
 }
 
 describe('Yanıtı kaybolan nakit ödeme', () => {
+  it('yanıt kaybından sonra aynı terminalde eşit payı, bahşişi ve alınan nakdi korur', async () => {
+    const idb = new IDBFactory();
+    const split = { mode: 'EQUAL' as const, parts: 2, paidParts: 0, nextShare: 3500 };
+    const initial = { ...ticket, pendingTotal: 0, split };
+    const first = setup(idb, initial);
+    await act(async () => {
+      await expect(first.result.current.runPay({ ...pay, mode: 'SPLIT', amount: 3500, tip: 50, tendered: 4000 }, options))
+        .rejects.toMatchObject({ code: 'POS_PAY_UNKNOWN' });
+    });
+    expect(first.rt.outbox.size).toBe(0);
+    sessionStorage.clear();
+    const { rt } = setup(idb, initial);
+    await rt.db.ready;
+    const [entry] = await rt.printReviews.interrupted('first');
+    expect(entry).toMatchObject({ opId: first.command.mock.calls[0][1].clientOpId, expectedRemaining: 7000,
+      amount: 3500, tip: 50, tendered: 4000, cashShare: { parts: 2, paidParts: 0, nextShare: 3500 } });
+    expect(rt.canRecoverCash(entry, 'staff')).toBe(true);
+  });
+
   it('canlı güncelleme gelse de ilk bakiyeyi ve işlem kimliğini korur', async () => {
     const { rt, command, opStatus, result } = setup();
     const submit = vi.spyOn(rt, 'submit').mockImplementation(async entry => ({

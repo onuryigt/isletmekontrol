@@ -139,6 +139,7 @@ export interface ReplayResult {
 export interface OpStatus {
   hidden?: boolean;
   acceptsStartedBy?: boolean;
+  acceptsCashStarter?: boolean;
   acceptsDeviceReturn?: boolean;
   abandoned?: { at: string; byName: string; returnedOnDevice?: { at: string; byName: string; approvedBy: string } | null };
   clientOpId: string;

@@ -1509,31 +1509,60 @@ export class OfflineRuntime {
     return true;
   }
 
-  canRecoverCash(row: PrintReview, member: string) {
-    if (row.membershipId !== member || !row.confirmation || !row.methodId || row.card || row.external ||
-        row.abandonBy || row.returnedBy || row.originTerminalId || row.reservedHub || row.simpleCash === false ||
-        !Number.isSafeInteger(row.amount) || row.amount <= 0) return false;
+  canRecoverCash(row: PrintReview, member: string, allowOther = false) {
+    if ((!allowOther && row.membershipId !== member) || !row.membershipId || !row.confirmation || !row.methodId || row.card || row.external ||
+        row.abandonBy || row.returnedBy || row.originTerminalId || row.reservedHub ||
+        !Number.isSafeInteger(row.amount) || row.amount <= 0 ||
+        !Number.isSafeInteger(row.tip ?? 0) || (row.tip ?? 0) < 0) return false;
+    if (row.tendered !== undefined && (!Number.isSafeInteger(row.tendered) || row.tendered < row.amount + (row.tip ?? 0))) return false;
+    const share = row.cashShare;
+    if (share) return row.simpleCash === false && Number.isSafeInteger(share.parts) && share.parts >= 2 &&
+      Number.isSafeInteger(share.paidParts) && share.paidParts >= 0 && share.paidParts < share.parts &&
+      row.amount === share.nextShare && row.expectedRemaining != null;
+    if (row.simpleCash === false) return false;
     // Önceki sürümde nakit işareti yoktu. Yöntemi tahmin etme.
     return row.simpleCash === true || (['DINE_IN', 'TAKEAWAY'] as const).some(mode =>
       readCachedPackage(row.terminalId, mode)?.paymentMethods?.some(m => m.id === row.methodId && m.kind === 'CASH'));
   }
 
-  async recoverCash(row: PrintReview, member: string) {
+  async recoverCash(row: PrintReview, member: string, options: RecordOptions = {}) {
     const token = this.o.getSessionToken();
+    const other = member !== row.membershipId;
     const current = () => !!token && this.o.getSessionToken() === token && this.staff?.membershipId === member &&
       this.terminalId === row.terminalId && !this.offline && !this.outbox.forTicket(row.ticketId).length &&
-      this.canRecoverCash(row, member);
-    if (!row.methodId || !current() || await this.inspectPaymentReview(row, member) !== 'missing' || !current()) return false;
+      !this.hub.mirror.get(row.ticketId)?.priceIncomplete && this.canRecoverCash(row, member, true);
+    let supportsStarter = false;
+    const probe = (status: OpStatus) => { supportsStarter = status.acceptsCashStarter === true; };
+    if (!row.methodId || !current() || await this.inspectPaymentReview(row, member, false, undefined, false, probe) !== 'missing' ||
+        !current() || (other && !supportsStarter)) return false;
     const api = this.api(token);
     const ticket = await api.getTicket(row.ticketId);
     const left = ticket.remaining ?? ticket.total - ticket.paidTotal;
-    if (ticket.id !== row.ticketId || ticket.status !== 'OPEN' || ticket.pendingTotal || ticket.split ||
-        !Number.isSafeInteger(left) || left < row.amount || (row.expectedRemaining != null && row.expectedRemaining !== left)) return false;
+    if (!current() || ticket.id !== row.ticketId || ticket.status !== 'OPEN' || ticket.pendingTotal || ticket.localPriceIssue ||
+        ticket.needsGuestCount || !Number.isSafeInteger(ticket.version) || !Number.isSafeInteger(left) || left < row.amount) return false;
+    const share = row.cashShare;
+    if (share) {
+      if (ticket.split?.mode !== 'EQUAL' || ticket.split.parts !== share.parts ||
+          ticket.split.paidParts !== share.paidParts || ticket.split.nextShare !== share.nextShare ||
+          row.expectedRemaining !== left) return false;
+    } else if (ticket.split) return false;
+    if ((row.expectedRemaining != null && row.expectedRemaining !== left) || options.accepted) {
+      const key = JSON.stringify([row.opId, member, row.methodId, row.amount, row.tip, ticket.id, ticket.version, left]);
+      if (key !== options.accepted) {
+        options.onChange?.({ key, remaining: left, allocated: false });
+        return false;
+      }
+    }
     const stored = (await this.printReviews.interrupted(row.terminalId)).find(item => item.opId === row.opId);
-    if (!stored || !current() || !this.canRecoverCash(stored, member) || stored.ticketId !== row.ticketId ||
+    if (!stored || !current() || !this.canRecoverCash(stored, member, true) || stored.ticketId !== row.ticketId ||
+        stored.tendered !== row.tendered || stored.membershipId !== row.membershipId || stored.expectedRemaining !== row.expectedRemaining ||
+        JSON.stringify(stored.cashShare) !== JSON.stringify(share) ||
         stored.methodId !== row.methodId || stored.amount !== row.amount || stored.tip !== row.tip || stored.at !== row.at) return false;
-    // Sunucu bu biçimde yalnız nakit kabul eder. İlk istek gecikse bile işlem numarası değişmez.
-    await api.command(row.ticketId, { type: 'PAY', mode: 'AMOUNT', offline: true, clientAt: row.at,
+    // Aynı işlem anahtarını koru. Pay ve kasiyer devri sunucuda çevrimiçi denetlenir.
+    await api.command(row.ticketId, { type: 'PAY', mode: share ? 'SPLIT' : 'AMOUNT',
+      ...(row.tendered !== undefined && { tendered: row.tendered }),
+      ...(!share && !other && { offline: true, clientAt: row.at }),
+      ...(other && { startedByMembershipId: row.membershipId, ...(options.approval && { approval: options.approval }) }),
       version: ticket.version, clientOpId: row.opId, amount: row.amount, paymentMethodId: row.methodId,
       expectedRemaining: left, ...(row.tip && { tip: row.tip }) });
     if (!current() || await this.inspectPaymentReview(row, member) !== 'recorded' || !current()) return false;

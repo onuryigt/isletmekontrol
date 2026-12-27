@@ -790,10 +790,15 @@ export function useTicket(
         }
         throw new ApiError(409, 'Hesap değişti. Kartı yeniden çekmeyin.', 'POS_PAY_CHANGED');
       }
+      // Pay yalnız çevrimiçi yeniden doğrulanabilir. Düz nakit kuyruğuna dönüştürme.
+      const cashShare = o.cashFallback && !cmd.approval && cmd.mode === 'SPLIT' && !cmd.lines?.length &&
+        !cmd.splitLabel && seen?.split?.mode === 'EQUAL' && seen.split.nextShare === cmd.amount
+        ? { parts: seen.split.parts, paidParts: seen.split.paidParts, nextShare: seen.split.nextShare } : undefined;
       const simpleCash = !!o.cashFallback && !cmd.approval && (!cmd.mode || cmd.mode === 'AMOUNT' || cmd.mode === 'FULL') && !cmd.lines?.length;
       const opId = prepared?.opId ?? newOpId();
       return rt.printReviews.confirm({
-        ...(!o.queue && !o.card && { simpleCash, expectedRemaining }),
+        ...(!o.queue && !o.card && { simpleCash, expectedRemaining, ...(cashShare && { cashShare }),
+          ...((cashShare || simpleCash) && cmd.tendered !== undefined && { tendered: cmd.tendered }) }),
         ...(cmd.externalCardConfirmed && { external: 'CHARGED' as const, reservedHub: !!prepared,
           expectedRemaining, scope: seen ? externalScope(seen) : undefined, recovery: recoveryFields(cmd) }),
         terminalId, opId, ticketId, membershipId: staff.membershipId, staffName: staff.name, ticket: rt.ticketName(ticketId),
