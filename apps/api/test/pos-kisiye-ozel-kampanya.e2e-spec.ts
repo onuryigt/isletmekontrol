@@ -228,4 +228,21 @@ describe('Kişiye özel kampanya', () => {
     expect((await a.t.get('/pos/terminal/promotions').query({ ticketId: t.id }).expect(200)).body.customerRights).toEqual([]);
     expect((await open(PHONE)).total).toBe(1000);
   });
+
+  it('kampanyasız adisyonun müşterisi silinince numaranın yeni sahibine açık indirimler gelmez', async () => {
+    const PHONE = '05321110010';
+    const old = await member(a, 'Eski Sahip', PHONE);
+    let t = await open(PHONE);
+    expect(t.total).toBe(10000);
+    await a.api.delete(`/loyalty/members/${old}`).expect((x) => { if (x.status >= 300) throw new Error(`silme ${x.status} ${x.text}`); });
+    const heir = await member(a, 'Numaranın Sahibi', PHONE);
+    await a.api.post(PROMOS).send({ ...body(), name: 'Sahibin indirimi', effectValue: 9000, memberIds: [heir] }).expect(201);
+    const { memberIds: _m, customerLimit: _c, customerLimitDays: _d, ...open_ } = body();
+    const everyone = (await a.api.post(PROMOS).send({ ...open_, name: 'Kayıtlı müşteri', effectValue: 1000, requireCustomer: true }).expect(201)).body.id;
+    t = (await a.kit.cmd(a.t, t, { type: 'ADD_ITEM', menuItemId: a.item, quantity: 1 })).ticket;
+    expect(t.total).toBe(20000);
+    expect(JSON.stringify(t.promotions)).not.toContain('Sahibin indirimi');
+    const { businessId: _b, ...edit } = { ...open_, name: 'Kayıtlı müşteri', requireCustomer: true };
+    await a.api.put(`${PROMOS}/${everyone}`).send({ ...edit, active: false }).expect(200);
+  });
 });

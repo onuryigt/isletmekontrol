@@ -98,6 +98,18 @@ describe('Yerel merkez: ana kasa üzerinden nakit ödeme', () => {
     await k?.app.close();
   });
 
+  it('cihazdan iade edildiği beyan edilen kimlikle ana kasadan gelen nakit adisyona işlenmez, bir kez farka yazılır', async () => {
+    const t = await ticketWith([pide]);
+    const body = pay(t, 12000, 12000);
+    await s.M().post(`/pos/ops/${body.clientOpId}/abandon`).send({
+      ticketId: t.id, startedByMembershipId: s.waiter.membershipId, amount: 12000, returnedOnDevice: true, approval: { membershipId: s.manager.membershipId, pin: '8642' },
+    }).expect(200);
+    for (let i = 0; i < 2; i++) expect(await one(k2Pay(t, body))).toMatchObject({ status: 'ok', ticket: { status: 'OPEN', paidTotal: 0 } });
+    expect(await payments(t.id)).toEqual([]);
+    // Nakit kaybolmaz: denetlenmek üzere bir kez farka yazılır.
+    expect(await diffs(body.clientOpId)).toEqual([expect.objectContaining({ amount: 12000, resolution: 'KEPT', reason: 'PAYMENT_ABANDONED' })]);
+  });
+
   it('ikinci kasanın nakdi asıl cihaz ve personel adına işlenir; para üstü, çevrimdışı işaret, ana kasa taşıyan', async () => {
     const t = await ticketWith([pide]);
     const body = pay(t, 12000, 12000, { tendered: 20000 });

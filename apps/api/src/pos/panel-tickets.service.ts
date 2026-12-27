@@ -111,6 +111,7 @@ export const EVENT_LABEL: Record<string, string> = {
   REMOVE_PROMOTION: 'Kampanya kaldırıldı',
   PROMO_LOST: 'Kampanya hakkı bitti',
   PAYMENT_ABANDONED: 'Yanıtı kaybolan ödeme "alınmadı" diye kapatıldı',
+  PAYMENT_DEVICE_RETURNED: 'Kart tutarı ödeme cihazından iade edildi',
   RESERVATION: 'Rezervasyon oturtuldu',
 };
 
