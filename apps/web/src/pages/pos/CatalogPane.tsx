@@ -396,6 +396,7 @@ const ProductGrid = memo(function ProductGrid({
   hasItems,
   items,
   error,
+  onRetry,
   query,
   colors,
   category,
@@ -413,6 +414,7 @@ const ProductGrid = memo(function ProductGrid({
   hasItems: boolean;
   items: SaleItem[];
   error: unknown;
+  onRetry?(): Promise<void>;
   query: string;
   colors: ReadonlyMap<string, string>;
   category?: string;
@@ -429,6 +431,7 @@ const ProductGrid = memo(function ProductGrid({
   const ring = useFocusRing();
   const { t } = useLanguage();
   const fallback = ds.line2;
+  const [retrying, setRetrying] = useState(false);
   // D1-8: uzun basma (550 ms) ayrıntı penceresini açar; ardından gelen tıklama eklemez.
   const press = useRef<{ timer?: ReturnType<typeof setTimeout>; fired: boolean }>({ fired: false });
   const cancelPress = () => clearTimeout(press.current.timer);
@@ -446,7 +449,16 @@ const ProductGrid = memo(function ProductGrid({
     return (
       <Box sx={{ display: 'grid', placeItems: 'center', textAlign: 'center', py: 8, px: 2 }}>
         {error ? (
-          <Alert severity="warning">{errorText(error)}</Alert>
+          <Alert severity="warning" action={onRetry && (
+            <Button color="inherit" disabled={retrying} sx={{ minHeight: 44 }} onClick={async () => {
+              setRetrying(true);
+              try { await onRetry(); } finally { setRetrying(false); }
+            }}>
+              {t('Tekrar dene', 'Try again')}
+            </Button>
+          )}>
+            {errorText(error)}
+          </Alert>
         ) : (
           <Box>
             <Typography variant="h6" component="p" fontWeight={700}>
@@ -745,6 +757,7 @@ export function CatalogPane({
   subtract,
   loading,
   error,
+  onRetry,
   nav,
   category,
   sub,
@@ -765,6 +778,7 @@ export function CatalogPane({
   subtract?: ReadonlyMap<string, () => void>;
   loading: boolean;
   error: unknown;
+  onRetry?(): Promise<void>;
   /** Alt kategori çipleri için (POS-1b). */
   nav?: CatalogNav;
   category?: string;
@@ -810,6 +824,7 @@ export function CatalogPane({
       hasItems={allItems.length > 0}
       items={shownItems}
       error={error}
+      onRetry={onRetry}
       query={shownQuery}
       colors={colors}
       category={category}

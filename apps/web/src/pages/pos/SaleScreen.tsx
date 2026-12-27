@@ -1576,6 +1576,7 @@ export function SaleScreen({
           query={query}
           onAdd={addItem}
           inTicket={inTicket}
+          onRetry={refreshPkg}
           loading={pkgLoading}
           error={pkgError}
           nav={nav}
