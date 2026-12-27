@@ -24,6 +24,7 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
   const [entry, setEntry] = useState<PrintReview>();
   const [approver, setApprover] = useState<string>();
   const [cannotRecord, setCannotRecord] = useState<string>();
+  const [deviceSupport, setDeviceSupport] = useState<string>();
   const [returnFor, setReturnFor] = useState<string>();
   const [returnConflict, setReturnConflict] = useState<string>();
   const [closedCharge, setClosedCharge] = useState<string>();
@@ -88,6 +89,8 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
                 if (!current()) return;
                 setCannotRecord(blocked ? row.opId : undefined);
               }
+              setDeviceSupport((result === 'missing' || result === 'closedCharge') && diff?.acceptsDeviceReturn === true
+                ? JSON.stringify([row.opId, member, terminalId]) : undefined);
               setDifference(result === 'difference' ? diff : undefined);
               setSupports(result === 'missing' && diff?.acceptsStartedBy ? JSON.stringify([row.opId, member, terminalId]) : undefined);
             }
@@ -123,6 +126,7 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
       setApprover(undefined);
       setMissing(undefined);
       setSupports(undefined);
+      setDeviceSupport(undefined);
       setChargePin(undefined);
       setChanged(undefined);
       void check();
@@ -137,7 +141,8 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
   const local = own || member === approver;
   const allowed = local || (!rt.offline && missing === entry.opId) || busy;
   const scope = JSON.stringify([entry.opId, member, terminalId]);
-  const returning = returnFor === scope && entry.external === 'CHARGED' && own;
+  const deviceSupported = deviceSupport === scope;
+  const returning = returnFor === scope && entry.external === 'CHARGED' && (own || deviceSupported);
   const remote = !!entry.originTerminalId;
   const source = remote && <>{entry.external === 'CHARGED' ? t('Çekimi bildiren kasa', 'Reporting till') : t('İşlemi başlatan kasa', 'Originating till')} · <bdi>{entry.originTerminalName || t('Diğer kasa', 'Other till')}</bdi></>;
   const recorded = !!rt.outbox.byOp(entry.opId);
@@ -190,7 +195,7 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
   const resolve = async (approval?: { membershipId: string; pin: string }) => {
     const current = () => rt.staff?.membershipId === member && rt.terminalId === terminalId;
     if (busy || !allowed || !current() || rt.outbox.byOp(entry.opId)) return;
-    if (entry.external === 'CHARGED' && (!returning || rt.offline || cannotRecord !== entry.opId || missing !== entry.opId)) return;
+    if (entry.external === 'CHARGED' && (!returning || rt.offline || (remote ? !deviceSupported : cannotRecord !== entry.opId) || missing !== entry.opId)) return;
     setBusy(true);
     try {
       if (rt.offline && !own && (await rt.snapshots.loadOps(terminalId, member))?.ops.can.approve !== true) throw new Error();
@@ -206,7 +211,7 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
           rt.printReviews.refresh();
           return;
         }
-        if (result === 'reviewReturn') { setReturnConflict(entry.opId); return; }
+        if (result === 'reviewReturn') { setPinFor(undefined); setReturnConflict(entry.opId); return; }
         if (result !== 'recorded' && result !== 'abandoned' && result !== 'failed' && result !== 'reversed' && result !== 'localRejected') throw new Error();
         if (returning) await rt.log.add('report', `${label} · Harici cihaz iptal/iade teyidi · ${entry.opId} · ${member}`);
         await rt.log.add('report', `${label} · ${result === 'localRejected' ? 'Çekim yapılmadı, yerelde kapatıldı' : result} · ${entry.opId} · ${entry.membershipId} → ${member}`);
@@ -247,6 +252,7 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
       setChargePin(undefined);
       setMissing(undefined);
       setSupports(undefined);
+      setDeviceSupport(undefined);
       setDifference(undefined);
       setReason(undefined);
       setError(false);
@@ -264,6 +270,8 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
     <Dialog open={allowed && open && pinFor !== scope && chargePin !== scope} onClose={() => setOpen(false)} aria-labelledby="print-review-title">
       <DialogTitle id="print-review-title">{label}</DialogTitle>
       <DialogContent>
+        {remote && entry.awaitingDeviceReport && returnConflict !== entry.opId && <Alert severity="warning">{t('Cihaz iadesi bildirildi. Sunucu onayı bekleniyor. Tekrar iade yapmayın.', 'Device return reported. Waiting for server confirmation. Do not refund again.')}</Alert>}
+        {remote && returnConflict === entry.opId && <Alert severity="error">{t('Çekim sunucuda kayıtlı. Cihaz iadesini yöneticiyle karşılaştırın. Tekrar iade yapmayın.', 'Charge recorded on server. Reconcile with a manager. Do not refund again.')}</Alert>}
         {remote ? <Alert severity="warning" sx={{ overflowWrap: 'anywhere' }}>
           <strong>{source}</strong>
           <Typography>{t('İşlemi o kasada kontrol edin. Kasaya erişemiyorsanız cihaz fişini ve işlem numarasını yöneticiye iletin.', 'Check the transaction on that till. If it is unavailable, give the terminal slip and transaction reference to a manager.')}</Typography>
@@ -310,11 +318,15 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
       <DialogActions sx={{ flexWrap: 'wrap', '& button': { minHeight: 48 } }}>
         {nextRecord}
         <Button disabled={busy} onClick={() => setOpen(false)}>{t('Sonra', 'Later')}</Button>
-        {!remote && own && cannotRecord === entry.opId && !recorded && !rt.offline && missing === entry.opId && returnConflict !== entry.opId &&
-          <Button disabled={busy} onClick={() => returning ? void resolve() : setReturnFor(scope)}>{returning
+        {entry.external === 'CHARGED' && (remote ? deviceSupported : own && cannotRecord === entry.opId) && !recorded && !rt.offline && missing === entry.opId && returnConflict !== entry.opId &&
+          <Button disabled={busy} onClick={() => {
+            if (!returning) { setChanged(undefined); setReturnFor(scope); }
+            else if (deviceSupported) setPinFor(scope);
+            else void resolve();
+          }}>{returning
             ? t('Cihaz fişini kontrol ettim, iptal veya iade tamamlandı', 'I checked the receipt and confirmed the reversal')
             : t('Cihazdaki iptal veya iadeyi bildir', 'Report terminal reversal')}</Button>}
-        {remote && canRecord && !recorded && !rt.offline && missing === entry.opId && !entry.abandonBy && !entry.returnedBy &&
+        {remote && !returning && returnConflict !== entry.opId && canRecord && !recorded && !rt.offline && missing === entry.opId && !entry.abandonBy && !entry.returnedBy &&
           <Button disabled={busy} onClick={() => change ? setChargePin(scope) : void recordExternal()}>
             {change ? t('Fişi doğruladım, hesaba yaz', 'Slip verified, record payment') : remoteAction} · {fmtMoney(entry.amount)}
           </Button>}
@@ -340,7 +352,7 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
       key={scope}
       request={{ action: 'PAYMENT_ABANDONED', amount: entry.amount, reasons: ['PERMISSION'], approvers: null,
         actionLabel: returning ? t('Cihaz iadesini doğrula', 'Confirm terminal refund') : t('Para alınmadı, işlemi kapat', 'Not collected, close attempt'), details: [] }}
-      summary={label}
+      summary={[entry.originTerminalName, label].filter(Boolean).join(' · ')}
       loadApprovers={() => rt.paymentReviewApprovers(member, terminalId)}
       onClose={() => { setPinFor(undefined); setReturnFor(undefined); }}
       onSubmit={resolve}

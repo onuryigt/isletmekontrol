@@ -374,7 +374,7 @@ export class OfflineRuntime {
               items.some(item => JSON.parse(item)[0] === e.opId) ? items : [...items.slice(-511), identity]);
             return ids.includes(identity);
           }
-          if (this.terminalId !== terminalId || row.abandonBy || row.ticketId !== e.ticketId || row.originTerminalId !== originTerminalId ||
+          if (this.terminalId !== terminalId || row.awaitingDeviceReport || row.abandonBy || row.ticketId !== e.ticketId || row.originTerminalId !== originTerminalId ||
               row.membershipId !== e.membershipId || row.amount !== amount || row.methodId !== e.cmd.paymentMethodId ||
               row.expectedRemaining !== e.cmd.expectedRemaining) return false;
           if (row.external === 'CHARGED' && result.status !== 'SUCCESS') {
@@ -1484,6 +1484,46 @@ export class OfflineRuntime {
     let status = await api.opStatus(row.opId).catch(() => null);
     if (!current() || status?.clientOpId !== row.opId || (status.ticketId && status.ticketId !== ticketId) ||
         (status.type && status.type !== 'PAY')) return 'unknown';
+    // Düz kapatma cihazda paranın geri verildiğini kanıtlamaz. Yeni sunucuda
+    // iki kasa da aynı yetkili beyanını okur; bu uç bankaya iade göndermez.
+    const charged = row.external === 'CHARGED' && row.confirmation;
+    const needsReport = charged && returned && abandon && status.acceptsDeviceReturn === true;
+    if (charged && status.applied === false && !status.payment && !status.cashDiff && !status.cashDiffRest &&
+        !status.print && (!status.ticket || status.ticket.id === ticketId) &&
+        (needsReport || status.abandoned?.returnedOnDevice)) {
+      if (!status.abandoned?.returnedOnDevice) {
+        if (!approval?.membershipId || !approval.pin || this.outbox.byOp(row.opId) ||
+            (status.abandoned ? status.ticketId !== ticketId || !status.abandoned.at : status.ticket ||
+              !(Date.now() - Date.parse(row.at) >= PAYMENT_REVIEW_DELAY_MS))) return 'unknown';
+        // Sunucu yanıtı kaybolursa kaydı ödeme olarak yeniden göndermeyi önle.
+        await this.printReviews.confirmDeviceReturn(row, member, true);
+        if (!current()) return 'unknown';
+        status = await api.abandonPayment(row.opId, { ticketId, startedByMembershipId: row.membershipId,
+          amount: row.amount, approval, returnedOnDevice: true });
+        if (!current() || status?.clientOpId !== row.opId || status.ticketId !== ticketId ||
+            (status.type && status.type !== 'PAY')) return 'unknown';
+        if (status.applied === true) return 'reviewReturn';
+      }
+      const report = status.abandoned?.returnedOnDevice;
+      if (status.applied !== false || status.ticketId !== ticketId || status.payment || status.print ||
+          status.cashDiff || status.cashDiffRest || (status.ticket && status.ticket.id !== ticketId) ||
+          !status.abandoned?.at || !report || typeof report.at !== 'string' || !Number.isFinite(Date.parse(report.at)) ||
+          typeof report.byName !== 'string' || !report.byName.trim() ||
+          typeof report.approvedBy !== 'string' || !report.approvedBy.trim()) return 'unknown';
+      if (row.originTerminalId) {
+        const ticket = await api.getTicket(ticketId);
+        if (!current() || ticket.id !== ticketId || !Number.isSafeInteger(ticket.version) ||
+            ticket.version < (this.engine.knownTicket(ticketId)?.version ?? 0)) return 'unknown';
+        await this.publishSettlement(ticket);
+      }
+      return current() ? 'reversed' : 'unknown';
+    }
+    if (charged && status.applied === false && status.acceptsDeviceReturn === true &&
+        status.abandoned?.at && status.ticketId === ticketId && !status.payment && !status.cashDiff && !status.cashDiffRest) {
+      onStatus?.(status);
+      return 'closedCharge';
+    }
+    if (status.applied === false && ((returned && approval) || (row.awaitingDeviceReport && !status.acceptsDeviceReturn))) return 'unknown';
     if (status.applied === false && !status.abandoned && !status.ticket && !status.payment && !status.cashDiff && !status.cashDiffRest && !status.print &&
         !this.outbox.byOp(row.opId) && Date.now() - Date.parse(row.at) >= PAYMENT_REVIEW_DELAY_MS) {
       if (row.external === 'ASK' && row.closingExternal && row.lastCloseAt !== undefined) {

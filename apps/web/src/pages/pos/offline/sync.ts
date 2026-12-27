@@ -138,7 +138,8 @@ export interface ReplayResult {
 /** POS-10b: `GET /pos/ops/:clientOpId` yanıtı. */
 export interface OpStatus {
   acceptsStartedBy?: boolean;
-  abandoned?: { at: string; byName: string };
+  acceptsDeviceReturn?: boolean;
+  abandoned?: { at: string; byName: string; returnedOnDevice?: { at: string; byName: string; approvedBy: string } | null };
   clientOpId: string;
   applied: boolean;
   type?: string;

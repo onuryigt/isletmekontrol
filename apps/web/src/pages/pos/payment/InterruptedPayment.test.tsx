@@ -904,3 +904,66 @@ it('uzak çekimde işlem diğer kasada kapanmışsa açık kalan onay ekranı ta
   expect(command).not.toHaveBeenCalled();
   await expect(rt.verifyBeforePayment('t')).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
 });
+
+const deviceReport = { at: '2026-12-27T10:10:00Z', byName: 'Ada', approvedBy: 'Müdür' };
+const returnedOp = { ...missing, acceptsDeviceReturn: true, ticketId: 't',
+  abandoned: { at: deviceReport.at, byName: 'Ada', returnedOnDevice: deviceReport } };
+
+it.each([true, false])('cihaz iade beyanı yalnız fiş kontrolü ve yetkili PIN’inden sonra iletilir (önce kapalı: %s)', async closed => {
+  const { rt, query, abandon, command } = await remoteReview('other');
+  query.mockResolvedValue(closed ? { ...returnedOp, abandoned: { ...returnedOp.abandoned, returnedOnDevice: null } } :
+    { ...missing, acceptsDeviceReturn: true, acceptsStartedBy: true });
+  abandon.mockResolvedValue(returnedOp);
+  render(<InterruptedPayment rt={rt} terminalId="k" member="other" />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Kontrol et' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Cihazdaki iptal veya iadeyi bildir' }));
+  expect(screen.queryByRole('button', { name: /Yetkiliyle çöz/ })).toBeNull();
+  await userEvent.click(await screen.findByRole('button', { name: /Cihaz fişini kontrol ettim/ }));
+  await screen.findByText('Müdür');
+  expect(abandon).not.toHaveBeenCalled();
+  for (const name of '1234') await userEvent.click(screen.getByRole('button', { name }));
+  await userEvent.click(screen.getByRole('button', { name: 'Onayla' }));
+  await waitFor(async () => expect(await rt.printReviews.interrupted('k')).toEqual([]));
+  expect(abandon).toHaveBeenCalledTimes(1);
+  expect(abandon).toHaveBeenCalledWith('op', { ticketId: 't', startedByMembershipId: 'first', amount: 3500,
+    returnedOnDevice: true, approval: { membershipId: 'manager', pin: '1234' } });
+  expect(command).not.toHaveBeenCalled();
+});
+
+it('cihaz iade beyanı kaynak kasaya ulaşınca ikinci iade istemez', async () => {
+  const { rt, query, abandon, command } = await recovered('first', true);
+  query.mockResolvedValue(returnedOp);
+  render(<InterruptedPayment rt={rt} terminalId="k" member="first" />);
+  await waitFor(async () => expect(await rt.printReviews.interrupted('k')).toEqual([]));
+  expect(abandon).not.toHaveBeenCalled();
+  expect(command).not.toHaveBeenCalled();
+});
+
+it.each([null, { ...deviceReport, approvedBy: '' }, { ...deviceReport, at: 'geçersiz' }])('cihaz iade beyanı eksikse kilit kalkmaz %#', async proof => {
+  const { rt, remote, query, abandon } = await remoteReview('first');
+  query.mockResolvedValue({ ...missing, acceptsDeviceReturn: true });
+  abandon.mockResolvedValue({ ...returnedOp, abandoned: { ...returnedOp.abandoned, returnedOnDevice: proof } });
+  expect(await rt.inspectPaymentReview(remote, 'first', true, { membershipId: 'manager', pin: '1234' }, true)).toBe('unknown');
+  expect(abandon).toHaveBeenCalledOnce();
+  await expect(rt.verifyBeforePayment('t')).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
+});
+
+it('cihaz iade beyanı yanıtı kaybolunca ikinci kayıt engellenir ve düz kapatma yeterli olmaz', async () => {
+  const { rt, remote, query, abandon, command } = await remoteReview('other');
+  query.mockResolvedValue({ ...missing, acceptsStartedBy: true, acceptsDeviceReturn: true });
+  abandon.mockRejectedValueOnce(new Error('Yanıt kayboldu'));
+  await expect(rt.inspectPaymentReview(remote, 'other', true, { membershipId: 'manager', pin: '1234' }, true))
+    .rejects.toThrow('Yanıt kayboldu');
+  const [pending] = await rt.printReviews.interrupted('k');
+  expect(pending.returnedBy).toBe('other');
+  expect(JSON.stringify(pending)).not.toContain('1234');
+  await expect(rt.recordExternal(remote, 'other')).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
+  query.mockResolvedValue({ ...missing, ticketId: 't', abandoned: { at: 'now' } });
+  expect(await rt.inspectPaymentReview(pending, 'other')).toBe('unknown');
+  query.mockResolvedValue(paid);
+  expect(await rt.inspectPaymentReview(pending, 'other')).toBe('reviewReturn');
+  query.mockResolvedValue(returnedOp);
+  expect(await rt.inspectPaymentReview(pending, 'other')).toBe('reversed');
+  expect(abandon).toHaveBeenCalledOnce();
+  expect(command).not.toHaveBeenCalled();
+});

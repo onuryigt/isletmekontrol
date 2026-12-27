@@ -12,6 +12,7 @@ export interface PrintReview {
   notifyingHub?: boolean;
   chargeNotified?: boolean;
   returnedBy?: string;
+  awaitingDeviceReport?: true;
   scope?: string;
   recovery?: { mode: 'FULL' | 'AMOUNT'; tip: number; allocated?: boolean };
   originTerminalId?: string;
@@ -210,13 +211,15 @@ export class PrintReviews {
     return rows.some(r => r.opId === item.opId && r.notifyingHub);
   }
 
-  async confirmDeviceReturn(item: PrintReview, member: string) {
+  async confirmDeviceReturn(item: PrintReview, member: string, awaitingDeviceReport = false) {
     await this.db.updateMeta<PrintReview[]>(key(item.terminalId), (rows = []) => {
       const stored = rows.find(r => r.opId === item.opId);
-      if (!stored || stored.external !== 'CHARGED' || stored.abandonBy || stored.membershipId !== member ||
+      if (!stored || stored.external !== 'CHARGED' || stored.abandonBy || stored.closingExternal ||
+          stored.membershipId !== item.membershipId || stored.originTerminalId !== item.originTerminalId ||
+          (stored.membershipId !== member && !(awaitingDeviceReport && stored.originTerminalId)) ||
           stored.amount !== item.amount || stored.methodId !== item.methodId || stored.ticketId !== item.ticketId ||
           stored.terminalId !== item.terminalId || !stored.confirmation) throw review();
-      return rows.map(r => r === stored ? { ...r, returnedBy: member } : r);
+      return rows.map(r => r === stored ? { ...r, returnedBy: member, ...(awaitingDeviceReport && { awaitingDeviceReport: true as const }) } : r);
     });
     this.refresh();
   }
