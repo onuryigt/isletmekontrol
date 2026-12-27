@@ -967,3 +967,83 @@ it('cihaz iade beyanı yanıtı kaybolunca ikinci kayıt engellenir ve düz kapa
   expect(abandon).toHaveBeenCalledOnce();
   expect(command).not.toHaveBeenCalled();
 });
+
+const transferredPayment = { ...paid, ticket: null, ticketId: 't', hidden: true, type: 'PAY',
+  payment: { ...paid.payment, paymentMethodId: 'card', tip: 75 } };
+const transferredRow = { ...row, card: true, methodId: 'card', tip: 75, confirmation: true as const };
+it.each(['lost', 'interrupted'])('devredilen adisyon yalnız ödeme kanıtıyla çözülür, adisyon istenmez (%s)', async mode => {
+  const { rt, query, abandon } = await setup();
+  const getTicket = vi.fn();
+  vi.mocked(rt.api).mockReturnValue({ opStatus: query, getTicket, abandonPayment: abandon } as never);
+  const events = vi.fn();
+  rt.onUi(events);
+  await rt.printReviews.remove('k', 'op');
+  await rt.rememberLostOp({ ...transferredRow, label: 'Kart' });
+  const before = { ...paid.ticket, lines: [], payments: [] } as unknown as Ticket;
+  rt.engine.noteTicket(before);
+  await rt.snapshots.saveTicket(before);
+  expect(await rt.snapshots.ticket('t')).not.toBeNull();
+  query.mockResolvedValue(transferredPayment);
+  if (mode === 'lost') await rt.checkLostOps();
+  else {
+    render(<InterruptedPayment rt={rt} terminalId="k" member="first" />);
+    await waitFor(() => expect(rt.hasLostPayment('t')).toBe(false), { timeout: 1500 });
+  }
+  expect(rt.hasLostPayment('t')).toBe(false);
+  expect(await rt.printReviews.interrupted('k')).toEqual([]);
+  expect(await rt.snapshots.ticket('t')).toBeNull();
+  expect(rt.engine.knownTicket('t')).toBeUndefined();
+  expect(events).toHaveBeenCalledWith(expect.objectContaining({ type: 'toast', text: expect.stringMatching(/Ödeme işlendi.*başka/) }));
+  expect(getTicket).not.toHaveBeenCalled();
+  expect(abandon).not.toHaveBeenCalled();
+});
+
+it.each([{ hidden: false }, { ticketId: 'başka' }, { type: 'ADD_ITEM' }, { clientOpId: 'başka' },
+  { cashDiff: { amount: 1 } }, { payment: { ...paid.payment } },
+  ...[{ amount: 500 }, { tip: 0 }, { status: 'PENDING' }, { paymentMethodId: 'başka' }].map(change =>
+    ({ payment: { ...transferredPayment.payment, ...change } })),
+])('devredilen adisyon için eksik veya farklı kanıt kilidi açmaz %#', async change => {
+  const { rt, query } = await setup();
+  query.mockResolvedValue({ ...transferredPayment, ...change });
+  await rt.rememberLostOp({ ...transferredRow, label: 'Kart' });
+  await rt.checkLostOps();
+  expect(rt.hasLostPayment('t')).toBe(true);
+  expect(await rt.inspectPaymentReview(transferredRow, 'first')).toBe('cashDiff' in change ? 'difference' : 'unknown');
+});
+
+it('devir sırasında kasiyer değişirse yeni kasiyere bildirim bırakmaz ve kilidi kaldırmaz', async () => {
+  const { rt, query } = await setup();
+  await rt.rememberLostOp({ ...transferredRow, label: 'Kart' });
+  query.mockResolvedValue(transferredPayment);
+  const events = vi.fn();
+  rt.onUi(events);
+  vi.spyOn(rt.snapshots, 'removeTicket').mockImplementation(async () => {
+    rt.staff = { membershipId: 'next', name: 'Ada' };
+  });
+  await rt.checkLostOps();
+  expect(rt.snapshots.removeTicket).toHaveBeenCalledWith('t');
+  expect(rt.hasLostPayment('t')).toBe(true);
+  expect(events).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'paymentTransferred' }));
+  expect(events).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'toast' }));
+});
+
+it('devredilen adisyonda doğrulanmış cihaz iadesi tekrar ödeme mesajı vermeden kapanır', async () => {
+  const { rt, entry, ticket, query } = await recovered('first', true);
+  const getTicket = vi.fn();
+  vi.mocked(rt.api).mockReturnValue({ opStatus: query, getTicket } as never);
+  query.mockResolvedValue({ ...returnedOp, hidden: true, ticket: null });
+  rt.engine.noteTicket(ticket);
+  const events = vi.fn();
+  rt.onUi(events);
+  expect(await rt.inspectPaymentReview({ ...entry, originTerminalId: 'source' }, 'first')).toBe('reversed');
+  expect(getTicket).not.toHaveBeenCalled();
+  expect(rt.engine.knownTicket('t')).toBeUndefined();
+  expect(events).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'toast' }));
+});
+
+it('devirde kalan tutar ve sürüm olmadan ana kasa ayırmasını sonuçlandırmaz', async () => {
+  const { rt, query } = await setup();
+  query.mockResolvedValue(transferredPayment);
+  expect(await rt.inspectPaymentReview({ ...transferredRow, reservedHub: true, external: 'CHARGED',
+    expectedRemaining: 4000 }, 'first')).toBe('unknown');
+});

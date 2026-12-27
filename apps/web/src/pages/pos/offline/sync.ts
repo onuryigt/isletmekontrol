@@ -137,6 +137,7 @@ export interface ReplayResult {
 
 /** POS-10b: `GET /pos/ops/:clientOpId` yanıtı. */
 export interface OpStatus {
+  hidden?: boolean;
   acceptsStartedBy?: boolean;
   acceptsDeviceReturn?: boolean;
   abandoned?: { at: string; byName: string; returnedOnDevice?: { at: string; byName: string; approvedBy: string } | null };
@@ -144,8 +145,8 @@ export interface OpStatus {
   applied: boolean;
   type?: string;
   ticketId?: string;
-  ticket?: Ticket;
-  payment?: { id: string; kind: string; name: string; amount: number; tendered: number | null; change: number; status: string; offline: boolean; matchStatus: string | null } | null;
+  ticket?: Ticket | null;
+  payment?: { id: string; paymentMethodId?: string; tip?: number; kind: string; name: string; amount: number; tendered: number | null; change: number; status: string; offline: boolean; matchStatus: string | null } | null;
   cashDiffRest?: OpStatus['cashDiff'];
   cashDiff?: { id: string; amount: number; resolution: string; reason: string } | null;
   print?: { status: string; jobs: { id: string; kind: string; status: string; revision?: string; errorCode?: string | null; retrying?: boolean; nextAttemptAt?: string | null; printerName: string | null; error: string | null }[] } | null;
@@ -386,6 +387,10 @@ export class SyncEngine {
   noteTicket(t: Ticket) {
     const prev = this.known.get(t.id);
     if (!prev || t.version > prev.version || (t.version === prev.version && !losesSent(prev, t))) this.known.set(t.id, t);
+  }
+
+  forgetTransferredTicket(id: string) {
+    this.known.delete(id);
   }
 
   knownTicket(id: string): Ticket | undefined {

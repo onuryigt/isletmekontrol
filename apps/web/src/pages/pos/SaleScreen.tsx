@@ -366,9 +366,15 @@ export function SaleScreen({
   const [openTickets, setOpenTickets] = useState<Ticket[]>([]);
   const [notice, setNotice] = useState<Notice | null>(null);
   useEffect(() => rt.onUi(event => {
+    if (event.type === 'paymentTransferred') {
+      setOpenTickets(rows => rows.filter(t => t.id !== event.ticketId));
+      if (serverRef.current?.id === event.ticketId) ticket.switchTo(null);
+      setNotice(current => current?.reviewOpId === event.opId ? null : current);
+      return;
+    }
     if (event.type !== 'paymentReviewed' || event.terminalId !== rt.terminalId) return;
     setNotice(current => current?.reviewOpId === event.opId ? null : current);
-  }), [rt]);
+  }), [rt, ticket.switchTo]);
   // Kesikte mutfak fişi kasadan basılabilir mi (kasa uygulaması açık ve yazdırma paketi alınmış).
   const [localKitchen, setLocalKitchen] = useState(false);
   const [sendingLocal, setSendingLocal] = useState(false);
