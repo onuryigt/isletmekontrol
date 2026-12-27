@@ -33,6 +33,7 @@ import {
 } from '@mui/material';
 import { useEffect, useRef, useState } from 'react';
 
+import { useStockCreate } from './useStockCreate';
 import { ApiError } from '../../../api/client';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
@@ -101,8 +102,9 @@ function WasteDialog({ scope, selectedWarehouse, onClose }: { selectedWarehouse?
   const products = lookup.data?.items ?? [];
   const units = lookup.data?.units ?? [];
   const reasonList = reasons.data?.items ?? [];
+  const create = useStockCreate('/stock/wastes', STOCK_INVALIDATE);
   const save = useAccountMutation(async (api, v: { body: Record<string, unknown>; photos: (File | null)[] }) => {
-    const res = await api.post<{ items: Waste[] }>('/stock/wastes', v.body);
+    const res = await create<{ items: Waste[] }>(v.body);
     // Fotoğraflar kayıttan sonra yüklenir; biri yüklenemezse kayıt yine de geçerlidir.
     const failed: string[] = [];
     for (const [i, file] of v.photos.entries()) {
@@ -153,7 +155,7 @@ function WasteDialog({ scope, selectedWarehouse, onClose }: { selectedWarehouse?
   const saveError = save.error instanceof ApiError && save.error.code === 'INSUFFICIENT_STOCK' ? null : save.error;
 
   return (
-    <Dialog open onClose={onClose} maxWidth="lg" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="lg" fullWidth>
       <DialogTitle>{t('Zayi kaydı')}</DialogTitle>
       <DialogContent>
         {photoWarning ? (
@@ -258,7 +260,7 @@ function WasteDialog({ scope, selectedWarehouse, onClose }: { selectedWarehouse?
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{photoWarning ? t('Kapat') : t('Vazgeç')}</Button>
+        <Button disabled={save.isPending} onClick={onClose}>{photoWarning ? t('Kapat') : t('Vazgeç')}</Button>
         {!photoWarning && (
           <Button variant="contained" onClick={() => submit(false)} disabled={save.isPending}>
             {t('Zayi kaydet')}

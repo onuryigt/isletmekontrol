@@ -468,6 +468,8 @@ describe('depo transferi', () => {
     const [first, second] = api.find('POST', '/stock/transfers').map((c) => c.body as Record<string, unknown>);
     expect(first).toMatchObject({ sourceWarehouseId: WH_MAIN, targetWarehouseId: WH_BAR, vatRate: 10, lines: [{ productId: 'p-sut', quantity: 3, unitId: 'u-adet', unitPrice: 1500, discountBp: 1000 }] });
     expect(first.force).toBeUndefined();
+    expect(first.clientRequestId).toEqual(expect.any(String));
+    expect(second.clientRequestId).toBe(first.clientRequestId);
     expect(second.force).toBe(true);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
