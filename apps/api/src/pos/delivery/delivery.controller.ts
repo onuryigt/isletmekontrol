@@ -25,7 +25,7 @@ import { canSell } from '../settings';
 import { actorName } from '../../finance/finance-common';
 import { CommissionDto, commissionOn, commissionView, setCommission } from './commission';
 import { customers, exportAddresses, phoneOf, removeAddress, saveCustomers } from './customers';
-import { ActionDto, BranchDto, CustomerDto, DecisionDto, ImportDto, MenuDto, OrderDto, PhoneDto, PlatformDto, PriceDto, PROVIDERS, PullDto, RegisterDto, SearchDto, ShiftCloseDto, ShiftDto, SwitchDto, UpdateCustomerDto, ZoneDto, ZoneQuoteDto } from './delivery.dto';
+import { ActionDto, BranchDto, CustomerDto, DecisionDto, ImportDto, MenuDto, OrderDto, PhoneDto, PlatformDto, PrepTimeDto, PriceDto, PROVIDERS, PullDto, RegisterDto, SearchDto, ShiftCloseDto, ShiftDto, SwitchDto, UpdateCustomerDto, ZoneDto, ZoneQuoteDto } from './delivery.dto';
 import { customerDetail, pageSizeOf, updateCustomer } from './customer-card';
 import { listTypes } from './customer-types';
 import { courierReport } from './courier-report';
@@ -33,11 +33,24 @@ import { listZones, quoteZone, removeZone, saveZone } from './zones';
 import { connectionId, DeliveryDrivers } from './drivers';
 import { manager, OrdersService, type PollResult } from './orders.service';
 import { board, channelProfit, deliveryChannelCsv, inbox, panel, qrReport, reportItems, tables } from './reports';
+import { PlatformBulkDto, platformsBulk, platformsOverview } from './platforms-overview';
 import { qrReportFile } from './qr-report-export';
-import { adminScope, BranchScope, change, settings, toggle } from './settings';
+import { adminScope, BranchScope, change, setPrepTime, settings, switchChannel } from './settings';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 const pageOf = (page: string) => /^\d{1,6}$/.test(page) ? Number(page) : 0;
+
+/** Bütün şubelerin yemek platformları; şube seçmeden. */
+@Controller('pos/delivery-platforms')
+@RequirePermission('POS_MANAGE')
+export class DeliveryPlatformsController {
+  constructor(private db: PrismaService, private drivers: DeliveryDrivers) { }
+  @Get()
+  list(@CurrentAccess() a: Access) { return this.db.run(a, tx => platformsOverview(tx, a)); }
+  @Post()
+  @HttpCode(200)
+  change(@CurrentAccess() a: Access, @Body() dto: PlatformBulkDto) { return platformsBulk(this.db, a, dto, this.drivers); }
+}
 
 @Controller('pos/delivery/:branchId')
 @RequirePermission('POS_MANAGE')
@@ -267,9 +280,20 @@ export class DeliveryTerminalController {
   pull(@Headers() h: Head, @Body() dto: PullDto) { return this.run(h, (tx, c) => this.orders.create(tx, c, dto)); }
   @Post('switch')
   toggle(@Headers() h: Head, @Body() dto: SwitchDto) {
-    return this.run(h, (tx, c) => {
+    return this.run(h, async (tx, c) => {
       if (!manager(c)) throw new ForbiddenException('Platformu yönetme yetkiniz yok.');
-      return toggle(tx, c, dto.platform, dto.enabled, this.drivers);
+      await switchChannel(tx, c, { accountId: c.accountId, userId: c.userId }, dto.platform, dto.enabled, this.drivers);
+      return { ok: true };
+    });
+  }
+  /** Yoğunken hazırlama süresini kasadan uzatır; sonraki onaylarda geçer. */
+  @Post('prep-time')
+  @HttpCode(200)
+  prepTime(@Headers() h: Head, @Body() dto: PrepTimeDto) {
+    return this.run(h, async (tx, c) => {
+      if (!manager(c)) throw new ForbiddenException('Platformu yönetme yetkiniz yok.');
+      await setPrepTime(tx, c, { accountId: c.accountId, userId: c.userId }, dto.platform, dto.minutes);
+      return { ok: true };
     });
   }
   @Post('orders/:id')

@@ -61,6 +61,20 @@ Bugünkü `localPrint.ts` bu alanları kullanmaz. Güncellenene dek kesintide ye
 
 `taxRateBp` ya da `course` hiç verilmezse satır bilerek toplanmaz. Toplama açıkken `weighed` de verilmelidir; verilmezse tam kilo gelen iki tartım birleşir.
 
+### Ürün başına fişte yarım kalan baskı
+
+**Yetenek bayrağı:** `GET /pos/print/kit` → `acceptsPrintedParts: true`. Yoksa `KITCHEN_PART` gönderilmez; sunucu tanımadığı işareti `400` ile reddeder ve kuyruktaki işlem takılır.
+
+"Tek fiş" kapalıyken (`settings.singleTicket: false`) bir yazıcının fişlerinden yalnız bir bölümü basıldıysa `localPrinted` listesine basılanlar yazılır:
+
+`<yazıcı kimliği>:KITCHEN_PART:<menuItemId>:<adet × 1000>:<basılan fiş sayısı>`
+
+- Aynı ürün ve adetten birden çok fiş varsa **tek işaret** gönderilir, sayı basılan fişlerin sayısıdır (en çok 99).
+- Sunucu, aynı ürün ve adetten beklediği fiş sayısı bildirilen sayıya eşitse onları yeniden basmaz. Bir bölümü basıldıysa hangisi olduğu bilinemez (notları farklı olabilir); o ürünün fişleri birlikte yeniden basılır. Eksik fiş çıkmaz.
+- Yazıcının fişlerinin hepsi basıldıysa bugünkü `<yazıcı>:KITCHEN:<toplam × 1000>` işareti gönderilir. Bir yazıcı için ikisi birlikte gönderilmez.
+- `menuItemId` olmayan kalem bildirilmez, sunucudan basılır. Bir işlemde en çok 100 işaret vardır; aşılırsa parça işaretleri hiç gönderilmez.
+- Ana kasa düzeninde istemci ile ana kasa arasındaki işaret denetimi (`KITCHEN_MARK`, `hub/protocol.ts`) de yeni biçimi tanımalıdır.
+
 ## 3. Etiket ölçüsü ve yönü
 
 **Yetenek bayrağı:** `GET /pos/print-settings` yanıtındaki `labelLimits`. Alan yoksa yalnız `A4` ve `60x40` gönderilir, `orientation` gönderilmez.

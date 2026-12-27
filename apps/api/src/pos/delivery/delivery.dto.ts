@@ -6,6 +6,8 @@ import { ItemChannelsDto } from '../qr/channel-content.dto';
 import { PRICE_SOURCES, type PriceSource } from '../qr/price-source';
 
 export const PLATFORMS = ['GETIR', 'YEMEKSEPETI', 'DELIVERY_HERO', 'TRENDYOL', 'MIGROS', 'FUUDY', 'MOBILE'];
+/** Kasada ve panelde seçilebilen hazırlama süreleri (dakika). */
+export const PREP_MINUTES = [10, 15, 20, 30];
 export const CARRIERS = ['HESAP_KURYE', 'MAXIJETT'];
 export const PROVIDERS = [...PLATFORMS, ...CARRIERS];
 export const CHANNELS = ['DINE_IN', 'DELIVERY', 'TAKEAWAY', 'QR_ORDER', ...PLATFORMS];
@@ -125,6 +127,10 @@ export class PlatformDto {
 export class SwitchDto {
   @IsIn(PROVIDERS) platform!: string;
   @IsBoolean() enabled!: boolean;
+}
+export class PrepTimeDto {
+  @IsIn(PLATFORMS) platform!: string;
+  @IsIn(PREP_MINUTES) minutes!: number;
 }
 export class BranchDto {
   @IsBoolean() phone!: boolean;
