@@ -1451,6 +1451,12 @@ export class OfflineRuntime {
     const current = () => this.terminalId === row.terminalId && this.staff?.membershipId === member &&
       this.o.getSessionToken() === token && !this.offline;
     if (!token || !current()) return 'unknown';
+    // Önceki sürüm ana kasadan uzak işlem için kapatma kararı saklayabiliyordu.
+    // Kasiyer değişmiş olsa da yalnız bu kararı kaldır, ödeme kilidini koru.
+    if (row.originTerminalId && row.abandonBy) {
+      await this.printReviews.rejectDeferredClose(row);
+      if (!current()) return 'unknown';
+    }
     const api = this.api(token);
     const ticketId = this.engine.ticketAlias(row.ticketId);
     const checkedAt = Date.now();
@@ -1472,10 +1478,8 @@ export class OfflineRuntime {
         onStatus?.(status);
         return 'missing';
       }
-      if (row.originTerminalId) {
-        const saved = (await this.printReviews.list(row.terminalId)).find(r => r.opId === row.opId);
-        if (!current() || !saved || saved.external === 'CHARGED') return 'unknown';
-      }
+      // Diğer kasadaki cihaz hâlâ çekim bekleyebilir. Onun adına vazgeçme.
+      if (row.originTerminalId) return 'unknown';
       if (row.external === 'CHARGED') {
         if (!returned || !await this.cannotRecordCharge(row, member) || !current()) return 'unknown';
         await this.printReviews.confirmDeviceReturn(row, member);

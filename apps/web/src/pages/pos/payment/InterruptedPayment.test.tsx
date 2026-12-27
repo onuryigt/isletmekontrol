@@ -771,3 +771,40 @@ it.each([true, false])('ana kasada kaynağı belirtilen çekimde ikinci işlem �
   expect(abandon).not.toHaveBeenCalled();
   expect(await rt.printReviews.interrupted('k')).toHaveLength(1);
 });
+
+it.each([false, true])('diğer kasada kart penceresi hâlâ açıkken ana kasa ayırmayı kapatamaz (kesinti: %s)', async offline => {
+  const { rt, query, abandon } = await setup('first', offline);
+  await rt.printReviews.remove('k', 'op');
+  const reserve = { ...row, card: true, confirmation: true as const,
+    originTerminalId: 'source', originTerminalName: 'Teras', methodId: 'card', expectedRemaining: 3500 };
+  await rt.printReviews.restore(reserve);
+  query.mockResolvedValue(missing);
+  abandon.mockResolvedValue({ ...missing, ticketId: 't', abandoned: { at: 'now' } });
+  if (offline) {
+    await expect(rt.printReviews.deferAbandon(reserve, 'first')).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
+    expect((await rt.printReviews.interrupted('k'))[0].abandonBy).toBeUndefined();
+  } else {
+    expect(await rt.inspectPaymentReview(reserve, 'first', true)).toBe('unknown');
+    expect(abandon).not.toHaveBeenCalled();
+  }
+  render(<InterruptedPayment rt={rt} terminalId="k" member="first" />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Kontrol et' }));
+  expect(await screen.findByRole('dialog')).toHaveTextContent('Teras');
+  expect(screen.queryByRole('button', { name: /Para alınmadı/ })).toBeNull();
+  await expect(rt.verifyBeforePayment('t')).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
+});
+
+it('eski ana kasanın sıraya aldığı kapatma farklı kasiyer girince de kaynak kasaya engel olmaz', async () => {
+  const { rt, query, abandon } = await setup('other');
+  const old = { ...row, card: true, confirmation: true as const,
+    originTerminalId: 'source', methodId: 'card', abandonBy: 'first' };
+  await rt.printReviews.remove('k', 'op');
+  await rt.printReviews.restore(old);
+  query.mockResolvedValue(missing);
+  await rt.inspectPaymentReview(old, 'other');
+  expect(abandon).not.toHaveBeenCalled();
+  const rows = await rt.printReviews.interrupted('k');
+  expect(rows).toHaveLength(1);
+  expect(rows[0].abandonBy).toBeUndefined();
+  await expect(rt.verifyBeforePayment('t')).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
+});

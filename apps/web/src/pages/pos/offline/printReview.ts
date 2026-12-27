@@ -345,7 +345,7 @@ export class PrintReviews {
     if (!this.db.persistent || this.active.has(item.opId)) throw blocked();
     await this.db.updateMeta<PrintReview[]>(key(item.terminalId), (rows = []) => {
       const existing = rows.find(r => r.opId === item.opId);
-      if (existing?.external === 'CHARGED') throw blocked();
+      if (item.originTerminalId || existing?.originTerminalId || existing?.external === 'CHARGED') throw blocked();
       if (!existing && !this.confirmations(item.terminalId).some(r => r.opId === item.opId)) throw blocked();
       return [...rows.filter(r => r.opId !== item.opId), { ...(existing ?? item), abandonBy: member }];
     });
