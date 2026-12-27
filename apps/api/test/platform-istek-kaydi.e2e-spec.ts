@@ -93,8 +93,8 @@ describe('yemek platformu istek kaydı', () => {
     const poll = (ok: boolean, code: string | null = null) => log(s, 'YEMEKSEPETI', { kind: 'ORDERS', ok, code, message: null, orders: [], durationMs: 5 });
     poll(true); poll(true); poll(false, 'TIMEOUT'); poll(false, 'TIMEOUT'); poll(true); poll(true);
     expect((await requests('?platform=YEMEKSEPETI')).items.map((i: any) => [i.ok, i.code, i.repeats])).toEqual([[true, null, 1], [false, 'TIMEOUT', 2]]);
-    await db.query(`UPDATE pos_channel_requests SET created_at = now() - interval '31 days', last_at = now() - interval '31 days' WHERE platform = 'YEMEKSEPETI' AND NOT ok`);
+    await db.query(`UPDATE pos_channel_requests SET created_at = now() - interval '31 days', last_at = now() - interval '31 days' WHERE branch_id = $1 AND NOT ok`, [second]);
     expect(await app.get(ApiAccessScheduler).pruneChannelRequests()).toBeGreaterThanOrEqual(1);
-    expect((await db.query(`SELECT ok FROM pos_channel_requests WHERE platform = 'YEMEKSEPETI'`)).rows).toEqual([{ ok: true }]);
+    expect((await db.query(`SELECT ok FROM pos_channel_requests WHERE branch_id = $1 AND platform = 'YEMEKSEPETI'`, [second])).rows).toEqual([{ ok: true }]);
   });
 });
