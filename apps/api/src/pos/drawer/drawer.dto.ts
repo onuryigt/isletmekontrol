@@ -3,6 +3,7 @@ import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsIn
 import { ApprovalPinDto } from '../pos.dto';
 import { REPORT_SECTIONS, type ReportSection } from '../printing/print-types';
 import { POS_LANGUAGES, type PosLanguage } from '../settings';
+import { FOREIGN_CODES, type ForeignCode } from '../foreign-cash';
 import { COUNT_KINDS, type CountKind } from './rules';
 
 export class Opening {
@@ -46,6 +47,11 @@ class CountLine {
   @IsIn(OTHER_KINDS) kind!: CountKind;
   @IsInt() @Min(-2_000_000_000) @Max(2_000_000_000) amount!: number;
 }
+/** Kasadaki döviz; dövizin yüzde biri. */
+class ForeignCountLine {
+  @IsIn(FOREIGN_CODES) code!: ForeignCode;
+  @IsInt() @Min(0) @Max(2_000_000_000) amount!: number;
+}
 /** Ara sayım: kasa kapanmaz, eldeki nakit ve istenirse öteki ödeme türleri sayılır. Aynı `clientRequestId` ikinci kayıt açmaz. */
 export class SpotCount {
   @IsUUID() clientRequestId!: string;
@@ -55,6 +61,8 @@ export class SpotCount {
   @IsOptional() @IsArray() @ArrayMaxSize(12) @ValidateNested({ each: true }) @Type(() => Denomination) denominations?: Denomination[];
   /** Nakit dışındaki türler. Gönderilmezse yalnız nakit sayılır (eski ekran). */
   @IsOptional() @IsArray() @ArrayMaxSize(OTHER_KINDS.length) @ArrayUnique((c: CountLine | null) => c?.kind) @ValidateNested({ each: true }) @Type(() => CountLine) counts?: CountLine[];
+  /** Kasadaki dövizler; `cash` ve `denominations` yalnız işletmenin birimidir. */
+  @IsOptional() @IsArray() @ArrayMaxSize(FOREIGN_CODES.length) @ArrayUnique((c: ForeignCountLine | null) => c?.code) @ValidateNested({ each: true }) @Type(() => ForeignCountLine) foreign?: ForeignCountLine[];
   @IsOptional() @IsString() @MaxLength(300) note?: string;
 }
 /** Ara sayımın onayı ya da reddi. Ret gerekçe ister. */
@@ -77,6 +85,8 @@ export class DayEnd {
   @IsInt() @Min(0) @Max(2_000_000_000) carryOver!: number;
   @IsOptional() @IsInt() @Min(0) @Max(2_000_000_000) cash?: number;
   @IsOptional() @IsArray() @ArrayMaxSize(12) @ValidateNested({ each: true }) @Type(() => Denomination) denominations?: Denomination[];
+  /** `SpotCount.foreign` ile aynı. */
+  @IsOptional() @IsArray() @ArrayMaxSize(FOREIGN_CODES.length) @ArrayUnique((c: ForeignCountLine | null) => c?.code) @ValidateNested({ each: true }) @Type(() => ForeignCountLine) foreign?: ForeignCountLine[];
   @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => Bank) banks!: Bank[];
   @IsInt() @Min(-2_000_000_000) @Max(2_000_000_000) mobile!: number;
   @IsOptional() @IsString() @MaxLength(300) reason?: string;

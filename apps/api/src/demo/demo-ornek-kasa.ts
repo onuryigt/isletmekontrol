@@ -10,9 +10,8 @@
  *
  * Paket servis yalnız işletmenin kendi siparişleridir (telefon ve gel-al).
  */
-import { randomInt, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 
-import { pinProblem } from '../pos/pin';
 import type { OrnekContext } from './demo-ornek';
 
 /** Açık bırakılan kasanın açılış parası: önceki kapanışların devri (2.000 TL). */
@@ -157,14 +156,6 @@ async function seedQrAndDelivery(ctx: OrnekContext) {
   }
 }
 
-const newPin = (used: Set<string>) => {
-  let pin: string;
-  do pin = String(randomInt(100_000, 1_000_000));
-  while (pinProblem(pin) || used.has(pin));
-  used.add(pin);
-  return pin;
-};
-
 /**
  * Ödeme komutunun gövdesi. Bağlı kart cihazı yoksa (`CARD_TERMINAL_DRIVER=none`, menüde
  * `terminalAvailable: false`) kart ayrı cihazda çekilmiş olarak yazılır; satış ekranı da böyle gönderir.
@@ -187,9 +178,9 @@ async function seedTill(ctx: OrnekContext, index: number, loyal: { name: string;
   const person = (position: string) => ctx.members.find((m) => m.branchId === branch.id && m.person?.position === position)!;
   const waiter = person('Garson');
   const cashier = person('Kasiyer');
-  const used = new Set<string>();
-  const pins = new Map([waiter, cashier].map((m) => [m.membershipId, newPin(used)]));
-  for (const [id, pin] of pins) await call(owner, 'PUT', `/pos/staff/${id}/pin`, { pin });
+  // PIN'i sistem üretir: rastgele yazılan PIN hesapta kullanılan birine denk gelirse kurulum yarıda kalırdı.
+  const pins = new Map<string, string>();
+  for (const { membershipId } of [waiter, cashier]) pins.set(membershipId, (await call<{ pin: string }>(owner, 'PUT', `/pos/staff/${membershipId}/pin`, { generate: true })).pin);
 
   const temporary: string[] = [];
   const terminal = async (name: string): Promise<Terminal> => {

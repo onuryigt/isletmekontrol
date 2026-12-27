@@ -39,6 +39,7 @@ Yetki `POS_MANAGE` ve o şube (`403`); başka hesabın şubesi `404`. Kayıt şu
 | `idleSeconds` | 15-600 tam sayı | `null`: ekran bugünkü sürelerini kullanır |
 | `callNumber` | `OFF`, `OPTIONAL`, `REQUIRED` | `OFF` |
 | `callNumberKind` | `MARKER` (işaretçi: açık adisyonda tek), `TABLE` (masa: aynı masadan birden çok sipariş) | `MARKER` |
+| `askPlace` | `true`: sepetten önce "burada mı, paket mi" sorulur; siparişe ve hesaba `place: "HERE"` ya da `"TAKEAWAY"` eklenir. Seçilmeden sipariş `400 POS_KIOSK_PLACE_REQUIRED`. Kiosk menüsünde `kioskSettings.askPlace`. Ekran sormayı bilmeden açılmamalıdır | `false`: her sipariş paket |
 | `suggestions` | `false`: kioskta öneri kapalı | `true` |
 | `theme`, `color` | QR menüdeki temalar (`LIGHT, DARK, OLIVE, SEA, SPICE`), `#rrggbb` | `null`: QR menününki |
 | `categoryIds` | Kioska özel kategori sırası, en çok 200 | `[]`: bugünkü sıra |
