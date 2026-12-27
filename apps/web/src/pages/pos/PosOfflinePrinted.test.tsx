@@ -8,7 +8,8 @@ import userEvent from '@testing-library/user-event';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ac, adet, baglan, ekle, eksi, genisPaket, kasaUygulamasi, kes, korumaSunucusu, type KorumaSunucusu, kuyruk, mutfaga, opsOf, pinSaklanmadi, RET, satirlar, sil, arti, urun } from './kesintiKorumaKit';
+import { ac, adet, baglan, ekle, eksi, genisPaket, kasaUygulamasi, kes, korumaSunucusu, type KorumaSunucusu, kuyruk, mutfaga, opsOf, pinSaklanmadi, RET, satirlar, sil, arti, urun, yazdirmaPaketi } from './kesintiKorumaKit';
+import { saveKit } from './offline/localPrint';
 import { HubLink } from './offline/hub/link';
 import { openLineTools } from './ticketPanelTestTools';
 
@@ -309,8 +310,63 @@ describe('kesintide mutfağa basılmış ürün', () => {
     await kes(srv);
     await ekle('Çay');
     await mutfaga();
+    expect(await screen.findByText(/Ana kasadan baskı onayı bekleniyor/)).toBeVisible();
+    expect(screen.queryByText(/^Mutfak fişi kasadan basıldı/)).toBeNull();
     await waitFor(async () => expect((await kuyruk(factory)).some((e) => e.cmd?.type === 'SEND')).toBe(true));
     await sil('Çay');
     await korundu(srv, 'Çay', 1);
+  });
+});
+
+describe('kesintide mutfak yazıcılarının sonucu', () => {
+  const durumlar = [
+    ['yalnız fırın', 1],
+    ['fırın ve bar', 2],
+    ['yazıcı yok', 0],
+  ] as const;
+
+  async function hazirla(adet: number) {
+    const srv = korumaSunucusu({ 'm-ayse': opsOf({ autoPromotions: { timezone: 'Europe/Istanbul', items: [] } }) });
+    ac(srv, factory, true);
+    await urun('Çay');
+    await kes(srv);
+    await ekle('Çay');
+    const kit = structuredClone(yazdirmaPaketi);
+    kit.stations.push({ id: 'b', name: 'Bar' });
+    kit.fallback.push({ stationId: 'b', printerIds: ['bar'] });
+    if (adet === 2) kit.printers.push({ ...kit.printers[0], id: 'bar', name: 'Bar', stationId: 'b' });
+    if (!adet) kit.printers = [];
+    saveKit(kit);
+  }
+
+  it.each(durumlar)('gönderimde eksik istasyonu başarı saymaz (%s)', async (_, adet) => {
+    await hazirla(adet);
+    await mutfaga();
+    if (adet === 2) {
+      expect(await screen.findByText(/^Mutfak fişi kasadan basıldı/)).toBeVisible();
+    } else {
+      expect(await screen.findByText(/Bar.*Mutfak fişi bu kasada basılamadı/)).toBeVisible();
+      expect(screen.queryByText(/^Mutfak fişi kasadan basıldı/)).toBeNull();
+    }
+    expect(kasa.isler).toHaveLength(adet);
+  });
+
+  it.each(durumlar)('nakitte tek ödeme ve yalnız basılan fişlerin işaretleri saklanır (%s)', async (_, adet) => {
+    await hazirla(adet);
+    const cash = await screen.findByRole('button', { name: 'Nakit ile öde' });
+    await waitFor(() => expect(cash).toBeEnabled(), { timeout: 5000 });
+    await userEvent.click(cash);
+    const dialog = await screen.findByRole('dialog', { name: 'Nakit ile ödeme' });
+    await userEvent.click(within(dialog).getByRole('button', { name: /^Ödemeyi al/ }));
+    const payments = async () => (await kuyruk(factory)).filter(e => e.cmd?.type === 'PAY');
+    await waitFor(async () => expect(await payments()).toHaveLength(1), { timeout: 8000 });
+    if (adet < 2) expect(await screen.findByText(/Bar.*Mutfak fişi bu kasada basılamadı/)).toBeVisible();
+    else expect(screen.queryByText(/Mutfak fişi bu kasada basılamadı/)).toBeNull();
+    const rows = await payments();
+    expect(rows).toHaveLength(1);
+    const payment = rows[0].cmd;
+    if (payment?.type !== 'PAY') throw new Error('Ödeme kaydı bulunamadı');
+    expect(kasa.isler).toHaveLength(adet);
+    expect(payment.localPrinted ?? []).toHaveLength(adet);
   });
 });
