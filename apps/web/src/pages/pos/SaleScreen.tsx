@@ -1720,6 +1720,12 @@ export function SaleScreen({
       // Kira bırakılınca sunucu taslakları kayda geçirir.
       const saved = await lease.sendOrder(id);
       if (!stillOn(id)) return;
+      if (!saved) {
+        ticket.switchTo(null);
+        setNotice({ severity: 'warning', text: tr('Adisyon başka bir görevliye geçti.', 'Another staff member now has the ticket.') });
+        if (settings.afterOrder === 'PIN') onLock();
+        return;
+      }
       ticket.adopt(saved);
       if (settings.afterOrder === 'PIN') onLock();
       else if (settings.afterOrder === 'STAY' || !onFloor || !tableMode) {

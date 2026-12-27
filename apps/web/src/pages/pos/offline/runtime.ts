@@ -1689,6 +1689,14 @@ export class OfflineRuntime {
       (ticket.status === 'OPEN' && Number.isSafeInteger(left) && left >= 0 && left < row.amount);
   }
 
+  async hideReleasedTicket(ticketId: string, staff: NonNullable<OfflineRuntime['staff']>, version: number) {
+    if (this.staff !== staff || this.outbox.forTicket(ticketId).length) return;
+    const known = this.engine.knownTicket(ticketId);
+    if (known?.status !== 'OPEN' || known.version !== version) return;
+    this.engine.forgetTransferredTicket(ticketId);
+    await this.snapshots.removeTicket(ticketId, version);
+  }
+
   private async paymentTransferred(ticketId: string, opId: string, current: () => boolean, paid: boolean) {
     if (!current() || this.outbox.forTicket(ticketId).length) return false;
     await this.snapshots.removeTicket(ticketId);

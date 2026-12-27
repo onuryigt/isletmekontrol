@@ -311,9 +311,9 @@ export class Snapshots {
     return run;
   }
 
-  removeTicket(id: string): Promise<void> {
+  removeTicket(id: string, version?: number): Promise<void> {
     return this.writeTickets((m) => {
-      delete m[id];
+      if (version === undefined || m[id]?.version === version) delete m[id];
     });
   }
 

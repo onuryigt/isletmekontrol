@@ -167,7 +167,7 @@ export function createPosApi(deps: PosApiDeps) {
     floor: () => api.get<FloorView>('/pos/floor', staff()),
     openTableTicket: (clientOpId: string, opts: OpenOptions) => api.post<TicketResult>('/pos/tickets', { clientOpId, ...opts }, staff()),
     lock: (id: string, takeover = false) => api.post<{ ticket: Ticket }>(`/pos/tickets/${encodeURIComponent(id)}/lock`, takeover ? { takeover: true } : {}, staff()),
-    unlock: (id: string) => api.post<{ ticket: Ticket; released: boolean }>(`/pos/tickets/${encodeURIComponent(id)}/unlock`, {}, staff()),
+    unlock: (id: string) => api.post<{ ticket: Ticket; released: boolean; hidden?: false } | { ticket: null; released: boolean; hidden: true }>(`/pos/tickets/${encodeURIComponent(id)}/unlock`, {}, staff()),
     cleanTable: (tableId: string) => api.post<{ ok: true }>(`/pos/tables/${encodeURIComponent(tableId)}/clean`, {}, staff()),
     stockOuts: () => api.get<StockOutRow[]>('/pos/stock-outs', staff()),
     setStockOut: (target: { menuItemId: string } | { optionId: string }, out: boolean, remaining?: number | null, reason?: StockOutReason | null) =>

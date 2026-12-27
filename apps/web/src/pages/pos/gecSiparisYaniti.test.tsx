@@ -17,12 +17,12 @@ afterEach(() => {
   localStorage.clear();
 });
 
-it('kayıt beklerken oturum düşer ve yeni personel girerse geç yanıt onun oturumunu kapatmaz', async () => {
+async function begin(hidden = false, released = true) {
   const now = new Date().toISOString();
   const later = new Date(Date.now() + 3_600_000).toISOString();
   const terminal = { id: 'd', name: 'Kasa', branchName: 'Deneme Şube', businessName: 'Deneme', timezone: 'Europe/Istanbul', currency: 'TRY' };
   const staff = { membershipId: 's', name: 'Görevli Bir', initials: 'GB', pinLength: 4 };
-  const cfg = { role: 'CASHIER', version: '1', settings: { ...DEFAULT_SETTINGS, askGuestCount: false, selfServiceTable: 'Salon / A', afterOrder: 'PIN' }, can: {} };
+  const cfg = { role: 'CASHIER', version: '1', settings: { ...DEFAULT_SETTINGS, askGuestCount: false, selfServiceTable: 'Salon / A', afterOrder: hidden ? 'STAY' : 'PIN' }, can: {} };
   const table = { id: 'm', name: 'A', shape: 'RECT', seats: 2, x: 0, y: 0, w: 1, h: 1, tickets: [], state: 'EMPTY' };
   const line = { id: 'l', kind: 'ITEM', menuItemId: 'a', name: 'Ürün bir', unitPrice: 1500, total: 3000, quantity: 2, taxRateBp: 1000, sent: false, createdAt: now, addedByMembershipId: 's', children: [] };
   const ticket = { id: 'tk', number: 8, version: 2, orderType: 'DINE_IN', tableId: 'm', tableName: 'A', status: 'OPEN', openedAt: now, openedByName: staff.name,
@@ -44,7 +44,7 @@ it('kayıt beklerken oturum düşer ve yeni personel girerse geç yanıt onun ot
     'GET /pos/floor': { serverNow: now, quickTickets: [], areas: [{ id: 'a', name: 'Salon', gridCols: 4, gridRows: 3, fixtures: [], showPlan: false, colorRules: [], tables: [table] }] },
     'POST /pos/tickets': { ticket },
     'POST /pos/tickets/tk/lock': { ticket },
-    'POST /pos/tickets/tk/unlock': () => yanit,
+    'POST /pos/tickets/tk/unlock': () => hidden ? { ticket: null, hidden: true, released } : yanit,
   });
   render(<CacheProvider value={freshEmotionCache()}><ThemeProvider theme={makeTheme('light')}>
     <PosScreen fetchImpl={(url, init) => String(url).endsWith('/pos/stream') ? Promise.resolve(new Response('{}', { status: 404 })) : api.fetchImpl(url, init)} />
@@ -53,10 +53,24 @@ it('kayıt beklerken oturum düşer ve yeni personel girerse geç yanıt onun ot
   await userEvent.click(await screen.findByRole('button', { name: 'Self Servis' }, uzun));
   await userEvent.click(await screen.findByRole('button', { name: 'Adisyona ekle' }, uzun));
   await waitFor(() => expect(api.find('POST', '/pos/tickets/tk/unlock')).toHaveLength(1), uzun);
+  return { bitir, yanit, uzun, end: () => { oturumBitti = true; }, resume: () => { oturumBitti = false; }, api };
+}
+
+it.each([true, false])('gönderimde devredilen hesap kapanır, tekrar kilit alınmaz (bırakıldı %s)', async released => {
+  const { api, uzun } = await begin(true, released);
+  await screen.findByText('Adisyon başka bir görevliye geçti.', {}, uzun);
+  expect(screen.queryByText('Sipariş kayda geçti.')).toBeNull();
+  expect(screen.queryByText('Ürün bir')).toBeNull();
+  expect(api.find('POST', '/pos/tickets/tk/lock')).toHaveLength(1);
+  expect(api.find('POST', '/pos/tickets/tk/unlock')).toHaveLength(1);
+}, 60_000);
+
+it('kayıt beklerken oturum düşer ve yeni personel girerse geç yanıt onun oturumunu kapatmaz', async () => {
+  const { bitir, yanit, uzun, end, resume } = await begin();
   // Oturum başka yerden kapatılır: sıradaki yoklama 401 alır, ekran PIN'e döner.
-  oturumBitti = true;
+  end();
   await screen.findByRole('group', { name: 'PIN tuş takımı' }, uzun);
-  oturumBitti = false;
+  resume();
   await userEvent.keyboard('2846');
   await screen.findByRole('button', { name: 'Self Servis' }, uzun);
   await act(async () => { bitir(); await yanit; await new Promise((r) => setTimeout(r, 300)); });
