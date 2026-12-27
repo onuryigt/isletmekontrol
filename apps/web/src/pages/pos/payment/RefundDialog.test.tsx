@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { refundDestination, refundPreview } from './refundPreview';
@@ -60,6 +60,35 @@ describe('İade dağılımı', () => {
   const cash = { id: 'a', kind: 'CASH', amount: 10000, refundedAmount: 0, status: 'SUCCESS', createdAt: '2026-12-22T12:00:00Z' } as TicketPayment;
   const card = { ...cash, id: 'b', kind: 'CARD', amount: 6000, refundedAmount: 1000, source: 'TERMINAL', cardLast4: '1234', createdAt: '2026-12-22T12:02:00Z' } as TicketPayment;
   const mixed = { ...ticket, total: 16000, refundedTotal: 1000, refundableTotal: 15000, payments: [card, cash] };
+  it.each(['tutar', 'hata'])('geciken %s sebep seçimini korur ve seçimin altında görünür', async durum => {
+    let finish!: (result: unknown) => void;
+    const response = new Promise<unknown>(resolve => { finish = resolve; });
+    const submit = vi.fn();
+    const food = { id: 'food', name: 'Tost', quantity: 2, total: 14000 } as Ticket['lines'][number];
+    render(<RefundDialog ticket={{ ...mixed, version: 3, lines: [food] }} reasons={['Hata']}
+      loadPreview={() => response} onSubmit={submit} onClose={() => {}} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Kalem seç' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Tost iade adedi artır' }));
+    const reason = screen.getByRole('radio', { name: 'Hata' });
+    await userEvent.click(reason);
+    expect(screen.getByRole('button', { name: /Hesaplanıyor/ })).toBeDisabled();
+    await act(async () => {
+      finish(durum === 'hata' ? {} : {
+        version: 3, kind: 'PARTIAL', amount: 7000, service: 0,
+        lines: [{ lineId: 'food', quantity: 1, amount: 7000, service: 0 }],
+        payments: [{ paymentId: 'a', kind: 'CASH', amount: 7000 }],
+      });
+      await response;
+    });
+    const details = durum === 'hata'
+      ? await screen.findByText(/İade tutarı doğrulanamadı/)
+      : await screen.findByRole('region', { name: 'İade dağılımı' });
+    expect(reason.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'Hata' })).toBe(reason);
+    expect(reason).toHaveAttribute('aria-checked', 'true');
+    expect(submit).not.toHaveBeenCalled();
+  });
+
   it('tam ve kısmi iade arasında dağılımı yeniden hesaplar, seçim ödeme göndermez', async () => {
     const submit = vi.fn();
     render(<RefundDialog ticket={{ ...mixed, lines: [{ id: 'food', name: 'Tost', quantity: 1, total: 7000 } as Ticket['lines'][number]] }} reasons={['Hata']} onSubmit={submit} onClose={() => {}} />);
