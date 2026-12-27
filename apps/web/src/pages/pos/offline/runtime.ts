@@ -110,9 +110,7 @@ export type UiEvent =
   | { type: 'conflict'; entry: OutboxEntry }
   | { type: 'auth'; membershipId: string; staffName: string }
   | { type: 'remap'; from: string; to: string }
-  | { type: 'moved'; from: string; to: string }
-  /** POS-10b: bağlantı geldi; kesikte eklenen ürünler mutfağa gönderilmeyi bekliyor (ayar ASK). */
-  | { type: 'kitchen'; ticketIds: string[] };
+  | { type: 'moved'; from: string; to: string };
 
 export interface RuntimeOptions {
   /** Ham fetch (testlerde sahte sunucu). */
@@ -2120,7 +2118,6 @@ export class OfflineRuntime {
     }
     if (current() && restored.length) {
       this.emitKitchen([...this.kitchenSnap, ...restored]);
-      this.ui({ type: 'kitchen', ticketIds: restored });
     }
   }
 
@@ -2131,7 +2128,9 @@ export class OfflineRuntime {
   }
 
   private emitKitchen(ready = this.kitchenSnap) {
-    this.kitchenSnap = [...new Set(ready)].filter(id => this.kitchenReady(id));
+    const next = [...new Set(ready)].filter(id => this.kitchenReady(id));
+    if (next.length === this.kitchenSnap.length && next.every((id, i) => this.kitchenSnap[i] === id)) return;
+    this.kitchenSnap = next;
     for (const fn of [...this.kitchenListeners]) fn();
   }
 
@@ -2208,7 +2207,7 @@ export class OfflineRuntime {
         await this.sendKitchen(id).catch(() => undefined);
       }
       if (!current()) return;
-    } else if (ready.length) this.ui({ type: 'kitchen', ticketIds: ready });
+    }
     this.emitKitchen(ready);
   }
 
