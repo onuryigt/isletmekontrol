@@ -1,0 +1,84 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { cihazBasinaMenu } from '../cihazMenusu';
+import { ITEM_TOST, type Json } from '../offlineTestKit';
+import { adisyon as _a, anaKasayiKes, ayir, bekle, bekleyeniAc, gonder, IKINCI, istek, KART, type Sahne, sahne, UCUNCU } from '../twoTillTestKit';
+void _a;
+vi.mock('../../../lib/posTerminal', async (asil) => cihazBasinaMenu(await asil<Record<string, unknown>>()));
+vi.setConfig({ testTimeout: 150_000 });
+let s: Sahne;
+afterEach(() => s?.bitir());
+async function ac() {
+  s = await sahne({ ikinci: true });
+  const id = crypto.randomUUID();
+  await s.srv.fetchImpl('/api/pos/tickets', { method: 'POST', body: JSON.stringify({ id, clientOpId: crypto.randomUUID() }) });
+  s.srv.otherDevice(id, { type: 'ADD_ITEM', menuItemId: ITEM_TOST, quantity: 1 });
+  await bekleyeniAc(s.ana, '₺60,00');
+  await anaKasayiKes(s);
+  return id;
+}
+it('K1 aynı tutarlı iki kart: kimlik karışmaz, tekrar sonuç iki kez düşmez, gecikmiş ayırma kilitlemez', async () => {
+  const id = await ac();
+  const v = s.srv.tickets.get(id)!.version;
+  const ask = async (opId: string, kalan: number, ek: Json) => (await gonder(s, istek(id, IKINCI, { tutar: 2000, kalan, ayir: true, opId, ek: { paymentMethodId: KART, ...ek } }))).body;
+  const ok = (paymentId: string, version: number, remaining: number) => ({ cloudPhase: 'result', cloudResult: { status: 'SUCCESS', paymentId, version, remaining } });
+  const a = crypto.randomUUID(), b = crypto.randomUUID(), pa = crypto.randomUUID(), pb = crypto.randomUUID();
+  expect(await ask(a, 6000, { cloudPhase: 'hold' })).toMatchObject({ result: 'accepted' });
+  expect(await ask(a, 6000, ok(pa, v + 1, 4000))).toMatchObject({ result: 'accepted' });
+  expect(await ask(b, 4000, { cloudPhase: 'hold' })).toMatchObject({ result: 'accepted' });
+  expect(await ask(b, 4000, ok(pa, v + 1, 4000))).toMatchObject({ result: 'rejected' });
+  expect(await ask(b, 4000, ok(pb, v + 2, 2000))).toMatchObject({ result: 'accepted' });
+  expect(await ask(a, 6000, ok(pa, v + 1, 4000))).toMatchObject({ result: 'accepted' });
+  expect(await ask(b, 4000, ok(pb, v + 2, 2000))).toMatchObject({ result: 'accepted' });
+  expect(await ask(a, 6000, { cloudPhase: 'hold' })).toMatchObject({ result: 'rejected' });
+  expect(await ask(b, 4000, { cloudPhase: 'hold' })).toMatchObject({ result: 'rejected' });
+  await bekle(3000);
+  expect(s.kabuk.yayin(id)?.paid).toBe(4000);
+  expect(await ayir(s, id, UCUNCU, 2000, 2000)).toMatchObject({ result: 'accepted' });
+});
+it('K2 ayırma yanıtı kayıp, ana kasa yeniden açılır: aynı işlem doğrulanır, nakit kilitli kalır', async () => {
+  const id = await ac();
+  const opId = crypto.randomUUID();
+  const hold = async () => (await gonder(s, istek(id, IKINCI, { tutar: 2000, kalan: 6000, ayir: true, opId, ek: { paymentMethodId: KART, cloudPhase: 'hold' } }))).body;
+  expect(await hold()).toMatchObject({ result: 'accepted', cloudHeld: true });
+  s.srv.net.down = true;
+  s.ana.kapat();
+  s.ana = s.yenidenAc(s.ana);
+  await s.ana.q.findByRole('button', { name: /^Tost, ₺/ }, { timeout: 30_000 });
+  await bekle(3000);
+  const r = await hold();
+  console.log('DENET K2', JSON.stringify(r));
+  expect(r).toMatchObject({ result: 'accepted', cloudHeld: true });
+  expect(await ayir(s, id, UCUNCU, 6000, 6000)).toMatchObject({ result: 'rejected' });
+});
+it('K3 ana kasa aradaki kısa bağlantıda ödemeyi sunucudan görmüşse sonuç kabul edilir ve kalan tahsil edilebilir', async () => {
+  const id = await ac();
+  const v = s.srv.tickets.get(id)!.version;
+  const opId = crypto.randomUUID();
+  const ask = async (ek: Json) => (await gonder(s, istek(id, IKINCI, { tutar: 2000, kalan: 6000, ayir: true, opId, ek: { paymentMethodId: KART, ...ek } }))).body;
+  expect(await ask({ cloudPhase: 'hold' })).toMatchObject({ result: 'accepted' });
+  s.srv.otherDevice(id, { type: 'PAY', clientOpId: opId, paymentMethodId: KART, amount: 2000 });
+  const t = s.srv.tickets.get(id)!;
+  s.srv.tickets.set(id, { ...t, payments: t.payments.map(p => ({ ...p, paymentMethodId: KART })) } as never);
+  const pid = t.payments[0].id;
+  if (t.version !== v + 1) throw new Error('sürüm');
+  s.ana.ag.kopuk = false;
+  await s.ana.q.findByRole('button', { name: /^Bağlantı: (?!Çevrimdışı)/ }, { timeout: 30_000 });
+  await bekle(6000);
+  console.log('DENET K3 kalan', s.ana.q.queryByLabelText('Kalan')?.textContent, JSON.stringify(s.kabuk.yayin(id)?.paid));
+  await anaKasayiKes(s);
+  await bekle(1500);
+  const r = await ask({ cloudPhase: 'result', cloudResult: { status: 'SUCCESS', paymentId: pid, version: v + 1, remaining: 4000 } });
+  const n = await ayir(s, id, UCUNCU, 4000, 4000);
+  console.log('DENET K3', JSON.stringify([r, n]));
+  expect(r).toMatchObject({ result: 'accepted' });
+  expect(n).toMatchObject({ result: 'accepted' });
+});
+
+it('K4 sunucudan okunan adisyonda appliedOps yoksa aynı ödemenin sonucu tanınıyor mu (birim)', async () => {
+  const { partialSettlement } = await import('../offline/hub/cloudResult');
+  const p = { id: 'p1', paymentMethodId: KART, amount: 2000, status: 'SUCCESS' };
+  const base = { id: 'm', status: 'OPEN', version: 4, total: 6000, paidTotal: 2000, remaining: 4000, payments: [p] } as never;
+  const e = { opId: 'op', ticketId: 'm', cmd: { type: 'PAY', amount: 2000, paymentMethodId: KART, expectedRemaining: 6000 } } as never;
+  const r = { status: 'SUCCESS', paymentId: 'p1', version: 4, remaining: 4000 } as never;
+  console.log('DENET K4', partialSettlement(base, e, r) === null ? 'reddedildi' : 'kabul');
+});
