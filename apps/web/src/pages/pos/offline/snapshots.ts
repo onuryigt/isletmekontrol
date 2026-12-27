@@ -141,8 +141,9 @@ export class Snapshots {
     if (!terminalId || !membershipId) return 'denied';
     const record = await this.loadStored(opsKey(terminalId, membershipId));
     if (record?.denied) return 'denied';
-    const all = record?.value?.can?.viewAllTickets;
-    if (all === undefined) return 'all';
+    if (!record?.value?.can) return 'expired';
+    const all = record.value.can.viewAllTickets;
+    if (all === undefined) return this.validOps(record.savedAt) ? 'all' : 'expired';
     if (!all) return 'own';
     return record && this.validOps(record.savedAt) ? 'all' : 'expired';
   }
@@ -194,8 +195,11 @@ export class Snapshots {
         base = [open, before];
         for (const [id, state] of this.pending) {
           // Başka sekme bu arada hesabı değiştirdiyse onun kaydını ezme.
-          if (ticketState(open, before, id) !== state) continue;
-          if (open[id] && this.tickets[id] && losesSent(open[id], this.tickets[id])) continue;
+          const waiting = this.tickets[id] ?? this.closed[id]?.ticket;
+          // Kapanışı geri alma. Açık bir ara sürümden daha yeni ödeme varsa onu koru.
+          const newer = open[id] && waiting && waiting.version > open[id].version;
+          if (!newer && ticketState(open, before, id) !== state) continue;
+          if (!newer && open[id] && this.tickets[id] && losesSent(open[id], this.tickets[id])) continue;
           if (this.tickets[id]) m[id] = this.tickets[id]; else delete m[id];
           if (this.closed[id]) closed[id] = this.closed[id]; else delete closed[id];
         }
@@ -253,13 +257,26 @@ export class Snapshots {
     });
   }
 
+  /** İstekten sonra başka bir sekmenin açtığı veya güncellediği hesapları da koru. */
+  async openVersions(): Promise<ReadonlyMap<string, number>> {
+    return new Map((await this.openTickets()).map(t => [t.id, t.version]));
+  }
+
   /** Sunucunun açık adisyon listesi: listede olmayan (kapanmış) eski kayıtlar düşer. */
-  saveOpenTickets(list: Ticket[]): Promise<void> {
-    return this.writeTickets((m, closed) => {
+  async saveOpenTickets(list: Ticket[], limitedTo?: string, before?: ReadonlyMap<string, number>, complete = true): Promise<Ticket[]> {
+    let accepted: Ticket[] = [];
+    await this.writeTickets((m, closed) => {
       const ids = new Set(list.map((t) => t.id));
-      for (const id of Object.keys(m)) if (!ids.has(id)) delete m[id];
+      for (const id of Object.keys(m)) {
+        // Süzülmüş yanıtta başka görevlinin adisyonunun yokluğu kapanış kanıtı değildir.
+        if (limitedTo !== undefined && !mayReadCached('own', limitedTo, m[id])) continue;
+        if (complete && !ids.has(id) && (!before || before.get(id) === m[id].version)) delete m[id];
+      }
       for (const t of list) {
         if (t.status !== 'OPEN') continue;
+        // İstek sürerken başka sekme bu hesabı devretti veya açık listesinden düşürdü.
+        // Yeni bir sorgu tekrar doğrulamadan eski tutarı kesintide kullanılabilir kılma.
+        if (before?.has(t.id) && !m[t.id]) continue;
         const gone = closed[t.id];
         if (gone) {
           if (t.version <= gone.ticket.version) continue;
@@ -269,7 +286,17 @@ export class Snapshots {
         // Liste özeti kalemsiz gelebilir: elde daha zengin hal varsa korunur.
         if (!prev || ((t.version > prev.version || (t.version === prev.version && !losesSent(prev, t))) && (t.lines?.length || !prev.lines?.length))) m[t.id] = t;
       }
+      // Ekrana da aynı işlemde geçerli kalan satırları ver.
+      accepted = list.flatMap(t => {
+        const saved = m[t.id];
+        if (t.status !== 'OPEN' || !saved) return [];
+        if (saved.version <= t.version) return [t];
+        // Başka sekme hesabı güncelledi veya devretti. Eski yanıt yeni sahibin izni değildir.
+        if (limitedTo !== undefined && !mayReadCached('own', limitedTo, saved)) return [];
+        return [saved];
+      });
     });
+    return accepted;
   }
 
   removeTicket(id: string): Promise<void> {
@@ -281,6 +308,23 @@ export class Snapshots {
   async ticket(id: string): Promise<Ticket | null> {
     await this.ticketChain;
     return (await this.ticketMap())[id] ?? null;
+  }
+
+  /** Arama ve sonraki sayfalar tam liste değildir. Kayıt silmeden geciken satırları uzlaştır. */
+  async openPage(rows: Ticket[], limitedTo?: string, before?: ReadonlySet<string>): Promise<Ticket[]> {
+    await this.ticketChain;
+    const [open, closed] = await Promise.all([this.ticketMap(), this.closedMap()]);
+    return rows.flatMap(row => {
+      if (row.status !== 'OPEN') return [];
+      const saved = open[row.id];
+      // İstek sırasında başka sekmede devredilip cihazdan silinmiş olabilir.
+      if (!saved && before?.has(row.id)) return [];
+      const latest = saved && saved.version > row.version ? saved : row;
+      const gone = closed[row.id];
+      if (gone && gone.ticket.version >= latest.version) return [];
+      if (latest !== row && limitedTo !== undefined && !mayReadCached('own', limitedTo, latest)) return [];
+      return [latest];
+    });
   }
 
   async openTickets(): Promise<Ticket[]> {

@@ -116,7 +116,16 @@ export function createPosApi(deps: PosApiDeps) {
     checkSession: () => api.get<unknown>('/pos/session', staff()),
     menu: () => api.get<SalePackage>('/pos/menu/terminal', staff()),
     openTicket: (clientOpId: string) => api.post<TicketResult>('/pos/tickets', { clientOpId }, staff()),
-    listTickets: (view: 'OPEN' | 'RECENT') => api.get<Ticket[]>(`/pos/tickets?view=${view}`, staff()),
+    countOpenTickets: () => api.get<{ count: number }>('/pos/tickets/count?view=OPEN', staff()),
+    listTickets: (view: 'OPEN' | 'RECENT', page?: { q: string; sort: 'NEWEST' | 'OLDEST' | 'TOTAL_DESC' | 'TOTAL_ASC'; skip: number }) => {
+      const params = new URLSearchParams({ view });
+      if (page) {
+        if (page.q) params.set('q', page.q);
+        params.set('sort', page.sort);
+        params.set('skip', String(page.skip));
+      }
+      return api.get<Ticket[]>(`/pos/tickets?${params}`, staff());
+    },
     getTicket: (id: string) => api.get<Ticket>(`/pos/tickets/${encodeURIComponent(id)}`, staff()),
     refundPreview: (id: string, body: { lines?: { lineId: string; quantity: number }[] }) => api.post<unknown>(`/pos/tickets/${encodeURIComponent(id)}/refund-preview`, body, staff()),
     command: (id: string, body: CommandBody) => api.post<TicketResult>(`/pos/tickets/${encodeURIComponent(id)}/commands`, body, staff()),

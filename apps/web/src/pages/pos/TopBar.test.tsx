@@ -72,3 +72,16 @@ it('dar ekranda aynı adlı masalar için salonu ve tam adisyon bilgisini korur'
   expect(path).toHaveTextContent('Teras › Masa 5');
   expect(path).toHaveAttribute('title', 'Merkez › Kasa › Masalar › Teras › Masa 5 › #72');
 });
+
+it.each([390, 440])('%i pikselde kısmi bekleyen sayısı kesin sayı gibi gösterilmez', width => {
+  setWidth(width);
+  const open = vi.fn();
+  render(<RegisterWorkspace>
+    <TopBar branchName="Merkez" terminalName="Kasa" staffName="Görevli" staffInitials="G"
+      openCount={99} openCountLimited online onOpenTickets={open} onRecent={vi.fn()} onLock={vi.fn()}
+      search={<input />} menu={[{ label: 'Diğer', onClick: vi.fn() }]} />
+  </RegisterWorkspace>);
+  if (width < 440) fireEvent.click(screen.getByRole('button', { name: 'Diğer işlemler' }));
+  fireEvent.click(screen.getByRole(width < 440 ? 'menuitem' : 'button', { name: 'Bekleyenler (99+)' }));
+  expect(open).toHaveBeenCalledOnce();
+});

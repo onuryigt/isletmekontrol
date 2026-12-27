@@ -19,7 +19,7 @@ import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
 import StickyNote2OutlinedIcon from '@mui/icons-material/StickyNote2Outlined';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Snackbar, Tooltip, Typography } from '@mui/material';
-import { useCallback, useContext, useEffect, useId, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 
 import { ApiError } from '../../api/client';
 import { errorText } from '../../components/common';
@@ -29,6 +29,7 @@ import { type SaleItem, type StaffSession, type TerminalHome, type Ticket, type 
 import { assistantDestination, PanelMember } from './assistantAccess';
 import { canTakePayment, DEFAULT_SETTINGS, durationText, minutesSince, type TerminalSettings } from '../../lib/posFloor';
 import { errorCode } from '../../lib/posTicketOps';
+import { OPEN_PAGE_SIZE, readOpenTickets, watchOpenTickets } from './openTickets';
 import { type LiveHub } from './floorHooks';
 import { footerButtonSx, LockBanner, TableContext } from './TableContext';
 import { GuestDialog, WaiterDialog } from './TableDialogs';
@@ -70,7 +71,7 @@ import { isRetryable, canReadSnapshot, conflictTicket, type PosApi } from './pos
 import { entryQuantity, MAX_ENTRY, KgDialog, MultiplierDialog } from './QuantityDialogs';
 import { SetMenuDialog } from './SetMenuDialog';
 import { TicketPanel } from './TicketPanel';
-import { type DrawerMode, TicketsDrawer } from './TicketsDrawer';
+import { type DrawerMode, keepLatest, ticketSearchMatch, TicketsDrawer } from './TicketsDrawer';
 import { OpsRetry } from './OpsRetry';
 import { TopBar } from './TopBar';
 import { PosShellContext, shellNav, usePosShell } from './PosShell';
@@ -95,9 +96,6 @@ type ChoiceResult = SelectionPayload & { note: string | null; quantity: number; 
 
 let dialogSeq = 0;
 
-const OPEN_POLL_MS = 30_000;
-/** Canlı değişiklikten sonra liste bu kadar sonra tazelenir (salon ekranı gibi); art arda değişiklikler tek okumada birleşir. */
-const OPEN_LIVE_MS = 120;
 /** Adisyon yokken kalem listesi: her çizimde yeni dizi olmasın (ürün ızgarası `memo`su için). */
 const NO_LINES: ViewLine[] = [];
 
@@ -208,6 +206,7 @@ export function SaleScreen({
     t.waiterMembershipId !== null && (!t.terminalName || t.terminalName === terminal.name) &&
     !(t as { fromHub?: true }).fromHub && !rt.outbox.closedTickets().has(t.id);
   const restored = useRef(false);
+  const restoringId = useRef<string | null>(null);
   const occupiedRef = useRef(false);
   occupiedRef.current = !!(ticket.server ?? view);
   useEffect(() => {
@@ -223,24 +222,30 @@ export function SaleScreen({
     }
     if (!id) return;
     const want = id;
+    restoringId.current = want;
     void (async () => {
-      await rt.outbox.ready;
+      await rt.waitForTicketHistory();
+      if (restoringId.current !== want) return;
       const open = rt.outbox.entries().find((e) => e.ticketId === want && e.kind === 'OPEN');
-      let known = open ? rt.localTicket(open) : await rt.latestCachedTicket(want);
+      let known: Ticket | null = null;
       let confirmed = false;
-      if (known && !open && !rt.offline) {
-        // Cihazdaki kopya eski olabilir: bu arada kapanan ya da masaya taşınan satış geri gelmez.
+      if (open) known = rt.localTicket(open);
+      else if (rt.offline) known = await rt.latestCachedTicket(want, undefined, { requireListed: true });
+      else {
+        // Yerel kayıt eksik ya da eski olabilir. Açık listeyi beklemeden bu satışı doğrula.
         try {
           known = await api.getTicket(want);
           confirmed = true;
         } catch (err) {
           if (onFatal(err)) return;
-          if (!isRetryable(err)) known = null;
+          // İstek beklerken başka sekme bu hesabı devretmiş olabilir. Son kaydı şimdi oku.
+          known = isRetryable(err) ? await rt.latestCachedTicket(want, undefined, { requireListed: true }) : null;
         }
       }
       if (known && !confirmed && !(await visibleCached([known])).length) known = null;
+      if (restoringId.current !== want) return;
       if (isQuick(known)) {
-        if (!occupiedRef.current) ticket.switchTo(known);
+        if (known.id === want && !occupiedRef.current && sessionStorage.getItem(activeKey) === want) ticket.switchTo(known);
       } else if (sessionStorage.getItem(activeKey) === want) sessionStorage.removeItem(activeKey);
     })().catch(() => undefined);
     // yalnız açılışta
@@ -369,6 +374,8 @@ export function SaleScreen({
     setDrawerMode(mode);
   }, []);
   useEffect(() => () => { drawerRequest.current += 1; }, []);
+  const [transferred, setTransferred] = useState<ReadonlySet<string>>(() => new Set());
+  const [canPage, setCanPage] = useState(false);
   const [drawerTickets, setDrawerTickets] = useState<Ticket[] | null>(null);
   const [drawerLoading, setDrawerLoading] = useState(false);
   const [drawerError, setDrawerError] = useState<unknown>(null);
@@ -377,6 +384,7 @@ export function SaleScreen({
   const resumeRequest = useRef(0);
   const [opening, setOpening] = useState<string | null>(null);
   const [openTickets, setOpenTickets] = useState<Ticket[]>([]);
+  const [openCountLimited, setOpenCountLimited] = useState(false);
   // Aynı metin peş peşe gelse de her bildirim kendi süresiyle görünür.
   const [{ notice, sequence }, setNotice] = useReducer(
     (state: { notice: Notice | null; sequence: number }, action: React.SetStateAction<Notice | null>) => {
@@ -389,9 +397,15 @@ export function SaleScreen({
   const dismissNotice = () => setNotice(current => current === notice ? null : current);
   useEffect(() => rt.onUi(event => {
     if (event.type === 'paymentTransferred') {
+      // Açılış sorgusu da bekliyor olabilir. Yalnız devredilen hesabın dönüşünü iptal et.
+      if (restoringId.current === event.ticketId) restoringId.current = null;
+      try {
+        if (sessionStorage.getItem(activeKey) === event.ticketId) sessionStorage.removeItem(activeKey);
+      } catch { /* Depolama kapalı olsa da ekran ve bekleyen istekler temizlenir. */ }
       // Devirden önce yola çıkan liste ve detay, eski hesabı geri getirmesin.
       openRead.current.shown = ++openRead.current.asked;
       setOpenTickets(rows => rows.filter(t => t.id !== event.ticketId));
+      if (drawer) setTransferred(ids => new Set(ids).add(event.ticketId));
       setDrawerTickets(rows => rows?.filter(t => t.id !== event.ticketId) ?? null);
       if (drawer && drawerLoading) setDrawer(null);
       if (openingId.current === event.ticketId) {
@@ -406,7 +420,7 @@ export function SaleScreen({
     }
     if (event.type !== 'paymentReviewed' || event.terminalId !== rt.terminalId) return;
     setNotice(current => current?.reviewOpId === event.opId ? null : current);
-  }), [rt, ticket.switchTo, drawer, drawerLoading, setDrawer, lease.restoreReleased]);
+  }), [rt, activeKey, ticket.switchTo, drawer, drawerLoading, setDrawer, lease.restoreReleased]);
   // Kesikte mutfak fişi kasadan basılabilir mi (kasa uygulaması açık ve yazdırma paketi alınmış).
   const [localKitchen, setLocalKitchen] = useState(false);
   const [sendingLocal, setSendingLocal] = useState(false);
@@ -626,45 +640,72 @@ export function SaleScreen({
     return stillOpen(await visibleCached([...latest, ...rt.localTickets().filter((t) => !ids.has(t.id))]));
   }, [rt, stillOpen, visibleCached]);
   /** Art arda okumalarda geç gelen eski yanıt yeni listenin (ve kesinti kopyasının) üstüne yazmasın. */
+  const limitedTo = opsCtl.ops?.can.viewAllTickets === true ? undefined : session.staff.membershipId;
+  // Kapanan ekranın veya önceki yetki kapsamının yanıtı yeni kasanın kopyasını değiştirmesin.
+  const openActive = useRef(false);
+  useLayoutEffect(() => {
+    openActive.current = true;
+    return () => {
+      openActive.current = false;
+      openRead.current.shown = ++openRead.current.asked;
+    };
+  }, [rt, limitedTo, session.staff.membershipId]);
   const loadOpen = useCallback(async () => {
+    if (!openActive.current) return;
     const n = ++openRead.current.asked;
+    const current = () => openActive.current && n >= openRead.current.shown;
     try {
       if (rt.offline) throw new TypeError('Çevrimdışı');
-      const list = await api.listTickets('OPEN');
+      const before = await rt.snapshots.openVersions();
+      if (!current()) return;
+      const list = await readOpenTickets(api, current);
+      if (!list || !current()) return;
       const local = await visibleCached(rt.localTickets());
-      if (n < openRead.current.shown) return;
+      if (!current()) return;
       openRead.current.shown = n;
-      setOpenTickets(stillOpen([...list, ...local]));
-      void rt.snapshots.saveOpenTickets(list);
+      const accepted = await rt.snapshots.saveOpenTickets(list, limitedTo, before);
+      if (current()) {
+        setOpenCountLimited(false);
+        setOpenTickets(stillOpen([...accepted, ...local]));
+      }
     } catch (err) {
-      if (onFatal(err)) return;
+      if (onFatal(err) || !current()) return;
       if (canReadSnapshot(err)) {
         const rows = await lastKnownOpen();
-        if (n >= openRead.current.shown) setOpenTickets(rows);
+        if (current()) {
+          openRead.current.shown = n;
+          setOpenCountLimited(rows.length >= OPEN_PAGE_SIZE);
+          setOpenTickets(rows);
+        }
       }
     }
-  }, [api, onFatal, rt, lastKnownOpen, visibleCached, stillOpen]);
+  }, [api, onFatal, rt, lastKnownOpen, visibleCached, stillOpen, limitedTo]);
   loadOpenRef.current = loadOpen;
+  // Kesintide diğer kasanın açtığı hesabı göstermek için 30 saniyelik sorguyu bekleme.
+  const hubList = off.offline && rt.hub.role === 'client' ? rt.hub.mirror : null;
+  const hubBoot = hubList?.boot;
+  const hubVersion = hubList?.version;
   useEffect(() => {
-    void loadOpen();
-    const t = setInterval(() => void loadOpen(), OPEN_POLL_MS);
-    // Başka kasanın kapattığı hesap listede kalırsa, hemen ardından gelen kesintide yeniden tahsil edilir.
-    let soon: ReturnType<typeof setTimeout> | null = null;
-    const off = liveHub.subscribe((e) => {
-      if (soon || (e.type !== 'ticket' && e.type !== 'reconnected')) return;
-      soon = setTimeout(() => {
-        soon = null;
-        void loadOpen();
-      }, OPEN_LIVE_MS);
-    });
-    return () => {
-      clearInterval(t);
-      off();
-      if (soon) clearTimeout(soon);
-    };
-  }, [loadOpen, liveHub]);
+    if (hubBoot) void loadOpenRef.current();
+  }, [hubBoot, hubVersion]);
+  useEffect(() => watchOpenTickets(liveHub, loadOpen), [loadOpen, liveHub]);
   const activeId = ticket.server?.id ?? null;
-  const openCount = openTickets.filter((t) => t.id !== activeId).length;
+  const [completeCount, setCompleteCount] = useState<number | null>(null);
+  useLayoutEffect(() => { setCompleteCount(null); }, [openTickets, activeId]);
+  // Sunucu yerel hesapları ve etkin hesabın listede olup olmadığını bilemez.
+  // Eksik veya eski sayım tam listeyle doğrulanan toplamın önüne geçmesin.
+  useEffect(() => {
+    if (!online || !openCountLimited || openTickets.length !== OPEN_PAGE_SIZE || completeCount !== null) return;
+    if (activeId && !openTickets.some(t => t.id === activeId)) return;
+    if (rt.localTickets().length || rt.outbox.closedTickets().size) return;
+    let current = true;
+    void api.countOpenTickets().then(({ count }) => {
+      if (!current || rt.offline || !Number.isSafeInteger(count) || count < openTickets.length) return;
+      setCompleteCount(known => known ?? count - (activeId ? 1 : 0));
+    }).catch(() => { /* Eski sunucuda veya kesintide alt sınır görünür. */ });
+    return () => { current = false; };
+  }, [activeId, api, completeCount, online, openCountLimited, openTickets, rt]);
+  const openCount = completeCount ?? openTickets.filter((t) => t.id !== activeId).length;
 
   // ---- Eylemler ----
   const openChoice = useCallback((item: SaleItem, quantity?: number, unitPrice?: number) => {
@@ -1262,21 +1303,38 @@ export function SaleScreen({
       setDrawer(mode);
       const request = drawerRequest.current;
       setDrawerTickets(null);
+      setCanPage(false);
+      setTransferred(new Set());
       setDrawerError(null);
       setDrawerLoading(true);
       try {
         if (rt.offline) throw new TypeError('Çevrimdışı');
         const n = mode === 'OPEN' ? ++openRead.current.asked : 0;
+        const before = mode === 'OPEN' ? await rt.snapshots.openVersions() : undefined;
         const rows = await api.listTickets(mode);
         const local = mode === 'OPEN' ? await visibleCached(rt.localTickets()) : [];
         if (request !== drawerRequest.current) return;
-        const all = mode === 'OPEN' ? stillOpen([...rows, ...local]) : rows;
-        setDrawerTickets(all);
-        if (mode === 'OPEN' && n >= openRead.current.shown) {
-          openRead.current.shown = n;
-          setOpenTickets(all);
-          void rt.snapshots.saveOpenTickets(rows);
+        if (mode !== 'OPEN') {
+          setCanPage(rows.length === 30);
+          setDrawerTickets(rows);
+          return;
         }
+        let accepted: Ticket[] | undefined;
+        if (n >= openRead.current.shown) {
+          openRead.current.shown = n;
+          accepted = await rt.snapshots.saveOpenTickets(rows, limitedTo, before, rows.length < OPEN_PAGE_SIZE);
+          if (request !== drawerRequest.current) return;
+        }
+        if (!accepted || n < openRead.current.shown) {
+          const latest = await lastKnownOpen();
+          if (request === drawerRequest.current) setDrawerTickets(latest);
+          return;
+        }
+        const all = stillOpen([...accepted, ...local]);
+        setCanPage(rows.length === OPEN_PAGE_SIZE);
+        setOpenCountLimited(rows.length >= OPEN_PAGE_SIZE);
+        setDrawerTickets(all);
+        setOpenTickets(all);
       } catch (err) {
         if (onFatal(err) || request !== drawerRequest.current) return;
         if (canReadSnapshot(err)) {
@@ -1284,6 +1342,7 @@ export function SaleScreen({
             const rows = await lastKnownOpen();
             if (request !== drawerRequest.current) return;
             setDrawerTickets(rows);
+            setOpenCountLimited(rows.length >= OPEN_PAGE_SIZE);
             setOpenTickets(rows);
           } else setDrawerError(new ApiError(0, tr('İnternet gerekli: son satışlar bağlantı gelince listelenir.', 'Internet required'), 'OFFLINE'));
         } else setDrawerError(err);
@@ -1291,7 +1350,7 @@ export function SaleScreen({
         if (request === drawerRequest.current) setDrawerLoading(false);
       }
     },
-    [api, onFatal, rt, lastKnownOpen, visibleCached, stillOpen, setDrawer],
+    [api, onFatal, rt, lastKnownOpen, visibleCached, stillOpen, setDrawer, limitedTo],
   );
 
   const [closedPreview, setClosedPreview] = useState<Ticket | null>(null);
@@ -1354,7 +1413,15 @@ export function SaleScreen({
         }
         if (stale()) return;
         if (t && canReadSnapshot(err)) {
-          const known = (await rt.latestCachedTicket(t.id, t)) ?? t;
+          // Liste açıkken başka sekme hesabı devretmiş olabilir. Ekrandaki eski satır kanıt değildir.
+          // Kesintide yalnız ana kasada açılan hesap bu cihazın deposunda yoktur. Güncel yayından doğrula.
+          const known = (await rt.latestCachedTicket(t.id, t, { requireListed: true })) ?? rt.hub.hubTicket(t.id);
+          if (stale()) return;
+          if (!known) {
+            setNotice({ severity: 'warning', text: tr('Hesap tutarı doğrulanamadı. Bağlantı gelene kadar ödeme almayın.', 'The total could not be verified. Wait for the connection before taking payment.') });
+            void loadOpen();
+            return;
+          }
           if (!(await visibleCached([known])).length || stale()) return;
           if (known.status !== 'OPEN' || rt.outbox.closedTickets().has(known.id)) {
             setNotice({ severity: 'warning', text: tr(`Adisyon #${known.number} artık açık değil.`, 'Ticket #{n} is closed.').replace('{n}', String(known.number)) });
@@ -1713,6 +1780,7 @@ export function SaleScreen({
         staffName={session.staff.name}
         staffInitials={session.staff.initials}
         openCount={openCount}
+        openCountLimited={completeCount === null && openCountLimited}
         online={online}
         onOpenTickets={() => void showDrawer('OPEN')}
         onRecent={() => void showDrawer('RECENT')}
@@ -2125,8 +2193,46 @@ export function SaleScreen({
       <PaidScreen persistent={rt.db.persistent} ticket={paid} onNew={newSale} onRefund={payAllowed && !paid?.queuedClose ? (t) => netGate('iade', () => payments.refund(t))() : undefined} onReopen={payAllowed && !paid?.queuedClose ? (t) => netGate('yeniden açma', () => payments.reopen(t))() : undefined} />
       <CustomerDialog open={customerOpen} current={view?.customerLabel ?? null} onClose={() => setCustomerOpen(false)} onSave={saveCustomer} />
       <TicketsDrawer
+        onCompleteCount={drawerTickets === openTickets ? setCompleteCount : undefined}
         mode={drawer}
         tickets={drawerTickets}
+        transferred={transferred}
+        loadPage={drawer && canPage && !rt.offline ? async (q, sort, skip, previous = []) => {
+          try {
+            const request = drawerRequest.current;
+            const before = drawer === 'OPEN' ? new Set((await rt.snapshots.openTickets()).map(t => t.id)) : undefined;
+            const rows = await api.listTickets(drawer, { q, sort, skip });
+            if (drawer !== 'OPEN') return { tickets: rows, count: rows.length };
+            const member = opsCtl.ops?.can.viewAllTickets === true ? undefined : session.staff.membershipId;
+            // İlk sayfa da aramaya katılır. Arama temizlenince eski bilgi geri gelmesin.
+            const base = drawerTickets ?? [];
+            // Daha önce yüklenen arama sonuçları da ekranda kalır.
+            const candidates = [...base, ...previous, ...rows];
+            const checked = await rt.snapshots.openPage(candidates, member, before);
+            const versions = new Map<string, Ticket>();
+            for (const row of checked) keepLatest(versions, row);
+            const latest = new Map(stillOpen([...versions.values()]).map(t => [t.id, t]));
+            if (request === drawerRequest.current) {
+              const removed = candidates.filter(t => !latest.has(t.id));
+              if (removed.length) setTransferred(ids => new Set([...ids, ...removed.map(t => t.id)]));
+              if (base.some(t => latest.get(t.id) !== t)) {
+                const updated = base.flatMap(t => latest.get(t.id) ?? []);
+                setDrawerTickets(existing => existing === base ? updated : existing);
+                setOpenTickets(existing => existing === base ? updated : existing);
+              }
+            }
+            // Sunucunun bulduğu sürümden farklı bir kayıt dönerse aramayı tekrar uygula.
+            const matches = ticketSearchMatch(q);
+            const reconcile = (list: Ticket[]) => list.flatMap(row => {
+              const current = latest.get(row.id);
+              return current && (current === row || matches(current)) ? [current] : [];
+            });
+            return { tickets: reconcile(rows), previous: reconcile(previous), count: rows.length };
+          } catch (err) {
+            onFatal(err);
+            throw err;
+          }
+        } : undefined}
         loading={drawerLoading}
         error={drawerError}
         activeId={activeId}

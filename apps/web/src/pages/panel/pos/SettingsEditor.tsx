@@ -4,6 +4,7 @@
  * anahtarları tutar; değiştirilmeyen ayarın yanında üstteki değer yazar
  * ("İşletmeden: Açık") ve tek düğmeyle üste bırakılır.
  */
+import { decimal, kurus } from '../../pos/drawer/types';
 import { applyProfile, profiles } from '../../../lib/registerProfiles';
 import { Box, Button, FormControlLabel, MenuItem, Stack, Switch, TextField, Typography } from '@mui/material';
 import { POS6_PATHS } from '../../pos/pos6Routes';
@@ -70,7 +71,7 @@ export function SettingsEditor({
   const [query, search] = useState('');
   const [onlyOwn, toggleOwn] = useState(false);
   const match = (s: string) => s.toLocaleLowerCase('tr').includes(query.trim().toLocaleLowerCase('tr'));
-  const visible = SETTING_META.filter(m => (!known || known.has(m.key)) &&
+  const visible = SETTING_META.filter(m => (m.key === 'openingPresets' ? known?.has(m.key) : !known || known.has(m.key)) &&
     (m.key !== 'marketplaceWatch' || (terminalRole && canSell(terminalRole))) &&
     (parent === 'default' || !['mobileTips', 'breakQr', 'averageExcludesAccountAndTreat'].includes(m.key)) &&
     (!onlyOwn || m.key in layer) && match([m.group, m.label, m.hint].join(' ')));
@@ -137,10 +138,12 @@ export function SettingsEditor({
         return <ColorRulesEditor value={value('colorRules')} disabled={disabled} onChange={(v) => set('colorRules', v)} />;
       case 'defaultPaymentAmount':
         return <EnumField label={label} value={value('defaultPaymentAmount')} options={DEFAULT_PAYMENT_AMOUNT_LABEL} disabled={disabled} onChange={(v) => set('defaultPaymentAmount', v)} />;
+      case 'openingPresets':
+        return <OpeningAmounts label={label} value={value(k) ?? []} disabled={disabled} onChange={amounts => set(k, amounts)} />;
       case 'tipPresets':
         return <TipPresetsField label={label} value={value('tipPresets') ?? []} disabled={disabled} onChange={(v) => set('tipPresets', v)} />;
       default: {
-        const bk = k as Exclude<SettingKey, 'startPage' | 'afterOrder' | 'afterPayment' | 'layout' | 'autoLockSec' | 'colorRules' | 'colorBase' | 'staleMinutes' | 'defaultPaymentAmount' | 'tipPresets'>;
+        const bk = k as Exclude<SettingKey, 'startPage' | 'afterOrder' | 'afterPayment' | 'layout' | 'autoLockSec' | 'colorRules' | 'colorBase' | 'staleMinutes' | 'defaultPaymentAmount' | 'tipPresets' | 'openingPresets'>;
         return <FormControlLabel control={<Switch checked={!!value(bk)} disabled={disabled} onChange={(e) => set(bk, e.target.checked)} />} label={label} sx={{ mr: 0 }} />;
       }
     }
@@ -234,6 +237,35 @@ function ColorRulesDots({ rules }: { rules: PosSettingsValues['colorRules'] }) {
 }
 
 /** POS-5: bahşiş yüzdeleri; yazarken denetlenir, geçerliyse katmana yazılır. */
+function OpeningAmounts({ label, value, onChange, disabled }: { label: string; value: number[]; onChange(v: number[]): void; disabled?: boolean }) {
+  const [text, setText] = useState('');
+  const amount = /^\d+([,.]\d{1,2})?$/.test(text) ? kurus(text) : null;
+  const invalid = amount === null || amount > 2_000_000_000;
+  const duplicate = amount !== null && value.includes(amount);
+  const add = () => {
+    if (disabled || invalid || duplicate || value.length >= 6) return;
+    onChange([...value, amount].sort((a, b) => a - b));
+    setText('');
+  };
+  return <Stack spacing={1} sx={{ maxWidth: '100%' }}>
+    <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1}>
+      <TextField size="small" label={label} value={text} placeholder="500,00"
+        onChange={e => setText(e.target.value.trim())} disabled={disabled || value.length >= 6}
+        onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); add(); } }}
+        error={!!text && (invalid || duplicate)}
+        helperText={text && invalid ? translate('Açılış kasası geçerli bir tutar olmalı.') : value.length + ' / 6'}
+        slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 11 } }} />
+      <Button onClick={add} disabled={disabled || invalid || duplicate || value.length >= 6}
+        aria-label={label + ' · ' + translate('Ekle')}>{translate('Ekle')}</Button>
+    </Stack>
+    <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1}>
+      {value.map(n => <Button key={n} size="small" variant="outlined" disabled={disabled}
+        aria-label={translate('Kaldır') + ' · ' + decimal(n)}
+        onClick={() => onChange(value.filter(a => a !== n))}>{decimal(n)} ×</Button>)}
+    </Stack>
+  </Stack>;
+}
+
 function TipPresetsField({ label, value, onChange, disabled }: { label: string; value: number[]; onChange(v: number[]): void; disabled?: boolean }) {
   const joined = value.join(', ');
   const [text, setText] = useState(joined);

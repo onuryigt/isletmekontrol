@@ -77,6 +77,8 @@ export interface OutboxEntry {
    * kaybolmuş olabilir: sunucuda uygulanmış sayılır, kuyruktan sessizce silinemez.
    */
   maybeSent?: boolean;
+  /** İlk gönderimde bilinen sunucu sürümü. Aynı işlem tekrar denenirken ilerletilmez. */
+  sentFrom?: { ticketId: string; version: number };
   /**
    * POS-10b: bu ödeme kuyruğa yazıldığında adisyonun cihazdaki kalanı sıfırlandı
    * (adisyon yerelde "Kapandı (kuyrukta)"; açık listelerden çıkar, masa boşalır).
@@ -260,6 +262,13 @@ export function paymentDecisionKey(e: OutboxEntry): string | undefined {
     p?.amount, p?.remaining, p?.expectedRemaining, p?.closed, p?.drawer, p?.expiredDrawer,
     d?.clientOpId, d?.ticketId, d?.paymentMethodId, d?.amount, d?.resolution, d?.reason,
   ]);
+}
+
+// undefined: bu hesapta belirsiz bir ekleme yok. null: eski kuyrukta sürüm yazılmamış.
+export function addSentVersion(e: OutboxEntry): number | null | undefined {
+  if (e.cmd?.type !== 'ADD_ITEM' || !e.maybeSent || e.relay || e.relayed) return undefined;
+  if (!e.sentFrom) return null;
+  return e.sentFrom.ticketId === e.ticketId ? e.sentFrom.version : undefined;
 }
 
 export type NewOutboxEntry = Omit<OutboxEntry, 'seq' | 'state' | 'attempts'> & Partial<Pick<OutboxEntry, 'state' | 'attempts'>>;
@@ -459,7 +468,10 @@ export class Outbox {
       // kaybetme. Burada yalnız bu ekrandaki yeni tahsilatı denetle.
       const seq = (entry.cmd?.type === 'PAY' && !entry.relayed
         ? await this.db.put('outbox', value, undefined, rows => this.checkPayments(entry.ticketId, rows))
-        : await this.db.put('outbox', value)) as number;
+        : await this.db.put('outbox', value).catch(err => {
+          if (err instanceof ApiError || (entry.kind !== 'OPEN' && entry.cmd?.type !== 'ADD_ITEM')) throw err;
+          throw new ApiError(507, 'Cihaza yazılamadı. Boş alanı ve depolama iznini kontrol edin.', 'POS_STORAGE_WRITE');
+        })) as number;
       const stored = { ...value, seq } as OutboxEntry;
       this.list = [...this.list, stored].sort((a, b) => a.seq - b.seq);
       this.emit();

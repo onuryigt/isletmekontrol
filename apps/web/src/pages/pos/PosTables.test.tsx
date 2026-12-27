@@ -6,7 +6,7 @@ import { openBasketTools } from './ticketPanelTestTools';
 import { CacheProvider } from '@emotion/react';
 import { ThemeProvider } from '@mui/material/styles';
 import { IDBFactory } from 'fake-indexeddb';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -262,6 +262,51 @@ function baseRoutes(cfg: TerminalSettings, floor: () => FloorView, extra: Record
 }
 
 describe('masa planı (POS-3)', () => {
+  it('masalarda olaylar yanıttan sık gelse de ilk kopya yazılır ve tek ek okuma yapılır', async () => {
+    const { Snapshots } = await import('./offline/snapshots');
+    const saved = vi.spyOn(Snapshots.prototype, 'saveOpenTickets');
+    const live = liveChannel();
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let requests = 0;
+    try {
+      renderPos(baseRoutes(cfgOf({ startPage: 'TABLES' }), () => floorOf([table({})]), {
+        'GET /pos/tickets': async () => {
+          const version = ++requests;
+          if (version === 1) await gate;
+          return [ticketOf({ version })];
+        },
+      }), live);
+      await waitFor(() => expect(requests).toBe(1));
+      for (const version of [2, 3, 4]) {
+        live.push('ticket', { type: 'ticket', ticketId: 'tk-1', tableId: 'tb-1', version });
+        await act(async () => { await new Promise(resolve => setTimeout(resolve, 200)); });
+      }
+      release();
+      await waitFor(() => expect(saved.mock.calls.map(([rows]) => rows[0]?.version)).toEqual([1, 2]));
+      expect(requests).toBe(2);
+    } finally {
+      release();
+      saved.mockRestore();
+    }
+  });
+
+  it.each(['TABLES', 'QUICK'] as const)('ilk ekranda 104 açık adisyonun tamamını saklar (%s)', async startPage => {
+    const { Snapshots } = await import('./offline/snapshots');
+    const saved = vi.spyOn(Snapshots.prototype, 'saveOpenTickets');
+    const list = Array.from({ length: 104 }, (_, i) => ticketOf({ id: 'open-' + i }));
+    try {
+      renderPos(baseRoutes(cfgOf({ startPage }), () => floorOf([table({})]), {
+        'GET /pos/tickets': ({ query }: FakeRequest) => {
+          const skip = Number(query.get('skip'));
+          return list.slice(skip, skip + 100);
+        },
+      }), liveChannel());
+      await waitFor(() => expect(saved.mock.calls.some(([rows]) => rows.length === 104)).toBe(true), { timeout: 4000 });
+      expect(saved.mock.calls.every(([rows]) => rows.length === 104)).toBe(true);
+    } finally { saved.mockRestore(); }
+  });
+
   it('salon profili masa planıyla açılır; boş masaya kişi sayısıyla adisyon açılır; Kaydet masa planına döner', async () => {
     let opened: Ticket | null = null;
     const cmds: FakeRequest[] = [];
@@ -471,6 +516,8 @@ describe('masa planı (POS-3)', () => {
     const store = new Map<string, Ticket>([[TABLE_TICKET, ticketOf({ id: TABLE_TICKET, total: 1500, itemCount: 1, lines: [line('l-masa')] })]]);
     const commands: { id: string; type: string }[] = [];
     const routes = baseRoutes(cfgOf({ startPage, quickSales: true }), () => floorOf([table({ state: 'OPEN', minutesOpen: 5, tickets: [{ ...(ticketOf({ id: TABLE_TICKET, total: 1500, itemCount: 1 }) as unknown as FloorTable['tickets'][number]) }] })]), {
+      // Masalar ekranı da listeyi okur. Tekil okuma ve liste aynı açık hesapları göstermeli.
+      'GET /pos/tickets': ({ query }: FakeRequest) => query.get('view') === 'OPEN' ? [...store.values()].filter(t => t.status === 'OPEN') : [],
       'POST /pos/tickets': (req: FakeRequest) => {
         const id = req.body.id as string;
         const t = ticketOf({ id, number: 42, orderType: 'TAKEAWAY', tableId: null, tableName: null, areaName: null, guestCount: null });

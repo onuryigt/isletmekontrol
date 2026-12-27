@@ -169,6 +169,66 @@ describe('anlık görüntüler ve eşitleme günlüğü', () => {
     expect(await new Snapshots(db).closedTickets()).toMatchObject([{ id: 'a', status: 'PAID' }]);
   });
 
+  it.each(['OPEN', 'PAID'])('yazılamayan sürüm 8 başka sekmenin açık 7 kaydından yenidir (%s)', async status => {
+    const factory = new IDBFactory();
+    const db = createPosDb(factory);
+    const a = new Snapshots(db), b = new Snapshots(createPosDb(factory));
+    const ticket = { id: 'a', number: 1, version: 6, status: 'OPEN', lines: [] };
+    await a.saveTicket(ticket as never);
+    vi.spyOn(db, 'updateSnapshotPair').mockRejectedValueOnce(new Error('yazılamadı'));
+    await a.saveTicket({ ...ticket, version: 8, status } as never);
+    await b.saveTicket({ ...ticket, version: 7 } as never);
+    await a.saveTicket({ ...ticket, id: 'b' } as never);
+    if (status === 'OPEN') expect(await b.ticket('a')).toMatchObject({ version: 8 });
+    else {
+      expect(await b.ticket('a')).toBeNull();
+      expect(await b.closedTickets()).toMatchObject([{ id: 'a', version: 8 }]);
+    }
+  });
+
+  it.each([
+    ['ortak', { ownerMembershipId: null }],
+    ['paket', { ownerMembershipId: null, waiterMembershipId: 'ayse' }],
+    ['eski ortak', { waiterMembershipId: null }],
+  ] as const)('başka kasada kapanan %s adisyon kesintide yeniden tahsilata açılmaz', async (_, owner) => {
+    const factory = new IDBFactory();
+    const s = new Snapshots(createPosDb(factory));
+    const ticket = { version: 1, status: 'OPEN', lines: [], ...owner };
+    await s.saveOpenTickets([{ ...ticket, id: 'kapandi' }, { ...ticket, id: 'acik' }] as never[], 'ali');
+    await s.saveOpenTickets([{ ...ticket, id: 'acik' }] as never[], 'ali');
+    const next = new Snapshots(createPosDb(factory));
+    expect(await next.ticket('kapandi')).toBeNull();
+    expect(await next.ticket('acik')).toMatchObject({ id: 'acik' });
+  });
+
+  it.each(['ali', undefined])('geciken liste yalnız istek öncesi değişmeyen hesabı düşürür (%s)', async scope => {
+    const factory = new IDBFactory();
+    const reader = new Snapshots(createPosDb(factory));
+    const writer = new Snapshots(createPosDb(factory));
+    const save = (id: string, version: number) => writer.saveTicket({ id, version, ownerMembershipId: 'ali', status: 'OPEN', lines: [] } as never);
+    await save('kapandi', 1);
+    await save('degisti', 1);
+    const before = await reader.openVersions();
+    await save('yeni', 1);
+    await save('degisti', 2);
+    await reader.saveOpenTickets([], scope, before);
+    expect(await reader.ticket('kapandi')).toBeNull();
+    expect(await reader.ticket('yeni')).toMatchObject({ version: 1 });
+    expect(await reader.ticket('degisti')).toMatchObject({ version: 2 });
+    await reader.saveOpenTickets([], scope, await reader.openVersions());
+    expect(await reader.openTickets()).toEqual([]);
+  });
+
+  it('süzülmüş liste yalnız görevlinin artık açık olmayan hesaplarını düşürür', async () => {
+    const s = new Snapshots(memoryDb());
+    for (const id of ['ali', 'ayse']) {
+      await s.saveTicket({ id, ownerMembershipId: id, version: 1, status: 'OPEN', lines: [] } as never);
+    }
+    await s.saveOpenTickets([], 'ali');
+    expect(await s.ticket('ali')).toBeNull();
+    expect(await s.ticket('ayse')).toMatchObject({ id: 'ayse' });
+  });
+
   it.each([1, 3])('geçici yazma hatasından sonra diğer sekmenin kapanışını geri almaz (sürüm %i)', async version => {
     const factory = new IDBFactory();
     const db = createPosDb(factory);
@@ -283,6 +343,13 @@ describe('Kayıtlı adisyonların görünürlüğü', () => {
   const rows = [mine, other, { waiterMembershipId: null }];
   const visible = (s: Snapshots) => s.visibleCached('desk', 'me', rows);
 
+  it('işlem ayarı hiç alınamamışsa başka görevlinin tutarını göstermez', async () => {
+    const s = new Snapshots(memoryDb());
+    expect(await visible(s)).toEqual([mine]);
+    expect(await s.visibleCached('desk', 'me', [{}, { ownerMembershipId: 'other' }, { ownerMembershipId: null }]))
+      .toEqual([{ ownerMembershipId: null }]);
+  });
+
   it('sunucu erişimi reddedince eski izin diskten tekrar gelmez', async () => {
     const factory = new IDBFactory();
     const s = new Snapshots(createPosDb(factory));
@@ -307,7 +374,7 @@ describe('Kayıtlı adisyonların görünürlüğü', () => {
     await s.saveOps('desk', 'me', { can: {} } as never);
     expect(await visible(s)).toEqual(rows);
     await s.saveOps('desk', 'me', null);
-    expect(await visible(s)).toEqual(rows);
+    expect(await visible(s)).toEqual([mine]);
   });
 });
 
@@ -324,5 +391,23 @@ it('garson, açan kişi, sahipsiz hesap ve eski cihaz ayrımında kişi iznini k
     { ownerMembershipId: 'ali', fromHub: true },
   ];
   expect(await s.visibleCached('desk', 'ali', rows)).toEqual([rows[0], rows[2], rows[3], rows[6]]);
+  await s.saveOps('desk', 'other', { can: { viewAllTickets: true } } as never);
   expect(await s.visibleCached('desk', 'other', rows)).toEqual(rows);
+});
+
+it.each(['ali', undefined])('başka sekmede devredilen hesabı geç liste kesinti kopyasına geri eklemez (%s)', async scope => {
+  const factory = new IDBFactory();
+  const a = new Snapshots(createPosDb(factory));
+  const b = new Snapshots(createPosDb(factory));
+  const old = { id: 'devir', version: 3, status: 'OPEN', ownerMembershipId: 'ali', lines: [] };
+  const other = { ...old, id: 'diger' };
+  await a.saveOpenTickets([old, other] as never[]);
+  const before = await a.openVersions();
+  await b.removeTicket(old.id);
+  await a.saveOpenTickets([old, other] as never[], scope, before);
+  const reopened = new Snapshots(createPosDb(factory));
+  expect(await reopened.ticket(old.id)).toBeNull();
+  expect(await reopened.ticket(other.id)).toMatchObject(other);
+  await a.saveOpenTickets([{ ...old, version: 5 }, other] as never[], scope, await a.openVersions());
+  expect(await reopened.ticket(old.id)).toMatchObject({ version: 5 });
 });
