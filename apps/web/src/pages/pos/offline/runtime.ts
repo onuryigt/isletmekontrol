@@ -1311,7 +1311,7 @@ export class OfflineRuntime {
     const current = () => !!token && this.o.getSessionToken() === token && this.staff?.membershipId === member &&
       row.membershipId === member && this.terminalId === row.terminalId && !this.offline &&
       !this.outbox.forTicket(row.ticketId).length && !this.hub.mirror.get(row.ticketId)?.priceIncomplete;
-    if (!current() || !row.external || row.abandonBy || !row.recovery) return false;
+    if (!current() || !row.external || row.returnedBy || row.abandonBy || !row.recovery) return false;
     await this.printReviews.markCharged(row);
     if (!current() || await this.inspectPaymentReview(row, member) !== 'missing' || !current()) return false;
     const api = this.api(token);
@@ -1327,7 +1327,20 @@ export class OfflineRuntime {
     return true;
   }
 
-  async inspectPaymentReview(row: PrintReview, member: string, abandon = false, approval?: { membershipId: string; pin: string }) {
+  async cannotRecordCharge(row: PrintReview, member: string) {
+    const token = this.o.getSessionToken();
+    const current = () => this.terminalId === row.terminalId && this.staff?.membershipId === member &&
+      row.membershipId === member && this.o.getSessionToken() === token && !this.offline &&
+      !this.outbox.forTicket(row.ticketId).length;
+    if (!token || !current() || row.external !== 'CHARGED' || !row.card || !row.confirmation) return false;
+    const ticket = await this.api(token).getTicket(row.ticketId);
+    if (!current() || ticket.id !== row.ticketId || ticket.pendingTotal) return false;
+    const left = ticket.remaining ?? ticket.total - ticket.paidTotal;
+    return ticket.status === 'PAID' || ticket.status === 'CANCELLED' ||
+      (ticket.status === 'OPEN' && Number.isSafeInteger(left) && left >= 0 && left < row.amount);
+  }
+
+  async inspectPaymentReview(row: PrintReview, member: string, abandon = false, approval?: { membershipId: string; pin: string }, returned = false) {
     const token = this.o.getSessionToken();
     const current = () => this.terminalId === row.terminalId && this.staff?.membershipId === member &&
       this.o.getSessionToken() === token && !this.offline;
@@ -1335,14 +1348,20 @@ export class OfflineRuntime {
     const api = this.api(token);
     const ticketId = this.engine.ticketAlias(row.ticketId);
     let status = await api.opStatus(row.opId).catch(() => null);
-    if (!current() || status?.clientOpId !== row.opId) return 'unknown';
+    if (!current() || status?.clientOpId !== row.opId || (status.ticketId && status.ticketId !== ticketId) ||
+        (status.type && status.type !== 'PAY')) return 'unknown';
     if (status.applied === false && !status.abandoned && !status.ticket && !status.payment && !status.cashDiff && !status.print &&
         !this.outbox.byOp(row.opId) && Date.now() - Date.parse(row.at) >= PAYMENT_REVIEW_DELAY_MS) {
       if (!abandon) return 'missing';
-      if (row.external === 'CHARGED') return 'unknown';
+      if (row.external === 'CHARGED') {
+        if (!returned || !await this.cannotRecordCharge(row, member) || !current()) return 'unknown';
+        await this.printReviews.confirmDeviceReturn(row, member);
+        if (!current()) return 'unknown';
+      } else if (returned) return 'unknown';
       status = await api.abandonPayment(row.opId, { ticketId, startedByMembershipId: row.membershipId, amount: row.amount, ...(approval ? { approval } : {}) });
       if (!current() || status?.clientOpId !== row.opId) return 'unknown';
     }
+    if ((returned || row.returnedBy) && status.applied) return 'reviewReturn';
     if (status.cashDiff) return 'difference';
     if (status.ticketId && status.ticketId !== ticketId) return 'unknown';
     if (status.ticket && status.ticket.id !== ticketId) return 'unknown';
@@ -1399,6 +1418,7 @@ export class OfflineRuntime {
     for (const op of await this.listLost()) {
       try {
         const st = await this.api(this.tokens.get(op.membershipId) ?? this.o.getSessionToken()).opStatus(op.opId);
+        if (op.terminalId && (await this.printReviews.list(op.terminalId)).some(row => row.opId === op.opId && (row.returnedBy || row.reservedHub))) continue;
         if (st?.clientOpId !== op.opId || st.cashDiff || (st.ticketId && st.ticketId !== op.ticketId)) continue;
         if (st.applied && (!st.payment?.id || !['SUCCESS', 'FAILED', 'VOIDED'].includes(st.payment.status) ||
           (op.amount !== undefined && op.amount !== st.payment.amount))) continue;

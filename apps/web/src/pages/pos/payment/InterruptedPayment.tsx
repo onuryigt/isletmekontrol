@@ -13,6 +13,9 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
   const { t } = useLanguage();
   const [entry, setEntry] = useState<PrintReview>();
   const [approver, setApprover] = useState<string>();
+  const [cannotRecord, setCannotRecord] = useState<string>();
+  const [returnFor, setReturnFor] = useState<string>();
+  const [returnConflict, setReturnConflict] = useState<string>();
   const [missing, setMissing] = useState<string>();
   const [open, setOpen] = useState(false);
   const [pinFor, setPinFor] = useState<string>();
@@ -61,6 +64,12 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
             if (!current()) return;
             if (row.opId === entry.opId) {
               setMissing(result === 'missing' ? row.opId : undefined);
+              if (result === 'reviewReturn') setReturnConflict(row.opId);
+              if (row.external === 'CHARGED') {
+                const blocked = result === 'missing' && await rt.cannotRecordCharge(row, member).catch(() => false);
+                if (!current()) return;
+                setCannotRecord(blocked ? row.opId : undefined);
+              }
               setDifference(result === 'difference' ? row.opId : undefined);
             }
             if (result !== 'recorded' && result !== 'abandoned' && result !== 'failed') continue;
@@ -105,6 +114,7 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
   const local = own || member === approver;
   const allowed = local || (!rt.offline && missing === entry.opId) || busy;
   const scope = JSON.stringify([entry.opId, member, terminalId]);
+  const returning = returnFor === scope && entry.external === 'CHARGED' && own;
   const recorded = !!rt.outbox.byOp(entry.opId);
   const label = `${entry.ticket} · ${fmtMoney(entry.amount)}`;
   const defer = rt.offline && rt.db.persistent && !entry.abandonBy;
@@ -121,6 +131,7 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
   const resolve = async (approval?: { membershipId: string; pin: string }) => {
     const current = () => rt.staff?.membershipId === member && rt.terminalId === terminalId;
     if (busy || !allowed || !current() || rt.outbox.byOp(entry.opId)) return;
+    if (entry.external === 'CHARGED' && (!returning || rt.offline || cannotRecord !== entry.opId || missing !== entry.opId)) return;
     setBusy(true);
     try {
       if (rt.offline && !own && (await rt.snapshots.loadOps(terminalId, member))?.ops.can.approve !== true) throw new Error();
@@ -130,9 +141,11 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
         await rt.printReviews.deferAbandon(entry, member);
         await rt.log.add('report', `${label} · Alınmadı kararı sunucuyu bekliyor · ${entry.opId} · ${entry.membershipId} → ${member}`);
       } else {
-        const result = await rt.inspectPaymentReview(entry, member, true, approval);
+        const result = await rt.inspectPaymentReview(entry, member, true, approval, returning);
         if (!current()) return;
+        if (result === 'reviewReturn') { setReturnConflict(entry.opId); return; }
         if (result !== 'recorded' && result !== 'abandoned' && result !== 'failed') throw new Error();
+        if (returning) await rt.log.add('report', `${label} · Harici cihaz iptal/iade teyidi · ${entry.opId} · ${member}`);
         await rt.log.add('report', `${label} · ${result} · ${entry.opId} · ${entry.membershipId} → ${member}`);
         await rt.finishPaymentReview(entry);
       }
@@ -153,7 +166,7 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
   };
   return <>
     <Snackbar open={!open || !allowed} anchorOrigin={{ vertical: 'top', horizontal: 'center' }}>
-      <Alert severity="warning" action={allowed ? <Button color="inherit" sx={{ minHeight: 44 }} onClick={() => setOpen(true)}>{t('Kontrol et', 'Review')}</Button> : undefined}>
+      <Alert severity="warning" action={allowed ? <Button color="inherit" sx={{ minHeight: 44 }} onClick={() => { setReturnFor(undefined); setOpen(true); }}>{t('Kontrol et', 'Review')}</Button> : undefined}>
         {error && !allowed ? t('Kayıt güncellenemedi.', 'Could not update the record.') : allowed ? label + ' · ' + t('Ödeme belirsiz. Tekrar para almayın.', 'Payment uncertain. Do not collect again.')
           : [label, entry.staffName, t('Önceki kasiyerin kontrol etmesi gereken ödeme var.', 'The previous cashier must review a payment.')].filter(Boolean).join(' · ')}
       </Alert>
@@ -161,7 +174,10 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
     <Dialog open={allowed && open && pinFor !== scope} onClose={() => setOpen(false)} aria-labelledby="print-review-title">
       <DialogTitle id="print-review-title">{label}</DialogTitle>
       <DialogContent>
-        {entry.external && <Alert severity="warning">{entry.external === 'ASK'
+        {returnConflict === entry.opId ? <Alert severity="error">{t('Çekim sunucuda kayıtlı. Cihaz iadesini yöneticiyle karşılaştırın. Tekrar iade yapmayın.', 'Charge recorded on server. Reconcile with a manager. Do not refund again.')}</Alert>
+          : entry.returnedBy ? <Alert severity="warning">{t('Cihaz iadesi bildirildi. Sunucu onayı bekleniyor. Tekrar iade yapmayın.', 'Device return reported. Waiting for server confirmation. Do not refund again.')}</Alert>
+          : cannotRecord === entry.opId ? <Alert severity="warning">{t('Kart çekildi ancak hesaba yazılamadı. Önce cihaz fişini ve ödeme geçmişini kontrol edin. Gerekirse cihazdan iptal veya iade yapın. Bu ekran bankaya talimat göndermez.', 'Charge not recorded. Check the terminal slip and payment history before any reversal. This screen does not issue a refund.')}</Alert>
+          : entry.external && <Alert severity="warning">{entry.external === 'ASK'
           ? t('Karttan para çekildi mi? Cihazın son işlemini kontrol edin.', 'Was the card charged? Check the last terminal transaction.')
           : t('Kart çekimi onaylandı. Kayıt doğrulanana kadar tekrar çekim yapmayın.', 'Charge confirmed. Do not charge again while the record is being checked.')}</Alert>}
         <Typography>{entry.confirmation ? t('Ödeme belirsiz. Tekrar para almayın.', 'Payment uncertain. Do not collect again.') : t('Fiş basımı yarıda kaldı. Fiş tek başına ödeme kanıtı değildir.', 'Printing was interrupted. The receipt alone does not confirm payment.')}</Typography>
@@ -183,7 +199,11 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
       </DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap', '& button': { minHeight: 48 } }}>
         <Button disabled={busy} onClick={() => setOpen(false)}>{t('Sonra', 'Later')}</Button>
-        {own && entry.external && entry.recovery && !recorded && !entry.abandonBy && !rt.offline && missing === entry.opId &&
+        {own && cannotRecord === entry.opId && !recorded && !rt.offline && missing === entry.opId && returnConflict !== entry.opId &&
+          <Button disabled={busy} onClick={() => returning ? void resolve() : setReturnFor(scope)}>{returning
+            ? t('Cihaz fişini kontrol ettim, iptal veya iade tamamlandı', 'I checked the receipt and confirmed the reversal')
+            : t('Cihazdaki iptal veya iadeyi bildir', 'Report terminal reversal')}</Button>}
+        {own && !entry.returnedBy && cannotRecord !== entry.opId && entry.external && entry.recovery && !recorded && !entry.abandonBy && !rt.offline && missing === entry.opId &&
           <Button disabled={busy} onClick={() => void recordExternal()}>{t('Karttan çekildi, kaydet', 'Already charged, record payment')} · {fmtMoney(entry.amount)}</Button>}
         {entry.external !== 'CHARGED' && !recorded && !entry.abandonBy && difference !== entry.opId && (defer || missing === entry.opId) &&
           <Button disabled={busy} onClick={() => void resolve()}>{defer
@@ -194,10 +214,10 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
     {pinFor === scope && open && !rt.offline && <ApprovalDialog
       key={scope}
       request={{ action: 'PAYMENT_ABANDONED', amount: entry.amount, reasons: ['PERMISSION'], approvers: null,
-        actionLabel: t('Para alınmadı, işlemi kapat', 'Not collected, close attempt'), details: [] }}
+        actionLabel: returning ? t('Cihaz iadesini doğrula', 'Confirm terminal refund') : t('Para alınmadı, işlemi kapat', 'Not collected, close attempt'), details: [] }}
       summary={label}
       loadApprovers={() => rt.paymentReviewApprovers(member, terminalId)}
-      onClose={() => setPinFor(undefined)}
+      onClose={() => { setPinFor(undefined); setReturnFor(undefined); }}
       onSubmit={resolve}
     />}
   </>;

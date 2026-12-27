@@ -5,6 +5,7 @@ import type { PosDb } from './idb';
 export interface PrintReview {
   external?: 'ASK' | 'CHARGED';
   reservedHub?: boolean;
+  returnedBy?: string;
   scope?: string;
   recovery?: { mode: 'FULL' | 'AMOUNT'; tip: number };
   originTerminalId?: string;
@@ -171,10 +172,21 @@ export class PrintReviews {
     this.refresh();
   }
 
+  async confirmDeviceReturn(item: PrintReview, member: string) {
+    await this.db.updateMeta<PrintReview[]>(key(item.terminalId), (rows = []) => {
+      const stored = rows.find(r => r.opId === item.opId);
+      if (!stored || stored.external !== 'CHARGED' || stored.abandonBy || stored.membershipId !== member ||
+          stored.amount !== item.amount || stored.methodId !== item.methodId || stored.ticketId !== item.ticketId ||
+          stored.terminalId !== item.terminalId || !stored.card || !stored.confirmation) throw review();
+      return rows.map(r => r === stored ? { ...r, returnedBy: member } : r);
+    });
+    this.refresh();
+  }
+
   async markCharged(item: PrintReview) {
     await this.db.updateMeta<PrintReview[]>(key(item.terminalId), (rows = []) => {
       const saved = rows.find(r => r.opId === item.opId);
-      if (!saved || !saved.external || saved.abandonBy || saved.scope !== item.scope ||
+      if (!saved || !saved.external || saved.returnedBy || saved.abandonBy || saved.scope !== item.scope ||
           saved.membershipId !== item.membershipId || saved.ticketId !== item.ticketId ||
           saved.methodId !== item.methodId || saved.amount !== item.amount ||
           saved.expectedRemaining !== item.expectedRemaining || saved.recovery?.mode !== item.recovery?.mode ||
