@@ -291,3 +291,48 @@ it('kanal satırında ve toplamda eksik oranı sıfır komisyondan ayırır', as
   expect(await screen.findAllByText('Oran girilmedi')).toHaveLength(4);
   expect(screen.getByText('İkinci').closest('tr')).toHaveTextContent('0,00');
 });
+
+it('ürün maliyeti isteğe bağlıdır, eksik reçeteyi doğru işletmeye bağlar ve filtreleri korur', async () => {
+  const { api } = page('sell-counts', ['range','channel'], { costInfo: {
+    state: 'OK', text: 'İki kalemden biri hesaplandı', coveredLines: 1, totalLines: 2,
+    uncoveredRevenue: 12550, missingCount: 1, missing: [{
+      name: 'Çay & Bal', businessId: BUSINESS_ID, productKey: null, reason: 'NO_RECIPE',
+      revenue: 12550, ingredients: [], link: '/panel/stok/receteler',
+    }],
+  } });
+  const last = () => api.find('GET','/sales-reports/sell-counts').at(-1)!.query;
+  const toggle = await screen.findByRole('checkbox', { name: 'Maliyet ve kâr' });
+  expect(last().has('cost')).toBe(false);
+  expect(screen.queryByText('İki kalemden biri hesaplandı')).toBeNull();
+  await userEvent.click(toggle);
+  await waitFor(() => expect(last().get('cost')).toBe('yes'));
+  expect(last().get('branchId')).toBe(BRANCH_ID);
+  expect(last().get('from')).toBe(from);
+  expect(await screen.findByText(/Kâr hesabına yalnızca/)).toBeVisible();
+  await userEvent.click(screen.getByText(/Eksik ürünleri incele/));
+  const recipe = await screen.findByRole('link', { name:'Reçeteye git' });
+  const url = new URL((recipe as HTMLAnchorElement).href);
+  expect(url.searchParams.get('isletme')).toBe(BUSINESS_ID);
+  expect(url.searchParams.get('ara')).toBe('Çay & Bal');
+  await userEvent.click(screen.getByRole('checkbox', { name:'Maliyet ve kâr' }));
+  await waitFor(() => expect(last().has('cost')).toBe(false));
+  expect(screen.queryByText(/Kâr hesabına yalnızca/)).toBeNull();
+});
+
+it('ürün maliyeti İngilizcede ağırlıklı ortalamayı son alış fiyatı olarak göstermez', async () => {
+  const entry = { slug: 'sell-counts', filters: ['range','channel'], title:'Products', description:'', group:'Sales' };
+  renderApp('/panel/satis-raporlari/sell-counts?' + qs + '&cost=yes', {
+    ...signedIn, routes: {
+      ...signedInRoutes({ ...ownerAccess(), language:'en' }),
+      'GET /sales-reports': [entry],
+      'GET /sales-reports/options': { categories:[], platforms:[], methods:[] },
+      'GET /sales-reports/sell-counts': {
+        ...entry, columns:[{key:'name',label:'Name',kind:'text'}], rows:[{name:'Coffee'}],
+        costInfo:{state:'OK', method:'AVERAGE', byBranch:true, text:'Şube ortalaması', coveredLines:2,
+          totalLines:2, uncoveredRevenue:0, missingCount:0, missing:[]},
+      },
+    },
+  });
+  expect(await screen.findByText(/Weighted average/)).toBeVisible();
+  expect(screen.queryByText(/Last purchase price/i)).toBeNull();
+});

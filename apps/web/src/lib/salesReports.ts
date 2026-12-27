@@ -17,6 +17,8 @@ function sameReportScope(previous: unknown, path: string) {
   const [after, b] = path.split('?');
   const old = new URLSearchParams(a);
   const next = new URLSearchParams(b);
+  // Maliyet açıkken başka süzgecin kârı bir an için dahi yeni kapsamda görünmesin.
+  if (old.get('cost') === 'yes' || next.get('cost') === 'yes') return previous === path;
   return before === after && ['businessId', 'branchId', 'from', 'to', 'from2', 'to2', 'day', 'day2', 'days', 'until']
     .every((key) => old.get(key) === next.get(key));
 }
@@ -24,7 +26,9 @@ function sameReportScope(previous: unknown, path: string) {
 /** Hesaba bağlı sorgu; süzgeç değişirken eski satırlar yerinde kalır (liste boşalıp dolmaz). */
 function useReportQuery<T>(name: string, path: string, enabled = true, keep = false) {
   const { api, accountId } = useSession();
+  const cost = name === 'sales-report' && new URLSearchParams(path.split('?')[1]).get('cost') === 'yes';
   return useQuery<T>({
+    ...(cost ? { gcTime: 0, staleTime: 0 } : {}),
     queryKey: [name, accountId, path],
     queryFn: () => api.get<T>(path),
     enabled: !!accountId && enabled,
@@ -73,7 +77,28 @@ export interface ReportChart {
   stacked?: boolean;
 }
 
+export interface ProductCostInfo {
+  method?: 'AVERAGE' | 'LAST' | 'MIXED' | null;
+  byBranch?: boolean | null;
+  state: 'OK' | 'NO_PERMISSION' | 'STOCK_OFF' | 'MIXED_CURRENCY';
+  text: string;
+  coveredLines: number;
+  totalLines: number;
+  uncoveredRevenue: number;
+  missingCount: number;
+  missing: {
+    name: string;
+    businessId: string;
+    productKey: string | null;
+    reason: string;
+    revenue: number;
+    ingredients: string[];
+    link: string | null;
+  }[];
+}
+
 export interface SalesReport {
+  costInfo?: ProductCostInfo;
   currency?: string | null;
   currencies?: string[];
   slug: string;
@@ -220,11 +245,15 @@ export const FILTER_PARAMS = [
   ...SALE_SEARCH_PARAMS,
 ] as const;
 
-export function reportQs(params: URLSearchParams | Record<string, string | undefined>): string {
+export function reportQs(params: URLSearchParams | Record<string, string | undefined>, slug?: string): string {
   const out = new URLSearchParams();
   for (const key of FILTER_PARAMS) {
     const v = params instanceof URLSearchParams ? params.get(key) : params[key];
     if (v) out.set(key, v);
+  }
+  // Adres, dosya ve arka plan çıktısında yalnızca ürün satışlarında ve açıkça seçildiğinde.
+  if (slug === 'sell-counts' && (params instanceof URLSearchParams ? params.get('cost') : params.cost) === 'yes') {
+    out.set('cost', 'yes');
   }
   return out.toString();
 }
