@@ -291,7 +291,7 @@ export class StockRecipesService {
     return exportFile(q.kind === 'SEMI' ? 'yari-mamul-receteleri' : 'receteler', 'Reçeteler', q.format, columns, rows, { businessId: q.businessId }, lang);
   }
 
-  /** Ürün seçicisi: kasada satılanlar, ardından henüz satılmamış menü ürünleri. */
+  /** Ürün seçicisi: önce menüdekiler (satılanlar, satılmamışlar), sonra yalnız geçmiş satışta kalanlar. */
   saleProductList(access: Access, q: SaleProductQueryDto) {
     requireAny(access, READERS);
     return this.db.run(access, async (tx) => {
@@ -302,7 +302,9 @@ export class StockRecipesService {
       const text = foldTr(q.q?.trim() ?? '');
       const soldKeys = new Set(rows.map((r) => r.key));
       const unsold = menu.filter((m) => !soldKeys.has(m.key) && foldTr(m.name).includes(text)).map((m) => ({ ...m, quantity: 0 }));
-      return { items: [...rows, ...unsold].slice(0, 200).map((r) => ({ key: r.key, name: r.name, category: r.category, price: r.price, quantity: r.quantity, onMenu: menuKeys.has(r.key) })) };
+      // Menüdekiler önde: eski satışlar 200 sınırını doldurup satıştaki ürünü listeden düşürmesin.
+      const all = [...rows.filter((r) => menuKeys.has(r.key)), ...unsold, ...rows.filter((r) => !menuKeys.has(r.key))];
+      return { more: all.length > 200, items: all.slice(0, 200).map((r) => ({ key: r.key, name: r.name, category: r.category, price: r.price, quantity: r.quantity, onMenu: menuKeys.has(r.key) })) };
     });
   }
 
