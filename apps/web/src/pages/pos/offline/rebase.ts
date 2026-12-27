@@ -166,10 +166,13 @@ export function rebase(entry: Pick<OutboxEntry, 'kind' | 'cmd' | 'base'>, err: O
     // Sunucu masadaki açık adisyonları `tickets: [{ id, number, … }]` ile verir.
     // "Ayrı adisyon aç" seçeneği yok: masada çoklu adisyon açıkken sunucu TABLE_OCCUPIED dönmez,
     // bu hata yalnız çoklu adisyon kapalıyken gelir (ikinci adisyon zaten açılamaz).
-    const d = (err.details ?? {}) as { ticketId?: string; ticket?: { id?: string; number?: number }; tickets?: { id?: string; number?: number }[]; number?: number };
-    const first = Array.isArray(d.tickets) ? d.tickets[0] : undefined;
-    const id = first?.id ?? d.ticket?.id ?? d.ticketId;
-    const number = first?.number ?? d.ticket?.number ?? d.number;
+    type Target = { id?: string; number?: number; hidden?: boolean };
+    const d = (err.details ?? {}) as Target & { ticketId?: string; ticket?: Target; tickets?: Target[] };
+    const target = Array.isArray(d.tickets) ? d.tickets[0] : d.ticket ?? { id: d.ticketId, number: d.number };
+    if (d.hidden || target?.hidden || typeof target?.id !== 'string' || !target.id) {
+      return { action: 'conflict', ticket: null, conflict: { ...base, kind: 'table_occupied', message: 'Masa başka cihazda açıldı.', options: ['discard'] } };
+    }
+    const { id, number } = target;
     return {
       action: 'conflict',
       ticket: null,

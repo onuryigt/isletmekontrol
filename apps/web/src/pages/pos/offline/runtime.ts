@@ -1,3 +1,4 @@
+import { APP_HEADERS } from '../../../config';
 import { paymentProof, transferredPaymentProof } from './paymentProof';
 import { externalRecord, type RecordOptions } from './externalReview';
 import { ResultQueue, partialSettlement, settlementProof } from './hub/cloudResult';
@@ -305,7 +306,7 @@ export class OfflineRuntime {
     this.log = new SyncLog(this.db);
     this.conn = new Connectivity({
       probe: async () => {
-        const response = await raw(`${o.apiBase}/health`, { cache: 'no-store', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(5000) });
+        const response = await raw(`${o.apiBase}/health`, { cache: 'no-store', headers: { ...APP_HEADERS, Accept: 'application/json' }, signal: AbortSignal.timeout(5000) });
         return response.status < 500;
       },
       internetProbe: async () => {

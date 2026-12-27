@@ -227,3 +227,19 @@ describe('Kayıtlı adisyonların görünürlüğü', () => {
     expect(await visible(s)).toEqual(rows);
   });
 });
+
+it('garson, açan kişi, sahipsiz hesap ve eski cihaz ayrımında kişi iznini korur', async () => {
+  const s = new Snapshots(memoryDb());
+  await s.saveOps('desk', 'ali', { can: { viewAllTickets: false } } as never);
+  const rows = [
+    { ownerMembershipId: 'ali', waiterMembershipId: null },
+    { ownerMembershipId: 'ayse', waiterMembershipId: null },
+    { ownerMembershipId: null, waiterMembershipId: 'ayse' },
+    { waiterMembershipId: null },
+    { waiterMembershipId: 'ayse' },
+    { waiterMembershipId: null, fromHub: true },
+    { ownerMembershipId: 'ali', fromHub: true },
+  ];
+  expect(await s.visibleCached('desk', 'ali', rows)).toEqual([rows[0], rows[2], rows[3], rows[6]]);
+  expect(await s.visibleCached('desk', 'other', rows)).toEqual(rows);
+});

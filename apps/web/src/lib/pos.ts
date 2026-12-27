@@ -109,9 +109,11 @@ export interface PosPairHereResponse {
 // ---- Panel: personel PIN'leri ----
 
 export interface PosStaffRow {
+  canManage?: boolean;
   membershipId: string;
   name: string;
   initials: string;
+  qrOnly?: boolean;
   hasPin: boolean;
   locked: boolean;
   lockedUntil: string | null;
@@ -121,6 +123,7 @@ export interface PosStaffRow {
 }
 
 export interface MyPinStatus {
+  qrOnly?: boolean;
   hasPin: boolean;
   pinSetAt: string | null;
   lastUsedAt: string | null;
@@ -501,7 +504,7 @@ export interface TerminalInfo {
 export interface TerminalHome {
   minimumVersion?: number;
   terminal: TerminalInfo;
-  staff: { membershipId: string; name: string; initials: string; locked: boolean; /** D1-11: PIN hane sayısı (bilinmiyorsa yok/null). */ pinLength?: number | null }[];
+  staff: { membershipId: string; name: string; initials: string; locked: boolean; qrOnly?: boolean; /** D1-11: PIN hane sayısı (bilinmiyorsa yok/null). */ pinLength?: number | null }[];
   /** POS-3: terminalin rolü ve geçerli ayarı. Eski sunucuda yoktur. */
   settings?: import('./posFloor').TerminalSettings;
 }
@@ -921,6 +924,7 @@ export interface Ticket {
   areaName?: string | null;
   guestCount?: number | null;
   customerName?: string | null;
+  ownerMembershipId?: string | null;
   waiterMembershipId?: string | null;
   waiterName?: string | null;
   billRequestedAt?: string | null;

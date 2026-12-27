@@ -39,6 +39,9 @@ export function ApprovalCard({ row: r, decide, expanded, onToggle, cancel, withd
     } catch (e) { setError(errorText(e)); }
     finally { setBusy(false); setReject(false); }
   }
+  if (r.hidden) return <Stack component="article" sx={{ p: 2, border: 1, borderColor: 'divider', borderRadius: 2 }}>
+    <Typography>{t(actions[r.action])} · {t('Tutar gizli', 'Amount hidden')}</Typography>
+  </Stack>;
   return <Stack component="article" spacing={1} sx={{ p: 2, border: 1, borderColor: 'divider', borderRadius: 2, bgcolor: 'background.paper', overflowWrap: 'anywhere' }}>
     <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap">
       <Typography fontWeight={700}>{t(actions[r.action])} · {fmtMoney(r.amount)}</Typography>

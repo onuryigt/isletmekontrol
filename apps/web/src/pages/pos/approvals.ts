@@ -20,6 +20,7 @@ export const channels: Record<string, string> = { APP: tx('Yönetici uygulaması
 
 interface Daily { count: number; amount: number }
 export interface RequestRow {
+  hidden?: boolean;
   id: string; ticketId: string; action: ApprovalAction; summary: string; amount: number; expiresAt: string; decision: string;
   result?: string; failureCode?: string; branchId?: string; createdAt?: string; requesterName?: string; requesterId?: string;
   local?: boolean; scheduled?: boolean;

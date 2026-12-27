@@ -1,3 +1,6 @@
+import { TicketChooser } from './TableDialogs';
+import { cachedFloor } from './offline/cachedAccess';
+import { TablePickerDialog } from './TableMoveDialogs';
 import { openBasketTools } from './ticketPanelTestTools';
 /**
  * POS-3 geriye dönük düzeltmeler, satış ekranı (Kardo çizelgesi §2.5):
@@ -575,4 +578,68 @@ it('kg sayacında virgüllü gram kabul eder, fazla ondalığı yuvarlamaz', asy
   expect(toggle).not.toHaveBeenCalled();
   await userEvent.type(input, '{Backspace}{Enter}');
   expect(toggle).toHaveBeenCalledWith({ menuItemId: menu.items[0].id }, true, 0.123);
+});
+
+describe('Kişiye kapalı masa', () => {
+  const restricted = () => fticket({ hidden: true, itemCount: 0, total: 0 });
+  it.each([false, true])('dolu masada sıfır bakiye göstermez, adisyonu açmayı denemez (çoklu %s)', async multiTicket => {
+    const api = renderPos(baseRoutes(cfgOf({ multiTicket }), () => floorOf([
+      table({ id: 'tb-2', name: 'Masa 2', tickets: [restricted()] }),
+    ])));
+    const card = await screen.findByRole('button', { name: /^Masa 2,/ });
+    expect(card).toHaveTextContent('Tutar gizli');
+    expect(card).not.toHaveTextContent('₺0,00');
+    expect(screen.queryByRole('button', { name: /^Adisyon #40,/ })).toBeNull();
+    await userEvent.click(card);
+    expect(await screen.findByText('Bu adisyonu görüntüleme yetkiniz yok.')).toBeVisible();
+    expect(api.find('GET', '/pos/tickets/tk-2')).toHaveLength(0);
+  });
+  it('aynı masada yalnız erişilebilen adisyonu seçtirir ve kısmi toplamı masa toplamı diye göstermez', async () => {
+    renderPos(baseRoutes(cfgOf({ multiTicket: true }), () => floorOf([
+      table({ id: 'tb-2', name: 'Masa 2', tickets: [restricted(), fticket({ id: 'mine', number: 41, waiterMembershipId: 'm-ayse' })] }),
+    ])));
+    const card = await screen.findByRole('button', { name: /^Masa 2,/ });
+    expect(card).toHaveTextContent('Tutar gizli');
+    expect(card).not.toHaveTextContent('₺45,00');
+    await userEvent.click(card);
+    const dialog = await screen.findByRole('dialog', { name: /adisyon seçin/ });
+    expect(within(dialog).queryByRole('button', { name: /^Adisyon #40/ })).toBeNull();
+    expect(within(dialog).getByRole('button', { name: /^Adisyon #41/ })).toBeEnabled();
+  });
+});
+
+it.each(['MOVE_LINES', 'MOVE_TABLE', 'MERGE'] as const)('gizli adisyonu hedef olarak sunmaz (%s)', async mode => {
+  const onPick = vi.fn();
+  const floor = floorOf([table({ id: 'tb-2', name: 'Masa 2', state: 'OPEN', tickets: [fticket({ hidden: true, total: 0, itemCount: 0 })] })]);
+  render(<ThemeProvider theme={makeTheme('light')}>
+    <TablePickerDialog mode={mode} floor={floor} current={ticketOf()} loading={false} error={null} now={Date.now()}
+      membershipId="m-ayse" onClose={vi.fn()} onRetry={vi.fn()} onPick={onPick} />
+  </ThemeProvider>);
+  const target = await screen.findByRole('button', { name: /^Masa 2,/ });
+  expect(target).toBeDisabled();
+  expect(target).toHaveTextContent('Tutar gizli');
+  expect(target).not.toHaveAccessibleName(/₺0,00/);
+  target.click();
+  expect(onPick).not.toHaveBeenCalled();
+});
+
+it('eksik kayıtta adisyon seçici bilinmeyen tutarı sıfır diye okumaz', () => {
+  const floor = floorOf([table({ tickets: [fticket({ hidden: true, total: 0 })] })]);
+  const tickets = cachedFloor(floor, 'ali', 'all', true).areas[0].tables[0].tickets;
+  render(<TicketChooser open tableName="Masa 2" tickets={tickets} now={Date.now()} membershipId="ali"
+    canAdd={false} onClose={vi.fn()} onPick={vi.fn()} onNew={vi.fn()} />);
+  const button = screen.getByRole('button', { name: /Adisyon #40/ });
+  expect(button).toHaveAccessibleName(/Tutar bilinmiyor/);
+  expect(button).toHaveTextContent('Tutar bilinmiyor');
+  expect(button).not.toHaveTextContent('₺0,00');
+});
+
+it('kayıtlı izin reddedilmişse ana kasa ve yerel kayıttan müşteri ve tutar göstermez', () => {
+  const mine = fticket({ ownerMembershipId: 'ali', customerName: 'Deneme', customerLabel: 'Etiket' });
+  const floor = { ...floorOf([table({ tickets: [mine] })]), quickTickets: [mine] };
+  const result = cachedFloor(floor, 'ali', 'denied', true);
+  expect(result.quickTickets).toEqual([]);
+  expect(result.areas[0].tables[0].tickets[0]).toMatchObject({
+    hidden: true, amountUnknown: false, total: 0, itemCount: 0, customerName: null, customerLabel: null,
+  });
 });

@@ -237,6 +237,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     id: base.id,
     tableId: base.tableId ?? null,
     label,
+    ownerMembershipId: base.ownerMembershipId !== undefined ? base.ownerMembershipId : base.waiterMembershipId ?? undefined,
     ...(base.tempNumber ? { tempNumber: base.tempNumber } : {}),
     ...(base.number ? { number: base.number } : {}),
     version: base.version + entries.length,
@@ -387,6 +388,7 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
     areaName: null,
     customerName: null,
     waiterMembershipId: null,
+    ownerMembershipId: h.ownerMembershipId,
     waiterName: h.lockedBy?.staffName ?? null,
     billRequestedAt: null,
     payingAt: null,
@@ -398,6 +400,7 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
 function floorTicket(h: HubTicket): FloorTicket {
   return {
     id: h.id,
+    fromHub: true,
     number: h.number ?? 0,
     ...(h.tempNumber ? { tempNumber: h.tempNumber } : {}),
     version: 0,
@@ -408,6 +411,7 @@ function floorTicket(h: HubTicket): FloorTicket {
     customerName: null,
     customerLabel: null,
     waiterMembershipId: null,
+    ownerMembershipId: h.ownerMembershipId,
     waiterName: h.lockedBy?.staffName ?? null,
     openedAt: new Date(0).toISOString(),
     openedByName: '',

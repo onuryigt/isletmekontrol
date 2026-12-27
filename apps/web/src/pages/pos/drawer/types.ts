@@ -1,7 +1,7 @@
 import type { CourierList, ProductList } from './ReportLists.types';
 
 export interface Choice { id: string; name: string; approve?: boolean }
-export interface OpenTicket extends Choice { openedAt: string; total: number; unpaid: number; stale: boolean }
+export interface OpenTicket extends Choice { hidden?: boolean; openedAt: string; total: number; unpaid: number; stale: boolean }
 export interface Entry { terminal?: string; note?: string; status?: string; errorCode?: string; id: string; actor: string; kind: string; amount: number; diff?: number; reason?: string; createdAt: string }
 export interface Expense { id: string; description: string; categoryId: string; createdAt: string; createdByName: string; amount: number; source: string }
 type ZStatus = 'OK' | 'PENDING' | 'ERROR';

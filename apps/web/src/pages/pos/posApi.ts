@@ -6,7 +6,7 @@
 import type { CorporateLookup } from './payment/CorporateCode';
 import type { StockOutReason } from '../../lib/stockOutReasons';
 import type { PrintKit } from './offline/localPrint';
-import { API_BASE } from '../../config';
+import { APP_HEADERS, API_BASE } from '../../config';
 import type { RequestList } from './approvals';
 import { ApiError, createApi } from '../../api/client';
 import type { ManualPromotion, SalePackage, StaffSession, TerminalHome, Ticket, TicketCommand, TicketResult } from '../../lib/pos';
@@ -69,7 +69,7 @@ export function createPosApi(deps: PosApiDeps) {
         const form = new FormData();
         form.append('file', file);
         const res = await (deps.fetchImpl ?? fetch)(API_BASE + '/pos/drawer-expenses/' + id + '/photo', {
-          method: 'POST', headers: { ...staff().headers, Authorization: 'Bearer ' + deps.getDeviceToken() }, body: form,
+          method: 'POST', headers: { ...APP_HEADERS, ...staff().headers, Authorization: 'Bearer ' + deps.getDeviceToken() }, body: form,
         });
         if (!res.ok) throw new Error('Gider kaydedildi ancak fiş yüklenemedi. Düzenle ile yeniden deneyin.');
       },
@@ -95,7 +95,7 @@ export function createPosApi(deps: PosApiDeps) {
       const form = new FormData();
       form.append('photo', file);
       const response = await (deps.fetchImpl ?? fetch)(API_BASE + '/pos/terminal/tasks/' + id + '/photos', {
-        method: 'POST', headers: { ...staff().headers, Authorization: 'Bearer ' + deps.getDeviceToken() }, body: form,
+        method: 'POST', headers: { ...APP_HEADERS, ...staff().headers, Authorization: 'Bearer ' + deps.getDeviceToken() }, body: form,
       });
       if (!response.ok) throw new Error('Fotoğraf yüklenemedi.');
     },

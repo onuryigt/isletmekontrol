@@ -48,3 +48,9 @@ describe('ana kasa yayını · ödenecek tutar', () => {
     expect(fromHubTicket(hubView(base, [paid], () => undefined).ticket).remaining).toBe(7_600);
   });
 });
+
+it.each(['garson', null])('ana kasadan gelen gerçek sahip bilgisi korunur (%s)', ownerMembershipId => {
+  const base = ticket({ ownerMembershipId, waiterMembershipId: 'eski' });
+  const wire = JSON.parse(JSON.stringify(hubView(base, [], () => undefined).ticket));
+  expect(fromHubTicket(wire).ownerMembershipId).toBe(ownerMembershipId);
+});

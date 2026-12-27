@@ -1,3 +1,4 @@
+import { cachedFloor } from './offline/cachedAccess';
 /**
  * POS-3 satış ekranı kancaları: canlı akış (abonelikli), masa planı özeti
  * (olayla ve bağlantı yokken 5 sn yoklamayla tazelenir), terminal ayarı.
@@ -86,6 +87,7 @@ export function useTerminalSettings(api: PosApi, initial: TerminalSettings | und
 }
 
 export interface FloorState {
+  cached?: boolean;
   floor: FloorView | null;
   dayStatusStale: boolean;
   error: unknown;
@@ -99,8 +101,11 @@ export interface FloorState {
  * Masa planı özeti. Olay gelince (adisyon, masa, ayar) kısa bir gecikmeyle
  * yeniden okunur; akış yokken 5 sn'de bir yoklanır.
  */
-export function useFloor(api: PosApi, live: LiveHub, onFatal: (err: unknown) => void, enabled = true): FloorState {
-  const [floor, setFloor] = useState<FloorView | null>(null);
+export function useFloor(api: PosApi, live: LiveHub, onFatal: (err: unknown) => void, enabled = true, membershipId?: string): FloorState {
+  const rt = useOfflineOptional()?.rt;
+  const viewer = JSON.stringify([rt?.terminalId, membershipId]);
+  const [saved, setSaved] = useState<{ viewer: string; value: FloorView; cached?: boolean } | null>(null);
+  const floor = saved?.viewer === viewer ? saved.value : null;
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const [dayStatusStale, setDayStatusStale] = useState(false);
@@ -108,12 +113,11 @@ export function useFloor(api: PosApi, live: LiveHub, onFatal: (err: unknown) => 
   const fatalRef = useRef(onFatal);
   fatalRef.current = onFatal;
   const inflight = useRef<Promise<void> | null>(null);
-  const again = useRef(false);
-  const rt = useOfflineOptional()?.rt;
+  const again = useRef<(() => Promise<void>) | null>(null);
 
   const refresh = useCallback(async () => {
     if (inflight.current) {
-      again.current = true;
+      again.current = refresh;
       return inflight.current;
     }
     const run = (async () => {
@@ -122,17 +126,20 @@ export function useFloor(api: PosApi, live: LiveHub, onFatal: (err: unknown) => 
         if (rt?.offline && import.meta.env.VITE_IN_MEMORY_FLOOR !== '1') throw new TypeError('Çevrimdışı');
         const f = await api.floor();
         clockRef.current = serverClock(f.serverNow, Date.now());
-        setFloor(f);
+        setSaved({ viewer, value: f });
         setDayStatusStale(false);
         setError(null);
-        void rt?.snapshots.save('floor', f);
+        void rt?.snapshots.save('floor', { ...f, cachedFor: viewer });
       } catch (err) {
         setDayStatusStale(true);
         fatalRef.current(err);
         const snap = rt && canReadSnapshot(err) ? await rt.snapshots.load('floor') : null;
         if (snap) {
           // Önceki iş gününün kapanışını çevrimdışı kopyadan bugüne taşımayalım.
-          setFloor((cur) => cur ?? { ...snap, dayClosed: undefined });
+          const access = await rt!.snapshots.cachedAccess(rt!.terminalId, membershipId ?? '');
+          const value = cachedFloor(snap, membershipId ?? '', access, true);
+          setSaved(cur => cur?.viewer === viewer && !cur.cached ? cur :
+            { viewer, cached: true, value: { ...value, dayClosed: undefined } });
           setError(null);
         } else setError(err);
       } finally {
@@ -143,10 +150,11 @@ export function useFloor(api: PosApi, live: LiveHub, onFatal: (err: unknown) => 
     await run;
     inflight.current = null;
     if (again.current) {
-      again.current = false;
-      await refresh();
+      const next = again.current;
+      again.current = null;
+      await next();
     }
-  }, [api]);
+  }, [api, rt, viewer]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -176,5 +184,5 @@ export function useFloor(api: PosApi, live: LiveHub, onFatal: (err: unknown) => 
   }, [enabled, live.status, refresh, floor?.dayClosed]);
 
   const now = useCallback(() => clockRef.current(), []);
-  return { floor, dayStatusStale, error, loading: loading && !floor, now, refresh };
+  return { floor, cached: saved?.viewer === viewer && saved.cached, dayStatusStale, error, loading: loading && !floor, now, refresh };
 }

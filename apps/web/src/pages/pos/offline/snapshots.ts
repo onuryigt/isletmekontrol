@@ -1,3 +1,4 @@
+import { type CachedAccess, mayReadCached, type Owner } from './cachedAccess';
 /**
  * POS-10a: son bilinen haller (docs/pos-cevrimdisi.md §5). Bağlantı varken
  * gelen her veri burada tazelenir; ağ yokken ekran bunlarla açılır:
@@ -18,7 +19,7 @@ export interface SnapshotMap {
   [key: `ops:${string}`]: TerminalOps | null;
   [key: `pricing:${string}`]: PriceRules | null;
   [key: `hubRole:${string}`]: Pick<HubInfo, 'role' | 'terminalId' | 'name' | 'epoch'> | null;
-  floor: FloorView;
+  floor: FloorView & { cachedFor?: string };
   package: SalePackage;
 }
 export type SnapshotKey = keyof SnapshotMap;
@@ -126,14 +127,20 @@ export class Snapshots {
 
   /** Bu filtre yalnız yerel kopyalar için. Sunucunun süzdüğü güncel listeye uygulanmaz.
    * İzin kaydı eskise de açık kısıtı kaldırma. Eski sunucuda alan bulunmaz. */
-  async visibleCached<T extends Pick<Ticket, 'waiterMembershipId'>>(terminalId: string, membershipId: string, list: T[]): Promise<T[]> {
-    if (!list.length || !terminalId || !membershipId) return [];
+  async cachedAccess(terminalId: string, membershipId: string): Promise<CachedAccess> {
+    if (!terminalId || !membershipId) return 'denied';
     const record = await this.loadStored(opsKey(terminalId, membershipId));
-    // 401/403 bir erişim reddidir. Eski sunucunun 404 yanıtıyla karıştırma.
-    if (record?.denied) return [];
+    if (record?.denied) return 'denied';
     const all = record?.value?.can?.viewAllTickets;
-    if (all === undefined || (all === true && record && this.validOps(record.savedAt))) return list;
-    return list.filter(t => t.waiterMembershipId === membershipId);
+    if (all === undefined) return 'all';
+    if (!all) return 'own';
+    return record && this.validOps(record.savedAt) ? 'all' : 'expired';
+  }
+
+  async visibleCached<T extends Owner>(terminalId: string, membershipId: string, list: T[]): Promise<T[]> {
+    if (!list.length) return [];
+    const access = await this.cachedAccess(terminalId, membershipId);
+    return list.filter(row => mayReadCached(access, membershipId, row));
   }
 
   private validOps(savedAt: string) {

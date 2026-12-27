@@ -54,7 +54,7 @@ export function MyPinCard() {
   if (!enabled) return null;
   const d = pin.data;
   return (
-    <SectionCard title={t('Satış ekranı PIN\'i')} subtitle={t('Satış ekranında adınıza dokunup bu PIN\'i girersiniz. PIN\'inizi kimseyle paylaşmayın; kimse göremez.')}>
+    <SectionCard title={t('Satış ekranı PIN\'i')} subtitle={d?.qrOnly ? undefined : t('Satış ekranında adınıza dokunup bu PIN\'i girersiniz. PIN\'inizi kimseyle paylaşmayın; kimse göremez.')}>
       <ErrorAlert error={pin.error} />
       {saved && (
         <Alert severity="success" sx={{ mb: 2 }} onClose={() => setSaved(false)}>
@@ -63,6 +63,8 @@ export function MyPinCard() {
       )}
       {pin.isPending ? (
         <Loading rows={1} label={t('PIN durumu yükleniyor')} />
+      ) : d?.qrOnly ? (
+        <Alert severity="info">{t('Kasaya giriş ve onay için telefonunuzdan QR kodu okutun.')}</Alert>
       ) : d ? (
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} justifyContent="space-between">
           <Stack spacing={0.5} alignItems="flex-start">
@@ -92,7 +94,7 @@ export function MyPinCard() {
           </Stack>
         </Stack>
       ) : null}
-      {open && (
+      {open && !d?.qrOnly && (
         <PinDialog
           title={d?.hasPin ? t('PIN\'imi değiştir') : t('PIN belirle')}
           busy={save.isPending}

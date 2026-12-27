@@ -25,7 +25,7 @@ type Toast = { key: number; severity: 'info' | 'success' | 'warning' | 'error'; 
 const isConn = (t: Toast) => /^(Çevrimdışı:|Bağlantı geldi)/.test(t.text);
 let toastSeq = 0;
 
-export function OfflineLayer({ login }: { login(membershipId: string, pin: string): Promise<StaffSession> }) {
+export function OfflineLayer({ login, staff }: { staff?: { membershipId: string; qrOnly?: boolean }[]; login(membershipId: string, pin: string): Promise<StaffSession> }) {
   const off = useOffline();
   const { t: tr } = useLanguage();
   const { rt, conn } = off;
@@ -134,7 +134,13 @@ export function OfflineLayer({ login }: { login(membershipId: string, pin: strin
       </Snackbar>
       <ConnectionPanel />
       <ConflictDialog />
-      {authStaff && <QueueAuthDialog staff={authStaff} login={login} onClose={() => askAuth(null)} />}
+      {authStaff && (staff?.some(p => p.membershipId === authStaff.membershipId && p.qrOnly)
+        ? <Dialog open onClose={() => askAuth(null)} aria-labelledby="queue-qr-title">
+            <DialogTitle id="queue-qr-title">{authStaff.staffName} · {tr('Telefonla giriş', 'Sign in by phone')}</DialogTitle>
+            <DialogContent>{tr('Bekleyen işlemleri göndermek için internete bağlanın ve bu görevlinin telefonuyla giriş ekranındaki QR kodu okutun. İşlemler silinmez.', 'Connect to the internet and scan the sign-in QR code with this staff member’s phone. Pending operations are kept.')}</DialogContent>
+            <DialogActions><Button onClick={() => askAuth(null)}>{tr('Kapat', 'Close')}</Button></DialogActions>
+          </Dialog>
+        : <QueueAuthDialog staff={authStaff} login={login} onClose={() => askAuth(null)} />)}
     </>
   );
 }

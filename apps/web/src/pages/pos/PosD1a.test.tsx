@@ -1078,3 +1078,49 @@ it.each([false, true, undefined])('kayıtlı izinle diğer görevlinin yerel adi
     local.mockRestore();
   }
 });
+it('yalnız QR ile giren görevliye PIN tuşları sunmaz', async () => {
+  const s = server({ staff: [{ ...session.staff, locked: false, qrOnly: true }] });
+  s.routes['POST /pos/terminal/qr'] = { svg: '<svg/>', token: 'örnek', expiresAt: session.expiresAt };
+  renderPos(s.routes, { signedIn: false });
+  await screen.findByRole('img', { name: 'Terminal QR' });
+  expect(screen.queryByRole('region', { name: /PIN/ })).toBeNull();
+  expect(screen.getByText('Bu hesap için telefonunuzla QR kodu okutun.')).toBeVisible();
+});
+it('PIN ekranı açıkken QR zorunlu yapılırsa 403 sonrası PIN ekranına geri dönmez', async () => {
+  const s = server({ staff: [{ ...session.staff, locked: false, pinLength: 4 }] });
+  s.routes['POST /pos/session'] = reply(403, { code: 'POS_QR_ONLY', message: 'QR gerekli' });
+  s.routes['POST /pos/terminal/qr'] = { svg: '<svg/>', token: 'örnek', expiresAt: session.expiresAt };
+  const api = renderPos(s.routes, { signedIn: false });
+  await screen.findByRole('region', { name: /PIN/ });
+  await userEvent.keyboard('2580');
+  expect(await screen.findByText('Bu hesap için telefonunuzla QR kodu okutun.')).toBeVisible();
+  expect(screen.queryByRole('region', { name: /PIN/ })).toBeNull();
+  await userEvent.keyboard('2580');
+  expect(api.find('POST', '/pos/session')).toHaveLength(1);
+});
+
+it('QR zorunluluğu kaldırılınca açık giriş ekranı odakta yeni PIN seçeneğini getirir', async () => {
+  const staff = { ...session.staff, locked: false, pinLength: 4 };
+  const s = server();
+  let qrOnly = true;
+  s.routes['GET /pos/terminal'] = () => ({ terminal, settings: cfgOf(), staff: [{ ...staff, qrOnly }] });
+  s.routes['POST /pos/terminal/qr'] = { svg: '<svg/>', token: 'örnek', expiresAt: session.expiresAt };
+  renderPos(s.routes, { signedIn: false });
+  await screen.findByText('Bu hesap için telefonunuzla QR kodu okutun.');
+  qrOnly = false;
+  fireEvent.focus(window);
+  expect(await screen.findByRole('region', { name: /PIN/ })).toBeVisible();
+});
+
+it('açık pencereye girilen rakamlar arka plandaki PIN ile giriş yapmaz', async () => {
+  const s = server({ staff: [{ ...session.staff, locked: false, pinLength: 4 }] });
+  const api = renderPos(s.routes, { signedIn: false });
+  await screen.findByRole('region', { name: /PIN/ });
+  const dialog = document.createElement('div');
+  dialog.setAttribute('role', 'dialog');
+  document.body.append(dialog);
+  try {
+    await userEvent.keyboard('2580');
+    expect(api.find('POST', '/pos/session')).toHaveLength(0);
+  } finally { dialog.remove(); }
+});

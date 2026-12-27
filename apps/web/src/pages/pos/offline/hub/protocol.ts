@@ -241,6 +241,7 @@ export interface HubLease {
 }
 
 export interface HubTicket {
+  ownerMembershipId?: string | null;
   /** Bu adisyona sunucuda işlenmiş istemci komutları. */
   appliedOps?: string[];
   orderType?: string;
