@@ -98,6 +98,11 @@ Açıkken kişi kasaya yalnız telefonundan QR onayıyla girer. PIN'i silinir; y
   - `GET /pos/terminal/approvers` yalnız kasada PIN girebilenleri verir. İşlem kurallarındaki `approverCount` ve kural kaydı (422 `APPROVER_REQUIRED`) telefonundan onaylayabilen işaretli kişiyi de sayar.
 - **İnternet kesikken** (aşağıdaki işi yapmış ekranda) PIN yine çalışmaz. Kasada başka yetkili girer; kimse yoksa bağlantı gelince yönetici işareti kaldırıp yeni PIN verir. Kişinin o kasada açık oturumu varsa bilinen süre kuralıyla sürer.
 - **Kasanın yerel kopyası:** kasa `qrOnly` olan kişi için çevrimdışı PIN kaydı oluşturmaz, eskisini personel listesini ilk aldığında siler. Bu iş ekrandadır: yapılana kadar, kişinin işaretten önce o kasada açılmış çevrimdışı PIN kaydı son çevrimiçi girişinden 7 gün sonrasına kadar kesinti sırasında geçerli kalır. Bağlantı gelince PIN'le ne giriş ne onay yapılır.
+- **PIN'in silindiğini ya da değiştiğini anlama:** kasanın personel listesinde her kişide `hasPin` (yalnız QR ile girende `false`) ve `pinVersion` (kısa metin; yalnız QR ile girende `null`) vardır. `pinVersion` PIN her kaydedildiğinde değişir (aynı PIN yeniden verilse de); giriş, hatalı deneme ve kilit onu değiştirmez. Kasa giriş yanıtının `staff` bölümünde de gelir. PIN'i ya da özetini vermez.
+  - `hasPin` `false` ise ya da cihazdaki kaydın sürümü listedekinden farklıysa kasa çevrimdışı PIN kaydını siler. Böylece işaret, kasa bağlantısızken açılıp kapatılmış olsa da eski PIN kalmaz.
+  - İşareti kaldırılan kişi yeni PIN alana kadar listede yoktur. **Sunucudan yeni gelen** listede olmayan kişinin cihazdaki kaydı da silinir.
+  - Cihazdaki kayıtta sürüm yoksa (eski ekranla açılmış) kayıt yalnız bu yüzden silinmez; kişinin ilk çevrimiçi girişinde sürümle yenilenir.
+  - Alanlar hiç yoksa sunucu eskidir, eski davranış sürer. `pinLength`'in `null` olması PIN'in olmadığını göstermez.
 - **Yerel merkez:** işaretten sonra o cihazda yalnız QR girişi personel kanıtı yazar. İşaretten önceki PIN girişi de 7 gün boyunca kanıt sayılmaya devam eder; böylece kesintide yapılmış satış bağlantı gelince kaybolmaz.
 
 Kodlar: `POS_QR_ONLY` 403 (PIN ile giriş ya da onay) ve 409 (PIN verme ya da belirleme), `POS_QR_ONLY_SELF` 403 (kendi işareti; hesap sahibi hariç), `POS_QR_ONLY_NEEDS_PHONE` 409 (kişinin telefonda oturum açacak hesabı yok; önce telefona bağlayın).
