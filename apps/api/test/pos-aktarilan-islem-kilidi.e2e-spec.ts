@@ -69,7 +69,7 @@ describe('Aktarılan işlem ve düzenleme kirası', () => {
     await k.db.query(`UPDATE pos_drawer_sessions SET business_date = business_date - 30 WHERE id = $1`, [drawerSessionId]);
     try {
       const r = await one(op('COMMAND', t.id, body));
-      expect(r).toMatchObject({ status: 'ok', held: { applied: 0, reason: 'DRAWER_REQUIRED' } });
+      expect(r).toMatchObject({ status: 'ok', held: { applied: 0, reason: 'DRAWER_REQUIRED', resolution: 'KEPT' } });
     } finally {
       await k.db.query(`UPDATE pos_drawer_sessions SET business_date = business_date + 30 WHERE id = $1`, [drawerSessionId]);
     }
@@ -223,8 +223,8 @@ describe('Aktarılan işlem ve düzenleme kirası', () => {
       const before = await diffs(t.id);
       const r = await command(t.id, body).expect(409);
       expect(r.body).toMatchObject({ code: 'POS_PAYMENT_ABANDONED' });
-      expect((await direct(t.id, body)).held).toMatchObject({ applied: 0, amount: 2500 });
-      expect((await one(op('COMMAND', t.id, body))).held).toMatchObject({ applied: 0, amount: 2500 });
+      expect((await direct(t.id, body)).held).toMatchObject({ applied: 0, amount: 2500, resolution: 'REFUNDED' });
+      expect((await one(op('COMMAND', t.id, body))).held).toMatchObject({ applied: 0, amount: 2500, resolution: 'REFUNDED' });
       expect(await payments(t.id)).toEqual([]);
       expect(await diffs(t.id)).toEqual(before);
     });

@@ -229,8 +229,8 @@ async function settleDrafts(env: PayEnv) {
   const all = env.top.filter((l) => !l.sentAt);
   // Kesintide alınmış para: başkasının o an yazdığı taslak (düzenleme kirası gibi) onu durdurmaz.
   const drafts = env.taken ? all.filter((l) => l.addedByMembershipId === env.ctx.membershipId) : all;
-  if (!drafts.length) return;
-  if (env.settings.payRequiresSaved) {
+  if (!all.length) return;
+  if (drafts.length && env.settings.payRequiresSaved) {
     throw conflict('POS_DRAFT_LINES', tmsg('Kaydedilmemiş ürünler var: {lines}. Önce kaydedin.', { lines: drafts.map((l) => l.name).join(', ') }), { lines: drafts.map((l) => ({ id: l.id, name: l.name, mine: isDraft(l, env.t, env.ctx.membershipId) })) });
   }
   const printed = env.dto.offline === true && !!env.dto.localPrinted?.some(m => m.includes(':KITCHEN:'));
