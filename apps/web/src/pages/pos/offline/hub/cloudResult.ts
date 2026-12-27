@@ -4,12 +4,44 @@ import type { CloudResult, HubEntry, SettlementProof } from './protocol';
 import type { PosDb } from '../idb';
 import type { HubLink } from './link';
 
+type Pending = { hold: NewOutboxEntry; paymentId: string; version: number };
+const pendingKey = (terminal: string) => 'hubCloudPending:' + terminal;
+
 type Message = { hold: NewOutboxEntry; result: CloudResult };
 const key = (terminal: string) => 'hubCloudResult:' + terminal;
 
 export class ResultQueue {
   private sending = new Set<string>();
   constructor(private db: PosDb, private hub: HubLink, private current: () => string) {}
+
+  async watch(hold: NewOutboxEntry, paymentId: string, version: number) {
+    await this.db.updateMeta<Pending[]>(pendingKey(hold.terminalId), (rows = []) =>
+      rows.some(r => r.hold.opId === hold.opId) ? rows : [...rows, { hold, paymentId, version }]);
+  }
+
+  async pending() {
+    const terminal = this.current();
+    return terminal ? await this.db.get<Pending[]>('meta', pendingKey(terminal)) ?? [] : [];
+  }
+
+  async observe(ticket: Ticket) {
+    for (const { hold, paymentId, version } of await this.pending()) {
+      const cmd = hold.cmd;
+      if (hold.terminalId !== this.current() || ticket.id !== hold.ticketId || ticket.version < version || cmd?.type !== 'PAY') continue;
+      const p = ticket.payments.find(row => row.id === paymentId);
+      if (!p || p.amount !== cmd.amount || p.paymentMethodId !== cmd.paymentMethodId ||
+          (p.status !== 'SUCCESS' && p.status !== 'FAILED' && p.status !== 'VOIDED')) continue;
+      const remaining = ticket.remaining ?? ticket.total - ticket.paidTotal;
+      if (p.status === 'SUCCESS' && (ticket.pendingTotal || remaining < 0 || remaining + p.amount !== cmd.expectedRemaining)) continue;
+      // Tam tahsilatta ana kasa çevrimiçi doğrulamaya kadar kilitli kalır.
+      if (p.status !== 'SUCCESS' || remaining > 0) {
+        const proof = p.status === 'SUCCESS' && this.hub.mirror.hub?.settlementProof ? settlementProof(ticket, paymentId) : undefined;
+        await this.save(hold, { status: p.status, paymentId, version: ticket.version, remaining, ...(proof && { proof }) });
+      }
+      await this.db.updateMeta<Pending[]>(pendingKey(hold.terminalId), (rows = []) =>
+        rows.filter(r => r.hold.opId !== hold.opId));
+    }
+  }
 
   async save(hold: NewOutboxEntry, result: CloudResult) {
     await this.db.updateMeta<Message[]>(key(hold.terminalId), (rows = []) =>

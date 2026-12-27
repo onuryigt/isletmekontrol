@@ -132,7 +132,7 @@ export function offlineServer(opts: { unsent?: boolean; replay?: boolean; allowC
       const tendered = pm.kind === 'CASH' ? (body.tendered ?? body.amount) : null;
       const change = tendered !== null ? tendered - body.amount : 0;
       const offline = body.expectedRemaining !== undefined;
-      const payment = { status: 'SUCCESS', id: `pay-${paymentsByOp.size + 1}`, kind: pm.kind, name: pm.name, amount: body.amount, tendered, change, takenByName: 'Ayşe Yılmaz', createdAt: new Date().toISOString(), offline, matchStatus: body.matchLater ? 'UNMATCHED' : null };
+      const payment = { status: 'SUCCESS', paymentMethodId: pm.id, id: `pay-${paymentsByOp.size + 1}`, kind: pm.kind, name: pm.name, amount: body.amount, tendered, change, takenByName: 'Ayşe Yılmaz', createdAt: new Date().toISOString(), offline, matchStatus: body.matchLater ? 'UNMATCHED' : null };
       paymentsByOp.set(body.clientOpId, payment);
       const payments = [...t.payments, payment] as Ticket['payments'];
       const paidTotal = payments.reduce((s, p) => s + p.amount, 0);

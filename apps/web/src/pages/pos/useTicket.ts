@@ -775,7 +775,11 @@ export function useTicket(
               (p.paymentMethodId && p.paymentMethodId !== cmd.paymentMethodId)) return;
           const status = p.status ?? 'SUCCESS';
           const remaining = amountsOf(ticket).remaining;
-          if ((status === 'SUCCESS' && remaining > 0) || status === 'FAILED' || status === 'VOIDED') {
+          if (status === 'PENDING' || status === 'PENDING_DEVICE_VOID') {
+            await rt.results.watch(hold, p.id, ticket.version);
+            const latest = rt.engine.knownTicket(ticket.id);
+            if (latest && latest.version > ticket.version) await rt.results.observe(latest);
+          } else if ((status === 'SUCCESS' && remaining > 0) || status === 'FAILED' || status === 'VOIDED') {
             const proof = status === 'SUCCESS' && rt.hub.mirror.hub?.settlementProof ? settlementProof(ticket, p.id) : undefined;
             await rt.results.save(hold, { status, paymentId: p.id, version: ticket.version, remaining, ...(proof && { proof }) }).catch(() => {});
           } else void rt.hub.payCheck(hold, undefined, 'check').catch(() => {});

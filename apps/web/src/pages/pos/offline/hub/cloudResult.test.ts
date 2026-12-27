@@ -85,3 +85,27 @@ it('not sürümü araya girince yalnız aynı geçmiş ve toplamla kısmi tutar�
     expect(partialSettlement({ ...base, payments: [{ ...base.payments[0], ...patch }] }, e, late)).toBeNull();
   }
 });
+
+it('yeniden açıldığında yalnız aynı terminalin bekleyen kartına ait kesin ret bildirilir', async () => {
+  const db = memoryDb();
+  const payCheck = vi.fn().mockResolvedValue({ kind: 'unreachable' });
+  const link = { route: 'hub', payCheck } as unknown as HubLink;
+  const queue = (id: string) => new ResultQueue(db, link, () => id);
+  await queue('ikinci').watch(hold, 'kart-1', 4);
+  const ticket = { id: 'masa', version: 5, remaining: 6000, total: 6000, paidTotal: 0,
+    payments: [{ id: 'kart-1', paymentMethodId: 'kart', amount: 2000, status: 'FAILED' }] } as unknown as Ticket;
+  await queue('ucuncu').observe(ticket);
+  const reopened = queue('ikinci');
+  await reopened.observe({ ...ticket, version: 3 });
+  await reopened.observe({ ...ticket, id: 'başka' });
+  for (const patch of [{ amount: 1500 }, { id: 'kart-2' }, { paymentMethodId: 'başka' }, { status: 'PENDING' as const }]) {
+    await reopened.observe({ ...ticket, payments: [{ ...ticket.payments[0], ...patch }] });
+  }
+  expect(payCheck).not.toHaveBeenCalled();
+  await reopened.observe(ticket);
+  await reopened.flush();
+  expect(payCheck).toHaveBeenCalledWith(expect.objectContaining({ opId: 'islem', cmd: expect.objectContaining({
+    cloudResult: { status: 'FAILED', paymentId: 'kart-1', version: 5, remaining: 6000 },
+  }) }), undefined, 'result');
+  expect(await reopened.pending()).toHaveLength(0);
+});

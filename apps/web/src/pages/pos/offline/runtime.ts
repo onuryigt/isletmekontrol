@@ -504,7 +504,28 @@ export class OfflineRuntime {
     this.engine.start();
     this.conn.start();
     this.hub.start();
-    const sendResults = setInterval(() => { void this.results.flush().catch(() => {}); }, 5000);
+    let checking = false;
+    const checkResults = async () => {
+      if (checking || this.offline || !this.staff || this.hub.role !== 'client') return;
+      checking = true;
+      try {
+        for (const { hold, paymentId } of await this.results.pending()) {
+          const token = this.o.getSessionToken();
+          if (!token || hold.terminalId !== this.terminalId || hold.membershipId !== this.staff?.membershipId) continue;
+          const st = await this.api(token).opStatus(hold.opId).catch(() => null);
+          if (!this.started || this.terminalId !== hold.terminalId || this.o.getSessionToken() !== token ||
+              st?.clientOpId !== hold.opId || st.applied !== true || st.cashDiff || st.abandoned ||
+              (st.type && st.type !== 'PAY') || (st.ticketId && st.ticketId !== hold.ticketId) ||
+              st.ticket?.id !== hold.ticketId || st.payment?.id !== paymentId ||
+              !st.ticket.payments.some(p => p.id === paymentId && p.status === st.payment?.status && p.amount === st.payment?.amount)) continue;
+          await this.results.observe(st.ticket);
+        }
+      } finally { checking = false; }
+    };
+    const sendResults = setInterval(() => {
+      void checkResults().catch(() => {});
+      void this.results.flush().catch(() => {});
+    }, 5000);
     this.stops.push(() => clearInterval(sendResults));
     this.stops.push(() => this.hub.stop());
     // Ana kasada başka cihazın masası için kendi planı (masa adı) baştan bellekte olsun.
@@ -787,6 +808,7 @@ export class OfflineRuntime {
       return false;
     }
     this.engine.noteTicket(t);
+    if (t.payments?.length && this.hub.role === 'client') void this.results.observe(t).catch(() => {});
     void this.snapshots.saveTicket(t);
     return true;
   }
