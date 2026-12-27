@@ -206,6 +206,8 @@ export class Snapshots {
     return this.writeTickets((m, closed) => {
       const gone = closed[t.id];
       if (t.status !== 'OPEN') {
+        // Yeniden açılan hesabı gecikmiş bir kapanışla cihazdan silme.
+        if (m[t.id] && t.version < m[t.id].version) return;
         delete m[t.id];
         if (!gone || t.version >= gone.ticket.version) closed[t.id] = { ticket: t, at: this.now() };
         return;

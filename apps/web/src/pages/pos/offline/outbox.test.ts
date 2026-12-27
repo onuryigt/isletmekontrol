@@ -100,6 +100,25 @@ describe('anlık görüntüler ve eşitleme günlüğü', () => {
     expect(await b.load('floor')).toBeNull();
   });
 
+  it.each(['tek adisyon', 'açık liste'])('geç gelen kapanış yeniden açılan hesabı kesintide gizlemez (%s)', async source => {
+    const factory = new IDBFactory();
+    const reload = () => new Snapshots(createPosDb(factory));
+    const ticket = { id: 'a', number: 1, lines: [], total: 7500 };
+    const paid = { ...ticket, version: 2, status: 'PAID', paidTotal: 7500 };
+    const reopened = { ...ticket, version: 3, status: 'OPEN', paidTotal: 3500 };
+    const s = reload();
+    await s.saveTicket(paid as never);
+    if (source === 'tek adisyon') await s.saveTicket(reopened as never);
+    else await s.saveOpenTickets([reopened as never]);
+    await s.saveTicket(paid as never);
+    expect(await reload().openTickets()).toEqual([reopened]);
+    expect(await reload().closedTickets()).toEqual([]);
+    const closed = { ...paid, version: 4 };
+    await s.saveTicket(closed as never);
+    expect(await reload().openTickets()).toEqual([]);
+    expect(await reload().closedTickets()).toEqual([closed]);
+  });
+
   it('liste aynı sürümde gelen "mutfağa gönderildi" bilgisini alır; geç gelen eski liste onu geri almaz', async () => {
     const s = new Snapshots(memoryDb());
     const t = (sent: boolean, lines = [{ id: 'l1', sent }]) => ({ id: 'a', version: 2, status: 'OPEN', number: 1, lines }) as never;
