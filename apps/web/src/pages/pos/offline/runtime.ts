@@ -281,6 +281,7 @@ export class OfflineRuntime {
   private revokes = new Map<string, string>();
   private lastState: ConnSnapshot['state'];
   private started = false;
+  private onNoticeLogin?: () => void;
   private waitingForFirstReply = false;
   get running() { return this.started; }
   terminalId = '';
@@ -581,12 +582,24 @@ export class OfflineRuntime {
     this.engine.start();
     this.conn.start();
     this.hub.start();
+    let announcing = false;
+    let queued = false;
+    const announce = async () => {
+      if (!this.staff || this.hub.role !== 'client') return;
+      if (announcing) { queued = true; return; }
+      announcing = true;
+      try {
+        do {
+          queued = false;
+          await this.announceInterruptedCharges();
+        } while (queued && this.started);
+      } finally { announcing = false; }
+    };
     let checking = false;
     const checkResults = async () => {
       if (checking || !this.staff || this.hub.role !== 'client') return;
       checking = true;
       try {
-        await this.announceInterruptedCharges();
         if (this.offline) return;
         for (const { hold, paymentId } of await this.results.pending()) {
           const token = this.o.getSessionToken();
@@ -601,11 +614,31 @@ export class OfflineRuntime {
         }
       } finally { checking = false; }
     };
-    // Belirsiz çekimi beş saniyelik yeniden deneme turunu beklemeden bildir.
-    this.stops.push(this.printReviews.onChange(() => {
+    // Bağlantı ve çekim farklı sırada gelebilir. İkisi de hazır olur olmaz
+    // ana kasayı uyar. Her adisyon güncellemesinde sonuç sorgusu başlatma.
+    const noticeTarget = () => (this.hub.route === 'hub' || this.hub.onlineNoticeReady) &&
+      this.hub.mirror.hub?.cloudReservations ? this.hub.mirror.hub.terminalId : undefined;
+    let lastTarget: string | undefined;
+    const onRouteChange = () => {
+      const target = noticeTarget();
+      if (target === lastTarget) return;
+      lastTarget = target;
+      if (target) void announce().catch(() => {});
+    };
+    this.stops.push(this.hub.subscribe(onRouteChange));
+    const onNotice = () => {
+      if (noticeTarget()) void announce().catch(() => {});
+    };
+    this.onNoticeLogin = onNotice;
+    this.stops.push(() => { this.onNoticeLogin = undefined; });
+    this.stops.push(this.printReviews.onChange(source => {
+      if (source === 'route') return;
+      onNotice();
       if (this.hub.onlineNoticeReady) void checkResults().catch(() => {});
     }));
+    onRouteChange();
     const sendResults = setInterval(() => {
+      void announce().catch(() => {});
       void checkResults().catch(() => {});
       void this.results.flush().catch(() => {});
     }, 5000);
@@ -679,6 +712,7 @@ export class OfflineRuntime {
     this.queuePaused = false;
     this.resetQueueReport();
     this.staff = { membershipId: s.staff.membershipId, name: s.staff.name };
+    this.onNoticeLogin?.();
     void this.engine.reauth(s.staff.membershipId);
     void this.flushReports();
     void this.refreshDrawer();

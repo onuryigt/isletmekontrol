@@ -49,7 +49,7 @@ const review = () => new ApiError(409, 'Ödeme belirsiz. Tekrar para almayın.',
 
 export class PrintReviews {
   private readonly active = new Map<string, PrintReview>();
-  private readonly listeners = new Set<() => void>();
+  private readonly listeners = new Set<(source?: 'route') => void>();
   constructor(private db: PosDb, private alias: (id: string) => string) {}
 
   private confirming = new Set<string>();
@@ -136,7 +136,7 @@ export class PrintReviews {
     }
   }
 
-  onChange(fn: () => void) {
+  onChange(fn: (source?: 'route') => void) {
     this.listeners.add(fn);
     return () => { this.listeners.delete(fn); };
   }
@@ -225,7 +225,8 @@ export class PrintReviews {
         r.terminalId === item.terminalId && r.ticketId === item.ticketId && r.membershipId === item.membershipId &&
         r.amount === item.amount && r.methodId === item.methodId && r.expectedRemaining === item.expectedRemaining &&
         (!r.reservedHub || r.notifyingHub) ? { ...r, reservedHub: true, notifyingHub: !accepted } : r));
-    this.refresh();
+    // Bildirimin kendi durum değişikliği yeni bir ağ isteği başlatmasın.
+    for (const listener of this.listeners) listener('route');
     return rows.some(r => r.opId === item.opId && r.notifyingHub);
   }
 

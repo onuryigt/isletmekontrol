@@ -587,3 +587,61 @@ it.each([0,403,500,404])('çevrimiçi ikinci kasanın ayırması ana oturumdan b
     if (!code) expect(fetchImpl).not.toHaveBeenCalled();
   } finally {rt.stop();}
 });
+
+it.each(['çekim', 'bağlantı', 'oturum', 'eşzamanlı çekim', 'ilk ret'] as const)('yerel ağda %s geldiğinde beş saniyelik tur beklenmeden çekim bildirilir', async trigger => {
+  const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: new IDBFactory(), getSessionToken: () => 'session',
+    getDeviceToken: () => 'device', fetchImpl: async () => Response.json({}) });
+  const opId = crypto.randomUUID();
+  try {
+    rt.setTerminal('ikinci');
+    if (trigger !== 'oturum') rt.registerSession(session('m1', 'session'));
+    await rt.db.ready;
+    const route = vi.spyOn(rt.hub, 'route', 'get').mockReturnValue(trigger === 'bağlantı' ? 'local' : 'hub');
+    vi.spyOn(rt.hub, 'role', 'get').mockReturnValue('client');
+    vi.spyOn(rt.hub, 'onlineNoticeReady', 'get').mockReturnValue(false);
+    vi.spyOn(rt.hub, 'start').mockImplementation(() => {});
+    const changes = vi.spyOn(rt.hub, 'subscribe');
+    const send = vi.spyOn(rt.hub, 'payCheck').mockResolvedValue({ kind: 'accepted',
+      response: { opId, cloudHeld: true } as import('./hub/protocol').CommandResponse });
+    if (trigger === 'ilk ret') send.mockResolvedValueOnce({ kind: 'rejected',
+      response: { opId, code: 'PAY_STALE' } as import('./hub/protocol').CommandResponse });
+    rt.start();
+    rt.hub.mirror.hub = { terminalId: 'ana', cloud: 'offline', pending: 0, conflicts: 0,
+      cloudReservations: true, onlineNotice: true, chargeNotice: true };
+    if (trigger === 'eşzamanlı çekim') {
+      let release!: () => void;
+      const delayed = new Promise<void>(resolve => { release = resolve; });
+      vi.spyOn(rt.printReviews, 'interrupted').mockImplementationOnce(async () => {
+        await delayed;
+        return [];
+      });
+      rt.printReviews.refresh();
+      setTimeout(release, 20);
+    }
+    await rt.printReviews.restore({ terminalId: 'ikinci', opId, ticketId: 't1', membershipId: 'm1',
+      ticket: '#41', methodId: 'kart', expectedRemaining: 6000, amount: 6000, card: true,
+      external: 'CHARGED', at: new Date().toISOString() });
+    if (trigger === 'ilk ret') {
+      await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+      const [pending] = await rt.printReviews.list('ikinci');
+      expect(pending.notifyingHub).toBe(true);
+      expect(pending.chargeNotified).not.toBe(true);
+      expect(send).toHaveBeenCalledTimes(1);
+      route.mockReturnValue('local');
+      for (const [notify] of changes.mock.calls) notify();
+      route.mockReturnValue('hub');
+      for (const [notify] of changes.mock.calls) notify();
+    }
+    if (trigger === 'oturum') rt.registerSession(session('m1', 'session'));
+    if (trigger === 'bağlantı') {
+      expect(send).not.toHaveBeenCalled();
+      route.mockReturnValue('hub');
+      for (const [notify] of changes.mock.calls) notify();
+    }
+    await vi.waitFor(async () => expect(await rt.printReviews.list('ikinci')).toMatchObject([
+      { opId, chargeNotified: true, notifiedHubId: 'ana' },
+    ]), { timeout: 1000 });
+    expect(send.mock.calls.map(c => [c[0].opId, c[2]])).toEqual(Array(trigger === 'ilk ret' ? 2 : 1).fill([opId, 'notice']));
+    expect(rt.outbox.size).toBe(0);
+  } finally { rt.stop(); }
+});
