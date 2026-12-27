@@ -29,6 +29,7 @@ import { type SaleItem, type StaffSession, type TerminalHome, type Ticket, type 
 import { assistantDestination, PanelMember } from './assistantAccess';
 import { canTakePayment, DEFAULT_SETTINGS, durationText, minutesSince, type TerminalSettings } from '../../lib/posFloor';
 import { errorCode } from '../../lib/posTicketOps';
+import { OPEN_PAGE_SIZE, readOpenTickets, watchOpenTickets } from './openTickets';
 import { type LiveHub } from './floorHooks';
 import { footerButtonSx, LockBanner, TableContext } from './TableContext';
 import { GuestDialog, WaiterDialog } from './TableDialogs';
@@ -95,9 +96,6 @@ type ChoiceResult = SelectionPayload & { note: string | null; quantity: number; 
 
 let dialogSeq = 0;
 
-const OPEN_POLL_MS = 30_000;
-/** Canlı değişiklikten sonra liste bu kadar sonra tazelenir (salon ekranı gibi); art arda değişiklikler tek okumada birleşir. */
-const OPEN_LIVE_MS = 120;
 /** Adisyon yokken kalem listesi: her çizimde yeni dizi olmasın (ürün ızgarası `memo`su için). */
 const NO_LINES: ViewLine[] = [];
 
@@ -656,8 +654,8 @@ export function SaleScreen({
       if (rt.offline) throw new TypeError('Çevrimdışı');
       const before = await rt.snapshots.openVersions();
       if (!current()) return;
-      const list = await api.listTickets('OPEN');
-      if (!current()) return;
+      const list = await readOpenTickets(api, current);
+      if (!list || !current()) return;
       const local = await visibleCached(rt.localTickets());
       if (!current()) return;
       openRead.current.shown = n;
@@ -682,24 +680,7 @@ export function SaleScreen({
   useEffect(() => {
     if (hubBoot) void loadOpenRef.current();
   }, [hubBoot, hubVersion]);
-  useEffect(() => {
-    void loadOpen();
-    const t = setInterval(() => void loadOpen(), OPEN_POLL_MS);
-    // Başka kasanın kapattığı hesap listede kalırsa, hemen ardından gelen kesintide yeniden tahsil edilir.
-    let soon: ReturnType<typeof setTimeout> | null = null;
-    const off = liveHub.subscribe((e) => {
-      if (soon || (e.type !== 'ticket' && e.type !== 'reconnected')) return;
-      soon = setTimeout(() => {
-        soon = null;
-        void loadOpen();
-      }, OPEN_LIVE_MS);
-    });
-    return () => {
-      clearInterval(t);
-      off();
-      if (soon) clearTimeout(soon);
-    };
-  }, [loadOpen, liveHub]);
+  useEffect(() => watchOpenTickets(liveHub, loadOpen), [loadOpen, liveHub]);
   const activeId = ticket.server?.id ?? null;
   const openCount = openTickets.filter((t) => t.id !== activeId).length;
 
@@ -1315,7 +1296,7 @@ export function SaleScreen({
         let accepted: Ticket[] | undefined;
         if (n >= openRead.current.shown) {
           openRead.current.shown = n;
-          accepted = await rt.snapshots.saveOpenTickets(rows, limitedTo, before);
+          accepted = await rt.snapshots.saveOpenTickets(rows, limitedTo, before, rows.length < OPEN_PAGE_SIZE);
           if (request !== drawerRequest.current) return;
         }
         if (!accepted || n < openRead.current.shown) {

@@ -263,14 +263,14 @@ export class Snapshots {
   }
 
   /** Sunucunun açık adisyon listesi: listede olmayan (kapanmış) eski kayıtlar düşer. */
-  async saveOpenTickets(list: Ticket[], limitedTo?: string, before?: ReadonlyMap<string, number>): Promise<Ticket[]> {
+  async saveOpenTickets(list: Ticket[], limitedTo?: string, before?: ReadonlyMap<string, number>, complete = true): Promise<Ticket[]> {
     let accepted: Ticket[] = [];
     await this.writeTickets((m, closed) => {
       const ids = new Set(list.map((t) => t.id));
       for (const id of Object.keys(m)) {
         // Süzülmüş yanıtta başka görevlinin adisyonunun yokluğu kapanış kanıtı değildir.
         if (limitedTo !== undefined && !mayReadCached('own', limitedTo, m[id])) continue;
-        if (!ids.has(id) && (!before || before.get(id) === m[id].version)) delete m[id];
+        if (complete && !ids.has(id) && (!before || before.get(id) === m[id].version)) delete m[id];
       }
       for (const t of list) {
         if (t.status !== 'OPEN') continue;

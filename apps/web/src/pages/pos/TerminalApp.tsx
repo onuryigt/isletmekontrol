@@ -9,7 +9,7 @@ import { useKeepScreen } from './Handheld';
  */
 import { DeliveryScreen, ServiceNotices } from './delivery/DeliveryScreen';
 import { Alert, Button, Snackbar } from '@mui/material';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { ApiError } from '../../api/client';
 import { errorText } from '../../components/common';
@@ -27,6 +27,7 @@ import { useIdleHold, useIdleLock, useTerminalMenus } from './hooks';
 import { ConnectionIndicator } from './ConnectionIndicator';
 import { withLocalTickets } from './offline/localFloor';
 import { withHubTickets } from './offline/hub/adapt';
+import { readOpenTickets, watchOpenTickets } from './openTickets';
 import { useOffline } from './offline/OfflineContext';
 import { offlinePolicyOf } from './offline/runtime';
 import { canReadSnapshot, classifyPosError, newOpId, type PosApi } from './posApi';
@@ -142,6 +143,24 @@ export function TerminalApp({
   const [historyOpen, setHistoryOpen] = useState(() => route === HISTORY_SCREEN);
   const opsFatal = useCallback((err: unknown) => onFatal(err), [onFatal]);
   const opsState = useTerminalOps(api, live, opsFatal, membershipId, historyOpen || (tableSales && view.kind === 'floor'));
+  const floorOnly = tableSales && view.kind === 'floor' && online;
+  const limitedTo = opsState.ops?.can.viewAllTickets === true ? undefined : membershipId;
+  useLayoutEffect(() => {
+    if (!floorOnly) return;
+    let generation = 0;
+    const stop = watchOpenTickets(live, async () => {
+      const request = ++generation;
+      const current = () => request === generation && !rt.offline;
+      try {
+        const before = await rt.snapshots.openVersions();
+        const rows = await readOpenTickets(api, current);
+        if (rows && current()) await rt.snapshots.saveOpenTickets(rows, limitedTo, before);
+      } catch (err) {
+        if (current()) onFatal(err);
+      }
+    });
+    return () => { generation++; stop(); };
+  }, [api, floorOnly, limitedTo, live, onFatal, rt]);
   const [permission, setPermission] = useState<{ owner: string; access: CachedAccess }>();
   const owner = JSON.stringify([home.terminal.id, membershipId]);
   useEffect(() => {
