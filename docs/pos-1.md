@@ -131,13 +131,19 @@ kurye) hiçbir şey değişmez.
 | --- | --- |
 | `PATCH /members/:id` (rol, birim) | PIN kaldırıldıysa `pinRemoved: true` |
 | `PUT`, `DELETE …/permission-overrides…` | PIN kaldırıldıysa `pinRemoved: true` |
+| `POST /branches/:id/copy` (`memberIds` gönderildiyse) | PIN'i kaldırılan kişinin `members.added[]` satırında `pinRemoved: true` |
 | `POST /invitations/accept` | PIN kaldırıldıysa `pinRemoved: true`. Davette verilen PIN de böyledir: bu izinleri taşıyan role davet edilen kişi PIN'ini kendisi belirler. |
 | `PATCH /roles/:id` (`permissions` gönderildiyse) | `pinRemoved`: PIN'i kaldırılan kişi sayısı (0 olabilir) |
 
 Karşılaştırma değişiklikten önceki ve sonraki şubeler üzerinden, hesabın PIN
-kilidi altında yapılır (`src/pos/pin-authority.ts`). Süreli bir istisnanın kendi
-kendine bitmesi ve sonradan açılan yeni şube bir değişiklik kaydı değildir; PIN
-kaldırmaz. Bu kayıtlar hesabın PIN sırasına girer: sıra doluysa 409
+kilidi altında yapılır (`src/pos/pin-authority.ts`). Süreli geri alınmış izin
+(bitiş tarihi olan `REVOKE`), süre dolunca geri geleceği için kişide duruyor
+sayılır: bu sürede de PIN'ini yalnız o izne göre belirleyebilecek kişi belirler,
+süreli geri almayı eklemek, kaldırmak ya da süresinin dolması PIN'i düşürmez.
+Kalıcı geri alma izni gerçekten kaldırır; ona sonradan bitiş tarihi konursa kişi
+izni yeniden kazanmış sayılır ve verilen PIN kalkar. Kişinin o an kasada ne
+yapabildiği bundan etkilenmez. Yeni şube açmak tek başına PIN kaldırmaz; kişi
+şube kopyalamayla yeni şubeye eklenirse kural uygulanır. Bu kayıtlar hesabın PIN sırasına girer: sıra doluysa 409
 `POS_PIN_BUSY` dönebilir, istek yeniden gönderilir.
 
 ## API

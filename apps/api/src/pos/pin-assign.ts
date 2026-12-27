@@ -51,12 +51,14 @@ const pinTryLimit = (self: boolean) =>
 
 /** Hesapta PIN veren ve kaldıran işlemleri sıraya koyar; işlem bitince kalkar. */
 export async function lockAccountPins(tx: Tx, accountId: string): Promise<void> {
+  const [{ was }] = await tx.$queryRaw<{ was: string }[]>`SELECT current_setting('lock_timeout') AS was`;
   await tx.$executeRaw`SELECT set_config('lock_timeout', ${String(LOCK_WAIT_MS)}, true)`;
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-pin:' + accountId.toLowerCase()}, 0))`.catch((e: unknown) => {
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.meta?.code === '55P03') throw pinBusy();
     throw e;
   });
-  await tx.$executeRaw`SET LOCAL lock_timeout TO DEFAULT`;
+  // İşlemin kendi kilit sınırı (`PrismaService.run`) geri konur.
+  await tx.$executeRaw`SELECT set_config('lock_timeout', ${was}, true)`;
 }
 
 /** Bu yetkiyle satış yapılabilen açık şubeler. */

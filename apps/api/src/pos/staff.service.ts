@@ -191,7 +191,7 @@ export class PosStaffService {
     const right = pinRight(access, m, branches);
     if (right === 'NOT_SELLER') throw new BadRequestException('Bu kişinin satış ekranı yetkisi yok. Önce rolüne "Satış ekranında satış yap" iznini verin.');
     if (right === 'NOT_COVERED') throw new ForbiddenException('Bu kişinin PIN\'ini yönetme yetkiniz yok.');
-    if (giving) await assertApproverPinKept(tx, access, m.access, branches);
+    if (giving) await assertApproverPinKept(tx, access, m.lasting, branches);
     if (right === 'WIDER_RIGHTS') {
       throw new ForbiddenException({ statusCode: 403, code: 'POS_PIN_WIDER_RIGHTS', message: 'Bu kişinin yetkileri sizinkinden geniş. PIN\'ini kendisi ya da daha yetkili bir yönetici belirleyebilir.' });
     }
