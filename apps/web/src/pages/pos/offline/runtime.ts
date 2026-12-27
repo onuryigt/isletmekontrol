@@ -1612,20 +1612,22 @@ export class OfflineRuntime {
     const api = this.api(token);
     const ticket = await api.getTicket(row.ticketId);
     const left = ticket.remaining ?? ticket.total - ticket.paidTotal;
-    if (!current() || ticket.id !== row.ticketId || ticket.status !== 'OPEN' || ticket.pendingTotal || ticket.localPriceIssue ||
-        ticket.needsGuestCount || !Number.isSafeInteger(ticket.version) || !Number.isSafeInteger(left) || left < row.amount) return false;
+    if (!current() || ticket.id !== row.ticketId || ticket.pendingTotal || ticket.localPriceIssue ||
+        ticket.needsGuestCount || !Number.isSafeInteger(ticket.version) || !Number.isSafeInteger(left) || left < 0) return false;
     const share = row.cashShare;
-    if (share) {
-      if (ticket.split?.mode !== 'EQUAL' || ticket.split.parts !== share.parts ||
-          ticket.split.paidParts !== share.paidParts || ticket.split.nextShare !== share.nextShare ||
-          row.expectedRemaining !== left) return false;
-    } else if (ticket.split) return false;
+    const keepShare = !!share && ticket.split?.mode === 'EQUAL' && ticket.split.parts === share.parts &&
+      ticket.split.paidParts === share.paidParts && ticket.split.nextShare === share.nextShare && row.expectedRemaining === left;
+    const allocationChanged = !keepShare && (!!share || !!ticket.split);
     const balanceKey = (version: number, remaining: number) =>
-      JSON.stringify([row.opId, member, row.methodId, row.amount, row.tip, ticket.id, version, remaining]);
-    if ((row.expectedRemaining != null && row.expectedRemaining !== left) || options.accepted) {
+      JSON.stringify([row.opId, member, row.methodId, row.amount, row.tip, ticket.id, version, remaining, ticket.split, share]);
+    if (ticket.status !== 'OPEN' || left < row.amount) {
+      options.onChange?.({ key: '', remaining: left, allocated: false, manualCash: true });
+      return false;
+    }
+    if (allocationChanged || (row.expectedRemaining != null && row.expectedRemaining !== left) || options.accepted) {
       const key = balanceKey(ticket.version, left);
       if (key !== options.accepted) {
-        options.onChange?.({ key, remaining: left, allocated: false });
+        options.onChange?.({ key, remaining: left, allocated: allocationChanged, split: ticket.split?.mode });
         return false;
       }
     }
@@ -1636,9 +1638,9 @@ export class OfflineRuntime {
         stored.methodId !== row.methodId || stored.amount !== row.amount || stored.tip !== row.tip || stored.at !== row.at) return false;
     // Aynı işlem anahtarını koru. Pay ve kasiyer devri sunucuda çevrimiçi denetlenir.
     try {
-      await api.command(row.ticketId, { type: 'PAY', mode: share ? 'SPLIT' : 'AMOUNT',
+      await api.command(row.ticketId, { type: 'PAY', mode: keepShare ? 'SPLIT' : 'AMOUNT',
         ...(row.tendered !== undefined && { tendered: row.tendered }),
-        ...(!share && !other && { offline: true, clientAt: row.at }),
+        ...(!share && !allocationChanged && !other && { offline: true, clientAt: row.at }),
         ...(other && { startedByMembershipId: row.membershipId, ...(options.approval && { approval: options.approval }) }),
         version: ticket.version, clientOpId: row.opId, amount: row.amount, paymentMethodId: row.methodId,
         expectedRemaining: left, ...(row.tip && { tip: row.tip }) });

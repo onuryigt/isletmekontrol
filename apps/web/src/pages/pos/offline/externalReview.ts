@@ -16,7 +16,7 @@ export function recoveryFields(cmd: PayFields): PrintReview['recovery'] {
   return { mode: cmd.mode, tip: cmd.tip ?? 0 };
 }
 
-export type ChargeChange = { cashConflict?: boolean; key: string; remaining: number; split?: 'EQUAL' | 'ITEMS'; allocated: boolean };
+export type ChargeChange = { manualCash?: boolean; cashConflict?: boolean; key: string; remaining: number; split?: 'EQUAL' | 'ITEMS'; allocated: boolean };
 export type RecordOptions = {
   approval?: { membershipId: string; pin: string };
   accepted?: string;

@@ -39,7 +39,7 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
   const [difference, setDifference] = useState<OpStatus>();
   const [reason, setReason] = useState<{ id: string; status: number; message?: string }>();
   const [error, setError] = useState(false);
-  useEffect(() => { if (entry) setError(false); }, [entry?.opId]);
+  useEffect(() => { setError(false); }, [entry?.opId]);
   useEffect(() => {
     let generation = 0;
     const refresh = async () => {
@@ -179,6 +179,7 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
       const ok = cash ? await rt.recoverCash(entry, member, options) : await rt.recordExternal(entry, member, options);
       if (updated || !current()) return;
       if (!ok) throw new Error();
+      setError(false);
       setChargePin(undefined);
       setChanged(undefined);
       setOpen(false);
@@ -191,6 +192,7 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
       if (approval && err instanceof ApiError && (err.status === 403 || err.status === 423)) throw err;
       setChargePin(undefined);
       setChanged(undefined);
+      if (err instanceof ApiError && err.status === 403) setReason({ id: entry.opId, status: err.status });
       if (err instanceof ApiError && (err.status === 409 || ['POS_PAYMENT_ABANDONED', 'POS_OP_APPLIED', 'POS_CARD_ROUTE_CHANGED',
         'PAYMENT_EXCEEDS_REMAINING', 'PAYMENT_PENDING', 'POS_ABANDON_STARTER_INVALID'].includes(err.code ?? ''))) {
         setMissing(undefined);
@@ -297,13 +299,13 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
         <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
           {new Date(entry.at).toLocaleString()} · <bdi>{remote ? entry.opId : entry.opId.slice(-8)}</bdi>
         </Typography>
-        {entry.manualCash && missing === entry.opId && <Alert severity="warning">
+        {(entry.manualCash || change?.manualCash) && missing === entry.opId && <Alert severity="warning">
           {t('Nakdi aldıysanız işlemi kapatmayın. Yöneticiyle ödeme geçmişini ve kasayı kontrol edin. Kayıt yoksa nakdi müşteriye geri verdikten sonra işlemi kapatıp aynı payı ve onayı yeniden seçin.', 'If cash was collected, keep this open. Check payment history and the drawer with a manager. If unrecorded, return the cash before closing and selecting the same allocation and approval again.')}
         </Alert>}
         {cash && !canRecord && missing === entry.opId && <Alert severity="warning">
           {t('Nakdi alan kasiyer giriş yapıp kaydetmeli. Yeniden para almayın.', 'Ask the original cashier to sign in and record the cash. Do not collect again.')}
         </Alert>}
-        {change && missing === entry.opId && cannotRecord !== entry.opId && <Alert severity="warning">
+        {change && !change.manualCash && missing === entry.opId && cannotRecord !== entry.opId && <Alert severity="warning">
           {cash ? t('Hesap değişti. Alınan nakdi ve yeni bakiyeyi doğrulayın.', 'The bill changed. Verify the cash received and the new balance.')
             : remote ? t('Bahşiş ve kişi dağılımı aktarılmaz. Yalnızca cihaz fişi tutarla eşleşiyorsa ve iade yapılmadıysa onaylayın.', 'Tips and guest allocations are excluded. Confirm only if the terminal slip matches the amount and no refund was made.')
             : t('Hesap veya ödeme dağılımı değişti. Çekilen tutar adisyona yazılacak.', 'Bill or allocation changed. The charge will be applied as an amount.')}
@@ -325,6 +327,8 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
             {parts.length > 1 && <Typography>{t('Görünen farkların toplamı', 'Sum of displayed differences')} · {fmtMoney(sum)}</Typography>}
           </div>}
         {(error || (reason?.id === entry.opId && reason.message)) && allowed && <Alert severity="error">{reason?.id === entry.opId && reason.message ? reason.message
+          : reason?.id === entry.opId && reason.status === 403 && cash
+          ? t('Yetkili personel giriş yapıp nakit ödemeyi kaydetmeli. Yeniden para almayın.', 'Ask an authorized staff member to sign in and record the cash. Do not collect again.')
           : reason?.id === entry.opId && reason.status === 404
           ? t('Sunucuda kapatma işlemi bulunamadı. Ödeme kilitli kaldı. Sunucu sürümünü kontrol edin.', 'Close operation unavailable. Payment remains locked. Check the server version.')
           : reason?.id === entry.opId && reason.status === 400
@@ -350,7 +354,7 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
         {!remote && canRecord && !entry.returnedBy && !entry.closingExternal && cannotRecord !== entry.opId && entry.external && entry.recovery && !recorded && !entry.abandonBy && !rt.offline && missing === entry.opId &&
           <Button disabled={busy} onClick={() => void recordExternal()}>{change ? t('Tutar olarak kaydet', 'Record as amount')
             : own ? t('Karttan çekildi, kaydet', 'Already charged, record payment') : t('Önceki kasiyerin çekimini kaydet', 'Record previous cashier’s charge')} · {fmtMoney(entry.amount)}</Button>}
-        {missing === entry.opId && !rt.offline && !recorded && cash && canRecord &&
+        {missing === entry.opId && !rt.offline && !recorded && cash && canRecord && !change?.manualCash &&
           <Button disabled={busy || !!change && change.remaining < entry.amount}
             onClick={() => !own && change?.cashConflict ? setChargePin(scope) : void recordExternal()}>{change ? t('Yeni bakiyeyi onayla ve kaydet', 'Confirm balance and record') : t('Para alındı, kaydet', 'Record collected cash')} · {fmtMoney(entry.amount)}</Button>}
         {pendingRemote && !recorded && !rt.offline && missing === entry.opId &&

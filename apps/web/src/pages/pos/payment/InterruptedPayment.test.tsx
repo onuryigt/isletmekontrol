@@ -1513,3 +1513,44 @@ it('uzak cihaz iadesi kaydedilirken kilitlenirse adisyonu kilitli ekrana gönder
     expect(listener).not.toHaveBeenCalled();
   } finally { rt.stop(); }
 });
+
+it.each(['pay', 'kişi', 'bölme bitti'])('bölme değişince kayıp nakdi yalnız güncel tutar onayı ile kaydeder (%s)', async reason => {
+  const { rt, ticket, command } = await lostCash('first', true);
+  if (reason === 'pay') { ticket.split!.paidParts++; ticket.remaining = 3500; }
+  if (reason === 'kişi') ticket.split!.parts = 3;
+  if (reason === 'bölme bitti') ticket.split = null;
+  render(<InterruptedPayment rt={rt} terminalId="k" member="first" />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Kontrol et' }));
+  await userEvent.click(await screen.findByRole('button', { name: /Para alındı, kaydet/ }));
+  expect(command).not.toHaveBeenCalled();
+  await userEvent.click(await screen.findByRole('button', { name: /Yeni bakiyeyi onayla ve kaydet/ }));
+  expect(command).toHaveBeenCalledOnce();
+  expect(command).toHaveBeenCalledWith('t', expect.objectContaining({
+    mode: 'AMOUNT', clientOpId: 'op', amount: 3500, expectedRemaining: ticket.remaining, tendered: 4000, tip: 50,
+  }));
+  expect(command).not.toHaveBeenCalledWith('t', expect.objectContaining({ offline: true }));
+  await waitFor(() => expect(screen.queryByText(/Ödeme kayıtları okunamadı/)).toBeNull());
+});
+
+it.each(['az', 'kapalı'])('nakit hesaba yazılamıyorsa yönetici kontrolüne yönlendirir (%s)', async reason => {
+  const { rt, ticket, command } = await lostCash();
+  ticket.remaining = reason === 'az' ? 3000 : 0;
+  if (reason === 'kapalı') ticket.status = 'PAID';
+  render(<InterruptedPayment rt={rt} terminalId="k" member="first" />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Kontrol et' }));
+  await userEvent.click(await screen.findByRole('button', { name: /Para alındı, kaydet/ }));
+  expect(await screen.findByText(/Nakdi aldıysanız/)).toBeVisible();
+  expect(command).not.toHaveBeenCalled();
+  expect(await rt.printReviews.interrupted('k')).toHaveLength(1);
+});
+
+it('nakit kaydına erişim reddedilince yetkili personele yönlendirir ve kayıt kalır', async () => {
+  const { rt, command } = await lostCash();
+  command.mockRejectedValueOnce(new ApiError(403, 'Yetki yok', 'FORBIDDEN'));
+  render(<InterruptedPayment rt={rt} terminalId="k" member="first" />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Kontrol et' }));
+  await userEvent.click(await screen.findByRole('button', { name: /Para alındı, kaydet/ }));
+  expect(screen.getByText(/Yetkili personel giriş/)).toBeVisible();
+  expect(await rt.printReviews.interrupted('k')).toHaveLength(1);
+  expect(command).toHaveBeenCalledOnce();
+});
