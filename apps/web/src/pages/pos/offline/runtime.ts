@@ -332,6 +332,7 @@ export class OfflineRuntime {
       isOffline: () => this.conn.offline,
       canTakeover: () => this.canTakeover,
       onTicket: (t) => this.serverTicket(t),
+      prepareTransfer: (id) => this.snapshots.removeTicket(id),
       onEvent: (e) => this.onSyncEvent(e),
       newId: newOpId,
       assignTempNumber: () => this.assignTempNumber(),
@@ -1269,6 +1270,7 @@ export class OfflineRuntime {
         void this.log.add('resolved', `Kasa farkı (${this.staff?.name ?? 'personel'}): ${this.describe(e.entry)} için kaydedilen fark — ${fmtMoney(e.amount)} ${e.resolution === 'REFUNDED' ? 'müşteriye iade edildi' : 'kasada fazla'}.`);
         break;
       case 'paymentVerified': {
+        if (e.transferred) this.ui({ type: 'paymentTransferred', ticketId: e.entry.ticketId, opId: e.entry.opId });
         const detail = e.entry.conflict?.code === 'POS_OP_APPLIED' ? e.entry.conflict.message : undefined;
         const text = {
           paid: 'Ödeme adisyona daha önce işlenmiş. Kasa farkı yazılmadı. Yeniden para almayın veya iade yapmayın.',

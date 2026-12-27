@@ -133,7 +133,7 @@ function fakeServer() {
   };
 }
 
-function setup(opts: { offline?: boolean; tokens?: Record<string, string>; db?: PosDb; exclusive?: SyncDeps['exclusive']; server?: ReturnType<typeof fakeServer> } = {}) {
+function setup(opts: { prepareTransfer?: SyncDeps['prepareTransfer']; offline?: boolean; tokens?: Record<string, string>; db?: PosDb; exclusive?: SyncDeps['exclusive']; server?: ReturnType<typeof fakeServer> } = {}) {
   const srv = opts.server ?? fakeServer();
   const outbox = new Outbox(opts.db ?? memoryDb());
   const events: SyncEvent[] = [];
@@ -148,6 +148,7 @@ function setup(opts: { offline?: boolean; tokens?: Record<string, string>; db?: 
     isOffline: () => flags.offline,
     canTakeover: () => true,
     onTicket: (t) => seen.push(t),
+    prepareTransfer: opts.prepareTransfer,
     onEvent: (e) => events.push(e),
     newId: uuid,
     assignTempNumber: async () => ++temp,
@@ -324,6 +325,49 @@ describe('eşitleyici (sync)', () => {
 
   const receipt = { id: 'p1', kind: 'CASH', name: 'Nakit', amount: 2000, tendered: null, change: 0, status: 'SUCCESS', offline: true, matchStatus: null };
   const refund = { id: 'd1', amount: 2000, resolution: 'REFUNDED', reason: 'CLOSED' };
+
+  it.each(['tam', 'yöntem düzeltildi', 'tutar', 'bahşiş', 'başka adisyon', 'işlem', 'yöntem', 'bekliyor', 'tam adisyon', 'başka kayıt'])(
+    'devredilen hesabın yanıtı kayıp nakdi yalnız kesin ödeme kanıtıyla kapanır (%s)', async durum => {
+      const prepare = vi.fn(async (_id: string) => {});
+      const s = setup({ prepareTransfer: prepare });
+      try {
+        const { id } = await s.openOffline([]);
+        s.flags.offline = false;
+        await s.engine.drain();
+        const shown = s.seen.length;
+        const entry = await s.outbox.add(s.base({
+          ticketId: id, maybeSent: true,
+          cmd: { type: 'PAY', paymentMethodId: 'cash', amount: 2000, mode: 'AMOUNT' },
+        }));
+        if (durum === 'başka kayıt') {
+          await s.outbox.add(s.base({ ticketId: id, cmd: { type: 'PAY', paymentMethodId: 'cash', amount: 500, mode: 'AMOUNT' } }));
+        }
+        (s.srv.transport as SyncTransport).opStatus = async clientOpId => ({
+          clientOpId: durum === 'işlem' ? 'başka' : clientOpId, type: 'PAY', applied: true, hidden: true,
+          ticketId: durum === 'başka adisyon' ? 'başka' : id,
+          ticket: durum === 'tam adisyon' ? s.srv.tickets.get(id)! : null,
+          payment: {
+            ...receipt, tip: durum === 'bahşiş' ? 50 : 0, amount: durum === 'tutar' ? 1999 : 2000,
+            status: durum === 'bekliyor' ? 'PENDING' : 'SUCCESS',
+            paymentMethodId: durum === 'yöntem' || durum === 'yöntem düzeltildi' ? 'other' : 'cash',
+            ...(durum === 'yöntem düzeltildi' ? { originalPaymentMethodId: 'cash' } : {}),
+          },
+        });
+        await s.engine.drain();
+        const paid = durum === 'tam' || durum === 'yöntem düzeltildi';
+        expect(prepare).toHaveBeenCalledTimes(paid ? 1 : 0);
+        if (paid) {
+          expect(prepare).toHaveBeenCalledWith(id);
+          expect(s.outbox.size).toBe(0);
+          expect(s.events).toContainEqual(expect.objectContaining({ type: 'paymentVerified', transferred: true, outcome: 'paid' }));
+        } else {
+          expect(s.outbox.byOp(entry.opId)?.conflict?.code).toBe('POS_PAYMENT_UNVERIFIED');
+        }
+        expect(s.srv.calls.some(c => c.startsWith('command PAY'))).toBe(false);
+        expect(s.seen).toHaveLength(shown);
+      } finally { s.engine.stop(); }
+    },
+  );
 
   it.each<[string, Partial<OpStatus>]>([
     ['ödeme yok', {}], ['kimlik boş', { payment: { ...receipt, id: '' } }],
