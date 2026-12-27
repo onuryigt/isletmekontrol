@@ -47,8 +47,9 @@ import {
   usePurchaseOrder,
 } from '../../../lib/purchasing';
 import { useSession } from '../../../lib/session';
-import { fmtQty, fmtUnitCost, parseQty, qtyInput } from '../../../lib/stock';
-import { DayField, kurusOf, MoneyField, QtyField, ReasonDialog, tlInput, todayKey } from '../stock/common';
+import { fmtQty, parseQty, qtyInput } from '../../../lib/stock';
+import { purchasePriceInput, purchasePriceText, receiptPrice } from './purchasePrice';
+import { DayField, MoneyField, QtyField, ReasonDialog, todayKey } from '../stock/common';
 import { OrderFormDialog } from './OrderForm';
 import { type Column, OrderStatusChip, ResponsiveTable, usePurchaseMutation } from './parts';
 import type { PurchasingCtx } from './PurchasingPage';
@@ -108,7 +109,7 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
     { id: 'remaining', header: t('Kalan'), align: 'right', cell: (l) => `${fmtQty(l.remaining)} ${l.unit.abbreviation}` },
     ...(prices
       ? [
-          { id: 'price', header: t('Birim fiyat'), align: 'right' as const, cell: (l: OrderLine) => fmtUnitCost(l.unitPrice) },
+          { id: 'price', header: t('Birim fiyat'), align: 'right' as const, cell: (l: OrderLine) => purchasePriceText(l.unitPrice) },
           { id: 'total', header: t('Tutar'), align: 'right' as const, cell: (l: OrderLine) => (l.lineTotal === null ? '–' : fmtMoney(l.lineTotal)) },
         ]
       : []),
@@ -278,7 +279,7 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
                             {r.status === 'ACTIVE' && !r.stockEntryId && <Chip size="small" variant="outlined" label={t('Stok faturadan girdi')} />}
                           </Stack>
                           <Typography variant="caption" color="text.secondary" display="block">
-                            {r.lines.map((l) => `${l.productName} ${fmtQty(l.quantity)} ${l.unit}${l.unitPrice !== null ? ` × ${fmtUnitCost(l.unitPrice)}` : ''}`).join(' · ')}
+                            {r.lines.map((l) => `${l.productName} ${fmtQty(l.quantity)} ${l.unit}${l.unitPrice !== null ? ` × ${purchasePriceText(l.unitPrice)}` : ''}`).join(' · ')}
                           </Typography>
                           {r.note && (
                             <Typography variant="caption" color="text.secondary" display="block">
@@ -474,7 +475,7 @@ function ReceiveDialog({ order: source, onClose, onDone }: { order: PurchaseOrde
   const [order] = useState(source);
   const qc = useQueryClient();
   const [rows, setRows] = useState<ReceiveRow[]>(() =>
-    defaultReceiptLines(order).map((l) => ({ orderLineId: l.orderLineId, qty: qtyInput(l.quantity), price: tlInput(l.unitPrice === null ? null : Math.round(l.unitPrice)), lotNo: '', expiry: '' })),
+    defaultReceiptLines(order).map((l) => ({ orderLineId: l.orderLineId, qty: qtyInput(l.quantity), price: purchasePriceInput(l.unitPrice), lotNo: '', expiry: '' })),
   );
   const [day, setDay] = useState(todayKey());
   const [note, setNote] = useState('');
@@ -499,12 +500,8 @@ function ReceiveDialog({ order: source, onClose, onDone }: { order: PurchaseOrde
       const qty = r.qty.trim() ? parseQty(r.qty) : 0;
       if (qty === null) return setFormError(t('{name}: miktar geçersiz.', { name: l.product.name }));
       if (!qty) continue;
-      let unitPrice: number | null = null;
-      if (l.unitPrice !== null && r.price.trim()) {
-        const k = kurusOf(r.price);
-        if (k === null) return setFormError(t('{name}: fiyat geçersiz.', { name: l.product.name }));
-        if (k !== Math.round(l.unitPrice)) unitPrice = k;
-      }
+      const unitPrice = receiptPrice(l.unitPrice, r.price);
+      if (unitPrice === undefined) return setFormError(t('{name}: fiyat geçersiz.', { name: l.product.name }));
       if (l.product.trackLots && !r.lotNo.trim()) return setFormError(t('{name} parti takipli; parti numarasını yazın.', { name: l.product.name }));
       lines.push({ orderLineId: l.id, receivedBefore: l.receivedQuantity, quantity: qty, unitPrice, lotNo: l.product.trackLots ? r.lotNo.trim() : null, expiryDate: l.product.trackLots && r.expiry ? r.expiry : null });
     }
@@ -545,7 +542,7 @@ function ReceiveDialog({ order: source, onClose, onDone }: { order: PurchaseOrde
             const r = rows.find((x) => x.orderLineId === l.id)!;
             const qty = parseQty(r.qty);
             const over = qty !== null && qty > l.remaining + 1e-9;
-            const priceChanged = l.unitPrice !== null && r.price.trim() !== '' && kurusOf(r.price) !== null && kurusOf(r.price) !== Math.round(l.unitPrice);
+            const priceChanged = receiptPrice(l.unitPrice, r.price) != null;
             return (
               <Box key={l.id} role="group" aria-label={t('{name} teslimi', { name: l.product.name })}>
                 <Typography variant="body2" sx={{ fontWeight: 600 }}>
@@ -575,14 +572,14 @@ function ReceiveDialog({ order: source, onClose, onDone }: { order: PurchaseOrde
                 {deviation.message}
               </Typography>
               <Stack component="ul" spacing={0.5} sx={{ m: 0, pl: 2.5 }} aria-label={t('Sapan satırlar')}>
-                {deviation.rows.map((r) => (
-                  <Typography key={`${r.line}-${r.productId}`} component="li" variant="body2">
-                    {r.lastCost == null || r.pct == null ? (
-                      <>{r.name} · {fmtUnitCost(r.newCost)} / {r.unit}</>
+                {deviation.rows.map((r, index) => (
+                  <Typography key={`${index}-${r.productId}`} component="li" variant="body2">
+                    {r.lastCost == null || r.newCost == null || r.pct == null ? (
+                      <>{r.name} · {purchasePriceText(r.newCost)} / {r.unit}</>
                     ) : t('{name}: son alış {last} / {unit}, girilen {next} / {unit} ({pct})', {
                       name: r.name,
-                      last: fmtUnitCost(r.lastCost),
-                      next: fmtUnitCost(r.newCost),
+                      last: purchasePriceText(r.lastCost),
+                      next: purchasePriceText(r.newCost),
                       unit: r.unit,
                       pct: `${r.pct > 0 ? '+' : ''}%${fmtQty(r.pct)}`,
                     })}
@@ -612,7 +609,7 @@ function ReceiveDialog({ order: source, onClose, onDone }: { order: PurchaseOrde
 
 /** Sunucunun döndürdüğü fiyat sapması satırı (stok birimi başına kuruş); stok girişiyle aynı biçim. */
 interface ReceiveDeviation {
-  line: number;
+  line: number | null;
   productId: string;
   name: string;
   unit: string;
@@ -642,8 +639,8 @@ const compareColumns: Column<CompareRow>[] = [
   { id: 'ordered', header: tx('Sipariş'), align: 'right', cell: (r) => `${fmtQty(r.ordered)} ${r.unit}`.trim() },
   { id: 'received', header: tx('Teslim|stok'), align: 'right', cell: (r) => `${fmtQty(r.received)} ${r.unit}`.trim() },
   { id: 'invoiced', header: tx('Fatura'), align: 'right', cell: (r) => `${fmtQty(r.invoiced)} ${r.unit}`.trim() },
-  { id: 'orderPrice', header: tx('Sipariş fiyatı'), align: 'right', cell: (r) => fmtUnitCost(r.orderPrice) },
-  { id: 'invoicePrice', header: tx('Fatura fiyatı'), align: 'right', cell: (r) => fmtUnitCost(r.invoicePrice) },
+  { id: 'orderPrice', header: tx('Sipariş fiyatı'), align: 'right', cell: (r) => purchasePriceText(r.orderPrice) },
+  { id: 'invoicePrice', header: tx('Fatura fiyatı'), align: 'right', cell: (r) => purchasePriceText(r.invoicePrice) },
   { id: 'priceDiff', header: tx('Fiyat sapması'), align: 'right', cell: (r) => permilleText(r.priceDiffPermille) },
 ];
 
