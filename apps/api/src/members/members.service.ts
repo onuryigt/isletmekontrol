@@ -221,7 +221,7 @@ export class MembersService {
           });
         }
       }
-      // Onay ya da kasa yönetimi yetkisi kazanan kişi, başkasının verdiği PIN'le kalmaz; hesap sahibi olan da.
+      // Kasada yetkisi artan kişi (`pin-authority`), başkasının verdiği PIN'le kalmaz; hesap sahibi olan da.
       const gained = await finishMemberChange(tx, access, { ...change, shifts: disables ? [] : change.shifts });
       const after = await tx.membership.findUnique({
         where: { id: target.id },

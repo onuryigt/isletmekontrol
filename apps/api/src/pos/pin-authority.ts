@@ -4,7 +4,14 @@
  * PIN'i bilen de aynı işi yapabilirdi. Bu yüzden POS_APPROVE ya da POS_MANAGE
  * iznini ilk kez ya da yeni bir şubede kazanan kişinin, kendisinin seçmediği
  * PIN'i kaldırılır (`removeGivenPin`); o PIN'le açılmış kasa oturumları da
- * biter. Bu izinleri kazanmayan kişide hiçbir şey değişmez.
+ * biter.
+ *
+ * Bir şubede onay veren kişinin orada POS_REFUND ya da POS_PAYMENT_VOID
+ * kazanması da böyledir: iade ya da ödeme silme onaycısı olur ve PIN'ini
+ * belirlemiş olan müdür kendi iadesini onun adına onaylayabilirdi (PIN yazma
+ * kuralı: `refund-rule.assertApproverPinKept`). Onay vermeyen kasiyerin iade
+ * izni kazanması PIN'ini düşürmez. Bu yetkileri kazanmayan kişide hiçbir şey
+ * değişmez.
  *
  * Kullanım: `lockAccountPins` alındıktan sonra, değişiklikten önce
  * `pinAuthority`; değişiklik yazıldıktan sonra `dropGivenPins`. Pasif kişi de
@@ -16,6 +23,9 @@ import { membersWithAccess, type MemberFilter } from './members';
 import { removeGivenPin } from './pin-assign';
 import { PIN_AUTHORITY } from './pin-rights';
 
+/** Yalnız aynı şubede POS_APPROVE ile birlikte sayılan izinler. */
+const APPROVER_ONLY = ['POS_REFUND', 'POS_PAYMENT_VOID'];
+
 /** Kişi → "izin şube" çiftleri. */
 export type PinAuthority = Map<string, Set<string>>;
 
@@ -23,7 +33,13 @@ export async function pinAuthority(tx: Tx, accountId: string, who: Pick<MemberFi
   const members = await membersWithAccess(tx, accountId, { ...who, anyStatus: true, everyModule: true });
   const branches = members.length ? await tx.branch.findMany({ select: { id: true, businessId: true } }) : [];
   return new Map(
-    members.map((m) => [m.membershipId, new Set(PIN_AUTHORITY.flatMap((p) => branches.filter((b) => m.access.scopeCoversBranch(p, b)).map((b) => `${p} ${b.id}`)))]),
+    members.map(({ membershipId, access }) => {
+      const rights = branches.flatMap((b) => {
+        const counted = access.scopeCoversBranch('POS_APPROVE', b) ? [...PIN_AUTHORITY, ...APPROVER_ONLY] : PIN_AUTHORITY;
+        return counted.filter((p) => access.scopeCoversBranch(p, b)).map((p) => `${p} ${b.id}`);
+      });
+      return [membershipId, new Set(rights)];
+    }),
   );
 }
 

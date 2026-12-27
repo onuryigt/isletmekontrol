@@ -119,8 +119,13 @@ Kişi `POS_APPROVE` ya da `POS_MANAGE` iznini yeni kazanır ya da daha çok şub
 taşımaya başlarsa, başkasının belirlediği PIN'i kaldırılır; kişi yenisini kendisi
 belirler (Hesabım) ya da yetkili biri yeniden verir. Kişinin kendi belirlediği
 PIN durur. PIN kalkınca, elle kaldırmadaki gibi, onunla açılmış satış ekranı
-oturumları da biter. Bu iki izni kazanmayan kişide (kasiyer, garson, kurye)
-hiçbir şey değişmez.
+oturumları da biter.
+
+`POS_APPROVE` taşıyan kişi aynı şubede `POS_REFUND` ya da `POS_PAYMENT_VOID`
+kazanınca da kural aynıdır: PIN'ini bilen müdür yoksa kendi iadesini ya da ödeme
+silmesini onun adına onaylardı. Onay yetkisi olmayan kasiyerin iade izni
+kazanması PIN'ini düşürmez. Bu yetkileri kazanmayan kişide (kasiyer, garson,
+kurye) hiçbir şey değişmez.
 
 | Değişiklik | Yanıt |
 | --- | --- |

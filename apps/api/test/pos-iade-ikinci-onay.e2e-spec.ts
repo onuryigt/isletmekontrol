@@ -184,4 +184,24 @@ describe('iadede ikinci onay', () => {
     await pin(boss, k.manager.membershipId, '8642').expect(200);
     expect((await pin(k.manager, boss.membershipId, '4682').expect(403)).body.code).toBe('POS_PIN_WIDER_RIGHTS');
   });
+
+  it('müdür PIN\'ini bildiği onaycıya sonradan iade yetkisi vererek kendi iadesini onaylayamaz', async () => {
+    await put(k.A, { ...rule(40_000), refundSecondApproval: true, paymentVoidApproval: true }).expect(200);
+    const manager = (await owner().get('/roles').expect(200)).body.find((r: any) => r.name === 'Şube Müdürü');
+    const role = async (name: string, without: string[]) => (await owner().post('/roles').send({ name, permissions: manager.permissions.filter((p: any) => !without.includes(p.permission)).map(({ permission, scope }: any) => ({ permission, scope })) }).expect(201)).body.id;
+    const approver = await role('Onaycı', ['POS_MANAGE', 'POS_REFUND', 'POS_PAYMENT_VOID']);
+    const refunder = await role('İade Onaycısı', ['POS_MANAGE']);
+    const p = await k.kit.invite('Personel', [{ branchId: k.A.branchId }], 'Can Onaycı');
+    await owner().patch(`/members/${p.membershipId}`).send({ roleId: approver }).expect(200);
+    await k.kit.api(boss).put(`/pos/staff/${p.membershipId}/pin`).send({ pin: '8461' }).expect(200);
+    expect((await k.kit.api(boss).patch(`/members/${p.membershipId}`).send({ roleId: refunder }).expect(200)).body.pinRemoved).toBe(true);
+
+    await k.kit.api(boss).put(`/pos/staff/${boss.membershipId}/pin`).send({ pin: '9753' }).expect(200);
+    const mine = terminal(await k.kit.login(k.deviceToken, boss.membershipId, '9753'));
+    const t = (await cmd(mine, await k.ticketWith(mine, [[k.items.buyuk, 1]]), { type: 'PAY', paymentMethodId: k.methods.cash.id })).ticket;
+    await cmd(mine, t, { ...REFUND, approval: { membershipId: p.membershipId, pin: '8461' } }, 403);
+    // Kişinin kendi belirlediği PIN'le onay verilir.
+    await k.kit.api(p).put('/pos/me/pin').send({ pin: '6284' }).expect(200);
+    expect((await cmd(mine, t, { ...REFUND, approval: { membershipId: p.membershipId, pin: '6284' } })).ticket.refundedTotal).toBe(100_000);
+  });
 });
