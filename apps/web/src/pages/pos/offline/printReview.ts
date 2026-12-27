@@ -12,7 +12,7 @@ export interface PrintReview {
   notifyingHub?: boolean;
   returnedBy?: string;
   scope?: string;
-  recovery?: { mode: 'FULL' | 'AMOUNT'; tip: number };
+  recovery?: { mode: 'FULL' | 'AMOUNT'; tip: number; allocated?: boolean };
   originTerminalId?: string;
   methodId?: string;
   expectedRemaining?: number;
@@ -290,14 +290,14 @@ export class PrintReviews {
     return result as 'unknown' | 'charged' | 'clear';
   }
 
-  async markCharged(item: PrintReview) {
+  async markCharged(item: PrintReview, requireCharged = false) {
     await this.db.updateMeta<PrintReview[]>(key(item.terminalId), (rows = []) => {
       const saved = rows.find(r => r.opId === item.opId);
-      if (!saved || !saved.external || saved.closingExternal || saved.returnedBy || saved.abandonBy || saved.scope !== item.scope ||
+      if (!saved || !saved.external || (requireCharged && saved.external !== 'CHARGED') || saved.closingExternal || saved.returnedBy || saved.abandonBy || saved.scope !== item.scope ||
           saved.membershipId !== item.membershipId || saved.ticketId !== item.ticketId ||
           saved.methodId !== item.methodId || saved.amount !== item.amount ||
           saved.expectedRemaining !== item.expectedRemaining || saved.recovery?.mode !== item.recovery?.mode ||
-          saved.recovery?.tip !== item.recovery?.tip) throw review();
+          saved.recovery?.allocated !== item.recovery?.allocated || saved.recovery?.tip !== item.recovery?.tip) throw review();
       return rows.map(row => row === saved ? { ...row, external: 'CHARGED' as const } : row);
     });
     this.refresh();

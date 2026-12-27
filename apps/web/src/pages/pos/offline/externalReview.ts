@@ -9,22 +9,42 @@ export function externalScope(t: Ticket) {
     t.payments.map(p => [p.id, p.amount, p.status, p.paymentMethodId])]);
 }
 
-export function recoveryFields(cmd: PayFields) {
-  if (cmd.mode !== 'AMOUNT' && cmd.mode !== 'FULL') return;
-  if (cmd.lines?.length || cmd.splitLabel || cmd.matchLater || cmd.partyId || cmd.staffMembershipId) return;
+export function recoveryFields(cmd: PayFields): PrintReview['recovery'] {
+  if (cmd.matchLater || cmd.partyId || cmd.staffMembershipId || cmd.employeeCode || cmd.loyaltyCode || cmd.staffPin) return;
+  if (cmd.mode === 'ITEMS' || cmd.mode === 'SPLIT') return { mode: 'AMOUNT', tip: cmd.tip ?? 0, allocated: true };
+  if (cmd.lines?.length || cmd.splitLabel || (cmd.mode !== 'AMOUNT' && cmd.mode !== 'FULL')) return;
   return { mode: cmd.mode, tip: cmd.tip ?? 0 };
 }
 
-export function externalRecord(row: PrintReview, current: Ticket) {
+export type ChargeChange = { key: string; remaining: number; split?: 'EQUAL' | 'ITEMS'; allocated: boolean };
+export type RecordOptions = {
+  approval?: { membershipId: string; pin: string };
+  accepted?: string;
+  onChange?: (change: ChargeChange) => void;
+};
+
+export function externalRecord(row: PrintReview, current: Ticket, options: RecordOptions = {}, other = false) {
+  const left = current.remaining ?? current.total - current.paidTotal;
   if (!row.external || !row.recovery || !row.methodId || !row.expectedRemaining || row.abandonBy ||
       !row.confirmation || current.id !== row.ticketId || current.status !== 'OPEN' ||
-      current.pendingTotal || current.split || current.localPriceIssue || current.needsGuestCount ||
-      row.scope !== externalScope(current) || row.amount <= 0 || row.amount > row.expectedRemaining ||
-      (current.remaining ?? current.total - current.paidTotal) !== row.expectedRemaining ||
+      current.pendingTotal || current.localPriceIssue || current.needsGuestCount ||
+      !Number.isSafeInteger(row.amount) || !Number.isSafeInteger(row.expectedRemaining) ||
+      !Number.isSafeInteger(left) || left < row.amount || row.amount <= 0 || row.amount > row.expectedRemaining ||
       !['AMOUNT', 'FULL'].includes(row.recovery.mode) ||
       (row.recovery.mode === 'FULL' && row.amount !== row.expectedRemaining) ||
       !Number.isSafeInteger(row.recovery.tip) || row.recovery.tip < 0) return;
+  const scope = externalScope(current);
+  const changed = row.scope !== scope || row.expectedRemaining !== left || !!current.split || !!row.recovery.allocated;
+  if (changed || options.accepted) {
+    // Yeni bir sürümde önceki ekrandaki onayı kullanma.
+    const key = JSON.stringify([row.opId, row.amount, row.methodId, row.recovery, current.version, scope, left, current.split]);
+    if (options.accepted !== key) {
+      options.onChange?.({ key, remaining: left, split: current.split?.mode, allocated: !!row.recovery.allocated });
+      return;
+    }
+  }
   return { type: 'PAY' as const, clientOpId: row.opId, version: current.version, paymentMethodId: row.methodId,
-    mode: row.recovery.mode, amount: row.amount, externalCardConfirmed: true as const,
+    mode: changed || other ? 'AMOUNT' as const : row.recovery.mode, amount: row.amount, externalCardConfirmed: true as const,
+    ...(other && { startedByMembershipId: row.membershipId, ...(options.approval && { approval: options.approval }) }),
     ...(row.recovery.tip ? { tip: row.recovery.tip } : {}) };
 }

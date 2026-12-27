@@ -1,4 +1,4 @@
-import { externalRecord } from './externalReview';
+import { externalRecord, type RecordOptions } from './externalReview';
 import { ResultQueue, partialSettlement, settlementProof } from './hub/cloudResult';
 import type { CloudResult } from './hub/protocol';
 import { fillWords } from '../terminalWords';
@@ -1284,12 +1284,12 @@ export class OfflineRuntime {
     return [...this.lostPayments.values()].some(op => op.ticketId === ticketId);
   }
 
-  async paymentReviewApprovers(member: string, terminalId: string) {
+  async paymentReviewApprovers(member: string, terminalId: string, action: 'CHARGE_RECORD' | 'PAYMENT_ABANDONED' = 'PAYMENT_ABANDONED') {
     const token = this.o.getSessionToken();
     const valid = () => token && token === this.o.getSessionToken() && this.staff?.membershipId === member &&
       this.terminalId === terminalId && !this.offline;
     if (!valid()) throw new Error();
-    const result = await this.api(token).approvers('PAYMENT_ABANDONED');
+    const result = await this.api(token).approvers(action);
     if (!valid()) throw new Error();
     return result;
   }
@@ -1336,22 +1336,34 @@ export class OfflineRuntime {
     }
   }
 
-  async recordExternal(row: PrintReview, member: string) {
+  async recordExternal(row: PrintReview, member: string, options: RecordOptions = {}) {
+    const other = member !== row.membershipId;
+    if (other && (row.external !== 'CHARGED' || !row.membershipId)) return false;
     const token = this.o.getSessionToken();
     const current = () => !!token && this.o.getSessionToken() === token && this.staff?.membershipId === member &&
-      row.membershipId === member && this.terminalId === row.terminalId && !this.offline &&
+      this.terminalId === row.terminalId && !this.offline &&
       !this.outbox.forTicket(row.ticketId).length && !this.hub.mirror.get(row.ticketId)?.priceIncomplete;
     if (!current() || !row.external || row.returnedBy || row.abandonBy || !row.recovery) return false;
-    await this.printReviews.markCharged(row);
-    if (!current() || await this.inspectPaymentReview(row, member) !== 'missing' || !current()) return false;
+    await this.printReviews.markCharged(row, other);
+    let supportsStarter = false;
+    const probe = (status: OpStatus) => { supportsStarter = status.acceptsStartedBy === true; };
+    if (!current() || await this.inspectPaymentReview(row, member, false, undefined, false, probe) !== 'missing' ||
+        !current() || (other && !supportsStarter)) return false;
     const api = this.api(token);
     const ticket = await api.getTicket(row.ticketId);
-    const body = externalRecord(row, ticket);
+    if (!current()) return false;
+    const body = externalRecord(row, ticket, options, other);
     if (!body || !current()) return false;
     // Yalnız daha önce çekilmiş harici kartı kaydet. Aynı anahtarı gönder;
     // sunucu entegre cihaza dönüşen yöntemi ve eski sürümü reddeder.
+    // Sorgu sırasında başka sekmede cihaz iadesi yapılmış olabilir.
+    await this.printReviews.markCharged(row, true);
+    if (!current()) return false;
     await api.command(row.ticketId, body);
     if (!current() || await this.inspectPaymentReview(row, member) !== 'recorded' || !current()) return false;
+    if (ticket.split?.mode === 'ITEMS' || row.recovery.allocated) {
+      this.ui({ type: 'toast', severity: 'warning', text: 'Tutar kişiye veya ürüne yazılmadı. Kalanı tutarla kapatın.' });
+    }
     await this.finishPaymentReview(row);
     this.printReviews.refresh();
     return true;
@@ -1370,7 +1382,7 @@ export class OfflineRuntime {
       (ticket.status === 'OPEN' && Number.isSafeInteger(left) && left >= 0 && left < row.amount);
   }
 
-  async inspectPaymentReview(row: PrintReview, member: string, abandon = false, approval?: { membershipId: string; pin: string }, returned = false, onDiff?: (status: OpStatus) => void) {
+  async inspectPaymentReview(row: PrintReview, member: string, abandon = false, approval?: { membershipId: string; pin: string }, returned = false, onStatus?: (status: OpStatus) => void) {
     const token = this.o.getSessionToken();
     const current = () => this.terminalId === row.terminalId && this.staff?.membershipId === member &&
       this.o.getSessionToken() === token && !this.offline;
@@ -1392,7 +1404,10 @@ export class OfflineRuntime {
         // Otomatik tekrar son deneme zamanını öteleyip incelemeyi kilitlemesin.
         if (row.abandonBy && Number(row.closingExternal) >= 2) return 'unknown';
       }
-      if (!abandon) return 'missing';
+      if (!abandon) {
+        onStatus?.(status);
+        return 'missing';
+      }
       if (row.external === 'CHARGED') {
         if (!returned || !await this.cannotRecordCharge(row, member) || !current()) return 'unknown';
         await this.printReviews.confirmDeviceReturn(row, member);
@@ -1418,7 +1433,7 @@ export class OfflineRuntime {
     if ((returned || row.returnedBy) && status.applied) return 'reviewReturn';
     if ((status.ticketId && status.ticketId !== ticketId) || (status.ticket && status.ticket.id !== ticketId)) return 'unknown';
     if (status.cashDiff || status.cashDiffRest) {
-      onDiff?.(status);
+      onStatus?.(status);
       return 'difference';
     }
     const hold = row.reservedHub ? this.chargeHold(row) : undefined;

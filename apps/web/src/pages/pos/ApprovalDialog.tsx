@@ -59,7 +59,7 @@ export function ApprovalDialog({
 }: {
   remote?(): Promise<void>;
   offline?: boolean;
-  request: Omit<ApprovalRequest, 'action'> & { action: ApprovalRequest['action'] | 'PAYMENT_ABANDONED' };
+  request: Omit<ApprovalRequest, 'action'> & { action: ApprovalRequest['action'] | 'PAYMENT_ABANDONED' | 'CHARGE_RECORD' };
   /** Onaylanacak işlemin kısa özeti ("2 × Çay iptali"). */
   summary?: string | null;
   /** Komutu onayla yeniden gönderir; hata fırlatırsa pencere gösterir. */

@@ -1,4 +1,4 @@
-import { externalScope } from '../offline/externalReview';
+import { externalScope, recoveryFields } from '../offline/externalReview';
 import type { Ticket } from '../../../lib/pos';
 import { ApiError } from '../../../api/client';
 import { IDBFactory } from 'fake-indexeddb';
@@ -530,4 +530,89 @@ it('iki fark tutarını toplar, yeni tahsilat veya kapatma önermez', async () =
   expect(screen.getByText(/Kasada kaldı.*5,00/)).toBeVisible();
   expect(screen.getByText(/İade edildi.*10,00/)).toBeVisible();
   expect(screen.queryByRole('button', { name: /Para alınmadı/ })).toBeNull();
+});
+
+async function recovered(member: string, acceptsStartedBy: boolean, mode: 'FULL' | 'ITEMS' | 'SPLIT' = 'FULL') {
+  const { rt, query, abandon } = await setup(member);
+  const ticket = { id: 't', tableId: 'a', status: 'OPEN', version: 2, payments: [], lines: [], total: 3500, paidTotal: 0, remaining: 3500 } as unknown as Ticket;
+  const entry = { ...row, external: 'CHARGED' as const, methodId: 'mobile', confirmation: true as const,
+    expectedRemaining: 3500, scope: externalScope(ticket), recovery: recoveryFields({ mode, tip: 75 }) };
+  await rt.printReviews.remove('k', 'op');
+  await rt.printReviews.restore(entry);
+  query.mockResolvedValue({ ...missing, acceptsStartedBy });
+  const command = vi.fn(async () => {
+    query.mockResolvedValue(paid);
+    return paid.ticket;
+  });
+  const approvers = vi.fn().mockResolvedValue([{ membershipId: 'manager', name: 'Müdür' }]);
+  vi.mocked(rt.api).mockReturnValue({ command, approvers, abandonPayment: abandon, opStatus: query, getTicket: async () => ticket } as never);
+  return { rt, entry, ticket, command, approvers, abandon, query };
+}
+
+it.each(['FULL', 'SPLIT', 'ITEMS'] as const)('hesap değişince %s için tutar kaydını tekrar onaylatır', async mode => {
+  const { rt, ticket, command } = await recovered('first', false, mode);
+  ticket.tableId = 'b';
+  ticket.total = ticket.remaining = 5100;
+  if (mode === 'SPLIT') ticket.split = { mode: 'EQUAL', parts: 2, paidParts: 0, nextShare: 2550 };
+  if (mode === 'ITEMS') ticket.split = { mode: 'ITEMS', groups: [] };
+  render(<InterruptedPayment rt={rt} terminalId="k" member="first" />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Kontrol et' }));
+  await userEvent.click(await screen.findByRole('button', { name: /Karttan çekildi, kaydet/ }));
+  expect(await screen.findByText(/Hesap veya ödeme dağılımı değişti.*16,00/)).toBeVisible();
+  if (mode === 'ITEMS') expect(screen.getByText(/Tutar kişiye veya ürüne yazılmayacak/)).toBeVisible();
+  if (mode === 'SPLIT') expect(screen.getByText(/Eşit bölme sona erecek/)).toBeVisible();
+  ticket.version++;
+  ticket.total = ticket.remaining = 6100;
+  await userEvent.click(await screen.findByRole('button', { name: /Tutar olarak kaydet/ }));
+  expect(await screen.findByText(/Kayıttan sonra.*26,00/)).toBeVisible();
+  expect(command).not.toHaveBeenCalled();
+  await userEvent.click(await screen.findByRole('button', { name: /Tutar olarak kaydet/ }));
+  await waitFor(async () => expect(await rt.printReviews.interrupted('k')).toHaveLength(0));
+  expect(command).toHaveBeenCalledExactlyOnceWith('t', { type: 'PAY', clientOpId: 'op', version: 3,
+    mode: 'AMOUNT', amount: 3500, tip: 75, externalCardConfirmed: true, paymentMethodId: 'mobile' });
+});
+
+it('eski sunucuda başka çalışanın çekimini yazma yolu kapalıdır', async () => {
+  const { rt, entry, command } = await recovered('other', false);
+  expect(await rt.recordExternal(entry, 'other')).toBe(false);
+  render(<InterruptedPayment rt={rt} terminalId="k" member="other" />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Kontrol et' }));
+  expect(screen.queryByRole('button', { name: /kaydet/ })).toBeNull();
+  expect(command).not.toHaveBeenCalled();
+});
+
+it('başka kasiyerin tahsilatına ayrı yönetici onayı alır, ilk kimliği korur', async () => {
+  const { rt, command, approvers, abandon } = await recovered('other', true);
+  command.mockRejectedValueOnce(new ApiError(403, 'Onay', 'POS_CHARGE_APPROVAL_REQUIRED'));
+  render(<InterruptedPayment rt={rt} terminalId="k" member="other" />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Kontrol et' }));
+  await userEvent.click(await screen.findByRole('button', { name: /Önceki kasiyerin çekimini kaydet/ }));
+  await screen.findByText('Müdür');
+  expect(approvers).toHaveBeenCalledWith('CHARGE_RECORD');
+  expect(await rt.printReviews.interrupted('k')).toHaveLength(1);
+  for (const name of '1234') await userEvent.click(screen.getByRole('button', { name }));
+  await userEvent.click(screen.getByRole('button', { name: 'Onayla' }));
+  await waitFor(async () => expect(await rt.printReviews.interrupted('k')).toHaveLength(0));
+  expect(command).toHaveBeenCalledTimes(2);
+  expect(command).toHaveBeenLastCalledWith('t', expect.objectContaining({ mode: 'AMOUNT', amount: 3500, tip: 75,
+    clientOpId: 'op', startedByMembershipId: 'first', approval: { membershipId: 'manager', pin: '1234' } }));
+  expect(abandon).not.toHaveBeenCalled();
+  expect(JSON.stringify(sessionStorage)).not.toContain('1234');
+});
+
+it('diğer kasiyer hatalı ekran bilgisiyle henüz teyitsiz işlemi çekildi sayamaz', async () => {
+  const { rt, entry, command } = await recovered('other', true);
+  await rt.printReviews.remove('k', 'op');
+  await rt.printReviews.restore({ ...entry, external: 'ASK' });
+  await expect(rt.recordExternal(entry, 'other')).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
+  expect(await rt.printReviews.interrupted('k')).toMatchObject([{ external: 'ASK' }]);
+  expect(command).not.toHaveBeenCalled();
+});
+
+it('onay sırasında eski sunucuya düşerse yönetici bilgisi gönderilmez', async () => {
+  const { rt, entry, query, command } = await recovered('other', true);
+  query.mockResolvedValue(missing);
+  expect(await rt.recordExternal(entry, 'other', { approval: { membershipId: 'manager', pin: '1234' } })).toBe(false);
+  expect(command).not.toHaveBeenCalled();
+  expect(await rt.printReviews.interrupted('k')).toHaveLength(1);
 });
