@@ -146,6 +146,7 @@ const words: Record<string, [string, string, string, string, string, string]> = 
   'Delete last digit': ['Laatste cijfer wissen','Стереть цифру','Raqamni o‘chirish','Usuń cyfrę','Șterge cifra','Obriši cifru'],
   'Tables': ['Tafels','Столы','Stollar','Stoliki','Mese','Stolovi'],
   'Table': ['Tafel','Стол','Stol','Stolik','Masă','Sto'],
+  'Sections': ['Secties','Зоны','Bo‘limlar','Sekcje','Secțiuni','Zone'],
   'My tables': ['Mijn tafels','Мои столы','Stollarim','Moje stoliki','Mesele mele','Moji stolovi'],
   'Allergens': ["Allergenen", "Аллергены", "Allergenlar", "Alergeny", "Alergeni", "Alergeni"],
   'Cereals containing gluten': ["Glutenbevattende granen", "Злаки с глютеном", "Glyutenli donlar", "Zboża zawierające gluten", "Cereale cu gluten", "Žitarice sa glutenom"],
