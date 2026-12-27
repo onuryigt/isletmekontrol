@@ -159,3 +159,24 @@ it('arama sınırı düzeltildiğinde bağlantı koparsa düzeltilmiş satırdan
   expect(await screen.findByText('Deniz Son')).toBeVisible();
   expect(page.mock.calls.map(args => args[2])).toEqual([0, 99, 97, 97]);
 });
+
+it.each([false, true])('bildirilmeyen iki kapanışta arama hesap atlamaz (ilk listede: %s)', async cached => {
+  const all = Array.from({ length: 101 }, (_, i) => ({
+    ...base, id: 'ara-' + i, number: i + 1, customerName: 'Deniz ' + (i + 1),
+  }));
+  let live = all;
+  const page = vi.fn(async (_q: string, _order: string, skip: number, previous: Ticket[] = []) => {
+    const rows = live.slice(skip, skip + 100);
+    return { tickets: rows, count: rows.length, previous };
+  });
+  render(<TicketsDrawer {...props} mode="OPEN" tickets={cached ? all.slice(0, 100) : []} loadPage={page} />);
+  search('Deniz');
+  await screen.findByText('Deniz 100');
+  await vi.waitFor(() => expect(page).toHaveBeenCalledTimes(1));
+  live = all.slice(2);
+  await userEvent.click(screen.getByRole('button', { name: 'Daha fazla göster' }));
+  expect(await screen.findByText('Deniz 101')).toBeVisible();
+  expect(screen.queryByText('Deniz 1')).toBeNull();
+  expect(screen.queryByText('Deniz 2')).toBeNull();
+  expect(page.mock.calls.length).toBeLessThanOrEqual(3);
+});

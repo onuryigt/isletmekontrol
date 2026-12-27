@@ -75,11 +75,12 @@ function TicketList({
   const loader = useRef(loadPage);
   loader.current = loadPage;
   const generation = useRef(0);
-  const [page, setPage] = useState<{ key: string; rows: Ticket[]; skip: number; more: boolean; busy: boolean; error?: unknown }>();
+  const [page, setPage] = useState<{ key: string; rows: Ticket[]; skip: number; more: boolean; busy: boolean; error?: unknown; superseded?: Map<string, number> }>();
   const current = page?.key === key ? page : undefined;
   const fetchPage = async (skip: number, initial: Ticket[], serial: number) => {
     if (!loader.current || serial !== generation.current) return;
-    setPage({ key, rows: initial, skip, more: true, busy: true });
+    let superseded = current?.superseded;
+    setPage({ key, rows: initial, skip, more: true, busy: true, superseded });
     try {
       // Önceki sayfadan bir hesap kapanırsa sıradaki satır bir basamak öne kayar.
       // Sınırdaki kaydı tekrar oku. Aynı kimlik geldiyse keepLatest tek sürümü tutar.
@@ -88,6 +89,22 @@ function TicketList({
         ? await loader.current(term, order, start, initial)
         : await loader.current(term, order, start);
       if (serial !== generation.current) return;
+      // Diğer kasadaki kapanış henüz bu cihaza gelmediyse yerel liste eksilmeyebilir.
+      // Sınır satırı da yoksa eski sayfaya eklemek hesap atlar. Tek sefer baştan oku.
+      const boundary = initial.at(-1);
+      if (open && term && boundary && initial.length === skip && start > 0 &&
+          result.previous?.length === initial.length &&
+          result.previous.every((row, i) => row.id === initial[i].id && row.version === initial[i].version) &&
+          !result.tickets.some(row => row.id === boundary.id)) {
+        result = await loader.current(term, order, 0);
+        if (serial !== generation.current) return;
+        // İlk liste aynı hesapları içerebilir. Yalnız bu aramada eski sürümleri
+        // gizle, daha yeni kayıtları ve cihazın yerel siparişlerini koru.
+        superseded = new Map(superseded);
+        for (const row of initial) superseded.set(row.id, row.version);
+        start = 0;
+        initial = [];
+      }
       // Önceki arama sonuçlarından aynı anda birkaç hesap düşmüşse sınırı
       // bir kez düzelt. Yoğun serviste arka arkaya sorgu döngüsüne girme.
       if (open && result.previous && initial.length - result.previous.length > 1 && start > 0) {
@@ -99,9 +116,9 @@ function TicketList({
       }
       const unique = new Map((result.previous ?? initial).map(row => [row.id, row]));
       for (const row of result.tickets) keepLatest(unique, row);
-      setPage({ key, rows: [...unique.values()], skip: start + result.count, more: result.count === pageSize, busy: false });
+      setPage({ key, rows: [...unique.values()], skip: start + result.count, more: result.count === pageSize, busy: false, superseded });
     } catch (error) {
-      if (serial === generation.current) setPage({ key, rows: initial, skip, more: true, busy: false, error });
+      if (serial === generation.current) setPage({ key, rows: initial, skip, more: true, busy: false, error, superseded });
     }
   };
   useEffect(() => {
@@ -113,7 +130,10 @@ function TicketList({
   }, [key]);
   const available = (tickets ?? []).filter(t => !open || t.id !== activeId);
   const matchesTerm = ticketSearchMatch(term);
-  const byId = new Map(available.map(t => [t.id, t]));
+  const byId = new Map(available.filter(t => {
+    const old = current?.superseded?.get(t.id);
+    return ('localOnly' in t && t.localOnly) || old === undefined || t.version > old;
+  }).map(t => [t.id, t]));
   const remote = new Set<string>();
   for (const row of current?.rows ?? []) {
     if (open && row.id === activeId) continue;
