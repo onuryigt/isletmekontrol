@@ -17,6 +17,7 @@ import { PAYMENT_LABEL } from '../sales/normalized';
 import { CreatePaymentMethodDto, TERMINAL_TYPES, TerminalType, UpdatePaymentMethodDto } from './pos.dto';
 import { tmsg } from '../i18n/msg';
 import { escapeLike } from '../db/tr-search';
+import { GIFT_PROVIDER } from './gift-cards/gift-card-db';
 
 const PERM = 'POS_MANAGE';
 
@@ -276,7 +277,9 @@ export class PosPaymentMethodsService {
       if (!m) throw new NotFoundException('Ödeme yöntemi bulunamadı.');
       this.assertBusiness(access, m.businessId);
       const name = dto.name ?? m.name;
-      const kind = dto.kind ?? m.kind;
+      // Hediye kartı yönteminin sağlayıcısı ve türü değişmez; eski panel formu onları boş gönderir.
+      const gift = m.kind === 'ACCOUNT' && m.provider === GIFT_PROVIDER;
+      const kind = gift ? m.kind : dto.kind ?? m.kind;
       if (systemMethod(m) && (name !== m.name || kind !== m.kind)) {
         throw new BadRequestException('Sistem yönteminin adı ve türü değiştirilemez.');
       }
@@ -298,6 +301,7 @@ export class PosPaymentMethodsService {
           name,
           closingLineId: lineId ?? null,
           ...flagData(dto),
+          ...(gift ? { provider: m.provider } : {}),
           ...await this.rolesData(tx, access.accountId, dto.roleIds),
           ...(typeof dto.printReceipt === 'boolean' ? { receiptConfigured: true } : {}),
           ...(dto.archived !== undefined ? { archivedAt: dto.archived ? (m.archivedAt ?? new Date()) : null } : {}),

@@ -131,9 +131,15 @@ export async function rollDay(tx: Tx, actor: GiftActor, group: PosGiftCardGroup,
   await partyAdjust(tx, actor, group, day, net, note);
 }
 
-/** Kartları hep kimlik sırasıyla kilitler, sonra okur. */
+/**
+ * Kartları hep kimlik sırasıyla kilitler, sonra okur. Kilit sırası her yerde cari, sonra karttır: iade ve
+ * ödeme silme cariyi önceden kilitler, cari satırı yazmak da onu bekler. Grup kaldırma da cariyi kilitler;
+ * bekleyen işlem grubu kaldırılmış okur.
+ */
 export async function lockCards(tx: Tx, ids: string[]): Promise<GiftCard[]> {
   if (!ids.length) return [];
+  await tx.$queryRaw(Prisma.sql`SELECT p.id FROM ledger_parties p
+    WHERE p.id IN (SELECT g.party_id FROM ${idList(ids)} JOIN pos_gift_cards c ON c.id = w.id JOIN pos_gift_card_groups g ON g.id = c.group_id) ORDER BY p.id FOR KEY SHARE OF p`);
   await tx.$queryRaw(Prisma.sql`SELECT c.id FROM ${idList(ids)} JOIN pos_gift_cards c ON c.id = w.id ORDER BY c.id FOR UPDATE OF c`);
   return tx.posGiftCard.findMany({ where: { id: { in: ids } }, include: { group: true }, orderBy: { id: 'asc' } });
 }
