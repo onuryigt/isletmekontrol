@@ -524,7 +524,7 @@ export class HubLink {
     this.published = new Set(views.filter((v) => v.open).map((v) => v.ticket.id));
     const relayed = this.d.outbox.entries().filter((e) => e.relayed);
     server.state.setStatus({
-      ...(this.d.cloudPayment ? { cloudReservations: true as const } : {}),
+      ...(this.d.cloudPayment ? { cloudReservations: true as const, settlementProof: true as const } : {}),
       cloud: this.d.cloudReachable() ? 'online' : 'offline',
       pending: relayed.filter((e) => e.state !== 'conflict').length,
       conflicts: relayed.filter((e) => e.state === 'conflict').length,

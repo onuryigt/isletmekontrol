@@ -104,9 +104,15 @@ export function relayablePay(cmd: Partial<Record<string, unknown>> | null | unde
 
 // ---------------------------------------------------------------- tipler
 
+export interface SettlementProof {
+  total: number;
+  paid: number;
+  prior: [string, string, number, string][];
+}
+
 export type CloudResult =
   | { status: 'REJECTED' }
-  | { status: 'SUCCESS' | 'FAILED' | 'VOIDED'; paymentId: string; version: number; remaining: number };
+  | { status: 'SUCCESS' | 'FAILED' | 'VOIDED'; paymentId: string; version: number; remaining: number; proof?: SettlementProof };
 
 export interface HubOrigin {
   /** Komutu yapan cihaz (terminal kimliği). */
@@ -314,6 +320,7 @@ export interface LockResponse extends HubEnvelope {
 
 export interface HubStatus {
   cloudReservations?: true;
+  settlementProof?: true;
   terminalId: string;
   cloud: 'online' | 'offline';
   pending: number;
@@ -430,7 +437,18 @@ function command(v: unknown, where: string): TicketCommand {
     }
     if (o.cloudPhase === 'result' || o.cloudResult !== undefined) {
       if (o.cloudPhase !== 'result') throw new Bad('HUB_BAD_REQUEST', 'Sonuç yalnız ayırma kaydıyla gönderilir.');
-      const result = obj(o.cloudResult, where, ['status', 'paymentId', 'version', 'remaining']);
+      const result = obj(o.cloudResult, where, ['status', 'paymentId', 'version', 'remaining', 'proof']);
+      if (result.proof !== undefined) {
+        const proof = obj(result.proof, where, ['total', 'paid', 'prior']);
+        const money = (v: unknown) => Number.isSafeInteger(v) && Number(v) >= 0;
+        const id = (v: unknown) => typeof v === 'string' && v.length > 0 && v.length <= 128;
+        if (result.status !== 'SUCCESS' || !money(proof.total) || !money(proof.paid) ||
+            !Array.isArray(proof.prior) || proof.prior.length > 128 || proof.prior.some(row =>
+              !Array.isArray(row) || row.length !== 4 || !id(row[0]) || !id(row[1]) || !money(row[2]) ||
+              !['SUCCESS', 'FAILED', 'VOIDED', 'RETURNED'].includes(row[3]))) {
+          throw new Bad('HUB_BAD_REQUEST', 'Önceki ödemeler geçersiz.');
+        }
+      }
       if (result.status === 'REJECTED') {
         if (Object.keys(result).length !== 1) throw new Bad('HUB_BAD_REQUEST', 'Ret bilgisi geçersiz.');
       } else if (!['SUCCESS', 'FAILED', 'VOIDED'].includes(str(result, 'status', where)!) ||

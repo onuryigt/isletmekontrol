@@ -11,6 +11,7 @@
  * - Çevrimdışı ayarı kapalıysa (`settings.offline.enabled === false`) her
  *   şey eski yoldan (bellekte, 3 deneme) gider.
  */
+import { settlementProof } from './offline/hub/cloudResult';
 import { changesPrintedLine, hubPrintedAdds, KITCHEN_SENT_TEXT, sentAtHub } from './offline/kitchenGuard';
 import { componentPicks, itemGroups, optionPicks, optionSelectionFromChildren, setSelectionFromChildren } from '../../lib/posOptions';
 import { useLanguage } from './terminalLanguage';
@@ -775,7 +776,8 @@ export function useTicket(
           const status = p.status ?? 'SUCCESS';
           const remaining = amountsOf(ticket).remaining;
           if ((status === 'SUCCESS' && remaining > 0) || status === 'FAILED' || status === 'VOIDED') {
-            await rt.results.save(hold, { status, paymentId: p.id, version: ticket.version, remaining }).catch(() => {});
+            const proof = status === 'SUCCESS' && rt.hub.mirror.hub?.settlementProof ? settlementProof(ticket, p.id) : undefined;
+            await rt.results.save(hold, { status, paymentId: p.id, version: ticket.version, remaining, ...(proof && { proof }) }).catch(() => {});
           } else void rt.hub.payCheck(hold, undefined, 'check').catch(() => {});
         };
         try {

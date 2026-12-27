@@ -67,3 +67,21 @@ it('bir adisyonun aktarımı hata verirse diğer sonuç iletilir, yalnız başar
   expect(payCheck).toHaveBeenCalledTimes(2);
   expect(await db.get('meta', 'hubCloudResult:' + hold.terminalId)).toEqual([{ hold, result }]);
 });
+
+it('not sürümü araya girince yalnız aynı geçmiş ve toplamla kısmi tutarı bir kez düşer', () => {
+  const base = { id: 'masa', status: 'OPEN', version: 3, total: 7000, paidTotal: 1000,
+    payments: [{ id: 'ilk', amount: 1000, status: 'SUCCESS', paymentMethodId: 'nakit' }] } as unknown as Ticket;
+  const e = toHubEntry(hold);
+  const proof = { total: 7000, paid: 1000, prior: [['ilk', 'nakit', 1000, 'SUCCESS'] as [string, string, number, string]] };
+  const late = { ...result, version: 5, proof };
+  expect(partialSettlement(base, e, { ...result, version: 5 })).toBeNull();
+  const next = partialSettlement(base, e, late);
+  expect(next).toMatchObject({ remaining: 4000, paidTotal: 3000 });
+  expect(partialSettlement(next!, e, late)).toBe(next);
+  for (const patch of [{ total: 7100 }, { paid: 900 }, { prior: [] }]) {
+    expect(partialSettlement(base, e, { ...late, proof: { ...proof, ...patch } })).toBeNull();
+  }
+  for (const patch of [{ id: 'ikinci' }, { amount: 999 }, { paymentMethodId: 'kart' }, { status: 'VOIDED' as const }]) {
+    expect(partialSettlement({ ...base, payments: [{ ...base.payments[0], ...patch }] }, e, late)).toBeNull();
+  }
+});
