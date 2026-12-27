@@ -29,6 +29,7 @@ import { businessDayAt } from '../drawer/session-day';
 import type { StaffCtx } from '../pos-auth.service';
 import type { ReverseCollectionDto } from '../pos5-extras.dto';
 import { activePaymentMethods } from '../payment-methods.service';
+import { lockParty } from '../account-matching';
 import { actorOf, assertUsable, balanceOn, cardAttempt, cardKey, cardNotFound, cardState, dayText, dbDay, GIFT_PROVIDER, lockCards, maskCard, partyAdjust, post, rollDay, type GiftActor, type GiftCard, type GiftEntryKind } from './gift-card-db';
 import { BATCH_LIMIT, type CardExportQueryDto, type CardListQueryDto, type CreateGiftGroupDto, type GenerateCardsDto, type GiftBusinessQueryDto, type GiftLoadDto, type GrantDto, type ImportCardsDto, type MovementExportQueryDto, type MovementQueryDto, type UpdateCardDto, type UpdateGiftGroupDto } from './gift-cards.dto';
 
@@ -195,7 +196,8 @@ export class GiftCardsService {
 
   updateGroup(access: Access, id: string, dto: UpdateGiftGroupDto) {
     return this.db.run(access, async (tx) => {
-      await this.group(tx, access, id);
+      // Önce cari: süren yükleme ve ödeme biter, sonra gelen grubun son hâlini okur (bkz. lockCards).
+      await lockParty(tx, (await this.group(tx, access, id)).partyId);
       await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_gift_card_groups WHERE id = ${id}::uuid FOR UPDATE`);
       const g = await this.group(tx, access, id);
       await this.assertBranches(tx, g.businessId, dto.branchIds);
