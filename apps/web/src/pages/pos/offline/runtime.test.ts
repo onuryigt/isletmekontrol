@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { SalePackage } from '../../../lib/pos';
 import { writeCachedPackage } from '../../../lib/posTerminal';
 import { deviceLock, OfflineRuntime } from './runtime';
+import { toHubEntry } from './hub/client';
 
 const session = (id: string, token: string) => ({ sessionToken: token, expiresAt: new Date(Date.now() + 3600_000).toISOString(), staff: { membershipId: id, name: id, initials: 'X' } });
 
@@ -644,4 +645,56 @@ it.each(['çekim', 'bağlantı', 'oturum', 'eşzamanlı çekim', 'ilk ret'] as c
     expect(send.mock.calls.map(c => [c[0].opId, c[2]])).toEqual(Array(trigger === 'ilk ret' ? 2 : 1).fill([opId, 'notice']));
     expect(rt.outbox.size).toBe(0);
   } finally { rt.stop(); }
+});
+
+it('çekim alındısı kaybolup iki kasa yeniden açıldığında yinelenen bildirim tek ödeme engeli bırakır', async () => {
+  const mainDb = new IDBFactory();
+  const clientDb = new IDBFactory();
+  const open = async (id: 'ana' | 'ikinci') => {
+    const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: id === 'ana' ? mainDb : clientDb,
+      getDeviceToken: () => 'device', getSessionToken: () => id === 'ana' ? null : 's',
+      fetchImpl: async () => Response.json({}) });
+    rt.setTerminal(id);
+    await rt.db.ready;
+    if (id === 'ikinci') {
+      rt.registerSession(session('m2', 's'));
+      rt['started'] = true;
+      vi.spyOn(rt.hub, 'route', 'get').mockReturnValue('hub');
+      rt.hub.mirror.hub = { terminalId: 'ana', cloud: 'offline', pending: 0, conflicts: 0,
+        onlineNotice: true, cloudReservations: true };
+    }
+    return rt;
+  };
+  const opId = crypto.randomUUID();
+  let main = await open('ana');
+  let client = await open('ikinci');
+  try {
+    await client.printReviews.restore({ terminalId: 'ikinci', ticketId: 't1', membershipId: 'm2',
+      ticket: '#41', opId, at: new Date().toISOString(), card: true, methodId: 'kart',
+      amount: 6000, expectedRemaining: 6000, external: 'CHARGED' });
+    const first = vi.spyOn(client.hub, 'payCheck').mockImplementation(async entry => {
+      await main.hub['d'].cloudPayment!(toHubEntry(entry), 'notice');
+      return { kind: 'unreachable' };
+    });
+    await client['announceInterruptedCharges']();
+    expect(first.mock.calls.map(([e, , phase]) => [e.opId, phase])).toEqual([[opId, 'notice']]);
+    expect(await main.printReviews.list('ana')).toHaveLength(1);
+    expect(await client.printReviews.list('ikinci')).toMatchObject([{ opId, notifyingHub: true }]);
+    main.stop();
+    client.stop();
+    main = await open('ana');
+    client = await open('ikinci');
+    const retry = vi.spyOn(client.hub, 'payCheck').mockImplementation(async entry => {
+      const deliver = () => main.hub['d'].cloudPayment!(toHubEntry(entry), 'notice');
+      const replies = await Promise.all([deliver(), deliver()]);
+      return { kind: 'accepted', response: { cloudHeld: replies.every(Boolean), opId: entry.opId } as import('./hub/protocol').CommandResponse };
+    });
+    await client['announceInterruptedCharges']();
+    await client['announceInterruptedCharges']();
+    expect(retry.mock.calls.map(([e, , phase]) => [e.opId, phase])).toEqual([[opId, 'notice']]);
+    expect(await main.printReviews.list('ana')).toMatchObject([{ opId, external: 'CHARGED', amount: 6000 }]);
+    expect(await client.printReviews.list('ikinci')).toMatchObject([{ opId, chargeNotified: true }]);
+    await expect(main.verifyBeforePayment('t1')).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
+    expect(main.outbox.size + client.outbox.size).toBe(0);
+  } finally { main.stop(); client.stop(); }
 });
