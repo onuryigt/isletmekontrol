@@ -460,8 +460,8 @@ export class PosPromoService {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
       await assertTicketsVisible(tx, ctx, [ticketId]);
       const promotions = await manualChoices(tx, ctx, ticketId ?? null);
-      const t = ticketId ? await tx.posTicket.findUnique({ where: { id: ticketId }, select: { customerRef: true, status: true, channel: true, reopenedAt: true, payments: { select: { status: true, createdAt: true } } } }) : null;
-      if (!t?.customerRef) return { promotions, customerRights: [] };
+      const t = ticketId ? await tx.posTicket.findUnique({ where: { id: ticketId }, select: { customerRef: true, customerErasedAt: true, status: true, channel: true, reopenedAt: true, payments: { select: { status: true, createdAt: true } } } }) : null;
+      if (!t?.customerRef || t.customerErasedAt) return { promotions, customerRights: [] };
       const member = await memberByRef(tx, ctx.businessId, t.customerRef);
       const customerTypeId = await customerTypeOf(tx, ctx, t.customerRef, { ticketId });
       return { promotions, customerRights: await customerRights(tx, ctx.businessId, { ref: t.customerRef, memberId: entitledMember(member), customerTypeId, branchId: ctx.branchId, ticketId: holdsPromoRight(t, t.payments) ? undefined : ticketId }) };

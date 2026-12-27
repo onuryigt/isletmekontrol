@@ -35,5 +35,5 @@ export async function beginMemberChange(tx: Tx, accountId: string, who: Who): Pr
 export async function finishMemberChange(tx: Tx, access: Access, change: MemberChange): Promise<number> {
   const still = await sellingShifts(tx, access.accountId, change.shifts, change.who);
   await settleCourierShifts(tx, access, change.shifts.filter((s) => change.selling.has(s.id) && !still.has(s.id)), !!change.who.roleId);
-  return dropGivenPins(tx, access.accountId, change.authority, change.who);
+  return (await dropGivenPins(tx, access.accountId, change.authority, change.who)).length;
 }

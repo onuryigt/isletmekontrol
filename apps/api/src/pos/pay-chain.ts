@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 
 import type { Tx } from '../db/prisma.service';
 import { tmsg } from '../i18n/msg';
-import { PAYMENT_ABANDONED } from './ops-policy';
+import { DEVICE_RETURNED, PAYMENT_ABANDONED } from './ops-policy';
 
 /** İstemci de en çok bu kadar halka izler. */
 const CHAIN_LIMIT = 16;
@@ -84,4 +84,13 @@ export async function inDeviceDiff(tx: Tx, ctx: { accountId: string; branchId: s
 export const inCashDiffText = () => tmsg('Bu nakit kasa farkına yazılmış; ödemeyi yeniden girmeyin. Kasa farkını kontrol edin.');
 
 /** Nakdi kasa farkında olan ödeme gelirse: yeniden girilirse para iki kez sayılır. */
+/** Kapatılmış kimliğin "tutar cihazdan iade edildi" beyanı. */
+export async function deviceReturn(tx: Tx, ticketId: string, clientOpId: string) {
+  const e = await tx.posTicketEvent.findFirst({
+    where: { ticketId, type: DEVICE_RETURNED, payload: { path: ['of'], equals: clientOpId.toLowerCase() } },
+    select: { createdAt: true, actorName: true, payload: true },
+  });
+  return e && { at: e.createdAt, byName: e.actorName, approvedBy: (e.payload as { approvedBy: string }).approvedBy };
+}
+
 export const paidIntoDiff = () => new ConflictException({ statusCode: 409, code: 'POS_PAYMENT_ABANDONED', message: inCashDiffText() });

@@ -101,9 +101,10 @@ const secretKey = () => {
   return key;
 };
 
+export const memberGone = () => new UnauthorizedException({ statusCode: 401, code: 'MEMBER_SESSION', message: 'Oturum geçersiz. Yeniden giriş yapın.' });
 export function parseSession(raw = ''): { accountId: string; id: string; secret: string } {
   const [accountId, id, secret] = raw.split('.');
-  if (!accountId || !id || !secret || !UUID.test(accountId) || !UUID.test(id) || secret.length !== 43) throw new UnauthorizedException({ statusCode: 401, code: 'MEMBER_SESSION', message: 'Oturum geçersiz. Yeniden giriş yapın.' });
+  if (!accountId || !id || !secret || !UUID.test(accountId) || !UUID.test(id) || secret.length !== 43) throw memberGone();
   return { accountId, id, secret };
 }
 
@@ -203,11 +204,17 @@ export class MobileAppService {
   /** Oturumu doğrular ve işi hesabın bağlamında çalıştırır. */
   member<T>(raw: string | undefined, work: (tx: Tx, ctx: Awaited<ReturnType<MobileAppService['memberCtx']>>) => Promise<T>) {
     const s = parseSession(raw);
-    return this.db.run({ accountId: s.accountId }, async (tx) => work(tx, await this.memberCtx(tx, s)));
+    return this.db.run({ accountId: s.accountId }, async (tx) => {
+      const ctx = await this.memberCtx(tx, s);
+      const out = await work(tx, ctx);
+      // Üyeye bağlı satır işin sonunda yazılır: başta yazılsaydı üye adisyondan önce kilitlenirdi, silme ise tersini yapar.
+      await ctx.seen();
+      return out;
+    });
   }
 
   private async memberCtx(tx: Tx, s: ReturnType<typeof parseSession>) {
-    const invalid = () => new UnauthorizedException({ statusCode: 401, code: 'MEMBER_SESSION', message: 'Oturum geçersiz. Yeniden giriş yapın.' });
+    const invalid = memberGone;
     const session = await tx.mobileMemberSession.findUnique({ where: { id: s.id } });
     if (!session || session.revokedAt || session.expiresAt < new Date()) throw invalid();
     const a = Buffer.from(session.tokenHash, 'hex');
@@ -219,12 +226,14 @@ export class MobileAppService {
     const now = new Date();
     // Raporun günü işletmenin saatindeki gündür.
     const today = new Date(localClock(now, business.timezone).day);
-    if (!session.lastSeenAt || now.getTime() - session.lastSeenAt.getTime() > 3_600_000 || localClock(session.lastSeenAt, business.timezone).day < localClock(now, business.timezone).day) {
-      await tx.mobileMemberSession.update({ where: { id: session.id }, data: { lastSeenAt: now } });
-      // Rapor: günlük etkin üye.
-      await tx.mobileActivityDay.createMany({ data: [{ accountId: member.accountId, businessId: member.businessId, memberId: member.id, day: today }], skipDuplicates: true });
-    }
-    return { session, member, business, program };
+    const seen = async () => {
+      if (!session.lastSeenAt || now.getTime() - session.lastSeenAt.getTime() > 3_600_000 || localClock(session.lastSeenAt, business.timezone).day < localClock(now, business.timezone).day) {
+        await tx.mobileMemberSession.update({ where: { id: session.id }, data: { lastSeenAt: now } });
+        // Rapor: günlük etkin üye.
+        await tx.mobileActivityDay.createMany({ data: [{ accountId: member.accountId, businessId: member.businessId, memberId: member.id, day: today }], skipDuplicates: true });
+      }
+    };
+    return { session, member, business, program, seen };
   }
 
   // ---------- Uygulama (müşteri) ----------

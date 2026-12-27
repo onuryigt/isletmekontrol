@@ -178,6 +178,8 @@ export class OrdersService {
     if (prev) return { id: prev.id, duplicate: true, ...(received ? {} : await this.droppedOf(tx, prev.id)) };
     const customer = dto.customerId ? await tx.posCustomer.findFirst({ where: { id: dto.customerId, branchId } }) : null;
     if (dto.customerId && !customer) throw new NotFoundException('Müşteri bulunamadı.');
+    // Kart üyeden önce tutulur: üye silme de bu sırayla kilitler, sipariş yazılırken karta sonradan dönülmez.
+    if (customer) await tx.$queryRaw`SELECT id FROM pos_customers WHERE id = ${customer.id}::uuid FOR KEY SHARE`;
     const links = customer && await orderLinks(tx, ctx, customer);
     const address = dto.addressId && customer ? await tx.posAddress.findFirst({ where: { id: dto.addressId, branchId, customerId: customer.id, expiresAt: { gt: now } } }) : null;
     if (dto.addressId && !address) throw new NotFoundException('Adres bulunamadı.');

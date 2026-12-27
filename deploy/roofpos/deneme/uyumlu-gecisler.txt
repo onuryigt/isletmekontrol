@@ -7,6 +7,12 @@
 
 # Bildirim tercihine varsayılanı olan beş sütun ve bir işlev ekler; eski sürüm ikisine de dokunmaz.
 20270301259100_asistan_aylik_oneri def56b5534ddffd3fd71eb6d71cf259f968f7fea893ca7fe45a095f5606a185b
+# İki yeni tablo ve bildirim adresine boş geçilebilen oturum sütunu; eski sürüm üçünü de okumaz ve yazmaz.
+20270301259300_kisi_oturumlari 3e9a14e2c338eb068ed85903d70bf5a9bd4207c3ee529a71cfa3c7553824b121
+# Yeni tablo: telefona bağlama bağlantıları; eski sürüm kullanmaz.
+20270301259310_telefona_baglama 64bd0782424e07e2cfae4badb43e3e30177fa7e4a727ce2c79a30b805d5f1431
+# Yeni tablo: salt okunur görüntülemeler; eski sürüm kullanmaz.
+20270301259320_personelin_gozunden b05f6e1ef1e759bb7da55dffd335603ef7f9fff9d5409fa7dcde8e73e61cd6d0
 # Yazışma tablosuna boş geçilebilen sütunlar, yeni dosya tablosu; eski sürüm ikisini de kullanmaz.
 20270301265000_merkez_yazismasi_sorumlu c43c29da6fcbf19bf0eb44e8d9927613c7046a6a55cab6d65a17dbe3e2bd7779
 # Anahtar izin listesinin kısıtını genişletir (dört yeni ad); eski sürüm bu adları yazmaz, yazdıkları reddedilmez.
@@ -23,6 +29,8 @@
 20270301257100_rezervasyon_izinleri f79c0c178b608856c31302f40551e573f705bbfa5be6047a6511a3d3e5fb78f3
 # Adisyona boş geçilebilen bir zaman sütunu; eski sürüm okumaz ve yazmaz.
 20270301257200_silinen_musteri_isareti c63d1b4f2ac3448edc753a48fb3e00ef1c5904a606510da88f45edae9162d641
+# Yeni tablo (üyenin eski telefonlarının özeti) ve iki boş geçilebilen sütun (misafir notu ile rezervasyondaki kartın yazıldığı an); eski sürüm hiçbirini kullanmaz.
+20270301259400_uye_eski_telefonlari dfa0522ec63ac688d5a0e4972e9429a0e2ed61b41eb4dff77162dc0254e5eb0d
 # Ödeme yöntemine varsayılanı olan rol listesi ve boş geçilebilen bahşiş tavanı; eski sürüm ikisini de yazmaz.
 20270301270000_odeme_yontemi_kurallari 22cc85fae42651bc1f17e34f1b93b112f388e76ff99e5d31cabca3fc19e2acb8
 # Ürüne boş geçilebilen satış saati; eski sürüm okumaz ve yazmaz.
@@ -49,3 +57,5 @@
 20270301279000_parcalama 34d79de86950c79aa5c4c5079c6f24ccf0150edff24d038794d9702982f4c8c7
 # Kampanyaya varsayılanı boş olan üye listesi; eski sürüm okumaz. Eski sürüme dönülecekse önce üye listesi dolu kampanyalar kapatılır; eski sürüm onları herkese uygular (docs/sozlesme/kisiye-ozel-kampanya.md).
 20270301279100_kisiye_ozel_kampanya d204fbe1a77010552ebdace585c196ef04ed79cb3c47a14aaf120bbcb928eaf1
+# Şubenin tek kasa kuralı kalkar, kasaya ve cihaza boş geçilebilen ya da varsayılanı olan sütunlar eklenir; tek kasalı şubede satış kapısı aynı sonucu verir. Önceki sürüm kasayı tekil anahtara bağlı olmadan yazan sürümden (mainTill, drawer/tills.ts) eski olmamalıdır. İkinci kasa eklendikten sonra eski sürüme dönülecekse önce ek kasalar kapatılıp kaldırılır.
+20270301279300_cok_kasa 19dc777f9c3896450ac4e95cb53c2f52604944f630ff547f226c4f64ec8b8808

@@ -146,6 +146,10 @@ Kayıtta personel jetonu tutulmaz (bkz. §6 "Ne nerede saklanır").
   sıfırlamaz). Kayıt son çevrimiçi girişten **7 gün** sonra geçersizdir.
   PIN sunucuda değişirse eski jeton sunucuda reddedilir (PIN sürümü); bir
   sonraki çevrimiçi girişte kayıt yenilenir.
+- **Kasaya yalnız QR ile giren kişi** (`qrOnly`): çevrimdışı PIN kaydı
+  oluşturulmaz; varsa personel listesi ilk alındığında silinir (ekran işi,
+  henüz yapılmadı: o zamana kadar eski kayıt 7 gün geçerli kalır). Ayrıntı:
+  `docs/sozlesme/yonetici-oturum-yonetimi.md`.
 - Hareketsizlik kilidi kesikken oturumu silmez; kilit ekranına düşer. Aynı
   kişi PIN'iyle açar; başka kişi kendi kaydıyla girer. Aynı kişinin
   çevrimdışı denemeleri sırayla değerlendirilir (aynı anda gelen tahminlerin

@@ -10,18 +10,17 @@ const K1 = { id: 'k1', businessId: 'K' };
 const BRANCHES = [M1, M2, K1];
 
 let seq = 0;
-function person(role: string, at: typeof BRANCHES, more: Partial<AccessInput> = {}) {
+function person(role: string, at: typeof BRANCHES, more: Partial<AccessInput> = {}, lasting?: Partial<AccessInput>) {
   const tpl = ROLE_TEMPLATES.find((r) => r.key === role)!;
   const membershipId = `p${(seq += 1)}`;
-  return {
-    membershipId,
-    access: new Access({
-      userId: membershipId, accountId: 'a', membershipId, roleId: role, isOwner: !!tpl.isOwner,
-      permissions: tpl.permissions.map(([permission, scope]) => ({ permission, scope })),
-      unitBusinessIds: [], unitBranches: at.map((b) => ({ branchId: b.id, businessId: b.businessId })),
-      ...more,
-    }),
+  const input: AccessInput = {
+    userId: membershipId, accountId: 'a', membershipId, roleId: role, isOwner: !!tpl.isOwner,
+    permissions: tpl.permissions.map(([permission, scope]) => ({ permission, scope })),
+    unitBusinessIds: [], unitBranches: at.map((b) => ({ branchId: b.id, businessId: b.businessId })),
+    ...more,
   };
+  const access = new Access(input);
+  return { membershipId, access, lasting: lasting ? new Access({ ...input, ...lasting }) : access };
 }
 const right = (actor: ReturnType<typeof person>, target: ReturnType<typeof person>) => pinRight(actor.access, target, BRANCHES);
 
@@ -38,6 +37,16 @@ describe('PIN yönetme yetkisi', () => {
 
   it('kasa personeli (yalnız PIN’le çalışan) geniş rolle bile şube müdüründe kalır', () => {
     for (const role of ['STAFF', 'SHIFT_LEAD', 'BUSINESS_MANAGER']) expect(right(person('BRANCH_MANAGER', [M1]), person(role, [M1], { tillOnly: true }))).toBe('OK');
+  });
+
+  it('süreli geri alınan izin de sayılır: kalıcı geri almada yöneten, sürelide yönetemez', () => {
+    const revoked = { overrides: [{ permission: 'POS_APPROVE', effect: 'REVOKE' as const }] };
+    const limited = person('BRANCH_MANAGER', [M1], revoked);
+    expect(right(limited, person('BRANCH_MANAGER', [M1], revoked))).toBe('OK');
+    const timed = person('BRANCH_MANAGER', [M1], revoked, { overrides: [] });
+    expect(right(limited, timed)).toBe('WIDER_RIGHTS');
+    expect(right(timed, timed)).toBe('OK');
+    expect(right(person('OWNER', [M1]), timed)).toBe('OK');
   });
 
   it('kişi kendi PIN’ini her zaman yönetir', () => {

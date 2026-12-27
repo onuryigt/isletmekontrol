@@ -36,7 +36,7 @@ Ana kasadan geçen nakdin **tamamı** kasa farkına yazıldıysa (`held.applied 
 
 `GET /pos/ops/:clientOpId` yanıtını şubede oturum açmış her personel okur; başlatan kişi olması gerekmez.
 
-Personel yalnız kendi adisyonlarını görebiliyorsa ve adisyon başkasınınsa (ödemeden sonra devredilmiş de olabilir) hem bu yanıtta hem kapatmada `ticket: null, hidden: true` gelir. Ödemenin sonucu yine tam söylenir: ekran tablodaki kararı uygular, niyet kaydını kapatır ve adisyonu açmadan masalara döner.
+Personel yalnız kendi adisyonlarını görebiliyorsa ve adisyon başkasınınsa (ödemeden sonra devredilmiş de olabilir) hem bu yanıtta hem kapatmada `ticket: null, hidden: true` gelir. Ödemenin sonucu yine tam söylenir: ekran tablodaki kararı uygular, niyet kaydını kapatır ve adisyonu açmadan masalara döner. `ticket` boşken ekran, işlemin kendi ödemesi olduğunu `payment` alanından doğrular: `paymentMethodId` (silinmiş yöntemde `null`), `kind`, `amount` ve `tip` (kuruş, yoksa 0). Bu alanlar işlemin kimliğini bilen herkese gelir: ödemeyi başka kasiyer sonuçlandırabilir.
 
 `applied: false` tek başına **kesin değildir**: istek hâlâ yolda olabilir. Kesin sonuç için:
 
@@ -86,6 +86,26 @@ Tabloda olmayan bir `payment.status` gelirse hesap kapalı kalır.
 - Çevrimdışıyken çağrılamaz: karar cihazda "sunucuda kapatılacak" diye saklanır ve bağlantı gelince, o ödemenin kuyruktaki kopyasından **önce** gönderilir. O zamana kadar cihazdaki karar geçicidir. Sunucu `applied: true` derse ödeme geçerlidir ve ekran bunu bildirir.
 - Eski sunucuda uç 404 döner: hesap tahsile açılmaz, yalnız `GET` ile işlenip işlenmediği izlenir.
 - Ödeme cihazında bekleyen kart bu yolla kapatılmaz; sunucuda kaydı olduğu için `applied: true` döner ve bugünkü "cihaza sor" adımları sürer.
+
+### Kart çekilmişti, tutar cihazdan iade edildi
+
+Kartı çeken kasa bozuldu ya da açılmıyor, müşterinin parası ödeme cihazından iade ya da iptal edildi. Aynı uca `returnedOnDevice: true` eklenir:
+
+```
+POST /pos/ops/:clientOpId/abandon
+{ "ticketId": "…", "startedByMembershipId": "…", "amount": 2000, "returnedOnDevice": true, "approval": { "membershipId": "…", "pin": "…" } }
+```
+
+- Yetkili PIN'i **her zaman** gerekir; başlatan kendisi olsa da, oturumdaki kişinin onay yetkisi olsa da. Yoksa 403 `POS_ABANDON_APPROVAL_REQUIRED`. Yetkili kendi oturumunda kendi PIN'ini girebilir. Onaylayan listesi kapatmadakiyle aynıdır.
+- Yanıt ve sonraki her `GET /pos/ops/:clientOpId`: `applied: false`, `abandoned: { at, byName, returnedOnDevice: { at, byName, approvedBy } }`. Düz kapatmada `returnedOnDevice: null` gelir. Doluysa sonradan dönen kasa müşteriye **ikinci kez iade önermez**, niyet kaydını siler.
+- Önce düz kapatılmış kimliğe bu beyan sonradan eklenebilir (aynı istek, aynı adisyon). `at` ve `byName` ilk kapatmanın kalır. Tersi yoktur: beyan geri alınmaz, sonradan gelen düz kapatma onu silmez. İkinci beyan ilkini değiştirmez.
+- Ödeme sunucuya işlenmişse (`applied: true`) beyan **yazılmaz**: ödeme adisyondadır, iadesi adisyondan yapılır. Ekran yanıtta `abandoned.returnedOnDevice` görmeden kilidi açmaz.
+- Nakit kasa farkını etkilemez; `cashDiff` doluysa yine önceliklidir.
+- Kapatılmış kimlikle ödeme gelirse 409 `POS_PAYMENT_ABANDONED` yanıtında da `returnedOnDevice` bulunur.
+- Sunucu iadeyi cihazdan doğrulayamaz, bu bir beyandır (`payload.declared` içinde). Adisyon geçmişinde ayrı satırdır (`PAYMENT_DEVICE_RETURNED`), işlem kaydında `pos.payment_device_returned`, onay geçmişinde ayrı özetle görünür.
+- Destek işareti: `GET /pos/ops/:clientOpId` uygulanmamış ya da kapatılmış işlemde `acceptsDeviceReturn: true` döner. İşaret yoksa alan gönderilmez; eski sunucu 400 verir.
+
+`approval` gönderildiyse PIN artık her durumda sınanır, gerekmese de; hatalıysa istek geri çevrilir.
 
 ## Çekilmiş kartı başka personelin kaydetmesi
 

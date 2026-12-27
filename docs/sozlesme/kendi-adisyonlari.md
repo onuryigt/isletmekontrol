@@ -12,5 +12,8 @@ Sunucu hazır, ekran yapılmadı. İzin bugünkü bütün satış rollerinde aç
 - Rezervasyonu başkasının adisyonuna oturtma ve onun hesap fişini yeniden bastırma da 403 alır; mutfak fişini herkes yeniden bastırır.
 - Kesintide yapılıp sonra gönderilen işlem (`/pos/replay` ya da `offline: true` ile tek komut) bu izne takılmaz; alınmış para kaybolmaz.
 - **İzin rol ve kişi sayfasına eklenmeden önce yapılmalı:** kesinti kuyruğu (`offline/sync.ts`: sürüm okuma ve "masadaki adisyona ekle") adisyonu `GET /pos/tickets/:id?offline=1` ile okumalıdır. Yoksa adisyon bu arada başkasına geçtiyse 403 alır ve bekleyen işlem çakışmada kalır. Kuyruk bu yanıtı yalnız sürüm ve eşleme için kullanır, ekranda açmaz.
+- **İzin kapatılmadan önce yapılmalı:** yanıtı kaybolan ödeme, `GET /pos/ops/:clientOpId` yanıtında `ticket: null, hidden: true` gelse de `ticketId` ve `payment` ile sonuçlandırılmalıdır (bkz. `uygulanan-islemler.md`). Yoksa adisyon bu arada devredildiyse kasa "sonuç belirsiz" durumunda kalır.
+- Yemek kartı sorgusu (`POST /pos/corporate/lookup`) başkasının adisyonuyla gelirse 403 `POS_TICKET_NOT_YOURS` döner.
+- Hazır rol seçenekleri (Barista, Şef, Garson, Kasiyer) bu izinle gelir. İzin role kendiliğinden eklenmez; elle kurulan rolde kapalıysa kişi yalnız kendi adisyonlarını görür.
 - Kesinti sırasında masa listesi cihazdaki son kopyadan gelir. Ekran, kopyadaki `hidden` kartı yine açmamalıdır; başka kişi giriş yapınca kopyayı kendi izniyle süzmelidir.
 - Müşteri kartındaki sipariş geçmişi bu izinle süzülmez.

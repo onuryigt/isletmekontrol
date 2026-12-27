@@ -83,6 +83,11 @@ export class SetStaffPinDto {
   @IsOptional() @IsBoolean() generate?: boolean;
 }
 
+/** Kişi kasaya yalnız telefondan QR onayıyla girsin mi? */
+export class QrOnlyDto {
+  @IsBoolean() enabled!: boolean;
+}
+
 export class PinLoginDto {
   @IsUUID() membershipId!: string;
   @IsString() @Length(1, 12) pin!: string;

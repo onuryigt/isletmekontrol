@@ -20,7 +20,7 @@ import { PosEventsService } from '../events.service';
 import type { StaffCtx } from '../pos-auth.service';
 import { tableLock } from '../ticket-ops';
 import { maskCustomer, PosTicketsService, type SeatedGuest, shortName } from '../tickets.service';
-import { eraseGuest, guestByPhone, guestPhone, guestViews, resolveGuest, sealBlock } from './guests';
+import { eraseGuest, guestBlock, guestByPhone, guestPhone, guestViews, resolveGuest, sealBlock } from './guests';
 import { assertTicketsVisible, OWNER_FIELDS, publicTickets } from '../ticket-visibility';
 import { assertFree, branchTables, type BranchScope, holdsIn, liveTickets, type LiveTicket, seatedTables, suggestTables } from './holds';
 import type { CloseReservationDto, ConfirmReservationDto, CreateReservationDto, GuestCardDto, SeatReservationDto, SlotDto, SuggestDto, UpdateReservationDto } from './reservations.dto';
@@ -211,7 +211,7 @@ export class ReservationsService {
     const tables = await this.hold(tx, s, dto.tableIds ?? []);
     if (status === 'CONFIRMED') await assertFree(tx, s, tables, startsAt, endsAt);
     const id = randomUUID();
-    await tx.posReservation.create({ data: { id, accountId: s.accountId, branchId: s.branchId, requestId: dto.clientRequestId, status, customerId: guest?.id ?? null, name: dto.name, partySize: dto.partySize, startsAt, endsAt, note: dto.note || null, createdByName: s.name } });
+    await tx.posReservation.create({ data: { id, accountId: s.accountId, branchId: s.branchId, requestId: dto.clientRequestId, status, customerId: guest?.id ?? null, customerSetAt: guest ? now : null, name: dto.name, partySize: dto.partySize, startsAt, endsAt, note: dto.note || null, createdByName: s.name } });
     await this.assign(tx, s, id, tables.map((t) => t.id));
     await this.log(tx, s, 'pos.reservation_created', id, { status, partySize: dto.partySize, tables: tables.length });
     return this.one(tx, s, id);
@@ -262,7 +262,7 @@ export class ReservationsService {
     }
     await this.save(tx, s, id, dto, {
       startsAt, endsAt, ...(dto.name !== undefined ? { name: dto.name } : {}), ...(dto.partySize !== undefined ? { partySize: dto.partySize } : {}),
-      ...(dto.note !== undefined ? { note: dto.note || null } : {}), ...(dto.phone !== undefined ? { customerId: guest?.id ?? null } : {}),
+      ...(dto.note !== undefined ? { note: dto.note || null } : {}), ...(dto.phone !== undefined ? { customerId: guest?.id ?? null, ...(guest?.id === row.customerId ? {} : { customerSetAt: guest ? now : null }) } : {}),
     });
     if (tables) await this.assign(tx, s, id, tables.map((x) => x.id));
     const fields = [...(timed || dto.durationMinutes ? ['time'] : []), ...(tables ? ['tables'] : []), ...(['name', 'phone', 'partySize', 'note'] as const).filter((k) => dto[k] !== undefined)];
@@ -397,11 +397,12 @@ export class ReservationsService {
     if (dto.block !== undefined && !s.history) throw new ForbiddenException({ statusCode: 403, code: 'GUEST_BLOCK_NOT_ALLOWED', message: tmsg('Misafir engelleme yetkiniz yok.') });
     // Şifrelenen metni veritabanı denetlemez; açılınca bozuk çıkmasın.
     assertSaveable({ block: dto.block });
-    await this.card(tx, s, id, true);
+    const card = await this.card(tx, s, id, true);
     if (dto.note !== undefined || dto.block !== undefined) {
       await tx.posCustomer.update({ where: { id }, data: {
-        ...(dto.note !== undefined ? { guestNote: dto.note || null } : {}),
-        ...(dto.block !== undefined ? (dto.block ? { blockCipher: sealBlock(s, id, dto.block), blockedAt: new Date(), blockedByName: s.name } : { blockCipher: null, blockedAt: null, blockedByName: null }) : {}),
+        // Ekran notu ve engeli değişmese de gönderir: yazılma anı ancak metin değişince ilerler.
+        ...(dto.note !== undefined && (dto.note || null) !== card.guestNote ? { guestNote: dto.note || null, guestNoteAt: dto.note ? new Date() : null } : {}),
+        ...(dto.block !== undefined && (!dto.block || dto.block !== guestBlock(s, card)) ? (dto.block ? { blockCipher: sealBlock(s, id, dto.block), blockedAt: new Date(), blockedByName: s.name } : { blockCipher: null, blockedAt: null, blockedByName: null }) : {}),
       } });
       await audit(tx, { accountId: s.accountId, userId: s.userId }, { action: 'pos.guest_card_updated', entityType: 'PosCustomer', entityId: id, meta: { branchId: s.branchId } });
     }

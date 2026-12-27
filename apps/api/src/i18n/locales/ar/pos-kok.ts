@@ -275,7 +275,7 @@ const sozluk: Record<string, string> = {
   "Bu işletmede satış ekranından cari hesap kullanımı kapalı.": "استخدام الحساب من شاشة البيع مغلق في هذه المنشأة.",
   "Bu işletmede satış ekranını yönettiğiniz şube yok.": "لا يوجد في هذه المنشأة فرع تديرون شاشة البيع فيه.",
   "Bu işletmede satış kataloğunu yönettiğiniz şube yok.": "لا يوجد في هذه المنشأة فرع تديرون كتالوج المبيعات فيه.",
-  "Bu işletmede {actions} için onay verebilecek kimse yok. Önce bir yöneticiye satış ekranı PIN'i ve onay yetkisi tanımlayın.": "لا يوجد في هذه المنشأة من يمكنه الموافقة على {actions}. عرّفوا أولًا لأحد المديرين رمز PIN لشاشة البيع وصلاحية الموافقة.",
+  "Bu işletmede {actions} için onay verebilecek kimse yok. Önce bir yöneticiye onay yetkisi ve satış ekranı PIN'i ya da yalnız QR ile giriş tanımlayın.": "لا يوجد في هذه المنشأة من يمكنه الموافقة على {actions}. عرّفوا أولًا لأحد المديرين صلاحية الموافقة ورمز PIN لشاشة البيع أو الدخول عبر QR فقط.",
   "Bu işletmenin fiyat versiyonlarını yönetme yetkiniz yok.": "ليست لديكم صلاحية إدارة إصدارات الأسعار لهذه المنشأة.",
   "Bu işletmenin sadakat kartlarına erişiminiz yok.": "ليس لديكم وصول إلى بطاقات الولاء لهذه المنشأة.",
   "Bu işletmenin satış ekranı ayarlarını yönetme yetkiniz yok.": "ليست لديكم صلاحية إدارة إعدادات شاشة البيع لهذه المنشأة.",
@@ -835,7 +835,7 @@ const sozluk: Record<string, string> = {
   "{barcode} barkodu \"{name}\" ürününde kullanılıyor; bir barkod tek ürünü gösterir.": "الباركود {barcode} مستخدم في المنتج «{name}»؛ يشير الباركود إلى منتج واحد فقط.",
   "{barcode} barkodu bu üründe iki kez kullanılıyor; bir barkod tek ürünü gösterir.": "الباركود {barcode} مستخدم مرتين في هذا المنتج؛ يشير الباركود إلى منتج واحد فقط.",
   "{barcode} barkodu {where} kullanılıyor; bir barkod tek ürünü gösterir.": "الباركود {barcode} مستخدم {where}؛ يشير الباركود إلى منتج واحد فقط.",
-  "{branch} şubesinde {actions} için onay verebilecek kimse yok. Önce bir yöneticiye satış ekranı PIN'i ve onay yetkisi tanımlayın.": "لا يوجد في الفرع {branch} من يمكنه الموافقة على {actions}. عرّفوا أولًا لأحد المديرين رمز PIN لشاشة البيع وصلاحية الموافقة.",
+  "{branch} şubesinde {actions} için onay verebilecek kimse yok. Önce bir yöneticiye onay yetkisi ve satış ekranı PIN'i ya da yalnız QR ile giriş tanımlayın.": "لا يوجد في الفرع {branch} من يمكنه الموافقة على {actions}. عرّفوا أولًا لأحد المديرين صلاحية الموافقة ورمز PIN لشاشة البيع أو الدخول عبر QR فقط.",
   "{businessDate} gününün kasa kapanışı onaylandı; bu adisyonda parasal düzeltme yapılamaz. Önce kapanışın onayı geri alınmalı.": "تمت الموافقة على إقفال الصندوق ليوم {businessDate}؛ لا يمكن إجراء تصحيح مالي على هذا الطلب. يجب التراجع عن الموافقة على الإقفال أولًا.",
   "{business} sadakat kartınıza bu e-posta adresi eklendi. Adresin size ait olduğunu doğrulamak için bağlantıyı açın:": "أُضيف عنوان البريد الإلكتروني هذا إلى بطاقة الولاء الخاصة بكم لدى {business}. للتحقق من أن العنوان يخصّكم افتحوا الرابط:",
   "{business}: e-posta adresinizi doğrulayın": "{business}: تحققوا من عنوان بريدكم الإلكتروني",
@@ -1155,6 +1155,7 @@ const sozluk: Record<string, string> = {
   "Cihaza bağlı yöntemle fişsiz iade yapılamaz. Nakit ya da cihaza bağlı olmayan bir yöntem seçin.": "لا يمكن الاسترداد بدون إيصال بطريقة مرتبطة بجهاز. اختاروا النقد أو طريقة غير مرتبطة.",
   "İade tutarı ürünlerin toplamını ({tutar}) aşamaz.": "لا يمكن أن يتجاوز مبلغ الاسترداد مجموع المنتجات ({tutar}).",
   "Fişsiz iade her zaman başka bir yetkilinin onayını ister.": "يتطلب الاسترداد بدون إيصال دائمًا موافقة شخص مخوّل آخر.",
+  "Bu gün yeniden açıldı ve gün sonları satış ekranında bölüm bölüm alındı. Bölümlerin kaydı elle değiştirilemez.": "أُعيد فتح هذا اليوم وأُغلق على أجزاء من شاشة البيع. لا يمكن تعديل سجلات هذه الأجزاء يدويًا.",
 };
 
 export default sozluk;

@@ -23,6 +23,7 @@ import { csvCell } from '../../reports/csv';
 import { buildXlsx, type XlsxCell } from '../../timesheet/xlsx';
 import { accountBalances, accountsEnabled } from '../accounts';
 import type { StaffCtx } from '../pos-auth.service';
+import { assertTicketsVisible } from '../ticket-visibility';
 import { assertUsable, businessDayOf, resolveEmployee, usageRows, usageState, type UsageRow } from './corporate-db';
 import { addMonths, companyShareCap, contractCovers, corporateCheck, dayIn, dbDay, employeeLimitOf, fillPercent, isValidCode, monthBounds, monthIn, monthsBetween, normalizeCode, remainingOf, type SubsidyType } from './corporate';
 import type { CompanyFieldsDto, CompanyListQueryDto, CreateCompanyDto, CreateEmployeeDto, EmployeeDto, LookupDto, StatementQueryDto, UsageQueryDto } from './corporate.dto';
@@ -531,6 +532,7 @@ export class CorporateService {
       throw new ForbiddenException({ statusCode: 403, code: 'POS_PAYMENT_NOT_ALLOWED', message: 'Ödeme almaya yetkiniz yok.' });
     }
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      await assertTicketsVisible(tx, ctx, [dto.ticketId]);
       const r = await resolveEmployee(tx, ctx.businessId, dto.code);
       const ticket = dto.ticketId ? await tx.posTicket.findUnique({ where: { id: dto.ticketId }, select: { id: true, branchId: true, businessDate: true, total: true, paidTotal: true } }) : null;
       if (dto.ticketId && (!ticket || ticket.branchId !== ctx.branchId)) throw new NotFoundException('Adisyon bulunamadı.');

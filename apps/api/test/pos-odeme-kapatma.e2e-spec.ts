@@ -129,6 +129,48 @@ describe('Yanıtı kaybolan ödemeyi kapatma', () => {
     expect((await k.M().get(`/pos/receipts/${t.id}`).expect(200)).body.events).toContainEqual(seen);
   });
 
+  it('cihazdan iade beyanı her zaman yetkili PIN ister, düz kapatmadan ayrılır ve sonradan eklenebilir', async () => {
+    const t = await ticket();
+    const op = randomUUID(), returned = { returnedOnDevice: true };
+    const status = async (id: string) => (await k.W().get(`/pos/ops/${id}`).expect(200)).body;
+    expect(await status(op)).toMatchObject({ applied: false, acceptsDeviceReturn: true });
+    // Başlatan kendisi ya da oturumdaki yetkili olsa da PIN gerekir; gönderilen PIN hep sınanır.
+    expect((await abandon(t, op, returned).expect(403)).body.code).toBe('POS_ABANDON_APPROVAL_REQUIRED');
+    expect((await abandon(t, op, returned, k.M()).expect(403)).body.code).toBe('POS_ABANDON_APPROVAL_REQUIRED');
+    const wrong = { approval: { membershipId: k.manager.membershipId, pin: '0000' } };
+    expect((await abandon(t, op, wrong).expect(403)).body.code).toBe('POS_APPROVER_PIN_INVALID');
+    expect((await abandon(t, op, { ...returned, ...wrong }, k.M()).expect(403)).body.code).toBe('POS_APPROVER_PIN_INVALID');
+    expect(await event(op)).toBeUndefined();
+
+    const declared = { at: expect.any(String), byName: 'Ali Kasa', approvedBy: 'Mine Müdür' };
+    const r = (await abandon(t, op, { ...returned, ...k.approve() }).expect(200)).body;
+    expect(r).toMatchObject({ applied: false, acceptsDeviceReturn: true, abandoned: { byName: 'Ali Kasa', returnedOnDevice: declared } });
+    // Yineleme ve sonradan gelen düz kapatma bir şey değiştirmez.
+    await Promise.all([1, 2].map(() => abandon(t, op, { ...returned, ...k.approve() }).expect(200)));
+    await abandon(t, op).expect(200);
+    expect((await status(op.toUpperCase())).abandoned).toEqual(r.abandoned);
+    expect((await pay(t, op).expect(409)).body).toMatchObject({ code: 'POS_PAYMENT_ABANDONED', returnedOnDevice: declared });
+
+    // Önce düz kapatılmış kimlik: ilk kapatan kalır, beyan eklenir.
+    const plain = randomUUID();
+    expect((await abandon(t, plain).expect(200)).body.abandoned.returnedOnDevice).toBeNull();
+    const later = (await abandon(t, plain, { ...returned, ...k.approve() }, k.M()).expect(200)).body;
+    expect(later.abandoned).toMatchObject({ byName: 'Ali Kasa', returnedOnDevice: { byName: 'Mine Müdür', approvedBy: 'Mine Müdür' } });
+
+    const events = await rows('SELECT type, amount FROM pos_ticket_events WHERE ticket_id = $1 AND type LIKE $2 ORDER BY created_at, type', t.id, 'PAYMENT_%');
+    expect(events.map((e) => e.type)).toEqual(['PAYMENT_ABANDONED', 'PAYMENT_DEVICE_RETURNED', 'PAYMENT_ABANDONED', 'PAYMENT_DEVICE_RETURNED']);
+    const approvals = await rows("SELECT summary FROM pos_approvals WHERE ticket_id = $1 AND status = 'APPROVED'", t.id);
+    expect(approvals.map((a) => a.summary)).toEqual([1, 2].map(() => expect.stringContaining('ödeme cihazından iade edildi')));
+    expect(await rows("SELECT 1 FROM audit_logs WHERE action = 'pos.payment_device_returned' AND entity_id = $1", t.id)).toHaveLength(2);
+    // Adisyon yeni kimlikle ödenir; geçmişte ayrı satırdır. İşlenmiş ödemeye beyan yazılmaz.
+    const paid = randomUUID();
+    await pay(t, paid).expect(200);
+    const applied = (await abandon(t, paid, { ...returned, ...k.approve() }).expect(200)).body;
+    expect(applied).toMatchObject({ applied: true, payment: { status: 'SUCCESS' } });
+    expect(applied.abandoned).toBeUndefined();
+    expect((await k.kit.api(k.A).get(`/pos-admin/tickets/${t.id}`).expect(200)).body.events).toContainEqual(expect.objectContaining({ type: 'PAYMENT_DEVICE_RETURNED', approverName: 'Mine Müdür' }));
+  });
+
   it('başlatan bu hesapta üye değilse kapatılmaz', async () => {
     const t = await ticket();
     const op = randomUUID();

@@ -37,6 +37,7 @@ import {
   PinLoginDto,
   ReorderDto,
   SetPinDto,
+  QrOnlyDto,
   SetStaffPinDto,
   StaffQueryDto,
   TerminalQueryDto,
@@ -348,6 +349,12 @@ export class PosAdminController {
   @RequirePermission('POS_MANAGE')
   clearPin(@CurrentAccess() access: Access, @Id('membershipId') membershipId: string) {
     return this.staff.clearPin(access, membershipId);
+  }
+
+  @Put('staff/:membershipId/qr-only')
+  @RequirePermission('POS_MANAGE')
+  setQrOnly(@CurrentAccess() access: Access, @Id('membershipId') membershipId: string, @Body() dto: QrOnlyDto) {
+    return this.staff.setQrOnly(access, membershipId, dto.enabled);
   }
 
   @Get('me/pin')

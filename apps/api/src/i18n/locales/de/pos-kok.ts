@@ -272,7 +272,7 @@ const sozluk: Record<string, string> = {
   "Bu işletmede satış ekranından cari hesap kullanımı kapalı.": "In diesem Betrieb ist die Nutzung von Konten über den Verkaufsbildschirm deaktiviert.",
   "Bu işletmede satış ekranını yönettiğiniz şube yok.": "In diesem Betrieb gibt es keine Filiale, deren Verkaufsbildschirm Sie verwalten.",
   "Bu işletmede satış kataloğunu yönettiğiniz şube yok.": "In diesem Betrieb gibt es keine Filiale, deren Verkaufskatalog Sie verwalten.",
-  "Bu işletmede {actions} için onay verebilecek kimse yok. Önce bir yöneticiye satış ekranı PIN'i ve onay yetkisi tanımlayın.": "In diesem Betrieb kann niemand {actions} freigeben. Richten Sie zuerst für einen Manager eine Verkaufsbildschirm-PIN und die Freigabeberechtigung ein.",
+  "Bu işletmede {actions} için onay verebilecek kimse yok. Önce bir yöneticiye onay yetkisi ve satış ekranı PIN'i ya da yalnız QR ile giriş tanımlayın.": "In diesem Betrieb kann niemand {actions} freigeben. Richten Sie zuerst für einen Manager die Freigabeberechtigung und eine Verkaufsbildschirm-PIN oder die Anmeldung nur per QR ein.",
   "Bu işletmenin fiyat versiyonlarını yönetme yetkiniz yok.": "Sie sind nicht berechtigt, die Preisversionen dieses Betriebs zu verwalten.",
   "Bu işletmenin sadakat kartlarına erişiminiz yok.": "Sie haben keinen Zugriff auf die Treuekarten dieses Betriebs.",
   "Bu işletmenin satış ekranı ayarlarını yönetme yetkiniz yok.": "Sie sind nicht berechtigt, die Verkaufsbildschirm-Einstellungen dieses Betriebs zu verwalten.",
@@ -816,7 +816,7 @@ const sozluk: Record<string, string> = {
   "{barcode} barkodu \"{name}\" ürününde kullanılıyor; bir barkod tek ürünü gösterir.": "Der Barcode {barcode} wird beim Artikel \"{name}\" verwendet; ein Barcode verweist auf genau einen Artikel.",
   "{barcode} barkodu bu üründe iki kez kullanılıyor; bir barkod tek ürünü gösterir.": "Der Barcode {barcode} wird bei diesem Artikel zweimal verwendet; ein Barcode verweist auf genau einen Artikel.",
   "{barcode} barkodu {where} kullanılıyor; bir barkod tek ürünü gösterir.": "Der Barcode {barcode} wird {where} verwendet; ein Barcode verweist auf genau einen Artikel.",
-  "{branch} şubesinde {actions} için onay verebilecek kimse yok. Önce bir yöneticiye satış ekranı PIN'i ve onay yetkisi tanımlayın.": "In der Filiale {branch} kann niemand {actions} freigeben. Richten Sie zuerst für einen Manager eine Verkaufsbildschirm-PIN und die Freigabeberechtigung ein.",
+  "{branch} şubesinde {actions} için onay verebilecek kimse yok. Önce bir yöneticiye onay yetkisi ve satış ekranı PIN'i ya da yalnız QR ile giriş tanımlayın.": "In der Filiale {branch} kann niemand {actions} freigeben. Richten Sie zuerst für einen Manager die Freigabeberechtigung und eine Verkaufsbildschirm-PIN oder die Anmeldung nur per QR ein.",
   "{businessDate} gününün kasa kapanışı onaylandı; bu adisyonda parasal düzeltme yapılamaz. Önce kapanışın onayı geri alınmalı.": "Der Kassenabschluss für {businessDate} wurde freigegeben; an diesem Bon können keine Geldkorrekturen vorgenommen werden. Zuerst muss die Freigabe des Abschlusses zurückgenommen werden.",
   "{business} sadakat kartınıza bu e-posta adresi eklendi. Adresin size ait olduğunu doğrulamak için bağlantıyı açın:": "Diese E-Mail-Adresse wurde Ihrer Treuekarte bei {business} hinzugefügt. Öffnen Sie den Link, um zu bestätigen, dass die Adresse Ihnen gehört:",
   "{business}: e-posta adresinizi doğrulayın": "{business}: Bestätigen Sie Ihre E-Mail-Adresse",
@@ -1132,6 +1132,7 @@ const sozluk: Record<string, string> = {
   "Cihaza bağlı yöntemle fişsiz iade yapılamaz. Nakit ya da cihaza bağlı olmayan bir yöntem seçin.": "Eine Erstattung ohne Beleg ist mit einer an ein Gerät gebundenen Zahlungsart nicht möglich. Wählen Sie Bargeld oder eine nicht verbundene Zahlungsart.",
   "İade tutarı ürünlerin toplamını ({tutar}) aşamaz.": "Der Erstattungsbetrag darf die Summe der Produkte ({tutar}) nicht überschreiten.",
   "Fişsiz iade her zaman başka bir yetkilinin onayını ister.": "Eine Erstattung ohne Beleg braucht immer die Freigabe einer anderen berechtigten Person.",
+  "Bu gün yeniden açıldı ve gün sonları satış ekranında bölüm bölüm alındı. Bölümlerin kaydı elle değiştirilemez.": "Dieser Tag wurde wieder geöffnet und auf dem Verkaufsbildschirm in Abschnitten abgeschlossen. Die Einträge der Abschnitte können nicht von Hand geändert werden.",
 };
 
 export default sozluk;

@@ -108,6 +108,21 @@ describe('Gün yeniden açılır', () => {
     expect(panel.timeline.map((t: any) => t.kind)).toContain('DAY_REOPEN');
   });
 
+  it('bölümlerin Z kaydı panelden ne değişir ne silinir', async () => {
+    const before = await closes(k);
+    const api = k.kit.api(k.A);
+    const [{ source_id: sourceId }] = await k.rows('SELECT source_id FROM pos_day_closes WHERE branch_id = $1 AND id = $2', [before[0].id]);
+    const input = { branchId: k.A.branchId, businessDate: (await k.state()).day, sourceId, total: 120 };
+    expect((await api.post('/pos-hub/day-closes').send(input).expect(409)).body.code).toBe('DAY_CLOSE_PART');
+    expect((await api.delete('/pos-hub/day-closes/' + before[1].id).expect(409)).body.code).toBe('DAY_CLOSE_PART');
+    expect(await closes(k)).toEqual(before);
+    // Başka cihazın Z numarasıyla girilen rapor ayrı kayıttır.
+    const extra = (await api.post('/pos-hub/day-closes').send({ ...input, zNo: 'EK-1', total: 1 })).body;
+    expect(await closes(k)).toHaveLength(3);
+    await api.delete('/pos-hub/day-closes/' + extra.id).expect(200);
+    expect(await closes(k)).toEqual(before);
+  });
+
   it('kasa açılmadan üçüncü kez kapanan günde yeni bölüm sıfırdır', async () => {
     expect((await reopen(k)).body.part).toBe(3);
     expect(await k.finish()).toMatchObject({ part: 3, z: { total: 0, receiptCount: 0 }, cash: 42900 });

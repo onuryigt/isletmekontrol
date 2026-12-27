@@ -3,7 +3,7 @@
  * için `AccessService.load` ile aynı kurallar: rol izinleri, birimler,
  * kişiye özel istisnalar ve hesabın açık modülleri.
  */
-import { Access } from '../access/access';
+import { Access, type AccessInput } from '../access/access';
 import type { Tx } from '../db/prisma.service';
 import { loginTypeOf } from '../members/login-type';
 import { loadModuleState } from '../modules/module-state';
@@ -14,6 +14,12 @@ export interface MemberAccess {
   userId: string;
   fullName: string;
   access: Access;
+  /**
+   * Süreli geri almalar yok sayılmış yetki: süre dolunca izin kendiliğinden geri
+   * gelir. Yalnız PIN kuralları buna bakar (PIN o gün de geçerli kalır); kişinin
+   * şu an ne yapabildiğine `access` karar verir.
+   */
+  lasting: Access;
 }
 
 export interface MemberFilter {
@@ -42,13 +48,12 @@ export async function membersWithAccess(tx: Tx, accountId: string, where: Member
   if (where.regions) for (const r of rows) if (loginTypeOf(r.user) === 'PANEL') regions.set(r.id, await regionManagerBranches(tx, r.id));
   const overrides = await tx.memberPermissionOverride.findMany({
     where: { membershipId: { in: rows.map((r) => r.id) }, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
-    select: { membershipId: true, permission: true, effect: true, scope: true },
+    select: { membershipId: true, permission: true, effect: true, scope: true, expiresAt: true },
   });
-  return rows.map((m) => ({
-    membershipId: m.id,
-    userId: m.userId,
-    fullName: m.user.fullName,
-    access: new Access({
+  return rows.map((m) => {
+    const own = m.role.isOwner ? [] : overrides.filter((o) => o.membershipId === m.id);
+    const kept = own.filter((o) => o.effect !== 'REVOKE' || !o.expiresAt);
+    const input: AccessInput = {
       userId: m.userId,
       accountId,
       membershipId: m.id,
@@ -59,11 +64,12 @@ export async function membersWithAccess(tx: Tx, accountId: string, where: Member
       unitBranches: [...m.units.filter((u) => u.branch).map((u) => ({ branchId: u.branch!.id, businessId: u.branch!.businessId })), ...(regions.get(m.id) ?? [])],
       modules,
       tillOnly: loginTypeOf(m.user) === 'TILL',
-      overrides: m.role.isOwner
-        ? []
-        : overrides.filter((o) => o.membershipId === m.id).map((o) => ({ permission: o.permission, effect: o.effect === 'REVOKE' ? 'REVOKE' : 'GRANT', scope: o.scope })),
-    }),
-  }));
+    };
+    const withOverrides = (list: typeof own) =>
+      new Access({ ...input, overrides: list.map((o) => ({ permission: o.permission, effect: o.effect === 'REVOKE' ? 'REVOKE' : 'GRANT', scope: o.scope })) });
+    const access = withOverrides(own);
+    return { membershipId: m.id, userId: m.userId, fullName: m.user.fullName, access, lasting: kept.length === own.length ? access : withOverrides(kept) };
+  });
 }
 
 /**

@@ -274,7 +274,7 @@ const sozluk: Record<string, string> = {
   "Bu işletmede satış ekranından cari hesap kullanımı kapalı.": "L’utilisation des comptes à l’écran de vente est désactivée dans cette entreprise.",
   "Bu işletmede satış ekranını yönettiğiniz şube yok.": "Vous ne gérez l’écran de vente d’aucun établissement de cette entreprise.",
   "Bu işletmede satış kataloğunu yönettiğiniz şube yok.": "Vous ne gérez le catalogue de vente d’aucun établissement de cette entreprise.",
-  "Bu işletmede {actions} için onay verebilecek kimse yok. Önce bir yöneticiye satış ekranı PIN'i ve onay yetkisi tanımlayın.": "Personne dans cette entreprise ne peut valider {actions}. Attribuez d’abord à un responsable un PIN d’écran de vente et le droit de validation.",
+  "Bu işletmede {actions} için onay verebilecek kimse yok. Önce bir yöneticiye onay yetkisi ve satış ekranı PIN'i ya da yalnız QR ile giriş tanımlayın.": "Personne dans cette entreprise ne peut valider {actions}. Attribuez d’abord à un responsable le droit de validation et un PIN d’écran de vente ou la connexion par QR uniquement.",
   "Bu işletmenin fiyat versiyonlarını yönetme yetkiniz yok.": "Vous n’êtes pas autorisé à gérer les versions de prix de cette entreprise.",
   "Bu işletmenin sadakat kartlarına erişiminiz yok.": "Vous n’avez pas accès aux cartes de fidélité de cette entreprise.",
   "Bu işletmenin satış ekranı ayarlarını yönetme yetkiniz yok.": "Vous n’êtes pas autorisé à gérer les réglages de l’écran de vente de cette entreprise.",
@@ -831,7 +831,7 @@ const sozluk: Record<string, string> = {
   "{barcode} barkodu \"{name}\" ürününde kullanılıyor; bir barkod tek ürünü gösterir.": "Le code-barres {barcode} est utilisé par le produit « {name} » ; un code-barres désigne un seul produit.",
   "{barcode} barkodu bu üründe iki kez kullanılıyor; bir barkod tek ürünü gösterir.": "Le code-barres {barcode} est utilisé deux fois pour ce produit ; un code-barres désigne un seul produit.",
   "{barcode} barkodu {where} kullanılıyor; bir barkod tek ürünü gösterir.": "Le code-barres {barcode} est utilisé {where} ; un code-barres désigne un seul produit.",
-  "{branch} şubesinde {actions} için onay verebilecek kimse yok. Önce bir yöneticiye satış ekranı PIN'i ve onay yetkisi tanımlayın.": "Personne dans l’établissement {branch} ne peut valider {actions}. Attribuez d’abord à un responsable un PIN d’écran de vente et le droit de validation.",
+  "{branch} şubesinde {actions} için onay verebilecek kimse yok. Önce bir yöneticiye onay yetkisi ve satış ekranı PIN'i ya da yalnız QR ile giriş tanımlayın.": "Personne dans l’établissement {branch} ne peut valider {actions}. Attribuez d’abord à un responsable le droit de validation et un PIN d’écran de vente ou la connexion par QR uniquement.",
   "{businessDate} gününün kasa kapanışı onaylandı; bu adisyonda parasal düzeltme yapılamaz. Önce kapanışın onayı geri alınmalı.": "La clôture de caisse du {businessDate} a été validée ; aucune correction monétaire n’est possible sur cette addition. La validation de la clôture doit d’abord être annulée.",
   "{business} sadakat kartınıza bu e-posta adresi eklendi. Adresin size ait olduğunu doğrulamak için bağlantıyı açın:": "Cette adresse e-mail a été ajoutée à votre carte de fidélité {business}. Pour confirmer que cette adresse vous appartient, ouvrez le lien :",
   "{business}: e-posta adresinizi doğrulayın": "{business} : vérifiez votre adresse e-mail",
@@ -1151,6 +1151,7 @@ const sozluk: Record<string, string> = {
   "Cihaza bağlı yöntemle fişsiz iade yapılamaz. Nakit ya da cihaza bağlı olmayan bir yöntem seçin.": "Un remboursement sans ticket ne peut pas utiliser un moyen de paiement relié à un appareil. Choisissez les espèces ou un moyen non relié.",
   "İade tutarı ürünlerin toplamını ({tutar}) aşamaz.": "Le montant remboursé ne peut pas dépasser le total des produits ({tutar}).",
   "Fişsiz iade her zaman başka bir yetkilinin onayını ister.": "Un remboursement sans ticket exige toujours l’accord d’une autre personne autorisée.",
+  "Bu gün yeniden açıldı ve gün sonları satış ekranında bölüm bölüm alındı. Bölümlerin kaydı elle değiştirilemez.": "Cette journée a été rouverte puis clôturée en plusieurs parties sur l'écran de vente. Les enregistrements de ces parties ne peuvent pas être modifiés à la main.",
 };
 
 export default sozluk;

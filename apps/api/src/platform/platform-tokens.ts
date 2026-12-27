@@ -36,6 +36,13 @@ export interface ViewClaims {
   acc: string;
 }
 
+/** Personelin gözünden görme (`members/member-view.service`): `sub` görüntülemenin kimliğidir, kişinin değil. */
+export interface MemberViewClaims {
+  sub: string;
+  typ: 'member-view';
+  acc: string;
+}
+
 /** Yönetici oturumunun süresi (dakika). Varsayılan 120, en çok 720. */
 export function platformSessionMinutes(env?: NodeJS.ProcessEnv): number {
   const value = operatingSettings()?.sessionMinutes;
@@ -72,14 +79,24 @@ export class PlatformTokens {
   }
 
   signView(claims: Omit<ViewClaims, 'typ'>, expiresAt: Date, now = new Date()): Promise<string> {
+    return this.signUntil({ ...claims, typ: 'view', portal: currentPortal() }, expiresAt, now);
+  }
+
+  signMemberView(claims: Omit<MemberViewClaims, 'typ'>, expiresAt: Date, now = new Date()): Promise<string> {
+    return this.signUntil({ ...claims, typ: 'member-view' }, expiresAt, now);
+  }
+
+  private signUntil(claims: object, expiresAt: Date, now: Date): Promise<string> {
     const seconds = Math.max(1, Math.floor((expiresAt.getTime() - now.getTime()) / 1000));
-    return this.jwt.signAsync({ ...claims, typ: 'view', portal: currentPortal() }, { secret: derivedSecret(), expiresIn: seconds });
+    return this.jwt.signAsync(claims, { secret: derivedSecret(), expiresIn: seconds });
   }
 
   /** `Authorization: Bearer ...` başlığındaki jeton bir görüntüleme jetonuysa içeriği. */
-  async verifyViewHeader(header: unknown): Promise<ViewClaims | null> {
+  async verifyViewHeader(header: unknown): Promise<ViewClaims | MemberViewClaims | null> {
     if (typeof header !== 'string' || !header.startsWith('Bearer ')) return null;
-    const p = await this.jwt.verifyAsync<ViewClaims>(header.slice(7), { secret: derivedSecret() }).catch(() => null);
+    const p = await this.jwt.verifyAsync<ViewClaims | MemberViewClaims>(header.slice(7), { secret: derivedSecret() }).catch(() => null);
+    // Destek ekibinin giriş adreslerinde müşterinin kendi görüntülemesi yoktur.
+    if (p?.typ === 'member-view') return !currentPortal() && UUID.test(p.sub) && UUID.test(p.acc) ? p : null;
     if (!p || p.portal !== currentPortal() || p.typ !== 'view' || p.consent !== true || !UUID.test(p.sub) || !UUID.test(p.vid) || !UUID.test(p.acc)) return null;
     return p;
   }
