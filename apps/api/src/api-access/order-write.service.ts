@@ -40,6 +40,7 @@ import { API_RATE_LIMITER, ApiKeyContext, assertBranchInScope } from './api-key.
 import { AddItemsDto, BranchBodyDto, CancelTicketDto, CloseTicketDto, FindCustomerDto, LockTicketDto, OpenExternalTicketDto, TicketNoteDto, WriteCustomerDto, WriteOrderDto } from './order-write.dto';
 import { tl } from './v1.service';
 import { rememberRequest, replayOf } from './write-request';
+import { ensurePaymentMethods } from '../pos/payment-methods.service';
 
 const TIMEOUT_MS = 30_000;
 const NEEDS = ['API_ACCESS', 'SALES', 'POS'] as const;
@@ -181,6 +182,7 @@ export class OrderWriteService {
         where: { branchId: id, archivedAt: null, area: { archivedAt: null } }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
         select: { id: true, name: true, area: { select: { name: true } } },
       });
+      await ensurePaymentMethods(tx, key.accountId, businessId);
       const paymentMethods = await tx.posPaymentMethod.findMany({
         where: { businessId, archivedAt: null, OR: [{ kind: 'CASH' }, { kind: 'CARD', allowCloseWithoutIntegration: true }] },
         orderBy: { sortOrder: 'asc' }, select: { id: true, name: true, kind: true },
