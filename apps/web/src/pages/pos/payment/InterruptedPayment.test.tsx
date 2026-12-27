@@ -1140,3 +1140,31 @@ it('cihaz iadesinin kaydı yarıda kalırsa bakiye artsa da kapatma tekrar denen
   expect(command).not.toHaveBeenCalled();
   expect(abandon).toHaveBeenCalledTimes(2);
 });
+
+it.each(['onay', 'hesap değişti'] as const)('diğer sekme ayırmayı sildiyse çekim sekme kapanınca da incelemede kalır (%s)', async mode => {
+  const idbFactory = new IDBFactory();
+  const open = () => new OfflineRuntime({ apiBase: '/api', idbFactory, fetchImpl: vi.fn(), getDeviceToken: () => 'dev', getSessionToken: () => null });
+  const a = open();
+  const b = open();
+  b.setTerminal('k');
+  const pay = vi.fn(async () => 'gönderildi');
+  try {
+    await a.printReviews.begin(askLegacy);
+    await b.printReviews.remove('k', 'op', askLegacy);
+    if (mode === 'onay') {
+      await expect(a.printReviews.confirm({ ...askLegacy, external: 'CHARGED' }, pay)).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
+    } else {
+      await a.printReviews.retainCharge('k', 'op');
+    }
+    expect(pay).not.toHaveBeenCalled();
+    sessionStorage.clear();
+    const [saved, ...others] = await b.printReviews.interrupted('k');
+    expect(others).toEqual([]);
+    expect(saved).toMatchObject({ opId: 'op', ticketId: 't', external: 'CHARGED', amount: askLegacy.amount, confirmation: true, notifyingHub: true });
+    await expect(b.verifyBeforePayment('t')).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
+    await b.verifyBeforePayment('other');
+    expect(await b.printReviews.guardAbandoned(saved)).toBe('charged');
+    await expect(b.printReviews.remove('k', 'op', askLegacy)).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
+    expect(await b.printReviews.list('k')).toHaveLength(1);
+  } finally { a.stop(); b.stop(); }
+});

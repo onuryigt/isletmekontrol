@@ -1455,15 +1455,16 @@ export class OfflineRuntime {
     // sunucu entegre cihaza dönüşen yöntemi ve eski sürümü reddeder.
     // Sorgu sırasında başka sekmede cihaz iadesi yapılmış olabilir.
     await this.printReviews.markCharged(row, true);
+    const charged: PrintReview = { ...row, external: 'CHARGED' };
     if (!current()) return false;
     await api.command(row.ticketId, body);
-    if (!current() || await this.inspectPaymentReview(row, member) !== 'recorded' || !current()) return false;
+    if (!current() || await this.inspectPaymentReview(charged, member) !== 'recorded' || !current()) return false;
     if (ticket.split?.mode === 'ITEMS' || row.recovery?.allocated) {
       const tr = 'Tutar kişiye veya ürüne yazılmadı. Kalanı tutarla kapatın.';
       this.ui({ type: 'toast', severity: 'warning', text: tr,
         words: { tr, en: 'No item or guest allocation. Settle the rest by amount.', vars: {} } });
     }
-    await this.finishPaymentReview(row);
+    await this.finishPaymentReview(charged);
     this.printReviews.refresh();
     return true;
   }

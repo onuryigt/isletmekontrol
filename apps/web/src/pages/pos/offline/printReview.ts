@@ -77,6 +77,7 @@ export class PrintReviews {
     } catch { throw review(); }
     let retained = false;
     let durable = false;
+    let reviewOnly = false;
     this.confirming.add(opId);
     try {
       // Tek yazma işlemiyle diğer sekmeleri dışla. İstek bundan önce başlayamaz.
@@ -86,7 +87,17 @@ export class PrintReviews {
         await this.db.updateMeta<PrintReview[]>(key(terminalId), (pending = []) => {
           if (entry.external === 'CHARGED' && entry.reservedHub) {
             const previous = pending.find(r => r.opId === opId);
-            if (this.active.get(opId)?.external !== 'ASK' || previous?.external !== 'ASK' || previous.closingExternal || previous.abandonBy ||
+            const active = this.active.get(opId);
+            // Diğer sekme ayırmayı kapatmış olsa da cihazda para çekilmiş
+            // olabilir. İlk ayırmayı sakla, otomatik PAY ve baskı başlatma.
+            if (!previous && active?.external === 'ASK' && active.reservedHub && active.confirmation &&
+                active.terminalId === terminalId && active.ticketId === entry.ticketId &&
+                active.amount === entry.amount && active.membershipId === entry.membershipId &&
+                active.methodId === entry.methodId && active.expectedRemaining === entry.expectedRemaining) {
+              reviewOnly = true;
+              return [...pending, { ...active, external: 'CHARGED' as const, notifyingHub: true }];
+            }
+            if (active?.external !== 'ASK' || previous?.external !== 'ASK' || previous.closingExternal || previous.abandonBy ||
                 previous.ticketId !== entry.ticketId || previous.terminalId !== terminalId ||
                 previous.amount !== entry.amount || previous.membershipId !== entry.membershipId ||
                 previous.methodId !== entry.methodId || previous.expectedRemaining !== entry.expectedRemaining) throw review();
@@ -98,7 +109,7 @@ export class PrintReviews {
         durable = true;
         if (entry.external) this.active.delete(opId);
       }
-      if (entry.reservedHub && !durable) throw review();
+      if (reviewOnly || (entry.reservedHub && !durable)) throw review();
       return await run(() => { retained = true; });
     } catch (error) {
       if (entry.external) {
@@ -240,6 +251,7 @@ export class PrintReviews {
     if (!item?.reservedHub || item.external !== 'ASK' || item.terminalId !== terminalId) throw review();
     await this.db.updateMeta<PrintReview[]>(key(terminalId), (rows = []) => {
       const stored = rows.find(r => r.opId === opId);
+      if (!stored && item.confirmation) return [...rows, { ...item, external: 'CHARGED' as const, notifyingHub: true }];
       if (!stored || stored.external !== 'ASK' || stored.abandonBy || stored.closingExternal || !stored.reservedHub ||
           stored.membershipId !== item.membershipId || stored.ticketId !== item.ticketId ||
           stored.amount !== item.amount || stored.methodId !== item.methodId || stored.closeEpoch !== item.closeEpoch) throw review();
@@ -374,7 +386,7 @@ export class PrintReviews {
   async remove(terminalId: string, opId: string, reviewed?: PrintReview) {
     this.clearConfirmation(terminalId, opId);
     await this.db.updateMeta<PrintReview[]>(key(terminalId), (rows = []) => {
-      if (reviewed && rows.some(r => r.opId === opId && r.originTerminalId && r.external === 'CHARGED' &&
+      if (reviewed && rows.some(r => r.opId === opId && r.external === 'CHARGED' &&
           reviewed.external !== 'CHARGED')) throw review();
       return rows.filter(row => row.opId !== opId);
     });
