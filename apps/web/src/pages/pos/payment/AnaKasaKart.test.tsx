@@ -471,7 +471,7 @@ it('indirim sonrası bildirilen cihaz iadesi aynı ekranda yalnız ilgili belirs
   let opId = '';
   let closed = false;
   s.srv.fetchImpl = async (url, init) => {
-    if (String(init?.body).includes('"PAY"')) {
+    if (!closed && String(init?.body).includes('"PAY"')) {
       opId = JSON.parse(String(init?.body)).clientOpId;
       throw new TypeError('Yanıt alınamadı');
     }
@@ -503,5 +503,30 @@ it('indirim sonrası bildirilen cihaz iadesi aynı ekranda yalnız ilgili belirs
     await waitFor(() => expect(unknown()).toBe(false));
     expect(s.srv.tickets.get(id)).toMatchObject({ remaining: 4000, payments: [] });
     expect(s.kabuk.fisler).toHaveLength(0);
+    await waitFor(() => expect(s.ana.q.getByLabelText('Toplam')).toHaveTextContent('₺40,00'));
+    await nakitAl(s.ana);
+    await waitFor(() => expect(s.srv.tickets.get(id)).toMatchObject({
+      status: 'PAID', remaining: 0, payments: [{ kind: 'CASH', amount: 4000 }],
+    }), UZUN);
   } finally { db.close(); }
+});
+
+it('ana kasa iade sonrası yeni tutarı öğrenemezse kilit kalır, aynı sonuç yeniden iletilebilir', async () => {
+  const id = await ac();
+  const opId = crypto.randomUUID();
+  const send = (cloudPhase: string) => gonder(s, istek(id, IKINCI, {
+    tutar: 6000, kalan: 6000, ayir: true, opId, ek: { cloudPhase, paymentMethodId: KART,
+      ...(cloudPhase === 'result' ? { cloudResult: { status: 'REJECTED' } } : {}) },
+  }));
+  expect((await send('hold')).body).toMatchObject({ result: 'accepted' });
+  expect((await send('charged')).body).toMatchObject({ result: 'accepted' });
+  expect((await send('result')).body).toMatchObject({ result: 'rejected' });
+  expect(await ayir(s, id, UCUNCU, 6000, 6000)).toMatchObject({ result: 'rejected', paymentUncertain: true });
+  const ticket = s.srv.tickets.get(id)!;
+  s.srv.tickets.set(id, { ...ticket, total: 4000, remaining: 4000, version: ticket.version + 1 });
+  s.ana.ag.kopuk = false;
+  await waitFor(async () => expect((await send('result')).body).toMatchObject({ result: 'accepted' }), { ...UZUN, interval: 1000 });
+  await waitFor(() => expect(s.ana.q.getByLabelText('Toplam')).toHaveTextContent('₺40,00'));
+  expect((await send('result')).body).toMatchObject({ result: 'accepted' });
+  expect(s.srv.paymentsByOp.size).toBe(0);
 });

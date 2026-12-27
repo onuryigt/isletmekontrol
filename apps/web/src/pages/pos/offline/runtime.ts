@@ -377,6 +377,19 @@ export class OfflineRuntime {
           if (this.terminalId !== terminalId || row.abandonBy || row.ticketId !== e.ticketId || row.originTerminalId !== originTerminalId ||
               row.membershipId !== e.membershipId || row.amount !== amount || row.methodId !== e.cmd.paymentMethodId ||
               row.expectedRemaining !== e.cmd.expectedRemaining) return false;
+          if (row.external === 'CHARGED' && result.status !== 'SUCCESS') {
+            // Cihaz iadesinin nedeni başka kasada yapılmış bir indirim olabilir.
+            // Eski tutara yeniden izin vermeden önce sunucudaki adisyonu yayınla.
+            const token = this.o.getSessionToken();
+            if (!token || this.offline) return false;
+            const ticket = await this.api(token).getTicket(e.ticketId);
+            const known = this.engine.knownTicket(e.ticketId);
+            if (this.terminalId !== terminalId || this.o.getSessionToken() !== token ||
+                ticket.id !== e.ticketId || !Number.isSafeInteger(ticket.version) ||
+                (result.status !== 'REJECTED' && ticket.version < result.version) ||
+                (known && ticket.version < known.version)) return false;
+            await this.publishSettlement(ticket);
+          }
           if (result.status === 'SUCCESS') {
             const base = this.engine.knownTicket(e.ticketId);
             const methodId = e.cmd.paymentMethodId;
