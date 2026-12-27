@@ -565,7 +565,14 @@ export function SaleScreen({
   /** POS-10b: ödemesi kuyrukta olup cihazda kapanan adisyonlar açık listelerde görünmez. */
   const stillOpen = useCallback((list: Ticket[]) => {
     const closedHere = rt.outbox.closedTickets();
-    return list.filter(t => t.status === 'OPEN' && !closedHere.has(t.id));
+    // Sunucu listesindeki adisyon ana kasa yayınında da bulunabilir.
+    // Ekran numarası tekrar edebilir. Aynı kimlikte ilk (sunucu) kayıt öncelikli.
+    const seen = new Set<string>();
+    return list.filter(t => {
+      if (seen.has(t.id)) return false;
+      seen.add(t.id);
+      return t.status === 'OPEN' && !closedHere.has(t.id);
+    });
   }, [rt]);
   const lastKnownOpen = useCallback(async (): Promise<Ticket[]> => {
     const snap = await rt.snapshots.openTickets();

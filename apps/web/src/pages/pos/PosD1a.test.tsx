@@ -754,6 +754,22 @@ describe('üçüncü tur ekleri (D1-15, Y-16)', () => {
     expect(s.commands.map(c => c.body.type)).toEqual(['ADD_ITEM']);
   });
 
+  it('ana kasa ve sunucu aynı adisyonu gösterdiğinde tek devam düğmesi sunar, aynı numaralı farklı hesapları korur', async () => {
+    const s = server();
+    const first = renderPos(s.routes);
+    await addTea();
+    first.unmount();
+    const other = { ...s.ticket!, id: 'other', number: 98 };
+    s.routes['GET /pos/tickets'] = [other, { ...other, id: 'third' }];
+    const { OfflineRuntime } = await import('./offline/runtime');
+    const local = vi.spyOn(OfflineRuntime.prototype, 'localTickets').mockReturnValue([{ ...other, localOnly: true }]);
+    try {
+      renderPos(s.routes);
+      await userEvent.click(await screen.findByRole('button', { name: 'Bekleyenler (2)' }));
+      expect(await screen.findAllByRole('button', { name: 'Adisyon #98 devam et' })).toHaveLength(2);
+    } finally { local.mockRestore(); }
+  });
+
   it.each([false, true])('başka adisyon kapanmışsa eski hesabın kilidini devralmadan yeniden ister (diğer kasa %s)', async occupied => {
     const s = server();
     const first = renderPos(s.routes);
@@ -763,10 +779,12 @@ describe('üçüncü tur ekleri (D1-15, Y-16)', () => {
     s.routes['GET /pos/tickets'] = [other];
     s.routes['GET /pos/tickets/other'] = { ...other, status: 'PAID' };
     let released = false;
+    let beforeRelease = 0;
     s.routes['POST /pos/tickets/t1/lock'] = () => released && occupied
       ? reply(409, { statusCode: 409, code: 'TICKET_LOCKED', message: 'Adisyon başka kasada.', lock: { name: 'Ali Demir', terminalName: 'El 2' }, ticket: s.ticket })
       : { ticket: s.ticket };
     s.routes['POST /pos/tickets/t1/unlock'] = () => {
+      beforeRelease = api.find('POST', '/pos/tickets/t1/lock').length;
       released = true;
       return { ticket: s.ticket, released: true };
     };
@@ -778,8 +796,11 @@ describe('üçüncü tur ekleri (D1-15, Y-16)', () => {
     expect(await screen.findByText('Adisyon #98 artık açık değil.')).toBeVisible();
     expect(await screen.findByRole('heading', { name: 'Adisyon #12' })).toBeVisible();
     expect(api.find('POST', '/pos/tickets/t1/unlock')).toHaveLength(1);
-    await waitFor(() => expect(api.find('POST', '/pos/tickets/t1/lock')).toHaveLength(2));
-    expect(api.find('POST', '/pos/tickets/t1/lock')[1].body.takeover).toBeFalsy();
+    // Menü açıkken çalışan dört saniyelik yenileme, kilidi bıraktıktan
+    // sonra gereken yeni isteğin yerine geçemez.
+    expect(beforeRelease).toBeGreaterThanOrEqual(1);
+    await waitFor(() => expect(api.find('POST', '/pos/tickets/t1/lock')).toHaveLength(beforeRelease + 1));
+    for (const request of api.find('POST', '/pos/tickets/t1/lock')) expect(request.body.takeover).toBeFalsy();
     if (occupied) {
       expect(await screen.findByText(/Ali Demir .*Salt okunur/)).toBeVisible();
       expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeDisabled();

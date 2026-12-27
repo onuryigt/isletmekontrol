@@ -1309,6 +1309,12 @@ export class SyncEngine {
     if (e.relayed && ORIGIN_ONLY_OPTIONS.has(option)) {
       throw new ApiError(400, `Bu işlem başka kasadan geldi; başka adisyona burada taşınamaz. ${AT_ORIGIN_TEXT}`, 'POS_RELAYED_AT_ORIGIN');
     }
+    const checkPrinting = () => {
+      if (this.d.outbox.forTicket(e.ticketId).some(x => !x.relayed && x.relay?.printPending !== undefined)) {
+        throw new ApiError(409, 'Ana kasadan fiş sonucu bekleniyor. Çift baskıyı önlemek için sonuç geldikten sonra taşıyın.', 'POS_PRINT_PENDING');
+      }
+    };
+    if (option === 'to_new_ticket' || option === 'add_to_table_ticket') checkPrinting();
     const ticketLevel = c.kind === 'closed' || c.kind === 'locked' || c.kind === 'table_occupied' || e.kind === 'OPEN' || (c.kind === 'rejected' && c.status === 404);
     switch (option) {
       case 'keep_server':
@@ -1384,6 +1390,7 @@ export class SyncEngine {
         }
         const id = this.d.newId();
         const tempNumber = await this.d.assignTempNumber();
+        checkPrinting();
         // Yeni açılış ve taşınan kayıtlar eskilerin silinmesiyle TEK işlemde yazılır: arada çökse de ürün kaybolmaz.
         await this.d.outbox.replace(
           all.map((x) => x.seq),
@@ -1468,6 +1475,7 @@ export class SyncEngine {
         if (c.tableTicketId) target = await this.d.transport.getTicket(c.tableTicketId, tok);
         else if (e.open?.tableId) target = await this.d.transport.tableTicket(e.open.tableId, tok);
         if (!target) throw new ApiError(404, 'Masadaki adisyon bulunamadı; masa planını yenileyip yeniden deneyin.');
+        checkPrinting();
         this.noteTicket(target);
         this.d.onTicket(target);
         await this.d.outbox.remove(seq);

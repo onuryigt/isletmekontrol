@@ -1014,6 +1014,21 @@ describe('eşitleyici (sync)', () => {
     expect(s.outbox.size).toBe(0);
   });
 
+  it.each(['to_new_ticket', 'add_to_table_ticket'] as const)('ana kasada baskı sonucu gelmeden taşıma eski işlemleri korur (%s)', async option => {
+    const s = setup();
+    const { id } = await s.openOffline([]);
+    s.flags.offline = false;
+    await s.engine.drain();
+    s.flags.offline = true;
+    s.engine.stop();
+    const add = await s.outbox.add(s.base({ ticketId: id, cmd: { type: 'ADD_ITEM', menuItemId: 'cay' },
+      state: 'conflict', conflict: { kind: 'closed', message: 'Kapandı', options: [option], status: 409, at: 'ilk' } }));
+    const send = await s.outbox.add(s.base({ ticketId: id, cmd: { type: 'SEND' },
+      relay: { requestId: 'gonder', relayState: 'relayed', maybeRelayed: true, printPending: 1 } }));
+    await expect(s.engine.resolve(add.seq, option)).rejects.toMatchObject({ code: 'POS_PRINT_PENDING' });
+    expect(s.outbox.entries()).toEqual([add, send]);
+  });
+
   it.each([400, 403, 404])('sorgu %i sonrası yalnız aynı işlemin açık olumsuz yanıtı sırayı açar', async status => {
     const s = setup();
     const { id } = await s.openOffline([{ type: 'ADD_ITEM', menuItemId: 'cay' }]);

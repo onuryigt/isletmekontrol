@@ -109,3 +109,15 @@ it('yeniden açıldığında yalnız aynı terminalin bekleyen kartına ait kesi
   }) }), undefined, 'result');
   expect(await reopened.pending()).toHaveLength(0);
 });
+
+it('işlem listesi olmayan eski yanıt yalnız aynı kart ve tam eşleşen bakiye ile tekrar kabul edilir', () => {
+  const entry = toHubEntry(hold);
+  const base = { id: 'masa', status: 'OPEN', version: 3, total: 6000, paidTotal: 0, payments: [] } as unknown as Ticket;
+  const previous = { ...partialSettlement(base, entry, result)!, appliedOps: undefined };
+  expect(partialSettlement(previous, entry, result)).toBe(previous);
+  expect(partialSettlement({ ...previous, appliedOps: [] }, entry, result)).toBeNull();
+  expect(partialSettlement({ ...previous, remaining: 3000, version: 5 }, entry, result)).toBeNull();
+  expect(partialSettlement({ ...previous, pendingTotal: 100 }, entry, result)).toBeNull();
+  expect(partialSettlement({ ...previous, payments: [{ ...previous.payments[0], amount: 1000 }] }, entry, result)).toBeNull();
+  expect(partialSettlement({ ...previous, payments: [{ ...previous.payments[0], paymentMethodId: 'diger' }] }, entry, result)).toBeNull();
+});

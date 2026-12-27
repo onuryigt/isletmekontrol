@@ -90,7 +90,9 @@ export function partialSettlement(base: Ticket, entry: HubEntry, result: CloudRe
   const left = base.remaining ?? base.total - base.paidTotal;
   // Kayıt yazıldıktan sonra yanıt kaybolduysa yalnız aynı işlemin aynı payını doğrula.
   if (prior) {
-    return applied && prior.amount === cmd.amount && prior.paymentMethodId === cmd.paymentMethodId &&
+    const legacyMatch = base.appliedOps === undefined && !base.pendingTotal &&
+      left === result.remaining && base.total - base.paidTotal === left;
+    return (applied || legacyMatch) && prior.amount === cmd.amount && prior.paymentMethodId === cmd.paymentMethodId &&
       prior.status === 'SUCCESS' && base.version >= result.version &&
       result.remaining > 0 && cmd.expectedRemaining === result.remaining + cmd.amount &&
       (base.version !== result.version || left === result.remaining) ? base : null;
