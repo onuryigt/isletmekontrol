@@ -208,6 +208,7 @@ export function SaleScreen({
     t.waiterMembershipId !== null && (!t.terminalName || t.terminalName === terminal.name) &&
     !(t as { fromHub?: true }).fromHub && !rt.outbox.closedTickets().has(t.id);
   const restored = useRef(false);
+  const restoringId = useRef<string | null>(null);
   const occupiedRef = useRef(false);
   occupiedRef.current = !!(ticket.server ?? view);
   useEffect(() => {
@@ -223,6 +224,7 @@ export function SaleScreen({
     }
     if (!id) return;
     const want = id;
+    restoringId.current = want;
     void (async () => {
       await rt.outbox.ready;
       const open = rt.outbox.entries().find((e) => e.ticketId === want && e.kind === 'OPEN');
@@ -239,6 +241,7 @@ export function SaleScreen({
         }
       }
       if (known && !confirmed && !(await visibleCached([known])).length) known = null;
+      if (restoringId.current !== want) return;
       if (isQuick(known)) {
         if (known.id === want && !occupiedRef.current && sessionStorage.getItem(activeKey) === want) ticket.switchTo(known);
       } else if (sessionStorage.getItem(activeKey) === want) sessionStorage.removeItem(activeKey);
@@ -389,6 +392,11 @@ export function SaleScreen({
   const dismissNotice = () => setNotice(current => current === notice ? null : current);
   useEffect(() => rt.onUi(event => {
     if (event.type === 'paymentTransferred') {
+      // Açılış sorgusu da bekliyor olabilir. Yalnız devredilen hesabın dönüşünü iptal et.
+      if (restoringId.current === event.ticketId) restoringId.current = null;
+      try {
+        if (sessionStorage.getItem(activeKey) === event.ticketId) sessionStorage.removeItem(activeKey);
+      } catch { /* Depolama kapalı olsa da ekran ve bekleyen istekler temizlenir. */ }
       // Devirden önce yola çıkan liste ve detay, eski hesabı geri getirmesin.
       openRead.current.shown = ++openRead.current.asked;
       setOpenTickets(rows => rows.filter(t => t.id !== event.ticketId));
@@ -406,7 +414,7 @@ export function SaleScreen({
     }
     if (event.type !== 'paymentReviewed' || event.terminalId !== rt.terminalId) return;
     setNotice(current => current?.reviewOpId === event.opId ? null : current);
-  }), [rt, ticket.switchTo, drawer, drawerLoading, setDrawer, lease.restoreReleased]);
+  }), [rt, activeKey, ticket.switchTo, drawer, drawerLoading, setDrawer, lease.restoreReleased]);
   // Kesikte mutfak fişi kasadan basılabilir mi (kasa uygulaması açık ve yazdırma paketi alınmış).
   const [localKitchen, setLocalKitchen] = useState(false);
   const [sendingLocal, setSendingLocal] = useState(false);
