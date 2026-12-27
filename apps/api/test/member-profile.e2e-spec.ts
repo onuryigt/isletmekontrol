@@ -61,8 +61,9 @@ describe('personel kartı', () => {
     ayse = await invite('Personel', 'Ayşe Yılmaz', A.branchId);
     burak = await invite('Personel', 'Burak Kaya', kadikoyId);
     mgr = await invite('Şube Müdürü', 'Müdür Ali', A.branchId);
-    // Geçen ay: hesap açılmadan önceki günler de kayıt alabilir.
-    month = addMonths(localParts(new Date(), TZ).day.slice(0, 7), -1);
+    // Önceki ay: hesap açılmadan önceki günler de kayıt alabilir. Geçen ay değil:
+    // ayın ilk saatinde Ayşe'nin bir saat önceki girişi geçen aya düşer.
+    month = addMonths(localParts(new Date(), TZ).day.slice(0, 7), -2);
 
     // 10: 20 dk geç; 11: gelmedi; 12: zamanında; 13: izinli; 14: vardiyasız 4 saat.
     await shift(ayse, A.branchId, d(10), '09:00', '17:00');
@@ -138,7 +139,7 @@ describe('personel kartı', () => {
 
   it('şu anki durum, son kayıtlar, izinler ve görevler', async () => {
     const p = (await profile(A, ayse, {}).expect(200)).body;
-    expect(p.month).toBe(addMonths(month, 1));
+    expect(p.month).toBe(addMonths(month, 2));
     expect(p.now).toMatchObject({ state: 'WORKING', branchName: expect.any(String) });
     expect(p.recent[0].clockOutAt).toBeNull();
     expect(p.recent.length).toBe(4);
