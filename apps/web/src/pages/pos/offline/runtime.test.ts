@@ -409,3 +409,38 @@ it('başka görevlinin kısmi ödemesi mutfağı bekleyen ürünü düşürmez, 
     expect(rt['kitchenReady']('t')).toBe(false);
   } finally { rt.stop(); }
 });
+
+describe('ana kasanın sonradan doğruladığı kısmi kart çekimi', () => {
+  it('inceleme temizlenince yalnız doğrulanan işlemin aynı sonuç bildirimini kabul eder', async () => {
+    const opId = crypto.randomUUID();
+    const at = new Date().toISOString();
+    const row = { terminalId: 'ana', originTerminalId: 'ikinci', opId, ticketId: 't1', membershipId: 'm2',
+      ticket: '#41', methodId: 'kart', expectedRemaining: 6000, amount: 6000, card: true, confirmation: true, external: 'CHARGED', at } as const;
+    const payment = { id: 'p1', paymentMethodId: 'kart', amount: 6000, status: 'SUCCESS', kind: 'CARD' };
+    const ticket = { id: 't1', status: 'OPEN', version: 5, total: 12000, paidTotal: 6000, remaining: 6000, payments: [payment], lines: [] };
+    const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: new IDBFactory(), getSessionToken: () => 'session', getDeviceToken: () => 'device',
+      fetchImpl: async url => Response.json(String(url).endsWith(opId) ? { clientOpId: opId, type: 'PAY', ticketId: 't1', applied: true, ticket, payment } : {}) });
+    try {
+      rt.setTerminal('ana');
+      rt.registerSession(session('m1', 'session'));
+      await rt.printReviews.restore(row);
+      const send = (change = {}, terminalId = 'ikinci') => {
+        const cmd = { type: 'PAY', paymentMethodId: 'kart', amount: 6000, expectedRemaining: 6000, mode: 'AMOUNT',
+          cloudResult: { status: 'SUCCESS', paymentId: 'p1', version: 5, remaining: 6000, ...change } } as const;
+        return rt.hub['d'].cloudPayment!({ opId, ticketId: 't1', membershipId: 'm2', staffName: 'Ece',
+          createdAt: at, kind: 'COMMAND', origin: { terminalId, deviceTime: at }, cmd }, 'result');
+      };
+      expect(await send()).toBe(false);
+      expect(await rt.inspectPaymentReview(row, 'm1')).toBe('recorded');
+      await rt.printReviews.remove('ana', opId, row);
+      expect(await send({ paymentId: 'p2' })).toBe(false);
+      expect(await send({ remaining: 100 })).toBe(false);
+      expect(await send({ version: 6 })).toBe(false);
+      expect(await send({}, 'üçüncü')).toBe(false);
+      expect(await send()).toBe(true);
+      expect(await send()).toBe(true);
+      expect(rt.engine.knownTicket('t1')?.remaining).toBe(6000);
+      expect(rt.outbox.entries()).toHaveLength(0);
+    } finally { rt.stop(); }
+  });
+});

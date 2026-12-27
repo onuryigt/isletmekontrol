@@ -221,6 +221,13 @@ export function deviceLock(locks: LockManager | undefined = typeof navigator !==
   return <T,>(fn: () => Promise<T>) => locks.request('ik-pos-outbox', { ifAvailable: true }, async (lock) => (lock ? fn() : null)) as Promise<T | null>;
 }
 
+// Aynı ödeme için ağdan gelen sonuç ile sunucudan doğrulanan sonucu eşleştir.
+// Alan sırası eski terminallerin kalıcı alındı kayıtlarıyla aynı kalmalı.
+function receiptIdentity(row: Pick<PrintReview, 'opId' | 'ticketId' | 'originTerminalId' | 'membershipId' | 'amount' | 'methodId' | 'expectedRemaining'>, result: CloudResult) {
+  return JSON.stringify([row.opId, row.ticketId, row.originTerminalId, row.membershipId, row.amount, row.methodId,
+    row.expectedRemaining, result.status, result.status === 'REJECTED' ? null : [result.paymentId, result.version, result.remaining]]);
+}
+
 export class OfflineRuntime {
   readonly db: PosDb;
   readonly printReviews: PrintReviews;
@@ -361,8 +368,8 @@ export class OfflineRuntime {
         if (phase === 'result') {
           const result = (e.cmd as { cloudResult?: CloudResult }).cloudResult;
           if (!result) return false;
-          const identity = JSON.stringify([e.opId, e.ticketId, originTerminalId, e.membershipId, amount, e.cmd.paymentMethodId,
-            e.cmd.expectedRemaining, result.status, result.status === 'REJECTED' ? null : [result.paymentId, result.version, result.remaining]]);
+          const identity = receiptIdentity({ opId: e.opId, ticketId: e.ticketId, originTerminalId,
+            membershipId: e.membershipId, amount, methodId: paymentMethodId, expectedRemaining }, result);
           const seen = await this.db.get<string[]>('meta', receiptKey);
           const row = (await this.printReviews.list(terminalId)).find(r => r.opId === e.opId);
           if (!row) {
@@ -1691,6 +1698,17 @@ export class OfflineRuntime {
     }
     await this.publishSettlement(status.ticket);
     if (!current()) return 'unknown';
+    // Fiş incelemesi, uzak kasanın sonucu ulaşmadan kapanabilir. Yeniden gelen
+    // bildirimi ancak sunucuda doğrulanıp yerelde saklanan aynı pay için onayla.
+    if (row.originTerminalId && row.methodId && row.expectedRemaining && status.payment.status === 'SUCCESS') {
+      const remaining = status.ticket.remaining ?? status.ticket.total - status.ticket.paidTotal;
+      if (remaining > 0 && Number.isSafeInteger(remaining) && Number.isSafeInteger(status.ticket.version)) {
+        const identity = receiptIdentity(row, { status: 'SUCCESS', paymentId: status.payment.id, version: status.ticket.version, remaining });
+        await this.db.updateMeta<string[]>('cloudReceipt:' + row.terminalId, (ids = []) =>
+          ids.some(item => JSON.parse(item)[0] === row.opId) ? ids : [...ids.slice(-511), identity]);
+        if (!current()) return 'unknown';
+      }
+    }
     if (reversed) return 'reversed';
     if (status.payment.status === 'SUCCESS') return 'recorded';
     if (status.payment.status === 'FAILED' || status.payment.status === 'VOIDED') return 'failed';
