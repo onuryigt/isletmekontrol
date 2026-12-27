@@ -273,6 +273,8 @@ export class OfflineRuntime {
   private itemNames = new Map<string, string>();
   /** Yazdırma paketinin son istendiği an (10 dakikada bir tazelenir). */
   private kitAt = 0;
+  private reportFlight?: Promise<void>;
+  private revoking = new Set<string>();
   private pendingReports: SyncReport[] = [];
   /** Kilitte iptali ertelenen oturumlar (jeton → personel). */
   private revokes = new Map<string, string>();
@@ -668,6 +670,7 @@ export class OfflineRuntime {
     this.resetQueueReport();
     this.staff = { membershipId: s.staff.membershipId, name: s.staff.name };
     void this.engine.reauth(s.staff.membershipId);
+    void this.flushReports();
     void this.refreshDrawer();
   }
 
@@ -704,6 +707,7 @@ export class OfflineRuntime {
   registerToken(s: StaffSession) {
     this.tokens.set(s);
     void this.engine.reauth(s.staff.membershipId);
+    void this.flushReports();
   }
 
   setStaff(staff: { membershipId: string; name: string } | null) {
@@ -730,12 +734,14 @@ export class OfflineRuntime {
     if (this.conn.offline) return;
     for (const [token, membershipId] of [...this.revokes]) {
       if (this.outbox.entries().some((e) => e.membershipId === membershipId)) continue;
+      if (this.revoking.has(token) || !this.revokes.has(token)) continue;
+      this.revoking.add(token);
       try {
         // D1-13 ucu: `DELETE /pos/session` (jeton başlıkta).
         await this.api(null).endSession(token);
       } catch (err) {
         if (!(err instanceof ApiError) || err.status === 0 || err.status >= 500) continue; // sonra yeniden
-      }
+      } finally { this.revoking.delete(token); }
       this.revokes.delete(token);
       if (this.tokens.get(membershipId) === token) this.tokens.forget(membershipId);
     }
@@ -768,6 +774,8 @@ export class OfflineRuntime {
   setTerminal(id: string, scope?: { accountId?: string; businessId?: string }) {
     const owner = JSON.stringify([scope?.accountId, scope?.businessId, id]);
     if (id === this.terminalId && owner === this.hubOwner) return;
+    this.pendingReports = [];
+    this.reportFlight = undefined;
     this.hubOwner = owner;
     this.terminalId = id;
     if (id) this.lostWrite = this.lostWrite.then(async () => {
@@ -1255,13 +1263,28 @@ export class OfflineRuntime {
         this.ui({ type: 'moved', from: e.from, to: e.to });
         break;
       case 'drained':
-        if (!this.conn.offline) void this.finishOutage();
+        if (!this.conn.offline) void this.completeDrain();
         if (!this.conn.offline) void this.afterDrain();
-        void this.flushRevokes();
         this.tokens.prune(new Set(this.outbox.entries().map((x) => x.membershipId)), this.staff?.membershipId ?? null);
         break;
       case 'lines':
         break;
+    }
+  }
+
+  private async completeDrain() {
+    // Son raporlar aynı oturumu kullanır. Ağ takılırsa kilit iptalini bekletme.
+    const reports = this.finishOutage();
+    if (!this.revokes.size) return reports;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        Promise.allSettled([reports, this.reportQueue()]),
+        new Promise<void>(resolve => { timer = setTimeout(resolve, 3000); }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+      await this.flushRevokes();
     }
   }
 
@@ -1273,16 +1296,33 @@ export class OfflineRuntime {
     await this.flushReports();
   }
 
-  private async flushReports() {
-    while (this.pendingReports.length) {
-      const r = this.pendingReports[0];
+  private flushReports(): Promise<void> {
+    if (this.reportFlight) return this.reportFlight;
+    if (!this.pendingReports.length || this.conn.offline) return Promise.resolve();
+    const flight = this.sendReports(this.pendingReports).finally(() => {
+      if (this.reportFlight === flight) this.reportFlight = undefined;
+    });
+    this.reportFlight = flight;
+    return flight;
+  }
+
+  private async sendReports(batch: SyncReport[]) {
+    while (batch.length && batch === this.pendingReports) {
+      const r = batch[0];
+      const token = this.o.getSessionToken();
+      if (!token) return;
       try {
-        await this.api(this.o.getSessionToken()).syncReport(r);
+        await this.api(token).syncReport(r);
       } catch (err) {
-        if (err instanceof ApiError && err.status > 0 && err.status < 500) {
-          // 404 (eski sunucu) ya da reddedildi: rapor bırakılır, günlük cihazda kalır.
-        } else return;
+        if (err instanceof ApiError && [400, 404, 413, 422].includes(err.status)) {
+          // Kalıcı ret veya eski sunucu. Yalnızca yerel günlük kalır.
+          batch.shift();
+          continue;
+        }
+        if (token !== this.o.getSessionToken() && err instanceof ApiError && err.status === 401) continue;
+        return;
       }
+      if (batch !== this.pendingReports) return;
       this.pendingReports.shift();
       void this.log.add('report', `Eşitleme raporu gönderildi (${r.queued} kuyruğa alındı, ${r.sent} gönderildi, ${r.conflicts} çakışma${r.test ? ', deneme' : ''}).`);
     }

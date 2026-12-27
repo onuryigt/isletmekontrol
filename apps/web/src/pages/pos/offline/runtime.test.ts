@@ -474,3 +474,100 @@ it.each(['cloud', 'hub'] as const)('ana kasa değişince bekleyen çekim yeni ka
     expect(await rt.printReviews.list('ikinci')).toMatchObject([{ external: 'CHARGED' }]);
   } finally { rt.stop(); }
 });
+
+describe('kesinti raporu ve ertelenen oturum kapatma', () => {
+  it('aynı oturumda kuyruk boşalınca raporun yanıtını bekler ve tek rapor yollar', async () => {
+    const calls: string[] = [];
+    let release!: () => void;
+    const wait = new Promise<void>(resolve => { release = resolve; });
+    const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: new IDBFactory(), getDeviceToken: () => 'dev',
+      getSessionToken: () => 's', fetchImpl: async url => {
+        if (String(url).endsWith('/sync-reports')) { calls.push('rapor'); await wait; }
+        if (String(url).endsWith('/pos/session')) calls.push('kapat');
+        return Response.json({});
+      } });
+    try {
+      rt.setTerminal('k');
+      await rt.log.ready;
+      rt.log.beginOutage(false);
+      rt['revokes'].set('s', 'ali');
+      rt['onSyncEvent']({ type: 'drained', remaining: 0 });
+      rt['onSyncEvent']({ type: 'drained', remaining: 0 });
+      await vi.waitFor(() => expect(calls).toContain('rapor'));
+      expect(calls).toEqual(['rapor']);
+      release();
+      await vi.waitFor(() => expect(calls).toEqual(['rapor', 'kapat']));
+    } finally { release(); rt.stop(); }
+  });
+
+  it('reddedilen rapor gönderilmiş sayılmaz, yeni oturumda tekrar gönderilir', async () => {
+    let token = 'eski';
+    const reports: string[] = [];
+    const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: new IDBFactory(), getDeviceToken: () => 'dev',
+      getSessionToken: () => token, fetchImpl: async url => {
+        if (String(url).endsWith('/sync-reports')) {
+          reports.push(token);
+          if (token === 'eski') return Response.json({ message: 'Oturum kapandı' }, { status: 401 });
+        }
+        return Response.json({});
+      } });
+    try {
+      rt.setTerminal('k');
+      await rt.log.ready;
+      rt.log.beginOutage(false);
+      await rt['finishOutage']();
+      expect(rt.log.entries().some(e => e.text.includes('raporu gönderildi'))).toBe(false);
+      token = 'yeni';
+      rt.registerSession(session('ali', token));
+      await vi.waitFor(() => expect(reports).toEqual(['eski', 'yeni']));
+      await vi.waitFor(() => expect(rt.log.entries().filter(e => e.text.includes('raporu gönderildi'))).toHaveLength(1));
+    } finally { rt.stop(); }
+  });
+
+  it('işletme değişirse reddedilen raporu aynı adlı terminale göndermez', async () => {
+    const reports: string[] = [];
+    const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: new IDBFactory(), getDeviceToken: () => 'dev',
+      getSessionToken: () => 's', fetchImpl: async url => {
+        if (String(url).endsWith('/sync-reports')) {
+          reports.push('rapor');
+          return Response.json({}, { status: 403 });
+        }
+        return Response.json({});
+      } });
+    try {
+      rt.setTerminal('k', { businessId: 'ilk' });
+      await rt.log.ready;
+      rt.log.beginOutage(false);
+      await rt['finishOutage']();
+      expect(rt['pendingReports']).toHaveLength(1);
+      rt.setTerminal('k', { businessId: 'ikinci' });
+      rt.registerSession(session('veli', 's'));
+      await rt['flushReports']();
+      expect(reports).toEqual(['rapor']);
+      expect(rt.log.entries().some(e => e.kind === 'report')).toBe(false);
+    } finally { rt.stop(); }
+  });
+
+  it('rapor yanıtı takılırsa oturum kapatmayı en fazla üç saniye erteler', async () => {
+    let closed = 0;
+    let release!: () => void;
+    const wait = new Promise<void>(resolve => { release = resolve; });
+    const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: new IDBFactory(), getDeviceToken: () => 'dev',
+      getSessionToken: () => 's', fetchImpl: async url => {
+        if (String(url).endsWith('/sync-reports')) await wait;
+        if (String(url).endsWith('/pos/session')) closed++;
+        return Response.json({});
+      } });
+    try {
+      rt.setTerminal('k');
+      await rt.log.ready;
+      rt.log.beginOutage(false);
+      rt['revokes'].set('s', 'ali');
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const drain = rt['completeDrain']();
+      await vi.advanceTimersByTimeAsync(3000);
+      await drain;
+      expect(closed).toBe(1);
+    } finally { release(); vi.useRealTimers(); rt.stop(); }
+  });
+});
