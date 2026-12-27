@@ -1000,7 +1000,7 @@ it.each(['lost', 'interrupted'])('devredilen adisyon yalnız ödeme kanıtıyla 
 
 it.each([{ hidden: false }, { ticketId: 'başka' }, { type: 'ADD_ITEM' }, { clientOpId: 'başka' },
   { cashDiff: { amount: 1 } }, { payment: { ...paid.payment } },
-  ...[{ amount: 500 }, { tip: 0 }, { status: 'PENDING' }, { paymentMethodId: 'başka' }].map(change =>
+  ...[{ amount: 500 }, { tip: 0 }, { status: 'PENDING' }, { paymentMethodId: 'başka' }, { paymentMethodId: null }].map(change =>
     ({ payment: { ...transferredPayment.payment, ...change } })),
 ])('devredilen adisyon için eksik veya farklı kanıt kilidi açmaz %#', async change => {
   const { rt, query } = await setup();
