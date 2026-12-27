@@ -24,9 +24,9 @@ export class KitchenResume {
       rows.filter(row => row.id !== ticket.id || row.version > ticket.version));
   }
 
-  async list(member: string) {
+  async list(member?: string) {
     const rows = await this.db.get<KitchenIntent[]>('meta', this.key);
-    return (rows ?? []).filter(row => row.member === member);
+    return (rows ?? []).filter(row => member === undefined || row.member === member);
   }
 
   async remove(row: KitchenIntent) {

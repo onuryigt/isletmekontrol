@@ -8,6 +8,8 @@ function fixture() {
   const ticket = { id: 'tk', version: 3, number: 8, status: 'OPEN', payments: [], lines: [{ id: 'l', sent: false, quantity: 1 }] } as unknown as Ticket;
   const sends: string[] = [];
   const keys: string[] = [];
+  const reads: string[] = [];
+  const allowed = new Set(['a']);
   const open = (who = 'a', businessId = 'restaurant', control?: { token: string; onRead?: () => void }) => {
     const rt = new OfflineRuntime({ apiBase: '/api', idbFactory, getDeviceToken: () => 'd', getSessionToken: () => control?.token ?? who,
       fetchImpl: async (input, init) => {
@@ -17,7 +19,10 @@ function fixture() {
           return Response.json({ ticket: { ...ticket, version: 4 } });
         }
         if (String(input).endsWith('/tickets/tk')) {
+          const token = new Headers(init?.headers).get('x-pos-session') ?? '';
+          reads.push(token);
           control?.onRead?.();
+          if (!allowed.has(token)) return Response.json({ message: 'Yetki yok' }, { status: 403 });
           return Response.json(ticket);
         }
         return Response.json({});
@@ -40,7 +45,7 @@ function fixture() {
     await sync(rt);
     rt.stop();
   };
-  return { open, sync, closeAfterSync, ticket, sends, keys };
+  return { open, sync, closeAfterSync, ticket, sends, keys, allowed, reads };
 }
 
 it('son ekleme eşitlenince kapanan kasa yeniden açıldığında gönderim onayı ister', async () => {
@@ -103,18 +108,21 @@ it('kurtarılan ürün daha sonra kuyruk boşalsa da otomatik gitmez', async () 
   } finally { rt.stop(); }
 });
 
-it('kilit sonrası yeni görevli bekleyen ürünü gönderemez, ilk görevli tekrar görür', async () => {
+it('kilit sonrası yetkisiz görevli bekleyen ürünü gönderemez, ilk görevli tekrar görür', async () => {
   const f = fixture();
   await f.closeAfterSync();
-  const rt = f.open();
+  const control = { token: 'a' };
+  const rt = f.open('a', 'restaurant', control);
   try {
     await vi.waitFor(() => expect(rt.kitchenPending()).toEqual(['tk']));
     rt.onLock();
+    control.token = 'b';
     rt.setStaff({ membershipId: 'b', name: 'B' });
     await rt['afterDrain']();
     await rt.sendKitchen('tk');
     expect(rt.kitchenPending()).toEqual([]);
     expect(f.sends).toEqual([]);
+    control.token = 'a';
     rt.setStaff({ membershipId: 'a', name: 'A' });
     await vi.waitFor(() => expect(rt.kitchenPending()).toEqual(['tk']));
     expect(f.sends).toEqual([]);
@@ -169,5 +177,112 @@ it.each(['a', 'b'])('otomatik gönderim sırasında kilitlenince PIN girişinde 
     await rt.sendKitchen('tk');
     expect(f.sends).toEqual(['a']);
     expect(rt.kitchenPending()).toEqual([]);
+  } finally { rt.stop(); }
+});
+
+it.each(['ASK', 'AUTO'] as const)('ortak kasada eşitleme anındaki yetkili görevli için ayar korunur (%s)', async mode => {
+  const f = fixture();
+  f.allowed.add('b');
+  const rt = f.open('b');
+  rt.setPolicy({ ...rt.policy, kitchenOnSync: mode });
+  try {
+    await f.sync(rt);
+    await rt['afterDrain']();
+    expect(f.reads).toContain('b');
+    expect(f.reads).not.toContain('a');
+    if (mode === 'ASK') {
+      expect(rt.kitchenPending()).toEqual(['tk']);
+      expect(f.sends).toEqual([]);
+      await rt.sendKitchen('tk');
+    }
+    expect(f.sends).toEqual(['b']);
+    expect(rt.kitchenPending()).toEqual([]);
+  } finally { rt.stop(); }
+});
+
+it('ortak kasada erişim reddinde tek genel uyarı çıkar ve iş ilk görevliye kalır', async () => {
+  const f = fixture();
+  const rt = f.open('b');
+  const alerts: string[] = [];
+  rt.onUi(e => { if (e.type === 'toast') alerts.push(e.text); });
+  try {
+    await f.sync(rt);
+    await rt['afterDrain']();
+    await rt['afterDrain']();
+    expect(alerts).toEqual(['Mutfağa gönderilmeyen sipariş var. Adisyona erişebilen bir görevliyle giriş yapın.']);
+    expect(f.sends).toEqual([]);
+    expect(rt.kitchenPending()).toEqual([]);
+  } finally { rt.stop(); }
+  const owner = f.open();
+  try {
+    await vi.waitFor(() => expect(owner.kitchenPending()).toEqual(['tk']));
+    expect(f.sends).toEqual([]);
+  } finally { owner.stop(); }
+});
+
+it('yetkili başka görevli yeniden açılışta otomatik göndermez, onay ister', async () => {
+  const f = fixture();
+  await f.closeAfterSync();
+  f.allowed.add('b');
+  const rt = f.open('b');
+  try {
+    await vi.waitFor(() => expect(rt.kitchenPending()).toEqual(['tk']));
+    await rt['afterDrain']();
+    expect(f.sends).toEqual([]);
+    await rt.sendKitchen('tk');
+    expect(f.sends).toEqual(['b']);
+  } finally { rt.stop(); }
+});
+
+it('ortak kasada okuma sürerken görevli değişirse önceki izinle göndermez', async () => {
+  const f = fixture();
+  f.allowed.add('b');
+  const control: { token: string; onRead?: () => void } = { token: 'b' };
+  const rt = f.open('b', 'restaurant', control);
+  try {
+    await f.sync(rt);
+    control.onRead = () => {
+      delete control.onRead;
+      rt.onLock();
+      control.token = 'c';
+      rt.setStaff({ membershipId: 'c', name: 'C' });
+    };
+    await rt['afterDrain']();
+    await vi.waitFor(() => expect(f.reads).toContain('c'));
+    expect(f.sends).toEqual([]);
+    expect(rt.kitchenPending()).toEqual([]);
+  } finally { rt.stop(); }
+});
+
+it('onay sırasında yetki kalktıysa adisyonu ekrandan kaldırır ama kalıcı kaydı korur', async () => {
+  const f = fixture();
+  f.allowed.add('b');
+  const rt = f.open('b');
+  rt.setPolicy({ ...rt.policy, kitchenOnSync: 'ASK' });
+  try {
+    await f.sync(rt);
+    await rt['afterDrain']();
+    expect(rt.kitchenPending()).toEqual(['tk']);
+    f.allowed.delete('b');
+    await rt.sendKitchen('tk');
+    expect(rt.kitchenPending()).toEqual([]);
+    expect(f.sends).toEqual([]);
+    expect(await rt['kitchenStore']!.list('a')).toHaveLength(1);
+  } finally { rt.stop(); }
+});
+
+it('ortak kasada otomatik gönderimin ikinci okumasında adisyon değişirse başka ürünleri göndermez', async () => {
+  const f = fixture();
+  f.allowed.add('b');
+  const control = { token: 'b', onRead: () => { if (f.reads.length === 2) f.ticket.version++; } };
+  const rt = f.open('b', 'restaurant', control);
+  const alerts: string[] = [];
+  rt.onUi(e => { if (e.type === 'toast') alerts.push(e.text); });
+  try {
+    await f.sync(rt);
+    await rt['afterDrain']();
+    expect(alerts).toEqual(['Adisyon değişti. Mutfağa gönderilmemiş ürünleri adisyondan kontrol edin.']);
+    expect(f.reads).toHaveLength(2);
+    expect(f.sends).toEqual([]);
   } finally { rt.stop(); }
 });
