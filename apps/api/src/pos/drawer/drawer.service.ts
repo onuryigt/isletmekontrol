@@ -611,7 +611,7 @@ export class DrawerService {
         ...(applied.scope === 'shift' || query.memberId ? [w.sharedNote] : []),
       ];
       const doc = await this.receipts.document(tx, ctx, 'REPORT', { ...data, showUnit: data.showUnit || [products, lists.couriers].some(l => l.currency !== 'TRY'),
-        sections, scopeLines, products, selected, couriers: lists.couriers,
+        sections, scopeLines, products, selected, openTickets: applied.ticketState === 'OPEN', couriers: lists.couriers,
         withOptions: body.options ?? true, language }, { columns: printer.columns });
       const lines = doc.document.lines.length;
       if (lines > REPORT_MAX_LINES) throw new UnprocessableEntityException({ statusCode: 422, code: 'POS_REPORT_TOO_LONG',
