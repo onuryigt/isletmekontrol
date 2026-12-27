@@ -100,3 +100,16 @@ it('son satışların ikinci sayfası için 30 kayıt atlar ve hata alınca ayn�
   expect(page.mock.calls).toEqual([['', 'NEWEST', 30], ['', 'NEWEST', 30]]);
   expect(screen.queryByRole('button', { name: 'Daha fazla göster' })).toBeNull();
 });
+
+it('tüm sayfalar geldiğinde benzersiz bekleyenleri sayar, arama ve etkin masa toplamı değiştirmez', async () => {
+  const onCompleteCount = vi.fn();
+  const page = vi.fn().mockResolvedValueOnce({ tickets: [base, tickets[1], tickets[3]], count: 3 })
+    .mockResolvedValueOnce({ tickets: [{ ...base, id: 'z', customerName: 'Deniz' }], count: 1 });
+  render(<TicketsDrawer {...props} mode="OPEN" tickets={[base]} loadPage={page} onCompleteCount={onCompleteCount} />);
+  expect(onCompleteCount).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole('button', { name: 'Daha fazla göster' }));
+  expect(onCompleteCount).toHaveBeenCalledWith(2);
+  search('Deniz');
+  expect(await screen.findByText('Deniz')).toBeVisible();
+  expect(onCompleteCount).toHaveBeenCalledTimes(1);
+});

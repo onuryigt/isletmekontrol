@@ -19,7 +19,7 @@ import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
 import StickyNote2OutlinedIcon from '@mui/icons-material/StickyNote2Outlined';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Snackbar, Tooltip, Typography } from '@mui/material';
-import { useCallback, useContext, useEffect, useId, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 
 import { ApiError } from '../../api/client';
 import { errorText } from '../../components/common';
@@ -667,7 +667,9 @@ export function SaleScreen({
     };
   }, [loadOpen, liveHub]);
   const activeId = ticket.server?.id ?? null;
-  const openCount = openTickets.filter((t) => t.id !== activeId).length;
+  const [completeCount, setCompleteCount] = useState<number | null>(null);
+  useLayoutEffect(() => { setCompleteCount(null); }, [openTickets, activeId]);
+  const openCount = completeCount ?? openTickets.filter((t) => t.id !== activeId).length;
 
   // ---- Eylemler ----
   const openChoice = useCallback((item: SaleItem, quantity?: number, unitPrice?: number) => {
@@ -2131,6 +2133,7 @@ export function SaleScreen({
       <PaidScreen persistent={rt.db.persistent} ticket={paid} onNew={newSale} onRefund={payAllowed && !paid?.queuedClose ? (t) => netGate('iade', () => payments.refund(t))() : undefined} onReopen={payAllowed && !paid?.queuedClose ? (t) => netGate('yeniden açma', () => payments.reopen(t))() : undefined} />
       <CustomerDialog open={customerOpen} current={view?.customerLabel ?? null} onClose={() => setCustomerOpen(false)} onSave={saveCustomer} />
       <TicketsDrawer
+        onCompleteCount={drawerTickets === openTickets ? setCompleteCount : undefined}
         mode={drawer}
         tickets={drawerTickets}
         transferred={transferred}

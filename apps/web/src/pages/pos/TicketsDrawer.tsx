@@ -35,6 +35,7 @@ export function TicketsDrawer(props: DrawerProps) {
 function TicketList({
   mode,
   loadPage,
+  onCompleteCount,
   transferred,
   tickets,
   loading,
@@ -90,6 +91,11 @@ function TicketList({
   const byId = new Map(local.map(t => [t.id, t]));
   for (const row of current?.rows ?? []) if (!open || row.id !== activeId) byId.set(row.id, row);
   const rows = [...byId.values()].filter(row => !transferred?.has(row.id));
+  // Yalnız son sayfası gelen süzülmemiş açık liste genel sayacı günceller.
+  const complete = open && !term && current && !current.more && !current.busy && !current.error;
+  useEffect(() => {
+    if (complete) onCompleteCount?.(rows.length);
+  }, [complete, onCompleteCount, rows.length]);
   const searching = !!loadPage && !current && (!!term || order !== 'NEWEST');
   const time = (row: Ticket) => Date.parse(open ? row.openedAt : row.closedAt ?? row.openedAt);
   if (sort === 'total' || sort === 'low') rows.sort((a, b) => sort === 'low' ? a.total - b.total : b.total - a.total);
@@ -202,6 +208,7 @@ function TicketList({
 
 interface DrawerProps {
   loadPage?: LoadPage;
+  onCompleteCount?: (count: number) => void;
   transferred?: ReadonlySet<string>;
   mode: DrawerMode | null;
   tickets: Ticket[] | null;
