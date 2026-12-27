@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../db/prisma.service';
 import { API_LOG_RETENTION_DAYS } from './api-access.service';
 import { WRITE_REQUEST_RETENTION_DAYS } from './catalog-write.service';
+import { CHANNEL_REQUEST_RETENTION_DAYS } from '../pos/delivery/channel-requests';
 import { WEBHOOK_RETENTION_DAYS } from './webhooks.service';
 
 /**
@@ -20,7 +21,7 @@ export class ApiAccessScheduler implements OnApplicationBootstrap, OnApplication
   onApplicationBootstrap() {
     const hours = Number(process.env.API_LOG_PRUNE_HOURS ?? 0);
     if (!Number.isFinite(hours) || hours <= 0) return;
-    this.timer = setInterval(() => void this.prune().then(() => this.pruneWebhooks()).then(() => this.pruneWriteRequests()), hours * 3_600_000);
+    this.timer = setInterval(() => void this.prune().then(() => this.pruneWebhooks()).then(() => this.pruneWriteRequests()).then(() => this.pruneChannelRequests()), hours * 3_600_000);
     this.timer.unref();
   }
 
@@ -36,6 +37,11 @@ export class ApiAccessScheduler implements OnApplicationBootstrap, OnApplication
   /** `Idempotency-Key` ile gelen yazma isteklerinin yanıtları 30 gün tutulur. */
   pruneWriteRequests(now = new Date()) {
     return this.pruneParts('Eski yazma istekleri', new Date(now.getTime() - WRITE_REQUEST_RETENTION_DAYS * 86_400_000), (before) => Prisma.sql`SELECT api_write_requests_prune(${before}::timestamp) AS n`);
+  }
+
+  /** Yemek platformuna giden isteklerin kaydı 30 gün tutulur. */
+  pruneChannelRequests(now = new Date()) {
+    return this.pruneParts('Eski platform istekleri', new Date(now.getTime() - CHANNEL_REQUEST_RETENTION_DAYS * 86_400_000), (before) => Prisma.sql`SELECT pos_channel_requests_prune(${before}::timestamp) AS n`);
   }
 
   private async pruneParts(what: string, before: Date, sql: (before: Date) => Prisma.Sql) {

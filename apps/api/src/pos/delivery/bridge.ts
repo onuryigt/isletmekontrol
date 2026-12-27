@@ -116,18 +116,21 @@ export class MarketplaceBridge implements DeliveryPlatform {
       headers['Idempotency-Key'] = createHash('sha256')
         .update(JSON.stringify([platform, remoteBranch, body.externalId, body.action])).digest('hex');
     }
+    let code = 'UNREACHABLE';
     try {
       const response = await this.transport(this.base + path, {
         method: body ? 'POST' : 'GET', redirect: 'error', cache: 'no-store', headers,
         body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(4000),
       });
+      code = response.status === 200 ? 'INVALID_REPLY' : `HTTP_${response.status}`;
       const data = await parseReply(response);
       if (!object(data) || data.platform !== platform || data.remoteBranch !== remoteBranch || data.ok !== true ||
           (body && (data.externalId !== body.externalId || data.action !== body.action))) throw malformed();
       return data;
-    } catch {
+    } catch (e) {
+      if ((e as Error)?.name === 'TimeoutError') code = 'TIMEOUT';
       // Neither raw upstream errors nor credentials are safe for a terminal.
-      throw new BadGatewayException(body ? 'Platform onayı doğrulanamadı. Tekrar denemeden önce sipariş durumunu kontrol edin.' : 'Platform yanıtı doğrulanamadı. Şube ve bağlantıyı kontrol edin.');
+      throw new BadGatewayException(body ? 'Platform onayı doğrulanamadı. Tekrar denemeden önce sipariş durumunu kontrol edin.' : 'Platform yanıtı doğrulanamadı. Şube ve bağlantıyı kontrol edin.', { cause: code });
     }
   }
 

@@ -1,5 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { PrismaService } from '../src/db/prisma.service';
+import * as receipts from '../src/pos/delivery/marketplace-receipts';
 import { MarketplaceClock } from '../src/pos/delivery/marketplace-clock';
 import { createTestApp } from './helpers';
 import { deliveryKit, type DeliveryKit } from './pos-delivery-kit';
@@ -170,6 +171,24 @@ describe('Kasa kapalıyken pazaryeri takibi', () => {
     expect((await sync(platform)).body.imported).toBe(1);
     expect((await sync(platform)).body.imported).toBe(0);
     expect(await status(platform)).toMatchObject({ waiting: 0 });
+  });
+
+  it('gelen siparişi biz kaydedemezsek istek kaydında ayrı neden görünür, düzelince sayım bozulmaz', async () => {
+    const platform = 'MIGROS';
+    await connect(platform, true);
+    batch = { orders: [order('SAVE-7')] };
+    const broken = jest.spyOn(receipts, 'recordReceipts').mockRejectedValueOnce(new Error('veritabanı ayrıntısı'));
+    await run(platform);
+    broken.mockRestore();
+    expect(await status(platform)).toMatchObject({ failed: true });
+    await app.get(PrismaService).settleBackground();
+    const log = async () => (await a.api.get('/pos/delivery-platforms/requests?platform=MIGROS&kind=ORDERS').expect(200)).body.items;
+    expect((await log()).slice(0, 2)).toMatchObject([
+      { ok: false, code: 'NOT_SAVED', reason: 'Gelen sipariş kaydedilemedi.' }, { ok: true, orders: ['SAVE-7'] }]);
+    await run(platform);
+    await app.get(PrismaService).settleBackground();
+    expect((await log())[0]).toMatchObject({ ok: true, orders: ['SAVE-7'] });
+    expect(JSON.stringify(await log())).not.toMatch(/veritabanı ayrıntısı|mock-watch-secret|Az pişmiş/);
   });
 
   it('başka hesabın iş anahtarıyla okuma yapmaz ve kayıtları göstermeden yalıtır', async () => {

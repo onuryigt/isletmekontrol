@@ -384,6 +384,7 @@ model Account {
   giftCardEntries PosGiftCardEntry[]
   giftCardCodes PosGiftCardCode[]
   memberExternalCodes MemberExternalCode[]
+  posChannelRequests PosChannelRequest[]
 
   @@map("accounts")
 }
@@ -558,6 +559,7 @@ model Branch {
   posDeliverySettingsRows PosDeliverySettings[]
   posChannelPriceRows PosChannelPrice[]
   posChannelCommissions PosChannelCommission[]
+  posChannelRequests PosChannelRequest[]
   posCustomerRows PosCustomer[]
   posReservationRows PosReservation[]
   posAddressRows PosAddress[]
@@ -10783,6 +10785,31 @@ model PosChannelCommission {
   @@unique([branchId, platform, validFrom], map: "pos_channel_commissions_day_key")
   @@index([accountId, branchId])
   @@map("pos_channel_commissions")
+}
+
+/// Yemek platformuna giden isteğin sonucu; müşteri, tutar ve anahtar yazılmaz. 30 gün tutulur.
+model PosChannelRequest {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  account    Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branchId   String   @map("branch_id") @db.Uuid
+  branch     Branch   @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade, map: "pos_channel_requests_branch_fkey")
+  platform   String
+  kind       String
+  ok         Boolean
+  code       String?
+  message    String?
+  orderRefs  String[] @default([]) @map("order_refs")
+  durationMs Int      @map("duration_ms")
+  /// Aynı sonuç yinelendikçe artar; `createdAt` ilk, `lastAt` son görüldüğü andır.
+  repeats    Int      @default(1)
+  createdAt  DateTime @default(now()) @map("created_at")
+  lastAt     DateTime @default(now()) @map("last_at")
+
+  @@index([accountId, lastAt])
+  @@index([branchId, platform, kind, lastAt], map: "pos_channel_requests_last_idx")
+  @@index([lastAt])
+  @@map("pos_channel_requests")
 }
 
 model PosChannelPrice {
