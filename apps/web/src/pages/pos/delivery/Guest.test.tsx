@@ -306,6 +306,12 @@ it('çağrı alıcısı yoksa QR menüden aynı işletmenin bildirim ayarına y�
   click('Garson çağırma');
   expect(screen.queryByRole('alert')).toBeNull();
   click('Garson çağırma');
+  view.rerender(<MenuSettings p={{ ...p, fallbackReceivers: ['Ön kasa'] }} {...props} />);
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByText(/Ön kasa/)).toBeVisible();
+  view.rerender(<MenuSettings p={{ ...p, receivers: ['Mutfak'], fallbackReceivers: ['Ön kasa'] }} {...props} />);
+  expect(screen.getByText(/Ön kasa/)).toBeVisible();
+  expect(screen.getByText(/Mutfak.*Ön kasa/)).toBeVisible();
   view.rerender(<MenuSettings p={{ ...p, receivers: ['Ana kasa'] }} {...props} />);
   expect(screen.queryByRole('alert')).toBeNull();
   expect(screen.getByText(/Ana kasa/)).toBeVisible();

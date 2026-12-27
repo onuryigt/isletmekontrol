@@ -200,6 +200,8 @@ export type CodeFormat = 'pdf' | 'svg' | 'zip';
 export function MenuSettings({ p, save, download, upload, businessId }: { businessId?: string; download: (card?: string, format?: CodeFormat) => void; upload: (file: File) => Promise<string> } & SettingsProps) {
   const q = p.qr;
   const [calls, setCalls] = useState(!!q.calls);
+  const fallback = p.fallbackReceivers ?? [];
+  const receivers = [...p.receivers, ...fallback.map(name => name + ' (' + translate('Otomatik') + ')')];
   const preferences = new URLSearchParams({ ayar: 'waiterCalls' });
   if (businessId) preferences.set('isletme', businessId);
   const [products, setProducts] = useState(q.products);
@@ -240,7 +242,7 @@ export function MenuSettings({ p, save, download, upload, businessId }: { busine
       </div>
       <small>{translate('Wi-Fi karekodu şubenin Yazdırma ayarlarındaki Wi-Fi ağlarından üretilir; ağ adı ve şifre menüde herkese görünür.')}</small>
       <small>{translate('Ad zorunluysa misafir yalnız adını yazar (telefon istenmez); ad mutfak fişinde ve adisyonda satır notunun başında görünür.')}</small>
-      {calls && !p.receivers.length ? (
+      {calls && !receivers.length ? (
         <div role="alert" className="card call-receivers">
           <strong>{translate('Uyarı')} · {translate('Bildirim alan terminaller')} · {translate('Henüz yok')}</strong>
           <a href={`/panel/satis-ekrani/ayarlar?${preferences}`} target="_blank" rel="noopener noreferrer">
@@ -249,7 +251,7 @@ export function MenuSettings({ p, save, download, upload, businessId }: { busine
           </a>
         </div>
       ) : (
-        <small>{translate('Bildirim alan terminaller')} · {p.receivers.join(', ') || translate('Henüz yok')} · <a href={`/panel/satis-ekrani/ayarlar?${preferences}`} target="_blank" rel="noopener noreferrer">{translate('Terminal tercihleri')}</a></small>
+        <small>{translate('Bildirim alan terminaller')} · {receivers.join(', ') || translate('Henüz yok')} · <a href={`/panel/satis-ekrani/ayarlar?${preferences}`} target="_blank" rel="noopener noreferrer">{translate('Terminal tercihleri')}</a></small>
       )}
       <div className="grid">
         <label>{translate('Mutfak açılışı')}<input type="time" name="start" defaultValue={q.start} required /></label>

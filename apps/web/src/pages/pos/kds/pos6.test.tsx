@@ -475,3 +475,43 @@ it('ikinci pencere masalara dönünce sepeti temizler ve slaytları bağlı tuta
   await tick(6500);
   expect(sent.mock.calls.map(([message]) => message.mode)).toEqual(['CART', 'CART', 'CART']);
 });
+
+it('garson çağrısı için sunucunun seçtiği kasayı kullanır, alıcı değişince listeyi temizler', async () => {
+  const kitchenGet = vi.fn(async (path: string) => path === 'waiter-calls'
+    ? { calls: [{ id: 'c', status: 'OPEN', tableId: 't', tableName: 'Bahçe 3', kindLabel: 'Su' }] }
+    : { printers: [], indicator: {}, warnings: [] });
+  const station = { kitchenGet, streamHeaders: () => ({}) } as unknown as PosApi;
+  render(<KitchenEvents api={station} settings={{ waiterCalls: false } as PosSettingsValues}>{null}</KitchenEvents>);
+  await tick();
+  expect(kitchenGet).not.toHaveBeenCalledWith('waiter-calls');
+  event('hello', { waiterCalls: true, waiterCallBell: false });
+  await tick();
+  expect(screen.getByText(/Bahçe 3/)).toBeVisible();
+  event('settings', { waiterCalls: false });
+  await tick();
+  expect(screen.queryByText(/Bahçe 3/)).toBeNull();
+  kitchenGet.mockClear();
+  await tick(10001);
+  expect(kitchenGet).not.toHaveBeenCalledWith('waiter-calls');
+});
+
+it('çağrı yönlendirme zili açmaz, yeni zil ve alıcı bilgisi aynı akışta uygulanır', async () => {
+  const deviceScreen = await import('../deviceScreen');
+  const ring = vi.spyOn(deviceScreen, 'ring').mockImplementation(() => {});
+  const station = { kitchenGet: async () => ({ calls: [] }), streamHeaders: () => ({}) } as unknown as PosApi;
+  render(<KitchenEvents api={station} settings={{ waiterCalls: true, waiterCallBell: true } as PosSettingsValues}>{null}</KitchenEvents>);
+  await tick();
+  const created = () => event('waiter_call', { data: { action: 'CREATED' } });
+  event('hello', { waiterCalls: true, waiterCallBell: false });
+  created();
+  await tick();
+  expect(ring).not.toHaveBeenCalled();
+  event('settings', { waiterCalls: true, waiterCallBell: true });
+  created();
+  await tick();
+  expect(ring).toHaveBeenCalledTimes(1);
+  event('settings', { waiterCalls: false, waiterCallBell: true });
+  created();
+  await tick();
+  expect(ring).toHaveBeenCalledTimes(1);
+});
