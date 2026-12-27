@@ -98,3 +98,35 @@ it.each([['ali', true], ['ayşe', false]] as const)(
     expect(accepted).toEqual(visible ? [latest] : []);
   },
 );
+
+it('sipariş geldikçe ilk sayfa kayarsa eski masaları atlamadan ve tekrarsız okur', async () => {
+  const ticket = (n: number): Ticket => ({
+    ...page[0], id: String(n).padStart(4, '0'), openedAt: new Date(Math.floor(n / 2) * 1000).toISOString(),
+  });
+  const list = Array.from({ length: 205 }, (_, i) => ticket(i));
+  const ordered = (oldest: boolean) => [...list].sort((a, b) =>
+    (oldest ? 1 : -1) * (Date.parse(a.openedAt) - Date.parse(b.openedAt)) || a.id.localeCompare(b.id));
+  const listTickets = vi.fn(async (_view: string, options?: { skip: number; sort: string }) => {
+    const offset = options?.skip ?? 0;
+    const result = ordered(options?.sort === 'OLDEST').slice(offset, offset + 100);
+    list.push(ticket(list.length));
+    return result;
+  });
+  const result = await readOpenTickets({ listTickets }, () => true);
+  list.pop(); // Son yanıt hazırlandıktan sonra gelen kayıt bu okumaya dahil değil.
+  expect(result?.length).toBe(list.length);
+  expect(result?.map(row => row.id)).toEqual(ordered(false).map(row => row.id));
+  expect(listTickets.mock.calls.length).toBeLessThanOrEqual(5);
+});
+
+it('eski hesaptan başlayan ikinci denemede bir masa kapanırsa eksik kopyayı yazdırmaz', async () => {
+  const listTickets = vi.fn()
+    .mockResolvedValueOnce(page)
+    .mockResolvedValueOnce([page[98], page[99]])
+    .mockResolvedValueOnce([...page].reverse())
+    .mockResolvedValueOnce([]);
+  expect(await readOpenTickets({ listTickets }, () => true)).toBeNull();
+  expect(listTickets).toHaveBeenNthCalledWith(3, 'OPEN', { q: '', sort: 'OLDEST', skip: 0 });
+  expect(listTickets).toHaveBeenNthCalledWith(4, 'OPEN', { q: '', sort: 'OLDEST', skip: 99 });
+  expect(listTickets).toHaveBeenCalledTimes(4);
+});
