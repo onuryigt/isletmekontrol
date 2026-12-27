@@ -10,7 +10,7 @@ import { istDay } from './pos5-kit';
 
 jest.setTimeout(180_000);
 
-const ALL = ['CUSTOMERS_WRITE', 'ORDERS_WRITE', 'TICKETS_WRITE', 'TICKETS_PAY'];
+const ALL = ['CUSTOMERS_WRITE', 'ORDERS_WRITE', 'TICKETS_WRITE', 'TICKETS_PAY', 'TICKETS_CANCEL'];
 
 describe('dış programdan sipariş, adisyon ve müşteri', () => {
   let k: Till;
@@ -73,7 +73,8 @@ describe('dış programdan sipariş, adisyon ve müşteri', () => {
     const calls: [string, string, object][] = [
       ['CUSTOMERS_WRITE', 'customers', {}], ['CUSTOMERS_WRITE', 'customers/find', {}], ['ORDERS_WRITE', 'orders', {}],
       ['TICKETS_WRITE', 'tickets', {}], ['TICKETS_WRITE', `tickets/${randomUUID()}/items`, {}], ['TICKETS_WRITE', `tickets/${randomUUID()}/note`, {}],
-      ['TICKETS_PAY', `tickets/${randomUUID()}/close`, {}],
+      ['TICKETS_WRITE', `tickets/${randomUUID()}/lock`, { seconds: 1 }], ['TICKETS_WRITE', `tickets/${randomUUID()}/unlock`, { x: 1 }],
+      ['TICKETS_PAY', `tickets/${randomUUID()}/close`, {}], ['TICKETS_CANCEL', `tickets/${randomUUID()}/cancel`, {}],
     ];
     const wide = await newKey({ dataGroups: ['SALES', 'STAFF', 'STOCK', 'CATALOG_WRITE'] });
     for (const [group, path, body] of calls) {
@@ -85,6 +86,7 @@ describe('dış programdan sipariş, adisyon ve müşteri', () => {
     await request(k.app.getHttpServer()).get('/v1/branches').set('Authorization', `Bearer ${old}`).expect(200);
     for (const group of ALL) await api().post('/api-access/keys').send({ name: 'Olmaz', scope: 'READ', dataGroups: [group] }).expect(400);
     expect((await api().get('/api-access/keys').expect(200)).body.acceptsOrderGroups).toBe(true);
+    expect((await api().get('/api-access/keys').expect(200)).body.acceptsTicketCancel).toBe(true);
   });
 
   it('müşteri ve paket siparişi bir kez açılır, fiyat sunucudan gelir, mutfağa pano onayıyla gider', async () => {
@@ -222,6 +224,97 @@ describe('dış programdan sipariş, adisyon ve müşteri', () => {
     t = (await M().get('/pos/tickets/' + t.id).expect(200)).body;
     await k.pay(t, methods.cash);
     expect((await post(`tickets/${t.id}/note`, { note: 'Geç kaldı' }).expect(409)).body.code).toBe('TICKET_CLOSED');
+  });
+
+  it('adisyon dışarıdan iptal edilir: sebep listeden, stok geri döner, ödenmiş ve onay isteyen adisyon iptal edilmez', async () => {
+    const { A, items, methods } = k;
+    const { cancelReasons } = (await get('tickets/options?branchId=' + A.branchId).expect(200)).body;
+    expect(cancelReasons).toContainEqual({ name: 'Müşteri ayrıldı', needsNote: false });
+    const before = await cups();
+    const { ticketId: id } = await openTicket();
+    expect(await cups()).toBe(before - 1);
+    const body = { reason: 'Müşteri ayrıldı', note: 'Telefonla vazgeçti', expectedTotal: 20 };
+    const refused = async (b: object, code: string, status: number, opts = {}) => expect((await post(`tickets/${id}/cancel`, b, opts).expect(status)).body.code).toBe(code);
+    await refused({ ...body, reason: 'Uydurma' }, 'POS_REASON_INVALID', 400);
+    await refused({ ...body, reason: undefined }, 'VALIDATION', 400);
+    await refused({ reason: body.reason }, 'VALIDATION', 400);
+    await refused({ ...body, expectedTotal: 19 }, 'TOTAL_CHANGED', 409);
+    for (const by of [other, foreign]) await refused(body, 'NOT_FOUND', 404, { key: by });
+
+    // Onay kuralı dış programı da bağlar; onay kasada verilir.
+    const [rule] = await sql(`INSERT INTO pos_approval_rules (id, account_id, business_id, action, enabled, threshold, updated_at) VALUES (gen_random_uuid(), $1, $2, 'TICKET_CANCEL', true, 0, now())
+      ON CONFLICT DO NOTHING RETURNING id`, [A.accountId, A.businessId]);
+    expect(rule).toBeDefined();
+    await refused(body, 'APPROVAL_REQUIRED', 409);
+    await sql('DELETE FROM pos_approval_rules WHERE id = $1', [rule.id]);
+
+    const op = randomUUID();
+    const done = await Promise.all([post(`tickets/${id}/cancel`, body, { op }), post(`tickets/${id}/cancel`, body, { op })]);
+    expect(done.map((r) => [r.status, r.body.status, r.body.remaining])).toEqual([[200, 'CANCELLED', 0], [200, 'CANCELLED', 0]]);
+    expect(done.map((r) => r.body.replayed).sort()).toEqual([false, true]);
+    expect(await sql('SELECT status, cancel_reason, cancel_note, cancelled_by_name FROM pos_tickets WHERE id = $1', [id])).toEqual([
+      { status: 'CANCELLED', cancel_reason: 'Müşteri ayrıldı', cancel_note: 'Telefonla vazgeçti', cancelled_by_name: 'Dış program: Çağrı merkezi' },
+    ]);
+    expect(await sql("SELECT amount FROM pos_ticket_events WHERE ticket_id = $1 AND type = 'CANCEL_TICKET'", [id])).toEqual([{ amount: 2_000 }]);
+    expect(await cups()).toBe(before);
+    await refused(body, 'TICKET_CLOSED', 409);
+
+    // Parası alınmış adisyon.
+    const t = await k.ticketWith(k.M(), [[items.cay, 2]]);
+    await k.kit.cmd(k.M(), t, { type: 'PAY', paymentMethodId: methods.card.id, mode: 'AMOUNT', amount: 1_000 });
+    await k.M().post(`/pos/tickets/${t.id}/unlock`).send({}).expect(200);
+    expect((await post(`tickets/${t.id}/cancel`, { ...body, expectedTotal: 40 }).expect(409)).body.code).toBe('POS_TICKET_PAID');
+    const paid = (await k.M().get('/pos/tickets/' + t.id).expect(200)).body;
+    await k.kit.cmd(k.M(), paid, { type: 'PAYMENT_VOID', paymentId: paid.payments[0].id, reason: 'Yanlış yöntem' });
+    const free = (await k.M().get('/pos/tickets/' + t.id).expect(200)).body;
+    await k.kit.cmd(k.M(), free, { type: 'CANCEL_TICKET', reason: 'Müşteri ayrıldı' });
+  });
+
+  it('dış programın tuttuğu adisyona kasa ve başka program yazamaz; kendisi yazar, bırakınca ya da süre dolunca açılır', async () => {
+    const { A, items } = k;
+    const rival = await newKey({ name: 'Başka program', dataGroups: ALL, branchIds: [A.branchId] });
+    const { ticketId: id } = await openTicket();
+    const lockedFor = async (seconds: number) => {
+      const from = Date.now();
+      const { body } = await post(`tickets/${id}/lock`, { seconds }).expect(200);
+      expect(Date.parse(body.lockedUntil) - from).toBeGreaterThanOrEqual(seconds * 1000);
+      expect(Date.parse(body.lockedUntil) - from).toBeLessThan(seconds * 1000 + 20_000);
+    };
+    await lockedFor(60);
+    await lockedFor(300);
+    await post(`tickets/${id}/lock`, { seconds: 301 }).expect(400);
+
+    const view = (await k.M().get('/pos/tickets/' + id).expect(200)).body;
+    expect(view.lock).toMatchObject({ name: 'Dış program: Çağrı merkezi', terminalId: null });
+    const till = () => k.M().post(`/pos/tickets/${id}/commands`).send({ clientOpId: randomUUID(), version: view.version, type: 'ADD_ITEM', menuItemId: items.cay, quantity: 1 });
+    expect((await till().expect(409)).body.code).toBe('TICKET_LOCKED');
+    expect((await k.M().post(`/pos/tickets/${id}/lock`).send({}).expect(409)).body.code).toBe('TICKET_LOCKED');
+    for (const [path, body] of [['lock', {}], ['items', { items: [line(items.cay)] }], ['cancel', { reason: 'Müşteri ayrıldı', expectedTotal: 20 }]] as const) {
+      expect((await post(`tickets/${id}/${path}`, body, { key: rival }).expect(409)).body.code).toBe('TICKET_LOCKED');
+    }
+    expect((await post(`tickets/${id}/unlock`, {}, { key: rival }).expect(200)).body.released).toBe(false);
+
+    // Tutan program ürün ekler; kira ve süresi aynen kalır.
+    expect((await post(`tickets/${id}/items`, { items: [line(items.cay)] }).expect(200)).body.total).toBe(40);
+    const after = (await k.M().get('/pos/tickets/' + id).expect(200)).body;
+    expect(after.lock.expiresAt).toBe(view.lock.expiresAt);
+    expect((await post(`tickets/${id}/unlock`, {}).expect(200)).body).toMatchObject({ status: 'OPEN', released: true });
+    expect((await k.M().post(`/pos/tickets/${id}/lock`).send({}).expect(200)).body.ticket.lock.name).toMatch(/^Mine/);
+    // Kasada açıkken dış program alamaz ve kasanın kirasını bırakamaz.
+    expect((await post(`tickets/${id}/lock`, {}).expect(409)).body.code).toBe('TICKET_LOCKED');
+    expect((await post(`tickets/${id}/unlock`, {}).expect(200)).body.released).toBe(false);
+    expect((await post(`tickets/${id}/cancel`, { reason: 'Müşteri ayrıldı', expectedTotal: 40 }).expect(409)).body.code).toBe('TICKET_LOCKED');
+    await k.M().post(`/pos/tickets/${id}/unlock`).send({}).expect(200);
+
+    // Süre dolunca kasa beklemeden alır.
+    await lockedFor(10);
+    await sql("UPDATE pos_tickets SET lock_expires_at = now() at time zone 'utc' - interval '1 second' WHERE id = $1", [id]);
+    await k.M().post(`/pos/tickets/${id}/lock`).send({}).expect(200);
+    await k.M().post(`/pos/tickets/${id}/unlock`).send({}).expect(200);
+    // İptal kirayı da kaldırır.
+    await lockedFor(10);
+    await post(`tickets/${id}/cancel`, { reason: 'Müşteri ayrıldı', expectedTotal: 40 }).expect(200);
+    expect(await sql('SELECT status, lock_membership_id FROM pos_tickets WHERE id = $1', [id])).toEqual([{ status: 'CANCELLED', lock_membership_id: null }]);
   });
 
   it('masa, kart, yazarkasa ve gün sonu kuralları aynı kalır', async () => {

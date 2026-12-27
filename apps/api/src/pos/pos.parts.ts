@@ -202,7 +202,8 @@ import { KioskSettingsController } from './qr/kiosk-settings.controller';
 (POS_CONTROLLERS as unknown[]).push(KioskSettingsController);
 // Üye uygulamasındaki menünün şube ayarı (panel).
 import { AppSettingsController } from './qr/app-settings.controller';
-(POS_CONTROLLERS as unknown[]).push(AppSettingsController);
+import { SalesCounterController } from './qr/sales-counter.controller';
+(POS_CONTROLLERS as unknown[]).push(AppSettingsController, SalesCounterController);
 // Ürün etiketleri (misafir menüsünde süzgeç).
 import { ItemTagsController } from './qr/item-tags.controller';
 import { ItemTagsService } from './qr/item-tags';
@@ -228,6 +229,12 @@ import { CorporatePanelController, CorporateTerminalController } from './corpora
 import { CorporateService } from './corporate/corporate.service';
 (POS_CONTROLLERS as unknown[]).push(CorporatePanelController, CorporateTerminalController);
 (POS_PROVIDERS as unknown[]).push(CorporateService);
+
+// Hediye ve ön ödemeli kart (docs/sozlesme/hediye-karti.md)
+import { GiftCardPanelController, GiftCardTerminalController } from './gift-cards/gift-cards.controller';
+import { GiftCardsService } from './gift-cards/gift-cards.service';
+(POS_CONTROLLERS as unknown[]).push(GiftCardPanelController, GiftCardTerminalController);
+(POS_PROVIDERS as unknown[]).push(GiftCardsService);
 
 // Üstünlük turu (menü): ön izleme, şube fiyat matrisi, versiyon ulaşma durumu, seçenek satışları, zamanlı tükendi açılışı.
 import { PosMenuInsightsController } from './menu-insights.controller';

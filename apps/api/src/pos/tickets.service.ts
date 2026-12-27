@@ -1027,13 +1027,7 @@ export class PosTicketsService {
       const t = await this.load(tx, ctx, id);
       if (t.status !== 'OPEN') throw closedError(t);
       if (t.channel && t.channel !== 'QR_ORDER') throw new ConflictException('Paket adisyonu düzenleme kirası almaz.');
-      const device = await tx.posFiscalTicket.findFirst({
-        where: { accountId: ctx.accountId, branchId: ctx.branchId, ticketId: t.id, state: 'BUSY' },
-        select: { owner: true },
-      });
-      if (device) throw new HttpException({
-        statusCode: 423, code: 'TICKET_FISCAL_LOCKED', message: device.owner || tmsg('Cihaz işlem yapıyor.'),
-      }, 423);
+      await this.assertDeviceIdle(tx, ctx, t.id);
       const now = new Date();
       const held = lockView(t, now.getTime());
       let lost: { terminalId: string | null; sameStaff: boolean } | null = null;
@@ -1060,6 +1054,31 @@ export class PosTicketsService {
     }
     if (res.changed) this.events.publish(ctx.branchId, { type: 'ticket', ticketId: id, tableId: res.ticket.tableId, version: res.ticket.version });
     return { ticket: res.ticket };
+  }
+
+  private async assertDeviceIdle(tx: Tx, ctx: StaffCtx, ticketId: string) {
+    const device = await tx.posFiscalTicket.findFirst({
+      where: { accountId: ctx.accountId, branchId: ctx.branchId, ticketId, state: 'BUSY' },
+      select: { owner: true },
+    });
+    if (device) throw new HttpException({
+      statusCode: 423, code: 'TICKET_FISCAL_LOCKED', message: device.owner || tmsg('Cihaz işlem yapıyor.'),
+    }, 423);
+  }
+
+  /**
+   * Dış programın kirası (docs/sozlesme/dis-siparis.md). `holder` personel değil, anahtarın kimliğidir:
+   * kasa adisyonu salt okunur açar, devralma yetkisi olan yine devralır. `until: null` bırakır.
+   * Çağıran satırı kilitlemiş ve kiranın kendisinde ya da boşta olduğunu denetlemiştir.
+   */
+  async holdIn(tx: Tx, ctx: StaffCtx, t: TicketView, holder: string, until: Date | null): Promise<TicketView> {
+    if (until) await this.assertDeviceIdle(tx, ctx, t.id);
+    await tx.posTicket.update({
+      where: { id: t.id },
+      data: until ? { lockMembershipId: holder, lockName: ctx.staffName, lockTerminalId: null, lockTerminalName: null, lockSince: t.lock?.since ?? new Date(), lockExpiresAt: until } : NO_LOCK,
+    });
+    onCommit(() => this.events.publish(ctx.branchId, { type: 'ticket', ticketId: t.id, tableId: t.tableId, version: t.version }));
+    return ticketView(await this.load(tx, ctx, t.id));
   }
 
   /** Kirayı bırak (adisyondan çıkınca, ekran kilitlenince). Yalnız kendi kirası; değilse dokunmaz. */

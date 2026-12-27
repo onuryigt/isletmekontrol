@@ -16,6 +16,7 @@ import { Prisma } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
 import { bucketKey, buckets, type BucketSize } from '../reports/buckets';
+import { ITEM_UNITS } from '../sales/item-units';
 
 /** Günler toplanınca dönemi veren sayılar. */
 export const ADDITIVE = [
@@ -155,6 +156,19 @@ export async function paymentSummary(tx: Tx, businessId: string, tz: string, fro
     count: r.count, total: r.amount, payers: r.payers, average: r.count ? Math.round(r.amount / r.count) : null,
     refunds: r.refunds, refundTotal: r.refunded, net: r.amount - r.refunded, pendingRefunds: r.pending, pendingRefundTotal: r.pending_amount,
   };
+}
+
+/** Uygulama siparişlerinde satılan ürünler, iadesi düşülmüş; çok satan önce. Ortak adisyon bir kez sayılır, ciro dışı satırın tutarı yazılmaz. */
+export async function appProducts(tx: Tx, businessId: string, tz: string, from: string, to: string): Promise<{ product: string; quantity: number; revenue: number }[]> {
+  return tx.$queryRaw(Prisma.sql`
+    WITH RECURSIVE ${ORDERS(businessId, tz)},
+    live AS (SELECT DISTINCT ON (ticket_id) ticket_id, sale_id, day FROM orders WHERE state = 'DONE' AND sale_id IS NOT NULL ORDER BY ticket_id, day, id),
+    moves AS (
+      SELECT sale_id, day, 1 AS sign FROM live
+      UNION ALL SELECT s.id, s.business_date, -1 FROM live l JOIN pos_refunds r ON r.ticket_id = l.ticket_id JOIN sales s ON s.id = r.sale_id AND s.type = 'RETURN' AND s.status = 'COMPLETED')
+    SELECT i.name AS product, SUM(m.sign * ${ITEM_UNITS})::float8 AS quantity, SUM(m.sign * CASE WHEN i.non_revenue THEN 0 ELSE i.total END)::float8 AS revenue
+    FROM moves m JOIN sale_items i ON i.sale_id = m.sale_id WHERE ${range(Prisma.sql`m.day`, from, to)}
+    GROUP BY i.name HAVING SUM(m.sign * ${ITEM_UNITS}) > 0 ORDER BY quantity DESC, revenue DESC, product`);
 }
 
 /** Uygulamayı kullanan üyelerin dönemdeki ilk satışını yapan personel: üye başına ilk tamamlanmış satış, satışın iş gününde. */

@@ -1,5 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import sharp from 'sharp';
 
+import { uploadRoot } from '../src/workforce/task-photo-storage';
 import { kitchenApp, kitchenSetup, printJobs } from './pos6-kit';
 
 jest.setTimeout(120_000);
@@ -82,6 +86,33 @@ describe('Kasanın bağlantı yokken bastığı fişler', () => {
     expect((await jobsOf(t.id)).sort()).toEqual([['KITCHEN', 'Fırın yazıcısı', 'PRINTED'], ['RECEIPT', 'Kasa yazıcısı', 'PRINTED']]);
     const after = (await k.db.query(`SELECT count(*)::int AS n FROM pos_print_jobs WHERE kind = 'DRAWER' OR dedupe_key LIKE '%DRAWER%'`)).rows[0].n;
     expect(after).toBe(before);
+  });
+
+  it('hesap fişinin logosu kasanın yazıcı genişlikleri için pakete girer; bozuk ya da kapalı logo paketi engellemez', async () => {
+    const businessId = s.A.businessId;
+    const kit = async () => (await s.M().get('/pos/print/kit').expect(200)).body;
+    const png = await sharp({ create: { width: 600, height: 300, channels: 3, background: 'black' } }).png().toBuffer();
+    await s.printer('Dar yazıcı', { connection: 'NETWORK', host: '10.0.0.10', columns: 32 });
+    await s.admin().post(`/businesses/${businessId}/logo`).attach('file', png, 'mark.png').expect(200);
+    await s.printSettings({ logoOnReceipt: false });
+    expect(await kit()).not.toHaveProperty('billLogoByColumns');
+
+    await s.printSettings({ logoOnReceipt: true });
+    const body = await kit();
+    expect(Object.keys(body.billLogoByColumns).sort()).toEqual([...new Set(body.printers.map((p: any) => String(p.columns)))].sort());
+    for (const [columns, logo] of Object.entries<any>(body.billLogoByColumns)) {
+      expect(logo).toEqual({ stride: columns === '32' ? 30 : 40, height: columns === '32' ? 120 : 160, bits: expect.any(String) });
+      expect(Buffer.from(logo.bits, 'base64')).toHaveLength(logo.stride * logo.height);
+    }
+
+    const key = (await k.db.query('SELECT logo_key FROM businesses WHERE id = $1', [businessId])).rows[0].logo_key;
+    await writeFile(join(uploadRoot(), key), 'görsel değil');
+    const broken = await kit();
+    expect(broken).not.toHaveProperty('billLogoByColumns');
+    expect(broken.printers).toHaveLength(body.printers.length);
+
+    await s.admin().delete(`/businesses/${businessId}/logo`).expect(200);
+    expect(await kit()).not.toHaveProperty('billLogoByColumns');
   });
 
   // İkinci kasada eklenen ürünü ana kasa kısmi ödemede basar; ürünü ekleyen ile parayı alan ayrı kişidir.
