@@ -70,4 +70,10 @@ describe('Başka personelin çektiği kartı kaydetme', () => {
     expect(await approvals(t)).toHaveLength(1);
     expect((await k.W().get(`/pos/tickets/${t.id}`).expect(200)).body.payments).toEqual([]);
   });
+
+  it('alan başka komuta eklenirse hatalı PIN denemesi yine o komutun adıyla kayda geçer', async () => {
+    const t = await ticket();
+    await k.W().post(`/pos/tickets/${t.id}/commands`).send({ clientOpId: randomUUID(), version: t.version, type: 'CANCEL_TICKET', reason: 'Deneme', ...by(), approval: { membershipId: k.manager.membershipId, pin: '0000' } }).expect(403);
+    expect(await approvals(t)).toEqual([expect.objectContaining({ action: 'CANCEL_TICKET', status: 'PIN_FAILED' })]);
+  });
 });

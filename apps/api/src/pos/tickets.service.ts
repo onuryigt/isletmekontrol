@@ -1034,7 +1034,7 @@ export class PosTicketsService {
     if (dto.approval && !approver) {
       if (dto.approval.membershipId === ctx.membershipId) throw bad('POS_APPROVER_SELF', tmsg('Kendi işleminizi onaylayamazsınız; başka bir yetkili PIN girmeli.'));
       const head = await this.db.run({ accountId: ctx.accountId }, (tx) => tx.posTicket.findUnique({ where: { id }, select: { id: true, number: true, branchId: true } }));
-      approver = await verifyPin(this.db, ctx, dto.approval.membershipId, dto.approval.pin, dto.startedByMembershipId ? CHARGE_RECORD : dto.type, head && head.branchId === ctx.branchId ? head : null);
+      approver = await verifyPin(this.db, ctx, dto.approval.membershipId, dto.approval.pin, dto.type === 'PAY' && dto.startedByMembershipId ? CHARGE_RECORD : dto.type, head && head.branchId === ctx.branchId ? head : null);
     }
     // Personel PIN'i ve sadakat kodu da ayrı işlemde denenir (ödeme reddedilse de sayılır).
     const proof = await paymentProof(this.db, ctx, id, dto);
