@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ac, adet, baglan, basimIsareti, dur, ekle, fisler, kasaUygulamasi, kes, korumaSunucusu, type KorumaSunucusu, kuyruk, mutfaga, opsOf, satirlar, sunucuGonderimleri } from './kesintiKorumaKit';
 import { DEFAULT_SETTINGS } from '../../lib/posFloor';
 import { movedKitchenMarks } from './offline/kitchenGuard';
+import { Snapshots } from './offline/snapshots';
 import { createPosDb } from './offline/idb';
 import type { OutboxEntry } from './offline/outbox';
 import { home } from './offlineTestKit';
@@ -23,6 +24,21 @@ afterEach(() => {
   sessionStorage.clear();
   localStorage.clear();
 });
+
+// Kesintiyi ancak güncel sürüm ve gönderim durumu cihazda kalıcı olunca başlat.
+async function mutfakDurumunuBekle(id: string, version: number) {
+  const db = createPosDb(factory);
+  const snapshots = new Snapshots(db);
+  try {
+    await waitFor(async () => {
+      const ticket = await snapshots.ticket(id);
+      expect(ticket?.version).toBe(version);
+      expect(ticket?.lines.map(line => line.sent)).toEqual([false]);
+    }, { timeout: 1500 });
+  } finally {
+    db.close();
+  }
+}
 
 const gonderim = async () => (await kuyruk(factory)).filter((e) => e.cmd?.type === 'SEND').length;
 async function bas() {
@@ -61,7 +77,7 @@ describe('mutfağa ikinci fiş çıkmaz', () => {
     view.unmount();
     const kasaEkrani = ac(srv, factory, true);
     await waitFor(() => expect(adet('Tost')).toBe(1), { timeout: 10_000 });
-    await dur(1500); // satırın mutfak durumu öğrenildi
+    await mutfakDurumunuBekle(eski, t.version + 1);
     await kes(srv);
     await ekle('Çay');
     const cash = await screen.findByRole('button', { name: 'Nakit ile öde' });
@@ -137,7 +153,7 @@ describe('mutfağa ikinci fiş çıkmaz', () => {
     view.unmount();
     ac(srv, factory, true);
     await waitFor(() => expect(adet('Tost')).toBe(1), { timeout: 10_000 });
-    await dur(1500); // satırın mutfak durumu öğrenildi
+    await mutfakDurumunuBekle(eski, t.version + 1);
     await kes(srv);
     await ekle('Çay');
     await bas();
