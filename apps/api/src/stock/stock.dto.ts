@@ -20,6 +20,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 
+import { NutritionDto } from './stock-nutrition';
 import { ADJUST_REASON_KEYS, AdjustReason, MAX_BARCODES, MAX_IMPORT_ROWS, MAX_PRICE, MAX_QUANTITY, MOVEMENT_TYPE_KEYS, MovementType, PRODUCT_TYPE_KEYS, ProductType } from './stock';
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -152,6 +153,10 @@ export class CreateProductDto {
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(365) expiryWarnDays?: number | null;
   /** Fiyat sapma sınırı (yüzde). Boş: genel ayar; 0: bu üründe sorulmaz. */
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(500) priceDeviationPct?: number | null;
+  /** Teslimde siparişten fazla gelen miktarın sınırı (yüzde). Boş: sorulmaz; 0: her fazlası sorulur. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(500) quantityDeviationPct?: number | null;
+  /** 100 g, 100 ml ya da 1 adet için besin değerleri; bütün alanlar birlikte yazılır. */
+  @IsOptional() @ValidateIf(nullable) @IsObject() @ValidateNested() @Type(() => NutritionDto) nutrition?: NutritionDto | null;
   /** Şubeler merkezden ya da depodan talep edebilir. */
   @IsOptional() @IsBoolean() requestable?: boolean;
   /** Talep kolisi (stok birimiyle): sipariş kuralı olan depodan bu miktarın katları istenir. */
@@ -185,6 +190,10 @@ export class UpdateProductDto {
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(365) expiryWarnDays?: number | null;
   /** Fiyat sapma sınırı (yüzde). Boş: genel ayar; 0: bu üründe sorulmaz. */
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(500) priceDeviationPct?: number | null;
+  /** Teslimde siparişten fazla gelen miktarın sınırı (yüzde). Boş: sorulmaz; 0: her fazlası sorulur. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(500) quantityDeviationPct?: number | null;
+  /** 100 g, 100 ml ya da 1 adet için besin değerleri; bütün alanlar birlikte yazılır. */
+  @IsOptional() @ValidateIf(nullable) @IsObject() @ValidateNested() @Type(() => NutritionDto) nutrition?: NutritionDto | null;
   /** Şubeler merkezden ya da depodan talep edebilir. */
   @IsOptional() @IsBoolean() requestable?: boolean;
   /** Talep kolisi (stok birimiyle): sipariş kuralı olan depodan bu miktarın katları istenir. */

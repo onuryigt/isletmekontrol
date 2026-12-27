@@ -24,6 +24,7 @@ import { MAX_RECIPE_LINES, profitOf, recipeCost, type RecipeShape, suggestPrice,
 import { actorName, assertSeesBusiness, coveredBusiness, requireAny, unitMap, type UnitRow, unitsFor } from './stock-common';
 import { COST_READERS, StockCostsService } from './stock-costs.service';
 import { lockRows } from './stock-locks';
+import { recipeNutrition } from './stock-nutrition';
 import { lockUnits } from './stock-unit-change';
 import { ExportFile, exportFile } from './stock-products.service';
 import { createsCycle, extraCostOf, type ExtraCosts, extraCostsOf, grossBase, lastSalePrices, type LineWaste, saleTaxRates, loadRecipeData, mergeExtraCosts, RECIPE_INCLUDE, saleProducts, wasteKeeper } from './stock-recipe-data';
@@ -355,6 +356,7 @@ export class StockRecipesService {
       updatedByName: r.updatedByName,
       updatedAt: r.updatedAt,
       cost: c ? { cost: c.cost, min: c.min, max: c.max, extraCost: c.extraCost, unitCost: c.perUnit, incomplete: c.incomplete, missing: c.missing, ...profitOf(salePrice, c.cost, taxRateBp) } : null,
+      nutrition: r.lines.length ? await recipeNutrition(tx, r, data, units) : null,
       lines: r.lines.filter((l) => !l.optionId).map(lineView),
       groups: r.groups.map((g) => ({
         id: g.id,

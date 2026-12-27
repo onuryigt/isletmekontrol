@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { isDeepStrictEqual } from 'node:util';
 
 import { Access } from '../access/access';
 import { audit, auditMany } from '../audit/audit';
@@ -39,6 +40,7 @@ import { effectiveCritical, levelCoverage, levelKey, levelState, loadBranchLevel
 import { lockForUnitChange, rebaseBranchLevels, rebasedLevel, rebasedListPrice, rebaseRecipes, unitChangeBlocker, unitTooCoarse, unitTooCoarseText } from './stock-unit-change';
 import { groupScope } from './stock-category-tree';
 import { lockProducts } from './stock-locks';
+import { cleanNutrition, type Nutrition, nutritionBasis } from './stock-nutrition';
 import { BulkRequestableDto, CreateProductDto, ImportProductsDto, PRODUCT_BULK_MAX, ProductListQueryDto, UpdateProductDto } from './stock.dto';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
@@ -96,6 +98,10 @@ export function productView(p: ProductRow, units: Map<string, UnitRow>) {
     minShipDays: p.minShipDays,
     expiryWarnDays: p.expiryWarnDays,
     priceDeviationPct: p.priceDeviationPct,
+    quantityDeviationPct: p.quantityDeviationPct,
+    nutrition: p.nutrition as Nutrition | null,
+    /** Besin değerlerinin ölçüsü; uzunlukla ölçülen üründe boştur. */
+    nutritionBasis: nutritionBasis(unit.family as UnitFamily),
     requestable: p.requestable,
     requestPackQuantity: num(p.requestPackQuantity),
     /** Başka şubeye transferde önerilen fiyat (stok birimi başına kuruş) ve indirimi (on binde). */
@@ -448,6 +454,8 @@ export class StockProductsService {
           minShipDays: dto.minShipDays ?? null,
           expiryWarnDays: dto.expiryWarnDays ?? null,
           priceDeviationPct: dto.priceDeviationPct ?? null,
+          quantityDeviationPct: dto.quantityDeviationPct ?? null,
+          nutrition: cleanNutrition(dto.nutrition, units.get(dto.unitId)!.family as UnitFamily) ?? undefined,
           requestable: dto.requestable ?? false,
           requestPackQuantity: dto.requestPackQuantity ?? null,
           branchPrice: dto.branchPrice ?? null,
@@ -544,11 +552,19 @@ export class StockProductsService {
         data.trackLots = dto.trackLots;
         changed.trackLots = [row.trackLots, dto.trackLots];
       }
-      for (const key of ['shelfLifeDays', 'minShipDays', 'expiryWarnDays', 'priceDeviationPct'] as const) {
+      for (const key of ['shelfLifeDays', 'minShipDays', 'expiryWarnDays', 'priceDeviationPct', 'quantityDeviationPct'] as const) {
         const value = dto[key];
         if (value === undefined || value === row[key]) continue;
         data[key] = value;
         changed[key] = [row[key], value];
+      }
+      // Tartılandan ölçülene geçen kartta eski değer başka ölçünündür: yenisi yazılmadıysa boşalır.
+      const family = units.get(unitId)!.family as UnitFamily;
+      const oldNutrition = row.nutrition as Nutrition | null;
+      const nutrition = dto.nutrition !== undefined ? cleanNutrition(dto.nutrition, family) : units.get(row.unitId)!.family === family ? oldNutrition : null;
+      if (!isDeepStrictEqual(nutrition, oldNutrition)) {
+        data.nutrition = nutrition ?? Prisma.DbNull;
+        changed.nutrition = [oldNutrition, nutrition];
       }
       if (dto.requestable !== undefined && dto.requestable !== row.requestable) {
         data.requestable = dto.requestable;

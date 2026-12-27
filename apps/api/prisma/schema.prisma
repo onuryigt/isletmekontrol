@@ -5196,6 +5196,10 @@ model StockProduct {
   expiryWarnDays    Int?     @map("expiry_warn_days")
   /// Fiyat sapma sınırı (yüzde). Boş: genel ayar; 0: bu üründe uyarma.
   priceDeviationPct Int?     @map("price_deviation_pct")
+  /// Teslimde siparişten fazla gelen miktarın sınırı (yüzde). Boş: sorulmaz; 0: her fazlası sorulur.
+  quantityDeviationPct Int?  @map("quantity_deviation_pct")
+  /// Besin değerleri: tartılan ve ölçülen malda 100 g / 100 ml, sayılanda 1 adet için (bkz. stock-nutrition.ts).
+  nutrition         Json?
   /// Kardo üstünlük turu (sevkiyat): şubeler bu kartı merkezden ya da depodan talep edebilir.
   requestable   Boolean          @default(false)
   /// Talep kolisi (stok birimi): şube bu miktarın katlarını ister. Boş: serbest.
