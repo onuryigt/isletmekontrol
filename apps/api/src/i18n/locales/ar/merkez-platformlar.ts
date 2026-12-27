@@ -5,6 +5,8 @@ const sozluk: Record<string, string> = {
   "Bu şubede platform bağlı değil.": "هذه المنصة غير متصلة في هذا الفرع.",
   "Yemek platformu açıldı ya da kapatıldı": "تم فتح منصة التوصيل أو إغلاقها",
   "Platform hazırlama süresi değişti": "تغيّر وقت التحضير للمنصة",
+  "Değişiklik yapılamadı. Bu satırda hiçbir şey değişmedi.": "تعذر إجراء التغيير. لم يتغير شيء في هذا الصف.",
+  "Sonuç doğrulanamadı. Listeyi yenileyip bu satıra yeniden bakın.": "تعذر تأكيد النتيجة. حدّث القائمة وتحقق من هذا الصف مرة أخرى.",
 };
 
 export default sozluk;
