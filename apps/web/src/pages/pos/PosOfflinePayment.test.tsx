@@ -21,6 +21,37 @@ const indicator = (re: RegExp, timeout?: number) => screen.findByRole('button', 
 const wait = (ms: number) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
 
 describe('çevrimdışı nakit ödeme (POS-10b)', () => {
+  it('geç gelen boş liste yeni satışın kesintide tek nakit ödemesini engellemez', async () => {
+    const srv = offlineServer({ ticketOwner: 'm-ayse', replay: true, allowCash: true, drawerOpen: true });
+    const send = srv.fetchImpl;
+    let release!: () => void;
+    const delay = new Promise<void>(resolve => { release = resolve; });
+    let waiting = false;
+    srv.fetchImpl = async (input, init) => {
+      const response = await send(input, init);
+      if (String(input).includes('/pos/tickets?')) {
+        waiting = true;
+        await delay;
+      }
+      return response;
+    };
+    renderPos(srv, { signedIn: true });
+    const tea = await screen.findByRole('button', { name: /^Çay, ₺/ });
+    await waitFor(() => expect(waiting).toBe(true));
+    await userEvent.click(tea);
+    await waitFor(() => expect(srv.applied).toHaveLength(1));
+    await wait(100);
+    release();
+    await wait(300);
+    srv.net.down = true;
+    await userEvent.click(screen.getByRole('button', { name: 'Nakit ile öde' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nakit ile ödeme' });
+    await userEvent.click(within(dialog).getByRole('button', { name: /^Ödemeyi al/ }));
+    await screen.findByRole('dialog', { name: 'Ödeme alındı' });
+    srv.net.down = false;
+    await waitFor(() => expect(srv.applied.filter(c => c.type === 'PAY')).toHaveLength(1));
+    expect([...srv.tickets.values()][0].payments.map(p => p.amount)).toEqual([1500]);
+  }, 30_000);
   it('D·E7 · kısmi tahsilattan sonra çevrimdışı kapanış yalnız son nakdin para üstünü gösterir', async () => {
     const srv = offlineServer({ replay: true });
     renderPos(srv, { signedIn: true });

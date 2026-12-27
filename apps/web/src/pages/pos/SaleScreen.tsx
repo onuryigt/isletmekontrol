@@ -631,12 +631,13 @@ export function SaleScreen({
     const n = ++openRead.current.asked;
     try {
       if (rt.offline) throw new TypeError('Çevrimdışı');
+      const before = await rt.snapshots.openVersions();
       const list = await api.listTickets('OPEN');
       const local = await visibleCached(rt.localTickets());
       if (n < openRead.current.shown) return;
       openRead.current.shown = n;
       setOpenTickets(stillOpen([...list, ...local]));
-      void rt.snapshots.saveOpenTickets(list, limitedTo);
+      void rt.snapshots.saveOpenTickets(list, limitedTo, before);
     } catch (err) {
       if (onFatal(err)) return;
       if (canReadSnapshot(err)) {
@@ -1268,6 +1269,7 @@ export function SaleScreen({
       try {
         if (rt.offline) throw new TypeError('Çevrimdışı');
         const n = mode === 'OPEN' ? ++openRead.current.asked : 0;
+        const before = mode === 'OPEN' ? await rt.snapshots.openVersions() : undefined;
         const rows = await api.listTickets(mode);
         const local = mode === 'OPEN' ? await visibleCached(rt.localTickets()) : [];
         if (request !== drawerRequest.current) return;
@@ -1276,7 +1278,7 @@ export function SaleScreen({
         if (mode === 'OPEN' && n >= openRead.current.shown) {
           openRead.current.shown = n;
           setOpenTickets(all);
-          void rt.snapshots.saveOpenTickets(rows, limitedTo);
+          void rt.snapshots.saveOpenTickets(rows, limitedTo, before);
         }
       } catch (err) {
         if (onFatal(err) || request !== drawerRequest.current) return;

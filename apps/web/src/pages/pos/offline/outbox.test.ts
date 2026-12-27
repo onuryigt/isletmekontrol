@@ -201,6 +201,24 @@ describe('anlık görüntüler ve eşitleme günlüğü', () => {
     expect(await next.ticket('acik')).toMatchObject({ id: 'acik' });
   });
 
+  it.each(['ali', undefined])('geciken liste yalnız istek öncesi değişmeyen hesabı düşürür (%s)', async scope => {
+    const factory = new IDBFactory();
+    const reader = new Snapshots(createPosDb(factory));
+    const writer = new Snapshots(createPosDb(factory));
+    const save = (id: string, version: number) => writer.saveTicket({ id, version, ownerMembershipId: 'ali', status: 'OPEN', lines: [] } as never);
+    await save('kapandi', 1);
+    await save('degisti', 1);
+    const before = await reader.openVersions();
+    await save('yeni', 1);
+    await save('degisti', 2);
+    await reader.saveOpenTickets([], scope, before);
+    expect(await reader.ticket('kapandi')).toBeNull();
+    expect(await reader.ticket('yeni')).toMatchObject({ version: 1 });
+    expect(await reader.ticket('degisti')).toMatchObject({ version: 2 });
+    await reader.saveOpenTickets([], scope, await reader.openVersions());
+    expect(await reader.openTickets()).toEqual([]);
+  });
+
   it('süzülmüş liste yalnız görevlinin artık açık olmayan hesaplarını düşürür', async () => {
     const s = new Snapshots(memoryDb());
     for (const id of ['ali', 'ayse']) {

@@ -257,14 +257,19 @@ export class Snapshots {
     });
   }
 
+  /** İstekten sonra başka bir sekmenin açtığı veya güncellediği hesapları da koru. */
+  async openVersions(): Promise<ReadonlyMap<string, number>> {
+    return new Map((await this.openTickets()).map(t => [t.id, t.version]));
+  }
+
   /** Sunucunun açık adisyon listesi: listede olmayan (kapanmış) eski kayıtlar düşer. */
-  saveOpenTickets(list: Ticket[], limitedTo?: string): Promise<void> {
+  saveOpenTickets(list: Ticket[], limitedTo?: string, before?: ReadonlyMap<string, number>): Promise<void> {
     return this.writeTickets((m, closed) => {
       const ids = new Set(list.map((t) => t.id));
       for (const id of Object.keys(m)) {
         // Süzülmüş yanıtta başka görevlinin adisyonunun yokluğu kapanış kanıtı değildir.
         if (limitedTo !== undefined && !mayReadCached('own', limitedTo, m[id])) continue;
-        if (!ids.has(id)) delete m[id];
+        if (!ids.has(id) && (!before || before.get(id) === m[id].version)) delete m[id];
       }
       for (const t of list) {
         if (t.status !== 'OPEN') continue;
