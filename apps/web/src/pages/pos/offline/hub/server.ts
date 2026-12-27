@@ -9,6 +9,7 @@
  * Kiralamalar bellektedir: ana kasa yeniden başlarsa düşer, `boot` değişir ve
  * istemciler tam anlık görüntü alıp kiralamayı yeniden ister (§23.7).
  */
+import { fmtMoney } from '../../../../lib/format';
 import type { TicketLine } from '../../../../lib/pos';
 import type { PosDb } from '../idb';
 import { changesPrintedLine, KITCHEN_SENT_TEXT } from '../kitchenGuard';
@@ -313,8 +314,8 @@ export function payStale(cmd: Record<string, unknown>, view: HubTicketView | nul
   if (remaining === undefined) return 'Ana kasa hesap tutarını doğrulayamadı. Para almayın.';
   const amount = typeof cmd.amount === 'number' ? cmd.amount : 0;
   if (remaining === 0) return 'Bu adisyonun hesabı ödenmiş.';
-  if (typeof cmd.expectedRemaining === 'number' && cmd.expectedRemaining !== remaining) return `Hesap değişmiş: kalan ${remaining}.`;
-  if (amount > remaining) return `Tutar kalandan fazla: kalan ${remaining}.`;
+  if (typeof cmd.expectedRemaining === 'number' && cmd.expectedRemaining !== remaining) return `Hesap değişmiş: kalan ${fmtMoney(remaining)}.`;
+  if (amount > remaining) return `Tutar kalandan fazla: kalan ${fmtMoney(remaining)}.`;
   return null;
 }
 
@@ -772,10 +773,13 @@ export class HubServer {
       return this.reject(e, 'PAY_STALE', 'Ödeme sonucu ayırmayla eşleşmedi.');
     }
     const known = this.d.ticket(e.ticketId);
-    if (!known && this.d.otherPriceChanges?.(e.ticketId, who)) {
+    // Çevrimiçi kartta kalanı cloudPayment güncel adisyondan doğrular.
+    // Bellekteki eski fiyat bu kontrolü engellemesin. Yerel işlemler öncelikli.
+    const online = cmd.cloudPhase === 'onlineHold';
+    if ((!known || online) && this.d.otherPriceChanges?.(e.ticketId, who)) {
       return this.reject(e, 'PAY_STALE', 'Başka kasada adisyon değişti. Tutar doğrulanmadan para almayın.');
     }
-    const stale = payStale(cmd, known, this.otherPaid(e));
+    const stale = payStale(cmd, online ? null : known, this.otherPaid(e));
     if (stale) return this.reject(e, 'PAY_STALE', stale, { ticket: this.view(e.ticketId, now), ...(known ? {} : { paidElsewhere: true as const }) });
     if (cmd.cloudPhase === 'check') {
       // İkinci kasa yalnızca sorguyu hızlandırabilir. Kararı sunucu verir.

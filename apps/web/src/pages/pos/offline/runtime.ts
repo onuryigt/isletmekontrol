@@ -408,10 +408,16 @@ export class OfflineRuntime {
             const method = readCachedPackage(terminalId, base?.tableId ? 'DINE_IN' : 'TAKEAWAY')?.paymentMethods?.find(m => m.id === methodId)
               ?? loadKit()?.methods?.find(m => m.id === methodId);
             const updated = base && partialSettlement(base, e, result, method);
-            if (!updated) return false;
+            // Kilitli ana kasa yeni hesabı hiç görmemiş olabilir. Yalnız
+            // ayırmayla eşleşen kısmi tahsilatı alındı say, sahte hesap üretme.
+            if (base && !updated) return false;
+            if (!base && (!result.paymentId?.trim() || !Number.isSafeInteger(result.version) || result.version <= 0 ||
+                !Number.isSafeInteger(result.remaining) || result.remaining <= 0 ||
+                !Number.isSafeInteger(expectedRemaining) || result.remaining + amount !== expectedRemaining ||
+                (result.proof && result.proof.total - result.proof.paid !== expectedRemaining))) return false;
             await this.db.updateMeta<SettlementCheck[]>('hubChecks:' + terminalId, (rows = []) =>
               rows.some(r => r.opId === e.opId) ? rows : [...rows, { opId: e.opId, ticketId: e.ticketId, version: result.version }]);
-            await this.publishSettlement(updated);
+            if (updated) await this.publishSettlement(updated);
           }
           await this.db.updateMeta<string[]>(receiptKey, (ids = []) => [...ids.slice(-511), identity]);
           await this.printReviews.remove(terminalId, e.opId);
@@ -457,6 +463,9 @@ export class OfflineRuntime {
               const fresh = await this.api(token).getTicket(e.ticketId);
               if (fresh.id !== e.ticketId || fresh.status !== 'OPEN' || fresh.pendingTotal || !fresh.lines.length ||
                   (fresh.remaining ?? fresh.total - fresh.paidTotal) !== expectedRemaining) return false;
+              const known = this.engine.knownTicket(e.ticketId);
+              if (!available() || this.o.getSessionToken() !== token || (known && fresh.version < known.version)) return false;
+              if (known && fresh.version > known.version) await this.publishSettlement(fresh);
             } catch (err) {
               if (!(err instanceof ApiError && err.status === 403)) throw err;
             }

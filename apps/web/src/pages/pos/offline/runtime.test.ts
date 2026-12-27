@@ -727,3 +727,28 @@ it('sunucuda tamamı ödenen adisyonun eski çekim bildirimi incelemeyi yeniden 
     expect(rt.outbox.size).toBe(0);
   } finally { rt.stop(); }
 });
+
+it('kilitli ana kasanın görmediği adisyonda doğrulanan ilk kart, ikinci payı kilitlemez', async () => {
+  const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: new IDBFactory(),
+    getDeviceToken: () => 'dev', getSessionToken: () => null });
+  try {
+    rt.setTerminal('ana');
+    await rt.db.ready;
+    const at = new Date().toISOString();
+    const cloud = rt.hub['d'].cloudPayment!;
+    const first = { opId: crypto.randomUUID(), ticketId: 'new', membershipId: 'm2', staffName: 'Ece',
+      createdAt: at, kind: 'COMMAND', origin: { terminalId: 'ikinci', deviceTime: at },
+      cmd: { type: 'PAY', mode: 'AMOUNT', paymentMethodId: 'kart', amount: 3000, expectedRemaining: 6000 } } as const;
+    expect(await cloud(first, 'onlineHold')).toBe(true);
+    const result = (remaining: number) => {
+      const cmd = { ...first.cmd, cloudResult: { status: 'SUCCESS', paymentId: 'p1', version: 2, remaining } };
+      return cloud({ ...first, cmd }, 'result');
+    };
+    expect(await result(2900)).toBe(false);
+    expect(await rt.printReviews.pendingAmount('ana', 'new')).toBe(3000);
+    expect(await result(3000)).toBe(true);
+    expect(await result(3000)).toBe(true);
+    expect(await rt.printReviews.pendingAmount('ana', 'new')).toBeUndefined();
+    expect(await cloud({ ...first, opId: crypto.randomUUID(), cmd: { ...first.cmd, expectedRemaining: 3000 } }, 'onlineHold')).toBe(true);
+  } finally { rt.stop(); }
+});
