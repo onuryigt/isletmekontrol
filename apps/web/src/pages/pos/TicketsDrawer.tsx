@@ -23,6 +23,12 @@ type LoadPage = (q: string, sort: typeof orders[Sort], skip: number) => Promise<
 
 const fold = (text: string) => text.toLocaleLowerCase('tr-TR').replace(/ı/g, 'i').normalize('NFD').replace(/\p{M}/gu, '').trim();
 
+// Sayfalar çakışabilir. Yanıt sırası adisyonun sürüm sırası değildir.
+function keepLatest(rows: Map<string, Ticket>, ticket: Ticket) {
+  const known = rows.get(ticket.id);
+  if (!known || ticket.version >= known.version) rows.set(ticket.id, ticket);
+}
+
 function matches(t: Ticket, terms: string[]) {
   const values = [ticketLabel(t), t.tableName, t.areaName, t.customerLabel, t.customerName, t.openedByName, t.waiterName, t.ticketNote].filter((v): v is string => !!v).map(fold);
   return terms.every(term => term.startsWith('#') ? ticketLabel(t) === term : values.some(v => v.includes(term)));
@@ -72,7 +78,7 @@ function TicketList({
       const result = await loader.current(term, order, skip);
       if (serial !== generation.current) return;
       const unique = new Map(initial.map(row => [row.id, row]));
-      for (const row of result.tickets) unique.set(row.id, row);
+      for (const row of result.tickets) keepLatest(unique, row);
       setPage({ key, rows: [...unique.values()], skip: skip + result.count, more: result.count === pageSize, busy: false });
     } catch (error) {
       if (serial === generation.current) setPage({ key, rows: initial, skip, more: true, busy: false, error });
@@ -87,10 +93,15 @@ function TicketList({
   }, [key]);
   const available = (tickets ?? []).filter(t => !open || t.id !== activeId);
   const terms = fold(term).split(/\s+/).filter(Boolean);
-  const local = terms.length ? available.filter(t => matches(t, terms)) : available;
-  const byId = new Map(local.map(t => [t.id, t]));
-  for (const row of current?.rows ?? []) if (!open || row.id !== activeId) byId.set(row.id, row);
-  const rows = [...byId.values()].filter(row => !transferred?.has(row.id));
+  const byId = new Map(available.map(t => [t.id, t]));
+  const remote = new Set<string>();
+  for (const row of current?.rows ?? []) {
+    if (open && row.id === activeId) continue;
+    keepLatest(byId, row);
+    if (byId.get(row.id) === row) remote.add(row.id);
+  }
+  const rows = [...byId.values()].filter(row => !transferred?.has(row.id) &&
+    (!terms.length || remote.has(row.id) || matches(row, terms)));
   // Yalnız son sayfası gelen süzülmemiş açık liste genel sayacı günceller.
   const complete = open && !term && current && !current.more && !current.busy && !current.error;
   useEffect(() => {

@@ -113,3 +113,33 @@ it('tüm sayfalar geldiğinde benzersiz bekleyenleri sayar, arama ve etkin masa 
   expect(await screen.findByText('Deniz')).toBeVisible();
   expect(onCompleteCount).toHaveBeenCalledTimes(1);
 });
+
+it('sayfalar arasında yinelenen hesapta en yeni sürümün tutarını ve müşterisini korur', async () => {
+  const first = { ...base, version: 3, total: 7500, customerName: 'Güncel masa' };
+  const second = { ...tickets[1], version: 4, total: 8500, customerName: 'Güncel bahçe' };
+  const page = vi.fn().mockResolvedValueOnce({ tickets: [base, second], count: 100 })
+    .mockResolvedValueOnce({ tickets: [tickets[1]], count: 1 });
+  const resume = vi.fn();
+  render(<TicketsDrawer {...props} mode="OPEN" tickets={[first]} loadPage={page} onResume={resume} />);
+  await userEvent.click(screen.getByRole('button', { name: 'Daha fazla göster' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Daha fazla göster' }));
+  expect(buttons()).toHaveLength(2);
+  expect(screen.getByText('Güncel masa')).toBeVisible();
+  expect(screen.getByText('Güncel bahçe')).toBeVisible();
+  await userEvent.click(buttons()[0]);
+  await userEvent.click(buttons()[1]);
+  expect(resume.mock.calls.map(([ticket]) => ticket.total)).toEqual([7500, 8500]);
+});
+
+it('arama eski müşteri kaydını geri getirmez, daha yeni sonucu gösterir', async () => {
+  const page = vi.fn().mockResolvedValueOnce({ tickets: [
+    { ...base, customerName: 'Deniz Eski' },
+    { ...tickets[1], version: 5, customerName: 'Deniz Yeni' },
+  ], count: 2 });
+  render(<TicketsDrawer {...props} mode="OPEN" tickets={[{ ...base, version: 3, customerName: 'Ege' }, tickets[1]]} loadPage={page} />);
+  search('Deniz');
+  expect(await screen.findByText('Deniz Yeni')).toBeVisible();
+  expect(screen.queryByText('Deniz Eski')).toBeNull();
+  expect(screen.queryByText('Ege')).toBeNull();
+  expect(buttons()).toHaveLength(1);
+});
