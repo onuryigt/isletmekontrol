@@ -698,3 +698,32 @@ it('çekim alındısı kaybolup iki kasa yeniden açıldığında yinelenen bild
     expect(main.outbox.size + client.outbox.size).toBe(0);
   } finally { main.stop(); client.stop(); }
 });
+
+it('sunucuda tamamı ödenen adisyonun eski çekim bildirimi incelemeyi yeniden açmaz', async () => {
+  const opId = crypto.randomUUID();
+  const at = new Date().toISOString();
+  const payment = { id: 'p1', paymentMethodId: 'kart', amount: 6000, status: 'SUCCESS', kind: 'CARD' };
+  const ticket = { id: 't1', status: 'PAID', version: 5, total: 6000, paidTotal: 6000, remaining: 0, payments: [payment], lines: [] };
+  const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: new IDBFactory(), getSessionToken: () => 'session',
+    getDeviceToken: () => 'device', fetchImpl: async url => Response.json(String(url).endsWith(opId)
+      ? { clientOpId: opId, type: 'PAY', ticketId: 't1', applied: true, ticket, payment } : {}) });
+  try {
+    rt.setTerminal('ana');
+    rt.registerSession(session('m1', 'session'));
+    await rt.db.ready;
+    const notify = (id: string) => rt.hub['d'].cloudPayment!({ opId: id, ticketId: 't1', membershipId: 'm2',
+      staffName: 'Ece', createdAt: at, kind: 'COMMAND', origin: { terminalId: 'ikinci', deviceTime: at },
+      cmd: { type: 'PAY', paymentMethodId: 'kart', amount: 6000, expectedRemaining: 6000, mode: 'AMOUNT' } }, 'notice');
+    expect(await notify(opId)).toBe(true);
+    const [row] = await rt.printReviews.list('ana');
+    expect(await rt.inspectPaymentReview(row, 'm1')).toBe('recorded');
+    await rt.finishPaymentReview(row);
+    expect(await rt.printReviews.list('ana')).toHaveLength(0);
+    await notify(opId);
+    expect(await rt.printReviews.list('ana')).toHaveLength(0);
+    const other = crypto.randomUUID();
+    expect(await notify(other)).toBe(true);
+    expect(await rt.printReviews.list('ana')).toMatchObject([{ opId: other, external: 'CHARGED' }]);
+    expect(rt.outbox.size).toBe(0);
+  } finally { rt.stop(); }
+});

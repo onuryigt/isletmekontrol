@@ -1859,7 +1859,8 @@ export class OfflineRuntime {
     // bildirimi ancak sunucuda doğrulanıp yerelde saklanan aynı pay için onayla.
     if (row.originTerminalId && row.methodId && row.expectedRemaining && status.payment.status === 'SUCCESS') {
       const remaining = status.ticket.remaining ?? status.ticket.total - status.ticket.paidTotal;
-      if (remaining > 0 && Number.isSafeInteger(remaining) && Number.isSafeInteger(status.ticket.version)) {
+      // Tam ödemede de alındıyı sakla. Geciken çekim bildirimi kapanan incelemeyi yeniden açmasın.
+      if (remaining >= 0 && Number.isSafeInteger(remaining) && Number.isSafeInteger(status.ticket.version)) {
         const identity = receiptIdentity(row, { status: 'SUCCESS', paymentId: status.payment.id, version: status.ticket.version, remaining });
         await this.db.updateMeta<string[]>('cloudReceipt:' + row.terminalId, (ids = []) =>
           ids.some(item => JSON.parse(item)[0] === row.opId) ? ids : [...ids.slice(-511), identity]);
