@@ -61,3 +61,13 @@ export class CloseTicketDto {
   /** Nakitte müşterinin verdiği; para üstünü sunucu hesaplar. */
   @IsOptional() @Money() @Min(0) @Max(MAX_MONEY) tendered?: number;
 }
+export class CancelTicketDto {
+  /** `GET /v1/tickets/options` yanıtındaki iptal sebeplerinden birinin adı. */
+  @Transform(trim) @IsString() @Length(1, 80) @Line() reason!: string;
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(200) @Line() note?: string;
+  /** Dış programın bildiği toplam. Kasada ürün eklendiyse adisyon iptal edilmez. */
+  @Money() @Min(0) @Max(MAX_MONEY) expectedTotal!: number;
+}
+export class LockTicketDto {
+  @IsOptional() @IsInt() @Min(10) @Max(300) seconds?: number;
+}

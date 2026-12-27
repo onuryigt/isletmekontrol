@@ -59,3 +59,5 @@
 20270301279100_kisiye_ozel_kampanya d204fbe1a77010552ebdace585c196ef04ed79cb3c47a14aaf120bbcb928eaf1
 # Yalnız yeni tablolar (hediye kartı); eski sürüm okumaz. Eski sürüme dönülecekse hediye kartı ödeme yöntemi arşivlenir (docs/sozlesme/hediye-karti.md).
 20270301279200_hediye_karti 13484b8d50dd4dcee4a4a52fa825bc855cef8d6b55806a4963176bc47875a0a5
+# Yalnız izin kuralı genişler; eski sürüm yeni izni tanımaz ve vermez.
+20270301279400_api_adisyon_iptal_izni 4dab1e765f7fd6e6e6a132030da1a2be6344716296f82ef6d6cc209c54df34a1

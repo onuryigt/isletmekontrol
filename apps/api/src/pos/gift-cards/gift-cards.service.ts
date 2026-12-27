@@ -266,6 +266,13 @@ export class GiftCardsService {
     });
   }
 
+  /** Karta yazacak iş için grup: carisi kartlardan önce kilitlenir (bkz. lockCards), grubun son hâli sonra okunur. */
+  private async heldGroup(tx: Tx, access: Access, id: string) {
+    const { partyId } = await this.group(tx, access, id);
+    await tx.$queryRaw(Prisma.sql`SELECT id FROM ledger_parties WHERE id = ${partyId}::uuid FOR KEY SHARE`);
+    return this.group(tx, access, id);
+  }
+
   /** Aynı istek ikinci kez yazılmaz; aynı kimlikle başka içerik reddedilir. */
   private async repeated(tx: Tx, access: Access, requestId: string, contentHash: string) {
     await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pos-hediye:${access.accountId}:${requestId}`}, 0))`);
@@ -301,7 +308,7 @@ export class GiftCardsService {
 
   generate(access: Access, dto: GenerateCardsDto) {
     return this.db.run(access, async (tx) => {
-      const g = await this.group(tx, access, dto.groupId);
+      const g = await this.heldGroup(tx, access, dto.groupId);
       const content = { kind: 'GENERATE', groupId: g.id, count: dto.count, amount: dto.amount ?? 0, expiresOn: dto.expiresOn ?? null };
       const contentHash = hashOf(content);
       const seen = await this.repeated(tx, access, dto.requestId, contentHash);
@@ -324,7 +331,7 @@ export class GiftCardsService {
 
   import(access: Access, dto: ImportCardsDto) {
     return this.db.run(access, async (tx) => {
-      const g = await this.group(tx, access, dto.groupId);
+      const g = await this.heldGroup(tx, access, dto.groupId);
       const rows = dto.cards.map((c) => ({ number: cardKey(c.number), holderName: c.holderName || null, phone: c.phone || null, amount: c.amount ?? 0 }));
       const contentHash = hashOf({ kind: 'IMPORT', groupId: g.id, rows, expiresOn: dto.expiresOn ?? null });
       const seen = await this.repeated(tx, access, dto.requestId, contentHash);
@@ -387,7 +394,7 @@ export class GiftCardsService {
     const chosen = dto.cardIds && [...new Set(dto.cardIds.map((x) => x.toLowerCase()))].sort();
     if (dto.amount < 0 && chosen?.length !== 1) throw bad('GIFT_CARD_GRANT_NEGATIVE', tmsg('Bakiye yalnız tek karttan düşülebilir.'));
     return this.db.run(access, async (tx) => {
-      const g = await this.group(tx, access, dto.groupId);
+      const g = await this.heldGroup(tx, access, dto.groupId);
       const contentHash = hashOf({ kind: 'GRANT', groupId: g.id, cardIds: chosen ?? null, amount: dto.amount, note: dto.note });
       const seen = await this.repeated(tx, access, dto.requestId, contentHash);
       if (seen) return seen;
