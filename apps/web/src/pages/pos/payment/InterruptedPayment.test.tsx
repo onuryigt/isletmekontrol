@@ -1308,3 +1308,25 @@ it('nakit devri yetki penceresi açıkken destek kalkarsa komutu göndermeden ki
   expect(await rt.printReviews.interrupted('k')).toHaveLength(1);
   expect(command).not.toHaveBeenCalled();
 });
+
+it('nakit devrinde değişen tutar bildirimi kaydı korur, yeni bakiye gösterir ve yeniden PIN ister', async () => {
+  const { rt, command, ticket } = await lostCash('other');
+  command.mockRejectedValueOnce(new ApiError(403, 'Onay', 'POS_CHARGE_APPROVAL_REQUIRED'))
+    .mockImplementationOnce(async () => {
+      ticket.remaining = 6200;
+      ticket.version++;
+      throw new ApiError(409, 'Tutar değişti', 'POS_CASH_AMOUNT_CHANGED', { amount: 6200 });
+    });
+  render(<InterruptedPayment rt={rt} terminalId="k" member="other" />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Kontrol et' }));
+  await userEvent.click(await screen.findByRole('button', { name: /Para alındı, kaydet/ }));
+  await screen.findByText('Müdür');
+  for (const name of '1234') await userEvent.click(screen.getByRole('button', { name }));
+  await userEvent.click(screen.getByRole('button', { name: 'Onayla' }));
+  expect(await screen.findByText(/Yeni bakiye /)).toHaveTextContent('62,00');
+  expect(await rt.printReviews.interrupted('k')).toHaveLength(1);
+  await userEvent.click(await screen.findByRole('button', { name: /Yeni bakiyeyi onayla/ }));
+  await screen.findByText('Müdür');
+  expect(screen.getByRole('button', { name: 'Onayla' })).toBeDisabled();
+  expect(command).toHaveBeenCalledTimes(2);
+});

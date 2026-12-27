@@ -1546,8 +1546,10 @@ export class OfflineRuntime {
           ticket.split.paidParts !== share.paidParts || ticket.split.nextShare !== share.nextShare ||
           row.expectedRemaining !== left) return false;
     } else if (ticket.split) return false;
+    const balanceKey = (version: number, remaining: number) =>
+      JSON.stringify([row.opId, member, row.methodId, row.amount, row.tip, ticket.id, version, remaining]);
     if ((row.expectedRemaining != null && row.expectedRemaining !== left) || options.accepted) {
-      const key = JSON.stringify([row.opId, member, row.methodId, row.amount, row.tip, ticket.id, ticket.version, left]);
+      const key = balanceKey(ticket.version, left);
       if (key !== options.accepted) {
         options.onChange?.({ key, remaining: left, allocated: false });
         return false;
@@ -1559,12 +1561,24 @@ export class OfflineRuntime {
         JSON.stringify(stored.cashShare) !== JSON.stringify(share) ||
         stored.methodId !== row.methodId || stored.amount !== row.amount || stored.tip !== row.tip || stored.at !== row.at) return false;
     // Aynı işlem anahtarını koru. Pay ve kasiyer devri sunucuda çevrimiçi denetlenir.
-    await api.command(row.ticketId, { type: 'PAY', mode: share ? 'SPLIT' : 'AMOUNT',
-      ...(row.tendered !== undefined && { tendered: row.tendered }),
-      ...(!share && !other && { offline: true, clientAt: row.at }),
-      ...(other && { startedByMembershipId: row.membershipId, ...(options.approval && { approval: options.approval }) }),
-      version: ticket.version, clientOpId: row.opId, amount: row.amount, paymentMethodId: row.methodId,
-      expectedRemaining: left, ...(row.tip && { tip: row.tip }) });
+    try {
+      await api.command(row.ticketId, { type: 'PAY', mode: share ? 'SPLIT' : 'AMOUNT',
+        ...(row.tendered !== undefined && { tendered: row.tendered }),
+        ...(!share && !other && { offline: true, clientAt: row.at }),
+        ...(other && { startedByMembershipId: row.membershipId, ...(options.approval && { approval: options.approval }) }),
+        version: ticket.version, clientOpId: row.opId, amount: row.amount, paymentMethodId: row.methodId,
+        expectedRemaining: left, ...(row.tip && { tip: row.tip }) });
+    } catch (err) {
+      if (!other || !(err instanceof ApiError) || err.status !== 409 || err.code !== 'POS_CASH_AMOUNT_CHANGED' ||
+          !options.onChange || !current()) throw err;
+      // Sunucunun hata içindeki tutarı yeni tahsilat tutarı değildir.
+      const fresh = await api.getTicket(row.ticketId);
+      const remaining = fresh.remaining ?? fresh.total - fresh.paidTotal;
+      if (!current() || fresh.id !== row.ticketId || fresh.status !== 'OPEN' ||
+          !Number.isSafeInteger(remaining) || remaining < 0 || !Number.isSafeInteger(fresh.version)) throw err;
+      options.onChange({ key: balanceKey(fresh.version, remaining), remaining, allocated: false, cashConflict: true });
+      return false;
+    }
     if (!current() || await this.inspectPaymentReview(row, member) !== 'recorded' || !current()) return false;
     await this.finishPaymentReview(row);
     this.printReviews.refresh();

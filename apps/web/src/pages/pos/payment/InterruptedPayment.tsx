@@ -302,7 +302,8 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
           {cash ? t('Hesap değişti. Alınan nakdi ve yeni bakiyeyi doğrulayın.', 'The bill changed. Verify the cash received and the new balance.')
             : remote ? t('Bahşiş ve kişi dağılımı aktarılmaz. Yalnızca cihaz fişi tutarla eşleşiyorsa ve iade yapılmadıysa onaylayın.', 'Tips and guest allocations are excluded. Confirm only if the terminal slip matches the amount and no refund was made.')
             : t('Hesap veya ödeme dağılımı değişti. Çekilen tutar adisyona yazılacak.', 'Bill or allocation changed. The charge will be applied as an amount.')}
-          {' '}{t('Kalan', 'Remaining')} {fmtMoney(change.remaining)} · {t('Kayıttan sonra', 'After recording')} {fmtMoney(change.remaining - entry.amount)}
+          {' '}{change.cashConflict ? t('Yeni bakiye', 'New balance') : t('Kalan', 'Remaining')} {fmtMoney(change.remaining)}
+          {change.remaining >= entry.amount && <> · {t('Kayıttan sonra', 'After recording')} {fmtMoney(change.remaining - entry.amount)}</>}
           {change.split === 'EQUAL' ? ' ' + t('Eşit bölme sona erecek.', 'Equal split will end.')
             : (change.split === 'ITEMS' || change.allocated) && ' ' + t('Tutar kişiye veya ürüne yazılmayacak. Kalanı tutarla kapatın.', 'No item or guest allocation. Settle the rest by amount.')}
         </Alert>}
@@ -345,7 +346,8 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
           <Button disabled={busy} onClick={() => void recordExternal()}>{change ? t('Tutar olarak kaydet', 'Record as amount')
             : own ? t('Karttan çekildi, kaydet', 'Already charged, record payment') : t('Önceki kasiyerin çekimini kaydet', 'Record previous cashier’s charge')} · {fmtMoney(entry.amount)}</Button>}
         {missing === entry.opId && !rt.offline && !recorded && cash && canRecord &&
-          <Button disabled={busy} onClick={() => void recordExternal()}>{change ? t('Yeni bakiyeyi onayla ve kaydet', 'Confirm balance and record') : t('Para alındı, kaydet', 'Record collected cash')} · {fmtMoney(entry.amount)}</Button>}
+          <Button disabled={busy || !!change && change.remaining < entry.amount}
+            onClick={() => !own && change?.cashConflict ? setChargePin(scope) : void recordExternal()}>{change ? t('Yeni bakiyeyi onayla ve kaydet', 'Confirm balance and record') : t('Para alındı, kaydet', 'Record collected cash')} · {fmtMoney(entry.amount)}</Button>}
         {!remote && entry.external !== 'CHARGED' && !recorded && !entry.abandonBy && difference?.clientOpId !== entry.opId && (defer || missing === entry.opId) &&
           <Button disabled={busy} onClick={() => void resolve()}>{defer
             ? t('Para alınmadı, bağlantıyı bekle', 'Not collected, wait for connection')
