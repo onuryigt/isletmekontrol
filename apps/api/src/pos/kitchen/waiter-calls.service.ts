@@ -5,8 +5,8 @@
  *    zilden (`pressButton`, köprünün BELL_PRESS olayı) açılır; tür WAITER,
  *    BILL, WATER, OTHER. Aynı masada aynı türden açık çağrı varsa yenisi
  *    açılmaz (zile art arda basılması).
- *  - Bildirim yalnız "garson çağrısı alır" (`waiterCalls`) ayarı açık
- *    terminallere gider (`GET /pos/terminal-events/stream`); zil ayarı
+ *  - Bildirim "garson çağrısı alır" (`waiterCalls`) ayarı açık terminallere,
+ *    şubede hiç yoksa bütün satış terminallerine gider (`callReceivers`, `GET /pos/terminal-events/stream`); zil ayarı
  *    (`waiterCallBell`) akışın ilk mesajında.
  *  - Yanıt süresi (çağrı → ilk yanıt) kaydedilir; rapor ortalamayı verir.
  */
@@ -18,6 +18,7 @@ import { PrismaService, Tx } from '../../db/prisma.service';
 import { tmsg } from '../../i18n/msg';
 import { onCommit } from '../../db/request-context';
 import { loadBranch } from '../../workforce/workplace';
+import { callReceivers } from '../call-receivers';
 import type { StaffCtx } from '../pos-auth.service';
 import { CallButtonQueryDto, CreateCallButtonDto, UpdateCallButtonDto, WaiterCallReportQueryDto } from './kitchen.dto';
 import { notifyTerminals } from './kitchen-notifications';
@@ -77,9 +78,10 @@ export class PosWaiterCallsService {
     current = this;
   }
 
-  private announce(branchId: string, action: 'CREATED' | 'ACK' | 'DONE', c: CallRow) {
+  private async announce(tx: Tx, branchId: string, action: 'CREATED' | 'ACK' | 'DONE', c: CallRow) {
     const data = { action, call: callView(c) };
-    onCommit(() => this.events.publish(branchId, { type: 'waiter_call', ticketId: c.ticketId, data }));
+    const terminalIds = (await callReceivers(tx, branchId)).map((t) => t.id);
+    onCommit(() => this.events.publish(branchId, { type: 'waiter_call', ticketId: c.ticketId, data, terminalIds }));
   }
 
   /** Masadaki açık çağrı varsa onu döner (aynı tür); yoksa açar. */
@@ -96,7 +98,7 @@ export class PosWaiterCallsService {
     const ticket = table ? await tx.posTicket.findFirst({ where: { tableId: table.id, status: 'OPEN' }, orderBy: { openedAt: 'asc' }, select: { id: true } }) : null;
     const call = await tx.posWaiterCall.create({ data: { accountId: o.accountId, branchId: o.branchId, tableId: table?.id ?? null, tableName: table?.name ?? null, ticketId: ticket?.id ?? null, kind: o.kind, source: o.source, buttonCode: o.buttonCode ?? null } });
     await notifyTerminals(tx, o, 'WAITER', call.id);
-    this.announce(o.branchId, 'CREATED', call);
+    await this.announce(tx, o.branchId, 'CREATED', call);
     return { call, duplicate: false };
   }
 
@@ -132,7 +134,7 @@ export class PosWaiterCallsService {
         to === 'ACK' ? { status: 'ACK', ackAt: now, ackByName: ctx.staffName, responseMs } : { status: 'DONE', doneAt: now, responseMs, ...(c.ackAt ? {} : { ackAt: now, ackByName: ctx.staffName }) };
       const done = await tx.posWaiterCall.updateMany({ where: { id, status: c.status }, data: data as Prisma.PosWaiterCallUpdateManyMutationInput });
       const fresh = await tx.posWaiterCall.findUniqueOrThrow({ where: { id } });
-      if (done.count) this.announce(ctx.branchId, to, fresh);
+      if (done.count) await this.announce(tx, ctx.branchId, to, fresh);
       return { call: callView(fresh), changed: done.count > 0 };
     });
   }
