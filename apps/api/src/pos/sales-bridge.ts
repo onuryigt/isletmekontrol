@@ -13,6 +13,7 @@ import { noticeRecipients } from '../access/notice-access';
 import { enqueueSaleEvents } from '../api-access/webhook-events';
 import type { Tx } from '../db/prisma.service';
 import type { NotificationsService } from '../notifications/notifications.service';
+import { holdMembers } from '../members/hold-members';
 import { lockMappings } from '../pos-hub/resolve';
 import { notifySuspicious } from '../sales/sale-alerts.service';
 import { NormalizedPriceChange, NormalizedSale, paymentKeyOf, staffKeyOf } from '../sales/normalized';
@@ -40,8 +41,12 @@ export interface MappingSeed {
   staff: { membershipId: string; name: string }[];
 }
 
-/** Katalogdaki bilgiyi kaynağın eşlemelerine yazar (katalog esastır). */
-export async function seedMappings(tx: Tx, accountId: string, sourceId: string, seed: MappingSeed) {
+/**
+ * Katalogdaki bilgiyi kaynağın eşlemelerine yazar (katalog esastır). Hesaptan çıkarılmış kişinin
+ * eşlemesi adıyla, üyeliği boş yazılır; elle başka üyeye bağlanmışsa o bağ kalır. `alsoRefs`: fişte
+ * adı geçen öteki kişiler; satış satırlarına da üyelik yazıldığı için hepsi baştan kilitlenir.
+ */
+export async function seedMappings(tx: Tx, accountId: string, sourceId: string, seed: MappingSeed, alsoRefs: string[] = []) {
   const rows: Prisma.Sql[] = [];
   const val = (kind: string, key: string, label: string, categoryId: string | null, payment: SalePaymentMethod | null, membershipId: string | null) =>
     Prisma.sql`(gen_random_uuid(), ${accountId}::uuid, ${sourceId}::uuid, ${kind}::"PosMappingKind", ${key}, ${label.slice(0, 200)}, 0, ${categoryId}::uuid, ${payment}::"SalePaymentMethod", ${membershipId}::uuid, true, now(), now(), now(), now())`;
@@ -50,9 +55,10 @@ export async function seedMappings(tx: Tx, accountId: string, sourceId: string, 
     const key = paymentKeyOf(p.label, p.kind);
     if (key) rows.push(val('PAYMENT', key, p.label, null, p.kind, null));
   }
-  for (const s of seed.staff) rows.push(val('STAFF', staffKeyOf(s.membershipId, s.name)!, s.name, null, null, s.membershipId));
-  if (!rows.length) return;
   await lockMappings(tx, sourceId);
+  const live = await holdMembers(tx, [...seed.staff.map((s) => s.membershipId), ...alsoRefs]);
+  for (const s of seed.staff) rows.push(val('STAFF', staffKeyOf(s.membershipId, s.name)!, s.name, null, null, live.has(s.membershipId) ? s.membershipId : null));
+  if (!rows.length) return;
   await tx.$executeRaw(Prisma.sql`
     INSERT INTO pos_mappings (id, account_id, source_id, kind, external_key, external_label, seen_count, category_id, payment_method, membership_id, auto, first_seen_at, last_seen_at, created_at, updated_at)
     -- Sıra sabittir: aynı anda kapanan iki adisyon ortak ürünleri aynı sırayla kilitler (keşif de bu sırayı kullanır).
@@ -60,11 +66,15 @@ export async function seedMappings(tx: Tx, accountId: string, sourceId: string, 
     ON CONFLICT (source_id, kind, external_key) DO UPDATE SET
       category_id = CASE WHEN EXCLUDED.kind = 'PRODUCT' THEN EXCLUDED.category_id ELSE pos_mappings.category_id END,
       payment_method = CASE WHEN EXCLUDED.kind = 'PAYMENT' THEN EXCLUDED.payment_method ELSE pos_mappings.payment_method END,
-      membership_id = CASE WHEN EXCLUDED.kind = 'STAFF' THEN EXCLUDED.membership_id ELSE pos_mappings.membership_id END,
+      membership_id = CASE WHEN EXCLUDED.kind = 'STAFF' THEN COALESCE(EXCLUDED.membership_id, pos_mappings.membership_id) ELSE pos_mappings.membership_id END,
       external_label = EXCLUDED.external_label,
       ignored = false,
       updated_at = now()`);
 }
+
+/** Fişte üyeliğiyle geçen kişiler (satan, kalemi ekleyen ya da silen). */
+const memberRefs = (sale: NormalizedSale): string[] =>
+  [sale.staffId, ...sale.items.map((i) => i.staffId), ...(sale.removedItems ?? []).map((i) => i.removedById)].filter((id): id is string => !!id);
 
 export interface MirrorTarget {
   accountId: string;
@@ -105,7 +115,7 @@ export async function writeMirror(
       notices.push('POS_PAYMENT_NOTIFY');
     }
   }
-  await seedMappings(tx, t.accountId, sourceId, seed);
+  await seedMappings(tx, t.accountId, sourceId, seed, memberRefs(sale));
   const res = await upsert(tx, { accountId: t.accountId, businessId: t.businessId, sourceId, currency: t.currency }, [sale]);
   if (notifications) await notifySuspicious(tx, notifications, t.accountId, res.watch);
   const row = await tx.sale.findUniqueOrThrow({ where: { accountId_sourceId_externalId: { accountId: t.accountId, sourceId, externalId: sale.externalId } }, select: { id: true, businessDate: true } });

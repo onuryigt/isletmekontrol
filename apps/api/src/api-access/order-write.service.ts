@@ -207,7 +207,7 @@ export class OrderWriteService {
       const ctx = await this.context(tx, key, await this.branchOf(tx, key, { ticketId: id }));
       const t = await this.tickets.viewIn(tx, ctx, id);
       return { ...out(t), lines: t.lines.map((l) => ({ lineId: l.id, menuItemId: l.menuItemId, name: l.name, quantity: Number(l.quantity), total: tl(l.total) })) };
-    });
+    }, { snapshot: true });
   }
 
   async open(key: ApiKeyContext, body: unknown, requestId?: string) {
