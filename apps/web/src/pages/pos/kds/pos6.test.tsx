@@ -479,6 +479,22 @@ it('ikinci pencere masalara dönünce sepeti temizler ve slaytları bağlı tuta
   expect(sent.mock.calls.map(([message]) => message.mode)).toEqual(['CART', 'CART', 'CART']);
 });
 
+it('mutfak yetki uyarısını terminal dilinde gösterir', async () => {
+  const previous = localStorage.getItem('ik.pos.language');
+  localStorage.setItem('ik.pos.language', 'pl');
+  try {
+    vi.spyOn(device, 'get').mockRejectedValue(new ApiError(403, 'Erişim yok', 'TERMINAL_ROLE'));
+    render(<KdsPage />);
+    await tick();
+    expect(screen.getByText('Użyj osobnego urządzenia w kuchni')).toBeVisible();
+    expect(screen.getByText(/otwórz stronę \/mutfak/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Ponów' })).toBeVisible();
+  } finally {
+    if (previous === null) localStorage.removeItem('ik.pos.language');
+    else localStorage.setItem('ik.pos.language', previous);
+  }
+});
+
 it('mutfak yetkisi kalkınca kartları gizler, kasanın eşlemesini korur ve sorguyu durdurur', async () => {
   const get = vi.spyOn(device, 'get').mockResolvedValue(state);
   const post = vi.spyOn(device, 'post');

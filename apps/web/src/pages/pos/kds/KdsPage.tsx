@@ -1,3 +1,4 @@
+import { useLanguage } from '../terminalLanguage';
 import { errorCode } from '../../../lib/posTicketOps';
 import { ScreenLogo } from '../ScreenLogo';
 import { Alert, Box, Button, Chip, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
@@ -23,6 +24,7 @@ function KitchenNote({ label, text }: { label: string; text: string }) {
 }
 
 function Kitchen() {
+  const { t } = useLanguage();
   const [station, setStation] = useState('');
   const [screen, setScreen] = useState('');
   const [done, setDone] = useState(false);
@@ -68,10 +70,10 @@ function Kitchen() {
   if ([readError, error].some(err => errorCode(err) === 'TERMINAL_ROLE')) {
     return <Box component="main" sx={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', p: 2 }}>
       <Stack component={Paper} role="alert" spacing={2} sx={{ p: 3, maxWidth: 480 }}>
-        <Typography component="h1" variant="h5">Mutfak için ayrı cihaz kullanın</Typography>
-        <Typography>Bu cihazın eşlemesini koruyun. Satışa devam etmek için kasa sekmesine dönün.</Typography>
-        <Typography>Panelden ayrı bir mutfak terminali oluşturun. Mutfak cihazında /mutfak sayfasını açıp o terminalin eşleme kodunu girin.</Typography>
-        <Button variant="outlined" sx={{ minHeight: 48 }} onClick={() => window.location.reload()}>Tekrar dene</Button>
+        <Typography component="h1" variant="h5">{t('Mutfak için ayrı cihaz kullanın', 'Use a separate device for the kitchen')}</Typography>
+        <Typography>{t('Bu cihazın eşlemesini koruyun. Satışa devam etmek için kasa sekmesine dönün.', 'Keep this device paired. Return to the register tab to continue selling.')}</Typography>
+        <Typography>{t('Panelden ayrı bir mutfak terminali oluşturun. Mutfak cihazında /mutfak sayfasını açıp o terminalin eşleme kodunu girin.', 'Create a separate kitchen terminal in the panel. On the kitchen device, open /mutfak and enter that terminal’s pairing code.')}</Typography>
+        <Button variant="outlined" sx={{ minHeight: 48 }} onClick={() => window.location.reload()}>{t('Tekrar dene', 'Retry')}</Button>
       </Stack>
     </Box>;
   }
