@@ -970,29 +970,39 @@ export class PosTicketsService {
     });
   }
 
+  /** Listenin süzgeci: görünüm, arama ve kişinin görebildiği adisyonlar. */
+  private listWhere(ctx: StaffCtx, q: TicketListQueryDto): Prisma.PosTicketWhereInput {
+    // Her kelime ayrı aranır: "köşe 249" iki kelimeyi ayrı alanlarda da bulur.
+    const terms = [...new Set((q.q ?? '').split(/\s+/).map((w) => w.replace(/^#/, '')).filter(Boolean))];
+    const found: Prisma.PosTicketWhereInput = {
+      AND: terms.map((term) => ({ OR: [
+        ...(/^\d{1,9}$/.test(term) ? [{ number: Number(term) }] : []),
+        ...(['customerName', 'customerLabel', 'waiterName', 'openedByName', 'ticketNote'] as const).map((f) => trContains(f, term)),
+        { table: { is: trContains('name', term) } },
+      ] })),
+    };
+    return {
+      AND: [found, visibleTickets(ctx)],
+      branchId: ctx.branchId,
+      ...(q.view === 'RECENT' ? { status: { in: ['PAID', 'CANCELLED'] }, closedAt: { gte: new Date(Date.now() - 24 * 3600_000) } } : { status: 'OPEN', deliveries: { none: {} } }),
+    };
+  }
+
+  /** Listenin tamamındaki adisyon sayısı; sayfadan bağımsızdır. */
+  count(ctx: StaffCtx, q: TicketListQueryDto) {
+    return this.db.run({ accountId: ctx.accountId }, async (tx) => ({ count: await tx.posTicket.count({ where: this.listWhere(ctx, q) }) }));
+  }
+
   /** Şubenin açık adisyonları ya da bugünkü son kapananlar. */
   list(ctx: StaffCtx, q: TicketListQueryDto) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const recent = q.view === 'RECENT';
-      // Her kelime ayrı aranır: "köşe 249" iki kelimeyi ayrı alanlarda da bulur.
-      const terms = [...new Set((q.q ?? '').split(/\s+/).map((w) => w.replace(/^#/, '')).filter(Boolean))];
-      const found: Prisma.PosTicketWhereInput = {
-        AND: terms.map((term) => ({ OR: [
-          ...(/^\d{1,9}$/.test(term) ? [{ number: Number(term) }] : []),
-          ...(['customerName', 'customerLabel', 'waiterName', 'openedByName', 'ticketNote'] as const).map((f) => trContains(f, term)),
-          { table: { is: trContains('name', term) } },
-        ] })),
-      };
       const time = recent ? 'closedAt' : 'openedAt';
       const orderBy: Prisma.PosTicketOrderByWithRelationInput[] = q.sort === 'TOTAL_DESC' || q.sort === 'TOTAL_ASC'
         ? [{ total: q.sort === 'TOTAL_DESC' ? 'desc' : 'asc' }, { [time]: 'desc' }, { id: 'asc' }]
         : [{ [time]: q.sort === 'OLDEST' ? 'asc' : 'desc' }, { id: 'asc' }];
       const rows = await tx.posTicket.findMany({
-        where: {
-          AND: [found, visibleTickets(ctx)],
-          branchId: ctx.branchId,
-          ...(recent ? { status: { in: ['PAID', 'CANCELLED'] }, closedAt: { gte: new Date(Date.now() - 24 * 3600_000) } } : { status: 'OPEN', deliveries: { none: {} } }),
-        },
+        where: this.listWhere(ctx, q),
         include: TICKET_INCLUDE,
         orderBy,
         skip: q.skip ?? 0,

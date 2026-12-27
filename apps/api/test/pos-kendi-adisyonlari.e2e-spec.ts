@@ -52,6 +52,7 @@ describe('yalnız kendi adisyonları', () => {
     expect(all.find((t) => t.id === mine.id)).toMatchObject({ total: mine.total, itemCount: 1 });
     expect(f.areas.flatMap((a: any) => a.tables).find((t: any) => t.id === tables[1]).state).not.toBe('EMPTY');
     expect((await k.W().get('/pos/tickets').query({ view: 'OPEN' }).expect(200)).body.map((t: any) => t.id)).toEqual([mine.id]);
+    expect((await k.W().get('/pos/tickets/count').expect(200)).body).toEqual({ count: 1 });
     expect((await k.W().get('/pos/tickets').query({ view: 'OPEN', q: 'gizli' }).expect(200)).body).toEqual([]);
     expect((await floorTickets(k.M())).all).toHaveLength(3);
   });
