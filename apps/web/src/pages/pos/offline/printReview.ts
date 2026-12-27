@@ -192,7 +192,7 @@ export class PrintReviews {
       const stored = rows.find(r => r.opId === item.opId);
       if (!stored || stored.external !== 'CHARGED' || stored.abandonBy || stored.membershipId !== member ||
           stored.amount !== item.amount || stored.methodId !== item.methodId || stored.ticketId !== item.ticketId ||
-          stored.terminalId !== item.terminalId || !stored.card || !stored.confirmation) throw review();
+          stored.terminalId !== item.terminalId || !stored.confirmation) throw review();
       return rows.map(r => r === stored ? { ...r, returnedBy: member } : r);
     });
     this.refresh();

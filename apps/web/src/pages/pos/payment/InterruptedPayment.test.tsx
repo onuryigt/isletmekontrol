@@ -175,10 +175,10 @@ it.each(['ASK', 'CHARGED'] as const)('harici kart yeniden açıldığında çeki
   }
 });
 
-it.each(['not', 'tutar', 'hesap', 'yanıt kaybı', 'başka kasiyer'] as const)('harici çekim kaydında ilk işlem kimliği korunur (%s)', async durum => {
+it.each(['not', 'MOBILE', 'tutar', 'hesap', 'yanıt kaybı', 'başka kasiyer'] as const)('harici çekim kaydında ilk işlem kimliği korunur (%s)', async durum => {
   const { rt, query } = await setup();
   const ticket = { id: 't', status: 'OPEN', version: 2, payments: [], lines: [], total: 3500, paidTotal: 0, remaining: 3500 } as unknown as Ticket;
-  const entry = { ...row, card: true, confirmation: true as const, external: 'ASK' as const, scope: externalScope(ticket),
+  const entry = { ...row, card: durum !== 'MOBILE', confirmation: true as const, external: 'ASK' as const, scope: externalScope(ticket),
     methodId: 'kart', expectedRemaining: 3500, recovery: { mode: 'FULL' as const, tip: 0 } };
   await rt.printReviews.remove('k', 'op');
   await rt.printReviews.begin(entry);
@@ -192,13 +192,13 @@ it.each(['not', 'tutar', 'hesap', 'yanıt kaybı', 'başka kasiyer'] as const)('
   vi.mocked(rt.api).mockReturnValue({ opStatus: query, getTicket: async () => latest, command } as never);
   const attempt = rt.recordExternal(entry, durum === 'başka kasiyer' ? 'other' : 'first');
   if (durum === 'yanıt kaybı') await expect(attempt).rejects.toThrow();
-  else expect(await attempt).toBe(durum === 'not');
-  if (durum === 'not' || durum === 'yanıt kaybı') {
+  else expect(await attempt).toBe((durum === 'not' || durum === 'MOBILE'));
+  if ((durum === 'not' || durum === 'MOBILE') || durum === 'yanıt kaybı') {
     expect(command).toHaveBeenCalledTimes(1);
     expect(command).toHaveBeenCalledWith('t', { type: 'PAY', paymentMethodId: 'kart', clientOpId: 'op', version: 3, mode: 'FULL', amount: 3500, externalCardConfirmed: true });
   } else expect(command).not.toHaveBeenCalled();
   const reviews = await rt.printReviews.interrupted('k');
-  if (durum === 'not') expect(reviews).toHaveLength(0);
+  if ((durum === 'not' || durum === 'MOBILE')) expect(reviews).toHaveLength(0);
   else expect(reviews).toMatchObject([{ opId: 'op', external: durum === 'başka kasiyer' ? 'ASK' : 'CHARGED' }]);
 });
 
@@ -212,9 +212,9 @@ it('eski belirsiz tahsilat yalnız kendi cihazında ve tek inceleme olarak geri 
   await expect(rt.printReviews.verify('k', 't')).rejects.toThrow();
 });
 
-it('kapanmış adisyonda harici kart iadesi iki açık adımla teyit edilir, cihazdan para hareketi yapılmaz', async () => {
+it.each([true, false])('kapanmış adisyonda harici iade iki adımla teyit edilir, cihazdan para hareketi yapılmaz (card=%s)', async card => {
   const { rt, query, abandon } = await setup();
-  const entry = { ...row, card: true, external: 'CHARGED' as const, methodId: 'card', confirmation: true as const };
+  const entry = { ...row, card, external: 'CHARGED' as const, methodId: card ? 'card' : 'MOBILE', confirmation: true as const };
   await rt.printReviews.remove('k', 'op');
   await rt.printReviews.restore(entry);
   query.mockResolvedValue(missing);
@@ -224,6 +224,7 @@ it('kapanmış adisyonda harici kart iadesi iki açık adımla teyit edilir, cih
     getTicket: async () => ({ id: 't', status: 'PAID', remaining: 0 }) } as never);
   render(<InterruptedPayment rt={rt} terminalId="k" member="first" />);
   await userEvent.click(await screen.findByRole('button', { name: 'Kontrol et' }));
+  expect(screen.queryByText(/Çekmeceyi/)).toBeNull();
   await userEvent.click(await screen.findByRole('button', { name: 'Cihazdaki iptal veya iadeyi bildir' }));
   expect(abandon).not.toHaveBeenCalled();
   await userEvent.click(await screen.findByRole('button', { name: /Cihaz fişini kontrol ettim/ }));
@@ -517,4 +518,16 @@ it('kapatılmış çekimin cihaz iadesini başka kullanıcı teyit edemez', asyn
   expect(await rt.inspectPaymentReview(charged, 'other', true, undefined, true)).toBe('closedCharge');
   expect((await rt.printReviews.interrupted('k'))[0].returnedBy).toBeUndefined();
   expect(abandon).not.toHaveBeenCalled();
+});
+
+it('iki fark tutarını toplar, yeni tahsilat veya kapatma önermez', async () => {
+  const { rt, query } = await setup();
+  query.mockResolvedValue({ ...missing, cashDiff: { id: 'a', amount: 500, resolution: 'KEPT' },
+    cashDiffRest: { id: 'b', amount: 1000, resolution: 'REFUNDED' } });
+  render(<InterruptedPayment rt={rt} terminalId="k" member="first" />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Kontrol et' }));
+  expect(await screen.findByText(/Görünen farkların toplamı.*15,00/)).toBeVisible();
+  expect(screen.getByText(/Kasada kaldı.*5,00/)).toBeVisible();
+  expect(screen.getByText(/İade edildi.*10,00/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: /Para alınmadı/ })).toBeNull();
 });

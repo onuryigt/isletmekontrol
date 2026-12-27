@@ -37,9 +37,10 @@ export type ConflictOption =
   | 'verify_payment';
 
 /** Eski sürümde saklanmış seçimleri de geçersiz kıl. Yalnızca mevcut kaydı oku. */
-export function paymentReview(code?: string): string | undefined {
+export function paymentReview(code?: string, detail?: string): string | undefined {
   if (code === 'POS_PAYMENT_UNVERIFIED') return 'Ödeme sonucu belirsiz. Tekrar para almayın veya iade yapmayın.';
-  if (code === 'POS_OP_APPLIED') return 'Bu ödeme adisyona işlenmiş. Tekrar ödeme almayın veya iade yapmayın.';
+  if (code === 'POS_PAYMENT_ABANDONED') return detail?.trim() || 'İşlem kapatılmış. Yeniden tahsil etmeyin. Kasa farkını kontrol edin.';
+  if (code === 'POS_OP_APPLIED') return detail?.trim() || 'Bu ödeme adisyona işlenmiş. Tekrar ödeme almayın veya iade yapmayın.';
   if (code === 'POS_PAYMENT_HELD_RESOLVED') return 'Kasa farkı için daha önce karar verilmiş. Tekrar ödeme almayın veya iade yapmayın.';
 }
 
@@ -228,7 +229,7 @@ function rebasePayment(cmd: Extract<TicketCommand, { type: 'PAY' }>, err: OpErro
   const pay: PayConflictInfo = { amount, remaining, expectedRemaining: cmd.expectedRemaining ?? (typeof d.expectedRemaining === 'number' ? d.expectedRemaining : null), closed };
   const diffs: ConflictOption[] = ['pay_diff_refunded', 'pay_diff_kept'];
   const conflict = (message: string, options: ConflictOption[]): RebaseDecision => ({ action: 'conflict', ticket, conflict: { ...base, kind: 'payment', message, options, pay } });
-  const review = paymentReview(err.code);
+  const review = paymentReview(err.code, err.message);
   if (review) return conflict(review, ['verify_payment']);
   if (err.code === 'TICKET_LOCKED' || err.status === 423) {
     const lock = (err.details as { lock?: TicketLock } | undefined)?.lock;

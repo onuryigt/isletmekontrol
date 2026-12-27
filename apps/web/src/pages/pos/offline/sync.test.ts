@@ -350,12 +350,44 @@ describe('eşitleyici (sync)', () => {
     await expect(s.engine.resolve(e.seq, 'pay_part_refunded')).rejects.toMatchObject({ code: 'POS_PAYMENT_UNVERIFIED' });
     await expect(s.engine.resolve(e.seq, 'pay_part_refunded')).rejects.toMatchObject({ code: 'POS_PAYMENT_CHANGED' });
     expect(s.outbox.find(e.seq)?.conflict?.options).toEqual(['verify_payment']);
+    expect(s.outbox.find(e.seq)?.conflict?.message).toContain('İşlenmiş');
     expect(diff).toHaveBeenCalledTimes(1);
     transport.opStatus = async clientOpId => ({ clientOpId, applied: true, ticket: s.srv.tickets.get(id), payment: receipt });
     await s.engine.resolve(e.seq, 'verify_payment');
     s.engine.stop();
     expect(s.outbox.size).toBe(0);
     expect(diff).toHaveBeenCalledTimes(1);
+  });
+
+  it('ikinci fark varken iade tamamlandı sayılmaz', async () => {
+    const s = setup();
+    const { id } = await s.openOffline([]);
+    s.flags.offline = false;
+    await s.engine.drain();
+    const e = await s.outbox.add(s.base({
+      ticketId: id, state: 'conflict',
+      cmd: { type: 'PAY', paymentMethodId: 'cash', mode: 'AMOUNT', amount: 2000, expectedRemaining: 2000 },
+      conflict: { kind: 'payment', code: 'POS_PAYMENT_HELD_RESOLVED', message: 'Önceki karar', status: 409,
+        options: ['pay_diff_refunded'], at: new Date().toISOString() },
+    }));
+    const transport: SyncTransport = s.srv.transport;
+    const diff = vi.fn(async () => { throw new Error('İkinci iade'); });
+    transport.cashDiff = diff;
+    await expect(s.engine.resolve(e.seq, 'pay_diff_refunded')).rejects.toMatchObject({ code: 'POS_PAYMENT_CHANGED' });
+    const rest = { ...refund, id: 'd2', amount: 1500 };
+    const first = { ...refund, amount: 500 };
+    for (const [cashDiff, cashDiffRest] of [[refund, rest], [null, refund], [first, rest], [first, { ...rest, resolution: 'KEPT' }],
+      [first, { ...rest, id: first.id }], [{ ...first, amount: 2001 }, { ...rest, amount: -1 }],
+      [{ ...first, amount: 500.5 }, { ...rest, amount: 1499.5 }]]) {
+      transport.opStatus = async clientOpId => ({ clientOpId, applied: false, cashDiff, cashDiffRest });
+      await expect(s.engine.resolve(e.seq, 'verify_payment')).rejects.toMatchObject({ code: 'POS_PAYMENT_UNVERIFIED' });
+      expect(s.outbox.size).toBe(1);
+    }
+    transport.opStatus = async clientOpId => ({ clientOpId, applied: false, cashDiff: refund, abandoned: { at: '2026-12-01', byName: 'Ali' } });
+    await s.engine.resolve(e.seq, 'verify_payment');
+    s.engine.stop();
+    expect(s.outbox.size).toBe(0);
+    expect(diff).not.toHaveBeenCalled();
   });
 
   it('iade edilmiş fark yalnız aynı işlem ve tutarla kapanır, eski seçenek tekrar para hareketi yaratmaz', async () => {

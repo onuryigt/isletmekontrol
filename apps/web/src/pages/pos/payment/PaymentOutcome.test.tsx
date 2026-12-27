@@ -114,3 +114,13 @@ describe('ödeme sonucu ve pencere kapanışı', () => {
     expect(run).toHaveBeenCalledWith(expect.objectContaining({ type: 'SET_STAGE', stage: 'ORDERING' }));
   });
 });
+
+it('geç ödeme kasa farkına yazılmışsa sunucu uyarısını ekranda tutar', async () => {
+  const message = 'Bu nakit kasa farkına yazılmış. Ödemeyi yeniden girmeyin.';
+  const { run, notify, onPaid } = setup(M.cash);
+  run.mockRejectedValue(new ApiError(409, message, 'POS_PAYMENT_ABANDONED'));
+  await act(async () => { fireEvent.click(screen.getByText('Öde')); });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Ödemeyi al/i })); });
+  expect(notify).toHaveBeenCalledWith(expect.objectContaining({ text: message, sticky: true }));
+  expect(onPaid).not.toHaveBeenCalled();
+});

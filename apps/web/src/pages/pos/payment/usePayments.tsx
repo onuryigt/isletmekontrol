@@ -507,9 +507,9 @@ export function usePayments(d: PaymentDeps) {
         after(result.ticket, before, isTerminalMethod(method) ? { method, intent, tip: extra.tip ?? 0 } : null, intent.amount, cur.id, result.paymentId, cardWarning);
         return result.ticket;
       } catch (err) {
-        if (err instanceof ApiError && ['POS_PAY_REVIEW', 'POS_PAY_UNKNOWN', 'POS_PAYMENT_CHANGED'].includes(err.code ?? '')) {
+        if (err instanceof ApiError && ['POS_PAY_REVIEW', 'POS_PAY_UNKNOWN', 'POS_PAYMENT_CHANGED', 'POS_PAYMENT_ABANDONED', 'POS_OP_APPLIED'].includes(err.code ?? '')) {
           closeAll();
-          dd.notify({ severity: 'warning', text: !cardTaken ? err.message : err.code === 'POS_PAYMENT_CHANGED' ? checkCard : `${err.message} ${checkCard}`, ...(cardTaken ? { sticky: true } : {}) });
+          dd.notify({ severity: 'warning', text: !cardTaken ? err.message : err.code === 'POS_PAYMENT_CHANGED' ? checkCard : `${err.message} ${checkCard}`, ...(cardTaken || err.code === 'POS_PAYMENT_ABANDONED' || err.code === 'POS_OP_APPLIED' ? { sticky: true } : {}) });
           return null;
         }
         if ((err as { code?: string }).code === 'DRAWER_REQUIRED') dd.onDrawerStatus?.(false);

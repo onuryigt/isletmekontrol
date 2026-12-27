@@ -17,7 +17,7 @@ export function recoveryFields(cmd: PayFields) {
 
 export function externalRecord(row: PrintReview, current: Ticket) {
   if (!row.external || !row.recovery || !row.methodId || !row.expectedRemaining || row.abandonBy ||
-      !row.card || !row.confirmation || current.id !== row.ticketId || current.status !== 'OPEN' ||
+      !row.confirmation || current.id !== row.ticketId || current.status !== 'OPEN' ||
       current.pendingTotal || current.split || current.localPriceIssue || current.needsGuestCount ||
       row.scope !== externalScope(current) || row.amount <= 0 || row.amount > row.expectedRemaining ||
       (current.remaining ?? current.total - current.paidTotal) !== row.expectedRemaining ||

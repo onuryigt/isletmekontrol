@@ -6,6 +6,7 @@ import { errorCode } from '../../../lib/posTicketOps';
 import { ApprovalDialog } from '../ApprovalDialog';
 import { fmtMoney } from '../../../lib/format';
 import type { PrintReview } from '../offline/printReview';
+import type { OpStatus } from '../offline/sync';
 import type { OfflineRuntime } from '../offline/runtime';
 import { useLanguage } from '../terminalLanguage';
 
@@ -21,8 +22,8 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
   const [open, setOpen] = useState(false);
   const [pinFor, setPinFor] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const [difference, setDifference] = useState<string>();
-  const [reason, setReason] = useState<{ id: string; status: number }>();
+  const [difference, setDifference] = useState<OpStatus>();
+  const [reason, setReason] = useState<{ id: string; status: number; message?: string }>();
   const [error, setError] = useState(false);
   useEffect(() => {
     let generation = 0;
@@ -61,7 +62,8 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
         for (const row of pending) {
           if (!current()) return;
           try {
-            const result = await rt.inspectPaymentReview(row, member, row.abandonBy === member);
+            let diff: OpStatus | undefined;
+            const result = await rt.inspectPaymentReview(row, member, row.abandonBy === member, undefined, false, status => { diff = status; });
             if (!current()) return;
             if (row.opId === entry.opId) {
               setClosedCharge(result === 'closedCharge' ? row.opId : undefined);
@@ -73,7 +75,7 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
                 if (!current()) return;
                 setCannotRecord(blocked ? row.opId : undefined);
               }
-              setDifference(result === 'difference' ? row.opId : undefined);
+              setDifference(diff);
             }
             if (result !== 'recorded' && result !== 'abandoned' && result !== 'failed') continue;
             await rt.log.add('report', `${result === 'recorded' ? 'Ödeme sunucuda doğrulandı' : result === 'failed' ? 'Ödeme başarısız' : 'İşlem sunucuda kapatıldı'} · ${row.opId} · ${row.membershipId} → ${member}`);
@@ -120,6 +122,9 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
   const returning = returnFor === scope && entry.external === 'CHARGED' && own;
   const recorded = !!rt.outbox.byOp(entry.opId);
   const label = `${entry.ticket} · ${fmtMoney(entry.amount)}`;
+  const parts = difference?.clientOpId === entry.opId ? [difference.cashDiff, difference.cashDiffRest]
+    .filter((part): part is NonNullable<OpStatus['cashDiff']> => !!part && !!part.id && Number.isSafeInteger(part.amount) && part.amount > 0) : [];
+  const sum = parts.reduce((n, part) => n + part.amount, 0);
   const defer = rt.offline && rt.db.persistent && !entry.abandonBy;
   const recordExternal = async () => {
     if (busy || !own || rt.offline || missing !== entry.opId) return;
@@ -128,7 +133,14 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
       if (!await rt.recordExternal(entry, member)) throw new Error();
       setOpen(false);
       setError(false);
-    } catch { setError(true); }
+    } catch (err) {
+      if (rt.staff?.membershipId !== member || rt.terminalId !== terminalId) return;
+      if (err instanceof ApiError && ['POS_PAYMENT_ABANDONED', 'POS_OP_APPLIED'].includes(err.code ?? '')) {
+        setMissing(undefined);
+        setReason({ id: entry.opId, status: err.status, message: err.message });
+      }
+      setError(true);
+    }
     finally { setBusy(false); }
   };
   const resolve = async (approval?: { membershipId: string; pin: string }) => {
@@ -189,17 +201,24 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
           ? t('Karttan para çekildi mi? Cihazın son işlemini kontrol edin.', 'Was the card charged? Check the last terminal transaction.')
           : t('Kart çekimi onaylandı. Kayıt doğrulanana kadar tekrar çekim yapmayın.', 'Charge confirmed. Do not charge again while the record is being checked.')}</Alert>}
         <Typography>{entry.confirmation ? t('Ödeme belirsiz. Tekrar para almayın.', 'Payment uncertain. Do not collect again.') : t('Fiş basımı yarıda kaldı. Fiş tek başına ödeme kanıtı değildir.', 'Printing was interrupted. The receipt alone does not confirm payment.')}</Typography>
-        <Typography sx={{ my: 1 }}>{entry.card
+        <Typography sx={{ my: 1 }}>{entry.card || entry.external
           ? t('Kart cihazını ve ödeme geçmişini kontrol edin. Yeniden çekim yapmayın.', 'Check the card terminal and payment history. Do not charge again.')
           : t('Çekmeceyi ve iki kasanın ödeme geçmişini kontrol edin. Tekrar nakit almayın.', 'Check the drawer and both payment histories. Do not collect cash again.')}</Typography>
         <Typography variant="body2">{new Date(entry.at).toLocaleString()} · {entry.opId.slice(-8)}</Typography>
         {recorded && <Alert severity="info">{t('Bu işlem ödeme kuyruğunda.', 'This payment is queued.')}</Alert>}
-        <Alert severity="warning">{difference === entry.opId
+        <Alert severity="warning">{difference?.clientOpId === entry.opId
           ? t('İşlem kasa farkında. Yeniden tahsil etmeyin.', 'Cash discrepancy recorded. Do not collect again.')
           : entry.abandonBy ? t('Alınmadı kararı sunucuda doğrulanana kadar ödeme kapalı.', 'Payment is blocked until the server confirms the decision.')
           : entry.external === 'CHARGED' ? t('Ödeme kaydı kontrol ediliyor.', 'Checking the payment record.')
           : t('Yalnız para alınmadıysa işlemi kapatın. Bu işlem iade yapmaz.', 'Only close this attempt if no money was collected. This does not issue a refund.')}</Alert>
-        {error && allowed && <Alert severity="error">{reason?.id === entry.opId && reason.status === 404
+        {parts.length > 0 && new Set(parts.map(p => p.id)).size === parts.length && Number.isSafeInteger(sum) &&
+          <div>
+            {parts.map(part => <Typography key={part.id}>{part.resolution === 'REFUNDED' ? t('İade edildi', 'Refunded')
+              : part.resolution === 'KEPT' ? t('Kasada kaldı', 'Kept in drawer') : t('Kontrol et', 'Check')} · {fmtMoney(part.amount)}</Typography>)}
+            {parts.length > 1 && <Typography>{t('Görünen farkların toplamı', 'Sum of displayed differences')} · {fmtMoney(sum)}</Typography>}
+          </div>}
+        {error && allowed && <Alert severity="error">{reason?.id === entry.opId && reason.message ? reason.message
+          : reason?.id === entry.opId && reason.status === 404
           ? t('Sunucuda kapatma işlemi bulunamadı. Ödeme kilitli kaldı. Sunucu sürümünü kontrol edin.', 'Close operation unavailable. Payment remains locked. Check the server version.')
           : reason?.id === entry.opId && reason.status === 400
             ? t('Sunucu kapatma bilgilerini kabul etmedi. Ödeme kilitli kaldı. İşlemi başlatan personeli kontrol edin.', 'Close request rejected. Payment remains locked. Check the original operator.')
@@ -213,7 +232,7 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
             : t('Cihazdaki iptal veya iadeyi bildir', 'Report terminal reversal')}</Button>}
         {own && !entry.returnedBy && !entry.closingExternal && cannotRecord !== entry.opId && entry.external && entry.recovery && !recorded && !entry.abandonBy && !rt.offline && missing === entry.opId &&
           <Button disabled={busy} onClick={() => void recordExternal()}>{t('Karttan çekildi, kaydet', 'Already charged, record payment')} · {fmtMoney(entry.amount)}</Button>}
-        {entry.external !== 'CHARGED' && !recorded && !entry.abandonBy && difference !== entry.opId && (defer || missing === entry.opId) &&
+        {entry.external !== 'CHARGED' && !recorded && !entry.abandonBy && difference?.clientOpId !== entry.opId && (defer || missing === entry.opId) &&
           <Button disabled={busy} onClick={() => void resolve()}>{defer
             ? t('Para alınmadı, bağlantıyı bekle', 'Not collected, wait for connection')
             : t('Para alınmadı, işlemi kapat', 'Not collected, close attempt')}</Button>}

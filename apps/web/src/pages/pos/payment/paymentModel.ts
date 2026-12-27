@@ -423,7 +423,7 @@ export function payErrorText(err: unknown, t?: (tr: string, en: string) => strin
   const words = err instanceof ApiError ? (err.details as { words?: { tr: string; en: string; vars: Record<string, string> } } | undefined)?.words : undefined;
   if (t && words) return fillWords(t(words.tr, words.en), words.vars);
   // Network status 0 normally suggests retry. An uncertain payment must never do that.
-  if (err instanceof ApiError && err.code === 'POS_PAY_UNKNOWN') return err.message;
+  if (err instanceof ApiError && ['POS_PAY_UNKNOWN', 'POS_PAYMENT_ABANDONED', 'POS_OP_APPLIED'].includes(err.code ?? '')) return err.message;
   const code = errorCode(err);
   if (err instanceof ApiError && code === 'POS_DRAFT_LINES') return err.message || 'Kaydedilmemiş kalem var: önce kaydedin.';
   if (err instanceof ApiError && err.message && err.status >= 400 && err.status < 500 && code && !PAY_ERRORS[code]) return opsErrorText(err);

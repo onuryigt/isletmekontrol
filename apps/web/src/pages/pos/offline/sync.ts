@@ -144,6 +144,7 @@ export interface OpStatus {
   ticketId?: string;
   ticket?: Ticket;
   payment?: { id: string; kind: string; name: string; amount: number; tendered: number | null; change: number; status: string; offline: boolean; matchStatus: string | null } | null;
+  cashDiffRest?: OpStatus['cashDiff'];
   cashDiff?: { id: string; amount: number; resolution: string; reason: string } | null;
   print?: { status: string; jobs: { id: string; kind: string; status: string; revision?: string; errorCode?: string | null; retrying?: boolean; nextAttemptAt?: string | null; printerName: string | null; error: string | null }[] } | null;
 }
@@ -758,7 +759,7 @@ export class SyncEngine {
         }
         // Yalnız aynı kimliğe ait açık bir "işlenmedi" yanıtı yeniden gönderime izin verir.
         if (cur.cmd?.type === 'PAY' && !this.confirmedPayment(cur, st) &&
-            (st.clientOpId !== cur.opId || st.applied !== false || st.payment || st.cashDiff || st.abandoned ||
+            (st.clientOpId !== cur.opId || st.applied !== false || st.payment || st.cashDiff || st.cashDiffRest || st.abandoned ||
              (st.ticketId && st.ticketId !== cur.ticketId) || (st.ticket && st.ticket.id !== cur.ticketId) ||
              (st.type && st.type !== 'PAY'))) {
           const code = 'POS_PAYMENT_UNVERIFIED';
@@ -1180,7 +1181,7 @@ export class SyncEngine {
   /** Gönderim yanıtı kayıpsa kesin iptali veya tutarı tam karşılayan kasa farkını kapat.
    * Yönetici tarafından başlatılmış ayrı fark yazımında kendi kararını doğrulama kuralı sürer. */
   private async finishKnownResult(e: OutboxEntry, st: OpStatus): Promise<boolean> {
-    if (e.cmd?.type !== 'PAY' || e.cashDiffRequest || st.clientOpId !== e.opId || st.abandoned ||
+    if (e.cmd?.type !== 'PAY' || e.cashDiffRequest || st.clientOpId !== e.opId || st.abandoned || st.cashDiffRest ||
         (st.type && st.type !== 'PAY') || (st.ticketId && st.ticketId !== e.ticketId) ||
         (st.ticket && st.ticket.id !== e.ticketId)) return false;
     const amount = e.cmd.amount;
@@ -1214,7 +1215,7 @@ export class SyncEngine {
     const ticket = st.ticket;
     return st.clientOpId === e.opId && Number.isSafeInteger(amount) && (amount ?? 0) > 0 && st.applied === true && ticket?.id === e.ticketId &&
       (!st.ticketId || st.ticketId === e.ticketId) && (!st.type || st.type === 'PAY') &&
-      !st.cashDiff && !st.abandoned && !!st.payment?.id?.trim() && st.payment.status === 'SUCCESS' && st.payment.amount === amount;
+      !st.cashDiff && !st.cashDiffRest && !st.abandoned && !!st.payment?.id?.trim() && st.payment.status === 'SUCCESS' && st.payment.amount === amount;
   }
 
   /** Sadece mevcut işlemi sorgula. Eksik veya başka bir işleme ait sonuçla kuyruğu boşaltma. */
@@ -1230,7 +1231,7 @@ export class SyncEngine {
     // açıkça işlenmedi denirse özgün komutu ve kuyruk sırasını koru.
     if (code === 'POS_PAYMENT_UNVERIFIED' && [400, 403, 404].includes(e.conflict!.status) &&
         !e.cashDiffRequest && e.maybeSent && st.clientOpId === e.opId && st.applied === false &&
-        !st.payment && !st.ticket && !st.cashDiff && !st.abandoned && !st.print &&
+        !st.payment && !st.ticket && !st.cashDiff && !st.cashDiffRest && !st.abandoned && !st.print &&
         (!st.ticketId || st.ticketId === e.ticketId) && (!st.type || st.type === 'PAY')) {
       if (await this.d.outbox.transitionPayment(e, { state: 'queued', conflict: undefined,
           lastError: undefined, attempts: 0, nextAt: undefined })) {
@@ -1241,9 +1242,10 @@ export class SyncEngine {
     }
     const ticket = st.ticket;
     const paid = (code === 'POS_OP_APPLIED' || code === 'POS_PAYMENT_UNVERIFIED') && this.confirmedPayment(e, st);
-    const refunded = (code === 'POS_PAYMENT_HELD_RESOLVED' || code === 'POS_PAYMENT_UNVERIFIED') && st.applied === false && !st.payment &&
+    const refunded = (!st.type || st.type === 'PAY') && !st.cashDiffRest &&
+      (code === 'POS_PAYMENT_HELD_RESOLVED' || code === 'POS_PAYMENT_UNVERIFIED' || code === 'POS_PAYMENT_ABANDONED') && st.applied === false && !st.payment &&
       (!st.ticketId || st.ticketId === e.ticketId) && (!ticket || ticket.id === e.ticketId) &&
-      !!st.cashDiff?.id?.trim() && st.cashDiff.resolution === 'REFUNDED' && st.cashDiff.amount === amount;
+      typeof st.cashDiff?.id === 'string' && !!st.cashDiff.id.trim() && st.cashDiff.resolution === 'REFUNDED' && st.cashDiff.amount === amount;
     if (st.clientOpId !== e.opId || !Number.isSafeInteger(amount) || (amount ?? 0) <= 0 || (!paid && !refunded)) {
       throw new ApiError(409, 'Sonuç doğrulanamadı. Para almayın veya iade yapmayın. Yöneticiyle kasa hareketlerini kontrol edin.', 'POS_PAYMENT_UNVERIFIED');
     }
@@ -1276,7 +1278,7 @@ export class SyncEngine {
       await this.d.transport.cashDiff(pending.cashDiffRequest!, tok);
       return pending;
     } catch (err) {
-      const message = err instanceof ApiError ? paymentReview(err.code) : undefined;
+      const message = err instanceof ApiError ? paymentReview(err.code, err.message) : undefined;
       if (err instanceof ApiError && message) {
         const conflict: ConflictInfo = { ...pending.conflict!, code: err.code, status: err.status, options: ['verify_payment'], message };
         const next = { ...pending, conflict, lastError: { code: err.code, status: err.status, message } };

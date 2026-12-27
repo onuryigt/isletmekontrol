@@ -98,7 +98,7 @@ function ConflictCard({ entry }: { entry: OutboxEntry }) {
         <ReportProblemOutlinedIcon sx={{ color: ds.crit, mt: '2px' }} aria-hidden />
         <Box sx={{ minWidth: 0, flex: 1 }}>
           <Typography fontWeight={700}>{name}</Typography>
-          <Typography sx={{ fontWeight: 600 }}>{review || c.message}</Typography>
+          <Typography sx={{ fontWeight: 600 }}>{paymentReview(c.code, c.message) || c.message}</Typography>
           <Typography variant="body2" color="text.secondary">
             {entry.staffName} · {timeOf(entry.createdAt)} · {rt.describe(entry)}
           </Typography>
