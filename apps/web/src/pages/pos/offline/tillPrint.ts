@@ -55,7 +55,8 @@ const read = <T>(store: Store, key: string, fallback: T): T => {
 };
 
 /** Başka bir işin veya bozuk bir kaydın yanıtı baskı kararı veremez. */
-function resultsOf(store: Store): Record<string, TillResult> {
+type StoredResult = TillResult & { waiting?: true };
+function resultsOf(store: Store): Record<string, StoredResult> {
   const results = read<Record<string, TillResult>>(store, RESULT_KEY, {});
   return results && typeof results === 'object' && !Array.isArray(results) ? results : {};
 }
@@ -109,8 +110,8 @@ export interface TillOptions {
 }
 
 /**
- * İşleri kasaya verir ve her birinin sonucunu bekler. Süre dolarsa iş kuyruktan
- * geri alınır ve basılmadı sayılır (bağlantı gelince sunucu basar).
+ * Süre dolunca yalnız hâlâ kuyrukta olduğu doğrulanan iş geri çekilir.
+ * Kasanın aldığı işin sonucu belirsizse yeniden baskıya izin verilmez.
  */
 export async function printOnTill(jobs: TillJob[], o: TillOptions = {}): Promise<Record<string, TillResult>> {
   const store = o.store ?? localStorage;
@@ -148,9 +149,19 @@ export async function printOnTill(jobs: TillJob[], o: TillOptions = {}): Promise
     for (const id of pending.keys()) out[id] = { ok: false, code: 'NO_TILL', error: 'Kasa uygulaması açık değil.', at: now() };
     return out;
   }
+  // Windows işi alırken kuyruğu boşaltır. Çıktı gelene kadar başka bir
+  // sekme boş kuyruğu "hiç gönderilmedi" saymasın. Kasa aynı kaydı sonuçla ezer.
+  const reserved = { ...previous };
+  for (const id of pending.keys()) reserved[id] = { ...unknown(), waiting: true };
+  let saved = false;
   try {
+    store.setItem(RESULT_KEY, JSON.stringify(reserved));
+    saved = true;
     store.setItem(QUEUE_KEY, JSON.stringify([...queue, ...pending.values()]));
   } catch {
+    if (saved) {
+      try { store.setItem(RESULT_KEY, JSON.stringify(previous)); } catch { /* belirsiz kalır */ }
+    }
     for (const id of pending.keys()) out[id] = { ok: false, code: 'DRIVER_ERROR', error: 'Fiş kasaya iletilemedi.', at: now() };
     return out;
   }
@@ -168,7 +179,7 @@ export async function printOnTill(jobs: TillJob[], o: TillOptions = {}): Promise
   while (want.size) {
     const results = resultsOf(store);
     for (const id of [...want]) {
-      if (validResult(results[id])) {
+      if (!results[id]?.waiting && validResult(results[id])) {
         out[id] = results[id];
         want.delete(id);
       }
@@ -203,7 +214,8 @@ export async function printOnTill(jobs: TillJob[], o: TillOptions = {}): Promise
     const rest = resultsOf(store);
     for (const j of pending.values()) {
       // Henüz okunmamış geç sonucu veya daha yeni bir yazımı silme.
-      if (!want.has(j.id) && out[j.id]?.at === rest[j.id]?.at && out[j.id]?.ok === rest[j.id]?.ok) delete rest[j.id];
+      if (rest[j.id]?.waiting && out[j.id]?.code === 'TIMEOUT') delete rest[j.id];
+      else if (!want.has(j.id) && out[j.id]?.at === rest[j.id]?.at && out[j.id]?.ok === rest[j.id]?.ok) delete rest[j.id];
     }
     const cutoff = now() - 24 * 3600 * 1000;
     for (const [id, r] of Object.entries(rest)) if (!r || r.at < cutoff) delete rest[id];

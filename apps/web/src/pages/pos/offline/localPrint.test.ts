@@ -171,6 +171,58 @@ describe('kasa uygulamasıyla yazdırma kanalı', () => {
     expect(JSON.parse(store.getItem(QUEUE_KEY)!)).toEqual([other]);
   });
 
+  it.each(['RECEIPT', 'DRAWER'] as const)('kasa %s işini aldıktan sonra yanıt beklerken aynı işi tekrar göndermez', async kind => {
+    const store = new Mem();
+    const c = clock();
+    store.setItem(TILL_KEY, JSON.stringify({ at: c.now() }));
+    const item = { ...job('claimed'), kind };
+    const sleep = async () => {
+      store.setItem(QUEUE_KEY, '[]');
+      const second = await printOnTill([item], { store, ...c, timeoutMs: 50 });
+      expect(second.claimed.code).toBe('DELIVERY_UNKNOWN');
+      expect(store.getItem(QUEUE_KEY)).toBe('[]');
+      store.setItem(RESULT_KEY, JSON.stringify({ claimed: { ok: true, at: c.now() } }));
+    };
+    const first = await printOnTill([item], { store, now: c.now, sleep });
+    expect(first.claimed.ok).toBe(true);
+  });
+
+  it('kasa aldıktan sonra süre dolarsa geç gelen yanıta kadar komutu saklar', async () => {
+    const store = new Mem();
+    const c = clock();
+    store.setItem(TILL_KEY, JSON.stringify({ at: c.now() }));
+    const item = { ...job('drawer'), kind: 'DRAWER' as const };
+    const sleep = async (ms: number) => {
+      await c.sleep(ms);
+      store.setItem(QUEUE_KEY, '[]');
+    };
+    const first = await printOnTill([item], { store, now: c.now, sleep, claimedTimeoutMs: 50 });
+    expect(first.drawer.code).toBe('DELIVERY_UNKNOWN');
+    const retry = await printOnTill([item], { store, ...c, timeoutMs: 50 });
+    expect(retry.drawer.code).toBe('DELIVERY_UNKNOWN');
+    store.setItem(RESULT_KEY, JSON.stringify({ drawer: { ok: true, at: c.now() } }));
+    expect((await printOnTill([item], { store, ...c })).drawer.ok).toBe(true);
+    expect(store.getItem(QUEUE_KEY)).toBe('[]');
+  });
+
+  it('yer kalmadığı için kuyruk yazılamazsa hiç gönderilmemiş işi beklemede bırakmaz', async () => {
+    const store = new Mem();
+    const c = clock();
+    store.setItem(TILL_KEY, JSON.stringify({ at: c.now() }));
+    const write = store.setItem.bind(store);
+    store.setItem = (key, value) => {
+      if (key === QUEUE_KEY) throw new Error('Dolu');
+      write(key, value);
+    };
+    const first = await printOnTill([job('new')], { store, ...c });
+    expect(first.new.code).toBe('DRIVER_ERROR');
+    store.setItem = write;
+    for (let i = 0; i < 2; i++) {
+      const retry = await printOnTill([job('new')], { store, ...c, timeoutMs: 50 });
+      expect(retry.new.code).toBe('TIMEOUT');
+    }
+  });
+
   it('karışık grupta yalnız sonucu olmayan işi bir kez yollar', async () => {
     const store = new Mem();
     const c = clock();
