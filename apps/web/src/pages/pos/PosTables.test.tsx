@@ -434,6 +434,38 @@ describe('masa planı (POS-3)', () => {
     expect(calls).toBe(2);
   });
 
+  it.each([true, false])('yazıcı ayarları yüklenirken bağlantı dönerse eksik yöntemleri beklemeden alır (akış koptu: %s)', async dropStream => {
+    const { loadKit } = await import('./offline/localPrint');
+    const network = { down: false };
+    const live = liveChannel();
+    let calls = 0;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const methods = [{ id: pkg.paymentMethods[0].id, name: 'Nakit', openDrawer: true, printReceipt: true }];
+    renderPos(baseRoutes(cfgOf({ startPage: 'QUICK' }), () => floorOf([table({})]), {
+      'GET /health': { ok: true },
+      'GET /pos/print/kit': async () => {
+        const request = ++calls;
+        if (request === 2) {
+          await gate;
+          throw new TypeError('kesinti');
+        }
+        return { version: 1, printers: [], methods: request === 1 ? [] : methods };
+      },
+    }), live, network);
+    await waitFor(() => expect(calls).toBe(2), { timeout: 5000 });
+    network.down = true;
+    fireEvent(window, new Event('offline'));
+    release();
+    if (dropStream) live.drop();
+    await screen.findByText(/Çevrimdışı: satış sürüyor/);
+    expect(loadKit()?.methods).toEqual([]);
+    network.down = false;
+    fireEvent(window, new Event('online'));
+    await waitFor(() => expect(loadKit()?.methods).toEqual(methods), { timeout: 4000 });
+    expect(calls).toBeLessThanOrEqual(dropStream ? 4 : 3);
+  });
+
   it.each([true, false])('ilk paket doluysa yeniden istemez, sürekli boşsa döngüye girmez (dolu: %s)', async full => {
     const { loadKit } = await import('./offline/localPrint');
     const live = liveChannel();

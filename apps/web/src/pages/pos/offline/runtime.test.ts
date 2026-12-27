@@ -881,3 +881,13 @@ it('fiş paketi yazma sırasındayken eşleme kalkarsa eski yazıcı dönmez', a
     expect(loadKit()).toBeNull();
   } finally { vi.unstubAllGlobals(); rt.stop(); writeTerminalToken(null); }
 });
+
+it('kapanmış kasanın geç gelen kuyruk bildirimi yeni kasanın yazıcı ayarlarını değiştirmeye çalışmaz', () => {
+  const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: null, fetchImpl: vi.fn(async () => Response.json({})),
+    getDeviceToken: () => 'ipt', getSessionToken: () => 'pss' });
+  rt.start();
+  rt.stop();
+  const refresh = vi.spyOn(rt, 'refreshPrintKit').mockResolvedValue(undefined);
+  rt['onSyncEvent']({ type: 'drained', remaining: 0 });
+  expect(refresh).not.toHaveBeenCalled();
+});

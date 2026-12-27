@@ -1207,6 +1207,9 @@ export class OfflineRuntime {
       void this.engine.wake();
       void this.checkLostOps();
       void this.refreshDrawer();
+      // Kısa kesintide canlı akış kopmayabilir. Boş yöntemlerle ilk tahsilatı
+      // bekletmeden yazıcı ve çekmece ayarlarını yeniden iste.
+      if (loadKit()?.methods?.length === 0) void this.refreshPrintKit(true);
       void this.hub.refresh();
     }
   }
@@ -1333,7 +1336,8 @@ export class OfflineRuntime {
         break;
       case 'drained':
         if (!this.conn.offline) void this.completeDrain();
-        if (!this.conn.offline) void this.afterDrain();
+        // Eski kasadan geç gelen olay raporu bitirebilir, yeni oturumun ayarlarını yenileyemez.
+        if (this.started && !this.conn.offline) void this.afterDrain();
         this.tokens.prune(new Set(this.outbox.entries().map((x) => x.membershipId)), this.staff?.membershipId ?? null);
         break;
       case 'lines':
