@@ -6,6 +6,7 @@
  * Kasa uygulaması yoksa (düz tarayıcı) kanal kapalıdır ve fiş bağlantı gelince
  * sunucudan basılır (docs/pos-cevrimdisi.md §22).
  */
+import { createPosDb } from './idb';
 import type { PrintDocument } from '../../../lib/printRender/print-types';
 
 export const TILL_KEY = 'ik.pos.till';
@@ -109,16 +110,35 @@ export interface TillOptions {
   sleep?: (ms: number) => Promise<void>;
 }
 
-/**
- * Süre dolunca yalnız hâlâ kuyrukta olduğu doğrulanan iş geri çekilir.
- * Kasanın aldığı işin sonucu belirsizse yeniden baskıya izin verilmez.
- */
-export async function printOnTill(jobs: TillJob[], o: TillOptions = {}): Promise<Record<string, TillResult>> {
-  const store = o.store ?? localStorage;
-  const now = o.now ?? Date.now;
-  const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
-  const out: Record<string, TillResult> = {};
-  if (!jobs.length) return out;
+const PRINT_REV = 'ik.pos.lp.rev';
+
+// Kilit devredildiğinde diğer sekme henüz eski localStorage kopyasını görüyor
+// olabilir. Son yazım işaretini görmeden önceki kuyruğun üzerine yazma.
+async function withTillLock<T>(store: Store, run: () => T): Promise<T> {
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+  if (!locks?.request) return run();
+  return locks.request('ik-pos-till-print', async () => {
+    if (typeof indexedDB === 'undefined' || store !== localStorage) return run();
+    const db = createPosDb();
+    try {
+      const last = await db.get<{ id: string; at: number }>('meta', PRINT_REV);
+      if (last && Math.abs(Date.now() - last.at) < 60000) {
+        const start = performance.now();
+        while (store.getItem(PRINT_REV) !== last.id) {
+          if (performance.now() - start >= 500) throw new Error('PRINT_QUEUE_STALE');
+          await new Promise(resolve => setTimeout(resolve, 5));
+        }
+      }
+      const result = run();
+      const id = crypto.randomUUID();
+      store.setItem(PRINT_REV, id);
+      await db.put('meta', { id, at: Date.now() }, PRINT_REV);
+      return result;
+    } finally { db.close(); }
+  });
+}
+
+function enqueue(jobs: TillJob[], store: Store, now: () => number, out: Record<string, TillResult>, unknown: () => TillResult) {
   // Önceki çağrı zaman aşımına uğradıktan sonra kasa yanıt vermiş olabilir.
   // Sonucu olan işi yazıcıya veya çekmeceye ikinci kez gönderme.
   const previous = resultsOf(store);
@@ -127,8 +147,7 @@ export async function printOnTill(jobs: TillJob[], o: TillOptions = {}): Promise
     if (validResult(previous[job.id])) out[job.id] = previous[job.id];
     else if (!pending.has(job.id)) pending.set(job.id, job);
   }
-  if (!pending.size) return out;
-  const unknown = (): TillResult => ({ ok: false, code: 'DELIVERY_UNKNOWN', error: 'Yazıcıdan yanıt gelmedi; fiş basılmış olabilir.', at: now() });
+  if (!pending.size) return new Map<string, TillJob>();
   let queue: TillJob[];
   try {
     queue = JSON.parse(store.getItem(QUEUE_KEY) ?? '[]');
@@ -142,12 +161,12 @@ export async function printOnTill(jobs: TillJob[], o: TillOptions = {}): Promise
   } catch {
     // Okunamayan kuyruğu ezme, yeniden baskıya izin verme.
     for (const id of pending.keys()) out[id] = unknown();
-    return out;
+    return new Map<string, TillJob>();
   }
-  if (!pending.size) return out;
+  if (!pending.size) return new Map<string, TillJob>();
   if (!tillAlive(store, now())) {
     for (const id of pending.keys()) out[id] = { ok: false, code: 'NO_TILL', error: 'Kasa uygulaması açık değil.', at: now() };
-    return out;
+    return new Map<string, TillJob>();
   }
   // Windows işi alırken kuyruğu boşaltır. Çıktı gelene kadar başka bir
   // sekme boş kuyruğu "hiç gönderilmedi" saymasın. Kasa aynı kaydı sonuçla ezer.
@@ -163,8 +182,30 @@ export async function printOnTill(jobs: TillJob[], o: TillOptions = {}): Promise
       try { store.setItem(RESULT_KEY, JSON.stringify(previous)); } catch { /* belirsiz kalır */ }
     }
     for (const id of pending.keys()) out[id] = { ok: false, code: 'DRIVER_ERROR', error: 'Fiş kasaya iletilemedi.', at: now() };
+    return new Map<string, TillJob>();
+  }
+  return pending;
+}
+
+/**
+ * Süre dolunca yalnız hâlâ kuyrukta olduğu doğrulanan iş geri çekilir.
+ * Kasanın aldığı işin sonucu belirsizse yeniden baskıya izin verilmez.
+ */
+export async function printOnTill(jobs: TillJob[], o: TillOptions = {}): Promise<Record<string, TillResult>> {
+  const store = o.store ?? localStorage;
+  const now = o.now ?? Date.now;
+  const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const out: Record<string, TillResult> = {};
+  if (!jobs.length) return out;
+  const unknown = (): TillResult => ({ ok: false, code: 'DELIVERY_UNKNOWN', error: 'Yazıcıdan yanıt gelmedi; fiş basılmış olabilir.', at: now() });
+  let pending: Map<string, TillJob>;
+  try {
+    pending = await withTillLock(store, () => enqueue(jobs, store, now, out, unknown));
+  } catch {
+    for (const job of jobs) out[job.id] ??= unknown();
     return out;
   }
+  if (!pending.size) return out;
   // Kasa işi aldığında kuyruktan çıkarır. Alınmamış iş kısa sürede geri çekilir; alınmış iş
   // (yazıcı yanıtı bekleniyor olabilir) daha uzun beklenir ki aynı fişi sonra sunucu da basmasın.
   const start = performance.now();
@@ -187,21 +228,22 @@ export async function printOnTill(jobs: TillJob[], o: TillOptions = {}): Promise
     if (!want.size) break;
     const elapsed = Math.max(waited, performance.now() - start);
     if (elapsed >= pickBy) {
-      const waiting = read<TillJob[]>(store, QUEUE_KEY, []);
-      const untouched = Array.isArray(waiting) ? waiting.filter((q) => q && want.has(q.id)) : [];
-      if (untouched.length) {
-        try {
-          store.setItem(QUEUE_KEY, JSON.stringify(waiting.filter((q) => q && !want.has(q.id))));
-        } catch {
-          // İş hâlâ kuyrukta olabilir. Yeniden bastırılmasına izin verme.
-          break;
-        }
-        for (const q of untouched) {
-          out[q.id] = { ok: false, code: 'TIMEOUT', error: 'Kasa uygulaması yanıt vermedi.', at: now() };
-          want.delete(q.id);
-        }
-        if (!want.size) break;
+      try {
+        await withTillLock(store, () => {
+          const waiting = read<TillJob[]>(store, QUEUE_KEY, []);
+          const untouched = Array.isArray(waiting) ? waiting.filter(q => q && want.has(q.id)) : [];
+          if (!untouched.length) return;
+          store.setItem(QUEUE_KEY, JSON.stringify(waiting.filter(q => q && !want.has(q.id))));
+          for (const q of untouched) {
+            out[q.id] = { ok: false, code: 'TIMEOUT', error: 'Kasa uygulaması yanıt vermedi.', at: now() };
+            want.delete(q.id);
+          }
+        });
+      } catch {
+        // İş hâlâ kuyrukta olabilir. Yeniden bastırılmasına izin verme.
+        break;
       }
+      if (!want.size) break;
     }
     if (elapsed >= hardBy) break;
     const delay = Math.min(poll, (elapsed < pickBy ? Math.min(pickBy, hardBy) : hardBy) - elapsed);
@@ -211,15 +253,17 @@ export async function printOnTill(jobs: TillJob[], o: TillOptions = {}): Promise
   for (const id of want) out[id] = unknown();
   // Okunan sonuçları temizle (liste büyümesin).
   try {
-    const rest = resultsOf(store);
-    for (const j of pending.values()) {
-      // Henüz okunmamış geç sonucu veya daha yeni bir yazımı silme.
-      if (rest[j.id]?.waiting && out[j.id]?.code === 'TIMEOUT') delete rest[j.id];
-      else if (!want.has(j.id) && out[j.id]?.at === rest[j.id]?.at && out[j.id]?.ok === rest[j.id]?.ok) delete rest[j.id];
-    }
-    const cutoff = now() - 24 * 3600 * 1000;
-    for (const [id, r] of Object.entries(rest)) if (!r || r.at < cutoff) delete rest[id];
-    store.setItem(RESULT_KEY, JSON.stringify(rest));
+    await withTillLock(store, () => {
+      const rest = resultsOf(store);
+      for (const j of pending.values()) {
+        // Henüz okunmamış geç sonucu veya daha yeni bir yazımı silme.
+        if (rest[j.id]?.waiting && out[j.id]?.code === 'TIMEOUT') delete rest[j.id];
+        else if (!want.has(j.id) && out[j.id]?.at === rest[j.id]?.at && out[j.id]?.ok === rest[j.id]?.ok) delete rest[j.id];
+      }
+      const cutoff = now() - 24 * 3600 * 1000;
+      for (const [id, r] of Object.entries(rest)) if (!r || r.at < cutoff) delete rest[id];
+      store.setItem(RESULT_KEY, JSON.stringify(rest));
+    });
   } catch {
     /* yok say */
   }

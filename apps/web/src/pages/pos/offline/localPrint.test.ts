@@ -1,8 +1,10 @@
+import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it, vi } from 'vitest';
 
 import * as renderer from '../../../lib/printRender/receipt-render';
 import { defaultBlocks } from '../../../lib/printRender/receipt-blocks';
 import { kitchenJobs, type LocalLine, type LocalTicket, loadKit, localTaxes, markSent, printedMarks, printLocally, type PrintKit, receiptJobs, saveKit, toLocalLines, unsentLines } from './localPrint';
+import { createPosDb } from './idb';
 import { printOnTill, QUEUE_KEY, RESULT_KEY, TILL_KEY, tillAlive, type TillJob } from './tillPrint';
 
 class Mem {
@@ -220,6 +222,71 @@ describe('kasa uygulamasıyla yazdırma kanalı', () => {
     for (let i = 0; i < 2; i++) {
       const retry = await printOnTill([job('new')], { store, ...c, timeoutMs: 50 });
       expect(retry.new.code).toBe('TIMEOUT');
+    }
+  });
+
+  it('sekmeler arasında yalnız kuyruk ve sonuç yazımlarını kilitler, yazıcı beklerken kilidi bırakır', async () => {
+    const store = new Mem();
+    const c = clock();
+    store.setItem(TILL_KEY, JSON.stringify({ at: c.now() }));
+    let locked = false;
+    const writes: boolean[] = [];
+    const write = store.setItem.bind(store);
+    store.setItem = (key, value) => { writes.push(locked); write(key, value); };
+    vi.stubGlobal('navigator', { locks: { request: async (_key: string, run: () => unknown) => {
+      locked = true;
+      try { return await run(); } finally { locked = false; }
+    } } });
+    try {
+      const sleep = async (ms: number) => { expect(locked).toBe(false); await c.sleep(ms); };
+      const result = await printOnTill([job('a')], { store, now: c.now, sleep, timeoutMs: 20 });
+      expect(result.a.code).toBe('TIMEOUT');
+      expect(writes.length).toBeGreaterThan(0);
+      expect(writes.every(Boolean)).toBe(true);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('sekme kilidi reddedilirse kilitsiz yazmaz ve teslimi belirsiz tutar', async () => {
+    const store = new Mem();
+    const c = clock();
+    store.setItem(TILL_KEY, JSON.stringify({ at: c.now() }));
+    vi.stubGlobal('navigator', { locks: { request: async () => { throw new Error('Kilit yok'); } } });
+    try {
+      const result = await printOnTill([job('a')], { store, ...c });
+      expect(result.a.code).toBe('DELIVERY_UNKNOWN');
+      expect(store.getItem(QUEUE_KEY)).toBeNull();
+      expect(store.getItem(RESULT_KEY)).toBeNull();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it.each([true, false])('diğer sekmenin son yazımını görmeden sırayı değiştirmez (yazım ulaştı: %s)', async arrives => {
+    const store = new Mem();
+    const c = clock();
+    store.setItem(TILL_KEY, JSON.stringify({ at: c.now() }));
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    vi.stubGlobal('localStorage', store);
+    vi.stubGlobal('navigator', { locks: { request: async (_key: string, run: () => unknown) => run() } });
+    const db = createPosDb();
+    try {
+      await db.put('meta', { id: 'other-tab', at: Date.now() }, 'ik.pos.lp.rev');
+      const read = store.getItem.bind(store);
+      const old = job('old');
+      let checked = 0;
+      store.getItem = key => {
+        if (key === 'ik.pos.lp.rev' && ++checked === 2 && arrives) {
+          store.setItem(QUEUE_KEY, JSON.stringify([old]));
+          store.setItem(key, 'other-tab');
+        }
+        return read(key);
+      };
+      const result = await printOnTill([job('new')], { store, ...c, timeoutMs: 50 });
+      expect(result.new.code).toBe(arrives ? 'TIMEOUT' : 'DELIVERY_UNKNOWN');
+      expect(read(QUEUE_KEY)).toBe(arrives ? JSON.stringify([old]) : null);
+      if (arrives) expect(await db.get('meta', 'ik.pos.lp.rev')).toMatchObject({ id: read('ik.pos.lp.rev') });
+      else expect(read(RESULT_KEY)).toBeNull();
+    } finally {
+      db.close();
+      vi.unstubAllGlobals();
     }
   });
 
