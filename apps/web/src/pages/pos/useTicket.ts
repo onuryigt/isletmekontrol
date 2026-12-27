@@ -528,11 +528,22 @@ export function useTicket(
         // Yeni nakdi fiş veya çekmeceden önce denetle. Daha önce alınmış
         // paranın aynı anahtarla kurtarılmasını bu denetim engellememeli.
         if (source === 'cash') {
-          const latest = await rt.latestCachedTicket(tid);
+          // Açık liste başka sekmede yenilenmiş, ekrandaki eski kopya bellekte kalmış olabilir.
+          // Ana kasanın doğruladığı ve henüz yerelde açılan hesaplar bu listede olmayabilir.
+          const requireOpen = !viaHub && !serverRef.current?.localOnly && !entries.some(e => e.kind === 'OPEN');
+          const latest = await rt.latestCachedTicket(tid, undefined, { requireListed: requireOpen });
           if (rt.terminalId !== draft.terminalId || rt.staff !== staff || idRef.current !== tid0) {
             throw new ApiError(409, 'Adisyon veya kasiyer değişti. Ödeme gönderilmedi.', 'POS_PAY_CHANGED');
           }
           const base = serverRef.current;
+          if (requireOpen && !latest) {
+            const words = {
+              tr: 'Adisyon açık listede yok. Para almadan önce bağlantıyı ve hesabı kontrol edin.',
+              en: 'This ticket is no longer listed as open. Check the connection and the ticket before taking payment.',
+              vars: {},
+            };
+            throw new ApiError(409, words.tr, 'POS_HUB_PAY_STALE', { words });
+          }
           if (latest && base && latest.version >= base.version && (latest.status !== 'OPEN' ||
               latest.total !== base.total || latest.paidTotal !== base.paidTotal ||
               (latest.pendingTotal ?? 0) !== (base.pendingTotal ?? 0) ||

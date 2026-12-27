@@ -1035,13 +1035,14 @@ export class OfflineRuntime {
   }
 
   /** Eski sekmenin belleği, başka sekmenin daha yeni adisyonunu gölgelememeli. */
-  async latestCachedTicket(id: string, fallback?: Ticket): Promise<Ticket | null> {
+  async latestCachedTicket(id: string, fallback?: Ticket, options?: { requireListed?: boolean }): Promise<Ticket | null> {
     const [open, closed] = await Promise.all([this.snapshots.ticket(id), this.snapshots.closedTickets()]);
     let latest = fallback ?? null;
     for (const t of [this.engine.knownTicket(id), open, closed.find(t => t.id === id)]) {
       if (t && (!latest || t.version > latest.version ||
           (t.version === latest.version && latest.status === 'OPEN'))) latest = t;
     }
+    if (options?.requireListed && !open && latest?.status === 'OPEN') return null;
     return latest;
   }
 

@@ -438,3 +438,29 @@ it.each(['kısmi ödeme', 'kapalı hesap', 'başka görevliye devir ve ödeme', 
     }
   } finally { act(() => { rt.stop(); other.stop(); }); }
 });
+
+it('ortak adisyon başka sekmenin açık listesinden düştüğünde eski ödeme penceresi nakit alamaz', async () => {
+  const factory = new IDBFactory();
+  const initial = { ...ticket, ownerMembershipId: null, paidTotal: 0, pendingTotal: 0 };
+  const { rt, result, command } = setup(factory, initial);
+  const other = new OfflineRuntime({ idbFactory: factory, apiBase: '/api', getDeviceToken: () => 'device',
+    getSessionToken: () => 'staff', fetchImpl: vi.fn() });
+  try {
+    await act(async () => { expect(await rt.snapshots.ticket(ticket.id)).toMatchObject({ id: ticket.id }); });
+    await other.snapshots.saveOpenTickets([], 'staff');
+    expect(await rt.snapshots.ticket(ticket.id)).toBeNull();
+    vi.spyOn(rt, 'offline', 'get').mockReturnValue(true);
+    const submit = vi.spyOn(rt, 'submit').mockImplementation(async entry => ({
+      stored: { ...entry, seq: 1, state: 'queued', attempts: 0 },
+      outcome: Promise.resolve({ status: 'queued', entry: undefined }),
+    }));
+    await act(async () => {
+      await expect(result.current.runPay({ ...pay, amount: 10000, expectedRemaining: 10000 },
+        { queue: true, cash: true })).rejects.toMatchObject({ code: 'POS_HUB_PAY_STALE' });
+    });
+    expect(command).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+    expect(rt.outbox.size).toBe(0);
+    expect(await rt.printReviews.interrupted('first')).toEqual([]);
+  } finally { other.stop(); rt.stop(); }
+});
