@@ -33,10 +33,11 @@ import { runKitchenHook } from '../pos/kitchen/kitchen-hook';
 import type { StaffCtx } from '../pos/pos-auth.service';
 import type { TicketCommandDto } from '../pos/pos.dto';
 import { PromoRightLost } from '../pos/promo-rights';
+import { ApprovalNeeded, reasonOptions } from '../pos/ticket-ops';
 import { PosTicketsService, shortName, type TicketView } from '../pos/tickets.service';
 import { phoneRefHash } from '../sales/customer-ref';
 import { API_RATE_LIMITER, ApiKeyContext, assertBranchInScope } from './api-key.guard';
-import { AddItemsDto, BranchBodyDto, CloseTicketDto, FindCustomerDto, OpenExternalTicketDto, TicketNoteDto, WriteCustomerDto, WriteOrderDto } from './order-write.dto';
+import { AddItemsDto, BranchBodyDto, CancelTicketDto, CloseTicketDto, FindCustomerDto, LockTicketDto, OpenExternalTicketDto, TicketNoteDto, WriteCustomerDto, WriteOrderDto } from './order-write.dto';
 import { tl } from './v1.service';
 import { rememberRequest, replayOf } from './write-request';
 
@@ -47,6 +48,9 @@ export const EXTERNAL_PAYMENT_KINDS = ['CASH', 'CARD'];
 /** Müşteri uçlarının anahtar başına sınırı: dakikada ve günde. */
 const CUSTOMER_LIMITS = [[30, 60_000], [1000, 86_400_000]] as const;
 const NOTE_MAX = 300;
+const HOLD_SECONDS = 60;
+/** Yolun kendi satış ekranı yetkisi; ötekiler yetkisiz çalışır. */
+const ROUTE_PERMISSIONS: Record<string, string[]> = { 'tickets/close': ['POS_TAKE_PAYMENT'], 'tickets/cancel': ['POS_TICKET_CANCEL'] };
 const PRICE_FIELD = /price|total|amount|discount|tax|vat|fiyat|tutar|indirim|kdv/i;
 
 type Json = Prisma.InputJsonObject;
@@ -181,7 +185,8 @@ export class OrderWriteService {
         where: { businessId, archivedAt: null, OR: [{ kind: 'CASH' }, { kind: 'CARD', allowCloseWithoutIntegration: true }] },
         orderBy: { sortOrder: 'asc' }, select: { id: true, name: true, kind: true },
       });
-      return { tables: tables.map(({ area, ...t }) => ({ ...t, area: area.name })), paymentMethods };
+      const cancelReasons = (await reasonOptions(tx, businessId, 'CANCEL')).map(({ name, needsNote }) => ({ name, needsNote }));
+      return { tables: tables.map(({ area, ...t }) => ({ ...t, area: area.name })), paymentMethods, cancelReasons };
     });
   }
 
@@ -224,9 +229,12 @@ export class OrderWriteService {
     refusePrices(body);
     const dto = await validateBody(AddItemsDto, body);
     return this.write(key, 'tickets/items', { ticketId: id }, body, requestId, async ({ tx, ctx, op }) => {
-      const t = await this.lock(tx, ctx, id);
-      if (t.lock) throw locked();
-      return out(await this.addLines(tx, ctx, t, dto.items, op));
+      const t = await this.lockFree(tx, ctx, key, id);
+      if (!t.lock) return out(await this.addLines(tx, ctx, t, dto.items, op));
+      // Kalemler kira boşken eklenir; satır kilitli olduğundan araya kimse giremez.
+      const until = t.lock.expiresAt;
+      await this.tickets.holdIn(tx, ctx, t, key.rootKeyId, null);
+      return out(await this.tickets.holdIn(tx, ctx, await this.addLines(tx, ctx, t, dto.items, op), key.rootKeyId, until));
     });
   }
 
@@ -248,6 +256,45 @@ export class OrderWriteService {
     });
   }
 
+  /**
+   * Adisyonu dış program adına tutar: kasa salt okunur açar, başka program yazamaz. Süre kendiliğinden
+   * biter; aynı anahtar yeniden isteyince uzar. Kasada düzenlenen adisyon alınamaz.
+   */
+  async hold(key: ApiKeyContext, id: string, body: unknown, requestId?: string) {
+    const dto = await validateBody(LockTicketDto, body ?? {});
+    return this.write(key, 'tickets/lock', { ticketId: id }, body, requestId, async ({ tx, ctx }) => {
+      const t = await this.lockFree(tx, ctx, key, id);
+      const until = new Date(Date.now() + (dto.seconds ?? HOLD_SECONDS) * 1000);
+      return { ...out(await this.tickets.holdIn(tx, ctx, t, key.rootKeyId, until)), lockedUntil: until.toISOString() };
+    });
+  }
+
+  /** Yalnız kendi tuttuğunu bırakır; süresi dolmuş ya da kasanın devraldığı adisyona dokunmaz. */
+  async release(key: ApiKeyContext, id: string, body: unknown, requestId?: string) {
+    if (body && Object.keys(body).length) throw new Refused(400, 'VALIDATION', 'Bu istek gövdede alan almaz.');
+    return this.write(key, 'tickets/unlock', { ticketId: id }, body, requestId, async ({ tx, ctx }) => {
+      const t = await this.lock(tx, ctx, id);
+      const released = t.lock?.membershipId === key.rootKeyId;
+      return { ...out(released ? await this.tickets.holdIn(tx, ctx, t, key.rootKeyId, null) : t), released };
+    });
+  }
+
+  /** Kasadaki iptalin aynısı: sebep listeden, ödemesi alınmış adisyon iptal edilmez, stok ve sayaç geri döner. Onay isteyen iptal kasada yapılır. */
+  async cancel(key: ApiKeyContext, id: string, body: unknown, requestId?: string) {
+    refusePrices(body);
+    const dto = await validateBody(CancelTicketDto, body);
+    return this.write(key, 'tickets/cancel', { ticketId: id }, body, requestId, async ({ tx, ctx, op }) => {
+      const t = await this.lockFree(tx, ctx, key, id);
+      this.sameTotal(dto.expectedTotal, t.total);
+      try {
+        return out(await this.command(tx, ctx, t, { clientOpId: op, type: 'CANCEL_TICKET', reason: dto.reason, reasonNote: dto.note }));
+      } catch (e) {
+        if (e instanceof ApprovalNeeded) throw new Refused(409, 'APPROVAL_REQUIRED', 'Bu iptal yönetici onayı ister; kasadan yapılmalı.');
+        throw e;
+      }
+    });
+  }
+
   /** Kalanın tamamını tek ödemeyle alır ve kapatır. Kasa, gün, nakit sınırı ve sadakat kuralı ödeme servisindedir. */
   async close(key: ApiKeyContext, id: string, body: unknown, requestId?: string) {
     refusePrices(body);
@@ -255,8 +302,7 @@ export class OrderWriteService {
     let failed: { ctx: StaffCtx; dto: TicketCommandDto } | null = null;
     try {
       return await this.write(key, 'tickets/close', { ticketId: id }, body, requestId, async ({ tx, ctx, op }) => {
-        let t = await this.lock(tx, ctx, id);
-        if (t.lock) throw locked();
+        let t = await this.lockFree(tx, ctx, key, id);
         if (await tx.posFiscalConfig.count({ where: { branchId: ctx.branchId, integration: { not: 'NONE' } } })) {
           throw new Refused(409, 'FISCAL_DEVICE_REQUIRED', 'Şubede yazarkasa bağlı; adisyon kasadan kapatılmalı.');
         }
@@ -298,6 +344,13 @@ export class OrderWriteService {
     return t;
   }
 
+  /** Satırı kilitler; kasanın ya da başka bir programın tuttuğu adisyonu reddeder. */
+  private async lockFree(tx: Tx, ctx: StaffCtx, key: ApiKeyContext, id: string): Promise<TicketView> {
+    const t = await this.lock(tx, ctx, id);
+    if (t.lock && t.lock.membershipId !== key.rootKeyId) throw locked();
+    return t;
+  }
+
   // ---- Ortak ----
 
   private async write<T extends Json>(key: ApiKeyContext, route: string, target: Target, body: unknown, requestId: string | undefined, fn: (job: Job) => Promise<T>): Promise<T & { replayed: boolean }> {
@@ -307,7 +360,7 @@ export class OrderWriteService {
     const op = opId(`dis:${key.rootKeyId}:${requestId}`);
     try {
       return await this.db.run({ accountId: key.accountId }, async (tx) => {
-        const ctx = await this.context(tx, key, await this.branchOf(tx, key, target), route === 'tickets/close' ? ['POS_TAKE_PAYMENT'] : []);
+        const ctx = await this.context(tx, key, await this.branchOf(tx, key, target), ROUTE_PERMISSIONS[route]);
         const old = await replayOf<T>(tx, key, requestId, hash);
         if (old) return { ...old, replayed: true };
         // İsteğin kaydı 30 günde silinir; işlem kimliği sipariş ve adisyonda kalır, ikinci kayıt yine açılmaz.

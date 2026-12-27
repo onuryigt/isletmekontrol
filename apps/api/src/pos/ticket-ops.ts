@@ -343,7 +343,8 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
     action, ctx.branchId, policy?.rules);
   if (isRuleAction && (!isApprover || bindsApprover)) {
     // Kaldırma yeni bir harcama oluşturmaz. Yetki ve kural eşiği yine denetlenir.
-    if (!isApprover && env.dto.type !== 'UNTREAT' && env.dto.type !== 'REMOVE_DISCOUNT') {
+    // Dış programın rolü yoktur; onu işletmenin onay kuralı bağlar.
+    if (!isApprover && ctx.access.roleId && env.dto.type !== 'UNTREAT' && env.dto.type !== 'REMOVE_DISCOUNT') {
       limit = await tx.posRoleLimit.findUnique({ where: { businessId_roleId: { businessId: ctx.businessId, roleId: ctx.access.roleId } } });
     }
     rule = await loadRule(i.action);
