@@ -18,13 +18,13 @@ import type { PosEvent } from '../pos/events.service';
 const GATHER_MS = 100;
 const THROTTLE_MS = 1000;
 
-export function openPersonStream(res: Response, subscribe: (fn: (e: PosEvent) => void) => () => void) {
+export function openPersonStream(res: Response, subscribe: (fn: (e: PosEvent) => void, end: () => void) => () => void) {
   const topics = new Set<string>();
   let inbox = false;
   let resync = false;
   let last = 0;
   let pending: NodeJS.Timeout | null = null;
-  openLiveResponse(res, (send) => {
+  openLiveResponse(res, (send, end) => {
     const flush = () => {
       pending = null;
       last = Date.now();
@@ -42,7 +42,7 @@ export function openPersonStream(res: Response, subscribe: (fn: (e: PosEvent) =>
         if (e.inbox) inbox = true;
       }
       pending ??= setTimeout(flush, Math.max(GATHER_MS, last + THROTTLE_MS - Date.now()));
-    });
+    }, end);
     return () => {
       off();
       if (pending) clearTimeout(pending);

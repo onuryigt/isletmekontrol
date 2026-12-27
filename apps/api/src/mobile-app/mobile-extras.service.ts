@@ -22,12 +22,12 @@ import { sha256 } from '../pos/pos-auth.service';
 import { readToken } from '../pos/qr/menu';
 import { joinScope } from '../pos/loyalty-join.controller';
 import { cardLocation, mapUrl } from '../pos/loyalty-location';
-import { maskCustomer } from '../pos/tickets.service';
 import { lockMembers, lockRequest, refuseReused, requestReused } from './mobile-repeat';
 import { requireMobilePay } from './mobile-pay';
-import { MobileAppService } from './mobile-app.service';
+import { holdMember } from '../loyalty/loyalty-pool';
+import { memberGone, MobileAppService } from './mobile-app.service';
 import { imageAddress, lockMobileContent, ownImage } from './mobile-files';
-import { MobilePosService, pickupStage } from './mobile-pos.service';
+import { branchSelect, MobilePosService, pickupStage } from './mobile-pos.service';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
 import type { CsvColumn } from '../reports/csv';
@@ -399,7 +399,7 @@ export class MobileExtrasService {
     const scope = readToken(dto.menuToken);
     const linked = await this.app.member(raw, async (tx, { member }) => {
       if (scope.accountId !== member.accountId) throw new ForbiddenException('Bu menü başka bir işletmenin.');
-      const branch = await tx.branch.findFirst({ where: { id: scope.branchId, businessId: member.businessId }, select: { id: true } });
+      const branch = await tx.branch.findFirst({ where: { id: scope.branchId, businessId: member.businessId }, select: branchSelect });
       if (!branch) throw new ForbiddenException('Bu menü başka bir işletmenin.');
       const sessionHash = sha256(dto.menuToken + ':' + dto.session);
       const req = await tx.posQrRequest.findFirst({ where: { accountId: member.accountId, branchId: scope.branchId, sessionHash, requestId: dto.requestId, kiosk: false } });
@@ -408,13 +408,12 @@ export class MobileExtrasService {
       let order = await tx.mobileOrder.findFirst({ where: { qrRequestId: req.id } });
       if (order && order.memberId !== member.id) throw new ConflictException('Bu sipariş başka bir karta bağlı.');
       if (!order) {
-        const ticket = await tx.posTicket.findFirst({ where: { id: req.ticketId, accountId: member.accountId }, select: { id: true, status: true, customerRef: true } });
+        // Kilit sırası kasayla aynı: önce adisyon, sonra üye.
+        await tx.$queryRaw`SELECT id FROM pos_tickets WHERE id = ${req.ticketId}::uuid FOR UPDATE`;
+        const ticket = await tx.posTicket.findFirst({ where: { id: req.ticketId, accountId: member.accountId }, select: { id: true } });
         if (!ticket) throw new NotFoundException('Adisyon bulunamadı.');
-        let cardLinked = false;
-        if (ticket.status === 'OPEN' && !ticket.customerRef) {
-          const r = await tx.posTicket.updateMany({ where: { id: ticket.id, status: 'OPEN', customerRef: null }, data: { customerRef: `c:${member.code}`, customerLabel: `${firstName(member.name)} · ${maskCustomer(member.code) ?? ''}`.trim() } });
-          cardLinked = r.count > 0;
-        } else cardLinked = ticket.customerRef === `c:${member.code}`;
+        if ((await holdMember(tx, member.businessId, { id: member.id }))?.deletedAt !== null) throw memberGone();
+        const cardLinked = await this.pos.linkMember(tx, member, branch, ticket.id);
         order = await tx.mobileOrder.create({ data: { accountId: member.accountId, businessId: member.businessId, branchId: scope.branchId, memberId: member.id, qrRequestId: req.id, ticketId: ticket.id, payMode: dto.payMode === 'APP' ? 'APP' : 'CASHIER', cardLinked } });
       }
       return { order, member, ...(order.payMode === 'APP' ? await this.orderPayment(tx, member, order) : { payment: null, first: false }) };

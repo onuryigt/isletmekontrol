@@ -22,11 +22,20 @@ function source() {
 
 const access = { branchWhere: () => ({}), membershipId: 'kisi', accountId: 'hesap' } as unknown as Access;
 const branches = [{ id: 'b1' }, { id: 'b2' }];
+/** Oturum kapanınca çağrılacak işlevi tutan izleyici. */
+const watcher = { end: null as null | (() => void) };
+const live = {
+  follow: (_a: unknown, _s: unknown, end: () => void) => {
+    watcher.end = end;
+    return () => void (watcher.end = null);
+  },
+};
+const session = { id: 'oturum', openedAt: new Date() };
 
 const streams: [string, Partial<PosEvent>, (events: ReturnType<typeof source>, res: never) => unknown][] = [
   ['genel bakış', { type: 'ticket' }, (events, res) =>
-    new PanoController(null as never, null as never, null as never, events as never, { run: async () => branches } as never).stream(access, res)],
-  ['uzaktan onay', { type: 'approval' }, (events, res) => new ApprovalPanelController({ branches: async () => branches } as never, events as never).stream(access, res)],
+    new PanoController(null as never, null as never, null as never, events as never, { run: async () => branches } as never, live as never).stream(access, session, res)],
+  ['uzaktan onay', { type: 'approval' }, (events, res) => new ApprovalPanelController({ branches: async () => branches } as never, events as never, live as never).stream(access, session, res)],
 ];
 
 describe.each(streams)('canlı akış: %s', (_name, event, start) => {
@@ -66,6 +75,18 @@ describe.each(streams)('canlı akış: %s', (_name, event, start) => {
   it('istemci yetki denetimi sürerken koptuysa dinleme ve zamanlayıcı açık kalmaz', async () => {
     const s = await open(true);
     expect(s.events.listeners.size).toBe(0);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('oturum kapatılınca akış hemen biter; dinleme ve zamanlayıcı kalmaz', async () => {
+    const s = await open();
+    watcher.end!();
+    expect(s.res.end).toHaveBeenCalledTimes(1);
+    expect(s.events.listeners.size).toBe(0);
+    expect(watcher.end).toBeNull();
+    s.events.emit(event);
+    s.res.emit('close');
+    expect(s.late()).toBe(0);
     expect(jest.getTimerCount()).toBe(0);
   });
 

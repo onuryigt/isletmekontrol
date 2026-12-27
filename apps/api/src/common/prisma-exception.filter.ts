@@ -3,6 +3,7 @@ import { BaseExceptionFilter } from '@nestjs/core';
 import { Prisma } from '@prisma/client';
 import type { Request, Response } from 'express';
 import { DatabaseBusy } from '../db/pool';
+import { currentRequestMeta } from '../db/request-context';
 import { tmsg } from '../i18n/msg';
 import { rejectedValue } from './unsaveable-value';
 
@@ -16,6 +17,12 @@ export class PrismaExceptionFilter extends BaseExceptionFilter {
     if (error instanceof DatabaseBusy) {
       this.logger.warn(`${error.message} ${(error.cause as Error | undefined)?.message ?? ''}`);
       res.status(HttpStatus.SERVICE_UNAVAILABLE).json({ statusCode: 503, code: 'BUSY', message: tmsg('Sistem şu an yoğun. Biraz sonra tekrar deneyin.') });
+      return;
+    }
+    // Görüntüleme sırasında okurken yazmaya kalkan uç: veritabanı işlemi reddetti, hiçbir şey yazılmadı.
+    const { readOnly, readOnlyCode } = currentRequestMeta();
+    if (readOnly && /25006|read-only transaction/i.test(error.message)) {
+      res.status(HttpStatus.FORBIDDEN).json({ statusCode: 403, code: readOnlyCode, message: tmsg('Salt okunur görüntüleme: değişiklik yapılamaz.') });
       return;
     }
     const map: Record<string, [number, string]> = {

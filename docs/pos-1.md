@@ -119,20 +119,31 @@ Kişi `POS_APPROVE` ya da `POS_MANAGE` iznini yeni kazanır ya da daha çok şub
 taşımaya başlarsa, başkasının belirlediği PIN'i kaldırılır; kişi yenisini kendisi
 belirler (Hesabım) ya da yetkili biri yeniden verir. Kişinin kendi belirlediği
 PIN durur. PIN kalkınca, elle kaldırmadaki gibi, onunla açılmış satış ekranı
-oturumları da biter. Bu iki izni kazanmayan kişide (kasiyer, garson, kurye)
-hiçbir şey değişmez.
+oturumları da biter.
+
+`POS_APPROVE` taşıyan kişi aynı şubede `POS_REFUND` ya da `POS_PAYMENT_VOID`
+kazanınca da kural aynıdır: PIN'ini bilen müdür yoksa kendi iadesini ya da ödeme
+silmesini onun adına onaylardı. Onay yetkisi olmayan kasiyerin iade izni
+kazanması PIN'ini düşürmez. Bu yetkileri kazanmayan kişide (kasiyer, garson,
+kurye) hiçbir şey değişmez.
 
 | Değişiklik | Yanıt |
 | --- | --- |
 | `PATCH /members/:id` (rol, birim) | PIN kaldırıldıysa `pinRemoved: true` |
 | `PUT`, `DELETE …/permission-overrides…` | PIN kaldırıldıysa `pinRemoved: true` |
+| `POST /branches/:id/copy` (`memberIds` gönderildiyse) | PIN'i kaldırılan kişinin `members.added[]` satırında `pinRemoved: true` |
 | `POST /invitations/accept` | PIN kaldırıldıysa `pinRemoved: true`. Davette verilen PIN de böyledir: bu izinleri taşıyan role davet edilen kişi PIN'ini kendisi belirler. |
 | `PATCH /roles/:id` (`permissions` gönderildiyse) | `pinRemoved`: PIN'i kaldırılan kişi sayısı (0 olabilir) |
 
 Karşılaştırma değişiklikten önceki ve sonraki şubeler üzerinden, hesabın PIN
-kilidi altında yapılır (`src/pos/pin-authority.ts`). Süreli bir istisnanın kendi
-kendine bitmesi ve sonradan açılan yeni şube bir değişiklik kaydı değildir; PIN
-kaldırmaz. Bu kayıtlar hesabın PIN sırasına girer: sıra doluysa 409
+kilidi altında yapılır (`src/pos/pin-authority.ts`). Süreli geri alınmış izin
+(bitiş tarihi olan `REVOKE`), süre dolunca geri geleceği için kişide duruyor
+sayılır: bu sürede de PIN'ini yalnız o izne göre belirleyebilecek kişi belirler,
+süreli geri almayı eklemek, kaldırmak ya da süresinin dolması PIN'i düşürmez.
+Kalıcı geri alma izni gerçekten kaldırır; ona sonradan bitiş tarihi konursa kişi
+izni yeniden kazanmış sayılır ve verilen PIN kalkar. Kişinin o an kasada ne
+yapabildiği bundan etkilenmez. Yeni şube açmak tek başına PIN kaldırmaz; kişi
+şube kopyalamayla yeni şubeye eklenirse kural uygulanır. Bu kayıtlar hesabın PIN sırasına girer: sıra doluysa 409
 `POS_PIN_BUSY` dönebilir, istek yeniden gönderilir.
 
 ## API
