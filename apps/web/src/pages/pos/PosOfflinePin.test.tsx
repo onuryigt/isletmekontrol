@@ -38,6 +38,9 @@ it('onay penceresi PIN yarıdayken kapanınca kalan rakamlar satış ekranında 
   srv.tickets.set(id, { ...t, version: t.version + 1, lines: t.lines.map((l) => ({ ...l, sent: true, treat: { reason: 'Sadık müşteri' } })) as never });
   await ekle('Tost'); // güncel hal bu komutla iner
   await bosaldi();
+  // Yeni tost Sepet'te kalabilir. Gönderilmiş çaya Tümü üzerinden ulaş.
+  await userEvent.click(await screen.findByRole('tab', { name: 'Tümü' }));
+  await screen.findByRole('button', { name: /^Çay, 1 adet.*kayda geçti/ });
   await openLineTools('Çay');
   await userEvent.click(screen.getByRole('button', { name: 'Çay işlemleri' }));
   await userEvent.click(await screen.findByRole('menuitem', { name: /İkramı kaldır/ }));

@@ -155,6 +155,8 @@ describe('basılmış üründe adet farkı', () => {
     srv.tickets.set(id, { ...t, version: t.version + 1, lines: t.lines.map((l) => ({ ...l, sent: true })) });
     await ekle('Tost'); // güncel hal bu komutla iner
     await bosaldi();
+    // Yeni tost Sepet'te kalabilir. Gönderilmiş çaya Tümü üzerinden ulaş.
+    await userEvent.click(await screen.findByRole('tab', { name: 'Tümü' }));
     await screen.findByRole('button', { name: /^Çay, 2 adet.*kayda geçti/ });
     await kes(srv);
     return srv;
