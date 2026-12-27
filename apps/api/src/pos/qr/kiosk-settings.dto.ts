@@ -22,6 +22,8 @@ export class KioskSettingsDto {
   @IsOptional() @IsIn(CALL_NUMBER_MODES) callNumber?: (typeof CALL_NUMBER_MODES)[number] | null;
   /** MARKER: aynı numara iki açık adisyonda olamaz. TABLE: aynı masadan birden çok sipariş alınır. */
   @IsOptional() @IsIn(CALL_NUMBER_KINDS) callNumberKind?: (typeof CALL_NUMBER_KINDS)[number] | null;
+  /** Müşteriye "burada mı, paket mi" sorulur; kapalıyken her sipariş pakettir. */
+  @IsOptional() @IsBoolean() askPlace?: boolean | null;
   /** Sadakat üyesi kioskta nasıl tanınır: kart koduyla, telefona gelen SMS koduyla ya da ikisiyle. */
   @IsOptional() @IsIn(MEMBER_LOGINS) memberLogin?: (typeof MEMBER_LOGINS)[number] | null;
   /** false: üye kioskta yalnız kazanır, harcamaz. */

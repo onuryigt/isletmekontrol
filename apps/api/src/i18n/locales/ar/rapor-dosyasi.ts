@@ -62,5 +62,11 @@ const dict: Record<string, string> = {
   "Rapordan çıkarılan şubeler toplama girmez: {liste}": "الفروع المستبعدة من التقرير لا تدخل في الإجمالي: {liste}",
   "Şube sayfaları için şube sayısı ya da dönem çok büyük. Daha az şube ya da daha kısa dönem seçin.": "عدد الفروع أو الأيام كبير جدًا لأوراق الفروع. اختر فروعًا أقل أو فترة أقصر.",
   "Rapordan çıkarılan bir şubede {n} kişiden az personel var; gizlilik için bu seçimle dağılım gösterilmez.": "يوجد في فرع مستبعد من التقرير أقل من {n} موظفين؛ حفاظًا على الخصوصية لا يُعرض التوزيع مع هذا الاختيار.",
+  "Kadın, erkek ve çocuk": "النساء والرجال والأطفال",
+  "Kişi türü": "نوع الضيف",
+  "Kadın": "نساء",
+  "Erkek": "رجال",
+  "Çocuk": "أطفال",
+  "Kadın, erkek ve çocuk dağılımı yalnız ayrımı girilmiş adisyonlardan sayılır.": "يُحسب توزيع النساء والرجال والأطفال من الحسابات التي أُدخل فيها فقط.",
 };
 export default dict;

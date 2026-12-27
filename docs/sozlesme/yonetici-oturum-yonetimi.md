@@ -111,6 +111,7 @@ Ekran: kişi kartında anahtar; açarken "PIN'i silinecek" uyarısı. Kasada `PO
 Yeni sekme `viewToken` ile (`Authorization: Bearer`) ve aynı `X-Account-Id` ile açılır. Destek ekibinin görüntüleme sekmesiyle aynı düzendir: jeton sekmeye özel tutulur, yöneticinin kendi oturumunun üzerine yazılmaz.
 
 - 15 dakika sürer, uzamaz. Bir yönetici aynı anda bir kişiyi görür; yenisi eskisini bitirir.
+- Görünüm yalnız okur. Yeni yazılan ve izin bildiren bir `GET` ucu bu görünümde kendiliğinden açılır; kişiye özel ya da gizli veri dönen bir uç eklenirken bu düşünülmelidir (`memberViewOpens`).
 - `GET /me` yanıtında `memberView: { sessionId, accountId, membershipId, fullName, expiresAt }` vardır; şerit bununla çizilir. Kişinin e-postası, telefonu ve başka hesapları gelmez.
 - `GET /me/access` kişinin rolünü, birimlerini ve **iki tarafın kesişen** izinlerini verir; menü buna göre çizilir. Bir izni kişi kullanıp yönetici aynı genişlikte kullanamıyorsa o izin tümüyle düşer.
 - Yalnız okuma. Her yazma, indirme ve dışa aktarma 403 `MEMBER_VIEW_READ_ONLY`. İlk açılışta kendi varsayılanını oluşturan az sayıda okuma ucu da (örneğin hiç açılmamış ödeme yöntemleri) bu kodu verir; ekran "Bu sayfa görüntüleme sırasında açılmaz" boş durumunu gösterir.

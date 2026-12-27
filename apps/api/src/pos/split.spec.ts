@@ -3,7 +3,7 @@
  * binlerce durum). Toplamlar her zaman kuruşu kuruşuna tutar.
  */
 import { priceTicket } from './pricing';
-import { allocateOpen, MAX_SPLIT_PARTS, MIN_SPLIT_PARTS, distributeRefund, equalShare, equalShares, isValidSplitParts, itemShares, lineShare, ShareError, ShareLine } from './split';
+import { allocateOpen, MAX_SPLIT_PARTS, MIN_SPLIT_PARTS, distributeRefund, equalShare, equalShares, isValidSplitParts, itemShares, lineShare, sameShare, ShareError, ShareLine } from './split';
 
 /** Tohumlu sözde rastgele (mulberry32): her koşu aynı durumları üretir. */
 function rng(seed: number) {
@@ -177,5 +177,21 @@ describe('POS-5 paylaştırma ve iade dağıtımı', () => {
       expect(d.rest).toBe(amount - Math.min(amount, avail));
       for (const part of d.parts) expect(part.amount).toBeLessThanOrEqual(pays.find((p) => p.id === part.id)!.available);
     }
+  });
+});
+
+describe('geri gelen kalem payı', () => {
+  const line = (over: Partial<ShareLine> = {}): ShareLine => ({ id: 'a', net: 10_000, quantity: 3, paidQuantity: 0, paidAmount: 0, ...over });
+  it('adedin bugünkü payı 2 kuruşa kadar oynayabilir', () => {
+    for (const amount of [3_331, 3_333, 3_335]) expect(sameShare(line(), { quantity: 1, amount })).toBe(true);
+    for (const amount of [3_330, 3_336]) expect(sameShare(line(), { quantity: 1, amount })).toBe(false);
+  });
+  it('adedi tamamlayan pay kalanı kuruşu kuruşuna kapatır', () => {
+    const rest = line({ paidQuantity: 2, paidAmount: 6_667 });
+    expect(sameShare(rest, { quantity: 1, amount: 3_333 })).toBe(true);
+    for (const amount of [3_332, 3_334]) expect(sameShare(rest, { quantity: 1, amount })).toBe(false);
+  });
+  it('ödenmemiş adedi aşan, sıfır ya da eksi adet geçmez', () => {
+    for (const quantity of [2, 1.001, 0, -1]) expect(sameShare(line({ paidQuantity: 2, paidAmount: 6_667 }), { quantity, amount: 3_333 })).toBe(false);
   });
 });

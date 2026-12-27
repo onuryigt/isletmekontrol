@@ -347,6 +347,22 @@ describe('QR ve kioskta öneri, kiosk ayarları', () => {
     await suggest([]);
   });
 
+  it('burada ya da paket: seçim sipariş türü olur; ayar kapalıyken sorulmaz ve kabul edilmez', async () => {
+    const type = async (n: string) => (await db.query('SELECT order_type FROM pos_tickets WHERE branch_id = $1 AND number = $2', [a.branchId, Number(n)])).rows[0].order_type;
+    expect((await kioskMenu()).kioskSettings?.askPlace).toBeUndefined();
+    expect(await type((await kioskOrder()).body.number)).toBe('TAKEAWAY');
+    expect((await kioskOrder({ place: 'HERE' }, 400)).body.code).toBe('POS_KIOSK_PLACE_OFF');
+    await setKiosk({ askPlace: true });
+    expect((await kioskMenu()).kioskSettings.askPlace).toBe(true);
+    expect((await kioskOrder({}, 400)).body.code).toBe('POS_KIOSK_PLACE_REQUIRED');
+    await kioskOrder({}, 201, 'quote');
+    expect(await type((await kioskOrder({ place: 'HERE' })).body.number)).toBe('DINE_IN');
+    expect(await type((await kioskOrder({ place: 'TAKEAWAY' })).body.number)).toBe('TAKEAWAY');
+    await request(app.getHttpServer()).post('/pos/qr/quote').set('x-menu-token', token)
+      .send({ session, ticketToken: qrTicket, requestId: randomUUID(), lines: lines(id.burger), place: 'HERE' }).expect(400);
+    await setKiosk({ askPlace: null });
+  });
+
   it('değişmeyen kiosk ayarını yeniden kaydetmek denetim izi yazmaz', async () => {
     const traces = async () => (await db.query("SELECT count(*)::int n FROM audit_logs WHERE account_id=$1 AND action='pos.kiosk_settings'", [a.accountId])).rows[0].n;
     await setKiosk({ home: [{ kind: 'ITEM', id: id.burger }], idleSeconds: 60 });
