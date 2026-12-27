@@ -2,7 +2,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Ticket } from '../../../lib/pos';
+import type { Ticket, TicketResult } from '../../../lib/pos';
 import { OfflineProvider } from '../offline/OfflineContext';
 import { OfflineRuntime } from '../offline/runtime';
 import type { CommandBody, PosApi } from '../posApi';
@@ -26,7 +26,7 @@ function setup(idbFactory: IDBFactory | null = new IDBFactory(), initial = ticke
   rt.setTerminal('first');
   rt.staff = { membershipId: 'staff', name: 'Ayşe' };
   rt.policy = { ...rt.policy, enabled: true, allowCash: true };
-  const command = vi.fn(async (_ticketId: string, _body: CommandBody) => { throw new TypeError('lost'); });
+  const command = vi.fn(async (_ticketId: string, _body: CommandBody): Promise<TicketResult> => { throw new TypeError('lost'); });
   const opStatus = vi.fn(async (_id: string) => { throw new TypeError('offline'); });
   const api = { command, opStatus } as unknown as PosApi;
   const { result } = renderHook(() => useTicket(api, new Map(), { retryDelays: [] }, undefined, initial), {
@@ -343,5 +343,46 @@ it('yanıt kaybolup işlem sorgulanırken masa değişirse eski ödeme yeni masa
     expect(await rt.printReviews.interrupted('first')).toMatchObject([{ ticketId: 't1', opId: id }]);
     expect(result.current.server?.id).toBe('t2');
     await expect(rt.verifyBeforePayment('t2')).resolves.toBeUndefined();
+  } finally { rt.stop(); }
+});
+
+it('masa taşımasını geri alırken aynı anda açılan hedef hesaba komut yollar', async () => {
+  const { rt, result, command } = setup();
+  try {
+    const target = { ...ticket, id: 'other', version: 5 };
+    command.mockResolvedValueOnce({ ticket: { ...target, version: 6 }, duplicate: false });
+    await act(async () => {
+      result.current.switchTo(target);
+      await result.current.run({ type: 'UNDO_MOVE', eventId: 'move' });
+    });
+    expect(command).toHaveBeenCalledOnce();
+    expect(command).toHaveBeenCalledWith(target.id, expect.objectContaining({ type: 'UNDO_MOVE', eventId: 'move' }));
+    expect(result.current.server).toMatchObject({ id: target.id, version: 6 });
+  } finally { rt.stop(); }
+});
+
+it('fiş yazdırmayı bekleyen mutfak komutu masa değişse de ilk hesaba bir kez gider', async () => {
+  const { rt, result, command } = setup();
+  try {
+    rt.policy = { ...rt.policy, enabled: false };
+    let release!: () => void;
+    const wait = new Promise<void>(resolve => { release = resolve; });
+    let started!: () => void;
+    const printing = new Promise<void>(resolve => { started = resolve; });
+    command.mockImplementationOnce(async () => {
+      started();
+      await wait;
+      return { ticket: { ...ticket, version: 2 }, duplicate: false };
+    }).mockResolvedValueOnce({ ticket: { ...ticket, version: 3 }, duplicate: false });
+    await act(async () => {
+      const print = result.current.run({ type: 'PRINT_BILL' });
+      await printing;
+      const send = result.current.run({ type: 'SEND' });
+      result.current.switchTo({ ...ticket, id: 'other' });
+      release();
+      await Promise.all([print, send]);
+    });
+    expect(command.mock.calls.map(([id, body]) => [id, body.type])).toEqual([[ticket.id, 'PRINT_BILL'], [ticket.id, 'SEND']]);
+    expect(result.current.server?.id).toBe('other');
   } finally { rt.stop(); }
 });

@@ -217,7 +217,7 @@ export function useTicket(
       const terminal = rt.terminalId;
       // Kuyruk boşalırken hedef değişirse eski komutu yeni hesaba yönlendirme.
       const checkTarget = (target: Ticket | null) => {
-        if (cur && (idRef.current !== cur.id || target?.id !== cur.id ||
+        if (cur && (target?.id !== cur.id ||
             rt.staff?.membershipId !== member || rt.terminalId !== terminal)) {
           throw new ApiError(409, 'Adisyon veya kasiyer değişti. İşlem gönderilmedi.', 'POS_PAY_CHANGED');
         }
@@ -227,7 +227,8 @@ export function useTicket(
         await rt.engine.drain();
         if (rt.outbox.forTicket(cur.id).length) throw new ApiError(0, 'Kuyruktaki işlemler henüz gönderilmedi; gönderilince yeniden deneyin.', 'POS_QUEUE_PENDING');
       }
-      checkTarget(serverRef.current);
+      // Kuyruğa girmeden önce ekranı, girdikten sonra kuyruğun kendi adisyonunu doğrula.
+      checkTarget(cur && idRef.current !== cur.id ? null : serverRef.current);
       const q = directQueue();
       setDirect((p) => [...p, { opId, cmd }]);
       try {
@@ -933,6 +934,7 @@ export function useTicket(
       const shown = ticket && !(ticket as LocalTicket).localOnly ? rt.beforeOwnOps(ticket) : ticket;
       if (ticket && !(ticket as LocalTicket).localOnly) rt.noteTicket(ticket);
       setTicketId(ticket?.id ?? null);
+      serverRef.current = shown;
       setServer(shown);
       setDirect([]);
       queueRef.current = null;
