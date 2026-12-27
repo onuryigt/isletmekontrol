@@ -18,7 +18,7 @@ import { optionNote } from '../mirror';
 import { optionItems } from './option-items';
 import { currencyCode, resolve } from '../../sales/currency';
 import type { ReportCourierList, ReportCourierMoney, ReportProduct, ReportProductList, ReportReconcile } from '../printing/print-types';
-import { groupBy, inTables, net, staffLabels, type Period, type report, type ReportScope, type StaffRef } from './report';
+import { groupBy, inState, inTables, net, staffLabels, type Period, type report, type ReportScope, type StaffRef } from './report';
 import { money, sum } from './rules';
 import { lateTills } from './session-day';
 
@@ -195,7 +195,7 @@ export function productList(rows: Rows, optionLines: OptionLine[], refundDocs: R
     }) : [] };
 }
 
-async function loadProducts(tx: Tx, p: Period, rows: Rows, setting: string) {
+async function loadProducts(tx: Tx, p: Period, rows: Rows, setting: string, ticketState?: ReportScope['ticketState']) {
   const branchId = p.site.id;
   if (!rows.length) return productList(rows, [], [], new Map(), setting);
   // Eski fişin bu aralıktaki iadesi için de boy ve seçenek satırları gerekir: iki boy tek üründür, adı boysuz yazılır; seçenek üst ürününe eklenir.
@@ -205,7 +205,7 @@ async function loadProducts(tx: Tx, p: Period, rows: Rows, setting: string) {
       u.id AS "parentId", u.name AS "parentName", u.product_key AS "parentKey", u.category_name AS "parentCategory"
     FROM (
       SELECT id, account_id FROM pos_tickets
-      WHERE branch_id = ${branchId}::uuid AND closed_at >= ${p.from} AND closed_at < ${p.to}
+      WHERE branch_id = ${branchId}::uuid AND ${ticketState === 'OPEN' ? Prisma.sql`status = 'OPEN'` : Prisma.sql`closed_at >= ${p.from} AND closed_at < ${p.to}`}
       UNION ALL
       SELECT DISTINCT r.ticket_id, r.account_id
       FROM pos_refunds r
@@ -244,9 +244,9 @@ type CourierOf = { courier: string; person: StaffRef | null };
 
 export async function courierList(tx: Tx, p: Period, filter: ReportScope, setting: string): Promise<ReportCourierList> {
   const branchId = p.site.id;
-  const { memberId, terminalId, tables } = filter;
-  // Vardiya nakdi terminale ya da salona bölünemez; bu süzgeçlerde boş gösterilir.
-  const partial = !!terminalId || !!tables;
+  const { memberId, terminalId, tables, ticketState } = filter;
+  // Vardiya nakdi terminale, salona ya da adisyon durumuna bölünemez; bu süzgeçlerde boş gösterilir.
+  const partial = !!terminalId || !!tables || !!ticketState;
   const unit = (code: string | null) => currencyCode(code || setting);
   const range = { gte: p.from, lt: p.to };
   const deliveries = await tx.$queryRaw<DeliveryRow[]>(Prisma.sql`
@@ -263,6 +263,7 @@ export async function courierList(tx: Tx, p: Period, filter: ReportScope, settin
       ${terminalId ? Prisma.sql`AND t.terminal_id = ${terminalId}::uuid` : Prisma.empty}
       ${memberId ? Prisma.sql`AND c.membership_id = ${memberId}::uuid` : Prisma.empty}
       ${inTables(Prisma.sql`t.table_id`, tables)}
+      ${inState(Prisma.sql`t.status`, ticketState)}
   `);
   // Eldeki nakit rapor anına, devredilen nakit bu aralıkta kapanan vardiyalara aittir.
   // Süresi dolan kasaya yapılan devir, hangi gün yapılırsa yapılsın o kasanın son anına yazılır (docs/pos-8.md).
@@ -305,6 +306,7 @@ export async function courierList(tx: Tx, p: Period, filter: ReportScope, settin
       ${terminalId ? Prisma.sql`AND t.terminal_id = ${terminalId}::uuid` : Prisma.empty}
       ${memberId ? Prisma.sql`AND c.membership_id = ${memberId}::uuid` : Prisma.empty}
       ${inTables(Prisma.sql`t.table_id`, tables)}
+      ${inState(Prisma.sql`t.status`, ticketState)}
   `);
 
   const personOf = (r: ShiftRef): StaffRef | null => r.membershipId ? { id: r.membershipId, name: r.name, at: r.shiftAt! } : null;
@@ -392,7 +394,7 @@ export async function reportLists(tx: Tx, p: Period, rows: Rows, setting: string
     range = { ...p, from: session.openedAt, to: session.closedAt ?? p.to };
     rows = rows.filter(r => r.soldAt >= range.from && r.soldAt < range.to);
   }
-  return { products: await loadProducts(tx, range, rows, setting), couriers: await courierList(tx, range, rest, setting) };
+  return { products: await loadProducts(tx, range, rows, setting, rest.ticketState), couriers: await courierList(tx, range, rest, setting) };
 }
 
 /** Fişe yalnız seçilen kategoriler girer; ciroya geçiş listenin tamamına aittir. */
