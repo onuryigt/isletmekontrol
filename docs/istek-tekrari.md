@@ -35,6 +35,8 @@ Panel bu uçlarda ayrı bir yetenek alanı sormaz.
 
 ## Panel formları
 
+Sunucu hazırdır; aşağıdaki panel davranışı panelin kendi değişikliğiyle gelir. O zamana kadar panel kimlik göndermez.
+
 `apps/web/src/lib/safePost.ts` taslak başına bir kimlik tutar.
 
 - Yanıt kaybolduysa (ağ hatası ya da 5xx) kimlik değişmez, içerik değişse bile: ilk istek yazıldıysa değişen içerik 409 alır, sessizce ikinci kayıt olmaz.
