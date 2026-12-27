@@ -51,6 +51,7 @@ import { applyChannel } from './delivery/channels';
 import { areaPrices } from './price-lists/price-lists';
 import { dailyLimits } from './daily-limits.service';
 import { noteUsage, packageNote, rankNotes } from './note-presets';
+import { inBranchOrder } from './branch-order/branch-order';
 import { loadMenuDefs } from './option-defs';
 import { recordPriceChanges } from './sales-bridge';
 import { type CatalogGroup, type CatalogItem, pausedGroupBlocker, setSellable, visibleSlots } from './selection';
@@ -207,6 +208,8 @@ export class PosCatalogService {
         tags: tags.map((t) => ({ id: t.id, name: t.name, group: t.groupName, quick: t.quick })),
         /** Varsa toplu düzenleme, merkeze döndürme, zam ön izlemesi ve terazi dosyası uçları açıktır; tek istekte en çok bu kadar ürün. */
         bulkMax: BULK_MAX,
+        /** Varsa şubenin kendi ürün sırası uçları açıktır (docs/sozlesme/sube-urun-sirasi.md). */
+        branchItemOrder: true,
         /** Varsa şubenin ürün önerisi uçları açıktır (docs/sozlesme/merkez-degisiklik-bildirimi.md). */
         itemProposals: {
           canPropose: editable.length > 0, canDecide: access.coversBusiness(PERM, businessId),
@@ -862,7 +865,7 @@ export class PosCatalogService {
       await applyDuePrices(tx, ctx.accountId, ctx.businessId);
       // M20: açılma zamanı gelen tükendi işareti pakete girmeden kalkar (zamanlayıcı kapalı olsa da).
       if ((await expireStockOuts(tx, ctx.accountId, { branchId: ctx.branchId })).length) this.events.publish(ctx.branchId, { type: 'menu' });
-      const [categories, items, barcodes, methods, notes, defs, limits, drafts] = await Promise.all([
+      const [categories, centralItems, barcodes, methods, notes, defs, limits, drafts] = await Promise.all([
         tx.posMenuCategory.findMany({ where: { businessId: ctx.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
         tx.posMenuItem.findMany({
           where: { businessId: ctx.businessId, archivedAt: null, active: true },
@@ -876,6 +879,7 @@ export class PosCatalogService {
         dailyLimits(tx, ctx),
         tx.posMenuItem.groupBy({ by: ['menuCategoryId'], where: { businessId: ctx.businessId, archivedAt: null, active: false } }),
       ]);
+      const items = await inBranchOrder(tx, ctx.branchId, centralItems);
       const draftOnly = draftCategories(categories, items, drafts);
       await applyChannel(tx, ctx.branchId, channel, defs);
       // POS-2: seçim grupları bir kez, ürünler kimlikleriyle anar.

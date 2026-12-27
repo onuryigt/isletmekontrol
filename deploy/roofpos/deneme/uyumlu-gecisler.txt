@@ -65,3 +65,5 @@
 20270301279500_fatura_iade_bagi 3ad3e328a534fc1ed39c74b8d8657890eb557c46c2ab247c69f90737b6d30b7c
 # Yeni tablo, boş geçilebilen sütunlar ve yalnız yeni sütunu yazan tetik; merkez açılmadıkça boş kalır. Eski sürüm okumaz.
 20270301279600_gelir_merkezi e08cc62fad6fa34fa5b1066e35d2e5cf692039f987d3990542b3880e1297ce21
+# Yeni tablo; şube sıra kaydetmedikçe boş kalır. Eski sürüm okumaz.
+20270301279700_sube_urun_sirasi 7fd7aee7dc89238986418ea7948df4882d96ee2efdfa6fa0e772b8339c2b65cd

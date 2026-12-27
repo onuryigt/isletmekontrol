@@ -69,7 +69,7 @@ Yetki: kaynak şubeyi görmek (`BRANCH_VIEW`) ve o işletmede `BRANCH_CREATE`. Y
 |---|---|
 | `FLOOR` | Açık bölümler ve masalar: yerleşim, kişi sayısı, sıra, renk kuralı, aksesuar. "Temizlenecek" işareti ve arşiv taşınmaz. |
 | `STATIONS` | Yalnız kaynağa özel istasyonlar ve onlara giden ürün/kategori yönlendirmesi. İstasyon adı işletmede tek olduğundan sonuna yeni şubenin adı eklenir (`stations`). |
-| `PRICES` | Ürünün şube fiyatı, satışa kapalılığı, personel puanı ve kanal fiyatları |
+| `PRICES` | Ürünün şube fiyatı, satışa kapalılığı, personel puanı, kanal fiyatları ve şubeye özel ürün sırası |
 
 İş günü kesim saati de kaynaktan gelir. Yazıcı, kasa, terminal, çalışma saati, bölge, format, onay kuralı, fiş şablonu ve paket servis ayarı taşınmaz; kayıttan sonra "Yazıcıları ve kasaları ekleyin" diye yönlendirin.
 

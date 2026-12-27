@@ -11484,6 +11484,21 @@ model PosRevenueCenter {
   @@map("pos_revenue_centers")
 }
 
+/// Şubenin kategori içi ürün sırası; satır yoksa işletmenin sırası (`sortOrder`) geçer.
+model PosBranchItemOrder {
+  id         String   @id @default(uuid()) @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  branchId   String   @map("branch_id") @db.Uuid
+  /// Boşsa kategorisiz ürünler.
+  categoryId String?  @map("category_id") @db.Uuid
+  itemIds    String[] @map("item_ids") @db.Uuid
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@unique([branchId, categoryId])
+  @@index([categoryId])
+  @@map("pos_branch_item_orders")
+}
+
 model PosDrawerSession {
   id           String @id @default(uuid()) @db.Uuid
   accountId    String @map("account_id") @db.Uuid
