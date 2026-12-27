@@ -84,6 +84,8 @@ export interface HeldPay {
   amount: number;
   reason: HeldReason;
   cashDiffId: string;
+  /** `KEPT`: para kasada, karar bekliyor. `REFUNDED`: müşteriye geri verilmiş, ikinci kez para verilmez. */
+  resolution: 'KEPT' | 'REFUNDED';
   /** Alınan nakit, bahşiş ve verilen para üstü: adisyona işlenen + bahşiş + para üstü + fark = alınan. */
   tendered?: number;
   tip?: number;
@@ -313,7 +315,7 @@ export class PosOfflineService {
       const paid = await tx.posTicketPayment.findUnique({ ...key(body.clientOpId), select: { id: true } });
       if (paid) return null;
       const ticket = await this.tickets.viewIn(tx, ctx, op.ticketId!);
-      return { opId: body.clientOpId, status: 'ok' as const, ticket, held: { applied: 0, amount: diff.amount, reason: diff.reason as HeldReason, cashDiffId: diff.id, ...cashOf(body), tip: 0 } };
+      return { opId: body.clientOpId, status: 'ok' as const, ticket, held: { applied: 0, amount: diff.amount, reason: diff.reason as HeldReason, cashDiffId: diff.id, resolution: diff.resolution as HeldPay['resolution'], ...cashOf(body), tip: 0 } };
     }, { snapshot: true });
   }
 
@@ -339,7 +341,7 @@ export class PosOfflineService {
   }
 
   /** Kimliğin kendi farkı, kalan farklar ve sonraki kimliklerin farkları tek yanıtta: hepsinin toplamı, en yakın kalan kaydın kimliği ve nedeniyle. */
-  private async restHeld(tx: Tx, ctx: StaffCtx, op: ReplayOpDto, first: { amount: number } | null, rests: PosCashDiff[]): Promise<ReplayResult> {
+  private async restHeld(tx: Tx, ctx: StaffCtx, op: ReplayOpDto, first: { amount: number; resolution: string } | null, rests: PosCashDiff[]): Promise<ReplayResult> {
     const body = op.body as TicketCommandDto;
     const chain = await this.restChain(tx, ctx, body.clientOpId);
     const amount = rests.reduce((sum, d) => sum + d.amount, (first?.amount ?? 0) + chain.diffs);
@@ -347,7 +349,7 @@ export class PosOfflineService {
       opId: body.clientOpId,
       status: 'ok',
       ticket: await this.tickets.viewIn(tx, ctx, op.ticketId!),
-      held: { applied: chain.amount, amount, reason: rests[0].reason as HeldReason, cashDiffId: rests[0].id, ...cashOf(body), tip: chain.tip },
+      held: { applied: chain.amount, amount, reason: rests[0].reason as HeldReason, cashDiffId: rests[0].id, resolution: [...(first ? [first] : []), ...rests].every((d) => d.resolution === 'REFUNDED') ? 'REFUNDED' : 'KEPT', ...cashOf(body), tip: chain.tip },
     };
   }
 
@@ -430,7 +432,7 @@ export class PosOfflineService {
         opId: body.clientOpId,
         status: 'duplicate' as const,
         ticket,
-        held: { applied, amount: diff.amount, reason: diff.reason as HeldReason, cashDiffId: diff.id, tendered: money.tendered, tip, change },
+        held: { applied, amount: diff.amount, reason: diff.reason as HeldReason, cashDiffId: diff.id, resolution: diff.resolution as HeldPay['resolution'], tendered: money.tendered, tip, change },
       };
     }, { snapshot: true });
   }
@@ -570,7 +572,7 @@ export class PosOfflineService {
       if (held) return held;
       throw new PayRace();
     }
-    return { opId: body.clientOpId, status: 'ok', ticket: saved.ticket, held: { applied, amount, reason: saved.diff.reason as HeldReason, cashDiffId: saved.diff.id, tendered: money.tendered, tip: tipApplied, change: money.change } };
+    return { opId: body.clientOpId, status: 'ok', ticket: saved.ticket, held: { applied, amount, reason: saved.diff.reason as HeldReason, cashDiffId: saved.diff.id, resolution: saved.diff.resolution as HeldPay['resolution'], tendered: money.tendered, tip: tipApplied, change: money.change } };
   }
 
   /** Aktarılan nakdin kasa farkı satırı ve denetim kaydı; adisyon satırı kilitli olmalı. */
