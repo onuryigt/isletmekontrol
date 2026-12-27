@@ -6,6 +6,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
+import { BrandMark } from './BrandMark';
 import { ColorModeButton } from '../components/ColorModeButton';
 import { ColorModeSwitch } from '../components/ColorModeSwitch';
 import { Meter, StatTile, StatusBadge } from '../components/ui';
@@ -260,6 +261,17 @@ describe('biçimler', () => {
 });
 
 describe('ortak bileşenler', () => {
+  it.each([24, 64])('%i px marka işaretinde sarı fişi korur', size => {
+    const { container } = render(<BrandMark size={size} />);
+    expect(container.querySelector('path:last-child')).toHaveAttribute('fill', '#FFC233');
+  });
+
+  it.each(['light', 'dark'] as const)('%s temada geride işareti uyarı rengindedir', mode => {
+    const theme = makeTheme(mode);
+    render(<ThemeProvider theme={theme}><StatusBadge status="behind" /></ThemeProvider>);
+    expect(screen.getByText('Geride').querySelector('svg')).toHaveStyle({ color: theme.palette.ds.warn });
+  });
+
   it('durum rozeti yazıyla ve biçimle gelir, renk tek başına değil', () => {
     render(<StatusBadge status="behind" />);
     const badge = screen.getByText('Geride');

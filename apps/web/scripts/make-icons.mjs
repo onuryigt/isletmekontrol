@@ -7,10 +7,10 @@ import { fileURLToPath } from 'node:url';
 
 const out = join(dirname(fileURLToPath(import.meta.url)), '..', 'public', 'icons');
 // Büyük çizim src/design/BrandMark.tsx ile aynı 64 birimlik ızgaradadır.
-const BG = [17, 17, 17];
+const BG = [22, 38, 44];
 const ROOF = [[5, 20], [59, 2], [59, 13], [5, 31]];
 const RECEIPT = [[14, 34], [50, 22], [50, 55], [44, 62], [38, 55], [32, 62], [26, 55], [20, 62], [14, 55]];
-const PARTS = [[ROOF, [255, 255, 255]], [RECEIPT, [255, 255, 255]]];
+const PARTS = [[ROOF, [255, 255, 255]], [RECEIPT, [255, 194, 51]]];
 
 function inside(px, py, points) {
   let hit = false;

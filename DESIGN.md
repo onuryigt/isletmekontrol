@@ -15,6 +15,7 @@
 | Hesap istendi | `#FFEDB3` | `#FFEDB3` |
 | Klavye odağı | `#2563EB` | `#93C5FD` |
 
+- RoofPOS logosundaki fiş her iki temada da sarıdır (`#FFC233`). Gecikme işaretleri için `ds.warn`, güncel veriler için `ds.good` kullanın.
 - Durumu renk yanında anlaşılır metin ya da simgeyle belirtin. Boş masada kapasiteyi, dolu masada izin verilen tutarı ve açık kalma süresini gösterin. Hesap istendi ile hesap basıldı farklı durumlardır.
 - Seçilen bölüm ve etkin eylem yüksek karşıtlıklı olsun. İkincil eylemde açık gri ya da ince çerçeve kullanın. Ana eylem işlem adını taşısın, örneğin **Ödeme al**.
 - Hata, bekleyen onay, mutfak gecikmesi ve çevrimdışı işlem gibi kritik durumlar görünür kalsın. Renk seçimiyle izin, tutar gizleme, onay, kilit veya yeniden deneme davranışını değiştirmeyin.

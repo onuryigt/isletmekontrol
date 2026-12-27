@@ -9,6 +9,7 @@ export const brandColors = {
   cloud: '#F1F1F1',
   focus: '#2563EB',
   focusDark: '#93C5FD',
+  receipt: '#FFC233',
   saffron: '#FFEDB3',
   saffronSoft: '#FFF5D6',
   saffronNight: '#443814',
