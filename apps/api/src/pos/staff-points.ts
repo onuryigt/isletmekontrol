@@ -15,6 +15,7 @@ import type { Tx } from '../db/prisma.service';
 import { dayIn } from '../workforce/dates';
 import { lineTotal } from './money';
 import type { AllocationRow, KindInput, KindResult, PaymentRef } from './payment-kinds';
+import { isQrOnly, qrOnlyRefused } from './pin';
 import { lockPin, pinLockedUntil, tryPin } from './pin-guard';
 import type { StaffCtx } from './pos-auth.service';
 import { tmsg } from '../i18n/msg';
@@ -119,6 +120,7 @@ export async function staffByPin(tx: Tx, membershipId: string, pin: string, term
   const p = await lockPin(tx, membershipId);
   const m = await tx.membership.findUnique({ where: { id: membershipId }, select: { id: true, status: true, user: { select: { fullName: true } } } });
   if (!p || !m || m.status !== 'ACTIVE') return new ForbiddenException({ statusCode: 403, code: 'STAFF_PIN_INVALID', message: 'Personel bulunamadı ya da PIN tanımlı değil.' });
+  if (isQrOnly(p)) return qrOnlyRefused();
   const until = pinLockedUntil(p, now);
   if (until) {
     return new HttpException({ statusCode: 423, code: 'POS_PIN_LOCKED', lockedUntil: until, message: tmsg('{fullName} için PIN kilitli: çok fazla hatalı deneme.', { fullName: m.user.fullName }) }, HttpStatus.LOCKED);

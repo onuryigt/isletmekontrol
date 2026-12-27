@@ -167,6 +167,10 @@ model Account {
   payments                Payment[]
   notifications           Notification[]
   pushDevices             PushDevice[]
+  memberSessions          MemberSession[]
+  memberSecurity          MemberSecurity[]
+  memberPhoneLinks        MemberPhoneLink[]
+  memberViewSessions      MemberViewSession[]
   notificationPrefs       NotificationPreference[]
   auditLogs               AuditLog[]
   salesSources            SalesSource[]
@@ -257,6 +261,7 @@ model Account {
   posTicketReviews        PosTicketReview[]
   stockTransferLines      StockTransferLine[]
   stockRequestKeys        StockRequestKey[]
+  stockCuttings           StockCutting[]
   einvoiceSettings        EInvoiceSettings[]
   incomingEInvoices       IncomingEInvoice[]
   incomingEInvoiceLines   IncomingEInvoiceLine[]
@@ -264,6 +269,7 @@ model Account {
   loyaltyPrograms         LoyaltyProgram[]
   loyaltyMembers          LoyaltyMember[]
   loyaltyTransactions     LoyaltyTransaction[]
+  loyaltyMemberPhones     LoyaltyMemberPhone[]
   loyaltyRedeemCodes      LoyaltyRedeemCode[]
   posTerminals            PosTerminal[]
   posStaffPins            PosStaffPin[]
@@ -531,6 +537,7 @@ model Branch {
   stockWarehouses      StockWarehouse[]
   stockBranchLevels    StockBranchLevel[]
   stockRequestKeys     StockRequestKey[]
+  stockCuttings StockCutting[]
   ledgerInvoices       LedgerInvoice[]           @relation("LedgerInvoiceBranch")
   ledgerCounterDocs    LedgerInvoice[]           @relation("LedgerInvoiceCounterBranch")
   inspectionSchedules  InspectionSchedule[]
@@ -666,6 +673,11 @@ model Membership {
   notificationPref     NotificationPreference?
   outbox               NotificationOutbox[]
   posStaffPin          PosStaffPin?
+  memberSessions       MemberSession[]
+  securitySettings     MemberSecurity[]
+  phoneLinks           MemberPhoneLink[]
+  viewsOpened          MemberViewSession[]      @relation("MemberViewViewer")
+  viewsOfMe            MemberViewSession[]      @relation("MemberViewViewed")
   payRates             MemberPayRate[]
   posMappings          PosMapping[]
   staffSales           Sale[]
@@ -1842,6 +1854,8 @@ model PushDevice {
   token        String
   /// IOS ya da ANDROID.
   platform     String
+  /// Telefonun kaydolduğu oturum; kapanınca adres silinir. Eski kayıtlarda boş.
+  sessionId    String?  @map("session_id") @db.Uuid
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
@@ -3294,6 +3308,8 @@ model PosDayClose {
   sourceId      String?           @map("source_id") @db.Uuid
   businessDate  DateTime          @map("business_date") @db.Date
   zNo           String?           @map("z_no")
+  /// Yeniden açılan günün kaçıncı gün sonu. Dışarıdan gelen raporda hep 1.
+  part          Int               @default(1)
   /// Şubenin iş günü için cihaz sonuçları ve POS ile mutabakat.
   fiscalZ       Json?             @map("fiscal_z")
   /// Net satış (iade düşülmüş, KDV dahil), kuruş.
@@ -7671,6 +7687,7 @@ model LoyaltyMember {
   adjustRequests LoyaltyAdjustRequest[]
   fraudReviews   LoyaltyFraudReview[]
   kioskSessions  PosKioskMember[]
+  oldPhones      LoyaltyMemberPhone[]
 
   @@unique([accountId, id])
   @@unique([businessId, code])
@@ -7717,6 +7734,25 @@ model LoyaltyTransaction {
   @@index([businessId, createdAt])
   @@index([saleId])
   @@map("loyalty_transactions")
+}
+
+/// Üyenin bıraktığı telefonun özeti: o güne dek bu numarayla yazılmış izler üye silinince bulunur.
+model LoyaltyMemberPhone {
+  id         String   @id @default(uuid()) @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  memberId   String   @map("member_id") @db.Uuid
+  phoneHash  String   @map("phone_hash")
+  /// Telefonun değiştiği an.
+  until      DateTime
+
+  account Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  member  LoyaltyMember @relation(fields: [accountId, memberId], references: [accountId, id], onDelete: Cascade, map: "loyalty_member_phones_member_fkey")
+
+  @@index([accountId])
+  @@index([memberId])
+  @@index([businessId, phoneHash])
+  @@map("loyalty_member_phones")
 }
 
 /// Ödül kullanımı için üyeye SMS ile giden tek kullanımlık kod (yalnızca özeti saklanır).
@@ -7780,6 +7816,89 @@ model UserSession {
 
   @@index([userId, createdAt])
   @@map("user_sessions")
+}
+
+/// Kişinin bu hesapta kullandığı panel/telefon oturumu. Oturumun kendisi
+/// kişiye aittir (`UserSession`); başka hesapta kullandığı oturum burada görünmez.
+model MemberSession {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  membershipId  String    @map("membership_id") @db.Uuid
+  sessionId     String    @map("session_id") @db.Uuid
+  userAgent     String?   @map("user_agent") @db.VarChar(300)
+  appVersion    String?   @map("app_version") @db.VarChar(40)
+  createdAt     DateTime  @default(now()) @map("created_at")
+  lastSeenAt    DateTime  @default(now()) @map("last_seen_at")
+  /// Dolu: bu oturum bu hesapta artık kullanılamaz.
+  revokedAt     DateTime? @map("revoked_at")
+  revokedByName String?   @map("revoked_by_name")
+
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([membershipId, sessionId])
+  @@index([accountId, lastSeenAt])
+  @@map("member_sessions")
+}
+
+/// Kişi başına güvenlik ayarı (bu hesapta). Satır yoksa her şey varsayılandır.
+model MemberSecurity {
+  membershipId       String    @id @map("membership_id") @db.Uuid
+  accountId          String    @map("account_id") @db.Uuid
+  /// Bu andan önce açılmış oturumlar bu hesapta geçersizdir.
+  sessionsValidAfter DateTime? @map("sessions_valid_after")
+  updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@map("member_security")
+}
+
+/// Çalışanın telefonunu bağlaması için süreli, tek kullanımlık bağlantı.
+model MemberPhoneLink {
+  id             String    @id @default(uuid()) @db.Uuid
+  accountId      String    @map("account_id") @db.Uuid
+  membershipId   String    @map("membership_id") @db.Uuid
+  /// LOGIN: kişi kendi parolasıyla girer. SETUP: kasa personeli parolasını kendisi belirler.
+  mode           String    @db.VarChar(10)
+  secretHash     String    @map("secret_hash")
+  /// Bağlantıyı üreten üyelik; kullanılırken yetkisi yeniden denetlenir.
+  createdById    String    @map("created_by_id") @db.Uuid
+  createdByName  String?   @map("created_by_name")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  expiresAt      DateTime  @map("expires_at")
+  failedAttempts Int       @default(0) @map("failed_attempts")
+  usedAt         DateTime? @map("used_at")
+  revokedAt      DateTime? @map("revoked_at")
+
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId, membershipId, createdAt])
+  @@map("member_phone_links")
+}
+
+/// Yöneticinin seçtiği kişinin yetkisiyle açtığı salt okunur görüntüleme.
+model MemberViewSession {
+  id                 String    @id @default(uuid()) @db.Uuid
+  accountId          String    @map("account_id") @db.Uuid
+  viewerMembershipId String    @map("viewer_membership_id") @db.Uuid
+  /// Görüntülemeyi başlatan panel oturumu; o kapanınca görüntüleme de biter.
+  viewerSessionId    String    @map("viewer_session_id") @db.Uuid
+  viewedMembershipId String    @map("viewed_membership_id") @db.Uuid
+  startedAt          DateTime  @default(now()) @map("started_at")
+  expiresAt          DateTime  @map("expires_at")
+  endedAt            DateTime? @map("ended_at")
+
+  account Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  viewer  Membership @relation("MemberViewViewer", fields: [accountId, viewerMembershipId], references: [accountId, id], onDelete: Cascade)
+  viewed  Membership @relation("MemberViewViewed", fields: [accountId, viewedMembershipId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId, startedAt])
+  @@index([viewerMembershipId])
+  @@map("member_view_sessions")
 }
 
 /// E-posta değişikliği isteği: yeni adrese giden bağlantıyla onaylanır.
@@ -8215,7 +8334,7 @@ model PosMenuItem {
   allergens           String[]  @default([])
   /// Porsiyon kalorisi (kcal).
   calories            Int?
-  /// Misafir menüsünde gösterilen hazırlama süresi (dakika); boşsa yazılmaz.
+  /// Hazırlama süresi (dakika): misafir menüsünde gösterilir, mutfak ekranında hedef olur; boşsa istasyonunki.
   prepMinutes         Int?      @map("prep_minutes")
   /// Kioskta gösterilecek ayrı görsel; boşsa ürün görseli.
   kioskImageKey       String?   @map("kiosk_image_key")
@@ -8603,6 +8722,8 @@ model PosTicket {
   version              Int             @default(1)
   /// DINE_IN, TAKEAWAY, DELIVERY (bkz. sales/normalized.ts). POS-1'de hızlı satış TAKEAWAY.
   orderType            String          @default("TAKEAWAY") @map("order_type")
+  /// İşletmenin kendi sipariş türü; seçildiği andaki adı durur. Fiyat ve servis ücreti `orderType`a bakar.
+  typeName             String?         @map("type_name")
   openedAt             DateTime        @default(now()) @map("opened_at")
   openedByMembershipId String?         @map("opened_by_membership_id") @db.Uuid
   openedByName         String          @map("opened_by_name")
@@ -8954,7 +9075,8 @@ model PosRefund {
   ticketId       String   @map("ticket_id") @db.Uuid
   /// Adisyonda iade sırası (1'den).
   seq            Int
-  /// FULL, PARTIAL ya da OPEN_RETURN (açık adisyonda geri verilen ödeme: kalemi ve satışı yoktur).
+  /// FULL, PARTIAL, OPEN_RETURN (açık adisyonda geri verilen ödeme: kalemi ve satışı yoktur) ya da
+  /// LOOSE (fişsiz iade: asıl satışı yoktur, ödeme parçasında `paymentId` bulunmaz).
   kind           String
   /// İade edilen kalemler: [{lineId, name, quantity, amount, productKey, taxRateBp}].
   lines          Json
@@ -9850,6 +9972,8 @@ model PosPromotion {
   requireCustomer    Boolean   @default(false) @map("require_customer")
   /// Yalnız bu müşteri türlerinde (PosCustomerType); boş: tür koşulu yok.
   customerTypeIds    String[]  @default([]) @map("customer_type_ids") @db.Uuid
+  /// Yalnız bu sadakat üyelerinde (kişiye özel indirim); boş: üye koşulu yok.
+  memberIds          String[]  @default([]) @map("member_ids") @db.Uuid
   // ---- Zaman (şubenin saat diliminde) ----
   startsAt           DateTime? @map("starts_at")
   endsAt             DateTime? @map("ends_at")
@@ -10625,6 +10749,8 @@ model PosCustomer {
   taxCipher   String?      @map("tax_cipher")
   /// Misafir notu (ör. "pencere kenarı sever"); rezervasyona bakan herkes görür.
   guestNote   String?      @map("guest_note")
+  /// Notun yazıldığı an: numara el değiştirdiyse not o gün numara kimdeyse onundur. Eski notta boş.
+  guestNoteAt DateTime?    @map("guest_note_at")
   /// Engel notu, şifreli. Doluysa misafir engellidir; varlığını da yalnız POS_GUEST_HISTORY izni olan görür.
   blockCipher   String?    @map("block_cipher")
   blockedAt     DateTime?  @map("blocked_at")
@@ -10655,6 +10781,8 @@ model PosReservation {
   status        String
   /// Şubenin müşteri kartı; telefonu verilmeyen kayıtta ve silinen misafirde boş.
   customerId    String?   @map("customer_id") @db.Uuid
+  /// Müşteri kartının yazıldığı an (telefon sonradan girilmiş ya da değişmiş olabilir). Eski kayıtta boş.
+  customerSetAt DateTime? @map("customer_set_at")
   name          String
   partySize     Int       @map("party_size")
   startsAt      DateTime  @map("starts_at")
@@ -12214,6 +12342,75 @@ model ProductionWorkOrder {
   @@index([branchId, plannedDate])
   @@index([planId])
   @@map("production_work_orders")
+}
+
+/// Parçalama: bir üründen birçok ürün çıkar. Stok hareketleri `PRODUCTION` kaynağıyla ve bu kimlikle yazılır.
+model StockCutting {
+  id                String    @id @default(uuid()) @db.Uuid
+  accountId         String    @map("account_id") @db.Uuid
+  businessId        String    @map("business_id") @db.Uuid
+  branchId          String    @map("branch_id") @db.Uuid
+  no                Int
+  sourceWarehouseId String    @map("source_warehouse_id") @db.Uuid
+  outputWarehouseId String    @map("output_warehouse_id") @db.Uuid
+  productId         String    @map("product_id") @db.Uuid
+  /// Girilen miktar ve birim; `base*` o günkü stok birimiyle karşılığı.
+  quantity          Decimal   @db.Decimal(18, 4)
+  unitId            String    @map("unit_id") @db.Uuid
+  baseQuantity      Decimal   @map("base_quantity") @db.Decimal(18, 4)
+  baseUnitId        String    @map("base_unit_id") @db.Uuid
+  /// Çıkmayan kısım (`baseUnitId` ile). Parçaların birimi girdiyle kıyaslanamıyorsa boş.
+  wasteQuantity     Decimal?  @map("waste_quantity") @db.Decimal(18, 4)
+  /// Kuruş.
+  totalCost         Decimal   @default(0) @map("total_cost") @db.Decimal(18, 6)
+  costIncomplete    Boolean   @default(false) @map("cost_incomplete")
+  businessDate      DateTime  @map("business_date") @db.Date
+  note              String?
+  /// DONE, REVERSED
+  status            String    @default("DONE")
+  reversedAt        DateTime? @map("reversed_at")
+  reversedByName    String?   @map("reversed_by_name")
+  reverseReason     String?   @map("reverse_reason")
+  /// Yanıtı kaybolan isteğin tekrarı (bkz. stock-repeat).
+  requestId         String?   @map("request_id") @db.Uuid
+  requestContent    Json?     @map("request_content")
+  createdById       String?   @map("created_by_id") @db.Uuid
+  createdByName     String    @map("created_by_name")
+  createdAt         DateTime  @default(now()) @map("created_at")
+
+  account Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branch  Branch             @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  lines   StockCuttingLine[]
+
+  @@unique([accountId, id])
+  @@unique([businessId, no])
+  @@unique([accountId, requestId])
+  @@index([branchId, businessDate])
+  @@index([productId, businessDate])
+  @@map("stock_cuttings")
+}
+
+model StockCuttingLine {
+  id           String  @id @default(uuid()) @db.Uuid
+  accountId    String  @map("account_id") @db.Uuid
+  cuttingId    String  @map("cutting_id") @db.Uuid
+  sortOrder    Int     @map("sort_order")
+  productId    String  @map("product_id") @db.Uuid
+  quantity     Decimal @db.Decimal(18, 4)
+  unitId       String  @map("unit_id") @db.Uuid
+  baseQuantity Decimal @map("base_quantity") @db.Decimal(18, 4)
+  baseUnitId   String  @map("base_unit_id") @db.Uuid
+  /// Elle verilen maliyet payı (onbinde); boşsa ağırlığa göre dağıtılmıştır.
+  costShareBp  Int?    @map("cost_share_bp")
+  /// Kuruş.
+  cost         Decimal @default(0) @db.Decimal(18, 6)
+  lotNo        String? @map("lot_no")
+
+  cutting StockCutting @relation(fields: [accountId, cuttingId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([cuttingId, productId])
+  @@index([accountId])
+  @@map("stock_cutting_lines")
 }
 
 model ProductionWorkOrderEvent {

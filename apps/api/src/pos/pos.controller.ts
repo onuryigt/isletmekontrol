@@ -30,13 +30,14 @@ import {
   ImportItemsDto,
   CatalogQueryDto, MenuQueryDto,
   OpenTicketDto,
-  WasteEntryDto,
+  LooseRefundDto, WasteEntryDto,
   WasteUndoDto,
   PairTerminalDto,
   RenewPairingDto,
   PinLoginDto,
   ReorderDto,
   SetPinDto,
+  QrOnlyDto,
   SetStaffPinDto,
   StaffQueryDto,
   TerminalQueryDto,
@@ -350,6 +351,12 @@ export class PosAdminController {
     return this.staff.clearPin(access, membershipId);
   }
 
+  @Put('staff/:membershipId/qr-only')
+  @RequirePermission('POS_MANAGE')
+  setQrOnly(@CurrentAccess() access: Access, @Id('membershipId') membershipId: string, @Body() dto: QrOnlyDto) {
+    return this.staff.setQrOnly(access, membershipId, dto.enabled);
+  }
+
   @Get('me/pin')
   @RequirePermission('POS_SELL')
   myPin(@CurrentAccess() access: Access) {
@@ -568,8 +575,10 @@ export class PosTerminalController {
   }
 
   @Get('tickets/:id')
-  async get(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Id() id: string) {
+  async get(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Id() id: string, @Query('offline') offline?: string) {
     const ctx = await this.auth.staff(authorization, session);
+    // Kesinti kuyruğu adisyonun son halini okumadan bekleyen işlemi gönderemez.
+    if (offline !== '1') await this.tickets.visible(ctx, [id]);
     return this.tickets.get(ctx, id);
   }
 
@@ -578,6 +587,7 @@ export class PosTerminalController {
   @HttpCode(200)
   async refundPreview(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Id() id: string, @Body() dto: RefundPreviewDto) {
     const ctx = await this.auth.staff(authorization, session);
+    await this.tickets.visible(ctx, [id]);
     return this.tickets.refundPreview(ctx, id, dto);
   }
 
@@ -592,6 +602,8 @@ export class PosTerminalController {
   ) {
     const ctx = await this.auth.staff(authorization, session, { write: true });
     requireVersion(version);
+    // Kuyrukta tek kalan işlem toplu uçtan değil buradan gelir; aynı kural geçerlidir.
+    if (!dto.offline) await this.tickets.visible(ctx, [id, dto.targetTicketId], dto.clientOpId);
     return this.tickets.command(ctx, id, dto);
   }
 
@@ -602,6 +614,15 @@ export class PosTerminalController {
     const ctx = await this.auth.staff(authorization, session, { write: true });
     requireVersion(version);
     return this.tickets.waste(ctx, dto);
+  }
+
+  /** Asıl adisyonu bulunamayan satışın iadesi. */
+  @Post('loose-refunds')
+  @HttpCode(200)
+  async looseRefund(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Body() dto: LooseRefundDto, @Headers('x-pos-version') version?: string) {
+    const ctx = await this.auth.staff(authorization, session, { write: true });
+    requireVersion(version);
+    return this.tickets.looseRefund(ctx, dto);
   }
 
   @Post('waste/:id/undo')
@@ -619,6 +640,7 @@ export class PosTerminalController {
   @HttpCode(200)
   async checkPayment(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Id() id: string, @Id('paymentId') paymentId: string) {
     const ctx = await this.auth.staff(authorization, session, { write: true });
+    await this.tickets.visible(ctx, [id]);
     return this.tickets.checkPayment(ctx, id, paymentId);
   }
 
@@ -627,6 +649,7 @@ export class PosTerminalController {
   @HttpCode(200)
   async cancelPayment(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Id() id: string, @Id('paymentId') paymentId: string) {
     const ctx = await this.auth.staff(authorization, session, { write: true });
+    await this.tickets.visible(ctx, [id]);
     return this.tickets.cancelPayment(ctx, id, paymentId);
   }
 
@@ -676,6 +699,7 @@ export class PosTerminalController {
   @HttpCode(200)
   async lock(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Id() id: string, @Body() dto: LockDto) {
     const ctx = await this.auth.staff(authorization, session, { write: true });
+    await this.tickets.visible(ctx, [id]);
     return this.tickets.lock(ctx, id, !!dto.takeover);
   }
 

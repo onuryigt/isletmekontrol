@@ -269,6 +269,21 @@ Toplam 60 dosya. 20 yeni, 40 güncellenen dosya var.
 - Zamanlayıcı `POS_TILL_WARN_INTERVAL_MINUTES` ile çalışır (kurulumda 5; 0 ya da boş kapatır). Kapalıyken yalnız bildirim gitmez, uyarı ekranda kalır.
 - Kasa adı şimdilik her yerde "Ana kasa"dır. Kasa adları ve birden çok kasa sonraki dilimlerdedir.
 
+## Günü yeniden açmak
+
+Gün sonu erken alındıysa yönetici aynı iş günü içinde günü yeniden açar. Alınmış Z değişmez; sonraki satış ikinci bölüme yazılır ve ikinci gün sonu ayrı bir Z kaydı olur. Kod: `drawer/day-parts.ts`. Göç: `20270301278900_gun_sonu_bolumu`.
+
+- `POST /pos/day-end/reopen`, gövde `{"reason","approval":{"membershipId","pin"}}`. `approval` yalnız isteyenin `POS_MANAGE` yetkisi yoksa gerekir; onaylayan kişide hem `POS_APPROVE` hem `POS_MANAGE` aranır. Tarih gönderilmez. Yanıt `{"day","part":2,"reopenedAt"}`. Kasa sonra olağan `open` isteğiyle açılır.
+- Ret: 422 `REASON_REQUIRED`; 403 `DAY_REOPEN_NOT_ALLOWED`, `POS_APPROVER_INVALID`, `POS_APPROVER_PIN_INVALID`; 423 `POS_PIN_LOCKED`; 409 `DAY_NOT_CLOSED`, `CLOSING_APPROVED`, `NEXT_DAY_STARTED`. Maliyet dönemi kapanmış ayda dönem kilidinin 409 yanıtı gelir. Aynı anda iki istekten biri geçer, öteki `DAY_NOT_CLOSED` alır.
+- `GET /pos/day-end`: `canReopenDay`; `reopened` (`part`, `at`, `by`, `reason`); `part`, açık kasanın, kapalı günde son gün sonunun, yeniden açılmış günde sıradaki bölümün numarasıdır. Panelde `days` bölüm başına bir satır verir. Kasa geçmişinde yeni tür: `DAY_REOPEN`.
+- **Yeni bölümün tutarı** saat aralığından değil, bütün günün fişlerinden önceki bölümlerin Z tutarı düşülerek bulunur. Kesintide alınıp geç gelen satış kendi saatiyle ilk bölümün aralığına düşse de ikinci bölümde sayılır. `PosDayClose` satırlarının toplamı günün satışına eşittir. İlk bölümün fişi sonradan iade edilirse ikinci bölüm eksiye düşebilir.
+- **Cihaz Z'si.** İkinci bölümün aralığı ilk gün sonunun anında başlar. İlk Z alınamadıysa aralığı o anda biter: sonradan yeniden denenince ikinci bölümün fişlerini almaz.
+- **Finans kapanışı** gün açılınca `REOPENED` olur, ikinci gün sonunda bütün sayımlardan yeniden kurulur. Panelde elle yapılan düzeltme silinir; eski sayım ve beyanlar işlem kaydında (`pos.day_reopened`) durur. Ekran bunu önceden söylemelidir.
+- **Kasa merkezi mutabakatı**: yeniden açılan gün ikinci gün sonuna kadar uyuşmazlık sayılmaz ve bildirim gitmez; `GET /pos-hub/day-closes` satırında `reopened: true` gelir. Ekran "sürüyor" göstermelidir.
+- Yeniden açılan günün bölüm Z'leri panelden elle değiştirilemez ve silinemez (409 `DAY_CLOSE_PART`): sonraki bölüm öncekilerden düşülerek bulunur. Başka Z numarasıyla girilen rapor ayrı kayıttır.
+- Kasa açılmadan da ikinci gün sonu alınabilir (yanlışlıkla açılan gün); o bölümün Z'si sıfırdır.
+- **Denenmedi:** gerçek yazar kasanın aynı gün ikinci Z'yi nasıl karşıladığı.
+
 ## Nakit sınırı
 
 İki ayrı sınır vardır, ikisi de işletme ya da şube için belirlenir ve başlangıçta kapalıdır. Kayıt yoksa hiçbir yanıt ve davranış değişmez. Ekran sözleşmesi: `docs/sozlesme/nakit-siniri.md`. Göç: `20270301200000_nakit_siniri`.
@@ -360,7 +375,7 @@ Tek adımlı gün sonu değişmez: `endDay` gönderilmezse kasa sayılır, gün 
 ### Kayıtlar
 
 - `pos_drawer_sessions`: aynı kasa aynı gün birden çok kez açılabilir, aynı anda tek açılışı olur.
-- `pos_drawer_days`: kapanmış iş gününün satırı. `part` şimdilik hep 1'dir; `reopened_*` alanları 4. dilim içindir.
+- `pos_drawer_days`: kapanmış iş gününün satırı. `part` günün kaçıncı gün sonu olduğudur; `reopened_*` günü yeniden açanı tutar.
 - `pos_ticket_payments`, `pos_refunds`, `pos_account_entries` ve `expenses` paranın sayıldığı açılışı `drawer_session_id` ile taşır. Açılış silinirse yalnız bu alan boşalır. Tamamlanmış iadenin öteki alanları değiştirilemez.
 
 ### Satış kapısı (`pos_check_drawer`)

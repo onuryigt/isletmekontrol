@@ -4,7 +4,9 @@ import { Transform, Type } from 'class-transformer';
 import { IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
 
 import { Access } from '../access/access';
-import { CurrentAccess, RequirePermission } from '../common/decorators';
+import { LiveSessionsService } from '../account/live-sessions.service';
+import type { UsedSession } from '../account/member-session-gate';
+import { CurrentAccess, CurrentSession, RequirePermission } from '../common/decorators';
 import { openLiveResponse } from '../common/live-response';
 import { PrismaService } from '../db/prisma.service';
 import { PosEventsService } from '../pos/events.service';
@@ -56,6 +58,7 @@ export class PanoController {
     private readonly home: PanoHomeService,
     private readonly events: PosEventsService,
     private readonly db: PrismaService,
+    private readonly liveSessions: LiveSessionsService,
   ) {}
 
   /**
@@ -67,13 +70,14 @@ export class PanoController {
    */
   @Get('pano-stream')
   @RequirePermission('PANO_VIEW')
-  async stream(@CurrentAccess() access: Access, @Res() res: Response) {
+  async stream(@CurrentAccess() access: Access, @CurrentSession() session: UsedSession | undefined, @Res() res: Response) {
     const where = access.branchWhere('SALES_VIEW') ?? access.branchWhere('STOCK_VIEW');
     if (!where) throw new ForbiddenException('Satış ya da stok görme yetkiniz yok.');
     const branches = await this.db.run(access, (tx) => tx.branch.findMany({ where: { AND: [where, { archivedAt: null }] }, select: { id: true } }));
     let last = 0;
     let pending: NodeJS.Timeout | null = null;
-    openLiveResponse(res, (send) => {
+    openLiveResponse(res, (send, end) => {
+      const unfollow = this.liveSessions.follow(access, session, end);
       const flush = () => {
         pending = null;
         last = Date.now();
@@ -86,6 +90,7 @@ export class PanoController {
         }),
       );
       return () => {
+        unfollow();
         off.forEach((stop) => stop());
         if (pending) clearTimeout(pending);
       };

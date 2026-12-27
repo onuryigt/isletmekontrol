@@ -1,10 +1,11 @@
-import { Body, Controller, Delete, Get, Header, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 
 import { Access } from '../access/access';
 import { CurrentAccess, RequirePermission, RequireVerifiedEmail } from '../common/decorators';
 import { LIMITS, RateLimit } from '../common/rate-limit';
-import { CreateInvitationDto, CreateTillStaffDto, MemberMonthQueryDto, UpdateMemberDto } from './dto';
+import { BulkMembersDto, CreateInvitationDto, CreateTillStaffDto, MemberMonthQueryDto, UpdateMemberDto } from './dto';
 import { MemberProfileService } from './member-profile.service';
+import { MembersBulkService } from './members-bulk.service';
 import { MembersService } from './members.service';
 import { TillStaffService } from './till-staff.service';
 
@@ -14,6 +15,7 @@ export class MembersController {
     private readonly service: MembersService,
     private readonly profiles: MemberProfileService,
     private readonly till: TillStaffService,
+    private readonly bulk: MembersBulkService,
   ) {}
 
   @RequirePermission('MEMBER_VIEW')
@@ -51,6 +53,14 @@ export class MembersController {
   @Get('members/:id/profile')
   profile(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string, @Query() q: MemberMonthQueryDto) {
     return this.profiles.profile(access, id, q);
+  }
+
+  /** Seçilen kişilere rol verir ya da onları pasife alır; yapılamayan kişi nedeniyle birlikte atlanır. */
+  @RequirePermission('MEMBER_MANAGE')
+  @HttpCode(200)
+  @Post('members/bulk')
+  bulkUpdate(@CurrentAccess() access: Access, @Body() dto: BulkMembersDto) {
+    return this.bulk.run(access, dto);
   }
 
   @RequirePermission('MEMBER_MANAGE')

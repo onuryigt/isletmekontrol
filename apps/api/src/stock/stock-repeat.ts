@@ -64,7 +64,7 @@ export const transferKey = (d: CreateTransferDto): RequestKey | null =>
     : null;
 
 /** Eski kayda ait hiçbir bilgi taşımaz. */
-function requestReused(): never {
+export function requestReused(): never {
   throw new ConflictException({
     statusCode: 409,
     code: 'REQUEST_ID_REUSED',

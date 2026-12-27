@@ -542,5 +542,16 @@ describe('Kioskta üye girişi', () => {
       await forgetWaits(m);
       expect((await quote(await signedIn(m), { member: true })).loyalty).toEqual({ canSpend: false, reason: 'NOT_ENOUGH' });
     });
+
+    it('üyeye tanımlı indirim kioskta girişten sonra hesapta ve siparişte uygulanır', async () => {
+      const m = await member('İndirimli Üye');
+      const promo = (await a.api.post('/pos/ops/promotions').send({ businessId: a.businessId, name: 'Kiosk üyesi', effectType: 'PERCENT', effectValue: 2000, scope: 'TICKET', customerLimit: 1, memberIds: [m.id] }).expect(201)).body.id;
+      const s = await signedIn(m);
+      expect((await quote(await start())).total).toBe(10_000);
+      expect((await quote(s, { member: true })).total).toBe(8_000);
+      const placed = await order(s, { member: true });
+      expect((await ticketOf(placed.id)).total).toBe(8_000);
+      await a.api.put('/pos/ops/promotions/' + promo).send({ name: 'Kiosk üyesi', effectType: 'PERCENT', effectValue: 2000, active: false }).expect(200);
+    });
   });
 });

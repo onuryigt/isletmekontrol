@@ -32,6 +32,7 @@ import { CopyCategoryDto } from './d1b.dto';
 import { PosEventsService } from './events.service';
 import { membersWithAccess } from './members';
 import { editor, noteNewItems } from './menu-changes';
+import { isQrOnly } from './pin';
 import { pinRight } from './pin-rights';
 import { applyDuePrices } from './price-schedule';
 import { PriceActor, PricedItem, pricedItems, PriceWriter, saveTaxRates } from './price-writer';
@@ -441,7 +442,7 @@ export class PosCatalogD1bService {
       const canManage = pinRight(access, m, branches) === 'OK';
       // Yönetemediği kişinin PIN durumu gösterilmez (yalnız satış yetkisi olduğu).
       if (!canManage) {
-        return { eligible: sells.length > 0, canManage: false, hasPin: null, locked: null, lockedUntil: null, pinSetAt: null, setByName: null, lastUsedAt: null };
+        return { eligible: sells.length > 0, canManage: false, hasPin: null, qrOnly: null, locked: null, lockedUntil: null, pinSetAt: null, setByName: null, lastUsedAt: null };
       }
       const p = await tx.posStaffPin.findUnique({ where: { membershipId } });
       const now = Date.now();
@@ -449,7 +450,8 @@ export class PosCatalogD1bService {
       return {
         eligible: sells.length > 0,
         canManage,
-        hasPin: !!p,
+        hasPin: !!p && !isQrOnly(p),
+        qrOnly: isQrOnly(p),
         locked,
         lockedUntil: locked ? p!.lockedUntil : null,
         pinSetAt: p?.updatedAt ?? null,

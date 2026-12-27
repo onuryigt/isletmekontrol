@@ -19,6 +19,7 @@ import { PositionDto, TaskDoneDto, TaskStartDto } from '../workforce/dto';
 import { TaskPhotoUploadInterceptor } from '../workforce/task-photo-upload.interceptor';
 import { TasksService, UploadedPhoto } from '../workforce/tasks.service';
 import { membersWithAccess } from './members';
+import { isQrOnly } from './pin';
 import { lockPin, pinLockedUntil } from './pin-guard';
 import { requirePosBranch } from './branch-availability';
 import { PosAuthService, sha256 } from './pos-auth.service';
@@ -188,8 +189,8 @@ export class TerminalAccessController {
         !member.access.coversBranch('POS_SELL', { id: ctx.branchId, businessId: ctx.businessId })) throw expired();
       const hit = await tx.posAccessGrant.deleteMany({ where: { digest, terminalId, expiresAt: { gt: new Date() } } });
       if (!hit.count) throw expired();
-      // Telefondan onay PIN değildir: yerel merkezin personel kanıtı yazılmaz.
-      return this.staff.issue(tx, ctx, member, pin.pinHash, Date.now(), false);
+      // Telefondan onay PIN değildir: yerel merkezin personel kanıtı yalnız başka girişi olmayan kişide yazılır.
+      return this.staff.issue(tx, ctx, member, pin.pinHash, Date.now(), isQrOnly(pin));
     });
   }
 

@@ -22,10 +22,12 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { lockRow } from '../db/row-lock';
 import { loginTypeOf } from '../members/login-type';
 import { assertMemberVersion } from '../members/member-version';
+import { revokePhoneLinks } from '../members/revoke-phone-links';
 import { assertTillRoom } from '../members/till-rules';
 import { lockCourierShifts, openCourierShifts, settleCourierShifts } from '../pos/delivery/courier-guard';
 import { membersWithAccess } from '../pos/members';
 import { lockAccountPins, removeStaffPin } from '../pos/pin-assign';
+import { WITH_PIN } from '../pos/pin';
 import { runPinTx } from '../pos/pin-queue';
 import { pinRight } from '../pos/pin-rights';
 import { dayStartIn } from '../reports/period';
@@ -435,6 +437,7 @@ export class PersonnelService {
       await tx.memberProfileChange.updateMany({ where: { membershipId: id, status: 'PENDING' }, data: { status: 'CANCELLED', changes: {}, sensitiveEnc: null } });
       // Kasadan aynı anda düşer; panel üyeliğine çevirme daveti de geçersiz olur.
       const pinRemoved = await removeStaffPin(tx, access.accountId, id);
+      await revokePhoneLinks(tx, id);
       await tx.invitation.updateMany({ where: { membershipId: id, acceptedAt: null, revokedAt: null }, data: { revokedAt: new Date(), posPinHash: null } });
       await audit(tx, access, {
         action: 'member.departed',
@@ -510,7 +513,7 @@ export class PersonnelService {
           ...seenShifts.map((s) => ({ branchName: s.branch.name, openedAt: s.openedAt, hasCash: s.cash !== 0, packages: s.packages })),
           ...(seenShifts.length < shifts.length ? [{ ...elsewhere, openedAt: now, hasCash: null, packages: null }] : []),
         ],
-        hasPin: managesPin ? (await tx.posStaffPin.count({ where: { membershipId: id } })) > 0 : null,
+        hasPin: managesPin ? (await tx.posStaffPin.count({ where: { membershipId: id, ...WITH_PIN } })) > 0 : null,
       };
     });
   }

@@ -232,12 +232,16 @@ describe('dış programdan sipariş, adisyon ve müşteri', () => {
     expect(options.tables).toEqual([{ id: expect.any(String), name: 'M1', area: 'Salon' }]);
     expect(options.paymentMethods.every((m: any) => ['CASH', 'CARD'].includes(m.kind))).toBe(true);
     const tableId = options.tables[0].id;
+    // Terminalde görünen bölüm ayarı dış programı durdurmaz: bağlantının terminali yoktur.
+    const terrace = (await api().post('/pos/areas').send({ branchId: A.branchId, name: 'Teras' }).expect(201)).body;
+    await k.putSettings({ areaIds: [terrace.id] });
     // Ayrı kimlikli eşzamanlı iki istek de masaya ikinci adisyon açmaz.
     const pair = await Promise.all([0, 1].map(() => post('tickets', { branchId: A.branchId, tableId, items: [line(items.tatli)] })));
     expect(pair.map((r) => r.body.code ?? r.status).sort()).toEqual([200, 'TABLE_OCCUPIED']);
     const t = pair.find((r) => r.status === 200)!.body;
     expect(t).toMatchObject({ table: 'M1', orderType: 'DINE_IN', total: 100 });
     expect((await get('tickets?branchId=' + A.branchId).expect(200)).body.tickets).toMatchObject([{ ticketId: t.ticketId, table: 'M1', remaining: 100 }]);
+    await k.putSettings({ areaIds: [] });
 
     // Cihaz onayı zorunlu kart dışarıdan alınmaz.
     await sql('UPDATE pos_payment_methods SET allow_close_without_integration = false WHERE id = $1', [methods.card.id]);

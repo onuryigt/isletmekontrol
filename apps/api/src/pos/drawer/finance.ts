@@ -11,6 +11,7 @@ import { FiscalZ, zNumber } from './fiscal';
 import { freeLines } from './closing-lines';
 import type { MoneyRows } from './sessions';
 import type { report } from './report';
+import type { Earlier } from './day-parts';
 import { tmsg } from '../../i18n/msg';
 
 export const json = (data: unknown): Prisma.InputJsonValue => JSON.parse(JSON.stringify(data));
@@ -75,21 +76,25 @@ interface Saving {
   carried: CarriedCollections | null;
   /** Günün kasa ayrıntısı: gün satırına, kasa ayrıca sayıldıysa finans kapanışına da yazılır. */
   detail: object;
+  /** Aynı günün daha önce alınmış gün sonları. */
+  earlier: Earlier;
 }
 
 /** Gün sonu: Z kaydı, finans kapanışı ve kapanan günün satırı birlikte yazılır. */
-export async function saveClosing(tx: Tx, ctx: StaffCtx, { businessDate, sessions, stats, money: rows, totals, fiscalZ, closes, coversUntil, uncounted, carried, detail }: Saving, now: Date) {
+export async function saveClosing(tx: Tx, ctx: StaffCtx, { businessDate, sessions, stats, money: rows, totals, fiscalZ, closes, coversUntil, uncounted, carried, detail, earlier }: Saving, now: Date) {
   const { accountId, businessId, branchId, membershipId, staffName } = ctx;
   const { system, count } = totals;
   const scope = { accountId, businessId, branchId, businessDate };
   const existing = await tx.cashClosing.findFirst({ where: scope });
-  if (existing) conflict('CLOSING_EXISTS', tmsg('Panelde aynı gün için kapanış var. Yetkili kişi önce bu kaydı incelemeli.'));
+  // Yeniden açılan günün kapanışı bütün sayımlardan yeniden kurulur; panelden girilen kapanışa dokunulmaz.
+  const renewed = existing?.status === 'REOPENED' && earlier.part > 1 && (existing.systemSnapshot as { pos?: boolean } | null)?.pos ? existing : null;
+  if (existing && !renewed) conflict('CLOSING_EXISTS', tmsg('Panelde aynı gün için kapanış var. Yetkili kişi önce bu kaydı incelemeli.'));
   const sourceId = await ensurePosSource(tx, accountId, businessId, branchId);
   const salesTotal = (kind: string) => money(sum(rows.payments, t => t.kind === kind ? t.amount : 0)
     - sum(rows.refunds, r => r.kind === kind && r.status === 'SUCCESS' ? r.amount : 0));
   const zNo = zNumber(fiscalZ);
-  const z = await tx.posDayClose.create({ data: { ...scope, sourceId, zNo, fiscalZ: json(fiscalZ), origin: 'PUSH', total: stats.receiptTotal, receiptCount: stats.receipts,
-    cashTotal: salesTotal('CASH'), cardTotal: salesTotal('CARD'), enteredById: membershipId, enteredByName: staffName,
+  const z = await tx.posDayClose.create({ data: { ...scope, sourceId, part: earlier.part, zNo, fiscalZ: json(fiscalZ), origin: 'PUSH', total: money(stats.receiptTotal - earlier.total), receiptCount: Math.max(0, stats.receipts - earlier.receipts),
+    cashTotal: money(salesTotal('CASH') - earlier.cash), cardTotal: money(salesTotal('CARD') - earlier.card), enteredById: membershipId, enteredByName: staffName,
     note: 'Satış ekranı · ' + (count.note ?? 'Gün sonu') } });
 
   // Finans formunda nakit beyanı sayım − avans + gider olarak hesaplanır.
@@ -143,11 +148,14 @@ export async function saveClosing(tx: Tx, ctx: StaffCtx, { businessDate, session
   const snapshot = { source: 'TILL', total: stats.receiptTotal, receipts: stats.receipts, pos: true, byLine: Object.fromEntries(actual), undeclared,
     cashAdjustment, dayCloseId: z.id, zNo, fiscalZ, system, ...count,
     ...(carried ? { carriedCollections: carried } : {}) };
-  const closing = await tx.cashClosing.create({ data: { ...scope, status: 'SUBMITTED', openingFloat: totals.opening,
+  const closed = { status: 'SUBMITTED' as const, openingFloat: totals.opening,
     countedCash: count.cash, // Küpür toplamı dövizi içermez; finans formu toplamı küpürden yeniden kurmasın.
     denominations: json(count.foreign?.some(f => f.counted) ? [] : count.denominations), carryOver: totals.carryOver, cashExpenses: system.expenses,
-    note: count.note, createdById: membershipId, createdByName: staffName, submittedAt: now, submittedById: membershipId,
-    submittedByName: staffName, systemSnapshot: json(closes ? snapshot : { ...snapshot, ...detail }) } });
+    note: count.note ?? null, submittedAt: now, submittedById: membershipId,
+    submittedByName: staffName, systemSnapshot: json(closes ? snapshot : { ...snapshot, ...detail }) };
+  const closing = renewed ? await tx.cashClosing.update({ where: { id: renewed.id }, data: { ...closed, reopenedAt: null, reopenedByName: null, reopenReason: null, staleOverrideReason: null, countSessionId: null } })
+    : await tx.cashClosing.create({ data: { ...scope, ...closed, createdById: membershipId, createdByName: staffName } });
+  if (renewed) await tx.cashClosingLine.deleteMany({ where: { accountId, closingId: closing.id } });
   await tx.cashClosingLine.createMany({ data: lines.map(l => ({ accountId, closingId: closing.id, lineId: l.id, kind: l.kind,
     name: l.name, labelMatch: l.labelMatch, sortOrder: l.sortOrder, declaredAmount: declared.get(l.id) ?? 0 })) });
   if (closes) {
@@ -155,10 +163,11 @@ export async function saveClosing(tx: Tx, ctx: StaffCtx, { businessDate, session
     await tx.posDrawerSession.update({ where: { id: only.id }, data: { closedAt: now, coversUntil, closedBy: staffName,
       counted: count.cash, carryOver: totals.carryOver, snapshot: json({ ...snapshot, paymentBreakdown: stats.paymentBreakdown }) } });
   } else {
-    for (const s of sessions) await tx.posDrawerSession.update({ where: { id: s.id },
+    // Önceki bölümün sayımları kendi Z'sinde kalır.
+    for (const s of sessions.filter(s => !(s.snapshot as { dayCloseId?: string } | null)?.dayCloseId)) await tx.posDrawerSession.update({ where: { id: s.id },
       data: { snapshot: json({ ...(s.snapshot as object | null), dayCloseId: z.id, zNo, fiscalZ }) } });
   }
-  await tx.posDrawerDay.create({ data: { id: randomUUID(), accountId, branchId, businessDate, closedAt: now, closedBy: staffName, closedById: membershipId,
+  await tx.posDrawerDay.create({ data: { id: randomUUID(), accountId, branchId, businessDate, part: earlier.part, closedAt: now, closedBy: staffName, closedById: membershipId,
     dayCloseId: z.id, cashClosingId: closing.id, snapshot: json({ from: stats.from, to: stats.to, receiptTotal: stats.receiptTotal, receipts: stats.receipts,
       currencies: stats.currencies, currencyTotals: stats.currencyTotals, ...detail }) } });
   return { z, zNo, fiscalZ, closingId: closing.id };

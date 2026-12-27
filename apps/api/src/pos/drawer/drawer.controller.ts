@@ -5,7 +5,7 @@ import { CurrentAccess, Public, RequirePermission } from '../../common/decorator
 import { FinanceDocumentUploadInterceptor } from '../../finance/finance-document-upload.interceptor';
 import { PosAuthService } from '../pos-auth.service';
 import type { PosHeaders } from '../remote-approval.controller';
-import { DayEnd, DrawerRules, ExpenseInput, FinishDay, Movement, Opening, ReportFilter, ReportPrint, Resolution, SpotCount, SpotCountDecision } from './drawer.dto';
+import { DayEnd, DrawerRules, ExpenseInput, FinishDay, Movement, Opening, ReopenDay, ReportFilter, ReportPrint, Resolution, SpotCount, SpotCountDecision } from './drawer.dto';
 import { DrawerService } from './drawer.service';
 import { refuse, tillRefusal } from './rules';
 
@@ -73,6 +73,9 @@ export class DrawerController {
 
   @Post('day-end/finish') @HttpCode(200)
   async finish(@Headers() h: PosHeaders, @Body() b: FinishDay) { return this.service.finish(await this.staff(h), b); }
+
+  @Post('day-end/reopen') @HttpCode(200)
+  async reopen(@Headers() h: PosHeaders, @Body() b: ReopenDay) { return this.service.reopen(await this.staff(h), b); }
 }
 
 @Controller('pos-admin/drawers')

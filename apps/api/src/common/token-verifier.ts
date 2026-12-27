@@ -7,7 +7,7 @@ import { sessionActive, type SessionState } from '../account/sessions.service';
 import { PrismaService } from '../db/prisma.service';
 import { tmsg } from '../i18n/msg';
 
-export type TokenIdentity = { userId: string; emailVerified: boolean; sessionId?: string; twoFactorEnabled?: boolean };
+export type TokenIdentity = { userId: string; emailVerified: boolean; sessionId?: string; /** Oturumun (eski jetonda jetonun) açıldığı an. */ openedAt?: Date; twoFactorEnabled?: boolean };
 
 type Payload = { sub: string; sid?: string; iat?: number; typ?: string; portal?: string };
 
@@ -79,14 +79,14 @@ export class TokenVerifier {
       if (!user) return null;
       const { passwordChangedAt } = user;
       const passwordChanged = !!passwordChangedAt && iat < Math.floor(passwordChangedAt.getTime() / 1000);
-      let state: SessionState = 'open';
-      if (sid && !passwordChanged) state = await sessionActive(tx, sub, sid, { passwordChangedAt, touch: !expired, now });
-      return { user, passwordChanged, state };
+      let session: { state: SessionState; openedAt?: Date } = { state: 'open' };
+      if (sid && !passwordChanged) session = await sessionActive(tx, sub, sid, { passwordChangedAt, touch: !expired, now });
+      return { user, passwordChanged, ...session };
     });
     if (!found) throw new UnauthorizedException();
-    const { user, passwordChanged, state } = found;
+    const { user, passwordChanged, state, openedAt } = found;
     if (passwordChanged) throw sessionEnded(tmsg('Parolanız değişti, yeniden giriş yapın.'));
     if (state === 'ended') throw sessionEnded();
-    return { userId: sub, emailVerified: !!user.emailVerifiedAt, sessionId: sid, twoFactorEnabled: !!user.totpEnabledAt, expired: expired || state === 'expired' };
+    return { userId: sub, emailVerified: !!user.emailVerifiedAt, sessionId: sid, openedAt: openedAt ?? new Date(iat * 1000), twoFactorEnabled: !!user.totpEnabledAt, expired: expired || state === 'expired' };
   }
 }

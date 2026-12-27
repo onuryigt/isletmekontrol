@@ -217,6 +217,52 @@ describe('Şube kopyalama', () => {
     }
   });
 
+  it('yeni şubede onay yetkisi kazananın başkasının verdiği PIN’i kalkar; kasiyerin, kendi seçenin ve atlanan kişinin durur', async () => {
+    const approver = await role('PIN Onaycısı', [['POS_SELL', 'BRANCH'], ['POS_APPROVE', 'BRANCH']]);
+    const waiter = await role('PIN Kasiyeri', [['POS_SELL', 'BRANCH']]);
+    const here = [{ branchId: A.branchId }];
+    const given = await join(approver, here, 'Verilen');
+    const own = await join(approver, here, 'Seçen');
+    const cashier = await join(waiter, here, 'Kasiyer');
+    const whole = await join(approver, [{ businessId: A.businessId }], 'Zaten Bağlı');
+    for (const p of [given, cashier, whole]) await api().put(`/pos/staff/${p.membershipId}/pin`).send({ generate: true }).expect(200);
+    await api(own).put('/pos/me/pin').send({ pin: '482917' }).expect(200);
+    const memberIds = [given, own, cashier, whole].map((p) => p.membershipId);
+    const hasPin = async () => (await rows('SELECT membership_id FROM pos_staff_pins WHERE membership_id = ANY($1)', memberIds)).map((r) => r.membership_id).sort();
+
+    const body = (await api().post(`/branches/${A.branchId}/copy`).send({ name: 'PIN Şubesi', parts: [], memberIds }).expect(201)).body;
+    expect(await hasPin()).toEqual([own, cashier, whole].map((p) => p.membershipId).sort());
+    expect(Object.fromEntries(body.members.added.map((m: any) => [m.membershipId, m.pinRemoved]))).toEqual({ [given.membershipId]: true, [own.membershipId]: undefined, [cashier.membershipId]: undefined });
+    expect(body.members.skipped).toEqual([expect.objectContaining({ membershipId: whole.membershipId, reason: 'ALREADY_COVERED' })]);
+    const logged = await rows("SELECT entity_id, meta->'pinRemoved' AS removed FROM audit_logs WHERE action = 'member.updated' AND meta->>'branch' = 'PIN Şubesi'");
+    expect(Object.fromEntries(logged.map((r) => [r.entity_id, r.removed]))).toEqual({ [given.membershipId]: true, [own.membershipId]: null, [cashier.membershipId]: null });
+  });
+
+  it('kişi taşıyan kopyalama hesabın PIN sırasını kişiyi kilitlemeden bekler; kişisiz kopyalama beklemez', async () => {
+    const ali = await join(await role('Garson S', [['POS_SELL', 'BRANCH']]), [{ branchId: A.branchId }], 'Sıra');
+    const other = new Client({ connectionString: testEnv().ownerUrl });
+    await other.connect();
+    try {
+      await other.query('BEGIN');
+      await other.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', ['pos-pin:' + A.accountId]);
+      const sent = api().post(`/branches/${A.branchId}/copy`).send({ name: 'Sıralı', memberIds: [ali.membershipId] }).then((r) => r);
+      const pid = (await other.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+      const until = Date.now() + 4000;
+      while (!(await rows('SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))', pid)).length) {
+        if (Date.now() > until) throw new Error('Kopyalama PIN kilidini beklemedi.');
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      await rows('SELECT 1 FROM memberships WHERE id = $1 FOR UPDATE NOWAIT', ali.membershipId);
+      await api().post(`/branches/${A.branchId}/copy`).send({ name: 'Kişisiz' }).expect(201);
+      const busy = await sent;
+      expect([busy.status, busy.body.code]).toEqual([409, 'POS_PIN_BUSY']);
+      await other.query('ROLLBACK');
+      await api().post(`/branches/${A.branchId}/copy`).send({ name: 'Sıralı', memberIds: [ali.membershipId] }).expect(201);
+    } finally {
+      await other.end();
+    }
+  });
+
   it('yetki: kaynak şube, yeni şube ve bölüm yetkisi ayrı aranır; reddedilen istek iz bırakmaz', async () => {
     const n = async () => (await rows('SELECT count(*)::int n FROM branches WHERE account_id IN ($1, $2)', A.accountId, B.accountId))[0].n;
     const before = await n();

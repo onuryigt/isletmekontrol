@@ -5,43 +5,51 @@ import { branchModuleEnabled } from '../../modules/branch-policy';
 import { appUrl } from '../../mail/mail';
 
 type ReceiptScope = { accountId: string; branchId: string; ticketId: string };
-const lifetime = 6 * 60 * 60 * 1000;
-const unavailable = () => new NotFoundException('Takip bağlantısı geçersiz veya süresi dolmuş.');
-function key() {
+/** Sipariş takibi 6 saat, dijital fiş 30 gün açılır. Anahtarları ayrıdır: takip belirteci fişi açmaz. */
+const LIFETIME = { tracking: 6 * 60 * 60 * 1000, receipt: 30 * 24 * 60 * 60 * 1000 };
+const LABEL = { tracking: 'pos-receipt-tracking:v1', receipt: 'pos-digital-receipt:v1' };
+export type ReceiptLink = keyof typeof LIFETIME;
+export const unavailable = () => new NotFoundException('Takip bağlantısı geçersiz veya süresi dolmuş.');
+function key(link: ReceiptLink) {
   const secret = process.env.JWT_SECRET;
   if (!secret || secret.length < 32) throw new Error('Sipariş takibi için sunucu anahtarı gerekli.');
-  return createHmac('sha256', secret).update('pos-receipt-tracking:v1').digest();
+  return createHmac('sha256', secret).update(LABEL[link]).digest();
 }
 
 // Kapalı belirteçte hesap, şube, adisyon ve son geçerlilik zamanı var.
 // Bağlantıdaki # bölümü sunucu erişim kayıtlarına ve yönlendiren başlığına gitmez.
-export function receiptTrackingUrl(s: ReceiptScope, now = Date.now()) {
+export function receiptTrackingUrl(s: ReceiptScope, now = Date.now(), link: ReceiptLink = 'tracking') {
   const iv = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', key(), iv);
+  const cipher = createCipheriv('aes-256-gcm', key(link), iv);
   // Dar 58 mm fişlerde de küçük bir QR matrisi için üç UUID'yi 48 baytta tut.
   const ids = [s.accountId, s.branchId, s.ticketId].map(id => id.replaceAll('-', '')).join('');
   if (!/^[0-9a-f]{96}$/i.test(ids)) throw new Error('Takip kimlikleri geçersiz.');
   const body = Buffer.alloc(56);
   body.write(ids, 0, 'hex');
-  body.writeBigUInt64BE(BigInt(now + lifetime), 48);
+  body.writeBigUInt64BE(BigInt(now + LIFETIME[link]), 48);
   const encrypted = Buffer.concat([iv, cipher.update(body), cipher.final(), cipher.getAuthTag()]);
   return appUrl() + '/siparis-takip#' + encrypted.toString('base64url');
 }
 
-export function readReceiptToken(token: unknown, now = Date.now()): ReceiptScope {
+export function readReceiptToken(token: unknown, now = Date.now(), link: ReceiptLink = 'tracking'): ReceiptScope {
   if (typeof token !== 'string' || !/^[a-zA-Z0-9_-]{112}$/.test(token)) throw unavailable();
   const bytes = Buffer.from(token, 'base64url');
   if (bytes.toString('base64url') !== token) throw unavailable();
-  const decipher = createDecipheriv('aes-256-gcm', key(), bytes.subarray(0, 12));
+  const decipher = createDecipheriv('aes-256-gcm', key(link), bytes.subarray(0, 12));
   decipher.setAuthTag(bytes.subarray(-16));
   try {
     const body = Buffer.concat([decipher.update(bytes.subarray(12, -16)), decipher.final()]);
     const uuid = (at: number) => body.toString('hex', at, at + 16)
       .replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
     const expiresAt = Number(body.readBigUInt64BE(48));
-    if (!Number.isSafeInteger(expiresAt) || expiresAt <= now || expiresAt > now + lifetime) throw unavailable();
+    if (!Number.isSafeInteger(expiresAt) || expiresAt <= now || expiresAt > now + LIFETIME[link]) throw unavailable();
     return { accountId: uuid(0), branchId: uuid(16), ticketId: uuid(32) };
   } catch { throw unavailable(); }
+}
+
+/** Dijital fişin karekodu sipariş takibini de açar. */
+function readAnyToken(token: unknown): ReceiptScope {
+  try { return readReceiptToken(token); } catch { return readReceiptToken(token, Date.now(), 'receipt'); }
 }
 
 type Delivery = { status: string; kitchenAt: Date | null };
@@ -65,7 +73,7 @@ export function progress(status: string, delivery: Delivery | undefined, items: 
 }
 
 export function receiptStatus(db: PrismaService, token: unknown) {
-  const { accountId, branchId, ticketId } = readReceiptToken(token);
+  const { accountId, branchId, ticketId } = readAnyToken(token);
   return db.run({ accountId }, async tx => {
     if (!await branchModuleEnabled(tx, accountId, branchId, 'POS')) throw unavailable();
     const ticket = await tx.posTicket.findFirst({

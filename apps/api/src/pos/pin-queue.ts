@@ -54,9 +54,9 @@ export async function inPinLine<T>(accountId: string, work: () => Promise<T>): P
   }
 }
 
-/** `lockAccountPins` isteyen her işlem `db.run` yerine bununla açılır. */
-export function runPinTx<T>(db: PrismaService, ctx: DbContext & { accountId: string }, fn: (tx: Tx) => Promise<T>): Promise<T> {
-  return inPinLine(ctx.accountId, () => db.run(ctx, fn, PIN_TX)).catch((e: unknown) => {
+/** `lockAccountPins` isteyen her işlem `db.run` yerine bununla açılır. `opts`: PIN işinden uzun süren işlem kendi süresini verir. */
+export function runPinTx<T>(db: PrismaService, ctx: DbContext & { accountId: string }, fn: (tx: Tx) => Promise<T>, opts: { timeoutMs: number } = PIN_TX): Promise<T> {
+  return inPinLine(ctx.accountId, () => db.run(ctx, fn, opts)).catch((e: unknown) => {
     // İşlem süresi doldu ya da boş bağlantı bulunamadı: işlem geri alınmıştır.
     if (e instanceof Prisma.PrismaClientKnownRequestError && (e.code === 'P2028' || e.code === 'P2024')) throw pinBusy();
     throw e;

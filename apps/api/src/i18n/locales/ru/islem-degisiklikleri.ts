@@ -74,6 +74,8 @@ const dict: Record<string, string> = {
   "Müşteri başına sınır": "Лимит на клиента",
   "Başka promosyonla birleşir": "Суммируется с другими акциями",
   "Müşteri seçimi zorunlu": "Выбор клиента обязателен",
+  "Müşteri türleri": "Типы клиентов",
+  "Tanımlı üyeler": "Выбранные участники",
   "Sipariş türleri": "Типы заказов",
   "Servis ücretinin sipariş türleri": "Типы заказов с сервисным сбором",
   "Cari hesaba satış": "Продажа в счёт клиента",

@@ -13,11 +13,16 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException,
 
 import { Access } from '../../access/access';
 import { PrismaService, type Tx } from '../../db/prisma.service';
+import { visibleBranches } from '../../finance/finance-common';
+import { tmsg } from '../../i18n/msg';
 import { loadBranch } from '../../workforce/workplace';
 import type { StaffCtx, TerminalCtx } from '../pos-auth.service';
 import { PosBridgeService, type CommandView } from './bridge.service';
 import { paymentDrawerEnabled } from './terminal-print';
 import type { DrawerLogQueryDto, DrawerOpenDto } from './drawer.dto';
+
+const DRAWER_LOG_PAGE = 1000;
+const DRAWER_LOG_MAX_DAYS = 366;
 
 export interface DrawerSummary {
   /** Bütün açılış istekleri. */
@@ -36,13 +41,14 @@ export interface DrawerSummary {
 }
 
 /** Çekmece açılış özeti (X/Z raporu bunu kullanır). */
-export async function drawerSummary(tx: Tx, branchId: string, from: Date, to: Date): Promise<DrawerSummary> {
-  const rows = await tx.posDeviceCommand.findMany({
-    where: { branchId, type: 'DRAWER_OPEN', createdAt: { gte: from, lt: to } },
-    select: { reason: true, status: true },
+export async function drawerSummary(tx: Tx, branchId: string | string[], from: Date, to: Date, staffId?: string): Promise<DrawerSummary> {
+  const groups = await tx.posDeviceCommand.groupBy({
+    by: ['reason', 'status'],
+    where: { branchId: { in: [branchId].flat() }, type: 'DRAWER_OPEN', createdAt: { gte: from, lt: to }, ...(staffId ? { requestedByMembershipId: staffId } : {}) },
+    _count: { _all: true },
   });
   const s: DrawerSummary = {
-    total: rows.length,
+    total: 0,
     opened: 0,
     noSale: 0,
     noSaleOpened: 0,
@@ -52,17 +58,19 @@ export async function drawerSummary(tx: Tx, branchId: string, from: Date, to: Da
     cashOut: 0,
     failed: 0,
   };
-  for (const r of rows) {
+  for (const r of groups) {
     const ok = r.status === 'OK';
-    if (ok) s.opened += 1;
-    else if (r.status !== 'PENDING' && r.status !== 'SENT') s.failed += 1;
+    const n = r._count._all;
+    s.total += n;
+    if (ok) s.opened += n;
+    else if (r.status !== 'PENDING' && r.status !== 'SENT') s.failed += n;
     if (r.reason === 'NO_SALE') {
-      s.noSale += 1;
-      if (ok) s.noSaleOpened += 1;
-    } else if (r.reason === 'SALE') s.sale += 1;
-    else if (r.reason === 'REFUND') s.refund += 1;
-    else if (r.reason === 'CASH_IN') s.cashIn += 1;
-    else if (r.reason === 'CASH_OUT') s.cashOut += 1;
+      s.noSale += n;
+      if (ok) s.noSaleOpened += n;
+    } else if (r.reason === 'SALE') s.sale += n;
+    else if (r.reason === 'REFUND') s.refund += n;
+    else if (r.reason === 'CASH_IN') s.cashIn += n;
+    else if (r.reason === 'CASH_OUT') s.cashOut += n;
   }
   return s;
 }
@@ -180,45 +188,64 @@ export class PosDrawerService implements OnModuleInit {
 
   log(access: Access, q: DrawerLogQueryDto) {
     return this.db.run(access, async (tx) => {
-      const branch = await loadBranch(tx, q.branchId);
-      if (!access.coversBranch('POS_MANAGE', branch)) throw new ForbiddenException('Bu şubenin çekmece kaydını görme yetkiniz yok.');
+      let branches: { id: string; name: string }[];
+      if (q.branchId) {
+        const branch = await loadBranch(tx, q.branchId);
+        if (!access.coversBranch('POS_MANAGE', branch)) throw new ForbiddenException('Bu şubenin çekmece kaydını görme yetkiniz yok.');
+        branches = [branch];
+      } else {
+        branches = (await visibleBranches(tx, access, ['POS_MANAGE'], q.businessId ? { businessId: q.businessId } : {})).filter((b) => !access.moduleBlockedAt('POS', b.id));
+      }
       const to = q.to ? new Date(q.to) : new Date();
       const from = q.from ? new Date(q.from) : new Date(to.getTime() - 24 * 3_600_000);
       if (from >= to) throw new BadRequestException('Başlangıç bitişten önce olmalı.');
-      const rows = await tx.posDeviceCommand.findMany({
-        where: {
-          branchId: branch.id,
-          type: 'DRAWER_OPEN',
-          createdAt: { gte: from, lt: to },
-        },
-        orderBy: { createdAt: 'desc' },
-        take: 1000,
-      });
-      const terms = await tx.posTerminal.findMany({
-        where: {
-          id: {
-            in: [...new Set(rows.flatMap((r) => (r.requestedTerminalId ? [r.requestedTerminalId] : [])))],
-          },
-        },
-        select: { id: true, name: true },
-      });
-      const tName = new Map(terms.map((t) => [t.id, t.name]));
+      if (to.getTime() - from.getTime() > DRAWER_LOG_MAX_DAYS * 24 * 3_600_000) throw new BadRequestException(tmsg('En fazla {gun} günlük aralık seçilebilir.', { gun: DRAWER_LOG_MAX_DAYS }));
+      const ids = branches.map((b) => b.id);
+      const where = {
+        branchId: { in: ids },
+        type: 'DRAWER_OPEN',
+        createdAt: { gte: from, lt: to },
+        ...(q.reason ? { reason: q.reason } : {}),
+        ...(q.staffId ? { requestedByMembershipId: q.staffId } : {}),
+      };
+      const total = await tx.posDeviceCommand.count({ where });
+      const rows = await tx.posDeviceCommand.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], skip: q.skip ?? 0, take: DRAWER_LOG_PAGE });
+      const pick = (key: 'requestedTerminalId' | 'ticketId' | 'paymentMethodId') => ({ id: { in: [...new Set(rows.flatMap((r) => r[key] ?? []))] } });
+      const [terminals, tickets, methods, staff] = await Promise.all([
+        tx.posTerminal.findMany({ where: pick('requestedTerminalId'), select: { id: true, name: true } }),
+        tx.posTicket.findMany({ where: pick('ticketId'), select: { id: true, number: true } }),
+        tx.posPaymentMethod.findMany({ where: pick('paymentMethodId'), select: { id: true, name: true } }),
+        // Kişi süzgecinin seçenekleri: aralıkta çekmece açmış herkes.
+        tx.posDeviceCommand.groupBy({ by: ['requestedByMembershipId'], where: { branchId: { in: ids }, type: 'DRAWER_OPEN', createdAt: { gte: from, lt: to }, requestedByMembershipId: { not: null } }, _max: { requestedByName: true }, _count: { _all: true } }),
+      ]);
+      const nameOf = (list: { id: string; name: string }[]) => new Map(list.map((x) => [x.id, x.name]));
+      const [terminalName, methodName, branchName] = [nameOf(terminals), nameOf(methods), nameOf(branches)];
+      const number = new Map(tickets.map((t) => [t.id, t.number]));
       return {
         from,
         to,
-        summary: await drawerSummary(tx, branch.id, from, to),
+        /** Şube, aralık ve kişiye göre; sebep süzgecinden etkilenmez. */
+        summary: await drawerSummary(tx, ids, from, to, q.staffId),
+        staff: staff.map((p) => ({ id: p.requestedByMembershipId, name: p._max.requestedByName, count: p._count._all })).sort((a, b) => b.count - a.count),
+        total,
+        pageSize: DRAWER_LOG_PAGE,
         items: rows.map((r) => ({
           id: r.id,
           at: r.createdAt,
+          branchId: r.branchId,
+          branchName: branchName.get(r.branchId) ?? null,
           reason: r.reason,
           note: r.note,
           status: r.status,
           errorCode: r.errorCode,
           error: r.error,
+          staffId: r.requestedByMembershipId,
           staffName: r.requestedByName,
-          terminalName: r.requestedTerminalId ? (tName.get(r.requestedTerminalId) ?? null) : null,
+          terminalName: r.requestedTerminalId ? (terminalName.get(r.requestedTerminalId) ?? null) : null,
           ticketId: r.ticketId,
+          ticketNumber: r.ticketId ? (number.get(r.ticketId) ?? null) : null,
           paymentMethodId: r.paymentMethodId,
+          paymentMethodName: r.paymentMethodId ? (methodName.get(r.paymentMethodId) ?? null) : null,
         })),
       };
     });
