@@ -77,12 +77,12 @@ export function findCoupon(tx: Tx, businessId: string, typed: string) {
 }
 
 /** Kodun durumu: `c` kod, `p` kampanya, `t` adisyon. */
-const status = (now: Date) => Prisma.sql`CASE
+export const couponStatus = (now: Date) => Prisma.sql`CASE
   WHEN c.cancelled_at IS NOT NULL THEN 'CANCELLED'
   WHEN ${HOLDS} AND ${applied} THEN 'USED'
   WHEN t.status = 'OPEN' AND c.reserved_until > ${now} THEN 'RESERVED'
   ELSE 'AVAILABLE' END`;
-const FROM = Prisma.sql`FROM pos_coupon_codes c
+export const COUPON_FROM = Prisma.sql`FROM pos_coupon_codes c
   JOIN pos_promotions p ON p.account_id = c.account_id AND p.id = c.promotion_id
   LEFT JOIN pos_tickets t ON t.account_id = c.account_id AND t.id = c.ticket_id`;
 
@@ -93,7 +93,7 @@ const FROM = Prisma.sql`FROM pos_coupon_codes c
 export async function reserveCoupon(tx: Tx, id: string, ticketId: string, staffName: string, now: Date): Promise<CouponStatus> {
   await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_coupon_codes WHERE id = ${id}::uuid FOR UPDATE`);
   const [row] = await tx.$queryRaw<{ status: CouponStatus; own: boolean }[]>(Prisma.sql`
-    SELECT ${status(now)} AS status, c.ticket_id IS NOT DISTINCT FROM ${ticketId}::uuid AS own ${FROM} WHERE c.id = ${id}::uuid`);
+    SELECT ${couponStatus(now)} AS status, c.ticket_id IS NOT DISTINCT FROM ${ticketId}::uuid AS own ${COUPON_FROM} WHERE c.id = ${id}::uuid`);
   if (row.status !== 'AVAILABLE' && !(row.status === 'RESERVED' && row.own)) return row.status;
   await tx.posCouponCode.update({ where: { id }, data: { ticketId, reservedAt: now, reservedUntil: new Date(now.getTime() + RESERVE_MS), reservedByName: staffName } });
   return 'AVAILABLE';
@@ -106,7 +106,7 @@ export async function freeCoupon(tx: Tx, ticketId: string, promotionId: string) 
 
 // ---- Panel ----
 
-interface CouponRow { id: string; code: string; status: CouponStatus; batchId: string; at: Date; ticketNumber: number | null; cashier: string | null }
+interface CouponRow { id: string; code: string; status: CouponStatus; batchId: string; at: Date; ticketNumber: number | null; cashier: string | null; claimedAt: Date | null }
 
 const STATUS_LABEL: Record<CouponStatus, string> = { AVAILABLE: 'Kullanılmadı', RESERVED: 'Adisyonda', USED: 'Kullanıldı', CANCELLED: 'İptal edildi' };
 
@@ -161,9 +161,9 @@ export class PosCouponCodesService {
     // Serbest kalan kodda eski adisyon ve kasiyer görünmez.
     const list = Prisma.sql`SELECT id, code, status, batch_id AS "batchId",
         CASE status WHEN 'CANCELLED' THEN cancelled_at WHEN 'AVAILABLE' THEN created_at ELSE reserved_at END AS at,
-        CASE WHEN status IN ('USED', 'RESERVED') THEN number END AS "ticketNumber",
+        CASE WHEN status IN ('USED', 'RESERVED') THEN number END AS "ticketNumber", claimed_at AS "claimedAt",
         CASE status WHEN 'CANCELLED' THEN cancelled_by_name WHEN 'AVAILABLE' THEN NULL ELSE reserved_by_name END AS cashier
-      FROM (SELECT c.*, t.number, b.created_at, ${status(new Date())} AS status ${FROM}
+      FROM (SELECT c.*, t.number, b.created_at, ${couponStatus(new Date())} AS status ${COUPON_FROM}
         JOIN pos_coupon_batches b ON b.account_id = c.account_id AND b.id = c.batch_id
         WHERE c.account_id = ${p.accountId}::uuid AND c.promotion_id = ${p.id}::uuid ${q.batchId ? Prisma.sql`AND c.batch_id = ${q.batchId}::uuid` : Prisma.empty}) x`;
     const filtered = Prisma.sql`FROM (${list}) y ${where.length ? Prisma.sql`WHERE ${Prisma.join(where, ' AND ')}` : Prisma.empty}`;
@@ -218,7 +218,7 @@ export class PosCouponCodesService {
       const now = new Date();
       const cancelled = await tx.$executeRaw(Prisma.sql`
         UPDATE pos_coupon_codes SET cancelled_at = ${now}, cancelled_by_name = ${await actorName(tx, access)}
-        WHERE id IN (SELECT c.id ${FROM} WHERE ${pick} AND ${status(now)} = 'AVAILABLE')`);
+        WHERE id IN (SELECT c.id ${COUPON_FROM} WHERE ${pick} AND ${couponStatus(now)} = 'AVAILABLE')`);
       if (cancelled) await audit(tx, access, { action: 'pos.coupons_cancelled', entityType: 'PosPromotion', entityId: p.id, meta: { name: p.name, count: cancelled, businessId: p.businessId } });
       return { cancelled };
     }, { timeoutMs: 30_000 });

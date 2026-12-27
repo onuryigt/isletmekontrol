@@ -69,3 +69,5 @@
 20270301279700_sube_urun_sirasi 7fd7aee7dc89238986418ea7948df4882d96ee2efdfa6fa0e772b8339c2b65cd
 # Yalnız genişleyen izin kuralı ve boş geçilebilen sütunlar; eski sürüm okumaz.
 20270301279800_dis_satinalma 0065a83f20473b45dddca1270c8216edda3631ea97ba4a1d99280d6a4ae67975
+# Boş geçilebilen iki sütun ve dizin; eski sürüm okumaz.
+20270301279900_uygulama_kuponu b4dbe5997bd677d8dd74605fd9faa3b82fee61d316d68a49f3fda98899587913

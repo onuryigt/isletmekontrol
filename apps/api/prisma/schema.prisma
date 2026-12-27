@@ -10080,6 +10080,9 @@ model PosCouponCode {
   reservedByName  String?   @map("reserved_by_name")
   cancelledAt     DateTime? @map("cancelled_at")
   cancelledByName String?   @map("cancelled_by_name")
+  /// Kodu uygulamadan kendi adına ekleyen sadakat üyesi.
+  memberId        String?   @map("member_id") @db.Uuid
+  claimedAt       DateTime? @map("claimed_at")
 
   promotion PosPromotion   @relation(fields: [accountId, promotionId], references: [accountId, id], onDelete: Cascade)
   batch     PosCouponBatch @relation(fields: [accountId, batchId], references: [accountId, id], onDelete: Cascade)
@@ -10089,6 +10092,7 @@ model PosCouponCode {
   @@index([promotionId])
   @@index([batchId])
   @@index([ticketId])
+  @@index([memberId])
   @@map("pos_coupon_codes")
 }
 

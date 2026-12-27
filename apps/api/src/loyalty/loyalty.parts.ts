@@ -19,9 +19,10 @@ import { MOBILE_PUSH_SENDER, pushSenderFromEnv } from '../mobile-app/web-push';
 import { MobileExtrasAdminController, MobileExtrasAppController } from '../mobile-app/mobile-extras.controller';
 import { MobileExtrasService } from '../mobile-app/mobile-extras.service';
 import { MobileClock } from '../mobile-app/mobile-clock';
+import { MobileCouponsService } from '../mobile-app/mobile-coupons.service';
 import { MobileSuggestionsService } from '../mobile-app/mobile-suggestions.service';
 (LOYALTY_CONTROLLERS as unknown[]).push(MobileExtrasAppController, MobileExtrasAdminController);
-(LOYALTY_PROVIDERS as unknown[]).push(MobileExtrasService, MobileSuggestionsService, MobileClock);
+(LOYALTY_PROVIDERS as unknown[]).push(MobileExtrasService, MobileSuggestionsService, MobileCouponsService, MobileClock);
 // k-mobil üçüncü geçiş: gel-al (paket altyapısı), uygulama ödemesinin adisyona işlenmesi, satış ekranında hediye kodu.
 import { MobilePickupController, MobilePosGiftController } from '../mobile-app/mobile-pos.controller';
 import { MobilePosService } from '../mobile-app/mobile-pos.service';
