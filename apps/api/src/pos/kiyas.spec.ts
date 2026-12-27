@@ -11,7 +11,7 @@ const odeme = (change: number) => ({ status: 'SUCCESS', kind: 'CASH', amount: 25
 const fis = {
   id: 'fiş', status: 'PAID', total: 5000, changeGiven: 2500, branchId: 'şube', refundedTotal: 5000,
   lines: [{ id: 'ürün', name: 'Ürün', quantity: 1, total: 5000, unitPrice: 5000, taxRateBp: 1000 }],
-  payments: [odeme(2500), odeme(0)], refunds: [],
+  payments: [odeme(2500), odeme(0)], refunds: [], events: [],
 };
 const silinen = [
   { id: 'çay', name: 'Çay', removedAt: tarih, removeKind: 'WASTE', quantity: 1, total: 4000 },

@@ -359,7 +359,11 @@ sunucudaki kalanı gösterir; seçenekler tutarla yazılır.
 ile RLS'li `pos_cash_diffs` tablosuna yazılır (denetim `pos.offline_cash_diff`).
 Aynı `clientOpId` ikinci kez aynı kaydı döner; ödeme o anahtarla zaten
 işlendiyse (fazlası dışında) 409 `POS_OP_APPLIED`: aynı para hem adisyona
-hem farka yazılmaz. Onay iste­yen seçenekler (iade/kasada fazla, kısmi)
+hem farka yazılmaz. Farkı ana kasa kopyası yazdıysa ya da nakit asıl ödemenin
+kalanı olarak zaten farktaysa da aynı kod döner; cihazın kendi yazdığı farkta
+içerik değişirse 409 `POS_CASH_DIFF_CONFLICT` (`sozlesme/uygulanan-islemler.md`).
+Aynı ödemeden türeyen kimlikler sunucuda ortak kilitle sıraya girer (`pay-chain.ts`:
+önce adisyon satırı, sonra zincir kilidi, sonra kasa oturumu). Onay iste­yen seçenekler (iade/kasada fazla, kısmi)
 ikinci dokunuşla onaylanır.
 
 ## 16. Kasa ve gün sonu mutabakatı (POS-10b)
@@ -1184,6 +1188,7 @@ ulaştı) bulut ödemeleri sırayla uygular; ana kasadan gelen nakit reddedilmez
 | Kaldırılan kasa, iptalden önce alınmış | İşlenir, `pos.hub_relay_flagged` ile işaretlenir (§23.6). |
 | Kaldırılan kasa, iptalden sonra | Reddedilir (`HUB_TERMINAL_REVOKED`); `pos.hub_relay_rejected` denetim kaydında tutar, alınan ve bahşişle görünür. |
 | İmza geçerli, personel kalıcı reddedildi (`HUB_STAFF_NOT_ALLOWED`) | Ödeme işlenmez; tutarın tamamı kasa farkı (`UNAUTHORIZED`), kesin sonuç. İmza geçersizse yazılmaz (sahte kayıtla fark şişirilemez). |
+| Ödeme kasada "alınmadı" diye kapatılmıştı | Tamamı kasa farkı (`PAYMENT_ABANDONED`); cihaz bir kısmını önceden farka yazdıysa kalanı ikinci fark olur. Notu kimin, ne zaman kapattığını yazar ve paranın gerçekten alınıp alınmadığının kontrolünü ister; adisyonda başka ödeme varsa "olası mükerrer" der (`docs/sozlesme/uygulanan-islemler.md`). |
 | Öteki kalıcı sunucu reddi (nakit) | Tamamı kasa farkı (`REJECTED`), kesin sonuç. Geçici hatalar (oturum, bulunamadı, sürüm, bekleyen kart, 5xx) yeniden denenir. |
 | Kasiyer çakışmayı cihazda zaten çözdü | Güvenilir bağ: aynı anahtarla cihazın yazdığı kasa farkı ya da "kalanı işle, fazlasını iade et"in türetilmiş anahtarlı ödemesi. Ana kasa kopyası işlenmez, fark yazılmaz. Bağ yoksa fark yazılır; aynı adisyonda aynı personelin başka ödemesi varsa notu "olası mükerrer: şu ödemeyle karşılaştırın" der. |
 

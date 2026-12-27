@@ -181,6 +181,33 @@ describe('POS-10a çevrimdışı kuyruk: yeniden oynatma ve eşitleme', () => {
     expect(sale[0].total).toBe(t.total);
   });
 
+  it('appliedOps: işlenen her kasa işleminin kimliği bir kez, işlendiği sırayla; reddedilen işlem ve başka adisyonunki yok', async () => {
+    const id = randomUUID();
+    const queued = [openOp({ id, offline: true }), cmdOp(id, 1, { type: 'ADD_ITEM', menuItemId: cayId, quantity: 2, offline: true })];
+    const r = await replay(W(), queued);
+    const ids = queued.map((o) => o.body.clientOpId);
+    // Her yanıt o andaki hâlini anlatır.
+    expect(r.results.map((x: any) => x.ticket.appliedOps)).toEqual([[ids[0]], ids]);
+
+    // Doğrudan gönderilen işlem de listede: yanıtı kaybolursa kasa onu da kuyruğunda tutar.
+    const kebap = { clientOpId: randomUUID(), version: 2, type: 'ADD_ITEM', menuItemId: kebapId };
+    const direct = (await W().post(`/pos/tickets/${id}/commands`).send(kebap).expect(200)).body;
+    expect(direct.ticket.appliedOps).toEqual([...ids, kebap.clientOpId]);
+    const refused = cmdOp(id, 3, { type: 'ADD_ITEM', menuItemId: randomUUID(), offline: true });
+    expect((await replay(W(), [refused])).results[0].status).toBe('error');
+    const all = [...ids, kebap.clientOpId];
+    expect((await get(id)).appliedOps).toEqual(all);
+
+    // Tekrar gelen işlem listeyi büyütmez.
+    expect((await replay(W(), queued)).results.map((x: any) => x.ticket.appliedOps)).toEqual([all, all]);
+    const other = randomUUID();
+    const open2 = openOp({ id: other, offline: true });
+    await replay(W(), [open2]);
+    const list = (await W().get('/pos/tickets').query({ view: 'OPEN' }).expect(200)).body;
+    expect(list.find((t: any) => t.id === id).appliedOps).toEqual(all);
+    expect(list.find((t: any) => t.id === other).appliedOps).toEqual([open2.body.clientOpId]);
+  });
+
   it('sırasız gelen komut: açılışı gönderilmemiş adisyona komut 404 hatası; sonra açılışla birlikte gelince uygulanır', async () => {
     const id = randomUUID();
     const add = cmdOp(id, 1, { type: 'ADD_ITEM', menuItemId: cayId, offline: true });

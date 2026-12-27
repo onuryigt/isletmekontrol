@@ -14,11 +14,14 @@ import { lockPin, pinLockedUntil, tryPin } from './pin-guard';
 import type { StaffCtx } from './pos-auth.service';
 import { tmsg } from '../i18n/msg';
 
+/** Bu kişinin PIN'i bu şubede onay sayılır mı. `verifyPin` ile onaylayan listesi aynı kuralı kullanır. */
+export const canApproveHere = (m: MemberAccess, ctx: Pick<StaffCtx, 'branchId' | 'businessId'>) => m.access.coversBranch('POS_APPROVE', { id: ctx.branchId, businessId: ctx.businessId });
+
 export async function verifyPin(db: PrismaService, ctx: StaffCtx, membershipId: string, pin: string, action: string, ticket: { id: string; number: number } | null, now = Date.now()): Promise<MemberAccess> {
   const r = await db.run({ accountId: ctx.accountId }, async (tx) => {
     const p = await lockPin(tx, membershipId);
     const [m] = p ? await membersWithAccess(tx, ctx.accountId, { ids: [membershipId] }) : [];
-    if (!p || !m || !m.access.coversBranch('POS_APPROVE', { id: ctx.branchId, businessId: ctx.businessId })) {
+    if (!p || !m || !canApproveHere(m, ctx)) {
       return { error: new ForbiddenException({ statusCode: 403, code: 'POS_APPROVER_INVALID', message: 'Bu kişi bu şubede onay veremez.' }) };
     }
     if (isQrOnly(p)) return { error: qrOnlyRefused() };
