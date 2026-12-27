@@ -122,7 +122,7 @@ export const styles = StyleSheet.create({
   },
   button: {
     minHeight: touchTarget,
-    borderRadius: radius.control,
+    borderRadius: radius.pill,
     paddingVertical: 12,
     paddingHorizontal: 18,
     alignItems: 'center',

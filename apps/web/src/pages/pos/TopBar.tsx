@@ -1,7 +1,7 @@
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import { useContext } from 'react';
-import { registerActions } from '../../design/tokens';
+import { BrandMark } from '../../design/BrandMark';
 import StorefrontRoundedIcon from '@mui/icons-material/StorefrontRounded';
 import { OpenDeliveryCount, useRegister } from './RegisterWorkspace';
 /** Satış ekranının üst çubuğu. */
@@ -147,14 +147,9 @@ export function TopBar({
         display: { xs: 'none', md: 'grid' }, placeItems: 'center',
         position: 'absolute', left: 0, top: 0, bottom: '-1px',
         width: 'var(--rail-width, 0px)', overflow: 'hidden',
-        bgcolor: registerActions.panel, color: ds.button,
+        bgcolor: ds.surface, color: ds.ink, borderInlineEnd: `1px solid ${ds.line}`,
       }}>
-        <ScreenLogo size={46} fallback={
-          <svg width="52" height="42" viewBox="0 0 52 42" aria-hidden="true">
-            <path fill="currentColor" d="M14 14a12 12 0 0 1 24 0z" />
-            {[21,29,37].map(y => <path key={y} d={`M2 ${y}q6-4 12 0t12 0t12 0t12 0`} stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" fill="none" />)}
-          </svg>
-        } />
+        <ScreenLogo size={46} fallback={<BrandMark size={36} />} />
       </Box>}
       {onFloor ? (
         <TopButton onClick={onFloor} color="inherit" icon={<ArrowBackOutlinedIcon />} aria-keyshortcuts="Escape" label={t('Masalar', 'Tables')} sx={{ borderRadius: '12px', mr: 0.5 }} />

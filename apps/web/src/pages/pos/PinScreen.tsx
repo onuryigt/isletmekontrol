@@ -28,7 +28,7 @@ import type { PosApi } from './posApi';
 import { ApiError } from '../../api/client';
 import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
-import { FONT_DISPLAY, lightTokens, navTokens } from '../../design/tokens';
+import { brandColors, FONT_DISPLAY, lightTokens } from '../../design/tokens';
 import { fmtLongDay, timeOf } from '../../lib/format';
 import type { StaffSession, TerminalHome } from '../../lib/pos';
 import { useClock } from './hooks';
@@ -139,7 +139,7 @@ export function PinScreen({
   const round = { width: 44, height: 44, border: '1px solid ' + ds.line, color: ds.ink };
 
   return (
-    <Box component="main" className="pin-screen" sx={{ bgcolor: ds.surface, color: ds.ink, '--pin-area': navTokens(ds.ink === lightTokens.ink ? 'light' : 'dark').bg }}>
+    <Box component="main" className="pin-screen" sx={{ bgcolor: ds.surface, color: ds.ink, '--pin-area': ds.ink === lightTokens.ink ? brandColors.ink : brandColors.night }}>
       <div className="pin-cover">
         {/* Yalnız işletmenin kendi yüklediği görsel; yoksa düz koyu alan. */}
         {cover && <img src={cover} alt="" onError={e => { e.currentTarget.hidden = true; }} />}
@@ -491,7 +491,7 @@ function PinPad({
       </Box>
       <ButtonBase className="pin-submit" disabled={busy || pin.length < PIN_MIN} onClick={() => press('ok')}
         aria-label={t('Giriş', 'Sign in')}
-        sx={{ width: '100%', justifyContent: 'space-between', px: 2.5, borderRadius: '11px', fontWeight: 650, bgcolor: ds.button, color: ds.buttonText, ...ring }}>
+        sx={{ width: '100%', justifyContent: 'space-between', px: 2.5, borderRadius: '9999px', fontWeight: 650, bgcolor: ds.button, color: ds.buttonText, ...ring }}>
         {busy ? '…' : t('Kasaya giriş yap', 'Sign in')}
         <ArrowForwardIcon fontSize="small" />
       </ButtonBase>
