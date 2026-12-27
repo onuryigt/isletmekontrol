@@ -616,3 +616,52 @@ it('onay sırasında eski sunucuya düşerse yönetici bilgisi gönderilmez', as
   expect(command).not.toHaveBeenCalled();
   expect(await rt.printReviews.interrupted('k')).toHaveLength(1);
 });
+
+const reversedRow = { ...row, card: true, external: 'CHARGED' as const, methodId: 'card', confirmation: true as const, returnedBy: 'first' };
+
+it.each(['VOIDED', 'RETURNED'])('cihaz iadesi yalnız aynı ödemenin doğrulanmış %s sonucu ile kapanır', async status => {
+  const { rt, query, abandon } = await setup();
+  await rt.printReviews.remove('k', 'op');
+  await rt.printReviews.restore(reversedRow);
+  const payment = { ...paid.payment, status };
+  const item = { ...payment, paymentMethodId: 'card' };
+  const reply = { ...paid, payment, ticket: { ...paid.ticket, total: 3500, paidTotal: 0, remaining: 3500, lines: [], payments: [item] } };
+  for (const payments of [[], [item, item], [{ ...item, paymentMethodId: 'other' }], [{ ...item, amount: 1 }], [{ ...item, status: 'SUCCESS' }], [{ ...item, id: 'other' }]]) {
+    query.mockResolvedValue({ ...reply, ticket: { ...reply.ticket, payments } });
+    expect(await rt.inspectPaymentReview(reversedRow, 'first')).not.toBe('reversed');
+  }
+  query.mockResolvedValue(reply);
+  render(<InterruptedPayment rt={rt} terminalId="k" member="first" />);
+  await waitFor(async () => expect(await rt.printReviews.interrupted('k')).toEqual([]));
+  expect(rt.engine.knownTicket('t')).toMatchObject({ remaining: 3500 });
+  expect(abandon).not.toHaveBeenCalled();
+});
+
+it('iadesi uyuşmayan ilk kaydı kapatmadan sonraki kayda geçip geri döner', async () => {
+  const { rt, query, abandon } = await setup();
+  await rt.printReviews.remove('k', 'op');
+  await rt.printReviews.restore(reversedRow);
+  await rt.printReviews.restore({ ...row, opId: 'other', ticketId: 't2', ticket: '#13', confirmation: true });
+  query.mockImplementation(async id => id === 'op' ? paid : { ...missing, clientOpId: id });
+  render(<InterruptedPayment rt={rt} terminalId="k" member="first" />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Kontrol et' }));
+  expect(await screen.findByText(/Çekim sunucuda kayıtlı/)).toBeVisible();
+  await userEvent.click(await screen.findByRole('button', { name: 'Sonraki kayıt' }));
+  expect(await screen.findByText(/#13/)).toBeVisible();
+  await userEvent.click(await screen.findByRole('button', { name: 'Sonraki kayıt' }));
+  expect(await screen.findByText(/Çekim sunucuda kayıtlı/)).toBeVisible();
+  expect(await rt.printReviews.interrupted('k')).toHaveLength(2);
+  expect(abandon).not.toHaveBeenCalled();
+});
+
+it('önceki kasiyerin kilitli kaydı kendi ödememe erişimi engellemez', async () => {
+  const { rt, query, abandon } = await setup('other', true);
+  await rt.printReviews.restore({ ...row, membershipId: 'other', opId: 'other', ticketId: 't2', ticket: '#13', confirmation: true });
+  render(<InterruptedPayment rt={rt} terminalId="k" member="other" />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Sonraki kayıt' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Kontrol et' }));
+  expect(await screen.findByText(/#13/)).toBeVisible();
+  expect(await rt.printReviews.interrupted('k')).toHaveLength(2);
+  expect(query).not.toHaveBeenCalled();
+  expect(abandon).not.toHaveBeenCalled();
+});

@@ -2,6 +2,7 @@ import type { PosLanguage } from '../../lib/posFloor';
 
 // Aynı eylem bütün ekranlarda aynı karşılığı kullanır. Sıra nl, ru, uz, pl, ro, sr.
 const words: Record<string, [string, string, string, string, string, string]> = {
+  "Next record": ["Volgende registratie","Следующая запись","Keyingi yozuv","Następny wpis","Înregistrarea următoare","Sledeći zapis"],
   "After recording": ["Na verwerking","После записи","Qayd etilgandan keyin","Po zapisaniu","După înregistrare","Nakon evidentiranja"],
   "Bill or allocation changed. The charge will be applied as an amount.": ["De rekening of verdeling is gewijzigd. De betaling wordt als bedrag geboekt.","Счёт или распределение изменились. Платёж будет записан суммой.","Hisob yoki taqsimot o‘zgardi. To‘lov summa sifatida yoziladi.","Rachunek lub podział uległ zmianie. Płatność zostanie zapisana jako kwota.","Nota sau împărțirea s-a modificat. Plata va fi înregistrată ca sumă.","Račun ili podela su promenjeni. Uplata će biti evidentirana kao iznos."],
   "Equal split will end.": ["De gelijke verdeling stopt.","Деление поровну прекратится.","Teng taqsimlash tugaydi.","Podział po równo zostanie zakończony.","Împărțirea în mod egal se va încheia.","Jednaka podela će se završiti."],

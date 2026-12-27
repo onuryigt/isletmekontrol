@@ -30,7 +30,7 @@ export class ResultQueue {
       if (hold.terminalId !== this.current() || ticket.id !== hold.ticketId || ticket.version < version || cmd?.type !== 'PAY') continue;
       const p = ticket.payments.find(row => row.id === paymentId);
       if (!p || p.amount !== cmd.amount || p.paymentMethodId !== cmd.paymentMethodId ||
-          (p.status !== 'SUCCESS' && p.status !== 'FAILED' && p.status !== 'VOIDED')) continue;
+          (p.status !== 'SUCCESS' && p.status !== 'FAILED' && p.status !== 'VOIDED' && p.status !== 'RETURNED')) continue;
       const remaining = ticket.remaining ?? ticket.total - ticket.paidTotal;
       if (p.status === 'SUCCESS' && (ticket.pendingTotal || remaining < 0 || remaining + p.amount !== cmd.expectedRemaining)) continue;
       // Tam tahsilatta ana kasa çevrimiçi doğrulamaya kadar kilitli kalır.

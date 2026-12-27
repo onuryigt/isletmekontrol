@@ -112,7 +112,7 @@ export interface SettlementProof {
 
 export type CloudResult =
   | { status: 'REJECTED' }
-  | { status: 'SUCCESS' | 'FAILED' | 'VOIDED'; paymentId: string; version: number; remaining: number; proof?: SettlementProof };
+  | { status: 'SUCCESS' | 'FAILED' | 'VOIDED' | 'RETURNED'; paymentId: string; version: number; remaining: number; proof?: SettlementProof };
 
 export interface HubOrigin {
   /** Komutu yapan cihaz (terminal kimliği). */
@@ -452,7 +452,7 @@ function command(v: unknown, where: string): TicketCommand {
       }
       if (result.status === 'REJECTED') {
         if (Object.keys(result).length !== 1) throw new Bad('HUB_BAD_REQUEST', 'Ret bilgisi geçersiz.');
-      } else if (!['SUCCESS', 'FAILED', 'VOIDED'].includes(str(result, 'status', where)!) ||
+      } else if (!['SUCCESS', 'FAILED', 'VOIDED', 'RETURNED'].includes(str(result, 'status', where)!) ||
           !str(result, 'paymentId', where)?.trim() || !Number.isSafeInteger(result.version) || Number(result.version) <= 0 ||
           !Number.isSafeInteger(result.remaining) || Number(result.remaining) < 0) {
         throw new Bad('HUB_BAD_REQUEST', 'Ödeme sonucu geçersiz.');

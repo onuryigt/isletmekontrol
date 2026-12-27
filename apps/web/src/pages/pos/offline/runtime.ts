@@ -1456,7 +1456,16 @@ export class OfflineRuntime {
       }
       if (!current() || status?.clientOpId !== row.opId) return 'unknown';
     }
-    if ((returned || row.returnedBy) && status.applied) return 'reviewReturn';
+    const reported = returned || !!row.returnedBy;
+    const reversed = status.payment?.status === 'RETURNED' || (reported && status.payment?.status === 'VOIDED');
+    if (reported && status.applied && !reversed) return 'reviewReturn';
+    if (reversed) {
+      const payment = status.payment;
+      const matches = status.ticket?.payments?.filter(p => p.id === payment?.id);
+      if (!payment?.id || !row.methodId || status.abandoned || (status.type && status.type !== 'PAY') ||
+          !matches || matches.length !== 1 || matches[0].paymentMethodId !== row.methodId ||
+          matches[0].amount !== row.amount || matches[0].status !== payment.status) return 'unknown';
+    }
     if ((status.ticketId && status.ticketId !== ticketId) || (status.ticket && status.ticket.id !== ticketId)) return 'unknown';
     if (status.cashDiff || status.cashDiffRest) {
       onStatus?.(status);
@@ -1487,13 +1496,14 @@ export class OfflineRuntime {
       const item = status.ticket.payments.find(p => p.id === payment.id);
       if (!item || item.paymentMethodId !== row.methodId || item.amount !== row.amount || item.status !== payment.status) return 'unknown';
       const remaining = status.ticket.remaining ?? status.ticket.total - status.ticket.paidTotal;
-      if (item.status === 'FAILED' || item.status === 'VOIDED' || (item.status === 'SUCCESS' && remaining > 0)) {
+      if (item.status === 'FAILED' || item.status === 'VOIDED' || item.status === 'RETURNED' || (item.status === 'SUCCESS' && remaining > 0)) {
         const proof = item.status === 'SUCCESS' && this.hub.mirror.hub?.settlementProof ? settlementProof(status.ticket, item.id) : undefined;
         await this.results.save(hold, { status: item.status, paymentId: item.id, version: status.ticket.version, remaining, ...(proof && { proof }) });
       }
     }
     await this.publishSettlement(status.ticket);
     if (!current()) return 'unknown';
+    if (reversed) return 'reversed';
     if (status.payment.status === 'SUCCESS') return 'recorded';
     if (status.payment.status === 'FAILED' || status.payment.status === 'VOIDED') return 'failed';
     return 'unknown';

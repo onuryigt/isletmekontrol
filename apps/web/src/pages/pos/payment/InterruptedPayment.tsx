@@ -13,6 +13,7 @@ import { useLanguage } from '../terminalLanguage';
 
 export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRuntime; terminalId: string; member: string }) {
   const { t } = useLanguage();
+  const [queue, setQueue] = useState<PrintReview[]>([]);
   const [entry, setEntry] = useState<PrintReview>();
   const [approver, setApprover] = useState<string>();
   const [cannotRecord, setCannotRecord] = useState<string>();
@@ -36,7 +37,8 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
       try {
         const rows = await rt.printReviews.interrupted(terminalId);
         if (turn === generation) {
-          setEntry(rows[0]);
+          setQueue(rows);
+          setEntry(prev => rows.find(r => r.opId === prev?.opId) ?? rows[0]);
           setError(false);
         }
       } catch {
@@ -62,7 +64,7 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
           if (current()) setApprover(saved?.ops.can.approve === true ? member : undefined);
         }
         const pending = await rt.printReviews.interrupted(terminalId);
-        let closed = false;
+        const completed = new Set<string>();
         for (const row of pending) {
           if (!current()) return;
           try {
@@ -82,11 +84,11 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
               setDifference(result === 'difference' ? diff : undefined);
               setSupports(result === 'missing' && diff?.acceptsStartedBy ? JSON.stringify([row.opId, member, terminalId]) : undefined);
             }
-            if (result !== 'recorded' && result !== 'abandoned' && result !== 'failed') continue;
-            await rt.log.add('report', `${result === 'recorded' ? 'Ödeme sunucuda doğrulandı' : result === 'failed' ? 'Ödeme başarısız' : 'İşlem sunucuda kapatıldı'} · ${row.opId} · ${row.membershipId} → ${member}`);
+            if (result !== 'recorded' && result !== 'abandoned' && result !== 'failed' && result !== 'reversed') continue;
+            await rt.log.add('report', `${result === 'recorded' ? 'Ödeme sunucuda doğrulandı' : result === 'reversed' ? 'İptal veya iade sunucuda doğrulandı' : result === 'failed' ? 'Ödeme başarısız' : 'İşlem sunucuda kapatıldı'} · ${row.opId} · ${row.membershipId} → ${member}`);
             if (!current()) return;
             await rt.finishPaymentReview(row);
-            if (row.opId === entry.opId) closed = true;
+            completed.add(row.opId);
           } catch (err) {
             if (!current()) return;
             if (row.opId === entry.opId) {
@@ -95,7 +97,8 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
             }
           }
         }
-        if (closed && current()) {
+        if (completed.size && current()) setQueue(rows => rows.filter(r => !completed.has(r.opId)));
+        if (completed.has(entry.opId) && current()) {
           const [next] = await rt.printReviews.interrupted(terminalId);
           if (current()) {
             setOpen(false);
@@ -194,14 +197,15 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
           return;
         }
         if (result === 'reviewReturn') { setReturnConflict(entry.opId); return; }
-        if (result !== 'recorded' && result !== 'abandoned' && result !== 'failed') throw new Error();
+        if (result !== 'recorded' && result !== 'abandoned' && result !== 'failed' && result !== 'reversed') throw new Error();
         if (returning) await rt.log.add('report', `${label} · Harici cihaz iptal/iade teyidi · ${entry.opId} · ${member}`);
         await rt.log.add('report', `${label} · ${result} · ${entry.opId} · ${entry.membershipId} → ${member}`);
         await rt.finishPaymentReview(entry);
       }
-      const [next] = await rt.printReviews.interrupted(terminalId);
+      const rows = await rt.printReviews.interrupted(terminalId);
       if (!current()) return;
-      setEntry(next);
+      setQueue(rows);
+      setEntry(rows[0]);
       setOpen(false);
       setError(false);
       setPinFor(undefined);
@@ -214,9 +218,35 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
     }
     finally { setBusy(false); }
   };
+  const nextRecord = queue.length > 1 && <Button color="inherit" sx={{ minHeight: 44 }} disabled={busy} onClick={async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const rows = await rt.printReviews.interrupted(terminalId);
+      if (rt.staff?.membershipId !== member || rt.terminalId !== terminalId) return;
+      const index = rows.findIndex(r => r.opId === entry.opId);
+      setQueue(rows);
+      setEntry(rows[index + 1] ?? rows[0]);
+      setApprover(undefined);
+      setReturnFor(undefined);
+      setReturnConflict(undefined);
+      setClosedCharge(undefined);
+      setCannotRecord(undefined);
+      setChanged(undefined);
+      setPinFor(undefined);
+      setChargePin(undefined);
+      setMissing(undefined);
+      setSupports(undefined);
+      setDifference(undefined);
+      setReason(undefined);
+      setError(false);
+      if (!rows.length) setOpen(false);
+    } catch { setError(true); }
+    finally { setBusy(false); }
+  }}>{t('Sonraki kayıt', 'Next record')}</Button>;
   return <>
     <Snackbar open={!open || !allowed} anchorOrigin={{ vertical: 'top', horizontal: 'center' }}>
-      <Alert severity="warning" action={allowed ? <Button color="inherit" sx={{ minHeight: 44 }} onClick={() => { setReturnFor(undefined); setChanged(undefined); setOpen(true); }}>{t('Kontrol et', 'Review')}</Button> : undefined}>
+      <Alert severity="warning" action={allowed ? <Button color="inherit" sx={{ minHeight: 44 }} onClick={() => { setReturnFor(undefined); setChanged(undefined); setOpen(true); }}>{t('Kontrol et', 'Review')}</Button> : nextRecord}>
         {error && !allowed ? t('Kayıt güncellenemedi.', 'Could not update the record.') : allowed ? label + ' · ' + t('Ödeme belirsiz. Tekrar para almayın.', 'Payment uncertain. Do not collect again.')
           : [label, entry.staffName, t('Önceki kasiyerin kontrol etmesi gereken ödeme var.', 'The previous cashier must review a payment.')].filter(Boolean).join(' · ')}
       </Alert>
@@ -262,6 +292,7 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
             : t('Kayıt güncellenemedi.', 'Could not update the record.')}</Alert>}
       </DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap', '& button': { minHeight: 48 } }}>
+        {nextRecord}
         <Button disabled={busy} onClick={() => setOpen(false)}>{t('Sonra', 'Later')}</Button>
         {own && cannotRecord === entry.opId && !recorded && !rt.offline && missing === entry.opId && returnConflict !== entry.opId &&
           <Button disabled={busy} onClick={() => returning ? void resolve() : setReturnFor(scope)}>{returning
