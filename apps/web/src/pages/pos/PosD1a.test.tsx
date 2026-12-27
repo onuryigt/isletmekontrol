@@ -1051,3 +1051,31 @@ it.each(['açık liste', 'geç liste', 'geç detay'])('devirden sonra bekleyenle
     watched.mockRestore();
   }
 });
+
+it.each([false, true, undefined])('kayıtlı izinle diğer görevlinin yerel adisyonu süzülür (%s)', async viewAllTickets => {
+  const s = server();
+  const first = renderPos(s.routes);
+  await addTea();
+  first.unmount();
+  const mine = { ...s.ticket!, id: 'mine', number: 97, waiterMembershipId: session.staff.membershipId, localOnly: true as const };
+  const other = { ...mine, id: 'other', number: 98, waiterMembershipId: 'm-ali' };
+  const unknown = { ...mine, id: 'unverified', number: 99, waiterMembershipId: null };
+  const { OfflineRuntime } = await import('./offline/runtime');
+  const { Snapshots } = await import('./offline/snapshots');
+  const ops = vi.spyOn(Snapshots.prototype, 'load').mockImplementation(async key =>
+    key === `ops:${JSON.stringify([terminal.id, session.staff.membershipId])}` ? opsOf({ viewAllTickets }) : null);
+  const local = vi.spyOn(OfflineRuntime.prototype, 'localTickets').mockReturnValue([mine, other, unknown]);
+  try {
+    renderPos(s.routes);
+    await userEvent.click(await screen.findByRole('button', { name: viewAllTickets === false ? 'Bekleyenler (1)' : 'Bekleyenler (3)' }));
+    await screen.findByRole('button', { name: 'Adisyon #97 devam et' });
+    for (const number of [98, 99]) {
+      const button = screen.queryByRole('button', { name: 'Adisyon #' + number + ' devam et' });
+      if (viewAllTickets === false) expect(button).toBeNull();
+      else expect(button).toBeVisible();
+    }
+  } finally {
+    ops.mockRestore();
+    local.mockRestore();
+  }
+});

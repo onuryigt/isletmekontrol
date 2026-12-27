@@ -123,6 +123,14 @@ export class Snapshots {
     if (terminalId && membershipId) await this.save(opsKey(terminalId, membershipId), value);
   }
 
+  /** Bu filtre yalnız yerel kopyalar için. Sunucunun süzdüğü güncel listeye uygulanmaz.
+   * İzin kaydı eskise de açık kısıtı kaldırma. Eski sunucuda alan bulunmaz. */
+  async visibleCached<T extends Pick<Ticket, 'waiterMembershipId'>>(terminalId: string, membershipId: string, list: T[]): Promise<T[]> {
+    if (!list.length || !terminalId || !membershipId) return [];
+    const ops = await this.load(opsKey(terminalId, membershipId));
+    return ops?.can?.viewAllTickets === false ? list.filter(t => t.waiterMembershipId === membershipId) : list;
+  }
+
   async loadOps(terminalId: string, membershipId: string) {
     if (!terminalId || !membershipId) return null;
     const s = await this.loadStored(opsKey(terminalId, membershipId));

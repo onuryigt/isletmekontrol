@@ -195,6 +195,9 @@ export function SaleScreen({
 
   // POS-10a: sayfa yenilenince (ya da kesikken yeniden açılınca) yarım kalan hızlı satış adisyonu geri gelir.
   // Yalnız masasız hızlı satış saklanır: masadan çıkıp Hızlı satış'a basınca masanın adisyonu açılmaz.
+  const visibleCached = useCallback((items: Ticket[]) =>
+    rt.snapshots.visibleCached(terminal.id, session.staff.membershipId, items),
+  [rt, terminal.id, session.staff.membershipId]);
   const activeKey = `ik.pos.active.${terminal.id}`;
   const isQuick = (t: Ticket | null | undefined): t is Ticket =>
     !!t && t.status === 'OPEN' && !t.tableId && t.orderType === 'TAKEAWAY' &&
@@ -221,15 +224,18 @@ export function SaleScreen({
       await rt.outbox.ready;
       const open = rt.outbox.entries().find((e) => e.ticketId === want && e.kind === 'OPEN');
       let known = open ? rt.localTicket(open) : (rt.engine.knownTicket(want) ?? (await rt.snapshots.ticket(want)));
+      let confirmed = false;
       if (known && !open && !rt.offline) {
         // Cihazdaki kopya eski olabilir: bu arada kapanan ya da masaya taşınan satış geri gelmez.
         try {
           known = await api.getTicket(want);
+          confirmed = true;
         } catch (err) {
           if (onFatal(err)) return;
           if (!isRetryable(err)) known = null;
         }
       }
+      if (known && !confirmed && !(await visibleCached([known])).length) known = null;
       if (isQuick(known)) {
         if (!occupiedRef.current) ticket.switchTo(known);
       } else if (sessionStorage.getItem(activeKey) === want) sessionStorage.removeItem(activeKey);
@@ -601,17 +607,18 @@ export function SaleScreen({
   const lastKnownOpen = useCallback(async (): Promise<Ticket[]> => {
     const snap = await rt.snapshots.openTickets();
     const ids = new Set(snap.map((t) => t.id));
-    return stillOpen([...snap.map((t) => rt.engine.knownTicket(t.id) ?? t), ...rt.localTickets().filter((t) => !ids.has(t.id))]);
-  }, [rt, stillOpen]);
+    return stillOpen(await visibleCached([...snap.map((t) => rt.engine.knownTicket(t.id) ?? t), ...rt.localTickets().filter((t) => !ids.has(t.id))]));
+  }, [rt, stillOpen, visibleCached]);
   /** Art arda okumalarda geç gelen eski yanıt yeni listenin (ve kesinti kopyasının) üstüne yazmasın. */
   const loadOpen = useCallback(async () => {
     const n = ++openRead.current.asked;
     try {
       if (rt.offline) throw new TypeError('Çevrimdışı');
       const list = await api.listTickets('OPEN');
+      const local = await visibleCached(rt.localTickets());
       if (n < openRead.current.shown) return;
       openRead.current.shown = n;
-      setOpenTickets(stillOpen([...list, ...rt.localTickets()]));
+      setOpenTickets(stillOpen([...list, ...local]));
       void rt.snapshots.saveOpenTickets(list);
     } catch (err) {
       if (onFatal(err)) return;
@@ -620,7 +627,7 @@ export function SaleScreen({
         if (n >= openRead.current.shown) setOpenTickets(rows);
       }
     }
-  }, [api, onFatal, rt, lastKnownOpen, stillOpen]);
+  }, [api, onFatal, rt, lastKnownOpen, visibleCached, stillOpen]);
   loadOpenRef.current = loadOpen;
   useEffect(() => {
     void loadOpen();
@@ -1241,8 +1248,9 @@ export function SaleScreen({
         if (rt.offline) throw new TypeError('Çevrimdışı');
         const n = mode === 'OPEN' ? ++openRead.current.asked : 0;
         const rows = await api.listTickets(mode);
+        const local = mode === 'OPEN' ? await visibleCached(rt.localTickets()) : [];
         if (request !== drawerRequest.current) return;
-        const all = mode === 'OPEN' ? stillOpen([...rows, ...rt.localTickets()]) : rows;
+        const all = mode === 'OPEN' ? stillOpen([...rows, ...local]) : rows;
         setDrawerTickets(all);
         if (mode === 'OPEN' && n >= openRead.current.shown) {
           openRead.current.shown = n;
@@ -1263,7 +1271,7 @@ export function SaleScreen({
         if (request === drawerRequest.current) setDrawerLoading(false);
       }
     },
-    [api, onFatal, rt, lastKnownOpen, stillOpen, setDrawer],
+    [api, onFatal, rt, lastKnownOpen, visibleCached, stillOpen, setDrawer],
   );
 
   const [closedPreview, setClosedPreview] = useState<Ticket | null>(null);
@@ -1285,7 +1293,9 @@ export function SaleScreen({
       const stale = () => request !== resumeRequest.current || previous !== serverRef.current?.id;
       const local = t && rt.outbox.entries().find((e) => e.ticketId === id && e.kind === 'OPEN');
       if (local) {
-        ticket.switchTo(rt.localTicket(local));
+        const [allowed] = await visibleCached([rt.localTicket(local)]);
+        if (!allowed || stale()) return;
+        ticket.switchTo(allowed);
         setSelectedLineId(null);
         return;
       }
@@ -1325,7 +1335,7 @@ export function SaleScreen({
         if (stale()) return;
         if (t && canReadSnapshot(err)) {
           const known = rt.engine.knownTicket(t.id) ?? (await rt.snapshots.ticket(t.id)) ?? t;
-          if (stale()) return;
+          if (!(await visibleCached([known])).length || stale()) return;
           if (known.status !== 'OPEN' || rt.outbox.closedTickets().has(known.id)) {
             setNotice({ severity: 'warning', text: tr(`Adisyon #${known.number} artık açık değil.`, 'Ticket #{n} is closed.').replace('{n}', String(known.number)) });
             void loadOpen();
@@ -1347,7 +1357,7 @@ export function SaleScreen({
         }
       }
     },
-    [api, ticket, loadOpen, rt, setDrawer, language, tr, onFatal, lease.restoreReleased],
+    [api, ticket, loadOpen, rt, setDrawer, language, tr, onFatal, lease.restoreReleased, visibleCached],
   );
 
   const saveCustomer = useCallback(async (customer: string | null) => {

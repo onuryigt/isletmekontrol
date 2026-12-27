@@ -80,6 +80,7 @@ export interface OpsRoleLimit {
 }
 
 export interface OpsCan {
+  viewAllTickets?: boolean;
   treat: boolean;
   void: boolean;
   waste: boolean;

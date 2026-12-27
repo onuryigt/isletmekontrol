@@ -162,16 +162,22 @@ export function TerminalApp({
   const lastKnown = useCallback(
     async (id: string): Promise<Ticket | null> => {
       const open = rt.outbox.entries().find((e) => e.ticketId === id && e.kind === 'OPEN');
-      if (open) return rt.localTicket(open);
-      return rt.engine.knownTicket(id) ?? (await rt.snapshots.ticket(id));
+      const known = open ? rt.localTicket(open) : rt.engine.knownTicket(id) ?? (await rt.snapshots.ticket(id));
+      if (!known) return null;
+      const [allowed] = await rt.snapshots.visibleCached(home.terminal.id, membershipId, [known]);
+      return allowed ?? null;
     },
-    [rt],
+    [rt, home.terminal.id, membershipId],
   );
 
   const openTicket = useCallback(
     async (t: { id: string }) => {
       const local = rt.outbox.entries().find((e) => e.ticketId === t.id && e.kind === 'OPEN');
-      if (local) return setView({ kind: 'sale', ticket: rt.localTicket(local), key: ++viewSeq });
+      if (local) {
+        const known = await lastKnown(t.id);
+        if (known) setView({ kind: 'sale', ticket: known, key: ++viewSeq });
+        return;
+      }
       try {
         if (rt.offline) throw new TypeError('Çevrimdışı');
         const fresh = await api.getTicket(t.id);
