@@ -32,7 +32,7 @@ export const costBranches = (tx: Tx, businessId?: string): Promise<BranchRef[]> 
 const AUDIT_COST_KEYS = ['unitCost', 'previousCost', 'unitCostBefore', 'unitCostAfter', 'cost', 'diffAmount', 'totalAmount', 'grandTotal', 'valueBefore', 'priceDeviations', 'extraCostChanges', 'priceChanges', 'markupBp', 'closingValue', 'cogsValue', 'wasteValue'];
 
 /** Alış belgesinde alınan malın fiyatını veren alanlar: belge ve satır tutarları. */
-const INVOICE_COST_KEYS = ['grandTotal', 'settlementDiscount', 'invoiceDiscount', 'shipping', 'rounding', 'allocated', 'unitPrice', 'lineDiscount', 'lineTotal', 'overAmount', 'effects', 'amount', 'invoiceTotal', 'payableAmount'];
+const INVOICE_COST_KEYS = ['grandTotal', 'settlementDiscount', 'invoiceDiscount', 'shipping', 'rounding', 'allocated', 'unitPrice', 'lineDiscount', 'lineTotal', 'overAmount', 'effects', 'amount', 'acceptedAmount', 'invoiceTotal', 'payableAmount'];
 /** İzin kaydında kişinin izin türü (ör. hastalık) ve yazılan neden. */
 const LEAVE_PRIVATE_KEYS = ['type', 'note'];
 /** Eğitimde kişiye verilen puan. */

@@ -1,7 +1,7 @@
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 
-import { MAX_AMOUNT, MAX_INSTALLMENTS } from './party-relations.calc';
+import { DISPUTE_REASONS, disputeReason, type DisputeReasonCode, type DisputeSettlement, MAX_AMOUNT, MAX_INSTALLMENTS } from './party-relations.calc';
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MSG = { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' };
@@ -91,16 +91,45 @@ export class ExportQueryDto {
   @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
 }
 
+export class DisputeLineDto {
+  /** Faturanın kalemi. */
+  @IsUUID() lineId!: string;
+  /** İtiraz edilen miktar; yazılmaz ve tutar da yoksa kalemin kalanı. */
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 3 }, { message: 'Miktar en çok üç ondalık hane alır.' }) @Min(0.001) @Max(10_000_000) quantity?: number;
+  /** KDV dahil tutar; yazılmazsa miktarın faturadaki karşılığı. */
+  @IsOptional() @IsInt() @Min(1) @Max(MAX_AMOUNT) amount?: number;
+}
+
 export class CreateDisputeDto {
   @IsIn(['US', 'PARTY']) raisedBy!: 'US' | 'PARTY';
-  @IsString() @Length(3, 1000, { message: 'Gerekçe en az 3 karakter olmalı.' }) reason!: string;
-  /** Boşsa faturanın tamamı. */
+  @IsOptional() @IsIn(DISPUTE_REASONS.map((r) => r.code)) reasonCode?: DisputeReasonCode;
+  /** Hazır sebep seçilmediyse ya da sebep açıklama istiyorsa zorunlu. */
+  @ValidateIf((o: CreateDisputeDto) => !o.reasonCode || !!disputeReason(o.reasonCode)?.needsNote || !!o.reason) @IsString() @Length(3, 1000, { message: 'Gerekçe en az 3 karakter olmalı.' }) reason?: string;
+  /** Kalem seçilmediyse itiraz edilen tutar; o da boşsa faturanın tamamı. */
   @IsOptional() @IsInt() @Min(1) @Max(MAX_AMOUNT) amount?: number;
+  @IsOptional() @IsArray() @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => DisputeLineDto) lines?: DisputeLineDto[];
+}
+
+export class AcceptedLineDto {
+  @IsUUID() lineId!: string;
+  @IsInt() @Min(1) @Max(MAX_AMOUNT) amount!: number;
 }
 
 export class ResolveDisputeDto {
   @IsIn(['ACCEPTED', 'REJECTED']) outcome!: 'ACCEPTED' | 'REJECTED';
   @IsString() @Length(3, 1000, { message: 'Çözüm notu en az 3 karakter olmalı.' }) note!: string;
+  /** Kabulde açılacak belge. Yazılmazsa şubeler arası faturada fark faturası kesilir, cari faturasında belge açılmaz. */
+  @IsOptional() @IsIn(['RETURN', 'PRICE_DIFFERENCE', 'NONE']) settlement?: DisputeSettlement;
+  /** Bir kısmı kabul edilirse: kalemler (kalem seçilmiş itirazda) ya da toplam tutar. */
+  @IsOptional() @IsArray() @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => AcceptedLineDto) lines?: AcceptedLineDto[];
+  @IsOptional() @IsInt() @Min(1) @Max(MAX_AMOUNT) amount?: number;
+  /** Cari faturasında açılan belgenin numarası ve tarihi (tarih yazılmazsa bugün). */
+  @IsOptional() @IsString() @Length(1, 60) documentNo?: string;
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) documentDate?: string;
+}
+
+export class DisputeMessageDto {
+  @IsString() @Length(1, 1000) body!: string;
 }
 
 export class DisputeListQueryDto {

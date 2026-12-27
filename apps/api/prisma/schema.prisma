@@ -4654,6 +4654,8 @@ model LedgerInvoiceLine {
   stockUnitId    String?  @map("stock_unit_id") @db.Uuid
   /// İade kaleminin asıl faturadaki kalemi.
   returnOfLineId String?  @map("return_of_line_id") @db.Uuid
+  /// Fark faturasının asıl kalemi: tutar düşer, miktar geri gitmez.
+  differenceOfLineId String? @map("difference_of_line_id") @db.Uuid
   /// miktar x birim fiyat (kuruş).
   gross          Int
   /// Satır iskontosu (fiyatla aynı esasta).
@@ -14048,12 +14050,58 @@ model LedgerInvoiceDispute {
   partyReplyNote String?   @map("party_reply_note")
   partyReplyName String?   @map("party_reply_name")
   partyRepliedAt DateTime? @map("party_replied_at")
+  /// isletme-117: hazır sebep, itiraz edilen kalemler ve kabulün belgesi.
+  reasonCode                 String? @map("reason_code")
+  lines                      Json    @default("[]")
+  /// Karşı taraf kendi şubemizse onun belgesi ve şubesi; itirazı o taraf sonuçlandırır.
+  counterInvoiceId           String? @map("counter_invoice_id") @db.Uuid
+  counterBranchId            String? @map("counter_branch_id") @db.Uuid
+  counterBusinessId          String? @map("counter_business_id") @db.Uuid
+  /// RETURN | PRICE_DIFFERENCE | NONE
+  settlement                 String?
+  acceptedAmount             Int?    @map("accepted_amount")
+  settlementInvoiceId        String? @map("settlement_invoice_id") @db.Uuid
+  counterSettlementInvoiceId String? @map("counter_settlement_invoice_id") @db.Uuid
 
   @@index([accountId])
   @@index([invoiceId])
   @@index([partyId, status])
   @@index([businessId, status])
   @@map("ledger_invoice_disputes")
+}
+
+/// Fatura itirazında iki tarafın yazışması. side: RAISER | ISSUER
+model LedgerDisputeMessage {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  disputeId     String   @map("dispute_id") @db.Uuid
+  side          String
+  body          String
+  createdById   String?  @map("created_by_id") @db.Uuid
+  createdByName String   @map("created_by_name")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@index([disputeId, createdAt])
+  @@map("ledger_dispute_messages")
+}
+
+/// Fatura itirazının kanıtı (DISPUTE) ya da ekstre itirazının dosyası (STATEMENT).
+model FinanceCaseFile {
+  id             String   @id @default(uuid()) @db.Uuid
+  accountId      String   @map("account_id") @db.Uuid
+  ownerType      String   @map("owner_type")
+  ownerId        String   @map("owner_id") @db.Uuid
+  storageKey     String   @map("storage_key")
+  fileName       String   @map("file_name")
+  mimeType       String   @map("mime_type")
+  sizeBytes      Int      @map("size_bytes")
+  uploadedById   String?  @map("uploaded_by_id") @db.Uuid
+  uploadedByName String   @map("uploaded_by_name")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@index([ownerType, ownerId])
+  @@index([accountId])
+  @@map("finance_case_files")
 }
 
 // ---- Anlaşmalı şirket / kurumsal yemek (t-paket): cari hesap üstüne şirket, çalışan ve kullanım ----
@@ -15392,6 +15440,9 @@ model FranchiseStatementAck {
   note           String?
   userId         String   @map("user_id") @db.Uuid
   userName       String   @map("user_name")
+  /// isletme-118: şubenin kendi bakiyesi ve hatalı bulduğu hareketler.
+  reportedBalance Int?    @map("reported_balance")
+  entryIds        Json    @default("[]") @map("entry_ids")
   createdAt      DateTime @default(now()) @map("created_at")
   updatedAt      DateTime @updatedAt @map("updated_at")
 

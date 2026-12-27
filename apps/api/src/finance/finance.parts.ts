@@ -1,3 +1,4 @@
+import { CaseFilesService } from './case-files';
 import { ClosingsService } from './closings.service';
 import { ExpensesService } from './expenses.service';
 import { FinanceDocumentStorage } from './finance-document-storage';
@@ -14,6 +15,7 @@ import { LedgerController } from './ledger.controller';
 import { OtherPaymentsService } from './other-payments.service';
 import { PartiesService } from './parties.service';
 import { PartyImportController } from './party-import.controller';
+import { InvoiceDisputesService } from './party-relations/invoice-disputes.service';
 import { PartyRelationsController } from './party-relations/party-relations.controller';
 import { PartyRelationsService } from './party-relations/party-relations.service';
 import { RecurringCostsService } from './recurring.service';
@@ -42,6 +44,8 @@ export const FINANCE_PROVIDERS = [
   InvoiceReturnsService,
   LedgerReportsService,
   PartyRelationsService,
+  CaseFilesService,
+  InvoiceDisputesService,
   StatementMailService,
   FinanceControlsService,
   DisputeMailService,

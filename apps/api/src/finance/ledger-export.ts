@@ -16,6 +16,10 @@ export async function ledgerExport(tx: Tx) {
     tagLinks: await tx.ledgerTagLink.findMany({ orderBy: { createdAt: 'asc' } }),
     vatGroups: await tx.vatGroup.findMany({ orderBy: [{ businessId: 'asc' }, { sortOrder: 'asc' }] }),
     invoices: invoices.map((i) => ({ ...i, lines: linesByInvoice.get(i.id) ?? [] })),
+    disputes: await tx.ledgerInvoiceDispute.findMany({ orderBy: { createdAt: 'asc' } }),
+    disputeMessages: await tx.ledgerDisputeMessage.findMany({ orderBy: { createdAt: 'asc' } }),
+    /** İtiraz dosyalarının kayıtları; dosyanın kendisi yer almaz. */
+    caseFiles: await tx.financeCaseFile.findMany({ omit: { storageKey: true }, orderBy: { createdAt: 'asc' } }),
     allocations: await tx.ledgerAllocation.findMany({ orderBy: { createdAt: 'asc' } }),
   };
 }

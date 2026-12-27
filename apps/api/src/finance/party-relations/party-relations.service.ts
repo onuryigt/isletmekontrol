@@ -13,11 +13,6 @@ import { letterPdf, letterPdfFilename } from './letter-pdf';
 import {
   directionOf,
   DIRECTION_LABEL,
-  DISPUTE_RAISED_BY_LABEL,
-  DISPUTE_STATUS_LABEL,
-  disputeAmountError,
-  DisputeRaisedBy,
-  DisputeStatus,
   INSTALLMENT_STATE_LABEL,
   installmentsError,
   installmentStates,
@@ -37,14 +32,11 @@ import {
 } from './party-relations.calc';
 import {
   CancelDto,
-  CreateDisputeDto,
   CreatePlanDto,
   CreatePromiseDto,
   CreateRoundDto,
-  DisputeListQueryDto,
   LetterResponseDto,
   PromiseListQueryDto,
-  ResolveDisputeDto,
   RoundListQueryDto,
   UpdateInstallmentsDto,
 } from './party-relations.dto';
@@ -53,8 +45,6 @@ import { accountLanguage } from '../../i18n/language';
 
 type Side = 'PAYABLE' | 'RECEIVABLE';
 const SIDE_LABEL: Record<Side, string> = { PAYABLE: 'Borcumuz (tedarikçi hesabı)', RECEIVABLE: 'Alacağımız (müşteri hesabı)' };
-/** İtirazı sonuçlandırabilenler (fatura onaylayan ya da finans yöneticisi). */
-export const DISPUTE_RESOLVERS = ['INVOICE_APPROVE', 'FINANCE_MANAGE'] as const satisfies readonly PermissionKey[];
 const TZ = 'Europe/Istanbul';
 const isUniqueViolation = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
 
@@ -803,170 +793,5 @@ export class PartyRelationsService {
       { roundId: id, cutoff: r.cutoffDate, letters: r.letters.length },
       [t(lang, 'Toplam'), '', '', '', tl(r.letters.reduce((a, l) => a + l.receivable, 0)), tl(r.letters.reduce((a, l) => a + l.payable, 0)), '', '', '', t(lang, '{n} cevap', { n: r.summary.answered }), '', tl(r.summary.differenceTotal), ''],
     );
-  }
-
-  // -------------------------------------------------------------------------
-  // Fatura itirazı
-  // -------------------------------------------------------------------------
-
-  private async invoiceFor(tx: Tx, access: Access, id: string, perms: readonly PermissionKey[]) {
-    const inv = await tx.ledgerInvoice.findUnique({
-      where: { id },
-      select: { id: true, businessId: true, branchId: true, kind: true, status: true, isReturn: true, partyId: true, documentNo: true, documentDate: true, grandTotal: true, deletedAt: true },
-    });
-    if (!inv || inv.deletedAt) throw new NotFoundException('Fatura bulunamadı.');
-    if (!perms.some((p) => access.coversBranch(p, { id: inv.branchId, businessId: inv.businessId }))) throw new ForbiddenException('Bu fatura yetki alanınızda değil.');
-    return inv;
-  }
-
-  private disputeView(d: Prisma.LedgerInvoiceDisputeGetPayload<object>, inv?: { documentNo: string; documentDate: Date; kind: string; grandTotal: number; status: string } | null, partyName?: string | null) {
-    const status = d.status as DisputeStatus;
-    return {
-      id: d.id,
-      invoiceId: d.invoiceId,
-      partyId: d.partyId,
-      partyName: partyName ?? null,
-      branchId: d.branchId,
-      raisedBy: d.raisedBy as DisputeRaisedBy,
-      raisedByLabel: DISPUTE_RAISED_BY_LABEL[d.raisedBy as DisputeRaisedBy],
-      reason: d.reason,
-      amount: d.amount,
-      status,
-      statusLabel: DISPUTE_STATUS_LABEL[status],
-      resolutionNote: d.resolutionNote,
-      resolvedAt: d.resolvedAt,
-      resolvedByName: d.resolvedByName,
-      createdByName: d.createdByName,
-      createdAt: d.createdAt,
-      /** Kabul edilen itirazda bakiye kendiliğinden değişmez: iade ya da fark belgesi gerekir. */
-      followUp: status === 'ACCEPTED' ? 'Kabul edilen tutar için iade faturası ya da fark belgesi düzenleyin; itiraz bakiyeyi kendiliğinden değiştirmez.' : null,
-      // u-muhasebe B15: tedarikçiye gönderim ve bağlantıdan gelen cevap.
-      emailedAt: d.emailedAt,
-      emailedTo: d.emailedTo,
-      emailCount: d.emailCount,
-      linkOpenedAt: d.linkOpenedAt,
-      partyReply: d.partyReply as 'ACCEPTED' | 'REJECTED' | null,
-      partyReplyNote: d.partyReplyNote,
-      partyReplyName: d.partyReplyName,
-      partyRepliedAt: d.partyRepliedAt,
-      invoice: inv
-        ? { documentNo: inv.documentNo, documentDate: dayOf(inv.documentDate), kind: inv.kind, kindLabel: inv.kind === 'PURCHASE' ? 'Alış faturası' : 'Satış faturası', grandTotal: inv.grandTotal, status: inv.status }
-        : null,
-    };
-  }
-
-  /** Faturanın itirazları ve açık itiraz var mı (fatura ayrıntısında rozet için). */
-  invoiceDisputes(access: Access, invoiceId: string) {
-    requireAny(access, LEDGER_READERS);
-    return this.db.run(access, async (tx) => {
-      const inv = await this.invoiceFor(tx, access, invoiceId, LEDGER_READERS);
-      const rows = await tx.ledgerInvoiceDispute.findMany({ where: { invoiceId }, orderBy: { createdAt: 'desc' } });
-      const branch = { id: inv.branchId, businessId: inv.businessId };
-      return {
-        items: rows.map((d) => this.disputeView(d)),
-        open: rows.find((d) => d.status === 'OPEN') ? this.disputeView(rows.find((d) => d.status === 'OPEN')!) : null,
-        canDispute: (inv.kind === 'SALES' || inv.kind === 'PURCHASE') && PARTY_WRITERS.some((p) => access.coversBranch(p, branch)),
-        canResolve: DISPUTE_RESOLVERS.some((p) => access.coversBranch(p, branch)),
-      };
-    });
-  }
-
-  createDispute(access: Access, invoiceId: string, dto: CreateDisputeDto) {
-    requireAny(access, PARTY_WRITERS);
-    return this.db.run(access, async (tx) => {
-      const inv = await this.invoiceFor(tx, access, invoiceId, PARTY_WRITERS);
-      if (inv.kind !== 'SALES' && inv.kind !== 'PURCHASE') throw new BadRequestException('Yalnız alış ve satış faturasına itiraz kaydedilir.');
-      if (inv.status === 'CANCELLED' || inv.status === 'REJECTED') throw new BadRequestException('İptal edilmiş ya da reddedilmiş faturaya itiraz kaydedilmez.');
-      const amount = dto.amount ?? inv.grandTotal;
-      const error = disputeAmountError(amount, inv.grandTotal);
-      if (error) throw new BadRequestException(error);
-      const reason = clean(dto.reason);
-      if (!reason || reason.length < 3) throw new BadRequestException('Gerekçe en az 3 karakter olmalı.');
-      const open = await tx.ledgerInvoiceDispute.count({ where: { invoiceId, status: 'OPEN' } });
-      if (open) throw new ConflictException({ statusCode: 409, code: 'DISPUTE_OPEN', message: 'Bu faturada açık bir itiraz var; önce onu sonuçlandırın.' });
-      let row;
-      try {
-        row = await tx.ledgerInvoiceDispute.create({
-          data: {
-            accountId: access.accountId,
-            businessId: inv.businessId,
-            branchId: inv.branchId,
-            invoiceId,
-            partyId: inv.partyId,
-            raisedBy: dto.raisedBy,
-            reason,
-            amount,
-            createdById: access.membershipId,
-            createdByName: await actorName(tx, access),
-          },
-        });
-      } catch (e) {
-        if (isUniqueViolation(e)) throw new ConflictException({ statusCode: 409, code: 'DISPUTE_OPEN', message: 'Bu faturada açık bir itiraz var; önce onu sonuçlandırın.' });
-        throw e;
-      }
-      await audit(tx, access, {
-        action: 'ledger.invoice_dispute_opened',
-        entityType: 'LEDGER_INVOICE',
-        entityId: invoiceId,
-        meta: { disputeId: row.id, kind: inv.kind, documentNo: inv.documentNo, raisedBy: dto.raisedBy, amount, invoiceTotal: inv.grandTotal },
-      });
-      return this.disputeView(row, inv);
-    });
-  }
-
-  resolveDispute(access: Access, id: string, dto: ResolveDisputeDto) {
-    requireAny(access, DISPUTE_RESOLVERS);
-    return this.db.run(access, async (tx) => {
-      const d = await tx.ledgerInvoiceDispute.findUnique({ where: { id } });
-      if (!d) throw new NotFoundException('İtiraz bulunamadı.');
-      if (!DISPUTE_RESOLVERS.some((p) => access.coversBranch(p, { id: d.branchId, businessId: d.businessId }))) throw new ForbiddenException('Bu itiraz yetki alanınızda değil.');
-      if (d.status !== 'OPEN') throw new ConflictException('İtiraz zaten sonuçlanmış.');
-      const note = clean(dto.note);
-      if (!note || note.length < 3) throw new BadRequestException('Çözüm notu en az 3 karakter olmalı.');
-      const updated = await tx.ledgerInvoiceDispute.update({
-        where: { id },
-        data: { status: dto.outcome, resolutionNote: note, resolvedAt: this.now(), resolvedById: access.membershipId, resolvedByName: await actorName(tx, access) },
-      });
-      const inv = await tx.ledgerInvoice.findUnique({ where: { id: d.invoiceId }, select: { documentNo: true, documentDate: true, kind: true, grandTotal: true, status: true } });
-      await audit(tx, access, {
-        action: 'ledger.invoice_dispute_resolved',
-        entityType: 'LEDGER_INVOICE',
-        entityId: d.invoiceId,
-        meta: { disputeId: id, kind: inv?.kind, documentNo: inv?.documentNo, outcome: dto.outcome, amount: d.amount },
-      });
-      return this.disputeView(updated, inv);
-    });
-  }
-
-  private async disputeRows(tx: Tx, where: Prisma.LedgerInvoiceDisputeWhereInput) {
-    const rows = await tx.ledgerInvoiceDispute.findMany({ where, orderBy: [{ status: 'asc' }, { createdAt: 'desc' }], take: 1000 });
-    const [invoices, parties] = await Promise.all([
-      tx.ledgerInvoice.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.invoiceId))] } }, select: { id: true, documentNo: true, documentDate: true, kind: true, grandTotal: true, status: true } }),
-      tx.ledgerParty.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.partyId).filter((x): x is string => !!x))] } }, select: { id: true, name: true } }),
-    ]);
-    const inv = new Map(invoices.map((i) => [i.id, i]));
-    const names = new Map(parties.map((p) => [p.id, p.name]));
-    return rows.map((r) => this.disputeView(r, inv.get(r.invoiceId) ?? null, r.partyId ? names.get(r.partyId) : null));
-  }
-
-  partyDisputes(access: Access, partyId: string) {
-    requireAny(access, LEDGER_READERS);
-    return this.db.run(access, async (tx) => {
-      const p = await this.party(tx, access, partyId, LEDGER_READERS);
-      const scope = await ledgerScope(tx, access, LEDGER_READERS, { businessId: p.businessId });
-      const items = await this.disputeRows(tx, { partyId: p.id, branchId: { in: scope.branchIds } });
-      return { items, open: items.filter((i) => i.status === 'OPEN').length, openAmount: items.filter((i) => i.status === 'OPEN').reduce((a, i) => a + i.amount, 0) };
-    });
-  }
-
-  /** İtirazlı fatura listesi (varsayılan: açık itirazlar). */
-  disputeList(access: Access, q: DisputeListQueryDto) {
-    requireAny(access, LEDGER_READERS);
-    return this.db.run(access, async (tx) => {
-      const scope = await ledgerScope(tx, access, LEDGER_READERS, { businessId: q.businessId });
-      const status = q.status ?? 'OPEN';
-      const items = await this.disputeRows(tx, { branchId: { in: scope.branchIds }, ...(status === 'ALL' ? {} : { status }) });
-      return { items, totals: { count: items.length, amount: items.reduce((a, i) => a + i.amount, 0) } };
-    });
   }
 }

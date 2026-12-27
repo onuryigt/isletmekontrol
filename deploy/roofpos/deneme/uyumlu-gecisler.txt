@@ -73,3 +73,5 @@
 20270301279900_uygulama_kuponu b4dbe5997bd677d8dd74605fd9faa3b82fee61d316d68a49f3fda98899587913
 # Yalnız boş değerli yeni sütunlar; eski sürüm okumaz. Eski sürüme dönülecekse kategori oranlı ve şubeye özel indirimler pasife alınır (docs/sozlesme/indirim-kapsami.md).
 20270301280000_indirim_kapsami ab215b59cf88d7b889c06a8c833afe7f9164fb9142ae99a00d7b96a939276f73
+# İki yeni tablo, boş değerli sütunlar ve yalnız genişleyen kural; eski sürüm fark faturasını iade gibi okur (docs/sozlesme/merkez-faturasina-itiraz.md).
+20270301280100_merkez_itirazi 958ba90cf196f249110bea9a13549200ed4412d016b5094e8aa4c7a7a6b01dee

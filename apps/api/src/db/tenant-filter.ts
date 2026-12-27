@@ -186,6 +186,8 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   LedgerStatementRound: 'accountId',
   LedgerStatementLetter: 'accountId',
   LedgerInvoiceDispute: 'accountId',
+  LedgerDisputeMessage: 'accountId',
+  FinanceCaseFile: 'accountId',
   StockUnit: 'accountId',
   StockWarehouse: 'accountId',
   StockCategory: 'accountId',
