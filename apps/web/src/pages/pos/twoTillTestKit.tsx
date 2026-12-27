@@ -305,7 +305,8 @@ export async function tekFisKontrolu(s: Sahne, ticketId: string, opId: string) {
 export async function odemeler(kasa: Kasa, ticketId?: string): Promise<{ opId: string; kasa: string; tutar: number; kart: boolean }[]> {
   const db = createPosDb(kasa.depo);
   try {
-    const all = await db.getAll<Json>('outbox');
+    // Kuyruk okunurken ana kasanın bildirimi iki ekranı da güncelleyebilir.
+    const all = await act(async () => db.getAll<Json>('outbox'));
     return all
       .filter((e) => e.cmd?.type === 'PAY' && (!ticketId || e.ticketId === ticketId))
       .map((e) => ({ opId: e.opId, kasa: e.relayed ? e.origin?.terminalId ?? e.terminalId : e.terminalId, tutar: e.cmd.amount, kart: !!e.cmd.matchLater }));
