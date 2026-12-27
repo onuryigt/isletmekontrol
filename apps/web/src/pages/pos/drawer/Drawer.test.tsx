@@ -21,11 +21,11 @@ const state: State = {
   closed: false, suggested: 200, canReport: true, canApprove: false, canOpenDrawer: true, control, people: [], terminals: [],
   expenses: [], categories: [{ id: 'cat', name: 'Sarf' }], denominations: [50000,50], timeline: [],
 };
-function show(initial: DrawerView, changes: Partial<State> = {}) {
+function show(initial: DrawerView, changes: Partial<State> = {}, openingPresets?: number[]) {
   const lock = vi.fn();
   const post = vi.fn().mockResolvedValue({ id: 'g' });
   const get = vi.fn().mockResolvedValue({ ...state, ...changes });
-  const view = render(<Drawer api={{ drawer: { get, post } } as unknown as PosApi} memberId="u" initial={initial} dismiss={vi.fn()} lock={lock}
+  const view = render(<Drawer openingPresets={openingPresets} api={{ drawer: { get, post } } as unknown as PosApi} memberId="u" initial={initial} dismiss={vi.fn()} lock={lock}
     onDayEnd={async request => view.rerender(<ClosingResult data={await request} dismiss={lock}/>)}/>);
   return { post, get, lock };
 }
@@ -45,6 +45,20 @@ describe('Kasa ekranı', () => {
       expect(dismiss).toHaveBeenCalledOnce();
     } finally { view.unmount(); vi.useRealTimers(); }
   });
+  it('hazır açılış tutarı öneriyi kendiliğinden değiştirmez ve onaydan önce istek göndermez', async () => {
+    const { post } = show('cash', { session: null }, [0, 50025]);
+    const input = await screen.findByLabelText('Açılış tutarı (₺)');
+    expect(input).toHaveValue('2,00');
+    fireEvent.click(screen.getByRole('button', { name: '₺0,00' }));
+    expect(input).toHaveValue('0,00');
+    fireEvent.click(screen.getByRole('button', { name: '₺500,25' }));
+    expect(input).toHaveValue('500,25');
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Kasayı aç'));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/drawers/d/open', { opening: 50025 }));
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
   it('önceki kapanıştan tutar önerir ve değişikliği kuruşla yollar', async () => {
     const { post } = show('cash',{ session: null });
     const input = await screen.findByLabelText('Açılış tutarı (₺)');
