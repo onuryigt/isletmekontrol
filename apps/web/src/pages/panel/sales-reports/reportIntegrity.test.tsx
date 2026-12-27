@@ -328,11 +328,11 @@ it('ürün maliyeti İngilizcede ağırlıklı ortalamayı son alış fiyatı ol
       'GET /sales-reports/options': { categories:[], platforms:[], methods:[] },
       'GET /sales-reports/sell-counts': {
         ...entry, columns:[{key:'name',label:'Name',kind:'text'}], rows:[{name:'Coffee'}],
-        costInfo:{state:'OK', method:'AVERAGE', byBranch:true, text:'Şube ortalaması', coveredLines:2,
+        costInfo:{state:'OK', method:'AVERAGE', byBranch:true, fallbackIngredients:3, text:'Şube ortalaması', coveredLines:2,
           totalLines:2, uncoveredRevenue:0, missingCount:0, missing:[]},
       },
     },
   });
-  expect(await screen.findByText(/Weighted average/)).toBeVisible();
+  expect(await screen.findByText(/weighted average.*branch's own purchases.*Ingredients without an average: 3.*2\/2/i)).toBeVisible();
   expect(screen.queryByText(/Last purchase price/i)).toBeNull();
 });

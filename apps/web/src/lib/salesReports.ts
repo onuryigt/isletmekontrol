@@ -78,6 +78,7 @@ export interface ReportChart {
 }
 
 export interface ProductCostInfo {
+  fallbackIngredients?: number;
   method?: 'AVERAGE' | 'LAST' | 'MIXED' | null;
   byBranch?: boolean | null;
   state: 'OK' | 'NO_PERMISSION' | 'STOCK_OFF' | 'MIXED_CURRENCY';

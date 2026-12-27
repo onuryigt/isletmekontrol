@@ -24,11 +24,18 @@ function summaryText(info: ProductCostInfo) {
     case 'STOCK_OFF': return t('Maliyet için stok modülü açık olmalıdır.');
     case 'MIXED_CURRENCY': return t('Şubelerin para birimi farklı. Maliyet ve kârı görmek için tek işletme seçin.');
     case 'OK': {
-      const method = info.method === 'AVERAGE' ? t('Ağırlıklı ortalama')
-        : info.method === 'LAST' ? t('Son alış fiyatı')
-        : info.method === 'MIXED' ? t('İşletmeler') : t('Bilinmiyor');
-      return [t('Maliyet'), method, info.byBranch ? t('Şubeye göre') : null,
-        t('Hesaplanan') + ' ' + info.coveredLines + '/' + info.totalLines].filter(Boolean).join(' · ');
+      const vars = { bilinen: info.coveredLines, toplam: info.totalLines, yedek: info.fallbackIngredients ?? '—' };
+      if (info.method === 'MIXED' || info.byBranch === null)
+        return t('Tahmini maliyet: her işletmenin kendi maliyet yöntemi ve bugünkü reçete. Ortalaması olmayan malzeme: {yedek}. Maliyeti bilinen kalem {bilinen}/{toplam}.', vars);
+      if (info.method === 'AVERAGE')
+        return info.byBranch
+          ? t('Tahmini maliyet: satış günündeki ağırlıklı ortalama (şubenin kendi alışları) ve bugünkü reçete. Ortalaması olmayan malzeme: {yedek}. Maliyeti bilinen kalem {bilinen}/{toplam}.', vars)
+          : t('Tahmini maliyet: satış günündeki ağırlıklı ortalama ve bugünkü reçete. Ortalaması olmayan malzeme: {yedek}. Maliyeti bilinen kalem {bilinen}/{toplam}.', vars);
+      if (info.method === 'LAST')
+        return info.byBranch
+          ? t('Tahmini maliyet: satış günündeki son alış fiyatı (şubenin kendi alışları) ve bugünkü reçete. Maliyeti bilinen kalem {bilinen}/{toplam}.', vars)
+          : t('Tahmini maliyet: satış günündeki son alış fiyatı ve bugünkü reçete. Maliyeti bilinen kalem {bilinen}/{toplam}.', vars);
+      return t('Maliyet bilgisi bu raporda sunulmuyor.');
     }
     default: return t('Maliyet bilgisi bu raporda sunulmuyor.');
   }
