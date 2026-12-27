@@ -28,6 +28,24 @@ async function holdSales(tx: Tx, accountId: string, saleIds: string[]): Promise<
 }
 
 /**
+ * Kazanımı bir kez yazılmış satışın üyesi, telefonu sonra başkasına geçse de değişmez: iade ya da yeniden açma eski
+ * sahibinin puanını yeni sahibine taşımaz. Müşteri kazanımdan sonra yeniden seçildiyse seçim geçerlidir. Satış → üye kimliği.
+ */
+async function firstEarners(tx: Tx, sales: { id: string; businessId: string; customerRef: string | null }[]): Promise<Map<string, string>> {
+  const byPhone = sales.filter((s) => s.customerRef?.startsWith('p:'));
+  if (!byPhone.length) return new Map();
+  const rows = await tx.$queryRaw<{ saleId: string; memberId: string }[]>(Prisma.sql`
+    SELECT s.id AS "saleId", e.member_id AS "memberId" FROM sales s
+      JOIN LATERAL (SELECT x.member_id, x.created_at FROM loyalty_transactions x WHERE x.sale_id = s.id AND x.kind = 'EARN' ORDER BY x.created_at DESC, x.id DESC LIMIT 1) e ON true
+      LEFT JOIN pos_tickets t ON t.sale_id = s.id
+    WHERE s.id = ANY(${byPhone.map((s) => s.id)}::uuid[])
+      AND EXISTS (SELECT 1 FROM loyalty_member_phones o WHERE o.member_id = e.member_id AND o.business_id = s.business_id AND 'p:' || o.phone_hash = s.customer_ref)
+      AND NOT EXISTS (SELECT 1 FROM pos_ticket_events v WHERE v.ticket_id = t.id AND v.created_at > e.created_at
+        AND (v.type = 'SET_CUSTOMER' OR (v.type = 'RESERVATION' AND v.payload->>'customer' = 'true')))`);
+  return new Map(rows.map((r) => [r.saleId, r.memberId]));
+}
+
+/**
  * Kasadan gelen fişte müşteri alanı (telefon ya da kart kodu) doluysa
  * sadakat puanı kendiliğinden yazılır (55. aşama). Fiş değişirse kazanım
  * yeniden hesaplanır; fiş iptal edilir ya da içe aktarma geri alınırsa
@@ -72,20 +90,23 @@ export class LoyaltySalesService implements OnModuleInit, OnModuleDestroy {
       const frozenOf = new Map(tickets.map((t) => [t.id, t.loyaltySnapshot as { mode: string; memberId: string; points: number } | null]));
       const phoneRefs = sales.filter((s) => s.customerRef?.startsWith('p:')).map((s) => (s.customerRef as string).slice(2));
       const codeRefs = sales.filter((s) => s.customerRef?.startsWith('c:')).map((s) => (s.customerRef as string).slice(2));
+      const earners = await firstEarners(tx, sales);
       const members = phoneRefs.length || codeRefs.length
         ? await tx.loyaltyMember.findMany({
-            where: { deletedAt: null, archivedAt: null, frozenAt: null, OR: [{ phoneHash: { in: phoneRefs } }, { code: { in: codeRefs } }] },
+            where: { deletedAt: null, archivedAt: null, frozenAt: null, OR: [{ phoneHash: { in: phoneRefs } }, { code: { in: codeRefs } }, { id: { in: [...earners.values()] } }] },
           })
         : [];
-      const memberOf = (businessId: string, ref: string | null) => {
+      const memberOf = ({ id, businessId, customerRef: ref }: { id: string; businessId: string; customerRef: string | null }) => {
         if (!ref) return undefined;
+        const earner = earners.get(id);
+        if (earner) return members.find((m) => m.id === earner);
         const v = ref.slice(2);
         return members.find((m) => m.businessId === businessId && (ref.startsWith('p:') ? m.phoneHash === v : m.code === v));
       };
       const existingOf = new Map(existing.map((t) => [t.saleId as string, t]));
       for (const s of sales) {
         const cur = existingOf.get(s.id);
-        const found = s.status === 'COMPLETED' && s.type === 'SALE' ? memberOf(s.businessId, s.customerRef) : undefined;
+        const found = s.status === 'COMPLETED' && s.type === 'SALE' ? memberOf(s) : undefined;
         // Kendi programı olan şubenin satışı yalnız o programa yazılır. Yazılmış kazanım, yazıldığı programda kalır.
         const pool = cur && cur.memberId === found?.id ? cur.programBranchId : owns.has(s.branchId) ? s.branchId : null;
         const main = programOf.get(s.businessId);
