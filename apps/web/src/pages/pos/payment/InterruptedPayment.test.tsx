@@ -1168,3 +1168,47 @@ it.each(['onay', 'hesap değişti'] as const)('diğer sekme ayırmayı sildiyse 
     expect(await b.printReviews.list('k')).toHaveLength(1);
   } finally { a.stop(); b.stop(); }
 });
+
+it.each(['VOIDED', 'RETURNED'])('yöntemi düzeltilip %s olan ödeme kayıp işlemi çözer, yeniden tahsil edilmez', async status => {
+  const { rt, query, abandon } = await setup();
+  const payment = { ...transferredPayment.payment, paymentMethodId: 'cash', status };
+  const ticket = { ...paid.ticket, payments: [payment], remaining: 3500 };
+  const result = { ...paid, ticketId: 't', type: 'PAY', ticket, payment };
+  const entry = { ...transferredRow, label: 'Kart' };
+  await rt.rememberLostOp(entry);
+  for (const change of [{ clientOpId: 'x' }, { ticketId: undefined }, { payment: { ...payment, id: 'x' } },
+    { payment: { ...payment, paymentMethodId: 'third' } }, { payment: { ...payment, amount: 3501 } },
+    { ticket: { ...ticket, payments: [{ ...payment, tip: 0 }] } }]) {
+    query.mockResolvedValue({ ...result, ...change });
+    expect(await rt.inspectPaymentReview(entry, 'first')).toBe('unknown');
+    await rt.checkLostOps();
+    expect(rt.hasLostPayment('t')).toBe(true);
+  }
+  query.mockResolvedValue(result);
+  expect(await rt.inspectPaymentReview(entry, 'first')).toBe(status === 'RETURNED' ? 'reversed' : 'failed');
+  await rt.checkLostOps();
+  expect(rt.hasLostPayment('t')).toBe(false);
+  expect(abandon).not.toHaveBeenCalled();
+});
+
+it.each(['VOIDED', 'RETURNED'])('gizli adisyonda %s tahsil edildi diye gösterilmez', async status => {
+  const { rt, query } = await setup();
+  const events = vi.fn();
+  rt.onUi(events);
+  query.mockResolvedValue({ ...transferredPayment, payment: { ...transferredPayment.payment, status } });
+  expect(await rt.inspectPaymentReview(transferredRow, 'first')).toBe(status === 'RETURNED' ? 'reversed' : 'failed');
+  expect(events).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'toast', text: expect.stringMatching(/Ödeme işlendi/) }));
+});
+
+it.each(['SUCCESS', 'VOIDED', 'RETURNED'])('devredilen ve yöntemi değişen %s yalnız ilk yöntem kanıtıyla çözülür', async status => {
+  const { rt, query, abandon } = await setup();
+  const payment = { ...transferredPayment.payment, paymentMethodId: 'cash', status };
+  for (const change of [{}, { originalPaymentMethodId: 'other' }, { originalPaymentMethodId: 'card', tip: 0 }]) {
+    query.mockResolvedValue({ ...transferredPayment, payment: { ...payment, ...change } });
+    expect(await rt.inspectPaymentReview(transferredRow, 'first')).toBe('unknown');
+  }
+  query.mockResolvedValue({ ...transferredPayment, payment: { ...payment, originalPaymentMethodId: 'card' } });
+  expect(await rt.inspectPaymentReview(transferredRow, 'first')).toBe(
+    status === 'SUCCESS' ? 'recorded' : status === 'RETURNED' ? 'reversed' : 'failed');
+  expect(abandon).not.toHaveBeenCalled();
+});

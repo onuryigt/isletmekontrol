@@ -1689,11 +1689,12 @@ export class OfflineRuntime {
     const reported = returned || !!row.returnedBy;
     const reversed = status.payment?.status === 'RETURNED' || (reported && status.payment?.status === 'VOIDED');
     if (reported && status.applied && !reversed) return 'reviewReturn';
-    if (reversed) {
+    // Yöntemi olan satırın kanıtı aşağıda görünür veya devredilmiş adisyona göre doğrulanır.
+    if (reversed && !row.methodId) {
       const payment = status.payment;
       const matches = status.ticket?.payments?.filter(p => p.id === payment?.id);
-      if (!payment?.id || (!row.methodId && (row.card || row.external || payment.kind !== 'CASH' || status.ticketId !== ticketId)) || status.abandoned || (status.type && status.type !== 'PAY') ||
-          !matches || matches.length !== 1 || (row.methodId ? matches[0].paymentMethodId !== row.methodId : matches[0].kind !== 'CASH') ||
+      if (!payment?.id || row.card || row.external || payment.kind !== 'CASH' || status.ticketId !== ticketId || status.abandoned || (status.type && status.type !== 'PAY') ||
+          !matches || matches.length !== 1 || matches[0].kind !== 'CASH' ||
           matches[0].amount !== row.amount || matches[0].status !== payment.status) return 'unknown';
     }
     if ((status.ticketId && status.ticketId !== ticketId) || (status.ticket && status.ticket.id !== ticketId)) return 'unknown';
@@ -1725,8 +1726,9 @@ export class OfflineRuntime {
       // Ana kasadaki ayırma için kalan tutar ve sürüm de gerekir. Gizli
       // yanıttan bu bilgileri tahmin edip ayırmayı kapatma.
       if (hold || !transferredPaymentProof(status, ticketId, row.methodId, row.amount, row.tip ?? row.recovery?.tip) ||
-          !await this.paymentTransferred(ticketId, row.opId, current, true)) return 'unknown';
-      return current() ? 'recorded' : 'unknown';
+          !await this.paymentTransferred(ticketId, row.opId, current, status.payment?.status === 'SUCCESS') || !current()) return 'unknown';
+      if (reversed) return 'reversed';
+      return status.payment?.status === 'VOIDED' ? 'failed' : 'recorded';
     }
     if (status.applied !== true || !status.ticket || !status.payment?.id || status.payment.amount !== row.amount) return 'unknown';
     // Ana kasaya gelen ayırma yalnız ödeme tutarını taşır. Bahşişi kaynak kasa doğrular.
@@ -1794,10 +1796,11 @@ export class OfflineRuntime {
         const transferred = transferredPaymentProof(st, op.ticketId, op.methodId, op.amount, op.tip);
         if (st.hidden && st.applied && !transferred) continue;
         if (!transferred && st.applied && op.methodId && !paymentProof(st, op.ticketId, op.methodId, op.amount, op.tip)) continue;
-        if (st.applied && (!st.payment?.id || !['SUCCESS', 'FAILED', 'VOIDED'].includes(st.payment.status) ||
+        if (st.applied && (!st.payment?.id || !['SUCCESS', 'FAILED', 'VOIDED', 'RETURNED'].includes(st.payment.status) ||
+          (st.payment.status === 'RETURNED' && !op.methodId) ||
           (op.amount !== undefined && op.amount !== st.payment.amount))) continue;
         if (transferred) {
-          if (!await this.paymentTransferred(op.ticketId, op.opId, current, true) || !current()) continue;
+          if (!await this.paymentTransferred(op.ticketId, op.opId, current, st.payment?.status === 'SUCCESS') || !current()) continue;
         } else if (st.applied === true && st.ticket?.id === op.ticketId) {
           await this.publishSettlement(st.ticket);
           this.ui({ type: 'toast', severity: 'warning', text: op.label + ' · İşlem kaydı bulundu. Yeniden tahsil etmeyin. Ödeme durumunu kontrol edin.' });

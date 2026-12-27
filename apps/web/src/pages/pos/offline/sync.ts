@@ -146,7 +146,7 @@ export interface OpStatus {
   type?: string;
   ticketId?: string;
   ticket?: Ticket | null;
-  payment?: { id: string; paymentMethodId?: string | null; tip?: number; kind: string; name: string; amount: number; tendered: number | null; change: number; status: string; offline: boolean; matchStatus: string | null } | null;
+  payment?: { id: string; originalPaymentMethodId?: string | null; paymentMethodId?: string | null; tip?: number; kind: string; name: string; amount: number; tendered: number | null; change: number; status: string; offline: boolean; matchStatus: string | null } | null;
   cashDiffRest?: OpStatus['cashDiff'];
   cashDiff?: { id: string; amount: number; resolution: string; reason: string } | null;
   print?: { status: string; jobs: { id: string; kind: string; status: string; revision?: string; errorCode?: string | null; retrying?: boolean; nextAttemptAt?: string | null; printerName: string | null; error: string | null }[] } | null;

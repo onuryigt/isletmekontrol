@@ -12,7 +12,7 @@ export function paymentProof(status: OpStatus, ticketId: string, methodId: strin
   // eşleşen, sonuçlanmış ve bu adisyona bağlı işlemi kabul et.
   if (items?.length !== 1) return false;
   const actual = items[0].paymentMethodId;
-  const edited = status.ticketId === ticketId && !!status.clientOpId && !!actual && p.status === 'SUCCESS' &&
+  const edited = status.ticketId === ticketId && !!status.clientOpId && !!actual && ['SUCCESS', 'VOIDED', 'RETURNED'].includes(p.status) &&
     (!p.paymentMethodId || p.paymentMethodId === actual || p.paymentMethodId === methodId);
   return (actual === methodId || edited) && items[0].amount === amount &&
     (tip === null || (items[0].tip ?? 0) === tip) && items[0].status === p.status;
@@ -24,7 +24,8 @@ export function transferredPaymentProof(status: OpStatus, ticketId: string, meth
   const p = status.payment;
   return status.hidden === true && status.ticket === null && status.ticketId === ticketId &&
     status.type === 'PAY' && status.applied === true && !status.abandoned && !status.cashDiff && !status.cashDiffRest &&
-    !!p?.id && p.status === 'SUCCESS' && !!methodId && p.paymentMethodId === methodId &&
+    !!p?.id && ['SUCCESS', 'VOIDED', 'RETURNED'].includes(p.status) && !!methodId && !!p.paymentMethodId &&
+    (p.paymentMethodId === methodId || p.originalPaymentMethodId === methodId) &&
     Number.isSafeInteger(amount) && p.amount > 0 && p.amount === amount &&
     Number.isSafeInteger(tip) && tip >= 0 && p.tip === tip;
 }
