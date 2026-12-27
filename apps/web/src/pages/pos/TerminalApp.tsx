@@ -144,23 +144,34 @@ export function TerminalApp({
   const opsFatal = useCallback((err: unknown) => onFatal(err), [onFatal]);
   const opsState = useTerminalOps(api, live, opsFatal, membershipId, historyOpen || (tableSales && view.kind === 'floor'));
   const floorOnly = tableSales && view.kind === 'floor' && online;
+  const subscribeTickets = live.subscribe;
   const limitedTo = opsState.ops?.can.viewAllTickets === true ? undefined : membershipId;
   useLayoutEffect(() => {
     if (!floorOnly) return;
-    let generation = 0;
-    const stop = watchOpenTickets(live, async () => {
-      const request = ++generation;
-      const current = () => request === generation && !rt.offline;
+    let active = true;
+    let reading = false;
+    let again = false;
+    const current = () => active && !rt.offline;
+    const stop = watchOpenTickets({ subscribe: subscribeTickets }, async () => {
+      // Yoğun serviste yeni olay, yavaş bağlantıdaki okumayı iptal etmesin.
+      // Okuma boyunca gelen tüm olaylar için tek yenileme yeterli.
+      if (reading) { again = true; return; }
+      reading = true;
       try {
-        const before = await rt.snapshots.openVersions();
-        const rows = await readOpenTickets(api, current);
-        if (rows && current()) await rt.snapshots.saveOpenTickets(rows, limitedTo, before);
-      } catch (err) {
-        if (current()) onFatal(err);
-      }
+        do {
+          again = false;
+          try {
+            const before = await rt.snapshots.openVersions();
+            const rows = await readOpenTickets(api, current);
+            if (rows && current()) await rt.snapshots.saveOpenTickets(rows, limitedTo, before);
+          } catch (err) {
+            if (current()) onFatal(err);
+          }
+        } while (again && current());
+      } finally { reading = false; }
     });
-    return () => { generation++; stop(); };
-  }, [api, floorOnly, limitedTo, live, onFatal, rt]);
+    return () => { active = false; stop(); };
+  }, [api, floorOnly, limitedTo, subscribeTickets, onFatal, rt]);
   const [permission, setPermission] = useState<{ owner: string; access: CachedAccess }>();
   const owner = JSON.stringify([home.terminal.id, membershipId]);
   useEffect(() => {

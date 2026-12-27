@@ -30,7 +30,7 @@ export async function readOpenTickets(api: Pick<PosApi, 'listTickets'>, current:
 }
 
 /** Salon ve satış ekranı aynı sıklıkta güncel kopya tutar. */
-export function watchOpenTickets(live: LiveHub, read: () => Promise<void>) {
+export function watchOpenTickets(live: Pick<LiveHub, 'subscribe'>, read: () => Promise<void>) {
   void read();
   const poll = setInterval(() => void read(), 30_000);
   let soon: ReturnType<typeof setTimeout> | undefined;

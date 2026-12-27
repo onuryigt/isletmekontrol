@@ -6,7 +6,7 @@ import { openBasketTools } from './ticketPanelTestTools';
 import { CacheProvider } from '@emotion/react';
 import { ThemeProvider } from '@mui/material/styles';
 import { IDBFactory } from 'fake-indexeddb';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -262,6 +262,35 @@ function baseRoutes(cfg: TerminalSettings, floor: () => FloorView, extra: Record
 }
 
 describe('masa planı (POS-3)', () => {
+  it('masalarda olaylar yanıttan sık gelse de ilk kopya yazılır ve tek ek okuma yapılır', async () => {
+    const { Snapshots } = await import('./offline/snapshots');
+    const saved = vi.spyOn(Snapshots.prototype, 'saveOpenTickets');
+    const live = liveChannel();
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let requests = 0;
+    try {
+      renderPos(baseRoutes(cfgOf({ startPage: 'TABLES' }), () => floorOf([table({})]), {
+        'GET /pos/tickets': async () => {
+          const version = ++requests;
+          if (version === 1) await gate;
+          return [ticketOf({ version })];
+        },
+      }), live);
+      await waitFor(() => expect(requests).toBe(1));
+      for (const version of [2, 3, 4]) {
+        live.push('ticket', { type: 'ticket', ticketId: 'tk-1', tableId: 'tb-1', version });
+        await act(async () => { await new Promise(resolve => setTimeout(resolve, 200)); });
+      }
+      release();
+      await waitFor(() => expect(saved.mock.calls.map(([rows]) => rows[0]?.version)).toEqual([1, 2]));
+      expect(requests).toBe(2);
+    } finally {
+      release();
+      saved.mockRestore();
+    }
+  });
+
   it.each(['TABLES', 'QUICK'] as const)('ilk ekranda 104 açık adisyonun tamamını saklar (%s)', async startPage => {
     const { Snapshots } = await import('./offline/snapshots');
     const saved = vi.spyOn(Snapshots.prototype, 'saveOpenTickets');
