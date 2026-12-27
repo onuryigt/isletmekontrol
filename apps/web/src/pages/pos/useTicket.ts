@@ -517,6 +517,27 @@ export function useTicket(
       let printWarning: string | undefined;
       let reserved = false;
       const print = async () => {
+        // Yeni nakdi fiş veya çekmeceden önce denetle. Daha önce alınmış
+        // paranın aynı anahtarla kurtarılmasını bu denetim engellememeli.
+        if (source === 'cash') {
+          const latest = await rt.latestCachedTicket(tid);
+          if (rt.terminalId !== draft.terminalId || rt.staff !== staff || idRef.current !== tid0) {
+            throw new ApiError(409, 'Adisyon veya kasiyer değişti. Ödeme gönderilmedi.', 'POS_PAY_CHANGED');
+          }
+          const base = serverRef.current;
+          if (latest && base && latest.version >= base.version && (latest.status !== 'OPEN' ||
+              latest.total !== base.total || latest.paidTotal !== base.paidTotal ||
+              (latest.pendingTotal ?? 0) !== (base.pendingTotal ?? 0) ||
+              amountsOf(latest).remaining !== amountsOf(base).remaining)) {
+            // Sadece aynı görevlinin görmeye yetkili olduğu adisyonu tazele.
+            const [visible] = await rt.snapshots.visibleCached(draft.terminalId, staff.membershipId, [latest]);
+            const refresh = visible && rt.staff === staff && rt.terminalId === draft.terminalId &&
+              tid === idRef.current && !rt.outbox.forTicket(tid).length && latest.version > base.version;
+            if (refresh) setServer(prev => newer(prev, latest));
+            throw new ApiError(409, 'Hesap değişti. Para almadan tutarı yeniden girin.', 'POS_HUB_PAY_STALE',
+              refresh ? { ticket: latest } : undefined);
+          }
+        }
         // Kesikte fiş ve mutfak fişi kasadan basılır; sonuç ödemeyle birlikte kuyruğa yazılır.
         if (rt.offline && !cmd.localPrinted) {
           const local = await printLocally(opId, sentAtHub(before, rt.hub.mirror.get(tid)), staff.name, { methodId: cmd.paymentMethodId, amount: cmd.amount ?? left, tendered: cmd.tendered, closes }, {

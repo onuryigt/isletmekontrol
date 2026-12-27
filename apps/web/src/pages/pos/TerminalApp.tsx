@@ -179,8 +179,8 @@ export function TerminalApp({
   const lastKnown = useCallback(
     async (id: string): Promise<Ticket | null> => {
       const open = rt.outbox.entries().find((e) => e.ticketId === id && e.kind === 'OPEN');
-      const known = open ? rt.localTicket(open) : rt.engine.knownTicket(id) ?? (await rt.snapshots.ticket(id));
-      if (!known) return null;
+      const known = open ? rt.localTicket(open) : await rt.latestCachedTicket(id);
+      if (!known || known.status !== 'OPEN') return null;
       const [allowed] = await rt.snapshots.visibleCached(home.terminal.id, membershipId, [known]);
       return allowed ?? null;
     },

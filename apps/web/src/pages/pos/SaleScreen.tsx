@@ -226,7 +226,7 @@ export function SaleScreen({
     void (async () => {
       await rt.outbox.ready;
       const open = rt.outbox.entries().find((e) => e.ticketId === want && e.kind === 'OPEN');
-      let known = open ? rt.localTicket(open) : (rt.engine.knownTicket(want) ?? (await rt.snapshots.ticket(want)));
+      let known = open ? rt.localTicket(open) : await rt.latestCachedTicket(want);
       let confirmed = false;
       if (known && !open && !rt.offline) {
         // Cihazdaki kopya eski olabilir: bu arada kapanan ya da masaya taşınan satış geri gelmez.
@@ -619,7 +619,11 @@ export function SaleScreen({
   const lastKnownOpen = useCallback(async (): Promise<Ticket[]> => {
     const snap = await rt.snapshots.openTickets();
     const ids = new Set(snap.map((t) => t.id));
-    return stillOpen(await visibleCached([...snap.map((t) => rt.engine.knownTicket(t.id) ?? t), ...rt.localTickets().filter((t) => !ids.has(t.id))]));
+    const latest = snap.map(t => {
+      const known = rt.engine.knownTicket(t.id);
+      return known && (known.version > t.version || (known.version === t.version && known.status !== 'OPEN')) ? known : t;
+    });
+    return stillOpen(await visibleCached([...latest, ...rt.localTickets().filter((t) => !ids.has(t.id))]));
   }, [rt, stillOpen, visibleCached]);
   /** Art arda okumalarda geç gelen eski yanıt yeni listenin (ve kesinti kopyasının) üstüne yazmasın. */
   const loadOpen = useCallback(async () => {
@@ -1350,7 +1354,7 @@ export function SaleScreen({
         }
         if (stale()) return;
         if (t && canReadSnapshot(err)) {
-          const known = rt.engine.knownTicket(t.id) ?? (await rt.snapshots.ticket(t.id)) ?? t;
+          const known = (await rt.latestCachedTicket(t.id, t)) ?? t;
           if (!(await visibleCached([known])).length || stale()) return;
           if (known.status !== 'OPEN' || rt.outbox.closedTickets().has(known.id)) {
             setNotice({ severity: 'warning', text: tr(`Adisyon #${known.number} artık açık değil.`, 'Ticket #{n} is closed.').replace('{n}', String(known.number)) });

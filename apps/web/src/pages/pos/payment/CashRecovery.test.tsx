@@ -386,3 +386,51 @@ it('fiş yazdırmayı bekleyen mutfak komutu masa değişse de ilk hesaba bir ke
     expect(result.current.server?.id).toBe('other');
   } finally { rt.stop(); }
 });
+
+it.each(['kısmi ödeme', 'kapalı hesap', 'başka görevliye devir ve ödeme'])('diğer sekmede %s kaydedildiyse eski bakiye kesintide tahsil edilmez', async change => {
+  const factory = new IDBFactory();
+  const initial = { ...ticket, paidTotal: 0, pendingTotal: 0 };
+  const { rt, result, command } = setup(factory, initial);
+  const other = new OfflineRuntime({ idbFactory: factory, apiBase: '/api', getDeviceToken: () => 'device',
+    getSessionToken: () => 'staff', fetchImpl: vi.fn() });
+  try {
+    await act(async () => { await rt.snapshots.ticket(ticket.id); });
+    const latest: Ticket = change === 'kapalı hesap'
+      ? { ...initial, version: 2, status: 'PAID', paidTotal: 10000 }
+      : { ...initial, version: 2, paidTotal: 3500 };
+    const hidden = change === 'başka görevliye devir ve ödeme';
+    if (hidden) {
+      latest.ownerMembershipId = 'other';
+      await rt.snapshots.saveOps('first', 'staff', { can: { viewAllTickets: false } } as never);
+    }
+    await other.snapshots.saveTicket(latest);
+    vi.spyOn(rt, 'offline', 'get').mockReturnValue(true);
+    const submit = vi.spyOn(rt, 'submit').mockImplementation(async entry => ({
+      stored: { ...entry, seq: 1, state: 'queued', attempts: 0 },
+      outcome: Promise.resolve({ status: 'queued', entry: undefined }),
+    }));
+    await act(async () => {
+      await expect(result.current.runPay({ ...pay, amount: 10000, expectedRemaining: 10000 },
+        { queue: true, cash: true })).rejects.toMatchObject({ code: 'POS_HUB_PAY_STALE' });
+    });
+    expect(command).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+    expect(rt.outbox.size).toBe(0);
+    expect(await rt.printReviews.interrupted('first')).toEqual([]);
+    const fresh = await rt.latestCachedTicket(ticket.id, initial);
+    expect(fresh).toMatchObject(latest);
+    if (hidden) {
+      expect(result.current.server).toMatchObject(initial);
+      return;
+    }
+    expect(result.current.server).toMatchObject(latest);
+    if (fresh?.status === 'OPEN') {
+      await act(async () => {
+        await result.current.runPay({ ...pay, amount: 6500, expectedRemaining: 6500 }, { queue: true, cash: true });
+      });
+      expect(submit).toHaveBeenCalledOnce();
+      expect(submit).toHaveBeenCalledWith(expect.objectContaining({ ticketId: ticket.id,
+        cmd: expect.objectContaining({ amount: 6500, expectedRemaining: 6500 }) }));
+    }
+  } finally { act(() => { rt.stop(); other.stop(); }); }
+});

@@ -1025,6 +1025,17 @@ export class OfflineRuntime {
     this.ui({ type: 'toast', severity: 'warning', text, words: { tr, en, vars }, ...(otherTill ? { sticky: true as const } : {}) });
   }
 
+  /** Eski sekmenin belleği, başka sekmenin daha yeni adisyonunu gölgelememeli. */
+  async latestCachedTicket(id: string, fallback?: Ticket): Promise<Ticket | null> {
+    const [open, closed] = await Promise.all([this.snapshots.ticket(id), this.snapshots.closedTickets()]);
+    let latest = fallback ?? null;
+    for (const t of [this.engine.knownTicket(id), open, closed.find(t => t.id === id)]) {
+      if (t && (!latest || t.version > latest.version ||
+          (t.version === latest.version && latest.status === 'OPEN'))) latest = t;
+    }
+    return latest;
+  }
+
   /** Panel ve çakışma ekranı için adisyonun adı ("Masa 3 · #12", "Ç-2"). */
   ticketName(id: string): string {
     const k = this.engine.knownTicket(id);
