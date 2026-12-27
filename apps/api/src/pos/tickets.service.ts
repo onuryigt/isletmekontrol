@@ -75,10 +75,10 @@ import { MemberAccess, membersWithAccess } from './members';
 import { applyDuePrices } from './price-schedule';
 import { promoNotesView } from './promo-note-language';
 import { applyPromotions, type PromoNote } from './promotions';
-import { branchTimezone, manualChoices, ticketPromoLines, ticketPromotions } from './promo-ops';
+import { branchTimezone, erasedNotes, manualChoices, ticketPromoLines, ticketPromotions } from './promo-ops';
 import { assertPromoCustomerFree, claimPromoRights, holdsPromoRight, limitedApplied, PromoRightLost } from './promo-rights';
 import { ApprovalNeeded, type AppRefund, assertAreaVisible, isDraft, livePayments, tl, lockOf, paidGuard, opsPolicy, OpsEnv, OpsHost, POS4_COMMANDS, reasonOptions, runOp, ticketDiscounts, TWO_TICKET_COMMANDS, tablePeer, undoPeer, type EventInfo } from './ticket-ops';
-import { inDeviceDiff, lockPayChain, paidIntoDiff, restDiffs } from './pay-chain';
+import { inDeviceDiff, lockPayChain, paidIntoDiff, restDiffs, closedReturn } from './pay-chain';
 import { CHARGE_RECORD, MOVE_UNDO_MS, PAYMENT_ABANDONED, UNDO_OF, UNDO_REMOVE_BUTTON_SECONDS, UNDO_REMOVE_MS, undoExpired } from './ops-policy';
 import { recordPriceChanges } from './sales-bridge';
 // POS-6: mutfağa gönderim, iptal/taşıma fişi (docs/pos-6.md).
@@ -1097,6 +1097,8 @@ export class PosTicketsService {
         await this.noteLatePay(ctx, dto);
         // Kimlik elle kapatılmış olsa da nakit asıl ödemenin kalanıyla farka yazılmış olabilir: ileti yeniden girmeye çağırmasın.
         if ((await this.db.run({ accountId: ctx.accountId }, (tx) => restDiffs(tx, ctx, dto.clientOpId))).length) throw paidIntoDiff();
+        const returned = await this.db.run({ accountId: ctx.accountId }, (tx) => closedReturn(tx, ctx, dto.clientOpId));
+        if (returned) throw new ConflictException({ statusCode: 409, code: 'POS_PAYMENT_ABANDONED', returnedOnDevice: returned, message: tmsg('Bu kartın tutarı ödeme cihazından iade edilmiş. Yeniden iade etmeyin; ödeme alınacaksa kartı yeniden çekin.') });
       }
       throw e;
     }
@@ -2330,8 +2332,8 @@ export class PosTicketsService {
     // POS-4b: etkinler + adisyonda seçili (elle/kupon) olanlar. Paket siparişi hakkı ödemede değil burada alır.
     const kept = keepApplied ? ((t.promoNotes ?? []) as unknown as PromoNote[]).filter((n) => n.applied).map((n) => n.promotionId) : null;
     const found = await ticketPromotions(tx, ctx, kept ?? info.selectedPromoIds, { customerRef: info.customerRef, customerId: info.customerId, ticketId: t.id, lock: holdsPromoRight({ status: 'OPEN', channel: t.channel, reopenedAt: null }, []),
-      frozen: info.customerErasedAt ? t.promoNotes : null, offline: !!opAt && !keepApplied });
-    const { usage, customerUsage, customerTypeId, memberId, lostCoupons } = found;
+      frozen: erasedNotes(info.customerErasedAt, t.promoNotes), offline: !!opAt && !keepApplied });
+    const { usage, customerUsage, hasCustomer, customerTypeId, memberId, lostCoupons } = found;
     const promos = kept ? found.promos.filter((p) => kept.includes(p.id)).map((p) => ({ ...p, active: true })) : found.promos;
     const { tops, promoLines } = await ticketPromoLines(tx, t.id);
     const dirty = tops.filter((l) => l.promoDiscount || l.promoId);
@@ -2345,7 +2347,7 @@ export class PosTicketsService {
       timezone: await branchTimezone(tx, ctx.branchId),
       orderType: info.orderType,
       branchId: ctx.branchId,
-      hasCustomer: !!info.customerRef,
+      hasCustomer,
       customerTypeId,
       memberId,
       selectedIds: info.selectedPromoIds,

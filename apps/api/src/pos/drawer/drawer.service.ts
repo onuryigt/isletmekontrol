@@ -35,7 +35,7 @@ import { checkEnd, conflict, countedCash, dayClosed, declaration, expected, kind
 import { cashLines, countForeign } from '../foreign-cash';
 import { coverAtClose, dayExpired, tillState } from './session-day';
 import { cashInTill, clearTillCash, onlySession, systemTotals, tillCash, tillCashView } from './till-cash';
-import { MAIN_TILL, openMinutes, overdueTill } from './tills';
+import { MAIN_TILL, mainTill, openMinutes, overdueTill } from './tills';
 import { assignMoney, dayMoney, type Late, lateRefunds, lateSum, lateView, lockUnassigned, loose, type MoneyRows, oneUnit, outsideTotals, type OutsideTotals, sessionMoney, share, type Share } from './sessions';
 import { isDayClosed, unfinishedDays } from './days';
 import { seesAllTickets, visibleTickets } from '../ticket-visibility';
@@ -192,7 +192,7 @@ export class DrawerService {
     return this.db.run(ctx, async tx => {
       const { branchId, accountId, businessId } = ctx;
       const site = await coveredBranch(tx, ctx.access, branchId, ['POS_TAKE_PAYMENT','POS_REPORTS_VIEW']);
-      const drawer = await tx.posDrawer.upsert({ where: { branchId }, create: scope(ctx), update: {} });
+      const drawer = await mainTill(tx, scope(ctx));
       const session = await active(tx, branchId);
       const now = new Date();
       const p = await period(tx, site, now, session ? dayOf(session.businessDate) : undefined);
@@ -946,7 +946,8 @@ export class DrawerService {
   rules(access: Access, id: string, input: DrawerRules) {
     return this.db.run(access, async tx => {
       await coveredBranch(tx, access, id, ['POS_MANAGE']);
-      return tx.posDrawer.upsert({ where: { branchId: id }, create: { accountId: access.accountId, branchId: id, ...input }, update: input });
+      const { id: drawerId } = await mainTill(tx, { accountId: access.accountId, branchId: id });
+      return tx.posDrawer.update({ where: { id: drawerId }, data: input });
     });
   }
 
