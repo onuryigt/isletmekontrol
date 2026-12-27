@@ -360,9 +360,10 @@ describe('rezervasyon denetimi', () => {
     it('üye silme birden çok adisyonu kimlik sırasıyla kilitler: birleştirmeyle çapraz beklemez', async () => {
       const phone = phoneOf(18);
       const member = await newMember(phone);
-      const ids: string[] = [];
-      // En küçük kimlik ilk açılan olmasın: sırasız kilitleme ilk açılandan başlardı.
-      while (ids.length < 2 || [...ids].sort()[0] === ids[0]) ids.push((await cmd(M(), await open(table()), { type: 'SET_CUSTOMER', customer: phone })).ticket.id);
+      // En küçük kimlik ilk açılan olmasın: sırasız kilitleme ilk açılandan başlardı. Kimlikler baştan seçilir;
+      // rastgele küçük kimlik beklemek bütün masaları tüketip sonraki sınamaları düşürebiliyordu.
+      const ids = [randomUUID(), randomUUID()].sort().reverse();
+      for (const id of ids) await cmd(M(), await open(table(), { id }), { type: 'SET_CUSTOMER', customer: phone });
       await order(['pos_tickets', [...ids].sort()[0]], () => drop(member.id), ...ids.filter((x) => x !== [...ids].sort()[0]).map((x): [string, string] => ['pos_tickets', x]));
     });
 
