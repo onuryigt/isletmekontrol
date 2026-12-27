@@ -19,6 +19,7 @@ import { normalizeMemberCode, phoneRefHash } from '../../sales/customer-ref';
 import { tmsg } from '../../i18n/msg';
 import { activeProgram, expireBalance, loyaltyQuote, memberOfRef } from '../loyalty-pay';
 import type { StaffCtx, TerminalCtx } from '../pos-auth.service';
+import { lockSales } from '../sales-bridge';
 import { maskCustomer, type PosTicketsService, shortName } from '../tickets.service';
 import { memberLoginOf } from './kiosk-settings';
 import type { KioskSettings } from './kiosk-settings.dto';
@@ -213,6 +214,8 @@ export async function quoteSpend(tx: Tx, ctx: StaffCtx, tickets: PosTicketsServi
 /** Sipariş: üyenin ekranda gördüğü tutar geçerli değilse sipariş de yazılmaz, hesap yenilenir. */
 export async function spend(tx: Tx, ctx: StaffCtx, tickets: PosTicketsService, order: Order, login: KioskLogin, kiosk: KioskSettings, dto: RequestDto, amount: number) {
   const changed = (extra: object = {}) => conflict('POS_KIOSK_LOYALTY_CHANGED', 'Kullanılabilir puan ya da tutar değişti. Hesabı yenileyin.', extra);
+  // Satış kaydı üyeden önce: kasadaki ödemeyle aynı sıra. Hesapta (`quoteSpend`) satış yazılmaz, beklenmez.
+  await lockSales(tx, ctx);
   const o = await offer(tx, ctx, order, login, kiosk, dto);
   if (o.reason) throw changed({ reason: o.reason });
   if (o.exact ? amount !== o.amount : amount > o.amount) throw changed({ maxAmount: o.amount });

@@ -10638,6 +10638,8 @@ model PosCustomer {
   taxCipher   String?      @map("tax_cipher")
   /// Misafir notu (ör. "pencere kenarı sever"); rezervasyona bakan herkes görür.
   guestNote   String?      @map("guest_note")
+  /// Notun yazıldığı an: numara el değiştirdiyse not o gün numara kimdeyse onundur. Eski notta boş.
+  guestNoteAt DateTime?    @map("guest_note_at")
   /// Engel notu, şifreli. Doluysa misafir engellidir; varlığını da yalnız POS_GUEST_HISTORY izni olan görür.
   blockCipher   String?    @map("block_cipher")
   blockedAt     DateTime?  @map("blocked_at")
@@ -10668,6 +10670,8 @@ model PosReservation {
   status        String
   /// Şubenin müşteri kartı; telefonu verilmeyen kayıtta ve silinen misafirde boş.
   customerId    String?   @map("customer_id") @db.Uuid
+  /// Müşteri kartının yazıldığı an (telefon sonradan girilmiş ya da değişmiş olabilir). Eski kayıtta boş.
+  customerSetAt DateTime? @map("customer_set_at")
   name          String
   partySize     Int       @map("party_size")
   startsAt      DateTime  @map("starts_at")

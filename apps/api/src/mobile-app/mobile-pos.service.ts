@@ -142,6 +142,12 @@ export class MobilePosService {
     });
   }
 
+  /** Masadaki açık adisyona üyenin kartını yazar; adisyon satırı ve üye kilitlidir. */
+  linkMember(tx: Tx, member: { accountId: string; code: string; name: string }, branch: Branch, ticketId: string) {
+    return this.tickets.linkMember(tx, ctxOf(member.accountId, branch, APP_ACTOR, appAccess(member.accountId, [])), ticketId,
+      { code: member.code, label: `${firstName(member.name)} · ${maskCustomer(member.code) ?? ''}`.trim() });
+  }
+
   /**
    * Gel-al siparişi. İstek kimliği paket siparişinin ve ödemesinin işlem kimliğidir: aynı istek aynı anda
    * ya da sonradan yinelenirse ikinci sipariş ve ikinci tahsilat olmaz. "Uygulamadan öde" seçilirse tutar

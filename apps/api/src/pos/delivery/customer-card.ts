@@ -98,8 +98,9 @@ function partyBilling(party: Links['party']) {
 
 /** Adisyonun müşterisi: paket siparişinde seçilen kart, yoksa adisyona yazılan telefon ya da üye. */
 export async function ticketCustomer(tx: Tx, s: CardScope, ticketId: string) {
-  const ticket = await tx.posTicket.findFirst({ where: { id: ticketId, branchId: s.branchId }, select: { customerRef: true } });
-  if (!ticket) return null;
+  const ticket = await tx.posTicket.findFirst({ where: { id: ticketId, branchId: s.branchId }, select: { customerRef: true, customerErasedAt: true } });
+  // Silinmiş müşterinin kimliği numaranın sonraki sahibinin kartını getirmez.
+  if (!ticket || ticket.customerErasedAt) return null;
   const delivery = await tx.posDelivery.findFirst({ where: { branchId: s.branchId, ticketId }, select: { customerId: true } });
   return findCustomer(tx, s, ticket.customerRef, delivery?.customerId);
 }

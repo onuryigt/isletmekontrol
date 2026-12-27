@@ -34,6 +34,16 @@ export async function ensurePosSource(tx: Tx, accountId: string, businessId: str
   return created.id;
 }
 
+/**
+ * Üyenin puanına satış kaydından ÖNCE yazan işlem (puanla ödeme, silme, iade) baştan alır. Nakit kapanış kasayı, eşlemeyi,
+ * sonra kazanımı yazarken üyeyi kilitler; önce üyeyi kilitleyen ödeme onunla karşılıklı beklerdi (40P01).
+ * Tek sıra: kampanya hakkı → cari → kasa → satış eşlemesi → program → üye.
+ */
+export async function lockSales(tx: Tx, s: { accountId: string; businessId: string; branchId: string }): Promise<void> {
+  await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock_shared(hashtextextended(${`pos-kasa:${s.branchId}`}, 0))`);
+  await lockMappings(tx, await ensurePosSource(tx, s.accountId, s.businessId, s.branchId));
+}
+
 export interface MappingSeed {
   products: { productKey: string; label: string; productCategoryId: string | null }[];
   payments: { label: string; kind: SalePaymentMethod }[];

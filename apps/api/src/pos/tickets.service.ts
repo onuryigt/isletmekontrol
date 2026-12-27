@@ -66,8 +66,7 @@ import { terminalSettings } from './profiles.service';
 import { canSell, canTakePayment, effectiveSettings, ROLE_LABEL, type TerminalRole } from './settings';
 import { CARD_TERMINAL, PENDING_CHECK_AFTER_MS, PENDING_CLOSE_AFTER_MS, QR_TIMEOUT_MS, type CardTerminal, type TerminalResult } from './card-terminal';
 import { openLines, quoteRefund, serviceOf, type RefundLine } from './refund-quote';
-import { lockAccounts } from './account-matching';
-import { AfterOps, applyChargeResult, emptyAfter, finishTotals, OPEN_RETURN, PAID_TICKET_COMMANDS, PayEnv, paymentSums, priceOf as pricingOf, POS5_COMMANDS, postRefund, recordDeliveryPayment, refundablePayments, refundInProgress, refundParts, returnablePayments, runPayment, settleOpenReturn, splitView, voidPaymentRow } from './payments';
+import { AfterOps, applyChargeResult, emptyAfter, finishTotals, lockReturn, OPEN_RETURN, PAID_TICKET_COMMANDS, PayEnv, paymentSums, priceOf as pricingOf, POS5_COMMANDS, postRefund, recordDeliveryPayment, refundablePayments, refundInProgress, refundParts, returnablePayments, runPayment, settleOpenReturn, splitView, voidPaymentRow } from './payments';
 import { unpaidNetOf } from './split';
 import { MemberAccess, membersWithAccess } from './members';
 import { applyDuePrices } from './price-schedule';
@@ -495,8 +494,8 @@ export class PosTicketsService {
 
   /**
    * POS-7: paket ve onaylanan QR kalemleri aynı seçim, stok ve fiyat motorundan geçer.
-   * `mirror: 'LATER'`: aynı işlemde `payByMember` izler, satış kaydını o yazar. Kayıt kilidi puandan önce
-   * alınsaydı, puanı önce kilitleyen kasayla karşılıklı beklerdi. `'NEVER'`: deneme siparişi; satış kaydı yazılmaz,
+   * `mirror: 'LATER'`: aynı işlemde `payByMember` izler, satış kaydını o yazar: kayıt bir kez,
+   * ödemesiyle birlikte yazılır. `'NEVER'`: deneme siparişi; satış kaydı yazılmaz,
    * adisyon numarası sıradan alınmaz (şubedeki kasaları bekletmez), işlem mutlaka geri alınır.
    */
   async orderLines(tx: Tx, ctx: StaffCtx, orderType: string, channel: string, items: CartLineDto[], customerRef: string | null, tableTicketId?: string, opts: { scopeNotes?: boolean; fee?: { amount: number; taxRateBp: number } | null; callNumber?: string | null; partyId?: string | null; customerId?: string; customerLabel?: string | null; mirror?: Mirror; /** Fiyatın alındığı kanal; verilmezse siparişin kanalı. */ priceChannel?: string; /** Dış programın eklediği kalemler: işlem kimliği. Adisyonun kanalı değişmez. */ addedBy?: string; /** Personelin girdiği siparişte ürünün satış saatinin arandığı an. */ saleAt?: Date } = {}) {
@@ -575,7 +574,7 @@ export class PosTicketsService {
     if (!holdsPromoRight(t, t.payments)) await claimPromoRights(tx, t);
     const payload = await runPayment({
       tx, ctx, t, dto, now: new Date(), settings: cfg.settings, live, top: live.filter((l) => !l.parentLineId), ticketData, effects: { menu: false, floor: false, others: [] },
-      approver: null, event: { amount: null, approvalId: null }, host: this.host, role: cfg.role, terminal: this.terminal, notifications: this.notifications, after: emptyAfter(), proof: { kioskMemberId: memberId },
+      approver: null, event: { amount: null, approvalId: null }, host: this.host, role: cfg.role, terminal: this.terminal, notifications: this.notifications, after: emptyAfter(), proof: { kioskMemberId: memberId }, rehearsal,
     });
     const { version } = await this.commit(tx, ctx, t, ticketData, { clientOpId: dto.clientOpId, type: 'PAY', payload }, false, rehearsal ? 'NEVER' : 'NOW');
     if (!rehearsal) await runKitchenHook({ tx, ctx, ticketId: id, type: 'PAY', payload, before: { tableId: t.tableId, tableName: null, status: t.status, number: t.number } });
@@ -739,13 +738,29 @@ export class PosTicketsService {
     const held = lockView(t);
     if (held && held.membershipId !== ctx.membershipId) throw lockedError(t, held);
     const paying = livePayments(t).length > 0;
+    const writes = !!guest.customerRef && (!t.customerRef || !!t.customerErasedAt) && !paying;
     const { version } = await this.commit(tx, ctx, t, {
       ...(t.guestCount || paying ? {} : { guestCount: guest.guestCount }),
       ...(t.customerName ? {} : { customerName: guest.name }),
       // Silinmiş üyenin kimliği yalnız kampanya hesabı içindir; yeni gelenin kimliği onun yerine geçer.
-      ...(!guest.customerRef || (t.customerRef && !t.customerErasedAt) || paying ? {} : { customerRef: guest.customerRef, customerLabel: guest.customerLabel, customerErasedAt: null }),
-    }, { clientOpId: null, type: 'RESERVATION', payload: { reservationId: guest.reservationId } });
+      ...(!writes ? {} : { customerRef: guest.customerRef, customerLabel: guest.customerLabel, customerErasedAt: null }),
+      // `customer`: müşteri bu anda yazıldı mı. Üye silinirken numaranın o an kimde olduğu buradan bulunur (loyalty/member-traces).
+    }, { clientOpId: null, type: 'RESERVATION', payload: { reservationId: guest.reservationId, customer: writes } });
     return { id: t.id, tableId: t.tableId, version };
+  }
+
+  /**
+   * Uygulamadan bağlanan sipariş: üyenin kartı adisyona kasadaki müşteri seçimiyle aynı yoldan yazılır, kampanyalar yeniden
+   * hesaplanır. Adisyonun başka müşterisi varsa ya da silinmiş müşterinin kampanyasıyla ödeme alındıysa değişmez. Adisyon satırı kilitlidir.
+   */
+  async linkMember(tx: Tx, ctx: StaffCtx, id: string, member: { code: string; label: string }): Promise<boolean> {
+    const t = await this.load(tx, ctx, id);
+    const ref = `c:${member.code}`;
+    if (t.customerErasedAt ? livePayments(t).length : t.customerRef) return !t.customerErasedAt && t.customerRef === ref;
+    if (t.status !== 'OPEN') return false;
+    const { version } = await this.commit(tx, ctx, t, { customerRef: ref, customerLabel: member.label, customerErasedAt: null }, { clientOpId: null, type: 'SET_CUSTOMER', payload: { member: true, label: member.label } });
+    onCommit(() => this.events.publish(ctx.branchId, { type: 'ticket', ticketId: id, tableId: t.tableId, version }));
+    return true;
   }
 
   /**
@@ -1104,7 +1119,7 @@ export class PosTicketsService {
       const parts = refundParts(row);
       const part = parts.find(p => p.paymentId === job.paymentId);
       if (part?.deviceState !== 'SENT' || part.failureCode) return;
-      await lockAccounts(tx, t.payments);
+      await lockReturn(tx, ctx, t.payments, row.kind !== OPEN_RETURN);
 
       if (result.outcome === 'APPROVED') part.deviceState = 'APPROVED';
       else {
@@ -1732,6 +1747,10 @@ export class PosTicketsService {
     if (POS5_COMMANDS.has(dto.type)) {
       // Hak, sadakat ve kasa kayıtlarından önce kilitlenir; ters sıra iki ödemeyi birbirine kilitlerdi.
       if (settles && !holdsPromoRight(t, t.payments)) await claimPromoRights(tx, t);
+      // Paket siparişi ödemesi silinince hakkı yeniden alır (`evaluatePromotions`); puanı geri verilecekse o kilitler de önce gelir.
+      if (!settles && t.status === 'OPEN' && holdsPromoRight({ ...t, reopenedAt: null }, []) && t.payments.some((p) => p.kind === 'LOYALTY')) {
+        await ticketPromotions(tx, ctx, t.selectedPromoIds, { customerRef: t.customerRef, ticketId: t.id, lock: true });
+      }
       if ((t.status === 'OPEN' || PAID_TICKET_COMMANDS.has(dto.type)) && t.refunds.some(refundInProgress)) {
         throw new ConflictException({
           statusCode: 409, code: 'POS_REFUND_PENDING',

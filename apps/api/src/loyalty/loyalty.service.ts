@@ -588,7 +588,8 @@ export class LoyaltyService {
   updateMember(access: Access, id: string, dto: UpdateMemberDto) {
     requireLoyalty(access, MANAGE);
     return this.db.run(access, async (tx) => {
-      const m = await lockedMember(tx, await this.loadMember(tx, access, id, MANAGE));
+      // Numara değişecekse üyeyi adisyona yazmakta olanlar beklenir: yazdıkları, eski numaranın süresinde kalsın.
+      const m = await (dto.phone === undefined ? lockedMember : lockedForErase)(tx, await this.loadMember(tx, access, id, MANAGE));
       if (m.deletedAt) throw new NotFoundException('Üye bulunamadı.');
       const phone = await this.phoneFields(tx, m.businessId, dto.phone, id);
       if (phone.phoneHash !== undefined && phone.phoneHash !== m.phoneHash) await keepOldPhone(tx, m);

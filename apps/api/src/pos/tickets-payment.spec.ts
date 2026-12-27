@@ -91,6 +91,8 @@ function setup(rows: ReturnType<typeof payment>[] = []) {
   const evaluate = jest.fn().mockResolvedValue(undefined);
   service['evaluatePromotions'] = evaluate;
   jest.spyOn(bridge, 'writeMirror').mockResolvedValue({ saleId: null, businessDate: null });
+  // Satış kaydı gibi kilidi de veritabanı ister; sırası rezervasyon-numara-devri testinde gerçek veritabanıyla denenir.
+  jest.spyOn(bridge, 'lockSales').mockResolvedValue(undefined);
   const send = (dto: Pick<TicketCommandDto, 'type'> & Partial<TicketCommandDto>) =>
     service.command(ctx, ticket.id, { ...command, ...dto });
   return { service, send, ticket, tx, trace, terminal, evaluate };

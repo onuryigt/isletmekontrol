@@ -172,6 +172,43 @@ describe('üye silinirken gelen sipariş', () => {
     expect((await db.query('SELECT customer_ref AS ref, customer_erased_at AS erased FROM pos_tickets WHERE id = $1', [o.ticketId])).rows).toEqual([{ ref: `c:${next.code}`, erased: null }]);
   });
 
+  it('uygulamadan bağlanan yeni üye silinenin donmuş kampanyasını devralmaz: kasadaki müşteri seçimiyle aynı hesap; ödeme alınmışsa kimlik değişmez', async () => {
+    const { a } = kit;
+    const type = (await a.api.post('/pos/customer-types').send({ businessId: a.businessId, name: 'Kurumsal' }).expect(201)).body.id;
+    await a.api.post('/pos/ops/promotions').send({ businessId: a.businessId, name: 'Kurumsala yarı', effectType: 'PERCENT', effectValue: 5000, customerTypeIds: [type] }).expect(201);
+    const cash = (await a.api.get('/pos/payment-methods').query({ businessId: a.businessId }).expect(200)).body.methods.find((x: { kind: string }) => x.kind === 'CASH').id;
+    const other = await kit.member('Sıradan Üye');
+    const state = async (id: string) => (await kit.rows('SELECT total, customer_ref AS ref, customer_erased_at IS NOT NULL AS erased FROM pos_tickets WHERE id = $1', id))[0];
+    /** Silinen üyenin kampanyası donmuş açık adisyon. */
+    const frozen = async () => {
+      const phone = uniquePhone();
+      const m = (await a.api.post('/loyalty/members').send({ businessId: a.businessId, name: 'Kurumsal Üye', phone, consent: true }).expect(201)).body;
+      await a.post('/customer', { ...a.customer, phone });
+      const [card] = (await a.post('/customers', { query: phone })).body;
+      await kit.rows('UPDATE pos_customers SET type_id = $1 WHERE id = $2', type, card.id);
+      const o = await kit.tableOrder(2);
+      const full = (await state(o.ticketId)).total;
+      expect((await kit.cmd(o.ticketId, { type: 'SET_CUSTOMER', customer: phone })).status).toBe(200);
+      await a.api.delete('/loyalty/members/' + m.id).expect(200);
+      expect(await state(o.ticketId)).toMatchObject({ total: full / 2, erased: true });
+      return { ...o, full };
+    };
+    const [app, till, paid] = [await frozen(), await frozen(), await frozen()];
+    expect((await app.link(other, 'CASHIER').expect(201)).body.cardLinked).toBe(true);
+    expect((await kit.cmd(till.ticketId, { type: 'SET_CUSTOMER', customer: other.code })).status).toBe(200);
+    const linked = await state(app.ticketId);
+    expect(linked).toEqual({ total: app.full, ref: 'c:' + other.code, erased: false });
+    expect(linked).toEqual(await state(till.ticketId));
+    // Satış kaydı ve sonraki ödeme de aynı hesaptadır.
+    expect(await kit.rows('SELECT s.total, s.customer_ref AS ref FROM pos_tickets t JOIN sales s ON s.id = t.sale_id WHERE t.id = $1', app.ticketId)).toEqual([{ total: app.full, ref: 'c:' + other.code }]);
+    expect((await kit.cmd(app.ticketId, { type: 'PAY', paymentMethodId: cash })).body.ticket).toMatchObject({ status: 'PAID', total: app.full });
+
+    expect((await kit.cmd(paid.ticketId, { type: 'PAY', paymentMethodId: cash, mode: 'AMOUNT', amount: 100 })).status).toBe(200);
+    const before = await state(paid.ticketId);
+    expect((await paid.link(other, 'CASHIER').expect(201)).body.cardLinked).toBe(false);
+    expect(await state(paid.ticketId)).toEqual(before);
+  });
+
   it('adisyonu kilitlenmemiş satışı tutmaz: silme üyeyi beklerken kasa o satışı yazabilir', async () => {
     const m = await kit.member('Satışlı Üye');
     const { code } = await identity(m.id);

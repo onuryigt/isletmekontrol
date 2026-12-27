@@ -3,7 +3,8 @@
  *
  * Kayıtta üye kimliği değil telefonun özeti ya da kart kodu durur. Telefon değişince eski kayıtlar
  * eski özetle kalır; onları üyeye bağlayan şey `loyalty_member_phones` kaydıdır. Numara sonradan
- * başkasına geçebilir, bu yüzden her telefon yalnız üyede durduğu süre için geçerlidir.
+ * başkasına geçebilir, bu yüzden her telefon yalnız üyede durduğu süre için geçerlidir. Ölçü, kimliğin kayda YAZILDIĞI andır:
+ * adisyon numara değişmeden önce açılmış, müşterisi sonra seçilmiş olabilir. Yazıldığı an bilinemiyorsa kayıt üyenin sayılmaz.
  */
 import { Prisma, type LoyaltyMember } from '@prisma/client';
 
@@ -18,7 +19,7 @@ export interface Trace {
 
 type Owner = Pick<LoyaltyMember, 'id' | 'accountId' | 'businessId' | 'code' | 'phoneHash'>;
 
-/** Telefon değişmeden önce çağrılır; üye satırı kilitlidir. */
+/** Telefon değişmeden önce, üye satırı `lockedForErase` ile kilitliyken çağrılır: eski üyeyi okumuş adisyon işlemleri bitmiştir, `until` hepsinden sonradır. */
 export const keepOldPhone = (tx: Tx, m: Owner) =>
   m.phoneHash ? tx.loyaltyMemberPhone.create({ data: { accountId: m.accountId, businessId: m.businessId, memberId: m.id, phoneHash: m.phoneHash, until: new Date() } }) : null;
 
@@ -45,7 +46,29 @@ export async function memberTraces(tx: Tx, m: Owner): Promise<Trace[]> {
   }))];
 }
 
-/** Kimlikler tablo gibi bağlanır: `FROM ${traceList(traces)} JOIN pos_tickets t ON t.customer_ref = w.ref AND ${inTrace(Prisma.sql`t.opened_at`)}`. */
+/** Kimlikler tablo gibi bağlanır: `FROM ${traceList(traces)} JOIN pos_tickets t ON t.customer_ref = w.ref AND ${inTrace(at)}`. */
 export const traceList = (traces: Trace[]) =>
   Prisma.sql`jsonb_to_recordset(${JSON.stringify(traces)}::jsonb) AS w(ref text, since timestamp, until timestamp)`;
-export const inTrace = (at: Prisma.Sql) => Prisma.sql`(w.since IS NULL OR ${at} > w.since) AND (w.until IS NULL OR ${at} <= w.until)`;
+/** `latest`: anı kesin bilinmeyen kaydın en geç yazılmış olabileceği an; ikisi de sürenin içinde kalmalıdır. */
+export const inTrace = (at: Prisma.Sql, latest = at) => Prisma.sql`(w.since IS NULL OR ${at} > w.since) AND (w.until IS NULL OR ${latest} <= w.until)`;
+/** Kayıttaki an bu sürede mi. Anı bilinmeyen (null) yalnız süresi sınırsız kimlikte onundur. */
+export const heldAt = ({ since, until }: Trace, at: Date | null) => (at ? (!since || at > since) && (!until || at <= until) : !since && !until);
+
+/** Adisyonun (`t`) müşterisinin yazıldığı an, `written(sure, latest)`. Süresiz kimlikte olaylara hiç bakılmaz. */
+export const ticketWrites = Prisma.sql`LATERAL (
+  SELECT coalesce(e.sure, t.opened_at) AS sure, greatest(coalesce(e.sure, t.opened_at), e.maybe) AS latest FROM (
+    SELECT max(e.created_at) FILTER (WHERE e.type = 'SET_CUSTOMER' OR e.payload->>'customer' = 'true') AS sure,
+      -- Eski sürümün oturtma olayı, müşteriyi yazıp yazmadığını söylemez.
+      max(e.created_at) FILTER (WHERE e.type = 'RESERVATION' AND NOT e.payload ? 'customer') AS maybe
+    FROM pos_ticket_events e WHERE (w.since IS NOT NULL OR w.until IS NOT NULL) AND e.ticket_id = t.id
+      AND ((e.type = 'SET_CUSTOMER' AND e.payload->>'label' IS NOT NULL) OR e.type = 'RESERVATION')) e) written`;
+
+/**
+ * Kaydın puanı kime yazılmış, `points(mine, other)`: geri alınmamış kazanım ve sadakat ödemesi. Telefon kimliğinde puan,
+ * yazılma anından güçlü kanıttır; başka (silinmemiş) üyenin puanı duran kayda dokunulmaz.
+ */
+export const pointsOn = (memberId: string | undefined, sales: Prisma.Sql) => Prisma.sql`LATERAL (
+  SELECT coalesce(bool_or(o.id = ${memberId ?? null}::uuid), false) AS mine, coalesce(bool_or(o.id <> ${memberId ?? null}::uuid), false) AS other FROM (
+    SELECT x.member_id AS id FROM loyalty_transactions x WHERE x.sale_id IN (${sales}) AND x.kind = 'EARN' AND x.reversed_at IS NULL
+    UNION ALL SELECT p.loyalty_member_id FROM pos_ticket_payments p WHERE p.ticket_id = t.id AND p.kind = 'LOYALTY' AND p.status = 'SUCCESS') o JOIN loyalty_members h ON h.id = o.id AND h.deleted_at IS NULL
+  WHERE ${memberId ?? null}::uuid IS NOT NULL AND w.ref LIKE 'p:%') points`;

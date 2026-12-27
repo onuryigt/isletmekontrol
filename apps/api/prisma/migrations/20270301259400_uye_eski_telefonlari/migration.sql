@@ -1,5 +1,6 @@
 -- Üyenin telefonu değişince eski numaranın özeti ve değişim anı saklanır: üye silinirken o güne dek eski numarayla
 -- yazılmış adisyon, satış ve rezervasyonlar da bulunur. Numaranın kendisi yazılmaz; üye silinince kayıt da silinir.
+-- Misafir notunun ve rezervasyondaki kartın yazıldığı an da saklanır: numara el değiştirdiyse kimin olduğu bununla bilinir.
 -- Kilit kısa beklenir; alınamazsa bırakılıp yeniden denenir.
 DO $$
 DECLARE
@@ -9,14 +10,18 @@ BEGIN
   FOR attempt IN 1..300 LOOP
     BEGIN
       LOCK TABLE accounts, loyalty_members IN SHARE ROW EXCLUSIVE MODE;
+      LOCK TABLE pos_customers, pos_reservations IN ACCESS EXCLUSIVE MODE;
       PERFORM set_config('lock_timeout',before,true);
       RETURN;
     EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
       PERFORM pg_sleep(0.1 + random() * 0.2);
     END;
   END LOOP;
-  RAISE EXCEPTION 'Üye tablosu kilitlenemedi: uzun süren bir işlem ya da yedek var. Geçiş hiçbir şey değiştirmedi; yeniden deneyin.';
+  RAISE EXCEPTION 'Üye, müşteri ya da rezervasyon tablosu kilitlenemedi: uzun süren bir işlem ya da yedek var. Geçiş hiçbir şey değiştirmedi; yeniden deneyin.';
 END $$;
+
+ALTER TABLE pos_customers ADD COLUMN guest_note_at timestamp(3);
+ALTER TABLE pos_reservations ADD COLUMN customer_set_at timestamp(3);
 
 CREATE TABLE loyalty_member_phones (
   id uuid PRIMARY KEY,

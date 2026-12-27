@@ -54,7 +54,7 @@ export async function holdMember(tx: Tx, businessId: string, by: { id: string } 
   return rows[0] ?? null;
 }
 
-/** Silinecek üye: `holdMember` ile okumuş süren işlemler beklenir (`lockedMember` onları beklemez). */
+/** Silinecek ya da numarası değişecek üye: `holdMember` ile okumuş süren işlemler beklenir (`lockedMember` onları beklemez). */
 export async function lockedForErase(tx: Tx, m: Pick<LoyaltyMember, 'id' | 'accountId' | 'businessId'>): Promise<LoyaltyMember> {
   await holdProgram(tx, m.accountId, m.businessId);
   await tx.$queryRaw`SELECT id FROM loyalty_members WHERE id = ${m.id}::uuid FOR UPDATE`;
