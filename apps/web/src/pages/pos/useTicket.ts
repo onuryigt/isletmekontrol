@@ -892,7 +892,7 @@ export function useTicket(
           }
           retain();
           await rt.rememberLostOp({ opId, ticketId, terminalId, methodId: cmd.paymentMethodId, tip: cmd.tip ?? 0, amount: cmd.amount ?? expectedRemaining, card: o.card, label: o.label ?? 'Ödeme', at: new Date().toISOString(), membershipId: staff.membershipId });
-          throw new ApiError(409, 'Ödemenin sonucu bilinmiyor. Yeniden tahsil etmeyin. Bağlantıyı ve ödeme geçmişini kontrol edin.', 'POS_PAY_UNKNOWN');
+          throw new ApiError(409, 'Ödemenin sonucu bilinmiyor. Yeniden tahsil etmeyin. Bağlantıyı ve ödeme geçmişini kontrol edin.', 'POS_PAY_UNKNOWN', { reviewOpId: opId });
         }
       });
     },

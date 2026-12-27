@@ -86,7 +86,7 @@ import { ClosedBanner } from './TicketOpsView';
 import { DailyLimitDialog } from './DailyLimitDialog';
 import { useTicketOps } from './useTicketOps';
 
-type Notice = { severity: 'error' | 'warning' | 'success' | 'info'; text: string; sticky?: boolean };
+type Notice = { severity: 'error' | 'warning' | 'success' | 'info'; text: string; sticky?: boolean; reviewOpId?: string };
 /** Seçim penceresi: yeni kalem ya da adisyondaki kalemin düzenlenmesi. */
 type ChoiceDialog = { mode: 'add'; item: SaleItem; seq: number; quantity?: number; flash?: string; selection?: OptionSelection; /** POS-4: açık fiyatlı ürünün girilen fiyatı. */ unitPrice?: number } | { mode: 'edit'; item: SaleItem; line: ViewLine; seq: number };
 /** Kg miktar penceresi: yeni kalem ya da kalemin miktarı. */
@@ -365,6 +365,10 @@ export function SaleScreen({
   const [drawerError, setDrawerError] = useState<unknown>(null);
   const [openTickets, setOpenTickets] = useState<Ticket[]>([]);
   const [notice, setNotice] = useState<Notice | null>(null);
+  useEffect(() => rt.onUi(event => {
+    if (event.type !== 'paymentReviewed' || event.terminalId !== rt.terminalId) return;
+    setNotice(current => current?.reviewOpId === event.opId ? null : current);
+  }), [rt]);
   // Kesikte mutfak fişi kasadan basılabilir mi (kasa uygulaması açık ve yazdırma paketi alınmış).
   const [localKitchen, setLocalKitchen] = useState(false);
   const [sendingLocal, setSendingLocal] = useState(false);

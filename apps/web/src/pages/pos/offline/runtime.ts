@@ -102,6 +102,7 @@ export type DrawerState = 'open' | 'closed' | 'none' | null;
 export type LocalTicket = Ticket & { localOnly?: true; tempNumber?: number };
 
 export type UiEvent =
+  | { type: 'paymentReviewed'; opId: string; terminalId: string }
   | { type: 'toast'; severity: 'info' | 'success' | 'warning' | 'error'; text: string; /** Öteki dillerde: İngilizce kalıp ve yerine konacaklar. */ words?: { tr: string; en: string; vars: Record<string, string> }; /** Kasiyer kapatana kadar durur. */ sticky?: true }
   | { type: 'conflict'; entry: OutboxEntry }
   | { type: 'auth'; membershipId: string; staffName: string }
@@ -1586,6 +1587,7 @@ export class OfflineRuntime {
   async finishPaymentReview(row: PrintReview) {
     await this.updateLost(new Set([row.opId]));
     await this.printReviews.remove(row.terminalId, row.opId, row);
+    this.ui({ type: 'paymentReviewed', opId: row.opId, terminalId: row.terminalId });
   }
 
   async checkLostOps() {

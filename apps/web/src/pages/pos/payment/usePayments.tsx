@@ -56,7 +56,7 @@ import { TerminalWait } from './TerminalWait';
 import { UnpaidDialog } from './UnpaidDialog';
 import { useApproval } from './useApproval';
 
-type Notice = { severity: 'error' | 'warning' | 'success' | 'info'; text: string; sticky?: boolean };
+type Notice = { severity: 'error' | 'warning' | 'success' | 'info'; text: string; sticky?: boolean; reviewOpId?: string };
 
 export interface PaymentDeps {
   prepareExternal?(methodId: string, amount: number, ticket: Ticket, intent: import('../../../lib/pos').PayFields): Promise<void>;
@@ -509,7 +509,9 @@ export function usePayments(d: PaymentDeps) {
       } catch (err) {
         if (err instanceof ApiError && ['POS_PAY_REVIEW', 'POS_PAY_UNKNOWN', 'POS_PAYMENT_CHANGED', 'POS_PAYMENT_ABANDONED', 'POS_OP_APPLIED'].includes(err.code ?? '')) {
           closeAll();
-          dd.notify({ severity: 'warning', text: !cardTaken ? err.message : err.code === 'POS_PAYMENT_CHANGED' ? checkCard : `${err.message} ${checkCard}`, ...(cardTaken || err.code === 'POS_PAYMENT_ABANDONED' || err.code === 'POS_OP_APPLIED' ? { sticky: true } : {}) });
+          const reviewOpId = err.code === 'POS_PAY_UNKNOWN' ? (err.details as { reviewOpId?: unknown } | null)?.reviewOpId : undefined;
+          dd.notify({ severity: 'warning', ...(typeof reviewOpId === 'string' ? { reviewOpId } : {}),
+            text: !cardTaken ? err.message : err.code === 'POS_PAYMENT_CHANGED' ? checkCard : `${err.message} ${checkCard}`, ...(cardTaken || err.code === 'POS_PAYMENT_ABANDONED' || err.code === 'POS_OP_APPLIED' ? { sticky: true } : {}) });
           return null;
         }
         if ((err as { code?: string }).code === 'DRAWER_REQUIRED') dd.onDrawerStatus?.(false);

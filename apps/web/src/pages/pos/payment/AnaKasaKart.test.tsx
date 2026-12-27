@@ -462,3 +462,46 @@ it('kaynak kasa cihaz iadesini bildirince on dakika sonra ana kasada kilit kalma
     expect(s.kabuk.fisler).toHaveLength(0);
   } finally { db.close(); second.close(); }
 });
+
+it('indirim sonrası bildirilen cihaz iadesi aynı ekranda yalnız ilgili belirsizlik uyarısını kaldırır', async () => {
+  const id = await ac();
+  await bekle(4000);
+  const source = s.ikinci!;
+  const fetch = s.srv.fetchImpl;
+  let opId = '';
+  let closed = false;
+  s.srv.fetchImpl = async (url, init) => {
+    if (String(init?.body).includes('"PAY"')) {
+      opId = JSON.parse(String(init?.body)).clientOpId;
+      throw new TypeError('Yanıt alınamadı');
+    }
+    if (opId && String(url).endsWith('/ops/' + opId + '/abandon')) closed = true;
+    if (opId && String(url).includes('/ops/' + opId)) {
+      return Response.json({ clientOpId: opId, applied: false, ...(closed ? { ticketId: id, abandoned: { at: new Date().toISOString() } } : {}) });
+    }
+    return fetch(url, init);
+  };
+  const db = createPosDb(s.ana.depo);
+  try {
+    const main = new PrintReviews(db, value => value);
+    fireEvent.click(within(await nakitPenceresi(source, 'Kredi kartı')).getByRole('button', { name: /Cihazda onaylandı/ }));
+    const unknown = () => uyarilar(source).some(text => text.includes('Ödemenin sonucu bilinmiyor'));
+    await waitFor(() => expect(unknown()).toBe(true), UZUN);
+    await waitFor(async () => expect(await main.interrupted(ANA)).toMatchObject([{ opId, external: 'CHARGED' }]), UZUN);
+    s.ana.ag.kopuk = false;
+    const ticket = s.srv.tickets.get(id)!;
+    s.srv.tickets.set(id, { ...ticket, total: 4000, remaining: 4000, version: ticket.version + 1 });
+    s.ileri(180000);
+    fireEvent.click(await source.q.findByRole('button', { name: 'Kontrol et' }, UZUN));
+    fireEvent.click(await source.q.findByRole('button', { name: 'Cihazdaki iptal veya iadeyi bildir' }, { timeout: 45000 }));
+    expect(unknown()).toBe(true);
+    fireEvent.click(await source.q.findByRole('button', { name: /Cihaz fişini kontrol ettim/ }));
+    await waitFor(() => expect(closed).toBe(true), UZUN);
+    await waitFor(async () => expect(await main.interrupted(ANA)).toEqual([]), UZUN);
+    s.ileri(600000);
+    await expect(main.verify(ANA, id)).resolves.toBeUndefined();
+    await waitFor(() => expect(unknown()).toBe(false));
+    expect(s.srv.tickets.get(id)).toMatchObject({ remaining: 4000, payments: [] });
+    expect(s.kabuk.fisler).toHaveLength(0);
+  } finally { db.close(); }
+});
