@@ -159,3 +159,28 @@ it('arama sınırı düzeltildiğinde bağlantı koparsa düzeltilmiş satırdan
   expect(await screen.findByText('Deniz Son')).toBeVisible();
   expect(page.mock.calls.map(args => args[2])).toEqual([0, 99, 97, 97]);
 });
+
+it('bağlantı kesilince son satışlarda seçilmiş arama gizlenmez ve temizlenebilir', () => {
+  const recent = [{ ...base, status: 'PAID' as const, customerLabel: 'Deniz' }];
+  const page = vi.fn(async () => ({ tickets: [], count: 0 }));
+  const { rerender } = render(<TicketsDrawer {...props} mode="RECENT" tickets={recent} loadPage={page} />);
+  search('Ege');
+  rerender(<TicketsDrawer {...props} mode="RECENT" tickets={recent} />);
+  expect(screen.getByRole('textbox')).toHaveValue('Ege');
+  expect(screen.getByText('Eşleşen adisyon yok.')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Temizle' }));
+  expect(screen.getByText('Deniz')).toBeVisible();
+  expect(screen.queryByRole('textbox')).toBeNull();
+});
+
+it('son satışlar tek sayfaya düşünce kullanıcı seçtiği sıralamayı geri alabilir', async () => {
+  const page = vi.fn(async () => ({ tickets: [], count: 0 }));
+  const { rerender } = render(<TicketsDrawer {...props} mode="RECENT" loadPage={page} />);
+  await userEvent.click(screen.getByRole('combobox'));
+  await userEvent.click(await screen.findByRole('option', { name: 'En yüksek tutar' }));
+  rerender(<TicketsDrawer {...props} mode="RECENT" />);
+  expect(screen.getByRole('combobox')).toHaveTextContent('En yüksek tutar');
+  await userEvent.click(screen.getByRole('combobox'));
+  await userEvent.click(await screen.findByRole('option', { name: 'Varsayılan sıra' }));
+  expect(screen.queryByRole('combobox')).toBeNull();
+});

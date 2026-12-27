@@ -70,6 +70,8 @@ function TicketList({
   const keyboard = useOskField({ value: query, onChange: changeQuery, label });
   const pageSize = open ? 100 : 30;
   const term = query.trim();
+  // Bağlantı kesilince sayfalama kapanır. Yerel listeyi etkileyen seçimi gizleme.
+  const showFilters = open || !!loadPage || !!term || sort !== 'default';
   const order = orders[sort];
   const key = JSON.stringify([term, order, !!loadPage]);
   const loader = useRef(loadPage);
@@ -141,7 +143,7 @@ function TicketList({
           <CloseIcon />
         </IconButton>
       </Stack>
-      {(open || loadPage) && !error && (available.length > 0 || loadPage) && (
+      {showFilters && !error && (available.length > 0 || loadPage) && (
         <Stack spacing={1.5} sx={{ px: 1.5, pt: 2 }}>
           <TextField type="text" size="small" label={label} value={query} onChange={e => changeQuery(e.target.value)}
             autoComplete="off" inputProps={{ inputMode: 'search', ...keyboard }}
