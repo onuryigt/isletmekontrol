@@ -287,7 +287,14 @@ export class Snapshots {
         if (!prev || ((t.version > prev.version || (t.version === prev.version && !losesSent(prev, t))) && (t.lines?.length || !prev.lines?.length))) m[t.id] = t;
       }
       // Ekrana da aynı işlemde geçerli kalan satırları ver.
-      accepted = list.filter(t => t.status === 'OPEN' && !!m[t.id]);
+      accepted = list.flatMap(t => {
+        const saved = m[t.id];
+        if (t.status !== 'OPEN' || !saved) return [];
+        if (saved.version <= t.version) return [t];
+        // Başka sekme hesabı güncelledi veya devretti. Eski yanıt yeni sahibin izni değildir.
+        if (limitedTo !== undefined && !mayReadCached('own', limitedTo, saved)) return [];
+        return [saved];
+      });
     });
     return accepted;
   }

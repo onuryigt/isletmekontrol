@@ -81,3 +81,20 @@ it('iki denemede de sayfa kayarsa eksik listeyi geçerli kabul etmez', async () 
   expect(await readOpenTickets({ listTickets }, () => true)).toBeNull();
   expect(listTickets).toHaveBeenCalledTimes(4);
 });
+
+it.each([['ali', true], ['ayşe', false]] as const)(
+  'geciken liste diğer sekmenin güncel tutarını geri almaz ve devirden sonra yalnız yetkiliye gösterir (%s)',
+  async (ownerMembershipId, visible) => {
+    const db = new IDBFactory();
+    const reader = new Snapshots(createPosDb(db));
+    const writer = new Snapshots(createPosDb(db));
+    const old = { ...page[0], total: 9000, ownerMembershipId: 'ali' };
+    const latest = { ...old, version: 2, total: 27000, ownerMembershipId };
+    await reader.saveTicket(old);
+    const before = await reader.openVersions();
+    await writer.saveTicket(latest);
+    const accepted = await reader.saveOpenTickets([old], 'ali', before);
+    expect(await reader.ticket(old.id)).toEqual(latest);
+    expect(accepted).toEqual(visible ? [latest] : []);
+  },
+);
