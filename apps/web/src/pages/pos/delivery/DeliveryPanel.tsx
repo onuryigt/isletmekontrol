@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { errorText, ErrorAlert, Loading } from '../../../components/common';
 import { saveBlob } from '../../../lib/download';
@@ -15,6 +15,7 @@ import { Reconcile } from './Reconcile';
 import { OrderHistory } from './OrderHistory';
 import { PanelAddressBook } from './PanelAddressBook';
 import { QrMenuTools } from './QrMenuTools';
+import { ProductFilter, TopProducts } from './QrReportTools';
 import { BranchSettings, ChannelPrices, type CodeFormat, Connection, MenuSettings } from './Settings';
 import { Detail, useBoard, useRead } from './shared';
 import { bridgeChannels, panelPath, payments, statuses, panelWhen as when, carriers, type Panel, type Client, type QrReport } from './types';
@@ -57,7 +58,8 @@ function Section({ branchId, businessId, section }: { branchId: string; business
   if (section === 'gecmis') return <OrderHistory api={client} download={query => api.download(base + '/history/export?' + query, 'paket_gecmisi.xlsx')} />;
   if (section === 'mutabakat') return <Reconcile branchId={branchId} api={client} />;
   if (section === 'formlar') return <FeedbackForms api={client} />;
-  if (section === 'rapor') return <Reports api={client} convert={id => api.post('/pos/complaints/' + branchId + '/from-feedback/' + id, {})} />;
+  if (section === 'rapor') return <Reports api={client} convert={id => api.post('/pos/complaints/' + branchId + '/from-feedback/' + id, {})}
+    download={query => api.download(base + '/report/export?' + query, 'qr_raporu.xlsx')} />;
   return <>
     {error && <p role="alert">{error}</p>}
     {section === 'adresler' ? <PanelAddressBook api={client} download={() => download('export')} /> : <Config branchId={branchId} businessId={businessId} api={client} section={section} download={(card, format) => download('codes', card, format)} upload={async file => {
@@ -190,18 +192,32 @@ export function feedbackCsv(rows: Feedback[], timezone: string) {
     f.recommend == null ? '' : f.recommend ? translate('Evet') : translate('Hayır'), f.comment ?? '', f.complaint?.number ?? ''].map(csvCell).join(';'));
   return '\uFEFF' + [head.join(';'), ...body].join('\n');
 }
-export function Reports({ api, convert }: { api: Client; convert?: (feedbackId: string) => Promise<unknown> }) {
+export function Reports({ api, convert, download }: {
+  api: Client; convert?: (feedbackId: string) => Promise<unknown>; download?: (query: string) => Promise<{ blob: Blob; filename: string }>;
+}) {
   const [period, setPeriod] = useState<{ from: string; to: string }>();
   const [show, setShow] = useState<'ALL' | 'NEGATIVE' | 'COMMENT'>('ALL');
+  const [items, setItems] = useState<string[]>([]);
+  const [saveError, setSaveError] = useState('');
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState('');
   const invalid = !!period && (!period.from || !period.to || period.from > period.to);
   const path = period ? `/report?from=${period.from}&to=${period.to}` : '/report';
-  const { data: r, error, refresh, setError } = useRead<QrReport>(api, invalid ? null : path);
-  if (!r && !period) return error ? <p role="alert">{error}</p> : <Loading />;
+  // Süzgeçsiz rapor hep okunur: seçim listesi, menü açılışı ve görüşler ürüne bağlı değildir.
+  const { data: r, error: readError, refresh, setError } = useRead<QrReport>(api, invalid ? null : path);
   const range = period ?? r?.range;
-  const ready = !!r && !error && !invalid && (!period || (r.range?.from === period.from && r.range.to === period.to));
-  const t = r?.totals;
+  const query = range ? `from=${range.from}&to=${range.to}` + (items.length ? '&items=' + items.join(',') : '') : '';
+  const narrow = useRead<QrReport>(api, items.length && query && !invalid ? '/report?' + query : null);
+  const products = useRef(new Map<string, string>());
+  if (r?.items) products.current = new Map([
+    ...items.map(id => [id, products.current.get(id) ?? id] as const),
+    ...r.products.flatMap(p => p.itemId ? [[p.itemId, p.name] as const] : []),
+  ]);
+  const error = readError || (items.length ? narrow.error : '');
+  if (!r && !period) return error ? <p role="alert">{error}</p> : <Loading />;
+  const shown = items.length ? narrow.data : r;
+  const ready = !!r && !!shown && !error && !invalid && [r, shown].every(x => !period || (x.range?.from === period.from && x.range.to === period.to));
+  const t = shown?.totals;
   const list = (r?.feedback ?? []).filter(f => show === 'ALL' || (show === 'NEGATIVE' ? negativeEntry(f) : !!f.comment?.trim()));
   async function toComplaint(id: string) {
     if (!convert) return;
@@ -210,14 +226,26 @@ export function Reports({ api, convert }: { api: Client; convert?: (feedbackId: 
     catch (e) { setError(errorText(e)); }
     finally { setBusy(''); }
   }
+  async function save(kind: string) {
+    if (!download) return;
+    setBusy(kind); setNotice(''); setSaveError('');
+    try { const file = await download(query + '&format=' + kind); saveBlob(file.blob, file.filename); }
+    catch (e) { setSaveError(errorText(e)); }
+    finally { setBusy(''); }
+  }
+  const canSave = !!download && !!r?.items;
+  const csv = (table: string, name: string) => canSave && <button type="button" disabled={!!busy} aria-label={translate('{label}: CSV indir', { label: name })}
+    onClick={() => void save('csv&table=' + table)}>{translate('CSV indir')}</button>;
   return <div className="stack">
     {range && <section className="row" aria-label={translate('QR raporu tarih aralığı')}>
       <label>{translate('Başlangıç')} <input type="date" value={range.from} max={range.to} onChange={e => setPeriod({ from: e.target.value, to: range.to })} /></label>
       <label>{translate('Bitiş')} <input type="date" value={range.to} min={range.from} onChange={e => setPeriod({ from: range.from, to: e.target.value })} /></label>
+      {!!products.current.size && <ProductFilter products={products.current} value={items} onChange={setItems} />}
+      {canSave && ready && <button type="button" disabled={!!busy} onClick={() => void save('xlsx')}>{translate('Excel indir')}</button>}
       {invalid && <p role="alert">{translate('Başlangıç bitişten sonra olamaz.')}</p>}
     </section>}
-    {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
-    {!invalid && !error && !ready && (r
+    {error && <p role="alert">{error}</p>}{saveError && <p role="alert">{saveError}</p>}{notice && <p role="status">{notice}</p>}
+    {!invalid && !error && !ready && (r && shown
       ? <p role="alert">{translate('Raporun tarih aralığı doğrulanamadı.')}</p>
       : <p role="status">{translate('Seçilen tarih aralığı yükleniyor…')}</p>)}
     {ready && t && <div className="grid" aria-label={translate('QR özet')}>
@@ -227,7 +255,7 @@ export function Reports({ api, convert }: { api: Client; convert?: (feedbackId: 
       <div className="card">{translate('Tavsiye oranı')}<p className="amount">{t.recommendBp == null ? '—' : fmtPct(t.recommendBp / 100, 2)}</p><small>🙂 {t.moods.GOOD} · 😐 {t.moods.OK} · 🙁 {t.moods.BAD}</small></div>
       <div className="card">{translate('Şikâyete dönen')}<p className="amount">{t.complaints}</p><small><Link className="link" to="/panel/satis-ekrani/sikayetler">{translate('Şikâyetlere git')}</Link></small></div>
     </div>}
-    {ready && r && <div className="grid">
+    {ready && r && shown && <div className="grid">
       <section className="card stack"><div className="row spread"><h2>{translate('Misafir görüşleri')}</h2>
         {!!r.feedback?.length && <button type="button" onClick={() => saveBlob(new Blob([feedbackCsv(list, r.timezone)], { type: 'text/csv;charset=utf-8' }), `qr_gorusler_${range?.from ?? ''}_${range?.to ?? ''}.csv`)}>{translate('CSV indir')}</button>}</div>
         {!!r.feedback?.length && <div className="row" role="group" aria-label={translate('Görüş süzgeci')}>
@@ -245,16 +273,17 @@ export function Reports({ api, convert }: { api: Client; convert?: (feedbackId: 
             : convert && entry.id && <p><button type="button" disabled={busy === entry.id} onClick={() => void toComplaint(entry.id!)}>{translate('Şikâyete çevir')}</button></p>}
         </article>)}
       </section>
-      <section className="card stack"><h2>{translate('Ürün ilgisi')}</h2><small>{translate('Çerezsiz oturumlar')} · {translate('Ödenen adisyonlar satış sayılır.')}</small>
-        {!r.products.length && <p>{translate('Bu aralıkta ürün tıklaması yok.')}</p>}
-        {r.products.map((p, i) => <div key={i} className="rule"><strong>{p.name}</strong>{p.category && <small> · {p.category}</small>}<p>{p.clicks != null && translate('{n} tıklama', { n: p.clicks }) + ' · '}{translate('{n} baktı', { n: p.views })} · {translate('{n} aldı', { n: p.bought })} · {translate('{oran} bakıp almadı', { oran: fmtPct(p.missedBp / 100, 2) })}</p><progress value={p.bought} max={p.views} aria-label={p.name} /></div>)}
+      {!!r.items && <TopProducts products={shown.products} />}
+      <section className="card stack"><div className="row spread"><h2>{translate('Ürün ilgisi')}</h2>{csv('products', translate('Ürün ilgisi'))}</div><small>{translate('Çerezsiz oturumlar')} · {translate('Ödenen adisyonlar satış sayılır.')}</small>
+        {!shown.products.length && <p>{translate('Bu aralıkta ürün tıklaması yok.')}</p>}
+        {shown.products.map((p, i) => <div key={i} className="rule"><strong>{p.name}</strong>{p.category && <small> · {p.category}</small>}<p>{p.clicks != null && translate('{n} tıklama', { n: p.clicks }) + ' · '}{translate('{n} baktı', { n: p.views })} · {translate('{n} aldı', { n: p.bought })} · {translate('{oran} bakıp almadı', { oran: fmtPct(p.missedBp / 100, 2) })}</p><progress value={p.bought} max={p.views} aria-label={p.name} /></div>)}
         <p>{translate('Ortalama çağrı yanıtı')} · {translate('{n} sn', { n: r.answerSeconds ?? '—' })}</p>
       </section>
-      {!!r.categories?.length && <section className="card"><h2>{translate('Kategori ilgisi')}</h2>
-        <table><thead><tr><th>{translate('Kategori')}</th><th>{translate('Tıklama')}</th><th>{translate('Pay')}</th></tr></thead><tbody>{r.categories.map(c => <tr key={c.name ?? '-'}><td>{c.name ?? translate('Kategorisiz')}</td><td>{c.clicks}</td><td>{fmtPct(c.shareBp / 100, 2)}</td></tr>)}</tbody></table>
+      {!!shown.categories?.length && <section className="card"><div className="row spread"><h2>{translate('Kategori ilgisi')}</h2>{csv('categories', translate('Kategori ilgisi'))}</div>
+        <table><thead><tr><th>{translate('Kategori')}</th><th>{translate('Tıklama')}</th><th>{translate('Pay')}</th></tr></thead><tbody>{shown.categories.map(c => <tr key={c.name ?? '-'}><td>{c.name ?? translate('Kategorisiz')}</td><td>{c.clicks}</td><td>{fmtPct(c.shareBp / 100, 2)}</td></tr>)}</tbody></table>
       </section>}
-      <section className="card"><h2>{translate('Saatlik QR trafiği')}</h2>
-        <table><thead><tr><th>{translate('Saat')}</th><th>{translate('Açılış|menü')}</th><th>{translate('Ürün tıklaması')}</th><th>{translate('Pay')}</th><th>{translate('Açılışta masa doluluğu')}</th></tr></thead><tbody>{r.hours.map(h => <tr key={h.hour}><td>{h.hour}.00</td><td>{h.opens}</td><td>{h.clicks}</td><td>{h.shareBp == null ? '—' : fmtPct(h.shareBp / 100, 2)}</td><td>{h.occupancyBp == null ? '—' : fmtPct(h.occupancyBp / 100, 2)}</td></tr>)}</tbody></table>
+      <section className="card"><div className="row spread"><h2>{translate('Saatlik QR trafiği')}</h2>{csv('hours', translate('Saatlik QR trafiği'))}</div>
+        <table><thead><tr><th>{translate('Saat')}</th><th>{translate('Açılış|menü')}</th><th>{translate('Ürün tıklaması')}</th><th>{translate('Pay')}</th><th>{translate('Açılışta masa doluluğu')}</th></tr></thead><tbody>{shown.hours.map(h => <tr key={h.hour}><td>{h.hour}.00</td><td>{h.opens}</td><td>{h.clicks}</td><td>{h.shareBp == null ? '—' : fmtPct(h.shareBp / 100, 2)}</td><td>{h.occupancyBp == null ? '—' : fmtPct(h.occupancyBp / 100, 2)}</td></tr>)}</tbody></table>
       </section>
     </div>}
   </div>;

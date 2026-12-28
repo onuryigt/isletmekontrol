@@ -47,3 +47,5 @@
   .p7 .p7-admin__features input[type=checkbox] { appearance:auto; }
   .p7-admin__features input::before { display:none; }
 }
+.p7-admin .p7-top { margin: 0; padding-inline-start: 28px; display: grid; gap: 8px; font-variant-numeric: tabular-nums; }
+.p7-admin .p7-top progress { width: 100%; }

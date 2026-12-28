@@ -55,6 +55,7 @@ export const POS_PANEL_FILES = [
   'pages/pos/delivery/PanelAddressBook.tsx',
   'pages/pos/delivery/ProductHours.tsx',
   'pages/pos/delivery/QrMenuTools.tsx',
+  'pages/pos/delivery/QrReportTools.tsx',
   'pages/pos/delivery/Reconcile.tsx',
   'pages/pos/delivery/Settings.tsx',
   'pages/pos/delivery/Settlement.tsx',
