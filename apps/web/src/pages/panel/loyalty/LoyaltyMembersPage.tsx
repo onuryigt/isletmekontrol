@@ -42,7 +42,7 @@ import { canAny } from '../../../lib/permissions';
 import { useAccountMutation } from '../../../lib/queries';
 import { useAccess } from '../../../lib/session';
 import { NUM, PartySelect } from '../finance/ledgerCommon';
-import { BalanceView, MemberCreateDialog, OperatePanel, UnitSelects, useLoyaltyUnits } from './common';
+import { BalanceView, MemberCreateDialog, OperatePanel, TierLine, UnitSelects, useLoyaltyUnits, useMemberAt } from './common';
 import { t as translate } from '../../../i18n';
 import { MemberBirthdayPanel } from './LoyaltyBirthday';
 import { MemberSeries } from './MemberReport';
@@ -89,7 +89,11 @@ function EditMemberDialog({ member, onClose }: { member: MemberDetail; onClose()
   );
 }
 
-function AdjustDialog({ member, onClose }: { member: MemberDetail; onClose(): void }) {
+function AdjustDialog({ member, branches, initialBranchId, onClose }: { member: MemberDetail; branches: LoyaltyBranch[]; initialBranchId: string | undefined; onClose(): void }) {
+  // Ayrılmış şubenin bakiyesi ayrıdır; hangisinin düzeltileceği açıkça seçilir.
+  const own = branches.filter((b) => b.ownProgram && b.canManage);
+  const [target, setTarget] = useState(own.some((b) => b.id === initialBranchId) ? initialBranchId! : '');
+  const balance = target ? (member.branchBalances?.find((b) => b.branchId === target)?.balance ?? 0) : member.balance;
   const points = member.program.type === 'POINTS';
   const [value, setValue] = useState('');
   const [note, setNote] = useState('');
@@ -102,14 +106,24 @@ function AdjustDialog({ member, onClose }: { member: MemberDetail; onClose(): vo
     if (!points && !/^-?\d+$/.test(t)) return setError(translate('Damga sayısı tam sayı olmalı.'));
     if (note.trim().length < 3) return setError(translate('Düzeltmenin nedenini yazın.'));
     setError(null);
-    adjust.mutate({ points: points ? Math.round(Number(t) * 100) : Number(t), note: note.trim() }, { onSuccess: onClose });
+    adjust.mutate({ points: points ? Math.round(Number(t) * 100) : Number(t), note: note.trim(), ...(target ? { branchId: target } : {}) }, { onSuccess: onClose });
   };
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="adjust-title">
       <DialogTitle id="adjust-title">{translate('Bakiyeyi düzelt')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
-          <Typography variant="body2">{translate('Şu anki bakiye: {bakiye}', { bakiye: balanceLabel(member.program.type, member.balance) })}</Typography>
+          {own.length > 0 && (
+            <TextField select size="small" label={translate('Düzeltilecek bakiye')} value={target} onChange={(e) => setTarget(e.target.value)} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
+              <MenuItem value="">{translate('Ortak program')}</MenuItem>
+              {own.map((b) => (
+                <MenuItem key={b.id} value={b.id}>
+                  {b.name}
+                </MenuItem>
+              ))}
+            </TextField>
+          )}
+          <Typography variant="body2">{translate('Şu anki bakiye: {bakiye}', { bakiye: balanceLabel(member.program.type, balance) })}</Typography>
           <TextField size="small" label={points ? translate('Puan (TL, eksi düşer)') : translate('Damga (eksi düşer)')} value={value} onChange={(e) => setValue(e.target.value)} slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 } }} />
           <TextField size="small" label={translate('Neden')} value={note} onChange={(e) => setNote(e.target.value)} required slotProps={{ htmlInput: { maxLength: 200 } }} />
           {error && <Alert severity="error">{error}</Alert>}
@@ -126,9 +140,12 @@ function AdjustDialog({ member, onClose }: { member: MemberDetail; onClose(): vo
   );
 }
 
-function MemberDialog({ id, branchId, smsEnabled, series, onClose }: { id: string; branchId: string | undefined; smsEnabled: boolean; series: boolean; onClose(): void }) {
+type LoyaltyBranch = ReturnType<typeof useLoyaltyUnits>['businessBranches'][number];
+
+function MemberDialog({ id, branch, branches, smsEnabled, series, onClose }: { id: string; branch: LoyaltyBranch | undefined; branches: LoyaltyBranch[]; smsEnabled: boolean; series: boolean; onClose(): void }) {
   const q = useLoyaltyMember(id);
   const m = q.data;
+  const at = useMemberAt(m, branch);
   const [dialog, setDialog] = useState<'edit' | 'adjust' | 'delete' | null>(null);
   const archive = useAccountMutation((api, v: boolean) => api.post(`/loyalty/members/${id}/${v ? 'archive' : 'restore'}`, {}), LOYALTY_INVALIDATE);
   const remove = useAccountMutation((api) => api.delete(`/loyalty/members/${id}`), LOYALTY_INVALIDATE);
@@ -139,7 +156,7 @@ function MemberDialog({ id, branchId, smsEnabled, series, onClose }: { id: strin
       <DialogTitle id="member-title">{m ? m.name : translate('Üye')}</DialogTitle>
       <DialogContent>
         {q.isPending && <Loading />}
-        <ErrorAlert error={q.error ?? archive.error} />
+        <ErrorAlert error={q.error ?? at.error ?? archive.error} />
         {m && (
           <Stack spacing={2}>
             <Typography variant="body2" color="text.secondary">
@@ -167,10 +184,26 @@ function MemberDialog({ id, branchId, smsEnabled, series, onClose }: { id: strin
               </Grid>
             </Grid>
             <BalanceView program={m.program} member={m} />
+            <TierLine tier={m.tier} />
+            {!!m.branchBalances?.length && m.program.type !== 'DISCOUNT' && (
+              <Box>
+                <Typography variant="subtitle2">{translate('Kendi programı olan şubelerde')}</Typography>
+                {m.branchBalances.map((b) => (
+                  <Typography key={b.branchId} variant="body2" sx={{ overflowWrap: 'anywhere' }}>
+                    {`${b.branchName} (${b.programName}): ${balanceLabel(m.program.type, b.balance)}`}
+                  </Typography>
+                ))}
+              </Box>
+            )}
             {canEdit && !m.deleted && <MemberBirthdayPanel memberId={m.id} />}
-            {!m.archivedAt && branchId && (
+            {!m.archivedAt && branch && at.member && (
               <Card variant="outlined" sx={{ p: 2 }}>
-                <OperatePanel member={m} program={m.program} branchId={branchId} smsEnabled={smsEnabled} />
+                {at.own && (
+                  <Typography variant="body2" sx={{ mb: 1.5, overflowWrap: 'anywhere' }}>
+                    {translate('{sube} kendi programını kullanıyor: {bakiye}', { sube: branch.name, bakiye: balanceLabel(m.program.type, at.member.balance) })}
+                  </Typography>
+                )}
+                <OperatePanel key={branch.id} member={at.member} program={{ ...m.program, ...at.own }} branchId={branch.id} smsEnabled={smsEnabled} ownRules={!!at.own || !!m.tier} />
               </Card>
             )}
             {series && !m.deleted && (
@@ -240,7 +273,7 @@ function MemberDialog({ id, branchId, smsEnabled, series, onClose }: { id: strin
         <Button onClick={onClose}>{translate('Kapat')}</Button>
       </DialogActions>
       {m && dialog === 'edit' && <EditMemberDialog member={m} onClose={() => setDialog(null)} />}
-      {m && dialog === 'adjust' && <AdjustDialog member={m} onClose={() => setDialog(null)} />}
+      {m && dialog === 'adjust' && <AdjustDialog member={m} branches={branches} initialBranchId={branch?.id} onClose={() => setDialog(null)} />}
       <ConfirmDialog
         open={dialog === 'delete'}
         title={translate('Üye silinsin mi?')}
@@ -269,7 +302,7 @@ export function LoyaltyMembersPage() {
   const sort = params.get('sirala') ?? 'recent';
   const archived = params.get('arsiv') === '1';
   const openId = UUID.test(params.get('uye') ?? '') ? params.get('uye') : null;
-  const list = useLoyaltyMembers({ businessId: units.businessId, q: q.trim(), archived, sort, limit: 100 });
+  const list = useLoyaltyMembers({ businessId: units.businessId, q: q.trim(), archived, sort, limit: 100, ...(units.branch?.ownProgram ? { branchId: units.branch.id } : {}) });
   const [creating, setCreating] = useState(false);
   const data = list.data;
   const program = units.business;
@@ -315,6 +348,11 @@ export function LoyaltyMembersPage() {
       </Stack>
       {(units.scope.isPending || list.isPending) && <Loading />}
       <ErrorAlert error={units.scope.error ?? list.error} />
+      {units.branch?.ownProgram && (
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2, overflowWrap: 'anywhere' }}>
+          {translate('{sube} kendi programını kullanıyor; bakiyeler {program} bakiyesidir.', { sube: units.branch.name, program: units.branch.ownProgram.name })}
+        </Typography>
+      )}
       {data?.searchOnly && (
         <Alert severity="info" sx={{ mb: 2 }}>
           {translate('Üyeyi bulmak için adının, telefonunun ya da kart kodunun en az üç hanesini yazın.')}
@@ -384,7 +422,7 @@ export function LoyaltyMembersPage() {
           }}
         />
       )}
-      {openId && <MemberDialog key={openId} id={openId} branchId={units.branch?.id} smsEnabled={units.smsEnabled} series={!!units.scope.data?.memberReport && !!program?.canManage} onClose={() => setParam('uye', '')} />}
+      {openId && <MemberDialog key={openId} id={openId} branch={units.branch} branches={units.businessBranches} smsEnabled={units.smsEnabled} series={!!units.scope.data?.memberReport && !!program?.canManage} onClose={() => setParam('uye', '')} />}
     </>
   );
 }
