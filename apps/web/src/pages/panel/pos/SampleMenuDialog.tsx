@@ -27,6 +27,7 @@ import { useBulkEdit } from '../../../lib/posCatalogBulk';
 import { kurusOf } from '../../../lib/posOps';
 import { POS_MENU_INVALIDATE } from '../../../lib/posPanel';
 import { useAccountMutation, useAccountQuery } from '../../../lib/queries';
+import { useSafePost } from '../../../lib/safePost';
 
 interface Samples {
   suggested: string | null;
@@ -64,13 +65,17 @@ export function SampleMenuDialog({ businessId, onClose }: { businessId: string; 
   const [sell, setSell] = useState(true);
   const [done, setDone] = useState<SampleResult | null>(null);
   const [opened, setOpened] = useState(0);
+  const safe = useSafePost();
   const send = useAccountMutation(
-    (api, v: { sector: string; dryRun: boolean; items?: { key: string; price?: number }[] }) => api.post<SampleResult>('/pos/menu/samples/import', { businessId, ...v }),
+    (api, v: { sector: string; items: { key: string; price?: number }[] }) => safe.post<SampleResult>(api, '/pos/menu/samples/import', { businessId, dryRun: false, ...v }),
     POS_MENU_INVALIDATE,
   );
   const preview = useAccountMutation((api, key: string) => api.post<SampleResult>('/pos/menu/samples/import', { businessId, sector: key, dryRun: true }), []);
   const activate = useBulkEdit();
   const busy = send.isPending || activate.isPending;
+  // Yanıtı kaybolan ekleme yazılmış olabilir: seçim değişmeden aynı istek yinelenir.
+  const uncertain = send.isError && safe.uncertain();
+  const locked = busy || uncertain;
 
   const pick = (key: string) => {
     setSector(key);
@@ -106,7 +111,7 @@ export function SampleMenuDialog({ businessId, onClose }: { businessId: string; 
   const salable = (r: SampleResult) => r.rows.filter((x) => x.itemId && (x.price ?? 0) > 0).map((x) => x.itemId!);
   const add = () =>
     send.mutate(
-      { sector, dryRun: false, items: chosen.map((r) => ({ key: r.key, ...(priceOf(r.key) ? { price: priceOf(r.key)! } : {}) })) },
+      { sector, items: chosen.map((r) => ({ key: r.key, ...(priceOf(r.key) ? { price: priceOf(r.key)! } : {}) })) },
       {
         onSuccess: (r) => {
           setDone(r);
@@ -147,7 +152,7 @@ export function SampleMenuDialog({ businessId, onClose }: { businessId: string; 
               select
               label={t('İşletme türü')}
               value={sector}
-              disabled={busy}
+              disabled={locked}
               onChange={(e) => e.target.value && pick(e.target.value)}
               slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}
               helperText={t('Ürün adları hazır gelir; istemediğinizi çıkarın, fiyatları siz yazın.')}
@@ -167,7 +172,7 @@ export function SampleMenuDialog({ businessId, onClose }: { businessId: string; 
                   <Stack key={r.key} direction="row" spacing={1} alignItems="center" justifyContent="space-between" sx={{ minHeight: 48 }}>
                     <FormControlLabel
                       sx={{ minWidth: 0, mr: 0 }}
-                      control={<Checkbox checked={!skipped.has(r.key)} disabled={busy} onChange={(e) => setSkipped((s) => { const next = new Set(s); if (e.target.checked) next.delete(r.key); else next.add(r.key); return next; })} />}
+                      control={<Checkbox checked={!skipped.has(r.key)} disabled={locked} onChange={(e) => setSkipped((s) => { const next = new Set(s); if (e.target.checked) next.delete(r.key); else next.add(r.key); return next; })} />}
                       label={r.name}
                     />
                     <TextField
@@ -175,7 +180,7 @@ export function SampleMenuDialog({ businessId, onClose }: { businessId: string; 
                       sx={{ width: 120, flexShrink: 0 }}
                       placeholder={t('Fiyat')}
                       value={prices[r.key] ?? ''}
-                      disabled={busy || skipped.has(r.key)}
+                      disabled={locked || skipped.has(r.key)}
                       error={!skipped.has(r.key) && badPrice(r.key)}
                       onChange={(e) => setPrices((p) => ({ ...p, [r.key]: e.target.value }))}
                       slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 12, 'aria-label': t('{ad} fiyatı (TL)', { ad: r.name }) } }}
@@ -188,7 +193,7 @@ export function SampleMenuDialog({ businessId, onClose }: { businessId: string; 
             ))}
             {fresh.length > 0 && (
               <FormControlLabel
-                control={<Checkbox checked={sell} disabled={busy} onChange={(e) => setSell(e.target.checked)} />}
+                control={<Checkbox checked={sell} disabled={locked} onChange={(e) => setSell(e.target.checked)} />}
                 label={t('Fiyatını yazdığım ürünleri hemen satışa aç ({n})', { n: priced })}
               />
             )}
@@ -203,7 +208,7 @@ export function SampleMenuDialog({ businessId, onClose }: { businessId: string; 
         ) : (
           <>
             <Button disabled={busy} onClick={onClose}>{t('Vazgeç')}</Button>
-            <Button variant="contained" disabled={busy || invalid || !chosen.length} onClick={add}>{t('{n} ürünü ekle', { n: chosen.length })}</Button>
+            <Button variant="contained" disabled={busy || invalid || !chosen.length} onClick={add}>{uncertain ? t('Yeniden dene') : t('{n} ürünü ekle', { n: chosen.length })}</Button>
           </>
         )}
       </DialogActions>

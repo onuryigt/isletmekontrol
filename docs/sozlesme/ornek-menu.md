@@ -1,6 +1,6 @@
 # Sektöre göre örnek menü (ekran sözleşmesi)
 
-Sunucu hazır, ekran yapılmadı. İşletmenin tamamını kapsayan `POS_MANAGE` gerekir. Para kuruştur. `POS` modülü kapalıysa `403 MODULE_DISABLED`.
+Sunucu ve katalog ekranı hazır. İşletmenin tamamını kapsayan `POS_MANAGE` gerekir. Para kuruştur. `POS` modülü kapalıysa `403 MODULE_DISABLED`.
 
 **Yetenek bayrağı:** `GET /pos/menu/samples` `200` dönüyorsa bölümü gösterin (eski sunucuda `404`).
 
@@ -38,6 +38,7 @@ Sektörler: `CAFE`, `RESTAURANT`, `KEBAB`, `PIZZERIA`, `BURGER`, `SEAFOOD`, `BRE
 
 - `status`: `create` eklenecek, `exists` aynı adlı ürün var, `error` eklenemez (arşivde aynı ürün var ya da kategori adı belirsiz; nedeni `message`). Yalnız `create` satırları yazılır.
 - Onay yanıtında eklenen satırların `itemId` değeri dolar. İsteği yinelemek güvenlidir: ikinci kez eklenmez.
+- `clientRequestId` (uuid, isteğe bağlı): yanıtı kaybolan onay aynı kimlik ve gövdeyle yinelenirse ilk istekte eklenenler yine `create` ve `itemId` ile döner, `duplicate: true` olur. Başkasının açtığı aynı adlı ürün `exists` kalır.
 - Var olan ürün ve kategori değişmez. Aynı adlı kategori varsa ürün ona bağlanır.
 
 ## 3. Taslağı satışa açma

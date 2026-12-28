@@ -53,7 +53,7 @@ it('işletmenin türü önerilir; çıkarılan ürün gitmez, yalnız fiyatı ya
   await user.click(dialog.getByRole('button', { name: '2 ürünü ekle' }));
   expect(await dialog.findByText(/1 ürün satışa açıldı/)).toHaveTextContent('2 ürün eklendi.');
   expect(dialog.getByText(/1 ürün satışa kapalı bekliyor/)).toBeVisible();
-  expect(api.find('POST', IMPORT)[1].body).toEqual({ businessId: BUSINESS_ID, sector: 'CAFE', dryRun: false, items: [{ key: 'latte', price: 9550 }, { key: 'tea' }] });
+  expect(api.find('POST', IMPORT)[1].body).toEqual({ clientRequestId: expect.any(String), businessId: BUSINESS_ID, sector: 'CAFE', dryRun: false, items: [{ key: 'latte', price: 9550 }, { key: 'tea' }] });
   expect(api.find('POST', '/pos/menu/items/bulk-edit')[0].body).toEqual({ businessId: BUSINESS_ID, ids: ['id-latte'], expected: 1, set: { active: true } });
 }, 30_000);
 
@@ -84,6 +84,24 @@ it('satışa açma düşerse ürünler yeniden eklenmeden yalnız açma yineleni
   await user.click(dialog.getByRole('button', { name: 'Yeniden dene' }));
   expect(await dialog.findByText(/1 ürün satışa açıldı/)).toBeVisible();
   expect(api.find('POST', IMPORT).filter((r) => !r.body.dryRun)).toHaveLength(1);
+}, 30_000);
+
+it('ekleme yanıtı kaybolursa seçim kilitlenir, aynı istek yinelenir ve satışa açma sürer', async () => {
+  const user = userEvent.setup();
+  let lost = false;
+  const { api } = open({ ['POST ' + IMPORT]: (r: FakeRequest) => { if (!r.body.dryRun && !lost) { lost = true; return reply(502, {}); } return answer(r); } });
+  await user.click(await screen.findByRole('button', { name: 'Örnek menüyle başla' }));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Örnek menüyle başla' }));
+  fireEvent.change(await dialog.findByLabelText('Latte fiyatı (TL)'), { target: { value: '95' } });
+  await user.click(dialog.getByRole('button', { name: '3 ürünü ekle' }));
+  expect(await dialog.findByText(/ikinci kayıt açılmaz/)).toBeVisible();
+  expect(dialog.getByLabelText('Latte fiyatı (TL)')).toBeDisabled();
+  expect(dialog.getByRole('checkbox', { name: 'Mocha' })).toBeDisabled();
+  await user.click(dialog.getByRole('button', { name: 'Yeniden dene' }));
+  expect(await dialog.findByText(/1 ürün satışa açıldı/)).toHaveTextContent('3 ürün eklendi.');
+  const [first, second] = api.find('POST', IMPORT).filter((r) => !r.body.dryRun).map((r) => r.body);
+  expect(second).toEqual(first);
+  expect(first.clientRequestId).toMatch(/^[0-9a-f-]{36}$/);
 }, 30_000);
 
 it('sunucu örnek menüyü bilmiyorsa düğme çıkmaz', async () => {
