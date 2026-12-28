@@ -110,6 +110,29 @@ describe('Platformdan ücretsiz süre tanımlama', () => {
     expect(listed.memberships.map((m: { key: string }) => m.key)).not.toContain('POS');
   });
 
+  it('art arda iki süreden ilki geri alınınca ikincisi öne gelir; başlamamış süre hesabı açmaz', async () => {
+    const u = await signup(app);
+    const t = as(app, u.token, u.accountId);
+    await endTrial(u.accountId);
+    const a = (await give(u.accountId, { membership: 'STANDARD', amount: 10, unit: 'DAY' }).expect(201)).body;
+    const b = (await give(u.accountId, { membership: 'STANDARD', amount: 5, unit: 'DAY' }).expect(201)).body;
+    expect(b.startsAt).toBe(a.endsAt);
+    await request(app.getHttpServer()).delete(url(u.accountId, a.id)).set(admin).send({ reason: 'İlk süre yanlış' }).expect(200);
+    const state = (await t.get('/billing').expect(200)).body;
+    expect(state.account.status).toBe('ACTIVE');
+    expect(state.freeGrants).toHaveLength(1);
+    const [left] = state.freeGrants;
+    expect(left.id).toBe(b.id);
+    expect(new Date(left.startsAt).getTime()).toBeLessThanOrEqual(Date.now());
+    expect(new Date(left.endsAt).getTime() - new Date(left.startsAt).getTime()).toBe(5 * DAY);
+    // Süren deneme erken biterse, ileride başlayacak tanım o güne dek hesabı açık tutmaz.
+    await db.query(`UPDATE account_free_grants SET starts_at = now() + interval '3 days', ends_at = now() + interval '8 days' WHERE id = $1`, [b.id]);
+    await db.query(`UPDATE accounts SET free_access_from = now() + interval '3 days', free_access_until = now() + interval '8 days' WHERE id = $1`, [u.accountId]);
+    expect((await t.get('/billing').expect(200)).body.account.status).toBe('READ_ONLY');
+    const page = (await request(app.getHttpServer()).get('/platform/accounts?q=' + u.accountId).set(admin).expect(200)).body;
+    expect(page.items[0].effective.status).toBe('READ_ONLY');
+  });
+
   it('platform listesinde ücretsiz süreyle çalışan hesap etkin sayılır', async () => {
     const u = await signup(app);
     await endTrial(u.accountId);

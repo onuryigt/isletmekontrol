@@ -190,7 +190,7 @@ export class AuthService {
       const memberships = await tx.membership.findMany({
         where: { userId, status: 'ACTIVE' },
         include: {
-          account: { select: { id: true, name: true, status: true, trialEndsAt: true, accessEndsAt: true, freeAccessUntil: true, trialDeniedReason: true, deletionScheduledFor: true } },
+          account: { select: { id: true, name: true, status: true, trialEndsAt: true, accessEndsAt: true, freeAccessFrom: true, freeAccessUntil: true, trialDeniedReason: true, deletionScheduledFor: true } },
           role: { select: { id: true, name: true, isOwner: true } },
         },
         orderBy: { createdAt: 'asc' },
@@ -221,7 +221,7 @@ export class AuthService {
     const { account, role: roleRow, own, me, settingUp } = await this.db.run(access, async (tx) => ({
       account: await tx.account.findUnique({
         where: { id: access.accountId },
-        select: { id: true, name: true, status: true, trialEndsAt: true, accessEndsAt: true, freeAccessUntil: true, trialDeniedReason: true, deletionScheduledFor: true, businessModel: true, defaultLanguage: true, languages: true },
+        select: { id: true, name: true, status: true, trialEndsAt: true, accessEndsAt: true, freeAccessFrom: true, freeAccessUntil: true, trialDeniedReason: true, deletionScheduledFor: true, businessModel: true, defaultLanguage: true, languages: true },
       }),
       own: await tx.membership.findUnique({ where: { id: access.membershipId }, select: { language: true } }),
       role: await tx.role.findUnique({

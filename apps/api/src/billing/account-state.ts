@@ -11,7 +11,7 @@
  *  - Kapatma talebi varsa (silme tarihi atanmış) READ_ONLY (CLOSING).
  *  - ACTIVE: ücretli erişim bitiş anı (`accessEndsAt`) geçtiyse READ_ONLY
  *    (SUBSCRIPTION_ENDED).
- *  - Platform ücretsiz standart süre tanımladıysa (`freeAccessUntil`) biten
+ *  - Platform ücretsiz standart süre tanımladıysa (`freeAccessFrom`–`freeAccessUntil`) biten
  *    deneme ya da ödeme hesabı kapatmaz: süre dolana dek ACTIVE.
  *
  * Varsayılan karar: süre bitince hesap SALT OKUNUR olur. Veriler görünür,
@@ -36,6 +36,7 @@ export function effectiveAccountState(
     accessEndsAt?: Date | null;
     trialDeniedReason?: string | null;
     deletionScheduledFor?: Date | null;
+    freeAccessFrom?: Date | null;
     freeAccessUntil?: Date | null;
   },
   now: Date = new Date(),
@@ -45,7 +46,7 @@ export function effectiveAccountState(
     return { status: 'READ_ONLY', reason: 'CLOSING' };
   }
   // Ücretsiz süre yalnız biten denemenin ya da ödemenin yerini tutar; elle verilen durumu değiştirmez.
-  const free = !!account.freeAccessUntil && account.freeAccessUntil.getTime() > now.getTime();
+  const free = !!account.freeAccessFrom && account.freeAccessFrom.getTime() <= now.getTime() && !!account.freeAccessUntil && account.freeAccessUntil.getTime() > now.getTime();
   switch (account.status) {
     case 'SUSPENDED':
       return { status: 'SUSPENDED', reason: 'MANUAL' };

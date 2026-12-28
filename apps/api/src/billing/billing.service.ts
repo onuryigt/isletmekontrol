@@ -215,7 +215,7 @@ export class BillingService {
     return this.db.run(access, async (tx) => {
       const account = await tx.account.findUniqueOrThrow({
         where: { id: access.accountId },
-        select: { id: true, name: true, status: true, trialEndsAt: true, accessEndsAt: true, trialDeniedReason: true, deletionScheduledFor: true, freeAccessUntil: true, freeGrantsUntil: true },
+        select: { id: true, name: true, status: true, trialEndsAt: true, accessEndsAt: true, trialDeniedReason: true, deletionScheduledFor: true, freeAccessFrom: true, freeAccessUntil: true, freeGrantsUntil: true },
       });
       const subscription = await tx.subscription.findUnique({ where: { accountId: access.accountId } });
       const profile = await tx.billingProfile.findUnique({ where: { accountId: access.accountId } });

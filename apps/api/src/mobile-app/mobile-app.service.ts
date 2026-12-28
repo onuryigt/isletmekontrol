@@ -164,7 +164,7 @@ export class MobileAppService {
 
   /** Hesap açık, sadakat modülü ve işletmenin programı etkin olmalı. */
   async open(tx: Tx, accountId: string, businessId: string) {
-    const account = await tx.account.findUnique({ where: { id: accountId }, select: { status: true, trialEndsAt: true, accessEndsAt: true, freeAccessUntil: true, deletionScheduledFor: true } });
+    const account = await tx.account.findUnique({ where: { id: accountId }, select: { status: true, trialEndsAt: true, accessEndsAt: true, freeAccessFrom: true, freeAccessUntil: true, deletionScheduledFor: true } });
     const closed = () => new NotFoundException({ statusCode: 404, code: 'APP_CLOSED', message: 'Uygulama şu anda açık değil.' });
     if (!account || !['TRIAL', 'ACTIVE'].includes(effectiveAccountState(account).status)) throw closed();
     const { active } = await loadModuleState(tx, accountId);

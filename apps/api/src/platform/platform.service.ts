@@ -161,9 +161,9 @@ export class PlatformService {
       );
       const free = new Map(
         ids.length
-          ? (await tx.$queryRaw<{ id: string; free_access_until: Date }[]>(
+          ? (await tx.$queryRaw<{ id: string; free_access_from: Date | null; free_access_until: Date }[]>(
               Prisma.sql`SELECT * FROM platform_account_free_until(${ids}::uuid[])`,
-            )).map((f) => [f.id, f.free_access_until])
+            )).map((f) => [f.id, f])
           : [],
       );
       return {
@@ -178,7 +178,8 @@ export class PlatformService {
               accessEndsAt: (r.access_ends_at as Date | null) ?? null,
               trialDeniedReason: (r.trial_denied_reason as string | null) ?? null,
               deletionScheduledFor: (r.deletion_scheduled_for as Date | null) ?? null,
-              freeAccessUntil: free.get(r.id as string) ?? null,
+              freeAccessFrom: free.get(r.id as string)?.free_access_from ?? null,
+              freeAccessUntil: free.get(r.id as string)?.free_access_until ?? null,
             },
             now,
           ),

@@ -18,7 +18,7 @@ describe('ücretsiz süre', () => {
   });
 
   it('biten deneme ve ödeme yerine geçer; askıyı ve kapatmayı geçersiz kılmaz', () => {
-    const free = { freeAccessUntil: day('2027-03-01') };
+    const free = { freeAccessFrom: day('2027-02-01'), freeAccessUntil: day('2027-03-01') };
     expect(effectiveAccountState({ status: 'TRIAL', trialEndsAt: day('2027-02-01'), ...free }, now)).toEqual({ status: 'ACTIVE', granted: true });
     expect(effectiveAccountState({ status: 'ACTIVE', trialEndsAt: null, accessEndsAt: day('2027-02-01'), ...free }, now)).toEqual({ status: 'ACTIVE', granted: true });
     expect(effectiveAccountState({ status: 'TRIAL', trialEndsAt: day('2027-02-20'), ...free }, now)).toEqual({ status: 'TRIAL' });
@@ -26,6 +26,8 @@ describe('ücretsiz süre', () => {
     expect(effectiveAccountState({ status: 'READ_ONLY', trialEndsAt: null, ...free }, now).status).toBe('READ_ONLY');
     expect(effectiveAccountState({ status: 'ACTIVE', trialEndsAt: null, deletionScheduledFor: now, ...free }, now).reason).toBe('CLOSING');
     expect(effectiveAccountState({ status: 'TRIAL', trialEndsAt: day('2027-02-01'), ...free }, day('2027-03-01')).reason).toBe('TRIAL_ENDED');
+    // Süre henüz başlamadıysa hesap açılmaz.
+    expect(effectiveAccountState({ status: 'TRIAL', trialEndsAt: day('2027-01-01'), ...free }, day('2027-01-15')).reason).toBe('TRIAL_ENDED');
   });
 
   it('ek modülü ödeyen hesapta açar, süresi gelmeyeni ve biteni açmaz', () => {

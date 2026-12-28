@@ -101,3 +101,7 @@
 20270301281300_hesap_adi_esitle b4a560f7c1636f5d42b47fb38541ef2f5131b596c62324d89c3be4293f7538bb
 # Satış yapan rollere iki yeni izin satırı; eski sürüm bu adları bilmez ve yok sayar.
 20270301281400_kapanan_adisyon_izinleri 0dcbbd23018665c2f27f9a1c98d407b22d73ffaaa1805570204c016ec7448129
+# Modül listelerine üç yeni anahtar yazar; eski sürüm bilmediği anahtarı atlar.
+20270301281500_ek_moduller 0344a7a7b5c4daac9063eb27d4b006cc171b1909e5fdd3aaa4307a0a9540c59c
+# Yeni tablo, hesaba boş geçilebilen sütunlar, genişleyen bir ödeme denetimi ve aynı imzalı iki işlev; eski sürüm yenilerini kullanmaz.
+20270301281600_ucretsiz_sure 635f02dec8aefbdb30fa6632e3e64d7b9be28d01d44f059d8046b0bd0b433613

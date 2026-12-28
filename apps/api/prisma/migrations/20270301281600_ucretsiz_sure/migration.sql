@@ -1,6 +1,23 @@
 -- Platform sahibi istediği hesaba ya da şubeye, standart abonelik veya tek bir ek modül için
 -- ücretsiz gün, ay ya da yıl tanımlar. Ödeme kaydı oluşmaz; hak bitiş anında kendiliğinden düşer.
-ALTER TABLE "accounts" ADD COLUMN "free_access_until" TIMESTAMP(3), ADD COLUMN "free_grants_until" TIMESTAMP(3);
+DO $$
+DECLARE
+  before text := current_setting('lock_timeout');
+BEGIN
+  PERFORM set_config('lock_timeout','150ms',true);
+  FOR attempt IN 1..300 LOOP
+    BEGIN
+      LOCK TABLE accounts, payments IN ACCESS EXCLUSIVE MODE;
+      PERFORM set_config('lock_timeout',before,true);
+      RETURN;
+    EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
+      PERFORM pg_sleep(0.1 + random() * 0.2);
+    END;
+  END LOOP;
+  RAISE EXCEPTION 'Hesap ve ödeme tabloları kilitlenemedi: uzun süren bir işlem ya da yedek var. Geçiş hiçbir şey değiştirmedi; yeniden deneyin.';
+END $$;
+
+ALTER TABLE "accounts" ADD COLUMN "free_access_from" TIMESTAMP(3), ADD COLUMN "free_access_until" TIMESTAMP(3), ADD COLUMN "free_grants_until" TIMESTAMP(3);
 
 CREATE TABLE "account_free_grants" (
   "id" UUID NOT NULL,
@@ -40,12 +57,12 @@ CREATE POLICY platform_write ON "account_free_grants" USING ("account_id" = app_
 
 -- Hesap listesi durumu her satır için hesaplar; ücretsiz sürenin sonunu buradan alır.
 CREATE FUNCTION platform_account_free_until(ids uuid[])
-  RETURNS TABLE (id uuid, free_access_until TIMESTAMP(3))
+  RETURNS TABLE (id uuid, free_access_from TIMESTAMP(3), free_access_until TIMESTAMP(3))
   LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS
   $$
   BEGIN
     PERFORM platform_require_admin();
-    RETURN QUERY SELECT a."id", a."free_access_until" FROM "accounts" a WHERE a."id" = ANY(ids) AND a."free_access_until" IS NOT NULL;
+    RETURN QUERY SELECT a."id", a."free_access_from", a."free_access_until" FROM "accounts" a WHERE a."id" = ANY(ids) AND a."free_access_until" IS NOT NULL;
   END
   $$;
 REVOKE ALL ON FUNCTION platform_account_free_until(uuid[]) FROM PUBLIC;
@@ -100,13 +117,13 @@ CREATE OR REPLACE FUNCTION platform_accounts(q text, filter text, now_at TIMESTA
         WHEN 'at_capacity' THEN b.sub_status IN ('ACTIVE','PAST_DUE') AND b.sub_limit IS NOT NULL
           AND (SELECT count(*) FROM "branches" x WHERE x."account_id" = b."id" AND x."archived_at" IS NULL) >= b.sub_limit
         WHEN 'trial' THEN b."status" = 'TRIAL' AND b."deletion_scheduled_for" IS NULL AND (b."trial_ends_at" IS NULL OR b."trial_ends_at" > now_at)
-        WHEN 'trial_ended' THEN b."status" = 'TRIAL' AND b."trial_ends_at" IS NOT NULL AND b."trial_ends_at" <= now_at AND NOT coalesce(b."free_access_until" > now_at, false)
+        WHEN 'trial_ended' THEN b."status" = 'TRIAL' AND b."trial_ends_at" IS NOT NULL AND b."trial_ends_at" <= now_at AND NOT coalesce(b."free_access_from" <= now_at AND b."free_access_until" > now_at, false)
         WHEN 'active' THEN b."deletion_scheduled_for" IS NULL AND (
-          (b."status" = 'ACTIVE' AND (b."access_ends_at" IS NULL OR b."access_ends_at" > now_at OR coalesce(b."free_access_until" > now_at, false)))
-          OR (b."status" = 'TRIAL' AND b."trial_ends_at" <= now_at AND coalesce(b."free_access_until" > now_at, false)))
+          (b."status" = 'ACTIVE' AND (b."access_ends_at" IS NULL OR b."access_ends_at" > now_at OR coalesce(b."free_access_from" <= now_at AND b."free_access_until" > now_at, false)))
+          OR (b."status" = 'TRIAL' AND b."trial_ends_at" <= now_at AND coalesce(b."free_access_from" <= now_at AND b."free_access_until" > now_at, false)))
         WHEN 'past_due' THEN b.sub_status = 'PAST_DUE'
         WHEN 'read_only' THEN b."status" <> 'SUSPENDED' AND (b."status" = 'READ_ONLY' OR b."deletion_scheduled_for" IS NOT NULL
-          OR (NOT coalesce(b."free_access_until" > now_at, false) AND (
+          OR (NOT coalesce(b."free_access_from" <= now_at AND b."free_access_until" > now_at, false) AND (
             (b."status" = 'TRIAL' AND b."trial_ends_at" IS NOT NULL AND b."trial_ends_at" <= now_at)
             OR (b."status" = 'ACTIVE' AND b."access_ends_at" IS NOT NULL AND b."access_ends_at" <= now_at))))
         WHEN 'suspended' THEN b."status" = 'SUSPENDED'
@@ -138,13 +155,13 @@ CREATE OR REPLACE FUNCTION platform_overview(now_at TIMESTAMP(3))
       (SELECT count(*)::int FROM "accounts"),
       (SELECT count(*)::int FROM "accounts" WHERE "status" = 'TRIAL' AND "deletion_scheduled_for" IS NULL AND ("trial_ends_at" IS NULL OR "trial_ends_at" > now_at)),
       (SELECT count(*)::int FROM "accounts" WHERE "status" = 'TRIAL' AND "deletion_scheduled_for" IS NULL AND "trial_ends_at" > now_at AND "trial_ends_at" <= now_at + interval '3 days'),
-      (SELECT count(*)::int FROM "accounts" WHERE "status" = 'TRIAL' AND "trial_ends_at" <= now_at AND NOT coalesce("free_access_until" > now_at, false)),
+      (SELECT count(*)::int FROM "accounts" WHERE "status" = 'TRIAL' AND "trial_ends_at" <= now_at AND NOT coalesce("free_access_from" <= now_at AND "free_access_until" > now_at, false)),
       (SELECT count(*)::int FROM "accounts" WHERE "deletion_scheduled_for" IS NULL AND (
-          ("status" = 'ACTIVE' AND ("access_ends_at" IS NULL OR "access_ends_at" > now_at OR coalesce("free_access_until" > now_at, false)))
-          OR ("status" = 'TRIAL' AND "trial_ends_at" <= now_at AND coalesce("free_access_until" > now_at, false)))),
+          ("status" = 'ACTIVE' AND ("access_ends_at" IS NULL OR "access_ends_at" > now_at OR coalesce("free_access_from" <= now_at AND "free_access_until" > now_at, false)))
+          OR ("status" = 'TRIAL' AND "trial_ends_at" <= now_at AND coalesce("free_access_from" <= now_at AND "free_access_until" > now_at, false)))),
       (SELECT count(*)::int FROM "subscriptions" WHERE "status" = 'PAST_DUE'),
       (SELECT count(*)::int FROM "accounts" WHERE "status" <> 'SUSPENDED' AND ("status" = 'READ_ONLY' OR "deletion_scheduled_for" IS NOT NULL
-          OR (NOT coalesce("free_access_until" > now_at, false) AND (("status" = 'TRIAL' AND "trial_ends_at" <= now_at) OR ("status" = 'ACTIVE' AND "access_ends_at" <= now_at))))),
+          OR (NOT coalesce("free_access_from" <= now_at AND "free_access_until" > now_at, false) AND (("status" = 'TRIAL' AND "trial_ends_at" <= now_at) OR ("status" = 'ACTIVE' AND "access_ends_at" <= now_at))))),
       (SELECT count(*)::int FROM "accounts" WHERE "status" = 'SUSPENDED'),
       (SELECT count(*)::int FROM "accounts" WHERE "deletion_scheduled_for" IS NOT NULL),
       (SELECT count(*)::int FROM "accounts" WHERE "created_at" > now_at - interval '7 days'),

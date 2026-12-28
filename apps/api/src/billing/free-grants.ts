@@ -76,7 +76,7 @@ export function freeRights(grants: readonly FreeGrant[], base: { granted: boolea
 export async function loadFreeRights(tx: Tx, accountId: string, now: Date = new Date()): Promise<FreeRights | null> {
   const account = await tx.account.findUnique({
     where: { id: accountId },
-    select: { status: true, trialEndsAt: true, accessEndsAt: true, trialDeniedReason: true, deletionScheduledFor: true, freeAccessUntil: true, freeGrantsUntil: true },
+    select: { status: true, trialEndsAt: true, accessEndsAt: true, trialDeniedReason: true, deletionScheduledFor: true, freeAccessFrom: true, freeAccessUntil: true, freeGrantsUntil: true },
   });
   if (!account?.freeGrantsUntil || account.freeGrantsUntil <= now) return null;
   const [grants, subscription] = await Promise.all([
