@@ -365,3 +365,25 @@ it('işlem kimliği başka kayıtta ise uyarıyı ve bekleyen kimliği korur', a
   expect(screen.queryByText(/yeniden deneyebilirsiniz/)).toBeNull();
   expect(localStorage.getItem('pos.collection.pending.a')).toBe(api.collect.mock.calls[0][1].clientRequestId);
 });
+
+it.each(['second', undefined])('tahsilat sürerken şube değişirse veya kaybolursa eski formu kilitler (%s)', async branchId => {
+  const api = setup();
+  const detail = { account: { ...account, qrTopUp: true }, entries: [], acceptsRequestId: true };
+  api.account.mockResolvedValueOnce({ ...detail, branchId: 'first' }).mockResolvedValue({ ...detail, branchId });
+  const view = await show(api);
+  submit();
+  await waitFor(() => expect(api.account).toHaveBeenCalledTimes(2));
+  expect(screen.queryByText('Tahsil et')).toBeNull();
+  expect(screen.queryByLabelText('Tutar')).toBeNull();
+  expect(screen.queryByLabelText('Yükleme tutarı')).toBeNull();
+  expect(screen.queryByLabelText('Bakiye')).toBeNull();
+  expect(screen.getByText(/Şube değişti/)).toBeInTheDocument();
+  expect(api.collectionResult).not.toHaveBeenCalled();
+  expect(api.collect).toHaveBeenCalledTimes(1);
+  view.unmount();
+  api.account.mockResolvedValue({ ...detail, branchId: 'first' });
+  api.collectionResult.mockResolvedValue(saved);
+  await show(api);
+  await screen.findByText(/Önceki tahsilat kaydedilmiş/);
+  expect(api.collectionResult).toHaveBeenCalledWith(api.collect.mock.calls[0][1].clientRequestId);
+});

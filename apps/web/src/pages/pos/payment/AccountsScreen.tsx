@@ -209,6 +209,7 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
     setRetryId(null);
   };
 
+  const [branchWarning, setBranchWarning] = useState('');
   const branch = useRef<string | undefined>(undefined);
   const load = useCallback(async (reason?: string) => {
     let checking = false;
@@ -225,6 +226,15 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
       if (generation.current !== request) return;
       const a = 'account' in r ? r.account : r;
       if (a.id !== account.id) throw new Error('Cari hesap doğrulanamadı.');
+      // Eşleme yanıt beklerken değişebilir. Eski tutarı yeni şubeye taşımayalım.
+      if (branch.current !== undefined && branch.current !== r.branchId) {
+        resetForm();
+        setEntries([]);
+        setBranchWarning(checking
+          ? 'Şube değişti. Tahsilatın sonucunu önceki şubede kontrol edin. Yeni işlem için hesabı yeniden açın.'
+          : 'Şube değişti. Yeni işlem için hesabı yeniden açın.');
+        return;
+      }
       setAcc(a);
       setEntries(listOf<Entry>(r, 'entries', 'movements'));
       branch.current = r.branchId;
@@ -307,6 +317,13 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
       setBusy(false);
     }
   };
+
+  if (branchWarning) {
+    return <Stack spacing={1}>
+      {notice && <Alert severity={notice.severity}>{notice.message}</Alert>}
+      <Alert severity="warning">{branchWarning}</Alert>
+    </Stack>;
+  }
 
   const lim = limitText(acc);
   return (
