@@ -91,7 +91,7 @@ describe('Cari tahsilat tekrarı: denetim', () => {
   it('ekrandaki bakiye değiştiyse tahsilat yazılmaz: iki kasa aynı borcu iki kez tahsil edemez', async () => {
     const id = await party(30000), open = (await k.open(0)).id;
     const seen = (await k.M().get(`/pos/accounts/${id}`).expect(200)).body;
-    expect(seen).toMatchObject({ acceptsExpectedBalance: true, account: { balance: -30000 } });
+    expect(seen).toMatchObject({ acceptsExpectedBalance: true, branchId: k.A.branchId, account: { balance: -30000 } });
     expect((await k.M().get('/pos/accounts').expect(200)).body.acceptsExpectedBalance).toBe(true);
     const two = [1, 2].map(() => pay({ amount: 20000, method: 'EFT', sessionId: open, expectedBalance: -30000 }));
     const got = await Promise.all(two.map(b => collect(id, b)));

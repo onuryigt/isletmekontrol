@@ -186,7 +186,7 @@ export class PosAccountsService {
 
   /** Tahsilat isteğinin kabul ettiği alanlar ve ekranın göndereceği kasa oturumu (docs/pos-8.md "Cari tahsilatın tekrarı"). */
   private async collectFlags(tx: Tx, ctx: StaffCtx) {
-    return { acceptsRequestId: true, acceptsSessionId: true, acceptsTickets: true, acceptsExpectedBalance: true, canReverseCollection: this.canReverse(ctx), drawerSessionId: (await openTill(tx, ctx))?.id ?? null };
+    return { acceptsRequestId: true, acceptsSessionId: true, acceptsTickets: true, acceptsExpectedBalance: true, branchId: ctx.branchId, canReverseCollection: this.canReverse(ctx), drawerSessionId: (await openTill(tx, ctx))?.id ?? null };
   }
 
   /** Satış ekranından yeni cari (müşteri kartı, satış ekranında cari açık). */
