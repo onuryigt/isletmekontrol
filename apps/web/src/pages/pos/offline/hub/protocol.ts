@@ -245,6 +245,8 @@ export interface HubTicket {
   /** Bu adisyona sunucuda işlenmiş istemci komutları. */
   appliedOps?: string[];
   orderType?: string;
+  typeName?: string | null;
+  orderTypeExempt?: boolean;
   manualPromotion?: true;
   promotionsAt?: string;
   promotionIds?: string[];
@@ -323,6 +325,7 @@ export interface LockResponse extends HubEnvelope {
 }
 
 export interface HubStatus {
+  orderTypes?: true;
   cloudReservations?: true;
   chargeNotice?: true;
   onlineNotice?: true;
@@ -412,7 +415,7 @@ const CMD_FIELDS: Partial<Record<TicketCommand['type'], readonly string[]>> = {
   REMOVE_LINE: ['lineId'],
   SET_CUSTOMER: ['customer'],
   SET_TICKET_NOTE: ['ticketNote'],
-  SET_INFO: ['guestCount', 'customerName'],
+  SET_INFO: ['guestCount', 'customerName', 'typeName'],
   SET_STAGE: ['stage'],
   DISCARD: [],
   SEND: ['lineIds', 'holdCourses', 'localPrinted'],
@@ -476,7 +479,7 @@ function command(v: unknown, where: string): TicketCommand {
   }
   for (const k of ['lineId', 'menuItemId', 'barcode']) if (fields.includes(k)) str(o, k, where, k !== 'lineId');
   for (const k of ['quantity', 'measuredKg', 'unitPrice', 'guestCount']) optType(o, k, where, ['number'], k === 'guestCount');
-  for (const k of ['note', 'customer', 'ticketNote', 'customerName']) optType(o, k, where, ['string'], true);
+  for (const k of ['note', 'customer', 'ticketNote', 'customerName', 'typeName']) optType(o, k, where, ['string'], true);
   for (const k of ['options', 'components', 'units', 'lineIds']) optType(o, k, where, ['array']);
   optType(o, 'holdCourses', where, ['boolean']);
   if (o.localPrinted !== undefined) {

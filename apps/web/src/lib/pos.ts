@@ -682,8 +682,15 @@ export interface SaleSlot {
   components: { menuItemId: string; name: string; listPrice: number; priceDelta: number; isDefault: boolean; taxRateBp: number; groupIds: string[]; conditions?: Record<string, string[]>; hiddenOptions?: Record<string, string[]> }[];
 }
 
+interface PriceList {
+  name: string;
+  prices: { target: string; price: number }[];
+}
+
 /** GET /pos/menu/terminal (ETag'li satış paketi). */
 export interface SalePackage {
+  areaPrices?: (PriceList & { areaIds: string[] })[];
+  typePrices?: (PriceList & { orderTypes: string[] })[];
   version: string;
   terminal: TerminalInfo;
   categories: SaleCategory[];
@@ -938,6 +945,9 @@ export interface TicketRefund {
 }
 
 export interface Ticket {
+  orderTypeExempt?: boolean;
+  hubTypeUnknown?: true;
+  typeName?: string | null;
   /** Bu adisyona sunucuda işlenmiş istemci komutları. */
   appliedOps?: string[];
   /** Yalnız yerel hesapta. Doğrulanmamış tutardan ödeme oluşturulamaz. */
@@ -1094,7 +1104,7 @@ export type TicketCommand =
   | ({ type: 'PAY'; paymentMethodId: string; amount?: number; tendered?: number } & PayFields & ReasonFields & Approval)
   | { type: 'DISCARD' }
   // ---- POS-3 ----
-  | { type: 'SET_INFO'; guestCount?: number | null; customerName?: string | null }
+  | { type: 'SET_INFO'; typeName?: string | null; guestCount?: number | null; customerName?: string | null }
   | { type: 'SET_WAITER' | 'SET_WAITER_HANDOVER'; membershipId: string }
   | { type: 'SET_STAGE'; stage: 'ORDERING' | 'BILL' | 'PAYING' }
   // ---- POS-4 (bkz. lib/posTicketOps.ts) ----

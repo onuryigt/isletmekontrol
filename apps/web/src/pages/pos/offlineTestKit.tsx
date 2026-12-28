@@ -57,7 +57,7 @@ export const terminalOps = (o: Partial<TerminalOps> = {}): TerminalOps => ({
 });
 
 /** Yeni sunucu (POS-10a): istemci kimlikli açılış, clientOpId tekrarı, toplu yeniden oynatma, eşitleme raporu. */
-export function offlineServer(opts: { appliedOps?: boolean; ticketOwner?: string | null; unsent?: boolean; replay?: boolean; allowCash?: boolean; cardLater?: boolean; drawerOpen?: boolean; ops?: Partial<TerminalOps> | null; serviceBp?: number; layout?: 'PHONE' } = {}) {
+export function offlineServer(opts: { appliedOps?: boolean; ticketOwner?: string | null; unsent?: boolean; replay?: boolean; allowCash?: boolean; cardLater?: boolean; drawerOpen?: boolean; ops?: Partial<TerminalOps> | null; serviceBp?: number; layout?: 'PHONE' | 'AUTO'; priceForType?: (itemId: string, typeName?: string | null) => number | undefined } = {}) {
   const tickets = new Map<string, Ticket>();
   const seen = new Map<string, Ticket>();
   /** POS-10a sunucusu: eklemenin kalemi (tekrar gelen istekte de döner). */
@@ -106,10 +106,11 @@ export function offlineServer(opts: { appliedOps?: boolean; ticketOwner?: string
     applied.push({ ticketId: id, ...body });
     let lines = [...t.lines];
     if (body.type === 'ADD_ITEM') {
-      const item = pkg.items.find((i) => i.id === body.menuItemId)!;
-      const i = lines.findIndex((l) => l.menuItemId === item.id);
+      const base = pkg.items.find((i) => i.id === body.menuItemId)!;
+      const item = { ...base, price: opts.priceForType?.(base.id, t.typeName) ?? base.price };
+      const i = lines.findIndex((l) => l.menuItemId === item.id && l.unitPrice === item.price);
       const qty = (i >= 0 ? lines[i].quantity : 0) + (body.quantity ?? 1);
-      const line: TicketLine = { ...(opts.unsent ? { sent: false } : {}), id: i >= 0 ? lines[i].id : `line-${item.id.slice(-1)}`, menuItemId: item.id, kind: 'ITEM', name: item.name, code: null, categoryName: null, unitPrice: item.price, quantity: qty, total: lineTotal(item.price, qty), taxRateBp: 1000, addedByName: 'Ayşe Yılmaz', note: null, configKey: null, children: [], displayUnitPrice: item.price, displayTotal: lineTotal(item.price, qty) };
+      const line: TicketLine = { ...(opts.unsent ? { sent: false } : {}), id: i >= 0 ? lines[i].id : `line-${item.id.slice(-1)}${opts.priceForType ? '-' + item.price : ''}`, menuItemId: item.id, kind: 'ITEM', name: item.name, code: null, categoryName: null, unitPrice: item.price, quantity: qty, total: lineTotal(item.price, qty), taxRateBp: 1000, addedByName: 'Ayşe Yılmaz', note: null, configKey: null, children: [], displayUnitPrice: item.price, displayTotal: lineTotal(item.price, qty) };
       if (i >= 0) lines[i] = line;
       else lines.push(line);
       added.set(body.clientOpId, [line.id]);
@@ -144,7 +145,7 @@ export function offlineServer(opts: { appliedOps?: boolean; ticketOwner?: string
       seen.set(body.clientOpId, next);
       return { status: 200, body: { ticket: next, duplicate: false } };
     }
-    const next = recalc({ ...t, lines, version: t.version + 1 });
+    const next = recalc({ ...t, ...(body.type === 'SET_INFO' && 'typeName' in body ? { typeName: body.typeName } : {}), lines, version: t.version + 1 });
     if (opts.appliedOps) next.appliedOps = [...(t.appliedOps ?? []), body.clientOpId];
     tickets.set(id, next);
     seen.set(body.clientOpId, next);

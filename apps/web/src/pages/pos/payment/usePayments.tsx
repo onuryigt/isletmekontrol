@@ -82,6 +82,7 @@ export interface PaymentDeps {
   run(cmd: TicketCommand): Promise<Ticket>;
   adopt(t: Ticket): void;
   onFatal(err: unknown): boolean;
+  onOrderTypeRequired?(): void;
   notify(n: Notice): void;
   /** Adisyon ödenip kapandı. */
   onPaid(t: Ticket): void;
@@ -578,6 +579,12 @@ export function usePayments(d: PaymentDeps) {
         after(result.ticket, before, isTerminalMethod(method) ? { method, intent, tip: extra.tip ?? 0 } : null, intent.amount, cur.id, result.paymentId, cardWarning, result.queued);
         return result.ticket;
       } catch (err) {
+        if (err instanceof ApiError && err.code === 'POS_ORDER_TYPE_REQUIRED' && dd.onOrderTypeRequired) {
+          closeAll();
+          if (cardTaken) dd.notify({ severity: 'warning', text: checkCard, sticky: true });
+          dd.onOrderTypeRequired();
+          return null;
+        }
         if (cardTaken && err instanceof ApiError && ['POS_PAY_CHANGED', 'POS_HUB_CARD_HELD'].includes(err.code ?? '')) {
           closeAll();
           dd.notify({ severity: 'warning', text: err.code === 'POS_PAY_CHANGED' ? checkCard : err.message + ' ' + checkCard, sticky: true });

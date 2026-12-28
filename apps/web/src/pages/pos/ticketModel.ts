@@ -1,3 +1,4 @@
+import { ticketPrices, type PriceCatalog } from './ticketPrices';
 import { unapplied, uncertainAdd } from './appliedOps';
 import { dropsLimited, type PriceRules } from './automaticPricing';
 /**
@@ -212,6 +213,7 @@ export function applyOptimistic(
   items: ReadonlyMap<string, SaleItem>,
   groups: ReadonlyMap<string, SaleOptionGroup> = NO_GROUPS,
   pricing?: PriceRules | null,
+  catalog?: PriceCatalog,
 ): TicketView | null {
   pending = unapplied(ticket, pending);
   // Kuyruğu koru, çift sayma ve yanıt netleşmeden ödeme alma.
@@ -232,17 +234,30 @@ export function applyOptimistic(
   // İlk kuyruk tahsilatı fiyatlandırma sınırıdır. Daha sonra eklenen ürünler
   // eski ödemeye kampanya kazandıramaz, saat geçince ödenmiş fiş açılamaz.
   const first = pending.findIndex(p => p.outbox && p.cmd.type === 'PAY');
-  if (first < 0) return applyBatch(ticket, pending, items, groups, pricing);
-  const paid = applyBatch(ticket, pending.slice(0, first + 1), items, groups, pricing);
+  if (first < 0) return applyBatch(ticket, pending, items, groups, pricing, catalog);
+  const paid = applyBatch(ticket, pending.slice(0, first + 1), items, groups, pricing, catalog);
   if (!paid || first + 1 === pending.length) return paid;
-  return applyBatch(paid, pending.slice(first + 1), items, groups, pricing);
+  return applyBatch(paid, pending.slice(first + 1), items, groups, pricing, catalog);
 }
 
 function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: ReadonlyMap<string, SaleItem>,
-  groups: ReadonlyMap<string, SaleOptionGroup>, pricing?: PriceRules | null): TicketView | null {
+  groups: ReadonlyMap<string, SaleOptionGroup>, pricing?: PriceRules | null, catalog?: PriceCatalog): TicketView | null {
   if (!ticket && !pending.some((p) => p.cmd.type === 'ADD_ITEM' && p.cmd.menuItemId)) return ticket;
   let unknown = false;
   let base = ticket ?? EMPTY;
+  // Komutları son seçilen tarifeyle topluca fiyatlandırma. Her ekleme kendi
+  // anındaki türü kullanır. Ödeme sınırından sonra da son tür base'den gelir.
+  function selectPrices() {
+    if (!catalog) return;
+    if (base.tableId && catalog.menu.areaPrices?.length && !catalog.areaId) {
+      unknown = true;
+      return;
+    }
+    const pkg = ticketPrices(catalog.menu, catalog.areaId, base.typeName);
+    items = new Map(pkg.items.map(i => [i.id, i]));
+    groups = new Map(pkg.optionGroups.map(g => [g.id, g]));
+  }
+  if (pending.length) selectPrices();
   const missing = new Set(base.hubUnpricedLines);
   let lines: ViewLine[] = [...(ticket?.lines ?? [])];
   let touched = false;
@@ -280,6 +295,10 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
     }
     const mark: Pick<ViewLine, 'pending' | 'queued'> = queued ? { queued: true } : { pending: true };
     if (cmd.type === 'SET_INFO') {
+      if (cmd.typeName !== undefined) {
+        base = { ...base, typeName: cmd.typeName };
+        selectPrices();
+      }
       base = { ...base, ...(cmd.guestCount !== undefined ? { guestCount: cmd.guestCount } : {}),
         ...(cmd.customerName !== undefined ? { customerName: cmd.customerName } : {}) };
       touched = true;
