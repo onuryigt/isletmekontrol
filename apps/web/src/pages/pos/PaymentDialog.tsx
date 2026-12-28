@@ -96,9 +96,10 @@ export function PaymentDialog({
   const s: PayStep | null = step ?? (legacyMethod ? { method: legacyMethod, amount: legacyTotal ?? 0, mode: 'FULL', remaining: legacyTotal ?? 0, tip: 0 } : null);
   const [text, setText] = useState('');
   const [pasteRejected, setPasteRejected] = useState(false);
-  const [keepChange, setKeepChange] = useState(false);
+  const [changeChoice, setChangeChoice] = useState<'return' | 'tip' | 'review'>('return');
+  const keepChange = changeChoice === 'tip';
   function changeCash(value: string) {
-    setKeepChange(false);
+    setChangeChoice('return');
     if (value.trim()) setPasteRejected(false);
     setText(value);
   }
@@ -116,7 +117,7 @@ export function PaymentDialog({
   useEffect(() => {
     setPasteRejected(false);
     setText('');
-    setKeepChange(false);
+    setChangeChoice('return');
     setError(null);
     setSubmitting(false);
   }, [key]);
@@ -132,7 +133,11 @@ export function PaymentDialog({
     tipAllowed(method, { tipsEnabled }) && exceededTipLimit(method, due, offeredChange) === null;
   const selectedTip = offerTip && keepChange ? offeredChange : tip;
   const change = offerTip && keepChange ? 0 : offeredChange;
-  useEffect(() => { if (!offerTip) setKeepChange(false); }, [offerTip]);
+  // Bağlantı veya izin geri gelse bile önceki bahşiş onayı canlanmaz.
+  const reviewChange = changeChoice === 'review' || (keepChange && !offerTip);
+  useEffect(() => {
+    if (!offerTip) setChangeChoice(previous => previous === 'tip' ? 'review' : previous);
+  }, [offerTip]);
   // Alınan, ödenecekten az: tutar bazlı ödemede kısmi (bahşişsiz) ödeme olur.
   const partial = cash && s && tendered !== null && short > 0 && tip === 0 ? partialCash(tendered, due, s.remaining, s.mode) : null;
   const blockedShort = cash && short > 0 && !partial;
@@ -142,7 +147,7 @@ export function PaymentDialog({
   const [accepted, setAccepted] = useState<string | null>(null);
   useEffect(() => { setAccepted(null); }, [consentKey]);
   const limitOk = excess?.mode !== 'BLOCK' && (!consentKey || accepted === consentKey);
-  const canPay = limitOk && !warning && !submitting && !invalid && !blockedShort && !!s && (tendered ?? 0) > 0;
+  const canPay = !reviewChange && limitOk && !warning && !submitting && !invalid && !blockedShort && !!s && (tendered ?? 0) > 0;
   const terminal = !!method && isTerminalMethod(method);
   const external = !!method && isExternalCard(method);
 
@@ -272,7 +277,7 @@ export function PaymentDialog({
                     // Reddedilen yapıştırmadan sonra boş kutu tam ödeme sayılmasın.
                     onPaste={(e) => {
                       if (e.defaultPrevented) {
-                        setKeepChange(false);
+                        setChangeChoice('return');
                         setPasteRejected(true);
                         cashRef.current?.select();
                       }
@@ -326,17 +331,26 @@ export function PaymentDialog({
                       <Typography aria-label="Para üstü" aria-live="polite" sx={{ ...displayNumberSx, fontSize: 48, lineHeight: 1.1, color: change > 0 ? ds.good : ds.ink }}>
                         {invalid || short ? '—' : fmtMoney(change)}
                       </Typography>
-                      {offerTip && (
+                      {reviewChange && (
+                        <Alert severity="warning">
+                          {t('Bahşiş seçimi kaldırıldı. Para üstünü kontrol edin.', 'Tip selection cleared. Check the change.')}
+                          <Button type="button" color="inherit" disabled={submitting || checking}
+                            sx={{ minHeight: 48 }} onClick={() => setChangeChoice('return')}>
+                            {t('Para üstünü kontrol ettim', 'I checked the change')}
+                          </Button>
+                        </Alert>
+                      )}
+                      {offerTip && !reviewChange && (
                         <FormControlLabel sx={{ m: 0, minHeight: 48 }}
                           control={<Checkbox checked={keepChange} disabled={submitting || checking || !!warning}
-                            onChange={(_, checked) => setKeepChange(checked)} />}
+                            onChange={(_, checked) => setChangeChoice(checked ? 'tip' : 'return')} />}
                           label={t('Üstü kalsın', 'Keep the change') + ' · ' + fmtMoney(offeredChange) + ' ' + t('Bahşiş', 'Tip')} />
                       )}
                     </Box>
                   )}
                 </Box>
                 <Numpad label="Alınan nakit tuş takımı" onKey={(k) => {
-                  setKeepChange(false);
+                  setChangeChoice('return');
                   if (pasteRejected) changeCash(applyKey('', k, 9));
                   else setText((v) => applyKey(v, k, 9));
                 }} />

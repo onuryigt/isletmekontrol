@@ -34,6 +34,32 @@ async function open(method: Method) {
     rerender(<Pos method={method} deps={{ ...deps, ...flags, server: { ...initial, ...patch } }} />) };
 }
 
+it.each(['kesinti', 'ayar', 'başka masa'] as const)('para üstü onayı yeni koşullara taşınmaz (%s)', async reason => {
+  const { run, update } = await open({ ...cash, allowTip: true });
+  update({}, { settings: { tipsEnabled: true } });
+  fireEvent.change(screen.getByLabelText('Alınan nakit'), { target: { value: '55' } });
+  const choice = () => screen.queryByRole('checkbox', { name: /Üstü kalsın/ });
+  fireEvent.click(choice()!);
+  expect(choice()).toBeChecked();
+  if (reason === 'başka masa') {
+    update({ id: 'other', tableId: 'b' });
+    expect(screen.queryByRole('button', { name: /Ödemeyi al/ })).toBeNull();
+  } else {
+    update({}, reason === 'ayar' ? { settings: { tipsEnabled: false } } : {
+      online: false, view: initial, queue: { active: true, allowCash: true, cardLater: false },
+    });
+    expect(choice()).toBeNull();
+    expect(screen.getByLabelText('Para üstü')).toHaveTextContent('₺5,00');
+    expect(screen.getByRole('button', { name: /Ödemeyi al/ })).toBeDisabled();
+    update({}, { settings: { tipsEnabled: true } });
+    expect(screen.getByRole('button', { name: /Ödemeyi al/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /Para üstünü kontrol ettim/ }));
+    expect(choice()).not.toBeChecked();
+    expect(screen.getByRole('button', { name: /Ödemeyi al/ })).toBeEnabled();
+  }
+  expect(run).not.toHaveBeenCalled();
+});
+
 describe.each([cash, card])('$name onayı', method => {
   it.each([
     ['aynı tutardaki başka masa', { id: 'other', tableId: 'b', payingAt: 'now' }, {}],
