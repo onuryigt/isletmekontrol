@@ -134,7 +134,7 @@ test('karanlık mod: her sayfada stilden önce çalışır, seçim menüdedir, b
   for (const s of [yeni, kapali]) for (const a of ['', ...sayfalar, 'olmayan']) {
     const { m, b } = await s.al('/' + a), bas = m.slice(0, m.indexOf('</head>'));
     assert.match(b['content-security-policy'], /script-src 'self';/, a); assert.ok(bas.indexOf('/tema.js"></script>') > 0 && bas.indexOf('/tema.js"></script>') < bas.indexOf('rel="stylesheet"'), a); assert.ok(bas.lastIndexOf('name="theme-color"') < bas.indexOf('/tema.js'), a);
-    assert.deepEqual([...bas.matchAll(/name="theme-color" content="(#\w+)" media="\(prefers-color-scheme:(\w+)\)"/g)].map(x => x.slice(1)), [['#ffffff', 'light'], ['#10191d', 'dark']], a); assert.match(bas, /<meta name="color-scheme" content="light dark">/);
+    assert.deepEqual([...bas.matchAll(/name="theme-color" content="(#\w+)" media="\(prefers-color-scheme:(\w+)\)"/g)].map(x => x.slice(1)), [['#ffffff', 'light'], ['#0c0c0c', 'dark']], a); assert.match(bas, /<meta name="color-scheme" content="light dark">/);
     for (const [ad, ...once] of [['gorunum-ust', 'class="hesap-bag"'], ['gorunum-menu', 'id="menu"']]) { const i = m.indexOf(`name="${ad}"`); assert.ok(i > m.indexOf(once[0]), a); assert.deepEqual([...m.matchAll(new RegExp(`name="${ad}" value="(\\w+)" data-gorunum( checked)?>([^<]+)<`, 'g'))].map(x => x.slice(1)), [['sistem', ' checked', 'Sistem'], ['acik', undefined, 'Açık'], ['koyu', undefined, 'Koyu']]); }
     assert.equal([...m.matchAll(/class="gorunum[^"]*" hidden/g)].length, 2, a); // betik açar
   }
@@ -160,6 +160,16 @@ test('koyu renkler: iki tanım aynı, sayfa stillerinde renk kodu yok, karşıtl
   assert.ok(oran('#111111', '#ffedb3') >= 4.5);
   assert.equal(acik['--ink'], '#111111');
   assert.equal(acik['--tas'], '#f1f1f1');
+});
+
+test('adres çubuğunun rengi iki görünümde de sayfa zemininin rengidir', () => {
+  const metin = (y) => fs.readFileSync(`${__dirname}/../${y}`, 'utf8'), css = metin('dosya/stil.css'), kurucu = metin('kur.cjs'), tema = metin('dosya/tema.js');
+  const zemin = { light: css.match(/^:root\{color-scheme:light;--zemin:([^;]+)/m)[1], dark: css.match(/data-tema=koyu\]\{color-scheme:dark;--zemin:([^;]+)/)[1] };
+  const uzun = (r) => r.length === 4 ? '#' + [...r.slice(1)].map((h) => h + h).join('') : r;
+  for (const [ad, secim] of [['light', 'acik'], ['dark', 'koyu']]) {
+    assert.equal(kurucu.match(new RegExp(`theme-color" content="([^"]+)" media="\\(prefers-color-scheme:${ad}\\)"`))[1], uzun(zemin[ad]), ad);
+    assert.equal(tema.match(new RegExp(`${secim}: '(#[^']+)'`))[1], uzun(zemin[ad]), secim);
+  }
 });
 
 /* İki sürümü olan ekran: deponun kopyasına bir koyu dosya konarak denenir. */

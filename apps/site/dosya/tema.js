@@ -2,7 +2,7 @@
 /* Görünüm: Sistem, Açık, Koyu. <head> içinde stilden önce çalışır, sayfa yanlış renkle açılmaz.
    Betik kapalıysa seçim görünmez, stil.css sistem ayarına uyar. Tercih yalnız bu tarayıcıda durur, Sistem seçilince silinir. */
 (() => {
-  const AD = 'roofpos-site-gorunum', kok = document.documentElement, RENK = { acik: '#ffffff', koyu: '#10191d' }, SEMA = { acik: 'light', koyu: 'dark', sistem: 'light dark' };
+  const AD = 'roofpos-site-gorunum', kok = document.documentElement, RENK = { acik: '#ffffff', koyu: '#0c0c0c' }, SEMA = { acik: 'light', koyu: 'dark', sistem: 'light dark' };
   const gecerli = v => v === 'acik' || v === 'koyu' ? v : 'sistem', oku = () => { try { return gecerli(localStorage.getItem(AD)); } catch { return 'sistem'; } };
   function uygula(v) {
     if (v === 'sistem') delete kok.dataset.tema; else kok.dataset.tema = v;
