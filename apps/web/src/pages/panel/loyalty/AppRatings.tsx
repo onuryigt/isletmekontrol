@@ -61,7 +61,7 @@ export function RatingsTab({ businessId, branches = [] }: { businessId: string; 
 
   if (!base.data) return base.isPending ? <Loading /> : <ErrorAlert error={base.error} />;
   const rows = (q.data?.items ?? []).filter((r) => paged || !low || r.stars <= 2);
-  const open = (r: RatingRow) => { setReply(r); setText(r.reply ?? ''); };
+  const open = (r: RatingRow) => { send.reset(); setReply(r); setText(r.reply ?? ''); };
   const kindOf = (r: RatingRow) => (r.kind === 'ORDER' ? translate('Uygulama siparişi') : translate('Ziyaret'));
   const filtered = !!range || !!branch || low;
   return (

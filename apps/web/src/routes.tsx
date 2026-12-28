@@ -19,7 +19,7 @@ import { PRODUCTION_READERS } from './lib/production';
 import { INSPECTION_ANY, INSPECTION_REPORT } from './lib/inspections';
 import { COUNT_READERS, RECIPE_READERS, SALE_DEDUCTION_READERS, TRANSFER_READERS } from './lib/stock2';
 import { REQUEST_READERS } from './lib/stockRequests';
-import { can, canAny, homePath, isManager, isOwner, PermissionKey } from './lib/permissions';
+import { can, canAny, homePath, isManager, isOwner, MOBILE_APP_PERMS, PermissionKey } from './lib/permissions';
 import { useAccess, useSession, VIEW_ENDED_PATH } from './lib/session';
 import { roofShortcut } from './lib/roofShortcuts';
 import { TanitimSayfasi } from './lib/tanitimSitesi';
@@ -675,7 +675,7 @@ export function AppRoutes() {
           <Route path="sadakat/program" element={<RequirePermission permission="LOYALTY_MANAGE"><LoyaltyProgramPage /></RequirePermission>} />
           <Route path="sadakat/hareketler" element={<RequirePermission permission="LOYALTY_MANAGE"><LoyaltyTransactionsPage /></RequirePermission>} />
           <Route path="sadakat/rapor" element={<RequirePermission permission="LOYALTY_MANAGE"><LoyaltyReportPage /></RequirePermission>} />
-          <Route path="sadakat/mobil-uygulama" element={<RequirePermission permission="LOYALTY_MANAGE"><MobileAppPage /></RequirePermission>} />
+          <Route path="sadakat/mobil-uygulama" element={<RequireAnyPermission anyOf={MOBILE_APP_PERMS}><MobileAppPage /></RequireAnyPermission>} />
           {posPanelRoutes(RequirePermission)}
           <Route path="satis-ekrani/odeme-raporlari" element={<RequirePermission permission="SALES_VIEW" needsModule="POS"><PosPaymentReportsPage /></RequirePermission>} />
           <Route path="satis-ekrani/urun-onerileri" element={<RequirePermission permission="POS_MANAGE"><ItemProposalsPage /></RequirePermission>} />

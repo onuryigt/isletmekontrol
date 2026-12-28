@@ -132,7 +132,7 @@ import type { BusinessModel, MyAccess } from '../../api/types';
 import { FRANCHISE_ONLY, modelAllows, SINGLE_ONLY, WITH_BRANCHES } from '../../lib/businessModel';
 import { REQUEST_PATH, REQUEST_READERS } from '../../lib/stockRequests';
 import { PanelIdentity } from '../../components/shell/PanelIdentity';
-import { accountStatusText, can, canAny, isOwner, PermissionKey, readOnlyText } from '../../lib/permissions';
+import { accountStatusText, can, canAny, isOwner, MOBILE_APP_PERMS, PermissionKey, readOnlyText } from '../../lib/permissions';
 import { CLOSING_READERS, FINANCE_READERS, OTHER_PAYMENT_READERS } from '../../lib/finance';
 import { DEFINITION_READERS, LEDGER_READERS } from '../../lib/ledger';
 import { TREASURY_PATHS, TREASURY_READERS } from '../../lib/treasury';
@@ -441,7 +441,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: LOYALTY_PATHS.members, label: 'Sadakat üyeleri', icon: <LoyaltyIcon />, permission: 'LOYALTY_MANAGE' },
       { to: LOYALTY_PATHS.program, label: 'Sadakat programı', icon: <CardGiftcardIcon />, permission: 'LOYALTY_MANAGE' },
       { to: LOYALTY_PATHS.transactions, label: 'Sadakat hareketleri', icon: <ReceiptLongIcon />, permission: 'LOYALTY_MANAGE' },
-      { to: '/panel/sadakat/mobil-uygulama', label: 'Müşteri uygulaması', icon: <PhoneIphoneIcon />, permission: 'LOYALTY_MANAGE' },
+      { to: '/panel/sadakat/mobil-uygulama', label: 'Müşteri uygulaması', icon: <PhoneIphoneIcon />, anyOf: MOBILE_APP_PERMS },
     ],
   },
   {
