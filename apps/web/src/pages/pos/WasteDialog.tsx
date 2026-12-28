@@ -1,7 +1,8 @@
-import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Typography } from '@mui/material';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { ApiError } from '../../api/client';
+import { searchKey } from '../../lib/searchKey';
 import { fmtMoney } from '../../lib/format';
 import type { SaleItem, SalePackage } from '../../lib/pos';
 import type { PosSettingsValues } from '../../lib/posFloor';
@@ -61,8 +62,23 @@ export function WasteDialog({ scope, api, settings, online, onFatal, onClose }: 
   const groups = useMemo(() => new Map(data?.menu.optionGroups.map(g => [g.id, g])), [data]);
   const items = data?.menu.items ?? [];
   const selected = saved?.pending?.items ?? rows;
-  const query = search.trim().toLocaleLowerCase('tr');
-  const matches = items.filter(i => i.saleUnit !== 'LODGING' && [i.name, i.code, i.barcode].some(s => s?.toLocaleLowerCase('tr').includes(query)));
+  const query = searchKey(search);
+  const matches = items.filter(i => i.saleUnit !== 'LODGING' && (!query ||
+    [i.name, i.code, i.barcode, ...(i.barcodes ?? [])].some(s => s && searchKey(s).includes(query))));
+  const names = useMemo(() => new Map(data?.menu.optionGroups.flatMap(g => g.options.map(o => [o.id, o.name] as const))), [data]);
+  function selection(row: Row) {
+    const item = items.find(i => i.id === row.menuItemId);
+    if (!item) return '';
+    const count = (n = 1) => n > 1 ? n + ' × ' : '';
+    const options = (picks: Row['options'] = []) => picks.map(o => count(o.quantity) + (names.get(o.optionId) ?? o.optionId)).join(', ');
+    const parts = (row.components ?? []).map(c => {
+      const slot = item.slots.find(s => s.id === c.slotId);
+      const product = slot?.components.find(p => p.menuItemId === c.menuItemId);
+      const extras = options(c.options);
+      return (slot ? slot.name + ': ' : '') + count(c.quantity) + (product?.name ?? c.menuItemId) + (extras ? ' (' + extras + ')' : '');
+    });
+    return [options(row.options), ...parts].filter(Boolean).join(' · ');
+  }
   const [limit, setLimit] = useState(30);
   const unavailable = t('İnternet gerekli', 'Internet required');
   const storageError = t('İşlem kaydı korunamıyor. Cihaz depolamasını kontrol edin.', 'Could not save on this device. Check free space and storage permissions.');
@@ -142,7 +158,7 @@ export function WasteDialog({ scope, api, settings, online, onFatal, onClose }: 
     choose(undefined);
   }
   const entered = parseAmount(price);
-  const common = { groups, mode: 'add' as const, notePresets: [], onClose: () => choose(undefined), onSubmit: add };
+  const common = { groups, mode: 'add' as const, notePresets: [], notePlaceholder: t('Not', 'Note'), onClose: () => choose(undefined), onSubmit: add };
   return <Dialog open fullWidth maxWidth="sm" onClose={busy ? undefined : onClose} aria-labelledby="waste-title">
     <DialogTitle id="waste-title">{t('Zayi kaydı', 'Record waste')}</DialogTitle>
     <DialogContent dividers>
@@ -161,6 +177,7 @@ export function WasteDialog({ scope, api, settings, online, onFatal, onClose }: 
         </Alert>}
         {selected.map((r, index) => <Stack key={index} direction="row" alignItems="center" spacing={1}>
           <Typography sx={{ flex: 1 }}>{r.quantity.toLocaleString('tr-TR')}{items.find(i => i.id === r.menuItemId)?.saleUnit === 'KG' ? ' kg' : ''} × {items.find(i => i.id === r.menuItemId)?.name ?? r.menuItemId}
+            <Box component="span" sx={{ display: 'block', typography: 'body2', overflowWrap: 'anywhere' }}>{selection(r)}</Box>
             {r.unitPrice != null && ' · ' + fmtMoney(r.unitPrice)}{r.note && ' · ' + r.note}</Typography>
           <Button disabled={frozen} onClick={() => setRows(rows.filter((_, i) => i !== index))}>{t('Çıkar', 'Remove')}</Button>
         </Stack>)}

@@ -53,6 +53,73 @@ it('tükenmiş ürünü bir kez düşer, yanıt kaybında aynı işlemle doğrul
   expect(api.undoWaste.mock.calls[0][0]).toBe('t');
   expect(screen.queryByText('Geri al')).toBeNull();
 });
+it('ürünü Türkçe harf farkıyla ve ek barkoduyla bulur', async () => {
+  const { api, view } = setup();
+  api.menu.mockResolvedValue({ items: [item, { ...item, id: 's', name: 'Simit', barcodes: ['9876'] }], optionGroups: [] });
+  render(view());
+  const search = await screen.findByLabelText('Ürün ara');
+  for (const [value, name, other] of [['cay', 'Çay', 'Simit'], ['simıt', 'Simit', 'Çay'], ['9876', 'Simit', 'Çay']]) {
+    fireEvent.change(search, { target: { value } });
+    expect(screen.getByText(name)).toBeVisible();
+    expect(screen.queryByText(other)).toBeNull();
+  }
+});
+
+it('zayi listesinde porsiyonu gösterir, mutfak notu istemez', async () => {
+  const { api, view } = setup();
+  api.menu.mockResolvedValue({ items: [{ ...item, groupIds: ['g'] }], optionGroups: [
+    { id: 'g', name: 'Boy', kind: 'PORTION', prompt: null, minSelect: 1, maxSelect: 1, allowRepeat: false,
+      options: [{ id: 'o', name: 'Buçuk', priceDelta: 0, isDefault: true }] },
+  ] });
+  render(view());
+  fireEvent.click(await screen.findByText('Çay'));
+  expect(await screen.findByLabelText('Kalem notu')).toHaveAttribute('placeholder', 'Not');
+  fireEvent.click(screen.getByRole('button', { name: /^Ekle/ }));
+  await screen.findByText('Sebep seç (1)');
+  expect(screen.getByText(/1 × Çay/)).toHaveTextContent('Buçuk');
+});
+
+it('seti eklemeden önce seçilen içeriği ve zayi notunu doğrular', async () => {
+  const { api, view } = setup();
+  api.menu.mockResolvedValue({ items: [{ ...item, name: 'Menü', kind: 'SET', slots: [
+    { id: 'a', name: 'İçecek', prompt: null, minSelect: 1, maxSelect: 1, allowRepeat: false, alternativeGroup: null,
+      components: [{ menuItemId: 'c', name: 'Çay', listPrice: 5000, priceDelta: 0, isDefault: true, taxRateBp: 1000, groupIds: [] }] },
+  ] }], optionGroups: [] });
+  render(view());
+  fireEvent.click(await screen.findByText('Menü'));
+  expect(await screen.findByLabelText('Kalem notu')).toHaveAttribute('placeholder', 'Not');
+  fireEvent.click(screen.getByRole('button', { name: /^Ekle/ }));
+  expect(await screen.findByText(/1 × Menü/)).toHaveTextContent('İçecek: Çay');
+});
+
+it('kilogramı ondalık gösterir ve aynı miktarla kaydeder', async () => {
+  const { api, view } = setup();
+  api.menu.mockResolvedValue({ items: [{ ...item, saleUnit: 'KG' }], optionGroups: [] });
+  render(view());
+  fireEvent.click(await screen.findByText('Çay'));
+  fireEvent.change(await screen.findByLabelText('Miktar (kg)'), { target: { value: '0,375' } });
+  fireEvent.click(screen.getByRole('button', { name: /^Ekle/ }));
+  await screen.findByText(/0,375 kg × Çay/);
+  fireEvent.click(screen.getByText('Sebep seç (1)'));
+  fireEvent.click(await screen.findByText('Döküldü'));
+  fireEvent.click(await screen.findByText('Zayi kaydet'));
+  await screen.findByText('Geri al');
+  expect(api.waste.mock.calls[0][0].items[0].quantity).toBe(0.375);
+});
+
+it('bekleyen setin içeriklerini, adetlerini ve alt seçimlerini gösterir', async () => {
+  const { api, view } = setup();
+  api.menu.mockResolvedValue({ items: [{ ...item, kind: 'SET', name: 'Kahvaltı', slots: [
+    { id: 'a', name: 'İçecek', components: [{ menuItemId: 'c', name: 'Çay' }] },
+  ] }], optionGroups: [{ id: 'g', options: [{ id: 'o', name: 'Açık' }] }] });
+  sessionStorage.setItem('pos:waste:a', JSON.stringify({ receipts: [], pending: { clientOpId: 'op', items: [
+    { menuItemId: 'p', quantity: 1, components: [{ slotId: 'a', menuItemId: 'c', quantity: 2, options: [{ optionId: 'o' }] }] },
+  ] } }));
+  render(view());
+  expect(await screen.findByText(/1 × Kahvaltı/)).toHaveTextContent('İçecek: 2 × Çay (Açık)');
+  expect(api.waste).not.toHaveBeenCalled();
+});
+
 it('kesintide menü almaz, işlem göndermez', () => {
   const { api, view } = setup();
   render(view('a', false));
