@@ -183,7 +183,7 @@ export function ProductCostTab({ product }: { product: Product }) {
                   {c.items.map((r) => (
                     <TableRow key={r.id}>
                       <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(r.effectiveDate)}</TableCell>
-                      <TableCell>
+                      <TableCell sx={{ minWidth: 170 }}>
                         {r.sourceLabel}
                         {r.status === 'CANCELLED' && ` (${t('iptal')})`}
                         {r.note && (
