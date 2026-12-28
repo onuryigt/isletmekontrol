@@ -99,7 +99,7 @@ function Editor({ branchId, businessId, dirty }: BranchProps) {
                     <Check label={t('Altına ayraç')} value={b.divider} onChange={divider => update({ divider })} />
                   </Row>
                   {spec?.options.map(f => {
-                    if (b.type === 'QR' && b.options.orderTracking && ['url', 'caption'].includes(f.key)) return null;
+                    if (b.type === 'QR' && (b.options.orderTracking || b.options.digitalReceipt) && ['url', 'caption'].includes(f.key)) return null;
                     const value = b.options[f.key];
                     const change = (v: string | string[] | boolean) => update({ options: { ...b.options, [f.key]: v } });
                     if (f.type === 'boolean') return <OptionCheck key={f.key} field={f} checked={!!value} change={change} />;

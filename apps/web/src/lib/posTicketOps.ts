@@ -105,6 +105,7 @@ export interface TerminalOps {
   restrictedPaymentMethodIds?: string[];
   /** Yalnız bu şubede geçerli otomatik kurallar. Alan yoksa koşullar bilinmiyor. */
   autoPromotions?: {
+    serverNow?: string;
     timezone: string;
     items: (Omit<PromotionDef, 'startsAt' | 'endsAt'> & { startsAt: string | null; endsAt: string | null; used: number | null })[];
   };

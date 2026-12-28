@@ -67,6 +67,7 @@ import { NoteDialog } from './NoteEditor';
 import { droppedNotesText } from './droppedNotes';
 import { OptionDialog } from './OptionDialog';
 import { PaidScreen } from './PaymentDialog';
+import { lastChange } from './payment/paymentModel';
 import { usePayments } from './payment/usePayments';
 import { isRetryable, canReadSnapshot, conflictTicket, type PosApi } from './posApi';
 import { entryQuantity, MAX_ENTRY, KgDialog, MultiplierDialog } from './QuantityDialogs';
@@ -400,6 +401,7 @@ export function SaleScreen({
   const [selectedLineId, setSelectedLineId] = useState<string | null>(null);
   const measurement = lines.find(line => line.id === selectedLineId)?.measuredKg;
   const [paid, setPaid] = useState<Ticket | null>(null);
+  const [afterChange, setAfterChange] = useState<'QUICK' | 'TABLES'>();
   const station = useStationEvents();
   const [kitchenOpen, setKitchenOpen] = useState(false);
   const [waiting, setWaiting] = useState(false);
@@ -634,6 +636,8 @@ export function SaleScreen({
   const typeHint = tr('Ana kasa sipariş türünü desteklemiyor. Bağlantıyı bekleyin veya ana kasayı güncelleyin.', 'Order types require a newer main register. Reconnect or update it.');
   const missingPrice = unknownTypePrice ? typeHint : queueActive && view?.needsGuestCount && !unknownArea
     ? tr('Servis bedeli için kişi sayısını girin.', 'Enter the guest count for the service charge.')
+    : priceIssue && view?.localClockIssue
+    ? tr('Kampanya tutarı doğrulanamadı. Kasa saatini kontrol edin ve bağlantı gelene kadar ödeme almayın.', 'Promotion amount could not be verified. Check the register clock and reconnect before taking payment.')
     : priceIssue === 'OLD_HUB'
     ? tr('Ana kasa net tutarı bildirmiyor. Hesabı ana kasadan alın veya ana kasayı güncelleyin.', 'The main register did not send the final amount. Take payment there or update it.')
     : unknownArea || priceIssue ? tr('Hesap tutarı doğrulanamadı. Bağlantı gelene kadar ödeme almayın.', 'The total could not be verified. Wait for the connection before taking payment.') : null;
@@ -1125,17 +1129,22 @@ export function SaleScreen({
   }, [lines, clearBlocked, tr]);
 
   const paidDone = useCallback(
-    (res: Ticket) => {
+    (res: Ticket, destination?: 'PIN' | 'QUICK' | 'TABLES') => {
       if (res.status !== 'PAID') return;
       setNotice(current => current?.sticky ? null : current);
-      setPaid(res);
+      // Para üstünü teslim etmeden yeni satışa geçme. PIN kilidi daima öncelikli.
+      const showChange = destination && destination !== 'PIN' && settings.afterPayment !== 'PIN' && lastChange(res) > 0;
+      setAfterChange(showChange ? destination : undefined);
+      setPaid(destination && !showChange ? null : res);
       // POS-10b: kuyrukta kapanan adisyon: açık listelerden çıkar, masa yerelde boşalır.
       if (res.queuedClose) setOpenTickets((list) => list.filter((x) => x.id !== res.id));
       ticket.switchTo(null);
       setSelectedLineId(null);
       void loadOpen();
+      if (destination && (destination === 'PIN' || settings.afterPayment === 'PIN')) onLock();
+      else if (!showChange && destination === 'TABLES') onFloor?.();
     },
-    [ticket, loadOpen],
+    [ticket, loadOpen, onLock, onFloor, settings.afterPayment],
   );
 
   // ---- POS-5: ödeme ----
@@ -1150,6 +1159,8 @@ export function SaleScreen({
     if (orderTypes.length && !typeName) setTypePromptId(activeId);
     else setNotice({ severity: 'warning', text: tr('Sipariş türü ayarlarını kontrol edin.', 'Check the order type settings.') });
   };
+  const directCard = online && !ticket.queued && ticket.server && !ticket.server.localOnly &&
+    rt.hub.directCard && !rt.hub.unsettledTicket(ticket.server);
   const payments = usePayments({
     onOrderTypeRequired: requestOrderType,
     cashierId: session.staff.membershipId,
@@ -1180,7 +1191,7 @@ export function SaleScreen({
     hubOutdated: rt.hub.route === 'hub' && rt.hub.mirror.hub?.cloudReservations !== true,
     resolveTicket: id => rt.engine.ticketAlias(id),
     resolveLine: id => rt.engine.alias(id),
-    queue: { active: queueActive, hubCash: rt.hub.route === 'hub', onlineHold: rt.hub.onlineHoldReady, shared: rt.hub.role === 'hub' || rt.hub.route === 'hub', allowCash: rt.policy.allowCash && drawerOk && !missingPrice, cardLater: !directServer && rt.policy.enabled && rt.policy.cardLater && !missingPrice && rt.hub.role !== 'client' && !rt.hub.needsPaymentCheck, cashBlock: missingPrice ?? cashBlock },
+    queue: { active: queueActive, hubCash: rt.hub.route === 'hub', onlineHold: rt.hub.onlineHoldReady, cardCheckPending: rt.hub.needsPaymentCheck || (rt.hub.role === 'client' && !directCard), shared: rt.hub.role === 'hub' || rt.hub.route === 'hub', allowCash: rt.policy.allowCash && drawerOk && !missingPrice, cardLater: !directServer && rt.policy.enabled && rt.policy.cardLater && !missingPrice && rt.hub.role !== 'client' && !rt.hub.needsPaymentCheck, cashBlock: missingPrice ?? cashBlock },
     onDrawerStatus: (open: boolean) => rt.noteDrawer(open ? 'open' : 'closed'),
     view: queueActive ? (view as Ticket | null) : null,
     adopt: ticket.adopt,
@@ -1211,12 +1222,13 @@ export function SaleScreen({
 
   const newSale = useCallback(() => {
     const fromTable = !!paid?.tableId;
+    setAfterChange(undefined);
     setPaid(null);
     // A·S-14: ödeme sonrası yönlendirme (işletme/terminal ayarı).
     if (settings.afterPayment === 'PIN') return onLock();
-    if ((settings.afterPayment === 'TABLES' || fromTable) && onFloor) return onFloor();
+    if ((afterChange ? afterChange === 'TABLES' : settings.afterPayment === 'TABLES' || fromTable) && onFloor) return onFloor();
     if (!touchKeyboardDevice()) setTimeout(() => searchRef.current?.focus(), 0);
-  }, [paid, onFloor, onLock, settings.afterPayment]);
+  }, [paid, afterChange, onFloor, onLock, settings.afterPayment]);
 
   // D1-3: ⋮ menüde "Ürün satış durumu" (yetkiliyse).
   const parentShell = usePosShell();

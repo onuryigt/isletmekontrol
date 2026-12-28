@@ -980,6 +980,7 @@ export interface Ticket {
   /** Bu adisyona sunucuda işlenmiş istemci komutları. */
   appliedOps?: string[];
   /** Yalnız yerel hesapta. Doğrulanmamış tutardan ödeme oluşturulamaz. */
+  localClockIssue?: true;
   localPriceIssue?: 'OLD_HUB' | 'INCOMPLETE';
   /** Yalnız cihazda. Ana kasanın menüsünde olmayan ve bu cihazın netleştirebileceği kalemler. */
   hubUnpricedLines?: string[];
