@@ -541,9 +541,20 @@ function RecordDialog(props: {
   const departments = useDepartments(props.branches.find((b) => b.id === branchId)?.businessId);
   // Kaydın bölümü arşivlenmiş olabilir; listede yoksa kendi adıyla durur.
   const choices = [...(departments.data ?? []), ...(r?.departmentId && !departments.data?.some((d) => d.id === r.departmentId) ? [{ id: r.departmentId, name: r.departmentName ?? '' }] : [])];
+  const timesOf = (v: { day: string; inTime: string; outTime: string }) => {
+    const { startsAt, endsAt } = shiftTimes(v.day, v.inTime, v.outTime || v.inTime);
+    return { clockInAt: startsAt.toISOString(), clockOutAt: v.outTime ? endsAt.toISOString() : null };
+  };
   const first = useRef({ day, inTime, outTime });
-  // Saat değişmediyse gönderilmez: kayıttaki saniyeler kaybolmaz ve neden istenmez. Eski sunucuda (bölüm alanı yok) eski kural sürer.
-  const timesChanged = !r || r.departmentId === undefined || missing || day !== first.current.day || inTime !== first.current.inTime || outTime !== first.current.outTime;
+  // Yalnız değişen saat gönderilir: kayıttaki saniyeler ve pencere açıkken başkasının yazdığı saat kaybolmaz.
+  // Kıyas günle birlikte yapılır; giriş gece yarısını aşırırsa çıkışın günü de değişir. Eski sunucuda (bölüm alanı
+  // yok) ve çıkışı eksik kayıtta iki saat birlikte gider.
+  const whole = !r || r.departmentId === undefined || missing;
+  const times = inTime && day ? timesOf({ day, inTime, outTime }) : null;
+  const opened = timesOf(first.current);
+  const inChanged = whole || times?.clockInAt !== opened.clockInAt;
+  const outChanged = whole || times?.clockOutAt !== opened.clockOutAt;
+  const timesChanged = inChanged || outChanged;
   const save = useAccountMutation(
     (api, body: object) => (r ? api.patch(`/attendance/${r.id}`, body) : api.post('/attendance', body)),
     ['attendance', 'attendance-me', 'attendance-corrections'],
@@ -552,11 +563,10 @@ function RecordDialog(props: {
   function submit(e: FormEvent) {
     e.preventDefault();
     if (!r && (!membershipId || !props.branches.some(b => b.id === branchId))) return;
-    const { startsAt, endsAt } = shiftTimes(day, inTime, outTime || inTime);
+    if (!times) return;
     const body = {
-      ...(timesChanged ? { clockInAt: startsAt.toISOString(),
-        // Açık kayıtta çıkış hâlâ boşsa gönderilmez: bu arada yapılan çıkış silinmesin.
-        clockOutAt: outTime ? endsAt.toISOString() : r && (r.clockOutAt || missing) ? null : undefined } : {}),
+      ...(inChanged ? { clockInAt: times.clockInAt } : {}),
+      ...(outChanged ? { clockOutAt: times.clockOutAt ?? (r ? null : undefined) } : {}),
       ...(departmentId !== (r?.departmentId ?? '') ? { departmentId: departmentId || null } : {}),
       // Değişmeyen not gönderilmez: pencere açıkken başkasının yazdığı not silinmesin. Silinen not null gider.
       ...(note.trim() !== (r?.note ?? '').trim() ? { note: note.trim() || null } : {}),

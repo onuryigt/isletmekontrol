@@ -147,3 +147,40 @@ it('yönetici düzeltmesi: dolu not silinirse null gider; açık kayıtta boş �
   expect(body).toMatchObject({ note: null, reason: 'Geç okuttu', clockInAt: expect.any(String) });
   expect(body).not.toHaveProperty('clockOutAt');
 });
+
+describe('yönetici düzeltmesi yalnız değişen saati gönderir', () => {
+  // Yerel saatle 10:01:47 – 18:21:39; pencere yalnız saat ve dakikayı gösterir.
+  const inAt = new Date(2026, 11, 28, 10, 1, 47).toISOString();
+  const outAt = new Date(2026, 11, 28, 18, 21, 39).toISOString();
+  const at = (day: number, h: number, m: number) => new Date(2026, 11, day, h, m).toISOString();
+  const edit = async (change: [RegExp, string][]) => {
+    const { api } = renderApp('/panel/giris-cikis', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(ownerAccess()),
+        'GET /attendance': [rec(0, { departmentId: null, departmentName: null, clockInAt: inAt, clockOutAt: outAt })],
+        'GET /attendance/missed': [],
+        'GET /attendance/breaks': [],
+        'GET /attendance-corrections': [],
+        'GET /departments': list,
+        'PATCH /attendance/r1': rec(0),
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Ali Kaya kaydını düzenle' }));
+    const dialog = await screen.findByRole('dialog');
+    for (const [label, value] of change) fireEvent.change(within(dialog).getByLabelText(label), { target: { value } });
+    await userEvent.type(within(dialog).getByRole('textbox', { name: /Düzeltme nedeni/ }), 'Yanlış okuttu');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', '/attendance/r1')).toHaveLength(1));
+    return api.find('PATCH', '/attendance/r1')[0].body;
+  };
+  const reason = 'Yanlış okuttu';
+  const IN = /^Giriş/, OUT = /^Çıkış/, DAY = /^Gün/;
+
+  it('yalnız giriş', async () => expect(await edit([[IN, '09:30']])).toEqual({ clockInAt: at(28, 9, 30), reason }));
+  it('yalnız çıkış', async () => expect(await edit([[OUT, '19:00']])).toEqual({ clockOutAt: at(28, 19, 0), reason }));
+  it('çıkışı silmek null gönderir', async () => expect(await edit([[OUT, '']])).toEqual({ clockOutAt: null, reason }));
+  it('gün değişince ikisi de gider', async () => expect(await edit([[DAY, '2026-12-27']])).toEqual({ clockInAt: at(27, 10, 1), clockOutAt: at(27, 18, 21), reason }));
+  it('giriş çıkıştan sonraya alınınca çıkış ertesi güne geçer ve o da gider', async () =>
+    expect(await edit([[IN, '22:00']])).toEqual({ clockInAt: at(28, 22, 0), clockOutAt: at(29, 18, 21), reason }));
+});
