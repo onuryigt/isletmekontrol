@@ -1,7 +1,7 @@
 import { APP_HEADERS } from '../../../config';
 import { paymentProof, transferredPaymentProof } from './paymentProof';
 import { externalRecord, type RecordOptions } from './externalReview';
-import { ResultQueue, partialSettlement, settlementProof } from './hub/cloudResult';
+import { consistentBalance, ResultQueue, partialSettlement, settlementProof } from './hub/cloudResult';
 import type { CloudResult } from './hub/protocol';
 import { fillWords } from '../terminalWords';
 import { openingService, trackPriceLifetime, type PriceRules } from '../automaticPricing';
@@ -1943,6 +1943,9 @@ export class OfflineRuntime {
       return status.payment?.status === 'VOIDED' ? 'failed' : 'recorded';
     }
     if (status.applied !== true || !status.ticket || !status.payment?.id || status.payment.amount !== row.amount) return 'unknown';
+    // Kasalar arası ayırmayı açmadan önce bakiyeyi doğrula. Tek kasa
+    // işlem sorgusu yalnız işlem kimliği ve sürümüyle de dönebilir.
+    if ((hold || row.originTerminalId) && status.payment.status === 'SUCCESS' && !consistentBalance(status.ticket)) return 'unknown';
     // Ana kasaya gelen ayırma yalnız ödeme tutarını taşır. Bahşişi kaynak kasa doğrular.
     if (row.methodId && !paymentProof(status, ticketId, row.methodId, row.amount, row.originTerminalId ? null : row.tip ?? row.recovery?.tip)) return 'unknown';
     if (hold) {
