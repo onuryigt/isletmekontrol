@@ -46,6 +46,7 @@ Aşağıdaki `/pos/accounts` uçlarının tümü `POS_ACCOUNT_MANAGE` ister (`40
 - `remaining` ekranda görünen kalandır; **her zaman gönderin**. Bu arada değiştiyse hiçbir şey yazılmaz.
 - `amount` (tahsilat) indirimi içerir, bugünkü gibi. İndirim de adisyonu kapatır.
 - Seçilenlerin toplamını aşan para başka borca dağılmaz, avans kalır.
+- `expectedBalance`: ekranda görünen bakiye (`totals.balance`). `acceptsExpectedBalance: true` ise **her tahsilatta gönderin**, avansta da. Ayrıntı: `docs/pos-8.md` "Cari tahsilatın tekrarı".
 - `tickets: []` seçim yok demektir: en eski borçtan başlanır, yanıtta sonuç gelir. Alan hiç gönderilmezse dağıtım yine en eskidendir, yanıt eski biçimindedir.
 
 Yanıta eklenen alan (`tickets` gönderildiyse):
@@ -62,6 +63,7 @@ Gösterim: "#42 kapandı", "#41: 200 TL kaldı", varsa "50 TL avans kaldı". `du
 | --- | --- | --- |
 | `ACCOUNT_TICKET_SETTLED` | 409 | Seçilen adisyonun borcu kapanmış (ör. öteki kasa). Listeyi yeniler, yeniden seçtirir. |
 | `ACCOUNT_TICKET_CHANGED` | 409 | Kalanı değişmiş; yanıtta `ticketId`, `ticketNumber`, `remaining`. Listeyi yeniler. |
+| `ACCOUNT_BALANCE_CHANGED` | 409 | Bakiye bu arada değişmiş; yanıtta `balance`. Yeni bakiyeyi gösterir, yeniden onaylatır. |
 | `ACCOUNT_SELECTION_INVALID` | 400 | Aynı adisyon iki kez seçilmiş ya da seçilen tutarlar tahsilattan fazla. |
 | `REQUEST_ID_REUSED` | 409 | Aynı kimlik başka içerikle ya da başka seçimle gönderilmiş. |
 

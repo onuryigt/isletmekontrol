@@ -1109,6 +1109,7 @@ const sozluk: Record<string, string> = {
   "Kasada nakit birikti: {şube}": "تراكم النقد في الصندوق: {şube}",
   "{kasa} için belirlediğiniz nakit sınırı aşıldı. Parayı bankaya ya da merkeze gönderip kasaya çıkışını yazın.": "تم تجاوز حد النقد المحدد لـ {kasa}. أرسل المال إلى البنك أو المقر الرئيسي وسجّل خروجه من الصندوق.",
   "Seçilen adisyonun borcu bu arada kapandı ya da geri alındı. Tahsilat kaydedilmedi. Listeyi yenileyip yeniden seçin.": "تمت تسوية الفاتورة المحددة أو إلغاؤها في هذه الأثناء. لم يُحفظ التحصيل. حدّث القائمة واختر من جديد.",
+  "Carinin bakiyesi değişti. Tahsilat kaydedilmedi. Güncel bakiyeyi kontrol edip yeniden onaylayın.": "تغيّر رصيد الحساب. لم يُحفظ التحصيل. راجع الرصيد الحالي وأكّد من جديد.",
   "Seçilen adisyonun kalan borcu değişti. Tahsilat kaydedilmedi. Listeyi yenileyip yeniden seçin.": "تغيّر الدين المتبقي للفاتورة المحددة. لم يُحفظ التحصيل. حدّث القائمة واختر من جديد.",
   "Seçilen adisyonların toplamı tahsilattan fazla olamaz ve bir adisyon iki kez seçilemez.": "لا يمكن أن يتجاوز مجموع الفواتير المحددة مبلغ التحصيل، ولا يمكن اختيار الفاتورة مرتين.",
   "Tahsilatı geri almak için cari yönetme ve ödeme silme yetkisi gerekir.": "يتطلب إلغاء التحصيل صلاحية إدارة الحسابات وصلاحية حذف المدفوعات.",

@@ -1111,6 +1111,7 @@ const sozluk: Record<string, string> = {
   "Kasada nakit birikti: {şube}": "В кассе накопились наличные: {şube}",
   "{kasa} için belirlediğiniz nakit sınırı aşıldı. Parayı bankaya ya da merkeze gönderip kasaya çıkışını yazın.": "Превышен лимит наличных, установленный для «{kasa}». Отправьте деньги в банк или головной офис и запишите расход из кассы.",
   "Seçilen adisyonun borcu bu arada kapandı ya da geri alındı. Tahsilat kaydedilmedi. Listeyi yenileyip yeniden seçin.": "Выбранный счёт за это время был погашен или отменён. Платёж не сохранён. Обновите список и выберите снова.",
+  "Carinin bakiyesi değişti. Tahsilat kaydedilmedi. Güncel bakiyeyi kontrol edip yeniden onaylayın.": "Баланс счёта изменился. Оплата не сохранена. Проверьте текущий баланс и подтвердите ещё раз.",
   "Seçilen adisyonun kalan borcu değişti. Tahsilat kaydedilmedi. Listeyi yenileyip yeniden seçin.": "Остаток долга по выбранному счёту изменился. Платёж не сохранён. Обновите список и выберите снова.",
   "Seçilen adisyonların toplamı tahsilattan fazla olamaz ve bir adisyon iki kez seçilemez.": "Сумма выбранных счетов не может превышать платёж, и один счёт нельзя выбрать дважды.",
   "Tahsilatı geri almak için cari yönetme ve ödeme silme yetkisi gerekir.": "Для отмены платежа нужны права на управление счетами клиентов и удаление платежей.",
