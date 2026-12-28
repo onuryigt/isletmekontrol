@@ -81,7 +81,7 @@ function useOnboardingSave<TVars>(fn: (api: ReturnType<typeof useSession>['api']
     mutationFn: (vars: TVars) => fn(api, vars),
     onSuccess: (state) => {
       qc.setQueryData(['onboarding', accountId], state);
-      void qc.invalidateQueries({ predicate: (q) => ['businesses', 'branches', 'invitations', 'sales-sources'].includes(String(q.queryKey[0])) });
+      void qc.invalidateQueries({ predicate: (q) => ['businesses', 'branches', 'invitations', 'sales-sources', 'access', 'me'].includes(String(q.queryKey[0])) });
     },
   });
 }
