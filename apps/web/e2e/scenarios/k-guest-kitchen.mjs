@@ -25,6 +25,8 @@ async function prepare(api, { businessId, branchId, ...owner }) {
   await api.patch(`/pos/terminals/${kitchen.id}`, { profileId: profile.id });
   // Çağrılar yalnız bu ayarı açık terminallere düşer; varsayılanı kapalıdır.
   await api.put('/pos/settings', { businessId, settings: { askGuestCount: false, waiterCalls: true } });
+  // QR menü ek modüldür, yeni hesapta kapalı gelir.
+  await api.put('/modules/QR', { enabled: true });
   await api.post(`/pos/delivery/${branchId}/menu`, QR_MENU);
   const { links } = await api.get(`/pos/delivery/${branchId}`);
   return { kitchen, menuPath: `/menu#${links.find((l) => l.name === 'Masa 1').url.split('#')[1]}` };
