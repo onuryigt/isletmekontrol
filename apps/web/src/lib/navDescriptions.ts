@@ -57,6 +57,7 @@ export const NAV_DESCRIPTIONS: Record<string, string> = {
   '/panel/satis-ekrani/paket/ayarlar': 'Teslimat platformu ve kurye bağlantıları',
   '/panel/satis-ekrani/paket/fiyatlar': 'Kanal başına ürün fiyatları',
   '/panel/satis-ekrani/paket/menu': 'Masa QR kodları ve mobil menü',
+  '/panel/satis-ekrani/rezervasyonlar': 'Günün rezervasyonları, bekleme listesi ve misafir kartları',
   '/panel/satis-ekrani/sikayetler': 'Müşteri şikâyetleri ve geri bildirimler',
   [POS_PATHS.cashLimits]: 'Tek işlemde alınan ve kasada biriken nakde sınır',
   [POS_PATHS.paymentReports]: 'Ödemeler, günlük hesap, iade, bahşiş ve kasa farkı',

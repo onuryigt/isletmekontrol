@@ -61,6 +61,8 @@ const MODULE_OF: Partial<Record<PermissionKey, ModuleKey>> = {
   POS_ASSIGN_WAITER: 'POS',
   POS_TICKET_CANCEL: 'POS',
   POS_REPRINT: 'POS',
+  POS_RESERVATION: 'POS',
+  POS_GUEST_HISTORY: 'POS',
 };
 
 export const MODULES_PATH = '/panel/ayarlar/moduller';

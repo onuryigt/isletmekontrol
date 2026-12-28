@@ -246,6 +246,19 @@ const QR: TourDef[] = [
     ],
   },
   {
+    key: 'c-rezervasyonlar',
+    title: tx('Rezervasyonlar'),
+    path: '/panel/satis-ekrani/rezervasyonlar',
+    section: tx('QR ve müşteri'),
+    summary: tx('Rezervasyon alın, bekleyeni sıraya yazın, masa önerisini kullanın.'),
+    permission: 'POS_RESERVATION',
+    steps: [
+      { target: anchor('c-rez-gun'), optional: true, title: tx('Günü seçin'), text: tx('Bugünün listesi açılır; oklarla ya da takvimle başka güne geçin.') },
+      { target: anchor('c-rez-al'), optional: true, title: tx('Rezervasyon alın'), text: tx('Telefonu yazınca tanınan misafirin adı ve notu gelir. Kişi sayısı ve saate uyan boş masa kendiliğinden seçilir.') },
+      { target: anchor('c-rez-liste'), optional: true, title: tx('Listeyi izleyin'), text: tx('Geciken, masası dolu ya da masası kaldırılan rezervasyon işaretlenir. Misafiri masaya satış ekranındaki terminal oturtur.') },
+    ],
+  },
+  {
     key: 'c-sikayetler',
     title: tx('Şikâyetler'),
     path: '/panel/satis-ekrani/sikayetler',
