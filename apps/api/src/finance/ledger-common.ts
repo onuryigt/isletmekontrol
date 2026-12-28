@@ -13,7 +13,7 @@ import { csvCell, CsvColumn, toCsv } from '../reports/csv';
 import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
 import { dayOf, plusDays } from './finance';
 import { dbDate, FinBranch, mustDay, readOnlyRequest, visibleBranches } from './finance-common';
-import { balanceEffect, DEFAULT_VAT_GROUPS, InvoiceKind, MAX_TAGS_PER_RECORD, sideOf, TagDirection } from './ledger';
+import { balanceEffect, DEFAULT_VAT_GROUPS, InvoiceKind, MAX_TAGS_PER_RECORD, sideOf, TagDirection, taxIdError } from './ledger';
 import { tmsg } from '../i18n/msg';
 import { trContains, trNameKey } from '../db/tr-search';
 
@@ -378,3 +378,12 @@ export async function copyTags(tx: Tx, accountId: string, from: { type: LedgerTa
 
 /** Gider tarafındaki kayıtlara (gider, sabit maliyet) gelir yönlü etiket takılamaz. */
 export const expenseTagFits = (direction: TagDirection) => direction !== 'INCOME';
+
+/**
+ * Karttaki vergi numarası değişiyorsa denetlenir. Denetimden önce kaydedilmiş hatalı değer aynen
+ * geri gönderilirse kartın öteki alanları kilitlenmez.
+ */
+export function assertTaxId(value: string | null, current: string | null = null) {
+  const error = value === current ? null : taxIdError(value);
+  if (error) throw new BadRequestException({ statusCode: 400, code: 'TAX_ID_INVALID', message: error });
+}

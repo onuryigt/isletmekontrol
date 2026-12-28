@@ -137,6 +137,8 @@ export class ReceiveDto {
   @IsOptional() @IsInt() @Min(0) receiptCount?: number;
   /** Son alış fiyatından sapma uyarısı görüldü (409 `PRICE_DEVIATION` sonrası yineleme). */
   @IsOptional() @IsBoolean() confirmPriceDeviation?: boolean;
+  /** Siparişten fazla teslim uyarısı görüldü (409 `QUANTITY_DEVIATION` sonrası yineleme). */
+  @IsOptional() @IsBoolean() confirmQuantityDeviation?: boolean;
 }
 
 export class MatchDto {

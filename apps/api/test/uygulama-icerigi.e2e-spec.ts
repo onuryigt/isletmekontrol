@@ -252,7 +252,18 @@ describe('Uygulama içeriği ve üye bildirimleri', () => {
       const done = await detail(id);
       expect(done.state).toBe('SENT');
       expect((await db.query('SELECT count(*)::int AS n, count(DISTINCT member_id)::int AS members FROM mobile_push_deliveries WHERE campaign_id = $1', [id])).rows[0]).toEqual({ n: done.targeted, members: done.targeted });
-      await a.api.delete(path(id)).query(q()).expect(409);
+      // Gönderilmiş bildirim listeden silinir; kime ne gittiği ve metni kayıtta kalır.
+      await b.api.delete(path(id)).query(q(b)).expect(409);
+      await a.api.delete(path(id)).query(q()).expect(200);
+      await a.api.get(path(id)).query(q()).expect(404);
+      expect((await overview()).campaigns.map((c: { id: string }) => c.id)).not.toContain(id);
+      expect((await db.query('SELECT count(*)::int AS n FROM mobile_push_deliveries WHERE campaign_id = $1', [id])).rows[0].n).toBe(done.targeted);
+      const log = await db.query(`SELECT meta FROM audit_logs WHERE entity_id = $1 AND action = 'mobile.campaign_deleted'`, [id]);
+      expect(log.rows.map((r) => r.meta)).toEqual([expect.objectContaining({ title: 'Duyuru', body: 'Metin', sent: true, targeted: done.targeted })]);
+      const waiting = await campaign();
+      await a.api.post(path(waiting, '/send')).send(q()).expect(200);
+      await a.api.delete(path(waiting)).query(q()).expect(409);
+      await run();
     });
 
     it('taslak düzenlenir; ileri tarihli bildirim önce taslağa alınır, taslağa alınan gitmez', async () => {

@@ -12,6 +12,7 @@ import type { MemberAccess } from '../members';
 import { verifyPin } from '../pin-check';
 import type { StaffCtx } from '../pos-auth.service';
 import { tillExpired } from '../drawer/session-day';
+import { receiveCourierCash } from '../drawer/transfers';
 import { droppedNotesOf, PosTicketsService } from '../tickets.service';
 import { orderLinks } from './customer-card';
 import { ActionDto, OrderDto, PullDto } from './delivery.dto';
@@ -192,7 +193,7 @@ export class OrdersService {
     const area = !platform && address && courier !== 'PICKUP' ? await resolveZone(tx, ctx, address) : null;
     const zone = area?.zone ?? null;
     // k4-sadakat 4: kapsam dışı hazır not yalnız personelin doldurduğu formda ayıklanır; platform ve uygulama siparişinin notu müşterinindir.
-    const ticket = await this.tickets.orderLines(tx, ctx, dto.orderType, channel, dto.items, links?.customerRef ?? opts.member?.ref ?? null, undefined, { customerLabel: links ? undefined : opts.member?.label, scopeNotes: !!opts.staffForm && !platform, saleAt: opts.staffForm && !platform ? promised ?? now : undefined, priceChannel: opts.priceChannel, partyId: links?.partyId, customerId: customer?.id, fee: zone && { amount: zone.fee, taxRateBp: zone.taxRateBp } });
+    const ticket = await this.tickets.orderLines(tx, ctx, dto.orderType, channel, dto.items, links?.customerRef ?? opts.member?.ref ?? null, undefined, { customerLabel: links ? undefined : opts.member?.label, scopeNotes: !!opts.staffForm && !platform, saleAt: opts.staffForm && !platform ? promised ?? now : undefined, priceChannel: opts.priceChannel, typeName: platform ? null : dto.typeName?.trim(), partyId: links?.partyId, customerId: customer?.id, fee: zone && { amount: zone.fee, taxRateBp: zone.taxRateBp } });
     const deliveryFee = zone?.fee ?? 0;
     if (!platform && dto.paymentChannel === 'ONLINE' && dto.confirmedOnlineKurus !== ticket.total) {
       throw new ConflictException({ statusCode: 409, code: 'DELIVERY_ONLINE_CONFIRMATION',
@@ -384,7 +385,8 @@ export class OrdersService {
       // Süresi dolan kasada teslim yazılamaz ama gün sonu kurye nakdini bekler. Toplanan nakit devredilir,
       // yoldaki paketler kuryenin yeni vardiyasına geçer ve teslim edildikleri güne yazılır (docs/pos-8.md).
       if (!open || (active && !(open.cash > 0 && await tillExpired(tx, accountId, branchId)))) throw new ConflictException('Açık vardiya bulunamadı veya teslimat sürüyor.');
-      const closed = await tx.posCourierShift.update({ where: { id: open.id, branchId }, data: { closedAt: new Date() } });
+      const receivedBy = await receiveCourierCash(tx, ctx, open);
+      const closed = { ...await tx.posCourierShift.update({ where: { id: open.id, branchId }, data: { closedAt: new Date() } }), ...(receivedBy ? { receivedBy } : {}) };
       if (!active) return closed;
       const next = await tx.posCourierShift.create({ data: { branchId, accountId, membershipId, name: open.name } });
       const moved = await tx.posDelivery.updateMany({ where: { branchId, shiftId: open.id, completedAt: null }, data: { shiftId: next.id } });

@@ -7,7 +7,7 @@ const kg = { family: 'WEIGHT', ratio: 1000 } as const;
 const ml = { family: 'VOLUME', ratio: 1 } as const;
 const deste = { family: 'PIECE', ratio: 10 } as const;
 const duzine = { family: 'PIECE', ratio: 12 } as const;
-const line = (quantity: number, baseQuantity: number, wastePercent = 0) => ({ quantity: dec(quantity), baseQuantity: dec(baseQuantity), wastePercent: dec(wastePercent) });
+const line = (quantity: number, baseQuantity: number, wastePercent = 0, wasteQuantity = 0) => ({ quantity: dec(quantity), baseQuantity: dec(baseQuantity), wastePercent: dec(wastePercent), wasteQuantity: dec(wasteQuantity) });
 
 describe('reçete satırının birimi ürünle bağdaşıyor mu', () => {
   it('başka aileden birim çevrilemez', () => {
@@ -21,6 +21,11 @@ describe('reçete satırının birimi ürünle bağdaşıyor mu', () => {
     expect(unitIssueOf(line(366.5, 0.365), g, kg)).toBeNull();
     // Stok biriminde 0'a yuvarlanan çok küçük miktar.
     expect(unitIssueOf(line(0.01, 0), g, kg)).toBeNull();
+  });
+
+  it('miktarla girilen fire düşülen miktara dahildir', () => {
+    expect(unitIssueOf(line(800, 1, 0, 200), g, kg)).toBeNull();
+    expect(unitIssueOf(line(800, 0.8, 0, 200), g, kg)).toBe('AMOUNT');
   });
 
   it('kartın birimi değişince eski birimde kalan miktar bulunur', () => {

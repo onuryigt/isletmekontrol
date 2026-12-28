@@ -42,6 +42,8 @@ import {
   nextDeliveries,
   OPEN_ORDER,
   ORDER_SOURCES,
+  EXTERNAL_STATUSES,
+  type ExternalStatus,
   ORDER_STATUSES,
   orderNo,
   OrderSource,
@@ -714,6 +716,11 @@ export class PurchasingService {
       closedAt: o.closedAt?.toISOString() ?? null,
       closedByName: o.closedByName,
       closeReason: o.closeReason,
+      /** Dış programın bildirdiği durum (docs/sozlesme/dis-satinalma.md); bildirim yoksa null. */
+      external: o.externalStatus && {
+        status: o.externalStatus, statusLabel: EXTERNAL_STATUSES[o.externalStatus as ExternalStatus] ?? o.externalStatus,
+        reference: o.externalReference, note: o.externalNote, source: o.externalSource, at: o.externalAt?.toISOString() ?? null,
+      },
       lines,
       receipts: o.receipts.map((r) => ({
         id: r.id,
@@ -924,6 +931,30 @@ export class PurchasingService {
   // Teslim alma
   // ---------------------------------------------------------------------------
 
+  /** Ürünün sınırını aşan fazla teslim; siparişin bütün teslimleri birlikte ölçülür. Onaysızsa hiçbir şey yazılmaz. */
+  private async checkQuantities(tx: Tx, lines: ReceiptLineDto[], lineOf: Map<string, { id: string; productId: string; unitId: string; quantity: Dec; receivedQuantity: Dec }>, confirmed: boolean) {
+    const over = lines.flatMap((l) => {
+      const ol = lineOf.get(l.orderLineId)!;
+      const received = ol.receivedQuantity.add(l.quantity);
+      return l.quantity > 0 && received.gt(ol.quantity) && ol.quantity.gt(0) ? [{ ol, received }] : [];
+    });
+    if (!over.length) return [];
+    const cards = new Map((await tx.stockProduct.findMany({ where: { id: { in: over.map(({ ol }) => ol.productId) }, quantityDeviationPct: { not: null } }, select: { id: true, name: true, quantityDeviationPct: true } })).map((c) => [c.id, c]));
+    if (!cards.size) return [];
+    const units = await unitMap(tx);
+    const deviations = over.flatMap(({ ol, received }) => {
+      const card = cards.get(ol.productId);
+      const pct = received.sub(ol.quantity).mul(100).div(ol.quantity);
+      return card && pct.gt(card.quantityDeviationPct!)
+        ? [{ orderLineId: ol.id, productId: ol.productId, name: card.name, unit: units.get(ol.unitId)?.abbreviation ?? '', ordered: Number(ol.quantity), received: Number(received), excess: Number(received.sub(ol.quantity)), changePct: Number(pct.toDecimalPlaces(1)), threshold: card.quantityDeviationPct! }]
+        : [];
+    });
+    if (deviations.length && !confirmed) {
+      throw new ConflictException({ statusCode: 409, code: 'QUANTITY_DEVIATION', message: tmsg('Teslim alınan miktar siparişten fazla ve ürünün sapma sınırını aşıyor. Kontrol edip onaylayın.'), deviations });
+    }
+    return deviations;
+  }
+
   receive(access: Access, id: string, dto: ReceiveDto) {
     return this.db.run(access, async (tx) => {
       requireAny(access, ['STOCK_ENTRY']);
@@ -948,6 +979,7 @@ export class PurchasingService {
       const shown = new Map(dto.lines.map((l) => [l.orderLineId, l.receivedBefore]));
       if ((dto.receiptCount ?? order.receipts.length) !== order.receipts.length || order.lines.some((l) => Number(l.receivedQuantity) !== (before.get(l.id) ?? 0) || Number(l.receivedQuantity) !== (shown.get(l.id) ?? Number(l.receivedQuantity))))
         throw new ConflictException('Belge bu arada değişti; sayfayı yenileyip yeniden deneyin.');
+      const surplus = await this.checkQuantities(tx, lines, lineOf, dto.confirmQuantityDeviation === true);
       const receiptDate = documentDay(dto.receiptDate, branch.tz);
       if (receiptDate < order.orderDate) throw new BadRequestException('Teslim tarihi sipariş tarihinden önce olamaz.');
       const name = await actorName(tx, access);
@@ -1031,7 +1063,7 @@ export class PurchasingService {
         action: 'purchase.received',
         entityType: 'PURCHASE_ORDER',
         entityId: id,
-        meta: { no: orderNo(order.number), receiptId: receipt.id, lineCount: prepared.length, status: next, shortLines: short, overLines: over, priceChanged, stockEntryId: entryId, stockSkipped: skipStock, ...(rejects.length ? { rejectedLines: rejects.length, rejectedRemoved: gone.length } : {}), ...(deviations.length ? { priceDeviations: deviations } : {}) },
+        meta: { no: orderNo(order.number), receiptId: receipt.id, lineCount: prepared.length, status: next, shortLines: short, overLines: over, priceChanged, stockEntryId: entryId, stockSkipped: skipStock, ...(rejects.length ? { rejectedLines: rejects.length, rejectedRemoved: gone.length } : {}), ...(deviations.length ? { priceDeviations: deviations } : {}), ...(surplus.length ? { quantityDeviations: surplus.map((d) => ({ product: d.name, ordered: d.ordered, received: d.received, changePct: d.changePct })) } : {}) },
       });
       // Karne uyarısı: teslim puanı değiştirir (zamanında teslim, karşılama, fiyat).
       await checkScoreAlert(tx, access.accountId, order.businessId, order.supplierId, this.notifications, access.membershipId);

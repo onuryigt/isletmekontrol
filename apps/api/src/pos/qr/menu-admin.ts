@@ -2,6 +2,7 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import type { Access } from '../../access/access';
 import { audit } from '../../audit/audit';
 import type { Tx } from '../../db/prisma.service';
+import { inBranchOrder } from '../branch-order/branch-order';
 import { byItem } from '../catalog-rows';
 import { effectivePrice } from '../catalog.service';
 import { branchListPrices } from '../price-lists/price-lists';
@@ -129,7 +130,7 @@ export async function printedMenu(tx: Tx, s: BranchScope, opts: PrintOptions) {
   const { qr } = await settings(tx, s);
   const view = opts.viewId ? await findView(tx, s, opts.viewId) : null;
   const parents = await categoryParents(tx, s.businessId);
-  const [rows, prices, channel, categories, branch, slug] = await Promise.all([
+  const [central, prices, channel, categories, branch, slug] = await Promise.all([
     tx.posMenuItem.findMany({
       where: { businessId: s.businessId, active: true, archivedAt: null, openPrice: false },
       orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
@@ -140,6 +141,7 @@ export async function printedMenu(tx: Tx, s: BranchScope, opts: PrintOptions) {
     tx.branch.findFirst({ where: { id: s.branchId }, select: { name: true, business: { select: { name: true } } } }),
     tx.posQrMenuSlug.findFirst({ where: { accountId: s.accountId, branchId: s.branchId, viewId: view?.id ?? null, retiredAt: null } }),
   ]);
+  const rows = await inBranchOrder(tx, s.branchId, central);
   const listed = await branchListPrices(tx, s.branchId);
   const lang = opts.lang;
   const local = (name: string, names: unknown) => lang === 'tr' ? name : ((i18nOf(names) as Record<string, string>)[lang] || name);

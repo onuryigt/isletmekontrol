@@ -73,7 +73,7 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
   const assigned = mine && ctx ? { shift: { membershipId: ctx.membershipId, closedAt: null } } : {};
   const rows = await tx.posDelivery.findMany({
     where: { branchId, ...assigned, OR: [{ completedAt: null }, { completedAt: { gte: today } }] },
-    include: { ticket: { select: { number: true, total: true, taxTotal: true, orderType: true } }, externalOrders: { select: { externalId: true, raw:true } } }, orderBy: { createdAt: 'desc' }
+    include: { ticket: { select: { number: true, total: true, taxTotal: true, orderType: true, typeName: true } }, externalOrders: { select: { externalId: true, raw:true } } }, orderBy: { createdAt: 'desc' }
   });
   const all = rows.map(d => ({ ...d, ...timing(d, now, cfg.platforms[d.channel]?.alertMinutes ?? cfg.branch.alertMinutes) }));
   const keys = ['ALL', 'REMOTE_STOP', 'PENDING', 'PREPARING', 'ROAD', 'DONE', 'CANCELLED', 'SCHEDULED', 'LATE'];
@@ -128,7 +128,7 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
     bridgeMode: bridgeMode(),
     bridgePlatforms: bridgeMode() ? marketplaces.filter(p => cfg.platforms[p]?.enabled && cfg.platforms[p].driver === 'bridge') : [],
     counts, orders, couriers, staff, platforms, branch: cfg.branch, timezone: s.timezone, labels: LABELS,
-    acceptsPrepTime: true, prepMinutes: PREP_MINUTES, acceptsZones: true, acceptsCustomerCards: true, zonesActive: await zonesOn(tx, s),
+    acceptsTypeName: true, acceptsPrepTime: true, prepMinutes: PREP_MINUTES, acceptsZones: true, acceptsCustomerCards: true, zonesActive: await zonesOn(tx, s),
     canManage: !ctx || manager(ctx), urgent: all.filter(d => d.urgent).map(d => d.id)
   };
   if (ctx) return base;
@@ -320,7 +320,7 @@ export async function panel(tx: Tx, s: BranchScope) {
   const fallbackReceivers = terminals.filter(t => !t.chosen).map(t => t.name);
   return {
     printPolicy: deliveryPrintPolicy(await tx.posPrintSettings.findUnique({ where: { businessId }, select: { settings: true, rules: true } })),
-    bridgeMode: bridgeMode(), acceptsZones: true, acceptsCustomerCards: true, acceptsKioskSettings: true, acceptsKioskMembers: true, acceptsAppSettings: true, acceptsSalesCounter: true, contentChannels: CONTENT_CHANNELS, acceptsMenuDraft: true, priceSources: PRICE_SOURCES, zonesActive: await zonesOn(tx, s), branch: cfg.branch, qr: cfg.qr, labels: LABELS, platforms, receivers, fallbackReceivers, staff: await staffList(tx, s), links: menuLinks(s, await tables(tx, s)),
+    bridgeMode: bridgeMode(), acceptsMappingEditor: true, acceptsZones: true, acceptsCustomerCards: true, acceptsKioskSettings: true, acceptsKioskMembers: true, acceptsAppSettings: true, acceptsSalesCounter: true, contentChannels: CONTENT_CHANNELS, acceptsMenuDraft: true, priceSources: PRICE_SOURCES, zonesActive: await zonesOn(tx, s), branch: cfg.branch, qr: cfg.qr, labels: LABELS, platforms, receivers, fallbackReceivers, staff: await staffList(tx, s), links: menuLinks(s, await tables(tx, s)),
     targets: channelPrices(defs.items.values(), new Map()), prices: await tx.posChannelPrice.findMany({ where: { branchId } }),
     items: items.map(i => ({ id: i.id, name: i.name, imageUrl: imageUrlOf(i.imageKey) }))
   };

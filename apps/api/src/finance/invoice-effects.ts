@@ -25,6 +25,8 @@ export interface EffectInvoice {
   documentDate: Date;
   description: string | null;
   grandTotal: number;
+  /** Tevkif edilen KDV: tedarikçiye ödenmez ama vergi dairesine yatırılır, giderin parçasıdır. */
+  withheldVat?: number;
   /** cari2: ödeme / tahsilatta iskonto (kuruş). */
   settlementDiscount?: number;
   expenseCategoryId: string | null;
@@ -78,7 +80,7 @@ export class InvoiceEffects {
 
     const discountExpense = this.createsDiscountExpense(inv);
     if (this.createsExpense(inv) || discountExpense) {
-      const amount = discountExpense ? (inv.settlementDiscount ?? 0) : inv.grandTotal;
+      const amount = discountExpense ? (inv.settlementDiscount ?? 0) : inv.grandTotal + (inv.withheldVat ?? 0);
       const data = {
         categoryId: discountExpense ? await this.discountCategory(tx, inv) : (inv.expenseCategoryId as string),
         businessDate: inv.documentDate,
@@ -154,13 +156,13 @@ export class InvoiceEffects {
   }
 
   /** Onayın ne yapacağını (ya da yaptığını) düz cümlelerle anlatır: onay penceresinde ve ayrıntıda gösterilir. */
-  describe(inv: Pick<EffectInvoice, 'kind' | 'isReturn' | 'partyType' | 'grandTotal' | 'expenseCategoryId' | 'partyName' | 'settlementDiscount'>): string[] {
+  describe(inv: Pick<EffectInvoice, 'kind' | 'isReturn' | 'partyType' | 'grandTotal' | 'expenseCategoryId' | 'partyName' | 'settlementDiscount' | 'withheldVat'>): string[] {
     const out: string[] = [];
     const balance = this.balanceEffectOf(inv);
     if (balance) out.push(balance.text);
     else if (inv.kind === 'DISPATCH') out.push('İrsaliye cari bakiyeyi değiştirmez.');
     else out.push('Kendi şubeniz karşı taraf olduğu için cari bakiye değişmez.');
-    if (this.createsExpense(inv)) out.push(`Gider listesine ${money(inv.grandTotal)} tutarında gider kaydı açılır.`);
+    if (this.createsExpense(inv)) out.push(`Gider listesine ${money(inv.grandTotal + (inv.withheldVat ?? 0))} tutarında gider kaydı açılır.`);
     const discount = inv.settlementDiscount ?? 0;
     if (isMoneyDoc(inv.kind) && discount > 0) {
       out.push(`Kasaya / bankaya ${inv.kind === 'COLLECTION' ? 'giren' : 'çıkan'} tutar ${money(inv.grandTotal)}, iskonto ${money(discount)}; hesaptan kapanan ${money(closingTotal(inv))}.`);

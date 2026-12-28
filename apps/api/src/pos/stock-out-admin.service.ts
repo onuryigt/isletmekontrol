@@ -16,6 +16,7 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../stock/stock-common';
 import { branchTimeZone, loadBranch } from '../workforce/workplace';
+import { inBranchOrder } from './branch-order/branch-order';
 import { byItem } from './catalog-rows';
 import { counterFields, counterState } from './stock-counter';
 import { nextReason, readReason, summarizeReasons } from './stock-out-reasons';
@@ -90,11 +91,11 @@ export class PosStockOutAdminService {
       const b = await this.branch(tx, access, branchId);
       if ((await expireStockOuts(tx, access.accountId, { branchId: b.id })).length) this.events.publish(b.id, { type: 'menu' });
       const categories = await tx.posMenuCategory.findMany({ where: { businessId: b.businessId, archivedAt: null }, select: { id: true, name: true, parentId: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] });
-      const items = await tx.posMenuItem.findMany({
+      const items = await inBranchOrder(tx, b.id, await tx.posMenuItem.findMany({
         where: { businessId: b.businessId, archivedAt: null, active: true },
-        select: { id: true, name: true, menuCategoryId: true, saleUnit: true },
+        select: { id: true, name: true, menuCategoryId: true, saleUnit: true, sortOrder: true },
         orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-      });
+      }));
       const groupsOf = byItem(await tx.posMenuItemOptionGroup.findMany({ where: { itemId: { in: items.map((i) => i.id) } }, select: { itemId: true, groupId: true } }));
       const groups = await tx.posOptionGroup.findMany({
         where: { businessId: b.businessId, archivedAt: null },

@@ -546,11 +546,14 @@ export class PosTerminalController {
     @Headers('authorization') authorization: string | undefined,
     @Headers('x-pos-session') session: string | undefined,
     @Query('channel') channel: string,
+    @Query('areaPrices') areaPrices: string | undefined,
+    @Query('typePrices') typePrices: string | undefined,
     @Headers('if-none-match') ifNoneMatch: string | undefined,
     @Res({ passthrough: true }) res: Response,
   ) {
     const ctx = await this.auth.staff(authorization, session);
-    const pkg = await this.catalog.terminalPackage(ctx, CHANNELS.includes(channel) ? channel : 'TAKEAWAY');
+    const priceScopes = [...(areaPrices === '1' ? (['AREA'] as const) : []), ...(typePrices === '1' ? (['TYPE'] as const) : [])];
+    const pkg = await this.catalog.terminalPackage(ctx, CHANNELS.includes(channel) ? channel : 'TAKEAWAY', { priceScopes });
     res.setHeader('ETag', pkg.etag);
     res.setHeader('Cache-Control', 'private, no-cache');
     if (ifNoneMatch && ifNoneMatch === pkg.etag) {

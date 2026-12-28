@@ -11,8 +11,10 @@ import { BadRequestException, ConflictException } from '@nestjs/common';
 import { tmsg } from '../i18n/msg';
 import { MAX_ROUNDING, roundDiv, VatBucket } from './ledger';
 
-const PARTS = ['gross', 'discount', 'discountShare', 'otv', 'base', 'vat'] as const;
+const PARTS = ['gross', 'discount', 'discountShare', 'otv', 'base', 'vat', 'withheld'] as const;
 export type LineAmounts = Record<(typeof PARTS)[number], number>;
+/** Karşı tarafa ödenen (iadede geri alınan) tutar: tevkif edilen KDV hariç. */
+export const payableOf = (a: Pick<LineAmounts, 'base' | 'vat' | 'withheld'>) => a.base + a.vat - a.withheld;
 
 export interface ReturnSource {
   shipping: number;
@@ -32,7 +34,8 @@ export interface TakenReturn {
   grandTotal: number;
   /** Elle girilip sonradan bağlandı: birim fiyatı asıl faturanınkinden farklı olabilir. */
   linked?: boolean;
-  lines: (LineAmounts & { lineId: string | null; quantity: number })[];
+  /** `difference`: fark faturasının kalemi; tutar düşer, mal geri gitmez. */
+  lines: (LineAmounts & { lineId: string | null; quantity: number; difference?: boolean })[];
 }
 
 export type ReturnState = 'NONE' | 'PARTIAL' | 'FULL';
@@ -46,6 +49,8 @@ export interface RemainingLine {
   pendingQuantity: number;
   remainingQuantity: number;
   remaining: LineAmounts;
+  /** Fark faturalarıyla düşen tutar: kalan mal bu kadar ucuzlamış sayılır. */
+  credited: LineAmounts;
 }
 
 export interface ReturnRemaining {
@@ -67,9 +72,14 @@ export function returnState(source: ReturnSource, taken: readonly TakenReturn[])
     let returned = 0;
     let pending = 0;
     const used = amountsOf(() => 0);
+    const credited = amountsOf(() => 0);
     for (const t of taken)
       for (const x of t.lines) {
         if (x.lineId !== l.id) continue;
+        if (x.difference) {
+          for (const k of PARTS) (used[k] += x[k]), (credited[k] += x[k]);
+          continue;
+        }
         if (t.status === 'APPROVED') returned += milli(x.quantity);
         else pending += milli(x.quantity);
         // Ucuza bağlanmış iadenin fiyat farkı kalan mala eklenmez; yoksa kalan mal alındığından pahalıya dönerdi.
@@ -82,6 +92,7 @@ export function returnState(source: ReturnSource, taken: readonly TakenReturn[])
       pendingQuantity: pending / 1000,
       remainingQuantity: Math.max(0, milli(l.quantity) - returned - pending) / 1000,
       remaining: amountsOf((k) => Math.max(0, l[k] - used[k])),
+      credited,
     };
   });
   const sum = (f: (t: TakenReturn) => number) => taken.reduce((a, t) => a + f(t), 0);
@@ -96,7 +107,7 @@ export function returnState(source: ReturnSource, taken: readonly TakenReturn[])
     returnedTotal,
     pendingTotal,
     // Kalanın tamamı iade edilirse çıkacak tutar.
-    remainingTotal: left ? lines.reduce((a, l) => a + l.remaining.base + l.remaining.vat, shipping + shippingVat + rounding) : 0,
+    remainingTotal: left ? lines.reduce((a, l) => a + payableOf(l.remaining), shipping + shippingVat + rounding) : 0,
     shipping,
     shippingVat,
     rounding,
@@ -126,7 +137,7 @@ export function planReturn(source: ReturnSource, state: ReturnRemaining, want: '
     if (!original || !left) throw new BadRequestException('İade edilen kalem bu faturada yok.');
     const [q, rest, all] = [milli(w.quantity), milli(left.remainingQuantity), milli(original.quantity)];
     if (q > rest) returnExceeds(left, original.productName ?? '', original.unit ?? '');
-    const amounts = q === rest ? left.remaining : amountsOf((k) => Math.min(left.remaining[k], roundDiv(BigInt(original[k]) * BigInt(q), BigInt(all))));
+    const amounts = q === rest ? left.remaining : amountsOf((k) => Math.min(left.remaining[k], roundDiv(BigInt(Math.max(0, original[k] - left.credited[k])) * BigInt(q), BigInt(all))));
     return { lineId: w.lineId, quantity: q / 1000, last: q === rest, vatRate: original.vatRate, amounts, net: amounts.base + amounts.discountShare - amounts.otv, total: amounts.base + amounts.vat };
   });
   const cargo = shipping ?? (want === 'ALL' ? state.shipping : 0);
@@ -135,6 +146,12 @@ export function planReturn(source: ReturnSource, state: ReturnRemaining, want: '
   // Yuvarlama farkı parçalara bölünmez: faturada hiçbir şey kalmayan iadeye yazılır.
   const closes = cargo === state.shipping && state.lines.every((l) => l.remainingQuantity === 0 || lines.some((x) => x.lineId === l.lineId && x.last));
   const rounding = closes ? state.rounding : 0;
+  return totalsOf(source, lines, cargo, shippingVat, rounding);
+}
+
+interface PlannedLine { lineId: string; quantity: number; vatRate: number; amounts: LineAmounts; net: number; total: number }
+
+function totalsOf<L extends PlannedLine>(source: ReturnSource, lines: L[], cargo: number, shippingVat: number, rounding: number) {
   const buckets = new Map<number, VatBucket>();
   const add = (rate: number, base: number, vat: number) => {
     const b = buckets.get(rate) ?? { rate, base: 0, vat: 0 };
@@ -144,6 +161,7 @@ export function planReturn(source: ReturnSource, state: ReturnRemaining, want: '
   if (cargo > 0) add(source.shippingVatRate, cargo, shippingVat);
   const sum = (f: (l: (typeof lines)[number]) => number) => lines.reduce((a, l) => a + f(l), 0);
   const vatTotal = sum((l) => l.amounts.vat) + shippingVat;
+  const withheldVat = sum((l) => l.amounts.withheld);
   return {
     lines,
     subtotal: sum((l) => l.net),
@@ -154,7 +172,53 @@ export function planReturn(source: ReturnSource, state: ReturnRemaining, want: '
     shippingVat,
     vatTotal,
     rounding,
-    grandTotal: sum((l) => l.amounts.base) + cargo + vatTotal + rounding,
+    withheldVat,
+    grandTotal: sum((l) => l.amounts.base) + cargo + vatTotal - withheldVat + rounding,
     vatBreakdown: [...buckets.values()].sort((a, b) => b.rate - a.rate),
   };
+}
+
+/**
+ * Fark faturasının satırları: mal kalır, tutar düşer. `lines` ödenecek (KDV dahil, tevkifat düşülmüş) tutarlardır; `amount` faturanın
+ * tamamından istenir ve kalemlere kalan tutarları oranında dağıtılır.
+ */
+export function planDifference(source: ReturnSource, state: ReturnRemaining, want: { lines: readonly { lineId: string; amount: number }[] } | { amount: number }) {
+  const leftOf = (l: RemainingLine) => payableOf(l.remaining);
+  const whole = 'amount' in want && want.amount === state.remainingTotal;
+  let wanted = 'lines' in want ? want.lines : [];
+  if ('amount' in want) {
+    const all = state.lines.reduce((a, l) => a + leftOf(l), 0);
+    if (!whole && want.amount > all) differenceExceeds(all);
+    let seen = 0;
+    let given = 0;
+    wanted = state.lines.map((l) => {
+      seen += leftOf(l);
+      const upTo = whole ? seen : roundDiv(BigInt(want.amount) * BigInt(seen), BigInt(all || 1));
+      const amount = upTo - given;
+      given = upTo;
+      return { lineId: l.lineId, amount };
+    }).filter((l) => l.amount > 0);
+  }
+  if (new Set(wanted.map((w) => w.lineId)).size !== wanted.length) throw new BadRequestException('Aynı kalem iki kez yazılamaz.');
+  const lines = wanted.map((w) => {
+    const original = source.lines.find((l) => l.id === w.lineId);
+    const left = state.lines.find((l) => l.lineId === w.lineId);
+    if (!original || !left) throw new BadRequestException('Seçilen kalem bu faturada yok.');
+    const max = leftOf(left);
+    if (w.amount > max) differenceExceeds(max, original.productName);
+    const share = (k: (typeof PARTS)[number]) => (w.amount === max ? left.remaining[k] : roundDiv(BigInt(left.remaining[k]) * BigInt(w.amount), BigInt(max)));
+    const amounts = { ...amountsOf(share), vat: w.amount - share('base') + share('withheld') };
+    return { lineId: w.lineId, quantity: 1, vatRate: original.vatRate, amounts, net: amounts.base + amounts.discountShare - amounts.otv, total: amounts.base + amounts.vat };
+  });
+  return whole ? totalsOf(source, lines, state.shipping, state.shippingVat, state.rounding) : totalsOf(source, lines, 0, 0, 0);
+}
+
+function differenceExceeds(max: number, product?: string): never {
+  const amount = (max / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  throw new BadRequestException({
+    statusCode: 400,
+    code: 'DIFFERENCE_EXCEEDS',
+    message: product ? tmsg('{product} kaleminde kalan tutar {amount} TL; daha fazlası istenemez.', { product, amount }) : tmsg('Faturada kalan tutar {amount} TL; daha fazlası istenemez.', { amount }),
+    remaining: max,
+  });
 }

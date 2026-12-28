@@ -72,6 +72,7 @@ export async function platformsOverview(tx: Tx, access: Access, now = new Date()
   return {
     prepMinutes: PREP_MINUTES,
     maxRows: MAX_ROWS,
+    requestLog: true,
     branches: branches.map(b => ({
       branchId: b.id, branchName: b.name, businessId: b.businessId, businessName: b.business.name, currency: b.business.currency, today: b.today,
       platforms: PLATFORMS.map(platform => {

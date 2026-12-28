@@ -62,6 +62,7 @@ describe('cari2: belge PDF şablonu', () => {
     subtotal: 50_000,
     discount: 0,
     vatTotal: 500,
+    withheldVat: 0,
     shipping: 0,
     rounding: 0,
     grandTotal: 50_500,

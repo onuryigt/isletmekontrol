@@ -299,6 +299,8 @@ describe('önceki adisyonlar (D1-2)', () => {
     expect(within(drawer).getByRole('region', { name: 'Fiyat değişiklikleri' })).toHaveTextContent('Fiyat değişikliği yok');
     expect(within(drawer).getByText(/13.12 12:10/)).toBeInTheDocument();
     await userEvent.click(within(drawer).getByRole('button', { name: 'Ayrıntıyı kapat' }));
+    // Çekmece kapanana kadar alttaki liste erişilebilirlik ağacından çıkar.
+    await waitFor(() => expect(drawer).not.toBeInTheDocument());
     detail.priceChanges = [{ id: 'e2', type: 'PRICE_OVERRIDE', label: 'Fiyat değiştirildi', actorName: 'Görevli', createdAt: '2026-12-13T09:02:00Z', payload: { name: 'Çay', from: 1250, to: 1500, reason: 'Fiyat hatalı' } }];
     await userEvent.click((await within(dlg).findAllByRole('button', { name: 'Adisyon #100 ayrıntısı' }))[0]);
     const changes = await screen.findByRole('region', { name: 'Fiyat değişiklikleri' });
@@ -407,6 +409,22 @@ describe('önceki adisyonlar (D1-2)', () => {
 });
 
 describe('kilit ve oturum (D1-13, D1-14)', () => {
+  it('kilitliyken değişen fiş ayarını PIN ile dönünce beklemeden alır', async () => {
+    const { loadKit } = await import('./offline/localPrint');
+    const s = server();
+    let printer = 'A';
+    s.routes['GET /pos/print/kit'] = () => ({ version: 1, printers: [], billPrinterId: printer });
+    s.routes['POST /pos/session/pin'] = { ...session, sessionToken: 'pss_yeni' };
+    renderPos(s.routes);
+    await waitFor(() => expect(loadKit()?.billPrinterId).toBe('A'));
+    await userEvent.click(await screen.findByRole('button', { name: 'Ekranı kilitle' }));
+    await screen.findByRole('region', { name: 'PIN ile doğrudan giriş' });
+    printer = 'B';
+    await userEvent.keyboard('2580');
+    await screen.findByRole('button', { name: 'Ekranı kilitle' });
+    await waitFor(() => expect(loadKit()?.billPrinterId).toBe('B'));
+  });
+
   it('Kilitle oturumu sunucuda bitirir; çevrimdışıyken kuyruğa yazar, bağlanınca gönderir', async () => {
     const s = server();
     const api = renderPos(s.routes);
@@ -1122,6 +1140,8 @@ it('QR zorunluluğu kaldırılınca açık giriş ekranı odakta yeni PIN seçen
   s.routes['POST /pos/terminal/qr'] = { svg: '<svg/>', token: 'örnek', expiresAt: session.expiresAt };
   renderPos(s.routes, { signedIn: false });
   await screen.findByText('Bu hesap için telefonunuzla QR kodu okutun.');
+  // Metin, pencerenin odak dinleyicisini kuran etkiden önce görünebilir.
+  await act(async () => {});
   qrOnly = false;
   fireEvent.focus(window);
   expect(await screen.findByRole('region', { name: /PIN/ })).toBeVisible();

@@ -56,3 +56,7 @@ Sunucu hazır, ekran yapılmadı. Göç yok; uçlar varsa özellik vardır (eski
 ## İşlem kaydı
 
 `pos.channel_switched` (panel ve kasa) ve `pos.channel_prep_time`: kim, hangi şube, hangi platform.
+
+## İstek kaydı
+
+Yanıttaki `requestLog: true` ise platforma giden isteklerin listesi açıktır: `docs/sozlesme/platform-istek-kaydi.md`.

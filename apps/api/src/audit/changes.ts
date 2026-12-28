@@ -130,6 +130,7 @@ const FIELDS: Record<string, readonly [label: string, kind: ChangeKind]> = {
   items: [tmsg('Ürünler'), 'list'],
   categories: [tmsg('Kategoriler'), 'list'],
   branches: [tmsg('Şubeler'), 'list'],
+  categoryRates: [tmsg('Kategori oranları'), 'list'],
   conditions: [tmsg('Kampanya koşulları'), 'list'],
   accountsEnabled: [tmsg('Cari hesaba satış'), 'bool'],
   excludeAccountFromAvg: [tmsg('Cari satış ortalamaya girmez'), 'bool'],
@@ -143,9 +144,11 @@ const FIELDS: Record<string, readonly [label: string, kind: ChangeKind]> = {
   favorite: [tmsg('Favori'), 'bool'],
   calories: [tmsg('Kalori'), 'number'],
   prepMinutes: [tmsg('Hazırlama süresi (dakika)'), 'number'],
+  platformTarget: [tmsg('Platform kodunun eşlendiği ürün'), 'text'],
   saleWindow: [tmsg('Satış saatleri'), 'text'],
   allergens: [tmsg('Alerjenler'), 'list'],
   tags: [tmsg('Etiketler'), 'list'],
+  fields: [tmsg('Ek alanlar'), 'list'],
   quick: [tmsg('Hızlı süzgeç'), 'bool'],
   saleUnit: [tmsg('Satış birimi'), 'code'],
   // Stok
@@ -222,6 +225,10 @@ const FIELDS: Record<string, readonly [label: string, kind: ChangeKind]> = {
   lineDiscount: [tmsg('Satır iskontosu'), 'money'],
   lineTotal: [tmsg('Satır toplamı'), 'money'],
   vatIncluded: [tmsg('KDV dahil'), 'bool'],
+  withheldVat: [tmsg('Tevkifat'), 'money'],
+  withholdingCode: [tmsg('Tevkifat kodu'), 'text'],
+  withholdingRate: [tmsg('Tevkifat oranı (onda)'), 'number'],
+  exemptionCode: [tmsg('KDV istisna kodu'), 'text'],
 };
 
 const ORDER_TYPES = { DINE_IN: tmsg('Salon'), TAKEAWAY: tmsg('Gel al'), DELIVERY: tmsg('Paket') };

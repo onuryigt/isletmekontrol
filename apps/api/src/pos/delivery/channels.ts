@@ -1,6 +1,6 @@
 import type { Tx } from '../../db/prisma.service';
 import type { MenuDefs } from '../option-defs';
-import { listPrices } from '../price-lists/price-lists';
+import { listPrices, type PricePlace } from '../price-lists/price-lists';
 import type { CatalogItem } from '../selection';
 
 /** Hedef türleri ürün, seçenek ve menü bölümündeki bileşendir. Sıfır geçerli fiyattır. */
@@ -24,14 +24,14 @@ export function channelPrices(items: Iterable<CatalogItem>, prices: Map<string, 
 }
 
 /**
- * Geçerli fiyat, özelden genele: masanın bölümüne bağlı liste, satış kanalının fiyatı, şubeye bağlı liste,
- * şube ve merkez fiyatı. `tableId` masadaki adisyonda verilir.
+ * Geçerli fiyat, özelden genele: adisyonun türüne bağlı liste, masanın bölümüne bağlı liste, satış kanalının fiyatı, şubeye bağlı liste,
+ * şube ve merkez fiyatı.
  */
-export async function specialPrices(tx: Tx, branchId: string, channel: string, tableId?: string | null) {
-  const [rows, lists] = await Promise.all([tx.posChannelPrice.findMany({ where: { branchId, channel } }), listPrices(tx, branchId, tableId)]);
-  return new Map([...lists.branch, ...rows, ...lists.area].map(r => [r.target, r.price]));
+export async function specialPrices(tx: Tx, branchId: string, channel: string, place?: PricePlace) {
+  const [rows, lists] = await Promise.all([tx.posChannelPrice.findMany({ where: { branchId, channel } }), listPrices(tx, branchId, place)]);
+  return new Map([...lists.branch, ...rows, ...lists.area, ...lists.type].map(r => [r.target, r.price]));
 }
 
-export async function applyChannel(tx: Tx, branchId: string, channel: string, defs: MenuDefs, tableId?: string | null) {
-  return channelPrices(defs.items.values(), await specialPrices(tx, branchId, channel, tableId));
+export async function applyChannel(tx: Tx, branchId: string, channel: string, defs: MenuDefs, place?: PricePlace) {
+  return channelPrices(defs.items.values(), await specialPrices(tx, branchId, channel, place));
 }

@@ -22,6 +22,7 @@ export const SYSTEM_ACCOUNTS = {
   ACCUMULATED_DEPRECIATION: { label: 'Birikmiş amortismanlar', code: '257', name: 'Birikmiş amortismanlar' },
   PAYABLE: { label: 'Satıcılar (tedarikçi carileri)', code: '320', name: 'Satıcılar' },
   VAT_OUTPUT: { label: 'Hesaplanan KDV (oran eşlemesi yoksa)', code: '391', name: 'Hesaplanan KDV' },
+  VAT_WITHHELD: { label: 'Tevkif edilen KDV (sorumlu sıfatıyla)', code: '360.02', name: 'Sorumlu sıfatıyla ödenecek KDV' },
   SALES_REVENUE: { label: 'Satış geliri (etiket eşlemesi yoksa)', code: '600', name: 'Yurt içi satışlar' },
   COGS: { label: 'Satılan malın maliyeti', code: '621', name: 'Satılan ticari mallar maliyeti' },
   WASTE: { label: 'Zayi ve fire', code: '689', name: 'Diğer olağandışı gider ve zararlar' },

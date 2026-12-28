@@ -7,6 +7,7 @@ import { Client } from 'pg';
 import request from 'supertest';
 
 import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
+import { istanbulDay } from './saat-kit';
 
 interface Person {
   token: string;
@@ -223,7 +224,9 @@ describe('fazla mesai, ikinci onay ve düzeltme geçmişi', () => {
     });
 
     it('onaylı fazla mesai puantaja akar', async () => {
-      const ts = await api(A).get(`/timesheet?businessId=${A.businessId}`).expect(200);
+      // Aralık verilmezse bu ay gelir; ayın ilk saatlerinde saatler önceki mesai geçen aydadır.
+      const range = `from=${istanbulDay(Date.now() - 7 * 24 * HOUR)}&to=${istanbulDay(Date.now())}`;
+      const ts = await api(A).get(`/timesheet?businessId=${A.businessId}&${range}`).expect(200);
       const row = ts.body.rows.find((r: any) => r.membershipId === ali.membershipId);
       expect(row.approvedOvertimeMinutes).toBe(105);
       expect(row.pendingOvertimeMinutes).toBe(0);
@@ -231,7 +234,7 @@ describe('fazla mesai, ikinci onay ve düzeltme geçmişi', () => {
       const eceRow = ts.body.rows.find((r: any) => r.membershipId === ece.membershipId);
       expect(eceRow.approvedOvertimeMinutes).toBe(47);
       expect(ts.body.totals.approvedOvertimeMinutes).toBe(152);
-      const csv = await api(A).get(`/timesheet?businessId=${A.businessId}&format=csv`).expect(200);
+      const csv = await api(A).get(`/timesheet?businessId=${A.businessId}&${range}&format=csv`).expect(200);
       expect(csv.text).toContain('Onaylı fazla mesai (saat)');
     });
   });

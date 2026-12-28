@@ -60,11 +60,16 @@ describe('kurumsal yemek: limit hesabı', () => {
   });
 
   it('sübvansiyon payı: yüzde (on binde, aşağı yuvarlanır), sabit tutar adisyonu aşmaz, yoksa sınırsız', () => {
-    expect(companyShareCap(12_345, 'PERCENT', 5_000)).toBe(6_172);
-    expect(companyShareCap(10_000, 'PERCENT', 10_000)).toBe(10_000);
-    expect(companyShareCap(10_000, 'FIXED', 15_000)).toBe(10_000);
-    expect(companyShareCap(30_000, 'FIXED', 15_000)).toBe(15_000);
-    expect(companyShareCap(30_000, 'NONE', 0)).toBeNull();
+    expect(companyShareCap(12_345, { subsidyType: 'PERCENT', subsidyValue: 5_000, maxPerMeal: null })).toBe(6_172);
+    expect(companyShareCap(10_000, { subsidyType: 'PERCENT', subsidyValue: 10_000, maxPerMeal: null })).toBe(10_000);
+    expect(companyShareCap(10_000, { subsidyType: 'FIXED', subsidyValue: 15_000, maxPerMeal: null })).toBe(10_000);
+    expect(companyShareCap(30_000, { subsidyType: 'FIXED', subsidyValue: 15_000, maxPerMeal: null })).toBe(15_000);
+    expect(companyShareCap(30_000, { subsidyType: 'NONE', subsidyValue: 0, maxPerMeal: null })).toBeNull();
+    // Öğün üst sınırı her türde geçerlidir.
+    expect(companyShareCap(30_000, { subsidyType: 'PERCENT', subsidyValue: 5_000, maxPerMeal: 9_000 })).toBe(9_000);
+    expect(companyShareCap(10_000, { subsidyType: 'PERCENT', subsidyValue: 5_000, maxPerMeal: 9_000 })).toBe(5_000);
+    expect(companyShareCap(30_000, { subsidyType: 'NONE', subsidyValue: 0, maxPerMeal: 9_000 })).toBe(9_000);
+    expect(companyShareCap(4_000, { subsidyType: 'NONE', subsidyValue: 0, maxPerMeal: 9_000 })).toBe(4_000);
   });
 
   it('etkin tutar: geri alınan harcama 0, kısmi iade düşülür', () => {

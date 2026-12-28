@@ -16,9 +16,10 @@ import {
   LedgerSide,
   normalizeTaxId,
   sideOf,
-  taxIdError,
 } from './ledger';
+import { IBAN_INVALID, normalizeIban, validIban } from '../treasury/treasury';
 import {
+  assertTaxId,
   clean,
   coversAnyBranch,
   dateWhere,
@@ -50,7 +51,6 @@ const PARTY_INCLUDE = { business: { select: { name: true } } } satisfies Prisma.
 
 const LIST_LIMIT = 2000;
 const STATEMENT_LIMIT = 5000;
-const IBAN_RE = /^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/;
 const isUniqueViolation = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
 
 type PartyInput = Partial<Omit<CreatePartyDto, 'businessId' | 'tagIds'>>;
@@ -228,7 +228,7 @@ export class PartiesService {
   }
 
   /** Alanları sadeleştirir ve doğrular; yalnızca verilen alanları döndürür. */
-  private normalize(dto: PartyInput): Prisma.LedgerPartyUncheckedUpdateInput {
+  private normalize(dto: PartyInput, current: { taxId: string | null; iban: string | null } | null = null): Prisma.LedgerPartyUncheckedUpdateInput {
     const data: Prisma.LedgerPartyUncheckedUpdateInput = {};
     if (dto.name !== undefined) {
       const name = clean(dto.name);
@@ -243,13 +243,12 @@ export class PartiesService {
     if (dto.email !== undefined) data.email = clean(dto.email)?.toLowerCase() ?? null;
     if (dto.taxId !== undefined) {
       const taxId = normalizeTaxId(dto.taxId);
-      const error = taxIdError(taxId);
-      if (error) throw new BadRequestException({ statusCode: 400, code: 'TAX_ID_INVALID', message: error });
+      assertTaxId(taxId, current?.taxId);
       data.taxId = taxId;
     }
     if (dto.iban !== undefined) {
-      const iban = (dto.iban ?? '').replace(/\s/g, '').toUpperCase() || null;
-      if (iban && (!IBAN_RE.test(iban) || (iban.startsWith('TR') && iban.length !== 26))) throw new BadRequestException('IBAN geçersiz. Türkiye IBAN numarası TR ile başlar ve 26 hanedir.');
+      const iban = normalizeIban(dto.iban);
+      if (iban && iban !== current?.iban && !validIban(iban)) throw new BadRequestException(IBAN_INVALID);
       data.iban = iban;
     }
     if (dto.paymentTermDays !== undefined) data.paymentTermDays = dto.paymentTermDays;
@@ -371,7 +370,7 @@ export class PartiesService {
     return this.db.run(access, async (tx) => {
       const row = await this.load(tx, access, id, PARTY_WRITERS);
       if (dto.posAccount || dto.isCustomer === false) await this.refuseGiftParty(tx, id);
-      const data = this.normalize(dto);
+      const data = this.normalize(dto, row);
       const name = (data.name as string | undefined) ?? row.name;
       const taxId = data.taxId !== undefined ? (data.taxId as string | null) : row.taxId;
       const isSupplier = dto.isSupplier ?? row.isSupplier;

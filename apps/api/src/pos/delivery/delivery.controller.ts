@@ -35,6 +35,8 @@ import { connectionId, DeliveryDrivers } from './drivers';
 import { manager, OrdersService, type PollResult } from './orders.service';
 import { board, channelProfit, deliveryChannelCsv, inbox, panel, qrReport, reportItems, tables } from './reports';
 import { PlatformBulkDto, platformsBulk, platformsOverview } from './platforms-overview';
+import { ChannelRequestQueryDto, listChannelRequests } from './channel-requests';
+import { listMappings, MappingQueryDto, MappingSetDto, MappingSuggestDto, setMappings, suggestMappings } from './platform-mapping';
 import { qrReportFile } from './qr-report-export';
 import { adminScope, BranchScope, change, setPrepTime, settings, switchChannel } from './settings';
 
@@ -48,6 +50,8 @@ export class DeliveryPlatformsController {
   constructor(private db: PrismaService, private drivers: DeliveryDrivers) { }
   @Get()
   list(@CurrentAccess() a: Access) { return this.db.run(a, tx => platformsOverview(tx, a)); }
+  @Get('requests')
+  requests(@CurrentAccess() a: Access, @Query() q: ChannelRequestQueryDto) { return this.db.run(a, tx => listChannelRequests(tx, a, q)); }
   @Post()
   @HttpCode(200)
   change(@CurrentAccess() a: Access, @Body() dto: PlatformBulkDto) { return platformsBulk(this.db, a, dto, this.drivers); }
@@ -192,6 +196,19 @@ export class DeliveryAdminController {
       } });
       return result;
     });
+  }
+  @Get('mappings/:platform')
+  mappings(@CurrentAccess() a: Access, @Id('branchId') id: string, @Param('platform') platform: string, @Query() q: MappingQueryDto) {
+    return this.run(a, id, (tx, s) => listMappings(tx, s, platform, q));
+  }
+  @Put('mappings/:platform')
+  setMappings(@CurrentAccess() a: Access, @Id('branchId') id: string, @Param('platform') platform: string, @Body() dto: MappingSetDto) {
+    return this.run(a, id, (tx, s) => setMappings(tx, s, a, platform, dto));
+  }
+  @Post('mappings/:platform/suggest')
+  @HttpCode(200)
+  suggestMappings(@CurrentAccess() a: Access, @Id('branchId') id: string, @Param('platform') platform: string, @Body() dto: MappingSuggestDto) {
+    return this.run(a, id, (tx, s) => suggestMappings(tx, s, platform, dto));
   }
   @Post('test/:platform')
   test(@CurrentAccess() a: Access, @Id('branchId') id: string, @Param('platform') platform: string) {

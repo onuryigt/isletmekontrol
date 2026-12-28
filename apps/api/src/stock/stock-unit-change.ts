@@ -14,10 +14,10 @@ import { idList } from '../db/id-list';
 import type { Tx } from '../db/prisma.service';
 import { tmsg } from '../i18n/msg';
 import { convertQuantity, Dec, dec } from './stock';
-import { grossQuantity } from './stock-calc';
+import { grossBase } from './stock-recipe-data';
 import type { UnitRow } from './stock-common';
 
-type VersionLine = { productId: string; quantity: string; unitId: string; baseQuantity: string; wastePercent?: string };
+type VersionLine = { productId: string; quantity: string; unitId: string; baseQuantity: string; wastePercent?: string; wasteQuantity?: string };
 
 /** Birimi değişecek kartı kilitler: reçete kaydı ve ilk hareket bitene kadar bekler, sonrakiler yeni birimi görür. */
 export async function lockForUnitChange(tx: Tx, productIds: string[]): Promise<void> {
@@ -64,14 +64,14 @@ export async function unitChangeBlocker(tx: Tx, product: { id: string; name: str
 }
 
 /** Satırın yeni birimdeki brüt miktarı; çevrilemiyorsa boş. */
-function rebase(l: { quantity: Dec | string; unitId: string; wastePercent?: Dec | string }, units: Map<string, UnitRow>, to: UnitRow): Dec | null {
+function rebase(l: { quantity: Dec | string; unitId: string; wastePercent?: Dec | string; wasteQuantity?: Dec | string }, units: Map<string, UnitRow>, to: UnitRow): Dec | null {
   const from = units.get(l.unitId);
-  return from && from.family === to.family ? grossQuantity(convertQuantity(l.quantity, from, to), dec(l.wastePercent ?? 0)) : null;
+  return from && from.family === to.family ? grossBase(l, from, to) : null;
 }
 
 /** Miktarı yeni birimde 0'a yuvarlanan ilk reçetenin adı: o reçete stoktan hiç düşmezdi. */
 export async function unitTooCoarse(tx: Tx, productId: string, to: UnitRow, units: Map<string, UnitRow>): Promise<string | null> {
-  const lines = await tx.stockRecipeLine.findMany({ where: { productId }, select: { quantity: true, unitId: true, wastePercent: true, recipe: { select: { name: true } } }, orderBy: { id: 'asc' } });
+  const lines = await tx.stockRecipeLine.findMany({ where: { productId }, select: { quantity: true, unitId: true, wastePercent: true, wasteQuantity: true, recipe: { select: { name: true } } }, orderBy: { id: 'asc' } });
   return lines.find((l) => rebase(l, units, to)?.isZero())?.recipe.name ?? null;
 }
 
@@ -80,7 +80,7 @@ export async function rebaseRecipes(tx: Tx, product: { id: string; businessId: s
   const to = units.get(unitId)!;
   const coarse = await unitTooCoarse(tx, product.id, to, units);
   if (coarse) throw new ConflictException(unitTooCoarseText(product.name, coarse));
-  const lines = await tx.stockRecipeLine.findMany({ where: { productId: product.id }, select: { id: true, quantity: true, unitId: true, wastePercent: true, baseQuantity: true } });
+  const lines = await tx.stockRecipeLine.findMany({ where: { productId: product.id }, select: { id: true, quantity: true, unitId: true, wastePercent: true, wasteQuantity: true, baseQuantity: true } });
   let changed = 0;
   for (const l of lines) {
     const base = rebase(l, units, to);

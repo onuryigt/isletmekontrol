@@ -282,7 +282,7 @@ describe('kasa kapanışı ekranı', () => {
       routes: {
         ...baseRoutes(submitterAccess()),
         'GET /finance/closings': { ...closingList(submitterPerms, false), items: closingList(submitterPerms, false).items.slice(1), summary: { entered: 0, missing: 1, pendingApproval: 0, diffDays: 0, totalDiff: null } },
-        'GET /finance/closings/form': form({ warnings: [{ code: 'DAY_OPEN', message: 'Bu iş günü henüz bitmedi; satışlar sürüyor olabilir.', blocksApproval: true }] }),
+        'GET /finance/closings/form': form({ denominations: [50000, ...meta.denominations], warnings: [{ code: 'DAY_OPEN', message: 'Bu iş günü henüz bitmedi; satışlar sürüyor olabilir.', blocksApproval: true }] }),
         'PUT /finance/closings': () => {
           puts += 1;
           return puts === 1
@@ -305,6 +305,7 @@ describe('kasa kapanışı ekranı', () => {
     expect(within(dialog).getByLabelText('Açılış kasası')).toHaveValue('500');
     expect(within(dialog).getByText('Ekmek')).toBeInTheDocument();
 
+    expect(within(dialog).queryByLabelText('500 TL adedi')).toBeNull();
     await user.type(within(dialog).getByLabelText('200 TL adedi'), '5');
     await user.click(within(dialog).getByRole('button', { name: 'Toplam tutar' }));
     expect(within(dialog).getByLabelText('Sayılan nakit')).toHaveValue('1000');
@@ -830,4 +831,27 @@ describe('Günler arası adisyon tahsilatı', () => {
         expect(api.find('PUT', '/finance/closings')).toHaveLength(0);
       }
     });
+});
+
+it('eski 500 TL satırını açarken toplamı korur ve geçersiz küpürü yeniden göndermez', async () => {
+  const user = userEvent.setup();
+  const record = closing({ openingFloat: 0, countedCash: 70000, carryOver: 0, cashExpenses: 0,
+    denominations: [{ value: 50000, count: 1 }, { value: 20000, count: 1 }] });
+  const { api } = renderApp('/panel/finans/kasa-kapanisi', {
+    ...signedIn,
+    routes: {
+      ...baseRoutes(financeAccess()),
+      'GET /finance/closings': closingList(approverPerms, true),
+      'GET /finance/closings/form': form({ closing: record, permissions: { ...approverPerms, canWrite: true } }),
+      'PUT /finance/closings': record,
+    },
+  });
+  await user.click(await screen.findByRole('button', { name: /12 Ara 2026 kapanışını aç/ }));
+  const dialog = within(await screen.findByRole('dialog', { name: /Kasa kapanışı: Kadıköy/ }));
+  expect(dialog.getByLabelText('Sayılan nakit')).toHaveValue('700');
+  await user.click(dialog.getByRole('button', { name: 'Değişiklikleri kaydet' }));
+  await waitFor(() => expect(api.find('PUT', '/finance/closings')).toHaveLength(1));
+  const body = api.find('PUT', '/finance/closings')[0].body;
+  expect(body).toMatchObject({ countedCash: 70000 });
+  expect(body).not.toHaveProperty('denominations');
 });

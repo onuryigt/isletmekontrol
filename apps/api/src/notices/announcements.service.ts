@@ -85,6 +85,9 @@ function csvCell(v: string): string {
   return /[";\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
+/** Zildeki bildirimde duyuru metninin başı görünür. */
+const bellText = (body: string) => (body.length > 200 ? `${body.slice(0, 197)}...` : body);
+
 @Injectable()
 export class AnnouncementsService {
   private readonly logger = new Logger('Announcements');
@@ -368,6 +371,9 @@ export class AnnouncementsService {
       image: a.imageKey ? { mime: a.imageMime, size: a.imageSize } : null,
       remindWaitMinutes: a.status === 'SENT' ? wait : null,
       canEdit: a.status !== 'SENT' && !a.archivedAt,
+      /** Gönderilmiş duyuruda yalnız başlık ve metin değişir; kitle ve görsel değişmez. */
+      canEditText: !a.archivedAt,
+      canDelete: a.status !== 'SCHEDULED',
       recipients: recipients.map((r) => {
         const p = personOf.get(r.membershipId);
         return {
@@ -434,7 +440,7 @@ export class AnnouncementsService {
     return this.db.run(access, async (tx) => {
       const branches = await activeBranches(tx);
       const a = await this.load(tx, access, id, branches);
-      if (a.status === 'SENT') throw new ConflictException('Gönderilmiş duyuru değiştirilemez. Kopyalayıp yeniden gönderebilirsiniz.');
+      if (a.status === 'SENT') return this.updateSent(tx, access, a, dto, branches);
       const people = await this.people(tx, branches);
       const audience = dto.audience ?? a.audience;
       const v = await this.validateAudience(
@@ -453,13 +459,36 @@ export class AnnouncementsService {
     });
   }
 
+  /** Gönderilmiş duyurunun yazısını düzeltir. Kimin okuduğu ve kime gittiği değişmez; eski yazı kayıtta kalır. */
+  private async updateSent(tx: Tx, access: Access, a: Announcement, dto: UpdateAnnouncementDto, branches: WorkBranch[]) {
+    if (dto.audience !== undefined || dto.branchIds !== undefined || dto.memberIds !== undefined) throw new ConflictException('Gönderilmiş duyurunun yalnız başlığı ve metni değiştirilebilir.');
+    if (a.archivedAt) throw new ConflictException('Arşivdeki duyuru değiştirilemez. Önce arşivden geri alın.');
+    const title = dto.title !== undefined ? cleanLine(dto.title) : a.title;
+    const body = dto.body !== undefined ? clean(dto.body) : a.body;
+    if (!title || !body) throw new BadRequestException('Başlık ve metin boş olamaz.');
+    if (title === a.title && body === a.body) return this.detailView(tx, access, a, branches);
+    const next = await tx.announcement.update({ where: { id: a.id }, data: { title, body } });
+    const bell = { entityType: 'ANNOUNCEMENT', entityId: a.id };
+    await tx.notification.updateMany({ where: { ...bell, kind: 'ANNOUNCEMENT' }, data: { title, body: bellText(body) } });
+    // Hatırlatmanın başlığı alıcının dilinde yazılmıştır; içindeki duyuru adı değişir.
+    if (title !== a.title) await tx.$executeRaw`UPDATE notifications SET title = replace(title, ${a.title}, ${title}) WHERE kind = 'ANNOUNCEMENT_REMINDER' AND entity_type = 'ANNOUNCEMENT' AND entity_id = ${a.id}::uuid`;
+    await audit(tx, access, { action: 'announcement.updated', entityType: 'ANNOUNCEMENT', entityId: a.id, meta: { title, sent: true, before: { title: a.title, body: a.body } } });
+    return this.detailView(tx, access, next, branches);
+  }
+
+  /** Taslağı ya da gönderilmiş duyuruyu siler. Gönderilmişin metni ve sayıları denetim kaydında kalır. */
   async remove(access: Access, id: string) {
     const key = await this.db.run(access, async (tx) => {
       const branches = await activeBranches(tx);
       const a = await this.load(tx, access, id, branches);
-      if (a.status !== 'DRAFT') throw new ConflictException('Yalnızca gönderilmemiş taslak silinebilir. Gönderilmiş duyuruyu arşivleyebilirsiniz.');
-      await tx.announcement.delete({ where: { id } });
-      await audit(tx, access, { action: 'announcement.deleted', entityType: 'ANNOUNCEMENT', entityId: id, meta: { title: a.title } });
+      if (a.status === 'SCHEDULED') throw new ConflictException('Zamanlanmış duyuruyu silmeden önce zamanlamasını kaldırın.');
+      const sent = a.status === 'SENT';
+      const read = sent ? await tx.announcementRecipient.count({ where: { announcementId: id, readAt: { not: null } } }) : 0;
+      // Silinen satır sayılır: aynı anda zamanlanan ya da gönderilen taslak silinmez.
+      const gone = await tx.announcement.deleteMany({ where: { id, status: a.status } });
+      if (!gone.count) throw new ConflictException('Duyuru bu sırada değişti. Sayfayı yenileyip yeniden deneyin.');
+      await tx.notification.deleteMany({ where: { entityType: 'ANNOUNCEMENT', entityId: id } });
+      await audit(tx, access, { action: 'announcement.deleted', entityType: 'ANNOUNCEMENT', entityId: id, meta: { title: a.title, ...(sent ? { sent, body: a.body, recipients: a.recipientCount, read } : {}) } });
       return a.imageKey;
     });
     await this.storage.remove([key]);
@@ -562,7 +591,7 @@ export class AnnouncementsService {
       await this.notifications.notify(tx, accountId, {
         kind: 'ANNOUNCEMENT',
         title: a.title,
-        body: a.body.length > 200 ? `${a.body.slice(0, 197)}...` : a.body,
+        body: bellText(a.body),
         link: `/m/duyurular/${a.id}`,
         entityType: 'ANNOUNCEMENT',
         entityId: a.id,

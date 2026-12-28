@@ -61,7 +61,11 @@ describe('mutfağa ikinci fiş çıkmaz', () => {
     view.unmount();
     const kasaEkrani = ac(srv, factory, true);
     await waitFor(() => expect(adet('Tost')).toBe(1), { timeout: 10_000 });
-    await dur(1500); // satırın mutfak durumu öğrenildi
+    const db = createPosDb(factory);
+    await waitFor(async () => {
+      const saved = await db.get<Record<string, { version: number }>>('snapshots', 'tickets');
+      expect(saved?.[eski]?.version).toBe(t.version + 1);
+    });
     await kes(srv);
     await ekle('Çay');
     const cash = await screen.findByRole('button', { name: 'Nakit ile öde' });
@@ -82,7 +86,7 @@ describe('mutfağa ikinci fiş çıkmaz', () => {
     await userEvent.click(within(paid).getByRole('button', { name: /^Yeni satış/ }));
     srv.close(eski);
     await baglan(srv);
-    await userEvent.click(await screen.findByRole('button', { name: 'Çakışmayı aç' }, { timeout: 20_000 }));
+    await userEvent.click(await screen.findByText('Çakışmayı aç', { selector: 'button' }, { timeout: 20_000 }));
     await userEvent.click(within(await screen.findByRole('dialog', { name: /^Çakışma/ })).getByRole('button', { name: /^Kuyruktaki ürünleri yeni adisyona aktar/ }));
     await waitFor(async () => {
       const moved = (await kuyruk(factory)).find(e => e.opId === pay.opId);
@@ -92,10 +96,11 @@ describe('mutfağa ikinci fiş çıkmaz', () => {
     }, { timeout: 10000 });
     expect(srv.paymentsByOp.size).toBe(0);
     expect(srv.cashDiffs).toHaveLength(0);
+    const conflict = within(await screen.findByRole('dialog', { name: /^Çakışma/ }));
     const partial = /^Kalanı .*15,00.*işle.*60,00/;
-    await userEvent.click(await screen.findByRole('button', { name: partial }));
+    await userEvent.click(await conflict.findByRole('button', { name: partial }));
     expect(srv.cashDiffs).toHaveLength(0);
-    await userEvent.click(await screen.findByRole('button', { name: /^Kalanı .*onayla/ }));
+    await userEvent.click(await conflict.findByRole('button', { name: /^Kalanı .*onayla/ }));
     if (durum === 'yanıt kayıp') {
       await waitFor(() => expect(srv.cashDiffs).toHaveLength(1));
       expect(srv.paymentsByOp.size).toBe(0);
@@ -103,14 +108,15 @@ describe('mutfağa ikinci fiş çıkmaz', () => {
       expect(screen.queryByRole('button', { name: /^Onaylı kasa farkı kaydını tamamla: onayla/ })).toBeNull();
       kasaEkrani.unmount();
       ac(srv, factory, true);
-      await userEvent.click(await screen.findByRole('button', { name: /^Bağlantı: .*1 çakışma/ }, { timeout: 10000 }));
-      await userEvent.click(await screen.findByRole('button', { name: /^Çakışmaları aç/ }));
+      await userEvent.click(await screen.findByLabelText(/^Bağlantı: .*1 çakışma/, { selector: 'button' }, { timeout: 10000 }));
+      await userEvent.click(await screen.findByText(/^Çakışmaları aç/, { selector: 'button' }));
+      const reopened = within(await screen.findByRole('dialog', { name: /^Çakışma/ }));
       expect(screen.queryByRole('button', { name: partial })).toBeNull();
       const note = await screen.findByRole('note', { name: 'Onaylanan kasa farkı' });
       expect(note).toHaveTextContent(/İade kaydı.*60,00/);
       expect(note).toHaveTextContent(/Adisyona işlenecek tutar.*15,00/);
-      await userEvent.click(await screen.findByRole('button', { name: /^Onaylı kasa farkı kaydını tamamla/ }));
-      await userEvent.click(await screen.findByRole('button', { name: /^Onaylı kasa farkı kaydını tamamla: onayla/ }));
+      await userEvent.click(await reopened.findByRole('button', { name: /^Onaylı kasa farkı kaydını tamamla/ }));
+      await userEvent.click(await reopened.findByRole('button', { name: /^Onaylı kasa farkı kaydını tamamla: onayla/ }));
       await waitFor(() => expect(farkIstekleri).toEqual([srv.cashDiffs[0], srv.cashDiffs[0]]));
     }
     await bosaldi();

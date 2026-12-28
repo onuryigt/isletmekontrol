@@ -24,7 +24,7 @@ export const openingKey = (drawerId: string, b: Opening): RepeatKey | undefined 
  */
 export function movementKey(drawerId: string, b: Movement): RepeatKey | undefined {
   return b.clientRequestId ? { id: b.clientRequestId, content: [b.kind, uuid(drawerId),
-    ...(b.kind === 'HANDOVER' ? [uuid(b.cashierId)] : [b.amount ?? null]), text(b.reason)] } : undefined;
+    ...(b.kind === 'HANDOVER' ? [uuid(b.cashierId)] : [b.amount ?? null]), ...(b.kind === 'TRANSFER' ? [uuid(b.toDrawerId)] : []), text(b.reason)] } : undefined;
 }
 export function expenseKey(drawerId: string, b: ExpenseInput): RepeatKey | undefined {
   return b.clientRequestId ? { id: b.clientRequestId, content: [expenseAction(b), uuid(drawerId), uuid(b.id),

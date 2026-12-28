@@ -24,6 +24,7 @@ import { DevicePairing, deviceDigest, invalidPairing } from './device-pairing';
 import { AttachDeviceDto, CreateTerminalDto, RenewPairingDto, UpdateTerminalDto } from './pos.dto';
 import { sha256, TERMINAL_TOKEN_PREFIX } from './pos-auth.service';
 import { centerFor } from './revenue-centers/revenue-centers.service';
+import { moveTerminal } from './drawer/till-admin.service';
 import { PosEventsService } from './events.service';
 import { parseLayer, trackCustomItemsOff } from './profiles.service';
 import { readLayer } from './settings';
@@ -86,6 +87,8 @@ function view(t: Row) {
     settings: readLayer(t.settings),
     bridgeTerminalId: t.bridge && !t.bridge.revokedAt ? t.bridge.id : null,
     revenueCenterId: t.revenueCenterId,
+    /** Boş: Ana kasa. */
+    drawerId: t.drawerId,
     bridgeTerminalName: t.bridge && !t.bridge.revokedAt ? t.bridge.name : null,
     // POS-10a
     lastSyncAt: t.lastSyncAt,
@@ -214,9 +217,10 @@ export class PosTerminalsService {
         data.bridgeTerminalId = dto.bridgeTerminalId;
       }
       if (dto.revenueCenterId !== undefined) data.revenueCenterId = await centerFor(tx, t.branchId, dto.revenueCenterId);
+      if (dto.drawerId !== undefined) data.drawerId = await moveTerminal(tx, t, dto.drawerId);
       const row = await trackCustomItemsOff(tx, { id }, () => tx.posTerminal.update({ where: { id }, data, include: INCLUDE }));
       await audit(tx, access, { action: 'pos.terminal_updated', entityType: 'PosTerminal', entityId: id, meta: { before: t.name, after: row.name, changes: Object.keys(dto) } });
-      return { view: view(row), branchId: t.branchId, settingsChanged: dto.profileId !== undefined || settings !== undefined || dto.bridgeTerminalId !== undefined };
+      return { view: view(row), branchId: t.branchId, settingsChanged: dto.profileId !== undefined || settings !== undefined || dto.bridgeTerminalId !== undefined || dto.drawerId !== undefined };
     });
     if (res.settingsChanged) this.events.publish(res.branchId, { type: 'settings' });
     return res.view;

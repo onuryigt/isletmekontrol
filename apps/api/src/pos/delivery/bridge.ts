@@ -2,6 +2,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { BadGatewayException, BadRequestException, ConflictException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
+import { tmsg } from '../../i18n/msg';
 import { PullDto } from './delivery.dto';
 import type { Connection, DeliveryPlatform, HistoryRow, RemoteOrder } from './drivers';
 import { transitions } from './workflow';
@@ -11,6 +12,8 @@ export const bridgeMode = () => process.env.DELIVERY_PLATFORM_DRIVER === 'bridge
 export const bridgeReasons = ['Ürün tükendi', 'Adres hizmet dışında', 'Kurye bulunamadı', 'Müşteri vazgeçti', 'Diğer'];
 const malformed = () => new BadGatewayException('Platform yanıtı doğrulanamadı. İşlem durumunu kontrol edin.');
 type Data = Record<string, unknown>;
+/** Dışarıdan gelen kod kişiye gösterilir: tek satır ve kısa. */
+const shown = (code: string) => code.replace(/\p{C}+/gu, ' ').trim().slice(0, 80);
 const object = (v: unknown): v is Data => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 // Do not silently trim an ID and cancel a different order. Both lists use
@@ -116,18 +119,21 @@ export class MarketplaceBridge implements DeliveryPlatform {
       headers['Idempotency-Key'] = createHash('sha256')
         .update(JSON.stringify([platform, remoteBranch, body.externalId, body.action])).digest('hex');
     }
+    let code = 'UNREACHABLE';
     try {
       const response = await this.transport(this.base + path, {
         method: body ? 'POST' : 'GET', redirect: 'error', cache: 'no-store', headers,
         body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(4000),
       });
+      code = response.status === 200 ? 'INVALID_REPLY' : `HTTP_${response.status}`;
       const data = await parseReply(response);
       if (!object(data) || data.platform !== platform || data.remoteBranch !== remoteBranch || data.ok !== true ||
           (body && (data.externalId !== body.externalId || data.action !== body.action))) throw malformed();
       return data;
-    } catch {
+    } catch (e) {
+      if ((e as Error)?.name === 'TimeoutError') code = 'TIMEOUT';
       // Neither raw upstream errors nor credentials are safe for a terminal.
-      throw new BadGatewayException(body ? 'Platform onayı doğrulanamadı. Tekrar denemeden önce sipariş durumunu kontrol edin.' : 'Platform yanıtı doğrulanamadı. Şube ve bağlantıyı kontrol edin.');
+      throw new BadGatewayException(body ? 'Platform onayı doğrulanamadı. Tekrar denemeden önce sipariş durumunu kontrol edin.' : 'Platform yanıtı doğrulanamadı. Şube ve bağlantıyı kontrol edin.', { cause: code });
     }
   }
 
@@ -245,8 +251,9 @@ export class MarketplaceBridge implements DeliveryPlatform {
             Object.keys(item).some(k => !['code', 'quantity', 'note', 'options', 'components'].includes(k))) throw malformed();
         const { code, ...rest } = item;
         const match = this.cfg.mappings.find(m => m.code === code);
-        if (!match) throw new ConflictException('Platform ürün kodunu katalogla eşleyin.');
-        return { ...rest, menuItemId: match.itemId };
+        if (!match) throw new ConflictException(tmsg('Platform ürün kodunu katalogla eşleyin: {kod}', { kod: shown(code) }));
+        return { ...this.withOptions(rest), menuItemId: match.itemId,
+          ...(Array.isArray(rest.components) ? { components: (rest.components as Data[]).map(c => this.withOptions(c)) } : {}) };
       });
       let order: PullDto;
       try {
@@ -257,6 +264,19 @@ export class MarketplaceBridge implements DeliveryPlatform {
         raw: { source: 'bridge-v1', remoteBranch: this.cfg.remoteBranch, total, fingerprint: fingerprint(entry) } });
     }
     return active;
+  }
+
+  /** Seçenek platformun koduyla ya da (eski ortak) bizim kimliğimizle gelir; ikisi birlikte gelmez. */
+  private withOptions(row: Data): Data {
+    if (!Array.isArray(row.options)) return row;
+    return { ...row, options: (row.options as Data[]).map(option => {
+      if (!Object.hasOwn(option, 'code')) return option;
+      const { code, ...rest } = option;
+      if (typeof code !== 'string' || Object.hasOwn(rest, 'optionId')) throw malformed();
+      const match = this.cfg.optionMappings?.find(m => m.code === code);
+      if (!match) throw new ConflictException(tmsg('Platform seçenek kodunu katalogla eşleyin: {kod}', { kod: shown(code) }));
+      return { ...rest, optionId: match.optionId };
+    }) };
   }
 
   async accept(externalId: string, minutes: number) { await this.request('/actions', { externalId, action: 'approve', minutes }); }

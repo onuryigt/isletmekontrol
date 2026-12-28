@@ -97,7 +97,7 @@ const ymd = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 
 function totalOf(draft: InvoiceDraft): number {
   return computeInvoice(
-    draft.lines.map((l) => ({ quantity: l.quantity, unitPrice: l.unitPrice, vatRate: l.vatRate, vatIncluded: l.vatIncluded, discount: l.discount })),
+    draft.lines.map((l) => ({ quantity: l.quantity, unitPrice: l.unitPrice, vatRate: l.vatRate, vatIncluded: l.vatIncluded, discount: l.discount, withholdingRate: l.withholdingRate })),
     { discount: draft.discount },
   ).grandTotal;
 }
@@ -522,6 +522,9 @@ export class InvoiceBatchService {
           unitPrice: l.unitPrice,
           vatRate: l.vatRate,
           vatIncluded: l.vatIncluded,
+          withholdingCode: l.withholdingCode ?? null,
+          withholdingRate: l.withholdingRate ?? null,
+          exemptionCode: l.exemptionCode ?? null,
           discount: l.discount,
           barcode: l.barcode ?? null,
           sellerCode: l.sellerCode ?? null,
@@ -697,7 +700,7 @@ export class InvoiceBatchService {
       }
       const overrides = new Map((dto.lines ?? []).map((l) => [l.index, l]));
       const lines: InvoiceLineDto[] = draft.lines.slice(0, 200).map((l, idx) => {
-        const base = { productName: l.productName.slice(0, 160), quantity: l.quantity > 0 ? l.quantity : 1, unit: (l.unit || 'Adet').slice(0, 20), unitPrice: l.unitPrice, vatRate: l.vatRate, vatIncluded: l.vatIncluded, discount: l.discount };
+        const base = { productName: l.productName.slice(0, 160), quantity: l.quantity > 0 ? l.quantity : 1, unit: (l.unit || 'Adet').slice(0, 20), unitPrice: l.unitPrice, vatRate: l.vatRate, vatIncluded: l.vatIncluded, discount: l.discount, withholdingCode: l.withholdingCode, withholdingRate: l.withholdingRate, exemptionCode: l.exemptionCode };
         if (!stockOn) return base;
         const o = overrides.get(idx);
         let r = resolved[idx];

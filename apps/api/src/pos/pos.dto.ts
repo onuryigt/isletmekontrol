@@ -61,6 +61,8 @@ export class UpdateTerminalDto {
   @IsOptional() @ValidateIf(nullable) @IsUUID() bridgeTerminalId?: string | null;
   /** Cihazın gelir merkezi: masasız satışta geçer (docs/sozlesme/gelir-merkezi.md). */
   @IsOptional() @ValidateIf(nullable) @IsUUID() revenueCenterId?: string | null;
+  /** Cihazın kasası (docs/sozlesme/cok-kasa.md); null: Ana kasa. */
+  @IsOptional() @ValidateIf(nullable) @IsUUID() drawerId?: string | null;
 }
 
 export class PairTerminalDto {
@@ -227,6 +229,8 @@ export class CreateItemDto {
   @ValidateIf((_, v) => v !== undefined) @IsArray() @ArrayMaxSize(5) @IsUUID('all', { each: true }) suggestedItemIds?: string[];
   /** Ürünün etiketleri (tam liste; boş liste kaldırır). */
   @ValidateIf((_, v) => v !== undefined) @IsArray() @ArrayMaxSize(10) @IsUUID('all', { each: true }) tagIds?: string[];
+  /** Ek alanların değerleri: alan kimliği → değer. Gönderilmeyen alan değişmez, boş metin ya da null siler. */
+  @ValidateIf((_, v) => v !== undefined) @IsObject() fields?: Record<string, string | number | null>;
   @IsOptional() @IsBoolean() favorite?: boolean;
 }
 
@@ -271,6 +275,8 @@ export class UpdateItemDto {
   @ValidateIf((_, v) => v !== undefined) @IsArray() @ArrayMaxSize(5) @IsUUID('all', { each: true }) suggestedItemIds?: string[];
   /** Ürünün etiketleri (tam liste; boş liste kaldırır). */
   @ValidateIf((_, v) => v !== undefined) @IsArray() @ArrayMaxSize(10) @IsUUID('all', { each: true }) tagIds?: string[];
+  /** Ek alanların değerleri: alan kimliği → değer. Gönderilmeyen alan değişmez, boş metin ya da null siler. */
+  @ValidateIf((_, v) => v !== undefined) @IsObject() fields?: Record<string, string | number | null>;
   @IsOptional() @IsBoolean() favorite?: boolean;
 }
 
@@ -363,6 +369,14 @@ export class ImportItemsDto {
 export const PAYMENT_SHORTCUTS = ['F1', 'F3', 'F5', 'F8', 'F9', 'F10', 'F11', 'F12'] as const;
 export type PaymentShortcut = (typeof PAYMENT_SHORTCUTS)[number];
 
+/** Boşlukları toplar, büyük küçük harf ayrımı olmadan yinelenen metni düşürür. */
+const cleanList = ({ value }: { value: unknown }) => {
+  if (!Array.isArray(value) || value.some((v) => typeof v !== 'string')) return value;
+  const texts = (value as string[]).map((v) => v.replace(/\s+/g, ' ').trim());
+  const lower = texts.map((v) => v.toLocaleLowerCase('tr'));
+  return texts.filter((_, i) => lower.indexOf(lower[i]) === i);
+};
+
 export class CreatePaymentMethodDto {
   @IsUUID() businessId!: string;
   @IsIn(PAYMENT_KINDS) kind!: PaymentKind;
@@ -383,6 +397,12 @@ export class CreatePaymentMethodDto {
   @IsOptional() @ValidateIf(nullable) @IsIn(PAYMENT_SHORTCUTS) shortcut?: PaymentShortcut | null;
   /** Bahşiş tavanı (tutarın yüzdesi); null: tavan yok. */
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(100) tipMaxPercent?: number | null;
+  /** Seçilince onay istenir (ekran uygular). */
+  @IsOptional() @IsBoolean() askConfirm?: boolean;
+  /** Ödeme notu istenmez, istenir ya da zorunludur. */
+  @IsOptional() @IsIn(['NONE', 'OPTIONAL', 'REQUIRED']) noteMode?: 'NONE' | 'OPTIONAL' | 'REQUIRED';
+  /** Hazır ödeme notları; yinelenen düşer. */
+  @IsOptional() @IsArray() @ArrayMaxSize(12) @Transform(cleanList) @IsString({ each: true }) @Length(1, 60, { each: true }) notePresets?: string[];
   /** Yöntemi kullanabilen roller; boş liste: herkes. */
   @IsOptional() @IsArray() @ArrayMaxSize(50) @IsUUID('all', { each: true }) roleIds?: string[];
 }
@@ -406,6 +426,12 @@ export class UpdatePaymentMethodDto {
   @IsOptional() @ValidateIf(nullable) @IsIn(PAYMENT_SHORTCUTS) shortcut?: PaymentShortcut | null;
   /** Bahşiş tavanı (tutarın yüzdesi); null: tavan yok. */
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(100) tipMaxPercent?: number | null;
+  /** Seçilince onay istenir (ekran uygular). */
+  @IsOptional() @IsBoolean() askConfirm?: boolean;
+  /** Ödeme notu istenmez, istenir ya da zorunludur. */
+  @IsOptional() @IsIn(['NONE', 'OPTIONAL', 'REQUIRED']) noteMode?: 'NONE' | 'OPTIONAL' | 'REQUIRED';
+  /** Hazır ödeme notları; yinelenen düşer. */
+  @IsOptional() @IsArray() @ArrayMaxSize(12) @Transform(cleanList) @IsString({ each: true }) @Length(1, 60, { each: true }) notePresets?: string[];
   /** Yöntemi kullanabilen roller; boş liste: herkes. */
   @IsOptional() @IsArray() @ArrayMaxSize(50) @IsUUID('all', { each: true }) roleIds?: string[];
 }

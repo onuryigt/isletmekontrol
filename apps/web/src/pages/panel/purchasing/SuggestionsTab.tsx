@@ -11,7 +11,7 @@ import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import { useSession } from '../../../lib/session';
 import { type PurchaseOrder, type SuggestionItem, useSuggestions } from '../../../lib/purchasing';
-import { fmtQty, parseQty, qtyInput } from '../../../lib/stock';
+import { fmtQty, fmtUnitCost, parseQty, qtyInput } from '../../../lib/stock';
 import { Filters, QtyField, useUrlParam, WarehouseSelect } from '../stock/common';
 import { SectionBar, SupplierSelect, usePurchaseMutation } from './parts';
 import type { PurchasingCtx } from './PurchasingPage';
@@ -60,6 +60,7 @@ function ItemRow(props: { item: SuggestionItem; pick: SuggestionPick; canOrder: 
               ...(i.requested ? [[t('Talep bekliyor'), `${fmtQty(i.requested)} ${u}`]] : []),
               [t('Günlük tüketim'), `${fmtQty(i.dailyUse)} ${u}`],
               [t('Teslim günü'), fmtDate(i.deliveryDate)],
+              ...(i.unitCost !== null && i.priceSource ? [[i.priceSource === 'AGREEMENT' ? t('Anlaşma fiyatı') : t('Son alış'), `${fmtUnitCost(i.unitCost)} / ${u}`]] : []),
               ...(i.estimatedAmount !== null ? [[t('Tahmini tutar'), fmtMoney(qty !== null && i.unitCost !== null ? Math.round(i.unitCost * qty) : i.estimatedAmount)]] : []),
             ].map(([k, v]) => (
               <Box key={k}>
@@ -72,6 +73,14 @@ function ItemRow(props: { item: SuggestionItem; pick: SuggestionPick; canOrder: 
               </Box>
             ))}
           </Box>
+          {i.bestOffer && i.supplier && i.bestOffer.supplier.id !== i.supplier.id && i.unitCost !== null && i.bestOffer.unitPrice < i.unitCost && (
+            <Typography variant="body2" sx={{ mt: 0.5 }}>
+              {t('Daha ucuzu var: {tedarikci}, {fiyat} / {birim}', { tedarikci: i.bestOffer.supplier.name, fiyat: fmtUnitCost(i.bestOffer.unitPrice), birim: u })}{' '}
+              <Button size="small" onClick={() => props.ctx.go('fiyatlar', { gorunum: 'karsilastir', ara: i.product.name })} aria-label={t('{name} fiyatlarını karşılaştır', { name: i.product.name })}>
+                {t('Karşılaştır')}
+              </Button>
+            </Typography>
+          )}
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} useFlexGap sx={{ mt: 1 }} alignItems={{ sm: 'center' }}>
             <QtyField
               label={t('{name} önerilen miktar', { name: i.product.name })}

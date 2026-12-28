@@ -74,6 +74,8 @@ export interface RequestMeta {
    * reddedilir). Kimlik kapısı (AuthGuard) koyar.
    */
   readOnly?: boolean;
+  /** İşi kişi değil veri API'si anahtarı yapıyor: işlem kaydına kişi yerine anahtar yazılır. */
+  apiKey?: { name: string; prefix: string };
   /** Görüntülemede reddedilen yazmanın hata kodu. */
   readOnlyCode?: string;
 }

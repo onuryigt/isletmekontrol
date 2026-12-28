@@ -132,7 +132,7 @@ const digits = (v: string | null | undefined) => (v ?? '').replace(/\D/g, '') ||
 /** Taslak kalemlerin genel toplamı (yuvarlama önerisi için). */
 function draftTotal(lines: InvoiceDraftLine[], discount: number) {
   return computeInvoice(
-    lines.map((l) => ({ quantity: l.quantity, unitPrice: l.unitPrice, vatRate: l.vatRate, vatIncluded: l.vatIncluded, discount: l.discount })),
+    lines.map((l) => ({ quantity: l.quantity, unitPrice: l.unitPrice, vatRate: l.vatRate, vatIncluded: l.vatIncluded, discount: l.discount, withholdingRate: l.withholdingRate })),
     { discount },
   ).grandTotal;
 }
@@ -382,6 +382,9 @@ export class EInvoiceService {
             vatRate: l.vatRate,
             discount: l.discount,
             lineTotal: l.lineTotal,
+            withholdingCode: l.withholdingCode ?? null,
+            withholdingRate: l.withholdingRate ?? null,
+            exemptionCode: l.exemptionCode ?? null,
           })),
         },
       },
@@ -674,6 +677,9 @@ export class EInvoiceService {
           vatRate: l.vatRate,
           discount: l.discount,
           lineTotal: l.lineTotal,
+          withholdingCode: l.withholdingCode,
+          withholdingRate: l.withholdingRate,
+          exemptionCode: l.exemptionCode,
           match: resolved?.[i].match ?? null,
           suggestion: resolved?.[i].suggestion ?? null,
         })),
@@ -784,7 +790,7 @@ export class EInvoiceService {
       }
       const overrides = new Map((dto.lines ?? []).map((l) => [l.index, l]));
       const lines: InvoiceLineDto[] = row.lines.slice(0, 200).map((l, i) => {
-        const base = convertLineAmounts({ productName: l.name.slice(0, 160), quantity: Number(l.quantity) > 0 ? Number(l.quantity) : 1, unit: l.unit.slice(0, 20), unitPrice: Number(l.unitPrice), vatRate: l.vatRate, vatIncluded: false, discount: l.discount }, rate);
+        const base = convertLineAmounts({ productName: l.name.slice(0, 160), quantity: Number(l.quantity) > 0 ? Number(l.quantity) : 1, unit: l.unit.slice(0, 20), unitPrice: Number(l.unitPrice), vatRate: l.vatRate, vatIncluded: false, discount: l.discount, withholdingCode: l.withholdingCode, withholdingRate: l.withholdingRate, exemptionCode: l.exemptionCode }, rate);
         if (!stockOn) return base;
         const o = overrides.get(i);
         let r = resolved[i];
@@ -825,7 +831,7 @@ export class EInvoiceService {
         allowanceTotal: 0,
         paymentMeans: row.paymentMeans,
         note: null,
-        lines: row.lines.map((l) => ({ name: l.name, sellerCode: null, barcode: null, quantity: Number(l.quantity), unitCode: null, unit: l.unit, unitPrice: Number(l.unitPrice), vatRate: l.vatRate, discount: l.discount, lineTotal: l.lineTotal })),
+        lines: row.lines.map((l) => ({ name: l.name, sellerCode: null, barcode: null, quantity: Number(l.quantity), unitCode: null, unit: l.unit, unitPrice: Number(l.unitPrice), vatRate: l.vatRate, discount: l.discount, lineTotal: l.lineTotal, withholdingCode: l.withholdingCode, withholdingRate: l.withholdingRate, exemptionCode: l.exemptionCode })),
       });
       const xmlDraft = row.xml ? (() => { try { return this.draftOf(parseUblInvoice(row.xml as string)); } catch { return null; } })() : null;
       const draft = convertDraft(xmlDraft ?? parsedDraft, rate);

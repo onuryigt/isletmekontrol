@@ -5,9 +5,10 @@ import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, Public } from '../common/decorators';
 import { RateLimit } from '../common/rate-limit';
-import { AppConsentDto, AppOrderDto, AppProfileDto, AppRateDto, AppRedeemDto, AppSuggestionDto, AutoRuleDto, BranchInfoDto, BusinessQueryDto, GiftProductDto, RedeemCodeDto, RatingQueryDto, ReplyDto, ReportExportQueryDto, ReportQueryDto } from './mobile-app.dto';
+import { AppConsentDto, AppCouponDto, AppOrderDto, AppProfileDto, AppRateDto, AppRedeemDto, AppSuggestionDto, AutoRuleDto, BranchInfoDto, BusinessQueryDto, GiftProductDto, RedeemCodeDto, RatingQueryDto, ReplyDto, ReportExportQueryDto, ReportQueryDto } from './mobile-app.dto';
 import { requestLanguage } from '../i18n/language';
 import { AutoKind, MobileExtrasService } from './mobile-extras.service';
+import { MobileCouponsService } from './mobile-coupons.service';
 import { MobileSuggestionsService } from './mobile-suggestions.service';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
@@ -17,7 +18,7 @@ const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 @Public()
 @RateLimit({ name: 'musteri-uygulamasi', limit: 120, windowSec: 60, by: ['ip'] })
 export class MobileExtrasAppController {
-  constructor(private readonly x: MobileExtrasService, private readonly suggestions: MobileSuggestionsService) {}
+  constructor(private readonly x: MobileExtrasService, private readonly suggestions: MobileSuggestionsService, private readonly coupons: MobileCouponsService) {}
 
   @Get('branches')
   branches(@Headers('x-app-token') token: string) {
@@ -39,6 +40,18 @@ export class MobileExtrasAppController {
   @HttpCode(200)
   cancel(@Headers('x-member-session') session: string, @Id() id: string) {
     return this.x.cancelRedemption(session, id);
+  }
+
+  @Get('coupons')
+  myCoupons(@Headers('x-member-session') session: string) {
+    return this.coupons.list(session);
+  }
+
+  @Post('coupons')
+  @HttpCode(200)
+  @RateLimit({ name: 'musteri-uygulamasi-kupon', limit: 60, windowSec: 3600, by: ['ip'] })
+  addCoupon(@Headers('x-member-session') session: string, @Body() dto: AppCouponDto) {
+    return this.coupons.claim(session, dto.code);
   }
 
   @Post('ratings')

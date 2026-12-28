@@ -37,6 +37,13 @@ export function SpotCountForm({ state, api, memberId, run, refresh, sameShift, b
   const [stale, setStale] = useState(false);
   const money = (amount: number) => countMoney(amount, state.currency);
   const units = state.denominations;
+  useLayoutEffect(() => {
+    if (byUnits && !units.length) {
+      setByUnits(false);
+      setValues({});
+      setFocus('cash');
+    }
+  }, [byUnits, units.length]);
   const fx = countCurrencies(state, values);
   const localUnits = byUnits && !focus.startsWith('fx-');
   const field = focus.startsWith('fx-') ? focus : byUnits ? (units.some(n => String(n) === focus) ? focus : String(units[0])) : 'cash';

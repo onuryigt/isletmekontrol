@@ -1052,6 +1052,7 @@ export function SaleScreen({
   // ---- POS-5: ödeme ----
   const lineImage = useCallback((id: string) => itemMap.get(id)?.imageUrl, [itemMap]);
   const payments = usePayments({
+    cashierId: session.staff.membershipId,
     lineImage: settings.showImages === false ? undefined : lineImage,
     api,
     server: ticket.server,

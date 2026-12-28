@@ -300,10 +300,11 @@ export class StockCostsService {
         { header: t(lang, 'Şube farkı (TL)'), value: (r: Row) => tl(r.branchDifference ?? null) },
         { header: t(lang, 'Şube fiyatı olan malzeme'), value: (r: Row) => r.branchPricedIngredients ?? '' },
       ] : []),
-      ...(rows.some((r) => r.laborCost || r.packagingCost || r.otherCost) ? [
+      ...(rows.some((r) => r.laborCost || r.packagingCost || r.otherCost || r.transferCost) ? [
         { header: t(lang, 'İşçilik (TL)'), value: (r: Row) => tl(r.laborCost) },
         { header: t(lang, 'Paketleme (TL)'), value: (r: Row) => tl(r.packagingCost) },
         { header: t(lang, 'Diğer (TL)'), value: (r: Row) => tl(r.otherCost) },
+        { header: t(lang, 'Transfer (TL)'), value: (r: Row) => tl(r.transferCost) },
       ] : []),
       { header: t(lang, 'En düşük maliyet (TL)'), value: (r) => tl(r.costMin) },
       { header: t(lang, 'En yüksek maliyet (TL)'), value: (r) => tl(r.costMax) },
@@ -347,6 +348,7 @@ export class StockCostsService {
           quantity: Number(l.quantity),
           unit: l.unit.abbreviation,
           wastePercent: Number(l.wastePercent),
+          wasteQuantity: Number(l.wasteQuantity),
           baseQuantity: Number(l.baseQuantity),
           baseUnit: p ? (units.get(p.unitId)?.abbreviation ?? '') : '',
           unitCost: unit ? Math.round(Number(unit) * 100) / 100 : null,

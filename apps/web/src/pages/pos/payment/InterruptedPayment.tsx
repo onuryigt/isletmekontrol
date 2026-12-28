@@ -1,5 +1,5 @@
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Snackbar, Typography } from '@mui/material';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { ApiError } from '../../../api/client';
 import { errorCode } from '../../../lib/posTicketOps';
@@ -20,6 +20,13 @@ export function InterruptedPayment(props: ReviewProps) {
 
 function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
   const { t } = useLanguage();
+  // Kart işlemi ekran kapandıktan sonra da kayıt defterinde tamamlanabilir.
+  // Geç yanıtlar yalnız işlemi başlatan görünümü güncelleyebilir.
+  const view = useRef<OfflineRuntime | null>(null);
+  useLayoutEffect(() => {
+    view.current = rt;
+    return () => { view.current = null; };
+  }, [rt]);
   const [queue, setQueue] = useState<PrintReview[]>([]);
   const [entry, setEntry] = useState<PrintReview>();
   const [approver, setApprover] = useState<string>();
@@ -160,8 +167,8 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
   const pendingRemote = remote && entry.card && !entry.external && supports === scope && !entry.returnedBy && !entry.abandonBy;
   const canRecord = pendingRemote || (cash && cashSupport === scope) || (!remote && own) || (entry.external === 'CHARGED' && supports === scope);
   const remoteAction = pendingRemote ? t('Karttan çekildi, hesaba yaz', 'Card charged, record payment') : t('Yetkiliyle çöz', 'Review with manager');
+  const current = () => view.current === rt && rt.staff?.membershipId === member && rt.terminalId === terminalId;
   const recordExternal = async (approval?: RecordOptions['approval']) => {
-    const current = () => rt.staff?.membershipId === member && rt.terminalId === terminalId;
     if (busy || !current() || !canRecord || rt.offline || missing !== entry.opId || (approval && chargePin !== scope)) return;
     setBusy(true);
     setError(false);
@@ -171,6 +178,7 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
       const options: RecordOptions = {
         accepted: change?.key, approval,
         onChange: next => {
+          if (!current()) return;
           updated = true;
           setChanged({ scope, change: next });
           setChargePin(undefined);
@@ -199,10 +207,9 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
         setReason({ id: entry.opId, status: err.status, message: err.message });
       }
       setError(true);
-    } finally { setBusy(false); }
+    } finally { if (view.current === rt) setBusy(false); }
   };
   const resolve = async (approval?: { membershipId: string; pin: string }) => {
-    const current = () => rt.staff?.membershipId === member && rt.terminalId === terminalId;
     if (busy || !allowed || !current() || rt.outbox.byOp(entry.opId)) return;
     if (entry.external === 'CHARGED' && (!returning || rt.offline || (remote ? !deviceSupported : cannotRecord !== entry.opId) || missing !== entry.opId)) return;
     setBusy(true);
@@ -240,14 +247,14 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
       if (!rt.offline && errorCode(err) === 'POS_ABANDON_APPROVAL_REQUIRED') setPinFor(scope);
       else setError(true);
     }
-    finally { setBusy(false); }
+    finally { if (view.current === rt) setBusy(false); }
   };
   const nextRecord = queue.length > 1 && <Button color="inherit" sx={{ minHeight: 44 }} disabled={busy} onClick={async () => {
     if (busy) return;
     setBusy(true);
     try {
       const rows = await rt.printReviews.interrupted(terminalId);
-      if (rt.staff?.membershipId !== member || rt.terminalId !== terminalId) return;
+      if (!current()) return;
       const index = rows.findIndex(r => r.opId === entry.opId);
       setQueue(rows);
       setEntry(rows[index + 1] ?? rows[0]);
@@ -267,8 +274,8 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
       setReason(undefined);
       setError(false);
       if (!rows.length) setOpen(false);
-    } catch { setError(true); }
-    finally { setBusy(false); }
+    } catch { if (current()) setError(true); }
+    finally { if (view.current === rt) setBusy(false); }
   }}>{t('Sonraki kayıt', 'Next record')}</Button>;
   return <>
     <Snackbar open={!open || !allowed} anchorOrigin={{ vertical: 'top', horizontal: 'center' }}>

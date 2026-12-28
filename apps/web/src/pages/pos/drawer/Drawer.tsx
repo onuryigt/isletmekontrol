@@ -1,3 +1,4 @@
+import { cashDenominations } from '../../../lib/cashDenominations';
 import { countCurrencies, currencies, CurrencyInputs } from './ForeignCount';
 import { cashAttempt, cashRequestId, keepDraft, pastCash, readCash, readDraft, writeCash, type CashAction, type CashBody } from './cashRequests';
 import { AbandonedCash, cashKind, cashLabel, PastCash, PendingCash, useAlertFocus } from './PendingCash';
@@ -137,7 +138,8 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
     setConfirmClose(false);
     setManager('');
     setPin('');
-    const data = await api.drawer.get<State>('/day-end');
+    const result = await api.drawer.get<State>('/day-end');
+    const data = { ...result, denominations: cashDenominations(result.denominations, result.currency) };
     const before = previous.current;
     // Kuyruk onayı yalnız görülen cihaz ve tutarlar aynı kaldıkça ya da azaldıkça sürer.
     if (!before || !sameShift(before, data) || !pendingQueues(data).length || !queuesCovered(before, data)) setQueueAck(false);
@@ -152,16 +154,17 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
         if (before && current === 'spot' && sameShift(before, data) && allowsSpot(data)) return 'spot';
         return first;
       });
-      setFocus(startField(first, data, true));
-      setBanks(['']); setCount(true); setDiffReason(''); setPrint(false);
+      setFocus(startField(first, data, !!data.denominations.length));
+      setBanks(['']); setCount(!!data.denominations.length); setDiffReason(''); setPrint(false);
       setMove('IN'); setWhy(''); setNext('');
       setExpense(undefined); setCategory(''); setDescription(''); setPhoto(undefined);
       setShiftChanged(!!before?.session && !data.closed);
     } else if (data.denominations.join() !== before.denominations.join()) {
       // Küpürü konumuyla değil tutarıyla izle. Kaldırılıp geri gelen satır boş başlar.
+      if (!data.denominations.length) setCount(false);
       const keys = new Set(data.denominations.map(value => 'coin' + value));
       setValues(old => Object.fromEntries(Object.entries(old).filter(([key]) => !key.startsWith('coin') || keys.has(key))));
-      setFocus(old => old.startsWith('coin') && !keys.has(old) ? 'coin' + data.denominations[0] : old);
+      setFocus(old => old.startsWith('coin') && !keys.has(old) ? startField('close', data, !!data.denominations.length) : old);
     }
     if (!data.canReport) {
       setTab(old => old === 'history' || old === 'report' ? 'cash' : old);
@@ -719,7 +722,7 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
               {blocked && <Alert severity="warning">{anotherOpen(state) ? t('Önce açık kasaları sayın.', 'Count open registers first.') : expired ? t('Bekleyen işlemleri sonuçlandırın.', 'Resolve pending operations.') : t('Kırmızı satırları ve açık adisyonları sonuçlandırın.','Resolve pending items and open tickets.')}</Alert>}
               {expenseList}{!expired && <Button onClick={() => switchTab('expense')}>{t('Gider ekle','Add expense')}</Button>}
               <Typography variant="h6">{t('2 · Kör sayım','2 · Blind count')}</Typography>
-              <FormControlLabel control={<Checkbox checked={count} onChange={e => { setCount(e.target.checked); setFocus(startField('close', state, e.target.checked)); }}/>} label={t('Küpür adediyle say','Count by denomination')}/>
+              <FormControlLabel control={<Checkbox disabled={!coins.length} checked={count} onChange={e => { if (!coins.length) return; setCount(e.target.checked); setFocus(startField('close', state, e.target.checked)); }}/>} label={t('Küpür adediyle say','Count by denomination')}/>
               {count ? <><Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(120px,1fr))', gap: 1.5 }}>
                 {coins.map(c => input('coin'+c.value, money(c.value) + ' ' + t('× adet', '× units')))}
               </Box>

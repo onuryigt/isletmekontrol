@@ -32,7 +32,11 @@ const local = () => window.localStorage;
 const session = () => window.sessionStorage;
 
 export const readTerminalToken = () => get(local, POS_TERMINAL_KEY);
-export const writeTerminalToken = (token: string | null) => set(local, POS_TERMINAL_KEY, token);
+export const POS_PRINT_KIT_KEY = 'ik.pos.printkit';
+export function writeTerminalToken(token: string | null) {
+  if (!token || token !== readTerminalToken()) set(local, POS_PRINT_KIT_KEY, null);
+  set(local, POS_TERMINAL_KEY, token);
+}
 
 export function readStaffSession(now = Date.now()): StaffSession | null {
   const raw = get(session, POS_SESSION_KEY);

@@ -89,6 +89,7 @@ import { resolveWeighedBarcode } from './kitchen/weighed-barcode';
 import { defaultCourse } from './kitchen/default-course';
 import { randomInt, randomUUID } from 'node:crypto';
 import { applyChannel } from './delivery/channels';
+import type { PricePlace } from './price-lists/price-lists';
 import { LABELS } from './delivery/workflow';
 import type { CartLineDto } from './delivery/delivery.dto';
 import { couponAttempt } from './coupon-codes.service';
@@ -99,7 +100,7 @@ import { discardEmptyTickets } from './empty-ticket';
 import { scopeLineNote } from './note-presets';
 import { clientTime, offlineCommandAt } from './offline-time';
 import { prepareLanguage } from '../i18n/language';
-import { assertTicketsVisible, OWNER_FIELDS, publicTickets, seesAllTickets, ticketOwner, visibleTickets } from './ticket-visibility';
+import { assertTicketsVisible, OWNER_FIELDS, publicTickets, seesAllTickets, seesTicket, ticketOwner, visibleTickets } from './ticket-visibility';
 import { tmsg } from '../i18n/msg';
 
 /** Aynı kapatılmış kimlik için saklanan en çok geç ödeme kaydı (gönderen ve tutar başına bir satır). */
@@ -126,7 +127,12 @@ interface AddEffects {
   returned?: boolean;
   /** Personelin girdiği paket siparişinde satış saatinin arandığı an. */
   saleAt?: Date;
+  /** Personelin girdiği paket siparişinin türü (`settings.orderTypes`). */
+  typeName?: string | null;
 }
+
+/** Kasada girilen kalemin fiyat yeri. Kesintide girilen kalem, ekran eski olsa da yazılır. */
+const pricePlace = (ctx: StaffCtx, t: { tableId: string | null; typeName: string | null }, dto: TicketCommandDto): PricePlace => ({ tableId: t.tableId, typeName: t.typeName, terminalId: dto.offline ? null : ctx.terminalId });
 
 function childView(l: LineRow, kids: Map<string, LineRow[]>): ChildView {
   return {
@@ -529,15 +535,16 @@ export class PosTicketsService {
    * ödemesiyle birlikte yazılır. `'NEVER'`: deneme siparişi; satış kaydı yazılmaz,
    * adisyon numarası sıradan alınmaz (şubedeki kasaları bekletmez), işlem mutlaka geri alınır.
    */
-  async orderLines(tx: Tx, ctx: StaffCtx, orderType: string, channel: string, items: CartLineDto[], customerRef: string | null, tableTicketId?: string, opts: { scopeNotes?: boolean; fee?: { amount: number; taxRateBp: number } | null; callNumber?: string | null; partyId?: string | null; customerId?: string; customerLabel?: string | null; mirror?: Mirror; /** Fiyatın alındığı kanal; verilmezse siparişin kanalı. */ priceChannel?: string; /** Dış programın eklediği kalemler: işlem kimliği. Adisyonun kanalı değişmez. */ addedBy?: string; /** Personelin girdiği siparişte ürünün satış saatinin arandığı an. */ saleAt?: Date } = {}) {
+  async orderLines(tx: Tx, ctx: StaffCtx, orderType: string, channel: string, items: CartLineDto[], customerRef: string | null, tableTicketId?: string, opts: { scopeNotes?: boolean; fee?: { amount: number; taxRateBp: number } | null; callNumber?: string | null; partyId?: string | null; customerId?: string; customerLabel?: string | null; mirror?: Mirror; /** Fiyatın alındığı kanal; verilmezse siparişin kanalı. */ priceChannel?: string; /** Dış programın eklediği kalemler: işlem kimliği. Adisyonun kanalı değişmez. */ addedBy?: string; /** Personelin girdiği siparişte ürünün satış saatinin arandığı an. */ saleAt?: Date; /** Personelin seçtiği kendi sipariş türü. */ typeName?: string | null } = {}) {
     const { accountId, branchId, businessId, terminalId, membershipId, staffName } = ctx;
+    const typeName = opts.typeName ? orderTypeName(opts, (await this.settingsFor(tx, ctx)).settings.orderTypes) : null;
     let id = tableTicketId;
     if (!id) {
       const number = opts.mirror === 'NEVER' ? -randomInt(1, 2 ** 31) : await this.nextNumber(tx, branchId);
       await guardPosOpening(tx,ctx);
       const created = await tx.posTicket.create({ data: {
         accountId, branchId, businessId, terminalId, number,
-        orderType, channel, openedByMembershipId: membershipId, openedByName: staffName, customerRef, customerLabel: opts.customerLabel ?? null, partyId: opts.partyId ?? null, callNumber: opts.callNumber ?? null,
+        orderType, channel, openedByMembershipId: membershipId, openedByName: staffName, customerRef, customerLabel: opts.customerLabel ?? null, partyId: opts.partyId ?? null, callNumber: opts.callNumber ?? null, typeName,
         ...autoServiceCharge(await opsPolicy(tx, businessId), orderType),
       } });
       id = created.id;
@@ -547,7 +554,7 @@ export class PosTicketsService {
     if (t.status !== 'OPEN') throw closedError(t);
     const held = lockView(t);
     if (held && held.membershipId !== membershipId) throw lockedError(t, held);
-    const effects = { menu: false, saleAt: opts.saleAt };
+    const effects = { menu: false, saleAt: opts.saleAt, typeName };
     const lines = [];
     await lockCounters(tx, ctx, items.map((l) => l.menuItemId), true);
     for (const line of items) {
@@ -1113,11 +1120,14 @@ export class PosTicketsService {
       }
       // D3-4: hiç kalem eklenmeden bırakılan masa adisyonu açık kalmaz.
       const discarded = mine ? await discardEmptyTickets(tx, { id, accountId: ctx.accountId, branchId: ctx.branchId }, 'released', { name: ctx.staffName, terminalId: ctx.terminalId, membershipId: ctx.membershipId }) : [];
-      return { ticket: mine ? ticketView(await this.load(tx, ctx, id)) : ticketView(t), released: mine, discarded: discarded.length > 0 };
+      const after = mine ? await this.load(tx, ctx, id) : t;
+      return { ticket: ticketView(after), seen: seesTicket(ctx, after), released: mine, discarded: discarded.length > 0 };
     });
-    if (res.released) this.events.publish(ctx.branchId, { type: 'ticket', ticketId: id, tableId: res.ticket.tableId, version: res.ticket.version });
-    if (res.discarded) this.events.publish(ctx.branchId, { type: 'floor', tableId: res.ticket.tableId });
-    return res;
+    const { seen, ticket, ...done } = res;
+    if (done.released) this.events.publish(ctx.branchId, { type: 'ticket', ticketId: id, tableId: ticket.tableId, version: ticket.version });
+    if (done.discarded) this.events.publish(ctx.branchId, { type: 'floor', tableId: ticket.tableId });
+    // Adisyon bu arada başkasına geçtiyse kira yine bırakılır, içeriği gitmez: kasa onu kesinti kopyasına yazmasın.
+    return seen ? { ticket, ...done } : { ticket: null, hidden: true as const, ...done };
   }
 
   private async byOp(ctx: StaffCtx, clientOpId: string, type: string, ticketId?: string, missing?: () => Error) {
@@ -1554,9 +1564,9 @@ export class PosTicketsService {
   }
 
   /** Ürünün şubedeki tanımıyla seçimi çözer (`choosable`: kasa seçim penceresi açar); seçim hatası 400 ve açıklamalı kod. */
-  private async resolve(tx: Tx, ctx: StaffCtx, menuItemId: string, dto: TicketCommandDto, portionPick: string | null = null, channel = 'TAKEAWAY', tableId: string | null = null, returned = false) {
+  private async resolve(tx: Tx, ctx: StaffCtx, menuItemId: string, dto: TicketCommandDto, portionPick: string | null = null, channel = 'TAKEAWAY', place: PricePlace = {}, returned = false) {
     const defs = await loadMenuDefs(tx, ctx.businessId, ctx.branchId, [menuItemId], { returned });
-    await applyChannel(tx, ctx.branchId, channel, defs, tableId);
+    await applyChannel(tx, ctx.branchId, channel, defs, place);
     const def = defs.items.get(menuItemId);
     if (!def) throw bad('POS_ITEM_NOT_FOUND', tmsg('Ürün bulunamadı.'));
     let options = dto.options;
@@ -1648,7 +1658,7 @@ export class PosTicketsService {
    * `barcode_search` seçim listesi): şubede satıştaki, tükenmemiş ve bu boyu
    * gizlemeyen ürünler; ad, boy ve o boyla birim fiyat.
    */
-  private async barcodeCandidates(tx: Tx, ctx: StaffCtx, opt: { id: string; groupId: string }, channel: string, tableId: string | null) {
+  private async barcodeCandidates(tx: Tx, ctx: StaffCtx, opt: { id: string; groupId: string }, channel: string, place: PricePlace) {
     const links = await tx.posMenuItemOptionGroup.findMany({
       where: { accountId: ctx.accountId, groupId: opt.groupId, item: { archivedAt: null, active: true, businessId: ctx.businessId } },
       select: { itemId: true, hiddenOptionIds: true, item: { select: { sortOrder: true, name: true } } },
@@ -1660,7 +1670,7 @@ export class PosTicketsService {
       loadMenuDefs(tx, ctx.businessId, ctx.branchId, visible.map((l) => l.itemId)),
       dailyLimits(tx, ctx),
     ]);
-    await applyChannel(tx, ctx.branchId, channel, defs, tableId);
+    await applyChannel(tx, ctx.branchId, channel, defs, place);
     if (defs.soldOutOptions.has(opt.id)) throw bad('POS_OPTION_UNAVAILABLE', tmsg('Okutulan boy tükendi.'));
     return visible
       .sort((a, b) => a.item.sortOrder - b.item.sortOrder || a.item.name.localeCompare(b.item.name, 'tr'))
@@ -1683,9 +1693,11 @@ export class PosTicketsService {
   }
 
   private async addItem(tx: Tx, ctx: StaffCtx, t: TicketRow, dto: TicketCommandDto, effects: AddEffects, channel = t.orderType, fromCart = false, scopeNotes = !fromCart, orderedAt: Date | null = null, own: Record<string, unknown>[] = []): Promise<Record<string, unknown>> {
+    // Müşterinin siparişinde ve kesintide ekran denetimi yoktur; müşterinin gördüğü fiyatta adisyonun türü aranmaz.
+    const place: PricePlace = fromCart ? { tableId: t.tableId, typeName: effects.typeName } : pricePlace(ctx, t, dto);
     // POS-6: tartı barkodu (27/28/29 önekli EAN-13): ürün ve kg miktarı barkoddan (kitchen/weighed-barcode.ts).
     if (dto.barcode && !dto.menuItemId) {
-      const w = await resolveWeighedBarcode(tx, ctx.businessId, ctx.branchId, dto.barcode, channel, t.tableId);
+      const w = await resolveWeighedBarcode(tx, ctx.businessId, ctx.branchId, dto.barcode, channel, place);
       if (w) dto = { ...dto, barcode: undefined, menuItemId: w.menuItemId, quantity: w.quantity };
     }
     const live = t.lines.filter((l) => !l.removedAt);
@@ -1710,7 +1722,7 @@ export class PosTicketsService {
     if (!item && dto.barcode && !dto.menuItemId) {
       const opt = await tx.posOption.findFirst({ where: { barcode: dto.barcode, archivedAt: null, active: true, group: { businessId: ctx.businessId, archivedAt: null, kind: 'PORTION' } }, select: { id: true, groupId: true } });
       if (opt) {
-        const candidates = await this.barcodeCandidates(tx, ctx, opt, channel, t.tableId);
+        const candidates = await this.barcodeCandidates(tx, ctx, opt, channel, place);
         if (candidates.length > 1) throw bad('POS_BARCODE_AMBIGUOUS', tmsg('Bu boy barkodu birden çok üründe; hangi ürün olduğunu seçin.'), { barcode: dto.barcode, candidates });
         if (!candidates.length) throw bad('POS_ITEM_UNAVAILABLE', tmsg('Bu boyda satışa açık ürün yok.'));
         portionPick = opt.id;
@@ -1737,7 +1749,7 @@ export class PosTicketsService {
     if (saleAt) assertSaleWindow(item, ctx.timezone, saleAt);
     // POS-3: şubede tükendi işaretli ürün eklenemez; sayaçlıysa sayaç düşer (bütün terminallere anında yayılır).
     const limitStart = await this.consume(tx, ctx, item.id, item.name, qty, effects);
-    const r = await this.resolve(tx, ctx, item.id, dto, portionPick, channel, t.tableId, effects.returned);
+    const r = await this.resolve(tx, ctx, item.id, dto, portionPick, channel, place, effects.returned);
     if (saleAt) await assertSaleWindowOf(tx, ctx, r.children.map((c) => c.menuItemId), saleAt);
     // POS-4: açık fiyatlı ürün — fiyat satışta girilir (katalog fiyatı önerilen fiyattır).
     let listUnitPrice: number | null = null;
@@ -2053,7 +2065,7 @@ export class PosTicketsService {
           break;
         }
         // Seçim gönderilmediyse ya da aynıysa fiyat da kalemdeki gibi kalır: not yazmak ya da adet değiştirmek fiyatı değiştirmez.
-        const picked = dto.options || dto.components ? await this.resolve(tx, ctx, line.menuItemId, dto, null, t.orderType, t.tableId) : null;
+        const picked = dto.options || dto.components ? await this.resolve(tx, ctx, line.menuItemId, dto, null, t.orderType, pricePlace(ctx, t, dto)) : null;
         if (!picked || (picked.configKey ?? null) === (line.configKey ?? null)) {
           if (qty > Number(line.quantity)) await assertSaleWindowOf(tx, ctx, parts, at ?? now);
           await this.consume(tx, ctx, line.menuItemId, line.name, qty - Number(line.quantity), effects, line.createdAt);
