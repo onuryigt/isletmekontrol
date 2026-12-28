@@ -20,7 +20,8 @@ import { isDay } from '../../../lib/dateRange';
 import { fmtChange, fmtDate, fmtDateTime, fmtDay, fmtDuration, fmtMoneyWhole, fmtPct } from '../../../lib/format';
 import { useInvoiceSummary, LEDGER_READERS } from '../../../lib/ledger';
 import { moduleOn } from '../../../lib/modules';
-import { agoText, canCompareLabor, FRESHNESS_LABEL, type FreshnessState, isMissing, PANO_MAX_DAYS, PANO_PRESETS, type PanoFilter, type PanoPeriod, type PanoPreset, useActivity, usePanoFreshness, usePanoPeriod } from '../../../lib/pano';
+import { BranchSignal, indexSignals, SignalTime } from './BranchSignal';
+import { type PanoFreshness, agoText, canCompareLabor, FRESHNESS_LABEL, type FreshnessState, isMissing, PANO_MAX_DAYS, PANO_PRESETS, type PanoFilter, type PanoPeriod, type PanoPreset, useActivity, useBranchFreshness, usePanoFreshness, usePanoPeriod } from '../../../lib/pano';
 import { can, canAny } from '../../../lib/permissions';
 import { useBranches, useBusinesses } from '../../../lib/queries';
 import { useAccess } from '../../../lib/session';
@@ -110,7 +111,8 @@ function ChangeCell({ pct, good }: { pct: number | null; good: 'up' | 'down' }) 
   );
 }
 
-function SalesCards({ d }: { d: PanoPeriod }) {
+function SalesCards({ d, freshness }: { d: PanoPeriod; freshness?: PanoFreshness }) {
+  const signals = indexSignals(freshness);
   const s = d.sales!;
   const t = s.total;
   const note = translate('önceki döneme göre ({comparisonNote})', { comparisonNote: comparisonNote(d) });
@@ -145,13 +147,14 @@ function SalesCards({ d }: { d: PanoPeriod }) {
       {s.branches.length > 1 && (
         <Grid size={{ xs: 12, md: 6 }}>
           <SectionCard title={translate('Şubelere göre satış')} padding={2}>
+            <SignalTime data={freshness} />
             <TableContainer>
               <Table size="small" aria-label={translate('Şubelere göre satış')}>
                 <TableHeadRow cells={[{ label: translate('Şube') }, { label: translate('Net'), align: 'right' }, { label: translate('Fark'), align: 'right' }, { label: translate('Fiş'), align: 'right', hideXs: true }]} />
                 <TableBody>
                   {s.branches.map((b) => (
                     <TableRow key={b.id}>
-                      <TableCell>{b.name}</TableCell>
+                      <TableCell sx={{ minWidth: 150 }}>{b.name}<BranchSignal signals={signals} id={b.id} /></TableCell>
                       <TableCell align="right" sx={num}>
                         {fmtMoneyWhole(b.net, d.currency)}
                       </TableCell>
@@ -437,14 +440,15 @@ function PeriodContent() {
   const period = usePanoPeriod({ preset, from: values.bas, to: values.bit, branchId }, periodAllowed);
   const branches = useBranches(can(access, 'BRANCH_VIEW'));
   const businesses = useBusinesses(can(access, 'BUSINESS_VIEW'));
-  const mixedSales = (period.data?.currencies?.length ?? 0) > 1;
+  const salesAllowed = can(access, 'SALES_VIEW');
+  const mixedSales = salesAllowed && (period.data?.currencies?.length ?? 0) > 1;
   const mixedLabor = (period.data?.laborCurrencies?.length ?? 0) > 1;
   const d = period.data && {
     ...period.data,
-    ...(mixedSales && { sales: null, trend: null }),
+    ...((mixedSales || !salesAllowed) && { sales: null, trend: null }),
     ...(mixedLabor && { labor: null }),
   };
-  const salesOn = moduleOn(access, 'SALES') && can(access, 'SALES_VIEW');
+  const salesOn = moduleOn(access, 'SALES') && salesAllowed;
   // Stok modülü kapalıyken de kart ("stok kapalı" notuyla) modülü açabilecek kişiye görünür.
   const stockOn = can(access, 'STOCK_VIEW') || (!moduleOn(access, 'STOCK') && can(access, 'BUSINESS_UPDATE'));
   const ledgerOn = canAny(access, LEDGER_READERS);
@@ -454,7 +458,9 @@ function PeriodContent() {
   const multiBranch = !branchId && (branches.data?.length ?? 0) > 1;
   const live = d ? d.period.includesToday : preset === 'today' || preset === 'thisWeek' || preset === 'thisMonth' || preset === 'last7' || preset === 'last30';
   const fresh = usePanoFreshness(branchId, salesOn);
-  const lagging = !!fresh.data && fresh.data.counts.ERROR + fresh.data.counts.STALE > 0;
+  const shown = salesOn && d?.sales && d.sales.branches.length > 1 ? d.sales.branches.map(b => b.id) : [];
+  const signals = useBranchFreshness(shown, branchId);
+  const lagging = salesOn && !fresh.error && !!fresh.data && fresh.data.counts.ERROR + fresh.data.counts.STALE > 0;
 
   return (
     <Box component="section" aria-label={translate('Dönem görünümü')} sx={{ mb: 3 }}>
@@ -499,7 +505,7 @@ function PeriodContent() {
             </SectionCard>
           </Grid>
         )}
-        {d?.sales && <SalesCards d={d} />}
+        {d?.sales && <SalesCards d={d} freshness={salesOn && !signals.error ? signals.data ?? undefined : undefined} />}
         {d?.sales && salesOn && <PanoBreakdowns range={{ from: d.period.from, to: d.period.to, branchId }} compare={{ from: d.period.previous.from, to: d.period.previous.to, complete: !d.period.includesToday }} />}
         {mixedLabor && d && (
           <Grid size={{ xs: 12 }}>
