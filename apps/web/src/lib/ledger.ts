@@ -204,6 +204,36 @@ export interface InvoiceCan {
   cancel: boolean;
   delete: boolean;
   allocate: boolean;
+  /** Asıl faturadan iade açılabilir; eski sunucuda yok. */
+  return?: boolean;
+}
+
+export type ReturnState = 'NONE' | 'PARTIAL' | 'FULL';
+
+/** Belgenin muhasebe dosyasına girme durumu. docs/sozlesme/muhasebeye-gecen-belge.md */
+export interface AccountingMark {
+  state: 'NONE' | 'EXPORTED' | 'CHANGED' | 'REMOVED';
+  exportedAt: string | null;
+  exportedByName: string | null;
+  layout: string | null;
+  batchId: string | null;
+}
+
+/** Faturaya bağlı iade belgesi. */
+export interface ReturnRef {
+  id: string;
+  documentNo: string;
+  documentDate: string;
+  status: InvoiceStatus;
+  statusLabel: string;
+  grandTotal: number;
+  link: 'ORIGINAL' | 'LINKED' | null;
+}
+
+/** Teslim bekleyen sipariş uyarısı: aynı mal iki kez stoğa girmesin. */
+export interface OpenOrderWarning {
+  count: number;
+  orders: { id: string; no: string; statusLabel: string; supplier: { id: string; name: string }; orderDate: string; expectedDate: string | null; matchedBy: ('SUPPLIER' | 'PRODUCT')[]; lines: { orderLineId: string; product: { id: string; name: string }; remaining: number; unit: string; entering: boolean }[] | null }[];
 }
 
 export interface Invoice {
@@ -249,6 +279,12 @@ export interface Invoice {
   decidedAt: string | null;
   decisionReason: string | null;
   can: InvoiceCan;
+  /** İade alanları (docs/sozlesme/fatura-iadesi.md); eski sunucuda yok. */
+  returned?: number | null;
+  returnState?: ReturnState;
+  returnLink?: 'ORIGINAL' | 'LINKED' | 'UNLINKED' | null;
+  returnOf?: { id: string; documentNo: string; documentDate: string } | null;
+  accounting?: AccountingMark | null;
 }
 
 export interface InvoiceLine {
@@ -308,6 +344,9 @@ export interface InvoiceDetail extends Invoice {
   stockTransferId?: string | null;
   stockEntryId?: string | null;
   allocationsRemoved?: number;
+  returnSummary?: { state: ReturnState; returnedTotal: number; pendingTotal: number; remainingTotal: number; returns: ReturnRef[] } | null;
+  /** Alan varsa sunucu onayda açık siparişi sorar; eski sunucuda yok. */
+  openOrderWarning?: OpenOrderWarning | null;
 }
 
 export interface InvoiceList {
@@ -317,6 +356,8 @@ export interface InvoiceList {
   totals: { count: number; open: number; byKind: { kind: InvoiceKind; label: string; count: number; amount: number; vat: number }[] };
   canCreate: boolean;
   canApprove: boolean;
+  /** Muhasebeye geçme süzgeci ve durumu var; eski sunucuda yok. */
+  accountingExport?: boolean;
 }
 
 export interface DueBucket {
@@ -467,6 +508,16 @@ export const INVOICE_STATUS_BADGE: Record<InvoiceStatus, Status> = {
   REJECTED: 'critical',
   CANCELLED: 'locked',
 };
+
+export const ACCOUNTING_BADGE: Record<AccountingMark['state'], { status: Status; label: string }> = {
+  NONE: { status: 'locked', label: tx('Muhasebeye geçmedi') },
+  EXPORTED: { status: 'ahead', label: tx('Muhasebeye geçti') },
+  CHANGED: { status: 'behind', label: tx('Yeniden aktarılmalı') },
+  REMOVED: { status: 'critical', label: tx('Muhasebeden çıkarılmalı') },
+};
+
+/** Listede ve ayrıntıda iade rozeti; iadesi olmayan faturada yoktur. */
+export const RETURN_BADGE: Partial<Record<ReturnState, string>> = { PARTIAL: tx('Kısmen iade'), FULL: tx('Tamamı iade') };
 
 export const DUE_BADGE: Record<DueState, Status> = {
   NONE: 'locked',
@@ -710,6 +761,7 @@ export interface InvoiceFilter {
   tagId?: string;
   q?: string;
   due?: string;
+  accounting?: string;
 }
 export const useInvoices = (f: InvoiceFilter, enabled = true) => useLedgerQuery<InvoiceList>('ledger-invoices', `/finance/invoices${financeQs(f)}`, enabled);
 export const useInvoice = (id: string | null | undefined) => useLedgerQuery<InvoiceDetail>('ledger-invoice', `/finance/invoices/${id}`, !!id);

@@ -10,7 +10,7 @@ import { useSession } from '../../../lib/session';
 import { t } from '../../../i18n';
 
 /** Tek dosya indirme düğmesi (Excel ya da CSV). */
-export function DownloadButton({ path, name, label, disabled }: { path: string; name: string; label: string; disabled?: boolean }) {
+export function DownloadButton({ path, name, label, disabled, ariaLabel, onDone }: { path: string; name: string; label: string; disabled?: boolean; ariaLabel?: string; onDone?(): void }) {
   const { api } = useSession();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -20,6 +20,7 @@ export function DownloadButton({ path, name, label, disabled }: { path: string; 
     try {
       const file = await api.download(path, name);
       saveBlob(file.blob, file.filename);
+      onDone?.();
     } catch (e) {
       setError(e);
     } finally {
@@ -28,7 +29,7 @@ export function DownloadButton({ path, name, label, disabled }: { path: string; 
   };
   return (
     <>
-      <Button size="small" variant="outlined" startIcon={<DownloadIcon />} disabled={busy || disabled} onClick={() => void run()}>
+      <Button size="small" variant="outlined" startIcon={<DownloadIcon />} disabled={busy || disabled} aria-label={busy ? undefined : ariaLabel} onClick={() => void run()}>
         {busy ? t('Hazırlanıyor…') : label}
       </Button>
       {!!error && <ErrorAlert error={error} />}
