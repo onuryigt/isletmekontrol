@@ -244,6 +244,14 @@ describe('kesintide sınırlı kampanya', () => {
     expect(applyOptimistic({ ...base, paidTotal: 1_000, remaining: 17_000 }, [], items, groups, offline([p]))!.total).toBe(18_000);
     expect(applyOptimistic(base, [], items, groups, rulesOf([p]))!.total).toBe(18_000);
   });
+  it('müşteri etiketi üyeliği doğrulamaz; genel kampanyanın adı ve sınırsız indirim korunur', () => {
+    const personal = { ...p, id: 'özel', name: 'Örnek Üye Özel', requireCustomer: true };
+    const t = applyOptimistic({ ...ticketOf([tost]), customerLabel: 'Başka üye' }, [op(add('cay'), 0)], items, groups, offline([personal, p, free]))!;
+    expect(t).toMatchObject({ total: 21_200, promoTotal: 300 });
+    expect(t.promotions).toContainEqual(expect.objectContaining({ promotionId: personal.id, name: '', offline: true }));
+    expect(t.promotions).toContainEqual(expect.objectContaining({ promotionId: p.id, name: p.name, offline: true }));
+    expect(personal.name).toBe('Örnek Üye Özel');
+  });
   it('müşteri başına sınırlı kampanya da uygulanmaz', () => {
     const t = applyOptimistic({ ...ticketOf([tost]), customerLabel: 'A. K.' }, [op(add('cay'), 0)], items, groups, offline([{ ...p, usageLimit: null, customerLimit: 1 }]))!;
     expect([t.promoTotal, t.localPriceIssue]).toEqual([0, undefined]);

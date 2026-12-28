@@ -44,6 +44,8 @@ describe('yardımcılar', () => {
     expect(shortcutOwner(methods.methods as never, 'F1')).toBe('Nakit');
     expect(shortcutOwner(methods.methods as never, 'F1', 'pm1')).toBeNull();
     expect(parseTipPresets('%15, 5 10')).toEqual([5, 10, 15]);
+    expect(parseTipPresets('1%5')).toMatch(/1 ile 100/);
+    expect(parseTipPresets('5%, %10')).toEqual([5, 10]);
     expect(parseTipPresets('5, 200')).toMatch(/1 ile 100/);
     expect(parseTipPresets('1,2,3,4,5,6')).toMatch(/En çok 5/);
     expect(closeBlocker({ id: 't', number: 1, status: 'OPEN', total: 10_000, paidTotal: 6_000, lines: [], payments: [] })).toMatch(/Kalan ₺40,00/);
