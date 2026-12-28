@@ -10,7 +10,7 @@ afterEach(() => {
 });
 
 function start(ids?: string[], soldOut = false) {
-  const srv = offlineServer({ layout: 'AUTO', replay: true });
+  const srv = offlineServer({ allowCash: false, replay: true });
   const send = srv.fetchImpl;
   srv.fetchImpl = async (input, init) => {
     if (!String(input).includes('/pos/menu/terminal')) return send(input, init);
