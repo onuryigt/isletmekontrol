@@ -106,6 +106,14 @@ export function evaluateAutomatic(base: Ticket, rows: Product[], items: Readonly
     });
     const result = applyPromotions(defs, lines, { now, timezone: auto.timezone, orderType: base.orderType,
       branchId: '', hasCustomer: !!base.customerLabel, usage: used, offline: pricing?.offline });
+    // Terminale üye listesi gelmez. Kesintide müşteri şartlı kuralın kime ait
+    // olduğunu bilemeyiz. Ad sıralamayı etkilediğinden yalnız sonuçta gizle.
+    if (pricing?.offline) {
+      const privateIds = new Set(defs.filter(p => p.requireCustomer).map(p => p.id));
+      for (const note of result.notes) {
+        if (note.offline && privateIds.has(note.promotionId)) note.name = '';
+      }
+    }
     const uncertain = pricing?.offline === false && result.notes.some(n => n.applied && defs.some(p => p.id === n.promotionId && isLimited(p)));
     return { valid: !uncertain, promotionsAt: now.toISOString(), result };
   } catch {

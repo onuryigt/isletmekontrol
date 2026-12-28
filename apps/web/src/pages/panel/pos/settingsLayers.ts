@@ -142,7 +142,7 @@ export const tipPresetsText = (v: readonly number[] | undefined) => (v?.length ?
 export function parseTipPresets(text: string): number[] | string {
   const parts = text
     .split(/[,;\s]+/)
-    .map((x) => x.replace('%', '').trim())
+    .map((x) => x.replace(/^%|%$/, '').trim())
     .filter(Boolean);
   const out: number[] = [];
   for (const p of parts) {

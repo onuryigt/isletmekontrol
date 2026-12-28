@@ -331,7 +331,7 @@ describe('fiş penceresi', () => {
     expect(checked()).toEqual([true, true, false, false]);
     expect(inDialog('Kahveler')).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(inDialog('Yeniden dene'));
-    expect(await screen.findByText('Rapor Kasa yazıcısına gönderildi.')).toBeVisible();
+    expect(await screen.findByText('X raporu yazdırma kuyruğunda.')).toBeVisible();
     expect(post).toHaveBeenCalledTimes(2);
     expect(post.mock.calls[1]).toEqual(post.mock.calls[0]);
     expect(post.mock.calls[0][1]).toMatchObject({ sections: ['PRODUCTS', 'SUMMARY'], categories: ['Kahveler'], options: false });
@@ -388,6 +388,47 @@ describe('fiş penceresi', () => {
     expect(post).not.toHaveBeenCalled();
   });
 
+  it('başka raporun yanıtını yok sayar, tekrar denenen işi yeni istek göndermeden izler', async () => {
+    vi.useFakeTimers();
+    let step = 0;
+    const { post } = open(async path => {
+      if (!path.startsWith('/print/requests/')) return stats();
+      const clientRequestId = decodeURIComponent(path.split('/').pop()!);
+      if (++step === 1) return { clientRequestId: 'yanlış', status: 'PRINTED' };
+      if (step === 2) return { clientRequestId, status: 'PRINTED', jobs: [{ id: 'başka', status: 'PRINTED' }] };
+      if (step === 3) return { clientRequestId, status: 'FAILED', jobs: [{ id: 'iş', status: 'FAILED', retrying: true }] };
+      return { clientRequestId, status: 'PRINTED', jobs: [{ id: 'iş', status: 'PRINTED' }] };
+    }, async (_, body) => ({ clientRequestId: body.clientRequestId, jobId: 'iş', status: 'PENDING' }));
+    const tick = async (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    await tick(1);
+    tab('Yazdır');
+    fireEvent.click(inDialog('Yazdır'));
+    await tick(1);
+    await tick(2100);
+    expect(screen.queryByText('Rapor yazdırıldı.')).toBeNull();
+    await tick(2100);
+    expect(screen.queryByText('Rapor yazdırıldı.')).toBeNull();
+    await tick(2100);
+    expect(screen.getByText(/Tekrar göndermeyin/)).toBeVisible();
+    await tick(2100);
+    expect(screen.getByText('Rapor yazdırıldı.')).toBeVisible();
+    expect(post).toHaveBeenCalledOnce();
+  });
+
+  it('ilk yanıt yalnız FAILED ise teslim belirsizliğini aynı numaradan öğrenir', async () => {
+    vi.useFakeTimers();
+    const { post } = open(async path => path.startsWith('/print/requests/')
+      ? { clientRequestId: path.split('/').pop(), status: 'FAILED', errorCode: 'DELIVERY_UNKNOWN' } : stats(),
+    async (_, body) => ({ clientRequestId: body.clientRequestId, status: 'FAILED', duplicate: true }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    tab('Yazdır');
+    fireEvent.click(inDialog('Yazdır'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
+    expect(screen.getByText(/Teslim belirsiz/)).toBeVisible();
+    expect(post).toHaveBeenCalledOnce();
+  });
+
   it('kuyruk yanıtı basıldı sayılmaz; durum yoklamayla basıldı ya da hata olur', async () => {
     vi.useFakeTimers();
     let status = 'DISPATCHED';
@@ -396,8 +437,9 @@ describe('fiş penceresi', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(1); });
     fireEvent.click(screen.getByRole('button', { name: 'Yazdır' }));
     await act(async () => { fireEvent.click(inDialog('Yazdır')); await vi.advanceTimersByTimeAsync(1); });
-    expect(screen.getByText('Rapor Kasa yazıcısına gönderildi.')).toBeVisible();
+    expect(screen.getByText('X raporu yazdırma kuyruğunda.')).toBeVisible();
     await act(async () => { await vi.advanceTimersByTimeAsync(2_100); });
+    expect(screen.getByText('Rapor Kasa yazıcısına gönderildi.')).toBeVisible();
     expect(screen.queryByText('Rapor yazdırıldı.')).toBeNull();
     status = 'FAILED';
     await act(async () => { await vi.advanceTimersByTimeAsync(2_100); });
