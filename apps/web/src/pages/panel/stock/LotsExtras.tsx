@@ -14,10 +14,10 @@ import { saveBlob } from '../../../lib/download';
 import { fmtDateTime } from '../../../lib/format';
 import { useAccountMutation, useAccountQuery } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
-import { fmtQty, STOCK_INVALIDATE, stockQs } from '../../../lib/stock';
+import { fmtQty, parseQty, qtyInput, STOCK_INVALIDATE, stockQs } from '../../../lib/stock';
 import { fmtDay, type Lot, type LotDetail, type LotList, type LotState, type RecallDetail } from '../../../lib/stock-lots';
 import { currentLocale, t, tx } from '../../../i18n';
-import { BOLD_MARK, withBold } from './common';
+import { BOLD_MARK, QtyField, withBold } from './common';
 
 // ---------------------------------------------------------------------------
 // Tipler (sunucunun ikinci turda eklediği alanlar; eski yanıtlarda olmayabilir)
@@ -323,26 +323,24 @@ const STATUS: Record<CountStatus, { label: string; color: 'default' | 'warning' 
 };
 
 function CountForm({ recallId, lot, unit, onDone }: { recallId: string; lot: RecallLotX; unit: string; onDone(): void }) {
-  const [qty, setQty] = useState(lot.count ? String(lot.count.countedQuantity) : '');
+  const [qty, setQty] = useState(lot.count ? qtyInput(lot.count.countedQuantity) : '');
   const [note, setNote] = useState(lot.count?.note ?? '');
   const [error, setError] = useState<string | null>(null);
   const save = useAccountMutation((api, body: Record<string, unknown>) => api.post<RecallDetailX>(`/stock/recalls/${recallId}/counts`, body), LOTS_INVALIDATE);
   const label = `${lot.branch.name} · ${lot.warehouse.name}`;
   const submit = () => {
-    const n = Number(qty.replace(',', '.'));
-    if (qty.trim() === '' || !Number.isFinite(n) || n < 0) return setError(t('Sayılan miktarı yazın (0 ya da daha büyük).'));
+    const n = parseQty(qty);
+    if (n === null) return setError(t('Sayılan miktarı yazın (0 ya da daha büyük).'));
     setError(null);
     save.mutate({ lotId: lot.id, countedQuantity: n, note: note.trim() || null }, { onSuccess: onDone });
   };
   return (
     <Stack spacing={1} sx={{ mt: 1 }} role="group" aria-label={t('{label} sayımı', { label })}>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-        <TextField
-          size="small"
+        <QtyField
           label={t('Sayılan kalan ({unit})', { unit })}
           value={qty}
-          onChange={(e) => setQty(e.target.value)}
-          inputMode="decimal"
+          onChange={setQty}
           slotProps={{ htmlInput: { 'aria-label': t('{label} sayılan miktar', { label }) } }}
           sx={{ minWidth: 160 }}
         />

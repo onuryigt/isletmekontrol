@@ -8,6 +8,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { fmtMoney } from './format';
 import { useSession } from './session';
 import { numberFormat, t as translate, tx } from '../i18n';
+import { readQuantity } from './numberInput';
 
 // ---------------------------------------------------------------------------
 // Tipler
@@ -434,14 +435,9 @@ export function showQty(quantity: number, unit: UnitRef, displayUnit?: UnitRef |
   return `${fmtQty(u === unit ? quantity : convertQty(quantity, unit, u))} ${u.abbreviation}`;
 }
 
-/** "12,5" ya da "1.250,75" → sayı. Boş, geçersiz ya da eksi ise null. */
+/** "12,5" ya da "1.250,75" → sayı. Boş, geçersiz, eksi ya da belirsiz ("1.500") ise null. */
 export function parseQty(text: string): number | null {
-  let s = text.trim().replace(/\s/g, '');
-  if (!s) return null;
-  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
-  if (!/^\d+(\.\d{1,4})?$/.test(s)) return null;
-  const n = Number(s);
-  return Number.isFinite(n) ? n : null;
+  return readQuantity(text);
 }
 
 /** Sayıyı giriş kutusu metnine çevirir: 12.5 → "12,5". */

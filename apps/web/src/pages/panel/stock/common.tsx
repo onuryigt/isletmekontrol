@@ -39,6 +39,7 @@ import { filterRowSx } from '../../../components/ui';
 import { ColumnMapper, duplicateColumns, mappedRows, missingRequired, rememberedMapping, rememberMapping, sampleRow, type ColumnMapping, type MapCell, type MapField } from '../../../components/ColumnMapper';
 import { ErrorAlert } from '../../../components/common';
 import { saveBlob } from '../../../lib/download';
+import { ambiguousQuantityHint } from '../../../lib/numberInput';
 import { dayKey, fmtMoney } from '../../../lib/format';
 import { regionOptions, useRegionMap } from '../../../lib/network';
 import { useAccountMutation } from '../../../lib/queries';
@@ -327,10 +328,12 @@ export const numCell = { fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap
 /** Miktar kutusu: "12,5" yazılır; sayıya `parseQty` çevirir. Birim kısaltması sağda görünür. */
 export function QtyField(props: Omit<TextFieldProps, 'onChange' | 'value'> & { value: string; onChange(v: string): void; unit?: string }) {
   const { value, onChange, unit, slotProps, ...rest } = props;
+  const unclear = ambiguousQuantityHint(value);
   return (
     <TextField
       size="small"
       {...rest}
+      {...(unclear ? { error: true, helperText: unclear } : {})}
       value={value}
       onChange={(e) => onChange(e.target.value)}
       slotProps={{

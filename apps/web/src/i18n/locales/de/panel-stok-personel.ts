@@ -8,6 +8,7 @@ const dict: Dictionary = {
   '{ad} sabit mesaisini düzenle': 'Feste Arbeitszeit {ad} bearbeiten',
   '{ad} sabit mesaisini sil': 'Feste Arbeitszeit {ad} löschen',
   '{ad} sabit mesaisini sürdür': 'Feste Arbeitszeit {ad} fortsetzen',
+  '{binlik} ya da {ondalik} yazın.': '{binlik} oder {ondalik} eingeben.',
   '{gorev}: başlamayı geri al': '{gorev}: Beginn zurücknehmen',
   '{gorev}: geri gönder': '{gorev}: zurückgeben',
   '{gorev}: göreve başla': '{gorev}: Aufgabe beginnen',
