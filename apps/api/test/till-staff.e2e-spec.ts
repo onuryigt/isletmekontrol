@@ -161,6 +161,7 @@ describe('kasa personeli ekleme ve yönetme', () => {
   });
 
   it('satış ekranı modülü kapalıyken seçenek ve ekleme 403 MODULE_DISABLED döner', async () => {
+    for (const account of [A, B]) await api(account, account).put('/modules/POS').send({ enabled: false }).expect(200);
     for (const res of [await api(A).get('/members/till/options'), await post(form())]) {
       expect(res.status).toBe(403);
       expect(res.body).toMatchObject({ code: 'MODULE_DISABLED', module: 'POS' });
