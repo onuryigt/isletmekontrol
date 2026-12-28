@@ -1,3 +1,4 @@
+import { onlineManager } from '@tanstack/react-query';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -102,6 +103,29 @@ describe('stok girişi', () => {
     const [a, b] = api.find('POST', '/stock/entries').map((c) => c.body as Record<string, unknown>);
     expect(a.clientRequestId).toMatch(/^[a-f0-9-]{36}$/);
     expect(b).toEqual({ ...a, confirmPriceDeviation: true });
+  });
+
+  it('çevrimdışı açılan kayıt isteğini bağlantı dönünce kendiliğinden göndermez', async () => {
+    const user = userEvent.setup();
+    const { api, first, dialog } = await openEntryDialog(user);
+    await user.click(first);
+    await user.paste('stk-0001');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(first).toHaveValue('Un'));
+    await user.type(within(dialog).getByLabelText('1. satır miktar'), '2');
+    const save = within(dialog).getByRole('button', { name: 'Girişi kaydet' });
+    onlineManager.setOnline(false);
+    try {
+      await user.click(save);
+      await within(dialog).findByText(/İnternet bağlantınızı kontrol edin/);
+      expect(save).toBeEnabled();
+      expect(api.find('POST', '/stock/entries')).toHaveLength(0);
+    } finally {
+      onlineManager.setOnline(true);
+    }
+    await user.click(save);
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(api.find('POST', '/stock/entries')).toHaveLength(1);
   });
 
   it('bağlantı kopunca listeyi yeniler ve çıkmadan önce sorar', async () => {

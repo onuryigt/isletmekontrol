@@ -41,7 +41,7 @@ import {
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 
-import { useStockCreate } from './useStockCreate';
+import { useStockCreate, useStockSave } from './useStockCreate';
 import { ApiError } from '../../../api/client';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
@@ -154,7 +154,7 @@ function TransferDialog({ scope, selectedWarehouse, editing, onClose }: { select
   const sameBranch = editing ? editing.sourceBranchId === editing.targetBranchId : !!target?.sameBranch;
   const canInvoice = !editing && !!targets.data?.financeActive && !!target && !target.sameBranch;
   const { create, close, confirmation } = useStockCreate(onClose, '/stock/transfers', STOCK2_INVALIDATE);
-  const save = useAccountMutation(
+  const save = useStockSave(
     (api, body: Record<string, unknown>) => (editing ? api.put<TransferDetail>(`/stock/transfers/${editing.id}`, body) : create<TransferDetail>(body)),
     STOCK2_INVALIDATE,
   );

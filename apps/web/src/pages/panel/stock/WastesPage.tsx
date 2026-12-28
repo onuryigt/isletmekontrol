@@ -34,7 +34,7 @@ import {
 } from '@mui/material';
 import { useEffect, useRef, useState } from 'react';
 
-import { useStockCreate } from './useStockCreate';
+import { useStockCreate, useStockSave } from './useStockCreate';
 import { ApiError } from '../../../api/client';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
@@ -105,7 +105,7 @@ function WasteDialog({ scope, selectedWarehouse, onClose }: { selectedWarehouse?
   const reasonList = reasons.data?.items ?? [];
   const { isCurrentSession, reportUnsentFile } = useSession();
   const { create, close, confirmation } = useStockCreate(onClose, '/stock/wastes', STOCK_INVALIDATE);
-  const save = useAccountMutation(async (api, v: { body: Record<string, unknown>; photos: (File | null)[] }) => {
+  const save = useStockSave(async (api, v: { body: Record<string, unknown>; photos: (File | null)[] }) => {
     const res = await create<{ items: Waste[] }>(v.body);
     // Fotoğraflar kayıttan sonra yüklenir; biri yüklenemezse kayıt yine de geçerlidir.
     const failed: string[] = [];

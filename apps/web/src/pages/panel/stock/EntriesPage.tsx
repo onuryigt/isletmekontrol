@@ -39,7 +39,7 @@ import { StatTile, StatusBadge } from '../../../components/ui';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { convertQty, costChangePct, type EntryDetail, fmtQty, fmtUnitCost, type LookupProduct, parseQty, STOCK_INVALIDATE, stockQs, useEntries, useEntry, useProductLookup } from '../../../lib/stock';
-import { useStockCreate } from './useStockCreate';
+import { useStockCreate, useStockSave } from './useStockCreate';
 import { ApiError } from '../../../api/client';
 import {
   initialWarehouse,
@@ -108,7 +108,7 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
   const products = lookup.data?.items ?? [];
   const units = lookup.data?.units ?? [];
   const { create, close, confirmation } = useStockCreate(onClose, '/stock/entries', STOCK_INVALIDATE);
-  const save = useAccountMutation((_, body: Record<string, unknown>) => create<EntryDetail>(body), STOCK_INVALIDATE);
+  const save = useStockSave((_, body: Record<string, unknown>) => create<EntryDetail>(body), STOCK_INVALIDATE);
 
   const setLine = (key: number, patch: Partial<LineDraft>) => setLines((all) => all.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const pick = (key: number, p: LookupProduct | null) => {
