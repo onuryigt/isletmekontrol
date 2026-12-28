@@ -111,9 +111,11 @@ it('sonucu aynı personel oturumunda salt okunur cari ucundan denetler', async (
   const body = { amount: 10000, method: 'CASH', clientRequestId: 'id-1', sessionId: 'd1' };
   await api.collect('a', body);
   expect(await api.collectionResult('id-1')).toEqual(saved);
+  await api.matchAccount('a/b', { tickets: ['one', 'two'] });
   expect(calls).toEqual([
     { path: 'accounts/a/collect', method: 'POST', staff: 'görevli', body: JSON.stringify(body) },
     { path: 'accounts/requests/id-1', method: 'GET', staff: 'görevli', body: undefined },
+    { path: 'accounts/a%2Fb/match', method: 'POST', staff: 'görevli', body: JSON.stringify({ tickets: ['one', 'two'] }) },
   ]);
 });
 
@@ -190,12 +192,144 @@ const guarded = () => {
   api.collect.mockReset().mockResolvedValue({ net: 9000 });
   return { ...api, openAccountTickets: vi.fn().mockResolvedValue({
     totals: { balance: -10000 }, items: [
-      { id: 'past', remaining: 4000, due: 0 },
-      { id: 'one', remaining: 5000, due: 3000 },
-      { id: 'two', remaining: 7000, due: 7000 },
+      { id: 'past', ticketNumber: 11, remaining: 4000, due: 0 },
+      { id: 'one', ticketNumber: 12, remaining: 5000, due: 3000 },
+      { id: 'two', ticketNumber: 13, remaining: 7000, due: 7000 },
     ],
   }) };
 };
+
+it('seçilen adisyonlardan önceki ödemeyi düşer, kısmi tutarı yalnız seçilenlere dağıtır', async () => {
+  const api = guarded();
+  api.collect.mockResolvedValue({ net: 8000 });
+  await show(api);
+  fireEvent.click(await screen.findByText('Adisyon seç'));
+  expect(screen.getByRole('checkbox', { name: /#11 / })).toBeDisabled();
+  fireEvent.click(screen.getByRole('checkbox', { name: /#13 / }));
+  const amount = screen.getByLabelText('Tutar');
+  expect(amount).toHaveValue('70');
+  fireEvent.change(amount, { target: { value: '75' } });
+  expect(screen.getByText('Tahsil et')).toBeDisabled();
+  fireEvent.click(screen.getByRole('checkbox', { name: /#12 / }));
+  expect(amount).toHaveValue('100');
+  fireEvent.change(amount, { target: { value: '60' } });
+  expect(screen.getByRole('checkbox', { name: /#12 .*→ ₺0,00/ })).toBeChecked();
+  fireEvent.change(amount, { target: { value: '80' } });
+  expect(screen.getByRole('checkbox', { name: /#12 .*→ ₺10,00/ })).toBeChecked();
+  fireEvent.click(screen.getByText('Tahsil et'));
+  await screen.findByText(/tahsil edildi/);
+  expect(api.collect.mock.calls[0][1].tickets).toEqual([
+    { id: 'two', amount: 7000, remaining: 7000 }, { id: 'one', amount: 1000, remaining: 5000 },
+  ]);
+});
+
+it('son seçimi kaldırmak eski borca tahsilat başlatmaz, otomatiğe dönüş tutarı temizler', async () => {
+  const api = guarded();
+  await show(api);
+  fireEvent.click(await screen.findByText('Adisyon seç'));
+  const row = screen.getByRole('checkbox', { name: /#12 / });
+  fireEvent.click(row);
+  expect(screen.getByLabelText('Tutar')).toHaveValue('30');
+  fireEvent.click(row);
+  submit();
+  expect(api.collect).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('En eskiden başla'));
+  expect(screen.getByLabelText('Tutar')).toHaveValue('');
+  expect(screen.getByText('Tahsil et')).toBeDisabled();
+});
+
+it('seçilen adisyon başka kasada kapanırsa eski tutarı ilk borca taşımaz', async () => {
+  const api = guarded();
+  api.collect.mockRejectedValueOnce(new ApiError(409, 'Borç değişti.', 'ACCOUNT_TICKET_SETTLED'));
+  await show(api);
+  fireEvent.click(await screen.findByText('Adisyon seç'));
+  fireEvent.click(screen.getByRole('checkbox', { name: /#13 / }));
+  fireEvent.click(screen.getByText('Tahsil et'));
+  await screen.findByText('Adisyon seç');
+  expect(screen.getByLabelText('Tutar')).toHaveValue('');
+  expect(screen.getByText('Tahsil et')).toBeDisabled();
+  expect(api.collect).toHaveBeenCalledTimes(1);
+  expect(api.collect.mock.calls[0][1].tickets).toEqual([{ id: 'two', amount: 7000, remaining: 7000 }]);
+});
+
+it('seçili borçta yanıt kaybolunca önce kaydı arar ve ikinci tahsilat yapmaz', async () => {
+  const api = guarded();
+  api.collect.mockRejectedValueOnce(new ApiError(0, 'Kesildi'));
+  api.collectionResult.mockResolvedValue({ ...saved, amount: 7000, net: 7000, discount: 0 });
+  await show(api);
+  fireEvent.click(await screen.findByText('Adisyon seç'));
+  fireEvent.click(screen.getByRole('checkbox', { name: /#13 / }));
+  fireEvent.click(screen.getByText('Tahsil et'));
+  await screen.findByText(/Önceki tahsilat kaydedilmiş/);
+  expect(api.collectionResult).toHaveBeenCalledWith(api.collect.mock.calls[0][1].clientRequestId);
+  expect(screen.getByText('Tahsil et')).toBeDisabled();
+  expect(api.collect).toHaveBeenCalledTimes(1);
+});
+
+it.each([-10000, 0])('duran avans varsa önce borca bağlanır, yeni tahsilat oluşmaz (%i)', async balance => {
+  const api = { ...guarded(), matchAccount: vi.fn().mockResolvedValue({ matched: 2000 }) };
+  api.account.mockResolvedValue({ account: { ...account, balance }, acceptsTickets: true, entries: [] });
+  api.openAccountTickets.mockResolvedValueOnce({ totals: { balance, advance: 2000, due: 2000 - balance },
+    items: [{ id: 'a', remaining: 2000 - balance, due: 2000 - balance }] })
+    .mockResolvedValue({ totals: { balance, advance: 0, due: -balance }, items: [] });
+  await show(api);
+  const match = await screen.findByRole('button', { name: 'En eskiden başlayarak eşleştir' });
+  expect(api.matchAccount).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText('Tutar'), { target: { value: '20' } });
+  fireEvent.click(match);
+  await screen.findByText(/Borçla eşleştirildi.*20,00/);
+  await waitFor(() => expect(api.openAccountTickets).toHaveBeenCalledTimes(2));
+  expect(api.matchAccount).toHaveBeenCalledWith('a', {});
+  expect(api.collect).not.toHaveBeenCalled();
+  expect(screen.getByLabelText('Tutar')).toHaveValue('');
+});
+
+it('eski tahsilatı eşleştirirken yalnız seçilen borçlar gönderilir, bekleyen yanıt ikinci kez yazılmaz', async () => {
+  let finish!: (value: { matched: number }) => void;
+  const api = { ...guarded(), matchAccount: vi.fn().mockReturnValue(new Promise(resolve => { finish = resolve; })) };
+  api.openAccountTickets.mockResolvedValueOnce({ totals: { balance: -10000, unmatched: 6000, due: 10000 },
+    items: [{ id: 'a', ticketNumber: 10, remaining: 6000, due: 0 }, { id: 'b', ticketNumber: 20, remaining: 10000, due: 10000 }] });
+  await show(api);
+  fireEvent.click(await screen.findByText('Adisyon seç'));
+  const match = screen.getByText('Seçilen borçlarla eşleştir');
+  expect(match).toBeDisabled();
+  fireEvent.click(screen.getByRole('checkbox', { name: /#10 / }));
+  expect(screen.getByText('Tahsil et')).toBeDisabled();
+  fireEvent.click(match);
+  fireEvent.click(match);
+  expect(api.matchAccount).toHaveBeenCalledTimes(1);
+  expect(api.matchAccount).toHaveBeenCalledWith('a', { tickets: ['a'] });
+  finish({ matched: 6000 });
+  await screen.findByText(/Borçla eşleştirildi.*60,00/);
+  expect(api.collect).not.toHaveBeenCalled();
+});
+
+it('eski tahsilatı eşleştirirken yanıt kaybolursa yeni kayıt açmadan tekrar okur', async () => {
+  const api = { ...guarded(), matchAccount: vi.fn().mockRejectedValue(new ApiError(0, 'Kesildi')) };
+  api.openAccountTickets.mockResolvedValueOnce({ totals: { balance: -10000, unmatched: 6000, due: 10000 },
+    items: [{ id: 'a', ticketNumber: 10, remaining: 16000, due: 10000 }] });
+  await show(api);
+  fireEvent.click(await screen.findByText('En eskiden başlayarak eşleştir'));
+  await screen.findByText(/Eşleştirme doğrulanamadı/);
+  expect(api.matchAccount).toHaveBeenCalledTimes(1);
+  expect(api.openAccountTickets).toHaveBeenCalledTimes(2);
+  expect(api.collect).not.toHaveBeenCalled();
+});
+
+it('not klavyesinde Tamam yalnız notu taşır, tahsilat ayrıca onaylanır', async () => {
+  const api = guarded();
+  await show(api);
+  fireEvent.change(screen.getByLabelText('Tutar'), { target: { value: '90' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Not · Ekran klavyesi' }));
+  fireEvent.change(await screen.findByLabelText('Not metni'), { target: { value: 'Masa 12' } });
+  fireEvent.click(screen.getByText('Tamam'));
+  expect(api.collect).not.toHaveBeenCalled();
+  expect(screen.getByLabelText('Not')).toHaveValue('Masa 12');
+  fireEvent.click(screen.getByText('Tahsil et'));
+  await screen.findByText(/tahsil edildi/);
+  expect(api.collect).toHaveBeenCalledTimes(1);
+  expect(api.collect.mock.calls[0][1]).toMatchObject({ note: 'Masa 12', amount: 9000 });
+});
 
 it('brüt tahsilatı en eski borçtan başlatır, görülen kalanları gönderir', async () => {
   const api = guarded();

@@ -66,6 +66,8 @@ export interface OnboardingState {
   /** İşletmenin ilk şubesi; davetler buna bağlanır. */
   branch: { id: string; name: string } | null;
   team: { invitations: number; members: number };
+  /** İlk çıktı ve ilk satış, gerçek kayıttan (eski sunucu göndermez). */
+  activation?: { printers: { total: number; untested: number }; firstSale: { at: string; isNew: boolean } | null };
 }
 
 /** Hesap neden salt okunur ya da askıda. */
@@ -145,6 +147,8 @@ export interface MyAccess {
    */
   modules?: Partial<Record<string, boolean>>;
   units: { businessIds: string[]; branchIds: string[] };
+  /** Hesap sahibi kurulumu bitirmedi; yalnız çalışana döner (eski sunucu göndermez). */
+  setupInProgress?: boolean;
   /** 54. aşama: kişiye özel izin istisnaları (izin → kapsam ya da REVOKE). */
   overrides?: Partial<Record<string, 'GRANT' | 'REVOKE'>>;
 }

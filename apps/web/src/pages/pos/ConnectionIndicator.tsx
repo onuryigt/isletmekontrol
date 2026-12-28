@@ -48,7 +48,7 @@ export function ConnectionIndicator() {
     : t(CONN_LABEL[state], { online: 'Online', offline: 'Offline', weak: 'Weak connection' }[state]);
   const tone = state === 'online' ? { bg: 'transparent', fg: ds.ink2, border: ds.line2 } : state === 'weak' ? { bg: ds.warnSoft, fg: ds.warn, border: ds.warnSoft } : { bg: ds.critSoft, fg: ds.crit, border: ds.critSoft };
   const Icon = conn.testMode ? ScienceOutlinedIcon : state === 'online' ? CloudDoneOutlinedIcon : state === 'weak' ? NetworkCheckIcon : WifiOffIcon;
-  const waiting = auth.reduce((n, a) => n + a.count, 0);
+  const waiting = auth.reduce((n, a) => n + (a.qrOnly ? 0 : a.count), 0);
   const queued = t(`Kuyrukta ${pending} işlem`, 'Queued: {n}').replace('{n}', String(pending));
   const conflictLabel = t(`${conflicts.length} çakışma`, 'Conflicts: {n}').replace('{n}', String(conflicts.length));
   const parts = [label, pending ? queued.replace(/^Kuyrukta/, 'kuyrukta') : null, conflicts.length ? conflictLabel : null,
@@ -70,7 +70,7 @@ export function ConnectionIndicator() {
           '@media (max-width: 1099px)': { gap: 0.5, px: 0.5, '& .pos-count-text': { display: 'none' } } }}
       >
         <Icon sx={{ fontSize: 20 }} aria-hidden />
-        <Typography variant="body2" fontWeight={600} noWrap>
+        <Typography className="pos-connection-label" variant="body2" fontWeight={600} noWrap>
           {label}
         </Typography>
         {pending > 0 && (

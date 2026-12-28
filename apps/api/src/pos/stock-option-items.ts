@@ -31,7 +31,7 @@ import { lockItems } from './price-writer';
 
 const bad = (message: string, code = 'POS_OPTIONS_INVALID') => new BadRequestException({ statusCode: 400, code, message });
 type Item = { id: string; name: string; productKey: string };
-type Option = { id: string; saleKey: string };
+type Option = { id: string; saleKey: string; priceDelta: number };
 type Link = { itemId: string; groupId: string; sortOrder: number; showWhenOptionIds: string[]; hiddenOptionIds: string[]; minSelect: number | null; maxSelect: number | null };
 type LinksOf = (itemId: string) => Link[];
 
@@ -79,12 +79,14 @@ export async function applyStockOption(tx: Tx, access: Access, dto: StockOptionT
     group = await tx.posOptionGroup.create({ data: { accountId, businessId, name: gname, kind: 'OPTION', minSelect: 0, maxSelect: null, allowRepeat: false, sortOrder: (max._max.sortOrder ?? -1) + 1, updatedByName: actor } });
   }
   // 2. Seçenek (aynı adla varsa güncellenir).
-  let option: Option | null = group ? await tx.posOption.findFirst({ where: { groupId: group.id, archivedAt: null, name: { equals: escapeLike(optionName), mode: 'insensitive' } }, select: { id: true, saleKey: true } }) : null;
+  let option: Option | null = group ? await tx.posOption.findFirst({ where: { groupId: group.id, archivedAt: null, name: { equals: escapeLike(optionName), mode: 'insensitive' } }, select: { id: true, saleKey: true, priceDelta: true } }) : null;
   if (group && creates) {
-    if (option) await tx.posOption.update({ where: { id: option.id }, data: { priceDelta: dto.priceDelta } });
+    if (option) {
+      if (dto.priceDelta !== undefined) option = await tx.posOption.update({ where: { id: option.id }, data: { priceDelta: dto.priceDelta }, select: { id: true, saleKey: true, priceDelta: true } });
+    }
     else {
       const last = await tx.posOption.aggregate({ where: { groupId: group.id }, _max: { sortOrder: true } });
-      option = await tx.posOption.create({ data: { accountId, groupId: group.id, name: optionName, priceDelta: dto.priceDelta, saleKey: optionSaleKey(group.name, optionName), sortOrder: (last._max.sortOrder ?? -1) + 1 }, select: { id: true, saleKey: true } });
+      option = await tx.posOption.create({ data: { accountId, groupId: group.id, name: optionName, priceDelta: dto.priceDelta ?? 0, saleKey: optionSaleKey(group.name, optionName), sortOrder: (last._max.sortOrder ?? -1) + 1 }, select: { id: true, saleKey: true, priceDelta: true } });
     }
   }
   if (!group || !option) return { groupId: group?.id ?? null, optionId: null, saleKey: null, items: 0, linked: 0, recipesCreated: 0, added: 0, removed: 0 };
@@ -143,8 +145,9 @@ async function addTo(
 
   const optionOf = new Map<string, string>();
   for (const o of await tx.stockRecipeOption.findMany({ where: { recipeId: { in: recipeIds }, saleKey: option.saleKey }, orderBy: { createdAt: 'asc' }, select: { id: true, recipeId: true } })) if (!optionOf.has(o.recipeId)) optionOf.set(o.recipeId, o.id);
-  if (optionOf.size) await tx.stockRecipeOption.updateMany({ where: { id: { in: [...optionOf.values()] } }, data: { extraPrice: dto.priceDelta } });
-  const newOptions = recipeIds.filter((r) => !optionOf.has(r)).map((recipeId) => ({ id: randomUUID() as string, accountId, recipeId, groupId: groupOf.get(recipeId)!, name: v.optionName, saleKey: option.saleKey, extraPrice: dto.priceDelta }));
+  // Fiyat gönderilmediyse var olan reçetelerin ek fiyatına dokunulmaz.
+  if (optionOf.size && dto.priceDelta !== undefined) await tx.stockRecipeOption.updateMany({ where: { id: { in: [...optionOf.values()] } }, data: { extraPrice: option.priceDelta } });
+  const newOptions = recipeIds.filter((r) => !optionOf.has(r)).map((recipeId) => ({ id: randomUUID() as string, accountId, recipeId, groupId: groupOf.get(recipeId)!, name: v.optionName, saleKey: option.saleKey, extraPrice: option.priceDelta }));
   if (newOptions.length) await tx.stockRecipeOption.createMany({ data: newOptions });
   for (const o of newOptions) optionOf.set(o.recipeId, o.id);
 

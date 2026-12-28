@@ -311,6 +311,8 @@ export interface MenuItem {
   optionGroupHidden?: Record<string, string[]>;
   /** Hazırlama süresi (dakika), misafire gösterilir. Eski yanıtta yok. */
   prepMinutes?: number | null;
+  /** Misafire yanında önerilen ürünler, sırasıyla. */
+  suggestedItemIds?: string[];
   /** Bu üründe ayrı seçim sınırı olan gruplar; null taraf grubun kendi sınırıdır. */
   optionGroupLimits?: Record<string, { minSelect: number | null; maxSelect: number | null }>;
   /** POS-4: açık fiyatlı ürün. */
@@ -498,6 +500,8 @@ export interface NotePresetAdmin {
 export interface MenuAdmin {
   /** Menü içeriğinin çevrilebildiği diller. */
   contentLanguages?: string[];
+  /** Varsa ürüne öneri bağlanabilir; değer en çok öneri sayısıdır. */
+  suggestionLimit?: number;
   /** Varsa sunucu ürün etiketlerini, ek alanları ve şubeye özel sırayı destekler. */
   tags?: MenuTag[];
   itemFields?: MenuField[];
@@ -524,6 +528,7 @@ export interface MenuLinkOptions {
 // ---- Panel: ödeme yöntemleri ----
 
 export interface PosPaymentMethodRow extends PaymentMethodFlags {
+  roleIds?: string[];
   receiptConfigured?: boolean;
   system?: boolean;
   id: string;

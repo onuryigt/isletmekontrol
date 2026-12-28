@@ -7,7 +7,7 @@
  */
 import { CacheProvider } from '@emotion/react';
 import { ThemeProvider } from '@mui/material/styles';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -317,6 +317,143 @@ describe('ödeme ekranı (POS-5)', () => {
     expect(screen.getByRole('alert')).toBeVisible();
     expect(screen.queryByText('Örnek Cari')).toBeNull();
     expect(screen.queryByText('Yeni müşteri')).toBeNull();
+  });
+
+  it('nakit sınırı eşit ilk payı geçirir, ikinci pay ve F8 toplam sınırını aşamaz', async () => {
+    const srv = payServer({ ops: { ...opsOf(), cashLimit: { mode: 'BLOCK', limit: 3750 } } });
+    renderPos(srv.routes);
+    await addItems(srv, ['Tost', 'Çay']);
+    await userEvent.click(screen.getByRole('button', { name: 'Ödeme ekranı' }));
+    const ps = within(await payScreen());
+    expect(ps.getByRole('button', { name: 'Nakit ile öde' })).toBeDisabled();
+    expect(ps.getByText(/Kalan nakit sınırı.*37,50/)).toBeVisible();
+    await userEvent.click(ps.getByRole('button', { name: 'Yarıya böl (1/2)' }));
+    await ps.findByText(/Kişi 1\/2 · pay ₺37,50/);
+    await userEvent.click(ps.getByRole('button', { name: 'Nakit ile öde' }));
+    await screen.findByRole('dialog', { name: 'Nakit ile ödeme' });
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(srv.pays()).toHaveLength(1));
+    await ps.findByText(/Kalan nakit sınırı.*₺0,00/);
+    expect(await ps.findByRole('button', { name: 'Nakit ile öde' })).toBeDisabled();
+    await userEvent.keyboard('{F8}{Enter}');
+    expect(screen.queryByRole('dialog', { name: 'Nakit ile ödeme' })).toBeNull();
+    expect(srv.pays()).toHaveLength(1);
+  });
+
+  it('nakit sınırı uyarısında hızlı tuş onayı atlamaz, tutar değişince eski onay kalkar', async () => {
+    const srv = payServer({ ops: { ...opsOf(), cashLimit: { mode: 'WARN', limit: 5000 } } });
+    renderPos(srv.routes);
+    await addItems(srv, ['Tost', 'Çay']);
+    await userEvent.keyboard('{F8}');
+    const cash = within(await screen.findByRole('dialog', { name: 'Nakit ile ödeme' }));
+    const consent = cash.getByRole('checkbox', { name: /Sınırı aşarak/ });
+    await userEvent.keyboard('{Enter}');
+    expect(srv.pays()).toHaveLength(0);
+    await userEvent.click(consent);
+    const input = cash.getByLabelText('Alınan nakit');
+    fireEvent.change(input, { target: { value: '50' } });
+    expect(cash.queryByRole('checkbox')).toBeNull();
+    fireEvent.change(input, { target: { value: '60' } });
+    expect(cash.getByRole('checkbox')).not.toBeChecked();
+    await userEvent.click(cash.getByRole('checkbox'));
+    await userEvent.click(cash.getByRole('button', { name: /60,00 al, kalanı bırak/ }));
+    await waitFor(() => expect(srv.pays()).toHaveLength(1));
+    expect(srv.pays()[0].amount).toBe(6000);
+  });
+
+  it('nakit sınırı hesaplayıcısız hızlı nakitte de onay ister', async () => {
+    const srv = payServer({ ops: { ...opsOf(), cashLimit: { mode: 'WARN', limit: 5999 } }, cfg: cfgOf({ confirmPayment: false }) });
+    renderPos({ ...srv.routes, 'GET /pos/menu/terminal': {
+      ...pkg, paymentMethods: pkg.paymentMethods.map(m => m.id === PM_CASH ? { ...m, showChangeCalculator: false } : m),
+    } });
+    await addItems(srv, ['Tost']);
+    await userEvent.keyboard('{F8}');
+    const cash = within(await screen.findByRole('dialog', { name: 'Nakit ile ödeme' }));
+    expect(cash.queryByLabelText('Alınan nakit')).toBeNull();
+    expect(cash.getByRole('checkbox')).not.toBeChecked();
+    expect(srv.pays()).toHaveLength(0);
+  });
+
+  it.each(['ekran', 'F8'])('nakit sınırı kısayolu yalnız tutarı doldurur, kuruşlu ödeme onay bekler (%s)', async source => {
+    const srv = payServer({ ops: { ...opsOf(), cashLimit: { mode: 'BLOCK', limit: 4999 } } });
+    renderPos(srv.routes);
+    await addItems(srv, ['Tost']);
+    if (source === 'ekran') {
+      await userEvent.click(screen.getByRole('button', { name: 'Ödeme ekranı' }));
+      const ps = within(await payScreen());
+      await userEvent.click(ps.getByRole('button', { name: /Nakit sınırını kullan.*49,99/ }));
+      expect(srv.pays()).toHaveLength(0);
+      expect(ps.getByRole('button', { name: 'Nakit ile öde' })).toBeEnabled();
+      await userEvent.click(ps.getByRole('button', { name: 'Nakit ile öde' }));
+    } else {
+      await userEvent.keyboard('{F8}');
+    }
+    const cash = within(await screen.findByRole('dialog', { name: 'Nakit ile ödeme' }));
+    if (source === 'F8') await userEvent.click(cash.getByRole('button', { name: /Nakit sınırını kullan.*49,99/ }));
+    expect(cash.queryByRole('button', { name: /Nakit sınırını kullan/ })).toBeNull();
+    expect(srv.pays()).toHaveLength(0);
+    await userEvent.click(cash.getByRole('button', { name: /^(Ödemeyi al|.*49,99 al, kalanı bırak)/ }));
+    await waitFor(() => expect(srv.pays()).toHaveLength(1));
+    expect(srv.pays()[0].amount).toBe(4999);
+  });
+
+  it('nakit sınırı hızlı girişte kısmi ödemeyi kuruşuna kadar denetler', async () => {
+    const srv = payServer({ ops: { ...opsOf(), cashLimit: { mode: 'BLOCK', limit: 5000 } } });
+    renderPos(srv.routes);
+    await addItems(srv, ['Tost']);
+    await userEvent.keyboard('{F8}');
+    const cash = within(await screen.findByRole('dialog', { name: 'Nakit ile ödeme' }));
+    expect(cash.getByRole('button', { name: /^Ödemeyi al/ })).toBeDisabled();
+    const input = cash.getByLabelText('Alınan nakit');
+    fireEvent.change(input, { target: { value: '50,01' } });
+    expect(cash.getByRole('button', { name: /al, kalanı bırak/ })).toBeDisabled();
+    fireEvent.change(input, { target: { value: '50' } });
+    await userEvent.click(cash.getByRole('button', { name: /50,00 al, kalanı bırak/ }));
+    await waitFor(() => expect(srv.pays()).toHaveLength(1));
+    expect(srv.pays()[0].amount).toBe(5000);
+  });
+
+  it.each([true, false])('para üstü bahşişi açık seçim gerektirir, tutar değişince sıfırlanır (%s)', async keep => {
+    const srv = payServer();
+    renderPos({ ...srv.routes, 'GET /pos/menu/terminal': {
+      ...pkg, paymentMethods: pkg.paymentMethods.map(m => m.id === PM_CASH ? { ...m, allowTip: true, tipMaxPercent: 10 } : m),
+    } });
+    await addItems(srv, ['Tost']);
+    await userEvent.keyboard('{F8}');
+    const cash = within(await screen.findByRole('dialog', { name: 'Nakit ile ödeme' }));
+    const input = cash.getByLabelText('Alınan nakit');
+    const set = (value: string) => fireEvent.change(input, { target: { value } });
+    const choice = () => cash.getByRole('checkbox', { name: /Üstü kalsın/ });
+    set('66,01');
+    expect(cash.queryByRole('checkbox', { name: /Üstü kalsın/ })).toBeNull();
+    set('66');
+    expect(choice()).not.toBeChecked();
+    await userEvent.click(choice());
+    expect(cash.getByLabelText('Para üstü')).toHaveTextContent('₺0,00');
+    set('65,25');
+    expect(choice()).not.toBeChecked();
+    expect(cash.getByLabelText('Para üstü')).toHaveTextContent('₺5,25');
+    await userEvent.click(choice());
+    expect(cash.getByRole('button', { name: /Ödemeyi al.*Bahşiş.*5,25/ })).toBeVisible();
+    if (!keep) await userEvent.click(choice());
+    expect(srv.pays()).toHaveLength(0);
+    await userEvent.click(cash.getByRole('button', { name: /^Ödemeyi al/ }));
+    await waitFor(() => expect(srv.pays()).toHaveLength(1));
+    expect(srv.pays()[0]).toMatchObject({ amount: 6000, tendered: 6525 });
+    expect(srv.pays()[0].tip ?? 0).toBe(keep ? 525 : 0);
+  });
+
+  it.each([true, false])('para üstü bahşişi hem terminal hem yöntem izni ister (terminal %s)', async tipsEnabled => {
+    const srv = payServer({ cfg: cfgOf({ tipsEnabled }) });
+    renderPos({ ...srv.routes, 'GET /pos/menu/terminal': {
+      ...pkg, paymentMethods: pkg.paymentMethods.map(m => m.id === PM_CASH ? { ...m, allowTip: !tipsEnabled } : m),
+    } });
+    await addItems(srv, ['Tost']);
+    await userEvent.keyboard('{F8}');
+    const cash = within(await screen.findByRole('dialog', { name: 'Nakit ile ödeme' }));
+    fireEvent.change(cash.getByLabelText('Alınan nakit'), { target: { value: '65' } });
+    expect(cash.getByLabelText('Para üstü')).toHaveTextContent('₺5,00');
+    expect(cash.queryByRole('checkbox', { name: /Üstü kalsın/ })).toBeNull();
   });
 
   it('kısmi nakit: alınan kalan tutardan azsa "kalan X kalacak" uyarısı; ödeme sonrası panelde ödenen ve kalan', async () => {
@@ -710,6 +847,50 @@ describe('ödeme ekranı (POS-5)', () => {
     await userEvent.click(within(dlg).getByRole('button', { name: 'Ödenmez yaz · ₺15,00' }));
     await screen.findByRole('dialog', { name: 'Ödeme alındı' });
     expect(srv.pays()[0]).toMatchObject({ paymentMethodId: PM_UNPAID, amount: 1500, reason: 'Personel yemeği' });
+  });
+
+  it('role kapalı kart ve yemek kartı hızlı düğme, kısayol ve ödeme ekranında kullanılamaz', async () => {
+    const ops = { ...opsOf(), restrictedPaymentMethodIds: [PM_CARD, PM_MEAL] };
+    const srv = payServer({ ops });
+    renderPos(srv.routes);
+    await addItems(srv, ['Tost']);
+    expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /^Kredi kartı ile öde/ })).toBeNull();
+    await userEvent.keyboard('{F9}{F5}');
+    expect(srv.pays()).toHaveLength(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Ödeme ekranı' }));
+    const ps = within(await payScreen());
+    expect(ps.queryByRole('button', { name: 'Kredi kartı ile öde' })).toBeNull();
+    expect(ps.queryByRole('button', { name: 'Multinet ile öde' })).toBeNull();
+    await userEvent.keyboard('{F9}{F5}');
+    expect(srv.pays()).toHaveLength(0);
+    await userEvent.keyboard('{F8}');
+    expect(await screen.findByRole('dialog', { name: 'Nakit ile ödeme' })).toBeVisible();
+  });
+
+  it('role kapalı kartın F9 tuşu başka karta devredilmez', async () => {
+    const ops = { ...opsOf(), restrictedPaymentMethodIds: [PM_CARD] };
+    const srv = payServer({ ops });
+    const alt = { ...pkg.paymentMethods.find(m => m.id === PM_CARD)!, name: 'Diğer kart', id: 'other-card' };
+    renderPos({ ...srv.routes, 'GET /pos/menu/terminal': { ...pkg, paymentMethods: [...pkg.paymentMethods, alt] } });
+    await addItems(srv, ['Tost']);
+    const button = screen.getByRole('button', { name: /^Diğer kart ile öde/ });
+    expect(button).not.toHaveAttribute('aria-keyshortcuts', 'F9');
+    await userEvent.keyboard('{F9}');
+    expect(srv.pays()).toHaveLength(0);
+    expect(button).toBeEnabled();
+  });
+
+  it('role kapalı tüm yöntemler için ayar eksikliği yerine izin bilgisi verilir', async () => {
+    const ops = { ...opsOf(), restrictedPaymentMethodIds: pkg.paymentMethods.map(m => m.id) };
+    const srv = payServer({ ops });
+    renderPos(srv.routes);
+    await addItems(srv, ['Tost']);
+    await userEvent.click(screen.getByRole('button', { name: 'Ödeme ekranı' }));
+    const ps = within(await payScreen());
+    expect(ps.getByText('Bu hesapla kullanabileceğiniz bir ödeme yöntemi yok.')).toBeVisible();
+    await userEvent.keyboard('{F8}{F9}{Enter}');
+    expect(srv.pays()).toHaveLength(0);
   });
 
   it('F-tuşu: yöntemin kısayolu (F5) yemek kartı için cihaz onayını bekler; adisyon yüklenmeden tetiklenmez', async () => {

@@ -15,7 +15,7 @@ it('yeni kişi: meşgul yanıtında yazılanlar durur, katılınca PIN uyarısı
   const { api } = renderApp(`/davet#${token}`, {
     routes: {
       ...signedInRoutes(staffAccess()),
-      'GET /invitations/preview': preview('mehmet@ornek.com', false),
+      'POST /invitations/preview': preview('mehmet@ornek.com', false),
       'POST /invitations/accept': () => (n++ ? { accessToken: 'davetli', accountId: ACCOUNT_ID, pinRemoved: true } : reply(409, { code: 'POS_PIN_BUSY', message: 'Biraz sonra yeniden deneyin.' })),
     },
   });
@@ -37,7 +37,7 @@ it('yeni kişi: meşgul yanıtında yazılanlar durur, katılınca PIN uyarısı
 it('oturumu açık kişi de uyarıyı görür', async () => {
   renderApp(`/davet#${token}`, {
     token: 'tok',
-    routes: { ...signedInRoutes(staffAccess()), 'GET /invitations/preview': preview(user.email, true), 'POST /invitations/accept': { accountId: ACCOUNT_ID, pinRemoved: true } },
+    routes: { ...signedInRoutes(staffAccess()), 'POST /invitations/preview': preview(user.email, true), 'POST /invitations/accept': { accountId: ACCOUNT_ID, pinRemoved: true } },
   });
   await userEvent.click(await screen.findByRole('button', { name: 'Daveti kabul et' }));
   expect(await screen.findByText(notice)).toBeInTheDocument();

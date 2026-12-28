@@ -1,6 +1,6 @@
 # İlk adımlar, kayıt ve bağlantı denetimi: ekran sözleşmesi
 
-Sunucu hazır, ekran yapılmadı. Eski ekranlar değişmeden çalışır.
+Sunucu ve ekran hazır (`apps/web/src/pages/panel/FirstSteps.tsx`, `pages/auth`). Kayıtta il ve ilçe henüz sorulmaz.
 
 ## İlk adımlar (`GET /onboarding`, hesap sahibi)
 

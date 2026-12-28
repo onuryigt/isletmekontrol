@@ -241,6 +241,7 @@ const QR: TourDef[] = [
       { target: anchor('c-qr-secenekler'), optional: true, title: tx('Menü seçenekleri'), text: tx('Yayında, masadan sipariş, garson çağırma, fiyatları göster ve kiosk siparişlerini buradan açıp kapatın.') },
       { target: anchor('c-qr-urunler'), optional: true, title: tx('Ürünler'), text: tx('Ürünler satış kataloğundan okunur. Burada sırayı, görünürlüğü, alerjenleri ve hazırlama süresini düzenleyin.') },
       { target: anchor('c-qr-kaydet'), optional: true, title: tx('Kaydedin'), text: tx('Taslağı kaydedin, ön izleyin. Misafir değişikliği siz Yayımla deyince görür.') },
+      { target: anchor('c-qr-kiosk'), optional: true, title: tx('Kiosk ayarları'), text: tx('Kiosku tek düğmeyle hizmet dışına alın; sorulacak numarayı, ana sayfayı ve kategori sırasını belirleyin.') },
       { target: anchor('c-qr-masa-kodlari'), optional: true, title: tx('Masa kodları'), text: tx('Kalıcı masa kodlarını tek tek ya da toplu PDF olarak indirip masalara koyun.') },
     ],
   },

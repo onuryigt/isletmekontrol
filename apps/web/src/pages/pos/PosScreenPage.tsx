@@ -547,7 +547,7 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
   }
 
   return (
-    <OfflineProvider rt={rt}>
+    <OfflineProvider rt={rt} staff={home?.staff}>
       <LanguageScope.Provider value={{ id: terminalId ?? '', languages: home?.settings?.settings?.languages }}>
         <TerminalDemoLabel />
         <TerminalRollout terminalId={moduleError ? undefined : terminalId} token={deviceToken} fetchImpl={fetchImpl}>
