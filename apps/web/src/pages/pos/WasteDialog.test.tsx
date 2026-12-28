@@ -8,7 +8,7 @@ import { WasteDialog } from './WasteDialog';
 const item = { id: 'p', name: 'Çay', categoryId: null, price: 5000, code: null, barcode: null, taxRateBp: 1000,
   color: null, sortOrder: 0, kind: 'ITEM', groupIds: [], slots: [], soldOut: true, remaining: 0 };
 const receipt = { ticketId: 't', number: 42, amount: 5000, count: 1, undoUntil: new Date(Date.now() + 1800000).toISOString() };
-function setup() {
+function setup(onFatal?: (err: unknown) => boolean) {
   const api = {
     menu: vi.fn().mockResolvedValue({ items: [item], optionGroups: [] }),
     ops: vi.fn().mockResolvedValue({ reasons: { WASTE: [{ name: 'Döküldü', needsNote: false }] } }),
@@ -16,7 +16,7 @@ function setup() {
     undoWaste: vi.fn().mockResolvedValue({ ticketId: 't' }),
   };
   const view = (scope = 'a', online = true) => <WasteDialog key={scope} api={api as unknown as PosApi}
-    settings={{} as PosSettingsValues} scope={scope} online={online} onClose={vi.fn()} />;
+    settings={{} as PosSettingsValues} scope={scope} online={online} onFatal={onFatal} onClose={vi.fn()} />;
   return { api, view };
 }
 beforeEach(() => sessionStorage.clear());
@@ -102,4 +102,39 @@ it('cihaz işlem numarasını saklayamıyorsa zayi göndermez', async () => {
     await screen.findByText(/İşlem kaydı korunamıyor/);
     expect(api.waste).not.toHaveBeenCalled();
   } finally { save.mockRestore(); }
+});
+
+it('kesin ret sonrası ürünü düzeltmek için listeye döner', async () => {
+  const { api, view } = setup();
+  api.waste.mockRejectedValueOnce(new ApiError(409, 'Ürün değişti', 'POS_MENU_CHANGED'));
+  render(view());
+  await submit();
+  expect(screen.queryByText('Sonucu kontrol et')).toBeNull();
+  expect(await screen.findByText('Sebep seç (1)')).toBeEnabled();
+});
+
+it.each([401, 403, 408, 429, 503])('yanıt kaybından sonra %i gelince kaydı ve geri almayı aynı numarayla sürdürür', async status => {
+  const expired = status === 401 || status === 403;
+  const onFatal = vi.fn(() => expired);
+  const { api, view } = setup(onFatal);
+  const interrupted = new ApiError(status, 'Kesildi', expired ? 'POS_SESSION_REQUIRED' : 'TEMPORARY');
+  api.waste.mockRejectedValueOnce(new TypeError()).mockRejectedValueOnce(interrupted);
+  const ui = render(view());
+  await submit();
+  await act(async () => { fireEvent.click(screen.getByText('Sonucu kontrol et')); });
+  ui.unmount();
+  const again = render(view());
+  expect(screen.getByText('Sonucu kontrol et')).toBeVisible();
+  fireEvent.click(screen.getByText('Sonucu kontrol et'));
+  fireEvent.click(await screen.findByText('Geri al'));
+  expect(api.waste.mock.calls[2][0]).toEqual(api.waste.mock.calls[0][0]);
+  api.undoWaste.mockRejectedValueOnce(new TypeError()).mockRejectedValueOnce(interrupted);
+  await act(async () => { fireEvent.click(screen.getByText('Geri almayı onayla')); });
+  await act(async () => { fireEvent.click(screen.getByText('Geri almayı kontrol et')); });
+  expect(onFatal).toHaveBeenCalledWith(interrupted);
+  again.unmount();
+  render(view());
+  fireEvent.click(screen.getByText('Geri almayı kontrol et'));
+  await screen.findByText('Zayi geri alındı');
+  expect(api.undoWaste.mock.calls[2]).toEqual(api.undoWaste.mock.calls[0]);
 });

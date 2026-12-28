@@ -1,6 +1,7 @@
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Typography } from '@mui/material';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
+import { ApiError } from '../../api/client';
 import { fmtMoney } from '../../lib/format';
 import type { SaleItem, SalePackage } from '../../lib/pos';
 import type { PosSettingsValues } from '../../lib/posFloor';
@@ -11,19 +12,25 @@ import { ReasonDialog } from './ReasonDialog';
 import { RegisterTextField } from './RegisterTextField';
 import { SetMenuDialog, type SetMenuDialogResult } from './SetMenuDialog';
 import { parseAmount } from './payment/paymentModel';
-import { isRetryable, newOpId, type PosApi, type WasteBody, type WasteReceipt } from './posApi';
+import { classifyPosError, newOpId, type PosApi, type WasteBody, type WasteReceipt } from './posApi';
 import { useLanguage } from './terminalLanguage';
 
 type Row = WasteBody['items'][number];
 type Saved = { receipts: WasteReceipt[]; pending?: WasteBody; undo?: { ticketId: string; clientOpId: string } };
-type Props = { scope: string; api: PosApi; settings: PosSettingsValues; online: boolean; onClose(): void };
+type Props = { scope: string; api: PosApi; settings: PosSettingsValues; online: boolean; onFatal?(err: unknown): boolean; onClose(): void };
+
+// Oturum veya ağ hatası, önceki yazmanın sunucuya ulaşmadığı anlamına gelmez.
+function rejected(err: unknown) {
+  return err instanceof ApiError && classifyPosError(err) === 'other' &&
+    (err.status === 400 || err.status === 403 || err.status === 409);
+}
 
 function restore(key: string): Saved {
   const data = JSON.parse(sessionStorage.getItem(key) ?? '{"receipts":[]}') as Saved;
   return { ...data, receipts: data.receipts.filter(r => r.ticketId === data.undo?.ticketId || Date.parse(r.undoUntil) > Date.now()) };
 }
 
-export function WasteDialog({ scope, api, settings, online, onClose }: Props) {
+export function WasteDialog({ scope, api, settings, online, onFatal, onClose }: Props) {
   const { t } = useLanguage();
   const key = 'pos:waste:' + scope;
   const [saved, setSaved] = useState<Saved | null>(() => {
@@ -48,9 +55,9 @@ export function WasteDialog({ scope, api, settings, online, onClose }: Props) {
     let active = true;
     Promise.all([api.menu(), api.ops()]).then(([menu, ops]) => {
       if (active) setData({ menu, ops });
-    }, e => { if (active) fail(opsErrorText(e)); });
+    }, e => { if (active && !onFatal?.(e)) fail(opsErrorText(e)); });
     return () => { active = false; };
-  }, [api, online, reload]);
+  }, [api, online, reload, onFatal]);
   const groups = useMemo(() => new Map(data?.menu.optionGroups.map(g => [g.id, g])), [data]);
   const items = data?.menu.items ?? [];
   const selected = saved?.pending?.items ?? rows;
@@ -86,13 +93,13 @@ export function WasteDialog({ scope, api, settings, online, onClose }: Props) {
       catch (err) {
         const request = approvalRequest(err);
         if (request && !pin) { setApproval(request); return; }
-        if (pin && !isRetryable(err)) throw err;
+        if (onFatal?.(err)) { setApproval(undefined); return; }
+        if (pin && rejected(err)) throw err;
         setApproval(undefined);
-        if (!isRetryable(err)) {
+        if (rejected(err)) {
           setRows(body.items);
-          persist({ receipts: saved.receipts });
+          if (persist({ receipts: saved.receipts })) fail(opsErrorText(err));
         }
-        fail(isRetryable(err) ? '' : opsErrorText(err));
         return;
       }
       setApproval(undefined);
@@ -116,8 +123,11 @@ export function WasteDialog({ scope, api, settings, online, onClose }: Props) {
       persist({ receipts: saved.receipts.filter(r => r.ticketId !== op.ticketId) });
       notify(t('Zayi geri alındı', 'Waste reversed'));
     } catch (err) {
-      if (!isRetryable(err)) persist({ receipts: saved.receipts });
-      fail(isRetryable(err) ? '' : opsErrorText(err));
+      if (onFatal?.(err)) return;
+      if (rejected(err)) {
+        persist({ receipts: saved.receipts });
+        fail(opsErrorText(err));
+      }
     } finally { sending.current = false; setBusy(false); }
   }
   function add(result: OptionDialogResult | SetMenuDialogResult) {
