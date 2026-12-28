@@ -12,6 +12,7 @@ import { useState } from 'react';
 import { t } from '../../i18n';
 import type { AiMessage } from '../../lib/ai';
 import { MARK, sourceLabel } from './AnswerSources';
+import { lightTokens } from '../../design/tokens';
 
 /** `[K1]` imi panelin dışında anlamsızdır; yerine kaynağın adı yazılır. */
 function plainContent(m: AiMessage): string {
@@ -39,7 +40,7 @@ async function chartImage(svg: SVGSVGElement): Promise<Blob> {
   const copy = svg.cloneNode(true) as SVGSVGElement;
   copy.setAttribute('width', String(width));
   copy.setAttribute('height', String(height));
-  copy.setAttribute('style', 'color:#111;font-family:sans-serif');
+  copy.setAttribute('style', `color:${lightTokens.ink};font-family:sans-serif`);
   const image = new Image();
   image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(copy))}`;
   await image.decode();
@@ -47,7 +48,7 @@ async function chartImage(svg: SVGSVGElement): Promise<Blob> {
   canvas.width = width * 2;
   canvas.height = height * 2;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#fff';
+  ctx.fillStyle = lightTokens.surface;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
   return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('png'))), 'image/png'));
