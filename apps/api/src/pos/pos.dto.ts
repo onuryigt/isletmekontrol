@@ -522,7 +522,8 @@ export class StockOptionToItemsDto {
   @IsNumber({ maxDecimalPlaces: 4 }) @Min(0.0001) @Max(100_000) quantity!: number;
   @IsUUID() unitId!: string;
   @IsOptional() @Transform(trim) @IsString() @Length(1, 80) optionName?: string;
-  @IsInt() @Min(0) @Max(100_000_000) priceDelta!: number;
+  /** Verilmezse var olan seçeneğin ek fiyatı korunur; yeni seçenek ücretsiz açılır. */
+  @IsOptional() @IsInt() @Min(0) @Max(100_000_000) priceDelta?: number;
   /** Var olan seçenek grubu; yoksa `groupName` ile bulunur ya da açılır (varsayılan "Ekstralar"). */
   @IsOptional() @IsUUID() groupId?: string;
   @IsOptional() @Transform(trim) @IsString() @Length(1, 60) groupName?: string;

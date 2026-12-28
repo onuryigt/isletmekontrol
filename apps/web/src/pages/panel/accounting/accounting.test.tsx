@@ -153,6 +153,31 @@ describe('muhasebe kapanışı sayfası', () => {
     expect(await screen.findByTestId('duzen-denenmedi')).toHaveTextContent(/Denenmedi.*Luca/);
   });
 
+  it('yalnız yeni belgeler seçilir, işaretleme kapatılabilir ve çıkarılacak belgeler yazılır', async () => {
+    const user = userEvent.setup();
+    const journal = {
+      from: '2026-11-01', to: '2026-11-30', layouts: [{ key: 'GENEL', label: 'Genel yevmiye' }], counts: {}, warnings: [], truncated: false, totals: { debit: 1, credit: 1 }, entryCount: 1, entries: [], trial: [],
+      exportCounts: { none: 4, exported: 31, changed: 1, removed: 1 },
+      removedDocuments: [{ id: 'd1', documentNo: 'ABC-7', documentDate: '2026-11-11', grandTotal: 12000, status: 'CANCELLED', deleted: false, exportedAt: '2026-11-20T09:00:00.000Z' }],
+    };
+    const { api } = renderApp('/panel/finans/muhasebe-kapanisi?sekme=aktarim', {
+      ...signedIn,
+      routes: { ...base(), 'GET /accounting/journal': journal, 'GET /accounting/journal/export': {}, 'GET /accounting/journal/batches': { items: [{ batchId: 'b1', layout: 'LOGO', exportedAt: '2026-11-20T09:00:00.000Z', exportedByName: 'Ayşe', documentCount: 12, from: '2026-11-01', to: '2026-11-30' }], canUnmark: true } },
+    });
+    expect(await screen.findByText(/4 geçmedi, 31 geçti, 1 yeniden aktarılmalı, 1 çıkarılmalı/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'ABC-7' })).toBeInTheDocument();
+    await user.click(screen.getByRole('combobox', { name: 'Dosyaya girecekler' }));
+    await user.click(await screen.findByRole('option', { name: /Yalnız yeni/ }));
+    await user.click(screen.getByRole('checkbox', { name: /muhasebeye geçti say/ }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'CSV' })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: 'CSV' }));
+    await waitFor(() => expect(api.find('GET', '/accounting/journal/export')).toHaveLength(1));
+    expect(Object.fromEntries(api.find('GET', '/accounting/journal/export')[0].query)).toMatchObject({ documents: 'NEW', mark: 'false' });
+    await user.click(await screen.findByRole('button', { name: /dosyasını yeniden indir/ }));
+    await waitFor(() => expect(api.find('GET', '/accounting/journal/export')).toHaveLength(2));
+    expect(Object.fromEntries(api.find('GET', '/accounting/journal/export')[1].query)).toMatchObject({ batchId: 'b1', layout: 'LOGO', from: '2026-11-01', to: '2026-11-30' });
+  });
+
   it('demirbaş sekmesi boşken yönlendirir ve faturadan açma düğmesini gösterir', async () => {
     const assets = { today: '2026-12-21', canManage: true, manageBranches: [{ id: BRANCH_ID, name: 'Kadıköy', businessId: BUSINESS_ID }], categories: [{ key: 'KITCHEN', label: 'Mutfak ekipmanı', years: 5 }], methods: [{ key: 'STRAIGHT_LINE', label: 'Normal' }], summary: { count: 0, cost: 0, netBookValue: 0, yearDepreciation: 0, unassigned: 0 }, truncated: false, items: [] };
     renderApp('/panel/finans/muhasebe-kapanisi?sekme=demirbas', { ...signedIn, routes: { ...base(), 'GET /accounting/fixed-assets': assets } });

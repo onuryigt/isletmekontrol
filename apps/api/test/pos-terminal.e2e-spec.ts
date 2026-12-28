@@ -42,6 +42,7 @@ describe('POS-1 terminal ve PIN', () => {
   });
 
   it('modül kapalıyken panel ve terminal uçları 403 MODULE_DISABLED', async () => {
+    await api(A).put('/modules/POS').send({ enabled: false }).expect(200);
     for (const res of [
       await api(A).get('/pos/terminals'),
       await api(A).post('/pos/terminals').send({ branchId: A.branchId, name: 'Kasa' }),

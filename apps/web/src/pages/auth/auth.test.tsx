@@ -185,12 +185,12 @@ describe('davet', () => {
     const { api } = renderApp(`/davet#${token}`, {
       routes: {
         ...signedInRoutes(access),
-        'GET /invitations/preview': { accountName: 'Yılmaz Gıda', email: 'mehmet@ornek.com', roleName: 'Personel', expiresAt: '2026-12-18T00:00:00Z', hasUser: false },
+        'POST /invitations/preview': { accountName: 'Yılmaz Gıda', email: 'mehmet@ornek.com', roleName: 'Personel', expiresAt: '2026-12-18T00:00:00Z', hasUser: false },
         'POST /invitations/accept': { accessToken: 'davetli', accountId: ACCOUNT_ID },
       },
     });
     expect(await screen.findByText(/Yılmaz Gıda/)).toBeInTheDocument();
-    expect(api.find('GET', '/invitations/preview')[0].query.get('token')).toBe(token);
+    expect(api.find('POST', '/invitations/preview')[0].body.token).toBe(token);
     await userEvent.type(screen.getByLabelText('Ad soyad'), 'Mehmet Kaya');
     await userEvent.type(screen.getByLabelText('Parola belirleyin'), 'parola-123');
     expect(screen.getByRole('button', { name: 'Katıl' })).toBeDisabled();
@@ -214,7 +214,7 @@ describe('davet: hesabı olan kişi ve kullanılamayan bağlantı', () => {
       routes: {
         ...signedInRoutes(access),
         'GET /me': () => ({ user, accounts: joined ? [other, accountSummary(access)] : [other] }),
-        'GET /invitations/preview': preview,
+        'POST /invitations/preview': preview,
         'POST /auth/login': { accessToken: 'tok', user, accounts: [other] },
         'POST /invitations/accept': () => { joined = true; return { accountId: ACCOUNT_ID }; },
       },
@@ -235,7 +235,7 @@ describe('davet: hesabı olan kişi ve kullanılamayan bağlantı', () => {
 
   it('yönetici rolüyle davet edilen kişi panele girer', async () => {
     const access = ownerAccess();
-    renderApp(`/davet#${token}`, { token: 'tok', routes: { ...signedInRoutes(access), 'GET /invitations/preview': { ...preview, roleName: 'Şube Müdürü' }, 'POST /invitations/accept': { accountId: ACCOUNT_ID } } });
+    renderApp(`/davet#${token}`, { token: 'tok', routes: { ...signedInRoutes(access), 'POST /invitations/preview': { ...preview, roleName: 'Şube Müdürü' }, 'POST /invitations/accept': { accountId: ACCOUNT_ID } } });
     await userEvent.click(await screen.findByRole('button', { name: 'Daveti kabul et' }));
     expect(await screen.findByRole('heading', { name: 'Merhaba Ayşe' })).toBeInTheDocument();
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/panel$/);
@@ -244,7 +244,7 @@ describe('davet: hesabı olan kişi ve kullanılamayan bağlantı', () => {
   it('başka hesapla girilmişse söyler, kabul ettirmez; çıkış yapınca davet açık kalır', async () => {
     const { api } = renderApp(`/davet#${token}`, {
       token: 'tok',
-      routes: { ...signedInRoutes(ownerAccess()), 'GET /invitations/preview': { ...preview, email: 'mehmet@ornek.com', hasUser: false }, 'POST /auth/logout': {} },
+      routes: { ...signedInRoutes(ownerAccess()), 'POST /invitations/preview': { ...preview, email: 'mehmet@ornek.com', hasUser: false }, 'POST /auth/logout': {} },
     });
     expect(await screen.findByText('Şu an ayse@ornek.com ile giriş yaptınız. Bu davet başka bir e-posta adresine gönderildi.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Daveti kabul et' })).not.toBeInTheDocument();
@@ -258,7 +258,7 @@ describe('davet: hesabı olan kişi ve kullanılamayan bağlantı', () => {
     ['geçersiz ya da süresi dolmuş', `/davet#${token}`, 'Davet geçersiz', /bulunamadı, kullanılmış ya da süresi dolmuş/],
     ['eksik', '/davet', 'Davet bağlantısı eksik', /Bağlantının tamamını açtığınızdan emin olun/],
   ])('%s bağlantıda ne yapılacağını söyler, form göstermez', async (_, path, title, text) => {
-    renderApp(path, { routes: { 'GET /invitations/preview': reply(404, { message: 'Davet bulunamadı veya süresi doldu.' }) } });
+    renderApp(path, { routes: { 'POST /invitations/preview': reply(404, { message: 'Davet bulunamadı veya süresi doldu.' }) } });
     expect(await screen.findByRole('heading', { name: title })).toBeInTheDocument();
     expect(screen.getByText(text)).toHaveTextContent('yeni bir bağlantı isteyin');
     expect(document.querySelector('form')).toBeNull();

@@ -21,6 +21,7 @@ import { AttendanceCode } from './AttendancePanel';
 import { LanguagePicker } from './LanguagePicker';
 import type { Destination } from './TerminalTools';
 import { TerminalQr } from './TerminalQr';
+import { PendingPinNotice } from './PendingPinNotice';
 import { useLanguage } from './terminalLanguage';
 import { VersionBanner } from './VersionBanner';
 import type { PosApi } from './posApi';
@@ -166,6 +167,7 @@ export function PinScreen({
             </IconButton> : <Box sx={{ width: 44 }} />}
           </header>
           <RolloutHints />
+          <PendingPinNotice staff={home.staff} />
           {offline?.active && (
             <Alert severity="warning" icon={<CloudOffOutlinedIcon />} role="status" sx={{ borderRadius: 0, alignItems: 'center' }}>
               <b>{t('Çevrimdışı giriş.', 'Offline sign-in')}</b> {t('Sunucuya ulaşılamıyor; yalnız bu cihazda daha önce internet varken PIN ile giriş yapmış personel girebilir. İşlemler bağlantı gelene kadar bekler.', 'Only previous users of this device can sign in. Sales will be queued until the connection returns.')}

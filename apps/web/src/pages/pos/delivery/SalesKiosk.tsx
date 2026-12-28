@@ -28,6 +28,8 @@ function KioskSession({ api, reset }: { api: Client; reset: () => void }) {
   const [active, start] = useState(false);
   const [slide, next] = useState(0);
   const reel = kioskReel(data);
+  // Ayrıntı ekranında hareketsiz kalma süresi; panelden gelmezse 90 sn.
+  const idleMs = (data?.kioskSettings?.idleSeconds ?? 90) * 1000;
   const current = reel.length ? reel[slide % reel.length] : undefined;
   useEffect(() => {
     if (!active) {
@@ -41,7 +43,7 @@ function KioskSession({ api, reset }: { api: Client; reset: () => void }) {
       return () => clearTimeout(timer);
     }
     let timer: ReturnType<typeof setTimeout>;
-    const touch = () => { clearTimeout(timer); timer = setTimeout(reset, 90000); };
+    const touch = () => { clearTimeout(timer); timer = setTimeout(reset, idleMs); };
     touch();
     window.addEventListener('pointerdown', touch);
     window.addEventListener('keydown', touch);
@@ -50,7 +52,7 @@ function KioskSession({ api, reset }: { api: Client; reset: () => void }) {
       window.removeEventListener('pointerdown', touch);
       window.removeEventListener('keydown', touch);
     };
-  }, [active, reset]);
+  }, [active, reset, idleMs]);
   if (active && data) return <GuestMenu menu={data} api={api} reset={reset} />;
   const cover = data?.style.cover;
   return <main className="p7 full kiosk">
@@ -63,7 +65,8 @@ function KioskSession({ api, reset }: { api: Client; reset: () => void }) {
     <div className="card stack">
       <h1>{data?.name ?? 'Kiosk'}</h1>
       {error ? <p role="alert">{error} <button onClick={refresh}>Yenile</button></p>
-        : !data ? 'Menü hazırlanıyor…' : !data.open ? 'Mutfak şu an kapalı.'
+        : !data ? 'Menü hazırlanıyor…' : data.kioskSettings?.outOfService ? 'Hizmet dışı. Siparişinizi kasadan verebilirsiniz.'
+          : !data.open ? 'Mutfak şu an kapalı.'
           : <button className="go" onClick={() => start(true)}>Siparişe başla</button>}
     </div>
   </main>;

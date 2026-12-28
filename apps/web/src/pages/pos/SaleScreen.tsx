@@ -195,7 +195,7 @@ export function SaleScreen({
   // M33: favori ürün varsa "Favoriler" sekmesi.
   const hasFavorites = useMemo(() => items.some((i) => i.favorite), [items]);
   const categoryNames = useMemo(() => new Map(categories.map((c) => [c.id, c.name])), [categories]);
-  const methods = useMemo(() => pkg?.paymentMethods ?? [], [pkg]);
+  const allMethods = useMemo(() => pkg?.paymentMethods ?? [], [pkg]);
   const groupMap = useMemo(() => new Map(localizeGroups(pkg?.optionGroups ?? [], language).map((g) => [g.id, g])), [pkg, language]);
   const notePresets = useMemo(() => pkg?.notePresets ?? [], [pkg]);
   // u-sadakat-qr 9: kapsamlı not yalnız kendi ürün/kategorisinde; adisyon geneli notunda kapsamsızlar.
@@ -215,6 +215,16 @@ export function SaleScreen({
     } };
   }, [baseMenu, areaId, language]);
   const ticket = useTicket(api, itemMap, ticketOpts, groupMap, initialTicket, catalog);
+  // Geçici sunucu hatasında sonucu belirsiz ödemeyi yerel ödeme gibi kaydetme.
+  const directServer = opsState.canRetry && online && rt.hub.route !== 'hub' && !ticket.queued && !ticket.server?.localOnly;
+  const restricted = opsState.paymentRestrictions;
+  const waitingForAccess = restricted == null;
+  const methods = useMemo(() => {
+    if (waitingForAccess) return [];
+    if (!restricted?.length) return allMethods;
+    const closed = new Set(restricted);
+    return allMethods.filter(m => !closed.has(m.id));
+  }, [allMethods, restricted, waitingForAccess]);
   const view = ticket.view;
   const lines = view?.lines ?? NO_LINES;
 
@@ -1143,6 +1153,12 @@ export function SaleScreen({
     api,
     server: ticket.server,
     methods,
+    shortcutCatalog: allMethods,
+    methodNotice: waitingForAccess
+      ? tr('Ödeme yetkileri doğrulanamadı. Bağlantıyı kontrol edin.', 'Payment permissions unavailable. Check the connection.')
+      : allMethods.length && !methods.length
+        ? tr('Bu hesapla kullanabileceğiniz bir ödeme yöntemi yok.', 'No payment method is available for this account.')
+        : undefined,
     settings: cfg?.version === 'yerel' ? undefined : settings,
     ops: opsCtl.ops,
     can: cfg?.can as Record<string, unknown> | undefined,
@@ -1153,12 +1169,14 @@ export function SaleScreen({
     payAllowed,
     isDraft: (l) => (opsCtl.available ? opsCtl.isDraft(l) : false),
     run: ticket.run,
-    runPay: ticket.runPay,
+    runPay: directServer
+      ? (cmd, opts) => ticket.runPay(cmd, { ...opts, cashFallback: false })
+      : ticket.runPay,
     prepareExternal: ticket.prepareExternal, cancelExternal: ticket.cancelExternal,
     hubOutdated: rt.hub.route === 'hub' && rt.hub.mirror.hub?.cloudReservations !== true,
     resolveTicket: id => rt.engine.ticketAlias(id),
     resolveLine: id => rt.engine.alias(id),
-    queue: { active: queueActive, hubCash: rt.hub.route === 'hub', onlineHold: rt.hub.onlineHoldReady, shared: rt.hub.role === 'hub' || rt.hub.route === 'hub', allowCash: rt.policy.allowCash && drawerOk && !missingPrice, cardLater: rt.policy.enabled && rt.policy.cardLater && !missingPrice && rt.hub.role !== 'client' && !rt.hub.needsPaymentCheck, cashBlock: missingPrice ?? cashBlock },
+    queue: { active: queueActive, hubCash: rt.hub.route === 'hub', onlineHold: rt.hub.onlineHoldReady, shared: rt.hub.role === 'hub' || rt.hub.route === 'hub', allowCash: rt.policy.allowCash && drawerOk && !missingPrice, cardLater: !directServer && rt.policy.enabled && rt.policy.cardLater && !missingPrice && rt.hub.role !== 'client' && !rt.hub.needsPaymentCheck, cashBlock: missingPrice ?? cashBlock },
     onDrawerStatus: (open: boolean) => rt.noteDrawer(open ? 'open' : 'closed'),
     view: queueActive ? (view as Ticket | null) : null,
     adopt: ticket.adopt,

@@ -1,6 +1,6 @@
 import { readDemo } from '../../components/DemoNotice';
-import { Alert, Button, FormControl, FormControlLabel, FormLabel, Link, MenuItem, Radio, RadioGroup, Stack, TextField, Typography } from '@mui/material';
-import { FormEvent, useState } from 'react';
+import { Alert, Box, Button, FormControl, FormControlLabel, FormLabel, Link, MenuItem, Radio, RadioGroup, Stack, TextField, Typography } from '@mui/material';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 
 import { ErrorAlert } from '../../components/common';
@@ -58,6 +58,15 @@ function SignupPageForm() {
   const [touched, setTouched] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  // Robot kayıtlara karşı: sunucunun imzaladığı açılış zamanı ve ekranda görünmeyen alan.
+  // Zaman alınamazsa kayıt yine yapılır; istek sınırı sunucuda geçerlidir.
+  const [formToken, setFormToken] = useState<string>();
+  const trap = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    let live = true;
+    api.get<{ formToken: string }>('/auth/signup/form', { account: false }).then((form) => { if (live) setFormToken(form.formToken); }, () => undefined);
+    return () => { live = false; };
+  }, [api]);
   const errors = validateSignup(v);
   const set = (k: keyof typeof v) => (e: { target: { value: string } }) => setV({ ...v, [k]: e.target.value });
   const show = (k: string) => (touched ? errors[k] : undefined);
@@ -80,6 +89,8 @@ function SignupPageForm() {
         sector: v.sector || undefined,
         businessModel: model,
         ...consentBody(consent),
+        ...(formToken ? { formToken } : {}),
+        referralNote: trap.current?.value ?? '',
       });
       savePlanIntent(intent);
       // Bu telefonla daha önce deneme kullanıldıysa hesap denemesiz (salt okunur) açılır;
@@ -94,6 +105,9 @@ function SignupPageForm() {
   return (
     <AuthShell title={t('Ücretsiz deneyin')} subtitle={t('14 gün boyunca bütün özellikler açık. Kart bilgisi istemiyoruz.')} wide>
       <form onSubmit={submit} noValidate>
+        <Box aria-hidden="true" sx={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)' }}>
+          <input ref={trap} name="referralNote" type="text" tabIndex={-1} autoComplete="off" defaultValue="" />
+        </Box>
         <ErrorAlert error={error} />
         <Stack spacing={2}>
           <Typography variant="h6" component="h2">

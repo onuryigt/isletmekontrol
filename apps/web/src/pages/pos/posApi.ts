@@ -201,9 +201,11 @@ export function createPosApi(deps: PosApiDeps) {
     createAccount: (body: { name: string; surname: string; phone: string }) => api.post<unknown>('/pos/accounts', body, staff()),
     topUp: (id: string, amount: number) => api.post<{ id: string; qr: string; amount: number; status: string }>('/pos/accounts/' + encodeURIComponent(id) + '/top-up', { amount }, staff()),
     topUpStatus: (id: string) => api.get<{ status: string }>('/pos/balance-requests/' + encodeURIComponent(id), staff()),
+    matchAccount: (id: string, body: { tickets?: string[] }) => api.post<{ matched: number }>(
+      `/pos/accounts/${encodeURIComponent(id)}/match`, body, staff()),
     openAccountTickets: (id: string) => api.get<{
-      items: { id: string; remaining: number; due: number }[];
-      totals: { balance: number };
+      items: { id: string; remaining: number; due: number; ticketNumber?: number | null; at?: string }[];
+      totals: { balance: number; advance?: number; unmatched?: number; due?: number };
       truncated: boolean;
     }>(`/pos/accounts/${encodeURIComponent(id)}/open-tickets`, staff()),
     collectionResult: (id: string) => api.get<{ recorded: false } | { recorded: true; kind: 'COLLECTION'; partyId: string; net: number; reversed?: boolean }>(

@@ -8,7 +8,7 @@ import { useSession } from './session';
 import { readKurus } from './numberInput';
 import { t as translate, tx } from '../i18n';
 
-export const ACCOUNTING_INVALIDATE = ['accounting-periods', 'accounting-period', 'accounting-preview', 'accounting-maps', 'accounting-journal', 'fixed-assets', 'fixed-asset', 'fixed-asset-lines'];
+export const ACCOUNTING_INVALIDATE = ['accounting-periods', 'accounting-period', 'accounting-preview', 'accounting-maps', 'accounting-journal', 'accounting-batches', 'fixed-assets', 'fixed-asset', 'fixed-asset-lines'];
 export const ACCOUNTING_READERS = ['FINANCE_VIEW', 'FINANCE_MANAGE'] as const;
 export const ACCOUNTING_PATH = '/panel/finans/muhasebe-kapanisi';
 
@@ -187,10 +187,26 @@ export interface JournalPreview {
   entryCount: number;
   entries: JournalEntry[];
   trial: TrialRow[];
+  /** Belgelerin muhasebeye geçme sayıları; eski sunucuda yok. */
+  exportCounts?: { none: number; exported: number; changed: number; removed: number };
+  removedDocuments?: { id: string; documentNo: string; documentDate: string; grandTotal: number; status: string; deleted: boolean; exportedAt: string }[];
 }
 
-export const useJournal = (businessId: string | undefined, from: string, to: string, enabled: boolean, salesBasis: 'INVOICE' | 'TICKET' = 'INVOICE') =>
-  useAcc<JournalPreview>('accounting-journal', `/accounting/journal${qs({ businessId, from, to, ...(salesBasis === 'TICKET' ? { salesBasis } : {}) })}`, !!businessId && enabled);
+export interface JournalBatch {
+  batchId: string;
+  layout: string;
+  exportedAt: string;
+  exportedByName: string | null;
+  documentCount: number;
+  from: string;
+  to: string;
+}
+
+export const useJournalBatches = (businessId: string, enabled: boolean) =>
+  useAcc<{ items: JournalBatch[]; canUnmark: boolean }>('accounting-batches', `/accounting/journal/batches${qs({ businessId })}`, enabled);
+
+export const useJournal = (businessId: string | undefined, from: string, to: string, enabled: boolean, salesBasis: 'INVOICE' | 'TICKET' = 'INVOICE', documents: 'ALL' | 'NEW' = 'ALL') =>
+  useAcc<JournalPreview>('accounting-journal', `/accounting/journal${qs({ businessId, from, to, ...(salesBasis === 'TICKET' ? { salesBasis } : {}), ...(documents === 'NEW' ? { documents } : {}) })}`, !!businessId && enabled);
 
 // --- Demirbaşlar ---
 

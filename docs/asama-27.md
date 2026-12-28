@@ -3,7 +3,12 @@
 Onur'un 12 Aralık notu: satış ve kasa bağlantısı herkese hazır kurulu
 gelmesin; müşteri isterse ve kasası uygunsa sonradan açılan bir özellik
 olsun. Bu aşamada özellikleri açılıp kapanan **modüller** hâline getiren
-altyapı kuruldu. İlk modül **Satış ve kasa**; yeni hesaplarda kapalı gelir.
+altyapı kuruldu. İlk modül **Satış ve kasa**.
+
+> **Güncel (28 Aralık 2026):** yeni açılan hesapta Satış ve kasa ile Satış
+> ekranı açık gelir (`apps/api/src/accounts/provision.ts`). Yapay zekâ kapalı
+> gelir, kurulum sihirbazında sorulur. Önceden açılmış hesaplar değişmez.
+> Aşağısı ilk hâli anlatır.
 
 ## Ne değişti
 
