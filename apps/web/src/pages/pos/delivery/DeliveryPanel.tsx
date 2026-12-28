@@ -75,10 +75,17 @@ function Config({ api, section, download, upload, businessId }: { businessId?: s
   const [notice, setNotice] = useState('');
   async function save(path: string, body: unknown) {
     setNotice('');
-    try { const r = await api.post(path, body); await refresh(); const filled = (r as { filled?: number } | null)?.filled;
+    try {
+      const r = await api.post(path, body);
+      await refresh();
+      const filled = (r as { filled?: number } | null)?.filled;
       setNotice(path === '/commission' && filled && Number.isSafeInteger(filled) && filled > 0
-        ? translate('Komisyon kaydedildi. {n} siparişin eksik oranı tamamlandı.', { n: filled }) : saveNotice(r)); }
-    catch (e) { setError(errorText(e)); }
+        ? translate('Komisyon kaydedildi. {n} siparişin eksik oranı tamamlandı.', { n: filled }) : saveNotice(r));
+      return true;
+    } catch (e) {
+      setError(errorText(e));
+      return false;
+    }
   }
   if (!p) return error ? <p role="alert">{error}</p> : <Loading />;
   return <>

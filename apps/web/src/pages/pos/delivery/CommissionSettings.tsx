@@ -18,7 +18,8 @@ export function CommissionSettings({ platform, commission, save }: {
   return <form className="stack" onSubmit={async event => {
     event.preventDefault();
     if (saving.current) return;
-    const data = new FormData(event.currentTarget);
+    const form = event.currentTarget;
+    const data = new FormData(form);
     const value = String(data.get('rate') ?? '').trim();
     const bp = Math.round(Number(value.replace(',', '.')) * 100);
     if (!missing && (!/^\d{1,3}([,.]\d{1,2})?$/.test(value) || bp > 10000)) {
@@ -29,8 +30,16 @@ export function CommissionSettings({ platform, commission, save }: {
     setError('');
     saving.current = true;
     setPending(true);
-    try { await save('/commission', { platform, rateBp: missing ? null : bp, ...(from ? { from } : {}) }); }
-    finally { saving.current = false; setPending(false); }
+    try {
+      const saved = await save('/commission', { platform, rateBp: missing ? null : bp, ...(from ? { from } : {}) });
+      if (saved) {
+        form.reset();
+        setMissing(false);
+      }
+    } finally {
+      saving.current = false;
+      setPending(false);
+    }
   }}>
     <strong>{t('Bugünkü komisyon')} · {percent(commission.rateBp)}</strong>
     <label>{t('Yeni komisyon (%)')}<input name="rate" inputMode="decimal" placeholder={t('Örn. 12,75')} disabled={missing || pending} required={!missing} onChange={() => setError('')} /></label>

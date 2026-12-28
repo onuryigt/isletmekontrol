@@ -9,7 +9,7 @@ import { bridgeChannels, carriers, type Panel, type Client, type Platform, type 
 import { ProductHours } from './ProductHours';
 import { searchKey } from '../../../lib/searchKey';
 
-export type SettingsProps = { p: Panel; save: (path: string, body: unknown) => Promise<void> };
+export type SettingsProps = { p: Panel; save: (path: string, body: unknown) => Promise<boolean | void> };
 const checked = (f: FormData, k: string) => f.has(k);
 const number = (f: FormData, k: string) => Number(f.get(k));
 const field = (f: FormData, k: string) => String(f.get(k) ?? '').trim();

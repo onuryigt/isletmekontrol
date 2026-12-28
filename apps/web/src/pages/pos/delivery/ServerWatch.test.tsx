@@ -132,6 +132,29 @@ describe('Dönem komisyonu', () => {
       await setLanguage(previous, { remember: false });
     }
   });
+  it.each([true, false])('başarısız işlem taslağı korur, başarı sonrası aynı dönem tekrar gönderilmez (bilinmiyor: %s)', async missing => {
+    const { save } = mount({ commission });
+    save.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const rate = screen.getByLabelText('Yeni komisyon (%)');
+    const date = screen.getByLabelText('Başlangıç tarihi');
+    const unknown = screen.getByLabelText('Oranı bilinmiyor olarak işaretle');
+    const button = screen.getByText('Komisyonu kaydet');
+    fireEvent.change(rate, { target: { value: '12,75' } });
+    fireEvent.change(date, { target: { value: '2027-04-02' } });
+    if (missing) fireEvent.click(unknown);
+    await act(async () => { fireEvent.click(button); });
+    expect(rate).toHaveValue('12,75');
+    expect(date).toHaveValue('2027-04-02');
+    expect((unknown as HTMLInputElement).checked).toBe(missing);
+    await act(async () => { fireEvent.click(button); });
+    expect(unknown).not.toBeChecked();
+    expect(rate).toBeEnabled();
+    expect(rate).toHaveValue('');
+    expect(date).toHaveValue('');
+    await act(async () => { fireEvent.click(button); });
+    expect(save).toHaveBeenCalledTimes(2);
+  });
+
   it('bağlantıyı kaydetmek oranı değiştirmez', () => {
     const { save } = mount({ commission });
     expect(screen.getByText(/Bugünkü komisyon · Oran girilmedi/)).toBeVisible();
