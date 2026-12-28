@@ -9,6 +9,7 @@
  * PDF) doldurulabilir; okunan kalemler kullanıcı kaydedene kadar hiçbir
  * yere yazılmaz. Fatura satırı eşleşmeleri kalemlere kendiliğinden uygulanır.
  */
+import { useSafePost } from '../../../lib/safePost';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import {
@@ -30,11 +31,11 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { ConfirmDialog, ErrorAlert, PageHeader } from '../../../components/common';
 import { applyMultiplier, type ReadDraft, type ReadResult, type ResolvedMatch, type UploadResult, useInvoiceReader } from '../../../lib/ebelge';
-import { kurusOf, type PaymentMethodKey, shiftDay, tlInput, useFinanceCategories } from '../../../lib/finance';
+import { FINANCE_READERS, kurusOf, type PaymentMethodKey, shiftDay, tlInput, useFinanceCategories } from '../../../lib/finance';
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import {
   changeLabel,
@@ -58,7 +59,7 @@ import {
   useVatGroups,
 } from '../../../lib/ledger';
 import { can, canAny } from '../../../lib/permissions';
-import { useAccountMutation } from '../../../lib/queries';
+import { useSaveWithDocument } from '../SaveWithDocument';
 import { useAccess, useSession } from '../../../lib/session';
 import { useProductLookup, useWarehouses } from '../../../lib/stock';
 import { ProductPicker, unitsOfFamily } from '../stock/common';
@@ -85,6 +86,7 @@ interface LineDraft {
   /** Stok kartı (50. aşama); boşsa kalem stoğa işlenmez. */
   stockProductId: string;
   stockUnitId: string;
+  stockLinkCleared?: boolean;
 }
 
 interface Draft {
@@ -135,18 +137,20 @@ export function unitPriceInput(kurus: number): string {
 
 /** Tam sayfa formda yazılan yeni belge tarayıcıda saklanır; sayfa kapanırsa geri yüklenebilir. */
 const draftKey = (accountId: string | null, kind: string) => `ik.invoiceDraft.${accountId ?? '-'}.${kind}`;
-function readStoredDraft(key: string): { d: Draft; incomingId: string | null; savedAt: string } | null {
+function readStoredDraft(key: string): { d: Draft; incomingId: string | null; savedAt: string; requestId?: string; raw: string } | null {
   try {
     const raw = localStorage.getItem(key);
     if (!raw) return null;
-    const v = JSON.parse(raw) as { d?: Draft; incomingId?: string | null; savedAt?: string };
-    return v?.d && Array.isArray(v.d.lines) ? { d: v.d, incomingId: v.incomingId ?? null, savedAt: v.savedAt ?? '' } : null;
+    const v = JSON.parse(raw) as { d?: Draft; incomingId?: string | null; savedAt?: string; requestId?: unknown };
+    return v?.d && Array.isArray(v.d.lines) ? { raw, d: v.d, incomingId: v.incomingId ?? null, savedAt: v.savedAt ?? '', requestId: typeof v.requestId === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v.requestId) ? v.requestId : undefined } : null;
   } catch {
     return null;
   }
 }
-function clearStoredDraft(key: string) {
+function clearStoredDraft(key: string, expected: string | null) {
   try {
+    // Kayıt beklenirken başka pencerede yazılan taslağı silme.
+    if (!expected || localStorage.getItem(key) !== expected) return;
     localStorage.removeItem(key);
   } catch {
     // Tarayıcı depolaması kapalıysa saklanmış taslak da yoktur.
@@ -251,6 +255,8 @@ export function InvoiceFormDialog(props: {
       allocations: {},
     };
   });
+  const recorded = useRef(false);
+  const lastDraft = useRef<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
@@ -260,16 +266,45 @@ export function InvoiceFormDialog(props: {
   const [importInfo, setImportInfo] = useState<{ severity: 'success' | 'warning' | 'info'; text: string; warnings: string[] } | null>(null);
   const [importError, setImportError] = useState<unknown>(null);
   const [importing, setImporting] = useState(false);
+  const [matching, setMatching] = useState(false);
+  const latestDraft = useRef(d);
+  useLayoutEffect(() => { latestDraft.current = d; }, [d]);
+  const originalLines = useRef(d.lines);
   const storeKey = draftKey(accountId, props.initial?.kind ?? 'PURCHASE');
+  const safe = useSafePost({
+    keepAfterSuccess: true,
+    onHold: id => {
+      if (!page || invoice || !lastDraft.current || recorded.current) return;
+      try {
+        if (localStorage.getItem(storeKey) !== lastDraft.current) return;
+        const snapshot = JSON.stringify({ ...JSON.parse(lastDraft.current), requestId: id });
+        localStorage.setItem(storeKey, snapshot);
+        lastDraft.current = snapshot;
+      } catch { /* Depolama kapalıysa kimlik yalnız açık formda kalır. */ }
+    },
+  });
   const [stored, setStored] = useState(() => (page && !invoice ? readStoredDraft(storeKey) : null));
   const set = (patch: Partial<Draft>) => {
+    if (recorded.current) return;
     setDirty(true);
     setD((x) => ({ ...x, ...patch }));
   };
-  const setLine = (key: number, patch: Partial<LineDraft>) => set({ lines: d.lines.map((l) => (l.key === key ? { ...l, ...patch } : l)) });
+  const setLine = (key: number, patch: Partial<LineDraft>) => set({ lines: d.lines.map(l => {
+    if (l.key !== key) return l;
+    if (l.stockProductId && patch.productName !== undefined && patch.productName.trim() !== l.productName.trim()) {
+      return { ...l, ...patch, stockProductId: '', stockUnitId: '', stockLinkCleared: true };
+    }
+    return { ...l, ...patch };
+  }) });
 
   const branch = props.branches.find((b) => b.id === d.branchId);
-  const businessId = branch?.businessId ?? invoice?.businessId;
+  const businessId = invoice?.businessId ?? branch?.businessId;
+  const branchOptions = !invoice ? writable : branch ? props.branches : [{
+    id: invoice.branchId, name: invoice.branchName, businessId: invoice.businessId, businessName: '', canManage: false,
+  }];
+  const counters = props.branches.filter(b => b.id !== d.branchId && b.businessId === businessId);
+  const keptCounter = invoice?.partyType === 'BRANCH' && !!invoice.counterBranchId &&
+    d.counterBranchId === invoice.counterBranchId && d.counterBranchId !== d.branchId;
   const money = isMoneyKind(d.kind);
   const hasParty = d.partyType !== 'BRANCH';
   const groups = useVatGroups(businessId);
@@ -278,13 +313,26 @@ export function InvoiceFormDialog(props: {
   const hintOf = (name: string) => hints.data?.items.find((h) => h.productName.toLocaleLowerCase('tr-TR') === name.trim().toLocaleLowerCase('tr-TR'));
   const expenseOk = d.kind === 'PURCHASE' && d.partyType === 'SUPPLIER' && !d.isReturn;
   // cari2: tahsilatta verilen iskonto da bir gider kategorisine yazılır.
-  const categories = useFinanceCategories(businessId, false, expenseOk || (d.kind === 'COLLECTION' && !!d.settlementOn));
-  // Stok bağlantısı (50. aşama): tedarikçiden alış faturası, stok modülü açık ve stok yetkisi varsa.
   const { data: access } = useAccess();
-  const stockOk = expenseOk && canAny(access, ['STOCK_VIEW', 'STOCK_ENTRY']) && !invoice?.stockTransferId;
-  const stockWarehouses = useWarehouses({}, stockOk);
-  const stockLookup = useProductLookup(businessId, stockOk && !!d.stockWarehouseId);
-  const branchWarehouses = (stockWarehouses.data?.items ?? []).filter((w) => !w.archived && w.branchId === d.branchId);
+  const categoryVisible = expenseOk || (d.kind === 'COLLECTION' && !!d.settlementOn);
+  const readCategories = canAny(access, FINANCE_READERS);
+  const categories = useFinanceCategories(businessId, false, categoryVisible && readCategories);
+  // Stok bağlantısı (50. aşama): tedarikçiden alış faturası, stok modülü açık ve stok yetkisi varsa.
+  const readStock = expenseOk && canAny(access, ['STOCK_VIEW', 'STOCK_ENTRY']) && !invoice?.stockTransferId;
+  const stockWarehouses = useWarehouses({}, readStock);
+  const outsideScope = stockWarehouses.isSuccess && Array.isArray(stockWarehouses.data.branches) &&
+    !stockWarehouses.data.branches.some(b => b.id === d.branchId);
+  const stockOk = readStock && !(invoice && outsideScope);
+  const preserveStock = !!invoice && !stockOk && (!!invoice.stockWarehouseId || invoice.lines.some(l => l.stockProductId));
+  const branchWarehouses = (stockWarehouses.data?.items ?? []).filter((w) => !w.archived && w.branchId === d.branchId && w.businessId === businessId);
+  const activeCategories = readCategories ? (categories.data?.items ?? []).filter(c => !c.archivedAt && c.businessId === businessId) : [];
+  // Kayıtlı ve değişmeyen kategori korunur. Yerel taslak yeni seçim sayılır.
+  const warehouseMissing = stockOk && !!d.stockWarehouseId && !branchWarehouses.some(w => w.id === d.stockWarehouseId);
+  const keptCategory = !!invoice?.expenseCategoryId && invoice.expenseCategoryId === d.expenseCategoryId;
+  const categoryMissing = categoryVisible && !!d.expenseCategoryId && !activeCategories.some(c => c.id === d.expenseCategoryId);
+  const warehouseBlocked = stockOk && !!d.stockWarehouseId && (warehouseMissing || stockWarehouses.isError);
+  const categoryBlocked = categoryVisible && !keptCategory && !!d.expenseCategoryId && (categoryMissing || categories.isError);
+  const stockLookup = useProductLookup(businessId, stockOk && !!d.stockWarehouseId && !warehouseBlocked);
   const stockProducts = stockLookup.data?.items ?? [];
   const stockUnits = stockLookup.data?.units ?? [];
   const { api } = useSession();
@@ -382,6 +430,7 @@ export function InvoiceFormDialog(props: {
         setImportInfo({ severity: 'warning', text: translate('{documentNo} numaralı e-Fatura zaten bir faturaya aktarılmış. Aynı faturayı ikinci kez girmeyin.', { documentNo: r.incoming.documentNo }), warnings: [] });
         return;
       }
+      if (recorded.current) return;
       setIncomingId(r.incoming.status === 'NEW' ? r.incoming.id : null);
       await fillFrom(r.draft, r.party, translate("e-Fatura XML'i"));
     } catch (e) {
@@ -398,9 +447,10 @@ export function InvoiceFormDialog(props: {
       const form = new FormData();
       form.append('file', f);
       const r = await api.upload<ReadResult>(`/finance/invoice-reader/read?businessId=${businessId}`, form);
+      if (recorded.current) return;
       await fillFrom(r.draft, r.party, r.via === 'XML' ? translate("e-Fatura XML'i") : translate('Belge okuyucu'));
       // Okunan görsel ya da PDF faturaya belge olarak da eklenir.
-      if (r.via === 'READER' && !file) setFile(f);
+      if (!recorded.current && r.via === 'READER') setFile(previous => previous ?? f);
     } catch (e) {
       setImportError(e);
     } finally {
@@ -408,26 +458,39 @@ export function InvoiceFormDialog(props: {
     }
   };
   const applyMatchesNow = async () => {
+    if (matching || importing) return;
+    setMatching(true);
     setImportError(null);
+    setImportInfo(null);
     try {
       const r = await resolveMatches(d.lines, { partyId: d.partyId });
-      set({ lines: r.lines });
+      // Yavaş yanıt, kullanıcının değiştirdiği satırları geri almasın.
+      const latest = latestDraft.current;
+      if (latest.lines !== d.lines || latest.branchId !== d.branchId || latest.partyId !== d.partyId) return;
+      setD(current => current.lines === d.lines && current.branchId === d.branchId && current.partyId === d.partyId
+        ? { ...current, lines: r.lines } : current);
+      setDirty(true);
       setImportInfo({ severity: r.applied ? 'success' : 'info', text: r.applied ? translate('{applied} kalem stok kartına eşlendi.', { applied: r.applied }) : translate('Eşleşen kalem bulunamadı. Stok kartlarını elle seçebilir, eşleşmeyi fatura satırı eşleşmelerine ekleyebilirsiniz.'), warnings: [] });
     } catch (e) {
       setImportError(e);
+    } finally {
+      setMatching(false);
     }
   };
 
   // Tam sayfa yeni belge: yazılanlar tarayıcıda saklanır, sayfadan çıkarken uyarılır.
   useEffect(() => {
-    if (!page || invoice || !dirty) return;
+    if (!page || invoice || !dirty || recorded.current) return;
     try {
-      localStorage.setItem(storeKey, JSON.stringify({ d, incomingId, savedAt: new Date().toISOString() }));
+      const requestId = safe.reserve('/finance/invoices');
+      const snapshot = JSON.stringify({ d, incomingId, requestId, savedAt: new Date().toISOString() });
+      localStorage.setItem(storeKey, snapshot);
+      lastDraft.current = snapshot;
     } catch {
       // Depolama doluysa ya da kapalıysa saklanmaz; form yine çalışır.
     }
-  }, [page, invoice, dirty, d, incomingId, storeKey]);
-  useEffect(() => {
+  }, [page, invoice, dirty, d, incomingId, storeKey, safe]);
+  useLayoutEffect(() => {
     if (!page || !dirty) return;
     const warn = (e: BeforeUnloadEvent) => {
       e.preventDefault();
@@ -486,22 +549,38 @@ export function InvoiceFormDialog(props: {
     });
   };
 
-  const save = useAccountMutation(async (api, body: Record<string, unknown>) => {
-    const saved = invoice ? await api.patch<InvoiceDetail>(`/finance/invoices/${invoice.id}`, body) : await api.post<InvoiceDetail>('/finance/invoices', body);
-    if (file && saved?.id) {
-      const form = new FormData();
-      form.append('file', file);
-      await api.upload(`/finance/documents/INVOICE/${saved.id}`, form);
-    }
-    if (incomingId && saved?.id && saved.kind === 'PURCHASE') {
-      try {
-        await api.post(`/finance/e-belge/incoming/${incomingId}/link`, { invoiceId: saved.id });
-      } catch {
-        // Fatura kaydedildi; bağlantı kurulamazsa gelen e-Fatura listede bekler, oradan yok sayılabilir.
+  const save = useSaveWithDocument<InvoiceDetail>({
+    waitFor: invoice ? 'ledger-invoice' : undefined,
+    file,
+    path: id => `/finance/documents/INVOICE/${id}`,
+    documentLink: id => `/panel/finans/faturalar?belge=${encodeURIComponent(id)}`,
+    invalidate: [...LEDGER_INVALIDATE, 'einvoice-incoming', 'einvoice-detail'],
+    onClose: props.onClose,
+    onRecorded: () => {
+      recorded.current = true;
+      setDirty(false);
+    },
+    onDone: (saved) => {
+      props.onSaved?.(saved);
+      if (!page || !props.onSaved) props.onClose();
+    },
+    write: async (api, body) => {
+      const writing = invoice ? api.patch<InvoiceDetail>(`/finance/invoices/${invoice.id}`, body) : safe.post<InvoiceDetail>(api, '/finance/invoices', body);
+      const submitted = lastDraft.current;
+      const saved = await writing;
+      if (page && !invoice && saved?.id && submitted) clearStoredDraft(storeKey, submitted);
+      return saved;
+    },
+    afterWrite: async (api, saved) => {
+      if (incomingId && saved?.id && saved.kind === 'PURCHASE') {
+        try {
+          await api.post(`/finance/e-belge/incoming/${incomingId}/link`, { invoiceId: saved.id });
+        } catch {
+          // Fatura kaydedildi; bağlantı kurulamazsa gelen e-Fatura listede bekler, oradan yok sayılabilir.
+        }
       }
-    }
-    return saved;
-  }, [...LEDGER_INVALIDATE, 'einvoice-incoming', 'einvoice-detail']);
+    },
+  });
 
   const pickKind = (kind: InvoiceKind) => {
     const types = PARTY_TYPES_OF[kind];
@@ -539,11 +618,12 @@ export function InvoiceFormDialog(props: {
   };
 
   const choice = paymentChoice(meta, d.paymentMethod, paymentMethod => set({ paymentMethod }));
+  const saveBlocked = save.isPending || importing || matching || warehouseBlocked || categoryBlocked || (money && !choice.valid);
   const submit = (send: boolean) => {
-    if (save.isPending || (money && !choice.valid)) return;
-    if (!d.branchId) return setError(translate('Şubeyi seçin.'));
+    if (saveBlocked) return;
+    if (invoice ? invoice.branchId !== d.branchId : !writable.some(b => b.id === d.branchId)) return setError(translate('Şubeyi seçin.'));
     if (hasParty && !d.partyId) return setError(translate('{tur} seçin.', { tur: translate(PARTY_TYPE_LABEL[d.partyType]) }));
-    if (!hasParty && !d.counterBranchId) return setError(translate('Karşı şubeyi seçin.'));
+    if (!hasParty && !keptCounter && !counters.some(b => b.id === d.counterBranchId)) return setError(translate('Karşı şubeyi seçin.'));
     if (!d.documentDate) return setError(translate('Belge tarihini seçin.'));
     if (!money && !d.documentNo.trim()) return setError(translate('Belge numarasını yazın.'));
     if (d.dueDate && d.dueDate < d.documentDate) return setError(translate('Vade tarihi belge tarihinden önce olamaz.'));
@@ -585,6 +665,7 @@ export function InvoiceFormDialog(props: {
       for (let i = 0; i < d.lines.length; i += 1) {
         const l = d.lines[i];
         const p = parsed[i];
+        const linked = preserveStock && l.stockProductId ? originalLines.current.find(line => line.key === l.key) : undefined;
         const no = translate('{n}. kalem', { n: i + 1 });
         if (!l.productName.trim()) return setError(translate('{no}: ürün adını yazın.', { no }));
         if (p.quantity === null) return setError(translate('{no}: miktar geçersiz (en çok üç ondalık hane).', { no }));
@@ -603,13 +684,15 @@ export function InvoiceFormDialog(props: {
           discount: p.discount,
           otv: p.otv,
           tagIds: l.tags.map((t) => t.id),
-          ...(stockOk ? { stockProductId: d.stockWarehouseId && l.stockProductId ? l.stockProductId : null, stockUnitId: d.stockWarehouseId && l.stockProductId && l.stockUnitId ? l.stockUnitId : null } : {}),
+          ...(stockOk ? { stockProductId: d.stockWarehouseId && l.stockProductId ? l.stockProductId : null, stockUnitId: d.stockWarehouseId && l.stockProductId && l.stockUnitId ? l.stockUnitId : null }
+            : linked?.stockProductId ? { stockProductId: linked.stockProductId, stockUnitId: linked.stockUnitId || null } : {}),
         });
       }
       const rounding = signedKurus(d.rounding);
       if (rounding === null || Math.abs(rounding) > 100) return setError(translate('Yuvarlama farkı en çok 1,00 TL olabilir.'));
       if (d.kind !== 'DISPATCH' && calc.grandTotal <= 0) return setError(translate('Belge toplamı sıfır olamaz.'));
-      body.lines = lines;
+      // Sunucu satırları yeniden yazar. Başlık düzeltmesi görünmeyen stok bağını silmemeli.
+      if (!preserveStock || d.lines !== originalLines.current) body.lines = lines;
       body.discount = kurusOf(d.discount) ?? 0;
       body.shipping = kurusOf(d.shipping) ?? 0;
       body.shippingVatRate = Number(d.shippingVatRate) || 0;
@@ -619,17 +702,12 @@ export function InvoiceFormDialog(props: {
       if (stockOk) body.stockWarehouseId = d.stockWarehouseId || null;
     }
     setError(null);
-    save.mutate(body, {
-      onSuccess: (saved) => {
-        if (page && !invoice) clearStoredDraft(storeKey);
-        props.onSaved?.(saved);
-        // Sayfa kipinde kayıttan sonra belge açılır; ayrıca listeye dönülmez.
-        if (!page || !props.onSaved) props.onClose();
-      },
-    });
+    save.mutate(body);
   };
 
-  const close = () => (dirty && !save.isPending ? setLeaving(true) : props.onClose());
+  const close = () => {
+    if (!save.isPending) dirty ? setLeaving(true) : props.onClose();
+  };
   const vatOptions = (l: LineDraft) => {
     const opts = groupItems.map((g) => ({ value: `g:${g.id}`, label: `${g.name} (%${g.rate})` }));
     if (!opts.some((o) => o.value === l.vat)) opts.push({ value: l.vat, label: l.vat.startsWith('r:') ? `%${l.vat.slice(2)}` : translate('Arşivli KDV grubu') });
@@ -638,9 +716,15 @@ export function InvoiceFormDialog(props: {
   const kindLabel = KIND_OPTIONS.find((k) => k.key === d.kind)?.label ?? '';
 
   const leave = () => {
-    if (page && !invoice) clearStoredDraft(storeKey);
+    if (page && !invoice) clearStoredDraft(storeKey, lastDraft.current);
     props.onClose();
   };
+  const categoryWarning = categoryBlocked
+    ? categories.isPending ? translate('Yükleniyor…') : translate('Bu kategori kullanılamıyor. Başka bir kategori seçin veya seçimi kaldırın.')
+    : undefined;
+  const categoryOption = categoryMissing && (
+    <MenuItem disabled value={d.expenseCategoryId}>{keptCategory ? invoice?.expenseCategoryName : readCategories && categories.isPending ? translate('Yükleniyor…') : translate('Kategoriyi yeniden seçin')}</MenuItem>
+  );
   const body = (
     <Stack spacing={2} sx={{ mt: 1 }}>
       {stored && !dirty && (
@@ -652,7 +736,16 @@ export function InvoiceFormDialog(props: {
                 color="inherit"
                 size="small"
                 onClick={() => {
+                  // Diğer sekme taslağı kaydetmiş veya yerine yeni bir belge bırakmış olabilir.
+                  const latest = readStoredDraft(storeKey);
+                  if (latest?.raw !== stored.raw) {
+                    setStored(latest);
+                    return;
+                  }
                   setD({ ...stored.d, lines: stored.d.lines.map((l) => ({ ...l, key: ++lineKey })) });
+                  if (stored.requestId) {
+                    safe.resume('/finance/invoices', stored.requestId);
+                  }
                   setIncomingId(stored.incomingId);
                   setDirty(true);
                   setStored(null);
@@ -664,7 +757,7 @@ export function InvoiceFormDialog(props: {
                 color="inherit"
                 size="small"
                 onClick={() => {
-                  clearStoredDraft(storeKey);
+                  clearStoredDraft(storeKey, stored.raw);
                   setStored(null);
                 }}
               >
@@ -684,7 +777,24 @@ export function InvoiceFormDialog(props: {
             </MenuItem>
           ))}
         </TextField>
-        <FinanceBranchSelect branches={invoice ? props.branches : writable} value={d.branchId} onChange={(branchId) => set({ branchId, partyId: null, partyName: null, allocations: {} })} required fullWidth disabled={!!invoice} />
+        <FinanceBranchSelect branches={branchOptions} value={d.branchId} onChange={(branchId) => {
+          if (branchId === d.branchId) return;
+          const changedBusiness = writable.find(b => b.id === branchId)?.businessId !== businessId;
+          if (changedBusiness) {
+            setIncomingId(null);
+            setImportInfo(null);
+          }
+          set({
+            branchId, stockWarehouseId: '', counterBranchId: '', allocations: {},
+            ...(changedBusiness ? {
+              partyId: null, partyName: null, expenseCategoryId: '', tags: [],
+              lines: d.lines.map(line => {
+                const rate = rateOf(line.vat, groupItems);
+                return { ...line, tags: [], stockProductId: '', stockUnitId: '', vat: rate === null ? '' : `r:${rate}` };
+              }),
+            } : {}),
+          });
+        }} required fullWidth disabled={!!invoice || importing || matching || save.isPending} />
         {PARTY_TYPES_OF[d.kind].length > 1 && (
           <TextField select size="small" label={translate('Karşı taraf')} value={d.partyType} onChange={(e) => set({ partyType: e.target.value as PartyType, partyId: null, partyName: null })} fullWidth>
             {PARTY_TYPES_OF[d.kind].map((t) => (
@@ -708,8 +818,8 @@ export function InvoiceFormDialog(props: {
           />
         ) : (
           <TextField select size="small" label={translate('Karşı şube')} value={d.counterBranchId} onChange={(e) => set({ counterBranchId: e.target.value })} required fullWidth>
-            {props.branches
-              .filter((b) => b.businessId === businessId && b.id !== d.branchId)
+            {keptCounter && !counters.some(b => b.id === d.counterBranchId) && <MenuItem disabled value={d.counterBranchId}>{invoice.partyName}</MenuItem>}
+            {counters
               .map((b) => (
                 <MenuItem key={b.id} value={b.id}>
                   {b.name}
@@ -736,7 +846,7 @@ export function InvoiceFormDialog(props: {
       {importOk && (
         <Box role="group" aria-label={translate('Belgeden doldur')}>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}>
-            <Button component="label" size="small" variant="outlined" disabled={importing || !businessId}>
+            <Button component="label" size="small" variant="outlined" disabled={matching || importing || !businessId}>
               {translate('XML\'den aktar')}
               <input
                 type="file"
@@ -750,7 +860,7 @@ export function InvoiceFormDialog(props: {
                 }}
               />
             </Button>
-            <Button component="label" size="small" variant="outlined" disabled={importing || !businessId || reader.data?.enabled === false}>
+            <Button component="label" size="small" variant="outlined" disabled={matching || importing || !businessId || reader.data?.enabled === false}>
               {translate('Belgeden oku')}
               <input
                 type="file"
@@ -832,12 +942,14 @@ export function InvoiceFormDialog(props: {
                     select
                     size="small"
                     label={translate('İskonto gider kategorisi')}
-                    value={(categories.data?.items ?? []).some((c) => c.id === d.expenseCategoryId) ? d.expenseCategoryId : ''}
+                    disabled={!readCategories && keptCategory}
+                    value={d.expenseCategoryId} error={categoryBlocked && !categories.isPending}
                     onChange={(e) => set({ expenseCategoryId: e.target.value })}
-                    helperText={translate('Onaylanınca verilen iskonto bu kategoriye gider olarak yazılır; onay kalkınca silinir.')}
+                    helperText={categoryWarning ?? translate('Onaylanınca verilen iskonto bu kategoriye gider olarak yazılır; onay kalkınca silinir.')}
                   >
                     <MenuItem value="">{translate('Hazır &quot;İskonto&quot; kategorisi')}</MenuItem>
-                    {(categories.data?.items ?? []).map((c) => (
+                    {categoryOption}
+                    {activeCategories.map((c) => (
                       <MenuItem key={c.id} value={c.id}>
                         {c.name}
                       </MenuItem>
@@ -896,18 +1008,23 @@ export function InvoiceFormDialog(props: {
       ) : (
         <>
           <Divider />
+          {stockOk && <ErrorAlert error={stockWarehouses.error} onRetry={() => void stockWarehouses.refetch()} />}
           {stockOk && (
             <TextField
               select
               size="small"
               label={translate('Stoğa giriş deposu')}
-              value={branchWarehouses.some((w) => w.id === d.stockWarehouseId) ? d.stockWarehouseId : ''}
+              value={d.stockWarehouseId}
+              disabled={importing}
+              slotProps={{ select: { readOnly: matching } }}
+              error={warehouseBlocked && !stockWarehouses.isPending}
               onChange={(e) => {
                 set({ stockWarehouseId: e.target.value });
                 if (e.target.value && matchOk && d.lines.some((l) => !l.stockProductId && l.productName.trim())) void applyMatchesNow();
               }}
-              helperText={translate('Seçerseniz fatura onaylanınca stok kartı bağlı kalemler bu depoya giriş olarak yazılır, son alış fiyatı güncellenir. Taslak fatura stoğa dokunmaz.')}
+              helperText={warehouseBlocked ? (stockWarehouses.isPending ? translate('Yükleniyor…') : translate('Bu depo kullanılamıyor. Şubenin bir deposunu seçin veya stok girişini kaldırın.')) : translate('Seçerseniz fatura onaylanınca stok kartı bağlı kalemler bu depoya giriş olarak yazılır, son alış fiyatı güncellenir. Taslak fatura stoğa dokunmaz.')}
             >
+              {warehouseMissing && <MenuItem disabled value={d.stockWarehouseId}>{stockWarehouses.isPending ? translate('Yükleniyor…') : translate('Depoyu yeniden seçin')}</MenuItem>}
               <MenuItem value="">{translate('Stoğa işleme')}</MenuItem>
               {branchWarehouses.map((w) => (
                 <MenuItem key={w.id} value={w.id}>
@@ -924,6 +1041,7 @@ export function InvoiceFormDialog(props: {
               const change = hint && net ? changePct(Math.round(net), hint.unitNet) : null;
               return (
                 <Box key={l.key} sx={{ py: 1.25, borderBottom: '1px solid', borderColor: 'divider' }} role="group" aria-label={translate('{n}. kalem', { n: i + 1 })}>
+                  {l.stockLinkCleared && !l.stockProductId && <Alert severity="warning" sx={{ mb: 1 }}>{translate('Ürün değiştiği için stok kartı bağlantısı kaldırıldı.')}</Alert>}
                   <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'flex-start' }}>
                     <Autocomplete
                       freeSolo
@@ -977,7 +1095,7 @@ export function InvoiceFormDialog(props: {
                       </Typography>
                     )}
                   </Stack>
-                  {stockOk && d.stockWarehouseId && (
+                  {stockOk && !warehouseBlocked && d.stockWarehouseId && (
                     <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mt: 1 }} alignItems={{ md: 'center' }}>
                       <Box sx={{ flex: 3, minWidth: 200 }}>
                         <ProductPicker
@@ -1022,8 +1140,8 @@ export function InvoiceFormDialog(props: {
             <Button size="small" startIcon={<AddIcon />} sx={{ mt: 1 }} onClick={() => set({ lines: [...d.lines, emptyLine(d.lines[d.lines.length - 1]?.vat ?? 'r:20')] })} disabled={d.lines.length >= 200}>
               {translate('Kalem ekle')}
             </Button>
-            {matchOk && d.stockWarehouseId && (
-              <Button size="small" sx={{ mt: 1, ml: 1 }} onClick={() => void applyMatchesNow()}>
+            {matchOk && !warehouseBlocked && d.stockWarehouseId && (
+              <Button size="small" sx={{ mt: 1, ml: 1 }} disabled={matching || importing} onClick={() => void applyMatchesNow()}>
                 {translate('Eşleşmeleri uygula')}
               </Button>
             )}
@@ -1042,12 +1160,14 @@ export function InvoiceFormDialog(props: {
                   select
                   size="small"
                   label={translate('Gider kategorisi')}
-                  value={(categories.data?.items ?? []).some((c) => c.id === d.expenseCategoryId) ? d.expenseCategoryId : ''}
+                  disabled={!readCategories && keptCategory}
+                  value={d.expenseCategoryId} error={categoryBlocked && !categories.isPending}
                   onChange={(e) => set({ expenseCategoryId: e.target.value })}
-                  helperText={translate('Seçerseniz fatura onaylanınca gider listesine de düşer. Seçmezseniz yalnızca cari bakiyeyi etkiler.')}
+                  helperText={categoryWarning ?? translate('Seçerseniz fatura onaylanınca gider listesine de düşer. Seçmezseniz yalnızca cari bakiyeyi etkiler.')}
                 >
                   <MenuItem value="">{translate('Gider kaydı açma')}</MenuItem>
-                  {(categories.data?.items ?? []).map((c) => (
+                  {categoryOption}
+                  {activeCategories.map((c) => (
                     <MenuItem key={c.id} value={c.id}>
                       {c.name}
                     </MenuItem>
@@ -1105,17 +1225,18 @@ export function InvoiceFormDialog(props: {
       )}
       <Alert severity="info">{translate('Taslak ve onay bekleyen belge hiçbir bakiyeyi değiştirmez. Etkisi onaylanınca başlar.')}</Alert>
       {error && <Alert severity="error">{error}</Alert>}
+      {categoryVisible && readCategories && <ErrorAlert error={categories.error} onRetry={() => void categories.refetch()} />}
       <ErrorAlert error={save.error ?? groups.error ?? hints.error} />
     </Stack>
   );
   const actions = (
     <>
-      <Button onClick={close}>{translate('Vazgeç')}</Button>
-      <Button onClick={() => submit(false)} disabled={save.isPending || (money && !choice.valid)}>
+      <Button onClick={close} disabled={save.isPending}>{translate('Vazgeç')}</Button>
+      <Button onClick={() => submit(false)} disabled={saveBlocked}>
         {invoice && invoice.status === 'PENDING' ? translate('Kaydet') : translate('Taslak kaydet')}
       </Button>
       {(!invoice || invoice.status !== 'PENDING') && (
-        <Button variant="contained" onClick={() => submit(true)} disabled={save.isPending || (money && !choice.valid)}>
+        <Button variant="contained" onClick={() => submit(true)} disabled={saveBlocked}>
           {translate('Kaydet ve onaya gönder')}
         </Button>
       )}
@@ -1133,6 +1254,7 @@ export function InvoiceFormDialog(props: {
     />
   );
 
+  if (save.dialog) return save.dialog;
   if (page) {
     return (
       <>

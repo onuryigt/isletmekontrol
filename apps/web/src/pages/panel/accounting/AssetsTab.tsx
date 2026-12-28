@@ -1,3 +1,4 @@
+import { useSafePost } from '../../../lib/safePost';
 import AddIcon from '@mui/icons-material/Add';
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
 import {
@@ -89,7 +90,8 @@ function CreateDialog({ list, onClose }: { list: AssetList; onClose(): void }) {
     note: '',
   });
   const set = (patch: Partial<FormState>) => setF((s) => ({ ...s, ...patch }));
-  const create = useAccountMutation((api, body: object) => api.post('/accounting/fixed-assets', body), ACCOUNTING_INVALIDATE);
+  const safe = useSafePost();
+  const create = useAccountMutation((api, body: object) => safe.post(api, '/accounting/fixed-assets', body), ACCOUNTING_INVALIDATE);
   const cost = parseMoney(f.cost);
   const salvage = f.salvage.trim() ? parseMoney(f.salvage) : 0;
   const life = Number(f.life);

@@ -284,14 +284,19 @@ describe('personel ürün puanları', () => {
 });
 
 describe('personel indirimleri (cüzdan)', () => {
-  it('günlük puan satırda değişir; puan yükleme açıklama ister', async () => {
+  it.each(['ilk yanıtta', 'yanıt kaybolunca'] as const)('günlük puan satırda değişir; puan yükleme açıklama ve tek işlem kimliği ister (%s)', async scenario => {
+    const path = `/pos-admin/staff-points/wallets/${MEMBER}/grant`;
+    let attempts = 0;
     const user = userEvent.setup();
     const { api } = renderApp('/panel/satis-ekrani/personel-indirimleri', {
       ...signedIn,
       routes: routes({
         'GET /pos-admin/staff-points/wallets': { today: '2026-12-13', items: [{ membershipId: MEMBER, name: 'Deniz Kaya', balance: 120, dailyPoints: 50, usedToday: 20, dailyLeft: 30, available: 150 }] },
         [`PUT /pos-admin/staff-points/wallets/${MEMBER}`]: { ok: true },
-        [`POST /pos-admin/staff-points/wallets/${MEMBER}/grant`]: { ok: true },
+        [`POST ${path}`]: () => {
+          if (scenario === 'yanıt kaybolunca' && ++attempts === 1) throw new TypeError('Failed to fetch');
+          return reply(200, { ok: true });
+        },
       }),
     });
     const table = await screen.findByRole('table', { name: 'Personel puanları' });
@@ -309,8 +314,18 @@ describe('personel indirimleri (cüzdan)', () => {
     expect(within(dialog).getByText(/Açıklama yazın/)).toBeInTheDocument();
     await user.type(within(dialog).getByLabelText(/^Açıklama/), 'Ay sonu');
     await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
-    await waitFor(() => expect(api.find('POST', `/pos-admin/staff-points/wallets/${MEMBER}/grant`)).toHaveLength(1));
-    expect(api.find('POST', `/pos-admin/staff-points/wallets/${MEMBER}/grant`)[0].body).toEqual({ businessId: BUSINESS_ID, points: 100, note: 'Ay sonu' });
+    await waitFor(() => expect(api.find('POST', path)).toHaveLength(1));
+    const first = api.find('POST', path)[0].body;
+    expect(first).toEqual({
+      businessId: BUSINESS_ID, points: 100, note: 'Ay sonu',
+      clientRequestId: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i),
+    });
+    if (scenario === 'yanıt kaybolunca') {
+      await within(dialog).findByText(/Kayıt yapılmış olabilir/);
+      await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    }
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(api.find('POST', path).map(r => r.body)).toEqual(scenario === 'yanıt kaybolunca' ? [first, first] : [first]);
   });
 });
 

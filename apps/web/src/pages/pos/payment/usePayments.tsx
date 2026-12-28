@@ -1162,10 +1162,15 @@ export function ClosedTicketAction({ action: sp, api, retryDelays, ops, can, onC
   // Listedeki adisyon eski olabilir: iade tutarı güncel hesapla gösterilir.
   const [fresh, setFresh] = useState<Ticket | null>(null);
   const current = fresh?.id === sp.ticket.id ? fresh : sp.ticket;
+  // Önizlemenin başlattığı ikinci okuma da seçim veya hesap değişince geçersizdir.
+  const previewRead = useRef(0);
+  useLayoutEffect(() => () => { previewRead.current++; }, [api, current, sp.kind]);
   const loadPreview = useMemo(() => api.refundPreview && (async (id: string, body: Parameters<PosApi['refundPreview']>[1]) => {
+    const request = ++previewRead.current;
     const reread = async (stale: (now: Ticket) => boolean) => {
+      if (request !== previewRead.current) return;
       const now = await api.getTicket(id).catch(() => null);
-      if (now && stale(now)) setFresh(now);
+      if (request === previewRead.current && now?.id === id && now.version >= current.version && stale(now)) setFresh(now);
     };
     const waits = (x: Ticket) => (x.refundAttempts ?? []).filter((a) => a.status === 'PENDING').length;
     try {
