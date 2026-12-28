@@ -5,7 +5,7 @@ import { fmtMoney } from '../../../lib/format';
 import { RegisterTextField } from '../RegisterTextField';
 import { newOpId, type GiftEntry, type GiftView, type PosApi } from '../posApi';
 import { useLanguage } from '../terminalLanguage';
-import { giftRevision, loadGift, pendingGift, validGift, type Pending } from './giftLoad';
+import { giftRevision, loadGift, pendingGift, reconcileGift, validGift, type Pending } from './giftLoad';
 import { parseAmount } from './paymentModel';
 
 type Props = {
@@ -24,6 +24,7 @@ export function GiftDesk({ api, terminal, cashier, currency, onFatal, close }: P
   const [reverse, setReverse] = useState<GiftEntry>();
   const [reason, setReason] = useState('');
   const [pending, setPending] = useState<Pending | null>(null);
+  const [reconciled, setReconciled] = useState(false);
   const [confirm, ask] = useState(false);
   const [error, fail] = useState('');
   const [notice, notify] = useState('');
@@ -73,7 +74,13 @@ export function GiftDesk({ api, terminal, cashier, currency, onFatal, close }: P
       if (!active.current) return;
       setSession(drawer.closed === false ? drawer.session?.id ?? '' : '');
       setRevision(snapshot);
-      setPending(old); show(result); input('');
+      const match = old && await reconcileGift(terminal, result, old, snapshot, () => active.current);
+      if (!active.current) return;
+      setReconciled(!!match);
+      if (match) notify(match.reversed
+        ? t('Daha önce geri alınmış. Tekrar ödeme yapmayın.', 'Already reversed. Do not pay twice.')
+        : t('Yükleme doğrulandı. Tekrar para almayın.', 'Load verified. Do not collect twice.'));
+      setPending(match ? null : old); show(result); input('');
     });
   }
 
@@ -127,7 +134,7 @@ export function GiftDesk({ api, terminal, cashier, currency, onFatal, close }: P
             ? t('Son yükleme belirsiz. Yeni ödeme almayın. Aynı istek gönderilirse eksik yükleme tamamlanır.', 'Unconfirmed load. Do not charge again. Retrying completes a missing load.')
             : t('Önceki kasa veya kasiyerde bekleyen işlem var. Kart hareketlerini kontrol edin.', 'Pending load in another shift. Check activity.')}</Alert>}
           {reverse && !confirm && <RegisterTextField label={t('Geri alma sebebi', 'Reason for reversal')} value={reason} onValue={setReason} />}
-          {!pending && !reverse && !confirm && (canLoad ? <>
+          {!reconciled && !pending && !reverse && !confirm && (canLoad ? <>
             <RegisterTextField label={t('Yükleme tutarı', 'Load amount')} value={amount} mode="decimal" onValue={setAmount} disabled={!session} />
             <Stack direction="row" gap={1}>
               {(['CASH', 'CARD'] as const).map(m => <Button key={m} fullWidth disabled={!session} aria-pressed={method === m}
@@ -140,7 +147,7 @@ export function GiftDesk({ api, terminal, cashier, currency, onFatal, close }: P
           </Typography>}
           {confirm && selected === 'CARD' && <Alert severity="warning">{t('Bu kayıt banka cihazında işlem yapmaz. Harici cihazın sonucunu kontrol edin.', 'This does not operate the bank terminal. Verify the external transaction.')}</Alert>}
           {confirm && reverse && <Typography>{reason}</Typography>}
-          {(pending || reverse || canLoad) && <Button variant="contained" disabled={!ready || busy} onClick={() => confirm ? submit() : ask(true)}>
+          {!reconciled && (pending || reverse || canLoad) && <Button variant="contained" disabled={!ready || busy} onClick={() => confirm ? submit() : ask(true)}>
             {confirm ? t('İşlemi onayla', 'Confirm transaction') : pending ? t('Aynı yüklemeyi kontrol et', 'Check same load')
               : reverse ? t('Geri almayı incele', 'Review reversal') : t('Yüklemeyi incele', 'Review load')}
           </Button>}
@@ -152,7 +159,7 @@ export function GiftDesk({ api, terminal, cashier, currency, onFatal, close }: P
               <Typography sx={{ flex: 1 }}>{e.kindLabel} · {e.methodLabel} {e.reversed && t('· Geri alındı', '· Reversed')}
                 <br />{new Date(e.createdAt).toLocaleString('tr-TR')}</Typography>
               <Typography>{money(e.amount)}</Typography>
-              {!pending && card.canReverse && e.kind === 'LOAD' && e.reversed === false && (e.method === 'CASH' || e.method === 'CARD') &&
+              {!reconciled && !pending && card.canReverse && e.kind === 'LOAD' && e.reversed === false && (e.method === 'CASH' || e.method === 'CARD') &&
                 <Button disabled={!session || busy || e.amount > card.balance} onClick={() => { reset(); setReverse(e); }}>{t('Geri al', 'Reverse')}</Button>}
             </Stack>)}
           </>}

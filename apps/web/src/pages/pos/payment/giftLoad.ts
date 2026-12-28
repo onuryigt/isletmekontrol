@@ -22,6 +22,34 @@ export function pendingGift(terminal: string, card: string): Pending | null {
   return value;
 }
 
+async function withGiftLock<T>(terminal: string, work: () => Promise<T>) {
+  if (!navigator.locks) return work();
+  return navigator.locks.request(revisionKey(terminal), { ifAvailable: true }, lock => {
+    if (!lock) throw changed();
+    return work();
+  });
+}
+
+function matchingLoad(view: GiftView, attempt: Pending) {
+  const matches = view.entries.filter(e => e.id === attempt.clientRequestId);
+  const entry = matches[0];
+  if (matches.length === 1 && entry.kind === 'LOAD' && entry.method === attempt.method &&
+      entry.amount === attempt.amount && typeof entry.reversed === 'boolean') return entry;
+}
+
+// Vardiya değişse de aynı hareketi sunucudan okumak yeterli. Görünmemesi ret kanıtı değildir.
+export async function reconcileGift(terminal: string, view: GiftView, attempt: Pending,
+  revision: string | null, active: () => boolean) {
+  const entry = matchingLoad(view, attempt);
+  if (!entry) return;
+  return withGiftLock(terminal, async () => {
+    if (!active() || giftRevision(terminal) !== revision ||
+        JSON.stringify(pendingGift(terminal, view.card.id)) !== JSON.stringify(attempt)) throw changed();
+    localStorage.removeItem(key(terminal, view.card.id));
+    return entry;
+  });
+}
+
 // Kart numarası, telefon ve kod kayda girmez. Tekrar yalnız önceki istekle yapılır.
 export async function loadGift(api: Pick<PosApi, 'giftLoad'>, terminal: string, view: GiftView, attempt: Pending,
   retry: boolean, active: () => boolean, revision: string | null) {
@@ -41,9 +69,7 @@ export async function loadGift(api: Pick<PosApi, 'giftLoad'>, terminal: string, 
     try {
       const result = await api.giftLoad(id, { method, amount, sessionId, clientRequestId });
       if (!validGift(result, number) || result.card.id !== id || result.entryId !== clientRequestId) throw changed();
-      const matching = result.entries.filter(e => e.id === clientRequestId);
-      if (matching.length !== 1 || matching[0].kind !== 'LOAD' || matching[0].method !== method ||
-          matching[0].amount !== amount || matching[0].reversed !== false) throw changed();
+      if (matchingLoad(result, attempt)?.reversed !== false) throw changed();
       clear();
       return result;
     } catch (err) {
@@ -52,9 +78,5 @@ export async function loadGift(api: Pick<PosApi, 'giftLoad'>, terminal: string, 
       throw err;
     }
   };
-  if (!navigator.locks) return send();
-  return navigator.locks.request(revisionKey(terminal), { ifAvailable: true }, lock => {
-    if (!lock) throw changed();
-    return send();
-  });
+  return withGiftLock(terminal, send);
 }

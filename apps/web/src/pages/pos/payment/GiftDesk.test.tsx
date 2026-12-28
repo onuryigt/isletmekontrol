@@ -105,3 +105,36 @@ it('eski sekme aynı kartın onayını yeni bir yükleme olarak göndermez', asy
   expect(api.giftLoad).toHaveBeenCalledTimes(1);
   expect(screen.queryByText('Yükleme kaydedildi.')).toBeNull();
 });
+
+it.each(['confirmed', 'reversed', 'otherAmount', 'otherMethod', 'otherId'] as const)(
+  'vardiya değişince yalnız birebir eşleşen hareket beklemeyi kaldırır (%s)', async mode => {
+    const { api, show } = setup();
+    api.giftLoad.mockRejectedValueOnce(new TypeError());
+    const ui = show(); await scan(); await submit();
+    const first = api.giftLoad.mock.calls[0][1];
+    ui.unmount();
+    const history = loaded(first.clientRequestId);
+    const entry = history.entries[0];
+    if (mode === 'reversed') entry.reversed = true;
+    if (mode === 'otherAmount') entry.amount++;
+    if (mode === 'otherMethod') entry.method = 'CARD';
+    if (mode === 'otherId') entry.id = 'other';
+    api.giftLookup.mockResolvedValue({ card: history.card, entries: history.entries });
+    api.drawer.get.mockResolvedValue({ closed: false, session: { id: 'next' } });
+    const next = show('second'); await scan();
+    expect(screen.queryByLabelText('Yükleme tutarı')).toBeNull();
+    expect(screen.queryByText('Geri al')).toBeNull();
+    if (mode === 'confirmed' || mode === 'reversed') {
+      expect(screen.getByText(mode === 'confirmed' ? /Yükleme doğrulandı/ : /Daha önce geri alınmış/)).toBeVisible();
+      expect(pendingGift('term', 'card')).toBeNull();
+      next.unmount();
+      show('second'); await scan();
+      expect(screen.getByLabelText('Yükleme tutarı')).toBeEnabled();
+    } else {
+      expect(screen.getByText('Aynı yüklemeyi kontrol et')).toBeDisabled();
+      expect(pendingGift('term', 'card')?.clientRequestId).toBe(first.clientRequestId);
+    }
+    expect(api.giftLoad).toHaveBeenCalledTimes(1);
+    expect(api.giftReverse).not.toHaveBeenCalled();
+  },
+);
