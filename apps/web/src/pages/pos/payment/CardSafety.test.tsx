@@ -114,14 +114,16 @@ describe('Kart güvenliği · sahte cihaz', () => {
   });
 
   it.each([
+    { label: 'bahşiş yeni sınırı aşıyor', methodId: 'bank', tip: 301, canRetry: false },
+    { label: 'bahşiş sınırda', methodId: 'bank', tip: 300, canRetry: true },
     { label: 'kaldırılan yöntem', methodId: 'other', canRetry: false },
     { label: 'aynı kimlik, yeni ad', methodId: 'bank', canRetry: true },
-  ])('geçmişte bekleyen kartta yeniden deneme · $label', async ({ methodId, canRetry }) => {
+  ])('geçmişte bekleyen kartta yeniden deneme · $label', async ({ methodId, canRetry, tip = 0 }) => {
     const run = vi.fn().mockResolvedValue(failed);
     const deps = {
       api: {}, methods: [
         { id: 'cash', kind: 'CASH', name: 'Nakit' },
-        { id: methodId, kind: 'CARD', name: 'Yeni banka', terminalType: 'CARD' },
+        { id: methodId, kind: 'CARD', name: 'Yeni banka', terminalType: 'CARD', allowTip: true, tipMaxPercent: 5 },
       ], ops: null, staff: { name: 'Kasiyer' },
       online: true, busy: false, readOnly: false, payAllowed: true, isDraft: () => false,
       run, adopt: vi.fn(), notify: vi.fn(), onFatal: () => false, onPaid: vi.fn(), onReopened: vi.fn(),
@@ -131,10 +133,10 @@ describe('Kart güvenliği · sahte cihaz', () => {
       return <><button onClick={payments.openScreen}>Ödemeler</button>{payments.layer}</>;
     }
     const view = (ticket: Ticket) => <ThemeProvider theme={theme}><App ticket={ticket} /></ThemeProvider>;
-    const { rerender } = render(view(pending));
+    const { rerender } = render(view({ ...pending, payments: [{ ...pending.payments[0], tip }] }));
     fireEvent.click(screen.getByText('Ödemeler'));
     fireEvent.click(await screen.findByRole('button', { name: 'Terminal durumu' }));
-    rerender(view(failed));
+    rerender(view({ ...failed, payments: [{ ...failed.payments[0], tip }] }));
     const dialog = await screen.findByRole('dialog', { name: 'Ödeme geçmedi' });
     const retry = within(dialog).queryByRole('button', { name: 'Yeniden dene' });
     if (canRetry) {
