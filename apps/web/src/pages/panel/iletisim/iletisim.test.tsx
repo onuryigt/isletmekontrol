@@ -208,6 +208,21 @@ describe('yazışmanın yeni sunucudaki ekleri', () => {
     await waitFor(() => expect((api.find('POST', `/hq-messages/${CONV}/messages`)[0]?.body as FormData | undefined)?.getAll('files')).toHaveLength(5));
   });
 
+  it.each([
+    ['merkez başlattı, merkez bakıyor', { startedBy: 'HQ', mySide: 'HQ' }, true],
+    ['şube başlattı, merkez bakıyor', { startedBy: 'BRANCH', mySide: 'HQ' }, true],
+    ['şube başlattı, şube bakıyor', { startedBy: 'BRANCH', mySide: 'BRANCH' }, true],
+    ['merkez başlattı, şube bakıyor', { startedBy: 'HQ', mySide: 'BRANCH' }, false],
+    ['başka şube başlattı, yazılan şube bakıyor', { startedBy: 'BRANCH', mySide: 'HQ', peerBranchId: PEER, peerBranchName: 'Moda' }, false],
+  ] as const)('çözüm hedefini başlatan yan ya da merkez koyar: %s', async (_, over, can) => {
+    renderApp(`/panel/sube-yazismalari/${CONV}`, {
+      ...signedIn,
+      routes: { ...signedInRoutes(owner()), [`GET /hq-messages/${CONV}`]: detay(over), [`GET /hq-messages/${CONV}/assignees`]: { items: [] }, [`POST /hq-messages/${CONV}/read`]: {} },
+    });
+    expect(await screen.findByText('Çözüm hedefi yok')).toBeInTheDocument();
+    expect(screen.queryAllByRole('button', { name: 'Hedef koy' })).toHaveLength(can ? 1 : 0);
+  });
+
   it('yalnız okuyan yazamaz, kapatamaz, okundu yazmaz; yazışmaya şube adları geçer', async () => {
     const { api } = renderApp(`/panel/sube-yazismalari/${CONV}`, {
       ...signedIn,

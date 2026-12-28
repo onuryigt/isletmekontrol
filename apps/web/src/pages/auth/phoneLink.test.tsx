@@ -34,6 +34,10 @@ describe('telefonu bağlama sayfası', () => {
     const { api } = renderApp(`/m/baglan#${token}`, { routes: {
       ...signedInRoutes(staffAccess()), 'POST /auth/phone-link/preview': preview('SETUP'), 'POST /auth/phone-link/setup': { accessToken: 'kurulan', user: {} },
     } });
+    // Anahtar açılır açılmaz adresten silinir: tarayıcı geçmişinde ve paylaşılan adreste kalmaz.
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveAttribute('data-hash', ''));
+    expect(screen.getByTestId('location')).toHaveTextContent('/m/baglan');
+    expect(api.find('POST', '/auth/phone-link/preview')[0].body).toEqual({ token });
     await userEvent.type(await screen.findByLabelText('E-posta'), 'mehmet@ornek.com');
     await userEvent.type(screen.getByLabelText('Parola belirleyin'), 'parola-123');
     expect(screen.getByRole('button', { name: 'Telefonumu bağla' })).toBeDisabled();
