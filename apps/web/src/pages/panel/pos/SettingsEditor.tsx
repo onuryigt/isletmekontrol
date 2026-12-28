@@ -309,7 +309,7 @@ function AmountList({ label, value, count, min = 0, max, problem, onChange, disa
         onChange={e => setText(e.target.value.trim())} disabled={disabled || value.length >= count}
         onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); add(); } }}
         error={!!text && (invalid || duplicate)}
-        helperText={text && invalid ? problem : `${value.length} / ${count}`}
+        helperText={text && invalid ? problem : duplicate ? translate('Bu tutar listede var.') : `${value.length} / ${count}`}
         slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 11 } }} />
       <Button onClick={add} disabled={disabled || invalid || duplicate || value.length >= count}
         aria-label={label + ' · ' + translate('Ekle')}>{translate('Ekle')}</Button>

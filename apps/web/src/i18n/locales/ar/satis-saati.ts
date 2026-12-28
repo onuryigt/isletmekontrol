@@ -4,6 +4,7 @@ import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
   'Bu saatlerin dışında ürün kasada satılamaz (ör. kahvaltı tabağı 07:00–11:00). Şubenin saati geçerlidir; 22:00–02:00 gibi gece yarısını aşan aralık da olur.': 'لا يمكن بيع المنتج في الصندوق خارج هذه الساعات (مثل طبق الفطور 07:00–11:00). يُعتمد توقيت الفرع، ويمكن أن يتجاوز النطاق منتصف الليل مثل 22:00–02:00.',
+  'Bu tutar listede var.': 'هذا المبلغ موجود في القائمة.',
   'Hazır yükleme tutarları': 'مبالغ الشحن الجاهزة',
   'Kasada müşteri hesabına QR ile bakiye yüklerken çıkan düğmeler. En çok 6 tutar; boşsa düğme çıkmaz.': 'الأزرار التي تظهر في الصندوق عند شحن حساب العميل عبر QR. 6 مبالغ كحد أقصى؛ وإن كانت القائمة فارغة فلا تظهر أزرار.',
   'Önceden seçili yükleme tutarı': 'مبلغ الشحن المحدد مسبقًا',

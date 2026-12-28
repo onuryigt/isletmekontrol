@@ -504,6 +504,10 @@ describe('E15 · işletme ayarı ve şube özeti', () => {
     await user.click(section.getByRole('button', { name: 'Kaldır · 500,00' }));
     await user.click(section.getByRole('button', { name: 'Ayarları kaydet' }));
     await waitFor(() => expect(sent(1)).toEqual({ topUpAmounts: [10000], topUpDefault: null }));
+    const box = section.getByRole('textbox', { name: 'Hazır yükleme tutarları' });
+    await user.type(box, '100');
+    expect(section.getByText('Bu tutar listede var.')).toBeInTheDocument();
+    await user.clear(box);
     // Bugünkü listeye dönünce kayıtlı liste sunucuda da kalkar.
     for (const amount of ['250', '500']) {
       await user.type(section.getByRole('textbox', { name: 'Hazır yükleme tutarları' }), amount);
