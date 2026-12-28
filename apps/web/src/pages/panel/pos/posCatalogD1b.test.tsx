@@ -1,5 +1,6 @@
 /** D1b: ürün detay sayfası, katalog listesi ekleri, etkileşimli ön izleme, toplu fiyatı geri alma. */
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { onlineManager } from '@tanstack/react-query';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
@@ -459,6 +460,68 @@ describe('satış ekranı ön izlemesi (D1b-2)', () => {
 });
 
 describe('toplu fiyatı geri alma (D1b-3)', () => {
+  const excel = { id: 'e1', source: 'IMPORT', createdAt: '2026-12-12T09:00:00Z', itemCount: 3, priceCount: 0, taxCount: 0,
+    scheduledCount: 0, branchPriceCount: 3, branchAvailabilityCount: 2 };
+  const skipped = { itemId: LATTE, itemName: 'Latte', branchId: BRANCH_ID, branchName: 'Moda', field: 'price',
+    reason: 'CHANGED', previous: null, imported: 9500, current: 9000 };
+
+  it('bağlantı dönünce son Excel değişirse eski onay yeni dosyayı geri alamaz', async () => {
+    const user = userEvent.setup();
+    let batch = excel;
+    const { api } = renderApp(`${PATH}?gorunum=toplu`, { ...signedIn, routes: routes({
+      'GET /pos/menu/price-batches/last': () => ({ batch }),
+    }) });
+    await user.click(await screen.findByRole('button', { name: 'Son toplu değişikliği geri al' }));
+    const dialog = await screen.findByRole('dialog');
+    batch = { ...excel, id: 'e2', createdByName: 'Yeni kullanıcı' };
+    await act(async () => {
+      onlineManager.setOnline(false);
+      onlineManager.setOnline(true);
+    });
+    await screen.findByText(/Yeni kullanıcı/);
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(api.find('POST', '/pos/menu/price-batches/e2/undo')).toHaveLength(0);
+  });
+
+  it('Excel yalnız şubeleri değiştirmişse onayda ayrı adetler, sonuçta bir kez ve doğru gerekçeyle atlananlar görünür', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(`${PATH}?gorunum=toplu`, { ...signedIn, routes: routes({
+      'GET /pos/menu/price-batches/last': { batch: excel },
+      'POST /pos/menu/price-batches/e1/undo': { prices: 0, taxes: 0, cancelled: 0, branchPrices: 1, branchAvailability: 1,
+        skipped: ['Latte (Moda)', 'Latte (Merkez)', 'Kek'],
+        branchSkipped: [skipped, { ...skipped, branchId: 'b2', branchName: 'Merkez', reason: 'NO_ACCESS', current: 77777 },
+          { ...skipped, branchId: 'b2', branchName: 'Merkez', field: 'available', reason: 'NO_ACCESS', previous: true, imported: false, current: true }] },
+    }) });
+    await user.click(await screen.findByRole('button', { name: 'Son toplu değişikliği geri al' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Şube fiyatı: 3');
+    expect(dialog).toHaveTextContent('Satış durumu: 2');
+    expect(dialog).not.toHaveTextContent('3 ürünün fiyatı ve KDV');
+    await user.click(within(dialog).getByRole('button', { name: 'Geri al' }));
+    const result = await screen.findByText('Latte (Moda)');
+    expect(result.parentElement).toHaveTextContent('Varsayılan fiyat');
+    expect(result.parentElement).toHaveTextContent(/95,00.*90,00/);
+    expect(screen.getAllByText('Latte (Merkez)')).toHaveLength(1);
+    expect(screen.getByText('Latte (Merkez)').parentElement).toHaveTextContent(/yetki/i);
+    expect(screen.queryByText(/777,77/)).toBeNull();
+    expect(screen.getByText(/dokunulmayan: Kek/)).not.toHaveTextContent('Latte');
+    expect(screen.getByText(/Geri alınan şube fiyatı: 1/)).toHaveTextContent('Satış durumu: 1');
+    expect(api.find('POST', '/pos/menu/price-batches/e1/undo')).toHaveLength(1);
+  });
+
+  it('Excel satırlarının tamamı yetki dışındaysa geri alındı veya sonradan değişti demez', async () => {
+    const user = userEvent.setup();
+    renderApp(`${PATH}?gorunum=toplu`, { ...signedIn, routes: routes({
+      'GET /pos/menu/price-batches/last': { batch: excel },
+      'POST /pos/menu/price-batches/e1/undo': { prices: 0, taxes: 0, cancelled: 0, branchPrices: 0, branchAvailability: 0,
+        skipped: ['Latte (Moda)'], branchSkipped: [{ ...skipped, reason: 'NO_ACCESS' }] },
+    }) });
+    await user.click(await screen.findByRole('button', { name: 'Son toplu değişikliği geri al' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Geri al' }));
+    expect(await screen.findByText('Geri alınan değişiklik yok.')).toBeVisible();
+    expect(screen.queryByText(/Toplu değişiklik geri alındı|Sonradan değiştirildiği için/)).toBeNull();
+  });
+
   it('son toplu değişiklik özetlenir, onayla geri alınır, sonuç söylenir', async () => {
     const user = userEvent.setup();
     const { api } = renderApp(`${PATH}?gorunum=toplu`, {
