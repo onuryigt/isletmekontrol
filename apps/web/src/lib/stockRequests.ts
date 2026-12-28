@@ -58,6 +58,8 @@ export interface RequestView {
   documentNo: string;
   status: RequestStatus;
   statusLabel: string;
+  /** Sevklerinden en az biri hazırlanıyor, henüz gönderilmedi. */
+  preparing?: boolean;
   createdAt: string;
   neededDate: string | null;
   branchId: string;
@@ -232,7 +234,14 @@ export interface ShipBody {
   note?: string;
   force?: boolean;
   /** Kısmi sevk: satır başına şimdi gönderilecek miktar (satırın birimiyle). */
-  lines?: { lineId: string; quantity: number; shippedBefore: number }[];
+  lines?: { lineId: string; quantity: number; shippedBefore: number; lots?: { lotId: string; quantity: number }[] }[];
+  /** `false`: son kullanması yakın partide sunucu önce sorar (409 `LOT_SHORT_LIFE`). */
+  confirmShortLife?: boolean;
+  prepare?: boolean;
+  plannedAt?: string | null;
+  vehicle?: string | null;
+  route?: string | null;
+  sourceDecides?: boolean;
 }
 
 /** Sayfayı açabilen izinler. */

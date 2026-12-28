@@ -4,6 +4,7 @@
  */
 import type { PosMappingKind, PosSource } from '../api/types';
 import type { Status } from '../components/ui';
+import { readMoney } from './numberInput';
 import { currentLocale, numberFormat, t as translate, tx } from '../i18n';
 
 const tlFmt = { format: (n: number) => numberFormat({ style: 'currency', currency: 'TRY', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n) };
@@ -102,10 +103,5 @@ export function lastDays(n: number, now = new Date()): { from: string; to: strin
 
 /** "12,5" ya da "12.5" → 12.5; boş ya da geçersizse null. */
 export function parseTl(text: string): number | null {
-  const t = text.trim().replace(/\s|₺|TL/gi, '');
-  if (!t) return null;
-  // "1.234,56" → 1234.56; "1234.56" → 1234.56
-  const normalized = t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t;
-  if (!/^-?\d+(\.\d{1,2})?$/.test(normalized)) return null;
-  return Number(normalized);
+  return readMoney(text);
 }

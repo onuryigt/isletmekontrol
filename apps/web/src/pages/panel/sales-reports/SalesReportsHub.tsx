@@ -11,6 +11,7 @@ import { Link as RouterLink } from 'react-router-dom';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { useDs } from '../../../design/ds';
 import { can } from '../../../lib/permissions';
+import { localizeEntry } from '../../../lib/reportTexts';
 import { type CatalogEntry, REPORTS_PATH, useSalesReportCatalog } from '../../../lib/salesReports';
 import { useAccess } from '../../../lib/session';
 import { t } from '../../../i18n';
@@ -42,7 +43,7 @@ export function SalesReportsHub() {
   const [q, setQ] = useState('');
   const groups = useMemo(() => {
     const term = fold(q.trim());
-    const visible = (catalog.data ?? []).filter((r) => !r.hidden && (!term || fold(`${r.title} ${r.description} ${r.group}`).includes(term)));
+    const visible = (catalog.data ?? []).map(localizeEntry).filter((r) => !r.hidden && (!term || fold(`${r.title} ${r.description} ${r.group}`).includes(term)));
     const out = new Map<string, CatalogEntry[]>();
     for (const r of visible) out.set(r.group, [...(out.get(r.group) ?? []), r]);
     return [...out.entries()];

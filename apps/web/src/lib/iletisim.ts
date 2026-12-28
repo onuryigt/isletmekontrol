@@ -1,6 +1,7 @@
 /** Genel merkez ↔ şube yazışması ve öneri kutusu: türler, sorgular, sabitler. */
 import type { PermissionKey } from './permissions';
-import { useAccountQuery } from './queries';
+import { durationText } from './phase54';
+import { useAccountListQuery, useAccountQuery } from './queries';
 import { t, tx } from '../i18n';
 
 export type HqSide = 'HQ' | 'BRANCH';
@@ -30,12 +31,28 @@ export interface HqConversation {
   supportTicketId: string | null;
   closedAt: string | null;
   createdAt: string;
-  mySide: HqSide;
+  /** Yalnız okuyanda boştur. */
+  mySide: HqSide | null;
   unread: boolean;
   waitingOn: HqSide | null;
   waitingOnMe: boolean;
   overdue: boolean;
+  /** Bundan sonrası docs/sozlesme/merkez-yazismasi.md; `firstReply` yoksa sunucu eskidir. */
+  firstReply?: { targetMinutes: number; replyMinutes: number | null; waitingMinutes: number | null; late: boolean };
+  peerBranchId?: string | null;
+  peerBranchName?: string | null;
+  readOnly?: boolean;
+  waitingOnName?: string | null;
+  assignee?: HqPerson | null;
+  otherAssignee?: HqPerson | null;
+  assignees?: Record<HqSide, HqPerson | null>;
+  resolveDueAt?: string | null;
+  resolveOverdue?: boolean;
+  /** Listede son mesajın başı. */
+  preview?: string | null;
 }
+
+export interface HqPerson { membershipId: string; name: string }
 
 export interface HqMessage {
   id: string;
@@ -46,6 +63,7 @@ export interface HqMessage {
   body: string;
   createdAt: string;
   file: { name: string; mime: string; size: number } | null;
+  files?: { id: string; name: string; mime: string; size: number }[];
   seenAt: string | null;
   seenBy: string | null;
 }
@@ -58,14 +76,17 @@ export interface HqConversationDetail extends HqConversation {
 
 export interface HqList {
   items: HqConversation[];
-  counts: { open: number; unread: number; waitingOnMe: number; overdue: number };
+  counts: { open: number; unread: number; waitingOnMe: number; overdue: number; resolveOverdue?: number; overdueAll?: number; assignedToMe?: number };
   sides: HqSide[];
+  page?: number;
+  pageSize?: number;
+  total?: number;
 }
 
 export const HQ_PATH = '/panel/sube-yazismalari';
 /** Menü ve rotada: duyuru ya da görev yönetimi olan herkes (yan şubeye göre sunucuda belirlenir). */
-export const HQ_PERMS: readonly PermissionKey[] = ['ANNOUNCEMENT_MANAGE', 'TASK_MANAGE'];
-export const HQ_KEYS = ['hq-messages', 'hq-message', 'hq-branches'];
+export const HQ_PERMS: readonly PermissionKey[] = ['ANNOUNCEMENT_MANAGE', 'TASK_MANAGE', 'HQ_MESSAGE_VIEW', 'BRANCH_MESSAGE'];
+export const HQ_KEYS = ['hq-messages', 'hq-message', 'hq-branches', 'hq-assignees'];
 
 export const HQ_CATEGORY_OPTIONS = [
   { value: 'GENERAL', label: tx('Genel') },
@@ -85,17 +106,47 @@ export function qs(params: Record<string, string | undefined | null>) {
   return s ? `?${s}` : '';
 }
 
-export const useHqList = (status: string, branchId?: string, q?: string) =>
-  useAccountQuery<HqList>('hq-messages', `/hq-messages${qs({ status, branchId, q })}`, true, [status, branchId, q]);
+export const useHqList = (f: { status: string; branchId?: string; q?: string; kind?: string; assignee?: string; page?: string; pageSize?: string }) =>
+  useAccountListQuery<HqList>('hq-messages', `/hq-messages${qs(f)}`);
+/** Şubeler arası yazışma başlatabilen kişinin şubeleri; `from` boşsa başlatamaz. */
+export const useHqPeers = (enabled: boolean) =>
+  useAccountQuery<{ from: { id: string; name: string }[]; to: { id: string; name: string; reachable: boolean }[] }>('hq-peers', '/hq-messages/peers', enabled);
+export const useHqAssignees = (id: string, enabled: boolean) =>
+  useAccountQuery<{ items: (HqPerson & { role: string; me: boolean })[] }>('hq-assignees', `/hq-messages/${id}/assignees`, enabled, [id]);
 export const useHqConversation = (id: string | undefined) =>
   useAccountQuery<HqConversationDetail>('hq-message', `/hq-messages/${id}`, !!id, [id]);
 export const useHqBranches = () => useAccountQuery<{ items: { id: string; name: string; side: HqSide }[] }>('hq-branches', '/hq-messages/branches');
 
+/** Yanın adı: şubeler arası yazışmada iki yan da şube adıyla anılır. */
+export function sideName(c: Pick<HqConversation, 'branchName' | 'peerBranchId' | 'peerBranchName'>, side: HqSide): string {
+  if (!c.peerBranchId) return t(SIDE_LABEL[side]);
+  return side === 'HQ' ? (c.peerBranchName ?? t('Şube')) : c.branchName;
+}
+
+/** İlk yanıtın süresi ya da bekleyişi, hedefiyle. */
+export function firstReplyText(r: HqConversation['firstReply']): string | null {
+  if (!r) return null;
+  const hedef = durationText(r.targetMinutes);
+  if (r.replyMinutes !== null) return t('İlk yanıt {sure} (hedef {hedef})', { sure: durationText(r.replyMinutes), hedef });
+  if (r.waitingMinutes === null) return null;
+  return r.late
+    ? t('{sure} yanıt bekliyor · hedef {hedef} aşıldı', { sure: durationText(r.waitingMinutes), hedef })
+    : t('{sure} yanıt bekliyor · hedef {hedef}', { sure: durationText(r.waitingMinutes), hedef });
+}
+
+/** ISO zamanı `datetime-local` kutusunun yerel biçimine çevirir. */
+export function localInput(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
 /** Yazışma satırındaki durum metni: kim bekliyor, gecikti mi. */
-export function waitText(c: Pick<HqConversation, 'status' | 'waitingOn' | 'waitingOnMe' | 'overdue' | 'mySide'>): string | null {
+export function waitText(c: Pick<HqConversation, 'status' | 'waitingOn' | 'waitingOnMe' | 'overdue' | 'mySide' | 'waitingOnName' | 'peerBranchId'>): string | null {
   if (c.status !== 'OPEN' || !c.waitingOn) return null;
   if (c.waitingOnMe) return c.overdue ? t('Yanıtınız gecikti') : t('Yanıtınızı bekliyor');
-  return c.overdue ? t('{taraf} yanıtı bekleniyor (gecikti)', { taraf: t(SIDE_LABEL[c.waitingOn]) }) : t('{taraf} yanıtı bekleniyor', { taraf: t(SIDE_LABEL[c.waitingOn]) });
+  const taraf = c.peerBranchId && c.waitingOnName ? c.waitingOnName : t(SIDE_LABEL[c.waitingOn]);
+  return c.overdue ? t('{taraf} yanıtı bekleniyor (gecikti)', { taraf }) : t('{taraf} yanıtı bekleniyor', { taraf });
 }
 
 // ---- Öneri ve geri bildirim ----

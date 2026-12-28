@@ -382,6 +382,8 @@ export interface AreaAdmin {
   archived: boolean;
   updatedByName: string | null;
   updatedAt: string;
+  /** Bağlı gelir merkezi; alan yoksa sunucu eskidir. */
+  revenueCenterId?: string | null;
   tables: (Required<Omit<LayoutTable, 'id'>> & { id: string; openTickets: number; dirty?: boolean })[];
   /** D3-1: `archivedTables=true` ile istenince bölümün arşivli masaları. */
   archivedTables?: { id: string; name: string; seats: number; archivedAt: string | null }[];

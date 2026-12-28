@@ -50,8 +50,9 @@ import {
   usePurchaseOrder,
 } from '../../../lib/purchasing';
 import { useSession } from '../../../lib/session';
-import { fmtQty, fmtUnitCost, parseQty, qtyInput } from '../../../lib/stock';
-import { DayField, kurusOf, MoneyField, QtyField, ReasonDialog, tlInput, todayKey } from '../stock/common';
+import { fmtQty, parseQty, qtyInput } from '../../../lib/stock';
+import { purchasePriceInput, purchasePriceText, receiptPrice } from './purchasePrice';
+import { DayField, MoneyField, QtyField, ReasonDialog, todayKey } from '../stock/common';
 import { OrderFormDialog } from './OrderForm';
 import { type Column, OrderStatusChip, ResponsiveTable, usePurchaseMutation } from './parts';
 import type { PurchasingCtx } from './PurchasingPage';
@@ -113,10 +114,10 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
       ? [
           { id: 'price', header: t('Birim fiyat'), align: 'right' as const, cell: (l: OrderLine) => (
               <>
-                {fmtUnitCost(l.unitPrice)}
+                {purchasePriceText(l.unitPrice)}
                 {l.overAgreement && (
                   <Typography variant="caption" color="warning.main" display="block">
-                    {t('Anlaşma {fiyat}', { fiyat: fmtUnitCost(l.agreedPrice) })}
+                    {t('Anlaşma {fiyat}', { fiyat: purchasePriceText(l.agreedPrice) })}
                   </Typography>
                 )}
               </>
@@ -292,7 +293,7 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
                             {r.status === 'ACTIVE' && !r.stockEntryId && <Chip size="small" variant="outlined" label={t('Stok faturadan girdi')} />}
                           </Stack>
                           <Typography variant="caption" color="text.secondary" display="block">
-                            {r.lines.map((l) => `${l.productName} ${fmtQty(l.quantity)} ${l.unit}${l.unitPrice !== null ? ` × ${fmtUnitCost(l.unitPrice)}` : ''}`).join(' · ')}
+                            {r.lines.map((l) => `${l.productName} ${fmtQty(l.quantity)} ${l.unit}${l.unitPrice !== null ? ` × ${purchasePriceText(l.unitPrice)}` : ''}`).join(' · ')}
                           </Typography>
                           {r.note && (
                             <Typography variant="caption" color="text.secondary" display="block">
@@ -562,21 +563,29 @@ function ReceiveDialog({ order: source, onClose, onDone }: { order: PurchaseOrde
   const [order] = useState(source);
   const qc = useQueryClient();
   const [rows, setRows] = useState<ReceiveRow[]>(() =>
-    defaultReceiptLines(order).map((l) => ({ orderLineId: l.orderLineId, qty: qtyInput(l.quantity), price: tlInput(l.unitPrice === null ? null : Math.round(l.unitPrice)), lotNo: '', expiry: '' })),
+    defaultReceiptLines(order).map((l) => ({ orderLineId: l.orderLineId, qty: qtyInput(l.quantity), price: purchasePriceInput(l.unitPrice), lotNo: '', expiry: '' })),
   );
   const [day, setDay] = useState(todayKey());
   const [note, setNote] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   // k4-muhasebe C6: sunucu son alış fiyatından sapan satırları 409 PRICE_DEVIATION ile döndürürse
   // satırlar gösterilir; kullanıcı onay kutusunu işaretleyip yeniden kaydeder.
-  const [deviation, setDeviation] = useState<{ message: string; rows: ReceiveDeviation[] } | null>(null);
+  const [warning, setWarning] = useState<{ submitted: ReceiveRow[]; message: string; rows: ReceiveDeviation[] } | null>(null);
+  // Beklerken satır düzenlendiyse önceki isteğin geç gelen uyarısı yeni fiyatı onaylatamaz.
+  const deviation = warning?.submitted === rows ? warning : null;
   const [confirmDeviation, setConfirmDeviation] = useState(false);
+  // Sunucu önce fazla miktarı, ardından fiyat farkını sorabilir.
+  const [quantityWarning, setQuantityWarning] = useState<{ submitted: ReceiveRow[]; message: string; rows: QuantityDeviation[] } | null>(null);
+  const surplus = quantityWarning?.submitted === rows ? quantityWarning : null;
+  const [confirmQuantity, setConfirmQuantity] = useState(false);
   const save = usePurchaseMutation((api, body: unknown) => api.post<PurchaseOrder & { receipt: { stockSkipped: boolean } }>(`/purchasing/orders/${order.id}/receipts`, body));
   const set = (id: string, patch: Partial<ReceiveRow>) => {
     setRows((rs) => rs.map((r) => (r.orderLineId === id ? { ...r, ...patch } : r)));
     // Miktar ya da fiyat değişince eski uyarının onayı geçmez.
-    setDeviation(null);
+    setWarning(null);
     setConfirmDeviation(false);
+    setQuantityWarning(null);
+    setConfirmQuantity(false);
   };
 
   const submit = () => {
@@ -587,27 +596,33 @@ function ReceiveDialog({ order: source, onClose, onDone }: { order: PurchaseOrde
       const qty = r.qty.trim() ? parseQty(r.qty) : 0;
       if (qty === null) return setFormError(t('{name}: miktar geçersiz.', { name: l.product.name }));
       if (!qty) continue;
-      let unitPrice: number | null = null;
-      if (l.unitPrice !== null && r.price.trim()) {
-        const k = kurusOf(r.price);
-        if (k === null) return setFormError(t('{name}: fiyat geçersiz.', { name: l.product.name }));
-        if (k !== Math.round(l.unitPrice)) unitPrice = k;
-      }
+      const unitPrice = receiptPrice(l.unitPrice, r.price);
+      if (unitPrice === undefined) return setFormError(t('{name}: fiyat geçersiz.', { name: l.product.name }));
       if (l.product.trackLots && !r.lotNo.trim()) return setFormError(t('{name} parti takipli; parti numarasını yazın.', { name: l.product.name }));
       lines.push({ orderLineId: l.id, receivedBefore: l.receivedQuantity, quantity: qty, unitPrice, lotNo: l.product.trackLots ? r.lotNo.trim() : null, expiryDate: l.product.trackLots && r.expiry ? r.expiry : null });
     }
     if (!lines.length) return setFormError(t('Teslim alınan en az bir satır girin.'));
+    if (save.isPending || (surplus && !confirmQuantity)) return;
     if (deviation && !confirmDeviation) return setFormError(t('Fiyat sapmasını onaylamak için kutuyu işaretleyin ya da fiyatı düzeltin.'));
     save.mutate(
-      { receiptDate: day, note: note.trim() || null, lines, ...(deviation && confirmDeviation ? { confirmPriceDeviation: true } : {}) },
+      {
+        receiptDate: day, note: note.trim() || null, lines,
+        ...(deviation && confirmDeviation ? { confirmPriceDeviation: true } : {}),
+        ...(surplus && confirmQuantity ? { confirmQuantityDeviation: true } : {}),
+      },
       {
         onSuccess: (res) => onDone(!!res.receipt?.stockSkipped),
         onError: (err) => {
-          if (err instanceof ApiError && err.code === 'PRICE_DEVIATION') {
+          if (err instanceof ApiError && err.code === 'QUANTITY_DEVIATION') {
+            const d = err.details as { deviations?: QuantityDeviation[] } | undefined;
+            save.reset();
+            setConfirmQuantity(false);
+            setQuantityWarning({ submitted: rows, message: err.message, rows: d?.deviations ?? [] });
+          } else if (err instanceof ApiError && err.code === 'PRICE_DEVIATION') {
             const d = err.details as { deviations?: ReceiveDeviation[] } | undefined;
             save.reset();
             setConfirmDeviation(false);
-            setDeviation({ message: err.message, rows: d?.deviations ?? [] });
+            setWarning({ submitted: rows, message: err.message, rows: d?.deviations ?? [] });
           } else if (err instanceof ApiError && err.status === 409) {
             for (const k of PURCHASE_INVALIDATE) void qc.invalidateQueries({ queryKey: [k] });
           }
@@ -633,7 +648,7 @@ function ReceiveDialog({ order: source, onClose, onDone }: { order: PurchaseOrde
             const r = rows.find((x) => x.orderLineId === l.id)!;
             const qty = parseQty(r.qty);
             const over = qty !== null && qty > l.remaining + 1e-9;
-            const priceChanged = l.unitPrice !== null && r.price.trim() !== '' && kurusOf(r.price) !== null && kurusOf(r.price) !== Math.round(l.unitPrice);
+            const enteredPrice = receiptPrice(l.unitPrice, r.price);
             return (
               <Box key={l.id} role="group" aria-label={t('{name} teslimi', { name: l.product.name })}>
                 <Typography variant="body2" sx={{ fontWeight: 600 }}>
@@ -645,7 +660,13 @@ function ReceiveDialog({ order: source, onClose, onDone }: { order: PurchaseOrde
                 <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr 1fr', sm: `repeat(${2 + (l.product.trackLots ? 2 : 0)}, 1fr)` } }}>
                   <QtyField label={t('{name} alınan miktar', { name: l.product.name })} value={r.qty} onChange={(v) => set(l.id, { qty: v })} unit={l.unit.abbreviation} error={over} helperText={over ? t('Siparişten fazla') : undefined} />
                   {l.unitPrice !== null && (
-                    <MoneyField label={t('{name} birim fiyat', { name: l.product.name })} value={r.price} onChange={(v) => set(l.id, { price: v })} helperText={priceChanged ? t('Sipariş fiyatından farklı') : undefined} />
+                    <MoneyField label={t('{name} birim fiyat', { name: l.product.name })} value={r.price} onChange={(v) => set(l.id, { price: v })}
+                      error={enteredPrice === undefined}
+                      placeholder={purchasePriceInput(l.unitPrice)}
+                      helperText={enteredPrice === undefined ? t('TL fiyatını en fazla iki ondalık hane ile girin.')
+                        : enteredPrice !== null ? t('Sipariş fiyatından farklı')
+                        : !r.price.trim() ? t('Sipariş fiyatı') + ' · ' + purchasePriceText(l.unitPrice) : undefined}
+                    />
                   )}
                   {l.product.trackLots && (
                     <>
@@ -657,20 +678,40 @@ function ReceiveDialog({ order: source, onClose, onDone }: { order: PurchaseOrde
               </Box>
             );
           })}
+          {surplus && (
+            <Alert severity="warning" role="group" aria-label={t('Fazla teslim')}>
+              <Typography variant="body2" sx={{ mb: 0.5 }}>{surplus.message}</Typography>
+              <Stack component="ul" spacing={0.5} sx={{ m: 0, pl: 2.5 }}>
+                {surplus.rows.map(r => (
+                  <Typography key={r.orderLineId} component="li" variant="body2">
+                    {t('{name} · Sipariş {ordered}, toplam teslim {received} {unit} · Fazla {excess} {unit} ({pct}), sınır {limit}', {
+                      name: r.name, ordered: fmtQty(r.ordered), received: fmtQty(r.received), unit: r.unit,
+                      excess: fmtQty(r.excess), pct: '%' + fmtQty(r.changePct), limit: '%' + fmtQty(r.threshold),
+                    })}
+                  </Typography>
+                ))}
+              </Stack>
+              <FormControlLabel
+                sx={{ mt: 0.5 }}
+                control={<Checkbox checked={confirmQuantity} onChange={e => setConfirmQuantity(e.target.checked)} />}
+                label={t('Fazla teslim alınan miktarı onaylıyorum')}
+              />
+            </Alert>
+          )}
           {deviation && (
             <Alert severity="warning" role="group" aria-label={t('Fiyat sapması')}>
               <Typography variant="body2" sx={{ mb: 0.5 }}>
                 {deviation.message}
               </Typography>
               <Stack component="ul" spacing={0.5} sx={{ m: 0, pl: 2.5 }} aria-label={t('Sapan satırlar')}>
-                {deviation.rows.map((r) => (
-                  <Typography key={`${r.line}-${r.productId}`} component="li" variant="body2">
-                    {r.lastCost == null || r.pct == null ? (
-                      <>{r.name} · {fmtUnitCost(r.newCost)} / {r.unit}</>
+                {deviation.rows.map((r, index) => (
+                  <Typography key={`${index}-${r.productId}`} component="li" variant="body2">
+                    {r.lastCost == null || r.newCost == null || r.pct == null ? (
+                      <>{r.name} · {purchasePriceText(r.newCost)} / {r.unit}</>
                     ) : t('{name}: son alış {last} / {unit}, girilen {next} / {unit} ({pct})', {
                       name: r.name,
-                      last: fmtUnitCost(r.lastCost),
-                      next: fmtUnitCost(r.newCost),
+                      last: purchasePriceText(r.lastCost),
+                      next: purchasePriceText(r.newCost),
                       unit: r.unit,
                       pct: `${r.pct > 0 ? '+' : ''}%${fmtQty(r.pct)}`,
                     })}
@@ -690,7 +731,7 @@ function ReceiveDialog({ order: source, onClose, onDone }: { order: PurchaseOrde
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{t('Vazgeç')}</Button>
-        <Button variant="contained" color="success" onClick={submit} disabled={save.isPending || (save.error instanceof ApiError && save.error.status === 409) || (!!deviation && !confirmDeviation)}>
+        <Button variant="contained" color="success" onClick={submit} disabled={save.isPending || (save.error instanceof ApiError && save.error.status === 409) || (!!surplus && !confirmQuantity) || (!!deviation && !confirmDeviation)}>
           {t('Teslimi kaydet')}
         </Button>
       </DialogActions>
@@ -698,9 +739,20 @@ function ReceiveDialog({ order: source, onClose, onDone }: { order: PurchaseOrde
   );
 }
 
+interface QuantityDeviation {
+  orderLineId: string;
+  name: string;
+  unit: string;
+  ordered: number;
+  received: number;
+  excess: number;
+  changePct: number;
+  threshold: number;
+}
+
 /** Sunucunun döndürdüğü fiyat sapması satırı (stok birimi başına kuruş); stok girişiyle aynı biçim. */
 interface ReceiveDeviation {
-  line: number;
+  line: number | null;
   productId: string;
   name: string;
   unit: string;
@@ -730,8 +782,8 @@ const compareColumns: Column<CompareRow>[] = [
   { id: 'ordered', header: tx('Sipariş'), align: 'right', cell: (r) => `${fmtQty(r.ordered)} ${r.unit}`.trim() },
   { id: 'received', header: tx('Teslim|stok'), align: 'right', cell: (r) => `${fmtQty(r.received)} ${r.unit}`.trim() },
   { id: 'invoiced', header: tx('Fatura'), align: 'right', cell: (r) => `${fmtQty(r.invoiced)} ${r.unit}`.trim() },
-  { id: 'orderPrice', header: tx('Sipariş fiyatı'), align: 'right', cell: (r) => fmtUnitCost(r.orderPrice) },
-  { id: 'invoicePrice', header: tx('Fatura fiyatı'), align: 'right', cell: (r) => fmtUnitCost(r.invoicePrice) },
+  { id: 'orderPrice', header: tx('Sipariş fiyatı'), align: 'right', cell: (r) => purchasePriceText(r.orderPrice) },
+  { id: 'invoicePrice', header: tx('Fatura fiyatı'), align: 'right', cell: (r) => purchasePriceText(r.invoicePrice) },
   { id: 'priceDiff', header: tx('Fiyat sapması'), align: 'right', cell: (r) => permilleText(r.priceDiffPermille) },
 ];
 

@@ -148,8 +148,9 @@ export class ItemTagsService {
       const group = dto.group === undefined ? t.groupName : dto.group || null;
       const row = await tx.posItemTag.update({ where: { id }, data: {
         name: dto.name, nameKey: next.nameKey, quick: dto.quick, groupName: group,
-        ...(dto.nameI18n !== undefined ? { nameI18n: jsonNames(namesInput(dto.nameI18n)) } : {}),
-        ...(!group ? { groupI18n: Prisma.DbNull } : dto.groupI18n !== undefined ? { groupI18n: jsonNames(namesInput(dto.groupI18n)) } : {}),
+        // Yeni adın altında eski anlamın çevirisi kalmasın: alerjen etiketinde misafiri yanıltır.
+        ...(dto.nameI18n !== undefined || next.nameKey !== t.nameKey ? { nameI18n: jsonNames(namesInput(dto.nameI18n)) } : {}),
+        ...(!group ? { groupI18n: Prisma.DbNull } : dto.groupI18n !== undefined || tagKey(group) !== tagKey(t.groupName ?? '') ? { groupI18n: jsonNames(namesInput(dto.groupI18n)) } : {}),
         ...(dto.archived !== undefined ? { archivedAt: dto.archived ? t.archivedAt ?? new Date() : null } : {}),
       } });
       // Arşivdeyken yerine başka etiket takılmış üründe sınır aşılmasın: orada bağ geri gelmez.

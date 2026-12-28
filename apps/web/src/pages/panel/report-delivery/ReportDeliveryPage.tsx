@@ -17,18 +17,13 @@ import SendIcon from '@mui/icons-material/Send';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import {
   Alert,
-  Autocomplete,
   Box,
   Button,
-  Checkbox,
   Chip,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
-  FormControlLabel,
-  FormGroup,
-  FormLabel,
   IconButton,
   MenuItem,
   Paper,
@@ -40,38 +35,39 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { saveBlob } from '../../../lib/download';
+import { ApiError } from '../../../api/client';
 import { fmtDate, fmtDateTime } from '../../../lib/format';
-import { can } from '../../../lib/permissions';
 import { useAccountMutation, useBranches, useBusinesses } from '../../../lib/queries';
 import {
   DELIVERY_STATUS,
-  type DigestPreview,
   FILE_STATUS,
+  FORMAT_LABEL,
   fmtBytes,
   LAST_STATUS,
-  parseEmails,
   REPORT_FILES_KEY,
   REPORT_SUBS_KEY,
   type ReportFile,
   type ReportSubscription,
-  type SubscriptionDraft,
+  scheduleText,
   useDeliveries,
-  useRecipientOptions,
+  useNotifiedFile,
   useReportFileCatalog,
   useReportFiles,
   useSubscriptionCatalog,
   useSubscriptionPreview,
   useSubscriptions,
 } from '../../../lib/reportDelivery';
-import { REPORTS_PATH } from '../../../lib/salesReports';
-import { useAccess, useSession } from '../../../lib/session';
-import { PAPER_COLORS } from '../../../design/tokens';
+import { reportText } from '../../../lib/reportTexts';
+import { reportQs, REPORTS_PATH, withColumns } from '../../../lib/salesReports';
+import { useSession } from '../../../lib/session';
 import { currentLocale, t as translate, tx } from '../../../i18n';
+import { DeliveryFiles, periodRange } from './DeliveryFiles';
+import { PreviewBody, SubscriptionDialog } from './SubscriptionDialog';
 
 const TABS = [
   { key: 'dosyalar', label: tx('Rapor dosyaları') },
@@ -79,8 +75,16 @@ const TABS = [
 ] as const;
 
 export function ReportDeliveryPage() {
+  const { accountId, user, view, loading } = useSession();
+  if (loading) return <Loading />;
+  return <AccountReports key={JSON.stringify([accountId, user?.id, !!view])} />;
+}
+
+function AccountReports() {
   const [params, setParams] = useSearchParams();
   const tab = params.get('sekme') === 'abonelikler' ? 'abonelikler' : 'dosyalar';
+  const file = params.get('dosya');
+  const downloads = useFileDownloads();
   return (
     <Box>
       <PageHeader title={translate('Rapor dosyaları ve abonelikler')} subtitle={translate('Büyük raporları arka planda hazırlayın, özetleri e-postayla düzenli alın.')} />
@@ -96,7 +100,7 @@ export function ReportDeliveryPage() {
           <Tab key={t.key} value={t.key} label={translate(t.label)} />
         ))}
       </Tabs>
-      {tab === 'dosyalar' ? <FilesTab /> : <SubscriptionsTab />}
+      {tab === 'dosyalar' ? <FilesTab key={file ?? ''} file={file} downloads={downloads} /> : <SubscriptionsTab />}
     </Box>
   );
 }
@@ -105,33 +109,85 @@ export function ReportDeliveryPage() {
 // Rapor dosyaları
 // ---------------------------------------------------------------------------
 
-function FilesTab() {
+// Sekme değişince istek ve erişim kararı korunsun. Hesap, kişi veya
+// destek oturumu değiştiğinde üst bileşen yenilenir ve eski dosya kaydedilmez.
+function useFileDownloads() {
   const { api } = useSession();
+  const inFlight = useRef(false);
+  const focusDenied = useRef<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [dlError, setDlError] = useState<{ file: ReportFile; error: unknown } | null>(null);
+  const [revoked, setRevoked] = useState<Set<string>>(() => new Set());
+  const active = useRef(false);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
+  async function download(f: ReportFile) {
+    if (inFlight.current || revoked.has(f.id)) return;
+    inFlight.current = true;
+    setDlError(null);
+    setBusy(f.id);
+    try {
+      const out = await api.download(`/report-files/${f.id}/download`, f.fileName ?? `${f.slug}.${f.format}`);
+      if (active.current) saveBlob(out.blob, out.filename);
+    } catch (e) {
+      if (!active.current) return;
+      if (e instanceof ApiError && e.status === 403 && e.code === 'REPORT_ACCESS_CHANGED') {
+        focusDenied.current = f.id;
+        setRevoked(previous => new Set(previous).add(f.id));
+      } else setDlError({ file: f, error: e });
+    } finally {
+      inFlight.current = false;
+      if (active.current) setBusy(null);
+    }
+  }
+
+  return { busy, dlError, revoked, download, focusDenied };
+}
+
+// Geciken yanıt, bu sırada seçilen süzgecin veya başka bir satırın
+// odağını almamalı. İndirme düğmesi kalkmışsa yerine gelen bağlantıya geç.
+function focusReportTarget(target: HTMLElement | null, fileId?: string) {
+  if (!target) return;
+  const active = document.activeElement;
+  const fromBell = fileId && active instanceof HTMLElement && active.dataset.reportTarget === fileId;
+  if (fromBell || active === document.body || active === target.closest('li')) target.focus();
+}
+
+function FilesTab({ file, downloads }: { file: string | null; downloads: ReturnType<typeof useFileDownloads> }) {
+  const { busy, dlError, revoked, download, focusDenied } = downloads;
   const [slug, setSlug] = useState('');
   const [status, setStatus] = useState('');
   const [format, setFormat] = useState('');
   const files = useReportFiles({ slug, status, format });
   const catalog = useReportFileCatalog();
-  const [busy, setBusy] = useState<string | null>(null);
-  const [dlError, setDlError] = useState<unknown>(null);
   const [deleting, setDeleting] = useState<ReportFile | null>(null);
   const remove = useAccountMutation((a, id: string) => a.delete(`/report-files/${id}`), [REPORT_FILES_KEY]);
   const filtered = !!(slug || status || format);
 
-  async function download(f: ReportFile) {
-    setDlError(null);
-    setBusy(f.id);
-    try {
-      const out = await api.download(`/report-files/${f.id}/download`, f.fileName ?? `${f.slug}.${f.format}`);
-      saveBlob(out.blob, out.filename);
-    } catch (e) {
-      setDlError(e);
-    } finally {
-      setBusy(null);
-    }
-  }
-
   const data = files.data;
+  const listed = data?.items.find(f => f.id === file);
+  const valid = !!file && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(file);
+  const lookup = useNotifiedFile(valid && !filtered && !listed && files.isSuccess ? file : null);
+  const selected = listed ?? (lookup.isSuccess && lookup.data.id === file ? lookup.data : undefined);
+  const rows = selected ? [selected, ...(data?.items ?? []).filter(f => f.id !== selected.id)] : data?.items ?? [];
+  const targetRef = useRef<HTMLLIElement>(null);
+  const selectedId = selected?.id;
+  const focused = useRef(false);
+  const deniedLink = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    if (!focused.current && selectedId && targetRef.current) {
+      focusReportTarget(targetRef.current, selectedId);
+      focused.current = true;
+    }
+  }, [selectedId]);
+  useEffect(() => {
+    if (focusDenied.current) {
+      focusReportTarget(deniedLink.current);
+      focusDenied.current = null;
+    }
+  }, [revoked, focusDenied]);
   return (
     <Box>
       <Stack data-tour="e-rapor-dosya-suzgec" direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }} useFlexGap flexWrap="wrap">
@@ -155,6 +211,7 @@ function FilesTab() {
           <MenuItem value="">{translate('Hepsi')}</MenuItem>
           <MenuItem value="xlsx">{translate('Excel')}</MenuItem>
           <MenuItem value="csv">{translate('CSV')}</MenuItem>
+          {catalog.data?.some((c) => c.exportFormats?.includes('pdf')) && <MenuItem value="pdf">{translate('PDF')}</MenuItem>}
         </TextField>
         {filtered && (
           <Button onClick={() => (setSlug(''), setStatus(''), setFormat(''))} sx={{ alignSelf: { sm: 'center' } }}>
@@ -168,55 +225,81 @@ function FilesTab() {
         </Typography>
       )}
       <ErrorAlert error={files.error} />
-      <ErrorAlert error={dlError} onRetry={() => setDlError(null)} />
+      {file !== null && !filtered && !selected && !files.isError && !files.isPending && (
+        !valid || lookup.isSuccess || (lookup.error instanceof ApiError && [403, 404].includes(lookup.error.status))
+          ? <Alert severity="info" sx={{ mb: 2 }}>{translate('Bu hesaptan bildirimdeki dosyaya erişilemiyor.')}</Alert>
+          : lookup.isError ? <ErrorAlert error={lookup.error} onRetry={() => void lookup.refetch()} />
+          : <Loading label={translate('Dosyalar yükleniyor')} />
+      )}
       {files.isLoading && <Loading label={translate('Dosyalar yükleniyor')} />}
-      {data && data.items.length === 0 && (
+      {data && rows.length === 0 && (file === null || filtered) && (
         <EmptyState
           title={filtered ? translate('Süzgece uyan dosya yok') : translate('Henüz hazırlanan dosya yok')}
           text={filtered ? translate('Süzgeçleri değiştirin ya da temizleyin.') : translate('Bir satış raporunu açıp "Arka planda hazırla"ya basın; dosya hazır olunca burada indirilir.')}
           action={!filtered && <Button component={RouterLink} to={REPORTS_PATH} variant="contained">{translate('Satış raporlarına git')}</Button>}
         />
       )}
-      {data && data.items.length > 0 && (
+      {rows.length > 0 && (
         <Stack data-tour="e-rapor-dosya-liste" spacing={1} component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label={translate('Rapor dosyaları')}>
-          {data.items.map((f) => (
-            <Paper key={f.id} component="li" variant="outlined" sx={{ p: 1.5, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5 }}>
-              <Box sx={{ flex: '1 1 260px', minWidth: 0 }}>
-                <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
-                  <Typography sx={{ fontWeight: 600 }}>{f.title}</Typography>
-                  <Chip size="small" label={f.format === 'xlsx' ? translate('Excel') : 'CSV'} variant="outlined" />
-                  <Chip size="small" label={translate(FILE_STATUS[f.status].label)} color={FILE_STATUS[f.status].color} />
-                </Stack>
-                <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
-                  {[periodText(f.params), fmtDateTime(f.createdAt), f.createdByName, f.status === 'READY' ? `${fmtBytes(f.sizeBytes)}${f.rowCount !== null ? ' · ' + translate('{n} satır', { n: f.rowCount.toLocaleString(currentLocale()) }) : ''}` : null]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </Typography>
-                {f.status === 'FAILED' && f.error && (
-                  <Typography variant="body2" color="error" sx={{ mt: 0.5 }}>
-                    {f.error}
+          {rows.map(f => {
+            const denied = revoked.has(f.id);
+            const report = denied && catalog.data?.find(c => c.slug === f.slug && /^[a-z0-9-]+$/.test(c.slug));
+            const filters = report ? withColumns(reportQs(f.params ?? {}), f.params?.columns ?? null) : '';
+            return (
+              <Paper key={f.id} component="li" variant="outlined"
+                ref={f.id === file ? targetRef : undefined} tabIndex={f.id === file ? -1 : undefined}
+                aria-current={f.id === file ? 'true' : undefined}
+                sx={{ p: 1.5, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5,
+                  ...(f.id === file ? { borderColor: 'primary.main', bgcolor: 'action.selected', scrollMarginTop: 96 } : {}) }}>
+                <Box sx={{ flex: '1 1 260px', minWidth: 0 }}>
+                  {f.id === file && <Typography color="text.secondary" variant="caption">{translate('Bildirimdeki dosya')}</Typography>}
+                  <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
+                    <Typography sx={{ fontWeight: 600 }}>{f.title}</Typography>
+                    <Chip size="small" label={translate(FORMAT_LABEL[f.format])} variant="outlined" />
+                    {!denied && <Chip size="small" label={translate(FILE_STATUS[f.status].label)} color={FILE_STATUS[f.status].color} />}
+                  </Stack>
+                  <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
+                    {[periodText(f.params), fmtDateTime(f.createdAt), f.createdByName, f.status === 'READY' ? `${fmtBytes(f.sizeBytes)}${f.rowCount !== null ? ' · ' + translate('{n} satır', { n: f.rowCount.toLocaleString(currentLocale()) }) : ''}` : null]
+                      .filter(Boolean)
+                      .join(' · ')}
                   </Typography>
-                )}
-              </Box>
-              <Stack direction="row" spacing={1} alignItems="center">
-                <Button
-                  size="small"
-                  variant="outlined"
-                  startIcon={<DownloadIcon />}
-                  disabled={f.status !== 'READY' || busy === f.id}
-                  onClick={() => void download(f)}
-                  aria-label={translate('{title} dosyasını indir', { title: f.title })}
-                >
-                  {busy === f.id ? translate('İniyor') : translate('İndir')}
-                </Button>
-                <Tooltip title={translate('Sil')}>
-                  <IconButton aria-label={translate('{title} dosyasını sil', { title: f.title })} onClick={() => setDeleting(f)} size="small">
-                    <DeleteOutlineIcon fontSize="small" />
-                  </IconButton>
-                </Tooltip>
-              </Stack>
-            </Paper>
-          ))}
+                  {denied && (
+                    <Alert severity="warning" sx={{ mt: 1 }}>
+                      {translate('Bu dosya artık erişiminiz olmayan bilgiler içeriyor. Raporu yeniden hazırlayın.')}
+                    </Alert>
+                  )}
+                  {dlError?.file.id === f.id && <ErrorAlert error={dlError.error} onRetry={() => void download(f)} />}
+                  {f.status === 'FAILED' && f.error && (
+                    <Typography variant="body2" color="error" sx={{ mt: 0.5 }}>
+                      {f.error}
+                    </Typography>
+                  )}
+                </Box>
+                <Stack direction="row" spacing={1} alignItems="center">
+                  {denied ? (
+                    <Button component={RouterLink} ref={focusDenied.current === f.id ? deniedLink : undefined}
+                      to={report ? `${REPORTS_PATH}/${report.slug}${filters ? '?' + filters : ''}` : REPORTS_PATH}>
+                      {report ? translate('Raporu aç') : translate('Satış raporlarına git')}
+                    </Button>
+                  ) : <Button
+                    size="small"
+                    variant="outlined"
+                    startIcon={<DownloadIcon />}
+                    disabled={f.status !== 'READY' || busy !== null}
+                    onClick={() => void download(f)}
+                    aria-label={translate('{title} dosyasını indir', { title: f.title })}
+                  >
+                    {busy === f.id ? translate('İniyor') : translate('İndir')}
+                  </Button>}
+                  <Tooltip title={translate('Sil')}>
+                    <IconButton aria-label={translate('{title} dosyasını sil', { title: f.title })} onClick={() => setDeleting(f)} size="small">
+                      <DeleteOutlineIcon fontSize="small" />
+                    </IconButton>
+                  </Tooltip>
+                </Stack>
+              </Paper>
+            );
+          })}
         </Stack>
       )}
       <ConfirmDialog
@@ -246,6 +329,7 @@ function periodText(p: Record<string, string>): string | null {
 
 export function SubscriptionsTab() {
   const subs = useSubscriptions();
+  const catalog = useSubscriptionCatalog();
   const branches = useBranches();
   const businesses = useBusinesses();
   const [editing, setEditing] = useState<ReportSubscription | 'new' | null>(null);
@@ -299,6 +383,7 @@ export function SubscriptionsTab() {
           {notice.text}
         </Alert>
       )}
+      {catalog.data?.mailEnabled === false && <Alert severity="info" sx={{ mb: 2 }}>{translate('E-posta gönderimi kapalı. Rapor yine hazırlanır, dosyaları panelden indirilir.')}</Alert>}
       <ErrorAlert error={test.error} onRetry={() => test.reset()} />
       <ErrorAlert error={toggle.error} onRetry={() => toggle.reset()} />
       <ErrorAlert error={subs.error} />
@@ -323,7 +408,7 @@ export function SubscriptionsTab() {
                     {s.lastStatus && <Chip size="small" variant="outlined" label={translate('Son gönderim: {durum}', { durum: LAST_STATUS[s.lastStatus] ? translate(LAST_STATUS[s.lastStatus]) : s.lastStatus })} color={s.lastStatus === 'SENT' ? 'default' : 'warning'} />}
                   </Stack>
                   <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
-                    {s.scheduleLabel} · {scopeLabel(s)} · {translate('{n} alıcı · Kuran: {kisi}', { n: s.memberIds.length + s.emails.length, kisi: s.ownerName })}
+                    {s.report ? `${translate('Rapor: {ad}', { ad: reportText(s.report.title) })} (${translate(FORMAT_LABEL[s.report.format])}) · ` : ''}{scheduleText(s)} · {scopeLabel(s)} · {translate('{n} alıcı · Kuran: {kisi}', { n: s.memberIds.length + s.emails.length, kisi: s.ownerName })}
                     {s.nextRunAt ? ' · ' + translate('Sıradaki: {fmtDateTime}', { fmtDateTime: fmtDateTime(s.nextRunAt) }) : ''}
                   </Typography>
                 </Box>
@@ -381,249 +466,9 @@ export function SubscriptionsTab() {
   );
 }
 
-const HOURS = Array.from({ length: 24 }, (_, h) => h);
-const pad = (n: number) => String(n).padStart(2, '0');
-
-function toDraft(s: ReportSubscription | null): SubscriptionDraft {
-  return s
-    ? { name: s.name, sections: s.sections, frequency: s.frequency, weekday: s.weekday, sendHour: s.sendHour, timeZone: s.timeZone, businessId: s.businessId, branchId: s.branchId, memberIds: s.memberIds, emails: s.emails, active: s.active, attachXlsx: s.attachXlsx ?? true }
-    : { name: 'Günlük satış özeti', sections: ['totals', 'branches', 'products', 'payments'], frequency: 'DAILY', weekday: 1, sendHour: 8, businessId: null, branchId: null, memberIds: [], emails: [], active: true, attachXlsx: true };
-}
-
-function SubscriptionDialog({ initial, onClose }: { initial: ReportSubscription | null; onClose(): void }) {
-  const access = useAccess();
-  const catalog = useSubscriptionCatalog();
-  const recipients = useRecipientOptions();
-  const branches = useBranches();
-  const businesses = useBusinesses();
-  const [draft, setDraft] = useState<SubscriptionDraft>(() => toDraft(initial));
-  const [emailText, setEmailText] = useState(() => draft.emails.join(', '));
-  const canExternal = !!access.data && (access.data.role.isOwner || can(access.data, 'SALES_MANAGE'));
-  const parsed = useMemo(() => parseEmails(emailText), [emailText]);
-  const body = { ...draft, weekday: draft.frequency === 'WEEKLY' ? draft.weekday : null, emails: canExternal ? parsed.valid : [] };
-  const save = useAccountMutation((a, b: typeof body) => (initial ? a.put(`/report-subscriptions/${initial.id}`, b) : a.post('/report-subscriptions', b)), [REPORT_SUBS_KEY]);
-  const previewMut = useAccountMutation((a, b: typeof body) => a.post<DigestPreview>('/report-subscriptions/preview', b), []);
-  // Eski şubenin geç gelen sonucu yeni taslağa taşınmamalı.
-  const sameDraft = !!previewMut.variables && JSON.stringify(previewMut.variables) === JSON.stringify(body);
-  const scopeError = branches.error ?? businesses.error;
-  const scopeBlocked = !!scopeError || branches.isPending || businesses.isPending || branches.isFetching || businesses.isFetching;
-
-  const scopeValue = draft.branchId ? `br:${draft.branchId}` : draft.businessId ? `bz:${draft.businessId}` : '';
-  const setScope = (v: string) => setDraft((d) => ({ ...d, businessId: v.startsWith('bz:') ? v.slice(3) : null, branchId: v.startsWith('br:') ? v.slice(3) : null }));
-  const selectedMembers = (recipients.data ?? []).filter((r) => draft.memberIds.includes(r.id));
-  const recipientCount = draft.memberIds.length + body.emails.length;
-  const errors = [
-    !draft.name.trim() && translate('Abonelik adını yazın.'),
-    draft.sections.length === 0 && translate('En az bir bölüm seçin.'),
-    recipientCount === 0 && translate('En az bir alıcı seçin.'),
-    parsed.invalid.length > 0 && translate('Geçersiz e-posta: {join}', { join: parsed.invalid.join(', ') }),
-  ].filter(Boolean) as string[];
-
-  return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth scroll="paper">
-      <DialogTitle>{initial ? translate('Aboneliği düzenle') : translate('Yeni e-posta aboneliği')}</DialogTitle>
-      <DialogContent dividers>
-        <Stack spacing={2}>
-          <ErrorAlert error={scopeError} onRetry={() => {
-            if (branches.error && !branches.isFetching) void branches.refetch();
-            if (businesses.error && !businesses.isFetching) void businesses.refetch();
-          }} />
-          {initial && (
-            <Typography variant="body2" color="text.secondary">
-              {translate('Kaydeden kişi aboneliğin sahibi olur; özet onun yetkisindeki şubelerle hesaplanır. Şu anki sahibi: {kisi}.', { kisi: initial.ownerName })}
-            </Typography>
-          )}
-          <TextField label={translate('Abonelik adı')} required value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} slotProps={{ htmlInput: { maxLength: 80 } }} />
-          <Box>
-            <FormLabel component="legend" sx={{ fontSize: 14, mb: 0.5 }}>
-              {translate('E-postadaki bölümler')}
-            </FormLabel>
-            <FormGroup>
-              {(catalog.data?.sections ?? []).map((s) => (
-                <FormControlLabel
-                  key={s.key}
-                  control={
-                    <Checkbox
-                      checked={draft.sections.includes(s.key)}
-                      onChange={(e) => setDraft((d) => ({ ...d, sections: e.target.checked ? [...d.sections, s.key] : d.sections.filter((k) => k !== s.key) }))}
-                    />
-                  }
-                  label={
-                    <Box>
-                      <Typography component="span">{s.label}</Typography>
-                      <Typography component="span" variant="body2" color="text.secondary" sx={{ display: 'block' }}>
-                        {s.description}
-                      </Typography>
-                    </Box>
-                  }
-                  sx={{ alignItems: 'flex-start', mb: 0.5, '& .MuiCheckbox-root': { pt: 0.5 } }}
-                />
-              ))}
-            </FormGroup>
-          </Box>
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-            <TextField select label={translate('Sıklık')} value={draft.frequency} onChange={(e) => setDraft({ ...draft, frequency: e.target.value as SubscriptionDraft['frequency'] })} sx={{ minWidth: 140 }}>
-              <MenuItem value="DAILY">{translate('Günlük (dünün özeti)')}</MenuItem>
-              <MenuItem value="WEEKLY">{translate('Haftalık (son 7 gün)')}</MenuItem>
-            </TextField>
-            {draft.frequency === 'WEEKLY' && (
-              <TextField select label={translate('Gün')} value={draft.weekday ?? 1} onChange={(e) => setDraft({ ...draft, weekday: Number(e.target.value) })} sx={{ minWidth: 140 }}>
-                {(catalog.data?.weekdays ?? []).map((w) => (
-                  <MenuItem key={w.value} value={w.value}>
-                    {w.label}
-                  </MenuItem>
-                ))}
-              </TextField>
-            )}
-            <TextField select label={translate('Saat')} value={draft.sendHour} onChange={(e) => setDraft({ ...draft, sendHour: Number(e.target.value) })} sx={{ minWidth: 110 }}>
-              {HOURS.map((h) => (
-                <MenuItem key={h} value={h}>
-                  {pad(h)}:00
-                </MenuItem>
-              ))}
-            </TextField>
-          </Stack>
-          <TextField select label={translate('Şube kapsamı')} disabled={scopeBlocked} value={scopeValue} onChange={(e) => setScope(e.target.value)} helperText={translate('Yalnız satışlarını görebildiğiniz şubeler özetlenir.')}>
-            <MenuItem value="">{translate('Bütün şubeler')}</MenuItem>
-            {(businesses.data ?? []).map((bz) => [
-              <MenuItem key={`bz:${bz.id}`} value={`bz:${bz.id}`}>
-                {translate('{isletme} (bütün şubeler)', { isletme: bz.name })}
-              </MenuItem>,
-              ...(branches.data ?? [])
-                .filter((br) => br.businessId === bz.id)
-                .map((br) => (
-                  <MenuItem key={`br:${br.id}`} value={`br:${br.id}`} sx={{ pl: 4 }}>
-                    {br.name}
-                  </MenuItem>
-                )),
-            ])}
-          </TextField>
-          <Autocomplete
-            multiple
-            options={recipients.data ?? []}
-            loading={recipients.isLoading}
-            value={selectedMembers}
-            onChange={(_, v) => setDraft({ ...draft, memberIds: v.map((r) => r.id) })}
-            getOptionLabel={(o) => `${o.name} · ${o.email}`}
-            getOptionDisabled={(o) => !o.canSeeSales}
-            isOptionEqualToValue={(a, b) => a.id === b.id}
-            renderOption={(props, o) => (
-              <li {...props} key={o.id}>
-                <Box>
-                  <Typography>{o.name}</Typography>
-                  <Typography variant="body2" color="text.secondary">
-                    {o.email} · {o.role}
-                    {!o.canSeeSales && ' · ' + translate('satışları göremez')}
-                  </Typography>
-                </Box>
-              </li>
-            )}
-            renderInput={(p) => <TextField {...p} label={translate('İşletme kullanıcıları')} helperText={translate('Yalnız satış raporlarını görebilen kişiler seçilebilir.')} />}
-          />
-          {canExternal ? (
-            <TextField
-              label={translate('Diğer e-posta adresleri')}
-              value={emailText}
-              onChange={(e) => setEmailText(e.target.value)}
-              multiline
-              minRows={2}
-              placeholder={translate('muhasebe@ornek.com, ortak@ornek.com')}
-              error={parsed.invalid.length > 0}
-              helperText={parsed.invalid.length ? translate('Geçersiz: {join}', { join: parsed.invalid.join(', ') }) : translate('Virgülle ayırın. Hesap dışı kişilere satış özeti gider; dikkatli ekleyin.')}
-            />
-          ) : (
-            <Typography variant="body2" color="text.secondary">
-              {translate('Hesap dışı e-posta adresi eklemek için hesap sahibi ya da satış yönetim izni gerekir.')}
-            </Typography>
-          )}
-          <FormControlLabel control={<Switch checked={draft.active} onChange={(e) => setDraft({ ...draft, active: e.target.checked })} />} label={translate('Etkin')} />
-          <FormControlLabel
-            control={<Switch checked={draft.attachXlsx !== false} onChange={(e) => setDraft({ ...draft, attachXlsx: e.target.checked })} />}
-            label={translate('Özeti Excel (XLSX) eki olarak da gönder')}
-          />
-          {errors.length > 0 && <Alert severity="info">{errors.join(' ')}</Alert>}
-          <ErrorAlert error={save.error} onRetry={() => save.reset()} />
-          {sameDraft && <ErrorAlert error={previewMut.error} onRetry={() => previewMut.reset()} />}
-          {!scopeBlocked && sameDraft && previewMut.data && !previewMut.error && <PreviewBody preview={previewMut.data} />}
-        </Stack>
-      </DialogContent>
-      <DialogActions sx={{ flexWrap: 'wrap', gap: 1 }}>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
-        <Button startIcon={<VisibilityOutlinedIcon />} disabled={scopeBlocked || errors.length > 0 || previewMut.isPending || save.isPending} onClick={() => previewMut.mutate(body)}>
-          {previewMut.isPending ? translate('Hazırlanıyor') : translate('Önizle')}
-        </Button>
-        <Button variant="contained" disabled={scopeBlocked || errors.length > 0 || save.isPending || previewMut.isPending} onClick={() => save.mutate(body, { onSuccess: onClose })}>
-          {save.isPending ? translate('Kaydediliyor') : translate('Kaydet')}
-        </Button>
-      </DialogActions>
-    </Dialog>
-  );
-}
-
-function PreviewBody({ preview }: { preview: DigestPreview }) {
-  const [mode, setMode] = useState<'html' | 'text'>('html');
-  const list = Array.isArray(preview.recipients) ? preview.recipients : null;
-  return (
-    <Box>
-      <Typography variant="body2" color="text.secondary">
-        {translate('Konu')}
-      </Typography>
-      <Typography sx={{ fontWeight: 600, mb: 1, overflowWrap: 'anywhere' }}>{preview.subject}</Typography>
-      {preview.attachment && (
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>
-          {translate('Ek:')}{' '}{preview.attachment.filename} ({translate('{n} KB', { n: Math.max(1, Math.round(preview.attachment.bytes / 1024)) })})
-        </Typography>
-      )}
-      {preview.chart && (
-        <Box sx={{ mb: 1 }}>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>
-            {translate('Ek:')}{' '}{preview.chart.filename} ({translate('{n} KB', { n: Math.max(1, Math.round(preview.chart.bytes / 1024)) })})
-          </Typography>
-          <Box component="img" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(preview.chart.svg)}`} alt={translate('E-postaya eklenen satış grafiği')}
-            sx={{ display: 'block', width: '100%', maxWidth: 720, height: 'auto', border: 1, borderColor: 'divider', borderRadius: 1 }} />
-        </Box>
-      )}
-      {preview.sendAt && (
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-          {translate('Gönderim:')}{' '}{fmtDateTime(preview.sendAt)}
-        </Typography>
-      )}
-      {list && (
-        <Box sx={{ mb: 1 }}>
-          <Typography variant="body2" color="text.secondary">
-            {translate('Alıcılar')}
-          </Typography>
-          <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap">
-            {list.map((r) => (
-              <Tooltip key={r.email} title={r.skip ?? ''}>
-                <Chip size="small" label={r.name ? `${r.name} · ${r.email}` : r.email} color={r.skip ? 'warning' : 'default'} variant={r.skip ? 'filled' : 'outlined'} />
-              </Tooltip>
-            ))}
-          </Stack>
-          {list.some((r) => r.skip) && (
-            <Typography variant="body2" color="warning.main" sx={{ mt: 0.5 }}>
-              {translate('Sarı işaretli alıcılara gönderilmeyecek:')}{' '}{list.filter((r) => r.skip).map((r) => `${r.name ?? r.email} (${r.skip})`).join('; ')}
-            </Typography>
-          )}
-        </Box>
-      )}
-      <Tabs value={mode} onChange={(_, v: 'html' | 'text') => setMode(v)} sx={{ minHeight: 36, mb: 1 }}>
-        <Tab value="html" label={translate('Görünüm|liste')} sx={{ minHeight: 36 }} />
-        <Tab value="text" label={translate('Düz metin')} sx={{ minHeight: 36 }} />
-      </Tabs>
-      {mode === 'html' ? (
-        <Box component="iframe" title={translate('E-posta önizlemesi')} sandbox="" srcDoc={preview.html} sx={{ width: '100%', height: 420, border: 1, borderColor: 'divider', borderRadius: 1, bgcolor: PAPER_COLORS.paper }} />
-      ) : (
-        <Box component="pre" sx={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', fontSize: 14, m: 0, p: 1.5, border: 1, borderColor: 'divider', borderRadius: 1, maxHeight: 420, overflow: 'auto' }}>
-          {preview.text}
-        </Box>
-      )}
-    </Box>
-  );
-}
-
 function PreviewDialog({ title, id, onClose }: { title: string; id: string; onClose(): void }) {
   const preview = useSubscriptionPreview(id);
+  const catalog = useSubscriptionCatalog();
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth scroll="paper">
       <DialogTitle>{translate('Önizleme:')}{' '}{title}</DialogTitle>
@@ -633,7 +478,7 @@ function PreviewDialog({ title, id, onClose }: { title: string; id: string; onCl
         </Typography>
         {preview.isLoading && <Loading label={translate('Önizleme hazırlanıyor')} />}
         <ErrorAlert error={preview.error} />
-        {!preview.error && preview.data && <PreviewBody preview={preview.data} />}
+        {!preview.error && preview.data && <PreviewBody preview={preview.data} sections={catalog.data?.sections} />}
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{translate('Kapat')}</Button>
@@ -659,20 +504,21 @@ function DeliveriesDialog({ sub, onClose }: { sub: ReportSubscription; onClose()
                   {fmtDateTime(d.createdAt)}
                 </Typography>
                 <Typography variant="body2" sx={{ flex: '1 1 200px', overflowWrap: 'anywhere' }}>
-                  {d.recipient}
+                  {d.recipient === '-' ? translate('Bütün alıcılar') : d.recipient}
                 </Typography>
                 {d.isTest && <Chip size="small" variant="outlined" label={translate('Deneme')} />}
-                <Chip size="small" label={translate(DELIVERY_STATUS[d.status].label)} color={DELIVERY_STATUS[d.status].color} />
+                <Chip size="small" label={d.uncertain ? translate('Sonucu bilinmiyor') : translate(DELIVERY_STATUS[d.status].label)} color={d.uncertain ? 'warning' : DELIVERY_STATUS[d.status].color} />
                 {d.periodFrom && (
                   <Typography variant="body2" color="text.secondary">
-                    {d.periodFrom === d.periodTo ? fmtDate(d.periodFrom) : `${fmtDate(d.periodFrom)} – ${fmtDate(d.periodTo!)}`}
+                    {periodRange(d.periodFrom, d.periodTo)}
                   </Typography>
                 )}
                 {d.error && (
-                  <Typography variant="body2" color={d.status === 'FAILED' ? 'error' : 'warning.main'} sx={{ flexBasis: '100%' }}>
+                  <Typography variant="body2" color={d.status === 'FAILED' && !d.uncertain ? 'error' : 'warning.main'} sx={{ flexBasis: '100%' }}>
                     {d.error}
                   </Typography>
                 )}
+                <DeliveryFiles files={d.files ?? []} />
               </Paper>
             ))}
           </Stack>

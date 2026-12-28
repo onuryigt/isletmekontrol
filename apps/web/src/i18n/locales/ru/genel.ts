@@ -2067,6 +2067,7 @@ const dict: Dictionary = {
   'Yaklaşan doğum günleri': 'Ближайшие дни рождения',
   'Yaklaşan uyumsuz değişiklik:': 'Предстоящее несовместимое изменение:',
   'Yalnız benim işlemlerim': 'Только мои операции',
+  'Şube kapsamını değiştirmek için şu alıcıları kaldırın: {names}': 'Чтобы изменить выбор филиалов, удалите этих получателей: {names}',
   'Yalnız satış raporlarını görebilen kişiler seçilebilir.': 'Можно выбрать только тех, кто может видеть отчёты по продажам.',
   'Yalnız satışlarını görebildiğiniz şubeler özetlenir.': 'Сводка формируется только по филиалам, продажи которых вам доступны.',
   'Yalnız siz': 'Только вы',

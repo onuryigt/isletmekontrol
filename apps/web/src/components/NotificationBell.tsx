@@ -33,9 +33,18 @@ export type BellVariant = 'panel' | 'staff';
  * ilgilendirenler (onay bekleyen izin, tamamlanan görev, katılan kişi) panele gider.
  */
 export function notificationTarget(
-  n: Pick<NotificationItem, 'entityType' | 'kind'> & { link?: string | null; entityId?: string | null },
+  n: Pick<NotificationItem, 'entityType' | 'kind'> & { link?: string | null; entityId?: string | null; body?: string | null },
   variant: BellVariant,
 ): string | null {
+  if (n.kind === 'REPORT_FILE_READY' || n.kind === 'REPORT_FILE_FAILED') {
+    if (variant !== 'panel') return null;
+    // Yalnız raporun sabit iç yolu ve iki kimlik. Harici veya fazladan parametreli
+    // bir bağlantıya gitme. Eski bildirimde dosyayı yalnız açık hesapta ara.
+    const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+    const match = n.link?.match(/^\/panel\/raporlar\/dosyalar\?dosya=([^&]+)&hesap=([^&]+)$/);
+    if (match && uuid.test(match[1]) && uuid.test(match[2]) && (!n.entityId || n.entityId === match[1])) return match[0];
+    return n.entityId && uuid.test(n.entityId) ? '/panel/raporlar/dosyalar?dosya=' + n.entityId : null;
+  }
   if (n.kind === 'POS_APPROVAL' && n.entityType === 'POS_APPROVAL') {
     const id = n.entityId;
     return id && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ? '/panel/satis-ekrani/onaylar?id=' + id : null;
@@ -84,6 +93,13 @@ export function notificationTarget(
     if (variant !== 'panel') return null;
     return n.entityType === 'INVOICE' && n.entityId ? `/panel/finans/faturalar?belge=${encodeURIComponent(n.entityId)}` : '/panel/finans/faturalar';
   }
+  // Şube ekstreye itiraz etti: o şubenin itiraz edilen dönemi açılır (dönem metnin başındadır).
+  if (n.kind === 'FINANCE_STATEMENT_DISPUTED') {
+    if (variant !== 'panel') return null;
+    const range = /^(\d{4}-\d{2}-\d{2}) – (\d{4}-\d{2}-\d{2})/.exec(n.body ?? '');
+    const sube = n.entityType === 'BRANCH' && n.entityId ? `&sube=${encodeURIComponent(n.entityId)}` : '';
+    return `/panel/finans/merkez-ofis?sekme=ekstre${sube}${range ? `&baslangic=${range[1]}&bitis=${range[2]}` : ''}`;
+  }
   // Gelen e-Fatura (55. aşama): e-Belge ekranı; adres yalnızca işletme kimliğini taşıyabilir.
   if (n.kind.startsWith('FINANCE_EINVOICE_')) {
     if (variant !== 'panel') return null;
@@ -97,6 +113,15 @@ export function notificationTarget(
   if (n.kind.startsWith('STOCK_')) {
     if (variant !== 'panel') return null;
     return n.link && /^\/panel\/stok\/durum(\?[\w=&-]*)?$/.test(n.link) ? n.link : '/panel/stok/durum';
+  }
+  // Katalog: fiyat ve menü değişikliği kataloğu, ürün önerisi ilgili şubenin önerilerini açar.
+  if (n.kind.startsWith('CATALOG_')) {
+    if (variant !== 'panel') return null;
+    const at = /^\/panel\/satis-ekrani\/katalog\?(isletme=[0-9a-f-]{36}(?:&sube=[0-9a-f-]{36})?)$/i.exec(n.link ?? '');
+    const proposal = /^CATALOG_PROPOSAL_(NEW|APPROVED|REJECTED)$/.exec(n.kind);
+    if (!proposal) return at ? n.link! : '/panel/satis-ekrani/katalog';
+    const status = { NEW: 'PENDING', APPROVED: 'APPROVED', REJECTED: 'REJECTED' }[proposal[1] as 'NEW' | 'APPROVED' | 'REJECTED'];
+    return `/panel/satis-ekrani/urun-onerileri?${at ? `${at[1]}&` : ''}durum=${status}`;
   }
   // Yapay zekâ (56. aşama): kredi azaldı/bitti uyarısı kredi sekmesini açar.
   if (n.kind.startsWith('AI_')) {
@@ -228,6 +253,11 @@ export function NotificationBell({ variant, color }: { variant: BellVariant; col
   function open(n: NotificationItem) {
     if (!n.read) markOne.mutate(n.id);
     const to = notificationTarget(n, variant);
+    // Açılır liste kapanırken odak zile döner. Yalnız seçilen dosya
+    // odağı devralabilir. Kişi başka yere geçince bu izin sona erer.
+    if (anchor && to?.startsWith('/panel/raporlar/dosyalar?dosya=')) {
+      anchor.dataset.reportTarget = new URLSearchParams(to.split('?')[1]).get('dosya') ?? '';
+    }
     setAnchor(null);
     if (to) navigate(to);
   }
@@ -237,6 +267,7 @@ export function NotificationBell({ variant, color }: { variant: BellVariant; col
       <IconButton
         color={color ?? 'default'}
         aria-label={unread ? t('Bildirimler, {unread} okunmamış', { unread }) : t('Bildirimler')}
+        onBlur={e => { delete e.currentTarget.dataset.reportTarget; }}
         onClick={(e) => setAnchor(e.currentTarget)}
       >
         <Badge badgeContent={unread} color="error" max={99}>

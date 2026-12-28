@@ -16,6 +16,7 @@ import {
   NEED_PRIORITY_LABEL,
   type NeedPriority,
   needTone,
+  RSVP_LABEL,
   rsvpTone,
   SESSION_STATUS_LABEL,
   sessionWhen,
@@ -95,7 +96,7 @@ function MySessionCard({ s }: { s: MySession }) {
   const respond = useSessionMutation<{ answer: 'ACCEPT' | 'DECLINE'; reason?: string }>((a, v) => a.post(`/training-sessions/my/${s.id}/respond`, v));
   const badge =
     s.status === 'PLANNED' ? (
-      <StatusBadge status={s.checkedInAt ? 'ontrack' : rsvpTone(s.rsvp)} label={s.checkedInAt ? t('Yoklamada') : s.waitlistPosition ? t('Bekleme listesi {waitlistPosition}. sıra', { waitlistPosition: s.waitlistPosition }) : s.rsvpLabel} />
+      <StatusBadge status={s.checkedInAt ? 'ontrack' : s.attendance === 'ABSENT' ? 'locked' : rsvpTone(s.rsvp)} label={s.checkedInAt ? t('Yoklamada') : s.attendance === 'ABSENT' ? t('Katılmadınız') : s.waitlistPosition ? t('Bekleme listesi {waitlistPosition}. sıra', { waitlistPosition: s.waitlistPosition }) : t(RSVP_LABEL[s.rsvp])} />
     ) : (
       <StatusBadge status={s.status === 'DONE' && s.completedAt ? 'ontrack' : 'locked'} label={s.status === 'DONE' ? (s.completedAt ? t('Tamamladınız') : t('Katılmadınız')) : t(SESSION_STATUS_LABEL[s.status])} />
     );
@@ -161,9 +162,14 @@ function MySessionCard({ s }: { s: MySession }) {
             {t('Değerlendir')}
           </Button>
         )}
+        {s.score != null && (
+          <Typography variant="body2" sx={{ alignSelf: 'center', fontWeight: 600 }}>
+            {t('Eğitim puanınız: {puan}/100', { puan: s.score })}
+          </Typography>
+        )}
         {s.rating != null && (
           <Typography variant="body2" color="text.secondary" sx={{ alignSelf: 'center' }}>
-            {t('Puanınız: {puan}/5', { puan: s.rating ?? '' })}
+            {t('Verdiğiniz puan: {puan}/5', { puan: s.rating ?? '' })}
           </Typography>
         )}
       </Stack>

@@ -7,13 +7,16 @@
 import type { SaleAlertRules, SaleReviewStatus, SaleStatus, SaleType, SalesSourceKind, SuspiciousKind } from '../api/types';
 import type { Status } from '../components/ui';
 import { parseAmount } from './bonus';
+import { readMoney } from './numberInput';
 import { addDays, dayKey } from './format';
 import { currentLocale, t, tx } from '../i18n';
 
 export type ReceiptTab = 'fisler' | 'supheli' | 'indirim';
 export type ReceiptKind = 'ALL' | 'SALE' | 'CANCELLED' | 'RETURN' | 'DISCOUNTED' | 'OPEN';
 export type PaymentFilter = '' | 'CASH' | 'CARD' | 'MEAL_CARD' | 'ONLINE' | 'OTHER';
-export type AlertKindFilter = 'ALL' | 'CANCELLED' | 'CANCELLED_AFTER_CLOSE' | 'RETURN' | 'HIGH_DISCOUNT';
+export type AlertKindFilter = 'ALL' | 'CANCELLED' | 'CANCELLED_AFTER_CLOSE' | 'RETURN' | 'HIGH_DISCOUNT' | 'UNPAID' | 'TREAT';
+/** Şüpheli işlemler sekmesinin görünümü: fiş listesi ya da kişinin geçmişine göre sapma. */
+export type AlertView = 'list' | 'deviation';
 export type ReviewFilter = 'ALL' | 'PENDING' | 'OK' | 'ISSUE';
 /** Fiş listesinin sıralanabilir sütunları (57. aşama). */
 export type ReceiptSort = 'soldAt' | 'total' | 'discount' | 'table' | 'guests' | 'openedAt' | 'closedAt' | 'receipt';
@@ -56,7 +59,17 @@ export const ALERT_KINDS: Option<AlertKindFilter>[] = [
   { value: 'CANCELLED_AFTER_CLOSE', slug: 'sonradan-iptal', label: tx('Kapandıktan sonra iptal') },
   { value: 'RETURN', slug: 'iade', label: tx('İade') },
   { value: 'HIGH_DISCOUNT', slug: 'indirim', label: tx('Yüksek indirim') },
+  { value: 'TREAT', slug: 'ikram', label: tx('İkram') },
+  { value: 'UNPAID', slug: 'odenmez', label: tx('Ödenmez') },
 ];
+
+export const ALERT_VIEWS: Option<AlertView>[] = [
+  { value: 'list', slug: '', label: tx('İşlemler') },
+  { value: 'deviation', slug: 'sapma', label: tx('Kişiye göre fark') },
+];
+/** Sapmada karşılaştırılan geçmişin uzunluğu (gün); sunucu 28-366 kabul eder. */
+export const HISTORY_DAYS = [30, 90, 180, 365] as const;
+const DEFAULT_HISTORY = 90;
 
 export const REVIEW_FILTERS: Option<ReviewFilter>[] = [
   { value: 'ALL', slug: '', label: tx('Bütün inceleme durumları') },
@@ -94,6 +107,8 @@ export interface ReceiptFilters {
   // Şüpheli işlemler sekmesi
   alertKind: AlertKindFilter;
   review: ReviewFilter;
+  alertView: AlertView;
+  historyDays: number;
   /** Fişler sekmesinin sıralaması (57. aşama); varsayılan yeniden eskiye satış zamanı. */
   sort: ReceiptSort;
   dir: SortDir;
@@ -154,6 +169,8 @@ export function parseReceiptFilters(p: URLSearchParams, now = new Date()): Recei
     q: (p.get('ara') ?? '').slice(0, 60),
     alertKind: fromSlug(ALERT_KINDS, p.get('islem')),
     review: fromSlug(REVIEW_FILTERS, p.get('inceleme')),
+    alertView: fromSlug(ALERT_VIEWS, p.get('gorunum')),
+    historyDays: HISTORY_DAYS.find((d) => String(d) === p.get('gecmis')) ?? DEFAULT_HISTORY,
     sort: fromSlug(RECEIPT_SORTS, p.get('sirala')),
     dir: p.get('yon') === 'artan' ? 'asc' : 'desc',
     page: Number.isInteger(page) && page > 1 && page <= 2000 ? page - 1 : 0,
@@ -186,6 +203,8 @@ export function receiptSearch(f: ReceiptFilters, now = new Date()): URLSearchPar
   if (f.tab === 'supheli') {
     put('islem', slugOf(ALERT_KINDS, f.alertKind));
     put('inceleme', slugOf(REVIEW_FILTERS, f.review));
+    put('gorunum', slugOf(ALERT_VIEWS, f.alertView));
+    if (f.historyDays !== DEFAULT_HISTORY) p.set('gecmis', String(f.historyDays));
   }
   if (f.page > 0 && f.tab !== 'indirim') p.set('sayfa', String(f.page + 1));
   put('fis', f.saleId);
@@ -265,6 +284,8 @@ export const SUSPICIOUS_LABEL: Record<SuspiciousKind, string> = {
   CANCELLED: tx('İptal|durum'),
   RETURN: tx('İade'),
   HIGH_DISCOUNT: tx('Yüksek indirim'),
+  UNPAID: tx('Ödenmez'),
+  TREAT: tx('İkram'),
 };
 
 export interface Badge {
@@ -300,7 +321,7 @@ export function receiptBadges(s: {
   if (s.status === 'OPEN') out.push({ key: 'open', status: 'info', label: t('Açık adisyon') });
   if (s.status === 'CANCELLED') out.push(suspiciousBadge(s.cancelledAfterClose ? 'CANCELLED_AFTER_CLOSE' : 'CANCELLED'));
   if (s.type === 'RETURN') out.push(suspiciousBadge('RETURN'));
-  if (s.flags.includes('HIGH_DISCOUNT')) out.push(suspiciousBadge('HIGH_DISCOUNT'));
+  for (const kind of ['HIGH_DISCOUNT', 'UNPAID', 'TREAT'] as const) if (s.flags.includes(kind)) out.push(suspiciousBadge(kind));
   if (s.flags.length > 0 || s.reviewStatus) out.push(reviewBadge(s.reviewStatus));
   return out;
 }
@@ -331,6 +352,11 @@ export interface RulesForm {
   discountEnabled: boolean;
   discountMinPct: string;
   discountMinTotal: string;
+  /** Sunucu tanımıyorsa yoktur; gövdeye de yazılmaz. */
+  treatEnabled?: boolean;
+  treatMinTotal?: string;
+  unpaidEnabled?: boolean;
+  unpaidMinTotal?: string;
 }
 
 const tlInput = (kurus: number) => (kurus ? String(kurus / 100).replace('.', ',') : '');
@@ -345,6 +371,9 @@ export function rulesToForm(r: SaleAlertRules): RulesForm {
     discountEnabled: r.discountEnabled,
     discountMinPct: String(r.discountMinPct),
     discountMinTotal: tlInput(r.discountMinTotal),
+    ...(r.treatEnabled === undefined
+      ? {}
+      : { treatEnabled: r.treatEnabled, treatMinTotal: tlInput(r.treatMinTotal ?? 0), unpaidEnabled: !!r.unpaidEnabled, unpaidMinTotal: tlInput(r.unpaidMinTotal ?? 0) }),
   };
 }
 
@@ -358,25 +387,36 @@ export interface RulesBody {
   discountEnabled: boolean;
   discountMinPct: number;
   discountMinTotal: number;
+  treatEnabled?: boolean;
+  treatMinTotal?: number;
+  unpaidEnabled?: boolean;
+  unpaidMinTotal?: number;
+  /** Yalnız değiştiyse gönderilir; boş dizi seçimi kaldırır. */
+  notifyMemberIds?: string[];
 }
 
 const MAX_TL = 10_000_000;
+export type AmountKey = 'cancelMinTotal' | 'returnMinTotal' | 'discountMinTotal' | 'treatMinTotal' | 'unpaidMinTotal';
 
 /** Formu sunucunun beklediği gövdeye çevirir (tutarlar TL). Hata varsa alan → mesaj. */
 export function rulesFormToBody(form: RulesForm): { body: RulesBody | null; errors: Partial<Record<keyof RulesForm, string>> } {
   const errors: Partial<Record<keyof RulesForm, string>> = {};
-  const amount = (key: 'cancelMinTotal' | 'returnMinTotal' | 'discountMinTotal') => {
-    const v = parseAmount(form[key]);
-    if (v === null) return 0;
-    if (Number.isNaN(v) || v > MAX_TL) {
+  const amount = (key: AmountKey) => {
+    const text = form[key] ?? '';
+    if (!text.trim()) return 0;
+    const v = readMoney(text);
+    if (v === null || v < 0 || v > MAX_TL) {
       errors[key] = t('Geçerli bir tutar yazın (ör. 250 ya da 99,90).');
       return 0;
     }
-    return Math.round(v * 100) / 100;
+    return v;
   };
   const cancelMinTotal = amount('cancelMinTotal');
   const returnMinTotal = amount('returnMinTotal');
   const discountMinTotal = amount('discountMinTotal');
+  const extra = form.treatEnabled === undefined
+    ? {}
+    : { treatEnabled: form.treatEnabled, treatMinTotal: amount('treatMinTotal'), unpaidEnabled: !!form.unpaidEnabled, unpaidMinTotal: amount('unpaidMinTotal') };
   const pct = parseAmount(form.discountMinPct);
   if (pct === null || !Number.isInteger(pct) || pct < 1 || pct > 100) errors.discountMinPct = t('1 ile 100 arasında tam sayı yazın.');
   if (Object.keys(errors).length) return { body: null, errors };
@@ -390,6 +430,7 @@ export function rulesFormToBody(form: RulesForm): { body: RulesBody | null; erro
       discountEnabled: form.discountEnabled,
       discountMinPct: pct as number,
       discountMinTotal,
+      ...extra,
     },
     errors,
   };

@@ -31,6 +31,7 @@ import { lockRow } from '../db/row-lock';
 import { tmsg } from '../i18n/msg';
 import { recordLegalAcceptance } from '../legal/legal';
 import { currentPortal, customerUrl, portalDenied } from '../platform/portal';
+import { PosEventsService } from '../pos/events.service';
 import { beginMemberChange, finishMemberChange } from '../pos/member-change';
 import { membersWithAccess } from '../pos/members';
 import { runPinTx } from '../pos/pin-queue';
@@ -65,6 +66,7 @@ export class PhoneLinkService {
     private readonly sessions: SessionsService,
     private readonly twoFactor: TwoFactorService,
     private readonly emails: EmailVerificationService,
+    private readonly events: PosEventsService,
   ) {}
 
   // ---- yönetici ----
@@ -194,7 +196,7 @@ export class PhoneLinkService {
         select: PUBLIC_USER,
       });
       await recordLegalAcceptance(tx, person.userId, ip);
-      await finishMemberChange(tx, creator, change);
+      await finishMemberChange(tx, creator, change, this.events);
       await audit(tx, ctx, { action: 'member.phone_link_used', entityType: 'Membership', entityId: person.id, meta: { mode: 'SETUP' } });
       return saved;
     }).catch((e: unknown) => {

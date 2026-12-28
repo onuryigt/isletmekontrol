@@ -472,6 +472,7 @@ export const TextInput = memo(function TextInput(props: {
   autoFocus?: boolean;
   placeholder?: string;
   helperText?: string;
+  error?: boolean;
   flex?: boolean;
 }) {
   return (
@@ -486,6 +487,7 @@ export const TextInput = memo(function TextInput(props: {
       autoFocus={props.autoFocus}
       placeholder={props.placeholder}
       helperText={props.helperText}
+      error={props.error}
       slotProps={props.type && props.type !== 'text' ? { inputLabel: { shrink: true } } : undefined}
       sx={props.flex ? { flex: 1 } : undefined}
     />

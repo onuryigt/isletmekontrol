@@ -22,6 +22,7 @@ export const PRODUCTION_READERS = ['STOCK_VIEW', 'PRODUCTION_MANAGE', 'PRODUCTIO
 export const PRODUCTION_TABS = [
   { key: 'is-emirleri', label: tx('İş emirleri') },
   { key: 'plan', label: tx('Üretim planı') },
+  { key: 'parcalama', label: tx('Parçalama') },
   { key: 'receteler', label: tx('Reçeteler') },
   { key: 'onay', label: tx('Onay bekleyenler') },
   { key: 'hatlar', label: tx('Hatlar') },
@@ -462,6 +463,52 @@ export interface PlanDetail {
 }
 
 // ---------------------------------------------------------------------------
+// Parçalama (docs/sozlesme/parcalama.md)
+// ---------------------------------------------------------------------------
+
+export interface Cutting {
+  id: string;
+  no: number;
+  status: 'DONE' | 'REVERSED';
+  businessDate: string;
+  branch: { id: string; name: string };
+  sourceWarehouse: { id: string; name: string };
+  outputBranch: { id: string; name: string };
+  outputWarehouse: { id: string; name: string };
+  product: { id: string; name: string };
+  quantity: number;
+  unit: string;
+  /** Birimler kıyaslanamıyorsa boş. */
+  waste: { quantity: number; unit: string; percent: number | null } | null;
+  totalCost: number | null;
+  costIncomplete: boolean;
+  costHidden: boolean;
+  lines: { product: { id: string; name: string }; quantity: number; unit: string; yieldPercent: number | null; costShareBp: number | null; cost: number | null; lotNo: string | null }[];
+  note: string | null;
+  createdByName: string | null;
+  createdAt: string;
+  reversed: { at: string; byName: string | null; reason: string | null } | null;
+  canReverse: boolean;
+}
+
+export interface CuttingList {
+  from: string;
+  to: string;
+  page: number;
+  pageSize: number;
+  total: number;
+  canCreate: boolean;
+  items: Cutting[];
+}
+
+export interface CuttingYield {
+  product: { id: string; name: string };
+  cuttings: number;
+  wastePercent: number | null;
+  pieces: { product: { id: string; name: string }; cuttings: number; yieldPercent: number | null }[];
+}
+
+// ---------------------------------------------------------------------------
 // Hesaplar
 // ---------------------------------------------------------------------------
 
@@ -517,6 +564,9 @@ export const PRODUCTION_INVALIDATE = [
   'production-preview',
   'production-plans',
   'production-plan',
+  'production-cuttings',
+  'production-cutting',
+  'production-cutting-yields',
 ];
 
 function useQ<T>(name: string, path: string, enabled = true, keep = false) {
@@ -549,5 +599,11 @@ export const useWorkOrderPreview = (id: string, quantity: number | null) =>
   useQ<Requirement>('production-preview', `/production/work-orders/${id}/preview${stockQs({ quantity })}`, !!id && !!quantity && quantity > 0, true);
 export const usePlans = (f: { businessId?: string; branchId?: string }) => useQ<PlanList>('production-plans', `/production/plans${stockQs(f)}`, true, true);
 export const usePlan = (id: string | null) => useQ<PlanDetail>('production-plan', `/production/plans/${id}`, !!id);
+
+export const useCuttings = (f: { businessId?: string; branchId?: string; productId?: string; status?: string; from?: string; to?: string; page?: number }) =>
+  useQ<CuttingList>('production-cuttings', `/production/cuttings${stockQs(f)}`, !!f.businessId, true);
+export const useCutting = (id: string) => useQ<Cutting>('production-cutting', `/production/cuttings/${id}`, !!id);
+export const useCuttingYields = (f: { businessId?: string; branchId?: string; productId?: string; from?: string; to?: string }, enabled = true) =>
+  useQ<{ from: string; to: string; items: CuttingYield[] }>('production-cutting-yields', `/production/cuttings/yields${stockQs(f)}`, !!f.businessId && enabled);
 
 export const workOrdersExportPath = (f: { businessId?: string; branchId?: string; status?: string; from?: string; to?: string; q?: string }) => `/production/work-orders/export${stockQs(f)}`;

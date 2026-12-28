@@ -446,7 +446,6 @@ export class SyncEngine {
     return !!this.running;
   }
 
-  /** Kuyruğa yazar ve (bağlantı varsa) gönderir; sonuç: sunucunun adisyonu ya da "kuyrukta". */
   /** Kuyruğa girerken: sunucu kimliği, kesikse `offline` işareti ve açılışın geçici numarası. */
   private async prepare(entry: NewOutboxEntry): Promise<NewOutboxEntry> {
     await this.aliasesReady;
@@ -458,8 +457,21 @@ export class SyncEngine {
     return { ...this.relinked(entry), ticketId: entry.relayed ? entry.ticketId : this.ticketAlias(entry.ticketId), offline, open };
   }
 
+  private addChain: Promise<unknown> = Promise.resolve();
+
+  /**
+   * Kayıtlar istendikleri sırayla yazılır. Açılış geçici numara beklerken art arda
+   * dokunulan ürün onun önüne geçerse sunucu adisyonu bulamaz, arkasındaki ödeme de takılır.
+   */
+  private add(entry: NewOutboxEntry): Promise<OutboxEntry> {
+    const run = this.addChain.then(async () => this.d.outbox.add(await this.prepare(entry)));
+    this.addChain = run.catch(() => undefined);
+    return run;
+  }
+
+  /** Kuyruğa yazar ve (bağlantı varsa) gönderir; sonuç: sunucunun adisyonu ya da "kuyrukta". */
   async submit(entry: NewOutboxEntry): Promise<{ stored: OutboxEntry; outcome: Promise<SendOutcome> }> {
-    let stored = await this.d.outbox.add(await this.prepare(entry));
+    let stored = await this.add(entry);
     // Yazılırken bağlantı koptuysa çevrimdışı işaretlenir.
     if (this.d.isOffline() && !stored.offline) {
       await this.markOffline();
@@ -474,7 +486,7 @@ export class SyncEngine {
 
   /** Beklemeden kuyruğa yazar. */
   async enqueue(entry: NewOutboxEntry): Promise<OutboxEntry> {
-    let stored = await this.d.outbox.add(await this.prepare(entry));
+    let stored = await this.add(entry);
     if (this.d.isOffline() && !stored.offline) {
       await this.markOffline();
       stored = this.d.outbox.find(stored.seq) ?? stored;

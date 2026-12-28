@@ -209,6 +209,7 @@ export interface ApprovalItem {
   link: string;
   openShiftId: string | null;
   unavailable?: boolean;
+  rejectReasonRequired?: boolean;
 }
 export interface ApprovalList {
   items: ApprovalItem[];
@@ -331,12 +332,21 @@ export interface PlanningRuleValues {
   restMode: PlanningMode;
   maxConsecutiveDays: number | null;
   consecutiveMode: PlanningMode;
+  /** Haftalık saat sınırı aşılınca. Eski sunucuda yok. */
+  weeklyMode?: PlanningMode;
 }
 export interface PlanningRules extends PlanningRuleValues {
   businessId: string;
   saved: boolean;
   canManage: boolean;
   defaults: PlanningRuleValues;
+}
+/** Son haftalarda sık yazılmış, hazır vardiyası olmayan saatler. */
+export interface QuickShiftSuggestions {
+  businessId: string;
+  weeks: number;
+  since: string;
+  items: { startMinute: number; endMinute: number; start: string; end: string; overnight: boolean; durationMinutes: number; count: number }[];
 }
 export interface StaffingGaps {
   branchId: string;

@@ -32,13 +32,15 @@ import { EBELGE_PATHS, EBELGE_READERS, useIncomingOfInvoice } from '../../../lib
 import { kurusOf, tlInput } from '../../../lib/finance';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { DUE_BADGE, INVOICE_STATUS_BADGE, type InvoiceDetail, isMoneyKind, LEDGER_INVALIDATE, partyPath, qtyInput, useInvoice, useOpenInvoices } from '../../../lib/ledger';
-import { canAny } from '../../../lib/permissions';
+import { can, canAny } from '../../../lib/permissions';
+import { usePurchasingMeta } from '../../../lib/purchasing';
 import { useAccountMutation } from '../../../lib/queries';
 import { hasBranches } from '../../../lib/businessModel';
 import { useAccess } from '../../../lib/session';
 import { Documents, MoneyField } from './common';
 import { ApproveInvoiceDialog } from './ApproveInvoiceDialog';
 import { InvoiceFormDialog } from './InvoiceFormDialog';
+import { InvoiceLinksDialog } from './InvoiceLinksDialog';
 import { InvoiceDisputePanel } from './PartyDisputesTab';
 import { DocumentPdfButton, type LedgerBranch, MoveBranchDialog, moveTargets, NUM, ReasonDialog, TagChips } from './ledgerCommon';
 import { type Cari2Fields, closingOf, discountOf } from './settlementDiscount';
@@ -123,6 +125,7 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
   const [editing, setEditing] = useState(false);
   const [allocating, setAllocating] = useState(false);
   const [moving, setMoving] = useState(false);
+  const [linking, setLinking] = useState(false);
   const move = useAccountMutation((api, v: { branchId: string; reason: string }) => api.post(`/finance/invoices/${id}/move-branch`, v), LEDGER_INVALIDATE);
   const run = useAccountMutation((api, v: { action: Action; reason?: string; ack?: boolean }) => {
     if (v.action === 'delete') return api.delete(`/finance/invoices/${id}`);
@@ -132,6 +135,9 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
   const { data: myAccess } = useAccess();
   // e-Faturadan aktarılan alış faturasında kaynak e-Fatura (55. aşama).
   const source = useIncomingOfInvoice(inv?.kind === 'PURCHASE' && canAny(myAccess, EBELGE_READERS) ? inv.id : undefined);
+  // Kalemi siparişe bağlama satın alma yetkisi ister; iade ve şubeler arası fatura siparişe bağlanmaz.
+  const orderable = inv?.kind === 'PURCHASE' && !inv.isReturn && inv.partyType === 'SUPPLIER' && inv.lines.length > 0 && !['CANCELLED', 'REJECTED'].includes(inv.status);
+  const purchasing = usePurchasingMeta(orderable && myAccess?.modules?.STOCK !== false && can(myAccess, 'STOCK_MANAGE'));
   const done = (a: Action) => () => {
     setAction(null);
     if (a === 'delete') onClose();
@@ -309,7 +315,7 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
                 </Box>
               )}
 
-              {(inv.kind === 'SALES' || inv.kind === 'PURCHASE') && inv.partyId && <InvoiceDisputePanel invoiceId={inv.id} invoiceTotal={inv.grandTotal} />}
+              {(inv.kind === 'SALES' || inv.kind === 'PURCHASE') && (inv.partyId || inv.partyType === 'BRANCH') && <InvoiceDisputePanel invoiceId={inv.id} invoiceTotal={inv.grandTotal} internal={inv.partyType === 'BRANCH'} />}
 
               <Documents ownerType="INVOICE" ownerId={inv.id} documents={inv.documents} canManage={inv.can.edit || inv.can.approve || inv.can.unapprove} />
 
@@ -338,6 +344,7 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
           )}
           {inv?.can.unapprove && <Button onClick={() => setAction('unapprove')}>{translate('Onayı kaldır')}</Button>}
           {inv?.can.allocate && inv.status === 'APPROVED' && <Button onClick={() => setAllocating(true)}>{translate('Eşlemeyi düzenle')}</Button>}
+          {orderable && purchasing.data?.acceptsInvoiceLinks && <Button onClick={() => setLinking(true)}>{translate('Siparişe bağla')}</Button>}
           {canMove && <Button onClick={() => setMoving(true)}>{translate('Şubeye taşı')}</Button>}
           {inv && <DocumentPdfButton invoiceId={inv.id} documentNo={inv.documentNo} />}
           <Box sx={{ flex: 1 }} />
@@ -361,6 +368,7 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
         </DialogActions>
       </Dialog>
 
+      {inv && linking && <InvoiceLinksDialog invoiceId={inv.id} documentNo={inv.documentNo} onClose={() => setLinking(false)} />}
       {inv && (
         <>
           <ConfirmDialog

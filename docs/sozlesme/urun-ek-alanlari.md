@@ -1,6 +1,6 @@
 # Üründe işletmenin kendi ek alanları: ekran sözleşmesi
 
-Karşılanan eksik: simpra-urun-stok-25. Sunucu hazır, ekran yapılmadı. Göç: `20270301281200_urun_ozel_alanlari`.
+Karşılanan eksik: simpra-urun-stok-25. Panel ekranı: Satış kataloğu, "Ek alanlar" sekmesi ve ürün penceresi. Göç: `20270301281200_urun_ozel_alanlari`.
 
 İşletme ürüne kendi alanını açar (tedarikçi kodu, raf ömrü, sözleşme bitişi, depo rafı). Alanlar yalnız panelde görünür; kasaya, fişe ve misafir menüsüne gitmez. Bayrak: `GET /pos/menu` yanıtında `itemFields` dizisi varsa sunucu destekler.
 

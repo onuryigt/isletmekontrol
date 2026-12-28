@@ -21,14 +21,16 @@ type Item = {
   id: string; name: string; saleUnit?: string; names?: Names; category?: string; categoryNames?: Names; description?: string; imageUrl?: string; calories?: number;
   /** M11: kökten yaprağa kategori yolu. M31: katalog açıklamasının çevirileri ve alerjen kodları. */
   categoryPath?: string[]; categoryPathNames?: Names[]; descriptions?: Record<string, string>; allergenCodes?: string[];
-  tag?: string; allergens?: string; soldOut: boolean; price: number | null; discount: number; groups: Group[];
+  tag?: string; tagIds?: string[]; allergens?: string; soldOut: boolean; price: number | null; discount: number; groups: Group[];
   /** qr2: ürün şu an saat aralığı dışında; yalnız bu saatlerde sipariş edilir. */
   availableAt?: string;
   slots: { id: string; name: string; prompt?: string | null; nameI18n?: Names; promptI18n?: Names; minSelect?: number; maxSelect?: number; allowRepeat?: boolean; alternativeGroup?: string; components: { menuItemId: string; name: string; names?: Names; priceDelta: number; isDefault: boolean; groups: Group[] }[] }[]
 };
 /** u-sadakat-qr 53: şubenin Wi-Fi ağı ve standart Wi-Fi karekodu (SVG veri adresi). */
 export type GuestWifi = { ssid: string; label: string | null; password: string | null; qr: string };
-export type Menu = { minimum?: number; session?: string; ticketToken?: string | null; name: string; table?: string; open: boolean; items: Item[]; style: Style; wifiNetworks?: GuestWifi[] };
+/** Menüdeki ürünlerde kullanılan etiketler (docs/sozlesme/urun-etiketleri.md); `quick` olan menünün üstünde düğmedir. */
+export type GuestTag = { id: string; name: string; names?: Names; quick: boolean; group?: string; groupNames?: Names };
+export type Menu = { tags?: GuestTag[]; minimum?: number; session?: string; ticketToken?: string | null; name: string; table?: string; open: boolean; items: Item[]; style: Style; wifiNetworks?: GuestWifi[] };
 
 /** Ağ karekodu: başka cihazın kamerası okutunca ağa katılır; bu telefonda şifre kopyalanır. */
 export function WifiCards({ networks }: { networks: GuestWifi[] }) {
@@ -251,6 +253,25 @@ export function SlugMenu({ slug: given }: { slug?: string }) {
   return <><GuestMenu key={slug} menu={data} api={api} />
     <p className="hint" style={{ textAlign: 'center' }}>Sipariş için masanızdaki QR kodu okutun.</p></>;
 }
+/** Etiket süzgeci: hızlı etiketler düğme, öbürleri "Süzgeç" altında grup başlığıyla. */
+function TagFilter({ tags, value, onChange, lang }: { tags: GuestTag[]; value: string[]; onChange(ids: string[]): void; lang: string }) {
+  const toggle = (id: string) => onChange(value.includes(id) ? value.filter(v => v !== id) : [...value, id]);
+  const rest = new Map<string, GuestTag[]>();
+  for (const tag of tags) if (!tag.quick) rest.set(tag.group ?? '', [...(rest.get(tag.group ?? '') ?? []), tag]);
+  return <div className="stack" role="group" aria-label="Süzgeç">
+    <div className="row">
+      {tags.filter(tag => tag.quick).map(tag => <button key={tag.id} type="button" lang={lang} className={value.includes(tag.id) ? 'go' : undefined}
+        aria-pressed={value.includes(tag.id)} onClick={() => toggle(tag.id)}>{local(tag.name, tag.names, lang)}</button>)}
+      {!!value.length && <button type="button" onClick={() => onChange([])}>Süzgeci temizle</button>}
+    </div>
+    {!!rest.size && <details className="card"><summary>Süzgeç</summary>
+      {[...rest].map(([group, list]) => <fieldset key={group} lang={lang}>
+        <legend>{group ? local(group, list[0].groupNames, lang) : 'Diğer'}</legend>
+        {list.map(tag => <label key={tag.id}><input type="checkbox" checked={value.includes(tag.id)} onChange={() => toggle(tag.id)} /> {local(tag.name, tag.names, lang)}</label>)}
+      </fieldset>)}
+    </details>}
+  </div>;
+}
 interface Quote { tips?: { percent: number; amount: number }[]; subtotal: number; discount: number; service: number; total: number | null; amounts: number[] }
 export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; reset?: () => void }) {
   const [session] = useState(() => m.session ?? newOpId());
@@ -259,6 +280,7 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState('');
+  const [picked, setPicked] = useState<string[]>([]);
   const opened = useRef(false);
   const [cart, setCart] = useState<Line[]>([]);
   const [price, setPrice] = useState<Quote>();
@@ -269,6 +291,10 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
   // qr2: siparişte ad (yalnız ad; telefon istenmez).
   const [guestName, setGuestName] = useState('');
   const q = m.style;
+  const tagsOf = (i: Item) => (m.tags ?? []).filter(tag => i.tagIds?.includes(tag.id));
+  // Menü yenilenince kalkan etiket süzmeye devam etmesin.
+  const filter = picked.filter(id => m.tags?.some(tag => tag.id === id));
+  const visible = m.items.filter(i => filter.every(id => i.tagIds?.includes(id)));
   const nameMissing = !!q.requireName && !guestName.trim();
   const langs = [...new Set(['tr', ...m.items.flatMap(i => Object.keys(i.names ?? {}))])];
   useEffect(() => {
@@ -332,6 +358,8 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
       {canOrder && !!m.minimum && q.showRequestPrice && <p>En az sepet tutarı · {fmtMoney(m.minimum)}</p>}
       {notice && <p role="status" className="card" style={{ position: 'sticky', top: 'calc(4px + var(--rp-demo-height, 0px))' }}>{notice}</p>}
       <input type="search" aria-label="Menüde ara" placeholder="Ürün veya kategori ara" value={search} onChange={e => setSearch(e.target.value)} />
+      {!!m.tags?.length && <TagFilter tags={m.tags} value={filter} onChange={setPicked} lang={lang} />}
+      {!!filter.length && !visible.length && <p role="status">Bu seçime uyan ürün yok.</p>}
       {!!cart.length && <section className="card stack basket">
         <div className="row spread"><h2>Sepet · {cart.reduce((n, l) => n + (weighted(l.menuItemId) ? 1 : l.quantity), 0)} ürün</h2>
           <button disabled={busy} onClick={() => change([])}>Temizle</button></div>
@@ -362,7 +390,7 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
           <small id="guest-name-hint">Yalnız adınız istenir; telefon numarası gerekmez.</small></label>}
         <button className="go" disabled={!price || busy || nameMissing} onClick={() => send('ORDER')}>{!price && !quoteError ? 'Hesaplanıyor…' : q.direct ? 'Siparişi gönder' : 'Garson onayına gönder'}</button>
       </section>}
-      {menuSections(m.items, i => searchText(i, lang), search).map(({ path, items }, _n, all) => {
+      {menuSections(visible, i => [searchText(i, lang), ...tagsOf(i).map(tag => tag.name + ' ' + local(tag.name, tag.names, lang))].join(' '), search).map(({ path, items }, _n, all) => {
         const grouped = all.length > 1 || !!path;
         const Title = grouped ? 'h3' : 'h2';
         const list = items.map(i => {
@@ -374,7 +402,7 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
         const allergens = i.allergens || (i.allergenCodes?.length ? i.allergenCodes.map(allergenName).join(', ') : '');
         return <article className="card stack" key={i.id}>
           <div className="row spread">
-            <div>{!grouped && category && <small>{category}</small>}<Title lang={lang}>{name}</Title>{i.tag && <span className="tag">{i.tag}</span>}
+            <div>{!grouped && category && <small>{category}</small>}<Title lang={lang}>{name}</Title>{i.tag && <span className="tag">{i.tag}</span>}{tagsOf(i).map(tag => <span className="tag" key={tag.id} lang={lang}>{local(tag.name, tag.names, lang)}</span>)}
               {i.availableAt && <span className="tag">Şu saatlerde: {i.availableAt}</span>}
               {i.price !== null && <span className="amount">{fmtMoney(i.price)}{i.saleUnit === 'KG' && ' / kg'} {i.discount > 0 && <small><s>{fmtMoney(i.price + i.discount)}</s></small>}</span>}
             </div>

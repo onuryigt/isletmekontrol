@@ -100,4 +100,12 @@ export const PART_E_TOURS: TourDef[] = [
       { target: anchor('e-rapor-abonelik-yeni'), optional: true, title: tx('Abonelik kurun'), text: tx('Abonelikler sekmesinde "Yeni abonelik" ile özeti, alıcıları ve gönderim saatini seçin. Önizleyip deneme gönderebilirsiniz.') },
     ],
   },
+  {
+    key: 'e-rapor-gelen', path: '/panel/raporlar/gelen', title: tx('Bana gelen raporlar'), section: tx('Raporlar'),
+    summary: tx('Size e-postayla gönderilen rapor dosyaları.'),
+    steps: [
+      { target: TITLE, title: tx('Bana gelen raporlar'), text: tx('Alıcı olduğunuz bir rapor aboneliği gönderildiğinde dosyaları burada durur. E-postayı bulamasanız da buradan indirirsiniz.') },
+      { target: anchor('e-rapor-gelen-liste'), optional: true, title: tx('İndirin'), text: tx('Dosya adına basın. Görme izniniz kalkan dosyanın düğmesi kapalıdır.') },
+    ],
+  },
 ];

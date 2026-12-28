@@ -4,6 +4,7 @@
  */
 import type { BonusMetric, BonusPlan, BonusPlanKind, BonusPeriod, BonusAttribution, BonusTargetScope, BonusTier } from '../api/types';
 import { splitMatch } from './counts';
+import { readMoney } from './numberInput';
 import { numberFormat, t as translate, tx } from '../i18n';
 
 const tl = { format: (n: number) => numberFormat({ minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n) };
@@ -114,12 +115,9 @@ export function tierReward(metric: BonusMetric, t: Pick<BonusTier, 'rate' | 'fix
  * okunamazsa NaN. Virgül yoksa üçlü nokta grupları binlik ayırıcı sayılır.
  */
 export function parseAmount(input: string): number | null {
-  let s = input.trim().replace(/\s|₺|TL|%/gi, '');
-  if (!s) return null;
-  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
-  else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
-  if (!/^\d+(\.\d+)?$/.test(s)) return Number.NaN;
-  return Number(s);
+  if (!input.trim()) return null;
+  const v = readMoney(input.trim().replace(/^% *| *%$/g, ''), 6);
+  return v === null || v < 0 ? Number.NaN : v;
 }
 
 /** Sayıyı forma geri yazar ("1250,5"). */

@@ -14,7 +14,9 @@ import { bpOf, FREQUENCY_LABEL, type Frequency, LOYALTY_INVALIDATE, type Loyalty
 import { useAccountMutation } from '../../../lib/queries';
 import { UnitSelects, useLoyaltyUnits } from './common';
 import { t as translate } from '../../../i18n';
+import { BranchProgramsCard } from './BranchPrograms';
 import { BirthdaySettingsCard } from './LoyaltyBirthday';
+import { TiersCard } from './LoyaltyTiers';
 
 interface Form {
   type: ProgramType;
@@ -203,6 +205,16 @@ export function LoyaltyProgramPage() {
       {(units.scope.isPending || program.isPending) && <Loading />}
       <ErrorAlert error={units.scope.error ?? program.error} />
       {program.data && <ProgramForm key={program.data.businessId} program={program.data} />}
+      {program.data && units.scope.data?.tiers && program.data.saved && (
+        <Box sx={{ mt: 2 }} data-tour="c-sadakat-kademe">
+          <TiersCard key={program.data.businessId} businessId={program.data.businessId} />
+        </Box>
+      )}
+      {program.data && units.scope.data?.branchPrograms && program.data.saved && units.businessBranches.length > 0 && (
+        <Box sx={{ mt: 2 }} data-tour="c-sadakat-sube">
+          <BranchProgramsCard key={program.data.businessId} businessId={program.data.businessId} />
+        </Box>
+      )}
       {program.data && (
         <Box sx={{ mt: 2 }}>
           <BirthdaySettingsCard businessId={program.data.businessId} canEdit={program.data.canEdit} />
