@@ -8,6 +8,10 @@ export function branchClock(zone: string | undefined, at: Date): Clock | null {
   try { return localClock(at, zone); } catch { return null; }
 }
 
+export function saleHoursSuffix(w: SaleItem['saleWindow']) {
+  return w?.from && w.to && w.from !== w.to ? ' · ' + w.from + '–' + w.to : '';
+}
+
 const minute = (s: string) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3));
 
 // Gece yarısını geçen satışın günü, aralığın başladığı gündür.

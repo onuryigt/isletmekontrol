@@ -31,7 +31,7 @@ import { qtyText } from './ticketModel';
 import { categoryColor, displayNumberSx, Kbd, searchKey, useFocusRing } from './ui';
 
 import { productFood } from './productFood';
-import { branchClock, outsideHours } from './saleHours';
+import { branchClock, outsideHours, saleHoursSuffix } from './saleHours';
 import { useLanguage } from './terminalLanguage';
 
 export const ALL = 'all';
@@ -529,7 +529,7 @@ const ProductGrid = memo(function ProductGrid({
         const night = item.saleUnit === 'LODGING';
         const kindText = isSet ? ', menü' : hasOptions ? ', seçenekli' : kg ? ', kilogramla, miktar sorulur' : night ? ', gecelik' : '';
         const closed = outsideHours(item.saleWindow, clock);
-        const closedLabel = closed ? t('Satış saati dışında', 'Outside sale hours') : '';
+        const closedLabel = closed ? t('Satış saati dışında', 'Outside sale hours') + saleHoursSuffix(item.saleWindow) : '';
         const soldOut = !!item.soldOut || closed;
         const remaining = item.remaining;
         const lowStock = remaining !== undefined && remaining <= 3;

@@ -13,6 +13,12 @@ it.each([
   expect(outsideHours(night, branchClock(zone, new Date(at)))).toBe(closed);
 });
 
+it('gündüz bitiş dakikası satışa kapalıdır', () => {
+  const w = { from: '07:00', to: '11:00' };
+  expect(outsideHours(w, branchClock(zone, new Date('2026-12-28T07:59Z')))).toBe(false);
+  expect(outsideHours(w, branchClock(zone, new Date('2026-12-28T08:00Z')))).toBe(true);
+});
+
 const noon = new Date('2026-12-28T09:00Z');
 it('gün kısıtı, eşit saat, eski menü ve geçersiz saat dilimi', () => {
   const clock = branchClock(zone, noon);

@@ -69,7 +69,7 @@ it('şube saatinde ürün dokunmadan açılır ve süre dolduğunda tekrar kapan
     expect(card()).toBeEnabled();
     act(() => { vi.advanceTimersByTime(60000); });
     expect(card()).toBeDisabled();
-    expect(card()).toHaveAccessibleName(/Satış saati dışında/);
+    expect(card()).toHaveAccessibleName(/Satış saati dışında · 09:00–09:01/);
     ui.unmount();
   } finally { vi.useRealTimers(); }
 });

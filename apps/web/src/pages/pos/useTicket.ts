@@ -17,7 +17,7 @@ import { externalScope, recoveryFields } from './offline/externalReview';
 import { consistentBalance, settlementProof } from './offline/hub/cloudResult';
 import { changesPrintedLine, hubPrintedAdds, KITCHEN_SENT_TEXT, sentAtHub } from './offline/kitchenGuard';
 import { componentPicks, itemGroups, optionPicks, optionSelectionFromChildren, setSelectionFromChildren } from '../../lib/posOptions';
-import { closedItem } from './saleHours';
+import { closedItem, saleHoursSuffix } from './saleHours';
 import { useLanguage } from './terminalLanguage';
 import { printedAtTill, printLocally } from './offline/localPrint';
 import { fromHubTicket } from './offline/hub/adapt';
@@ -302,7 +302,7 @@ export function useTicket(
         if (closed === 'UNKNOWN_COMPONENT') {
           throw new ApiError(409, tr('Menü içeriğinin satış saati doğrulanamadı. Menüyü yeniden seçerek ekleyin.', 'Cannot verify sale hours for this set. Add it as a new item.'), 'POS_ITEM_HOURS_UNKNOWN');
         }
-        if (closed) throw new ApiError(400, closed.name + ' · ' + tr('Satış saati dışında', 'Outside sale hours'), 'POS_ITEM_HOURS');
+        if (closed) throw new ApiError(400, closed.name + ' · ' + tr('Satış saati dışında', 'Outside sale hours') + saleHoursSuffix(closed.saleWindow), 'POS_ITEM_HOURS');
       }
       if (QUEUEABLE_COMMANDS.has(input.type) && !rt.policy.enabled && rt.offline) {
         throw new ApiError(0, 'Bu işletmede çevrimdışı satış kapalı: işlem kuyruğa alınmadı. Bağlantı gelince yeniden deneyin.', 'POS_OFFLINE_DISABLED');
