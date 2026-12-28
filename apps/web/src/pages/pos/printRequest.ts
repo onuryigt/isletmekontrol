@@ -2,7 +2,8 @@ import { ApiError } from '../../api/client';
 import { UserError } from '../../lib/userError';
 import type { PosApi } from './posApi';
 
-type Reply = { clientRequestId?: string; status?: string; error?: string | null; errorCode?: string | null; noBridge?: boolean };
+type PrintJob = { status: string; retrying?: boolean; errorCode?: string | null };
+type Reply = { jobs?: PrintJob[]; clientRequestId?: string; status?: string; error?: string | null; errorCode?: string | null; noBridge?: boolean };
 type Translate = (tr: string, en: string) => string;
 
 // Yanıt kaybolduğunda iş yazıcıya ulaşmış olabilir. Yeni bir baskı önermeden önce çıktıyı kontrol ettir.
@@ -27,6 +28,22 @@ export async function printRequest(api: PosApi, body: { clientRequestId: string;
     }
   }
   if (!result || wrongId(result) || result.errorCode === 'DELIVERY_UNKNOWN') throw uncertain();
+  // Bir istek birden fazla mutfak yazıcısına gidebilir. Üstteki durum
+  // basılan ve iptal edilen işleri tek bir PRINTED sonucunda birleştirir.
+  if (result.jobs !== undefined) {
+    const jobs = result.jobs;
+    if (!Array.isArray(jobs) || !jobs.length || jobs.some(j => !j || j.errorCode === 'DELIVERY_UNKNOWN')) throw uncertain();
+    if (jobs.some(j => j.retrying)) {
+      throw new UserError(tr('Yeniden baskı otomatik denenecek. Tekrar göndermeyin.', 'Printing will retry automatically. Do not send again.'));
+    }
+    const states = new Set(jobs.map(j => j.status));
+    if (!result.status || !states.has(result.status)) throw uncertain();
+    if (states.size > 1) {
+      // Sırada bekleyen veya yolda olan işler henüz tamamlanmamıştır.
+      if (result.status !== 'PENDING' && result.status !== 'DISPATCHED') throw uncertain();
+      if (jobs.some(j => !['PENDING', 'DISPATCHED', 'PRINTED'].includes(j.status))) throw uncertain();
+    }
+  }
   if (result.status === 'CANCELLED') throw new UserError(tr('Baskı iptal edildi.', 'Printing cancelled.'));
   if (result.status !== 'FAILED' && (result.noBridge || result.errorCode === 'NO_BRIDGE')) {
     throw new UserError(body.kind === 'REPRINT_BILL'
