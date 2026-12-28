@@ -9,11 +9,12 @@ import { financeQs } from './finance';
 import { fmtMoney } from './format';
 import type { PermissionKey } from './permissions';
 import { useSession } from './session';
-import { numberFormat, tx } from '../i18n';
+import { numberFormat, t as translate, tx } from '../i18n';
 
 export type ProgramType = 'STAMP' | 'POINTS' | 'DISCOUNT';
 export type Frequency = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'UNLIMITED';
 export type TxKind = 'EARN' | 'REDEEM' | 'ADJUST' | 'EXPIRE';
+export type TxSource = 'SALE' | 'MANUAL' | 'GIFT' | 'GIFT_RETURN' | 'TRANSFER' | 'BIRTHDAY' | 'REFUND' | 'EXPIRY';
 
 export interface LoyaltyProgram {
   businessId: string;
@@ -73,6 +74,11 @@ export interface LoyaltyTx {
   branchId: string | null;
   branchName: string | null;
   fromSale: boolean;
+  /** Eski sunucuda bu dört alan yoktur. */
+  source?: TxSource;
+  ticketId?: string | null;
+  ticketNumber?: number | null;
+  items?: { name: string; quantity: number; total: number }[];
   verifiedBy: 'SMS' | 'CARD' | null;
   note: string | null;
   reversed: boolean;
@@ -126,6 +132,58 @@ export interface LoyaltyScope {
   items: { branchId: string; branchName: string; businessId: string; businessName: string; canManage: boolean }[];
   businesses: { id: string; name: string; canManage: boolean; programActive: boolean; programType: ProgramType | null; programName: string | null }[];
   smsEnabled: boolean;
+  /** Üye raporu, üye serisi ve hareket kaynağı süzgeci; eski sunucuda yok. */
+  memberReport?: boolean;
+}
+
+export type MemberReportSort = 'spend' | 'visits' | 'average' | 'earned' | 'redeemed' | 'lastVisit' | 'name';
+export type MemberSeriesSize = 'day' | 'week' | 'month';
+
+export interface MemberReportRow {
+  id: string;
+  name: string;
+  code: string;
+  phone: string | null;
+  visits: number;
+  receipts: number;
+  manualVisits: number;
+  spend: number;
+  refunds: number;
+  average: number;
+  manualSpend: number;
+  earned: number;
+  redeemed: number;
+  adjusted: number;
+  expired: number;
+  balance: number;
+  lifetimeVisits: number;
+  lastVisitAt: string | null;
+}
+
+interface SalesPart { net: number; receipts: number }
+
+export interface MemberReport {
+  from: string;
+  to: string;
+  currency: string;
+  list: 'all' | 'once';
+  total: number;
+  counts: { all: number; once: number };
+  /** `net`, `receipts` ve `others` yalnız satışları görebilene gelir. */
+  sales: { members: SalesPart; others?: SalesPart; net?: number; receipts?: number };
+  totals: { visits: number; spend: number; manualSpend: number; earned: number; redeemed: number; adjusted: number; expired: number };
+  items: MemberReportRow[];
+}
+
+interface SeriesTotals { visits: number; spend: number; manualSpend: number; earned: number; redeemed: number }
+
+export interface MemberSeriesData {
+  size: MemberSeriesSize;
+  from: string;
+  to: string;
+  currency: string;
+  points: (SeriesTotals & { key: string; from: string; to: string })[];
+  totals: SeriesTotals;
 }
 
 export const LOYALTY_ALL: readonly PermissionKey[] = ['LOYALTY_MANAGE', 'LOYALTY_OPERATE'];
@@ -148,6 +206,16 @@ export const PROGRAM_TYPE_TEXT: Record<ProgramType, string> = {
 };
 export const FREQUENCY_LABEL: Record<Frequency, string> = { DAILY: tx('Günde bir'), WEEKLY: tx('Haftada bir'), MONTHLY: tx('Ayda bir'), UNLIMITED: tx('Sınırsız') };
 export const TX_KIND_LABEL: Record<TxKind, string> = { EARN: tx('Kazanım'), REDEEM: tx('Kullanım'), ADJUST: tx('Düzeltme'), EXPIRE: tx('Süre dolumu') };
+export const SOURCE_LABEL: Record<TxSource, string> = {
+  SALE: tx('Satış'),
+  MANUAL: tx('Elle'),
+  GIFT: tx('Hediye'),
+  GIFT_RETURN: tx('Hediye iadesi'),
+  TRANSFER: tx('Üyeler arası puan'),
+  BIRTHDAY: tx('Doğum günü'),
+  REFUND: tx('İade'),
+  EXPIRY: tx('Süre dolumu'),
+};
 
 /** Binde on → yüzde metni: 500 → "%5", 250 → "%2,5". */
 export const pctOfBp = (bp: number) => `%${numberFormat({ maximumFractionDigits: 2 }).format(bp / 100)}`;
@@ -162,8 +230,8 @@ export function bpOf(text: string): number | null {
 
 /** Bakiyenin programa göre okunuşu: "4 damga", "12,50 TL puan". */
 export function balanceLabel(type: ProgramType | null | undefined, balance: number): string {
-  if (type === 'STAMP') return `${balance} damga`;
-  if (type === 'POINTS') return `${fmtMoney(balance)} puan`;
+  if (type === 'STAMP') return translate('{n} damga', { n: numberFormat().format(balance) });
+  if (type === 'POINTS') return translate('{puan} puan', { puan: fmtMoney(balance) });
   return '–';
 }
 
@@ -173,6 +241,10 @@ export function pointsLabel(type: ProgramType | null | undefined, points: number
   const sign = points > 0 ? '+' : '−';
   return type === 'POINTS' ? `${sign}${fmtMoney(Math.abs(points))}` : `${sign}${Math.abs(points)}`;
 }
+
+/** Rapor tablosunda puan miktarı: para puanda tutar, damgada adet. */
+export const pointsText = (type: ProgramType | null | undefined, points: number, currency?: string | null) =>
+  type === 'POINTS' ? fmtMoney(points, currency) : numberFormat().format(points);
 
 /** Damga kartı ilerlemesi: { filled, threshold, rewards }. */
 export function stampProgress(balance: number, threshold: number) {
@@ -210,8 +282,12 @@ export const useLoyaltyProgram = (businessId: string | undefined) => useLoyaltyQ
 export const useLoyaltyMembers = (f: { businessId?: string; q?: string; archived?: boolean; sort?: string; limit?: number; offset?: number }, enabled = true) =>
   useLoyaltyQuery<MemberList>('loyalty-members', `/loyalty/members${financeQs(f)}`, enabled && !!f.businessId);
 export const useLoyaltyMember = (id: string | null | undefined) => useLoyaltyQuery<MemberDetail>('loyalty-member', `/loyalty/members/${id}`, !!id);
-export const useLoyaltyTransactions = (f: { businessId?: string; memberId?: string; branchId?: string; kind?: string; from?: string; to?: string }, enabled = true) =>
+export const useLoyaltyTransactions = (f: { businessId?: string; memberId?: string; branchId?: string; kind?: string; source?: string; from?: string; to?: string }, enabled = true) =>
   useLoyaltyQuery<{ total: number; from: string; to: string; items: LoyaltyTx[] }>('loyalty-transactions', `/loyalty/transactions${financeQs(f)}`, enabled && !!f.businessId);
 export const useLoyaltyReport = (f: { businessId?: string; branchId?: string; from?: string; to?: string }, enabled = true) =>
   useLoyaltyQuery<LoyaltyReport>('loyalty-report', `/loyalty/report${financeQs(f)}`, enabled && !!f.businessId);
+export const useMemberReport = (f: { businessId?: string; branchId?: string; from?: string; to?: string; list?: string; sort?: MemberReportSort; dir?: string; q?: string; limit?: number; offset?: number }, enabled = true) =>
+  useLoyaltyQuery<MemberReport>('loyalty-report', `/loyalty/member-report${financeQs(f)}`, enabled && !!f.businessId);
+export const useMemberSeries = (memberId: string, f: { size: MemberSeriesSize; branchId?: string; from?: string; to?: string }) =>
+  useLoyaltyQuery<MemberSeriesData>('loyalty-report', `/loyalty/members/${memberId}/series${financeQs(f)}`);
 export const usePartyLoyalty = (partyId: string | undefined, enabled = true) => useLoyaltyQuery<PartyLoyalty>('loyalty-party', `/loyalty/parties/${partyId}`, enabled && !!partyId);
