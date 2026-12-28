@@ -44,7 +44,7 @@ describe('Platformdan ücretsiz süre tanımlama', () => {
     const t = as(app, u.token, u.accountId);
     await endTrial(u.accountId);
     await t.put('/billing/profile').send({ partyType: 'CORPORATE', name: 'Deneme Ltd', taxId: uniqueVkn(), taxOffice: 'Kadıköy', address: 'Örnek Mah. 1', city: 'İstanbul', email: 'fatura@example.com' }).expect(200);
-    await t.post('/billing/checkout').send({ branches, period: 'MONTHLY', modules }).expect(201);
+    await t.post('/billing/checkout').send({ branches, period: 'MONTHLY', modules }).expect(200);
     return t;
   }
   /** Dönemi bitirir ve yenilemeyi çalıştırır. */
@@ -96,10 +96,9 @@ describe('Platformdan ücretsiz süre tanımlama', () => {
     const open = (await wt.get('/billing').expect(200)).body;
     expect(open.account).toMatchObject({ status: 'ACTIVE' });
     expect(open.freeGrants).toEqual([{ id: g.id, module: null, startsAt: g.startsAt, endsAt: g.endsAt, branchName: null }]);
-    const modules = (await wt.get('/modules').expect(200)).body as { key: string; active?: boolean; entitled: boolean }[];
+    const modules = (await wt.get('/modules').expect(200)).body as { key: string; available: boolean }[];
     // Denemede her şey açıktı; ücretsiz standart sürede yalnız standart modüller kalır.
-    const list = Array.isArray(modules) ? modules : (modules as { modules: typeof modules }).modules;
-    expect(list.filter((m) => m.entitled).map((m) => m.key)).toEqual(['SALES', 'POS']);
+    expect(modules.filter((m) => m.available).map((m) => m.key)).toEqual(['SALES', 'POS']);
     await t.get('/billing').expect(200);
 
     await request(app.getHttpServer()).delete(url(w.accountId, g.id)).set(admin).send({ reason: 'Yanlış hesap seçilmiş' }).expect(200);
@@ -127,13 +126,13 @@ describe('Platformdan ücretsiz süre tanımlama', () => {
   it('ek modül tek başına hesabı açmaz; standart süreyle birlikte yalnız verildiği şubede çalışır', async () => {
     const u = await signup(app);
     const t = as(app, u.token, u.accountId);
-    const second = (await t.post(`/businesses/${u.businessId}/branches`).send({ name: 'İkinci şube' }).expect(201)).body;
+    const second = (await t.post('/branches').send({ businessId: u.businessId, name: 'İkinci şube' }).expect(201)).body;
     await endTrial(u.accountId);
     await give(u.accountId, { membership: 'STOCK', amount: 1, unit: 'MONTH' }).expect(409);
     await give(u.accountId, { membership: 'STANDARD', amount: 1, unit: 'YEAR' }).expect(201);
     await give(u.accountId, { membership: 'STOCK', branchId: second.id, amount: 1, unit: 'MONTH' }).expect(201);
     const on = async (id: string, key: string) =>
-      ((await t.get(`/modules/branches/${id}`).expect(200)).body.modules as { key: string; enabled: boolean }[]).find((m) => m.key === key)!.enabled;
+      ((await t.get(`/modules/branches/${id}/policy`).expect(200)).body.modules as { key: string; enabled: boolean }[]).find((m) => m.key === key)!.enabled;
     expect([await on(second.id, 'STOCK'), await on(u.branchId!, 'STOCK')]).toEqual([true, false]);
     expect([await on(second.id, 'POS'), await on(u.branchId!, 'POS'), await on(u.branchId!, 'QR')]).toEqual([true, true, false]);
   });
@@ -141,11 +140,11 @@ describe('Platformdan ücretsiz süre tanımlama', () => {
   it('standart süre tek şubeye verilirse öteki şubenin satış ekranı kapalı kalır', async () => {
     const u = await signup(app);
     const t = as(app, u.token, u.accountId);
-    const second = (await t.post(`/businesses/${u.businessId}/branches`).send({ name: 'İkinci şube' }).expect(201)).body;
+    const second = (await t.post('/branches').send({ businessId: u.businessId, name: 'İkinci şube' }).expect(201)).body;
     await endTrial(u.accountId);
     await give(u.accountId, { membership: 'STANDARD', branchId: second.id, amount: 1, unit: 'MONTH' }).expect(201);
     const pos = async (id: string) =>
-      ((await t.get(`/modules/branches/${id}`).expect(200)).body.modules as { key: string; enabled: boolean }[]).find((m) => m.key === 'POS')!.enabled;
+      ((await t.get(`/modules/branches/${id}/policy`).expect(200)).body.modules as { key: string; enabled: boolean }[]).find((m) => m.key === 'POS')!.enabled;
     expect([await pos(second.id), await pos(u.branchId!)]).toEqual([true, false]);
   });
 

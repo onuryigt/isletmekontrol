@@ -20,7 +20,7 @@ class MarketItem {
   @IsString() @Length(1, 80) key!: string;
   @IsBoolean() open!: boolean;
   @ValidateIf((_, value) => value !== null)
-  @IsInt() @Min(1) @Max(maxPrice) monthlyKurus!: number | null;
+  @IsInt() @Min(0) @Max(maxPrice) monthlyKurus!: number | null;
 }
 
 class PublishMarket {
@@ -92,6 +92,7 @@ export class PlatformMarketController {
           modulePricesKurus[key] = 0;
           continue;
         }
+        if (item.monthlyKurus < 1) throw new BadRequestException('Ek modülün fiyatı sıfır olamaz.');
         modulePricesKurus[key] = item.monthlyKurus;
       } else if (item.monthlyKurus !== null) {
         throw new BadRequestException('Entegrasyonlar bağlı oldukları modüle dahildir.');

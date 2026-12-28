@@ -442,6 +442,7 @@ const sozluk: Record<string, string> = {
   "Model yolu geçersiz.": "Chemin de modèle invalide.",
   "Modül bulunamadı.": "Module introuvable.",
   "Modül fiyatı gerekli.": "Le prix du module est requis.",
+  "Ek modülün fiyatı sıfır olamaz.": "Le prix d’un module complémentaire ne peut pas être nul.",
   "Mutfağa gitmişti": "Déjà envoyé en cuisine",
   "Net ciro": "Chiffre d’affaires net",
   "Net ciro (TL)": "Chiffre d’affaires net (TL)",

@@ -113,7 +113,7 @@ async function koyuEkran(b) {
     const f = kur({ fiyatli: true });
     for (const [hal, ayar] of [['açık', { MARKETING_SITE: 'acik' }], ['kayıt kapalı', { MARKETING_SIGNUP: 'kapali' }]]) {
       const s = await ac(f, ayar), p = await b.newPage(); await p.goto(`http://roofpos.com:${s.port}/fiyatlar`); await p.locator('[data-sube="1"]').click(); const h = await p.locator('[data-kayit]').getAttribute('href');
-      ok(`fiyatlı site, ${hal}: hesap ve düğme doğru`, await p.locator('#top').textContent() === '₺3.140' && (hal === 'açık' ? h === 'https://app.roofpos.com/kayit?sube=2&donem=aylik' : h.startsWith('mailto:destek@roofpos.com')), h); await p.close(); await s.kapat();
+      ok(`fiyatlı site, ${hal}: hesap ve düğme doğru`, await p.locator('#top').textContent() === '₺1.580' && (hal === 'açık' ? h === 'https://app.roofpos.com/kayit?sube=2&donem=aylik' : h.startsWith('mailto:destek@roofpos.com')), h); await p.close(); await s.kapat();
     }
     fs.rmSync(f, { recursive: true });
     if (srv) {

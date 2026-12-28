@@ -22,6 +22,13 @@ CREATE TABLE "account_free_grants" (
 );
 CREATE INDEX "account_free_grants_account_id_ends_at_idx" ON "account_free_grants"("account_id", "ends_at");
 
+-- Ücretsiz süreye denk gelen bölüm yenilemede kuponsuz indirim olarak yazılır.
+ALTER TABLE payments DROP CONSTRAINT payment_coupon_valid, ADD CONSTRAINT payment_coupon_valid CHECK (
+  (coupon_code IS NULL AND discount_kurus = 0) OR
+  (kind = 'NEW' AND coupon_code IS NOT NULL AND coupon_code ~ '^[A-Z0-9_-]{4,40}$' AND discount_kurus > 0) OR
+  (kind = 'RENEWAL' AND coupon_code IS NULL AND discount_kurus > 0)
+);
+
 -- Hesap kendi ücretsiz süresini okur; yazmak yalnız platform sahibinin işidir.
 ALTER TABLE "account_free_grants" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "account_free_grants" FORCE ROW LEVEL SECURITY;

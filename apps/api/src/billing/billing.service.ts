@@ -249,6 +249,8 @@ export class BillingService {
             : null,
         subscription: subscription && {
           status: subscription.status,
+          /** Ödenmiş dönem bitti; hesap açıksa yalnız ücretsiz süreyle açıktır. */
+          ended: paidState(account, now).status === 'READ_ONLY',
           period: subscription.period,
           branchLimit: subscription.branchLimit,
           nextBranchLimit: subscription.nextBranchLimit,

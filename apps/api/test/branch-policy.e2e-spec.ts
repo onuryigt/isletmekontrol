@@ -223,7 +223,7 @@ describe('Şube modülleri ve cihaz yetkileri', () => {
       revision: 0, name: expect.any(String), businessName: expect.any(String), issue: null, blocked: false,
       enabled: true, nextEnabled: false, affected: expect.arrayContaining(['SALES', 'POS_HUB', 'POS']),
     });
-    expect(items.find((i: any) => i.branchId === second).affected.sort()).toEqual(['POS', 'SALES']);
+    expect(items.find((i: any) => i.branchId === second).affected.sort()).toEqual(['CHANNELS', 'POS', 'QR', 'RESERVATION', 'SALES']);
     expect((await api.get(policy(first)).expect(200)).body.revision).toBe(0);
     const targets = items.map(({ branchId, revision }: any) => ({ branchId, revision }));
     const stale = targets.map((t: any, i: number) => ({ ...t, revision: t.revision + i }));

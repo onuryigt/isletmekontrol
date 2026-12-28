@@ -5,7 +5,8 @@ import DeliveryPanel from './DeliveryPanel';
 
 const branch = { id: 'a', name: 'Alsancak', businessId: '1' };
 const branches = [branch];
-vi.mock('../../../lib/session', () => ({ useSession: () => ({ api: {} }) }));
+const access = { data: { modules: {} as Record<string, boolean> } };
+vi.mock('../../../lib/session', () => ({ useSession: () => ({ api: {} }), useAccess: () => access }));
 vi.mock('./FeedbackForms', () => ({ FeedbackForms: () => null }));
 vi.mock('../../panel/pos/common', async importOriginal => ({
   ...await importOriginal<typeof import('../../panel/pos/common')>(),
@@ -23,4 +24,12 @@ it('Paket ve QR başlığı tek şubeyi adıyla gösterir, ikinci şubede seçim
   branches.push({ ...branch, id: 'b', name: 'Konak' });
   view.rerender(panel());
   expect(header.getByRole('combobox')).toHaveTextContent('Alsancak');
+});
+
+it('QR modülü kapalıysa QR menü sekmesi gizlenir, bağlantıyla gelene modül söylenir', () => {
+  access.data.modules = { QR: false, CHANNELS: true };
+  render(<MemoryRouter initialEntries={['/menu']}><Routes><Route path="/:section" element={<DeliveryPanel />} /></Routes></MemoryRouter>);
+  expect(screen.queryByRole('link', { name: 'QR ve mobil menü' })).toBeNull();
+  expect(screen.getByRole('link', { name: 'Sipariş karşılaştırma' })).toBeVisible();
+  expect(screen.getByRole('alert')).toHaveTextContent('QR menü ve kiosk modülü bu hesapta kapalı.');
 });

@@ -442,6 +442,7 @@ const sozluk: Record<string, string> = {
   "Model yolu geçersiz.": "Invalid model path.",
   "Modül bulunamadı.": "Module not found.",
   "Modül fiyatı gerekli.": "Module price is required.",
+  "Ek modülün fiyatı sıfır olamaz.": "The price of an add-on module cannot be zero.",
   "Mutfağa gitmişti": "Had been sent to kitchen",
   "Net ciro": "Net revenue",
   "Net ciro (TL)": "Net revenue (TL)",

@@ -1,30 +1,50 @@
-# Ücretli modüller
+# Standart abonelik ve ek modüller
 
-Modüller (Satış ve kasa, Prim ve hedef, Kasa bağlantı merkezi, Gider ve kasa, Stok, Veri API'si ve dış bağlantılar) artık abonelikte
-ayrı ücretlendirilir. Temel paket (personel, vardiya, puantaj, izin, görev,
-bildirim) şube sayısına göre ücretlenir; seçilen her modül şube başına ayrıca
-eklenir.
+Satış ekranı ve kasa standart aboneliğin parçasıdır, ayrıca ücretlenmez.
+Kardo ve Simpra'nın ayrı sattığı işler bizde de ek modüldür.
+
+| | İçinde ne var |
+|---|---|
+| **Standart abonelik** (`SALES`, `POS`) | Satış ekranı, masa ve adisyon, ödeme, kasa ve gün sonu, mutfak ekranı, yazıcılar, internetsiz satış, kendi paket servisi, satış raporları, personel, vardiya, puantaj |
+| **Ek modüller** | Stok, Gider ve kasa, Sadakat, Yapay zekâ, Veri API'si, Prim ve hedef, Kasa bağlantı merkezi, QR menü ve kiosk (`QR`), Yemek platformları (`CHANNELS`), Rezervasyon (`RESERVATION`) |
+
+- Standart modüller `standard: true` ile işaretlidir (`src/modules/modules.ts`). Fiyatı 0'dır, HQ › Market'te fiyatlanamaz ve kapatılamaz. Abonelikteki modül listesinde yer almaz (`paidModules`).
+- `QR`, `CHANNELS`, `RESERVATION` eskiden satış ekranının içindeydi. Göç (`20270301281500_ek_moduller`) satış ekranı açık olan hesaplarda üçünü de açar ve sürmekte olan aboneliklere yazar: kimse bir şey kaybetmez.
+- `CHANNELS` ve `RESERVATION` yeni satışa **kapalı** başlar: platform bağlantıları canlıda doğrulanmadı, rezervasyonun ekranı yok. Hazır olunca HQ › Market'ten açılır.
+
+## Ücretsiz süre
+
+HQ › müşteri sayfası › **Ücretsiz süre**: yönetici istediği şubeye ya da bütün
+şubelere, standart abonelik veya tek bir ek modül için gün, ay ya da yıl tanımlar
+(`src/platform/free-grants.controller.ts`, kurallar `src/billing/free-grants.ts`).
+
+- Süre eldeki hakkı yemez: süren deneme, ödenmiş dönem ya da önceki tanım bitince başlar; hiçbiri yoksa hemen.
+- Hak her istekte tarihe göre hesaplanır; bitişte hesap ya da modül kendiliğinden kilitlenir, veri silinmez.
+- Tek şubeye verilen standart süre yalnız o şubede satış açar. Modüle bağlı olmayan ekranlar (vardiya gibi) hesabın öteki şubelerinde de çalışır.
+- Ödeyen hesapta süreye denk gelen bölüm yenileme tutarından düşer; dönemin tamamı ücretsizse karttan çekim yapılmaz. İlk ödeme, süresi süren ek modül için indirim yapmaz.
+- Tanım ve kaldırma gerekçe ister, platform ve hesap işlem kaydına yazılır. Süre bitmeden bildirim gönderilmez.
 
 ## Kim neyi kullanabilir
 
 | Hesap durumu | Kullanılabilen modüller |
 |---|---|
 | Deneme (abonelik yok) | Hepsi denenebilir; sahip açıp kapatır |
-| Abonelikli | Yalnızca satın alınanlar |
+| Abonelikli | Standart modüller ve satın alınanlar |
+| Ücretsiz süreli | Süre tanımlanan üyelik, tanımlanan şubelerde |
 | Aboneliksiz, elle etkinleştirilmiş hesap | Hepsi (eski davranış) |
 
 - Modül **çalışır** = sahip açmış **ve** hesabın hakkı var (`activeModules`).
 - Satın alınmamış modülün anahtarı sunucuda 402 `MODULE_NOT_PURCHASED` ile reddedilir. Kapatmak her zaman serbesttir.
 - Sahibin açık bıraktığı ama satın alınmamış modül **saklı** kalır; satın alınınca kaldığı yerden açılır.
 - Satın alınan modül ödeme alınınca kendiliğinden açılır.
-- Kasa bağlantı merkezi, Satış ve kasa modülü olmadan alınamaz (`requires`).
+- `requires` yalnız ücretli modüllerde satın almayı bağlar; standart modül zaten hesaptadır.
 
 ## Abonelik akışı
 
 - **Abone ol:** `POST /billing/checkout { branches, period, modules }`. Abonelik ekranı denemede açık olanları ve menüden istenen modülü (`?modul=`) seçili getirir; seçilmeyenlerin kilitleneceği önceden söylenir.
 - **Modül ekle:** `POST /billing/modules { modules }`. Eklenen modül hemen açılır, dönemin kalanı için fark (UPGRADE ödemesi) kayıtlı karttan çekilir.
 - **Modül çıkar:** aynı uç; çıkarma dönem sonuna planlanır (`nextModules`), modül o tarihe kadar çalışır. Yenilemede yeni liste geçerli olur.
-- **Fiyat:** `GET /billing/quote?branches=&period=&modules=SALES,BONUS` temel tutarı ve modül satırlarını ayrı döner. `GET /billing/plans` modül fiyat listesini verir.
+- **Fiyat:** `GET /billing/quote?branches=&period=&modules=STOCK,BONUS` temel tutarı ve modül satırlarını ayrı döner. `GET /billing/plans` modül fiyat listesini verir.
 
 ## Mevcut abonelikler
 
@@ -34,11 +54,13 @@ modülleri yazar: kimse hiçbir şey kaybetmez.
 ## Fiyatlar
 
 Varsayılan modül fiyatları **öneridir** (şube başına aylık, KDV hariç):
-Satış ve kasa ₺290, Prim ve hedef ₺190, Kasa bağlantı merkezi ₺390,
+Prim ve hedef ₺190, Kasa bağlantı merkezi ₺390,
 Gider ve kasa ₺340, Stok ₺360, Veri API'si ve dış bağlantılar ₺190,
-Sadakat ₺290, Yapay zekâ asistanı ₺240.
+Sadakat ₺290, Yapay zekâ asistanı ₺240, QR menü ve kiosk ₺190, Yemek
+platformları ₺190, Rezervasyon ₺190. Standart abonelik tek şubede ₺990.
+Tutarlar **geçicidir**; HQ › Market'ten kod değişmeden değiştirilir.
 Gerçek fiyatlar `BILLING_PRICING_JSON` içinde `modulePricesKurus` ile verilir,
-ör. `{"modulePricesKurus":{"SALES":34900}}` (verilmeyenler varsayılanda kalır).
+ör. `{"modulePricesKurus":{"STOCK":34900}}` (verilmeyenler varsayılanda kalır).
 
 ## Gider ve kasa modülü (47. aşama)
 

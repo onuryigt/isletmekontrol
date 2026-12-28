@@ -60,7 +60,7 @@ export const PART_F_TOURS: TourDef[] = [
   },
   {
     key: 'f-paket-siparis-karsilastirma', path: `${PAKET}mutabakat`, title: tx('Sipariş karşılaştırma'), section: tx('Raporlar'),
-    permission: 'POS_MANAGE',
+    permission: 'POS_MANAGE', needsModule: 'CHANNELS',
     summary: tx('Yemek platformunun raporunu kasadaki siparişlerle karşılaştırın.'),
     steps: [
       { target: anchor('f-siparis-karsilastir'), title: tx('Sipariş karşılaştırma'), text: tx('Platform raporundaki siparişleri kasadaki kayıtlarla karşılaştırır. Siparişleri, tahsilatları ya da iadeleri değiştirmez.') },
