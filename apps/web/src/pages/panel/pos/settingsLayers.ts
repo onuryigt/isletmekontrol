@@ -15,6 +15,7 @@ import {
   LAYOUT_LABEL,
   MOBILE_TIP_KEYS,
   MOBILE_TIP_KIND_LABEL,
+  TOP_UP_KEYS,
   type PosSettingsValues,
   type SettingKey,
   START_PAGE_LABEL,
@@ -56,10 +57,13 @@ export function dropKey(layer: Layer, key: SettingKey): Layer {
 /** Misafire önerilen bahşiş değerleri: yüzde listesi ya da tutar listesi. */
 export const mobileTipValues = (v: Pick<PosSettingsValues, 'mobileTipKind' | 'mobileTipAmounts' | 'tipPresets'>) => (v.mobileTipKind === 'AMOUNT' ? v.mobileTipAmounts : v.tipPresets);
 
-/** Listeden çıkan önceden seçili bahşiş düşer; sunucu listede olmayanı kabul etmez. */
-export function withValidTip(layer: Layer, inherited: PosSettingsValues): Layer {
-  const { mobileTipDefault: chosen } = layer;
-  return chosen == null || mobileTipValues({ ...inherited, ...layer }).includes(chosen) ? layer : dropKey(layer, 'mobileTipDefault');
+/** Listeden çıkan önceden seçili bahşiş ya da yükleme tutarı düşer; sunucu listede olmayanı kabul etmez. */
+export function withValidChoices(layer: Layer, inherited: PosSettingsValues): Layer {
+  const values = { ...inherited, ...layer };
+  let out = layer;
+  if (out.mobileTipDefault != null && !mobileTipValues(values).includes(out.mobileTipDefault)) out = dropKey(out, 'mobileTipDefault');
+  if (out.topUpDefault != null && !values.topUpAmounts.includes(out.topUpDefault)) out = dropKey(out, 'topUpDefault');
+  return out;
 }
 
 export const cleanOrderTypes = (names: string[]) => names.map(name => name.replace(/\s+/g, ' ').trim());
@@ -72,9 +76,9 @@ export function orderTypesProblem(names: string[] = []): string | null {
   return null;
 }
 
-/** Sunucu, bahşiş tercihi gelmezse kayıtlıyı korur; kaldırılan tercih `null` gider. */
+/** Sunucu, bahşiş ya da yükleme tercihi gelmezse kayıtlıyı korur; kaldırılan tercih `null` gider. */
 export function businessBody(layer: Layer, saved: Layer): Record<string, unknown> {
-  return { ...Object.fromEntries(MOBILE_TIP_KEYS.filter((k) => k in saved).map((k) => [k, null])), ...layer,
+  return { ...Object.fromEntries([...MOBILE_TIP_KEYS, ...TOP_UP_KEYS].filter((k) => k in saved).map((k) => [k, null])), ...layer,
     ...(layer.orderTypes && { orderTypes: cleanOrderTypes(layer.orderTypes) }),
   };
 }
@@ -145,6 +149,7 @@ export function valueText<K extends SettingKey>(key: K, value: PosSettingsValues
     case 'orderTypes':
       return (value as string[] | undefined)?.join(' · ') || '–';
     case 'mobileTipAmounts':
+    case 'topUpAmounts':
     case 'openingPresets':
       return (value as number[] | undefined)?.map(n => (n / 100).toFixed(2).replace('.', ',')).join(' · ') || '–';
     case 'tipPresets':
