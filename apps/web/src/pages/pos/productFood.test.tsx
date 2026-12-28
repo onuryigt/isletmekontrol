@@ -39,3 +39,27 @@ it('kartta, ekran okuyucuda ve ayrıntıda görünür, ürünü eklemek tek doku
   render(<DetailAddDialog item={item} presets={[]} busy={false} error={null} onClose={vi.fn()} onSubmit={vi.fn()} />);
   expect(screen.getByText(label)).toBeVisible();
 });
+
+it('ayrıntıda tek seferlik 2500 sınırında artış durur ve doğru adet gönderilir', () => {
+  const onSubmit = vi.fn();
+  render(<DetailAddDialog item={item} presets={[]} initialQuantity={2499} busy={false} error={null} onClose={vi.fn()} onSubmit={onSubmit} />);
+  const more = screen.getByRole('button', { name: 'Adet artır' });
+  fireEvent.click(more);
+  expect(more).toBeDisabled();
+  expect(screen.getByText(/Tek seferde en fazla 2500/)).toBeVisible();
+  fireEvent.click(more);
+  fireEvent.click(screen.getByRole('button', { name: /Adisyona ekle/ }));
+  expect(onSubmit).toHaveBeenCalledWith({ quantity: 2500, note: null });
+});
+
+it('sınırı aşan başlangıç adedini sessizce değiştirmez, azaltılmadan göndermez', () => {
+  const onSubmit = vi.fn();
+  render(<DetailAddDialog item={item} presets={[]} initialQuantity={2501} busy={false} error={null} onClose={vi.fn()} onSubmit={onSubmit} />);
+  const add = screen.getByRole('button', { name: /Adisyona ekle/ });
+  expect(add).toBeDisabled();
+  fireEvent.submit(add.closest('form')!);
+  expect(onSubmit).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Adet azalt' }));
+  fireEvent.click(add);
+  expect(onSubmit).toHaveBeenCalledWith({ quantity: 2500, note: null });
+});
