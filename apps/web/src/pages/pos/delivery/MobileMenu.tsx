@@ -1,6 +1,6 @@
 import { NoteKeyboard } from '../NoteKeyboard';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { createApi } from '../../../api/client';
+import { ApiError, createApi } from '../../../api/client';
 import { errorText } from '../../../components/common';
 import { API_BASE } from '../../../config';
 import { t } from '../../../i18n';
@@ -11,16 +11,19 @@ import type { OptionPick, SaleOptionGroup } from '../../../lib/pos';
 import { UserError } from '../../../lib/userError';
 import { newOpId } from '../posApi';
 import { Feedback, Tracking, type Receipt } from './GuestActions';
+import { cartOffers, KioskHome, type KioskSettings, Offers, oneTouch, type Place, PlaceChoice, under } from './KioskParts';
 import { useRead } from './shared';
 import type { Client, Line, Style } from './types';
 import { searchKey } from '../../../lib/searchKey';
 
 type Names = Record<string, string>;
 type Group = Omit<SaleOptionGroup, 'options'> & { prompt?: string | null; nameI18n?: Names; promptI18n?: Names; options: { id: string; active: boolean; name: string; names?: Names; priceDelta: number; isDefault: boolean }[] };
-type Item = {
+export type Item = {
   id: string; name: string; saleUnit?: string; names?: Names; category?: string; categoryNames?: Names; description?: string; imageUrl?: string; calories?: number;
   /** Hazırlama süresi (dakika); girilmemişse gelmez. */
   prepMinutes?: number;
+  /** O anda yanında önerilebilecek ürünler (sırayla) ve bugün satılan adet; yoksa hiçbir şey yazılmaz. */
+  suggestions?: string[]; soldToday?: number;
   /** M11: kökten yaprağa kategori yolu. M31: katalog açıklamasının çevirileri ve alerjen kodları. */
   categoryPath?: string[]; categoryPathNames?: Names[]; descriptions?: Record<string, string>; allergenCodes?: string[];
   tag?: string; tagIds?: string[]; allergens?: string; soldOut: boolean; price: number | null; discount: number; groups: Group[];
@@ -32,7 +35,7 @@ type Item = {
 export type GuestWifi = { ssid: string; label: string | null; password: string | null; qr: string };
 /** Menüdeki ürünlerde kullanılan etiketler (docs/sozlesme/urun-etiketleri.md); `quick` olan menünün üstünde düğmedir. */
 export type GuestTag = { id: string; name: string; names?: Names; quick: boolean; group?: string; groupNames?: Names };
-export type Menu = { tags?: GuestTag[]; minimum?: number; session?: string; ticketToken?: string | null; name: string; table?: string; open: boolean; items: Item[]; style: Style; wifiNetworks?: GuestWifi[] };
+export type Menu = { tags?: GuestTag[]; minimum?: number; session?: string; ticketToken?: string | null; name: string; table?: string; open: boolean; items: Item[]; style: Style; wifiNetworks?: GuestWifi[]; kioskSettings?: KioskSettings };
 
 /** Ağ karekodu: başka cihazın kamerası okutunca ağa katılır; bu telefonda şifre kopyalanır. */
 export function WifiCards({ networks }: { networks: GuestWifi[] }) {
@@ -274,7 +277,7 @@ function TagFilter({ tags, value, onChange, lang }: { tags: GuestTag[]; value: s
     </details>}
   </div>;
 }
-interface Quote { tips?: { percent: number; amount: number }[]; tipOptions?: { kind: 'PERCENT' | 'AMOUNT'; options: { value: number; amount: number }[]; default: number | null }; subtotal: number; discount: number; service: number; total: number | null; amounts: number[] }
+interface Quote { tips?: { percent: number; amount: number }[]; tipOptions?: { kind: 'PERCENT' | 'AMOUNT'; options: { value: number; amount: number }[]; default: number | null }; subtotal: number; discount: number; service: number; total: number | null; amounts?: number[]; suggestions?: string[] }
 export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; reset?: () => void }) {
   const [session] = useState(() => m.session ?? newOpId());
   const [lang, setLang] = useState('tr');
@@ -294,13 +297,35 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
   const [revision, retry] = useState(0);
   // qr2: siparişte ad (yalnız ad; telefon istenmez).
   const [guestName, setGuestName] = useState('');
+  // Kiosk: siparişte sorulanlar. Ayar menü açıkken değişebilir; sunucunun hata kodu soruyu açar ya da kapatır.
+  const [callNumber, askNumber] = useState(m.kioskSettings?.callNumber);
+  const [number, setNumber] = useState('');
+  const [numberError, setNumberError] = useState('');
+  const [askPlace, setAskPlace] = useState(!!m.kioskSettings?.askPlace);
+  const [place, setPlace] = useState<Place>();
+  const home = m.kioskSettings?.home;
+  /** null: ana sayfa; boş yol: bütün menü. */
+  const [area, setArea] = useState<string[] | null>(home?.length ? null : []);
+  const [target, setTarget] = useState('');
   const q = m.style;
   const tagsOf = (i: Item) => (m.tags ?? []).filter(tag => i.tagIds?.includes(tag.id));
   // Menü yenilenince kalkan etiket süzmeye devam etmesin.
   const filter = picked.filter(id => m.tags?.some(tag => tag.id === id));
-  const visible = m.items.filter(i => filter.every(id => i.tagIds?.includes(id)));
+  // Arama ve etiket süzgeci bütün menüde çalışır.
+  const narrowed = !!search.trim() || !!filter.length;
+  const visible = m.items.filter(i => filter.every(id => i.tagIds?.includes(id)) && (narrowed || under(area ?? [])(i)));
+  const numberLabel = callNumber?.kind === 'TABLE' ? 'Masa numarası' : 'İşaretçi numarası';
+  const typeNumber = (v: string) => { setNumber(v.replace(/[^\p{L}\p{N}-]/gu, '').slice(0, callNumber?.maxLength ?? 12)); setNumberError(''); };
   const nameMissing = !!q.requireName && !guestName.trim();
   const langs = [...new Set(['tr', ...m.items.flatMap(i => Object.keys(i.names ?? {}))])];
+  useEffect(() => {
+    if (!target) return;
+    document.getElementById('guest-item-' + target)?.scrollIntoView?.({ block: 'center' });
+    setTarget('');
+  }, [target]);
+  function openItem(i: Item) {
+    setSearch(''); setPicked([]); setArea([]); setCurrent(i.id); setTarget(i.id);
+  }
   useEffect(() => {
     if (reset || opened.current) return;
     opened.current = true;
@@ -313,32 +338,42 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
       try {
         const coords = q.gps ? await locationOf() : {};
         if (stale) return;
-        const result = await api.post<Quote>('/quote', { ...coords, session, lines: cart, ticketToken: m.ticketToken, requestId: requestId.current });
+        const result = await api.post<Quote>('/quote', { ...coords, session, lines: cart, ticketToken: m.ticketToken, requestId: requestId.current, ...(askPlace && place ? { place } : {}) });
         if (!stale) setPrice(result);
       } catch (e) { if (!stale) setQuoteError(errorText(e)); }
     }, 150);
     return () => { stale = true; clearTimeout(timer); };
-  }, [cart, q.gps, revision, session, m.ticketToken, api]);
+  }, [cart, q.gps, revision, session, m.ticketToken, api, askPlace, place]);
   function change(lines: Line[]) {
     setCart(lines); setPrice(undefined); setQuoteError(''); setNotice(''); requestId.current = newOpId();
   }
   async function send(kind: string, line?: Line) {
     if (kind === 'ORDER' && q.validateProductRequest && !confirm(q.direct ? 'Siparişi mutfağa gönderelim mi?' : 'Seçiminiz garson onayına gönderilsin mi?')) return;
-    setBusy(true); setNotice('');
+    setBusy(true); setNotice(''); setNumberError('');
     try {
       const coords = q.gps ? await locationOf() : {};
       if (kind === 'ORDER') {
         requestId.current ||= newOpId();
         const result = await api.post<Receipt>('/order', { session, ...coords, ...(line ? { line } : { lines: cart }), ticketToken: m.ticketToken, requestId: requestId.current,
-          ...(guestName.trim() ? { guestName: guestName.trim() } : {}) });
+          ...(guestName.trim() ? { guestName: guestName.trim() } : {}), ...(askPlace && place ? { place } : {}), ...(callNumber && number ? { callNumber: number } : {}) });
         change([]); setCurrent(''); setReceipts(prev => [{ ...result, id: result.id || requestId.current, status: result.status ?? 'PENDING' }, ...prev]);
       } else {
         await api.post('/call', { session, ...coords, kind }); setNotice('İsteğiniz iletildi.');
       }
-    } catch (e) { setNotice(errorText(e)); }
+    } catch (e) {
+      const code = e instanceof ApiError ? e.code : undefined;
+      if (reset && code === 'POS_KIOSK_OUT_OF_SERVICE') return reset();
+      if (code === 'POS_KIOSK_CALL_NUMBER_REQUIRED') askNumber(prev => ({ kind: 'MARKER', maxLength: 12, ...prev, required: true }));
+      if (code === 'POS_KIOSK_CALL_NUMBER_OFF') { askNumber(undefined); setNumber(''); }
+      if (code === 'POS_KIOSK_PLACE_REQUIRED') setAskPlace(true);
+      if (code === 'POS_KIOSK_PLACE_OFF') setAskPlace(false);
+      if (code === 'POS_CALL_NUMBER_TAKEN' || code === 'POS_CALL_NUMBER_INVALID' || code === 'POS_KIOSK_CALL_NUMBER_REQUIRED') setNumberError(errorText(e));
+      else setNotice(errorText(e));
+    }
     finally { setBusy(false); }
   }
   if (reset && receipts[0]) return <main className="p7 full kiosk"><Tracking api={api} session={session} receipt={receipts[0]} reset={reset} /></main>;
+  if (reset && askPlace && !place) return <PlaceChoice name={m.name} onPick={setPlace} onCancel={reset} />;
   const orderable = m.open && (m.table || reset) && m.ticketToken && q.orders;
   const canOrder = orderable;
   const weighted = (id: string) => m.items.some(i => i.id === id && i.saleUnit === 'KG');
@@ -353,7 +388,11 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
         <h1>{m.name} {m.table && '· ' + m.table}</h1>
         <select aria-label="Menü dili" value={lang} onChange={e => setLang(e.target.value)}>{langs.map(l => <option value={l} key={l}>{l.toUpperCase()}</option>)}</select>
       </header>
-      {reset && <button disabled={busy} onClick={reset}>Vazgeç ve başa dön</button>}
+      {reset && <div className="row">
+        <button disabled={busy} onClick={reset}>Vazgeç ve başa dön</button>
+        {askPlace && place && <button disabled={busy} onClick={() => { setPlace(undefined); setPrice(undefined); }}>{place === 'HERE' ? 'Burada yenecek' : 'Paket alınacak'} · Değiştir</button>}
+        {!!home?.length && (area || narrowed) && <button onClick={() => { setSearch(''); setPicked([]); setCurrent(''); setArea(null); }}>Ana sayfa</button>}
+      </div>}
       {receipts.map(r => <Tracking key={r.id} receipt={r} api={api} session={session} />)}
       {m.wifiNetworks?.length ? <WifiCards networks={m.wifiNetworks} /> : q.wifi && <details><summary>Wi-Fi</summary>{q.wifi}</details>}
       {q.calls && m.table && <nav>{[['WAITER', 'Garson çağır'], ['BILL', 'Hesap iste'], ['WATER', 'Su iste']].map(([k, t]) => <button key={k} disabled={busy} onClick={() => send(k)}>{t}</button>)}</nav>}
@@ -368,7 +407,7 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
         <div className="row spread"><h2>Sepet · {cart.reduce((n, l) => n + (weighted(l.menuItemId) ? 1 : l.quantity), 0)} ürün</h2>
           <button disabled={busy} onClick={() => change([])}>Temizle</button></div>
         <div className="scroll">{cart.map((l, i) => <div className="row spread rule" key={i}>
-          <span>{itemName(l.menuItemId)} <small>{choicesOf(m.items.find(i => i.id === l.menuItemId), l)}</small> {l.note} {price?.amounts && fmtMoney(price.amounts[i])}</span>
+          <span>{itemName(l.menuItemId)} <small>{choicesOf(m.items.find(i => i.id === l.menuItemId), l)}</small> {l.note} {price?.amounts?.[i] != null && fmtMoney(price.amounts[i])}</span>
           {weighted(l.menuItemId) ? <div className="row">
             <span>{kgText(l.quantity)} kg</span>
             <button disabled={busy} onClick={() => change(cart.filter((_, n) => n !== i))}>Çıkar</button>
@@ -383,6 +422,8 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
           {price.discount > 0 && <span className="tag">Promosyon −{fmtMoney(price.discount)}</span>}
           {price.service > 0 && <span>Servis {fmtMoney(price.service)}</span>}
           <strong>Sepet toplamı · {fmtMoney(price.total)}</strong></div>}
+        {orderable && cart.length < 40 && <Offers ids={price ? price.suggestions ?? [] : cartOffers(m.items, cart)} items={m.items} lang={lang} busy={busy}
+          onPick={i => oneTouch(i) ? change([...cart, { menuItemId: i.id, quantity: 1 }]) : openItem(i)} />}
         {!reset && !!tips?.options.length && <details className="card">
           <summary>Bahşiş seçenekleri</summary>
           <p>Kasada iletebilirsiniz. Sepete eklenmez.</p>
@@ -392,9 +433,17 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
           <input name="guestName" autoComplete="given-name" maxLength={40} required value={guestName} onChange={e => setGuestName(e.target.value.replace(/\d/g, ''))}
             aria-describedby="guest-name-hint" />
           <small id="guest-name-hint">Yalnız adınız istenir; telefon numarası gerekmez.</small></label>}
-        <button className="go" disabled={!price || busy || nameMissing} onClick={() => send('ORDER')}>{!price && !quoteError ? 'Hesaplanıyor…' : q.direct ? 'Siparişi gönder' : 'Garson onayına gönder'}</button>
+        {reset && callNumber && <div className="stack">
+          <NoteKeyboard value={number} onChange={typeNumber} label={numberLabel} maxLength={callNumber.maxLength}><label>{numberLabel}{!callNumber.required && ' (isteğe bağlı)'}
+            <input autoComplete="off" inputMode="numeric" maxLength={callNumber.maxLength} required={callNumber.required} value={number} aria-invalid={!!numberError} aria-describedby="kiosk-number-hint"
+              onChange={e => typeNumber(e.target.value)} /></label></NoteKeyboard>
+          {numberError ? <small id="kiosk-number-hint" role="alert">{numberError}</small>
+            : <small id="kiosk-number-hint">{callNumber.kind === 'TABLE' ? 'Oturduğunuz masanın numarası.' : 'Tezgâhtan aldığınız işaretçinin üzerindeki numara.'}</small>}
+        </div>}
+        <button className="go" disabled={!price || busy || nameMissing || !!(reset && callNumber?.required && !number)} onClick={() => send('ORDER')}>{!price && !quoteError ? 'Hesaplanıyor…' : q.direct ? 'Siparişi gönder' : 'Garson onayına gönder'}</button>
       </section>}
-      {menuSections(visible, i => [searchText(i, lang), ...tagsOf(i).map(tag => tag.name + ' ' + local(tag.name, tag.names, lang))].join(' '), search).map(({ path, items }, _n, all) => {
+      {area === null && !narrowed ? <KioskHome home={home ?? []} items={m.items} lang={lang} onCategory={setArea} onItem={openItem} onAll={() => setArea([])} />
+      : menuSections(visible, i => [searchText(i, lang), ...tagsOf(i).map(tag => tag.name + ' ' + local(tag.name, tag.names, lang))].join(' '), search).map(({ path, items }, _n, all) => {
         const grouped = all.length > 1 || !!path;
         const Title = grouped ? 'h3' : 'h2';
         const list = items.map(i => {
@@ -404,7 +453,7 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
         const canOrder = orderable && !i.availableAt;
         const description = i.descriptions?.[lang] || i.description;
         const allergens = i.allergens || (i.allergenCodes?.length ? i.allergenCodes.map(allergenName).join(', ') : '');
-        return <article className="card stack" key={i.id}>
+        return <article className="card stack" key={i.id} id={'guest-item-' + i.id}>
           <div className="row spread">
             <div>{!grouped && category && <small>{category}</small>}<Title lang={lang}>{name}</Title>{i.tag && <span className="tag">{i.tag}</span>}{tagsOf(i).map(tag => <span className="tag" key={tag.id} lang={lang}>{local(tag.name, tag.names, lang)}</span>)}
               {i.availableAt && <span className="tag">Şu saatlerde: {i.availableAt}</span>}
@@ -414,13 +463,14 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
           </div>
           {(description || i.calories != null) && <p lang={i.descriptions?.[lang] ? lang : undefined}>{description} {i.calories != null && i.calories + ' kcal'}</p>}
           {i.prepMinutes != null && <small>Yaklaşık {i.prepMinutes} dakikada hazır</small>}
+          {!!i.soldToday && <small>Bugün {i.soldToday} adet satıldı</small>}
           {allergens && <strong>Alerjenler · {allergens}</strong>}
           <button aria-expanded={i.id === current} onClick={() => {
             if (current === i.id) return setCurrent('');
             setCurrent(i.id);
             if (!reset) void api.post('/visit', { session, itemId: i.id }).catch(() => undefined);
           }}>{i.soldOut ? 'Tükendi' : current === i.id ? 'Kapat' : name + (canOrder && i.saleUnit === 'KG' ? ' · Miktar gir' : ' · Ayrıntılar')}</button>
-          {canOrder && !i.soldOut && current !== i.id && i.saleUnit !== 'KG' && !i.groups.length && !i.slots.length &&
+          {canOrder && !i.soldOut && current !== i.id && oneTouch(i) &&
             <button className="go" disabled={busy || cart.length >= 40} onClick={() => {
               change([...cart, { menuItemId: i.id, quantity: 1 }]);
               if (!reset) void api.post('/visit', { session, itemId: i.id }).catch(() => undefined);

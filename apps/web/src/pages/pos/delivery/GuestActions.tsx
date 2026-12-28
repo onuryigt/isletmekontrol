@@ -3,7 +3,7 @@ import { errorText } from '../../../components/common';
 import type { Client } from './types';
 import { CustomFeedback, useGuestForm } from './GuestFeedbackForm';
 
-export type Receipt = { id: string; number: string; status: string };
+export type Receipt = { id: string; number: string; status: string; orderNumber?: string };
 const stages: Record<string, string> = {
   PENDING: 'Siparişiniz garson onayı bekliyor.', APPROVED: 'Siparişiniz alındı.', REJECTED: 'Sipariş kabul edilmedi.',
   QUEUED: 'Sırada', PREPARING: 'Hazırlanıyor', READY: 'Hazır', SERVED: 'Teslim edildi', CLOSED: 'Sipariş kapandı.',
@@ -13,6 +13,8 @@ export function Tracking({ receipt, api, session, reset }: { receipt: Receipt; a
   const card = useRef<HTMLElement>(null);
   useEffect(() => { card.current?.scrollIntoView?.({ block: 'center' }); }, []);
   const [current, set] = useState(receipt);
+  // Durum yanıtında gelmez; siparişin yanıtından okunur.
+  const orderNumber = receipt.orderNumber;
   const [offline, warn] = useState(false);
   useEffect(() => {
     if (!receipt.id || ['SERVED', 'CLOSED', 'REJECTED'].includes(current.status)) return;
@@ -36,6 +38,7 @@ export function Tracking({ receipt, api, session, reset }: { receipt: Receipt; a
   }, [reset]);
   return <section ref={card} className="card stack" role="status">
     {current.number && <h2>Sipariş no · {current.number}</h2>}
+    {orderNumber && orderNumber !== current.number && <p>Adisyon no · {orderNumber}</p>}
     <strong>{stages[current.status]}</strong>
     {offline && 'Durum güncellenemedi. Yeniden deneniyor.'}
     {reset && <><p>Numaranızı ekrandan takip edin. Ödemeyi kasada yapabilirsiniz.</p>
