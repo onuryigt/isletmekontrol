@@ -3,7 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../api/client';
 import { contrastRatio, POS_BOARD_COLORS, POS_KDS_NIGHT } from '../../../design/tokens';
-import { writeTerminalToken } from '../../../lib/posTerminal';
+import { readTerminalToken, writeTerminalToken } from '../../../lib/posTerminal';
 import { BoardPage } from '../board/BoardPage';
 import { CustomerDisplayPage } from '../display/CustomerDisplayPage';
 import { device } from '../deviceScreen';
@@ -23,6 +23,7 @@ const state = {
 };
 let event: (type: string, data?: unknown) => void;
 let silent: boolean;
+let streamSignal: AbortSignal;
 const tick = async (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 beforeEach(() => {
   vi.useFakeTimers();
@@ -31,6 +32,7 @@ beforeEach(() => {
   silent = false;
   vi.stubGlobal('fetch', vi.fn(async (_path: string, { signal }: { signal: AbortSignal }) => new Response(new ReadableStream({
     start(controller) {
+      streamSignal = signal;
       signal.addEventListener('abort', () => controller.error(new Error('Akış kapandı.')));
       event = (type, data = {}) => controller.enqueue(new TextEncoder().encode('event: ' + type + '\ndata: ' + JSON.stringify(data) + '\n\n'));
       if (!silent) event('hello');
@@ -515,4 +517,62 @@ it('çağrı yönlendirme zili açmaz, yeni zil ve alıcı bilgisi aynı akışt
   created();
   await tick();
   expect(ring).toHaveBeenCalledTimes(1);
+});
+
+it('mutfak yetkisi kalkınca kartları gizler, kasanın eşlemesini korur ve sorguyu durdurur', async () => {
+  const get = vi.spyOn(device, 'get').mockResolvedValue(state);
+  const post = vi.spyOn(device, 'post');
+  render(<KdsPage />);
+  await tick();
+  expect(screen.getAllByText(/Çorba/).length).toBeGreaterThan(0);
+  get.mockRejectedValue(new ApiError(403, 'Kasa profilini değiştir', 'TERMINAL_ROLE'));
+  event('kitchen');
+  await tick();
+  expect(screen.getByText('Mutfak için ayrı cihaz kullanın')).toBeVisible();
+  expect(screen.queryByText(/Kasa profilini değiştir|Çorba/)).toBeNull();
+  const count = get.mock.calls.length;
+  await tick(65000);
+  expect(get).toHaveBeenCalledTimes(count);
+  expect(post).not.toHaveBeenCalled();
+  expect(readTerminalToken()).toBe('deneme');
+});
+
+it('tarayıcı çevrimiçi kalsa da kasa bağlantısı kopunca telefon girişi durur ve kendiliğinden başlamaz', async () => {
+  const home = { terminal: { id: 'd', name: 'Kasa' }, staff: [] } as unknown as TerminalHome;
+  const qr = vi.fn(async () => ({ token: 'kod', expiresAt: new Date(Date.now() + 30000).toISOString(), svg: '<svg/>' }));
+  const consume = vi.fn(async () => ({ pending: true }));
+  const api = { qr, consume } as unknown as PosApi;
+  const props = { home, api, login: vi.fn(), onSession: vi.fn(), onFatal: vi.fn() };
+  const pin = (active: boolean) => <MemoryRouter><PinScreen {...props} offline={{ active, available: {} }} /></MemoryRouter>;
+  const view = render(pin(false));
+  fireEvent.click(screen.getByRole('button', { name: 'Telefonla giriş' }));
+  await tick();
+  expect(screen.getByAltText('Terminal QR')).toBeVisible();
+  view.rerender(pin(true));
+  await tick(5000);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Telefonla giriş' })).toBeNull();
+  view.rerender(pin(false));
+  await tick(5000);
+  expect(screen.getByRole('button', { name: 'Telefonla giriş' })).toBeVisible();
+  expect(consume).not.toHaveBeenCalled();
+  expect(qr).toHaveBeenCalledTimes(1);
+});
+
+it('Hazır işlemi sırasında mutfak yetkisi kalkarsa kartları gizler ve tekrar sorgulamaz', async () => {
+  const get = vi.spyOn(device, 'get').mockResolvedValue(state);
+  const post = vi.spyOn(device, 'post').mockRejectedValue(new ApiError(403, 'Erişim yok', 'TERMINAL_ROLE'));
+  render(<KdsPage />);
+  await tick();
+  expect(streamSignal.aborted).toBe(false);
+  const before = get.mock.calls.length;
+  fireEvent.click(screen.getByText('Hazır'));
+  await tick();
+  expect(screen.getByText('Mutfak için ayrı cihaz kullanın')).toBeVisible();
+  expect(screen.queryByText(/Çorba/)).toBeNull();
+  expect(streamSignal.aborted).toBe(true);
+  await tick(65000);
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(get).toHaveBeenCalledTimes(before);
+  expect(readTerminalToken()).toBe('deneme');
 });
