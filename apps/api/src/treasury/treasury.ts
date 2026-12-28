@@ -34,6 +34,8 @@ export function normalizeIban(raw: string | null | undefined): string | null {
   return v ? v : null;
 }
 
+export const IBAN_INVALID = 'IBAN geçersiz: ülke kodu, uzunluk ya da sağlama hanesi tutmuyor.';
+
 /** ISO 13616 sağlaması (mod 97). TR IBAN 26 karakterdir. */
 export function validIban(iban: string): boolean {
   if (!/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(iban)) return false;

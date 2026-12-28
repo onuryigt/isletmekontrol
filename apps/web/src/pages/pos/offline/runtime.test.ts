@@ -2,7 +2,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { SalePackage } from '../../../lib/pos';
-import { writeCachedPackage } from '../../../lib/posTerminal';
+import { writeCachedPackage, writeTerminalToken } from '../../../lib/posTerminal';
 import { deviceLock, OfflineRuntime } from './runtime';
 import { toHubEntry } from './hub/client';
 
@@ -780,5 +780,200 @@ it('kilitli ana kasanın görmediği adisyonda doğrulanan ilk kart, ikinci pay�
     expect(await result(3000)).toBe(true);
     expect(await rt.printReviews.pendingAmount('ana', 'new')).toBeUndefined();
     expect(await cloud({ ...first, opId: crypto.randomUUID(), cmd: { ...first.cmd, expectedRemaining: 3000 } }, 'onlineHold')).toBe(true);
+  } finally { rt.stop(); }
+});
+
+it('geç dönen fiş paketi yeni terminalin yazıcılarını ezmez', async () => {
+  const { loadKit } = await import('./localPrint');
+  writeTerminalToken('ipt');
+  let release!: (r: Response) => void;
+  const first = new Promise<Response>(resolve => { release = resolve; });
+  const reply = (terminalName: string) => Response.json({ version: 1, printers: [], terminalName });
+  const rt: OfflineRuntime = new OfflineRuntime({
+    apiBase: '/api', idbFactory: null, getDeviceToken: () => 'ipt', getSessionToken: () => 'pss',
+    fetchImpl: vi.fn(async (input: RequestInfo | URL) => String(input).includes('/print/kit')
+      ? (rt.terminalId === 'a' ? first : reply('Yeni')) : Response.json({})),
+  });
+  try {
+    rt.setTerminal('a');
+    const old = rt.refreshPrintKit();
+    rt.setTerminal('b');
+    await rt.refreshPrintKit();
+    release(reply('Eski'));
+    await old;
+    expect(loadKit()?.terminalName).toBe('Yeni');
+  } finally { rt.stop(); writeTerminalToken(null); }
+});
+
+it('diğer sekme eşlemeyi kaldırınca eski oturum fiş paketini geri yazamaz', async () => {
+  const { loadKit } = await import('./localPrint');
+  writeTerminalToken('ipt');
+  const rt = new OfflineRuntime({
+    apiBase: '/api', idbFactory: null, getDeviceToken: () => 'ipt', getSessionToken: () => 'pss',
+    fetchImpl: vi.fn(async () => {
+      writeTerminalToken(null);
+      return Response.json({ version: 1, printers: [], terminalName: 'Eski' });
+    }),
+  });
+  try {
+    await rt.refreshPrintKit();
+    expect(loadKit()).toBeNull();
+  } finally { rt.stop(); writeTerminalToken(null); }
+});
+
+it('yazdırma paketi geçici hatadan sonra sonraki yoklamada alınır, başarılı istek tekrarlanmaz', async () => {
+  writeTerminalToken('ipt');
+  let calls = 0;
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
+  const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+    if (!String(input).endsWith('/pos/print/kit')) return Response.json({});
+    if (++calls === 1) throw new TypeError('Ağ kesildi');
+    return Response.json({ version: 1, printers: [] });
+  });
+  const rt = new OfflineRuntime({
+    apiBase: '/api', idbFactory: null, getDeviceToken: () => 'ipt', getSessionToken: () => 'pss', fetchImpl,
+  });
+  try {
+    await rt.refreshPrintKit();
+    await rt.refreshPrintKit();
+    expect(calls).toBe(1);
+    clock.mockReturnValue(Date.now() + 10_000);
+    await rt.refreshPrintKit();
+    expect(calls).toBe(2);
+    clock.mockReturnValue(Date.now() + 10_000);
+    await rt.refreshPrintKit();
+    expect(calls).toBe(2);
+  } finally { clock.mockRestore(); rt.stop(); writeTerminalToken(null); }
+});
+
+it('yazdırma paketi eski isteği geç bitse de yeni ayar korunur', async () => {
+  const { loadKit } = await import('./localPrint');
+  let finish!: (r: Response) => void;
+  const pending = new Promise<Response>(resolve => { finish = resolve; });
+  const reply = (terminalName: string) => Response.json({ version: 1, printers: [], terminalName });
+  let calls = 0;
+  writeTerminalToken('ipt');
+  const rt = new OfflineRuntime({
+    apiBase: '/api', idbFactory: null, getDeviceToken: () => 'ipt', getSessionToken: () => 'pss',
+    fetchImpl: vi.fn(async (input: RequestInfo | URL) => String(input).endsWith('/pos/print/kit')
+      ? (++calls === 1 ? pending : reply('Yeni')) : Response.json({})),
+  });
+  try {
+    const old = rt.refreshPrintKit();
+    await rt.refreshPrintKit(true);
+    finish(reply('Eski'));
+    await old;
+    expect(loadKit()?.terminalName).toBe('Yeni');
+  } finally { rt.stop(); writeTerminalToken(null); }
+});
+
+it.each([true, false])('iki sekmede fiş ayarı değişince daha yeni paket kalır (eski yanıt gecikti: %s)', async lateOld => {
+  const { loadKit } = await import('./localPrint');
+  writeTerminalToken('ipt');
+  const reply = (old: boolean) => Response.json({
+    version: 1, at: old ? '2026-12-01T10:00:00Z' : '2026-12-01T10:00:02Z',
+    printers: [], billPrinterId: old ? 'eski' : 'yeni',
+    ...(old ? { billLogoByColumns: { 32: { stride: 1, height: 1, bits: 'gA==' } } } : {}),
+  });
+  let finish!: (r: Response) => void;
+  const slow = new Promise<Response>(resolve => { finish = resolve; });
+  const tab = (response: Promise<Response>) => new OfflineRuntime({
+    apiBase: '/api', idbFactory: null, getDeviceToken: () => 'ipt', getSessionToken: () => 'pss',
+    fetchImpl: vi.fn(async () => response),
+  });
+  const a = tab(slow);
+  const b = tab(Promise.resolve(reply(!lateOld)));
+  try {
+    const pending = a.refreshPrintKit();
+    await b.refreshPrintKit(true);
+    finish(reply(lateOld));
+    await pending;
+    expect(loadKit()?.billPrinterId).toBe('yeni');
+    expect(loadKit()?.billLogoByColumns).toBeUndefined();
+  } finally { a.stop(); b.stop(); writeTerminalToken(null); }
+});
+
+it('fiş paketi yazma sırasındayken eşleme kalkarsa eski yazıcı dönmez', async () => {
+  const { loadKit } = await import('./localPrint');
+  writeTerminalToken('ipt');
+  const rt = new OfflineRuntime({
+    apiBase: '/api', idbFactory: null, getDeviceToken: () => 'ipt', getSessionToken: () => 'pss',
+    fetchImpl: vi.fn(async () => Response.json({ version: 1, printers: [], terminalName: 'Eski' })),
+  });
+  const request = vi.fn(async (_key: string, run: () => void) => {
+    writeTerminalToken(null);
+    run();
+  });
+  vi.stubGlobal('navigator', { locks: { request } });
+  try {
+    await rt.refreshPrintKit();
+    expect(request).toHaveBeenCalledOnce();
+    expect(loadKit()).toBeNull();
+  } finally { vi.unstubAllGlobals(); rt.stop(); writeTerminalToken(null); }
+});
+
+it('kapanmış kasanın geç gelen kuyruk bildirimi yeni kasanın yazıcı ayarlarını değiştirmeye çalışmaz', () => {
+  const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: null, fetchImpl: vi.fn(async () => Response.json({})),
+    getDeviceToken: () => 'ipt', getSessionToken: () => 'pss' });
+  rt.start();
+  rt.stop();
+  const refresh = vi.spyOn(rt, 'refreshPrintKit').mockResolvedValue(undefined);
+  rt['onSyncEvent']({ type: 'drained', remaining: 0 });
+  expect(refresh).not.toHaveBeenCalled();
+});
+
+it.each(['aynı', 'kilit', 'görevli', 'kapat', 'eşleme', 'yeniden aç', 'fiş kontrolü'])('mutfak isteğinde adisyon okunurken oturum değişimi (%s)', async mode => {
+  let token = 's';
+  let device = 'd';
+  const commands: string[] = [];
+  const ticket = { id: 'tk', number: 1, version: 1, status: 'OPEN', lines: [], payments: [] };
+  const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: new IDBFactory(), getDeviceToken: () => device, getSessionToken: () => token,
+    fetchImpl: async input => {
+      const path = String(input);
+      if (path.endsWith('/tickets/tk/commands')) {
+        commands.push(path);
+        return Response.json({ ticket });
+      }
+      if (path.endsWith('/tickets/tk')) {
+        if (mode === 'kilit') rt.onLock();
+        if (mode === 'görevli') { token = 's2'; rt.setStaff({ membershipId: '2', name: 'Ece' }); }
+        if (mode === 'kapat') rt.stop();
+        if (mode === 'yeniden aç') { rt.stop(); rt['started'] = true; }
+        if (mode === 'eşleme') device = 'd2';
+        return Response.json(ticket);
+      }
+      return Response.json({});
+    } });
+  try {
+    rt['started'] = true;
+    rt.setStaff({ membershipId: '1', name: 'Ali' });
+    if (mode === 'fiş kontrolü') vi.spyOn(rt.printReviews, 'verify').mockImplementationOnce(async () => { rt.onLock(); });
+    rt['kitchenWait'].add('tk');
+    await rt.sendKitchen('tk');
+    expect(commands).toHaveLength(mode === 'aynı' ? 1 : 0);
+    expect(rt['kitchenWait'].has('tk')).toBe(mode !== 'aynı');
+  } finally { rt.stop(); }
+});
+
+it.each(['normal', 'kontrol', 'ilk gönderim'])('otomatik mutfak listesi oturum değiştirmez (%s)', async mode => {
+  const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: new IDBFactory(), getDeviceToken: () => 'd', getSessionToken: () => 's', fetchImpl: vi.fn() });
+  try {
+    rt['started'] = true;
+    rt.setStaff({ membershipId: '1', name: 'Ali' });
+    rt.setPolicy({ enabled: true, maxMinutes: 240, allowCash: true, cardLater: false, kitchenOnSync: 'AUTO' });
+    for (const name of ['refreshPrintKit', 'refreshPrints', 'refreshDrawer', 'checkLostOps'] as const) {
+      vi.spyOn(rt, name).mockResolvedValue(undefined);
+    }
+    rt['kitchenWait'].add('a');
+    rt['kitchenWait'].add('b');
+    vi.spyOn(rt.printReviews, 'list').mockImplementationOnce(async () => {
+      if (mode === 'kontrol') rt.onLock();
+      return [];
+    });
+    const send = vi.spyOn(rt, 'sendKitchen').mockImplementation(async () => {
+      if (mode === 'ilk gönderim') rt.setStaff({ membershipId: '2', name: 'Ece' });
+    });
+    await rt['afterDrain']();
+    expect(send.mock.calls.map(([id]) => id)).toEqual(mode === 'normal' ? ['a', 'b'] : mode === 'kontrol' ? [] : ['a']);
   } finally { rt.stop(); }
 });

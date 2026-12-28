@@ -1,0 +1,101 @@
+/**
+ * Tanımlı indirimde kategoriye göre oran, şube seçimi ve ad çevirisi.
+ */
+import { pos5Setup, Pos5 } from './pos5-kit';
+
+jest.setTimeout(180_000);
+
+describe('tanımlı indirimin kapsamı', () => {
+  let k: Pos5;
+  let food: string;
+  let drinks: string;
+  let hot: string;
+  const admin = () => k.kit.api(k.A);
+  const create = (body: object, status = 201) => admin().post('/pos/ops/discounts').send({ businessId: k.A.businessId, type: 'PERCENT', ...body }).expect(status);
+  const run = async (t: any, body: object, status = 200) => k.kit.cmd(k.M(), t, { type: 'DISCOUNT', ...body }, status);
+  const lineOf = (t: any, name: string) => t.lines.find((l: any) => l.name === name);
+  const three = () => k.ticketWith(k.M(), [[k.items.cay, 2], [k.items.kebap, 1], [k.items.tatli, 1]]);
+  const listed = async (id: string) => (await admin().get('/pos/ops').query({ businessId: k.A.businessId }).expect(200)).body.discounts.find((d: any) => d.id === id);
+
+  beforeAll(async () => {
+    k = await pos5Setup('Kategori İndirim Kafe');
+    const category = async (name: string, parentId?: string) => (await admin().post('/pos/menu/categories').send({ businessId: k.A.businessId, name, ...(parentId ? { parentId } : {}) }).expect(201)).body.id;
+    food = await category('Yemek');
+    drinks = await category('İçecek');
+    hot = await category('Sıcak içecek', drinks);
+    for (const [id, menuCategoryId] of [[k.items.cay, hot], [k.items.kebap, food]]) await admin().patch(`/pos/menu/items/${id}`).send({ menuCategoryId }).expect(200);
+  });
+  afterAll(async () => k?.close());
+
+  it('her kalem kendi kategorisinin oranını alır, alt kategori üsttekine uyar, oranı sıfır olan ürün indirilmez', async () => {
+    const id = (await create({ name: 'Personel', value: 0, categoryRates: [{ categoryId: drinks, value: 5_000 }, { categoryId: food, value: 1_000 }] })).body.id;
+    const t = await three();
+    const r = await run(t, { discountId: id, lineIds: [lineOf(t, 'Çay').id, lineOf(t, 'Kebap').id] });
+    // Çay 40 ₺ × %50, kebap 300 ₺ × %10
+    expect(r.result.bulk).toEqual({ count: 2, amount: 5_000 });
+    expect(lineOf(r.ticket, 'Çay').discount).toMatchObject({ value: 5_000, amount: 2_000, name: 'Personel' });
+    expect(lineOf(r.ticket, 'Kebap').discount).toMatchObject({ value: 1_000, amount: 3_000 });
+    expect((await run(r.ticket, { discountId: id, lineId: lineOf(t, 'Tatlı').id }, 400)).code).toBe('POS_DISCOUNT_NOT_FOR_ITEM');
+  });
+
+  it('bütün adisyona uygulanınca uygun kalemlere dağılır; ikram ve indirimli kalem atlanır, uygun kalem yoksa reddedilir', async () => {
+    const id = (await create({ name: 'Otel misafiri', value: 2_000, categoryRates: [{ categoryId: food, value: 0 }] })).body.id;
+    const t = await three();
+    const r = await run(t, { discountId: id });
+    expect(r.ticket).toMatchObject({ total: 44_000 - 800 - 2_000 });
+    expect(r.ticket.discount).toBeNull();
+    expect(lineOf(r.ticket, 'Kebap').discount).toBeNull();
+    expect((await run(r.ticket, { discountId: id }, 400)).code).toBe('POS_DISCOUNT_NOT_FOR_ITEM');
+    expect((await run(await three(), { discountId: id, addDiscount: true }, 400)).code).toBe('POS_COMMAND_INVALID');
+    const w = await k.ticketWith(k.W(), [[k.items.cay, 2], [k.items.kebap, 1], [k.items.tatli, 1]]);
+    expect(await k.kit.cmd(k.W(), w, { type: 'DISCOUNT', discountId: id }, 403)).toMatchObject({ code: 'POS_APPROVAL_REQUIRED', amount: 2_800 });
+    let i = await three();
+    i = (await k.kit.cmd(k.M(), i, { type: 'TREAT', lineId: lineOf(i, 'Tatlı').id, reason: 'Sadık müşteri' })).ticket;
+    expect((await run(i, { discountId: id })).ticket.total).toBe(44_000 - 10_000 - 800);
+  });
+
+  it('en yakın kategorinin oranı geçerlidir ve tek satırlık indirimde onay kişinin gerçek oranıyla tartılır', async () => {
+    const id = (await create({ name: 'Kahve saati', value: 1_000, scope: 'LINE', categoryRates: [{ categoryId: drinks, value: 2_000 }, { categoryId: hot, value: 4_000 }] })).body.id;
+    const t = await k.ticketWith(k.W(), [[k.items.cay, 1], [k.items.tatli, 1]]);
+    const need = await k.kit.cmd(k.W(), t, { type: 'DISCOUNT', discountId: id, lineId: lineOf(t, 'Çay').id }, 403);
+    expect(need).toMatchObject({ code: 'POS_APPROVAL_REQUIRED', amount: 800, percent: 40 });
+    const ok = await k.kit.cmd(k.W(), t, { type: 'DISCOUNT', discountId: id, lineId: lineOf(t, 'Tatlı').id, ...k.approve() });
+    expect(lineOf(ok.ticket, 'Tatlı').discount).toMatchObject({ value: 1_000, amount: 1_000 });
+    expect((await k.kit.cmd(k.W(), t, { type: 'DISCOUNT', discountId: id }, 409)).code).toBe('TICKET_VERSION');
+    expect((await k.kit.cmd(k.W(), ok.ticket, { type: 'DISCOUNT', discountId: id }, 400)).code).toBe('POS_DISCOUNT_SCOPE');
+  });
+
+  it('yalnız seçilen şubede görünür ve uygulanır', async () => {
+    const other = (await admin().post('/branches').send({ businessId: k.A.businessId, name: 'Moda' }).expect(201)).body.id;
+    const id = (await create({ name: 'Moda açılışı', value: 1_000, branchIds: [other], nameI18n: { en: 'Moda opening' } })).body.id;
+    const terminal = async () => (await k.M().get('/pos/terminal/ops').expect(200)).body.discounts.find((d: any) => d.id === id);
+    expect(await terminal()).toBeUndefined();
+    const t = await three();
+    expect((await run(t, { discountId: id }, 400)).code).toBe('POS_DISCOUNT_NOT_IN_BRANCH');
+    await admin().patch(`/pos/ops/discounts/${id}`).send({ branchIds: [other, k.A.branchId] }).expect(200);
+    expect(await terminal()).toMatchObject({ name: 'Moda açılışı', nameI18n: { en: 'Moda opening' }, categoryRates: [] });
+    expect((await run(t, { discountId: id })).ticket.total).toBe(39_600);
+  });
+
+  it('kayıt kuralları: tutar türünde, üst sınırla ya da yabancı kategori ve şubeyle olmaz; okunan kayıt aynen kaydedilir', async () => {
+    const rates = [{ categoryId: food, value: 1_500 }];
+    const foreign = '00000000-0000-4000-8000-000000000001';
+    for (const body of [
+      { value: 0 }, { value: 500, type: 'AMOUNT', categoryRates: rates }, { value: 500, maxAmount: 1_000, categoryRates: rates },
+      { value: 500, categoryRates: [...rates, ...rates] }, { value: 500, categoryRates: [{ categoryId: food, value: 10_001 }] },
+      { value: 500, categoryRates: [{ categoryId: foreign, value: 100 }] }, { value: 0, categoryRates: [{ categoryId: food, value: 0 }] },
+      { value: 500, branchIds: [foreign] }, { value: 500, nameI18n: { xx: 'x' } },
+    ]) await create({ name: 'Hatalı', ...body }, 400);
+
+    const id = (await create({ name: 'Yemek indirimi', value: 0, categoryRates: rates })).body.id;
+    const saved = await listed(id);
+    expect(saved).toMatchObject({ value: 0, categoryRates: rates, branchIds: [], nameI18n: null });
+    const { id: _, usage: __, ...body } = saved;
+    await admin().patch(`/pos/ops/discounts/${id}`).send(body).expect(200);
+    expect(await listed(id)).toEqual(saved);
+    await admin().patch(`/pos/ops/discounts/${id}`).send({ type: 'AMOUNT', value: 500 }).expect(400);
+    await admin().patch(`/pos/ops/discounts/${id}`).send({ categoryRates: [] }).expect(400);
+    await admin().patch(`/pos/ops/discounts/${id}`).send({ categoryRates: [], value: 700 }).expect(200);
+    expect(await listed(id)).toMatchObject({ value: 700, categoryRates: [] });
+  });
+});

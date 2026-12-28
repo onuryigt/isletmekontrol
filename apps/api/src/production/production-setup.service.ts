@@ -24,10 +24,10 @@ import { actorName, assertSeesBusiness, coveredBranch, coveredWarehouse, require
 import { lockUnits } from '../stock/stock-unit-change';
 import { StockCostsService } from '../stock/stock-costs.service';
 import { lockRows } from '../stock/stock-locks';
-import { createsCycle, extraCostOf, type ExtraCosts, extraCostsOf, loadRecipeData, mergeExtraCosts, RECIPE_INCLUDE, wasteKeeper } from '../stock/stock-recipe-data';
+import { createsCycle, extraCostOf, type ExtraCosts, extraCostsOf, grossBase, type LineWaste, loadRecipeData, mergeExtraCosts, RECIPE_INCLUDE, wasteKeeper } from '../stock/stock-recipe-data';
 import { RecipeLineDto } from '../stock/stock2.dto';
 import { COST_NOTE_PCT, costPreview, MAX_VERSION_LINES, normalizeSteps, RouteStep, stepDiff, VERSION_STATUSES, VersionStatus } from './production';
-import { grossQuantity, recipeCost } from '../stock/stock-calc';
+import { recipeCost } from '../stock/stock-calc';
 import type { RecipeData } from '../stock/stock-recipe-data';
 import { ArchiveDto, BusinessQueryDto, CategoryDto, DecideVersionDto, FromMenuDto, LineDto, LineQueryDto, ProposeVersionDto, RecipeSettingsDto, RecipeStepDto, RecipeStepsDto, RejectVersionDto, UpdateCategoryDto, UpdateLineDto } from './production.dto';
 import { tmsg } from '../i18n/msg';
@@ -46,6 +46,8 @@ export interface VersionLine {
   baseQuantity: string;
   /** Yüzde. Yoksa sürüm fireden önce yazıldı: 0. */
   wastePercent?: string;
+  /** Satırın birimiyle; yüzdeyle birlikte dolmaz. */
+  wasteQuantity?: string;
 }
 
 /** İşletme tanımı yazma: üretim ya da stok yönetimi izni işletmenin tamamını kapsamalı. */
@@ -246,13 +248,14 @@ export class ProductionSetupService {
     const products = await tx.stockProduct.findMany({ where: { id: { in: [...productIds] } }, select: { id: true, name: true } });
     const nameOf = new Map(products.map((p) => [p.id, p.name]));
     const units = await unitMap(tx);
-    const lineView = (l: { productId: string; quantity: Dec | string; unitId: string; baseQuantity: Dec | string; wastePercent?: Dec | string }) => ({
+    const lineView = (l: { productId: string; quantity: Dec | string; unitId: string; baseQuantity: Dec | string; wastePercent?: Dec | string; wasteQuantity?: Dec | string }) => ({
       productId: l.productId,
       productName: nameOf.get(l.productId) ?? '—',
       quantity: Number(l.quantity),
       unitId: l.unitId,
       unit: units.get(l.unitId)?.abbreviation ?? '',
       wastePercent: Number(l.wastePercent ?? 0),
+      wasteQuantity: Number(l.wasteQuantity ?? 0),
       baseQuantity: Number(l.baseQuantity),
     });
     const canApprove = access.coversBusiness('PRODUCTION_APPROVE', r.businessId);
@@ -312,7 +315,7 @@ export class ProductionSetupService {
           batchMinutes: v.batchMinutes,
           lines: (v.lines as unknown as VersionLine[]).map(lineView),
           /** null: bu sürüm işçilik, paketleme ve diğer kalemleri değiştirmiyor ya da kişi maliyeti göremiyor. */
-          extraCosts: (seesCost ? v.extraCosts : null) as unknown as ExtraCosts | null,
+          extraCosts: seesCost && v.extraCosts ? extraCostsOf(v.extraCosts as unknown as ExtraCosts) : null,
           /** null: bu sürüm adımları değiştirmiyor. */
           steps: v.steps ? (v.steps as unknown as RouteStep[]).map(stepView) : null,
           /** Rota farkı satır satır (eklenen/silinen/değişen). Adım taşımayan sürümde null. */
@@ -334,14 +337,14 @@ export class ProductionSetupService {
   }
 
   /** Satırları stok birimine çevirir ve doğrular. */
-  private async prepareLines(tx: Tx, businessId: string, lines: RecipeLineDto[], stored: { productId: string; wastePercent: Dec }[]): Promise<VersionLine[]> {
+  private async prepareLines(tx: Tx, businessId: string, lines: RecipeLineDto[], stored: (LineWaste & { productId: string; unitId: string })[]): Promise<VersionLine[]> {
     if (lines.length > MAX_VERSION_LINES) throw new BadRequestException('Reçetede çok fazla satır var.');
     const units = await unitMap(tx);
     const ids = [...new Set(lines.map((l) => l.productId))];
     await lockUnits(tx, ids);
     const cards = await tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, businessId: true, unitId: true, archivedAt: true } });
     const cardOf = new Map(cards.map((c) => [c.id, c]));
-    const keep = wasteKeeper(stored.map((l) => ({ key: l.productId, wastePercent: l.wastePercent })));
+    const keep = wasteKeeper(stored.map((l) => ({ key: l.productId, unitId: l.unitId, wastePercent: l.wastePercent, wasteQuantity: l.wasteQuantity })), units);
     return lines.map((l, i) => {
       const p = cardOf.get(l.productId);
       if (!p || p.businessId !== businessId) throw new BadRequestException(tmsg('{sira}. satır: ürün bulunamadı.', { sira: i + 1 }));
@@ -355,8 +358,8 @@ export class ProductionSetupService {
         throw e;
       }
       if (base.isZero()) throw new BadRequestException(tmsg('{ad}: miktar stok birimine çevrilince 0 kalıyor.', { ad: p.name }));
-      const wastePercent = keep(p.id, l.wastePercent);
-      return { productId: p.id, quantity: dec(l.quantity).toString(), unitId: l.unitId, baseQuantity: grossQuantity(base, wastePercent).toString(), wastePercent: wastePercent.toString() };
+      const w = keep(p.id, l);
+      return { productId: p.id, quantity: dec(l.quantity).toString(), unitId: l.unitId, baseQuantity: grossBase({ quantity: l.quantity, ...w }, from, to).toString(), wastePercent: w.wastePercent.toString(), ...(w.wasteQuantity.gt(0) ? { wasteQuantity: w.wasteQuantity.toString() } : {}) };
     });
   }
 
@@ -492,7 +495,7 @@ export class ProductionSetupService {
         },
       });
       await tx.stockRecipeLine.createMany({
-        data: menu.lines.map((l, i) => ({ accountId: access.accountId, recipeId: semi.id, productId: l.productId, quantity: l.quantity.mul(n), unitId: l.unitId, wastePercent: l.wastePercent, baseQuantity: l.baseQuantity.mul(n), sortOrder: i })),
+        data: menu.lines.map((l, i) => ({ accountId: access.accountId, recipeId: semi.id, productId: l.productId, quantity: l.quantity.mul(n), unitId: l.unitId, wastePercent: l.wastePercent, wasteQuantity: l.wasteQuantity.mul(n), baseQuantity: l.baseQuantity.mul(n), sortOrder: i })),
       });
       if (dto.linkMenu) {
         await tx.stockRecipeLine.deleteMany({ where: { recipeId: menu.id, optionId: null } });
@@ -525,7 +528,7 @@ export class ProductionSetupService {
       const pending = await tx.stockRecipeVersion.findFirst({ where: { recipeId, status: 'PENDING' }, select: { versionNo: true } });
       if (pending) throw new ConflictException({ statusCode: 409, code: 'VERSION_PENDING', message: tmsg('{versionNo}. sürüm onay bekliyor; önce onaylanmalı ya da reddedilmeli.', { versionNo: pending.versionNo }) });
       const lines = await this.prepareLines(tx, r.businessId, dto.lines, r.lines.filter((l) => !l.optionId));
-      const extras = dto.laborCost ?? dto.packagingCost ?? dto.otherCost;
+      const extras = dto.laborCost ?? dto.packagingCost ?? dto.otherCost ?? dto.transferCost;
       const steps = dto.steps ? await this.prepareSteps(tx, r.businessId, dto.steps) : null;
       const data = await loadRecipeData(tx, r.businessId);
       data.semiByProduct.delete(r.stockProductId!);
@@ -544,7 +547,7 @@ export class ProductionSetupService {
             status: 'APPROVED',
             yieldQuantity: r.yieldQuantity,
             batchMinutes: r.batchMinutes,
-            lines: r.lines.filter((l) => !l.optionId).map((l) => ({ productId: l.productId, quantity: l.quantity.toString(), unitId: l.unitId, baseQuantity: l.baseQuantity.toString(), wastePercent: l.wastePercent.toString() })),
+            lines: r.lines.filter((l) => !l.optionId).map((l) => ({ productId: l.productId, quantity: l.quantity.toString(), unitId: l.unitId, baseQuantity: l.baseQuantity.toString(), wastePercent: l.wastePercent.toString(), ...(l.wasteQuantity.gt(0) ? { wasteQuantity: l.wasteQuantity.toString() } : {}) })),
             extraCosts: { ...extraCostsOf(r) },
             steps: current.length ? (current.map((st) => ({ stepNo: st.stepNo, name: st.name, lineId: st.lineId, minutes: st.minutes, setupMinutes: st.setupMinutes, note: st.note })) as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
             changeNote: 'Sürüm takibi başlamadan önceki reçete',
@@ -616,7 +619,7 @@ export class ProductionSetupService {
       const name = await actorName(tx, access);
       await tx.stockRecipeLine.deleteMany({ where: { recipeId: r.id } });
       await tx.stockRecipeLine.createMany({
-        data: lines.map((l, i) => ({ accountId: access.accountId, recipeId: r.id, productId: l.productId, quantity: dec(l.quantity), unitId: l.unitId, baseQuantity: dec(l.baseQuantity), wastePercent: dec(l.wastePercent ?? 0), sortOrder: i })),
+        data: lines.map((l, i) => ({ accountId: access.accountId, recipeId: r.id, productId: l.productId, quantity: dec(l.quantity), unitId: l.unitId, baseQuantity: dec(l.baseQuantity), wastePercent: dec(l.wastePercent ?? 0), wasteQuantity: dec(l.wasteQuantity ?? 0), sortOrder: i })),
       });
       await tx.stockRecipe.update({ where: { id: r.id }, data: { yieldQuantity: v.yieldQuantity, batchMinutes: v.batchMinutes, ...(v.extraCosts ? extraCostsOf(v.extraCosts as unknown as ExtraCosts) : {}), updatedByName: name } });
       if (v.steps) {

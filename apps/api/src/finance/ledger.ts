@@ -199,6 +199,8 @@ export interface LineInput {
   discount?: number;
   /** Satırın ÖTV'si (kuruş). KDV matrahına girer. */
   otv?: number;
+  /** Tevkifat: KDV'nin onda kaçı (1-10) alıcıda kalır. */
+  withholdingRate?: number | null;
 }
 
 export interface LineCalc {
@@ -210,6 +212,8 @@ export interface LineCalc {
   base: number;
   vat: number;
   total: number;
+  /** Alıcının vergi dairesine yatıracağı KDV. */
+  withheld: number;
 }
 
 export interface VatBucket {
@@ -228,6 +232,8 @@ export interface InvoiceCalc {
   shippingVat: number;
   vatTotal: number;
   rounding: number;
+  withheldVat: number;
+  /** Karşı tarafa ödenecek tutar: tevkif edilen KDV düşülmüştür. */
   grandTotal: number;
   vatBreakdown: VatBucket[];
 }
@@ -288,7 +294,8 @@ export function allocateProRata(amount: number, weights: number[]): number[] {
  * yuvarlanır). KDV dahil, iskonto payı ve ÖTV'si olmayan satırda KDV,
  * girilen tutar ile net arasındaki farktır; böylece yazılan KDV dahil fiyat
  * kuruşu kuruşuna korunur.
- * Genel toplam = matrahlar + kargo + KDV + yuvarlama farkı.
+ * Genel toplam = matrahlar + kargo + KDV - tevkif edilen KDV + yuvarlama farkı.
+ * Tevkifat satır bazında KDV'den hesaplanır; kargo KDV'sinde yoktur.
  */
 export function computeInvoice(lines: LineInput[], header: HeaderInput = {}): InvoiceCalc {
   const pre = lines.map((l) => {
@@ -296,7 +303,7 @@ export function computeInvoice(lines: LineInput[], header: HeaderInput = {}): In
     const discount = Math.min(Math.max(l.discount ?? 0, 0), Math.max(gross, 0));
     const amount = gross - discount;
     const net = l.vatIncluded ? roundDiv(BigInt(amount) * 100n, BigInt(100 + l.vatRate)) : amount;
-    return { gross, discount, amount, net, otv: Math.max(l.otv ?? 0, 0), rate: l.vatRate, included: !!l.vatIncluded };
+    return { gross, discount, amount, net, otv: Math.max(l.otv ?? 0, 0), rate: l.vatRate, included: !!l.vatIncluded, tenths: l.withholdingRate ?? 0 };
   });
   const subtotal = pre.reduce((a, l) => a + l.net, 0);
   const discount = Math.min(Math.max(header.discount ?? 0, 0), Math.max(subtotal, 0));
@@ -317,7 +324,7 @@ export function computeInvoice(lines: LineInput[], header: HeaderInput = {}): In
     const b = bucket(l.rate);
     b.base += base;
     b.vat += vat;
-    return { gross: l.gross, discount: l.discount, net: l.net, discountShare, otv: l.otv, base, vat, total: base + vat };
+    return { gross: l.gross, discount: l.discount, net: l.net, discountShare, otv: l.otv, base, vat, total: base + vat, withheld: roundDiv(BigInt(vat) * BigInt(l.tenths), 10n) };
   });
   const shipping = Math.max(header.shipping ?? 0, 0);
   const shippingVatRate = header.shippingVatRate ?? 20;
@@ -330,6 +337,7 @@ export function computeInvoice(lines: LineInput[], header: HeaderInput = {}): In
   const rounding = header.rounding ?? 0;
   const vatTotal = out.reduce((a, l) => a + l.vat, 0) + shippingVat;
   const baseTotal = out.reduce((a, l) => a + l.base, 0);
+  const withheldVat = out.reduce((a, l) => a + l.withheld, 0);
   return {
     lines: out,
     subtotal,
@@ -340,9 +348,26 @@ export function computeInvoice(lines: LineInput[], header: HeaderInput = {}): In
     shippingVat,
     vatTotal,
     rounding,
-    grandTotal: baseTotal + shipping + vatTotal + rounding,
+    withheldVat,
+    grandTotal: baseTotal + shipping + vatTotal - withheldVat + rounding,
     vatBreakdown: [...buckets.values()].sort((a, b) => b.rate - a.rate),
   };
+}
+
+export interface VatCodes {
+  withholdingCode?: string | null;
+  withholdingRate?: number | null;
+  exemptionCode?: string | null;
+}
+
+/** Kalemin tevkifat ve istisna kodu tutarlı mı? Kodların listesi ve oranı değişebildiği için yalnız GİB'in kod düzeni denetlenir. */
+export function vatCodesError(l: VatCodes & { vatRate: number }): string | null {
+  if (!l.withholdingCode !== !l.withholdingRate) return 'Tevkifat kodunu ve oranını birlikte yazın.';
+  if (l.withholdingCode && !l.vatRate) return 'KDV oranı %0 olan kalemde tevkifat olmaz.';
+  if (l.withholdingCode?.startsWith('8') && l.withholdingRate !== 10) return '8 ile başlayan kod tam tevkifattır; oranı 10/10 olmalı.';
+  if (l.withholdingCode?.startsWith('6') && l.withholdingRate === 10) return '6 ile başlayan kod kısmi tevkifattır; oranı 10/10 olamaz.';
+  if (l.exemptionCode && l.vatRate) return 'KDV istisna kodu yalnız KDV oranı %0 olan kalemde yazılır.';
+  return null;
 }
 
 /** Kayıtlı KDV dökümünü okur (bozuk veri boş döner). */

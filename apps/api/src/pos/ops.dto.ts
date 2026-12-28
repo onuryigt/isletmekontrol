@@ -1,6 +1,6 @@
 /** POS-4: işlem kuralları panelinin istek gövdeleri. */
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { tmsg } from '../i18n/msg';
 
 import { APPROVAL_ACTIONS, CHARGE_RECORD, PAYMENT_ABANDONED, REASON_KINDS } from './ops-policy';
@@ -28,12 +28,18 @@ export class UpdateReasonDto {
   @IsOptional() @IsBoolean() archived?: boolean;
 }
 
+export class DiscountCategoryRateDto {
+  @IsUUID() categoryId!: string;
+  /** On binde; 0: bu kategori indirilmez. */
+  @IsInt() @Min(0) @Max(10_000) value!: number;
+}
+
 export class CreateDiscountDto {
   @IsUUID() businessId!: string;
   @Transform(trim) @IsString() @Length(1, 80) name!: string;
   @IsIn(['PERCENT', 'AMOUNT']) type!: 'PERCENT' | 'AMOUNT';
-  /** PERCENT: on binde (1000 = %10); AMOUNT: kuruş. */
-  @IsInt() @Min(1) @Max(100_000_000) value!: number;
+  /** PERCENT: on binde (1000 = %10); AMOUNT: kuruş. 0 yalnız `categoryRates` ile. */
+  @IsInt() @Min(0) @Max(100_000_000) value!: number;
   @IsOptional() @IsIn(['ANY', 'LINE', 'TICKET']) scope?: 'ANY' | 'LINE' | 'TICKET';
   // ---- POS-4b ----
   /** Yüzde türünde tek işlemde en çok indirim tutarı (kuruş); boş: sınırsız. */
@@ -44,12 +50,17 @@ export class CreateDiscountDto {
   @IsOptional() @IsArray() @ArrayMaxSize(50) @IsUUID('all', { each: true }) roleIds?: string[];
   /** Pasif tür terminalde görünmez ve kullanılamaz (arşivden ayrı). */
   @IsOptional() @IsBoolean() active?: boolean;
+  /** Geçerli olduğu şubeler; boş: hepsi. */
+  @IsOptional() @IsArray() @ArrayMaxSize(500) @IsUUID('all', { each: true }) branchIds?: string[];
+  /** Yalnız yüzde türünde: kategoriye göre oran. Listede olmayan ürün `value` oranını alır. */
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => DiscountCategoryRateDto) categoryRates?: DiscountCategoryRateDto[];
+  @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
 }
 
 export class UpdateDiscountDto {
   @IsOptional() @Transform(trim) @IsString() @Length(1, 80) name?: string;
   @IsOptional() @IsIn(['PERCENT', 'AMOUNT']) type?: 'PERCENT' | 'AMOUNT';
-  @IsOptional() @IsInt() @Min(1) @Max(100_000_000) value?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(100_000_000) value?: number;
   @IsOptional() @IsIn(['ANY', 'LINE', 'TICKET']) scope?: 'ANY' | 'LINE' | 'TICKET';
   @IsOptional() @IsInt() @Min(0) @Max(10_000) sortOrder?: number;
   @IsOptional() @IsBoolean() archived?: boolean;
@@ -58,6 +69,11 @@ export class UpdateDiscountDto {
   @IsOptional() @IsBoolean() noteRequired?: boolean;
   @IsOptional() @IsArray() @ArrayMaxSize(50) @IsUUID('all', { each: true }) roleIds?: string[];
   @IsOptional() @IsBoolean() active?: boolean;
+  /** Geçerli olduğu şubeler; boş: hepsi. */
+  @IsOptional() @IsArray() @ArrayMaxSize(500) @IsUUID('all', { each: true }) branchIds?: string[];
+  /** Yalnız yüzde türünde: kategoriye göre oran. Listede olmayan ürün `value` oranını alır. */
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => DiscountCategoryRateDto) categoryRates?: DiscountCategoryRateDto[];
+  @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
 }
 
 export class PutPolicyDto {

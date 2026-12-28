@@ -24,6 +24,10 @@ import { activeTillStaff, assertTillBranches, assertTillRole, assertTillRoom, ca
 const idUsed = () =>
   new ConflictException({ statusCode: 409, code: 'TILL_STAFF_ID_USED', message: 'Bu kayıt daha önce başka bilgilerle gönderilmiş. Formu yeniden açın.' });
 
+/** Dış kod bu arada başka bir kişiye yazılmış. */
+export const externalCodeUsed = () =>
+  new ConflictException({ statusCode: 409, code: 'EXTERNAL_ID_CONFLICT', message: 'Bu kod ya da bu kişi daha önce başka bir kayıtla eşleştirilmiş.' });
+
 /** Uç POS_MANAGE ister (modül kapalıysa MODULE_DISABLED döner); kişi yönetme yetkisi burada aranır. */
 function assertMemberManage(access: Access) {
   if (!access.has('MEMBER_MANAGE')) throw new ForbiddenException('Bu işlem için yetkiniz yok.');
@@ -65,13 +69,14 @@ export class TillStaffService {
   /**
    * Kişiyi, birimlerini ve PIN'ini tek işlemde yazar. `dto.id` üyeliğin
    * kimliği olur: yanıtı kaybolan istek aynı kimlikle yeniden gönderilince
-   * ikinci kişi açılmaz.
+   * ikinci kişi açılmaz. `outside`: kişiyi dış program yazıyor; kodu aynı
+   * işlemde kaydedilir ve PIN üretilmez, PIN'i panelden yönetici verir.
    */
-  async create(access: Access, dto: CreateTillStaffDto) {
+  async create(access: Access, dto: CreateTillStaffDto, outside?: { code: string }) {
     assertMemberManage(access);
     if (dto.hiredOn) assertHireDay(dto.hiredOn, todayDay());
     const lang = await requestLanguage();
-    const r = await runPinTx(this.db, access, (tx) => this.createIn(tx, access, dto, lang)).catch((e: unknown) => {
+    const r = await runPinTx(this.db, access, (tx) => this.createIn(tx, access, dto, lang, outside)).catch((e: unknown) => {
       // Kimlik başka bir hesabın üyeliğinde: satır bize görünmez, yalnız tekil anahtar söyler.
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002' && e.meta?.modelName === 'Membership') throw idUsed();
       throw e;
@@ -81,7 +86,7 @@ export class TillStaffService {
     return r;
   }
 
-  private async createIn(tx: Tx, access: Access, dto: CreateTillStaffDto, lang: Lang) {
+  private async createIn(tx: Tx, access: Access, dto: CreateTillStaffDto, lang: Lang, outside?: { code: string }) {
     const { accountId } = access;
     const branches = await tx.branch.findMany({ where: { id: { in: dto.branchIds }, archivedAt: null }, select: { id: true, businessId: true } });
     if (branches.length !== dto.branchIds.length) {
@@ -91,6 +96,7 @@ export class TillStaffService {
 
     // Aynı kimliğin paralel istekleri ve şube sınırı bu kilitle sıraya girer.
     await lockAccountPins(tx, accountId);
+    if (outside && (await tx.memberExternalCode.count({ where: { accountId, code: outside.code } }))) throw externalCodeUsed();
     const existing = await tx.membership.findUnique({ where: { id: dto.id }, include: MEMBER_ROW_INCLUDE });
     if (existing) {
       const units = existing.units.map((u) => u.branchId);
@@ -112,7 +118,7 @@ export class TillStaffService {
     await assertTillRoom(tx, dto.branchIds);
 
     // PIN kişi yazılmadan seçilir: hata dönerse işlem yalnız denemenin kaydıyla biter.
-    const chosen = await choosePin(tx, { accountId, membershipId: dto.id, branches, pin: dto.pin ?? undefined, actorUserId: access.userId });
+    const chosen = outside ? null : await choosePin(tx, { accountId, membershipId: dto.id, branches, pin: dto.pin ?? undefined, actorUserId: access.userId });
     if (chosen instanceof Error) return chosen;
 
     const user = await tx.user.create({ data: { fullName: dto.fullName, email: null, passwordHash: '!', tillAccountId: accountId } });
@@ -127,15 +133,18 @@ export class TillStaffService {
       },
     });
     await tx.membershipUnit.createMany({ data: dto.branchIds.map((branchId) => ({ accountId, membershipId: dto.id, branchId })) });
-    await tx.posStaffPin.create({
-      data: { accountId, membershipId: dto.id, pinHash: chosen.pinHash, pinLength: chosen.pin.length, setByName: await actorName(tx, access), temporary: true },
-    });
-    const generated = dto.pin == null;
+    if (outside) await tx.memberExternalCode.create({ data: { accountId, membershipId: dto.id, code: outside.code } });
+    if (chosen) {
+      await tx.posStaffPin.create({
+        data: { accountId, membershipId: dto.id, pinHash: chosen.pinHash, pinLength: chosen.pin.length, setByName: await actorName(tx, access), temporary: true },
+      });
+    }
+    const generated = !!chosen && dto.pin == null;
     await audit(tx, access, {
       action: 'member.till_created',
       entityType: 'Membership',
       entityId: dto.id,
-      meta: { role: role.name, branchIds: dto.branchIds, pinGenerated: generated },
+      meta: { role: role.name, branchIds: dto.branchIds, pinGenerated: generated, ...(outside ? { externalId: outside.code } : {}) },
     });
     const member = await tx.membership.findUniqueOrThrow({ where: { id: dto.id }, include: MEMBER_ROW_INCLUDE });
     return { member: memberRow(access, member), pin: generated ? chosen.pin : null, replayed: false };

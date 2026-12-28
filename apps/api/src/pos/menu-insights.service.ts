@@ -13,14 +13,21 @@
  *
  * Yetki: POS_MANAGE; şube kırılımları yalnız kapsamdaki şubeleri gösterir.
  */
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { tmsg } from '../i18n/msg';
+import { actorName } from '../stock/stock-common';
+import { lockPriceBatches } from './catalog-d1b.service';
 import { byItem } from './catalog-rows';
-import { PosCatalogService, effectivePrice } from './catalog.service';
+import { PosCatalogService, applyBranchPrices, effectivePrice } from './catalog.service';
 import { CHANNELS } from './delivery/delivery.dto';
+import { PosEventsService } from './events.service';
+import type { MatrixSaveDto } from './menu-insights.controller';
+import { applyDuePrices } from './price-schedule';
+import { pricedItems } from './price-writer';
 
 const PERM = 'POS_MANAGE';
 const DAY_MS = 86_400_000;
@@ -45,6 +52,7 @@ export class PosMenuInsightsService {
   constructor(
     private readonly db: PrismaService,
     private readonly catalog: PosCatalogService,
+    private readonly events: PosEventsService,
   ) {}
 
   private async branches(tx: Tx, access: Access, businessId: string) {
@@ -80,7 +88,7 @@ export class PosMenuInsightsService {
   }
 
   /** M7 ve M23: ürün × şube fiyat ve satış durumu. `itemId` verilirse yalnız o ürün. */
-  matrix(access: Access, businessId: string, itemId?: string) {
+  matrix(access: Access, businessId: string, itemId?: string, withLists = false) {
     return this.db.run(access, async (tx) => {
       const { branches } = await this.branches(tx, access, businessId);
       const ids = branches.map((b) => b.id);
@@ -93,6 +101,7 @@ export class PosMenuInsightsService {
       const outs = await tx.posStockOut.findMany({ where: { branchId: { in: ids }, menuItemId: { in: items.map((i) => i.id) } }, select: { branchId: true, menuItemId: true, remaining: true, reason: true, reopenAt: true } });
       const pricesOf = byItem(await tx.posMenuItemPrice.findMany({ where: { branchId: { in: ids }, ...(itemId ? { itemId } : {}) }, select: { itemId: true, branchId: true, price: true, available: true } }));
       const outOf = new Map(outs.map((o) => [`${o.menuItemId}|${o.branchId}`, o]));
+      const linked = withLists ? await this.linkedLists(tx, ids) : null;
       const rows = items.map((i) => {
         const cells = branches.map((b) => {
           const p = pricesOf(i.id).find((x) => x.branchId === b.id);
@@ -100,7 +109,7 @@ export class PosMenuInsightsService {
           const out = outOf.get(`${i.id}|${b.id}`);
           // Kalan adet sayacı (>0) tükendi değildir; yalnız sayaçsız işaret ya da 0.
           const soldOut = !!out && (out.remaining === null || out.remaining <= 0);
-          return { branchId: b.id, price: e.price, override: p?.price != null, available: e.available, soldOut, reopenAt: soldOut ? (out!.reopenAt ?? null) : null, deviationBp: deviationBp(e.price, i.price) };
+          return { branchId: b.id, price: e.price, override: p?.price != null, available: e.available, soldOut, reopenAt: soldOut ? (out!.reopenAt ?? null) : null, deviationBp: deviationBp(e.price, i.price), ...(linked ? { listPrice: linked.branchPrice(b.id, i.id) } : {}) };
         });
         const selling = cells.filter((c) => c.available);
         const prices = selling.map((c) => c.price);
@@ -119,10 +128,64 @@ export class PosMenuInsightsService {
           closedIn: cells.filter((c) => !c.available).length,
           soldOutIn: cells.filter((c) => c.soldOut).length,
           overrides: cells.filter((c) => c.override).length,
+          ...(linked ? { areaPrices: linked.areaPrices(i.id) } : {}),
         };
       });
-      return { branches: branches.map((b) => ({ id: b.id, name: b.name })), items: rows };
+      return { branches: branches.map((b) => ({ id: b.id, name: b.name })), items: rows, ...(linked ? { areas: linked.areas, lists: linked.lists } : {}) };
     });
+  }
+
+  /** Görünen şubelere ve bölümlerine bağlı fiyat listeleri; liste fiyatı şube fiyatının önüne geçer. */
+  private async linkedLists(tx: Tx, branchIds: string[]) {
+    const links = await tx.posPriceListLink.findMany({ where: { branchId: { in: branchIds } }, select: { listId: true, branchId: true, areaId: true } });
+    const listIds = [...new Set(links.map((l) => l.listId))];
+    const listOf = new Map(links.flatMap((l) => (l.areaId ? [[l.areaId, l.listId] as const] : [])));
+    const [lists, prices, areas] = await Promise.all([
+      tx.posPriceList.findMany({ where: { id: { in: listIds } }, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
+      tx.posPriceListPrice.findMany({ where: { listId: { in: listIds }, target: { startsWith: 'item:' } }, select: { listId: true, target: true, price: true } }),
+      tx.posArea.findMany({ where: { id: { in: [...listOf.keys()] }, archivedAt: null }, select: { id: true, name: true, branchId: true, revenueCenterId: true }, orderBy: { name: 'asc' } }),
+    ]);
+    const centers = await tx.posRevenueCenter.findMany({ where: { id: { in: areas.flatMap((a) => a.revenueCenterId ?? []) } }, select: { id: true, name: true } });
+    const priceOf = new Map(prices.map((p) => [`${p.listId}|${p.target.slice(5)}`, p.price]));
+    const branchList = new Map(links.flatMap((l) => (l.areaId ? [] : [[l.branchId, l.listId] as const])));
+    return {
+      areas: areas.map(({ revenueCenterId, ...a }) => ({ ...a, listId: listOf.get(a.id)!, revenueCenter: centers.find((c) => c.id === revenueCenterId) ?? null })),
+      lists: lists.map((l) => ({ ...l, branchIds: [...branchList].flatMap(([branchId, id]) => (id === l.id ? [branchId] : [])) })),
+      branchPrice: (branchId: string, itemId: string) => priceOf.get(`${branchList.get(branchId)}|${itemId}`) ?? null,
+      areaPrices: (itemId: string) => areas.flatMap((a) => { const price = priceOf.get(`${listOf.get(a.id)}|${itemId}`); return price === undefined ? [] : [{ areaId: a.id, price }]; }),
+    };
+  }
+
+  /** Tablodaki değişiklikler tek işlemde yazılır: biri geçmezse hiçbiri yazılmaz. Kurallar ürün kartındaki şube fiyatıyla aynıdır. */
+  async saveMatrix(access: Access, dto: MatrixSaveDto) {
+    const bad = (message: string) => new BadRequestException({ statusCode: 400, code: 'POS_BULK_INVALID', message });
+    const { touched, ...result } = await this.db.run(access, async (tx) => {
+      const { branches } = await this.branches(tx, access, dto.businessId);
+      if (new Set(dto.cells.map((c) => `${c.itemId}|${c.branchId}`)).size !== dto.cells.length) throw bad(tmsg('Bir ürün aynı şubede iki kez geçiyor.'));
+      if (dto.cells.some((c) => c.price === undefined && c.available === undefined)) throw bad(tmsg('Değişecek fiyat ya da satış durumu yazılmamış.'));
+      if (dto.cells.some((c) => !branches.some((b) => b.id === c.branchId))) throw new ForbiddenException('Bu şubenin fiyatlarını değiştirme yetkiniz yok.');
+      await lockPriceBatches(tx, dto.businessId);
+      await applyDuePrices(tx, access.accountId, dto.businessId);
+      const items = await pricedItems(tx, { accountId: access.accountId, businessId: dto.businessId }, dto.cells.map((c) => c.itemId));
+      const rows = dto.cells.map((c) => {
+        const item = items.get(c.itemId);
+        if (!item || item.archivedAt) throw bad(tmsg('Listede bu işletmeye ait olmayan ürün var.'));
+        const now = item.prices.find((p) => p.branchId === c.branchId);
+        return { cell: c, item, price: now?.price ?? null, available: now?.available ?? true };
+      });
+      const stale = rows.filter((r) => r.cell.was !== undefined && r.cell.was !== r.price);
+      if (stale.length) {
+        throw new ConflictException({ statusCode: 409, code: 'POS_MATRIX_STALE', message: tmsg('Bazı fiyatlar siz düzenlerken değişti; tabloyu yenileyin.'), cells: stale.map((r) => ({ itemId: r.item.id, branchId: r.cell.branchId, price: r.price })) });
+      }
+      const changed = rows.filter((r) => (r.cell.price !== undefined && r.cell.price !== r.price) || (r.cell.available !== undefined && r.cell.available !== r.available));
+      const priceReason = dto.reason || undefined;
+      const saved = changed.length
+        ? await applyBranchPrices(tx, access, dto.businessId, changed.map(({ cell: c, item }) => ({ item, branchId: c.branchId, dto: { ...(c.price !== undefined ? { price: c.price, priceReason } : {}), ...(c.available !== undefined ? { available: c.available } : {}) } })), await actorName(tx, access))
+        : [];
+      return { changed: changed.length, drafted: saved.filter((r) => 'priceDraft' in r).length, touched: [...new Set(changed.map((r) => r.cell.branchId))] };
+    }, { timeoutMs: 60_000 });
+    if (touched.length) this.events.publish(touched, { type: 'menu' });
+    return result;
   }
 
   /** M15 + M12: yayınlanan versiyonun kasalara ulaşma durumu ve yeniden basılacak etiketler. */

@@ -3,7 +3,7 @@
  * mutfağa her ürün bir kez gider, basılmamış adet serbest kalır, basılmış adet düşmez.
  * Kasadan çıkan fiş ile bağlantı gelince sunucuya ulaşan gönderimler birlikte sınanır.
  */
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -27,7 +27,7 @@ afterEach(() => {
 /** Basım işareti SEND'de ya da artışın kendisinde olabilir. */
 const gonderim = async () => (await kuyruk(factory)).filter((e) => e.cmd && (e.cmd.type === 'SEND' || basimIsareti(e.cmd))).length;
 async function bas() {
-  const once = await gonderim();
+  const once = await act(async () => gonderim());
   await mutfaga();
   await waitFor(async () => expect(await gonderim()).toBe(once + 1));
 }
@@ -155,6 +155,8 @@ describe('basılmış üründe adet farkı', () => {
     srv.tickets.set(id, { ...t, version: t.version + 1, lines: t.lines.map((l) => ({ ...l, sent: true })) });
     await ekle('Tost'); // güncel hal bu komutla iner
     await bosaldi();
+    // Yeni tost Sepet'te kalabilir. Gönderilmiş çaya Tümü üzerinden ulaş.
+    await userEvent.click(await screen.findByRole('tab', { name: 'Tümü' }));
     await screen.findByRole('button', { name: /^Çay, 2 adet.*kayda geçti/ });
     await kes(srv);
     return srv;

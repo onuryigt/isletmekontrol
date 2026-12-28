@@ -442,7 +442,7 @@ const sozluk: Record<string, string> = {
   "Ya da aşağıdaki düğmeye basın:": "O pulse el botón de abajo:",
   "Yalnız alınmış ödeme iade ya da iptal edilir.": "Solo se puede devolver o anular un pago ya cobrado.",
   "Yalnız alınmış ödemede iade yapılır.": "Solo se hacen devoluciones de pagos ya cobrados.",
-  "Yalnız gönderilmemiş kampanya silinir.": "Solo se pueden eliminar campañas no enviadas.",
+  "Gönderimi süren bildirim silinemez. Gönderim bitince silebilirsiniz.": "No se puede eliminar una notificación que aún se está enviando. Podrá eliminarla cuando termine el envío.",
   "Yalnız kişinin kendisi için olan izinler istisnayla verilmez ya da alınmaz.": "Los permisos que afectan solo a la propia persona no se conceden ni se retiran mediante excepciones.",
   "Yalnız prim (hedef) planının sonucu havuz olabilir.": "Solo el resultado de un plan de primas (objetivos) puede ser un fondo.",
   "Yalnızca Türkiye cep telefonu numarası kabul ediliyor (05xx xxx xx xx).": "Solo se aceptan números de móvil de Turquía (05xx xxx xx xx).",

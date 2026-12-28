@@ -58,6 +58,10 @@ export interface MethodFlags {
   allowTip: boolean;
   /** Bahşiş, tutarın en çok bu yüzdesi; null: tavan yok. */
   tipMaxPercent: number | null;
+  /** Seçilince onay istenir. */
+  askConfirm: boolean;
+  noteMode: string;
+  notePresets: string[];
 }
 
 /** POS-5: yöntemi kullanmak için gereken ek yetki (yoksa satış ekranında gösterilmez; sunucu da reddeder). */
@@ -77,6 +81,9 @@ export function methodFlags(m: {
   loyaltyAllowed?: boolean;
   allowTip?: boolean;
   tipMaxPercent?: number | null;
+  askConfirm?: boolean;
+  noteMode?: string;
+  notePresets?: string[];
 }): MethodFlags & { terminal: boolean; permission: string | null } {
   const terminalType = (TERMINAL_TYPES as readonly string[]).includes(m.terminalType) ? (m.terminalType as TerminalType) : 'NONE';
   return {
@@ -92,6 +99,9 @@ export function methodFlags(m: {
     loyaltyAllowed: m.loyaltyAllowed ?? true,
     allowTip: m.allowTip ?? false,
     tipMaxPercent: m.tipMaxPercent ?? null,
+    askConfirm: m.askConfirm ?? false,
+    noteMode: m.noteMode ?? 'NONE',
+    notePresets: m.notePresets ?? [],
     /** Ödeme cihazına gider (kart, yemek kartı uygulaması, mobil, banka QR). */
     terminal: ['CARD', 'MEAL_CARD_APP', 'MOBILE', 'BANK_QR'].includes(terminalType),
     permission: (m.kind && METHOD_PERMISSION[m.kind]) || null,
@@ -122,6 +132,9 @@ const flagData = (dto: Partial<MethodFlags>) => ({
   ...(dto.loyaltyAllowed !== undefined ? { loyaltyAllowed: dto.loyaltyAllowed } : {}),
   ...(dto.allowTip !== undefined ? { allowTip: dto.allowTip } : {}),
   ...(dto.tipMaxPercent !== undefined ? { tipMaxPercent: dto.tipMaxPercent } : {}),
+  ...(dto.askConfirm !== undefined ? { askConfirm: dto.askConfirm } : {}),
+  ...(dto.noteMode !== undefined ? { noteMode: dto.noteMode } : {}),
+  ...(dto.notePresets !== undefined ? { notePresets: dto.notePresets } : {}),
 });
 
 /**

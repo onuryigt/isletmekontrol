@@ -31,9 +31,11 @@ describe('E11 · mobil yönetici', () => {
   });
 
   it('F·M-01/36–37 · yalnız aynı hesapta hem onay hem ilgili rapor yetkisi olan şubeler', async () => {
+    const tills = [{ id: 'ana', branchId: 'a', name: null as string | null }];
     const tx = {
       branch: { findMany: async () => ['a', 'b', 'c'].map(id => ({ id, business: { name: 'Deneme' } })) },
-      posDrawerSession: { findMany: jest.fn(async () => [{ branchId: 'a', openedAt: now }]) },
+      posDrawerSession: { findMany: jest.fn(async () => [{ branchId: 'a', drawerId: 'ana', openedAt: now }]) },
+      posDrawer: { findMany: jest.fn(async () => tills) },
       posDelivery: { groupBy: jest.fn(async () => [{ branchId: 'b', _count: 3 }]) },
       $queryRaw: async () => [],
     };
@@ -46,6 +48,10 @@ describe('E11 · mobil yönetici', () => {
     expect(await controller.notices(access)).toEqual({ sessions: [{ branchId: 'a', openedAt: now }], orders: [{ branchId: 'b', count: 3 }] });
     expect(db.run).toHaveBeenCalledWith(access, expect.any(Function));
     expect(tx.posDrawerSession.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { accountId: 'hesap', branchId: { in: ['a'] }, closedAt: null } }));
+    expect(tx.posDrawer.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { accountId: 'hesap', archivedAt: null, branchId: { in: ['a'] } } }));
+    // İkinci kasa eklenince açık kasanın adı da yazılır.
+    tills.push({ id: 'bar', branchId: 'a', name: 'Bar' });
+    expect((await controller.notices(access)).sessions).toEqual([{ branchId: 'a', openedAt: now, drawerName: 'Ana kasa' }]);
     expect(tx.posDelivery.groupBy).toHaveBeenCalledWith(expect.objectContaining({ where: { accountId: 'hesap', branchId: { in: ['b'] }, status: 'PENDING' } }));
   });
 

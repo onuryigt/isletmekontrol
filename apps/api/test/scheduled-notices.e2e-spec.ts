@@ -472,8 +472,8 @@ describe('zamanlanmış bildirimler ve duyurular', () => {
       expect(n[0]).toMatchObject({ title: 'Yeni menü', link: `/m/duyurular/${first}` });
       expect(await notes(A, 'ANNOUNCEMENT')).toHaveLength(0);
       await api(A).post(`/announcements/${first}/send`).send({}).expect(409);
-      await api(A).put(`/announcements/${first}`).send({ title: 'Değişti' }).expect(409);
-      await api(A).delete(`/announcements/${first}`).expect(409);
+      await api(A).put(`/announcements/${first}`).send({ title: 'Değişti', audience: 'ROLES' }).expect(400);
+      await api(A).put(`/announcements/${first}`).send({ audience: 'ALL' }).expect(409);
       await api(A).post(`/announcements/${first}/image`).attach('file', PNG, 'x.png').expect(409);
 
       const my = (await api(ali).get('/announcements/my').expect(200)).body;

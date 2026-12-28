@@ -20,12 +20,11 @@ describe('fiyat listeleri', () => {
     const price = t.lines[0].unitPrice;
     return { price, ticket: t };
   };
-  // Bölüm bağı panelden henüz kapalı (kasa ekranı `areaPrices` okumuyor); fiyat kuralı bağ kayıttayken denenir.
   const linkArea = async (listId: string, areaId: string) => {
     await k.db.query('DELETE FROM pos_price_list_links WHERE area_id = $1', [areaId]);
     await k.db.query('INSERT INTO pos_price_list_links (id, account_id, list_id, branch_id, area_id) VALUES ($1, $2, $3, $4, $5)', [randomUUID(), k.A.accountId, listId, k.A.branchId, areaId]);
   };
-  const menu = async (channel = 'DINE_IN') => (await k.M().get('/pos/menu/terminal').query({ channel }).expect(200)).body;
+  const menu = async (channel = 'DINE_IN') => (await k.M().get('/pos/menu/terminal').query({ channel, areaPrices: '1', typePrices: '1' }).expect(200)).body;
 
   beforeAll(async () => {
     k = await pos5Setup('Fiyat Kafe');
@@ -38,14 +37,17 @@ describe('fiyat listeleri', () => {
   afterAll(async () => k?.close());
 
   it('bölüme bağlı liste yalnız o bölümün masasında geçer; satış paketi aynı fiyatı taşır', async () => {
-    expect(await menu()).not.toHaveProperty('areaPrices');
     garden = (await api().post('/pos-admin/price-lists').send({ businessId: k.A.businessId, name: 'Bahçe' }).expect(201)).body;
     await api().post('/pos-admin/price-lists').send({ businessId: k.A.businessId, name: 'bahçe' }).expect(409);
     garden = (await api().put(`/pos-admin/price-lists/${garden.id}/prices`).send({ prices: [{ target: item(k.items.cay), price: 3_000 }] }).expect(200)).body;
     expect(garden.prices).toEqual([{ target: item(k.items.cay), name: 'Çay', centerPrice: 2_000, price: 3_000 }]);
     expect((await priced(area['Bahçe'].table)).price).toBe(2_000);
-    expect((await api().put(`/pos-admin/price-lists/${garden.id}/links`).send({ branchIds: [], areaIds: [area['Bahçe'].id] }).expect(409)).body.code).toBe('POS_AREA_PRICES_NOT_READY');
-    await linkArea(garden.id, area['Bahçe'].id);
+    // Bölüm fiyatını göstermeyen kasa varken bağ kurulmaz; kasa bildirince kurulur.
+    const link = (status: number) => api().put(`/pos-admin/price-lists/${garden.id}/links`).send({ branchIds: [], areaIds: [area['Bahçe'].id] }).expect(status);
+    await k.M().get('/pos/menu/terminal').expect(200);
+    expect((await link(409)).body).toMatchObject({ code: 'POS_AREA_PRICES_NOT_READY', terminals: ['Kasa'] });
+    expect(await menu()).not.toHaveProperty('areaPrices');
+    expect((await link(200)).body.areaIds).toEqual([area['Bahçe'].id]);
     expect((await priced(area['Bahçe'].table)).price).toBe(3_000);
     expect((await priced(area['Salon'].table)).price).toBe(2_000);
     expect((await priced(null)).price).toBe(2_000);
@@ -114,6 +116,60 @@ describe('fiyat listeleri', () => {
     await k.db.query('UPDATE pos_areas SET archived_at = NULL WHERE id = $1', [area['Bahçe'].id]);
     expect(await linked(k.A.branchId)).toEqual([null, 'Bahçe']);
     await api().delete(`/pos-admin/price-lists/${list.id}`).expect(200);
+  });
+
+  it('bağdan sonra eklenen eski ekranlı kasa ayrı fiyatlı yerde satamaz, ekranını yenilemesi istenir; kesintideki satış yazılır', async () => {
+    await linkArea(garden.id, area['Bahçe'].id);
+    const { deviceToken } = await k.kit.pairedTerminal(k.A, k.A.branchId, 'Eski kasa');
+    const old = k.kit.terminal(deviceToken, await k.kit.login(deviceToken, k.manager.membershipId, '8642'));
+    await old.get('/pos/menu/terminal').expect(200);
+    const open = async (tableId?: string) => (await old.post('/pos/tickets').send({ clientOpId: randomUUID(), ...(tableId ? { tableId } : {}) }).expect(200)).body.ticket;
+    const add = (t: any, body: object = {}) => old.post(`/pos/tickets/${t.id}/commands`).send({ clientOpId: randomUUID(), version: t.version, type: 'ADD_ITEM', menuItemId: k.items.cay, ...body });
+    const t = await open(area['Bahçe'].table);
+    expect((await add(t).expect(409)).body.code).toBe('POS_SCREEN_OUTDATED');
+    const offline = (await add(t, { offline: true, clientAt: new Date().toISOString() }).expect(200)).body.ticket;
+    expect(offline.lines[0].unitPrice).toBe(3_000);
+    await add(await open()).expect(200);
+    await old.get('/pos/menu/terminal').query({ areaPrices: '1' }).expect(200);
+    await add(offline).expect(200);
+    await k.db.query('UPDATE pos_terminals SET revoked_at = now() WHERE name = $1', ['Eski kasa']);
+  });
+
+  it('işletmenin kendi satış kanalı: sipariş türüne bağlı liste o türdeki adisyonda geçer, her şeyin önündedir', async () => {
+    const own = (await api().post('/pos-admin/price-lists').send({ businessId: k.A.businessId, name: 'Wolt' }).expect(201)).body;
+    expect(own.orderTypes).toEqual([]);
+    await api().put(`/pos-admin/price-lists/${own.id}/prices`).send({ prices: [{ target: item(k.items.cay), price: 4_000 }] }).expect(200);
+    const link = (body: object, status = 200, id = own.id) => api().put(`/pos-admin/price-lists/${id}/links`).send({ branchIds: [], areaIds: [], ...body }).expect(status);
+    await link({ orderTypes: ['Wolt'] }, 400);
+    await k.putSettings({ tableSales: true, multiTicket: true, orderTypes: ['Wolt', 'Servis aracı'] });
+    await k.M().get('/pos/menu/terminal').query({ areaPrices: '1' }).expect(200);
+    expect((await link({ orderTypes: ['Wolt'] }, 409)).body).toMatchObject({ code: 'POS_TYPE_PRICES_NOT_READY', terminals: ['Kasa'] });
+    expect(await menu()).not.toHaveProperty('typePrices');
+    expect((await link({ orderTypes: ['wolt'] })).body.orderTypes).toEqual(['Wolt']);
+    // Eski panel alanı göndermez: bağ olduğu gibi kalır.
+    expect((await link({})).body.orderTypes).toEqual(['Wolt']);
+    expect((await menu()).typePrices).toEqual([{ name: 'Wolt', orderTypes: ['Wolt'], prices: [{ target: item(k.items.cay), price: 4_000 }] }]);
+
+    const typed = async (body: object) => {
+      const { ticket } = (await k.M().post('/pos/tickets').send({ clientOpId: randomUUID(), ...body }).expect(200)).body;
+      return (await k.kit.cmd(k.M(), ticket, { type: 'ADD_ITEM', menuItemId: k.items.cay } as any)).ticket;
+    };
+    let t = await typed({ typeName: 'Wolt' });
+    expect(t.lines[0].unitPrice).toBe(4_000);
+    expect((await typed({ typeName: 'Wolt', tableId: area['Bahçe'].table })).lines[0].unitPrice).toBe(4_000);
+    expect((await typed({ typeName: 'Servis aracı' })).lines[0].unitPrice).toBe(2_000);
+    // Tür sonradan değişince eklenmiş kalemin fiyatı aynı kalır, yenisi yeni türün fiyatıyla girer.
+    t = (await k.kit.cmd(k.M(), t, { type: 'SET_INFO', typeName: null } as any)).ticket;
+    t = (await k.kit.cmd(k.M(), t, { type: 'ADD_ITEM', menuItemId: k.items.cay } as any)).ticket;
+    expect(t.total).toBe(6_000);
+
+    // Tür tek listeye bağlıdır; başka listeye bağlanınca ilkinden çıkar.
+    const second = (await api().post('/pos-admin/price-lists').send({ businessId: k.A.businessId, name: 'Araç' }).expect(201)).body;
+    await link({ orderTypes: ['Wolt', 'Servis aracı'] }, 200, second.id);
+    const lists = (await api().get('/pos-admin/price-lists').query({ businessId: k.A.businessId }).expect(200)).body.lists;
+    expect(lists.find((l: any) => l.id === own.id).orderTypes).toEqual([]);
+    expect((await typed({ typeName: 'Wolt' })).lines[0].unitPrice).toBe(2_000);
+    for (const l of [own, second]) await api().delete(`/pos-admin/price-lists/${l.id}`).expect(200);
   });
 
   it('mutfağa giden kalem başka bölüme taşınıp adedi artınca fiyatını korur', async () => {

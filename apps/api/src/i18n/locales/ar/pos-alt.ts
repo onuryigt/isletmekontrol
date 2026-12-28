@@ -728,6 +728,14 @@ const sozluk: Record<string, string> = {
   "Oran girilmedi": "لم تُدخل النسبة",
   "Bu müşteriye tanımlı değil.": "غير مخصص لهذا العميل.",
   "Kampanyadaki üye bu işletmede bulunamadı.": "لم يتم العثور على العضو المحدد في العرض في هذه المنشأة.",
+  "\"{name}\" indirimi bu şubede geçerli değil.": "الخصم \"{name}\" غير صالح في هذا الفرع.",
+  "\"{name}\" indirimi bu ürünlerde geçerli değil.": "الخصم \"{name}\" غير صالح لهذه المنتجات.",
+  "Kategoriye göre oran yalnız yüzde indiriminde verilir.": "النسب حسب الفئة متاحة فقط للخصومات المئوية.",
+  "Kategoriye göre oranı olan indirimde en çok tutar kullanılamaz.": "لا يمكن استخدام حد أقصى للمبلغ في خصم له نسب حسب الفئة.",
+  "Aynı kategori bir kez seçilebilir.": "يمكن اختيار كل فئة مرة واحدة فقط.",
+  "İndirim oranı ya da tutarı sıfır olamaz.": "لا يمكن أن تكون نسبة الخصم أو مبلغه صفرًا.",
+  "İndirimdeki kategori bu işletmede bulunamadı.": "لم يتم العثور على فئة الخصم في هذه المنشأة.",
+  "İndirimdeki şube bu işletmede bulunamadı.": "لم يتم العثور على فرع الخصم في هذه المنشأة.",
 };
 
 export default sozluk;

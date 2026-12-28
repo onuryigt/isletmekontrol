@@ -12,7 +12,7 @@ describe('stok uyarılarında çok kelimeli adlar', () => {
     const empty = { findMany: async () => [] };
     await runWithRequestLanguage({ headers: { 'accept-language': lang } }, undefined, async () => {
       const transfer = levels.criticalTransfer({ has: () => true } as never, {} as never);
-      const lines = recipe['prepareLines']({ stockUnit: empty, stockProduct: empty } as never, 'a', [{ productId: 'p' } as never], 'Büyük Boy / Soya Sütü', () => new Prisma.Decimal(0));
+      const lines = recipe['prepareLines']({ stockUnit: empty, stockProduct: empty } as never, 'a', [{ productId: 'p' } as never], 'Büyük Boy / Soya Sütü', new Map(), () => ({ wastePercent: new Prisma.Decimal(0), wasteQuantity: new Prisma.Decimal(0) }));
       const tr = 'Türk Kahvesi İzmir Merkez şubesinde kritik seviyede değil.';
       const trLine = 'Büyük Boy / Soya Sütü 1. satır: ürün bulunamadı.';
       await expect(transfer).rejects.toThrow(lang === 'tr' ? tr : /(?=.*Türk Kahvesi)(?=.*İzmir Merkez)/);

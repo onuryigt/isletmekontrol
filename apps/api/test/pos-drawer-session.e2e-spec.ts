@@ -46,7 +46,7 @@ describe('POS-8 kasa vardiyası', () => {
     const events: { type: string }[] = [];
     const off = k.app.get(PosEventsService).subscribe(A.branchId, (e) => events.push(e));
     const end = { sessionId: s.id, mobile: 0, carryOver: 5000, banks: [],
-      denominations: [{ value: 50000,count: 1 },{ value: 50,count: 1 },{ value: 2000,count: 3 }] };
+      denominations: [{ value: 20000,count: 2 },{ value: 10000,count: 1 },{ value: 50,count: 1 },{ value: 2000,count: 3 }] };
     expect((await W().post('/pos/day-end').send(end).expect(409)).body.code).toBe('OPEN_TICKETS');
     await kit.cmd(W(), ticket, pay);
     for (let i=0; i<2; i++) await kit.cmd(W(),await k.ticketWith(W(),[[k.items.cay,1]]),pay);
@@ -57,6 +57,8 @@ describe('POS-8 kasa vardiyası', () => {
     const before = (await W().get('/pos/day-end').expect(200)).body;
     expect(before).not.toHaveProperty('system');
     expect(before.timeline).toEqual([]);
+    // Dolaşımda 500 liralık banknot yok; aynı tutar ancak toplam olarak girilir.
+    await W().post('/pos/day-end').send({ ...end, denominations: [{ value: 50000,count: 1 }] }).expect(400);
     const wrong = await W().post(url + '/close').send({ ...end, mobile: 100, reason: ' ' }).expect(422);
     expect(wrong.body.code).toBe('REASON_REQUIRED');
     const done = (await W().post(url + '/close').send(end).expect(200)).body;

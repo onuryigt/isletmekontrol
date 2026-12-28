@@ -18,9 +18,9 @@ import type { Tx } from '../db/prisma.service';
 import { escapeLike } from '../db/tr-search';
 import { tmsg } from '../i18n/msg';
 import { convertQuantity, dec, UnitMismatchError } from '../stock/stock';
-import { grossQuantity } from '../stock/stock-calc';
-import { actorName, unitMap, unitsFor } from '../stock/stock-common';
+import { actorName, unitMap, unitsFor, type UnitRow } from '../stock/stock-common';
 import { lockRows } from '../stock/stock-locks';
+import { grossBase, wasteKeeper } from '../stock/stock-recipe-data';
 import { lockUnits } from '../stock/stock-unit-change';
 import { byItem } from './catalog-rows';
 import { assertGroupLimit, rulesInItem } from './item-groups';
@@ -93,7 +93,7 @@ export async function applyStockOption(tx: Tx, access: Access, dto: StockOptionT
   await lockRows(tx, 'stock_recipes', (await tx.stockRecipe.findMany({ where: { businessId, productKey: { in: items.map((i) => i.productKey) } }, select: { id: true } })).map((r) => r.id));
   const linksOf: LinksOf = byItem(await tx.posMenuItemOptionGroup.findMany({ where: { itemId: { in: items.map((i) => i.id) } }, orderBy: { sortOrder: 'asc' }, select: { itemId: true, groupId: true, sortOrder: true, showWhenOptionIds: true, hiddenOptionIds: true, minSelect: true, maxSelect: true } }));
   const removed = remove.length ? await removeFrom(tx, access, { businessId, productId: product.id, group, option, items: remove, linksOf, actor }) : 0;
-  const done = add.length ? await addTo(tx, access, { dto, product, group, option, optionName, items: add, linksOf, actor, baseQuantity }) : { linked: 0, recipesCreated: 0, added: 0 };
+  const done = add.length ? await addTo(tx, access, { dto, product, group, option, optionName, items: add, linksOf, actor, units }) : { linked: 0, recipesCreated: 0, added: 0 };
   await audit(tx, access, { action: 'pos.stock_option_added', entityType: 'PosOptionGroup', entityId: group.id, meta: { product: product.name, option: optionName, items: add.length, ...done, removed } });
   return { groupId: group.id, optionId: option.id, saleKey: option.saleKey, items: add.length, ...done, removed };
 }
@@ -101,7 +101,7 @@ export async function applyStockOption(tx: Tx, access: Access, dto: StockOptionT
 async function addTo(
   tx: Tx,
   { accountId, membershipId }: Access,
-  v: { dto: StockOptionToItemsDto; product: { id: string }; group: { id: string; name: string }; option: Option; optionName: string; items: Item[]; linksOf: LinksOf; actor: string; baseQuantity: Parameters<typeof grossQuantity>[0] },
+  v: { dto: StockOptionToItemsDto; product: { id: string; unitId: string }; group: { id: string; name: string }; option: Option; optionName: string; items: Item[]; linksOf: LinksOf; actor: string; units: Map<string, UnitRow> },
 ) {
   const { dto, group, option, items, linksOf, actor } = v;
   const fresh = new Set<string>();
@@ -151,15 +151,17 @@ async function addTo(
   // Opsiyonun bu stok kartı satırı yeniden yazılır (aynı kartın eski miktarı kalmaz).
   // Satırın firesi korunur; bu ekran fireyi değiştirmez.
   const optionIds = [...optionOf.values()];
-  const waste = new Map((await tx.stockRecipeLine.findMany({ where: { optionId: { in: optionIds }, productId: v.product.id }, select: { optionId: true, wastePercent: true } })).map((l) => [l.optionId!, l.wastePercent]));
+  const old = await tx.stockRecipeLine.findMany({ where: { optionId: { in: optionIds }, productId: v.product.id }, select: { optionId: true, unitId: true, wastePercent: true, wasteQuantity: true } });
+  const keep = wasteKeeper(old.map((l) => ({ ...l, key: l.optionId! })), v.units);
+  const had = new Set(old.map((l) => l.optionId!));
   await tx.stockRecipeLine.deleteMany({ where: { optionId: { in: optionIds }, productId: v.product.id } });
   await tx.stockRecipeLine.createMany({
     data: [...optionOf].map(([recipeId, optionId]) => {
-      const old = waste.get(optionId);
-      return { accountId, recipeId, optionId, productId: v.product.id, quantity: dec(dto.quantity), unitId: dto.unitId, ...(old !== undefined ? { wastePercent: old } : {}), baseQuantity: grossQuantity(v.baseQuantity, old ?? 0) };
+      const waste = keep(optionId, { unitId: dto.unitId });
+      return { accountId, recipeId, optionId, productId: v.product.id, quantity: dec(dto.quantity), unitId: dto.unitId, ...waste, baseQuantity: grossBase({ quantity: dto.quantity, ...waste }, v.units.get(dto.unitId)!, v.units.get(v.product.unitId)!) };
     }),
   });
-  for (const i of items) if (!waste.has(optionOf.get(recipeOf.get(i.productKey)!)!)) fresh.add(i.id);
+  for (const i of items) if (!had.has(optionOf.get(recipeOf.get(i.productKey)!)!)) fresh.add(i.id);
   await tx.stockRecipe.updateMany({ where: { id: { in: recipeIds } }, data: { updatedByName: actor } });
   return { linked: missing.length, recipesCreated: opened.length, added: fresh.size };
 }

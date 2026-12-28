@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, type LedgerInvoiceLine } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
@@ -9,7 +9,7 @@ import { lockRows } from '../stock/stock-locks';
 import { findRepeat, refuseReused, rememberRequest, RequestKey } from '../stock/stock-repeat';
 import { actorName, coveredBranch, dbDate, requireAny } from './finance-common';
 import { eDocumentOf, liveReturns, returnLocked, returnRef, sourceOf, takenOf } from './invoice-return-links';
-import { planReturn, returnExceeds, ReturnRemaining, returnState } from './invoice-returns';
+import { payableOf, planDifference, planReturn, returnExceeds, ReturnRemaining, returnState } from './invoice-returns';
 import { InvoiceRow, InvoicesService } from './invoices.service';
 import { clean, dayOf, LEDGER_READERS, setTags } from './ledger-common';
 import { CreateReturnDto, LinkReturnDto } from './ledger.dto';
@@ -58,7 +58,7 @@ export class InvoiceReturnsService {
     private readonly invoices: InvoicesService,
   ) {}
 
-  private async stateOf(tx: Tx, original: InvoiceRow) {
+  async stateOf(tx: Tx, original: InvoiceRow) {
     const lines = await tx.ledgerInvoiceLine.findMany({ where: { invoiceId: original.id }, orderBy: { sortOrder: 'asc' } });
     const returns = await liveReturns(tx, [original.id]);
     const source = sourceOf(original, lines);
@@ -116,7 +116,9 @@ export class InvoiceReturnsService {
             total: l.total,
             remainingBase: r.remaining.base,
             remainingVat: r.remaining.vat,
-            remainingTotal: r.remaining.base + r.remaining.vat,
+            remainingWithheld: r.remaining.withheld,
+            /** İade edilirse karşı taraftan alınacak tutar (tevkifat düşülmüş). */
+            remainingTotal: payableOf(r.remaining),
           };
         }),
         returns: returns.map(returnRef),
@@ -128,87 +130,134 @@ export class InvoiceReturnsService {
   create(access: Access, id: string, dto: CreateReturnDto) {
     requireAny(access, ['INVOICE_CREATE']);
     if (!!dto.all === !!(dto.lines?.length || dto.shipping)) throw new BadRequestException('Tam iadeyi ya da iade edilecek kalemleri seçin.');
+    return refuseReused(this.db.run(access, (tx) => this.createIn(tx, access, id, dto)));
+  }
+
+  /** `create`in gövdesi; itirazın kabulü de aynı işlemde bu yoldan iade açar. */
+  async createIn(tx: Tx, access: Access, id: string, dto: CreateReturnDto) {
     const key = returnKey(id, dto);
-    return refuseReused(
-      this.db.run(access, async (tx) => {
-        const original = await this.invoices.load(tx, id, true);
-        const branch = await coveredBranch(tx, access, original.branchId, ['INVOICE_CREATE'], { active: true });
-        const [saved] = (key && (await findRepeat(tx, branch.id, key))) || [];
-        if (saved) return { ...(await this.invoices.detailOf(tx, access, await this.invoices.load(tx, saved))), duplicate: true };
-        assertReturnable(original);
-        const { lines, source, remaining } = await this.stateOf(tx, original);
-        if (dto.expectedTotal !== undefined && dto.expectedTotal !== remaining.remainingTotal) this.changed(remaining);
-        const plan = planReturn(source, remaining, dto.all ? 'ALL' : (dto.lines ?? []), dto.shipping);
-        if (plan.grandTotal <= 0) throw new BadRequestException('Belge toplamı sıfır olamaz. Fiyatsız sevkiyat için irsaliye girin.');
-        this.assertDate(dto.documentDate, original);
-        const h = await this.invoices.header(
-          tx, branch, original.kind,
-          { branchId: branch.id, kind: original.kind, partyType: original.partyType, partyId: original.partyId, documentNo: dto.documentNo, documentDate: dto.documentDate, isReturn: true, description: clean(dto.description) ?? `${original.documentNo} numaralı faturanın iadesi` },
-          null,
-        );
-        await this.invoices.assertNoDuplicate(tx, { businessId: original.businessId, kind: original.kind, documentNo: h.documentNo, partyId: h.partyId, counterBranchId: null });
-        await this.invoices.validTags(tx, original.businessId, original.kind, dto.tagIds ?? []);
-        const actor = await actorName(tx, access);
-        const { lines: planned, vatBreakdown, ...totals } = plan;
-        const row = await tx.ledgerInvoice.create({
-          data: {
-            accountId: access.accountId,
-            businessId: original.businessId,
-            branchId: original.branchId,
-            kind: original.kind,
-            status: 'DRAFT',
-            isReturn: true,
-            returnOfId: original.id,
-            returnSource: 'ORIGINAL',
-            partyType: original.partyType,
-            partyId: original.partyId,
-            documentNo: h.documentNo,
-            documentDate: dbDate(h.documentDate),
-            description: h.description,
-            stockWarehouseId: original.stockWarehouseId,
-            ...totals,
-            shippingVatRate: original.shippingVatRate,
-            vatBreakdown: vatBreakdown as unknown as Prisma.InputJsonValue,
-            createdById: access.membershipId,
-            createdByName: actor,
-          },
-        });
-        const lineOf = new Map(lines.map((l) => [l.id, l]));
-        await tx.ledgerInvoiceLine.createMany({
-          data: planned.map((p, i) => {
-            const l = lineOf.get(p.lineId)!;
-            return {
-              accountId: access.accountId,
-              invoiceId: row.id,
-              sortOrder: i,
-              returnOfLineId: l.id,
-              productName: l.productName,
-              quantity: p.quantity,
-              unit: l.unit,
-              unitPrice: l.unitPrice,
-              vatIncluded: l.vatIncluded,
-              vatRate: l.vatRate,
-              vatGroupId: l.vatGroupId,
-              stockProductId: l.stockProductId,
-              stockUnitId: l.stockUnitId,
-              ...p.amounts,
-              net: p.net,
-              total: p.total,
-            };
-          }),
-        });
-        await setTags(tx, access.accountId, original.businessId, 'INVOICE', row.id, dto.tagIds);
-        if (key) await rememberRequest(tx, access.accountId, branch.id, key, [row.id]);
-        await audit(tx, access, {
-          action: 'ledger.invoice_return_created',
-          entityType: 'INVOICE',
-          entityId: row.id,
-          meta: { kind: original.kind, documentNo: h.documentNo, documentDate: h.documentDate, partyName: h.partyName, branchName: branch.name, grandTotal: plan.grandTotal, lines: planned.length, originalId: original.id, originalNo: original.documentNo, whole: !!dto.all },
-        });
-        if (dto.submit) await this.invoices.doSubmit(tx, access, await this.invoices.load(tx, row.id), branch, actor);
-        return { ...(await this.invoices.detailOf(tx, access, await this.invoices.load(tx, row.id))), duplicate: false };
-      }),
+    const original = await this.invoices.load(tx, id, true);
+    const branch = await coveredBranch(tx, access, original.branchId, ['INVOICE_CREATE'], { active: true });
+    const [saved] = (key && (await findRepeat(tx, branch.id, key))) || [];
+    if (saved) return { ...(await this.invoices.detailOf(tx, access, await this.invoices.load(tx, saved))), duplicate: true };
+    assertReturnable(original);
+    const { lines, source, remaining } = await this.stateOf(tx, original);
+    if (dto.expectedTotal !== undefined && dto.expectedTotal !== remaining.remainingTotal) this.changed(remaining);
+    const plan = planReturn(source, remaining, dto.all ? 'ALL' : (dto.lines ?? []), dto.shipping);
+    if (plan.grandTotal <= 0) throw new BadRequestException('Belge toplamı sıfır olamaz. Fiyatsız sevkiyat için irsaliye girin.');
+    this.assertDate(dto.documentDate, original);
+    const h = await this.invoices.header(
+      tx, branch, original.kind,
+      { branchId: branch.id, kind: original.kind, partyType: original.partyType, partyId: original.partyId, documentNo: dto.documentNo, documentDate: dto.documentDate, isReturn: true, description: clean(dto.description) ?? `${original.documentNo} numaralı faturanın iadesi` },
+      null,
     );
+    await this.invoices.assertNoDuplicate(tx, { businessId: original.businessId, kind: original.kind, documentNo: h.documentNo, partyId: h.partyId, counterBranchId: null });
+    await this.invoices.validTags(tx, original.businessId, original.kind, dto.tagIds ?? []);
+    const actor = await actorName(tx, access);
+    const row = await this.insert(tx, access, original, lines, plan, { source: 'ORIGINAL', status: 'DRAFT', documentNo: h.documentNo, documentDate: h.documentDate, description: h.description, actor });
+    await setTags(tx, access.accountId, original.businessId, 'INVOICE', row.id, dto.tagIds);
+    if (key) await rememberRequest(tx, access.accountId, branch.id, key, [row.id]);
+    await audit(tx, access, {
+      action: 'ledger.invoice_return_created',
+      entityType: 'INVOICE',
+      entityId: row.id,
+      meta: { kind: original.kind, documentNo: h.documentNo, documentDate: h.documentDate, partyName: h.partyName, branchName: branch.name, grandTotal: plan.grandTotal, lines: plan.lines.length, originalId: original.id, originalNo: original.documentNo, whole: !!dto.all },
+    });
+    if (dto.submit) await this.invoices.doSubmit(tx, access, await this.invoices.load(tx, row.id), branch, actor);
+    return { ...(await this.invoices.detailOf(tx, access, await this.invoices.load(tx, row.id))), duplicate: false };
+  }
+
+  /** Asıl faturaya bağlı belge. `DIFFERENCE`: fark faturası; stok kartı ve miktar taşımaz, yalnız tutarı düşürür. */
+  private async insert(
+    tx: Tx, access: Access, original: InvoiceRow, lines: LedgerInvoiceLine[], plan: ReturnType<typeof planDifference>,
+    o: { source: 'ORIGINAL' | 'DIFFERENCE'; status: 'DRAFT' | 'APPROVED'; documentNo: string; documentDate: string; description: string | null; actor: string },
+  ) {
+    const { lines: planned, vatBreakdown, ...totals } = plan;
+    const difference = o.source === 'DIFFERENCE';
+    const now = new Date();
+    const row = await tx.ledgerInvoice.create({
+      data: {
+        accountId: access.accountId,
+        businessId: original.businessId,
+        branchId: original.branchId,
+        kind: original.kind,
+        status: o.status,
+        isReturn: true,
+        returnOfId: original.id,
+        returnSource: o.source,
+        partyType: original.partyType,
+        partyId: original.partyId,
+        counterBranchId: original.counterBranchId,
+        // Şubeler arası fark, asıl belgeyle aynı yerden yönetilir ve onunla birlikte iptal olur.
+        franchiseFeeBillId: original.franchiseFeeBillId,
+        stockTransferId: original.stockTransferId,
+        documentNo: o.documentNo,
+        documentDate: dbDate(o.documentDate),
+        description: o.description,
+        stockWarehouseId: difference ? null : original.stockWarehouseId,
+        ...totals,
+        shippingVatRate: original.shippingVatRate,
+        vatBreakdown: vatBreakdown as unknown as Prisma.InputJsonValue,
+        createdById: access.membershipId,
+        createdByName: o.actor,
+        ...(o.status === 'APPROVED' ? { decidedAt: now, decidedById: access.membershipId, decidedByName: o.actor } : {}),
+      },
+    });
+    const lineOf = new Map(lines.map((l) => [l.id, l]));
+    await tx.ledgerInvoiceLine.createMany({
+      data: planned.map((p, i) => {
+        const l = lineOf.get(p.lineId)!;
+        return {
+          accountId: access.accountId,
+          invoiceId: row.id,
+          sortOrder: i,
+          quantity: p.quantity,
+          vatIncluded: l.vatIncluded,
+          vatRate: l.vatRate,
+          vatGroupId: l.vatGroupId,
+          withholdingCode: l.withholdingCode,
+          withholdingRate: l.withholdingRate,
+          exemptionCode: l.exemptionCode,
+          ...(difference
+            ? { differenceOfLineId: l.id, productName: `Fark: ${l.productName}`.slice(0, 200), unit: 'Adet', unitPrice: l.vatIncluded ? p.total : p.amounts.gross }
+            : { returnOfLineId: l.id, productName: l.productName, unit: l.unit, unitPrice: l.unitPrice, stockProductId: l.stockProductId, stockUnitId: l.stockUnitId }),
+          ...p.amounts,
+          net: p.net,
+          total: p.total,
+        };
+      }),
+    });
+    return row;
+  }
+
+  /** Cari faturasına fark taslağı: iade taslağı gibi onaydan geçer. */
+  async differenceDraft(tx: Tx, access: Access, id: string, want: Parameters<typeof planDifference>[2], doc: { documentNo: string; documentDate: string; description: string }) {
+    const original = await this.invoices.load(tx, id, true);
+    const branch = await coveredBranch(tx, access, original.branchId, ['INVOICE_CREATE'], { active: true });
+    assertReturnable(original);
+    const { lines, source, remaining } = await this.stateOf(tx, original);
+    const plan = planDifference(source, remaining, want);
+    this.assertDate(doc.documentDate, original);
+    const h = await this.invoices.header(tx, branch, original.kind, { branchId: branch.id, kind: original.kind, partyType: original.partyType, partyId: original.partyId, isReturn: true, ...doc }, null);
+    await this.invoices.assertNoDuplicate(tx, { businessId: original.businessId, kind: original.kind, documentNo: h.documentNo, partyId: h.partyId, counterBranchId: null });
+    const row = await this.insert(tx, access, original, lines, plan, { source: 'DIFFERENCE', status: 'DRAFT', documentNo: h.documentNo, documentDate: h.documentDate, description: h.description, actor: await actorName(tx, access) });
+    return { id: row.id, documentNo: h.documentNo, total: plan.grandTotal };
+  }
+
+  /**
+   * Kendi şubelerimiz arasındaki faturaya fark: iki tarafın belgesi birlikte ve onaylı kesilir. İkisi de kilitlidir;
+   * tutarlar şubenin faturasından hesaplanır, karşı belgeye aynı sıradaki kalemle yazılır.
+   */
+  async differencePair(tx: Tx, access: Access, ids: { invoiceId: string; counterId: string }, want: Parameters<typeof planDifference>[2], doc: { documentDate: string; description: string }) {
+    const [own, counter] = [await this.invoices.load(tx, ids.invoiceId), await this.invoices.load(tx, ids.counterId)];
+    const [mine, theirs] = [await this.stateOf(tx, own), await this.stateOf(tx, counter)];
+    const plan = planDifference(mine.source, mine.remaining, want);
+    const sameLine = new Map(mine.lines.map((l, i) => [l.id, theirs.lines[i]?.id]));
+    if (mine.lines.length !== theirs.lines.length) throw new ConflictException('İki şubenin faturası birbirini tutmuyor; fark faturası kesilemedi.');
+    const common = { source: 'DIFFERENCE', status: 'APPROVED', documentNo: `${own.documentNo}-F${(await tx.ledgerInvoice.count({ where: { returnOfId: own.id } })) + 1}`.slice(-60), ...doc, actor: await actorName(tx, access) } as const;
+    const a = await this.insert(tx, access, own, mine.lines, plan, common);
+    const b = await this.insert(tx, access, counter, theirs.lines, { ...plan, lines: plan.lines.map((l) => ({ ...l, lineId: sameLine.get(l.lineId)! })) }, common);
+    return { id: a.id, counterId: b.id, documentNo: common.documentNo, total: plan.grandTotal };
   }
 
   private changed(remaining: ReturnRemaining): never {

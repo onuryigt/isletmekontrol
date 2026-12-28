@@ -799,7 +799,7 @@ export class PosPanelTicketsService {
     // Fiyat: satıştaki kuralın aynısı (zamanı gelen ileri tarihli fiyat, şube fiyatı, kanal fiyatı).
     await applyDuePrices(tx, ctx.accountId, ctx.businessId);
     const defs = await loadMenuDefs(tx, ctx.businessId, ctx.branchId, [item.id]);
-    await applyChannel(tx, ctx.branchId, ticket.orderType, defs, ticket.tableId);
+    await applyChannel(tx, ctx.branchId, ticket.orderType, defs, ticket);
     const def = defs.items.get(item.id);
     const row = defs.rows.get(item.id);
     if (!def || !row || !effectivePrice(row, row.prices[0]).available) throw conflict('POS_ITEM_UNAVAILABLE', tmsg('{name} bu şubede satışa kapalı.', { name: item.name }));
@@ -931,7 +931,7 @@ export class PosPanelTicketsService {
       const hits = rows.filter((x) => !needle || foldTr(x.name).includes(needle) || foldTr(x.code ?? '').includes(needle)).slice(0, 40);
       if (!hits.length) return { items: [], current: { unitPrice: line.unitPrice, quantity: Number(line.quantity) } };
       const defs = await loadMenuDefs(tx, ctx.businessId, ctx.branchId, hits.map((h) => h.id));
-      await applyChannel(tx, ctx.branchId, ticket.orderType, defs, ticket.tableId);
+      await applyChannel(tx, ctx.branchId, ticket.orderType, defs, ticket);
       const items = hits.flatMap((h) => {
         const def = defs.items.get(h.id);
         const row = defs.rows.get(h.id);

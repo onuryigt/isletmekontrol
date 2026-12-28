@@ -6,7 +6,7 @@
 import { touchKeyboardDevice } from './keyboardPolicy';
 import ScienceOutlinedIcon from '@mui/icons-material/ScienceOutlined';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Snackbar, TextField, Typography } from '@mui/material';
-import { type FormEvent, useEffect, useId, useState } from 'react';
+import { type FormEvent, useEffect, useId, useLayoutEffect, useState } from 'react';
 
 import { errorText } from '../../components/common';
 import { FONT_DISPLAY } from '../../design/tokens';
@@ -45,12 +45,24 @@ export function OfflineLayer({ login, staff }: { staff?: { membershipId: string;
           // Çakışma öne alınır ve kişi kapatana kadar durur.
           setToasts((t) => [{ key: ++toastSeq, severity: 'error', text: `Çakışma: ${rt.ticketName(e.entry.ticketId)} için kuyruktaki işlem uygulanamadı.`, action: 'conflicts' }, ...t.filter((x) => x.action !== 'conflicts')]);
         else if (e.type === 'auth' && e.membershipId) askAuth(e.membershipId);
-        else if (e.type === 'kitchen')
-          // POS-10b: kesikte eklenen ürünler mutfağa gitmedi; kasiyer Bağlantı panelinden gönderir (ayar ASK).
-          setToasts((t) => [...t, { key: ++toastSeq, severity: 'warning', text: `Kesikte eklenen ürünler mutfağa gönderilmedi (${e.ticketIds.map((id) => rt.ticketName(id)).join(', ')}).`, action: 'panel' }]);
       }),
     [rt, askAuth],
   );
+
+  // Liste giriş ekranından önce yüklenebilir. Kilitte eski masa adını
+  // göstermemek için bildirimi yalnız o an onay bekleyenlerden üret.
+  const ids = off.kitchen;
+  useLayoutEffect(() => {
+    const notice: Toast | null = ids.length ? {
+      key: ++toastSeq, severity: 'warning', action: 'panel',
+      text: `Kesikte eklenen ürünler mutfağa gönderilmedi (${ids.map(id => rt.ticketName(id)).join(', ')}).`,
+    } : null;
+    setToasts(queue => {
+      const other = queue.filter(item => item.action !== 'panel');
+      if (!notice) return other.length === queue.length ? queue : other;
+      return [...other.filter(item => !isConn(item)), notice];
+    });
+  }, [rt, ids]);
 
   const toast = toasts[0];
   const closeToast = () => setToasts((t) => t.slice(1));

@@ -1,7 +1,7 @@
 import { Transform, Type } from 'class-transformer';
 import { IsBoolean, IsEmail, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 
-import { OVER_LIMIT, SUBSIDY_TYPES, type OverLimit, type SubsidyType } from './corporate';
+import { EMPLOYEE_ROLES, type EmployeeRole, OVER_LIMIT, SUBSIDY_TYPES, type OverLimit, type SubsidyType } from './corporate';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -23,6 +23,9 @@ export class CompanyFieldsDto {
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(20) dailyMealLimit?: number | null;
   @IsOptional() @IsIn(SUBSIDY_TYPES) subsidyType?: SubsidyType;
   @IsOptional() @IsInt() @Min(0) @Max(100_000_000) subsidyValue?: number;
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(1_000_000_000) maxPerMeal?: number | null;
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(5000) maxEmployees?: number | null;
+  @IsOptional() @IsBoolean() earnPoints?: boolean;
   @IsOptional() @IsIn(OVER_LIMIT) overLimit?: OverLimit;
   @IsOptional() @IsBoolean() active?: boolean;
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @MaxLength(500) note?: string | null;
@@ -40,6 +43,8 @@ export class UpdateCompanyDto extends CompanyFieldsDto {}
 export class EmployeeDto {
   @IsOptional() @Transform(trim) @IsString() @Length(1, 120) fullName?: string;
   @IsOptional() @IsString() @Length(2, 40) code?: string;
+  @IsOptional() @ValidateIf(nullable) @Transform(({ value }) => (typeof value === 'string' ? value.trim().toLowerCase() || null : value)) @IsEmail({}, { message: 'E-posta geçersiz.' }) @MaxLength(254) email?: string | null;
+  @IsOptional() @IsIn(EMPLOYEE_ROLES) role?: EmployeeRole;
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(1_000_000_000) monthlyLimit?: number | null;
   @IsOptional() @IsBoolean() active?: boolean;
 }

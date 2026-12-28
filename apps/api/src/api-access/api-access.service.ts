@@ -6,7 +6,7 @@
  * Satış gönderme (kasa) anahtarları bu sayfada salt okunur listelenir;
  * yönetimi satış kaynakları sayfasında kalır.
  */
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
@@ -16,6 +16,7 @@ import { guideFor } from '../pos-hub/error-guide';
 import { hashApiKey } from '../sales/sources.service';
 import { ApiKeysQueryDto, ApiRequestsQueryDto, ApiUsageQueryDto, ApiWritesQueryDto, CreateApiKeyDto, ORDER_GROUPS, RotateApiKeyDto, UpdateApiKeyDto } from './api-access.dto';
 import { apiRateLimitPerMinute, DATA_API_KEY_PREFIX, keyPrefixFor, newDataApiKey, usageDay } from './api-key.guard';
+import { mayWriteStaff } from './staff-write.service';
 
 export const API_LOG_RETENTION_DAYS = 90;
 const WRITE_KINDS = ['PUSH', 'PRICE_CHANGES', 'Z_REPORTS', 'ROWS', 'API_WRITE'] as const;
@@ -64,6 +65,13 @@ function decodeCursor(c?: string): { at: Date; id: string } | null {
 }
 
 const encodeCursor = (at: Date, id: string) => Buffer.from(`${at.toISOString()}|${id}`, 'utf8').toString('base64url');
+
+/** Personel yazan anahtar açanın yetkisiyle çalışır (`staff-write.service`): yetkisi olmayan açamaz, yenileyemez. */
+function assertMayOpen(access: Access, dataGroups: readonly string[]) {
+  if (dataGroups.includes('STAFF_WRITE') && !mayWriteStaff(access)) {
+    throw new ForbiddenException({ statusCode: 403, code: 'KEY_ABOVE_YOUR_RIGHTS', message: 'Personel yazan anahtarı yalnız kişileri ve satış ekranını yönetebilen biri açabilir.' });
+  }
+}
 
 @Injectable()
 export class ApiAccessService {
@@ -115,6 +123,9 @@ export class ApiAccessService {
         acceptsCatalogGroups: true,
         acceptsOrderGroups: true,
         acceptsTicketCancel: true,
+        acceptsPurchases: true,
+        acceptsStaffWrite: true,
+        acceptsPosActivity: true,
         limits: { perMinute: apiRateLimitPerMinute(), retentionDays: API_LOG_RETENTION_DAYS, prefix: DATA_API_KEY_PREFIX },
         archivable,
         keys: keys.map((k) => ({
@@ -163,6 +174,8 @@ export class ApiAccessService {
     const dataGroups = dto.dataGroups ?? [];
     if (dataGroups.includes('CATALOG_WRITE') && dto.scope !== 'READ_WRITE') throw new BadRequestException('Katalog yazma izni yalnız "okuma ve yazma" anahtarına verilir.');
     if (dataGroups.some((g) => (ORDER_GROUPS as readonly string[]).includes(g)) && dto.scope !== 'READ_WRITE') throw new BadRequestException('Sipariş, müşteri ve adisyon izinleri yalnız "okuma ve yazma" anahtarına verilir.');
+    if (dataGroups.includes('STAFF_WRITE') && dto.scope !== 'READ_WRITE') throw new BadRequestException('Personel yazma izni yalnız "okuma ve yazma" anahtarına verilir.');
+    assertMayOpen(access, dataGroups);
     const expiresAt = dto.expiresAt ? new Date(dto.expiresAt) : null;
     if (expiresAt && expiresAt.getTime() <= now.getTime() + 60_000) throw new BadRequestException('Son kullanma tarihi ileri bir tarih olmalı.');
     return this.db.run(access, async (tx) => {
@@ -251,6 +264,7 @@ export class ApiAccessService {
       await tx.$queryRaw`SELECT id FROM api_keys WHERE account_id = ${access.accountId}::uuid AND id = ${id}::uuid FOR UPDATE`;
       const k = await this.load(tx, id);
       if (apiKeyStatus(k, now) !== 'ACTIVE') throw new ConflictException({ statusCode: 409, code: 'KEY_NOT_ACTIVE', message: 'Yalnız çalışan anahtar yenilenir.' });
+      assertMayOpen(access, k.dataGroups);
       if (await tx.apiKey.count({ where: { rotatedFromId: id } })) throw new ConflictException({ statusCode: 409, code: 'KEY_ALREADY_ROTATED', message: 'Bu anahtar zaten yenilenmiş.' });
       const expiresAt = dto.expiresAt === undefined ? k.expiresAt : dto.expiresAt ? new Date(dto.expiresAt) : null;
       if (expiresAt && expiresAt.getTime() <= now.getTime() + 60_000) throw new BadRequestException('Son kullanma tarihi ileri bir tarih olmalı.');

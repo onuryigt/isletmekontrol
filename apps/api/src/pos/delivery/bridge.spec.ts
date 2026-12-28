@@ -3,6 +3,7 @@ import { sealConnectionSecret } from '../../pos-hub/secret';
 import { assertSameOrder, MarketplaceBridge, marketplaces } from './bridge';
 import { Connection, connectionId, DeliveryDrivers } from './drivers';
 import { OrdersService } from './orders.service';
+import type { ChannelResult } from './channel-trace';
 import type { Tx } from '../../db/prisma.service';
 import type { StaffCtx } from '../pos-auth.service';
 
@@ -25,6 +26,32 @@ describe('Pazaryeri bağlantısı', () => {
       NODE_ENV: 'production', DELIVERY_PLATFORM_DRIVER: 'bridge', DELIVERY_BRIDGE_ORIGIN: 'https://partner.example' });
   });
   afterEach(() => jest.restoreAllMocks());
+
+  it('istek kaydı nedeni kısa kodla taşır, platformun ham yanıtını ve anahtarı taşımaz', async () => {
+    const drivers = new DeliveryDrivers();
+    const log: [string, string, ChannelResult][] = [];
+    drivers.record = (s, platform, r) => { log.push([s.branchId, platform, r]); };
+    const timeout = Object.assign(new Error('süre'), { name: 'TimeoutError' });
+    const mock = jest.spyOn(global, 'fetch')
+      .mockResolvedValueOnce(new Response('gizli ayrıntı', { status: 503 })).mockRejectedValueOnce(timeout).mockRejectedValueOnce(new TypeError('fetch failed'))
+      .mockResolvedValueOnce(new Response('gizli', { headers: { 'content-type': 'application/json' } }))
+      .mockResolvedValueOnce(response({ orders: [{ ...order, items: [{ code: 'yok', quantity: 1 }] }] }))
+      .mockResolvedValueOnce(response({ orders: 'bozuk' }));
+    const driver = drivers.platform(scope, config());
+    for (let n = 0; n < 6; n++) await expect(driver.pullBatch!()).rejects.toThrow();
+    expect(log.map(([, , r]) => [r.kind, r.ok, r.code, r.message])).toEqual([
+      ['ORDERS', false, 'HTTP_503', null], ['ORDERS', false, 'TIMEOUT', null], ['ORDERS', false, 'UNREACHABLE', null], ['ORDERS', false, 'INVALID_REPLY', null],
+      ['ORDERS', false, 'REFUSED', 'Platform ürün kodunu katalogla eşleyin: yok'], ['ORDERS', false, 'INVALID_REPLY', null]]);
+    // İptal gelen yanıtta bozuk sipariş iptali durdurmaz; kayıt da onu okumaz.
+    mock.mockResolvedValueOnce(response({ cancellations: ['S9'], orders: 'bozuk' })).mockResolvedValueOnce(response({ orders: [order] }))
+      .mockResolvedValueOnce(response({ externalId: 'S1', action: 'approve' }));
+    expect((await driver.pullBatch!()).cancellations).toEqual(['S9']);
+    await driver.pullBatch!();
+    await driver.accept('S1', 10);
+    expect(log.slice(6).map(([b, p, r]) => [b, p, r.kind, r.ok, r.orders])).toEqual([['sube', 'GETIR', 'CANCELLATIONS', true, ['S9']], ['sube', 'GETIR', 'ORDERS', true, ['S1']], ['sube', 'GETIR', 'ACCEPT', true, ['S1']]]);
+    expect(JSON.stringify(log)).not.toMatch(/gizli|secret|soğuk/);
+    expect(driver.reasons()).toContain('Ürün tükendi');
+  });
 
   it.each(marketplaces)('%s yalnız kendi şubesiyle çalışır ve tüm kalemleri eşler', async platform => {
     const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValueOnce(response({ platform }))
@@ -122,6 +149,16 @@ describe('Pazaryeri bağlantısı', () => {
   ].map(cancellations => ({ cancellations })))('geçersiz iptal listesinde tüm paketi reddeder %#', async ({ cancellations }) => {
     const client = new MarketplaceBridge(config(), 'key', async () => response({ orders: [order], cancellations }));
     await expect(client.pullBatch()).rejects.toMatchObject({ status: 502 });
+  });
+
+  it('platformun seçenek kodunu üründe ve menü bileşeninde bizim seçeneğe çevirir; bilinmeyen kod adıyla reddedilir', async () => {
+    const line = (options: object[]) => ({ orders: [{ ...order, items: [{ code: 'pide', quantity: 1, options, components: [{ slotId: itemId, menuItemId: itemId, options }] }] }] });
+    const pull = (options: object[]) => new MarketplaceBridge({ ...config(), optionMappings: [{ code: 'ACI', optionId: itemId }] }, 'key', async () => response(line(options))).pullOrders();
+    const [{ order: got }] = await pull([{ code: 'ACI', quantity: 1 }]);
+    expect(got.items[0].options).toEqual([{ optionId: itemId, quantity: 1 }]);
+    expect(got.items[0].components?.[0].options).toEqual([{ optionId: itemId, quantity: 1 }]);
+    await expect(pull([{ code: 'SOS', quantity: 1 }])).rejects.toMatchObject({ status: 409, message: 'Platform seçenek kodunu katalogla eşleyin: SOS' });
+    for (const bad of [{ code: 'ACI', optionId: itemId }, { code: 5 }, { code: 'ACI', price: 1 }]) await expect(pull([bad])).rejects.toMatchObject({ status: 502 });
   });
 
   it('iptal önceliği yinelenen veya bozuk sipariş kimliklerini gizlemez', async () => {

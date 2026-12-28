@@ -40,4 +40,6 @@ export class FillPriceListDto {
 export class PriceListLinksDto {
   @IsArray() @ArrayMaxSize(500) @ArrayUnique() @IsUUID('all', { each: true }) branchIds!: string[];
   @IsArray() @ArrayMaxSize(500) @ArrayUnique() @IsUUID('all', { each: true }) areaIds!: string[];
+  /** İşletmenin kendi sipariş türleri (`settings.orderTypes`); gönderilmezse kayıtlı bağ kalır. */
+  @IsOptional() @IsArray() @ArrayMaxSize(12) @ArrayUnique() @IsString({ each: true }) orderTypes?: string[];
 }

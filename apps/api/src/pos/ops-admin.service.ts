@@ -26,6 +26,8 @@ import { canApproveHere } from './pin-check';
 import { approverPool, approversFor, canApprove, opsPolicy, pinHolders, reasonOptions } from './ticket-ops';
 import { resolveRule, suspiciousFlags } from './approvals';
 import { assertRefundRuleKept, refundRuleOwnerOnly, secondApprovals } from './refund-rule';
+import { I18nError, mergeI18n } from './catalog-extras';
+import { type CategoryRate, categoryRatesOf } from './discount-scope';
 import { assertCouponFree, checkPromoScope, couponClash, promoData, promotionRows } from './promo-admin';
 import { methodRestricted } from './payment-methods.service';
 import { autoPromotions } from './promo-ops';
@@ -200,6 +202,9 @@ export class PosOpsService {
           noteRequired: d.noteRequired,
           roleIds: d.roleIds,
           active: d.active,
+          branchIds: d.branchIds,
+          categoryRates: categoryRatesOf(d.categoryRates),
+          nameI18n: d.nameI18n,
           /** Son 30 gün: kaç kez uygulandı ve toplam indirim. */
           usage: { count: usageOf.get(d.id)?.n ?? 0, amount: Number(usageOf.get(d.id)?.amount ?? 0) },
         })),
@@ -338,6 +343,7 @@ export class PosOpsService {
       await this.business(tx, dto.businessId);
       if (dto.type === 'PERCENT' && dto.value > 10_000) throw bad('POS_DISCOUNT_INVALID', tmsg('Yüzde 100\'den büyük olamaz.'));
       await this.checkRoles(tx, access.accountId, dto.roleIds);
+      const scope = await this.discountScope(tx, dto.businessId, dto, { type: dto.type, value: dto.value, maxAmount: dto.maxAmount ?? null });
       const max = await tx.posDiscount.aggregate({ where: { businessId: dto.businessId }, _max: { sortOrder: true } });
       const d = await tx.posDiscount.create({
         data: {
@@ -353,6 +359,7 @@ export class PosOpsService {
           noteRequired: dto.noteRequired ?? false,
           roleIds: [...new Set(dto.roleIds ?? [])],
           active: dto.active ?? true,
+          ...scope,
         },
       });
       await audit(tx, access, { action: 'pos.discount_saved', entityType: 'PosDiscount', entityId: d.id, meta: { name: d.name, type: d.type, value: d.value } });
@@ -370,6 +377,7 @@ export class PosOpsService {
       const value = dto.value ?? d.value;
       if (type === 'PERCENT' && value > 10_000) throw bad('POS_DISCOUNT_INVALID', tmsg('Yüzde 100\'den büyük olamaz.'));
       await this.checkRoles(tx, access.accountId, dto.roleIds);
+      const scope = await this.discountScope(tx, d.businessId, dto, { type, value, maxAmount: dto.maxAmount !== undefined ? dto.maxAmount : d.maxAmount }, d);
       const row = await tx.posDiscount.update({
         where: { id },
         data: {
@@ -384,6 +392,7 @@ export class PosOpsService {
           ...(dto.scope !== undefined ? { scope: dto.scope } : {}),
           ...(dto.sortOrder !== undefined ? { sortOrder: dto.sortOrder } : {}),
           ...(dto.archived !== undefined ? { archivedAt: dto.archived ? new Date() : null } : {}),
+          ...scope,
         },
       });
       await audit(tx, access, { action: dto.archived ? 'pos.discount_archived' : 'pos.discount_saved', entityType: 'PosDiscount', entityId: id, meta: { name: row.name, ...changed(await this.discountAudit(tx, d), await this.discountAudit(tx, row)) } });
@@ -395,7 +404,41 @@ export class PosOpsService {
   /** İndirim türünün işlem kaydındaki hâli; değer türüne göre oran ya da tutardır. */
   private async discountAudit(tx: Tx, d: PosDiscount) {
     const roles = d.roleIds.length ? await tx.role.findMany({ where: { id: { in: d.roleIds } }, select: { name: true }, orderBy: { name: 'asc' } }) : [];
-    return { name: d.name, type: d.type, ...discountValue(d.type, d.value), maxAmount: d.maxAmount, scope: d.scope, noteRequired: d.noteRequired, roles: roles.map((r) => r.name), active: d.active, archived: !!d.archivedAt };
+    const rates = categoryRatesOf(d.categoryRates);
+    const categories = rates.length ? await tx.posMenuCategory.findMany({ where: { id: { in: rates.map((r) => r.categoryId) } }, select: { id: true, name: true }, orderBy: { name: 'asc' } }) : [];
+    const branches = d.branchIds.length ? await tx.branch.findMany({ where: { id: { in: d.branchIds } }, select: { name: true }, orderBy: { name: 'asc' } }) : [];
+    const rateOf = new Map(rates.map((r) => [r.categoryId, r.value]));
+    return { branches: branches.map((b) => b.name), categoryRates: categories.map((c) => `${c.name} %${rateOf.get(c.id)! / 100}`), name: d.name, type: d.type, ...discountValue(d.type, d.value), maxAmount: d.maxAmount, scope: d.scope, noteRequired: d.noteRequired, roles: roles.map((r) => r.name), active: d.active, archived: !!d.archivedAt };
+  }
+
+  /** Kategori oranları, şubeler ve ad çevirisi: kayıttaki hâliyle birlikte denetlenir, yalnız gönderilenler yazılır. */
+  private async discountScope(tx: Tx, businessId: string, dto: Pick<UpdateDiscountDto, 'branchIds' | 'categoryRates' | 'nameI18n'>, next: { type: string; value: number; maxAmount: number | null }, saved?: PosDiscount) {
+    const before = categoryRatesOf(saved?.categoryRates);
+    const rates: CategoryRate[] = dto.categoryRates?.map(({ categoryId, value }) => ({ categoryId, value })) ?? before;
+    if (rates.length) {
+      if (next.type !== 'PERCENT') throw bad('POS_DISCOUNT_INVALID', tmsg('Kategoriye göre oran yalnız yüzde indiriminde verilir.'));
+      if (next.maxAmount) throw bad('POS_DISCOUNT_INVALID', tmsg('Kategoriye göre oranı olan indirimde en çok tutar kullanılamaz.'));
+      if (new Set(rates.map((r) => r.categoryId)).size !== rates.length) throw bad('POS_DISCOUNT_INVALID', tmsg('Aynı kategori bir kez seçilebilir.'));
+    }
+    if (!next.value && !rates.some((r) => r.value)) throw bad('POS_DISCOUNT_INVALID', tmsg('İndirim oranı ya da tutarı sıfır olamaz.'));
+    // Kayıtlı kimlik sonradan silinmişse kaydı düzenlemeyi kilitlemez.
+    const categoryIds = rates.map((r) => r.categoryId).filter((id) => !before.some((r) => r.categoryId === id));
+    if (categoryIds.length && (await tx.posMenuCategory.count({ where: { businessId, id: { in: categoryIds } } })) !== categoryIds.length) throw bad('POS_CATEGORY_NOT_FOUND', tmsg('İndirimdeki kategori bu işletmede bulunamadı.'));
+    const branchIds = dto.branchIds && [...new Set(dto.branchIds)];
+    const added = branchIds?.filter((id) => !saved?.branchIds.includes(id)) ?? [];
+    if (added.length && (await tx.branch.count({ where: { businessId, id: { in: added } } })) !== added.length) throw bad('POS_BRANCH_NOT_FOUND', tmsg('İndirimdeki şube bu işletmede bulunamadı.'));
+    let names: Record<string, string> | null | undefined;
+    try {
+      if (dto.nameI18n !== undefined) names = mergeI18n(saved?.nameI18n, dto.nameI18n, 80) as Record<string, string> | null;
+    } catch (e) {
+      if (e instanceof I18nError) throw bad('POS_DISCOUNT_INVALID', e.message);
+      throw e;
+    }
+    return {
+      ...(branchIds ? { branchIds } : {}),
+      ...(dto.categoryRates ? { categoryRates: rates as unknown as Prisma.InputJsonValue } : {}),
+      ...(names !== undefined ? { nameI18n: names ?? Prisma.DbNull } : {}),
+    };
   }
 
   /** Rol kısıtındaki roller hesapta olmalı (hesap sahibi rolü kısıtlanmaz; zaten her şeye erişir). */
@@ -706,7 +749,7 @@ export class PosOpsService {
       const [policy, discounts, rules, limitedMethods] = await Promise.all([
         opsPolicy(tx, ctx.businessId),
         // POS-4b: yalnız etkin ve arşivsiz türler; kişinin rolüne kapalı olanlar `restricted` ile (seçilirse yerinde onaya düşer).
-        tx.posDiscount.findMany({ where: { businessId: ctx.businessId, archivedAt: null, active: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
+        tx.posDiscount.findMany({ where: { businessId: ctx.businessId, archivedAt: null, active: true, OR: [{ branchIds: { isEmpty: true } }, { branchIds: { has: ctx.branchId } }] }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
         tx.posApprovalRule.findMany({ where: { businessId: ctx.businessId, OR: [{ branchId: null }, { branchId: ctx.branchId }] } }),
         tx.posPaymentMethod.findMany({ where: { businessId: ctx.businessId, archivedAt: null, roleIds: { isEmpty: false } }, select: { id: true, roleIds: true } }),
       ]);
@@ -726,7 +769,7 @@ export class PosOpsService {
       const has = (p: string) => ctx.access.coversBranch(p, branch);
       return {
         reasons,
-        discounts: discounts.map((d) => ({ id: d.id, name: d.name, type: d.type, value: d.value, scope: d.scope, maxAmount: d.maxAmount, noteRequired: d.noteRequired, restricted: d.roleIds.length > 0 && !d.roleIds.includes(ctx.access.roleId) })),
+        discounts: discounts.map((d) => ({ id: d.id, name: d.name, type: d.type, value: d.value, scope: d.scope, maxAmount: d.maxAmount, noteRequired: d.noteRequired, categoryRates: categoryRatesOf(d.categoryRates), nameI18n: d.nameI18n, restricted: d.roleIds.length > 0 && !d.roleIds.includes(ctx.access.roleId) })),
         // POS-5: cari açık mı, personel puanı ayarları (ödeme ekranı).
         policy: { ...policy, ...(await pos5Policy(tx, ctx.businessId)) },
         // Nakit sınırı: yalnız belirlenmişse gelir. Ekran adisyondaki nakdi toplayıp ödemeden önce uyarır.

@@ -181,6 +181,19 @@ describe('yalnız kendi adisyonları', () => {
     expect((await k.M().get(`/pos/ops/${paid}`).expect(200)).body).toMatchObject({ applied: true, ticket: { id: t.id } });
   });
 
+  it('devredilen adisyonda kira bırakılır ama adisyonun içeriği gelmez', async () => {
+    const t = await k.ticketWith(k.W(), [[k.items.cay, 1]]);
+    await k.W().post(`/pos/tickets/${t.id}/lock`).send({}).expect(200);
+    await k.db.query('UPDATE pos_tickets SET waiter_membership_id = $2 WHERE id = $1', [t.id, k.manager.membershipId]);
+    const unlock = async (x = k.W()) => (await x.post(`/pos/tickets/${t.id}/unlock`).expect(200)).body;
+    expect(await unlock()).toEqual({ ticket: null, hidden: true, released: true, discarded: false });
+    expect((await k.db.query('SELECT lock_membership_id FROM pos_tickets WHERE id = $1', [t.id])).rows[0].lock_membership_id).toBeNull();
+    expect(await unlock()).toEqual({ ticket: null, hidden: true, released: false, discarded: false });
+    const seen = await unlock(k.M());
+    expect(seen).toMatchObject({ ticket: { id: t.id }, released: false });
+    expect(seen).not.toHaveProperty('hidden');
+  });
+
   it('yemek kartı sorgusu başkasının adisyonunun kalan tutarını söylemez', async () => {
     await deny(k.cashier.membershipId);
     const ask = (ticketId: string, status: number) => k.W().post('/pos/corporate/lookup').send({ code: 'YOK-1', ticketId }).expect(status);

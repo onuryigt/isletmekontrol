@@ -209,4 +209,19 @@ describe('kabul / ret kuralları', () => {
     expect(revertBlock({ responseStatus: 'REJECTED', responseSent: true }, true)).toBeNull();
     expect(revertBlock({ responseStatus: 'REJECTED', responseSent: true }, false)).toContain('geri alınamaz');
   });
+
+  it('tevkifat yalnız belge toplamında yazıyorsa tek kümeyle tutan kalemlere yazılır, tutmuyorsa tahmin edilmez', () => {
+    const line = (id: number, total: string, vat: number) => `<cac:InvoiceLine><cbc:ID>${id}</cbc:ID><cbc:InvoicedQuantity unitCode="C62">1</cbc:InvoicedQuantity><cbc:LineExtensionAmount>${total}</cbc:LineExtensionAmount><cac:TaxTotal><cac:TaxSubtotal><cbc:Percent>${vat}</cbc:Percent></cac:TaxSubtotal></cac:TaxTotal><cac:Item><cbc:Name>K${id}</cbc:Name></cac:Item><cac:Price><cbc:PriceAmount>${total}</cbc:PriceAmount></cac:Price></cac:InvoiceLine>`;
+    const read = (withheld: string, percent = '50', code = '604') => parseUblInvoice(`<Invoice><cbc:ID>T1</cbc:ID><cbc:UUID>0f8fad5b-d9cb-469f-a165-70867728950e</cbc:UUID><cbc:IssueDate>2026-12-01</cbc:IssueDate>
+      <cac:AccountingSupplierParty><cac:Party><cac:PartyIdentification><cbc:ID schemeID="VKN">1234567890</cbc:ID></cac:PartyIdentification></cac:Party></cac:AccountingSupplierParty>
+      <cac:WithholdingTaxTotal><cbc:TaxAmount>${withheld}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxAmount>${withheld}</cbc:TaxAmount><cbc:Percent>${percent}</cbc:Percent><cac:TaxCategory><cac:TaxScheme><cbc:TaxTypeCode>${code}</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:WithholdingTaxTotal>
+      <cac:LegalMonetaryTotal><cbc:PayableAmount>1.00</cbc:PayableAmount></cac:LegalMonetaryTotal>${line(1, '1000.00', 10)}${line(2, '300.00', 20)}${line(3, '200.00', 10)}</Invoice>`).lines.map((l) => l.withholdingCode ?? null);
+    expect(read('90.00')).toEqual(['604', '604', '604']);
+    expect(read('60.00')).toEqual(['604', null, '604']);
+    expect(read('50.00')).toEqual(['604', null, null]);
+    expect(read('77.00')).toEqual([null, null, null]);
+    // Kod ile oran çelişiyorsa ya da kod tanınmıyorsa yazılmaz.
+    expect(read('180.00', '100')).toEqual([null, null, null]);
+    expect(read('90.00', '50', '0015')).toEqual([null, null, null]);
+  });
 });

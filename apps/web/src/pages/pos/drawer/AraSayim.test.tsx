@@ -16,7 +16,7 @@ const state: State = {
   session: { id: 's', opening: 0, cashierId: 'u', cashier: 'Ayşe' }, spotCounts: [], canSpotCount: true,
   closed: false, suggested: 0, canReport: false, canApprove: false, canOpenDrawer: true, control,
   people: [{ id: 'u', name: 'Ayşe' }], terminals: [{ id: 'k1', name: 'Kasa 1' }],
-  expenses: [], categories: [{ id: 'cat', name: 'Sarf' }], denominations: [50000, 5], timeline: [],
+  expenses: [], categories: [{ id: 'cat', name: 'Sarf' }], denominations: [20000, 5], timeline: [],
 };
 const session = state.session!;
 const zero = { cash: 0, card: 0, mobile: 0 };
@@ -153,21 +153,22 @@ describe('Ara sayım: ekrandaki tutar gönderilen tutardır', () => {
   });
 
   it('küpürle sayımda ekrandaki toplam gönderilen adetlerin toplamıdır, toplam tutar ayrıca gitmez', async () => {
-    const { open, counts, rows } = till();
+    const { open, counts, rows } = till({ denominations: [50000, 20000, 5] });
     await open();
     spot();
     type('Sayılan nakit', '77');
     fireEvent.click(screen.getByLabelText('Küpür adediyle say'));
+    expect(screen.queryByLabelText('₺500,00 × adet')).toBeNull();
     key('2');
-    expect(screen.getByLabelText('₺500,00 × adet')).toHaveValue('2');
+    expect(screen.getByLabelText('₺200,00 × adet')).toHaveValue('2');
     expect(within(screen.getByLabelText('Tuş takımı')).getByText(',')).toBeDisabled();
     type('₺0,05 × adet', '3');
-    expect(save()).toHaveTextContent('₺1.000,15');
+    expect(save()).toHaveTextContent('₺400,15');
     await send();
     expect(counts()).toEqual([{ clientRequestId: expect.any(String), sessionId: 's',
-      denominations: [{ value: 50000, count: 2 }, { value: 5, count: 3 }] }]);
-    expect(rows[0].cash).toBe(100015);
-    expect(saved()).toHaveTextContent('₺1.000,15');
+      denominations: [{ value: 20000, count: 2 }, { value: 5, count: 3 }] }]);
+    expect(rows[0].cash).toBe(40015);
+    expect(saved()).toHaveTextContent('₺400,15');
   });
 
   it.each(['', '-5', '1.999', '1,234', 'on', '20000000,01'])('"%s" tutarı gönderilemez', async value => {
@@ -285,7 +286,7 @@ describe('Ara sayım: reddedilen istek', () => {
 
   it.each<[string, Partial<State>, string]>([
     ['para birimi', { currency: 'EUR' }, 'Sayılan nakit'],
-    ['küpür listesi', { denominations: [20000, 5] }, '₺0,05 × adet'],
+    ['küpür listesi', { denominations: [10000, 5] }, '₺0,05 × adet'],
   ])('kaydet derken %s değiştiyse ekrandaki tutar gönderilmez, yeniden sayılır', async (_, changes, label) => {
     const { server, open, counts } = till();
     await open();
@@ -487,16 +488,16 @@ describe('Ara sayım ve gün sonu', () => {
   it('ara sayımın tutarı gün sonu sayımına, gün sonununki ara sayıma geçmez', async () => {
     const { open, counts, find } = till();
     await open('close');
-    type('₺500,00 × adet', '4');
+    type('₺200,00 × adet', '4');
     spot();
     expect(screen.getByLabelText('Sayılan nakit')).toHaveValue('');
     fireEvent.click(screen.getByLabelText('Küpür adediyle say'));
-    expect(screen.getByLabelText('₺500,00 × adet')).toHaveValue('');
+    expect(screen.getByLabelText('₺200,00 × adet')).toHaveValue('');
     type('₺0,05 × adet', '9');
     await send();
-    expect(counts()[0].denominations).toEqual([{ value: 50000, count: 0 }, { value: 5, count: 9 }]);
+    expect(counts()[0].denominations).toEqual([{ value: 20000, count: 0 }, { value: 5, count: 9 }]);
     fireEvent.click(screen.getByRole('tab', { name: 'Gün sonu' }));
-    expect(screen.getByLabelText('₺500,00 × adet')).toHaveValue('4');
+    expect(screen.getByLabelText('₺200,00 × adet')).toHaveValue('4');
     expect(screen.getByLabelText('₺0,05 × adet')).toHaveValue('');
     fireEvent.click(screen.getByText('Sayımı kaydet ve Z al'));
     expect(find('POST', '/pos/day-end')).toHaveLength(0);
@@ -505,7 +506,7 @@ describe('Ara sayım ve gün sonu', () => {
     await waitFor(() => expect(confirm).toBeEnabled(), { timeout: 2500 });
     fireEvent.click(confirm);
     await screen.findByText(/Toplam fark/);
-    expect(find('POST', '/pos/day-end')[0].body.denominations).toEqual([{ value: 50000, count: 4 }, { value: 5, count: 0 }]);
+    expect(find('POST', '/pos/day-end')[0].body.denominations).toEqual([{ value: 20000, count: 4 }, { value: 5, count: 0 }]);
   });
 
   it('önceki iş gününden açık kalan kasa süresiyle uyarılır; bugünkü ve eski sunucudaki kasa uyarılmaz', async () => {
@@ -609,7 +610,7 @@ describe('Döviz sayımı', () => {
     fireEvent.click(confirm);
     await waitFor(() => expect(find('POST', '/pos/day-end')).toHaveLength(1));
     expect(find('POST', '/pos/day-end')[0].body).toMatchObject({
-      foreign: [{ code: 'EUR', amount: 300 }], denominations: [{ value: 50000, count: 0 }, { value: 5, count: 2 }],
+      foreign: [{ code: 'EUR', amount: 300 }], denominations: [{ value: 20000, count: 0 }, { value: 5, count: 2 }],
     });
   });
 });
@@ -641,4 +642,18 @@ it('yenilemede döviz listesi değişirse eski sayımı göndermez', async () =>
   await screen.findByLabelText('Sayılan nakit (USD)');
   expect(counts()).toEqual([]);
   expect(screen.getByLabelText('Sayılan nakit (USD)')).toHaveValue('');
+});
+
+it('ara sayımda geçerli küpür kalmazsa teyitsiz kayıt yapmaz ve toplam alanına döner', async () => {
+  const { server, open, counts } = till();
+  await open();
+  spot();
+  fireEvent.click(screen.getByLabelText('Küpür adediyle say'));
+  type('₺200,00 × adet', '2');
+  server.state = { ...server.state, denominations: [50000] };
+  await send();
+  expect(counts()).toEqual([]);
+  expect(screen.queryByLabelText('₺500,00 × adet')).toBeNull();
+  expect(screen.getByLabelText('Sayılan nakit')).toHaveValue('');
+  expect(save()).toBeDisabled();
 });

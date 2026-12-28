@@ -10,6 +10,7 @@ import { MemoryRateLimiter } from '../src/common/rate-limit';
 import { PrivacyService } from '../src/privacy/privacy.service';
 import { FakePaymentProvider, PAYMENT_PROVIDER } from '../src/billing/payment-provider';
 import { addTillPerson, as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
+import { istanbulDay } from './saat-kit';
 
 const DAY = 86_400_000;
 const PASSWORD = 'parola-12345';
@@ -47,7 +48,7 @@ describe('KVKK ve güvenlik', () => {
     B = await signup(app, 'Başka Hesap');
     s1 = await invite(A, 'Personel', 'Selin Personel');
     await api(s1).post('/attendance/clock-in').send({}).expect(201);
-    await api(s1).post('/leaves').send({ type: 'ANNUAL', startDate: '2027-01-10', endDate: '2027-01-11', note: 'Tatil' }).expect(201);
+    await api(s1).post('/leaves').send({ type: 'ANNUAL', startDate: istanbulDay(Date.now() + 14 * 86_400_000), endDate: istanbulDay(Date.now() + 14 * 86_400_000), note: 'Tatil' }).expect(201);
   });
   afterAll(() => app.close());
 

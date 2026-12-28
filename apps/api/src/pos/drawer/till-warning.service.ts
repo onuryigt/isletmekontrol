@@ -40,19 +40,20 @@ export class TillWarningService {
     if (!(await loadModuleState(tx, accountId, now)).active.includes('POS')) return [];
     const sessions = await tx.posDrawerSession.findMany({ where: { accountId, closedAt: null, openWarnedAt: null }, orderBy: { openedAt: 'asc' },
       select: { id: true, branchId: true, drawerId: true, businessDate: true, openedAt: true, cashier: true } });
-    const drawers = await tx.posDrawer.findMany({ where: { accountId, id: { in: sessions.map(s => s.drawerId) } }, select: { id: true, maxOpenHours: true } });
-    const limits = new Map(drawers.map(d => [d.id, d.maxOpenHours]));
+    const drawers = await tx.posDrawer.findMany({ where: { accountId, branchId: { in: sessions.map(s => s.branchId) } }, select: { id: true, branchId: true, name: true, main: true, maxOpenHours: true } });
+    // Süre sınırı Ana kasada seçilir, şubenin bütün kasalarında geçerlidir.
+    const limits = new Map(drawers.filter(d => d.main).map(d => [d.branchId, d.maxOpenHours]));
     const branches = new Map((await allBranches(tx)).map(b => [b.id, b]));
     const out = [];
     for (const session of sessions) {
       const branch = branches.get(session.branchId);
-      if (!branch || !tillNoticeDue(session, branch, now, limits.get(session.drawerId))) continue;
-      if (await branchModuleEnabled(tx, accountId, branch.id, 'POS')) out.push({ session, branch });
+      if (!branch || !tillNoticeDue(session, branch, now, limits.get(session.branchId))) continue;
+      if (await branchModuleEnabled(tx, accountId, branch.id, 'POS')) out.push({ session, branch, name: drawers.find(d => d.id === session.drawerId)?.name });
     }
     return out;
   }
 
-  private async warn(tx: Tx, accountId: string, { session, branch }: Awaited<ReturnType<TillWarningService['due']>>[number], now: Date) {
+  private async warn(tx: Tx, accountId: string, { session, branch, name }: Awaited<ReturnType<TillWarningService['due']>>[number], now: Date) {
     // İki sunucu aynı anda çalışsa da kaydı yalnız biri işaretler, bildirimi o gönderir.
     const { count } = await tx.posDrawerSession.updateMany({ where: { id: session.id, accountId, closedAt: null, openWarnedAt: null }, data: { openWarnedAt: now } });
     if (!count) return false;
@@ -61,7 +62,7 @@ export class TillWarningService {
     await this.notifications.notifyLocalized(tx, accountId, {
       kind: 'POS_TILL_OPEN',
       title: lang => t(lang, 'Kasa açık kaldı: {şube}', { şube: branch.name }),
-      body: lang => t(lang, '{kasa} {saat} saattir açık. Son kasiyer {ad}. Kasayı sayıp kapatın.', { kasa: t(lang, MAIN_TILL), saat, ad: session.cashier }),
+      body: lang => t(lang, '{kasa} {saat} saattir açık. Son kasiyer {ad}. Kasayı sayıp kapatın.', { kasa: name ?? t(lang, MAIN_TILL), saat, ad: session.cashier }),
       entityType: 'BRANCH',
       entityId: branch.id,
       link: '/panel/satis-ekrani/kasa?sube=' + branch.id,

@@ -121,6 +121,9 @@ export class AppRedeemDto {
   @IsUUID() productId!: string;
   @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
+export class AppCouponDto {
+  @IsString() @Length(4, 40) code!: string;
+}
 export class AppRateDto {
   @IsIn(['VISIT', 'ORDER']) kind!: 'VISIT' | 'ORDER';
   @IsUUID() refId!: string;

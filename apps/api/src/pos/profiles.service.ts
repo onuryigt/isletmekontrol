@@ -16,7 +16,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../stock/stock-common';
 import { PosEventsService } from './events.service';
 import { CreateProfileDto, PutSettingsDto, UpdateProfileDto } from './pos3.dto';
-import { canSell, DEFAULT_OFFLINE, DEFAULT_SETTINGS, effectiveSettings, legacyLanguages, POS_LANGUAGES, isBusinessOnly, isRole, MOBILE_TIP_KEYS, mobileTipValues, normalizePartial, readLayer, readOffline, ROLE_LABEL, SETTING_KEYS, SettingsError, type TerminalRole } from './settings';
+import { type PayButton, canSell, DEFAULT_OFFLINE, DEFAULT_SETTINGS, effectiveSettings, legacyLanguages, POS_LANGUAGES, isBusinessOnly, isRole, MOBILE_TIP_KEYS, mobileTipValues, normalizePartial, readLayer, readOffline, ROLE_LABEL, SETTING_KEYS, SettingsError, type TerminalRole } from './settings';
 import { tmsg } from '../i18n/msg';
 import { escapeLike } from '../db/tr-search';
 
@@ -177,10 +177,11 @@ export class PosProfilesService {
       const by = await actorName(tx, access);
       const offlineBefore = readOffline(before?.offline);
       const offline = dto.offline === undefined ? undefined : { ...offlineBefore, ...stripUndefined({ ...dto.offline }) };
-      // Bahşiş seçeneklerini bilmeyen ekran tam listeyi onlarsız yollar: kayıtlı tercih silinmez, null kaldırır.
+      if (settings?.payButtons?.length) await this.assertPayButtons(tx, dto.businessId, settings.payButtons);
+      // Bahşiş seçeneklerini ya da ödeme düğmelerini bilmeyen ekran tam listeyi onlarsız yollar: kayıtlı tercih silinmez, null kaldırır.
       if (settings) {
         const saved = readLayer(before?.settings);
-        for (const k of MOBILE_TIP_KEYS) if (!(k in dto.settings!) && saved[k] !== undefined) Object.assign(settings, { [k]: saved[k] });
+        for (const k of [...MOBILE_TIP_KEYS, 'payButtons'] as const) if (!(k in dto.settings!) && saved[k] !== undefined) Object.assign(settings, { [k]: saved[k] });
         if (!('mobileTipDefault' in dto.settings!) && settings.mobileTipDefault != null && !mobileTipValues({ ...DEFAULT_SETTINGS, ...settings }).includes(settings.mobileTipDefault)) delete settings.mobileTipDefault;
       }
       const data = {
@@ -207,6 +208,18 @@ export class PosProfilesService {
     });
     await this.notify(ids);
     return this.get(access, dto.businessId);
+  }
+
+  /** Düğmenin yöntemi ve indirimi bu işletmede açık olmalı. */
+  private async assertPayButtons(tx: Tx, businessId: string, buttons: PayButton[]) {
+    const steps = buttons.flatMap((b) => b.steps);
+    const methods = [...new Set(steps.flatMap((s) => (s.type === 'PAY' ? [s.paymentMethodId] : [])))];
+    const discounts = [...new Set(steps.flatMap((s) => (s.type === 'DISCOUNT' ? [s.discountId] : [])))];
+    const [m, d] = await Promise.all([
+      tx.posPaymentMethod.count({ where: { businessId, id: { in: methods }, archivedAt: null } }),
+      tx.posDiscount.count({ where: { businessId, id: { in: discounts }, archivedAt: null } }),
+    ]);
+    if (m !== methods.length || d !== discounts.length) throw bad('POS_SETTINGS_INVALID', tmsg('Ödeme düğmesindeki yöntem ya da indirim kaldırılmış. Düğmeyi düzenleyin.'));
   }
 
   private async assertName(tx: Tx, businessId: string, name: string, exceptId?: string) {

@@ -597,6 +597,10 @@ it('ana kasa onay anında giderse henüz gönderilmemiş kart çekimi beklemeden
     fireEvent.click(await s.ikinci!.q.findByRole('button', { name: 'Kontrol et' }, UZUN));
     fireEvent.click(await s.ikinci!.q.findByRole('button', { name: /Karttan çekildi, kaydet/ }, UZUN));
     await waitFor(() => expect([...s.srv.paymentsByOp.keys()]).toEqual([hold.opId]), UZUN);
+    // Sunucunun yanıtı tek başına yeterli değil. Yerel inceleme de kapanmalı.
+    await waitFor(async () => expect(await rows.interrupted(IKINCI)).toEqual([]), UZUN);
+    await waitFor(() => expect(s!.ikinci!.q.queryByRole('button', { name: /Karttan çekildi, kaydet/ })).toBeNull(), UZUN);
+    expect([...s.srv.paymentsByOp.keys()]).toEqual([hold.opId]);
     expect(s.srv.tickets.get(id)?.paidTotal).toBe(6000);
   } finally { link.mockRestore(); db.close(); }
 });

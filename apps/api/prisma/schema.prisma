@@ -279,6 +279,8 @@ model Account {
   posMenuItemBarcodes     PosMenuItemBarcode[]
   posItemSuggestions      PosItemSuggestion[]
   posItemTags             PosItemTag[]
+  posItemFields PosItemField[]
+  posMenuItemFieldValues PosMenuItemFieldValue[]
   posMenuItemTags         PosMenuItemTag[]
   posMenuPriceSchedules   PosMenuPriceSchedule[]
   posPaymentMethods       PosPaymentMethod[]
@@ -383,6 +385,8 @@ model Account {
   giftCards PosGiftCard[]
   giftCardEntries PosGiftCardEntry[]
   giftCardCodes PosGiftCardCode[]
+  memberExternalCodes MemberExternalCode[]
+  posChannelRequests PosChannelRequest[]
 
   @@map("accounts")
 }
@@ -456,6 +460,7 @@ model Business {
   posMenuItemBarcodes   PosMenuItemBarcode[]
   posItemSuggestions    PosItemSuggestion[]
   posItemTags           PosItemTag[]
+  posItemFields PosItemField[]
   posMenuItemTags       PosMenuItemTag[]
   posMenuPriceSchedules PosMenuPriceSchedule[]
   posPaymentMethods     PosPaymentMethod[]
@@ -557,6 +562,7 @@ model Branch {
   posDeliverySettingsRows PosDeliverySettings[]
   posChannelPriceRows PosChannelPrice[]
   posChannelCommissions PosChannelCommission[]
+  posChannelRequests PosChannelRequest[]
   posCustomerRows PosCustomer[]
   posReservationRows PosReservation[]
   posAddressRows PosAddress[]
@@ -704,11 +710,28 @@ model Membership {
   inspections          Inspection[]             @relation("InspectionAuditor")
   announcementReceipts AnnouncementRecipient[]
   panelInvitations     Invitation[]
+  externalCode         MemberExternalCode?
 
   @@unique([accountId, userId])
   @@unique([accountId, id])
   @@index([userId])
   @@map("memberships")
+}
+
+/// Kişinin dış programdaki kodu (docs/sozlesme/dis-personel.md); kod hesapta tektir.
+model MemberExternalCode {
+  id           String   @id @default(uuid()) @db.Uuid
+  accountId    String   @map("account_id") @db.Uuid
+  membershipId String   @map("membership_id") @db.Uuid
+  code         String
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, code])
+  @@unique([accountId, membershipId])
+  @@map("member_external_codes")
 }
 
 /// Üyenin bağlı olduğu işletme veya şube. Tam olarak biri dolu olur.
@@ -4564,6 +4587,8 @@ model LedgerInvoice {
   settlementDiscount Int                  @default(0) @map("settlement_discount")
   /// [{ rate, base, vat }]
   vatBreakdown      Json                  @default("[]") @map("vat_breakdown")
+  /// Alıcının vergi dairesine yatıracağı KDV (tevkifat). grandTotal bu düşülmüş, cariye borç yazılan tutardır.
+  withheldVat       Int                   @default(0) @map("withheld_vat")
   createdById       String?               @map("created_by_id") @db.Uuid
   createdByName     String                @map("created_by_name")
   updatedById       String?               @map("updated_by_id") @db.Uuid
@@ -4654,6 +4679,8 @@ model LedgerInvoiceLine {
   stockUnitId    String?  @map("stock_unit_id") @db.Uuid
   /// İade kaleminin asıl faturadaki kalemi.
   returnOfLineId String?  @map("return_of_line_id") @db.Uuid
+  /// Fark faturasının asıl kalemi: tutar düşer, miktar geri gitmez.
+  differenceOfLineId String? @map("difference_of_line_id") @db.Uuid
   /// miktar x birim fiyat (kuruş).
   gross          Int
   /// Satır iskontosu (fiyatla aynı esasta).
@@ -4667,6 +4694,12 @@ model LedgerInvoiceLine {
   base           Int
   vat            Int
   total          Int
+  /// GİB tevkifat kodu (6xx kısmi, 8xx tam), KDV'nin onda kaçının alıcıda kaldığı ve tutarı.
+  withholdingCode String? @map("withholding_code")
+  withholdingRate Int?    @map("withholding_rate")
+  withheld        Int     @default(0)
+  /// GİB KDV istisna ya da muafiyet kodu (yalnız %0 KDV'li kalemde).
+  exemptionCode   String? @map("exemption_code")
   createdAt      DateTime @default(now()) @map("created_at")
 
   account  Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
@@ -5168,6 +5201,10 @@ model StockProduct {
   expiryWarnDays    Int?     @map("expiry_warn_days")
   /// Fiyat sapma sınırı (yüzde). Boş: genel ayar; 0: bu üründe uyarma.
   priceDeviationPct Int?     @map("price_deviation_pct")
+  /// Teslimde siparişten fazla gelen miktarın sınırı (yüzde). Boş: sorulmaz; 0: her fazlası sorulur.
+  quantityDeviationPct Int?  @map("quantity_deviation_pct")
+  /// Besin değerleri: tartılan ve ölçülen malda 100 g / 100 ml, sayılanda 1 adet için (bkz. stock-nutrition.ts).
+  nutrition         Json?
   /// Kardo üstünlük turu (sevkiyat): şubeler bu kartı merkezden ya da depodan talep edebilir.
   requestable   Boolean          @default(false)
   /// Talep kolisi (stok birimi): şube bu miktarın katlarını ister. Boş: serbest.
@@ -6266,6 +6303,7 @@ model StockRecipe {
   laborCost      Int             @default(0) @map("labor_cost")
   packagingCost  Int             @default(0) @map("packaging_cost")
   otherCost      Int             @default(0) @map("other_cost")
+  transferCost   Int             @default(0) @map("transfer_cost")
   /// Satış fiyatı (kuruş, KDV dahil). Boşsa son satış fiyatı kullanılır.
   salePrice      Int?            @map("sale_price")
   /// Stoktan düşülmez (ör. hizmet, deneme ürünü); eşleşmeyenler listesinde görünmez.
@@ -6353,10 +6391,12 @@ model StockRecipeLine {
   /// Girilen miktar ve birim.
   quantity     Decimal  @db.Decimal(18, 4)
   unitId       String   @map("unit_id") @db.Uuid
-  /// Stok birimine çevrilmiş brüt miktar: net ÷ (1 − fire). Stok düşümü ve maliyet bunu okur.
+  /// Stok birimine çevrilmiş brüt miktar: net ÷ (1 − fire) ya da net + fire miktarı. Stok düşümü ve maliyet bunu okur.
   baseQuantity Decimal  @map("base_quantity") @db.Decimal(18, 6)
   /// Net miktarın hazırlanırken verdiği fire (%).
   wastePercent Decimal  @default(0) @map("waste_percent") @db.Decimal(5, 2)
+  /// Fire miktarı, satırın birimiyle. Yüzde ile birlikte dolmaz.
+  wasteQuantity Decimal @default(0) @map("waste_quantity") @db.Decimal(18, 4)
   sortOrder    Int      @default(0) @map("sort_order")
   createdAt    DateTime @default(now()) @map("created_at")
 
@@ -7540,6 +7580,10 @@ model IncomingEInvoiceLine {
   discount   Int      @default(0)
   /// KDV hariç satır tutarı (kuruş).
   lineTotal  Int      @map("line_total")
+  /// Belgede yazan tevkifat ve istisna kodu.
+  withholdingCode String? @map("withholding_code")
+  withholdingRate Int?    @map("withholding_rate")
+  exemptionCode   String? @map("exemption_code")
   createdAt  DateTime @default(now()) @map("created_at")
 
   account  Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
@@ -8078,6 +8122,8 @@ model PosTerminal {
   /// M15: kasanın son çektiği satış paketi sürümü ve zamanı.
   catalogVersion   String?   @map("catalog_version") @db.VarChar(40)
   catalogFetchedAt DateTime? @map("catalog_fetched_at")
+  /// Kasa ekranının gösterebildiği ayrı fiyatlar: AREA (bölüm), TYPE (sipariş türü). Satış paketini her istediğinde bildirir.
+  priceScopes      String[]  @default([]) @map("price_scopes")
   releaseVersion String?   @map("release_version") @db.VarChar(40)
   releaseHealth  String?   @map("release_health")
   releaseAppliedRevision Int? @map("release_applied_revision")
@@ -8114,6 +8160,8 @@ model PosTerminal {
   paymentDrawerEnabled Boolean @default(true) @map("payment_drawer_enabled")
   /// Masasız satışın gelir merkezi (`PosRevenueCenter`).
   revenueCenterId  String?   @map("revenue_center_id") @db.Uuid
+  /// Cihazın kasası (`PosDrawer`); boş: Ana kasa.
+  drawerId         String?   @map("drawer_id") @db.Uuid
   // ---- D1-13/D1-11: personel oturumunun sunucuda bitirilmesi, PIN'le doğrudan giriş ----
   /// Bu andan önce (dahil) bu terminalde verilmiş personel oturumları geçersiz ("Kilitle").
   staffSessionsValidAfter DateTime? @map("staff_sessions_valid_after")
@@ -8371,12 +8419,55 @@ model PosMenuItem {
   tags            PosMenuItemTag[]
   suggestions     PosItemSuggestion[]      @relation("PosItemSuggestionSource")
   suggestedBy     PosItemSuggestion[]      @relation("PosItemSuggestionTarget")
+  fieldValues     PosMenuItemFieldValue[]
 
   @@unique([accountId, id])
   @@unique([businessId, productKey])
   @@index([accountId])
   @@index([businessId, barcode])
   @@map("pos_menu_items")
+}
+
+/// Ürünün işletmece tanımlanan ek alanı (tedarikçi kodu, raf ömrü…); yalnız panelde görünür.
+model PosItemField {
+  id         String    @id @default(uuid()) @db.Uuid
+  accountId  String    @map("account_id") @db.Uuid
+  businessId String    @map("business_id") @db.Uuid
+  name       String    @db.VarChar(40)
+  nameKey    String    @map("name_key") @db.VarChar(60)
+  /// TEXT, NUMBER, DATE ya da CHOICE.
+  kind       String
+  /// CHOICE alanının seçenekleri.
+  options    String[]  @default([])
+  sortOrder  Int       @default(0) @map("sort_order")
+  archivedAt DateTime? @map("archived_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  account  Account                 @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business Business                @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  values   PosMenuItemFieldValue[]
+
+  @@unique([accountId, id])
+  @@index([accountId, businessId])
+  @@map("pos_item_fields")
+}
+
+model PosMenuItemFieldValue {
+  id        String @id @default(uuid()) @db.Uuid
+  accountId String @map("account_id") @db.Uuid
+  itemId    String @map("item_id") @db.Uuid
+  fieldId   String @map("field_id") @db.Uuid
+  value     String @db.VarChar(500)
+
+  account Account      @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  item    PosMenuItem  @relation(fields: [accountId, itemId], references: [accountId, id], onDelete: Cascade)
+  field   PosItemField @relation(fields: [accountId, fieldId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([itemId, fieldId])
+  @@index([accountId])
+  @@index([fieldId])
+  @@map("pos_menu_item_field_values")
 }
 
 /// Ürün etiketi (Vegan, Acılı…): işletme tanımlar, ürün birden çok etiket alır.
@@ -8693,6 +8784,12 @@ model PosPaymentMethod {
   allowTip                     Boolean           @default(false) @map("allow_tip")
   /// Bir ödemede bahşiş, tutarın en çok bu yüzdesi olur. Boş: tavan yok.
   tipMaxPercent                Int?              @map("tip_max_percent")
+  /// Bu yöntem seçilince ödeme penceresinde onay istenir (ekran uygular).
+  askConfirm                   Boolean           @default(false) @map("ask_confirm")
+  /// Ödeme notu: NONE, OPTIONAL, REQUIRED.
+  noteMode                     String            @default("NONE") @map("note_mode")
+  /// Hazır ödeme notları.
+  notePresets                  String[]          @default([]) @map("note_presets")
   /// Yalnız bu roller bu yöntemle ödeme alır. Boş: herkes. Hesap sahibi kısıtlanmaz.
   roleIds                      String[]          @default([]) @map("role_ids") @db.Uuid
   sortOrder                    Int               @default(0) @map("sort_order")
@@ -9804,6 +9901,11 @@ model PosDiscount {
   noteRequired Boolean  @default(false) @map("note_required")
   /// Bu türü kullanabilecek roller; boş: herkes.
   roleIds      String[] @default([]) @map("role_ids") @db.Uuid
+  /// Geçerli olduğu şubeler; boş: hepsi.
+  branchIds     String[] @default([]) @map("branch_ids") @db.Uuid
+  /// [{ categoryId, value }]: kategoriye göre oran (on binde). Listede olmayan ürün `value` oranını alır; 0 indirilmez.
+  categoryRates Json     @default("[]") @map("category_rates")
+  nameI18n      Json?    @map("name_i18n")
   /// Pasif tür terminalde görünmez ve kullanılamaz (arşivden ayrı).
   active       Boolean  @default(true)
   archivedAt DateTime? @map("archived_at")
@@ -10080,6 +10182,9 @@ model PosCouponCode {
   reservedByName  String?   @map("reserved_by_name")
   cancelledAt     DateTime? @map("cancelled_at")
   cancelledByName String?   @map("cancelled_by_name")
+  /// Kodu uygulamadan kendi adına ekleyen sadakat üyesi.
+  memberId        String?   @map("member_id") @db.Uuid
+  claimedAt       DateTime? @map("claimed_at")
 
   promotion PosPromotion   @relation(fields: [accountId, promotionId], references: [accountId, id], onDelete: Cascade)
   batch     PosCouponBatch @relation(fields: [accountId, batchId], references: [accountId, id], onDelete: Cascade)
@@ -10089,6 +10194,7 @@ model PosCouponCode {
   @@index([promotionId])
   @@index([batchId])
   @@index([ticketId])
+  @@index([memberId])
   @@map("pos_coupon_codes")
 }
 
@@ -10735,6 +10841,31 @@ model PosChannelCommission {
   @@unique([branchId, platform, validFrom], map: "pos_channel_commissions_day_key")
   @@index([accountId, branchId])
   @@map("pos_channel_commissions")
+}
+
+/// Yemek platformuna giden isteğin sonucu; müşteri, tutar ve anahtar yazılmaz. 30 gün tutulur.
+model PosChannelRequest {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  account    Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branchId   String   @map("branch_id") @db.Uuid
+  branch     Branch   @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade, map: "pos_channel_requests_branch_fkey")
+  platform   String
+  kind       String
+  ok         Boolean
+  code       String?
+  message    String?
+  orderRefs  String[] @default([]) @map("order_refs")
+  durationMs Int      @map("duration_ms")
+  /// Aynı sonuç yinelendikçe artar; `createdAt` ilk, `lastAt` son görüldüğü andır.
+  repeats    Int      @default(1)
+  createdAt  DateTime @default(now()) @map("created_at")
+  lastAt     DateTime @default(now()) @map("last_at")
+
+  @@index([accountId, lastAt])
+  @@index([branchId, platform, kind, lastAt], map: "pos_channel_requests_last_idx")
+  @@index([lastAt])
+  @@map("pos_channel_requests")
 }
 
 model PosChannelPrice {
@@ -11453,11 +11584,17 @@ model PosFiscalOrder {
   @@map("pos_fiscal_orders")
 }
 
-// POS-8. Şubenin ortak kasası, kasiyer devirleri hareketlerde tutulur.
+// POS-8. Şubenin kasaları, kasiyer devirleri hareketlerde tutulur. Uyarı sınırları Ana kasanın satırındadır ve bütün kasalarda geçerlidir.
 model PosDrawer {
   id           String @id @default(uuid()) @db.Uuid
   accountId    String @map("account_id") @db.Uuid
-  branchId     String @unique @map("branch_id") @db.Uuid
+  branchId     String @map("branch_id") @db.Uuid
+  /// Boş: "Ana kasa".
+  name         String?
+  /// Şubede bir tane (kısmi tekil dizin: pos_drawers_main_key).
+  main         Boolean @default(true) @map("is_main")
+  sortOrder    Int @default(0) @map("sort_order")
+  archivedAt   DateTime? @map("archived_at")
   noSaleLimit  Int @default(3) @map("no_sale_limit")
   treatPoints  Int @default(5) @map("treat_points")
   deviation    Int @default(50)
@@ -11466,6 +11603,7 @@ model PosDrawer {
   maxOpenHours Int? @map("max_open_hours")
 
   @@unique([accountId, id])
+  @@index([branchId])
   @@map("pos_drawers")
 }
 
@@ -11482,6 +11620,21 @@ model PosRevenueCenter {
   @@unique([accountId, id])
   @@index([branchId])
   @@map("pos_revenue_centers")
+}
+
+/// Şubenin kategori içi ürün sırası; satır yoksa işletmenin sırası (`sortOrder`) geçer.
+model PosBranchItemOrder {
+  id         String   @id @default(uuid()) @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  branchId   String   @map("branch_id") @db.Uuid
+  /// Boşsa kategorisiz ürünler.
+  categoryId String?  @map("category_id") @db.Uuid
+  itemIds    String[] @map("item_ids") @db.Uuid
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@unique([branchId, categoryId])
+  @@index([categoryId])
+  @@map("pos_branch_item_orders")
 }
 
 model PosDrawerSession {
@@ -11571,6 +11724,8 @@ model PosPriceList {
   accountId     String   @map("account_id") @db.Uuid
   businessId    String   @map("business_id") @db.Uuid
   name          String
+  /// Listenin geçtiği sipariş türleri (`settings.orderTypes` adları); işletmenin bütün şubelerinde.
+  orderTypes    String[] @default([]) @map("order_types")
   updatedByName String   @map("updated_by_name")
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @default(now()) @updatedAt @map("updated_at")
@@ -12247,9 +12402,9 @@ model StockRecipeVersion {
   status          String
   yieldQuantity   Decimal   @map("yield_quantity") @db.Decimal(18, 4)
   batchMinutes    Int?      @map("batch_minutes")
-  /// [{ productId, quantity, unitId, baseQuantity, wastePercent? }]
+  /// [{ productId, quantity, unitId, baseQuantity, wastePercent?, wasteQuantity? }]
   lines           Json
-  /// { laborCost, packagingCost, otherCost }; null = sürüm bu kalemleri değiştirmiyor.
+  /// { laborCost, packagingCost, otherCost, transferCost? }; null = sürüm bu kalemleri değiştirmiyor.
   extraCosts      Json?     @map("extra_costs")
   changeNote      String?   @map("change_note")
   submittedById   String?   @map("submitted_by_id") @db.Uuid
@@ -12966,6 +13121,15 @@ model PurchaseOrder {
   closeReason    String?   @map("close_reason")
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  /// Dış programın bildirdiği durum: ACCEPTED, PREPARING, SHIPPED, DELIVERED, INVOICED, REJECTED. Siparişin kendi durumunu değiştirmez.
+  externalStatus    String?   @map("external_status")
+  /// Siparişin dış programdaki numarası.
+  externalReference String?   @map("external_reference")
+  externalNote      String?   @map("external_note")
+  /// Yazan anahtarın adı.
+  externalSource    String?   @map("external_source")
+  externalAt        DateTime? @map("external_at")
 
   lines    PurchaseOrderLine[]
   receipts PurchaseReceipt[]
@@ -14015,12 +14179,58 @@ model LedgerInvoiceDispute {
   partyReplyNote String?   @map("party_reply_note")
   partyReplyName String?   @map("party_reply_name")
   partyRepliedAt DateTime? @map("party_replied_at")
+  /// isletme-117: hazır sebep, itiraz edilen kalemler ve kabulün belgesi.
+  reasonCode                 String? @map("reason_code")
+  lines                      Json    @default("[]")
+  /// Karşı taraf kendi şubemizse onun belgesi ve şubesi; itirazı o taraf sonuçlandırır.
+  counterInvoiceId           String? @map("counter_invoice_id") @db.Uuid
+  counterBranchId            String? @map("counter_branch_id") @db.Uuid
+  counterBusinessId          String? @map("counter_business_id") @db.Uuid
+  /// RETURN | PRICE_DIFFERENCE | NONE
+  settlement                 String?
+  acceptedAmount             Int?    @map("accepted_amount")
+  settlementInvoiceId        String? @map("settlement_invoice_id") @db.Uuid
+  counterSettlementInvoiceId String? @map("counter_settlement_invoice_id") @db.Uuid
 
   @@index([accountId])
   @@index([invoiceId])
   @@index([partyId, status])
   @@index([businessId, status])
   @@map("ledger_invoice_disputes")
+}
+
+/// Fatura itirazında iki tarafın yazışması. side: RAISER | ISSUER
+model LedgerDisputeMessage {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  disputeId     String   @map("dispute_id") @db.Uuid
+  side          String
+  body          String
+  createdById   String?  @map("created_by_id") @db.Uuid
+  createdByName String   @map("created_by_name")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@index([disputeId, createdAt])
+  @@map("ledger_dispute_messages")
+}
+
+/// Fatura itirazının kanıtı (DISPUTE) ya da ekstre itirazının dosyası (STATEMENT).
+model FinanceCaseFile {
+  id             String   @id @default(uuid()) @db.Uuid
+  accountId      String   @map("account_id") @db.Uuid
+  ownerType      String   @map("owner_type")
+  ownerId        String   @map("owner_id") @db.Uuid
+  storageKey     String   @map("storage_key")
+  fileName       String   @map("file_name")
+  mimeType       String   @map("mime_type")
+  sizeBytes      Int      @map("size_bytes")
+  uploadedById   String?  @map("uploaded_by_id") @db.Uuid
+  uploadedByName String   @map("uploaded_by_name")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@index([ownerType, ownerId])
+  @@index([accountId])
+  @@map("finance_case_files")
 }
 
 // ---- Anlaşmalı şirket / kurumsal yemek (t-paket): cari hesap üstüne şirket, çalışan ve kullanım ----
@@ -14044,6 +14254,12 @@ model CorporateCompany {
   /// NONE, PERCENT (on binde), FIXED (öğün başı kuruş): şirketin karşıladığı pay.
   subsidyType          String    @default("NONE") @map("subsidy_type")
   subsidyValue         Int       @default(0) @map("subsidy_value")
+  /// Bir adisyonda çalışan başına şirkete yazılabilecek en çok tutar; boş: sınırsız.
+  maxPerMeal           Int?      @map("max_per_meal")
+  /// Etkin çalışan sayısı sınırı; boş: sınırsız.
+  maxEmployees         Int?      @map("max_employees")
+  /// Kapalıysa şirketin ödediği pay müşteriye puan kazandırmaz.
+  earnPoints           Boolean   @default(true) @map("earn_points")
   /// Limit aşımında: REJECT (ret) ya da APPROVAL (cari yetkilisinin PIN onayı).
   overLimit            String    @default("APPROVAL") @map("over_limit")
   active               Boolean   @default(true)
@@ -14065,6 +14281,10 @@ model CorporateEmployee {
   companyId    String   @map("company_id") @db.Uuid
   fullName     String   @map("full_name")
   code         String
+  /// Uygulamaya kaydını bulmak için; giriş ya da ileti için kullanılmaz.
+  email        String?
+  /// EMPLOYEE ya da MANAGER (şirketin yemek işini yürüten kişi). Yetki vermez.
+  role         String   @default("EMPLOYEE")
   /// Boş: şirketin çalışan başı limiti geçerli.
   monthlyLimit Int?     @map("monthly_limit")
   active       Boolean  @default(true)
@@ -14751,6 +14971,8 @@ model MobilePushCampaign {
   /// İleri tarihli gönderim zamanı.
   scheduledAt   DateTime? @map("scheduled_at")
   imageUrl      String?   @map("image_url")
+  /// Gönderilmiş bildirimin listeden silindiği an. Satır durur: gönderim kaydı ona bağlıdır.
+  hiddenAt      DateTime? @map("hidden_at")
   /// Seçilen üyeler. Doluysa kitle MIN_BALANCE ve erişilemez bakiyedir: eski sürüm kimseye göndermez.
   memberIds     String[]  @default([]) @map("member_ids") @db.Uuid
 
@@ -15359,6 +15581,9 @@ model FranchiseStatementAck {
   note           String?
   userId         String   @map("user_id") @db.Uuid
   userName       String   @map("user_name")
+  /// isletme-118: şubenin kendi bakiyesi ve hatalı bulduğu hareketler.
+  reportedBalance Int?    @map("reported_balance")
+  entryIds        Json    @default("[]") @map("entry_ids")
   createdAt      DateTime @default(now()) @map("created_at")
   updatedAt      DateTime @updatedAt @map("updated_at")
 

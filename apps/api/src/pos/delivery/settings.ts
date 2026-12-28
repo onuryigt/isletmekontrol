@@ -74,7 +74,7 @@ export async function staffList(tx: Tx, s: BranchScope) {
 }
 // Same transaction and branch lock as the configuration change. Create a
 // revision even before the first observation so a stale form cannot approve it.
-async function requireRetest(tx: Tx, s: BranchScope, task: string) {
+export async function requireRetest(tx: Tx, s: BranchScope, task: string) {
   if (marketplaces.includes(task)) {
     await tx.$executeRaw`INSERT INTO pos_channel_labs(account_id,branch_id,platform,revision)
       VALUES(${s.accountId}::uuid,${s.branchId}::uuid,${task},1)
@@ -187,7 +187,8 @@ export async function change(tx: Tx, s: BranchScope, dto: BranchDto | PriceDto |
       if (COMMISSION_PLATFORMS.includes(dto.platform) && commissionBp !== rate) {
         await setCommission(tx, s, old, access ? await actorName(tx, access) : 'Kanal ayarı', { platform: dto.platform, rateBp: commissionBp || null }, now);
       }
-      const connection = { ...rest, commissionBp, driver, secret, serverWatch: dto.serverWatch ?? false };
+      const connection = { ...rest, commissionBp, driver, secret, serverWatch: dto.serverWatch ?? false,
+        ...(old?.optionMappings ? { optionMappings: old.optionMappings } : {}) };
       if (connection.serverWatch !== false && !serverWatchEnabled(connection, dto.platform)) {
         throw new BadRequestException('Sunucudan takip yalnız açık bir yemek platformu test köprüsünde kullanılabilir.');
       }

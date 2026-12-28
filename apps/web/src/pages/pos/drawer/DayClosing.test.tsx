@@ -24,7 +24,7 @@ const row = (countedToday: number, open = false) => ({ id: 'd', name: 'Ana kasa'
 const opened: State = {
   id: 'd', day: today, from: '2026-01-01T21:00:00Z', to: '2026-01-02T21:00:00Z', timezone: 'Europe/Istanbul', currency: 'TRY',
   session: till, closed: false, suggested: null, canReport: true, canApprove: false, canOpenDrawer: false, people: [], terminals: [],
-  expenses: [], categories: [], denominations: [], timeline: [], control,
+  expenses: [], categories: [], denominations: [20000], timeline: [], control,
   canCloseTill: true, canFinalizeDay: true, canFinishDay: false, finishBlock: 'TILLS_OPEN', unfinishedDays: [], tills: [row(0, true)], tillControl: checks,
 };
 /** Kasa sayılmış, gün açık. */
@@ -801,4 +801,15 @@ describe('Yalnız sayılan kasanın ödeme dökümü', () => {
     view.rerender(<Result data={{ ...result, currency: 'TRY', dayEnded: false }}/>);
     expect(screen.queryByText(/Yalnız sayılan kasanın/)).toBeNull();
   });
+});
+
+it.each([{ units: [] }, { units: [50000] }])('geçerli küpür yoksa elle girilen sıfır tutarı kasa kapanışına aktarır (%j)', async ({ units }) => {
+  const { post } = show('close', { ...opened, denominations: units });
+  expect(await screen.findByLabelText('Küpür adediyle say')).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Nakit (₺)'), { target: { value: '0' } });
+  fireEvent.click(await button('Yalnız kasayı kapat'));
+  fireEvent.click((await prompt('Yalnız kasayı kapat')).getByRole('button', { name: 'Sayımı kaydet' }));
+  await waitFor(() => expect(post).toHaveBeenCalledOnce());
+  expect(post.mock.calls[0][1]).toMatchObject({ endDay: false, cash: 0 });
+  expect(post.mock.calls[0][1]).not.toHaveProperty('denominations');
 });

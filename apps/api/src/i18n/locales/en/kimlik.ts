@@ -432,7 +432,7 @@ const sozluk: Record<string, string> = {
   "Ya da aşağıdaki düğmeye basın:": "Or press the button below:",
   "Yalnız alınmış ödeme iade ya da iptal edilir.": "Only a completed payment can be refunded or cancelled.",
   "Yalnız alınmış ödemede iade yapılır.": "Refunds can only be made on a completed payment.",
-  "Yalnız gönderilmemiş kampanya silinir.": "Only unsent campaigns can be deleted.",
+  "Gönderimi süren bildirim silinemez. Gönderim bitince silebilirsiniz.": "A notification that is still being sent cannot be deleted. You can delete it once sending is finished.",
   "Yalnız kişinin kendisi için olan izinler istisnayla verilmez ya da alınmaz.": "Permissions that apply only to the person themselves cannot be granted or revoked by exception.",
   "Yalnız prim (hedef) planının sonucu havuz olabilir.": "Only the result of a bonus (target) plan can be a pool.",
   "Yalnızca Türkiye cep telefonu numarası kabul ediliyor (05xx xxx xx xx).": "Only Turkish mobile numbers are accepted (05xx xxx xx xx).",

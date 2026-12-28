@@ -8,9 +8,14 @@ import type { CourierRequest, CourierReceipt, CourierService } from './courier';
 export type { CourierService } from './courier';
 import { type BridgeRefund, MarketplaceBridge, bridgeMode, marketplaces } from './bridge';
 import { LABELS } from './workflow';
+import { type ChannelResult, traced } from './channel-trace';
 
 export type Scope = { accountId: string; branchId: string };
-export type Connection = Omit<PlatformDto, 'key'> & { secret: string; driver?: 'bridge' };
+export type Connection = Omit<PlatformDto, 'key'> & {
+  secret: string; driver?: 'bridge';
+  /** Platformun seçenek kodu ile bizim seçenek; bağlantı ekranı bu alanı bilmez. */
+  optionMappings?: { code: string; optionId: string }[];
+};
 
 /** Recheck after loading the channel under the branch lock, even for queued polls. */
 export function serverWatchEnabled(c: Connection | undefined | null, platform: string): c is Connection & { driver: 'bridge'; enabled: true; serverWatch: true } {
@@ -133,6 +138,8 @@ export class DeliveryDrivers {
       return true;
     },
   };
+  /** Platforma giden her isteğin sonucu; `ChannelRequestLog` bağlar. */
+  record?: (s: Scope, platform: string, result: ChannelResult) => void;
   bell: WaiterBellDriver = { ring: async id => id };
   caller: CallerId = {
     incomingCall: async number => {
@@ -142,7 +149,12 @@ export class DeliveryDrivers {
   };
 
   // Gerçek sürücüler yalnız kendi sözleşmesini uygular. Anahtar şube bağlamında açılır.
-  platform(s: Scope, c: Connection): DeliveryPlatform {
+  platform(s: Scope, c: Connection): DeliveryPlatform { return this.trace(s, c, this.open(s, c)); }
+  private trace<T extends object>({ accountId, branchId }: Scope, { platform }: Connection, target: T): T {
+    const { record } = this;
+    return record ? traced(target, r => record({ accountId, branchId }, platform, r)) : target;
+  }
+  private open(s: Scope, c: Connection): DeliveryPlatform {
     if (bridgeMode() && c.driver === 'bridge') {
       const key = openConnectionSecret<string>(connectionId(s, c.platform) + ':bridge', c.secret);
       return new MarketplaceBridge(c, key);
@@ -150,7 +162,7 @@ export class DeliveryDrivers {
     if (c.driver || bridgeMode()) throw new BadRequestException('Bağlantı sürücüsü değişti. Platform anahtarını yeniden kaydedin.');
     return this.fake(s, c);
   }
-  courier(s: Scope, c: Connection): CourierService { return this.fake(s, c); }
+  courier(s: Scope, c: Connection): CourierService { return this.trace<CourierService>(s, c, this.fake(s, c)); }
   provider(s: Scope, c: Connection): DeliveryPlatform | CourierService {
     return CARRIERS.includes(c.platform) ? this.courier(s, c) : this.platform(s, c);
   }

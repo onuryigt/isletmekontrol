@@ -45,6 +45,7 @@ export interface InvoicePdfData {
   subtotal: number;
   discount: number;
   vatTotal: number;
+  withheldVat: number;
   shipping: number;
   rounding: number;
   grandTotal: number;
@@ -134,8 +135,9 @@ export async function buildInvoicePdf(d: InvoicePdfData, lang: Lang = 'tr'): Pro
     if (d.discount) pairs.push([t(lang, 'Fatura iskontosu'), pdfMoney(d.discount)]);
     if (d.shipping) pairs.push([t(lang, 'Kargo / nakliye'), pdfMoney(d.shipping)]);
     pairs.push([t(lang, 'KDV'), pdfMoney(d.vatTotal)]);
+    if (d.withheldVat) pairs.push([t(lang, 'Tevkif edilen KDV'), `-${pdfMoney(d.withheldVat)}`]);
     if (d.rounding) pairs.push([t(lang, 'Yuvarlama'), pdfMoney(d.rounding)]);
-    pairs.push([t(lang, 'Genel toplam'), pdfMoney(d.grandTotal)]);
+    pairs.push([d.withheldVat ? t(lang, 'Ödenecek tutar') : t(lang, 'Genel toplam'), pdfMoney(d.grandTotal)]);
     pdf.keyValues(pairs);
   }
   pdf.signatures(dispatch ? [t(lang, 'Teslim eden'), t(lang, 'Teslim alan')] : [t(lang, 'Düzenleyen'), t(lang, 'Teslim alan')]);

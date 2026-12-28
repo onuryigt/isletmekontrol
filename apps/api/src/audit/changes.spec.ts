@@ -90,6 +90,7 @@ describe('işlem kaydında eski ve yeni değer', () => {
     expect(auditMetaFor('ledger.invoice_agreement_exceeded', { lines: [{ product: 'Süt', overPct: 5, overAmount: 9 }] }, none)).toEqual({ lines: [{ product: 'Süt', overPct: 5 }] });
     // Türü yazılmamış eski itiraz ve gelen belge kaydı alış sayılır.
     expect(auditMetaFor('ledger.invoice_dispute_opened', { documentNo: 'A', amount: 5, invoiceTotal: 9 }, none)).toEqual({ documentNo: 'A' });
+    expect(auditMetaFor('ledger.invoice_dispute_resolved', { kind: 'PURCHASE', amount: 5, acceptedAmount: 3 }, none)).toEqual({ kind: 'PURCHASE' });
     expect(auditMetaFor('ledger.invoice_dispute_opened', { kind: 'SALES', amount: 5 }, none)).toEqual({ kind: 'SALES', amount: 5 });
     expect(auditMetaFor('einvoice.converted', { documentNo: 'A', payableAmount: 5, grandTotal: 5 }, none)).toEqual({ documentNo: 'A' });
     expect(auditMetaFor('invoice_read.item_confirmed', { lines: 3, grandTotal: 5 }, none)).toEqual({ lines: 3 });

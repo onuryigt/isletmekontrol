@@ -79,6 +79,8 @@ export interface PosSettingsValues {
   ticketNumberStart: number;
   /** İşletmenin kendi sipariş türleri (ad listesi). Yalnız işletme katmanında. */
   orderTypes: string[];
+  /** Ödeme düğmeleri: tek dokunuşta sırayla yapılan işler (docs/sozlesme/odeme-dugmesi.md). Yalnız işletme katmanında. */
+  payButtons: PayButton[];
   /** Tür seçilmeden ödeme alınmaz. */
   orderTypeRequired: boolean;
   /** Masa açılışında müşteri adı sor. */
@@ -193,6 +195,7 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   startAreaId: '',
   ticketNumberStart: 1,
   orderTypes: [],
+  payButtons: [],
   orderTypeRequired: false,
   askCustomerName: false,
   multiTicket: false,
@@ -245,7 +248,7 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
 export type SettingKey = keyof PosSettingsValues;
 /** Misafirin telefonundaki bahşiş seçenekleri; işletme katmanında durur. */
 export const MOBILE_TIP_KEYS = ['mobileTipKind', 'mobileTipAmounts', 'mobileTipDefault'] as const satisfies readonly SettingKey[];
-export const isBusinessOnly = (k: string) => k === 'mobileTips' || k === 'breakQr' || k === 'ticketNumberStart' || k === 'orderTypes' || (MOBILE_TIP_KEYS as readonly string[]).includes(k);
+export const isBusinessOnly = (k: string) => k === 'mobileTips' || k === 'breakQr' || k === 'ticketNumberStart' || k === 'orderTypes' || k === 'payButtons' || (MOBILE_TIP_KEYS as readonly string[]).includes(k);
 export const SETTING_KEYS = Object.keys(DEFAULT_SETTINGS) as SettingKey[];
 
 export class SettingsError extends Error {
@@ -320,6 +323,46 @@ export function normalizeOrderTypes(raw: unknown): string[] {
 }
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/** Ödeme düğmesinin adımı. Ödemeden önce: indirim, servis ücreti, onay. Ödemeden sonra: fiş, çekmece, gidilecek ekran. */
+export type PayStep =
+  | { type: 'DISCOUNT'; discountId: string }
+  | { type: 'SERVICE_CHARGE'; action: 'APPLY' | 'REMOVE' }
+  | { type: 'CONFIRM'; text: string }
+  | { type: 'PAY'; paymentMethodId: string; note?: string }
+  | { type: 'PRINT' }
+  | { type: 'DRAWER' }
+  | { type: 'GO'; to: 'TABLES' | 'QUICK' | 'PIN' };
+export interface PayButton { name: string; steps: PayStep[] }
+
+const oneLine = (v: unknown) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
+/** 0–12 düğme; her birinde tam bir ödeme ve her adımdan en çok bir tane. Bilinmeyen alan düşer. */
+export function normalizePayButtons(raw: unknown): PayButton[] {
+  const invalid = () => new SettingsError(tmsg('Ödeme düğmesinin adımları geçersiz.'));
+  if (!Array.isArray(raw) || raw.length > 12) throw new SettingsError(tmsg('En çok 12 ödeme düğmesi tanımlanabilir.'));
+  const id = (v: unknown) => { if (typeof v !== 'string' || !UUID.test(v)) throw invalid(); return v.toLowerCase(); };
+  const step = (s: Record<string, unknown> | null): PayStep => {
+    if (s?.type === 'DISCOUNT') return { type: 'DISCOUNT', discountId: id(s.discountId) };
+    if (s?.type === 'SERVICE_CHARGE' && (s.action === 'APPLY' || s.action === 'REMOVE')) return { type: 'SERVICE_CHARGE', action: s.action };
+    if (s?.type === 'CONFIRM') { const text = oneLine(s.text); if (text.length > 140) throw invalid(); return { type: 'CONFIRM', text }; }
+    if (s?.type === 'PAY') { const note = oneLine(s.note); if (note.length > 140) throw invalid(); return { type: 'PAY', paymentMethodId: id(s.paymentMethodId), ...(note ? { note } : {}) }; }
+    if (s?.type === 'PRINT' || s?.type === 'DRAWER') return { type: s.type };
+    if (s?.type === 'GO' && (s.to === 'TABLES' || s.to === 'QUICK' || s.to === 'PIN')) return { type: 'GO', to: s.to };
+    throw invalid();
+  };
+  const buttons = raw.map((b: { name?: unknown; steps?: unknown } | null) => {
+    const name = oneLine(b?.name);
+    if (!name || name.length > 30) throw new SettingsError(tmsg('Ödeme düğmesinin adı 1 ile 30 karakter arasında olmalı.'));
+    if (!Array.isArray(b?.steps)) throw invalid();
+    const steps = b.steps.map(step), types = steps.map((s) => s.type), pay = types.indexOf('PAY');
+    const before = ['DISCOUNT', 'SERVICE_CHARGE', 'CONFIRM'];
+    if (pay < 0 || new Set(types).size !== types.length || types.some((t, i) => t !== 'PAY' && before.includes(t) !== i < pay)) throw invalid();
+    if (types.includes('GO') && types.at(-1) !== 'GO') throw invalid();
+    return { name, steps };
+  });
+  if (new Set(buttons.map((b) => b.name.toLocaleLowerCase('tr'))).size !== buttons.length) throw new SettingsError(tmsg('Aynı ödeme düğmesi adı iki kez yazılmış.'));
+  return buttons;
+}
 export const TICKET_NUMBER_START_MAX = 9_999_999;
 const MAX_OPENING = 2_000_000_000;
 /** Hazır açılış tutarları: 0–6 değer, kuruş, tekil; sıralı döner. Açılışın kendisiyle aynı sınır (`Opening.opening`). */
@@ -368,6 +411,7 @@ export function normalizePartial(raw: unknown): Partial<PosSettingsValues> {
       out[key] = v;
     } else if (key === 'openingPresets') out[key] = normalizeOpeningPresets(v);
     else if (key === 'orderTypes') out[key] = normalizeOrderTypes(v);
+    else if (key === 'payButtons') out[key] = normalizePayButtons(v);
     else if (key === 'autoLockSec') {
       if (!Number.isInteger(v) || (v as number) < 0 || (v as number) > MAX_LOCK_SEC || ((v as number) > 0 && (v as number) < 10)) {
         throw new SettingsError(tmsg('Otomatik kilit 0 (kapalı) ya da 10–3600 saniye olmalı.'));
@@ -405,7 +449,7 @@ export type SettingSource = 'default' | 'business' | 'profile' | 'terminal';
 
 /** Katmanları birleştirir; her anahtarın hangi katmandan geldiği de döner. */
 export function effectiveSettings(layers: { business?: unknown; profile?: unknown; terminal?: unknown }) {
-  const values: PosSettingsValues = { ...DEFAULT_SETTINGS, colorRules: [...DEFAULT_SETTINGS.colorRules], tipPresets: [...DEFAULT_SETTINGS.tipPresets], mobileTipAmounts: [], openingPresets: [], areaIds: [], orderTypes: [] };
+  const values: PosSettingsValues = { ...DEFAULT_SETTINGS, colorRules: [...DEFAULT_SETTINGS.colorRules], tipPresets: [...DEFAULT_SETTINGS.tipPresets], mobileTipAmounts: [], openingPresets: [], areaIds: [], orderTypes: [], payButtons: [] };
   const source = Object.fromEntries(SETTING_KEYS.map((k) => [k, 'default'])) as Record<SettingKey, SettingSource>;
   for (const name of ['business', 'profile', 'terminal'] as const) {
     const layer = readLayer(layers[name]);

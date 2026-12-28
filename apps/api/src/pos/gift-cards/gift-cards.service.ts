@@ -579,7 +579,7 @@ export class GiftCardsService {
       assertUsable(card, day, ctx.branchId);
       if (card.group.dailyAmount !== null) throw conflict('GIFT_CARD_DAILY', tmsg('Bu kartın bakiyesi her gün yenilenir; para yüklenemez.'));
       if (card.balance + dto.amount > MAX_BALANCE) throw bad('GIFT_CARD_TOTAL', tmsg('Kartın bakiyesi bu kadar yüksek olamaz.'));
-      await sameTill(tx, ctx.branchId, dto.sessionId, dto.method === 'CASH');
+      await sameTill(tx, ctx, dto.sessionId, dto.method === 'CASH');
       const cash = dto.method === 'CASH' ? await tx.posGiftCardEntry.aggregate({ where: { cardId: card.id, kind: { in: ['LOAD', 'LOAD_BACK'] }, method: 'CASH', businessDate: dbDay(day) }, _sum: { amount: true } }) : null;
       const cashLimit = cash && await takeCash(tx, { accountId: ctx.accountId, businessId: ctx.businessId, branchId: ctx.branchId, staffName: ctx.staffName, source: 'COLLECTION', recordId: requestId, ownerId: card.group.partyId, before: Math.max(0, cash._sum.amount ?? 0), amount: dto.amount });
       await tx.posAccountEntry.create({ data: {
@@ -603,7 +603,7 @@ export class GiftCardsService {
       if (await tx.posGiftCardEntry.count({ where: { reversesId: e.id } })) return { ...await this.tillView(tx, ctx, card, day), duplicate: true };
       if (e.branchId !== ctx.branchId) throw conflict('COLLECTION_OTHER_BRANCH', tmsg('Bu yüklemeyi yalnız yapıldığı şube geri alabilir.'));
       if (card.balance < e.amount) throw conflict('GIFT_CARD_BALANCE_LOW', tmsg('Yüklenen paranın bir kısmı harcanmış; yükleme geri alınamaz.'), { balance: card.balance });
-      await sameTill(tx, ctx.branchId, dto.sessionId, e.method === 'CASH');
+      await sameTill(tx, ctx, dto.sessionId, e.method === 'CASH');
       const now = new Date();
       const money = await tx.posAccountEntry.findUniqueOrThrow({ where: { id: e.id } });
       const { reversal, back } = await undoCollection(tx, ctx, money, dto.reason, now);

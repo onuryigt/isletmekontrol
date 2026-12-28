@@ -65,3 +65,37 @@
 20270301279500_fatura_iade_bagi 3ad3e328a534fc1ed39c74b8d8657890eb557c46c2ab247c69f90737b6d30b7c
 # Yeni tablo, boş geçilebilen sütunlar ve yalnız yeni sütunu yazan tetik; merkez açılmadıkça boş kalır. Eski sürüm okumaz.
 20270301279600_gelir_merkezi e08cc62fad6fa34fa5b1066e35d2e5cf692039f987d3990542b3880e1297ce21
+# Yeni tablo; şube sıra kaydetmedikçe boş kalır. Eski sürüm okumaz.
+20270301279700_sube_urun_sirasi 7fd7aee7dc89238986418ea7948df4882d96ee2efdfa6fa0e772b8339c2b65cd
+# Yalnız genişleyen izin kuralı ve boş geçilebilen sütunlar; eski sürüm okumaz.
+20270301279800_dis_satinalma 0065a83f20473b45dddca1270c8216edda3631ea97ba4a1d99280d6a4ae67975
+# Boş geçilebilen iki sütun ve dizin; eski sürüm okumaz.
+20270301279900_uygulama_kuponu b4dbe5997bd677d8dd74605fd9faa3b82fee61d316d68a49f3fda98899587913
+# Yalnız boş değerli yeni sütunlar; eski sürüm okumaz. Eski sürüme dönülecekse kategori oranlı ve şubeye özel indirimler pasife alınır (docs/sozlesme/indirim-kapsami.md).
+20270301280000_indirim_kapsami ab215b59cf88d7b889c06a8c833afe7f9164fb9142ae99a00d7b96a939276f73
+# İki yeni tablo, boş değerli sütunlar ve yalnız genişleyen kural; eski sürüm fark faturasını iade gibi okur (docs/sozlesme/merkez-faturasina-itiraz.md).
+20270301280100_merkez_itirazi 958ba90cf196f249110bea9a13549200ed4412d016b5094e8aa4c7a7a6b01dee
+# Reçetede miktarla fire ve transfer gideri: yalnız varsayılanı 0 olan sütun ekler; eski sürüm brüt miktarı okur, yeni sütunları yazmaz.
+20270301280200_recete_fire_miktar c9245f506131ccf3e5af74bd48bad59072c18b6d4706b31ff57029163e4d72b1
+# Anlaşmalı şirket: boş ya da varsayılanlı sütunlar; eski sürüm sınırları bilmez, bugünkü gibi çalışır.
+20270301280300_anlasmali_firma db9607fd4630699951407d4653b499d10abda7670dbbfc57317fc1439d321099
+# Faturada tevkifat ve istisna kodu: boş ya da varsayılanı 0 olan sütunlar; eski sürüm kodu bilmez, tevkifatsız belge bugünkü gibi yazılır.
+20270301280400_fatura_tevkifat 22e63be33401c4d5f49d3edd0afffcb116a7ea978c67fc6a5a4729d0a44a296c
+# Personelin dış program kodu ve iki yeni anahtar izni: yeni tablo ve genişleyen liste; eski sürüm tanımadığı izni taşıyan anahtara kapıyı kapatır.
+20270301280500_personel_dis_kod d2a4bc9ae184b9d1e83bdc42497e05ad0900045ae18ae8fbe4c25a0e682f14b0
+# Stok kartında besin değeri ve miktar sapma sınırı: iki boş sütun; eski sürüm okumaz ve silmez.
+20270301280600_stok_besin_miktar_sapma 210a9f7be76266ef4550ca07aaca70de509644d05c30663cb0f2170a9f93290b
+# Yemek platformuna giden isteklerin kaydı: yeni tablo ve silme işlevi; eski sürüm okumaz ve yazmaz.
+20270301280700_platform_istek_kaydi 2f6aaf50725a7747a81bc6f837b733ef158f5b72bc442eb23d392d20a5595475
+# Şubenin tek kasa kuralı kalkar, kasaya ve cihaza boş geçilebilen ya da varsayılanı olan sütunlar eklenir; tek kasalı şubede satış kapısı aynı sonucu verir. Önceki sürüm kasayı tekil anahtara bağlı olmadan yazan sürümden (mainTill, drawer/tills.ts) eski olmamalıdır. İkinci kasa eklendikten sonra eski sürüme dönülecekse önce ek kasalar kapatılıp kaldırılır.
+20270301280800_cok_kasa 19dc777f9c3896450ac4e95cb53c2f52604944f630ff547f226c4f64ec8b8808
+# Listeden silinen gönderilmiş bildirimin zamanı: tek boş sütun; eski sürüm okumaz, silinen bildirimi listede yeniden gösterir.
+20270301280900_silinen_bildirim b77860653c8b1966d9d2fb75721de03d92413c97769770dd53a6acb89b1ae7b6
+# Sipariş türüne bağlı fiyat listesi ve kasanın gösterebildiği fiyatlar: varsayılanı boş iki sütun; eski sürüm okumaz, türe bağlı fiyat yerine olağan fiyatla satar.
+20270301281000_kendi_kanal_fiyati 52b9f8f32563641b76319d2b1c9de9553cac899f06346f94dfd4d37a7df313fd
+# Ödeme yönteminde onay ve not kuralı: varsayılanlı üç sütun; eski sürüm okumaz, not istemeden ödeme alır.
+20270301281100_odeme_notu 384ebb4e9d4efa998fcf37725f36718e03577c601fae4b258b863981d013c1a3
+# Ürünün ek alanları: iki yeni tablo; eski sürüm okumaz.
+20270301281200_urun_ozel_alanlari 950ba765ea6020f27b7efa463e5a53e1616517a32e9ec0950a23e32b7e7e8bc1
+# Hesap adını işletme adıyla eşitler: yalnız veri; eski sürüm aynı sütunu okur.
+20270301281300_hesap_adi_esitle b4a560f7c1636f5d42b47fb38541ef2f5131b596c62324d89c3be4293f7538bb

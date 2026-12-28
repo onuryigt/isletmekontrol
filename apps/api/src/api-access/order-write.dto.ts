@@ -3,10 +3,10 @@ import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsNumber, IsOptional,
 
 import { CartLineDto } from '../pos/delivery/delivery.dto';
 
-const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+export const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 /** Tek satır metin: satır sonu, denetim karakteri ve yazı yönünü çeviren karakter fişte sahte satır gösterebilir. */
 const LINE = /^[^\p{Cc}\p{Cs}\p{Zl}\p{Zp}\u202A-\u202E\u2066-\u2069]*$/u;
-const Line = () => Matches(LINE, { message: 'Metinde geçersiz karakter var.' });
+export const Line = () => Matches(LINE, { message: 'Metinde geçersiz karakter var.' });
 const Money = () => IsNumber({ maxDecimalPlaces: 2, allowNaN: false, allowInfinity: false });
 const MAX_MONEY = 1_000_000;
 

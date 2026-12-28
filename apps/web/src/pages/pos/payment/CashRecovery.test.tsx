@@ -524,3 +524,72 @@ it('fiş hazırlığı sırasında başka sekme tahsilat yaparsa yazıcı ve çe
     expect(await rt.printReviews.interrupted('first')).toEqual([]);
   } finally { print.mockRestore(); act(() => { rt.stop(); other.stop(); }); }
 });
+
+it.each(['baskı öncesi', 'baskı sırasında', 'kuyruğa girdikten sonra', 'yazıcı yokken', 'kısmi tahsilattan sonra'])('iki sekmede aynı nakit %s ikinci fişi ve çekmeceyi tetiklemez', async when => {
+  const factory = new IDBFactory();
+  const initial = { ...ticket, ownerMembershipId: 'staff', paidTotal: 0, pendingTotal: 0 };
+  const first = setup(factory, initial);
+  const second = setup(factory, initial);
+  const cash = () => ({ ...pay, amount: 10000, expectedRemaining: 10000 });
+  const dispatched: string[] = [];
+  const partial = when === 'kısmi tahsilattan sonra';
+  const queued = partial || when === 'kuyruğa girdikten sonra' || when === 'yazıcı yokken';
+  let attempted = false;
+  // Sekmelerin oturum bilgileri ayrı, kalıcı kasa veritabanı ortak.
+  const trySecond = async () => {
+    attempted = true;
+    const state = new Map<string, string>();
+    vi.stubGlobal('sessionStorage', {
+      getItem: (key: string) => state.get(key) ?? null,
+      setItem: (key: string, value: string) => { state.set(key, value); },
+      removeItem: (key: string) => { state.delete(key); },
+    });
+    try {
+      await expect(second.result.current.runPay(cash(), { queue: true, cash: true })).rejects.toMatchObject({
+        code: queued ? 'POS_PAY_CHANGED' : 'POS_PAY_REVIEW',
+      });
+    } finally { vi.unstubAllGlobals(); }
+  };
+  const print = vi.spyOn(localPrint, 'printLocally').mockImplementation(async (op, _ticket, _staff, _payment, opts) => {
+    if (when === 'yazıcı yokken') return { marks: [], error: null, kitchen: [], jobs: 0 };
+    if (when === 'baskı öncesi' && !attempted) await trySecond();
+    await opts?.beforePayment?.();
+    dispatched.push(op);
+    if (when === 'baskı sırasında' && dispatched.length === 1) await trySecond();
+    return { marks: ['DRAWER'], error: null, kitchen: [], jobs: 1 };
+  });
+  try {
+    for (const { rt } of [first, second]) {
+      await act(async () => { await rt.snapshots.ticket(ticket.id); });
+      vi.spyOn(rt, 'offline', 'get').mockReturnValue(true);
+      vi.spyOn(rt, 'running', 'get').mockReturnValue(true);
+      vi.spyOn(rt, 'submit').mockImplementation(async entry => ({
+        stored: await rt.outbox.add(entry), outcome: Promise.resolve({ status: 'queued', entry: undefined }),
+      }));
+    }
+    await act(async () => {
+      await first.result.current.runPay({ ...cash(), amount: partial ? 3500 : 10000 }, { queue: true, cash: true });
+      if (queued) await trySecond();
+    });
+    const saved = first.rt.outbox.entries();
+    expect(saved).toHaveLength(1);
+    expect(attempted).toBe(true);
+    expect(print).toHaveBeenCalledOnce();
+    expect(dispatched).toEqual(when === 'yazıcı yokken' ? [] : [saved[0].opId]);
+    await act(async () => { await second.rt.outbox.reload(); });
+    expect(second.rt.outbox.entries()).toMatchObject([{ opId: saved[0].opId, cmd: { type: 'PAY', amount: partial ? 3500 : 10000 } }]);
+    expect(second.rt.submit).not.toHaveBeenCalled();
+    if (partial) {
+      await act(async () => {
+        await second.result.current.runPay({ ...cash(), amount: 6500, expectedRemaining: 6500 }, { queue: true, cash: true });
+      });
+      const rows = second.rt.outbox.entries();
+      expect(rows).toMatchObject([{ cmd: { amount: 3500 } }, { cmd: { amount: 6500 } }]);
+      expect(dispatched).toEqual(rows.map(row => row.opId));
+    }
+    expect(await first.rt.printReviews.interrupted('first')).toEqual([]);
+  } finally {
+    print.mockRestore();
+    act(() => { first.rt.stop(); second.rt.stop(); });
+  }
+});

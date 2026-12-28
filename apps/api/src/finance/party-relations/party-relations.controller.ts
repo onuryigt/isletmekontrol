@@ -1,10 +1,13 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import type { Response } from 'express';
 
 import { Access } from '../../access/access';
 import { AuditService } from '../../audit/audit.service';
 import { CurrentAccess } from '../../common/decorators';
+import { sendCaseFile, UploadedCaseFile } from '../case-files';
+import { FinanceDocumentUploadInterceptor } from '../finance-document-upload.interceptor';
 import { LedgerFile } from '../ledger-common';
+import { InvoiceDisputesService } from './invoice-disputes.service';
 import {
   CancelDto,
   CreateDisputeDto,
@@ -12,6 +15,7 @@ import {
   CreatePromiseDto,
   CreateRoundDto,
   DisputeListQueryDto,
+  DisputeMessageDto,
   ExportQueryDto,
   LetterResponseDto,
   LetterSentDto,
@@ -35,6 +39,7 @@ const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 export class PartyRelationsController {
   constructor(
     private readonly svc: PartyRelationsService,
+    private readonly disputeSvc: InvoiceDisputesService,
     private readonly audit: AuditService,
   ) {}
 
@@ -151,27 +156,50 @@ export class PartyRelationsController {
 
   @Get('invoice-disputes')
   disputes(@CurrentAccess() access: Access, @Query() q: DisputeListQueryDto) {
-    return this.svc.disputeList(access, q);
+    return this.disputeSvc.disputeList(access, q);
   }
 
   @Get('parties/:id/invoice-disputes')
   partyDisputes(@CurrentAccess() access: Access, @Id() id: string) {
-    return this.svc.partyDisputes(access, id);
+    return this.disputeSvc.partyDisputes(access, id);
   }
 
   @Get('invoices/:id/disputes')
   invoiceDisputes(@CurrentAccess() access: Access, @Id() id: string) {
-    return this.svc.invoiceDisputes(access, id);
+    return this.disputeSvc.invoiceDisputes(access, id);
   }
 
   @Post('invoices/:id/disputes')
   createDispute(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: CreateDisputeDto) {
-    return this.svc.createDispute(access, id, dto);
+    return this.disputeSvc.createDispute(access, id, dto);
   }
 
   @Post('invoice-disputes/:id/resolve')
   @HttpCode(200)
   resolveDispute(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: ResolveDisputeDto) {
-    return this.svc.resolveDispute(access, id, dto);
+    return this.disputeSvc.resolveDispute(access, id, dto);
+  }
+  /** Şubeler arası itirazda iki tarafın yazışması. */
+  @Post('invoice-disputes/:id/messages')
+  disputeMessage(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: DisputeMessageDto) {
+    return this.disputeSvc.addMessage(access, id, dto);
+  }
+
+  /** Kanıt: görsel ya da PDF (multipart, alan adı `file`). */
+  @Post('invoice-disputes/:id/files')
+  @UseInterceptors(FinanceDocumentUploadInterceptor)
+  disputeFile(@CurrentAccess() access: Access, @Id() id: string, @UploadedFile() file: UploadedCaseFile | undefined) {
+    return this.disputeSvc.addFile(access, id, file);
+  }
+
+  @Get('invoice-disputes/:id/files/:fileId')
+  async readDisputeFile(@CurrentAccess() access: Access, @Id() id: string, @Id('fileId') fileId: string, @Res() res: Response) {
+    sendCaseFile(res, await this.disputeSvc.file(access, id, fileId));
+  }
+
+  @Delete('invoice-disputes/:id/files/:fileId')
+  @HttpCode(204)
+  async removeDisputeFile(@CurrentAccess() access: Access, @Id() id: string, @Id('fileId') fileId: string) {
+    await this.disputeSvc.removeFile(access, id, fileId);
   }
 }
