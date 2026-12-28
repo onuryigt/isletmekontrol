@@ -1,3 +1,4 @@
+import { validSequence } from '../../pos/payment/payButtonRun';
 import { useState } from 'react';
 import { Alert, Button, Paper, Stack, TextField, Typography } from '@mui/material';
 import { t } from '../../../i18n';
@@ -8,6 +9,7 @@ import { usePosPaymentMethods } from '../../../lib/posPanel';
 export function buttonProblem(buttons: PayButton[] = []) {
   const seen = new Set<string>();
   for (const { name, steps } of buttons) {
+    if (!validSequence(steps)) return t('Ödeme düğmesinin adımları geçersiz.');
     const key = name.trim().replace(/\s+/g, ' ').toLocaleLowerCase('tr');
     if (!key || key.length > 30) return t('Ödeme düğmesinin adı 1 ile 30 karakter arasında olmalı.');
     if (seen.has(key)) return t('Aynı ödeme düğmesi adı iki kez yazılmış.');
