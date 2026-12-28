@@ -45,6 +45,10 @@ export async function doldur() {
   }
   await sahip('POST', '/notifications/read-all');
 
+  // ---- Servis ücreti yok: lokanta ve kafede alınması yasak (30.01.2026 yönetmeliği), örnek işletmede açık gelir ----
+  const { policy } = await sahip('GET', `/pos/ops?businessId=${isl}`);
+  await sahip('PUT', '/pos/ops/policy', { businessId: isl, serviceChargeType: 'NONE', serviceChargeValue: 0, serviceChargeAuto: false, serviceChargeOrderTypes: policy.serviceChargeOrderTypes, allowedDiscountRates: policy.allowedDiscountRates, onlyDefinedDiscounts: policy.onlyDefinedDiscounts });
+
   // ---- Menü: ek ürünler ve gerçek fotoğraflar ---------------------------------
   let menu = await sahip('GET', `/pos/menu?businessId=${isl}`);
   for (const [ad, bolum, fiyat] of EK_URUN) {
