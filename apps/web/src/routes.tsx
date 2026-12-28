@@ -25,6 +25,7 @@ import { roofShortcut } from './lib/roofShortcuts';
 import { TanitimSayfasi } from './lib/tanitimSitesi';
 import { adminPath, customerSiteUrl, isStaffSite, moduleTarget, LEGACY_ADMIN_BASE, STAFF_ADMIN_BASE, staffAdminUrl } from './lib/staffSite';
 import { AcceptInvitePage } from './pages/auth/AcceptInvitePage';
+import { PhoneLinkPage } from './pages/auth/PhoneLinkPage';
 import { AccountPickerPage } from './pages/auth/AccountPickerPage';
 import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage';
 import { LoginPage } from './pages/auth/LoginPage';
@@ -578,6 +579,7 @@ export function AppRoutes() {
         <Route path="/sifremi-unuttum" element={<GuestOnly><ForgotPasswordPage /></GuestOnly>} />
         <Route path="/sifre-yenile" element={<ResetPasswordPage />} />
         <Route path="/davet" element={<AcceptInvitePage />} />
+        <Route path="/m/baglan" element={<PhoneLinkPage />} />
         <Route path="/mutabakat/:token" element={<MutabakatAnswerPage />} />
         <Route path="/itiraz/:token" element={<ItirazAnswerPage />} />
         <Route path="/eposta-dogrula" element={<VerifyEmailPage />} />
