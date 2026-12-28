@@ -508,9 +508,11 @@ describe('ödeme ekranı (POS-5)', () => {
     await addItems(srv, ['Tost']);
     await userEvent.click(screen.getByRole('button', { name: 'Ödeme ekranı' }));
     const ps = within(await payScreen());
-    await userEvent.keyboard('20');
+    await userEvent.keyboard('22,50');
     await userEvent.click(ps.getByRole('button', { name: 'Yüzde 10 bahşiş' }));
-    expect(ps.getByText(/Kredi kartı.*₺1,00/)).toBeVisible();
+    const reason = ps.getByText(/Kredi kartı.*₺1,12/);
+    expect(reason).toBeVisible();
+    expect(reason.compareDocumentPosition(ps.getByRole('button', { name: 'Kredi kartı ile öde' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(ps.getByRole('button', { name: 'Kredi kartı ile öde' })).toBeDisabled();
     expect(ps.getByRole('button', { name: 'Nakit ile öde' })).toBeEnabled();
     await userEvent.keyboard('{F3}');
@@ -519,7 +521,7 @@ describe('ödeme ekranı (POS-5)', () => {
     await userEvent.click(ps.getByRole('button', { name: 'Yüzde 5 bahşiş' }));
     await userEvent.keyboard('{F3}');
     const dlg = await screen.findByRole('dialog', { name: 'Kredi kartı ile ödeme' });
-    expect(within(dlg).getByLabelText('Bahşiş')).toHaveTextContent('₺1,00');
+    expect(within(dlg).getByLabelText('Bahşiş')).toHaveTextContent('₺1,12');
   });
 
   it('bahşiş: kartta yüzde bahşiş eklenir ve çekilecek tutar yazılır; nakitte (izinsiz) bahşiş gitmez', async () => {
