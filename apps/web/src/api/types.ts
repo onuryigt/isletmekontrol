@@ -1523,12 +1523,17 @@ export interface NotificationItem {
   createdAt: string;
   /** Bu tür sessize alınabilir mi (hesap bildirimleri alınamaz). Eski sunucu göndermez. */
   mutable?: boolean;
+  category?: string;
 }
 
 export interface NotificationList {
   unread: number;
   /** Kişinin bütün bildirimleri (süzgeçten bağımsız). */
   total?: number;
+  /** Süzgece uyanların sayısı. */
+  matching?: number;
+  /** Sonraki sayfanın imleci; null: son sayfa. Anahtar hiç yoksa sunucu eskidir. */
+  next?: { before: string; beforeId: string } | null;
   items: NotificationItem[];
 }
 

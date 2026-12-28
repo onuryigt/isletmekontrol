@@ -174,6 +174,8 @@ export interface ReminderPolicy {
   lateToleranceMinutes: number;
   notStartedEnabled: boolean;
   notStartedMinutes: number;
+  /** Gün bitince mesaiye gelmeyenleri bildir. Eski sunucu göndermez. */
+  noShowEnabled?: boolean;
   lateArrivalEnabled: boolean;
   lateArrivalMinutes: number;
   clockOutEnabled: boolean;

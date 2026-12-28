@@ -1,6 +1,6 @@
 /**
  * Bildirimler sayfası: zilin açılır listesinden "Tümünü gör" ile gelinir.
- * Okunmamış/tümü süzgeci, satır seçimi, seçilenleri okundu sayma ve silme,
+ * Okunmamış/okunmuş/tümü süzgeci, tür seçimi, satır seçimi, seçilenleri okundu ya da okunmadı sayma ve silme,
  * okunmuşların tümünü silme. Silme her zaman onay penceresinden geçer ve
  * sunucu yalnız kişinin kendi bildirimlerini siler.
  */
@@ -8,6 +8,7 @@ import DeleteIcon from '@mui/icons-material/DeleteOutline';
 import DoneAllIcon from '@mui/icons-material/DoneAll';
 import NotificationsIcon from '@mui/icons-material/NotificationsNone';
 import NotificationsOffIcon from '@mui/icons-material/NotificationsOffOutlined';
+import UnreadIcon from '@mui/icons-material/MarkEmailUnreadOutlined';
 import SettingsIcon from '@mui/icons-material/SettingsOutlined';
 import {
   Alert,
@@ -21,12 +22,13 @@ import {
   Stack,
   Tab,
   Tabs,
+  TextField,
   Tooltip,
   Typography,
   useMediaQuery,
   useTheme,
 } from '@mui/material';
-import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
@@ -35,6 +37,7 @@ import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../.
 import { notificationTarget } from '../../../components/NotificationBell';
 import { NotificationSettingsDialog } from '../../../components/NotificationSettings';
 import { fmtDateTime } from '../../../lib/format';
+import { supportsLive, useNoticeStart } from '../../../lib/liveNotices';
 import { useSession } from '../../../lib/session';
 import { t, tx } from '../../../i18n';
 
@@ -43,7 +46,10 @@ export const NOTIFICATIONS_PATH = '/panel/bildirimler';
 
 const PAGE_SIZE = 50;
 
-type Filter = 'okunmamis' | 'tumu';
+type Filter = 'okunmamis' | 'okunmus' | 'tumu';
+type Cursor = { before: string; beforeId?: string } | null;
+/** Sunucu bir istekte en çok bu kadar kimlik alır. */
+const MAX_IDS = 200;
 
 /** Onay penceresinde ne silineceği. */
 type PendingDelete = { kind: 'one'; item: NotificationItem } | { kind: 'selected'; ids: string[] } | { kind: 'read' };
@@ -53,6 +59,8 @@ export function deleteConfirmText(p: PendingDelete): { title: string; text: stri
   if (p.kind === 'selected') return { title: t('{length} bildirim silinsin mi?', { length: p.ids.length }), text: t('Seçilen bildirimler silinir. Bu işlem geri alınamaz.') };
   return { title: t('Okunmuş bildirimler silinsin mi?'), text: t('Okunmuş bildirimlerin tümü silinir; okunmamışlar kalır. Bu işlem geri alınamaz.') };
 }
+
+const categoryName = (c: { code: string; label: string } | undefined) => (!c ? '' : c.code === 'REPORTS' ? t('Rapor dosyaları') : t(c.label));
 
 /** "Bu türü sessize al" süreleri (sunucu da yalnız bunları kabul eder). */
 export const MUTE_CHOICES: { days: number | null; label: string }[] = [
@@ -69,20 +77,29 @@ export function NotificationsPage() {
   const theme = useTheme();
   const narrow = useMediaQuery(theme.breakpoints.down('sm'));
   const [params, setParams] = useSearchParams();
-  const filter: Filter = params.get('durum') === 'okunmamis' ? 'okunmamis' : 'tumu';
+  // Okunmuş süzgeci, tür seçimi ve okunmadı yapma yeni sunucudadır; hangisi olduğu öğrenilmeden süzgeçli istek gitmez.
+  const start = useNoticeStart();
+  const rich = supportsLive(start.data);
+  const asked = params.get('durum');
+  const wantsRich = asked === 'okunmus' || !!params.get('tur');
+  const filter: Filter = asked === 'okunmamis' ? 'okunmamis' : asked === 'okunmus' && rich ? 'okunmus' : 'tumu';
+  const prefs = useQuery({ queryKey: ['notification-prefs', accountId], queryFn: () => api.get<NotificationPreferences>('/notifications/preferences'), enabled: !!accountId && rich });
+  const known = prefs.data?.categories ?? [];
+  const categories = rich ? (params.get('tur') ?? '').split(',').filter((c) => /^[A-Z_]+$/.test(c) && (!prefs.data || known.some((k) => k.code === c))) : [];
+  const category = categories.join(',');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [pending, setPending] = useState<PendingDelete | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const list = useInfiniteQuery({
-    queryKey: ['notifications', accountId, 'page', filter],
+    queryKey: ['notifications', accountId, 'page', filter, category],
     queryFn: ({ pageParam }) =>
       api.get<NotificationList>(
-        `/notifications?limit=${PAGE_SIZE}${filter === 'okunmamis' ? '&unread=true' : ''}${pageParam ? `&before=${encodeURIComponent(pageParam)}` : ''}`,
+        `/notifications?limit=${PAGE_SIZE}${filter === 'okunmamis' ? '&unread=true' : filter === 'okunmus' ? '&state=READ' : ''}${category ? `&category=${category}` : ''}${pageParam ? `&before=${encodeURIComponent(pageParam.before)}${pageParam.beforeId ? `&beforeId=${pageParam.beforeId}` : ''}` : ''}`,
       ),
-    initialPageParam: '' as string,
-    getNextPageParam: (last) => (last.items.length === PAGE_SIZE ? last.items[last.items.length - 1].createdAt : undefined),
-    enabled: !!accountId,
+    initialPageParam: null as Cursor,
+    getNextPageParam: (last): Cursor | undefined => (last.next !== undefined ? last.next ?? undefined : last.items.length === PAGE_SIZE ? { before: last.items[last.items.length - 1].createdAt } : undefined),
+    enabled: !!accountId && !(wantsRich && start.isPending),
   });
   const items = useMemo(() => list.data?.pages.flatMap((p) => p.items) ?? [], [list.data]);
   const first = list.data?.pages[0];
@@ -98,6 +115,13 @@ export function NotificationsPage() {
     mutationFn: (ids: string[]) => api.post('/notifications/read-selected', { ids }),
     onSuccess: async () => {
       setSelected(new Set());
+      await refresh();
+    },
+  });
+  const markUnread = useMutation({
+    mutationFn: (ids: string[]) => (ids.length === 1 ? api.post(`/notifications/${ids[0]}/unread`) : api.post('/notifications/unread-selected', { ids: ids.slice(0, MAX_IDS) })),
+    onSuccess: async (_, ids) => {
+      setSelected((now) => new Set([...now].filter((id) => ids.indexOf(id) >= MAX_IDS)));
       await refresh();
     },
   });
@@ -136,6 +160,8 @@ export function NotificationsPage() {
   const someChecked = visibleSelected.length > 0 && !allChecked;
   const selectedUnread = items.filter((n) => selected.has(n.id) && !n.read).map((n) => n.id);
 
+  const selectedRead = items.filter((n) => selected.has(n.id) && n.read).map((n) => n.id);
+
   function toggle(id: string) {
     setSelected((prev) => {
       const next = new Set(prev);
@@ -151,8 +177,16 @@ export function NotificationsPage() {
 
   function setFilter(f: Filter) {
     const next = new URLSearchParams(params);
-    if (f === 'okunmamis') next.set('durum', f);
+    if (f !== 'tumu') next.set('durum', f);
     else next.delete('durum');
+    setParams(next, { replace: true });
+    setSelected(new Set());
+  }
+
+  function setCategories(codes: string[]) {
+    const next = new URLSearchParams(params);
+    if (codes.length) next.set('tur', codes.join(','));
+    else next.delete('tur');
     setParams(next, { replace: true });
     setSelected(new Set());
   }
@@ -164,7 +198,7 @@ export function NotificationsPage() {
   }
 
   const confirm = pending ? deleteConfirmText(pending) : null;
-  const busy = markSelected.isPending || markAll.isPending || remove.isPending;
+  const busy = markSelected.isPending || markAll.isPending || markUnread.isPending || remove.isPending;
 
   return (
     <Box sx={{ maxWidth: 900 }}>
@@ -180,8 +214,34 @@ export function NotificationsPage() {
       <Tabs data-tour="e-bildirim-suzgec" value={filter} onChange={(_, v: Filter) => setFilter(v)} sx={{ mb: 2 }} aria-label={t('Bildirim süzgeci')}>
         <Tab value="tumu" label={total === undefined ? t('Tümü') : t('Tümü ({total})', { total })} />
         <Tab value="okunmamis" label={t('Okunmamış ({unread})', { unread })} />
+        {rich && <Tab value="okunmus" label={readCount === undefined ? t('Okunmuş') : t('Okunmuş ({n})', { n: readCount })} />}
       </Tabs>
-      <ErrorAlert error={list.error ?? markSelected.error ?? markAll.error ?? markOne.error ?? mute.error ?? unmute.error} />
+      {rich && known.length > 0 && (
+        <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 2 }} useFlexGap flexWrap="wrap">
+          <TextField
+            select
+            size="small"
+            label={t('Tür')}
+            value={categories}
+            onChange={(e) => setCategories(typeof e.target.value === 'string' ? e.target.value.split(',').filter(Boolean) : (e.target.value as string[]))}
+            slotProps={{ select: { multiple: true, displayEmpty: true, renderValue: (v) => (v as string[]).map((c) => categoryName(known.find((k) => k.code === c))).join(', ') || t('Bütün türler') }, inputLabel: { shrink: true } }}
+            sx={{ minWidth: 220, maxWidth: 420, flex: { xs: '1 1 220px', sm: '0 1 320px' } }}
+          >
+            {known.map((k) => (
+              <MenuItem key={k.code} value={k.code}>
+                <Checkbox size="small" checked={categories.includes(k.code)} tabIndex={-1} sx={{ p: 0.5, marginInlineEnd: 1 }} />
+                {categoryName(k)}
+              </MenuItem>
+            ))}
+          </TextField>
+          {categories.length > 0 && (
+            <Button onClick={() => setCategories([])} sx={{ minHeight: 44 }}>
+              {t('Türleri temizle')}
+            </Button>
+          )}
+        </Stack>
+      )}
+      <ErrorAlert error={list.error ?? markSelected.error ?? markAll.error ?? markOne.error ?? markUnread.error ?? mute.error ?? unmute.error} />
       {mutedNote && (
         <Alert
           severity="success"
@@ -204,10 +264,12 @@ export function NotificationsPage() {
       ) : list.isError ? null : items.length === 0 ? (
         <EmptyState
           icon={<NotificationsIcon />}
-          title={filter === 'okunmamis' ? t('Okunmamış bildirim yok') : t('Henüz bildirim yok')}
-          text={filter === 'okunmamis' ? t('Bütün bildirimlerinizi okudunuz.') : t('Size bir şey atandığında ya da onayınız gerektiğinde burada görünür.')}
+          title={category ? t('Seçtiğiniz türde bildirim yok') : filter === 'okunmamis' ? t('Okunmamış bildirim yok') : filter === 'okunmus' ? t('Okunmuş bildirim yok') : t('Henüz bildirim yok')}
+          text={category || filter === 'okunmus' ? undefined : filter === 'okunmamis' ? t('Bütün bildirimlerinizi okudunuz.') : t('Size bir şey atandığında ya da onayınız gerektiğinde burada görünür.')}
           action={
-            filter === 'okunmamis' ? (
+            category ? (
+              <Button onClick={() => setCategories([])}>{t('Türleri temizle')}</Button>
+            ) : filter !== 'tumu' ? (
               <Button onClick={() => setFilter('tumu')}>{t('Tümünü göster')}</Button>
             ) : undefined
           }
@@ -228,18 +290,24 @@ export function NotificationsPage() {
               inputProps={{ 'aria-label': allChecked ? t('Seçimi kaldır') : t('Görünen bildirimlerin tümünü seç') }}
             />
             <Typography variant="body2" sx={{ flex: '1 1 auto', minWidth: 90 }} aria-live="polite">
-              {visibleSelected.length ? t('{length} seçili', { length: visibleSelected.length }) : t('{n} bildirim', { n: items.length })}
+              {visibleSelected.length ? t('{length} seçili', { length: visibleSelected.length }) : t('{n} bildirim', { n: first?.matching ?? items.length })}
             </Typography>
             {visibleSelected.length > 0 ? (
               <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
                 <Button size="small" startIcon={<DoneAllIcon />} disabled={busy || selectedUnread.length === 0} onClick={() => markSelected.mutate(selectedUnread)}>
                   {t('Okundu say')}
                 </Button>
+                {rich && (
+                  <Button size="small" startIcon={<UnreadIcon />} disabled={busy || selectedRead.length === 0} onClick={() => markUnread.mutate(selectedRead)}>
+                    {t('Okunmadı yap')}
+                  </Button>
+                )}
                 <Button size="small" color="error" startIcon={<DeleteIcon />} disabled={busy} onClick={() => setPending({ kind: 'selected', ids: visibleSelected })}>
                   {t('Seçilenleri sil')}
                 </Button>
               </Stack>
-            ) : (
+            ) : category ? null : (
+              // Bu iki düğme bütün bildirimlere işler; tür seçiliyken yanıltmasın diye görünmez.
               <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
                 {unread > 0 && (
                   <Button size="small" startIcon={<DoneAllIcon />} disabled={busy} onClick={() => markAll.mutate()}>
@@ -265,6 +333,7 @@ export function NotificationsPage() {
                 onToggle={() => toggle(n.id)}
                 onOpen={() => open(n)}
                 onDelete={() => setPending({ kind: 'one', item: n })}
+                onUnread={rich && n.read ? () => markUnread.mutate([n.id]) : undefined}
                 onMute={n.mutable ? (days) => mute.mutate({ item: n, days }) : undefined}
                 canOpen={!!notificationTarget(n, 'panel')}
               />
@@ -307,6 +376,7 @@ function NotificationRow({
   onToggle,
   onOpen,
   onDelete,
+  onUnread,
   onMute,
 }: {
   n: NotificationItem;
@@ -316,6 +386,7 @@ function NotificationRow({
   onToggle(): void;
   onOpen(): void;
   onDelete(): void;
+  onUnread?: () => void;
   /** Yoksa bu tür sessize alınamaz (hesap bildirimleri). */
   onMute?: (days: number | null) => void;
 }) {
@@ -361,6 +432,13 @@ function NotificationRow({
   const check = <Checkbox checked={checked} onChange={onToggle} inputProps={{ 'aria-label': t('Seç: {title}', { title: n.title }) }} sx={{ mt: -0.5 }} />;
   const del = (
     <Stack direction="row" sx={{ flexShrink: 0 }}>
+      {onUnread && (
+        <Tooltip title={t('Okunmadı yap')}>
+          <IconButton aria-label={t('Okunmadı yap: {title}', { title: n.title })} onClick={onUnread} size="small">
+            <UnreadIcon fontSize="small" />
+          </IconButton>
+        </Tooltip>
+      )}
       {onMute && (
         <>
           <Tooltip title={t('Bu türü sessize al')}>

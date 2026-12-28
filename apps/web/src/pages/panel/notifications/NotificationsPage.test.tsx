@@ -200,6 +200,51 @@ describe('bildirimler sayfası', () => {
     await waitFor(() => expect(screen.queryByText(/1 hafta boyunca gelmeyecek/)).not.toBeInTheDocument());
   });
 
+  const prefs = { categories: [{ code: 'TASKS', label: 'Görevler', push: true, email: false }, { code: 'LEAVES', label: 'İzinler', push: true, email: false }], devices: 0, pushEnabled: false, emailEnabled: false, quietHours: { enabled: false, start: '22:00', end: '08:00', timeZone: 'Europe/Istanbul', mode: 'DIGEST' } };
+  const NEXT = { before: '2026-12-20T09:00:00.000Z', beforeId: N3 };
+  const newServer = (seen: string[]): Record<string, Route> => ({
+    'GET /notifications/preferences': prefs,
+    'GET /notifications': (req: { query: URLSearchParams }) => {
+      if (req.query.get('limit') === '50') seen.push(req.query.toString());
+      return { unread: 2, total: 3, matching: 3, items: req.query.get('before') ? [] : ITEMS, next: req.query.get('before') ? null : NEXT };
+    },
+  });
+
+  it('yeni sunucuda okunmuş ve tür süzgeci sunucuya gider; tür seçiliyken toplu düğmeler görünmez', async () => {
+    const user = userEvent.setup();
+    const seen: string[] = [];
+    mount(newServer(seen));
+    await user.click(await screen.findByRole('tab', { name: 'Okunmuş (1)' }));
+    await waitFor(() => expect(seen).toContain('limit=50&state=READ'));
+    expect(screen.getByRole('button', { name: 'Tümünü okundu say' })).toBeInTheDocument();
+    await user.click(await screen.findByRole('combobox', { name: 'Tür' }));
+    await user.click(await screen.findByRole('option', { name: 'Görevler' }));
+    await user.click(screen.getByRole('option', { name: 'İzinler' }));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(seen).toContain('limit=50&state=READ&category=TASKS%2CLEAVES'));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Tümünü okundu say' })).not.toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: /Okunmuşları sil/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Daha eski bildirimler' }));
+    await waitFor(() => expect(seen.at(-1)).toContain(`beforeId=${N3}`));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Daha eski bildirimler' })).not.toBeInTheDocument());
+  });
+
+  it('okunmuş satır ve seçimdeki okunmuşlar yeniden okunmadı yapılır', async () => {
+    const user = userEvent.setup();
+    const api = mount({ ...newServer([]), [`POST /notifications/${N3}/unread`]: { updated: 1 } });
+    await user.click(await screen.findByRole('button', { name: 'Okunmadı yap: Yeni kişi katıldı' }));
+    await waitFor(() => expect(api.find('POST', `/notifications/${N3}/unread`)).toHaveLength(1));
+    expect(screen.queryByRole('button', { name: 'Okunmadı yap: Görev tamamlandı' })).not.toBeInTheDocument();
+  });
+
+  it('eski sunucuda yeni süzgeçler ve okunmadı yapma görünmez', async () => {
+    mount();
+    await screen.findByText('Yeni kişi katıldı');
+    expect(screen.queryByRole('tab', { name: /^Okunmuş/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Tür' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Okunmadı yap/ })).not.toBeInTheDocument();
+  });
+
   it('onay metinleri', () => {
     expect(deleteConfirmText({ kind: 'read' }).title).toBe('Okunmuş bildirimler silinsin mi?');
     expect(deleteConfirmText({ kind: 'selected', ids: ['a', 'b'] }).title).toBe('2 bildirim silinsin mi?');
