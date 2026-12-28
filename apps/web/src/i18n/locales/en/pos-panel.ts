@@ -900,6 +900,11 @@ const dict: Dictionary = {
   'Zamanlanmış onay bekliyor': 'Waiting for scheduled approval',
   'Zayi onayında zorunlu': 'Required when approving waste',
   'Zeytin': 'Olive',
+  'Silinen ödeme geri alındı': 'Deleted payment restored',
+  'Ödeme doğrulanamadı. Fişi yeniden kontrol edin.': 'Payment could not be verified. Check the receipt again.',
+  'Silinen ödeme geri alınsın mı?': 'Restore the deleted payment?',
+  '{yontem} · {tutar} adisyona geri eklenecek. Müşteriden tekrar para alınmayacak. Kalan tutar {kalan}.': '{yontem} · {tutar} will be restored to the bill. The customer will not be charged again. Remaining balance: {kalan}.',
+  '{name} ödemesini geri al': 'Restore payment for {name}',
 };
 
 export default dict;

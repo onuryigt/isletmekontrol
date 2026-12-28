@@ -1,5 +1,5 @@
 import { samePerson, sameSession } from '../../lib/sessionClock';
-import { Box, Button, Paper, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, Paper, Snackbar, Stack, Typography } from '@mui/material';
 import { ApiError } from '../../api/client';
 import { TerminalRollout } from './TerminalRollout';
 import { RegisterWorkspace } from './RegisterWorkspace';
@@ -190,6 +190,7 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [verified]);
 
+  const [pinRestoreNotice, setPinRestoreNotice] = useState('');
   const lock = useCallback((userInitiated = false) => {
     // D1-13: oturum sunucuda da biter. POS-10a: kişinin kuyrukta gönderilmemiş işi varsa iptal ertelenir
     // (kuyruk o jetonla gönderilince / bağlantı gelince yapılır); kuyruk ve jeton kaydı kalır.
@@ -451,6 +452,7 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
       sessionRef.current = s.sessionToken;
       rt.registerSession(s);
       setDestination(target);
+      setPinRestoreNotice('');
       setSession(s);
       if (target === 'kitchen') shellNav.go('/mutfak');
       else if (target === 'delivery' && !rt.offline) shellNav.go('/satis/paket');
@@ -543,7 +545,7 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
       }} /></>;
   } else {
     const start = destination ?? (new URLSearchParams(window.location.search).get('ekran') === 'masalar' ? 'floor' : undefined);
-    screen = <TerminalApp destination={start} key={session.sessionToken} api={api} home={home} session={session} live={live} onFatal={onStaffFatal} onLock={userLock} onDayEnd={onDayEnd} idleMs={idleMs} retryDelays={retryDelays} />;
+    screen = <TerminalApp destination={start} key={session.sessionToken} api={api} home={home} session={session} live={live} onFatal={onStaffFatal} onLock={userLock} onPinRestoreNotice={setPinRestoreNotice} onDayEnd={onDayEnd} idleMs={idleMs} retryDelays={retryDelays} />;
   }
 
   return (
@@ -552,6 +554,11 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
         <TerminalDemoLabel />
         <TerminalRollout terminalId={moduleError ? undefined : terminalId} token={deviceToken} fetchImpl={fetchImpl}>
           {screen}
+          {!session && deviceToken && home && pinRestoreNotice && (
+            <Snackbar open autoHideDuration={5000} onClose={(_, reason) => reason !== 'clickaway' && setPinRestoreNotice('')}>
+              <Alert severity="success" variant="filled" onClose={() => setPinRestoreNotice('')}>{pinRestoreNotice}</Alert>
+            </Snackbar>
+          )}
           {deviceToken && home && home.settings?.role !== 'KIOSK' && (!closing || session) && <OfflineLayer locked={!session} login={loginOnline} staff={home.staff} />}
         </TerminalRollout>
       </LanguageScope.Provider>

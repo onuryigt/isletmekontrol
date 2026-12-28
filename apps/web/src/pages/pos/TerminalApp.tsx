@@ -65,6 +65,7 @@ export function TerminalApp({
   live,
   onFatal,
   onLock,
+  onPinRestoreNotice,
   onDayEnd,
   idleMs,
   retryDelays,
@@ -76,6 +77,7 @@ export function TerminalApp({
   live: LiveHub;
   onFatal(err: unknown): boolean;
   onLock(): void;
+  onPinRestoreNotice?(message: string): void;
   onDayEnd(request: Promise<Count>, staffEnded?: boolean, recheck?: () => Promise<unknown>): Promise<void>;
   /** Testler için hareketsizlik süresi; verilmezse terminal ayarı. */
   idleMs?: number;
@@ -625,6 +627,7 @@ export function TerminalApp({
           initialTicket={view.ticket}
           onFloor={tableSales ? goFloor : undefined}
           onFloorNotice={setNotice}
+          onPinRestoreNotice={onPinRestoreNotice}
         />
       )}
       </ServiceNotices>

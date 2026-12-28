@@ -900,6 +900,11 @@ const dict: Dictionary = {
   'Zamanlanmış onay bekliyor': 'Validation programmée en attente',
   'Zayi onayında zorunlu': 'Obligatoire pour valider une perte',
   'Zeytin': 'Olive',
+  'Silinen ödeme geri alındı': 'Paiement supprimé rétabli',
+  'Ödeme doğrulanamadı. Fişi yeniden kontrol edin.': 'Paiement non vérifié. Vérifiez à nouveau le reçu.',
+  'Silinen ödeme geri alınsın mı?': 'Rétablir le paiement supprimé ?',
+  '{yontem} · {tutar} adisyona geri eklenecek. Müşteriden tekrar para alınmayacak. Kalan tutar {kalan}.': '{yontem} · {tutar} sera réintégré à la note. Le client ne sera pas débité à nouveau. Reste à payer : {kalan}.',
+  '{name} ödemesini geri al': 'Rétablir le paiement de {name}',
 };
 
 export default dict;
