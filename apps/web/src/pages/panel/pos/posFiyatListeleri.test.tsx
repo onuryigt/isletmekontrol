@@ -165,6 +165,31 @@ describe('liste fiyatları', () => {
     expect(screen.getByRole('button', { name: 'Toplu doldur' })).toBeDisabled();
   });
 
+  it('adı değişen türü sessizce düşürmez, yeni bağı kaydetmeden önce eskiyi kaldırmayı ister', async () => {
+    const user = userEvent.setup();
+    const { api } = open(detail, {
+      [`GET /pos-admin/price-lists/${LIST}`]: view({ orderTypes: ['Eski', 'İÇ SERVİS'] }),
+      'GET /pos/settings': { settings: { orderTypes: ['İç servis', 'Gel al'] }, profiles: [] },
+      [`PUT /pos-admin/price-lists/${LIST}/links`]: {},
+    });
+    await user.click(await screen.findByRole('button', { name: 'Nerede geçerli?' }));
+    const d = within(await screen.findByRole('dialog', { name: 'Nerede geçerli?' }));
+    const add = await d.findByRole('checkbox', { name: 'Gel al' });
+    const renamed = d.getByRole('checkbox', { name: 'İç servis' });
+    expect(renamed).not.toBeChecked();
+    expect(d.getByRole('alert')).toHaveTextContent('Eski, İÇ SERVİS');
+    const save = d.getByRole('button', { name: 'Kaydet' });
+    expect(save).toBeEnabled();
+    await user.click(add);
+    expect(save).toBeDisabled();
+    await user.click(d.getByRole('checkbox', { name: 'Eski' }));
+    expect(save).toBeDisabled();
+    await user.click(d.getByRole('checkbox', { name: 'İÇ SERVİS' }));
+    await user.click(renamed);
+    await user.click(save);
+    await waitFor(() => expect(api.find('PUT', `/pos-admin/price-lists/${LIST}/links`)[0]?.body.orderTypes).toEqual(['Gel al', 'İç servis']));
+  });
+
   it('şube, bölüm ve kendi sipariş türü birlikte bağlanır; hazır olmayan kasa adıyla söylenir', async () => {
     const user = userEvent.setup();
     const { api } = open(detail, { [`PUT /pos-admin/price-lists/${LIST}/links`]: reply(409, { statusCode: 409, code: 'POS_AREA_PRICES_NOT_READY', terminals: ['Kasa 1'], message: 'Şu kasaların ekranı ayrı fiyatı göstermiyor: Kasa 1. Ekranlarını yenileyip yeniden deneyin.' }) });
