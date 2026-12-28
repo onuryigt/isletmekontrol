@@ -9,6 +9,7 @@
  * ve bu görünür biçimde söylenir (Kardo sessizce bitirir).
  */
 import { RegisterTextField } from '../RegisterTextField';
+import { useOskOpen } from '../OnScreenKeyboard';
 import { PaidOpenWarning } from '../PaidOpenWarning';
 import CreditCardOutlinedIcon from '@mui/icons-material/CreditCardOutlined';
 import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined';
@@ -113,6 +114,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
   useEffect(() => { setNOpen(p.open && !!p.startSplit); }, [p.open, p.startSplit]);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const keyboardOpen = useOskOpen();
   const narrow = useMediaQuery('(max-width:719px)');
   const [details, setDetails] = useState(false);
   const showDetails = narrow && details;
@@ -375,7 +377,8 @@ export function PaymentScreen(p: PaymentScreenProps) {
       {t && error && <Alert severity="error" onClose={() => setError(null)} sx={{ flexShrink: 0 }}>{error}</Alert>}
       {narrow && t && (
         <Button variant="outlined" aria-label={showDetails ? 'Ödemeye dön' : 'Adisyon ayrıntıları'}
-          onClick={() => setDetails(!showDetails)} sx={{ minHeight: 44, flexShrink: 0 }}>
+          onClick={() => setDetails(!showDetails)} sx={{ minHeight: 44, flexShrink: 0,
+            '@media (max-height: 540px)': { display: keyboardOpen ? 'none' : 'inline-flex' } }}>
           {showDetails ? 'Ödemeye dön' : 'Adisyon ayrıntıları'} · {selection.size ? fmtMoney(sel) : fmtMoney(a.remaining)}
         </Button>
       )}
@@ -573,7 +576,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
 
                   {p.methods.length ? (
                     <Box role="group" aria-label="Ödeme yöntemleri" sx={{
-                      position: 'sticky', bottom: 0, bgcolor: ds.surface, zIndex: 1, pt: 1, mt: 'auto',
+                      position: keyboardOpen ? 'static' : 'sticky', bottom: 0, bgcolor: ds.surface, zIndex: 1, pt: 1, mt: 'auto',
                       display: 'grid', gridTemplateColumns: direct.length === 1 ? '1fr' : 'repeat(2, minmax(0,1fr))', gap: 1,
                       '@media (max-height: 540px)': { position: 'static' },
                     }}>
