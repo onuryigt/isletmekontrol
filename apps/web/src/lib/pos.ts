@@ -633,8 +633,15 @@ export interface SaleSlot {
   components: { menuItemId: string; name: string; listPrice: number; priceDelta: number; isDefault: boolean; taxRateBp: number; groupIds: string[]; conditions?: Record<string, string[]>; hiddenOptions?: Record<string, string[]> }[];
 }
 
+interface PriceList {
+  name: string;
+  prices: { target: string; price: number }[];
+}
+
 /** GET /pos/menu/terminal (ETag'li satış paketi). */
 export interface SalePackage {
+  areaPrices?: (PriceList & { areaIds: string[] })[];
+  typePrices?: (PriceList & { orderTypes: string[] })[];
   version: string;
   terminal: TerminalInfo;
   categories: SaleCategory[];
@@ -889,6 +896,7 @@ export interface TicketRefund {
 }
 
 export interface Ticket {
+  typeName?: string | null;
   /** Bu adisyona sunucuda işlenmiş istemci komutları. */
   appliedOps?: string[];
   /** Yalnız yerel hesapta. Doğrulanmamış tutardan ödeme oluşturulamaz. */

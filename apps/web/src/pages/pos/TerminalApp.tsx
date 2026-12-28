@@ -582,7 +582,7 @@ export function TerminalApp({
           <TerminalTools initialTool={firstTool.current} onFloor={goFloor} onPendingTickets={setPendingTickets} api={api} live={live} onFatal={onFatal} />
         </Box>
       ) : (
-        <SaleScreen opsState={opsState} menus={menus} initialTool={firstTool.current}
+        <SaleScreen floor={floorView} refreshFloor={floor.refresh} opsState={opsState} menus={menus} initialTool={firstTool.current}
           onOccupied={setOccupied}
           onTableTicket={setTableTicket}
           key={view.key}

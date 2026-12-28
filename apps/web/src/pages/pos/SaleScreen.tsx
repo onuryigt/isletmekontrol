@@ -104,7 +104,11 @@ const EMPTY_ITEM: SaleItem = { id: '', categoryId: null, name: '', code: null, b
 
 import { KitchenTools, useKitchenTicket, useStationEvents } from './kds/TerminalKitchen';
 
+import { tableArea, ticketPrices } from './ticketPrices';
+
 export function SaleScreen({
+  floor,
+  refreshFloor,
   opsState,
   menus,
   initialTool,
@@ -123,6 +127,8 @@ export function SaleScreen({
   onOccupied,
   onTableTicket,
 }: {
+  floor?: import('../../lib/posFloor').FloorView | null;
+  refreshFloor?(): Promise<void>;
   opsState: import('./opsHooks').OpsState;
   menus: ReturnType<typeof useTerminalMenus>;
   onOccupied?(value: boolean): void;
@@ -156,11 +162,16 @@ export function SaleScreen({
   const rt = off.rt;
   const online = !off.offline;
   const now = useClock(30_000);
-  const [tablePrices, setTablePrices] = useState(!!initialTicket?.tableId);
+  const [place, setPlace] = useState({ tableId: initialTicket?.tableId ?? null, typeName: initialTicket?.typeName ?? null });
+  const tablePrices = !!place.tableId;
   const { pkg: verifiedMenu, error: pkgError, loading: pkgLoading, refresh: refreshPkg } = tablePrices ? menus.table : menus.quick;
   const legacy = useLegacyMenu(terminal.id, tablePrices ? 'DINE_IN' : 'TAKEAWAY',
     !verifiedMenu && rt.policy.enabled && canReviewPrices(pkgError, off.offline));
-  const pkg = verifiedMenu ?? legacy.pkg;
+  const baseMenu = verifiedMenu ?? legacy.pkg;
+  const areaId = useMemo(() => tableArea(floor, place.tableId), [floor, place.tableId]);
+  const unknownArea = tablePrices && !!baseMenu?.areaPrices?.length && !areaId;
+  const pkg = useMemo(() => !baseMenu || unknownArea ? null : ticketPrices(baseMenu, areaId, place.typeName),
+    [baseMenu, unknownArea, areaId, place.typeName]);
   const narrow = useMediaQuery('(max-width:599px)');
   const wide = useMediaQuery('(min-width:900px)');
   const phone = settings.layout === 'PHONE' || (settings.layout === 'AUTO' && narrow);
@@ -323,7 +334,9 @@ export function SaleScreen({
   );
   const tableMode = !!ticket.server?.tableId;
   // Bekleyen hesaba geçişte eski kanalın fiyatlarıyla bir kare bile gösterme.
-  if (tablePrices !== tableMode) setTablePrices(tableMode);
+  const tableId = ticket.server?.tableId ?? null;
+  const typeName = ticket.server?.typeName ?? null;
+  if (place.tableId !== tableId || place.typeName !== typeName) setPlace({ tableId, typeName });
   const occupied = ticket.busy || (ticket.server?.status === 'OPEN' && !!lines.length);
   useEffect(() => { onOccupied?.(occupied); }, [occupied, onOccupied]);
   const [guestOpen, setGuestOpen] = useState(false);
@@ -576,11 +589,11 @@ export function SaleScreen({
   const drawerOk = drawerState === 'open' || drawerState === 'none';
   const cashBlock = !drawerOk ? (drawerState === 'closed' ? tr('Kasa başlatılmamış: çevrimdışıyken nakit alınamaz. Bağlantı gelince kasayı başlatın.', 'Register closed. Reconnect to open it.') : tr('Kasa durumu bilinmiyor (bu cihaz bağlantı varken kasayı görmedi): çevrimdışıyken nakit alınamaz.', 'Register status unknown. No offline cash payments.')) : null;
   const priceIssue = view?.localPriceIssue;
-  const missingPrice = queueActive && view?.needsGuestCount
+  const missingPrice = queueActive && view?.needsGuestCount && !unknownArea
     ? tr('Servis bedeli için kişi sayısını girin.', 'Enter the guest count for the service charge.')
     : priceIssue === 'OLD_HUB'
     ? tr('Ana kasa net tutarı bildirmiyor. Hesabı ana kasadan alın veya ana kasayı güncelleyin.', 'The main register did not send the final amount. Take payment there or update it.')
-    : priceIssue ? tr('Hesap tutarı doğrulanamadı. Bağlantı gelene kadar ödeme almayın.', 'The total could not be verified. Wait for the connection before taking payment.') : null;
+    : unknownArea || priceIssue ? tr('Hesap tutarı doğrulanamadı. Bağlantı gelene kadar ödeme almayın.', 'The total could not be verified. Wait for the connection before taking payment.') : null;
   const cashQueued = queueActive && rt.policy.allowCash && drawerOk && !missingPrice;
   const payHint = missingPrice ?? (!payAllowed
     ? null
@@ -1890,9 +1903,9 @@ export function SaleScreen({
           query={query}
           onAdd={addItem}
           inTicket={inTicket}
-          onRetry={refreshPkg}
+          onRetry={unknownArea && refreshFloor ? refreshFloor : refreshPkg}
           loading={pkgLoading}
-          error={legacy.notice ? null : pkgError}
+          error={unknownArea ? new Error(missingPrice ?? undefined) : legacy.notice ? null : pkgError}
           nav={nav}
           category={category}
           sub={sub}

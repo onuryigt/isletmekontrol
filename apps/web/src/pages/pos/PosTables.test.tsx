@@ -755,3 +755,46 @@ describe('masa planı (POS-3)', () => {
     await waitFor(() => expect(api.find('GET', '/pos/menu/terminal').length).toBeGreaterThan(before));
   });
 });
+
+it.each([
+  [null, '21,00'],
+  ['Misafir', '17,00'],
+] as const)('özel fiyat masanın bölümünü ve sipariş türünü izler (%s)', async (typeName, expected) => {
+  const live = liveChannel();
+  let ticket = { ...ticketOf({ total: 1500, lines: [
+    { id: 'l1', menuItemId: ITEM_CAY, kind: 'ITEM', name: 'Çay', code: null, categoryName: null, unitPrice: 1500, quantity: 1, total: 1500, taxRateBp: 1000, addedByName: 'Ayşe', note: null, configKey: null, children: [], displayUnitPrice: 1500, displayTotal: 1500 },
+  ] }), typeName };
+  renderPos(baseRoutes(cfgOf({ startPage: 'TABLES', askGuestCount: true }), () => floorOf([table({})]), {
+    'GET /pos/menu/terminal': {
+      ...pkg,
+      areaPrices: [{ name: 'Salon', areaIds: ['a1'], prices: [{ target: 'item:' + ITEM_CAY, price: 2100 }] },
+        { name: 'Bahçe', areaIds: ['a2'], prices: [{ target: 'item:' + ITEM_CAY, price: 2500 }] }],
+      typePrices: [{ name: 'Özel', orderTypes: ['Misafir'], prices: [{ target: 'item:' + ITEM_CAY, price: 1700 }] }],
+    },
+    'POST /pos/tickets': { ticket, duplicate: false },
+    'POST /pos/tickets/tk-1/lock': () => ({ ticket }),
+    'GET /pos/tickets/tk-1': () => ticket,
+  }), live);
+  await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Boş/ }));
+  const dlg = await screen.findByRole('dialog', { name: 'Salon · Masa 1' });
+  await userEvent.click(within(dlg).getByRole('radio', { name: '3' }));
+  await userEvent.click(within(dlg).getByRole('button', { name: 'Masayı aç' }));
+  const tea = await screen.findByRole('button', { name: /^Çay, ₺/ });
+  expect(tea).toHaveAccessibleName(new RegExp('^Çay, ₺' + expected));
+  expect(screen.getByRole('button', { name: /^Tost, ₺60,00, tükendi/ })).toBeDisabled();
+  expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺15,00');
+  await waitFor(() => expect(live.opened).toBe(1));
+  ticket = { ...ticket, version: 2, tableId: 'tb-9', tableName: 'B1', areaName: 'Bahçe' };
+  live.push('ticket', { type: 'ticket', ticketId: 'tk-1', tableId: 'tb-9', version: 2 });
+  await screen.findByRole('heading', { name: 'B1 · #41' });
+  expect(screen.getByRole('button', { name: /^Çay, ₺/ })).toHaveAccessibleName(
+    new RegExp('^Çay, ₺' + (typeName ? '17,00' : '25,00')),
+  );
+  expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺15,00');
+  // Plan yenilenmeden yeni bir bölümde şube fiyatı önerilmemeli.
+  ticket = { ...ticket, version: 3, tableId: 'tb-new', tableName: 'Yeni masa' };
+  live.push('ticket', { type: 'ticket', ticketId: 'tk-1', tableId: 'tb-new', version: 3 });
+  await screen.findByRole('heading', { name: 'Yeni masa · #41' });
+  expect(screen.queryByRole('button', { name: /^Çay, ₺/ })).toBeNull();
+  expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺15,00');
+}, 30_000);
