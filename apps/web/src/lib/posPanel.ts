@@ -31,6 +31,8 @@ export const POS_PATHS = {
   opsLog: '/panel/satis-ekrani/islem-gunlugu',
   /** Tek işlemde alınan ve kasada biriken nakde sınır. */
   cashLimits: '/panel/satis-ekrani/nakit-siniri',
+  /** Bütün şubelerin yemek platformları ve istek kaydı. */
+  deliveryPlatforms: '/panel/satis-ekrani/platformlar',
   /** Şube içinde geliri ayrı izlenen satış yerleri: bar, bahçe. */
   revenueCenters: '/panel/satis-ekrani/gelir-merkezleri',
   /** Şubelerin merkeze ürün önerileri ve merkezin kararı. */

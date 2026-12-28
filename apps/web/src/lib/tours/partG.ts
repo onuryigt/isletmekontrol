@@ -81,6 +81,16 @@ export const PART_G_TOURS: TourDef[] = [
     ],
   },
   {
+    key: 'g-yemek-platformlari', path: POS_PATHS.deliveryPlatforms, title: tx('Yemek platformları'), section: tx('POS ayarları'),
+    permission: 'POS_MANAGE', needsModule: 'CHANNELS',
+    summary: tx('Bütün şubelerin platformlarını tek listeden açma, kapama, hazırlama süresini değiştirme ve gelmeyen siparişin nedenini bulma.'),
+    steps: [
+      { target: anchor('g-platform-ozet'), optional: true, title: tx('Bugünkü durum'), text: tx('Açık platformları, onay bekleyen siparişleri ve bugünkü tutarı burada görürsünüz.') },
+      { target: anchor('g-platform-toplu'), optional: true, title: tx('Toplu değişiklik'), text: tx('Satırları seçip platformları açın, kapatın ya da hazırlama süresini değiştirin. Sonuç satır satır yazılır.') },
+      { target: anchor('g-platform-bolumler'), optional: true, title: tx('İstek kaydı'), text: tx('Sipariş gelmediyse bu bölümde platforma giden isteklerin saatine ve sonucuna bakın.') },
+    ],
+  },
+  {
     key: 'g-nakit-siniri', path: POS_PATHS.cashLimits, title: tx('Nakit sınırı'), section: tx('POS ayarları'),
     anyOf: ['POS_MANAGE', 'POS_REPORTS_VIEW'],
     summary: tx('Tek işlemde alınan ve kasada biriken nakde sınır koyma, sınırı aşanları görme.'),

@@ -22,6 +22,7 @@ import SettingsSuggestIcon from '@mui/icons-material/SettingsSuggest';
 import TableRestaurantIcon from '@mui/icons-material/TableRestaurant';
 import TabletMacIcon from '@mui/icons-material/TabletMac';
 import TuneIcon from '@mui/icons-material/Tune';
+import DeliveryDiningIcon from '@mui/icons-material/DeliveryDining';
 import RemoveShoppingCartOutlinedIcon from '@mui/icons-material/RemoveShoppingCartOutlined';
 import VerifiedUserIcon from '@mui/icons-material/VerifiedUser';
 
@@ -52,6 +53,7 @@ export const POS_NAV_GROUP = {
     { to: POS_PATHS.approvals, label: 'Onay geçmişi', icon: <VerifiedUserIcon />, permission: 'POS_MANAGE' as const, keywords: 'onaylar yönetici onayı pin karar süresi hatalı pin onaylayan isteyen' },
     { to: '/panel/satis-ekrani/paket/siparisler', label: 'Paket siparişler', icon: <FactCheckIcon />, permission: 'POS_MANAGE' as const, keywords: 'gel al sipariş listesi paket servis teslimat' },
     { to: '/panel/satis-ekrani/paket/mutabakat', label: 'Sipariş karşılaştırma', icon: <FactCheckIcon />, permission: 'POS_MANAGE' as const, needsModule: 'CHANNELS' as const, keywords: 'mutabakat eksik sipariş iptal iade yemek platformu tutar' },
+    { to: POS_PATHS.deliveryPlatforms, label: 'Yemek platformları', icon: <DeliveryDiningIcon />, permission: 'POS_MANAGE' as const, needsModule: 'CHANNELS' as const, keywords: 'getir yemeksepeti trendyol migros fuudy toplu aç kapat hazırlama süresi sipariş gelmedi istek kaydı merkez' },
     { to: '/panel/satis-ekrani/paket/ayarlar', label: 'Teslimat ayarları', icon: <LocalShippingIcon />, permission: 'POS_MANAGE' as const, keywords: 'platform bağlantı kurye teslimat sağlayıcı entegrasyon paket' },
     { to: '/panel/satis-ekrani/paket/fiyatlar', label: 'Kanal fiyatları', icon: <PriceChangeIcon />, permission: 'POS_MANAGE' as const, keywords: 'teslimat platform ürün fiyatı gel al paket fiyat' },
     { to: '/panel/satis-ekrani/paket/menu', label: 'QR ve mobil menü', icon: <RestaurantMenuIcon />, permission: 'POS_MANAGE' as const, needsModule: 'QR' as const, keywords: 'masa kodları qr raporları garson çağırma' },
