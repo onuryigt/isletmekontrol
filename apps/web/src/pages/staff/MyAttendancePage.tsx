@@ -18,6 +18,7 @@ import { confirmRequired } from '../../lib/phase41';
 import { useAccountMutation, useAttendanceMe } from '../../lib/queries';
 import { AllowanceLine, AttendanceExtras, CodeEntry, SecondConfirmDialog } from './AttendanceExtras';
 import { myAttendanceStats } from './myAttendanceInsights';
+import { DepartmentChoice } from './DepartmentChoice';
 import { StaffShell } from './StaffShell';
 import { t as translate } from '../../i18n';
 
@@ -134,6 +135,8 @@ export function MyAttendancePage() {
               {translate('Şu an giriş yapılmış değil.')}
             </Typography>
           )}
+
+          <DepartmentChoice key={open?.id} me={me.data} />
 
           {!open && selected && (
             <Stack direction="row" alignItems="center" justifyContent="center" flexWrap="wrap" gap={1} mt={1}>
@@ -285,7 +288,7 @@ export function MyAttendancePage() {
                 <ListItem>
                   <ListItemText
                     primary={`${fmtDay(r.clockInAt)} · ${timeOf(r.clockInAt)} – ${r.missingClockOut ? translate('çıkış yapılmadı') : r.clockOutAt ? timeOf(r.clockOutAt) : translate('devam ediyor')}`}
-                    secondary={`${r.branchName}${r.breakMinutes ? translate(' · mola {sure}', { sure: fmtDuration(r.breakMinutes) }) : ''}${r.edited ? translate(' · yönetici düzeltti') : ''}`}
+                    secondary={`${r.branchName}${r.departmentName ? ` · ${r.departmentName}` : ''}${r.breakMinutes ? translate(' · mola {sure}', { sure: fmtDuration(r.breakMinutes) }) : ''}${r.edited ? translate(' · yönetici düzeltti') : ''}`}
                   />
                   {r.clockOutAt && !r.missingClockOut && (
                     <Typography variant="body2" title={r.unpaidBreakMinutes ? translate('Ücretsiz molalar düşülmüş net süre') : undefined}>

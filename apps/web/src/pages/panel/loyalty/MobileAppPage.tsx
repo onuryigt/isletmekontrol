@@ -14,8 +14,10 @@ import { kurusOf } from '../../../lib/finance';
 import { fmtDateTime, fmtMoney, fmtNumber } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
+import { RatingsTab } from './AppRatings';
+import { ReportsTab } from './AppReport';
 import { UnitSelects, useLoyaltyUnits } from './common';
-import { AutoRulesTab, BranchesTab, CatalogTab, OrdersTab, RatingsTab, ReportsTab } from './MobileAppExtras';
+import { AutoRulesTab, BranchesTab, CatalogTab, OrdersTab } from './MobileAppExtras';
 import { PartialRefundDialog } from './MobilePaymentRefund';
 import { useApproval } from '../../pos/payment/useApproval';
 import { currentLocale, t, tx } from '../../../i18n';
@@ -424,10 +426,10 @@ export function MobileAppPage() {
           {tab === 1 && <CampaignsTab businessId={units.businessId} data={q.data} />}
           {tab === 2 && <AutoRulesTab businessId={units.businessId} type={q.data.program?.type} />}
           {tab === 3 && <CatalogTab businessId={units.businessId} type={q.data.program?.type} />}
-          {tab === 4 && <RatingsTab businessId={units.businessId} />}
+          {tab === 4 && <RatingsTab key={units.businessId} businessId={units.businessId} branches={units.businessBranches} />}
           {tab === 5 && <BranchesTab businessId={units.businessId} />}
           {tab === 6 && <OrdersTab businessId={units.businessId} />}
-          {tab === 7 && <ReportsTab businessId={units.businessId} />}
+          {tab === 7 && <ReportsTab key={units.businessId} businessId={units.businessId} />}
           {tab === 8 && <GiftsTab businessId={units.businessId} type={q.data.program?.type} />}
           {tab === 9 && <PaymentsTab businessId={units.businessId} />}
         </Stack>

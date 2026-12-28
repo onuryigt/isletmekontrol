@@ -32,14 +32,15 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { FormEvent, Fragment, useMemo, useState } from 'react';
+import { FormEvent, Fragment, useMemo, useRef, useState } from 'react';
 import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
 
 import type { AttendanceRecord, MissedShift } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { CorrectionHistory } from './CorrectionHistory';
 import { SectionCard, StatTile, StatusBadge } from '../../components/ui';
-import { addDays, combine, dayKey, fmtDay, fmtDuration, shiftTimes, timeOf } from '../../lib/format';
+import { addDays, combine, dayKey, fmtDay, fmtDuration, timeOf } from '../../lib/format';
+import { useDepartments } from '../../lib/departments';
 import { can } from '../../lib/permissions';
 import { useAccountMutation, useAttendance, useBranches, useBranchStaff, useBusinesses, useMissedShifts } from '../../lib/queries';
 import { useSharedBranch } from '../../lib/sharedBranch';
@@ -304,7 +305,14 @@ export function AttendancePanelPage() {
                             r.personName
                           )}
                         </TableCell>
-                        <TableCell>{r.branchName}</TableCell>
+                        <TableCell>
+                          {r.branchName}
+                          {r.departmentName && (
+                            <Typography variant="body2" color="text.secondary">
+                              {r.departmentName}
+                            </Typography>
+                          )}
+                        </TableCell>
                         {hasPlanInfo && (
                           <TableCell sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
                             {r.plan ? (
@@ -510,6 +518,35 @@ function qrTitle(r: AttendanceRecord) {
   return r.clockInMethod === 'QR' ? translate('Giriş kiosk QR ile') : translate('Çıkış kiosk QR ile');
 }
 
+interface TimeForm { day: string; inTime: string; outTime: string }
+
+/**
+ * Formdaki saatlerin gönderilecek anları. Dokunulmayan saat kayıttaki anıyla (saniyesi ve günüyle) kalır, gün
+ * değiştiyse o kadar gün kayar. Yazılan çıkış girişten küçükse ertesi gündür. Girişi çıkışın sonrasına almak çıkışa
+ * kendiliğinden gün eklemez: aralık ters kalır ve sunucu reddeder.
+ */
+export function editedTimes(r: Pick<AttendanceRecord, 'clockInAt' | 'clockOutAt'> | null, first: TimeForm, v: TimeForm): { clockInAt: string; clockOutAt: string | null } {
+  if (!r) {
+    // Aynı dakika 24 saat sayılmaz: sunucu "çıkış girişten sonra olmalı" der.
+    const out = v.outTime ? combine(v.day, v.outTime) : null;
+    return { clockInAt: combine(v.day, v.inTime).toISOString(), clockOutAt: (out && v.outTime < v.inTime ? addDays(out, 1) : out)?.toISOString() ?? null };
+  }
+  const oldIn = new Date(r.clockInAt);
+  const move = Math.round((combine(v.day, '12:00').getTime() - combine(first.day, '12:00').getTime()) / 86_400_000);
+  const start = v.inTime === first.inTime ? addDays(oldIn, move) : combine(v.day, v.inTime);
+  let end: Date | null = null;
+  if (v.outTime && v.outTime === first.outTime && r.clockOutAt) {
+    const oldOut = new Date(r.clockOutAt);
+    end = addDays(oldOut, move);
+    // Gece vardiyasında giriş gece yarısından sonraya alınırsa çıkış da aynı güne gelir (24 saati aşan kayıt oluşmaz).
+    if (oldOut.getTime() < addDays(oldIn, 1).getTime() && end >= addDays(start, 1)) end = addDays(end, -1);
+  } else if (v.outTime) {
+    end = combine(v.day, v.outTime);
+    if (v.outTime < v.inTime) end = addDays(end, 1);
+  }
+  return { clockInAt: start.toISOString(), clockOutAt: end?.toISOString() ?? null };
+}
+
 function RecordDialog(props: {
   record: AttendanceRecord | null;
   defaultDay: string;
@@ -529,6 +566,17 @@ function RecordDialog(props: {
   const [note, setNote] = useState(r?.note ?? '');
   const [reason, setReason] = useState('');
   const staff = useBranchStaff(r ? undefined : branchId || undefined);
+  const [departmentId, setDepartment] = useState(r?.departmentId ?? '');
+  const departments = useDepartments(props.branches.find((b) => b.id === branchId)?.businessId);
+  // Kaydın bölümü arşivlenmiş olabilir; listede yoksa kendi adıyla durur.
+  const choices = [...(departments.data ?? []), ...(r?.departmentId && !departments.data?.some((d) => d.id === r.departmentId) ? [{ id: r.departmentId, name: r.departmentName ?? '' }] : [])];
+  const first = useRef({ day, inTime, outTime });
+  // Eski sunucuda (bölüm alanı yok) ve çıkışı eksik kayıtta iki saat birlikte gider; yoksa yalnız değişen.
+  const whole = !r || r.departmentId === undefined || missing;
+  const times = day && inTime ? editedTimes(r, first.current, { day, inTime, outTime }) : null;
+  const inChanged = whole || !times || times.clockInAt !== new Date(r.clockInAt).toISOString();
+  const outChanged = whole || !times || times.clockOutAt !== (r.clockOutAt ? new Date(r.clockOutAt).toISOString() : null);
+  const timesChanged = inChanged || outChanged;
   const save = useAccountMutation(
     (api, body: object) => (r ? api.patch(`/attendance/${r.id}`, body) : api.post('/attendance', body)),
     ['attendance', 'attendance-me', 'attendance-corrections'],
@@ -537,11 +585,13 @@ function RecordDialog(props: {
   function submit(e: FormEvent) {
     e.preventDefault();
     if (!r && (!membershipId || !props.branches.some(b => b.id === branchId))) return;
-    const { startsAt, endsAt } = shiftTimes(day, inTime, outTime || inTime);
+    if (!times) return;
     const body = {
-      clockInAt: startsAt.toISOString(),
-      clockOutAt: outTime ? endsAt.toISOString() : r ? null : undefined,
-      note: note.trim() || (r ? null : undefined),
+      ...(inChanged ? { clockInAt: times.clockInAt } : {}),
+      ...(outChanged ? { clockOutAt: times.clockOutAt ?? (r ? null : undefined) } : {}),
+      ...(departmentId !== (r?.departmentId ?? '') ? { departmentId: departmentId || null } : {}),
+      // Değişmeyen not gönderilmez: pencere açıkken başkasının yazdığı not silinmesin. Silinen not null gider.
+      ...(note.trim() !== (r?.note ?? '').trim() ? { note: note.trim() || null } : {}),
       // 41. aşama: düzeltme nedeni geçmişe yazılır (saat değişiyorsa zorunlu).
       reason: reason.trim() || undefined,
     };
@@ -562,7 +612,7 @@ function RecordDialog(props: {
           <Stack spacing={2} sx={{ mt: 1 }}>
             {!r && (
               <>
-                <BranchSelect branches={props.branches} businesses={props.businesses} value={branchId} onChange={(v) => { setBranchId(v); setMember(''); }} fullWidth required />
+                <BranchSelect branches={props.branches} businesses={props.businesses} value={branchId} onChange={(v) => { setBranchId(v); setMember(''); setDepartment(''); }} fullWidth required />
                 <TextField select label={translate('Kişi')} disabled={!branchId || staff.isPending} value={membershipId} onChange={(e) => setMember(e.target.value)} required>
                   {(staff.data ?? []).map((p) => (
                     <MenuItem key={p.membershipId} value={p.membershipId}>
@@ -586,13 +636,23 @@ function RecordDialog(props: {
                 slotProps={{ inputLabel: { shrink: true } }}
               />
             </Stack>
+            {choices.length > 0 && (
+              <TextField select label={translate('Çalışma bölümü')} value={choices.some((d) => d.id === departmentId) ? departmentId : ''} onChange={(e) => setDepartment(e.target.value)} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
+                <MenuItem value="">{translate('Bölümsüz|çalışma')}</MenuItem>
+                {choices.map((d) => (
+                  <MenuItem key={d.id} value={d.id}>
+                    {d.name}
+                  </MenuItem>
+                ))}
+              </TextField>
+            )}
             <TextField label={translate('Not')} value={note} onChange={(e) => setNote(e.target.value)} placeholder={translate('Örn. giriş yapmayı unutmuş')} />
             {r && (
               <TextField
                 label={translate('Düzeltme nedeni')}
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
-                required
+                required={timesChanged}
                 placeholder={translate('Örn. çıkışı unutmuş, kamera kaydına göre düzeltildi')}
                 helperText={translate('Eski ve yeni saatlerle birlikte düzeltme geçmişine yazılır.')}
                 slotProps={{ htmlInput: { maxLength: 300 } }}
@@ -603,7 +663,7 @@ function RecordDialog(props: {
         </DialogContent>
         <DialogActions>
           <Button onClick={props.onClose}>{translate('Vazgeç')}</Button>
-          <Button type="submit" variant="contained" disabled={save.isPending || (!r && (!branchId || !membershipId)) || !day || !inTime || (missing && !outTime) || (!!r && reason.trim().length < 3)}>
+          <Button type="submit" variant="contained" disabled={save.isPending || (!r && (!branchId || !membershipId)) || !day || !inTime || (missing && !outTime) || (!!r && timesChanged && reason.trim().length < 3)}>
             {translate('Kaydet')}
           </Button>
         </DialogActions>
