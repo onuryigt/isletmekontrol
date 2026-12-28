@@ -52,6 +52,8 @@ type Editor = {
   phase: 'editing' | 'sending' | 'released';
 };
 const editors = new Map<string, Editor>();
+// Kuyruk bildirimleri arasında aynı masaya tekrar girilip çıkılabilir.
+const deferredExits = new WeakMap<OfflineRuntime, Map<string, () => void>>();
 const closing = new Map<string, Promise<unknown>>();
 
 // Ağda takılı kalan bir yenileme satış ekranını süresiz bekletmesin.
@@ -104,13 +106,20 @@ function finishExit(api: PosApi, editor: Editor, off: { rt: OfflineRuntime } | n
   const outbox = off.rt.outbox;
   const waiting = () => outbox.forTicket(editor.id).some((e) => e.state !== 'conflict');
   if (!waiting()) return release();
-  const stop = outbox.subscribe(() => {
+  const exits = deferredExits.get(off.rt) ?? new Map<string, () => void>();
+  deferredExits.set(off.rt, exits);
+  const stop = () => {
+    unsubscribe();
+    exits.delete(editor.key);
+  };
+  const unsubscribe = outbox.subscribe(() => {
     // Bu sırada aynı adisyon yeniden açıldıysa kilit artık yeni oturumundur.
     if (editors.has(editor.key)) return stop();
     if (waiting()) return;
     stop();
     if (!off.rt.conn.offline) release();
   });
+  exits.set(editor.key, stop);
 }
 
 export function useLease(
@@ -197,6 +206,8 @@ export function useLease(
       key: JSON.stringify([opts.terminalId, id]), id, active: true,
       needsRelease: false, pending: new Set(), phase: 'editing',
     };
+    const runtime = offRef.current?.rt;
+    if (runtime) deferredExits.get(runtime)?.get(editor.key)?.();
     current.current = editor;
     editors.set(editor.key, editor);
     setReadOnly(null);

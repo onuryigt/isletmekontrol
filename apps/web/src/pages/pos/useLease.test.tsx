@@ -424,7 +424,7 @@ describe('Masa kilidi · bağlantı yokken', () => {
     expect(unlock).not.toHaveBeenCalled();
   });
 
-  it('kuyrukta bu adisyonun işlemi varken bırakılmaz, kuyruk bitince bir kez bırakılır', async () => {
+  it.each([0, 1, 3])('kuyruk sürerken masaya %i kez dönüp çıkınca kuyruk bitiminde yalnız bir kez bırakılır', async (tekrar) => {
     const hook = mount(A, wrapper);
     await wait(RENEW);
     let kayit!: Awaited<ReturnType<typeof rt.outbox.add>>;
@@ -432,11 +432,34 @@ describe('Masa kilidi · bağlantı yokken', () => {
       kayit = await rt.outbox.add({ opId: 'op-1', ticketId: 'a', kind: 'COMMAND', cmd: { type: 'ADD_ITEM', menuItemId: 'x', quantity: 1 }, membershipId: 'm', at: new Date().toISOString() } as unknown as Parameters<typeof rt.outbox.add>[0]);
     });
     hook.unmount();
+    for (let i = 0; i < tekrar; i++) {
+      const yeni = mount(A, wrapper);
+      await wait(RENEW);
+      yeni.unmount();
+    }
     await wait(5 * RENEW);
     expect(unlock).not.toHaveBeenCalled();
     await act(async () => { await rt.outbox.remove(kayit.seq); });
     await wait(5 * RENEW);
     expect(unlocks('a')).toBe(1);
+  });
+
+  it('masa bu sırada devralınmışsa eski oturum kuyruk bitince kilidi bırakmaz', async () => {
+    const hook = mount(A, wrapper);
+    await wait(RENEW);
+    const kayit = await act(async () => rt.outbox.add({
+      opId: 'op-3', ticketId: 'a', kind: 'COMMAND', cmd: { type: 'ADD_ITEM', menuItemId: 'x', quantity: 1 },
+      membershipId: 'm', at: new Date().toISOString(),
+    } as unknown as Parameters<typeof rt.outbox.add>[0]));
+    hook.unmount();
+    lock.mockRejectedValue(lockedByOther());
+    const yeni = mount(A, wrapper);
+    await wait(RENEW);
+    expect(yeni.result.current.readOnly?.kind).toBe('locked');
+    yeni.unmount();
+    await act(async () => { await rt.outbox.remove(kayit.seq); });
+    await wait(RENEW);
+    expect(unlock).not.toHaveBeenCalled();
   });
 
   it('kuyruk bitmeden aynı masaya dönülürse yeni kilit bırakılmaz', async () => {
