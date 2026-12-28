@@ -128,6 +128,34 @@ describe('günlük anket', () => {
     );
     expect(await screen.findByText(/yöneticinize iletildi: Tezgâh temiz mi\?/)).toBeVisible();
   });
+  it('yeni sunucuda gerekçe isteğe bağlı gönderilir; "Evet"e not yalnız istenirse açılır', async () => {
+    post.mockClear();
+    get.mockResolvedValue({ acceptsReason: true, items: [{ ...item, answers: null }] });
+    post.mockResolvedValue({ yesCount: 1, total: 2, no: ['Tezgâh temiz mi?'] });
+    wrap(<MySurveyPage />);
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Evet' }))[0]);
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Not ekle: Kasa sayıldı mı?' }));
+    fireEvent.change(screen.getByRole('textbox', { name: /Kasa sayıldı mı/ }), { target: { value: '   ' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Hayır' })[1]);
+    fireEvent.change(screen.getByRole('textbox', { name: /Tezgâh temiz mi/ }), { target: { value: ' Bez kalmadı ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gönder' }));
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    expect((post.mock.calls[0][1] as { answers: unknown }).answers).toEqual([
+      { questionId: 'q1', yes: true },
+      { questionId: 'q2', yes: false, reason: 'Bez kalmadı' },
+    ]);
+  });
+  it('eski sunucuda gerekçe alanı çıkmaz; doldurulan ankette kendi gerekçesi görünür', async () => {
+    get.mockResolvedValue({ items: [item] });
+    const first = wrap(<MySurveyPage />);
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Hayır' }))[0]);
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    first.unmount();
+    get.mockResolvedValue({ acceptsReason: true, items: [{ ...item, answered: true, answeredBranchId: 'b1', yesCount: 1, total: 2, answers: [{ questionId: 'q2', yes: false, reason: 'Bez kalmadı' }] }] });
+    wrap(<MySurveyPage />);
+    expect(await screen.findByText('Tezgâh temiz mi?: Bez kalmadı')).toBeVisible();
+  });
   it('anket yoksa boş durum', async () => {
     get.mockResolvedValue({ items: [] });
     wrap(<MySurveyPage />);

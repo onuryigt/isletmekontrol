@@ -977,6 +977,17 @@ export interface TaskReview {
   reviewedAt: string | null;
 }
 
+/** Göreve eklenen PDF ya da görsel; tür dosyanın içeriğinden bulunur. */
+export interface TaskFile {
+  id: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  createdAt: string;
+  uploadedByName: string | null;
+  canRemove: boolean;
+}
+
 export interface Task {
   id: string;
   branchId: string;
@@ -996,6 +1007,8 @@ export interface Task {
   /** Tamamlarken en az bir fotoğraf zorunlu (31. aşama). */
   photoRequired: boolean;
   photos: TaskPhoto[];
+  /** Eski sunucu göndermez; o zaman dosya ekleme görünmez. */
+  files?: TaskFile[];
   /** Tekrarlı görevden üretildiyse kural, gün ve kısa açıklama. */
   recurrenceId: string | null;
   occurrenceDate: string | null;
