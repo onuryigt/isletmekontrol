@@ -5,7 +5,7 @@
  */
 import { Alert, Box, Button, CircularProgress, Stack, Typography } from '@mui/material';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { ApiError } from '../../../api/client';
@@ -29,17 +29,22 @@ export function ReportComment({ slug, qs, totals, disabled, onRefresh }: { slug:
   const allowed = !view && can(access, 'AI_USE');
   const { data: ai } = useAiOverview(allowed);
   const [seen, setSeen] = useState(totals);
+  // Çift tıklamanın ikinci olayı düğme kapanmadan gelir; her soru kredi harcar.
+  const asking = useRef(false);
   const qc = useQueryClient();
   const ask = useMutation({
     mutationFn: () => api.post<Comment>('/ai/report-comment', { slug, params: Object.fromEntries(new URLSearchParams(qs)) }),
     // Kalan kredi değişti.
     onSettled: () => {
+      asking.current = false;
       for (const key of ['ai', 'ai-usage']) void qc.invalidateQueries({ queryKey: [key] });
     },
   });
   if (!allowed || !ai?.features?.assistant || !ai.features.freeText) return null;
 
   const start = () => {
+    if (asking.current) return;
+    asking.current = true;
     setSeen(totals);
     ask.mutate();
   };

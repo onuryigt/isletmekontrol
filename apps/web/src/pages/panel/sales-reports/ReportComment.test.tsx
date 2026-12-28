@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
@@ -42,6 +42,20 @@ describe('Satış raporunun yapay zekâ yorumu', () => {
     expect(screen.getByText(/13 kredi/)).toBeVisible();
     expect(screen.queryByText(/satıra göre/)).toBeNull();
     expect(screen.queryByText(/yeni satış/)).toBeNull();
+  });
+
+  it('ekran yenilenmeden gelen ikinci tıklama sormaz; hatadan sonra yeniden sorulabilir', async () => {
+    let fail = true;
+    const { api } = open({ answer: () => (fail ? reply(500, { message: 'Yanıt alınamadı.' }) : comment()) });
+    const ask = await button();
+    // Gerçek çift tıklamada ikinci olay, düğme kapanmadan gelir.
+    act(() => { ask.click(); ask.click(); });
+    expect(await screen.findByText('Yanıt alınamadı.')).toBeVisible();
+    expect(api.find('POST', '/ai/report-comment')).toHaveLength(1);
+    fail = false;
+    await userEvent.click(await button());
+    expect(await screen.findByText('Çay ciroyu taşıyor.')).toBeVisible();
+    expect(api.find('POST', '/ai/report-comment')).toHaveLength(2);
   });
 
   it('kısmi okunan ve o sırada değişen rapor yazılır', async () => {
