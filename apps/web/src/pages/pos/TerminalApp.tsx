@@ -36,6 +36,7 @@ import { SaleScreen } from './SaleScreen';
 import { RoleScreen } from './StatusScreens';
 import { GuestDialog, TicketChooser } from './TableDialogs';
 import { FloorStockOut } from './FloorStockOut';
+import { printRequest } from './printRequest';
 import { LanguageScope, useLanguage } from './terminalLanguage';
 import type { Count } from './drawer/types';
 import { Drawer, type DrawerView } from './drawer/Drawer';
@@ -618,14 +619,9 @@ export function TerminalApp({
         filter={hFilter}
         detailId={historyAction ? null : hDetail}
         onAction={canTakePayment(cfg.role) ? setHistoryAction : undefined}
-        onReprint={async (id) => {
-          const res = await api.kitchenPost<{ noBridge: boolean; error: string | null }>('print/requests', {
-            kind: 'REPRINT_BILL', ticketId: id, clientRequestId: newOpId(),
-          });
-          if (res.noBridge) return tr('Yazıcı köprüsü yok. Fiş sırada bekliyor.', 'Receipt queued. Printer offline.');
-          if (res.error) throw new Error(res.error);
-          return tr('Fiş yazdırma kuyruğuna eklendi.', 'Receipt queued.');
-        }}
+        onReprint={id => printRequest(api, {
+          kind: 'REPRINT_BILL', ticketId: id, clientRequestId: newOpId(),
+        }, tr, tr('Fiş yazdırma kuyruğuna eklendi.', 'Receipt queued.'))}
         options={historyOptions}
         timeZone={tz}
         load={loadReceipts}
