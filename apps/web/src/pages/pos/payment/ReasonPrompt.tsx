@@ -47,6 +47,7 @@ export function ReasonPrompt({
   hint,
   blocked,
   children,
+  afterReason,
   canSubmit = true,
   onSubmit,
   onClose,
@@ -62,6 +63,7 @@ export function ReasonPrompt({
   blocked?: string | null;
   /** Ek alanlar (yöntem seçimi, adetler). */
   children?: ReactNode;
+  afterReason?: ReactNode;
   canSubmit?: boolean;
   onSubmit(v: ReasonValue): Promise<void>;
   onClose(): void;
@@ -105,6 +107,7 @@ export function ReasonPrompt({
       aria-labelledby={titleId}
       fullWidth
       maxWidth="sm"
+      sx={afterReason ? { '& .MuiDialog-container': { alignItems: 'flex-start' } } : undefined}
       onKeyDown={(e) => {
         if (e.key === 'Enter' && !e.repeat && !e.nativeEvent.isComposing && e.target === e.currentTarget) {
           e.preventDefault();
@@ -179,6 +182,9 @@ export function ReasonPrompt({
             slotProps={{ htmlInput: { maxLength: 300 } }}
           />
         </NoteKeyboard>
+        {afterReason && <Box component="fieldset" disabled={busy} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
+          {afterReason}
+        </Box>}
         {effect && (
           <Stack direction="row" justifyContent="space-between" sx={{ mt: 2, p: 1.5, borderRadius: '10px', bgcolor: ds.surface2 }}>
             <Typography color="text.secondary">{effect.label}</Typography>

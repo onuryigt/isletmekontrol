@@ -10,7 +10,7 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
 import SellOutlinedIcon from '@mui/icons-material/SellOutlined';
 import { Alert, Box, Button, ButtonBase, Chip, Collapse, Tooltip, Typography } from '@mui/material';
-import { useId, useState } from 'react';
+import { Fragment, useId, useState } from 'react';
 
 import { useDs } from '../../design/ds';
 import { fmtMoney } from '../../lib/format';
@@ -89,7 +89,7 @@ export function LineAmount({ line }: { line: TicketLine }) {
 export const SentMark = () => <Box component="span" aria-label="Kayda geçti" sx={srOnly} />;
 
 /** POS-4 toplam dökümü; düzeltme yoksa null (eski iki satır kalır). */
-export function TotalsBreakdown({ ticket }: { ticket: Pick<Ticket, 'subtotal' | 'treatTotal' | 'discountTotal' | 'serviceChargeTotal' | 'discount' | 'serviceCharge' | 'taxTotal' | 'total' | 'promoTotal' | 'promotions'> }) {
+export function TotalsBreakdown({ ticket }: { ticket: Pick<Ticket, 'subtotal' | 'treatTotal' | 'discountTotal' | 'serviceChargeTotal' | 'discount' | 'discounts' | 'serviceCharge' | 'taxTotal' | 'total' | 'promoTotal' | 'promotions'> }) {
   const ds = useDs();
   const treat = ticket.treatTotal ?? 0;
   const disc = ticket.discountTotal ?? 0;
@@ -120,7 +120,11 @@ export function TotalsBreakdown({ ticket }: { ticket: Pick<Ticket, 'subtotal' | 
       {treat > 0 && row('İkram', `−${fmtMoney(treat)}`, { tone: ds.good })}
       {promo > 0 && row('Promosyon', `−${fmtMoney(promo)}`, { tone: ds.good })}
       {lineDisc > 0 && row('Kalem indirimleri', `−${fmtMoney(lineDisc)}`, { tone: ds.good })}
-      {ticketDisc > 0 && row(`Adisyon indirimi (${discountLabel(ticket.discount!).replace(/^-/, '')})`, `−${fmtMoney(ticketDisc)}`, { tone: ds.good, aria: 'Adisyon indirimi' })}
+      {ticket.discounts && ticket.discounts.length > 1 ? ticket.discounts.map((d, i) => (
+        <Fragment key={d.id ?? i}>
+          {row(`${i + 1}. indirim (${d.name || discountLabel(d)})`, `−${fmtMoney(d.amount)}`, { tone: ds.good, aria: `${i + 1}. adisyon indirimi` })}
+        </Fragment>
+      )) : ticketDisc > 0 && row(`Adisyon indirimi (${discountLabel(ticket.discount!).replace(/^-/, '')})`, `−${fmtMoney(ticketDisc)}`, { tone: ds.good, aria: 'Adisyon indirimi' })}
       {svc > 0 &&
         row(`Servis ücreti${ticket.serviceCharge ? ` (${serviceChargeText(ticket.serviceCharge)})` : ''}`, `+${fmtMoney(svc)}`, {
           aria: 'Servis ücreti',

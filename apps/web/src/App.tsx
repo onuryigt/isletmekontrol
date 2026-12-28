@@ -3,6 +3,7 @@ import { useState } from 'react';
 
 import { ApiError } from './api/client';
 import { DemoFrame } from './components/DemoNotice';
+import { NumberPasteGuard } from './components/NumberPasteGuard';
 import { PlatformViewBanner } from './components/PlatformViewBanner';
 import { ColorModeProvider } from './lib/colorMode';
 import { SessionProvider } from './lib/session';
@@ -27,6 +28,7 @@ export function App({ fetchImpl, queryClient }: { fetchImpl?: typeof fetch; quer
       <ColorModeProvider>
         <DemoFrame>
           <SessionProvider fetchImpl={fetchImpl}>
+            <NumberPasteGuard />
             <AppRoutes />
             <PlatformViewBanner />
           </SessionProvider>

@@ -145,13 +145,13 @@ export function Money({ v }: { v: number | null | undefined }) {
 }
 
 /** CSV ve Excel indirme. `path` sorgu metniyle birlikte `/export` adresidir. */
-type ExportProps = { path: string; name: string; disabled?: boolean; pdf?: boolean; onMixedCurrency?(error: unknown): void };
+type ExportProps = { pdf?: boolean; path: string; name: string; disabled?: boolean; onMixedCurrency?(error: unknown): void };
 
 export function ExportButtons(props: ExportProps) {
   return <ExportForScope key={props.path} {...props} />;
 }
 
-function ExportForScope({ path, name, disabled, pdf, onMixedCurrency }: ExportProps) {
+function ExportForScope({ path, name, pdf, disabled, onMixedCurrency }: ExportProps) {
   const { api } = useSession();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -177,18 +177,16 @@ function ExportForScope({ path, name, disabled, pdf, onMixedCurrency }: ExportPr
   };
   return (
     <Box>
-      <Stack direction="row" spacing={1}>
+      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
         <Button size="small" variant="outlined" startIcon={<DownloadIcon />} disabled={busy || disabled || isMixedCurrency(error)} onClick={() => void run('csv')}>
           {t('CSV')}
         </Button>
         <Button size="small" variant="outlined" startIcon={<DownloadIcon />} disabled={busy || disabled || isMixedCurrency(error)} onClick={() => void run('xlsx')}>
           {t('Excel')}
         </Button>
-        {pdf && (
-          <Button size="small" variant="outlined" startIcon={<DownloadIcon />} disabled={busy || disabled || isMixedCurrency(error)} onClick={() => void run('pdf')}>
-            {t('PDF')}
-          </Button>
-        )}
+        {pdf && <Button size="small" variant="outlined" startIcon={<DownloadIcon />} disabled={busy || disabled || isMixedCurrency(error)} onClick={() => void run('pdf')}>
+          {t('PDF indir')}
+        </Button>}
       </Stack>
       {!!error && (
         <Box sx={{ mt: 1 }}>

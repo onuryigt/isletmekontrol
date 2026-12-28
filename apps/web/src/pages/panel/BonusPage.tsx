@@ -2,6 +2,7 @@
  * Prim ve hedef, yönetici sayfası (35. aşama): planlar, dönem sonuçları,
  * hakediş ödendi işareti, elle puan. Hesap sunucuda yapılır.
  */
+import { useSafePost } from '../../lib/safePost';
 import AddIcon from '@mui/icons-material/Add';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
@@ -819,7 +820,8 @@ function AdjustDialog({ r, onClose }: { r: BonusResults; onClose(): void }) {
   const [error, setError] = useState<string | null>(null);
   // Geçmiş dönemde puan dönemin son gününe yazılır.
   const businessDate = r.period.current ? undefined : r.period.end;
-  const save = useAccountMutation((api, body: object) => api.post(`/bonus/plans/${r.plan.id}/points`, body), INVALIDATE);
+  const safe = useSafePost();
+  const save = useAccountMutation((api, body: object) => safe.post(api, `/bonus/plans/${r.plan.id}/points`, body), INVALIDATE);
   function submit(e: FormEvent) {
     e.preventDefault();
     const n = readDecimal(points.replace('−', '-'), 0);

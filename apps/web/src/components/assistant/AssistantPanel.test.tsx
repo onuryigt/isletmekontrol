@@ -46,6 +46,20 @@ async function open(extra: Record<string, Route> = {}, owner = true) {
 }
 
 describe('Asistan günlük işleri', () => {
+  it('Şubeler sekmesinde yalnız sunucunun izin verdiği hazır sorular var', async () => {
+    const questions = ['branch_list', 'branch_basket', 'branch_top_products', 'branch_no_sales'].map(key => ({
+      key, category: 'BRANCHES', categoryLabel: 'Şubeler', question: key, featured: false,
+    }));
+    const { panel, api } = await open({ 'GET /ai': {
+      ...overview, categories: [...overview.categories, { key: 'BRANCHES', label: 'Şubeler' }],
+      presets: [...overview.presets, ...questions],
+    } });
+    await userEvent.click(panel.getByRole('tab', { name: 'Şubeler' }));
+    for (const { question } of questions) expect(panel.getByRole('button', { name: question })).toBeVisible();
+    expect(panel.queryByRole('button', { name: revenue.question })).toBeNull();
+    expect(api.find('POST', '/ai/ask')).toHaveLength(0);
+  });
+
   it('katalogdaki günlük öncelikleri başa alır, kurulum ve bildirim tercihlerine işlem yapmadan eriştirir', async () => {
     const { panel, api } = await open();
     expect(panel.getByRole('link', { name: 'Kurulum rehberi' })).toHaveAttribute('href', '/panel?kurulum=1');
@@ -53,6 +67,7 @@ describe('Asistan günlük işleri', () => {
     expect(within(panel.getByLabelText('Önerilen sorular')).getAllByRole('button')[0]).toHaveTextContent(daily.question);
     const tabs = within(panel.getByRole('tablist', { name: 'Soru kategorisi' }));
     expect(tabs.queryByRole('tab', { name: 'Personel' })).toBeNull();
+    expect(tabs.queryByRole('tab', { name: 'Şubeler' })).toBeNull();
     await userEvent.click(tabs.getByRole('tab', { name: 'Satış' }));
     expect(panel.queryByRole('button', { name: daily.question })).toBeNull();
     expect(panel.getByRole('button', { name: revenue.question })).toBeVisible();

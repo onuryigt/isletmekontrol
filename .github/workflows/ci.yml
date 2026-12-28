@@ -11,25 +11,32 @@ permissions:
 env:
   NODE_OPTIONS: --max-old-space-size=4096
 jobs:
-  api:
-    strategy:
-      fail-fast: false
-      matrix:
-        suite: [unit, 1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8, 8/8]
+  # Taslakta değişiklikle ilgili denemeler, test/pos ve main'de her şey koşar (docs/test-duzeni.md).
+  secim:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-        ports: ["5432"]
-        options: >-
-          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    timeout-minutes: 5
+    outputs:
+      parcalar: ${{ steps.sec.outputs.parcalar }}
+      deploy: ${{ steps.sec.outputs.deploy }}
+      mobile: ${{ steps.sec.outputs.mobile }}
     steps:
-      # Kapı her işte farklıdır; adres bu yüzden iş başlarken yazılır.
-      - run: echo "TEST_ADMIN_URL=postgresql://postgres:postgres@localhost:${{ job.services.postgres.ports['5432'] }}/postgres" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: sec
+        env:
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
+        run: node apps/api/scripts/ci-secim.cjs >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: denemeler
+          path: denemeler.txt
+          if-no-files-found: ignore
+          retention-days: 3
+  api-unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -38,14 +45,48 @@ jobs:
       - run: npm ci
       - run: npm run prisma:generate -w apps/api
       # Şema büyüdükçe tür denetimi 4 GB'ı aşıyor (ölçülen: 4,7 GB); bu adım kendi sınırıyla koşar.
-      - if: matrix.suite == 'unit'
-        run: npm run typecheck -w apps/api
+      - run: npm run typecheck -w apps/api
         env:
           NODE_OPTIONS: --max-old-space-size=8192
-      - if: matrix.suite == 'unit'
-        run: npm run test:unit -w apps/api
-      - if: matrix.suite != 'unit'
-        run: npm run test:db -w apps/api -- --shard=${{ matrix.suite }}
+      - run: npm run test:unit -w apps/api
+  api:
+    needs: secim
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJson(needs.secim.outputs.parcalar) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    # Denemeler üç kolda koşar, her kolun kendi veritabanı sunucusu vardır.
+    services:
+      postgres1: &postgres
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+      postgres2: *postgres
+      postgres3: *postgres
+    steps:
+      # Kapı her işte farklıdır; adres bu yüzden iş başlarken yazılır.
+      - run: |
+          adres() { echo "postgresql://postgres:postgres@localhost:$1/postgres"; }
+          echo "TEST_ADMIN_URLS=$(adres ${{ job.services.postgres1.ports['5432'] }}) $(adres ${{ job.services.postgres2.ports['5432'] }}) $(adres ${{ job.services.postgres3.ports['5432'] }})" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run prisma:generate -w apps/api
+      - if: github.event_name == 'pull_request'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: denemeler
+          merge-multiple: true
+      - run: node apps/api/scripts/db-paralel.cjs ${{ matrix.suite }} $(test -f denemeler.txt && echo "--files=$PWD/denemeler.txt")
   web:
     strategy:
       fail-fast: false
@@ -55,16 +96,25 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
       - if: matrix.suite == 'build'
-        run: npm run typecheck -w apps/web && npm run build -w apps/web
+        run: |
+          node --test apps/web/scripts/ci-web.check.mjs
+          npm run typecheck -w apps/web && npm run build -w apps/web
       - if: matrix.suite != 'build'
-        run: npm test -w apps/web -- --shard=${{ matrix.suite }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node apps/web/scripts/ci-web.mjs ${{ matrix.suite }}
   mobile:
+    needs: secim
+    if: needs.secim.outputs.mobile == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -81,6 +131,8 @@ jobs:
       - run: npm run typecheck
       - run: npm test
   deploy:
+    needs: secim
+    if: needs.secim.outputs.deploy == 'true'
     # Öteki testleri beklemez; sürümün işaretlenmesi (pos-ready) hepsini bekler.
     # Üretim kurulumunun uçtan uca denemesi: imajlar, HTTPS, kayıt/giriş,
     # yedek, geri yükleme denemesi ve felaket provası (deploy/smoke-test.sh),
@@ -104,6 +156,8 @@ jobs:
       - run: deploy/smoke-test.sh
       - run: deploy/deploy-test.sh
   sunucu-betikleri:
+    needs: secim
+    if: needs.secim.outputs.deploy == 'true'
     # roofpos.com sunucusunda root olarak çalışan betikler: kurulum, otomatik yayın, nginx.
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -131,7 +185,7 @@ jobs:
       - run: python3 -B deploy/yayin-gecisleri.py
   pos-ready:
     if: github.event_name == 'push' && github.repository == 'onuryigt/isletmekontrol' && github.ref == 'refs/heads/test/pos'
-    needs: [api, web, mobile, deploy, sunucu-betikleri, gecisler]
+    needs: [secim, api, api-unit, web, mobile, deploy, sunucu-betikleri, gecisler]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

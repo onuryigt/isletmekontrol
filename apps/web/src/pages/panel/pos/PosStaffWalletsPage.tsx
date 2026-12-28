@@ -4,6 +4,7 @@
  * değiştirilir; "Puan yükle" ile artı ya da eksi puan açıklamayla yazılır.
  * Personel kendi puanını telefonda (/m/puanim) görür.
  */
+import { useSafePost } from '../../../lib/safePost';
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Grid, MenuItem, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
 import { type FormEvent, useEffect, useId, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
@@ -258,7 +259,8 @@ function GrantDialog({ businessId, w, onClose }: { businessId: string; w: StaffW
   const [text, setText] = useState('');
   const [note, setNote] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
-  const grant = useAccountMutation((api, body: { businessId: string; points: number; note: string }) => api.post(`/pos-admin/staff-points/wallets/${w.membershipId}/grant`, body), STAFF_POINTS_INVALIDATE);
+  const safe = useSafePost();
+  const grant = useAccountMutation((api, body: { businessId: string; points: number; note: string }) => safe.post(api, `/pos-admin/staff-points/wallets/${w.membershipId}/grant`, body), STAFF_POINTS_INVALIDATE);
   const titleId = useId();
   const submit = (e: FormEvent) => {
     e.preventDefault();

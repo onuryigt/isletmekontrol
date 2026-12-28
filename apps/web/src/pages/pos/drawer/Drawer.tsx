@@ -21,7 +21,7 @@ import { OpenList, Result, wrap, ZReport } from './Report';
 import { Count, decimal, Expense, kurus, localInput, OfflineDay, State } from './types';
 
 export type DrawerView = 'spot' | 'cash' | 'expense' | 'close' | 'report' | 'history';
-type Props = { api: PosApi; memberId: string; initial: DrawerView; dismiss(): void; lock(): void; onDayEnd(request: Promise<Count>, staffEnded?: boolean, recheck?: () => Promise<unknown>): Promise<void> };
+type Props = { openingPresets?: readonly number[]; api: PosApi; memberId: string; initial: DrawerView; dismiss(): void; lock(): void; onDayEnd(request: Promise<Count>, staffEnded?: boolean, recheck?: () => Promise<unknown>): Promise<void> };
 
 export function UnknownClosing({ dismiss }: { dismiss(): void }) {
   const { t } = useLanguage();
@@ -87,7 +87,7 @@ export function Drawer(props: Props) {
   return <ShiftForm key={props.memberId} {...props}/>;
 }
 
-function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
+function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
   const { t } = useLanguage();
   const [state, setState] = useState<State>();
   const [tab, setTab] = useState(initial);
@@ -602,11 +602,11 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
       {s && <Chip sx={{ maxWidth: '100%', height: 'auto', '& .MuiChip-label': { whiteSpace: 'normal', overflowWrap: 'anywhere', py: 0.5 } }}
         label={s.cashier + ' · ' + t('Açılış','Opening') + ' ' + countMoney(s.opening, state?.currency)}/>}</DialogTitle>
     {state && <Tabs variant="scrollable" value={view} onChange={(_,v: DrawerView) => { if (busy) return; switchTab(v); }}>
-      <Tab disabled={expired && !handover} value="cash" label={handover ? t('Vardiya devri','Handover') : t('Kasa','Register')}/><Tab disabled={!s || (expired && view !== 'expense')} value="expense" label={t('Giderler','Expenses')}/>
-      {allowsSpot(state) && <Tab value="spot" label={t('Ara sayım','Spot count')}/>}
-      <Tab disabled={!expired && !canCount && !waiting} value="close" label={t('Gün sonu','Day end')}/>
-      {state.canReport && <Tab value="report" label={t('X raporu','X report')}/>}
-      {state.canReport && <Tab value="history" label={t('Hareketler','Timeline')}/>}
+      <Tab disabled={busy || (expired && !handover)} value="cash" label={handover ? t('Vardiya devri','Handover') : t('Kasa','Register')}/><Tab disabled={busy || !s || (expired && view !== 'expense')} value="expense" label={t('Giderler','Expenses')}/>
+      {allowsSpot(state) && <Tab disabled={busy} value="spot" label={t('Ara sayım','Spot count')}/>}
+      <Tab disabled={busy || (!expired && !canCount && !waiting)} value="close" label={t('Gün sonu','Day end')}/>
+      {state.canReport && <Tab disabled={busy} value="report" label={t('X raporu','X report')}/>}
+      {state.canReport && <Tab disabled={busy} value="history" label={t('Hareketler','Timeline')}/>}
     </Tabs>}
     <DialogContent ref={contentRef} dividers sx={{ overflowAnchor: 'none', '@media (max-height: 420px)': { py: 0.5 } }}>
       <Box ref={pendingFocus.box} tabIndex={-1} sx={{ outline: 'none' }}>
@@ -649,6 +649,13 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
             </> : <>
               <Typography variant="h6">{t('Kasayı başlat','Start register')}</Typography>
               {input('opening', amountLabel(t('Açılış tutarı', 'Opening amount')))}
+              {Array.isArray(openingPresets) && openingPresets.length > 0 && <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+                {Array.from(new Set(openingPresets)).filter(n => Number.isInteger(n) && n >= 0 && n <= 2_000_000_000).slice(0, 6).map(n => (
+                  <Button key={n} variant="outlined" disabled={busy || !!pending} sx={{ minHeight: 48 }}
+                    aria-pressed={values.opening === decimal(n)}
+                    onClick={() => { setFocus('opening'); set('opening', decimal(n)); }}>{money(n)}</Button>
+                ))}
+              </Stack>}
               {state.suggested !== null && <Alert severity={decimal(state.suggested) === values.opening ? 'info' : 'warning'}>
                 {decimal(state.suggested) !== values.opening && t('Açılış tutarı farklı. ', 'Opening amount differs. ')}{t('Önceki kapanışta bırakılan', 'Previous closing float')} {money(state.suggested)}</Alert>}
               <Button variant="contained" onClick={() => run(async () => sendOpening({ opening: kurus(values.opening) }))}>{missing && pending.startsWith('OPEN|') ? t('Açılışı tekrar gönder','Retry opening') : t('Kasayı aç','Open register')}</Button>

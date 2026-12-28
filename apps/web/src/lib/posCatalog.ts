@@ -34,7 +34,7 @@ export function parseKg(text: string): number | null {
     const g = Number(whole);
     return g > 0 && g / 1000 <= MAX_QUANTITY ? g / 1000 : null;
   }
-  if (frac.length > KG_DECIMALS) return null;
+  if (ambiguousMultiplier(m[1]) || frac.length > KG_DECIMALS) return null;
   const v = Number(`${whole}.${frac || '0'}`);
   if (!(v > 0) || v > MAX_QUANTITY) return null;
   return Math.round(v * 1000) / 1000;
@@ -51,13 +51,28 @@ export function quantityText(q: number, unit: SaleUnit | undefined): string {
 /** Satır tutarı ön izlemesi (sunucudaki lineTotal ile aynı: binde miktar, yarım kuruş yukarı). */
 export const previewLineTotal = (unitPrice: number, quantity: number) => lineTotal(unitPrice, quantity);
 
+// 1.500 hem bin beş yüz hem bir buçuk olabilir. Kararı kasiyere bırak.
+export function ambiguousMultiplier(text: string) {
+  return /^0*[1-9]\d*\.\d{3}$/.test(text.trim());
+}
+
+/** Tuşla yazılan belirsiz ağırlıkta yalnız satış sınırına uyan seçenekleri göster. */
+export function weightChoices(text: string, limit: number): string[] {
+  const value = text.trim().replace(/\s*kg$/i, '');
+  if (!ambiguousMultiplier(value)) return [];
+  return [value.replace('.', ''), value.replace('.', ',')].filter(choice => {
+    const kg = parseKg(choice);
+    return kg !== null && kg <= limit;
+  });
+}
+
 /**
  * Toplu kalem girişindeki çarpan: "3" → 3, "0,250" → 0.25. Adet için tam sayı
  * 1–9999; ondalık (kg) en çok 3 basamak. Geçersizse null.
  */
 export function parseMultiplier(text: string): number | null {
   const t = text.trim();
-  if (!/^\d+([.,]\d{1,3})?$/.test(t)) return null;
+  if (ambiguousMultiplier(t) || !/^\d+([.,]\d{1,3})?$/.test(t)) return null;
   const v = Number(t.replace(',', '.'));
   return v > 0 && v <= MAX_QUANTITY ? Math.round(v * 1000) / 1000 : null;
 }

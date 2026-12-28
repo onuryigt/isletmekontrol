@@ -322,6 +322,23 @@ export class Snapshots {
     return (await this.ticketMap())[id] ?? null;
   }
 
+  /** Arama ve sonraki sayfalar tam liste değildir. Kayıt silmeden geciken satırları uzlaştır. */
+  async openPage(rows: Ticket[], limitedTo?: string, before?: ReadonlySet<string>): Promise<Ticket[]> {
+    await this.ticketChain;
+    const [open, closed] = await Promise.all([this.ticketMap(), this.closedMap()]);
+    return rows.flatMap(row => {
+      if (row.status !== 'OPEN') return [];
+      const saved = open[row.id];
+      // İstek sırasında başka sekmede devredilip cihazdan silinmiş olabilir.
+      if (!saved && before?.has(row.id)) return [];
+      const latest = saved && saved.version > row.version ? saved : row;
+      const gone = closed[row.id];
+      if (gone && gone.ticket.version >= latest.version) return [];
+      if (latest !== row && limitedTo !== undefined && !mayReadCached('own', limitedTo, latest)) return [];
+      return [latest];
+    });
+  }
+
   async openTickets(): Promise<Ticket[]> {
     await this.ticketChain;
     return Object.values(await this.ticketMap()).filter((t) => t.status === 'OPEN');

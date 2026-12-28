@@ -718,7 +718,7 @@ export function SalesReportPage() {
           {slug === 'royalty' && <Button size="small" variant="outlined" startIcon={<PercentIcon />} onClick={() => setRoyaltyOpen(true)}>
             {can(access.data, 'SALES_MANAGE') ? translate('Oranları düzenle') : translate('Oranları gör')}
           </Button>}
-          <ExportButtons key={scope} onMixedCurrency={onMixedCurrency} path={`/sales-reports/${entry.slug}/export${fileQs ? `?${fileQs}` : ''}`} name={`satis-${entry.slug}`} pdf={entry.exportFormats?.includes('pdf')} disabled={!data || report.isPlaceholderData || data.rows.length === 0} />
+          <ExportButtons key={scope} onMixedCurrency={onMixedCurrency} path={`/sales-reports/${entry.slug}/export${fileQs ? `?${fileQs}` : ''}`} name={`satis-${entry.slug}`} pdf={can(access.data, 'SALES_VIEW') && entry.exportFormats?.includes('pdf')} disabled={!data || report.isPlaceholderData || data.rows.length === 0} />
           <BackgroundExportButton slug={entry.slug} qs={fileQs} formats={entry.exportFormats} disabled={!data || report.isPlaceholderData || data.rows.length === 0} />
           {entry.exportFormats && !entry.hidden && <SubscribeReportButton slug={entry.slug} title={entry.title} qs={fileQs} />}
           {entry.exportFormats && report.data && <ColumnsButton columns={localizeReport(report.data).columns} value={columns} onChange={(next) => set({ columns: next })} />}

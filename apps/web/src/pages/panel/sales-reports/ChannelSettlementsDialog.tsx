@@ -4,6 +4,7 @@
  * karşılaştırır. Girmek ve silmek satış yönetimi izni ve şube kapsamı ister;
  * her kayıt işlem geçmişine yazılır.
  */
+import { useSafePost } from '../../../lib/safePost';
 import DeleteIcon from '@mui/icons-material/DeleteOutline';
 import { Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -62,7 +63,8 @@ export function ChannelSettlementsDialog({
     void qc.invalidateQueries({ queryKey: ['channel-settlements'] });
     void qc.invalidateQueries({ queryKey: ['sales-report'] });
   };
-  const create = useMutation({ mutationFn: (body: Record<string, unknown>) => api.post('/sales-reports-network/channel-settlements', body), onSettled: done });
+  const safe = useSafePost();
+  const create = useMutation({ mutationFn: (body: Record<string, unknown>) => safe.post(api, '/sales-reports-network/channel-settlements', body), onSettled: done });
   const remove = useMutation({ mutationFn: (id: string) => api.delete(`/sales-reports-network/channel-settlements/${id}`), onSettled: done });
 
   const firstBranch = branches.data?.[0]?.id ?? '';

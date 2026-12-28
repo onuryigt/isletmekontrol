@@ -145,6 +145,8 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
   const [homeOffline, setHomeOffline] = useState(false);
   const [moduleError, setModuleError] = useState<unknown>(null);
   const [reload, setReload] = useState(0);
+  // Arka plandaki yenileme PIN ekranının anahtarını değiştirmemeli.
+  const [homeAttempt, setHomeAttempt] = useState(0);
   const [pinAttempt, setPinAttempt] = useState(0);
   const [pinStatus, setPinStatus] = useState<{ terminalId: string; reload: number; offline: boolean; available: Record<string, OfflineAvailability> | null }>();
 
@@ -315,6 +317,7 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
   useEffect(() => {
     if (!deviceToken) return;
     let stopped = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     setHomeError(null);
     const accepts = (data: TerminalHome) => {
       if (!panelAccountId || data.terminal.accountId === panelAccountId) return true;
@@ -351,6 +354,13 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
             rt.setTerminal(snap.terminal.id, snap.terminal);
             setHome((cur) => cur ?? (settings ? { ...snap, settings } : snap));
             setHomeOffline(true);
+            // Tek bir başarısız istek bağlantıyı çevrimdışı durumuna geçirmeyebilir.
+            // Her deneme ancak önceki sonuçlanınca planlanır.
+            if (!rt.conn.offline) {
+              retry = setTimeout(() => {
+                if (!stopped && !rt.conn.offline) setHomeAttempt(n => n + 1);
+              }, 3000);
+            }
             return;
           }
         }
@@ -359,8 +369,9 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
     );
     return () => {
       stopped = true;
+      clearTimeout(retry);
     };
-  }, [api, deviceToken, reload, onFatal, rt, panelAccountId]);
+  }, [api, deviceToken, reload, homeAttempt, onFatal, rt, panelAccountId]);
 
   useEffect(() => {
     if (home?.settings?.role === 'KIOSK' && sessionRef.current) userLock();
@@ -371,7 +382,7 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
   useEffect(() => {
     const was = prevState.current;
     prevState.current = conn.state;
-    if (homeOffline && was === 'offline' && conn.state !== 'offline') setReload((n) => n + 1);
+    if (homeOffline && was === 'offline' && conn.state !== 'offline') setHomeAttempt((n) => n + 1);
   }, [homeOffline, conn.state]);
 
   // QR zorunluluğu kaldırıldığında kilitli ekrandaki personel listesini de tazele.
@@ -541,7 +552,7 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
         <TerminalDemoLabel />
         <TerminalRollout terminalId={moduleError ? undefined : terminalId} token={deviceToken} fetchImpl={fetchImpl}>
           {screen}
-          {deviceToken && home && home.settings?.role !== 'KIOSK' && (!closing || session) && <OfflineLayer login={loginOnline} staff={home.staff} />}
+          {deviceToken && home && home.settings?.role !== 'KIOSK' && (!closing || session) && <OfflineLayer locked={!session} login={loginOnline} staff={home.staff} />}
         </TerminalRollout>
       </LanguageScope.Provider>
     </OfflineProvider>

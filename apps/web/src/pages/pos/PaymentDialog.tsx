@@ -89,6 +89,11 @@ export function PaymentDialog({
   const { t } = useLanguage();
   const s: PayStep | null = step ?? (legacyMethod ? { method: legacyMethod, amount: legacyTotal ?? 0, mode: 'FULL', remaining: legacyTotal ?? 0, tip: 0 } : null);
   const [text, setText] = useState('');
+  const [pasteRejected, setPasteRejected] = useState(false);
+  function changeCash(value: string) {
+    if (value.trim()) setPasteRejected(false);
+    setText(value);
+  }
   const [submitting, setSubmitting] = useState(false);
   const submitLock = useRef(false);
   const [error, setError] = useState<unknown>(null);
@@ -101,6 +106,7 @@ export function PaymentDialog({
   const noSystemKeyboard = useSystemKeyboardHidden() || touchKeyboardDevice();
 
   useEffect(() => {
+    setPasteRejected(false);
     setText('');
     setError(null);
     setSubmitting(false);
@@ -109,9 +115,9 @@ export function PaymentDialog({
   const due = s?.amount ?? 0;
   const tip = s?.tip ?? 0;
   const need = due + tip;
-  const parsed = parseMoneyInput(text);
-  const tendered = text.trim() ? parsed : need;
-  const invalid = cash && text.trim() !== '' && parsed === null;
+  // Önceki giriş kutuda kalsa da reddedilen tutardan para üstü veya kalan hesaplanmaz.
+  const tendered = pasteRejected ? null : text.trim() ? parseMoneyInput(text) : need;
+  const invalid = cash && tendered === null;
   const { change, short } = cash && tendered !== null ? cashChange(tendered, due, tip) : { change: 0, short: 0 };
   // Alınan, ödenecekten az: tutar bazlı ödemede kısmi (bahşişsiz) ödeme olur.
   const partial = cash && s && tendered !== null && short > 0 && tip === 0 ? partialCash(tendered, due, s.remaining, s.mode) : null;
@@ -214,10 +220,24 @@ export function PaymentDialog({
             {cash ? (
               <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: 'minmax(0,1fr) 216px' }, alignItems: 'start' }}>
                 <Box>
-                  <TextField
+                  <TextField data-pos-decimal=""
                     label="Alınan nakit"
                     value={text}
-                    onChange={(e) => setText(e.target.value)}
+                    onChange={(e) => changeCash(e.target.value)}
+                    // Aynı tutar yeniden yapıştırıldığında React onChange göndermeyebilir.
+                    onInput={(e) => {
+                      if (pasteRejected && e.target instanceof HTMLInputElement &&
+                          e.target.value === text && text.trim() && (e.nativeEvent as InputEvent).inputType === 'insertFromPaste') {
+                        setPasteRejected(false);
+                      }
+                    }}
+                    // Reddedilen yapıştırmadan sonra boş kutu tam ödeme sayılmasın.
+                    onPaste={(e) => {
+                      if (e.defaultPrevented) {
+                        setPasteRejected(true);
+                        cashRef.current?.select();
+                      }
+                    }}
                     autoFocus={!touchKeyboardDevice()}
                     inputRef={cashRef}
                     fullWidth
@@ -245,7 +265,7 @@ export function PaymentDialog({
                         variant={tendered === v && text.trim() ? 'contained' : 'outlined'}
                         color="inherit"
                         onClick={() => {
-                          setText(String(v / 100).replace('.', ','));
+                          changeCash(String(v / 100).replace('.', ','));
                           confirmRef.current?.focus();
                         }}
                         aria-label={v === need ? `Tam tutar ${fmtMoney(v)}` : `${fmtMoney(v)} alındı`}
@@ -265,12 +285,15 @@ export function PaymentDialog({
                         Para üstü
                       </Typography>
                       <Typography aria-label="Para üstü" aria-live="polite" sx={{ ...displayNumberSx, fontSize: 48, lineHeight: 1.1, color: change > 0 ? ds.good : ds.ink }}>
-                        {short ? '—' : fmtMoney(change)}
+                        {invalid || short ? '—' : fmtMoney(change)}
                       </Typography>
                     </Box>
                   )}
                 </Box>
-                <Numpad label="Alınan nakit tuş takımı" onKey={(k) => setText((v) => applyKey(v, k, 9))} />
+                <Numpad label="Alınan nakit tuş takımı" onKey={(k) => {
+                  if (pasteRejected) changeCash(applyKey('', k, 9));
+                  else setText((v) => applyKey(v, k, 9));
+                }} />
               </Box>
             ) : (
               <Alert severity="info" icon={false}>

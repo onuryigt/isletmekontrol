@@ -1,3 +1,4 @@
+import { canBulk } from './BulkLinesDialog';
 import LoyaltyIcon from '@mui/icons-material/Loyalty';
 /**
  * POS-4 işlem menüleri: seçili kalemin işlemleri (ikram, iptal, zayi,
@@ -34,7 +35,7 @@ import { qtyText, shownTotal, type ViewLine } from './ticketModel';
 import { Kbd, useFocusRing } from './ui';
 
 export type LineAction = 'TREAT' | 'UNTREAT' | 'VOID' | 'WASTE' | 'REMOVE' | 'DISCOUNT' | 'REMOVE_DISCOUNT' | 'PRICE' | 'MOVE';
-export type TicketAction = 'LOYALTY' | 'NOTE' | 'DISCOUNT' | 'REMOVE_DISCOUNT' | 'SERVICE_APPLY' | 'SERVICE_REMOVE' | 'MOVE_TABLE' | 'MERGE' | 'MOVE_LINES' | 'GUESTS' | 'WAITER' | 'CANCEL' | 'UNDO' | 'PROMO' | 'PRICE_MULTI' | 'MOBILE_GIFT';
+export type TicketAction = 'BULK' | 'ADD_DISCOUNT' | `REMOVE_ONE:${string}` | 'LOYALTY' | 'NOTE' | 'DISCOUNT' | 'REMOVE_DISCOUNT' | 'SERVICE_APPLY' | 'SERVICE_REMOVE' | 'MOVE_TABLE' | 'MERGE' | 'MOVE_LINES' | 'GUESTS' | 'WAITER' | 'CANCEL' | 'UNDO' | 'PROMO' | 'PRICE_MULTI' | 'MOBILE_GIFT';
 
 /** İpucu cümle başı büyük harf ("kişi başı …" → "Kişi başı …"). */
 const cap = (t: string) => (t ? t.charAt(0).toLocaleUpperCase('tr-TR') + t.slice(1) : t);
@@ -112,13 +113,13 @@ const lacks = (ops: TerminalOps | null, key: keyof OpsCan) => !!ops && !ops.can[
 // Taşıma ve birleştirme yalnız yetkiyle değerlendirilir, ayarlanabilir kuralları yoktur.
 const menuRules: Partial<Record<LineAction | TicketAction, ApprovalAction>> = {
   TREAT: 'TREAT', UNTREAT: 'TREAT', VOID: 'LINE_VOID', WASTE: 'WASTE', CANCEL: 'TICKET_CANCEL',
-  DISCOUNT: 'DISCOUNT', REMOVE_DISCOUNT: 'DISCOUNT', SERVICE_REMOVE: 'DISCOUNT',
+  ADD_DISCOUNT: 'DISCOUNT', DISCOUNT: 'DISCOUNT', REMOVE_DISCOUNT: 'DISCOUNT', SERVICE_REMOVE: 'DISCOUNT',
   PRICE: 'PRICE_DROP', PRICE_MULTI: 'PRICE_DROP',
 };
 
 function visibleItems<A extends LineAction | TicketAction>(items: MenuItem<A>[], ops: TerminalOps | null) {
   return items.filter(({ action, needsApproval }) => {
-    const rule = menuRules[action];
+    const rule = action.startsWith('REMOVE_ONE:') ? 'DISCOUNT' : menuRules[action];
     return !needsApproval || !rule || ops?.rules.some((r) => r.action === rule);
   });
 }
@@ -219,7 +220,15 @@ export function TicketMenuDialog({
   // k-mobil: müşteri uygulamasındaki hediyenin teslim kodu; ürün ikram olarak eklenir.
   if (canUseLoyalty) items.push({ action: 'MOBILE_GIFT', label: 'Uygulama hediyesi', hint: '6 haneli teslim kodu', icon: <CardGiftcardOutlinedIcon />, disabled: off });
   if (undo) items.push({ action: 'UNDO', label: undo.label, hint: undo.hint, icon: <UndoOutlinedIcon />, disabled: off });
-  if (ticket.discount) {
+  const applied = ticket.discounts ?? [];
+  if (ticket.discount && applied.length && applied.length < 5) {
+    items.push({ action: 'ADD_DISCOUNT', label: 'Ek indirim', hint: 'Kalan tutara uygula', icon: <LocalOfferOutlinedIcon />, needsApproval: lacks(ops, 'discount'), disabled: off });
+  }
+  if (ticket.discount && applied.length > 1) {
+    applied.forEach((d, i) => {
+      if (d.id) items.push({ action: `REMOVE_ONE:${d.id}`, label: `${i + 1}. indirimi kaldır`, hint: `${d.name || discountLabel(d)} · ${fmtMoney(d.amount)}`, icon: <BlockOutlinedIcon />, needsApproval: lacks(ops, 'discount'), disabled: off });
+    });
+  } else if (ticket.discount) {
     items.push({ action: 'DISCOUNT', label: 'Adisyon indirimini değiştir', hint: `Şimdiki: ${discountLabel(ticket.discount)}`, icon: <LocalOfferOutlinedIcon />, needsApproval: lacks(ops, 'discount'), disabled: off });
     items.push({ action: 'REMOVE_DISCOUNT', label: 'Adisyon indirimini kaldır', hint: `${discountLabel(ticket.discount)} · ${fmtMoney(ticket.discount.amount)}`, icon: <BlockOutlinedIcon />, needsApproval: lacks(ops, 'discount'), disabled: off });
   } else items.push({ action: 'DISCOUNT', label: 'Adisyon indirimi', hint: 'Bütün adisyona yüzde ya da tutar', icon: <LocalOfferOutlinedIcon />, needsApproval: lacks(ops, 'discount'), disabled: off ?? (hasLines ? null : 'Adisyon boş') });
@@ -229,6 +238,7 @@ export function TicketMenuDialog({
     else items.push({ action: 'SERVICE_APPLY', label: 'Servis ücreti uygula', hint: cap(serviceChargeText(policy)), icon: <RoomServiceOutlinedIcon />, disabled: off ?? (hasLines ? null : 'Adisyon boş') });
   }
   // POS-4b: birden çok kaleme tek fiyat (düşürme ve artırma ayrı yetki).
+  if (ticket.lines.length > 1 && canBulk(ops)) items.push({ action: 'BULK', label: 'Toplu işlem', hint: 'İkram, indirim, iptal veya zayi', icon: <PriceChangeOutlinedIcon />, disabled: off ?? (ticket.lines.filter(l => !l.paidAmount && !l.paidQuantity).length < 2 ? 'En az iki ödenmemiş kalem gerekir' : null) });
   const priceable = ticket.lines.filter((l) => l.kind !== 'SET' && !l.treat).length;
   items.push({ action: 'PRICE_MULTI', label: 'Fiyat değiştir (çoklu)', hint: 'Seçilen kalemlere tek fiyat', icon: <PriceChangeOutlinedIcon />, needsApproval: lacks(ops, 'priceOverride') && !ops?.can.priceIncrease, disabled: off ?? (priceable > 1 ? null : 'En az iki kalem gerekir') });
   // POS-4b: elle kampanya ve kupon.

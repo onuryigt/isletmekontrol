@@ -247,7 +247,7 @@ describe('rapor sayfası', () => {
     expect(api.find('GET', '/sales-reports/ledger')).toHaveLength(1);
     expect(screen.queryByLabelText('Rapordan çıkar')).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: 'PDF' }));
+    await user.click(screen.getByRole('button', { name: 'PDF indir' }));
     await waitFor(() => expect(api.find('GET', '/sales-reports/ledger/export')).toHaveLength(1));
     const q = api.find('GET', '/sales-reports/ledger/export')[0].query;
     expect([q.get('format'), q.get('columns')]).toEqual(['pdf', 'branch,pf_a%2Cb']);
@@ -269,7 +269,7 @@ describe('rapor sayfası', () => {
     page('', old);
     expect(await screen.findByRole('button', { name: 'Excel' })).toBeInTheDocument();
     expect(await screen.findByRole('columnheader', { name: 'Net' })).toBeInTheDocument();
-    for (const name of ['PDF', 'Sütunlar', 'Düzenli gönder']) expect(screen.queryByRole('button', { name })).toBeNull();
+    for (const name of ['PDF indir', 'Sütunlar', 'Düzenli gönder']) expect(screen.queryByRole('button', { name })).toBeNull();
     expect(screen.queryByLabelText('Bölge')).toBeNull();
   });
 });

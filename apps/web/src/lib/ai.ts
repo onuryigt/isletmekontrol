@@ -10,6 +10,7 @@ import { numberFormat, t as translate, tx } from '../i18n';
 export const AI_PATH = '/panel/yapay-zeka';
 export const AI_INVALIDATE = ['ai', 'ai-conversations', 'ai-conversation', 'ai-usage', 'ai-connections', 'ai-own-keys', 'ai-write-actions'];
 
+export type PresetCategory = AiCategory | 'BRANCHES';
 export type AiCategory = 'SALES' | 'FINANCE' | 'STAFF' | 'OPERATIONS';
 export type AiFeature = 'ASSISTANT' | 'DOCUMENT' | 'SHIFT_EXPLAIN' | 'INVOICE_READ';
 export type AiCreditKind = 'MONTHLY_GRANT' | 'USAGE' | 'ADJUSTMENT' | 'EXPIRY' | 'PURCHASE';
@@ -39,7 +40,7 @@ export interface AiBalance {
 export interface AiPreset {
   key: string;
   question: string;
-  category: AiCategory;
+  category: PresetCategory;
   categoryLabel: string;
   featured: boolean;
 }
@@ -87,7 +88,7 @@ export interface AiOverview {
   monthlyCredits: number;
   me: { used: number; limit: number | null };
   presets: AiPreset[];
-  categories: { key: AiCategory; label: string }[];
+  categories: { key: PresetCategory; label: string }[];
   retentionDays: number;
   settings: AiSettings | null;
   /** Yönetici özeti: son 30 günde yanıt puanları (yalnız yöneticide). */
@@ -437,7 +438,7 @@ export function modelsByProvider(models: AiModel[]): { provider: string; label: 
 }
 
 /** Hazır soruları kategoriye göre süzer ve arar. */
-export function filterPresets(presets: AiPreset[], q: string, category: AiCategory | 'ALL'): AiPreset[] {
+export function filterPresets(presets: AiPreset[], q: string, category: PresetCategory | 'ALL'): AiPreset[] {
   const n = q.trim().toLocaleLowerCase('tr');
   return presets.filter((p) => (category === 'ALL' || p.category === category) && (!n || p.question.toLocaleLowerCase('tr').includes(n)));
 }
