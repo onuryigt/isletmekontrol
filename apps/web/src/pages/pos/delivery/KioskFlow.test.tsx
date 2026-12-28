@@ -170,6 +170,27 @@ it('sipariş sırasında hizmet dışına alınan kiosk başa döner', async () 
   await waitFor(() => expect(reset).toHaveBeenCalled());
 });
 
+it('hesap sırasında hizmet dışına alınan kiosk başa döner; yer sorusu kapandıysa hesap onsuz yinelenir', async () => {
+  const reset = vi.fn();
+  const first = guest(() => { throw new ApiError(403, 'Kiosk şu an hizmet dışı.', 'POS_KIOSK_OUT_OF_SERVICE'); });
+  const view = render(<GuestMenu menu={kioskOf({})} api={first.api} reset={reset} />);
+  click('Kola · Sepete ekle');
+  await waitFor(() => expect(reset).toHaveBeenCalled());
+  view.unmount();
+  let n = 0;
+  const second = guest(() => { if (!n++) throw new ApiError(400, 'Bu kioskta yer seçimi kapalı.', 'POS_KIOSK_PLACE_OFF'); return {}; });
+  render(<GuestMenu menu={kioskOf({ askPlace: true })} api={second.api} reset={vi.fn()} />);
+  click('Paket alacağım');
+  click('Kola · Sepete ekle');
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Siparişi gönder' })).toBeEnabled());
+  expect(second.bodies('/quote').at(-1)).not.toHaveProperty('place');
+});
+
+it('yer sorusu da kioskun temasıyla gelir', () => {
+  render(<GuestMenu menu={kioskOf({ askPlace: true }, { style: { orders: true, direct: true, theme: 'OCEAN' } })} api={guest().api} reset={vi.fn()} />);
+  expect(screen.getByRole('main')).toHaveClass('ocean');
+});
+
 it('bugün satılan sayısı yalnız sunucu verince yazılır', () => {
   const { api } = guest();
   render(<GuestMenu menu={menuOf({ items: [item('a', 'Çay', { soldToday: 37 }), item('b', 'Su')] })} api={api} />);

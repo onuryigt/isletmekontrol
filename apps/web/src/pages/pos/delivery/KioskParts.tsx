@@ -37,8 +37,8 @@ export function Offers({ ids, items, lang, busy, onPick }: { ids: string[]; item
   </section>;
 }
 
-export function PlaceChoice({ name, onPick, onCancel }: { name: string; onPick(p: Place): void; onCancel(): void }) {
-  return <main className="p7 full kiosk"><div className="card stack">
+export function PlaceChoice({ name, theme, onPick, onCancel }: { name: string; theme?: string; onPick(p: Place): void; onCancel(): void }) {
+  return <main className={'p7 full kiosk ' + (theme ?? '').toLowerCase()}><div className="card stack">
     <h1>{name}</h1>
     <p>Siparişinizi nerede yiyeceksiniz?</p>
     <button className="go" onClick={() => onPick('HERE')}>Burada yiyeceğim</button>

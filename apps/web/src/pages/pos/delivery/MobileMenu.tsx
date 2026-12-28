@@ -340,10 +340,16 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
         if (stale) return;
         const result = await api.post<Quote>('/quote', { ...coords, session, lines: cart, ticketToken: m.ticketToken, requestId: requestId.current, ...(askPlace && place ? { place } : {}) });
         if (!stale) setPrice(result);
-      } catch (e) { if (!stale) setQuoteError(errorText(e)); }
+      } catch (e) {
+        if (stale) return;
+        const code = e instanceof ApiError ? e.code : undefined;
+        if (reset && code === 'POS_KIOSK_OUT_OF_SERVICE') return reset();
+        if (code === 'POS_KIOSK_PLACE_OFF') return setAskPlace(false);
+        setQuoteError(errorText(e));
+      }
     }, 150);
     return () => { stale = true; clearTimeout(timer); };
-  }, [cart, q.gps, revision, session, m.ticketToken, api, askPlace, place]);
+  }, [cart, q.gps, revision, session, m.ticketToken, api, askPlace, place, reset]);
   function change(lines: Line[]) {
     setCart(lines); setPrice(undefined); setQuoteError(''); setNotice(''); requestId.current = newOpId();
   }
@@ -373,7 +379,7 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
     finally { setBusy(false); }
   }
   if (reset && receipts[0]) return <main className="p7 full kiosk"><Tracking api={api} session={session} receipt={receipts[0]} reset={reset} /></main>;
-  if (reset && askPlace && !place) return <PlaceChoice name={m.name} onPick={setPlace} onCancel={reset} />;
+  if (reset && askPlace && !place) return <PlaceChoice name={m.name} theme={q.theme} onPick={setPlace} onCancel={reset} />;
   const orderable = m.open && (m.table || reset) && m.ticketToken && q.orders;
   const canOrder = orderable;
   const weighted = (id: string) => m.items.some(i => i.id === id && i.saleUnit === 'KG');
