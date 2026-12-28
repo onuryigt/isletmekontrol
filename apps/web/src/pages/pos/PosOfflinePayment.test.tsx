@@ -11,6 +11,8 @@ import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { HubLink } from './offline/hub/link';
+import { kasaUygulamasi, yazdirmaPaketi } from './kesintiKorumaKit';
+import { saveKit } from './offline/localPrint';
 import { Snapshots } from './offline/snapshots';
 import { ITEM_CAY, ITEM_TOST, offlineServer, pkg, renderPos, terminalOps } from './offlineTestKit';
 
@@ -427,7 +429,7 @@ it('kalıcı depolama açılmadığında kesinti ödemesini önce sorar ve yaln�
   } finally { confirm.mockRestore(); }
 });
 
-it('kesintide zorunlu tür seçimi önceki fiyatı korur ve nakdi tekrar istemez', async () => {
+it('kesintide zorunlu tür seçimi önceki fiyatı korur ve nakdi tekrar istemez', async ({ onTestFinished }) => {
   const srv = offlineServer({
     replay: true, allowCash: true, drawerOpen: true, layout: 'AUTO',
     priceForType: (id, type) => id === ITEM_CAY && type === 'Üye' ? 1100 : undefined,
@@ -448,6 +450,16 @@ it('kesintide zorunlu tür seçimi önceki fiyatı korur ve nakdi tekrar istemez
   };
   renderPos(srv, { signedIn: true });
   const tea = await screen.findByRole('button', { name: /^Çay, ₺15,00/ });
+  const till = kasaUygulamasi();
+  onTestFinished(till.kapat);
+  saveKit({
+    ...yazdirmaPaketi,
+    settings: { printOnCloseQuick: true },
+    rules: [{ id: 'r1', event: 'CLOSE_QUICK', channels: [], target: 'BILL_PRINTER', copies: 1, enabled: true }],
+    billPrinterId: yazdirmaPaketi.printers[0].id,
+    paymentDrawer: true,
+    methods: [{ id: pkg.paymentMethods[0].id, name: 'Nakit', openDrawer: true, printReceipt: true }],
+  });
   srv.net.down = true;
   await userEvent.click(tea);
   await indicator(/^Bağlantı: Çevrimdışı, kuyrukta 2 işlem/);
@@ -480,6 +492,17 @@ it('kesintide zorunlu tür seçimi önceki fiyatı korur ve nakdi tekrar istemez
   expect(srv.tickets.size).toBe(1);
   const ticket = [...srv.tickets.values()][0];
   expect(ticket.lines.map(line => line.unitPrice)).toEqual([1500, 1100]);
+  // Yanıt kaybolsa bile tek müşteri fişi ve tek çekmece açılışı.
+  expect(till.isler).toMatchObject([{ kind: 'RECEIPT', document: { openDrawer: true } }]);
+  expect(srv.applied.find(c => c.type === 'PAY')?.localPrinted).toEqual(
+    expect.arrayContaining([till.isler[0].printer.id + ':RECEIPT', 'DRAWER']),
+  );
+  const rows = till.isler[0].document!.lines.map(line => 'text' in line ? line.text?.trim().replace(/\s+/g, ' ') : '');
+  expect(rows.filter(row => row?.includes('Çay'))).toEqual(['1 x Çay 15,00 15,00', '1 x Çay 11,00 11,00']);
+  expect(rows).toEqual(expect.arrayContaining([
+    'GENEL TOPLAM ₺26,00', 'KALAN TUTAR ₺0,00', 'Nakit 26,00', 'Verilen 100,00', 'Para üstü 74,00',
+    '%10 23,64 2,36 26,00',
+  ]));
   expect(ticket.status).toBe('PAID');
   expect(ticket.payments).toMatchObject([{ amount: 2600, tendered: 10000, change: 7400 }]);
 }, 30_000);
