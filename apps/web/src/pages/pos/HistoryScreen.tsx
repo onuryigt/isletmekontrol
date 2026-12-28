@@ -76,6 +76,7 @@ interface ReceiptActions {
 }
 
 export function HistoryScreen({
+  allowDates = true,
   onAction,
   onReprint,
   open,
@@ -89,6 +90,7 @@ export function HistoryScreen({
   onDetail,
   onClose,
 }: ReceiptActions & {
+  allowDates?: boolean;
   open: boolean;
   filter: ReceiptFilter;
   detailId: string | null;
@@ -109,6 +111,27 @@ export function HistoryScreen({
   const [error, setError] = useState<unknown>(null);
   const [tick, setTick] = useState(0);
   const seq = useRef(0);
+  // Ayrıntı kapatılıp tekrar açılsa da aynı fiş için devam eden baskıyı bekle.
+  const prints = useRef(new Map<string, Promise<string>>());
+  const [cooling, setCooling] = useState<ReadonlySet<string>>(new Set());
+  const reprintOnce = (id: string) => {
+    const current = prints.current.get(id);
+    if (current) return current;
+    const request = onReprint(id).finally(() => {
+      // Köprü uyarısı da kuyruğa alınmış bir fişe ait olabilir.
+      setCooling(ids => new Set(ids).add(id));
+      window.setTimeout(() => {
+        prints.current.delete(id);
+        setCooling(ids => {
+          const next = new Set(ids);
+          next.delete(id);
+          return next;
+        });
+      }, 2000);
+    });
+    prints.current.set(id, request);
+    return request;
+  };
   const query = useMemo(() => filterToQuery(filter, HISTORY_PAGE_SIZE), [filter]);
 
   useEffect(() => {
@@ -133,8 +156,8 @@ export function HistoryScreen({
   const set = useCallback((patch: Partial<ReceiptFilter>) => onFilter({ ...filter, page: 1, ...patch }), [filter, onFilter]);
   const filtered = useMemo(() => {
     const d = defaultFilter(new Date(), timeZone);
-    return filter.from !== d.from || filter.to !== d.to || !!(filter.table || filter.staff || filter.method || filter.status || filter.number || filter.offline || filter.amount || filter.amountTo || filter.marks.length);
-  }, [filter, timeZone]);
+    return (allowDates && (filter.from !== d.from || filter.to !== d.to)) || !!(filter.table || filter.staff || filter.method || filter.status || filter.number || filter.offline || filter.amount || filter.amountTo || filter.marks.length);
+  }, [filter, timeZone, allowDates]);
 
   return (
     <Dialog open={open} onClose={onClose} fullScreen aria-labelledby="pos-history-title" slotProps={{ paper: { sx: { bgcolor: ds.bg } } }}>
@@ -153,8 +176,10 @@ export function HistoryScreen({
         </Stack>
 
         <Box role="search" aria-label="Süzgeçler" sx={{ px: { xs: 1.5, sm: 2 }, py: 1.5, display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, minmax(0,1fr))', lg: '150px 150px repeat(5, minmax(0,1fr)) 120px auto' }, alignItems: 'center', borderBottom: `1px solid ${ds.line}` }}>
-          <TextField size="small" type="date" label="Başlangıç" value={filter.from} onChange={(e) => e.target.value && set({ from: e.target.value })} slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: filter.to } }} />
-          <TextField size="small" type="date" label="Bitiş" value={filter.to} onChange={(e) => e.target.value && set({ to: e.target.value })} slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: filter.from } }} />
+          {allowDates && <>
+            <TextField size="small" type="date" label="Başlangıç" value={filter.from} onChange={(e) => e.target.value && set({ from: e.target.value })} slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: filter.to } }} />
+            <TextField size="small" type="date" label="Bitiş" value={filter.to} onChange={(e) => e.target.value && set({ to: e.target.value })} slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: filter.from } }} />
+          </>}
           <TextField size="small" select label="Durum" slotProps={SELECT_SLOT} value={filter.status} onChange={(e) => set({ status: e.target.value as ReceiptFilter['status'] })}>
             <MenuItem value="">Tümü</MenuItem>
             <MenuItem value="PAID">Ödenen</MenuItem>
@@ -248,7 +273,7 @@ export function HistoryScreen({
           )}
         </Stack>
       </Box>
-      <ReceiptDrawer actions={{ onAction, onReprint }} timeZone={timeZone} id={detailId} load={loadDetail} onClose={() => onDetail(null)} />
+      <ReceiptDrawer actions={{ onAction, onReprint: reprintOnce, cooling }} timeZone={timeZone} id={detailId} load={loadDetail} onClose={() => onDetail(null)} />
     </Dialog>
   );
 }
@@ -412,7 +437,7 @@ function ReceiptCards({ timeZone, rows, onOpen }: { timeZone?: string; rows: Rec
 }
 
 /** Satır detayı: fiş görünümü ve geçmiş. */
-function ReceiptDrawer({ timeZone, id, load, onClose, actions }: { actions: ReceiptActions; timeZone?: string; id: string | null; load(id: string): Promise<ReceiptDetail>; onClose(): void }) {
+function ReceiptDrawer({ timeZone, id, load, onClose, actions }: { actions: ReceiptActions & { cooling: ReadonlySet<string> }; timeZone?: string; id: string | null; load(id: string): Promise<ReceiptDetail>; onClose(): void }) {
   const ds = useDs();
   const [d, setD] = useState<ReceiptDetail | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -471,12 +496,13 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-function ReceiptBody({ timeZone, d, onAction, onReprint }: ReceiptActions & { timeZone?: string; d: ReceiptDetail }) {
+function ReceiptBody({ timeZone, d, onAction, onReprint, cooling }: ReceiptActions & { cooling: ReadonlySet<string>; timeZone?: string; d: ReceiptDetail }) {
   const station = useStationEvents();
   const printer = station.status?.printers.some((p) => p.kind === 'PRINTER' && p.deviceType !== 'LABEL');
   const [printing, setPrinting] = useState(false);
   const [message, setMessage] = useState('');
   const reprint = async () => {
+    setMessage('');
     setPrinting(true);
     try {
       setMessage(await onReprint(d.id));
@@ -647,7 +673,7 @@ function ReceiptBody({ timeZone, d, onAction, onReprint }: ReceiptActions & { ti
             {d.can.reprint && (
               <Tooltip title={printer ? 'Hesap fişinin kopyasını sıraya al' : 'Kullanılabilir fiş yazıcısı yok.'}>
                 <span>
-                  <Button variant="outlined" color="inherit" startIcon={<PrintOutlinedIcon />} onClick={reprint} disabled={!printer || printing} sx={{ minHeight: 44 }}>
+                  <Button variant="outlined" color="inherit" startIcon={<PrintOutlinedIcon />} onClick={reprint} disabled={!printer || printing || cooling.has(d.id)} sx={{ minHeight: 44 }}>
                     Tekrar yazdır
                   </Button>
                 </span>

@@ -28,7 +28,11 @@ export default function DeliveryPanel() {
   return <main className="p7 stack p7-admin">
     <header className="p7-admin__header">
       <div><p className="p7-admin__eyebrow">{translate('SATIŞ KANALLARI')}</p><h1>{translate('Paket ve QR')}</h1><p className="hint">{translate('Sipariş kanallarını, kurye operasyonlarını ve QR menüyü yönetin.')}</p></div>
-      <div className="p7-admin__branch" data-tour="c-paket-sube"><span>{translate('ÇALIŞILAN ŞUBE')}</span><BranchPicker branches={units.branches} value={branch.id} onChange={setBranchId} /></div>
+      <div className="p7-admin__branch" data-tour="c-paket-sube">
+        <span>{translate('ÇALIŞILAN ŞUBE')}</span>
+        {units.branches.length === 1 ? <strong dir="auto">{branch.name}</strong>
+          : <BranchPicker branches={units.branches} value={branch.id} onChange={setBranchId} />}
+      </div>
     </header>
     <nav className="p7-admin__nav" aria-label={translate('Paket ve QR yönetimi')} data-tour="c-paket-bolumler">{Object.entries(sections).map(([key, label]) => <Link className="link" to={panelPath + key} key={key} aria-current={section === key ? 'page' : undefined}>{translate(label)}</Link>)}</nav>
     <Section key={JSON.stringify([accountId, user?.id, branch.id, section])} branchId={branch.id} businessId={branch.businessId} section={section} />
@@ -169,7 +173,8 @@ export function Reports({ api, convert }: { api: Client; convert?: (feedbackId: 
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState('');
   const invalid = !!period && (!period.from || !period.to || period.from > period.to);
-  const { data: r, error, refresh, setError } = useRead<QrReport>(api, '/report' + (period && !invalid ? '?from=' + period.from + '&to=' + period.to : ''));
+  const path = period ? `/report?from=${period.from}&to=${period.to}` : '/report';
+  const { data: r, error, refresh, setError } = useRead<QrReport>(api, invalid ? null : path);
   if (!r && !period) return error ? <p role="alert">{error}</p> : <Loading />;
   const range = period ?? r?.range;
   const ready = !!r && !error && !invalid && (!period || (r.range?.from === period.from && r.range.to === period.to));

@@ -37,7 +37,7 @@ import { BusinessPicker, NoUnits, usePosBusiness } from './common';
 import { useLeaveGuard } from './leaveGuard';
 import { LegacyCustomers } from './LegacyCustomers';
 import { CatalogResetCard } from './CatalogReset';
-import { SettingsEditor } from './SettingsEditor';
+import { SettingsEditor, useTipDraft } from './SettingsEditor';
 import { colorRulesProblem, effectiveOf, type Layer, overrideCount, PROFILE_PRESETS, sameLayer } from './settingsLayers';
 import { t } from '../../../i18n';
 import { mark, richText } from './richText';
@@ -121,10 +121,11 @@ function BusinessSettings({ data, onDirtyChange }: { data: PosSettingsAdmin; onD
     input?.scrollIntoView?.({ block: 'center' });
   }, [params, data.business.id]);
   const ds = useDs();
+  const tips = useTipDraft();
   const [layer, setLayer] = useState<Layer>(data.settings);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const save = useAccountMutation((api, settings: Layer) => api.put<PosSettingsAdmin>('/pos/settings', { businessId: data.business.id, settings }), POS_SETTINGS_INVALIDATE);
-  const dirty = !sameLayer(layer, data.settings);
+  const dirty = !!tips.problem || !sameLayer(layer, data.settings);
   const problem = layer.colorRules ? colorRulesProblem(layer.colorRules) : null;
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
@@ -140,15 +141,15 @@ function BusinessSettings({ data, onDirtyChange }: { data: PosSettingsAdmin; onD
         </Typography>
       )}
       <div ref={editor}>
-        <SettingsEditor layer={layer} inherited={data.defaults} parent="default" keys={data.keys} onChange={setLayer} disabled={save.isPending} />
+        <SettingsEditor tips={tips} layer={layer} inherited={data.defaults} parent="default" keys={data.keys} onChange={setLayer} disabled={save.isPending} />
       </div>
       <Stack direction="row" spacing={1} justifyContent="flex-end" alignItems="center" flexWrap="wrap" useFlexGap sx={{ mt: 2, position: 'sticky', bottom: 0, py: 1.5, bgcolor: ds.surface, borderTop: `1px solid ${ds.line}` }}>
         {dirty && <StatusBadge status="behind" label={t('Kaydedilmemiş değişiklik var')} />}
         {problem && <Typography sx={{ fontSize: 13, color: ds.crit }}>{problem}</Typography>}
-        <Button disabled={!dirty || save.isPending} onClick={() => setLayer(data.settings)}>
+        <Button disabled={!dirty || save.isPending} onClick={() => { tips.setText(undefined); setLayer(data.settings); }}>
           {t('Vazgeç')}
         </Button>
-        <Button variant="contained" disabled={!dirty || !!problem || save.isPending} onClick={() => save.mutate(layer, { onSuccess: (r) => { setLayer(r.settings); setSavedAt(new Date().toISOString()); } })}>
+        <Button variant="contained" disabled={!dirty || !!problem || !!tips.problem || save.isPending} onClick={() => save.mutate(layer, { onSuccess: (r) => { tips.setText(undefined); setLayer(r.settings); setSavedAt(new Date().toISOString()); } })}>
           {t('Ayarları kaydet')}
         </Button>
       </Stack>
@@ -330,6 +331,7 @@ function ProfileDialog({ data, editing, onClose }: { data: PosSettingsAdmin; edi
   const p = editing.profile;
   const [name, setName] = useState(p?.name ?? editing.preset?.name ?? '');
   const [role, setRole] = useState<TerminalRole>(p?.role ?? editing.preset?.role ?? 'CASHIER');
+  const tips = useTipDraft();
   const [layer, setLayer] = useState<Layer>(p?.settings ?? editing.preset?.settings ?? {});
   const save = useAccountMutation(
     (api, body: { name: string; role: TerminalRole; settings: Layer }) =>
@@ -341,7 +343,7 @@ function ProfileDialog({ data, editing, onClose }: { data: PosSettingsAdmin; edi
   const unchanged = !!p && p.name === name.trim() && p.role === role && sameLayer(layer, p.settings);
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || problem) return;
+    if (!name.trim() || problem || tips.problem) return;
     save.mutate({ name: name.trim(), role, settings: layer }, { onSuccess: onClose });
   };
   return (
@@ -361,14 +363,14 @@ function ProfileDialog({ data, editing, onClose }: { data: PosSettingsAdmin; edi
                 ))}
               </TextField>
             </Stack>
-            <SettingsEditor layer={layer} inherited={inherited} parent="business" keys={data.keys} onChange={setLayer} disabled={save.isPending} />
+            <SettingsEditor tips={tips} layer={layer} inherited={inherited} parent="business" keys={data.keys} onChange={setLayer} disabled={save.isPending} />
             <ErrorAlert error={save.error} />
           </Stack>
         </DialogContent>
         <DialogActions>
           <Typography sx={{ flex: 1, fontSize: 13, color: 'text.secondary', px: 1 }}>{overrideCount(layer) ? t('{overrideCount} ayar işletmeden farklı', { overrideCount: overrideCount(layer) }) : t('Bütün ayarlar işletmeden')}</Typography>
           <Button onClick={onClose}>{t('Vazgeç')}</Button>
-          <Button type="submit" variant="contained" disabled={!name.trim() || !!problem || unchanged || save.isPending}>
+          <Button type="submit" variant="contained" disabled={!name.trim() || !!problem || !!tips.problem || unchanged || save.isPending}>
             {p ? t('Profili kaydet') : t('Profili ekle')}
           </Button>
         </DialogActions>

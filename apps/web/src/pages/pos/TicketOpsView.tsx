@@ -16,6 +16,7 @@ import { useDs } from '../../design/ds';
 import { fmtMoney } from '../../lib/format';
 import type { Ticket, TicketLine } from '../../lib/pos';
 import { discountLabel, serviceChargeText } from '../../lib/posTicketOps';
+import { useLanguage } from './terminalLanguage';
 import { qtyText, shownTotal } from './ticketModel';
 import { srOnly, useFocusRing } from './ui';
 
@@ -149,6 +150,7 @@ export function PromoNotes({ notes }: { notes: NonNullable<Ticket['promotions']>
   const ring = useFocusRing();
   const id = useId();
   const [open, setOpen] = useState(false);
+  const { t } = useLanguage();
   if (!notes.length) return null;
   // Uygulanan promosyon yoksa "Neden bu indirim?" yanıltıcı: yalnız açıklamalar.
   const anyApplied = notes.some((n) => n.applied && n.amount > 0);
@@ -170,7 +172,7 @@ export function PromoNotes({ notes }: { notes: NonNullable<Ticket['promotions']>
             <Box component="li" key={n.promotionId} sx={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 1, py: 0.25, fontSize: 13, color: n.applied ? ds.ink : ds.ink3 }}>
               <span>
                 <Box component="span" sx={{ fontWeight: 700 }}>
-                  {n.name}
+                  {n.name || t('İndirim', 'Discount')}
                 </Box>
                 {n.text ? ` · ${moneyText(n.text)}` : ''}
                 {!n.applied && (

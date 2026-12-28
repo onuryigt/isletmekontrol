@@ -100,6 +100,7 @@ import { discardEmptyTickets } from './empty-ticket';
 import { scopeLineNote } from './note-presets';
 import { clientTime, offlineCommandAt } from './offline-time';
 import { prepareLanguage } from '../i18n/language';
+import { visibleClosed } from './closed-visibility';
 import { assertTicketsVisible, OWNER_FIELDS, publicTickets, seesAllTickets, seesTicket, ticketOwner, visibleTickets } from './ticket-visibility';
 import { tmsg } from '../i18n/msg';
 
@@ -981,7 +982,7 @@ export class PosTicketsService {
   }
 
   /** Listenin süzgeci: görünüm, arama ve kişinin görebildiği adisyonlar. */
-  private listWhere(ctx: StaffCtx, q: TicketListQueryDto): Prisma.PosTicketWhereInput {
+  private async listWhere(tx: Tx, ctx: StaffCtx, q: TicketListQueryDto): Promise<Prisma.PosTicketWhereInput> {
     // Her kelime ayrı aranır: "köşe 249" iki kelimeyi ayrı alanlarda da bulur.
     const terms = [...new Set((q.q ?? '').split(/\s+/).map((w) => w.replace(/^#/, '')).filter(Boolean))];
     const found: Prisma.PosTicketWhereInput = {
@@ -992,7 +993,7 @@ export class PosTicketsService {
       ] })),
     };
     return {
-      AND: [found, visibleTickets(ctx)],
+      AND: [found, visibleTickets(ctx), ...(q.view === 'RECENT' ? [await visibleClosed(tx, ctx)] : [])],
       branchId: ctx.branchId,
       ...(q.view === 'RECENT' ? { status: { in: ['PAID', 'CANCELLED'] }, closedAt: { gte: new Date(Date.now() - 24 * 3600_000) } } : { status: 'OPEN', deliveries: { none: {} } }),
     };
@@ -1000,7 +1001,7 @@ export class PosTicketsService {
 
   /** Listenin tamamındaki adisyon sayısı; sayfadan bağımsızdır. */
   count(ctx: StaffCtx, q: TicketListQueryDto) {
-    return this.db.run({ accountId: ctx.accountId }, async (tx) => ({ count: await tx.posTicket.count({ where: this.listWhere(ctx, q) }) }));
+    return this.db.run({ accountId: ctx.accountId }, async (tx) => ({ count: await tx.posTicket.count({ where: await this.listWhere(tx, ctx, q) }) }));
   }
 
   /** Şubenin açık adisyonları ya da bugünkü son kapananlar. */
@@ -1012,7 +1013,7 @@ export class PosTicketsService {
         ? [{ total: q.sort === 'TOTAL_DESC' ? 'desc' : 'asc' }, { [time]: 'desc' }, { id: 'asc' }]
         : [{ [time]: q.sort === 'OLDEST' ? 'asc' : 'desc' }, { id: 'asc' }];
       const rows = await tx.posTicket.findMany({
-        where: this.listWhere(ctx, q),
+        where: await this.listWhere(tx, ctx, q),
         include: TICKET_INCLUDE,
         orderBy,
         skip: q.skip ?? 0,

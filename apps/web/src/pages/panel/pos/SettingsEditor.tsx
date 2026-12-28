@@ -8,7 +8,7 @@ import { decimal, kurus } from '../../pos/drawer/types';
 import { applyProfile, profiles } from '../../../lib/registerProfiles';
 import { Box, Button, FormControlLabel, MenuItem, Stack, Switch, TextField, Typography } from '@mui/material';
 import { POS6_PATHS } from '../../pos/pos6Routes';
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useState } from 'react';
 
 import { StatusBadge } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
@@ -43,7 +43,15 @@ function EnumField<T extends string>({ label, value, options, onChange, disabled
   );
 }
 
+// Geçersiz metin son geçerli yüzdelerin kaydedilmesine yol açmamalı.
+export function useTipDraft() {
+  const [text, setText] = useState<string>();
+  const parsed = text === undefined ? undefined : parseTipPresets(text);
+  return { text, setText, problem: typeof parsed === 'string' ? parsed : null };
+}
+
 export function SettingsEditor({
+  tips: suppliedTips,
   layer,
   inherited,
   parent,
@@ -54,6 +62,7 @@ export function SettingsEditor({
 }: {
   /** Bu katmanın değiştirdiği anahtarlar. */
   layer: Layer;
+  tips?: ReturnType<typeof useTipDraft>;
   /** Üst katmanların birleşik değeri (bu katman yokken geçerli olan). */
   inherited: PosSettingsValues;
   parent: ParentLayer;
@@ -64,6 +73,8 @@ export function SettingsEditor({
   terminalRole?: TerminalRole;
 }) {
   const ds = useDs();
+  const localTips = useTipDraft();
+  const tips = suppliedTips ?? localTips;
   const known = keys ? new Set(keys) : null;
   const text = PARENT_TEXT[parent];
   const [selected, setSelected] = useState('');
@@ -74,7 +85,7 @@ export function SettingsEditor({
   const visible = SETTING_META.filter(m => (m.key === 'openingPresets' ? known?.has(m.key) : !known || known.has(m.key)) &&
     (m.key !== 'marketplaceWatch' || (terminalRole && canSell(terminalRole))) &&
     (parent === 'default' || !['mobileTips', 'breakQr', 'averageExcludesAccountAndTreat'].includes(m.key)) &&
-    (!onlyOwn || m.key in layer) && match([m.group, m.label, m.hint].join(' ')));
+    ((m.key === 'tipPresets' && tips.problem) || ((!onlyOwn || m.key in layer) && match([m.group, m.label, m.hint].join(' ')))));
   const printRows = PRINT_LINKS.filter(m => !onlyOwn && match([m.group, m.label, m.hint].join(' ')));
 
   const value = <K extends SettingKey>(k: K): PosSettingsValues[K] => (k in layer ? (layer[k] as PosSettingsValues[K]) : inherited[k]);
@@ -141,7 +152,7 @@ export function SettingsEditor({
       case 'openingPresets':
         return <OpeningAmounts label={label} value={value(k) ?? []} disabled={disabled} onChange={amounts => set(k, amounts)} />;
       case 'tipPresets':
-        return <TipPresetsField label={label} value={value('tipPresets') ?? []} disabled={disabled} onChange={(v) => set('tipPresets', v)} />;
+        return <TipPresetsField tips={tips} label={label} value={value('tipPresets') ?? []} disabled={disabled} onChange={(v) => set('tipPresets', v)} />;
       default: {
         const bk = k as Exclude<SettingKey, 'startPage' | 'afterOrder' | 'afterPayment' | 'layout' | 'autoLockSec' | 'colorRules' | 'colorBase' | 'staleMinutes' | 'defaultPaymentAmount' | 'tipPresets' | 'openingPresets'>;
         return <FormControlLabel control={<Switch checked={!!value(bk)} disabled={disabled} onChange={(e) => set(bk, e.target.checked)} />} label={label} sx={{ mr: 0 }} />;
@@ -195,7 +206,7 @@ export function SettingsEditor({
                           {!own && parent === 'default' ? translate('Varsayılan') : `${translate(origin.from)}: ${valueText(m.key, parentValue)}`}
                         </Typography>
                         {own && (
-                          <Button size="small" disabled={disabled} onClick={() => onChange(dropKey(layer, m.key))} aria-label={`${translate(m.label)}: ${translate(origin.reset)}`}>
+                          <Button size="small" disabled={disabled} onClick={() => { if (m.key === 'tipPresets') tips.setText(undefined); onChange(dropKey(layer, m.key)); }} aria-label={`${translate(m.label)}: ${translate(origin.reset)}`}>
                             {translate(origin.reset)}
                           </Button>
                         )}
@@ -266,30 +277,18 @@ function OpeningAmounts({ label, value, onChange, disabled }: { label: string; v
   </Stack>;
 }
 
-function TipPresetsField({ label, value, onChange, disabled }: { label: string; value: number[]; onChange(v: number[]): void; disabled?: boolean }) {
-  const joined = value.join(', ');
-  const [text, setText] = useState(joined);
-  const [problem, setProblem] = useState<string | null>(null);
-  useEffect(() => {
-    setText((t) => {
-      const parsed = parseTipPresets(t);
-      return Array.isArray(parsed) && parsed.join(', ') === joined ? t : joined;
-    });
-  }, [joined]);
+function TipPresetsField({ tips, label, value, onChange, disabled }: { tips: ReturnType<typeof useTipDraft>; label: string; value: number[]; onChange(v: number[]): void; disabled?: boolean }) {
+  const { text, setText, problem } = tips;
   return (
     <TextField
       size="small"
       label={label}
-      value={text}
+      value={text ?? value.join(', ')}
       disabled={disabled}
       onChange={(e) => {
         setText(e.target.value);
         const parsed = parseTipPresets(e.target.value);
-        if (typeof parsed === 'string') setProblem(parsed);
-        else {
-          setProblem(null);
-          onChange(parsed);
-        }
+        if (Array.isArray(parsed)) onChange(parsed);
       }}
       error={!!problem}
       helperText={problem ?? translate('Virgülle ayırın: 5, 10, 15')}

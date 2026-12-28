@@ -857,7 +857,7 @@ describe('seçimler, odak ve adlar', () => {
   it('sayfa çevrilince klavye odağı kaybolmaz', async () => {
     open(sunucu(many(80)));
     await pageText('1–25 / 80');
-    screen.getByLabelText('Sonraki sayfaya git').focus();
+    act(() => { screen.getByLabelText('Sonraki sayfaya git').focus(); });
     next();
     await pageText('26–50 / 80');
     // Öğeler karşılaştırılırsa hata iletisi bütün sayfayı yazmaya çalışır ve test asılır.
@@ -1215,7 +1215,7 @@ describe('açık kalanlar', () => {
   it('A3 son sayfaya geçince klavye odağı kaybolmaz', async () => {
     open(sunucu(many(40)));
     await pageText('1–25 / 40');
-    screen.getByLabelText('Sonraki sayfaya git').focus();
+    act(() => { screen.getByLabelText('Sonraki sayfaya git').focus(); });
     next();
     await pageText('26–40 / 40');
     expect(screen.getByLabelText('Sonraki sayfaya git')).toBeDisabled();

@@ -381,7 +381,7 @@ export function TicketPanel({
         </Stack>
         {!!cut?.length && (
           <Typography role="status" sx={{ fontSize: 13, fontWeight: 600, color: ds.warn, mt: -0.75, mb: 1 }}>
-            {cut.map((n) => n.name).join(', ')}: {t('bağlantı yokken uygulanmaz', 'not applied while offline')}
+            {[...new Set(cut.map((n) => n.name || t('İndirim', 'Discount')))].join(', ')}: {t('bağlantı yokken uygulanmaz', 'not applied while offline')}
           </Typography>
         )}
         <Box id={breakdownId} hidden={unverified || !breakdownOpen} sx={{ mb: 1 }}>
