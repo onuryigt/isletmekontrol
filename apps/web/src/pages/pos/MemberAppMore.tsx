@@ -98,7 +98,7 @@ function ArticleDialog({ token, id, onClose }: { token: string; id: string; onCl
               {q.data.imageUrl && <Box component="img" src={q.data.imageUrl} alt="" sx={{ width: '100%', maxHeight: '45dvh', objectFit: 'cover', borderRadius: 2 }} />}
               <Typography variant="h5" component="h1" fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>{q.data.title}</Typography>
               <Typography variant="caption" color="text.secondary">{fmtDate(q.data.publishedAt)}</Typography>
-              <Box sx={{ overflowWrap: 'anywhere', lineHeight: 1.6, '& a': { color: 'primary.main', textDecoration: 'underline' }, '& h2': { fontSize: 20 }, '& h3': { fontSize: 17 }, '& blockquote': { borderInlineStart: 3, borderColor: 'divider', paddingInlineStart: 1.5, mx: 0 } }} dangerouslySetInnerHTML={{ __html: html }} />
+              <Box sx={{ overflowWrap: 'anywhere', lineHeight: 1.6, '& a': { color: 'primary.main', textDecoration: 'underline' }, '& h2': { fontSize: 20 }, '& h3': { fontSize: 17 }, '& blockquote': { bgcolor: 'action.hover', borderRadius: 1, px: 1.5, py: 1, mx: 0 } }} dangerouslySetInnerHTML={{ __html: html }} />
             </Stack>
           )}
         </Container>
@@ -219,7 +219,7 @@ export function SuggestionBox({ token, session }: { token: string; session: stri
                 <Typography variant="body2" sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{s.message}</Typography>
                 <Typography variant="caption" color="text.secondary">{[fmtDateTime(s.createdAt), s.branchName].filter(Boolean).join(' · ')}</Typography>
                 {s.replies.map((r, i) => (
-                  <Box key={i} sx={{ mt: 1, paddingInlineStart: 1.5, borderInlineStart: 3, borderColor: 'primary.main' }}>
+                  <Box key={i} sx={{ mt: 1, px: 1.5, py: 1, borderRadius: 1, bgcolor: 'action.hover' }}>
                     <Typography variant="caption" color="text.secondary">{t('İşletmenin yanıtı')} · {fmtDateTime(r.createdAt)}</Typography>
                     <Typography variant="body2" sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{r.text}</Typography>
                   </Box>
