@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/client';
-import type { PosApi } from './posApi';
+import { createPosApi, type PosApi } from './posApi';
 import { printRequest } from './printRequest';
 
 function attempt(error: Error, lookup: () => Promise<unknown>) {
@@ -32,4 +32,41 @@ it('yetki reddinde sorgu yapmaz ve asıl uyarıyı korur', async () => {
   const { kitchenGet, result } = attempt(forbidden, async () => ({}));
   await expect(result).rejects.toBe(forbidden);
   expect(kitchenGet).not.toHaveBeenCalled();
+});
+
+it.each(['', '{"status":"PRINT', '{}', '{"clientRequestId":"başka","status":"PRINTED"}'])(
+  'başarılı HTTP yanıtı eksik veya farklı isteğe aitse doğru fişi bir kez sorgular: %s', async text => {
+    const calls: string[] = [];
+    const api = createPosApi({
+      getDeviceToken: () => null, getSessionToken: () => null,
+      fetchImpl: async (url, init) => {
+        calls.push(init?.method + ' ' + String(url).split('/pos/').pop());
+        return init?.method === 'POST' ? new Response(text)
+          : Response.json({ clientRequestId: 'fis-1', status: 'PENDING', noBridge: false });
+      },
+    });
+    await expect(printRequest(api, { kind: 'REPRINT_BILL', clientRequestId: 'fis-1' }, tr => tr, 'Sırada')).resolves.toBe('Sırada');
+    expect(calls).toEqual(['POST print/requests', 'GET print/requests/fis-1']);
+  },
+);
+
+it('sorgu da başka fişe aitse başarı göstermez', async () => {
+  const { result, kitchenPost, kitchenGet } = attempt(new ApiError(502, 'gateway'), async () => ({
+    status: 'PRINTED', clientRequestId: 'başka',
+  }));
+  await expect(result).rejects.toThrow('Teslim belirsiz. Çıktıyı kontrol edin.');
+  expect(kitchenPost).toHaveBeenCalledOnce();
+  expect(kitchenGet).toHaveBeenCalledOnce();
+});
+
+it.each([
+  [{ clientRequestId: 'fis-2', status: 'PRINTED' }, 'Fiş basıldı.'],
+  [{ noBridge: false, error: null }, 'Sırada'],
+] as const)('geçerli yanıtta ikinci bağlantı gerekmez: %j', async (reply, expected) => {
+  const kitchenPost = vi.fn().mockResolvedValue(reply);
+  const kitchenGet = vi.fn();
+  await expect(printRequest({ kitchenPost, kitchenGet } as unknown as PosApi,
+    { kind: 'REPRINT_BILL', clientRequestId: 'fis-2' }, tr => tr, 'Sırada')).resolves.toBe(expected);
+  expect(kitchenGet).not.toHaveBeenCalled();
+  expect(kitchenPost).toHaveBeenCalledOnce();
 });

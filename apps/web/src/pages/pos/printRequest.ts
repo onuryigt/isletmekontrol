@@ -2,19 +2,23 @@ import { ApiError } from '../../api/client';
 import { UserError } from '../../lib/userError';
 import type { PosApi } from './posApi';
 
-type Reply = { status?: string; error?: string | null; errorCode?: string | null; noBridge?: boolean };
+type Reply = { clientRequestId?: string; status?: string; error?: string | null; errorCode?: string | null; noBridge?: boolean };
 type Translate = (tr: string, en: string) => string;
 
 // Yanıt kaybolduğunda iş yazıcıya ulaşmış olabilir. Yeni bir baskı önermeden önce çıktıyı kontrol ettir.
 export async function printRequest(api: PosApi, body: { clientRequestId: string; kind: string; ticketId?: string; printerId?: string; message?: string; tableId?: string }, tr: Translate, queued: string) {
   const uncertain = () => new UserError(tr('Teslim belirsiz. Çıktıyı kontrol edin.', 'Delivery uncertain. Check the printout.'));
-  let result: Reply;
+  // Eski sunucular kimlik döndürmeyebilir. Varsa yalnız bizim isteğimizi kabul et.
+  const wrongId = (reply: Reply) => reply.clientRequestId !== undefined && reply.clientRequestId !== body.clientRequestId;
+  let result: Reply | undefined;
   try {
     result = await api.kitchenPost<Reply>('print/requests', body);
   } catch (error) {
-    const lost = error instanceof TypeError || (error instanceof ApiError &&
+    const lost = error instanceof TypeError || error instanceof SyntaxError || (error instanceof ApiError &&
       (error.status === 0 || error.status === 408 || error.status >= 500));
     if (!lost) throw error;
+  }
+  if (!result || wrongId(result) || (!result.status && !result.errorCode && !result.error && result.noBridge === undefined)) {
     try {
       result = await api.kitchenGet<Reply>('print/requests/' + encodeURIComponent(body.clientRequestId));
     } catch {
@@ -22,7 +26,7 @@ export async function printRequest(api: PosApi, body: { clientRequestId: string;
       throw uncertain();
     }
   }
-  if (!result || result.errorCode === 'DELIVERY_UNKNOWN') throw uncertain();
+  if (!result || wrongId(result) || result.errorCode === 'DELIVERY_UNKNOWN') throw uncertain();
   if (result.status === 'CANCELLED') throw new UserError(tr('Baskı iptal edildi.', 'Printing cancelled.'));
   if (result.status !== 'FAILED' && (result.noBridge || result.errorCode === 'NO_BRIDGE')) {
     throw new UserError(body.kind === 'REPRINT_BILL'
