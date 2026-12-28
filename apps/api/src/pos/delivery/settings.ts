@@ -20,6 +20,7 @@ import type { SalesCounter } from '../qr/sales-counter.dto';
 import type { KioskSettings } from '../qr/kiosk-settings.dto';
 import { COMMISSION_PLATFORMS, commissionOf, setCommission } from './commission';
 import { CARRIERS, BranchDto, MenuContentDto, MenuDto, PlatformDto, PREP_MINUTES, PriceDto, PROVIDERS, QrItemDto } from './delivery.dto';
+import { requirePosAddon } from '../branch-availability';
 import { Connection, connectionId, DeliveryDrivers, Scope, serverWatchEnabled } from './drivers';
 
 export type BranchScope = Scope & { businessId: string; timezone: string; /** İş günü kayması (dakika); yoksa gün gece yarısı döner. */ dayShift?: number };
@@ -152,6 +153,8 @@ export async function change(tx: Tx, s: BranchScope, dto: BranchDto | PriceDto |
       return { ok: true };
     }
     if ('platform' in dto) {
+      // Bağlantıyı kapatmak ve ayarını saklamak her zaman serbesttir; açmak modül ister.
+      if (dto.enabled && COMMISSION_PLATFORMS.includes(dto.platform)) await requirePosAddon(tx, s.accountId, s.branchId, 'CHANNELS');
       const { key, ...rest } = dto;
       if (CARRIERS.includes(dto.platform) && cfg.platforms[dto.platform]?.remoteBranch !== dto.remoteBranch &&
           await tx.posDelivery.findFirst({ where: { branchId: s.branchId, courier: dto.platform, completedAt: null }, select: { id: true } })) {
@@ -197,6 +200,7 @@ export async function change(tx: Tx, s: BranchScope, dto: BranchDto | PriceDto |
         await requireRetest(tx, s, dto.platform);
       cfg.platforms[dto.platform] = connection;
     } else {
+      await requirePosAddon(tx, s.accountId, s.branchId, 'QR');
       checkMenuContent(s, dto, defs, cfg.qr);
       cfg.qr = mergeMenu(cfg.qr, dto);
     }
@@ -207,6 +211,7 @@ export async function toggle(tx: Tx, s: BranchScope, platform: string, enabled: 
   const cfg = await settings(tx, s, true);
   const c = cfg.platforms[platform];
   if (!PROVIDERS.includes(platform) || !c) throw new BadRequestException('Önce bağlantı ayarlarını tamamlayın.');
+  if (enabled && COMMISSION_PLATFORMS.includes(platform)) await requirePosAddon(tx, s.accountId, s.branchId, 'CHANNELS');
   if (enabled && !await drivers.provider(s, c).test()) throw new BadRequestException('Bağlantı sınaması başarısız.');
   if (c.enabled !== enabled && marketplaces.includes(platform)) await requireRetest(tx, s, platform);
   // Reopening a channel must not silently restart background polling.

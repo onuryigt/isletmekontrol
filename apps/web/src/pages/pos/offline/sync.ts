@@ -290,6 +290,7 @@ export function lineMapFor(
     return map;
   }
   if (duplicate || !prev || !Array.isArray(prev.lines) || !Array.isArray(next.lines) || prev.version !== next.version - 1) return {};
+  if (cmd.customItem) return {}; // Katalog kimliği yok. Yalnız addedLineIds güvenilir.
   return mapAddedLines(prev, next, cmd, opId);
 }
 

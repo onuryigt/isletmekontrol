@@ -41,9 +41,9 @@ const yayimlanan = kok => fs.readdirSync(kok, { recursive: true }).filter(f => /
 const gorunen = h => [h.replace(/<(script|style)\b[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]+>/g, ' '), ...[...h.matchAll(/\b(?:content|alt|aria-label|title|placeholder|value)="([^"]*)"/g)].map(x => x[1])].join('\n');
 /* Kendi fiyatlarımız hesaplayıcının dosyasından okunur; toplamlar sayfalarda yazdığı gibi eklenir. */
 const F = vm.runInNewContext(fs.readFileSync(__dirname + '/../dosya/fiyat.js', 'utf8').match(/const FIYAT = (\{[\s\S]*?\});/)[1].replace(/^/, '(') + ')');
-const TUTAR = [F.tek, F.cok, F.fazla, ...Object.values(F.modul), 1770, 2060, 2124, 2130, 2470, 6280];
+const TUTAR = [F.tek, F.cok, F.fazla, ...Object.values(F.modul), 1188, 1280, 1350, 1690, 3160];
 const SAYI = new RegExp(`(?<![\\d.,])(?:${[...new Set(TUTAR.flatMap(n => [String(n), n.toLocaleString('tr-TR')]))].join('|').replace(/\./g, '\\.')})(?!\\d|[.,]\\d)`, 'g');
-const SOZ = /data-f=|billing\/plans|fiyat\.js|monthlyPerBranch|\+ KDV|bedava|[Kk]urulum ücreti|şube başına ayda|ayda (?:<[^>]*>)?₺|sayısı (?:fiyatı|ücreti|tutarı) |temel paket ucuzlar|ücreti düşer|Tek şube, (?:aylık|KDV)|data-sube|data-mod/;
+const SOZ = /data-f=|billing\/plans|fiyat\.js|monthlyPerBranch|\+ KDV|bedava|[Kk]urulum ücreti|şube başına ayda|ayda (?:<[^>]*>)?₺|sayısı (?:fiyatı|ücreti|tutarı) |standart abonelik ucuzlar|ücreti düşer|Tek şube, (?:aylık|KDV)|data-sube|data-mod/;
 /* Aynı sayının örnek satış ve üretim rakamı olarak geçtiği yerler. */
 const ORNEK = { gelistirici: ['190', '190'], 'menu-ve-kampanya': ['240'], 'pastane-firin': ['240', '240'] };
 const fiyatlar = kok => yayimlanan(kok).flatMap(([f, m]) => {
@@ -54,11 +54,11 @@ const fiyatlar = kok => yayimlanan(kok).flatMap(([f, m]) => {
 });
 
 test('fiyat gizliyken yayımlanan hiçbir dosyada kendi fiyatımız yoktur', async () => {
-  assert.equal(S.fiyatGoster, false); assert.equal(TUTAR.length, 18);
+  assert.equal(S.fiyatGoster, false); assert.equal(TUTAR.length, 16);
   assert.deepEqual(fiyatlar(t + '/site'), []);
   for (const s of [yeni, kapali]) {
     const m = (await s.al('/fiyatlar')).m, govde = m.slice(m.indexOf('<main'), m.indexOf('</main>'));
-    assert.doesNotMatch(govde, /<(?:form|input|button)\b|₺/); assert.equal([...govde.matchAll(/<a class="(?:tut|dug)" href="mailto:destek@roofpos\.com\?subject=[^"]+"[^>]*>Bize yazın<\/a>/g)].length, 11);
+    assert.doesNotMatch(govde, /<(?:form|input|button)\b|₺/); assert.equal([...govde.matchAll(/<a class="(?:tut|dug)" href="mailto:destek@roofpos\.com\?subject=[^"]+"[^>]*>Bize yazın<\/a>/g)].length, 10);
     for (const ad of Object.keys(F.modul)) { const [, b, k] = fs.readFileSync(__dirname + '/../kaynak/fiyatlar.html', 'utf8').match(new RegExp(`data-mod="${ad}"[^>]*><span><b>(.*?)</b><small>(.*?)</small>`)); assert.ok(govde.includes(`<b>${b}</b><small>${k}</small>`), b); }
     for (const a of ['', 'kafe', 'bar', 'sorular', 'stok-recete', 'fast-food']) assert.match((await s.al('/' + a)).m, /<a [^>]*href="mailto:destek@roofpos\.com\?subject=Roof%20POS%20fiyat%C4%B1"[^>]*>[Bb]ize yazın<\/a>/, a);
   }
@@ -70,7 +70,7 @@ test('fiyatGoster true olunca fiyatlı site ve hesaplayıcı geri gelir', async 
     const bul = fiyatlar(f + '/site').join('\n'); // aynı tarayıcı fiyatlı sitede her birini yakalar
     for (const n of TUTAR) assert.match(bul, new RegExp(`: ${n.toLocaleString('tr-TR').replace('.', '\\.')}(\n|$)`), String(n));
     const m = (await s.al('/fiyatlar')).m; assert.match(m, /2<\/span> ay bedava/); assert.match(m, /data-sube="1"/); assert.equal((await s.al(m.match(/\/varlik\/\w+\/fiyat\.js/)[0])).kod, 200);
-    assert.match((await s.al('/')).m, /Kasa dahil ayda <span data-f="toplam">₺1\.770/); assert.match((await s.al('/')).m, /Kurulum ücreti yok/); assert.match(fs.readFileSync(`${f}/site/varlik/${m.match(/varlik\/(\w+)/)[1]}/site.js`, 'utf8'), /billing\/plans/);
+    assert.match((await s.al('/')).m, /Kasa dahil ayda <span data-f="tek">₺990/); assert.match((await s.al('/')).m, /Kurulum ücreti yok/); assert.match(fs.readFileSync(`${f}/site/varlik/${m.match(/varlik\/(\w+)/)[1]}/site.js`, 'utf8'), /billing\/plans/);
   } finally { await s.kapat(); fs.rmSync(f, { recursive: true }); }
 });
 

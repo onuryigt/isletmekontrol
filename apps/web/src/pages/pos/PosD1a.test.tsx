@@ -171,6 +171,35 @@ describe('PIN ekranı (D1-11)', () => {
 });
 
 describe('⋮ menü ve durum (D1-3, D1-15)', () => {
+  it.each([false, true])('kasa menüsünden zayi kaydı açar, satış adisyonu oluşturmaz (oturum kesildi: %s)', async expired => {
+    const s = server();
+    const ops = opsOf({ waste: true });
+    ops.reasons.WASTE = [{ name: 'Döküldü', needsNote: false }];
+    const post = vi.fn((_request: FakeRequest) => expired
+      ? reply(401, { statusCode: 401, code: 'POS_SESSION_REQUIRED', message: 'Oturum sona erdi' })
+      : ({ ticketId: 't', number: 42, amount: 1500, count: 1, duplicate: false,
+      undoUntil: new Date(Date.now() + 1800000).toISOString() }));
+    renderPos({ ...s.routes, 'GET /pos/terminal/ops': ops, 'POST /pos/waste': post });
+    await userEvent.click(await screen.findByRole('button', { name: 'Diğer işlemler' }));
+    await userEvent.click(await screen.findByText('Zayi kaydı'));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Zayi kaydı' }));
+    await userEvent.click(await dialog.findByText('Çay'));
+    await userEvent.click(await screen.findByRole('button', { name: /^Ekle/ }));
+    await userEvent.click(await dialog.findByText('Sebep seç (1)'));
+    await userEvent.click(await screen.findByText('Döküldü'));
+    await userEvent.click(screen.getByText('Zayi kaydet'));
+    if (expired) {
+      await screen.findByRole('heading', { name: 'Kim satış yapıyor?' });
+      expect(sessionStorage.getItem(POS_SESSION_KEY)).toBeNull();
+      const saved = JSON.parse(sessionStorage.getItem('pos:waste:' + terminal.id + ':' + session.staff.membershipId) ?? '{}');
+      expect(saved.pending.clientOpId).toEqual(expect.any(String));
+      expect(saved.pending.clientOpId).toBe(post.mock.calls[0][0].body.clientOpId);
+    } else await dialog.findByText(/Zayi kaydedildi/);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post.mock.calls[0][0].body).toMatchObject({ items: [{ menuItemId: ITEM_CAY, quantity: 1 }], reason: 'Döküldü' });
+    expect(s.commands).toHaveLength(0);
+  });
+
   it('yetkiyle süzülür; Esc kapatır ve odak düğmeye döner; Panele dön', async () => {
     renderPos({ ...server().routes, 'GET /pos/terminal/ops': opsOf({ viewClosedTickets: true, viewPastTickets: true }) });
     const more = await screen.findByRole('button', { name: 'Diğer işlemler' });
@@ -1510,5 +1539,39 @@ describe('adisyon geçmişi kapsamı', () => {
     expect([q.has('from'), q.has('to'), q.get('method')]).toEqual([false, false, PM_MEAL]);
     expect(dlg.querySelector('input[type=date]')).toBeNull();
     expect(window.location.search).not.toMatch(/bas=|bit=/);
+  });
+});
+
+describe('Menü dışı satış', () => {
+  it('menü dışı ürün varsayılan olarak kapalı', async () => {
+    renderPos(server().routes);
+    await screen.findByRole('button', { name: /^Çay,/ });
+    await userEvent.click(screen.getByRole('button', { name: 'Diğer işlemler' }));
+    expect(within(await screen.findByRole('menu')).queryByText('Menü dışı ürün')).toBeNull();
+  });
+
+  it('menü dışı ürün KDV ve satır sınırıyla bir kez gönderilir', async () => {
+    const s = server({ cfg: cfgOf({ customItems: true }) });
+    renderPos(s.routes);
+    await screen.findByRole('button', { name: /^Çay,/ });
+    await userEvent.click(screen.getByRole('button', { name: 'Diğer işlemler' }));
+    await userEvent.click(await screen.findByText('Menü dışı ürün'));
+    const box = within(await screen.findByRole('dialog', { name: 'Menü dışı ürün' }));
+    const change = (field: string, value: string) => fireEvent.change(box.getByLabelText(field), { target: { value } });
+    const add = box.getByRole('button', { name: /^Ekle/ });
+    change('Ürün adı', ' Özel Pasta ');
+    change('KDV dahil fiyat', '50,25');
+    change('Adet', '2');
+    expect(add).toBeDisabled();
+    fireEvent.click(box.getByRole('button', { name: '%10' }));
+    expect(add).toHaveTextContent('100,50');
+    change('KDV dahil fiyat', '500000,01');
+    expect(add).toBeDisabled();
+    change('KDV dahil fiyat', '50,25');
+    change('Not', 'Mumlu');
+    await act(async () => { fireEvent.click(add); fireEvent.click(add); });
+    await waitFor(() => expect(s.commands).toHaveLength(1));
+    expect(s.commands[0].body).toMatchObject({ type: 'ADD_ITEM', customItem: { name: 'Özel Pasta', price: 5025, taxRateBp: 1000 }, quantity: 2, note: 'Mumlu' });
+    expect(s.commands[0].body).not.toHaveProperty('menuItemId');
   });
 });

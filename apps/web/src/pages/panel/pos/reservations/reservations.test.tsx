@@ -31,7 +31,7 @@ const suggest = { startsAt: '', endsAt: '', tables, suggested: [M2] };
 
 function open(routes: Record<string, Route>, permissions: Record<string, Scope> = { POS_RESERVATION: 'ACCOUNT', POS_GUEST_HISTORY: 'ACCOUNT', POS_MANAGE: 'ACCOUNT' }) {
   const a = ownerAccess();
-  const access = { ...a, permissions: { ...a.permissions, ...permissions }, modules: { POS: true } } as MyAccess;
+  const access = { ...a, permissions: { ...a.permissions, ...permissions }, modules: { POS: true, RESERVATION: true } } as MyAccess;
   return renderApp(PATH, {
     token: 'tok', accountId: ACCOUNT_ID,
     routes: { ...signedInRoutes(access), 'GET /me/branches': [{ id: BRANCH_ID, name: 'Kadıköy', businessId: BUSINESS_ID, businessName: 'Yılmaz Kafe' }], [`POST ${K}/suggest`]: suggest, ...routes },

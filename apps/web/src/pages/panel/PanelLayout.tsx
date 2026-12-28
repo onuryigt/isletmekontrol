@@ -564,7 +564,9 @@ export function navFor(access: MyAccess | undefined): { groups: NavView[]; locke
   const locked = canEnable
     ? NAV.flatMap((n) => {
         const key = n.permission ?? n.anyOf?.[0];
-        const module = key && modelAllows(access, n.models) && !visible(n) ? moduleBlocking(access, key) : undefined;
+        // Yemek platformları satışa kapalı başlar; menüde "Ekle" diye önerilmez.
+        const extra = n.needsModule === 'QR' && !moduleOn(access, 'QR') ? n.needsModule : undefined;
+        const module = key && modelAllows(access, n.models) && !visible(n) ? moduleBlocking(access, key) ?? extra : undefined;
         if (!module || seen.has(module)) return [];
         seen.add(module);
         return [{ ...n, module }];

@@ -1,6 +1,6 @@
 ---
 baslik: Roof POS: kafe ve restoran için kasa programı
-aciklama: Siparişi masada alın, mutfağa gönderin, hesabı kapatın.<!--fiyatli--> Tek şube, kasa dahil ayda ₺1.770 + KDV.<!--fiyatsiz--> Garson telefonu, mutfak ekranı, stok ve vardiya aynı yerde.<!--/fiyat--><!--kayitli--> 14 gün ücretsiz, kart bilgisi istenmez.
+aciklama: Siparişi masada alın, mutfağa gönderin, hesabı kapatın.<!--fiyatli--> Tek şube, kasa dahil ayda ₺990 + KDV.<!--fiyatsiz--> Garson telefonu, mutfak ekranı, stok ve vardiya aynı yerde.<!--/fiyat--><!--kayitli--> 14 gün ücretsiz, kart bilgisi istenmez.
 betik<!--kayitsiz-->
 betik<!--/kayit-->: ek.js
 ---
@@ -10,7 +10,7 @@ betik<!--/kayit-->: ek.js
     <div class="soz">
       <p>Siparişi masada alın, mutfağa gönderin, hesabı kapatın.</p>
       <p class="eylem"><a class="dug" href="https://app.roofpos.com/kayit">14 gün ücretsiz deneyin</a>{{goster}}</p>
-      <p class="tutar"><!--fiyatli-->Bir şube için <a href="#fiyat">ayda <span data-f="toplam">₺1.770</span></a>, KDV hariç. Kart bilgisi istenmez.<!--fiyatsiz-->Fiyat için {{yaz bize yazın}}.<!--/fiyat--></p>
+      <p class="tutar"><!--fiyatli-->Bir şube için <a href="#fiyat">ayda <span data-f="tek">₺990</span></a>, KDV hariç. Kart bilgisi istenmez.<!--fiyatsiz-->Fiyat için {{yaz bize yazın}}.<!--/fiyat--></p>
     </div>
   </div>
   {{resim 01-kasa-genis | Kafe tezgâhında satış ekranı açık kasa, fiş yazıcısı ve bir fincan kahve | 100vw}}
@@ -182,17 +182,17 @@ betik<!--/kayit-->: ek.js
 <section class="fiyat" id="fiyat" aria-labelledby="fiyat-b">
   <div class="kap ikili">
     <div>
-      <h2 id="fiyat-b"><!--fiyatli-->Kasa dahil ayda <span data-f="toplam">₺1.770</span></h2>
-      <p>Tek şube için, KDV hariç. Kurulum ücreti yok. Personel sayısı fiyatı değiştirmez.</p><!--fiyatsiz-->Kasa için temel paket ve iki modül yeter</h2>
+      <h2 id="fiyat-b"><!--fiyatli-->Kasa dahil ayda <span data-f="tek">₺990</span></h2>
+      <p>Tek şube için, KDV hariç. Kurulum ücreti yok. Personel sayısı fiyatı değiştirmez.</p><!--fiyatsiz-->Kasa için standart abonelik yeter</h2>
       <p>Fiyatları henüz yayımlamadık. Şube sayınızı ve istediğiniz modülleri yazın, yanıtlayalım.</p>
       <p class="eylem">{{yaz Bize yazın | dug}}</p><!--/fiyat-->
     </div>
     <div><dl>
-      <div><dt>Temel paket<small>Vardiya, puantaj ve izin</small></dt><!--fiyatli--><dd data-f="tek">₺990</dd><!--fiyatsiz--><!--/fiyat--></div>
-      <div><dt>Satış ve kasa<small>Satış raporları ve günlük ciro</small></dt><!--fiyatli--><dd data-f="sales">₺290</dd><!--fiyatsiz--><!--/fiyat--></div>
-      <div><dt>Satış ekranı<small>Masalar, garson telefonu ve mutfak ekranı</small></dt><!--fiyatli--><dd data-f="pos">₺490</dd><!--fiyatsiz--><!--/fiyat--></div>
+      <div><dt>Standart abonelik<small>Satış ekranı, masalar, garson telefonu, mutfak ekranı, kasa, raporlar ve vardiya</small></dt><!--fiyatli--><dd data-f="tek">₺990</dd><!--fiyatsiz--><!--/fiyat--></div>
+      <div><dt>Stok isterseniz<small>Reçete, sayım ve satın alma</small></dt><!--fiyatli--><dd>+<span data-f="stock">₺360</span></dd><!--fiyatsiz--><!--/fiyat--></div>
+      <div><dt>QR menü ve kiosk isterseniz<small>Misafir telefonundan ya da kiosktan sipariş verir</small></dt><!--fiyatli--><dd>+<span data-f="qr">₺190</span></dd><!--fiyatsiz--><!--/fiyat--></div>
     </dl>
-    <p class="istege">Stok, gider ve sadakat gibi modüller isteğe bağlıdır. <a href="fiyatlar.html"<!--fiyatli-->>Kendi fiyatınızı hesaplayın</a><!--fiyatsiz-->>Bütün modüller</a><!--/fiyat--></p></div>
+    <p class="istege">Gider ve sadakat gibi modüller de isteğe bağlıdır. <a href="fiyatlar.html"<!--fiyatli-->>Kendi fiyatınızı hesaplayın</a><!--fiyatsiz-->>Bütün modüller</a><!--/fiyat--></p></div>
   </div>
 </section>
 

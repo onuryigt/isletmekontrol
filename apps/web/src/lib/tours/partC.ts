@@ -235,7 +235,7 @@ const QR: TourDef[] = [
     path: '/panel/satis-ekrani/paket/menu',
     section: tx('QR ve müşteri'),
     summary: tx('QR menüyü yayınlayın, ürünleri düzenleyin, masa kodlarını indirin.'),
-    permission: 'POS_MANAGE',
+    permission: 'POS_MANAGE', needsModule: 'QR',
     steps: [
       { target: anchor('c-paket-sube'), title: tx('Şubeyi seçin'), text: tx('QR menü ayarları şube şube tutulur.') },
       { target: anchor('c-qr-secenekler'), optional: true, title: tx('Menü seçenekleri'), text: tx('Yayında, masadan sipariş, garson çağırma, fiyatları göster ve kiosk siparişlerini buradan açıp kapatın.') },

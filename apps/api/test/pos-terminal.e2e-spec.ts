@@ -66,11 +66,11 @@ describe('POS-1 terminal ve PIN', () => {
     await api(A).delete(`/pos/terminals/${t.id}`).expect(200);
   });
 
-  it('modüller sayfasında POS, Satış ve kasaya bağlı ve fiyatıyla görünür', async () => {
+  it('modüller sayfasında POS standart abonelikte, ek ücretsiz görünür', async () => {
     const mods = await api(A).get('/modules').expect(200);
     const pos = (mods.body.items ?? mods.body).find((m: any) => m.key === 'POS');
     expect(pos).toMatchObject({ label: 'Satış ekranı', category: 'sales', requires: ['SALES'] });
-    expect(pos.monthlyPerBranchKurus).toBeGreaterThan(0);
+    expect(pos.monthlyPerBranchKurus).toBe(0);
   });
 
   it('eşleme kodu bir kez ve süresinde geçer; kaldırılan terminalin anahtarı düşer', async () => {

@@ -925,6 +925,7 @@ const dict: Dictionary = {
   'Hesap, şube, kasa ya da cihaz kurulumu.': 'Configuración de cuenta, sucursal, caja o dispositivo.',
   'Hesaptaki herkes burada: rolü, şubesi ve davet durumu.': 'Aquí están todas las personas de la cuenta: rol, sucursal y estado de la invitación.',
   'Hızlı': 'Rápido',
+  'Menü dışı ürün satışı': 'Venta de productos fuera de carta',
   'Hızlı (masasız) satış': 'Venta rápida (sin mesa)',
   'Hızlı ödeme düğmeleri': 'Botones de pago rápido',
   'Hızlı satış': 'Venta rápida',

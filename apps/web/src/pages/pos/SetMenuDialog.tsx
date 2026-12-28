@@ -61,6 +61,7 @@ export interface SetMenuDialogProps {
   item: SaleItem;
   groups: GroupMap;
   notePresets: { id: string; text: string }[];
+  notePlaceholder?: string;
   mode: 'add' | 'edit';
   initial?: { selection?: SetSelection; note?: string | null; quantity?: number };
   lastChoice?: SelectionPayload | null;
@@ -74,7 +75,7 @@ export interface SetMenuDialogProps {
   onSubmit(r: SetMenuDialogResult): void;
 }
 
-export function SetMenuDialog({ item, groups, notePresets, mode, initial, lastChoice, busy, error, keepOpen, onKeepOpen, flash, onClose, onSubmit }: SetMenuDialogProps) {
+export function SetMenuDialog({ item, groups, notePresets, notePlaceholder, mode, initial, lastChoice, busy, error, keepOpen, onKeepOpen, flash, onClose, onSubmit }: SetMenuDialogProps) {
   const ds = useDs();
   const ring = useFocusRing();
   const theme = useTheme();
@@ -252,7 +253,7 @@ export function SetMenuDialog({ item, groups, notePresets, mode, initial, lastCh
         ) : (
           <Summary item={item} steps={steps} sel={sel} groups={groups} states={v.states} onEdit={setStepIdx}>
             <Box sx={{ bgcolor: ds.surface, border: `1px solid ${ds.line}`, borderRadius: '12px', p: 1.5 }}>
-              <NoteField value={note} onChange={setNote} presets={notePresets} />
+              <NoteField placeholder={notePlaceholder} value={note} onChange={setNote} presets={notePresets} />
             </Box>
           </Summary>
         )}

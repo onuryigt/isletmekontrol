@@ -1,3 +1,4 @@
+import { requirePosAddon } from '../branch-availability';
 import { Body, Controller, Get, Param, ParseUUIDPipe, Put } from '@nestjs/common';
 import type { Access } from '../../access/access';
 import { CurrentAccess, RequirePermission } from '../../common/decorators';
@@ -14,7 +15,11 @@ const Branch = () => Param('branchId', new ParseUUIDPipe());
 export class KioskSettingsController {
   constructor(private db: PrismaService) { }
   private run<T>(access: Access, id: string, fn: (tx: Tx, s: BranchScope) => Promise<T>) {
-    return this.db.run(access, async tx => fn(tx, await adminScope(tx, access, id)));
+    return this.db.run(access, async tx => {
+      const s = await adminScope(tx, access, id);
+      await requirePosAddon(tx, s.accountId, s.branchId, 'QR');
+      return fn(tx, s);
+    });
   }
   @Get()
   read(@CurrentAccess() a: Access, @Branch() id: string) { return this.run(a, id, readKiosk); }
