@@ -2049,6 +2049,17 @@ const dict: Dictionary = {
   'Zaten var': 'Bereits vorhanden',
   'Zemin': 'Hintergrund',
   'Zil numarası': 'Pager-Nummer',
+  'Adisyon seç': 'Belege auswählen',
+  'En eskiden başla': 'Älteste zuerst',
+  'Yalnızca en eski 500 borç gösteriliyor.': 'Nur die 500 ältesten offenen Posten werden angezeigt.',
+  'Borç kaydı': 'Offener Posten',
+  'Seçim sırasına göre tahsil edilir.': 'Zahlungen werden in der Reihenfolge der Auswahl zugeordnet.',
+  'Borçla eşleştirildi': 'Verrechnet',
+  'Eşleştirme doğrulanamadı. Açık borçları kontrol edin.': 'Zuordnung nicht bestätigt. Offene Posten prüfen.',
+  'Önceden ödenen tutar': 'Bereits bezahlt',
+  'Eşleştirme bakiyeyi değiştirmez. Yeni ödeme alınmaz.': 'Der Saldo bleibt gleich. Es wird keine neue Zahlung eingezogen.',
+  'Seçilen borçlarla eşleştir': 'Mit ausgewählten Posten verrechnen',
+  'En eskiden başlayarak eşleştir': 'Älteste Posten zuerst verrechnen',
 };
 
 export default dict;

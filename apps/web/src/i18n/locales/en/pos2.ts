@@ -2049,6 +2049,17 @@ const dict: Dictionary = {
   'Zaten var': 'Already exists',
   'Zemin': 'Background',
   'Zil numarası': 'Pager number',
+  'Adisyon seç': 'Select tickets',
+  'En eskiden başla': 'Oldest first',
+  'Yalnızca en eski 500 borç gösteriliyor.': 'Only the 500 oldest debts are shown.',
+  'Borç kaydı': 'Debt entry',
+  'Seçim sırasına göre tahsil edilir.': 'Payments follow the selection order.',
+  'Borçla eşleştirildi': 'Applied to debt',
+  'Eşleştirme doğrulanamadı. Açık borçları kontrol edin.': 'Could not confirm allocation. Check open debts.',
+  'Önceden ödenen tutar': 'Previously paid',
+  'Eşleştirme bakiyeyi değiştirmez. Yeni ödeme alınmaz.': 'Allocation does not change the balance or collect a new payment.',
+  'Seçilen borçlarla eşleştir': 'Apply to selected debts',
+  'En eskiden başlayarak eşleştir': 'Apply to oldest debt first',
 };
 
 export default dict;

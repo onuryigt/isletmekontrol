@@ -2049,6 +2049,17 @@ const dict: Dictionary = {
   'Zaten var': 'موجود بالفعل',
   'Zemin': 'الخلفية',
   'Zil numarası': 'رقم جهاز النداء',
+  'Adisyon seç': 'اختيار الفواتير',
+  'En eskiden başla': 'الأقدم أولاً',
+  'Yalnızca en eski 500 borç gösteriliyor.': 'تظهر أقدم 500 مديونية فقط.',
+  'Borç kaydı': 'سجل الدين',
+  'Seçim sırasına göre tahsil edilir.': 'يُوزّع المبلغ حسب ترتيب الاختيار.',
+  'Borçla eşleştirildi': 'تمت التسوية',
+  'Eşleştirme doğrulanamadı. Açık borçları kontrol edin.': 'تعذر تأكيد التسوية. راجع الديون المفتوحة.',
+  'Önceden ödenen tutar': 'المبلغ المدفوع مسبقاً',
+  'Eşleştirme bakiyeyi değiştirmez. Yeni ödeme alınmaz.': 'لا يتغير الرصيد ولا تُحصّل دفعة جديدة.',
+  'Seçilen borçlarla eşleştir': 'تسوية الديون المحددة',
+  'En eskiden başlayarak eşleştir': 'تسوية أقدم الديون أولاً',
 };
 
 export default dict;
