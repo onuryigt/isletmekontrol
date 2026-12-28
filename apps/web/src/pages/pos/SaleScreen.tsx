@@ -193,10 +193,10 @@ export function SaleScreen({
   const onResultRef = useRef<(cmd: TicketCommand, res: TicketResult) => void>(() => undefined);
   const ticketOpts = useMemo(() => ({ ...(retryDelays ? { retryDelays } : {}), onResult: (cmd: TicketCommand, res: TicketResult) => onResultRef.current(cmd, res), onLocalPrint: (text: string) => setNotice({ severity: 'warning', text }) }), [retryDelays]);
   const ticket = useTicket(api, itemMap, ticketOpts, groupMap, initialTicket);
-  // Geçici ayar hatasında rolü sunucu denetler. Yerel tahsilat için yetki gerekir.
+  // Geçici sunucu hatasında sonucu belirsiz ödemeyi yerel ödeme gibi kaydetme.
   const directServer = opsState.canRetry && online && rt.hub.route !== 'hub' && !ticket.queued && !ticket.server?.localOnly;
-  const restricted = opsState.ops?.restrictedPaymentMethodIds ?? opsState.paymentRestrictions;
-  const waitingForAccess = opsState.supported && !opsState.ops && !directServer;
+  const restricted = opsState.paymentRestrictions;
+  const waitingForAccess = restricted == null;
   const methods = useMemo(() => {
     if (waitingForAccess) return [];
     if (!restricted?.length) return allMethods;
