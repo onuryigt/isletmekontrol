@@ -416,7 +416,7 @@ function KeypadEntry({ label, value, onChange, onKey, suffix, error, quick }: { 
         autoComplete="off"
         error={!!error}
         helperText={error ?? ' '}
-        slotProps={{ htmlInput: { inputMode: touchKeyboardDevice() ? 'none' : 'decimal', style: { fontSize: 24, fontWeight: 600, height: 40 } }, input: { endAdornment: <Box sx={{ ml: 1, color: ds.ink3, fontSize: 20 }}>{suffix}</Box> } }}
+        slotProps={{ htmlInput: { 'data-decimal': '', inputMode: touchKeyboardDevice() ? 'none' : 'decimal', style: { fontSize: 24, fontWeight: 600, height: 40 } }, input: { endAdornment: <Box sx={{ ml: 1, color: ds.ink3, fontSize: 20 }}>{suffix}</Box> } }}
       />
       {quick && <Box sx={{ mb: 1.5 }}>{quick}</Box>}
       <Numpad label={`${label} tuş takımı`} onKey={onKey} compact={SHORT} />
@@ -605,7 +605,7 @@ export function PriceDialog({
               error={(text.trim() !== '' && price === null) || (tried && invalid)}
               helperText={text.trim() !== '' && price === null ? 'Fiyatı yazın (ör. 45 ya da 42,50).' : same ? 'Fiyat aynı.' : drop ? `−${fmtMoney(drop)} (%${dropPercent}) düşüş` : multi && changing.length ? `${changing.length} kalem değişecek${drops.length ? ` · toplam −${fmtMoney(dropAmount)}` : ''}` : ' '}
               onFocus={(e) => e.target.select()}
-              slotProps={{ htmlInput: { inputMode: touchKeyboardDevice() ? 'none' : 'decimal', style: { fontSize: 24, fontWeight: 600, height: 40 } }, input: { endAdornment: <Box sx={{ ml: 1, color: ds.ink3, fontSize: 20 }}>₺</Box> } }}
+              slotProps={{ htmlInput: { 'data-decimal': '', inputMode: touchKeyboardDevice() ? 'none' : 'decimal', style: { fontSize: 24, fontWeight: 600, height: 40 } }, input: { endAdornment: <Box sx={{ ml: 1, color: ds.ink3, fontSize: 20 }}>₺</Box> } }}
             />
             <Numpad label="Fiyat tuş takımı" onKey={(k) => setText((t) => applyKey(t, k, 9))} compact={SHORT} />
           </Box>

@@ -89,6 +89,11 @@ export function PaymentDialog({
   const { t } = useLanguage();
   const s: PayStep | null = step ?? (legacyMethod ? { method: legacyMethod, amount: legacyTotal ?? 0, mode: 'FULL', remaining: legacyTotal ?? 0, tip: 0 } : null);
   const [text, setText] = useState('');
+  const [pasteRejected, setPasteRejected] = useState(false);
+  function changeCash(value: string) {
+    if (value.trim()) setPasteRejected(false);
+    setText(value);
+  }
   const [submitting, setSubmitting] = useState(false);
   const submitLock = useRef(false);
   const [error, setError] = useState<unknown>(null);
@@ -101,6 +106,7 @@ export function PaymentDialog({
   const noSystemKeyboard = useSystemKeyboardHidden() || touchKeyboardDevice();
 
   useEffect(() => {
+    setPasteRejected(false);
     setText('');
     setError(null);
     setSubmitting(false);
@@ -111,7 +117,7 @@ export function PaymentDialog({
   const need = due + tip;
   const parsed = parseMoneyInput(text);
   const tendered = text.trim() ? parsed : need;
-  const invalid = cash && text.trim() !== '' && parsed === null;
+  const invalid = cash && (pasteRejected || (text.trim() !== '' && parsed === null));
   const { change, short } = cash && tendered !== null ? cashChange(tendered, due, tip) : { change: 0, short: 0 };
   // Alınan, ödenecekten az: tutar bazlı ödemede kısmi (bahşişsiz) ödeme olur.
   const partial = cash && s && tendered !== null && short > 0 && tip === 0 ? partialCash(tendered, due, s.remaining, s.mode) : null;
@@ -217,7 +223,9 @@ export function PaymentDialog({
                   <TextField
                     label="Alınan nakit"
                     value={text}
-                    onChange={(e) => setText(e.target.value)}
+                    onChange={(e) => changeCash(e.target.value)}
+                    // Reddedilen yapıştırmadan sonra boş kutu tam ödeme sayılmasın.
+                    onPaste={(e) => { if (e.defaultPrevented) setPasteRejected(true); }}
                     autoFocus={!touchKeyboardDevice()}
                     inputRef={cashRef}
                     fullWidth
@@ -234,7 +242,7 @@ export function PaymentDialog({
                             : 'Boş bırakılırsa tam tutar alınmış sayılır.'
                     }
                     slotProps={{
-                      htmlInput: { inputMode: noSystemKeyboard ? 'none' : 'decimal', style: { fontSize: 24, fontWeight: 600, height: 40 } },
+                      htmlInput: { 'data-decimal': '', inputMode: noSystemKeyboard ? 'none' : 'decimal', style: { fontSize: 24, fontWeight: 600, height: 40 } },
                       input: { startAdornment: <Box sx={{ mr: 1, color: ds.ink3, fontSize: 22 }}>₺</Box> },
                     }}
                   />
@@ -245,7 +253,7 @@ export function PaymentDialog({
                         variant={tendered === v && text.trim() ? 'contained' : 'outlined'}
                         color="inherit"
                         onClick={() => {
-                          setText(String(v / 100).replace('.', ','));
+                          changeCash(String(v / 100).replace('.', ','));
                           confirmRef.current?.focus();
                         }}
                         aria-label={v === need ? `Tam tutar ${fmtMoney(v)}` : `${fmtMoney(v)} alındı`}
@@ -270,7 +278,12 @@ export function PaymentDialog({
                     </Box>
                   )}
                 </Box>
-                <Numpad label="Alınan nakit tuş takımı" onKey={(k) => setText((v) => applyKey(v, k, 9))} />
+                <Numpad label="Alınan nakit tuş takımı" onKey={(k) => {
+                  if (pasteRejected) {
+                    const next = applyKey(text, k, 9);
+                    if (next !== text) changeCash(next);
+                  } else setText((v) => applyKey(v, k, 9));
+                }} />
               </Box>
             ) : (
               <Alert severity="info" icon={false}>

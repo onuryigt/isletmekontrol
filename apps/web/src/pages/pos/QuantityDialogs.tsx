@@ -152,7 +152,7 @@ export function KgDialog({
             helperText={overLimit ? t(`Tek seferde en fazla ${MAX_ENTRY} ürün girilebilir.`, 'Maximum per entry: {n}').replace('{n}', String(MAX_ENTRY)) : amount ? t('En yakın gramın satış tutarı gösterilir.', 'Total is rounded to the nearest gram.') :
               rounded ? t('Satış miktarı en çok 3 ondalık. Gramı onaylayın.', 'Confirm the weight in grams.') :
               t('En çok 5 ondalık veya tam gram (350 g).', 'Up to 5 decimals or whole grams (350 g).')}
-            slotProps={{ htmlInput: { inputMode: touchKeyboardDevice() ? 'none' : 'decimal', style: { fontSize: 24, fontWeight: 600, height: 40 } }, input: { endAdornment: <Box sx={{ ml: 1, color: ds.ink3 }}>{amount ? '₺' : 'kg'}</Box> } }}
+            slotProps={{ htmlInput: { 'data-decimal': '', inputMode: touchKeyboardDevice() ? 'none' : 'decimal', style: { fontSize: 24, fontWeight: 600, height: 40 } }, input: { endAdornment: <Box sx={{ ml: 1, color: ds.ink3 }}>{amount ? '₺' : 'kg'}</Box> } }}
           />
           <Stack direction="row" justifyContent="space-between" alignItems="baseline" sx={{ my: 1.5 }}>
             <Typography color="text.secondary">{t('Tutar', 'Amount')}{kg !== null && (rounded || amount) && ' · ' + kg.toFixed(3).replace('.', ',') + ' kg'}</Typography>
@@ -222,7 +222,7 @@ export function MultiplierDialog({ initial, onClose, onSubmit }: { initial?: str
             autoComplete="off"
             error={invalid}
             helperText={invalid ? t(`Tek seferde en fazla ${MAX_ENTRY} ürün girilebilir. Kalem üst sınırı ${MAX_QUANTITY}.`, 'Maximum per entry: {n}').replace('{n}', String(MAX_ENTRY)) : ' '}
-            slotProps={{ htmlInput: { inputMode: touchKeyboardDevice() ? 'none' : 'decimal', style: { fontSize: 24, fontWeight: 600, height: 40 } } }}
+            slotProps={{ htmlInput: { 'data-decimal': '', inputMode: touchKeyboardDevice() ? 'none' : 'decimal', style: { fontSize: 24, fontWeight: 600, height: 40 } } }}
           />
           <Box sx={{ mt: 1 }}>
             <Numpad label={t('Adet tuş takımı', 'Quantity keypad')} onKey={(k) => setText((t) => applyKey(t, k, 8))} />

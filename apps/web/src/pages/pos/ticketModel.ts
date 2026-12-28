@@ -445,10 +445,14 @@ export const qtyText = (q: number) => q.toLocaleString('tr-TR', { maximumFractio
 
 /** "₺12,50" → 1250 kuruş; "12", "12.5", "12,50" kabul edilir. Geçersizse null. */
 export function parseMoneyInput(text: string): number | null {
-  const t = text.replace(/[₺\s]/g, '');
-  if (!t) return null;
-  // "1.250,50" (binlik nokta + ondalık virgül) ya da "1250.5".
-  const normalized = t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t;
-  if (!/^\d+(\.\d{0,2})?$/.test(normalized)) return null;
-  return Math.round(Number(normalized) * 100);
+  // İki tutarı birleştirmemek için ayırıcıları yalnız geçerli gruplarda kaldır.
+  const raw = text.trim();
+  const value = raw.startsWith('₺') ? raw.slice(1).trim() : raw.replace(/₺$/, '').trim();
+  const spaced = /^\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d{0,2})?$/.test(value);
+  const dotted = /^\d{1,3}(?:\.\d{3})+,\d{0,2}$/.test(value);
+  const plain = spaced ? value.replace(/[ \u00a0\u202f]/g, '') : dotted ? value.replace(/\./g, '') : value;
+  const match = /^(\d+)(?:[.,](\d{0,2}))?$/.exec(plain);
+  if (!match) return null;
+  const cents = Number(match[1] + (match[2] ?? '').padEnd(2, '0'));
+  return Number.isSafeInteger(cents) ? cents : null;
 }

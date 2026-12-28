@@ -1,3 +1,4 @@
+import { NumberPasteGuard } from '../../components/NumberPasteGuard';
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/client';
@@ -229,6 +230,28 @@ describe('A06 ve A16 · kasa', () => {
     expect(screen.getByAltText('Satış terminali')).toBeVisible();
   });
 
+  it.each(['iPad', 'Desktop'])('%s çok hücre reddedilince boş kutu tam tahsilata dönüşmez', async (device) => {
+    const agent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(device);
+    try {
+      const confirm = vi.fn();
+      render(<><NumberPasteGuard /><PaymentDialog method={{ name: 'Nakit', kind: 'CASH', id: 'p', showChangeCalculator: true }} total={9415} onClose={vi.fn()} onConfirm={confirm} /></>);
+      const input = screen.getByLabelText('Alınan nakit');
+      const submit = screen.getByRole('button', { name: /Ödemeyi al/ });
+      expect(input).toHaveAttribute('inputmode', device === 'iPad' ? 'none' : 'decimal');
+      expect(fireEvent.paste(input, { clipboardData: { getData: () => '1\r\n200' } })).toBe(false);
+      expect(input).toHaveValue('');
+      fireEvent.submit(input.closest('form')!);
+      expect(confirm).not.toHaveBeenCalled();
+      expect(submit).toBeDisabled();
+      fireEvent.click(screen.getByText('₺100'));
+      expect(submit).toBeEnabled();
+      await act(async () => { fireEvent.click(submit); });
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ amount: 9415, tendered: 10000 }));
+    } finally {
+      agent.mockRestore();
+    }
+  });
   it.each([[9,100],[10,150],[11,200]])('D·E8/%i · %i lira tek dokunuşla girilir', (_, value) => {
     render(<PaymentDialog method={{ name: 'Nakit', kind: 'CASH', id: 'p', showChangeCalculator: true }} total={9415} onClose={vi.fn()} onConfirm={vi.fn()} />);
     fireEvent.click(screen.getByText('₺' + value));
