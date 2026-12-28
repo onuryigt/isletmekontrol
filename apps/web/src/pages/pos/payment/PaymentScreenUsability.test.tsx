@@ -21,7 +21,7 @@ const methods: Method[] = [
   { id: 'other', name: 'Diğer', kind: 'OTHER' },
 ];
 
-function mount(paid = false, disableCash = false) {
+function mount(paid = false, disableCash = false, shared = false) {
   const actor = userEvent.setup();
   const choose = vi.fn();
   const closeTicket = vi.fn().mockRejectedValue(new Error('Adisyon sunucuda değişti.'));
@@ -37,6 +37,12 @@ function mount(paid = false, disableCash = false) {
       note: null, configKey: null, children: [], displayUnitPrice: 7500, displayTotal: 7500, unpaidNet: paid ? 0 : 7500,
     }],
   };
+  if (shared) {
+    ticket.lines = [{ ...ticket.lines[0], quantity: 2, unitPrice: 3750, displayUnitPrice: 3750 }];
+    ticket.split = { mode: 'ITEMS', groups: ['Kişi 1', 'Kişi 2'].map(label => ({
+      label, lines: [{ lineId: 'line', quantity: 1 }], amount: 3750, paid: false,
+    })) };
+  }
   const view = (version: number) => (
     <ThemeProvider theme={makeTheme('dark')}>
       <PaymentScreen open ticket={{ ...ticket, version }} methods={methods.map(method => ({ method, disabled: disableCash && method.kind === 'CASH' ? 'Kapalı' : null }))}
@@ -159,6 +165,41 @@ describe('Ödeme ekranı · seçim güvenliği', () => {
     expect(closeTicket).toHaveBeenCalledOnce();
     expect(await screen.findByText('Adisyon sunucuda değişti.')).toBeVisible();
   });
+});
+
+it('eşit tutarlı iki kişiden diğerine geçince ilk kişinin bahşişini tahsil etmez', async () => {
+  const { actor, choose } = mount(false, false, true);
+  await actor.click(screen.getByLabelText('Kişi 1 payını seç'));
+  await actor.click(screen.getByRole('button', { name: 'Yüzde 10 bahşiş' }));
+  expect(screen.getByText(/Kartta çekilecek/)).toHaveTextContent('₺41,25');
+  await actor.click(screen.getByLabelText('Kişi 2 payını seç'));
+  await actor.keyboard('{F9}');
+  expect(choose).toHaveBeenCalledExactlyOnceWith(methods[1], expect.objectContaining({ splitLabel: 'Kişi 2', amount: 3750 }), 0);
+});
+
+it('aynı kişiye yeniden dokununca serbest bahşişi korur, kişi değişiminde karttan kaldırır', async () => {
+  const { actor, choose } = mount(false, false, true);
+  const select = (n: number) => actor.click(screen.getByLabelText(`Kişi ${n} payını seç`));
+  await select(1);
+  await actor.type(screen.getByLabelText('Serbest bahşiş'), '5');
+  await select(1);
+  expect(screen.getByText(/Kartta çekilecek/)).toHaveTextContent('₺42,50');
+  await select(2);
+  expect(screen.queryByText(/Kartta çekilecek/)).toBeNull();
+  await actor.click(screen.getByRole('button', { name: 'Kredi kartı ile öde' }));
+  expect(choose).toHaveBeenCalledExactlyOnceWith(methods[1], expect.objectContaining({ splitLabel: 'Kişi 2' }), 0);
+});
+
+it('kişi değiştirmek reddedilen bahşiş girişinin ödeme engelini kaldırmaz', async () => {
+  const { actor, choose } = mount(false, false, true);
+  render(<NumberPasteGuard />);
+  await actor.click(screen.getByLabelText('Kişi 1 payını seç'));
+  await actor.click(screen.getByLabelText('Serbest bahşiş'));
+  await actor.paste('1\n200');
+  await actor.click(screen.getByLabelText('Kişi 2 payını seç'));
+  await actor.keyboard('{F9}');
+  expect(choose).not.toHaveBeenCalled();
+  expect(screen.getByLabelText('Serbest bahşiş')).toHaveAttribute('aria-invalid', 'true');
 });
 
 describe('Bahşişi desteklemeyen yöntemler', () => {

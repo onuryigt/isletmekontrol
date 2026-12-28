@@ -367,6 +367,31 @@ describe('ödeme ekranı (POS-5)', () => {
     })]));
   }, 30000);
 
+  it('pay değişince ilk kişinin bahşişi ikinci kişinin kart komutuna eklenmez', async () => {
+    const srv = payServer();
+    renderPos(srv.routes);
+    await addItems(srv, ['Çay']);
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺15,00, adisyonda 1/ }));
+    await waitFor(() => expect(srv.ticket.lines[0].quantity).toBe(2));
+    await userEvent.click(screen.getByRole('button', { name: 'Ödeme ekranı' }));
+    const ps = within(await payScreen());
+    for (const name of ['Kişilere böl', 'Çay adetlerini paylaştır', 'Bölmeyi kaydet', 'Kişi 1 payını seç', 'Yüzde 10 bahşiş']) {
+      await userEvent.click(await ps.findByRole('button', { name }));
+    }
+    expect(ps.getByText(/Kartta çekilecek/)).toHaveTextContent('₺16,50');
+    await userEvent.click(ps.getByRole('button', { name: 'Kişi 2 payını seç' }));
+    await userEvent.click(ps.getByRole('button', { name: 'Kredi kartı ile öde' }));
+    const card = await screen.findByRole('dialog', { name: 'Kredi kartı ile ödeme' });
+    await userEvent.click(within(card).getByRole('button', { name: /Terminale gönder/ }));
+    await waitFor(() => expect(srv.pays()).toHaveLength(1));
+    expect(srv.pays()[0]).toMatchObject({
+      paymentMethodId: PM_CARD, splitLabel: 'Kişi 2', mode: 'SPLIT', amount: 1500,
+      lines: [{ lineId: 'line-Çay', quantity: 1 }],
+    });
+    expect(srv.pays()[0].tip ?? 0).toBe(0);
+    await waitFor(() => expect(ps.getByLabelText('Kalan')).toHaveTextContent('₺15,00'));
+  }, 30000);
+
   it('adisyon üzerinden Böl kişi sayısını sorar, vazgeçince ödeme veya bölme kaydetmez', async () => {
     const srv = payServer();
     renderPos(srv.routes);
