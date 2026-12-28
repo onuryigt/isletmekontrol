@@ -895,6 +895,7 @@ const dict: Dictionary = {
   'posta servisi kabul etmedi': 'почтовая служба отклонила',
   'posta servisi yanıt vermedi': 'почтовая служба не ответила',
   'posta servisine ulaşılamadı': 'почтовая служба недоступна',
+  'Program|sadakat': 'Программа',
   'Programın başlayacağı günü seçin.': 'Выберите день начала графика.',
   'Protein': 'Белки',
   'Puan (0-100)': 'Балл (0–100)',

@@ -228,7 +228,7 @@ export function BranchProgramsCard({ businessId }: { businessId: string }) {
             <TableHead>
               <TableRow>
                 <TableCell>{t('Şube')}</TableCell>
-                <TableCell>{t('Program')}</TableCell>
+                <TableCell>{t('Program|sadakat')}</TableCell>
                 <TableCell>{t('Bakiye')}</TableCell>
                 <TableCell />
               </TableRow>
