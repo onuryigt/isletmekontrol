@@ -325,7 +325,7 @@ describe('ödeme raporları', () => {
         'GET /pos-admin/reports/payments': (r: FakeRequest) =>
           r.query.get('format') === 'csv'
             ? 'a;b'
-            : { report: 'payments', count: 1, rows: [payment], totals: { FAILED: { count: 1, amount: 12_000, tip: 1_000 } }, options: { statuses: [{ key: 'SUCCESS', label: 'Başarılı' }, { key: 'FAILED', label: 'Başarısız' }], methods: [{ id: 'pm2', name: 'Kredi kartı', kind: 'CARD' }], banks: ['Garanti'], sources: [{ key: 'TERMINAL', label: 'POS cihazı' }] } },
+            : { report: 'payments', scopeLabel: 'Kadıköy', count: 1, rows: [payment], totals: { FAILED: { count: 1, amount: 12_000, tip: 1_000 } }, options: { statuses: [{ key: 'SUCCESS', label: 'Başarılı' }, { key: 'FAILED', label: 'Başarısız' }], methods: [{ id: 'pm2', name: 'Kredi kartı', kind: 'CARD' }], banks: ['Garanti'], sources: [{ key: 'TERMINAL', label: 'POS cihazı' }] } },
       }),
     });
     const table = await screen.findByRole('table', { name: 'Ödemeler' });
@@ -354,6 +354,13 @@ describe('ödeme raporları', () => {
     const csv = api.find('GET', '/pos-admin/reports/payments').find((c) => c.query.get('format') === 'csv')!;
     expect(csv.query.get('status')).toBe('FAILED');
     expect(csv.query.get('bank')).toBe('Garanti');
+    await user.click(screen.getByRole('button', { name: 'PDF indir' }));
+    const pdf = api.find('GET', '/pos-admin/reports/payments').find(c => c.query.get('format') === 'pdf')!;
+    expect(pdf.query.get('limit')).toBeNull();
+    expect(pdf.query.get('offset')).toBeNull();
+    expect(pdf.query.get('status')).toBe('FAILED');
+    expect(pdf.query.get('bank')).toBe('Garanti');
+    expect(pdf.query.get('deleted')).toBe('include');
     expect(api.find('GET', '/pos-admin/reports/payments').some((c) => !c.query.get('format') && c.query.get('bank') === 'Garanti')).toBe(true);
     expect(csv.query.get('limit')).toBeNull();
   });
@@ -394,6 +401,7 @@ describe('ödeme raporları', () => {
     const table = await screen.findByRole('table', { name: 'Ödemeler' });
     expect(within(table).getByText('Çevrimdışı')).toBeInTheDocument();
     expect(within(table).getByText('Kart: Eşlenecek')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'PDF indir' })).toBeNull();
     expect(screen.getByText(/Ortalama başarılı ödeme/).parentElement).toHaveTextContent('₺90,00');
 
     await user.click(screen.getByLabelText('Çevrimdışı'));
