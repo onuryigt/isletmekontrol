@@ -26,6 +26,21 @@ describe('elle yazılan para', () => {
     ['1,2,3', null],
     ['--5', null],
     ['on lira', null],
+    ['-₺ 5', -5],
+    ['1 500,50', 1500.5],
+    ['1\u00a0500 ₺', 1500],
+    ['1500\n', 1500],
+    ['12 TL 50 TL', null],
+    ['1₺2', null],
+    ['10\n20', null],
+    ['10\t20', null],
+    ['1 2', null],
+    ['15 00', null],
+    ['1 500 00', null],
+    ['1 500.000,5', null],
+    ['TL', null],
+    ['9'.repeat(350), null],
+    ['99999999999999999', null],
   ])('%s', (text, tl) => {
     expect(readMoney(text)).toBe(tl);
     expect(readKurus(text)).toBe(tl === null ? null : Math.round(tl * 100));
@@ -52,6 +67,11 @@ describe('elle yazılan miktar ve birim fiyat', () => {
     ['1.234.567', null],
     ['1,500.5', null],
     ['-3', null],
+    ['1 500', 1500],
+    ['1 TL 2', null],
+    ['1 2', null],
+    ['1\n500', null],
+    ['9'.repeat(350), null],
   ])('%s', (text, n) => {
     expect(readQuantity(text)).toBe(n);
     expect(stockQty(text)).toBe(n);

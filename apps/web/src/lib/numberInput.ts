@@ -10,7 +10,19 @@
  */
 import { t } from '../i18n';
 
-const clean = (text: string) => text.trim().replace(/\s|₺|TL/gi, '');
+/**
+ * Sayının çevresini temizler: para simgesi yalnız kenarda, boşluk yalnız binlik
+ * grup arasında ("1 500") kalkar. Başka yerdeki simge, boşluk, sekme ya da satır
+ * sonu metinde kalır; iki tutar tek sayıya birleşmez, yazı geçersiz sayılır.
+ */
+function clean(text: string): string {
+  const [, sign, rest] = /^(-?)([^]*)$/.exec(text.trim())!;
+  const body = rest
+    .replace(/^ *(?:₺|TL)/i, '')
+    .replace(/(?:₺|TL)$/i, '')
+    .replace(/^[ \u00a0\u202f]+|[ \u00a0\u202f]+$/g, '');
+  return sign + (/^\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d+)?$/.test(body) ? body.replace(/[ \u00a0\u202f]/g, '') : body);
+}
 
 const COMMA = /^(\d+|\d{1,3}(?:\.\d{3})+),(\d+)$/;
 
@@ -19,7 +31,9 @@ function decimalOf(s: string, maxDecimals: number): number | null {
   const plain = comma ? `${comma[1].replace(/\./g, '')}.${comma[2]}` : s;
   const m = /^\d+(?:\.(\d+))?$/.exec(plain);
   if (!m || (m[1]?.length ?? 0) > maxDecimals) return null;
-  return Number(plain);
+  const value = Number(plain);
+  // Çok uzun yazıda sonsuz ya da basamağı kaybolmuş sayı dönmesin.
+  return Number.isSafeInteger(Math.round(value * 10 ** maxDecimals)) ? value : null;
 }
 
 /** Para (TL), en çok iki ondalık; eksi okunur, işaretine çağıran karar verir. Boş ya da geçersizse null. */
