@@ -88,13 +88,13 @@ it('zorunlu işaretçi numarası olmadan sipariş gitmez; dolu numarada yeniden 
   click('Kola · Sepete ekle');
   const send = await screen.findByRole('button', { name: 'Siparişi gönder' });
   expect(send).toBeDisabled();
-  const field = screen.getByLabelText(/İşaretçi numarası/);
+  const field = screen.getByRole('textbox', { name: /İşaretçi numarası/ });
   fireEvent.change(field, { target: { value: '1 7!' } });
   expect(field).toHaveValue('17');
   fireEvent.click(send);
   expect(await screen.findByText('Bu numara şu an başka bir siparişte.')).toBeVisible();
-  expect(screen.getByLabelText(/İşaretçi numarası/)).toHaveAttribute('aria-invalid', 'true');
-  fireEvent.change(screen.getByLabelText(/İşaretçi numarası/), { target: { value: '18' } });
+  expect(screen.getByRole('textbox', { name: /İşaretçi numarası/ })).toHaveAttribute('aria-invalid', 'true');
+  fireEvent.change(screen.getByRole('textbox', { name: /İşaretçi numarası/ }), { target: { value: '18' } });
   fireEvent.click(screen.getByRole('button', { name: 'Siparişi gönder' }));
   expect(await screen.findByText('Sipariş no · 18')).toBeVisible();
   expect(screen.getByText(/245/)).toBeVisible();
@@ -111,9 +111,9 @@ it('ayar menü açıkken değişirse sepet kaybolmaz: eksik soru açılır, kapa
   render(<GuestMenu menu={kioskOf({})} api={api} reset={vi.fn()} />);
   click('Kola · Sepete ekle');
   fireEvent.click(await screen.findByRole('button', { name: 'Siparişi gönder' }));
-  fireEvent.change(await screen.findByLabelText(/numarası/), { target: { value: '5' } });
+  fireEvent.change(await screen.findByRole('textbox', { name: /numarası/ }), { target: { value: '5' } });
   click('Siparişi gönder');
-  await waitFor(() => expect(screen.queryByLabelText(/numarası/)).toBeNull());
+  await waitFor(() => expect(screen.queryByRole('textbox', { name: /numarası/ })).toBeNull());
   expect(screen.getByText('Sepet · 1 ürün')).toBeVisible();
   click('Siparişi gönder');
   expect(await screen.findByText('Sipariş no · 9')).toBeVisible();

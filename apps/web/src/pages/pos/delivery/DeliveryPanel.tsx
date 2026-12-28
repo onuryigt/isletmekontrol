@@ -8,6 +8,7 @@ import { useSession } from '../../../lib/session';
 import { BranchPicker, NoUnits, usePosBranch } from '../../panel/pos/common';
 import { CallerDevices } from './CallerDevices';
 import { FeedbackForms } from './FeedbackForms';
+import { KioskSettings, SalesCounterSettings } from './KioskSettings';
 import { AppMenuSettings, MenuDraft } from './MenuDraft';
 import { type MenuDraftState, withLive } from './draftContent';
 import { Reconcile } from './Reconcile';
@@ -95,6 +96,8 @@ function Config({ api, section, download, upload, branchId, businessId }: { bran
     {section === 'menu' ? <>
       {p.acceptsMenuDraft && businessId && <MenuDraft key={branchId} p={p} branchId={branchId} businessId={businessId} upload={upload} onPublished={refresh} />}
       {p.acceptsAppSettings && p.priceSources && <AppMenuSettings branchId={branchId} priceSources={p.priceSources} />}
+      {p.acceptsKioskSettings && businessId && <KioskSettings key={'kiosk' + branchId} branchId={branchId} businessId={businessId} priceSources={p.priceSources} />}
+      {p.acceptsSalesCounter && businessId && <SalesCounterSettings key={'sayac' + branchId} branchId={branchId} businessId={businessId} />}
       <MenuSettings businessId={businessId} p={p} switchesOnly={!!p.acceptsMenuDraft && !!businessId} download={download} upload={upload}
         // İçerik başka ekranda yayımlanmış olabilir: anahtarlar o anki içerikle kaydedilir.
         save={(path, body) => save(path, p.acceptsMenuDraft && businessId ? async () => withLive(body as Record<string, unknown>, (await api.get<MenuDraftState>('/qr-menu/draft')).live) : body)} />
