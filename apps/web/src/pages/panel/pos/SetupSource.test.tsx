@@ -4,12 +4,22 @@ import { wallet } from './SetupWallet.fixture';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SetupSource } from './SetupSource';
+import { joinParts, SetupSource } from './SetupSource';
 
 const { post, qr } = vi.hoisted(() => ({ post: vi.fn(), qr: vi.fn() }));
 vi.mock('../../../lib/session', () => ({ useSession: () => ({ accountId: 'a', api: { post } }) }));
 vi.mock('jsqr', () => ({ default: qr }));
 const draft = { items: [{ name: 'Pide', price: 27000, category: 'Fırın', description: '' }], warnings: ['Fiyatı kontrol edin'] };
+it('aynı ad, kategori ve fiyatta farklı içerikleri korur, birebir tekrarı ayıklar', () => {
+  const first = { ...draft.items[0], description: 'Peynirli' };
+  const second = { ...first, description: 'Ceviz içerir' };
+  const result = joinParts([
+    { no: 1, items: [first, second], warnings: [] },
+    { no: 0, items: [first], warnings: [] },
+  ]);
+  expect(result.items).toEqual([first, second]);
+});
+
 const file = new File(['demo'], 'menu.jpg', { type: 'image/jpeg' });
 const image = 'data:image/jpeg;base64,ZXhhbXBsZQ==';
 
