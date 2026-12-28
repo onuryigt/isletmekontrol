@@ -434,7 +434,6 @@ const dict: Dictionary = {
   'Boşsa %10': '10 %, wenn leer',
   'Boşsa varsayılan ad': 'Standardname, wenn leer',
   'Bölünmüş ekran': 'Geteilter Bildschirm',
-  'Bu ad zaten var. Adı değiştirin veya satırı çıkarın.': 'Dieser Name existiert bereits. Ändern Sie den Namen oder entfernen Sie die Zeile.',
   'Bu adisyon {kisi} tarafından işaretlendikten sonra tutarı değişti; işaret geçerli değil. Yeniden işaretleyin.': 'Der Betrag dieses Bons hat sich geändert, nachdem {kisi} ihn markiert hat; die Markierung gilt nicht mehr. Markieren Sie ihn erneut.',
   'Bu adla bir seçenek grubu varsa ona eklenir; yoksa isteğe bağlı, çoklu bir grup açılır.': 'Gibt es eine Optionsgruppe mit diesem Namen, wird die Option dort hinzugefügt; andernfalls wird eine optionale Mehrfachauswahl-Gruppe angelegt.',
   'Bu aralıkta bahşiş alınmadı.': 'In diesem Zeitraum wurde kein Trinkgeld erhalten.',
@@ -895,7 +894,6 @@ const dict: Dictionary = {
   'İletişimi sil': 'Kontakt löschen',
   'İlk dolu günün saatini bütün günlere uygular. Saat boşsa o gün tüm gün geçerlidir; bitiş saati dahil değildir.': 'Überträgt die Uhrzeiten des ersten ausgefüllten Tages auf alle Tage. Ist keine Uhrzeit angegeben, gilt der Tag ganztägig; die Endzeit ist nicht eingeschlossen.',
   'İlk eksiğe git': 'Zur ersten Lücke',
-  'İlk eksik satıra git (': 'Zur ersten unvollständigen Zeile (',
   'İlk satış için ne eksik?': 'Was fehlt noch für den ersten Verkauf?',
   'İlk sayfa': 'Erste Seite',
   'İlk yazıcı {yazici}': 'Erster Drucker {yazici}',
@@ -2042,6 +2040,16 @@ const dict: Dictionary = {
   'Zaten var': 'Bereits vorhanden',
   'Zemin': 'Hintergrund',
   'Zil numarası': 'Pager-Nummer',
+  'Bu ürün katalogda veya arşivde zaten var. Adı değiştirin veya satırı çıkarın.': 'Dieser Artikel ist bereits im Katalog oder Archiv. Ändern Sie den Namen oder entfernen Sie die Zeile.',
+  'Bu ad listede başka bir satırda da var. Adı değiştirin veya satırı çıkarın.': 'Dieser Name kommt auch in einer anderen Zeile vor. Ändern Sie den Namen oder entfernen Sie die Zeile.',
+  'Bu kategori satışa uygun değil. Farklı bir kategori yazın.': 'Diese Kategorie ist nicht für den Verkauf geeignet. Geben Sie eine andere Kategorie ein.',
+  '{ilk}-{son} / {toplam} ürün': '{ilk}-{son} von {toplam} Artikeln',
+  'Aynı ad birden çok kategoride geçiyordu. Satışta karışmasın diye {n} ürünün adına kategorisi eklendi: {adlar}': 'Derselbe Name kam in mehreren Kategorien vor. Damit es beim Verkauf keine Verwechslung gibt, wurde bei {n} Artikeln die Kategorie ergänzt: {adlar}',
+  'Menüde birebir tekrar eden {n} satır bir kez alındı.': '{n} identische Zeilen der Speisekarte wurden nur einmal übernommen.',
+  'Sıradakine git': 'Zur nächsten',
+  '{toplam} üründen {n} tanesinde düzeltme gerekiyor. Hepsi düzelince kaydedebilirsiniz.': '{n} von {toplam} Artikeln müssen korrigiert werden. Danach können Sie speichern.',
+  'Katalogda olan {n} satırı çıkar': '{n} bereits im Katalog vorhandene Zeilen entfernen',
+  'Kaydetmek için yukarıdaki onay kutusunu işaretleyin.': 'Setzen Sie zum Speichern oben das Häkchen.',
 };
 
 export default dict;
