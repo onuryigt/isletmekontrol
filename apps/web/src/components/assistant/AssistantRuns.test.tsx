@@ -1,7 +1,7 @@
 /** Arka planda hazırlanan asistan yanıtları: sayfa kapansa da kaydolur, okunmamış sayılır, yeniden denenir. */
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AiMessage, AiOverview, AiRun } from '../../lib/ai';
 import { ACCOUNT_ID, ownerAccess, reply, signedInRoutes, type FakeRequest, type Route } from '../../test/fakeApi';
@@ -266,5 +266,100 @@ describe('Okunmamış asistan yanıtları', () => {
     const table = within(await screen.findByRole('table', { name: 'Kredi hareketleri' }));
     expect(table.getAllByRole('link')).toHaveLength(1);
     expect(table.getByRole('link', { name: 'Menü' })).toHaveAttribute('href', `/panel/yapay-zeka?sekme=asistan&sohbet=${CHAT}`);
+  });
+});
+
+const chatWith = (messages: AiMessage[], extra: Record<string, Route> = {}) => open({
+  'GET /ai/conversations': list([row(CHAT, 'Menü')]),
+  [`GET /ai/conversations/${CHAT}`]: { id: CHAT, title: 'Menü', effort: null, messages, run: null }, ...extra,
+});
+async function openChat(panel: ReturnType<typeof within>) {
+  await userEvent.click(panel.getByRole('button', { name: 'Konuşma geçmişi' }));
+  await userEvent.click(await panel.findByRole('button', { name: /^Menü(?! konuş)/ }));
+}
+
+describe('Yanıtın kopyalanması ve görünümü', () => {
+  const table = { columns: ['Ürün', 'Adet'], rows: Array.from({ length: 15 }, (_, i) => [`Ürün <${i + 1}>`, 100 - i]) as (string | number)[][] };
+  const report = message('a1', 'ASSISTANT', 'En çok çay satıldı [K1].', { questionId: 'q1', table, sources: [{ ref: 'K1', label: 'Ürün raporu', path: '/panel/raporlar/urun' }] });
+  afterEach(() => vi.unstubAllGlobals());
+  /** jsdom'da `Blob.text` yok. */
+  const read = (b: Blob) => new Promise<string>((resolve) => { const f = new FileReader(); f.onload = () => resolve(String(f.result)); f.readAsText(b); });
+
+  it('metin, tablo ve kaynak adı birlikte kopyalanır; tablo hücreleri korunur', async () => {
+    const items: Record<string, Blob>[] = [];
+    vi.stubGlobal('ClipboardItem', class { constructor(d: Record<string, Blob>) { items.push(d); } });
+    const { panel } = await chatWith([question, report]);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { write: vi.fn().mockResolvedValue(undefined) } });
+    await openChat(panel);
+    await userEvent.click(await panel.findByRole('button', { name: 'Yanıtı kopyala' }));
+    expect(await panel.findByRole('button', { name: 'Kopyalandı' })).toBeVisible();
+    const plain = await read(items[0]['text/plain']);
+    expect(plain).toContain('En çok çay satıldı (Ürün raporu).');
+    expect(plain).toContain('Ürün\tAdet\nÜrün <1>\t100');
+    const html = await read(items[0]['text/html']);
+    expect(html).toContain('<td>Ürün &lt;1&gt;</td><td>100</td>');
+    // Çizilmemiş grafik kopyaya girmez.
+    expect(Object.keys(items[0])).toEqual(['text/plain', 'text/html']);
+  });
+
+  it('zengin kopya desteklenmiyorsa düz metin kopyalanır; olmazsa söylenir', async () => {
+    vi.stubGlobal('ClipboardItem', undefined);
+    const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValue(new Error('izin yok'));
+    const { panel } = await chatWith([question, answer]);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    await openChat(panel);
+    await userEvent.click(await panel.findByRole('button', { name: 'Yanıtı kopyala' }));
+    expect(writeText).toHaveBeenCalledWith('Üç ürünü çıkarın.');
+    await userEvent.click(await panel.findByRole('button', { name: 'Kopyalandı' }));
+    expect(await panel.findByRole('button', { name: 'Kopyalanamadı. Metni seçip elle kopyalayın.' })).toBeVisible();
+  });
+
+  it('grafikte gösterilmeyen satır sayısı yazar', async () => {
+    const { panel } = await chatWith([question, report]);
+    await openChat(panel);
+    await userEvent.click(await panel.findByRole('button', { name: 'Grafik' }));
+    expect(panel.getByText('Grafik ilk 12 satırı gösteriyor, 3 satır dışarıda kaldı. Tümü için tabloya geçin.')).toBeVisible();
+  });
+
+  it('hazırlanan yanıt sorunun hemen altında durur', async () => {
+    const { panel } = await open({ 'POST /ai/runs': reply(202, run({ step: 'THINKING' })), 'GET /ai/runs/r1': run({ step: 'THINKING' }) });
+    await type(panel, 'Menümü sadeleştir');
+    const step = await panel.findByText('Yanıt yazılıyor…');
+    expect(step.compareDocumentPosition(panel.getByText('Kurulum rehberi')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+describe('Kredi ve sağlayıcı yokken yol', () => {
+  it('kalan kredinin yaklaşık kaç konuşmaya yeteceği ipucunda yazar; anında yanıtta süre yazmaz', async () => {
+    const { panel } = await chatWith([question, message('a1', 'ASSISTANT', 'Ciro ₺0.', { questionId: 'q1', durationMs: 12, attempts: 1 })],
+      { 'GET /ai/conversations': list([row(CHAT, 'Menü', { creditsUsed: 4 }), row('c2', 'Stok', { creditsUsed: 10 }), row('c3', 'Hazır')]) });
+    await waitFor(() => expect(panel.getByLabelText(/Bu ay kalan: 98 kredi .* · Yaklaşık 14 konuşma yeter\./)).toBeVisible());
+    await openChat(panel);
+    await panel.findByText('Ciro ₺0.');
+    expect(panel.getByTestId('ai-user-message')).not.toHaveTextContent(/ sn/);
+  });
+
+  const empty = { ...overview, balance: { ...overview.balance, balance: 0, exhausted: true } };
+
+  it('kredi bitince satın alma ve kendi anahtarını bağlama yolu görünür', async () => {
+    const { panel } = await open({ 'GET /ai': empty });
+    expect(await panel.findByRole('link', { name: 'Kredi satın al' })).toHaveAttribute('href', '/panel/yapay-zeka?sekme=kredi');
+    expect(panel.getByRole('link', { name: 'Kendi anahtarımı kullan' })).toHaveAttribute('href', '/panel/yapay-zeka?sekme=ayarlar');
+  });
+
+  it('yetkisi olmayana kime başvuracağı söylenir, düğme gösterilmez', async () => {
+    const { panel } = await open({ 'GET /ai': { ...empty, canManage: false } });
+    expect(await panel.findByText(/Kredi için hesap sahibine başvurun/)).toBeVisible();
+    expect(panel.queryByRole('link', { name: 'Kredi satın al' })).toBeNull();
+    expect(panel.queryByRole('link', { name: 'Kendi anahtarımı kullan' })).toBeNull();
+  });
+
+  it('sağlayıcı yoksa yönetici ayarlara gider; başkasına düğme çıkmaz', async () => {
+    const off = { ...overview, providerAvailable: false, features: { ...overview.features, freeText: false, document: false } };
+    const a = await open({ 'GET /ai': off });
+    expect(await a.panel.findByRole('link', { name: 'Yapay zekâ ayarlarını aç' })).toHaveAttribute('href', '/panel/yapay-zeka?sekme=ayarlar');
+    cleanup();
+    const b = await open({ 'GET /ai': { ...off, canManage: false } });
+    expect(b.panel.queryByRole('link', { name: 'Yapay zekâ ayarlarını aç' })).toBeNull();
   });
 });

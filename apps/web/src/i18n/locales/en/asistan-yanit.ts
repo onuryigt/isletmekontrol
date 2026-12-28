@@ -17,6 +17,12 @@ const dict: Record<string, string> = {
   "okunamadı": "could not be read",
   "{n} okunmamış": "{n} unread",
   "{title} konuşmasını okundu say": "Mark {title} as read",
+  "Yanıtı kopyala": "Copy answer",
+  "Kopyalanamadı. Metni seçip elle kopyalayın.": "Could not copy. Select the text and copy it manually.",
+  "Kredi için hesap sahibine başvurun.": "Ask the account owner for more credits.",
+  "Kendi anahtarımı kullan": "Use my own key",
+  "Yapay zekâ ayarlarını aç": "Open AI settings",
+  "Yaklaşık {n} konuşma yeter.": "Enough for about {n} conversations.",
 };
 
 export default dict;

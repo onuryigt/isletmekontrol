@@ -84,15 +84,17 @@ import {
   useRun,
 } from '../../lib/ai';
 import { fmtDateTime } from '../../lib/format';
-import { can } from '../../lib/permissions';
+import { can, isOwner } from '../../lib/permissions';
 import { useBranches } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
 import { useDebounced } from '../../lib/useDebounced';
 import { newOpId } from '../../pages/pos/posApi';
 import { ConfirmDialog, ErrorAlert, Loading } from '../common';
+import { estimateConversations } from '../shell/ConversationEstimate';
 import { StatusBadge } from '../ui';
 import { ASSISTANT_CHART_COLORS } from '../../design/tokens';
 import { currentLocale, t as translate } from '../../i18n';
+import { AnswerCopy } from './AnswerCopy';
 import { AssistantActions, AssistantStart } from './AssistantStart';
 import { AnswerInfo, ReportsRead, RetryAnswer, RunFailed, RunProgress, TurnCost } from './AssistantRun';
 import { AnswerText, GroundingNote, isPanelSource, sourceLabel } from './AnswerSources';
@@ -112,7 +114,7 @@ export function AnswerChart({ data }: { data: ChartData }) {
   const fmt = new Intl.NumberFormat(currentLocale(), { maximumFractionDigits: 2 });
   return (
     <Box sx={{ mt: 1, overflowX: 'auto' }}>
-      <svg role="img" aria-label={translate('{column} grafiği', { column: data.column })} viewBox={`0 0 ${width} ${data.points.length * row + 4}`} width="100%" style={{ maxWidth: width }}>
+      <svg role="img" data-answer-chart aria-label={translate('{column} grafiği', { column: data.column })} viewBox={`0 0 ${width} ${data.points.length * row + 4}`} width="100%" style={{ maxWidth: width }}>
         {data.points.map((p, i) => {
           const w = Math.max(1, Math.round((Math.abs(p.value) / max) * barW));
           const y = i * row + 2;
@@ -138,8 +140,9 @@ function MessageBubble({ m, turn, models = [], onPick, onRate, disabled }: { m: 
   const mine = m.role === 'USER';
   const chart = mine ? null : chartable(m.table);
   const [asChart, setAsChart] = useState(false);
+  const bubble = useRef<HTMLDivElement>(null);
   return (
-    <Box sx={{ alignSelf: mine ? 'flex-end' : 'stretch', maxWidth: mine ? '85%' : '100%' }} data-testid={mine ? 'ai-user-message' : 'ai-answer'}>
+    <Box ref={bubble} sx={{ alignSelf: mine ? 'flex-end' : 'stretch', maxWidth: mine ? '85%' : '100%' }} data-testid={mine ? 'ai-user-message' : 'ai-answer'}>
       <Box
         sx={(t) => ({
           px: 1.5,
@@ -170,7 +173,7 @@ function MessageBubble({ m, turn, models = [], onPick, onRate, disabled }: { m: 
             <AnswerChart data={chart} />
             {m.table && chart.points.length < m.table.rows.length && (
               <Typography variant="caption" color="text.secondary">
-                {translate('Grafik ilk {n} satırı gösteriyor. Tümü için tabloya geçin.', { n: chart.points.length })}
+                {translate('Grafik ilk {n} satırı gösteriyor, {m} satır dışarıda kaldı. Tümü için tabloya geçin.', { n: chart.points.length, m: m.table.rows.length - chart.points.length })}
               </Typography>
             )}
           </>
@@ -231,6 +234,7 @@ function MessageBubble({ m, turn, models = [], onPick, onRate, disabled }: { m: 
             {m.credits > 0 ? translate('{fmtCredits} harcandı', { fmtCredits: fmtCredits(m.credits) }) : translate('Kredi harcanmadı')}
           </Typography>
           <AnswerInfo m={m} models={models} />
+          <AnswerCopy m={m} chart={() => bubble.current?.querySelector<SVGSVGElement>('svg[data-answer-chart]') ?? null} />
           {onRate && (
             <>
               <Tooltip title={translate('Yararlı')}>
@@ -512,6 +516,8 @@ function PanelSession({ onClose, compact = false, start = null, onConversation }
   const [conversationId, setConversationId] = useState<string | null>(start === 'unread' ? null : start);
   const [seekUnread, setSeekUnread] = useState(start === 'unread');
   const unreadList = useConversations({ unread: true }, seekUnread);
+  // Kalan kredinin kaç konuşmaya yeteceği kişinin kendi konuşmalarından hesaplanır.
+  const recent = useConversations({}, !!overview.data?.features?.freeText && !overview.data.ownKey);
   const conversation = useConversation(conversationId);
   // Bu ekranda başlatılan iş; sohbet yeniden açıldıysa sunucunun bildirdiği iş.
   const [startedRun, setStartedRun] = useState<string | null>(null);
@@ -678,6 +684,7 @@ function PanelSession({ onClose, compact = false, start = null, onConversation }
   const firstName = (user?.fullName ?? '').split(/\s+/)[0];
   const canFree = o.features.freeText;
   const canDoc = o.features.document;
+  const left = canFree && recent.data?.items ? estimateConversations(o.balance.balance, o.me.used, o.me.limit, recent.data.items.map((c) => c.creditsUsed)) : null;
   const sending = ask.isPending || askRun.isPending || retryRun.isPending;
   const busy = sending || invoiceDraft.isPending || readingFile;
   const disabled = busy || preparing || !o.features.assistant || !!supportView;
@@ -809,7 +816,10 @@ function PanelSession({ onClose, compact = false, start = null, onConversation }
         <Typography component="h2" variant="h6" sx={{ flex: 1 }}>
           {translate('Asistan')}
         </Typography>
-        <Tooltip title={translate('Bu ay kalan: {fmtCredits} (aylık {fmtCredits2})', { fmtCredits: fmtCredits(o.balance.balance), fmtCredits2: fmtCredits(o.balance.monthly.granted) })}>
+        <Tooltip title={[
+          translate('Bu ay kalan: {fmtCredits} (aylık {fmtCredits2})', { fmtCredits: fmtCredits(o.balance.balance), fmtCredits2: fmtCredits(o.balance.monthly.granted) }),
+          left !== null && translate('Yaklaşık {n} konuşma yeter.', { n: left.toLocaleString(currentLocale()) }),
+        ].filter(Boolean).join(' · ')}>
           <span>
             <StatusBadge status={balanceTone(o.balance)} label={fmtCredits(o.balance.balance)} />
           </span>
@@ -889,21 +899,26 @@ function PanelSession({ onClose, compact = false, start = null, onConversation }
                 <CompareAnswers key={last.answer.id} messages={messages} models={o.models} />
               </Stack>
             )}
-            {!!messages.length && <AssistantActions compact={compact} enabled={o.features.assistant} />}
             {preparing ? <RunProgress run={run!} /> : sending && <Typography variant="body2" role="status">{translate('Hazırlanıyor…')}</Typography>}
             {failed && !sending && (
               <RunFailed run={failed} disabled={disabled} onFresh={() => selectConversation(null)}
                 onRetry={supportView ? undefined : retryOf(failed.id, failed.question ?? messages.find((m) => m.id === failed.questionId))} />
             )}
+            {!!messages.length && <AssistantActions compact={compact} enabled={o.features.assistant} />}
 
             <ErrorAlert error={ask.error ?? askRun.error ?? retryRun.error ?? (startedRun && !runQuery.data ? runQuery.error : null) ?? conversation.error ?? rate.error} />
             {attachError && <Alert severity="warning">{attachError}</Alert>}
             {!canFree && o.features.assistant && (
-              <Typography variant="caption" color="text.secondary">
-                {o.providerAvailable
-                  ? translate('Serbest soru yapay zekâ ayarlarında kapalı; hazır sorular çalışır.')
-                  : translate('Serbest soru ve belge okuma için bir yapay zekâ sağlayıcısı tanımlı değil; hazır sorular ve onlara benzeyen sorular yanıtlanır.')}
-              </Typography>
+              <Box>
+                <Typography variant="caption" color="text.secondary">
+                  {o.providerAvailable
+                    ? translate('Serbest soru yapay zekâ ayarlarında kapalı; hazır sorular çalışır.')
+                    : translate('Serbest soru ve belge okuma için bir yapay zekâ sağlayıcısı tanımlı değil; hazır sorular ve onlara benzeyen sorular yanıtlanır.')}
+                </Typography>
+                {o.canManage && !supportView && (
+                  <Button component={RouterLink} to={AI_PATH + '?sekme=ayarlar'} sx={{ minHeight: 44, display: 'flex', width: 'fit-content' }}>{translate('Yapay zekâ ayarlarını aç')}</Button>
+                )}
+              </Box>
             )}
             {canInvoice && !invoiceFile && !attachment && (
               <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
@@ -951,7 +966,18 @@ function PanelSession({ onClose, compact = false, start = null, onConversation }
                 </Stack>
               </Box>
             )}
-            {o.balance.exhausted && !o.ownKey && <Alert severity="warning">{translate('Bu ayın kredisi bitti. Hazır sorular kredi harcamadan çalışmaya devam eder.')}</Alert>}
+            {o.balance.exhausted && !o.ownKey && (
+              <Alert severity="warning">
+                {translate('Bu ayın kredisi bitti. Hazır sorular kredi harcamadan çalışmaya devam eder.')}
+                {!o.canManage && !supportView && <>{' '}{translate('Kredi için hesap sahibine başvurun.')}</>}
+                {o.canManage && !supportView && (
+                  <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1}>
+                    {isOwner(access.data) && <Button component={RouterLink} to={AI_PATH + '?sekme=kredi'} color="inherit" sx={{ minHeight: 44 }}>{translate('Kredi satın al')}</Button>}
+                    <Button component={RouterLink} to={AI_PATH + '?sekme=ayarlar'} color="inherit" sx={{ minHeight: 44 }}>{translate('Kendi anahtarımı kullan')}</Button>
+                  </Stack>
+                )}
+              </Alert>
+            )}
 
             {canFree && !composingInvoice && (
               <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">

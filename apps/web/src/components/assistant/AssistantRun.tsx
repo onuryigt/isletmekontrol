@@ -82,7 +82,8 @@ export function RetryAnswer({ answer, models, disabled, onRetry }: { answer: AiM
 /** Sorunun altındaki satır: son yanıtın süresi ve bütün denemelerin kredisi. */
 export function TurnCost({ answer }: { answer: AiMessage }) {
   const parts = [
-    answer.durationMs != null && fmtSeconds(answer.durationMs),
+    // Hazır soru anında yanıtlanır; "0 sn" yazılmaz.
+    (answer.durationMs ?? 0) >= 50 && fmtSeconds(answer.durationMs!),
     (answer.attempts ?? 1) > 1 && translate('{n} deneme', { n: answer.attempts! }),
     !!answer.totalCredits && fmtCredits(answer.totalCredits),
   ].filter(Boolean);

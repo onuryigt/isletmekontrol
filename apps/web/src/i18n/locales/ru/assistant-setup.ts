@@ -14,7 +14,7 @@ const dict: Record<string, string> = {
   "Son yanıt": "Последний ответ",
   "Hazır sorular kredi harcamaz.": "Готовые вопросы не расходуют кредиты.",
   "Önceki yanıt korunur. Tekrar göndermek kredi harcayabilir.": "Предыдущий ответ сохранится. Повторная отправка может потребовать кредитов.",
-  "Grafik ilk {n} satırı gösteriyor. Tümü için tabloya geçin.": "На графике показаны первые {n} строк. Чтобы увидеть все строки, откройте таблицу.",
+  "Grafik ilk {n} satırı gösteriyor, {m} satır dışarıda kaldı. Tümü için tabloya geçin.": "На графике показаны первые {n} строк, не показано строк: {m}. Чтобы увидеть все строки, откройте таблицу.",
   "İlk gününüz": "Ваш первый день",
   "Günlük özeti e-postayla alın": "Получать сводку за день по электронной почте",
   "Menünüzü fotoğraf, QR bağlantısı veya metinle ekleyin. Kaydetmeden önce fiyatları ve KDV oranlarını kontrol edin.": "Добавьте меню по фото, ссылке из QR-кода или в виде текста. Перед сохранением проверьте цены и ставки НДС.",

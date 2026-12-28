@@ -17,6 +17,12 @@ const dict: Record<string, string> = {
   "okunamadı": "تعذّرت قراءته",
   "{n} okunmamış": "غير مقروءة: {n}",
   "{title} konuşmasını okundu say": "تعليم محادثة {title} كمقروءة",
+  "Yanıtı kopyala": "نسخ الإجابة",
+  "Kopyalanamadı. Metni seçip elle kopyalayın.": "تعذر النسخ. حدد النص وانسخه يدويًا.",
+  "Kredi için hesap sahibine başvurun.": "اطلب الرصيد من صاحب الحساب.",
+  "Kendi anahtarımı kullan": "استخدام مفتاحي الخاص",
+  "Yapay zekâ ayarlarını aç": "فتح إعدادات الذكاء الاصطناعي",
+  "Yaklaşık {n} konuşma yeter.": "يكفي لنحو {n} محادثة.",
 };
 
 export default dict;
