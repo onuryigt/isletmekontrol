@@ -1,3 +1,4 @@
+import { PosShellContext } from '../PosShell';
 import { ApiError } from '../../../api/client';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
@@ -321,10 +322,14 @@ it.each(['ikinci ret', 'ayrı cihaz'] as const)('not reddi ödeme döngüsü ba�
   expect(deps.onPaid).not.toHaveBeenCalled();
 });
 
-it('düğme açıklaması zorunlu ödeme notunun yerine geçmez', async () => {
+it('düğme açıklaması zorunlu ödeme notunu doldurur ve silinirse onay verilemez', async () => {
   const { runPay, submit } = await open(false, { methods: [
     { id: 'cash', kind: 'CASH', name: 'Nakit', noteMode: 'REQUIRED', notePresets: ['Masa grubu'] },
   ] });
+  const input = screen.getByRole('textbox', { name: /Ödeme notu/ });
+  expect(input).toHaveValue('Personel');
+  expect(submit).toBeEnabled();
+  fireEvent.change(input, { target: { value: '' } });
   expect(submit).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: 'Masa grubu' }));
   fireEvent.click(submit);
@@ -387,4 +392,91 @@ it.each([
   expect(post).not.toHaveBeenCalled();
   expect(deps.onPaid).not.toHaveBeenCalled();
   expect(runPay).toHaveBeenCalledTimes(1);
+});
+
+const meal = { id: 'meal', name: 'Öğlen', scope: 'TICKET', type: 'PERCENT', value: 1000 } as const;
+const discounted = { ...ticket, version: 6, total: 4500, discount: {
+  name: meal.name, type: meal.type, value: meal.value, amount: 500, reason: null, byName: 'Kasiyer',
+} };
+async function beforePayment(first: PayButton['steps'][number], initial = ticket, canDiscount = true, closed = false) {
+  const onDrawer = vi.fn();
+  const runPay = vi.fn();
+  const run = vi.fn().mockResolvedValue(ticket);
+  const notify = vi.fn();
+  const ops = terminalOps({ discounts: [meal] });
+  ops.can.discount = canDiscount;
+  ops.policy.serviceChargeType = 'PERCENT';
+  const deps = { api: { drawer: { get: vi.fn().mockResolvedValue({ open: !closed }) } },
+    cashierId: 'm1', methods: [{ id: 'cash', kind: 'CASH', name: 'Nakit' }], ops, staff: { name: 'Kasiyer' },
+    server: initial, settings: { payButtons: [{ name: 'Menü', steps: [first, { type: 'PAY', paymentMethodId: 'cash' }] }] },
+    online: true, busy: false, readOnly: false, payAllowed: true, isDraft: () => false, run, runPay,
+    adopt: vi.fn(), notify, onFatal: () => false, onPaid: vi.fn(),
+  } as unknown as PaymentDeps;
+  const view = (patch: Partial<PaymentDeps>) => <PosShellContext.Provider value={{ onDrawer }}>
+    <Sale deps={{ ...deps, ...patch }}/>
+  </PosShellContext.Provider>;
+  const { rerender } = render(view({}));
+  await act(async () => { fireEvent.click(screen.getByText('Adisyon')); });
+  fireEvent.click(screen.getByRole('button', { name: 'Menü' }));
+  return { run, runPay, notify, onDrawer, update: (patch: Partial<PaymentDeps>) => rerender(view(patch)) };
+}
+
+it.each(['indirim', 'servis', 'kasiyer değişti', 'tutar değişti'] as const)('sunucu yanıtından sonra ekran güncellenmeden tahsilat açılmaz (%s)', async scenario => {
+  const service = scenario === 'servis';
+  const next = service ? { ...ticket, version: 6, total: 5500 } : discounted;
+  const { run, update, runPay, notify } = await beforePayment(service
+    ? { type: 'SERVICE_CHARGE', action: 'APPLY' } : { type: 'DISCOUNT', discountId: 'meal' });
+  const accept = await screen.findByRole('button', { name: 'Devam et' });
+  run.mockResolvedValue(next);
+  await act(async () => { fireEvent.click(accept); });
+  expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
+  update({ busy: true, server: next });
+  expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
+  if (scenario === 'kasiyer değişti') update({ server: next, cashierId: 'm2' });
+  else if (scenario === 'tutar değişti') update({ server: { ...next, total: 4900 } });
+  else update({ server: next });
+  if (scenario === 'indirim' || service) {
+    expect(await screen.findByLabelText('Alınan nakit')).toHaveAttribute('placeholder', service ? '55,00' : '45,00');
+  } else {
+    await waitFor(() => expect(notify).toHaveBeenCalled());
+    expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
+  }
+  expect(runPay).not.toHaveBeenCalled();
+});
+
+it('önceki indirim aynıysa ikinci kez uygulamadan ödemeye devam eder', async () => {
+  const { run } = await beforePayment({ type: 'DISCOUNT', discountId: 'meal' }, discounted);
+  expect(await screen.findByLabelText('Alınan nakit')).toBeVisible();
+  expect(run).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'DISCOUNT' }));
+});
+
+it('indirim yetkisi yoksa genel hata yerine adisyon yolunu gösterir', async () => {
+  const { notify } = await beforePayment({ type: 'DISCOUNT', discountId: 'meal' }, ticket, false);
+  await waitFor(() => expect(notify).toHaveBeenCalledWith(expect.objectContaining({ text: 'İndirim için adisyon işlemlerini kullanın.' })));
+});
+
+it('kapalı kasada kasa açma ekranına geçer', async () => {
+  const { onDrawer, runPay } = await beforePayment({ type: 'CONFIRM', text: 'Onay' }, ticket, true, true);
+  await waitFor(() => expect(onDrawer).toHaveBeenCalledWith('cash'));
+  expect(runPay).not.toHaveBeenCalled();
+});
+
+it('kasiyer isteğe bağlı hazır notu silerse önceki metin geri gelmez', async () => {
+  const { submit, runPay } = await open(false, { methods: [
+    { id: 'cash', kind: 'CASH', name: 'Nakit', noteMode: 'OPTIONAL' },
+  ] });
+  const input = screen.getByRole('textbox', { name: /Ödeme notu/ });
+  expect(input).toHaveValue('Personel');
+  fireEvent.change(input, { target: { value: '' } });
+  fireEvent.click(submit);
+  await waitFor(() => expect(runPay).toHaveBeenCalledTimes(1));
+  expect(runPay.mock.calls[0][0]).not.toHaveProperty('note');
+});
+
+it('ad aynı ama oran farklıysa indirim adımını atlayıp ödeme almaz', async () => {
+  const { notify, runPay } = await beforePayment({ type: 'DISCOUNT', discountId: 'meal' },
+    { ...discounted, discount: { ...discounted.discount, value: 2500 } });
+  await waitFor(() => expect(notify).toHaveBeenCalledWith(expect.objectContaining({ text: 'İndirim için adisyon işlemlerini kullanın.' })));
+  expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
+  expect(runPay).not.toHaveBeenCalled();
 });

@@ -33,6 +33,7 @@ type Method = SalePackage['paymentMethods'][number];
 export interface PayStep {
   requireNote?: boolean;
   initialTendered?: number;
+  initialNote?: string;
   fullPaymentOnly?: boolean;
   ticket?: Pick<Ticket, 'split'>;
   reserved?: boolean;
@@ -115,7 +116,8 @@ export function PaymentDialog({
   const confirmRef = useRef<HTMLButtonElement>(null);
   const cashRef = useRef<HTMLInputElement>(null);
   const method = s?.method ?? null;
-  const [note, setNote] = useState('');
+  const initialNote = s?.initialNote ?? '';
+  const [note, setNote] = useState(initialNote);
   const requireNote = !!s?.requireNote || method?.noteMode === 'REQUIRED';
   const wantsNote = requireNote || method?.noteMode === 'OPTIONAL';
   const cash = !!method && usesCashStep(method);
@@ -125,12 +127,12 @@ export function PaymentDialog({
 
   useEffect(() => {
     setPasteRejected(false);
-    setNote('');
+    setNote(initialNote);
     setText(initialText);
     setChangeChoice('return');
     setError(null);
     setSubmitting(false);
-  }, [key, initialText]);
+  }, [key, initialText, initialNote]);
 
   const due = s?.amount ?? 0;
   const tip = s?.tip ?? 0;

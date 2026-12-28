@@ -1132,7 +1132,9 @@ export function usePayments(d: PaymentDeps) {
           }
           return pay(method, { amount, mode: 'AMOUNT' }, { tendered, ...(note ? { note } : {}) });
         }} />}
-      {choice && <ButtonPayment choice={choice} deps={d} cardWarning={choice.method.kind === 'CASH' ? CHECK_PAYMENT : checkCardOf(choice.method)}
+      {choice && <ButtonPayment choice={choice} deps={d}
+        openDrawer={onDrawer ? () => { closeAll(); onDrawer('cash'); } : undefined}
+        cardWarning={choice.method.kind === 'CASH' ? CHECK_PAYMENT : checkCardOf(choice.method)}
         valid={opened => !blocked && !d.busy && !d.queue?.active && !d.queue?.hubCash &&
           !opened.split && paymentScopeValid(opened, choice.method, d) &&
           states.some(s => !s.disabled && s.method.id === choice.method.id)}
@@ -1140,10 +1142,10 @@ export function usePayments(d: PaymentDeps) {
           const dd = ref.current;
           if (dd.busy || !dd.online || dd.queue?.active || dd.queue?.hubCash || !paymentScopeValid(opened, choice.method, dd)) return null;
           let result: ButtonReceipt | null = null;
-          const entered = confirm.note?.trim();
+          const entered = confirm.note?.trim() || (choice.method.noteMode === 'OPTIONAL' ? undefined : note);
           const fields = {
             ...(choice.method.kind === 'CASH' && { tendered: confirm.tendered }),
-            ...(isExternalCard(choice.method) && { externalCardConfirmed: true }), ...(entered || note ? { note: entered || note } : {}) };
+            ...(isExternalCard(choice.method) && { externalCardConfirmed: true }), ...(entered ? { note: entered } : {}) };
           await pay(choice.method, { mode: 'FULL', amount: confirm.amount }, fields, undefined, false, r => { result = r; }, current);
           return result;
         }}

@@ -406,6 +406,24 @@ export function PaymentScreen(p: PaymentScreenProps) {
     '@media (max-height: 820px)': { p: 1.5 },
   };
   const heading = { fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: { xs: 22, lg: 28 }, letterSpacing: '-0.03em', lineHeight: 1.2 };
+  const shortScreen = useMediaQuery('(max-height:540px)');
+  const shortcuts = p.methods.length && p.buttons?.length && p.onButton ? (
+    <Stack direction="row" spacing={1} sx={{ gridColumn: '1 / -1', minWidth: 0, overflowX: 'auto', py: 0.5, flexShrink: 0 }}>
+      {p.buttons.map(button => {
+        const pay = button.steps.find(s => s.type === 'PAY');
+        const state = methods.find(s => s.method.id === pay?.paymentMethodId);
+        if (!state || !buttonMethod(state.method, button.steps.some(s => s.type === 'DRAWER'))) return null;
+        return <Button key={button.name} variant="outlined"
+          disabled={!p.online || !payable || !!state.disabled || p.suspended || !!tipCheck ||
+            !!tip || !!a.pending || !!t?.split || intent.mode !== 'FULL' || intent.amount !== a.remaining}
+          onClick={() => p.onButton?.(button, state.method)}
+          sx={{ minHeight: 48, flexShrink: 0, maxWidth: '90%', overflowWrap: 'anywhere' }}>
+          {button.name}
+        </Button>;
+      })}
+    </Stack>
+  ) : null;
+
   const summary = (
     <Box component="dl" aria-label="Ödeme özeti" sx={{
       m: 0, pt: 1, display: 'grid', gap: 0.75,
@@ -562,6 +580,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
                 </Box>
               ) : (
                 <>
+                  {shortScreen && shortcuts}
                   <Box sx={{
                     px: { xs: 1.75, md: 2.75 }, py: 'clamp(12px, 2vh, 20px)', borderRadius: '14px',
                     '@media (min-height: 680px)': { position: 'sticky', top: 0, zIndex: 1 },
@@ -653,28 +672,13 @@ export function PaymentScreen(p: PaymentScreenProps) {
                   )}
 
 
-                  {p.buttons?.length && p.onButton ? (
-                    <Stack direction="row" spacing={1} sx={{ overflowX: 'auto', py: 1, flexShrink: 0 }}>
-                      {p.buttons.map(button => {
-                        const pay = button.steps.find(s => s.type === 'PAY');
-                        const state = methods.find(s => s.method.id === pay?.paymentMethodId);
-                        if (!state || !buttonMethod(state.method, button.steps.some(s => s.type === 'DRAWER'))) return null;
-                        return <Button key={button.name} variant="outlined"
-                          disabled={!p.online || !payable || !!state.disabled || p.suspended || !!tipCheck ||
-                            !!tip || !!a.pending || !!t?.split || intent.mode !== 'FULL' || intent.amount !== a.remaining}
-                          onClick={() => p.onButton?.(button, state.method)}
-                          sx={{ minHeight: 48, flexShrink: 0, maxWidth: '90%', overflowWrap: 'anywhere' }}>
-                          {button.name}
-                        </Button>;
-                      })}
-                    </Stack>
-                  ) : null}
                   {p.methods.length ? (
                     <Box ref={paymentButtons} role="group" aria-label="Ödeme yöntemleri" sx={{
                       position: keyboardOpen ? 'static' : 'sticky', bottom: 0, bgcolor: ds.surface, zIndex: 1, pt: 1, mt: 'auto',
                       display: 'grid', gridTemplateColumns: direct.length === 1 ? '1fr' : 'repeat(2, minmax(0,1fr))', gap: 1,
                       '@media (max-height: 540px)': { position: 'static' },
                     }}>
+                      {!shortScreen && shortcuts}
                       {direct.some(s => s.disabled) && (
                         <Typography role="status" variant="body2" color="text.secondary" sx={{ gridColumn: '1 / -1', overflowWrap: 'anywhere' }}>
                           {[...new Set(direct.map(s => s.disabled).filter(Boolean))].join(' · ')}
