@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Beklenen tutar ekrandaki kopyadan değil, sunucunun kendi dosyalarından hesaplanır.
 import { lineTotal } from '../../../../api/src/pos/money';
@@ -225,6 +225,9 @@ describe('kural cihazda yoksa tutar doğrulanmış sayılmaz', () => {
 });
 
 describe('kesintide sınırlı kampanya', () => {
+  // İşlemleri, örnek adisyonun gününde eşitle. 12 saat aşımı ayrı sınanır.
+  beforeEach(() => void vi.useFakeTimers({ now: new Date(T0), toFake: ['Date'] }));
+  afterEach(() => void vi.useRealTimers());
   const p = promo({ usageLimit: 10, used: 2 });
   const free = promo({ id: 'p2', name: 'Sınırsız', categoryIds: ['c2'], effectValue: 2_000 });
   const offline = (promos: Promo[]): PriceRules => ({ ...rulesOf(promos), offline: true });
@@ -264,6 +267,9 @@ it.each(['money.ts', 'pricing.ts', 'promotions.ts'])('%s sunucudakiyle aynı (de
 });
 
 describe('kesinti sırasında adisyon kampanyası', () => {
+  // İşlemleri, örnek adisyonun gününde eşitle. 12 saat aşımı ayrı sınanır.
+  beforeEach(() => void vi.useFakeTimers({ now: new Date(late), toFake: ['Date'] }));
+  afterEach(() => void vi.useRealTimers());
   const p = promo({ scope: 'TICKET', endsAt: '2026-12-21T15:05:00.000Z' });
   const rules = { ...rulesOf([p]), offline: true };
   const late = '2026-12-21T15:10:00.000Z';
