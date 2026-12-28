@@ -80,6 +80,24 @@ export const PART_F_TOURS: TourDef[] = [
     ],
   },
   {
+    key: 'f-paket-teslimat-bolgeleri', path: `${PAKET}bolgeler`, title: tx('Teslimat bölgeleri'), section: tx('POS ayarları'),
+    permission: 'POS_MANAGE',
+    summary: tx('Mahalleye göre teslimat ücreti ve en az sepet.'),
+    steps: [
+      { target: PAKET_NAV, title: tx('Teslimat bölgeleri'), text: tx('Bölgeler seçili şube içindir. Şubeyi sağ üstten değiştirin.') },
+      { target: anchor('f-teslimat-bolgeleri'), optional: true, title: tx('Bölge ekleyin'), text: tx('Bölgeye ad verip mahallelerini yazın, teslimat ücretini ve en az sepeti girin. İlk açık bölgeden sonra yalnız listedeki mahallelere telefon siparişi alınır.') },
+    ],
+  },
+  {
+    key: 'f-paket-kurye-raporu', path: `${PAKET}kuryeler`, title: tx('Kurye raporu'), section: tx('Raporlar'),
+    permission: 'POS_MANAGE',
+    summary: tx('Kurye başına teslim edilen paket, nakit, kart ve ortalama süre.'),
+    steps: [
+      { target: PAKET_NAV, title: tx('Kurye raporu'), text: tx('Rapor seçili şube içindir. Şubeyi sağ üstten değiştirin.') },
+      { target: anchor('f-kurye-raporu'), optional: true, title: tx('Kurye ve gün seçin'), text: tx('Tek kuryeyi ya da hepsini, en çok 92 günlük aralıkla görün. Altta teslim edilen paketler tek tek listelenir.') },
+    ],
+  },
+  {
     key: 'f-paket-kanal-fiyatlari', path: `${PAKET}fiyatlar`, title: tx('Kanal fiyatları'), section: tx('POS ayarları'),
     permission: 'POS_MANAGE',
     summary: tx('Paket ve platform kanallarında ürün fiyatını ayrı belirleyin.'),

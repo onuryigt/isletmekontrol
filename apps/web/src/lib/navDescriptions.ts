@@ -55,6 +55,8 @@ export const NAV_DESCRIPTIONS: Record<string, string> = {
   '/panel/satis-ekrani/paket/siparisler': 'Gel al ve paket servis siparişleri',
   '/panel/satis-ekrani/paket/mutabakat': 'Platform siparişleriyle kasa kayıtlarını karşılaştırın',
   '/panel/satis-ekrani/paket/ayarlar': 'Teslimat platformu ve kurye bağlantıları',
+  '/panel/satis-ekrani/paket/bolgeler': 'Mahalleye göre teslimat ücreti ve en az sepet',
+  '/panel/satis-ekrani/paket/kuryeler': 'Kurye başına teslimat, nakit, kart ve süre',
   '/panel/satis-ekrani/paket/fiyatlar': 'Kanal başına ürün fiyatları',
   '/panel/satis-ekrani/paket/menu': 'Masa QR kodları ve mobil menü',
   '/panel/satis-ekrani/rezervasyonlar': 'Günün rezervasyonları, bekleme listesi ve misafir kartları',

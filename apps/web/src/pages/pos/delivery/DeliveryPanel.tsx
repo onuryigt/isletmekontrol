@@ -13,6 +13,8 @@ import { FeedbackForms } from './FeedbackForms';
 import { KioskSettings, SalesCounterSettings } from './KioskSettings';
 import { AppMenuSettings, MenuDraft } from './MenuDraft';
 import { type MenuDraftState, withLive } from './draftContent';
+import { CourierReport } from './CourierReport';
+import { DeliveryZones, type ZoneClient } from './DeliveryZones';
 import { Reconcile } from './Reconcile';
 import { OrderHistory } from './OrderHistory';
 import { PanelAddressBook } from './PanelAddressBook';
@@ -23,9 +25,11 @@ import { Detail, useBoard, useRead } from './shared';
 import { bridgeChannels, panelPath, payments, statuses, panelWhen as when, carriers, type Panel, type Client, type QrReport } from './types';
 import './delivery-admin.css';
 
-const sections = { siparisler: tx('Paket siparişler'), gecmis: tx('Geçmiş siparişler'), mutabakat: tx('Sipariş karşılaştırma'), adresler: tx('Adres defteri'), ayarlar: tx('Teslimat ayarları'), fiyatlar: tx('Kanal fiyatları'), menu: tx('QR ve mobil menü'), rapor: tx('QR raporları'), formlar: tx('Geri bildirim formları') };
+const sections = { siparisler: tx('Paket siparişler'), gecmis: tx('Geçmiş siparişler'), mutabakat: tx('Sipariş karşılaştırma'), adresler: tx('Adres defteri'), ayarlar: tx('Teslimat ayarları'), bolgeler: tx('Teslimat bölgeleri'), kuryeler: tx('Kurye raporu'), fiyatlar: tx('Kanal fiyatları'), menu: tx('QR ve mobil menü'), rapor: tx('QR raporları'), formlar: tx('Geri bildirim formları') };
 /** Ek modülle açılan bölümler; modülü kapalıyken sekme gizlenir, bağlantıyla gelene söylenir. */
 const sectionModule: Partial<Record<string, ModuleKey>> = { mutabakat: 'CHANNELS', menu: 'QR' };
+/** Dar ekranda sekmeler yana kayar; açık olan görünür kalır. */
+const showTab = (tab: HTMLElement | null) => tab?.scrollIntoView?.({ block: 'nearest', inline: 'center' });
 export default function DeliveryPanel() {
   const { data: access } = useAccess();
   const off = (key: string) => { const m = sectionModule[key]; return m && !moduleOn(access, m) ? m : undefined; };
@@ -45,7 +49,8 @@ export default function DeliveryPanel() {
           : <BranchPicker branches={units.branches} value={branch.id} onChange={setBranchId} />}
       </div>
     </header>
-    <nav className="p7-admin__nav" aria-label={translate('Paket ve QR yönetimi')} data-tour="c-paket-bolumler">{Object.entries(sections).filter(([key]) => !off(key)).map(([key, label]) => <Link className="link" to={panelPath + key} key={key} aria-current={section === key ? 'page' : undefined}>{translate(label)}</Link>)}</nav>
+    <nav className="p7-admin__nav" aria-label={translate('Paket ve QR yönetimi')} data-tour="c-paket-bolumler">{Object.entries(sections).filter(([key]) => !off(key)).map(([key, label]) => <Link className="link" to={panelPath + key} key={key} aria-current={section === key ? 'page' : undefined}
+      ref={section === key ? showTab : undefined}>{translate(label)}</Link>)}</nav>
     {offModule ? <Alert severity="info">{translate('{modul} modülü bu hesapta kapalı.', { modul: translate(MODULE_LABEL[offModule]) })} <Link className="link" to={`${MODULES_PATH}?modul=${offModule}`}>{translate('Modüller')}</Link></Alert> :
     <Section key={JSON.stringify([accountId, user?.id, branch.id, section])} branchId={branch.id} businessId={branch.businessId} section={section} />}
   </main>;
@@ -53,7 +58,7 @@ export default function DeliveryPanel() {
 function Section({ branchId, businessId, section }: { branchId: string; businessId?: string; section: string }) {
   const { api } = useSession();
   const base = '/pos/delivery/' + branchId;
-  const client = useMemo<Client>(() => ({ get: path => api.get(base + path), post: (path, body) => api.post(base + path, body) }), [base, api]);
+  const client = useMemo<ZoneClient>(() => ({ get: path => api.get(base + path), post: (path, body) => api.post(base + path, body), put: (path, body) => api.put(base + path, body), delete: path => api.delete(base + path) }), [base, api]);
   const [error, setError] = useState('');
   async function download(type: 'codes' | 'export', card?: string, format: CodeFormat = 'pdf') {
     try {
@@ -65,6 +70,7 @@ function Section({ branchId, businessId, section }: { branchId: string; business
   if (section === 'siparisler') return <OrdersPanel api={client} download={(from, to) => api.download(base + '/orders/export?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to), `teslimat_kanal_${from}_${to}.csv`)} />;
   if (section === 'gecmis') return <OrderHistory api={client} download={query => api.download(base + '/history/export?' + query, 'paket_gecmisi.xlsx')} />;
   if (section === 'mutabakat') return <Reconcile branchId={branchId} api={client} />;
+  if (section === 'kuryeler') return <CourierReport api={client} />;
   if (section === 'formlar') return <FeedbackForms api={client} />;
   if (section === 'rapor') return <Reports api={client} convert={id => api.post('/pos/complaints/' + branchId + '/from-feedback/' + id, {})}
     download={query => api.download(base + '/report/export?' + query, 'qr_raporu.xlsx')} />;
@@ -83,7 +89,7 @@ export function saveNotice(r: unknown): string {
   const draft = (r as { draft?: { number?: number } } | null)?.draft;
   return draft ? translate('Fiyat henüz yayında değil: fiyat versiyonu #{number} taslağına yazıldı. Yayınlamak için Fiyat versiyonları sayfasını açın.', { number: draft.number ?? '' }) : translate('Değişiklikler kaydedildi.');
 }
-function Config({ api, section, download, upload, branchId, businessId }: { branchId: string; businessId?: string; api: Client; section: string; download: (card?: string, format?: CodeFormat) => void; upload: (file: File) => Promise<string> }) {
+function Config({ api, section, download, upload, branchId, businessId }: { branchId: string; businessId?: string; api: ZoneClient; section: string; download: (card?: string, format?: CodeFormat) => void; upload: (file: File) => Promise<string> }) {
   const { data: p, error, setError, refresh } = useRead<Panel>(api, '');
   const [notice, setNotice] = useState('');
   async function save(path: string, body: unknown) {
@@ -111,7 +117,7 @@ function Config({ api, section, download, upload, branchId, businessId }: { bran
       <MenuSettings businessId={businessId} p={p} switchesOnly={!!p.acceptsMenuDraft && !!businessId} download={download} upload={upload}
         // İçerik başka ekranda yayımlanmış olabilir: anahtarlar o anki içerikle kaydedilir.
         save={(path, body) => save(path, p.acceptsMenuDraft && businessId ? async () => withLive(body as Record<string, unknown>, (await api.get<MenuDraftState>('/qr-menu/draft')).live) : body)} />
-    </> : section === 'fiyatlar' ? <ChannelPrices p={p} save={save} /> : <div className="p7-admin__settings">
+    </> : section === 'bolgeler' ? <DeliveryZones api={api} branchMinimum={p.branch.minimum} /> : section === 'fiyatlar' ? <ChannelPrices p={p} save={save} /> : <div className="p7-admin__settings">
       <div className="stack">
         <BranchSettings p={p} save={save} />
         <CallerDevices api={api} enabled={p.branch.phone} />
@@ -178,7 +184,7 @@ export function OrdersPanel({ api, download }: { api: Client; download?: (from: 
           <table><thead><tr>{[translate('Kanal'), translate('Adet'), translate('Sipariş payı'), translate('İade öncesi brüt ciro'), translate('Tahmini komisyon'), translate('Tahmini net ciro'), translate('Tahmini kâr'), translate('Kabul (sn)'), translate('Ret'), translate('İptal|sayı'), translate('İptal oranı')].map(t => <th key={t}>{t}</th>)}</tr></thead>
             <tbody>{b.channels?.map(c => {
               const missing = !!c.commissionMissing || c.commission == null || c.net == null;
-              return <tr key={c.channel}><td>{translate(b.labels[c.channel])}</td><td>{c.count}</td><td>{fmtPct(c.shareBp / 100, 2)}</td><td>{fmtMoney(c.gross)}</td><td>{missing ? (c.commissionMissing ? translate('{n} siparişte oran eksik', { n: c.commissionMissing }) : translate('Oran girilmedi')) : fmtMoney(c.commission!)}</td>
+              return <tr key={c.channel}><td>{translate(b.labels[c.channel])}</td><td>{c.count}</td><td>{fmtPct(c.shareBp / 100, 2)}</td><td>{fmtMoney(c.gross)}{!!c.deliveryFee && <div><small>{translate('{tutar} teslimat ücreti dahil', { tutar: fmtMoney(c.deliveryFee) })}</small></div>}</td><td>{missing ? (c.commissionMissing ? translate('{n} siparişte oran eksik', { n: c.commissionMissing }) : translate('Oran girilmedi')) : fmtMoney(c.commission!)}</td>
                 <td>{missing ? '—' : fmtMoney(c.net!)}</td><td>{missing ? '—' : c.profit == null ? translate('Maliyet eksik') : fmtMoney(c.profit)}</td><td>{c.acceptSeconds ?? '—'}</td><td>{c.rejected}</td><td>{c.cancelled}</td><td>{fmtPct(c.cancelBp / 100, 2)}</td></tr>; })}</tbody>
           </table>
         </div>

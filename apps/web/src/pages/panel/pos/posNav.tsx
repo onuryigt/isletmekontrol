@@ -55,6 +55,8 @@ export const POS_NAV_GROUP = {
     { to: '/panel/satis-ekrani/paket/siparisler', label: 'Paket siparişler', icon: <FactCheckIcon />, permission: 'POS_MANAGE' as const, keywords: 'gel al sipariş listesi paket servis teslimat' },
     { to: '/panel/satis-ekrani/paket/mutabakat', label: 'Sipariş karşılaştırma', icon: <FactCheckIcon />, permission: 'POS_MANAGE' as const, needsModule: 'CHANNELS' as const, keywords: 'mutabakat eksik sipariş iptal iade yemek platformu tutar' },
     { to: '/panel/satis-ekrani/paket/ayarlar', label: 'Teslimat ayarları', icon: <LocalShippingIcon />, permission: 'POS_MANAGE' as const, keywords: 'platform bağlantı kurye teslimat sağlayıcı entegrasyon paket' },
+    { to: '/panel/satis-ekrani/paket/bolgeler', label: 'Teslimat bölgeleri', icon: <LocalShippingIcon />, permission: 'POS_MANAGE' as const, keywords: 'mahalle teslimat ücreti paket ücreti en az sepet minimum tutar bölge dışı' },
+    { to: '/panel/satis-ekrani/paket/kuryeler', label: 'Kurye raporu', icon: <AssessmentIcon />, permission: 'POS_MANAGE' as const, keywords: 'kurye teslimat raporu nakit kart süre paket sayısı' },
     { to: '/panel/satis-ekrani/paket/fiyatlar', label: 'Kanal fiyatları', icon: <PriceChangeIcon />, permission: 'POS_MANAGE' as const, keywords: 'teslimat platform ürün fiyatı gel al paket fiyat' },
     { to: '/panel/satis-ekrani/paket/menu', label: 'QR ve mobil menü', icon: <RestaurantMenuIcon />, permission: 'POS_MANAGE' as const, needsModule: 'QR' as const, keywords: 'masa kodları qr raporları garson çağırma' },
     { to: '/panel/satis-ekrani/sikayetler', label: 'Şikâyetler', icon: <RateReviewIcon />, permission: 'POS_MANAGE' as const, keywords: 'müşteri şikayet geri bildirim qr görüş memnuniyet google yorum kvkk' },

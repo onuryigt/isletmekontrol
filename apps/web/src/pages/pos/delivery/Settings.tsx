@@ -4,6 +4,8 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { API_BASE } from '../../../config';
 import { errorText } from '../../../components/common';
 import { fmtMoney } from '../../../lib/format';
+import { tlInput } from '../../../lib/finance';
+import { readKurus } from '../../../lib/numberInput';
 import { currentLocale, t as translate } from '../../../i18n';
 import { bridgeChannels, carriers, type Panel, type Client, type Platform, type QrProduct } from './types';
 import { ProductHours } from './ProductHours';
@@ -24,13 +26,20 @@ export function BranchSettings({ p, save }: SettingsProps) {
   const b = p.branch;
   const [assign, setAssign] = useState(b.assign);
   const [print, setPrint] = useState(b.printOnAccept);
+  const [error, setError] = useState('');
   const policy = p.printPolicy;
   const state = (value: 'ON' | 'OFF' | 'NO_RULE', enabled = true) =>
     !enabled ? translate('şubede kapalı') : value === 'OFF' ? translate('işletmede kapalı') : value === 'NO_RULE' ? translate('eşleşen yazdırma kuralı yok') : translate('kural etkin');
-  return <form className="stack card" data-tour="f-teslimat-sube-kurallari" onSubmit={submit(f => save('/settings', {
+  return <form className="stack card" data-tour="f-teslimat-sube-kurallari" onSubmit={submit(f => {
+    const minimum = readKurus(field(f, 'min'));
+    const valid = minimum !== null && minimum >= 0;
+    setError(valid ? '' : translate('En az sepeti TL olarak yazın (ör. 150).'));
+    if (valid) void save('/settings', {
     phone: checked(f, 'phone'), assign, scheduledOrders: checked(f, 'scheduledOrders'), printOnAccept: checked(f, 'print'), requireMinutes: checked(f, 'require'),
-    minimum: number(f, 'min'), alertMinutes: number(f, 'alert'), retention: number(f, 'days'), couriers: f.getAll('courier'),
-  }))}>
+    minimum, alertMinutes: number(f, 'alert'), retention: number(f, 'days'), couriers: f.getAll('courier'),
+    ...(f.has('limit') ? { courierLimit: number(f, 'limit') } : {}),
+    });
+  })}>
     <h2>{translate('Şube kuralları')}</h2>
     <div className="p7-admin__features">
       <Check name="phone" label={translate('Telefon siparişi')} value={b.phone} />
@@ -56,10 +65,12 @@ export function BranchSettings({ p, save }: SettingsProps) {
       </fieldset>
     </div>
     <div className="grid">
-      <label>{translate('En az sepet (kuruş)')}<input name="min" type="number" required min={0} defaultValue={b.minimum} /></label>
+      <label>{translate('En az sepet (TL)')}<input name="min" inputMode="decimal" required defaultValue={tlInput(b.minimum)} /></label>
       <label>{translate('Acil uyarısı (dk)')}<input name="alert" type="number" required min={1} max={180} defaultValue={b.alertMinutes} /></label>
       <label>{translate('Adres saklama (gün)')}<input name="days" type="number" required min={1} max={3650} defaultValue={b.retention} /></label>
+      {p.acceptsZones && assign && <label>{translate('Kurye başına en çok paket (0: sınır yok)')}<input name="limit" type="number" required min={0} max={100} defaultValue={b.courierLimit ?? 0} /></label>}
     </div>
+    {error && <p role="alert">{error}</p>}
     <button className="go">{translate('Şube kurallarını kaydet')}</button>
   </form>;
 }

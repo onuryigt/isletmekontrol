@@ -2,13 +2,13 @@ import { currentLocale, tx } from '../../../i18n';
 import type { UnitSelection } from '../../../lib/pos';
 
 export interface Line extends UnitSelection { menuItemId: string; quantity: number }
-export type Address = { label?: string; contact?: string; id: string; address: string; note: string; location: string; expiresAt: string };
+export type Address = { label?: string; contact?: string; id: string; address: string; neighborhood?: string; note: string; location: string; expiresAt: string };
 export interface Customer {
   id: string; name: string; kind: string; phone: string; addresses: Address[];
   last?: { items: Line[]; addressId?: string; paymentChannel: string; note: string; createdAt: string; ticket: { orderType: string; total: number | null } } | null;
 }
 export type Staff = { membershipId: string; name: string };
-export type Branch = { scheduledOrders?: boolean; phone: boolean; assign: boolean; requireMinutes: boolean; printOnAccept: boolean; alertMinutes: number; minimum: number; retention: number; couriers: string[] };
+export type Branch = { scheduledOrders?: boolean; phone: boolean; assign: boolean; requireMinutes: boolean; printOnAccept: boolean; alertMinutes: number; minimum: number; retention: number; couriers: string[]; courierLimit?: number };
 export type Platform = {
   serverWatch?: boolean;
   serverStatus?: {
@@ -31,6 +31,8 @@ export type QrProduct = {
 export type Style = { requireName?: boolean; kiosk?: boolean; direct?: boolean; slides?: string[]; instagram?: string; facebook?: string; website?: string; published: boolean; orders: boolean; calls: boolean; gps: boolean; validateProductRequest: boolean; showRequestPrice: boolean; start: string; end: string; color: string; theme: string; wifi: string; wifiQr?: boolean; social: string; reviews: string; logo: string; cover: string };
 export const bridgeChannels = ['GETIR', 'YEMEKSEPETI', 'MIGROS', 'TRENDYOL'];
 export interface Panel {
+  /** Varsa teslimat bölgesi ve kurye paket sınırı yazılabilir. */
+  acceptsZones?: boolean;
   /** Varsa menü içeriği taslakta düzenlenip yayımlanır. */
   acceptsMenuDraft?: boolean;
   /** Varsa uygulama menüsünün şube ayarı yazılabilir. */
@@ -72,7 +74,7 @@ export interface Board {
   platforms: { platform: string; state: string; minutes?: number }[]; prepMinutes?: number[]; urgent: string[]; branch: Branch; timezone: string; canManage: boolean;
   closing?: { cashFromCouriers: number; payments: { paymentChannel: string; total: number }[] };
   reportRange?: { from: string; to: string };
-  channels?: { channel: string; count: number; shareBp: number; gross: number; commission: number | null; net: number | null; commissionMissing?: number; profit: number | null; acceptSeconds: number | null; rejected: number; cancelled: number; cancelBp: number; reasons: Record<string, number> }[];
+  channels?: { channel: string; count: number; shareBp: number; gross: number; deliveryFee?: number; commission: number | null; net: number | null; commissionMissing?: number; profit: number | null; acceptSeconds: number | null; rejected: number; cancelled: number; cancelBp: number; reasons: Record<string, number> }[];
 }
 export interface Inbox {
   marketplace?: { channels: string[]; pending: number; cancelled: number };

@@ -49,3 +49,11 @@
 }
 .p7-admin .p7-top { margin: 0; padding-inline-start: 28px; display: grid; gap: 8px; font-variant-numeric: tabular-nums; }
 .p7-admin .p7-top progress { width: 100%; }
+.p7-zones { margin:0; padding:0; list-style:none; }
+.p7-zones li { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap; }
+.p7-zones__text { flex:1 1 260px; min-width:0; overflow-wrap:anywhere; }
+.p7-zones__text p { margin:4px 0; }
+.p7-zones__dialog { display:flex; flex-direction:column; min-height:0; }
+.p7.p7-zones__form { min-height:0; }
+.p7-zones__form textarea { width:100%; resize:vertical; }
+@media(max-width:600px) { .p7 .p7-admin__nav { display:flex; flex-wrap:nowrap; overflow-x:auto; } .p7-admin__nav .link { flex:none; white-space:nowrap; } }

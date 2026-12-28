@@ -18,7 +18,7 @@ export interface HistoryPage {
   branch: { assign: boolean }; canFixPayment: boolean; orders: HistoryRow[];
   stats: { count: number; delivered: number; cancelled: number; revenue: number; averageBasket: number | null; cancelBp: number; byChannel: Tally[]; byStatus: Tally[]; byPayment: Tally[] };
 }
-type HistoryDetail = Order & { shift: { id: string; name: string } | null; courierState: CourierState; createdAt: string; completedAt: string | null; canFixPayment: boolean };
+type HistoryDetail = Order & { shift: { id: string; name: string } | null; courierState: CourierState; createdAt: string; completedAt: string | null; canFixPayment: boolean; zoneName?: string; deliveryFee?: number };
 
 export type Period = 'today' | '7' | '30' | 'all' | 'custom';
 export interface Filters { period: Period; from: string; to: string; channels: string[]; status: string[]; courier: string[]; payment: string[]; q: string }
@@ -194,6 +194,7 @@ function OrderDetail({ api, id, page, onChanged }: { api: Client; id: string; pa
   return <>
     <Detail o={o} b={board} />
     <p className="hint">{t('Oluşturma')} {when(o.createdAt, page.timezone)}{o.completedAt ? ' · ' + t('Kapanış') + ' ' + when(o.completedAt, page.timezone) : ''} · {t(courierStates[o.courierState])}{o.courier ? ' · ' + t(carriers[o.courier] ?? o.courier) : ''}</p>
+    {o.zoneName && <p className="hint">{t('Teslimat bölgesi: {ad}', { ad: o.zoneName })} · {o.deliveryFee ? t('Teslimat ücreti {tutar}, toplamın içinde', { tutar: fmtMoney(o.deliveryFee) }) : t('Ücretsiz teslimat')}</p>}
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
     {o.canFixPayment && <form className="stack oh-fix" onSubmit={e => void fix(e)} aria-labelledby={'oh-fix-' + id}>
       <h3 id={'oh-fix-' + id}>{t('Ödeme atama')}</h3>
