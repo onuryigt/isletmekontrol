@@ -8,6 +8,7 @@
  * Süren bölmede kasiyer başka tutar yazarsa ya da kalem seçerse bölme biter
  * ve bu görünür biçimde söylenir (Kardo sessizce bitirir).
  */
+import { useLanguage } from '../terminalLanguage';
 import { t as translate } from '../../../i18n';
 import { RegisterTextField } from '../RegisterTextField';
 import { useOskOpen } from '../OnScreenKeyboard';
@@ -49,6 +50,7 @@ import {
   setLineQty,
   SPECIAL_KINDS,
   splitDirect,
+  exceededTipLimit,
   tipAllowed,
   tipFromPercent,
   toggleLine,
@@ -255,12 +257,19 @@ export function PaymentScreen(p: PaymentScreenProps) {
     [payable, p, intent, tip, tipCheck, t],
   );
 
-  const primaryMethod = p.methods[0];
-  const { direct, more } = splitDirect(p.methods);
+  const { t: tr } = useLanguage();
+  const methods = p.methods.map(s => {
+    if (s.disabled || !acceptsTip(s.method, p.settings)) return s;
+    const limit = exceededTipLimit(s.method, intent.amount, tip);
+    if (limit === null) return s;
+    return { ...s, disabled: `${s.method.name} · ${tr('En fazla bahşiş', 'Maximum tip')} ${fmtMoney(limit)}` };
+  });
+  const primaryMethod = methods[0];
+  const { direct, more } = splitDirect(methods);
 
   // Klavye: rakamlar, Backspace, Delete, Enter (ilk yöntem), Esc, F-kısayolları.
-  const keyRef = useRef({ press, choose, primaryMethod, fKeys: p.fKeys, methods: p.methods, onClose: p.onClose, suspended: p.suspended || showDetails || !!moreEl || !!tipCheck, nOpen });
-  keyRef.current = { press, choose, primaryMethod, fKeys: p.fKeys, methods: p.methods, onClose: p.onClose, suspended: p.suspended || showDetails || !!moreEl || !!tipCheck, nOpen };
+  const keyRef = useRef({ press, choose, primaryMethod, fKeys: p.fKeys, methods, onClose: p.onClose, suspended: p.suspended || showDetails || !!moreEl || !!tipCheck, nOpen });
+  keyRef.current = { press, choose, primaryMethod, fKeys: p.fKeys, methods, onClose: p.onClose, suspended: p.suspended || showDetails || !!moreEl || !!tipCheck, nOpen };
   useEffect(() => {
     if (!p.open) return;
     const onKey = (e: KeyboardEvent) => {

@@ -31,6 +31,7 @@ import { OfflineSplit } from './OfflineSplit';
 import { PaymentScreen } from './PaymentScreen';
 import {
   amountsOf,
+  exceededTipLimit,
   fastMethods,
   fKeyMap,
   isExternalCard,
@@ -175,6 +176,7 @@ function paymentScopeValid(opened: Ticket, method: Method, d: PaymentDeps) {
     current.payingAt && current.version === opened.version + 1)) return false;
   return d.methods.some(m => m.id === method.id && m.kind === method.kind &&
     m.terminalType === method.terminalType && isExternalCard(m) === isExternalCard(method) &&
+    m.allowTip === method.allowTip && m.tipMaxPercent === method.tipMaxPercent &&
     m.allowCloseWithoutIntegration === method.allowCloseWithoutIntegration);
 }
 
@@ -223,7 +225,8 @@ function correctionValid(action: Correction, d: PaymentDeps) {
     current.paymentMethodId !== before.paymentMethodId || current.amount !== before.amount ||
     current.tip !== before.tip || current.source !== before.source || current.cardLast4 !== before.cardLast4) return false;
   return action.kind === 'void' || (action.methods.length === d.methods.length && action.methods.every(m =>
-    d.methods.some(n => n.id === m.id && n.name === m.name && n.kind === m.kind && n.terminalType === m.terminalType)));
+    d.methods.some(n => n.id === m.id && n.name === m.name && n.kind === m.kind && n.terminalType === m.terminalType &&
+      n.allowTip === m.allowTip && n.tipMaxPercent === m.tipMaxPercent)));
 }
 
 export function usePayments(d: PaymentDeps) {
@@ -864,7 +867,7 @@ export function usePayments(d: PaymentDeps) {
   const retryMethod = retry && states.find(({ method, disabled }) =>
     !disabled && method.id === retry.method.id && method.kind === waitPayment?.kind &&
     method.terminalType === retry.method.terminalType && method.terminalAvailable !== false && isTerminalMethod(method) &&
-    (!retry.tip || method.allowTip) && (!waitPayment.paymentMethodId || method.id === waitPayment.paymentMethodId)
+    (!retry.tip || (method.allowTip && exceededTipLimit(method, retry.intent.amount, retry.tip) === null)) && (!waitPayment.paymentMethodId || method.id === waitPayment.paymentMethodId)
   )?.method;
   const canRetry = retry && retryMethod && !blocked && !d.busy && !paying && d.online && !queued &&
     waitPayment?.status === 'FAILED' && retry.intent.amount === waitPayment.amount &&
@@ -1300,7 +1303,12 @@ function EditPaymentDialog({
   onClose(): void;
 }) {
   const [target, setTarget] = useState<string | null>(null);
-  const options = methods.filter((m) => !SPECIAL_KINDS.has(m.kind) && m.name !== payment.name);
+  const { t: tr } = useLanguage();
+  const options = methods.filter((m) => !SPECIAL_KINDS.has(m.kind) && m.name !== payment.name).map(m => {
+    const tip = payment.tip ?? 0;
+    const limit = tip && !m.allowTip ? 0 : exceededTipLimit(m, payment.amount, tip);
+    return { ...m, limit };
+  });
   return (
     <ReasonPrompt
       title={`Yöntemi düzelt: ${payment.name} · ${fmtMoney(payment.amount)}`}
@@ -1308,23 +1316,18 @@ function EditPaymentDialog({
       reasons={reasons}
       confirmLabel="Yöntemi düzelt"
       hint={hint}
-      canSubmit={!!target}
+      canSubmit={options.some(m => m.id === target && m.limit === null)}
       onClose={onClose}
       onSubmit={(v) => onSubmit(target!, v)}
     >
-      <EditMethodPicker options={options} value={target} onChange={setTarget} />
+      <ToggleButtonGroup exclusive value={target} onChange={(_, v) => v && setTarget(v)} aria-label="Yeni yöntem" sx={{ flexWrap: 'wrap', mb: 1 }}>
+        {options.map((m) => (
+          <ToggleButton key={m.id} value={m.id} disabled={m.limit !== null} sx={{ minHeight: 48, px: 2, fontWeight: 600 }}>
+            {m.name}
+            {m.limit !== null && <span> · {tr('En fazla bahşiş', 'Maximum tip')} {fmtMoney(m.limit)}</span>}
+          </ToggleButton>
+        ))}
+      </ToggleButtonGroup>
     </ReasonPrompt>
-  );
-}
-
-function EditMethodPicker({ options, value, onChange }: { options: Method[]; value: string | null; onChange(id: string): void }) {
-  return (
-    <ToggleButtonGroup exclusive value={value} onChange={(_, v) => v && onChange(v)} aria-label="Yeni yöntem" sx={{ flexWrap: 'wrap', mb: 1 }}>
-      {options.map((m) => (
-        <ToggleButton key={m.id} value={m.id} sx={{ minHeight: 48, px: 2, fontWeight: 600 }}>
-          {m.name}
-        </ToggleButton>
-      ))}
-    </ToggleButtonGroup>
   );
 }

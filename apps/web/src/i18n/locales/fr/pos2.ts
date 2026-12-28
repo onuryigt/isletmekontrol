@@ -362,6 +362,8 @@ const dict: Dictionary = {
   'Bağlı cihaz yoksa ayrı cihazda onaylanan ödeme elle kaydedilebilir. Bağlı cihazın cevabı belirsizse ödeme beklemede kalır.': 'Sans appareil connecté, un paiement validé sur un appareil séparé peut être saisi manuellement. Si la réponse de l’appareil connecté est incertaine, le paiement reste en attente.',
   'Bağlı ürün yok.': 'Aucun produit lié.',
   'Bahşiş': 'Pourboire',
+  'Bahşiş üst sınırı (%)': 'Pourboire maximum (%)',
+  'Her ödeme için 1–100 arası tam sayı girin. Sınır yoksa boş bırakın.': 'Saisissez un entier de 1 à 100 par paiement. Laissez vide pour ne pas fixer de limite.',
   'Bahşiş alınabilir': 'Pourboire autorisé',
   'Bahşiş dağıtımı:': 'Répartition des pourboires :',
   'Bakiye değişimi': 'Variation de solde',

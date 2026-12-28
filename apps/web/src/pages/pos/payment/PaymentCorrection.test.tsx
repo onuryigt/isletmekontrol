@@ -47,6 +47,22 @@ it.each([
   expect(confirm).toBeNull();
 });
 
+it('tavanı aşan bahşiş başka yönteme taşınamaz', () => {
+  const { run, update } = start();
+  update({
+    server: { ...paid, payments: [{ ...paid.payments[0], tip: 101 }] },
+    methods: [
+      { id: 'cash', kind: 'CASH', name: 'Nakit' },
+      { id: 'card', kind: 'CARD', name: 'Kart', allowTip: true, tipMaxPercent: 10 },
+    ],
+  });
+  fireEvent.click(screen.getByRole('button', { name: /yöntemini düzelt/ }));
+  const dialog = within(screen.getByRole('dialog', { name: /Yöntemi düzelt/ }));
+  expect(dialog.getByRole('button', { name: /Kart/ })).toBeDisabled();
+  expect(dialog.getByText(/En fazla bahşiş.*₺1,00/)).toBeVisible();
+  expect(run).not.toHaveBeenCalled();
+});
+
 it('düzeltmede seçilen yöntem kaldırılınca eski hedefe kayıt gönderilemez', () => {
   const { run, update } = start();
   fireEvent.click(screen.getByRole('button', { name: /yöntemini düzelt/ }));

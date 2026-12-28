@@ -255,6 +255,13 @@ export const parseAmount = (text: string): number | null => parseMoneyInput(text
 // ---- Bahşiş, para üstü ----
 
 /** Yüzdeyle bahşiş (tam yüzde, kuruşa yuvarlanır). */
+// Sunucu her tahsilatın sınırını aşağı yuvarlar. Seçilen bahşişi sessizce değiştirme.
+export function exceededTipLimit(method: Method, amount: number, tip: number): number | null {
+  if (!method.allowTip || method.tipMaxPercent == null || tip <= 0) return null;
+  const max = Math.floor((amount * method.tipMaxPercent) / 100);
+  return tip > max ? max : null;
+}
+
 export function tipFromPercent(base: number, percent: number): number {
   if (base <= 0 || percent <= 0) return 0;
   return Math.round((base * percent) / 100);
