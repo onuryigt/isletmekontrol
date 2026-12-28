@@ -47,8 +47,17 @@ describe('HQ kataloğundan asistan sağlayıcısı', () => {
     expect(keys.reset).toHaveBeenCalledTimes(2);
     expect(p.available).toBe(true);
     expect(p.models().map((m) => [m.key, m.label, m.provider, m.creditMultiplier, m.recommended])).toEqual([
-      ['gpt-6-luna', 'Hızlı', 'openai', 0.5, true], ['gpt-6.3-astra', 'En güçlü', 'openai', 4, false], ['claude-haiku-5-5', 'Claude', 'claude', 1, false],
+      ['gpt-6-luna', 'Hızlı', 'openai', 0.5, true], ['claude-haiku-5-5', 'Claude', 'claude', 1, false], ['gpt-6.3-astra', 'En güçlü', 'openai', 4, false],
     ]);
+  });
+
+  it('seçim yapmamış müşteri en ucuz modeli kullanır; eşitlikte HQ sırası kalır', async () => {
+    const { p, state } = kur([ASTRA, LUNA]);
+    await p.reload();
+    expect(p.models().find((m) => m.recommended)!.key).toBe('gpt-6-luna');
+    state.offers = [ASTRA, HAIKU, { ...HAIKU, id: 'claude-sonnet-5' }];
+    await p.reload();
+    expect(p.models().map((m) => m.key)).toEqual(['claude-haiku-5-5', 'claude-sonnet-5', 'gpt-6.3-astra']);
   });
 
   it('istek seçilen modele ve onun sağlayıcısının anahtarıyla gider; listede olmayan model gitmez', async () => {

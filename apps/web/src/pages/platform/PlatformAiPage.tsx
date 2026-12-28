@@ -156,6 +156,7 @@ function AddModel({ providers, models, close, add }: { providers: Draft[]; model
     : !prefixes[provider].test(id) || !/^[a-zA-Z0-9._-]{1,64}$/.test(id) || id.startsWith('gpt-image-');
   const issue = /(?:sk-|AIza|AQ\.)[\w-]{15,}/i.test(id + ' ' + label) ? 'Anahtarı yalnızca sağlayıcı bağlantısına girin.'
     : /[<>\p{Cc}\p{Cf}]/u.test(label) ? 'Ad içinde açı parantezi kullanmayın.'
+    : custom(provider) && feature === 'assistant' ? 'Asistan için hazır sağlayıcılardan birini seçin.'
     : id && invalid ? 'Sağlayıcının model kimliğini kontrol edin.'
     : models.some(m => m.id.toLowerCase() === id.toLowerCase() && m.feature === feature) ? 'Bu model kimliği aynı özellik için zaten kayıtlı.'
     : '';
@@ -164,7 +165,13 @@ function AddModel({ providers, models, close, add }: { providers: Draft[]; model
     <DialogTitle>Model ekle</DialogTitle>
     <DialogContent>
       <Stack spacing={2} pt={1}>
-        <TextField select label="Sağlayıcı" value={provider} onChange={e => { setProvider(e.target.value as ProviderId); choose(''); }}>
+        <TextField select label="Sağlayıcı" value={provider} onChange={e => {
+          const next = e.target.value as ProviderId;
+          setProvider(next);
+          // Asistan özel sağlayıcıyla çalışmaz; listede olmayan alan seçili kalmasın.
+          if (custom(next) && feature === 'assistant') setFeature('guide');
+          choose('');
+        }}>
           {providers.filter(p => !custom(p.id) || (p.keyStatus !== 'remove' && !customIssue(p)))
             .map(p => <MenuItem key={p.id} value={p.id}>{displayName(p)}</MenuItem>)}
         </TextField>

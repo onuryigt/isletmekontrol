@@ -100,7 +100,7 @@ function validateModels(models:Price[]) {
   if(!models.length || defaults.some(([feature,id])=>!offers.some(m=>m.feature===feature && m.id===id && m.provider==='openai')))
     throw new BadRequestException('Varsayılan modelleri koruyun. Kullanmadıklarınızı kapatabilirsiniz.');
   for(const m of offers) {
-    if(m.feature==='assistant' ? m.credits>100 || isCustom(m.provider) : !Number.isInteger(m.credits))
+    if(m.feature==='assistant' ? m.credits>100 || !Number.isInteger(m.credits*2) || isCustom(m.provider) : !Number.isInteger(m.credits))
       throw new BadRequestException(m.feature==='assistant' ? 'Asistan için hazır sağlayıcılardan bir model ve en çok 100 kredi çarpanı seçin.' : 'Kredi tutarı tam sayı olmalı.');
     const valid = m.feature==='style'
       ? m.provider==='openai' && defaults.some(d=>d[0]==='style' && d[1]===m.id)

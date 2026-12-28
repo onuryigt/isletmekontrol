@@ -39,7 +39,8 @@ export class PanelAiProvider implements AiProvider {
 
   private refresh(): Promise<void> {
     this.pending ??= this.readOffers()
-      .then((offers) => void (this.offers = offers))
+      // Seçim yapmamış müşteri listenin ilkini kullanır; HQ'ya önce pahalı model eklense de en ucuzu olsun.
+      .then((offers) => void (this.offers = [...offers].sort((a, b) => a.multiplier - b.multiplier)))
       .catch(() => new Logger('PanelAiProvider').warn('HQ yapay zekâ model listesi okunamadı; son bilinen liste kullanılıyor.'))
       .finally(() => {
         this.readAt = this.clock();

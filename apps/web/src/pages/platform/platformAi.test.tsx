@@ -274,6 +274,31 @@ it('özel bağlantı ve sağlayıcıya özgü model ekler, protokolü, anahtarı
     {...connection,id:'custom1',enabled:false,apiKey:customKey}], models:[...modelBody,{...model,provider:'custom1',enabled:false}]});
 });
 
+it('asistan alanı seçiliyken özel sağlayıcıya geçince desteklenen alana döner', async () => {
+  const actor = userEvent.setup();
+  const { api } = show('ADMIN', { ['GET ' + path]: linked });
+  await actor.click(await screen.findByText('Model ekle'));
+  const dialog = within(await screen.findByRole('dialog'));
+  await actor.click(dialog.getByLabelText('Kullanım alanı'));
+  await actor.click(await screen.findByRole('option', { name: 'Asistan ve belge okuma' }));
+  await actor.click(dialog.getByLabelText('Sağlayıcı'));
+  await actor.click(await screen.findByRole('option', { name: connection.name }));
+  expect(dialog.getByLabelText('Kullanım alanı')).toHaveTextContent('Kurulum rehberi');
+  await actor.click(dialog.getByLabelText('Kullanım alanı'));
+  expect(screen.queryByRole('option', { name: 'Asistan ve belge okuma' })).toBeNull();
+  await actor.click(await screen.findByRole('option', { name: 'Kurulum rehberi' }));
+  change('Model kimliği', 'firma/yeni-model');
+  change('Müşteriye görünen ad', 'Yeni');
+  expect(dialog.getByText('Kataloğa ekle')).toBeDisabled();
+  change('Yeni model kredi tutarı', '2');
+  await actor.click(dialog.getByText('Kataloğa ekle'));
+  await actor.click(screen.getByText('Ayarları kaydet'));
+  await actor.click(await screen.findByText('Onayla ve kaydet'));
+  await waitFor(() => expect(api.find('PUT', path)).toHaveLength(1));
+  expect((api.find('PUT', path)[0].body as { models: object[] }).models.at(-1)).toEqual(
+    { id: 'firma/yeni-model', label: 'Yeni', provider: connection.id, feature: 'guide', credits: 2, enabled: false });
+});
+
 it('özel bağlantıyı kayıtlı modelle sınar, adres değişikliğinde yeni anahtar gerektirir', async () => {
   const actor = userEvent.setup();
   const { api } = show('ADMIN', { ['GET ' + path]:linked });

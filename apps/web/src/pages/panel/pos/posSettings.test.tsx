@@ -416,6 +416,50 @@ describe('terminaller: profil, köprü ve özel ayar (POS-3)', () => {
     expect(api.find('PATCH', `/pos/terminals/${T1}`)[1].body).toEqual({ bridgeTerminalId: T2 });
   });
 
+  it('terminal açılış salonu yalnız bu şubenin etkin bölümlerinden kaydedilir', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/satis-ekrani/terminaller', { ...signedIn, routes: routes({
+      'GET /pos/settings': settings(),
+      'GET /pos/floor-plan': { branch: { id: BRANCH_ID }, areas: [{ id: P1, name: 'Teras' }, { id: T2, name: 'Kapalı', archived: true }] },
+      [`PATCH /pos/terminals/${T1}`]: terminal(),
+    }) });
+    await user.click(await screen.findByRole('button', { name: 'Bar kasası: bu terminale özel ayarlar' }));
+    const dialog = within(await screen.findByRole('dialog', { name: /Bar kasası/ }));
+    await user.click(await dialog.findByRole('combobox', { name: 'Açılış bölümü' }));
+    expect(screen.queryByRole('option', { name: 'Kapalı' })).toBeNull();
+    await user.click(await screen.findByRole('option', { name: 'Teras' }));
+    await user.click(dialog.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', `/pos/terminals/${T1}`)[0]?.body).toEqual({ settings: { startAreaId: P1 } }));
+  });
+
+  it('terminal açılış tercihi görünmeyen salonu sunmaz, son bölüme dönünce kısıtı korur', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/satis-ekrani/terminaller', { ...signedIn, routes: routes({
+      'GET /pos/terminals': [terminal({ settings: { areaIds: [P1], startAreaId: P1 } })],
+      'GET /pos/floor-plan': { branch: { id: BRANCH_ID }, areas: [{ id: P1, name: 'Teras' }, { id: T2, name: 'Salon' }] },
+      [`PATCH /pos/terminals/${T1}`]: terminal(),
+    }) });
+    await user.click(await screen.findByRole('button', { name: 'Bar kasası: bu terminale özel ayarlar' }));
+    const dialog = within(await screen.findByRole('dialog', { name: /Bar kasası/ }));
+    const field = await dialog.findByRole('combobox', { name: 'Açılış bölümü' });
+    await waitFor(() => expect(field).toHaveTextContent('Teras'));
+    await user.click(field);
+    expect(screen.queryByRole('option', { name: 'Salon' })).toBeNull();
+    await user.click(await screen.findByRole('option', { name: 'Son bakılan bölüm' }));
+    await user.click(dialog.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', `/pos/terminals/${T1}`)[0]?.body).toEqual({ settings: { areaIds: [P1] } }));
+  });
+
+  it('terminal açılış bölümü desteklenmiyorsa salonları istemez', async () => {
+    const { api } = renderApp('/panel/satis-ekrani/terminaller', { ...signedIn, routes: routes({
+      'GET /pos/settings': settings({ keys: ['startPage'] }),
+    }) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Bar kasası: bu terminale özel ayarlar' }));
+    const dialog = within(await screen.findByRole('dialog', { name: /Bar kasası/ }));
+    expect(dialog.queryByText('Açılış bölümü')).toBeNull();
+    expect(api.find('GET', '/pos/floor-plan')).toHaveLength(0);
+  });
+
   it('terminale özel ayar profilin üstüne yazılır; profile bırakınca null gider', async () => {
     const user = userEvent.setup();
     const t2 = terminal({ id: T2, name: 'Salon tableti', profileId: P1, profileName: 'Salon el terminali', role: 'ORDER', settings: { orderBell: true } });
