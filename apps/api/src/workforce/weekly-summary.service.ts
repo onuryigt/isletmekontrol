@@ -20,6 +20,7 @@ import { BonusService } from '../bonus/bonus.service';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { dayStartIn } from '../reports/period';
+import { recordsUntil } from '../reports/punctuality';
 import { dayIn, parseDay } from './dates';
 import {
   addDaysStr,
@@ -88,7 +89,7 @@ export class WeeklySummaryService {
         : [],
       needAttendance
         ? tx.attendanceRecord.findMany({
-            where: { membershipId: member.id, clockInAt: { gte: new Date(from.getTime() - 3 * 3_600_000), lt: to } },
+            where: { membershipId: member.id, clockInAt: { gte: new Date(from.getTime() - 3 * 3_600_000), lt: recordsUntil(to) } },
             select: { membershipId: true, clockInAt: true, clockOutAt: true, breaks: { select: { startedAt: true, endedAt: true, paid: true, limitMinutes: true } } },
             orderBy: { clockInAt: 'asc' },
           })
@@ -108,7 +109,7 @@ export class WeeklySummaryService {
         : null,
       needAttendance
         ? tx.attendanceRecord.findMany({
-            where: { membershipId: member.id, clockInAt: { gte: new Date(prevFrom.getTime() - 3 * 3_600_000), lt: from } },
+            where: { membershipId: member.id, clockInAt: { gte: new Date(prevFrom.getTime() - 3 * 3_600_000), lt: recordsUntil(from) } },
             select: { membershipId: true, clockInAt: true, clockOutAt: true, breaks: { select: { startedAt: true, endedAt: true, paid: true, limitMinutes: true } } },
           })
         : [],
@@ -117,8 +118,8 @@ export class WeeklySummaryService {
         : [],
     ]);
 
-    // Yalnızca bu haftanın günlerinde başlayan kayıtlar sayılır (erken giriş penceresi vardiya eşleşmesi içindir).
-    const weekRecords = records.filter((r) => r.clockInAt >= from);
+    // Yalnızca bu haftanın günlerinde başlayan kayıtlar sayılır (öncesi ve sonrası yalnız vardiya eşleşmesi içindir).
+    const weekRecords = records.filter((r) => r.clockInAt >= from && r.clockInAt < to);
     const onLeaveDays = new Set<string>();
     for (const l of leaves) {
       for (let d = Math.max(l.startDate.getTime(), monday.getTime()); d <= Math.min(l.endDate.getTime(), sunday.getTime()); d += DAY_MS) {
@@ -142,7 +143,7 @@ export class WeeklySummaryService {
     const prev = needAttendance
       ? (() => {
           const p = attendanceFigures(prevShifts, prevRecords, { now, timeZone: tz, dayOf, onLeaveDays: new Set() });
-          const w = attendanceFigures([], prevRecords.filter((r) => r.clockInAt >= prevFrom), { now, timeZone: tz, dayOf, onLeaveDays: new Set() });
+          const w = attendanceFigures([], prevRecords.filter((r) => r.clockInAt >= prevFrom && r.clockInAt < from), { now, timeZone: tz, dayOf, onLeaveDays: new Set() });
           return { workedMinutes: w.workedMinutes, lateCount: p.lateCount };
         })()
       : null;
