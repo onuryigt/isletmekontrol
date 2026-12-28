@@ -144,3 +144,27 @@ it('açık fiş güncellenemezse eski tutarla yazdırmaya izin vermez', async ()
   expect(screen.getByText(/Ödendi/)).toBeVisible();
   expect(fetch.mock.calls.every(([url]) => url === '/api/pos/qr/receipt')).toBe(true);
 });
+
+it('dijital fişte bileşen ve seçenek adetlerini ürün başına gösterir', async () => {
+  const detail = [
+    { kind: 'COMPONENT', name: 'Köfte', quantity: 3, group: 'Ana yemek' },
+    { kind: 'OPTION', name: 'Sos', quantity: 1.5, group: null },
+    { kind: 'PORTION', name: 'Büyük', quantity: 1 },
+  ];
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+    ...bill, lines: [{ ...bill.lines[0], name: 'Menü', quantity: 2, unit: null, unitPrice: 5000, detail }, bill.lines[1]],
+  })));
+  open();
+  await screen.findByText('Mali değeri yoktur');
+  expect(document.body).toHaveTextContent(/2 adet × .*3 × Köfte · 1,5 × Sos · Büyük/);
+});
+
+it('geçersiz bileşen miktarını tek adet gibi göstermez', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+    ...bill, lines: [{ ...bill.lines[0], detail: [{ name: 'Çikolata', quantity: -1 }] }],
+  })));
+  open();
+  await screen.findByText(/Durum güncellenemedi|Mali değeri yoktur/);
+  expect(screen.queryByText('Yazdır / PDF kaydet')).toBeNull();
+  expect(screen.getByText('Yenile')).toBeVisible();
+});

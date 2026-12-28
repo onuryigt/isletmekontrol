@@ -5,6 +5,16 @@ function text(value: unknown) {
   if (typeof value !== 'string') throw new Error();
   return value;
 }
+function quantity(value: unknown) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) throw new Error();
+  return value.toLocaleString('tr-TR');
+}
+function receiptDetail(value: unknown) {
+  if (typeof value === 'string') return value;
+  const d = record(value);
+  const name = text(d.name);
+  return d.quantity === undefined || d.quantity === 1 ? name : quantity(d.quantity) + ' × ' + name;
+}
 function cents(value: unknown) {
   if (typeof value !== 'number' || !Number.isSafeInteger(value)) throw new Error();
   return value;
@@ -34,13 +44,11 @@ export function parseReceipt(value: unknown) {
     closed: r.closedAt ? date.format(new Date(text(r.closedAt))) : '',
     footer: text(r.footer ?? ''),
     lines: list(r.lines).map(l => {
-      if (typeof l.quantity !== 'number' || !Number.isFinite(l.quantity) || l.quantity <= 0 ||
-          (l.treat != null && typeof l.treat !== 'boolean')) throw new Error();
+      if (l.treat != null && typeof l.treat !== 'boolean') throw new Error();
       return {
-        name: text(l.name), quantity: l.quantity.toLocaleString('tr-TR'), unit: text(l.unit ?? ''),
+        name: text(l.name), quantity: quantity(l.quantity), unit: text(l.unit ?? ''),
         price: cents(l.unitPrice), total: cents(l.total), treat: l.treat === true, discount: cents(l.discount ?? 0),
-        details: (Array.isArray(l.detail) ? l.detail : []).map((d: unknown) =>
-          typeof d === 'string' ? d : text(record(d).name)).join(' · '),
+        details: (Array.isArray(l.detail) ? l.detail : []).map(receiptDetail).join(' · '),
       };
     }),
     subtotal: cents(r.subtotal), discount: cents(r.discountTotal), treats: cents(r.treatTotal),
