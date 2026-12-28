@@ -362,6 +362,8 @@ const dict: Dictionary = {
   'Bağlı cihaz yoksa ayrı cihazda onaylanan ödeme elle kaydedilebilir. Bağlı cihazın cevabı belirsizse ödeme beklemede kalır.': 'Если подключённого устройства нет, платёж, подтверждённый на отдельном устройстве, можно записать вручную. Если ответ подключённого устройства неясен, платёж остаётся в ожидании.',
   'Bağlı ürün yok.': 'Нет связанных товаров.',
   'Bahşiş': 'Чаевые',
+  'Bahşiş üst sınırı (%)': 'Лимит чаевых (%)',
+  'Her ödeme için 1–100 arası tam sayı girin. Sınır yoksa boş bırakın.': 'Введите целое число от 1 до 100 для каждого платежа. Оставьте поле пустым, если лимита нет.',
   'Bahşiş alınabilir': 'Можно принимать чаевые',
   'Bahşiş dağıtımı:': 'Распределение чаевых:',
   'Bakiye değişimi': 'Изменение баланса',

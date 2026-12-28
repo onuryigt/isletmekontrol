@@ -362,6 +362,8 @@ const dict: Dictionary = {
   'Bağlı cihaz yoksa ayrı cihazda onaylanan ödeme elle kaydedilebilir. Bağlı cihazın cevabı belirsizse ödeme beklemede kalır.': 'Si no hay un dispositivo conectado, el pago aprobado en otro dispositivo puede registrarse manualmente. Si la respuesta del dispositivo conectado es incierta, el pago queda pendiente.',
   'Bağlı ürün yok.': 'No hay productos vinculados.',
   'Bahşiş': 'Propina',
+  'Bahşiş üst sınırı (%)': 'Propina máxima (%)',
+  'Her ödeme için 1–100 arası tam sayı girin. Sınır yoksa boş bırakın.': 'Indica un número entero del 1 al 100 por pago. Deja el campo vacío si no hay límite.',
   'Bahşiş alınabilir': 'Admite propina',
   'Bahşiş dağıtımı:': 'Reparto de propinas:',
   'Bakiye değişimi': 'Cambio de saldo',

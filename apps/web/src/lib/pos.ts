@@ -596,6 +596,7 @@ export interface PaymentMethodPos5 {
   loyaltyAllowed: boolean;
   /** Bu yöntemle bahşiş alınabilir. */
   allowTip: boolean;
+  tipMaxPercent?: number | null;
 }
 
 /** Satış paketindeki seçim grubu (yalnız açık seçenekler). */
