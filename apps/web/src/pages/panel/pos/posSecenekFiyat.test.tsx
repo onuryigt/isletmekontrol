@@ -1,5 +1,6 @@
 /** Seçenekte ürüne göre sınır, şube fiyatı, ayrı KDV ve boy çarpanı (docs/sozlesme/secenek-sinir-fiyat-boy.md). */
-import { screen, waitFor, within } from '@testing-library/react';
+import { onlineManager } from '@tanstack/react-query';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
@@ -160,6 +161,25 @@ describe('seçeneğin şube fiyatı', () => {
     await waitFor(() => expect(api.find('PUT', put)).toHaveLength(1));
     expect(api.find('PUT', put)[0].body).toEqual({ prices: [{ optionId: KETCAP, priceDelta: 0 }, { optionId: SARAP, priceDelta: null }] });
     expect(await box.findByText('Moda şubesinin fiyatları kaydedildi.')).toBeInTheDocument();
+  });
+
+  it('yazarken şube yetkisi değişirse taslak başka şubeye geçmez; hiç şube kalmazsa kayıt yoktur', async () => {
+    const user = userEvent.setup();
+    let now = prices();
+    renderApp(`${PAGE}/${SOS}`, { ...signedIn, routes: routes({ [`GET /pos/option-groups/${SOS}/branch-prices`]: () => now }) });
+    const box = within(await screen.findByRole('region', { name: 'Yanında: şube fiyatları' }));
+    const refresh = () => act(async () => { onlineManager.setOnline(false); onlineManager.setOnline(true); });
+    await user.type(await box.findByRole('textbox', { name: 'Ketçap: Kadıköy fiyatı' }), '45');
+    now = prices({ branches: [{ id: MODA, name: 'Moda' }] });
+    await refresh();
+    expect(await box.findByRole('textbox', { name: 'Ketçap: Moda fiyatı' })).toHaveValue('');
+    expect(box.getByRole('button', { name: 'Şube fiyatlarını kaydet' })).toBeDisabled();
+    expect(box.getByText('Seçtiğiniz şube artık listede yok. Kaydedilmemiş fiyatlar silindi.')).toBeVisible();
+    await user.type(box.getByRole('textbox', { name: 'Ketçap: Moda fiyatı' }), '45');
+    now = prices({ branches: [] });
+    await refresh();
+    expect(await box.findByText('Fiyatını değiştirebileceğiniz şube yok.')).toBeVisible();
+    expect(box.queryByRole('button', { name: 'Şube fiyatlarını kaydet' })).toBeNull();
   });
 
   it('işletme yetkisi olmayan şube müdürü seçenekler sayfasında kendi fiyatını yazar', async () => {

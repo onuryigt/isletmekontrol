@@ -454,9 +454,11 @@ export function BranchResetDialog({ menu, ids, onClose, onDone }: { menu: MenuAd
 export function BranchResetUndoBar({ businessId }: { businessId: string }) {
   const q = useLastBranchReset(businessId, true);
   const undo = useUndoBranchReset();
-  const [confirm, setConfirm] = useState(false);
+  // Onay açıldığı kayda bağlıdır: arada başka bir dönüş gelirse pencere kapanır, yenisi geri alınmaz.
+  const [confirm, setConfirm] = useState<string | null>(null);
   const [result, setResult] = useState<BranchResetUndo | null>(null);
   const b = q.data?.batch;
+  if (confirm && b?.id !== confirm) setConfirm(null);
   return (
     <Box aria-live="polite">
       {result && (
@@ -471,7 +473,10 @@ export function BranchResetUndoBar({ businessId }: { businessId: string }) {
           icon={<UndoIcon />}
           sx={{ mb: 2, alignItems: 'center' }}
           action={
-            <Button color="inherit" variant="outlined" onClick={() => setConfirm(true)} aria-label={t('Son merkeze döndürmeyi geri al')} sx={{ minHeight: 40, whiteSpace: 'nowrap' }}>
+            <Button color="inherit" variant="outlined" onClick={() => {
+              undo.reset();
+              setConfirm(b.id);
+            }} aria-label={t('Son merkeze döndürmeyi geri al')} sx={{ minHeight: 40, whiteSpace: 'nowrap' }}>
               {t('Geri al')}
             </Button>
           }
@@ -483,21 +488,22 @@ export function BranchResetUndoBar({ businessId }: { businessId: string }) {
       )}
       {b && (
         <ConfirmDialog
-          open={confirm}
+          open={confirm === b.id}
           title={t('Merkeze döndürmeyi geri al')}
           text={t('{fiyat} şube fiyatı ve {durum} satış durumu eski hâline döner. Sonradan elle değiştirilenlere dokunulmaz.', { fiyat: fmtNumber(b.prices), durum: fmtNumber(b.availability) })}
           confirmLabel={t('Geri al')}
           busy={undo.isPending}
           error={undo.error}
           onConfirm={() =>
-            undo.mutate(b.id, {
+            confirm === b.id &&
+            undo.mutate(confirm, {
               onSuccess: (x) => {
                 setResult(x);
-                setConfirm(false);
+                setConfirm(null);
               },
             })
           }
-          onClose={() => setConfirm(false)}
+          onClose={() => setConfirm(null)}
         />
       )}
       <ErrorAlert error={q.error} />
