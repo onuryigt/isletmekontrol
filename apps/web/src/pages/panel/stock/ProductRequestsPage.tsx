@@ -214,7 +214,7 @@ function RequestDialog({ scope, editing, aware, onClose, onSaved }: { scope: Sto
   }, [draft]);
   const check = useRequestCheck(JSON.parse(asked) as object | null);
   const fresh = asked === draft && asked !== 'null' && !check.isPlaceholderData ? check.data : undefined;
-  const pricing = asked === 'null' ? null : check.data?.pricing;
+  const pricing = fresh?.pricing;
   const priceOf = (l: LineDraft) => (fresh ? fresh.pricing?.lines.find((x) => x.productId === l.productId) : undefined);
   // Kayıt kurala takıldı: cevap yalnız o sepet için geçerlidir, değişince yeniden sorulur.
   const [refused, setRefused] = useState('');

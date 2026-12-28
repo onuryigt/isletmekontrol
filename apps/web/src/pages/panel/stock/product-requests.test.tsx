@@ -491,6 +491,44 @@ describe('sipariş kuralı, tutar, kalan stok ve arşiv', () => {
     expect(api.find('POST', '/stock/product-requests').map((c) => (c.body as { confirmRules: boolean }).confirmRules)).toEqual([false, true]);
   });
 
+  it('miktar değişince eski toplam ve satır tutarı yeni yanıt gelene kadar görünmez', async () => {
+    const user = userEvent.setup();
+    let release = () => {};
+    const gate = new Promise<void>((done) => {
+      release = done;
+    });
+    renderPage('/', {
+      'GET /stock/product-requests': list([], NEW),
+      'GET /stock/product-requests/sources': sources,
+      'GET /stock/product-requests/catalog': { ...catalog, order: null },
+      'POST /stock/product-requests/check': async (r: { body: unknown }) => {
+        const { quantity } = (r.body as { lines: { quantity: number }[] }).lines[0];
+        if (quantity === 25) await gate;
+        return { ok: true, mode: null, neededDate: null, violations: [], pricing: { currency: 'TRY', total: quantity * 1000, unpricedCount: 0, lines: [{ productId: 'p-un', unitPrice: 1000, lineTotal: quantity * 1000 }] } };
+      },
+    });
+    await user.click((await screen.findAllByRole('button', { name: 'Yeni talep' }))[0]);
+    const box = await screen.findByRole('dialog', { name: 'Yeni ürün talebi' });
+    if (!within(box).queryByRole('combobox', { name: /Talep eden depo.*Ana depo/ })) {
+      await user.click(within(box).getByRole('combobox', { name: /Talep eden depo/ }));
+      await user.click(await screen.findByRole('option', { name: /Ana depo/ }));
+    }
+    await waitFor(() => expect(within(box).getByRole('combobox', { name: /Tedarik deposu/ })).not.toHaveAttribute('aria-disabled'));
+    await user.click(within(box).getByRole('combobox', { name: /Tedarik deposu/ }));
+    await user.click(await screen.findByRole('option', { name: /Merkez depo/ }));
+    await user.click(await within(box).findByRole('combobox', { name: '1. ürün' }));
+    await user.click(await screen.findByRole('option', { name: /Un/ }));
+    const quantity = within(box).getByRole('textbox', { name: '1. satır miktar' });
+    await user.type(quantity, '20');
+    expect(await within(box).findByText(/Toplam ₺200,00/)).toBeInTheDocument();
+    await user.clear(quantity);
+    await user.type(quantity, '25');
+    expect(within(box).queryByText(/Toplam ₺/)).not.toBeInTheDocument();
+    expect(within(box).queryByText(/tutar ₺/)).not.toBeInTheDocument();
+    release();
+    expect(await within(box).findByText(/Toplam ₺250,00/)).toBeInTheDocument();
+  });
+
   it('onayda yazılan miktara göre kalan stok görünür, eksiği sonraki sevkiyata bırakılır', async () => {
     const user = userEvent.setup();
     const r = detail({ nextShipment: null, carriedFrom: null, can: can({ approve: true }), pricing: { currency: 'TRY', total: 21_000, unpricedCount: 1 }, lines: [{ ...detail().lines[0], stockUnit: 'kg', available: 3, stockAfter: -2, reserved: 1, stockAfterReserved: -3, stockRatio: 1, unitPrice: 4200, lineTotal: 21_000 }] });
