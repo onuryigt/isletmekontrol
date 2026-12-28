@@ -592,6 +592,8 @@ export const AUDIT_ACTIONS = {
   'inspection.exported': 'Denetim listesi ya da raporu indirildi',
   // Platform destek ekibinin bu hesapta yaptığı işlemler (kişi adı yerine "Destek ekibi" görünür).
   'platform.trial_extended': 'Destek ekibi deneme süresini uzattı',
+  'platform.free_granted': 'Destek ekibi ücretsiz süre tanımladı',
+  'platform.free_revoked': 'Destek ekibi ücretsiz süreyi geri aldı',
   'platform.suspended': 'Destek ekibi hesabı askıya aldı',
   'platform.business_model_changed': 'Destek ekibi işletme türünü değiştirdi',
   'platform.restored': 'Destek ekibi hesabı yeniden açtı',

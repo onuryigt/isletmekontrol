@@ -90,6 +90,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   FixedShiftWeek: 'accountId',
   ShiftTemplateSlot: 'accountId',
   AccountModule: 'accountId',
+  AccountFreeGrant: 'accountId',
   BreakType: 'accountId',
   AttendanceBreak: 'accountId',
   TimesheetSettings: 'accountId',

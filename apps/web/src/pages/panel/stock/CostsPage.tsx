@@ -4,19 +4,49 @@
  * değişince reçete maliyeti yeniden hesaplanır ve geçmişe nedeniyle yazılır.
  */
 import { Alert, Box, Button, Card, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Grid, MenuItem, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { CardSortControl, ResponsiveTable } from '../../../components/ResponsiveTable';
 import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { fmtQty, stockQs } from '../../../lib/stock';
-import { type CostLine, type CostRow, marginTone, STOCK2_INVALIDATE, useCost, useCosts } from '../../../lib/stock2';
+import { type CostLine, type CostRow, marginTone, type PriceTarget, STOCK2_INVALIDATE, useCost, useCosts } from '../../../lib/stock2';
 import { BranchSelect, BusinessSelect, ExportButtons, Filters, Money, numCell, SearchField, sortRows, SortCell, useSort, useStockScope, useUrlParam } from './common';
 import { extraRows, netGross } from './recipeCosts';
-import { currentLocale, t } from '../../../i18n';
+import { currentLocale, t, tx } from '../../../i18n';
 
 const pct = (v: number | null | undefined) => (v === null || v === undefined ? '–' : `%${v.toLocaleString(currentLocale())}`);
+
+/** Hedef marj: 1 ile 95 arası, en çok bir ondalık. Okunamayan yazı `null`. */
+function marginOf(text: string): number | null {
+  const s = text.trim().replace(',', '.');
+  const n = /^\d{1,2}(\.\d)?$/.test(s) ? Number(s) : NaN;
+  return n >= 1 && n <= 95 ? n : null;
+}
+
+const ROUND_TO = [1, 25, 50, 100, 250, 500, 1000];
+
+/** Hedef marjı tutturan KDV dahil fiyat ve bugünkü fiyata farkı; önerilemiyorsa nedeni. */
+function Suggestion({ row }: { row: CostRow }) {
+  if (row.kind === 'SEMI') return <>–</>;
+  if (row.suggestedPrice == null)
+    return (
+      <Typography variant="caption" color="text.secondary" display="block" sx={{ whiteSpace: 'normal' }}>
+        {row.suggestionBlocked === 'TAX' ? t('KDV oranı bilinmiyor') : row.suggestionBlocked === 'COST' ? t('Maliyeti eksik') : '–'}
+      </Typography>
+    );
+  const d = row.suggestedDifference;
+  return (
+    <>
+      {fmtMoney(row.suggestedPrice)}
+      <Typography variant="caption" color="text.secondary" display="block">
+        {d == null ? t('Fiyatı yok') : d > 0 ? t('{tutar} artmalı', { tutar: fmtMoney(d) }) : t('Fiyat yeterli')}
+      </Typography>
+    </>
+  );
+}
 
 function LinesTable({ lines, label }: { lines: CostLine[]; label: string }) {
   if (lines.length === 0) return <Typography variant="body2" color="text.secondary">{t('Bu reçetede malzeme yok.')}</Typography>;
@@ -58,12 +88,14 @@ function LinesTable({ lines, label }: { lines: CostLine[]; label: string }) {
   );
 }
 
-type History = { id: string; createdAt: string; grossProfit: number | null; salePrice: number | null; costMax: number; costMin: number; incomplete: boolean };
+type History = { id: string; createdAt: string; grossProfit: number | null; salePrice: number | null; costMax: number; costMin: number; cost?: number; incomplete: boolean };
 
 export function ProfitChart({ history }: { history: History[] }) {
   const [range, setRange] = useState(true);
   const rows = history.filter(h => !h.incomplete && h.grossProfit != null && h.salePrice != null).reverse();
-  const values = rows.flatMap(h => range ? [h.salePrice! - h.costMax, h.grossProfit!, h.salePrice! - h.costMin] : [h.grossProfit!]);
+  // Kâr KDV hariç fiyattandır; en düşük ve en yüksek kâr da aynı fiyattan bulunur.
+  const net = (h: History) => (h.cost == null ? h.salePrice! : h.grossProfit! + h.cost);
+  const values = rows.flatMap(h => range ? [net(h) - h.costMax, h.grossProfit!, net(h) - h.costMin] : [h.grossProfit!]);
   const low = Math.min(0, ...values);
   const high = Math.max(0, ...values);
   const y = (v: number) => 138 - (v - low) * 124 / (high - low || 1);
@@ -76,7 +108,7 @@ export function ProfitChart({ history }: { history: History[] }) {
         <path d={'M0 ' + y(0) + ' h600'} stroke="currentColor" opacity={0.25} />
         <polyline fill="none" stroke="currentColor" strokeWidth="2" points={rows.map((h, i) => x(i) + ',' + y(h.grossProfit!)).join(' ')} />
         {rows.map((h, i) => <g key={h.id}>
-          {range && <line x1={x(i)} x2={x(i)} y1={y(h.salePrice! - h.costMax)} y2={y(h.salePrice! - h.costMin)} stroke="currentColor" strokeWidth="6" opacity={0.35} />}
+          {range && <line x1={x(i)} x2={x(i)} y1={y(net(h) - h.costMax)} y2={y(net(h) - h.costMin)} stroke="currentColor" strokeWidth="6" opacity={0.35} />}
           <circle cx={x(i)} cy={y(h.grossProfit!)} r={4} fill="currentColor"><title>{fmtDateTime(h.createdAt)} · {fmtMoney(h.grossProfit!)}</title></circle>
         </g>)}
       </Box>
@@ -84,9 +116,9 @@ export function ProfitChart({ history }: { history: History[] }) {
   </SectionCard>;
 }
 
-function CostDetailDialog({ id, onClose, businessId }: { id: string; onClose(): void; businessId?: string }) {
+function CostDetailDialog({ id, target, onClose, businessId }: { id: string; target: PriceTarget; onClose(): void; businessId?: string }) {
   const run = useAccountMutation((api, _: void) => api.post<{ changed: number }>('/stock/costs/recalculate', { businessId, recipeId: id }), STOCK2_INVALIDATE);
-  const detail = useCost(id);
+  const detail = useCost(id, target);
   const d = detail.data;
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth>
@@ -103,14 +135,23 @@ function CostDetailDialog({ id, onClose, businessId }: { id: string; onClose(): 
                 <StatTile label={t('Maliyet')} value={fmtMoney(d.cost)} note={d.costMax !== d.costMin ? `${fmtMoney(d.costMin)} – ${fmtMoney(d.costMax)}` : undefined} />
               </Grid>
               <Grid size={{ xs: 6, sm: 3 }}>
-                <StatTile label={t('Satış fiyatı')} value={d.salePrice === null ? '–' : fmtMoney(d.salePrice)} note={d.salePriceSource === 'POS' ? t('Kasadaki son fiyat') : d.salePriceSource === 'RECIPE' ? t('Reçetede girilen') : undefined} />
+                <StatTile label={t('Satış fiyatı')} value={d.salePrice === null ? '–' : fmtMoney(d.salePrice)} note={[d.salePriceSource === 'POS' ? t('Kasadaki son fiyat') : d.salePriceSource === 'RECIPE' ? t('Reçetede girilen') : null, d.netPrice != null && d.taxRateBp != null && d.netPrice !== d.salePrice ? t('KDV hariç {tutar}', { tutar: fmtMoney(d.netPrice) }) : null].filter(Boolean).join(' · ') || undefined} />
               </Grid>
               <Grid size={{ xs: 6, sm: 3 }}>
-                <StatTile label={t('Brüt kâr')} value={d.grossProfit === null ? '–' : fmtMoney(d.grossProfit)} />
+                <StatTile label={t('Brüt kâr')} value={d.grossProfit === null ? '–' : fmtMoney(d.grossProfit)} note={d.grossProfit !== null && d.taxRateBp === null ? t('KDV oranı bilinmiyor') : undefined} />
               </Grid>
               <Grid size={{ xs: 6, sm: 3 }}>
                 <StatTile label={t('Marj')} value={pct(d.margin)} />
               </Grid>
+              {target.targetMargin !== undefined && d.kind === 'MENU' && (
+                <Grid size={{ xs: 12, sm: 6 }}>
+                  <StatTile
+                    label={t('%{oran} marj için fiyat', { oran: target.targetMargin.toLocaleString(currentLocale()) })}
+                    value={d.suggestedPrice == null ? '–' : fmtMoney(d.suggestedPrice)}
+                    note={d.suggestionBlocked === 'COST' ? t('Maliyeti eksik') : d.suggestionBlocked === 'TAX' ? t('KDV oranı bilinmiyor') : t('KDV dahil. Fiyat kendiliğinden değişmez.')}
+                  />
+                </Grid>
+              )}
             </Grid>
             {d.incomplete && <Alert severity="warning">{t('Alış fiyatı olmayan malzeme maliyete 0 olarak girdi:')}{' '}{d.missing.join(', ')}.</Alert>}
             <SectionCard title={t('Ana malzemeler')} padding={1.5}>
@@ -221,6 +262,7 @@ function BranchCost({ row }: { row: CostRow }) {
 }
 
 const SORT_KEYS = ['name', 'cost', 'salePrice', 'grossProfit', 'margin', 'markup', 'change'] as const;
+const SORT_LABEL: Record<(typeof SORT_KEYS)[number], string> = { name: tx('Ürün'), cost: tx('Maliyet'), salePrice: tx('Satış fiyatı'), grossProfit: tx('Brüt kâr'), margin: tx('Marj'), markup: tx('Maliyet üzerine kâr'), change: tx('Son değişiklik') };
 
 export function StockCostsPage() {
   const scope = useStockScope();
@@ -232,10 +274,30 @@ export function StockCostsPage() {
   const [recalc, setRecalc] = useState(false);
   const [done, setDone] = useState<number | null>(null);
   const [sort, onSort] = useSort(SORT_KEYS, { key: 'margin', dir: 'asc' });
-  const filter = { businessId: scope.businessId, branchId: scope.branchId || undefined, kind: kind || undefined, q: q.trim(), archived: archivedRaw === '1', jump: jumpRaw === '1' || undefined };
+  const [goalText, setGoalText] = useUrlParam('hedef');
+  const [roundText, setRound] = useUrlParam('yuvarla', '100');
+  const [goal, setGoal] = useState(goalText);
+  // Kutudaki yazı okunamıyorsa eski hedefin önerisi gösterilmez.
+  const parsedGoal = marginOf(goal) === null ? null : marginOf(goalText);
+  const roundTo = ROUND_TO.includes(Number(roundText)) ? Number(roundText) : 100;
+  // Yazarken her rakamda istek gitmesin.
+  useEffect(() => {
+    if (goal === goalText || (goal.trim() && marginOf(goal) === null)) return;
+    const timer = setTimeout(() => setGoalText(goal.trim()), 400);
+    return () => clearTimeout(timer);
+  }, [goal, goalText, setGoalText]);
+  const [canSuggest, setCanSuggest] = useState(false);
+  const target: PriceTarget = canSuggest && parsedGoal !== null && kind !== 'SEMI' ? { targetMargin: parsedGoal, roundTo } : {};
+  const suggesting = target.targetMargin !== undefined;
+  const filter = { businessId: scope.businessId, branchId: scope.branchId || undefined, kind: kind || undefined, q: q.trim(), archived: archivedRaw === '1', jump: jumpRaw === '1' || undefined, ...target };
   const list = useCosts(filter);
+  const waiting = list.isPlaceholderData;
   const run = useAccountMutation((api, _: void) => api.post<{ changed: number }>('/stock/costs/recalculate', { businessId: scope.businessId }), STOCK2_INVALIDATE);
   const data = list.data;
+  // Eski sunucu hedef marjı bilmez; alan ancak bayrak görülünce gönderilir.
+  useEffect(() => {
+    if (data) setCanSuggest(!!data.priceSuggestion);
+  }, [data]);
   const rows = sortRows<CostRow, (typeof SORT_KEYS)[number]>(data?.items ?? [], sort, (r, k) =>
     k === 'name' ? r.name : k === 'cost' ? r.cost : k === 'salePrice' ? r.salePrice : k === 'grossProfit' ? r.grossProfit : k === 'margin' ? r.margin : k === 'markup' ? r.markup : r.lastChangeAt,
   );
@@ -263,6 +325,30 @@ export function StockCostsPage() {
         <SearchField value={q} onChange={setQ} placeholder={t('Ürün ya da kategori')} />
         <FormControlLabel control={<Checkbox checked={archivedRaw === '1'} onChange={(e) => setArchived(e.target.checked ? '1' : '')} />} label={t('Arşivdekiler')} />
         <FormControlLabel control={<Checkbox checked={jumpRaw === '1'} onChange={(e) => setJump(e.target.checked ? '1' : '')} />} label={t('Yalnız maliyeti sıçrayanlar')} />
+        {canSuggest && kind !== 'SEMI' && (
+          <>
+            <TextField
+              size="small"
+              label={t('Hedef marj (%)')}
+              value={goal}
+              onChange={(e) => setGoal(e.target.value)}
+              error={!!goal.trim() && marginOf(goal) === null}
+              helperText={goal.trim() && marginOf(goal) === null ? t('1 ile 95 arasında yazın.') : undefined}
+              placeholder={t('ör. 70')}
+              sx={{ width: { xs: '100%', sm: 150 } }}
+              slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 4 } }}
+            />
+            {suggesting && (
+              <TextField select size="small" label={t('Fiyatı yukarı yuvarla')} value={roundTo} onChange={(e) => setRound(String(e.target.value))} sx={{ width: { xs: '100%', sm: 190 } }}>
+                {ROUND_TO.map((n) => (
+                  <MenuItem key={n} value={n}>
+                    {n === 1 ? t('Yuvarlama') : t('{tutar} katına', { tutar: fmtMoney(n) })}
+                  </MenuItem>
+                ))}
+              </TextField>
+            )}
+          </>
+        )}
       </Filters>
       {done !== null && (
         <Alert severity="success" sx={{ mb: 2 }} onClose={() => setDone(null)}>
@@ -279,6 +365,12 @@ export function StockCostsPage() {
       {scope.branchId && data && (
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
           {t('Şube maliyeti, şubenin kendi son alış fiyatıyla hesaplanır. Şubenin almadığı malzemede işletmenin fiyatı kullanılır.')}
+        </Typography>
+      )}
+      {data?.profitBase === 'NET' && (
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+          {t('Kâr ve marj, KDV hariç satış fiyatından hesaplanır.')}
+          {suggesting && ` ${t('Önerilen fiyat KDV dahildir; hiçbir fiyat kendiliğinden değişmez.')}`}
         </Typography>
       )}
       {data && (
@@ -303,6 +395,27 @@ export function StockCostsPage() {
           {rows.length === 0 ? (
             <EmptyState title={t('Maliyeti hesaplanacak reçete yok')} text={t('Reçeteler ekranından ürünlere reçete yazınca maliyetleri burada görünür.')} />
           ) : (
+            <ResponsiveTable
+              label={t('Birim maliyetler')}
+              rows={rows}
+              rowKey={(r) => r.id}
+              toolbar={<CardSortControl options={SORT_KEYS.map((key) => ({ key, label: t(SORT_LABEL[key]) }))} value={sort.key} dir={sort.dir} onSort={onSort} />}
+              card={(r) => ({
+                title: r.name,
+                subtitle: `${r.kind === 'SEMI' ? t('Yarı mamul · {miktar} {deger} verim', { miktar: fmtQty(r.yieldQuantity), deger: r.yieldUnit ?? '' }) : (r.category ?? t('Menü ürünü'))}${r.incomplete ? t(' · eksik fiyat') : ''}`,
+                amount: `${fmtMoney(r.kind === 'SEMI' ? r.unitCost : r.cost)}${r.kind === 'SEMI' ? ` / ${r.yieldUnit ?? ''}` : ''}`,
+                amountLabel: t('Maliyet'),
+                badge: r.costJump ? <StatusBadge status="critical" label={t('Maliyet %{oran} arttı', { oran: r.costChangePct ?? '' })} /> : undefined,
+                fields: [
+                  !!scope.branchId && { label: t('Şube maliyeti'), value: <BranchCost row={r} /> },
+                  r.kind === 'MENU' && { label: t('Satış fiyatı'), value: <Money v={r.salePrice} /> },
+                  r.kind === 'MENU' && { label: t('Brüt kâr'), value: <Money v={r.grossProfit} /> },
+                  r.margin !== null && { label: t('Marj'), value: <StatusBadge status={marginTone(r.margin)} label={pct(r.margin)} /> },
+                  suggesting && r.kind === 'MENU' && { label: t('Önerilen fiyat'), value: waiting ? '…' : <Suggestion row={r} /> },
+                ],
+                onOpen: () => setOpen(r.id),
+              })}
+            >
             <TableContainer component={Card}>
               <Table data-tour="stok-maliyet-tablo" size="small" aria-label={t('Birim maliyetler')}>
                 <TableHead>
@@ -323,6 +436,7 @@ export function StockCostsPage() {
                     <SortCell id="margin" sort={sort} onSort={onSort} align="right">
                       {t('Marj')}
                     </SortCell>
+                    {suggesting && <TableCell align="right">{t('Önerilen fiyat')}</TableCell>}
                     <SortCell id="markup" sort={sort} onSort={onSort} align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
                       {t('Maliyet üzerine kâr')}
                     </SortCell>
@@ -365,6 +479,11 @@ export function StockCostsPage() {
                       <TableCell align="right" sx={numCell}>
                         {r.margin === null ? '–' : <StatusBadge status={marginTone(r.margin)} label={pct(r.margin)} />}
                       </TableCell>
+                      {suggesting && (
+                        <TableCell align="right" sx={numCell}>
+                          {waiting ? '…' : <Suggestion row={r} />}
+                        </TableCell>
+                      )}
                       <TableCell align="right" sx={{ ...numCell, display: { xs: 'none', sm: 'table-cell' } }}>
                         {pct(r.markup)}
                       </TableCell>
@@ -386,10 +505,11 @@ export function StockCostsPage() {
                 </TableBody>
               </Table>
             </TableContainer>
+            </ResponsiveTable>
           )}
         </>
       )}
-      {open && <CostDetailDialog id={open} businessId={data?.canManage ? scope.businessId : undefined} onClose={() => setOpen(null)} />}
+      {open && <CostDetailDialog id={open} target={target} businessId={data?.canManage ? scope.businessId : undefined} onClose={() => setOpen(null)} />}
       <ConfirmDialog
         open={recalc}
         title={t('Maliyetleri yeniden hesapla')}

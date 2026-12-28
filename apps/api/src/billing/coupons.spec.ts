@@ -3,7 +3,7 @@ import type { Tx } from '../db/prisma.service';
 import { applyCoupon } from './coupons';
 import { DEFAULT_PRICING as pricing, quote, vatOf } from './pricing';
 
-const q = quote(pricing, 3, 'YEARLY', ['SALES', 'POS']);
+const q = quote(pricing, 3, 'YEARLY', ['LOYALTY', 'STOCK']);
 function fixture() {
   const raw = jest.fn();
   const subscription = jest.fn();
@@ -15,8 +15,8 @@ function fixture() {
 describe('İlk abonelik indirimi', () => {
   it.each([
     [null, null, q.netKurus],
-    ['POS', null, 3 * 49000 * 10],
-    ['POS', 's', 49000 * 10],
+    ['STOCK', null, 3 * 36000 * 10],
+    ['STOCK', 's', 36000 * 10],
   ] as const)('yıllık fiyatı %s, şube %s kapsamında indirir', async (module, branch_id, eligible) => {
     const { raw, apply } = fixture();
     raw.mockResolvedValue([{ module, branch_id, percent: 15 }]);
@@ -35,7 +35,7 @@ describe('İlk abonelik indirimi', () => {
     payment.mockResolvedValueOnce({ id: 'old' });
     await expect(apply()).rejects.toMatchObject({ status: 400 });
     expect(raw).not.toHaveBeenCalled();
-    raw.mockResolvedValueOnce([{ module: 'STOCK', percent: 10 }]).mockResolvedValueOnce([]);
+    raw.mockResolvedValueOnce([{ module: 'AI', percent: 10 }]).mockResolvedValueOnce([]);
     await expect(apply()).rejects.toMatchObject({ status: 400 });
     await expect(apply()).rejects.toMatchObject({ status: 400 });
   });

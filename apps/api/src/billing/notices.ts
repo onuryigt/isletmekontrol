@@ -64,6 +64,8 @@ export interface NoticeAccount {
   accessEndsAt: Date | null;
   trialDeniedReason: string | null;
   deletionScheduledFor: Date | null;
+  /** Ücretsiz süre denemeden uzunsa "deneme bitiyor" yazılmaz: hesap kapanmaz. */
+  freeAccessUntil?: Date | null;
 }
 
 export interface NoticeSubscription {
@@ -82,7 +84,7 @@ export function scheduledNotices(account: NoticeAccount, subscription: NoticeSub
 
   if (account.status === 'TRIAL' && !account.trialDeniedReason && account.trialEndsAt) {
     const end = account.trialEndsAt.getTime();
-    if (end > t && end - t <= TRIAL_REMINDER_DAYS * DAY) {
+    if (end > t && end - t <= TRIAL_REMINDER_DAYS * DAY && !(account.freeAccessUntil && account.freeAccessUntil.getTime() > end)) {
       out.push({
         kind: 'TRIAL_ENDING',
         dedupeKey: `trial:${account.trialEndsAt.toISOString()}`,

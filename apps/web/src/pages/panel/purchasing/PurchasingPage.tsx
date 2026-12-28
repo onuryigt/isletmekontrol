@@ -45,7 +45,7 @@ const TAB_LABELS: Record<TabKey, string> = {
 };
 
 /** Sekmeye özgü adres süzgeçleri: sekme değişince temizlenir. */
-const TAB_PARAMS = ['durum', 'talep', 'tedarikci', 'ara', 'bas', 'bit', 'depo', 'gun', 'siparis', 'gorunum'];
+const TAB_PARAMS = ['durum', 'talep', 'tedarikci', 'ara', 'bas', 'bit', 'depo', 'gun', 'siparis', 'gorunum', 'karne'];
 
 export default function PurchasingPage() {
   const q = usePurchasingMeta();

@@ -621,3 +621,42 @@ describe('talepler', () => {
     await waitFor(() => expect(api.find('POST', '/purchasing/requests/r-1/reject')[0]?.body).toEqual({ note: 'Stok yeterli' }));
   });
 });
+
+describe('tedarikçi karnesinin ayrıntısı', () => {
+  const row = { supplier: { id: SUP_A, name: 'Anadolu Gıda' }, orderedAmount: 1_000_000, receivedAmount: 900_000, openOrders: 0, overdueOrders: 1, unmatchedOrders: 0, diffMatches: 0, orders: 4, receivedOrders: 4, onTime: 3, late: 1, onTimeRate: 0.75, fillRate: 0.9, shortOrders: 1, avgPriceDeviationPermille: 0, avgLeadDays: 2, score: 78, grade: 'B' as const, rejectRate: 0.05, rejectedLines: 2, rejectedAmount: 4000 };
+  const range = { from: '2026-09-15', to: '2026-12-14' };
+  const card = {
+    range,
+    supplier: row.supplier,
+    scoreAlert: 70,
+    card: row,
+    rejectReasons: [{ reason: 'DAMAGED', lines: 2, amount: 4000 }],
+    deliveries: [
+      { id: 'd1', receiptDate: '2026-12-10', order: { id: 'o-1', no: 'S-00001', orderDate: '2026-12-07', expectedDate: '2026-12-09' }, branch: { id: BRANCH_ID, name: 'Kadıköy' }, receivedByName: 'Ali Kaya', late: true, acceptedLines: 4, acceptedAmount: 182_000, rejectedAmount: 4000, rejected: [{ product: { id: 'p', name: 'Domates' }, quantity: 2, unit: 'kg', reason: 'DAMAGED' }] },
+      { id: 'd2', receiptDate: '2026-12-01', order: { id: 'o-2', no: 'S-00002', orderDate: '2026-11-30', expectedDate: null }, branch: { id: BRANCH_ID, name: 'Kadıköy' }, receivedByName: null, late: null, acceptedLines: 1, acceptedAmount: null, rejectedAmount: null, rejected: [] },
+    ],
+  };
+
+  it('karneden açılır; geri çevrilen mal, neden ve teslimat görünür, siparişe gidilir', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(`${PATH}?sekme=tedarikciler&bas=2026-10-01`, { ...signedIn, routes: routes({ 'GET /purchasing/scorecard': { range, rows: [row], scoreAlert: 70 }, [`GET /purchasing/scorecard/${SUP_A}`]: card, 'GET /purchasing/orders/o-1': reply(404, { statusCode: 404, message: 'Yok' }) }, meta({ acceptsRejected: true })) });
+    expect(await screen.findByText('%5 (₺40,00)')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Anadolu Gıda karnesini aç' }));
+    const box = await screen.findByRole('dialog', { name: 'Anadolu Gıda karnesi' });
+    expect(await within(box).findByText('Geri çevrilen: Domates 2 kg (Hasarlı)')).toBeInTheDocument();
+    expect(within(box).getByText('Hasarlı · 2 satır')).toBeInTheDocument();
+    expect(within(box).getByText('Geç geldi')).toBeInTheDocument();
+    expect(within(box).queryByText('Zamanında geldi')).not.toBeInTheDocument();
+    expect(api.find('GET', `/purchasing/scorecard/${SUP_A}`)[0].query.get('from')).toBe('2026-10-01');
+    await user.click(within(box).getByRole('button', { name: 'Sipariş S-00001' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Anadolu Gıda karnesi' })).not.toBeInTheDocument());
+    await waitFor(() => expect(api.find('GET', '/purchasing/orders/o-1')).not.toHaveLength(0));
+  });
+
+  it('eski sunucuda ayrıntı ve geri çevrilen sütunu yoktur', async () => {
+    renderApp(`${PATH}?sekme=tedarikciler&karne=${SUP_A}`, { ...signedIn, routes: routes({ 'GET /purchasing/scorecard': { range, rows: [row] } }) });
+    await screen.findByRole('table', { name: 'Tedarikçi karnesi' });
+    expect(screen.queryByText('Geri çevrilen')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+});

@@ -22,7 +22,8 @@ import { vatOf } from '../money';
 import { checkZoneMinimum, resolveZone } from './zones';
 import { cancelCourier, lastCourierReceipt, requestCourier, type CourierReceipt } from './courier';
 import { dispatch } from './dispatch';
-import { orderCommission } from './commission';
+import { COMMISSION_PLATFORMS, orderCommission } from './commission';
+import { requirePosAddon } from '../branch-availability';
 import { json, settings, Settings, staffList, BranchScope } from './settings';
 import { carrier, GROUPS, kitchenTime, nextActions, preparation, promisedAt, transitions } from './workflow';
 
@@ -90,6 +91,7 @@ export class OrdersService {
 
   async sync(tx: Tx, ctx: StaffCtx, platform: string) {
     if (!bridgeMode() || !marketplaces.includes(platform)) throw new BadRequestException('Platform köprüsü etkin değil.');
+    await requirePosAddon(tx, ctx.accountId, ctx.branchId, 'CHANNELS');
     const cfg = (await settings(tx, ctx)).platforms[platform];
     if (!cfg?.enabled || cfg.driver !== 'bridge') throw new ConflictException('Platform bu şubede kapalı.');
     const provider = this.drivers.platform(ctx, cfg);
@@ -152,6 +154,7 @@ export class OrdersService {
     let dto: OrderDto = input;
     let external: { platform: string; externalId: string; raw: Prisma.InputJsonValue } | null = null;
     if ('platform' in input) {
+      if (COMMISSION_PLATFORMS.includes(input.platform)) await requirePosAddon(tx, accountId, branchId, 'CHANNELS');
       if (!connection?.enabled) throw new ConflictException('Platform bu şubede kapalı.');
       const remote = received ?? (await this.drivers.platform(ctx, connection).pullOrders(input))[0];
       if (!remote?.externalId) throw new BadRequestException('Dış sipariş numarası gerekli.');

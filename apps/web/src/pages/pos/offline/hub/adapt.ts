@@ -61,6 +61,12 @@ export function hubLabel(base: { tableName?: string | null; number?: number; tem
  */
 function addedLines(e: OutboxEntry, a: AddItem, itemName: (id: string) => string | undefined, menu?: HubMenu): HubLine[] {
   const item = a.menuItemId ? menu?.items.get(a.menuItemId) : undefined;
+  if (a.customItem) {
+    const { name, price, taxRateBp } = a.customItem;
+    const quantity = a.quantity ?? 1;
+    return [{ id: pendingLineId(e.opId), menuItemId: null, name, quantity, unitPrice: price,
+      taxRateBp, note: a.note?.trim() || null, total: lineTotal(price, quantity) }];
+  }
   if (item && menu) {
     const v = applyOptimistic(null, [{ opId: e.opId, cmd: a, queued: true }], menu.items, menu.groups);
     if (v?.lines.length) {
@@ -119,7 +125,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
   // Ürünler biliniyorsa aynı komutları ekrandaki sırayla, aynı hesapta işle.
   // Menüde bulunmayan eklemeler aşağıda eksik kalem olarak bildirilir.
   const canProject = menu && entries.every(({ cmd }) => {
-    if (cmd?.type === 'ADD_ITEM') return !!cmd.menuItemId && menu.items.has(cmd.menuItemId);
+    if (cmd?.type === 'ADD_ITEM') return !!cmd.customItem || (!!cmd.menuItemId && menu.items.has(cmd.menuItemId));
     if (cmd?.type === 'UPDATE_LINE' && (cmd.options || cmd.components)) {
       const item = base.lines.find(l => l.id === cmd.lineId)?.menuItemId;
       return !!item && menu.items.has(item);

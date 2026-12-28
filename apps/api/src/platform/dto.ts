@@ -1,5 +1,7 @@
 import { Transform, Type } from 'class-transformer';
 import { IsBoolean, IsEmail, IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
+import { FREE_LIMITS, FREE_UNITS, type FreeUnit } from '../billing/free-grants';
+import { MODULE_KEYS, paidModules, type ModuleKey } from '../modules/modules';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
@@ -49,6 +51,17 @@ export class ReasonDto {
 
 export class ExtendTrialDto extends ReasonDto {
   @IsInt() @Min(1) @Max(30) days: number;
+}
+
+export class GrantFreeDto extends ReasonDto {
+  /** Onayın kimliği, istemci üretir: yanıtı kaybolan istek yinelenirse süre ikinci kez eklenmez. */
+  @IsUUID() id: string;
+  /** STANDARD ya da ek modülün anahtarı. */
+  @IsIn(['STANDARD', ...paidModules(MODULE_KEYS)]) membership: 'STANDARD' | ModuleKey;
+  /** Verilmezse bütün şubeler. */
+  @IsOptional() @IsUUID() branchId?: string;
+  @IsInt() @Min(1) @Max(FREE_LIMITS.DAY) amount: number;
+  @IsIn(FREE_UNITS) unit: FreeUnit;
 }
 
 export class MarkInvoiceIssuedDto extends ReasonDto {

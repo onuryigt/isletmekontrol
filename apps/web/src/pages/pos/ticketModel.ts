@@ -242,7 +242,7 @@ export function applyOptimistic(
 
 function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: ReadonlyMap<string, SaleItem>,
   groups: ReadonlyMap<string, SaleOptionGroup>, pricing?: PriceRules | null, catalog?: PriceCatalog): TicketView | null {
-  if (!ticket && !pending.some((p) => p.cmd.type === 'ADD_ITEM' && p.cmd.menuItemId)) return ticket;
+  if (!ticket && !pending.some((p) => p.cmd.type === 'ADD_ITEM' && (p.cmd.menuItemId || p.cmd.customItem))) return ticket;
   let unknown = false;
   let base = ticket ?? EMPTY;
   // Komutları son seçilen tarifeyle topluca fiyatlandırma. Her ekleme kendi
@@ -304,6 +304,18 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
       touched = true;
     } else if (cmd.type === 'SET_CUSTOMER') {
       base = { ...base, customerLabel: cmd.customer?.trim() || null };
+      touched = true;
+    } else if (cmd.type === 'ADD_ITEM' && cmd.customItem) {
+      const { name, price, taxRateBp } = cmd.customItem;
+      const quantity = cmd.quantity ?? 1;
+      const total = lineTotal(price, quantity);
+      const id = 'tmp-' + opId;
+      missing.delete(id);
+      // Sunucu her girişi ayrı tutar. Aynı ad ve fiyat birleştirme nedeni değildir.
+      lines.push({ id, menuItemId: null, kind: 'ITEM', name, code: null, categoryName: null,
+        unitPrice: price, quantity, total, taxRateBp, addedByName: '', note: cmd.note?.trim() || null,
+        configKey: null, localAdd: true, children: [], displayUnitPrice: price, displayTotal: total,
+        createdAt: entry.createdAt, ...mark });
       touched = true;
     } else if (cmd.type === 'ADD_ITEM' && cmd.menuItemId && cmd.units?.length) {
       // POS-2b: adet boyunca dağıtılan ekleme; aynı seçimli adetler tek kalem.

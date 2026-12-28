@@ -22,6 +22,7 @@ import { Link as RouterLink } from 'react-router-dom';
 import type { BillingPeriod, Plans, Quote } from '../../api/types';
 import { ErrorAlert, Loading } from '../../components/common';
 import { siteLinks } from '../../lib/roofLinks';
+import { isStandardModule } from '../../lib/modules';
 import { usePageMeta } from '../../lib/pageMeta';
 import { planIntentSearch } from '../../lib/planIntent';
 import { faq } from './content';
@@ -29,8 +30,13 @@ import { Faq } from './LandingPage';
 import { freeMonthsText, lira, tierDetail, tierLabel, usePlans, usePublicQuote } from './pricing';
 import { Section, SiteLayout } from './SiteLayout';
 
-/** Temel pakette her abonelikte açık olanlar. Satış, prim ve kasa bağlantısı ayrı modüldür. */
+/** Standart abonelikte gelenler; ek modüller ayrıca ücretlenir. */
 export const INCLUDED = [
+  'Satış ekranı, masalar, adisyon ve ödeme',
+  'Kasa, gün sonu ve satış raporları',
+  'Mutfak ekranı ve yazıcılar',
+  'İnternet kesilince satışa devam',
+  'Kendi paket servisiniz',
   'Personel ve yönetici sayısına göre ek ücret yok',
   'Vardiya, giriş-çıkış, mola, görev ve izin',
   'Puantaj ve personel maliyeti',
@@ -50,7 +56,7 @@ export function PricingPage({ modulesOnly = false }: { modulesOnly?: boolean }) 
   const [period, setPeriod] = useState<BillingPeriod>('MONTHLY');
   const p = plans.data && {
     ...plans.data,
-    modules: plans.data.modules?.filter(m => m.open !== false && !m.requires.some(key =>
+    modules: plans.data.modules?.filter(m => !isStandardModule(m) && m.open !== false && !m.requires.some(key =>
       plans.data?.modules?.some(dep => dep.key === key && dep.open === false))),
   };
 
@@ -74,7 +80,7 @@ export function PricingPage({ modulesOnly = false }: { modulesOnly?: boolean }) 
 
   return (
     <SiteLayout>
-      <Section title="Fiyatlar" subtitle="Temel paket etkin şube sayısına göre aylık hesaplanır; ihtiyacınız olan modülleri üstüne eklersiniz. Personel ve kullanıcı sayısı ücreti değiştirmez.">
+      <Section title="Fiyatlar" subtitle="Standart abonelik etkin şube sayısına göre aylık hesaplanır; ihtiyacınız olan modülleri üstüne eklersiniz. Personel ve kullanıcı sayısı ücreti değiştirmez.">
         {plans.isPending && <Loading label="Fiyatlar yükleniyor" />}
         {plans.isError && (
           <Box sx={{ maxWidth: 560, mx: 'auto' }}>
@@ -106,7 +112,7 @@ export function PricingPage({ modulesOnly = false }: { modulesOnly?: boolean }) 
         </Section>
       )}
 
-      <Section id="dahil" title="Temel pakette">
+      <Section id="dahil" title="Standart abonelikte">
         <Grid container spacing={1.5} sx={{ maxWidth: 880, mx: 'auto' }}>
           {INCLUDED.map((i) => (
             <Grid key={i} size={{ xs: 12, sm: 6 }}>
@@ -198,9 +204,9 @@ function ModuleCards({ p, period }: { p: Plans; period: BillingPeriod }) {
                 <Typography color="text.secondary" variant="body2">
                   şube başına aylık{period === 'YEARLY' ? ', yıllık ödemede' : ''} + KDV
                 </Typography>
-                {m.requires.length > 0 && (
+                {m.requires.some((key) => p.modules!.some((x) => x.key === key)) && (
                   <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1 }}>
-                    {m.requires.map(name).join(', ')} modülüyle birlikte alınır.
+                    {m.requires.filter((key) => p.modules!.some((x) => x.key === key)).map(name).join(', ')} modülüyle birlikte alınır.
                   </Typography>
                 )}
               </CardContent>

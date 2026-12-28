@@ -11,7 +11,7 @@ import type { ModuleKey } from '../modules/modules';
 import type { Quote } from './pricing';
 
 export interface NextInvoiceLine {
-  key: 'BASE' | ModuleKey;
+  key: 'BASE' | 'FREE' | ModuleKey;
   label: string;
   netKurus: number;
 }
@@ -49,20 +49,21 @@ export interface NextInvoice {
 const PERIOD_TEXT: Record<string, string> = { MONTHLY: 'aylık', YEARLY: 'yıllık' };
 
 export function nextInvoicePreview(
-  q: Quote,
+  { discountKurus = 0, ...q }: Quote & { discountKurus?: number },
   sub: NextInvoiceSubscription,
   payments: readonly NextInvoicePayment[],
   labelOf: (key: ModuleKey) => string,
 ): NextInvoice {
   // Dönemin ücretli ay sayısı (yıllıkta bedava aylar düşülmüş olarak).
-  const months = q.monthlyNetKurus > 0 ? Math.round(q.netKurus / q.monthlyNetKurus) : 1;
+  const months = q.monthlyNetKurus > 0 ? Math.round((q.netKurus + discountKurus) / q.monthlyNetKurus) : 1;
   const lines: NextInvoiceLine[] = [
     { key: 'BASE', label: `Temel ücret (${q.branches} şube)`, netKurus: q.baseMonthlyNetKurus * months },
     ...q.moduleLines.map((m) => ({ key: m.key, label: labelOf(m.key), netKurus: m.monthlyNetKurus * months })),
   ];
   // Yuvarlama farkı olursa kalemlerin toplamı yine tutara eşit kalsın.
-  const diff = q.netKurus - lines.reduce((s, l) => s + l.netKurus, 0);
+  const diff = q.netKurus + discountKurus - lines.reduce((s, l) => s + l.netKurus, 0);
   if (diff !== 0) lines[0] = { ...lines[0], netKurus: lines[0].netKurus + diff };
+  if (discountKurus > 0) lines.push({ key: 'FREE', label: 'Ücretsiz süre', netKurus: -discountKurus });
 
   const changes: string[] = [];
   if (q.branches !== sub.branchLimit) changes.push(`Şube sayısı ${sub.branchLimit} → ${q.branches}`);

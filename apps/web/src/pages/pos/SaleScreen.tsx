@@ -54,6 +54,7 @@ import {
   writeLastChoice,
 } from '../../lib/posOptions';
 import { ALL, BEST_SELLERS, bestSellers, bestMatch, CatalogPane, CatalogSearch, catalogNav, CategoryRail, FAVORITES, filterItems, matchesBarcode, navDescendants } from './CatalogPane';
+import { CustomItemDialog } from './CustomItemDialog';
 import { CustomerDialog } from './CustomerDialog';
 import { canReviewPrices, useClock, useIdleHold, type useTerminalMenus } from './hooks';
 import { DetailAddDialog } from './DetailAddDialog';
@@ -1079,9 +1080,12 @@ export function SaleScreen({
       const o = opsRef.current;
       if (delta < 0 && o?.available && !o.isDraft(line)) return o.openRemove(line, Math.min(-delta, line.quantity));
       const next = line.quantity + delta;
+      if (delta > 0 && !line.menuItemId && line.unitPrice * next > 100_000_000) {
+        return setNotice({ severity: 'warning', text: tr('Satır sınırı', 'Line limit') + ' · ' + fmtMoney(100_000_000) });
+      }
       void (next <= 0 ? send({ type: 'REMOVE_LINE', lineId: line.id }) : send({ type: 'SET_QUANTITY', lineId: line.id, quantity: next })).catch(fail);
     },
-    [send, fail],
+    [send, fail, tr],
   );
   const removeLine = useCallback(
     (line: ViewLine) => {
@@ -1574,7 +1578,20 @@ export function SaleScreen({
   }, [send, onFatal]);
 
   // ---- Klavye ----
-  const dialogOpen = typePrompt || legacy.open || !!closedPreview || !!opening || sending || !!leave || kitchenOpen || waiting || payments.dialogOpen || !!paid || customerOpen || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog || guestOpen || waiterOpen || stockOpen || opsCtl.dialogOpen || !!detail || limitsOpen || !!barcodeChoice;
+  const [customScope, setCustomScope] = useState<{ context: string; id: string | null; opening?: boolean } | null>(null);
+  const saleContext = JSON.stringify([priceScope, session.staff.membershipId]);
+  const canCustom = !!settings.customItems && !!pkg && !readOnly && !unknownArea && !unknownTypePrice && !legacy.notice;
+  const oldHub = rt.hub.lacksCustomItems && (!online || rt.hub.route === 'hub');
+  // İlk ürün gönderiminde boş satış önce yerel, sonra sunucu kimliği alır.
+  // Yalnız aynı adisyonun doğrulanmış kimlik geçişinde taslağı koru.
+  const firstCustom = customScope?.opening && !customScope.id && !!activeId;
+  const customOpen = canCustom && !oldHub && customScope?.context === saleContext &&
+    (customScope.id === activeId || !!firstCustom || (!!customScope.id && rt.engine.ticketAlias(customScope.id) === activeId));
+  useLayoutEffect(() => {
+    if (!customOpen) setCustomScope(null);
+    else if (firstCustom) setCustomScope({ context: saleContext, id: activeId });
+  }, [customOpen, firstCustom, saleContext, activeId]);
+  const dialogOpen = customOpen || typePrompt || legacy.open || !!closedPreview || !!opening || sending || !!leave || kitchenOpen || waiting || payments.dialogOpen || !!paid || customerOpen || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog || guestOpen || waiterOpen || stockOpen || opsCtl.dialogOpen || !!detail || limitsOpen || !!barcodeChoice;
   // D1-14: açık pencere / giden komut kilidi bekletir; POS-10a: kesikte kuyruk boşalamaz, kilit yine düşer.
   useIdleHold((dialogOpen && !opening) || ticket.busy || (queued > 0 && online));
   // POS-4: F4 seçili kalemin işlemleri, F6 adisyon işlemleri.
@@ -1954,6 +1971,10 @@ export function SaleScreen({
         onStockOut={cfg?.can?.stockOut ? () => (online ? setStockOpen(true) : setNotice({ severity: 'warning', text: tr('İnternet gerekli: tükendi işaretleme diğer cihazları etkiler. Bağlantı gelince yeniden deneyin.', 'Internet required') })) : undefined}
         connection={<ConnectionIndicator />}
         menu={[
+          ...(canCustom ? [{ label: tr('Menü dışı ürün', 'Off-menu item'), onClick: () => {
+            if (oldHub) return setNotice({ severity: 'warning', text: tr('Ana kasayı güncelleyin veya bağlantıyı bekleyin.', 'Update the main register or reconnect.') });
+            setCustomScope({ context: saleContext, id: activeId });
+          } }] : []),
           ...(cfg?.can?.assistant ? [{ label: tr('Asistan', 'Assistant'), onClick: netGate('asistan', openAssistant) }] : []),
           ...(payAllowed ? [{ label: tr('Bekleyen ödemeler', 'Pending payments'), onClick: netGate('bekleyen ödemeler', payments.openPending) }] : []),
           ...(payments.can.accountManage ? [{ label: tr('Cari hesaplar', 'Customer accounts'), onClick: netGate('cari hesaplar', payments.openAccounts) }] : []),
@@ -2340,6 +2361,22 @@ export function SaleScreen({
         onClose={() => setWaiterOpen(false)}
         onPick={(id) => void pickWaiter(id)}
       />
+      {customOpen && <CustomItemDialog rates={items.map(i => i.taxRateBp)} initialName={query}
+        initialQuantity={multiplier ?? 1} onClose={() => setCustomScope(null)}
+        onSubmit={async cmd => {
+          if (!activeId) setCustomScope({ context: saleContext, id: null, opening: true });
+          try {
+            await send(cmd);
+            setQuery('');
+            clearMultiplier();
+            setCustomScope(null);
+          } catch (err) {
+            // Yalnız kesin retlerde düzeltmeye izin ver. Belirsiz sonuçta ikinci kez göndermesin.
+            if (err instanceof ApiError && (err.status === 400 || err.status === 422 || err.code === 'POS_CUSTOM_ITEM_OFF')) throw err;
+            setCustomScope(null);
+            fail(err);
+          }
+        }} />}
       {limitsOpen && cfg?.can?.stockOut && (
         <DailyLimitDialog items={items} onClose={() => setLimitsOpen(false)} onSave={async (id, limits) => {
           try {

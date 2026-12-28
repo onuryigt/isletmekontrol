@@ -4,7 +4,7 @@
  * Excel/CSV indirme ve tedarikçi başına teslim takvimi.
  */
 import { pricedTotal } from '../../../lib/stock';
-import { Alert, Box, Button, Checkbox, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, FormGroup, FormLabel, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Checkbox, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, FormGroup, FormLabel, Link, Stack, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
 
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
@@ -14,6 +14,7 @@ import { stockQs } from '../../../lib/stock';
 import { DayField, ExportButtons, Filters, kurusOf, MoneyField, tlInput, useUrlParam } from '../stock/common';
 import { type Column, ResponsiveTable, SectionBar, usePurchaseMutation } from './parts';
 import type { PurchasingCtx } from './PurchasingPage';
+import { SupplierCardDialog } from './SupplierCardDialog';
 import { GradeChip } from './SummaryTab';
 import { currentLocale, t } from '../../../i18n';
 
@@ -24,12 +25,13 @@ export function SuppliersTab({ ctx }: { ctx: PurchasingCtx }) {
   const f = { businessId: ctx.businessId, branchId: ctx.branchId, from: from || undefined, to: to || undefined };
   const q = useScorecard(f);
   const [editing, setEditing] = useState<PurchaseSupplier | null>(null);
+  const [cardId, setCardId] = useUrlParam('karne');
   const suppliers = meta.suppliers.filter((s) => !ctx.businessId || s.businessId === ctx.businessId);
   const canManage = (businessId: string) => meta.businesses.find((b) => b.id === businessId)?.canManage ?? false;
   const supplierOf = (id: string) => meta.suppliers.find((s) => s.id === id);
 
   const columns: Column<ScoreRow>[] = [
-    { id: 'name', header: t('Tedarikçi'), primary: true, cell: (r) => <Typography variant="body2" sx={{ fontWeight: 600 }}>{r.supplier.name}</Typography> },
+    { id: 'name', header: t('Tedarikçi'), primary: true, cell: (r) => (meta.acceptsRejected ? <Link component="button" type="button" variant="body2" onClick={() => setCardId(r.supplier.id)} sx={{ fontWeight: 600, textAlign: 'start', minHeight: { xs: 44, md: 0 } }} aria-label={t('{name} karnesini aç', { name: r.supplier.name })}>{r.supplier.name}</Link> : <Typography variant="body2" sx={{ fontWeight: 600 }}>{r.supplier.name}</Typography>) },
     {
       id: 'score',
       header: t('Puan|skor'),
@@ -45,6 +47,7 @@ export function SuppliersTab({ ctx }: { ctx: PurchasingCtx }) {
     { id: 'onTime', header: t('Zamanında'), align: 'right', cell: (r) => `${rateText(r.onTimeRate)}${r.late ? t(' ({late} geç)', { late: r.late }) : ''}` },
     { id: 'fill', header: t('Karşılama'), align: 'right', cell: (r) => rateText(r.fillRate) },
     { id: 'short', header: t('Eksik teslim'), align: 'right', cell: (r) => r.shortOrders },
+    ...(meta.acceptsRejected ? [{ id: 'reject', header: t('Geri çevrilen'), align: 'right' as const, cell: (r: ScoreRow) => `${rateText(r.rejectRate ?? null)}${r.rejectedAmount ? ` (${fmtMoney(r.rejectedAmount)})` : ''}` }] : []),
     { id: 'price', header: t('Fiyat sapması'), align: 'right', cell: (r) => permilleText(r.avgPriceDeviationPermille) },
     { id: 'lead', header: t('Ort. teslim'), align: 'right', cell: (r) => (r.avgLeadDays === null ? '–' : t('{n} gün', { n: r.avgLeadDays.toLocaleString(currentLocale()) })) },
     { id: 'open', header: t('Açık / geciken / eşlenmemiş'), align: 'right', cell: (r) => `${r.openOrders} / ${r.overdueOrders} / ${r.unmatchedOrders}` },
@@ -113,6 +116,7 @@ export function SuppliersTab({ ctx }: { ctx: PurchasingCtx }) {
             <ResponsiveTable label={t('Tedarikçi karnesi')} rows={q.data.rows} columns={columns} rowKey={(r) => r.supplier.id} />
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
               {t('Puan: zamanında teslim %40, karşılama %40, fiyat istikrarı %20. Not A ≥ 90, B ≥ 75, C ≥ 60, D altı.')}
+              {meta.acceptsRejected && ` ${t('Geri çevrilen mal karşılama payını düşürür.')}`}
             </Typography>
           </>
         )}
@@ -125,6 +129,7 @@ export function SuppliersTab({ ctx }: { ctx: PurchasingCtx }) {
           <EmptyState title={t('Tedarikçi yok')} text={t('Cari hesaplarda tedarikçi olarak işaretlenen kişi ve firmalar burada görünür.')} />
         )}
       </Box>
+      {cardId && meta.acceptsRejected && <SupplierCardDialog supplier={supplierOf(cardId) ?? { id: cardId, name: q.data?.rows.find((r) => r.supplier.id === cardId)?.supplier.name ?? t('Tedarikçi') }} filter={f} onOrder={(id) => ctx.go('siparisler', { siparis: id })} onClose={() => setCardId('')} />}
       {editing && <ScheduleDialog supplier={editing} onClose={() => setEditing(null)} />}
     </Stack>
   );

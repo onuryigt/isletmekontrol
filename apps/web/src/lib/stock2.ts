@@ -148,6 +148,15 @@ export interface CostRow extends Partial<ExtraCosts> {
   missing: string[];
   salePrice: number | null;
   salePriceSource: 'RECIPE' | 'POS' | null;
+  /** KDV oranı (on binde); null: bilinmiyor, KDV ayrılamadı. Alan yoksa sunucu eskidir. */
+  taxRateBp?: number | null;
+  /** KDV hariç satış fiyatı; kâr ve marj bundan hesaplanır. */
+  netPrice?: number | null;
+  /** Hedef marj gönderilince gelir; KDV dahildir. */
+  suggestedPrice?: number | null;
+  suggestedDifference?: number | null;
+  /** COST: maliyet eksik ya da yok. TAX: KDV oranı bilinmiyor. */
+  suggestionBlocked?: 'COST' | 'TAX' | null;
   grossProfit: number | null;
   margin: number | null;
   markup: number | null;
@@ -171,6 +180,15 @@ export interface CostList {
   items: CostRow[];
   total: { count: number; incomplete: number; averageMargin: number | null; lowMargin: number; costJump?: number; costJumpPct?: number };
   canManage: boolean;
+  /** Sunucu hedef marjdan fiyat önerebilir. */
+  priceSuggestion?: boolean;
+  profitBase?: 'NET';
+}
+
+/** Hedef marj; ikisi birlikte gönderilir. */
+export interface PriceTarget {
+  targetMargin?: number;
+  roundTo?: number;
 }
 
 export interface CostLine {
@@ -197,7 +215,7 @@ export interface ProductCosts {
   lastCostAt: string | null;
   unit: string;
   canManage: boolean;
-  items: { id: string; effectiveDate: string; unitCost: number; previousCost: number | null; source: string; sourceLabel: string; sourceId: string | null; status: string; note: string | null; createdByName: string | null; createdAt: string }[];
+  items: { id: string; effectiveDate: string; unitCost: number; previousCost: number | null; source: string; sourceLabel: string; sourceId: string | null; status: string; note: string | null; createdByName: string | null; createdAt: string; cancellable?: boolean; cancelledAt?: string | null; cancelledByName?: string | null; cancelReason?: string | null }[];
 }
 
 export interface ProductInsights {
@@ -816,8 +834,8 @@ export const useRecipes = (f: { businessId?: string; kind: RecipeKind; status?: 
 export const useRecipe = (id: string | null) => useQ<RecipeDetail>('stock-recipe', `/stock/recipes/${id}`, !!id);
 export const useSaleProducts = (businessId: string | undefined, q: string, enabled = true) =>
   useQ<{ items: SaleProduct[] }>('stock-sale-products', `/stock/recipes/sale-products${stockQs({ businessId, q })}`, enabled && !!businessId, true);
-export const useCosts = (f: { businessId?: string; branchId?: string; kind?: string; q?: string; archived?: boolean; jump?: boolean }) => useQ<CostList>('stock-costs', `/stock/costs${stockQs(f)}`, !!f.businessId, true);
-export const useCost = (id: string | null) => useQ<CostDetail>('stock-cost', `/stock/costs/${id}`, !!id);
+export const useCosts = (f: { businessId?: string; branchId?: string; kind?: string; q?: string; archived?: boolean; jump?: boolean } & PriceTarget) => useQ<CostList>('stock-costs', `/stock/costs${stockQs(f)}`, !!f.businessId, true);
+export const useCost = (id: string | null, target: PriceTarget = {}) => useQ<CostDetail>('stock-cost', `/stock/costs/${id}${stockQs(target)}`, !!id);
 export const useProductCosts = (id: string | undefined, enabled = true) => useQ<ProductCosts>('stock-product-costs', `/stock/products/${id}/costs`, !!id && enabled);
 export const useProductInsights = (id: string | undefined, enabled = true) => useQ<ProductInsights>('stock-product-insights', `/stock/products/${id}/insights`, !!id && enabled);
 export const useSaleSettings = (businessId: string | undefined) => useQ<SaleSettings>('stock-sale-settings', `/stock/sale-deduction/settings${stockQs({ businessId })}`, !!businessId);

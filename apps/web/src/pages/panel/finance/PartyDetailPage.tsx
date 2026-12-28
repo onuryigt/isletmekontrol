@@ -22,6 +22,7 @@ import { PartyDialog } from './PartiesPage';
 import { PartyLoyaltyTab } from '../loyalty/PartyLoyaltyTab';
 import { PartyDisputesTab } from './PartyDisputesTab';
 import { PartyPlansTab } from './PartyPlansTab';
+import { PartyProductsTab } from './PartyProductsTab';
 import { PartyPromisesTab } from './PartyPromisesTab';
 import { DueReminderSendsCard } from './VatLockTab';
 import { useAccountMutation } from '../../../lib/queries';
@@ -394,7 +395,9 @@ export function PartyDetailPage() {
   const { data: access } = useAccess();
   // Sadakat sekmesi (55. aşama): müşteri kartında, sadakat modülü açık ve yönetme yetkisi varsa.
   const loyaltyTab = !!party.data?.isCustomer && can(access, 'LOYALTY_MANAGE');
-  const tabs = loyaltyTab ? [...TABS, { value: 'sadakat', label: translate('Sadakat') }] : TABS;
+  // Satış ekranında cariye yazılan ürünler; hiç yazılmamış ve kapalı hesapta sekme kalabalık etmez.
+  const productsTab = !!party.data?.pos && (party.data.pos.enabled || party.data.pos.entryCount > 0);
+  const tabs = [...TABS, ...(productsTab ? [{ value: 'urunler', label: tx('Aldığı ürünler') }] : []), ...(loyaltyTab ? [{ value: 'sadakat', label: tx('Sadakat') }] : [])];
   const tab = tabs.some((t) => t.value === params.get('sekme')) ? (params.get('sekme') as string) : 'ozet';
   const openId = params.get('belge');
   const [editing, setEditing] = useState(false);
@@ -458,6 +461,7 @@ export function PartyDetailPage() {
           {tab === 'belgeler' && <Documents partyId={p.id} money={false} onOpen={(x) => setParam('belge', x)} />}
           {tab === 'odemeler' && <Documents partyId={p.id} money onOpen={(x) => setParam('belge', x)} />}
           {tab === 'ekstre' && <StatementTab p={p} onOpen={(x) => setParam('belge', x)} />}
+          {tab === 'urunler' && <PartyProductsTab partyId={p.id} />}
           {tab === 'sadakat' && loyaltyTab && <PartyLoyaltyTab partyId={p.id} />}
           {tab === 'plan' && <PartyPlansTab p={p} />}
           {tab === 'sozler' && <PartyPromisesTab p={p} />}

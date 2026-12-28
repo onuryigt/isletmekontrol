@@ -38,6 +38,7 @@ import { GuestDialog, TicketChooser } from './TableDialogs';
 import { FloorStockOut } from './FloorStockOut';
 import { printRequest } from './printRequest';
 import { LanguageScope, useLanguage } from './terminalLanguage';
+import { WasteDialog } from './WasteDialog';
 import type { Count } from './drawer/types';
 import { Drawer, type DrawerView } from './drawer/Drawer';
 import { TerminalTools, type Destination } from './TerminalTools';
@@ -472,9 +473,12 @@ export function TerminalApp({
   );
   const firstTool = useRef(destination === 'tasks' || destination === 'shift' ? destination : undefined);
   useEffect(() => { firstTool.current = undefined; }, []);
+  const [wasteFor, setWasteFor] = useState<string>();
+  const wasteScope = home.terminal.id + ':' + membershipId;
   const shell = useMemo<PosShell>(
     () => ({
       deliveryShortcut: settings.deliveryShortcut,
+      onWaste: () => setWasteFor(wasteScope),
       onDrawer: canTakePayment(cfg.role) ? setDrawerView : undefined,
       onHistory: canHistory ? () => setHistoryOpen(true) : undefined,
       onHistorySearch: canHistory ? () => {
@@ -483,7 +487,7 @@ export function TerminalApp({
       } : undefined,
       canManage: !!cfg.can?.manage, status, bridgeName: cfg.bridge?.name ?? null,
     }),
-    [cfg.role, cfg.can?.manage, status, cfg.bridge, settings.deliveryShortcut, tz, canHistory, allowDates],
+    [wasteScope, cfg.role, cfg.can?.manage, status, cfg.bridge, settings.deliveryShortcut, tz, canHistory, allowDates],
   );
 
   // POS-4b: masa planından taşıma/birleştirme (menü ve sürükle-bırak); yetkiler işlem ayarından.
@@ -528,6 +532,8 @@ export function TerminalApp({
     <OskProvider enabled={settings.onScreenKeyboard} hideSystem={settings.hideSoftKeyboard}>
     <KitchenEvents api={api} settings={settings}>
       <InterruptedPayment rt={rt} terminalId={home.terminal.id} member={membershipId} />
+      {wasteFor === wasteScope && <WasteDialog key={wasteScope} scope={wasteScope} api={api} settings={settings}
+        online={online} onFatal={onFatal} onClose={() => setWasteFor(undefined)} />}
       {drawerView && <Drawer openingPresets={settings.openingPresets} initial={drawerView} api={api} memberId={membershipId} dismiss={() => setDrawerView(undefined)} lock={onLock} onDayEnd={onDayEnd}/>}
       <VersionBanner minimum={home.minimumVersion} occupied={openBusy || (view.kind === 'sale' && occupied)} />
       {startShift && <Alert sx={{ position: 'fixed', zIndex: theme => theme.zIndex.modal - 1, top: 'var(--rp-demo-height, 0px)', right: 0 }} onClose={() => setStartShift(false)}
@@ -556,6 +562,8 @@ export function TerminalApp({
           {opsState.canRetry && <OpsRetry refresh={opsState.refresh} />}
           <PendingTickets.Provider value={pendingTickets}>
             <FloorScreen
+              timeZone={tz}
+              reservationsCached={!online || !!floor.cached}
               floor={floorView}
               dayStatusStale={!online || floor.dayStatusStale}
               loading={floor.loading}

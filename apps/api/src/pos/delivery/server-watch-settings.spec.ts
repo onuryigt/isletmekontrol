@@ -23,6 +23,8 @@ function setup(platforms: Settings['platforms'] = {}, unresolved = false) {
   const query = jest.fn().mockResolvedValue(unresolved ? [{ pending: 1 }] : []);
   const tx = {
     $executeRaw: jest.fn(), $queryRaw: query,
+    accountModule: { findMany: async () => ['SALES', 'POS', 'CHANNELS'].map(module => ({ module, enabled: true })) },
+    account: { findUnique: async () => ({ status: 'ACTIVE', trialEndsAt: null }) }, subscription: { findUnique: async () => null },
     posDeliverySettings: { findFirst: async () => ({ settings: structuredClone(stored) }), upsert },
     posDelivery: { findFirst: async () => null },
     // Oran geçmişi olmayan hesap; bu testlerde komisyon değişmez.

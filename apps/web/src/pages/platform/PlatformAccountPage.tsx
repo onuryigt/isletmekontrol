@@ -32,6 +32,7 @@ import { fmtDateTime, fmtDay, fmtMoney } from '../../lib/format';
 import { INVOICE_STATUS, label, NOTICE_KIND, PAYMENT_KIND, PAYMENT_STATUS, stateLabel, SUB_STATUS } from './labels';
 import { AccountAiCredits } from './AccountAiCredits';
 import { AccountCoupons } from './AccountCoupons';
+import { AccountFreeGrants } from './AccountFreeGrants';
 import { AccountFranchise } from './AccountFranchise';
 import { AccountBusinessModel } from './AccountBusinessModel';
 import { BUSINESS_MODEL_LABEL } from '../../lib/businessModel';
@@ -334,6 +335,11 @@ function AccountWorkspace({ id }: { id: string }) {
               activeBranches={d.branches.filter((b) => !b.archivedAt).length} onChanged={() => void q.refetch()} />
           )}
           <AccountFranchise key={a.id} accountId={a.id} accountName={a.name} />
+        </Section>
+      )}
+      {isAdmin && (
+        <Section id="ucretsiz" title="Ücretsiz süre">
+          <AccountFreeGrants key={a.id} accountId={a.id} accountName={a.name} />
         </Section>
       )}
       {isAdmin && (
