@@ -1075,6 +1075,8 @@ const dict: Dictionary = {
   'KDV': 'НДС',
   'KDV (%)': 'НДС (%)',
   'KDV dahil fiyat': 'Цена с НДС',
+  'Mevcut ek fiyat {fiyat}. Boş bırakırsanız korunur.': 'Текущая доплата — {fiyat}. Оставьте поле пустым, чтобы сохранить её.',
+  '{ad} için ek fiyat değişikliğini onaylıyorum. {eski} → {yeni}': 'Подтверждаю изменение доплаты за {ad} с {eski} на {yeni}.',
   'KDV dahil; boş: ücretsiz': 'С НДС; пусто — бесплатно',
   'KDV hariç': 'Без НДС',
   'KDV oranı seçin.': 'Выберите ставку НДС.',

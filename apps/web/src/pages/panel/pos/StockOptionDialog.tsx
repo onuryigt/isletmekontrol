@@ -10,6 +10,7 @@ import {
   Autocomplete,
   Box,
   Button,
+  Checkbox,
   Dialog,
   DialogActions,
   DialogContent,
@@ -25,10 +26,11 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { type FormEvent, useMemo, useState } from 'react';
+import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { ErrorAlert, Loading } from '../../../components/common';
+import { fmtMoney } from '../../../lib/format';
 import { kurusOf } from '../../../lib/finance';
 import type { MenuAdmin, OptionGroupAdmin, StockOptionResult } from '../../../lib/pos';
 import { POS_LINKS_INVALIDATE } from '../../../lib/posPanel';
@@ -86,11 +88,19 @@ export function StockOptionDialog({ menu, groups, canRemove = false, onClose }: 
   // Kaldırma: seçenek seçili (ya da adı yazılı) grupta varsa, grubu kullanan ürünler arasından.
   const same = (a: string, b: string) => a.trim().toLocaleLowerCase('tr') === b.trim().toLocaleLowerCase('tr');
   const target = groupMode === 'existing' ? optionGroups.find((g) => g.id === groupId) : optionGroups.find((g) => same(g.name, groupName));
-  const inTarget = canRemove && !!card && !!target?.options.some((o) => same(o.name, optionName.trim() || card.name));
+  const current = card && target?.options.find(o => same(o.name, (optionName.trim() || card.name).slice(0, 80)));
+  const inTarget = canRemove && !!current;
   const usedBy = new Set(inTarget ? target!.items.map((i) => i.id) : []);
   const removable = items.filter((i) => usedBy.has(i.id) && !itemIds.includes(i.id));
   const removing = removable.filter((i) => removeIds.includes(i.id)).map((i) => i.id);
   const onlyRemoves = removing.length > 0 && !itemIds.length;
+  // Boş fiyat mevcut seçeneği korur. Sıfır ise açık bir fiyat değişikliğidir.
+  const delta = !onlyRemoves && price.trim() ? kurusOf(price) : undefined;
+  const change = current && delta != null && delta !== current.priceDelta
+    ? JSON.stringify([businessId, productId, target?.id, current.id, current.priceDelta, delta]) : null;
+  const [approved, setApproved] = useState<string | null>(null);
+  useEffect(() => { setApproved(null); }, [change]);
+  const needsApproval = !!change && approved !== change;
 
   const save = useAccountMutation((api, body: Record<string, unknown>) => api.post<StockOptionResult>('/pos/option-groups/from-stock', body), POS_LINKS_INVALIDATE);
 
@@ -111,7 +121,7 @@ export function StockOptionDialog({ menu, groups, canRemove = false, onClose }: 
     e.preventDefault();
     // Yalnız kaldırmada miktar kullanılmaz; sunucu alanı yine de ister.
     const quantity = onlyRemoves && !qty.trim() ? 1 : stockQuantityOf(qty);
-    const delta = price.trim() ? kurusOf(price) : 0;
+    if (needsApproval || save.isPending) return;
     const p = !card
       ? translate('Bir stok kartı seçin.')
       : quantity === null
@@ -136,7 +146,7 @@ export function StockOptionDialog({ menu, groups, canRemove = false, onClose }: 
       quantity,
       unitId,
       ...(name ? { optionName: name } : {}),
-      priceDelta: delta,
+      ...(delta !== undefined ? { priceDelta: delta } : {}),
       ...(groupMode === 'existing' ? { groupId } : { groupName: groupName.trim() }),
       itemIds,
       ...(removing.length ? { removeItemIds: removing } : {}),
@@ -216,8 +226,11 @@ export function StockOptionDialog({ menu, groups, canRemove = false, onClose }: 
                   label={translate('Ek fiyat')}
                   value={price}
                   onChange={(e) => setPrice(e.target.value)}
-                  placeholder="0"
-                  helperText={translate('KDV dahil; boş: ücretsiz')}
+                  disabled={onlyRemoves}
+                  placeholder={current ? undefined : '0'}
+                  helperText={current
+                    ? translate('Mevcut ek fiyat {fiyat}. Boş bırakırsanız korunur.', { fiyat: fmtMoney(current.priceDelta) })
+                    : translate('KDV dahil; boş: ücretsiz')}
                   slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 }, input: { endAdornment: <InputAdornment position="end">{translate('TL')}</InputAdornment> } }}
                   fullWidth
                 />
@@ -280,6 +293,17 @@ export function StockOptionDialog({ menu, groups, canRemove = false, onClose }: 
                   renderInput={(params) => <TextField {...params} label={translate('Kaldırılacak ürünler')} helperText={translate('Seçenek bu ürünlerde sorulmaz ve stoktan düşmez. Diğer ürünler etkilenmez.')} />}
                 />
               )}
+              {change && current && delta != null && (
+                <Alert severity="warning">
+                  <FormControlLabel
+                    control={<Checkbox checked={approved === change} disabled={save.isPending}
+                      onChange={(_, checked) => setApproved(checked ? change : null)} />}
+                    label={translate('{ad} için ek fiyat değişikliğini onaylıyorum. {eski} → {yeni}', {
+                      ad: current.name, eski: fmtMoney(current.priceDelta), yeni: fmtMoney(delta),
+                    })}
+                  />
+                </Alert>
+              )}
               {problem && (
                 <Alert severity="error" role="alert">
                   {problem}
@@ -300,7 +324,7 @@ export function StockOptionDialog({ menu, groups, canRemove = false, onClose }: 
           ) : (
             <>
               <Button onClick={onClose}>{translate('Vazgeç')}</Button>
-              <Button type="submit" variant="contained" disabled={save.isPending || lookup.isPending || !products.length}>
+              <Button type="submit" variant="contained" disabled={needsApproval || save.isPending || lookup.isPending || !products.length}>
                 {removing.length ? translate('Uygula') : translate('Ekle')}
               </Button>
             </>

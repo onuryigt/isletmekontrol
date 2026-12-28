@@ -1075,6 +1075,8 @@ const dict: Dictionary = {
   'KDV': 'VAT',
   'KDV (%)': 'VAT (%)',
   'KDV dahil fiyat': 'Price incl. VAT',
+  'Mevcut ek fiyat {fiyat}. Boş bırakırsanız korunur.': 'Current surcharge: {fiyat}. Leave blank to keep it.',
+  '{ad} için ek fiyat değişikliğini onaylıyorum. {eski} → {yeni}': 'I confirm the surcharge change for {ad} from {eski} to {yeni}.',
   'KDV dahil; boş: ücretsiz': 'Incl. VAT; empty: free',
   'KDV hariç': 'Excl. VAT',
   'KDV oranı seçin.': 'Select a VAT rate.',

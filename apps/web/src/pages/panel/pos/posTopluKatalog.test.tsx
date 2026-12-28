@@ -393,6 +393,39 @@ describe('stok seçeneğini ürünlerden kaldırma', () => {
     return dialog;
   };
 
+  it.each(['', '0', '19,75'])('stok ek fiyatı boşsa korunur, değişecekse önce onaylanır (%s)', async price => {
+    const user = userEvent.setup();
+    const path = '/pos/option-groups/from-stock';
+    const { api } = renderApp(OPTIONS, {
+      ...signedIn,
+      routes: routes({ 'GET /pos/option-groups': { groups: [extras] }, 'GET /stock/products/lookup': lookup,
+        [`POST ${path}`]: reply(201, { groupId: SUT, optionId: 'o1', saleKey: 'k', items: 1, linked: 1, recipesCreated: 0 }) }),
+    });
+    const dialog = await open(user);
+    expect(dialog.getByText(/₺15,00.*korunur/)).toBeVisible();
+    await user.type(dialog.getByLabelText(/^Miktar/), '2');
+    await user.click(dialog.getByLabelText(/^Ürünler/));
+    await user.click(await screen.findByRole('option', { name: 'Filtre kahve' }));
+    await user.keyboard('{Escape}');
+    const submit = dialog.getByRole('button', { name: 'Ekle' });
+    if (price) {
+      const input = dialog.getByLabelText(/^Ek fiyat/);
+      fireEvent.change(input, { target: { value: '1' } });
+      await user.click(dialog.getByRole('checkbox', { name: /₺15,00 → ₺1,00/ }));
+      fireEvent.change(input, { target: { value: price } });
+      const confirm = dialog.getByRole('checkbox', { name: price === '0' ? /₺15,00 → ₺0,00/ : /₺15,00 → ₺19,75/ });
+      expect(confirm).not.toBeChecked();
+      fireEvent.submit(submit.closest('form')!);
+      expect(api.find('POST', path)).toHaveLength(0);
+      await user.click(confirm);
+    }
+    await user.click(submit);
+    await waitFor(() => expect(api.find('POST', path)).toHaveLength(1));
+    const body = api.find('POST', path)[0].body;
+    if (!price) expect(body).not.toHaveProperty('priceDelta');
+    else expect(body).toHaveProperty('priceDelta', price === '0' ? 0 : 1975);
+  });
+
   it('yalnız kaldırmada miktar istemez; grubun ürünleri arasından seçilir', async () => {
     const user = userEvent.setup();
     const { api } = renderApp(OPTIONS, {
@@ -400,12 +433,14 @@ describe('stok seçeneğini ürünlerden kaldırma', () => {
       routes: routes({ 'GET /pos/option-groups': { bulkMax: 200, groups: [extras] }, 'GET /stock/products/lookup': lookup, 'POST /pos/option-groups/from-stock': reply(201, { groupId: SUT, optionId: 'o1', saleKey: 'k', items: 0, linked: 0, recipesCreated: 0, added: 0, removed: 1 }) }),
     });
     const dialog = await open(user);
+    fireEvent.change(dialog.getByLabelText(/^Ek fiyat/), { target: { value: '3' } });
     await user.click(dialog.getByLabelText('Kaldırılacak ürünler'));
     expect(screen.queryByRole('option', { name: 'Filtre kahve' })).toBeNull();
     await user.click(await screen.findByRole('option', { name: 'Latte' }));
     await user.keyboard('{Escape}');
     await user.click(dialog.getByRole('button', { name: 'Uygula' }));
     await waitFor(() => expect(api.find('POST', '/pos/option-groups/from-stock')).toHaveLength(1));
+    expect(api.find('POST', '/pos/option-groups/from-stock')[0].body).not.toHaveProperty('priceDelta');
     expect(api.find('POST', '/pos/option-groups/from-stock')[0].body).toMatchObject({ groupName: 'Ekstralar', itemIds: [], removeItemIds: [LATTE] });
     expect(await dialog.findByText('"Cheddar" 1 üründen kaldırıldı.')).toBeInTheDocument();
   });
