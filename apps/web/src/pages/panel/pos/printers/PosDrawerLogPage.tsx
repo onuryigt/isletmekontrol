@@ -228,16 +228,35 @@ function LogView({ branch, units, changeBranch }: {
     modern === false || (!reason && !status && !staffId && !terminalId)
       ? null : [reason, status, staffId, terminalId],
   ]);
-  const q = useQuery({
+  const q = useQuery<Log>({
     queryKey: ['pos6', accountId, keyPath, scope],
     enabled: selected === branchId && !issue && !!accountId,
     placeholderData: (previous, query) => query?.queryKey[3] === scope && previous?.options ? previous : undefined,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
+      // Ara sürümde sonuç ve metin araması yerel. Sayfaları aynı zaman
+      // aralığında oku. Çok büyük dönemlerde mevcut kısmi liste uyarısı kalır.
+      async function readLegacy(first: Log) {
+        const { total, pageSize, from, to } = first;
+        if (first.options || !pageSize || !total || !from || !to || first.items.length !== pageSize || total <= pageSize) return first;
+        const args = new URLSearchParams({ branchId, from, to });
+        const items = [...first.items];
+        const ids = new Set(items.map(row => row.id));
+        for (let skip = pageSize; skip < total && skip < 10 * pageSize && !signal.aborted; skip += pageSize) {
+          args.set('skip', String(skip));
+          const next = await api.get<Log>('/pos/drawer/log?' + args);
+          if (next.options || next.from !== from || next.to !== to || next.total !== total || next.pageSize !== pageSize
+            || next.items.length !== Math.min(pageSize, total - skip)) break;
+          for (const row of next.items) ids.add(row.id);
+          if (ids.size !== skip + next.items.length) break;
+          items.push(...next.items);
+        }
+        return { ...first, items };
+      }
       if (modern === false) {
         const old = await api.get<Log>(base);
         // Sunucu açık sayfada güncellenmiş olabilir. Sınır uygulanmamış
         // yanıtı göstermeden, seçili sayfa ve süzgeçlerle yeniden sor.
-        if (!old.options || old.total === undefined) return old;
+        if (!old.options || old.total === undefined) return readLegacy(old);
         if (search.trim()) throw new ApiError(400, t('Bu sürüm seçili süzgeçleri desteklemiyor. Bir şube seçip süzgeçleri temizleyin.'));
       }
       try { return await api.get<Log>(path); }
@@ -250,8 +269,7 @@ function LogView({ branch, units, changeBranch }: {
         if (!all && (downgrade || (modern === undefined && initial))) {
           const old = await api.get<Log>(base);
           // skip kullanan sürüm toplam ve sayfa boyu döndürür ama seçenekleri yoktur.
-          // İlk sayfayı yerelde süz, tüm dönemin toplamını koru ve eksik listeyi bildir.
-          if (!old.options && (old.total === undefined || (old.pageSize ?? 0) > 0)) return old;
+          if (!old.options && (old.total === undefined || (old.pageSize ?? 0) > 0)) return readLegacy(old);
         }
         throw e;
       }

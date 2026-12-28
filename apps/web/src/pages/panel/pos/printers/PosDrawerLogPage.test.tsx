@@ -615,6 +615,41 @@ describe('eski sunucu', () => {
     note: 'not-' + i, reason: i % 2 ? 'SALE' : 'NO_SALE', status: i % 3 ? 'OK' : 'FAILED', staffName: i < 30 ? 'Ayşe' : 'Mehmet',
   }));
 
+  it('skip sayfalarında en eski 100 satışsız açılışı da bulur ve ilk dönemi sabitler', async () => {
+    const list = many(1100, i => ({ reason: i < 1000 ? 'SALE' : 'NO_SALE', note: 'Kayıt ' + i }));
+    const range = windowOf(new URLSearchParams());
+    const from = new Date(range.from).toISOString();
+    const to = new Date(range.to).toISOString();
+    open(({ query }: FakeRequest) => {
+      if (query.has('limit')) return badRequest(['property limit should not exist']);
+      const skip = Number(query.get('skip'));
+      return { from, to, total: list.length, pageSize: 1000, staff: [], summary: summaryOf(list), items: list.slice(skip, skip + 1000) };
+    });
+    await totals(1100, 1100, 0);
+    await choose('Neden', 'Satışsız');
+    await pageText('1–25 / 100');
+    expect(screen.getByText('Kayıt 1000')).toBeVisible();
+    expect(last()).toEqual({ branchId: KADIKOY, from, to, skip: '1000' });
+    expect(screen.queryByText(/kaydı tarar/)).toBeNull();
+  });
+
+  it.each([true, false])('skip devamında yetki kaybı (%s) veya yinelenen kayıt tam liste sayılmaz', async (denied) => {
+    const list = many(4);
+    open(({ query }: FakeRequest) => {
+      if (query.has('limit')) return badRequest(['property limit should not exist']);
+      if (denied && query.has('skip')) return forbidden('Yetki kaldırıldı.');
+      return { from: list[3].at, to: NOW, total: 4, pageSize: 2, summary: summaryOf(list), items: list.slice(0, 2) };
+    });
+    if (denied) {
+      expect(await screen.findByText('Yetki kaldırıldı.')).toBeVisible();
+      expect(screen.queryByRole('table')).toBeNull();
+    } else {
+      expect(await screen.findByText(/yalnızca son 2 kaydı tarar/)).toBeVisible();
+      expect(bodyRows()).toHaveLength(2);
+    }
+    expect(queries()).toHaveLength(3);
+  });
+
   it('skip ve pageSize kullanan sunucuda şube kayıtlarını açar, adisyon numarasını satış kimliği saymaz', async () => {
     const list = rows();
     open(({ query }: FakeRequest) => {
