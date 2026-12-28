@@ -309,7 +309,7 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
                 </Box>
               )}
 
-              {(inv.kind === 'SALES' || inv.kind === 'PURCHASE') && inv.partyId && <InvoiceDisputePanel invoiceId={inv.id} invoiceTotal={inv.grandTotal} />}
+              {(inv.kind === 'SALES' || inv.kind === 'PURCHASE') && (inv.partyId || inv.partyType === 'BRANCH') && <InvoiceDisputePanel invoiceId={inv.id} invoiceTotal={inv.grandTotal} internal={inv.partyType === 'BRANCH'} />}
 
               <Documents ownerType="INVOICE" ownerId={inv.id} documents={inv.documents} canManage={inv.can.edit || inv.can.approve || inv.can.unapprove} />
 

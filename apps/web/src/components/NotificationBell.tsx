@@ -33,7 +33,7 @@ export type BellVariant = 'panel' | 'staff';
  * ilgilendirenler (onay bekleyen izin, tamamlanan görev, katılan kişi) panele gider.
  */
 export function notificationTarget(
-  n: Pick<NotificationItem, 'entityType' | 'kind'> & { link?: string | null; entityId?: string | null },
+  n: Pick<NotificationItem, 'entityType' | 'kind'> & { link?: string | null; entityId?: string | null; body?: string | null },
   variant: BellVariant,
 ): string | null {
   if (n.kind === 'POS_APPROVAL' && n.entityType === 'POS_APPROVAL') {
@@ -83,6 +83,13 @@ export function notificationTarget(
   if (n.kind.startsWith('FINANCE_INVOICE_')) {
     if (variant !== 'panel') return null;
     return n.entityType === 'INVOICE' && n.entityId ? `/panel/finans/faturalar?belge=${encodeURIComponent(n.entityId)}` : '/panel/finans/faturalar';
+  }
+  // Şube ekstreye itiraz etti: o şubenin itiraz edilen dönemi açılır (dönem metnin başındadır).
+  if (n.kind === 'FINANCE_STATEMENT_DISPUTED') {
+    if (variant !== 'panel') return null;
+    const range = /^(\d{4}-\d{2}-\d{2}) – (\d{4}-\d{2}-\d{2})/.exec(n.body ?? '');
+    const sube = n.entityType === 'BRANCH' && n.entityId ? `&sube=${encodeURIComponent(n.entityId)}` : '';
+    return `/panel/finans/merkez-ofis?sekme=ekstre${sube}${range ? `&baslangic=${range[1]}&bitis=${range[2]}` : ''}`;
   }
   // Gelen e-Fatura (55. aşama): e-Belge ekranı; adres yalnızca işletme kimliğini taşıyabilir.
   if (n.kind.startsWith('FINANCE_EINVOICE_')) {

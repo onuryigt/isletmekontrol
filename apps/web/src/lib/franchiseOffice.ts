@@ -2,6 +2,7 @@
  * Merkez ofis muhasebesi, şube ücret çizelgesi ve franchise günlük raporu
  * (k-merkez) için türler ve sorgular. Tutarlar kuruştur.
  */
+import type { CaseFile } from './partyRelations';
 import { useAccountQuery } from './queries';
 import { t as translate, tx } from '../i18n';
 
@@ -58,6 +59,8 @@ export interface StatementLine {
   createdByName: string;
   voided: boolean;
   voidReason: string | null;
+  /** Şube bu satırı hatalı buldu. */
+  disputed?: boolean;
 }
 
 export interface Statement {
@@ -69,7 +72,9 @@ export interface Statement {
   credit: number;
   closing: number;
   lines: StatementLine[];
-  ack: { status: 'CONFIRMED' | 'DISPUTED'; note: string | null; userName: string; at: string; closingBalance: number; changed: boolean } | null;
+  ack: { status: 'CONFIRMED' | 'DISPUTED'; note: string | null; userName: string; at: string; closingBalance: number; changed: boolean; reportedBalance?: number | null; difference?: number | null; entryIds?: string[]; files?: CaseFile[] } | null;
+  /** İtirazda şubenin bakiyesi, hatalı satırlar ve dosya; eski sunucu göndermez. */
+  acceptsReportedBalance?: boolean;
   canManage: boolean;
   /** Ekstreye yalnız şubenin kendi yetkilisi yanıt verir; merkez kullanıcısında false. */
   canAnswer: boolean;
