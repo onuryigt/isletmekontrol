@@ -619,9 +619,9 @@ export function ShiftDialog({
   const checkInput = useMemo<ShiftCheckInput | null>(
     () =>
       membershipId && times
-        ? { branchId, membershipId, startsAt: times.startsAt.toISOString(), endsAt: times.endsAt.toISOString(), ...(s ? { exceptShiftId: s.id } : {}) }
+        ? { branchId, membershipId, startsAt: times.startsAt.toISOString(), endsAt: times.endsAt.toISOString(), ...(s ? { exceptShiftId: s.id } : {}), ...(stationId ? { stationId } : {}) }
         : null,
-    [branchId, membershipId, times, s],
+    [branchId, membershipId, times, s, stationId],
   );
   const settledInput = useDebounced(checkInput);
   const check = useShiftCheck(settledInput);

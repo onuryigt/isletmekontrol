@@ -36,16 +36,19 @@ import {
   type LiveScore,
   pctText,
   rangeText,
+  useInspectionMeta,
 } from '../../lib/inspections';
 import { useAccountMutation } from '../../lib/queries';
 import { useSession } from '../../lib/session';
 import { shrinkPhoto } from '../../pages/staff/TaskPhotos';
+import { readDecimal } from '../../lib/numberInput';
 import { ErrorAlert } from '../common';
 import { Meter, StatusBadge } from '../ui';
 import { currentLocale, t as translate } from '../../i18n';
 
 const PHOTO_TYPES = 'image/jpeg,image/png,image/webp';
-const MAX_PHOTOS = 4;
+/** Sınırı bildirmeyen eski sunucunun kabul ettiği fotoğraf. */
+const OLD_MAX_PHOTOS = 4;
 /** Yanıtlarken yalnızca denetimin kendisi ve listeler yenilenir. */
 const FILL_INVALIDATE = ['inspection', 'inspections', 'inspection-my'];
 
@@ -144,6 +147,7 @@ function QuestionCard({ inspectionId, a, highlight }: { inspectionId: string; a:
   const [note, setNote] = useState(a.note ?? '');
   const [showNote, setShowNote] = useState(!!a.note || (a.noteOnFail && a.passed === false));
   const [numberError, setNumberError] = useState<string | null>(null);
+  const maxPhotos = useInspectionMeta().data?.maxPhotosPerAnswer ?? OLD_MAX_PHOTOS;
   const input = useRef<HTMLInputElement>(null);
   const ref = useRef<HTMLDivElement>(null);
   const save = useAccountMutation((api, body: Record<string, unknown>) => api.patch(`/inspections/${inspectionId}/answers/${a.id}`, body), FILL_INVALIDATE);
@@ -171,10 +175,9 @@ function QuestionCard({ inspectionId, a, highlight }: { inspectionId: string; a:
     return save.mutate({ scale: Number(v) });
   };
   const saveNumber = () => {
-    const raw = number.trim().replace(/\s/g, '').replace(',', '.');
-    if (!raw) return;
-    const n = Number(raw);
-    if (!Number.isFinite(n)) return setNumberError(translate('Sayı girin (ör. 3,5).'));
+    if (!number.trim()) return;
+    const n = readDecimal(number, 4);
+    if (n === null) return setNumberError(translate('Sayı girin (ör. 3,5).'));
     setNumberError(null);
     if (n !== a.number || !a.answered || a.na) save.mutate({ number: n });
   };
@@ -317,7 +320,7 @@ function QuestionCard({ inspectionId, a, highlight }: { inspectionId: string; a:
           {a.photos.map((p, i) => (
             <PhotoThumb key={p.id} inspectionId={inspectionId} photoId={p.id} label={translate('{label} fotoğraf {v}', { label, v: i + 1 })} onRemove={() => remove.mutate(p.id)} />
           ))}
-          {a.photos.length < MAX_PHOTOS && (
+          {a.photos.length < maxPhotos && (
             <Button
               size="small"
               variant={photoNeeded && a.photos.length === 0 ? 'contained' : 'outlined'}

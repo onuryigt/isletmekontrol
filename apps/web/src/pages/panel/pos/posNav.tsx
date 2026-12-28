@@ -2,10 +2,13 @@
  * Satış ekranı (POS-1) menü grubu: PanelLayout'taki NAV_GROUPS'a tek satırla
  * eklenir. POS modülü kapalıyken izinler gelmediği için grup görünmez.
  */
+import LightbulbOutlinedIcon from '@mui/icons-material/LightbulbOutlined';
 import CreditCardIcon from '@mui/icons-material/CreditCard';
 import FactCheckIcon from '@mui/icons-material/FactCheck';
 import AssessmentIcon from '@mui/icons-material/Assessment';
 import CardGiftcardIcon from '@mui/icons-material/CardGiftcard';
+import SavingsOutlinedIcon from '@mui/icons-material/SavingsOutlined';
+import StorefrontIcon from '@mui/icons-material/StorefrontOutlined';
 import StarsIcon from '@mui/icons-material/Stars';
 import RateReviewIcon from '@mui/icons-material/RateReview';
 import GavelIcon from '@mui/icons-material/Gavel';
@@ -31,9 +34,11 @@ export const POS_NAV_GROUP = {
     { to: POS_PATHS.screen, label: 'Satış ekranını aç', icon: <OpenInNewIcon />, anyOf: POS_ANY, keywords: 'pos adisyon kasa satış yap terminal' },
     { to: POS_PATHS.setup, label: 'Kurulum ve test', icon: <FactCheckIcon />, permission: 'POS_MANAGE' as const, keywords: 'kurulum sihirbazı cihaz bağlantı kontrol GoPOS geçmiş aktarım yardım' },
     { to: POS_PATHS.catalog, label: 'Satış kataloğu', icon: <RestaurantMenuIcon />, permission: 'POS_MANAGE' as const, keywords: 'menü ürün fiyat kategori barkod kdv' },
+    { to: POS_PATHS.itemProposals, label: 'Ürün önerileri', icon: <LightbulbOutlinedIcon />, permission: 'POS_MANAGE' as const, keywords: 'şube öneri yeni ürün merkez onay ret talep' },
     { to: POS_PATHS.options, label: 'Seçenekler', icon: <TuneIcon />, permission: 'POS_MANAGE' as const, keywords: 'seçim grubu opsiyon porsiyon boy ekstra set menü bölüm hazır not' },
     { to: POS_PATHS.paymentMethods, label: 'Ödeme yöntemleri', icon: <CreditCardIcon />, permission: 'POS_MANAGE' as const, keywords: 'nakit kart yemek kartı multinet sodexo klavye kısayol ödeme tuşu hızlı ödeme F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12' },
     { to: POS_PATHS.floor, label: 'Salon ve masalar', icon: <TableRestaurantIcon />, permission: 'POS_MANAGE' as const, keywords: 'masa bölüm kroki salon bahçe teras yerleşim plan' },
+    { to: POS_PATHS.revenueCenters, label: 'Gelir merkezleri', icon: <StorefrontIcon />, permission: 'POS_MANAGE' as const, keywords: 'bar bahçe teras vitrin ciro ayrı bölüm cihaz gelir yeri' },
     { to: POS_PATHS.stockOuts, label: 'Tükenen ürünler', icon: <RemoveShoppingCartOutlinedIcon />, permission: 'POS_MANAGE' as const, keywords: 'tükendi stok bitti satış durumu kalan adet satışa aç' },
     { to: '/panel/satis-ekrani/fiyat-listeleri', label: 'Fiyat listeleri', icon: <PriceChangeIcon />, permission: 'POS_MANAGE' as const, keywords: 'bölüm fiyatı bahçe teras şube fiyatı ayrı fiyat liste tarife' },
     { to: '/panel/satis-ekrani/fiyat-versiyonlari', label: 'Fiyat versiyonları', icon: <PriceChangeIcon />, permission: 'POS_MANAGE' as const, keywords: 'fiyat taslak yayın zamanla zam etki analizi toplu fiyat versiyon' },
@@ -42,6 +47,7 @@ export const POS_NAV_GROUP = {
     { to: POS_PATHS.opsRules, label: 'İşlem kuralları', icon: <GavelIcon />, permission: 'POS_MANAGE' as const, keywords: 'ikram iptal zayi indirim servis ücreti sebep onay eşik rol limiti yönetici pin' },
     { to: '/panel/satis-ekrani/onaylar', end: true, label: 'Onay talepleri', icon: <GavelIcon />, permission: 'POS_APPROVE' as const, keywords: 'uzaktan onay ret süre SMS bildirim' },
     { to: '/panel/satis-ekrani/kasa', label: 'Kasa ve gün sonu', icon: <AssessmentIcon />, permission: 'POS_REPORTS_VIEW' as const, keywords: 'vardiya banka gider kör sayım hareketler X Z' },
+    { to: POS_PATHS.cashLimits, label: 'Nakit sınırı', icon: <SavingsOutlinedIcon />, anyOf: ['POS_MANAGE', 'POS_REPORTS_VIEW'] as const, keywords: 'nakit limit yasal sınır 7000 kasada biriken para bankaya gönder uyar engelle' },
     { to: POS_PATHS.opsLog, label: 'İşlem günlüğü', icon: <FactCheckIcon />, permission: 'POS_MANAGE' as const, keywords: 'şüpheli işlem ikram iptal zayi indirim fiyat değişikliği onay kayıt denetim' },
     { to: POS_PATHS.approvals, label: 'Onay geçmişi', icon: <VerifiedUserIcon />, permission: 'POS_MANAGE' as const, keywords: 'onaylar yönetici onayı pin karar süresi hatalı pin onaylayan isteyen' },
     { to: '/panel/satis-ekrani/paket/siparisler', label: 'Paket siparişler', icon: <FactCheckIcon />, permission: 'POS_MANAGE' as const, keywords: 'gel al sipariş listesi paket servis teslimat' },

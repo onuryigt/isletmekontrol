@@ -2,6 +2,7 @@
  * Görev sayfalarının ortak parçaları (43. aşama): sayfalar arası geçiş,
  * adreste tutulan süzgeçler, dışa aktarma düğmeleri ve küçük biçimleyiciler.
  */
+import CalendarIcon from '@mui/icons-material/CalendarMonthOutlined';
 import AssessmentIcon from '@mui/icons-material/AssessmentOutlined';
 import ChecklistIcon from '@mui/icons-material/ChecklistOutlined';
 import DownloadIcon from '@mui/icons-material/FileDownloadOutlined';
@@ -17,11 +18,12 @@ import { fmtPct } from '../../lib/format';
 import { useSession } from '../../lib/session';
 import { t, tx, currentLocale } from '../../i18n';
 
-export type TaskPageKey = 'list' | 'day' | 'report' | 'library';
+export type TaskPageKey = 'list' | 'day' | 'calendar' | 'report' | 'library';
 
 const PAGES: { key: TaskPageKey; to: string; label: string; icon: ReactElement }[] = [
   { key: 'list', to: '/panel/gorevler', label: tx('Görevler'), icon: <ChecklistIcon /> },
   { key: 'day', to: '/panel/gorevler/bugun', label: tx('Günün görevleri'), icon: <TodayIcon /> },
+  { key: 'calendar', to: '/panel/gorevler/takvim', label: tx('Görev takvimi'), icon: <CalendarIcon /> },
   { key: 'report', to: '/panel/gorevler/rapor', label: tx('Görev raporu'), icon: <AssessmentIcon /> },
   { key: 'library', to: '/panel/gorevler/sablonlar', label: tx('Şablonlar ve madde havuzu'), icon: <LibraryIcon /> },
 ];

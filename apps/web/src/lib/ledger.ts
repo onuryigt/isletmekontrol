@@ -10,6 +10,7 @@ import type { Status } from '../components/ui';
 import { FINANCE_INVALIDATE, type FinanceDocument, financeQs, type PaymentMethodKey } from './finance';
 import { useSession } from './session';
 import { numberFormat, t as translate, tx } from '../i18n';
+import { readQuantity } from './numberInput';
 
 // ---------------------------------------------------------------------------
 // Tipler
@@ -533,12 +534,9 @@ export function taxIdHint(text: string): string | null {
   return null;
 }
 
-/** "1,5" ya da "1.5" → 1.5; geçersizse null. */
+/** "1,5" ya da "1.5" → 1.5; sıfır, geçersiz ya da belirsiz ("1.500") ise null. */
 export function parseQty(text: string): number | null {
-  const t = text.trim().replace(',', '.');
-  if (!/^\d+(\.\d{1,3})?$/.test(t)) return null;
-  const n = Number(t);
-  return n > 0 ? n : null;
+  return readQuantity(text, 3) || null;
 }
 
 export const qtyInput = (n: number) => String(n).replace('.', ',');

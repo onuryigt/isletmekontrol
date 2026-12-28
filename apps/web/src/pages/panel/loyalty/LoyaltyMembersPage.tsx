@@ -45,6 +45,7 @@ import { NUM, PartySelect } from '../finance/ledgerCommon';
 import { BalanceView, MemberCreateDialog, OperatePanel, UnitSelects, useLoyaltyUnits } from './common';
 import { t as translate } from '../../../i18n';
 import { MemberBirthdayPanel } from './LoyaltyBirthday';
+import { MemberSeries } from './MemberReport';
 
 const UUID = /^[0-9a-f-]{36}$/i;
 
@@ -125,13 +126,14 @@ function AdjustDialog({ member, onClose }: { member: MemberDetail; onClose(): vo
   );
 }
 
-function MemberDialog({ id, branchId, smsEnabled, onClose }: { id: string; branchId: string | undefined; smsEnabled: boolean; onClose(): void }) {
+function MemberDialog({ id, branchId, smsEnabled, series, onClose }: { id: string; branchId: string | undefined; smsEnabled: boolean; series: boolean; onClose(): void }) {
   const q = useLoyaltyMember(id);
   const m = q.data;
   const [dialog, setDialog] = useState<'edit' | 'adjust' | 'delete' | null>(null);
   const archive = useAccountMutation((api, v: boolean) => api.post(`/loyalty/members/${id}/${v ? 'archive' : 'restore'}`, {}), LOYALTY_INVALIDATE);
   const remove = useAccountMutation((api) => api.delete(`/loyalty/members/${id}`), LOYALTY_INVALIDATE);
   const canEdit = !!m?.program.canEdit;
+  const [showSeries, setShowSeries] = useState(false);
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth aria-labelledby="member-title">
       <DialogTitle id="member-title">{m ? m.name : translate('Üye')}</DialogTitle>
@@ -170,6 +172,12 @@ function MemberDialog({ id, branchId, smsEnabled, onClose }: { id: string; branc
               <Card variant="outlined" sx={{ p: 2 }}>
                 <OperatePanel member={m} program={m.program} branchId={branchId} smsEnabled={smsEnabled} />
               </Card>
+            )}
+            {series && !m.deleted && (
+              <Box>
+                <Button size="small" onClick={() => setShowSeries(!showSeries)} aria-expanded={showSeries}>{showSeries ? translate('Dönem dökümünü gizle') : translate('Dönem dökümünü göster')}</Button>
+                {showSeries && <Box sx={{ mt: 1 }}><MemberSeries memberId={m.id} type={m.program.type} /></Box>}
+              </Box>
             )}
             <Divider />
             <Typography variant="subtitle2">{translate('Son hareketler')}</Typography>
@@ -376,7 +384,7 @@ export function LoyaltyMembersPage() {
           }}
         />
       )}
-      {openId && <MemberDialog key={openId} id={openId} branchId={units.branch?.id} smsEnabled={units.smsEnabled} onClose={() => setParam('uye', '')} />}
+      {openId && <MemberDialog key={openId} id={openId} branchId={units.branch?.id} smsEnabled={units.smsEnabled} series={!!units.scope.data?.memberReport && !!program?.canManage} onClose={() => setParam('uye', '')} />}
     </>
   );
 }

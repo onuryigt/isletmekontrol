@@ -57,6 +57,7 @@ import { useAccess, useSession } from '../../../lib/session';
 import { StockLinkDialog } from './StockLinkDialog';
 import { useArchiveConfirm } from './CatalogSettings';
 import { STOCK2_INVALIDATE, STOCK2_PATHS, useRecipe } from '../../../lib/stock2';
+import { RecipeNutritionBox } from '../stock/Nutrition';
 import { RecipeDialog, type RecipeTarget } from '../stock/RecipesPage';
 import { allergenText, BarcodesField, barcodeTaken, courseInheritance, ItemImageField, ScheduledPrices } from './CatalogExtras';
 import { useArchiveUndo } from './CatalogD1b';
@@ -557,6 +558,7 @@ export function RecipeCard({ businessId, item, canEdit }: { businessId: string; 
               {t('Birim maliyet ayrıntısı')}
             </Link>
           </Typography>
+          {recipe.data?.nutrition && <RecipeNutritionBox data={recipe.data.nutrition} canEdit={canEdit && !item.archived} />}
         </>
       )}
       {target && <RecipeDialog target={{ ...target, catalog: true }} businessId={businessId} onClose={close} />}

@@ -112,6 +112,7 @@ import { BranchPriceMatrix } from './BranchMatrix';
 import { BranchItemOrderTab } from './BranchItemOrderTab';
 import { ItemFieldInputs, ItemFieldsTab } from './ItemFieldsTab';
 import { ItemTagsTab, TagPicker } from './ItemTagsTab';
+import { useLeaveGuard } from './leaveGuard';
 import { draggingSx, useSortable } from './Sortable';
 import { BulkMoveDialog, BulkSkipAlert, CatalogGuide, CategoryHeader, CategoryKindField, CopyCategoryDialog, type RowAction, RowMenu, UndoBatchBar, useArchiveUndo, useBulkArchiveUndo } from './CatalogD1b';
 import { BULK_MAX, type BulkRestoreResult, restoreText, selectedText, toggleAll, toggleOne, useBulkArchive, useBulkUnarchive, visibleSelection } from '../../../lib/posCatalogBulk';
@@ -138,6 +139,9 @@ export function PosCatalogPage() {
   const prefKey = useCatalogPrefKey();
   const [params, setParams] = useSearchParams();
   const { units, businessId, branchId } = usePosBusiness(params.get('isletme') ?? '');
+  // Şube fiyat tablosunda kaydedilmemiş hücre varken sekme, işletme ya da sayfa sorulmadan değişmesin.
+  const [matrixDirty, setMatrixDirty] = useState(false);
+  const leaveMatrix = useLeaveGuard(matrixDirty);
   const setBusinessId = (id: string) => {
     const next = new URLSearchParams(params);
     next.set('isletme', id);
@@ -243,6 +247,7 @@ export function PosCatalogPage() {
 
   return (
     <>
+      {leaveMatrix.dialog}
       <PageHeader
         title={data ? translate('Satış kataloğu ({adet})', { adet: fmtNumber((data.items ?? []).filter((i) => !i.archived).length) }) : translate('Satış kataloğu')}
         subtitle={translate('Satış ekranında görünen kategoriler, ürünler ve fiyatlar. Fiyatlar KDV dahildir; şubeye göre ayrı fiyat verilebilir.')}
@@ -276,7 +281,7 @@ export function PosCatalogPage() {
       ) : (
         <>
           <Stack direction="row" spacing={1.5} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap>
-            <BusinessPicker businesses={units.businesses} value={businessId} onChange={setBusinessId} />
+            <BusinessPicker businesses={units.businesses} value={businessId} onChange={(id) => leaveMatrix.guard(() => setBusinessId(id))} />
           </Stack>
           <ErrorAlert error={menu.error} />
           {menu.isPending ? (
@@ -288,7 +293,7 @@ export function PosCatalogPage() {
                   {translate('Kataloğu işletme düzeyinde yetkili kişiler düzenler. Siz yönettiğiniz şubelerin fiyatlarını ve satışa açık olup olmadığını değiştirebilirsiniz.')}
                 </Alert>
               )}
-              <Tabs data-tour="menu-katalog-sekmeler" value={view} onChange={(_, v: View) => setView(v)} aria-label={translate('Katalog görünümü')} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
+              <Tabs data-tour="menu-katalog-sekmeler" value={view} onChange={(_, v: View) => leaveMatrix.guard(() => setView(v))} aria-label={translate('Katalog görünümü')} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
                 {views.map((v) => (
                   <Tab key={v.value} value={v.value} label={translate(v.label)} id={`pos-cat-tab-${v.value}`} aria-controls={`pos-cat-panel-${v.value}`} />
                 ))}
@@ -326,7 +331,7 @@ export function PosCatalogPage() {
               )}
               {view === 'subeler' && businessId && (
                 <Box role="tabpanel" id="pos-cat-panel-subeler" aria-labelledby="pos-cat-tab-subeler">
-                  <BranchPriceMatrix businessId={businessId} />
+                  <BranchPriceMatrix key={businessId} businessId={businessId} onDirty={setMatrixDirty} />
                 </Box>
               )}
               {view === 'sira' && (

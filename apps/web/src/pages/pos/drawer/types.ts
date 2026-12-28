@@ -96,6 +96,8 @@ export interface Pulse {
   currencyTotals?: { currency: string; total: number }[];
   openTooLong?: number; tills?: { id: string; name: string; open: boolean; cashier: string | null; overdue: boolean }[];
   openTables?: number; untracked?: number;
+  /** Kasada biriken nakit sınırı aşınca (docs/sozlesme/nakit-siniri.md). */
+  tillCash?: { limit: number; cash: number; over: boolean; excess: number };
   timezone: string;
   branchId: string; name: string; day: string; open: OpenTicket[]; total: number; unpaid: number; channels: (Omit<Group, 'total' | 'percent'> & { total: number | null; percent: number | null })[];
   noSale: number; ratio: number; past: number; alerts: string[]; missing: number; issues: Issue[]; drawer?: Rules; staleMinutes: number;

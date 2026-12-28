@@ -82,6 +82,7 @@ const SADAKAT: TourDef[] = [
     permission: 'LOYALTY_MANAGE',
     steps: [
       { target: anchor('c-sadakat-rapor-suzgec'), title: tx('Aralığı seçin'), text: tx('Varsayılan aralık son 30 gündür. Başlangıç ve bitişi değiştirerek dönemi daraltın.') },
+      { target: anchor('c-sadakat-rapor-bolum'), optional: true, title: tx('Özet ya da üye raporu'), text: tx('Üye raporu bölümünde çok harcayan, çok gelen ve bir kez gelen üyeleri sıralayın, dosyaya aktarın.') },
       { target: anchor('c-sadakat-rapor-ozet'), optional: true, title: tx('Özet kutular'), text: tx('Etkin ve yeni üye, geri gelme oranı, ziyaret, kazanılan ve kullanılan puan, bekleyen bakiye ve verilen indirim.') },
       { target: anchor('c-sadakat-rapor-sik'), optional: true, title: tx('En sık gelenler'), text: tx('Günlük ziyaret dağılımının yanında en sık gelen üyeleri görürsünüz.') },
     ],

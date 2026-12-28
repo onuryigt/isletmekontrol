@@ -35,6 +35,7 @@ import {
   Typography,
 } from '@mui/material';
 import { FormEvent, useMemo, useRef, useState } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
@@ -58,7 +59,9 @@ import {
   useOpenings,
   useRegionSales,
 } from '../../../lib/network';
-import { useAccountMutation, useMembers } from '../../../lib/queries';
+import { useAccountMutation, useMembers, useTaskDay } from '../../../lib/queries';
+import { useAccess } from '../../../lib/session';
+import { isTaskHq } from '../../../lib/taskFlow';
 import { useSession } from '../../../lib/session';
 import { t as translate } from '../../../i18n';
 
@@ -660,19 +663,24 @@ function LaunchCard({ l }: { l: Launch }) {
 
 export function DispatchTab({ data }: { data: NetworkOverview }) {
   const q = useDispatches();
+  // Sunucu merkez onayını destekliyorsa ve kişi merkez yöneticisiyse sorulur.
+  const { data: access } = useAccess();
+  const hq = isTaskHq(access);
+  const features = useTaskDay({}, hq);
+  const canApproval = hq && !!features.data?.acceptsApproval;
   const [target, setTarget] = useState<Target>({});
-  const [form, setForm] = useState({ title: '', description: '', checklist: '', dueAt: '', urgent: false, photoRequired: false });
+  const [form, setForm] = useState({ title: '', description: '', checklist: '', dueAt: '', urgent: false, photoRequired: false, approvalRequired: false });
   const [result, setResult] = useState<string | null>(null);
   const send = useAccountMutation((api, body: unknown) => api.post<{ created: number; skipped: { branchName: string }[] }>('/network/dispatches', body), ['network-dispatches', 'tasks']);
   const remind = useAccountMutation((api, id: string) => api.post<{ reminded: number }>(`/network/dispatches/${id}/remind`), ['network-dispatches']);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     send.mutate(
-      { ...target, title: form.title, description: form.description || undefined, checklist: form.checklist.split('\n').map((s) => s.trim()).filter(Boolean), dueAt: form.dueAt ? new Date(form.dueAt).toISOString() : undefined, urgent: form.urgent, photoRequired: form.photoRequired },
+      { ...target, title: form.title, description: form.description || undefined, checklist: form.checklist.split('\n').map((s) => s.trim()).filter(Boolean), dueAt: form.dueAt ? new Date(form.dueAt).toISOString() : undefined, urgent: form.urgent, photoRequired: form.photoRequired, ...(canApproval && form.approvalRequired ? { approvalRequired: true } : {}) },
       {
         onSuccess: (r) => {
           setResult(translate('{n} şubeye görev açıldı.', { n: r.created }) + (r.skipped.length ? ' ' + translate('Kapalı olduğu için atlananlar: {subeler}.', { subeler: r.skipped.map((s) => s.branchName).join(', ') }) : ''));
-          setForm({ title: '', description: '', checklist: '', dueAt: '', urgent: false, photoRequired: false });
+          setForm({ title: '', description: '', checklist: '', dueAt: '', urgent: false, photoRequired: false, approvalRequired: false });
         },
       },
     );
@@ -691,6 +699,7 @@ export function DispatchTab({ data }: { data: NetworkOverview }) {
             <TextField label={translate('Son zaman')} type="datetime-local" value={form.dueAt} onChange={(e) => setForm({ ...form, dueAt: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
             <FormControlLabel control={<Switch checked={form.urgent} onChange={(e) => setForm({ ...form, urgent: e.target.checked })} />} label={translate('Acil (şubelere hemen bildirim)')} />
             <FormControlLabel control={<Switch checked={form.photoRequired} onChange={(e) => setForm({ ...form, photoRequired: e.target.checked })} />} label={translate('Fotoğraf zorunlu')} />
+            {canApproval && <FormControlLabel control={<Switch checked={form.approvalRequired} onChange={(e) => setForm({ ...form, approvalRequired: e.target.checked })} />} label={translate('Bitince merkez onaylasın')} />}
           </Stack>
           <TargetPicker data={data} value={target} onChange={setTarget} />
           <Box><Button type="submit" variant="contained" disabled={send.isPending || emptyTarget(target)}>{translate('Dağıt')}</Button></Box>
@@ -706,14 +715,15 @@ export function DispatchTab({ data }: { data: NetworkOverview }) {
               <Typography fontWeight={600}>{d.title}</Typography>
               <Typography variant="body2" color="text.secondary">{d.targetLabel} · {fmtDateTime(d.createdAt)}{d.createdByName ? ` · ${d.createdByName}` : ''}{d.dueAt ? ` · ${translate('Son: {tarih}', { tarih: fmtDateTime(d.dueAt) })}` : ''}</Typography>
             </Box>
-            <Stack direction="row" spacing={1} alignItems="center">
-              <Typography variant="body2">{translate('{yapilan}/{toplam} tamam', { yapilan: d.done, toplam: d.visible })}{d.late ? ` · ${translate('{n} gecikti', { n: d.late })}` : ''}</Typography>
+            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+              <Typography variant="body2">{translate('{yapilan}/{toplam} tamam', { yapilan: d.done, toplam: d.visible })}{d.awaitingApproval ? ` · ${translate('{n} onay bekliyor', { n: d.awaitingApproval })}` : ''}{d.late ? ` · ${translate('{n} gecikti', { n: d.late })}` : ''}</Typography>
+              {!!d.awaitingApproval && hq && <Button size="small" component={RouterLink} to="/panel/gorevler?durum=onay">{translate('Onayları aç')}</Button>}
               {d.done < d.visible && <Button size="small" onClick={() => remind.mutate(d.id)}>{translate('Hatırlat')}</Button>}
             </Stack>
           </Stack>
           <LinearProgress variant="determinate" value={d.percent} sx={{ my: 1 }} aria-label={translate('{title} tamamlanma', { title: d.title })} />
           <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-            {d.branches.map((b) => <Chip key={b.taskId} size="small" color={b.status === 'DONE' ? 'success' : b.late ? 'error' : 'default'} label={`${b.branchName}${b.status === 'DONE' ? ' ✓' : ''}`} />)}
+            {d.branches.map((b) => <Chip key={b.taskId} size="small" color={b.status === 'DONE' ? 'success' : b.awaitingApproval ? 'info' : b.late ? 'error' : 'default'} label={`${b.branchName}${b.status === 'DONE' ? ' ✓' : b.awaitingApproval ? ` · ${translate('onay bekliyor')}` : ''}`} />)}
           </Stack>
         </Card>
       ))}
