@@ -1,0 +1,215 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+
+import { type OrderMail, type PriceComparison, type PurchaseOrder, type PurchasingMeta, type SupplierPrice, unitPriceInput, unitPriceOf } from '../../../lib/purchasing';
+import { BRANCH_ID, BUSINESS_ID, reply } from '../../../test/fakeApi';
+import { renderApp } from '../../../test/render';
+import { baseRoutes, lookup, signedIn, stockAccess, WH_MAIN } from '../stock/fixtures';
+
+const SUP_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const SUP_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const PATH = '/panel/stok/satin-alma';
+const ORDER = '/purchasing/orders/o-1';
+
+const meta = (over: Partial<PurchasingMeta> = {}): PurchasingMeta => ({
+  businesses: [{ id: BUSINESS_ID, name: 'Yılmaz Kafe', settings: { approvalLimit: null, coverDays: 7, historyDays: 28, priceTolerance: 20 }, canManage: true }],
+  branches: [{ id: BRANCH_ID, name: 'Kadıköy', businessId: BUSINESS_ID }],
+  warehouses: [{ id: WH_MAIN, name: 'Ana depo', branchId: BRANCH_ID, businessId: BUSINESS_ID, isSales: true, branchName: 'Kadıköy' }],
+  suppliers: [
+    { id: SUP_A, name: 'Değirmen', businessId: BUSINESS_ID, email: 'siparis@degirmen.test', schedule: null },
+    { id: SUP_B, name: 'Toptancı', businessId: BUSINESS_ID, email: null, schedule: null },
+  ],
+  statuses: { request: {} as never, order: {} as never, source: {} },
+  can: { request: true, manage: true, receive: true, prices: true },
+  acceptsSupplierPrices: true,
+  orderMail: { enabled: true, code: null, reason: null },
+  ...over,
+});
+
+const mail = (over: Partial<OrderMail> = {}): OrderMail => ({ id: 'mail-1', to: 'siparis@degirmen.test', status: 'SENT', errorCode: null, requestedByName: 'Ayşe Yılmaz', createdAt: '2026-12-14T10:00:00Z', finishedAt: '2026-12-14T10:00:02Z', ...over });
+
+const order = (over: Partial<PurchaseOrder> = {}): PurchaseOrder => ({
+  id: 'o-1', no: 'S-00001', number: 1, businessId: BUSINESS_ID, status: 'APPROVED', statusLabel: 'Onaylandı', source: 'MANUAL', sourceLabel: 'Elle',
+  supplier: { id: SUP_A, name: 'Değirmen', email: 'siparis@degirmen.test' }, branch: { id: BRANCH_ID, name: 'Kadıköy' }, warehouse: { id: WH_MAIN, name: 'Ana depo' },
+  orderDate: '2026-12-14', expectedDate: null, overdue: false, note: null, totalAmount: 21000, receivedAmount: 0, createdByName: 'Ayşe Yılmaz', createdAt: '2026-12-14T08:00:00Z',
+  approvedByName: null, approvedAt: null, sentAt: null, sentByName: null, closedAt: null, closedByName: null, closeReason: null,
+  lines: [{ id: 'ol-1', product: { id: 'p-un', name: 'Un', code: 'STK-0001', trackLots: false }, unit: { id: 'u-kg', abbreviation: 'kg' }, quantity: 10, receivedQuantity: 0, remaining: 10, over: false, unitPrice: 2100, lineTotal: 21000, note: null, agreedPrice: 2000, overAgreement: true }],
+  receipts: [], matches: [], requests: [], approvalNeedsSecondPerson: false, mails: [],
+  can: { edit: false, approve: false, send: true, receive: true, close: true, match: true, cancelReceipt: true, email: true },
+  ...over,
+});
+
+const price = (over: Partial<SupplierPrice> = {}): SupplierPrice => ({
+  id: 'pr-1', businessId: BUSINESS_ID, supplier: { id: SUP_A, name: 'Değirmen', archived: false }, product: { id: 'p-un', name: 'Un', code: 'STK-0001' },
+  unit: { id: 'u-g', abbreviation: 'g' }, unitPrice: 2.2, basePrice: 2200, baseUnit: { id: 'u-kg', abbreviation: 'kg' }, validFrom: '2026-12-01', validTo: null,
+  status: 'ACTIVE', current: true, note: null, createdByName: 'Ayşe Yılmaz', updatedByName: null, updatedAt: '2026-12-01T08:00:00Z', canManage: true, ...over,
+});
+
+const routes = (extra: Record<string, unknown> = {}, m = meta()) => ({
+  ...baseRoutes(stockAccess()),
+  'GET /purchasing/meta': m,
+  'GET /purchasing/orders': { items: [], counts: { open: 0, overdue: 0, unmatched: 0, drafts: 0 } },
+  'GET /stock/products/lookup': lookup,
+  [`GET ${ORDER}/message`]: { to: 'siparis@degirmen.test', subject: 'Sipariş S-00001', body: 'Merhaba', sent: false, note: '' },
+  ...extra,
+});
+
+async function openSend(user: ReturnType<typeof userEvent.setup>, name: string | RegExp = 'Tedarikçiye gönder') {
+  await user.click(await screen.findByRole('button', { name }));
+  return screen.findByRole('dialog', { name: 'Tedarikçiye gönder: S-00001' });
+}
+
+describe('tedarikçi fiyatı yazımı', () => {
+  it('kuruşun altını kaybetmez, geçersizi reddeder', () => {
+    expect(unitPriceOf('0,022')).toBe(2.2);
+    expect(unitPriceOf('1.250,50')).toBe(125050);
+    expect(unitPriceOf('20')).toBe(2000);
+    for (const bad of ['', '0', 'abc', '-5', '1,2,3']) expect(unitPriceOf(bad)).toBeNull();
+    expect(unitPriceInput(2.2)).toBe('0,022');
+    expect(unitPriceInput(2000)).toBe('20,00');
+    expect(unitPriceInput(10000)).toBe('100,00');
+    for (const k of [0.0001, 2.2, 45, 1999.5, 125050]) expect(unitPriceOf(unitPriceInput(k))).toBe(k);
+  });
+});
+
+describe('tedarikçi fiyatları sekmesi', () => {
+  it('eski sunucuda ve fiyat görmeyen kişide sekme yoktur', async () => {
+    renderApp(`${PATH}?sekme=siparisler`, { ...signedIn, routes: routes({}, meta({ acceptsSupplierPrices: undefined })) });
+    const tabs = await screen.findByRole('tablist', { name: 'Satın alma bölümleri' });
+    expect(within(tabs).queryByRole('tab', { name: 'Fiyatlar' })).not.toBeInTheDocument();
+  });
+
+  it('geçerli fiyatları ister; önüne geçilen fiyatı ve düzenleme iznini satırda gösterir', async () => {
+    const { api } = renderApp(`${PATH}?sekme=fiyatlar`, {
+      ...signedIn,
+      routes: routes({ 'GET /purchasing/prices': { items: [price(), price({ id: 'pr-2', current: false, supplier: { id: SUP_B, name: 'Toptancı', archived: true }, canManage: false })], count: 2, truncated: false } }),
+    });
+    const table = await screen.findByRole('table', { name: 'Tedarikçi fiyatları' });
+    const [, a, b] = within(table).getAllByRole('row');
+    expect(a).toHaveTextContent('₺0,022 / g');
+    expect(a).toHaveTextContent('₺22,00 / kg');
+    expect(within(a).getByRole('button', { name: 'Değirmen Un fiyatını düzenle' })).toBeInTheDocument();
+    expect(b).toHaveTextContent('Yerine yeni fiyat geçti');
+    expect(b).toHaveTextContent('Toptancı (arşivde)');
+    expect(within(b).queryByRole('button')).not.toBeInTheDocument();
+    expect(api.find('GET', '/purchasing/prices')[0].query.get('status')).toBe('ACTIVE');
+  });
+
+  it('yeni fiyat ürünün birimiyle yazılır; aynı gün başlayan kayıt varsa onu düzeltmeye götürür', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderApp(`${PATH}?sekme=fiyatlar&tedarikci=${SUP_A}`, {
+      ...signedIn,
+      routes: routes({
+        'GET /purchasing/prices': { items: [price()], count: 1, truncated: false },
+        'POST /purchasing/prices': reply(409, { code: 'SUPPLIER_PRICE_EXISTS', message: 'Un için bu tedarikçide bir fiyat zaten var.', priceIds: ['pr-1'] }),
+        'PUT /purchasing/prices/pr-1': price(),
+      }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Fiyat ekle' }));
+    const add = await screen.findByRole('dialog', { name: 'Tedarikçi fiyatı ekle' });
+    await user.click(await within(add).findByRole('combobox', { name: '1. ürün' }));
+    await user.click(await screen.findByRole('option', { name: /Un/ }));
+    await user.type(within(add).getByLabelText('1. satır birim fiyat'), '20,5');
+    await user.click(within(add).getByRole('button', { name: 'Kaydet' }));
+    expect(await within(add).findByText(/bir fiyat zaten var/)).toBeInTheDocument();
+    expect(api.find('POST', '/purchasing/prices')[0].body).toMatchObject({ businessId: BUSINESS_ID, supplierId: SUP_A, validTo: null, lines: [{ productId: 'p-un', unitId: 'u-kg', unitPrice: 2050 }] });
+
+    await user.click(within(add).getByRole('button', { name: 'Var olan fiyatı düzelt' }));
+    const edit = await screen.findByRole('dialog', { name: 'Fiyatı düzenle' });
+    const field = within(edit).getByLabelText('Birim fiyat');
+    expect(field).toHaveValue('0,022');
+    await user.clear(field);
+    await user.type(field, '0,0205');
+    await user.click(within(edit).getByRole('button', { name: 'Kaydet' }));
+    expect(await screen.findByText('Fiyat güncellendi.')).toBeInTheDocument();
+    expect(api.find('PUT', '/purchasing/prices/pr-1')[0].body).toEqual({ unitPrice: 2.05, validFrom: '2026-12-01', validTo: null, note: null });
+  });
+
+  it('karşılaştırmada en ucuzu yazıyla belirtir; tek teklife "en uygun" demez', async () => {
+    const offer = { priceId: 'a', supplierId: SUP_A, supplierName: 'Değirmen', unitPrice: 2000, unit: 'kg', validFrom: '2026-12-01', validTo: null, basePrice: 2000, best: true, diffPct: 0 };
+    const kg = { id: 'u-kg', abbreviation: 'kg' };
+    const data: PriceComparison = {
+      day: '2026-12-28',
+      truncated: false,
+      items: [
+        { product: { id: 'p-un', name: 'Un', code: null }, unit: kg, lastCost: 2100, comparable: true, bestSupplierId: SUP_A, offers: [offer, { ...offer, priceId: 'b', supplierId: SUP_B, supplierName: 'Toptancı', basePrice: 2200, best: false, diffPct: 10 }] },
+        { product: { id: 'p-tuz', name: 'Tuz', code: null }, unit: kg, lastCost: null, comparable: false, bestSupplierId: SUP_A, offers: [{ ...offer, priceId: 'c' }] },
+      ],
+    };
+    renderApp(`${PATH}?sekme=fiyatlar&gorunum=karsilastir`, { ...signedIn, routes: routes({ 'GET /purchasing/prices/compare': data }) });
+    const flour = await screen.findByRole('region', { name: 'Un' });
+    const [best, other] = within(flour).getAllByRole('listitem');
+    expect(best).toHaveTextContent('En uygun');
+    expect(other).toHaveTextContent('%10 pahalı');
+    const salt = screen.getByRole('region', { name: 'Tuz' });
+    expect(salt).toHaveTextContent('Tek teklif');
+    expect(salt).not.toHaveTextContent('En uygun');
+  });
+});
+
+describe('siparişi e-postayla gönderme', () => {
+  it('kayıtlı adrese gönderir, anlaşmadan pahalı satırı gösterir', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderApp(`${PATH}?sekme=siparisler&siparis=o-1`, { ...signedIn, routes: routes({ [`GET ${ORDER}`]: order(), [`POST ${ORDER}/send`]: reply(201, { ...order({ status: 'SENT', mails: [mail()] }), alreadySent: false }) }) });
+    expect(await screen.findByText('Anlaşma ₺20,00')).toBeInTheDocument();
+    const dialog = await openSend(user);
+    expect(await within(dialog).findByLabelText('Alıcı')).toHaveValue('siparis@degirmen.test');
+    await user.click(within(dialog).getByRole('button', { name: 'E-postayla gönder' }));
+    expect(await screen.findByText('Sipariş siparis@degirmen.test adresine e-postayla gönderildi.')).toBeInTheDocument();
+    expect(api.find('POST', `${ORDER}/send`)[0].body).toEqual({ via: 'EMAIL' });
+  });
+
+  it('gönderim kapalıysa nedenini yazar, elle işaretleme açık kalır', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderApp(`${PATH}?sekme=siparisler&siparis=o-1`, {
+      ...signedIn,
+      routes: routes({ [`GET ${ORDER}`]: order(), [`POST ${ORDER}/send`]: order({ status: 'SENT' }) }, meta({ orderMail: { enabled: false, code: 'MAIL_DISABLED', reason: 'E-posta gönderimi bu kurulumda kapalı.' } })),
+    });
+    const dialog = await openSend(user);
+    expect(await within(dialog).findByText('E-posta gönderimi bu kurulumda kapalı.')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'E-postayla gönder' })).toBeDisabled();
+    await user.click(within(dialog).getByRole('button', { name: 'Gönderildi olarak işaretle' }));
+    await waitFor(() => expect(api.find('POST', `${ORDER}/send`)).toHaveLength(1));
+    expect(api.find('POST', `${ORDER}/send`)[0].body ?? {}).not.toHaveProperty('via');
+  });
+
+  it('sonucu belirsiz gönderim uyarmadan yinelenmez; bilerek yinelenirse önceki kaydın kimliği gider', async () => {
+    const user = userEvent.setup({ delay: null });
+    let sent = 0;
+    const { api } = renderApp(`${PATH}?sekme=siparisler&siparis=o-1`, {
+      ...signedIn,
+      routes: routes({
+        [`GET ${ORDER}`]: () => order({ mails: sent ? [mail({ status: 'UNKNOWN', errorCode: 'NO_ANSWER' })] : [] }),
+        [`POST ${ORDER}/send`]: () => (sent++ ? reply(201, { ...order({ status: 'SENT' }), alreadySent: false }) : reply(409, { code: 'ORDER_MAIL_UNKNOWN', message: 'Posta servisi yanıt vermedi.' })),
+      }),
+    });
+    const dialog = await openSend(user);
+    await within(dialog).findByLabelText('Alıcı');
+    await user.click(within(dialog).getByRole('button', { name: 'E-postayla gönder' }));
+    expect(await within(dialog).findByText(/gitmiş olabilir/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Yeniden gönder' }));
+    await waitFor(() => expect(api.find('POST', `${ORDER}/send`)).toHaveLength(2));
+    expect(api.find('POST', `${ORDER}/send`)[1].body).toEqual({ via: 'EMAIL', resendOf: 'mail-1' });
+  });
+
+  it('gönderilmiş siparişte ikinci e-posta için uyarır, yeni adres yalnız değişince gider', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderApp(`${PATH}?sekme=siparisler&siparis=o-1`, {
+      ...signedIn,
+      routes: routes({ [`GET ${ORDER}`]: order({ status: 'SENT', can: { ...order().can, send: false }, mails: [mail(), mail({ id: 'mail-0', status: 'FAILED', errorCode: 'REJECTED' })] }), [`POST ${ORDER}/send`]: reply(201, { ...order(), alreadySent: true }) }),
+    });
+    const history = await screen.findByRole('region', { name: 'E-posta geçmişi' });
+    expect(history).toHaveTextContent('posta servisi kabul etmedi');
+    const dialog = await openSend(user, 'E-postayla gönder');
+    expect(await within(dialog).findByText(/ikinci bir e-posta gider/)).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Gönderildi olarak işaretle' })).not.toBeInTheDocument();
+    const to = within(dialog).getByLabelText('Alıcı');
+    await user.clear(to);
+    expect(within(dialog).getByRole('button', { name: 'Yeniden gönder' })).toBeDisabled();
+    await user.type(to, 'yeni@degirmen.test');
+    await user.click(within(dialog).getByRole('button', { name: 'Yeniden gönder' }));
+    expect(await screen.findByText(/ikinci e-posta gönderilmedi/)).toBeInTheDocument();
+    expect(api.find('POST', `${ORDER}/send`)[0].body).toEqual({ via: 'EMAIL', to: 'yeni@degirmen.test', resendOf: 'mail-1' });
+  });
+});

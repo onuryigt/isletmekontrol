@@ -54,6 +54,10 @@ export interface PurchasingMeta {
   suppliers: PurchaseSupplier[];
   statuses: { request: Record<RequestStatus, string>; order: Record<OrderStatus, string>; source: Record<string, string> };
   can: { request: boolean; manage: boolean; receive: boolean; prices: boolean };
+  /** Tedarikçi fiyat listesi ve kıyaslama (eski sunucuda yok). */
+  acceptsSupplierPrices?: boolean;
+  /** Siparişi e-postayla gönderme; kapalıysa nedeni kişinin dilinde gelir (eski sunucuda yok). */
+  orderMail?: { enabled: boolean; code: string | null; reason: string | null };
 }
 
 export interface PurchaseRequest {
@@ -98,6 +102,10 @@ export interface OrderLine {
   unitPrice: number | null;
   lineTotal: number | null;
   note: string | null;
+  /** Tedarikçinin sipariş günü geçerli anlaşma fiyatı, satırın birimiyle. */
+  agreedPrice?: number | null;
+  /** Yazılan fiyat anlaşmadan yüksek. */
+  overAgreement?: boolean;
 }
 
 export interface OrderReceipt {
@@ -149,6 +157,18 @@ export interface OrderMatch {
   summary: Comparison | null;
 }
 
+export type OrderMailStatus = 'SENDING' | 'SENT' | 'FAILED' | 'UNKNOWN';
+
+export interface OrderMail {
+  id: string;
+  to: string;
+  status: OrderMailStatus;
+  errorCode: string | null;
+  requestedByName: string;
+  createdAt: string;
+  finishedAt: string | null;
+}
+
 export interface PurchaseOrder {
   id: string;
   no: string;
@@ -183,7 +203,9 @@ export interface PurchaseOrder {
   matches: OrderMatch[];
   requests: { id: string; no: string }[];
   approvalNeedsSecondPerson: boolean;
-  can: { edit: boolean; approve: boolean; send: boolean; receive: boolean; close: boolean; match: boolean; cancelReceipt: boolean };
+  can: { edit: boolean; approve: boolean; send: boolean; receive: boolean; close: boolean; match: boolean; cancelReceipt: boolean; email?: boolean };
+  /** Son beş e-posta denemesi, yenisi üstte. */
+  mails?: OrderMail[];
 }
 
 export interface OrderList {
@@ -235,6 +257,10 @@ export interface SuggestionItem {
   deviations: string[];
   unitCost: number | null;
   estimatedAmount: number | null;
+  /** Fiyatın kaynağı: geçerli anlaşma ya da son alış. */
+  priceSource?: 'AGREEMENT' | 'LAST_COST' | null;
+  /** Bugün en ucuz fiyatı veren tedarikçi; fiyat önerinin birimiyle. */
+  bestOffer?: { supplier: { id: string; name: string }; unitPrice: number; offerCount: number } | null;
   /** Onaylı ürün taleplerinde bu depodan sevk bekleyen miktar (stoktan düşüldü). */
   requested?: number;
   requestNos?: string[];
@@ -304,6 +330,63 @@ export interface PurchaseSummary {
   draftOrders: number;
   topSuppliers: { supplier: { id: string; name: string }; orderedUnpricedCount?: number | null; orderedAmount: number | null; score: number | null; grade: ScoreRow['grade'] }[];
   attention: { supplier: { id: string; name: string }; score: number | null; grade: ScoreRow['grade']; late: number; shortOrders: number }[];
+}
+
+export type SupplierPriceStatus = 'ACTIVE' | 'UPCOMING' | 'EXPIRED';
+
+export interface SupplierPrice {
+  id: string;
+  businessId: string;
+  supplier: { id: string; name: string; archived: boolean };
+  product: { id: string; name: string; code: string | null };
+  unit: { id: string; abbreviation: string };
+  /** `unit` başına KDV hariç kuruş; ondalıklı olabilir. */
+  unitPrice: number;
+  /** Stok birimi başına; birim çevrilemiyorsa null. */
+  basePrice: number | null;
+  baseUnit: { id: string; abbreviation: string };
+  validFrom: string;
+  validTo: string | null;
+  status: SupplierPriceStatus;
+  /** false ve ACTIVE: daha yeni başlayan bir fiyat önüne geçmiş. */
+  current: boolean;
+  note: string | null;
+  createdByName: string | null;
+  updatedByName: string | null;
+  updatedAt: string;
+  canManage: boolean;
+}
+
+export interface SupplierPriceList {
+  items: SupplierPrice[];
+  count: number;
+  truncated: boolean;
+}
+
+export interface PriceOffer {
+  priceId: string;
+  supplierId: string;
+  supplierName: string;
+  unitPrice: number;
+  unit: string;
+  validFrom: string;
+  validTo: string | null;
+  basePrice: number | null;
+  best: boolean;
+  diffPct: number | null;
+}
+
+export interface PriceComparison {
+  day: string;
+  items: {
+    product: { id: string; name: string; code: string | null };
+    unit: { id: string; abbreviation: string };
+    lastCost: number | null;
+    offers: PriceOffer[];
+    comparable: boolean;
+    bestSupplierId: string | null;
+  }[];
+  truncated: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -419,16 +502,19 @@ export const PURCHASE_INVALIDATE = [
   'purchase-suggestions',
   'purchase-scorecard',
   'purchase-summary',
+  'supplier-prices',
+  'supplier-price-compare',
   ...STOCK_INVALIDATE,
 ];
 
-function usePurchaseQuery<T>(name: string, path: string, enabled = true, keep = false) {
+function usePurchaseQuery<T>(name: string, path: string, enabled = true, keep = false, poll?: (data: T | undefined) => number | false) {
   const { api, accountId } = useSession();
   return useQuery({
     queryKey: [name, accountId, path],
     queryFn: () => api.get<T>(path),
     enabled: !!accountId && enabled,
     placeholderData: keep ? keepPreviousData : undefined,
+    refetchInterval: poll ? (q) => poll(q.state.data) : undefined,
   });
 }
 
@@ -439,7 +525,9 @@ export const usePurchaseRequests = (f: Scope & { status?: RequestFilter }, enabl
   usePurchaseQuery<RequestList>('purchase-requests', `/purchasing/requests${stockQs(f)}`, enabled, true);
 export const usePurchaseOrders = (f: Scope & { status?: OrderFilter; supplierId?: string; q?: string; from?: string; to?: string }, enabled = true) =>
   usePurchaseQuery<OrderList>('purchase-orders', `/purchasing/orders${stockQs(f)}`, enabled, true);
-export const usePurchaseOrder = (id: string | null) => usePurchaseQuery<PurchaseOrder>('purchase-order', `/purchasing/orders/${id}`, !!id);
+export const usePurchaseOrder = (id: string | null) => usePurchaseQuery<PurchaseOrder>('purchase-order', `/purchasing/orders/${id}`, !!id, false,
+  // E-posta gönderimi sürerken sonuç kendiliğinden gelsin.
+  (o) => (o?.mails?.[0]?.status === 'SENDING' ? 4000 : false));
 export const useMatchCandidates = (id: string, enabled: boolean) => usePurchaseQuery<MatchCandidates>('purchase-candidates', `/purchasing/orders/${id}/match-candidates`, enabled);
 export const useOrderMessage = (id: string, enabled: boolean) => usePurchaseQuery<OrderMessage>('purchase-message', `/purchasing/orders/${id}/message`, enabled);
 export const useSuggestions = (f: { warehouseId?: string; coverDays?: number }) =>
@@ -447,3 +535,27 @@ export const useSuggestions = (f: { warehouseId?: string; coverDays?: number }) 
 export const useScorecard = (f: Scope & { from?: string; to?: string }, enabled = true) =>
   usePurchaseQuery<Scorecard>('purchase-scorecard', `/purchasing/scorecard${stockQs(f)}`, enabled, true);
 export const usePurchaseSummary = (f: Scope, enabled = true) => usePurchaseQuery<PurchaseSummary>('purchase-summary', `/purchasing/summary${stockQs(f)}`, enabled, true);
+export const useSupplierPrices = (f: { businessId?: string; supplierId?: string; q?: string; status?: SupplierPriceStatus | 'ALL' }, enabled = true) =>
+  usePurchaseQuery<SupplierPriceList>('supplier-prices', `/purchasing/prices${stockQs(f)}`, enabled, true);
+export const usePriceComparison = (f: { businessId?: string; supplierId?: string }, enabled = true) =>
+  usePurchaseQuery<PriceComparison>('supplier-price-compare', `/purchasing/prices/compare${stockQs(f)}`, enabled && !!f.businessId, true);
+
+// ---------------------------------------------------------------------------
+// Tedarikçi fiyatı yazımı: gram gibi küçük birimlerde kuruşun altı da girilir
+// ---------------------------------------------------------------------------
+
+/** "0,022" (₺) → 2,2 kuruş; kuruşta en çok 4 basamak. Boş, sıfır ya da geçersizse null. */
+export function unitPriceOf(text: string): number | null {
+  let s = text.trim().replace(/\s/g, '');
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  if (!/^\d+(\.\d{1,6})?$/.test(s)) return null;
+  const kurus = Math.round(Number(s) * 1e6) / 1e4;
+  return kurus > 0 ? kurus : null;
+}
+
+/** 2,2 kuruş → "0,022"; en az iki basamak. */
+export function unitPriceInput(kurus: number | null | undefined): string {
+  if (kurus === null || kurus === undefined) return '';
+  const [whole, frac = ''] = (Math.round(kurus * 1e4) / 1e6).toFixed(6).replace(/0+$/, '').split('.');
+  return `${whole},${frac.padEnd(2, '0')}`;
+}

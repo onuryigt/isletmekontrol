@@ -82,7 +82,7 @@ export function OrderFormDialog({ ctx, order, onClose, onSaved }: { ctx: Purchas
               lines={lines}
               onChange={setLines}
               withPrice={meta.can.prices}
-              priceHelp={meta.can.prices ? t('Fiyat boş bırakılırsa ürünün son alış fiyatı yazılır (KDV hariç).') : undefined}
+              priceHelp={meta.can.prices ? (meta.acceptsSupplierPrices ? t('Fiyat boş bırakılırsa tedarikçinin geçerli fiyatı, yoksa son alış fiyatı yazılır (KDV hariç).') : t('Fiyat boş bırakılırsa ürünün son alış fiyatı yazılır (KDV hariç).')) : undefined}
             />
           )}
           <TextField size="small" label={t('Not')} value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} slotProps={{ htmlInput: { maxLength: 500 } }} />

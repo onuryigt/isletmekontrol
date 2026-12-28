@@ -46,6 +46,7 @@ import { RevokeLeaveDialog } from '../leave/RevokeLeaveDialog';
 import { PersonMonthPanel } from '../PersonProfilePage';
 import { PersonPlanningLimitsCard } from '../PlanningLimits';
 import { type Editing, ShiftDialog } from '../ShiftPlanPage';
+import { FixedShiftsCard } from './FixedShifts';
 import { LeaveBalanceSection } from './LeaveTermsTab';
 import { BonusSummary } from './ActiveTargets';
 import { type PersonTabProps, type RangeKey, rangeOf, RangeSelect, TabToolbar } from './parts';
@@ -276,6 +277,9 @@ export function ShiftsTab({ id, card }: PersonTabProps) {
           <PersonPlanningLimitsCard membershipId={id} />
         </Box>
       )}
+      <Box sx={{ mb: 2, '&:empty': { display: 'none' } }}>
+        <FixedShiftsCard membershipId={id} branches={branchOptions} canWrite={canWrite} />
+      </Box>
       <TabToolbar
         summary={
           shifts.data
