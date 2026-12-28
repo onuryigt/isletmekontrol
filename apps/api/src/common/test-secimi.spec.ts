@@ -38,6 +38,13 @@ describe('birleştirmeden önce koşacak denemeler', () => {
       expect([d, secim('src/b/b.service.ts', d)]).toEqual([d, 'HEPSI']);
     }
   });
+  it('src ve test dışını okuyan her deneme sabit listededir', () => {
+    const disari = readdirSync(join(KOK, 'test')).filter((f) => f.endsWith('.e2e-spec.ts'))
+      .filter((f) => /(__dirname, ?'\.\.(\/|', ?')\.\.)/.test(readFileSync(join(KOK, 'test', f), 'utf8')))
+      .map((f) => 'test/' + f);
+    expect(disari).toHaveLength(2);
+    expect(disari.filter((d) => !herZamanKosan().includes(d))).toEqual([]);
+  });
   it('gerçek dosyalarla çalışır; para listesindeki her deneme vardır', () => {
     for (const d of herZamanKosan()) expect([d, existsSync(join(KOK, d))]).toEqual([d, true]);
     const gercek = JSON.parse(readFileSync(join(KOK, 'test/etki.json'), 'utf8'));
@@ -69,7 +76,7 @@ describe('CI işleri', () => {
   });
   it('kurulum ve mobil denemeleri kendi dosyaları ya da ortak dosyalar değişince koşar', () => {
     const iki = (...d: string[]) => { const r = isler(d, secim, sureler); return [r.deploy, r.mobile]; };
-    expect([iki('deploy/kur.py'), iki('apps/api/prisma/schema.prisma'), iki('apps/mobile/src/a.ts'), iki('package-lock.json'), iki('.github/workflows/ci.yml'), iki('docs/a.md')])
-      .toEqual([[true, false], [true, false], [false, true], [true, true], [true, true], [false, false]]);
+    expect([iki('.dockerignore'), iki('deploy/kur.py'), iki('apps/api/prisma/schema.prisma'), iki('apps/mobile/src/a.ts'), iki('package-lock.json'), iki('.github/workflows/ci.yml'), iki('docs/a.md')])
+      .toEqual([[true, false], [true, false], [true, false], [false, true], [true, true], [true, true], [false, false]]);
   });
 });

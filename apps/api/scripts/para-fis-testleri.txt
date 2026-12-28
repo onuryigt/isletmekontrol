@@ -44,3 +44,6 @@ test/fatura-iadesi.e2e-spec.ts
 test/ledger.e2e-spec.ts
 # İşletmelerin birbirini görmemesi
 test/rls-coverage.e2e-spec.ts
+# Başka klasörün dosyasını okuyanlar: ölçümde ve içe aktarma zincirinde görünmezler
+test/web-oturum-sozlesmesi.e2e-spec.ts
+test/hq-acilis.e2e-spec.ts

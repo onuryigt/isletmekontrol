@@ -24,7 +24,7 @@ function isler(degisen, secim, sureler) {
   return {
     denemeler,
     parca: denemeler ? Math.min(TAM_PARCA, Math.max(1, Math.ceil(sure / MAKINE))) : TAM_PARCA,
-    deploy: varsa(/^deploy\//, /Dockerfile/, /compose[^/]*\.ya?ml$/, /^apps\/site\//, /^apps\/api\/(prisma\/|scripts\/|package\.json|src\/(main|bootstrap)\.ts)/, /^apps\/web\/(package\.json|vite\.config)/),
+    deploy: varsa(/^deploy\//, /Dockerfile|\.dockerignore/, /compose[^/]*\.ya?ml$/, /^apps\/site\//, /^apps\/api\/(prisma\/|scripts\/|package\.json|src\/(main|bootstrap)\.ts)/, /^apps\/web\/(package\.json|vite\.config)/),
     mobile: varsa(/^apps\/mobile\//),
   };
 }
