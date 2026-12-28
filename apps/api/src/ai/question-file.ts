@@ -54,7 +54,7 @@ const MAX_PHOTOS = 2;
 let photos = 0;
 const waiting: (() => void)[] = [];
 
-async function photoTurn<T>(work: () => Promise<T>): Promise<T> {
+export async function photoTurn<T>(work: () => Promise<T>): Promise<T> {
   if (photos < MAX_PHOTOS) photos++;
   else await new Promise<void>((resolve) => waiting.push(resolve));
   try {
