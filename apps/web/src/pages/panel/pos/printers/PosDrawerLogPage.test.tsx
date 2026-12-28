@@ -615,6 +615,27 @@ describe('eski sunucu', () => {
     note: 'not-' + i, reason: i % 2 ? 'SALE' : 'NO_SALE', status: i % 3 ? 'OK' : 'FAILED', staffName: i < 30 ? 'Ayşe' : 'Mehmet',
   }));
 
+  it('skip ve pageSize kullanan sunucuda şube kayıtlarını açar, adisyon numarasını satış kimliği saymaz', async () => {
+    const list = rows();
+    open(({ query }: FakeRequest) => {
+      if (query.has('limit')) return badRequest(['property limit should not exist', 'property offset should not exist']);
+      const { from, to } = windowOf(query);
+      return {
+        from: new Date(from).toISOString(), to: new Date(to).toISOString(),
+        total: list.length, pageSize: 1000, staff: [], summary: summaryOf(list),
+        items: list.map((r, i) => ({ ...r, ticketNumber: i + 100, saleId: undefined })),
+      };
+    });
+    await totals(60, 40, 20);
+    expect(screen.getByText('#100')).toBeVisible();
+    expect(screen.queryByText(/Fişi aç/)).toBeNull();
+    next();
+    await screen.findByText('#125');
+    await choose('Neden', 'Satışsız');
+    await pageText('1–25 / 30');
+    expect(queries()).toEqual([FIRST, { branchId: KADIKOY }]);
+  });
+
   it('400 alınca yalnız şubeyle yeniden sorar; süzgeç ve sayfa ekranda çalışır, bütün şubeler sunulmaz', async () => {
     open(eskiSunucu(rows()));
     await totals(60, 40, 20);

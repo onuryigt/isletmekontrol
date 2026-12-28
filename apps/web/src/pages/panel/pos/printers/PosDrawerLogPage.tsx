@@ -40,6 +40,7 @@ type Log = {
   summary: { total: number; opened: number; noSaleOpened: number; failed: number };
   items: Entry[];
   total?: number;
+  pageSize?: number;
   options?: {
     staff: { id: string; name: string }[];
     terminals: { id: string; name: string; branchName: string; branchId?: string; businessName?: string; removed?: boolean }[];
@@ -248,7 +249,9 @@ function LogView({ branch, units, changeBranch }: {
         }
         if (!all && (downgrade || (modern === undefined && initial))) {
           const old = await api.get<Log>(base);
-          if (!old.options && old.total === undefined) return old;
+          // skip kullanan sürüm toplam ve sayfa boyu döndürür ama seçenekleri yoktur.
+          // İlk sayfayı yerelde süz, tüm dönemin toplamını koru ve eksik listeyi bildir.
+          if (!old.options && (old.total === undefined || (old.pageSize ?? 0) > 0)) return old;
         }
         throw e;
       }
@@ -281,7 +284,7 @@ function LogView({ branch, units, changeBranch }: {
       (!reason || item.reason === reason) && (!status || outcome(item) === status)
       && (!needle || [item.staffName, item.terminalName, item.note].some(v => v?.toLocaleLowerCase(locale).includes(needle))));
   }, [log, paged, needle, reason, status, locale]);
-  const partial = !paged && !!log && log.summary.total > log.items.length;
+  const partial = !paged && !!log && Math.max(log.total ?? 0, log.summary.total) > log.items.length;
   const total = paged ? (log?.total ?? rows.length) : rows.length;
   const visibleSize = q.isPlaceholderData ? loaded.size : size;
   const current = Math.min(q.isPlaceholderData ? loaded.page : page, Math.max(0, Math.ceil(total / visibleSize) - 1));
