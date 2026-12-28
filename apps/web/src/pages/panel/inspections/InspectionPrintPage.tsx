@@ -13,7 +13,7 @@ import { ErrorAlert, Loading } from '../../../components/common';
 import { PhotoThumb } from '../../../components/inspections/InspectionFill';
 import { useDs } from '../../../design/ds';
 import { fmtDate, fmtDateTime, fmtNumber } from '../../../lib/format';
-import { answerText, groupBySection, pctText, resultStatus, useInspection } from '../../../lib/inspections';
+import { APPEAL_BADGE, answerText, groupBySection, pctText, resultStatus, useInspection } from '../../../lib/inspections';
 import { t } from '../../../i18n';
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -78,6 +78,13 @@ export function InspectionPrintPage() {
                 {fmtDate(d.previous.plannedDay)} · {pctText(d.previous.scorePct)}
               </Row>
             )}
+            {(d.appeals ?? [])
+              .filter((a) => a.status === 'ACCEPTED' || a.status === 'REJECTED')
+              .map((a) => (
+                <Row key={a.id} label={t(APPEAL_BADGE[a.status].label)}>
+                  {[a.decidedAt && fmtDateTime(a.decidedAt), a.decidedByName, a.status === 'ACCEPTED' && `${pctText(a.scoreBefore)} → ${pctText(a.scoreAfter)}`, a.decisionNote].filter(Boolean).join(' · ')}
+                </Row>
+              ))}
             {d.summary && <Row label={t('Denetçinin notu')}>{d.summary}</Row>}
             {d.cancelReason && d.status === 'CANCELLED' && <Row label={t('İptal gerekçesi')}>{d.cancelReason}</Row>}
 
