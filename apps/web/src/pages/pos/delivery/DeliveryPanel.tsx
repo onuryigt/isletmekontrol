@@ -96,7 +96,7 @@ function Config({ api, section, download, upload, branchId, businessId }: { bran
     {section === 'menu' ? <>
       {p.acceptsMenuDraft && businessId && <MenuDraft key={branchId} p={p} branchId={branchId} businessId={businessId} upload={upload} onPublished={refresh} />}
       {p.acceptsAppSettings && p.priceSources && <AppMenuSettings branchId={branchId} priceSources={p.priceSources} />}
-      {p.acceptsKioskSettings && businessId && <KioskSettings key={'kiosk' + branchId} branchId={branchId} businessId={businessId} priceSources={p.priceSources} />}
+      {p.acceptsKioskSettings && businessId && <KioskSettings key={'kiosk' + branchId} menuColor={p.qr.color} branchId={branchId} businessId={businessId} priceSources={p.priceSources} />}
       {p.acceptsSalesCounter && businessId && <SalesCounterSettings key={'sayac' + branchId} branchId={branchId} businessId={businessId} />}
       <MenuSettings businessId={businessId} p={p} switchesOnly={!!p.acceptsMenuDraft && !!businessId} download={download} upload={upload}
         // İçerik başka ekranda yayımlanmış olabilir: anahtarlar o anki içerikle kaydedilir.

@@ -48,7 +48,7 @@ function PickList({ legend, hint, add, value, options, limit, onChange }: {
 }
 const categoryRows = (menu: MenuAdmin) => menu.categories.filter((c) => !c.archived).map((c) => ({ key: c.id, name: categoryPath(menu.categories, c.id) }));
 
-export function KioskSettings({ branchId, businessId, priceSources }: { branchId: string; businessId: string; priceSources?: string[] }) {
+export function KioskSettings({ branchId, businessId, priceSources, menuColor }: { branchId: string; businessId: string; priceSources?: string[]; /** QR menünün rengi; kioska özel renk buradan başlar. */ menuColor: string }) {
   const path = `/pos/delivery/${branchId}/kiosk`;
   const q = useAccountQuery<KioskState>('pos-kiosk-settings', path, true, [branchId]);
   const menuQ = usePosMenu(businessId);
@@ -72,7 +72,7 @@ export function KioskSettings({ branchId, businessId, priceSources }: { branchId
   };
   const toggleService = () => save.mutate({ outOfService: !saved.outOfService }, { onSuccess: () => setNotice(saved.outOfService ? t('Kiosk yeniden sipariş alıyor.') : '') });
   const categories = categoryRows(menu);
-  return <section className="card stack" aria-labelledby="kiosk-settings-title" inert={save.isPending}>
+  return <section className="card stack" aria-labelledby="kiosk-settings-title" data-tour="c-qr-kiosk" inert={save.isPending}>
     <div className="row spread">
       <h2 id="kiosk-settings-title">{t('Kiosk ayarları')}</h2>
       <button type="button" onClick={toggleService}>{saved.outOfService ? t('Yeniden aç') : t('Hizmet dışına al')}</button>
@@ -91,7 +91,7 @@ export function KioskSettings({ branchId, businessId, priceSources }: { branchId
       <label>{t('Kiosk teması')}<select value={s.theme ?? ''} onChange={(e) => set({ theme: e.target.value || null })}><option value="">{t('QR menüyle aynı')}</option><option value="LIGHT">{t('Açık|tema')}</option><option value="DARK">{t('Koyu')}</option>
         <option value="OLIVE">{t('Zeytin')}</option><option value="SEA">{t('Deniz')}</option><option value="SPICE">{t('Baharat')}</option></select></label>
       <div className="stack">
-        <label><input type="checkbox" checked={s.color !== null} onChange={(e) => set({ color: e.target.checked ? '#167461' : null })} />{t('Kioska özel vurgu rengi')}</label>
+        <label><input type="checkbox" checked={s.color !== null} onChange={(e) => set({ color: e.target.checked ? menuColor : null })} />{t('Kioska özel vurgu rengi')}</label>
         {s.color !== null && <label>{t('Vurgu rengi')}<input type="color" value={s.color} onChange={(e) => set({ color: e.target.value })} /></label>}
       </div>
       <label><input type="checkbox" checked={s.askPlace} onChange={(e) => set({ askPlace: e.target.checked })} />{t('"Burada mı, paket mi" diye sor')}</label>
