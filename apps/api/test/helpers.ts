@@ -5,8 +5,10 @@ import { join } from 'node:path';
 import { Client } from 'pg';
 import request from 'supertest';
 
+import { testEnvFile } from './global-setup';
+
 export function testEnv(): { ownerUrl: string; appUrl: string } {
-  return JSON.parse(readFileSync(join(__dirname, '..', '.pgtest', 'env.json'), 'utf8'));
+  return JSON.parse(readFileSync(testEnvFile(), 'utf8'));
 }
 
 /**

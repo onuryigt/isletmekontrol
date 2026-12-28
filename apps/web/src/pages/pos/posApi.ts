@@ -116,6 +116,7 @@ export function createPosApi(deps: PosApiDeps) {
     checkSession: () => api.get<unknown>('/pos/session', staff()),
     menu: () => api.get<SalePackage>('/pos/menu/terminal', staff()),
     openTicket: (clientOpId: string) => api.post<TicketResult>('/pos/tickets', { clientOpId }, staff()),
+    countOpenTickets: () => api.get<{ count: number }>('/pos/tickets/count?view=OPEN', staff()),
     listTickets: (view: 'OPEN' | 'RECENT', page?: { q: string; sort: 'NEWEST' | 'OLDEST' | 'TOTAL_DESC' | 'TOTAL_ASC'; skip: number }) => {
       const params = new URLSearchParams({ view });
       if (page) {

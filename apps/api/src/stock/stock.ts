@@ -296,10 +296,10 @@ export function parseQuantityCell(v: ImportCell): Dec | null | 'invalid' {
   return roundQty(n);
 }
 
-/** Fiyat hücresi (TL) → kuruş. */
+/** Fiyat hücresi (TL) → kuruş. Miktardan farkı: "1.250" bin iki yüz elli liradır, "0.250" ondalıktır. */
 export function parsePriceCell(v: ImportCell): number | null | 'invalid' {
-  const text = typeof v === 'string' ? v.replace(/[₺]|TL|TRY/gi, '') : v;
-  const n = parseNumberCell(text);
+  const text = typeof v === 'string' ? v.replace(/[₺\s]|TL|TRY/gi, '') : v;
+  const n = parseNumberCell(typeof text === 'string' && /^[1-9]\d{0,2}(\.\d{3})+$/.test(text) ? text.replace(/\./g, '') : text);
   if (n === null || n === 'invalid') return n;
   if (n.isNegative()) return 'invalid';
   const kurus = Number(n.mul(100).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP));

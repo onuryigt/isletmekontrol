@@ -66,6 +66,7 @@ import { DayField, Documents, FinanceBranchSelect, MoneyField, todayKey } from '
 import { type LedgerBranch, NUM, PartySelect, TagPicker } from './ledgerCommon';
 import { type Cari2Fields, discountOf, rateFromDiscount, splitError, updateSplit } from './settlementDiscount';
 import { t as translate } from '../../../i18n';
+import { paymentChoice } from './paymentChoice';
 
 interface LineDraft {
   key: number;
@@ -537,7 +538,9 @@ export function InvoiceFormDialog(props: {
     set({ allocations: next });
   };
 
+  const choice = paymentChoice(meta, d.paymentMethod, paymentMethod => set({ paymentMethod }));
   const submit = (send: boolean) => {
+    if (save.isPending || (money && !choice.valid)) return;
     if (!d.branchId) return setError(translate('Şubeyi seçin.'));
     if (hasParty && !d.partyId) return setError(translate('{tur} seçin.', { tur: translate(PARTY_TYPE_LABEL[d.partyType]) }));
     if (!hasParty && !d.counterBranchId) return setError(translate('Karşı şubeyi seçin.'));
@@ -799,13 +802,7 @@ export function InvoiceFormDialog(props: {
               fullWidth
               helperText={settlementOn ? translate('Kasaya / bankaya giren tutar.') : undefined}
             />
-            <TextField select size="small" label={translate('Ödeme şekli')} value={d.paymentMethod} onChange={(e) => set({ paymentMethod: e.target.value as PaymentMethodKey })} fullWidth>
-              {(meta.data?.paymentMethods ?? []).map((m) => (
-                <MenuItem key={m.key} value={m.key}>
-                  {m.label}
-                </MenuItem>
-              ))}
-            </TextField>
+            {choice.field}
           </Stack>
           <Box role="group" aria-label={translate('İskonto')}>
             <FormControlLabel
@@ -1114,11 +1111,11 @@ export function InvoiceFormDialog(props: {
   const actions = (
     <>
       <Button onClick={close}>{translate('Vazgeç')}</Button>
-      <Button onClick={() => submit(false)} disabled={save.isPending}>
+      <Button onClick={() => submit(false)} disabled={save.isPending || (money && !choice.valid)}>
         {invoice && invoice.status === 'PENDING' ? translate('Kaydet') : translate('Taslak kaydet')}
       </Button>
       {(!invoice || invoice.status !== 'PENDING') && (
-        <Button variant="contained" onClick={() => submit(true)} disabled={save.isPending}>
+        <Button variant="contained" onClick={() => submit(true)} disabled={save.isPending || (money && !choice.valid)}>
           {translate('Kaydet ve onaya gönder')}
         </Button>
       )}

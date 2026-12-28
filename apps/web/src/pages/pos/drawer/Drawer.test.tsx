@@ -21,11 +21,11 @@ const state: State = {
   closed: false, suggested: 200, canReport: true, canApprove: false, canOpenDrawer: true, control, people: [], terminals: [],
   expenses: [], categories: [{ id: 'cat', name: 'Sarf' }], denominations: [20000,50], timeline: [],
 };
-function show(initial: DrawerView, changes: Partial<State> = {}) {
+function show(initial: DrawerView, changes: Partial<State> = {}, openingPresets?: number[]) {
   const lock = vi.fn();
   const post = vi.fn().mockResolvedValue({ id: 'g' });
   const get = vi.fn().mockResolvedValue({ ...state, ...changes });
-  const view = render(<Drawer api={{ drawer: { get, post } } as unknown as PosApi} memberId="u" initial={initial} dismiss={vi.fn()} lock={lock}
+  const view = render(<Drawer openingPresets={openingPresets} api={{ drawer: { get, post } } as unknown as PosApi} memberId="u" initial={initial} dismiss={vi.fn()} lock={lock}
     onDayEnd={async request => view.rerender(<ClosingResult data={await request} dismiss={lock}/>)}/>);
   return { post, get, lock };
 }
@@ -37,14 +37,28 @@ describe('Kasa ekranı', () => {
       system: { cash: 0, card: 0, mobile: 0, courier: 0, cashPayout: 0, collections: 0, expenses: 0, flow: 0, refund: 0 } };
     const view = render(<ClosingResult data="pending" dismiss={dismiss}/>);
     try {
-      vi.advanceTimersByTime(500);
+      act(() => { vi.advanceTimersByTime(500); });
       view.rerender(<ClosingResult data={data} dismiss={dismiss}/>);
-      vi.advanceTimersByTime(9999);
+      act(() => { vi.advanceTimersByTime(9999); });
       expect(dismiss).not.toHaveBeenCalled();
-      vi.advanceTimersByTime(1);
+      act(() => { vi.advanceTimersByTime(1); });
       expect(dismiss).toHaveBeenCalledOnce();
     } finally { view.unmount(); vi.useRealTimers(); }
   });
+  it('hazır açılış tutarı öneriyi kendiliğinden değiştirmez ve onaydan önce istek göndermez', async () => {
+    const { post } = show('cash', { session: null }, [0, 50025]);
+    const input = await screen.findByLabelText('Açılış tutarı (₺)');
+    expect(input).toHaveValue('2,00');
+    fireEvent.click(screen.getByRole('button', { name: '₺0,00' }));
+    expect(input).toHaveValue('0,00');
+    fireEvent.click(screen.getByRole('button', { name: '₺500,25' }));
+    expect(input).toHaveValue('500,25');
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Kasayı aç'));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/drawers/d/open', { opening: 50025 }));
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
   it('önceki kapanıştan tutar önerir ve değişikliği kuruşla yollar', async () => {
     const { post } = show('cash',{ session: null });
     const input = await screen.findByLabelText('Açılış tutarı (₺)');
@@ -52,6 +66,22 @@ describe('Kasa ekranı', () => {
     fireEvent.change(input,{ target: { value: '20,05' } });
     fireEvent.click(screen.getByText('Kasayı aç'));
     await waitFor(() => expect(post).toHaveBeenCalledWith('/drawers/d/open',{ opening: 2005 }));
+  });
+  it('kayıt sürerken X raporu kapalıdır, kayıt bitince yeniden açılır', async () => {
+    const { post, get } = show('cash', { session: null });
+    let finish!: () => void;
+    post.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve({ id: 'g' }); }));
+    fireEvent.click(await screen.findByText('Kasayı aç'));
+    await waitFor(() => expect(post).toHaveBeenCalledOnce());
+    const report = () => screen.getByRole('tab', { name: 'X raporu' });
+    expect(report()).toBeDisabled();
+    await act(async () => finish());
+    await waitFor(() => expect(report()).toBeEnabled());
+    get.mockResolvedValueOnce({ currency: 'TRY', currencies: ['TRY'], openCurrency: 'TRY', from, to, timezone, average: 0,
+      categories: [], staff: [], staffDetail: [], cards: [], open: [], operations: [], payments: [] });
+    fireEvent.click(report());
+    expect(await screen.findByRole('button', { name: 'Personel' })).toBeVisible();
+    expect(report()).toHaveAttribute('aria-selected', 'true');
   });
   it('gideri kategori, açıklama ve tuş takımıyla kaydeder', async () => {
     const { post } = show('expense');
@@ -629,7 +659,8 @@ describe('kasa kayıt sınırları', () => {
     fireEvent.change(screen.getByLabelText('Gider tutarı (₺)'), { target: { value: '120' } });
     await act(async () => fireEvent.click(screen.getByText('Gider ekle')));
     expect(post).toHaveBeenCalledTimes(1);
-    expect(screen.getByText(/Önce bekleyen işlemi/)).toBeVisible();
+    expect(await screen.findByText(/Önce bekleyen işlemi/)).toBeVisible();
+    expect(post).toHaveBeenCalledTimes(1);
   });
 });
 

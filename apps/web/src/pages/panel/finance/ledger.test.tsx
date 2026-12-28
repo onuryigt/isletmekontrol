@@ -562,6 +562,7 @@ describe('faturalar', () => {
       ...signedIn,
       routes: {
         ...baseRoutes(ledgerAccess()),
+        'GET /finance/ledger/meta': { paymentMethods: [{ key: 'BANK_TRANSFER', label: 'Havale' }] },
         'GET /finance/invoices': invoiceList([]),
         'GET /finance/invoices/open': {
           total: 320000,
@@ -585,6 +586,7 @@ describe('faturalar', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Kaydet ve onaya gönder' }));
     await waitFor(() => expect(api.find('POST', '/finance/invoices')).toHaveLength(1));
     expect(api.find('POST', '/finance/invoices')[0].body).toMatchObject({
+      paymentMethod: 'BANK_TRANSFER',
       kind: 'PAYMENT',
       partyId: 'p1',
       amount: 250000,

@@ -1205,6 +1205,20 @@ describe('satış ekranı (/satis)', () => {
       expect(lastCmd(server).quantity ?? 1).toBe(1);
     });
 
+    it('belirsiz çarpan seçim yapılmadan satışa uygulanmaz', async () => {
+      const server = posServer(pkg1b);
+      renderPos(server.routes, { signedIn: true });
+      await screen.findByRole('button', { name: /^Çay,/ });
+      await userEvent.keyboard('1.500*');
+      const dialog = within(await screen.findByRole('dialog', { name: 'Toplu adet' }));
+      expect(dialog.getByRole('button', { name: '× Çarpanı ayarla' })).toBeDisabled();
+      expect(dialog.getByRole('button', { name: '1500' })).toBeEnabled();
+      await userEvent.click(dialog.getByRole('button', { name: '1,500' }));
+      await userEvent.click(dialog.getByRole('button', { name: '× Çarpanı ayarla' }));
+      await userEvent.click(screen.getByRole('button', { name: /^Beyaz peynir,/ }));
+      await waitFor(() => expect(lastCmd(server)).toMatchObject({ type: 'ADD_ITEM', menuItemId: ITEM_PEYNIR, quantity: 1.5 }));
+    });
+
     it('toplu kalem: sayı ve * sonraki ürünü o adetle ekler; kg ürününde ondalık çarpan doğrudan kg olur; Esc iptal', async () => {
       const server = posServer(pkg1b);
       renderPos(server.routes, { signedIn: true });

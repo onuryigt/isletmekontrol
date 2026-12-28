@@ -123,6 +123,38 @@ describe('satış ekranı ayarları ve profiller', () => {
     expect(api.find('PUT', '/pos/settings')[0].body).toEqual({ businessId: BUSINESS_ID, settings: { noteOnTreat: true } });
   });
 
+  it('hazır açılış tutarları kuruşla ve önceki ayarlarla birlikte kaydedilir', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({
+      'GET /pos/settings': settings({ settings: { noteOnTreat: true } }),
+      'PUT /pos/settings': (r: FakeRequest) => settings({ settings: r.body.settings }),
+    }) });
+    const section = within(await screen.findByRole('region', { name: 'İşletme geneli' }));
+    const input = section.getByLabelText('Açılış kasası');
+    const add = section.getByRole('button', { name: 'Açılış kasası · Ekle' });
+    for (const value of ['500,25', '0']) {
+      await user.type(input, value);
+      await user.click(add);
+    }
+    for (const value of ['500,25', '20000000,01', '-1', '1,111']) {
+      await user.clear(input);
+      await user.type(input, value);
+      expect(add).toBeDisabled();
+    }
+    await user.clear(input);
+    await user.click(section.getByRole('button', { name: 'Ayarları kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/pos/settings')).toHaveLength(1));
+    expect(api.find('PUT', '/pos/settings')[0].body.settings).toEqual({ noteOnTreat: true, openingPresets: [0, 50025] });
+  });
+
+  it('hazır açılış anahtarı eski sunucuda yoksa alan görünmez', async () => {
+    renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({
+      'GET /pos/settings': settings({ keys: settings().keys.filter(key => key !== 'openingPresets') }),
+    }) });
+    const section = within(await screen.findByRole('region', { name: 'İşletme geneli' }));
+    expect(section.queryByLabelText('Açılış kasası')).toBeNull();
+  });
+
   it('"Ödeme" grubu (POS-5): kendiliğinden kapanma, tutar başlangıcı ve bahşiş yüzdeleri kaydedilir', async () => {
     const user = userEvent.setup();
     const { api } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({ 'PUT /pos/settings': (r: FakeRequest) => settings({ settings: r.body.settings }) }) });
