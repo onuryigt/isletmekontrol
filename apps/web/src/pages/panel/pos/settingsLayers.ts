@@ -110,6 +110,8 @@ export function valueText<K extends SettingKey>(key: K, value: PosSettingsValues
       return rulesText(value as ColorRule[]);
     case 'defaultPaymentAmount':
       return DEFAULT_PAYMENT_AMOUNT_LABEL[value as PosSettingsValues['defaultPaymentAmount']] ?? String(value);
+    case 'openingPresets':
+      return (value as number[] | undefined)?.map(n => (n / 100).toFixed(2).replace('.', ',')).join(' · ') || '–';
     case 'tipPresets':
       return tipPresetsText(value as number[]);
     case 'staleMinutes':

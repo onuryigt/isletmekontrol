@@ -59,14 +59,14 @@ async function endWithCount() {
   const confirm = await button('Günü kapat');
   expect(confirm).toBeDisabled();
   await waitFor(() => expect(confirm).toBeEnabled(), { timeout: 2500 });
-  twice(confirm);
+  await twice(confirm);
 }
 const typeCash = (value: string) => {
   fireEvent.click(screen.getByLabelText('Küpür adediyle say'));
   fireEvent.change(screen.getByLabelText('Nakit (₺)'), { target: { value } });
 };
 /** İkinci dokunuş, ekran yenilenmeden ulaşır. */
-const twice = (target: HTMLElement) => act(() => { target.click(); target.click(); });
+const twice = (target: HTMLElement) => act(async () => { target.click(); target.click(); });
 const todayButton = /^Günü bitir · 2 Oca 2026$/, pastButton = /^1 Oca 2026 · Günü bitir$/;
 
 afterEach(() => localStorage.clear());
@@ -84,7 +84,7 @@ describe('Kasayı kapatmak ile günü bitirmek ayrı', () => {
     expect(post).not.toHaveBeenCalled();
     post.mockResolvedValue({ ...result, dayEnded: false, share: { total: 10000, currencyTotals: [] } });
     const save = ask.getByRole('button', { name: 'Sayımı kaydet' });
-    twice(save);
+    await twice(save);
     expect(await screen.findByText('Kasa kapandı. Gün açık, Z alınmadı.')).toBeVisible();
     expect(screen.getByText('Kasa payı · ₺100,00')).toBeVisible();
     expect(post).toHaveBeenCalledOnce();
@@ -205,7 +205,7 @@ describe('Sayılmış günü bitirmek', () => {
     fireEvent.click(ask.getByLabelText('Kapanış fişini yazdır'));
     post.mockResolvedValue({ ...result, dayEnded: true, cash: 21000, tills: [{ name: 'Ana kasa', cashier: 'Ayşe', sessionId: 's', share: { total: 12000, currencyTotals: [] } }] });
     const accept = ask.getByRole('button', { name: 'Günü bitir ve Z al' });
-    twice(accept);
+    await twice(accept);
     expect(await screen.findByText('Ana kasa · Ayşe · ₺120,00')).toBeVisible();
     expect(post.mock.calls).toEqual([['/day-end/finish', { businessDate: today, print: true, offlineQueueAck: false }]]);
     expect(onDayEnd.mock.calls[0][1]).toBe(true);
@@ -360,7 +360,7 @@ describe('Kapanışta cihaz onayı ve sayım sonrası giderler', () => {
     fireEvent.click(await button('Yalnız kasayı kapat'));
     const save = (await prompt('Yalnız kasayı kapat')).getByRole('button', { name: 'Sayımı kaydet' });
     if (changed) server.state = { ...opened, control: { ...control, offline: offline([{ ...queue, amount: 1234 }]) } };
-    twice(save);
+    await twice(save);
     if (changed) {
       expect(await screen.findByText('Kapanış bilgileri değişti. Yeniden kontrol edin.')).toBeVisible();
       expect(post).not.toHaveBeenCalled();
@@ -400,7 +400,7 @@ describe('Kapanışta cihaz onayı ve sayım sonrası giderler', () => {
   });
 });
 
-it.each(['till', 'day'] as const)('erken başlayan veya iptal edilen dokunuş kapanışı onaylamaz (%s)', kind => {
+it.each(['till', 'day'] as const)('erken başlayan veya iptal edilen dokunuş kapanışı onaylamaz (%s)', async kind => {
   vi.useFakeTimers();
   try {
     const accept = vi.fn();
@@ -422,6 +422,7 @@ it.each(['till', 'day'] as const)('erken başlayan veya iptal edilen dokunuş ka
     fireEvent.pointerUp(save);
     fireEvent.click(save, { detail: 1 });
     expect(accept).toHaveBeenCalledOnce();
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
   } finally { vi.useRealTimers(); }
 });
 
@@ -619,7 +620,7 @@ it.each([true, false])('kurye devrinin yanıtı kaybolunca Z kararı güncel kas
   fireEvent.click(await button('Nakdi devret ve kapat'));
   const dialog = await screen.findByRole('dialog');
   expect(dialog).toHaveTextContent('₺150,50');
-  twice(within(dialog).getByRole('button', { name: 'Devri onayla' }));
+  await twice(within(dialog).getByRole('button', { name: 'Devri onayla' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(delivery.post.mock.calls).toEqual([['/shift/close', { membershipId: 'u', shiftId: 'shift-9', expectedCash: 15050 }]]);
   expect(await button(saved ? 'Vardiya aç' : 'Nakdi devret ve kapat')).toBeEnabled();
@@ -645,7 +646,8 @@ describe('Onaylanan çevrimdışı kuyruk', () => {
   const ack = () => screen.findByLabelText('Bekleyemiyorum, bilerek kapat');
   const closeTill = async () => {
     fireEvent.click(await button('Yalnız kasayı kapat'));
-    fireEvent.click((await prompt('Yalnız kasayı kapat')).getByRole('button', { name: 'Sayımı kaydet' }));
+    const save = (await prompt('Yalnız kasayı kapat')).getByRole('button', { name: 'Sayımı kaydet' });
+    await act(async () => { fireEvent.click(save); });
   };
   const changedQueues = (queues: unknown) => new ApiError(409, 'Kuyruk değişti.', 'POS_OFFLINE_QUEUE_CHANGED', { queues });
 
@@ -736,7 +738,8 @@ describe('Onaylanan çevrimdışı kuyruk', () => {
     const send = async () => {
       if (kind === 'kasa') return closeTill();
       fireEvent.click(await button(todayButton));
-      fireEvent.click((await prompt('Günü bitir')).getByRole('button', { name: 'Günü bitir ve Z al' }));
+      const save = (await prompt('Günü bitir')).getByRole('button', { name: 'Günü bitir ve Z al' });
+      await act(async () => { fireEvent.click(save); });
     };
     await send();
     expect(await screen.findByText('Gönderilmemiş çevrimdışı ödemeler değişti. Listeyi inceleyip yeniden onaylayın.')).toBeVisible();
