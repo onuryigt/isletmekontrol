@@ -448,8 +448,8 @@ export function parseMoneyInput(text: string): number | null {
   // İki tutarı birleştirmemek için ayırıcıları yalnız geçerli gruplarda kaldır.
   const raw = text.trim();
   const value = raw.startsWith('₺') ? raw.slice(1).trim() : raw.replace(/₺$/, '').trim();
-  const spaced = /^\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d{0,2})?$/.test(value);
-  const dotted = /^\d{1,3}(?:\.\d{3})+,\d{0,2}$/.test(value);
+  const spaced = /^[1-9]\d{0,2}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d{0,2})?$/.test(value);
+  const dotted = /^[1-9]\d{0,2}(?:\.\d{3})+,\d{0,2}$/.test(value);
   const plain = spaced ? value.replace(/[ \u00a0\u202f]/g, '') : dotted ? value.replace(/\./g, '') : value;
   const match = /^(\d+)(?:[.,](\d{0,2}))?$/.exec(plain);
   if (!match) return null;
