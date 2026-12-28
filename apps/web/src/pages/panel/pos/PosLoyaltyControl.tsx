@@ -26,7 +26,7 @@ interface Flag {
   review: { status: 'CLEARED' | 'SUSPICIOUS'; note: string | null; by: string; at: string } | null;
 }
 interface AdjustRequest {
-  id: string; memberName: string; memberCode: string; balance: number; points: number; note: string; status: string;
+  id: string; memberName: string; memberCode: string; balance: number; /** Şubenin kendi programı; eski sunucuda ve ortak programda yok. */ programBranchName?: string | null; points: number; note: string; status: string;
   requestedByName: string; createdAt: string; decidedByName: string | null; decisionNote: string | null; mine: boolean;
 }
 
@@ -106,7 +106,7 @@ function AdjustRequests({ businessId, type }: { businessId: string; type: string
         </TableRow></TableHead>
         <TableBody>{rows.map((r) => <TableRow key={r.id}>
           <TableCell>{fmtDateTime(r.createdAt)}</TableCell>
-          <TableCell>{r.memberName} · {r.memberCode}<Typography variant="caption" display="block">{translate('Bakiye {bakiye}', { bakiye: unitText(r.balance, type) })}</Typography></TableCell>
+          <TableCell>{r.memberName} · {r.memberCode}<Typography variant="caption" display="block">{translate('Bakiye {bakiye}', { bakiye: unitText(r.balance, type) })}{r.programBranchName ? ` · ${translate('{sube} programı', { sube: r.programBranchName })}` : ''}</Typography></TableCell>
           <TableCell align="right">{r.points > 0 ? '+' : ''}{unitText(r.points, type)}</TableCell>
           <TableCell>{r.note}</TableCell>
           <TableCell>{r.requestedByName}</TableCell>

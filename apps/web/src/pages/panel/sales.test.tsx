@@ -372,6 +372,24 @@ describe('satışlarda kayıtlı para birimi', () => {
     expect(csv()).toBeDisabled();
   });
 
+  it('karma kapsamda her birim ayrı gösterilir, toplanmaz; dosya ve tek birim isteyen sekmeler kapalıdır', async () => {
+    const { period, currencies: _, ...euro } = inCurrency(summary(), 'EUR');
+    const lira = { ...inCurrency(summary(), 'TRY'), totals: { ...summary().totals, net: 9_900_000 } };
+    const { api } = open({
+      'GET /sales/summary': (req: FakeRequest) => (req.query.get('byCurrency') === '1' ? { period, currency: null, currencies: ['EUR', 'TRY'], byCurrency: [euro, lira] } : mixedCurrency('EUR', 'TRY')),
+    });
+    expect(await screen.findByRole('region', { name: 'Net ciro' })).toHaveTextContent('€12.500,00');
+    expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+    expect(csv()).toBeDisabled();
+    for (const name of ['Personel', 'KDV', 'Saatler ve yoğunluk', 'Fişler']) expect(screen.queryByRole('tab', { name })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'Ürünler' }));
+    expect(await screen.findByRole('cell', { name: 'Latte' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Latte' })).not.toBeInTheDocument();
+    await userEvent.click(within(screen.getByRole('group', { name: 'Para birimi' })).getByRole('button', { name: /TRY/ }));
+    expect(screen.getByRole('region', { name: 'Net ciro' })).toHaveTextContent('₺99.000,00');
+    expect(api.find('GET', '/sales/breakdown')).toHaveLength(0);
+  });
+
   it('tek para biriminde CSV kaydedilir; dosya alınırken ikinci birim gelirse kaydedilmez ve tutarlar kalkar', async () => {
     let answer: unknown = 'dosya';
     open({ 'GET /sales/summary': inCurrency(summary(), 'EUR'), 'GET /sales/export': () => answer });

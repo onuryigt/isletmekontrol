@@ -19,6 +19,7 @@ import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 
 import { Barcode128 } from '../../components/Barcode128';
+import { ApiError } from '../../api/client';
 import { API_BASE } from '../../config';
 import { ErrorAlert, Loading } from '../../components/common';
 import { SectionCard } from '../../components/ui';
@@ -26,6 +27,7 @@ import { numberFormat, t, tx } from '../../i18n';
 import { MemberLanguage } from './MemberLanguage';
 import { kurusOf } from '../../lib/finance';
 import { fmtDateTime, fmtMoney } from '../../lib/format';
+import { resultUnknown, withRequestId } from '../../lib/requestIds';
 import { useSession } from '../../lib/session';
 import { ArticlesCard, CouponsCard, Intro, type IntroItem, SuggestionBox } from './MemberAppMore';
 import { BadgesCard, CatalogSection, ContactConsentCard, OrderSection, ProfileCard, RateBox, SuggestionsCard, useExtras } from './MemberAppExtras';
@@ -53,9 +55,14 @@ interface Me {
   orders: { id: string; soldAt: string; total: number; status: string; branchName: string | null; items: { name: string; quantity: number; total: number }[] }[];
   gifts: { id: string; direction: 'SENT' | 'RECEIVED'; other: string; points: number; note: string | null; createdAt: string }[];
   giftsLeftToday: number;
-  payments: { id: string; provider?: string; amount: number; note: string | null; status: string; createdAt: string }[];
+  payments: { id: string; provider?: string; amount: number; note: string | null; status: string; createdAt: string; refundedAmount?: number }[];
+  /** Sonucu bekleyen ödemeler ve tekrar kimliği; eski sunucuda yok. */
+  pendingPayments?: { id: string; amount: number; note: string | null; createdAt: string }[];
+  acceptsRequestId?: boolean;
   devices: number;
 }
+
+const isPending = (err: unknown): boolean => err instanceof ApiError && err.code === 'PAYMENT_PENDING';
 
 const TOKEN_KEY = 'uye-uygulama';
 const sessionKey = (token: string) => 'uye-oturum:' + token.split('.')[1];
@@ -294,7 +301,7 @@ function Signed({ token, session, home, onExpired }: { token: string; session: s
   const init = { account: false, headers: { 'x-member-session': session } };
   const [tab, setTab] = useState(0);
   const nearby = useNearby();
-  const me = useQuery({ queryKey: ['uye-me', token, session], retry: false, queryFn: () => api.get<Me>('/mobile-app/me', init) });
+  const me = useQuery({ queryKey: ['uye-me', token, session], retry: false, queryFn: () => api.get<Me>('/mobile-app/me', init), refetchInterval: (q) => (q.state.data?.pendingPayments?.length ? 15_000 : false) });
   const extras = useExtras(session);
   const x = extras.data;
   const visitRatings = new Map((x?.ratings ?? []).filter((r) => r.kind === 'VISIT').map((r) => [r.refId, r]));
@@ -329,7 +336,7 @@ function Signed({ token, session, home, onExpired }: { token: string; session: s
           <Campaigns home={home} />
           {home.features?.articles && <ArticlesCard token={token} />}
           <SectionCard title={t('Bildirimler')}><PushToggle session={session} publicKey={home.pushPublicKey} devices={d.devices} /></SectionCard>
-          {home.payments === 'FAKE' && <PayCard session={session} onDone={refresh} />}
+          {home.payments === 'FAKE' && <PayCard session={session} accepts={d.acceptsRequestId} waiting={d.pendingPayments ?? []} onDone={refresh} />}
           {x && <ProfileCard session={session} extras={x} />}
           {x && <ContactConsentCard session={session} extras={x} />}
           <Button onClick={() => { void api.post('/mobile-app/logout', {}, init).finally(onExpired); }}>{t('Çıkış yap')}</Button>
@@ -338,7 +345,7 @@ function Signed({ token, session, home, onExpired }: { token: string; session: s
       {tab === 1 && (
         <Stack spacing={2}>
           {home.features?.coupons && <CouponsCard session={session} />}
-          {x && <CatalogSection session={session} extras={x} balance={d.member.balance} type={type} />}
+          {x && <CatalogSection session={session} extras={x} balance={d.member.balance} type={type} accepts={d.acceptsRequestId} />}
           <GiftCard session={session} me={d} onDone={refresh} />
         </Stack>
       )}
@@ -370,7 +377,7 @@ function Signed({ token, session, home, onExpired }: { token: string; session: s
           </SectionCard>
           {d.payments.length > 0 && (
             <SectionCard title={t('Ödemelerim')}>
-              {d.payments.map((p) => <Typography key={p.id} variant="body2">{fmtDateTime(p.createdAt)} · {fmtMoney(p.amount)} · {p.provider === 'FAKE' && t('Deneme') + ' · '}{p.status === 'PAID' ? t('Ödendi') : p.status === 'REFUNDED' ? t('İade edildi') : p.status === 'CANCELLED' ? t('İptal') : t('Reddedildi')}</Typography>)}
+              {d.payments.map((p) => <Typography key={p.id} variant="body2">{fmtDateTime(p.createdAt)} · {fmtMoney(p.amount)} · {p.provider === 'FAKE' && t('Deneme') + ' · '}{p.status === 'PAID' ? t('Ödendi') + (p.refundedAmount ? ` · ${t('İade edilen')} ${fmtMoney(p.refundedAmount)}` : '') : p.status === 'REFUNDED' ? t('İade edildi') : p.status === 'CANCELLED' ? t('İptal') : t('Reddedildi')}</Typography>)}
             </SectionCard>
           )}
         </Stack>
@@ -399,7 +406,9 @@ function GiftCard({ session, me, onDone }: { session: string; me: Me; onDone(): 
   const [note, setNote] = useState('');
   const type = me.program.type;
   const points = type === 'STAMP' ? Number(amount) || 0 : (kurusOf(amount) ?? 0);
-  const send = useMutation({ mutationFn: () => api.post('/mobile-app/gifts', { toCode: to, points, note: note || null }, { account: false, headers: { 'x-member-session': session } }), onSuccess: () => { setTo(''); setAmount(''); setNote(''); onDone(); } });
+  const send = useMutation({ mutationFn: () => withRequestId(me.acceptsRequestId, ['gift', session, to, points, note], (id) => api.post('/mobile-app/gifts', { toCode: to, points, note: note || null, ...id }, { account: false, headers: { 'x-member-session': session } })), onSuccess: () => { setTo(''); setAmount(''); setNote(''); onDone(); } });
+  // Yanıtı kaybolan hediye gitmiş olabilir: bakiye düşse de aynı istek yinelenebilsin.
+  const lost = me.acceptsRequestId && !!send.error && resultUnknown(send.error);
   if (type === 'DISCOUNT') return <Alert severity="info">{t('Bu programda hediye edilecek puan yok.')}</Alert>;
   return (
     <Stack spacing={2}>
@@ -410,7 +419,8 @@ function GiftCard({ session, me, onDone }: { session: string; me: Me; onDone(): 
           <TextField label={t('Not (isteğe bağlı)')} value={note} onChange={(e) => setNote(e.target.value)} slotProps={{ htmlInput: { maxLength: 140 } }} />
           {send.isSuccess && <Alert severity="success">{t('Hediye gönderildi.')}</Alert>}
           <ErrorAlert error={send.error} />
-          <Button variant="contained" disabled={!to || points <= 0 || points > me.member.balance || me.giftsLeftToday === 0 || send.isPending} onClick={() => send.mutate()}>{t('Gönder')}</Button>
+          {lost && <Alert severity="info">{t('Hediye gitmiş olabilir. Aynı bilgilerle yeniden gönderin; ikinci kez gönderilmez.')}</Alert>}
+          <Button variant="contained" disabled={!to || points <= 0 || (!lost && (points > me.member.balance || me.giftsLeftToday === 0)) || send.isPending} onClick={() => send.mutate()}>{lost ? t('Yeniden dene') : t('Gönder')}</Button>
         </Stack>
       </SectionCard>
       {me.gifts.length > 0 && (
@@ -422,12 +432,30 @@ function GiftCard({ session, me, onDone }: { session: string; me: Me; onDone(): 
   );
 }
 
-function PayCard({ session, onDone }: { session: string; onDone(): void }) {
+/** Ödeme kuruluşu geç yanıt verirse aynı kimlikle bu aralıkla yeniden sorulur. */
+const PENDING_WAIT_MS = 3000;
+const PENDING_TRIES = 5;
+
+function PayCard({ session, accepts, waiting, onDone }: { session: string; accepts?: boolean; waiting: NonNullable<Me['pendingPayments']>; onDone(): void }) {
   const { api } = useSession();
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
   const kurus = kurusOf(amount) ?? 0;
-  const pay = useMutation({ mutationFn: () => api.post('/mobile-app/payments', { amount: kurus, note: note || null }, { account: false, headers: { 'x-member-session': session } }), onSuccess: () => { setAmount(''); setNote(''); onDone(); } });
+  const pay = useMutation({
+    mutationFn: async () => {
+      for (let left = PENDING_TRIES; ; left--) {
+        try {
+          return await withRequestId(accepts, ['pay', session, kurus, note], (id) => api.post('/mobile-app/payments', { amount: kurus, note: note || null, ...id }, { account: false, headers: { 'x-member-session': session } }));
+        } catch (err) {
+          if (!accepts || !isPending(err) || left <= 1) throw err;
+          await new Promise((done) => setTimeout(done, PENDING_WAIT_MS));
+        }
+      }
+    },
+    onSuccess: () => { setAmount(''); setNote(''); onDone(); },
+    onError: onDone,
+  });
+  const lost = accepts && !!pay.error && resultUnknown(pay.error);
   return (
     <SectionCard title={t('Uygulamadan öde')} subtitle={t('Masa ya da sipariş notuyla ödeme.')}>
       <Stack spacing={1.5}>
@@ -435,8 +463,14 @@ function PayCard({ session, onDone }: { session: string; onDone(): void }) {
         <TextField label={t('Tutar (TL)')} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
         <TextField label={t('Not (ör. Masa 4)')} value={note} onChange={(e) => setNote(e.target.value)} slotProps={{ htmlInput: { maxLength: 140 } }} />
         {pay.isSuccess && <Alert severity="success">{t('Ödeme alındı.')}</Alert>}
-        <ErrorAlert error={pay.error} />
-        <Button variant="outlined" disabled={kurus < 100 || pay.isPending} onClick={() => pay.mutate()}>{t('Öde')}</Button>
+        {isPending(pay.error) ? <Alert severity="info">{t('Ödemenin sonucu bekleniyor. Yeni ödeme başlatmayın; sonuç burada görünür.')}</Alert> : <ErrorAlert error={pay.error} />}
+        {lost && !isPending(pay.error) && <Alert severity="info">{t('Ödeme alınmış olabilir. Aynı tutar ve notla yeniden deneyin; ikinci kez alınmaz.')}</Alert>}
+        {waiting.length > 0 && (
+          <Box role="list" aria-label={t('Sonucu beklenen ödemeler')}>
+            {waiting.map((p) => <Typography key={p.id} role="listitem" variant="body2">{fmtMoney(p.amount)}{p.note ? ` · ${p.note}` : ''} · {t('Sonucu bekleniyor')}</Typography>)}
+          </Box>
+        )}
+        <Button variant="outlined" disabled={kurus < 100 || pay.isPending} onClick={() => pay.mutate()}>{pay.isPending ? t('Bekleyin…') : lost ? t('Yeniden dene') : t('Öde')}</Button>
       </Stack>
     </SectionCard>
   );

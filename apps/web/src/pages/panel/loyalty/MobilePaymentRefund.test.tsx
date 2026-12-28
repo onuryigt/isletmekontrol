@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../api/client';
 import { linesAmount, PartialRefundDialog, type RefundInfo } from './MobilePaymentRefund';
@@ -22,6 +22,60 @@ function mount(info: RefundInfo) {
 }
 
 beforeEach(() => { get.mockReset(); post.mockReset().mockResolvedValue({}); });
+
+describe('iadenin tekrarı ve geri dönmeyen para', () => {
+  const fill = async (amount: string) => {
+    const dialog = within(await screen.findByRole('dialog', { name: 'Kısmi iade' }));
+    fireEvent.change(await dialog.findByRole('textbox', { name: 'İade tutarı (TL)' }), { target: { value: amount } });
+    fireEvent.change(dialog.getByRole('textbox', { name: /İade nedeni/ }), { target: { value: 'Tekrar' } });
+    return dialog.getByRole('button', { name: 'İade et' });
+  };
+  const sent = (i: number) => (post.mock.calls[i]![1] as { clientRequestId?: string }).clientRequestId;
+
+  it('yanıtı kaybolan iade pencere kapanıp açılsa da aynı kimlikle, tutar değişince yeni kimlikle gider', async () => {
+    post.mockRejectedValue(new ApiError(0, 'Bağlantı koptu'));
+    mount({ ...open, acceptsRequestId: true });
+    fireEvent.click(await fill('11'));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    cleanup();
+    mount({ ...open, acceptsRequestId: true });
+    fireEvent.click(await fill('11'));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    expect(sent(0)).toMatch(/^[0-9a-f-]{36}$/);
+    expect(sent(1)).toBe(sent(0));
+    const go = await fill('12');
+    await waitFor(() => expect(go).toBeEnabled());
+    fireEvent.click(go);
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(3));
+    expect(sent(2)).not.toBe(sent(0));
+  });
+
+  it('kesin ret kimliği bırakır; aynı iade yeni kimlikle denenir', async () => {
+    post.mockRejectedValue(new ApiError(409, 'Kart kapalı', 'REFUND_FAILED'));
+    mount({ ...open, acceptsRequestId: true });
+    const go = await fill('13');
+    fireEvent.click(go);
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(go).toBeEnabled());
+    fireEvent.click(go);
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    expect(sent(1)).not.toBe(sent(0));
+  });
+
+  it('para dönmeyen iade nedeniyle yazılır ve yeniden denenir', async () => {
+    mount({ ...open, acceptsRequestId: true, refunds: [{ ...open.refunds[0]!, status: 'FAILED', error: 'Kart kapalı' }] });
+    expect(await screen.findByText(/Para geri dönmedi: Kart kapalı/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /iadesini yeniden dene/ }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/mobile-admin/payments/p1/refunds/r1/retry', { businessId: 'b1' }));
+  });
+
+  it('süren iadede yeni iade kapalıdır', async () => {
+    mount({ ...open, refunds: [{ ...open.refunds[0]!, status: 'PENDING' }] });
+    const go = await fill('5');
+    expect(screen.getByText(/Ödeme kuruluşu yanıt verince tamamlanır/)).toBeInTheDocument();
+    expect(go).toBeDisabled();
+  });
+});
 
 describe('k4-sadakat 6 · kısmi iade penceresi', () => {
   it('kalan tutarı ve geçmişi gösterir, kalanı aşan tutarı göndermez, tutarla iade eder', async () => {
