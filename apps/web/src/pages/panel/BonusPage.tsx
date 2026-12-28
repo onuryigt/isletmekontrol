@@ -73,6 +73,7 @@ import { DeletedPlanCard, PLAN_TAB_EMPTY, planRangeText, PlanStateTabs, type Pla
 import { useAccess } from '../../lib/session';
 import { arrangeMembers, BONUS_SORTS, type BonusSort, bonusShareOfSales, nearNextTier, nearReward, periodElapsed, projectMember, tierDistribution } from './bonusInsights';
 import { BranchSelect } from './BranchFilter';
+import { readDecimal } from '../../lib/numberInput';
 import { currentLocale, t as translate } from '../../i18n';
 
 const INVALIDATE = ['bonus-plans', 'bonus-results', 'bonus-adjustments'];
@@ -821,9 +822,8 @@ function AdjustDialog({ r, onClose }: { r: BonusResults; onClose(): void }) {
   const save = useAccountMutation((api, body: object) => api.post(`/bonus/plans/${r.plan.id}/points`, body), INVALIDATE);
   function submit(e: FormEvent) {
     e.preventDefault();
-    const raw = points.trim().replace(/\s/g, '');
-    const n = /^[-−]?\d+$/.test(raw) ? Number(raw.replace('−', '-')) : Number.NaN;
-    if (!Number.isInteger(n) || n === 0) return setError(translate('Puan sıfırdan farklı bir tam sayı olmalı (düşmek için eksi yazın).'));
+    const n = readDecimal(points.replace('−', '-'), 0);
+    if (!n) return setError(translate('Puan sıfırdan farklı bir tam sayı olmalı (düşmek için eksi yazın).'));
     if (reason.trim().length < 3) return setError(translate('Nedenini kısaca yazın.'));
     setError(null);
     save.mutate({ membershipId, points: n, reason: reason.trim(), businessDate }, { onSuccess: onClose });

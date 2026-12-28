@@ -40,6 +40,7 @@ import {
 import { useAccountMutation } from '../../lib/queries';
 import { useSession } from '../../lib/session';
 import { shrinkPhoto } from '../../pages/staff/TaskPhotos';
+import { readDecimal } from '../../lib/numberInput';
 import { ErrorAlert } from '../common';
 import { Meter, StatusBadge } from '../ui';
 import { currentLocale, t as translate } from '../../i18n';
@@ -171,10 +172,9 @@ function QuestionCard({ inspectionId, a, highlight }: { inspectionId: string; a:
     return save.mutate({ scale: Number(v) });
   };
   const saveNumber = () => {
-    const raw = number.trim().replace(/\s/g, '').replace(',', '.');
-    if (!raw) return;
-    const n = Number(raw);
-    if (!Number.isFinite(n)) return setNumberError(translate('Sayı girin (ör. 3,5).'));
+    if (!number.trim()) return;
+    const n = readDecimal(number, 4);
+    if (n === null) return setNumberError(translate('Sayı girin (ör. 3,5).'));
     setNumberError(null);
     if (n !== a.number || !a.answered || a.na) save.mutate({ number: n });
   };

@@ -36,13 +36,21 @@ function decimalOf(s: string, maxDecimals: number): number | null {
   return Number.isSafeInteger(Math.round(value * 10 ** maxDecimals)) ? value : null;
 }
 
-/** Para (TL), en çok iki ondalık; eksi okunur, işaretine çağıran karar verir. Boş ya da geçersizse null. */
-export function readMoney(text: string): number | null {
-  const s = clean(text);
+function signed(s: string, maxDecimals: number): number | null {
   const negative = s.startsWith('-');
-  const body = negative ? s.slice(1) : s;
-  const value = decimalOf(/^\d{1,3}(\.\d{3})+$/.test(body) ? body.replace(/\./g, '') : body, 2);
+  const value = decimalOf(negative ? s.slice(1) : s, maxDecimals);
   return value === null ? null : negative && value ? -value : value;
+}
+
+/** Para (TL), en çok iki ondalık; eksi okunur, işaretine çağıran karar verir. Boş ya da geçersizse null. */
+export function readMoney(text: string, maxDecimals = 2): number | null {
+  const s = clean(text);
+  return signed(/^-?\d{1,3}(\.\d{3})+$/.test(s) ? s.replace(/\./g, '') : s, maxDecimals);
+}
+
+/** Kur ve ölçüm gibi noktanın hep ondalık olduğu sayı ("32.500" = 32,5); eksi okunur. Boş ya da geçersizse null. */
+export function readDecimal(text: string, maxDecimals: number): number | null {
+  return signed(clean(text), maxDecimals);
 }
 
 /** Para → kuruş; boş ya da geçersizse null. */

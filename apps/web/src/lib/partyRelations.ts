@@ -6,6 +6,7 @@
 import { useQuery } from '@tanstack/react-query';
 
 import type { Status } from '../components/ui';
+import { readKurus } from './numberInput';
 import { useAccountMutation } from './queries';
 import { useSession } from './session';
 
@@ -267,9 +268,5 @@ export function kurusInput(kurus: number): string {
 
 /** "1.234,56" ya da "1234.56" → kuruş; geçersizse null. */
 export function parseKurus(text: string): number | null {
-  const t = text.trim().replace(/\s|₺|TL/gi, '');
-  if (!t) return null;
-  const n = t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t;
-  if (!/^-?\d+(\.\d{1,2})?$/.test(n)) return null;
-  return Math.round(Number(n) * 100);
+  return readKurus(text);
 }

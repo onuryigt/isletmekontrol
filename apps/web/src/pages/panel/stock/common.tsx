@@ -39,7 +39,7 @@ import { filterRowSx } from '../../../components/ui';
 import { ColumnMapper, duplicateColumns, mappedRows, missingRequired, rememberedMapping, rememberMapping, sampleRow, type ColumnMapping, type MapCell, type MapField } from '../../../components/ColumnMapper';
 import { ErrorAlert } from '../../../components/common';
 import { saveBlob } from '../../../lib/download';
-import { ambiguousQuantityHint } from '../../../lib/numberInput';
+import { ambiguousQuantityHint, readKurus } from '../../../lib/numberInput';
 import { dayKey, fmtMoney } from '../../../lib/format';
 import { regionOptions, useRegionMap } from '../../../lib/network';
 import { useAccountMutation } from '../../../lib/queries';
@@ -364,11 +364,8 @@ export function MoneyField(props: Omit<TextFieldProps, 'onChange' | 'value'> & {
 
 /** "12,50" → 1250 kuruş; boş ya da geçersizse null. */
 export function kurusOf(text: string): number | null {
-  let s = text.trim().replace(/\s/g, '');
-  if (!s) return null;
-  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
-  if (!/^\d+(\.\d{1,2})?$/.test(s)) return null;
-  return Math.round(Number(s) * 100);
+  const kurus = readKurus(text);
+  return kurus === null || kurus < 0 ? null : kurus;
 }
 
 export const tlInput = (kurus: number | null | undefined) => (kurus === null || kurus === undefined ? '' : (kurus / 100).toFixed(2).replace('.', ','));
