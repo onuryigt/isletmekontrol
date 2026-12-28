@@ -1162,6 +1162,7 @@ const sozluk: Record<string, string> = {
   "Tutar çok büyük; adedi ya da fiyatı düşürün.": "El importe es demasiado alto; reduzca la cantidad o el precio.",
   "Bu KDV oranı işletmede tanımlı değil.": "Este tipo de IVA no está definido en el negocio.",
   'Bu adisyon başka bir personelin; yalnız kendi adisyonlarınızı açabilirsiniz.': "Esta cuenta es de otro empleado; solo puede abrir sus propias cuentas.",
+  'Kapanan adisyonları görme yetkiniz yok.': "No tiene permiso para ver las cuentas cerradas.",
   "Fişsiz iade kapalı. Satış ekranı ayarlarından açılabilir.": "Los reembolsos sin recibo están desactivados. Se pueden activar en los ajustes de la pantalla de venta.",
   "Yazar kasa bağlıyken fişsiz iade yapılamaz. Adisyonu bulup oradan iade edin.": "No se puede reembolsar sin recibo mientras haya un dispositivo fiscal conectado. Busque la cuenta y reembólsela allí.",
   "Fişsiz iade yalnız nakit, kart, yemek kartı ya da mobil ödemeyle yapılır.": "Los reembolsos sin recibo solo se hacen en efectivo, con tarjeta, tarjeta de comida o pago móvil.",

@@ -11,6 +11,7 @@ import { Prisma } from '@prisma/client';
 import { zonedInstant } from '../common/clock';
 import { PrismaService } from '../db/prisma.service';
 import { eventPayloadFor, seesCost } from '../stock/cost-access';
+import { assertClosedVisible, visibleClosed } from './closed-visibility';
 import { TERMINAL_EVENT_LABEL } from './event-labels';
 import type { StaffCtx } from './pos-auth.service';
 import { assertTicketsVisible, visibleTickets } from './ticket-visibility';
@@ -80,6 +81,7 @@ export class PosReceiptsService {
       AND: marks,
     };
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      marks.push(await visibleClosed(tx, ctx, now));
       if (q.merged) {
         // Geri alınan birleştirmenin olayı kalır; ölçü, bu adisyonu hâlâ gösteren kaynak adisyondur.
         const targets = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`SELECT DISTINCT t.id::text AS id FROM pos_tickets t
@@ -113,6 +115,7 @@ export class PosReceiptsService {
       const t = await tx.posTicket.findFirst({ where: { id, accountId: ctx.accountId, branchId: ctx.branchId, status: { in: ['PAID', 'CANCELLED'] } }, include: INCLUDE });
       if (!t) throw new NotFoundException('Adisyon bulunamadı.');
       await assertTicketsVisible(tx, ctx, [t.id]);
+      await assertClosedVisible(tx, ctx, t.id);
       await prepareLanguage(tx);
       const events = await tx.posTicketEvent.findMany({ where: { accountId: ctx.accountId, ticketId: id }, orderBy: [{ createdAt: 'asc' }, { versionAfter: 'asc' }] });
       const approvalIds = [...new Set(events.map((e) => e.approvalId).filter((x): x is string => !!x))];
