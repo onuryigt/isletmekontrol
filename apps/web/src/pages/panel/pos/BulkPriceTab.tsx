@@ -35,7 +35,7 @@ import { useDs } from '../../../design/ds';
 import { kurusOf, tlInput } from '../../../lib/finance';
 import { fmtDateTime, fmtMoney } from '../../../lib/format';
 import { type BulkPriceResult, type MenuAdmin, type MenuItem as PosMenuItem, taxLabel } from '../../../lib/pos';
-import { applyPercent, bulkChanges, categoryTree, localToIso, parsePercent, ROUNDING_CHOICES } from '../../../lib/posCatalog';
+import { applyAmount, applyPercent, bulkChanges, categoryTree, localToIso, parseAmount, parsePercent, ROUNDING_CHOICES } from '../../../lib/posCatalog';
 import { matchesCatalogSearch } from '../../../lib/posD1b';
 import { POS_MENU_INVALIDATE, TAX_CHOICES } from '../../../lib/posPanel';
 import { useAccountMutation } from '../../../lib/queries';
@@ -73,6 +73,7 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [q, setQ] = useState('');
   const [showArchived, setShowArchived] = useState(false);
+  const [mode, setMode] = useState<'PERCENT' | 'AMOUNT'>('PERCENT');
   const [percent, setPercent] = useState('');
   const [step, setStep] = useState<number>(50);
   const [percentProblem, setPercentProblem] = useState<string | null>(null);
@@ -83,6 +84,8 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
   const t = q.trim().toLocaleLowerCase('tr');
   const rates = [...new Set([...TAX_CHOICES, ...(menu.taxGroups ?? []).map(g => g.rateBp), ...menu.items.filter(i => !i.archived && i.kind !== 'SET').map(i => i.taxRateBp)])].sort((a, b) => a - b);
   const shown = menu.items.filter((i) => i.archived === showArchived && matchesCatalogSearch(i, t, menu.categories));
+  /** Toplu değişikliğe girebilen ürünler; menü ürününün fiyatı tek tek yazılır. */
+  const pickable = shown.filter((i) => i.kind !== 'SET').map((i) => i.id);
   const groups = useMemo(() => {
     const out: { id: string; title: string; items: PosMenuItem[] }[] = [];
     for (const { category: c, depth } of categoryTree(menu.categories)) {
@@ -176,21 +179,22 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
     });
 
   const applyBump = () => {
-    const pct = parsePercent(percent);
-    if (pct === null) return setPercentProblem(translate('Yüzdeyi sayı olarak yazın (ör. 10 ya da -5).'));
+    const value = mode === 'PERCENT' ? parsePercent(percent) : parseAmount(percent);
+    if (value === null) return setPercentProblem(mode === 'PERCENT' ? translate('Yüzdeyi sayı olarak yazın (ör. 10 ya da -5).') : translate('Tutarı TL olarak yazın (ör. 5 ya da -2,50).'));
     if (!picked.size) return setPercentProblem(translate('Önce fiyatı değişecek ürünleri seçin.'));
-    setPercentProblem(null);
-    setDrafts((prev) => {
-      const next = new Map(prev);
-      for (const id of picked) {
-        const i = byId.get(id);
-        if (!i) continue;
-        const price = next.get(id)?.price;
-        const base = price === undefined ? i.price : kurusOf(price) ?? i.price;
-        updateDraft(next, i, { price: tlInput(applyPercent(base, pct, step)) });
-      }
-      return next;
-    });
+    const next = new Map(drafts);
+    const skipped: string[] = [];
+    for (const id of picked) {
+      const i = byId.get(id);
+      if (!i) continue;
+      const price = next.get(id)?.price;
+      const base = price === undefined ? i.price : kurusOf(price) ?? i.price;
+      const to = mode === 'PERCENT' ? applyPercent(base, value, step) : applyAmount(base, value, step);
+      if (to === null) skipped.push(i.name);
+      else updateDraft(next, i, { price: tlInput(to) });
+    }
+    setDrafts(next);
+    setPercentProblem(skipped.length ? translate('{adet} ürünün fiyatı sıfıra ya da altına ineceği için değişmedi: {urunler}', { adet: skipped.length, urunler: skipped.slice(0, 5).join(', ') + (skipped.length > 5 ? '…' : '') }) : null);
   };
 
   const setCategoryTax = (items: PosMenuItem[], bp: number) =>
@@ -229,18 +233,32 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
           flexWrap="wrap"
           useFlexGap
           role="group"
-          aria-label={translate('Seçili ürünlere yüzde uygula')}
+          aria-label={translate('Seçili ürünlerin fiyatını değiştir')}
         >
           <Typography variant="body2" sx={{ fontWeight: 600 }}>
             {translate('Seçili {adet} ürüne', { adet: picked.size })}
           </Typography>
+          {pickable.length > 0 && (
+            <Button size="small" onClick={() => setPicked(new Set(pickable))} sx={{ minHeight: 40 }}>
+              {translate('Listelenen {adet} ürünü seç', { adet: pickable.length })}
+            </Button>
+          )}
+          {picked.size > 0 && (
+            <Button size="small" onClick={() => setPicked(new Set())} sx={{ minHeight: 40 }}>
+              {translate('Seçimi temizle')}
+            </Button>
+          )}
+          <TextField select size="small" label={translate('Değişiklik türü')} value={mode} onChange={(e) => { setMode(e.target.value as typeof mode); setPercent(''); setPercentProblem(null); }} sx={{ minWidth: 150 }}>
+            <MenuItem value="PERCENT">{translate('Yüzde (%)')}</MenuItem>
+            <MenuItem value="AMOUNT">{translate('Tutar (TL)')}</MenuItem>
+          </TextField>
           <TextField
             size="small"
-            label={translate('Yüzde')}
+            label={mode === 'PERCENT' ? translate('Yüzde') : translate('Tutar')}
             value={percent}
             onChange={(e) => setPercent(e.target.value)}
-            placeholder={translate('10 ya da -5')}
-            slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 7 }, input: { endAdornment: <InputAdornment position="end">%</InputAdornment> } }}
+            placeholder={mode === 'PERCENT' ? translate('10 ya da -5') : translate('5 ya da -2,50')}
+            slotProps={{ htmlInput: { inputMode: 'text', maxLength: 10 }, input: { endAdornment: <InputAdornment position="end">{mode === 'PERCENT' ? '%' : translate('TL')}</InputAdornment> } }}
             sx={{ maxWidth: 140 }}
           />
           <TextField select size="small" label={translate('Yuvarla')} value={step} onChange={(e) => setStep(Number(e.target.value))} sx={{ minWidth: 160 }}>
@@ -389,7 +407,8 @@ function CategoryBlock({
         )
       }
     >
-      <TableContainer>
+      {/* Gizli başlık bu kutuya göre yerleşsin; yoksa telefonda sayfa yana kayar. */}
+      <TableContainer sx={{ position: 'relative' }}>
         <Table size="small" aria-label={translate('{title} ürünleri', { title })}>
           <TableHead>
             <TableRow>

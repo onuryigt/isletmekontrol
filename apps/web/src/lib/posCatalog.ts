@@ -112,6 +112,24 @@ export function applyPercent(price: number, percent: number, step = 1): number {
   return Math.max(0, v);
 }
 
+/** "5", "-2,50 TL" → kuruş (eksi olabilir). Sıfır ya da geçersizse null. */
+export function parseAmount(text: string): number | null {
+  const t = text.trim().replace(/\s*(TL|₺)$/i, '').replace(/^₺\s*/, '').replace(/[−–]/g, '-').replace(',', '.').trim();
+  if (!/^[-+]?\d{1,6}(\.\d{1,2})?$/.test(t)) return null;
+  return Math.round(Number(t) * 100) || null;
+}
+
+/**
+ * Fiyata tutar ekler ve en yakın adıma yuvarlar. Sonuç sıfıra ya da altına
+ * inecekse null: ürün yanlışlıkla bedava olmasın diye fiyat değiştirilmez.
+ */
+export function applyAmount(price: number, amount: number, step = 1): number | null {
+  const raw = price + amount;
+  if (raw <= 0) return null;
+  const s = Math.max(1, Math.round(step));
+  return Math.max(s, Math.round(raw / s) * s);
+}
+
 export interface BulkDraft {
   price: number | null;
   taxRateBp: number | null;
