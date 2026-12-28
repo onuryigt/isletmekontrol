@@ -81,6 +81,21 @@ describe('ödeme yöntemleri (POS-5)', () => {
     else expect(body).not.toHaveProperty('printReceipt');
   });
 
+  it('kayıtlı bahşiş tavanını gösterir ve boşaltınca kaldırır', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/satis-ekrani/odeme-yontemleri', { ...signedIn, routes: routes({
+      'GET /pos/payment-methods': { ...methods, methods: [{ ...methods.methods[0], tipMaxPercent: 12 }] },
+      'PATCH /pos/payment-methods/pm1': { ok: true },
+    }) });
+    await user.click(await screen.findByRole('button', { name: 'Nakit yöntemini düzenle' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const cap = dialog.getByLabelText('Bahşiş üst sınırı (%)');
+    expect(cap).toHaveValue('12');
+    await user.clear(cap);
+    await user.click(dialog.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', '/pos/payment-methods/pm1')[0]?.body).toMatchObject({ tipMaxPercent: null }));
+  });
+
   it('yeni bayraklar gönderilir; kullanılan kısayolun sahibini gösterir ve seçimi engeller', async () => {
     const user = userEvent.setup();
     const { api } = renderApp('/panel/satis-ekrani/odeme-yontemleri', { ...signedIn, routes: routes({ 'POST /pos/payment-methods': reply(201, { id: 'pm3' }) }) });
@@ -105,6 +120,13 @@ describe('ödeme yöntemleri (POS-5)', () => {
     for (const key of ['F2', 'F4', 'F6', 'F7']) expect(screen.queryByRole('option', { name: key })).not.toBeInTheDocument();
     await user.click(await screen.findByRole('option', { name: 'F3' }));
     await user.click(within(dialog).getByRole('switch', { name: 'Bahşiş alınabilir' }));
+    const cap = within(dialog).getByLabelText('Bahşiş üst sınırı (%)');
+    for (const invalid of ['0', '101', '1,5']) {
+      await user.type(cap, invalid);
+      expect(within(dialog).getByRole('button', { name: 'Ekle' })).toBeDisabled();
+      await user.clear(cap);
+    }
+    await user.type(cap, '10');
     await user.click(within(dialog).getByRole('switch', { name: 'Sadakatli adisyonda kullanılabilir' }));
     await user.click(within(dialog).getByRole('button', { name: 'Ekle' }));
     await waitFor(() => expect(api.find('POST', '/pos/payment-methods')).toHaveLength(1));
@@ -114,6 +136,7 @@ describe('ödeme yöntemleri (POS-5)', () => {
       provider: 'PLUXEE',
       shortcutKey: 'F3',
       allowTip: true,
+      tipMaxPercent: 10,
       loyaltyAllowed: false,
       fastPayment: false,
     });

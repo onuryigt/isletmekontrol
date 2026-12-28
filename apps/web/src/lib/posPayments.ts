@@ -70,6 +70,7 @@ export interface MethodPos5 {
   shortcutKey?: string | null;
   loyaltyAllowed?: boolean;
   allowTip?: boolean;
+  tipMaxPercent?: number | null;
 }
 
 /** Kısayol işletmede tekil: aynı tuş başka açık yöntemdeyse onun adı. */

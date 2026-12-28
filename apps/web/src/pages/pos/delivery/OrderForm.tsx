@@ -8,7 +8,9 @@ import { kgText } from '../../../lib/posCatalog';
 import { weighedTotal, needsDialog, itemGroups, itemUnitPrice, optionSelectionFromPicks, setSelectionFromPicks, setUnitPrice } from '../../../lib/posOptions';
 import { ALL, demoImagePosition, filterItems, imageSrc } from '../CatalogPane';
 import './order-entry.css';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { ticketPrices } from '../ticketPrices';
+import { useSharedText } from '../terminalLanguage';
 import { errorText } from '../../../components/common';
 import { fmtMoney } from '../../../lib/format';
 import type { SaleItem, SalePackage } from '../../../lib/pos';
@@ -22,7 +24,7 @@ import { carriers, payments, type Board, type Line } from './types';
 const DELIVERY_NOTE_MAX = 300;
 const deliveryPresets = ['Kapı no', 'Zili çalma', 'Çatal-kaşık istemiyor', 'Kapıya as'];
 
-export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; api: PosApi['delivery']; b: Board; phone: string; done: (id?: string, notice?: string) => void }) {
+export function OrderForm({ api, b, phone, remote, done, orderTypes = [] }: { orderTypes?: string[]; remote: boolean; api: PosApi['delivery']; b: Board; phone: string; done: (id?: string, notice?: string) => void }) {
   const [query, setQuery] = useState('');
   const [op] = useState(newOpId);
   const [customer, setCustomer] = useState<{ id: string; name: string; addressId?: string; address?: string }>();
@@ -33,7 +35,12 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
   const [pay, setPay] = useState('CASH');
   const [cart, setCart] = useState<Line[]>([]);
   const [confirmedOnline, setConfirmedOnline] = useState(false);
-  const [pkg, setPkg] = useState<SalePackage>();
+  const t = useSharedText();
+  const [baseMenu, setPkg] = useState<SalePackage>();
+  const [typeName, setTypeName] = useState('');
+  const types = !platform && b.acceptsTypeName ? orderTypes : [];
+  const invalidType = !!typeName && !types.includes(typeName);
+  const pkg = useMemo(() => baseMenu && ticketPrices(baseMenu, undefined, typeName), [baseMenu, typeName]);
   const [editor, setEditor] = useState<{ item: SaleItem; index?: number }>();
   const [note, setNote] = useState('');
   const noteChoices = deliveryPresets.map(text => ({ text, ...noteChoice(note, text, DELIVERY_NOTE_MAX) }));
@@ -65,7 +72,7 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
   const subtotal = prices.reduce<number>((sum, amount) => sum + (amount ?? 0), 0);
   const manualOnline = !platform && pay === 'ONLINE';
   // An earlier payment cannot be carried to another customer or basket, even at the same total.
-  useEffect(() => { setConfirmedOnline(false); }, [cart, subtotal, channel, customer, pay]);
+  useEffect(() => { setConfirmedOnline(false); }, [cart, subtotal, channel, customer, pay, typeName, invalidType]);
   function add(product: SaleItem) {
     if (product.saleUnit === 'KG' || needsDialog(product)) {
       setEditor({ item: product });
@@ -95,7 +102,7 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
   const sourceAvailable = platform ? sources.includes(platform) : b.branch.phone;
   const courierAvailable = type !== 'DELIVERY' || choices.includes(courier);
   const needsAddress = type === 'DELIVERY' && courier !== 'PLATFORM' && !customer?.addressId;
-  const canSubmit = !needsAddress && sourceAvailable && courierAvailable && !!cart.length && !busy && !!pkg &&
+  const canSubmit = !invalidType && !needsAddress && sourceAvailable && courierAvailable && !!cart.length && !busy && !!pkg &&
     !unavailable && !!pay && (!manualOnline || confirmedOnline);
   if (existing) return <section className="stack card order-entry">
     <h2>Sipariş daha önce kaydedildi</h2>
@@ -130,11 +137,19 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
     </section>
     <div className="dispatch-side stack">
     <div className="order-entry__section stack"><div className="grid">
-      {(sources.length > 0 || platform) && <label>Kaynak<select value={platform} onChange={e => { setPlatform(e.target.value); setCourier(e.target.value ? 'PLATFORM' : 'OWN'); }}>
+      {(sources.length > 0 || platform) && <label>Kaynak<select value={platform} onChange={e => { setTypeName(''); setPlatform(e.target.value); setCourier(e.target.value ? 'PLATFORM' : 'OWN'); }}>
         {!sourceAvailable && <option value={platform} disabled>Kanal kapandı</option>}
         {b.branch.phone && <option value="">Telefon</option>}
         {sources.map(p => <option key={p} value={p}>{b.labels[p]} · deneme</option>)}
       </select></label>}
+      {(types.length > 0 || invalidType) && <label>{t('Sipariş türü', 'Order type')}
+        <select value={typeName} aria-invalid={invalidType} disabled={!!editor}
+          onChange={e => setTypeName(e.target.value)}>
+          <option value="">{t('Standart', 'Standard')}</option>
+          {invalidType && <option value={typeName} disabled>{typeName} · {t('Geçersiz', 'Invalid')}</option>}
+          {types.map(name => <option key={name} value={name}>{name}</option>)}
+        </select>
+      </label>}
       <div role="group" aria-label="Teslim şekli" className="dispatch-type">
         <button type="button" aria-pressed={type === 'DELIVERY'} onClick={() => {
           if (type !== 'DELIVERY' && !customer?.addressId) setCustomer(undefined);
@@ -170,6 +185,7 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
       try {
         const result = await api.post<{ id: string; duplicate: boolean; droppedNotes?: DroppedNote[] }>(platform ? '/pull' : '/orders', {
           clientOpId: op, orderType: type, items: cart, paymentChannel: pay, customerId: customer?.id,
+          ...(typeName && !platform ? { typeName } : {}),
           ...(manualOnline ? { confirmedOnlineKurus: subtotal } : {}),
           addressId: type === 'DELIVERY' ? customer?.addressId : undefined, courier: type === 'DELIVERY' ? courier : undefined,
           note, promisedLocal: f.get('time') || undefined, ...(platform ? { platform, externalId: f.get('external'), productCode: f.get('code') || undefined } : {}),

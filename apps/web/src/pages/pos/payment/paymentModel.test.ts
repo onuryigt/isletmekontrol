@@ -26,6 +26,7 @@ import {
   splitDirect,
   splitPlan,
   splitShare,
+  exceededTipLimit,
   tipFromPercent,
   toggleLine,
 } from './paymentModel';
@@ -89,7 +90,8 @@ describe('tuş takımı', () => {
 describe('bahşiş, para üstü, eksik nakit', () => {
   it('yüzde bahşiş kuruşa yuvarlanır', () => {
     expect(tipFromPercent(15_050, 10)).toBe(1505);
-    expect(tipFromPercent(999, 15)).toBe(150);
+    expect(tipFromPercent(999, 15)).toBe(149);
+    expect(tipFromPercent(2250, 5)).toBe(112);
     expect(tipFromPercent(0, 10)).toBe(0);
   });
 
@@ -149,6 +151,14 @@ describe('kalem bazlı seçim', () => {
 
 describe('yöntemler ve kısayollar', () => {
   const m = (o: Partial<Method>): Method => ({ id: o.kind ?? 'x', kind: 'OTHER', name: 'X', ...o });
+  it('bahşiş tavanı kesirli kuruşu aşağı yuvarlar, sınır dahil ve eski yöntem serbest', () => {
+    const card = m({ allowTip: true, tipMaxPercent: 15 });
+    expect(exceededTipLimit(card, 999, 149)).toBeNull();
+    expect(exceededTipLimit(card, 999, 150)).toBe(149);
+    expect(exceededTipLimit(card, 1, 1)).toBe(0);
+    expect(exceededTipLimit(m({ allowTip: true }), 999, 150)).toBeNull();
+  });
+
   const cash = m({ id: 'cash', kind: 'CASH', name: 'Nakit', fastPayment: true });
   const card = m({ id: 'card', kind: 'CARD', name: 'Kart', fastPayment: true });
   const meal = m({ id: 'meal', kind: 'MEAL_CARD', name: 'Multinet', shortcutKey: 'F5', fastPayment: false });

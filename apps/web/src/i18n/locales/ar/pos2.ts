@@ -362,6 +362,8 @@ const dict: Dictionary = {
   'Bağlı cihaz yoksa ayrı cihazda onaylanan ödeme elle kaydedilebilir. Bağlı cihazın cevabı belirsizse ödeme beklemede kalır.': 'إذا لم يوجد جهاز متصل يمكن تسجيل الدفعة المؤكدة على جهاز منفصل يدويًا. إذا كان رد الجهاز المتصل غير واضح تبقى الدفعة معلّقة.',
   'Bağlı ürün yok.': 'لا توجد منتجات مرتبطة.',
   'Bahşiş': 'إكرامية',
+  'Bahşiş üst sınırı (%)': 'الحد الأقصى للإكرامية (%)',
+  'Her ödeme için 1–100 arası tam sayı girin. Sınır yoksa boş bırakın.': 'أدخل عددًا صحيحًا من 1 إلى 100 لكل دفعة. اترك الحقل فارغًا لعدم فرض حد.',
   'Bahşiş alınabilir': 'يمكن قبول الإكرامية',
   'Bahşiş dağıtımı:': 'توزيع الإكرامية:',
   'Bakiye değişimi': 'تغيّر الرصيد',

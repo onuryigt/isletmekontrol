@@ -515,6 +515,31 @@ describe('masa açılışı ve cihaz ayarları (D3-4, D3-7, C·P3-18)', () => {
   });
 });
 
+it('ürüne özel boy kopyaları tek sayılır, ikinci ürünün adıyla da bulunur', async () => {
+  const toggle = vi.fn().mockResolvedValue(undefined);
+  const menu: SalePackage = {
+    ...pkg,
+    items: pkg.items.slice(0, 2).map((i, index) => ({ ...i, soldOut: false, groupIds: ['boy-' + index] })),
+    optionGroups: [0, 1].map(index => ({
+      id: 'boy-' + index, baseGroupId: 'boy', name: 'Boy', kind: 'PORTION', prompt: null,
+      minSelect: 1, maxSelect: 1, allowRepeat: false,
+      options: [{ id: 'buyuk', name: 'Büyük', priceDelta: 500 + index, isDefault: false, soldOut: true }],
+    })),
+  };
+  render(<CacheProvider value={freshEmotionCache()}><ThemeProvider theme={makeTheme('light')}>
+    <StockOutDialog open pkg={menu} onClose={() => undefined} onToggle={toggle} />
+  </ThemeProvider></CacheProvider>);
+  const dlg = within(await screen.findByRole('dialog', { name: 'Tükenen ürünler' }));
+  const switches = () => dlg.getAllByRole('switch', { name: 'Boy: Büyük tükendi' });
+  expect.soft(switches()).toHaveLength(1);
+  await userEvent.click(dlg.getByRole('tab', { name: 'Tükenenler (1)' }));
+  expect(switches()).toHaveLength(1);
+  await userEvent.type(dlg.getByLabelText('Ürün ya da seçenek ara'), menu.items[1].name);
+  await userEvent.click(dlg.getByRole('switch', { name: 'Boy: Büyük tükendi' }));
+  expect(toggle).toHaveBeenCalledTimes(1);
+  expect(toggle).toHaveBeenCalledWith({ optionId: 'buyuk' }, false, undefined);
+});
+
 it('D3-8: ürün adıyla arama bağlı seçeneği de bulur, bir değişiklik sürerken diğer anahtarlar kilitlenir', async () => {
   const menu: SalePackage = {
     ...pkg,

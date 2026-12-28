@@ -36,9 +36,9 @@ import { ErrorAlert } from '../../../components/common';
 import { StatusBadge } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
 import { kurusOf, tlInput } from '../../../lib/finance';
-import { fmtMoney } from '../../../lib/format';
+import { fmtMoney, fmtNumber } from '../../../lib/format';
 import type { MenuAdmin, OptionGroupAdmin, OptionGroupKind, SetSlotAdmin, StockOptionChoice } from '../../../lib/pos';
-import { groupProblem, marginStatus, netPrice, optionRowProblems, POS_GROUPS_INVALIDATE, POS_SLOTS_INVALIDATE, signedKurusOf, signedTlInput, usePosStockOptions } from '../../../lib/posPanel';
+import { groupProblem, marginStatus, netPrice, optionRowProblems, POS_GROUPS_INVALIDATE, POS_SLOTS_INVALIDATE, signedKurusOf, signedTlInput, TAX_CHOICES, usePosOptionGroups, usePosStockOptions } from '../../../lib/posPanel';
 import { i18nPayload, type Lang } from '../../../lib/posCatalog';
 import { sourceCategoryChoices, sourceItemsOf } from '../../../lib/posOptionPages';
 import { useAccountMutation } from '../../../lib/queries';
@@ -72,6 +72,12 @@ interface OptionRow {
   stockChanged: boolean;
   /** Porsiyon barkodu. */
   barcode: string;
+  /** Seçeneğin kendi KDV oranı; null ürünün oranı. */
+  taxRateBp: number | null;
+  /** Boy çarpanının giriş metni; boş: çarpan yok. */
+  multiplier: string;
+  /** Merkezden ayrı fiyatı olan şubeler. */
+  branchIds: string[];
   /** POS-2b: diğer dillerdeki ad (taslak) ve kayıtlı hali. */
   i18n: Partial<Record<Lang, string>>;
   i18nInitial: Record<string, string>;
@@ -151,13 +157,23 @@ function rowFromOption(o: OptionGroupAdmin['options'][number]): OptionRow {
     stock: o.stock ? { id: o.stock.optionId, label: o.stock.label, cost: o.stock.cost, saleKey: o.saleKey } : null,
     stockChanged: false,
     barcode: o.barcode ?? '',
+    taxRateBp: o.taxRateBp ?? null,
+    multiplier: o.multiplier == null ? '' : String(o.multiplier).replace('.', ','),
+    branchIds: (o.branchPrices ?? []).map((p) => p.branchId),
     i18n: o.nameI18n ?? {},
     i18nInitial: o.nameI18n ?? {},
     sourced: !!o.sourceItemId,
   };
 }
 
-const emptyRow = (): OptionRow => ({ key: newKey(), name: '', price: '', isDefault: false, active: true, stock: null, stockChanged: false, barcode: '', i18n: {}, i18nInitial: {} });
+const emptyRow = (): OptionRow => ({ key: newKey(), name: '', price: '', isDefault: false, active: true, stock: null, stockChanged: false, barcode: '', taxRateBp: null, multiplier: '', branchIds: [], i18n: {}, i18nInitial: {} });
+/** Çarpan metni: boş null, geçersiz NaN. */
+function multiplierOf(text: string, max: number): number | null {
+  const s = text.trim().replace(',', '.');
+  if (!s) return null;
+  const v = /^\d{1,2}(\.\d{1,3})?$/.test(s) ? Number(s) : NaN;
+  return v > 0 && v <= max ? v : NaN;
+}
 const BARCODE_RE = /^[0-9A-Za-z\-.]{3,40}$/;
 
 /** En sık KDV oranı (bağlı ürünlerden; yoksa %10): seçeneğin net ek fiyatı için. */
@@ -167,14 +183,14 @@ function commonTax(menu: MenuAdmin, itemIds: string[]): number {
   return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 1000;
 }
 
-function OptionCostHint({ cost, delta, taxBp }: { cost: number | null; delta: number | null; taxBp: number }) {
+function OptionCostHint({ cost, delta, taxBp, multiplied }: { cost: number | null; delta: number | null; taxBp: number; /** Çarpanlı boyda gelir ürünün fiyatından da gelir; marj burada hesaplanmaz. */ multiplied: boolean }) {
   if (cost === null) return <StatusBadge status="locked" label={translate('Stok maliyeti hesaplanmadı')} />;
   const net = delta !== null && delta > 0 ? netPrice(delta, taxBp) : 0;
   const margin = net > 0 ? Math.round(((net - cost) / net) * 10_000) : null;
   return (
     <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
       <StatusBadge status="ontrack" label={translate('Maliyet {tutar}', { tutar: fmtMoney(cost) })} />
-      {margin !== null ? (
+      {multiplied ? null : margin !== null ? (
         <StatusBadge status={marginStatus(margin)} label={translate('Ek fiyatın marjı %{round}', { round: Math.round(margin / 100) })} />
       ) : cost > 0 ? (
         <StatusBadge status="behind" label={translate('Ücretsiz: maliyet ana ürüne biner')} />
@@ -203,6 +219,8 @@ export function OptionGroupDialog({
   const narrow = useNarrow();
   const businessId = menu.business.id;
   const stockQ = usePosStockOptions(businessId);
+  const caps = usePosOptionGroups(businessId).data;
+  const multiplierMax = caps?.multiplierMax ?? 0;
   const src = group ?? template;
   const [kind, setKind] = useState<OptionGroupKind>(src?.kind ?? 'OPTION');
   const [name, setName] = useState(src?.name ?? '');
@@ -254,6 +272,13 @@ export function OptionGroupDialog({
   const countProblem =
     !portion && multi && ((required && (minN === null || minN < 1 || minN > 50)) || (!unlimited && (maxN === null || maxN < 1 || maxN > 50))) ? translate('En az ve en çok seçim 1 ile 50 arasında bir sayı olmalı.') : null;
   const taxBp = commonTax(menu, itemIds);
+  const canTax = !portion && !!caps?.optionBranchPrices;
+  const canMultiply = portion && multiplierMax > 0;
+  const taxChoices = [...new Set([...TAX_CHOICES, ...(menu.taxGroups ?? []).map((g) => g.rateBp), ...rows.flatMap((r) => (r.taxRateBp === null ? [] : [r.taxRateBp]))])].sort((a, b) => a - b);
+  const taxText = (bp: number) => {
+    const names = (menu.taxGroups ?? []).filter((g) => g.rateBp === bp).map((g) => g.name);
+    return `%${fmtNumber(bp / 100)}${names.length ? ` (${names.join(', ')})` : ''}`;
+  };
 
   const linkable = useMemo(() => menu.items.filter((i) => i.kind !== 'SET' && (!i.archived || itemIds.includes(i.id))), [menu.items, itemIds]);
   const stockChoices = stockQ.data?.options ?? [];
@@ -302,9 +327,10 @@ export function OptionGroupDialog({
     e.preventDefault();
     setTried(true);
     const badBarcode = portion && rows.some((r) => r.barcode.trim() && !BARCODE_RE.test(r.barcode.trim()));
+    const badMultiplier = canMultiply && rows.some((r) => Number.isNaN(multiplierOf(r.multiplier, multiplierMax)));
     // Kaynaklı grupta seçenek sayısı ve zorunluluk, kategorinin ürünleriyle sunucuda denetlenir.
     const whole = sourced ? (name.trim() ? null : translate('Grubun adını yazın.')) : groupProblem(draft);
-    const p = countProblem ?? whole ?? (rowProblems.some((x, i) => x && !ignored(rows[i])) ? translate('İşaretli seçenekleri düzeltin.') : null) ?? (badBarcode ? translate('Barkod 3-40 karakter, rakam ve harf olmalı.') : null);
+    const p = countProblem ?? whole ?? (rowProblems.some((x, i) => x && !ignored(rows[i])) ? translate('İşaretli seçenekleri düzeltin.') : null) ?? (badMultiplier ? translate('İşaretli seçenekleri düzeltin.') : null) ?? (badBarcode ? translate('Barkod 3-40 karakter, rakam ve harf olmalı.') : null);
     setProblem(p);
     if (p) return;
     const options = rows.flatMap((r, i) => (ignored(r) ? [] : [[r, i] as const])).map(([r, i]) => {
@@ -312,6 +338,8 @@ export function OptionGroupDialog({
       if (!r.id && r.stock) o.stockOptionId = r.stock.id;
       if (r.id && r.stockChanged) o.stockOptionId = r.stock?.id ?? null;
       if (portion) o.barcode = r.barcode.trim() || null;
+      if (canTax) o.taxRateBp = r.taxRateBp;
+      if (canMultiply) o.multiplier = multiplierOf(r.multiplier, multiplierMax);
       const names = r.sourced ? null : i18nPayload(r.i18n, r.i18nInitial);
       if (names) o.nameI18n = names;
       return o;
@@ -492,6 +520,9 @@ export function OptionGroupDialog({
                   const priceErr = rowErr && (rowErr.startsWith('Ek fiyat') || rowErr.startsWith('Eksi')) ? rowErr : null;
                   const nameErr = rowErr && !priceErr ? rowErr : null;
                   const label = r.name.trim() || translate('{sira}. seçenek', { sira: idx + 1 });
+                  const times = canMultiply ? multiplierOf(r.multiplier, multiplierMax) : null;
+                  const timesErr = tried && Number.isNaN(times);
+                  const ownBranches = menu.branches.filter((b) => r.branchIds.includes(b.id)).map((b) => b.name);
                   return (
                     <Card key={r.key} component="li" variant="outlined" {...sort.rowProps(r)} aria-label={label} sx={{ p: 1.25, opacity: r.active ? 1 : 0.75, ...draggingSx }}>
                       <Stack direction="row" spacing={1} alignItems="flex-start">
@@ -525,6 +556,38 @@ export function OptionGroupDialog({
                               slotProps={{ htmlInput: { inputMode: portion ? 'text' : 'decimal', maxLength: 14 }, input: { endAdornment: <InputAdornment position="end">{translate('TL')}</InputAdornment> } }}
                               sx={{ flex: 1, minWidth: 130 }}
                             />
+                            {canMultiply && (
+                              <TextField
+                                size="small"
+                                label={translate('Çarpan')}
+                                value={r.multiplier}
+                                onChange={(e) => setRow(r.key, { multiplier: e.target.value })}
+                                placeholder={translate('Örn. 1,5')}
+                                error={timesErr}
+                                helperText={timesErr ? translate('0,001 ile {enCok} arasında, en çok üç ondalık yazın.', { enCok: multiplierMax }) : translate('Boşsa yalnız ek fiyat')}
+                                slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 6, 'aria-label': translate('{etiket}: çarpan', { etiket: label }) } }}
+                                sx={{ flex: 1, minWidth: 130 }}
+                              />
+                            )}
+                            {canTax && (
+                              <TextField
+                                select
+                                size="small"
+                                label={translate('KDV')}
+                                value={r.taxRateBp === null ? '' : String(r.taxRateBp)}
+                                onChange={(e) => setRow(r.key, { taxRateBp: e.target.value === '' ? null : Number(e.target.value) })}
+                                slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true } }}
+                                helperText={r.taxRateBp !== null && menu.taxGroups?.length && !menu.taxGroups.some((g) => g.rateBp === r.taxRateBp) ? translate('Bu oranın KDV grubu yok; grup açılmadan yazar kasaya gönderilemez.') : undefined}
+                                sx={{ flex: 1, minWidth: 150 }}
+                              >
+                                <MenuItem value="">{translate('Ürünün oranı')}</MenuItem>
+                                {taxChoices.map((bp) => (
+                                  <MenuItem key={bp} value={String(bp)}>
+                                    {taxText(bp)}
+                                  </MenuItem>
+                                ))}
+                              </TextField>
+                            )}
                           </Stack>
                           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25} alignItems={{ sm: 'center' }}>
                             <Autocomplete
@@ -580,7 +643,18 @@ export function OptionGroupDialog({
                               </IconButton>
                             </Stack>
                           </Stack>
-                          {r.stock && <OptionCostHint cost={r.stock.cost} delta={parsed[i].priceDelta} taxBp={taxBp} />}
+                          {r.stock && <OptionCostHint cost={r.stock.cost} delta={parsed[i].priceDelta} taxBp={r.taxRateBp ?? taxBp} multiplied={!!times} />}
+                          {!!times && (
+                            <Typography variant="caption" color="text.secondary" component="p" sx={{ m: 0 }}>
+                              {translate('Fiyat: ürünün fiyatı × {carpan}, üstüne ek fiyat. ', { carpan: fmtNumber(times) })}
+                              {r.stock ? translate('Reçete {carpan} ile çarpılır; bağlı stok malzemesi ayrıca bir kez düşer. Stok bağına reçetenin tamamını yazmayın.', { carpan: fmtNumber(times) }) : translate('Reçete de {carpan} ile çarpılır.', { carpan: fmtNumber(times) })}
+                            </Typography>
+                          )}
+                          {ownBranches.length > 0 && (
+                            <Typography variant="caption" color="text.secondary" component="p" sx={{ m: 0 }}>
+                              {translate('Ayrı fiyatı olan şube: {subeler}', { subeler: ownBranches.join(', ') })}
+                            </Typography>
+                          )}
                           {!r.sourced && <I18nFields value={r.i18n} onChange={(v) => setRow(r.key, { i18n: v })} idPrefix={`pos-opt-${r.key}`} label={label} maxLength={80} compact />}
                         </Stack>
                       </Stack>

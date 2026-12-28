@@ -8,6 +8,7 @@
  * Süren bölmede kasiyer başka tutar yazarsa ya da kalem seçerse bölme biter
  * ve bu görünür biçimde söylenir (Kardo sessizce bitirir).
  */
+import { useLanguage } from '../terminalLanguage';
 import { t as translate } from '../../../i18n';
 import { RegisterTextField } from '../RegisterTextField';
 import { useOskOpen } from '../OnScreenKeyboard';
@@ -17,7 +18,7 @@ import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined';
 import CloseIcon from '@mui/icons-material/Close';
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
 import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogContent, DialogTitle, Menu, MenuItem, Stack, Typography, useMediaQuery } from '@mui/material';
-import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { useDs } from '../../../design/ds';
 import { FONT_DISPLAY, registerActions, registerTokens } from '../../../design/tokens';
@@ -49,6 +50,7 @@ import {
   setLineQty,
   SPECIAL_KINDS,
   splitDirect,
+  exceededTipLimit,
   tipAllowed,
   tipFromPercent,
   toggleLine,
@@ -255,12 +257,35 @@ export function PaymentScreen(p: PaymentScreenProps) {
     [payable, p, intent, tip, tipCheck, t],
   );
 
-  const primaryMethod = p.methods[0];
-  const { direct, more } = splitDirect(p.methods);
+  const { t: tr } = useLanguage();
+  const methods = p.methods.map(s => {
+    if (s.disabled || !acceptsTip(s.method, p.settings)) return s;
+    const limit = exceededTipLimit(s.method, intent.amount, tip);
+    if (limit === null) return s;
+    return { ...s, disabled: `${s.method.name} · ${tr('En fazla bahşiş', 'Maximum tip')} ${fmtMoney(limit)}` };
+  });
+  const amountPanel = useRef<HTMLDivElement>(null);
+  const tipGroup = useRef<HTMLDivElement>(null);
+  const paymentButtons = useRef<HTMLDivElement>(null);
+  // Sabit ödeme alanı uyarıyla büyüyebilir. Yalnız bahşiş seçildiğinde
+  // örtülen kısmı kaydır, tutar tuşlarına dönen kasiyerin yerini değiştirme.
+  useLayoutEffect(() => {
+    if (keyboardOpen || (tipPct === null && !tipText)) return;
+    const panel = amountPanel.current;
+    const group = tipGroup.current;
+    const buttons = paymentButtons.current;
+    if (!panel || !group || !buttons) return;
+    const bottom = group.getBoundingClientRect().bottom;
+    const top = buttons.getBoundingClientRect().top;
+    if (bottom > top) panel.scrollTop += Math.ceil(bottom - top);
+  }, [tipPct, tipText, keyboardOpen]);
+
+  const primaryMethod = methods[0];
+  const { direct, more } = splitDirect(methods);
 
   // Klavye: rakamlar, Backspace, Delete, Enter (ilk yöntem), Esc, F-kısayolları.
-  const keyRef = useRef({ press, choose, primaryMethod, fKeys: p.fKeys, methods: p.methods, onClose: p.onClose, suspended: p.suspended || showDetails || !!moreEl || !!tipCheck, nOpen });
-  keyRef.current = { press, choose, primaryMethod, fKeys: p.fKeys, methods: p.methods, onClose: p.onClose, suspended: p.suspended || showDetails || !!moreEl || !!tipCheck, nOpen };
+  const keyRef = useRef({ press, choose, primaryMethod, fKeys: p.fKeys, methods, onClose: p.onClose, suspended: p.suspended || showDetails || !!moreEl || !!tipCheck, nOpen });
+  keyRef.current = { press, choose, primaryMethod, fKeys: p.fKeys, methods, onClose: p.onClose, suspended: p.suspended || showDetails || !!moreEl || !!tipCheck, nOpen };
   useEffect(() => {
     if (!p.open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -468,7 +493,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
           </Box>
 
           {/* Ödeme yöntemleri doğrudan tahsilat başlatabilir. Tutar girişinden sonra göster. */}
-          <Box sx={{ ...panel, display: showDetails ? 'none' : 'block', scrollPaddingBlock: '155px 150px' }}>
+          <Box ref={amountPanel} sx={{ ...panel, display: showDetails ? 'none' : 'block', scrollPaddingBlock: '155px 150px' }}>
             <Stack useFlexGap sx={{ gap: 'clamp(10px, 1.7vh, 18px)', minHeight: '100%', '@media (max-height: 820px)': { gap: 1 } }}>
               {!narrow && <Typography component="h2" sx={heading}>Ödeme al</Typography>}
               {t.status === 'OPEN' && a.paid > 0 && a.pending === 0 && a.remaining === 0 && <PaidOpenWarning />}
@@ -548,7 +573,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
                   )}
 
                   {anyTip && (
-                    <Box role="group" aria-label="Bahşiş">
+                    <Box ref={tipGroup} role="group" aria-label="Bahşiş">
                       <Typography variant="body2" sx={{ fontWeight: 600, color: ds.ink2, mb: 0.5 }}>
                         Bahşiş {tip > 0 ? `· ${fmtMoney(tip)}` : ''}
                       </Typography>
@@ -592,11 +617,16 @@ export function PaymentScreen(p: PaymentScreenProps) {
 
 
                   {p.methods.length ? (
-                    <Box role="group" aria-label="Ödeme yöntemleri" sx={{
+                    <Box ref={paymentButtons} role="group" aria-label="Ödeme yöntemleri" sx={{
                       position: keyboardOpen ? 'static' : 'sticky', bottom: 0, bgcolor: ds.surface, zIndex: 1, pt: 1, mt: 'auto',
                       display: 'grid', gridTemplateColumns: direct.length === 1 ? '1fr' : 'repeat(2, minmax(0,1fr))', gap: 1,
                       '@media (max-height: 540px)': { position: 'static' },
                     }}>
+                      {direct.some(s => s.disabled) && (
+                        <Typography role="status" variant="body2" color="text.secondary" sx={{ gridColumn: '1 / -1', overflowWrap: 'anywhere' }}>
+                          {[...new Set(direct.map(s => s.disabled).filter(Boolean))].join(' · ')}
+                        </Typography>
+                      )}
                       {direct.map((s, i) => methodButton(s, i))}
                       {more.length > 0 && (
                         <>
@@ -631,11 +661,6 @@ export function PaymentScreen(p: PaymentScreenProps) {
                     </Box>
                   ) : (
                     <Alert severity="warning">Ödeme yöntemi tanımlı değil. Panel › Satış ekranı › Ödeme yöntemleri'nden ekleyin.</Alert>
-                  )}
-                  {direct.some((s) => s.disabled) && (
-                    <Typography variant="body2" color="text.secondary">
-                      {direct.find((s) => s.disabled)?.disabled}
-                    </Typography>
                   )}
                 </>
               )}

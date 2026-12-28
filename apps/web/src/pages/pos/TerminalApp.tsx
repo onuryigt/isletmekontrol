@@ -512,13 +512,13 @@ export function TerminalApp({
   if (window.location.pathname === '/satis/paket') {
     return <LanguageScope.Provider value={scope}><OskProvider enabled={settings.onScreenKeyboard} hideSystem={settings.hideSoftKeyboard}>
       <Box sx={{ height: 'var(--rp-screen-height, 100dvh)', display: 'grid', gridTemplateRows: 'minmax(0,1fr) auto' }}>
-        <Box sx={{ overflow: 'auto' }}><DeliveryScreen api={api} onFatal={onFatal} onLock={onLock} membershipId={membershipId} courier={false} /></Box>
+        <Box sx={{ overflow: 'auto' }}><DeliveryScreen orderTypes={settings.orderTypes} api={api} onFatal={onFatal} onLock={onLock} membershipId={membershipId} courier={false} /></Box>
         <TerminalTools api={api} live={live} onFatal={onFatal} delivery onDelivery={() => undefined} onFloor={tableSales ? () => shellNav.go('/satis?ekran=masalar') : undefined} />
       </Box>
     </OskProvider></LanguageScope.Provider>;
   }
   if (window.location.pathname === '/m/kurye') {
-    return <OskProvider enabled={settings.onScreenKeyboard} hideSystem={settings.hideSoftKeyboard}><DeliveryScreen api={api} onFatal={onFatal} onLock={onLock} membershipId={membershipId} courier={window.location.pathname === '/m/kurye'} /></OskProvider>;
+    return <OskProvider enabled={settings.onScreenKeyboard} hideSystem={settings.hideSoftKeyboard}><DeliveryScreen orderTypes={settings.orderTypes} api={api} onFatal={onFatal} onLock={onLock} membershipId={membershipId} courier={window.location.pathname === '/m/kurye'} /></OskProvider>;
   }
 
   return (
@@ -582,7 +582,7 @@ export function TerminalApp({
           <TerminalTools initialTool={firstTool.current} onFloor={goFloor} onPendingTickets={setPendingTickets} api={api} live={live} onFatal={onFatal} />
         </Box>
       ) : (
-        <SaleScreen opsState={opsState} menus={menus} initialTool={firstTool.current}
+        <SaleScreen floor={floorView} refreshFloor={floor.refresh} opsState={opsState} menus={menus} initialTool={firstTool.current}
           onOccupied={setOccupied}
           onTableTicket={setTableTicket}
           key={view.key}

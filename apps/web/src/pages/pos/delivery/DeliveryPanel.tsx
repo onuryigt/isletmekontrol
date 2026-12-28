@@ -8,6 +8,8 @@ import { useSession } from '../../../lib/session';
 import { BranchPicker, NoUnits, usePosBranch } from '../../panel/pos/common';
 import { CallerDevices } from './CallerDevices';
 import { FeedbackForms } from './FeedbackForms';
+import { AppMenuSettings, MenuDraft } from './MenuDraft';
+import { type MenuDraftState, withLive } from './draftContent';
 import { Reconcile } from './Reconcile';
 import { OrderHistory } from './OrderHistory';
 import { PanelAddressBook } from './PanelAddressBook';
@@ -57,7 +59,7 @@ function Section({ branchId, businessId, section }: { branchId: string; business
   if (section === 'rapor') return <Reports api={client} convert={id => api.post('/pos/complaints/' + branchId + '/from-feedback/' + id, {})} />;
   return <>
     {error && <p role="alert">{error}</p>}
-    {section === 'adresler' ? <PanelAddressBook api={client} download={() => download('export')} /> : <Config businessId={businessId} api={client} section={section} download={(card, format) => download('codes', card, format)} upload={async file => {
+    {section === 'adresler' ? <PanelAddressBook api={client} download={() => download('export')} /> : <Config branchId={branchId} businessId={businessId} api={client} section={section} download={(card, format) => download('codes', card, format)} upload={async file => {
         const form = new FormData();
         form.append('file', file);
         return (await api.upload<{ url: string }>(base + '/image', form)).url;
@@ -70,18 +72,33 @@ export function saveNotice(r: unknown): string {
   const draft = (r as { draft?: { number?: number } } | null)?.draft;
   return draft ? translate('Fiyat henüz yayında değil: fiyat versiyonu #{number} taslağına yazıldı. Yayınlamak için Fiyat versiyonları sayfasını açın.', { number: draft.number ?? '' }) : translate('Değişiklikler kaydedildi.');
 }
-function Config({ api, section, download, upload, businessId }: { businessId?: string; api: Client; section: string; download: (card?: string, format?: CodeFormat) => void; upload: (file: File) => Promise<string> }) {
+function Config({ api, section, download, upload, branchId, businessId }: { branchId: string; businessId?: string; api: Client; section: string; download: (card?: string, format?: CodeFormat) => void; upload: (file: File) => Promise<string> }) {
   const { data: p, error, setError, refresh } = useRead<Panel>(api, '');
   const [notice, setNotice] = useState('');
   async function save(path: string, body: unknown) {
     setNotice('');
-    try { const r = await api.post(path, body); await refresh(); setNotice(saveNotice(r)); }
-    catch (e) { setError(errorText(e)); }
+    try {
+      const r = await api.post(path, typeof body === 'function' ? await (body as () => Promise<unknown>)() : body);
+      await refresh();
+      const filled = (r as { filled?: number } | null)?.filled;
+      setNotice(path === '/commission' && filled && Number.isSafeInteger(filled) && filled > 0
+        ? translate('Komisyon kaydedildi. {n} siparişin eksik oranı tamamlandı.', { n: filled }) : saveNotice(r));
+      return true;
+    } catch (e) {
+      setError(errorText(e));
+      return false;
+    }
   }
   if (!p) return error ? <p role="alert">{error}</p> : <Loading />;
   return <>
     {error && <p className="card warn" role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
-    {section === 'menu' ? <MenuSettings businessId={businessId} p={p} save={save} download={download} upload={upload} /> : section === 'fiyatlar' ? <ChannelPrices p={p} save={save} /> : <div className="p7-admin__settings">
+    {section === 'menu' ? <>
+      {p.acceptsMenuDraft && businessId && <MenuDraft key={branchId} p={p} branchId={branchId} businessId={businessId} upload={upload} onPublished={refresh} />}
+      {p.acceptsAppSettings && p.priceSources && <AppMenuSettings branchId={branchId} priceSources={p.priceSources} />}
+      <MenuSettings businessId={businessId} p={p} switchesOnly={!!p.acceptsMenuDraft && !!businessId} download={download} upload={upload}
+        // İçerik başka ekranda yayımlanmış olabilir: anahtarlar o anki içerikle kaydedilir.
+        save={(path, body) => save(path, p.acceptsMenuDraft && businessId ? async () => withLive(body as Record<string, unknown>, (await api.get<MenuDraftState>('/qr-menu/draft')).live) : body)} />
+    </> : section === 'fiyatlar' ? <ChannelPrices p={p} save={save} /> : <div className="p7-admin__settings">
       <div className="stack">
         <BranchSettings p={p} save={save} />
         <CallerDevices api={api} enabled={p.branch.phone} />
@@ -146,7 +163,10 @@ export function OrdersPanel({ api, download }: { api: Client; download?: (from: 
         <p className="hint">{translate('Sipariş payı, seçilen tarihlerde oluşturulan tüm siparişlere göre hesaplanır. Brüt ciro yalnızca teslim edilen siparişleri kapsar. İadeler düşülmemiştir. Bu rapor platform ödemesini doğrulamaz.')}</p>
         <div className="scroll" role="region" aria-label={translate('Kanal performansı')} tabIndex={0}>
           <table><thead><tr>{[translate('Kanal'), translate('Adet'), translate('Sipariş payı'), translate('İade öncesi brüt ciro'), translate('Tahmini komisyon'), translate('Tahmini net ciro'), translate('Tahmini kâr'), translate('Kabul (sn)'), translate('Ret'), translate('İptal|sayı'), translate('İptal oranı')].map(t => <th key={t}>{t}</th>)}</tr></thead>
-            <tbody>{b.channels?.map(c => <tr key={c.channel}><td>{translate(b.labels[c.channel])}</td><td>{c.count}</td><td>{fmtPct(c.shareBp / 100, 2)}</td><td>{fmtMoney(c.gross)}</td><td>{fmtMoney(c.commission)}</td><td>{fmtMoney(c.net)}</td><td>{c.profit == null ? translate('Maliyet eksik') : fmtMoney(c.profit)}</td><td>{c.acceptSeconds ?? '—'}</td><td>{c.rejected}</td><td>{c.cancelled}</td><td>{fmtPct(c.cancelBp / 100, 2)}</td></tr>)}</tbody>
+            <tbody>{b.channels?.map(c => {
+              const missing = !!c.commissionMissing || c.commission == null || c.net == null;
+              return <tr key={c.channel}><td>{translate(b.labels[c.channel])}</td><td>{c.count}</td><td>{fmtPct(c.shareBp / 100, 2)}</td><td>{fmtMoney(c.gross)}</td><td>{missing ? (c.commissionMissing ? translate('{n} siparişte oran eksik', { n: c.commissionMissing }) : translate('Oran girilmedi')) : fmtMoney(c.commission!)}</td>
+                <td>{missing ? '—' : fmtMoney(c.net!)}</td><td>{missing ? '—' : c.profit == null ? translate('Maliyet eksik') : fmtMoney(c.profit)}</td><td>{c.acceptSeconds ?? '—'}</td><td>{c.rejected}</td><td>{c.cancelled}</td><td>{fmtPct(c.cancelBp / 100, 2)}</td></tr>; })}</tbody>
           </table>
         </div>
         <small>{translate('Tahmini net ciro için brüt cirodan kanal komisyonu düşülür. Tahmini kâr için ayrıca KDV ve reçete maliyeti düşülür.')}</small>

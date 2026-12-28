@@ -194,7 +194,7 @@ function Decision({ o, b, api, refresh, onFatal }: { o: Order; b: Board; refresh
   </>;
 }
 
-export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId }: Props & { onLock: () => void; courier: boolean; membershipId: string }) {
+export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId, orderTypes }: Props & { orderTypes?: string[]; onLock: () => void; courier: boolean; membershipId: string }) {
   const ds = useDs();
   const register = useRegister();
   const { data: b, refresh, tryRefresh, readLatest, error, setError, tabs, list, order, pagination, select } = useBoard(api.delivery, true, onFatal, courier);
@@ -249,7 +249,7 @@ export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId }: 
       {b.branch.assign && <CourierShifts key={membershipId} board={b} api={api.delivery} courier={courier}
         membershipId={membershipId} visible={shifts && form === undefined} stale={!!error}
         onFatal={onFatal} readLatest={readLatest} />}
-      {form !== undefined && <OrderForm key={form + remote} remote={remote} api={api.delivery} b={b} phone={form} done={(id, info) => { setRemote(false); setForm(undefined); setNotice(info); if (id) { select(id); void refresh(); } }} />}
+      {form !== undefined && <OrderForm orderTypes={orderTypes} key={form + remote} remote={remote} api={api.delivery} b={b} phone={form} done={(id, info) => { setRemote(false); setForm(undefined); setNotice(info); if (id) { select(id); void refresh(); } }} />}
       {form === undefined && (courier ? <><div className="delivery-filters">{tabs}</div>{b.orders.filter(o => mine && o.shiftId === mine.id).map(detail)}{pagination}</> : <>
         <div className="delivery-filters">{tabs}</div>
         {!b.counts.ALL ? <section className="delivery-empty-state">

@@ -972,6 +972,8 @@ describe('ana kasa: kilit ekranı, anahtar dönemi, sözleşme', () => {
       { type: 'SET_TICKET_NOTE', ticketNote: null },
       { type: 'SET_INFO', guestCount: null, customerName: null },
       { type: 'SET_INFO', guestCount: 4 },
+      { type: 'SET_INFO', typeName: 'Üye' },
+      { type: 'SET_INFO', typeName: null },
       { type: 'SET_STAGE', stage: 'BILL' },
       { type: 'DISCARD' },
       { type: 'SEND', lineIds: [L], holdCourses: false },
@@ -1776,4 +1778,27 @@ describe('ikinci kasanın ekranı yeniden kurulurken geciken ana kasa yanıtı',
     for (let i = 0; i < 4; i++) await eski.ilerlet();
     expect(k.kuyruk()).toEqual([]);
   });
+});
+
+it.each([false, true])('tür komutu eski ana kasaya gitmez, diğer masayı durdurmaz (destek %s)', async supported => {
+  const { hub, client, clock, sent } = await pair();
+  const first = uuid(), second = uuid();
+  await client.engine.enqueue(entry({ kind: 'OPEN', ticketId: first, open: { id: first } }));
+  const selection = await client.engine.enqueue(entry({ ticketId: first, cmd: { type: 'SET_INFO', typeName: 'Üye' } }));
+  await client.engine.enqueue(entry({ ticketId: first, cmd: { type: 'ADD_ITEM', menuItemId: 'latte' } }));
+  await client.engine.enqueue(entry({ kind: 'OPEN', ticketId: second, open: { id: second } }));
+  await client.engine.enqueue(entry({ ticketId: second, cmd: { type: 'ADD_ITEM', menuItemId: 'latte' } }));
+  feed(client, hub, clock);
+  if (!supported) {
+    const legacy = JSON.parse(client.store.getItem(HUB_KEYS.relayState)!);
+    delete legacy.hub.orderTypes;
+    client.store.setItem(HUB_KEYS.relayState, JSON.stringify(legacy));
+  }
+  await client.link.slow();
+  expect(client.link.route).toBe('hub');
+  expect(client.link.snapshot().light).toBe('green');
+  expect(sent.filter(r => r.entry.ticketId === first).map(r => r.entry.cmd?.type ?? 'OPEN'))
+    .toEqual(supported ? ['OPEN', 'SET_INFO', 'ADD_ITEM'] : ['OPEN']);
+  expect(sent.filter(r => r.entry.ticketId === second).map(r => r.entry.cmd?.type ?? 'OPEN')).toEqual(['OPEN', 'ADD_ITEM']);
+  if (!supported) expect(client.outbox.byOp(selection.opId)?.relay).toBeUndefined();
 });

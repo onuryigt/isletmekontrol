@@ -12,12 +12,12 @@ import { Fragment, useState } from 'react';
 
 import { StatusBadge } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
-import { AFTER_ORDER_LABEL, AFTER_PAYMENT_LABEL, AUTO_LOCK_CHOICES, autoLockText, DEFAULT_PAYMENT_AMOUNT_LABEL, LAYOUT_LABEL, type PosSettingsValues, SETTING_META, type SettingKey, START_PAGE_LABEL } from '../../../lib/posFloor';
+import { AFTER_ORDER_LABEL, AFTER_PAYMENT_LABEL, AUTO_LOCK_CHOICES, autoLockText, DEFAULT_PAYMENT_AMOUNT_LABEL, isMobileTipKey, LAYOUT_LABEL, MOBILE_TIP_KEYS, MOBILE_TIP_KIND_LABEL, type PosSettingsValues, SETTING_META, type SettingKey, START_PAGE_LABEL } from '../../../lib/posFloor';
 import { COLOR_BASE_LABEL, PRINT_LINKS, STALE_CHOICES, staleText } from '../../../lib/posFloor';
 import { canSell, POS_LANGUAGES, type TerminalRole } from '../../../lib/posFloor';
 import { languageNames } from '../../pos/terminalLanguage';
 import { ColorRulesEditor, ColorSwatch } from './ColorRulesEditor';
-import { dropKey, type Layer, parseTipPresets, setKey, valueText } from './settingsLayers';
+import { dropKey, type Layer, mobileTipValues, parseTipPresets, setKey, valueText, withValidTip } from './settingsLayers';
 import { t as translate, tx } from '../../../i18n';
 
 /** Üst katman: işletme ayarında varsayılan, profilde işletme, terminalde profil (ya da profilsizse işletme). */
@@ -82,14 +82,15 @@ export function SettingsEditor({
   const [query, search] = useState('');
   const [onlyOwn, toggleOwn] = useState(false);
   const match = (s: string) => s.toLocaleLowerCase('tr').includes(query.trim().toLocaleLowerCase('tr'));
-  const visible = SETTING_META.filter(m => (m.key === 'openingPresets' ? known?.has(m.key) : !known || known.has(m.key)) &&
+  const value = <K extends SettingKey>(k: K): PosSettingsValues[K] => (k in layer ? (layer[k] as PosSettingsValues[K]) : inherited[k]);
+  const visible = SETTING_META.filter(m => (m.key === 'openingPresets' || isMobileTipKey(m.key) ? known?.has(m.key) : !known || known.has(m.key)) &&
     (m.key !== 'marketplaceWatch' || (terminalRole && canSell(terminalRole))) &&
-    (parent === 'default' || !['mobileTips', 'breakQr', 'averageExcludesAccountAndTreat'].includes(m.key)) &&
+    (parent === 'default' || !['mobileTips', ...MOBILE_TIP_KEYS, 'breakQr', 'averageExcludesAccountAndTreat'].includes(m.key)) &&
+    (m.key !== 'mobileTipAmounts' || value('mobileTipKind') === 'AMOUNT') &&
     ((m.key === 'tipPresets' && tips.problem) || ((!onlyOwn || m.key in layer) && match([m.group, m.label, m.hint].join(' ')))));
   const printRows = PRINT_LINKS.filter(m => !onlyOwn && match([m.group, m.label, m.hint].join(' ')));
 
-  const value = <K extends SettingKey>(k: K): PosSettingsValues[K] => (k in layer ? (layer[k] as PosSettingsValues[K]) : inherited[k]);
-  const set = <K extends SettingKey>(k: K, v: PosSettingsValues[K]) => onChange(setKey(layer, k, v, inherited));
+  const set = <K extends SettingKey>(k: K, v: PosSettingsValues[K]) => onChange(withValidTip(setKey(layer, k, v, inherited), inherited));
 
   const control = (k: SettingKey, label: string) => {
     switch (k) {
@@ -150,11 +151,24 @@ export function SettingsEditor({
       case 'defaultPaymentAmount':
         return <EnumField label={label} value={value('defaultPaymentAmount')} options={DEFAULT_PAYMENT_AMOUNT_LABEL} disabled={disabled} onChange={(v) => set('defaultPaymentAmount', v)} />;
       case 'openingPresets':
-        return <OpeningAmounts label={label} value={value(k) ?? []} disabled={disabled} onChange={amounts => set(k, amounts)} />;
+        return <AmountList label={label} value={value(k) ?? []} count={6} max={2_000_000_000} problem={translate('Açılış kasası geçerli bir tutar olmalı.')} disabled={disabled} onChange={amounts => set(k, amounts)} />;
+      case 'mobileTipKind':
+        return <EnumField label={label} value={value(k)} options={MOBILE_TIP_KIND_LABEL} disabled={disabled} onChange={(v) => set(k, v)} />;
+      case 'mobileTipAmounts':
+        return <AmountList label={label} value={value(k)} count={5} min={1} max={1_000_000} problem={translate('Bahşiş tutarı 0,01 ile 10.000 arasında olmalı.')} disabled={disabled} onChange={amounts => set(k, amounts)} />;
+      case 'mobileTipDefault': {
+        const options = mobileTipValues({ ...inherited, ...layer });
+        return (
+          <TextField select size="small" label={label} value={value(k) ?? ''} disabled={disabled} onChange={(e) => set(k, e.target.value === '' ? null : Number(e.target.value))} slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true } }} sx={{ minWidth: 'min(100%, 200px)', maxWidth: '100%' }}>
+            <MenuItem value="">{translate('Seçimsiz')}</MenuItem>
+            {options.map((v) => <MenuItem key={v} value={v}>{value('mobileTipKind') === 'AMOUNT' ? decimal(v) : `%${v}`}</MenuItem>)}
+          </TextField>
+        );
+      }
       case 'tipPresets':
         return <TipPresetsField tips={tips} label={label} value={value('tipPresets') ?? []} disabled={disabled} onChange={(v) => set('tipPresets', v)} />;
       default: {
-        const bk = k as Exclude<SettingKey, 'startPage' | 'afterOrder' | 'afterPayment' | 'layout' | 'autoLockSec' | 'colorRules' | 'colorBase' | 'staleMinutes' | 'defaultPaymentAmount' | 'tipPresets' | 'openingPresets'>;
+        const bk = k as Exclude<SettingKey, 'startPage' | 'afterOrder' | 'afterPayment' | 'layout' | 'autoLockSec' | 'colorRules' | 'colorBase' | 'staleMinutes' | 'defaultPaymentAmount' | 'tipPresets' | 'openingPresets' | (typeof MOBILE_TIP_KEYS)[number]>;
         return <FormControlLabel control={<Switch checked={!!value(bk)} disabled={disabled} onChange={(e) => set(bk, e.target.checked)} />} label={label} sx={{ mr: 0 }} />;
       }
     }
@@ -206,7 +220,7 @@ export function SettingsEditor({
                           {!own && parent === 'default' ? translate('Varsayılan') : `${translate(origin.from)}: ${valueText(m.key, parentValue)}`}
                         </Typography>
                         {own && (
-                          <Button size="small" disabled={disabled} onClick={() => { if (m.key === 'tipPresets') tips.setText(undefined); onChange(dropKey(layer, m.key)); }} aria-label={`${translate(m.label)}: ${translate(origin.reset)}`}>
+                          <Button size="small" disabled={disabled} onClick={() => { if (m.key === 'tipPresets') tips.setText(undefined); onChange(withValidTip(dropKey(layer, m.key), inherited)); }} aria-label={`${translate(m.label)}: ${translate(origin.reset)}`}>
                             {translate(origin.reset)}
                           </Button>
                         )}
@@ -247,26 +261,26 @@ function ColorRulesDots({ rules }: { rules: PosSettingsValues['colorRules'] }) {
   );
 }
 
-/** POS-5: bahşiş yüzdeleri; yazarken denetlenir, geçerliyse katmana yazılır. */
-function OpeningAmounts({ label, value, onChange, disabled }: { label: string; value: number[]; onChange(v: number[]): void; disabled?: boolean }) {
+/** Açılış kasası ve bahşiş tutarları: tek tek eklenen, sıralı kuruş listesi. */
+function AmountList({ label, value, count, min = 0, max, problem, onChange, disabled }: { label: string; value: number[]; count: number; min?: number; max: number; problem: string; onChange(v: number[]): void; disabled?: boolean }) {
   const [text, setText] = useState('');
   const amount = /^\d+([,.]\d{1,2})?$/.test(text) ? kurus(text) : null;
-  const invalid = amount === null || amount > 2_000_000_000;
+  const invalid = amount === null || amount < min || amount > max;
   const duplicate = amount !== null && value.includes(amount);
   const add = () => {
-    if (disabled || invalid || duplicate || value.length >= 6) return;
+    if (disabled || invalid || duplicate || value.length >= count) return;
     onChange([...value, amount].sort((a, b) => a - b));
     setText('');
   };
   return <Stack spacing={1} sx={{ maxWidth: '100%' }}>
     <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1}>
       <TextField size="small" label={label} value={text} placeholder="500,00"
-        onChange={e => setText(e.target.value.trim())} disabled={disabled || value.length >= 6}
+        onChange={e => setText(e.target.value.trim())} disabled={disabled || value.length >= count}
         onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); add(); } }}
         error={!!text && (invalid || duplicate)}
-        helperText={text && invalid ? translate('Açılış kasası geçerli bir tutar olmalı.') : value.length + ' / 6'}
+        helperText={text && invalid ? problem : `${value.length} / ${count}`}
         slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 11 } }} />
-      <Button onClick={add} disabled={disabled || invalid || duplicate || value.length >= 6}
+      <Button onClick={add} disabled={disabled || invalid || duplicate || value.length >= count}
         aria-label={label + ' · ' + translate('Ekle')}>{translate('Ekle')}</Button>
     </Stack>
     <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1}>
@@ -277,6 +291,7 @@ function OpeningAmounts({ label, value, onChange, disabled }: { label: string; v
   </Stack>;
 }
 
+/** POS-5: bahşiş yüzdeleri; yazarken denetlenir, geçerliyse katmana yazılır. */
 function TipPresetsField({ tips, label, value, onChange, disabled }: { tips: ReturnType<typeof useTipDraft>; label: string; value: number[]; onChange(v: number[]): void; disabled?: boolean }) {
   const { text, setText, problem } = tips;
   return (

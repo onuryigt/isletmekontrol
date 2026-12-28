@@ -14,7 +14,7 @@ const CHIP_LABELS: Record<string, string> = {
   orderType: tx('Satış türü'), groupId: tx('Rapor grubu'), products: tx('Ürünler'), product: tx('Ürün'), optionGroups: tx('Seçim grupları'), minQty: tx('En az adet'), q: tx('Ara'),
   line: tx('Kalem türü'), state: tx('Fiş durumu'), platform: tx('Platform'), segment: tx('Kanal'), excludeStaff: tx('Çalışan satışları hariç'), deleted: tx('Silindi'),
   treated: tx('İkram'), discounted: tx('İndirim'), waste: tx('Atık'), unposted: tx('Masaya eklenmedi'), approved: tx('Onaylandı'), unknownKitchen: tx('Gönderim bilgisi yok'),
-  discountLabel: tx('İndirim'), usage: tx('Dönem kullanımı'), regions: tx('Bölge'), formats: tx('Şube formatı'), excludeBranches: tx('Rapordan çıkarılan'), amountMin: tx('Tutar'), amountMax: tx('Üst tutar'),
+  discountLabel: tx('İndirim'), usage: tx('Dönem kullanımı'), cost: tx('Maliyet ve kâr'), regions: tx('Bölge'), formats: tx('Şube formatı'), excludeBranches: tx('Rapordan çıkarılan'), amountMin: tx('Tutar'), amountMax: tx('Üst tutar'),
   ...Object.fromEntries(SALE_MARKS.map((m) => [m.key, m.label])),
 };
 export const amountText = (kurus: string) => (Number(kurus) / 100).toLocaleString(currentLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 });

@@ -74,6 +74,7 @@ export function publicHubInfo(h: NonNullable<HubAssignment['hub']>): HubInfo {
 }
 
 export interface HubSnapshot {
+  orderTypes?: true;
   role: 'none' | 'hub' | 'client';
   /** Ana kasanın adı (istemcide) ya da bu kasanın adı (ana kasada). */
   hubName: string | null;
@@ -135,7 +136,7 @@ export interface HubLinkDeps {
   localTicket: (e: OutboxEntry) => Ticket & { tempNumber?: number };
   itemName: (id: string) => string | undefined;
   /** Ana kasa: kendi menü paketi (başka cihazın kalemlerini tamamlamak için; yoksa yalın). */
-  menu?: (table: boolean) => HubMenu | undefined;
+  menu?: (table: boolean, tableId?: string | null) => HubMenu | undefined;
   /** Ana kasa: eşitleyicinin bildiği geçici kalem → sunucu kalemi. */
   lineAlias?: (tmp: string) => string | undefined;
   /** İstemci: ana kasa kaydı reddetti (kalıcı, görünür kayıt). */
@@ -225,6 +226,10 @@ export class HubLink {
     return this.info?.role ?? 'none';
   }
 
+  get lacksOrderTypes(): boolean {
+    return this.role === 'client' && this.mirror.hub?.orderTypes !== true;
+  }
+
   get route(): HubRoute | null {
     return this.info?.role === 'client' ? this.routeNow : null;
   }
@@ -249,6 +254,7 @@ export class HubLink {
       ? NONE
       : {
           role: this.info.role,
+          ...(client && !this.lacksOrderTypes ? { orderTypes: true as const } : {}),
           hubName: this.info.name,
           light: client ? this.liveness.light(n) : null,
           route: client ? this.routeNow : null,
@@ -496,7 +502,7 @@ export class HubLink {
     const open = entries.find((e) => e.kind === 'OPEN');
     const base = this.d.knownTicket(id) ?? (open ? this.d.localTicket(open) : undefined);
     if (!base) return null;
-    const menu = this.d.menu?.(!!base.tableId);
+    const menu = this.d.menu?.(!!base.tableId, base.tableId);
     const view = hubView(base, entries.filter((e) => e.kind === 'COMMAND'), this.d.itemName, menu);
     if (view.open && requiresOnlinePrice(menu?.pricing)) {
       view.ticket.priceIncomplete = true;
@@ -523,6 +529,7 @@ export class HubLink {
     this.published = new Set(views.filter((v) => v.open).map((v) => v.ticket.id));
     const relayed = this.d.outbox.entries().filter((e) => e.relayed);
     server.state.setStatus({
+      orderTypes: true,
       ...(this.d.cloudPayment ? { cloudReservations: true as const, chargeNotice: true as const, onlineNotice: true as const, onlineHold: true as const, settlementProof: true as const } : {}),
       cloud: this.d.cloudReachable() ? 'online' : 'offline',
       pending: relayed.filter((e) => e.state !== 'conflict').length,
@@ -720,7 +727,7 @@ export class HubLink {
     if (!base) return nothing;
     // Bu gönderimden önceki kayıtlarla adisyon: önceki gönderimlerin kalemleri basılmış sayılır.
     const before = all.filter((x) => x.kind === 'COMMAND' && x.opId !== e.opId && (!stored || x.seq < stored.seq));
-    const view = hubView(base, before, this.d.itemName, this.d.menu?.(!!base.tableId));
+    const view = hubView(base, before, this.d.itemName, this.d.menu?.(!!base.tableId, base.tableId));
     const only = cmd.lineIds?.length ? new Set(cmd.lineIds) : null;
     // Sunucudaki kalemlerin mutfak durumu bilinmez (§22): yalnız kesintide eklenenler.
     const fresh = view.ticket.lines.filter((l) => !l.sent && isTmpLine(l.id) && (!only || only.has(l.id))).map(kitchenLine);
@@ -847,7 +854,7 @@ export class HubLink {
     const who = [e.origin?.terminalName, e.staffName].filter(Boolean).join(' · ');
     if (!base) return release({ by: 'none', done: true, marks: [], missed: [] });
     const before = all.filter((x) => x.kind === 'COMMAND' && x.seq < e.seq);
-    const view = hubView(base, before, this.d.itemName, this.d.menu?.(!!base.tableId));
+    const view = hubView(base, before, this.d.itemName, this.d.menu?.(!!base.tableId, base.tableId));
     // Fiyatı bilemeyen ana kasa tahminî fiş basmasın. Bulut eşitlemesinde kesin tutar kullanılacak.
     if (view.ticket.priceIncomplete) return release({ by: 'none', done: true, marks: [], missed: [] });
     const label = view.ticket.label;
@@ -1043,6 +1050,11 @@ export class HubLink {
       if (stopped.has(e.ticketId)) continue;
       if (e.relay?.relayState === 'relayed') continue;
       if (e.hubPrint?.state === 'printing' || this.printing.has(e.opId) || e.state !== 'queued' || !relayable(e)) {
+        stopped.add(e.ticketId);
+        continue;
+      }
+      // Eski ana kasaya geçildiyse bu adisyonu buluta bırak. Diğer masalar devam eder.
+      if (this.lacksOrderTypes && e.cmd?.type === 'SET_INFO' && e.cmd.typeName !== undefined) {
         stopped.add(e.ticketId);
         continue;
       }
