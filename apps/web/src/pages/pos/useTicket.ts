@@ -181,7 +181,7 @@ export function useTicket(
 
   // ---- Sunucu kararı isteyen komutlar: bellekteki sıra, yalnız çevrimiçi ----
   const queueRef = useRef<CommandQueue | null>(null);
-  const openingRef = useRef<Promise<string> | null>(null);
+  const openings = useRef(new Map<string | null, Promise<string>>());
   const directQueue = useCallback((): CommandQueue => {
     const cur = serverRef.current && !serverRef.current.localOnly ? serverRef.current : null;
     let q = queueRef.current;
@@ -353,11 +353,19 @@ export function useTicket(
       if (cmd.type === 'REMOVE_LINE' && !mergedLine && isTmpLine(lineId) && (await rt.engine.cancelQueuedAdd(lineId))) return optimisticNow();
 
       let tid = idRef.current;
-      if (!tid) {
-        // Hızlı satış: adisyon ilk komutla açılır (istemci kimliğiyle); art arda dokunuşta tek açılış.
-        openingRef.current ??= (async () => {
+      // Boş satışta kimlik henüz yok. Kimlik atandıktan sonra yalnız o
+      // adisyonun dokunuşları açılışın kalıcı kaydını bekler.
+      const pending = openings.current.get(tid);
+      if (pending) {
+        tid = await pending;
+      } else if (!tid) {
+        const opening: Promise<string> = Promise.resolve().then(async () => {
           const open = await rt.newOpenEntry({}, offline);
-          setTicketId(open.ticketId);
+          openings.current.set(open.ticketId, opening);
+          if (openings.current.get(null) === opening) {
+            openings.current.delete(null);
+            setTicketId(open.ticketId);
+          }
           try {
             const { stored, outcome } = await submit(open);
             outcome.catch(() => undefined); // hata komutun sonucuyla da gelir
@@ -365,12 +373,15 @@ export function useTicket(
           } catch (err) {
             if (idRef.current === open.ticketId) setTicketId(null);
             throw err;
+          } finally {
+            openings.current.delete(open.ticketId);
           }
           return open.ticketId;
-        })().finally(() => {
-          openingRef.current = null;
+        }).finally(() => {
+          if (openings.current.get(null) === opening) openings.current.delete(null);
         });
-        tid = await openingRef.current;
+        openings.current.set(null, opening);
+        tid = await opening;
       }
       tid = rt.engine.ticketAlias(tid);
       const line = lineId ? optimisticNow().lines.find((l) => l.id === lineId) : undefined;
@@ -1008,6 +1019,7 @@ export function useTicket(
     (ticket: Ticket | null) => {
       const shown = ticket && !(ticket as LocalTicket).localOnly ? rt.beforeOwnOps(ticket) : ticket;
       if (ticket && !(ticket as LocalTicket).localOnly) rt.noteTicket(ticket);
+      openings.current.delete(null);
       setTicketId(ticket?.id ?? null);
       serverRef.current = shown;
       setServer(shown);
