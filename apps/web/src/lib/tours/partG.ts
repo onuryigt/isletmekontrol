@@ -31,11 +31,11 @@ export const PART_G_TOURS: TourDef[] = [
     ],
   },
   {
-    key: 'g-urun-etiketleri', path: POS6_PATHS.labels, title: tx('Ürün etiketleri'), section: tx('POS ayarları'),
+    key: 'g-urun-etiketleri', path: POS6_PATHS.labels, title: tx('Barkod etiketleri'), section: tx('POS ayarları'),
     permission: 'POS_MANAGE',
     summary: tx('Barkod ve fiyat etiketlerini PDF olarak indirin ya da etiket yazıcısından basın.'),
     steps: [
-      { target: TITLE, title: tx('Ürün etiketleri'), text: tx('Satış kataloğundaki ürünler için barkodlu fiyat etiketi hazırlayın.') },
+      { target: TITLE, title: tx('Barkod etiketleri'), text: tx('Satış kataloğundaki ürünler için barkodlu fiyat etiketi hazırlayın.') },
       { target: anchor('g-urun-etiket-bolum'), optional: true, title: tx('Ölçü ve alanlar'), text: tx('A4 (3 × 8) ya da 60 × 40 mm ölçüsünü seçin; etikette ad, KDV dahil fiyat, birim fiyat ve barkodun görünüp görünmeyeceğini işaretleyin.') },
       { target: anchor('g-urun-etiket-degisen'), optional: true, title: tx('Ürünleri seçin'), text: tx('Fiyatı değişenleri tek düğmeyle seçin, ürün arayın ya da barkod listesi yapıştırın. Seçilen ürünlerin adedini satırdan değiştirin.') },
       { target: anchor('g-urun-etiket-pdf'), optional: true, title: tx('İndirin ya da yazdırın'), text: tx('PDF indirin ya da bir etiket yazıcısı seçip etkin şablonla yazdırın. Bir seferde en çok 500 ürün ve 1000 etiket seçilebilir.') },

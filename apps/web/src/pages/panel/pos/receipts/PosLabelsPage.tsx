@@ -7,7 +7,7 @@ import { Check, Count, KitchenPanel, Pick, Row, Section, names, useRead, useSave
 import { t } from '../../../../i18n';
 
 export function PosLabelsPage() {
-  return <KitchenPanel title={t('Ürün etiketleri')}>{p => <Labels key={p.branchId} {...p} />}</KitchenPanel>;
+  return <KitchenPanel title={t('Barkod etiketleri')}>{p => <Labels key={p.branchId} {...p} />}</KitchenPanel>;
 }
 function Labels({ branchId, businessId }: BranchProps) {
   const menu = usePosMenu(businessId);

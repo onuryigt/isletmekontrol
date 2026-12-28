@@ -119,6 +119,28 @@ describe('ürün etiketleri', () => {
     await waitFor(() => expect(api.find('PATCH', `/pos/item-tags/${VEGAN}`)[0]?.body).toEqual({ nameI18n: { en: 'Vegan', de: 'Vegan', ru: 'Веган' } }));
   });
 
+  it('ad ya da grup değişince eski anlamdaki çeviri yeni adın altında kalmaz', async () => {
+    const user = userEvent.setup();
+    const eski = tag(VEGAN, 'Glutensiz', { group: 'Beslenme', nameI18n: { en: 'Gluten-free', de: 'Glutenfrei' }, groupI18n: { en: 'Dietary' } });
+    const { api } = open('etiketler', { 'GET /pos/item-tags': tags({ tags: [eski] }), [`PATCH /pos/item-tags/${VEGAN}`]: eski });
+    await user.click(await screen.findByRole('button', { name: 'Glutensiz etiketini düzenle' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Etiketi düzenle' }));
+    const name = dialog.getByRole('textbox', { name: /Etiket adı/ });
+    await user.click(dialog.getByRole('button', { name: /Etiket adı: diğer diller/ }));
+    fireEvent.change(dialog.getByRole('textbox', { name: 'Rusça ad' }), { target: { value: 'Без лактозы' } });
+    fireEvent.change(name, { target: { value: 'Laktozsuz' } });
+    expect(dialog.getByRole('textbox', { name: 'İngilizce ad' })).toHaveValue('');
+    expect(dialog.getByRole('textbox', { name: 'Rusça ad' })).toHaveValue('Без лактозы');
+    expect(dialog.getAllByText(/eski çeviriler silinir/)).toHaveLength(1);
+    // Eski ada dönülürse çevirileri de döner.
+    fireEvent.change(name, { target: { value: 'Glutensiz' } });
+    expect(dialog.getByRole('textbox', { name: 'İngilizce ad' })).toHaveValue('Gluten-free');
+    fireEvent.change(name, { target: { value: 'Laktozsuz' } });
+    fireEvent.change(dialog.getByRole('combobox', { name: 'Grup' }), { target: { value: 'İçerik' } });
+    await user.click(dialog.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', `/pos/item-tags/${VEGAN}`)[0]?.body).toEqual({ name: 'Laktozsuz', nameI18n: { ru: 'Без лактозы' }, group: 'İçerik', groupI18n: {} }));
+  });
+
   it('hızlı süzgeç sınırındaki sunucu uyarısı gösterilir', async () => {
     const user = userEvent.setup();
     open('etiketler', { [`PATCH /pos/item-tags/${NEW}`]: reply(400, { statusCode: 400, code: 'POS_TAG_QUICK_LIMIT', message: 'En çok 3 etiket hızlı süzgeç olabilir. Önce birini kapatın.' }) });
@@ -291,4 +313,13 @@ describe('şubeye özel ürün sırası', () => {
     expect(await screen.findByRole('button', { name: 'Latte: sırasını değiştir' })).toBeEnabled();
     expect(screen.queryByText('Bostancı')).toBeNull();
   });
+});
+
+it('ürün listesi etikete göre süzülmüşken sürükleyerek sıralama kapalıdır', async () => {
+  const { unmount } = renderApp(`${PATH}?gorunum=urunler&kategori=${COFFEE}`, { ...signedIn, routes: routes() });
+  expect(await screen.findByRole('button', { name: 'Latte: sırasını değiştir' })).toBeInTheDocument();
+  unmount();
+  renderApp(`${PATH}?gorunum=urunler&kategori=${COFFEE}&etiket=${VEGAN}`, { ...signedIn, routes: routes() });
+  expect(await screen.findByText('Aramadayken sıralama kapalı.')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Latte: sırasını değiştir' })).toBeNull();
 });

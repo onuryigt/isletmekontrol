@@ -78,6 +78,16 @@ describe('ürün etiketleri (docs/sozlesme/urun-etiketleri.md)', () => {
     }
   });
 
+  it('menü yenilenince kalkan etiket süzmeye devam etmez', () => {
+    const { rerender } = show();
+    fireEvent.click(screen.getByRole('button', { name: 'Vegan' }));
+    expect(names()).toEqual(['Latte', 'Çay']);
+    const kalkan = { ...tagged, tags: tagged.tags!.filter((x) => x.id !== 'v'), items: tagged.items.map((i) => ({ ...i, tagIds: i.tagIds?.filter((x) => x !== 'v') })) } as Menu;
+    rerender(<GuestMenu menu={kalkan} api={{ get: vi.fn(), post: vi.fn().mockResolvedValue({}) }} />);
+    expect(names()).toEqual(['Latte', 'Çay', 'Kek']);
+    expect(screen.queryByRole('button', { name: 'Süzgeci temizle' })).toBeNull();
+  });
+
   it('süzgece uyan ürün kalmazsa söylenir; etiketsiz menüde süzgeç çıkmaz', () => {
     const { unmount } = show({ ...tagged, items: tagged.items.filter((i) => i.id !== 'cay') } as Menu);
     fireEvent.click(screen.getByRole('button', { name: 'Vegan' }));

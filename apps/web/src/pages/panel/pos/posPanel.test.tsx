@@ -179,7 +179,7 @@ describe('satış ekranı yardımcıları', () => {
       'QR ve mobil menü', 'Şikâyetler', 'Ödeme raporları', 'Personel ürün puanları', 'Personel indirimleri', "Terminaller ve PIN'ler", "PIN'im",
       'ÖKC ve satış belgeleri',
       'Yazıcılar ve mutfak ekranları', 'Mutfak istasyonları', 'Yazdırma ayarları', 'Fiş şablonları',
-      'Yazdırma kuyruğu', 'Numaratör ekranları', 'Müşteri ekranı ve slaytlar', 'Ürün etiketleri',
+      'Yazdırma kuyruğu', 'Numaratör ekranları', 'Müşteri ekranı ve slaytlar', 'Barkod etiketleri',
       'Garson zilleri', 'Mutfak raporu', 'Çekmece kaydı',
     ]);
     // Modül kapalıyken menüde yoktur; hesabı yöneten kilitli modülü görür.

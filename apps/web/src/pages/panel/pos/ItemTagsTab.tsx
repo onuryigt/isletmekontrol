@@ -101,10 +101,24 @@ export function ItemTagsTab({ menu }: { menu: MenuAdmin }) {
   );
 }
 
-function Names({ label, noun, languages, value, onChange }: { label: string; noun: string; languages: string[]; value: Record<string, string>; onChange(v: Record<string, string>): void }) {
+/** Çeviriler: kayıtlı olanlar yalnız ad aynıyken geçerlidir, ad değişince yalnız bu pencerede yazılanlar kalır. */
+function useNames(before: string | null | undefined, saved: Record<string, string> | undefined, now: string) {
+  const [typed, setTyped] = useState<Record<string, string>>({});
+  const old = saved ?? {};
+  const key = (v: string) => v.trim().toLocaleLowerCase('tr');
+  const stale = !!before && !!now.trim() && key(now) !== key(before) && Object.keys(old).length > 0;
+  const value = stale ? typed : { ...old, ...typed };
+  // Sunucu listeyi tam yazar: ad değiştiyse eski çeviriler boş listeyle de olsa silinir.
+  const payload = stale ? (namesPayload(value, {}) ?? {}) : namesPayload(value, old);
+  return { stale, value, payload, set: (lang: string, text: string) => setTyped((s) => ({ ...s, [lang]: text })) };
+}
+
+function Names({ label, noun, languages, names }: { label: string; noun: string; languages: string[]; names: ReturnType<typeof useNames> }) {
+  const { value } = names;
   const id = useId();
   const n = languages.filter((l) => value[l]?.trim()).length;
   return (
+    <Box>
     <Accordion disableGutters variant="outlined" slotProps={{ transition: { unmountOnExit: true } }} sx={{ borderRadius: 2, '&:before': { display: 'none' } }}>
       <AccordionSummary expandIcon={<ExpandMoreIcon />} id={`${id}-h`} aria-controls={`${id}-p`}>
         <Typography>{t('{alan}: diğer diller', { alan: label })}{n ? ` (${n})` : ''}</Typography>
@@ -112,11 +126,13 @@ function Names({ label, noun, languages, value, onChange }: { label: string; nou
       <AccordionDetails id={`${id}-p`}>
         <Stack spacing={1.5}>
           {languages.map((l) => (
-            <TextField key={l} size="small" label={`${languageName(l)} ${noun}`} value={value[l] ?? ''} onChange={(e) => onChange({ ...value, [l]: e.target.value })} slotProps={{ htmlInput: { maxLength: 40, lang: l } }} />
+            <TextField key={l} size="small" label={`${languageName(l)} ${noun}`} value={value[l] ?? ''} onChange={(e) => names.set(l, e.target.value)} slotProps={{ htmlInput: { maxLength: 40, lang: l } }} />
           ))}
         </Stack>
       </AccordionDetails>
     </Accordion>
+    {names.stale && <Typography variant="body2" color="text.secondary" role="status" sx={{ mt: 0.75 }}>{t('Ad değişti; eski çeviriler silinir. Yeni adın çevirilerini yazın.')}</Typography>}
+    </Box>
   );
 }
 
@@ -124,16 +140,16 @@ function TagDialog({ businessId, languages, groups, tag, onClose }: { businessId
   const [name, setName] = useState(tag?.name ?? '');
   const [group, setGroup] = useState(tag?.group ?? '');
   const [quick, setQuick] = useState(tag?.quick ?? false);
-  const [names, setNames] = useState<Record<string, string>>(tag?.nameI18n ?? {});
-  const [groupNames, setGroupNames] = useState<Record<string, string>>(tag?.groupI18n ?? {});
+  const names = useNames(tag?.name, tag?.nameI18n, name);
+  const groupNames = useNames(tag?.group, tag?.groupI18n, group);
   const [problem, setProblem] = useState('');
   const save = useAccountMutation((api, body: object) => (tag ? api.patch(`/pos/item-tags/${tag.id}`, body) : api.post('/pos/item-tags', { businessId, ...body })), ITEM_TAGS_INVALIDATE);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return setProblem(t('Etiketin adını yazın.'));
     setProblem('');
-    const nameI18n = namesPayload(names, tag?.nameI18n ?? {});
-    const groupI18n = group.trim() ? namesPayload(groupNames, tag?.groupI18n ?? {}) : null;
+    const nameI18n = names.payload;
+    const groupI18n = group.trim() ? groupNames.payload : null;
     const body = {
       ...(name.trim() !== tag?.name ? { name: name.trim() } : {}),
       ...(group.trim() !== (tag?.group ?? '') ? { group: group.trim() || null } : {}),
@@ -159,8 +175,8 @@ function TagDialog({ businessId, languages, groups, tag, onClose }: { businessId
               renderInput={(p) => <TextField {...p} label={t('Grup')} helperText={t('Örn. Beslenme. Misafirin süzgecinde etiketler bu başlık altında toplanır.')} />}
             />
             <FormControlLabel control={<Switch checked={quick} onChange={(e) => setQuick(e.target.checked)} />} label={t('Hızlı süzgeç (menünün üstünde düğme)')} />
-            <Names label={t('Etiket adı')} noun={t('ad')} languages={languages} value={names} onChange={setNames} />
-            {!!group.trim() && <Names label={t('Grup')} noun={t('grup adı')} languages={languages} value={groupNames} onChange={setGroupNames} />}
+            <Names label={t('Etiket adı')} noun={t('ad')} languages={languages} names={names} />
+            {!!group.trim() && <Names label={t('Grup')} noun={t('grup adı')} languages={languages} names={groupNames} />}
             <ErrorAlert error={save.error} />
           </Stack>
         </DialogContent>

@@ -55,6 +55,8 @@ const dict: Dictionary = {
   'Ürün sırası': 'Порядок товаров',
   'Ürüne kendi bilginizi ekleyin: tedarikçi kodu, raf ömrü, sözleşme bitişi. Yalnız panelde görünür; satış ekranına, fişe ve misafir menüsüne gitmez.': 'Добавляйте к товарам свои данные: код поставщика, срок годности, окончание договора. Видны только в панели и не попадают на экран продаж, в чек и меню гостя.',
   'Ürünleri "vegan", "acılı" ya da "yeni" gibi etiketleyin. Misafir QR menüde etikete göre süzer; siz de ürün listesini etikete göre daraltırsınız.': 'Отмечайте товары метками «веган», «острое» или «новинка». Гость фильтрует по ним QR-меню, а вы список товаров.',
+  'Ad değişti; eski çeviriler silinir. Yeni adın çevirilerini yazın.': 'Название изменено, старые переводы удаляются. Введите переводы нового названия.',
+  'Barkod etiketleri': 'Этикетки со штрихкодом',
 };
 
 export default dict;
