@@ -451,12 +451,19 @@ function TopUp({ api, accountId, options, disabled }: {
   useEffect(() => {
     if (request?.status !== 'PENDING') return;
     let active = true;
+    let checking = false;
     const timer = window.setInterval(async () => {
+      if (checking) return;
+      checking = true;
       try {
         const result = await api.topUpStatus(request.id);
-        if (active && result.status !== request.status) setRequest({ ...request, ...result });
+        if (!active) return;
+        setError('');
+        if (result.status !== request.status) setRequest({ ...request, status: result.status });
       } catch (err) {
         if (active) setError(payErrorText(err));
+      } finally {
+        checking = false;
       }
     }, 3000);
     return () => { active = false; clearInterval(timer); };
@@ -465,7 +472,7 @@ function TopUp({ api, accountId, options, disabled }: {
     <Typography fontWeight={700}>QR ile bakiye yükle</Typography>
     <Alert severity="info">Ödeme bağlantısı kurulmadı. Bu QR bakiyeyi değiştirmez.</Alert>
     {request ? <>
-      <Box component="img" src={request.qr} alt="Yükleme QR kodu" sx={{ width: 190 }} />
+      {request.status === 'PENDING' && <Box component="img" src={request.qr} alt="Yükleme QR kodu" sx={{ width: 190 }} />}
       <Typography role="status">{fmtMoney(request.amount)} · {request.status === 'PENDING' ? 'Ödeme bekleniyor' : request.status === 'EXPIRED' ? 'Süre doldu' : 'İşlem sonlandı'}</Typography>
       <Button onClick={() => { setRequest(undefined); setText(undefined); setError(''); }}>Yeni talep</Button>
     </> : <>

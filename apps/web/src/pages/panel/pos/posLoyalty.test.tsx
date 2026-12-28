@@ -201,6 +201,38 @@ describe('Kasada sadakat', () => {
     expect(screen.getByLabelText('Yükleme tutarı')).toHaveValue('75,50');
   });
 
+  it('QR sorgusu çakışmaz, bağlantı dönünce uyarı ve süresi dolan görsel kalkar', async () => {
+    const account = { id: 'a', name: 'Örnek Cari', balance: 0, qrTopUp: true, topUpOptions: { amounts: [5000], default: 5000 } };
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    const topUpStatus = vi.fn().mockImplementationOnce(async () => {
+      await pending;
+      throw new Error('Geçici hata');
+    }).mockResolvedValueOnce({ status: 'PENDING' }).mockResolvedValue({ status: 'EXPIRED' });
+    const api = { accounts: async () => ({ items: [account] }), account: async () => ({ account, entries: [] }),
+      topUp: async () => ({ id: 'r', amount: 5000, status: 'PENDING', qr: 'data:image/png;base64,AA==' }), topUpStatus };
+    render(<AccountsScreen api={api as unknown as PosApi} open onClose={vi.fn()} />);
+    await userEvent.click(await screen.findByText('Örnek Cari'));
+    const create = await screen.findByText('QR oluştur');
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      await act(async () => { fireEvent.click(create); });
+      expect(screen.getByAltText('Yükleme QR kodu')).toBeVisible();
+      const notices = screen.getAllByRole('alert').length;
+      await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+      expect(topUpStatus).toHaveBeenCalledTimes(1);
+      await act(async () => { finish(); await pending; });
+      expect(screen.getAllByRole('alert')).toHaveLength(notices + 1);
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+      expect(screen.getAllByRole('alert')).toHaveLength(notices);
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+      expect(screen.getByText(/Süre doldu/)).toBeVisible();
+      expect(screen.queryByAltText('Yükleme QR kodu')).toBeNull();
+      await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+      expect(topUpStatus).toHaveBeenCalledTimes(3);
+    } finally { vi.useRealTimers(); }
+  });
+
   it('cari detayı doğrulanmadan listedeki eski QR yetkisini ve tutarı göstermez', async () => {
     const customer = { id: 'a', name: 'Örnek Cari', balance: 0, qrTopUp: true, topUpOptions: { amounts: [35000], default: 35000 } };
     let finish!: () => void;
