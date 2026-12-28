@@ -246,6 +246,7 @@ export interface HubTicket {
   appliedOps?: string[];
   orderType?: string;
   typeName?: string | null;
+  orderTypeExempt?: boolean;
   manualPromotion?: true;
   promotionsAt?: string;
   promotionIds?: string[];

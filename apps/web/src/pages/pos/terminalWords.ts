@@ -2,6 +2,7 @@ import type { PosLanguage } from '../../lib/posFloor';
 
 // Aynı eylem bütün ekranlarda aynı karşılığı kullanır. Sıra nl, ru, uz, pl, ro, sr.
 const words: Record<string, [string, string, string, string, string, string]> = {
+  "Check the order type settings.": ["Controleer de instellingen voor besteltypen.","Проверьте настройки типов заказа.","Buyurtma turi sozlamalarini tekshiring.","Sprawdź ustawienia typu zamówienia.","Verifică setările tipului de comandă.","Proverite podešavanja vrste porudžbine."],
   "Order type": ["Besteltype","Тип заказа","Buyurtma turi","Typ zamówienia","Tipul comenzii","Vrsta porudžbine"],
   "Standard": ["Standaard","Стандартный","Standart","Standardowy","Standard","Standardno"],
   "Menu updated. Select the item again.": ["Menu bijgewerkt. Kies het artikel opnieuw.","Меню обновлено. Выберите позицию заново.","Menyu yangilandi. Mahsulotni qayta tanlang.","Menu zaktualizowane. Wybierz produkt ponownie.","Meniul a fost actualizat. Selectează produsul din nou.","Meni je ažuriran. Ponovo izaberite artikal."],

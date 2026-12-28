@@ -845,3 +845,35 @@ it.each(['QUICK', 'TABLES'] as const)('sipariş türü seçimi ve standart tarif
   await waitFor(() => expect(commands).toHaveLength(2));
   expect(commands.map(c => [c.body.type, c.body.typeName])).toEqual([['SET_INFO', 'Üye'], ['SET_INFO', null]]);
 }, 30_000);
+
+it.each(['F7', 'F8', 'sunucu', 'muaf'])('ödeme öncesi tür kontrolü (%s)', async mode => {
+  let ticket = ticketOf({ orderTypeExempt: mode === 'muaf', total: 1500, itemCount: 1, lines: [
+    { id: 'l1', menuItemId: ITEM_CAY, kind: 'ITEM', name: 'Çay', code: null, categoryName: null, unitPrice: 1500, quantity: 1, total: 1500, taxRateBp: 1000, addedByName: 'Ayşe', note: null, configKey: null, children: [], displayUnitPrice: 1500, displayTotal: 1500 },
+  ] });
+  const sent: string[] = [];
+  renderPos(baseRoutes(cfgOf({ startPage: 'TABLES', askGuestCount: false, orderTypes: ['Üye'], orderTypeRequired: mode !== 'sunucu' }), () => floorOf([table({})]), {
+    'GET /pos/drawers/status': { open: true },
+    'GET /pos/menu/terminal': { ...pkg, paymentMethods: [{ ...pkg.paymentMethods[0], fastPayment: true, showChangeCalculator: false }] },
+    'POST /pos/tickets': () => ({ ticket, duplicate: false }),
+    'POST /pos/tickets/tk-1/lock': () => ({ ticket }),
+    'POST /pos/tickets/tk-1/commands': (req: FakeRequest) => {
+      sent.push(req.body.type);
+      if (req.body.type === 'PAY') return reply(400, { statusCode: 400, code: 'POS_ORDER_TYPE_REQUIRED', message: 'Ödemeden önce sipariş türünü seçin.' });
+      ticket = { ...ticket, typeName: req.body.typeName, version: ticket.version + 1 };
+      return { ticket, duplicate: false };
+    },
+  }));
+  await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Boş/ }));
+  await waitFor(() => expect(screen.getByRole('button', { name: /^Nakit ile öde/ })).toBeEnabled());
+  await userEvent.keyboard(mode === 'F7' ? '{F7}' : '{F8}');
+  if (mode === 'muaf') {
+    await waitFor(() => expect(sent).toEqual(['PAY']));
+    return;
+  }
+  const dlg = await screen.findByRole('dialog', { name: 'Sipariş türü' });
+  expect(sent).toEqual(mode === 'sunucu' ? ['PAY'] : []);
+  await userEvent.click(within(dlg).getByRole('button', { name: 'Üye' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Sipariş türü' })).toBeNull());
+  expect(sent).toEqual(mode === 'sunucu' ? ['PAY', 'SET_INFO'] : ['SET_INFO']);
+  expect(screen.getByRole('combobox', { name: 'Sipariş türü' })).toHaveValue('Üye');
+}, 30_000);

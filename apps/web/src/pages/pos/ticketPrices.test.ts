@@ -45,6 +45,8 @@ it('kesintide tür değişikliği yalnız sonraki ürünü fiyatlandırır ve di
     { opId: 'ikinci', cmd: { type: 'ADD_ITEM', menuItemId: ITEM_TOST } },
   ];
   const catalog = { menu };
+  const guest = hubView({ ...base, orderTypeExempt: true }, [], () => undefined, { items, groups, catalog });
+  expect(fromHubTicket(guest.ticket).orderTypeExempt).toBe(true);
   const view = applyOptimistic(base, ops, items, groups, null, catalog)!;
   expect(view.lines.map(l => l.unitPrice)).toEqual([6000, 0]);
   expect(view.total).toBe(6000);

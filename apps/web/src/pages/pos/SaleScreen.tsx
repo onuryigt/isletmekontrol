@@ -1116,7 +1116,17 @@ export function SaleScreen({
 
   // ---- POS-5: ödeme ----
   const lineImage = useCallback((id: string) => itemMap.get(id)?.imageUrl, [itemMap]);
+  const orderTypes = settings.orderTypes ?? [];
+  const [typePromptId, setTypePromptId] = useState<string | null>(null);
+  const typePrompt = !!typePromptId && typePromptId === activeId && !typeName && !!orderTypes.length;
+  useEffect(() => { if (!typePrompt) setTypePromptId(null); }, [typePrompt]);
+  const requestOrderType = () => {
+    if (!activeId || serverRef.current?.id !== activeId) return;
+    if (orderTypes.length && !typeName) setTypePromptId(activeId);
+    else setNotice({ severity: 'warning', text: tr('Sipariş türü ayarlarını kontrol edin.', 'Check the order type settings.') });
+  };
   const payments = usePayments({
+    onOrderTypeRequired: requestOrderType,
     cashierId: session.staff.membershipId,
     lineImage: settings.showImages === false ? undefined : lineImage,
     api,
@@ -1535,7 +1545,7 @@ export function SaleScreen({
   }, [send, onFatal]);
 
   // ---- Klavye ----
-  const dialogOpen = legacy.open || !!closedPreview || !!opening || sending || !!leave || kitchenOpen || waiting || payments.dialogOpen || !!paid || customerOpen || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog || guestOpen || waiterOpen || stockOpen || opsCtl.dialogOpen || !!detail || limitsOpen || !!barcodeChoice;
+  const dialogOpen = typePrompt || legacy.open || !!closedPreview || !!opening || sending || !!leave || kitchenOpen || waiting || payments.dialogOpen || !!paid || customerOpen || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog || guestOpen || waiterOpen || stockOpen || opsCtl.dialogOpen || !!detail || limitsOpen || !!barcodeChoice;
   // D1-14: açık pencere / giden komut kilidi bekletir; POS-10a: kesikte kuyruk boşalamaz, kilit yine düşer.
   useIdleHold((dialogOpen && !opening) || ticket.busy || (queued > 0 && online));
   // POS-4: F4 seçili kalemin işlemleri, F6 adisyon işlemleri.
@@ -1651,7 +1661,12 @@ export function SaleScreen({
   // Marş seçimi hızlı ödeme, klavye ve elle kapatma için ortaktır.
   // POS-10a: ödeme (POS-5'in bütün ödeme akışları) yalnız çevrimiçi ve adisyonun kuyruğu boşken; nedeni söylenir.
   // POS-10b: kuyruk kipinde nakit (ve ayarla kart "sonra eşle") geçer; usePayments yöntemi ayrıca denetler.
-  const payGate = (m?: Parameters<typeof payments.offlineOk>[0]): boolean => {
+  const payGate = (m?: Parameters<typeof payments.offlineOk>[0], offlineSplit = false): boolean => {
+    if (settings.orderTypeRequired && orderTypes.length && !view?.orderTypeExempt && !typeName && lines.length && !readOnly) {
+      requestOrderType();
+      return false;
+    }
+    if (offlineSplit) return true;
     if (!payHintRef.current) return true;
     if (m && payments.offlineOk(m)) return true;
     setNotice({ severity: 'warning', text: payHintRef.current });
@@ -1680,7 +1695,7 @@ export function SaleScreen({
     else setCustomerOpen(true);
   }
   const showPayment = (split = false) => {
-    if (!(split && payments.offlineSplit) && !payGate()) return;
+    if (!payGate(null, split && payments.offlineSplit)) return;
     if (held) return setWaiting(true);
     if (split) payments.openSplit();
     else payments.openScreen();
@@ -1703,7 +1718,6 @@ export function SaleScreen({
     return actions;
   }, [view, readOnly, orderBlocked, multiplier, multDraft, lines, inTicket, opsCtl.isDraft, pendingLines, itemMap, changeQty]);
 
-  const orderTypes = settings.orderTypes ?? [];
   const typeLabel = tr('Sipariş türü', 'Order type');
   const typeSelector = orderTypes.length > 0 && !view?.orderTypeExempt && (
     <Box component="label" sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mx: { xs: 1.5, lg: 3 }, mb: 1,
@@ -2356,6 +2370,18 @@ export function SaleScreen({
         onRefund={payAllowed ? (t) => { setDrawer(null); netGate('iade', () => payments.refund(t))(); } : undefined}
         onReopen={payAllowed ? (t) => { setDrawer(null); netGate('yeniden açma', () => payments.reopen(t))(); } : undefined}
       />
+      {typePrompt && <Dialog open onClose={() => setTypePromptId(null)} aria-labelledby="pos-order-type-title" fullWidth maxWidth="xs">
+        <DialogTitle id="pos-order-type-title">{typeLabel}</DialogTitle>
+        <DialogContent sx={{ display: 'grid', gap: 1 }}>
+          {orderTypes.map(name => (
+            <Button key={name} variant="outlined" disabled={ticket.busy || sending || readOnly} sx={{ minHeight: 48 }}
+              onClick={() => void send({ type: 'SET_INFO', typeName: name }).catch(fail)}>{name}</Button>
+          ))}
+        </DialogContent>
+        <DialogActions>
+          <Button sx={{ minHeight: 48 }} onClick={() => setTypePromptId(null)}>{tr('Vazgeç', 'Cancel')}</Button>
+        </DialogActions>
+      </Dialog>}
       <Dialog open={confirmClear} onClose={() => setConfirmClear(false)} aria-labelledby="pos-clear-title">
         <DialogTitle id="pos-clear-title" fontWeight={700}>
           {tr('Adisyon temizlensin mi?', 'Clear ticket?')}

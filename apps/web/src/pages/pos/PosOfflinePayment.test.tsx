@@ -425,3 +425,43 @@ it('kalıcı depolama açılmadığında kesinti ödemesini önce sorar ve yaln�
     await waitFor(() => expect(srv.paymentsByOp.size).toBe(1));
   } finally { confirm.mockRestore(); }
 });
+
+it('kesintide zorunlu tür seçimi önceki fiyatı korur ve nakdi tekrar istemez', async () => {
+  const srv = offlineServer({ replay: true, allowCash: true, drawerOpen: true, layout: 'AUTO' });
+  const send = srv.fetchImpl;
+  srv.fetchImpl = async (input, init) => {
+    const response = await send(input, init);
+    const path = new URL(String(input), 'http://test.local').pathname;
+    if (path.endsWith('/pos/terminal')) {
+      const home = await response.json();
+      Object.assign(home.settings.settings, { orderTypes: ['Üye'], orderTypeRequired: true });
+      return Response.json(home);
+    }
+    if (path.endsWith('/pos/menu/terminal')) return Response.json({ ...pkg, typePrices: [
+      { name: 'Üyeler', orderTypes: ['Üye'], prices: [{ target: 'item:' + ITEM_CAY, price: 1100 }] },
+    ] });
+    return response;
+  };
+  renderPos(srv, { signedIn: true });
+  const tea = await screen.findByRole('button', { name: /^Çay, ₺15,00/ });
+  srv.net.down = true;
+  await userEvent.click(tea);
+  await indicator(/^Bağlantı: Çevrimdışı, kuyrukta 2 işlem/);
+  await userEvent.keyboard('{F8}');
+  const choice = await screen.findByRole('dialog', { name: 'Sipariş türü' });
+  await userEvent.click(within(choice).getByRole('button', { name: 'Üye' }));
+  await indicator(/^Bağlantı: Çevrimdışı, kuyrukta 3 işlem/);
+  expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺15,00');
+  await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺11,00/ }));
+  await indicator(/^Bağlantı: Çevrimdışı, kuyrukta 4 işlem/);
+  expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺26,00');
+  await userEvent.click(screen.getByRole('button', { name: 'Nakit ile öde' }));
+  const cash = await screen.findByRole('dialog', { name: 'Nakit ile ödeme' });
+  await userEvent.click(within(cash).getByRole('button', { name: '₺100,00 alındı' }));
+  expect(within(cash).getByLabelText('Para üstü')).toHaveTextContent('₺74,00');
+  await userEvent.click(within(cash).getByRole('button', { name: /Ödemeyi al/ }));
+  const paid = await screen.findByRole('dialog', { name: 'Ödeme alındı' });
+  expect(within(paid).getByLabelText('Verilecek para üstü')).toHaveTextContent('₺74,00');
+  expect(within(paid).getByText(/Kapandı \(kuyrukta\)/)).toBeInTheDocument();
+  expect(srv.applied).toHaveLength(0);
+}, 30_000);

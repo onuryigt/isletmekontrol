@@ -43,6 +43,7 @@ export type PosLanguage = typeof POS_LANGUAGES[number];
 
 export interface PosSettingsValues {
   orderTypes?: string[];
+  orderTypeRequired?: boolean;
   /** İlk dil varsayılandır. Liste tek ayar olarak miras alınır. */
   languages: PosLanguage[];
   selfServiceTable: string;
