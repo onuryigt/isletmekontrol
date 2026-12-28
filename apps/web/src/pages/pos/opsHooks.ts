@@ -106,14 +106,30 @@ export function useTerminalOps(api: PosApi, live: LiveHub, onFatal: (err: unknow
   useEffect(() => {
     if (!enabled) return;
     void refresh();
+    // Arka planda kaçan yetki değişikliklerini dönüşte al. Aynı dönüş için
+    // visibilitychange ve focus birlikte gelse de yalnız bir istek gönder.
+    let away = document.hidden;
+    const leave = () => { away = true; };
+    const resume = () => {
+      if (!away || document.hidden) return;
+      away = false;
+      if (!rt?.offline) void refresh();
+    };
+    const visibility = () => document.hidden ? leave() : resume();
+    window.addEventListener('blur', leave);
+    window.addEventListener('focus', resume);
+    document.addEventListener('visibilitychange', visibility);
     const unsubscribe = live.subscribe((e) => {
       if (e.type === 'settings' || e.type === 'reconnected') void refresh();
     });
     return () => {
       ++generation.current;
+      window.removeEventListener('blur', leave);
+      window.removeEventListener('focus', resume);
+      document.removeEventListener('visibilitychange', visibility);
       unsubscribe();
     };
-  }, [enabled, refresh, live]);
+  }, [enabled, refresh, live, rt]);
 
   const active = result?.membershipId === membershipId && result.terminalId === terminalId ? result : null;
   const valid = active && (!active.expiresAt || active.expiresAt > Date.now()) ? active : null;
