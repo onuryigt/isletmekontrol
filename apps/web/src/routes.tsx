@@ -4,6 +4,7 @@ import { Link, Navigate, Route, Routes, useLocation, useSearchParams } from 'rea
 
 import { CameraEntry } from './components/CameraEntry';
 import { errorText, Loading } from './components/common';
+import { HQ_PERMS } from './lib/iletisim';
 import { FixedColorMode } from './lib/colorMode';
 import { MODULE_LABEL, moduleBlocking, moduleOn, type ModuleKey, MODULES_PATH } from './lib/modules';
 import { FRANCHISE_ONLY, modelAllows } from './lib/businessModel';
@@ -725,8 +726,8 @@ export function AppRoutes() {
           <Route path="bildirimler" element={<NotificationsPage />} />
           <Route path="destek" element={<RequirePermission permission="SUPPORT_CREATE"><SupportPage /></RequirePermission>} />
           <Route path="destek/:id" element={<RequirePermission permission="SUPPORT_CREATE"><SupportTicketPage /></RequirePermission>} />
-          <Route path="sube-yazismalari" element={<RequireAnyPermission anyOf={['ANNOUNCEMENT_MANAGE', 'TASK_MANAGE']}><HqMessagesPage /></RequireAnyPermission>} />
-          <Route path="sube-yazismalari/:id" element={<RequireAnyPermission anyOf={['ANNOUNCEMENT_MANAGE', 'TASK_MANAGE']}><HqConversationPage /></RequireAnyPermission>} />
+          <Route path="sube-yazismalari" element={<RequireAnyPermission anyOf={HQ_PERMS}><HqMessagesPage /></RequireAnyPermission>} />
+          <Route path="sube-yazismalari/:id" element={<RequireAnyPermission anyOf={HQ_PERMS}><HqConversationPage /></RequireAnyPermission>} />
           <Route path="oneriler" element={<FeedbackPage />} />
           <Route path="ik-karnesi" element={<RequirePermission permission="REPORT_VIEW"><HrScorePage /></RequirePermission>} />
           <Route path="gizlilik" element={<PrivacyPage />} />

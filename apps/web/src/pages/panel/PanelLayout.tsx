@@ -138,6 +138,7 @@ import { CLOSING_READERS, FINANCE_READERS, OTHER_PAYMENT_READERS } from '../../l
 import { DEFINITION_READERS, LEDGER_READERS } from '../../lib/ledger';
 import { TREASURY_PATHS, TREASURY_READERS } from '../../lib/treasury';
 import { EBELGE_PATHS, EBELGE_READERS, LINE_MATCH_READERS } from '../../lib/ebelge';
+import { HQ_PERMS } from '../../lib/iletisim';
 import { LOYALTY_PATHS } from '../../lib/loyalty';
 import { INSPECTION_ANY, INSPECTION_PATHS, INSPECTION_REPORT } from '../../lib/inspections';
 import { STOCK_ALL, STOCK_ENTRY_READERS, STOCK_PATHS, STOCK_WASTE_READERS } from '../../lib/stock';
@@ -349,7 +350,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/panel/prim-paylasimi', label: 'Prim paylaşımı', icon: <VolunteerActivismIcon />, permission: 'BONUS_MANAGE', section: 'Ücret ve prim' },
       { to: '/panel/belge-onaylari', label: 'Belge onayları', icon: <HistoryEduIcon />, anyOf: ['DOC_ACK_MANAGE', 'DOC_ACK_VIEW'], section: 'İletişim' },
       { to: '/panel/duyurular', label: 'Duyurular', icon: <CampaignIcon />, permission: 'ANNOUNCEMENT_MANAGE', section: 'İletişim' },
-      { to: '/panel/sube-yazismalari', label: 'Şube yazışmaları', icon: <ForumIcon />, anyOf: ['ANNOUNCEMENT_MANAGE', 'TASK_MANAGE'], models: WITH_BRANCHES, section: 'İletişim', keywords: 'genel merkez şube mesaj yazışma talep okundu' },
+      { to: '/panel/sube-yazismalari', label: 'Şube yazışmaları', icon: <ForumIcon />, anyOf: HQ_PERMS, models: WITH_BRANCHES, section: 'İletişim', keywords: 'genel merkez şube mesaj yazışma talep okundu' },
       { to: '/panel/hatirlatmalar', label: 'Otomatik hatırlatmalar', icon: <NotificationsActiveIcon />, permission: 'BUSINESS_UPDATE', section: 'İletişim' },
     ],
   },

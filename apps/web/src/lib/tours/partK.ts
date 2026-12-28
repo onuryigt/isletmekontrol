@@ -1,5 +1,6 @@
 /** Genel merkez ↔ şube yazışmaları ve öneri sayfası için elle yazılmış turlar. */
 import { WITH_BRANCHES } from '../businessModel';
+import { HQ_PERMS } from '../iletisim';
 import { anchor, PRIMARY, TABLE, TABS, TITLE, type TourDef } from './types';
 import { tx } from '../../i18n';
 
@@ -10,7 +11,7 @@ export const PART_K_TOURS: TourDef[] = [
     path: '/panel/sube-yazismalari',
     section: tx('Personel'),
     summary: tx('Genel merkez ile şubeler arasında okundu bilgili, dosyalı yazışma.'),
-    anyOf: ['ANNOUNCEMENT_MANAGE', 'TASK_MANAGE'],
+    anyOf: HQ_PERMS,
     models: WITH_BRANCHES,
     steps: [
       { target: TITLE, title: tx('Şube yazışmaları'), text: tx('Genel merkez ile şubeler arasındaki yazışmalar burada. Başlıkta okunmamış sayısı yazar.') },
