@@ -307,6 +307,8 @@ export interface MenuItem {
   printAsSingleLine?: boolean;
   /** Ürün bağında gizlenen seçenekler: grup → seçenekler (bu üründe sorulmaz). */
   optionGroupHidden?: Record<string, string[]>;
+  /** Bu üründe ayrı seçim sınırı olan gruplar; null taraf grubun kendi sınırıdır. */
+  optionGroupLimits?: Record<string, { minSelect: number | null; maxSelect: number | null }>;
   /** POS-4: açık fiyatlı ürün. */
   openPrice?: boolean;
   // ---- menu2 (A1) ----
@@ -347,6 +349,21 @@ export interface OptionAdmin {
   nameI18n?: Record<string, string>;
   /** menu2: kategoriden gelen seçeneğin kaynak ürünü (adı ürünü izler). Elle seçenekte boş. */
   sourceItemId?: string | null;
+  /** Seçeneğin kendi KDV oranı (on binde); null: ürünün oranı. Eski yanıtta yok. */
+  taxRateBp?: number | null;
+  /** Boyun çarpanı (1,5 porsiyon); null: yok. Eski yanıtta yok. */
+  multiplier?: number | null;
+  /** Merkezden ayrı fiyatı olan şubeler. Eski yanıtta yok. */
+  branchPrices?: { branchId: string; priceDelta: number }[];
+}
+
+/** GET /pos/option-groups/:id/branch-prices: yetkili olunan şubelerin seçenek fiyatları. */
+export interface OptionBranchPrices {
+  groupId: string;
+  name: string;
+  kind: OptionGroupKind;
+  branches: { id: string; name: string }[];
+  options: { id: string; name: string; priceDelta: number; branchPrices: { branchId: string; priceDelta: number; updatedByName: string | null; updatedAt: string }[] }[];
 }
 
 /** GET /pos/option-groups?businessId= → { groups } */
@@ -366,7 +383,7 @@ export interface OptionGroupAdmin {
   updatedAt: string;
   options: OptionAdmin[];
   /** Bu grubu kullanan ürünler. */
-  items: { id: string; name: string }[];
+  items: { id: string; name: string; /** Yalnız bu üründe ayrı sınır varsa gelir. */ minSelect?: number | null; maxSelect?: number | null }[];
   /** POS-2b: dil → ad. */
   nameI18n?: Record<string, string>;
   /** Dil → soru metni. Eski yanıtta yok. */
@@ -395,6 +412,10 @@ export interface OptionInput {
   priceDelta?: number;
   isDefault?: boolean;
   active?: boolean;
+  /** Seçeneğin kendi KDV oranı (yalnız seçenekte); null ürünün oranı. */
+  taxRateBp?: number | null;
+  /** Boy çarpanı (yalnız porsiyonda); null kaldırır. */
+  multiplier?: number | null;
   /** Porsiyon barkodu (yalnız porsiyon grubunda); null kaldırır. */
   barcode?: string | null;
   /** Stok reçetesi opsiyonuna bağla; null bağı kaldırır; verilmezse değişmez. */

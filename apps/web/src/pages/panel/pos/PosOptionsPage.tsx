@@ -57,6 +57,7 @@ import { useAccountMutation } from '../../../lib/queries';
 import { toggleOne } from '../../../lib/posCatalogBulk';
 import { srOnly } from '../srOnly';
 import { BusinessPicker, NoUnits, useNarrow, usePosBusiness } from './common';
+import { OptionBranchPrices } from './OptionBranchPrices';
 import { type GroupTemplate, OptionGroupDialog, SetSlotDialog } from './optionEditors';
 import { NoteScopeDialog } from './NoteScopeDialog';
 import { draggingSx, useSortable } from './Sortable';
@@ -115,7 +116,10 @@ export function PosOptionsPage() {
           {menu.isPending ? (
             <Loading />
           ) : !data ? null : !data.canEditCatalog ? (
-            <Alert severity="info">{translate('Seçim gruplarını, menü bölümlerini ve hazır notları işletme düzeyinde satış ekranını yöneten kişiler düzenler.')}</Alert>
+            <Stack spacing={2}>
+              <Alert severity="info">{translate('Seçim gruplarını, menü bölümlerini ve hazır notları işletme düzeyinde satış ekranını yöneten kişiler düzenler.')}</Alert>
+              {data.branches.some((b) => b.editable) && [...new Set(data.items.filter((i) => !i.archived).flatMap((i) => i.optionGroupIds))].map((id) => <OptionBranchPrices key={id} groupId={id} />)}
+            </Stack>
           ) : (
             <>
               <Tabs data-tour="menu-secenek-sekmeler" value={tab} onChange={(_, v: TabValue) => setTab(v)} aria-label={translate('Seçenek türleri')} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>

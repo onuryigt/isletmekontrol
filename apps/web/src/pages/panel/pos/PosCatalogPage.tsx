@@ -84,6 +84,10 @@ import { fieldInput, fieldPayload } from '../../../lib/itemInfo';
 import { ancestors, categoryPath, MAX_CATEGORY_DEPTH } from '../../../lib/menuTree';
 import {
   conditionList,
+  firstLimitProblem,
+  type LimitDraft,
+  limitDrafts,
+  limitList,
   lonelyAlternatives,
   marginRangeText,
   marginStatus,
@@ -97,6 +101,7 @@ import {
   taxBpOf,
   usePosLinkOptions,
   usePosMenu,
+  usePosOptionGroups,
 } from '../../../lib/posPanel';
 import { useAccountMutation } from '../../../lib/queries';
 import { STOCK2_PATHS } from '../../../lib/stock2';
@@ -1555,6 +1560,8 @@ export function ItemDialog({
   const [groupIds, setGroupIds] = useState<string[]>(item?.optionGroupIds ?? []);
   // ---- POS-2b ----
   const [conditions, setConditions] = useState<Record<string, string[]>>(item?.optionGroupConditions ?? {});
+  const [limits, setLimits] = useState<Record<string, LimitDraft>>(() => limitDrafts(item?.optionGroupLimits));
+  const groupsQ = usePosOptionGroups(businessId);
   // d1c: ürün bağında gizlenen seçenekler.
   const [hidden, setHidden] = useState<Record<string, string[]>>(item?.optionGroupHidden ?? {});
   const [splitUnits, setSplitUnits] = useState(item?.splitOptionsPerUnit ?? false);
@@ -1590,13 +1597,15 @@ export function ItemDialog({
   const initialConditions = item?.kind === 'ITEM' ? (item.optionGroupConditions ?? {}) : {};
   // Koşul değişse de bağlar yeniden gönderilir (PUT her zaman tam koşul listesiyle).
   const initialHidden = item?.kind === 'ITEM' ? (item.optionGroupHidden ?? {}) : {};
-  const groupsChanged = !isSet && (groupIds.length !== initialGroups.length || groupIds.some((g, i) => g !== initialGroups[i]) || !sameConditions(conditions, initialConditions) || !sameConditions(hidden, initialHidden));
+  const initialLimits = item?.kind === 'ITEM' ? limitDrafts(item.optionGroupLimits) : {};
+  const limitsChanged = JSON.stringify(limitList(groupIds, limits)) !== JSON.stringify(limitList(groupIds, initialLimits));
+  const groupsChanged = !isSet && (limitsChanged || groupIds.length !== initialGroups.length || groupIds.some((g, i) => g !== initialGroups[i]) || !sameConditions(conditions, initialConditions) || !sameConditions(hidden, initialHidden));
   const slotsChanged =
     isSet && (slots.length !== initialSlots.length || slots.some((x, i) => x.slotId !== initialSlots[i].slotId || (x.alternativeGroup?.trim() || null) !== (initialSlots[i].alternativeGroup || null)));
   // Yeni ürün kaydedilip bağlar gönderilemezse tekrar denemede ürün yeniden açılmaz.
   const createdId = useRef<string | null>(null);
   const links = usePosLinkOptions(businessId, !isSet);
-  const save = useAccountMutation(async (api, v: { body: Record<string, unknown>; groups: { groupIds: string[]; conditions: GroupCondition[]; hidden?: { groupId: string; optionIds: string[] }[] } | null; slots: SlotLink[] | null }) => {
+  const save = useAccountMutation(async (api, v: { body: Record<string, unknown>; groups: { groupIds: string[]; conditions: GroupCondition[]; hidden?: { groupId: string; optionIds: string[] }[]; limits?: ReturnType<typeof limitList> } | null; slots: SlotLink[] | null }) => {
     const id = item?.id ?? createdId.current;
     let saved: PosMenuItem;
     let savedId = id;
@@ -1649,6 +1658,8 @@ export function ItemDialog({
     if (extras.some((b) => !b.trim())) return setProblem(translate('Ek barkod boş olamaz. Barkod girin veya boş satırı silin.'));
     if (taxBp === null) return setProblem(translate('KDV oranını yüzde olarak yazın (ör. 8).'));
     if (lonely.length) return setProblem(translate('"{lonely}" alternatif grubunda tek bölüm var; alternatif için en az iki bölüm aynı adı taşımalı.', { lonely: lonely[0] }));
+    const limitErr = isSet ? null : firstLimitProblem(groupsQ.data?.groups ?? [], groupIds, limits, groupsQ.data?.itemLimitMax ?? 0);
+    if (limitErr) return setProblem(limitErr);
     const kcal = calories.trim() ? Number(calories.trim()) : null;
     if (kcal !== null && !(Number.isInteger(kcal) && kcal >= 0 && kcal <= 20_000)) return setProblem(translate('Kaloriyi 0–20.000 arasında tam sayı olarak yazın ya da boş bırakın.'));
     const fields: Record<string, string | null> = {};
@@ -1716,7 +1727,7 @@ export function ItemDialog({
         body,
         // d1c: gizleme yalnız değişince gönderilir (verilmezse sunucu var olanı korur).
         groups: groupsChanged
-          ? { groupIds, conditions: conditionList(groupIds, conditions), ...(sameConditions(hidden, initialHidden) ? {} : { hidden: groupIds.filter((g) => hidden[g]?.length).map((g) => ({ groupId: g, optionIds: hidden[g] })) }) }
+          ? { groupIds, conditions: conditionList(groupIds, conditions), ...(sameConditions(hidden, initialHidden) ? {} : { hidden: groupIds.filter((g) => hidden[g]?.length).map((g) => ({ groupId: g, optionIds: hidden[g] })) }), ...(limitsChanged ? { limits: limitList(groupIds, limits) } : {}) }
           : null,
         slots: slotsChanged ? slots.map((x) => ({ slotId: x.slotId, alternativeGroup: x.alternativeGroup?.trim() || null })) : null,
       },
@@ -1922,7 +1933,7 @@ export function ItemDialog({
             {isSet ? (
               <SetSlotLinks businessId={businessId} value={slots} onChange={setSlots} tried={tried} />
             ) : (
-              <OptionGroupLinks businessId={businessId} value={groupIds} onChange={setGroupIds} conditions={conditions} onConditions={setConditions} hidden={hidden} onHidden={setHidden} itemName={name.trim() || undefined} />
+              <OptionGroupLinks businessId={businessId} value={groupIds} onChange={setGroupIds} conditions={conditions} onConditions={setConditions} hidden={hidden} onHidden={setHidden} limits={limits} onLimits={setLimits} itemName={name.trim() || undefined} />
             )}
             {isSet && slots.length === 0 && (
               <Alert severity="warning">{translate('Bölümü olmayan menü ürünü satış ekranında görünmez. En az bir bölüm ekleyin.')}</Alert>
