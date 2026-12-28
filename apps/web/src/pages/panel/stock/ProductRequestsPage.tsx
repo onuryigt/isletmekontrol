@@ -1153,7 +1153,7 @@ function RequestsTab({ scope, selected, setSelected, onOpen, onAdd }: { scope: S
 function DemandOrderDialog({ warehouseId, items, suppliers, onClose }: { warehouseId: string; items: PendingDemand[]; suppliers: PurchaseSupplier[]; onClose(): void }) {
   const narrow = useNarrow();
   const active = suppliers;
-  const [rows, setRows] = useState(() => items.map((d) => ({ d, on: true, supplierId: d.lastSupplierId && active.some((s) => s.id === d.lastSupplierId) ? d.lastSupplierId : '', qty: String(d.shortage) })));
+  const [rows, setRows] = useState(() => items.map((d) => ({ d, on: true, supplierId: d.lastSupplierId && active.some((s) => s.id === d.lastSupplierId) ? d.lastSupplierId : '', qty: String(d.shortage).replace('.', ',') })));
   const [done, setDone] = useState<{ id: string; no: string }[] | null>(null);
   const create = useAccountMutation(
     (api, body: { warehouseId: string; requestIds: string[]; lines: { productId: string; supplierId: string; quantity: number }[] }) =>
@@ -1212,14 +1212,13 @@ function DemandOrderDialog({ warehouseId, items, suppliers, onClose }: { warehou
                     </MenuItem>
                   ))}
                 </TextField>
-                <TextField
+                <QtyField
                   size="small"
                   label={translate('Miktar ({unit})', { unit: r.d.unit })}
                   sx={{ width: 130 }}
                   value={r.qty}
                   disabled={!r.on}
-                  onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, qty: e.target.value } : x)))}
-                  slotProps={{ htmlInput: { inputMode: 'decimal' } }}
+                  onChange={(qty) => setRows(rows.map((x, j) => (j === i ? { ...x, qty } : x)))}
                 />
               </Stack>
             ))}

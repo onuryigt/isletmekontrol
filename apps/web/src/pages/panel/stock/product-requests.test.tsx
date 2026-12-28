@@ -398,4 +398,31 @@ describe('bekleyen talepler', () => {
     expect(within(requests).getByRole('checkbox', { name: 'TLP-0002 seç' })).toBeChecked();
     expect(screen.getByRole('button', { name: 'Sevk et (1)' })).toBeEnabled();
   });
+
+  it('üç ondalıklı eksik miktar siparişe hazır gelir, belirsiz yazım nedenini söyler ve göndermez', async () => {
+    const user = userEvent.setup({ delay: null });
+    const un = { ...demands.items[0], supplyWarehouseId: WH_MAIN, unit: 'kg', shortage: 2.125, lastSupplierId: 's-1' };
+    const { api } = renderPage(`/?sekme=bekleyen&tedarik=${WH_MAIN}`, {
+      'GET /stock/product-requests': list(sample),
+      'GET /stock/product-requests/pending-demands': { ...demands, items: [un] },
+      'GET /purchasing/meta': { can: { manage: true }, suppliers: [{ id: 's-1', name: 'Değirmen', businessId: 'b', email: null, schedule: null }] },
+      'POST /purchasing/orders/from-stock-requests': { orders: [{ id: 'o-1', no: 'S-1' }] },
+    });
+    const open = await screen.findByRole('button', { name: 'Eksikten satın alma siparişi' });
+    await waitFor(() => expect(open).toBeEnabled());
+    await user.click(open);
+    const dialog = await screen.findByRole('dialog');
+    const field = within(dialog).getByRole('textbox', { name: 'Miktar (kg)' });
+    const send = within(dialog).getByRole('button', { name: 'Sipariş aç' });
+    expect(field).toHaveValue('2,125');
+    await user.clear(field);
+    await user.type(field, '2.125');
+    expect(send).toBeDisabled();
+    expect(field).toHaveAccessibleDescription(/2,125/);
+    await user.clear(field);
+    await user.type(field, '2,125');
+    await user.click(send);
+    await waitFor(() => expect(api.find('POST', '/purchasing/orders/from-stock-requests')).toHaveLength(1));
+    expect((api.find('POST', '/purchasing/orders/from-stock-requests')[0].body as { lines: unknown[] }).lines).toEqual([{ productId: 'p-un', supplierId: 's-1', quantity: 2.125 }]);
+  });
 });
