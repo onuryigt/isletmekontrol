@@ -80,7 +80,7 @@ export function PayButtonsEditor({ businessId, buttons, disabled, onChange }: {
                 <Typography>{k + 1}.</Typography>
                 {s.type === 'PAY' && <>
                   {select(t('Ödeme yöntemi'), s.paymentMethodId, (methods.data?.methods ?? []).filter(m => !m.archived).map(m => [m.id, m.name]), paymentMethodId => change({ ...s, paymentMethodId }))}
-                  <TextField label={t('Ödeme notu')} fullWidth disabled={disabled} inputProps={{ maxLength: 140 }} value={s.note ?? ''} onChange={e => change({ ...s, note: e.target.value })} />
+                  <TextField label={t('Varsayılan ödeme notu')} fullWidth disabled={disabled} inputProps={{ maxLength: 140 }} value={s.note ?? ''} onChange={e => change({ ...s, note: e.target.value })} />
                 </>}
                 {s.type === 'CONFIRM' && <TextField fullWidth disabled={disabled} inputProps={{ maxLength: 140 }} label={t('Onay sorusu')} value={s.text} onChange={e => change({ ...s, text: e.target.value })} />}
                 {s.type === 'DISCOUNT' && select(t('İndirim'), s.discountId, (ops.data?.discounts ?? []).filter(d => !d.archived).map(d => [d.id, d.name]), discountId => change({ ...s, discountId }))}
