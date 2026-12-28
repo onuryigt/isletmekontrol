@@ -325,6 +325,7 @@ export interface LockResponse extends HubEnvelope {
 }
 
 export interface HubStatus {
+  orderTypes?: true;
   cloudReservations?: true;
   chargeNotice?: true;
   onlineNotice?: true;

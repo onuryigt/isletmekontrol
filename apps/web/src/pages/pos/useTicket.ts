@@ -293,6 +293,10 @@ export function useTicket(
       if (QUEUEABLE_COMMANDS.has(input.type) && !rt.policy.enabled && rt.offline) {
         throw new ApiError(0, 'Bu işletmede çevrimdışı satış kapalı: işlem kuyruğa alınmadı. Bağlantı gelince yeniden deneyin.', 'POS_OFFLINE_DISABLED');
       }
+      if (input.type === 'SET_INFO' && input.typeName !== undefined && rt.hub.lacksOrderTypes) {
+        if (!rt.offline && rt.hub.route !== 'hub') return runDirect(input);
+        throw new ApiError(409, tr('Ana kasa sipariş türünü desteklemiyor. Bağlantıyı bekleyin veya ana kasayı güncelleyin.', 'Order types require a newer main register. Reconnect or update it.'), 'POS_HUB_ORDER_TYPE');
+      }
       if (!QUEUEABLE_COMMANDS.has(input.type) || !rt.policy.enabled) return runDirect(input);
       const staff = rt.staff;
       if (!staff) throw new ApiError(401, 'Oturum düştü. PIN ile yeniden giriş yapın.', 'POS_SESSION_REQUIRED');
@@ -824,6 +828,9 @@ export function useTicket(
       // Capture the cashier's balance before awaiting anything. A live update
       // during PAY/status lookup must not silently rebase a cash replay.
       const seen = serverRef.current;
+      if (seen?.hubTypeUnknown && catalogRef.current?.menu.typePrices?.length) {
+        throw new ApiError(409, tr('Hesap tutarı doğrulanamadı. Bağlantı gelene kadar ödeme almayın.', 'The total could not be verified. Wait for the connection before taking payment.'), 'POS_HUB_ORDER_TYPE');
+      }
       const expectedRemaining = cmd.expectedRemaining ?? (seen?.id === ticketId ? amountsOf(seen).remaining : undefined);
       const terminalId = rt.terminalId;
       const unchanged = (current: Ticket | null) => {

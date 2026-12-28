@@ -2,6 +2,7 @@ import type { PosLanguage } from '../../lib/posFloor';
 
 // Aynı eylem bütün ekranlarda aynı karşılığı kullanır. Sıra nl, ru, uz, pl, ro, sr.
 const words: Record<string, [string, string, string, string, string, string]> = {
+  "Order types require a newer main register. Reconnect or update it.": ["Besteltypen vereisen een nieuwere hoofdkassa. Herstel de verbinding of werk de kassa bij.","Для типов заказа нужна новая версия главной кассы. Восстановите связь или обновите кассу.","Buyurtma turlari uchun asosiy kassani yangilang yoki aloqani tiklang.","Typy zamówień wymagają nowszej kasy głównej. Przywróć połączenie lub zaktualizuj kasę.","Tipurile de comenzi necesită o casă principală mai nouă. Reconectează-te sau actualizeaz-o.","Za vrste porudžbina potrebna je novija glavna kasa. Povežite se ponovo ili je ažurirajte."],
   "Check the order type settings.": ["Controleer de instellingen voor besteltypen.","Проверьте настройки типов заказа.","Buyurtma turi sozlamalarini tekshiring.","Sprawdź ustawienia typu zamówienia.","Verifică setările tipului de comandă.","Proverite podešavanja vrste porudžbine."],
   "Order type": ["Besteltype","Тип заказа","Buyurtma turi","Typ zamówienia","Tipul comenzii","Vrsta porudžbine"],
   "Standard": ["Standaard","Стандартный","Standart","Standardowy","Standard","Standardno"],

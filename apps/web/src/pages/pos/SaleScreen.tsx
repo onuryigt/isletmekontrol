@@ -163,6 +163,7 @@ export function SaleScreen({
   const online = !off.offline;
   const now = useClock(30_000);
   const [place, setPlace] = useState({ tableId: initialTicket?.tableId ?? null, typeName: initialTicket?.typeName ?? null });
+  const [unknownHubType, setUnknownHubType] = useState(!!initialTicket?.hubTypeUnknown);
   const tablePrices = !!place.tableId;
   const { pkg: verifiedMenu, error: pkgError, loading: pkgLoading, refresh: refreshPkg } = tablePrices ? menus.table : menus.quick;
   const legacy = useLegacyMenu(terminal.id, tablePrices ? 'DINE_IN' : 'TAKEAWAY',
@@ -170,8 +171,9 @@ export function SaleScreen({
   const baseMenu = verifiedMenu ?? legacy.pkg;
   const areaId = useMemo(() => tableArea(floor, place.tableId), [floor, place.tableId]);
   const unknownArea = tablePrices && !!baseMenu?.areaPrices?.length && !areaId;
-  const pkg = useMemo(() => !baseMenu || unknownArea ? null : ticketPrices(baseMenu, areaId, place.typeName),
-    [baseMenu, unknownArea, areaId, place.typeName]);
+  const unknownTypePrice = unknownHubType && !!baseMenu?.typePrices?.length;
+  const pkg = useMemo(() => !baseMenu || unknownArea || unknownTypePrice ? null : ticketPrices(baseMenu, areaId, place.typeName),
+    [baseMenu, unknownArea, unknownTypePrice, areaId, place.typeName]);
   const narrow = useMediaQuery('(max-width:599px)');
   const wide = useMediaQuery('(min-width:900px)');
   const phone = settings.layout === 'PHONE' || (settings.layout === 'AUTO' && narrow);
@@ -344,6 +346,7 @@ export function SaleScreen({
   const tableId = ticket.server?.tableId ?? null;
   const typeName = (view ?? ticket.server)?.typeName ?? null;
   if (place.tableId !== tableId || place.typeName !== typeName) setPlace({ tableId, typeName });
+  if (unknownHubType !== !!ticket.server?.hubTypeUnknown) setUnknownHubType(!!ticket.server?.hubTypeUnknown);
   const occupied = ticket.busy || (ticket.server?.status === 'OPEN' && !!lines.length);
   useEffect(() => { onOccupied?.(occupied); }, [occupied, onOccupied]);
   const [guestOpen, setGuestOpen] = useState(false);
@@ -578,7 +581,7 @@ export function SaleScreen({
   opsRef.current = opsCtl;
 
   // Pencereler açıldığı andaki ürün ve fiyatı taşır. Eski seçim yeni hesaba geçmesin.
-  const priceScope = JSON.stringify([baseMenu?.version, areaId, place.tableId, place.typeName]);
+  const priceScope = JSON.stringify([baseMenu?.version, unknownTypePrice, areaId, place.tableId, place.typeName]);
   const lastScope = useRef(priceScope);
   useLayoutEffect(() => {
     if (lastScope.current === priceScope) return;
@@ -611,7 +614,10 @@ export function SaleScreen({
   const drawerOk = drawerState === 'open' || drawerState === 'none';
   const cashBlock = !drawerOk ? (drawerState === 'closed' ? tr('Kasa başlatılmamış: çevrimdışıyken nakit alınamaz. Bağlantı gelince kasayı başlatın.', 'Register closed. Reconnect to open it.') : tr('Kasa durumu bilinmiyor (bu cihaz bağlantı varken kasayı görmedi): çevrimdışıyken nakit alınamaz.', 'Register status unknown. No offline cash payments.')) : null;
   const priceIssue = view?.localPriceIssue;
-  const missingPrice = queueActive && view?.needsGuestCount && !unknownArea
+  const typeBlocked = rt.hub.lacksOrderTypes && (!online || rt.hub.route === 'hub');
+  const typeHintId = useId();
+  const typeHint = tr('Ana kasa sipariş türünü desteklemiyor. Bağlantıyı bekleyin veya ana kasayı güncelleyin.', 'Order types require a newer main register. Reconnect or update it.');
+  const missingPrice = unknownTypePrice ? typeHint : queueActive && view?.needsGuestCount && !unknownArea
     ? tr('Servis bedeli için kişi sayısını girin.', 'Enter the guest count for the service charge.')
     : priceIssue === 'OLD_HUB'
     ? tr('Ana kasa net tutarı bildirmiyor. Hesabı ana kasadan alın veya ana kasayı güncelleyin.', 'The main register did not send the final amount. Take payment there or update it.')
@@ -1118,10 +1124,11 @@ export function SaleScreen({
   const lineImage = useCallback((id: string) => itemMap.get(id)?.imageUrl, [itemMap]);
   const orderTypes = settings.orderTypes ?? [];
   const [typePromptId, setTypePromptId] = useState<string | null>(null);
-  const typePrompt = !!typePromptId && typePromptId === activeId && !typeName && !!orderTypes.length;
+  const typePrompt = !typeBlocked && !unknownTypePrice && !!typePromptId && typePromptId === activeId && !typeName && !!orderTypes.length;
   useEffect(() => { if (!typePrompt) setTypePromptId(null); }, [typePrompt]);
   const requestOrderType = () => {
     if (!activeId || serverRef.current?.id !== activeId) return;
+    if (typeBlocked || unknownTypePrice) return setNotice({ severity: 'warning', text: typeHint });
     if (orderTypes.length && !typeName) setTypePromptId(activeId);
     else setNotice({ severity: 'warning', text: tr('Sipariş türü ayarlarını kontrol edin.', 'Check the order type settings.') });
   };
@@ -1662,6 +1669,7 @@ export function SaleScreen({
   // POS-10a: ödeme (POS-5'in bütün ödeme akışları) yalnız çevrimiçi ve adisyonun kuyruğu boşken; nedeni söylenir.
   // POS-10b: kuyruk kipinde nakit (ve ayarla kart "sonra eşle") geçer; usePayments yöntemi ayrıca denetler.
   const payGate = (m?: Parameters<typeof payments.offlineOk>[0], offlineSplit = false): boolean => {
+    if (unknownTypePrice) return false;
     if (settings.orderTypeRequired && orderTypes.length && !view?.orderTypeExempt && !typeName && lines.length && !readOnly) {
       requestOrderType();
       return false;
@@ -1719,22 +1727,25 @@ export function SaleScreen({
   }, [view, readOnly, orderBlocked, multiplier, multDraft, lines, inTicket, opsCtl.isDraft, pendingLines, itemMap, changeQty]);
 
   const typeLabel = tr('Sipariş türü', 'Order type');
-  const typeSelector = orderTypes.length > 0 && !view?.orderTypeExempt && (
+  const typeSelector = orderTypes.length > 0 && !view?.orderTypeExempt && (<>
     <Box component="label" sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mx: { xs: 1.5, lg: 3 }, mb: 1,
       color: ds.ink2, fontSize: 14, '& select': { flex: 1, minWidth: 0, maxWidth: 320, minHeight: 48, px: 1.5,
         color: ds.ink, bgcolor: ds.surface, font: 'inherit', fontWeight: 600, borderRadius: '10px', border: '1px solid ' + ds.line } }}>
       {typeLabel}
-      <select aria-label={typeLabel} value={typeName ?? ''} disabled={readOnly || ticket.busy || sending || !!missingPrice}
+      <select aria-label={typeLabel} aria-describedby={typeBlocked || unknownTypePrice ? typeHintId : undefined}
+        value={unknownTypePrice ? '__unknown__' : typeName ?? ''} disabled={typeBlocked || readOnly || ticket.busy || sending || !!missingPrice}
         onChange={e => {
           const next = e.currentTarget.value || null;
           if (next !== typeName) void send({ type: 'SET_INFO', typeName: next }).catch(fail);
         }}>
+        {unknownTypePrice && <option value="__unknown__" disabled>—</option>}
         <option value="">{tr('Standart', 'Standard')}</option>
         {typeName && !orderTypes.includes(typeName) && <option value={typeName} disabled>{typeName}</option>}
         {orderTypes.map(name => <option key={name} value={name}>{name}</option>)}
       </select>
     </Box>
-  );
+    {(typeBlocked || unknownTypePrice) && <Alert severity="warning" id={typeHintId}>{typeHint}</Alert>}
+  </>);
   const activeTables = tableMode && view ? [view, ...openTickets.filter(t => t.tableId && t.id !== activeId)] : [];
   const tabs = tableMode && (
     <Box role="group" aria-label={tr('Açık masalar', 'Open tables')}
@@ -1960,7 +1971,7 @@ export function SaleScreen({
           inTicket={inTicket}
           onRetry={unknownArea && refreshFloor ? refreshFloor : refreshPkg}
           loading={pkgLoading}
-          error={unknownArea ? new Error(missingPrice ?? undefined) : legacy.notice ? null : pkgError}
+          error={unknownArea || unknownTypePrice ? new Error(missingPrice ?? undefined) : legacy.notice ? null : pkgError}
           nav={nav}
           category={category}
           sub={sub}

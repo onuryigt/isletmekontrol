@@ -76,3 +76,14 @@ it('ana kasa masa bölümünü bilmiyorsa varsayılan tutarla tahsilat açmaz', 
   expect(result('a').ticket.net).toBe(2000);
   expect(hubRemaining(result('a').ticket)).toBe(2000);
 });
+
+it('eski ana kasa türü bildirmemişse standart tür ile karıştırılmaz', () => {
+  const ticket = { id: 't', version: 1, status: 'OPEN', lines: [], payments: [], paid: 0, total: 0, orderType: 'TAKEAWAY' } as unknown as Ticket;
+  const current = hubView(ticket, [], () => undefined).ticket;
+  expect(current.typeName).toBeNull();
+  const old = { ...current };
+  delete old.typeName;
+  expect(fromHubTicket(old).typeName).toBeUndefined();
+  expect(fromHubTicket(old).hubTypeUnknown).toBe(true);
+  expect(fromHubTicket(current).hubTypeUnknown).not.toBe(true);
+});

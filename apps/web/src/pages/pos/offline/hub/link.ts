@@ -74,6 +74,7 @@ export function publicHubInfo(h: NonNullable<HubAssignment['hub']>): HubInfo {
 }
 
 export interface HubSnapshot {
+  orderTypes?: true;
   role: 'none' | 'hub' | 'client';
   /** Ana kasanın adı (istemcide) ya da bu kasanın adı (ana kasada). */
   hubName: string | null;
@@ -225,6 +226,10 @@ export class HubLink {
     return this.info?.role ?? 'none';
   }
 
+  get lacksOrderTypes(): boolean {
+    return this.role === 'client' && this.mirror.hub?.orderTypes !== true;
+  }
+
   get route(): HubRoute | null {
     return this.info?.role === 'client' ? this.routeNow : null;
   }
@@ -249,6 +254,7 @@ export class HubLink {
       ? NONE
       : {
           role: this.info.role,
+          ...(client && !this.lacksOrderTypes ? { orderTypes: true as const } : {}),
           hubName: this.info.name,
           light: client ? this.liveness.light(n) : null,
           route: client ? this.routeNow : null,
@@ -524,6 +530,7 @@ export class HubLink {
     this.published = new Set(views.filter((v) => v.open).map((v) => v.ticket.id));
     const relayed = this.d.outbox.entries().filter((e) => e.relayed);
     server.state.setStatus({
+      orderTypes: true,
       ...(this.d.cloudPayment ? { cloudReservations: true as const, chargeNotice: true as const, onlineNotice: true as const, onlineHold: true as const, settlementProof: true as const } : {}),
       cloud: this.d.cloudReachable() ? 'online' : 'offline',
       pending: relayed.filter((e) => e.state !== 'conflict').length,
@@ -1044,6 +1051,11 @@ export class HubLink {
       if (stopped.has(e.ticketId)) continue;
       if (e.relay?.relayState === 'relayed') continue;
       if (e.hubPrint?.state === 'printing' || this.printing.has(e.opId) || e.state !== 'queued' || !relayable(e)) {
+        stopped.add(e.ticketId);
+        continue;
+      }
+      // Eski ana kasaya geçildiyse bu adisyonu buluta bırak. Diğer masalar devam eder.
+      if (this.lacksOrderTypes && e.cmd?.type === 'SET_INFO' && e.cmd.typeName !== undefined) {
         stopped.add(e.ticketId);
         continue;
       }

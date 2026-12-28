@@ -1,3 +1,4 @@
+import { HubLink } from './offline/hub/link';
 import { openBasketTools } from './ticketPanelTestTools';
 /**
  * POS-10b: çevrimdışı nakit ödeme (docs/pos-cevrimdisi.md §8, §14, §15):
@@ -464,4 +465,33 @@ it('kesintide zorunlu tür seçimi önceki fiyatı korur ve nakdi tekrar istemez
   expect(within(paid).getByLabelText('Verilecek para üstü')).toHaveTextContent('₺74,00');
   expect(within(paid).getByText(/Kapandı \(kuyrukta\)/)).toBeInTheDocument();
   expect(srv.applied).toHaveLength(0);
+}, 30_000);
+
+it('eski ana kasa tür tanımı bildirmiyorsa kesintide desteklenmeyen seçim kuyruğa girmez', async () => {
+  const srv = offlineServer({ replay: true, layout: 'AUTO' });
+  const send = srv.fetchImpl;
+  srv.fetchImpl = async (input, init) => {
+    const response = await send(input, init);
+    if (!String(input).endsWith('/pos/terminal')) return response;
+    const home = await response.json();
+    home.settings.settings.orderTypes = ['Üye'];
+    return Response.json(home);
+  };
+  const role = vi.spyOn(HubLink.prototype, 'role', 'get').mockReturnValue('client');
+  try {
+    renderPos(srv, { signedIn: true });
+    const tea = await screen.findByRole('button', { name: /^Çay, ₺15,00/ });
+    srv.net.down = true;
+    await userEvent.click(tea);
+    await indicator(/^Bağlantı: Çevrimdışı, kuyrukta 2 işlem/);
+    const selector = screen.getByRole('combobox', { name: 'Sipariş türü' });
+    expect(selector).toBeDisabled();
+    expect(selector).toHaveAccessibleDescription(/Ana kasa/);
+    await userEvent.selectOptions(selector, 'Üye');
+    await userEvent.click(tea);
+    await indicator(/^Bağlantı: Çevrimdışı, kuyrukta 3 işlem/);
+    expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺30,00');
+  } finally {
+    role.mockRestore();
+  }
 }, 30_000);
