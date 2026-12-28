@@ -106,7 +106,6 @@ import {
   Badge,
   Box,
   Button,
-  CssBaseline,
   Divider,
   Drawer,
   IconButton,
@@ -174,8 +173,7 @@ import { navDescription } from '../../lib/navDescriptions';
 import { TourHost } from '../../components/shell/TourHost';
 import { NavMenu, NavRail } from '../../components/shell/NavMenu';
 import { PageGuideChip } from '../../components/shell/PageGuideChip';
-import { makeNavTheme, makeTheme } from '../../theme';
-import { registerTokens } from '../../design/tokens';
+import { makeNavTheme } from '../../theme';
 import { PosPanelMenu } from './pos/PosPanelMenu';
 import { POS_NAV_GROUP } from './pos/posNav';
 import { TwoFactorRequiredNotice } from './account/TwoFactorRequiredNotice';
@@ -603,16 +601,10 @@ const DeniedNotice = lazy(() => import('./access/NoAccess').then((m) => ({ defau
 export function PanelLayout() {
   const { pathname } = useLocation();
   const pos = pathname.startsWith('/panel/satis-ekrani/') || pathname === '/panel/sadakat/kasa';
-  const base = useTheme();
-  const mode = base.palette.mode;
-  const theme = useMemo(() => pos ? makeTheme(mode, registerTokens(mode)) : base, [pos, mode, base]);
   return (
-    <ThemeProvider theme={theme}>
-      {pos && <CssBaseline />}
-      <LanguageDirection>
-        <PanelShell pos={pos} />
-      </LanguageDirection>
-    </ThemeProvider>
+    <LanguageDirection>
+      <PanelShell pos={pos} />
+    </LanguageDirection>
   );
 }
 
