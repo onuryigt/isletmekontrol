@@ -1,34 +1,29 @@
 'use strict';
-/* Varsayılan fiyatlar sunucudaki ayarla aynı (23.12.2026).
+/* Varsayılan fiyatlar sunucudaki ayarla aynı (28.12.2026).
    roofpos.com üstünde sayfa açılınca GET /api/billing/plans yanıtı bunların yerine geçer. */
 const FIYAT = {tek:990, cok:790, cokSinir:9, fazla:590, kdv:20, bedavaAy:2, enCok:500,
-  modul:{SALES:290, POS:490, STOCK:360, FINANCE:340, LOYALTY:290, BONUS:190, POS_HUB:390, AI:240, API_ACCESS:190}, gerekir:{POS:'SALES', POS_HUB:'SALES'}};
+  modul:{STOCK:360, FINANCE:340, LOYALTY:290, BONUS:190, POS_HUB:390, AI:240, API_ACCESS:190, QR:190}};
 (() => {
   const s = q => document.querySelector(q), hepsi = q => [...document.querySelectorAll(q)];
   const tl = n => '₺' + n.toLocaleString('tr-TR', Number.isInteger(n) ? {} : {minimumFractionDigits:2, maximumFractionDigits:2});
-  const kutu = k => s(`[data-mod=${k}]`), ad = k => kutu(k).closest('label').querySelector('b').textContent, g = s('#sube'); let not = '';
+  const kutu = k => s(`[data-mod=${k}]`), ad = k => kutu(k).closest('label').querySelector('b').textContent, g = s('#sube');
   const temel = n => n === 1 ? FIYAT.tek : n <= FIYAT.cokSinir ? n * FIYAT.cok : FIYAT.cokSinir * FIYAT.cok + (n - FIYAT.cokSinir) * FIYAT.fazla;
   function ciz() {
     const n = Math.min(FIYAT.enCok, Math.max(1, Math.floor(+g.value) || 1)), donem = s('[name=donem]:checked').value, yil = donem === 'yillik', ay = yil ? 12 - FIYAT.bedavaAy : 1;
-    const l = [['Temel paket', temel(n)], ...hepsi('[data-mod]').filter(b => b.checked).map(b => [ad(b.dataset.mod), FIYAT.modul[b.dataset.mod] * n])];
+    const l = [['Standart abonelik', temel(n)], ...hepsi('[data-mod]').filter(b => b.checked).map(b => [ad(b.dataset.mod), FIYAT.modul[b.dataset.mod] * n])];
     const aylik = l.reduce((t, x) => t + x[1], 0), net = aylik * ay;
     s('#kalem').replaceChildren(...l.map(x => { const li = document.createElement('li'), a = document.createElement('span'), b = document.createElement('span'); a.textContent = x[0]; b.textContent = tl(x[1] * ay); li.append(a, b); return li; }));
     s('#top-ad').textContent = yil ? 'Yıllık' : 'Aylık'; s('#top').textContent = tl(net);
-    s('#top-alt').textContent = (not ? not + ' ' : '') + `KDV ile ${tl(net * (100 + FIYAT.kdv) / 100)}.` + (yil ? ` Aylık ödemeye göre ${tl(aylik * FIYAT.bedavaAy)} + KDV daha az.` : n > 1 ? ` Şube başına ortalama ${tl(Math.round(aylik / n * 100) / 100)}.` : ' Kurulum ücreti yok.');
+    s('#top-alt').textContent = `KDV ile ${tl(net * (100 + FIYAT.kdv) / 100)}.` + (yil ? ` Aylık ödemeye göre ${tl(aylik * FIYAT.bedavaAy)} + KDV daha az.` : n > 1 ? ` Şube başına ortalama ${tl(Math.round(aylik / n * 100) / 100)}.` : ' Kurulum ücreti yok.');
     s('#serit-t').textContent = `${yil ? 'Yıllık' : 'Aylık'} ${tl(net)} + KDV`;
     hepsi('[data-sube]').forEach(b => b.disabled = +b.dataset.sube < 0 ? n <= 1 : n >= FIYAT.enCok);
     const k = s('[data-kayit]'); if (k.protocol === 'https:') k.search = `?sube=${n}&donem=${donem}`; // kayıt kapalıysa düğme e-posta adresidir
     return n;
   }
-  hepsi('[data-mod]').forEach(b => b.addEventListener('change', () => {
-    const k = b.dataset.mod, ger = FIYAT.gerekir; not = '';
-    if (b.checked && ger[k] && !kutu(ger[k]).checked) { kutu(ger[k]).checked = true; not = `${ad(ger[k])} da açıldı, ${ad(k)} için gerekir.`; }
-    if (!b.checked) { const l = Object.keys(ger).filter(x => ger[x] === k && kutu(x).checked); l.forEach(x => kutu(x).checked = false); if (l.length) not = `${l.map(ad).join(' ve ')} da kapandı, ${ad(k)} olmadan çalışmaz.`; }
-    ciz();
-  }));
-  hepsi('[data-sube]').forEach(b => b.addEventListener('click', () => { not = ''; g.value = ciz() + +b.dataset.sube; ciz(); }));
-  hepsi('[name=donem]').forEach(b => b.addEventListener('change', () => { not = ''; ciz(); }));
-  g.addEventListener('input', () => { not = ''; ciz(); }); g.addEventListener('change', () => g.value = ciz());
+  hepsi('[data-mod]').forEach(b => b.addEventListener('change', () => ciz()));
+  hepsi('[data-sube]').forEach(b => b.addEventListener('click', () => { g.value = ciz() + +b.dataset.sube; ciz(); }));
+  hepsi('[name=donem]').forEach(b => b.addEventListener('change', () => ciz()));
+  g.addEventListener('input', () => ciz()); g.addEventListener('change', () => g.value = ciz());
   s('.moduller').addEventListener('submit', e => e.preventDefault());
   ciz();
 

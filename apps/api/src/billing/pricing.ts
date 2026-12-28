@@ -8,13 +8,13 @@
  *   BILLING_PRICING_JSON='{"singleBranchMonthlyKurus":109000,"trialDays":30}'
  * Değerler açılışta doğrulanır; hatalıysa uygulama başlamaz.
  *
- * Temel ücret (şube başına) personel yönetiminin tamamını kapsar. İsteğe
- * bağlı modüller (satış, prim, kasa bağlantısı) ayrıca, şube başına aylık
- * ücretle satılır: `modulePricesKurus`, ör.
- *   BILLING_PRICING_JSON='{"modulePricesKurus":{"SALES":34900}}'
+ * Temel ücret (şube başına) personel yönetimini, satış ve kasayı ve satış
+ * ekranını kapsar (standart modüller, src/modules/modules.ts). Öteki modüller
+ * ayrıca, şube başına aylık ücretle satılır: `modulePricesKurus`, ör.
+ *   BILLING_PRICING_JSON='{"modulePricesKurus":{"STOCK":34900}}'
  */
 import { BadRequestException } from '@nestjs/common';
-import { MODULE_KEYS, ModuleKey } from '../modules/modules';
+import { isStandardModule, MODULE_KEYS, ModuleKey } from '../modules/modules';
 
 export type BillingPeriodKey = 'MONTHLY' | 'YEARLY';
 
@@ -61,7 +61,7 @@ export const DEFAULT_PRICING: PricingConfig = {
   graceDays: 3,
   maxBranches: 500,
   // Öneri: kesin fiyatlar belirlenince BILLING_PRICING_JSON ile değişir.
-  modulePricesKurus: { SALES: 29_000, BONUS: 19_000, POS_HUB: 39_000, FINANCE: 34_000, STOCK: 36_000, API_ACCESS: 19_000, LOYALTY: 29_000, AI: 24_000, POS: 49_000 },
+  modulePricesKurus: { SALES: 0, BONUS: 19_000, POS_HUB: 39_000, FINANCE: 34_000, STOCK: 36_000, API_ACCESS: 19_000, LOYALTY: 29_000, AI: 24_000, POS: 0, QR: 19_000, CHANNELS: 19_000, RESERVATION: 19_000 },
   aiMonthlyCredits: 500,
 };
 
@@ -167,9 +167,14 @@ function checkedTaxKurus(c: PricingConfig, net: number): number {
   return tax;
 }
 
+/** Modülün şube başına aylık ücreti. Standart modüllerde kayıtlı eski tarife ne derse desin sıfırdır. */
+export function modulePriceKurus(c: PricingConfig, module: ModuleKey): number {
+  return isStandardModule(module) ? 0 : c.modulePricesKurus[module];
+}
+
 /** Bir modülün aylık ücreti (şube başı × şube sayısı). */
 export function moduleMonthlyNetKurus(c: PricingConfig, module: ModuleKey, branches: number): number {
-  return c.modulePricesKurus[module] * branches;
+  return modulePriceKurus(c, module) * branches;
 }
 
 /** KDV hariç aylık toplam: temel ücret + seçili modüller. */
@@ -204,7 +209,7 @@ export interface Quote {
 }
 
 export function quote(c: PricingConfig, branches: number, period: BillingPeriodKey, modules: readonly ModuleKey[] = []): Quote {
-  const ordered = MODULE_KEYS.filter((k) => modules.includes(k));
+  const ordered = MODULE_KEYS.filter((k) => modules.includes(k) && !isStandardModule(k));
   const base = monthlyNetKurus(c, branches);
   const monthly = totalMonthlyNetKurus(c, branches, ordered);
   const net = monthly * periodMonths(c, period);
@@ -217,7 +222,7 @@ export function quote(c: PricingConfig, branches: number, period: BillingPeriodK
     baseMonthlyNetKurus: base,
     moduleLines: ordered.map((key) => ({
       key,
-      perBranchMonthlyKurus: c.modulePricesKurus[key],
+      perBranchMonthlyKurus: modulePriceKurus(c, key),
       monthlyNetKurus: moduleMonthlyNetKurus(c, key, branches),
     })),
     monthlyNetKurus: monthly,

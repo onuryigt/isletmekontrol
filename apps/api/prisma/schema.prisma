@@ -98,6 +98,12 @@ model Account {
   /// Ücretli erişimin bittiği an (dönem sonu + varsa ek süre). Bu andan
   /// sonra ACTIVE hesap salt okunur sayılır. Abonelik servisi günceller.
   accessEndsAt         DateTime?          @map("access_ends_at")
+  /// Platformun tanımladığı ücretsiz standart aboneliklerin en erken başlayanı ve en geç
+  /// biteni. Bu aralıkta denemesi ya da ödemesi bitmiş hesap da çalışır (account_free_grants).
+  freeAccessFrom       DateTime?          @map("free_access_from")
+  freeAccessUntil      DateTime?          @map("free_access_until")
+  /// Bütün ücretsiz sürelerin (standart ve ek modül) en geç biteni; geçmişse tanımlara bakılmaz.
+  freeGrantsUntil      DateTime?          @map("free_grants_until")
   /// Doluysa bu hesaba deneme verilmedi (aynı telefon, vergi numarası ya da
   /// kullanıcı daha önce deneme kullandı). Hesap abone olunca açılır.
   trialDeniedReason    TrialDeniedReason? @map("trial_denied_reason")
@@ -124,6 +130,7 @@ model Account {
 
   businesses              Business[]
   branches                Branch[]
+  freeGrants              AccountFreeGrant[]
   memberships             Membership[]
   membershipUnits         MembershipUnit[]
   roles                   Role[]
@@ -510,6 +517,7 @@ model Branch {
 
   account              Account                   @relation(fields: [accountId], references: [id], onDelete: Cascade)
   // Bileşik anahtar: şube başka bir hesabın işletmesine bağlanamaz.
+  freeGrants           AccountFreeGrant[]
   business             Business                  @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
   units                MembershipUnit[]
   shifts               Shift[]
@@ -2854,6 +2862,32 @@ model PlatformViewSession {
 /// İsteğe bağlı modülün hesaptaki durumu (27. aşama). Kaydı olmayan modül
 /// koddaki varsayılanı alır (src/modules/modules.ts). Satış ve kasa modülü
 /// yeni hesapta kapalıdır.
+/// Platform sahibinin hesaba ya da tek şubeye tanımladığı ücretsiz süre.
+model AccountFreeGrant {
+  id          String    @id @default(uuid()) @db.Uuid
+  accountId   String    @map("account_id") @db.Uuid
+  /// Boşsa hesabın bütün şubeleri.
+  branchId    String?   @map("branch_id") @db.Uuid
+  /// Boşsa standart abonelik; doluysa ek modülün anahtarı.
+  module      String?
+  amount      Int
+  /// DAY, MONTH ya da YEAR.
+  unit        String
+  startsAt    DateTime  @map("starts_at")
+  endsAt      DateTime  @map("ends_at")
+  /// İç not; müşteriye gösterilmez.
+  reason      String
+  createdById String?   @map("created_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at")
+  revokedAt   DateTime? @map("revoked_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branch  Branch? @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade, map: "account_free_grants_branch_fkey")
+
+  @@index([accountId, endsAt])
+  @@map("account_free_grants")
+}
+
 model AccountModule {
   id          String   @id @default(uuid()) @db.Uuid
   accountId   String   @map("account_id") @db.Uuid

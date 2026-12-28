@@ -38,7 +38,7 @@ const PALETTE = ['#1F5FBF', '#0F7A2E', '#B42318', '#8A5300', '#6D28D9', '#0E7490
 
 export async function seedDemoPos(ctx: DemoPosContext) {
   const { call, owner, businessId } = ctx;
-  await call(owner, 'PUT', '/modules/POS', { enabled: true });
+  for (const key of ['POS', 'QR', 'CHANNELS', 'RESERVATION']) await call(owner, 'PUT', `/modules/${key}`, { enabled: true });
   const opts = await call<{ soldProducts: { productKey: string; name: string; category: string | null; lastPrice: number }[] }>(owner, 'GET', `/pos/menu/link-options?businessId=${businessId}`);
   const byCategory = new Map<string, typeof opts.soldProducts>();
   for (const p of opts.soldProducts.slice(0, 60)) {

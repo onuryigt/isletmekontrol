@@ -1,3 +1,4 @@
+import { requirePosAddon } from '../branch-availability';
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, StreamableFile } from '@nestjs/common';
 import type { Access } from '../../access/access';
 import { audit } from '../../audit/audit';
@@ -21,7 +22,11 @@ const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 export class QrMenuAdminController {
   constructor(private db: PrismaService, private qr: QrService) { }
   private run<T>(access: Access, id: string, fn: (tx: Tx, s: BranchScope) => Promise<T>) {
-    return this.db.run(access, async tx => fn(tx, await adminScope(tx, access, id)), { timeoutMs: 30000 });
+    return this.db.run(access, async tx => {
+      const s = await adminScope(tx, access, id);
+      await requirePosAddon(tx, s.accountId, s.branchId, 'QR');
+      return fn(tx, s);
+    }, { timeoutMs: 30000 });
   }
   @Get()
   overview(@CurrentAccess() a: Access, @Id('branchId') id: string) { return this.run(a, id, qrMenuOverview); }

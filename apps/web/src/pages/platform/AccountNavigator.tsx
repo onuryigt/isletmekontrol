@@ -24,7 +24,7 @@ export function AccountNavigator({ data, role }: { data: AccountDetail; role: Pl
   const shortcuts = [
     ['bilgiler', 'Hesap bilgileri'], ['subeler', 'Şubeler'], ['kisiler', 'Ekip üyeleri'],
     ...(technical ? [['kasa', 'Kasa durumu'], ['oturumlar', 'Destek geçmişi']] : []),
-    ...(role === 'ADMIN' ? [['franchise', 'Franchise'], ['kupon', 'İndirimler'], ['kredi', 'Kredi yönetimi']] : []),
+    ...(role === 'ADMIN' ? [['franchise', 'Franchise'], ['ucretsiz', 'Ücretsiz süre'], ['kupon', 'İndirimler'], ['kredi', 'Kredi yönetimi']] : []),
     ...(billing && ['ACTIVE', 'TRIAL'].includes(account.effective.status) ? [['teslimat', 'Paket servis']] : []),
     ...(billing ? [['odemeler', 'Tahsilatlar'], ['faturalar', 'Fatura geçmişi'], ['iletiler', 'Gönderimler']] : []),
   ];

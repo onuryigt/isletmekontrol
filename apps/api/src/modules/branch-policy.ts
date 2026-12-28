@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import type { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { effectiveAccountState } from '../billing/account-state';
+import { loadFreeRights } from '../billing/free-grants';
 import type { Tx } from '../db/prisma.service';
 import { unfinishedDays } from '../pos/drawer/days';
 import { assertNotMandatory } from './franchise-rules';
@@ -30,7 +31,12 @@ export function expandBlocked(blocked:readonly string[]){
 export async function branchBlocks(tx:Tx,accountId:string) {
   const rows=await tx.$queryRaw<BranchBlocks[]>`SELECT branch_id AS "branchId",blocked FROM branch_module_policies
     WHERE account_id=${accountId}::uuid AND cardinality(blocked)>0`;
-  return rows.map(r=>({branchId:r.branchId,blocked:expandBlocked(r.blocked)}));
+  const free=await loadFreeRights(tx,accountId);
+  if(!free)return rows.map(r=>({branchId:r.branchId,blocked:expandBlocked(r.blocked)}));
+  // Ücretsiz süre yalnız bazı şubelerdeyse ötekilerde kapalı sayılır; kayıtlı şube ayarı değişmez.
+  const ids=await tx.branch.findMany({where:{accountId},select:{id:true}});
+  return ids.map(({id})=>({branchId:id,blocked:expandBlocked([...(rows.find(r=>r.branchId===id)?.blocked??[]),...free.blockedIn(id)])}))
+    .filter(r=>r.blocked.length>0);
 }
 async function saved(tx:Tx,accountId:string,branchId:string):Promise<Policy>{
   const [row]=await tx.$queryRaw<Policy[]>`SELECT revision,blocked FROM branch_module_policies
@@ -38,14 +44,16 @@ async function saved(tx:Tx,accountId:string,branchId:string):Promise<Policy>{
   return row??{revision:0,blocked:[]};
 }
 export async function branchModuleEnabled(tx:Tx,accountId:string,branchId:string,key:ModuleKey){
-  return !expandBlocked((await saved(tx,accountId,branchId)).blocked).includes(key);
+  if(expandBlocked((await saved(tx,accountId,branchId)).blocked).includes(key))return false;
+  return !expandBlocked((await loadFreeRights(tx,accountId))?.blockedIn(branchId)??[]).includes(key);
 }
 async function load(tx:Tx,accountId:string,id:string){
   const branch=await tx.branch.findFirst({where:{id,accountId,archivedAt:null,business:{archivedAt:null}},select:{id:true,businessId:true}});
   if(!branch)throw new NotFoundException('Şube bulunamadı.');
   const {active}=await loadModuleState(tx,accountId);
   const {revision,blocked}=await saved(tx,accountId,id);
-  const denied=expandBlocked([...blocked,...MODULE_KEYS.filter(k=>!active.includes(k))]);
+  const free=await loadFreeRights(tx,accountId);
+  const denied=expandBlocked([...blocked,...(free?.blockedIn(id)??[]),...MODULE_KEYS.filter(k=>!active.includes(k))]);
   const modules=MODULES.map(({key,label,requires})=>({key,label,requires,accountEnabled:active.includes(key),
     enabled:!denied.includes(key),blocked:blocked.includes(key)}));
   return {branchId:id,businessId:branch.businessId,revision,modules};

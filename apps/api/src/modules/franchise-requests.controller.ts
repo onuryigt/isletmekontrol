@@ -14,7 +14,7 @@ import { PrismaService, type Tx } from '../db/prisma.service';
 import { branchBlocks } from './branch-policy';
 import { franchiseRulesBatch, lockFranchise } from './franchise-rules';
 import { authorizeFranchise, type FranchisePayer } from './franchise-policy';
-import { getModule, MODULE_KEYS, MODULES, type ModuleKey } from './modules';
+import { getModule, MODULE_KEYS, MODULES, type ModuleKey, isStandardModule } from './modules';
 
 const trim = ({ value }: { value: unknown }) => typeof value === 'string' ? value.trim() : value;
 class Filter {
@@ -79,7 +79,7 @@ async function requestPolicy(tx: Tx, access: Access, branchIds: string[]) {
   return (branchId: string, key: ModuleKey) => {
     const rule = rules.get(branchId)?.[key];
     if (!rule) throw new ConflictException('Şube kuralı bulunamadı.');
-    const policy = { ...rule, enabled: access.moduleEnabled(key) && !blocks.get(branchId)?.includes(key), entitled: paid && sub.modules.includes(key) };
+    const policy = { ...rule, enabled: access.moduleEnabled(key) && !blocks.get(branchId)?.includes(key), entitled: paid && (isStandardModule(key) || sub.modules.includes(key)) };
     return authorizeFranchise({
       actor: { accountId, userId, branchIds: [branchId], role: 'BRANCH' }, action: 'REQUEST',
       target: { accountId, branchId, module: key }, policy, nowMs: now.getTime(),

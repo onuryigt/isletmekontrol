@@ -41,6 +41,7 @@ async function applyAppRole(databaseUrl, role) {
       `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "billing_coupons" FROM ${r}`,
       `GRANT UPDATE(disabled_at) ON TABLE "billing_coupons" TO ${r}`,
       `GRANT EXECUTE ON FUNCTION billing_coupon_lookup(text) TO ${r}`,
+      `GRANT EXECUTE ON FUNCTION platform_account_free_until(uuid[]) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION open_api_resolve(text) TO ${r}`,
       `REVOKE DELETE, TRUNCATE, UPDATE ON TABLE "franchise_module_requests" FROM ${r}`,
       `GRANT UPDATE (status,decision_note,decided_by,decided_at) ON TABLE "franchise_module_requests" TO ${r}`,

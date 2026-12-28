@@ -155,6 +155,8 @@ export interface MyAccess {
 
 /** Ayarlar > Modüller listesindeki bir modül. */
 export interface AccountModule {
+  /** Standart abonelikte gelir, ayrıca satılmaz. */
+  standard?: boolean;
   open?: boolean;
   key: string;
   label: string;
@@ -1382,6 +1384,8 @@ export interface Plans {
 }
 
 export interface PlanModule {
+  /** Standart abonelikte gelir, ayrıca satılmaz. */
+  standard?: boolean;
   open?: boolean;
   key: string;
   label: string;
@@ -1461,6 +1465,8 @@ export interface BillingOverview {
   trialDaysLeft: number | null;
   subscription: null | {
     status: 'ACTIVE' | 'PAST_DUE' | 'CANCELED';
+    /** Ödenmiş dönem bitti; hesap açıksa yalnız ücretsiz süreyle açıktır. */
+    ended?: boolean;
     period: BillingPeriod;
     branchLimit: number;
     nextBranchLimit: number | null;
@@ -1478,6 +1484,8 @@ export interface BillingOverview {
   };
   renewal: Quote | null;
   renewalError?: string;
+  /** Roof POS'un tanımladığı, süren ya da başlayacak ücretsiz süreler. Modül boşsa standart abonelik, şube boşsa bütün şubeler. */
+  freeGrants?: { id: string; module: string | null; startsAt: string; endsAt: string; branchName: string | null }[];
   /** Sonraki fatura önizlemesi (üstünlük turu): satırlar, KDV, değişiklikler. Eski sunucu göndermez. */
   nextInvoice?: NextInvoice | null;
   branches: { active: number; limit: number | null };

@@ -75,7 +75,7 @@ export async function readiness(tx: Tx, access: Access, id: string, now = new Da
   const paired = { ...atBranch, pairedAt: { not: null }, tokenHash: { not: null }, revokedAt: null };
   const account = await tx.account.findUniqueOrThrow({
     where: { id: accountId },
-    select: { status: true, trialEndsAt: true, accessEndsAt: true, deletionScheduledFor: true },
+    select: { status: true, trialEndsAt: true, accessEndsAt: true, freeAccessFrom: true, freeAccessUntil: true, deletionScheduledFor: true },
   });
   const writable = ['ACTIVE', 'TRIAL'].includes(effectiveAccountState(account, now).status);
   const sales = access.moduleEnabled('SALES') && access.moduleEnabled('POS');

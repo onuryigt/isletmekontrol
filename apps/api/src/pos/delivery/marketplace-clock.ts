@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { PrismaService, type Tx } from '../../db/prisma.service';
 import { requirePairingBranch } from '../branch-availability';
 import { bridgeMode, marketplaces } from './bridge';
+import { posAddonEnabled } from '../branch-availability';
 import { DeliveryDrivers, serverWatchEnabled, type Scope } from './drivers';
 import { rememberCancellations } from './marketplace-cancellations';
 import { recordReceipts } from './marketplace-receipts';
@@ -61,7 +62,7 @@ export class MarketplaceClock implements OnModuleInit, OnModuleDestroy {
     // the channel permanently, and a replaced worker cannot publish old data.
     const cfg = await this.db.run({ accountId }, async tx => {
       const c = (await settings(tx, s)).platforms[platform];
-      if (!serverWatchEnabled(c, platform)) return;
+      if (!serverWatchEnabled(c, platform) || !await posAddonEnabled(tx, accountId, branchId, 'CHANNELS')) return;
       const claimed = await tx.$executeRaw`
         INSERT INTO pos_marketplace_runs AS r(account_id,branch_id,platform,remote_branch,lease,due_at)
         VALUES (${accountId}::uuid,${branchId}::uuid,${platform},${c.remoteBranch},${lease}::uuid,clock_timestamp()+interval '30 seconds')
