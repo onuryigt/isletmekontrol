@@ -8,6 +8,8 @@ import { useSession } from '../../../lib/session';
 import { BranchPicker, NoUnits, usePosBranch } from '../../panel/pos/common';
 import { CallerDevices } from './CallerDevices';
 import { FeedbackForms } from './FeedbackForms';
+import { AppMenuSettings, MenuDraft } from './MenuDraft';
+import { type MenuDraftState, withLive } from './draftContent';
 import { Reconcile } from './Reconcile';
 import { OrderHistory } from './OrderHistory';
 import { PanelAddressBook } from './PanelAddressBook';
@@ -57,7 +59,7 @@ function Section({ branchId, businessId, section }: { branchId: string; business
   if (section === 'rapor') return <Reports api={client} convert={id => api.post('/pos/complaints/' + branchId + '/from-feedback/' + id, {})} />;
   return <>
     {error && <p role="alert">{error}</p>}
-    {section === 'adresler' ? <PanelAddressBook api={client} download={() => download('export')} /> : <Config businessId={businessId} api={client} section={section} download={(card, format) => download('codes', card, format)} upload={async file => {
+    {section === 'adresler' ? <PanelAddressBook api={client} download={() => download('export')} /> : <Config branchId={branchId} businessId={businessId} api={client} section={section} download={(card, format) => download('codes', card, format)} upload={async file => {
         const form = new FormData();
         form.append('file', file);
         return (await api.upload<{ url: string }>(base + '/image', form)).url;
@@ -70,13 +72,13 @@ export function saveNotice(r: unknown): string {
   const draft = (r as { draft?: { number?: number } } | null)?.draft;
   return draft ? translate('Fiyat henüz yayında değil: fiyat versiyonu #{number} taslağına yazıldı. Yayınlamak için Fiyat versiyonları sayfasını açın.', { number: draft.number ?? '' }) : translate('Değişiklikler kaydedildi.');
 }
-function Config({ api, section, download, upload, businessId }: { businessId?: string; api: Client; section: string; download: (card?: string, format?: CodeFormat) => void; upload: (file: File) => Promise<string> }) {
+function Config({ api, section, download, upload, branchId, businessId }: { branchId: string; businessId?: string; api: Client; section: string; download: (card?: string, format?: CodeFormat) => void; upload: (file: File) => Promise<string> }) {
   const { data: p, error, setError, refresh } = useRead<Panel>(api, '');
   const [notice, setNotice] = useState('');
   async function save(path: string, body: unknown) {
     setNotice('');
     try {
-      const r = await api.post(path, body);
+      const r = await api.post(path, typeof body === 'function' ? await (body as () => Promise<unknown>)() : body);
       await refresh();
       const filled = (r as { filled?: number } | null)?.filled;
       setNotice(path === '/commission' && filled && Number.isSafeInteger(filled) && filled > 0
@@ -90,7 +92,13 @@ function Config({ api, section, download, upload, businessId }: { businessId?: s
   if (!p) return error ? <p role="alert">{error}</p> : <Loading />;
   return <>
     {error && <p className="card warn" role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
-    {section === 'menu' ? <MenuSettings businessId={businessId} p={p} save={save} download={download} upload={upload} /> : section === 'fiyatlar' ? <ChannelPrices p={p} save={save} /> : <div className="p7-admin__settings">
+    {section === 'menu' ? <>
+      {p.acceptsMenuDraft && businessId && <MenuDraft key={branchId} p={p} branchId={branchId} businessId={businessId} upload={upload} onPublished={refresh} />}
+      {p.acceptsAppSettings && p.priceSources && <AppMenuSettings branchId={branchId} priceSources={p.priceSources} />}
+      <MenuSettings businessId={businessId} p={p} switchesOnly={!!p.acceptsMenuDraft && !!businessId} download={download} upload={upload}
+        // İçerik başka ekranda yayımlanmış olabilir: anahtarlar o anki içerikle kaydedilir.
+        save={(path, body) => save(path, p.acceptsMenuDraft && businessId ? async () => withLive(body as Record<string, unknown>, (await api.get<MenuDraftState>('/qr-menu/draft')).live) : body)} />
+    </> : section === 'fiyatlar' ? <ChannelPrices p={p} save={save} /> : <div className="p7-admin__settings">
       <div className="stack">
         <BranchSettings p={p} save={save} />
         <CallerDevices api={api} enabled={p.branch.phone} />

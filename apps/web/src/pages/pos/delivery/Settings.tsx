@@ -199,7 +199,7 @@ export function ChannelPrices({ p, save }: SettingsProps) {
 
 /** Masa kodu biçimi (u-sadakat-qr 22): PDF, tek masa SVG, bütün masalar SVG zip. */
 export type CodeFormat = 'pdf' | 'svg' | 'zip';
-export function MenuSettings({ p, save, download, upload, businessId }: { businessId?: string; download: (card?: string, format?: CodeFormat) => void; upload: (file: File) => Promise<string> } & SettingsProps) {
+export function MenuSettings({ p, save, download, upload, businessId, switchesOnly = false }: { businessId?: string; /** İçerik taslakta düzenleniyor; bu form yalnız hemen geçen anahtarları gösterir. */ switchesOnly?: boolean; download: (card?: string, format?: CodeFormat) => void; upload: (file: File) => Promise<string> } & SettingsProps) {
   const q = p.qr;
   const [calls, setCalls] = useState(!!q.calls);
   const fallback = p.fallbackReceivers ?? [];
@@ -226,23 +226,27 @@ export function MenuSettings({ p, save, download, upload, businessId }: { busine
   }
   return <>
     <form className="stack card" onSubmit={submit(f => save('/menu', {
-      ...q, ...images, slides, kiosk: checked(f, 'kiosk'), direct: checked(f, 'direct'), products: products.filter(x => p.items.some(i => i.id === x.itemId)), published: checked(f, 'published'), orders: checked(f, 'orders'), calls: checked(f, 'calls'),
-      showRequestPrice: checked(f, 'show'), validateProductRequest: checked(f, 'validate'), gps: checked(f, 'gps'), requireName: checked(f, 'requireName'), wifiQr: checked(f, 'wifiQr'),
-      ...Object.fromEntries(['start', 'end', 'theme', 'color', 'instagram', 'facebook', 'website', 'wifi', 'social', 'reviews'].map(k => [k, field(f, k)])),
+      ...q, kiosk: checked(f, 'kiosk'), direct: checked(f, 'direct'), published: checked(f, 'published'), orders: checked(f, 'orders'), calls: checked(f, 'calls'),
+      validateProductRequest: checked(f, 'validate'), gps: checked(f, 'gps'), requireName: checked(f, 'requireName'), start: field(f, 'start'), end: field(f, 'end'),
+      ...(switchesOnly ? {} : {
+        ...images, slides, products: products.filter(x => p.items.some(i => i.id === x.itemId)), showRequestPrice: checked(f, 'show'), wifiQr: checked(f, 'wifiQr'),
+        ...Object.fromEntries(['theme', 'color', 'instagram', 'facebook', 'website', 'wifi', 'social', 'reviews'].map(k => [k, field(f, k)])),
+      }),
     }))}>
-      <h2>{translate('QR ve mobil menü')}</h2>
+      <h2>{switchesOnly ? translate('Menü ayarları') : translate('QR ve mobil menü')}</h2>
+      {switchesOnly && <small>{translate('Bu ayarlar kaydedince hemen geçer; taslağı beklemez.')}</small>}
       <small>{translate('Ürünler satış kataloğundan güncel okunur. Masadan siparişlerde varsayılan olarak garson onayı gerekir. Kiosk siparişleri doğrudan mutfağa gider. Yazdırma ayarlarında hızlı satışta mutfağa gönderimi açın.')}</small>
       <div className="grid" data-tour="c-qr-secenekler">
         <Check name="published" label={translate('Yayında')} value={q.published} /><Check name="orders" label={translate('Masadan sipariş')} value={q.orders} />
         <Check name="direct" label={translate('Masadan doğrudan mutfağa gönder')} value={!!q.direct} />
         <Check name="kiosk" label={translate('Kiosk siparişlerini aç')} value={!!q.kiosk} />
-        <label><input type="checkbox" name="calls" checked={calls} onChange={e => setCalls(e.target.checked)} />{translate('Garson çağırma')}</label><Check name="show" label={translate('Fiyatları göster')} value={q.showRequestPrice} />
+        <label><input type="checkbox" name="calls" checked={calls} onChange={e => setCalls(e.target.checked)} />{translate('Garson çağırma')}</label>{!switchesOnly && <Check name="show" label={translate('Fiyatları göster')} value={q.showRequestPrice} />}
         <Check name="validate" label={translate('Göndermeden önce müşteriye doğrulat')} value={q.validateProductRequest} />
         <Check name="gps" label={translate('Şube konumunu doğrula')} value={q.gps} />
         <Check name="requireName" label={translate('Siparişte ad zorunlu')} value={!!q.requireName} />
-        <Check name="wifiQr" label={translate('Wi-Fi karekodunu menüde göster')} value={!!q.wifiQr} />
+        {!switchesOnly && <Check name="wifiQr" label={translate('Wi-Fi karekodunu menüde göster')} value={!!q.wifiQr} />}
       </div>
-      <small>{translate('Wi-Fi karekodu şubenin Yazdırma ayarlarındaki Wi-Fi ağlarından üretilir; ağ adı ve şifre menüde herkese görünür.')}</small>
+      {!switchesOnly && <small>{translate('Wi-Fi karekodu şubenin Yazdırma ayarlarındaki Wi-Fi ağlarından üretilir; ağ adı ve şifre menüde herkese görünür.')}</small>}
       <small>{translate('Ad zorunluysa misafir yalnız adını yazar (telefon istenmez); ad mutfak fişinde ve adisyonda satır notunun başında görünür.')}</small>
       {calls && !receivers.length ? (
         <div role="alert" className="card call-receivers">
@@ -258,6 +262,7 @@ export function MenuSettings({ p, save, download, upload, businessId }: { busine
       <div className="grid">
         <label>{translate('Mutfak açılışı')}<input type="time" name="start" defaultValue={q.start} required /></label>
         <label>{translate('Mutfak kapanışı')}<input type="time" name="end" defaultValue={q.end} required /></label>
+        {!switchesOnly && <>
         <label>{translate('Tema')}<select name="theme" defaultValue={q.theme}><option value="LIGHT">{translate('Açık|tema')}</option><option value="DARK">{translate('Koyu')}</option>
           <option value="OLIVE">{translate('Zeytin')}</option><option value="SEA">{translate('Deniz')}</option><option value="SPICE">{translate('Baharat')}</option></select></label>
         <label>{translate('Vurgu rengi')}<input type="color" name="color" defaultValue={q.color} /></label>
@@ -278,9 +283,11 @@ export function MenuSettings({ p, save, download, upload, businessId }: { busine
         <label>{translate('Konuk Wi-Fi bilgileri')}<input name="wifi" defaultValue={q.wifi} /></label>
         <label>{translate('Sosyal bağlantı')}<input name="social" type="url" defaultValue={q.social} /></label>
         <label>{translate('Google yorum bağlantısı')}<input name="reviews" type="url" defaultValue={q.reviews} /></label>
+        </>}
       </div>
       <small>{translate('Şube çalışma saatleri de uygulanır. Eşit saatler mutfak için ek kısıt koymaz. Wi-Fi bilgisi menüde herkese görünür.')}</small>
       {error && <p role="alert">{error}</p>}
+      {!switchesOnly && <>
       <details id="kiosk" open={location.hash === '#kiosk'}><summary>{translate('Kiosk slaytları')} · {slides.length} / 12</summary>
         <p>{translate('Boştayken görseller 6 saniyede bir değişir. En çok 2 MB, JPEG, PNG veya WebP.')}</p>
         {slides.map((url, i) => <div key={url + i} className="row">
@@ -315,7 +322,8 @@ export function MenuSettings({ p, save, download, upload, businessId }: { busine
           </div><ProductHours row={r} update={update} name={item.name} /></div>;
         })}
       </details>
-      <button className="go" disabled={busy} data-tour="c-qr-kaydet">{translate('Menüyü kaydet')}</button>
+      </>}
+      <button className={switchesOnly ? undefined : 'go'} disabled={busy} data-tour={switchesOnly ? undefined : 'c-qr-kaydet'}>{switchesOnly ? translate('Ayarları kaydet') : translate('Menüyü kaydet')}</button>
     </form>
     <section className="card stack" data-tour="c-qr-masa-kodlari"><div className="row spread"><h2>{translate('Kalıcı masa kodları')}</h2>
       <div className="row"><button onClick={() => download()}>{translate('Toplu QR PDF indir')}</button><button onClick={() => download(undefined, 'zip')}>{translate('Toplu SVG indir (zip)')}</button></div></div>

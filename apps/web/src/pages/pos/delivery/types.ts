@@ -17,10 +17,26 @@ export type Platform = {
   };
   driver?: 'bridge'; platform: string; configured: boolean; last: string | null; unmatched: number; enabled: boolean; autoAccept: boolean; minutes: number; alertMinutes: number; remoteBranch: string; commissionBp: number; commission?: { rateBp: number | null; history: { from: string | null; rateBp: number | null; byName: string }[] }; mappings: { code: string; itemId: string }[] };
 export type Product = { id: string; name: string; imageUrl?: string };
-export type QrProduct = { tag?: string; itemId: string; hidden: boolean; rank: number; calories?: number; allergens: string; description: string; from?: string; to?: string; days?: number[] };
+/** Ürünün bir menüde görünen adı ve görseli; boş alan ürünün kendisininkidir. */
+export type ChannelContent = { name?: string | null; names?: Record<string, string> | null; imageUrl?: string | null };
+export type QrProduct = {
+  /** Uygulamada görünürlük; null ya da yoksa QR menüdeki geçer. */
+  showOnApp?: boolean | null;
+  /** Şubeye özel hazırlama süresi (dakika); null: katalogdaki. */
+  prepMinutes?: number | null;
+  channels?: Record<string, ChannelContent | null | undefined> | null;
+  tag?: string; itemId: string; hidden: boolean; rank: number; calories?: number; allergens: string; description: string; from?: string; to?: string; days?: number[] };
 export type Style = { requireName?: boolean; kiosk?: boolean; direct?: boolean; slides?: string[]; instagram?: string; facebook?: string; website?: string; published: boolean; orders: boolean; calls: boolean; gps: boolean; validateProductRequest: boolean; showRequestPrice: boolean; start: string; end: string; color: string; theme: string; wifi: string; wifiQr?: boolean; social: string; reviews: string; logo: string; cover: string };
 export const bridgeChannels = ['GETIR', 'YEMEKSEPETI', 'MIGROS', 'TRENDYOL'];
 export interface Panel {
+  /** Varsa menü içeriği taslakta düzenlenip yayımlanır. */
+  acceptsMenuDraft?: boolean;
+  /** Varsa uygulama menüsünün şube ayarı yazılabilir. */
+  acceptsAppSettings?: boolean;
+  /** Varsa ürüne menüye özel ad ve görsel verilebilir. */
+  contentChannels?: string[];
+  /** Varsa misafirin gördüğü fiyatın kaynağı seçilir. */
+  priceSources?: string[];
   printPolicy?: Record<'delivery' | 'takeaway' | 'cancelDelivery' | 'cancelTakeaway', 'ON' | 'OFF' | 'NO_RULE'>;
   bridgeMode?: boolean;
   labels: Record<string, string>; branch: Branch; qr: Style & { products: QrProduct[] }; receivers: string[]; fallbackReceivers?: string[]; staff: Staff[];

@@ -852,7 +852,7 @@ function CategoryRow({
         selected={selected}
         onClick={onSelect}
         sx={{ borderRadius: 1.5, gap: 1, minHeight: 48, flex: 1, minWidth: 0, px: 1 }}
-        aria-label={translate('{kategori}, {adet} ürün', { kategori: node.depth ? (node.depth > 1 ? translate('Alt kategori {ad} ({yol})', { ad: c.name, yol: categoryPath(menu.categories, c.parentId!) }) : translate('Alt kategori {ad}', { ad: c.name })) : c.name, adet: c.itemCount }) + (hidden ? translate(', satış ekranında gizli') : '') + (c.showOnQr === false ? translate(', QR menüde gizli') : '') + (c.showOnKiosk === false ? translate(', kioskta gizli') : '')}
+        aria-label={translate('{kategori}, {adet} ürün', { kategori: node.depth ? (node.depth > 1 ? translate('Alt kategori {ad} ({yol})', { ad: c.name, yol: categoryPath(menu.categories, c.parentId!) }) : translate('Alt kategori {ad}', { ad: c.name })) : c.name, adet: c.itemCount }) + (hidden ? translate(', satış ekranında gizli') : '') + (c.showOnQr === false ? translate(', QR menüde gizli') : '') + (c.showOnKiosk === false ? translate(', kioskta gizli') : '') + (c.showOnApp === false ? translate(', uygulamada gizli') : '')}
         aria-current={selected ? 'true' : undefined}
       >
         {node.depth > 0 && (
@@ -861,19 +861,22 @@ function CategoryRow({
           </Box>
         )}
         {c.imageUrl ? <Box component="img" src={imageSrc(c.imageUrl)} alt="" sx={{ width: 24, height: 24, borderRadius: 1, objectFit: 'cover', flex: 'none' }} /> : <ColorDot color={c.color} />}
-        <ListItemText
-          primary={c.name}
-          secondary={
-            <>
-              {translate('{adet} ürün', { adet: c.itemCount })}
-              {kind !== 'MAIN' && ` · ${CATEGORY_KIND_LABEL[kind]}`}
-              {hidden && translate(' · satış ekranında gizli')}
-              {c.courseNo != null && translate(' · {servis}. servis', { servis: c.courseNo })}
-            </>
-          }
-          slotProps={{ primary: { noWrap: true }, secondary: { noWrap: true } }}
-        />
-        <VisibilityBadges category={c} />
+        {/* Rozetler adın altında: dar sütunda adı sıkıştırmasın. */}
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <ListItemText
+            primary={c.name}
+            secondary={
+              <>
+                {translate('{adet} ürün', { adet: c.itemCount })}
+                {kind !== 'MAIN' && ` · ${CATEGORY_KIND_LABEL[kind]}`}
+                {hidden && translate(' · satış ekranında gizli')}
+                {c.courseNo != null && translate(' · {servis}. servis', { servis: c.courseNo })}
+              </>
+            }
+            slotProps={{ primary: { noWrap: true }, secondary: { noWrap: true } }}
+          />
+          <VisibilityBadges category={c} />
+        </Box>
       </ListItemButton>
       {canEdit && (
         <>
@@ -919,6 +922,8 @@ function CategoryDialog({
   // ---- menu2 ----
   const [showOnQr, setShowOnQr] = useState(category?.showOnQr ?? true);
   const [showOnKiosk, setShowOnKiosk] = useState(category?.showOnKiosk ?? true);
+  const [showOnApp, setShowOnApp] = useState(category?.showOnApp ?? null);
+  const appKnown = menu.categories.some((c) => c.showOnApp !== undefined);
   const [courseNo, setCourseNo] = useState<number | null>(category?.courseNo ?? null);
   // M10: QR ve kioskta görünme saatleri.
   const [visibleFrom, setVisibleFrom] = useState(category?.visibleFrom ?? '');
@@ -953,6 +958,7 @@ function CategoryDialog({
     const body: Record<string, unknown> = { ...settings.changes, name: name.trim(), color, productCategoryId: productCategoryId || null, parentId: parentId || null, showOnPos };
     if (showOnQr !== (category?.showOnQr ?? true)) body.showOnQr = showOnQr;
     if (showOnKiosk !== (category?.showOnKiosk ?? true)) body.showOnKiosk = showOnKiosk;
+    if (showOnApp !== (category?.showOnApp ?? null)) body.showOnApp = showOnApp;
     if (courseNo !== (category?.courseNo ?? null)) body.courseNo = courseNo;
     if ((visibleFrom || null) !== (category?.visibleFrom ?? null) || (visibleTo || null) !== (category?.visibleTo ?? null)) {
       body.visibleFrom = visibleFrom || null;
@@ -1005,6 +1011,12 @@ function CategoryDialog({
                 {translate('Kapalıysa kategori ve ürünleri müşterinin QR menüsünde ya da kioskta görünmez; kasada satılmaya devam eder.')}
               </Typography>
             </Box>
+            {appKnown && <TextField select size="small" label={translate('Müşteri uygulamasında')} value={showOnApp === null ? 'QR' : showOnApp ? 'ON' : 'OFF'}
+              onChange={(e) => setShowOnApp(e.target.value === 'QR' ? null : e.target.value === 'ON')}>
+              <MenuItem value="QR">{translate('QR menüyle aynı')}</MenuItem>
+              <MenuItem value="ON">{translate('Göster')}</MenuItem>
+              <MenuItem value="OFF">{translate('Gizle')}</MenuItem>
+            </TextField>}
             <Box>
               <Stack direction="row" spacing={1.5}>
                 <TextField type="time" size="small" label={translate('QR/kiosk görünme başlangıcı')} value={visibleFrom} onChange={(e) => setVisibleFrom(e.target.value)} slotProps={{ inputLabel: { shrink: true }, htmlInput: { step: 300, 'aria-describedby': 'pos-cat-window-hint' } }} sx={{ flex: 1 }} error={!!windowError} />
@@ -1475,9 +1487,12 @@ function ItemMenuInfoFields(p: {
   onAllergens(v: string[]): void;
   calories: string;
   onCalories(v: string): void;
+  /** Yoksa sunucu bilmiyordur; alan çıkmaz. */
+  prep?: string;
+  onPrep(v: string): void;
 }) {
   const inherited = courseInheritance(p.menu.categories, p.categoryId || null);
-  const filled = [p.description.trim(), p.allergens.length, p.calories, Object.values(p.descI18n).some(Boolean)].filter(Boolean).length;
+  const filled = [p.description.trim(), p.allergens.length, p.calories, p.prep, Object.values(p.descI18n).some(Boolean)].filter(Boolean).length;
   return (
     <>
       <CourseField value={p.courseNo} onChange={p.onCourseNo} inherited={inherited.value} inheritedFrom={inherited.from} />
@@ -1509,6 +1524,14 @@ function ItemMenuInfoFields(p: {
         slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 5 }, input: { endAdornment: <InputAdornment position="end">{translate('kcal')}</InputAdornment> } }}
         sx={{ maxWidth: { sm: 200 } }}
       />
+      {p.prep !== undefined && <TextField
+        label={translate('Hazırlama süresi')}
+        value={p.prep}
+        onChange={(e) => p.onPrep(e.target.value.replace(/[^0-9]/g, ''))}
+        helperText={translate('Misafire "yaklaşık … dakikada hazır" yazılır; boşsa bir şey yazılmaz.')}
+        slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 3 }, input: { endAdornment: <InputAdornment position="end">{translate('dk')}</InputAdornment> } }}
+        sx={{ maxWidth: { sm: 300 } }}
+      />}
           </Stack>
         </AccordionDetails>
       </Accordion>
@@ -1589,6 +1612,8 @@ export function ItemDialog({
   const itemFields = menu.itemFields ?? [];
   const [fieldValues, setFieldValues] = useState<Record<string, string>>(() => Object.fromEntries(itemFields.map((f) => [f.id, fieldInput(f.kind, item?.fields?.[f.id])])));
   const [calories, setCalories] = useState(item?.calories != null ? String(item.calories) : '');
+  const [prep, setPrep] = useState(item?.prepMinutes != null ? String(item.prepMinutes) : '');
+  const prepKnown = !!menu.contentLanguages || menu.items.some((i) => i.prepMinutes !== undefined);
   const pendingImage = useRef<Blob | null>(null);
   const generateRef = useRef<(() => void) | null>(null);
   const isSet = kind === 'SET';
@@ -1662,6 +1687,8 @@ export function ItemDialog({
     if (limitErr) return setProblem(limitErr);
     const kcal = calories.trim() ? Number(calories.trim()) : null;
     if (kcal !== null && !(Number.isInteger(kcal) && kcal >= 0 && kcal <= 20_000)) return setProblem(translate('Kaloriyi 0–20.000 arasında tam sayı olarak yazın ya da boş bırakın.'));
+    const prepMinutes = prep ? Number(prep) : null;
+    if (prepMinutes !== null && (prepMinutes < 1 || prepMinutes > 600)) return setProblem(translate('Hazırlama süresi 1 ile 600 dakika arasında olmalı.'));
     const fields: Record<string, string | null> = {};
     for (const f of itemFields) {
       const v = fieldPayload(f.kind, fieldValues[f.id] ?? '');
@@ -1707,6 +1734,7 @@ export function ItemDialog({
     if (descs) body.descriptionI18n = descs;
     if (allergens.join() !== (item?.allergens ?? []).join()) body.allergens = allergens;
     if (kcal !== (item?.calories ?? null)) body.calories = kcal;
+    if (prepMinutes !== (item?.prepMinutes ?? null)) body.prepMinutes = prepMinutes;
     const beforeTags = item?.tagIds ?? [];
     if (tagIds.length !== beforeTags.length || tagIds.some((id) => !beforeTags.includes(id))) body.tagIds = tagIds;
     if (Object.keys(fields).length) body.fields = fields;
@@ -1838,6 +1866,8 @@ export function ItemDialog({
               onAllergens={setAllergens}
               calories={calories}
               onCalories={setCalories}
+              prep={prepKnown ? prep : undefined}
+              onPrep={setPrep}
             />
             {!!menu.tags?.length && <TagPicker tags={menu.tags} value={tagIds} onChange={setTagIds} />}
             {itemFields.length > 0 && <ItemFieldInputs fields={itemFields} value={fieldValues} onChange={setFieldValues} />}

@@ -19,6 +19,8 @@ type Names = Record<string, string>;
 type Group = Omit<SaleOptionGroup, 'options'> & { prompt?: string | null; nameI18n?: Names; promptI18n?: Names; options: { id: string; active: boolean; name: string; names?: Names; priceDelta: number; isDefault: boolean }[] };
 type Item = {
   id: string; name: string; saleUnit?: string; names?: Names; category?: string; categoryNames?: Names; description?: string; imageUrl?: string; calories?: number;
+  /** Hazırlama süresi (dakika); girilmemişse gelmez. */
+  prepMinutes?: number;
   /** M11: kökten yaprağa kategori yolu. M31: katalog açıklamasının çevirileri ve alerjen kodları. */
   categoryPath?: string[]; categoryPathNames?: Names[]; descriptions?: Record<string, string>; allergenCodes?: string[];
   tag?: string; tagIds?: string[]; allergens?: string; soldOut: boolean; price: number | null; discount: number; groups: Group[];
@@ -272,7 +274,7 @@ function TagFilter({ tags, value, onChange, lang }: { tags: GuestTag[]; value: s
     </details>}
   </div>;
 }
-interface Quote { tips?: { percent: number; amount: number }[]; subtotal: number; discount: number; service: number; total: number | null; amounts: number[] }
+interface Quote { tips?: { percent: number; amount: number }[]; tipOptions?: { kind: 'PERCENT' | 'AMOUNT'; options: { value: number; amount: number }[]; default: number | null }; subtotal: number; discount: number; service: number; total: number | null; amounts: number[] }
 export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; reset?: () => void }) {
   const [session] = useState(() => m.session ?? newOpId());
   const [lang, setLang] = useState('tr');
@@ -284,6 +286,8 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
   const opened = useRef(false);
   const [cart, setCart] = useState<Line[]>([]);
   const [price, setPrice] = useState<Quote>();
+  // Eski sunucu yalnız yüzde listesini yollar.
+  const tips = price?.tipOptions ?? (price?.tips && { kind: 'PERCENT', options: price.tips.map(t => ({ value: t.percent, amount: t.amount })), default: null });
   const [receipts, setReceipts] = useState<Receipt[]>([]);
   const requestId = useRef('');
   const [quoteError, setQuoteError] = useState('');
@@ -379,10 +383,10 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
           {price.discount > 0 && <span className="tag">Promosyon −{fmtMoney(price.discount)}</span>}
           {price.service > 0 && <span>Servis {fmtMoney(price.service)}</span>}
           <strong>Sepet toplamı · {fmtMoney(price.total)}</strong></div>}
-        {!reset && !!price?.tips?.length && <details className="card">
+        {!reset && !!tips?.options.length && <details className="card">
           <summary>Bahşiş seçenekleri</summary>
           <p>Kasada iletebilirsiniz. Sepete eklenmez.</p>
-          <div className="row">{price.tips.map(t => <span className="tag" key={t.percent}>%{t.percent} · {fmtMoney(t.amount)}</span>)}</div>
+          <div className="row">{tips.options.map(o => <span className="tag" key={o.value}>{tips.kind === 'PERCENT' && `%${o.value} · `}{fmtMoney(o.amount)}{o.value === tips.default && ' · Önerilen'}</span>)}</div>
         </details>}
         {q.requireName && <label>Adınız (siparişte görünür)
           <input name="guestName" autoComplete="given-name" maxLength={40} required value={guestName} onChange={e => setGuestName(e.target.value.replace(/\d/g, ''))}
@@ -409,6 +413,7 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
             {i.imageUrl && <img loading="lazy" className="photo" src={API_BASE + i.imageUrl} alt="" />}
           </div>
           {(description || i.calories != null) && <p lang={i.descriptions?.[lang] ? lang : undefined}>{description} {i.calories != null && i.calories + ' kcal'}</p>}
+          {i.prepMinutes != null && <small>Yaklaşık {i.prepMinutes} dakikada hazır</small>}
           {allergens && <strong>Alerjenler · {allergens}</strong>}
           <button aria-expanded={i.id === current} onClick={() => {
             if (current === i.id) return setCurrent('');

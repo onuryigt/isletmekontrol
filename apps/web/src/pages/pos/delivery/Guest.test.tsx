@@ -213,6 +213,19 @@ it('X-08/12 · sunucunun bahşiş önerisi sepet toplamını değiştirmez, kapa
   expect(screen.queryByText('Bahşiş seçenekleri')).toBeNull();
 });
 
+it('tutar biçimindeki bahşiş önerisi ve hazırlama süresi görünür, sepet toplamı değişmez', async () => {
+  const { api, post } = guest();
+  post.mockImplementation(async (path: string) => path !== '/quote' ? {} :
+    { total: 1000, amounts: [1000], tipOptions: { kind: 'AMOUNT', options: [{ value: 2000, amount: 2000 }, { value: 5000, amount: 5000 }], default: 5000 } });
+  render(<GuestMenu menu={{ ...menu, items: menu.items.map((i, n) => n ? i : { ...i, prepMinutes: 12 }) }} api={api} />);
+  expect(screen.getAllByText('Yaklaşık 12 dakikada hazır')).toHaveLength(1);
+  click('Çay · Sepete ekle');
+  fireEvent.click(await screen.findByText('Bahşiş seçenekleri'));
+  expect(screen.getByText(/20,00/)).not.toHaveTextContent('%');
+  expect(screen.getByText(/50,00/)).toHaveTextContent('Önerilen');
+  expect(screen.getByText(/Sepet toplamı/)).toHaveTextContent('10,00');
+});
+
 it('X-23/01 · işletme menüsünde şube seçilir, masa siparişi sunulmaz', () => {
   render(<BranchChoices menu={{ name: 'Örnek işletme', branches: [{ name: 'Deneme şubesi', token: 'kod' }] }} />);
   expect(screen.getByRole('link', { name: 'Deneme şubesi' })).toHaveAttribute('href', '#kod');

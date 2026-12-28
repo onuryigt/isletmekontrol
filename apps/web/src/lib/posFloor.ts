@@ -94,6 +94,12 @@ export interface PosSettingsValues {
   defaultPaymentAmount: 'REMAINING' | 'EMPTY';
   /** Yalnız işletme katmanında. */
   mobileTips: boolean;
+  /** Misafire önerilen bahşişin biçimi; `null` yalnız kayıtlı tercihi kaldırırken gider. */
+  mobileTipKind: 'PERCENT' | 'AMOUNT';
+  /** Kuruş; `mobileTipKind` AMOUNT iken geçer. */
+  mobileTipAmounts: number[];
+  /** Önceden seçili yüzde ya da tutar; null: seçimsiz. */
+  mobileTipDefault: number | null;
   breakQr: boolean;
   tipsEnabled: boolean;
   /** Bahşiş yüzdeleri (tam yüzde). */
@@ -157,6 +163,9 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   fastPayment: true,
   defaultPaymentAmount: 'REMAINING',
   mobileTips: false,
+  mobileTipKind: 'PERCENT',
+  mobileTipAmounts: [],
+  mobileTipDefault: null,
   breakQr: true,
   tipsEnabled: true,
   openingPresets: [],
@@ -214,7 +223,10 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
   { key: 'fastPayment', label: tx('Hızlı ödeme düğmeleri'), hint: tx('Adisyonda hızlı ödeme işaretli yöntemlerle tek dokunuşla kalanın tamamı alınır.'), group: tx('Ödeme') },
   { key: 'defaultPaymentAmount', label: tx('Ödeme tutarının başlangıcı'), hint: tx('Ödeme ekranında tutar alanı kalanla dolu mu gelsin, boş mu.'), group: tx('Ödeme') },
   { key: 'breakQr', label: tx('Satış terminalinde mola QR kodu'), hint: tx('PIN ve mesai ekranında mola kodu gösterilir. Personel uygulamasındaki mola hakkı değişmez.'), group: tx('Cihaz') },
-  { key: 'mobileTips', label: tx('Mobil menüde bahşiş öner'), hint: tx('Masada fiyatı görünen sepette hızlı yüzdeleri gösterir. Ödeme kasada yapılır.'), group: tx('Ödeme') },
+  { key: 'mobileTips', label: tx('Mobil menüde bahşiş öner'), hint: tx('Masada fiyatı görünen sepette bahşiş seçeneklerini gösterir. Ödeme kasada yapılır.'), group: tx('Ödeme') },
+  { key: 'mobileTipKind', label: tx('Misafire bahşiş önerisi'), hint: tx('Yüzde seçiliyse aşağıdaki bahşiş yüzdeleri geçer.'), group: tx('Ödeme') },
+  { key: 'mobileTipAmounts', label: tx('Misafire önerilen bahşiş tutarları'), hint: tx('En çok 5 tutar.'), group: tx('Ödeme') },
+  { key: 'mobileTipDefault', label: tx('Misafire önceden seçili bahşiş'), hint: tx('Misafirin ekranında işaretli gelir; sepet toplamına eklenmez.'), group: tx('Ödeme') },
   { key: 'tipsEnabled', label: tx('Bahşiş alınır'), hint: tx('Yalnız "Bahşiş alınabilir" işaretli yöntemlerde. Bahşiş adisyon toplamına ve ciroya girmez.'), group: tx('Ödeme') },
   { key: 'openingPresets', label: tx('Açılış kasası'), group: tx('Ödeme') },
   { key: 'tipPresets', label: tx('Bahşiş yüzdeleri'), hint: tx('Ödeme ekranındaki hızlı bahşiş düğmeleri (en çok 5, 1–100).'), group: tx('Ödeme') },
@@ -224,6 +236,10 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
 ];
 
 /** POS-5: ödeme tutarı başlangıcı. */
+/** Yalnız işletme genelinde yazılan, eski sunucuda olmayan bahşiş önerisi ayarları. */
+export const MOBILE_TIP_KEYS = ['mobileTipKind', 'mobileTipAmounts', 'mobileTipDefault'] as const satisfies readonly SettingKey[];
+export const isMobileTipKey = (k: SettingKey) => (MOBILE_TIP_KEYS as readonly SettingKey[]).includes(k);
+export const MOBILE_TIP_KIND_LABEL = { PERCENT: tx('Yüzde'), AMOUNT: tx('Tutar') } as const;
 export const DEFAULT_PAYMENT_AMOUNT_LABEL = { REMAINING: tx('Kalan tutar'), EMPTY: tx('Boş') } as const;
 /** D3-13: renk zamanlayıcısı tabanı (Kardo son siparişten sayar, K kod/A:145). */
 export const COLOR_BASES = ['LAST_ORDER', 'OPENED'] as const;

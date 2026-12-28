@@ -165,6 +165,8 @@ export interface MenuCategory {
   /** QR menüde / kioskta göster (vars. true). */
   showOnQr?: boolean;
   showOnKiosk?: boolean;
+  /** Üye uygulamasında göster; null: QR menüdeki geçer. Eski yanıtta yok. */
+  showOnApp?: boolean | null;
   /** Varsayılan servis sırası (marş) 1–9; null: yok (üst kategoriden miras). */
   courseNo?: number | null;
   /** M10: QR menüde ve kioskta yalnız bu saatler arasında görünür ("SS:DD"). */
@@ -307,6 +309,8 @@ export interface MenuItem {
   printAsSingleLine?: boolean;
   /** Ürün bağında gizlenen seçenekler: grup → seçenekler (bu üründe sorulmaz). */
   optionGroupHidden?: Record<string, string[]>;
+  /** Hazırlama süresi (dakika), misafire gösterilir. Eski yanıtta yok. */
+  prepMinutes?: number | null;
   /** Bu üründe ayrı seçim sınırı olan gruplar; null taraf grubun kendi sınırıdır. */
   optionGroupLimits?: Record<string, { minSelect: number | null; maxSelect: number | null }>;
   /** POS-4: açık fiyatlı ürün. */
@@ -492,6 +496,8 @@ export interface NotePresetAdmin {
 
 /** GET /pos/menu?businessId= */
 export interface MenuAdmin {
+  /** Menü içeriğinin çevrilebildiği diller. */
+  contentLanguages?: string[];
   /** Varsa sunucu ürün etiketlerini, ek alanları ve şubeye özel sırayı destekler. */
   tags?: MenuTag[];
   itemFields?: MenuField[];
