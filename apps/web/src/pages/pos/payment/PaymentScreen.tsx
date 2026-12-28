@@ -183,6 +183,13 @@ export function PaymentScreen(p: PaymentScreenProps) {
   const invalidTip = tipText === null || (!!tipText.trim() && customTip === null);
   const tip = tipPct !== null ? tipFromPercent(tipBase, tipPct) : (customTip ?? 0);
   const anyTip = p.settings.tipsEnabled && p.methods.some((s) => acceptsTip(s.method, p.settings));
+  useEffect(() => {
+    if (!p.settings.tipsEnabled) {
+      setTipPct(null);
+      setTipText('');
+      setTipCheck(null);
+    }
+  }, [p.settings.tipsEnabled]);
   const payable = (!selectedPerson || !!group) && !!t && t.status === 'OPEN' && !p.blocked && !invalid && !over && intent.amount > 0 && !p.busy && !splitBusy && !(anyTip && invalidTip);
   const closable = !!t && t.status === 'OPEN' && a.remaining === 0 && a.pending === 0 && (t.canClose ?? true);
 

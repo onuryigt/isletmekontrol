@@ -15,10 +15,10 @@ const initial = {
 
 function Pos({ deps, method }: { deps: PaymentDeps; method: Method }) {
   const p = usePayments(deps);
-  return <><button onClick={() => p.quick(method)}>Öde</button>{p.layer}</>;
+  return <><button onClick={() => p.quick(method)}>Öde</button><button onClick={p.openScreen}>Adisyon</button>{p.layer}</>;
 }
 
-async function open(method: Method) {
+async function open(method: Method, screenFirst = false) {
   const run = vi.fn().mockResolvedValue(undefined);
   const deps = {
     api: {}, methods: [method], ops: null, staff: { name: 'Kasiyer' },
@@ -26,7 +26,7 @@ async function open(method: Method) {
     isDraft: () => false, run, adopt: vi.fn(), notify: vi.fn(), onFatal: () => false, onPaid: vi.fn(),
   } as unknown as PaymentDeps;
   const { rerender } = render(<Pos deps={deps} method={method} />);
-  await act(async () => { fireEvent.click(screen.getByText('Öde')); });
+  await act(async () => { fireEvent.click(screen.getByText(screenFirst ? 'Adisyon' : 'Öde')); });
   expect(screen.getByRole('dialog')).toBeVisible();
   expect(run).toHaveBeenCalledWith({ type: 'SET_STAGE', stage: 'PAYING' });
   run.mockClear();
@@ -57,6 +57,21 @@ it.each(['kesinti', 'ayar', 'başka masa'] as const)('para üstü onayı yeni ko
     expect(choice()).not.toBeChecked();
     expect(screen.getByRole('button', { name: /Ödemeyi al/ })).toBeEnabled();
   }
+  expect(run).not.toHaveBeenCalled();
+});
+
+it.each(['yüzde', 'serbest'])('terminal bahşişi kapatınca önceden seçilen tutarla nakit almaz (%s)', async kind => {
+  const { run, update } = await open({ ...cash, allowTip: true }, true);
+  update({}, { settings: { tipsEnabled: true, tipPresets: [10] } });
+  if (kind === 'yüzde') fireEvent.click(screen.getByRole('button', { name: 'Yüzde 10 bahşiş' }));
+  else fireEvent.change(screen.getByLabelText('Serbest bahşiş'), { target: { value: '5' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Nakit ile öde' }));
+  const confirm = () => screen.queryByRole('button', { name: /Ödemeyi al/ });
+  expect(confirm()).toBeEnabled();
+  update({}, { settings: { tipsEnabled: false } });
+  expect(confirm()).toBeNull();
+  update({}, { settings: { tipsEnabled: true } });
+  expect(confirm()).toBeNull();
   expect(run).not.toHaveBeenCalled();
 });
 

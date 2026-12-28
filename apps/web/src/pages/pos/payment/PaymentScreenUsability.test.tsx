@@ -43,10 +43,10 @@ function mount(paid = false, disableCash = false, shared = false, limit?: number
       label, lines: [{ lineId: 'line', quantity: 1 }], amount: 3750, paid: false,
     })) };
   }
-  const view = (version: number) => (
+  const view = (version: number, tipsEnabled = true) => (
     <ThemeProvider theme={makeTheme('dark')}>
       <PaymentScreen open ticket={{ ...ticket, version }} methods={methods.map(method => ({ method, disabled: disableCash && method.kind === 'CASH' ? 'Kapalı' : null }))}
-        settings={paySettings({ defaultPaymentAmount: 'REMAINING', tipsEnabled: true, tipPresets: [10] })}
+        settings={paySettings({ defaultPaymentAmount: 'REMAINING', tipsEnabled, tipPresets: [10] })}
         fKeys={new Map([['F8', methods[0]], ['F9', methods[1]]])}
         cashRoom={limit === undefined ? undefined : { mode: 'BLOCK', limit, remaining: limit }}
         busy={false} online suspended={false} blocked={null}
@@ -55,8 +55,18 @@ function mount(paid = false, disableCash = false, shared = false, limit?: number
     </ThemeProvider>
   );
   const { rerender } = render(view(1));
-  return { actor, choose, closeTicket, changeVersion: () => rerender(view(2)) };
+  return { actor, choose, closeTicket, changeVersion: () => rerender(view(2)), setTips: (enabled: boolean) => rerender(view(1, enabled)) };
 }
+
+it('bahşiş kapatılıp açıldığında F9 eski yüzdeyi yeniden kullanmaz', async () => {
+  const { actor, choose, setTips } = mount();
+  await actor.click(screen.getByRole('button', { name: 'Yüzde 10 bahşiş' }));
+  expect(screen.getByText(/Kartta çekilecek/)).toHaveTextContent('₺82,50');
+  setTips(false);
+  setTips(true);
+  await actor.keyboard('{F9}');
+  expect(choose).toHaveBeenCalledExactlyOnceWith(methods[1], expect.objectContaining({ amount: 7500 }), 0);
+});
 
 async function menu() {
   const test = mount();

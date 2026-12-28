@@ -382,7 +382,9 @@ export function usePayments(d: PaymentDeps) {
     return () => { active = false; };
   }, [checkingId, checkingVersion, step]);
   if (step && !step.expired && !paying && !waitingItems) {
-    if (step.offline) {
+    if (step.tip && step.method.kind === 'CASH' && !s.tipsEnabled) {
+      setStep({ ...step, expired: true });
+    } else if (step.offline) {
       if (!syncing || !t || (!queued && !checkingCard && (step.matchLater || !d.online || !d.queue?.allowCash))) {
         setStep({ ...step, expired: true });
       } else if (!queued && !checkingCard) {
@@ -798,7 +800,8 @@ export function usePayments(d: PaymentDeps) {
           (!step.recordedOffline && !ref.current.queue.active))) {
         throw new ApiError(409, checkCardOf(step.method), 'POS_CARD_ROUTE_CHANGED');
       }
-      if (step.expired || !paymentScopeValid(step.ticket, step.method, ref.current)) {
+      if (step.expired || (r.tip && step.method.kind === 'CASH' && !paySettings(ref.current.settings).tipsEnabled) ||
+          !paymentScopeValid(step.ticket, step.method, ref.current)) {
         throw new ApiError(409, step.matchLater || isExternalCard(step.method) ? checkCardOf(step.method) : CHECK_PAYMENT, 'POS_PAYMENT_CHANGED');
       }
       if (step.reserved && tried.current) return;
