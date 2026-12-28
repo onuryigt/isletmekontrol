@@ -52,6 +52,8 @@ export interface PosSettingsValues {
   quickSales: boolean;
   customItems: boolean;
   deliveryShortcut: boolean;
+  areaIds: string[];
+  startAreaId: string;
   startPage: 'TABLES' | 'QUICK';
   afterOrder: 'PIN' | 'TABLES' | 'STAY';
   autoLockSec: number;
@@ -102,6 +104,9 @@ export interface PosSettingsValues {
   mobileTipAmounts: number[];
   /** Önceden seçili yüzde ya da tutar; null: seçimsiz. */
   mobileTipDefault: number | null;
+  /** Kasada QR ile bakiye yüklerken çıkan hazır tutarlar (kuruş); boş liste düğme göstermez. */
+  topUpAmounts: number[];
+  topUpDefault: number | null;
   breakQr: boolean;
   tipsEnabled: boolean;
   /** Bahşiş yüzdeleri (tam yüzde). */
@@ -137,6 +142,8 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   quickSales: true,
   customItems: false,
   deliveryShortcut: true,
+  areaIds: [],
+  startAreaId: '',
   startPage: 'TABLES',
   afterOrder: 'TABLES',
   autoLockSec: 300,
@@ -177,6 +184,8 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   mobileTipKind: 'PERCENT',
   mobileTipAmounts: [],
   mobileTipDefault: null,
+  topUpAmounts: [10_000, 25_000, 50_000],
+  topUpDefault: null,
   breakQr: true,
   tipsEnabled: true,
   orderTypes: [],
@@ -201,6 +210,7 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
   { key: 'quickSales', label: tx('Hızlı (masasız) satış'), group: tx('Akış') },
   { key: 'deliveryShortcut', label: tx('Paket servisi kasada göster'), hint: tx('Kısayolu gizlemek sipariş kanallarını kapatmaz. Bekleyen sipariş varsa kısayol görünür.'), group: tx('Akış') },
   { key: 'startPage', label: tx('PIN sonrası açılış'), group: tx('Akış') },
+  { key: 'startAreaId', label: tx('Açılış bölümü'), group: tx('Masa') },
   { key: 'afterOrder', label: tx('Masada "Kaydet" sonrası'), group: tx('Akış') },
   { key: 'autoLockSec', label: tx('Hareketsizlikte PIN ekranına dön'), group: tx('Akış') },
   { key: 'askGuestCount', label: tx('Masa açılışında kişi sayısı sor'), group: tx('Masa') },
@@ -243,6 +253,8 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
   { key: 'mobileTipKind', label: tx('Misafire bahşiş önerisi'), hint: tx('Yüzde seçiliyse aşağıdaki bahşiş yüzdeleri geçer.'), group: tx('Ödeme') },
   { key: 'mobileTipAmounts', label: tx('Misafire önerilen bahşiş tutarları'), hint: tx('En çok 5 tutar.'), group: tx('Ödeme') },
   { key: 'mobileTipDefault', label: tx('Misafire önceden seçili bahşiş'), hint: tx('Misafirin ekranında işaretli gelir; sepet toplamına eklenmez.'), group: tx('Ödeme') },
+  { key: 'topUpAmounts', label: tx('Hazır yükleme tutarları'), hint: tx('Kasada müşteri hesabına QR ile bakiye yüklerken çıkan düğmeler. En çok 6 tutar; boşsa düğme çıkmaz.'), group: tx('Ödeme') },
+  { key: 'topUpDefault', label: tx('Önceden seçili yükleme tutarı'), hint: tx('Yükleme kutusu bu tutarla açılır; kasiyer değiştirebilir.'), group: tx('Ödeme') },
   { key: 'tipsEnabled', label: tx('Bahşiş alınır'), hint: tx('Yalnız "Bahşiş alınabilir" işaretli yöntemlerde. Bahşiş adisyon toplamına ve ciroya girmez.'), group: tx('Ödeme') },
   { key: 'openingPresets', label: tx('Açılış kasası'), group: tx('Ödeme') },
   { key: 'tipPresets', label: tx('Bahşiş yüzdeleri'), hint: tx('Ödeme ekranındaki hızlı bahşiş düğmeleri (en çok 5, 1–100).'), group: tx('Ödeme') },
@@ -254,7 +266,9 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
 /** POS-5: ödeme tutarı başlangıcı. */
 /** Yalnız işletme genelinde yazılan, eski sunucuda olmayan bahşiş önerisi ayarları. */
 export const MOBILE_TIP_KEYS = ['mobileTipKind', 'mobileTipAmounts', 'mobileTipDefault'] as const satisfies readonly SettingKey[];
-export const isMobileTipKey = (k: SettingKey) => (MOBILE_TIP_KEYS as readonly SettingKey[]).includes(k);
+export const TOP_UP_KEYS = ['topUpAmounts', 'topUpDefault'] as const satisfies readonly SettingKey[];
+/** Yalnız işletme genelinde seçilen, eski sunucuda bulunmayan tercihler. */
+export const isBusinessChoiceKey = (k: SettingKey) => ([...MOBILE_TIP_KEYS, ...TOP_UP_KEYS] as readonly SettingKey[]).includes(k);
 export const MOBILE_TIP_KIND_LABEL = { PERCENT: tx('Yüzde'), AMOUNT: tx('Tutar') } as const;
 export const DEFAULT_PAYMENT_AMOUNT_LABEL = { REMAINING: tx('Kalan tutar'), EMPTY: tx('Boş') } as const;
 /** D3-13: renk zamanlayıcısı tabanı (Kardo son siparişten sayar, K kod/A:145). */
@@ -557,6 +571,7 @@ export interface FloorArea {
 export interface FloorView {
   serverNow: string;
   settingsVersion: string;
+  startAreaId?: string | null;
   areas: FloorArea[];
   dayClosed?: boolean;
   quickTickets: FloorTicket[];

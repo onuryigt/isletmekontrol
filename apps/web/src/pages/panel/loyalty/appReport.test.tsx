@@ -1,0 +1,109 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { RatingsTab, type RatingList } from './AppRatings';
+import { type AppReport, ReportsTab } from './AppReport';
+
+const session = vi.hoisted(() => ({ api: { get: vi.fn(), post: vi.fn(), download: vi.fn() }, accountId: 'a', user: { id: 'u' }, view: false }));
+vi.mock('../../../lib/session', () => ({ useSession: () => session }));
+const { get, post, download } = session.api;
+
+const figures = {
+  activeMembers: 12, newUsers: 4, installs: 3, notificationsSent: 40, notificationsOpened: 10, storyViews: 80,
+  inAppOrders: 5, cancelledOrders: 2, inAppSales: 50000, inAppRefunds: 12000, openOrders: 1, openOrderTotal: 3000, inAppOrderTotal: 41000, giftsRedeemed: 1, ratings: 2,
+};
+const period = { ...figures, openRate: 0.25, ratingAvg: 4.5 };
+const fresh: AppReport = {
+  customRange: true, fromDay: '2027-03-01', toDay: '2027-03-30', current: period, previous: { ...period, activeMembers: 10, inAppSales: 20000, inAppRefunds: 0 }, devices: 9,
+  daily: [{ ...figures, day: '2027-03-01', activeMembers: 7 }, { ...figures, day: '2027-03-02', activeMembers: 8, inAppSales: 0, inAppRefunds: 5000 }],
+  payments: { count: 4, total: 40000, payers: 3, average: 10000, refunds: 1, refundTotal: 5000, net: 35000, pendingRefunds: 1, pendingRefundTotal: 2500 },
+  firstSaleStaff: { total: 3, items: [{ membershipId: 'm1', staffName: 'Ayşe Garson', count: 2 }, { membershipId: null, staffName: null, count: 1 }] },
+  topContents: [],
+};
+const { newUsers: _n, cancelledOrders: _c, inAppSales: _s, inAppRefunds: _r, openOrders: _o, openOrderTotal: _t, ...oldPeriod } = period;
+const old: AppReport = { current: oldPeriod, previous: oldPeriod, devices: 9, daily: [{ day: '2027-03-01', activeMembers: 7, storyViews: 3, inAppOrders: 1 }], topContents: [] };
+
+const mount = (ui: React.ReactElement) => render(
+  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter>{ui}</MemoryRouter></QueryClientProvider>,
+);
+const paths = () => get.mock.calls.map((c) => String(c[0]));
+
+beforeEach(() => { get.mockReset(); post.mockReset().mockResolvedValue({ notified: true }); download.mockReset().mockResolvedValue({ blob: new Blob(['x']), filename: 'rapor.xlsx' }); });
+
+describe('uygulama raporu', () => {
+  it('net satışı, tahsilatı, bekleyen iadeyi ve ilk satışı yapan personeli gösterir', async () => {
+    get.mockResolvedValue(fresh);
+    mount(<ReportsTab businessId="b1" />);
+    const sales = within(await screen.findByRole('region', { name: 'Uygulama siparişlerinin satışı' }).catch(() => screen.getByText('Uygulama siparişlerinin satışı').closest('section, .MuiCard-root') as HTMLElement));
+    expect(sales.getByText('Net satış').parentElement).toHaveTextContent('380,00');
+    expect(sales.getByText(/Henüz ödenmemiş sipariş: 1/)).toHaveTextContent('30,00');
+    expect(sales.getByText(/İptal ya da reddedilen sipariş: 2/)).toBeInTheDocument();
+    expect(screen.getByText('Net tahsilat').parentElement).toHaveTextContent('350,00');
+    expect(screen.getByText(/Bankadan sonucu beklenen iade: 1/)).toHaveTextContent('25,00');
+    expect(screen.getByText('Personel yazılmamış')).toBeInTheDocument();
+    // İade günü satıştan sonraysa günün neti eksidir; toplam satırı dönemindir, satırların toplamı değil.
+    const table = within(screen.getByRole('table', { name: 'Günlük seyir' }));
+    expect(table.getByText(/50,00/)).toHaveTextContent(/[-−]/);
+    expect(table.getByText('Bütün dönem').closest('tr')).toHaveTextContent(/12.*380,00/);
+    expect(paths()).toEqual(['/mobile-admin/reports?businessId=b1&days=30']);
+  });
+
+  it('hafta seçilince dönemin günleriyle okur ve dosya aynı dönem ve dağılımla iner', async () => {
+    get.mockImplementation((p: string) => Promise.resolve(p.includes('group=') ? { ...fresh, groups: [{ ...figures, key: '2027-03-01', from: '2027-03-01', to: '2027-03-07', ratingAvg: null }] } : fresh));
+    mount(<ReportsTab businessId="b1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Hafta' }));
+    expect(await screen.findByRole('table', { name: 'Haftalık seyir' })).toBeInTheDocument();
+    expect(paths()).toContain('/mobile-admin/reports?businessId=b1&from=2027-03-01&to=2027-03-30&group=week');
+    fireEvent.click(screen.getByRole('button', { name: 'Excel indir' }));
+    await waitFor(() => expect(download).toHaveBeenCalledWith('/mobile-admin/reports/export?businessId=b1&from=2027-03-01&to=2027-03-30&group=week&format=xlsx', expect.any(String)));
+  });
+
+  it('eski sunucuda yalnız gün düğmeleri vardır; tarih, dağılım ve dosya gösterilmez', async () => {
+    get.mockResolvedValue(old);
+    mount(<ReportsTab businessId="b1" />);
+    fireEvent.click(await screen.findByRole('button', { name: '90 gün' }));
+    await waitFor(() => expect(paths()).toContain('/mobile-admin/reports?businessId=b1&days=90'));
+    expect(await screen.findByRole('table', { name: 'Günlük seyir' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Excel indir' })).toBeNull();
+    expect(screen.queryByText('Net satış')).toBeNull();
+    expect(paths().every((p) => !p.includes('group') && !p.includes('from'))).toBe(true);
+  });
+});
+
+describe('uygulama değerlendirmeleri', () => {
+  const row = { kind: 'ORDER' as const, reply: null, branchName: 'Merkez', createdAt: '2027-03-02T10:00:00Z' };
+  const items = [
+    { ...row, id: 'r1', stars: 1, comment: 'Soğuktu', memberName: 'Ece', receipt: { receiptNo: 'A-41', ticketNumber: 41, link: '/panel/fisler?fis=s1' } },
+    { ...row, id: 'r2', stars: 5, comment: null, memberName: 'Can', receipt: { receiptNo: null, ticketNumber: 42, link: null } },
+  ];
+  const list: RatingList = { paged: true, average: 4.6, count: 60, distribution: { 1: 10, 5: 50 }, total: 60, items };
+
+  it('yıldız ve şube süzgecini sunucuya gönderir, sayfayı başa alır, fişe bağlar', async () => {
+    get.mockResolvedValue(list);
+    mount(<RatingsTab businessId="b1" branches={[{ id: 'x', name: 'Merkez' }, { id: 'y', name: 'Sahil' }]} />);
+    expect(await screen.findByRole('link', { name: 'Fiş A-41' })).toHaveAttribute('href', '/panel/fisler?fis=s1');
+    expect(screen.getByText('Adisyon 42').closest('a')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /next|sonraki/i }));
+    await waitFor(() => expect(paths().at(-1)).toContain('page=2'));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Yalnız 1-2 yıldız' }));
+    await waitFor(() => expect(paths().at(-1)).toBe('/mobile-admin/ratings?businessId=b1&maxStars=2&page=1&pageSize=25'));
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Şube' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Sahil' }));
+    await waitFor(() => expect(paths().at(-1)).toContain('branchId=y'));
+  });
+
+  it('eski sunucuda süzgeç göndermez, düşük yıldızı gelen kayıtlardan seçer; yanıt gönderir', async () => {
+    get.mockResolvedValue({ average: 3, count: 2, items: items.map(({ receipt: _x, ...r }) => r) });
+    mount(<RatingsTab businessId="b1" branches={[{ id: 'x', name: 'Merkez' }, { id: 'y', name: 'Sahil' }]} />);
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Yalnız 1-2 yıldız' }));
+    expect(screen.queryByText('Can')).toBeNull();
+    expect(screen.queryByRole('combobox')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Yanıtla' }));
+    fireEvent.change(screen.getByRole('textbox', { name: /Yanıt/ }), { target: { value: 'Özür dileriz' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gönder' }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/mobile-admin/ratings/r1/reply', { businessId: 'b1', reply: 'Özür dileriz' }));
+    expect(new Set(paths())).toEqual(new Set(['/mobile-admin/ratings?businessId=b1']));
+  });
+});

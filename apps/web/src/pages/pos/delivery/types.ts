@@ -2,13 +2,13 @@ import { currentLocale, tx } from '../../../i18n';
 import type { UnitSelection } from '../../../lib/pos';
 
 export interface Line extends UnitSelection { menuItemId: string; quantity: number }
-export type Address = { label?: string; contact?: string; id: string; address: string; note: string; location: string; expiresAt: string };
+export type Address = { label?: string; contact?: string; id: string; address: string; neighborhood?: string; note: string; location: string; expiresAt: string };
 export interface Customer {
   id: string; name: string; kind: string; phone: string; addresses: Address[];
   last?: { items: Line[]; addressId?: string; paymentChannel: string; note: string; createdAt: string; ticket: { orderType: string; total: number | null } } | null;
 }
 export type Staff = { membershipId: string; name: string };
-export type Branch = { scheduledOrders?: boolean; phone: boolean; assign: boolean; requireMinutes: boolean; printOnAccept: boolean; alertMinutes: number; minimum: number; retention: number; couriers: string[] };
+export type Branch = { scheduledOrders?: boolean; phone: boolean; assign: boolean; requireMinutes: boolean; printOnAccept: boolean; alertMinutes: number; minimum: number; retention: number; couriers: string[]; courierLimit?: number };
 export type Platform = {
   serverWatch?: boolean;
   serverStatus?: {
@@ -24,11 +24,15 @@ export type QrProduct = {
   showOnApp?: boolean | null;
   /** Şubeye özel hazırlama süresi (dakika); null: katalogdaki. */
   prepMinutes?: number | null;
+  /** Kartın üstünde boydan boya görünen görsel. */
+  wideImageUrl?: string | null;
   channels?: Record<string, ChannelContent | null | undefined> | null;
   tag?: string; itemId: string; hidden: boolean; rank: number; calories?: number; allergens: string; description: string; from?: string; to?: string; days?: number[] };
 export type Style = { requireName?: boolean; kiosk?: boolean; direct?: boolean; slides?: string[]; instagram?: string; facebook?: string; website?: string; published: boolean; orders: boolean; calls: boolean; gps: boolean; validateProductRequest: boolean; showRequestPrice: boolean; start: string; end: string; color: string; theme: string; wifi: string; wifiQr?: boolean; social: string; reviews: string; logo: string; cover: string };
 export const bridgeChannels = ['GETIR', 'YEMEKSEPETI', 'MIGROS', 'TRENDYOL'];
 export interface Panel {
+  /** Varsa teslimat bölgesi ve kurye paket sınırı yazılabilir. */
+  acceptsZones?: boolean;
   /** Varsa menü içeriği taslakta düzenlenip yayımlanır. */
   acceptsMenuDraft?: boolean;
   /** Varsa uygulama menüsünün şube ayarı yazılabilir. */
@@ -39,6 +43,8 @@ export interface Panel {
   acceptsSalesCounter?: boolean;
   /** Varsa ürüne menüye özel ad ve görsel verilebilir. */
   contentChannels?: string[];
+  /** Varsa ürüne ayrı geniş görsel verilebilir. */
+  acceptsWideImage?: boolean;
   /** Varsa misafirin gördüğü fiyatın kaynağı seçilir. */
   priceSources?: string[];
   printPolicy?: Record<'delivery' | 'takeaway' | 'cancelDelivery' | 'cancelTakeaway', 'ON' | 'OFF' | 'NO_RULE'>;
@@ -47,8 +53,9 @@ export interface Panel {
   platforms: Platform[]; items: Product[]; links: { id: string | null; name: string; url: string }[];
   targets: { target: string; name: string; price: number }[]; prices: { channel: string; target: string; price: number }[];
 }
-export type Shift = Staff & { id: string; canHandOver?: boolean; cash: number | null; closedAt: string | null; active: number; daily: number; averageMinutes: number | null };
+export type Shift = Staff & { full?: boolean; id: string; canHandOver?: boolean; cash: number | null; closedAt: string | null; active: number; daily: number; averageMinutes: number | null };
 export type Order = {
+  zoneName?: string | null; deliveryFee?: number;
   typeName?: string | null;
   remoteCancelled?: boolean;
   ticketId?: string;
@@ -60,6 +67,7 @@ export type Order = {
   lines: { name: string; saleUnit?: string; quantity: number; total: number; note?: string }[]; timeline: { action: string; at: string; by: string }[];
 };
 export interface Board {
+  acceptsZones?: boolean; zonesActive?: boolean;
   acceptsTypeName?: boolean;
   bridgeMode?: boolean;
   bridgePlatforms?: string[];
@@ -68,7 +76,7 @@ export interface Board {
   platforms: { platform: string; state: string; minutes?: number }[]; prepMinutes?: number[]; urgent: string[]; branch: Branch; timezone: string; canManage: boolean;
   closing?: { cashFromCouriers: number; payments: { paymentChannel: string; total: number }[] };
   reportRange?: { from: string; to: string };
-  channels?: { channel: string; count: number; shareBp: number; gross: number; commission: number | null; net: number | null; commissionMissing?: number; profit: number | null; acceptSeconds: number | null; rejected: number; cancelled: number; cancelBp: number; reasons: Record<string, number> }[];
+  channels?: { channel: string; count: number; shareBp: number; gross: number; deliveryFee?: number; commission: number | null; net: number | null; commissionMissing?: number; profit: number | null; acceptSeconds: number | null; rejected: number; cancelled: number; cancelBp: number; reasons: Record<string, number> }[];
 }
 export interface Inbox {
   marketplace?: { channels: string[]; pending: number; cancelled: number };
@@ -81,7 +89,9 @@ export interface QrReport {
   timezone: string;
   feedback: { id?: string; stars?: number; mood?: string; recommend?: boolean; comment?: string; createdAt: string; table?: string | null; complaint?: { id: string; number: number } | null }[];
   hours: { hour: number; opens: number; clicks: number; occupancyBp: number | null; shareBp?: number }[]; answerSeconds: number | null;
-  products: { name: string; category?: string | null; clicks?: number; views: number; bought: number; missedBp: number }[];
+  /** Süzgeçteki ürünler; alan yoksa sunucu süzgeci ve dosyayı bilmiyordur. */
+  items?: string[];
+  products: { itemId?: string; name: string; category?: string | null; clicks?: number; views: number; bought: number; missedBp: number }[];
   range?: { from: string; to: string };
   totals?: { opens: number; clicks: number; sessions: number; feedback: number; avgStars: number | null; recommendBp: number | null; moods: Record<'GOOD' | 'OK' | 'BAD', number>; complaints: number };
   categories?: { name: string | null; clicks: number; shareBp: number }[];

@@ -92,6 +92,25 @@ describe('Misafir menüsünde ürün içeriği', () => {
     await k.save('/menu', k.menu);
   });
 
+  it('geniş görsel üç menüde de döner; göndermeyen ekran silmez, null kaldırır, görseller gizliyse gelmez', async () => {
+    const wide = await k.upload();
+    expect((await k.api.get(k.panel).expect(200)).body.acceptsWideImage).toBe(true);
+    for (const s of SURFACES) expect(await k.find(s)).not.toHaveProperty('wideImageUrl');
+    await k.save('/menu', { ...k.menu, products: [k.product({ wideImageUrl: wide })] });
+    for (const s of SURFACES) expect(await k.find(s)).toMatchObject({ wideImageUrl: wide, imageUrl: null });
+    await k.save('/menu', { ...k.menu, products: [k.product()] });
+    expect((await k.find('QR'))?.wideImageUrl).toBe(wide);
+    await k.api.put(k.panel + '/app').send({ hideImages: true }).expect(200);
+    expect(await k.find('APP')).not.toHaveProperty('wideImageUrl');
+    expect((await k.find('QR'))?.wideImageUrl).toBe(wide);
+    await k.api.put(k.panel + '/app').send({ hideImages: null }).expect(200);
+    const foreign = (await b.api.post(b.panel + '/image').attach('file', PNG, 'g.png').expect(201)).body.url;
+    for (const bad of [foreign, wide.replace('.png', '.svg'), 'https://ornek.com/a.png', 5])
+      await k.save('/menu', { ...k.menu, products: [k.product({ wideImageUrl: bad })] }, 400);
+    await k.save('/menu', { ...k.menu, products: [k.product({ wideImageUrl: null })] });
+    expect(await k.find('QR')).not.toHaveProperty('wideImageUrl');
+  });
+
   it('başka hesabın görseli, bilinmeyen dil ve kanal reddedilir', async () => {
     const own = await k.upload();
     const foreign = (await b.api.post(b.panel + '/image').attach('file', PNG, 'g.png').expect(201)).body.url;

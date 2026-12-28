@@ -11,13 +11,14 @@ import { POS6_PATHS } from '../../pos/pos6Routes';
 import { Fragment, useState } from 'react';
 
 import { StatusBadge } from '../../../components/ui';
+import type { usePosFloorPlan } from '../../../lib/posPanel';
 import { useDs } from '../../../design/ds';
-import { AFTER_ORDER_LABEL, AFTER_PAYMENT_LABEL, AUTO_LOCK_CHOICES, autoLockText, DEFAULT_PAYMENT_AMOUNT_LABEL, isMobileTipKey, LAYOUT_LABEL, MOBILE_TIP_KEYS, MOBILE_TIP_KIND_LABEL, type PosSettingsValues, SETTING_META, type SettingKey, START_PAGE_LABEL } from '../../../lib/posFloor';
+import { AFTER_ORDER_LABEL, AFTER_PAYMENT_LABEL, AUTO_LOCK_CHOICES, autoLockText, DEFAULT_PAYMENT_AMOUNT_LABEL, isBusinessChoiceKey, LAYOUT_LABEL, MOBILE_TIP_KEYS, MOBILE_TIP_KIND_LABEL, TOP_UP_KEYS, type PosSettingsValues, SETTING_META, type SettingKey, START_PAGE_LABEL } from '../../../lib/posFloor';
 import { COLOR_BASE_LABEL, PRINT_LINKS, STALE_CHOICES, staleText } from '../../../lib/posFloor';
 import { canSell, POS_LANGUAGES, type TerminalRole } from '../../../lib/posFloor';
 import { languageNames } from '../../pos/terminalLanguage';
 import { ColorRulesEditor, ColorSwatch } from './ColorRulesEditor';
-import { dropKey, type Layer, mobileTipValues, parseTipPresets, setKey, valueText, withValidTip } from './settingsLayers';
+import { dropKey, type Layer, mobileTipValues, parseTipPresets, setKey, valueText, withValidChoices } from './settingsLayers';
 import { t as translate, tx } from '../../../i18n';
 
 /** Üst katman: işletme ayarında varsayılan, profilde işletme, terminalde profil (ya da profilsizse işletme). */
@@ -59,6 +60,7 @@ export function SettingsEditor({
   disabled,
   keys,
   terminalRole,
+  terminalPlan: plan,
 }: {
   /** Bu katmanın değiştirdiği anahtarlar. */
   layer: Layer;
@@ -71,6 +73,7 @@ export function SettingsEditor({
   /** Sunucunun bildiği anahtarlar (eski sunucuda olmayan ayar gösterilmez). */
   keys?: readonly SettingKey[];
   terminalRole?: TerminalRole;
+  terminalPlan?: Pick<ReturnType<typeof usePosFloorPlan>, 'data' | 'isPending' | 'error'>;
 }) {
   const ds = useDs();
   const localTips = useTipDraft();
@@ -83,20 +86,26 @@ export function SettingsEditor({
   const [onlyOwn, toggleOwn] = useState(false);
   const match = (s: string) => s.toLocaleLowerCase('tr').includes(query.trim().toLocaleLowerCase('tr'));
   const value = <K extends SettingKey>(k: K): PosSettingsValues[K] => (k in layer ? (layer[k] as PosSettingsValues[K]) : inherited[k]);
+  const allowed = layer.areaIds ?? inherited.areaIds ?? [];
+  const active = plan?.data?.areas.filter(a => !a.archived) ?? [];
+  const restricted = active.filter(a => allowed.includes(a.id));
+  const areas = restricted.length ? restricted : active;
+  const areaName = (id: string) => id ? areas.find(a => a.id === id)?.name ?? translate('Bölüm kullanılamıyor') : translate('Son bakılan bölüm');
   const supports = (key: SettingKey) => {
+    if (key === 'startAreaId') return !!plan && known?.has(key);
     if (key === 'orderTypes' || key === 'orderTypeRequired') {
       return parent === 'default' && known?.has('orderTypes') && known.has('orderTypeRequired');
     }
-    return key === 'openingPresets' || isMobileTipKey(key) ? known?.has(key) : !known || known.has(key);
+    return key === 'openingPresets' || isBusinessChoiceKey(key) ? known?.has(key) : !known || known.has(key);
   };
   const visible = SETTING_META.filter(m => supports(m.key) &&
     (m.key !== 'marketplaceWatch' || (terminalRole && canSell(terminalRole))) &&
-    (parent === 'default' || !['mobileTips', ...MOBILE_TIP_KEYS, 'breakQr', 'averageExcludesAccountAndTreat'].includes(m.key)) &&
+    (parent === 'default' || !['mobileTips', ...MOBILE_TIP_KEYS, ...TOP_UP_KEYS, 'breakQr', 'averageExcludesAccountAndTreat'].includes(m.key)) &&
     (m.key !== 'mobileTipAmounts' || value('mobileTipKind') === 'AMOUNT') &&
     ((m.key === 'tipPresets' && tips.problem) || ((!onlyOwn || m.key in layer) && match([m.group, m.label, m.hint].join(' ')))));
   const printRows = PRINT_LINKS.filter(m => !onlyOwn && match([m.group, m.label, m.hint].join(' ')));
 
-  const set = <K extends SettingKey>(k: K, v: PosSettingsValues[K]) => onChange(withValidTip(setKey(layer, k, v, inherited), inherited));
+  const set = <K extends SettingKey>(k: K, v: PosSettingsValues[K]) => onChange(withValidChoices(setKey(layer, k, v, inherited), inherited));
 
   const control = (k: SettingKey, label: string) => {
     switch (k) {
@@ -137,6 +146,19 @@ export function SettingsEditor({
       case 'orderTypeRequired':
         return <FormControlLabel label={label} control={<Switch checked={!!value(k)}
           disabled={disabled || (!value(k) && !value('orderTypes')?.length)} onChange={(_, checked) => set(k, checked)} />} />;
+      case 'startAreaId': {
+        if (!plan) return null;
+        const id = value(k) ?? '';
+        const missing = !!id && !areas.some(a => a.id === id);
+        return <TextField select size="small" label={label} value={id || 'last'} sx={{ minWidth: 210 }}
+          disabled={disabled || plan.isPending} error={!!plan.error || missing}
+          helperText={plan.error || missing ? translate('Bölüm kullanılamıyor') : undefined}
+          onChange={e => set(k, e.target.value === 'last' ? '' : e.target.value)}>
+          <MenuItem value="last">{areaName('')}</MenuItem>
+          {missing && <MenuItem disabled value={id}>{areaName(id)}</MenuItem>}
+          {areas.map(a => <MenuItem key={a.id} value={a.id}>{a.name}</MenuItem>)}
+        </TextField>;
+      }
       case 'startPage':
         return <EnumField label={label} value={value('startPage')} options={START_PAGE_LABEL} disabled={disabled} onChange={(v) => set('startPage', v)} />;
       case 'afterOrder':
@@ -183,19 +205,23 @@ export function SettingsEditor({
         return <EnumField label={label} value={value(k)} options={MOBILE_TIP_KIND_LABEL} disabled={disabled} onChange={(v) => set(k, v)} />;
       case 'mobileTipAmounts':
         return <AmountList label={label} value={value(k)} count={5} min={1} max={1_000_000} problem={translate('Bahşiş tutarı 0,01 ile 10.000 arasında olmalı.')} disabled={disabled} onChange={amounts => set(k, amounts)} />;
-      case 'mobileTipDefault': {
-        const options = mobileTipValues({ ...inherited, ...layer });
+      case 'topUpAmounts':
+        return <AmountList label={label} value={value(k) ?? []} count={6} min={1} max={1_000_000_000} problem={translate('Yükleme tutarı 0,01 ile 10.000.000 arasında olmalı.')} disabled={disabled} onChange={amounts => set(k, amounts)} />;
+      case 'mobileTipDefault':
+      case 'topUpDefault': {
+        const topUp = k === 'topUpDefault';
+        const options = topUp ? value('topUpAmounts') : mobileTipValues({ ...inherited, ...layer });
         return (
           <TextField select size="small" label={label} value={value(k) ?? ''} disabled={disabled} onChange={(e) => set(k, e.target.value === '' ? null : Number(e.target.value))} slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true } }} sx={{ minWidth: 'min(100%, 200px)', maxWidth: '100%' }}>
             <MenuItem value="">{translate('Seçimsiz')}</MenuItem>
-            {options.map((v) => <MenuItem key={v} value={v}>{value('mobileTipKind') === 'AMOUNT' ? decimal(v) : `%${v}`}</MenuItem>)}
+            {options.map((v) => <MenuItem key={v} value={v}>{topUp || value('mobileTipKind') === 'AMOUNT' ? decimal(v) : `%${v}`}</MenuItem>)}
           </TextField>
         );
       }
       case 'tipPresets':
         return <TipPresetsField tips={tips} label={label} value={value('tipPresets') ?? []} disabled={disabled} onChange={(v) => set('tipPresets', v)} />;
       default: {
-        const bk = k as Exclude<SettingKey, 'startPage' | 'afterOrder' | 'afterPayment' | 'layout' | 'autoLockSec' | 'colorRules' | 'colorBase' | 'staleMinutes' | 'defaultPaymentAmount' | 'tipPresets' | 'openingPresets' | (typeof MOBILE_TIP_KEYS)[number]>;
+        const bk = k as Exclude<SettingKey, 'startPage' | 'afterOrder' | 'afterPayment' | 'layout' | 'autoLockSec' | 'colorRules' | 'colorBase' | 'staleMinutes' | 'defaultPaymentAmount' | 'tipPresets' | 'openingPresets' | (typeof MOBILE_TIP_KEYS | typeof TOP_UP_KEYS)[number]>;
         return <FormControlLabel control={<Switch checked={!!value(bk)} disabled={disabled} onChange={(e) => set(bk, e.target.checked)} />} label={label} sx={{ mr: 0 }} />;
       }
     }
@@ -244,10 +270,10 @@ export function SettingsEditor({
                         {own ? <StatusBadge status="info" label={translate('Değiştirildi')} /> : null}
                         <Typography sx={{ fontSize: 12, color: ds.ink3, display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.5 }}>
                           {m.key === 'colorRules' && <ColorRulesDots rules={parentValue as PosSettingsValues['colorRules']} />}
-                          {!own && parent === 'default' ? translate('Varsayılan') : `${translate(origin.from)}: ${valueText(m.key, parentValue)}`}
+                          {!own && parent === 'default' ? translate('Varsayılan') : `${translate(origin.from)}: ${m.key === 'startAreaId' ? areaName(inherited.startAreaId) : valueText(m.key, parentValue)}`}
                         </Typography>
                         {own && (
-                          <Button size="small" disabled={disabled} onClick={() => { if (m.key === 'tipPresets') tips.setText(undefined); onChange(withValidTip(dropKey(layer, m.key), inherited)); }} aria-label={`${translate(m.label)}: ${translate(origin.reset)}`}>
+                          <Button size="small" disabled={disabled} onClick={() => { if (m.key === 'tipPresets') tips.setText(undefined); onChange(withValidChoices(dropKey(layer, m.key), inherited)); }} aria-label={`${translate(m.label)}: ${translate(origin.reset)}`}>
                             {translate(origin.reset)}
                           </Button>
                         )}
@@ -305,7 +331,7 @@ function AmountList({ label, value, count, min = 0, max, problem, onChange, disa
         onChange={e => setText(e.target.value.trim())} disabled={disabled || value.length >= count}
         onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); add(); } }}
         error={!!text && (invalid || duplicate)}
-        helperText={text && invalid ? problem : `${value.length} / ${count}`}
+        helperText={text && invalid ? problem : duplicate ? translate('Bu tutar listede var.') : `${value.length} / ${count}`}
         slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 11 } }} />
       <Button onClick={add} disabled={disabled || invalid || duplicate || value.length >= count}
         aria-label={label + ' · ' + translate('Ekle')}>{translate('Ekle')}</Button>

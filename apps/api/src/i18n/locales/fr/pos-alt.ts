@@ -151,6 +151,7 @@ const sozluk: Record<string, string> = {
   "Bu türün tek etkin şablonu silinemez. Önce başka bir şablonu etkin yapın.": "Le seul modèle actif de ce type ne peut pas être supprimé. Activez d’abord un autre modèle.",
   "Bu vergi numarasıyla bir cari kart var; şirketi o cariye bağlayın.": "Un compte client portant ce numéro fiscal existe ; liez l’entreprise à ce compte.",
   "Bu yazdırma isteği sunucuya ulaşmadı.": "Cette demande d’impression n’a pas atteint le serveur.",
+  "Bu adisyonda kaydedilmiş ödemeniz yok.": "Vous n’avez aucun paiement enregistré sur cette addition.",
   "Bu yöntemle kaydedilmiş ödemeniz yok.": "Vous n’avez aucun paiement enregistré avec ce moyen.",
   "Bu çalışan kartı pasif.": "Cette carte salarié est inactive.",
   "Bu ödeme yönteminde çekmece açılmıyor.": "Ce moyen de paiement n’ouvre pas le tiroir.",

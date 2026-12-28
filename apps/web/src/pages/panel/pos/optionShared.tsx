@@ -117,7 +117,7 @@ export function PromptI18nFields({ value, onChange, idPrefix }: { value: Partial
         </Typography>
         <Stack spacing={1.5}>
           {LANGS.map((l) => (
-            <TextField key={l} size="small" label={t('{dil} soru metni', { dil: t(LANG_LABEL[l]) })} value={value[l] ?? ''} onChange={(e) => onChange({ ...value, [l]: e.target.value })} slotProps={{ htmlInput: { maxLength: 120, lang: l } }} />
+            <TextField key={l} size="small" label={t('{dil} soru metni', { dil: t(LANG_LABEL[l]) })} value={value[l] ?? ''} onChange={(e) => onChange({ ...value, [l]: e.target.value })} slotProps={{ htmlInput: { maxLength: 120, lang: l, dir: 'auto' } }} />
           ))}
         </Stack>
       </AccordionDetails>

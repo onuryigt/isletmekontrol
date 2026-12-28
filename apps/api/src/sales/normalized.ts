@@ -64,6 +64,15 @@ export interface NormalizedRemovedItem {
   productKey?: string | null;
   /** Bir adedin porsiyonu, binde (boşsa 1). */
   portionMilli?: number | null;
+  /** Zayinin stoktan düşülecek satırları (menünün bileşenleri, reçeteli ekler); verilmezse satırın kendisi. */
+  parts?: RemovedItemPart[];
+}
+
+export interface RemovedItemPart {
+  name: string;
+  productKey: string;
+  quantity: number;
+  portionMilli?: number;
 }
 
 export type PaymentState = 'SUCCESS' | 'PENDING' | 'FAILED';

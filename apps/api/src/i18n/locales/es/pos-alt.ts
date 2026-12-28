@@ -151,6 +151,7 @@ const sozluk: Record<string, string> = {
   "Bu türün tek etkin şablonu silinemez. Önce başka bir şablonu etkin yapın.": "No se puede eliminar la única plantilla activa de este tipo. Active antes otra plantilla.",
   "Bu vergi numarasıyla bir cari kart var; şirketi o cariye bağlayın.": "Ya existe una cuenta con este número fiscal; vincule la empresa a esa cuenta.",
   "Bu yazdırma isteği sunucuya ulaşmadı.": "Esta solicitud de impresión no ha llegado al servidor.",
+  "Bu adisyonda kaydedilmiş ödemeniz yok.": "No tiene ningún pago guardado en esta cuenta.",
   "Bu yöntemle kaydedilmiş ödemeniz yok.": "No tiene pagos guardados con este método.",
   "Bu çalışan kartı pasif.": "Esta tarjeta de empleado está inactiva.",
   "Bu ödeme yönteminde çekmece açılmıyor.": "Con este método de pago no se abre el cajón.",

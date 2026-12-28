@@ -1,6 +1,6 @@
 # Teslimat bölgesi, kurye paket sınırı ve kurye teslimat raporu: ekran sözleşmesi
 
-Sunucu hazır, ekran yapılmadı. Yeni alanların hepsi isteğe bağlıdır; bölge tanımlanmamış şubede ve bu alanları göndermeyen ekranda davranış değişmez. Tutarlar kuruş ve KDV dahildir; oranlar baz puandır (`2000` = %20). Harita ve canlı konum yoktur.
+Sunucu ve panel ekranı hazır (bölgeler, kurye sınırı, kurye raporu, adresin mahallesi). Kasada mahalle sorma, ücret gösterme ve otomatik kurye atama ekranı yapılmadı. Yeni alanların hepsi isteğe bağlıdır; bölge tanımlanmamış şubede ve bu alanları göndermeyen ekranda davranış değişmez. Tutarlar kuruş ve KDV dahildir; oranlar baz puandır (`2000` = %20). Harita ve canlı konum yoktur.
 
 **Yetenek bayrakları** (paket panosu `GET /pos/terminal/delivery` ve yönetim `GET /pos/delivery/:branchId` kökünde):
 

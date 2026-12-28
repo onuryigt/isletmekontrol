@@ -48,7 +48,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { type ChangeEvent, type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { type ChangeEvent, type FormEvent, Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { ApiError } from '../../api/client';
@@ -71,7 +71,10 @@ import {
   fmtCredits,
   INVOICE_FILE_ACCEPT,
   type InvoiceDraftResponse,
+  INVOICE_TEXT_ACCEPT,
+  type InvoiceReading,
   isInvoiceFile,
+  isInvoiceText,
   modelsByProvider,
   multiplierLabel,
   readAttachment,
@@ -95,6 +98,7 @@ import { StatusBadge } from '../ui';
 import { ASSISTANT_CHART_COLORS } from '../../design/tokens';
 import { currentLocale, t as translate } from '../../i18n';
 import { AnswerCopy } from './AnswerCopy';
+import { InvoiceReadingCard } from './InvoiceReadingCard';
 import { FileQuestionCard, questionFileType, useFileQuestion } from './AssistantFile';
 import { AssistantActions, AssistantStart } from './AssistantStart';
 import { AnswerInfo, ChatUsage, ReportsRead, RetryAnswer, RunFailed, RunProgress, TurnCost } from './AssistantRun';
@@ -126,7 +130,7 @@ export function AnswerChart({ data }: { data: ChartData }) {
               </text>
               <rect x={labelW} y={y + 3} width={w} height={row - 8} rx={3} fill={p.value < 0 ? ASSISTANT_CHART_COLORS.negative : ASSISTANT_CHART_COLORS.positive} />
               <text x={labelW + w + 4} y={y + 14} fontSize="11" fill="currentColor">
-                {fmt.format(p.value)}
+                {p.text ?? fmt.format(p.value)}
               </text>
             </g>
           );
@@ -136,11 +140,40 @@ export function AnswerChart({ data }: { data: ChartData }) {
   );
 }
 
+/** Aynı verinin çizgi hâli; sıralı satırlarda (gün, saat) gidişi gösterir. */
+export function AnswerLine({ data }: { data: ChartData }) {
+  const width = 360, height = 170, pad = 14, top = 22, bottom = height - 24;
+  const values = data.points.map((p) => p.value);
+  const low = Math.min(0, ...values), high = Math.max(0, ...values);
+  const x = (i: number) => pad + (i * (width - 2 * pad)) / Math.max(1, data.points.length - 1);
+  const y = (v: number) => bottom - ((v - low) / (high - low || 1)) * (bottom - top);
+  const fmt = new Intl.NumberFormat(currentLocale(), { maximumFractionDigits: 2 });
+  const text = (i: number) => data.points[i]!.text ?? fmt.format(data.points[i]!.value);
+  const peak = values.indexOf(Math.max(...values)), last = data.points.length - 1;
+  const short = (s: string) => (s.length > 18 ? `${s.slice(0, 17)}…` : s);
+  const anchor = (i: number) => (x(i) < width / 3 ? 'start' : x(i) > (2 * width) / 3 ? 'end' : 'middle');
+  return (
+    <Box sx={{ mt: 1, overflowX: 'auto' }}>
+      <svg role="img" data-answer-chart aria-label={translate('{column} grafiği', { column: data.column })} viewBox={`0 0 ${width} ${height}`} width="100%" style={{ maxWidth: width }}>
+        <line x1={pad} x2={width - pad} y1={y(0)} y2={y(0)} stroke="currentColor" strokeOpacity={0.25} />
+        <polyline fill="none" stroke={ASSISTANT_CHART_COLORS.positive} strokeWidth={2} strokeLinejoin="round" points={data.points.map((p, i) => `${x(i)},${y(p.value)}`).join(' ')} />
+        {data.points.map((p, i) => (
+          <circle key={i} cx={x(i)} cy={y(p.value)} r={4} fill={ASSISTANT_CHART_COLORS.positive}><title>{`${p.label}: ${text(i)}`}</title></circle>
+        ))}
+        <text x={x(peak)} y={y(values[peak]!) - 9} textAnchor={anchor(peak)} fontSize="11" fill="currentColor">{text(peak)}</text>
+        <text x={pad} y={height - 6} fontSize="11" fill="currentColor">{short(data.points[0]!.label)}</text>
+        <text x={width - pad} y={height - 6} textAnchor="end" fontSize="11" fill="currentColor">{short(data.points[last]!.label)}</text>
+      </svg>
+    </Box>
+  );
+}
+
 function MessageBubble({ m, turn, superseded, models = [], onPick, onRate, disabled }: { m: AiMessage; /** Kişinin sorusunda son yanıt: süre ve toplam kredi. */ turn?: AiMessage; /** Aynı sorunun daha yeni yanıtı var. */ superseded?: boolean; models?: AiModel[]; disabled: boolean; onPick(key: string, question: string): void; onRate?(id: string, rating: 1 | -1): void }) {
   const linked = m.sources.filter((s) => isPanelSource(s.path));
   const mine = m.role === 'USER';
   const chart = mine ? null : chartable(m.table);
-  const [asChart, setAsChart] = useState(false);
+  const [shape, setShape] = useState<'table' | 'chart' | 'line'>('table');
+  const asChart = shape !== 'table';
   const bubble = useRef<HTMLDivElement>(null);
   return (
     <Box ref={bubble} sx={{ alignSelf: mine ? 'flex-end' : 'stretch', maxWidth: mine ? '85%' : '100%' }} data-testid={mine ? 'ai-user-message' : 'ai-answer'}>
@@ -166,14 +199,15 @@ function MessageBubble({ m, turn, superseded, models = [], onPick, onRate, disab
         {!mine && m.truncated && <Typography variant="caption" component="div" color="warning.dark">{translate('Yanıt uzunluk sınırında kesildi.')}</Typography>}
         {!mine && <GroundingNote grounding={m.grounding} asOf={m.asOf} intent={m.intent} />}
         {chart && (
-          <ToggleButtonGroup size="small" exclusive value={asChart ? 'chart' : 'table'} onChange={(_e, v) => v && setAsChart(v === 'chart')} sx={{ mt: 1 }} aria-label={translate('Yanıt görünümü')}>
+          <ToggleButtonGroup size="small" exclusive value={shape} onChange={(_e, v) => v && setShape(v)} sx={{ mt: 1 }} aria-label={translate('Yanıt görünümü')}>
             <ToggleButton value="table">{translate('Tablo')}</ToggleButton>
             <ToggleButton value="chart">{translate('Grafik')}</ToggleButton>
+            <ToggleButton value="line">{translate('Çizgi')}</ToggleButton>
           </ToggleButtonGroup>
         )}
         {chart && asChart && (
           <>
-            <AnswerChart data={chart} />
+            {shape === 'line' ? <AnswerLine data={chart} /> : <AnswerChart data={chart} />}
             {m.table && chart.points.length < m.table.rows.length && (
               <Typography variant="caption" color="text.secondary">
                 {translate('Grafik ilk {n} satırı gösteriyor, {m} satır dışarıda kaldı. Tümü için tabloya geçin.', { n: chart.points.length, m: m.table.rows.length - chart.points.length })}
@@ -523,7 +557,8 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
   const [seekUnread, setSeekUnread] = useState(start === 'unread');
   const unreadList = useConversations({ unread: true }, seekUnread);
   // Kalan kredinin kaç konuşmaya yeteceği kişinin kendi konuşmalarından hesaplanır.
-  const recent = useConversations({}, !!overview.data?.features?.freeText && !overview.data.ownKey);
+  // Boş sohbette son konuşmalar da aynı listeden gösterilir.
+  const recent = useConversations({}, !!overview.data && !supportView && (!conversationId || (!!overview.data.features?.freeText && !overview.data.ownKey)));
   const conversation = useConversation(conversationId);
   // Bu ekranda başlatılan iş; sohbet yeniden açıldıysa sunucunun bildirdiği iş.
   const [startedRun, setStartedRun] = useState<string | null>(null);
@@ -562,6 +597,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
   const branches = useBranches(canInvoice && !!invoiceFile);
   const branchList = (branches.data ?? []).filter((b) => !b.archivedAt);
   const draftBranch = branchList.length === 1 ? branchList[0]!.id : branchList.find((b) => b.id === invoiceBranch)?.id ?? '';
+  const [reading, setReading] = useState<{ messageId: string; value: InvoiceReading } | null>(null);
   const invoiceDraft = useMutation({
     mutationFn: (v: { file: File; branchId: string; kind: 'PURCHASE' | 'SALES' }) => {
       const form = new FormData();
@@ -572,6 +608,8 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
     onSuccess: async (res) => {
       setConversationId(res.conversation.id);
       setPending(res.messages);
+      const answer = res.messages.filter((m) => m.role === 'ASSISTANT').at(-1);
+      setReading(res.reading && answer ? { messageId: answer.id, value: res.reading } : null);
       setInvoiceFile(null);
       await Promise.all([...AI_INVALIDATE, 'ledger-invoices'].map((k) => qc.invalidateQueries({ queryKey: [k] })));
     },
@@ -792,8 +830,8 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
     const f = e.target.files?.[0];
     e.target.value = '';
     if (!f || disabled || !canInvoice) return;
-    if (!isInvoiceFile(f)) {
-      setAttachError(translate('Fatura için fotoğraf (JPEG, PNG, WebP), PDF ya da e-Fatura XML dosyası seçin.'));
+    if (!isInvoiceFile(f) && !isInvoiceText(f)) {
+      setAttachError(translate('Fatura için fotoğraf (JPEG, PNG, WebP), PDF, e-Fatura XML, CSV ya da metin dosyası seçin.'));
       return;
     }
     setAttachError(null);
@@ -810,14 +848,15 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
       return;
     }
     // Fotoğraf ve PDF metin olarak okunmaz: fatura taslağı yoluna gider.
-    if (canInvoice && isInvoiceFile(f)) {
+    // CSV ve metin soruya eklenebiliyorsa soruya gider; faturası kendi düğmesinden seçilir.
+    if (canInvoice && (isInvoiceFile(f) || (!canDoc && isInvoiceText(f)))) {
       setAttachError(null);
       invoiceDraft.reset();
       setInvoiceFile(f);
       return;
     }
     if (!canDoc) {
-      setAttachError(translate('Fatura için fotoğraf (JPEG, PNG, WebP), PDF ya da e-Fatura XML dosyası seçin.'));
+      setAttachError(translate('Fatura için fotoğraf (JPEG, PNG, WebP), PDF, e-Fatura XML, CSV ya da metin dosyası seçin.'));
       return;
     }
     setReadingFile(true);
@@ -865,6 +904,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
     setInvoiceBranch('');
     setInvoiceKind('PURCHASE');
     invoiceDraft.reset();
+    setReading(null);
     rate.reset();
     setPending([]);
     setStartedRun(null);
@@ -932,13 +972,32 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
             {conversationId && !messages.length && conversation.isFetching ? (
               <Loading rows={2} />
             ) : messages.length === 0 ? (
-              <AssistantStart overview={o} name={firstName} disabled={disabled || composingInvoice}
-                onAsk={(p) => send({ text: p.question, tool: p.key })} />
+              <>
+                <AssistantStart overview={o} name={firstName} disabled={disabled || composingInvoice}
+                  onAsk={(p) => send({ text: p.question, tool: p.key })} />
+                {!supportView && !!recent.data?.items?.length && (
+                  <Box>
+                    <Stack direction="row" alignItems="center" justifyContent="space-between">
+                      <Typography variant="subtitle2">{translate('Son konuşmalar')}</Typography>
+                      <Button size="small" sx={{ minHeight: 44 }} disabled={busy} onClick={() => setView('history')}>{translate('Tümünü gör')}</Button>
+                    </Stack>
+                    <Stack component="ul" aria-label={translate('Son konuşmalar')} sx={{ listStyle: 'none', p: 0, m: 0 }}>
+                      {recent.data.items.slice(0, 3).map((c) => (
+                        <li key={c.id}>
+                          <ButtonBase disabled={busy} onClick={() => selectConversation(c.id)} sx={{ width: '100%', minHeight: 44, px: 1, borderRadius: 1, justifyContent: 'flex-start' }}>
+                            <Typography variant="body2" noWrap fontWeight={c.unreadCount ? 700 : 400}>{c.title}</Typography>
+                          </ButtonBase>
+                        </li>
+                      ))}
+                    </Stack>
+                  </Box>
+                )}
+              </>
             ) : (
               <Stack spacing={1.5} aria-live="polite">
                 {messages.map((m) => (
+                  <Fragment key={m.id}>
                   <MessageBubble
-                    key={m.id}
                     models={o.models}
                     turn={m.role === 'USER' ? messages.filter((a) => a.role === 'ASSISTANT' && a.questionId === m.id).at(-1) : undefined}
                     superseded={m.role === 'ASSISTANT' && !!m.questionId && messages.filter((a) => a.role === 'ASSISTANT' && a.questionId === m.questionId).at(-1) !== m}
@@ -951,6 +1010,8 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
                     onPick={(key, question) => send({ text: question, tool: key })}
                     onRate={!supportView && m.role === 'ASSISTANT' ? (id, rating) => rate.mutate({ id, rating }) : undefined}
                   />
+                  {reading?.messageId === m.id && <InvoiceReadingCard reading={reading.value} models={o.models} />}
+                  </Fragment>
                 ))}
               </Stack>
             )}
@@ -1113,6 +1174,12 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
               }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) submit(e);
+                if (e.key === 'Escape' && editing) {
+                  // Asistan penceresi kapanmasın; yalnız düzenlemeden çıkılır.
+                  e.stopPropagation();
+                  setEditingId(null);
+                  setText('');
+                }
               }}
               disabled={disabled || composingInvoice}
               slotProps={{
@@ -1147,12 +1214,12 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
               ref={fileRef}
               type="file"
               hidden
-              accept={[canDoc && '.txt,.csv,.md,.json,text/plain,text/csv,application/json', limits?.types.join(','), canInvoice && INVOICE_FILE_ACCEPT].filter(Boolean).join(',')}
+              accept={[canDoc && '.txt,.csv,.md,.json,text/plain,text/csv,application/json', limits?.types.join(','), canInvoice && INVOICE_FILE_ACCEPT, canInvoice && !canDoc && INVOICE_TEXT_ACCEPT].filter(Boolean).join(',')}
               onChange={onFile}
               data-testid="ai-file"
             />
             {limits && <input ref={retryFileRef} type="file" hidden accept={limits.types.join(',')} onChange={onRetryFile} data-testid="ai-retry-file" />}
-            <input ref={invoiceRef} type="file" hidden accept={INVOICE_FILE_ACCEPT} onChange={onInvoiceFile} data-testid="ai-invoice-file" />
+            <input ref={invoiceRef} type="file" hidden accept={`${INVOICE_FILE_ACCEPT},${INVOICE_TEXT_ACCEPT}`} onChange={onInvoiceFile} data-testid="ai-invoice-file" />
           </Box>
         </>
       )}

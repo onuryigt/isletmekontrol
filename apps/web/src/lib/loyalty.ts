@@ -16,7 +16,16 @@ export type Frequency = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'UNLIMITED';
 export type TxKind = 'EARN' | 'REDEEM' | 'ADJUST' | 'EXPIRE';
 export type TxSource = 'SALE' | 'MANUAL' | 'GIFT' | 'GIFT_RETURN' | 'TRANSFER' | 'BIRTHDAY' | 'REFUND' | 'EXPIRY';
 
+/** Kategori alt kategorilerini de kapsar. `all: false` ve boş listeler: seçilenlerin hepsi silinmiş. */
+export interface LoyaltyScopeSide {
+  all: boolean;
+  items: { id: string; name: string }[];
+  categories: { id: string; name: string }[];
+}
+
 export interface LoyaltyProgram {
+  /** Yoksa sunucu ürün seçimini bilmiyordur. PRODUCT: ürün puanı listeleri geçerli. */
+  products?: { mode: 'ALL' | 'SELECTED' | 'PRODUCT'; earn: LoyaltyScopeSide; reward: LoyaltyScopeSide };
   businessId: string;
   saved: boolean;
   type: ProgramType;

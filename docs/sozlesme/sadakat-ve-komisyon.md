@@ -1,6 +1,6 @@
 # Sadakatte ürün seçimi ve pazaryeri komisyonu: ekran sözleşmesi
 
-Sunucu hazır, ekran yapılmadı. Yeni alanların hepsi isteğe bağlıdır; bugünkü ekranlar ve kesintideki eski kasalar aynen çalışır. Tutarlar kuruş, oranlar on binde (100 = %1), `message` kişinin dilindedir.
+Sunucu ve panel ekranı hazır; kasada ve misafir menüsünde gösterim yapılmadı. Yeni alanların hepsi isteğe bağlıdır; bugünkü ekranlar ve kesintideki eski kasalar aynen çalışır. Tutarlar kuruş, oranlar on binde (100 = %1), `message` kişinin dilindedir.
 
 **Yetenek bayrakları** (yoksa sunucu eskidir, yeni alan göndermeyin; eski sunucu bilinmeyen gövde alanına `400` döner):
 

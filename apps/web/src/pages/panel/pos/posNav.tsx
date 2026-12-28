@@ -2,6 +2,7 @@
  * Satış ekranı (POS-1) menü grubu: PanelLayout'taki NAV_GROUPS'a tek satırla
  * eklenir. POS modülü kapalıyken izinler gelmediği için grup görünmez.
  */
+import EventSeatIcon from '@mui/icons-material/EventSeat';
 import LightbulbOutlinedIcon from '@mui/icons-material/LightbulbOutlined';
 import CreditCardIcon from '@mui/icons-material/CreditCard';
 import FactCheckIcon from '@mui/icons-material/FactCheck';
@@ -22,6 +23,7 @@ import SettingsSuggestIcon from '@mui/icons-material/SettingsSuggest';
 import TableRestaurantIcon from '@mui/icons-material/TableRestaurant';
 import TabletMacIcon from '@mui/icons-material/TabletMac';
 import TuneIcon from '@mui/icons-material/Tune';
+import DeliveryDiningIcon from '@mui/icons-material/DeliveryDining';
 import RemoveShoppingCartOutlinedIcon from '@mui/icons-material/RemoveShoppingCartOutlined';
 import VerifiedUserIcon from '@mui/icons-material/VerifiedUser';
 
@@ -38,6 +40,7 @@ export const POS_NAV_GROUP = {
     { to: POS_PATHS.options, label: 'Seçenekler', icon: <TuneIcon />, permission: 'POS_MANAGE' as const, keywords: 'seçim grubu opsiyon porsiyon boy ekstra set menü bölüm hazır not' },
     { to: POS_PATHS.paymentMethods, label: 'Ödeme yöntemleri', icon: <CreditCardIcon />, permission: 'POS_MANAGE' as const, keywords: 'nakit kart yemek kartı multinet sodexo klavye kısayol ödeme tuşu hızlı ödeme F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12' },
     { to: POS_PATHS.floor, label: 'Salon ve masalar', icon: <TableRestaurantIcon />, permission: 'POS_MANAGE' as const, keywords: 'masa bölüm kroki salon bahçe teras yerleşim plan' },
+    { to: POS_PATHS.reservations, label: 'Rezervasyonlar', icon: <EventSeatIcon />, permission: 'POS_RESERVATION' as const, keywords: 'rezervasyon bekleme listesi masa ayırtma misafir telefon gelmedi engellenmiş müşteri' },
     { to: POS_PATHS.revenueCenters, label: 'Gelir merkezleri', icon: <StorefrontIcon />, permission: 'POS_MANAGE' as const, keywords: 'bar bahçe teras vitrin ciro ayrı bölüm cihaz gelir yeri' },
     { to: POS_PATHS.stockOuts, label: 'Tükenen ürünler', icon: <RemoveShoppingCartOutlinedIcon />, permission: 'POS_MANAGE' as const, keywords: 'tükendi stok bitti satış durumu kalan adet satışa aç' },
     { to: '/panel/satis-ekrani/fiyat-listeleri', label: 'Fiyat listeleri', icon: <PriceChangeIcon />, permission: 'POS_MANAGE' as const, keywords: 'bölüm fiyatı bahçe teras şube fiyatı ayrı fiyat liste tarife' },
@@ -52,7 +55,10 @@ export const POS_NAV_GROUP = {
     { to: POS_PATHS.approvals, label: 'Onay geçmişi', icon: <VerifiedUserIcon />, permission: 'POS_MANAGE' as const, keywords: 'onaylar yönetici onayı pin karar süresi hatalı pin onaylayan isteyen' },
     { to: '/panel/satis-ekrani/paket/siparisler', label: 'Paket siparişler', icon: <FactCheckIcon />, permission: 'POS_MANAGE' as const, keywords: 'gel al sipariş listesi paket servis teslimat' },
     { to: '/panel/satis-ekrani/paket/mutabakat', label: 'Sipariş karşılaştırma', icon: <FactCheckIcon />, permission: 'POS_MANAGE' as const, needsModule: 'CHANNELS' as const, keywords: 'mutabakat eksik sipariş iptal iade yemek platformu tutar' },
+    { to: POS_PATHS.deliveryPlatforms, label: 'Yemek platformları', icon: <DeliveryDiningIcon />, permission: 'POS_MANAGE' as const, needsModule: 'CHANNELS' as const, keywords: 'getir yemeksepeti trendyol migros fuudy toplu aç kapat hazırlama süresi sipariş gelmedi istek kaydı merkez' },
     { to: '/panel/satis-ekrani/paket/ayarlar', label: 'Teslimat ayarları', icon: <LocalShippingIcon />, permission: 'POS_MANAGE' as const, keywords: 'platform bağlantı kurye teslimat sağlayıcı entegrasyon paket' },
+    { to: '/panel/satis-ekrani/paket/bolgeler', label: 'Teslimat bölgeleri', icon: <LocalShippingIcon />, permission: 'POS_MANAGE' as const, keywords: 'mahalle teslimat ücreti paket ücreti en az sepet minimum tutar bölge dışı' },
+    { to: '/panel/satis-ekrani/paket/kuryeler', label: 'Kurye raporu', icon: <AssessmentIcon />, permission: 'POS_MANAGE' as const, keywords: 'kurye teslimat raporu nakit kart süre paket sayısı' },
     { to: '/panel/satis-ekrani/paket/fiyatlar', label: 'Kanal fiyatları', icon: <PriceChangeIcon />, permission: 'POS_MANAGE' as const, keywords: 'teslimat platform ürün fiyatı gel al paket fiyat' },
     { to: '/panel/satis-ekrani/paket/menu', label: 'QR ve mobil menü', icon: <RestaurantMenuIcon />, permission: 'POS_MANAGE' as const, needsModule: 'QR' as const, keywords: 'masa kodları qr raporları garson çağırma' },
     { to: '/panel/satis-ekrani/sikayetler', label: 'Şikâyetler', icon: <RateReviewIcon />, permission: 'POS_MANAGE' as const, keywords: 'müşteri şikayet geri bildirim qr görüş memnuniyet google yorum kvkk' },

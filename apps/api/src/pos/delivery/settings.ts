@@ -92,13 +92,13 @@ export async function invalidateField(tx: Tx, s: BranchScope, task: string) {
       status=CASE WHEN pos_field_checks.status='failed' THEN 'failed' ELSE 'pending' END`;
 }
 /** Ürün satırında yalnız yeni ekranın bildiği alanlar. */
-const LATER_ITEM_KEYS = ['showOnApp', 'prepMinutes', 'channels'] as const;
+const LATER_ITEM_KEYS = ['showOnApp', 'prepMinutes', 'wideImageUrl', 'channels'] as const;
 function keepUnsent(row: QrItemDto, saved?: QrItemDto): QrItemDto {
   const next: QrItemDto = { ...row };
   for (const key of LATER_ITEM_KEYS) {
     const sent = key === 'channels' && row.channels ? cleanChannels(row.channels) : row[key];
     const value = sent === undefined ? saved?.[key] : sent;
-    if (value == null) delete next[key];
+    if (value == null || value === '') delete next[key];
     else Object.assign(next, { [key]: value });
   }
   return next;
@@ -115,7 +115,7 @@ export function mergeMenu(old: MenuDto, dto: MenuDto): MenuDto {
 export function checkMenuContent(s: Scope, dto: MenuContentDto, defs: { items: ReadonlyMap<string, unknown> }, saved: MenuContentDto) {
   const known = new Set(saved.products.map(item => item.itemId));
   if (dto.products.some(item => !defs.items.has(item.itemId) && !known.has(item.itemId))) throw new BadRequestException('QR ürünü bulunamadı.');
-  for (const url of [dto.logo, dto.cover, ...(dto.slides ?? []), ...channelImages(dto.products)]) {
+  for (const url of [dto.logo, dto.cover, ...(dto.slides ?? []), ...channelImages(dto.products), ...dto.products.map((p) => p.wideImageUrl)]) {
     if (url && (!url.startsWith('/pos/images/' + s.accountId + '/') || !/^\/pos\/images\/[\da-f-]{36}\/[\da-f-]{36}\.(jpg|png|webp)$/.test(url))) {
       throw new BadRequestException('Hesabınıza ait bir görsel seçin.');
     }

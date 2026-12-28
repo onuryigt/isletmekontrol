@@ -96,6 +96,24 @@ describe('QR menü taslağı', () => {
     expect(api.find('POST', `${BASE}/menu`)).toHaveLength(0);
   });
 
+  it('geniş görsel taslağa yazılır ve kaldırılır; sunucu bilmiyorsa alan çıkmaz', async () => {
+    const user = userEvent.setup({ delay: null });
+    const wide = '/pos/images/a/b.png';
+    const { api, unmount } = renderApp(PAGE, { ...signedIn, routes: routes({
+      [`GET ${BASE}`]: panel({ acceptsWideImage: true }), [`POST ${BASE}/image`]: { url: wide },
+      [`PUT ${DRAFT}`]: draftOf(),
+    }) });
+    const box = await section();
+    await user.click(await box.findByText('Çay: ayrıntılar'));
+    await user.upload(box.getAllByLabelText('Geniş görsel yükle')[0], new File(['x'], 'g.png', { type: 'image/png' }));
+    expect(await box.findByRole('img', { name: 'Geniş görsel' })).toHaveAttribute('src', expect.stringContaining(wide));
+    await user.click(box.getByRole('button', { name: 'Taslağı kaydet' }));
+    await waitFor(() => expect(api.find('PUT', DRAFT)[0]?.body.content.products.find((x: { itemId: string }) => x.itemId === CAY).wideImageUrl).toBe(wide));
+    unmount();
+    renderApp(PAGE, { ...signedIn, routes: routes() });
+    expect((await section()).queryByLabelText('Geniş görsel yükle')).toBeNull();
+  });
+
   it('klavyeyle sıralanan ürün ve taşınan kategori sıra numarasını değiştirir', async () => {
     const user = userEvent.setup();
     const { api } = renderApp(PAGE, { ...signedIn, routes: routes({ [`PUT ${DRAFT}`]: draftOf() }) });

@@ -13,7 +13,7 @@ import { DeliveryKit, deliveryKit } from './pos-delivery-kit';
 jest.setTimeout(240_000);
 
 describe('gün sonu kırılımları', () => {
-  let app: INestApplication, db: Client, a: DeliveryKit, day: string, second: string;
+  let app: INestApplication, db: Client, a: DeliveryKit, day: string, second: string, draft: any;
   const sum = (rows: any[], key: string) => rows.reduce((n, r) => n + (r[key] ?? 0), 0);
   const addDays = (d: string, n: number) => new Date(Date.parse(d) + n * 86_400_000).toISOString().slice(0, 10);
   const report = async (slug: string, q: object = {}) => (await a.api.get('/sales-reports/' + slug).query({ from: day, to: day, ...q }).expect(200)).body;
@@ -43,6 +43,12 @@ describe('gün sonu kırılımları', () => {
     await a.kit.cmd(a.t, paid, { type: 'REFUND', reason: 'Müşteri iade etti', lines: [{ lineId: paid.lines.find((l: any) => l.name === 'Kola').id, quantity: 1 }] });
     const dropped = (await a.t.post(`/pos/tickets/${(await ticket([[drink, 3]])).id}/unlock`).expect(200)).body.ticket;
     await a.kit.cmd(a.t, dropped, { type: 'CANCEL_TICKET', reason: 'Müşteri ayrıldı' });
+
+    // Mutfağa ve kayda gitmeden vazgeçilen taslaklar iptal değildir: bütün adisyon ve kapanan bir adisyonun tek kalemi.
+    draft = (await a.kit.cmd(a.t, await ticket([[drink, 5]]), { type: 'CANCEL_TICKET' })).ticket;
+    const fixed = await ticket([[a.item, 1], [drink, 1]]);
+    const { ticket: rest } = await a.kit.cmd(a.t, fixed, { type: 'VOID_LINE', lineId: fixed.lines.find((l: any) => l.name === 'Kola').id });
+    await a.kit.cmd(a.t, rest, pay('CASH'));
 
     const where = await a.address();
     const own = async (paymentChannel: string, menuItemId: string) => {
@@ -77,7 +83,7 @@ describe('gün sonu kırılımları', () => {
 
   it('kapanış, kasa özeti, kanal raporu ve gün defteri aynı ciroyu ve KDV toplamını verir', async () => {
     const [closing, register, channels, ledger] = await Promise.all([form(), report('register'), report('channels'), report('ledger')]);
-    const net = 20_000 + 3_333 + 10_000 + 6_666 - 3_333 + 10_000 + 10_000;
+    const net = 20_000 + 3_333 + 10_000 + 6_666 - 3_333 + 10_000 + 10_000 + 10_000;
     expect(ledger.totals.net).toBe(net);
     // Kapanış kasadaki parayla karşılaştırılır: ciro dışı emanet bardak da içindedir.
     expect(closing.system.total).toBe(ledger.totals.receiptTotal);
@@ -101,6 +107,36 @@ describe('gün sonu kırılımları', () => {
     ]);
     expect(sum(reasons, 'cancelled')).toBe(card(r, 'cancelled'));
     expect(sum(reasons, 'returns')).toBe(card(r, 'returns'));
+  });
+
+  it('kaydedilmeden vazgeçilen adisyon ve kalem iptal sayılmaz; gün içi raporda ayrı adla görünür', async () => {
+    const [ledger, branches, register] = await Promise.all([report('ledger'), report('branches'), report('register')]);
+    const x = (await a.t.get('/pos/reports/x').expect(200)).body;
+    const xCard = (label: string) => x.cards.find((c: any) => c.label === label)?.value;
+    // Bir gerçek iptal (99,99) ve bir iade (33,33).
+    expect([xCard('İptal ve iade adedi'), xCard('İptal ve iade tutarı')]).toEqual([2, 9_999 + 3_333]);
+    expect(xCard('Taslakta vazgeçilen')).toBe(2);
+    expect(x.reasons.reduce((n: number, r: any) => n + r.quantity, 0)).toBe(1);
+    expect([ledger.totals.cancelled, branches.totals.cancelled, card(register, 'cancelled')]).toEqual([9_999, 9_999, 9_999]);
+    // Satış kaydı kalmaz; adisyon ve kimin vazgeçtiği satış ekranı kayıtlarında durur.
+    const items = (await report('items', { deleted: 'yes' })).rows.filter((r: any) => r.status === 'Fişsiz taslak');
+    expect(items).toEqual([expect.objectContaining({ name: 'Kola', quantity: 5, total: 0, deleted: true })]);
+    expect((await db.query(`SELECT 1 FROM sales WHERE external_id=$1`, [draft.id])).rows).toEqual([]);
+    expect((await db.query(`SELECT status, cancelled_by_name IS NOT NULL AS named, sale_id, total FROM pos_tickets WHERE id=$1`, [draft.id])).rows).toEqual([{ status: 'CANCELLED', named: true, sale_id: null, total: 16_665 }]);
+    expect((await db.query(`SELECT type FROM pos_ticket_events WHERE ticket_id=$1 AND type='CANCEL_TICKET'`, [draft.id])).rows).toHaveLength(1);
+  });
+
+  it('"Ortalama hesap" her raporda iade öncesi satış tutarının fiş sayısına bölümüdür', async () => {
+    const [branches, channels, tables, none, compare, days] = await Promise.all([report('branches'), report('channels'), report('tables'), report('tables-none'), report('day-compare', { day, day2: addDays(day, -1), until: '23:59' }), report('days-side', { days: day + ',' + addDays(day, -1) })]);
+    const net = branches.totals.net, returns = 3_333;
+    const all = Math.round((net + returns) / branches.totals.receipts);
+    expect(branches.totals.avgBasket).toBe(all);
+    expect(channels.totals.avg).toBe(all);
+    for (const r of channels.rows) expect(r.avg).toBe(Math.round((r.net + (r.label === 'Gel-al' ? returns : 0)) / r.receipts));
+    expect(card(tables, 'avg')).toBe(23_333);
+    expect(card(none, 'avg')).toBe(Math.round((card(none, 'net') + returns) / card(none, 'receipts')));
+    expect(compare.rows.find((r: any) => r.label === 'Ortalama hesap').a).toBe(all);
+    expect(days.rows.find((r: any) => r.label === 'Ortalama hesap')['d_' + day]).toBe(all);
   });
 
   it('KDV göndermeyen kasada çok günlük kasa özeti gün defterinin KDV toplamını verir', async () => {

@@ -27,7 +27,7 @@ import { Link as RouterLink } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { SectionCard, StatusBadge } from '../../../components/ui';
-import { AI_INVALIDATE, type AiWriteAction, canUndo, partyDiff, useWriteActions, WRITE_STATUS_TONE, type WriteStatus, writeQuery } from '../../../lib/ai';
+import { AI_INVALIDATE, type AiWriteAction, canUndo, partyDiff, useWriteActions, WRITE_STATUS_TONE, type WriteFilter, type WriteStatus, writeQuery } from '../../../lib/ai';
 import { saveBlob } from '../../../lib/download';
 import { fmtDateTime } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
@@ -58,6 +58,20 @@ function Details({ a }: { a: AiWriteAction }) {
       </Box>
     );
   }
+  if (a.details?.length) {
+    // Tedarikçisi boş eşleme kuralı her tedarikçiye uygulanır.
+    const wide = (field: string) => a.kind === 'LINE_MATCH' && field === 'supplierPartyId' && !a.payload.supplierPartyId;
+    return (
+      <Box component="dl" aria-label={t('Öneri ayrıntısı')} sx={{ m: 0, display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', columnGap: 1.5 }}>
+        {a.details.map((d) => (
+          <Box key={d.field} sx={{ display: 'contents' }}>
+            <Typography component="dt" variant="caption" color="text.secondary">{d.label}</Typography>
+            <Typography component="dd" variant="caption" sx={{ m: 0, overflowWrap: 'anywhere', ...(wide(d.field) && { fontWeight: 700, color: 'warning.dark' }) }}>{d.value}</Typography>
+          </Box>
+        ))}
+      </Box>
+    );
+  }
   return null;
 }
 
@@ -66,7 +80,11 @@ export function AiWriteLog() {
   const [all, setAll] = useState(false);
   const [status, setStatus] = useState<WriteStatus | ''>('');
   const [page, setPage] = useState(1);
-  const list = useWriteActions({ all, status, page });
+  const [f, setF] = useState<Pick<WriteFilter, 'from' | 'to' | 'kind' | 'decidedById'>>({});
+  const narrow = (patch: typeof f) => { setF({ ...f, ...patch }); setPage(1); };
+  const list = useWriteActions({ all, status, page, ...f });
+  const kept = useRef(list.data);
+  if (list.data) kept.current = list.data;
   const [confirm, setConfirm] = useState<{ act: Act; a: AiWriteAction } | null>(null);
   // Pencere kapanırken içerik boşalıp başka işlemin metnine dönmesin: son onay kapanana dek gösterilir.
   const lastConfirm = useRef(confirm);
@@ -78,7 +96,7 @@ export function AiWriteLog() {
   const exportFile = async (format: 'csv' | 'xlsx') => {
     setExportError(null);
     try {
-      const q = writeQuery({ all, status });
+      const q = writeQuery({ all, status, ...f });
       const out = await api.download(`/ai/write-actions/export${q ? `${q}&` : '?'}format=${format}`, `yapay-zeka-yazma-islemleri.${format}`);
       saveBlob(out.blob, out.filename);
     } catch (e) {
@@ -86,9 +104,10 @@ export function AiWriteLog() {
     }
   };
 
-  if (list.isPending) return <Loading rows={3} />;
-  if (list.error) return <ErrorAlert error={list.error} onRetry={() => list.refetch()} />;
-  const d = list.data!;
+  if (list.isPending && !kept.current) return <Loading rows={3} />;
+  // Geçersiz tarih aralığında süzgeçler yerinde kalsın; kişi düzeltebilsin.
+  const d = list.data ?? kept.current;
+  if (!d) return <ErrorAlert error={list.error} onRetry={() => list.refetch()} />;
   const pages = Math.max(1, Math.ceil(d.total / d.pageSize));
 
   return (
@@ -129,6 +148,22 @@ export function AiWriteLog() {
             </MenuItem>
           ))}
         </TextField>
+        {d.kinds && (
+          <>
+            <TextField select size="small" label={t('İşlem türü')} value={f.kind ?? ''} onChange={(e) => narrow({ kind: e.target.value as WriteFilter['kind'] })} sx={{ minWidth: 180 }}>
+              <MenuItem value="">{t('Hepsi')}</MenuItem>
+              {d.kinds.map((k) => <MenuItem key={k.key} value={k.key}>{k.label}</MenuItem>)}
+            </TextField>
+            {!!d.deciders?.length && (
+              <TextField select size="small" label={t('Karar veren')} value={f.decidedById ?? ''} onChange={(e) => narrow({ decidedById: e.target.value })} sx={{ minWidth: 160 }}>
+                <MenuItem value="">{t('Hepsi')}</MenuItem>
+                {d.deciders.map((x) => <MenuItem key={x.id} value={x.id}>{x.name}</MenuItem>)}
+              </TextField>
+            )}
+            <TextField type="date" size="small" label={t('Başlangıç')} value={f.from ?? ''} onChange={(e) => narrow({ from: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+            <TextField type="date" size="small" label={t('Bitiş')} value={f.to ?? ''} onChange={(e) => narrow({ to: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+          </>
+        )}
         {d.canManage && (
           <FormControlLabel
             control={
@@ -144,7 +179,7 @@ export function AiWriteLog() {
           />
         )}
       </Stack>
-      <ErrorAlert error={act.error ?? exportError} />
+      <ErrorAlert error={act.error ?? exportError ?? list.error} />
       {d.items.length === 0 ? (
         <EmptyState title={t('Yazma işlemi yok')} text={t('Bir bağlantıda yazmayı açtığınızda asistanın yazdığı taslaklar burada görünür.')} />
       ) : (
@@ -169,7 +204,7 @@ export function AiWriteLog() {
                     {all ? ` · ${a.personName}` : ''}
                   </TableCell>
                   <TableCell>{a.kindLabel}</TableCell>
-                  <TableCell>
+                  <TableCell sx={{ minWidth: 260 }}>
                     <Typography variant="body2">{a.summary}</Typography>
                     <Details a={a} />
                     {a.error && (
@@ -228,6 +263,10 @@ export function AiWriteLog() {
             ? t('"{ozet}" uygulanır. Onay sizin adınıza denetim kaydına yazılır.', { ozet: shown.a.summary })
             : shown?.act === 'reject'
               ? t('"{ozet}" uygulanmaz.', { ozet: shown?.a.summary })
+              : shown?.a.kind === 'LINE_MATCH'
+                ? t('Eşleme kuralı arşive taşınır. Önceden kesilmiş faturalar değişmez.')
+              : shown?.a.kind === 'STOCK_ITEM'
+                ? t('Açılan stok kartı arşive taşınır.')
               : shown?.a.kind === 'PARTY_CREATE'
                 ? t('Açılan cari kart arşive taşınır.')
                 : shown?.a.kind === 'PARTY_UPDATE'

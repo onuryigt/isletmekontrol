@@ -51,6 +51,12 @@ Gerçek sürücünün ortam değişkenleri:
 | `AI_MODEL_CREDITS` | hayır | Model başına kredi çarpanı (`model=1.5`). Boşsa öneri sınıfından: ucuz 0,5, orta 1, pahalı 3. |
 | `AI_TIMEOUT_MS` | hayır | Yanıt süresi sınırı (1000–300000 ms; varsayılan 90000). |
 
+### Modelleri yönetim panelinden sunmak (`AI_PANEL_CATALOG=on`)
+
+Açıkken `AI_DRIVER=none` kalabilir: asistanın modelleri Platform > Yapay zekâ sayfasındaki "Asistan ve belge okuma" kataloğundan gelir. Yönetici modeli kayıtlı anahtarın listesinden seçer, müşteri açık modellerden birini kendisi seçer. Kredi çarpanı katalogda durur; OpenAI modellerinde liste fiyatına göre önerilir (`apps/api/src/platform/ai-prices.ts`), fiyat değişince o tablo elle güncellenir. Kayıt değişince liste yeniden kurulur.
+
+Dış bağlantısı kapalı deneme sunucusunda `DEMO_EGRESS_AI=on` yalnız yapay zekâ sağlayıcılarının sabit adreslerini (443) açar; öteki adresler kapalı kalır (`apps/api/src/common/demo-egress.ts`). Kapalıyken anahtar testi `CLOSED` döner.
+
 Kredi akışı (platform sürücüsü):
 
 1. Sağlayıcıya gitmeden önce tahmini kredi (metin uzunluğu ÷ 4 + en çok çıktı) hesap kilidi altında `ai_call_holds` tablosunda ayrılır. Ayrılan tutar bakiyeden ve kişi sınırından düşülmüş görünür; aynı anda gelen istekler bakiyeyi aşamaz.

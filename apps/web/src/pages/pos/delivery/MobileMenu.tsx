@@ -20,7 +20,7 @@ import { searchKey } from '../../../lib/searchKey';
 type Names = Record<string, string>;
 type Group = Omit<SaleOptionGroup, 'options'> & { prompt?: string | null; nameI18n?: Names; promptI18n?: Names; options: { id: string; active: boolean; name: string; names?: Names; priceDelta: number; isDefault: boolean }[] };
 export type Item = {
-  id: string; name: string; saleUnit?: string; names?: Names; category?: string; categoryNames?: Names; description?: string; imageUrl?: string; calories?: number;
+  id: string; name: string; saleUnit?: string; names?: Names; category?: string; categoryNames?: Names; description?: string; imageUrl?: string; wideImageUrl?: string; calories?: number;
   /** Hazırlama süresi (dakika); girilmemişse gelmez. */
   prepMinutes?: number;
   /** O anda yanında önerilebilecek ürünler (sırayla) ve bugün satılan adet; yoksa hiçbir şey yazılmaz. */
@@ -59,6 +59,15 @@ export function WifiCards({ networks }: { networks: GuestWifi[] }) {
       </div>
     </div>)}
   </section>;
+}
+/** Dilin kendi dilindeki adı ("de" → "Deutsch"); misafir kendi dilini tanısın. */
+function ownName(code: string): string {
+  try {
+    const name = new Intl.DisplayNames([code], { type: 'language' }).of(code) ?? code;
+    return name.charAt(0).toLocaleUpperCase(code) + name.slice(1);
+  } catch {
+    return code.toUpperCase();
+  }
 }
 /** Seçilen dilde karşılık varsa onu, yoksa Türkçe adı gösterir. */
 export const local = (text: string, names: Names | undefined, lang: string) => (lang !== 'tr' && names?.[lang]) || text;
@@ -424,7 +433,7 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
       {q.cover && <img className="cover" src={API_BASE + q.cover} alt="" />}
       <header className="row spread">{q.logo && <img alt="" src={API_BASE + q.logo} className="photo" />}
         <h1>{m.name} {m.table && '· ' + m.table}</h1>
-        <select aria-label="Menü dili" value={lang} onChange={e => setLang(e.target.value)}>{langs.map(l => <option value={l} key={l}>{l.toUpperCase()}</option>)}</select>
+        <select aria-label="Menü dili" value={lang} onChange={e => setLang(e.target.value)}>{langs.map(l => <option value={l} key={l} lang={l}>{ownName(l)}</option>)}</select>
       </header>
       {reset && <div className="row">
         <button disabled={busy} onClick={reset}>Vazgeç ve başa dön</button>
@@ -494,12 +503,13 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
         const description = i.descriptions?.[lang] || i.description;
         const allergens = i.allergens || (i.allergenCodes?.length ? i.allergenCodes.map(allergenName).join(', ') : '');
         return <article className="card stack" key={i.id} id={'guest-item-' + i.id}>
+          {i.wideImageUrl && <img loading="lazy" className="wide-photo" src={API_BASE + i.wideImageUrl} alt="" />}
           <div className="row spread">
             <div>{!grouped && category && <small>{category}</small>}<Title lang={lang}>{name}</Title>{i.tag && <span className="tag">{i.tag}</span>}{tagsOf(i).map(tag => <span className="tag" key={tag.id} lang={lang}>{local(tag.name, tag.names, lang)}</span>)}
               {i.availableAt && <span className="tag">Şu saatlerde: {i.availableAt}</span>}
               {i.price !== null && <span className="amount">{fmtMoney(i.price)}{i.saleUnit === 'KG' && ' / kg'} {i.discount > 0 && <small><s>{fmtMoney(i.price + i.discount)}</s></small>}</span>}
             </div>
-            {i.imageUrl && <img loading="lazy" className="photo" src={API_BASE + i.imageUrl} alt="" />}
+            {!i.wideImageUrl && i.imageUrl && <img loading="lazy" className="photo" src={API_BASE + i.imageUrl} alt="" />}
           </div>
           {(description || i.calories != null) && <p lang={i.descriptions?.[lang] ? lang : undefined}>{description} {i.calories != null && i.calories + ' kcal'}</p>}
           {i.prepMinutes != null && <small>Yaklaşık {i.prepMinutes} dakikada hazır</small>}

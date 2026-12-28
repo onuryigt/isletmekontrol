@@ -146,6 +146,21 @@ export interface AccountOverride extends PermissionOverride {
 
 // ---- İşlem geçmişi ----
 
+export interface AuditChangeRow {
+  field: string;
+  label: string;
+  kind: 'money' | 'rateBp' | 'percent' | 'number' | 'bool' | 'date' | 'list' | 'text' | 'code';
+  /** Değişen satır (ürün, rol, izin…); kaydın kendisi değiştiyse `null`. */
+  item: string | null;
+  branchId: string | null;
+  branchName: string | null;
+  channel: string | null;
+  from: unknown;
+  to: unknown;
+  fromText: string | null;
+  toText: string | null;
+}
+
 export interface AuditTrailItem {
   id: string;
   action: string;
@@ -157,6 +172,10 @@ export interface AuditTrailItem {
   branch: { id: string; name: string | null } | null;
   ip: string | null;
   createdAt: string;
+  /** Eski sunucuda gelmez. */
+  changes?: AuditChangeRow[];
+  /** Saklanmayanlar dahil. */
+  changesTotal?: number;
 }
 
 export interface AuditTrailPage {

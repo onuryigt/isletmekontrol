@@ -320,6 +320,8 @@ export interface MenuItem {
   optionGroupLimits?: Record<string, { minSelect: number | null; maxSelect: number | null }>;
   /** POS-4: açık fiyatlı ürün. */
   openPrice?: boolean;
+  /** Kasada satıldığı saatler ve günler; null: her zaman. */
+  saleWindow?: SaleWindow | null;
   // ---- menu2 (A1) ----
   /** Servis sırası 1–9; null: kategoriden (üst kategoriler dahil) miras. */
   courseNo?: number | null;
@@ -334,6 +336,13 @@ export interface MenuItem {
   calories?: number | null;
   /** Kioskta gösterilecek ayrı görsel (API göreli yol). */
   kioskImageUrl?: string | null;
+}
+
+/** SS:DD, şube saatiyle; gün 1 Pazartesi … 7 Pazar. */
+export interface SaleWindow {
+  from?: string | null;
+  to?: string | null;
+  days?: number[] | null;
 }
 
 export type ItemKind = 'ITEM' | 'SET';

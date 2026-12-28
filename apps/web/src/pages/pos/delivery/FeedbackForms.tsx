@@ -87,8 +87,8 @@ function Translations({ label, value, onChange, multiline }: { label: string; va
   const filled = LANGS.filter(l => value[l]?.trim()).length;
   return <details><summary>{translate('{ad} çevirileri (isteğe bağlı)', { ad: label })}{filled ? ' · ' + translate('{n} dil', { n: filled }) : ''}</summary>
     <div className="stack">{LANGS.map(l => <label key={l}>{translate(LANG_LABEL[l])} — {label}
-      {multiline ? <textarea value={value[l] ?? ''} maxLength={500} onChange={e => onChange({ ...value, [l]: e.target.value })} />
-        : <input value={value[l] ?? ''} maxLength={200} onChange={e => onChange({ ...value, [l]: e.target.value })} />}</label>)}</div>
+      {multiline ? <textarea lang={l} dir="auto" value={value[l] ?? ''} maxLength={500} onChange={e => onChange({ ...value, [l]: e.target.value })} />
+        : <input lang={l} dir="auto" value={value[l] ?? ''} maxLength={200} onChange={e => onChange({ ...value, [l]: e.target.value })} />}</label>)}</div>
   </details>;
 }
 
