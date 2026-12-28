@@ -14,7 +14,7 @@ import { filterRowSx, StatTile, StatusBadge } from '../../../components/ui';
 import { EBELGE_PATHS } from '../../../lib/ebelge';
 import { financeQs } from '../../../lib/finance';
 import { fmtDate, fmtMoney } from '../../../lib/format';
-import { DUE_BADGE, type Invoice, INVOICE_STATUS_BADGE, type InvoiceKind, KIND_OPTIONS, useInvoices, useInvoiceSummary } from '../../../lib/ledger';
+import { ACCOUNTING_BADGE, DUE_BADGE, type Invoice, INVOICE_STATUS_BADGE, type InvoiceKind, KIND_OPTIONS, RETURN_BADGE, useInvoices, useInvoiceSummary } from '../../../lib/ledger';
 import { DayField, ExportButtons, FinanceBranchSelect } from './common';
 import { InvoiceDetailDialog } from './InvoiceDetailDialog';
 import { InvoiceFormDialog } from './InvoiceFormDialog';
@@ -37,6 +37,18 @@ const DUE_OPTIONS = [
   { value: 'OPEN', label: tx('Açık olanlar') },
   { value: 'PAID', label: tx('Kapananlar|fatura') },
 ];
+
+/** İade ve muhasebe işareti: yalnız kişinin bir şey yapması ya da bilmesi gerekenler. */
+function Marks({ i }: { i: Invoice }) {
+  const back = i.returnState && RETURN_BADGE[i.returnState];
+  const acc = i.accounting?.state;
+  return (
+    <>
+      {back && <StatusBadge status="info" label={translate(back)} />}
+      {(acc === 'CHANGED' || acc === 'REMOVED') && <StatusBadge status={ACCOUNTING_BADGE[acc].status} label={translate(ACCOUNTING_BADGE[acc].label)} />}
+    </>
+  );
+}
 
 /** Vade hücresi: tarih ve duruma göre rozet. */
 function DueCell({ i }: { i: Invoice }) {
@@ -87,11 +99,12 @@ export function InvoicesPage() {
     keep('etiket', v);
   };
   const copy = invoiceListCopy(kind);
+  const [accounting, setAccounting] = useState('');
   const [q, setQ] = useState('');
   const [range, setRange] = useState({ from: '', to: '' });
   const [creating, setCreating] = useState<InvoiceKind | null>(null);
   const rangeError = range.from && range.to && range.from > range.to ? translate('Başlangıç günü bitişten sonra olamaz.') : null;
-  const filter = { from: range.from, to: range.to, branchId: scope.branchId, kind, status, partyId: partyId ?? '', tagId, q: q.trim(), due };
+  const filter = { from: range.from, to: range.to, branchId: scope.branchId, kind, status, partyId: partyId ?? '', tagId, q: q.trim(), due, accounting };
   const list = useInvoices(filter, !rangeError);
   const summary = useInvoiceSummary({ branchId: scope.branchId });
   const data = list.data;
@@ -182,6 +195,14 @@ export function InvoicesPage() {
         <DayField label={translate('Bitiş')} value={range.to} onChange={(to) => setRange({ ...range, to })} />
         <PartySelect businessId={scope.businessId} value={partyId} onChange={(p) => setPartyId(p?.id ?? null)} label={translate('Cari')} sx={{ width: 220 }} />
         <TagFilter businessId={scope.businessId} value={tagId} onChange={setTagId} />
+        {(data?.accountingExport || accounting) && (
+          <TextField select size="small" label={translate('Muhasebeye geçiş')} value={accounting} onChange={(e) => setAccounting(e.target.value)} sx={{ minWidth: 190 }} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
+            <MenuItem value="">{translate('Hepsi')}</MenuItem>
+            <MenuItem value="NONE">{translate('Muhasebeye geçmedi')}</MenuItem>
+            <MenuItem value="EXPORTED">{translate('Muhasebeye geçti')}</MenuItem>
+            <MenuItem value="CHANGED">{translate('Sonradan değişti')}</MenuItem>
+          </TextField>
+        )}
         <TextField size="small" label={translate('Ara')} placeholder={translate('Belge no, cari ya da açıklama')} value={q} onChange={(e) => setQ(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
       </Stack>
       {rangeError && (
@@ -234,6 +255,7 @@ export function InvoicesPage() {
                 badge: (
                   <>
                     <StatusBadge status={INVOICE_STATUS_BADGE[i.status]} label={i.statusLabel} />
+                    <Marks i={i} />
                     <TagChips tags={i.tags} />
                   </>
                 ),
@@ -291,6 +313,7 @@ export function InvoicesPage() {
                         </TableCell>
                         <TableCell>
                           <StatusBadge status={INVOICE_STATUS_BADGE[i.status]} label={i.statusLabel} />
+                          <Marks i={i} />
                         </TableCell>
                         <TableCell align="right">
                           <Button size="small" onClick={() => open(i.id)} aria-label={translate('{kindLabel} {documentNo} belgesini aç', { kindLabel: i.kindLabel, documentNo: i.documentNo })}>

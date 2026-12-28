@@ -128,6 +128,39 @@ describe('şubenin kendi programı', () => {
     expect(api.find('POST', `/loyalty/branch-programs/${AIRPORT}/split`).map((c) => c.body)).toEqual([{ confirm: { cards: 12, balance: 90000 } }, { confirm: { cards: 13, balance: 91000 } }]);
   });
 
+  it('liste eskiyse ters işlem gönderilmez: ayrılmış şube birleştirilmez, liste yenilenir', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/sadakat/program', { ...signedIn, routes: routes(false, { [`GET /loyalty/branch-programs/${AIRPORT}/preview`]: preview({ action: 'JOIN', staying: null }) }) });
+    await user.click(await screen.findByRole('button', { name: 'Havalimanı: kendi programına ayır' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText('Bu şube zaten kendi programına ayrılmış.')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: /Şubeyi ayır|Ortak programa döndür/ })).not.toBeInTheDocument();
+    await waitFor(() => expect(api.find('GET', '/loyalty/branch-programs').length).toBeGreaterThan(1));
+    expect(api.calls.filter((c) => c.method === 'POST' && /split|join/.test(c.path))).toHaveLength(0);
+  });
+
+  it('ayırma kaydolup yanıtı kaybolursa aynı pencereden birleştirme gitmez', async () => {
+    const user = userEvent.setup();
+    let saved = false;
+    const { api } = renderApp('/panel/sadakat/program', {
+      ...signedIn,
+      routes: routes(false, {
+        [`GET /loyalty/branch-programs/${AIRPORT}/preview`]: () => preview(saved ? { action: 'JOIN', staying: null } : {}),
+        [`POST /loyalty/branch-programs/${AIRPORT}/split`]: () => {
+          saved = true;
+          return reply(502, { statusCode: 502, message: 'Yanıt yok' }); // i18n-ignore: test verisi
+        },
+      }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Havalimanı: kendi programına ayır' }));
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByText(/Bu şubeye taşınacak/);
+    await user.click(within(dialog).getByRole('button', { name: 'Şubeyi ayır' }));
+    expect(await within(dialog).findByText('Bu şube zaten kendi programına ayrılmış.')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Ortak programa döndür' })).not.toBeInTheDocument();
+    expect(api.find('POST', `/loyalty/branch-programs/${AIRPORT}/join`)).toHaveLength(0);
+  });
+
   it('açık adisyon varken nedeni yazılır ve ayırma düğmesi kapalıdır', async () => {
     const user = userEvent.setup();
     renderApp('/panel/sadakat/program', { ...signedIn, routes: routes(false, { [`GET /loyalty/branch-programs/${AIRPORT}/preview`]: preview({ blocked: { code: 'LOYALTY_OPEN_TICKETS', message: 'Önce üyeli açık adisyonları kapatın.' } }) }) }); // i18n-ignore: test verisi

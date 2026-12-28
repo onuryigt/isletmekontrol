@@ -130,7 +130,7 @@ type Special =
 
 interface Wait {
   paymentId: string;
-  retry: { method: Method; intent: PayIntent; tip: number } | null;
+  retry: { ticket: Ticket; method: Method; intent: PayIntent; tip: number } | null;
 }
 
 const APPROVAL = (action: string, actionLabel: string, amount: number): ApprovalRequest => ({ action: action as ApprovalAction, actionLabel, amount, reasons: ['PERMISSION'], details: [], approvers: null });
@@ -197,6 +197,11 @@ function stalePaymentResult(result: Ticket, current: Ticket, queued = false) {
 function sameSale(opened: Ticket, current: Ticket, d: PaymentDeps) {
   return (opened.id === current.id || d.resolveTicket?.(opened.id) === current.id) &&
     (opened.tableId ?? null) === (current.tableId ?? null) && (opened.customerLabel ?? null) === (current.customerLabel ?? null);
+}
+
+// Harici cihazda zaten çekilmiş tutarı kaydetme akışı yeni bir çekim başlatmaz.
+function tipAuthorizationRequired(method: Method) {
+  return method.kind === 'CASH' || (isTerminalMethod(method) && !isExternalCard(method));
 }
 
 function canResumeCash(step: ScopedStep, d: PaymentDeps) {
@@ -390,7 +395,7 @@ export function usePayments(d: PaymentDeps) {
     return () => { active = false; };
   }, [checkingId, checkingVersion, step]);
   if (step && !step.expired && !paying && !waitingItems) {
-    if (step.tip && step.method.kind === 'CASH' && !s.tipsEnabled) {
+    if (step.tip && tipAuthorizationRequired(step.method) && !s.tipsEnabled) {
       setStep({ ...step, expired: true });
     } else if (step.offline) {
       if (!syncing || !t || (!queued && !checkingCard && (step.matchLater || !d.online || !d.queue?.allowCash))) {
@@ -514,6 +519,9 @@ export function usePayments(d: PaymentDeps) {
       const dd = ref.current;
       // Kart ayrı cihazda çekilmiş olabilir: kayıt olmazsa kasiyer kartı yeniden çekmemeli, tutarı kaydetmeli.
       const cardTaken = !!extra.matchLater || !!extra.externalCardConfirmed;
+      if (!cardTaken && extra.tip && tipAuthorizationRequired(method) && !paySettings(dd.settings).tipsEnabled) {
+        throw new ApiError(409, CHECK_PAYMENT, 'POS_PAYMENT_CHANGED');
+      }
       const checkCard = checkCardOf(method);
       const cardWarning = cardTaken ? checkCard : undefined;
       const recordCard = !!extra.matchLater && !!dd.queue?.cardLater && method.allowCloseWithoutIntegration !== false && CARD_LATER_KINDS.has(method.kind);
@@ -591,7 +599,7 @@ export function usePayments(d: PaymentDeps) {
           override?.request,
         );
         if (!result) return null;
-        after(result.ticket, before, isTerminalMethod(method) ? { method, intent, tip: extra.tip ?? 0 } : null, intent.amount, cur.id, result.paymentId, cardWarning, result.queued);
+        after(result.ticket, before, isTerminalMethod(method) ? { ticket: cur, method, intent, tip: extra.tip ?? 0 } : null, intent.amount, cur.id, result.paymentId, cardWarning, result.queued);
         return result.ticket;
       } catch (err) {
         if (err instanceof ApiError && err.code === 'POS_ORDER_TYPE_REQUIRED' && dd.onOrderTypeRequired) {
@@ -808,7 +816,7 @@ export function usePayments(d: PaymentDeps) {
           (!step.recordedOffline && !ref.current.queue.active))) {
         throw new ApiError(409, checkCardOf(step.method), 'POS_CARD_ROUTE_CHANGED');
       }
-      if (step.expired || (r.tip && step.method.kind === 'CASH' && !paySettings(ref.current.settings).tipsEnabled) ||
+      if (step.expired || (r.tip && tipAuthorizationRequired(step.method) && !paySettings(ref.current.settings).tipsEnabled) ||
           !paymentScopeValid(step.ticket, step.method, ref.current)) {
         throw new ApiError(409, step.matchLater || isExternalCard(step.method) ? checkCardOf(step.method) : CHECK_PAYMENT, 'POS_PAYMENT_CHANGED');
       }
@@ -883,10 +891,14 @@ export function usePayments(d: PaymentDeps) {
   const retryMethod = retry && states.find(({ method, disabled }) =>
     !disabled && method.id === retry.method.id && method.kind === waitPayment?.kind &&
     method.terminalType === retry.method.terminalType && method.terminalAvailable !== false && isTerminalMethod(method) &&
-    (!retry.tip || (method.allowTip && exceededTipLimit(method, retry.intent.amount, retry.tip) === null)) && (!waitPayment.paymentMethodId || method.id === waitPayment.paymentMethodId)
+    (!retry.tip || (s.tipsEnabled && method.allowTip && exceededTipLimit(method, retry.intent.amount, retry.tip) === null)) && method.id === waitPayment.paymentMethodId
   )?.method;
   const canRetry = retry && retryMethod && !blocked && !d.busy && !paying && d.online && !queued &&
-    waitPayment?.status === 'FAILED' && retry.intent.amount === waitPayment.amount &&
+    waitPayment?.status === 'FAILED' && retry.intent.mode === waitPayment.mode &&
+    retry.intent.amount === waitPayment.amount && retry.tip === (waitPayment.tip ?? 0) &&
+    // Bekleyen işlem reddedilince sürüm değişir. Tutar aynı kalsa da yeni adisyon içeriğine eski onayı taşıma.
+    t && sameSale(retry.ticket, t, d) && sameItems(retry.ticket, t, d.resolveLine) &&
+    retry.ticket.total === t.total && retry.ticket.paidTotal === t.paidTotal &&
     retry.intent.amount > 0 && retry.intent.amount <= amounts.remaining &&
     (retry.intent.mode !== 'FULL' || retry.intent.amount === amounts.remaining);
 
@@ -1104,10 +1116,11 @@ export function usePayments(d: PaymentDeps) {
         onEdit={(p) => t && setSpecial({ kind: 'edit', ticket: t, methods: d.methods, payment: p })}
         onReturn={(p) => t && setSpecial({ kind: 'return', ticket: t, methods: d.methods, payment: p })}
         onWait={(p) => {
+          if (!t) return;
           const method = d.methods.find(m => m.id === p.paymentMethodId && m.kind === p.kind);
           const mode = p.mode;
           setWait({ paymentId: p.id, retry: method && (mode === 'FULL' || mode === 'AMOUNT')
-            ? { method, intent: { mode, amount: p.amount }, tip: p.tip ?? 0 }
+            ? { ticket: t, method, intent: { mode, amount: p.amount }, tip: p.tip ?? 0 }
             : null });
         }}
         onPending={() => setPendingOpen(true)}
