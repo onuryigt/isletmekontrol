@@ -21,7 +21,9 @@ import {
 import type { ProductListLine } from '../../../lib/productLists';
 import { type LookupProduct, parseQty, qtyInput, type UnitRef } from '../../../lib/stock';
 import { ListFill } from '../stock/ListFill';
-import { kurusOf, MoneyField, ProductPicker, QtyField, unitsOfFamily } from '../stock/common';
+import { receiptPrice } from './purchasePrice';
+import { isAmbiguousQuantity, readQuantity } from '../../../lib/numberInput';
+import { MoneyField, ProductPicker, QtyField, unitsOfFamily } from '../stock/common';
 import type { useSession } from '../../../lib/session';
 import { t } from '../../../i18n';
 
@@ -171,6 +173,7 @@ export interface LineDraft {
   unitId: string;
   qty: string;
   price: string;
+  original?: { id: string; productId: string; unitId: string; unitPrice: number | null; note: string | null };
   /** Hazır listeden geldi: miktarı boş bırakılırsa satır gönderilmez. */
   fromList?: boolean;
 }
@@ -179,7 +182,7 @@ let lineSeq = 0;
 export const newLine = (over: Partial<LineDraft> = {}): LineDraft => ({ key: ++lineSeq, productId: '', unitId: '', qty: '', price: '', ...over });
 
 /** Satırları sunucu biçimine çevirir; eksik ya da hatalı satırda açıklayıcı hata döner. */
-export function buildLines(lines: LineDraft[], withPrice: boolean): { lines: { productId: string; unitId: string; quantity: number; unitPrice?: number | null }[]; error: string | null } {
+export function buildLines(lines: LineDraft[], withPrice: boolean, editing = false) {
   const filled = lines.filter((l) => l.qty.trim() || (l.productId && !l.fromList));
   if (!filled.length && lines.some((l) => l.fromList)) return { lines: [], error: t('En az bir ürünün miktarını yazın.') };
   if (!filled.length) return { lines: [], error: t('En az bir ürün ekleyin.') };
@@ -190,8 +193,24 @@ export function buildLines(lines: LineDraft[], withPrice: boolean): { lines: { p
     if (!l.productId) return { lines: [], error: t('{sira}. satırda ürün seçin.', { sira: i + 1 }) };
     const q = parseQty(l.qty);
     if (q === null || q <= 0) return { lines: [], error: t('{sira}. satırda miktarı yazın.', { sira: i + 1 }) };
-    if (withPrice && l.price.trim() && kurusOf(l.price) === null) return { lines: [], error: t('{sira}. satırda fiyat geçersiz.', { sira: i + 1 }) };
-    out.push({ productId: l.productId, unitId: l.unitId, quantity: q, ...(withPrice ? { unitPrice: l.price.trim() ? kurusOf(l.price) : null } : {}) });
+    const old = editing ? l.original : undefined;
+    const same = old && old.productId === l.productId && old.unitId === l.unitId;
+    const row = {
+      productId: l.productId, unitId: l.unitId, quantity: q,
+      ...(old && { id: old.id, ...(old.productId === l.productId && old.note && { note: old.note }) }),
+    };
+    const text = l.price.trim();
+    const invalidPrice = () => ({ lines: [], error: t('{sira}. satırda fiyat geçersiz.', { sira: i + 1 }) });
+    if (withPrice && isAmbiguousQuantity(text)) return invalidPrice();
+    // Fiyat görünmüyorsa ya da aynı değer yeniden yazıldıysa kayıtlı hassasiyeti koru.
+    if (same && (!withPrice || (old.unitPrice == null ? !text : text && receiptPrice(old.unitPrice, text) === null))) {
+      out.push({ ...row, priceMode: 'KEEP' as const });
+      continue;
+    }
+    const amount = withPrice && text ? readQuantity(text, 2) : null;
+    const price = amount === null ? null : Math.round(amount * 100);
+    if (withPrice && text && !Number.isSafeInteger(price)) return invalidPrice();
+    out.push({ ...row, ...(withPrice && { unitPrice: price }), ...(editing && price !== null && { priceMode: 'NEW' as const }) });
   }
   return { lines: out, error: null };
 }
@@ -204,7 +223,12 @@ export function LinesEditor(props: { products: LookupProduct[]; units: UnitRef[]
   };
   const addFromList = (list: ProductListLine[]) =>
     props.onChange([...props.lines.filter((l) => l.productId || l.qty.trim()), ...list.map((l) => newLine({ productId: l.productId, unitId: l.unitId, qty: qtyInput(l.quantity), fromList: true }))]);
-  const set = (key: number, patch: Partial<LineDraft>) => props.onChange(props.lines.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  const set = (key: number, patch: Partial<LineDraft>) => props.onChange(props.lines.map((line) => {
+    if (line.key !== key) return line;
+    const next = { ...line, ...patch };
+    if (next.productId !== line.productId || next.unitId !== line.unitId) next.price = '';
+    return next;
+  }));
   const cols = props.withPrice ? { xs: '1fr 1fr', sm: '2.2fr 1fr 1fr 1.1fr auto' } : { xs: '1fr 1fr', sm: '2.2fr 1fr 1fr auto' };
   return (
     <Stack spacing={1.5}>
