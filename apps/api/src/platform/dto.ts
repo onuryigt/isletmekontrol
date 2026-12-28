@@ -54,6 +54,8 @@ export class ExtendTrialDto extends ReasonDto {
 }
 
 export class GrantFreeDto extends ReasonDto {
+  /** Onayın kimliği, istemci üretir: yanıtı kaybolan istek yinelenirse süre ikinci kez eklenmez. */
+  @IsUUID() id: string;
   /** STANDARD ya da ek modülün anahtarı. */
   @IsIn(['STANDARD', ...paidModules(MODULE_KEYS)]) membership: 'STANDARD' | ModuleKey;
   /** Verilmezse bütün şubeler. */

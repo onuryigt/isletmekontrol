@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
-import { ACCOUNT_ID, accountSummary, ownerAccess, type Route, user } from '../../test/fakeApi';
+import { ACCOUNT_ID, accountSummary, ownerAccess, reply, type Route, user } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
 import { PLATFORM_SESSION_KEY } from './platformApi';
 
@@ -63,7 +63,7 @@ describe('HQ: ücretsiz süre', () => {
     expect(api.find('POST', path)).toHaveLength(0);
     await u.click(dialog.getByRole('button', { name: 'Tanımla' }));
     await waitFor(() => expect(api.find('POST', path)).toHaveLength(1));
-    expect(api.find('POST', path)[0].body).toEqual({ membership: 'STOCK', branchId: 'b1', amount: 20, unit: 'DAY', reason: 'Tanıtım anlaşması' });
+    expect(api.find('POST', path)[0].body).toEqual({ id: expect.any(String), membership: 'STOCK', branchId: 'b1', amount: 20, unit: 'DAY', reason: 'Tanıtım anlaşması' });
     expect(await screen.findByText(/Stok, Deneme \/ Sahil: .* arasında ücretsiz\./)).toBeVisible();
   });
 
@@ -80,7 +80,49 @@ describe('HQ: ücretsiz süre', () => {
     await u.click(screen.getByRole('button', { name: 'Süreyi gözden geçir' }));
     await u.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Tanımla' }));
     await waitFor(() => expect(api.find('POST', path)).toHaveLength(1));
-    expect(api.find('POST', path)[0].body).toEqual({ membership: 'STANDARD', amount: 2, unit: 'YEAR', reason: 'Kurucu müşteri' });
+    expect(api.find('POST', path)[0].body).toEqual({ id: expect.any(String), membership: 'STANDARD', amount: 2, unit: 'YEAR', reason: 'Kurucu müşteri' });
+  });
+
+  async function confirmMonth(u: ReturnType<typeof userEvent.setup>) {
+    await u.type(await screen.findByLabelText('Gerekçe'), 'Kurucu müşteri');
+    await u.click(screen.getByRole('button', { name: 'Süreyi gözden geçir' }));
+    await u.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Tanımla' }));
+  }
+
+  it('kayıt yazılıp yanıtı kaybolursa listeden doğrular, yeniden göndermez', async () => {
+    const items = [...catalog.items];
+    const { api, u } = setup('ADMIN', {
+      ['GET ' + path]: () => ({ ...catalog, items: [...items] }),
+      ['POST ' + path]: (req: { body?: unknown }) => {
+        items.unshift({ ...row, ...(req.body as object), startsAt: at(29), endsAt: at(59) } as (typeof items)[number]);
+        return reply(504, { message: 'Zaman aşımı' });
+      },
+    });
+    await u.click(await screen.findByRole('button', { name: 'Ücretsiz süre tanımla' }));
+    await confirmMonth(u);
+    expect(await screen.findByText(/Standart abonelik, bütün şubeler: .* arasında ücretsiz\./)).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(api.find('POST', path)).toHaveLength(1);
+    // Aynı içerikte ikinci tanım bilerek yapılabilir; kimliği yenidir.
+    await confirmMonth(u);
+    await waitFor(() => expect(api.find('POST', path)).toHaveLength(2));
+    const [a, b] = api.find('POST', path).map(r => (r.body as { id: string }).id);
+    expect(a).not.toBe(b);
+  });
+
+  it('sonuç belirsizken yeniden basınca aynı kimlikle gönderir', async () => {
+    let calls = 0;
+    const { api, u } = setup('ADMIN', {
+      ['POST ' + path]: () => (++calls === 1 ? reply(504, { message: 'Zaman aşımı' }) : { id: 'g4', startsAt: at(0), endsAt: at(30) }),
+    });
+    await u.click(await screen.findByRole('button', { name: 'Ücretsiz süre tanımla' }));
+    await confirmMonth(u);
+    const dialog = within(await screen.findByRole('dialog'));
+    await dialog.findByRole('alert');
+    await u.click(dialog.getByRole('button', { name: 'Tanımla' }));
+    expect(await screen.findByText(/bütün şubeler: .* arasında ücretsiz\./)).toBeVisible();
+    const [a, b] = api.find('POST', path).map(r => r.body);
+    expect(b).toEqual(a);
   });
 
   it('durumları gösterir; süren tanımı gerekçeyle kaldırır', async () => {

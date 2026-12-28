@@ -83,6 +83,13 @@ export class PlatformFreeGrantsController {
     const module = dto.membership === 'STANDARD' ? null : dto.membership;
     const branchId = dto.branchId ?? null;
     return this.run(actor, accountId, async (tx) => {
+      const same = await tx.accountFreeGrant.findFirst({ where: { id: dto.id, accountId } });
+      if (same) {
+        if (same.module !== module || same.branchId !== branchId || same.amount !== dto.amount || same.unit !== dto.unit || same.revokedAt) {
+          throw new ConflictException('Bu onay başka bir tanımda kullanıldı. Listeyi yenileyip yeniden deneyin.');
+        }
+        return { id: same.id, startsAt: same.startsAt, endsAt: same.endsAt };
+      }
       const account = await tx.account.findUnique({ where: { id: accountId } });
       if (!account) throw new NotFoundException('Hesap bulunamadı.');
       if (branchId && !(await tx.branch.findFirst({ where: { id: branchId, accountId, archivedAt: null, business: { archivedAt: null } }, select: { id: true } }))) {
@@ -104,7 +111,7 @@ export class PlatformFreeGrantsController {
       }
       const endsAt = addFreePeriod(start, dto.amount, dto.unit);
       const row = await tx.accountFreeGrant.create({
-        data: { accountId, branchId, module, amount: dto.amount, unit: dto.unit, startsAt: start, endsAt, reason: dto.reason, createdById: actor.userId },
+        data: { id: dto.id, accountId, branchId, module, amount: dto.amount, unit: dto.unit, startsAt: start, endsAt, reason: dto.reason, createdById: actor.userId },
         select: { id: true, startsAt: true, endsAt: true },
       });
       await this.refresh(tx, accountId);

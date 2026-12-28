@@ -443,6 +443,7 @@ const sozluk: Record<string, string> = {
   "Modül bulunamadı.": "Module not found.",
   "Modül fiyatı gerekli.": "Module price is required.",
   "Ek modülün fiyatı sıfır olamaz.": "The price of an add-on module cannot be zero.",
+  "Bu onay başka bir tanımda kullanıldı. Listeyi yenileyip yeniden deneyin.": "This approval was used for another free period. Refresh the list and try again.",
   "Mutfağa gitmişti": "Had been sent to kitchen",
   "Net ciro": "Net revenue",
   "Net ciro (TL)": "Net revenue (TL)",

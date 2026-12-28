@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { Client } from 'pg';
 import request from 'supertest';
@@ -37,7 +38,7 @@ describe('Platformdan ücretsiz süre tanımlama', () => {
   }
   const url = (accountId: string, id = '') => `/platform/accounts/${accountId}/free-grants${id && '/' + id}`;
   const give = (accountId: string, body: object, who = admin) =>
-    request(app.getHttpServer()).post(url(accountId)).set(who).send({ reason: 'Tanıtım dönemi hediyesi', ...body });
+    request(app.getHttpServer()).post(url(accountId)).set(who).send({ id: randomUUID(), reason: 'Tanıtım dönemi hediyesi', ...body });
   const endTrial = (accountId: string) => db.query(`UPDATE accounts SET trial_ends_at = now() - interval '1 day' WHERE id = $1`, [accountId]);
 
   async function subscribe(u: Awaited<ReturnType<typeof signup>>, modules: string[], branches = 1) {
@@ -131,6 +132,21 @@ describe('Platformdan ücretsiz süre tanımlama', () => {
     expect((await t.get('/billing').expect(200)).body.account.status).toBe('READ_ONLY');
     const page = (await request(app.getHttpServer()).get('/platform/accounts?q=' + u.accountId).set(admin).expect(200)).body;
     expect(page.items[0].effective.status).toBe('READ_ONLY');
+  });
+
+  it('aynı onay yinelenirse süre bir kez eklenir; ayrı onay yeni süre ekler', async () => {
+    const u = await signup(app);
+    const body = { id: randomUUID(), membership: 'STANDARD', amount: 7, unit: 'DAY' };
+    const [first, again] = await Promise.all([give(u.accountId, body), give(u.accountId, body)]);
+    expect([first.status, again.status]).toEqual([201, 201]);
+    expect(again.body).toEqual(first.body);
+    const listed = async () => (await request(app.getHttpServer()).get(url(u.accountId)).set(admin).expect(200)).body.items;
+    expect(await listed()).toHaveLength(1);
+    await give(u.accountId, { ...body, amount: 8 }).expect(409);
+    await give(u.accountId, { ...body, id: undefined }).expect(400);
+    const next = (await give(u.accountId, { ...body, id: randomUUID() }).expect(201)).body;
+    expect(next.startsAt).toBe(first.body.endsAt);
+    expect(await listed()).toHaveLength(2);
   });
 
   it('platform listesinde ücretsiz süreyle çalışan hesap etkin sayılır', async () => {

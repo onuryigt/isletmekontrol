@@ -44,6 +44,8 @@ export function AccountFreeGrants({ accountId, accountName }: { accountId: strin
   const [revokeReason, setRevokeReason] = useState('');
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
+  /** Onayın kimliği: içerik aynı kaldıkça değişmez, yanıtı kaybolan istek yinelenince sunucu süreyi bir kez ekler. */
+  const approval = useRef({ content: '', id: '' });
   const [error, setError] = useState<unknown>();
   const [message, setMessage] = useState('');
   const data = query.data;
@@ -78,10 +80,23 @@ export function AccountFreeGrants({ accountId, accountName }: { accountId: strin
   }
 
   const grant = () => run(async () => {
-    const saved = await platform.post<{ startsAt: string; endsAt: string }>(path, {
+    const body = {
       membership: form.membership, amount, unit: form.unit, reason: form.reason.trim(),
       ...(form.branchId && { branchId: form.branchId }),
-    });
+    };
+    const content = JSON.stringify(body);
+    if (approval.current.content !== content) approval.current = { content, id: crypto.randomUUID() };
+    const { id } = approval.current;
+    let saved: { startsAt: string; endsAt: string };
+    try {
+      saved = await platform.post(path, { id, ...body });
+    } catch (e) {
+      // Yanıt kaybolmuş ama tanım yazılmış olabilir: önce listeye bakılır.
+      const written = (await query.refetch()).data?.items.find(g => g.id === id);
+      if (!written) throw e;
+      saved = written;
+    }
+    approval.current = { content: '', id: '' };
     const text = `${membership(form.membership)}, ${form.branchId ? branch(form.branchId) : 'bütün şubeler'}: ${date.format(new Date(saved.startsAt))} ile ${date.format(new Date(saved.endsAt))} arasında ücretsiz.`;
     setForm(blank);
     return text;
