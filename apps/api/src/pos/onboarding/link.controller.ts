@@ -85,27 +85,44 @@ const block = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'tr', 'br', 'p'
 const priced = /(?:₺\s*\d|\d\s*(?:₺|TL\b))/gi;
 const bare = /(?:^|\s)\d{2,4}(?:[.,]\d{2})?$/gm;
 
+function plainText(root?: DefaultTreeAdapterTypes.Node): string {
+  if (!root) return '';
+  if ('value' in root) return root.value;
+  return 'childNodes' in root ? root.childNodes.map(plainText).join(' ') : '';
+}
+
 export function readPage(html: string, base: string) {
   // No JS execution. Keep text untrusted in downstream prompts.
-  const pending: DefaultTreeAdapterTypes.Node[] = [parse(html)];
+  const pending: { node: DefaultTreeAdapterTypes.Node; hidden: boolean; tab: string }[] = [{ node: parse(html), hidden: false, tab: '' }];
   const pieces: string[] = [];
-  const elements: DefaultTreeAdapterTypes.Element[] = [];
+  const elements: { el: DefaultTreeAdapterTypes.Element; tab: string }[] = [];
+  const byId = new Map<string, DefaultTreeAdapterTypes.Element>();
   while (pending.length) {
-    const node = pending.pop()!;
+    const { node, hidden: outer, tab: outerTab } = pending.pop()!;
+    let hidden = outer;
+    let tab = outerTab;
     if ('tagName' in node) {
-      if (ignore.has(node.tagName) || node.attrs.some(a => a.name === 'hidden' ||
-          (a.name === 'aria-hidden' && a.value === 'true') ||
-          (a.name === 'style' && /(?:display\s*:\s*none|visibility\s*:\s*hidden)/i.test(a.value)))) continue;
-      elements.push(node);
+      if (ignore.has(node.tagName)) continue;
+      // Kategori sekmelerinden yalnız biri açıktır; kapalı sekmeler de menüdür. Diğer gizli yazı okunmaz,
+      // gizli görsel ise alınır: kişi sayfaları göndermeden önce görür ve çıkarabilir.
+      const panel = node.attrs.some(a => a.name === 'role' && a.value === 'tabpanel');
+      if (panel) tab = node.attrs.find(a => a.name === 'aria-labelledby')?.value ?? '';
+      const id = node.attrs.find(a => a.name === 'id')?.value;
+      if (id && !byId.has(id)) byId.set(id, node);
+      hidden ||= !panel && node.attrs.some(a => a.name === 'hidden' ||
+        (a.name === 'aria-hidden' && a.value === 'true') ||
+        (a.name === 'style' && /(?:display\s*:\s*none|visibility\s*:\s*hidden)/i.test(a.value)));
+      elements.push({ el: node, tab });
       if (block.has(node.tagName)) pieces.push('\n');
     }
-    if ('value' in node) pieces.push(node.value.replace(/\s+/g, ' ').trim());
+    if ('value' in node && !hidden) pieces.push(node.value.replace(/\s+/g, ' ').trim());
     if ('childNodes' in node) {
-      for (let i = node.childNodes.length - 1; i >= 0; i--) pending.push(node.childNodes[i]);
+      for (let i = node.childNodes.length - 1; i >= 0; i--) pending.push({ node: node.childNodes[i], hidden, tab });
     }
   }
   const text = pieces.join(' ').split('\n').map(line => line.replace(/ +/g, ' ').trim()).filter(Boolean).join('\n');
-  const images = imageUrls(elements, base);
+  const labelOf = (id: string) => plainText(byId.get(id)).replace(/\s+/g, ' ').trim().slice(0, 60);
+  const images = imageUrls(elements.map(({ el, tab }) => ({ el, label: tab && labelOf(tab) })), base);
   const prices = Math.max(text.match(priced)?.length ?? 0, text.match(bare)?.length ?? 0);
   // Menüsü görsel olan sayfada da başlık, telefon ve adres yazısı bulunur; bunlar menü değildir.
   if (images.length && prices < 3) return { text: '', images };
@@ -161,12 +178,12 @@ async function within<T>(ms: number, work: (signal: AbortSignal) => Promise<T>) 
 
 export async function readMenuLink(raw: string, resolveHost: Resolver = resolve4, download = fetchMenu) {
   const page = await within(10_000, signal => openLink(raw, pageBytes, signal, resolveHost, download));
-  let files: (Buffer | null)[];
-  if (isImage(page.type)) files = [page.body];
+  let files: { bytes: Buffer | null; label: string }[];
+  if (isImage(page.type)) files = [{ bytes: page.body, label: '' }];
   else {
     const { text, images } = readPage(decode(page), page.url);
-    if (text) return { text, images: [], missing: 0 };
-    files = images.map(() => null);
+    if (text) return { text, images: [], labels: [], missing: 0 };
+    files = images.map(({ label }) => ({ bytes: null, label }));
     const until = Date.now() + 25_000;
     let next = 0;
     let total = 0;
@@ -176,10 +193,10 @@ export async function readMenuLink(raw: string, resolveHost: Resolver = resolve4
         const i = next++;
         const left = until - Date.now();
         if (left <= 0) return;
-        const file = await within(Math.min(left, 12_000), signal => openLink(images[i], imageBytes, signal, resolveHost, download)).catch(() => null);
+        const file = await within(Math.min(left, 12_000), signal => openLink(images[i].url, imageBytes, signal, resolveHost, download)).catch(() => null);
         if (!file || !isImage(file.type)) continue;
         total += file.body.length;
-        files[i] = file.body;
+        files[i].bytes = file.body;
       }
     }));
   }

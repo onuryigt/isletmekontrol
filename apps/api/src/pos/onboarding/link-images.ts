@@ -11,7 +11,7 @@ import { jpegScans, photoTurn } from '../../ai/question-file';
 /** Bir sayfadan en çok bu kadar görsel indirilir. */
 export const MAX_IMAGES = 60;
 /** Kişiye en çok bu kadar menü sayfası gösterilir. */
-export const MAX_SHEETS = 24;
+export const MAX_SHEETS = 30;
 const SHEET_WIDTH = 1400;
 /** Sayfa boyu / eni. Bundan uzunu modelde küçültülünce yazı okunmaz olur. */
 const RATIO = 2;
@@ -49,18 +49,24 @@ function tiny(attrs: Record<string, string>) {
   return w > 1 && h > 1 && w * h < 160 * 160;
 }
 
-export function imageUrls(elements: Element[], base: string) {
-  const found = new Set<string>();
+/** Görselin sitedeki yeri: varsa bulunduğu kategori sekmesinin adı. */
+export type MenuImage = { url: string; label: string };
+
+export function imageUrls(elements: { el: Element; label: string }[], base: string): MenuImage[] {
+  const found = new Map<string, string>();
+  let label = '';
   const add = (raw: string | undefined) => {
     const value = raw?.trim();
     if (!value || /^data:/i.test(value) || !URL.canParse(value, base)) return false;
     const url = new URL(value, base);
     if (url.protocol !== 'https:' || /\.svg$/i.test(url.pathname)) return false;
     url.hash = '';
-    if (found.size < MAX_IMAGES) found.add(original(url));
+    const href = original(url);
+    if (found.size < MAX_IMAGES && !found.has(href)) found.set(href, label);
     return true;
   };
-  for (const el of elements) {
+  for (const { el, label: place } of elements) {
+    label = place;
     const a = Object.fromEntries(el.attrs.map(({ name, value }) => [name, value]));
     if (el.tagName === 'img') {
       if (tiny(a) || /\blogo\b/i.test(`${a.alt ?? ''} ${a.class ?? ''}`)) continue;
@@ -71,7 +77,7 @@ export function imageUrls(elements: Element[], base: string) {
       if (css) add(css[1]);
     }
   }
-  return [...found];
+  return [...found].map(([url, place]) => ({ url, label: place }));
 }
 
 type Piece = { data: Buffer; width: number; height: number };
@@ -153,8 +159,10 @@ async function sheet(parts: Piece[]) {
 }
 
 /** `null` olan görsel indirilememiştir. Sayfaların sırası sitedeki sıradır. */
-export async function menuSheets(images: (Buffer | null)[]) {
+export async function menuSheets(images: { bytes: Buffer | null; label: string }[]) {
   const sheets: string[] = [];
+  const labels: string[] = [];
+  let current = '';
   let missing = 0;
   let group: Piece[] = [];
   const flush = async () => {
@@ -162,9 +170,11 @@ export async function menuSheets(images: (Buffer | null)[]) {
     const parts = group;
     group = [];
     const image = sheets.length < MAX_SHEETS ? await photoTurn(() => sheet(parts)) : null;
-    if (image) sheets.push(image); else missing++;
+    if (image) { sheets.push(image); labels.push(current); } else missing++;
   };
-  for (const bytes of images) {
+  for (const { bytes, label } of images) {
+    // Ayrı kategorilerin görselleri aynı sayfaya konmaz.
+    if (label !== current) { await flush(); current = label; }
     if (!bytes) { missing++; continue; }
     if (sheets.length >= MAX_SHEETS) { missing++; continue; }
     const parts = await photoTurn(() => pieces(bytes)).catch(() => { missing++; return [] as Piece[]; });
@@ -176,5 +186,5 @@ export async function menuSheets(images: (Buffer | null)[]) {
     }
   }
   await flush();
-  return { images: sheets, missing };
+  return { images: sheets, labels, missing };
 }

@@ -36,7 +36,7 @@ describe('Genel menü bağlantısı', () => {
     const dns = jest.fn().mockResolvedValueOnce(['1.1.1.1']).mockResolvedValueOnce(['127.0.0.1']);
     const get = jest.fn().mockResolvedValue(html('<h1>Pide &amp; Lahmacun</h1><p>Pide&nbsp;120 ₺</p><script>secret</script><span hidden>0500</span>'));
     const data = await readMenuLink('https://menu.example/qr?a=1#x', dns, get);
-    expect(data).toEqual({ text: 'Pide & Lahmacun\nPide 120 ₺', images: [], missing: 0 });
+    expect(data).toEqual({ text: 'Pide & Lahmacun\nPide 120 ₺', images: [], labels: [], missing: 0 });
     expect(dns).toHaveBeenCalledTimes(1);
     expect(get).toHaveBeenCalledWith(expect.objectContaining({
       hostname: '1.1.1.1', servername: 'menu.example', rejectUnauthorized: true, agent: false, path: '/qr?a=1',
@@ -100,10 +100,17 @@ describe('Genel menü bağlantısı', () => {
 
   it('menüsü görsel olan sayfada yazı yerine görsellerin özgün adresleri alınır', () => {
     expect(readPage(wixPage, 'https://menu.example/manisa')).toEqual({
-      text: '', images: [wix + '1_a~mv2.png', wix + '1_b~mv2.png', 'https://cdn.example/uzun.png'],
+      text: '', images: [wix + '1_a~mv2.png', wix + '1_b~mv2.png', 'https://cdn.example/uzun.png'].map(url => ({ url, label: '' })),
     });
     expect(readPage('<img src="/a.jpg"><p>Pide 120 ₺</p><p>Ayran 30 ₺</p><p>Çay 20 ₺</p>', 'https://m.example')).toMatchObject({ images: [], text: expect.stringContaining('Ayran') });
-    expect(readPage('<img srcset="/a,w_1.jpg 300w, /a,w_2.jpg 1200w" src="/a.jpg">', 'https://m.example').images).toEqual(['https://m.example/a,w_2.jpg']);
+    expect(readPage('<img srcset="/a,w_1.jpg 300w, /a,w_2.jpg 1200w" src="/a.jpg">', 'https://m.example').images).toEqual([{ url: 'https://m.example/a,w_2.jpg', label: '' }]);
+  });
+
+  it('kapalı kategori sekmeleri de okunur, başka gizli yazı okunmaz', () => {
+    const tabs = (inner: string[]) => inner.map((x, i) => `<button id="t${i}"><span>Bölüm</span> ${i}</button><div role="tabpanel" aria-labelledby="t${i}" aria-hidden="${i > 0}">${x}</div>`).join('');
+    expect(readPage(tabs(['<img src="/pizza.png">', '<img src="/tatli.png">']), 'https://m.example').images)
+      .toEqual([{ url: 'https://m.example/pizza.png', label: 'Bölüm 0' }, { url: 'https://m.example/tatli.png', label: 'Bölüm 1' }]);
+    expect(readPage(tabs(['Pide 120 ₺', 'Ayran 30 ₺']) + '<p aria-hidden="true">Gizli 5 ₺</p>', 'https://m.example').text).toBe('Bölüm 0\nPide 120 ₺ Bölüm 1\nAyran 30 ₺');
   });
 
   it('görseller indirilir, inmeyen sayılır ve iç ağ adresine gidilmez', async () => {
@@ -121,7 +128,7 @@ describe('Genel menü bağlantısı', () => {
   it('uzun şerit yazının ortasından değil boşluktan bölünür', async () => {
     const line = (y: number) => `<rect x="60" y="${y}" width="900" height="60" fill="#222"/>`;
     const lines = Array.from({ length: 26 }, (_, i) => 40 + i * 200);
-    const { images, missing } = await menuSheets([await picture(1080, 5291, lines.map(line).join(''))]);
+    const { images, missing } = await menuSheets([{ label: '', bytes: await picture(1080, 5291, lines.map(line).join('')) }]);
     expect(missing).toBe(0);
     const heights = (await Promise.all(images.map(sizeOf))).map(([, h]) => h!);
     expect(heights.reduce((a, b) => a + b, 0)).toBe(5291);
@@ -135,7 +142,7 @@ describe('Genel menü bağlantısı', () => {
 
   it('saydam zemindeki açık renk yazı okunur kalır, bozuk dosya atlanır', async () => {
     const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect x="50" y="50" width="300" height="60" fill="#fff"/></svg>');
-    const { images, missing } = await menuSheets([await sharp(svg).png().toBuffer(), Buffer.from('bozuk')]);
+    const { images, missing } = await menuSheets([{ label: '', bytes: await sharp(svg).png().toBuffer() }, { label: '', bytes: Buffer.from('bozuk') }]);
     expect(missing).toBe(1);
     const { channels } = await sharp(Buffer.from(images[0].split(',')[1], 'base64')).stats();
     expect(channels[0].max - channels[0].min).toBeGreaterThan(150);

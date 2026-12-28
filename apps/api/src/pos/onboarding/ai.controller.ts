@@ -177,7 +177,7 @@ export class OnboardingAiController {
 
   @Post('extract')
   @HttpCode(200)
-  // Görsel menü bağlantısı ikişer sayfalık parçalarla okunur; 24 sayfa 12 istektir. Harcamayı kredi sınırlar.
+  // Görsel menü bağlantısı ikişer sayfalık parçalarla okunur; 30 sayfa 15 istektir. Harcamayı kredi sınırlar.
   @RateLimit({ name: 'menu-extract', limit: 15, windowSec: 60, by: ['user'] })
   @Header('Cache-Control', 'no-store')
   async extract(@CurrentAccess() access: Access, @branch() id: string, @Body() dto: ExtractDto) {

@@ -126,10 +126,10 @@ describe('Menü kurulumu', () => {
     const item = (name: string, category = 'Pizzalar') => ({ name, category, price: 47000, description: '' });
     let broken = true;
     post.mockImplementation(async (path: string, body: { images?: string[] }) => {
-      if (path.endsWith('/link')) return { text: '', images: pages, missing: 1 };
+      if (path.endsWith('/link')) return { text: '', images: pages, labels: ['Pizzalar', 'Pizzalar', '', '', '', ''], missing: 1 };
       if (body.images![0] === 's3' && broken) throw new Error('kesildi');
       return body.images![0] === 's1' ? { items: [item('Margarita'), item('Mantarlı')], warnings: [] }
-        : { items: [item('Mozzarella', 'Diğer'), item('Margarita')], warnings: ['Fiyatı kontrol edin'] };
+        : { items: [item('Mozzarella'), item('Margarita')], warnings: ['Fiyatı kontrol edin'] };
     });
     await user.click(screen.getByText('Bağlantıyı oku'));
     expect(await screen.findAllByRole('img')).toHaveLength(6);
@@ -143,6 +143,7 @@ describe('Menü kurulumu', () => {
     expect(screen.getAllByRole('img').map(i => i.getAttribute('src'))).toEqual(['s3', 's4']);
     const sent = post.mock.calls.slice(1).map(([, body]) => body);
     expect(sent.map(b => [b.images, b.expectedCredits])).toEqual([[['s1', 's2'], 4], [['s3', 's4'], 4], [['s5'], 2]]);
+    expect(sent.map(b => b.text)).toEqual(['1. görselin sitedeki bölümü: Pizzalar\n2. görselin sitedeki bölümü: Pizzalar', undefined, undefined]);
     expect(new Set(sent.map(b => b.requestId)).size).toBe(3);
     broken = false;
     await user.click(screen.getByRole('checkbox'));

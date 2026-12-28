@@ -11,7 +11,7 @@ type SourceProps = { wallet?: SetupWallet; onBusy?(busy: boolean): void; branchI
 const sources = { photo: tx('Fotoğraf'), link: tx('QR veya bağlantı'), text: tx('Metin') };
 type Source = keyof typeof sources;
 /** Bağlantıdan bulunan menü: ya yazı ya da sayfa görselleri. */
-type Found = { text: string; pages: { no: number; image: string }[]; missing: number };
+type Found = { text: string; pages: { no: number; image: string; label: string }[]; missing: number };
 type Part = { no: number; items: MenuItem[]; warnings: string[] };
 /** Bir istekte iki sayfa: yanıt süresine ve uzunluğuna sığar. Aynı anda en çok üç istek gider. */
 const PART = 2;
@@ -21,18 +21,11 @@ const LANES = 3;
 export function joinParts(parts: Part[]) {
   const seen = new Set<string>();
   const items: MenuItem[] = [];
-  let category = '';
-  for (const part of [...parts].sort((a, b) => a.no - b.no)) {
-    // Kategori başlığı önceki sayfada kalmış olabilir.
-    let open = true;
-    for (const item of part.items) {
-      if (item.category !== 'Diğer') { open = false; category = item.category; }
-      const row = open && category ? { ...item, category } : item;
-      const key = JSON.stringify([row.category, row.name, row.price].map(v => typeof v === 'string' ? v.trim().toLocaleLowerCase('tr-TR') : v));
-      if (seen.has(key)) continue;
-      seen.add(key);
-      items.push(row);
-    }
+  for (const item of [...parts].sort((a, b) => a.no - b.no).flatMap(p => p.items)) {
+    const key = JSON.stringify([item.category, item.name, item.price].map(v => typeof v === 'string' ? v.trim().toLocaleLowerCase('tr-TR') : v));
+    if (seen.has(key)) continue;
+    seen.add(key);
+    items.push(item);
   }
   return { items, warnings: [...new Set(parts.flatMap(p => p.warnings))] };
 }
@@ -146,12 +139,12 @@ function SourcePicker({ branchId, enabled, onDraft, wallet, onBusy }: SourceProp
     onBusy?.(true);
     setProgress(t('Menü bağlantısı okunuyor…'));
     try {
-      const data = await api.post<{ text: string; images?: string[]; missing?: number }>(base + '/link', { url: url.trim() });
+      const data = await api.post<{ text: string; images?: string[]; labels?: string[]; missing?: number }>(base + '/link', { url: url.trim() });
       if (!mounted.current) return;
       const body = data.text.trim();
       const list = data.images ?? [];
       if (body.length > 30000 || (!body && !list.length)) setError(t('Menü bu bağlantıdan okunamadı. Menü metnini yapıştırın veya fotoğraf seçin.'));
-      else setFound({ text: body, pages: body ? [] : list.map((image, no) => ({ no, image })), missing: data.missing ?? 0 });
+      else setFound({ text: body, pages: body ? [] : list.map((image, no) => ({ no, image, label: data.labels?.[no] ?? '' })), missing: data.missing ?? 0 });
     } catch (e) {
       setError(e instanceof ApiError ? e.message : t('Menü bu bağlantıdan okunamadı. Menü metnini yapıştırın veya fotoğraf seçin.'));
     } finally {
@@ -182,7 +175,8 @@ function SourcePicker({ branchId, enabled, onDraft, wallet, onBusy }: SourceProp
             const sent = next;
             try {
               const r = await api.post<{ items: MenuItem[]; warnings: string[] }>(base + '/ai/extract',
-                { ...order.part(sent.length), images: sent.map(p => p.image) });
+                { ...order.part(sent.length), images: sent.map(p => p.image),
+                  ...(sent.some(p => p.label) && { text: sent.map((p, i) => `${i + 1}. görselin sitedeki bölümü: ${p.label || '-'}`).join('\n') }) }); // i18n-ignore: modele giden veri
               done.push({ no: sent[0].no, items: r.items, warnings: r.warnings });
               left = left.filter(p => !sent.includes(p));
               if (mounted.current) setProgress(t('{n} / {toplam} sayfa okundu…', { n: total - left.length, toplam: total }));
@@ -239,11 +233,12 @@ function SourcePicker({ branchId, enabled, onDraft, wallet, onBusy }: SourceProp
           <Button color="inherit" disabled={busy} onClick={() => finishWith(parts)}>{t('Okunanlarla devam et')}</Button>
         }>{t('Aşağıdaki sayfalar okunamadı. Yeniden deneyin veya okunan ürünlerle devam edin.')}</Alert>}
         {isQr && !!found?.pages.length && <Stack direction="row" flexWrap="wrap" useFlexGap gap={1}>
-          {found.pages.map(({ no, image }) => <Box key={no} sx={{ width: 104 }}>
+          {found.pages.map(({ no, image, label }) => <Box key={no} sx={{ width: 104 }}>
             <Box component="img" src={image} alt={t('Menü sayfası ') + (no + 1)} sx={{ width: '100%', height: 160, objectFit: 'contain' }} />
             <Button fullWidth disabled={busy} aria-label={t('{n}. sayfayı kaldır', { n: no + 1 })} onClick={() => {
               setFound({ ...found, pages: found.pages.filter(p => p.no !== no) }); reset();
             }}>{t('Kaldır')}</Button>
+            {label && <Typography variant="caption" noWrap component="div" textAlign="center">{label}</Typography>}
           </Box>)}
         </Stack>}
         {!isQr && !!images.length && <Stack direction="row" flexWrap="wrap" useFlexGap gap={1}>
