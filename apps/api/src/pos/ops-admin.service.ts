@@ -812,6 +812,9 @@ export class PosOpsService {
           moveLines: has('POS_MOVE_LINES'),
           /** Yoksa yalnız kendi adisyonları görünür (bkz. `ticket-visibility.ts`). */
           viewAllTickets: has('POS_VIEW_ALL_TICKETS'),
+          /** Yoksa geçmiş boş gelir; ikincisi yoksa yalnız açık kasada kapananlar (bkz. `closed-visibility.ts`). */
+          viewClosedTickets: has('POS_VIEW_CLOSED_TICKETS'),
+          viewPastTickets: has('POS_VIEW_PAST_TICKETS'),
           approve: has('POS_APPROVE'),
           // POS-5: ödeme işlemleri.
           takePayment: has('POS_TAKE_PAYMENT'),

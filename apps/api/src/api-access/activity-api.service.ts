@@ -7,7 +7,7 @@ import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
-import { EVENT_LABEL } from '../pos/panel-tickets.service';
+import { EVENT_LABEL } from '../pos/event-labels';
 import { V1RangeQueryDto } from './api-access.dto';
 import { ApiKeyContext } from './api-key.guard';
 import { DataApiService, decodeCursor, localDays, page, range, tl, V1_DEFAULT_LIMIT } from './v1.service';

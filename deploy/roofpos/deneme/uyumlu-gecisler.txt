@@ -99,3 +99,5 @@
 20270301281200_urun_ozel_alanlari 950ba765ea6020f27b7efa463e5a53e1616517a32e9ec0950a23e32b7e7e8bc1
 # Hesap adını işletme adıyla eşitler: yalnız veri; eski sürüm aynı sütunu okur.
 20270301281300_hesap_adi_esitle b4a560f7c1636f5d42b47fb38541ef2f5131b596c62324d89c3be4293f7538bb
+# Satış yapan rollere iki yeni izin satırı; eski sürüm bu adları bilmez ve yok sayar.
+20270301281400_kapanan_adisyon_izinleri 0dcbbd23018665c2f27f9a1c98d407b22d73ffaaa1805570204c016ec7448129

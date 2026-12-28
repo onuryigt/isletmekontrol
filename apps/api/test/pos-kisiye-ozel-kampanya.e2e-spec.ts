@@ -51,6 +51,12 @@ describe('Kişiye özel kampanya', () => {
     expect(t.total).toBe(10000);
   });
 
+  it('kesinti için kasaya giden listede kişiye özel kampanyanın adı yer almaz', async () => {
+    const { items } = (await a.t.get('/pos/terminal/ops').expect(200)).body.autoPromotions;
+    expect(items.find((x: { id: string }) => x.id === promo)).toMatchObject({ name: '', requireCustomer: true, effectValue: 2000 });
+    expect(JSON.stringify(items)).not.toContain('Ayşe');
+  });
+
   it('dönemlik hak kullanılınca biter; kalan hak panelde ve kasada görünür', async () => {
     expect(await rights(ayse)).toMatchObject({ member: { id: ayse, name: 'Ayşe Deneme' }, promotions: [{ id: promo, personal: true, limit: 1, limitDays: 30, used: 0, left: 1 }] });
     expect((await rights(mehmet)).promotions).toEqual([]);

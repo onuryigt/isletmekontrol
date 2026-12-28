@@ -60,6 +60,7 @@ export interface BranchUndoSkip {
   branchId: string;
   branchName: string;
   field: 'price' | 'available';
+  /** `NO_ACCESS`: kişi o şubenin fiyatını göremez, değerler null döner. */
   reason: 'CHANGED' | 'NO_ACCESS';
   previous: number | boolean | null;
   imported: number | boolean | null;
@@ -636,7 +637,9 @@ export class PosCatalogD1bService {
     const check = <T extends number | boolean | null>(field: 'price' | 'available', change: { from: T; to: T } | undefined, value: T): boolean => {
       if (!change || value === change.from) return false;
       if (covered && value === change.to) return true;
-      skipped.push({ itemId: item.id, itemName: item.name, branchId: branch.id, branchName: branch.name, field, reason: covered ? 'CHANGED' : 'NO_ACCESS', previous: change.from, imported: change.to, current: value });
+      skipped.push({ itemId: item.id, itemName: item.name, branchId: branch.id, branchName: branch.name, field, ...(covered
+        ? { reason: 'CHANGED', previous: change.from, imported: change.to, current: value }
+        : { reason: 'NO_ACCESS', previous: null, imported: null, current: null }) });
       return false;
     };
     const price = check('price', c.price, current.price);

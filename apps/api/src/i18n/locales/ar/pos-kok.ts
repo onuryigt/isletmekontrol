@@ -1166,6 +1166,7 @@ const sozluk: Record<string, string> = {
   "Tutar çok büyük; adedi ya da fiyatı düşürün.": "المبلغ كبير جدًا؛ خفّض الكمية أو السعر.",
   "Bu KDV oranı işletmede tanımlı değil.": "نسبة ضريبة القيمة المضافة هذه غير معرّفة في المنشأة.",
   'Bu adisyon başka bir personelin; yalnız kendi adisyonlarınızı açabilirsiniz.': "هذا الحساب يخص موظفًا آخر؛ يمكنك فتح حساباتك فقط.",
+  'Kapanan adisyonları görme yetkiniz yok.': "ليست لديك صلاحية عرض الحسابات المغلقة.",
   "Fişsiz iade kapalı. Satış ekranı ayarlarından açılabilir.": "الاسترداد بدون إيصال متوقف. يمكن تفعيله من إعدادات شاشة البيع.",
   "Yazar kasa bağlıyken fişsiz iade yapılamaz. Adisyonu bulup oradan iade edin.": "لا يمكن الاسترداد بدون إيصال أثناء اتصال جهاز ضريبي. ابحثوا عن الفاتورة واستردوا المبلغ منها.",
   "Fişsiz iade yalnız nakit, kart, yemek kartı ya da mobil ödemeyle yapılır.": "يتم الاسترداد بدون إيصال نقدًا أو بالبطاقة أو ببطاقة الوجبات أو بالدفع عبر الهاتف فقط.",

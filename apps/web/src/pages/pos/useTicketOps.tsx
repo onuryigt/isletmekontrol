@@ -39,7 +39,7 @@ import { DiscountDialog, PriceDialog } from './DiscountDialog';
 import { type LiveHub, useFloor } from './floorHooks';
 import { LineActionsDialog, type LineAction, type TicketAction, TicketMenuDialog } from './OpsMenus';
 import { KITCHEN_SENT_TEXT } from './offline/kitchenGuard';
-import { useTerminalOps } from './opsHooks';
+import type { OpsState } from './opsHooks';
 import { newOpId, type PosApi } from './posApi';
 import { ReasonDialog, type ReasonMode, type ReasonResult } from './ReasonDialog';
 import { type LinePick, MoveConfirmDialog, type MoveMode, type MoveTarget, TablePickerDialog } from './TableMoveDialogs';
@@ -133,6 +133,7 @@ const offlineError = () => new ApiError(0, OFFLINE_TEXT, 'OFFLINE');
 let flowSeq = 0;
 
 export interface TicketOpsDeps {
+  opsState: OpsState;
   api: PosApi;
   server: Ticket | null;
   run(cmd: TicketCommand): Promise<Ticket>;
@@ -163,7 +164,7 @@ export function useTicketOps(d: TicketOpsDeps) {
   const depsRef = useRef(d);
   depsRef.current = d;
   const fatal = useCallback((err: unknown) => depsRef.current.onFatal(err), []);
-  const opsState = useTerminalOps(d.api, d.live, fatal, d.membershipId);
+  const { opsState } = d;
   const ops = opsState.ops;
   const opsRef = useRef(ops);
   opsRef.current = ops;

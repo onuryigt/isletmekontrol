@@ -121,7 +121,9 @@ describe('Excel fiyatını geri alma: şube sütunları', () => {
     try {
       const u = await undo(r.batchId);
       expect(u).toMatchObject({ branchPrices: 1, branchAvailability: 0, skipped: [`${x.name} (Kadıköy)`] });
-      expect(u.branchSkipped.map((b: any) => [b.field, b.reason, b.previous, b.current])).toEqual([['price', 'NO_ACCESS', null, 9_500], ['available', 'NO_ACCESS', true, false]]);
+      // Yetkisi olmayan şubenin değerleri yanıtta da yer almaz.
+      const hidden = { itemId: x.id, itemName: x.name, branchId: kadikoyId, branchName: 'Kadıköy', reason: 'NO_ACCESS', previous: null, imported: null, current: null };
+      expect(u.branchSkipped).toEqual([{ ...hidden, field: 'price' }, { ...hidden, field: 'available' }]);
       expect([await own(x.id, A.branchId), await own(x.id, kadikoyId)]).toEqual([null, [9_500, false]]);
     } finally {
       await policy([]);

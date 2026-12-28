@@ -1,3 +1,4 @@
+import { errorCode } from '../../../lib/posTicketOps';
 import { useEffect, useRef, useState } from 'react';
 import { device, deviceHeaders, ring } from '../deviceScreen';
 import { connectLive } from '../liveStream';
@@ -37,6 +38,7 @@ export function useKitchen(station: string, done: boolean, sound?: boolean) {
   const [received, setReceived] = useState(Date.now);
   const [notice, notify] = useState('');
   const reload = useRef(() => { });
+  const stopReading = useRef(() => { });
   const audible = useRef(sound);
   audible.current = sound;
   useEffect(() => {
@@ -46,6 +48,14 @@ export function useKitchen(station: string, done: boolean, sound?: boolean) {
     let recovered = 0;
     let lastAt = Date.now(), disconnected = false;
     let poll: ReturnType<typeof setInterval> | undefined;
+    let close: (() => void) | undefined;
+    function stop() {
+      if (stopped) return;
+      stopped = true;
+      clearInterval(poll);
+      clearInterval(snapshots);
+      close?.();
+    }
     setData(undefined);
     notify('');
     // Aynı anda iki çekme yapma. Arada gelen sinyal son çekmeden sonra işlenir.
@@ -91,6 +101,10 @@ export function useKitchen(station: string, done: boolean, sound?: boolean) {
       } catch (err) {
         if (!stopped) {
           full = true;
+          if (errorCode(err) === 'TERMINAL_ROLE') {
+            stop();
+            setData(undefined);
+          }
           setError(err);
         }
       } finally {
@@ -102,13 +116,17 @@ export function useKitchen(station: string, done: boolean, sound?: boolean) {
       full = true;
       void refresh();
     }
+    stopReading.current = () => {
+      stop();
+      setData(undefined);
+    };
     reload.current = refresh;
-    void refresh();
     // Silinen veya zaman penceresinden çıkan kartlar delta yanıtında bulunmayabilir.
     const snapshots = setInterval(refreshFull, FULL_REFRESH_MS);
-    const close = connectLive({
+    close = connectLive({
       path: '/pos/kds/stream', headers: deviceHeaders, idleMs: 8000,
       onStatus(status) {
+        if (stopped) return;
         if (status === 'polling' && !poll) {
           disconnected = true;
           reconcile = true;
@@ -126,9 +144,10 @@ export function useKitchen(station: string, done: boolean, sound?: boolean) {
         }
       },
       onEvent(e) { if (e.type === 'hello' || e.type === 'kitchen') void refresh(); },
-      onFatal(err) { stopped = true; clearInterval(poll); clearInterval(snapshots); setData(undefined); setError(err); },
+      onFatal(err) { if (stopped) return; stop(); setData(undefined); setError(err); },
     });
-    return () => { stopped = true; close(); clearInterval(poll); clearInterval(snapshots); };
+    void refresh();
+    return stop;
   }, [station, done]);
-  return { data, error, offline, received, reload, notice, dismiss: () => notify('') };
+  return { data, error, offline, received, reload, stopReading, notice, dismiss: () => notify('') };
 }

@@ -3,6 +3,9 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  'Mutfak için ayrı cihaz kullanın': 'Use a separate kitchen device',
+  'Bu cihazın eşlemesini koruyun. Satışa devam etmek için kasa sekmesine dönün.': 'Keep this device paired. Return to the register tab to continue selling.',
+  'Panelden ayrı bir mutfak terminali oluşturun. Mutfak cihazında /mutfak sayfasını açıp o terminalin eşleme kodunu girin.': 'Create a separate kitchen terminal in the panel. Open /mutfak on the kitchen device and enter the pairing code for that terminal.',
   ' · {hiddenCount} kategori satış ekranında gizli (ürünleri arama ve barkodla bulunur)': ' · {hiddenCount} categories hidden on the sales screen (their products can be found via search and barcode)',
   ' · {n} saatlik süre': ' · {n}-hour period',
   ' · {soldOutCount} ürün bu şubede tükendi': ' · {soldOutCount} products sold out at this branch',
