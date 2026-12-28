@@ -772,7 +772,8 @@ describe('POS-2b: koşullu grup, ürün bayrakları, diller, stok kartından se�
     await user.keyboard('{Escape}');
     await user.click(within(dialog).getByRole('button', { name: 'Ekle' }));
     expect(await within(dialog).findByText('Cheddar: birim çevrilemedi.')).toBeInTheDocument();
-    expect(api.find('POST', '/pos/option-groups/from-stock')[0].body).toMatchObject({ quantity: 0.5, unitId: 'u-g', groupId: G_EKSTRA, priceDelta: 0 });
+    expect(api.find('POST', '/pos/option-groups/from-stock')[0].body).toMatchObject({ quantity: 0.5, unitId: 'u-g', groupId: G_EKSTRA });
+    expect(api.find('POST', '/pos/option-groups/from-stock')[0].body).not.toHaveProperty('priceDelta');
     expect(api.find('POST', '/pos/option-groups/from-stock')[0].body).not.toHaveProperty('groupName');
     expect(api.find('POST', '/pos/option-groups/from-stock')[0].body).not.toHaveProperty('optionName');
   });

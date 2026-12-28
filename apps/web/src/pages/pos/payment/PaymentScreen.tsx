@@ -27,6 +27,7 @@ import type { Ticket, TicketLine, TicketPayment } from '../../../lib/pos';
 import { isEditableTarget } from '../useBarcode';
 import { displayNumberSx, Kbd } from '../ui';
 import { qtyText } from '../ticketModel';
+import type { CashRoom } from './cashRoom';
 import { Keypad } from './Keypad';
 import { PaymentHistory } from './PaymentHistory';
 import {
@@ -64,7 +65,9 @@ export interface PaymentScreenProps {
   open: boolean;
   startSplit?: boolean;
   ticket: Ticket | null;
+  cashRoom?: CashRoom;
   methods: MethodState[];
+  methodNotice?: string;
   settings: PaySettings;
   fKeys: ReadonlyMap<string, Method>;
   /** Komut gönderiliyor: düğmeler kilitli. */
@@ -181,6 +184,13 @@ export function PaymentScreen(p: PaymentScreenProps) {
   const invalidTip = tipText === null || (!!tipText.trim() && customTip === null);
   const tip = tipPct !== null ? tipFromPercent(tipBase, tipPct) : (customTip ?? 0);
   const anyTip = p.settings.tipsEnabled && p.methods.some((s) => acceptsTip(s.method, p.settings));
+  useEffect(() => {
+    if (!p.settings.tipsEnabled) {
+      setTipPct(null);
+      setTipText('');
+      setTipCheck(null);
+    }
+  }, [p.settings.tipsEnabled]);
   const payable = (!selectedPerson || !!group) && !!t && t.status === 'OPEN' && !p.blocked && !invalid && !over && intent.amount > 0 && !p.busy && !splitBusy && !(anyTip && invalidTip);
   const closable = !!t && t.status === 'OPEN' && a.remaining === 0 && a.pending === 0 && (t.canClose ?? true);
 
@@ -258,7 +268,14 @@ export function PaymentScreen(p: PaymentScreenProps) {
   );
 
   const { t: tr } = useLanguage();
+  const cashPreset = p.cashRoom?.mode === 'BLOCK' && payable && !p.suspended && !t?.split && !selection.size &&
+    !selectedPerson && !tip && tipPct === null && !tipText && !tipCheck &&
+    p.cashRoom.remaining > 0 && intent.amount > p.cashRoom.remaining &&
+    p.methods.some(s => !s.disabled && s.method.kind === 'CASH') ? p.cashRoom.remaining : null;
   const methods = p.methods.map(s => {
+    if (!s.disabled && s.method.kind === 'CASH' && p.cashRoom?.mode === 'BLOCK' && intent.amount > p.cashRoom.remaining) {
+      return { ...s, disabled: tr('Kalan nakit sınırı', 'Remaining cash limit') + ' · ' + fmtMoney(p.cashRoom.remaining) };
+    }
     if (s.disabled || !acceptsTip(s.method, p.settings)) return s;
     const limit = exceededTipLimit(s.method, intent.amount, tip);
     if (limit === null) return s;
@@ -275,10 +292,20 @@ export function PaymentScreen(p: PaymentScreenProps) {
     const group = tipGroup.current;
     const buttons = paymentButtons.current;
     if (!panel || !group || !buttons) return;
-    const bottom = group.getBoundingClientRect().bottom;
-    const top = buttons.getBoundingClientRect().top;
-    if (bottom > top) panel.scrollTop += Math.ceil(bottom - top);
-  }, [tipPct, tipText, keyboardOpen]);
+    const reveal = () => {
+      const bottom = group.getBoundingClientRect().bottom;
+      const edge = Math.min(buttons.getBoundingClientRect().top, panel.getBoundingClientRect().bottom);
+      if (bottom > edge) panel.scrollTop += Math.ceil(bottom - edge);
+    };
+    reveal();
+    // Ekran döndüğünde yöntemler ve bahşiş seçenekleri farklı satırlara geçebilir.
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(panel);
+    observer.observe(group);
+    observer.observe(buttons);
+    return () => observer.disconnect();
+  }, [tipPct, tipText, keyboardOpen, showDetails, p.open]);
 
   const primaryMethod = methods[0];
   const { direct, more } = splitDirect(methods);
@@ -547,6 +574,13 @@ export function PaymentScreen(p: PaymentScreenProps) {
                     >
                       {shown === null ? (text.trim() ? `₺${text}` : fmtMoney(a.remaining)) : selection.size ? fmtMoney(shown) : text.trim() ? `₺${text}` : fmtMoney(shown)}
                     </Typography>
+                    {cashPreset !== null && (
+                      <Button type="button" variant="outlined" color="inherit"
+                        sx={{ display: 'flex', minHeight: 48, mt: 1 }}
+                        onClick={() => { setText(amountText(cashPreset)); setFresh(true); }}>
+                        {tr('Nakit sınırını kullan', 'Use cash limit')} · {fmtMoney(cashPreset)}
+                      </Button>
+                    )}
                     {!over && !invalid && intent.amount > 0 && intent.amount < a.remaining && (
                       <Typography variant="body2" sx={{ color: registerActions.payment, mt: 0.5 }} aria-live="polite">
                         Bu ödemeden sonra kalan {fmtMoney(a.remaining - intent.amount)}
@@ -660,7 +694,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
                       )}
                     </Box>
                   ) : (
-                    <Alert severity="warning">Ödeme yöntemi tanımlı değil. Panel › Satış ekranı › Ödeme yöntemleri'nden ekleyin.</Alert>
+                    <Alert severity="warning">{p.methodNotice ?? "Ödeme yöntemi tanımlı değil. Panel › Satış ekranı › Ödeme yöntemleri'nden ekleyin."}</Alert>
                   )}
                 </>
               )}

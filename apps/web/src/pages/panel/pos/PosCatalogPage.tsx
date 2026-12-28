@@ -121,6 +121,7 @@ import { ItemTagsTab, TagPicker } from './ItemTagsTab';
 import { BranchResetDialog, BranchResetUndoBar, BulkEditDialog } from './BulkEditDialogs';
 import { useLeaveGuard } from './leaveGuard';
 import { draggingSx, useSortable } from './Sortable';
+import { SuggestionField } from './SuggestionField';
 import { BulkMoveDialog, BulkSkipAlert, CatalogGuide, CategoryHeader, CategoryKindField, CopyCategoryDialog, type RowAction, RowMenu, UndoBatchBar, useArchiveUndo, useBulkArchiveUndo } from './CatalogD1b';
 import { BULK_MAX, type BulkRestoreResult, restoreText, selectedText, toggleAll, toggleOne, useBulkArchive, useBulkUnarchive, visibleSelection } from '../../../lib/posCatalogBulk';
 import { imageSrc } from '../../pos/CatalogPane';
@@ -1613,6 +1614,7 @@ export function ItemDialog({
   const [fieldValues, setFieldValues] = useState<Record<string, string>>(() => Object.fromEntries(itemFields.map((f) => [f.id, fieldInput(f.kind, item?.fields?.[f.id])])));
   const [calories, setCalories] = useState(item?.calories != null ? String(item.calories) : '');
   const [prep, setPrep] = useState(item?.prepMinutes != null ? String(item.prepMinutes) : '');
+  const [suggested, setSuggested] = useState<string[]>(item?.suggestedItemIds ?? []);
   const prepKnown = !!menu.contentLanguages || menu.items.some((i) => i.prepMinutes !== undefined);
   const pendingImage = useRef<Blob | null>(null);
   const generateRef = useRef<(() => void) | null>(null);
@@ -1735,6 +1737,7 @@ export function ItemDialog({
     if (allergens.join() !== (item?.allergens ?? []).join()) body.allergens = allergens;
     if (kcal !== (item?.calories ?? null)) body.calories = kcal;
     if (prepMinutes !== (item?.prepMinutes ?? null)) body.prepMinutes = prepMinutes;
+    if (menu.suggestionLimit && suggested.join() !== (item?.suggestedItemIds ?? []).join()) body.suggestedItemIds = suggested;
     const beforeTags = item?.tagIds ?? [];
     if (tagIds.length !== beforeTags.length || tagIds.some((id) => !beforeTags.includes(id))) body.tagIds = tagIds;
     if (Object.keys(fields).length) body.fields = fields;
@@ -1869,6 +1872,7 @@ export function ItemDialog({
               prep={prepKnown ? prep : undefined}
               onPrep={setPrep}
             />
+            {!!menu.suggestionLimit && <SuggestionField items={menu.items} itemId={item?.id} limit={menu.suggestionLimit} value={suggested} onChange={setSuggested} />}
             {!!menu.tags?.length && <TagPicker tags={menu.tags} value={tagIds} onChange={setTagIds} />}
             {itemFields.length > 0 && <ItemFieldInputs fields={itemFields} value={fieldValues} onChange={setFieldValues} />}
             {!isSet && !!menu.taxGroups?.length && <TextField select label={translate('KDV grubu')} value={taxId} onChange={e => setTaxId(e.target.value)}>

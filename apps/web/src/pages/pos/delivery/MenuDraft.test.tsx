@@ -1,5 +1,5 @@
 /** QR menü taslağı (docs/sozlesme/qr-menu-taslagi.md) ve kanala özel içerik (qr-menu-icerigi.md). */
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
@@ -131,6 +131,16 @@ describe('QR menü taslağı', () => {
     expect(await box.findByText('Menü yayımlandı. Misafirler yeni hâlini görüyor.')).toBeInTheDocument();
     expect(api.find('PUT', DRAFT)).toHaveLength(1);
     expect(api.find('POST', `${DRAFT}/publish`).map((r) => r.body)).toEqual([{ revision: 41 }, { revision: 41, force: true }]);
+  });
+
+  it('yayımlama onayına çift dokunulursa tek istek gider', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(PAGE, { token: 'tok', accountId: ACCOUNT_ID, routes: routes({ [`GET ${DRAFT}`]: state({ draft: draftOf() }), [`POST ${DRAFT}/publish`]: { ok: true } }) });
+    await user.click((await section()).getByRole('button', { name: 'Yayımla' }));
+    const button = within(await screen.findByRole('dialog', { name: 'Menüyü yayımla' })).getByRole('button', { name: 'Yayımla' });
+    act(() => { button.click(); button.click(); });
+    expect(await screen.findByText('Menü yayımlandı. Misafirler yeni hâlini görüyor.')).toBeVisible();
+    expect(api.find('POST', `${DRAFT}/publish`)).toHaveLength(1);
   });
 
   it('taslak başka ekranda değiştiyse üstüne yazmaz, son taslağı açtırır', async () => {

@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { MyAccess } from '../../../api/types';
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, reply, signedInRoutes } from '../../../test/fakeApi';
+import { COLOR_PREF_KEY } from '../../../lib/colorMode';
+import { tokensFor } from '../../../design/tokens';
 import { renderApp } from '../../../test/render';
 
 const PATH = '/panel/satis-ekrani/fiyat-listeleri';
@@ -116,12 +118,18 @@ describe('liste fiyatları', () => {
     expect(api.find('PUT', `/pos-admin/price-lists/${LIST}/prices`)).toHaveLength(1);
   });
 
-  it('okunamayan fiyatla kayıt gitmez', async () => {
+  it.each(['light', 'dark'] as const)('okunamayan fiyatla kayıt gitmez, hata panel renginde görünür (%s)', async mode => {
+    localStorage.setItem(COLOR_PREF_KEY, mode);
     const user = userEvent.setup();
     const { api } = open(detail);
     fireEvent.change(await screen.findByRole('textbox', { name: 'Mocha: liste fiyatı' }), { target: { value: 'yüz' } });
     await user.click(screen.getByRole('button', { name: '1 fiyatı kaydet' }));
-    expect(await screen.findByText('Fiyatı TL olarak yazın.')).toBeInTheDocument();
+    const error = await screen.findByText('Fiyatı TL olarak yazın.');
+    expect(error).toHaveStyle({ color: tokensFor(mode).crit });
+    const input = screen.getByRole('textbox', { name: 'Mocha: liste fiyatı' });
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    const outline = input.closest('.MuiOutlinedInput-root')?.querySelector('fieldset');
+    expect(outline).toHaveStyle({ borderColor: tokensFor(mode).crit });
     expect(api.find('PUT', `/pos-admin/price-lists/${LIST}/prices`)).toHaveLength(0);
   });
 

@@ -102,6 +102,7 @@ export interface OpsCan {
 }
 
 export interface TerminalOps {
+  restrictedPaymentMethodIds?: string[];
   /** Yalnız bu şubede geçerli otomatik kurallar. Alan yoksa koşullar bilinmiyor. */
   autoPromotions?: {
     timezone: string;
@@ -113,6 +114,7 @@ export interface TerminalOps {
   policy: OpsPolicy;
   rules: { action: ApprovalAction; threshold: number }[];
   limit: OpsRoleLimit | null;
+  cashLimit?: { mode: 'WARN' | 'BLOCK'; limit: number };
   can: OpsCan;
   mergeUndoMinutes: number;
   // ---- POS-4b ----

@@ -21,7 +21,7 @@ const methods: Method[] = [
   { id: 'other', name: 'Diğer', kind: 'OTHER' },
 ];
 
-function mount(paid = false, disableCash = false, shared = false) {
+function mount(paid = false, disableCash = false, shared = false, limit?: number) {
   const actor = userEvent.setup();
   const choose = vi.fn();
   const closeTicket = vi.fn().mockRejectedValue(new Error('Adisyon sunucuda değişti.'));
@@ -43,19 +43,30 @@ function mount(paid = false, disableCash = false, shared = false) {
       label, lines: [{ lineId: 'line', quantity: 1 }], amount: 3750, paid: false,
     })) };
   }
-  const view = (version: number) => (
+  const view = (version: number, tipsEnabled = true) => (
     <ThemeProvider theme={makeTheme('dark')}>
       <PaymentScreen open ticket={{ ...ticket, version }} methods={methods.map(method => ({ method, disabled: disableCash && method.kind === 'CASH' ? 'Kapalı' : null }))}
-        settings={paySettings({ defaultPaymentAmount: 'REMAINING', tipsEnabled: true, tipPresets: [10] })}
+        settings={paySettings({ defaultPaymentAmount: 'REMAINING', tipsEnabled, tipPresets: [10] })}
         fKeys={new Map([['F8', methods[0]], ['F9', methods[1]]])}
+        cashRoom={limit === undefined ? undefined : { mode: 'BLOCK', limit, remaining: limit }}
         busy={false} online suspended={false} blocked={null}
         onChoose={choose} onCloseTicket={closeTicket} onSplit={vi.fn()} onSplitGroups={vi.fn()}
         onVoid={vi.fn()} onEdit={vi.fn()} onWait={vi.fn()} onClose={vi.fn()} />
     </ThemeProvider>
   );
   const { rerender } = render(view(1));
-  return { actor, choose, closeTicket, changeVersion: () => rerender(view(2)) };
+  return { actor, choose, closeTicket, changeVersion: () => rerender(view(2)), setTips: (enabled: boolean) => rerender(view(1, enabled)) };
 }
+
+it('bahşiş kapatılıp açıldığında F9 eski yüzdeyi yeniden kullanmaz', async () => {
+  const { actor, choose, setTips } = mount();
+  await actor.click(screen.getByRole('button', { name: 'Yüzde 10 bahşiş' }));
+  expect(screen.getByText(/Kartta çekilecek/)).toHaveTextContent('₺82,50');
+  setTips(false);
+  setTips(true);
+  await actor.keyboard('{F9}');
+  expect(choose).toHaveBeenCalledExactlyOnceWith(methods[1], expect.objectContaining({ amount: 7500 }), 0);
+});
 
 async function menu() {
   const test = mount();
@@ -67,6 +78,27 @@ async function menu() {
 }
 
 describe('Ödeme ekranı · seçim güvenliği', () => {
+  it.each([
+    [true, false, 2500],
+    [false, true, 2500],
+    [false, false, 0],
+  ] as const)('nakit sınırı kısayolu kapalı yöntemde, bölünmüş hesapta veya sıfırda görünmez (%s, %s, %s)', (disabled, split, limit) => {
+    mount(false, disabled, split, limit);
+    expect(screen.queryByRole('button', { name: /Nakit sınırını kullan/ })).toBeNull();
+  });
+
+  it('nakit sınırı kısayolu seçilmiş ürünü veya bahşişi değiştirmez', async () => {
+    const { actor, choose } = mount(false, false, false, 2500);
+    const shortcut = () => screen.queryByRole('button', { name: /Nakit sınırını kullan/ });
+    expect(shortcut()).toBeVisible();
+    await actor.click(screen.getByRole('checkbox', { name: /^Tost,/ }));
+    expect(shortcut()).toBeNull();
+    await actor.click(screen.getByRole('button', { name: 'Kalem seçimini kaldır' }));
+    await actor.click(screen.getByRole('button', { name: 'Yüzde 10 bahşiş' }));
+    expect(shortcut()).toBeNull();
+    expect(choose).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['2,50', '5,25', 525],
     ['%10', 'Yok', 0],
@@ -200,6 +232,38 @@ it('kişi değiştirmek reddedilen bahşiş girişinin ödeme engelini kaldırma
   await actor.keyboard('{F9}');
   expect(choose).not.toHaveBeenCalled();
   expect(screen.getByLabelText('Serbest bahşiş')).toHaveAttribute('aria-invalid', 'true');
+});
+
+it('bahşiş seçilince ve panel daralınca yalnız örtülen kısmı kaydırır, seçim kalkınca durur', async () => {
+  const { actor, choose } = mount();
+  const tips = screen.getByRole('group', { name: 'Bahşiş' });
+  const buttons = screen.getByRole('group', { name: 'Ödeme yöntemleri' });
+  const panel = buttons.parentElement!.parentElement!;
+  let resize = () => {};
+  const disconnect = vi.fn();
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(private callback: () => void) {}
+    observe(element: Element) { if (element === panel) resize = this.callback; }
+    disconnect = disconnect;
+    unobserve() {}
+  });
+  try {
+    vi.spyOn(panel, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 600, 720));
+    vi.spyOn(tips, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 480 - panel.scrollTop, 400, 120));
+    const area = vi.spyOn(buttons, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 580.5, 400, 100));
+    await actor.click(screen.getByRole('button', { name: 'Yüzde 10 bahşiş' }));
+    expect(panel.scrollTop).toBe(20);
+    area.mockReturnValue(new DOMRect(0, 521, 400, 160));
+    resize();
+    expect(panel.scrollTop).toBe(79);
+    resize();
+    expect(panel.scrollTop).toBe(79);
+    await actor.click(screen.getByRole('button', { name: 'Yok' }));
+    expect(disconnect).toHaveBeenCalled();
+    expect(choose).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 describe('Bahşişi desteklemeyen yöntemler', () => {

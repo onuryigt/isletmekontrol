@@ -145,6 +145,7 @@ jobs:
         with:
           node-version: 22
       - run: python3 -B deploy/pos-test/test_update.py
+      - run: python3 -B deploy/pos-test/test_ready.py
       - name: Adres yönlendirmeleri
         run: |
           id=$(docker create caddy:2-alpine)
@@ -194,18 +195,20 @@ jobs:
       group: pos-ready
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
       - name: Test sunucusu için doğrulanmış sürümü işaretle
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          tip=$(git ls-remote --exit-code origin refs/heads/test/pos | cut -f1)
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/test/pos" --jq .object.sha)
+          [[ "$tip" =~ ^[0-9a-f]{40}$ ]] || { echo 'Geçersiz dal yanıtı.' >&2; exit 1; }
           if [[ "$tip" != "$GITHUB_SHA" ]]; then
             echo 'Daha yeni sürüm var. Bu sürüm yayınlanmayacak.' >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          git push origin "$GITHUB_SHA:refs/heads/release/pos-ci"
+          # İşaret daha yeni bir sürüme ilerlediyse geri alınamaz.
+          marked=$(gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/release/pos-ci" \
+            -f sha="$GITHUB_SHA" -F force=false --jq .object.sha)
+          [[ "$marked" == "$GITHUB_SHA" ]] || { echo 'İşaret doğrulanamadı.' >&2; exit 1; }
           echo "Testler geçti. Sunucunun alabileceği sürüm $GITHUB_SHA. Bu adım sunucuya kurulumu doğrulamaz." >> "$GITHUB_STEP_SUMMARY"
