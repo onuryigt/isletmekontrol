@@ -107,6 +107,7 @@ export function PaymentDialog({
   const s: PayStep | null = step ?? (legacyMethod ? { method: legacyMethod, amount: legacyTotal ?? 0, mode: 'FULL', remaining: legacyTotal ?? 0, tip: 0 } : null);
   const [rejectedRate, rejectRate] = useState<Rate | null>(null);
   const [selected, select] = useState<Rate | null>(null);
+  const [needsReselection, setNeedsReselection] = useState(false);
   const initialText = s?.initialTendered == null ? '' : String(s.initialTendered / 100).replace('.', ',');
   const [text, setText] = useState(initialText);
   const [pasteRejected, setPasteRejected] = useState(false);
@@ -136,6 +137,7 @@ export function PaymentDialog({
     setPasteRejected(false);
     rejectRate(null);
     select(null);
+    setNeedsReselection(false);
     setNote(initialNote);
     setText(initialText);
     setChangeChoice('return');
@@ -149,7 +151,12 @@ export function PaymentDialog({
   // Önceki giriş kutuda kalsa da reddedilen tutardan para üstü veya kalan hesaplanmaz.
   const rates = cash && currency && !s?.offline && !tip && !s?.ticket?.split && (s?.mode === 'FULL' || s?.mode === 'AMOUNT')
     ? (currencyRates ?? []).filter(r => r.code !== currency && validRate(r) && !(rejectedRate?.code === r.code && rejectedRate.rate === r.rate)) : [];
-  const stale = selected && !rates.some(r => r.code === selected.code && r.rate === selected.rate);
+  const unavailable = !!selected && !rates.some(r => r.code === selected.code && r.rate === selected.rate);
+  // Yeniden bağlantı aynı kuru getirse bile önceki tutarı kendiliğinden onaylanabilir yapma.
+  useEffect(() => {
+    if (unavailable) setNeedsReselection(true);
+  }, [unavailable]);
+  const stale = !!selected && (unavailable || needsReselection);
   const entered = pasteRejected ? null : parseMoneyInput(text);
   const tendered = selected ? stale ? null : equivalent(selected, entered) : pasteRejected || text.trim() ? entered : need;
   const invalid = cash && tendered === null;
@@ -299,7 +306,7 @@ export function PaymentDialog({
                       variant={r?.code === selected?.code && !stale ? 'contained' : 'outlined'} sx={{ minHeight: 46 }}
                       onClick={() => {
                         if (!stale && selected?.code === r?.code) return;
-                        select(r); changeCash(''); setPasteRejected(false); setError(null);
+                        select(r); setNeedsReselection(false); changeCash(''); setPasteRejected(false); setError(null);
                       }}>{r?.code ?? currency}</Button>)}
                   </Stack>}
                   {selected && (stale ? <Alert severity="warning">{t('Kur veya bağlantı değişti. Para birimini yeniden seçin.', 'Rate or connection changed. Choose the currency again.')}</Alert>

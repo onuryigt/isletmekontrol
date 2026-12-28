@@ -77,3 +77,21 @@ it('kapanış ekranı alınan dövizi ve işletme birimindeki para üstünü ay�
   expect(screen.getByText(/Alınan/)).toHaveTextContent('$12,50');
   expect(document.body.textContent).not.toContain('₺');
 });
+
+it.each([0, 41])('kur geri gelse bile yeni seçim yapmadan eski döviz tutarı canlanmaz (%s)', rate => {
+  const { enter, ok, update, confirm } = setup();
+  const euro = () => screen.getByRole('button', { name: 'EUR' });
+  fireEvent.click(euro());
+  enter('3');
+  update(rate);
+  expect(ok()).toBeDisabled();
+  update(40);
+  expect(ok()).toBeDisabled();
+  fireEvent.click(ok());
+  expect(confirm).not.toHaveBeenCalled();
+  fireEvent.click(euro());
+  expect(screen.getByRole('textbox', { name: /Alınan nakit/ })).toHaveValue('');
+  expect(ok()).toBeDisabled();
+  enter('3');
+  expect(ok()).toBeEnabled();
+});
