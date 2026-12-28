@@ -188,6 +188,9 @@ export function removedRows(lines: LineRow[]) {
   });
 }
 
+/** Misafirin kendi siparişi ve paket: kasiyer tür seçmez, ödeme türü beklemez. */
+const orderTypeExempt = (t: Pick<TicketRow, 'channel'>) => !!t.channel;
+
 export function ticketView(t: TicketRow) {
   const live = t.lines.filter((l) => !l.removedAt);
   const active = live.filter((l) => !l.parentLineId);
@@ -207,6 +210,7 @@ export function ticketView(t: TicketRow) {
     status: t.status,
     version: t.version,
     orderType: t.orderType,
+    orderTypeExempt: orderTypeExempt(t),
     openedAt: t.openedAt,
     openedByName: t.openedByName,
     closedAt: t.closedAt,
@@ -1986,7 +1990,7 @@ export class PosTicketsService {
     const settles = dto.type === 'PAY' || dto.type === 'CLOSE' || dto.type === 'PAYMENT_RESTORE';
     if (settles) captureKitchenDrafts(tx, t);
     // Kesintide alınmış para bu yüzden geri çevrilmez; misafirin ve panelin ödemesi de sormaz.
-    if (dto.type === 'PAY' && ctx.terminalId && !dto.offline && !t.typeName && !t.channel && cfg.settings.orderTypeRequired && cfg.settings.orderTypes.length) {
+    if (dto.type === 'PAY' && ctx.terminalId && !dto.offline && !t.typeName && !orderTypeExempt(t) && cfg.settings.orderTypeRequired && cfg.settings.orderTypes.length) {
       throw bad('POS_ORDER_TYPE_REQUIRED', tmsg('Ödemeden önce sipariş türünü seçin.'));
     }
     if (POS5_COMMANDS.has(dto.type)) {
