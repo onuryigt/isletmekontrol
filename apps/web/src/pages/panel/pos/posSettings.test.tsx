@@ -147,6 +147,54 @@ describe('satış ekranı ayarları ve profiller', () => {
     expect(api.find('PUT', '/pos/settings')[0].body.settings).toEqual({ noteOnTreat: true, openingPresets: [0, 50025] });
   });
 
+  it('işletme sipariş türlerini temizler, Türkçe tekrarı reddeder ve zorunluluğu kaydeder', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({
+      'GET /pos/settings': settings({ settings: { noteOnTreat: true, orderTypes: ['İç servis'] } }),
+      'PUT /pos/settings': (r: FakeRequest) => settings({ settings: r.body.settings }),
+    }) });
+    const section = within(await screen.findByRole('region', { name: 'İşletme geneli' }));
+    const save = section.getByRole('button', { name: 'Ayarları kaydet' });
+    await user.click(section.getByRole('button', { name: 'Sipariş türü ekle' }));
+    expect(save).toBeDisabled();
+    const field = section.getByLabelText('Sipariş türü 2');
+    fireEvent.change(field, { target: { value: ' iç  SERVİS ' } });
+    expect(save).toBeDisabled();
+    expect(section.getByText(/Aynı sipariş türü/)).toBeInTheDocument();
+    fireEvent.change(field, { target: { value: 'A'.repeat(31) } });
+    expect(save).toBeDisabled();
+    fireEvent.change(field, { target: { value: ' Gel   al ' } });
+    await user.click(section.getByRole('switch', { name: /sipariş türü seçimini/ }));
+    await user.click(save);
+    await waitFor(() => expect(api.find('PUT', '/pos/settings')[0]?.body.settings).toEqual({
+      noteOnTreat: true, orderTypes: ['İç servis', 'Gel al'], orderTypeRequired: true,
+    }));
+  });
+
+  it('son tür kaldırıldığında zorunlu seçim de kalkar, vazgeç iki ayarı geri getirir', async () => {
+    const user = userEvent.setup({ delay: null });
+    renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({
+      'GET /pos/settings': settings({ settings: { orderTypes: ['Gel al'], orderTypeRequired: true } }),
+    }) });
+    const section = within(await screen.findByRole('region', { name: 'İşletme geneli' }));
+    const required = section.getByRole('switch', { name: /sipariş türü seçimini/ });
+    await user.click(section.getByRole('button', { name: 'Sipariş türü 1 kaldır' }));
+    expect(required).not.toBeChecked();
+    expect(required).toBeDisabled();
+    await user.click(section.getByRole('button', { name: 'Vazgeç' }));
+    expect(required).toBeChecked();
+    expect(section.getByLabelText('Sipariş türü 1')).toHaveValue('Gel al');
+  });
+
+  it('sunucu yalnız tür adını destekliyorsa zorunluluk ve tür düzenleyicisi gizlenir', async () => {
+    renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({
+      'GET /pos/settings': settings({ keys: settings().keys.filter(key => key !== 'orderTypeRequired') }),
+    }) });
+    const section = within(await screen.findByRole('region', { name: 'İşletme geneli' }));
+    expect(section.queryByText('Sipariş türü ekle')).not.toBeInTheDocument();
+    expect(section.queryByText(/sipariş türü seçimini/)).not.toBeInTheDocument();
+  });
+
   it('hazır açılış anahtarı eski sunucuda yoksa alan görünmez', async () => {
     renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({
       'GET /pos/settings': settings({ keys: settings().keys.filter(key => key !== 'openingPresets') }),

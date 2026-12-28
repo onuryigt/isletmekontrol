@@ -38,7 +38,7 @@ import { useLeaveGuard } from './leaveGuard';
 import { LegacyCustomers } from './LegacyCustomers';
 import { CatalogResetCard } from './CatalogReset';
 import { SettingsEditor, useTipDraft } from './SettingsEditor';
-import { businessBody, colorRulesProblem, effectiveOf, type Layer, overrideCount, PROFILE_PRESETS, sameLayer } from './settingsLayers';
+import { businessBody, colorRulesProblem, orderTypesProblem, effectiveOf, type Layer, overrideCount, PROFILE_PRESETS, sameLayer } from './settingsLayers';
 import { t } from '../../../i18n';
 import { mark, richText } from './richText';
 
@@ -126,7 +126,7 @@ function BusinessSettings({ data, onDirtyChange }: { data: PosSettingsAdmin; onD
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const save = useAccountMutation((api, settings: Layer) => api.put<PosSettingsAdmin>('/pos/settings', { businessId: data.business.id, settings: businessBody(settings, data.settings) }), POS_SETTINGS_INVALIDATE);
   const dirty = !!tips.problem || !sameLayer(layer, data.settings);
-  const problem = layer.colorRules ? colorRulesProblem(layer.colorRules) : null;
+  const problem = orderTypesProblem(layer.orderTypes) ?? (layer.colorRules ? colorRulesProblem(layer.colorRules) : null);
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
   return (
