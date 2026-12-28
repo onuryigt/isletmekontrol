@@ -27,8 +27,19 @@ function rejected(err: unknown) {
     (err.status === 400 || err.status === 403 || err.status === 409);
 }
 
-function restore(key: string): Saved {
+// Sunucu tutar belirtilmezse tam iade yapar. Eksik yerel kayıtla yeniden deneme yapılmaz.
+function validRefund(body: WasteBody | LooseRefundBody) {
+  return 'methodId' in body && typeof body.methodId === 'string' && !!body.methodId.trim() &&
+    typeof body.clientOpId === 'string' && !!body.clientOpId.trim() &&
+    Number.isSafeInteger(body.amount) && body.amount > 0 && body.amount <= 100_000_000 &&
+    typeof body.restock === 'boolean' && Array.isArray(body.items) && body.items.length > 0 && body.items.length <= 40 &&
+    body.items.every(row => typeof row?.menuItemId === 'string' && !!row.menuItemId.trim() &&
+      Number.isFinite(row.quantity) && row.quantity >= 0.001 && row.quantity <= 100);
+}
+
+function restore(key: string, refund: boolean): Saved | null {
   const data = JSON.parse(sessionStorage.getItem(key) ?? '{"receipts":[]}') as Saved;
+  if (refund && (data.undo || (data.pending !== undefined && !validRefund(data.pending)))) return null;
   return { ...data, receipts: data.receipts.filter(r => r.ticketId === data.undo?.ticketId || Date.parse(r.undoUntil) > Date.now()) };
 }
 
@@ -44,7 +55,7 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
   const [restock, setRestock] = useState(false);
   const amount = parseAmount(amountText);
   const [saved, setSaved] = useState<Saved | null>(() => {
-    try { return restore(key); } catch { return null; }
+    try { return restore(key, refund); } catch { return null; }
   });
   const [data, setData] = useState<{ menu: SalePackage; ops: TerminalOps }>();
   const [reload, refresh] = useState(0);
@@ -103,6 +114,7 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
   const [limit, setLimit] = useState(30);
   const unavailable = t('İnternet gerekli', 'Internet required');
   const storageError = t('İşlem kaydı korunamıyor. Cihaz depolamasını kontrol edin.', 'Could not save on this device. Check free space and storage permissions.');
+  const unverified = t('İade doğrulanamadı. Para vermeyin. İade raporunu kontrol edin.', 'Unverified refund. Do not pay out. Check the refund report.');
   const frozen = busy || !!saved?.pending || !!saved?.undo || !saved;
 
   // Onay PIN’i saklanmaz. Yanıt kaybolursa aynı işlem numarasıyla devam edilir.
@@ -117,7 +129,7 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
     }
   }
   async function send(body: WasteBody | LooseRefundBody, pin?: { membershipId: string; pin: string }) {
-    if (refund !== ('methodId' in body)) { fail(storageError); return; }
+    if (refund ? !validRefund(body) : 'methodId' in body) { fail(storageError); return; }
     if (!active.current || !online || !saved || sending.current || saved.undo) return;
     sending.current = true;
     setBusy(true);
@@ -136,7 +148,7 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
           if (!receipt?.refundId || !receipt.ticketId || receipt.amount !== body.amount ||
               receipt.payments?.length !== 1 || payment?.methodId !== body.methodId || payment.amount !== body.amount || payment.status !== 'SUCCESS' ||
               receipt.restock !== body.restock || typeof receipt.duplicate !== 'boolean') {
-            fail(t('İade doğrulanamadı. Para vermeyin. İade raporunu kontrol edin.', 'Unverified refund. Do not pay out. Check the refund report.'));
+            fail(unverified);
             return;
           }
           setRows([]); filter(''); setAmount(''); setRestock(false); setMethod('');
@@ -151,6 +163,11 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
       } catch (err) {
         if (!active.current) return;
         const request = approvalRequest(err);
+        if (request && 'methodId' in body && (request.action !== 'REFUND' || request.amount !== body.amount)) {
+          setApproval(undefined);
+          fail(unverified);
+          return;
+        }
         if (request && !pin) { setApproval(request); return; }
         if (onFatal?.(err)) { setApproval(undefined); return; }
         if (pin && (rejected(err) || (err instanceof ApiError && err.code === 'POS_PIN_LOCKED'))) throw err;
@@ -212,7 +229,7 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
           {onSearch && <Button disabled={busy || !!saved?.pending} onClick={onSearch}>{t('Adisyon ara', 'Find ticket')}</Button>}
         </Alert> : <Typography>{t('Stoktan düşer. Satışa ve mutfağa gitmez.', 'Deducted from stock. No sale or kitchen order.')}</Typography>}
         {!online && <Alert severity="warning">{unavailable}</Alert>}
-        {!saved && <Alert severity="error">{storageError}</Alert>}
+        {!saved && <Alert severity="error">{storageError}{refund && ' ' + unverified}</Alert>}
         {notice && <Alert severity="success">{notice}</Alert>}
         {error && <Alert severity="error">{error}</Alert>}
         {!data && online && (error

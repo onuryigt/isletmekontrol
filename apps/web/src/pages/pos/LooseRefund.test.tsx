@@ -140,3 +140,35 @@ it('önceki kasiyerin geç gelen oturum hatası yeni kasiyeri çıkarmaz', async
   ui.rerender(view('a'));
   expect(await screen.findByText('Aynı iadeyi yeniden gönder')).toBeEnabled();
 });
+
+it.each([{ amount: undefined }, { amount: 0 }, { amount: 3.5 }, { restock: undefined }, { items: [] }])(
+  'eksik bekleyen iade kaydını göndermez ve üzerine yazmaz (%#)', async bad => {
+    const { api, view } = setup();
+    const pending = { clientOpId: '32cb8745-fa0d-459a-a836-005adceb1d7a', amount: 3050, methodId: 'cash',
+      restock: false, items: [{ menuItemId: 'p', quantity: 1 }], ...bad };
+    const raw = JSON.stringify({ receipts: [], pending });
+    sessionStorage.setItem('pos:loose-refund:a', raw);
+    render(view());
+    const retry = screen.queryByText('Aynı iadeyi yeniden gönder');
+    if (retry) fireEvent.click(retry);
+    expect(api.looseRefund).not.toHaveBeenCalled();
+    expect(await screen.findByText('Çay')).toBeDisabled();
+    expect(screen.getByText(/İşlem kaydı korunamıyor/)).toBeVisible();
+    expect(sessionStorage.getItem('pos:loose-refund:a')).toBe(raw);
+  },
+);
+
+it.each([{ action: 'REFUND', amount: 3051 }, { action: 'DISCOUNT', amount: 3050 }])(
+  'farklı işlem ya da tutar için yönetici onayı açmaz (%#)', async request => {
+    const { api, view } = setup();
+    api.looseRefund.mockRejectedValueOnce(new ApiError(403, 'Onay', 'POS_APPROVAL_REQUIRED', {
+      ...request, actionLabel: 'İade', reasons: ['LIMIT'], approvers: [{ membershipId: 'm', name: 'Deniz' }],
+    }));
+    render(view());
+    await submit();
+    expect(screen.queryByText('Onayla')).toBeNull();
+    expect(screen.getByText(/İade doğrulanamadı/)).toBeVisible();
+    expect(screen.getByText('Aynı iadeyi yeniden gönder')).toBeEnabled();
+    expect(api.looseRefund).toHaveBeenCalledTimes(1);
+  },
+);
