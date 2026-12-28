@@ -94,7 +94,7 @@ export function WasteDialog({ scope, api, settings, online, onFatal, onClose }: 
         const request = approvalRequest(err);
         if (request && !pin) { setApproval(request); return; }
         if (onFatal?.(err)) { setApproval(undefined); return; }
-        if (pin && rejected(err)) throw err;
+        if (pin && (rejected(err) || (err instanceof ApiError && err.code === 'POS_PIN_LOCKED'))) throw err;
         setApproval(undefined);
         if (rejected(err)) {
           setRows(body.items);

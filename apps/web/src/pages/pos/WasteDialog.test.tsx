@@ -60,11 +60,12 @@ it('kesintide menü almaz, işlem göndermez', () => {
   expect(api.menu).not.toHaveBeenCalled();
   expect(api.waste).not.toHaveBeenCalled();
 });
-it('PIN onayı yereldir, işlem kimliği korunur, PIN kaydedilmez', async () => {
+it.each([false, true])('PIN onayı yereldir, işlem kimliği korunur, PIN kaydedilmez (kilit: %s)', async locked => {
   const { api, view } = setup();
   api.waste.mockRejectedValueOnce(new ApiError(403, 'Onay', 'POS_APPROVAL_REQUIRED', {
-    action: 'WASTE', actionLabel: 'Zayi', amount: 5000, reasons: ['LIMIT'], approvers: [{ membershipId: 'm', name: 'Deniz' }],
+    action: 'WASTE', actionLabel: 'Zayi', amount: 5000, reasons: ['LIMIT'], approvers: [{ membershipId: 'm', name: 'Deniz' }, { membershipId: 'n', name: 'Ece' }],
   }));
+  if (locked) api.waste.mockRejectedValueOnce(new ApiError(423, 'Kilitli', 'POS_PIN_LOCKED'));
   render(view());
   await submit();
   fireEvent.click(await screen.findByRole('radio', { name: 'Deniz' }));
@@ -74,6 +75,14 @@ it('PIN onayı yereldir, işlem kimliği korunur, PIN kaydedilmez', async () => 
   await waitFor(() => expect(api.waste).toHaveBeenCalledTimes(2));
   expect(api.waste.mock.calls[1]).toEqual([api.waste.mock.calls[0][0], {membershipId:'m', pin:'1234'}]);
   expect(sessionStorage.getItem('pos:waste:a')).not.toContain('"pin"');
+  if (locked) {
+    expect(await screen.findByRole('radio', { name: 'Deniz (PIN kilitli)' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('radio', { name: 'Ece' }));
+    for (const digit of '5678') fireEvent.click(screen.getByRole('button', { name: digit }));
+    fireEvent.click(screen.getByText('Onayla'));
+    await screen.findByText('Geri al');
+    expect(api.waste.mock.calls[2]).toEqual([api.waste.mock.calls[0][0], { membershipId: 'n', pin: '5678' }]);
+  }
 });
 
 it('açık fiyatlı üründe birim fiyatı kuruş olarak gönderir', async () => {
