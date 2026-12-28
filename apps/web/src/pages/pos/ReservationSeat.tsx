@@ -26,11 +26,12 @@ export interface SeatRequest {
 }
 type Choice = { id: string; number: number; tableId: string; hidden?: boolean };
 
-export function ReservationSeat({ api, tableId, summary, current, multi, onFatal, onClose, onOpen }: {
+export function ReservationSeat({ api, tableId, summary, current, hasVisibleTicket, multi, onFatal, onClose, onOpen }: {
   api: PosApi['reservationSeat'];
   tableId: string;
   summary: NonNullable<FloorTable['reservation']>;
   current: FloorTable['reservation'];
+  hasVisibleTicket: boolean;
   multi: boolean;
   onFatal(err: unknown): boolean;
   onClose(): void;
@@ -107,12 +108,16 @@ export function ReservationSeat({ api, tableId, summary, current, multi, onFatal
     }
   }
 
+  const warning = retry && hasVisibleTicket
+    ? t('Yanıt alınamadı. Masada açık adisyon var. Tekrar işlem yapmadan önce masayı kontrol edin.',
+      'No response. An open ticket exists. Check the table before trying again.')
+    : changed;
   const title = t('Rezervasyon', 'Reservation');
   return <Dialog open aria-label={title} fullWidth maxWidth="xs" onClose={busy ? undefined : onClose}>
     <DialogTitle>{title}</DialogTitle>
     <DialogContent dividers>
       <Stack spacing={2}>
-        {stale || invalidated ? busy ? <LinearProgress /> : <Alert severity="warning">{changed}</Alert> : <>
+        {stale || invalidated ? busy ? <LinearProgress /> : <Alert severity="warning">{warning}</Alert> : <>
           {(busy || (!row && !problem)) && <LinearProgress />}
           {row && <>
             <Typography variant="h6">{row.name} · {row.partySize} {t('kişi', 'guests')}</Typography>

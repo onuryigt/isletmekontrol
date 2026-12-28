@@ -939,12 +939,44 @@ describe('rezervasyondan oturtma', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Misafiri oturt' })).toBeNull(), { timeout: 2500 });
     expect(screen.queryByText(/Deniz/)).toBeNull();
     expect(api.find('POST', post)).toHaveLength(0);
+    if (change === 'iptal') {
+      // Aynı özet geri gelse bile eski onay artık geçerli değil.
+      const seatButton = () => document.querySelector('[aria-label="Masa 1 · Misafiri oturt"]');
+      expect(seatButton()).toBeNull();
+      current = reservation;
+      live.push('floor', { type: 'floor' });
+      await waitFor(() => expect(seatButton()).not.toBeNull(), { timeout: 2500 });
+      expect(screen.getByText('Rezervasyon değişti. Masa planını yenileyin.')).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Misafiri oturt' })).toBeNull();
+    }
     if (change === 'kesinti') {
       network.down = false;
       fireEvent(window, new Event('online'));
       expect(await screen.findByRole('button', { name: 'Masa 1 · Misafiri oturt' })).toBeVisible();
       expect(screen.queryByRole('dialog', { name: 'Rezervasyon' })).toBeNull();
     }
+  });
+
+  it.each([false, true])('yanıt kaybolunca yalnız görünür hesaba yönlendirir (gizli %s)', async hidden => {
+    const live = liveChannel();
+    const cfg = cfgOf({ startPage: 'TABLES' });
+    cfg.can = { ...cfg.can!, reservation: true };
+    let current = table({ reservation });
+    const api = renderPos(baseRoutes(cfg, () => floorOf([current]), {
+      [get]: detail,
+      ['POST ' + post]: () => reply(503, { message: 'Yanıt alınamadı' }),
+    }), live);
+    await start();
+    await userEvent.click(await confirm());
+    await screen.findByRole('button', { name: 'Tekrar dene' });
+    current = table({ state: 'OPEN', reservation: null, tickets: [
+      { ...(ticketOf() as unknown as FloorTable['tickets'][number]), hidden },
+    ] });
+    live.push('floor', { type: 'floor' });
+    expect(await screen.findByText(hidden ? 'Rezervasyon değişti. Masa planını yenileyin.'
+      : 'Yanıt alınamadı. Masada açık adisyon var. Tekrar işlem yapmadan önce masayı kontrol edin.', {}, { timeout: 2500 })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Tekrar dene' })).toBeNull();
+    expect(api.find('POST', post)).toHaveLength(1);
   });
 
   it('kendi oturtma işleminin salon bildirimi yanıttan önce gelince adisyonu bir kez açar', async () => {

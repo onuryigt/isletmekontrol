@@ -614,6 +614,7 @@ export function TerminalApp({
       </ServiceNotices>
       {canSeat && seating?.owner === owner && seating.table.reservation && (
         <ReservationSeat api={api.reservationSeat} tableId={seating.table.id} summary={seating.table.reservation}
+          hasVisibleTicket={!!currentSeat?.tickets.some(ticket => !ticket.hidden)}
           current={currentSeat?.state === 'DIRTY' ? null : currentSeat?.reservation}
           multi={settings.multiTicket} onFatal={onFatal}
           onClose={() => { setSeating(null); void floor.refresh(); }}
