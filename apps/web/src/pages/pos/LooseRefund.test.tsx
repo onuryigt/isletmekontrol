@@ -20,9 +20,10 @@ function setup() {
     looseRefund: vi.fn().mockResolvedValue(result), waste: vi.fn(),
   };
   const search = vi.fn();
-  const view = (scope = 'a', online = true) => <WasteDialog refund key={scope} api={api as unknown as PosApi}
+  const fatal = vi.fn(() => true);
+  const view = (scope = 'a', online = true) => <WasteDialog refund onFatal={fatal} api={api as unknown as PosApi}
     settings={{ looseRefund: true } as PosSettingsValues} scope={scope} online={online} onSearch={search} onClose={vi.fn()} />;
-  return { api, view, search };
+  return { api, view, search, fatal };
 }
 async function submit() {
   fireEvent.click(await screen.findByText('Çay'));
@@ -96,4 +97,46 @@ it('yerel onayı aynı işlemle ister, PIN saklamaz ve stoğa dönüşü doğrul
   expect(api.looseRefund.mock.calls[0][0].restock).toBe(true);
   expect(api.looseRefund.mock.calls[1]).toEqual([api.looseRefund.mock.calls[0][0], { membershipId: 'm', pin: '1234' }]);
   expect(sessionStorage.getItem('pos:loose-refund:a')).not.toContain('"pin"');
+});
+
+it('eski oturumun geciken yanıtı sonraki bekleyen iadeyi silemez', async () => {
+  const { api, view } = setup();
+  let finish!: (receipt: typeof result) => void;
+  api.looseRefund.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValueOnce({ ...result, duplicate: true })
+    .mockRejectedValueOnce(new TypeError());
+  const ui = render(view());
+  await submit();
+  ui.rerender(view('b'));
+  await screen.findByText('Çay');
+  expect(screen.queryByText('Aynı iadeyi yeniden gönder')).toBeNull();
+  ui.rerender(view('a'));
+  fireEvent.click(await screen.findByText('Aynı iadeyi yeniden gönder'));
+  await screen.findByText(/Tekrar ödeme yapmayın/);
+  await submit();
+  await screen.findByText('Aynı iadeyi yeniden gönder');
+  const next = api.looseRefund.mock.calls[2][0];
+  expect(next.clientOpId).not.toBe(api.looseRefund.mock.calls[0][0].clientOpId);
+  await act(async () => { finish(result); });
+  expect(JSON.parse(sessionStorage.getItem('pos:loose-refund:a')!).pending).toEqual(next);
+  ui.unmount();
+  render(view('a'));
+  fireEvent.click(await screen.findByText('Aynı iadeyi yeniden gönder'));
+  await screen.findByText(/İade kaydedildi/);
+  expect(api.looseRefund.mock.calls[3][0]).toEqual(next);
+});
+
+it('önceki kasiyerin geç gelen oturum hatası yeni kasiyeri çıkarmaz', async () => {
+  const { api, view, fatal } = setup();
+  let expire!: (err: ApiError) => void;
+  api.looseRefund.mockImplementationOnce(() => new Promise((_, reject) => { expire = reject; }));
+  const ui = render(view());
+  await submit();
+  ui.rerender(view('b'));
+  await screen.findByText('Çay');
+  await act(async () => { expire(new ApiError(401, 'Oturum bitti', 'POS_SESSION_REQUIRED')); });
+  expect(fatal).not.toHaveBeenCalled();
+  expect(screen.queryByText('Aynı iadeyi yeniden gönder')).toBeNull();
+  ui.rerender(view('a'));
+  expect(await screen.findByText('Aynı iadeyi yeniden gönder')).toBeEnabled();
 });

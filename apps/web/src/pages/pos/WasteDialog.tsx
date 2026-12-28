@@ -1,5 +1,5 @@
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Typography } from '@mui/material';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { ApiError } from '../../api/client';
 import { searchKey } from '../../lib/searchKey';
@@ -32,7 +32,11 @@ function restore(key: string): Saved {
   return { ...data, receipts: data.receipts.filter(r => r.ticketId === data.undo?.ticketId || Date.parse(r.undoUntil) > Date.now()) };
 }
 
-export function WasteDialog({ refund = false, onSearch, scope, api, settings, online, onFatal, onClose }: Props) {
+export function WasteDialog(props: Props) {
+  return <EntryDialog key={(props.refund ? 'refund:' : 'waste:') + props.scope} {...props} />;
+}
+
+function EntryDialog({ refund = false, onSearch, scope, api, settings, online, onFatal, onClose }: Props) {
   const { t } = useLanguage();
   const key = (refund ? 'pos:loose-refund:' : 'pos:waste:') + scope;
   const [amountText, setAmount] = useState('');
@@ -54,6 +58,13 @@ export function WasteDialog({ refund = false, onSearch, scope, api, settings, on
   const [error, fail] = useState('');
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
+  // Eski kasiyerin gecikmiş yanıtı yeni işlemi silmesin veya yeni oturumu kapatmasın.
+  // Kapanan penceredeki istek aynı işlem kimliğiyle doğrulanana dek bekler.
+  const active = useRef(false);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
   const [notice, notify] = useState('');
   const [confirmUndo, setUndo] = useState<string>();
   useEffect(() => {
@@ -107,7 +118,7 @@ export function WasteDialog({ refund = false, onSearch, scope, api, settings, on
   }
   async function send(body: WasteBody | LooseRefundBody, pin?: { membershipId: string; pin: string }) {
     if (refund !== ('methodId' in body)) { fail(storageError); return; }
-    if (!online || !saved || sending.current || saved.undo) return;
+    if (!active.current || !online || !saved || sending.current || saved.undo) return;
     sending.current = true;
     setBusy(true);
     fail('');
@@ -119,6 +130,7 @@ export function WasteDialog({ refund = false, onSearch, scope, api, settings, on
       try {
         if ('methodId' in body) {
           const receipt = await api.looseRefund(body, pin);
+          if (!active.current) return;
           const payment = receipt?.payments?.[0];
           setApproval(undefined);
           if (!receipt?.refundId || !receipt.ticketId || receipt.amount !== body.amount ||
@@ -135,8 +147,9 @@ export function WasteDialog({ refund = false, onSearch, scope, api, settings, on
           return;
         }
         result = await api.waste(body, pin);
-      }
-      catch (err) {
+        if (!active.current) return;
+      } catch (err) {
+        if (!active.current) return;
         const request = approvalRequest(err);
         if (request && !pin) { setApproval(request); return; }
         if (onFatal?.(err)) { setApproval(undefined); return; }
@@ -156,7 +169,7 @@ export function WasteDialog({ refund = false, onSearch, scope, api, settings, on
     } finally { sending.current = false; setBusy(false); }
   }
   async function undo(ticketId: string) {
-    if (!online || !saved || sending.current || saved.pending) return;
+    if (!active.current || !online || !saved || sending.current || saved.pending) return;
     const op = saved.undo ?? { ticketId, clientOpId: newOpId() };
     sending.current = true;
     setBusy(true);
@@ -166,10 +179,11 @@ export function WasteDialog({ refund = false, onSearch, scope, api, settings, on
     try {
       if (!persist({ receipts: saved.receipts, undo: op })) return;
       await api.undoWaste(op.ticketId, op.clientOpId);
+      if (!active.current) return;
       persist({ receipts: saved.receipts.filter(r => r.ticketId !== op.ticketId) });
       notify(t('Zayi geri alındı', 'Waste reversed'));
     } catch (err) {
-      if (onFatal?.(err)) return;
+      if (!active.current || onFatal?.(err)) return;
       if (rejected(err)) {
         persist({ receipts: saved.receipts });
         fail(opsErrorText(err));
