@@ -300,9 +300,9 @@ describe('Şube menüsü için yapay zekâ taslağı', () => {
     mock.mockRejectedValueOnce(new Error('mock-secret'));
     await expect(api.extract(access, id, input)).rejects.not.toThrow('mock-secret');
     mock.mockImplementation(() => Response.json(output([])));
-    for (let i = 0; i < 11; i++) await api.extract(access, id, input);
+    for (let i = 0; i < 59; i++) await api.extract(access, id, input);
     await expect(api.extract({ ...access, userId: 'other' } as Access, id, input)).rejects.toMatchObject({ status: 429 });
-    expect(mock).toHaveBeenCalledTimes(12);
+    expect(mock).toHaveBeenCalledTimes(60);
   });
 
   it('şube kapsamında AI_USE veya AI_MANAGE ve aktif modül gerekir', async () => {
