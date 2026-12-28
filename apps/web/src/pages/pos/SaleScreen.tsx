@@ -203,7 +203,14 @@ export function SaleScreen({
   // POS-4b: ADD_ITEM yanıtında ürünü kapsayan elle kampanyalar varsa "Kampanya seçiniz" (bkz. opsCtl.offerCampaigns).
   const onResultRef = useRef<(cmd: TicketCommand, res: TicketResult) => void>(() => undefined);
   const ticketOpts = useMemo(() => ({ ...(retryDelays ? { retryDelays } : {}), onResult: (cmd: TicketCommand, res: TicketResult) => onResultRef.current(cmd, res), onLocalPrint: (text: string) => setNotice({ severity: 'warning', text }) }), [retryDelays]);
-  const ticket = useTicket(api, itemMap, ticketOpts, groupMap, initialTicket);
+  const catalog = useMemo(() => {
+    if (!baseMenu || (!baseMenu.typePrices?.length && !baseMenu.areaPrices?.length)) return undefined;
+    return { areaId, menu: { ...baseMenu,
+      items: localize(baseMenu.items, language).map(item => localizeSlots(item, language)),
+      optionGroups: localizeGroups(baseMenu.optionGroups, language),
+    } };
+  }, [baseMenu, areaId, language]);
+  const ticket = useTicket(api, itemMap, ticketOpts, groupMap, initialTicket, catalog);
   const view = ticket.view;
   const lines = view?.lines ?? NO_LINES;
 
@@ -335,7 +342,7 @@ export function SaleScreen({
   const tableMode = !!ticket.server?.tableId;
   // Bekleyen hesaba geçişte eski kanalın fiyatlarıyla bir kare bile gösterme.
   const tableId = ticket.server?.tableId ?? null;
-  const typeName = ticket.server?.typeName ?? null;
+  const typeName = (view ?? ticket.server)?.typeName ?? null;
   if (place.tableId !== tableId || place.typeName !== typeName) setPlace({ tableId, typeName });
   const occupied = ticket.busy || (ticket.server?.status === 'OPEN' && !!lines.length);
   useEffect(() => { onOccupied?.(occupied); }, [occupied, onOccupied]);

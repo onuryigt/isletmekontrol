@@ -1053,7 +1053,7 @@ export type TicketCommand =
   | ({ type: 'PAY'; paymentMethodId: string; amount?: number; tendered?: number } & PayFields & ReasonFields & Approval)
   | { type: 'DISCARD' }
   // ---- POS-3 ----
-  | { type: 'SET_INFO'; guestCount?: number | null; customerName?: string | null }
+  | { type: 'SET_INFO'; typeName?: string | null; guestCount?: number | null; customerName?: string | null }
   | { type: 'SET_WAITER' | 'SET_WAITER_HANDOVER'; membershipId: string }
   | { type: 'SET_STAGE'; stage: 'ORDERING' | 'BILL' | 'PAYING' }
   // ---- POS-4 (bkz. lib/posTicketOps.ts) ----

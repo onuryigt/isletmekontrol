@@ -135,7 +135,7 @@ export interface HubLinkDeps {
   localTicket: (e: OutboxEntry) => Ticket & { tempNumber?: number };
   itemName: (id: string) => string | undefined;
   /** Ana kasa: kendi menü paketi (başka cihazın kalemlerini tamamlamak için; yoksa yalın). */
-  menu?: (table: boolean) => HubMenu | undefined;
+  menu?: (table: boolean, tableId?: string | null) => HubMenu | undefined;
   /** Ana kasa: eşitleyicinin bildiği geçici kalem → sunucu kalemi. */
   lineAlias?: (tmp: string) => string | undefined;
   /** İstemci: ana kasa kaydı reddetti (kalıcı, görünür kayıt). */
@@ -497,7 +497,7 @@ export class HubLink {
     const open = entries.find((e) => e.kind === 'OPEN');
     const base = this.d.knownTicket(id) ?? (open ? this.d.localTicket(open) : undefined);
     if (!base) return null;
-    const menu = this.d.menu?.(!!base.tableId);
+    const menu = this.d.menu?.(!!base.tableId, base.tableId);
     const view = hubView(base, entries.filter((e) => e.kind === 'COMMAND'), this.d.itemName, menu);
     if (view.open && requiresOnlinePrice(menu?.pricing)) {
       view.ticket.priceIncomplete = true;
@@ -721,7 +721,7 @@ export class HubLink {
     if (!base) return nothing;
     // Bu gönderimden önceki kayıtlarla adisyon: önceki gönderimlerin kalemleri basılmış sayılır.
     const before = all.filter((x) => x.kind === 'COMMAND' && x.opId !== e.opId && (!stored || x.seq < stored.seq));
-    const view = hubView(base, before, this.d.itemName, this.d.menu?.(!!base.tableId));
+    const view = hubView(base, before, this.d.itemName, this.d.menu?.(!!base.tableId, base.tableId));
     const only = cmd.lineIds?.length ? new Set(cmd.lineIds) : null;
     // Sunucudaki kalemlerin mutfak durumu bilinmez (§22): yalnız kesintide eklenenler.
     const fresh = view.ticket.lines.filter((l) => !l.sent && isTmpLine(l.id) && (!only || only.has(l.id))).map(kitchenLine);
@@ -848,7 +848,7 @@ export class HubLink {
     const who = [e.origin?.terminalName, e.staffName].filter(Boolean).join(' · ');
     if (!base) return release({ by: 'none', done: true, marks: [], missed: [] });
     const before = all.filter((x) => x.kind === 'COMMAND' && x.seq < e.seq);
-    const view = hubView(base, before, this.d.itemName, this.d.menu?.(!!base.tableId));
+    const view = hubView(base, before, this.d.itemName, this.d.menu?.(!!base.tableId, base.tableId));
     // Fiyatı bilemeyen ana kasa tahminî fiş basmasın. Bulut eşitlemesinde kesin tutar kullanılacak.
     if (view.ticket.priceIncomplete) return release({ by: 'none', done: true, marks: [], missed: [] });
     const label = view.ticket.label;

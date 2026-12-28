@@ -1,6 +1,8 @@
 import type { SalePackage } from '../../lib/pos';
 import type { FloorView } from '../../lib/posFloor';
 
+export interface PriceCatalog { menu: SalePackage; areaId?: string }
+
 export function tableArea(floor: FloorView | null | undefined, tableId: string | null) {
   return tableId ? floor?.areas.find(area => area.tables.some(table => table.id === tableId))?.id : undefined;
 }

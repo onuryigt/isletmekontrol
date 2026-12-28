@@ -1,3 +1,4 @@
+import type { PriceCatalog } from '../../ticketPrices';
 import { unapplied, uncertainAdd } from '../../appliedOps';
 import { appliedIds, dropsLimited, evaluateAutomatic, type PriceRules } from '../../automaticPricing';
 /**
@@ -32,6 +33,7 @@ export const pendingLineId = (opId: string) => `tmp-${opId}`;
  */
 /** Ana kasanın kendi menü paketi (başka cihazın eklediği kalemi tamamlamak için). */
 export interface HubMenu {
+  catalog?: PriceCatalog;
   pricing?: PriceRules | null;
   items: ReadonlyMap<string, SaleItem>;
   groups: ReadonlyMap<string, SaleOptionGroup>;
@@ -127,7 +129,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
   const projected = canProject && entries.length ? applyOptimistic(base, entries.flatMap(e => {
     const cmd = ticketCommand(e);
     return cmd ? [{ cmd, opId: e.opId, createdAt: e.createdAt, queued: true, outbox: true, closes: !!e.closes }] : [];
-  }), menu.items, menu.groups, menu.pricing) : null;
+  }), menu.items, menu.groups, menu.pricing, menu.catalog) : null;
   if (projected) base = projected;
   const edits = projected ? [] : entries;
   const addedAt = new Map(base.lines.map(l => [l.id, l.orderedAt ?? l.createdAt]));
@@ -166,6 +168,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     const c = e.cmd;
     if (c?.type !== 'PAY') paymentBalance = undefined;
     if (!c) continue;
+    if (c.type === 'SET_INFO' && c.typeName !== undefined) base = { ...base, typeName: c.typeName };
     if (c.type === 'SET_INFO' && c.guestCount !== undefined) {
       base = { ...base, guestCount: c.guestCount as number | null };
     } else if (c.type === 'SET_CUSTOMER') {
@@ -239,6 +242,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     ...(promotionIds.length ? { promotionIds } : {}),
     ...(promotionsAt ? { promotionsAt } : {}),
     orderType: base.orderType,
+    ...(base.typeName !== undefined ? { typeName: base.typeName } : {}),
     ...(manual ? { manualPromotion: true } : {}),
     id: base.id,
     tableId: base.tableId ?? null,
@@ -359,6 +363,7 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
     ...(adjustedAdds.length ? { hubAdjustedAdds: adjustedAdds } : {}),
     status: 'OPEN',
     version: 0,
+    typeName: h.typeName ?? null,
     orderType: h.orderType ?? (h.tableId ? 'DINE_IN' : 'TAKEAWAY'),
     ...(h.promotionsAt ? { promotionsAt: h.promotionsAt } : {}),
     ...(Array.isArray(h.promotionIds) ? { hubPromotionIds: h.promotionIds } : {}),

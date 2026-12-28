@@ -1,3 +1,4 @@
+import { tableArea } from '../ticketPrices';
 import { APP_HEADERS } from '../../../config';
 import { paymentProof, transferredPaymentProof } from './paymentProof';
 import { externalRecord, type RecordOptions } from './externalReview';
@@ -542,7 +543,11 @@ export class OfflineRuntime {
       knownTickets: () => this.engine.knownTickets(),
       localTicket: (e) => this.localTicket(e),
       itemName: (id) => this.itemNames.get(id),
-      menu: table => this.hubMenu(table),
+      menu: (table, id) => {
+        const cached = this.hubMenu(table);
+        if (!cached?.catalog || !id) return cached;
+        return { ...cached, catalog: { ...cached.catalog, areaId: tableArea(this.snapshots.peek('floor'), id) } };
+      },
       lineAlias: (tmp) => {
         const real = this.engine.alias(tmp);
         return real === tmp ? undefined : real;
@@ -960,7 +965,9 @@ export class OfflineRuntime {
     const revision = cachedMenuRevision();
     if (this.menuCache && this.menuCache.table === table && this.menuCache.revision === revision && n - this.menuCache.at < 30_000) return this.menuCache.menu;
     const pkg = readCachedPackage(this.terminalId, table ? 'DINE_IN' : 'TAKEAWAY');
-    const menu: HubMenu | undefined = pkg || this.pricing ? { pricing: this.pricing, items: new Map((pkg?.items ?? []).map(i => [i.id, i])), groups: new Map((pkg?.optionGroups ?? []).map(g => [g.id, g])) } : undefined;
+    const menu: HubMenu | undefined = pkg || this.pricing ? {
+      catalog: pkg && (pkg.areaPrices?.length || pkg.typePrices?.length) ? { menu: pkg } : undefined,
+      pricing: this.pricing, items: new Map((pkg?.items ?? []).map(i => [i.id, i])), groups: new Map((pkg?.optionGroups ?? []).map(g => [g.id, g])) } : undefined;
     this.menuCache = { revision, table, at: n, menu };
     return menu;
   }
