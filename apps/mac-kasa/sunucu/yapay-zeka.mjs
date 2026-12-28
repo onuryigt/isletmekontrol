@@ -26,7 +26,7 @@ export function yapayZeka(anahtar) {
 const DEGIL = /audio|realtime|tts|transcribe|image|search|codex|instruct|embedding|deep-research|computer|live|robotics|veo|imagen|-pro$|-pro-\d{4}/;
 const EN_COK = 15;
 const UCUZ = /mini|nano|lite|flash|haiku/;
-const baslik = (id) => id.replace(/^gpt-/, 'GPT-').replace(/(?<=\d)-(mini|nano)$/, ' $1');
+const baslik = (id) => id.replace(/^gpt-/, 'GPT-').replace(/-([a-z]+)/g, (_, k) => ' ' + (UCUZ.test(k) ? k : k[0].toUpperCase() + k.slice(1)));
 
 const LISTE = {
   openai: {
