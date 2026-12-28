@@ -236,13 +236,14 @@ describe('ürün detay sayfası (D1-6)', () => {
 
   it('paket fiyatını şubeye göre gösterir, boş kayıtta şube fiyatına döner', async () => {
     const user = userEvent.setup();
-    const product = item({ openPrice: true, deliveryPrices: [{ branchId: BRANCH_ID, price: 9250 }] });
+    const product = item({ openPrice: true, saleWindow: { from: '07:00', to: '11:00', days: [1, 6] }, deliveryPrices: [{ branchId: BRANCH_ID, price: 9250 }] });
     const { api } = renderApp(`${PATH}/urun/${LATTE}`, {
       ...signedIn,
       routes: routes({ 'GET /pos/menu': menu({ items: [product] }), [`PATCH /pos/menu/items/${LATTE}`]: product }),
     });
     expect(await screen.findByText(/Kadıköy · ₺92,50/)).toBeInTheDocument();
     expect(screen.getByText('Satış sırasında sorulur')).toBeInTheDocument();
+    expect(screen.getByText('Pzt, Cmt · 07:00–11:00')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Düzenle' }));
     const dialog = await screen.findByRole('dialog', { name: 'Ürünü düzenle' });
     const input = within(dialog).getByLabelText('Paket servis fiyatı (TL)');

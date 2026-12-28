@@ -67,6 +67,7 @@ import { type FormEvent, type ReactNode, useMemo, useRef, useState } from 'react
 import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
 
 import { BarcodeConflicts, CloseForm, useArchiveConfirm, useCatalogSettings } from './CatalogSettings';
+import { SaleWindowField, saleWindowDraft, saleWindowOf, saleWindowProblem } from './SaleWindowField';
 import { StockLinkDialog } from './StockLinkDialog';
 import { useAccess } from '../../../lib/session';
 import { can } from '../../../lib/permissions';
@@ -1601,6 +1602,7 @@ export function ItemDialog({
   const [splitUnits, setSplitUnits] = useState(item?.splitOptionsPerUnit ?? false);
   // ---- POS-4 ----
   const [openPrice, setOpenPrice] = useState(item?.openPrice ?? false);
+  const [saleWindow, setSaleWindow] = useState(() => saleWindowDraft(item?.saleWindow));
   const [singleLine, setSingleLine] = useState(item?.printAsSingleLine ?? false);
   const [slots, setSlots] = useState<SlotLink[]>(item?.setSlots ?? []);
   const [tried, setTried] = useState(false);
@@ -1701,6 +1703,8 @@ export function ItemDialog({
     if (kcal !== null && !(Number.isInteger(kcal) && kcal >= 0 && kcal <= 20_000)) return setProblem(translate('Kaloriyi 0–20.000 arasında tam sayı olarak yazın ya da boş bırakın.'));
     const prepMinutes = prep ? Number(prep) : null;
     if (prepMinutes !== null && (prepMinutes < 1 || prepMinutes > 600)) return setProblem(translate('Hazırlama süresi 1 ile 600 dakika arasında olmalı.'));
+    const windowProblem = saleWindowProblem(saleWindow);
+    if (windowProblem) return setProblem(windowProblem);
     const fields: Record<string, string | null> = {};
     for (const f of itemFields) {
       const v = fieldPayload(f.kind, fieldValues[f.id] ?? '');
@@ -1754,6 +1758,8 @@ export function ItemDialog({
     // POS-2b: adet boyunca dağıt (ürün), fişte tek satır (menü ürünü).
     if (!isSet && splitUnits !== (item?.splitOptionsPerUnit ?? false)) body.splitOptionsPerUnit = splitUnits;
     if (isSet && singleLine !== (item?.printAsSingleLine ?? false)) body.printAsSingleLine = singleLine;
+    const nextWindow = saleWindowOf(saleWindow);
+    if (JSON.stringify(nextWindow) !== JSON.stringify(saleWindowOf(saleWindowDraft(item?.saleWindow)))) body.saleWindow = nextWindow;
     // POS-4: açık fiyat yalnız tekil üründe anlamlı.
     if (!isSet && openPrice !== (item?.openPrice ?? false)) body.openPrice = openPrice;
     if (item) {
@@ -1990,6 +1996,7 @@ export function ItemDialog({
                 </Typography>
               </Box>
             ) : null}
+            <SaleWindowField value={saleWindow} onChange={setSaleWindow} />
             {!isSet ? (
               <Box>
                 <FormControlLabel
