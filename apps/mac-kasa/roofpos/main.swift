@@ -79,7 +79,8 @@ final class Uygulama: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKU
     let sekme = NSSegmentedControl(labels: ["Kasa", "Yönetim paneli"], trackingMode: .selectOne, target: nil, action: nil)
     let yazicilarDugme = NSButton(title: "Yazıcılar", target: nil, action: nil)
     let postaDugme = NSButton(title: "Gelen kutusu", target: nil, action: nil), aiDugme = NSButton(title: "Yapay zekâ", target: nil, action: nil)
-    var kasa: WKWebView!, panel: WKWebView!, secim: NSView?
+    let isletme = NSPopUpButton(), karsilama = NSStackView()
+    var kasa: WKWebView!, panel: WKWebView!, secim: NSView?, kodla = false
     var bicim: Bicim?, sunucu: Surec?, kopru: Surec?, hazir: [String: Any]?
     var anahtar: String?, zaman: Timer?, kapaniyor = false, uyanik: NSObjectProtocol?
     var posta: NSWindow?, ekler: [NSWindow] = [], indirmeler: [WKDownload: URL] = [:]
@@ -89,10 +90,17 @@ final class Uygulama: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKU
     let destek = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Roof POS", isDirectory: true)
 
     var yerelKapi: Int { bicim == .yeni ? 34193 : 34190 }
-    var kasaKok: String { bicim == .canli ? "https://pos.roofpos.com" : "http://127.0.0.1:\(yerelKapi)" }
+    // "Bu cihazı terminal yap" kasa anahtarını panelin adresine yazar; o zaman kasa da o adresten açılır.
+    var kasaKok: String { bicim == .canli ? "https://\(UserDefaults.standard.bool(forKey: "canliKasaPanelde") ? "app" : "pos").roofpos.com" : "http://127.0.0.1:\(yerelKapi)" }
     var panelKok: String { bicim == .canli ? "https://app.roofpos.com" : "http://127.0.0.1:\(yerelKapi)" }
     var kasaYolu: String { bicim == .deneme ? "/deneme" : bicim == .yeni ? "/kurulum-kasa" : "/satis" }
     var panelYolu: String { bicim == .deneme ? "/deneme-panel" : bicim == .yeni ? "/kurulum-panel" : "/panel" }
+
+    /// Kasa daha önce eşlendi mi? Kasa sayfası yüklenince gerçek duruma göre düzelir.
+    var eslesti: Bool {
+        get { bicim == .deneme || UserDefaults.standard.bool(forKey: (bicim?.rawValue ?? "") + "Eslesti") }
+        set { if let b = bicim { UserDefaults.standard.set(newValue, forKey: b.rawValue + "Eslesti") } }
+    }
 
     // MARK: açılış ve kapanış
 
@@ -117,7 +125,7 @@ final class Uygulama: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKU
         let tam = oge("Tam Ekran", #selector(NSWindow.toggleFullScreen(_:)), "f"); tam.keyEquivalentModifierMask = [.command, .control]
         ekle("Roof POS", [oge("Roof POS Hakkında", #selector(NSApplication.orderFrontStandardAboutPanel(_:))), .separator(),
                           oge("Roof POS'u Gizle", #selector(NSApplication.hide(_:)), "h"), .separator(), oge("Roof POS'tan Çık", #selector(NSApplication.terminate(_:)), "q")])
-        ekle("İşletme", [oge("Örnek işletmeyi aç", #selector(denemeAc)), oge("Sıfırdan kurduğum işletmeyi aç", #selector(yeniAc)), oge("roofpos.com hesabını aç", #selector(canliAc)), .separator(),
+        ekle("İşletme", [oge("Sıfırdan işletme kur ya da kurduğunu aç", #selector(yeniAc)), oge("Örnek işletme", #selector(denemeAc)), oge("roofpos.com hesabım", #selector(canliAc)), .separator(),
                          oge("Yapay zekâ anahtarı…", #selector(aiAnahtari)), oge("Bu Mac'teki işletmeyi sıfırla…", #selector(sifirla)), oge("Kayıt klasörünü göster", #selector(klasorGoster))])
         let ileri = oge("Yinele", Selector(("redo:")), "Z")
         ekle("Düzen", [oge("Geri Al", Selector(("undo:")), "z"), ileri, .separator(), oge("Kes", #selector(NSText.cut(_:)), "x"), oge("Kopyala", #selector(NSText.copy(_:)), "c"),
@@ -136,9 +144,12 @@ final class Uygulama: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKU
         postaDugme.target = self; postaDugme.action = #selector(postaGoster)
         aiDugme.target = self; aiDugme.action = #selector(aiAnahtari)
         let yenileDugme = NSButton(title: "Yenile", target: self, action: #selector(yenile))
-        bilgi.textColor = .secondaryLabelColor; bilgi.isSelectable = true
+        isletme.addItems(withTitles: Self.isletmeler.map { $0.1 }); isletme.target = self; isletme.action = #selector(isletmeSecildi)
+        isletme.toolTip = "İşletmeyi değiştir"
+        bilgi.textColor = .secondaryLabelColor; bilgi.isSelectable = true; bilgi.lineBreakMode = .byTruncatingTail
+        bilgi.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let ara = NSView(); ara.setContentHuggingPriority(.init(1), for: .horizontal)
-        ust.setViews([sekme, yazicilarDugme, postaDugme, aiDugme, yenileDugme, ara, bilgi], in: .leading)
+        ust.setViews([isletme, sekme, yazicilarDugme, postaDugme, aiDugme, yenileDugme, ara, bilgi], in: .leading)
         ust.spacing = 10; ust.edgeInsets = NSEdgeInsets(top: 6, left: 12, bottom: 6, right: 12); ust.isHidden = true
         ust.distribution = .fill
 
@@ -153,6 +164,7 @@ final class Uygulama: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKU
         for v in [ust, govde] { v.translatesAutoresizingMaskIntoConstraints = false; icerik.addSubview(v) }
         for v in [kasa!, panel!] { v.translatesAutoresizingMaskIntoConstraints = false; v.isHidden = true; govde.addSubview(v); sar(v, govde) }
         bekleme.translatesAutoresizingMaskIntoConstraints = false; govde.addSubview(bekleme)
+        karsilamaKur()
         NSLayoutConstraint.activate([
             ust.topAnchor.constraint(equalTo: icerik.topAnchor), ust.leadingAnchor.constraint(equalTo: icerik.leadingAnchor), ust.trailingAnchor.constraint(equalTo: icerik.trailingAnchor),
             ust.heightAnchor.constraint(equalToConstant: 40),
@@ -184,6 +196,41 @@ final class Uygulama: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKU
         return w
     }
 
+    /// Eşlenmemiş cihazda Kasa sekmesi: önce kayıt ve giriş, eşleme kodu ikinci yol.
+    private func karsilamaKur() {
+        let baslik = NSTextField(labelWithString: "Kasanızı kurun"); baslik.font = .boldSystemFont(ofSize: 30)
+        func metin(_ t: String) -> NSTextField {
+            let y = NSTextField(wrappingLabelWithString: t); y.alignment = .center; y.textColor = .secondaryLabelColor
+            y.widthAnchor.constraint(equalToConstant: 440).isActive = true
+            return y
+        }
+        func dugme(_ t: String, _ s: Selector) -> NSButton {
+            let b = NSButton(title: t, target: self, action: s); b.bezelStyle = .rounded; b.controlSize = .large; b.font = .systemFont(ofSize: 16, weight: .semibold)
+            b.widthAnchor.constraint(equalToConstant: 340).isActive = true
+            return b
+        }
+        let kod = dugme("Eşleme kodum var", #selector(kodlaEsle)); kod.font = .systemFont(ofSize: 14)
+        karsilama.setViews([baslik, metin("İşletmeniz yoksa kaydolun, varsa giriş yapın."), dugme("Kayıt ol", #selector(kayitOl)), dugme("Giriş yap", #selector(girisYap)),
+                            metin("Sonra panelde Satış ekranı › Terminaller sayfasında \"Bu cihazı terminal yap\" düğmesine basın; kasa bu sekmede açılır."), kod], in: .center)
+        karsilama.orientation = .vertical; karsilama.spacing = 16; karsilama.isHidden = true
+        karsilama.setCustomSpacing(28, after: karsilama.views[4])
+        karsilama.translatesAutoresizingMaskIntoConstraints = false; govde.addSubview(karsilama)
+        NSLayoutConstraint.activate([karsilama.centerXAnchor.constraint(equalTo: govde.centerXAnchor), karsilama.centerYAnchor.constraint(equalTo: govde.centerYAnchor)])
+    }
+    @objc private func kayitOl() { panelde("/kayit") }
+    @objc private func girisYap() { panelde("/giris") }
+    /// Oturum zaten açıksa site bu yollardan panele geçer.
+    private func panelde(_ yol: String) {
+        panel.load(URLRequest(url: URL(string: panelKok + yol)!))
+        sekme.selectedSegment = 1; sekmeDegisti()
+    }
+    @objc private func kodlaEsle() { kodla = true; sekmeDegisti() }
+
+    private static let isletmeler: [(Bicim, String)] = [(.yeni, "Bu Mac'teki işletmem"), (.deneme, "Örnek işletme"), (.canli, "roofpos.com hesabım")]
+    @objc private func isletmeSecildi() {
+        switch Self.isletmeler[isletme.indexOfSelectedItem].0 { case .yeni: yeniAc(); case .deneme: denemeAc(); case .canli: canliAc() }
+    }
+
     private func secimGoster() {
         ust.isHidden = true; bekleme.isHidden = true
         let baslik = NSTextField(labelWithString: "Roof POS"); baslik.font = .boldSystemFont(ofSize: 30)
@@ -198,7 +245,7 @@ final class Uygulama: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKU
         let s = NSStackView(views: [baslik,
             kart("Sıfırdan işletme kur", "Boş başlar. Yeni müşteri gibi kaydolur; menüyü, masaları, ekibi ve yazıcıları kendiniz kurarsınız. Her şey bu Mac'te kalır.", #selector(yeniAc)),
             kart("Örnek işletme", "Hazır bir lokanta açılır. İnternet ve hesap istemez, gerçek satış ve ödeme yapılmaz.", #selector(denemeAc)),
-            kart("roofpos.com hesabım", "Kendi işletmenizin kasası açılır. İnternet ve eşleme kodu gerekir.", #selector(canliAc))])
+            kart("roofpos.com hesabım", "İnternetteki hesabınız açılır. Kayıt olun, giriş yapın ya da eşleme kodu girin.", #selector(canliAc))])
         s.orientation = .vertical; s.spacing = 30; s.translatesAutoresizingMaskIntoConstraints = false
         govde.addSubview(s)
         NSLayoutConstraint.activate([s.centerXAnchor.constraint(equalTo: govde.centerXAnchor), s.centerYAnchor.constraint(equalTo: govde.centerYAnchor)])
@@ -220,14 +267,14 @@ final class Uygulama: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKU
     }
     private func bekle(_ s: String, hata: Bool = false) {
         secim?.removeFromSuperview(); secim = nil
-        kasa.isHidden = true; panel.isHidden = true; ust.isHidden = true
+        kasa.isHidden = true; panel.isHidden = true; karsilama.isHidden = true; ust.isHidden = true
         bekleme.isHidden = false; adim.stringValue = s; tekrar.isHidden = !hata; cark.isHidden = hata
         if hata { cark.stopAnimation(nil) } else { cark.startAnimation(nil) }
     }
     @objc private func tekrarDene() { if let b = bicim { bekle("Açılıyor…"); durdur { [weak self] in self?.basla(b) } } else { secimGoster() } }
 
     private func durdur(_ sonra: @escaping () -> Void) {
-        zaman?.invalidate(); zaman = nil; anahtar = nil; hazir = nil; yaziciDurumu = [:]; denemeSonucu = [:]
+        zaman?.invalidate(); zaman = nil; anahtar = nil; hazir = nil; kodla = false; yaziciDurumu = [:]; denemeSonucu = [:]
         for v in [kasa!, panel!] { v.stopLoading(); v.loadHTMLString("", baseURL: nil) }
         ekler.forEach { $0.close() }; ekler = []
         let k = kopru, s = sunucu
@@ -265,14 +312,14 @@ final class Uygulama: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKU
         bekleme.isHidden = true; cark.stopAnimation(nil); secim?.removeFromSuperview(); secim = nil
         ust.isHidden = false
         // Kendi işletmesini kuran kişi, kasa eşlenene kadar panelden başlar.
-        sekme.selectedSegment = bicim == .yeni && !UserDefaults.standard.bool(forKey: "yeniEslesti") ? 1 : 0; sekmeDegisti()
+        sekme.selectedSegment = bicim == .yeni && !eslesti ? 1 : 0; sekmeDegisti()
+        isletme.selectItem(at: Self.isletmeler.firstIndex { $0.0 == bicim } ?? 0)
         postaDugme.isHidden = bicim != .yeni; aiDugme.isHidden = bicim != .yeni
         if bicim == .deneme, let h = hazir {
             bilgi.stringValue = "Örnek işletme   Kasa PIN \(h["pin"] as? String ?? "")   Garson PIN \(h["garsonPin"] as? String ?? "-")"
         } else if bicim == .yeni {
-            let ad = hazir?["yapayZeka"] as? String
-            bilgi.stringValue = ad.map { "Yapay zekâ: \($0)" } ?? "Yapay zekâ: örnek yanıtlar"
-        } else { bilgi.stringValue = "pos.roofpos.com" }
+            bilgi.stringValue = hazir?["yapayZeka"] as? String ?? "Örnek yanıtlar"
+        } else { bilgi.stringValue = "" }
         pencere.title = bicim == .deneme ? "Roof POS · Örnek işletme" : bicim == .yeni ? "Roof POS · Bu Mac'teki işletmem" : "Roof POS"
         ekranYukle(panel); ekranYukle(kasa)
         kopruAc()
@@ -310,10 +357,11 @@ final class Uygulama: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKU
             guard let self, hata == nil, let k = self.kopru, k.calisiyor else { return }
             var a = v as? String
             if let s = a, s.range(of: #"^ipt_[A-Za-z0-9._~+/=-]{16,400}$"#, options: .regularExpression) == nil { a = nil }
+            if self.eslesti != (a != nil), self.bicim != .deneme { self.eslesti = a != nil; self.sekmeDegisti() }
+            if a == nil { self.paneldeEslesti() }
             if a == self.anahtar { return }
             self.anahtar = a
             if self.bicim == .yeni {
-                UserDefaults.standard.set(a != nil, forKey: "yeniEslesti")
                 // "Bu cihazı terminal yap" satış ekranını panelde açar; yeri Kasa sekmesidir.
                 if a != nil, self.panel.url?.path == "/satis" {
                     self.ekranYukle(self.panel); self.ekranYukle(self.kasa)
@@ -321,6 +369,16 @@ final class Uygulama: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKU
                 }
             }
             k.yaz(["anahtar": a ?? NSNull()])
+        }
+    }
+    /// roofpos.com'da panel ve kasa ayrı adreslerdir. Kasa panelde eşlendiyse anahtar taşınmaz, kasa panelin adresinden yeniden açılır.
+    private func paneldeEslesti() {
+        guard bicim == .canli, kasaKok != panelKok, let u = panel.url, u.absoluteString.hasPrefix(panelKok + "/satis") else { return }
+        panel.evaluateJavaScript("!!localStorage.getItem('ik.pos.terminal')") { [weak self] v, _ in
+            guard let self, self.bicim == .canli, self.hazir != nil, self.kasaKok != self.panelKok, v as? Bool == true else { return }
+            UserDefaults.standard.set(true, forKey: "canliKasaPanelde"); self.eslesti = true
+            self.bekle("Kasa açılıyor…")
+            self.durdur { [weak self] in self?.basla(.canli) }
         }
     }
     private func yazicilariCiz() {
@@ -357,7 +415,8 @@ final class Uygulama: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKU
     // MARK: menü işlemleri
 
     @objc private func sekmeDegisti() {
-        kasa.isHidden = sekme.selectedSegment != 0; panel.isHidden = sekme.selectedSegment != 1
+        let kurulum = sekme.selectedSegment == 0 && !eslesti && !kodla
+        kasa.isHidden = sekme.selectedSegment != 0 || kurulum; panel.isHidden = sekme.selectedSegment != 1; karsilama.isHidden = !kurulum
         pencere.makeFirstResponder(sekme.selectedSegment == 0 ? kasa : panel)
     }
     @objc private func yenile() {

@@ -65,8 +65,15 @@ GORUNTU="$kanit" node $ben/kurulum.cjs
 osascript -e 'tell application "Roof POS" to quit'; bekle 30 bash -c '! pgrep -x RoofPOS'
 open -a "/Applications/Roof POS.app"; bekle 90 curl -fs http://127.0.0.1:34193/api/health
 [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"email":"sahip@example.invalid","password":"Deneme-12345"}' http://127.0.0.1:34193/api/auth/login)" = 200 ]
-goster ekran-secim ekran-yeni ekran-sanal-yazici
 
 # Uygulama çökse bile sunucu ve veritabanı kendiliğinden kapanır.
 pkill -9 -x RoofPOS; bekle 30 bash -c "! pgrep -f 'Roof POS.app'"
+
+# roofpos.com: eşlenmemiş cihazda önce kayıt ve giriş gelir. Yalnız sayfa açılır, form gönderilmez.
+defaults write com.roofpos.kasa bicim canli
+open -a "/Applications/Roof POS.app"; sleep 10; screencapture -x "$kanit/ekran-karsilama.png" || true
+tikla() { osascript -e "tell application \"System Events\" to tell process \"RoofPOS\" to click (first button of entire contents of window 1 whose name is \"$1\")" || echo "Tıklanamadı: $1"; }
+tikla 'Kayıt ol'; sleep 8; screencapture -x "$kanit/ekran-kayit.png" || true
+goster ekran-secim ekran-yeni ekran-sanal-yazici ekran-karsilama ekran-kayit
+osascript -e 'tell application "Roof POS" to quit'; bekle 30 bash -c '! pgrep -x RoofPOS'
 echo SINAMA_TAMAM

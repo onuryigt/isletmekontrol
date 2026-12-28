@@ -21,7 +21,10 @@ yazarkasa gerçek değildir. Baştan başlamak için
 İşletme menüsünden Bu Mac'teki işletmeyi sıfırla seçilir.
 
 roofpos.com hesabım
-Kendi işletmenizin kasasını açar. Eşleme kodunu panelden alın.
+İnternetteki hesabınızı açar. Kasa eşlenene kadar Kasa sekmesinde Kayıt ol, Giriş
+yap ve Eşleme kodum var seçenekleri durur.
+
+İşletmeyi değiştirmek için pencerenin sol üstündeki listeyi kullanın.
 
 Yazıcılar
 Yönetim paneli sekmesinde Mutfak ve yazıcılar › Yazıcılar sayfasından eklenir.
