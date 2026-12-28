@@ -1,3 +1,4 @@
+import { cashDenominations } from '../../../lib/cashDenominations';
 /**
  * Gün sonu kasa kapanışı formu: açılış kasası, banknot sayımı, kasadan ödenen
  * giderler, ödeme kalemlerinin beyanı ve devreden kasa. Dar ekranda tam ekran
@@ -94,13 +95,17 @@ function History({ c }: { c: Closing }) {
 
 function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
   const c = form.closing;
+  const units = cashDenominations(form.denominations);
+  // Tarihi bir sayımda artık seçilemeyen küpür varsa kayıtlı toplamı koru.
+  const useTotal = !units.length || (c && (!c.denominations.length ||
+    c.denominations.some(d => d.count > 0 && !units.includes(d.value))));
   const p = form.permissions;
   const editable = p.canWrite;
   const otherLines = form.lines.filter((l) => l.kind !== 'CASH');
 
   const [opening, setOpening] = useState(() => tlInput(c ? c.openingFloat : form.opening.amount));
-  const [mode, setMode] = useState<'grid' | 'total'>(() => (c && !c.denominations.length ? 'total' : 'grid'));
-  const [counts, setCounts] = useState<Record<number, string>>(() => Object.fromEntries((c?.denominations ?? []).map((d) => [d.value, String(d.count)])));
+  const [mode, setMode] = useState<'grid' | 'total'>(() => (useTotal ? 'total' : 'grid'));
+  const [counts, setCounts] = useState<Record<number, string>>(() => Object.fromEntries((c?.denominations ?? []).filter(d => units.includes(d.value)).map((d) => [d.value, String(d.count)])));
   const [counted, setCounted] = useState(() => (c ? tlInput(c.countedCash) : ''));
   const [carry, setCarry] = useState(() => tlInput(c ? c.carryOver : form.opening.amount));
   const [declared, setDeclared] = useState<Record<string, string>>(() => Object.fromEntries(otherLines.map((l) => [l.lineId, c || l.declared ? tlInput(l.declared) : ''])));
@@ -143,7 +148,7 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
   const liveDiff = form.system ? summary.declaredTotal - form.system.total - (carried ?? 0) : null;
 
   const save = useAccountMutation((api, vars: SaveVars) => {
-    const denominations = mode === 'grid' ? form.denominations.map((value) => ({ value, count: Number(counts[value] ?? 0) || 0 })).filter((d) => d.count > 0) : [];
+    const denominations = mode === 'grid' ? units.map((value) => ({ value, count: Number(counts[value] ?? 0) || 0 })).filter((d) => d.count > 0) : [];
     return api.put<Closing>('/finance/closings', {
       branchId: form.branch.id,
       businessDate: form.businessDate,
@@ -279,7 +284,7 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
                 }
                 setMode(v);
               }} aria-label={translate('Sayım biçimi')} disabled={!editable}>
-                <ToggleButton value="grid">{translate('Banknot dökümü')}</ToggleButton>
+                <ToggleButton value="grid" disabled={!units.length}>{translate('Banknot dökümü')}</ToggleButton>
                 <ToggleButton value="total">{translate('Toplam tutar')}</ToggleButton>
               </ToggleButtonGroup>
             }
@@ -310,7 +315,7 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
             )}
             {mode === 'grid' ? (
               <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(3, 1fr)', md: 'repeat(4, 1fr)' }, gap: 1.5 }} role="group" aria-label={translate('Banknot ve madeni para adetleri')}>
-                {form.denominations.map((value) => (
+                {units.map((value) => (
                   <TextField
                     key={value}
                     size="small"
