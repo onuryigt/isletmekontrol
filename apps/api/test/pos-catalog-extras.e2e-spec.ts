@@ -96,6 +96,10 @@ describe('POS-1b katalog ekleri', () => {
       terminal: true,
       permission: null,
       shortcut: null,
+      // Seçilince onay ve ödeme notu.
+      askConfirm: false,
+      noteMode: 'NONE',
+      notePresets: [],
     });
     expect(pkg.paymentMethods.find((m: any) => m.kind === 'CASH')).toMatchObject({ showChangeCalculator: false, openDrawer: true });
     await api(A).patch(`/pos/payment-methods/${cash.id}`).send({ showChangeCalculator: true }).expect(200);

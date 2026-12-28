@@ -52,6 +52,7 @@ describe('yalnız kendi adisyonları', () => {
     expect(all.find((t) => t.id === mine.id)).toMatchObject({ total: mine.total, itemCount: 1 });
     expect(f.areas.flatMap((a: any) => a.tables).find((t: any) => t.id === tables[1]).state).not.toBe('EMPTY');
     expect((await k.W().get('/pos/tickets').query({ view: 'OPEN' }).expect(200)).body.map((t: any) => t.id)).toEqual([mine.id]);
+    expect((await k.W().get('/pos/tickets/count').expect(200)).body).toEqual({ count: 1 });
     expect((await k.W().get('/pos/tickets').query({ view: 'OPEN', q: 'gizli' }).expect(200)).body).toEqual([]);
     expect((await floorTickets(k.M())).all).toHaveLength(3);
   });
@@ -178,6 +179,19 @@ describe('yalnız kendi adisyonları', () => {
     const closed = (await k.W().post(`/pos/ops/${lost}/abandon`).send({ ticketId: t.id, startedByMembershipId: k.cashier.membershipId, amount: 500 }).expect(200)).body;
     expect(closed).toMatchObject({ applied: false, abandoned: {}, ticket: null, hidden: true });
     expect((await k.M().get(`/pos/ops/${paid}`).expect(200)).body).toMatchObject({ applied: true, ticket: { id: t.id } });
+  });
+
+  it('devredilen adisyonda kira bırakılır ama adisyonun içeriği gelmez', async () => {
+    const t = await k.ticketWith(k.W(), [[k.items.cay, 1]]);
+    await k.W().post(`/pos/tickets/${t.id}/lock`).send({}).expect(200);
+    await k.db.query('UPDATE pos_tickets SET waiter_membership_id = $2 WHERE id = $1', [t.id, k.manager.membershipId]);
+    const unlock = async (x = k.W()) => (await x.post(`/pos/tickets/${t.id}/unlock`).expect(200)).body;
+    expect(await unlock()).toEqual({ ticket: null, hidden: true, released: true, discarded: false });
+    expect((await k.db.query('SELECT lock_membership_id FROM pos_tickets WHERE id = $1', [t.id])).rows[0].lock_membership_id).toBeNull();
+    expect(await unlock()).toEqual({ ticket: null, hidden: true, released: false, discarded: false });
+    const seen = await unlock(k.M());
+    expect(seen).toMatchObject({ ticket: { id: t.id }, released: false });
+    expect(seen).not.toHaveProperty('hidden');
   });
 
   it('yemek kartı sorgusu başkasının adisyonunun kalan tutarını söylemez', async () => {

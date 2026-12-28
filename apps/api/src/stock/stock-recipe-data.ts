@@ -3,6 +3,7 @@
  * düşüm ve raporlar aynı yükleyiciyi kullanır: işletmenin ürün kartları
  * (maliyetleriyle), yarı mamul reçeteleri ve menü reçeteleri bir kez okunur.
  */
+import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
@@ -11,6 +12,8 @@ import { FEE_KEY, isFeeItem } from '../pos/delivery-fee';
 import { convertQuantity, Dec, dec, type UnitRef } from './stock';
 import { Consumption, consumeMenu, consumeOption, CostInfo, CostLookup, grossQuantity, RecipeShape, SemiLookup } from './stock-calc';
 import { trMatch } from '../db/tr-search';
+import { tmsg } from '../i18n/msg';
+import { isModuleEnabled } from '../modules/module-state';
 
 export const RECIPE_INCLUDE = {
   groups: { orderBy: { sortOrder: 'asc' }, include: { options: { orderBy: { sortOrder: 'asc' } } } },
@@ -24,24 +27,48 @@ export interface ExtraCosts {
   laborCost: number;
   packagingCost: number;
   otherCost: number;
+  transferCost: number;
 }
 
-export const extraCostsOf = ({ laborCost, packagingCost, otherCost }: ExtraCosts): ExtraCosts => ({ laborCost, packagingCost, otherCost });
-export const extraCostOf = (e: ExtraCosts): Dec => dec(e.laborCost + e.packagingCost + e.otherCost);
+/** Transfer kaleminden önce yazılmış sürümde o kalem yoktur: 0 sayılır. */
+export const extraCostsOf = ({ laborCost, packagingCost, otherCost, transferCost = 0 }: Omit<ExtraCosts, 'transferCost'> & { transferCost?: number }): ExtraCosts => ({ laborCost, packagingCost, otherCost, transferCost });
+export const extraCostOf = (e: ExtraCosts): Dec => dec(e.laborCost + e.packagingCost + e.otherCost + (e.transferCost ?? 0));
 /** İstekte verilmeyen kalem kayıtlı değerinde kalır (bu alanları bilmeyen ekran onları silmez). */
 export const mergeExtraCosts = (input: Partial<ExtraCosts>, stored: ExtraCosts): ExtraCosts => ({
   laborCost: input.laborCost ?? stored.laborCost,
   packagingCost: input.packagingCost ?? stored.packagingCost,
   otherCost: input.otherCost ?? stored.otherCost,
+  transferCost: input.transferCost ?? stored.transferCost,
 });
 
-/** Fire verilmeyen satır, reçetede aynı anahtarlı satırın firesini korur (aynı malzeme birden çok satırdaysa sırayla). */
-export function wasteKeeper(stored: Iterable<{ key: string; wastePercent: Dec }>): (key: string, given: number | null | undefined) => Dec {
-  const left = new Map<string, Dec[]>();
-  for (const s of stored) left.set(s.key, [...(left.get(s.key) ?? []), s.wastePercent]);
-  return (key, given) => {
+/** Satırın firesi: yüzde ya da satırın birimiyle miktar; en çok biri doludur. */
+export interface LineWaste {
+  wastePercent: Dec;
+  wasteQuantity: Dec;
+}
+
+/** Fire dahil, stok birimiyle miktar. */
+export const grossBase = (l: { quantity: Dec | number | string; wastePercent?: Dec | number | string; wasteQuantity?: Dec | number | string }, from: UnitRef, to: UnitRef): Dec =>
+  grossQuantity(convertQuantity(dec(l.quantity).add(dec(l.wasteQuantity ?? 0)), from, to), dec(l.wastePercent ?? 0));
+
+/**
+ * Fire verilmeyen satır, reçetede aynı anahtarlı satırın firesini korur (aynı malzeme birden çok satırdaysa sırayla).
+ * Miktarla fireyi bilmeyen ekran yüzdeyi 0 yollar: miktar korunur; satırın birimi değiştiyse çevrilir.
+ */
+export function wasteKeeper(stored: Iterable<LineWaste & { key: string; unitId: string }>, units: ReadonlyMap<string, UnitRef>): (key: string, line: { unitId: string; wastePercent?: number | null; wasteQuantity?: number | null }) => LineWaste {
+  const left = new Map<string, (LineWaste & { unitId: string })[]>();
+  for (const s of stored) left.set(s.key, [...(left.get(s.key) ?? []), s]);
+  const none = dec(0);
+  return (key, line) => {
     const kept = left.get(key)?.shift();
-    return dec(given ?? kept ?? 0);
+    if (line.wasteQuantity && line.wastePercent) throw new BadRequestException(tmsg('Fireyi ya yüzde ya da miktar olarak girin; ikisi birlikte olmaz.'));
+    if (line.wasteQuantity) return { wastePercent: none, wasteQuantity: dec(line.wasteQuantity) };
+    if (line.wastePercent) return { wastePercent: dec(line.wastePercent), wasteQuantity: none };
+    if (kept?.wasteQuantity.gt(0) && line.wasteQuantity === undefined) {
+      const [from, to] = [units.get(kept.unitId), units.get(line.unitId)];
+      return { wastePercent: none, wasteQuantity: kept.unitId === line.unitId ? kept.wasteQuantity : from && to && from.family === to.family ? convertQuantity(kept.wasteQuantity, from, to) : none };
+    }
+    return { wastePercent: dec(line.wastePercent ?? kept?.wastePercent ?? 0), wasteQuantity: none };
   };
 }
 
@@ -238,8 +265,41 @@ export async function saleProducts(tx: Tx, businessId: string, days = 90, q?: st
   return rows.map((r) => ({ key: r.key, name: r.name, category: r.category, price: Number(r.price), quantity: Number(r.quantity), lastSoldAt: r.last }));
 }
 
+export interface MenuProductRow {
+  key: string;
+  name: string;
+  category: string | null;
+  /** Menüdeki fiyat; açık fiyatlı üründe girilmemişse null. */
+  price: number | null;
+}
+
+/**
+ * Kasa menüsündeki etkin ürünler: satılmadan da reçetesi yazılabilsin.
+ * Menü ürünü (SET) girmez, stoğu bileşenlerinden düşer. Satış ekranı modülü
+ * kapalıysa boştur.
+ */
+export async function menuProducts(tx: Tx, businessId: string): Promise<MenuProductRow[]> {
+  if (!(await isModuleEnabled(tx, 'POS'))) return [];
+  const rows = await tx.posMenuItem.findMany({
+    where: { businessId, kind: 'ITEM', active: true, archivedAt: null },
+    select: { productKey: true, name: true, price: true, menuCategory: { select: { name: true } } },
+    orderBy: [{ name: 'asc' }, { id: 'asc' }],
+  });
+  return rows.map((r) => ({ key: r.productKey, name: r.name, category: r.menuCategory?.name ?? null, price: r.price || null }));
+}
+
+/** Reçete satış fiyatı: son satıştaki fiyat, hiç satılmadıysa menüdeki fiyat. */
+export async function recipeSalePrices(tx: Tx, businessId: string, keys: string[]): Promise<Map<string, number>> {
+  const out = await lastSalePrices(tx, businessId, keys);
+  const rest = keys.filter((k) => !out.has(k));
+  if (!rest.length || !(await isModuleEnabled(tx, 'POS'))) return out;
+  const items = await tx.posMenuItem.findMany({ where: { businessId, productKey: { in: rest }, active: true, archivedAt: null, price: { gt: 0 } }, select: { productKey: true, price: true } });
+  for (const i of items) out.set(i.productKey, i.price);
+  return out;
+}
+
 /** Kasadaki son satış fiyatları (kuruş, KDV dahil): ürün anahtarı → fiyat. */
-export async function lastSalePrices(tx: Tx, businessId: string, keys: string[]): Promise<Map<string, number>> {
+async function lastSalePrices(tx: Tx, businessId: string, keys: string[]): Promise<Map<string, number>> {
   if (!keys.length) return new Map();
   const rows = await tx.$queryRaw<{ key: string; price: number }[]>(Prisma.sql`
     SELECT DISTINCT ON (si."product_key") si."product_key" AS key, ${PORTION_PRICE} AS price
@@ -297,32 +357,32 @@ const DRIFT = 0.05;
  * birimi değişince satırlar yeniden hesaplanır (`rebaseRecipes`); bu denetim
  * başka aileye geçen birimi ve eskiden kalmış bozuk satırı gösterir.
  */
-export function unitIssueOf(line: { quantity: Dec; baseQuantity: Dec; wastePercent: Dec }, from: UnitRef, to: UnitRef): RecipeUnitIssue['reason'] | null {
+export function unitIssueOf(line: { quantity: Dec; baseQuantity: Dec } & LineWaste, from: UnitRef, to: UnitRef): RecipeUnitIssue['reason'] | null {
   if (from.family !== to.family) return 'FAMILY';
-  const expected = grossQuantity(convertQuantity(line.quantity, from, to), line.wastePercent);
+  const expected = grossBase(line, from, to);
   const off = line.baseQuantity.sub(expected).abs();
   // Miktar da çevrilmiş miktar da 4 basamağa yuvarlanır.
   const rounding = grossQuantity(dec(from.ratio).div(dec(to.ratio)).add(1).mul(0.0001), line.wastePercent);
   return off.gt(rounding) && off.gt(expected.mul(DRIFT)) ? 'AMOUNT' : null;
 }
 
-type SuspectLine = { quantity: Dec; base: Dec; waste: Dec; recipe_id: string; recipe: string; kind: string; option: string | null; product_id: string; product: string;
+type SuspectLine = { quantity: Dec; base: Dec; waste: Dec; waste_quantity: Dec; recipe_id: string; recipe: string; kind: string; option: string | null; product_id: string; product: string;
   f_family: UnitRef['family']; f_ratio: Dec; f_abbr: string; t_family: UnitRef['family']; t_ratio: Dec; t_abbr: string };
 
 /** İşletmenin stoktan düşen reçetelerinde birimi bağdaşmayan satırlar, reçete adıyla sıralı. */
 export async function recipeUnitIssues(tx: Tx, businessId: string): Promise<RecipeUnitIssue[]> {
   // Binlerce reçetenin satırı belleğe taşınmasın: açıkça tutan satır sorguda elenir (`unitIssueOf`tan gevşek), kararı `unitIssueOf` verir.
   const suspects = await tx.$queryRaw<SuspectLine[]>(Prisma.sql`
-    SELECT l.quantity, l.base_quantity AS base, l.waste_percent AS waste, r.id::text AS recipe_id, r.name AS recipe, r.kind::text AS kind, o.name AS option,
+    SELECT l.quantity, l.base_quantity AS base, l.waste_percent AS waste, l.waste_quantity, r.id::text AS recipe_id, r.name AS recipe, r.kind::text AS kind, o.name AS option,
       p.id::text AS product_id, p.name AS product, f.family::text AS f_family, f.ratio AS f_ratio, f.abbreviation AS f_abbr, t.family::text AS t_family, t.ratio AS t_ratio, t.abbreviation AS t_abbr
     FROM stock_recipes r JOIN stock_recipe_lines l ON l.recipe_id = r.id JOIN stock_products p ON p.id = l.product_id
       JOIN stock_units f ON f.id = l.unit_id JOIN stock_units t ON t.id = p.unit_id LEFT JOIN stock_recipe_options o ON o.id = l.option_id
-      CROSS JOIN LATERAL (SELECT l.quantity * f.ratio / t.ratio / (1 - l.waste_percent / 100) AS expected) x
+      CROSS JOIN LATERAL (SELECT (l.quantity + l.waste_quantity) * f.ratio / t.ratio / (1 - l.waste_percent / 100) AS expected) x
     WHERE r.business_id = ${businessId}::uuid AND r.archived_at IS NULL AND NOT r.ignored
       AND (f.family <> t.family OR ABS(l.base_quantity - x.expected) > x.expected * ${DRIFT / 3}::numeric)
     ORDER BY l.sort_order, l.id`);
   const out = suspects.flatMap((l): RecipeUnitIssue[] => {
-    const reason = unitIssueOf({ quantity: l.quantity, baseQuantity: l.base, wastePercent: l.waste }, { family: l.f_family, ratio: l.f_ratio }, { family: l.t_family, ratio: l.t_ratio });
+    const reason = unitIssueOf({ quantity: l.quantity, baseQuantity: l.base, wastePercent: l.waste, wasteQuantity: l.waste_quantity }, { family: l.f_family, ratio: l.f_ratio }, { family: l.t_family, ratio: l.t_ratio });
     return reason ? [{
       recipeId: l.recipe_id, recipeName: l.recipe, recipeKind: l.kind, optionName: l.option, productId: l.product_id, productName: l.product,
       quantity: Number(l.quantity), unit: l.f_abbr, stockUnit: l.t_abbr, reason,

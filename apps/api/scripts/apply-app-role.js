@@ -69,7 +69,7 @@ async function applyAppRole(databaseUrl, role) {
       `GRANT EXECUTE ON FUNCTION pos_delivery_due_accounts() TO ${r}`,
       // Şikâyet süre aşımı devri zamanlayıcısı (qr2).
       `GRANT EXECUTE ON FUNCTION pos_complaint_due_accounts() TO ${r}`,
-      `GRANT EXECUTE ON FUNCTION pos_marketplace_due() TO ${r}`,
+      `GRANT EXECUTE ON FUNCTION pos_marketplace_due(), pos_channel_requests_prune(timestamp) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION pos_fiscal_due_accounts() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION notification_outbox_due_account_ids(timestamp) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION assistant_brief_due_account_ids(timestamp) TO ${r}`,

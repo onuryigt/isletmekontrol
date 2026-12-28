@@ -186,7 +186,7 @@ export class PosAccountsService {
 
   /** Tahsilat isteğinin kabul ettiği alanlar ve ekranın göndereceği kasa oturumu (docs/pos-8.md "Cari tahsilatın tekrarı"). */
   private async collectFlags(tx: Tx, ctx: StaffCtx) {
-    return { acceptsRequestId: true, acceptsSessionId: true, acceptsTickets: true, canReverseCollection: this.canReverse(ctx), drawerSessionId: (await openTill(tx, ctx.branchId))?.id ?? null };
+    return { acceptsRequestId: true, acceptsSessionId: true, acceptsTickets: true, canReverseCollection: this.canReverse(ctx), drawerSessionId: (await openTill(tx, ctx))?.id ?? null };
   }
 
   /** Satış ekranından yeni cari (müşteri kartı, satış ekranında cari açık). */
@@ -279,7 +279,7 @@ export class PosAccountsService {
       if (p.archivedAt) throw new ConflictException({ statusCode: 409, code: 'ACCOUNT_ARCHIVED', message: 'Cari arşivde.' });
       // Seçim para yazılmadan önce denetlenir: borcu bu arada kapanan adisyona ikinci tahsilat girmez.
       if (picks.length) wanted(await loadBook(tx, p.id), picks);
-      await sameTill(tx, ctx.branchId, dto.sessionId, dto.method === 'CASH');
+      await sameTill(tx, ctx, dto.sessionId, dto.method === 'CASH');
       if (discount) {
         const [before] = await this.views(tx, [p]);
         if (dto.amount > -before.balance) throw new BadRequestException('İndirimli tahsilat borcu aşamaz.');
@@ -414,7 +414,7 @@ export class PosAccountsService {
       };
       if (e.reversal || e.reversedAt) return answer(e, { duplicate: true });
       if (e.branchId !== ctx.branchId) throw new ConflictException({ statusCode: 409, code: 'COLLECTION_OTHER_BRANCH', message: tmsg('Bu tahsilatı yalnız alındığı şube geri alabilir.') });
-      await sameTill(tx, ctx.branchId, dto.sessionId, e.method === 'CASH');
+      await sameTill(tx, ctx, dto.sessionId, e.method === 'CASH');
       const now = new Date();
       const { reversal, back } = await undoCollection(tx, ctx, e, dto.reason, now);
       const cut = await discountOf(tx, e);

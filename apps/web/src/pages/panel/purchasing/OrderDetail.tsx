@@ -28,6 +28,7 @@ import { useState } from 'react';
 
 import { ApiError } from '../../../api/client';
 import { ErrorAlert, Loading } from '../../../components/common';
+import { StatusBadge, type Status } from '../../../components/ui';
 import { saveBlob } from '../../../lib/download';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import {
@@ -38,9 +39,11 @@ import {
   FLAG_LABEL,
   type MatchCandidate,
   type OrderLine,
+  type OrderMail,
   permilleText,
   PURCHASE_INVALIDATE,
   type PurchaseOrder,
+  type PurchasingMeta,
   rateText,
   useMatchCandidates,
   useOrderMessage,
@@ -108,7 +111,16 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
     { id: 'remaining', header: t('Kalan'), align: 'right', cell: (l) => `${fmtQty(l.remaining)} ${l.unit.abbreviation}` },
     ...(prices
       ? [
-          { id: 'price', header: t('Birim fiyat'), align: 'right' as const, cell: (l: OrderLine) => fmtUnitCost(l.unitPrice) },
+          { id: 'price', header: t('Birim fiyat'), align: 'right' as const, cell: (l: OrderLine) => (
+              <>
+                {fmtUnitCost(l.unitPrice)}
+                {l.overAgreement && (
+                  <Typography variant="caption" color="warning.main" display="block">
+                    {t('Anlaşma {fiyat}', { fiyat: fmtUnitCost(l.agreedPrice) })}
+                  </Typography>
+                )}
+              </>
+            ) },
           { id: 'total', header: t('Tutar'), align: 'right' as const, cell: (l: OrderLine) => (l.lineTotal === null ? '–' : fmtMoney(l.lineTotal)) },
         ]
       : []),
@@ -189,9 +201,9 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
                   {t('Onayla')}
                 </Button>
               )}
-              {o.can.send && (
-                <Button variant="contained" onClick={() => setPanel('send')}>
-                  {t('Tedarikçiye gönder')}
+              {(o.can.send || (o.can.email && ctx.meta.orderMail?.enabled)) && (
+                <Button variant={o.can.send ? 'contained' : 'outlined'} onClick={() => setPanel('send')}>
+                  {o.can.send ? t('Tedarikçiye gönder') : t('E-postayla gönder')}
                 </Button>
               )}
               {o.can.receive && (
@@ -215,6 +227,8 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
             </Stack>
 
             <ResponsiveTable label={t('Sipariş satırları')} rows={o.lines} columns={lineColumns} rowKey={(l) => l.id} />
+
+            {!!o.mails?.length && <MailHistory mails={o.mails} />}
 
             {panel === 'match' && <MatchSection order={o} onNotice={setNotice} />}
 
@@ -315,7 +329,7 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
       </DialogActions>
 
       {o && panel === 'edit' && <OrderFormDialog ctx={ctx} order={o} onClose={() => setPanel(null)} onSaved={() => { setPanel(null); setNotice(t('Sipariş güncellendi.')); }} />}
-      {o && panel === 'send' && <SendDialog order={o} onClose={() => setPanel(null)} onSent={() => { setPanel(null); setNotice(t('Sipariş tedarikçiye gönderildi olarak işaretlendi.')); }} />}
+      {o && panel === 'send' && <SendDialog order={o} mail={ctx.meta.orderMail} onClose={() => setPanel(null)} onSent={(text) => { setPanel(null); setNotice(text); }} />}
       {o && panel === 'receive' && (
         <ReceiveDialog
           order={o}
@@ -408,14 +422,59 @@ function UnmatchDialog({ received, busy, error, onClose, onConfirm }: { received
 }
 
 // ---------------------------------------------------------------------------
-// Tedarikçiye gönder (gerçek e-posta gönderilmez)
+// Tedarikçiye gönder: PDF ekli e-posta ya da elle işaretleme
 // ---------------------------------------------------------------------------
 
-function SendDialog({ order, onClose, onSent }: { order: PurchaseOrder; onClose(): void; onSent(): void }) {
+const MAIL_STATUS: Record<OrderMail['status'], { label: string; status: Status }> = {
+  SENDING: { label: tx('Gönderiliyor'), status: 'info' },
+  SENT: { label: tx('Gönderildi'), status: 'ontrack' },
+  FAILED: { label: tx('Gitmedi'), status: 'critical' },
+  UNKNOWN: { label: tx('Sonucu belirsiz'), status: 'behind' },
+};
+const MAIL_ERROR: Record<string, string> = {
+  REJECTED: tx('posta servisi kabul etmedi'),
+  UNREACHABLE: tx('posta servisine ulaşılamadı'),
+  PREPARE: tx('sipariş belgesi hazırlanamadı'),
+  NO_ANSWER: tx('posta servisi yanıt vermedi'),
+};
+
+function MailHistory({ mails }: { mails: OrderMail[] }) {
+  return (
+    <Box component="section" aria-label={t('E-posta geçmişi')}>
+      <Typography variant="subtitle2" component="h3" sx={{ mb: 0.5 }}>
+        {t('E-posta geçmişi')}
+      </Typography>
+      <Stack spacing={0.5}>
+        {mails.map((m) => (
+          <Stack key={m.id} direction="row" columnGap={1.5} useFlexGap flexWrap="wrap" alignItems="center">
+            <StatusBadge status={MAIL_STATUS[m.status].status} label={t(MAIL_STATUS[m.status].label)} />
+            <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
+              {m.to}
+            </Typography>
+            <Typography variant="body2" color="text.secondary">
+              {[fmtDateTime(m.createdAt), m.requestedByName, m.errorCode && MAIL_ERROR[m.errorCode] ? t(MAIL_ERROR[m.errorCode]) : ''].filter(Boolean).join(' · ')}
+            </Typography>
+          </Stack>
+        ))}
+      </Stack>
+    </Box>
+  );
+}
+
+function SendDialog({ order, mail, onClose, onSent }: { order: PurchaseOrder; mail: PurchasingMeta['orderMail']; onClose(): void; onSent(notice: string): void }) {
   const q = useOrderMessage(order.id, true);
-  const send = usePurchaseMutation((api, _: void) => api.post<PurchaseOrder>(`/purchasing/orders/${order.id}/send`));
+  const qc = useQueryClient();
+  const mark = usePurchaseMutation((api, _: void) => api.post<PurchaseOrder>(`/purchasing/orders/${order.id}/send`));
+  const send = usePurchaseMutation((api, body: { to?: string; resendOf?: string }) => api.post<PurchaseOrder & { alreadySent: boolean }>(`/purchasing/orders/${order.id}/send`, { via: 'EMAIL', ...body }));
   const [copied, setCopied] = useState<'ok' | 'fail' | null>(null);
+  const [typed, setTyped] = useState<string | null>(null);
   const m = q.data;
+  const to = (typed ?? m?.to ?? '').trim();
+  const byMail = !!mail?.enabled && !!order.can.email;
+  const last = order.mails?.[0];
+  const sending = send.isPending || last?.status === 'SENDING';
+  // Önceki gönderim gitmiş ya da gitmiş olabilir: kişi uyarıyı görüp bilerek yeniden gönderir.
+  const again = last?.status === 'SENT' || last?.status === 'UNKNOWN';
   const copy = async () => {
     if (!m) return;
     try {
@@ -425,8 +484,17 @@ function SendDialog({ order, onClose, onSent }: { order: PurchaseOrder; onClose(
       setCopied('fail');
     }
   };
+  const submit = () =>
+    send.mutate(
+      { ...(to !== (m?.to ?? '') ? { to } : {}), ...(again && last ? { resendOf: last.id } : {}) },
+      {
+        onSuccess: (r) => onSent(r.alreadySent ? t('Bu siparişin e-postası daha önce gönderilmişti; ikinci e-posta gönderilmedi.') : t('Sipariş {adres} adresine e-postayla gönderildi.', { adres: to })),
+        // Başarısız ya da belirsiz deneme de siparişe yazılır: geçmiş ve uyarı güncellensin.
+        onError: () => void qc.invalidateQueries({ queryKey: ['purchase-order'] }),
+      },
+    );
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={send.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{t('Tedarikçiye gönder:')}{' '}{order.no}</DialogTitle>
       <DialogContent>
         {q.isPending ? (
@@ -434,25 +502,45 @@ function SendDialog({ order, onClose, onSent }: { order: PurchaseOrder; onClose(
         ) : q.isError || !m ? (
           <ErrorAlert error={q.error} />
         ) : (
-          <Stack spacing={2} sx={{ mt: 0.5 }}>
-            <Alert severity="info">{t('Sistem e-posta göndermez. Metni kopyalayıp kendi e-postanızdan tedarikçiye gönderin, sonra siparişi "gönderildi" olarak işaretleyin.')}</Alert>
-            <TextField size="small" label={t('Alıcı')} value={m.to ?? ''} placeholder={t('Tedarikçinin e-posta adresi kayıtlı değil')} slotProps={{ input: { readOnly: true } }} helperText={m.to ? undefined : t('Adresi tedarikçinin teslim takviminden ekleyebilirsiniz.')} />
+          <Stack spacing={2} sx={{ mt: 1 }}>
+            {!byMail && <Alert severity="info">{mail && !mail.enabled && mail.reason ? mail.reason : t('Sistem e-posta göndermez. Metni kopyalayıp kendi e-postanızdan tedarikçiye gönderin, sonra siparişi "gönderildi" olarak işaretleyin.')}</Alert>}
+            {byMail && last?.status === 'SENT' && <Alert severity="warning">{t('Bu sipariş {tarih} tarihinde {adres} adresine gönderildi. Yeniden gönderirseniz tedarikçiye ikinci bir e-posta gider.', { tarih: fmtDateTime(last.createdAt), adres: last.to })}</Alert>}
+            {byMail && last?.status === 'UNKNOWN' && <Alert severity="warning">{t('Önceki e-postanın sonucu bilinmiyor, gitmiş olabilir. Yeniden göndermeden önce tedarikçiye sorun.')}</Alert>}
+            {byMail && sending && <Alert severity="info">{t('E-posta gönderiliyor. Bu bir dakika kadar sürebilir.')}</Alert>}
+            <TextField
+              size="small"
+              type={byMail ? 'email' : undefined}
+              label={t('Alıcı')}
+              value={byMail ? (typed ?? m.to ?? '') : (m.to ?? '')}
+              onChange={(e) => setTyped(e.target.value)}
+              disabled={byMail && sending}
+              placeholder={byMail ? t('ornek@tedarikci.com') : t('Tedarikçinin e-posta adresi kayıtlı değil')}
+              slotProps={{ input: { readOnly: !byMail }, htmlInput: { maxLength: 200 } }}
+              helperText={byMail ? t('Sipariş PDF olarak eklenir. Tedarikçinin yanıtı sizin e-postanıza gelir.') : m.to ? undefined : t('Adresi tedarikçinin teslim takviminden ekleyebilirsiniz.')}
+            />
             <TextField size="small" label={t('Konu')} value={m.subject} slotProps={{ input: { readOnly: true } }} />
             <TextField size="small" label={t('E-posta metni')} value={m.body} multiline minRows={8} slotProps={{ input: { readOnly: true } }} />
             {copied === 'ok' && <Alert severity="success">{t('Metin panoya kopyalandı.')}</Alert>}
             {copied === 'fail' && <Alert severity="warning">{t('Kopyalanamadı; metni seçip elle kopyalayın.')}</Alert>}
-            <ErrorAlert error={send.error} />
+            <ErrorAlert error={send.error ?? mark.error} />
           </Stack>
         )}
       </DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap', gap: 1 }}>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
-        <Button variant="outlined" startIcon={<ContentCopyIcon />} disabled={!m} onClick={() => void copy()}>
+        <Button onClick={onClose} disabled={send.isPending}>{t('Vazgeç')}</Button>
+        <Button variant={byMail ? 'text' : 'outlined'} startIcon={<ContentCopyIcon />} disabled={!m} onClick={() => void copy()}>
           {t('Metni kopyala')}
         </Button>
-        <Button variant="contained" disabled={!m || send.isPending || !order.can.send} onClick={() => send.mutate(undefined, { onSuccess: onSent })}>
-          {t('Gönderildi olarak işaretle')}
-        </Button>
+        {order.can.send && (
+          <Button variant={byMail ? 'outlined' : 'contained'} disabled={!m || mark.isPending || sending} onClick={() => mark.mutate(undefined, { onSuccess: () => onSent(t('Sipariş tedarikçiye gönderildi olarak işaretlendi.')) })}>
+            {t('Gönderildi olarak işaretle')}
+          </Button>
+        )}
+        {mail && order.can.email && (
+          <Button variant="contained" disabled={!mail.enabled || !m || !to || sending} onClick={submit}>
+            {again ? t('Yeniden gönder') : t('E-postayla gönder')}
+          </Button>
+        )}
       </DialogActions>
     </Dialog>
   );

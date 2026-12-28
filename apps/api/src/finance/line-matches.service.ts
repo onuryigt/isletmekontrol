@@ -7,7 +7,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { moduleDisabled } from '../modules/errors';
 import { actorName, requireAny } from './finance-common';
 import { normalizeTaxId } from './ledger';
-import { clean, coversAnyBranch } from './ledger-common';
+import { assertTaxId, clean, coversAnyBranch } from './ledger-common';
 import { applyMultiplier, codeKeyOf, LINE_MATCH_PERMS, LineSupplier, MatchBasis, pickMatch, ProductCandidate, suggestProduct, textKeyOf } from './line-matches';
 import { AcceptSuggestionsDto, ArchiveUnusedDto, LineMatchQueryDto, ResolveDto, ResolveLineDto, SaveLineMatchDto, UnmatchedQueryDto } from './line-matches.dto';
 import { tmsg } from '../i18n/msg';
@@ -344,7 +344,7 @@ export class LineMatchesService {
     return party.taxId ? { taxId: party.taxId, partyId: null } : { taxId: null, partyId };
   }
 
-  private async validate(tx: Tx, businessId: string, dto: SaveLineMatchDto) {
+  private async validate(tx: Tx, businessId: string, dto: SaveLineMatchDto, currentTaxId: string | null = null) {
     const product = await tx.stockProduct.findUnique({ where: { id: dto.productId }, select: { id: true, name: true, businessId: true, archivedAt: true, unit: { select: { family: true } } } });
     if (!product || product.businessId !== businessId) throw new BadRequestException('Stok kartı bu işletmeye ait değil.');
     if (product.archivedAt) throw new BadRequestException('Arşivlenmiş stok kartına eşlenemez.');
@@ -352,7 +352,7 @@ export class LineMatchesService {
     if (!unit) throw new BadRequestException('Birim bulunamadı.');
     if (unit.family !== product.unit.family) throw new BadRequestException(tmsg('{unit} birimi {card} kartının birimine çevrilemez.', { unit: unit.name, card: product.name }));
     const taxId = normalizeTaxId(dto.supplierTaxId ?? null);
-    if (taxId && !/^\d{10,11}$/.test(taxId)) throw new BadRequestException('Tedarikçi VKN 10, TCKN 11 haneli olmalı.');
+    assertTaxId(taxId, currentTaxId);
     const lineText = clean(dto.lineText ?? null)?.slice(0, 160) ?? null;
     const barcode = codeKeyOf(dto.barcode);
     const supplierCode = codeKeyOf(dto.supplierCode);
@@ -423,7 +423,7 @@ export class LineMatchesService {
       await this.assertBusiness(tx, access, cur.businessId);
       if (dto.businessId !== cur.businessId) throw new BadRequestException('Eşleşmenin işletmesi değiştirilemez.');
       // Cariye özel kuralı düzenleyen eski ekran cariyi göndermez: kural genele dönüşüp başka tedarikçiye uygulanmasın.
-      const v = await this.validate(tx, cur.businessId, { ...dto, supplierPartyId: dto.supplierPartyId === undefined ? cur.supplierPartyId : dto.supplierPartyId });
+      const v = await this.validate(tx, cur.businessId, { ...dto, supplierPartyId: dto.supplierPartyId === undefined ? cur.supplierPartyId : dto.supplierPartyId }, cur.supplierTaxId);
       let row: MatchRow;
       try {
         row = await tx.invoiceLineMatch.update({

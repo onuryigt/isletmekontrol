@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 
 import { Access } from '../access/access';
+import { followBusinessName } from '../accounts/account-name';
 import { audit } from '../audit/audit';
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { OnboardingBusinessDto } from './dto';
@@ -135,6 +136,7 @@ export class OnboardingService {
       };
       await tx.business.update({ where: { id: business.id }, data });
       await audit(tx, access, { action: 'business.updated', entityType: 'Business', entityId: business.id, meta: { fields: Object.keys(data), via: 'onboarding' } });
+      await followBusinessName(tx, access, business.name, data.name);
 
       // Tek şubeli işletmede şube işletmenin adını taşır. Şube adı kayıttaki
       // haliyle duruyorsa (işletmenin eski adı ya da "Merkez") yeni adı alır;

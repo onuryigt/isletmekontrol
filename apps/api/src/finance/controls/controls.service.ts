@@ -251,14 +251,19 @@ export class FinanceControlsService {
   private async vatTotals(tx: Tx, businessId: string, start: string, end: string) {
     const invoices = await tx.ledgerInvoice.findMany({
       where: { businessId, status: 'APPROVED', deletedAt: null, kind: { in: ['SALES', 'PURCHASE'] }, documentDate: { gte: dbDay(start), lte: dbDay(end) } },
-      select: { kind: true, isReturn: true, vatBreakdown: true },
+      select: { kind: true, isReturn: true, vatBreakdown: true, withheldVat: true },
     });
     const byRate = new Map<string, { side: 'OUT' | 'IN'; rate: number; base: number; vat: number }>();
     let output = 0;
     let input = 0;
+    // Satışta alıcının beyan edeceği, alışta bizim sorumlu sıfatıyla yatıracağımız KDV.
+    let withheldSales = 0;
+    let withheldPurchases = 0;
     for (const inv of invoices) {
       const sign = inv.isReturn ? -1 : 1;
       const side = inv.kind === 'SALES' ? 'OUT' : 'IN';
+      if (side === 'OUT') withheldSales += sign * inv.withheldVat;
+      else withheldPurchases += sign * inv.withheldVat;
       for (const b of readBreakdown(inv.vatBreakdown)) {
         const key = `${side}:${b.rate}`;
         const cur = byRate.get(key) ?? { side, rate: b.rate, base: 0, vat: 0 };
@@ -269,7 +274,7 @@ export class FinanceControlsService {
         else input += sign * b.vat;
       }
     }
-    return { output, input, invoiceCount: invoices.length, byRate: [...byRate.values()].sort((a, b) => (a.side === b.side ? b.rate - a.rate : a.side === 'OUT' ? -1 : 1)) };
+    return { output: output - withheldSales, input, withheldSales, withheldPurchases, invoiceCount: invoices.length, byRate: [...byRate.values()].sort((a, b) => (a.side === b.side ? b.rate - a.rate : a.side === 'OUT' ? -1 : 1)) };
   }
 
   private async closeStates(tx: Tx, businessId: string, start: string, end: string) {
@@ -343,7 +348,7 @@ export class FinanceControlsService {
           periodEnd: dbDay(range.end),
           outputVat: totals.output,
           inputVat: totals.input,
-          snapshot: { byRate: totals.byRate, invoiceCount: totals.invoiceCount, closes } as unknown as Prisma.InputJsonValue,
+          snapshot: { byRate: totals.byRate, withheldSales: totals.withheldSales, withheldPurchases: totals.withheldPurchases, invoiceCount: totals.invoiceCount, closes } as unknown as Prisma.InputJsonValue,
           note: note?.trim() ? note.trim().slice(0, 300) : null,
           lockedById: access.membershipId,
           lockedByName: actor,

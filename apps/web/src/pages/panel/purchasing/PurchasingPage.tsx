@@ -11,6 +11,7 @@ import { useSearchParams } from 'react-router-dom';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { type PurchasingMeta, usePurchasingMeta } from '../../../lib/purchasing';
 import { OrdersTab } from './OrdersTab';
+import { PricesTab } from './PricesTab';
 import { ReceiveTab } from './ReceiveTab';
 import { RequestsTab } from './RequestsTab';
 import { SettingsTab } from './SettingsTab';
@@ -19,7 +20,7 @@ import { SummaryTab } from './SummaryTab';
 import { SuppliersTab } from './SuppliersTab';
 import { t as translate, tx } from '../../../i18n';
 
-export type TabKey = 'ozet' | 'teslim' | 'talepler' | 'siparisler' | 'oneri' | 'tedarikciler' | 'ayarlar';
+export type TabKey = 'ozet' | 'teslim' | 'talepler' | 'siparisler' | 'oneri' | 'tedarikciler' | 'fiyatlar' | 'ayarlar';
 
 /** Sekmelerin paylaştığı kapsam: seçili işletme ve şube, sekme ve süzgeç geçişi. */
 export interface PurchasingCtx {
@@ -39,11 +40,12 @@ const TAB_LABELS: Record<TabKey, string> = {
   siparisler: tx('Siparişler'),
   oneri: tx('Sipariş önerisi'),
   tedarikciler: tx('Tedarikçiler'),
+  fiyatlar: tx('Fiyatlar'),
   ayarlar: tx('Ayarlar'),
 };
 
 /** Sekmeye özgü adres süzgeçleri: sekme değişince temizlenir. */
-const TAB_PARAMS = ['durum', 'talep', 'tedarikci', 'ara', 'bas', 'bit', 'depo', 'gun', 'siparis'];
+const TAB_PARAMS = ['durum', 'talep', 'tedarikci', 'ara', 'bas', 'bit', 'depo', 'gun', 'siparis', 'gorunum'];
 
 export default function PurchasingPage() {
   const q = usePurchasingMeta();
@@ -59,6 +61,7 @@ export default function PurchasingPage() {
     if (meta.can.receive) t.push('teslim');
     t.push('talepler', 'siparisler');
     if (meta.can.prices) t.push('oneri', 'tedarikciler');
+    if (meta.can.prices && meta.acceptsSupplierPrices) t.push('fiyatlar');
     if (meta.businesses.some((b) => b.canManage)) t.push('ayarlar');
     return t;
   }, [meta]);
@@ -179,6 +182,7 @@ export default function PurchasingPage() {
         {tab === 'siparisler' && <OrdersTab ctx={ctx} />}
         {tab === 'oneri' && <SuggestionsTab ctx={ctx} />}
         {tab === 'tedarikciler' && <SuppliersTab ctx={ctx} />}
+        {tab === 'fiyatlar' && <PricesTab ctx={ctx} />}
         {tab === 'ayarlar' && <SettingsTab ctx={ctx} />}
       </Box>
     </Box>

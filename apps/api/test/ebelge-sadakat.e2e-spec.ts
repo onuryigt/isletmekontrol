@@ -421,6 +421,7 @@ describe('e-Belge, fatura eşleşmeleri ve sadakat', () => {
         .expect(201);
       ruleId = r.body.id;
       expect(r.body).toMatchObject({ source: 'MANUAL', productName: 'Süt', multiplier: 12 });
+      await api(bm).post('/finance/line-matches').send({ businessId: A.businessId, supplierTaxId: '1234567891', lineText: 'Hatalı vergi no', productId: sut, unitId: unit.lt }).expect(400);
       const dup = await api(bm).post('/finance/line-matches').send({ businessId: A.businessId, supplierTaxId: otherVkn, lineText: 'süt 1 LT  koli', productId: sut, unitId: unit.lt }).expect(409);
       expect(dup.body).toMatchObject({ code: 'LINE_MATCH_EXISTS' });
       await api(bm).post('/finance/line-matches').send({ businessId: A.businessId, productId: sut, unitId: unit.lt }).expect(400);

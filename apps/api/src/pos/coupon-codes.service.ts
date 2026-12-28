@@ -20,7 +20,7 @@ import { type Lang, t } from '../i18n/dictionary';
 import { toCsv } from '../reports/csv';
 import { actorName } from '../stock/stock-common';
 import { buildXlsx } from '../timesheet/xlsx';
-import type { CancelCouponsDto, CouponExportQueryDto, CouponListQueryDto, CouponStatus, GenerateCouponsDto } from './ops.dto';
+import type { CancelCouponsDto, CouponExportQueryDto, CouponListQueryDto, CouponSort, CouponStatus, GenerateCouponsDto } from './ops.dto';
 import type { TicketCommandDto } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { codeLocked, countWrongCode, tooManyCodes } from './code-misses';
@@ -35,10 +35,10 @@ const RESERVE_MS = 4 * 60 * 60_000;
 const PAGE = 50;
 
 const newCode = () => Array.from({ length: CODE_LENGTH }, () => ALPHABET[randomInt(ALPHABET.length)]).join('');
-/** Basılan ve ekranda görünen biçim: ABCDE-23456. */
-export const couponText = (code: string) => `${code.slice(0, 5)}-${code.slice(5)}`;
-/** Elle yazılan kod: büyük-küçük harf, boşluk ve tire önemsizdir. Türkçe klavyenin ı ve i harfi kodda yoktur. */
-export const couponKey = (typed: string) => typed.toUpperCase().replace(/[\s-]/g, '');
+/** Basılan ve ekranda görünen biçim: ABCDE-23456, ön ekliyse YAZ26-ABCDE-23456. Son on hane hep rastgeledir. */
+export const couponText = (code: string) => [code.slice(0, -CODE_LENGTH), code.slice(-CODE_LENGTH, -5), code.slice(-5)].filter(Boolean).join('-');
+/** Elle yazılan kod: büyük-küçük harf, boşluk ve tire önemsizdir; Türkçe klavyenin İ harfi I sayılır (rastgele bölümde ikisi de yoktur). */
+export const couponKey = (typed: string) => typed.toUpperCase().replace(/İ/g, 'I').replace(/[\s-]/g, '');
 
 /**
  * Kasada art arda 10 yanlış koddan sonra kod girişi durur: kod deneyerek bulunmasın.
@@ -77,12 +77,12 @@ export function findCoupon(tx: Tx, businessId: string, typed: string) {
 }
 
 /** Kodun durumu: `c` kod, `p` kampanya, `t` adisyon. */
-const status = (now: Date) => Prisma.sql`CASE
+export const couponStatus = (now: Date) => Prisma.sql`CASE
   WHEN c.cancelled_at IS NOT NULL THEN 'CANCELLED'
   WHEN ${HOLDS} AND ${applied} THEN 'USED'
   WHEN t.status = 'OPEN' AND c.reserved_until > ${now} THEN 'RESERVED'
   ELSE 'AVAILABLE' END`;
-const FROM = Prisma.sql`FROM pos_coupon_codes c
+export const COUPON_FROM = Prisma.sql`FROM pos_coupon_codes c
   JOIN pos_promotions p ON p.account_id = c.account_id AND p.id = c.promotion_id
   LEFT JOIN pos_tickets t ON t.account_id = c.account_id AND t.id = c.ticket_id`;
 
@@ -93,7 +93,7 @@ const FROM = Prisma.sql`FROM pos_coupon_codes c
 export async function reserveCoupon(tx: Tx, id: string, ticketId: string, staffName: string, now: Date): Promise<CouponStatus> {
   await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_coupon_codes WHERE id = ${id}::uuid FOR UPDATE`);
   const [row] = await tx.$queryRaw<{ status: CouponStatus; own: boolean }[]>(Prisma.sql`
-    SELECT ${status(now)} AS status, c.ticket_id IS NOT DISTINCT FROM ${ticketId}::uuid AS own ${FROM} WHERE c.id = ${id}::uuid`);
+    SELECT ${couponStatus(now)} AS status, c.ticket_id IS NOT DISTINCT FROM ${ticketId}::uuid AS own ${COUPON_FROM} WHERE c.id = ${id}::uuid`);
   if (row.status !== 'AVAILABLE' && !(row.status === 'RESERVED' && row.own)) return row.status;
   await tx.posCouponCode.update({ where: { id }, data: { ticketId, reservedAt: now, reservedUntil: new Date(now.getTime() + RESERVE_MS), reservedByName: staffName } });
   return 'AVAILABLE';
@@ -106,7 +106,10 @@ export async function freeCoupon(tx: Tx, ticketId: string, promotionId: string) 
 
 // ---- Panel ----
 
-interface CouponRow { id: string; code: string; status: CouponStatus; batchId: string; at: Date; ticketNumber: number | null; cashier: string | null }
+interface CouponRow { id: string; code: string; status: CouponStatus; batchId: string; at: Date; createdAt: Date; usedAt: Date | null; ticketNumber: number | null; cashier: string | null; claimedAt: Date | null }
+
+/** Listenin sıralanabildiği sütunlar; boş tarih her iki yönde de sondadır. */
+const SORT: Record<CouponSort, Prisma.Sql> = { at: Prisma.sql`at`, createdAt: Prisma.sql`"createdAt"`, usedAt: Prisma.sql`"usedAt"`, code: Prisma.sql`code` };
 
 const STATUS_LABEL: Record<CouponStatus, string> = { AVAILABLE: 'Kullanılmadı', RESERVED: 'Adisyonda', USED: 'Kullanıldı', CANCELLED: 'İptal edildi' };
 
@@ -136,15 +139,16 @@ export class PosCouponCodesService {
       const batch = await tx.posCouponBatch.create({
         data: { accountId: access.accountId, businessId: p.businessId, promotionId: p.id, requestId: dto.requestId, count: dto.count, createdByName: await actorName(tx, access) }, select,
       });
+      const prefix = dto.prefix ?? '';
       // Çakışan kod atlanır, eksik kalan yeniden üretilir.
       for (let left = dto.count; left > 0; ) {
         left -= await tx.$executeRaw(Prisma.sql`
           INSERT INTO pos_coupon_codes (id, account_id, business_id, promotion_id, batch_id, code)
           SELECT x.id, ${access.accountId}::uuid, ${p.businessId}::uuid, ${p.id}::uuid, ${batch.id}::uuid, x.code
-          FROM unnest(${Array.from({ length: left }, () => randomUUID())}::uuid[], ${Array.from({ length: left }, newCode)}::text[]) AS x(id, code)
+          FROM unnest(${Array.from({ length: left }, () => randomUUID())}::uuid[], ${Array.from({ length: left }, () => prefix + newCode())}::text[]) AS x(id, code)
           ON CONFLICT DO NOTHING`);
       }
-      await audit(tx, access, { action: 'pos.coupons_generated', entityType: 'PosPromotion', entityId: p.id, meta: { name: p.name, count: dto.count, businessId: p.businessId } });
+      await audit(tx, access, { action: 'pos.coupons_generated', entityType: 'PosPromotion', entityId: p.id, meta: { name: p.name, count: dto.count, ...(prefix ? { prefix } : {}), businessId: p.businessId } });
       return { batch };
     }, { timeoutMs: 30_000 });
   }
@@ -157,20 +161,21 @@ export class PosCouponCodesService {
     if (range.endsAt) where.push(Prisma.sql`at <= ${range.endsAt}`);
     if (q.ticket) where.push(Prisma.sql`"ticketNumber" = ${q.ticket}`);
     if (q.cashier) where.push(trMatch(Prisma.sql`cashier`, q.cashier));
-    if (q.q) where.push(Prisma.sql`code LIKE ${`${couponKey(q.q).replace(/[\\%_]/g, '\\$&')}%`}`);
+    if (q.q) where.push(Prisma.sql`code LIKE ${`%${couponKey(q.q).replace(/[\\%_]/g, '\\$&')}%`}`);
     // Serbest kalan kodda eski adisyon ve kasiyer görünmez.
     const list = Prisma.sql`SELECT id, code, status, batch_id AS "batchId",
         CASE status WHEN 'CANCELLED' THEN cancelled_at WHEN 'AVAILABLE' THEN created_at ELSE reserved_at END AS at,
-        CASE WHEN status IN ('USED', 'RESERVED') THEN number END AS "ticketNumber",
+        created_at AS "createdAt", CASE status WHEN 'USED' THEN COALESCE(closed_at, reserved_at) END AS "usedAt",
+        CASE WHEN status IN ('USED', 'RESERVED') THEN number END AS "ticketNumber", claimed_at AS "claimedAt",
         CASE status WHEN 'CANCELLED' THEN cancelled_by_name WHEN 'AVAILABLE' THEN NULL ELSE reserved_by_name END AS cashier
-      FROM (SELECT c.*, t.number, b.created_at, ${status(new Date())} AS status ${FROM}
+      FROM (SELECT c.*, t.number, t.closed_at, b.created_at, ${couponStatus(new Date())} AS status ${COUPON_FROM}
         JOIN pos_coupon_batches b ON b.account_id = c.account_id AND b.id = c.batch_id
         WHERE c.account_id = ${p.accountId}::uuid AND c.promotion_id = ${p.id}::uuid ${q.batchId ? Prisma.sql`AND c.batch_id = ${q.batchId}::uuid` : Prisma.empty}) x`;
     const filtered = Prisma.sql`FROM (${list}) y ${where.length ? Prisma.sql`WHERE ${Prisma.join(where, ' AND ')}` : Prisma.empty}`;
     const counts: Record<CouponStatus, number> = { AVAILABLE: 0, RESERVED: 0, USED: 0, CANCELLED: 0 };
     for (const r of await tx.$queryRaw<{ status: CouponStatus; n: number }[]>(Prisma.sql`SELECT status, count(*)::int AS n ${filtered} GROUP BY 1`)) counts[r.status] = r.n;
     const byStatus = q.status ? Prisma.sql`${where.length ? Prisma.sql`AND` : Prisma.sql`WHERE`} status = ${q.status}` : Prisma.empty;
-    const page = (limit: Prisma.Sql) => tx.$queryRaw<CouponRow[]>(Prisma.sql`SELECT * ${filtered} ${byStatus} ORDER BY at DESC, code ${limit}`);
+    const page = (limit: Prisma.Sql) => tx.$queryRaw<CouponRow[]>(Prisma.sql`SELECT * ${filtered} ${byStatus} ORDER BY ${SORT[q.sort ?? 'at']} ${q.dir === 'asc' ? Prisma.sql`ASC` : Prisma.sql`DESC`} NULLS LAST, code ${limit}`);
     return { counts, total: q.status ? counts[q.status] : Object.values(counts).reduce((a, n) => a + n, 0), page };
   }
 
@@ -198,12 +203,14 @@ export class PosCouponCodesService {
         { header: t(lang, 'Kod'), value: (r) => couponText(r.code) },
         { header: t(lang, 'Durum'), value: (r) => t(lang, STATUS_LABEL[r.status]) },
         { header: t(lang, 'Tarih'), value: (r) => at.format(r.at) },
+        { header: t(lang, 'Oluşturulma tarihi'), value: (r) => at.format(r.createdAt) },
+        { header: t(lang, 'Kullanılma tarihi'), value: (r) => r.usedAt && at.format(r.usedAt) },
         { header: t(lang, 'Adisyon'), value: (r) => r.ticketNumber },
         { header: t(lang, 'Kasiyer'), value: (r) => r.cashier },
       ];
       if (q.format === 'xlsx') {
         const sheet = [columns.map((c) => c.header), ...rows.map((r) => columns.map((c) => c.value(r)))];
-        return { filename: 'kuponlar.xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', body: buildXlsx([{ name: t(lang, 'Kuponlar'), rows: sheet, widths: [16, 16, 18, 12, 24] }]) };
+        return { filename: 'kuponlar.xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', body: buildXlsx([{ name: t(lang, 'Kuponlar'), rows: sheet, widths: [24, 16, 18, 18, 18, 12, 24] }]) };
       }
       return { filename: 'kuponlar.csv', mime: 'text/csv; charset=utf-8', body: toCsv(columns, rows) };
     }, { timeoutMs: 30_000 });
@@ -218,7 +225,7 @@ export class PosCouponCodesService {
       const now = new Date();
       const cancelled = await tx.$executeRaw(Prisma.sql`
         UPDATE pos_coupon_codes SET cancelled_at = ${now}, cancelled_by_name = ${await actorName(tx, access)}
-        WHERE id IN (SELECT c.id ${FROM} WHERE ${pick} AND ${status(now)} = 'AVAILABLE')`);
+        WHERE id IN (SELECT c.id ${COUPON_FROM} WHERE ${pick} AND ${couponStatus(now)} = 'AVAILABLE')`);
       if (cancelled) await audit(tx, access, { action: 'pos.coupons_cancelled', entityType: 'PosPromotion', entityId: p.id, meta: { name: p.name, count: cancelled, businessId: p.businessId } });
       return { cancelled };
     }, { timeoutMs: 30_000 });

@@ -1,3 +1,4 @@
+import { loadKit } from './offline/localPrint';
 import { cachedFloor, type CachedAccess } from './offline/cachedAccess';
 import { FiscalBoundary } from './FiscalTools';
 import { useKeepScreen } from './Handheld';
@@ -9,7 +10,7 @@ import { useKeepScreen } from './Handheld';
  */
 import { DeliveryScreen, ServiceNotices } from './delivery/DeliveryScreen';
 import { Alert, Button, Snackbar } from '@mui/material';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { ApiError } from '../../api/client';
 import { errorText } from '../../components/common';
@@ -27,6 +28,7 @@ import { useIdleHold, useIdleLock, useTerminalMenus } from './hooks';
 import { ConnectionIndicator } from './ConnectionIndicator';
 import { withLocalTickets } from './offline/localFloor';
 import { withHubTickets } from './offline/hub/adapt';
+import { readOpenTickets, watchOpenTickets } from './openTickets';
 import { useOffline } from './offline/OfflineContext';
 import { offlinePolicyOf } from './offline/runtime';
 import { canReadSnapshot, classifyPosError, newOpId, type PosApi } from './posApi';
@@ -83,6 +85,17 @@ export function TerminalApp({
   const online = !off.offline;
   const { t: tr } = useLanguage();
   const fatal = useCallback((err: unknown) => void onFatal(err), [onFatal]);
+  const subscribe = live.subscribe;
+  const firstKit = useRef<Promise<void> | null>(null);
+  useEffect(() => {
+    // PIN ekranında ayar bildirimleri dinlenmez. Her oturumda paketi yeniden doğrula.
+    firstKit.current = rt.refreshPrintKit(true);
+    return subscribe(event => {
+      if (event.type === 'settings' || event.type === 'reconnected') {
+        firstKit.current = rt.refreshPrintKit(true);
+      }
+    });
+  }, [subscribe, rt]);
   const cfg = useTerminalSettings(api, home.settings, live, fatal, true);
   const settings = cfg.settings;
   const sells = canSell(cfg.role);
@@ -111,6 +124,21 @@ export function TerminalApp({
 
   // Masa planı kapalı bir kasa da bekleyen masa adisyonunu açabilir.
   const menus = useTerminalMenus(api, home.terminal.id, live, sells, online, fatal);
+  // İlk menü isteği işletmenin ödeme yöntemlerini oluşturabilir. Önbellekteki menü
+  // yeterli değil. İki yanıt da geldikten sonra sadece boş paketi bir kez yenile.
+  const methodsReady = [menus.quick, menus.table].some(m => m.confirmed && !!m.pkg?.paymentMethods?.length);
+  useEffect(() => {
+    const initial = firstKit.current;
+    if (!methodsReady || !initial) return;
+    let active = true;
+    void initial.then(() => {
+      if (!active || firstKit.current !== initial) return;
+      firstKit.current = null;
+      if (loadKit()?.methods?.length === 0) void rt.refreshPrintKit(true);
+    });
+    return () => { active = false; };
+  }, [methodsReady, rt, subscribe]);
+
 
   const [route] = useState(() => new URLSearchParams(window.location.search).get('ekran'));
   const [view, setView] = useState<View>(() => (tableSales && (destination === 'floor' || route === 'masalar' || (settings.startPage === 'TABLES' && !(route === 'hizli' && settings.quickSales))) ? { kind: 'floor' } : { kind: 'sale', ticket: null, key: ++viewSeq }));
@@ -142,6 +170,35 @@ export function TerminalApp({
   const [historyOpen, setHistoryOpen] = useState(() => route === HISTORY_SCREEN);
   const opsFatal = useCallback((err: unknown) => onFatal(err), [onFatal]);
   const opsState = useTerminalOps(api, live, opsFatal, membershipId, historyOpen || (tableSales && view.kind === 'floor'));
+  const floorOnly = tableSales && view.kind === 'floor' && online;
+  const subscribeTickets = live.subscribe;
+  const limitedTo = opsState.ops?.can.viewAllTickets === true ? undefined : membershipId;
+  useLayoutEffect(() => {
+    if (!floorOnly) return;
+    let active = true;
+    let reading = false;
+    let again = false;
+    const current = () => active && !rt.offline;
+    const stop = watchOpenTickets({ subscribe: subscribeTickets }, async () => {
+      // Yoğun serviste yeni olay, yavaş bağlantıdaki okumayı iptal etmesin.
+      // Okuma boyunca gelen tüm olaylar için tek yenileme yeterli.
+      if (reading) { again = true; return; }
+      reading = true;
+      try {
+        do {
+          again = false;
+          try {
+            const before = await rt.snapshots.openVersions();
+            const rows = await readOpenTickets(api, current);
+            if (rows && current()) await rt.snapshots.saveOpenTickets(rows, limitedTo, before);
+          } catch (err) {
+            if (current()) onFatal(err);
+          }
+        } while (again && current());
+      } finally { reading = false; }
+    });
+    return () => { active = false; stop(); };
+  }, [api, floorOnly, limitedTo, subscribeTickets, onFatal, rt]);
   const [permission, setPermission] = useState<{ owner: string; access: CachedAccess }>();
   const owner = JSON.stringify([home.terminal.id, membershipId]);
   useEffect(() => {

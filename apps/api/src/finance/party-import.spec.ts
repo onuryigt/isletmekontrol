@@ -21,8 +21,10 @@ describe('cari içe aktarma satırı', () => {
       'Ad boş.',
       'Tür "Tedarikçi", "Müşteri" ya da ikisi olmalı.',
       'E-posta adresi geçersiz.',
-      'IBAN geçersiz. Türkiye IBAN numarası TR ile başlar ve 26 hanedir.',
+      'IBAN geçersiz: ülke kodu, uzunluk ya da sağlama hanesi tutmuyor.',
       'Vade 0 ile 365 gün arasında tam sayı olmalı.',
     ]);
+    // Son iki hanesi yer değiştirmiş IBAN uzunlukça doğrudur, denetim hanesi tutmaz.
+    expect(readPartyRow({ name: 'Un Değirmeni', kind: 'Tedarikçi', iban: 'TR330006100519786457841362' }).messages).toEqual(['IBAN geçersiz: ülke kodu, uzunluk ya da sağlama hanesi tutmuyor.']);
   });
 });

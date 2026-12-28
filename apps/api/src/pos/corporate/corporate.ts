@@ -13,6 +13,10 @@ export type SubsidyType = (typeof SUBSIDY_TYPES)[number];
 export const OVER_LIMIT = ['REJECT', 'APPROVAL'] as const;
 export type OverLimit = (typeof OVER_LIMIT)[number];
 
+/** Çalışanın şirketteki rolü; programda yetki vermez. */
+export const EMPLOYEE_ROLES = ['EMPLOYEE', 'MANAGER'] as const;
+export type EmployeeRole = (typeof EMPLOYEE_ROLES)[number];
+
 export const CODE_RE = /^[A-Z0-9._-]{2,40}$/;
 
 /** Kart/sicil kodu: boşluklar atılır, büyük harfe çevrilir (Türkçe değil, düz: okuyucu çıktısı ASCII). */
@@ -70,11 +74,14 @@ export function contractCovers(c: { contractStart: string | null; contractEnd: s
 /**
  * Şirketin bu adisyonda karşılayabileceği en çok tutar (null: sınırsız —
  * sübvansiyon yok, tamamı şirkete). PERCENT on binde; FIXED öğün başı kuruş.
+ * `maxPerMeal` her türde üst sınırdır.
  */
-export function companyShareCap(ticketTotal: number, type: SubsidyType, value: number): number | null {
-  if (type === 'PERCENT') return Math.floor((ticketTotal * Math.min(10_000, Math.max(0, value))) / 10_000);
-  if (type === 'FIXED') return Math.min(Math.max(0, ticketTotal), Math.max(0, value));
-  return null;
+export function companyShareCap(ticketTotal: number, c: { subsidyType: string; subsidyValue: number; maxPerMeal: number | null }): number | null {
+  const total = Math.max(0, ticketTotal);
+  const value = Math.max(0, c.subsidyValue);
+  const share = c.subsidyType === 'PERCENT' ? Math.floor((total * Math.min(10_000, value)) / 10_000) : c.subsidyType === 'FIXED' ? Math.min(total, value) : null;
+  if (c.maxPerMeal === null) return share;
+  return Math.min(share ?? total, c.maxPerMeal);
 }
 
 /** Çalışanın etkin aylık limiti: kişisel limit şirket varsayılanını ezer. */

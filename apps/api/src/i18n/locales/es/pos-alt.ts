@@ -728,6 +728,14 @@ const sozluk: Record<string, string> = {
   "Oran girilmedi": "Tasa no introducida",
   "Bu müşteriye tanımlı değil.": "No está definida para este cliente.",
   "Kampanyadaki üye bu işletmede bulunamadı.": "No se encontró en este negocio el miembro de la promoción.",
+  "\"{name}\" indirimi bu şubede geçerli değil.": "El descuento \"{name}\" no es válido en esta sucursal.",
+  "\"{name}\" indirimi bu ürünlerde geçerli değil.": "El descuento \"{name}\" no es válido para estos productos.",
+  "Kategoriye göre oran yalnız yüzde indiriminde verilir.": "Los porcentajes por categoría solo están disponibles en descuentos porcentuales.",
+  "Kategoriye göre oranı olan indirimde en çok tutar kullanılamaz.": "No se puede usar un importe máximo en un descuento con porcentajes por categoría.",
+  "Aynı kategori bir kez seçilebilir.": "Cada categoría solo se puede elegir una vez.",
+  "İndirim oranı ya da tutarı sıfır olamaz.": "El porcentaje o importe del descuento no puede ser cero.",
+  "İndirimdeki kategori bu işletmede bulunamadı.": "La categoría del descuento no se encontró en este negocio.",
+  "İndirimdeki şube bu işletmede bulunamadı.": "La sucursal del descuento no se encontró en este negocio.",
 };
 
 export default sozluk;

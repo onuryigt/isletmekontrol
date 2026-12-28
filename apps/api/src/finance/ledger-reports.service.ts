@@ -375,7 +375,7 @@ export class LedgerReportsService {
         partyType: q.side,
         ...(dateWhere(range) ? { documentDate: dateWhere(range) } : {}),
       },
-      select: { id: true, partyId: true, isReturn: true, documentDate: true, vatBreakdown: true, party: { select: { name: true, taxId: true, taxOffice: true } } },
+      select: { id: true, partyId: true, isReturn: true, documentDate: true, vatBreakdown: true, withheldVat: true, party: { select: { name: true, taxId: true, taxOffice: true } } },
       orderBy: [{ documentDate: 'asc' }],
       take: VAT_SCAN + 1,
     });
@@ -387,17 +387,20 @@ export class LedgerReportsService {
         cur.vat += sign * b.vat;
       } else list.push({ rate: b.rate, base: sign * b.base, vat: sign * b.vat });
     };
-    const parties = new Map<string, { partyId: string; partyName: string; taxId: string | null; taxOffice: string | null; invoiceCount: number; returnCount: number; byRate: VatBucket[] }>();
+    const parties = new Map<string, { partyId: string; partyName: string; taxId: string | null; taxOffice: string | null; invoiceCount: number; returnCount: number; withheld: number; byRate: VatBucket[] }>();
     const months = new Map<string, VatBucket[]>();
+    const monthWithheld = new Map<string, number>();
     const byRate: VatBucket[] = [];
     for (const inv of invoices) {
       const sign = inv.isReturn ? -1 : 1;
       const id = inv.partyId ?? '';
-      const p = parties.get(id) ?? { partyId: id, partyName: inv.party?.name ?? '', taxId: inv.party?.taxId ?? null, taxOffice: inv.party?.taxOffice ?? null, invoiceCount: 0, returnCount: 0, byRate: [] };
+      const p = parties.get(id) ?? { partyId: id, partyName: inv.party?.name ?? '', taxId: inv.party?.taxId ?? null, taxOffice: inv.party?.taxOffice ?? null, invoiceCount: 0, returnCount: 0, withheld: 0, byRate: [] };
       if (inv.isReturn) p.returnCount += 1;
       else p.invoiceCount += 1;
       const month = dayOf(inv.documentDate).slice(0, 7);
       const m = months.get(month) ?? [];
+      p.withheld += sign * inv.withheldVat;
+      monthWithheld.set(month, (monthWithheld.get(month) ?? 0) + sign * inv.withheldVat);
       for (const b of readBreakdown(inv.vatBreakdown)) {
         add(p.byRate, b, sign);
         add(m, b, sign);
@@ -419,8 +422,8 @@ export class LedgerReportsService {
       to: range.to,
       rates: [...byRate].map((b) => b.rate).sort((a, b) => b - a),
       rows,
-      byMonth: [...months.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([month, list]) => ({ month, ...withTotals(list) })),
-      totals: { invoiceCount: rows.reduce((a, r) => a + r.invoiceCount, 0), returnCount: rows.reduce((a, r) => a + r.returnCount, 0), ...withTotals(byRate) },
+      byMonth: [...months.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([month, list]) => ({ month, withheld: monthWithheld.get(month) ?? 0, ...withTotals(list) })),
+      totals: { invoiceCount: rows.reduce((a, r) => a + r.invoiceCount, 0), returnCount: rows.reduce((a, r) => a + r.returnCount, 0), withheld: rows.reduce((a, r) => a + r.withheld, 0), ...withTotals(byRate) },
       truncated: found.length > VAT_SCAN,
     };
   }
@@ -454,6 +457,7 @@ export class LedgerReportsService {
         { header: t(lang, 'Toplam matrah (TL)'), value: (row) => tl(row.base), width: 18 },
         { header: t(lang, 'Toplam KDV (TL)'), value: (row) => tl(row.vat), width: 16 },
         { header: t(lang, 'KDV dahil (TL)'), value: (row) => tl(row.total), width: 16 },
+        { header: t(lang, 'Tevkifat (TL)'), value: (row) => tl(row.withheld), width: 14 },
       ],
       r.rows,
       { side: q.side, from: r.from, to: r.to, businessId: q.businessId ?? null, branchId: q.branchId ?? null, rows: r.rows.length },

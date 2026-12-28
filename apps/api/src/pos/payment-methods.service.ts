@@ -18,6 +18,7 @@ import { CreatePaymentMethodDto, TERMINAL_TYPES, TerminalType, UpdatePaymentMeth
 import { tmsg } from '../i18n/msg';
 import { escapeLike } from '../db/tr-search';
 import { GIFT_PROVIDER } from './gift-cards/gift-card-db';
+import { currentRequestMeta } from '../db/request-context';
 
 const PERM = 'POS_MANAGE';
 
@@ -57,6 +58,10 @@ export interface MethodFlags {
   allowTip: boolean;
   /** Bahşiş, tutarın en çok bu yüzdesi; null: tavan yok. */
   tipMaxPercent: number | null;
+  /** Seçilince onay istenir. */
+  askConfirm: boolean;
+  noteMode: string;
+  notePresets: string[];
 }
 
 /** POS-5: yöntemi kullanmak için gereken ek yetki (yoksa satış ekranında gösterilmez; sunucu da reddeder). */
@@ -76,6 +81,9 @@ export function methodFlags(m: {
   loyaltyAllowed?: boolean;
   allowTip?: boolean;
   tipMaxPercent?: number | null;
+  askConfirm?: boolean;
+  noteMode?: string;
+  notePresets?: string[];
 }): MethodFlags & { terminal: boolean; permission: string | null } {
   const terminalType = (TERMINAL_TYPES as readonly string[]).includes(m.terminalType) ? (m.terminalType as TerminalType) : 'NONE';
   return {
@@ -91,6 +99,9 @@ export function methodFlags(m: {
     loyaltyAllowed: m.loyaltyAllowed ?? true,
     allowTip: m.allowTip ?? false,
     tipMaxPercent: m.tipMaxPercent ?? null,
+    askConfirm: m.askConfirm ?? false,
+    noteMode: m.noteMode ?? 'NONE',
+    notePresets: m.notePresets ?? [],
     /** Ödeme cihazına gider (kart, yemek kartı uygulaması, mobil, banka QR). */
     terminal: ['CARD', 'MEAL_CARD_APP', 'MOBILE', 'BANK_QR'].includes(terminalType),
     permission: (m.kind && METHOD_PERMISSION[m.kind]) || null,
@@ -121,6 +132,9 @@ const flagData = (dto: Partial<MethodFlags>) => ({
   ...(dto.loyaltyAllowed !== undefined ? { loyaltyAllowed: dto.loyaltyAllowed } : {}),
   ...(dto.allowTip !== undefined ? { allowTip: dto.allowTip } : {}),
   ...(dto.tipMaxPercent !== undefined ? { tipMaxPercent: dto.tipMaxPercent } : {}),
+  ...(dto.askConfirm !== undefined ? { askConfirm: dto.askConfirm } : {}),
+  ...(dto.noteMode !== undefined ? { noteMode: dto.noteMode } : {}),
+  ...(dto.notePresets !== undefined ? { notePresets: dto.notePresets } : {}),
 });
 
 /**
@@ -133,13 +147,22 @@ async function ensureBusiness(tx: Tx, businessId: string) {
   if (!b || b.archivedAt) throw new NotFoundException('İşletme bulunamadı.');
 }
 
-/** İşletmenin etkin ödeme yöntemleri; işletmede hiç yöntem yoksa hazırları açılır. */
-export async function activePaymentMethods(tx: Tx, accountId: string, businessId: string) {
+/**
+ * İşletmede hiç yöntem yoksa hazırları açar. Yöntemleri doğrudan okuyan yer
+ * önce bunu çağırır: menü daha istenmemiş olabilir. Arşivlenmiş yöntem de
+ * yöntemdir, hazırlar yeniden açılmaz.
+ */
+export async function ensurePaymentMethods(tx: Tx, accountId: string, businessId: string) {
   const any = await tx.posPaymentMethod.findFirst({ where: { businessId }, select: { id: true } });
-  if (!any) {
+  if (!any && !currentRequestMeta().readOnly) {
     // İki cihazın ilk isteği aynı anda gelebilir: sonraki, öncekinin açtığı yöntemleri bekleyip aynen okur (etkin ad işletmede tektir).
     await tx.posPaymentMethod.createMany({ data: DEFAULT_METHODS.map(({ kind, name, ...flags }, i) => ({ accountId, businessId, kind, name, ...flagData(flags), sortOrder: i })), skipDuplicates: true });
   }
+}
+
+/** İşletmenin etkin ödeme yöntemleri. */
+export async function activePaymentMethods(tx: Tx, accountId: string, businessId: string) {
+  await ensurePaymentMethods(tx, accountId, businessId);
   const methods = await tx.posPaymentMethod.findMany({ where: { businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] });
   return methods.filter(paymentMethodAvailable);
 }

@@ -116,6 +116,8 @@ export interface PayEnv extends OpsEnv {
   proof?: PaymentProof;
   /** Kiosk hesabı: ödeme denenir ve geri alınır, satış kaydı yazılmaz. */
   rehearsal?: boolean;
+  /** Kesintide alınmış ödeme (ana kasanın taşıdığı ya da kasanın kendi kuyruğundaki). */
+  taken?: boolean;
 }
 
 /** Ödemenin toplamlarını güncelleyen yerler (komut ya da terminal sonucu) için en dar bağlam. */
@@ -224,9 +226,11 @@ export function requireTakePayment(env: Pick<PayEnv, 'ctx' | 'role'>) {
  * Kasa kesintide ödemeyle birlikte mutfak fişini de bastıysa o fişte herkesin ürünü vardır: hepsi kayda geçer,
  * yoksa başkasının ürünü kapanışta bir kez daha basılır. */
 async function settleDrafts(env: PayEnv) {
-  const drafts = env.top.filter((l) => !l.sentAt);
-  if (!drafts.length) return;
-  if (env.settings.payRequiresSaved) {
+  const all = env.top.filter((l) => !l.sentAt);
+  // Kesintide alınmış para: başkasının o an yazdığı taslak (düzenleme kirası gibi) onu durdurmaz.
+  const drafts = env.taken ? all.filter((l) => l.addedByMembershipId === env.ctx.membershipId) : all;
+  if (!all.length) return;
+  if (drafts.length && env.settings.payRequiresSaved) {
     throw conflict('POS_DRAFT_LINES', tmsg('Kaydedilmemiş ürünler var: {lines}. Önce kaydedin.', { lines: drafts.map((l) => l.name).join(', ') }), { lines: drafts.map((l) => ({ id: l.id, name: l.name, mine: isDraft(l, env.t, env.ctx.membershipId) })) });
   }
   const printed = env.dto.offline === true && !!env.dto.localPrinted?.some(m => m.includes(':KITCHEN:'));
@@ -572,6 +576,9 @@ async function pay(env: PayEnv) {
     change = tendered - amount - tip;
   }
   if (tip > 0) assertTipLimit(env, method, amount, tip);
+  const payNote = dto.note?.trim() || null;
+  // Kesintide alınmış para reddedilmez; panelde ve müşterinin kendi ödemesinde kasa kuralı aranmaz.
+  if (method.noteMode === 'REQUIRED' && !payNote && ctx.terminalId && !fromQueue && !env.proof?.kioskMemberId) throw bad('POS_PAY_NOTE_REQUIRED', tmsg('{name} ile ödemede not yazın.', { name: method.name }));
   if (method.kind === 'STAFF_POINTS' && mode !== 'ITEMS') throw bad('POS_STAFF_ITEMS', tmsg('Personel puanıyla ödeme kalem seçilerek alınır.'));
 
   // Ödenmez: yetki (yerinde onay yok), sebep zorunlu.
@@ -679,8 +686,7 @@ async function pay(env: PayEnv) {
       settledAt,
       allocation: allocation.length ? (allocation as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
       reason: reason.reason,
-      // Panelden alınan ödemenin notu ödemeyle aynı işlemde yazılır.
-      note: reason.note ?? (ctx.terminalId ? null : dto.note?.trim() || null),
+      note: reason.note ?? payNote,
       ...(kind?.data ?? {}),
       // POS-10b
       clientOpId: dto.clientOpId,
@@ -717,7 +723,7 @@ async function pay(env: PayEnv) {
     ...(splitPart ? { splitPart, splitOf: splitOfN } : {}),
     ...(splitLabel ? { splitLabel } : {}),
     ...(reason.reason ? { reason: reason.reason } : {}),
-    ...(reason.note ? { note: reason.note } : {}),
+    ...(reason.note ?? payNote ? { note: reason.note ?? payNote } : {}),
     ...(done.closed ? { closed: true } : {}),
     ...(fromQueue ? { offline: true } : {}),
     ...(matchLater ? { matchLater: true } : {}),
@@ -924,12 +930,14 @@ export async function returnablePayments(tx: Tx, ticketId: string): Promise<stri
   return rows.map((r) => r.id);
 }
 
-/** Para açık kasadan çıkar. Kasa yoksa, süresi dolduysa ya da gün kapandıysa nedenini söyler. */
-async function requireOpenTill(tx: Tx, { accountId, branchId }: StaffCtx) {
+/** Para cihazın açık kasasından çıkar. Kasa yoksa, süresi dolduysa ya da gün kapandıysa nedenini söyler. */
+async function requireOpenTill(tx: Tx, { accountId, branchId, terminalId }: StaffCtx) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtextextended('pos-kasa:' || ${branchId}::text, 0))`;
   const [till] = await tx.$queryRaw<{ day: string; live: boolean }[]>`
     SELECT to_char(business_date, 'YYYY-MM-DD') AS day, business_date >= pos_calendar_day(account_id, branch_id, now()) - 1 AS live
-    FROM pos_drawer_sessions WHERE branch_id = ${branchId}::uuid AND closed_at IS NULL ORDER BY business_date DESC LIMIT 1`;
+    FROM pos_drawer_sessions WHERE branch_id = ${branchId}::uuid AND closed_at IS NULL
+      AND drawer_id = pos_terminal_drawer(${accountId}::uuid, ${branchId}::uuid, ${terminalId}::uuid)
+    ORDER BY business_date DESC LIMIT 1`;
   if (till?.live) return;
   if (till) refuse(tillRequired(till.day));
   const [today] = await tx.$queryRaw<{ day: string; closed: boolean }[]>`

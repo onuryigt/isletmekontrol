@@ -299,6 +299,8 @@ describe('önceki adisyonlar (D1-2)', () => {
     expect(within(drawer).getByRole('region', { name: 'Fiyat değişiklikleri' })).toHaveTextContent('Fiyat değişikliği yok');
     expect(within(drawer).getByText(/13.12 12:10/)).toBeInTheDocument();
     await userEvent.click(within(drawer).getByRole('button', { name: 'Ayrıntıyı kapat' }));
+    // Çekmece kapanana kadar alttaki liste erişilebilirlik ağacından çıkar.
+    await waitFor(() => expect(drawer).not.toBeInTheDocument());
     detail.priceChanges = [{ id: 'e2', type: 'PRICE_OVERRIDE', label: 'Fiyat değiştirildi', actorName: 'Görevli', createdAt: '2026-12-13T09:02:00Z', payload: { name: 'Çay', from: 1250, to: 1500, reason: 'Fiyat hatalı' } }];
     await userEvent.click((await within(dlg).findAllByRole('button', { name: 'Adisyon #100 ayrıntısı' }))[0]);
     const changes = await screen.findByRole('region', { name: 'Fiyat değişiklikleri' });
@@ -407,6 +409,22 @@ describe('önceki adisyonlar (D1-2)', () => {
 });
 
 describe('kilit ve oturum (D1-13, D1-14)', () => {
+  it('kilitliyken değişen fiş ayarını PIN ile dönünce beklemeden alır', async () => {
+    const { loadKit } = await import('./offline/localPrint');
+    const s = server();
+    let printer = 'A';
+    s.routes['GET /pos/print/kit'] = () => ({ version: 1, printers: [], billPrinterId: printer });
+    s.routes['POST /pos/session/pin'] = { ...session, sessionToken: 'pss_yeni' };
+    renderPos(s.routes);
+    await waitFor(() => expect(loadKit()?.billPrinterId).toBe('A'));
+    await userEvent.click(await screen.findByRole('button', { name: 'Ekranı kilitle' }));
+    await screen.findByRole('region', { name: 'PIN ile doğrudan giriş' });
+    printer = 'B';
+    await userEvent.keyboard('2580');
+    await screen.findByRole('button', { name: 'Ekranı kilitle' });
+    await waitFor(() => expect(loadKit()?.billPrinterId).toBe('B'));
+  });
+
   it('Kilitle oturumu sunucuda bitirir; çevrimdışıyken kuyruğa yazar, bağlanınca gönderir', async () => {
     const s = server();
     const api = renderPos(s.routes);
@@ -670,6 +688,9 @@ describe('üçüncü tur ekleri (D1-15, Y-16)', () => {
     const s = server();
     const first = renderPos(s.routes);
     await addTea();
+    await openBasketTools();
+    await userEvent.click(await screen.findByRole('button', { name: 'Beklet' }));
+    await screen.findByText(/Adisyon #12 bekletildi/);
     first.unmount();
     const open = s.ticket!;
     let finish!: (rows: Ticket[] | ReturnType<typeof reply>) => void;
@@ -809,7 +830,7 @@ describe('üçüncü tur ekleri (D1-15, Y-16)', () => {
     }
   });
 
-  it('sayfa yenilenince açık adisyon "Bekleyenler"de (sunucuda açık kalır)', async () => {
+  it('yenilenen satış sepete döner, bekletilirse listeden devam edilir', async () => {
     const s = server();
     s.routes['GET /pos/tickets'] = () => (s.ticket && s.ticket.status === 'OPEN' ? [s.ticket] : []);
     const first = renderPos(s.routes);
@@ -818,6 +839,11 @@ describe('üçüncü tur ekleri (D1-15, Y-16)', () => {
     first.unmount();
     // Yenileme: aynı cihaz anahtarı ve personel oturumu, ekran baştan kurulur.
     renderPos(s.routes);
+    expect(await screen.findByRole('heading', { name: 'Adisyon #12' })).toBeVisible();
+    expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺15,00');
+    await openBasketTools();
+    await userEvent.click(await screen.findByRole('button', { name: 'Beklet' }));
+    await screen.findByText(/Adisyon #12 bekletildi/);
     const waiting = await screen.findByRole('button', { name: /Bekleyenler \(1\)/ });
     await userEvent.click(waiting);
     const drawer = await screen.findByRole('list', { name: 'Bekleyen adisyonlar' });
@@ -1025,6 +1051,8 @@ it.each(['açık liste', 'geç liste', 'geç detay'])('devirden sonra bekleyenle
   const watched = vi.spyOn(OfflineRuntime.prototype, 'onUi');
   try {
     const api = renderPos(s.routes);
+    await waitFor(() => expect(api.find('GET', '/pos/tickets/t1')).toHaveLength(1));
+    const openingRequests = api.find('GET', '/pos/tickets/t1').length;
     const button = await screen.findByRole('button', { name: 'Bekleyenler (1)' });
     const count = api.find('GET', '/pos/tickets').length;
     wait = true;
@@ -1033,7 +1061,7 @@ it.each(['açık liste', 'geç liste', 'geç detay'])('devirden sonra bekleyenle
     if (!delayed) await screen.findByRole('button', { name: 'Adisyon #12 devam et' });
     if (mode === 'geç detay') {
       await userEvent.click(screen.getByRole('button', { name: 'Adisyon #12 devam et' }));
-      await waitFor(() => expect(api.find('GET', '/pos/tickets/t1')).toHaveLength(1));
+      await waitFor(() => expect(api.find('GET', '/pos/tickets/t1')).toHaveLength(openingRequests + 1));
     }
     const rt = watched.mock.contexts.at(-1);
     if (!(rt instanceof OfflineRuntime)) throw new Error('Kasa başlatılamadı');
@@ -1046,6 +1074,11 @@ it.each(['açık liste', 'geç liste', 'geç detay'])('devirden sonra bekleyenle
     });
     await act(async () => { finish([open]); release(open); });
     expect(screen.queryByRole('button', { name: 'Adisyon #12 devam et' })).toBeNull();
+    expect(sessionStorage.getItem(`ik.pos.active.${terminal.id}`)).toBeNull();
+    if (mode === 'açık liste') await userEvent.click(screen.getByRole('button', { name: 'Kapat' }));
+    expect(screen.getByRole('heading', { name: 'Yeni satış' })).toBeVisible();
+    expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺0,00');
+    expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeDisabled();
     expect(await rt.snapshots.ticket(open.id)).toBeNull();
   } finally {
     watched.mockRestore();
@@ -1107,6 +1140,8 @@ it('QR zorunluluğu kaldırılınca açık giriş ekranı odakta yeni PIN seçen
   s.routes['POST /pos/terminal/qr'] = { svg: '<svg/>', token: 'örnek', expiresAt: session.expiresAt };
   renderPos(s.routes, { signedIn: false });
   await screen.findByText('Bu hesap için telefonunuzla QR kodu okutun.');
+  // Metin, pencerenin odak dinleyicisini kuran etkiden önce görünebilir.
+  await act(async () => {});
   qrOnly = false;
   fireEvent.focus(window);
   expect(await screen.findByRole('region', { name: /PIN/ })).toBeVisible();
@@ -1123,4 +1158,120 @@ it('açık pencereye girilen rakamlar arka plandaki PIN ile giriş yapmaz', asyn
     await userEvent.keyboard('2580');
     expect(api.find('POST', '/pos/session')).toHaveLength(0);
   } finally { dialog.remove(); }
+});
+
+it('başka adisyonun devri açılışta bekleyen hızlı satışı silmez', async () => {
+  const s = server();
+  const first = renderPos(s.routes);
+  await addTea();
+  first.unmount();
+  const open = s.ticket!;
+  let release!: (ticket: Ticket) => void;
+  const detail = new Promise<Ticket>(resolve => { release = resolve; });
+  s.routes['GET /pos/tickets/t1'] = () => detail;
+  s.routes['GET /pos/ops/op-other'] = {
+    clientOpId: 'op-other', type: 'PAY', applied: true, ticketId: 'other', ticket: null, hidden: true,
+    payment: { id: 'pay-other', status: 'SUCCESS', amount: 1500, paymentMethodId: 'card', tip: 0 },
+  };
+  const { OfflineRuntime } = await import('./offline/runtime');
+  const watched = vi.spyOn(OfflineRuntime.prototype, 'onUi');
+  try {
+    const api = renderPos(s.routes);
+    await waitFor(() => expect(api.find('GET', '/pos/tickets/t1')).toHaveLength(1));
+    const rt = watched.mock.contexts.at(-1);
+    if (!(rt instanceof OfflineRuntime)) throw new Error('Kasa başlatılamadı');
+    await act(async () => {
+      expect(await rt.inspectPaymentReview({
+        terminalId: terminal.id, membershipId: session.staff.membershipId, opId: 'op-other', ticketId: 'other',
+        ticket: '#99', amount: 1500, methodId: 'card', card: true, at: new Date().toISOString(),
+      }, session.staff.membershipId)).toBe('recorded');
+      release(open);
+    });
+    expect(await screen.findByRole('heading', { name: 'Adisyon #12' })).toBeVisible();
+    expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺15,00');
+    expect(sessionStorage.getItem(`ik.pos.active.${terminal.id}`)).toBe(open.id);
+  } finally { watched.mockRestore(); }
+});
+
+it.each(['liste', 'kesinti'])('başka sekmede devredilen hesap geri gelmez (%s)', async phase => {
+  const s = server();
+  const first = renderPos(s.routes);
+  await addTea();
+  first.unmount();
+  sessionStorage.removeItem(`ik.pos.active.${terminal.id}`);
+  const open = { ...s.ticket!, ownerMembershipId: session.staff.membershipId };
+  const other = { ...open, id: 'other', number: 13 };
+  let delayed = false;
+  let finish!: (rows: Ticket[]) => void;
+  const pending = new Promise<Ticket[]>(resolve => { finish = resolve; });
+  s.routes['GET /pos/tickets'] = () => delayed ? pending : [open, other];
+  const { OfflineRuntime } = await import('./offline/runtime');
+  const { Snapshots } = await import('./offline/snapshots');
+  const watched = vi.spyOn(OfflineRuntime.prototype, 'onUi');
+  try {
+    const api = renderPos(s.routes);
+    const button = await screen.findByRole('button', { name: 'Bekleyenler (2)' });
+    const rt = watched.mock.contexts.at(-1);
+    if (!(rt instanceof OfflineRuntime)) throw new Error('Kasa başlatılamadı');
+    await waitFor(async () => expect(await rt.snapshots.ticket(open.id)).not.toBeNull());
+    const count = api.find('GET', '/pos/tickets').length;
+    delayed = true;
+    await userEvent.click(button);
+    await waitFor(() => expect(api.find('GET', '/pos/tickets').length).toBeGreaterThan(count));
+    if (phase === 'kesinti') {
+      await act(async () => { finish([open, other]); });
+      const resume = await screen.findByRole('button', { name: 'Adisyon #12 devam et' });
+      await new Snapshots(rt.db).removeTicket(open.id);
+      s.routes['GET /pos/tickets'] = s.routes['GET /pos/tickets/t1'] = () => { throw new TypeError('Çevrimdışı'); };
+      await userEvent.click(resume);
+      await waitFor(() => expect(api.find('GET', '/pos/tickets/t1').length).toBeGreaterThan(0));
+      await screen.findByText(/Hesap tutarı doğrulanamadı/);
+      expect(screen.getByRole('heading', { name: 'Yeni satış' })).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeDisabled();
+      expect(await rt.snapshots.ticket(open.id)).toBeNull();
+      return;
+    }
+    await new Snapshots(rt.db).removeTicket(open.id);
+    await act(async () => { finish([open, other]); });
+    expect(await screen.findByRole('button', { name: 'Adisyon #13 devam et' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Adisyon #12 devam et' })).toBeNull();
+    expect(await rt.snapshots.ticket(open.id)).toBeNull();
+  } finally { watched.mockRestore(); }
+});
+
+it.each([true, false])('açılışta bağlantı koparsa yalnız hâlâ kayıtlı satış geri gelir (devredildi: %s)', async removed => {
+  const s = server();
+  const first = renderPos(s.routes);
+  await addTea();
+  first.unmount();
+  const open = { ...s.ticket!, ownerMembershipId: session.staff.membershipId };
+  const { IDBFactory } = await import('fake-indexeddb');
+  const { createPosDb } = await import('./offline/idb');
+  const { Snapshots } = await import('./offline/snapshots');
+  const factory = new IDBFactory();
+  const db = createPosDb(factory);
+  const other = new Snapshots(db);
+  await other.saveTicket(open);
+  const key = `ik.pos.active.${terminal.id}`;
+  expect(sessionStorage.getItem(key)).toBe(open.id);
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  s.routes['GET /pos/tickets/t1'] = async () => { await pending; throw new TypeError('Çevrimdışı'); };
+  s.routes['GET /pos/tickets'] = async () => { await pending; throw new TypeError('Çevrimdışı'); };
+  vi.stubGlobal('indexedDB', factory);
+  try {
+    const api = renderPos(s.routes);
+    await waitFor(() => expect(api.find('GET', '/pos/tickets/t1').length).toBeGreaterThan(0));
+    if (removed) await act(async () => { await other.removeTicket(open.id); });
+    await act(async () => { release(); });
+    if (removed) {
+      await waitFor(() => expect(sessionStorage.getItem(key)).toBeNull(), { timeout: 2500 });
+      expect(screen.getByRole('heading', { name: 'Yeni satış' })).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeDisabled();
+      expect(await other.ticket(open.id)).toBeNull();
+    } else {
+      expect(await screen.findByRole('heading', { name: 'Adisyon #12' })).toBeVisible();
+      expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺15,00');
+    }
+  } finally { release(); vi.unstubAllGlobals(); db.close(); }
 });

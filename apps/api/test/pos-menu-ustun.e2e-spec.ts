@@ -152,6 +152,58 @@ describe('Menü üstünlük turu', () => {
     });
   });
 
+  describe('tabloda fiyat düzenleme', () => {
+    const save = (cells: object[], by: any = A) => api(by).put('/pos/menu/branch-matrix').send({ businessId: A.businessId, cells });
+    const row = async (id: string) => (await api(A).get('/pos/menu/branch-matrix').query({ businessId: A.businessId, itemId: id, areas: '1' }).expect(200)).body;
+    const cell = async (id: string, branchId: string) => (await row(id)).items[0].cells.find((c: any) => c.branchId === branchId);
+
+    it('birden çok ürün ve şube tek istekte yazılır; null merkez fiyatına döndürür', async () => {
+      const r = (await save([
+        { itemId: cayId, branchId: branch2, price: 2_300, was: null },
+        { itemId: tostId, branchId: branch2, price: null, was: 10_800 },
+        { itemId: tostId, branchId: A.branchId, available: false },
+        { itemId: cayId, branchId: A.branchId, price: null },
+      ]).expect(200)).body;
+      expect(r).toEqual({ changed: 3, drafted: 0 });
+      expect(await cell(cayId, branch2)).toMatchObject({ price: 2_300, override: true });
+      expect(await cell(tostId, branch2)).toMatchObject({ price: 9_000, override: false });
+      expect(await cell(tostId, A.branchId)).toMatchObject({ available: false, override: false });
+    });
+
+    it('bir hücre başkası tarafından değiştiyse, yetki dışıysa ya da yinelenmişse hiçbiri yazılmaz', async () => {
+      const stale = (await save([{ itemId: tostId, branchId: A.branchId, available: true }, { itemId: cayId, branchId: branch2, price: 2_600, was: 2_000 }]).expect(409)).body;
+      expect(stale).toMatchObject({ code: 'POS_MATRIX_STALE', cells: [{ itemId: cayId, branchId: branch2, price: 2_300 }] });
+      await save([{ itemId: cayId, branchId: branch2, price: 2_600 }, { itemId: cayId, branchId: A.branchId, price: 2_600 }], manager2).expect(403);
+      await save([{ itemId: cayId, branchId: branch2, price: 1 }, { itemId: cayId, branchId: branch2, price: 2 }]).expect(400);
+      await save([{ itemId: randomUUID(), branchId: branch2, price: 1 }]).expect(400);
+      await save([{ itemId: cayId, branchId: branch2 }]).expect(400);
+      expect(await cell(cayId, branch2)).toMatchObject({ price: 2_300 });
+      expect(await cell(tostId, A.branchId)).toMatchObject({ available: false });
+      expect((await save([{ itemId: cayId, branchId: branch2, price: null }], manager2).expect(200)).body.changed).toBe(1);
+      await save([{ itemId: tostId, branchId: A.branchId, available: true }, { itemId: tostId, branchId: branch2, price: 10_800 }]).expect(200);
+    });
+
+    it('şubeye ve bölüme bağlı fiyat listesi ile gelir merkezi tabloda görünür', async () => {
+      const centre = (await api(A).post('/pos-admin/revenue-centers').send({ branchId: A.branchId, name: 'Teras barı' }).expect(201)).body.id;
+      const area = (await api(A).post('/pos/areas').send({ branchId: A.branchId, name: 'Teras' }).expect(201)).body.id;
+      await api(A).patch(`/pos/areas/${area}`).send({ revenueCenterId: centre }).expect(200);
+      const list = (await api(A).post('/pos-admin/price-lists').send({ businessId: A.businessId, name: 'Teras' }).expect(201)).body.id;
+      await api(A).put(`/pos-admin/price-lists/${list}/prices`).send({ prices: [{ target: `item:${cayId}`, price: 3_000 }] }).expect(200);
+      await terminal(deviceToken, session).get('/pos/menu/terminal').query({ areaPrices: '1' }).expect(200);
+      await api(A).put(`/pos-admin/price-lists/${list}/links`).send({ branchIds: [branch2], areaIds: [area] }).expect(200);
+      const m = await row(cayId);
+      expect(m.areas).toEqual([{ id: area, name: 'Teras', branchId: A.branchId, listId: list, revenueCenter: { id: centre, name: 'Teras barı' } }]);
+      expect(m.lists).toEqual([{ id: list, name: 'Teras', branchIds: [branch2] }]);
+      expect(m.items[0].areaPrices).toEqual([{ areaId: area, price: 3_000 }]);
+      expect(await cell(cayId, branch2)).toMatchObject({ price: 2_000, listPrice: 3_000 });
+      expect((await cell(cayId, A.branchId)).listPrice).toBeNull();
+      const plain = (await api(A).get('/pos/menu/branch-matrix').query({ businessId: A.businessId }).expect(200)).body;
+      expect(Object.keys(plain).sort()).toEqual(['branches', 'items']);
+      expect((await api(manager2).get('/pos/menu/branch-matrix').query({ businessId: A.businessId, areas: '1' }).expect(200)).body.areas).toEqual([]);
+      await api(A).put(`/pos-admin/price-lists/${list}/links`).send({ branchIds: [], areaIds: [] }).expect(200);
+    });
+  });
+
   describe('M15 versiyon ulaşma durumu, M12 yeniden basılacak etiketler', () => {
     it('yayından sonra paketi çeken kasa "ulaştı", çekmeyen bekliyor; eski fiyatlı etiket sayılır', async () => {
       // Etiket bugünkü fiyatla basılmış olsun (son basım kaydı).

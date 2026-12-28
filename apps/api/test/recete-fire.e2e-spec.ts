@@ -240,4 +240,82 @@ describe('reçetede fire ve ek maliyetler', () => {
     await api().get(`/stock/recipes/${r.id}`).expect(200);
     await api(who.chef).get(`/stock/recipes/${r.id}`).expect(403);
   });
+
+  it('fire miktar olarak girilir: net 800 g ve 50 g fire stoktan 850 g düşer; yüzdeyle birlikte olmaz', async () => {
+    const et = await card('Kuşbaşı eti');
+    const r = await recipe('Kuşbaşı', [line(et, 800, { wasteQuantity: 50 })]);
+    expect(r.lines[0]).toMatchObject({ quantity: 800, wastePercent: 0, wasteQuantity: 50, baseQuantity: 0.85 });
+    expect(r.cost.cost).toBe(8_500);
+    await sell(['Kuşbaşı', 2]);
+    expect(await level(et)).toBe(98.3);
+    expect((await costDetail(r.id)).lines[0]).toMatchObject({ wasteQuantity: 50, baseQuantity: 0.85, cost: 8_500 });
+    const put = (extra: object, status = 200, quantity = 800, unitId = g) => api().put(`/stock/recipes/${r.id}`).send({ lines: [{ productId: et, quantity, unitId, ...extra }] }).expect(status);
+    await put({ wastePercent: 10, wasteQuantity: 50 }, 400);
+    for (const wasteQuantity of [-1, 0.00001, 'x']) await put({ wasteQuantity }, 400);
+    // Okunan satır aynen geri yazılabilir.
+    const { quantity, unitId, wastePercent, wasteQuantity } = r.lines[0];
+    expect((await put({ wastePercent, wasteQuantity }, 200, quantity, unitId)).body.lines[0]).toMatchObject({ wasteQuantity: 50, baseQuantity: 0.85 });
+    // Miktarla fireyi bilmeyen ekran yüzdeyi 0 yollar: fire silinmez; birim değişirse fire de çevrilir.
+    expect((await put({ wastePercent: 0 }, 200, 400)).body.lines[0]).toMatchObject({ wasteQuantity: 50, baseQuantity: 0.45 });
+    expect((await put({}, 200, 0.4, kg)).body.lines[0]).toMatchObject({ quantity: 0.4, wasteQuantity: 0.05, baseQuantity: 0.45 });
+    // Yüzde yazılınca miktarın yerine geçer, 0 yazılınca fire kalkar.
+    expect((await put({ wastePercent: 20 })).body.lines[0]).toMatchObject({ wastePercent: 20, wasteQuantity: 0, baseQuantity: 1 });
+    expect((await put({ wasteQuantity: 200 })).body.lines[0]).toMatchObject({ wastePercent: 0, wasteQuantity: 200, baseQuantity: 1 });
+    expect((await put({ wasteQuantity: 0 })).body.lines[0]).toMatchObject({ wastePercent: 0, wasteQuantity: 0, baseQuantity: 0.8 });
+    expect((await costDetail(r.id)).history.map((h: any) => h.reason).slice(0, 3)).toEqual([
+      'Reçete değiştirildi: Kuşbaşı eti firesi 200 g → %0',
+      'Reçete değiştirildi: Kuşbaşı eti firesi %20 → 200 g',
+      'Reçete değiştirildi: Kuşbaşı eti firesi 0,05 kg → %20',
+    ]);
+    const preview = (await api().post('/stock/recipes/preview').send({ businessId: A.businessId, kind: 'MENU', recipeId: r.id, lines: [line(et, 800, { wasteQuantity: 200 })] }).expect(200)).body;
+    expect(preview).toMatchObject({ cost: 10_000, lines: [{ grossQuantity: 1 }] });
+  });
+
+  it('miktarla fire seçenekte, sürümde ve menüden üretim reçetesinde taşınır; stok birimi değişince yeniden hesaplanır', async () => {
+    const peynir = await card('Kaşar', 20_000);
+    const group = (await api().post('/pos/option-groups').send({ businessId: A.businessId, name: 'Ek peynir', options: [{ name: 'Kaşar ek' }] }).expect(201)).body.id;
+    await api().put(`/pos/menu/items/${k.items.kebap}/option-groups`).send({ groupIds: [group] }).expect(200);
+    const option = (await api().get('/pos/option-groups').query({ businessId: A.businessId }).expect(200)).body.groups.find((x: any) => x.id === group).options[0].id;
+    const read = async () => (await api().get(`/pos/option-groups/${group}/recipes`).expect(200)).body.options[0].lines[0];
+    const gross = async () => (await k.db.query(`SELECT l.base_quantity::float8 AS b FROM stock_recipe_lines l JOIN stock_recipe_options o ON o.id = l.option_id WHERE o.name = 'Kaşar ek'`)).rows.map((x) => x.b);
+    await api().put(`/pos/option-groups/${group}/options/${option}/recipe`).send({ lines: [line(peynir, 80, { wasteQuantity: 20 })] }).expect(200);
+    expect(await read()).toMatchObject({ quantity: 80, wastePercent: 0, wasteQuantity: 20 });
+    expect(await gross()).toEqual([0.1]);
+    await api().put(`/pos/option-groups/${group}/options/${option}/recipe`).send({ lines: [line(peynir, 180)] }).expect(200);
+    expect(await gross()).toEqual([0.2]);
+
+    // Hareketi olmayan kart: stok birimi değişebilir.
+    const tavuk = await make('/stock/products', { categoryId: category, name: 'Göğüs', unitId: kg, type: 'RAW' });
+    const menu = await recipe('Izgara göğüs', [line(tavuk, 80, { wasteQuantity: 20 })]);
+    const hazir = await card('Hazır göğüs', null, 'SEMI');
+    const s = (await api().post('/production/recipes/from-menu').send({ menuRecipeId: menu.id, stockProductId: hazir, portionsPerBatch: 10, linkMenu: true }).expect(201)).body;
+    expect((await detail(s.id)).lines).toEqual([expect.objectContaining({ quantity: 800, wasteQuantity: 200, baseQuantity: 1 })]);
+
+    const propose = async (body: object) => (await api().post(`/production/recipes/${s.id}/versions`).send({ yieldQuantity: 10, note: 'Fire', ...body }).expect(201)).body;
+    const v = await propose({ transferCost: 700, lines: [line(tavuk, 900, { wasteQuantity: 100 })] });
+    expect(v.items[0]).toMatchObject({ extraCosts: { laborCost: 0, transferCost: 700 }, lines: [{ quantity: 900, wasteQuantity: 100, baseQuantity: 1 }] });
+    expect(v.items[1].lines[0]).toMatchObject({ quantity: 800, wasteQuantity: 200 });
+    // Bekleyen sürüm ve reçete, kartın stok birimi değişince birlikte çevrilir.
+    await api().patch(`/stock/products/${tavuk}`).send({ unitId: g }).expect(200);
+    expect((await detail(s.id)).lines[0]).toMatchObject({ wasteQuantity: 200, baseQuantity: 1_000 });
+    expect((await api().get(`/production/recipes/${s.id}/versions`).expect(200)).body.items[0].lines[0]).toMatchObject({ wasteQuantity: 100, baseQuantity: 1_000 });
+    await api(who.approver).post(`/production/versions/${v.items[0].id}/approve`).send({ note: 'Uygun' }).expect(201);
+    expect(await detail(s.id)).toMatchObject({ transferCost: 700, lines: [{ quantity: 900, wastePercent: 0, wasteQuantity: 100 }] });
+  });
+
+  it('transfer gideri ayrı kalemdir: maliyete girer, dökümde ve dışa aktarımda görünür, eski ekran silmez', async () => {
+    const et = await card('Taşınan et');
+    const r = await recipe('Taşınan', [line(et, 500)], { laborCost: 1_000, transferCost: 400 });
+    expect(r).toMatchObject({ transferCost: 400, cost: { cost: 6_400, extraCost: 1_400 } });
+    expect(await reportCost('Taşınan')).toBeUndefined();
+    await sell(['Taşınan', 1]);
+    expect(await level(et)).toBe(99.5);
+    expect(await reportCost('Taşınan')).toBe(6_400);
+    expect(await costDetail(r.id)).toMatchObject({ cost: 6_400, transferCost: 400 });
+    expect((await api().get('/stock/costs/export').query({ businessId: A.businessId, format: 'csv' }).expect(200)).text.split('\n')[0]).toContain('Transfer (TL)');
+    expect((await api().put(`/stock/recipes/${r.id}`).send({ lines: [line(et, 500)], laborCost: 0 }).expect(200)).body).toMatchObject({ laborCost: 0, transferCost: 400 });
+    await api().put(`/stock/recipes/${r.id}`).send({ lines: [line(et, 500)], transferCost: -1 }).expect(400);
+    await api().put(`/stock/recipes/${r.id}`).send({ lines: [line(et, 500)], transferCost: 500 }).expect(200);
+    expect((await costDetail(r.id)).history[0].reason).toBe('Reçete değiştirildi: Transfer 4,00 → 5,00 TL');
+  });
 });

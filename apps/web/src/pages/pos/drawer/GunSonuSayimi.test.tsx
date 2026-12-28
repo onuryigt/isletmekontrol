@@ -12,7 +12,7 @@ const state: State = {
   session: { id: 's', opening: 0, cashierId: 'u', cashier: 'Ayşe' },
   closed: false, suggested: 200, canReport: true, canApprove: false, canOpenDrawer: true, control,
   people: [{ id: 'u', name: 'Ayşe' }, { id: 'm', name: 'Müdür', approve: true }], terminals: [],
-  expenses: [], categories: [{ id: 'cat', name: 'Sarf' }], denominations: [50000, 50], timeline: [],
+  expenses: [], categories: [{ id: 'cat', name: 'Sarf' }], denominations: [10000, 50], timeline: [],
 };
 const queues = [{ terminalId: 'k2', name: 'Kasa 2', payments: 2, amount: 4500, reportedAt: from }];
 const offline = { queues, payments: { count: 0, amount: 0 }, unmatched: { count: 0, amount: 0 }, diffs: { count: 0, kept: 0, refunded: 0 } };
@@ -58,7 +58,7 @@ afterEach(() => localStorage.clear());
 describe('Gün sonu sayımı', () => {
   it('kaldırılan bankanın tutarı silinir, yeniden eklenen banka boş başlar ve ekrandaki tutarların hepsi aynen gönderilir', async () => {
     const { post } = await show();
-    type('₺500,00 × adet', '3');
+    type('₺100,00 × adet', '3');
     type('₺0,50 × adet', '7');
     type('Banka adı', 'Birinci');
     type('Kart (₺)', '10,05');
@@ -74,20 +74,20 @@ describe('Gün sonu sayımı', () => {
     type('Mobil ödeme (₺)', '1,5');
     type('Kasada bırakılan (₺)', '200');
     type('Fark varsa gerekçesi', 'Bozuk para');
-    expect(screen.getByText('Sayılan nakit ₺1.503,50')).toBeVisible();
+    expect(screen.getByText('Sayılan nakit ₺303,50')).toBeVisible();
     fireEvent.click(await confirmation());
     await screen.findByText(/Toplam fark/);
     expect(post.mock.calls).toEqual([['/day-end', {
       sessionId: 's', reason: 'Bozuk para', print: false, carryOver: 20000, mobile: 150,
       banks: [{ name: 'Birinci', amount: 1005 }, { name: 'Üçüncü', amount: 400 }],
-      denominations: [{ value: 50000, count: 3 }, { value: 50, count: 7 }],
+      denominations: [{ value: 10000, count: 3 }, { value: 50, count: 7 }],
     }]]);
   });
 
   it('tuş takımı görünen alana yazar: eklenen banka, kaldırılınca önceki banka, toplam nakde geçince nakit', async () => {
     const { post } = await show();
     key('2');
-    expect(field('₺500,00 × adet')).toHaveValue('2');
+    expect(field('₺100,00 × adet')).toHaveValue('2');
     expect(within(screen.getByLabelText('Tuş takımı')).getByText(',')).toBeDisabled();
     fireEvent.focus(field('Kart (₺)'));
     key('1');
@@ -120,7 +120,7 @@ describe('Gün sonu sayımı', () => {
 
   it('aynı oturumda yenileme yazılanları korur; küpür sırası değişse de adet kendi küpüründe kalır', async () => {
     const { get, post, next } = await show();
-    type('₺500,00 × adet', '3');
+    type('₺100,00 × adet', '3');
     type('₺0,50 × adet', '7');
     fireEvent.click(screen.getByText('Banka ekle'));
     type('Banka adı', 'Birinci');
@@ -128,17 +128,17 @@ describe('Gün sonu sayımı', () => {
     type('Kart (₺)', '12', 1);
     type('Kasada bırakılan (₺)', '5');
     type('Fark varsa gerekçesi', 'Bozuk para');
-    next({ denominations: [50, 20000, 50000], suggested: 900 });
+    next({ denominations: [50, 20000, 10000], suggested: 900 });
     await refresh(get);
-    expect(field('₺500,00 × adet')).toHaveValue('3');
+    expect(field('₺100,00 × adet')).toHaveValue('3');
     expect(field('₺200,00 × adet')).toHaveValue('');
-    expect(screen.getByText('Sayılan nakit ₺1.503,50')).toBeVisible();
+    expect(screen.getByText('Sayılan nakit ₺303,50')).toBeVisible();
     expect(screen.queryByText(/Kasa oturumu değişti/)).toBeNull();
     fireEvent.click(await confirmation());
     await screen.findByText(/Toplam fark/);
     expect(post).toHaveBeenCalledExactlyOnceWith('/day-end', expect.objectContaining({
       reason: 'Bozuk para', carryOver: 500, banks: [{ name: 'Birinci', amount: 0 }, { name: 'İkinci', amount: 1200 }],
-      denominations: [{ value: 50, count: 7 }, { value: 20000, count: 0 }, { value: 50000, count: 3 }],
+      denominations: [{ value: 50, count: 7 }, { value: 20000, count: 0 }, { value: 10000, count: 3 }],
     }));
   });
 
@@ -148,7 +148,7 @@ describe('Gün sonu sayımı', () => {
     ['iş günü değişince', { day: '2026-01-03' }],
   ])('%s önceki sayım yeni sayıma taşınmaz', async (_, changes) => {
     const { get, post, next } = await show();
-    type('₺500,00 × adet', '3');
+    type('₺100,00 × adet', '3');
     fireEvent.click(screen.getByText('Banka ekle'));
     type('Kart (₺)', '12', 1);
     type('Mobil ödeme (₺)', '4');
@@ -164,19 +164,19 @@ describe('Gün sonu sayımı', () => {
     await screen.findByText(/Toplam fark/);
     expect(post).toHaveBeenCalledExactlyOnceWith('/day-end', {
       sessionId: changes.session?.id ?? 's', reason: '', print: false, carryOver: 0, mobile: 0,
-      banks: [{ name: 'Kart', amount: 0 }], denominations: [{ value: 50000, count: 0 }, { value: 50, count: 0 }],
+      banks: [{ name: 'Kart', amount: 0 }], denominations: [{ value: 10000, count: 0 }, { value: 50, count: 0 }],
     });
   });
 
   it('aynı kasa farklı para birimine döndüğünde önceki tutarı ve adetleri taşımaz', async () => {
     const { next, get, post } = await show('close', { currency: 'TRY' });
     type('Kart (₺)', '120');
-    type('₺500,00 × adet', '2');
+    type('₺100,00 × adet', '2');
     next({ currency: 'EUR' });
     await refresh(get);
     fireEvent.click(screen.getByRole('tab', { name: 'Gün sonu' }));
     expect(field('Kart (EUR)')).toHaveValue('');
-    expect(field(/500.*× adet/)).toHaveValue('');
+    expect(field(/100.*× adet/)).toHaveValue('');
     expect(post).not.toHaveBeenCalled();
   });
 
@@ -192,15 +192,15 @@ describe('Gün sonu sayımı', () => {
 
   it('ekranı başka personel devralınca önceki kişinin sayımı görünmez', async () => {
     const { member } = await show();
-    type('₺500,00 × adet', '3');
+    type('₺100,00 × adet', '3');
     member('v');
-    expect(await screen.findByLabelText('₺500,00 × adet')).toHaveValue('');
+    expect(await screen.findByLabelText('₺100,00 × adet')).toHaveValue('');
     expect(screen.getByText('Sayılan nakit ₺0,00')).toBeVisible();
   });
 
   it('yenilemeden sonra "bilerek kapat" yeniden sorulur, sayım korunur', async () => {
     const { get, next } = await show('close', { control: { ...control, offline } });
-    type('₺500,00 × adet', '3');
+    type('₺100,00 × adet', '3');
     fireEvent.click(screen.getByLabelText('Bekleyemiyorum, bilerek kapat'));
     expect(save()).toBeEnabled();
     next({ control: { ...control, offline: { ...offline, queues: [{ ...queues[0], payments: 9 }] } } });
@@ -208,7 +208,7 @@ describe('Gün sonu sayımı', () => {
     expect(screen.getByText(/Kasa 2 · 9 ödeme/)).toBeVisible();
     expect(screen.getByLabelText('Bekleyemiyorum, bilerek kapat')).not.toBeChecked();
     expect(save()).toBeDisabled();
-    expect(field('₺500,00 × adet')).toHaveValue('3');
+    expect(field('₺100,00 × adet')).toHaveValue('3');
   });
 
   it('gider düzeltmesinde yönetici PIN’i yenilemeden sonra saklanmaz', async () => {
@@ -242,7 +242,7 @@ describe('Gün sonu sayımı', () => {
     const button = await confirmation();
     act(() => { button.click(); button.click(); });
     expect(post).toHaveBeenCalledOnce();
-    expect(field('₺500,00 × adet')).toBeDisabled();
+    expect(field('₺100,00 × adet')).toBeDisabled();
     await act(async () => finish(result));
     expect(await screen.findByText(/Toplam fark/)).toBeVisible();
     expect(post).toHaveBeenCalledOnce();
@@ -257,12 +257,12 @@ describe('Gün sonu sayımı', () => {
     ['Her banka için tek satır ve bir ad gerekli.', 400, undefined],
   ])('sunucu "%s" diyerek reddederse neden görünür, sayım durur ve yeniden gönderilebilir', async (message, status, code) => {
     const { post } = await show();
-    type('₺500,00 × adet', '3');
+    type('₺100,00 × adet', '3');
     type('Kart (₺)', '12');
     post.mockRejectedValueOnce(new ApiError(status, message, code));
     fireEvent.click(await confirmation());
     expect(await screen.findByText(message)).toBeVisible();
-    expect(field('₺500,00 × adet')).toHaveValue('3');
+    expect(field('₺100,00 × adet')).toHaveValue('3');
     type('Fark varsa gerekçesi', 'Eksik para');
     fireEvent.click(await confirmation());
     await screen.findByText(/Toplam fark/);
@@ -272,11 +272,11 @@ describe('Gün sonu sayımı', () => {
 
   it('kapanış yanıtı kaybolursa istek kendiliğinden yinelenmez; yenileyince gün kapalıysa yeniden sayım açılmaz', async () => {
     const { get, post, next } = await show();
-    type('₺500,00 × adet', '3');
+    type('₺100,00 × adet', '3');
     post.mockRejectedValueOnce(new ApiError(0, 'Sunucuya ulaşılamadı.'));
     fireEvent.click(await confirmation());
     expect(await screen.findByText('Sunucuya ulaşılamadı.')).toBeVisible();
-    expect(field('₺500,00 × adet')).toHaveValue('3');
+    expect(field('₺100,00 × adet')).toHaveValue('3');
     next({ session: null, closed: true });
     await refresh(get);
     expect(await screen.findByText('Bu iş günü kapandı.')).toBeVisible();
@@ -304,13 +304,13 @@ describe('Gün sonu sayımı', () => {
 
   it('kayıt sınırını aşan küpür toplamı gönderilmez, sınırın altı kuruşu kuruşuna gönderilir', async () => {
     const { post } = await show();
-    type('₺500,00 × adet', '42950');
+    type('₺100,00 × adet', '214749');
     expect(save()).toBeDisabled();
-    type('₺500,00 × adet', '42949');
-    expect(screen.getByText('Sayılan nakit ₺21.474.500,00')).toBeVisible();
+    type('₺100,00 × adet', '214748');
+    expect(screen.getByText('Sayılan nakit ₺21.474.800,00')).toBeVisible();
     fireEvent.click(await confirmation());
     await waitFor(() => expect(post).toHaveBeenCalledOnce());
-    expect(post.mock.calls[0][1]).toMatchObject({ denominations: [{ value: 50000, count: 42949 }, { value: 50, count: 0 }] });
+    expect(post.mock.calls[0][1]).toMatchObject({ denominations: [{ value: 10000, count: 214748 }, { value: 50, count: 0 }] });
   });
 
   it('listeden kalkan küpürün adedi geri gelince canlanmaz ve tuş takımı görünen küpüre yazar', async () => {
@@ -318,15 +318,15 @@ describe('Gün sonu sayımı', () => {
     key('3');
     next({ denominations: [50] });
     await refresh(get);
-    expect(screen.queryByLabelText('₺500,00 × adet')).toBeNull();
+    expect(screen.queryByLabelText('₺100,00 × adet')).toBeNull();
     key('7');
     expect(field('₺0,50 × adet')).toHaveValue('7');
-    next({ denominations: [50000, 50] });
+    next({ denominations: [10000, 50] });
     await refresh(get);
-    expect(field('₺500,00 × adet')).toHaveValue('');
+    expect(field('₺100,00 × adet')).toHaveValue('');
     fireEvent.click(await confirmation());
     await screen.findByText(/Toplam fark/);
-    expect(post.mock.calls[0][1]).toMatchObject({ denominations: [{ value: 50000, count: 0 }, { value: 50, count: 7 }] });
+    expect(post.mock.calls[0][1]).toMatchObject({ denominations: [{ value: 10000, count: 0 }, { value: 50, count: 7 }] });
   });
 
   it('kasa oturumu değişince yarım kalan kasa hareketi ve gider yeni oturuma yazılmaz', async () => {
@@ -355,25 +355,46 @@ describe('Gün sonu sayımı', () => {
 
   it('sekme değişince "bilerek kapat" yeniden sorulur, sayım durur', async () => {
     await show('close', { control: { ...control, offline } });
-    type('₺500,00 × adet', '3');
+    type('₺100,00 × adet', '3');
     fireEvent.click(screen.getByLabelText('Bekleyemiyorum, bilerek kapat'));
     fireEvent.click(screen.getByRole('tab', { name: 'Giderler' }));
     fireEvent.click(screen.getByRole('tab', { name: 'Gün sonu' }));
     expect(screen.getByLabelText('Bekleyemiyorum, bilerek kapat')).not.toBeChecked();
     expect(save()).toBeDisabled();
-    expect(field('₺500,00 × adet')).toHaveValue('3');
+    expect(field('₺100,00 × adet')).toHaveValue('3');
   });
 
   it('dil değişince yazılan sayım korunur ve sayım alanları seçilen dilde görünür', async () => {
     await show();
-    type('₺500,00 × adet', '3');
+    type('₺100,00 × adet', '3');
     localStorage.setItem('ik.pos.language', 'ru');
     act(() => { window.dispatchEvent(new Event('ik.pos.language')); });
-    expect(field('₺500,00 × шт.')).toHaveValue('3');
-    expect(screen.getByText('Пересчитанные наличные ₺1.500,00')).toBeVisible();
+    expect(field('₺100,00 × шт.')).toHaveValue('3');
+    expect(screen.getByText('Пересчитанные наличные ₺300,00')).toBeVisible();
     for (const label of ['Название банка', 'Цифровая клавиатура']) expect(screen.getByLabelText(label)).toBeVisible();
     expect(screen.getByText('Добавить банк')).toBeVisible();
-    type('₺500,00 × шт.', '1,5');
+    type('₺100,00 × шт.', '1,5');
     expect(screen.getByText('Введите количество купюр целыми числами и проверьте итог.')).toBeVisible();
   });
+});
+
+it.each(['adet', 'toplam'])('kör sayımda 500 TL toplam geçerli, tek banknot geçersiz (%s)', async kind => {
+  const { post } = await show('close', { canReport: false, denominations: [50000, 20000, 10000] });
+  expect(screen.queryByLabelText('₺500,00 × adet')).toBeNull();
+  if (kind === 'adet') {
+    type('₺200,00 × adet', '2');
+    type('₺100,00 × adet', '1');
+    expect(screen.getByText('Sayılan nakit ₺500,00')).toBeVisible();
+  } else {
+    fireEvent.click(screen.getByLabelText('Küpür adediyle say'));
+    type('Nakit (₺)', '500');
+  }
+  fireEvent.click(await confirmation());
+  await waitFor(() => expect(post).toHaveBeenCalledOnce());
+  const body = post.mock.calls[0][1];
+  if (kind === 'adet') expect(body).toHaveProperty('denominations', [{ value: 20000, count: 2 }, { value: 10000, count: 1 }]);
+  else {
+    expect(body).toHaveProperty('cash', 50000);
+    expect(body).not.toHaveProperty('denominations');
+  }
 });

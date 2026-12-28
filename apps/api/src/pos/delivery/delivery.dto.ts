@@ -6,6 +6,8 @@ import { ItemChannelsDto } from '../qr/channel-content.dto';
 import { PRICE_SOURCES, type PriceSource } from '../qr/price-source';
 
 export const PLATFORMS = ['GETIR', 'YEMEKSEPETI', 'DELIVERY_HERO', 'TRENDYOL', 'MIGROS', 'FUUDY', 'MOBILE'];
+/** Kasada ve panelde seçilebilen hazırlama süreleri (dakika). */
+export const PREP_MINUTES = [10, 15, 20, 30];
 export const CARRIERS = ['HESAP_KURYE', 'MAXIJETT'];
 export const PROVIDERS = [...PLATFORMS, ...CARRIERS];
 export const CHANNELS = ['DINE_IN', 'DELIVERY', 'TAKEAWAY', 'QR_ORDER', ...PLATFORMS];
@@ -23,6 +25,8 @@ export class OrderDto {
   @IsOptional() @IsInt() @Min(0) @Max(2147483647) confirmedOnlineKurus?: number;
   @IsOptional() @IsUUID() customerId?: string;
   @IsOptional() @IsUUID() addressId?: string;
+  /** İşletmenin kendi sipariş türü (`settings.orderTypes`), ör. kendi satış kanalı. Platform siparişinde okunmaz. */
+  @IsOptional() @IsString() @MaxLength(30) typeName?: string;
   @IsOptional() @IsString() @MaxLength(300) note?: string;
   @IsOptional() @Matches(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/) promisedLocal?: string;
   @IsOptional() @IsIn(['OWN', 'PLATFORM', ...CARRIERS]) courier?: string;
@@ -125,6 +129,10 @@ export class PlatformDto {
 export class SwitchDto {
   @IsIn(PROVIDERS) platform!: string;
   @IsBoolean() enabled!: boolean;
+}
+export class PrepTimeDto {
+  @IsIn(PLATFORMS) platform!: string;
+  @IsIn(PREP_MINUTES) minutes!: number;
 }
 export class BranchDto {
   @IsBoolean() phone!: boolean;

@@ -546,11 +546,14 @@ export class PosTerminalController {
     @Headers('authorization') authorization: string | undefined,
     @Headers('x-pos-session') session: string | undefined,
     @Query('channel') channel: string,
+    @Query('areaPrices') areaPrices: string | undefined,
+    @Query('typePrices') typePrices: string | undefined,
     @Headers('if-none-match') ifNoneMatch: string | undefined,
     @Res({ passthrough: true }) res: Response,
   ) {
     const ctx = await this.auth.staff(authorization, session);
-    const pkg = await this.catalog.terminalPackage(ctx, CHANNELS.includes(channel) ? channel : 'TAKEAWAY');
+    const priceScopes = [...(areaPrices === '1' ? (['AREA'] as const) : []), ...(typePrices === '1' ? (['TYPE'] as const) : [])];
+    const pkg = await this.catalog.terminalPackage(ctx, CHANNELS.includes(channel) ? channel : 'TAKEAWAY', { priceScopes });
     res.setHeader('ETag', pkg.etag);
     res.setHeader('Cache-Control', 'private, no-cache');
     if (ifNoneMatch && ifNoneMatch === pkg.etag) {
@@ -572,6 +575,12 @@ export class PosTerminalController {
   async list(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Query() q: TicketListQueryDto) {
     const ctx = await this.auth.staff(authorization, session);
     return this.tickets.list(ctx, q);
+  }
+
+  @Get('tickets/count')
+  async count(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Query() q: TicketListQueryDto) {
+    const ctx = await this.auth.staff(authorization, session);
+    return this.tickets.count(ctx, q);
   }
 
   @Get('tickets/:id')

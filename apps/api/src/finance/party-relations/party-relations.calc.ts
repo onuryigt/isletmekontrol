@@ -33,6 +33,38 @@ export const DISPUTE_STATUS_LABEL: Record<DisputeStatus, string> = {
   ACCEPTED: 'Çözüldü (kabul edildi)',
   REJECTED: 'Reddedildi',
 };
+export type DisputeSettlement = 'RETURN' | 'PRICE_DIFFERENCE' | 'NONE';
+export const DISPUTE_SETTLEMENT_LABEL: Record<DisputeSettlement, string> = { RETURN: 'İade faturası', PRICE_DIFFERENCE: 'Fark faturası', NONE: 'Belge açılmadı' };
+
+/** Hazır itiraz sebepleri. `needsNote`: açıklama ister. `needsFile`: merkez, dosya eklenmeden kabul edemez. */
+export const DISPUTE_REASONS = [
+  { code: 'MISSING_QUANTITY', label: 'Eksik geldi', needsNote: false, needsFile: false },
+  { code: 'NOT_RECEIVED', label: 'Mal ya da hizmet alınmadı', needsNote: false, needsFile: false },
+  { code: 'NOT_ORDERED', label: 'Sipariş verilmemişti', needsNote: false, needsFile: false },
+  { code: 'WRONG_PRODUCT', label: 'Yanlış ürün geldi', needsNote: false, needsFile: true },
+  { code: 'DAMAGED', label: 'Hasarlı geldi', needsNote: false, needsFile: true },
+  { code: 'EXPIRED', label: 'Tarihi geçmiş ya da yakın', needsNote: false, needsFile: true },
+  { code: 'QUALITY', label: 'Kalitesi uygun değil', needsNote: false, needsFile: true },
+  { code: 'PRICE_DIFFERENT', label: 'Fiyat anlaşılandan farklı', needsNote: true, needsFile: false },
+  { code: 'DISCOUNT_MISSING', label: 'İndirim uygulanmamış', needsNote: true, needsFile: false },
+  { code: 'VAT_WRONG', label: 'KDV oranı yanlış', needsNote: true, needsFile: false },
+  { code: 'DUPLICATE', label: 'Aynı iş iki kez faturalanmış', needsNote: false, needsFile: false },
+  { code: 'WRONG_BRANCH', label: 'Başka şubenin faturası', needsNote: false, needsFile: false },
+  { code: 'ALREADY_RETURNED', label: 'Mal geri gönderilmişti', needsNote: true, needsFile: false },
+  { code: 'OTHER', label: 'Diğer', needsNote: true, needsFile: false },
+] as const;
+export type DisputeReasonCode = (typeof DISPUTE_REASONS)[number]['code'];
+export const disputeReason = (code: string | null) => DISPUTE_REASONS.find((r) => r.code === code) ?? null;
+
+/** İtiraz edilen kalem. `quantity` boşsa yalnız tutara itiraz edilir. Tutar KDV dahildir. */
+export interface DisputeLine {
+  lineId: string;
+  productName: string;
+  unit: string;
+  quantity: number | null;
+  amount: number;
+}
+
 export const DISPUTE_RAISED_BY_LABEL: Record<DisputeRaisedBy, string> = { US: 'Biz', PARTY: 'Karşı taraf' };
 
 /** Bir planda en çok taksit. */

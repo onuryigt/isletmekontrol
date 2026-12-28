@@ -8,6 +8,7 @@ import { tmsg } from '../../i18n/msg';
 import type { ForeignLine } from '../foreign-cash';
 import type { SpotCountDecision } from './drawer.dto';
 import { COUNT_KINDS, conflict, reason, type KindCount } from './rules';
+import { ensurePaymentMethods } from '../payment-methods.service';
 
 /** Sayım satırının `detail` alanı. `counts` yalnız nakit dışı türler de sayıldıysa, `cashierId` yeni kayıtlarda bulunur. */
 export type CountDetail = { expected: number; diff: number; courierOutside: number; cashierId?: string; counts?: KindCount[]; totalDiff?: number; foreign?: ForeignLine[] };
@@ -75,7 +76,8 @@ export async function decideSpotCount(tx: Tx, access: Access, branch: Branch, co
 }
 
 /** Sayılabilecek türler: nakit ve işletmenin kullandığı ödeme yöntemlerinin türleri. */
-export async function countKinds(tx: Tx, businessId: string) {
+export async function countKinds(tx: Tx, accountId: string, businessId: string) {
+  await ensurePaymentMethods(tx, accountId, businessId);
   const methods = await tx.posPaymentMethod.findMany({ where: { businessId, archivedAt: null }, distinct: ['kind'], select: { kind: true } });
   return COUNT_KINDS.filter(kind => kind === 'CASH' || methods.some(m => m.kind === kind));
 }

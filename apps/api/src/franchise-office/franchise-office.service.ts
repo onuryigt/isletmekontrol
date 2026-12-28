@@ -6,7 +6,8 @@
  *    mahsup fişi (bir şubenin alacağı, diğerinin borcu; tek grup), ortak
  *    giderin şubelere eşit ya da ciro payına göre dağıtımı.
  *  - Dönem ekstresi: devir, hareketler, yürüyen bakiye, kapanış; şube ekstreyi
- *    onaylar ya da itiraz eder (mutabakat kaydı).
+ *    onaylar ya da kendi bakiyesi, hatalı satırlar ve dosyayla itiraz eder
+ *    (mutabakat kaydı).
  *  - Ücret çizelgesi: tarihli royalty, hizmet, pazarlama payı ve diğer
  *    kalemler; dönem faturası taslağı, kesme (cariye borç) ve iptal.
  *  - Merkez şubesi (ayar): ücret faturası kesilince merkez şubesinde satış,
@@ -27,7 +28,13 @@ import { assertPeriodOpen } from '../accounting/period-lock';
 import { requireBranches } from '../accounts/business-model';
 import { audit } from '../audit/audit';
 import { PrismaService, type Tx } from '../db/prisma.service';
+import { refuseReused, requestKey, requestReused, seenRequest } from '../db/request-repeat';
+import { caseFiles, CaseFilesService, caseFileView, UploadedCaseFile } from '../finance/case-files';
 import { computeInvoice } from '../finance/ledger';
+import { t } from '../i18n/dictionary';
+import { NotificationsService } from '../notifications/notifications.service';
+import { memberAccesses } from '../notifications/recipients';
+import { lockRows } from '../stock/stock-locks';
 import { addDays, billNumber, type BillLine, computeBill, type FeeBasis, type FeeItemInput, type FeeKind, isDay, monthBounds, type RoyaltyRate, splitAmount } from './franchise-fees';
 import { tmsg } from '../i18n/msg';
 
@@ -104,7 +111,11 @@ function requireRange(from?: string, to?: string) {
 
 @Injectable()
 export class FranchiseOfficeService {
-  constructor(private readonly db: PrismaService) {}
+  constructor(
+    private readonly db: PrismaService,
+    private readonly files: CaseFilesService,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   // ---------------------------------------------------------------------------
   // Ortak
@@ -275,6 +286,8 @@ export class FranchiseOfficeService {
       let balance = opening._sum.amount ?? 0;
       let debit = 0;
       let credit = 0;
+      const disputed = new Set(ack?.status === 'DISPUTED' ? (ack.entryIds as string[]) : []);
+      const files = ack ? ((await caseFiles(tx, 'STATEMENT', [ack.id])).get(ack.id) ?? []) : [];
       const lines = entries.map((e) => {
         const live = !e.voidedAt;
         if (live) {
@@ -297,6 +310,8 @@ export class FranchiseOfficeService {
           partners: e.groupId ? (partnerOf.get(e.groupId) ?? []) : [],
           createdByName: e.createdByName,
           voided: !live,
+          /** Şube bu satırı hatalı buldu. */
+          disputed: disputed.has(e.id),
           voidReason: e.voidReason,
         };
       });
@@ -309,17 +324,22 @@ export class FranchiseOfficeService {
         credit,
         closing: balance,
         lines,
-        ack: ack ? { status: ack.status, note: ack.note, userName: ack.userName, at: ack.updatedAt, closingBalance: ack.closingBalance, changed: ack.closingBalance !== balance } : null,
+        ack: ack ? { status: ack.status, note: ack.note, userName: ack.userName, at: ack.updatedAt, closingBalance: ack.closingBalance, changed: ack.closingBalance !== balance, reportedBalance: ack.reportedBalance, difference: ack.reportedBalance === null ? null : ack.reportedBalance - ack.closingBalance, entryIds: [...disputed], files: files.map(caseFileView) } : null,
+        /** İtirazda şubenin kendi bakiyesi, hatalı satırlar ve dosya kabul edilir. */
+        acceptsReportedBalance: true,
         canManage: canWrite(access, branch),
         canAnswer: canAnswerStatement(access, branch, await this.hqBranch(tx)),
       };
     });
   }
 
-  answerStatement(access: Access, branchId: string, dto: { from: string; to: string; status: 'CONFIRMED' | 'DISPUTED'; note?: string | null }) {
+  answerStatement(access: Access, branchId: string, dto: { from: string; to: string; status: 'CONFIRMED' | 'DISPUTED'; note?: string | null; reportedBalance?: number | null; entryIds?: string[] }) {
     const { from, to } = requireRange(dto.from, dto.to);
     const note = dto.note?.trim() || null;
-    if (dto.status === 'DISPUTED' && !note) throw new BadRequestException('İtirazın nedenini yazın.');
+    const entryIds = [...new Set(dto.entryIds ?? [])];
+    const reportedBalance = dto.reportedBalance ?? null;
+    if (dto.status === 'DISPUTED' && !note && reportedBalance === null && !entryIds.length) throw new BadRequestException('İtirazın nedenini yazın.');
+    if (dto.status === 'CONFIRMED' && (reportedBalance !== null || entryIds.length)) throw new BadRequestException('Onaylanan ekstreye farklı bakiye ya da hatalı satır yazılmaz; itiraz seçin.');
     return this.db.run(access, async (tx) => {
       const branch = await this.branch(tx, access, branchId, READ);
       if (!canAnswerStatement(access, branch, await this.hqBranch(tx))) {
@@ -327,23 +347,60 @@ export class FranchiseOfficeService {
       }
       const agg = await tx.franchiseLedgerEntry.aggregate({ where: { branchId, voidedAt: null, entryDate: { lte: toDate(to) } }, _sum: { amount: true } });
       const closing = agg._sum.amount ?? 0;
+      if (reportedBalance === closing && !note && !entryIds.length) throw new BadRequestException('Yazdığınız bakiye ekstreyle aynı; itiraz yerine onaylayın.');
+      if (entryIds.length && (await tx.franchiseLedgerEntry.count({ where: { id: { in: entryIds }, branchId, voidedAt: null, entryDate: { gte: toDate(from), lte: toDate(to) } } })) !== entryIds.length) throw new BadRequestException('Seçilen satırlardan biri bu ekstrede yok; sayfayı yenileyin.');
       const userName = await this.myName(tx, access);
       const key = { branchId_fromDay_toDay: { branchId, fromDay: toDate(from), toDay: toDate(to) } };
       const saved = await tx.franchiseStatementAck.upsert({
         where: key,
-        create: { accountId: access.accountId, branchId, fromDay: toDate(from), toDay: toDate(to), closingBalance: closing, status: dto.status, note, userId: access.userId, userName },
-        update: { closingBalance: closing, status: dto.status, note, userId: access.userId, userName },
+        create: { accountId: access.accountId, branchId, fromDay: toDate(from), toDay: toDate(to), closingBalance: closing, status: dto.status, note, reportedBalance, entryIds, userId: access.userId, userName },
+        update: { closingBalance: closing, status: dto.status, note, reportedBalance, entryIds, userId: access.userId, userName },
       });
-      await audit(tx, access, { action: 'franchise.statement_answered', entityType: 'BRANCH', entityId: branchId, meta: { branch: branch.name, from, to, status: dto.status, closing } });
+      await audit(tx, access, { action: 'franchise.statement_answered', entityType: 'BRANCH', entityId: branchId, meta: { branch: branch.name, from, to, status: dto.status, closing, ...(reportedBalance === null ? {} : { reportedBalance }), ...(entryIds.length ? { entries: entryIds.length } : {}) } });
+      if (dto.status === 'DISPUTED') {
+        const range = `${from} – ${to}`;
+        await this.notifications.notifyLocalized(tx, access.accountId, {
+          kind: 'FINANCE_STATEMENT_DISPUTED',
+          title: (l) => t(l, 'Şube ekstreye itiraz etti: {sube}', { sube: branch.name }),
+          body: (note ? `${range} · ${note}` : range).slice(0, 300),
+          entityType: 'BRANCH',
+          entityId: branchId,
+          branchId,
+          recipients: (await memberAccesses(tx, access.accountId, true)).filter((a) => canWrite(a, branch)).map((a) => a.membershipId),
+          exclude: access.membershipId,
+        });
+      }
       return { status: saved.status, closingBalance: saved.closingBalance, userName: saved.userName, at: saved.updatedAt };
     });
+  }
+
+  /** İtirazın dosyası (şubenin kendi ekstresi): önce itiraz kaydedilir, sonra dosya eklenir. */
+  addStatementFile(access: Access, branchId: string, q: { from?: string; to?: string }, file: UploadedCaseFile | undefined) {
+    const { from, to } = requireRange(q.from, q.to);
+    return this.files.add(access, 'STATEMENT', file, async (tx) => {
+      const branch = await this.branch(tx, access, branchId, READ);
+      if (!canAnswerStatement(access, branch, await this.hqBranch(tx))) throw new ForbiddenException('Ekstreye dosyayı yalnız şubenin kendi yetkilisi ekler.');
+      const ack = await tx.franchiseStatementAck.findUnique({ where: { branchId_fromDay_toDay: { branchId, fromDay: toDate(from), toDay: toDate(to) } } });
+      if (ack?.status !== 'DISPUTED') throw new ConflictException('Önce ekstreye itiraz edin, sonra dosyayı ekleyin.');
+      return ack.id;
+    }, (tx, f) => audit(tx, access, { action: 'finance.document_added', entityType: 'BRANCH', entityId: branchId, meta: { from, to, documentId: f.id, mimeType: f.mimeType, sizeBytes: f.sizeBytes } }));
+  }
+
+  async statementFile(access: Access, branchId: string, fileId: string) {
+    const f = await this.db.run(access, async (tx) => {
+      await this.branch(tx, access, branchId, READ);
+      const row = await tx.financeCaseFile.findFirst({ where: { id: fileId, ownerType: 'STATEMENT' } });
+      if (!row || !(await tx.franchiseStatementAck.count({ where: { id: row.ownerId, branchId } }))) throw new NotFoundException('Belge bulunamadı.');
+      return row;
+    });
+    return this.files.read(f);
   }
 
   // ---------------------------------------------------------------------------
   // Hareketler: elle, mahsup, ortak gider, iptal
   // ---------------------------------------------------------------------------
 
-  createEntry(access: Access, dto: { branchId: string; kind: ManualEntryKind; entryDate: string; amount: number; side?: 'DEBIT' | 'CREDIT'; description: string; reference?: string | null }) {
+  createEntry(access: Access, dto: { branchId: string; kind: ManualEntryKind; entryDate: string; amount: number; side?: 'DEBIT' | 'CREDIT'; description: string; reference?: string | null; clientRequestId?: string | null }) {
     const day = requireDay(dto.entryDate, 'Tarih');
     const description = dto.description.trim();
     if (!description) throw new BadRequestException('Açıklama boş olamaz.');
@@ -352,42 +409,59 @@ export class FranchiseOfficeService {
     else if (dto.kind === 'PAYMENT') sign = -1;
     else if (dto.side === 'DEBIT' || dto.side === 'CREDIT') sign = dto.side === 'DEBIT' ? 1 : -1;
     else throw new BadRequestException('Düzeltmede borç ya da alacak tarafını seçin.');
-    return this.db.run(access, async (tx) => {
+    const request = requestKey(access, ['franchise-entry'], dto);
+    return refuseReused(request, this.db.run(access, async (tx) => {
       const branch = await this.branch(tx, access, dto.branchId, WRITE);
+      if (request && (await seenRequest(tx, access, request))) {
+        const [old] = await this.written(tx, { id: request.id });
+        return { id: old.id, amount: old.amount, duplicate: true };
+      }
       const createdByName = await this.myName(tx, access);
       const e = await tx.franchiseLedgerEntry.create({
-        data: { accountId: access.accountId, branchId: branch.id, entryDate: toDate(day), kind: dto.kind, amount: sign * dto.amount, description, reference: dto.reference?.trim() || null, createdById: access.userId, createdByName },
+        data: { id: request?.id, accountId: access.accountId, branchId: branch.id, entryDate: toDate(day), kind: dto.kind, amount: sign * dto.amount, description, reference: dto.reference?.trim() || null, createdById: access.userId, createdByName },
       });
-      await audit(tx, access, { action: 'franchise.entry_created', entityType: 'FRANCHISE_ENTRY', entityId: e.id, meta: { branch: branch.name, kind: dto.kind, amount: e.amount, date: day } });
+      await audit(tx, access, { action: 'franchise.entry_created', entityType: 'FRANCHISE_ENTRY', entityId: e.id, meta: { branch: branch.name, kind: dto.kind, amount: e.amount, date: day }, request });
       return { id: e.id, amount: e.amount };
-    });
+    }));
+  }
+
+  /** İsteğin ilk seferde yazdığı satırlar; sonradan iptal edildiyse tekrar onu geri getirmez. */
+  private async written(tx: Tx, where: { id: string } | { groupId: string }) {
+    const rows = await tx.franchiseLedgerEntry.findMany({ where: { ...where, voidedAt: null } });
+    return rows.length ? rows : requestReused();
   }
 
   /**
    * Şubeler arası mahsup: `fromBranch` mal ya da hizmeti verdi (merkezden
    * alacaklanır), `toBranch` aldı (merkeze borçlanır). İki satır tek gruptur.
    */
-  createTransfer(access: Access, dto: { fromBranchId: string; toBranchId: string; entryDate: string; amount: number; description: string; reference?: string | null }) {
+  createTransfer(access: Access, dto: { fromBranchId: string; toBranchId: string; entryDate: string; amount: number; description: string; reference?: string | null; clientRequestId?: string | null }) {
     const day = requireDay(dto.entryDate, 'Tarih');
     if (dto.fromBranchId === dto.toBranchId) throw new BadRequestException('Mahsup iki ayrı şube arasında yapılır.');
     const description = dto.description.trim();
     if (!description) throw new BadRequestException('Açıklama boş olamaz.');
-    return this.db.run(access, async (tx) => {
+    const request = requestKey(access, ['franchise-transfer'], dto);
+    return refuseReused(request, this.db.run(access, async (tx) => {
       const from = await this.branch(tx, access, dto.fromBranchId, WRITE);
       const to = await this.branch(tx, access, dto.toBranchId, WRITE);
+      if (request && (await seenRequest(tx, access, request))) {
+        await this.written(tx, { groupId: request.id });
+        return { groupId: request.id, duplicate: true };
+      }
       const createdByName = await this.myName(tx, access);
-      const groupId = crypto.randomUUID();
+      // Grubun kimliği ilk satırın da birincil anahtarıdır: aynı istek ikinci grup açamaz.
+      const groupId = request?.id ?? crypto.randomUUID();
       const reference = dto.reference?.trim() || null;
       const base = { accountId: access.accountId, entryDate: toDate(day), kind: 'TRANSFER', reference, groupId, createdById: access.userId, createdByName };
       await tx.franchiseLedgerEntry.createMany({
         data: [
-          { ...base, branchId: from.id, amount: -dto.amount, description: `${description} (→ ${to.name})` },
+          { ...base, id: request?.id, branchId: from.id, amount: -dto.amount, description: `${description} (→ ${to.name})` },
           { ...base, branchId: to.id, amount: dto.amount, description: `${description} (← ${from.name})` },
         ],
       });
-      await audit(tx, access, { action: 'franchise.transfer_created', entityType: 'FRANCHISE_GROUP', entityId: groupId, meta: { from: from.name, to: to.name, amount: dto.amount, date: day } });
+      await audit(tx, access, { action: 'franchise.transfer_created', entityType: 'FRANCHISE_GROUP', entityId: groupId, meta: { from: from.name, to: to.name, amount: dto.amount, date: day }, request });
       return { groupId };
-    });
+    }));
   }
 
   private async sharedPlan(tx: Tx, access: Access, dto: { branchIds: string[]; amount: number; method: 'EQUAL' | 'REVENUE'; revenueFrom?: string; revenueTo?: string }) {
@@ -416,19 +490,26 @@ export class FranchiseOfficeService {
     return this.db.run(access, (tx) => this.sharedPlan(tx, access, dto));
   }
 
-  createSharedCost(access: Access, dto: { branchIds: string[]; entryDate: string; amount: number; method: 'EQUAL' | 'REVENUE'; revenueFrom?: string; revenueTo?: string; description: string; reference?: string | null }) {
+  createSharedCost(access: Access, dto: { branchIds: string[]; entryDate: string; amount: number; method: 'EQUAL' | 'REVENUE'; revenueFrom?: string; revenueTo?: string; description: string; reference?: string | null; clientRequestId?: string | null }) {
     const day = requireDay(dto.entryDate, 'Tarih');
     const description = dto.description.trim();
     if (!description) throw new BadRequestException('Açıklama boş olamaz.');
-    return this.db.run(access, async (tx) => {
+    const request = requestKey(access, ['franchise-shared-cost'], dto);
+    return refuseReused(request, this.db.run(access, async (tx) => {
       const plan = await this.sharedPlan(tx, access, dto);
+      if (request && (await seenRequest(tx, access, request))) {
+        // Ciro sonradan değişse de ilk yazılan paylar gösterilir.
+        const shares = new Map((await this.written(tx, { groupId: request.id })).map((e) => [e.branchId, e.amount]));
+        return { groupId: request.id, rows: plan.rows.map((r) => ({ ...r, amount: shares.get(r.branchId) ?? 0 })), duplicate: true };
+      }
       const createdByName = await this.myName(tx, access);
-      const groupId = crypto.randomUUID();
+      const groupId = request?.id ?? crypto.randomUUID();
       const note = dto.method === 'REVENUE' ? `ciro payı %` : 'eşit pay';
       await tx.franchiseLedgerEntry.createMany({
         data: plan.rows
           .filter((r) => r.amount > 0)
-          .map((r) => ({
+          .map((r, i) => ({
+            id: i ? undefined : request?.id,
             accountId: access.accountId,
             branchId: r.branchId,
             entryDate: toDate(day),
@@ -441,9 +522,9 @@ export class FranchiseOfficeService {
             createdByName,
           })),
       });
-      await audit(tx, access, { action: 'franchise.shared_cost_created', entityType: 'FRANCHISE_GROUP', entityId: groupId, meta: { amount: dto.amount, method: dto.method, branches: plan.rows.length, date: day } });
+      await audit(tx, access, { action: 'franchise.shared_cost_created', entityType: 'FRANCHISE_GROUP', entityId: groupId, meta: { amount: dto.amount, method: dto.method, branches: plan.rows.length, date: day }, request });
       return { groupId, rows: plan.rows };
-    });
+    }));
   }
 
   voidEntry(access: Access, id: string, reason: string) {
@@ -779,8 +860,10 @@ export class FranchiseOfficeService {
       if (!r) throw new NotFoundException('Fatura bulunamadı.');
       const b = await this.branch(tx, access, r.branchId, WRITE);
       if (r.status === 'VOID') throw new ConflictException('Fatura zaten iptal edilmiş.');
-      const invoiceIds = [r.salesInvoiceId, r.purchaseInvoiceId].filter((x): x is string => !!x);
-      const invoices = invoiceIds.length ? await tx.ledgerInvoice.findMany({ where: { id: { in: invoiceIds } }, select: { id: true, businessId: true, documentDate: true } }) : [];
+      // İki belge ve itiraz kabulünde kesilmiş fark faturaları; kabul sürerken iptal beklesin diye kilitlenir.
+      await lockRows(tx, 'ledger_invoices', [r.salesInvoiceId, r.purchaseInvoiceId].filter((x): x is string => !!x));
+      const invoices = await tx.ledgerInvoice.findMany({ where: { franchiseFeeBillId: id }, select: { id: true, businessId: true, documentDate: true } });
+      const invoiceIds = invoices.map((i) => i.id);
       for (const inv of invoices) await assertPeriodOpen(tx, inv.businessId, dayOf(inv.documentDate));
       const by = await this.myName(tx, access);
       const now = new Date();

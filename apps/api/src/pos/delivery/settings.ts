@@ -4,6 +4,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { Prisma } from '@prisma/client';
 import type { Access } from '../../access/access';
 import type { Tx } from '../../db/prisma.service';
+import { audit, type AuditActor } from '../../audit/audit';
+import { changeRows, rowsOf } from '../../audit/changes';
 import { actorName } from '../../finance/finance-common';
 import { sealConnectionSecret } from '../../pos-hub/secret';
 import { membersWithAccess } from '../members';
@@ -17,7 +19,7 @@ import type { AppSettings } from '../qr/app-settings.dto';
 import type { SalesCounter } from '../qr/sales-counter.dto';
 import type { KioskSettings } from '../qr/kiosk-settings.dto';
 import { COMMISSION_PLATFORMS, commissionOf, setCommission } from './commission';
-import { CARRIERS, BranchDto, MenuContentDto, MenuDto, PlatformDto, PriceDto, PROVIDERS, QrItemDto } from './delivery.dto';
+import { CARRIERS, BranchDto, MenuContentDto, MenuDto, PlatformDto, PREP_MINUTES, PriceDto, PROVIDERS, QrItemDto } from './delivery.dto';
 import { Connection, connectionId, DeliveryDrivers, Scope, serverWatchEnabled } from './drivers';
 
 export type BranchScope = Scope & { businessId: string; timezone: string; /** İş günü kayması (dakika); yoksa gün gece yarısı döner. */ dayShift?: number };
@@ -72,7 +74,7 @@ export async function staffList(tx: Tx, s: BranchScope) {
 }
 // Same transaction and branch lock as the configuration change. Create a
 // revision even before the first observation so a stale form cannot approve it.
-async function requireRetest(tx: Tx, s: BranchScope, task: string) {
+export async function requireRetest(tx: Tx, s: BranchScope, task: string) {
   if (marketplaces.includes(task)) {
     await tx.$executeRaw`INSERT INTO pos_channel_labs(account_id,branch_id,platform,revision)
       VALUES(${s.accountId}::uuid,${s.branchId}::uuid,${task},1)
@@ -177,7 +179,7 @@ export async function change(tx: Tx, s: BranchScope, dto: BranchDto | PriceDto |
       const secret = key ? sealConnectionSecret(connectionId(s, dto.platform) + (driver ? ':bridge' : ''), key)
         : old?.driver === driver ? old?.secret : undefined;
       if (!secret || !dto.remoteBranch.trim()) throw new BadRequestException('Bağlantı anahtarı ve şube kodu gerekli.');
-      if (dto.platform !== 'MAXIJETT' && ![10, 15, 20, 30].includes(dto.minutes)) throw new BadRequestException('Hazırlama süresini seçin.');
+      if (dto.platform !== 'MAXIJETT' && !PREP_MINUTES.includes(dto.minutes)) throw new BadRequestException('Hazırlama süresini seçin.');
       // isletme-48: oran geçmişiyle ayrı saklanır; ayardaki sayı yalnız bugünkü oranın kopyasıdır.
       const now = new Date();
       const rate = await commissionOf(tx, s, dto.platform, old, now) ?? 0;
@@ -185,7 +187,8 @@ export async function change(tx: Tx, s: BranchScope, dto: BranchDto | PriceDto |
       if (COMMISSION_PLATFORMS.includes(dto.platform) && commissionBp !== rate) {
         await setCommission(tx, s, old, access ? await actorName(tx, access) : 'Kanal ayarı', { platform: dto.platform, rateBp: commissionBp || null }, now);
       }
-      const connection = { ...rest, commissionBp, driver, secret, serverWatch: dto.serverWatch ?? false };
+      const connection = { ...rest, commissionBp, driver, secret, serverWatch: dto.serverWatch ?? false,
+        ...(old?.optionMappings ? { optionMappings: old.optionMappings } : {}) };
       if (connection.serverWatch !== false && !serverWatchEnabled(connection, dto.platform)) {
         throw new BadRequestException('Sunucudan takip yalnız açık bir yemek platformu test köprüsünde kullanılabilir.');
       }
@@ -210,4 +213,24 @@ export async function toggle(tx: Tx, s: BranchScope, platform: string, enabled: 
   if (!enabled || !c.enabled) c.serverWatch = false;
   c.enabled = enabled;
   return saveSettings(tx, s, cfg);
+}
+/** Açma kapama ve kaydı; durum zaten buysa hiçbir şey yapmaz. */
+export async function switchChannel(tx: Tx, s: BranchScope, actor: AuditActor, platform: string, enabled: boolean, drivers: DeliveryDrivers) {
+  const before = (await settings(tx, s, true)).platforms[platform]?.enabled;
+  if (before === enabled) return false;
+  await toggle(tx, s, platform, enabled, drivers);
+  await audit(tx, actor, { action: 'pos.channel_switched', entityType: 'Branch', entityId: s.branchId, meta: { platform, enabled } });
+  return true;
+}
+/** Bağlantı aynı kalır: sınama istenmez, sipariş takibi durmaz. */
+export async function setPrepTime(tx: Tx, s: BranchScope, actor: AuditActor, platform: string, minutes: number) {
+  const cfg = await settings(tx, s, true);
+  const c = cfg.platforms[platform];
+  if (!c) throw new BadRequestException('Önce bağlantı ayarlarını tamamlayın.');
+  if (c.minutes === minutes) return false;
+  const old = c.minutes;
+  c.minutes = minutes;
+  await saveSettings(tx, s, cfg);
+  await audit(tx, actor, { action: 'pos.channel_prep_time', entityType: 'Branch', entityId: s.branchId, meta: { platform, minutes, ...changeRows(rowsOf({ channel: platform }, { prepMinutes: old }, { prepMinutes: minutes })) } });
+  return true;
 }

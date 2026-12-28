@@ -21,6 +21,8 @@ import { Access } from '../../access/access';
 import { audit } from '../../audit/audit';
 import { PrismaService, Tx } from '../../db/prisma.service';
 import { actorName } from '../../stock/stock-common';
+import { PosEventsService } from '../events.service';
+import { printKitChanged } from './print-kit-changed';
 import type { BillReceiptData, ReceiptBlock, ReceiptKind } from './print-types';
 import { BlockError, defaultBlocks, DEFAULT_TEMPLATE_NAME, KIND_LABEL, normalizeBlocks, RECEIPT_KINDS, safeBlocks, sampleData, templateSchema } from './receipt-blocks';
 import { documentToText, type ReceiptData } from './receipt-render';
@@ -43,6 +45,7 @@ export class PosTemplatesService {
     private readonly db: PrismaService,
     private readonly receipts: PosReceiptsService,
     private readonly queue: PosPrintQueueService,
+    private readonly events: PosEventsService,
   ) {}
 
   private assert(access: Access, businessId: string) {
@@ -166,6 +169,7 @@ export class PosTemplatesService {
       });
       await this.saveVersion(tx, t, by);
       await this.log(tx, access, t, 'created', { isActive });
+      if (isActive) await printKitChanged(tx, this.events, t);
       return this.view(tx, t);
     });
   }
@@ -203,6 +207,8 @@ export class PosTemplatesService {
     const next = await tx.posReceiptTemplate.findUniqueOrThrow({ where: { id: t.id } });
     await this.saveVersion(tx, next, by);
     await this.log(tx, access, next, op, { version: next.version, ...extra });
+    // Etkin olmayan şablon basılmaz; ad fişte görünmez.
+    if (next.isActive && (data.blocks !== undefined || data.stationIds !== undefined)) await printKitChanged(tx, this.events, next);
     return this.view(tx, next);
   }
 
@@ -239,6 +245,7 @@ export class PosTemplatesService {
         await this.deactivateSiblings(tx, t);
         await tx.posReceiptTemplate.update({ where: { id }, data: { isActive: true } });
         await this.log(tx, access, t, 'activated');
+        await printKitChanged(tx, this.events, t);
       }
       return this.view(tx, await tx.posReceiptTemplate.findUniqueOrThrow({ where: { id } }));
     });
@@ -255,6 +262,7 @@ export class PosTemplatesService {
       }
       await tx.posReceiptTemplate.update({ where: { id }, data: { archivedAt: new Date(), isActive: false } });
       await this.log(tx, access, t, 'deleted', { wasActive: t.isActive });
+      if (t.isActive) await printKitChanged(tx, this.events, t);
       return { ok: true };
     });
   }

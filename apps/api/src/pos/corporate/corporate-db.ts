@@ -13,7 +13,7 @@ import { audit } from '../../audit/audit';
 import type { Tx } from '../../db/prisma.service';
 import { tmsg } from '../../i18n/msg';
 import type { KindInput } from '../payment-kinds';
-import { companyShareCap, contractCovers, corporateCheck, dayIn, dbDay, effectiveAmount, employeeLimitOf, isValidCode, monthOfDay, normalizeCode, REASON_LABEL, type SubsidyType } from './corporate';
+import { companyShareCap, contractCovers, corporateCheck, dayIn, dbDay, effectiveAmount, employeeLimitOf, isValidCode, monthOfDay, normalizeCode, REASON_LABEL } from './corporate';
 
 const tl = (k: number) => `${(k / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₺`;
 
@@ -146,7 +146,7 @@ export async function corporateGate(i: KindInput, r: Resolved, record: RecordApp
   assertUsable(r, day);
   const s = await usageState(tx, r, day, ticket.id);
   const t = await tx.posTicket.findUnique({ where: { id: ticket.id }, select: { total: true } });
-  const cap = companyShareCap(t?.total ?? i.amount, r.company.subsidyType as SubsidyType, r.company.subsidyValue);
+  const cap = companyShareCap(t?.total ?? i.amount, r.company);
   if (cap !== null && s.chargedOnTicket + i.amount > cap) {
     const left = Math.max(0, cap - s.chargedOnTicket);
     throw corpError('CORPORATE_SHARE_EXCEEDED', tmsg('Şirket bu adisyonda en çok {tutar} karşılar; kalanını başka yöntemle alın.', { tutar: tl(left) }), { companyShare: left, amount: i.amount, approvable: false });
@@ -202,6 +202,16 @@ export async function recordUsage(i: KindInput, g: CorporateGate) {
     entityId: company.id,
     meta: { employeeId: employee.id, amount: i.amount, ticketNumber: ticket.number, month: g.month, approved: !!g.approvalId, terminalId: ctx.terminalId },
   });
+}
+
+/** Puan kazandırmayan şirketlerin ödediği ödemeler (`CorporateCompany.earnPoints`). */
+export async function pointlessPayments(tx: Tx, accountId: string, payments: { id: string; kind: string; status: string }[]): Promise<Set<string>> {
+  const ids = payments.filter((p) => p.kind === 'ACCOUNT' && p.status === 'SUCCESS').map((p) => p.id);
+  if (!ids.length) return new Set();
+  const used = await tx.corporateMealUsage.findMany({ where: { accountId, paymentId: { in: ids } }, select: { paymentId: true, companyId: true } });
+  if (!used.length) return new Set();
+  const silent = new Set((await tx.corporateCompany.findMany({ where: { accountId, id: { in: used.map((u) => u.companyId) }, earnPoints: false }, select: { id: true } })).map((c) => c.id));
+  return new Set(used.filter((u) => silent.has(u.companyId)).map((u) => u.paymentId));
 }
 
 /** Kod verildiyse çalışanı çözer ve seçili cariyle tutarlılığı denetler. */

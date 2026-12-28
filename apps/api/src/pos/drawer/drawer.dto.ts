@@ -1,10 +1,12 @@
-import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { ApprovalPinDto } from '../pos.dto';
 import { REPORT_SECTIONS, type ReportSection } from '../printing/print-types';
 import { POS_LANGUAGES, type PosLanguage } from '../settings';
 import { FOREIGN_CODES, type ForeignCode } from '../foreign-cash';
 import { COUNT_KINDS, type CountKind } from './rules';
+
+const trim = ({ value }: { value: unknown }) => typeof value === 'string' ? value.trim() : value;
 
 export class Opening {
   /** Yanıtı kaybolan istek aynı kimlikle yinelenir; kasa ikinci kez açılmaz (docs/pos-8.md "Aynı isteğin tekrarı"). */
@@ -17,7 +19,10 @@ export class Movement {
   @IsOptional() @IsUUID() clientRequestId?: string;
   /** İşlemin girildiği ekranda açık görünen kasa oturumu. Açık kasa artık başkaysa hiçbir şey yazılmaz (docs/pos-8.md "İşlemin kasa oturumu"). */
   @IsOptional() @IsUUID() sessionId?: string;
-  @IsIn(['IN', 'OUT', 'DROP', 'HANDOVER']) kind!: 'IN' | 'OUT' | 'DROP' | 'HANDOVER';
+  /** TRANSFER: para aynı şubenin başka bir açık kasasına geçer. */
+  @IsIn(['IN', 'OUT', 'DROP', 'HANDOVER', 'TRANSFER']) kind!: 'IN' | 'OUT' | 'DROP' | 'HANDOVER' | 'TRANSFER';
+  /** Yalnız TRANSFER: paranın gittiği kasa. */
+  @IsOptional() @IsUUID() toDrawerId?: string;
   @IsOptional() @IsUUID() cashierId?: string;
   @IsOptional() @IsInt() @Min(1) @Max(2_000_000_000) amount?: number;
   @IsString() @MaxLength(300) reason!: string;
@@ -113,6 +118,8 @@ export class ReopenDay {
   @IsOptional() @ValidateNested() @Type(() => ApprovalPinDto) approval?: ApprovalPinDto;
 }
 
+export const TICKET_STATES = ['OPEN', 'CLOSED'] as const;
+export type TicketState = typeof TICKET_STATES[number];
 export class ReportFilter {
   @IsOptional() @IsISO8601() from?: string;
   @IsOptional() @IsISO8601() to?: string;
@@ -121,6 +128,8 @@ export class ReportFilter {
   @IsOptional() @IsIn(['shift', 'branch']) scope?: string;
   /** Yalnız bu salonun masalarındaki adisyonlar. Masasız satış ve cari tahsilat hiçbir salona girmez. */
   @IsOptional() @IsUUID() areaId?: string;
+  /** Açık ya da kapanmış (ödenmiş, iptal) adisyonlar; verilmezse ikisi de. */
+  @IsOptional() @IsIn(TICKET_STATES) ticketState?: TicketState;
   @IsOptional() @IsIn(['yes']) print?: string;
   /** Yalnız `print` ile: fişin basılacağı yazıcı. Verilmezse şubenin varsayılanı. */
   @IsOptional() @IsUUID() printerId?: string;
@@ -137,6 +146,8 @@ export class ReportPrint {
   @IsOptional() @IsUUID() terminalId?: string | null;
   /** `ReportFilter.areaId` ile aynı. */
   @IsOptional() @IsUUID() areaId?: string | null;
+  /** `ReportFilter.ticketState` ile aynı. */
+  @IsOptional() @IsIn(TICKET_STATES) ticketState?: TicketState | null;
   /** Fişin basılacağı yazıcı; verilmezse terminalin adisyon yazıcısı. */
   @IsOptional() @IsUUID() printerId?: string | null;
   @IsOptional() @IsArray() @ArrayMaxSize(50) @IsString({ each: true }) @MaxLength(200, { each: true }) categories?: string[] | null;
@@ -151,6 +162,14 @@ export class DrawerRules {
   @IsBoolean() resetStock!: boolean;
   /** Kasa en çok kaç saat açık kalsın. null: kapalı; gönderilmezse kayıtlı değer değişmez. */
   @IsOptional() @IsInt() @Min(1) @Max(48) maxOpenHours?: number | null;
+}
+/** Şubenin yeni kasası (docs/sozlesme/cok-kasa.md). */
+export class TillInput {
+  @Transform(trim) @IsString() @Length(1, 40) name!: string;
+}
+export class TillUpdate {
+  @IsOptional() @Transform(trim) @IsString() @Length(1, 40) name?: string;
+  @IsOptional() @IsInt() @Min(0) @Max(1000) sortOrder?: number;
 }
 export class Resolution {
   @IsUUID() saleId!: string;

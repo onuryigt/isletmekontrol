@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Res } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
 
@@ -8,6 +8,8 @@ import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { PrismaService } from '../db/prisma.service';
+import { sendCaseFile, UploadedCaseFile } from '../finance/case-files';
+import { FinanceDocumentUploadInterceptor } from '../finance/finance-document-upload.interceptor';
 import { requestLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
 import { XLSX_MIME } from '../sales/report-export';
@@ -34,6 +36,8 @@ export class EntryDto {
   @IsOptional() @IsIn(['DEBIT', 'CREDIT']) side?: 'DEBIT' | 'CREDIT';
   @IsString() @MinLength(1) @MaxLength(300) description!: string;
   @IsOptional() @IsString() @MaxLength(80) reference?: string | null;
+  /** Yanıtı kaybolan isteğin tekrarını tanır (docs/istek-tekrari.md). */
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 
 export class TransferDto {
@@ -43,6 +47,8 @@ export class TransferDto {
   @Type(() => Number) @IsInt() @Min(1) @Max(MAX_AMOUNT) amount!: number;
   @IsString() @MinLength(1) @MaxLength(300) description!: string;
   @IsOptional() @IsString() @MaxLength(80) reference?: string | null;
+  /** Yanıtı kaybolan isteğin tekrarını tanır (docs/istek-tekrari.md). */
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 
 export class SharedCostPreviewDto {
@@ -57,6 +63,8 @@ export class SharedCostDto extends SharedCostPreviewDto {
   @Matches(DAY) entryDate!: string;
   @IsString() @MinLength(1) @MaxLength(300) description!: string;
   @IsOptional() @IsString() @MaxLength(80) reference?: string | null;
+  /** Yanıtı kaybolan isteğin tekrarını tanır (docs/istek-tekrari.md). */
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 
 export class VoidDto {
@@ -68,6 +76,10 @@ export class AnswerStatementDto {
   @Matches(DAY) to!: string;
   @IsIn(['CONFIRMED', 'DISPUTED']) status!: 'CONFIRMED' | 'DISPUTED';
   @IsOptional() @IsString() @MaxLength(1000) note?: string | null;
+  /** İtirazda şubenin kendi hesabındaki bakiye (kuruş; eksi: merkez borçlu). */
+  @IsOptional() @ValidateIf((_, v) => v !== null) @Type(() => Number) @IsInt() @Min(-MAX_AMOUNT) @Max(MAX_AMOUNT) reportedBalance?: number | null;
+  /** İtirazda hatalı bulunan ekstre satırları. */
+  @IsOptional() @IsArray() @ArrayMaxSize(500) @IsUUID('all', { each: true }) entryIds?: string[];
 }
 
 export class FeeDto {
@@ -143,6 +155,17 @@ export class FranchiseOfficeController {
   @Put('branches/:branchId/statement/answer')
   answer(@CurrentAccess() access: Access, @Param('branchId', ParseUUIDPipe) branchId: string, @Body() dto: AnswerStatementDto) {
     return this.svc.answerStatement(access, branchId, dto);
+  }
+
+  @Post('branches/:branchId/statement/files')
+  @UseInterceptors(FinanceDocumentUploadInterceptor)
+  addStatementFile(@CurrentAccess() access: Access, @Param('branchId', ParseUUIDPipe) branchId: string, @Query() q: RangeQueryDto, @UploadedFile() file: UploadedCaseFile | undefined) {
+    return this.svc.addStatementFile(access, branchId, q, file);
+  }
+
+  @Get('branches/:branchId/statement/files/:fileId')
+  async statementFile(@CurrentAccess() access: Access, @Param('branchId', ParseUUIDPipe) branchId: string, @Param('fileId', ParseUUIDPipe) fileId: string, @Res() res: Response) {
+    sendCaseFile(res, await this.svc.statementFile(access, branchId, fileId));
   }
 
   @Post('entries')

@@ -64,12 +64,13 @@ export class TillCashService {
     // İki sunucu aynı anda çalışsa da dönemi yalnız biri açar, bildirimi o gönderir.
     const { count } = await tx.posTillCashAlert.createMany({ data: [{ id: randomUUID(), accountId, branchId: branch.id, sessionId, limitAmount: till.limit, createdAt: now }], skipDuplicates: true });
     if (!count) return false;
+    const drawer = await tx.posDrawer.findFirst({ where: { accountId, id: session.drawerId }, select: { name: true } });
     const recipients = (await membersWithAccess(tx, accountId)).filter(m => m.access.coversBranch('POS_MANAGE', branch)).map(m => m.membershipId);
     await this.notifications.notifyLocalized(tx, accountId, {
       kind: 'POS_TILL_CASH',
       title: lang => t(lang, 'Kasada nakit birikti: {şube}', { şube: branch.name }),
       // Tutar yazılmaz: bildirimi alan herkes kasa raporunu göremeyebilir.
-      body: lang => t(lang, '{kasa} için belirlediğiniz nakit sınırı aşıldı. Parayı bankaya ya da merkeze gönderip kasaya çıkışını yazın.', { kasa: t(lang, MAIN_TILL) }),
+      body: lang => t(lang, '{kasa} için belirlediğiniz nakit sınırı aşıldı. Parayı bankaya ya da merkeze gönderip kasaya çıkışını yazın.', { kasa: drawer?.name ?? t(lang, MAIN_TILL) }),
       entityType: 'BRANCH',
       entityId: branch.id,
       link: '/panel/satis-ekrani/kasa?sube=' + branch.id,

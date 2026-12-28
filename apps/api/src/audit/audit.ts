@@ -12,6 +12,7 @@
 import { Prisma } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
+import type { RequestKey } from '../db/request-repeat';
 import { currentRequestMeta } from '../db/request-context';
 
 /** Kaydedilen işlemler. Yeni bir hassas işlem eklenince buraya da eklenir. */
@@ -56,6 +57,7 @@ export const AUDIT_ACTIONS = {
   'account.closure_cancelled': 'Hesap kapatma geri alındı',
   'member.till_created': 'Kasa personeli eklendi',
   'member.joined': 'Kişi davetle katıldı',
+  'member.external_code_set': 'Kasa personeli dış programın koduna bağlandı',
   'member.updated': 'Kişinin rolü veya birimleri değişti',
   'member.sessions_closed': 'Kişinin açık oturumları kapatıldı',
   'member.phone_link_created': 'Telefona bağlama bağlantısı üretildi',
@@ -91,6 +93,7 @@ export const AUDIT_ACTIONS = {
   'role.deleted': 'Rol silindi',
   'business.created': 'İşletme eklendi',
   'business.updated': 'İşletme bilgileri değişti',
+  'account.renamed': 'Hesap adı işletme adıyla birlikte değişti',
   'branch.created': 'Şube eklendi',
   'branch.copied': 'Şube başka şubeden kopyalandı',
   'branch.updated': 'Şube bilgileri değişti',
@@ -524,6 +527,7 @@ export const AUDIT_ACTIONS = {
   'api.write': 'Dış bağlantı (API) kayıt yazdı',
   'api.catalog_written': 'Dış program ürün, seçenek ya da fiyat yazdı',
   'api.order_written': 'Dış program sipariş, adisyon ya da müşteri yazdı',
+  'api.purchase_order_status': 'Dış program satın alma siparişinin durumunu bildirdi',
   'ack_document.created': 'Onaya sunulacak belge oluşturuldu',
   'ack_document.updated': 'Belgenin ayarları ya da hedef kitlesi değişti',
   'ack_document.published': 'Belge yayınlandı',
@@ -558,7 +562,7 @@ export const AUDIT_ACTIONS = {
   'announcement.sent': 'Duyuru gönderildi',
   'announcement.scheduled': 'Duyuru ileri tarihe zamanlandı',
   'announcement.cancelled': 'Zamanlanmış duyuru iptal edildi',
-  'announcement.deleted': 'Duyuru taslağı silindi',
+  'announcement.deleted': 'Duyuru silindi',
   'announcement.archived': 'Duyuru arşivlendi',
   'announcement.restored': 'Duyuru arşivden geri alındı',
   'announcement.reminded': 'Duyuruyu okumayanlara hatırlatma gönderildi',
@@ -642,6 +646,11 @@ export const AUDIT_ACTIONS = {
   'pos.revenue_center_created': 'Şubeye gelir merkezi eklendi',
   'pos.revenue_center_updated': 'Gelir merkezinin adı değişti',
   'pos.revenue_center_archived': 'Gelir merkezi kaldırıldı',
+  'pos.branch_item_order_set': 'Şubenin ürün sırası değişti',
+  'pos.branch_item_order_cleared': 'Şubenin ürün sırası işletme sırasına döndü',
+  'pos.till_created': 'Şubeye kasa eklendi',
+  'pos.till_updated': 'Kasanın adı değişti',
+  'pos.till_archived': 'Kasa kaldırıldı',
   'pos.terminal_paired': 'Satış terminali eşlendi',
   'pos.terminal_revoked': 'Satış terminali kaldırıldı',
   'pos.pin_set': 'Satış ekranı PIN\'i belirlendi',
@@ -712,11 +721,17 @@ export const AUDIT_ACTIONS = {
   'pos.price_list_exported': 'Satış fiyat listesi dışa aktarıldı',
   // qr2: QR menü ekleri
   'pos.channel_commission': 'Kanal komisyon oranı değişti',
+  'pos.channel_switched': 'Yemek platformu açıldı ya da kapatıldı',
+  'pos.channel_prep_time': 'Platform hazırlama süresi değişti',
+  'pos.channel_mapping': 'Platform ürün eşlemesi değişti',
   'pos.qr_menu_settings': 'QR menü ayarları değişti',
   'pos.kiosk_settings': 'Kiosk ayarları değişti',
   'pos.item_tag_created': 'Ürün etiketi eklendi',
   'pos.item_tag_updated': 'Ürün etiketi değişti',
   'pos.item_tag_archived': 'Ürün etiketi arşivlendi',
+  'pos.item_field_created': 'Ürün ek alanı eklendi',
+  'pos.item_field_updated': 'Ürün ek alanı değişti',
+  'pos.item_field_archived': 'Ürün ek alanı arşivlendi',
   'pos.item_tag_items': 'Etiketin ürünleri değişti',
   'pos.sales_counter_settings': 'Misafire gösterilen satış sayacı değişti',
   'pos.app_menu_settings': 'Uygulama menüsü ayarları değişti',
@@ -913,6 +928,7 @@ export const AUDIT_ACTIONS = {
   'mobile.contents_ordered': 'Uygulama içeriğinin sırası değişti',
   'mobile.campaign_created': 'Bildirim kampanyası hazırlandı',
   'mobile.campaign_updated': 'Bildirim taslağı değişti',
+  'mobile.campaign_deleted': 'Bildirim kampanyası silindi',
   'mobile.campaign_scheduled': 'Bildirim ileri tarihe alındı',
   'mobile.campaign_unscheduled': 'İleri tarihli bildirim taslağa alındı',
   'mobile.campaign_sent': 'Bildirim kampanyası gönderildi',
@@ -979,6 +995,7 @@ export const AUDIT_ACTIONS = {
   // Üstünlük turu (u-rapor-isletme): aylık ciro bütçesi, personel indirimi aylık limiti.
   'sales.budgets_saved': 'Aylık ciro bütçesi girildi veya değişti',
   'sales.budgets_imported': 'Aylık ciro bütçesi dosyadan içe aktarıldı',
+  'pos.staff_points_granted': 'Personele puan verildi ya da puanı düşüldü',
   'pos.staff_monthly_limit_set': 'Personel indiriminin aylık limiti değişti',
   // Üstünlük turu (u-pano): anasayfa kartından doğum günü kutlaması
   'pano.birthday_celebrated': 'Doğum günü kutlaması gönderildi',
@@ -1008,17 +1025,26 @@ export interface AuditEntry {
   entityType?: string;
   entityId?: string | null;
   meta?: Record<string, unknown>;
+  /** Kaydı açan panel isteği; tekrarı bununla tanınır (docs/istek-tekrari.md). */
+  request?: RequestKey;
+}
+
+/** İşlem geçmişinde gösterilen ayrıntı: isteğin özeti çıkarılır. */
+export function publicMeta<T>(meta: T): T {
+  if (!meta || typeof meta !== 'object' || !('request' in meta)) return meta;
+  const { request: _request, ...rest } = meta;
+  return rest as T;
 }
 
 function auditRow(actor: AuditActor, entry: AuditEntry) {
   const req = currentRequestMeta();
   return {
     accountId: actor.accountId,
-    actorUserId: actor.userId ?? null,
+    actorUserId: req.apiKey ? null : (actor.userId ?? null),
     action: entry.action,
     entityType: entry.entityType ?? null,
     entityId: entry.entityId ?? null,
-    meta: (entry.meta ?? {}) as Prisma.InputJsonValue,
+    meta: { ...entry.meta, ...(entry.request ? { request: entry.request } : {}), ...(req.apiKey ? { via: 'API', keyName: req.apiKey.name, keyPrefix: req.apiKey.prefix } : {}) } as unknown as Prisma.InputJsonValue,
     ip: req.ip ?? null,
     userAgent: req.userAgent ? req.userAgent.slice(0, 300) : null,
   };

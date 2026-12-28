@@ -6,7 +6,7 @@ import { openBasketTools } from './ticketPanelTestTools';
 import { CacheProvider } from '@emotion/react';
 import { ThemeProvider } from '@mui/material/styles';
 import { IDBFactory } from 'fake-indexeddb';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -262,6 +262,51 @@ function baseRoutes(cfg: TerminalSettings, floor: () => FloorView, extra: Record
 }
 
 describe('masa planı (POS-3)', () => {
+  it('masalarda olaylar yanıttan sık gelse de ilk kopya yazılır ve tek ek okuma yapılır', async () => {
+    const { Snapshots } = await import('./offline/snapshots');
+    const saved = vi.spyOn(Snapshots.prototype, 'saveOpenTickets');
+    const live = liveChannel();
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let requests = 0;
+    try {
+      renderPos(baseRoutes(cfgOf({ startPage: 'TABLES' }), () => floorOf([table({})]), {
+        'GET /pos/tickets': async () => {
+          const version = ++requests;
+          if (version === 1) await gate;
+          return [ticketOf({ version })];
+        },
+      }), live);
+      await waitFor(() => expect(requests).toBe(1));
+      for (const version of [2, 3, 4]) {
+        live.push('ticket', { type: 'ticket', ticketId: 'tk-1', tableId: 'tb-1', version });
+        await act(async () => { await new Promise(resolve => setTimeout(resolve, 200)); });
+      }
+      release();
+      await waitFor(() => expect(saved.mock.calls.map(([rows]) => rows[0]?.version)).toEqual([1, 2]));
+      expect(requests).toBe(2);
+    } finally {
+      release();
+      saved.mockRestore();
+    }
+  });
+
+  it.each(['TABLES', 'QUICK'] as const)('ilk ekranda 104 açık adisyonun tamamını saklar (%s)', async startPage => {
+    const { Snapshots } = await import('./offline/snapshots');
+    const saved = vi.spyOn(Snapshots.prototype, 'saveOpenTickets');
+    const list = Array.from({ length: 104 }, (_, i) => ticketOf({ id: 'open-' + i }));
+    try {
+      renderPos(baseRoutes(cfgOf({ startPage }), () => floorOf([table({})]), {
+        'GET /pos/tickets': ({ query }: FakeRequest) => {
+          const skip = Number(query.get('skip'));
+          return list.slice(skip, skip + 100);
+        },
+      }), liveChannel());
+      await waitFor(() => expect(saved.mock.calls.some(([rows]) => rows.length === 104)).toBe(true), { timeout: 4000 });
+      expect(saved.mock.calls.every(([rows]) => rows.length === 104)).toBe(true);
+    } finally { saved.mockRestore(); }
+  });
+
   it('salon profili masa planıyla açılır; boş masaya kişi sayısıyla adisyon açılır; Kaydet masa planına döner', async () => {
     let opened: Ticket | null = null;
     const cmds: FakeRequest[] = [];
@@ -408,6 +453,94 @@ describe('masa planı (POS-3)', () => {
     expect(await screen.findByRole('button', { name: /^Çay, ₺18,00/ }, { timeout: 5000 })).toBeInTheDocument();
   });
 
+  it.each([true, false])('ilk satışta eksik ödeme yöntemini bir kez yeniler (menü önce geldi: %s)', async menuFirst => {
+    const { loadKit } = await import('./offline/localPrint');
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let calls = 0;
+    const methods = [{ id: pkg.paymentMethods[0].id, name: 'Nakit', openDrawer: true, printReceipt: true }];
+    renderPos(baseRoutes(cfgOf({ startPage: 'QUICK' }), () => floorOf([table({})]), {
+      'GET /pos/menu/terminal': async () => {
+        if (!menuFirst) await gate;
+        return pkg;
+      },
+      'GET /pos/print/kit': async () => {
+        const first = ++calls === 1;
+        if (menuFirst) await gate;
+        return { version: 1, printers: [], methods: first ? [] : methods };
+      },
+    }), liveChannel());
+    try {
+      if (menuFirst) await screen.findByRole('button', { name: /^Çay, ₺15,00/ }, { timeout: 5000 });
+      else await waitFor(() => expect(loadKit()?.methods).toEqual([]));
+      expect(calls).toBe(1);
+    } finally { release(); }
+    await waitFor(() => expect(loadKit()?.methods).toEqual(methods), { timeout: 3000 });
+    expect(calls).toBe(2);
+  });
+
+  it.each([true, false])('yazıcı ayarları yüklenirken bağlantı dönerse eksik yöntemleri beklemeden alır (akış koptu: %s)', async dropStream => {
+    const { loadKit } = await import('./offline/localPrint');
+    const network = { down: false };
+    const live = liveChannel();
+    let calls = 0;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const methods = [{ id: pkg.paymentMethods[0].id, name: 'Nakit', openDrawer: true, printReceipt: true }];
+    renderPos(baseRoutes(cfgOf({ startPage: 'QUICK' }), () => floorOf([table({})]), {
+      'GET /health': { ok: true },
+      'GET /pos/print/kit': async () => {
+        const request = ++calls;
+        if (request === 2) {
+          await gate;
+          throw new TypeError('kesinti');
+        }
+        return { version: 1, printers: [], methods: request === 1 ? [] : methods };
+      },
+    }), live, network);
+    await waitFor(() => expect(calls).toBe(2), { timeout: 5000 });
+    network.down = true;
+    fireEvent(window, new Event('offline'));
+    release();
+    if (dropStream) live.drop();
+    await screen.findByText(/Çevrimdışı: satış sürüyor/);
+    expect(loadKit()?.methods).toEqual([]);
+    network.down = false;
+    fireEvent(window, new Event('online'));
+    await waitFor(() => expect(loadKit()?.methods).toEqual(methods), { timeout: 4000 });
+    expect(calls).toBeLessThanOrEqual(dropStream ? 4 : 3);
+  });
+
+  it.each([true, false])('ilk paket doluysa yeniden istemez, sürekli boşsa döngüye girmez (dolu: %s)', async full => {
+    const { loadKit } = await import('./offline/localPrint');
+    const live = liveChannel();
+    let calls = 0;
+    const methods = full ? [{ id: pkg.paymentMethods[0].id, name: 'Nakit', openDrawer: false, printReceipt: false }] : [];
+    renderPos(baseRoutes(cfgOf({ startPage: 'QUICK' }), () => floorOf([table({})]), {
+      'GET /pos/print/kit': () => ({ version: 1, printers: [], terminalName: 'Kasa ' + ++calls, methods }),
+    }), live);
+    await screen.findByRole('button', { name: /^Çay, ₺15,00/ }, { timeout: 5000 });
+    const expected = full ? 1 : 2;
+    await waitFor(() => expect(loadKit()?.terminalName).toBe('Kasa ' + expected));
+    expect(loadKit()?.methods).toEqual(methods);
+    expect(calls).toBe(expected);
+  });
+
+  it('yazdırma paketi açılışta alınır, ayar değişince eski logo beklemeden kaldırılır', async () => {
+    const { loadKit } = await import('./offline/localPrint');
+    const live = liveChannel();
+    let logo = true;
+    const kit = () => ({ version: 1, printers: [], terminalName: logo ? 'Önce' : 'Sonra',
+      ...(logo ? { billLogoByColumns: {} } : {}) });
+    renderPos(baseRoutes(cfgOf({}), () => floorOf([table({})]), { 'GET /pos/print/kit': kit }), live);
+    await waitFor(() => expect(live.opened).toBe(1));
+    await waitFor(() => expect(loadKit()?.terminalName).toBe('Önce'), { timeout: 3000 });
+    logo = false;
+    live.push('settings', { type: 'settings' });
+    await waitFor(() => expect(loadKit()?.terminalName).toBe('Sonra'), { timeout: 3000 });
+    expect(loadKit()?.billLogoByColumns).toBeUndefined();
+  });
+
   it('ayar değişince açık ekran yeni ayarı kendiliğinden uygular: başlangıç ekranı masalara dönünce masa planı açılır', async () => {
     const live = liveChannel();
     let cfg = cfgOf({ startPage: 'QUICK' });
@@ -428,7 +561,7 @@ describe('masa planı (POS-3)', () => {
       // POS-10a: üç durumlu gösterge; canlı akış kopuk ama sunucu yanıt veriyor → "Bağlantı zayıf".
       expect(await screen.findByRole('button', { name: /^Bağlantı: Bağlantı zayıf/ })).toBeInTheDocument();
       const n = api.find('GET', '/pos/floor').length;
-      await vi.advanceTimersByTimeAsync(5_100);
+      await act(async () => { await vi.advanceTimersByTimeAsync(5_100); });
       await waitFor(() => expect(api.find('GET', '/pos/floor').length).toBeGreaterThan(n));
     } finally {
       vi.useRealTimers();
@@ -471,6 +604,8 @@ describe('masa planı (POS-3)', () => {
     const store = new Map<string, Ticket>([[TABLE_TICKET, ticketOf({ id: TABLE_TICKET, total: 1500, itemCount: 1, lines: [line('l-masa')] })]]);
     const commands: { id: string; type: string }[] = [];
     const routes = baseRoutes(cfgOf({ startPage, quickSales: true }), () => floorOf([table({ state: 'OPEN', minutesOpen: 5, tickets: [{ ...(ticketOf({ id: TABLE_TICKET, total: 1500, itemCount: 1 }) as unknown as FloorTable['tickets'][number]) }] })]), {
+      // Masalar ekranı da listeyi okur. Tekil okuma ve liste aynı açık hesapları göstermeli.
+      'GET /pos/tickets': ({ query }: FakeRequest) => query.get('view') === 'OPEN' ? [...store.values()].filter(t => t.status === 'OPEN') : [],
       'POST /pos/tickets': (req: FakeRequest) => {
         const id = req.body.id as string;
         const t = ticketOf({ id, number: 42, orderType: 'TAKEAWAY', tableId: null, tableName: null, areaName: null, guestCount: null });
@@ -529,21 +664,31 @@ describe('masa planı (POS-3)', () => {
   it('yarım hızlı satış, araya masa girse de geri gelir; masaya aktarılmışsa gelmez', async () => {
     const { routes, store, commands } = openTable();
     renderPos(routes);
-    await userEvent.click(await screen.findByRole('button', { name: 'Hızlı satış' }));
+    // Her geçişte tüm ürünlerin erişilebilir adını yeniden hesaplamadan aynı düğmeleri doğrula.
+    const navigate = async (name: 'Masalar' | 'Hızlı satış') => {
+      const button = name === 'Masalar'
+        ? screen.getByLabelText(name, { selector: 'button' })
+        : await screen.findByText(name, { selector: 'button' });
+      expect(button).toHaveRole('button');
+      expect(button).toHaveAccessibleName(name);
+      expect(button).toBeVisible();
+      return button;
+    };
+    await userEvent.click(await navigate('Hızlı satış'));
     await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺15,00/ }));
     await waitFor(() => expect(commands).toHaveLength(1));
     const quick = commands[0].id;
-    await userEvent.click(screen.getByRole('button', { name: 'Masalar' }));
+    await userEvent.click(await navigate('Masalar'));
     await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Açık/ }));
     await screen.findByRole('heading', { name: 'Masa 1 · #41' });
-    await userEvent.click(screen.getByRole('button', { name: 'Masalar' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Hızlı satış' }));
+    await userEvent.click(await navigate('Masalar'));
+    await userEvent.click(await navigate('Hızlı satış'));
     expect(await screen.findByRole('heading', { name: 'Adisyon #42' })).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Masalar' }));
-    await screen.findByRole('button', { name: 'Hızlı satış' });
+    await userEvent.click(await navigate('Masalar'));
+    const quickButton = await navigate('Hızlı satış');
     store.set(quick, { ...store.get(quick)!, version: 9, orderType: 'DINE_IN', tableId: 'tb-9', tableName: 'B1' });
-    await userEvent.click(screen.getByRole('button', { name: 'Hızlı satış' }));
+    await userEvent.click(quickButton);
     await waitFor(() => expect(sessionStorage.getItem(`ik.pos.active.${terminal.id}`)).toBeNull());
     expect(screen.queryByRole('heading', { name: /#42/ })).not.toBeInTheDocument();
   });

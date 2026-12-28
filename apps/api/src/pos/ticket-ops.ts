@@ -26,7 +26,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { BadRequestException, ConflictException, ForbiddenException, UnprocessableEntityException } from '@nestjs/common';
-import { PosTicket, Prisma } from '@prisma/client';
+import { type PosDiscount, PosTicket, Prisma } from '@prisma/client';
 
 import { audit } from '../audit/audit';
 import type { Tx } from '../db/prisma.service';
@@ -47,6 +47,7 @@ import { clampRequestedAt, resolveRule } from './approvals';
 import { refundedSince, secondApprovals, voidedSince } from './refund-rule';
 import { chosen, defaults, remoteApprovers, type RemotePolicyDto } from './remote-policy';
 import { planPriceChange, SKIP_CODE } from './price-plan';
+import { categoryRatesOf, rateFor } from './discount-scope';
 import { cappedDiscount, ExtraDiscount, extraDiscountsOf, percentOf, PriceTicket, priceTicket } from './pricing';
 import { recordPriceChanges } from './sales-bridge';
 import type { PosSettingsValues } from './settings';
@@ -114,6 +115,8 @@ export interface OpsEnv {
   /** Satırı bu adisyonla birlikte, kimlik sırasıyla kilitlenmiş öbür adisyon. */
   peer?: string | null;
   host: OpsHost;
+  /** Adisyona uygulanan indirim kategori oranlarıyla kalemlere dağıtılıyor. */
+  spread?: true;
   /** Toplu işlemde kalemlerin kapı girdileri burada birikir; hepsi bir kez, toplam tutarla tartılır. */
   collect?: GateInput[];
   /** Toplu işlemde ilk kalemden sonrakilerin olayları (`tickets.service` aynı sürümle yazar). */
@@ -628,6 +631,38 @@ export function ticketDiscounts(t: Pick<PosTicket, 'discountType' | 'discountVal
 const ticketPricing = (env: OpsEnv, over: PriceTicket = {}) =>
   priceTicket(env.live.map((l) => ({ ...l, quantity: Number(l.quantity), promoAmount: l.parentLineId ? 0 : l.promoDiscount })), { ...env.t, ...over, promoAmount: env.t.promoDiscount });
 
+const notForItem = (name: string) => bad('POS_DISCOUNT_NOT_FOR_ITEM', tmsg('"{name}" indirimi bu ürünlerde geçerli değil.', { name }));
+
+/** Kalemlerin, kategorisine göre bu indirimden aldığı oran. */
+async function lineRates(env: OpsEnv, d: Pick<PosDiscount, 'value' | 'categoryRates'>, lines: LineRow[]): Promise<Map<string, number>> {
+  const { tx, ctx } = env;
+  const ids = [...new Set(lines.flatMap((l) => (l.menuItemId ? [l.menuItemId] : [])))];
+  const [items, cats] = await Promise.all([
+    tx.posMenuItem.findMany({ where: { businessId: ctx.businessId, id: { in: ids } }, select: { id: true, menuCategoryId: true } }),
+    tx.posMenuCategory.findMany({ where: { businessId: ctx.businessId } }),
+  ]);
+  const categoryOf = new Map(items.map((i) => [i.id, i.menuCategoryId]));
+  const rates = categoryRatesOf(d.categoryRates);
+  return new Map(lines.map((l) => [l.id, rateFor(rates, cats, (l.menuItemId && categoryOf.get(l.menuItemId)) || null, d.value)]));
+}
+
+/**
+ * Kategoriye göre oranı olan indirim bütün adisyona seçilince uygun kalemlere dağılır.
+ * Ödenmiş, ikram ve zaten indirimli kalem atlanır. Böyle bir indirim değilse null.
+ */
+async function spreadLines(env: OpsEnv): Promise<string[] | null> {
+  const { dto, ctx } = env;
+  if (dto.type !== 'DISCOUNT' || !dto.discountId || dto.lineId) return null;
+  const d = await env.tx.posDiscount.findFirst({ where: { id: dto.discountId, businessId: ctx.businessId, archivedAt: null } });
+  if (!d || d.scope === 'LINE' || !categoryRatesOf(d.categoryRates).length) return null;
+  if (dto.addDiscount) throw bad('POS_COMMAND_INVALID', tmsg('Kalemde tek indirim olur; ikinci indirim yalnız adisyona eklenir.'));
+  const open = env.top.filter((l) => !l.treat && !l.discountType && !Number(l.paidQuantity));
+  const rates = await lineRates(env, d, open);
+  const ids = open.filter((l) => rates.get(l.id)! > 0 && grossOf(subtree(env.live, l.id)) > 0).map((l) => l.id);
+  if (!ids.length) throw notForItem(d.name);
+  return ids;
+}
+
 async function discount(env: OpsEnv) {
   const { tx, ctx, dto } = env;
   const policy = await opsPolicy(tx, ctx.businessId);
@@ -643,10 +678,16 @@ async function discount(env: OpsEnv) {
     if (!d) throw bad('POS_DISCOUNT_NOT_FOUND', tmsg('İndirim türü bulunamadı.'));
     // POS-4b: pasif tür kullanılamaz; rol kısıtlı türü yalnız listedeki roller kullanır.
     if (!d.active) throw bad('POS_DISCOUNT_INACTIVE', tmsg('"{name}" indirimi pasif.', { name: d.name }));
-    if ((d.scope === 'LINE' && !forLine) || (d.scope === 'TICKET' && forLine)) throw bad('POS_DISCOUNT_SCOPE', d.scope === 'LINE' ? tmsg('Bu indirim yalnız kaleme uygulanır.') : tmsg('Bu indirim yalnız adisyona uygulanır.'));
+    if ((d.scope === 'LINE' && !forLine) || (d.scope === 'TICKET' && forLine && !env.spread)) throw bad('POS_DISCOUNT_SCOPE', d.scope === 'LINE' ? tmsg('Bu indirim yalnız kaleme uygulanır.') : tmsg('Bu indirim yalnız adisyona uygulanır.'));
     if (d.noteRequired && !dto.reasonNote?.trim()) throw new UnprocessableEntityException({ statusCode: 422, code: 'NOTE_REQUIRED', kind: 'DISCOUNT', message: tmsg('"{name}" seçildiğinde açıklama yazın.', { name: d.name }) });
+    if (d.branchIds.length && !d.branchIds.includes(ctx.branchId)) throw bad('POS_DISCOUNT_NOT_IN_BRANCH', tmsg('"{name}" indirimi bu şubede geçerli değil.', { name: d.name }));
     type = d.type;
     value = d.value;
+    if (forLine && categoryRatesOf(d.categoryRates).length) {
+      const target = topLine(env, dto.lineId);
+      value = (await lineRates(env, d, [target])).get(target.id)!;
+      if (!value) throw notForItem(d.name);
+    }
     name = d.name;
     discountId = d.id;
     maxAmount = d.maxAmount;
@@ -1258,6 +1299,12 @@ export async function runOp(env: OpsEnv): Promise<Record<string, unknown>> {
     if (dto.lineId || (dto.quantity !== undefined && ids.length > 1)) throw bad('POS_COMMAND_INVALID', tmsg('Birden çok kalem seçiliyken işlem kalemlerin tamamına uygulanır; adet girilmez.'));
     if (ids.length === 1) return runOne({ ...env, dto: { ...dto, lineId: ids[0], lineIds: undefined } });
     return runBulk(env, ids.map((lineId) => ({ ...dto, lineId, lineIds: undefined })), BULK_LABEL[dto.type]);
+  }
+  const spread = await spreadLines(env);
+  if (spread) {
+    env.spread = true;
+    const each = spread.map((lineId) => ({ ...dto, lineId }));
+    return each.length === 1 ? runOne({ ...env, dto: each[0] }) : runBulk(env, each, BULK_LABEL.DISCOUNT);
   }
   if (dto.type === 'UNDO_REMOVE' && dto.eventId) {
     // Toplu çıkarma birlikte geri gelir; tek tek geri alınmış kalemler atlanır.

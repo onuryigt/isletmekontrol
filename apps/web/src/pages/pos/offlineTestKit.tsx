@@ -57,7 +57,7 @@ export const terminalOps = (o: Partial<TerminalOps> = {}): TerminalOps => ({
 });
 
 /** Yeni sunucu (POS-10a): istemci kimlikli açılış, clientOpId tekrarı, toplu yeniden oynatma, eşitleme raporu. */
-export function offlineServer(opts: { unsent?: boolean; replay?: boolean; allowCash?: boolean; cardLater?: boolean; drawerOpen?: boolean; ops?: Partial<TerminalOps> | null; serviceBp?: number; layout?: 'PHONE' } = {}) {
+export function offlineServer(opts: { appliedOps?: boolean; ticketOwner?: string | null; unsent?: boolean; replay?: boolean; allowCash?: boolean; cardLater?: boolean; drawerOpen?: boolean; ops?: Partial<TerminalOps> | null; serviceBp?: number; layout?: 'PHONE' } = {}) {
   const tickets = new Map<string, Ticket>();
   const seen = new Map<string, Ticket>();
   /** POS-10a sunucusu: eklemenin kalemi (tekrar gelen istekte de döner). */
@@ -91,7 +91,8 @@ export function offlineServer(opts: { unsent?: boolean; replay?: boolean; allowC
     if (seen.has(body.clientOpId)) return { status: 200, body: { ticket: seen.get(body.clientOpId), duplicate: true } };
     opens.push(body);
     const id = body.id ?? `srv-${n + 1}`;
-    const t: Ticket = { id, number: ++n, status: 'OPEN', version: 1, orderType: 'TAKEAWAY', openedAt: new Date().toISOString(), openedByName: 'Ayşe Yılmaz', closedAt: null, closedByName: null, terminalName: 'Kasa 1', businessDate: '2026-12-13', total: 0, taxTotal: 0, paidTotal: 0, changeGiven: 0, itemCount: 0, customerLabel: null, hasSale: false, lines: [], payments: [] };
+    const t: Ticket = { ...(opts.ticketOwner !== undefined && { ownerMembershipId: opts.ticketOwner }), id, number: ++n, status: 'OPEN', version: 1, orderType: 'TAKEAWAY', openedAt: new Date().toISOString(), openedByName: 'Ayşe Yılmaz', closedAt: null, closedByName: null, terminalName: 'Kasa 1', businessDate: '2026-12-13', total: 0, taxTotal: 0, paidTotal: 0, changeGiven: 0, itemCount: 0, customerLabel: null, hasSale: false, lines: [], payments: [] };
+    if (opts.appliedOps) t.appliedOps = [body.clientOpId];
     tickets.set(id, t);
     seen.set(body.clientOpId, t);
     return { status: 200, body: { ticket: t, duplicate: false } };
@@ -138,11 +139,13 @@ export function offlineServer(opts: { unsent?: boolean; replay?: boolean; allowC
       const paidTotal = payments.reduce((s, p) => s + p.amount, 0);
       const done = paidTotal >= t.total;
       const next: Ticket = { ...t, payments, paidTotal, remaining: Math.max(0, t.total - paidTotal), changeGiven: (t.changeGiven ?? 0) + change, version: t.version + 1, ...(done ? { status: 'PAID', closedAt: body.clientAt ?? new Date().toISOString(), closedByName: 'Ayşe Yılmaz' } : {}) };
+      if (opts.appliedOps) next.appliedOps = [...(t.appliedOps ?? []), body.clientOpId];
       tickets.set(id, next);
       seen.set(body.clientOpId, next);
       return { status: 200, body: { ticket: next, duplicate: false } };
     }
     const next = recalc({ ...t, lines, version: t.version + 1 });
+    if (opts.appliedOps) next.appliedOps = [...(t.appliedOps ?? []), body.clientOpId];
     tickets.set(id, next);
     seen.set(body.clientOpId, next);
     return { status: 200, body: { ticket: next, duplicate: false, ...(added.has(body.clientOpId) ? { addedLineIds: added.get(body.clientOpId) } : {}) } };

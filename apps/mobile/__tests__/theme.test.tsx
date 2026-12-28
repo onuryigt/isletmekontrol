@@ -31,7 +31,7 @@ it('işlem sürerken düğmenin başlığı okunabilir ve ikinci dokunuş çalı
   const action = jest.fn();
   await render(<Button title="Kaydet" loading onPress={action} />);
   const button = screen.getByRole('button', { name: 'Kaydet', busy: true, disabled: true });
-  expect(button).toHaveStyle({ minHeight: 48, backgroundColor: brandColors.saffron });
+  expect(button).toHaveStyle({ minHeight: 48, backgroundColor: colors.primary, borderRadius: 9999 });
   await fireEvent.press(button);
   expect(action).not.toHaveBeenCalled();
 });

@@ -77,6 +77,7 @@ describe('anlaşmalı şirket / kurumsal yemek', () => {
     expect(empty).toMatchObject({ items: [], canManage: true, accountsEnabled: true });
     await api(A).post('/finance/corporate/companies').send({ businessId: A.businessId }).expect(400);
     await api(A).post('/finance/corporate/companies').send({ businessId: A.businessId, title: 'Örnek Yazılım A.Ş.', taxId: '123' }).expect(400);
+    expect((await api(A).post('/finance/corporate/companies').send({ businessId: A.businessId, title: 'Örnek Yazılım A.Ş.', taxId: '1234567891' }).expect(400)).body.code).toBe('TAX_ID_INVALID');
     await api(A).post('/finance/corporate/companies').send({ businessId: A.businessId, title: 'X', contractStart: '2027-02-01', contractEnd: '2027-01-01' }).expect(400);
     const created = (
       await api(A)
@@ -164,6 +165,99 @@ describe('anlaşmalı şirket / kurumsal yemek', () => {
     await cmd(terminal(deviceToken, sM), paid.ticket, { type: 'PAYMENT_VOID', paymentId: pid, reason: 'Yanlış yöntem' });
     expect((await detail()).company.used).toBe(before);
     expect((await db.query(`SELECT count(*)::int AS n FROM corporate_meal_usages WHERE payment_id = $1`, [pid])).rows[0].n).toBe(1);
+  });
+
+  it('öğünde en yüksek karşılama: oranla ve oransız; kalan çalışandan alınır, boş bırakılınca sınır kalkar', async () => {
+    const patch = (body: object, status = 200) => api(A).patch(`/finance/corporate/companies/${companyId}`).send(body).expect(status);
+    await patch({ subsidyType: 'PERCENT', subsidyValue: 5_000, maxPerMeal: 6_000 });
+    const look = async (t: any) => (await C().post('/pos/corporate/lookup').send({ code: 'AB-101', ticketId: t.id }).expect(200)).body;
+    // Yarısı 5.000: sınırın altında. 20.000'in yarısı 10.000: 6.000'de kesilir.
+    expect(await look(await ticketWith([[kebapId, 1]]))).toMatchObject({ companyShare: 5_000, employeeShare: 5_000 });
+    const t = await ticketWith([[kebapId, 2]]);
+    expect(await look(t)).toMatchObject({ companyShare: 6_000, employeeShare: 14_000, company: { maxPerMeal: 6_000 } });
+    expect(await cmd(C(), t, { type: 'PAY', paymentMethodId: accountMethod, employeeCode: 'AB-101', mode: 'AMOUNT', amount: 6_001 }, 422)).toMatchObject({ code: 'CORPORATE_SHARE_EXCEEDED', companyShare: 6_000 });
+    const paid = await cmd(C(), t, { type: 'PAY', paymentMethodId: accountMethod, employeeCode: 'AB-101', mode: 'AMOUNT', amount: 6_000 });
+    // Aynı adisyonda ikinci kez de aşılamaz.
+    expect(await cmd(C(), paid.ticket, { type: 'PAY', paymentMethodId: accountMethod, employeeCode: 'AB-101', mode: 'AMOUNT', amount: 1 }, 422)).toMatchObject({ code: 'CORPORATE_SHARE_EXCEEDED', companyShare: 0 });
+    // Oran yokken de geçerli: tamamı şirkete, en çok bu kadar.
+    await patch({ subsidyType: 'NONE', subsidyValue: 0 });
+    expect(await look(await ticketWith([[kebapId, 1]]))).toMatchObject({ companyShare: 6_000, employeeShare: 4_000 });
+    for (const bad of [0, -5, 1.5]) await patch({ maxPerMeal: bad }, 400);
+    await patch({ maxPerMeal: null });
+    expect((await detail()).company.maxPerMeal).toBeNull();
+    expect(await look(await ticketWith([[kebapId, 1]]))).toMatchObject({ companyShare: 10_000, employeeShare: 0 });
+  });
+
+  it('en çok çalışan: aşan ekleme ve etkinleştirme 409, pasif sayılmaz, aynı anda eklemede de aşılmaz', async () => {
+    const c = (await api(A).post('/finance/corporate/companies').send({ businessId: A.businessId, title: 'Küçük Ofis', maxEmployees: 2 }).expect(201)).body.id;
+    const add = (code: string, extra: object = {}) => api(A).post(`/finance/corporate/companies/${c}/employees`).send({ fullName: `Kişi ${code}`, code, ...extra });
+    const results = await Promise.all(['KO-1', 'KO-2', 'KO-3', 'KO-4'].map((code) => add(code)));
+    expect(results.map((r) => r.status).sort()).toEqual([201, 201, 409, 409]);
+    expect(results.find((r) => r.status === 409)!.body).toMatchObject({ code: 'CORPORATE_EMPLOYEE_LIMIT', maxEmployees: 2 });
+    const passive = (await add('KO-9', { active: false }).expect(201)).body.id;
+    const patch = (id: string, body: object, status: number) => api(A).patch(`/finance/corporate/employees/${id}`).send(body).expect(status);
+    expect((await patch(passive, { active: true }, 409)).body.code).toBe('CORPORATE_EMPLOYEE_LIMIT');
+    const first = results.find((r) => r.status === 201)!.body.id;
+    await patch(first, { fullName: 'Yeni Ad' }, 200);
+    await patch(first, { active: false }, 200);
+    await patch(passive, { active: true }, 200);
+    // Sınır düşürülünce var olan çalışan kesilmez, yenisi eklenmez.
+    await api(A).patch(`/finance/corporate/companies/${c}`).send({ maxEmployees: 1 }).expect(200);
+    const d = (await api(A).get(`/finance/corporate/companies/${c}`).expect(200)).body;
+    expect(d.company).toMatchObject({ maxEmployees: 1, activeEmployees: 2, employees: 3 });
+    await add('KO-7').expect(409);
+    await api(A).patch(`/finance/corporate/companies/${c}`).send({ maxEmployees: null }).expect(200);
+    await add('KO-7').expect(201);
+  });
+
+  it('çalışanın e-postası ve rolü saklanır, uygulamaya kaydı görünür; e-posta günlüğe yazılmaz', async () => {
+    const patch = (body: object, status = 200) => api(A).patch(`/finance/corporate/employees/${ayseId}`).send(body).expect(status);
+    const ayse = async () => (await detail()).employees.find((e: any) => e.id === ayseId);
+    expect(await ayse()).toMatchObject({ email: null, role: 'EMPLOYEE', app: null });
+    await patch({ email: ' Ayse@Ornek.test ', role: 'MANAGER' });
+    expect(await ayse()).toMatchObject({ email: 'ayse@ornek.test', role: 'MANAGER', app: null });
+    await patch({ email: 'yanlış' }, 400);
+    await patch({ role: 'PATRON' }, 400);
+    await api(A).put('/modules/LOYALTY').send({ enabled: true }).expect(200);
+    await api(A).put('/loyalty/program').send({ businessId: A.businessId, active: true, name: 'Kart', type: 'POINTS', earnRateBp: 1000 }).expect(200);
+    const member = (await api(A).post('/loyalty/members').send({ businessId: A.businessId, name: 'Ayşe', phone: '0532 111 22 33', consent: true }).expect(201)).body;
+    await db.query(`INSERT INTO pos_member_wallets (account_id, member_id, email) VALUES ($1, $2, 'ayse@ornek.test')`, [A.accountId, member.id]);
+    expect((await ayse()).app).toBe('UNVERIFIED');
+    await db.query(`UPDATE pos_member_wallets SET verified_at = now() WHERE member_id = $1`, [member.id]);
+    expect((await ayse()).app).toBe('VERIFIED');
+    // Başka işletmenin üyesi ya da silinen üye sayılmaz.
+    await db.query(`UPDATE loyalty_members SET archived_at = now() WHERE id = $1`, [member.id]);
+    expect((await ayse()).app).toBeNull();
+    await db.query(`UPDATE loyalty_members SET archived_at = NULL WHERE id = $1`, [member.id]);
+    await patch({ fullName: 'Ayşe Yılmaz' });
+    expect(await ayse()).toMatchObject({ email: 'ayse@ornek.test', role: 'MANAGER' });
+    const logs = (await db.query(`SELECT meta::text AS m FROM audit_logs WHERE action = 'corporate.employee_saved'`)).rows.map((r) => r.m).join(' ');
+    expect(logs).not.toMatch(/ornek\.test/i);
+    expect(logs).toContain('emailChanged');
+  });
+
+  it('puan anahtarı: kapalıysa şirketin ödediği pay puan kazandırmaz, çalışanın ödediği kazandırır; iade aynı orandan döner', async () => {
+    const member = (await db.query(`SELECT id, code FROM loyalty_members WHERE account_id = $1`, [A.accountId])).rows[0];
+    const cash = (await api(A).get('/pos/payment-methods').query({ businessId: A.businessId }).expect(200)).body.methods.find((x: any) => x.kind === 'CASH').id;
+    const earned = async (t: any) => (await db.query(`SELECT x.points FROM loyalty_transactions x JOIN sales s ON s.id = x.sale_id WHERE s.external_id = $1 AND x.kind = 'EARN' AND x.reversed_at IS NULL`, [t.id])).rows.map((r) => r.points);
+    const sell = async (corporate: number) => {
+      let t = await ticketWith([[kebapId, 1]]);
+      t = (await cmd(C(), t, { type: 'SET_CUSTOMER', customer: member.code })).ticket;
+      t = (await cmd(C(), t, { type: 'PAY', paymentMethodId: accountMethod, employeeCode: 'AB-101', mode: 'AMOUNT', amount: corporate, ...approve })).ticket;
+      return corporate < 10_000 ? (await cmd(C(), t, { type: 'PAY', paymentMethodId: cash })).ticket : t;
+    };
+    expect((await detail()).company.earnPoints).toBe(true);
+    expect(await earned(await sell(6_000))).toEqual([1_000]);
+    await api(A).patch(`/finance/corporate/companies/${companyId}`).send({ earnPoints: false }).expect(200);
+    const mixed = await sell(6_000);
+    expect(await earned(mixed)).toEqual([400]);
+    expect(await earned(await sell(10_000))).toEqual([0]);
+    // Anahtar sonradan açılsa da kapanan adisyonun puanı değişmez.
+    await api(A).patch(`/finance/corporate/companies/${companyId}`).send({ earnPoints: true }).expect(200);
+    const balance = async () => (await db.query(`SELECT balance FROM loyalty_members WHERE id = $1`, [member.id])).rows[0].balance;
+    const before = await balance();
+    await cmd(terminal(deviceToken, sM), mixed, { type: 'REFUND', lines: [{ lineId: mixed.lines[0].id, quantity: 1 }], reason: 'Müşteri iade etti' });
+    expect(await balance()).toBe(before - 400);
   });
 
   it('aylık özet, ekstre (XLSX, PDF) ve hesap ayrımı', async () => {

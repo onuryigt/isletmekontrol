@@ -41,11 +41,15 @@ const QTY_MSG = { message: 'Miktar en çok 4 ondalık haneli bir sayı olmalı.'
 export const WastePercent = () =>
   applyDecorators(IsOptional(), IsNumber({ maxDecimalPlaces: 2 }, { message: 'Fire oranı en çok 2 ondalık olabilir.' }), Min(0, { message: 'Fire oranı 0 ile 95 arasında olmalı.' }), Max(95, { message: 'Fire oranı 0 ile 95 arasında olmalı.' }));
 
+/** Fire miktarı, satırın birimiyle. Yüzde ile birlikte dolmaz; verilmezse kayıtlı satırın firesi kalır, 0 fireyi kaldırır. */
+export const WasteQuantity = () => applyDecorators(IsOptional(), IsNumber(QTY, QTY_MSG), Min(0), Max(MAX_QUANTITY));
+
 /** Stoktan düşmeyen maliyet kalemleri (kuruş, reçetenin verimi için). Verilmeyen kalem olduğu gibi kalır. */
 export class ExtraCostsDto {
   @IsOptional() @IsInt() @Min(0) @Max(MAX_EXTRA_COST) laborCost?: number;
   @IsOptional() @IsInt() @Min(0) @Max(MAX_EXTRA_COST) packagingCost?: number;
   @IsOptional() @IsInt() @Min(0) @Max(MAX_EXTRA_COST) otherCost?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(MAX_EXTRA_COST) transferCost?: number;
 }
 
 export class RecipeLineDto {
@@ -53,6 +57,7 @@ export class RecipeLineDto {
   @IsNumber(QTY, QTY_MSG) @Min(0.0001) @Max(MAX_QUANTITY) quantity!: number;
   @IsUUID() unitId!: string;
   @WastePercent() wastePercent?: number;
+  @WasteQuantity() wasteQuantity?: number;
 }
 
 export class RecipeOptionDto {

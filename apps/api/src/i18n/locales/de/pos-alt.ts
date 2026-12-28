@@ -728,6 +728,14 @@ const sozluk: Record<string, string> = {
   "Oran girilmedi": "Satz nicht eingetragen",
   "Bu müşteriye tanımlı değil.": "Für diesen Kunden nicht festgelegt.",
   "Kampanyadaki üye bu işletmede bulunamadı.": "Das Mitglied der Aktion wurde in diesem Betrieb nicht gefunden.",
+  "\"{name}\" indirimi bu şubede geçerli değil.": "Der Rabatt \"{name}\" gilt in dieser Filiale nicht.",
+  "\"{name}\" indirimi bu ürünlerde geçerli değil.": "Der Rabatt \"{name}\" gilt für diese Artikel nicht.",
+  "Kategoriye göre oran yalnız yüzde indiriminde verilir.": "Sätze nach Kategorie sind nur bei prozentualen Rabatten möglich.",
+  "Kategoriye göre oranı olan indirimde en çok tutar kullanılamaz.": "Bei einem Rabatt mit Sätzen nach Kategorie ist kein Höchstbetrag möglich.",
+  "Aynı kategori bir kez seçilebilir.": "Jede Kategorie kann nur einmal gewählt werden.",
+  "İndirim oranı ya da tutarı sıfır olamaz.": "Rabattsatz oder Rabattbetrag darf nicht null sein.",
+  "İndirimdeki kategori bu işletmede bulunamadı.": "Die Kategorie im Rabatt wurde in diesem Betrieb nicht gefunden.",
+  "İndirimdeki şube bu işletmede bulunamadı.": "Die Filiale im Rabatt wurde in diesem Betrieb nicht gefunden.",
 };
 
 export default sozluk;

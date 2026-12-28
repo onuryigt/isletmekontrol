@@ -17,6 +17,9 @@ async function eligible(tx: Tx, s: Scope) {
   });
 }
 
+/** Sorgu sürerken ayar değişti; sonraki turda yeni ayarla sorulur. */
+const CHANGED = new Error('Bağlantı değişti.');
+
 /** Read-only upstream. No staff credentials, ticket, payment or approval. */
 @Injectable()
 export class MarketplaceClock implements OnModuleInit, OnModuleDestroy {
@@ -69,14 +72,16 @@ export class MarketplaceClock implements OnModuleInit, OnModuleDestroy {
       return claimed ? c : undefined;
     });
     if (!cfg) return;
+    let received = false;
     try {
       await this.db.run({ accountId }, tx => eligible(tx, s));
       const provider = this.drivers.platform(s, cfg);
       if (!provider.pullBatch) throw new Error('Köprü sorgusu desteklenmiyor.');
       const batch = await provider.pullBatch();
+      received = true;
       await this.db.run({ accountId }, async tx => {
         const current = (await settings(tx, s, true)).platforms[platform];
-        if (!serverWatchEnabled(current, platform) || !isDeepStrictEqual(current, cfg)) throw new Error('Bağlantı değişti.');
+        if (!serverWatchEnabled(current, platform) || !isDeepStrictEqual(current, cfg)) throw CHANGED;
         await eligible(tx, s);
         const owned = await tx.$executeRaw`
           UPDATE pos_marketplace_runs SET lease=NULL,failed=false,last_ok=clock_timestamp(),due_at=clock_timestamp()+interval '30 seconds'
@@ -89,7 +94,9 @@ export class MarketplaceClock implements OnModuleInit, OnModuleDestroy {
             WHERE account_id=${accountId}::uuid AND branch_id=${branchId}::uuid AND platform=${platform}`;
         } else await recordReceipts(tx, s, platform, cfg.remoteBranch, batch.orders);
       });
-    } catch {
+    } catch (e) {
+      // Yanıtın kendisi zaten yazıldı; burada yalnız bizim kaydedemediğimiz sipariş yazılır.
+      if (received && e !== CHANGED) this.drivers.record?.(s, platform, { kind: 'ORDERS', ok: false, code: 'NOT_SAVED', message: null, orders: [], durationMs: 0 });
       await this.db.run({ accountId }, tx => tx.$executeRaw`
         UPDATE pos_marketplace_runs SET lease=NULL,failed=true,due_at=clock_timestamp()+interval '30 seconds'
         WHERE account_id=${accountId}::uuid AND branch_id=${branchId}::uuid AND platform=${platform} AND lease=${lease}::uuid`);

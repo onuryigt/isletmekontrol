@@ -8,8 +8,9 @@ import { changedAfterExport, EXPORTED_KINDS, exportState, keepExportMark } from 
 import { audit } from '../audit/audit';
 import { ID_FILTER_LIMIT, inChunks, ROW_CHUNK } from '../db/id-list';
 import { changeRows, type ChangeRow } from '../audit/changes';
-import { lineChanges } from './invoice-changes';
+import { keepVatCodes, lineChanges } from './invoice-changes';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { refuseReused, requestKey, requestReused, seenRequest } from '../db/request-repeat';
 import { NotificationsService } from '../notifications/notifications.service';
 import { membersCoveringBranch } from '../notifications/recipients';
 import { dayIn } from '../workforce/dates';
@@ -25,6 +26,7 @@ import {
   balanceEffect,
   closingTotal,
   computeInvoice,
+  vatCodesError,
   daysBetween,
   DUE_SOON_DAYS,
   DUE_STATE_LABEL,
@@ -113,10 +115,12 @@ async function validStockLinks(tx: Tx, businessId: string, lines: InvoiceLineDto
   }
 }
 
-async function validStockWarehouse(tx: Tx, businessId: string, warehouseId: string | null): Promise<string | null> {
+/** Mal, belgenin şubesindeki bir depoya girer; başka şubenin deposu stoğu yanlış şubeye yazar. */
+async function validStockWarehouse(tx: Tx, branch: { id: string; businessId: string }, warehouseId: string | null): Promise<string | null> {
   if (!warehouseId) return null;
-  const w = await tx.stockWarehouse.findUnique({ where: { id: warehouseId }, select: { businessId: true, archivedAt: true } });
-  if (!w || w.businessId !== businessId) throw new BadRequestException('Depo bu işletmeye ait değil.');
+  const w = await tx.stockWarehouse.findUnique({ where: { id: warehouseId }, select: { businessId: true, branchId: true, archivedAt: true } });
+  if (!w || w.businessId !== branch.businessId) throw new BadRequestException('Depo bu işletmeye ait değil.');
+  if (w.branchId !== branch.id) throw new BadRequestException('Depo belgenin şubesine ait değil. Belgenin şubesindeki bir depoyu seçin.');
   if (w.archivedAt) throw new BadRequestException('Arşivlenmiş depo seçilemez.');
   return warehouseId;
 }
@@ -151,6 +155,7 @@ const lineInput = (l: LineRow): LineInput => ({
   vatIncluded: l.vatIncluded,
   discount: l.discount,
   otv: l.otv,
+  withholdingRate: l.withholdingRate,
 });
 
 interface ListExtras {
@@ -232,6 +237,8 @@ export class InvoicesService {
       paymentMethodLabel: i.paymentMethod ? PAYMENT_METHOD_LABEL[i.paymentMethod as PaymentMethodKey] : null,
       subtotal: i.subtotal,
       vatTotal: i.vatTotal,
+      /** Alıcının vergi dairesine yatıracağı KDV; grandTotal bu düşülmüş, ödenecek tutardır. */
+      withheldVat: i.withheldVat,
       grandTotal: i.grandTotal,
       /** cari2: ödeme / tahsilatta iskonto ve carinin hesabından kapanan tutar (tutar + iskonto). */
       settlementDiscount: i.settlementDiscount,
@@ -448,8 +455,9 @@ export class InvoicesService {
         { header: t(lang, 'Şube'), value: (r) => r.branchName, width: 18 },
         { header: t(lang, 'Durum'), value: (r) => r.statusLabel, width: 16 },
         { header: t(lang, 'Vade'), value: (r) => r.dueDate, width: 12 },
-        { header: t(lang, 'KDV hariç (TL)'), value: (r) => tl(r.grandTotal - r.vatTotal), width: 16 },
+        { header: t(lang, 'KDV hariç (TL)'), value: (r) => tl(r.grandTotal - r.vatTotal + r.withheldVat), width: 16 },
         { header: t(lang, 'KDV (TL)'), value: (r) => tl(r.vatTotal), width: 14 },
+        { header: t(lang, 'Tevkifat (TL)'), value: (r) => tl(r.withheldVat), width: 14 },
         { header: t(lang, 'Toplam (TL)'), value: (r) => tl(r.grandTotal), width: 16 },
         { header: t(lang, 'Kapanan (TL)'), value: (r) => (r.paid === null ? null : tl(r.paid + (r.returned ?? 0))), width: 16 },
         { header: t(lang, 'Açık (TL)'), value: (r) => (r.open === null ? null : tl(r.open)), width: 16 },
@@ -668,6 +676,10 @@ export class InvoicesService {
         base: l.base,
         vat: l.vat,
         total: l.total,
+        withholdingCode: l.withholdingCode,
+        withholdingRate: l.withholdingRate,
+        withheld: l.withheld,
+        exemptionCode: l.exemptionCode,
         tags: lineTags.get(l.id) ?? [],
         stockProductId: l.stockProductId,
         stockUnitId: l.stockUnitId,
@@ -759,6 +771,9 @@ export class InvoicesService {
         vatGroupId: l.vatGroupId ?? null,
         stockProductId: l.stockProductId ?? null,
         stockUnitId: l.stockProductId ? (l.stockUnitId ?? null) : null,
+        withholdingCode: l.withholdingCode ?? null,
+        withholdingRate: l.withholdingRate ?? null,
+        exemptionCode: l.exemptionCode ?? null,
         ...calc.lines[i],
       })),
       select: { id: true, sortOrder: true },
@@ -769,6 +784,8 @@ export class InvoicesService {
 
   /** Aynı cariye aynı numarayla ikinci belge girilmesin. */
   async assertNoDuplicate(tx: Tx, o: { businessId: string; kind: InvoiceKind; documentNo: string; partyId: string | null; counterBranchId: string | null; exceptId?: string }) {
+    // Aynı numara aynı anda iki kez yazılmasın: ikinci istek birincinin bitmesini bekler ve onu görür.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(concat_ws(':', 'belge-no', ${o.businessId}, ${o.kind}, ${o.partyId ?? o.counterBranchId}, lower(${o.documentNo})), 0))`;
     const same = await tx.ledgerInvoice.findFirst({
       where: {
         businessId: o.businessId,
@@ -869,7 +886,7 @@ export class InvoicesService {
       if (error) throw new BadRequestException(error);
       return {
         calc: null,
-        data: { subtotal: 0, lineDiscountTotal: 0, discount: 0, otvTotal: 0, shipping: 0, shippingVatRate: 0, shippingVat: 0, vatTotal: 0, rounding: 0, grandTotal: amount, settlementDiscount, vatBreakdown: [] },
+        data: { subtotal: 0, lineDiscountTotal: 0, discount: 0, otvTotal: 0, shipping: 0, shippingVatRate: 0, shippingVat: 0, vatTotal: 0, rounding: 0, withheldVat: 0, grandTotal: amount, settlementDiscount, vatBreakdown: [] },
       };
     }
     if (dto.amount !== undefined) throw new BadRequestException('Bu belgenin tutarı kalemlerden hesaplanır.');
@@ -898,6 +915,7 @@ export class InvoicesService {
         shippingVat: calc.shippingVat,
         vatTotal: calc.vatTotal,
         rounding: calc.rounding,
+        withheldVat: calc.withheldVat,
         grandTotal: calc.grandTotal,
         settlementDiscount: 0,
         vatBreakdown: calc.vatBreakdown as unknown as Prisma.InputJsonValue,
@@ -905,8 +923,11 @@ export class InvoicesService {
     };
   }
 
-  private assertLines(lines: InvoiceLineDto[]) {
+  private assertLines(kind: InvoiceKind, lines: InvoiceLineDto[]) {
     lines.forEach((l, i) => {
+      const codes = vatCodesError(l);
+      if (codes) throw new BadRequestException(codes);
+      if (kind === 'DISPATCH' && (l.withholdingCode || l.exemptionCode)) throw new BadRequestException('Tevkifat ve KDV istisnası irsaliyede yazılmaz; faturada yazın.');
       if (!clean(l.productName)) throw new BadRequestException(tmsg('{n}. kalemin ürün adı boş.', { n: i + 1 }));
       if (!clean(l.unit)) throw new BadRequestException(tmsg('{n}. kalemin birimi boş.', { n: i + 1 }));
     });
@@ -919,17 +940,24 @@ export class InvoicesService {
    */
   create(access: Access, dto: CreateInvoiceDto) {
     requireAny(access, ['INVOICE_CREATE']);
-    return this.db.run(access, async (tx) => {
+    const request = requestKey(access, ['invoice'], dto);
+    return refuseReused(request, this.db.run(access, async (tx) => {
       const branch = await coveredBranch(tx, access, dto.branchId, ['INVOICE_CREATE'], { active: true });
+      if (request && (await seenRequest(tx, access, request))) {
+        const old = await tx.ledgerInvoice.findUnique({ where: { id: request.id }, select: { deletedAt: true, status: true } });
+        if (!old || old.deletedAt || old.status === 'CANCELLED') return requestReused();
+        return { ...(await this.detailOf(tx, access, await this.load(tx, request.id))), duplicate: true };
+      }
       const kind = dto.kind as InvoiceKind;
       const h = await this.header(tx, branch, kind, dto, null);
-      if (hasLines(kind)) this.assertLines(dto.lines ?? []);
+      if (hasLines(kind)) this.assertLines(kind, dto.lines ?? []);
       const t = this.totals(kind, dto, null, hasLines(kind) ? (dto.lines ?? []) : null);
       await this.assertNoDuplicate(tx, { businessId: branch.businessId, kind, documentNo: h.documentNo, partyId: h.partyId, counterBranchId: h.counterBranchId });
       await this.validTags(tx, branch.businessId, kind, dto.tagIds ?? []);
       const actor = await actorName(tx, access);
       const row = await tx.ledgerInvoice.create({
         data: {
+          id: request?.id,
           accountId: access.accountId,
           businessId: branch.businessId,
           branchId: branch.id,
@@ -945,7 +973,7 @@ export class InvoicesService {
           description: h.description,
           paymentMethod: h.paymentMethod,
           expenseCategoryId: h.expenseCategoryId,
-          stockWarehouseId: await validStockWarehouse(tx, branch.businessId, dto.stockWarehouseId ?? null),
+          stockWarehouseId: await validStockWarehouse(tx, branch, dto.stockWarehouseId ?? null),
           ...t.data,
           createdById: access.membershipId,
           createdByName: actor,
@@ -977,10 +1005,11 @@ export class InvoicesService {
           lines: dto.lines?.length ?? 0,
           allocated,
         },
+        request,
       });
       if (dto.submit) await this.doSubmit(tx, access, await this.load(tx, row.id), branch, actor);
       return this.detailOf(tx, access, await this.load(tx, row.id));
-    });
+    }));
   }
 
   /** Taslak, onay bekleyen ya da reddedilen belgeyi düzeltir. Onaylı belge düzeltilemez: önce onayı kaldırılır. */
@@ -1002,8 +1031,9 @@ export class InvoicesService {
       let existing: LineRow[] = [];
       if (hasLines(kind)) {
         if (dto.lines) {
-          this.assertLines(dto.lines);
-          inputs = dto.lines;
+          dto = { ...dto, lines: keepVatCodes(dto.lines, await tx.ledgerInvoiceLine.findMany({ where: { invoiceId: id }, orderBy: { sortOrder: 'asc' } })) };
+          this.assertLines(kind, dto.lines!);
+          inputs = dto.lines!;
         } else {
           existing = await tx.ledgerInvoiceLine.findMany({ where: { invoiceId: id }, orderBy: { sortOrder: 'asc' } });
           inputs = existing.map(lineInput);
@@ -1033,7 +1063,7 @@ export class InvoicesService {
           description: h.description,
           paymentMethod: h.paymentMethod,
           expenseCategoryId: h.expenseCategoryId,
-          ...(dto.stockWarehouseId !== undefined ? { stockWarehouseId: await validStockWarehouse(tx, row.businessId, dto.stockWarehouseId) } : {}),
+          ...(dto.stockWarehouseId !== undefined ? { stockWarehouseId: await validStockWarehouse(tx, branch, dto.stockWarehouseId) } : {}),
           ...t.data,
           updatedById: access.membershipId,
           updatedByName: actor,
@@ -1209,6 +1239,7 @@ export class InvoicesService {
       documentDate: row.documentDate,
       description: row.description,
       grandTotal: row.grandTotal,
+      withheldVat: row.withheldVat,
       settlementDiscount: row.settlementDiscount,
       expenseCategoryId: row.expenseCategoryId,
       stockWarehouseId: row.stockWarehouseId,
@@ -1592,6 +1623,7 @@ export class InvoicesService {
         subtotal: row.subtotal,
         discount: row.discount,
         vatTotal: row.vatTotal,
+        withheldVat: row.withheldVat,
         shipping: row.shipping,
         rounding: row.rounding,
         grandTotal: row.grandTotal,

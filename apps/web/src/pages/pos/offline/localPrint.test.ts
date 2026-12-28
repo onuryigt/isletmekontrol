@@ -1,3 +1,4 @@
+import { writeTerminalToken } from '../../../lib/posTerminal';
 import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -560,4 +561,60 @@ describe('kesintide paylı kapanış', () => {
     expect(unsentLines('t1', [item(1)], store, earlier)).toEqual([]);
     expect(unsentLines('t1', [item(1.125)], store, earlier).map(l => l.quantity)).toEqual([0.125]);
   });
+});
+
+describe('çevrimdışı kapanış logosu', () => {
+  const logo = { stride: 1, height: 1, bits: 'gA==' };
+  const bill = (k: PrintKit) => receiptJobs(k, 'op', ticket(), [line('a', 'pide', 'Pide', 1, 27000)],
+    [{ name: 'Nakit', amount: 27000, openDrawer: true }], 'Mine', true)[0].document!;
+  it.each([32, 42, 48] as const)('%i sütunlu yazıcı kendi logosunu tek kez basar', columns => {
+    const k = kit({ billLogoByColumns: { [columns]: logo } });
+    k.settings.logoOnReceipt = true;
+    k.printers.find(p => p.id === TILL)!.columns = columns;
+    const store = new Mem();
+    saveKit(k, store);
+    const doc = bill(loadKit(store)!);
+    expect(doc.lines.filter(l => l.kind === 'image')).toEqual([{ kind: 'image', raster: logo, align: 'center' }]);
+    expect(doc.openDrawer).toBe(true);
+  });
+  it.each(['ayar', 'şablon', 'eksik', 'sütun', 'boş', 'boyut', 'bozuk'])('%s durumunda fişi ve çekmeceyi kaybetmez', reason => {
+    const k = kit();
+    k.settings.logoOnReceipt = reason !== 'ayar';
+    if (reason === 'şablon') k.blocks.bill = k.blocks.bill.filter(b => b.type !== 'LOGO');
+    if (reason !== 'eksik') k.billLogoByColumns = { [reason === 'sütun' ? 32 : 42]: {
+      ...logo, height: reason === 'boyut' ? 161 : 1,
+      bits: reason === 'boş' ? 'AA==' : reason === 'bozuk' ? '!!!!' : logo.bits,
+    } };
+    const doc = bill(k);
+    expect(doc.lines.some(l => l.kind === 'image')).toBe(false);
+    expect(doc.lines.some(l => l.text?.includes('Pide'))).toBe(true);
+    expect(doc.openDrawer).toBe(true);
+  });
+});
+
+it('eşleme değişirse eski kasanın yazıcı ve logo paketini bırakmaz', () => {
+  try {
+    writeTerminalToken('ipt_first');
+    saveKit(kit());
+    writeTerminalToken('ipt_first');
+    expect(loadKit()?.billPrinterId).toBe(TILL);
+    writeTerminalToken('ipt_second');
+    expect(loadKit()).toBeNull();
+    saveKit(kit());
+    writeTerminalToken(null);
+    expect(loadKit()).toBeNull();
+  } finally { writeTerminalToken(null); localStorage.removeItem('ik.pos.printkit'); }
+});
+
+it('logo sığmayınca eski fiş yerine güncel şablonu logosuz saklar', () => {
+  const store = new Mem();
+  saveKit(kit({ footer: 'Eski' }), store);
+  const put = store.setItem.bind(store);
+  store.setItem = (k, v) => {
+    if (v.includes('billLogoByColumns')) throw new DOMException('Dolu', 'QuotaExceededError');
+    put(k, v);
+  };
+  saveKit(kit({ footer: 'Yeni', billLogoByColumns: { 32: { stride: 1, height: 1, bits: 'gA==' } } }), store);
+  expect(loadKit(store)?.footer).toBe('Yeni');
+  expect(loadKit(store)?.billLogoByColumns).toBeUndefined();
 });

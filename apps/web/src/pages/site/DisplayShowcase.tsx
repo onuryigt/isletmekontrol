@@ -41,7 +41,7 @@ export function DisplayShowcase() {
           <Stack spacing={1} role="group" aria-label="Ekran seçimi">
             {displays.map(({ id, title }, i) => (
               <ButtonBase key={id} onClick={() => setIndex(i)} aria-pressed={i === index} aria-controls="ekran-ornegi" sx={{
-                color: i === index ? brandColors.ink : 'white', bgcolor: i === index ? brandColors.saffron : 'rgba(255,255,255,.10)',
+                color: i === index ? brandColors.ink : 'white', bgcolor: i === index ? brandColors.onInk : 'rgba(255,255,255,.10)',
                 borderRadius: '16px', p: 2, minHeight: 54, border: '1px solid rgba(255,255,255,.24)',
                 justifyContent: 'flex-start', fontSize: 16, fontWeight: 600, '&:focus-visible': { outline: '2px solid white' },
               }}>{title}</ButtonBase>

@@ -2,13 +2,14 @@
 import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsInt, IsNumber, IsObject, IsString, IsUUID, Length, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 
-import { WastePercent } from '../stock/stock2.dto';
+import { WastePercent, WasteQuantity } from '../stock/stock2.dto';
 
 export class OptionRecipeLineDto {
   @IsUUID() productId!: string;
   @IsNumber({ maxDecimalPlaces: 4 }) @Min(0.0001) @Max(100_000) quantity!: number;
   @IsUUID() unitId!: string;
   @WastePercent() wastePercent?: number;
+  @WasteQuantity() wasteQuantity?: number;
 }
 
 export class OptionRecipeDto {

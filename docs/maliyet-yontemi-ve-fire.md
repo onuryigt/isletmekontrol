@@ -44,11 +44,13 @@ Reçete satırında `wastePercent` (0-95, en çok 2 ondalık). Yazılan miktar n
 
 `brüt = net ÷ (1 − fire)`; net 800 g ve %20 fire → 1.000 g.
 
+Fire miktar olarak da girilir: `wasteQuantity`, satırın kendi birimiyle; `brüt = net + fire`, 800 g ve 50 g fire → 850 g. İkisi birlikte dolu gelirse 400; kayıtta en çok biri doludur, öteki 0 döner. Biri yazılınca ötekinin yerine geçer. `wasteQuantity: 0` miktarı kaldırır. Miktarla fireyi bilmeyen ekran `wastePercent: 0` yolladığında kayıtlı miktar korunur; satırın birimi değiştiyse çevrilir. Seçenek reçetesi, üretim reçetesi sürümü ve kaydetmeden deneme aynı alanı alır.
+
 `stock_recipe_lines.quantity` neti, `base_quantity` stok birimiyle brütü tutar. Satış, seçenek, yarı mamul, üretim emri ve maliyet hep `base_quantity` okuduğu için fireyi ayrıca hesaplamaz; önceki sürüm de doğru miktarı düşer. Fire 0 iken `base_quantity` eskisiyle aynıdır.
 
 ### Ek maliyetler
 
-`laborCost`, `packagingCost`, `otherCost` (kuruş). Menüde bir porsiyon, yarı mamul ve üretimde verim miktarı içindir. Maliyete eklenir, stok hareketi yazmaz. Birim maliyet dökümünde ve dosyasında ayrı satır ve sütundur; satış raporunda maliyetin içindedir. İkram anında saklanan maliyet yalnız malzemedir.
+`laborCost`, `packagingCost`, `otherCost`, `transferCost` (kuruş; sonuncusu malın şubeye ya da mutfağa taşınma gideri). Menüde bir porsiyon, yarı mamul ve üretimde verim miktarı içindir. Maliyete eklenir, stok hareketi yazmaz. Birim maliyet dökümünde ve dosyasında ayrı satır ve sütundur; satış raporunda maliyetin içindedir. İkram anında saklanan maliyet yalnız malzemedir.
 
 ### Kurallar
 

@@ -18,6 +18,7 @@ import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { Tx } from '../db/prisma.service';
 import { actorName, requireAny } from './finance-common';
+import { IBAN_INVALID, normalizeIban, validIban } from '../treasury/treasury';
 import { normalizeTaxId, taxIdError } from './ledger';
 import { clean, coversAnyBranch, nameKey, PARTY_WRITERS } from './ledger-common';
 import { tmsg } from '../i18n/msg';
@@ -46,7 +47,6 @@ export const PARTY_IMPORT_COLUMNS = [
 ] as const;
 
 type Key = (typeof PARTY_IMPORT_COLUMNS)[number]['key'];
-const IBAN_RE = /^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export interface PartyImportRow {
@@ -88,8 +88,8 @@ export function readPartyRow(input: Record<string, unknown>) {
   const taxId = normalizeTaxId(v.taxId);
   const taxError = taxIdError(taxId);
   if (taxError) messages.push(taxError);
-  const iban = (v.iban ?? '').replace(/\s/g, '').toUpperCase() || null;
-  if (iban && (!IBAN_RE.test(iban) || (iban.startsWith('TR') && iban.length !== 26))) messages.push('IBAN geçersiz. Türkiye IBAN numarası TR ile başlar ve 26 hanedir.');
+  const iban = normalizeIban(v.iban);
+  if (iban && !validIban(iban)) messages.push(IBAN_INVALID);
   let paymentTermDays: number | null = null;
   if (v.paymentTermDays) {
     const n = Number(v.paymentTermDays.replace(',', '.'));

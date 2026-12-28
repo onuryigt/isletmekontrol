@@ -19,7 +19,7 @@ const control = { open: [], pending: 0, pendingVoid: 0, approvals: 0, issues: 0,
 const state: State = {
   from, to, timezone, day: '2026-01-02', id: 'd', session: { id: 's', opening: 0, cashierId: 'u', cashier: 'Görevli' },
   closed: false, suggested: 200, canReport: true, canApprove: false, canOpenDrawer: true, control, people: [], terminals: [],
-  expenses: [], categories: [{ id: 'cat', name: 'Sarf' }], denominations: [50000,50], timeline: [],
+  expenses: [], categories: [{ id: 'cat', name: 'Sarf' }], denominations: [20000,50], timeline: [],
 };
 function show(initial: DrawerView, changes: Partial<State> = {}) {
   const lock = vi.fn();
@@ -107,8 +107,8 @@ describe('Kasa ekranı', () => {
   it('küpürler ve banka satırlarıyla kapanır, fark sonrası PIN ekranına döner', async () => {
     const { post, lock } = show('close');
     post.mockResolvedValue({ fiscalZ: { status: 'OK', expected: 501, amount: 501, difference: 0,
-      devices: [{ deviceId: 'd', name: 'Ön kasa', number: 'Z-12', status: 'OK', expected: 501, amount: 501, difference: 0 }] }, cash: 50050, card: 501, mobile: 0, totalDiff: 0, banks: [], diff: { cash: 0, card: 0, mobile: 0 },
-      system: { cash: 50050, card: 501, mobile: 0, courier: 0, cashPayout: 0, collections: 0, expenses: 0, flow: 0, refund: 0 } });
+      devices: [{ deviceId: 'd', name: 'Ön kasa', number: 'Z-12', status: 'OK', expected: 501, amount: 501, difference: 0 }] }, cash: 20050, card: 501, mobile: 0, totalDiff: 0, banks: [], diff: { cash: 0, card: 0, mobile: 0 },
+      system: { cash: 20050, card: 501, mobile: 0, courier: 0, cashPayout: 0, collections: 0, expenses: 0, flow: 0, refund: 0 } });
     for (const input of await screen.findAllByLabelText(/× adet/)) fireEvent.change(input,{ target: { value: '1' } });
     fireEvent.change(screen.getByLabelText('Banka adı'),{ target: { value: 'Örnek' } });
     fireEvent.change(screen.getByLabelText('Kart (₺)'),{ target: { value: '5,01' } });
@@ -119,7 +119,7 @@ describe('Kasa ekranı', () => {
     expect(screen.getByText(/Z alındı · Tutarlar eşleşti/)).toBeVisible();
     expect(screen.getByText(/Ön kasa · Z-12/)).toBeVisible();
     expect(post).toHaveBeenCalledWith('/day-end',expect.objectContaining({ banks: [{ name: 'Örnek', amount: 501 }],
-      denominations: [{ value: 50000,count: 1 },{ value: 50,count: 1 }] }));
+      denominations: [{ value: 20000,count: 1 },{ value: 50,count: 1 }] }));
     fireEvent.click(screen.getByText('PIN ekranına dön'));
     expect(lock).toHaveBeenCalled();
   });

@@ -54,7 +54,7 @@ export function range(q: V1RangeQueryDto) {
  * İstenen günlerin her şubenin kendi saatindeki başı ve sonu. Farklı saat
  * dilimindeki şubeler ayrı koşuldur; süzgeç hep şube kimliğiyle birliktedir.
  */
-async function localDays<K extends 'startsAt' | 'clockInAt'>(tx: Tx, accountId: string, field: K, q: V1RangeQueryDto, scope: string[] | null) {
+export async function localDays<K extends 'startsAt' | 'clockInAt' | 'createdAt'>(tx: Tx, accountId: string, field: K, q: V1RangeQueryDto, scope: string[] | null) {
   const rows = await tx.branch.findMany({
     where: { accountId, ...(scope ? { id: { in: scope } } : {}) },
     select: { id: true, timezone: true, business: { select: { timezone: true } } },
@@ -98,7 +98,7 @@ export class DataApiService {
     private readonly notifications: NotificationsService,
   ) {}
 
-  private run<T>(key: ApiKeyContext, modules: ModuleKey[], fn: (tx: Tx) => Promise<T>, timeoutMs?: number) {
+  run<T>(key: ApiKeyContext, modules: ModuleKey[], fn: (tx: Tx) => Promise<T>, timeoutMs?: number) {
     return this.db.run(
       { accountId: key.accountId },
       async (tx) => {
@@ -110,7 +110,7 @@ export class DataApiService {
   }
 
   // null means unrestricted. An empty list must remain an explicit deny-all filter.
-  private async branchFilter(tx: Tx, key: ApiKeyContext, branchId?: string, feature?: ModuleKey): Promise<string[] | null> {
+  async branchFilter(tx: Tx, key: ApiKeyContext, branchId?: string, feature?: ModuleKey): Promise<string[] | null> {
     if (branchId) assertBranchInScope(key, branchId);
     const excluded = (await branchBlocks(tx, key.accountId))
       .filter(({ blocked }) => blocked.includes('API_ACCESS') || (feature && blocked.includes(feature)))
@@ -196,6 +196,7 @@ export class DataApiService {
           shiftEnabled: true,
           user: { select: { fullName: true } },
           role: { select: { name: true } },
+          externalCode: { select: { code: true } },
           units: { where: visibleUnits, select: { businessId: true, branchId: true } },
         },
       });
@@ -203,6 +204,8 @@ export class DataApiService {
       return {
         items: p.items.map((m) => ({
           id: m.id,
+          /** Dış programın koduyla yazıldıysa o kod. */
+          externalId: m.externalCode?.code ?? null,
           fullName: m.user.fullName,
           role: m.role.name,
           status: m.status,
