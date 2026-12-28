@@ -316,6 +316,21 @@ it('eski tahsilatı eşleştirirken yanıt kaybolursa yeni kayıt açmadan tekra
   expect(api.collect).not.toHaveBeenCalled();
 });
 
+it('not klavyesinde Tamam yalnız notu taşır, tahsilat ayrıca onaylanır', async () => {
+  const api = guarded();
+  await show(api);
+  fireEvent.change(screen.getByLabelText('Tutar'), { target: { value: '90' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Not · Ekran klavyesi' }));
+  fireEvent.change(await screen.findByLabelText('Not metni'), { target: { value: 'Masa 12' } });
+  fireEvent.click(screen.getByText('Tamam'));
+  expect(api.collect).not.toHaveBeenCalled();
+  expect(screen.getByLabelText('Not')).toHaveValue('Masa 12');
+  fireEvent.click(screen.getByText('Tahsil et'));
+  await screen.findByText(/tahsil edildi/);
+  expect(api.collect).toHaveBeenCalledTimes(1);
+  expect(api.collect.mock.calls[0][1]).toMatchObject({ note: 'Masa 12', amount: 9000 });
+});
+
 it('brüt tahsilatı en eski borçtan başlatır, görülen kalanları gönderir', async () => {
   const api = guarded();
   await show(api);
