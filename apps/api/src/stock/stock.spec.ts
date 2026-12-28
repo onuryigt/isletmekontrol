@@ -180,6 +180,8 @@ describe('içe aktarma hücreleri', () => {
     expect(parsePriceCell(12.5)).toBe(1250);
     expect(parsePriceCell('')).toBeNull();
     expect(parsePriceCell('-3')).toBe('invalid');
+    // Fiyatta nokta ve üç hane binliktir; menü fiyatı ve satış hedefi dosyasıyla aynı okunur.
+    expect(['1.250', '1.250 TL', '12.750', '1.250.000', '1250.5', '1.250,50', '0.250'].map(parsePriceCell)).toEqual([125_000, 125_000, 1_275_000, 125_000_000, 125_050, 125_050, 25]);
   });
 
   it('ürün tipini Türkçe adından tanır', () => {
