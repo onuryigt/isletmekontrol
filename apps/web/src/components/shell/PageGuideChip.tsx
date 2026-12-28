@@ -6,7 +6,7 @@
  */
 import PlayArrowIcon from '@mui/icons-material/PlayArrowRounded';
 import { Badge, Box, Button, Chip, Divider, IconButton, List, ListItemButton, ListItemText, Popover, Stack, Tooltip, Typography } from '@mui/material';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link as RouterLink, useLocation } from 'react-router-dom';
 
 import type { MyAccess } from '../../api/types';
@@ -29,6 +29,8 @@ export function PageGuideChip({ access, compact, groups }: { access: MyAccess | 
   const progress = useGuideProgress(!!tour);
   const { set } = useGuideMutations();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  // Kart açıkken palet ya da geri tuşuyla sayfa değişirse önceki sayfanın kartı kalmaz.
+  useEffect(() => setAnchor(null), [pathname]);
   if (!tour) return null;
   const row = progress.data?.items.find((i) => i.guideKey === tour.key);
   const unfinished = isUnfinished(row);

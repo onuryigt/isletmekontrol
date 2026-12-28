@@ -47,6 +47,9 @@ export function networkText(): string {
   return [t('İnternete açılacak adresler'), ...NET_ROWS.map(line), '', t('Şube içindeki kapılar'), ...LAN_ROWS.map(line), '', ...notes()].join('\n');
 }
 
+/** Telefonda üçüncü sütun yerine açıklama adresin altına iner. */
+const WIDE = { display: { xs: 'none', sm: 'table-cell' } } as const;
+
 function Rows({ label, first, rows }: { label: string; first: string; rows: NetRow[] }) {
   return (
     <Box sx={{ mt: 2 }}>
@@ -59,15 +62,20 @@ function Rows({ label, first, rows }: { label: string; first: string; rows: NetR
             <TableRow>
               <TableCell>{first}</TableCell>
               <TableCell>{t('Kapı (port)')}</TableCell>
-              <TableCell>{t('Ne için')}</TableCell>
+              <TableCell sx={WIDE}>{t('Ne için')}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
             {rows.map((r) => (
               <TableRow key={`${r.address}${r.port}`}>
-                <TableCell sx={{ overflowWrap: 'anywhere' }}>{t(r.address)}</TableCell>
+                <TableCell sx={{ overflowWrap: 'anywhere' }}>
+                  {t(r.address)}
+                  <Typography variant="caption" color="text.secondary" component="p" sx={{ display: { sm: 'none' } }}>
+                    {t(r.why)}
+                  </Typography>
+                </TableCell>
                 <TableCell dir="ltr" sx={{ textAlign: 'start' }}>{r.port}</TableCell>
-                <TableCell>{t(r.why)}</TableCell>
+                <TableCell sx={WIDE}>{t(r.why)}</TableCell>
               </TableRow>
             ))}
           </TableBody>

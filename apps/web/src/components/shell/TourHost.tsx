@@ -20,7 +20,7 @@ import { findTourTarget, localizeTour } from './tourText';
 
 const BALLOON_W = 340;
 
-function useTargetRect(selector: string | undefined, step: number) {
+export function useTargetRect(selector: string | undefined, step: number) {
   const [rect, setRect] = useState<DOMRect | null>(null);
   /** Öğenin arandığı ve bulunamadığı adım (isteğe bağlı adım bunun üzerine atlanır). */
   const [missingAt, setMissingAt] = useState<number | null>(null);
@@ -34,7 +34,9 @@ function useTargetRect(selector: string | undefined, step: number) {
     const update = () => {
       if (!el) return;
       const r = el.getBoundingClientRect();
-      setRect(r.width || r.height ? r : null);
+      const next = r.width || r.height ? r : null;
+      // Aynı yerdeyse durum değişmez: izleme boşuna çizim yaptırmaz.
+      setRect((p) => (p && next && p.top === next.top && p.left === next.left && p.width === next.width && p.height === next.height ? p : next));
     };
     // Sayfa geç yüklenebilir (tur başka sayfadan başlatıldıysa): öğe birkaç kez aranır.
     const find = () => {
@@ -43,8 +45,20 @@ function useTargetRect(selector: string | undefined, step: number) {
       if (el) {
         el.scrollIntoView?.({ block: 'center', behavior: 'auto' });
         update();
+        timer = setTimeout(watch, 250);
       } else if (tries++ < 10) timer = setTimeout(find, 200);
       else setMissingAt(step);
+    };
+    // Öğe önceki sayfanınsa ya da liste yeniden çizilirse kalkar: yenisi aranır; yer değiştirirse izlenir.
+    const watch = () => {
+      if (el?.isConnected) {
+        update();
+        timer = setTimeout(watch, 250);
+        return;
+      }
+      tries = 0;
+      setRect(null);
+      find();
     };
     find();
     window.addEventListener('resize', update);

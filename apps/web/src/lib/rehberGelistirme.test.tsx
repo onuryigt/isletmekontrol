@@ -132,6 +132,17 @@ describe('sayfanın bütün rehberleri', () => {
     expect(await screen.findByRole('dialog', { name: 'Bölümün masaları' })).toBeInTheDocument();
   });
 
+  it('kart açıkken başka sayfaya geçilirse kart kapanır', async () => {
+    const user = userEvent.setup();
+    open(SALON, progress());
+    await user.click(await screen.findByTestId('page-guide'));
+    await screen.findByRole('dialog', { name: 'Salon ve masalar' });
+    await user.keyboard('{Control>}k{/Control}');
+    await user.type(await screen.findByRole('combobox', { name: 'Komut paletinde ara' }), 'rehberler{Enter}');
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/panel/rehberler'));
+    await waitFor(() => expect(screen.queryByText('Tüm rehberler')).not.toBeInTheDocument());
+  });
+
   it('yardım balonunda da listelenir', async () => {
     const user = userEvent.setup();
     open('/panel/finans/faturalar', progress());
