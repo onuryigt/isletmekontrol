@@ -1,0 +1,50 @@
+name: Mac kasası
+
+# Roof POS ve Sanal Yazıcı'yı gerçek Apple Silicon Mac'te derler, kurar, panelden yazıcı
+# ekleyip satış yapar ve PDF'leri denetler. Yalnız bu uygulama değişince ya da elle çalışır.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'apps/mac-kasa/**'
+      - '.github/workflows/mac-kasa.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 40
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run prisma:generate -w apps/api
+      - run: npm run build
+        env:
+          VITE_POS_DEMO: '1'
+      - run: bash apps/mac-kasa/derle.sh "$RUNNER_TEMP/dmg"
+        env:
+          NODE_OPTIONS: ''
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-uygulamalari
+          path: ${{ runner.temp }}/dmg
+          compression-level: 0
+      - name: Kur, aç ve dene
+        run: |
+          mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw" && npm init -y >/dev/null && npm i --no-audit --no-fund playwright@1.56.1 && npx playwright install chromium
+          cd "$GITHUB_WORKSPACE" && NODE_PATH="$RUNNER_TEMP/pw/node_modules" bash apps/mac-kasa/sina/sina.sh "$RUNNER_TEMP/dmg" "$RUNNER_TEMP/kanit"
+        env:
+          NODE_OPTIONS: ''
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-kanit
+          path: ${{ runner.temp }}/kanit

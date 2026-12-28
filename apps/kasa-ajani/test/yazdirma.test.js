@@ -280,7 +280,7 @@ describe('ağ yazıcısı sürücüsü', () => {
   });
 
   it('USB: Linux dışında aygıt yolu olmadan UNSUPPORTED, Windows paylaşımı copy /b ile', async () => {
-    await assert.rejects(() => createUsbDriver({ usbAd: 'EPSON' }, { platform: 'darwin' }).send(Buffer.from('x')), (e) => e.code === 'UNSUPPORTED');
+    await assert.rejects(() => createUsbDriver({ usbAd: 'EPSON' }, { platform: 'freebsd' }).send(Buffer.from('x')), (e) => e.code === 'UNSUPPORTED');
     await assert.rejects(() => createUsbDriver({ usbAd: 'EPSON' }, { platform: 'linux' }).send(Buffer.from('x')), (e) => e.code === 'UNSUPPORTED');
     await assert.rejects(() => createUsbDriver({ usbAd: '/dev/usb/yok-lp9' }, { platform: 'linux' }).send(Buffer.from('x')), (e) => e.code === 'NO_PRINTER');
     let args;
@@ -292,6 +292,20 @@ describe('ağ yazıcısı sürücüsü', () => {
     assert.deepEqual([args[0], args[1], args[2], args[3]], ['cmd', '/c', 'copy', '/b']);
     assert.equal(args[5], '\\\\localhost\\MUTFAK');
     await assert.rejects(() => createUsbDriver({ usbAd: 'a&b', yontem: 'paylasim' }, { platform: 'win32', exec }).send(Buffer.from('x')), (e) => e.code === 'DRIVER_ERROR');
+  });
+
+  it('Mac: baytlar CUPS kuyruğuna ham gider; olmayan yazıcı ve seçenek gibi ad reddedilir', async () => {
+    let call;
+    const exec = (file, a, _o, cb) => {
+      call = [file, ...a.slice(0, 4), readFileSync(a[4]).toString()];
+      cb(null, 'request id is EPSON-1 (1 file(s))', '');
+    };
+    await createUsbDriver({ usbAd: 'EPSON_TM' }, { platform: 'darwin', exec }).send(Buffer.from('fiş'));
+    assert.deepEqual(call, ['/usr/bin/lp', '-d', 'EPSON_TM', '-o', 'raw', 'fiş']);
+    const fail = (stderr) => (_f, _a, _o, cb) => cb(new Error('x'), '', stderr);
+    await assert.rejects(() => createUsbDriver({ usbAd: 'Yok' }, { platform: 'darwin', exec: fail('lp: The printer or class does not exist.') }).send(Buffer.from('x')), (e) => e.code === 'NO_PRINTER');
+    await assert.rejects(() => createUsbDriver({ usbAd: 'Var' }, { platform: 'darwin', exec: fail('lp: bilinmeyen') }).send(Buffer.from('x')), (e) => e.code === 'DELIVERY_UNKNOWN');
+    await assert.rejects(() => createUsbDriver({ usbAd: '-o' }, { platform: 'darwin', exec }).send(Buffer.from('x')), (e) => e.code === 'DRIVER_ERROR');
   });
 
   it('Windows: varsayılan yol yazdırma kuyruğu; ad ve dosya ortam değişkeniyle gider', async () => {
