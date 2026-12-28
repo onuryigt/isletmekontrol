@@ -1,3 +1,4 @@
+import { SpotDetails, type SpotResult } from './SpotKinds';
 import { paymentCurrency } from './types';
 import { MixedCurrencyNotice } from '../../../components/MixedCurrencyNotice';
 import { Alert, Box, Button, Card, Chip, MenuItem, Stack, TextField, Typography } from '@mui/material';
@@ -191,6 +192,11 @@ export default function DrawerPanel() {
             {row.expected != null && <span>{translate('Beklenen nakit')} {countMoney(row.expected, data.stats.currency ?? '')}</span>}
             {row.diff != null && <span>{translate('Fark')} {countMoney(row.diff, data.stats.currency ?? '')}</span>}
             {row.note && <span>{row.note}</span>}
+            <SpotDetails row={row} report={row.expected != null} currency={data.stats.currency ?? ''} timezone={data.stats.timezone}
+              decide={data.spotCountsToDecide?.includes(row.id) ? async body => {
+                try { return await api.post<SpotResult>(url + '/spot-counts/' + row.id + '/decision', body); }
+                finally { await panel.refetch(); }
+              } : undefined}/>
           </Box>)}
           {s.snapshot?.receipts === 0 && <Chip label={translate('Satış yapılmadı')} />}
           {s.snapshot && canAny(access, CLOSING_READERS) && <ClosingLink branchId={item.branchId} businessDate={s.businessDate} />}
