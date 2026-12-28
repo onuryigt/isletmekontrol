@@ -21,7 +21,7 @@ function ruleText(r: Pick<RequestRule, 'weekdays' | 'leadDays' | 'cutoffTime' | 
   return [
     t('Teslim: {gunler}', { gunler: dayNames(r.weekdays) }),
     r.leadDays ? t('Son sipariş: {n} gün önce, {saat}', { n: r.leadDays, saat: time }) : t('Son sipariş: aynı gün, {saat}', { saat: time }),
-    r.minAmount ? t('En az {tutar} (KDV hariç)', { tutar: fmtMoney(r.minAmount, r.currency) }) : null,
+    r.minAmount ? t('En az {tutar} (son maliyetle, KDV hariç)', { tutar: fmtMoney(r.minAmount, r.currency) }) : null,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -81,7 +81,7 @@ function RuleForm({ scope, rules, initial, onDone }: { scope: StockScope; rules:
             <TextField size="small" label={t('Teslimden kaç gün önce')} value={d.leadDays} onChange={(e) => set({ leadDays: e.target.value.replace(/\D/g, '') })} fullWidth slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 2 } }} />
             <TextField size="small" type="time" label={t('Son sipariş saati')} value={d.cutoffTime} onChange={(e) => set({ cutoffTime: e.target.value })} fullWidth helperText={t('Talep eden şubenin saatiyle. Boş: gün sonu.')} slotProps={{ inputLabel: { shrink: true } }} />
           </Stack>
-          <MoneyField label={t('En düşük tutar (KDV hariç)')} value={d.minAmount} onChange={(minAmount) => set({ minAmount })} fullWidth />
+          <MoneyField label={t('En düşük tutar (son maliyetle, KDV hariç)')} value={d.minAmount} onChange={(minAmount) => set({ minAmount })} fullWidth />
           <TextField size="small" label={t('Not')} value={d.note} onChange={(e) => set({ note: e.target.value })} slotProps={{ htmlInput: { maxLength: 300 } }} />
           <Typography variant="body2" color="text.secondary">
             {t('Koli katını ürün kartındaki "Talep koli miktarı" alanından yazın; bu kural yoksa o da denetlenmez.')}

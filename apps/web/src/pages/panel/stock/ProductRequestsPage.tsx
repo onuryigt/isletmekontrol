@@ -253,7 +253,7 @@ function RequestDialog({ scope, editing, aware, onClose, onSaved }: { scope: Sto
     <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="lg" fullWidth fullScreen={narrow}>
       <DialogTitle>{editing ? translate('Talebi düzelt: {documentNo}', { documentNo: editing.documentNo }) : translate('Yeni ürün talebi')}</DialogTitle>
       <DialogContent inert={save.isPending}>
-        <Grid container spacing={2} sx={{ mt: 0 }}>
+        <Grid container spacing={2} sx={{ pt: 1 }}>
           <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             {editing ? (
               <TextField size="small" label={translate('Talep eden depo')} value={sideText(editing)} disabled fullWidth />
