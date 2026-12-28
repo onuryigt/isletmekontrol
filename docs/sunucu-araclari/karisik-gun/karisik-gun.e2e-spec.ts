@@ -1,0 +1,86 @@
+import { writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { istDay, Pos5, pos5Setup } from './pos5-kit';
+jest.setTimeout(900_000);
+const SEED = Number(process.env.TOHUM ?? 1);
+let x = SEED * 2654435761 >>> 0;
+const rnd = () => { x = (x + 0x6d2b79f5) >>> 0; let t = x; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+const int = (a: number, b: number) => a + Math.floor(rnd() * (b - a + 1));
+const pick = <T,>(a: T[]) => a[int(0, a.length - 1)];
+describe('karışık gün', () => {
+  let k: Pos5;
+  beforeAll(async () => { k = await pos5Setup('Karışık Gün', ['FINANCE', 'SALES', 'STOCK']); });
+  afterAll(() => k?.close());
+  it('üretir ve raporları döker', async () => {
+    const api = () => k.kit.api(k.A); const b = { businessId: k.A.businessId };
+    const post = (u: string, body: object) => api().post(u).send({ ...b, ...body }).expect(201).then((r) => r.body);
+    const extra = (await post('/pos/option-groups', { name: 'Ek', minSelect: 0, maxSelect: 2, options: [{ name: 'Peynir', priceDelta: 1_533 }, { name: 'Sos', priceDelta: 0 }, { name: 'Acı', priceDelta: 777 }] }));
+    const g = (await api().get('/pos/option-groups').query(b).expect(200)).body.groups.find((q: any) => q.id === extra.id);
+    await api().put(`/pos/menu/items/${k.items.kebap}/option-groups`).send({ groupIds: [g.id] }).expect(200);
+    const bira = (await post('/pos/menu/items', { name: 'Yirmilik', price: 7_777, taxRateBp: 2000 })).id;
+    const birli = (await post('/pos/menu/items', { name: 'Birlik', price: 3_333, taxRateBp: 100 })).id;
+    const slot = (await post('/pos/set-slots', { name: 'Ana', minSelect: 1, maxSelect: 1, items: [{ menuItemId: k.items.kebap }, { menuItemId: bira }] })).id;
+    const slot2 = (await post('/pos/set-slots', { name: 'İçecek', minSelect: 1, maxSelect: 1, items: [{ menuItemId: k.items.cay }, { menuItemId: birli }] })).id;
+    const menu = (await post('/pos/menu/items', { name: 'Karma menü', price: 33_333, taxRateBp: 1000, kind: 'SET' })).id;
+    await api().put(`/pos/menu/items/${menu}/set-slots`).send({ slots: [{ slotId: slot }, { slotId: slot2 }] }).expect(200);
+    await k.putSettings({ tipsEnabled: true }).catch(() => undefined);
+    const M = () => k.M();
+    const log: any[] = []; const red: Record<string, number> = {};
+    const cmd = async (t: any, body: any) => {
+      const r = await M().post(`/pos/tickets/${t.id}/commands`).send({ clientOpId: randomUUID(), version: t.version, ...body });
+      if (r.status !== 200) { const key = `${body.type} ${r.body.code ?? r.body.message}`; red[key] = (red[key] ?? 0) + 1; return t; }
+      log.push({ t: t.id, ...body });
+      if (body.type === 'REFUND') refunds.push({ t: t.id, body: r.body });
+      return r.body.ticket ?? t;
+    };
+    const refunds: any[] = [];
+    const ids: string[] = [];
+    for (let n = 0; n < Number(process.env.ADET ?? 40); n++) {
+      let t = (await M().post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket; ids.push(t.id);
+      for (let i = int(1, 5); i > 0; i--) {
+        const m = pick([k.items.cay, k.items.kebap, k.items.kebap, k.items.tatli, bira, birli, menu, menu]);
+        const options = m === k.items.kebap ? g.options.filter(() => rnd() < 0.4).slice(0, 2).map((o: any) => ({ optionId: o.id })) : undefined;
+        t = await cmd(t, { type: 'ADD_ITEM', menuItemId: m, quantity: int(1, 4), ...(options ? { options } : {}), ...(m === menu ? { components: [rnd() < 0.5 ? { slotId: slot, menuItemId: k.items.kebap, options: g.options.filter(() => rnd() < 0.4).slice(0, 2).map((o: any) => ({ optionId: o.id })) } : { slotId: slot, menuItemId: bira }, { slotId: slot2, menuItemId: pick([k.items.cay, birli]) }] } : {}) });
+      }
+      if (rnd() < 0.5) t = (await M().post(`/pos/tickets/${t.id}/unlock`).expect(200)).body.ticket;
+      const live = () => t.lines.filter((l: any) => !l.removed && !l.removedAt && !l.treat);
+      if (rnd() < 0.3) t = await cmd(t, { type: 'DISCOUNT', lineId: pick(live() as any[]).id, discountType: 'PERCENT', discountValue: pick([333, 1000, 5000]), reason: 'Sadık müşteri' });
+      if (rnd() < 0.3) t = await cmd(t, { type: 'DISCOUNT', ...pick([{ discountType: 'PERCENT', discountValue: 1250 }, { discountType: 'AMOUNT', discountValue: 1_111 }]), reason: 'Sadık müşteri' });
+      if (rnd() < 0.25 && live().length > 1) t = await cmd(t, { type: 'TREAT', lineId: pick(live() as any[]).id, quantity: 1, reason: 'Sadık müşteri' });
+      if (rnd() < 0.2 && live().length > 1) t = await cmd(t, { type: 'WASTE_LINE', lineId: pick(live() as any[]).id, reason: 'Kırılma ya da dökülme' });
+      if (rnd() < 0.2 && live().length > 1) t = await cmd(t, { type: 'VOID_LINE', lineId: pick(live() as any[]).id, quantity: 1, reason: 'Yanlış giriş' });
+      if (rnd() < 0.05) { t = await cmd(t, { type: 'CANCEL_TICKET', reason: 'Müşteri ayrıldı' }); continue; }
+      const card = (id: string) => (id === k.methods.meal.id ? { externalCardConfirmed: true } : {});
+      const methods = [k.methods.cash.id, k.methods.cash.id, k.methods.card.id, k.methods.meal.id];
+      const pay = async () => {
+        if (rnd() < 0.35 && t.remaining > 2_000) { const m = pick(methods); t = await cmd(t, { type: 'PAY', paymentMethodId: m, ...card(m), mode: 'AMOUNT', amount: int(500, t.remaining - 500) }); }
+        if (rnd() < 0.15 && t.status === 'OPEN' && t.payments?.length) t = await cmd(t, { type: 'PAYMENT_VOID', paymentId: t.payments[0].id, reason: 'Yanlış tutar' });
+        if (t.status === 'OPEN') { const m = pick(methods); t = await cmd(t, { type: 'PAY', ...(rnd() < 0.08 && !t.paidTotal ? { paymentMethodId: k.methods.unpaid.id, reason: 'Personel yemeği' } : { paymentMethodId: m, ...card(m), ...(m === k.methods.meal.id ? { amount: t.remaining } : {}), ...(m === k.methods.card.id && rnd() < 0.4 ? { tip: 555 } : {}) }) }); }
+      };
+      await pay();
+      if (t.status !== 'OPEN' && rnd() < 0.12) { const r = await cmd(t, { type: 'REOPEN', reason: 'Ürün eklenecek' }); if (r !== t) { t = r; t = await cmd(t, { type: 'ADD_ITEM', menuItemId: k.items.tatli, quantity: 1 }); await pay(); } }
+      if (t.status !== 'OPEN' && rnd() < 0.3) {
+        const lines = live() as any[];
+        const body = rnd() < 0.3 ? {} : { lines: [pick(lines)].map((l) => ({ lineId: l.id, quantity: 1 })) };
+        await cmd(t, { type: 'REFUND', reason: 'Ürün hatalı', ...body });
+        if (rnd() < 0.4) await cmd((await M().get(`/pos/tickets/${t.id}`).expect(200)).body, { type: 'REFUND', reason: 'Ürün hatalı' });
+      }
+    }
+    const tickets = await Promise.all([]); const T: any[] = [];
+    for (const id of ids) T.push((await M().get(`/pos/tickets/${id}`).expect(200)).body);
+    const day = istDay(0); const q = { ...b, from: day, to: day, branchId: k.A.branchId };
+    const out: any = { seed: SEED, red, log, T, refunds, api: {} };
+    for (const [n, u, qq] of [
+      ['x', '/pos/reports/x?scope=branch', {}], ['summary', '/sales/summary', q], ['breakdown', '/sales/breakdown', { ...q, by: 'payment' }], ['daily', '/finance/reports/daily', q], ['dailyDay', '/finance/reports/daily/day', { ...q, date: day }], ['vat', '/finance/vat-report', q], ['profit', '/finance/reports/profit', q], ['form', '/finance/closings/form', { ...q, date: day }],
+      ['branches', '/sales-reports/branches', q], ['items', '/sales-reports/items', q], ['sell', '/sales-reports/sell-counts', q], ['matrix', '/sales-reports/matrix', q], ['channels', '/sales-reports/channels', q], ['treats', '/sales-reports/treats', q], ['ledger', '/sales-reports/ledger', q], ['ledgerDay', '/sales-reports/ledger-day', { ...q, date: day }], ['options', '/sales-reports/option-sales', q], ['daysSide', '/sales-reports/days-side', q], ['opts', '/sales-reports/options', q],
+    ] as [string, string, object][]) {
+      const r = u.startsWith('/pos/reports') ? await M().get(u) : await api().get(u).query(qq);
+      out.api[n] = { s: r.status, b: r.body };
+    }
+    out.sales = (await k.db.query('SELECT * FROM sales WHERE branch_id = $1', [k.A.branchId])).rows;
+    out.items = (await k.db.query('SELECT i.* FROM sale_items i JOIN sales s ON s.id = i.sale_id WHERE s.branch_id = $1', [k.A.branchId])).rows;
+    out.pays = (await k.db.query('SELECT p.*, s.type AS stype, s.status AS sstatus FROM sale_payments p JOIN sales s ON s.id = p.sale_id WHERE s.branch_id = $1', [k.A.branchId])).rows;
+    writeFileSync(`${process.env.CIKTI}/gun-${SEED}.json`, JSON.stringify(out));
+    void tickets;
+  });
+});
