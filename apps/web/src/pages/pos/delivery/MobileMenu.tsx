@@ -4,7 +4,7 @@ import { createApi } from '../../../api/client';
 import { errorText } from '../../../components/common';
 import { API_BASE } from '../../../config';
 import { t } from '../../../i18n';
-import { parseKg, kgText } from '../../../lib/posCatalog';
+import { parseKg, kgText, weightChoices } from '../../../lib/posCatalog';
 import { allergenName } from '../../../lib/allergens';
 import { fmtMoney } from '../../../lib/format';
 import type { OptionPick, SaleOptionGroup } from '../../../lib/pos';
@@ -158,6 +158,8 @@ function GuestForm({ item, send, quick, busy, lang = 'tr' }: { item: Item; quick
       ? <label>Miktar (kg)<input inputMode="decimal" value={weight} onChange={e => setWeight(e.target.value)} placeholder="0,500" required /></label>
       : <label>Adet<input name="qty" type="number" min={1} max={100} defaultValue={1} required /></label>}
       <NoteKeyboard value={note} onChange={setNote} label="Not" maxLength={140}><label>Not<input name="note" maxLength={140} value={note} onChange={e => setNote(e.target.value)} /></label></NoteKeyboard></div>
+    {invalidWeight && weightChoices(weight, 100).map(value =>
+      <button key={value} type="button" disabled={busy} onClick={() => setWeight(value)}>{value} kg</button>)}
     {invalidWeight && weight && <p role="alert">0,001 ile 100 kg arasında bir miktar girin.</p>}
     {error && <p role="alert">{error}</p>}
     <div className="row"><button className="go" disabled={busy || invalidWeight}>Sepete ekle</button>

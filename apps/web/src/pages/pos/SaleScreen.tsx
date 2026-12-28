@@ -77,7 +77,7 @@ import { TopBar } from './TopBar';
 import { PosShellContext, shellNav, usePosShell } from './PosShell';
 import type { ViewLine } from './ticketModel';
 import { usePosBarHeight } from './usePosBarHeight';
-import { quantityText } from '../../lib/posCatalog';
+import { ambiguousMultiplier, quantityText } from '../../lib/posCatalog';
 import { isEditableTarget, useBarcode } from './useBarcode';
 import { SaleCamera } from './SaleCamera';
 import { useTicket } from './useTicket';
@@ -1509,6 +1509,13 @@ export function SaleScreen({
     setMultDraft('');
   }, [setMultDraft]);
   const commitMultiplier = useCallback((text: string) => {
+    if (ambiguousMultiplier(text)) {
+      // Hızlı klavyede son rakam henüz ekrana yansımamış olabilir.
+      clearMultiplier();
+      setMultDraftState(text);
+      setMultDialog(true);
+      return;
+    }
     const m = entryQuantity(text);
     if (m === null) {
       setMultDraft('');
@@ -1518,7 +1525,7 @@ export function SaleScreen({
     multRef.current = m;
     setMultiplier(m);
     setMultDraft('');
-  }, [setMultDraft]);
+  }, [clearMultiplier, setMultDraft, tr]);
 
   function requestLeave(next?: () => void) {
     if (!next || sending) return;
@@ -2071,7 +2078,7 @@ export function SaleScreen({
       {multDialog && (
         <MultiplierDialog
           initial={multDraft || (multiplier !== null ? String(multiplier).replace('.', ',') : '')}
-          onClose={() => setMultDialog(false)}
+          onClose={() => { setMultDraft(''); setMultDialog(false); }}
           onSubmit={(m) => {
             multRef.current = m;
             setMultiplier(m);

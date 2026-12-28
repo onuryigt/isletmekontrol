@@ -270,3 +270,37 @@ describe('A06 ve A16 · kasa', () => {
     expect(onPaired).toHaveBeenCalledWith('ipt_test');
   });
 });
+
+it('toplu adette belirsiz nokta Enter ile geçilemez ve üst sınırı aşan seçenek çıkmaz', () => {
+  const submit = vi.fn();
+  render(<MultiplierDialog initial="2.501" onClose={vi.fn()} onSubmit={submit} />);
+  const save = screen.getByRole('button', { name: /Çarpanı ayarla/ });
+  fireEvent.submit(save.closest('form')!);
+  expect(submit).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: '2501' })).toBeNull();
+  expect(screen.getByRole('button', { name: '2,501' })).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Adet'), { target: { value: '2.500' } });
+  fireEvent.click(screen.getByRole('button', { name: '2500' }));
+  expect(submit).not.toHaveBeenCalled();
+  fireEvent.click(save);
+  expect(submit).toHaveBeenCalledExactlyOnceWith(2500);
+});
+
+it('kilogramda belirsiz nokta Enter ile geçilmez, tartıdan gelen kesin değer doğrudan geçer', async () => {
+  const submit = vi.fn();
+  render(<KgDialog item={{ name: 'Tatlı', price: 12000 }} mode="add" onClose={vi.fn()} onSubmit={submit}
+    readScale={async () => ({ canAdd: true, weightKg: 1.235 })} />);
+  const button = screen.getByRole('button', { name: /Adisyona ekle/ });
+  fireEvent.change(screen.getByLabelText(/Miktar \(kg\)/), { target: { value: '1.500 kg' } });
+  fireEvent.submit(button.closest('form')!);
+  expect(submit).not.toHaveBeenCalled();
+  expect(button).toBeDisabled();
+  expect(screen.getByRole('button', { name: '1500 kg' })).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', { name: '1,500 kg' }));
+  expect(button).toBeEnabled();
+  expect(submit).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Tartıdan oku' }));
+  await waitFor(() => expect(button).toBeEnabled());
+  fireEvent.click(button);
+  expect(submit).toHaveBeenCalledExactlyOnceWith(1.235);
+});
