@@ -57,7 +57,7 @@ type Evaluation = { valid: boolean; promotionsAt?: string; frozen?: boolean; res
 // Hesap değişmemişse son sunucu değerleri korunur. Kurallar boş bir liste olarak
 // geldiyse kampanya yoktur. Alanın gelmemesi ise eski sunucu ya da eksik veri.
 export function evaluateAutomatic(base: Ticket, rows: Product[], items: ReadonlyMap<string, SaleItem>,
-  pricing: PriceRules | null | undefined, commandAt?: string): Evaluation {
+  pricing: PriceRules | null | undefined, commandAt?: string | null): Evaluation {
   if (pricing === undefined) return { valid: true }; // Yalnız satır düzenleme önizlemesi.
   const auto = pricing?.autoPromotions;
   if (requiresOnlinePrice(pricing)) return { valid: false };
@@ -75,6 +75,15 @@ export function evaluateAutomatic(base: Ticket, rows: Product[], items: Readonly
     const fromHub = 'fromHub' in base && base.fromHub;
     const timed = auto.items.some(p => p.createdAt != null || p.startsAt || p.endsAt || p.dailyStart || p.dailyEnd ||
       p.weekdays.length || (Array.isArray(p.schedule) && p.schedule.length));
+    // null: kuyrukta doğrulanamayan saat. undefined: fiyatı değiştiren işlem yok.
+    if (timed && commandAt === null) return { valid: false };
+    // Sunucu ölçümünü, aynı yanıtın alındığı cihaz anı ile karşılaştır.
+    // Önbellekte geçen süre cihaz saatinin kayması değildir.
+    if (timed && pricing?.offline && auto.serverNow !== undefined) {
+      const reference = Date.parse(auto.serverNow);
+      if (!Number.isFinite(reference) || pricing.fetchedAt == null ||
+          Math.abs(pricing.fetchedAt - reference) > 5 * 60_000) return { valid: false };
+    }
     const categorized = auto.items.some(p => p.categoryIds.length || p.triggerCategoryIds.length || p.effectType === 'CONDITIONS');
     const defs = auto.items.map(p => {
       if ((p.applyMode && p.applyMode !== 'AUTO') || (fromHub && p.requireCustomer)) throw Error();

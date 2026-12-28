@@ -384,7 +384,7 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
   if (!drop && !touched && !pays.length) return base;
   // Not değişikliği sunucunun net tutarını ve dağıtımını aynen korur.
   const edits = pending.filter(p => changesPrice(p.cmd));
-  const totals = drop || touched && edits.length ? reprice(lines, base, items, pricing, lastPriceTime(edits)) : null;
+  const totals = drop || touched && edits.length ? reprice(lines, base, items, pricing, lastPriceTime(edits, base, pricing)) : null;
   // Sunucunun `remaining`'i eski toplamdandır: kuyruktaki ürünlerle kalan yeniden hesaplanır (ödeme tutarı bundan).
   const next: TicketView = totals ? { ...base, ...totals, ...(typeof base.remaining === 'number' ? { remaining: Math.max(0, totals.total - (base.paidTotal ?? 0) - (base.pendingTotal ?? 0)) } : {}) } : touched ? { ...base, lines } : base;
   const view = adjusted.size ? { ...next, hubAdjustedAdds: [...adjusted] } : next;

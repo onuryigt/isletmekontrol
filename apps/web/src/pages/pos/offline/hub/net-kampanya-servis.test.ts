@@ -347,3 +347,40 @@ it('iki indirim varsa kesintide yalnız ilkini uygulayarak fazla tahsilat yapmaz
   };
   expectStopped(stacked, [add('cay')], rulesOf([]));
 });
+
+describe('kesintide kampanya saati doğrulanamıyorsa tahsilat durur', () => {
+  const timed = [autoPromo({ dailyStart: '18:00', dailyEnd: '19:00', effectValue: 5000 })];
+  const offline = { ...rulesOf(timed), offline: true };
+  const iso = (minutes: number) => new Date(Date.parse(NOW) + minutes * 60_000).toISOString();
+  const ticket = { ...serverTicket([], {}, timed), openedAt: iso(-800) };
+
+  it.each([
+    ['12 saatten eski', iso(-721), ticket],
+    ['5 dakikadan ileri', iso(6), ticket],
+    ['açılıştan 5 dakikadan daha erken', iso(-6), { ...ticket, openedAt: NOW }],
+    ['saatsiz', '', ticket],
+  ] as const)('%s işlem, ardından geçerli bir işlem gelse de iki kasada durur', (_, at, base) => {
+    expectStopped(base, [add('tost', 1, at), add('cay')], offline);
+  });
+  it('saatli adisyon kuralında saatsiz müşteri değişikliğiyle eski indirime güvenmez', () => {
+    const defs = [autoPromo({ scope: 'TICKET', dailyStart: '18:00', dailyEnd: '19:00' })];
+    expectStopped(serverTicket([tost], {}, defs), [op({ type: 'SET_CUSTOMER', customer: 'Deneme' }, '')],
+      { ...rulesOf(defs), offline: true });
+  });
+  it.each([-10, 10])('kasa saati sunucu örneğinden %i dakika farklıysa saatli ödeme durur', delta => {
+    const pricing = { ...offline, fetchedAt: Date.now(), autoPromotions: { ...offline.autoPromotions!, serverNow: iso(delta) } };
+    expectStopped(ticket, [add('tost')], pricing);
+    expectNet(ticket, [add('tost')], { ...pricing, offline: false }, 5000);
+  });
+  it('sunucu saatini bugüne değil fiyatın alındığı ana göre karşılaştırır', () => {
+    const pricing = { ...offline, fetchedAt: Date.parse(iso(-30)), autoPromotions: { ...offline.autoPromotions!, serverNow: iso(-30) } };
+    expectNet(ticket, [add('tost')], pricing, 5000);
+  });
+  it('12 saat ve 5 dakika sınırında kabul edilen saati, saatsiz sabit indirimi ve eski sunucu satırını korur', () => {
+    expectNet(ticket, [add('tost', 1, iso(-720))], offline, 10000);
+    expectNet(ticket, [add('tost', 1, iso(5))], offline, 5000);
+    const fixed = [autoPromo({ effectValue: 5000 })];
+    expectNet(serverTicket([], {}, fixed), [add('tost', 1, iso(-721))], { ...rulesOf(fixed), offline: true }, 5000);
+    expectNet(serverTicket([{ ...tost, at: iso(-721) }], {}, timed), [add('cay')], offline, 11000);
+  });
+});
