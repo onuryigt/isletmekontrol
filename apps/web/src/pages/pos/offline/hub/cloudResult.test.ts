@@ -121,3 +121,32 @@ it('işlem listesi olmayan eski yanıt yalnız aynı kart ve tam eşleşen bakiy
   expect(partialSettlement({ ...previous, payments: [{ ...previous.payments[0], amount: 1000 }] }, entry, result)).toBeNull();
   expect(partialSettlement({ ...previous, payments: [{ ...previous.payments[0], paymentMethodId: 'diger' }] }, entry, result)).toBeNull();
 });
+
+it.each([5000, 7000])('ana kasanın toplamı %i kuruşken eski 6000 kuruş bakiye ile kısmi ödemeyi kabul etmez', total => {
+  const entry = toHubEntry(hold);
+  const base = { id: 'masa', status: 'OPEN', version: 3, total, paidTotal: 0, remaining: 6000, payments: [] } as unknown as Ticket;
+  expect(partialSettlement(base, entry, result)).toBeNull();
+  expect(partialSettlement(base, entry, { ...result, proof: { total, paid: 0, prior: [] } })).toBeNull();
+});
+
+it('aynı işlem tekrarında kayıtlı ödeme olsa bile çelişkili bakiyeyi doğrulamaz', () => {
+  const base = { id: 'masa', status: 'OPEN', version: 3, total: 6000, paidTotal: 0, payments: [] } as unknown as Ticket;
+  const entry = toHubEntry(hold);
+  const next = partialSettlement(base, entry, result)!;
+  expect(partialSettlement({ ...next, paidTotal: 3000 }, entry, result)).toBeNull();
+  expect(partialSettlement(next, entry, result)).toBe(next);
+});
+
+it('ikinci kasa tutarsız kalan tutarı bildirmez, doğrulama kaydını doğru yanıt gelene dek saklar', async () => {
+  const db = memoryDb();
+  const queue = new ResultQueue(db, { route: 'cloud', mirror: {} } as unknown as HubLink, () => hold.terminalId);
+  await queue.watch(hold, result.paymentId, 4);
+  const ticket = { id: 'masa', version: 4, remaining: 4000, total: 5000, paidTotal: 2000,
+    payments: [{ id: result.paymentId, paymentMethodId: 'kart', amount: 2000, status: 'SUCCESS' }] } as unknown as Ticket;
+  await queue.observe(ticket);
+  expect(await queue.pending()).toHaveLength(1);
+  expect(await db.get('meta', 'hubCloudResult:' + hold.terminalId)).toBeUndefined();
+  await queue.observe({ ...ticket, total: 6000 });
+  expect(await queue.pending()).toHaveLength(0);
+  expect(await db.get('meta', 'hubCloudResult:' + hold.terminalId)).toEqual([{ hold, result }]);
+});
