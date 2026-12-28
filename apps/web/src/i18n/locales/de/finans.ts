@@ -3,6 +3,7 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  "Ürün değiştiği için stok kartı bağlantısı kaldırıldı.": "Die Verknüpfung zum Lagerartikel wurde entfernt, weil das Produkt geändert wurde.",
   'Depoyu yeniden seçin': 'Lager erneut auswählen',
   'Bu depo kullanılamıyor. Şubenin bir deposunu seçin veya stok girişini kaldırın.': 'Dieses Lager ist nicht verfügbar. Wählen Sie ein Lager der Filiale oder verzichten Sie auf den Wareneingang.',
   'Kategoriyi yeniden seçin': 'Kategorie erneut auswählen',
