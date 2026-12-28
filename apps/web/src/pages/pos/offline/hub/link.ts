@@ -30,7 +30,7 @@ import { canReadSnapshot } from '../../posApi';
 import { clearHubInbox, clearStaleHubConfig, drainHubInbox, HUB_EVENT, localStorageRelay, readRelayLink, readRelayState, readShellStatus, shellSupportsHub, writeHubConfig, writeHubReply, writeHubState } from './channel';
 import { chooseRoute, HubLiveness, type HubLight, HubMirror, type HubRoute, hubRejectionToOpError, relayEntry, type RelayTransport, toHubEntry } from './client';
 import { type CloudPhase, type HubEntry, type CommandResponse, HUB_LIMITS, MAX_PRINT_MARKS, hubError, type HubLine, type HubPrintReport, type HubTicket, RELAYABLE_COMMANDS, relayablePay, type RelayedOutboxEntry, type StateQuery } from './protocol';
-import { checkBase, type HubKitchenJob, HubServer, type HubTicketView, type RelayLog } from './server';
+import { checkBase, otherTillTotal, type HubKitchenJob, HubServer, type HubTicketView, type RelayLog } from './server';
 
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
@@ -381,8 +381,7 @@ export class HubLink {
           queued: (opId) => !!this.d.outbox.byOp(opId),
           otherPriceChanges: (ticketId, terminalId) => this.d.outbox.forTicket(ticketId)
             .some(e => e.cmd && changesPrice(e.cmd) && (e.origin?.terminalId ?? e.terminalId) !== terminalId),
-          otherPayments: (ticketId, terminalId) => this.d.outbox.forTicket(ticketId)
-            .some((e) => e.cmd?.type === 'PAY' && (e.origin?.terminalId ?? e.terminalId) !== terminalId),
+          otherPayments: (ticketId, terminalId) => otherTillTotal(this.d.outbox.forTicket(ticketId), terminalId),
           enqueue: (e) => this.d.enqueueRelayed(e),
           autoClose: () => this.d.autoClose?.() !== false,
           closedByRelay: (ticketId) => {

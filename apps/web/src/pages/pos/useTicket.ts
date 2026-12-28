@@ -13,7 +13,7 @@
  */
 import { paymentProof } from './offline/paymentProof';
 import { externalScope, recoveryFields } from './offline/externalReview';
-import { settlementProof } from './offline/hub/cloudResult';
+import { consistentBalance, settlementProof } from './offline/hub/cloudResult';
 import { changesPrintedLine, hubPrintedAdds, KITCHEN_SENT_TEXT, sentAtHub } from './offline/kitchenGuard';
 import { componentPicks, itemGroups, optionPicks, optionSelectionFromChildren, setSelectionFromChildren } from '../../lib/posOptions';
 import { useLanguage } from './terminalLanguage';
@@ -896,7 +896,8 @@ export function useTicket(
               (p.paymentMethodId && p.paymentMethodId !== cmd.paymentMethodId)) return;
           const status = p.status ?? 'SUCCESS';
           const remaining = amountsOf(ticket).remaining;
-          if (status === 'PENDING' || status === 'PENDING_DEVICE_VOID') {
+          if (status === 'PENDING' || status === 'PENDING_DEVICE_VOID' ||
+              (status === 'SUCCESS' && !consistentBalance(ticket))) {
             await rt.results.watch(hold, p.id, ticket.version);
             const latest = rt.engine.knownTicket(ticket.id);
             if (latest && latest.version > ticket.version) await rt.results.observe(latest);
