@@ -199,7 +199,9 @@ describe('editedTimes', () => {
     expect(editedTimes(night, form, { ...form, outTime: '05:00' }).clockOutAt).toBe(d(29, 5, 0));
     expect(editedTimes(night, form, { ...form, outTime: '22:00' }).clockOutAt).toBe(d(28, 22, 0));
   });
-  it('yeni kayıtta eski kural sürer', () => {
+  it('yeni kayıt: gece yarısını aşan çıkış ertesi gündür, aynı dakika 24 saat sayılmaz', () => {
     expect(editedTimes(null, form, form)).toEqual({ clockInAt: d(28, 22, 0), clockOutAt: d(29, 6, 0) });
+    expect(editedTimes(null, form, { ...form, outTime: '22:00' }).clockOutAt).toBe(d(28, 22, 0));
+    expect(editedTimes(null, form, { ...form, outTime: '' }).clockOutAt).toBeNull();
   });
 });

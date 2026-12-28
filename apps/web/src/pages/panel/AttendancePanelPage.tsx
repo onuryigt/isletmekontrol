@@ -39,7 +39,7 @@ import type { AttendanceRecord, MissedShift } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { CorrectionHistory } from './CorrectionHistory';
 import { SectionCard, StatTile, StatusBadge } from '../../components/ui';
-import { addDays, combine, dayKey, fmtDay, fmtDuration, shiftTimes, timeOf } from '../../lib/format';
+import { addDays, combine, dayKey, fmtDay, fmtDuration, timeOf } from '../../lib/format';
 import { useDepartments } from '../../lib/departments';
 import { can } from '../../lib/permissions';
 import { useAccountMutation, useAttendance, useBranches, useBranchStaff, useBusinesses, useMissedShifts } from '../../lib/queries';
@@ -527,8 +527,9 @@ interface TimeForm { day: string; inTime: string; outTime: string }
  */
 export function editedTimes(r: Pick<AttendanceRecord, 'clockInAt' | 'clockOutAt'> | null, first: TimeForm, v: TimeForm): { clockInAt: string; clockOutAt: string | null } {
   if (!r) {
-    const { startsAt, endsAt } = shiftTimes(v.day, v.inTime, v.outTime || v.inTime);
-    return { clockInAt: startsAt.toISOString(), clockOutAt: v.outTime ? endsAt.toISOString() : null };
+    // Aynı dakika 24 saat sayılmaz: sunucu "çıkış girişten sonra olmalı" der.
+    const out = v.outTime ? combine(v.day, v.outTime) : null;
+    return { clockInAt: combine(v.day, v.inTime).toISOString(), clockOutAt: (out && v.outTime < v.inTime ? addDays(out, 1) : out)?.toISOString() ?? null };
   }
   const oldIn = new Date(r.clockInAt);
   const move = Math.round((combine(v.day, '12:00').getTime() - combine(first.day, '12:00').getTime()) / 86_400_000);
