@@ -13,8 +13,10 @@ import { as, createTestApp, signup, SignedUp, uniqueEmail } from './helpers';
 
 const DAY = 86_400_000;
 const TZ = 'Europe/Istanbul';
+// Dosya gece yarısını aşarak koşarsa günler kaymasın diye tek an kullanılır.
+const STARTED = Date.now();
 const istDay = (back: number) =>
-  new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(Date.now() - back * DAY));
+  new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(STARTED - back * DAY));
 const ist = (day: string, hm: string) => new Date(`${day}T${hm}:00+03:00`);
 const every = (tl: number) => Array(7).fill(tl);
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
