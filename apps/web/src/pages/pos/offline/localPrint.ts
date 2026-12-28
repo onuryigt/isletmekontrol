@@ -4,16 +4,17 @@
  * Çizim sunucudakiyle aynı koddur (`lib/printRender`); yönlendirme ve şablonlar
  * çevrimiçiyken alınan "yazdırma paketi"nden (`GET /pos/print/kit`) gelir.
  * Sınırlar: marş bekletme yok (kesikte gönderilen her ürün hemen basılır), set
- * menü bileşenleri ayrı istasyona bölünmez, logo basılmaz.
+ * menü bileşenleri ayrı istasyona bölünmez. Logo, yazıcıya uygun veri pakette varsa basılır.
  */
+import { POS_PRINT_KIT_KEY } from '../../../lib/posTerminal';
 import { DEFAULT_PRINT_SETTINGS, targetsFor, type PrintSettingsValues } from '../../../lib/printRender/print-settings';
-import type { BillReceiptData, KitchenReceiptData, PrintChannel, PrintEvent, PrintRule, ReceiptBlock, ReceiptDetail } from '../../../lib/printRender/print-types';
+import type { BillReceiptData, KitchenReceiptData, PrintLine, PrintChannel, PrintEvent, PrintRule, ReceiptBlock, ReceiptDetail } from '../../../lib/printRender/print-types';
 import { allocate, QTY_SCALE, toMilli, vatOf } from '../../../lib/posPricing/money';
 import { renderReceipt } from '../../../lib/printRender/receipt-render';
 import type { OutboxEntry } from './outbox';
 import { notDelivered, printOnTill, tillAlive, type TillJob, type TillOptions, type TillPrinter, type TillResult, type PendingPaymentPrint } from './tillPrint';
 
-export const KIT_KEY = 'ik.pos.printkit';
+export const KIT_KEY = POS_PRINT_KIT_KEY;
 export const SENT_KEY = 'ik.pos.lp.sent';
 
 interface Destination { stationId: string | null; printerIds: string[] }
@@ -22,6 +23,7 @@ export interface PrintKit {
   version: number;
   at: string;
   business: BillReceiptData['business'];
+  billLogoByColumns?: Partial<Record<number, PrintLine['raster']>>;
   branchName: string;
   terminalName: string;
   timezone: string;
@@ -47,7 +49,14 @@ export function saveKit(kit: PrintKit, store: Store = localStorage) {
   try {
     store.setItem(KIT_KEY, JSON.stringify(kit));
   } catch {
-    /* depo doluysa eski paket kalır */
+    // Görsel sığmıyorsa yazıcı yönlendirmesini ve fiş içeriğini yine de güncelle.
+    if (kit.billLogoByColumns) {
+      try {
+        store.setItem(KIT_KEY, JSON.stringify({ ...kit, billLogoByColumns: undefined }));
+        return;
+      } catch { /* Eski yazıcıya yönlendirme. */ }
+    }
+    try { store.removeItem(KIT_KEY); } catch { /* Depolama kapalı. */ }
   }
 }
 
@@ -273,6 +282,20 @@ function priorPayments(t: LocalTicket): LocalPayment[] {
   return known === paid ? rows : [{ name: 'Önceki ödemeler', amount: paid - known }, ...rows];
 }
 
+function billLogo(kit: PrintKit, columns: number) {
+  const logo = kit.billLogoByColumns?.[columns];
+  if (!logo || ![32, 42, 48].includes(columns)) return;
+  const { stride, height, bits } = logo;
+  if (!Number.isInteger(stride) || stride < 1 || stride > (columns === 32 ? 30 : 40) ||
+      !Number.isInteger(height) || height < 1 || height > 160 ||
+      typeof bits !== 'string' || bits.length !== 4 * Math.ceil(stride * height / 3)) return;
+  try {
+    const bytes = atob(bits);
+    if (bytes.length !== stride * height) return;
+    for (let i = 0; i < bytes.length; i++) if (bytes.charCodeAt(i)) return { stride, height, bits };
+  } catch { /* Bozuk logo satış fişini engellemez. */ }
+}
+
 /** Kapanış fişi (ve nakitte çekmece). Fiş kapalıysa ama çekmece açılacaksa yalnız çekmece işi döner. */
 export function receiptJobs(kit: PrintKit, opId: string, t: LocalTicket, lines: LocalLine[], payments: LocalPayment[], staffName: string, closes: boolean, now = new Date()): TillJob[] {
   return receiptPlan(kit, opId, t, lines, payments, staffName, closes, now).jobs;
@@ -329,7 +352,15 @@ function receiptPlan(kit: PrintKit, opId: string, t: LocalTicket, lines: LocalLi
     for (const rule of targetsFor(kit.rules, event, channel)) {
       const printer = rule.target === 'PRINTER' && rule.printerId ? kit.printers.find((p) => p.id === rule.printerId) : billPrinter;
       if (!printer || jobs.some((j) => j.printer.id === printer.id)) continue;
-      const document = renderReceipt('BILL', kit.blocks.bill, data, printer.columns ?? 42, { ...v, logoOnReceipt: false });
+      const columns = printer.columns ?? 42;
+      const raster = v.logoOnReceipt && billLogo(kit, columns);
+      const document = renderReceipt('BILL', kit.blocks.bill, raster
+        ? { ...data, business: { ...data.business, logoUrl: 'local' } } : data, columns, { ...v, logoOnReceipt: !!raster });
+      if (raster) for (const line of document.lines) {
+        if (line.kind !== 'image') continue;
+        delete line.value;
+        line.raster = raster;
+      }
       if (drawer && !drawerDone && printer.id === billPrinter?.id) {
         document.openDrawer = true;
         drawerDone = true;

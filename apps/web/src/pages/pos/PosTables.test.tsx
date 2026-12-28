@@ -453,6 +453,94 @@ describe('masa planı (POS-3)', () => {
     expect(await screen.findByRole('button', { name: /^Çay, ₺18,00/ }, { timeout: 5000 })).toBeInTheDocument();
   });
 
+  it.each([true, false])('ilk satışta eksik ödeme yöntemini bir kez yeniler (menü önce geldi: %s)', async menuFirst => {
+    const { loadKit } = await import('./offline/localPrint');
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let calls = 0;
+    const methods = [{ id: pkg.paymentMethods[0].id, name: 'Nakit', openDrawer: true, printReceipt: true }];
+    renderPos(baseRoutes(cfgOf({ startPage: 'QUICK' }), () => floorOf([table({})]), {
+      'GET /pos/menu/terminal': async () => {
+        if (!menuFirst) await gate;
+        return pkg;
+      },
+      'GET /pos/print/kit': async () => {
+        const first = ++calls === 1;
+        if (menuFirst) await gate;
+        return { version: 1, printers: [], methods: first ? [] : methods };
+      },
+    }), liveChannel());
+    try {
+      if (menuFirst) await screen.findByRole('button', { name: /^Çay, ₺15,00/ }, { timeout: 5000 });
+      else await waitFor(() => expect(loadKit()?.methods).toEqual([]));
+      expect(calls).toBe(1);
+    } finally { release(); }
+    await waitFor(() => expect(loadKit()?.methods).toEqual(methods), { timeout: 3000 });
+    expect(calls).toBe(2);
+  });
+
+  it.each([true, false])('yazıcı ayarları yüklenirken bağlantı dönerse eksik yöntemleri beklemeden alır (akış koptu: %s)', async dropStream => {
+    const { loadKit } = await import('./offline/localPrint');
+    const network = { down: false };
+    const live = liveChannel();
+    let calls = 0;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const methods = [{ id: pkg.paymentMethods[0].id, name: 'Nakit', openDrawer: true, printReceipt: true }];
+    renderPos(baseRoutes(cfgOf({ startPage: 'QUICK' }), () => floorOf([table({})]), {
+      'GET /health': { ok: true },
+      'GET /pos/print/kit': async () => {
+        const request = ++calls;
+        if (request === 2) {
+          await gate;
+          throw new TypeError('kesinti');
+        }
+        return { version: 1, printers: [], methods: request === 1 ? [] : methods };
+      },
+    }), live, network);
+    await waitFor(() => expect(calls).toBe(2), { timeout: 5000 });
+    network.down = true;
+    fireEvent(window, new Event('offline'));
+    release();
+    if (dropStream) live.drop();
+    await screen.findByText(/Çevrimdışı: satış sürüyor/);
+    expect(loadKit()?.methods).toEqual([]);
+    network.down = false;
+    fireEvent(window, new Event('online'));
+    await waitFor(() => expect(loadKit()?.methods).toEqual(methods), { timeout: 4000 });
+    expect(calls).toBeLessThanOrEqual(dropStream ? 4 : 3);
+  });
+
+  it.each([true, false])('ilk paket doluysa yeniden istemez, sürekli boşsa döngüye girmez (dolu: %s)', async full => {
+    const { loadKit } = await import('./offline/localPrint');
+    const live = liveChannel();
+    let calls = 0;
+    const methods = full ? [{ id: pkg.paymentMethods[0].id, name: 'Nakit', openDrawer: false, printReceipt: false }] : [];
+    renderPos(baseRoutes(cfgOf({ startPage: 'QUICK' }), () => floorOf([table({})]), {
+      'GET /pos/print/kit': () => ({ version: 1, printers: [], terminalName: 'Kasa ' + ++calls, methods }),
+    }), live);
+    await screen.findByRole('button', { name: /^Çay, ₺15,00/ }, { timeout: 5000 });
+    const expected = full ? 1 : 2;
+    await waitFor(() => expect(loadKit()?.terminalName).toBe('Kasa ' + expected));
+    expect(loadKit()?.methods).toEqual(methods);
+    expect(calls).toBe(expected);
+  });
+
+  it('yazdırma paketi açılışta alınır, ayar değişince eski logo beklemeden kaldırılır', async () => {
+    const { loadKit } = await import('./offline/localPrint');
+    const live = liveChannel();
+    let logo = true;
+    const kit = () => ({ version: 1, printers: [], terminalName: logo ? 'Önce' : 'Sonra',
+      ...(logo ? { billLogoByColumns: {} } : {}) });
+    renderPos(baseRoutes(cfgOf({}), () => floorOf([table({})]), { 'GET /pos/print/kit': kit }), live);
+    await waitFor(() => expect(live.opened).toBe(1));
+    await waitFor(() => expect(loadKit()?.terminalName).toBe('Önce'), { timeout: 3000 });
+    logo = false;
+    live.push('settings', { type: 'settings' });
+    await waitFor(() => expect(loadKit()?.terminalName).toBe('Sonra'), { timeout: 3000 });
+    expect(loadKit()?.billLogoByColumns).toBeUndefined();
+  });
+
   it('ayar değişince açık ekran yeni ayarı kendiliğinden uygular: başlangıç ekranı masalara dönünce masa planı açılır', async () => {
     const live = liveChannel();
     let cfg = cfgOf({ startPage: 'QUICK' });

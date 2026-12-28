@@ -95,7 +95,7 @@ export function useSalePackage(load: () => Promise<SalePackage>, terminalId: str
     const cached = terminalId ? readCachedPackage(terminalId, channel) : null;
     return cached ? normalizePackage(cached) : null;
   }, [terminalId, channel]);
-  const [stored, setStored] = useState({ channel, terminalId, pkg: initial });
+  const [stored, setStored] = useState({ channel, terminalId, pkg: initial, confirmed: false });
   const pkg = stored.channel === channel && stored.terminalId === terminalId ? stored.pkg : initial;
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
@@ -115,7 +115,7 @@ export function useSalePackage(load: () => Promise<SalePackage>, terminalId: str
     // İlk sunucu yanıtı, sürüm etiketi aynı kalsa da cihazdaki fiyatların yerini alır.
     let version: SalePackage['version'] | null = null;
     let saved = false;
-    setStored({ channel, terminalId, pkg: initial });
+    setStored({ channel, terminalId, pkg: initial, confirmed: false });
     setError(null);
     setLoading(true);
     async function refresh() {
@@ -126,7 +126,7 @@ export function useSalePackage(load: () => Promise<SalePackage>, terminalId: str
         if (!terminalId || next.terminal?.id !== terminalId) throw new Error('Ürün listesi bu kasaya ait değil.');
         setError(null);
         if (next.version !== version) {
-          setStored({ channel, terminalId, pkg: normalizePackage(next) });
+          setStored({ channel, terminalId, pkg: normalizePackage(next), confirmed: true });
           version = next.version;
           saved = false;
         }
@@ -160,7 +160,8 @@ export function useSalePackage(load: () => Promise<SalePackage>, terminalId: str
 
   // POS-3: canlı `menu` olayında (tükendi) beklemeden yeniden okunur.
   const refresh = useCallback(() => refreshRef.current(), []);
-  return { pkg, error, loading: loading && !pkg, refresh };
+  const confirmed = stored.channel === channel && stored.terminalId === terminalId && stored.confirmed;
+  return { pkg, confirmed, error, loading: loading && !pkg, refresh };
 }
 
 // Ekran değişse de her satış türünün istek sırası ve son geçerli fiyatları korunur.

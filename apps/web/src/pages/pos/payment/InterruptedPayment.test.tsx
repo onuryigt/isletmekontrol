@@ -1550,7 +1550,7 @@ it('nakit kaydına erişim reddedilince yetkili personele yönlendirir ve kayıt
   render(<InterruptedPayment rt={rt} terminalId="k" member="first" />);
   await userEvent.click(await screen.findByRole('button', { name: 'Kontrol et' }));
   await userEvent.click(await screen.findByRole('button', { name: /Para alındı, kaydet/ }));
-  expect(screen.getByText(/Yetkili personel giriş/)).toBeVisible();
+  expect(await screen.findByText(/Yetkili personel giriş/)).toBeVisible();
   expect(await rt.printReviews.interrupted('k')).toHaveLength(1);
   expect(command).toHaveBeenCalledOnce();
 });
