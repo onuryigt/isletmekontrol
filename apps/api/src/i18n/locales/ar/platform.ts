@@ -596,6 +596,8 @@ const sozluk: Record<string, string> = {
   "Uygulama sayısı": "عدد مرات التطبيق",
   "Vardiya taslağı artık yok: plan onaylanmış ya da taslak silinmiş.": "لم تعد مسودة المناوبات موجودة: اعتُمدت الخطة أو حُذفت المسودة.",
   "Vardiya yönetimi yetkiniz yok.": "ليست لديكم صلاحية إدارة المناوبات.",
+  "Asistan için hazır sağlayıcılardan bir model ve en çok 100 kredi çarpanı seçin.": "اختر للمساعد نموذجًا من أحد المزوّدين المدمجين ومضاعف رصيد لا يتجاوز 100.",
+  "Kredi tutarı tam sayı olmalı.": "يجب أن يكون مقدار الرصيد عددًا صحيحًا.",
   "Varsayılan modelleri koruyun. Kullanmadıklarınızı kapatabilirsiniz.": "احتفظوا بالنماذج الافتراضية. يمكنكم تعطيل ما لا تستخدمونه.",
   "Yalnız asistanın yanıtı puanlanabilir.": "لا يمكن تقييم إلا رد المساعد.",
   "Yalnız onay bekleyen öneri onaylanabilir.": "لا يمكن الموافقة إلا على اقتراح بانتظار الموافقة.",

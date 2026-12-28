@@ -596,6 +596,8 @@ const sozluk: Record<string, string> = {
   "Uygulama sayısı": "Число применений",
   "Vardiya taslağı artık yok: plan onaylanmış ya da taslak silinmiş.": "Черновика смен больше нет: график утверждён или черновик удалён.",
   "Vardiya yönetimi yetkiniz yok.": "У Вас нет прав на управление сменами.",
+  "Asistan için hazır sağlayıcılardan bir model ve en çok 100 kredi çarpanı seçin.": "Для ассистента выберите модель встроенного поставщика и множитель кредитов не более 100.",
+  "Kredi tutarı tam sayı olmalı.": "Количество кредитов должно быть целым числом.",
   "Varsayılan modelleri koruyun. Kullanmadıklarınızı kapatabilirsiniz.": "Сохраните модели по умолчанию. Неиспользуемые модели можно отключить.",
   "Yalnız asistanın yanıtı puanlanabilir.": "Оценить можно только ответ ассистента.",
   "Yalnız onay bekleyen öneri onaylanabilir.": "Утвердить можно только предложение, ожидающее утверждения.",
