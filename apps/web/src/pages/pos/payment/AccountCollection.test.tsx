@@ -1,0 +1,118 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { ApiError } from '../../../api/client';
+import { createPosApi, type PosApi } from '../posApi';
+import { AccountsScreen } from './AccountsScreen';
+
+const account = { id: 'a', name: 'Deneme Cari', balance: -10000, canDiscount: true };
+const saved = { recorded: true, kind: 'COLLECTION', partyId: 'a', amount: 10000, discount: 1000, net: 9000, method: 'CASH' };
+const setup = () => ({
+  accounts: async () => ({ items: [account] }),
+  account: vi.fn().mockResolvedValue({ account, entries: [], acceptsRequestId: true, acceptsSessionId: true, drawerSessionId: 'd1' }),
+  collect: vi.fn().mockRejectedValueOnce(new ApiError(0, 'Kesildi')),
+  collectionResult: vi.fn().mockResolvedValue({ recorded: false }),
+});
+afterEach(() => localStorage.clear());
+async function show(api: ReturnType<typeof setup>) {
+  const view = render(<AccountsScreen open api={api as unknown as PosApi} onClose={vi.fn()} />);
+  fireEvent.click(await screen.findByText(account.name));
+  await screen.findByLabelText('İndirim (TL)');
+  return view;
+}
+const submit = () => {
+  fireEvent.change(screen.getByLabelText('Tutar'), { target: { value: '100' } });
+  fireEvent.change(screen.getByLabelText('İndirim (TL)'), { target: { value: '10' } });
+  fireEvent.click(screen.getByText('Tahsil et'));
+};
+it('yanıt kesildikten sonra aynı işlemle yeniden dener, sonraki tahsilata yeni kimlik verir', async () => {
+  const api = setup();
+  await show(api);
+  submit();
+  await waitFor(() => expect(api.collect).toHaveBeenCalledTimes(1));
+  const body = api.collect.mock.calls[0][1];
+  expect(body).toEqual({ clientRequestId: expect.stringMatching(/^[a-f0-9-]{36}$/), sessionId: 'd1', method: 'CASH', amount: 10000, discount: 1000 });
+  await screen.findByText(/Kayıt bulunamadı/);
+  api.collect.mockResolvedValue({ net: 9000 });
+  submit();
+  await screen.findByText(/tahsil edildi/);
+  expect(api.collect.mock.calls[1][1]).toEqual(body);
+  submit();
+  await waitFor(() => expect(api.collect).toHaveBeenCalledTimes(3));
+  expect(api.collect.mock.calls[2][1].clientRequestId).not.toBe(body.clientRequestId);
+});
+it('kayıt varsa tutarı doğrular ve ikinci kez yazmaz', async () => {
+  const api = setup();
+  api.collectionResult.mockResolvedValue(saved);
+  await show(api);
+  submit();
+  await screen.findByText(/Önceki tahsilat kaydedilmiş/);
+  expect(api.collectionResult).toHaveBeenCalledWith(api.collect.mock.calls[0][1].clientRequestId);
+  expect(api.collect).toHaveBeenCalledTimes(1);
+  expect(screen.getByLabelText('Tutar')).toHaveValue('');
+});
+it('sonuç belirsizse pencere kapatılıp açılsa bile önce kontrol eder', async () => {
+  const api = setup();
+  api.collectionResult.mockRejectedValueOnce(new ApiError(0, 'Kesildi')).mockResolvedValue(saved);
+  const view = await show(api);
+  submit();
+  await screen.findByText('Sonucu kontrol et');
+  expect(screen.getByText('Tahsil et')).toBeDisabled();
+  view.unmount();
+  await show(api);
+  await screen.findByText(/Önceki tahsilat kaydedilmiş/);
+  expect(api.collect).toHaveBeenCalledTimes(1);
+});
+it('geç yanıt kapatılmış ekrandan bekleyen işlemi silmez', async () => {
+  let finish!: (value: unknown) => void;
+  const api = setup();
+  api.collect = vi.fn(() => new Promise(resolve => { finish = resolve; }));
+  api.collectionResult.mockResolvedValue(saved);
+  const view = await show(api);
+  submit();
+  await waitFor(() => expect(api.collect).toHaveBeenCalledTimes(1));
+  view.unmount();
+  finish({ net: 9000 });
+  await show(api);
+  await screen.findByText(/Önceki tahsilat kaydedilmiş/);
+  expect(api.collect).toHaveBeenCalledTimes(1);
+});
+
+it('başka cariye ait yanıtı başarı saymaz ve tahsilatı kilitler', async () => {
+  const api = setup();
+  api.collectionResult.mockResolvedValue({ ...saved, partyId: 'b' });
+  await show(api);
+  submit();
+  await screen.findByText('Sonucu kontrol et');
+  expect(screen.getByText('Tahsil et')).toBeDisabled();
+  expect(screen.queryByRole('status')).toBeNull();
+});
+
+it('oturum değişince eski tahsilatı başka kasaya kendiliğinden yazmaz', async () => {
+  const api = setup();
+  api.collect = vi.fn().mockRejectedValue(new ApiError(409, 'Kasa değişti', 'POS_DRAWER_SESSION_CHANGED'));
+  await show(api);
+  submit();
+  await screen.findByText('Kasa değişti');
+  expect(api.collect).toHaveBeenCalledTimes(1);
+  expect(api.collectionResult).not.toHaveBeenCalled();
+  expect(localStorage.getItem('pos.collection.pending.a')).toBeNull();
+});
+
+it('sonucu aynı personel oturumunda salt okunur cari ucundan denetler', async () => {
+  const calls: { path: string; method?: string; staff: string | null; body: unknown }[] = [];
+  const api = createPosApi({
+    getDeviceToken: () => null, getSessionToken: () => 'görevli',
+    fetchImpl: async (url, init) => {
+      calls.push({ path: String(url).split('/pos/')[1], method: init?.method,
+        staff: new Headers(init?.headers).get('X-Pos-Session'), body: init?.body });
+      return Response.json(saved);
+    },
+  });
+  const body = { amount: 10000, method: 'CASH', clientRequestId: 'id-1', sessionId: 'd1' };
+  await api.collect('a', body);
+  expect(await api.collectionResult('id-1')).toEqual(saved);
+  expect(calls).toEqual([
+    { path: 'accounts/a/collect', method: 'POST', staff: 'görevli', body: JSON.stringify(body) },
+    { path: 'accounts/requests/id-1', method: 'GET', staff: 'görevli', body: undefined },
+  ]);
+});
