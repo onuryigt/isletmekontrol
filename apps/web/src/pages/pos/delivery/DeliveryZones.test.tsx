@@ -51,6 +51,21 @@ it('yeni bölge TL yazılır, kuruş gider; boş en az sepet şubenin sınırıd
   await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2));
 });
 
+it('yanıtı kaybolan kayıt yazılmış olabilir: liste arkada yenilenir, pencere ve yazılanlar durur', async () => {
+  const api = show([]);
+  api.post.mockImplementationOnce(async () => { api.get.mockResolvedValue({ zonesActive: true, zones: [near] }); throw new ApiError(0, 'Bağlantı koptu'); });
+  fireEvent.click(await screen.findByRole('button', { name: 'Bölge ekle' }));
+  const box = await screen.findByRole('dialog');
+  type(box, /Bölge adı/, 'Yakın');
+  type(box, /Mahalleler/, 'Caferağa');
+  fireEvent.click(within(box).getByRole('button', { name: 'Kaydet' }));
+  expect(await within(box).findByRole('alert')).toBeVisible();
+  expect(await screen.findByText('Caferağa, Osmanağa')).toBeInTheDocument();
+  expect(within(box).getByLabelText(/Bölge adı/)).toHaveValue('Yakın');
+  fireEvent.click(within(box).getByRole('button', { name: 'Vazgeç' }));
+  await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(1));
+});
+
 it('düzenlemede kaydın tamamı gider ve sıra korunur', async () => {
   const api = show();
   fireEvent.click(await screen.findByRole('button', { name: 'Yakın bölgesini düzenle' }));
