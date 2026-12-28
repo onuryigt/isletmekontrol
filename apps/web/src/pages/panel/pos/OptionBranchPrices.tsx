@@ -22,17 +22,27 @@ export function OptionBranchPrices({ groupId, name }: { groupId: string; /** Yü
   return (
     <SectionCard title={title ? t('{grup}: şube fiyatları', { grup: title }) : undefined} subtitle={t('Seçeneğin ek fiyatı şubeye göre değişebilir. Boş bıraktığınız seçenekte merkez fiyatı geçer; paket ya da QR fiyatı varsa orada o geçer.')}>
       <ErrorAlert error={q.error} onRetry={q.isError ? () => q.refetch() : undefined} />
-      {q.isPending ? <Loading rows={2} /> : q.data ? <PriceForm data={q.data} /> : null}
+      {q.isPending ? <Loading rows={2} /> : q.data ? <PriceForm key={groupId} data={q.data} /> : null}
     </SectionCard>
   );
 }
 
 function PriceForm({ data }: { data: Prices }) {
-  const [branchId, setBranchId] = useState(data.branches[0].id);
+  const [branchId, setBranchId] = useState(data.branches[0]?.id ?? '');
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState('');
+  const [gone, setGone] = useState(false);
   const save = useAccountMutation((api, v: { branchId: string; prices: { optionId: string; priceDelta: number | null }[] }) => api.put(`/pos/option-groups/${data.groupId}/branches/${v.branchId}/prices`, { prices: v.prices }), POS_GROUPS_INVALIDATE);
-  const branch = data.branches.find((b) => b.id === branchId) ?? data.branches[0];
+  // Yetki değişip seçili şube listeden çıkınca yazılan fiyatlar silinir; başka şubeye geçmez.
+  if (branchId && !data.branches.some((b) => b.id === branchId)) {
+    setGone(Object.keys(draft).length > 0);
+    setBranchId('');
+    setDraft({});
+    setNotice('');
+  }
+  if (!branchId && data.branches.length) setBranchId(data.branches[0].id);
+  const branch = data.branches.find((b) => b.id === branchId);
+  if (!branch) return <Typography color="text.secondary">{t('Fiyatını değiştirebileceğiniz şube yok.')}</Typography>;
   const own = (o: Prices['options'][number], id: string) => o.branchPrices.find((p) => p.branchId === id);
   const rows = data.options.map((o) => {
     const saved = own(o, branch.id)?.priceDelta;
@@ -46,6 +56,7 @@ function PriceForm({ data }: { data: Prices }) {
     setBranchId(id);
     setDraft({});
     setNotice('');
+    setGone(false);
     save.reset();
   };
   if (!data.options.length) return <Typography color="text.secondary">{t('Grupta seçenek yok')}</Typography>;
@@ -91,6 +102,11 @@ function PriceForm({ data }: { data: Prices }) {
           </Stack>
         ))}
       </Stack>
+      {gone && (
+        <Alert severity="warning" role="status" onClose={() => setGone(false)}>
+          {t('Seçtiğiniz şube artık listede yok. Kaydedilmemiş fiyatlar silindi.')}
+        </Alert>
+      )}
       <ErrorAlert error={save.error} />
       {notice && (
         <Alert severity="success" role="status" onClose={() => setNotice('')}>

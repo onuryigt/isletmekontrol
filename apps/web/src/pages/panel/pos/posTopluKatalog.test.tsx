@@ -1,5 +1,6 @@
 /** Katalogda ve seçim gruplarında toplu işler: ürün düzenleme, merkeze döndürme, yakın zam uyarısı, grup düzenleme. */
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { onlineManager } from '@tanstack/react-query';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
@@ -255,6 +256,26 @@ describe('şube farklarını merkeze döndürme', () => {
     await waitFor(() => expect(api.find('POST', '/pos/menu/branch-resets/b1/undo')).toHaveLength(1));
     expect(await screen.findByText(/1 şube fiyatı ve 1 satış durumu geri geldi\./)).toBeInTheDocument();
     expect(screen.getByText(/Sonradan değiştiği için dokunulmayan ürünler: Latte/)).toBeInTheDocument();
+  });
+
+  it.each([['doğrudan', false], ['arada kayıt yokken', true]])('onay penceresi açıkken son dönüş değişirse eski onay yenisini geri alamaz (%s)', async (_ad, bosluk) => {
+    const user = userEvent.setup();
+    const b1 = { id: 'b1', reason: null, createdByName: 'Ayşe Yılmaz', createdAt: '2026-12-28T09:00:00.000Z', items: 2, cells: 3, prices: 2, availability: 1, branchIds: [MODA] };
+    let batch: typeof b1 | null = b1;
+    const { api } = renderApp(`${PATH}&gorunum=subeler`, { ...signedIn, routes: routes({ 'GET /pos/menu/branch-resets/last': () => ({ batch }) }) });
+    const refresh = () => act(async () => { onlineManager.setOnline(false); onlineManager.setOnline(true); });
+    await user.click(await screen.findByRole('button', { name: 'Son merkeze döndürmeyi geri al' }));
+    await screen.findByRole('dialog', { name: 'Merkeze döndürmeyi geri al' });
+    if (bosluk) {
+      batch = null;
+      await refresh();
+      await waitFor(() => expect(screen.queryByText(/Ayşe Yılmaz/)).toBeNull());
+    }
+    batch = { ...b1, id: 'b2', createdByName: 'Yeni kullanıcı' };
+    await refresh();
+    await screen.findByText(/Yeni kullanıcı/);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(api.find('POST', '/pos/menu/branch-resets/b2/undo')).toHaveLength(0);
   });
 });
 
