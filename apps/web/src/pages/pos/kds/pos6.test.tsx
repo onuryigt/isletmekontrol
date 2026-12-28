@@ -349,6 +349,29 @@ it('B·S8/11 ve E·S-02/08 · marşsız grup önce gelir, adisyon seçili ekrana
   expect(post).toHaveBeenCalledWith('customer-display/push', { mode: 'CART', ticketId: 't', displayId: 'ekran' });
 });
 
+it.each([
+  [{ status: 'PENDING', noBridge: true }, 'Yazıcı köprüsü yok. Fiş sırada bekliyor.'],
+  [{ status: 'FAILED', error: 'internal error' }, 'Baskı başarısız. Yazıcıyı kontrol edin.'],
+  [{ status: 'FAILED', errorCode: 'DELIVERY_UNKNOWN' }, 'Teslim belirsiz. Çıktıyı kontrol edin.'],
+  [{ status: 'CANCELLED' }, 'Baskı iptal edildi.'],
+  [{ status: 'PRINTED' }, 'Fiş basıldı.'],
+  [{ status: 'PENDING', noBridge: false }, 'Son fiş kuyruğa alındı.'],
+  [{ status: 'DISPATCHED' }, 'Yazıcıya gönderildi.'],
+  [{}, 'Teslim belirsiz. Çıktıyı kontrol edin.'],
+] as const)('son fiş isteğinde sunucu sonucunu gösterir %j', async (answer, text) => {
+  const kitchenPost = vi.fn().mockResolvedValue(answer);
+  const api = { listTickets: async () => [{ id: 'son' }], kitchenPost } as unknown as PosApi;
+  render(<KitchenTools api={api} open toggle={() => {}} send={vi.fn()} disabled={false} />);
+  const button = screen.getByRole('button', { name: 'Son fişi bas' });
+  act(() => { button.click(); button.click(); });
+  await tick();
+  expect(kitchenPost).toHaveBeenCalledOnce();
+  expect(kitchenPost).toHaveBeenCalledWith('print/requests', expect.objectContaining({ kind: 'REPRINT_BILL', ticketId: 'son' }));
+  expect(screen.getByText(text)).toBeVisible();
+  if (text !== 'Son fiş kuyruğa alındı.') expect(screen.queryByText('Son fiş kuyruğa alındı.')).toBeNull();
+  expect(screen.queryByText('internal error')).toBeNull();
+});
+
 async function failedPrint(revision?: string, errorCode = 'PAPER_OUT', retrying = false) {
   const kitchenPost = vi.fn().mockResolvedValue({});
   const kitchenGet = vi.fn().mockResolvedValue({
@@ -475,27 +498,4 @@ it('ikinci pencere masalara dönünce sepeti temizler ve slaytları bağlı tuta
   sent.mockClear();
   await tick(6500);
   expect(sent.mock.calls.map(([message]) => message.mode)).toEqual(['CART', 'CART', 'CART']);
-});
-
-it.each([
-  [{ status: 'PENDING', noBridge: true }, 'Yazıcı köprüsü yok. Fiş sırada bekliyor.'],
-  [{ status: 'FAILED', error: 'internal error' }, 'Baskı başarısız. Yazıcıyı kontrol edin.'],
-  [{ status: 'FAILED', errorCode: 'DELIVERY_UNKNOWN' }, 'Teslim belirsiz. Çıktıyı kontrol edin.'],
-  [{ status: 'CANCELLED' }, 'Baskı iptal edildi.'],
-  [{ status: 'PRINTED' }, 'Fiş basıldı.'],
-  [{ status: 'PENDING', noBridge: false }, 'Son fiş kuyruğa alındı.'],
-  [{ status: 'DISPATCHED' }, 'Yazıcıya gönderildi.'],
-  [{}, 'Teslim belirsiz. Çıktıyı kontrol edin.'],
-] as const)('son fiş isteğinde sunucu sonucunu gösterir %j', async (answer, text) => {
-  const kitchenPost = vi.fn().mockResolvedValue(answer);
-  const api = { listTickets: async () => [{ id: 'son' }], kitchenPost } as unknown as PosApi;
-  render(<KitchenTools api={api} open toggle={() => {}} send={vi.fn()} disabled={false} />);
-  const button = screen.getByRole('button', { name: 'Son fişi bas' });
-  act(() => { button.click(); button.click(); });
-  await tick();
-  expect(kitchenPost).toHaveBeenCalledOnce();
-  expect(kitchenPost).toHaveBeenCalledWith('print/requests', expect.objectContaining({ kind: 'REPRINT_BILL', ticketId: 'son' }));
-  expect(screen.getByText(text)).toBeVisible();
-  if (text !== 'Son fiş kuyruğa alındı.') expect(screen.queryByText('Son fiş kuyruğa alındı.')).toBeNull();
-  expect(screen.queryByText('internal error')).toBeNull();
 });
