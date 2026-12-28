@@ -37,6 +37,25 @@ const TERMINAL_MENU = '/pos/menu/terminal?areaPrices=1&typePrices=1';
 
 const NO_ACCOUNT = { account: false } as const;
 
+export interface GiftEntry {
+  id: string; kind: string; kindLabel: string; amount: number; balanceAfter: number;
+  method: string | null; methodLabel: string | null; createdAt: string; reversed?: boolean;
+}
+export interface GiftView {
+  cashLimit?: { mode: 'WARN' | 'BLOCK'; limit: number; cashTotal: number; over: number };
+  card: {
+    id: string; number: string; groupName: string; balance: number; state: string;
+    usable: boolean; validHere: boolean; smsRequired: boolean; phoneEnd: string | null;
+    canLoad: boolean; canReverse: boolean; dailyAmount: number | null;
+  };
+  entries: GiftEntry[];
+  duplicate?: boolean;
+  entryId?: string;
+}
+export interface GiftLoad {
+  clientRequestId: string; sessionId: string; amount: number; method: 'CASH' | 'CARD';
+}
+
 export interface WasteBody {
   clientOpId: string;
   items: (import('../../lib/pos').UnitSelection & { menuItemId: string; quantity: number; unitPrice?: number })[];
@@ -212,10 +231,10 @@ export function createPosApi(deps: PosApiDeps) {
     pendingPayments: () => api.get<unknown>('/pos/payments/pending', staff()),
     /** Anlaşmalı şirket çalışanı: kod gövdede (URL'de değil). */
     corporateLookup: (body: { code: string; ticketId?: string; amount?: number }) => api.post<CorporateLookup>('/pos/corporate/lookup', body, staff()),
-    giftLookup: (number: string) => api.post<{ card: {
-      id: string; number: string; groupName: string; balance: number; state: string;
-      usable: boolean; validHere: boolean; smsRequired: boolean; phoneEnd: string | null;
-    } }>('/pos/gift-cards/lookup', { number }, staff()),
+    giftLookup: (number: string) => api.post<GiftView>('/pos/gift-cards/lookup', { number }, staff()),
+    giftLoad: (id: string, body: GiftLoad) => api.post<GiftView>('/pos/gift-cards/' + encodeURIComponent(id) + '/load', body, staff()),
+    giftReverse: (id: string, body: { sessionId: string; reason: string }) =>
+      api.post<GiftView>('/pos/gift-cards/loads/' + encodeURIComponent(id) + '/reverse', body, staff()),
     giftCode: (id: string) => api.post<{ sent: boolean; expiresInSeconds: number }>(
       '/pos/gift-cards/' + encodeURIComponent(id) + '/code', {}, staff()),
     pickAccounts: (q: string) => api.get<unknown>(`/pos/accounts/pick?q=${encodeURIComponent(q)}`, staff()),

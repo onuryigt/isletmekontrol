@@ -39,6 +39,7 @@ import { GuestDialog, TicketChooser } from './TableDialogs';
 import { FloorStockOut } from './FloorStockOut';
 import { printRequest } from './printRequest';
 import { LanguageScope, useLanguage } from './terminalLanguage';
+import { GiftDesk } from './payment/GiftDesk';
 import { WasteDialog } from './WasteDialog';
 import type { Count } from './drawer/types';
 import { Drawer, type DrawerView } from './drawer/Drawer';
@@ -482,11 +483,17 @@ export function TerminalApp({
   );
   const firstTool = useRef(destination === 'tasks' || destination === 'shift' ? destination : undefined);
   useEffect(() => { firstTool.current = undefined; }, []);
+  const [giftFor, setGiftFor] = useState<string>();
+  const giftEnabled = online && canTakePayment(cfg.role) && (opsState.ops?.can as { takePayment?: boolean } | undefined)?.takePayment === true &&
+    [menus.quick, menus.table].some(menu => menu.confirmed && menu.pkg?.paymentMethods.some(m =>
+      m.kind === 'ACCOUNT' && m.provider === 'GIFT_CARD' && !opsState.ops?.restrictedPaymentMethodIds?.includes(m.id)));
+  useEffect(() => { if (!giftEnabled) setGiftFor(undefined); }, [giftEnabled]);
   const [wasteFor, setWasteFor] = useState<string>();
   const wasteScope = home.terminal.id + ':' + membershipId;
   const shell = useMemo<PosShell>(
     () => ({
       deliveryShortcut: settings.deliveryShortcut,
+      onGiftDesk: giftEnabled ? () => setGiftFor(wasteScope) : undefined,
       onWaste: () => setWasteFor(wasteScope),
       onDrawer: canTakePayment(cfg.role) ? setDrawerView : undefined,
       onHistory: canHistory ? () => setHistoryOpen(true) : undefined,
@@ -496,7 +503,7 @@ export function TerminalApp({
       } : undefined,
       canManage: !!cfg.can?.manage, status, bridgeName: cfg.bridge?.name ?? null,
     }),
-    [wasteScope, cfg.role, cfg.can?.manage, status, cfg.bridge, settings.deliveryShortcut, tz, canHistory, allowDates],
+    [giftEnabled, wasteScope, cfg.role, cfg.can?.manage, status, cfg.bridge, settings.deliveryShortcut, tz, canHistory, allowDates],
   );
 
   // POS-4b: masa planından taşıma/birleştirme (menü ve sürükle-bırak); yetkiler işlem ayarından.
@@ -541,6 +548,8 @@ export function TerminalApp({
     <OskProvider enabled={settings.onScreenKeyboard} hideSystem={settings.hideSoftKeyboard}>
     <KitchenEvents api={api} settings={settings}>
       <InterruptedPayment rt={rt} terminalId={home.terminal.id} member={membershipId} />
+      {giftEnabled && giftFor === wasteScope && <GiftDesk key={wasteScope} terminal={home.terminal.id} cashier={membershipId}
+        api={api} currency={home.terminal.currency} onFatal={onFatal} close={() => setGiftFor(undefined)} />}
       {wasteFor === wasteScope && <WasteDialog key={wasteScope} scope={wasteScope} api={api} settings={settings}
         online={online} onFatal={onFatal} onClose={() => setWasteFor(undefined)} />}
       {drawerView && <Drawer openingPresets={settings.openingPresets} initial={drawerView} api={api} memberId={membershipId} dismiss={() => setDrawerView(undefined)} lock={onLock} onDayEnd={onDayEnd}/>}

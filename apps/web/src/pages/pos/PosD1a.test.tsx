@@ -171,6 +171,22 @@ describe('PIN ekranı (D1-11)', () => {
 });
 
 describe('⋮ menü ve durum (D1-3, D1-15)', () => {
+  it.each(['allowed', 'restricted', 'noPermission'])('hediye kartı menüsü yönteme ve yetkiye bağlı (%s)', async role => {
+    const s = server({ methods: [{ ...METHODS[0], kind: 'ACCOUNT', name: 'Kartım', provider: 'GIFT_CARD' }] });
+    const ops = opsOf();
+    Object.assign(ops.can, { takePayment: role !== 'noPermission' });
+    if (role === 'restricted') ops.restrictedPaymentMethodIds = [METHODS[0].id];
+    renderPos({ ...s.routes, 'GET /pos/terminal/ops': ops });
+    await userEvent.click(await screen.findByRole('button', { name: 'Diğer işlemler' }));
+    const menu = within(await screen.findByRole('menu'));
+    if (role !== 'allowed') {
+      expect(menu.queryByText('Hediye kartı işlemleri')).toBeNull();
+      return;
+    }
+    await userEvent.click(await menu.findByText('Hediye kartı işlemleri'));
+    expect(await screen.findByRole('dialog', { name: 'Hediye kartı işlemleri' })).toBeVisible();
+  });
+
   it.each([false, true])('kasa menüsünden zayi kaydı açar, satış adisyonu oluşturmaz (oturum kesildi: %s)', async expired => {
     const s = server();
     const ops = opsOf({ waste: true });

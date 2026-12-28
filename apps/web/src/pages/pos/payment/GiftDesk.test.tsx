@@ -1,0 +1,107 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { GiftDesk } from './GiftDesk';
+import { loadGift, pendingGift } from './giftLoad';
+import type { GiftLoad, GiftView } from '../posApi';
+
+beforeEach(() => localStorage.clear());
+const initial: GiftView = { card: { id: 'card', number: 'ABC123456', groupName: 'Grup', balance: 1200, state: 'ACTIVE',
+  usable: true, validHere: true, smsRequired: true, phoneEnd: '33', canLoad: true, canReverse: true, dailyAmount: null }, entries: [] };
+const loaded = (id: string): GiftView => ({ entryId: id, card: { ...initial.card, balance: 3200 }, entries: [
+  { id, kind: 'LOAD', kindLabel: 'Yükleme', method: 'CASH', methodLabel: 'Nakit', amount: 2000, balanceAfter: 3200, createdAt: '2026-12-25T09:20:00Z', reversed: false },
+] });
+function setup(view = initial) {
+  const api = {
+    giftLookup: vi.fn().mockResolvedValue(view),
+    giftLoad: vi.fn().mockImplementation(async (_id: string, body: GiftLoad) => loaded(body.clientRequestId)),
+    giftReverse: vi.fn().mockResolvedValue({ ...initial, entries: [{ ...loaded('load1').entries[0], reversed: true }] }),
+    drawer: { get: vi.fn().mockResolvedValue({ closed: false, session: { id: 'session' } }) },
+  };
+  const show = (cashier = 'staff') => render(<GiftDesk api={api} terminal="term" cashier={cashier} currency="TRY" onFatal={() => false} close={vi.fn()} />);
+  return { api, show };
+}
+async function scan() {
+  fireEvent.change(screen.getByLabelText('Kart numarası'), { target: { value: 'abc-123456' } });
+  fireEvent.click(screen.getByText('Kartı sorgula'));
+  await screen.findByText(/Grup/);
+}
+async function submit() {
+  fireEvent.change(screen.getByLabelText('Yükleme tutarı'), { target: { value: '20,00' } });
+  fireEvent.click(screen.getByText('Nakit'));
+  fireEvent.click(screen.getByText('Yüklemeyi incele'));
+  const confirm = screen.getByText('İşlemi onayla');
+  await act(async () => { fireEvent.click(confirm); fireEvent.click(confirm); });
+}
+
+it('çift onayda tek yükleme yapar ve açık kasayı gönderir', async () => {
+  const { api, show } = setup();
+  api.giftLoad.mockImplementationOnce(async (_id: string, body: GiftLoad) => ({
+    ...loaded(body.clientRequestId), cashLimit: { mode: 'WARN', limit: 1800, cashTotal: 2000, over: 200 },
+  }));
+  show(); await scan(); await submit();
+  expect(screen.getByText(/Nakit sınırı aşıldı/)).toBeVisible();
+  expect(api.giftLoad).toHaveBeenCalledTimes(1);
+  expect(api.giftLoad).toHaveBeenCalledWith('card', { sessionId: 'session', amount: 2000, method: 'CASH', clientRequestId: expect.any(String) });
+  expect(pendingGift('term', 'card')).toBeNull();
+  expect(screen.getByText(/Bakiye.*32,00/)).toBeVisible();
+});
+it('yanıt kaybolunca başka kasiyer yeniden yükleyemez, aynı kasiyer aynı numarayla döner', async () => {
+  const { api, show } = setup();
+  api.giftLoad.mockRejectedValueOnce(new TypeError());
+  const ui = show(); await scan(); await submit();
+  const first = api.giftLoad.mock.calls[0][1];
+  expect(JSON.stringify(localStorage)).not.toContain(initial.card.number);
+  ui.unmount();
+  const other = show('second'); await scan();
+  expect(screen.getByText('Aynı yüklemeyi kontrol et')).toBeDisabled();
+  other.unmount();
+  show(); await scan();
+  fireEvent.click(screen.getByText('Aynı yüklemeyi kontrol et'));
+  fireEvent.click(screen.getByText('İşlemi onayla'));
+  await screen.findByText(/Yükleme doğrulandı/);
+  expect(api.giftLoad.mock.calls[1][1]).toEqual(first);
+  expect(pendingGift('term', 'card')).toBeNull();
+});
+it('geri almada sebep ve ikinci onay gerekir, aynı satır tekrar kullanılamaz', async () => {
+  const { api, show } = setup(loaded('load1'));
+  show(); await scan();
+  fireEvent.click(screen.getByText('Geri al'));
+  expect(screen.getByText('Geri almayı incele')).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Geri alma sebebi'), { target: { value: 'Yanlış tutar' } });
+  fireEvent.click(screen.getByText('Geri almayı incele'));
+  expect(api.giftReverse).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('İşlemi onayla'));
+  await screen.findByText('Yükleme geri alındı.');
+  expect(api.giftReverse).toHaveBeenCalledWith('load1', { reason: 'Yanlış tutar', sessionId: 'session' });
+  expect(screen.queryByText('Geri al')).toBeNull();
+});
+it.each([{ dailyAmount: 500 }, { usable: false }, { validHere: false }, { canLoad: false }])('kısıtlı karta yükleme sunmaz (%#)', async changes => {
+  const { show } = setup({ ...initial, card: { ...initial.card, ...changes } });
+  show(); await scan();
+  expect(screen.queryByLabelText('Yükleme tutarı')).toBeNull();
+});
+it('kapanmış kasada yükleme ve geri alma kapalı', async () => {
+  const { api, show } = setup(loaded('load1'));
+  api.drawer.get.mockResolvedValue({ closed: true, session: null });
+  show(); await scan();
+  expect(screen.getByText('Geri al')).toBeDisabled();
+  expect(screen.getByText('Yüklemeyi incele')).toBeDisabled();
+});
+it('yanlış tutarı başarı saymaz, belirsiz kaydın üstüne ikinci yükleme yazmaz', async () => {
+  const api = { giftLoad: vi.fn().mockResolvedValue(loaded('old')) };
+  const a = { sessionId: 'session', method: 'CASH' as const, amount: 1500, cashier: 'staff', clientRequestId: 'old' };
+  await expect(loadGift(api, 'term', initial, a, false, () => true, null)).rejects.toThrow();
+  await expect(loadGift(api, 'term', initial, { ...a, clientRequestId: 'new' }, false, () => true, null)).rejects.toThrow();
+  expect(api.giftLoad).toHaveBeenCalledTimes(1);
+  expect(pendingGift('term', 'card')).toEqual(a);
+});
+
+it('eski sekme aynı kartın onayını yeni bir yükleme olarak göndermez', async () => {
+  const { api, show } = setup();
+  show(); await scan();
+  const first = { sessionId: 'session', method: 'CASH' as const, amount: 2000, cashier: 'staff', clientRequestId: 'first' };
+  await loadGift(api, 'term', initial, first, false, () => true, null);
+  await submit();
+  expect(api.giftLoad).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText('Yükleme kaydedildi.')).toBeNull();
+});
