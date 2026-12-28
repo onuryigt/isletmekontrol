@@ -220,7 +220,7 @@ export function PaymentDialog({
             {cash ? (
               <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: 'minmax(0,1fr) 216px' }, alignItems: 'start' }}>
                 <Box>
-                  <TextField
+                  <TextField data-pos-decimal=""
                     label="Alınan nakit"
                     value={text}
                     onChange={(e) => changeCash(e.target.value)}
@@ -242,7 +242,7 @@ export function PaymentDialog({
                             : 'Boş bırakılırsa tam tutar alınmış sayılır.'
                     }
                     slotProps={{
-                      htmlInput: { 'data-decimal': '', inputMode: noSystemKeyboard ? 'none' : 'decimal', style: { fontSize: 24, fontWeight: 600, height: 40 } },
+                      htmlInput: { inputMode: noSystemKeyboard ? 'none' : 'decimal', style: { fontSize: 24, fontWeight: 600, height: 40 } },
                       input: { startAdornment: <Box sx={{ mr: 1, color: ds.ink3, fontSize: 22 }}>₺</Box> },
                     }}
                   />

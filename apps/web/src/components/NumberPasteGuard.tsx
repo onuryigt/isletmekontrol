@@ -13,7 +13,7 @@ export function NumberPasteGuard() {
       const input = event.target;
       if (!(input instanceof HTMLInputElement) || input.disabled || input.readOnly) return;
       // Kasa tuş takımı açıkken inputMode 'none' olur. Not ve PIN de bu modu kullanır.
-      const decimal = input.inputMode === 'decimal' || input.hasAttribute('data-decimal');
+      const decimal = input.inputMode === 'decimal' || input.closest('[data-pos-decimal]') !== null;
       if (input.type !== 'number' && !(input.type === 'text' && decimal)) return;
       const text = event.clipboardData?.getData('text/plain').trim();
       if (!text || !/[\t\r\n\u2028\u2029]/.test(text)) return;
