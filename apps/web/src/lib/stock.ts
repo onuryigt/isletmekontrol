@@ -149,6 +149,13 @@ export interface ProductRow extends Product {
   critical: boolean;
 }
 
+/** Kritik seviyesi girilen ve eksik ürün sayıları; yoksa sunucu eskidir. "Yalnız kritik" süzgecinden etkilenmez. */
+export interface LevelCoverage {
+  levelProductCount?: number;
+  levelTrackedCount?: number;
+  levelMissingCount?: number;
+}
+
 export interface ProductList {
   items: ProductRow[];
   truncated: boolean;
@@ -156,7 +163,7 @@ export interface ProductList {
   branches: { id: string; name: string }[];
   /** Toplu talep izninde en çok kart; yoksa sunucu bilmez. */
   bulkMax?: number;
-  total: { count: number; criticalCount: number; stockValue: number; unpricedCount: number; archivedCount: number };
+  total: { count: number; criticalCount: number; stockValue: number; unpricedCount: number; archivedCount: number } & LevelCoverage;
   canManage: boolean;
 }
 
@@ -217,6 +224,9 @@ export interface LevelRow {
   hasLevel: boolean;
   criticalBranchIds: string[];
   critical: boolean;
+  /** Yoksa sunucu eskidir. */
+  levelTracked?: boolean;
+  levelMissing?: boolean;
 }
 
 export interface LevelStatus {
@@ -230,7 +240,7 @@ export interface LevelStatus {
   categoryTotals?: { id: string; name: string; parentId: string | null; depth: number; count: number; criticalCount: number; stockValue: number | null; unpricedCount: number }[];
   items: LevelRow[];
   truncated: boolean;
-  total: { count: number; criticalCount: number; zeroCount: number; negativeCount: number; stockValue: number; unpricedCount: number };
+  total: { count: number; criticalCount: number; zeroCount: number; negativeCount: number; stockValue: number; unpricedCount: number } & LevelCoverage;
 }
 
 export interface Movement {
@@ -398,7 +408,7 @@ export interface WasteList {
   seesCost: boolean;
 }
 
-export interface StockOverview {
+export interface StockOverview extends LevelCoverage {
   branches: { id: string; name: string; stockValue: number }[];
   productCount: number;
   warehouseCount: number;

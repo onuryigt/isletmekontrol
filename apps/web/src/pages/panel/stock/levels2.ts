@@ -4,7 +4,7 @@
  * ve "stock-product" ile başlar: stok kaydı değişince birlikte yenilenirler.
  */
 import { useAccountQuery } from '../../../lib/queries';
-import { stockQs, type UnitRef } from '../../../lib/stock';
+import { type LevelCoverage, stockQs, type UnitRef } from '../../../lib/stock';
 import { tx } from '../../../i18n';
 
 export type CellStatus = 'CRITICAL' | 'OVER' | 'OK' | 'NONE';
@@ -39,7 +39,7 @@ export interface StockMatrix {
   categories: { id: string; name: string }[];
   items: MatrixRow[];
   truncated: boolean;
-  total: { count: number; criticalCells: number; criticalProducts: number };
+  total: { count: number; criticalCells: number; criticalProducts: number } & LevelCoverage;
 }
 
 export interface CriticalRow {
@@ -67,7 +67,7 @@ export interface CrossBranchCritical {
   branches: { id: string; name: string }[];
   categories: { id: string; name: string }[];
   items: CriticalRow[];
-  total: { count: number; productCount: number; branchCount: number; suggestionValue: number; unpricedCount: number };
+  total: { count: number; productCount: number; branchCount: number; suggestionValue: number; unpricedCount: number } & LevelCoverage;
 }
 
 export interface BranchLevelRow {
@@ -116,6 +116,9 @@ export const useCrossBranchCritical = (f: CriticalFilter, enabled = true) => use
 export const useBranchLevels = (productId: string) => useAccountQuery<BranchLevels>('stock-product', `/stock/products/${productId}/branch-levels`, !!productId, ['branch-levels', productId]);
 
 export const STATUS_TEXT: Record<CellStatus, string> = { CRITICAL: tx('Kritik'), OVER: tx('Azaminin üstünde'), OK: tx('Yeterli'), NONE: tx('Hareket yok') };
+
+/** Seviyesi olmayan dolu hücre sunucudan "OK" gelir; ona "yeterli" denmez. */
+export const statusText = (status: CellStatus, critical: number | null) => (status === 'OK' && critical === null ? tx('Kritik seviye yok') : STATUS_TEXT[status]);
 
 /** Sayı → giriş kutusu metni ("2500" → "2500", "2,5"). */
 export const qtyText = (n: number | null | undefined) => (n === null || n === undefined ? '' : String(n).replace('.', ','));

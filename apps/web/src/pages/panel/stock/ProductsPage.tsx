@@ -45,6 +45,7 @@ import { fmtMoney } from '../../../lib/format';
 import { discountBpOf } from '../../../lib/stock2';
 import { useAccountMutation } from '../../../lib/queries';
 import { BranchLevelsEditor } from './BranchLevelsEditor';
+import { EmptyCritical, missingNote } from './criticalCoverage';
 import { percentText, readUnitPrice, roundPrice, unitPriceInput } from './TransferPrices';
 import {
   fmtUnitCost,
@@ -509,7 +510,7 @@ export function StockProductsPage() {
                 <StatTile label={translate('Ürün')} value={data.total.count} />
               </Grid>
               <Grid size={{ xs: 6, md: 3 }}>
-                <StatTile label={translate('Kritik seviyede')} value={data.total.criticalCount} trend={data.total.criticalCount > 0 ? 'bad' : 'neutral'} />
+                <StatTile label={translate('Kritik seviyede')} value={data.total.criticalCount} trend={data.total.criticalCount > 0 ? 'bad' : 'neutral'} note={missingNote(data.total)} />
               </Grid>
               <Grid size={{ xs: 6, md: 3 }}>
                 <StatTile label={translate('Stok değeri')} value={fmtMoney(data.total.stockValue)} note={translate('Son alış fiyatıyla')} />
@@ -540,6 +541,8 @@ export function StockProductsPage() {
           {rows.length === 0 ? (
             archived ? (
               <EmptyState title={translate('Arşivde ürün yok')} text={translate('Arşivlenen ürün kartları burada görünür ve geri alınabilir.')} />
+            ) : critical === '1' ? (
+              <EmptyCritical coverage={data.total} filtered={!!(categoryId || type || q.trim())} fallback={{ title: translate('Süzgeçlere uyan ürün yok'), text: translate('Süzgeçleri değiştirin ya da aramayı temizleyin.') }} />
             ) : filtered ? (
               <EmptyState title={translate('Süzgeçlere uyan ürün yok')} text={translate('Süzgeçleri değiştirin ya da aramayı temizleyin.')} />
             ) : (

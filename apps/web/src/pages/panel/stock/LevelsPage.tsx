@@ -49,6 +49,7 @@ import { BranchMatrixView } from './BranchMatrixView';
 import { GroupTotals } from './GroupTotals';
 import { groupIndent, groupTree } from '../../../lib/productLists';
 import { type BulkLine, BulkReasonDialog, type BulkResult, BulkSaveBar } from './BulkAdjust';
+import { EmptyCritical, missingNote } from './criticalCoverage';
 import { BranchSelect, BusinessSelect, ExportButtons, Filters, ImportDialog, Money, stockAmount, numCell, QtyField, SearchField, SortCell, sortRows, unitsOfFamily, useSort, useStockScope, useUrlParam, WarehouseSelect } from './common';
 import { CrossBranchCriticalView } from './CrossBranchCriticalView';
 import { qtyText } from './levels2';
@@ -234,6 +235,8 @@ function levelBadge(r: LevelRow) {
   if (r.critical) return <StatusBadge status="critical" label={t('Kritik')} />;
   if (r.quantity < 0) return <StatusBadge status="behind" label={t('Eksi bakiye|stok')} />;
   if (!r.hasLevel) return <StatusBadge status="locked" label={t('Hareket yok')} />;
+  if (r.levelTracked === false) return <StatusBadge status="locked" label={t('Kritik seviye yok')} />;
+  if (r.levelMissing) return <StatusBadge status="behind" label={t('Bazı şubelerde kritik seviye yok')} />;
   return <StatusBadge status="ontrack" label={t('Yeterli')} />;
 }
 
@@ -418,7 +421,7 @@ export function StockLevelsPage() {
               <StatTile label={t('Stok değeri')} value={fmtMoney(data.total.stockValue)} note={data.total.unpricedCount > 0 ? t('{unpricedCount} ürünün alış fiyatı yok', { unpricedCount: data.total.unpricedCount }) : t('Son alış fiyatıyla')} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label={t('Kritik seviyede')} value={data.total.criticalCount} trend={data.total.criticalCount > 0 ? 'bad' : 'neutral'} />
+              <StatTile label={t('Kritik seviyede')} value={data.total.criticalCount} trend={data.total.criticalCount > 0 ? 'bad' : 'neutral'} note={missingNote(data.total)} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
               <StatTile label={t('Sıfır bakiye')} value={data.total.zeroCount} />
@@ -477,8 +480,14 @@ export function StockLevelsPage() {
             </Alert>
           )}
           {rows.length === 0 ? (
-            filtered ? (
-              <EmptyState title={critical === '1' ? t('Kritik seviyenin altında ürün yok') : t('Süzgeçlere uyan ürün yok')} text={t('Süzgeçleri değiştirin ya da aramayı temizleyin.')} />
+            critical === '1' ? (
+              <EmptyCritical
+                coverage={data.total}
+                filtered={!!(validWarehouse || categoryId || q.trim() || hideZero === '1')}
+                fallback={{ title: t('Kritik seviyenin altında ürün yok'), text: t('Süzgeçleri değiştirin ya da aramayı temizleyin.') }}
+              />
+            ) : filtered ? (
+              <EmptyState title={t('Süzgeçlere uyan ürün yok')} text={t('Süzgeçleri değiştirin ya da aramayı temizleyin.')} />
             ) : (
               <EmptyState
                 title={t('Henüz stokta izlenen ürün yok')}

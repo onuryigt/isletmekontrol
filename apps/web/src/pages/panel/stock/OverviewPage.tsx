@@ -10,6 +10,7 @@ import { Meter, SectionCard, StatTile, StatusBadge } from '../../../components/u
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { fmtQty, productPath, STOCK_PATHS, stockQs, useStockOverview } from '../../../lib/stock';
 import { useLots } from '../../../lib/stock-lots';
+import { coverageState, EmptyCriticalInline, missingNote } from './criticalCoverage';
 import { BranchSelect, Filters, numCell, useStockScope } from './common';
 import { signedQty } from './MovementsPage';
 import { t } from '../../../i18n';
@@ -21,6 +22,8 @@ export function StockOverviewPage() {
   const lots = useLots({ branchId: scope.branchId || undefined, state: 'SOON' });
   const expiry = lots.data?.summary;
   const data = overview.data;
+  // Seviyesi eksik ürün varken "hepsi yeterli" denmez.
+  const allEnough = !!data && ['full', 'unknown'].includes(coverageState(data));
   const branchQs = stockQs({ sube: scope.branchId });
   const wasteTrend = data ? data.wasteWeek.cost - data.wasteWeek.previousCost : 0;
   const maxBranchValue = Math.max(1, ...(data?.branches ?? []).map((b) => b.stockValue));
@@ -96,7 +99,7 @@ export function StockOverviewPage() {
               <StatTile label={t('Stok değeri')} value={fmtMoney(data.stockValue)} note={data.unpricedCount > 0 ? t('{unpricedCount} ürünün alış fiyatı yok', { unpricedCount: data.unpricedCount }) : t('Son alış fiyatıyla')} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label={t('Kritik seviyede')} value={data.criticalCount} trend={data.criticalCount > 0 ? 'bad' : 'good'} change={data.criticalCount > 0 ? t('Sipariş gerekli') : t('Hepsi yeterli')} />
+              <StatTile label={t('Kritik seviyede')} value={data.criticalCount} trend={data.criticalCount > 0 ? 'bad' : allEnough ? 'good' : 'neutral'} change={data.criticalCount > 0 ? t('Sipariş gerekli') : allEnough ? t('Hepsi yeterli') : undefined} note={missingNote(data)} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
               <StatTile
@@ -123,9 +126,7 @@ export function StockOverviewPage() {
                 }
               >
                 {data.critical.length === 0 ? (
-                  <Typography variant="body2" color="text.secondary">
-                    {t('Kritik seviyenin altında ürün yok. Kritik seviye ürün kartında tanımlanır.')}
-                  </Typography>
+                  <EmptyCriticalInline coverage={data} />
                 ) : (
                   <Stack spacing={1.25}>
                     {data.critical.map((c) => (

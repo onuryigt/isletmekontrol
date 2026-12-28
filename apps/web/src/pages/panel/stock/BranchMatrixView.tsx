@@ -14,14 +14,15 @@ import { useAccountMutation, useAccountQuery } from '../../../lib/queries';
 import { fmtQty, parseQty, productPath, showQty, stockQs } from '../../../lib/stock';
 import { REQUEST_INVALIDATE, REQUEST_PATH } from '../../../lib/stockRequests';
 import { ExportButtons, numCell, QtyField, useUrlParam } from './common';
-import { type MatrixCell, type MatrixFilter, type MatrixRow, STATUS_TEXT, useStockMatrix } from './levels2';
+import { type MatrixCell, type MatrixFilter, type MatrixRow, statusText, useStockMatrix } from './levels2';
+import { EmptyCritical, missingNote } from './criticalCoverage';
 import { t } from '../../../i18n';
 
 const COLOR: Record<MatrixCell['status'], string | undefined> = { CRITICAL: 'error.main', OVER: 'warning.dark', OK: undefined, NONE: 'text.disabled' };
 
 function cellLabel(row: MatrixRow, branch: string, c: MatrixCell) {
   const u = row.unit.abbreviation;
-  const parts = [`${row.name}, ${branch}: ${c.status === 'NONE' ? t('hareket yok') : showQty(c.quantity, row.unit, row.displayUnit)}`, t(STATUS_TEXT[c.status])];
+  const parts = [`${row.name}, ${branch}: ${c.status === 'NONE' ? t('hareket yok') : showQty(c.quantity, row.unit, row.displayUnit)}`, t(statusText(c.status, c.criticalLevel))];
   if (c.criticalLevel !== null) parts.push(t('kritik {miktar}', { miktar: `${fmtQty(c.criticalLevel)} ${u}` }));
   if (c.maxLevel !== null) parts.push(t('azami {miktar}', { miktar: `${fmtQty(c.maxLevel)} ${u}` }));
   if (c.overridden) parts.push(t('şubeye özel seviye'));
@@ -148,7 +149,7 @@ export function BranchMatrixView({ filter: base, filtered: narrowed }: { filter:
       {picker && <Box sx={{ mb: 2 }}>{picker}</Box>}
       <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(3, 1fr)' }, mb: 2 }}>
         <StatTile label={t('Ürün')} value={data.total.count} />
-        <StatTile label={t('Kritik ürün')} value={data.total.criticalProducts} trend={data.total.criticalProducts > 0 ? 'bad' : 'neutral'} />
+        <StatTile label={t('Kritik ürün')} value={data.total.criticalProducts} trend={data.total.criticalProducts > 0 ? 'bad' : 'neutral'} note={missingNote(data.total)} />
         <StatTile label={t('Kritik hücre')} value={data.total.criticalCells} note={t('Ürün × şube')} />
       </Box>
       <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'flex-start', sm: 'center' }} spacing={1} sx={{ mb: 1 }}>
@@ -157,7 +158,9 @@ export function BranchMatrixView({ filter: base, filtered: narrowed }: { filter:
         </Typography>
         <ExportButtons path={`/stock/levels/matrix/export${stockQs(filter)}`} name="sube-stok-matrisi" disabled={data.items.length === 0} />
       </Stack>
-      {data.items.length === 0 ? (
+      {data.items.length === 0 && base.critical ? (
+        <EmptyCritical coverage={data.total} filtered={!!(base.categoryId || base.q || archived)} fallback={{ title: t('Süzgeçlere uyan ürün yok'), text: t('Süzgeçleri değiştirin ya da aramayı temizleyin.') }} />
+      ) : data.items.length === 0 ? (
         <EmptyState title={filtered ? t('Süzgeçlere uyan ürün yok') : t('Henüz stokta izlenen ürün yok')} text={filtered ? t('Süzgeçleri değiştirin ya da aramayı temizleyin.') : t('Ürün kartı ekleyip stok girişi yapınca şube miktarları burada görünür.')} />
       ) : (
         <TableContainer component={Card} sx={{ maxHeight: '70vh' }}>

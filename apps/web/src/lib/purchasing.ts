@@ -7,7 +7,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
 import { ApiError } from '../api/client';
 import { useSession } from './session';
-import { STOCK_INVALIDATE, stockQs } from './stock';
+import { type LevelCoverage, STOCK_INVALIDATE, stockQs } from './stock';
 import { numberFormat, t, tx } from '../i18n';
 import { readQuantity } from './numberInput';
 
@@ -276,7 +276,7 @@ export interface SuggestionGroup {
   belowMinimum: boolean;
 }
 
-export interface SuggestionList {
+export interface SuggestionList extends LevelCoverage {
   warehouse: { id: string; name: string };
   branch: { id: string; name: string };
   today: string;
