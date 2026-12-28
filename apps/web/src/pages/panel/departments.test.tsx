@@ -1,5 +1,5 @@
 /** Çalışma bölümleri: tanım, girişten sonra seçim, kayıtta düzeltme ve bölüm bazında saat. */
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
@@ -119,5 +119,31 @@ it('yönetici yalnız bölümü değiştirince neden istenmez, saat gönderilmez
   await userEvent.click(await screen.findByRole('option', { name: 'Mutfak' }));
   await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
   await waitFor(() => expect(api.find('PATCH', '/attendance/r1')).toHaveLength(1));
-  expect(api.find('PATCH', '/attendance/r1')[0].body).toEqual({ departmentId: KITCHEN, note: null });
+  expect(api.find('PATCH', '/attendance/r1')[0].body).toEqual({ departmentId: KITCHEN });
+});
+
+it('yönetici düzeltmesi: dolu not silinirse null gider; açık kayıtta boş çıkış gönderilmez', async () => {
+  const a = ownerAccess();
+  const { api } = renderApp('/panel/giris-cikis', {
+    ...signedIn,
+    routes: {
+      ...signedInRoutes(a),
+      'GET /attendance': [rec(120, { departmentId: null, departmentName: null, note: 'Eski not', clockOutAt: null })],
+      'GET /attendance/missed': [],
+      'GET /attendance/breaks': [],
+      'GET /attendance-corrections': [],
+      'GET /departments': list,
+      'PATCH /attendance/r1': rec(120),
+    },
+  });
+  await userEvent.click(await screen.findByRole('button', { name: 'Ali Kaya kaydını düzenle' }));
+  const dialog = await screen.findByRole('dialog');
+  await userEvent.clear(within(dialog).getByRole('textbox', { name: 'Not' }));
+  fireEvent.change(within(dialog).getByLabelText(/^Giriş/), { target: { value: '03:03' } });
+  await userEvent.type(within(dialog).getByRole('textbox', { name: /Düzeltme nedeni/ }), 'Geç okuttu');
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+  await waitFor(() => expect(api.find('PATCH', '/attendance/r1')).toHaveLength(1));
+  const body = api.find('PATCH', '/attendance/r1')[0].body as Record<string, unknown>;
+  expect(body).toMatchObject({ note: null, reason: 'Geç okuttu', clockInAt: expect.any(String) });
+  expect(body).not.toHaveProperty('clockOutAt');
 });

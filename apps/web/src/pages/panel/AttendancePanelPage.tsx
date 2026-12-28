@@ -554,9 +554,12 @@ function RecordDialog(props: {
     if (!r && (!membershipId || !props.branches.some(b => b.id === branchId))) return;
     const { startsAt, endsAt } = shiftTimes(day, inTime, outTime || inTime);
     const body = {
-      ...(timesChanged ? { clockInAt: startsAt.toISOString(), clockOutAt: outTime ? endsAt.toISOString() : r ? null : undefined } : {}),
+      ...(timesChanged ? { clockInAt: startsAt.toISOString(),
+        // Açık kayıtta çıkış hâlâ boşsa gönderilmez: bu arada yapılan çıkış silinmesin.
+        clockOutAt: outTime ? endsAt.toISOString() : r && (r.clockOutAt || missing) ? null : undefined } : {}),
       ...(departmentId !== (r?.departmentId ?? '') ? { departmentId: departmentId || null } : {}),
-      note: note.trim() || (r ? null : undefined),
+      // Değişmeyen not gönderilmez: pencere açıkken başkasının yazdığı not silinmesin. Silinen not null gider.
+      ...(note.trim() !== (r?.note ?? '').trim() ? { note: note.trim() || null } : {}),
       // 41. aşama: düzeltme nedeni geçmişe yazılır (saat değişiyorsa zorunlu).
       reason: reason.trim() || undefined,
     };
