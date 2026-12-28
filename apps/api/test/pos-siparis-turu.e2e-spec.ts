@@ -55,6 +55,19 @@ describe('kendi sipariş türleri', () => {
     await k.kit.cmd(k.M(), off, { type: 'CANCEL_TICKET', reason: 'Yanlış adisyon' });
   });
 
+  it('misafir ve paket siparişi zorunlu türden muaftır; adisyon bunu söyler', async () => {
+    await settings({ orderTypes: ['Araca servis', 'Personel yemeği'], orderTypeRequired: true });
+    expect(await add((await open({})).ticket)).toMatchObject({ orderTypeExempt: false });
+    for (const channel of ['QR_ORDER', 'DELIVERY']) {
+      const t = await add((await open({})).ticket);
+      await k.db.query('UPDATE pos_tickets SET channel = $2 WHERE id = $1', [t.id, channel]);
+      const seen = (await k.M().get(`/pos/tickets/${t.id}`).expect(200)).body;
+      expect(seen).toMatchObject({ orderTypeExempt: true, typeName: null });
+      expect(seen).not.toHaveProperty('channel');
+      if (channel === 'QR_ORDER') expect((await cmd(seen, cash()).expect(200)).body.ticket).toMatchObject({ status: 'PAID', orderTypeExempt: true });
+    }
+  });
+
   it('raporda kendi adıyla görünür, iadesi de aynı türden düşer', async () => {
     let t = await add((await open({ typeName: 'Personel yemeği' })).ticket, k.items.kebap);
     t = (await cmd(t, cash()).expect(200)).body.ticket;
