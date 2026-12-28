@@ -1,5 +1,5 @@
 import type { LocalTicket } from './offline/runtime';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import type { Ticket } from '../../lib/pos';
@@ -68,13 +68,18 @@ it('tek adisyonda da notu Türkçe karakterlerle çevrimdışı arar', () => {
   expect(screen.getByText('Eşleşen adisyon yok.')).toBeVisible();
 });
 
+const fullPage = (last: Ticket) => [
+  ...Array.from({ length: 99 }, (_, i) => ({ ...base, id: 'ilk-' + i, number: 1000 + i })),
+  last,
+];
+
 it('sonraki sayfadaki yinelenen adisyonu ve açık masayı ayıklar, sonraki aramayı baştan yapar', async () => {
   const page = vi.fn().mockResolvedValueOnce({ tickets: [base, tickets[3], tickets[1]], count: 3 })
     .mockResolvedValueOnce({ tickets: [{ ...base, id: 'd', number: 92, customerName: 'Deniz' }], count: 1 });
-  render(<TicketsDrawer {...props} mode="OPEN" tickets={[base]} loadPage={page} />);
+  render(<TicketsDrawer {...props} mode="OPEN" tickets={fullPage(base)} loadPage={page} />);
   await userEvent.click(screen.getByRole('button', { name: 'Daha fazla göster' }));
-  expect(page).toHaveBeenCalledWith('', 'NEWEST', 99);
-  expect(buttons()).toHaveLength(2);
+  expect(page).toHaveBeenCalledWith('', 'NEWEST', 99, fullPage(base));
+  expect(buttons()).toHaveLength(101);
   search('Deniz');
   expect(await screen.findByText('Deniz')).toBeVisible();
   expect(page).toHaveBeenLastCalledWith('Deniz', 'NEWEST', 0);
@@ -120,15 +125,15 @@ it('sayfalar arasında yinelenen hesapta en yeni sürümün tutarını ve müşt
   const page = vi.fn().mockResolvedValueOnce({ tickets: [base, second], count: 100 })
     .mockResolvedValueOnce({ tickets: [tickets[1]], count: 1 });
   const resume = vi.fn();
-  render(<TicketsDrawer {...props} mode="OPEN" tickets={[first]} loadPage={page} onResume={resume} />);
+  render(<TicketsDrawer {...props} mode="OPEN" tickets={fullPage(first)} loadPage={page} onResume={resume} />);
   await userEvent.click(screen.getByRole('button', { name: 'Daha fazla göster' }));
   await userEvent.click(screen.getByRole('button', { name: 'Daha fazla göster' }));
-  expect(buttons()).toHaveLength(2);
+  expect(buttons()).toHaveLength(101);
   expect(page.mock.calls.map(args => args[2])).toEqual([99, 198]);
   expect(screen.getByText('Güncel masa')).toBeVisible();
   expect(screen.getByText('Güncel bahçe')).toBeVisible();
-  await userEvent.click(buttons()[0]);
-  await userEvent.click(buttons()[1]);
+  await userEvent.click(within(screen.getByText('Güncel masa').closest('li')!).getByRole('button'));
+  await userEvent.click(within(screen.getByText('Güncel bahçe').closest('li')!).getByRole('button'));
   expect(resume.mock.calls.map(([ticket]) => ticket.total)).toEqual([7500, 8500]);
 });
 
@@ -281,4 +286,22 @@ it('ilk sayfanın sınırı kayınca yerel adisyonu korur, açık hesabı saymaz
   expect(screen.queryByText('Salon 4')).toBeNull();
   expect(count).toHaveBeenLastCalledWith(199);
   expect(page.mock.calls.map(args => args[2])).toEqual([99, 0, 99, 198]);
+});
+
+it.each([1, 2, 5, 100])('ilk yüz hesaptan %i yerel kapanış biliniyorsa sonraki adisyon atlanmaz', async closed => {
+  const all = Array.from({ length: 150 }, (_, i) => ({
+    ...base, id: 'yerel-' + i, number: i + 1, customerName: 'Salon ' + (i + 1),
+  }));
+  const live = all.slice(closed);
+  const count = vi.fn();
+  const page = vi.fn(async (_q: string, _order: string, skip: number, previous: Ticket[] = []) => {
+    const rows = live.slice(skip, skip + 100);
+    return { tickets: rows, count: rows.length, previous };
+  });
+  render(<TicketsDrawer {...props} mode="OPEN" tickets={all.slice(closed, 100)} loadPage={page} onCompleteCount={count} />);
+  await userEvent.click(screen.getByRole('button', { name: 'Daha fazla göster' }));
+  expect(screen.queryByText('Salon 101')).toBeVisible();
+  expect(screen.queryByText('Salon 150')).toBeVisible();
+  expect(count).toHaveBeenLastCalledWith(live.length);
+  expect(page).toHaveBeenCalledTimes(1);
 });

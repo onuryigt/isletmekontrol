@@ -84,7 +84,12 @@ function TicketList({
     // İlk sayfayı satış ekranı yükler. Yerel hesaplar sunucudaki satır sırasına dahil değildir.
     if (open && !term && order === 'NEWEST' && skip === pageSize && !initial.length) {
       const first = (tickets ?? []).filter(row => !('localOnly' in row && row.localOnly));
-      if (first.length === pageSize) initial = first;
+      // Kesintide bu kasada kapananlar ilk yüzden düşer. Sayfa tümüyle
+      // boşaldığında da sunucunun yeni ilk satırından devam et.
+      if (first.length <= pageSize) {
+        initial = first;
+        skip = first.length;
+      }
     }
     let superseded = current?.superseded;
     setPage({ key, rows: initial, skip, more: true, busy: true, superseded });
