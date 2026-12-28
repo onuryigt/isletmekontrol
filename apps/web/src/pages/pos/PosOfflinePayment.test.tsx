@@ -1,3 +1,4 @@
+import { SyncEngine } from './offline/sync';
 import { openBasketTools } from './ticketPanelTestTools';
 /**
  * POS-10b: çevrimdışı nakit ödeme (docs/pos-cevrimdisi.md §8, §14, §15):
@@ -22,6 +23,42 @@ const indicator = (re: RegExp, timeout?: number) => screen.findByRole('button', 
 const wait = (ms: number) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
 
 describe('çevrimdışı nakit ödeme (POS-10b)', () => {
+  it('açılış yazılırken ikinci ürün adisyonun önüne geçmez', async () => {
+    const srv = offlineServer({ replay: true });
+    renderPos(srv, { signedIn: true });
+    const tea = await screen.findByRole('button', { name: /^Çay, ₺/ });
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const submit = SyncEngine.prototype.submit;
+    const order: string[] = [];
+    let opening = false;
+    const spy = vi.spyOn(SyncEngine.prototype, 'submit').mockImplementation(async function (this: SyncEngine, entry) {
+      if (entry.kind === 'OPEN') {
+        opening = true;
+        await gate;
+      }
+      order.push(entry.cmd?.type ?? entry.kind);
+      return submit.call(this, entry);
+    });
+    try {
+      srv.net.down = true;
+      await userEvent.click(tea);
+      await waitFor(() => expect(opening).toBe(true));
+      await userEvent.click(screen.getByRole('button', { name: /^Tost, ₺/ }));
+      await act(async () => { release(); });
+      await waitFor(() => expect(order).toHaveLength(3));
+      expect(order).toEqual(['OPEN', 'ADD_ITEM', 'ADD_ITEM']);
+      await waitFor(() => expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺75,00'));
+      srv.net.down = false;
+      await waitFor(() => expect(srv.applied.filter(c => c.type === 'ADD_ITEM')).toHaveLength(2));
+      expect(srv.tickets.size).toBe(1);
+      expect([...srv.tickets.values()][0].total).toBe(7500);
+    } finally {
+      release();
+      spy.mockRestore();
+    }
+  });
+
   it.each(['yanıt', 'kesinti'])('kapanan satış ekranı geç gelen listeyle kasadaki kopyaya dokunmaz (%s)', async kind => {
     const srv = offlineServer({ ticketOwner: 'm-ayse', replay: true, allowCash: true, drawerOpen: true });
     const send = srv.fetchImpl;

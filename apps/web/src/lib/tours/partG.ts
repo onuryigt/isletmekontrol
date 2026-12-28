@@ -31,11 +31,11 @@ export const PART_G_TOURS: TourDef[] = [
     ],
   },
   {
-    key: 'g-urun-etiketleri', path: POS6_PATHS.labels, title: tx('Ürün etiketleri'), section: tx('POS ayarları'),
+    key: 'g-urun-etiketleri', path: POS6_PATHS.labels, title: tx('Barkod etiketleri'), section: tx('POS ayarları'),
     permission: 'POS_MANAGE',
     summary: tx('Barkod ve fiyat etiketlerini PDF olarak indirin ya da etiket yazıcısından basın.'),
     steps: [
-      { target: TITLE, title: tx('Ürün etiketleri'), text: tx('Satış kataloğundaki ürünler için barkodlu fiyat etiketi hazırlayın.') },
+      { target: TITLE, title: tx('Barkod etiketleri'), text: tx('Satış kataloğundaki ürünler için barkodlu fiyat etiketi hazırlayın.') },
       { target: anchor('g-urun-etiket-bolum'), optional: true, title: tx('Ölçü ve alanlar'), text: tx('A4 (3 × 8) ya da 60 × 40 mm ölçüsünü seçin; etikette ad, KDV dahil fiyat, birim fiyat ve barkodun görünüp görünmeyeceğini işaretleyin.') },
       { target: anchor('g-urun-etiket-degisen'), optional: true, title: tx('Ürünleri seçin'), text: tx('Fiyatı değişenleri tek düğmeyle seçin, ürün arayın ya da barkod listesi yapıştırın. Seçilen ürünlerin adedini satırdan değiştirin.') },
       { target: anchor('g-urun-etiket-pdf'), optional: true, title: tx('İndirin ya da yazdırın'), text: tx('PDF indirin ya da bir etiket yazıcısı seçip etkin şablonla yazdırın. Bir seferde en çok 500 ürün ve 1000 etiket seçilebilir.') },
@@ -60,6 +60,34 @@ export const PART_G_TOURS: TourDef[] = [
       { target: anchor('g-mutfak-rapor-urunler'), optional: true, title: tx('Ürünler'), text: tx('Her ürünün kalem sayısı, ortalama ve en uzun hazırlama süresi (saniye) ve geciken kalem sayısı.') },
       { target: anchor('g-mutfak-rapor-istasyonlar'), optional: true, title: tx('İstasyonlar'), text: tx('Aynı ölçüler mutfak istasyonu bazında; yavaşlayan istasyonu buradan görürsünüz.') },
       { target: anchor('g-mutfak-rapor-cagrilar'), optional: true, title: tx('Garson çağrıları'), text: tx('Çağrı sayısı, yanıtlanan çağrı ve ortalama yanıt süresi; şube toplamı ve istek türüne göre.') },
+    ],
+  },
+  {
+    key: 'g-gelir-merkezleri', path: POS_PATHS.revenueCenters, title: tx('Gelir merkezleri'), section: tx('POS ayarları'),
+    permission: 'POS_MANAGE',
+    summary: tx('Bar, bahçe gibi satış yerlerinin gelirini ayrı izleme.'),
+    steps: [
+      { target: PRIMARY, optional: true, title: tx('Yeni gelir merkezi'), text: tx('Ad verip bu merkeze yazılacak salon bölümlerini ve cihazları seçin.') },
+      { target: anchor('g-gelir-merkezleri'), optional: true, title: tx('Merkezler'), text: tx('Masadaki satış bölümün merkezine, masasız satış cihazın merkezine yazılır. Değişiklik yalnız yeni adisyonları etkiler.') },
+    ],
+  },
+  {
+    key: 'g-urun-onerileri', path: POS_PATHS.itemProposals, title: tx('Ürün önerileri'), section: tx('POS ayarları'),
+    permission: 'POS_MANAGE',
+    summary: tx('Şubenin merkeze ürün önermesi, merkezin onaylaması ya da reddetmesi.'),
+    steps: [
+      { target: PRIMARY, optional: true, title: tx('Ürün öner'), text: tx('Ürünün adını ve fiyatını yazıp merkeze gönderin. Onaylanana kadar ürün satışta görünmez.') },
+      { target: anchor('g-urun-onerileri'), optional: true, title: tx('Öneriler'), text: tx('Merkez öneriyi düzeltip onaylar ya da sebep yazıp reddeder. Karar şubeye bildirilir.') },
+    ],
+  },
+  {
+    key: 'g-nakit-siniri', path: POS_PATHS.cashLimits, title: tx('Nakit sınırı'), section: tx('POS ayarları'),
+    anyOf: ['POS_MANAGE', 'POS_REPORTS_VIEW'],
+    summary: tx('Tek işlemde alınan ve kasada biriken nakde sınır koyma, sınırı aşanları görme.'),
+    steps: [
+      { target: anchor('g-nakit-isletme'), optional: true, title: tx('İşletme geneli'), text: tx('Buradaki sınır, kendi sınırı olmayan bütün şubelerde geçer. Uyarabilir ya da nakit almayı engelleyebilir.') },
+      { target: anchor('g-nakit-subeler'), optional: true, title: tx('Şubeler'), text: tx('Bir şubeye kendi sınırını verebilir ya da o şubede sınırı kapatabilirsiniz.') },
+      { target: anchor('g-nakit-asim'), optional: true, title: tx('Sınırı aşan nakit'), text: tx('Uyarıya rağmen ya da bağlantı yokken sınırın üstünde alınan nakit burada listelenir.') },
     ],
   },
   {

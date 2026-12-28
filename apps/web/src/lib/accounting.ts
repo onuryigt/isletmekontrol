@@ -5,6 +5,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
 import { useSession } from './session';
+import { readKurus } from './numberInput';
 import { t as translate, tx } from '../i18n';
 
 export const ACCOUNTING_INVALIDATE = ['accounting-periods', 'accounting-period', 'accounting-preview', 'accounting-maps', 'accounting-journal', 'fixed-assets', 'fixed-asset', 'fixed-asset-lines'];
@@ -259,11 +260,8 @@ export const useAssetLines = (businessId: string | undefined, q: string, enabled
 
 /** "12,50" ya da "1.250,75" → kuruş; boş ya da hatalıysa null. */
 export function parseMoney(text: string): number | null {
-  const t = text.trim().replace(/\s/g, '').replace(/₺/g, '');
-  if (!t) return null;
-  const norm = t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t;
-  if (!/^\d+(\.\d{1,2})?$/.test(norm)) return null;
-  return Math.round(Number(norm) * 100);
+  const kurus = readKurus(text);
+  return kurus === null || kurus < 0 ? null : kurus;
 }
 
 /** Ay başı ve bugün (yevmiye varsayılan aralığı: önceki ay). */

@@ -22,6 +22,7 @@ import {
   Radio,
   RadioGroup,
   Stack,
+  Switch,
   Tab,
   Table,
   TableBody,
@@ -51,6 +52,9 @@ import {
   RECALL_SOURCE_OPTIONS,
   type RecallDisposition,
   type RecallSource,
+  recallResult,
+  recallSource,
+  SPLIT_OPTION,
   useLot,
   useLots,
   useRecall,
@@ -70,9 +74,11 @@ import {
   RecallCounts,
   RecallSalesImpactCard,
   type RecallDetailX,
+  type RecallLotX,
   RecallDocuments,
   unconfirmedCountText,
 } from './LotsExtras';
+import { buildSplit, RecallChain, RecallNotices, RecallTasks, type SplitDraft, splitDraft, SplitEditor, splitLots } from './RecallFollowUp';
 import { t as translate } from '../../../i18n';
 
 const STATE_OPTIONS = [...LOT_STATE_OPTIONS.slice(0, 4), QUARANTINE_OPTION, ...LOT_STATE_OPTIONS.slice(4)];
@@ -112,12 +118,12 @@ function LotDialog({ id, onClose }: { id: string; onClose(): void }) {
             <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(4, 1fr)' } }}>
               <StatTile size="md" label={translate('Kalan')} value={`${fmtQty(d.lot.remaining)} ${d.lot.product.unit}`} />
               <StatTile size="md" label={translate('Toplam giren')} value={`${fmtQty(d.lot.received)} ${d.lot.product.unit}`} />
-              <StatTile size="md" label={translate('Son kullanma')} value={fmtDay(d.lot.expiryDate)} />
+              <StatTile size="md" label={translate('Son kullanma')} value={fmtDay(d.lot.expiryDate)} note={d.lot.expiryComputed ? translate('Raf ömründen hesaplandı') : undefined} />
               <StatTile size="md" label={translate('Depo')} value={d.lot.warehouse.name} note={d.lot.branch.name} />
             </Box>
             {d.recall && (
               <Alert severity="error">
-                {translate('Bu parti geri çağrıldı ({kaynak}): {gerekce}. Satış, transfer ve sayım çıkışları bu partiden düşmez.', { kaynak: d.recall.sourceLabel, gerekce: d.recall.reason })}
+                {translate('Bu parti geri çağrıldı ({kaynak}): {gerekce}. Satış, transfer ve sayım çıkışları bu partiden düşmez.', { kaynak: recallSource(d.recall), gerekce: d.recall.reason })}
               </Alert>
             )}
             {d.lot.quarantine && (
@@ -412,6 +418,9 @@ function OpenRecallDialog({ businessId, initial, onClose }: { businessId: string
   const [source, setSource] = useState<RecallSource>('SUPPLIER');
   const [reason, setReason] = useState('');
   const [responsibleName, setResponsible] = useState('');
+  const accepts = !!useRecalls({ businessId, status: 'OPEN' }).data?.acceptsSplit;
+  const [includeProduced, setIncludeProduced] = useState(false);
+  const [photoRequired, setPhotoRequired] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const save = useAccountMutation((api, body: Record<string, unknown>) => api.post<RecallDetailX>('/stock/recalls', body), LOTS_INVALIDATE);
   const submit = () => {
@@ -419,7 +428,7 @@ function OpenRecallDialog({ businessId, initial, onClose }: { businessId: string
     if (!lotNo) return setError(translate('Partiyi seçin.'));
     if (reason.trim().length < 3) return setError(translate('Gerekçeyi yazın (en az 3 karakter).'));
     setError(null);
-    save.mutate({ businessId, productId, lotNo, source, reason: reason.trim(), responsibleName: responsibleName.trim() || null }, { onSuccess: (r) => onClose(r.recall.id) });
+    save.mutate({ businessId, productId, lotNo, source, reason: reason.trim(), responsibleName: responsibleName.trim() || null, ...(accepts ? { includeProduced, photoRequired } : {}) }, { onSuccess: (r) => onClose(r.recall.id) });
   };
   return (
     <Dialog open onClose={() => onClose()} maxWidth="sm" fullWidth>
@@ -449,6 +458,15 @@ function OpenRecallDialog({ businessId, initial, onClose }: { businessId: string
           </TextField>
           <TextField size="small" label={translate('Gerekçe')} value={reason} onChange={(e) => setReason(e.target.value)} multiline minRows={2} required fullWidth slotProps={{ htmlInput: { maxLength: 500 } }} />
           <TextField size="small" label={translate('Sorumlu')} placeholder={translate('Boş bırakılırsa siz')} value={responsibleName} onChange={(e) => setResponsible(e.target.value)} fullWidth slotProps={{ htmlInput: { maxLength: 120 } }} />
+          {accepts && (
+            <Stack>
+              <FormControlLabel control={<Switch checked={includeProduced} onChange={(e) => setIncludeProduced(e.target.checked)} />} label={translate('Bu malzemeden üretilenler de kullanımdan çekilsin')} />
+              <Typography variant="caption" color="text.secondary">
+                {translate('Kapalıyken üretilen partiler yalnız listelenir; sonradan tek tek çekebilirsiniz.')}
+              </Typography>
+              <FormControlLabel control={<Switch checked={photoRequired} onChange={(e) => setPhotoRequired(e.target.checked)} />} label={translate('Kapatırken imha ya da iade fotoğrafı istensin')} />
+            </Stack>
+          )}
           <Alert severity="info">
             {translate('Başlatınca partinin bütün depolardaki ve transferle gittiği şubelerdeki kopyaları kullanımdan çekilir: satış, transfer ve sayım çıkışları bu partiden düşmez. Kapatmayı ikinci bir yetkili yapar.')}
           </Alert>
@@ -476,6 +494,21 @@ function RecallDialog({ id, onClose }: { id: string; onClose(): void }) {
   const d = q.data as RecallDetailX | undefined;
   const r = d?.recall;
   const countWarning = d ? unconfirmedCountText(d) : null;
+  const [split, setSplit] = useState<SplitDraft>({});
+  const [splitError, setSplitError] = useState<string | null>(null);
+  // Yapılacaklar ve üretim zinciri gelen sunucu bölmeyi de bilir.
+  const canSplit = !!d?.productionChain;
+  const openTasks = (d?.tasks ?? []).filter((x) => !x.done).length;
+  const outcome = (l: RecallLotX) =>
+    [l.wastedQuantity ? translate('imha {miktar}', { miktar: `${fmtQty(l.wastedQuantity)} ${l.product.unit}` }) : '', l.returnedQuantity ? translate('iade {miktar}', { miktar: `${fmtQty(l.returnedQuantity)} ${l.product.unit}` }) : ''].filter(Boolean).join(', ');
+  // Kapanıştaki imha ve iade de çıkış sayılır; "sonradan kullanıldı" gibi görünmesin.
+  const usedAfter = (l: RecallLotX) => Math.max(0, Math.round((l.usedAfterRecall - (l.wastedQuantity ?? 0) - (l.returnedQuantity ?? 0)) * 10000) / 10000);
+  const finish = () => {
+    const built = disposition === 'SPLIT' && d ? buildSplit(splitLots(d), split) : null;
+    setSplitError(built?.error ?? null);
+    if (built?.error) return;
+    close.mutate({ disposition, note: note.trim() || null, ...(built ? { split: built.split } : {}) }, { onSuccess: (res) => setCloseWarning(res.warning ?? null) });
+  };
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth>
       <DialogTitle>{r ? translate('Geri çağırma: {name} · {lotNo}', { name: r.product.name, lotNo: r.lotNo }) : translate('Geri çağırma')}</DialogTitle>
@@ -488,7 +521,7 @@ function RecallDialog({ id, onClose }: { id: string; onClose(): void }) {
           <Stack spacing={2}>
             <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
               <Chip size="small" color={r.status === 'OPEN' ? 'error' : 'default'} label={r.status === 'OPEN' ? translate('Sürüyor') : translate('Kapandı')} />
-              <Chip size="small" variant="outlined" label={r.sourceLabel} />
+              <Chip size="small" variant="outlined" label={recallSource(r)} />
             </Stack>
             <Typography variant="body2">
               <strong>{translate('Gerekçe:')}</strong> {r.reason}
@@ -499,13 +532,13 @@ function RecallDialog({ id, onClose }: { id: string; onClose(): void }) {
             </Typography>
             {r.dispositionLabel && (
               <Alert severity="success">
-                {r.dispositionLabel}
+                {recallResult(r)}
                 {r.disposedQuantity ? ` (${fmtQty(r.disposedQuantity)} ${r.product.unit})` : ''}
                 {r.closeNote ? `: ${r.closeNote}` : ''}
               </Alert>
             )}
             <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(3, 1fr)' } }}>
-              <StatTile size="md" label={translate('Kapsanan depo')} value={d.lots.length} />
+              <StatTile size="md" label={translate('Kapsanan depo')} value={new Set(d.lots.map((l) => l.warehouse.id)).size} />
               <StatTile size="md" label={translate('Şube')} value={d.branchCount} />
               <StatTile size="md" label={translate('Kalan miktar')} value={`${fmtQty(d.remaining)} ${r.product.unit}`} />
             </Box>
@@ -516,13 +549,13 @@ function RecallDialog({ id, onClose }: { id: string; onClose(): void }) {
               card={(l) => ({
                 label: `${l.branch.name} ${l.warehouse.name}`,
                 title: `${l.branch.name} · ${l.warehouse.name}`,
-                subtitle: l.transferred ? translate('Transferle gitti') : undefined,
-                amount: `${fmtQty(l.remaining)} ${r.product.unit}`,
+                subtitle: [l.produced && `${l.product.name} · ${l.lotNo}`, l.transferred && translate('Transferle gitti'), outcome(l)].filter(Boolean).join(' · ') || undefined,
+                amount: `${fmtQty(l.remaining)} ${l.product.unit}`,
                 amountLabel: translate('Kalan'),
-                tone: l.usedAfterRecall ? 'error' : undefined,
+                tone: usedAfter(l) ? 'error' : undefined,
                 fields: [
                   { label: translate('Son kullanma'), value: fmtDay(l.expiryDate) },
-                  { label: translate('Geri çağırmadan sonra çıkan'), value: l.usedAfterRecall ? `${fmtQty(l.usedAfterRecall)} ${r.product.unit}` : '–' },
+                  { label: translate('Geri çağırmadan sonra çıkan'), value: usedAfter(l) ? `${fmtQty(usedAfter(l))} ${l.product.unit}` : '–' },
                 ],
               })}
             >
@@ -543,6 +576,11 @@ function RecallDialog({ id, onClose }: { id: string; onClose(): void }) {
                     <TableRow key={l.id}>
                       <TableCell>
                         {l.branch.name} · {l.warehouse.name}
+                        {(l.produced || outcome(l)) && (
+                          <Typography variant="caption" color="text.secondary" display="block">
+                            {[l.produced && `${l.product.name} · ${l.lotNo}`, outcome(l)].filter(Boolean).join(' · ')}
+                          </Typography>
+                        )}
                         {l.transferred && (
                           <Typography variant="caption" color="text.secondary" display="block">
                             {translate('Transferle gitti')}
@@ -551,10 +589,10 @@ function RecallDialog({ id, onClose }: { id: string; onClose(): void }) {
                       </TableCell>
                       <TableCell>{fmtDay(l.expiryDate)}</TableCell>
                       <TableCell align="right" sx={numCell}>
-                        {fmtQty(l.remaining)} {r.product.unit}
+                        {fmtQty(l.remaining)} {l.product.unit}
                       </TableCell>
-                      <TableCell align="right" sx={{ ...numCell, display: { xs: 'none', sm: 'table-cell' }, color: l.usedAfterRecall ? 'error.main' : undefined }}>
-                        {l.usedAfterRecall ? `${fmtQty(l.usedAfterRecall)} ${r.product.unit}` : '–'}
+                      <TableCell align="right" sx={{ ...numCell, display: { xs: 'none', sm: 'table-cell' }, color: usedAfter(l) ? 'error.main' : undefined }}>
+                        {usedAfter(l) ? `${fmtQty(usedAfter(l))} ${l.product.unit}` : '–'}
                       </TableCell>
                     </TableRow>
                   ))}
@@ -568,7 +606,10 @@ function RecallDialog({ id, onClose }: { id: string; onClose(): void }) {
               </Alert>
             )}
             {d.salesImpact && <RecallSalesImpactCard impact={d.salesImpact} unit={r.product.unit} />}
+            <RecallChain recallId={id} detail={d} />
+            <RecallTasks recallId={id} detail={d} />
             <RecallCounts recallId={id} detail={d} />
+            <RecallNotices recallId={id} recall={r} />
             <RecallDocuments recallId={id} detail={d} />
             <PosBlocksSection blocks={d.posBlocks ?? []} />
             {d.menuItems.length > 0 && (
@@ -585,8 +626,16 @@ function RecallDialog({ id, onClose }: { id: string; onClose(): void }) {
             {r.status === 'OPEN' && r.canClose && closing && (
               <Box role="group" aria-label={translate('Kapatma')}>
                 <Typography variant="subtitle2">{translate('Kalan miktara ne yapıldı?')}</Typography>
-                <RadioGroup value={disposition} onChange={(e) => setDisposition(e.target.value as RecallDisposition)}>
-                  {DISPOSITION_OPTIONS.map((o) => (
+                <RadioGroup
+                  value={disposition}
+                  onChange={(e) => {
+                    const next = e.target.value as RecallDisposition;
+                    if (next === 'SPLIT') setSplit(splitDraft(d));
+                    setSplitError(null);
+                    setDisposition(next);
+                  }}
+                >
+                  {[...DISPOSITION_OPTIONS, ...(canSplit ? [SPLIT_OPTION] : [])].map((o) => (
                     <FormControlLabel
                       key={o.key}
                       value={o.key}
@@ -595,17 +644,33 @@ function RecallDialog({ id, onClose }: { id: string; onClose(): void }) {
                         <span>
                           {translate(o.label)}
                           <Typography variant="caption" color="text.secondary" display="block">
-                            {o.help}
+                            {translate(o.help)}
                           </Typography>
                         </span>
                       }
                     />
                   ))}
                 </RadioGroup>
+                {disposition === 'SPLIT' && <SplitEditor lots={splitLots(d)} draft={split} onChange={setSplit} />}
                 <TextField size="small" label={translate('Not')} value={note} onChange={(e) => setNote(e.target.value)} fullWidth sx={{ mt: 1 }} slotProps={{ htmlInput: { maxLength: 300 } }} />
                 {countWarning && (
                   <Alert severity="warning" sx={{ mt: 1 }}>
                     {countWarning}
+                  </Alert>
+                )}
+                {openTasks > 0 && (
+                  <Alert severity="warning" sx={{ mt: 1 }}>
+                    {translate('Bitmemiş {n} iş var. Yine de kapatabilirsiniz.', { n: openTasks })}
+                  </Alert>
+                )}
+                {r.photoRequired && disposition !== 'RELEASED' && !(d.documents ?? []).some((x) => x.mimeType.startsWith('image/')) && (
+                  <Alert severity="warning" sx={{ mt: 1 }}>
+                    {translate('Bu geri çağırmada fotoğraf isteniyor. Belgeler bölümünden imha ya da iade fotoğrafını ekleyin; PDF fotoğraf sayılmaz.')}
+                  </Alert>
+                )}
+                {splitError && (
+                  <Alert severity="error" sx={{ mt: 1 }}>
+                    {splitError}
                   </Alert>
                 )}
                 {close.error && <ErrorAlert error={close.error} />}
@@ -622,7 +687,7 @@ function RecallDialog({ id, onClose }: { id: string; onClose(): void }) {
           </Button>
         )}
         {r?.status === 'OPEN' && r.canClose && closing && (
-          <Button variant="contained" onClick={() => close.mutate({ disposition, note: note.trim() || null }, { onSuccess: (res) => setCloseWarning(res.warning ?? null) })} disabled={close.isPending}>
+          <Button variant="contained" onClick={finish} disabled={close.isPending}>
             {translate('Onayla ve kapat')}
           </Button>
         )}
@@ -669,11 +734,14 @@ function RecallsTab({ scope }: { scope: ReturnType<typeof useStockScope> }) {
           card={(r) => ({
             label: translate('{name} geri çağırması', { name: r.product.name }),
             title: r.product.name,
-            subtitle: `${translate('Parti {parti} · {n} depo', { parti: r.lotNo, n: r.lotCount })} · ${r.sourceLabel}`,
+            subtitle: `${translate('Parti {parti} · {n} depo', { parti: r.lotNo, n: r.lotCount })} · ${recallSource(r)}`,
             amount: r.remaining === null ? '–' : `${fmtQty(r.remaining)} ${r.product.unit}`,
             amountLabel: translate('Kalan'),
-            badge: <Chip size="small" color={r.status === 'OPEN' ? 'error' : 'default'} label={r.status === 'OPEN' ? translate('Sürüyor') : (r.dispositionLabel ?? translate('Kapandı'))} />,
-            fields: [{ label: translate('Açılış'), value: `${fmtDateTime(r.openedAt)} · ${r.openedByName}` }],
+            badge: <Chip size="small" color={r.status === 'OPEN' ? 'error' : 'default'} label={r.status === 'OPEN' ? translate('Sürüyor') : (recallResult(r) ?? translate('Kapandı'))} />,
+            fields: [
+              { label: translate('Açılış'), value: `${fmtDateTime(r.openedAt)} · ${r.openedByName}` },
+              ...(r.openTaskCount ? [{ label: translate('Yapılacaklar'), value: translate('{n} iş bekliyor', { n: r.openTaskCount }) }] : []),
+            ],
             onOpen: () => setOpen(r.id),
           })}
         >
@@ -699,7 +767,7 @@ function RecallsTab({ scope }: { scope: ReturnType<typeof useStockScope> }) {
                       {translate('Parti {parti} · {n} depo', { parti: r.lotNo, n: r.lotCount })}
                     </Typography>
                   </TableCell>
-                  <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{r.sourceLabel}</TableCell>
+                  <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{recallSource(r)}</TableCell>
                   <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
                     {fmtDateTime(r.openedAt)}
                     <Typography variant="caption" color="text.secondary" display="block">
@@ -707,7 +775,12 @@ function RecallsTab({ scope }: { scope: ReturnType<typeof useStockScope> }) {
                     </Typography>
                   </TableCell>
                   <TableCell>
-                    <Chip size="small" color={r.status === 'OPEN' ? 'error' : 'default'} label={r.status === 'OPEN' ? translate('Sürüyor') : (r.dispositionLabel ?? translate('Kapandı'))} />
+                    <Chip size="small" color={r.status === 'OPEN' ? 'error' : 'default'} label={r.status === 'OPEN' ? translate('Sürüyor') : (recallResult(r) ?? translate('Kapandı'))} />
+                    {!!r.openTaskCount && (
+                      <Typography variant="caption" color="text.secondary" display="block">
+                        {translate('{n} iş bekliyor', { n: r.openTaskCount })}
+                      </Typography>
+                    )}
                   </TableCell>
                   <TableCell align="right" sx={numCell}>
                     {r.remaining === null ? '–' : `${fmtQty(r.remaining)} ${r.product.unit}`}

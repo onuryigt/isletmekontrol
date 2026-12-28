@@ -138,6 +138,7 @@ import { CLOSING_READERS, FINANCE_READERS, OTHER_PAYMENT_READERS } from '../../l
 import { DEFINITION_READERS, LEDGER_READERS } from '../../lib/ledger';
 import { TREASURY_PATHS, TREASURY_READERS } from '../../lib/treasury';
 import { EBELGE_PATHS, EBELGE_READERS, LINE_MATCH_READERS } from '../../lib/ebelge';
+import { HQ_PERMS } from '../../lib/iletisim';
 import { LOYALTY_PATHS } from '../../lib/loyalty';
 import { INSPECTION_ANY, INSPECTION_PATHS, INSPECTION_REPORT } from '../../lib/inspections';
 import { STOCK_ALL, STOCK_ENTRY_READERS, STOCK_PATHS, STOCK_WASTE_READERS } from '../../lib/stock';
@@ -349,7 +350,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/panel/prim-paylasimi', label: 'Prim paylaşımı', icon: <VolunteerActivismIcon />, permission: 'BONUS_MANAGE', section: 'Ücret ve prim' },
       { to: '/panel/belge-onaylari', label: 'Belge onayları', icon: <HistoryEduIcon />, anyOf: ['DOC_ACK_MANAGE', 'DOC_ACK_VIEW'], section: 'İletişim' },
       { to: '/panel/duyurular', label: 'Duyurular', icon: <CampaignIcon />, permission: 'ANNOUNCEMENT_MANAGE', section: 'İletişim' },
-      { to: '/panel/sube-yazismalari', label: 'Şube yazışmaları', icon: <ForumIcon />, anyOf: ['ANNOUNCEMENT_MANAGE', 'TASK_MANAGE'], models: WITH_BRANCHES, section: 'İletişim', keywords: 'genel merkez şube mesaj yazışma talep okundu' },
+      { to: '/panel/sube-yazismalari', label: 'Şube yazışmaları', icon: <ForumIcon />, anyOf: HQ_PERMS, models: WITH_BRANCHES, section: 'İletişim', keywords: 'genel merkez şube mesaj yazışma talep okundu' },
       { to: '/panel/hatirlatmalar', label: 'Otomatik hatırlatmalar', icon: <NotificationsActiveIcon />, permission: 'BUSINESS_UPDATE', section: 'İletişim' },
     ],
   },
@@ -472,6 +473,7 @@ export const NAV_GROUPS: NavGroup[] = [
       // k-merkez: bütün şubelerin günlük özeti.
       { to: '/panel/raporlar/franchise-gunluk', label: 'Franchise günlük raporu', icon: <QueryStatsIcon />, permission: 'SALES_VIEW', models: WITH_BRANCHES, desc: 'Bütün şubelerin günlük özeti ve uyarılar', keywords: 'şube günlük özet genel merkez uyarı geçen hafta', section: 'Satış' },
       { to: '/panel/raporlar/dosyalar', label: 'Rapor dosyaları ve abonelikler', icon: <DownloadForOfflineIcon />, permission: 'SALES_VIEW', keywords: 'arka plan dışa aktarma excel csv indir e-posta abonelik özet gönderim', section: 'Satış' },
+      { to: '/panel/raporlar/gelen', label: 'Bana gelen raporlar', icon: <DownloadForOfflineIcon />, anyOf: ['SALES_VIEW', 'STOCK_VIEW'], keywords: 'e-posta abonelik dosya indir stok özeti', section: 'Satış' },
       { to: '/panel/calisma-saatleri', label: 'Çalışma saatleri', icon: <AvTimerIcon />, permission: 'REPORT_VIEW', section: 'Çalışan' },
       { to: '/panel/puantaj', label: 'Puantaj', icon: <TableIcon />, permission: 'REPORT_VIEW', section: 'Çalışan' },
       { to: '/panel/ik-karnesi', label: 'İK karnesi', icon: <GradingIcon />, permission: 'REPORT_VIEW', section: 'Çalışan' },

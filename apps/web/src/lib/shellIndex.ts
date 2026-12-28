@@ -97,6 +97,7 @@ interface ExtraPage {
 /** Menüde olmayan ama aranınca bulunması gereken alt sayfalar. */
 export const EXTRA_PAGES: ExtraPage[] = [
   { to: '/panel/gorevler/bugun', label: tx('Günün görevleri'), parent: '/panel/gorevler', permission: 'TASK_MANAGE' },
+  { to: '/panel/gorevler/takvim', label: tx('Görev takvimi'), parent: '/panel/gorevler', permission: 'TASK_MANAGE' },
   { to: '/panel/gorevler/rapor', label: tx('Görev raporu'), parent: '/panel/gorevler', permission: 'TASK_MANAGE' },
   { to: '/panel/gorevler/sablonlar', label: tx('Görev şablonları'), parent: '/panel/gorevler', permission: 'TASK_MANAGE' },
   { to: '/panel/giris-cikis/kiosk', label: tx('Kiosk cihazları'), parent: '/panel/giris-cikis', permission: 'ATTENDANCE_MANAGE', keywords: 'tablet qr' },

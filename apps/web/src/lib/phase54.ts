@@ -206,8 +206,8 @@ export function timingText(t: { firstReplyMinutes: number | null; waitingMinutes
   return null;
 }
 export const SUPPORT_FILE_ACCEPT = 'image/jpeg,image/png,image/webp,image/gif,application/pdf';
-export function useSupportLimitMb() {
-  const limits = useAccountQuery<{ supportFileMb: number }>('support-limits', '/support/limits');
+export function useSupportLimitMb(enabled = true) {
+  const limits = useAccountQuery<{ supportFileMb: number }>('support-limits', '/support/limits', enabled);
   return limits.data?.supportFileMb ?? 10;
 }
 

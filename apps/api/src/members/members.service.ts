@@ -19,6 +19,7 @@ import { lockRow } from '../db/row-lock';
 import { MAIL_SENDER, MailSender, sendsRealMail } from '../mail/mail';
 import { invitationMail } from '../mail/templates';
 import { settleCourierShifts, lockCourierShifts } from '../pos/delivery/courier-guard';
+import { PosEventsService } from '../pos/events.service';
 import { beginMemberChange, finishMemberChange } from '../pos/member-change';
 import { choosePin, endTillSessions, lockAccountPins, removeGivenPin, removeStaffPin, sellBranches } from '../pos/pin-assign';
 import { runPinTx } from '../pos/pin-queue';
@@ -62,6 +63,7 @@ export class MembersService {
     private readonly db: PrismaService,
     @Inject(MAIL_SENDER) private readonly mail: MailSender,
     private readonly personnelFiles: PersonnelFileStorage,
+    private readonly events: PosEventsService,
   ) {}
 
   /** Birimleri doğrular ve şubelerin işletmesini bulur. */
@@ -222,7 +224,7 @@ export class MembersService {
         }
       }
       // Kasada yetkisi artan kişi (`pin-authority`), başkasının verdiği PIN'le kalmaz; hesap sahibi olan da.
-      const gained = await finishMemberChange(tx, access, { ...change, shifts: disables ? [] : change.shifts });
+      const gained = await finishMemberChange(tx, access, { ...change, shifts: disables ? [] : change.shifts }, this.events);
       const after = await tx.membership.findUnique({
         where: { id: target.id },
         include: { role: { select: { id: true, name: true, isOwner: true } }, units: { select: { businessId: true, branchId: true, branch: { select: { businessId: true, archivedAt: true } } } }, user: { select: { email: true, fullName: true, tillAccountId: true } } },

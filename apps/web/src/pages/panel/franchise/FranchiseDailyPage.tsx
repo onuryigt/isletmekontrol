@@ -3,25 +3,29 @@
  * sayfada; geçen haftanın aynı günüyle kıyas ve uyarılar. Aynı özet e-posta
  * rapor aboneliğinde "Franchise günlük raporu" bölümüyle gönderilir.
  */
-import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
-import ChevronRightIcon from '@mui/icons-material/ChevronRight';
+import DownloadIcon from '@mui/icons-material/Download';
 import PrintIcon from '@mui/icons-material/Print';
-import { Alert, Button, Card, Chip, Grid, IconButton, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { Alert, Button, Card, Chip, Grid, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material';
+import { useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
-import { EmptyState, PageHeader } from '../../../components/common';
+import { EmptyState, ErrorAlert, PageHeader } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { StatTile } from '../../../components/ui';
 import { fmtDate, fmtMoney, fmtSignedPct } from '../../../lib/format';
-import { type DailyCurrencyTotal, type DailyRow, shiftDay, todayLocal, useFranchiseDaily } from '../../../lib/franchiseOffice';
+import { saveBlob } from '../../../lib/download';
+import { type DailyCurrencyTotal, type DailyPeriod, type DailyRow, franchiseDailyPath, useFranchiseDaily } from '../../../lib/franchiseOffice';
+import { useSession } from '../../../lib/session';
 import { currentLocale, t } from '../../../i18n';
+import { DailyCities } from './DailyCities';
+import { DailyPeriodPicker, periodOf } from './DailyPeriodPicker';
 
 // Eski yanıtta birim alanı yoksa TL. Açıkça null ise ortak birim yoktur.
 function amount(value: number | null, currency: string | null | undefined) {
   return value == null || currency === null ? '—' : fmtMoney(value, currency);
 }
 
-function currencySummary(part: DailyCurrencyTotal) {
+function currencySummary(part: DailyCurrencyTotal, previous: string) {
   const money = (value: number | null) => amount(value, part.currency);
   const fields = [
     [t('Fiş'), part.receipts.toLocaleString(currentLocale())],
@@ -30,7 +34,7 @@ function currencySummary(part: DailyCurrencyTotal) {
     [t('İkram'), money(part.treat)],
     [t('İptal|sayı'), part.cancelledCount.toLocaleString(currentLocale())],
     [t('İade'), part.returnCount.toLocaleString(currentLocale())],
-    [t('Geçen hafta'), money(part.prevNet)],
+    [previous, money(part.prevNet)],
     [t('Değişim'), fmtSignedPct(part.change)],
   ];
   return (
@@ -62,13 +66,40 @@ function Alerts({ r }: { r: DailyRow }) {
   );
 }
 
+function ExcelButton({ period, disabled }: { period: DailyPeriod; disabled: boolean }) {
+  const { api } = useSession();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const file = await api.download(franchiseDailyPath(period, true), `gunluk-rapor-${'day' in period ? period.day : `${period.from}-${period.to}`}.xlsx`);
+      saveBlob(file.blob, file.filename);
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <Button startIcon={<DownloadIcon />} disabled={busy || disabled} onClick={() => void run()}>{t('Excel')}</Button>
+      <ErrorAlert error={error} />
+    </>
+  );
+}
+
 export function FranchiseDailyPage() {
   const [params, setParams] = useSearchParams();
-  const yesterday = shiftDay(todayLocal(), -1);
-  const day = params.get('gun') ?? yesterday;
-  const setDay = (d: string) => setParams(new URLSearchParams({ gun: d }), { replace: true });
-  const q = useFranchiseDaily(day);
+  const period = periodOf(params);
+  const q = useFranchiseDaily(period);
   const r = q.data;
+  // Eski sunucu aralığı tanımaz ve `cities` göndermez: yalnız tek gün gösterilir.
+  const canRange = !!r?.cities;
+  const ranged = canRange && 'from' in period;
+  const setPeriod = (next: DailyPeriod) => setParams(new URLSearchParams('day' in next ? { gun: next.day } : { bas: next.from, bit: next.to }), { replace: true });
+  const previous = ranged ? t('Önceki dönem') : t('Geçen hafta');
   const mixed = !!r?.currencyTotals?.length;
   // Aynı şubede farklı birimler varsa tutarları ayrı satırlarda göster.
   const rows = (r?.rows ?? []).flatMap((row) =>
@@ -88,27 +119,24 @@ export function FranchiseDailyPage() {
         }
       />
       <Stack spacing={2}>
-        <Stack direction="row" spacing={1} alignItems="center" role="group" aria-label={t('Süzgeçler')}>
-          <IconButton aria-label={t('Önceki gün')} onClick={() => setDay(shiftDay(day, -1))}>
-            <ChevronLeftIcon />
-          </IconButton>
-          <TextField size="small" type="date" label={t('Gün')} value={day} onChange={(e) => e.target.value && setDay(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
-          <IconButton aria-label={t('Sonraki gün')} disabled={day >= todayLocal()} onClick={() => setDay(shiftDay(day, 1))}>
-            <ChevronRightIcon />
-          </IconButton>
+        <Stack className="no-print" direction="row" gap={1} flexWrap="wrap" alignItems="flex-start" role="group" aria-label={t('Süzgeçler')}>
+          <DailyPeriodPicker period={!canRange && r ? { day: r.day } : period} canRange={canRange || 'from' in period} onChange={setPeriod} />
+          {canRange && <ExcelButton key={franchiseDailyPath(period)} period={period} disabled={q.isFetching || !r.rows.length} />}
           <Button startIcon={<PrintIcon />} onClick={() => window.print()}>
             {t('Yazdır')}
           </Button>
         </Stack>
         {r && (
           <Typography variant="body2" color="text.secondary">
-            {fmtDate(r.day)} · {t('kıyas: {gun} (geçen haftanın aynı günü)', { gun: fmtDate(r.compareDay) })}
+            {ranged && r.from && r.to && r.compareFrom && r.compareTo
+              ? t('{bas} – {bit} ({n} gün) · kıyas: {bas2} – {bit2} (haftanın aynı günleri)', { bas: fmtDate(r.from), bit: fmtDate(r.to), n: r.days ?? 0, bas2: fmtDate(r.compareFrom), bit2: fmtDate(r.compareTo) })
+              : <>{fmtDate(r.day)} · {t('kıyas: {gun} (geçen haftanın aynı günü)', { gun: fmtDate(r.compareDay) })}</>}
           </Typography>
         )}
         {r && (
           <Grid container spacing={2}>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label={t('Ağ net cirosu')} value={amount(r.totals.net, r.currency)} change={fmtSignedPct(r.totals.change)} trend={r.totals.change === null ? 'neutral' : r.totals.change >= 0 ? 'good' : 'bad'} note={t('geçen haftanın aynı gününe göre')} />
+              <StatTile label={t('Ağ net cirosu')} value={amount(r.totals.net, r.currency)} change={fmtSignedPct(r.totals.change)} trend={r.totals.change === null ? 'neutral' : r.totals.change >= 0 ? 'good' : 'bad'} note={ranged ? t('önceki döneme göre') : t('geçen haftanın aynı gününe göre')} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
               <StatTile label={t('Fiş')} value={r.totals.receipts.toLocaleString(currentLocale())} note={t('Ortalama {tutar}', { tutar: amount(r.totals.avgBasket, r.currency) })} />
@@ -121,8 +149,11 @@ export function FranchiseDailyPage() {
             </Grid>
           </Grid>
         )}
-        {mixed && <Grid container spacing={2}>{r.currencyTotals.map(currencySummary)}</Grid>}
-        {r && r.alertCount > 0 && <Alert severity="warning">{t('{n} şubede dikkat edilecek bir durum var: satış yok, ciro geçen haftanın %30\'undan fazla altında ya da iptal oranı yüksek.', { n: r.alertCount })}</Alert>}
+        {mixed && <Grid container spacing={2}>{r.currencyTotals.map((part) => currencySummary(part, previous))}</Grid>}
+        {r && r.alertCount > 0 && <Alert severity="warning">{ranged
+          ? t('{n} şubede dikkat edilecek bir durum var: satış yok, ciro önceki dönemin çok altında ya da iptal oranı yüksek.', { n: r.alertCount })
+          : t('{n} şubede dikkat edilecek bir durum var: satış yok, ciro geçen haftanın %30\'undan fazla altında ya da iptal oranı yüksek.', { n: r.alertCount })}</Alert>}
+        {r?.cities && <DailyCities cities={r.cities} previous={previous} />}
         <ResponsiveTable
           label={t('Şube günlük özeti')}
           rows={rows}
@@ -142,7 +173,7 @@ export function FranchiseDailyPage() {
               { label: t('Ort. hesap'), value: amount(x.avgBasket, x.currency) },
               { label: t('İndirim'), value: amount(x.discount, x.currency) },
               { label: t('İkram'), value: amount(x.treat, x.currency) },
-              { label: t('Geçen hafta'), value: x.prevNet == null ? '—' : `${amount(x.prevNet, x.currency)} (${fmtSignedPct(x.change)})` },
+              { label: previous, value: x.prevNet == null ? '—' : `${amount(x.prevNet, x.currency)} (${fmtSignedPct(x.change)})` },
               { label: t('İptal / iade'), value: `${x.cancelledCount} / ${x.returnCount}` },
               { label: mixed && x.currency ? `${t('Pay')} · ${x.currency}` : t('Ağ payı'), value: share(x) },
               x.alerts.length ? { label: t('Uyarı'), value: <Alerts r={x} /> } : null,
@@ -163,15 +194,15 @@ export function FranchiseDailyPage() {
                   <TableCell align="right">{t('İkram')}</TableCell>
                   <TableCell align="right">{t('İptal|sayı')}</TableCell>
                   <TableCell align="right">{t('İade')}</TableCell>
-                  <TableCell align="right">{t('Geçen hafta')}</TableCell>
+                  <TableCell align="right">{previous}</TableCell>
                   <TableCell align="right">{t('Değişim')}</TableCell>
-                  <TableCell>{t('Uyarı')}</TableCell>
+                  <TableCell sx={{ minWidth: 180 }}>{t('Uyarı')}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
                 {rows.map((x) => (
                   <TableRow key={`${x.branchId}:${x.currency}`} hover>
-                    <TableCell>{mixed ? '—' : x.rank}</TableCell>
+                    <TableCell sx={{ minWidth: 0 }}>{mixed ? '—' : x.rank}</TableCell>
                     <TableCell>
                       {mixed || x.currencyTotals?.length ? branch(x) : x.branch}
                       <Typography variant="caption" display="block" color="text.secondary">
@@ -200,7 +231,7 @@ export function FranchiseDailyPage() {
                 ))}
                 {r && rows.length > 1 && (
                   <TableRow>
-                    <TableCell />
+                    <TableCell sx={{ minWidth: 0 }} />
                     <TableCell sx={{ fontWeight: 700 }}>{t('Toplam')}</TableCell>
                     <TableCell align="right" sx={{ fontWeight: 700 }}>
                       {amount(r.totals.net, r.currency)}

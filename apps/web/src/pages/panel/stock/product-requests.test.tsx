@@ -272,6 +272,24 @@ describe('onay ve sevk', () => {
     expect(within(done).getByText('Talepler: TLP-0002, TLP-0007')).toBeInTheDocument();
   });
 
+  it('talepten sevkiyat hazırlanır: plan gider, sonuç "sevk edildi" demez', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderPage('/', {
+      'GET /stock/product-requests': list(sample),
+      'GET /stock/transfers/targets': { items: [], financeActive: false, acceptsPreparing: true },
+      'POST /stock/product-requests/ship': { transfers: [{ transferId: 't-20', transferNo: 'TRF-0020', requests: [{ id: 'r-2', documentNo: 'TLP-0002' }] }] },
+    });
+    await user.click(within(await screen.findByRole('table', { name: 'Ürün talepleri' })).getByRole('checkbox', { name: 'TLP-0002 seç' }));
+    await user.click(screen.getByRole('button', { name: 'Sevk et (1)' }));
+    const dialog = await screen.findByRole('dialog', { name: '1 talebi sevk et' });
+    await user.click(await within(dialog).findByLabelText('Önce hazırla, sonra gönder'));
+    await user.type(within(dialog).getByLabelText('Güzergâh'), 'Avrupa yakası');
+    await user.click(within(dialog).getByRole('button', { name: 'Sevkiyatı hazırla' }));
+    const done = await screen.findByRole('dialog', { name: 'Sevkiyat hazırlandı' });
+    expect(within(done).getByText(/1 sevkiyat hazırlanıyor/)).toBeInTheDocument();
+    expect(api.find('POST', '/stock/product-requests/ship')[0].body).toMatchObject({ ids: ['r-2'], prepare: true, route: 'Avrupa yakası', sourceDecides: true });
+  });
+
   const approved = detail({
     id: 'r-2', documentNo: 'TLP-0002', status: 'APPROVED', statusLabel: 'Onaylandı', can: can({ ship: true }),
     lines: detail().lines.map((l, i) => ({ ...l, approvedQuantity: l.quantity, shippedQuantity: i ? 0 : 2, remaining: i ? 12 : 3 })),
@@ -318,6 +336,51 @@ describe('onay ve sevk', () => {
   });
 });
 
+describe('sevkte parti seçimi', () => {
+  it('seçilen parti satırla gider; son kullanması yakınsa onay ister ve seçimi korur', async () => {
+    const user = userEvent.setup({ delay: null });
+    const approved = detail({ id: 'r-2', documentNo: 'TLP-0002', status: 'APPROVED', statusLabel: 'Onaylandı', can: can({ ship: true }), lines: detail().lines.map((l) => ({ ...l, approvedQuantity: l.quantity, shippedQuantity: 0, remaining: 5 })) });
+    const warning = { productId: 'p-un', productName: 'Un', lotId: 'k-1', lotNo: 'E-1', expiryDate: '2026-12-16', daysLeft: 3, minDays: 6, quantity: 2 };
+    const base = baseRoutes(stockAccess());
+    const wh = base['GET /stock/warehouses'];
+    const { api } = renderPage('/', {
+      'GET /stock/warehouses': { ...wh, items: [...wh.items, { ...wh.items[0], id: WH_CENTER, name: 'Merkez depo' }] },
+      'GET /stock/product-requests': list(sample),
+      'GET /stock/product-requests/r-2': approved,
+      'GET /stock/transfers/targets': { items: [], financeActive: false, acceptsLots: true },
+      'GET /stock/products/lookup': { items: [{ id: 'p-un', name: 'Un', trackLots: true }, { id: 'p-sut', name: 'Süt', trackLots: false }], units: [] },
+      'GET /stock/transfers/lot-options': {
+        today: '2026-12-13', product: { id: 'p-un', name: 'Un', unit: 'g', trackLots: true, minShipDays: 6 },
+        items: [
+          { lotId: 'k-1', lotNo: 'E-1', expiryDate: '2026-12-16', daysLeft: 3, remaining: 9000, shortLife: true, blocked: null },
+          { lotId: 'k-2', lotNo: 'E-2', expiryDate: null, daysLeft: null, remaining: 10, shortLife: false, blocked: 'QUARANTINED' },
+        ],
+      },
+      'POST /stock/product-requests/ship': reply(409, { code: 'LOT_SHORT_LIFE', message: 'Yakın', lotWarnings: [warning] }),
+    });
+    const table = await screen.findByRole('table', { name: 'Ürün talepleri' });
+    await user.click(within(table).getByRole('checkbox', { name: 'TLP-0002 seç' }));
+    await user.click(screen.getByRole('button', { name: 'Sevk et (1)' }));
+    const dialog = await screen.findByRole('dialog', { name: '1 talebi sevk et' });
+    await user.click(within(dialog).getByRole('checkbox', { name: /Satır satır miktar gir/ }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Un: parti seç' }));
+    expect(within(dialog).queryByRole('button', { name: 'Süt: parti seç' })).toBeNull();
+    const first = await within(dialog).findByLabelText('E-1 partisinden sevk miktarı');
+    expect(within(dialog).getByLabelText('E-2 partisinden sevk miktarı')).toBeDisabled();
+    await user.type(first, '9');
+    expect(within(dialog).getByRole('button', { name: 'Sevk et' })).toBeDisabled();
+    await user.clear(first);
+    await user.type(first, '2');
+    await user.click(within(dialog).getByRole('button', { name: 'Sevk et' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Kontrol ettim, gönder' }));
+    await waitFor(() => expect(api.find('POST', '/stock/product-requests/ship')).toHaveLength(2));
+    const [a, b] = api.find('POST', '/stock/product-requests/ship').map((c) => c.body as { confirmShortLife: boolean; lines: { lots?: unknown }[] });
+    expect(a.confirmShortLife).toBe(false);
+    expect(a.lines[0].lots).toEqual([{ lotId: 'k-1', quantity: 2 }]);
+    expect(b).toEqual({ ...a, confirmShortLife: true });
+  });
+});
+
 describe('bekleyen talepler', () => {
   const demands: PendingDemandList = {
     items: [
@@ -352,5 +415,32 @@ describe('bekleyen talepler', () => {
     expect(within(requests).getByRole('checkbox', { name: 'TLP-0001 seç' })).toBeChecked();
     expect(within(requests).getByRole('checkbox', { name: 'TLP-0002 seç' })).toBeChecked();
     expect(screen.getByRole('button', { name: 'Sevk et (1)' })).toBeEnabled();
+  });
+
+  it('üç ondalıklı eksik miktar siparişe hazır gelir, belirsiz yazım nedenini söyler ve göndermez', async () => {
+    const user = userEvent.setup({ delay: null });
+    const un = { ...demands.items[0], supplyWarehouseId: WH_MAIN, unit: 'kg', shortage: 2.125, lastSupplierId: 's-1' };
+    const { api } = renderPage(`/?sekme=bekleyen&tedarik=${WH_MAIN}`, {
+      'GET /stock/product-requests': list(sample),
+      'GET /stock/product-requests/pending-demands': { ...demands, items: [un] },
+      'GET /purchasing/meta': { can: { manage: true }, suppliers: [{ id: 's-1', name: 'Değirmen', businessId: 'b', email: null, schedule: null }] },
+      'POST /purchasing/orders/from-stock-requests': { orders: [{ id: 'o-1', no: 'S-1' }] },
+    });
+    const open = await screen.findByRole('button', { name: 'Eksikten satın alma siparişi' });
+    await waitFor(() => expect(open).toBeEnabled());
+    await user.click(open);
+    const dialog = await screen.findByRole('dialog');
+    const field = within(dialog).getByRole('textbox', { name: 'Miktar (kg)' });
+    const send = within(dialog).getByRole('button', { name: 'Sipariş aç' });
+    expect(field).toHaveValue('2,125');
+    await user.clear(field);
+    await user.type(field, '2.125');
+    expect(send).toBeDisabled();
+    expect(field).toHaveAccessibleDescription(/2,125/);
+    await user.clear(field);
+    await user.type(field, '2,125');
+    await user.click(send);
+    await waitFor(() => expect(api.find('POST', '/purchasing/orders/from-stock-requests')).toHaveLength(1));
+    expect((api.find('POST', '/purchasing/orders/from-stock-requests')[0].body as { lines: unknown[] }).lines).toEqual([{ productId: 'p-un', supplierId: 's-1', quantity: 2.125 }]);
   });
 });

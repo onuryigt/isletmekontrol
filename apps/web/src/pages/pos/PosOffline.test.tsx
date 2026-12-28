@@ -291,7 +291,8 @@ describe('çevrimdışı satış (POS-10a)', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: /^Çakışma/ })).not.toBeInTheDocument());
     // Ekran yeni adisyona geçti: tost orada, kuyruk boş.
     expect(await screen.findByRole('heading', { name: `Adisyon #${moved.number}` })).toBeInTheDocument();
-    expect(within(lineList()).getByRole('button', { name: /^Tost, 1 adet/ })).toBeInTheDocument();
+    // Numara ürün satırından bir an önce görünebilir.
+    expect(await within(await screen.findByRole('list', { name: 'Kalemler' })).findByRole('button', { name: /^Tost, 1 adet/ })).toBeInTheDocument();
   });
 
   it('çakışmada "Vazgeç" onay ister ve eşitleme günlüğüne yazılır', async () => {

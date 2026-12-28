@@ -84,6 +84,8 @@ export interface SalesReport {
   offset: number;
   branchCount: number;
   generatedAt: string;
+  /** Menü kârlılığı: maliyet gösterilemiyorsa nedeni, gösteriliyorsa nasıl hesaplandığı. */
+  costInfo?: { state: string; text: string };
   columns: ReportCol[];
   rows: ReportRow[];
   totals?: ReportRow | null;
@@ -97,10 +99,10 @@ export interface SalesReport {
   basis?: string;
   /** Kapatma turu (37): ortalamadan hariç tutulan ödeme türleri ve fişler (ayar açıksa). */
   averageExcluded?: string[];
+  appliedUnits?: { regions: string[]; formats: string[]; excluded: string[] };
 }
 
 export interface CatalogEntry {
-  exportFormats?: string[];
   slug: string;
   title: string;
   group: string;
@@ -108,6 +110,8 @@ export interface CatalogEntry {
   filters: string[];
   paged?: boolean;
   hidden?: boolean;
+  /** Dosya türleri. Yoksa sunucu eskidir: bölge ve format süzgeci, şube çıkarma, sütun seçimi ve PDF yoktur. */
+  exportFormats?: ('csv' | 'xlsx' | 'pdf')[];
 }
 
 export interface ReportOptions {
@@ -125,6 +129,10 @@ export interface ReportOptions {
   methods: { value: string; label: string }[];
   /** d1c: seçenek raporlarının seçim grubu süzgeci (eski sunucuda yok). */
   optionGroups?: { value: string; label: string }[];
+  /** Kişinin görebildiği şubelerin bölgeleri, formatları ve kendileri (eski sunucuda yok). */
+  regions?: { value: string; label: string; parentId: string | null }[];
+  formats?: { value: string; label: string }[];
+  branches?: { value: string; label: string; business: string; archived: boolean }[];
 }
 
 export interface ReportGroup {
@@ -206,6 +214,9 @@ export function sortRows(rows: ReportRow[], key: string, dir: 'asc' | 'desc'): R
   });
 }
 
+/** Bölge, şube formatı ve rapordan çıkarılan şubeler. */
+export const BRANCH_FILTERS = ['regions', 'formats', 'excludeBranches'] as const;
+
 /** Sunucuya giden süzgeç adları; adres çubuğunda da aynı adlarla durur. */
 export const FILTER_PARAMS = [
   'from', 'to', 'from2', 'to2', 'day', 'day2', 'days', 'until', 'businessId', 'branchId', 'staff', 'category', 'product', 'products', 'groupId', 'device', 'channel', 'orderType', 'table', 'method', 'payState',
@@ -217,8 +228,11 @@ export const FILTER_PARAMS = [
   'treated', 'discounted', 'deleted', 'waste', 'unposted', 'approved', 'unknownKitchen', 'excludeStaff', 'includeBundle', 'archived', 'segment', 'platform', 'categories', 'methods', 'integrations', 'discountGroup', 'discountLabel', 'weekly',
   // rapor3: olağandışı ikram eşiği.
   'factor', 'minTreat',
+  // Şube ağı raporları: menü sütunları, şube sütunları, alış ya da satış faturası.
+  'bundle', 'byBranch', 'side',
   // Satışı bulma: tutar aralığı (kuruş) ve adisyonun özellikleri.
   ...SALE_SEARCH_PARAMS,
+  ...BRANCH_FILTERS,
 ] as const;
 
 export function reportQs(params: URLSearchParams | Record<string, string | undefined>): string {
@@ -228,6 +242,20 @@ export function reportQs(params: URLSearchParams | Record<string, string | undef
     if (v) out.set(key, v);
   }
   return out.toString();
+}
+
+/** Seçili sütunlar adreste `columns` olarak durur; yalnız dosyaya ve tabloya uygulanır, raporu yeniden hesaplatmaz. */
+export function withColumns(qs: string, columns: string | null): string {
+  if (!columns) return qs;
+  const out = new URLSearchParams(qs);
+  out.set('columns', columns);
+  return out.toString();
+}
+
+/** İlk sütun satırın adıdır, hep kalır. Dönemde olmayan seçili sütun atlanır. */
+export function visibleColumns(columns: ReportCol[], selected: string | null): ReportCol[] {
+  const keys = productKeys(selected);
+  return keys.length ? columns.filter((c, i) => i === 0 || keys.includes(c.key)) : columns;
 }
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -275,6 +303,7 @@ export const GROUP_BY: Record<string, Opt[]> = {
     { value: 'bank', label: tx('Bankaya göre') },
     { value: 'origin', label: tx('Ödeme kaynağına göre') },
     { value: 'section', label: tx('Bölüme göre') },
+    { value: 'revenueCenter', label: tx('Gelir merkezine göre') },
   ],
   'sell-counts': [
     { value: 'product', label: tx('Ürüne göre') },
@@ -387,6 +416,8 @@ export const DIMS: Opt[] = [
   { value: 'payment', label: tx('Ödeme tipi') },
   { value: 'channel', label: tx('Kanal') },
   { value: 'branch', label: tx('Şube') },
+  { value: 'section', label: tx('Bölüm') },
+  { value: 'revenueCenter', label: tx('Gelir merkezi') },
 ];
 
 export const MEASURES: Opt[] = [

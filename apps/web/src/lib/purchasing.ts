@@ -7,8 +7,9 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
 import { ApiError } from '../api/client';
 import { useSession } from './session';
-import { STOCK_INVALIDATE, stockQs } from './stock';
+import { type LevelCoverage, STOCK_INVALIDATE, stockQs } from './stock';
 import { numberFormat, t, tx } from '../i18n';
+import { readQuantity } from './numberInput';
 
 export type RequestStatus = 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'ORDERED' | 'CANCELLED';
 export type RequestFilter = RequestStatus | 'OPEN' | 'ALL';
@@ -56,6 +57,8 @@ export interface PurchasingMeta {
   can: { request: boolean; manage: boolean; receive: boolean; prices: boolean };
   /** Tedarikçi fiyat listesi ve kıyaslama (eski sunucuda yok). */
   acceptsSupplierPrices?: boolean;
+  /** Fatura satırını siparişe bağlama (eski sunucuda yok). */
+  acceptsInvoiceLinks?: boolean;
   /** Siparişi e-postayla gönderme; kapalıysa nedeni kişinin dilinde gelir (eski sunucuda yok). */
   orderMail?: { enabled: boolean; code: string | null; reason: string | null };
 }
@@ -275,7 +278,7 @@ export interface SuggestionGroup {
   belowMinimum: boolean;
 }
 
-export interface SuggestionList {
+export interface SuggestionList extends LevelCoverage {
   warehouse: { id: string; name: string };
   branch: { id: string; name: string };
   today: string;
@@ -520,7 +523,7 @@ function usePurchaseQuery<T>(name: string, path: string, enabled = true, keep = 
 
 type Scope = { businessId?: string; branchId?: string };
 
-export const usePurchasingMeta = () => usePurchaseQuery<PurchasingMeta>('purchasing-meta', '/purchasing/meta');
+export const usePurchasingMeta = (enabled = true) => usePurchaseQuery<PurchasingMeta>('purchasing-meta', '/purchasing/meta', enabled);
 export const usePurchaseRequests = (f: Scope & { status?: RequestFilter }, enabled = true) =>
   usePurchaseQuery<RequestList>('purchase-requests', `/purchasing/requests${stockQs(f)}`, enabled, true);
 export const usePurchaseOrders = (f: Scope & { status?: OrderFilter; supplierId?: string; q?: string; from?: string; to?: string }, enabled = true) =>
@@ -549,14 +552,8 @@ export const usePriceComparison = (f: { businessId?: string; supplierId?: string
  * Nokta binlik ayırıcıdır: "1.500" bin beş yüz mü bir buçuk mu belli olmadığı için geçersiz sayılır.
  */
 export function unitPriceOf(text: string): number | null {
-  let s = text.trim().replace(/\s/g, '');
-  if (s.includes(',')) {
-    if (!/^(\d+|\d{1,3}(\.\d{3})+),\d{1,6}$/.test(s)) return null;
-    s = s.replace(/\./g, '').replace(',', '.');
-  } else if (/^0*[1-9]\d*\.\d{3}$/.test(s)) return null;
-  if (!/^\d+(\.\d{1,6})?$/.test(s)) return null;
-  const kurus = Math.round(Number(s) * 1e6) / 1e4;
-  return kurus > 0 ? kurus : null;
+  const tl = readQuantity(text, 6);
+  return tl ? Math.round(tl * 1e6) / 1e4 : null;
 }
 
 /** 2,2 kuruş → "0,022"; en az iki basamak. */
