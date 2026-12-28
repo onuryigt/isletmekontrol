@@ -157,7 +157,7 @@ import { EmailVerifyBanner } from '../../components/EmailVerification';
 import { SetupNotice } from './FirstSteps';
 import { NotificationBell } from '../../components/NotificationBell';
 import { AssistantButton } from '../../components/assistant/AssistantButton';
-import { LanguageDirection, useLanguage } from '../../i18n';
+import { dateFormat, LanguageDirection, useLanguage } from '../../i18n';
 import { LanguageMenu, usePanelLanguageSync } from '../../components/shell/LanguageMenu';
 import { ConversationEstimate } from '../../components/shell/ConversationEstimate';
 import { AI_PATH } from '../../lib/ai';
@@ -839,6 +839,21 @@ function PanelShell({ pos }: { pos: boolean }) {
             }
           >
             {daysLeft === 0 ? t('Deneme süreniz bugün bitiyor.') : t('Deneme sürenizin bitmesine {n} gün var.', { n: daysLeft })} {t('Abone olursanız kalan deneme günleri kaybolmaz.')}
+          </Alert>
+        )}
+        {owner && access?.account.paymentDue && !onBillingPage && (
+          <Alert
+            severity="error"
+            square
+            action={
+              <Button color="inherit" size="small" component={NavLink} to="/panel/abonelik">
+                {t('Ödemeyi tamamla')}
+              </Button>
+            }
+          >
+            {access.account.paymentDue.until
+              ? t('Abonelik ödemeniz alınamadı. {tarih} tarihine kadar ödenmezse hesap salt okunur olur.', { tarih: dateFormat({ day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(access.account.paymentDue.until)) })
+              : t('Abonelik ödemeniz alınamadı. Kartınızı kontrol edip yeniden deneyin.')}
           </Alert>
         )}
         <EmailVerifyBanner />

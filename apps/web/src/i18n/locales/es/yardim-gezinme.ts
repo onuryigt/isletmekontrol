@@ -3,7 +3,11 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  '{email} adresine onay bağlantısı gönderdik. Bağlantıya tıklayınca adresiniz değişir ve doğrulanır.': 'Hemos enviado un enlace de confirmación a {email}. Al pulsarlo, su dirección se cambia y se verifica.',
   '{neden}; rehber ondan sonra başlar.': '{neden}; la guía empieza después.',
+  'Abonelik ödemeniz alınamadı. {tarih} tarihine kadar ödenmezse hesap salt okunur olur.': 'No se pudo cobrar su suscripción. Si no se paga antes del {tarih}, la cuenta quedará en solo lectura.',
+  'Abonelik ödemeniz alınamadı. Kartınızı kontrol edip yeniden deneyin.': 'No se pudo cobrar su suscripción. Revise su tarjeta e inténtelo de nuevo.',
+  'Adres yanlış mı? Değiştir': '¿Dirección incorrecta? Cambiar',
   'Adres|ağ': 'Dirección',
   'Ağ adresleri ve kapılar': 'Direcciones de red y puertos',
   'Ağdan bağlanan ödeme cihazının adresi ve kapısı cihazın kendi ekranında ya da kurulum belgesinde yazar.': 'La dirección y el puerto de un terminal de pago en red aparecen en su pantalla o en su documento de instalación.',
@@ -12,6 +16,7 @@ const dict: Dictionary = {
   'Bölüm ekleyip masaları yerleştirin. Masasız çalışıyorsanız bu adımı geçin; hızlı satış masa istemez.': 'Añada una zona y coloque las mesas. Si no trabaja con mesas, omita este paso; la venta rápida no las necesita.',
   'Bu aramaya uyan rehber yok.': 'Ninguna guía coincide con esta búsqueda.',
   'Bu sayfanın öbür rehberleri': 'Otras guías de esta página',
+  'Bütün işletmelerim': 'Todos mis negocios',
   'Destek hattı': 'Línea de soporte',
   'Firefox bildirimleri': 'Notificaciones de Firefox',
   'Fiş ve mutfak yazdırma. Yazıcı kartında başka kapı yazıyorsa o kapı.': 'Impresión de tickets y cocina. Si la ficha de la impresora indica otro puerto, use ese.',
@@ -27,11 +32,13 @@ const dict: Dictionary = {
   'Kasadan ağ yazıcısına': 'De la caja a la impresora de red',
   'Kasalardan ana kasaya': 'De las cajas a la caja principal',
   'Kasayı ve PIN\'i hazırlayın': 'Prepare la caja y el PIN',
+  'Kayıtlı olduğunuz başka bir işletmeye geçin.': 'Cambie a otro negocio al que pertenece.',
   'Kopyalanamadı. Metni tablodan seçip kopyalayın.': 'No se pudo copiar. Seleccione el texto de la tabla y cópielo.',
   'Liste kopyalandı.': 'Lista copiada.',
   'Listeyi kopyala': 'Copiar lista',
   'Masalarınızı yerleştirin': 'Coloque sus mesas',
   'Ödeme yöntemlerini seçin': 'Elija las formas de pago',
+  'Ödemeyi tamamla': 'Completar el pago',
   'Önce masa ekleyin': 'Añada primero una mesa',
   'Önce stok kartı açın': 'Cree primero un artículo de stock',
   'Önce ürün ekleyin': 'Añada primero un producto',
@@ -48,6 +55,7 @@ const dict: Dictionary = {
   'Ürünlerinizi ekleyin': 'Añada sus productos',
   'WhatsApp\'tan yazın': 'Escríbanos por WhatsApp',
   'Windows ve Edge bildirimleri': 'Notificaciones de Windows y Edge',
+  'Yanlış işletmede olabilirsiniz': 'Puede que esté en el negocio equivocado',
 };
 
 export default dict;

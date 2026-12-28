@@ -3,7 +3,11 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  '{email} adresine onay bağlantısı gönderdik. Bağlantıya tıklayınca adresiniz değişir ve doğrulanır.': 'أرسلنا رابط تأكيد إلى {email}. بالنقر عليه يتغيّر عنوانك ويتم التحقق منه.',
   '{neden}; rehber ondan sonra başlar.': '{neden}؛ يبدأ الدليل بعد ذلك.',
+  'Abonelik ödemeniz alınamadı. {tarih} tarihine kadar ödenmezse hesap salt okunur olur.': 'تعذّر تحصيل دفعة اشتراكك. إن لم تُدفع حتى {tarih} يصبح الحساب للقراءة فقط.',
+  'Abonelik ödemeniz alınamadı. Kartınızı kontrol edip yeniden deneyin.': 'تعذّر تحصيل دفعة اشتراكك. تحقق من بطاقتك وحاول مجددًا.',
+  'Adres yanlış mı? Değiştir': 'العنوان خاطئ؟ غيّره',
   'Adres|ağ': 'العنوان',
   'Ağ adresleri ve kapılar': 'عناوين الشبكة والمنافذ',
   'Ağdan bağlanan ödeme cihazının adresi ve kapısı cihazın kendi ekranında ya da kurulum belgesinde yazar.': 'يظهر عنوان جهاز الدفع المتصل بالشبكة ومنفذه على شاشة الجهاز أو في مستند التركيب.',
@@ -12,6 +16,7 @@ const dict: Dictionary = {
   'Bölüm ekleyip masaları yerleştirin. Masasız çalışıyorsanız bu adımı geçin; hızlı satış masa istemez.': 'أضف قسمًا ورتّب الطاولات. إن كنت تعمل دون طاولات فتجاوز هذه الخطوة؛ فالبيع السريع لا يحتاج إليها.',
   'Bu aramaya uyan rehber yok.': 'لا يوجد دليل يطابق هذا البحث.',
   'Bu sayfanın öbür rehberleri': 'أدلة أخرى لهذه الصفحة',
+  'Bütün işletmelerim': 'جميع منشآتي',
   'Destek hattı': 'خط الدعم',
   'Firefox bildirimleri': 'إشعارات فايرفوكس',
   'Fiş ve mutfak yazdırma. Yazıcı kartında başka kapı yazıyorsa o kapı.': 'طباعة الإيصالات والمطبخ. إن كان في بطاقة الطابعة منفذ آخر فاستخدمه.',
@@ -27,11 +32,13 @@ const dict: Dictionary = {
   'Kasadan ağ yazıcısına': 'من الصندوق إلى طابعة الشبكة',
   'Kasalardan ana kasaya': 'من الصناديق إلى الصندوق الرئيسي',
   'Kasayı ve PIN\'i hazırlayın': 'جهّز الصندوق ورمز PIN',
+  'Kayıtlı olduğunuz başka bir işletmeye geçin.': 'انتقل إلى منشأة أخرى أنت مسجّل فيها.',
   'Kopyalanamadı. Metni tablodan seçip kopyalayın.': 'تعذّر النسخ. حدد النص في الجدول وانسخه.',
   'Liste kopyalandı.': 'تم نسخ القائمة.',
   'Listeyi kopyala': 'نسخ القائمة',
   'Masalarınızı yerleştirin': 'رتّب طاولاتك',
   'Ödeme yöntemlerini seçin': 'اختر طرق الدفع',
+  'Ödemeyi tamamla': 'أكمل الدفع',
   'Önce masa ekleyin': 'أضف طاولة أولًا',
   'Önce stok kartı açın': 'أنشئ بطاقة مخزون أولًا',
   'Önce ürün ekleyin': 'أضف منتجًا أولًا',
@@ -48,6 +55,7 @@ const dict: Dictionary = {
   'Ürünlerinizi ekleyin': 'أضف منتجاتك',
   'WhatsApp\'tan yazın': 'راسلنا عبر واتساب',
   'Windows ve Edge bildirimleri': 'إشعارات ويندوز وإيدج',
+  'Yanlış işletmede olabilirsiniz': 'قد تكون في المنشأة الخطأ',
 };
 
 export default dict;
