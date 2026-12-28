@@ -1125,17 +1125,19 @@ export function SaleScreen({
   }, [lines, clearBlocked, tr]);
 
   const paidDone = useCallback(
-    (res: Ticket) => {
+    (res: Ticket, destination?: 'PIN' | 'QUICK' | 'TABLES') => {
       if (res.status !== 'PAID') return;
       setNotice(current => current?.sticky ? null : current);
-      setPaid(res);
+      setPaid(destination ? null : res);
       // POS-10b: kuyrukta kapanan adisyon: açık listelerden çıkar, masa yerelde boşalır.
       if (res.queuedClose) setOpenTickets((list) => list.filter((x) => x.id !== res.id));
       ticket.switchTo(null);
       setSelectedLineId(null);
       void loadOpen();
+      if (destination && (destination === 'PIN' || settings.afterPayment === 'PIN')) onLock();
+      else if (destination === 'TABLES') onFloor?.();
     },
-    [ticket, loadOpen],
+    [ticket, loadOpen, onLock, onFloor, settings.afterPayment],
   );
 
   // ---- POS-5: ödeme ----

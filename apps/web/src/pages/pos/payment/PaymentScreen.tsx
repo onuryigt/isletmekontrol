@@ -61,6 +61,8 @@ import { SplitPanel } from './SplitPanel';
 const displayColors = registerTokens('dark');
 
 export interface PaymentScreenProps {
+  buttons?: import('../../../lib/posFloor').PayButton[];
+  onButton?(button: import('../../../lib/posFloor').PayButton, method: Method): void;
   lineImage?(id: string): string | null | undefined;
   open: boolean;
   startSplit?: boolean;
@@ -650,6 +652,22 @@ export function PaymentScreen(p: PaymentScreenProps) {
                   )}
 
 
+                  {p.buttons?.length && p.onButton ? (
+                    <Stack direction="row" spacing={1} sx={{ overflowX: 'auto', py: 1, flexShrink: 0 }}>
+                      {p.buttons.map(button => {
+                        const pay = button.steps.find(s => s.type === 'PAY');
+                        const state = methods.find(s => s.method.id === pay?.paymentMethodId);
+                        if (!state || state.method.kind !== 'CASH') return null;
+                        return <Button key={button.name} variant="outlined"
+                          disabled={!p.online || !payable || !!state.disabled || p.suspended || !!tipCheck ||
+                            !!tip || !!a.pending || !!t?.split || intent.mode !== 'FULL' || intent.amount !== a.remaining}
+                          onClick={() => p.onButton?.(button, state.method)}
+                          sx={{ minHeight: 48, flexShrink: 0, maxWidth: '90%', overflowWrap: 'anywhere' }}>
+                          {button.name}
+                        </Button>;
+                      })}
+                    </Stack>
+                  ) : null}
                   {p.methods.length ? (
                     <Box ref={paymentButtons} role="group" aria-label="Ödeme yöntemleri" sx={{
                       position: keyboardOpen ? 'static' : 'sticky', bottom: 0, bgcolor: ds.surface, zIndex: 1, pt: 1, mt: 'auto',

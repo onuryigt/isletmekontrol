@@ -1,0 +1,144 @@
+import { Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { PayButton } from '../../../lib/posFloor';
+import type { Ticket } from '../../../lib/pos';
+import { fmtMoney } from '../../../lib/format';
+import { PaymentDialog, type PayConfirm } from '../PaymentDialog';
+import { useLanguage } from '../terminalLanguage';
+import { cashRoom } from './cashRoom';
+import { type Method, payErrorText } from './paymentModel';
+import { payButtonRun } from './payButtonRun';
+import { paymentDevice } from './paymentDevice';
+import type { PaymentDeps } from './usePayments';
+
+export type Destination = 'TABLES' | 'PIN' | 'QUICK';
+export type ButtonReceipt = { ticket: Ticket; paymentId?: string | null; queued?: boolean };
+export type ButtonChoice = { button: PayButton; method: Method; ticket: Ticket; cashier?: string };
+type Question = { text: string; resolve(ok: boolean): void };
+type Cash = { ticket: Ticket; resolve(confirm: PayConfirm | null): void };
+
+export function ButtonPayment({ choice, deps, valid, submit, done }: {
+  choice: ButtonChoice;
+  deps: PaymentDeps;
+  valid(ticket: Ticket): boolean;
+  submit(ticket: Ticket, confirm: PayConfirm, note?: string): Promise<ButtonReceipt | null>;
+  done(receipt: ButtonReceipt | null, go?: Destination): void;
+}) {
+  const { t } = useLanguage();
+  const [question, setQuestion] = useState<Question>();
+  const [cash, setCash] = useState<Cash>();
+  const latest = useRef({ deps, valid, submit, done });
+  latest.current = { deps, valid, submit, done };
+  const { button, method, ticket, cashier } = choice;
+  const active = useRef(false);
+  const cancel = useRef<(() => void) | undefined>(undefined);
+  const current = () => {
+    const d = latest.current.deps;
+    return active.current && d.cashierId === cashier && d.server?.id === ticket.id &&
+      d.online && !d.queue?.active && !d.queue?.hubCash && d.payAllowed && !d.readOnly &&
+      d.settings?.payButtons?.some(b => JSON.stringify(b) === JSON.stringify(button)) === true;
+  };
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; cancel.current?.(); };
+  }, []);
+  useEffect(() => {
+    if (!current() || (cash && !valid(cash.ticket))) cancel.current?.();
+  });
+  useEffect(() => {
+    let disposed = false;
+    let receipt: ButtonReceipt | null = null;
+    let go: Destination | undefined;
+    let changed = false;
+    const ask = (text: string) => new Promise<boolean>(resolve => {
+      cancel.current = () => resolve(false);
+      setQuestion({ text, resolve });
+    });
+    const run = payButtonRun(button, ticket, {
+      current: () => !disposed && current(),
+      async before(step, opened) {
+        const ops = latest.current.deps.ops;
+        const discount = step.type === 'DISCOUNT' ? ops?.discounts.find(x => x.id === step.discountId) : null;
+        if (step.type === 'DISCOUNT' && (!ops?.can.discount || !discount || discount.archived || discount.active === false ||
+            discount.scope === 'LINE' || discount.noteRequired || discount.restricted || opened.discount)) {
+          throw new Error(t('İndirim için adisyon işlemlerini kullanın.', 'Use ticket actions for this discount.'));
+        }
+        if (step.type === 'SERVICE_CHARGE' && (!ops || ops.policy.serviceChargeType === 'NONE' || opened.needsGuestCount)) {
+          throw new Error(t('Servis ücreti ayarlarını kontrol edin.', 'Check service charge settings.'));
+        }
+        const text = step.type === 'CONFIRM' ? step.text : step.type === 'DISCOUNT'
+          ? t('İndirim uygula', 'Apply discount') + ' · ' + discount?.name
+          : step.action === 'APPLY' ? t('Servis ücretini uygula', 'Apply service charge') : t('Servis ücretini kaldır', 'Remove service charge');
+        const accepted = await ask(text);
+        if (disposed) return null;
+        setQuestion(undefined);
+        if (!accepted || !current() || !latest.current.valid(opened)) return null;
+        if (step.type === 'CONFIRM') return opened;
+        const result = await latest.current.deps.run(step.type === 'DISCOUNT'
+          ? { type: 'DISCOUNT', discountId: step.discountId }
+          : { type: 'SERVICE_CHARGE', serviceCharge: step.action });
+        changed = true;
+        return result;
+      },
+      async pay(step, opened) {
+        const confirm = await new Promise<PayConfirm | null>(resolve => {
+          cancel.current = () => resolve(null);
+          setCash({ ticket: opened, resolve });
+        });
+        if (disposed || !confirm) return null;
+        if (!current() || !latest.current.valid(opened)) throw new Error(t('Adisyon değişti.', 'Ticket changed.'));
+        cancel.current = undefined;
+        setCash(undefined);
+        receipt = await latest.current.submit(opened, confirm, step.note);
+        return receipt;
+      },
+      async after(step, ticketId, paymentId) {
+        if (step.type === 'GO') { go = step.to; return true; }
+        return paymentDevice(latest.current.deps.api, step.type, { ticketId, paymentId, paymentMethodId: method.id }, t, false);
+      },
+    });
+    async function start() {
+      let message = '';
+      try {
+        const drawer = latest.current.deps.api.drawer;
+        if (drawer && !(await drawer.get<{ open: boolean }>('/drawers/status')).open) throw new Error(t('Kasa kapalı.', 'Register closed.'));
+        if (disposed) return;
+        if (!current() || !latest.current.valid(ticket)) throw new Error(t('Adisyon değişti.', 'Ticket changed.'));
+        const result = await run();
+        if (result === 'invalid' || result === 'changed') message = t('Adisyon değişti.', 'Ticket changed.');
+        if (receipt && result !== 'done') message = t('Ödemeyi tekrar almayın. Fişi ve çekmeceyi kontrol edin.', 'Do not collect again. Check the receipt and drawer.');
+      } catch (err) {
+        message = receipt ? t('Ödemeyi tekrar almayın. Fişi ve çekmeceyi kontrol edin.', 'Do not collect again. Check the receipt and drawer.') : payErrorText(err, t);
+      } finally {
+        if (!disposed && active.current) {
+          if (changed && !receipt) message += ' ' + t('Adisyon değişti. Önceki adımları kontrol edin.', 'Ticket changed. Review completed steps.');
+          latest.current.done(receipt, message ? undefined : go);
+          if (message) latest.current.deps.notify({ severity: 'warning', text: message, sticky: true });
+        }
+      }
+    }
+    // İlk bağlanmada denetim kipinin temizlediği kopya istek göndermesin.
+    void Promise.resolve().then(() => { if (!disposed) void start(); });
+    return () => { disposed = true; cancel.current?.(); };
+  }, [choice]);
+  if (cash) {
+    const amount = cash.ticket.total - cash.ticket.paidTotal;
+    return <PaymentDialog cashRoom={cashRoom(cash.ticket, deps.ops?.cashLimit, deps.online)}
+      step={{ ticket: cash.ticket, method, mode: 'FULL', amount, remaining: amount, tip: 0, confirm: true }}
+      onClose={() => cash.resolve(null)} onConfirm={async value => {
+        if (value.amount !== amount || value.mode !== 'FULL') throw new Error(t('Tam tutarı girin.', 'Enter the full amount.'));
+        cash.resolve(value);
+      }} />;
+  }
+  if (!question) return <Dialog open aria-label={button.name}>
+    <DialogContent role="status"><CircularProgress size={24} /> {button.name}</DialogContent>
+  </Dialog>;
+  return <Dialog open fullWidth maxWidth="xs" onClose={() => question.resolve(false)} aria-labelledby="button-confirm">
+    <DialogTitle id="button-confirm">{button.name}</DialogTitle>
+    <DialogContent>{question.text} · {fmtMoney((deps.server?.total ?? 0) - (deps.server?.paidTotal ?? 0))}</DialogContent>
+    <DialogActions>
+      <Button sx={{ minHeight: 48 }} onClick={() => question.resolve(false)}>{t('Vazgeç', 'Cancel')}</Button>
+      <Button sx={{ minHeight: 48 }} variant="contained" onClick={() => question.resolve(true)}>{t('Devam et', 'Continue')}</Button>
+    </DialogActions>
+  </Dialog>;
+}
