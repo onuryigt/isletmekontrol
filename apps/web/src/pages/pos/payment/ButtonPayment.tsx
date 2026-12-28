@@ -40,8 +40,9 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
   latest.current = { deps, valid, submit, done };
   const { button, method, ticket, cashier } = choice;
   const external = isExternalCard(method);
-  const needsHold = (d: PaymentDeps) => !!(d.queue?.onlineHold || d.queue?.shared);
-  const initialHold = useRef(needsHold(deps));
+  // İkinci kasa henüz ana kasadan yanıt almamışsa doğrudan kart onayına geçilmez.
+  const holdRoute = (d: PaymentDeps) => d.queue?.onlineHold ? 'online' : d.queue?.shared ? 'shared' : d.queue?.client ? 'waiting' : 'direct';
+  const initialHold = useRef(holdRoute(deps));
   const active = useRef(false);
   const checkRender = useRef<(() => void) | undefined>(undefined);
   // Bağlantı geri gelse bile önceki onayla cihaz işlemlerine devam etme.
@@ -51,7 +52,7 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
     const d = latest.current.deps;
     return active.current && !interrupted.current && d.cashierId === cashier && d.server?.id === ticket.id &&
       d.online && !d.queue?.active && !d.queue?.hubCash && d.payAllowed && !d.readOnly &&
-      (method.kind === 'CASH' || !d.hubOutdated) && (!external || initialHold.current === needsHold(d)) &&
+      (method.kind === 'CASH' || !d.hubOutdated) && (!external || initialHold.current === holdRoute(d)) &&
       d.methods.some(m => m.id === method.id && m.kind === method.kind && m.terminalType === method.terminalType &&
         buttonMethod(m, button.steps.some(s => s.type === 'DRAWER')) && isExternalCard(m) === external) &&
       d.settings?.payButtons?.some(b => JSON.stringify(b) === JSON.stringify(button)) === true;
@@ -131,7 +132,7 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
       },
       async pay(step, opened) {
         const d = latest.current.deps;
-        const reserve = external && needsHold(d);
+        const reserve = external && holdRoute(d) !== 'direct';
         const amount = opened.total - opened.paidTotal;
         if (external && (!d.runPay || (reserve && (!d.prepareExternal || !d.cancelExternal)))) {
           throw new UserError(t('Adisyon değişti.', 'Ticket changed.'));

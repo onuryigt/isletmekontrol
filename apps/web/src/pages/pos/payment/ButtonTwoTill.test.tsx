@@ -1,11 +1,13 @@
 import { fireEvent, within, waitFor } from '@testing-library/react';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { HubLink } from '../offline/hub/link';
 import { createPosDb } from '../offline/idb';
 import { PrintReviews } from '../offline/printReview';
 import { ITEM_TOST } from '../offlineTestKit';
 import { ANA, IKINCI, KART, bekle, bekleyeniAc, kes, nakitAl, odemeler, sahne, uyarilar } from '../twoTillTestKit';
 
 it.each([false, true])('özel kart düğmesi, çift dokunuş ve yanıt kaybı iki kasada ikinci tahsilat oluşturmaz (sunucu kaydetti: %s)', async saved => {
+  const status = vi.spyOn(HubLink.prototype, 'snapshot');
   const s = await sahne({ ikinci: true, payButtons: [{ name: 'Banka kartı', steps: [{ type: 'PAY', paymentMethodId: KART }] }] });
   const db = createPosDb(s.ana.depo);
   try {
@@ -14,13 +16,18 @@ it.each([false, true])('özel kart düğmesi, çift dokunuş ve yanıt kaybı ik
     s.srv.otherDevice(id, { type: 'ADD_ITEM', menuItemId: ITEM_TOST, quantity: 1 });
     const second = s.ikinci!;
     await bekleyeniAc(second, '₺60,00');
+    // Bu senaryoda iki kasa bağlı. İlk yayın gelmeden bağlantıyı hazır varsayma.
+    await waitFor(() => {
+      const client = status.mock.contexts.find((h): h is HubLink => h instanceof HubLink && h.role === 'client');
+      expect(client?.onlineHoldReady).toBe(true);
+    }, { timeout: 20_000 });
     fireEvent.click(await second.q.findByRole('button', { name: 'Ödeme ekranı' }));
     const key = await second.q.findByRole('button', { name: 'Banka kartı' });
     await waitFor(() => expect(key).toBeEnabled());
     fireEvent.click(key);
     const dialog = await second.q.findByRole('dialog', { name: 'Kredi kartı ile ödeme' }, { timeout: 15000 });
     const rows = new PrintReviews(db, v => v);
-    await bekle(300);
+    // Onay penceresi açıldığı anda ayırma zaten kalıcı olmalı.
     const [hold] = await rows.interrupted(ANA);
     expect(hold).toMatchObject({ ticketId: id, originTerminalId: IKINCI, amount: 6000 });
     const original = s.srv.fetchImpl;
@@ -58,6 +65,7 @@ it.each([false, true])('özel kart düğmesi, çift dokunuş ve yanıt kaybı ik
     expect(s.srv.paymentsByOp.size).toBe(0);
     expect([...keys]).toEqual([hold.opId]);
   } finally {
+    status.mockRestore();
     db.close();
     s.bitir();
   }

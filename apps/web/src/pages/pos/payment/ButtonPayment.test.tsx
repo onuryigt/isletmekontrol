@@ -182,7 +182,7 @@ it('kart isteği yanıtsız kalırsa kasiyeri ikinci çekime yönlendirmez', asy
 });
 
 const shared = { active: false, onlineHold: true, allowCash: true, cardLater: false };
-it.each(['onay', 'çekilmedi', 'bağlantı', 'yöntem', 'yanıt kaybı'] as const)(
+it.each(['onay', 'çekilmedi', 'bağlantı', 'ana kasa kaybı', 'yöntem', 'yanıt kaybı'] as const)(
   'ayrı kart cihazı için tutar ayrılır, yalnız açık vazgeçiş ayırmayı bırakır (%s)', async scenario => {
     const prepareExternal = vi.fn().mockResolvedValue(undefined);
     const cancelExternal = vi.fn();
@@ -191,6 +191,7 @@ it.each(['onay', 'çekilmedi', 'bağlantı', 'yöntem', 'yanıt kaybı'] as cons
     expect(runPay).not.toHaveBeenCalled();
     if (scenario === 'çekilmedi') fireEvent.click(screen.getByRole('button', { name: 'Çekim yapılmadı' }));
     if (scenario === 'bağlantı') update({ online: false });
+    if (scenario === 'ana kasa kaybı') update({ queue: { ...shared, client: true, onlineHold: false } });
     if (scenario === 'yöntem') update({ methods: [card] });
     if (scenario === 'onay' || scenario === 'yanıt kaybı') {
       if (scenario === 'yanıt kaybı') runPay.mockRejectedValue(new TypeError('lost'));
@@ -478,5 +479,15 @@ it('ad aynı ama oran farklıysa indirim adımını atlayıp ödeme almaz', asyn
     { ...discounted, discount: { ...discounted.discount, value: 2500 } });
   await waitFor(() => expect(notify).toHaveBeenCalledWith(expect.objectContaining({ text: 'İndirim için adisyon işlemlerini kullanın.' })));
   expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
+  expect(runPay).not.toHaveBeenCalled();
+});
+
+it('ikinci kasada bağlantı kurulmadan harici kart onayına geçmez', async () => {
+  const prepareExternal = vi.fn().mockRejectedValue(new Error('Ana kasa hazır değil'));
+  const { runPay } = await open('external', {
+    queue: { ...shared, onlineHold: false, client: true }, prepareExternal, cancelExternal: vi.fn(),
+  }, true);
+  await waitFor(() => expect(prepareExternal).toHaveBeenCalledOnce());
+  expect(screen.queryByText('Cihazda onaylandı, kaydet')).toBeNull();
   expect(runPay).not.toHaveBeenCalled();
 });
