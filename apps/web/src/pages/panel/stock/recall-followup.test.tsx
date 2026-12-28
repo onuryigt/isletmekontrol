@@ -154,6 +154,28 @@ describe('ürün kartında raf ömrü', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
     await waitFor(() => expect(api.find('PATCH', '/stock/products/p-un')).toHaveLength(1));
     expect(api.find('PATCH', '/stock/products/p-un')[0].body).not.toHaveProperty('shelfLifeDays');
+    expect(api.find('PATCH', '/stock/products/p-un')[0].body).not.toHaveProperty('quantityDeviationPct');
+  });
+
+  it('fazla teslim sınırı doğrulanır; 0 olduğu gibi gider', async () => {
+    const { user, api, dialog } = await edit({ shelfLifeDays: null, quantityDeviationPct: 10 });
+    const limit = within(dialog).getByLabelText('Fazla teslim sınırı (%)');
+    expect(limit).toHaveValue('10');
+    await user.clear(limit);
+    await user.type(limit, '501');
+    await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    expect(await within(dialog).findByText('Fazla teslim sınırı (%): 0 ile 500 arasında tam sayı yazın.')).toBeInTheDocument();
+    await user.clear(limit);
+    await user.type(limit, '0');
+    await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', '/stock/products/p-un')[0]?.body).toMatchObject({ quantityDeviationPct: 0 }));
+  });
+
+  it('fazla teslim sınırı boşaltılınca null gider', async () => {
+    const { user, api, dialog } = await edit({ shelfLifeDays: null, quantityDeviationPct: 10 });
+    await user.clear(within(dialog).getByLabelText('Fazla teslim sınırı (%)'));
+    await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', '/stock/products/p-un')[0]?.body).toMatchObject({ quantityDeviationPct: null }));
   });
 });
 

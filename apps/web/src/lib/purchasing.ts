@@ -57,6 +57,8 @@ export interface PurchasingMeta {
   can: { request: boolean; manage: boolean; receive: boolean; prices: boolean };
   /** Tedarikçi fiyat listesi ve kıyaslama (eski sunucuda yok). */
   acceptsSupplierPrices?: boolean;
+  /** Teslimde geri çevirme ve tedarikçi kartı (eski sunucuda yok). */
+  acceptsRejected?: boolean;
   /** Fatura satırını siparişe bağlama (eski sunucuda yok). */
   acceptsInvoiceLinks?: boolean;
   /** Siparişi e-postayla gönderme; kapalıysa nedeni kişinin dilinde gelir (eski sunucuda yok). */
@@ -311,6 +313,43 @@ export interface ScoreRow {
   grade: 'A' | 'B' | 'C' | 'D' | null;
   /** Puan bildirim eşiğinin altında. */
   belowAlert?: boolean;
+  /** Geri çevrilen / (kabul + geri çevrilen); hiç mal gelmediyse null. */
+  rejectRate?: number | null;
+  rejectedLines?: number;
+  rejectedAmount?: number | null;
+}
+
+export type RejectReason = 'DAMAGED' | 'EXPIRED' | 'WRONG_ITEM' | 'QUALITY' | 'TEMPERATURE' | 'OTHER';
+export const REJECT_REASON_LABEL: Record<RejectReason, string> = {
+  DAMAGED: tx('Hasarlı'),
+  EXPIRED: tx('Tarihi geçmiş ya da kısa'),
+  WRONG_ITEM: tx('Yanlış ürün'),
+  QUALITY: tx('Kalitesi düşük'),
+  TEMPERATURE: tx('Soğuk zincir bozuk'),
+  OTHER: tx('Başka neden'),
+};
+
+export interface SupplierDelivery {
+  id: string;
+  receiptDate: string;
+  order: { id: string; no: string; orderDate: string; expectedDate: string | null };
+  branch: { id: string; name: string };
+  receivedByName: string | null;
+  /** null: siparişte beklenen gün yazılmamış. */
+  late: boolean | null;
+  acceptedLines: number;
+  acceptedAmount: number | null;
+  rejectedAmount: number | null;
+  rejected: { product: { id: string; name: string }; quantity: number; unit: string; reason: RejectReason }[];
+}
+
+export interface SupplierScorecard {
+  range: { from: string; to: string };
+  supplier: { id: string; name: string };
+  scoreAlert?: number | null;
+  card: ScoreRow | null;
+  rejectReasons: { reason: RejectReason; lines: number; amount: number | null }[];
+  deliveries: SupplierDelivery[];
 }
 
 export interface Scorecard {
@@ -504,6 +543,7 @@ export const PURCHASE_INVALIDATE = [
   'purchase-message',
   'purchase-suggestions',
   'purchase-scorecard',
+  'purchase-scorecard-supplier',
   'purchase-summary',
   'supplier-prices',
   'supplier-price-compare',
@@ -537,6 +577,8 @@ export const useSuggestions = (f: { warehouseId?: string; coverDays?: number }) 
   usePurchaseQuery<SuggestionList>('purchase-suggestions', `/purchasing/suggestions${stockQs(f)}`, !!f.warehouseId);
 export const useScorecard = (f: Scope & { from?: string; to?: string }, enabled = true) =>
   usePurchaseQuery<Scorecard>('purchase-scorecard', `/purchasing/scorecard${stockQs(f)}`, enabled, true);
+export const useSupplierScorecard = (supplierId: string, f: Scope & { from?: string; to?: string }) =>
+  usePurchaseQuery<SupplierScorecard>('purchase-scorecard-supplier', `/purchasing/scorecard/${supplierId}${stockQs(f)}`);
 export const usePurchaseSummary = (f: Scope, enabled = true) => usePurchaseQuery<PurchaseSummary>('purchase-summary', `/purchasing/summary${stockQs(f)}`, enabled, true);
 export const useSupplierPrices = (f: { businessId?: string; supplierId?: string; q?: string; status?: SupplierPriceStatus | 'ALL' }, enabled = true) =>
   usePurchaseQuery<SupplierPriceList>('supplier-prices', `/purchasing/prices${stockQs(f)}`, enabled, true);
