@@ -184,6 +184,13 @@ export function PaymentScreen(p: PaymentScreenProps) {
   const invalidTip = tipText === null || (!!tipText.trim() && customTip === null);
   const tip = tipPct !== null ? tipFromPercent(tipBase, tipPct) : (customTip ?? 0);
   const anyTip = p.settings.tipsEnabled && p.methods.some((s) => acceptsTip(s.method, p.settings));
+  useEffect(() => {
+    if (!p.settings.tipsEnabled) {
+      setTipPct(null);
+      setTipText('');
+      setTipCheck(null);
+    }
+  }, [p.settings.tipsEnabled]);
   const payable = (!selectedPerson || !!group) && !!t && t.status === 'OPEN' && !p.blocked && !invalid && !over && intent.amount > 0 && !p.busy && !splitBusy && !(anyTip && invalidTip);
   const closable = !!t && t.status === 'OPEN' && a.remaining === 0 && a.pending === 0 && (t.canClose ?? true);
 
@@ -261,6 +268,10 @@ export function PaymentScreen(p: PaymentScreenProps) {
   );
 
   const { t: tr } = useLanguage();
+  const cashPreset = p.cashRoom?.mode === 'BLOCK' && payable && !p.suspended && !t?.split && !selection.size &&
+    !selectedPerson && !tip && tipPct === null && !tipText && !tipCheck &&
+    p.cashRoom.remaining > 0 && intent.amount > p.cashRoom.remaining &&
+    p.methods.some(s => !s.disabled && s.method.kind === 'CASH') ? p.cashRoom.remaining : null;
   const methods = p.methods.map(s => {
     if (!s.disabled && s.method.kind === 'CASH' && p.cashRoom?.mode === 'BLOCK' && intent.amount > p.cashRoom.remaining) {
       return { ...s, disabled: tr('Kalan nakit sınırı', 'Remaining cash limit') + ' · ' + fmtMoney(p.cashRoom.remaining) };
@@ -563,6 +574,13 @@ export function PaymentScreen(p: PaymentScreenProps) {
                     >
                       {shown === null ? (text.trim() ? `₺${text}` : fmtMoney(a.remaining)) : selection.size ? fmtMoney(shown) : text.trim() ? `₺${text}` : fmtMoney(shown)}
                     </Typography>
+                    {cashPreset !== null && (
+                      <Button type="button" variant="outlined" color="inherit"
+                        sx={{ display: 'flex', minHeight: 48, mt: 1 }}
+                        onClick={() => { setText(amountText(cashPreset)); setFresh(true); }}>
+                        {tr('Nakit sınırını kullan', 'Use cash limit')} · {fmtMoney(cashPreset)}
+                      </Button>
+                    )}
                     {!over && !invalid && intent.amount > 0 && intent.amount < a.remaining && (
                       <Typography variant="body2" sx={{ color: registerActions.payment, mt: 0.5 }} aria-live="polite">
                         Bu ödemeden sonra kalan {fmtMoney(a.remaining - intent.amount)}

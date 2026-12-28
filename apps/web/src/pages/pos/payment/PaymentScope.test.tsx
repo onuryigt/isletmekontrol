@@ -15,10 +15,10 @@ const initial = {
 
 function Pos({ deps, method }: { deps: PaymentDeps; method: Method }) {
   const p = usePayments(deps);
-  return <><button onClick={() => p.quick(method)}>Öde</button>{p.layer}</>;
+  return <><button onClick={() => p.quick(method)}>Öde</button><button onClick={p.openScreen}>Adisyon</button>{p.layer}</>;
 }
 
-async function open(method: Method) {
+async function open(method: Method, screenFirst = false) {
   const run = vi.fn().mockResolvedValue(undefined);
   const deps = {
     api: {}, methods: [method], ops: null, staff: { name: 'Kasiyer' },
@@ -26,13 +26,54 @@ async function open(method: Method) {
     isDraft: () => false, run, adopt: vi.fn(), notify: vi.fn(), onFatal: () => false, onPaid: vi.fn(),
   } as unknown as PaymentDeps;
   const { rerender } = render(<Pos deps={deps} method={method} />);
-  await act(async () => { fireEvent.click(screen.getByText('Öde')); });
+  await act(async () => { fireEvent.click(screen.getByText(screenFirst ? 'Adisyon' : 'Öde')); });
   expect(screen.getByRole('dialog')).toBeVisible();
   expect(run).toHaveBeenCalledWith({ type: 'SET_STAGE', stage: 'PAYING' });
   run.mockClear();
   return { run, notify: deps.notify, update: (patch: Partial<Ticket>, flags: Partial<PaymentDeps> = {}) =>
     rerender(<Pos method={method} deps={{ ...deps, ...flags, server: { ...initial, ...patch } }} />) };
 }
+
+it.each(['kesinti', 'ayar', 'başka masa'] as const)('para üstü onayı yeni koşullara taşınmaz (%s)', async reason => {
+  const { run, update } = await open({ ...cash, allowTip: true });
+  update({}, { settings: { tipsEnabled: true } });
+  fireEvent.change(screen.getByLabelText('Alınan nakit'), { target: { value: '55' } });
+  const choice = () => screen.queryByRole('checkbox', { name: /Üstü kalsın/ });
+  fireEvent.click(choice()!);
+  expect(choice()).toBeChecked();
+  if (reason === 'başka masa') {
+    update({ id: 'other', tableId: 'b' });
+    expect(screen.queryByRole('button', { name: /Ödemeyi al/ })).toBeNull();
+  } else {
+    update({}, reason === 'ayar' ? { settings: { tipsEnabled: false } } : {
+      online: false, view: initial, queue: { active: true, allowCash: true, cardLater: false },
+    });
+    expect(choice()).toBeNull();
+    expect(screen.getByLabelText('Para üstü')).toHaveTextContent('₺5,00');
+    expect(screen.getByRole('button', { name: /Ödemeyi al/ })).toBeDisabled();
+    update({}, { settings: { tipsEnabled: true } });
+    expect(screen.getByRole('button', { name: /Ödemeyi al/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /Para üstünü kontrol ettim/ }));
+    expect(choice()).not.toBeChecked();
+    expect(screen.getByRole('button', { name: /Ödemeyi al/ })).toBeEnabled();
+  }
+  expect(run).not.toHaveBeenCalled();
+});
+
+it.each(['yüzde', 'serbest'])('terminal bahşişi kapatınca önceden seçilen tutarla nakit almaz (%s)', async kind => {
+  const { run, update } = await open({ ...cash, allowTip: true }, true);
+  update({}, { settings: { tipsEnabled: true, tipPresets: [10] } });
+  if (kind === 'yüzde') fireEvent.click(screen.getByRole('button', { name: 'Yüzde 10 bahşiş' }));
+  else fireEvent.change(screen.getByLabelText('Serbest bahşiş'), { target: { value: '5' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Nakit ile öde' }));
+  const confirm = () => screen.queryByRole('button', { name: /Ödemeyi al/ });
+  expect(confirm()).toBeEnabled();
+  update({}, { settings: { tipsEnabled: false } });
+  expect(confirm()).toBeNull();
+  update({}, { settings: { tipsEnabled: true } });
+  expect(confirm()).toBeNull();
+  expect(run).not.toHaveBeenCalled();
+});
 
 describe.each([cash, card])('$name onayı', method => {
   it.each([
