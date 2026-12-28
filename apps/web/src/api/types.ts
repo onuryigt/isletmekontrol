@@ -1885,6 +1885,8 @@ export interface SaleDetail {
     inBundle?: boolean;
     grossTotal?: number | null;
     discountTotal?: number | null;
+    /** Hesabın kalanı "Ödenmez" kapandıysa kalemin ödenmeyen kısmı. */
+    treatPart?: number;
     discountName?: string | null;
     note?: string | null;
   }[];
@@ -3559,6 +3561,71 @@ export interface PosAgentSetupResult {
   config: Record<string, unknown>;
 }
 
+export type WebhookDeliveryStatus = 'PENDING' | 'DELIVERED' | 'FAILED' | 'CANCELLED';
+
+export interface WebhookEndpoint {
+  id: string;
+  name: string;
+  url: string;
+  events: string[];
+  branches: { id: string; name: string }[];
+  allBranches: boolean;
+  active: boolean;
+  pausedReason: 'MANUAL' | 'FAILING' | null;
+  consecutiveFailures: number;
+  failingSince: string | null;
+  lastAttemptAt: string | null;
+  lastSuccessAt: string | null;
+  /** İmza anahtarı yenilendiyse eskisinin geçerli olduğu son an. */
+  previousSecretUntil: string | null;
+  pending: number;
+  failed: number;
+  createdAt: string;
+  createdByName: string | null;
+}
+
+export interface WebhookList {
+  acceptsWebhooks: true;
+  /** false: deneme kurulumu, dışarı gönderim kapalı. */
+  outboundOpen: boolean;
+  events: string[];
+  limits: { maxEndpoints: number; timeoutSeconds: number; retryMinutes: number[]; retentionDays: number };
+  endpoints: WebhookEndpoint[];
+}
+
+/** `secret` yalnız oluşturma ve yenileme yanıtında gelir. */
+export interface WebhookSecret {
+  id: string;
+  secret: string;
+  previousSecretUntil?: string | null;
+}
+
+export interface WebhookTestResult {
+  deliveryId: string;
+  eventId: string;
+  ok: boolean;
+  status: number | null;
+  error: string | null;
+  durationMs: number;
+}
+
+export interface WebhookDelivery {
+  id: string;
+  eventId: string;
+  event: string;
+  branchId: string | null;
+  status: WebhookDeliveryStatus;
+  attempts: number;
+  nextAttemptAt: string | null;
+  deliveredAt: string | null;
+  createdAt: string;
+  log: { at: string; durationMs: number; status: number | null; error: string | null }[];
+}
+
+export interface WebhookDeliveryDetail extends WebhookDelivery {
+  payload: unknown;
+}
+
 export type ApiKeyScope = 'READ' | 'READ_WRITE' | 'POS_READ';
 export type ApiKeyStatus = 'ACTIVE' | 'EXPIRED' | 'REVOKED';
 
@@ -3581,6 +3648,10 @@ export interface DataApiKey {
   today: { requests: number; rejected: number };
   /** Anahtar başına günlük istek tavanı; null: tavan yok. Eski sunucu göndermez. */
   dailyLimit?: number | null;
+  /** Seçilmiş veri izinleri; null: satış, personel ve stok. Eski sunucu göndermez. */
+  dataGroups?: string[] | null;
+  rotatedFromId?: string | null;
+  rotatedToId?: string | null;
 }
 
 export interface SalesPushKeyInfo {
@@ -3597,6 +3668,14 @@ export interface SalesPushKeyInfo {
 }
 
 export interface ApiKeyList {
+  acceptsDataGroups?: boolean;
+  acceptsRotation?: boolean;
+  acceptsCatalogGroups?: boolean;
+  acceptsOrderGroups?: boolean;
+  acceptsTicketCancel?: boolean;
+  acceptsPurchases?: boolean;
+  acceptsStaffWrite?: boolean;
+  acceptsPosActivity?: boolean;
   limits: { perMinute: number; retentionDays: number; prefix: string };
   archivable: number;
   keys: DataApiKey[];

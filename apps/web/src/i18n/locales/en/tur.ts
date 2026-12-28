@@ -109,7 +109,7 @@ const dict: Dictionary = {
   'Açıklama bekleyen, müşteriye dönüş, kapatma onayında, kritik, süresi geçen ve kapanan şikâyetler ayrı sekmelerde.': 'Complaints awaiting explanation, awaiting customer follow-up, awaiting closing approval, critical, overdue and closed are in separate tabs.',
   'Açıksa asistan fatura, tahsilat ve vardiyayı yalnız taslak olarak yazar; cari kart önerileri sizin onayınızı bekler. Hiçbir şeyi silemez ya da kesinleştiremez.': 'When on, the assistant writes invoices, collections and shifts only as drafts; account suggestions await your approval. It cannot delete or finalize anything.',
   'Açılan cari kart arşive taşınır.': 'The opened account is moved to the archive.',
-  'Açılan İşletme Kontrol onay ekranında veri gruplarını, yazma iznini ve süreyi seçip onaylayın. Anahtar kopyalamanız gerekmez.': 'On the İşletme Kontrol approval screen that opens, choose the data groups, write permission and duration, then approve. You don\'t need to copy a key.',
+  'Açılan onay ekranında veri gruplarını, yazma iznini ve süreyi seçip onaylayın. Anahtar kopyalamanız gerekmez.': 'On the approval screen that opens, choose the data groups, write permission and duration, then approve. You don\'t need to copy a key.',
   'Açıldı': 'Opened',
   'açıldı / gönderildi': 'opened / sent',
   'Açılınca gidilecek sayfa (isteğe bağlı)': 'Page to open (optional)',

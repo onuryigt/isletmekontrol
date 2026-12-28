@@ -24,6 +24,8 @@ export interface NormalizedItem {
   // ---- 38. aşama: isteğe bağlı ek alanlar ----
   /** İkram: `total` 0 yazılır, liste değeri `grossTotal`da kalır. */
   treat?: boolean;
+  /** Bir kısmı "Ödenmez" ya da personel puanıyla kapanan satırda o kısım: ikramdır, `discountTotal`a girmez. */
+  treatPart?: number;
   /** Menü (set) içinde satıldı. */
   inBundle?: boolean;
   /** İndirim ve ikram öncesi satır tutarı (kuruş). */

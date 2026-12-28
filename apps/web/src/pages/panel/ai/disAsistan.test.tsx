@@ -161,3 +161,18 @@ describe('dış asistan izinleri', () => {
     });
   });
 });
+
+it('bağlantı sayfasında kişinin yetkisindeki her veri grubundan bir örnek soru kopyalanır', async () => {
+  const preset = (key: string, question: string, category: 'SALES' | 'STAFF', categoryLabel: string, featured = false) => ({ key, question, category, categoryLabel, featured });
+  renderApp('/panel/yapay-zeka?sekme=baglantilar', {
+    ...signedIn,
+    routes: {
+      ...signedInRoutes(withAi(ownerAccess())), 'GET /ai/connections': list, 'GET /ai/write-actions': writes, 'GET /ai/connections/calls': calls,
+      'GET /ai': { ...overview(), presets: [preset('a', 'Dün ne sattık?', 'SALES', 'Satış'), preset('b', 'Bugünkü ciro ne kadar?', 'SALES', 'Satış', true), preset('c', 'Bugün kim çalışıyor?', 'STAFF', 'Personel')] },
+    },
+  });
+  expect(await screen.findByLabelText('Satış')).toHaveValue('Bugünkü ciro ne kadar?');
+  expect(screen.getByLabelText('Personel')).toHaveValue('Bugün kim çalışıyor?');
+  expect(screen.queryByDisplayValue('Dün ne sattık?')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Satış kopyala' })).toBeInTheDocument();
+});

@@ -404,6 +404,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: TREASURY_PATHS.treasury, label: 'Hazine ve nakit akışı', icon: <ShowChartIcon />, anyOf: TREASURY_READERS },
       { to: TREASURY_PATHS.tax, label: 'Vergi takvimi', icon: <EventNoteIcon />, anyOf: TREASURY_READERS },
       { to: '/panel/finans/anlasmali-sirketler', label: 'Anlaşmalı şirketler', icon: <BadgeIcon />, anyOf: LEDGER_READERS },
+      { to: '/panel/finans/hediye-kartlari', label: 'Hediye kartları', icon: <CardGiftcardIcon />, anyOf: LEDGER_READERS, desc: 'Hediye ve ön ödemeli kart üretme, bakiye ve hareketler', keywords: 'hediye kartı ön ödemeli kart çeki bakiye yükleme gift card' },
       // k-merkez: genel merkez ile şubeler arası cari, mahsup, ekstre ve ücret faturaları.
       { to: '/panel/finans/merkez-ofis', label: 'Merkez ofis muhasebesi', icon: <AccountBalanceIcon />, permission: 'FINANCE_VIEW', needsModule: 'FINANCE', models: WITH_BRANCHES, desc: 'Şube carileri, mahsup, ekstre ve şube ücret faturaları', keywords: 'franchise genel merkez şube cari mahsup ekstre royalty hizmet pazarlama payı ücret faturası ortak gider' },
     ],
@@ -756,7 +757,7 @@ function PanelShell({ pos }: { pos: boolean }) {
   );
 
   return (
-    <Box sx={{ display: 'flex', minHeight: 'var(--rp-screen-height, 100dvh)' }}>
+    <Box sx={{ display: 'flex', minHeight: 'var(--rp-screen-height, 100dvh)', pr: 'var(--assistant-dock, 0px)', '@media print': { pr: 0 } }}>
       {/* LanguageDirection sağdan sola dillerde menüyü ve kenarlığı birlikte çevirir. */}
       <ThemeProvider theme={navTheme}>
       <Drawer
