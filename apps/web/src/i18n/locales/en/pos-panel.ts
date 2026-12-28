@@ -6,10 +6,12 @@ const dict: Dictionary = {
   'Bu yöntem çekmeceyi açamaz. Çekmece adımını kaldırın veya yöntemi değiştirin.': 'This method cannot open the drawer. Remove the drawer step or change the payment method.',
   'Ödeme düğmesinin adımları geçersiz.': 'Invalid payment button steps.',
   'Ödeme düğmesinin adı 1 ile 30 karakter arasında olmalı.': 'Use 1 to 30 characters for the payment button name.',
+  'Adisyon bulunamadığında kullanılır. Hesap sahibi dışındaki çalışanlar için başka bir yetkilinin onayı gerekir.': 'Use when you cannot find the ticket. Staff other than the account owner need approval from another authorized person.',
   'Aynı ödeme düğmesi adı iki kez yazılmış.': 'Two payment buttons have the same name.',
   'İndirim seçin.': 'Select a discount.',
   'Onay sorusunu yazın.': 'Enter a confirmation question.',
   'Onay sorusu': 'Confirmation question',
+  'Fişsiz iade': 'Refund without receipt',
   'Fiş yazdır': 'Print receipt',
   'Sonraki ekran': 'Next screen',
   'Seçim kullanılamıyor': 'Selection unavailable',
@@ -898,6 +900,11 @@ const dict: Dictionary = {
   'Zamanlanmış onay bekliyor': 'Waiting for scheduled approval',
   'Zayi onayında zorunlu': 'Required when approving waste',
   'Zeytin': 'Olive',
+  'Silinen ödeme geri alındı': 'Deleted payment restored',
+  'Ödeme doğrulanamadı. Fişi yeniden kontrol edin.': 'Payment could not be verified. Check the receipt again.',
+  'Silinen ödeme geri alınsın mı?': 'Restore the deleted payment?',
+  '{yontem} · {tutar} adisyona geri eklenecek. Müşteriden tekrar para alınmayacak. Kalan tutar {kalan}.': '{yontem} · {tutar} will be restored to the bill. The customer will not be charged again. Remaining balance: {kalan}.',
+  '{name} ödemesini geri al': 'Restore payment for {name}',
 };
 
 export default dict;

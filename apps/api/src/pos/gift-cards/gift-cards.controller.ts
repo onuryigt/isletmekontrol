@@ -121,6 +121,12 @@ export class GiftCardTerminalController {
     return this.gifts.sendCode(await this.auth.staff(a, s), id);
   }
 
+  /** `id`: yüklemenin istek kimliği (`clientRequestId`). */
+  @Get('loads/:id')
+  async result(@Headers('authorization') a: H, @Headers('x-pos-session') s: H, @Id() id: string) {
+    return this.gifts.loadResult(await this.auth.staff(a, s), id);
+  }
+
   /** `id`: yükleme hareketi. */
   @Post('loads/:id/reverse')
   @HttpCode(200)

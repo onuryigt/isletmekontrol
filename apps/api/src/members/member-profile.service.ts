@@ -30,7 +30,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { TEAM_GRACE_MINUTES } from '../overview/team.service';
 import { BranchDayWindow, laborByPersonDay, RateBook } from '../payroll/cost';
 import { isValidTimeZone } from '../reports/period';
-import { evaluateShift, ShiftOutcome } from '../reports/punctuality';
+import { evaluateShift, recordsUntil, ShiftOutcome } from '../reports/punctuality';
 import { addDays, localParts } from '../workforce/availability';
 import { BREAK_SELECT, recordDurations } from '../workforce/breaks';
 import { isForgottenOpen } from '../workforce/open-record';
@@ -188,7 +188,7 @@ export class MemberProfileService {
       const [records, shifts, monthLeaves] = needWork
         ? await Promise.all([
             tx.attendanceRecord.findMany({
-              where: { membershipId: m.id, clockInAt: { gte: new Date(trendStart.getTime() - 3 * HOUR), lt: monthEnd } },
+              where: { membershipId: m.id, clockInAt: { gte: new Date(trendStart.getTime() - 3 * HOUR), lt: recordsUntil(monthEnd) } },
               select: { id: true, branchId: true, membershipId: true, clockInAt: true, clockOutAt: true, clockOutMissing: true, breaks: BREAK_SELECT },
               orderBy: { clockInAt: 'asc' },
             }),
@@ -531,7 +531,7 @@ export class MemberProfileService {
 
       const [records, shifts, leaves, openRecs] = await Promise.all([
         tx.attendanceRecord.findMany({
-          where: { membershipId: { in: ids }, clockInAt: { gte: new Date(monthStart.getTime() - 3 * HOUR), lt: monthEnd } },
+          where: { membershipId: { in: ids }, clockInAt: { gte: new Date(monthStart.getTime() - 3 * HOUR), lt: recordsUntil(monthEnd) } },
           select: { branchId: true, membershipId: true, clockInAt: true, clockOutAt: true, clockOutMissing: true, breaks: BREAK_SELECT },
         }),
         tx.shift.findMany({

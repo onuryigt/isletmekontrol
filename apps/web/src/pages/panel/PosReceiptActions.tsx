@@ -30,7 +30,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
-import { type FormEvent, type ReactNode, useId, useMemo, useState } from 'react';
+import { type FormEvent, type ReactNode, useId, useMemo, useRef, useState } from 'react';
 
 import { ApiError } from '../../api/client';
 import { ConfirmDialog, ErrorAlert, Loading } from '../../components/common';
@@ -40,6 +40,7 @@ import { fmtDateTime, fmtMoney, fmtNumber } from '../../lib/format';
 import {
   type AdminPaymentStatus,
   type AdminTicket,
+  type AdminTicketResponse,
   type AdminTicketPayment,
   closeBlocker,
   eventAt,
@@ -81,6 +82,15 @@ function Title({ children, action }: { children: ReactNode; action?: ReactNode }
 
 const statusOf = (p: AdminTicketPayment): AdminPaymentStatus => p.status ?? 'SUCCESS';
 
+function eligiblePayment({ ticket: t, panel }: AdminTicketResponse, p: AdminTicketPayment) {
+  return t.status === 'OPEN' && Number.isSafeInteger(t.version) && panel?.editable && panel.closingLocked === false &&
+    panel.can.addPayment === true && panel.can.voidPayment === true && !t.pendingTotal &&
+    !t.payments.some(row => row.status === 'PENDING' || row.status === 'PENDING_DEVICE_VOID') &&
+    p.status === 'VOIDED' && !p.refundedAmount && !p.returnable && PANEL_PAY_KINDS.includes(p.kind) &&
+    (p.source === 'MANUAL' || p.source === 'PANEL') && Number.isSafeInteger(p.amount) &&
+    p.amount > 0 && p.amount <= remainingOf(t) && p.amount <= t.total - t.paidTotal;
+}
+
 /** İşletmenin ödeme yöntemleri: şubenin işletmesi `/me/branches` ile bulunur. */
 type PanelMethod = { id: string; name: string; kind: string; archived?: boolean; terminalType?: string; allowCloseWithoutIntegration?: boolean };
 function usePanelMethods(branchId: string, given: PanelMethod[] | undefined, enabled: boolean) {
@@ -110,6 +120,17 @@ export function PosReceiptActions({ saleId, branchId, currency: saleCurrency }: 
   const [changing, setChanging] = useState<ChangeTarget | null>(null);
   const close =useAccountMutation((api, id: string) => api.post(`/pos-admin/tickets/${id}/close`, {}), POS_ADMIN_TICKET_INVALIDATE);
   const restore = useAccountMutation((api, v: { id: string; lineId: string }) => api.post(`/pos-admin/tickets/${v.id}/lines/${v.lineId}/restore`, {}), POS_ADMIN_TICKET_INVALIDATE);
+  const { accountId } = useSession();
+  const [selected, select] = useState<{ account: typeof accountId; ticket: string; version?: number; payment: AdminTicketPayment } | null>(null);
+  const sending = useRef(false);
+  const undo = useAccountMutation(async (api, v: { id: string; p: AdminTicketPayment }) => {
+    const { ticket } = await api.post<{ ticket: AdminTicket }>(`/pos-admin/tickets/${v.id}/payments/${v.p.id}/restore`, {});
+    const rows = ticket?.payments?.filter(row => row.id === v.p.id);
+    if (ticket?.id !== v.id || rows?.length !== 1 || rows[0].status !== 'SUCCESS' ||
+        rows[0].amount !== v.p.amount || rows[0].kind !== v.p.kind) {
+      throw new Error(translate('Ödeme doğrulanamadı. Fişi yeniden kontrol edin.'));
+    }
+  }, POS_ADMIN_TICKET_INVALIDATE);
   const closeHintId = useId();
 
   if (q.isPending) return <Loading label={translate('Adisyon yükleniyor')} rows={2} />;
@@ -129,6 +150,9 @@ export function PosReceiptActions({ saleId, branchId, currency: saleCurrency }: 
   const currency = data.currency ?? saleCurrency;
   const panel = data.panel;
   const can = panel?.can ?? { addPayment: false, close: false, removeLine: false, reopen: false, voidPayment: false, returnPayment: false };
+  const chosen = selected && selected.account === accountId && selected.ticket === t.id && selected.version === t.version
+    ? t.payments.find(p => p.id === selected.payment.id && p.amount === selected.payment.amount &&
+      p.kind === selected.payment.kind && p.source === selected.payment.source && eligiblePayment(data, p)) : undefined;
   const rest = remainingOf(t);
   const blocker = closeBlocker(t, currency);
   const locked = !!panel?.closingLocked;
@@ -164,7 +188,23 @@ export function PosReceiptActions({ saleId, branchId, currency: saleCurrency }: 
           {panel?.closingApprovedByName ? translate('Bu iş gününün kasa kapanışı {kisi} tarafından onaylandı; ödeme eklenemez, ödeme silinemez ve kalem kaldırılamaz. Önce kapanışın onayını geri alın.', { kisi: panel.closingApprovedByName }) : translate('Bu iş gününün kasa kapanışı onaylandı; ödeme eklenemez, ödeme silinemez ve kalem kaldırılamaz. Önce kapanışın onayını geri alın.')}
         </Alert>
       )}
-      <ErrorAlert error={close.error ?? restore.error} />
+      <ErrorAlert error={close.error ?? restore.error ?? (!chosen ? undo.error : null)} />
+      {chosen && <ConfirmDialog open
+        title={translate('Silinen ödeme geri alınsın mı?')}
+        text={translate('{yontem} · {tutar} adisyona geri eklenecek. Müşteriden tekrar para alınmayacak. Kalan tutar {kalan}.', {
+          yontem: chosen.name, tutar: fmtMoney(chosen.amount, currency), kalan: fmtMoney(rest - chosen.amount, currency),
+        })}
+        confirmLabel={translate('Geri al')} busy={undo.isPending} error={undo.error}
+        onClose={() => { if (!sending.current) select(null); }}
+        onConfirm={() => {
+          if (sending.current) return;
+          sending.current = true;
+          undo.mutate({ id: t.id, p: chosen }, {
+            onSuccess: () => select(null),
+            onError: () => { select(null); void q.refetch(); },
+            onSettled: () => { sending.current = false; },
+          });
+        }} />}
       <ConfirmDialog open={confirmClose === t.id && open && !blocker && can.close}
         title={translate('Adisyon #{no} kapatılsın mı?', { no: t.number })}
         text={translate('{tutar} tutarındaki adisyonun kalan bakiyesi yok. Kapatma işlemi günlüğe kaydedilecek.', { tutar: fmtMoney(t.total, currency) })}
@@ -246,7 +286,15 @@ export function PosReceiptActions({ saleId, branchId, currency: saleCurrency }: 
                       )}
                     </TableCell>
                     <TableCell align="right">
-                      {returnable ? (
+                      {eligiblePayment(data, p) ? (
+                        <Button size="small" disabled={undo.isPending} aria-label={translate('{name} ödemesini geri al', { name: p.name })}
+                          onClick={() => {
+                            undo.reset();
+                            select({ account: accountId, ticket: t.id, version: t.version, payment: p });
+                          }}>
+                          {translate('Geri al')}
+                        </Button>
+                      ) : returnable ? (
                         <Button size="small" color="error" onClick={() => setReasonFor({ kind: 'return', ticketId: t.id, paymentId: p.id, label: `${p.name} ${fmtMoney(p.amount, currency)}` })} aria-label={translate('{name} ödemesini iade et', { name: p.name })}>
                           {translate('İade et')}
                         </Button>

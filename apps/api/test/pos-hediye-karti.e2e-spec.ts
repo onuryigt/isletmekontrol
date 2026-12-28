@@ -137,6 +137,14 @@ describe('hediye ve ön ödemeli kart', () => {
     expect([a.status, b.status]).toEqual([200, 200]);
     expect([a.body.card.balance, b.body.card.balance]).toEqual([25_000, 25_000]);
     expect((await load(c.id, { clientRequestId: requestId, amount: 1 }).expect(409)).body.code).toBe('REQUEST_ID_REUSED');
+    // Yanıtı kaybolan yüklemenin sonucu yazmadan sorulur; kartın son hareketlerinden düşmüş olsa da bulunur.
+    const result = async (id: string, t = C()) => (await t.get(`/pos/gift-cards/loads/${id}`).expect(200)).body;
+    expect(await result(requestId.toUpperCase())).toEqual({ recorded: true, cardId: c.id, amount: 25_000, method: 'CASH', note: null, createdAt: expect.any(String), reversed: false });
+    expect(await result(randomUUID())).toEqual({ recorded: false });
+    const undone = randomUUID();
+    await load(c.id, { clientRequestId: undone, amount: 700 }).expect(200);
+    await M().post(`/pos/gift-cards/loads/${undone}/reverse`).send({ reason: 'Yanlış tutar' }).expect(200);
+    expect(await result(undone)).toMatchObject({ recorded: true, amount: 700, reversed: true });
     const money = (await db.query(`SELECT kind, amount, method, drawer_session_id IS NOT NULL AS till FROM pos_account_entries WHERE id = $1`, [requestId])).rows;
     expect(money).toEqual([{ kind: 'COLLECTION', amount: 25_000, method: 'CASH', till: true }]);
     // Yükleme satış değildir.
@@ -151,7 +159,7 @@ describe('hediye ve ön ödemeli kart', () => {
     expect(part.ticket.status).toBe('OPEN');
     const r = await look(c.number);
     expect(r.card.balance).toBe(0);
-    expect(r.entries.map((e: any) => [e.kind, e.amount, e.balanceAfter])).toEqual([['SPEND', -5_000, 0], ['SPEND', -20_000, 5_000], ['LOAD', 25_000, 25_000]]);
+    expect(r.entries.map((e: any) => [e.kind, e.amount, e.balanceAfter])).toEqual([['SPEND', -5_000, 0], ['SPEND', -20_000, 5_000], ['LOAD_BACK', -700, 25_000], ['LOAD', 700, 25_700], ['LOAD', 25_000, 25_000]]);
   });
 
   it('ödeme silinince ve iade edilince para karta döner; kart kapalı olsa da', async () => {
@@ -259,8 +267,8 @@ describe('hediye ve ön ödemeli kart', () => {
   it('döküm ve dosyalar; yetkisiz kişi ve başka hesap göremez, denetim kaydında tam numara ve ad yoktur', async () => {
     const q = { businessId: A.businessId, groupId: group };
     const m = (await api(A).get('/finance/gift-cards/movements').query({ ...q, kind: 'LOAD' }).expect(200)).body;
-    expect(m.total).toBe(3);
-    expect(m.totals).toEqual([{ kind: 'LOAD', label: 'Yükleme', count: 3, amount: 50_000 }]);
+    expect(m.total).toBe(4);
+    expect(m.totals).toEqual([{ kind: 'LOAD', label: 'Yükleme', count: 4, amount: 50_700 }]);
     for (const path of ['cards', 'movements']) {
       for (const [format, type] of [['csv', /csv/], ['xlsx', /spreadsheet/], ['pdf', /pdf/]] as const) {
         const f = await api(A).get(`/finance/gift-cards/${path}/export`).query({ ...q, format }).expect(200);

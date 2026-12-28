@@ -127,6 +127,8 @@ export interface MyAccess {
     statusReason?: StatusReason | null;
     trialEndsAt: string | null;
     accessEndsAt?: string | null;
+    /** Abonelik yenileme ödemesi alınamadı; `until` gününe kadar alınmazsa hesap salt okunur olur (yalnız hesap sahibine). */
+    paymentDue?: { until: string | null } | null;
     /** İşletme türü; panel menüsü buna göre çizilir. Eski sunucu göndermezse her şey görünür. */
     businessModel?: BusinessModel;
     /** Panel dili: hesabın varsayılanı ve kişilerin seçebileceği diller (eski sunucu göndermez). */

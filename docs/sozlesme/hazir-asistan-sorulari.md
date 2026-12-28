@@ -108,7 +108,7 @@ Bunlar hata değildir, `200` döner; `table` `null` gelir ve `content` nedeni s�
 
 | Kod | Durum |
 |---|---|
-| `400` | `text` boş ya da 2000 karakterden uzun; `tool` bu sunucuda yok ("Hazır soru bulunamadı.") |
+| `400` | `text` boş ya da 8000 karakterden uzun; `tool` bu sunucuda yok ("Hazır soru bulunamadı.") |
 | `401` | Oturum yok |
 | `403` | `AI_USE` yok, Asistan modülü kapalı ya da başka hesap |
 

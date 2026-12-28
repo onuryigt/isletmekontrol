@@ -51,6 +51,7 @@ export function AssistantStart({ overview, name, disabled, onAsk }: {
   const [term, setTerm] = useState('');
   const [category, setCategory] = useState<PresetCategory | 'ALL'>('ALL');
   const id = useId();
+  const { data: access } = useAccess();
   const { presets, greeting } = overview;
   // Katalog sunucuda erişime göre süzülür. Pasif kategoride boş sekme gösterme.
   const categories = overview.categories.filter((c) => presets.some((p) => p.category === c.key));
@@ -72,8 +73,11 @@ export function AssistantStart({ overview, name, disabled, onAsk }: {
   return (
     <Stack spacing={1.25}>
       <Typography variant="h5" component="p">{greeting}{name ? `, ${name}` : ''}</Typography>
+      {overview.manyBranches && <Typography variant="subtitle2">{[t('Genel merkez'), access?.account.name].filter(Boolean).join(' · ')}</Typography>}
       <Typography variant="body2" color="text.secondary">
-        {t('İşletmenizle ilgili soruları kendi yetkinizle yanıtlarım. Hazır sorular kredi harcamaz.')}
+        {overview.manyBranches
+          ? t('Şubelerinizi birlikte sorabilir ya da karşılaştırabilirsiniz. Hazır sorular kredi harcamaz.')
+          : t('İşletmenizle ilgili soruları kendi yetkinizle yanıtlarım. Hazır sorular kredi harcamaz.')}
       </Typography>
       {!presets.length ? (
         <Alert severity="info">{t('Yetkinizde yanıtlayabileceğim hazır soru yok.')}</Alert>

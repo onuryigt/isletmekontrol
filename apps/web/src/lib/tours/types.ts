@@ -36,6 +36,8 @@ export interface TourStep {
    * adım sessizce atlanır. Yalnız `target` ile birlikte anlamlıdır.
    */
   optional?: boolean;
+  /** Adım başka sayfadaysa o sayfa; verilmezse turun sayfası (`path`). Tur oraya gidip sürer. */
+  path?: string;
   title: string;
   text: string;
 }
@@ -57,6 +59,8 @@ export interface TourDef {
   needsModule?: ModuleKey;
   /** Menüden türeyen kısa sayfa tanıtımı (elle yazılmış tur değil). */
   intro?: boolean;
+  /** Birkaç sayfada süren tur: uğradığı sayfanın kendi turunun yerine geçmez. */
+  journey?: boolean;
   steps: TourStep[];
 }
 

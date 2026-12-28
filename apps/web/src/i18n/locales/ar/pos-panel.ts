@@ -6,10 +6,12 @@ const dict: Dictionary = {
   'Bu yöntem çekmeceyi açamaz. Çekmece adımını kaldırın veya yöntemi değiştirin.': 'لا يمكن فتح درج النقد بهذه الطريقة. احذف خطوة فتح الدرج أو غيّر طريقة الدفع.',
   'Ödeme düğmesinin adımları geçersiz.': 'خطوات زر الدفع غير صالحة.',
   'Ödeme düğmesinin adı 1 ile 30 karakter arasında olmalı.': 'يجب أن يتراوح اسم زر الدفع بين حرف واحد و30 حرفًا.',
+  'Adisyon bulunamadığında kullanılır. Hesap sahibi dışındaki çalışanlar için başka bir yetkilinin onayı gerekir.': 'يُستخدم عند تعذّر العثور على الفاتورة. يحتاج الموظفون باستثناء صاحب الحساب إلى موافقة شخص آخر مخوّل.',
   'Aynı ödeme düğmesi adı iki kez yazılmış.': 'يوجد زران للدفع بالاسم نفسه.',
   'İndirim seçin.': 'اختر خصمًا.',
   'Onay sorusunu yazın.': 'أدخل سؤال التأكيد.',
   'Onay sorusu': 'سؤال التأكيد',
+  'Fişsiz iade': 'استرداد دون إيصال',
   'Fiş yazdır': 'طباعة الإيصال',
   'Sonraki ekran': 'الشاشة التالية',
   'Seçim kullanılamıyor': 'الخيار غير متاح',
@@ -898,6 +900,11 @@ const dict: Dictionary = {
   'Zamanlanmış onay bekliyor': 'بانتظار موافقة مجدولة',
   'Zayi onayında zorunlu': 'إلزامي عند الموافقة على الهدر',
   'Zeytin': 'زيتوني',
+  'Silinen ödeme geri alındı': 'تمت استعادة الدفعة المحذوفة',
+  'Ödeme doğrulanamadı. Fişi yeniden kontrol edin.': 'تعذر التحقق من الدفعة. راجع الإيصال مرة أخرى.',
+  'Silinen ödeme geri alınsın mı?': 'استعادة الدفعة المحذوفة؟',
+  '{yontem} · {tutar} adisyona geri eklenecek. Müşteriden tekrar para alınmayacak. Kalan tutar {kalan}.': 'ستُعاد الدفعة {yontem} بقيمة {tutar} إلى الفاتورة. لن يُخصم المبلغ من العميل مرة أخرى. المبلغ المتبقي {kalan}.',
+  '{name} ödemesini geri al': 'استعادة دفعة {name}',
 };
 
 export default dict;

@@ -30,7 +30,7 @@ import { type PosDiscount, PosTicket, Prisma } from '@prisma/client';
 
 import { audit } from '../audit/audit';
 import type { Tx } from '../db/prisma.service';
-import { guestMixOf, mergeGuests, type GuestMix } from './guest-mix';
+import { guestMixOf, mergeGuests, readGuests, type GuestMix } from './guest-mix';
 import { lockCounters } from './daily-limits.service';
 import type { MemberAccess } from './members';
 import { QR_ONLY_PIN, WITH_PIN } from './pin';
@@ -795,9 +795,11 @@ async function serviceCharge(env: OpsEnv) {
     // POS-4b: kişi başı ücrette kişi sayısı sorulur (Kardo `each_customer`); gelen sayı adisyona yazılır.
     let guestCount: number | null = null;
     if (p.serviceChargeType === 'PER_GUEST') {
-      guestCount = dto.guestCount ?? t.guestCount;
+      const guests = dto.guests && readGuests(dto.guests, dto.guestCount);
+      guestCount = guests?.count ?? dto.guestCount ?? t.guestCount;
       if (!guestCount) throw bad('POS_GUEST_COUNT_REQUIRED', tmsg('Kişi başı servis ücreti için kişi sayısını girin.'));
-      if (dto.guestCount) Object.assign(env.ticketData, { guestCount: dto.guestCount, ...(dto.guestCount !== t.guestCount ? { guestMix: Prisma.DbNull } : {}) });
+      if (guests) Object.assign(env.ticketData, { guestCount, guestMix: { ...guests.mix } });
+      else if (dto.guestCount) Object.assign(env.ticketData, { guestCount: dto.guestCount, ...(dto.guestCount !== t.guestCount ? { guestMix: Prisma.DbNull } : {}) });
     }
     Object.assign(env.ticketData, { serviceChargeType: p.serviceChargeType, serviceChargeValue: p.serviceChargeValue, serviceChargeRemoved: false });
     return { action: 'APPLY', type: p.serviceChargeType, value: p.serviceChargeValue, ...(guestCount ? { guestCount } : {}) };

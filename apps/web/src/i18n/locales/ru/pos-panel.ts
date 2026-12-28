@@ -6,10 +6,12 @@ const dict: Dictionary = {
   'Bu yöntem çekmeceyi açamaz. Çekmece adımını kaldırın veya yöntemi değiştirin.': 'Этот способ оплаты не позволяет открыть денежный ящик. Удалите шаг открытия или измените способ оплаты.',
   'Ödeme düğmesinin adımları geçersiz.': 'Неверная последовательность действий для кнопки оплаты.',
   'Ödeme düğmesinin adı 1 ile 30 karakter arasında olmalı.': 'Название кнопки оплаты должно содержать от 1 до 30 символов.',
+  'Adisyon bulunamadığında kullanılır. Hesap sahibi dışındaki çalışanlar için başka bir yetkilinin onayı gerekir.': 'Используйте, если счёт не найден. Всем сотрудникам, кроме владельца аккаунта, нужно одобрение другого уполномоченного лица.',
   'Aynı ödeme düğmesi adı iki kez yazılmış.': 'У двух кнопок оплаты одинаковое название.',
   'İndirim seçin.': 'Выберите скидку.',
   'Onay sorusunu yazın.': 'Введите вопрос для подтверждения.',
   'Onay sorusu': 'Вопрос для подтверждения',
+  'Fişsiz iade': 'Возврат без чека',
   'Fiş yazdır': 'Напечатать чек',
   'Sonraki ekran': 'Следующий экран',
   'Seçim kullanılamıyor': 'Выбранный вариант недоступен',
@@ -898,6 +900,11 @@ const dict: Dictionary = {
   'Zamanlanmış onay bekliyor': 'Ожидается запланированное подтверждение',
   'Zayi onayında zorunlu': 'Обязательно при подтверждении потерь',
   'Zeytin': 'Олива',
+  'Silinen ödeme geri alındı': 'Удалённый платёж восстановлен',
+  'Ödeme doğrulanamadı. Fişi yeniden kontrol edin.': 'Не удалось подтвердить платёж. Проверьте чек ещё раз.',
+  'Silinen ödeme geri alınsın mı?': 'Восстановить удалённый платёж?',
+  '{yontem} · {tutar} adisyona geri eklenecek. Müşteriden tekrar para alınmayacak. Kalan tutar {kalan}.': '{yontem} · {tutar} будет снова учтено в счёте. Повторного списания не будет. Осталось оплатить: {kalan}.',
+  '{name} ödemesini geri al': 'Восстановить платёж {name}',
 };
 
 export default dict;

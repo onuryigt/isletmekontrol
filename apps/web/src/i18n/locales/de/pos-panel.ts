@@ -6,10 +6,12 @@ const dict: Dictionary = {
   'Bu yöntem çekmeceyi açamaz. Çekmece adımını kaldırın veya yöntemi değiştirin.': 'Diese Zahlungsart kann die Kassenlade nicht öffnen. Entfernen Sie den Schritt oder ändern Sie die Zahlungsart.',
   'Ödeme düğmesinin adımları geçersiz.': 'Ungültige Schritte für die Zahlungstaste.',
   'Ödeme düğmesinin adı 1 ile 30 karakter arasında olmalı.': 'Der Name der Zahlungstaste muss 1 bis 30 Zeichen lang sein.',
+  'Adisyon bulunamadığında kullanılır. Hesap sahibi dışındaki çalışanlar için başka bir yetkilinin onayı gerekir.': 'Wenn der Bon nicht auffindbar ist. Alle außer dem Kontoinhaber benötigen die Zustimmung einer anderen berechtigten Person.',
   'Aynı ödeme düğmesi adı iki kez yazılmış.': 'Zwei Zahlungstasten haben denselben Namen.',
   'İndirim seçin.': 'Rabatt auswählen.',
   'Onay sorusunu yazın.': 'Bestätigungsfrage eingeben.',
   'Onay sorusu': 'Bestätigungsfrage',
+  'Fişsiz iade': 'Erstattung ohne Beleg',
   'Fiş yazdır': 'Beleg drucken',
   'Sonraki ekran': 'Nächster Bildschirm',
   'Seçim kullanılamıyor': 'Auswahl nicht verfügbar',
@@ -898,6 +900,11 @@ const dict: Dictionary = {
   'Zamanlanmış onay bekliyor': 'Geplante Freigabe ausstehend',
   'Zayi onayında zorunlu': 'Bei Freigabe von Schwund Pflicht',
   'Zeytin': 'Olive',
+  'Silinen ödeme geri alındı': 'Gelöschte Zahlung wiederhergestellt',
+  'Ödeme doğrulanamadı. Fişi yeniden kontrol edin.': 'Zahlung nicht bestätigt. Prüfen Sie den Beleg erneut.',
+  'Silinen ödeme geri alınsın mı?': 'Gelöschte Zahlung wiederherstellen?',
+  '{yontem} · {tutar} adisyona geri eklenecek. Müşteriden tekrar para alınmayacak. Kalan tutar {kalan}.': '{yontem} · {tutar} wird wieder auf der Rechnung erfasst. Der Gast wird nicht erneut belastet. Restbetrag: {kalan}.',
+  '{name} ödemesini geri al': 'Zahlung für {name} wiederherstellen',
 };
 
 export default dict;
