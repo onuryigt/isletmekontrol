@@ -1,7 +1,8 @@
 import { fireEvent, within, waitFor } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { ITEM_TOST } from '../offlineTestKit';
-import { NAKIT, bekleyeniAc, sahne, uyarilar } from '../twoTillTestKit';
+import { HUB_KEYS } from '../offline/hub/channel';
+import { NAKIT, UCUNCU, ayir, bekleyeniAc, kartSahnesi, kes, kesinKayit, sahne, uyarilar } from '../twoTillTestKit';
 
 it.each([false, true])('ikinci kasa çift dokunuşta bir kez tahsil eder ve para üstünü doğrulamadan fiş ile çekmeceye geçmez (bozuk yanıt: %s)', async wrongChange => {
   const s = await sahne({ ikinci: true, payButtons: [{ name: 'Hızlı nakit', steps: [
@@ -55,4 +56,38 @@ it.each([false, true])('ikinci kasa çift dokunuşta bir kez tahsil eder ve para
   } finally {
     s.bitir();
   }
+}, 120000);
+
+it.each([false, true])('ana kasada bekleyen işlem varsa ikinci kasa internet dönünce aynı hesaptan nakit almaz (özel: %s)', async custom => {
+  const s = await kartSahnesi(custom ? [{ name: 'Hızlı nakit', steps: [{ type: 'PAY', paymentMethodId: NAKIT }] }] : undefined);
+  const timeout = { timeout: 20000 };
+  try {
+    const id = crypto.randomUUID();
+    await s.srv.fetchImpl('/api/pos/tickets', { method: 'POST', body: JSON.stringify({ id, clientOpId: crypto.randomUUID() }) });
+    s.srv.otherDevice(id, { type: 'ADD_ITEM', menuItemId: ITEM_TOST, quantity: 1 });
+    const k = s.ikinci!;
+    await bekleyeniAc(k, '₺60,00');
+    await kes(s);
+    await waitFor(() => expect(s.client.route).toBe('hub'), timeout);
+    // Ana kasada hiç açılmayan hesap için üçüncü kasadan 20 TL alındı.
+    expect(await ayir(s, id, UCUNCU, 2000, 6000)).toMatchObject({ result: 'accepted' });
+    expect(await kesinKayit(s, id, UCUNCU, 2000, 6000)).toMatchObject({ result: 'accepted' });
+    await waitFor(() => expect(s.client.mirror.hub?.unsettled?.some(op => op.ticketId === id)).toBe(true), timeout);
+    expect(s.client.mirror.get(id)).toBeUndefined();
+    s.ana.kapat();
+    localStorage.removeItem(HUB_KEYS.state);
+    s.srv.net.down = false;
+    s.ileri(120_000);
+    await waitFor(() => expect(s.client.snapshot().directCard).toBe(true), timeout);
+    if (custom) fireEvent.click(await k.q.findByRole('button', { name: 'Ödeme ekranı' }));
+    const key = await k.q.findByRole('button', { name: custom ? 'Hızlı nakit' : 'Nakit ile öde' });
+    await waitFor(() => expect(key).toBeEnabled(), timeout);
+    fireEvent.click(key);
+    const dialog = await k.q.findByRole('dialog', { name: 'Nakit ile ödeme' }, timeout);
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Ödemeyi al/ }));
+    await waitFor(() => expect(s.srv.paymentsByOp.size || uyarilar(k).join(' ').includes('ödeme geçmişini kontrol edin')).toBeTruthy(), timeout);
+    expect(s.srv.paymentsByOp.size).toBe(0);
+    expect(s.srv.tickets.get(id)?.paidTotal).toBe(0);
+    expect(s.kabuk.fisler).toHaveLength(0);
+  } finally { s.bitir(); }
 }, 120000);

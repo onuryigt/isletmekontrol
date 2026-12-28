@@ -892,6 +892,12 @@ export function useTicket(
         if (!rt.offline && Object.keys(rt.hub.mirror.get(ticketId)?.paidOps ?? {}).some(id => !applied.has(id.toLowerCase()))) {
           throw new ApiError(409, PAID_ELSEWHERE.tr, 'POS_HUB_PAY_STALE', { words: PAID_ELSEWHERE });
         }
+        // Ana kasa kapalıyken son yayınında bekleyen işlemi olan adisyonun
+        // sunucudaki kalanı eski olabilir. Özel düğmeler de bu kontrolden geçer.
+        if (!o.queue && current && rt.hub.role === 'client' && rt.hub.route !== 'hub' &&
+            rt.hub.unsettledTicket(current)) {
+          throw new ApiError(409, 'Bu hesapta ana kasanın bekleyen işlemi var. Ödeme almayın. Ana kasayı bağlayıp ödeme geçmişini kontrol edin.', 'POS_HUB_PAY_STALE');
+        }
         if (!o.queue && o.cashFallback && rt.hub.route === 'hub') {
           throw new ApiError(409, 'Ana kasa bağlantısı değişti. Tutarı yeniden kontrol edin.', 'POS_PAY_CHANGED');
         }
