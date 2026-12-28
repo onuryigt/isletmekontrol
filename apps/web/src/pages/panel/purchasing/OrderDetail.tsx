@@ -570,13 +570,15 @@ function ReceiveDialog({ order: source, onClose, onDone }: { order: PurchaseOrde
   const [formError, setFormError] = useState<string | null>(null);
   // k4-muhasebe C6: sunucu son alış fiyatından sapan satırları 409 PRICE_DEVIATION ile döndürürse
   // satırlar gösterilir; kullanıcı onay kutusunu işaretleyip yeniden kaydeder.
-  const [deviation, setDeviation] = useState<{ message: string; rows: ReceiveDeviation[] } | null>(null);
+  const [warning, setWarning] = useState<{ submitted: ReceiveRow[]; message: string; rows: ReceiveDeviation[] } | null>(null);
+  // Beklerken satır düzenlendiyse önceki isteğin geç gelen uyarısı yeni fiyatı onaylatamaz.
+  const deviation = warning?.submitted === rows ? warning : null;
   const [confirmDeviation, setConfirmDeviation] = useState(false);
   const save = usePurchaseMutation((api, body: unknown) => api.post<PurchaseOrder & { receipt: { stockSkipped: boolean } }>(`/purchasing/orders/${order.id}/receipts`, body));
   const set = (id: string, patch: Partial<ReceiveRow>) => {
     setRows((rs) => rs.map((r) => (r.orderLineId === id ? { ...r, ...patch } : r)));
     // Miktar ya da fiyat değişince eski uyarının onayı geçmez.
-    setDeviation(null);
+    setWarning(null);
     setConfirmDeviation(false);
   };
 
@@ -604,7 +606,7 @@ function ReceiveDialog({ order: source, onClose, onDone }: { order: PurchaseOrde
             const d = err.details as { deviations?: ReceiveDeviation[] } | undefined;
             save.reset();
             setConfirmDeviation(false);
-            setDeviation({ message: err.message, rows: d?.deviations ?? [] });
+            setWarning({ submitted: rows, message: err.message, rows: d?.deviations ?? [] });
           } else if (err instanceof ApiError && err.status === 409) {
             for (const k of PURCHASE_INVALIDATE) void qc.invalidateQueries({ queryKey: [k] });
           }

@@ -318,6 +318,40 @@ describe('sipariş ayrıntısı', () => {
     expect(api.find('POST', '/purchasing/orders/o-1/receipts')).toHaveLength(1);
   });
 
+  it('bekleyen ilk teslimin fiyat uyarısı sonradan yazılan fiyatı onaylatmaz', async () => {
+    const user = userEvent.setup({ delay: null });
+    let answer!: () => void;
+    const delayed = new Promise<void>(resolve => { answer = resolve; });
+    const path = '/purchasing/orders/o-1/receipts';
+    const { api } = renderApp(`${PATH}?sekme=siparisler&siparis=o-1`, {
+      ...signedIn,
+      routes: routes({
+        'GET /purchasing/orders/o-1': order(),
+        ['POST ' + path]: async () => {
+          await delayed;
+          return reply(409, { code: 'PRICE_DEVIATION', message: 'Fiyat sapması var.', deviations: [] });
+        },
+      }),
+    });
+    const detail = await screen.findByRole('dialog', { name: 'Sipariş S-00001' });
+    await user.click(await within(detail).findByRole('button', { name: 'Teslim al' }));
+    const recv = within(await screen.findByRole('dialog', { name: 'Teslim al: S-00001' }));
+    const save = recv.getByRole('button', { name: 'Teslimi kaydet' });
+    await user.click(save);
+    await waitFor(() => expect(api.find('POST', path)).toHaveLength(1));
+    const price = recv.getByLabelText('Süt birim fiyat');
+    await user.clear(price);
+    await user.type(price, '123,45');
+    answer();
+    await waitFor(() => expect(save).toBeEnabled());
+    expect(recv.queryByRole('group', { name: 'Fiyat sapması' })).toBeNull();
+    await user.click(save);
+    await recv.findByRole('group', { name: 'Fiyat sapması' });
+    const second = api.find('POST', path)[1].body;
+    expect(second).toMatchObject({ lines: [{ unitPrice: 12345 }] });
+    expect(second).not.toHaveProperty('confirmPriceDeviation');
+  });
+
   it('k4-muhasebe C6: teslimde fiyat son alıştan saparsa satırlar gösterilir, onay kutusuyla yeniden kaydedilir', async () => {
     const user = userEvent.setup({ delay: null });
     const message = '1 satırda fiyat son alış fiyatından %20 ya da daha fazla sapıyor; kontrol edip onaylayın.';
