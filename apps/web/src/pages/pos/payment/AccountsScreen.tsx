@@ -184,7 +184,7 @@ function previousCollection(net: number, reversed: boolean): CollectionNotice {
 
 function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosAccount; onChanged(): void }) {
   const ds = useDs();
-  const [acc, setAcc] = useState<PosAccount>(account);
+  const [acc, setAcc] = useState<PosAccount>(() => ({ ...account, qrTopUp: false }));
   const [entries, setEntries] = useState<Entry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [amount, setAmount] = useState('');
@@ -382,7 +382,7 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
           </Alert>
         )}
       </Box>
-      {acc.qrTopUp && <TopUp api={api} accountId={account.id} />}
+      {acc.qrTopUp && <TopUp api={api} accountId={account.id} options={acc.topUpOptions} disabled={!flags || busy} />}
       <Box>
         <Typography sx={{ fontWeight: 700, mb: 1 }}>Hareketler</Typography>
         {!entries ? (
@@ -416,14 +416,27 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
   );
 }
 
-function TopUp({ api, accountId }: { api: PosApi; accountId: string }) {
-  const [text, setText] = useState('');
+const validTopUp = (n: number | null | undefined): n is number =>
+  n != null && Number.isSafeInteger(n) && n > 0 && n <= 1_000_000_000;
+const topUpText = (cents: number) => (cents / 100).toFixed(2).replace(/\.00$/, '').replace('.', ',');
+
+function TopUp({ api, accountId, options, disabled }: {
+  api: PosApi; accountId: string; options: PosAccount['topUpOptions']; disabled: boolean;
+}) {
+  // Yalnız eski sunucu alanı hiç göndermediğinde önceki kısayolları koru.
+  const values = options === undefined ? [10000, 25000, 50000] : options?.amounts;
+  const amounts = Array.isArray(values) ? [...new Set(values.filter(validTopUp))] : [];
+  const preset = options?.default;
+  const [typed, setText] = useState<string>();
+  const text = typed ?? (validTopUp(preset) && amounts.includes(preset) ? topUpText(preset) : '');
+  const submitting = useRef(false);
   const [request, setRequest] = useState<Awaited<ReturnType<PosApi['topUp']>>>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const amount = parseAmount(text);
   async function start() {
-    if (!amount || busy) return;
+    if (!validTopUp(amount) || disabled || submitting.current) return;
+    submitting.current = true;
     setBusy(true);
     setError('');
     try {
@@ -431,6 +444,7 @@ function TopUp({ api, accountId }: { api: PosApi; accountId: string }) {
     } catch (err) {
       setError(payErrorText(err));
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
@@ -453,13 +467,16 @@ function TopUp({ api, accountId }: { api: PosApi; accountId: string }) {
     {request ? <>
       <Box component="img" src={request.qr} alt="Yükleme QR kodu" sx={{ width: 190 }} />
       <Typography role="status">{fmtMoney(request.amount)} · {request.status === 'PENDING' ? 'Ödeme bekleniyor' : request.status === 'EXPIRED' ? 'Süre doldu' : 'İşlem sonlandı'}</Typography>
-      <Button onClick={() => setRequest(undefined)}>Yeni talep</Button>
+      <Button onClick={() => { setRequest(undefined); setText(undefined); setError(''); }}>Yeni talep</Button>
     </> : <>
-      <Stack direction="row" spacing={1}>
-        {[100, 250, 500].map((n) => <Button key={n} variant="outlined" onClick={() => setText(String(n))}>{n} TL</Button>)}
-      </Stack>
-      <RegisterTextField label="Yükleme tutarı" mode="decimal" value={text} onValue={v => setText(v)} />
-      <Button variant="contained" disabled={!amount || busy} onClick={() => void start()}>QR oluştur</Button>
+      {amounts.length > 0 && <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+        {amounts.map(n => <Button key={n} disabled={disabled || busy} sx={{ minHeight: 44 }}
+          aria-pressed={amount === n} variant={amount === n ? 'contained' : 'outlined'}
+          onClick={() => setText(topUpText(n))}>{topUpText(n)} TL</Button>)}
+      </Stack>}
+      <RegisterTextField label="Yükleme tutarı" mode="decimal" disabled={disabled || busy}
+        error={!!text && !validTopUp(amount)} value={text} onValue={v => setText(v)} />
+      <Button variant="contained" disabled={!validTopUp(amount) || disabled || busy} onClick={() => void start()}>QR oluştur</Button>
     </>}
     {error && <Alert severity="error">{error}</Alert>}
   </Stack>;
