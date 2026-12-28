@@ -49,7 +49,7 @@ describe('Platform yapay zekâ yönetimi', () => {
   it('anahtar değişmeden özellik bazında kredi ve model seçimini onayla kaydeder', async () => {
     const actor = userEvent.setup();
     const { api } = show('ADMIN');
-    await actor.click(await screen.findByLabelText(/Kurulum asistanında yapay zekâyı/));
+    await actor.click(await screen.findByLabelText(/Müşterilere yapay zekâyı aç/));
     expect(screen.queryByText(/şube/i)).toBeNull();
     expect(screen.getByText('Ayarları kaydet')).toBeDisabled();
     await actor.click(screen.getByLabelText('Menü okuma · Mini'));
@@ -73,7 +73,7 @@ describe('Platform yapay zekâ yönetimi', () => {
     show('ADMIN', { ['GET ' + path]: { ...settings, providers: settings.providers.map(p => ({ ...p, enabled: false, configured: false, source: 'none', hint: null })) } });
     await actor.click(await screen.findByLabelText('Menü okuma · Mini'));
     expect(screen.getByText('Ayarları kaydet')).toBeEnabled();
-    await actor.click(screen.getByLabelText(/Kurulum asistanında yapay zekâyı/));
+    await actor.click(screen.getByLabelText(/Müşterilere yapay zekâyı aç/));
     expect(screen.getByText('Ayarları kaydet')).toBeDisabled();
     expect(screen.getByText(/Hizmeti açmak için kayıtlı/)).toBeVisible();
     await actor.click(screen.getByLabelText('OpenAI bağlantısını etkinleştir'));

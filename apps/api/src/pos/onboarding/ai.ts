@@ -1,5 +1,6 @@
 import { type AiProvider, isCustom, textModelCode } from '../../platform/ai-model';
 import { BadGatewayException, BadRequestException, GatewayTimeoutException, ServiceUnavailableException } from '@nestjs/common';
+import { thinkingFor } from '../../ai/own-key/effort';
 import { compatibleRequest } from '../../platform/ai-compatible';
 
 export function isPracticeAi() {
@@ -217,8 +218,10 @@ export async function structuredOutput(key: string, provider: AiProvider, model:
       || parts[0]?.thought || typeof parts[0]?.text !== 'string') throw invalid();
     try { return JSON.parse(parts[0].text); } catch { throw invalid(); }
   }
+  // Akıl yürüten modelde düşünme de çıktı sınırına sayılır; pay bırakılmazsa yanıt yarım kalır.
+  const thinking = thinkingFor('openai', model, 'low');
   const result = await send('https://api.openai.com/v1/responses', { Authorization: 'Bearer ' + key }, {
-    model, store: false, max_output_tokens: maxTokens, instructions,
+    model, store: false, max_output_tokens: maxTokens + (thinking?.maxOutputTokens ?? 0), instructions, ...thinking?.body,
     input: name !== 'menu' ? text : [{ role: 'user', content: [
       ...(text ? [{ type: 'input_text', text }] : []),
       ...images.map(image_url => ({ type: 'input_image', image_url, detail: 'high' })),

@@ -411,7 +411,7 @@ export class AiService {
         backgroundAnswers: { pollSeconds: 3 },
         /** Fotoğraf ya da PDF ile soru (`POST /ai/runs/file`); `types` boşsa bu hesapta kapalıdır. */
         fileQuestions: {
-          types: settings.assistantEnabled && settings.documentEnabled && (own || this.provider.askDocument) ? fileTypes(own ? PROVIDER_INFO[own.provider].readsPdf : !!this.provider.readsPdf) : [],
+          types: settings.assistantEnabled && settings.documentEnabled && (own || (this.provider.available && this.provider.askDocument)) ? fileTypes(own ? PROVIDER_INFO[own.provider].readsPdf : !!this.provider.readsPdf) : [],
           ...fileLimits(),
         },
         /** Dış asistan bağlantısı: bağlama izni ve araç başına verilebilen yazma izinleri. */
