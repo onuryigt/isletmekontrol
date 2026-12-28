@@ -11,7 +11,7 @@ import { PosScreen } from '../PosScreenPage';
 const state = { from: '2026-01-02T02:00:00Z', to: '2026-01-03T02:00:00Z', timezone: 'Europe/Istanbul', day: '2026-01-02', id: 'd',
   session: { id: 's', opening: 0, cashierId: 'u', cashier: 'Ayşe' }, closed: false, suggested: 0, canReport: true, canApprove: false, canOpenDrawer: true,
   control: { open: [], pending: 0, pendingVoid: 0, approvals: 0, issues: 0, manual: 0 }, people: [], terminals: [], expenses: [],
-  categories: [{ id: 'cat', name: 'Sarf' }], denominations: [50000], timeline: [] };
+  categories: [{ id: 'cat', name: 'Sarf' }], denominations: [20000], timeline: [] };
 const UNSURE = /(kapanış|gün sonu)[^|]*(belirsiz|kaydedilmiş olabilir|bilinmiyor|doğrulanamadı)/i;
 const STAFF = [{ membershipId: 'u', name: 'Ayşe', initials: 'A', locked: false }, { membershipId: 'v', name: 'Ali', initials: 'AL', locked: false }];
 const BUTTON = 'Sayımı kaydet ve Z al';
