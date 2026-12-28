@@ -41,6 +41,7 @@ import { useLeaveGuard } from '../pos/leaveGuard';
 import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
 
 import { ApiError } from '../../../api/client';
+import { ambiguousQuantityHint } from '../../../lib/numberInput';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import { fmtDate, fmtDateTime } from '../../../lib/format';
@@ -184,7 +185,7 @@ function RecountDialog({ line, busy, error, onSave, onClose }: { line: CountLine
           {translate('İlk sayım {miktar}', { miktar: `${fmtQty(line.firstCountedQuantity ?? line.countedQuantity ?? 0)} ${line.unit}` })}
           {line.firstCountedByName ?? line.countedByName ? ` (${line.firstCountedByName ?? line.countedByName})` : ''}{translate('. Ürünü yeniden sayıp bulduğunuz miktarı yazın; ilk sayım kayıtta kalır.')}
         </Typography>
-        <TextField size="small" autoFocus fullWidth label={translate('İkinci sayım ({unit})', { unit: line.unit })} value={text} onChange={(e) => setText(e.target.value)} slotProps={{ htmlInput: { inputMode: 'decimal' } }} error={text !== '' && (qty === null || qty < 0)} />
+        <TextField size="small" autoFocus fullWidth label={translate('İkinci sayım ({unit})', { unit: line.unit })} value={text} onChange={(e) => setText(e.target.value)} slotProps={{ htmlInput: { inputMode: 'decimal' } }} helperText={ambiguousQuantityHint(text)} error={text !== '' && (qty === null || qty < 0)} />
         <ErrorAlert error={error} />
       </DialogContent>
       <DialogActions>
@@ -380,7 +381,7 @@ function QtyCell({ line, editable, draft, change, save }: {
         size="small"
         value={text}
         error={invalid || failed}
-        helperText={invalid ? translate('Geçerli bir sayı girin.') : undefined}
+        helperText={ambiguousQuantityHint(text) ?? (invalid ? translate('Geçerli bir sayı girin.') : undefined)}
         onChange={(e) => change(e.target.value)}
         onBlur={() => { if (draft?.state === 'editing' && !invalid) save(text, quantity); }}
         onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}

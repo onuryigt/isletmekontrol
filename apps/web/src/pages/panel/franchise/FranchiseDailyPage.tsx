@@ -196,13 +196,13 @@ export function FranchiseDailyPage() {
                   <TableCell align="right">{t('İade')}</TableCell>
                   <TableCell align="right">{previous}</TableCell>
                   <TableCell align="right">{t('Değişim')}</TableCell>
-                  <TableCell>{t('Uyarı')}</TableCell>
+                  <TableCell sx={{ minWidth: 180 }}>{t('Uyarı')}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
                 {rows.map((x) => (
                   <TableRow key={`${x.branchId}:${x.currency}`} hover>
-                    <TableCell>{mixed ? '—' : x.rank}</TableCell>
+                    <TableCell sx={{ minWidth: 0 }}>{mixed ? '—' : x.rank}</TableCell>
                     <TableCell>
                       {mixed || x.currencyTotals?.length ? branch(x) : x.branch}
                       <Typography variant="caption" display="block" color="text.secondary">
@@ -231,7 +231,7 @@ export function FranchiseDailyPage() {
                 ))}
                 {r && rows.length > 1 && (
                   <TableRow>
-                    <TableCell />
+                    <TableCell sx={{ minWidth: 0 }} />
                     <TableCell sx={{ fontWeight: 700 }}>{t('Toplam')}</TableCell>
                     <TableCell align="right" sx={{ fontWeight: 700 }}>
                       {amount(r.totals.net, r.currency)}

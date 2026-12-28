@@ -51,11 +51,19 @@ describe.each(READERS)('%s', (_name, read) => {
     ['1.250', 1250],
     ['1 250', 1250],
     ['1.250,50', 1250.5],
+    ['0,12', 0.12],
     ['₺1.250,50', 1250.5],
     ['1250 TL', 1250],
   ])('%j okunur', (text, tl) => {
     expect(read(text)).toBe(tl);
   });
+});
+
+it.each(READERS)('%s: binlik grup sıfırla başlamaz, 0.125 yüz yirmi beş olmaz', (name, read) => {
+  // Prim kutusu yüzde de alır ve altı ondalığa izin verir: 0.125 orada kendi değeridir.
+  expect(read('0.125')).toBe(name === 'prim' ? 0.125 : null);
+  expect(read('0 125')).toBeNull();
+  expect(read('0.125,50')).toBeNull();
 });
 
 it('eksi yalnız izinli yerde okunur', () => {

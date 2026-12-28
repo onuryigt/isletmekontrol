@@ -7,6 +7,7 @@
 import type { SaleAlertRules, SaleReviewStatus, SaleStatus, SaleType, SalesSourceKind, SuspiciousKind } from '../api/types';
 import type { Status } from '../components/ui';
 import { parseAmount } from './bonus';
+import { readMoney } from './numberInput';
 import { addDays, dayKey } from './format';
 import { currentLocale, t, tx } from '../i18n';
 
@@ -401,13 +402,14 @@ export type AmountKey = 'cancelMinTotal' | 'returnMinTotal' | 'discountMinTotal'
 export function rulesFormToBody(form: RulesForm): { body: RulesBody | null; errors: Partial<Record<keyof RulesForm, string>> } {
   const errors: Partial<Record<keyof RulesForm, string>> = {};
   const amount = (key: AmountKey) => {
-    const v = parseAmount(form[key] ?? '');
-    if (v === null) return 0;
-    if (Number.isNaN(v) || v > MAX_TL) {
+    const text = form[key] ?? '';
+    if (!text.trim()) return 0;
+    const v = readMoney(text);
+    if (v === null || v < 0 || v > MAX_TL) {
       errors[key] = t('Geçerli bir tutar yazın (ör. 250 ya da 99,90).');
       return 0;
     }
-    return Math.round(v * 100) / 100;
+    return v;
   };
   const cancelMinTotal = amount('cancelMinTotal');
   const returnMinTotal = amount('returnMinTotal');

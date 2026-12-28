@@ -540,6 +540,7 @@ export function AlertRulesDialog({ initialBranchId, onClose }: { initialBranchId
   const multiBusiness = new Set(branches.map((b) => b.businessId)).size > 1;
   const set = (patch: Partial<RulesForm>) => {
     setSaved(null);
+    setErrors((old) => Object.fromEntries(Object.entries(old).filter(([key]) => !(key in patch))));
     setForm((f) => (f ? { ...f, ...patch } : f));
   };
 

@@ -78,6 +78,8 @@ describe('şüpheli işlem: saf işlevler', () => {
     expect(rulesFormToBody(rulesToForm(oldRules)).body).not.toHaveProperty('treatEnabled');
     expect(rulesFormToBody({ ...rulesToForm(rules), treatMinTotal: '1.250,50' }).body).toMatchObject({ treatEnabled: true, treatMinTotal: 1250.5, unpaidEnabled: false, unpaidMinTotal: 0 });
     expect(rulesFormToBody({ ...rulesToForm(rules), treatMinTotal: '12 50' }).errors).toHaveProperty('treatMinTotal');
+    // Tarayıcıda 0.125 yazıp 125 TL (sonra 13 kuruş) kaydedilebiliyordu.
+    for (const text of ['0.125', '-5']) expect(rulesFormToBody({ ...rulesToForm(rules), treatMinTotal: text })).toMatchObject({ body: null, errors: { treatMinTotal: expect.any(String) } });
   });
   it('fiş rozetlerinde ikram ve ödenmez görünür', () => {
     expect(receiptBadges({ type: 'SALE', status: 'COMPLETED', cancelledAfterClose: false, flags: ['UNPAID', 'TREAT'] }).map((b) => b.label)).toEqual(['Ödenmez', 'İkram', 'İnceleme bekliyor']);

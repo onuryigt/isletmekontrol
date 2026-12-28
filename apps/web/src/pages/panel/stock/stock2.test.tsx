@@ -327,6 +327,38 @@ describe('envanter sayımı', () => {
     expect(api.find('POST', entriesPath).map(r => r.body.entries[0].quantity)).toEqual([2]);
   });
 
+  it('iki anlama gelen 1.500 kutuda kalır, nedeni yazar ve onayı durdurur', async () => {
+    const first = gate({ saved: 1 });
+    const api = rapidCount(first);
+    await screen.findByRole('table', { name: 'Sayım satırları' });
+    fireEvent.change(qtyField(0), { target: { value: '1.500' } });
+    fireEvent.blur(qtyField(0));
+    expect(qtyField(0)).toHaveValue('1.500');
+    expect(qtyField(0)).toHaveAccessibleDescription('1500 ya da 1,500 yazın.');
+    expect(submitCount()).toBeDisabled();
+    expect(api.find('POST', entriesPath)).toHaveLength(0);
+    fireEvent.change(qtyField(0), { target: { value: '1,500' } });
+    fireEvent.blur(qtyField(0));
+    first.open();
+    await waitFor(() => expect(submitCount()).toBeEnabled());
+    expect(api.find('POST', entriesPath).map(r => r.body.entries[0].quantity)).toEqual([1.5]);
+  });
+
+  it('ikinci sayımda belirsiz miktar nedenini yazar, kaydetmez', async () => {
+    renderApp('/panel/stok/sayim/c-1', { ...signedIn, routes: {
+      ...baseRoutes(countOnlyAccess()),
+      'GET /stock/counts/c-1': () => detail({ status: 'SUBMITTED', can: { ...detail().can, count: false, submit: false, approve: true, recount: true }, lines: [line({ countedQuantity: 1, needsRecount: true })] }),
+    } });
+    fireEvent.click(await screen.findByRole('button', { name: /ikinci sayım/ }));
+    const dialog = await screen.findByRole('dialog');
+    const box = within(dialog).getByLabelText(/^İkinci sayım \(/);
+    fireEvent.change(box, { target: { value: '1.500' } });
+    expect(box).toHaveAccessibleDescription('1500 ya da 1,500 yazın.');
+    expect(within(dialog).getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+    fireEvent.change(box, { target: { value: '1,500' } });
+    expect(within(dialog).getByRole('button', { name: 'Kaydet' })).toBeEnabled();
+  });
+
   it('stokta yok kaydı başarısızsa aynı işaretle yeniden dener', async () => {
     const first = gate(reply(400, { message: 'Sayım kaydedilemedi' }));
     const api = rapidCount(first);
