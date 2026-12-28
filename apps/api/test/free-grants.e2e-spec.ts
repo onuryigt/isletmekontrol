@@ -147,6 +147,15 @@ describe('Platformdan ücretsiz süre tanımlama', () => {
     const next = (await give(u.accountId, { ...body, id: randomUUID() }).expect(201)).body;
     expect(next.startsAt).toBe(first.body.endsAt);
     expect(await listed()).toHaveLength(2);
+    // Geçmiş ne kadar uzarsa uzasın süren tanım listede kalır; kapanan şubenin işletmesi de yazılır.
+    const onBranch = (await give(u.accountId, { membership: 'STANDARD', amount: 1, unit: 'DAY', branchId: u.branchId }).expect(201)).body;
+    await db.query(`INSERT INTO account_free_grants (id, account_id, amount, unit, starts_at, ends_at, reason, created_at)
+      SELECT gen_random_uuid(), $1, 1, 'DAY', now() - interval '9 days', now() - interval '8 days', 'Eski', now() + interval '1 hour' FROM generate_series(1, 120)`, [u.accountId]);
+    await db.query('UPDATE branches SET archived_at = now() WHERE id = $1', [u.branchId]);
+    const items = await listed();
+    expect(items).toHaveLength(103);
+    expect(items.slice(0, 3).map((g: { id: string }) => g.id)).toEqual(expect.arrayContaining([body.id, next.id, onBranch.id]));
+    expect(items.find((g: { id: string }) => g.id === onBranch.id).branch).toEqual({ id: u.branchId, name: expect.any(String), businessName: expect.any(String) });
   });
 
   it('platform listesinde ücretsiz süreyle çalışan hesap etkin sayılır', async () => {

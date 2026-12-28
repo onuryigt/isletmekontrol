@@ -15,7 +15,7 @@ interface Grant {
   endsAt: string;
   reason: string;
   revokedAt: string | null;
-  branch: { id: string; name: string } | null;
+  branch: { id: string; name: string; businessName: string } | null;
 }
 interface Catalog {
   items: Grant[];
@@ -30,6 +30,10 @@ const date = new Intl.DateTimeFormat('tr-TR', { timeZone: 'Europe/Istanbul', dat
 const select = { select: { native: true }, inputLabel: { shrink: true } };
 const blank = { membership: 'STANDARD', branchId: '', amount: '1', unit: 'MONTH' as Unit, reason: '' };
 const validReason = (r: string) => r.trim().length >= 5 && r.trim().length <= 500;
+
+/** Aynı adlı şubeler karışmasın diye işletmesiyle ve tarih aralığıyla yazılır. */
+const scope = (g: Grant) => (g.branch ? g.branch.businessName + ' / ' + g.branch.name : 'Bütün şubeler');
+const range = (g: Grant) => date.format(new Date(g.startsAt)) + ' – ' + date.format(new Date(g.endsAt));
 
 /** Müşteri sayfası: istenen şubeye, istenen üyeliğe ücretsiz gün, ay ya da yıl. */
 export function AccountFreeGrants({ accountId, accountName }: { accountId: string; accountName: string }) {
@@ -151,12 +155,12 @@ export function AccountFreeGrants({ accountId, accountName }: { accountId: strin
                 sx={{ borderTop: 1, borderColor: 'divider', pt: 1.5 }}>
                 <Box sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
                   <Typography fontWeight={700}>{membership(g.membership)} · {g.amount} {UNIT[g.unit]}</Typography>
-                  <Typography variant="body2">{g.branch?.name ?? 'Bütün şubeler'} · {date.format(new Date(g.startsAt))} – {date.format(new Date(g.endsAt))}</Typography>
+                  <Typography variant="body2">{scope(g)} · {range(g)}</Typography>
                   <Typography variant="caption" color="text.secondary">{g.reason}</Typography>
                 </Box>
                 <Chip size="small" color={live && !waiting ? 'success' : live ? 'info' : 'default'}
                   label={g.revokedAt ? 'Kaldırıldı' : over ? 'Bitti' : waiting ? 'Başlayacak' : 'Sürüyor'} />
-                {live && <Button color="error" disabled={busy || query.isError} aria-label={`${membership(g.membership)} ücretsiz süresini kaldır`}
+                {live && <Button color="error" disabled={busy || query.isError} aria-label={`${membership(g.membership)} ücretsiz süresini kaldır, ${scope(g)}, ${range(g)}`}
                   onClick={() => { setError(undefined); setMessage(''); setRevokeReason(''); setRevoke(g); }}>Kaldır</Button>}
               </Stack>
             );
@@ -165,14 +169,14 @@ export function AccountFreeGrants({ accountId, accountName }: { accountId: strin
       </>}
       <ConfirmDialog open={confirm} busy={busy} error={error} title="Ücretsiz süre tanımlansın mı?"
         text={`${accountName} · ${form.branchId ? branch(form.branchId) : 'Bütün şubeler'} · ${membership(form.membership)} · ${amount} ${UNIT[form.unit]}.`}
-        confirmLabel="Tanımla" onConfirm={() => void grant()} onClose={() => { if (!busy) setConfirm(false); }} />
+        confirmLabel="Tanımla" onConfirm={() => { if (confirm) void grant(); }} onClose={() => { if (!busy) setConfirm(false); }} />
       <Dialog open={!!revoke} fullWidth maxWidth="xs" onClose={() => { if (!busy) setRevoke(null); }}>
         <DialogTitle>Ücretsiz süre kaldırılsın mı?</DialogTitle>
         <DialogContent>
           <Stack spacing={2}>
             <ErrorAlert error={error} />
             <Typography>
-              {revoke && `${membership(revoke.membership)} · ${revoke.branch?.name ?? 'Bütün şubeler'}. Süre hemen biter. Başka hakkı yoksa hesap ya da modül kilitlenir; veriler silinmez.`}
+              {revoke && `${membership(revoke.membership)} · ${scope(revoke)} · ${range(revoke)}. Süre hemen biter. Başka hakkı yoksa hesap ya da modül kilitlenir; veriler silinmez.`}
             </Typography>
             <TextField label="Kaldırma gerekçesi" value={revokeReason} slotProps={{ htmlInput: { maxLength: 500 } }}
               helperText="En az 5 karakter." onChange={e => setRevokeReason(e.target.value)} />

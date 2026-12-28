@@ -49,13 +49,15 @@ export class PlatformFreeGrantsController {
   list(@CurrentPlatformAdmin() actor: PlatformActor, @Param('accountId', ParseUUIDPipe) accountId: string) {
     return this.db.run({ userId: actor.userId, accountId }, async (tx) => {
       if (!(await tx.account.findUnique({ where: { id: accountId }, select: { id: true } }))) throw new NotFoundException('Hesap bulunamadı.');
-      const [items, branches] = await Promise.all([
-        tx.accountFreeGrant.findMany({
-          where: { accountId },
-          orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
-          take: 100,
-          select: { id: true, module: true, amount: true, unit: true, startsAt: true, endsAt: true, reason: true, createdAt: true, revokedAt: true, branch: { select: { id: true, name: true } } },
-        }),
+      const now = new Date();
+      const order = { orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], select: {
+        id: true, module: true, amount: true, unit: true, startsAt: true, endsAt: true, reason: true, createdAt: true, revokedAt: true,
+        branch: { select: { id: true, name: true, business: { select: { name: true } } } },
+      } } satisfies Prisma.AccountFreeGrantFindManyArgs;
+      const [live, past, branches] = await Promise.all([
+        // Kaldırılabilen tanımların hepsi görünür; yalnız geçmiş kısaltılır.
+        tx.accountFreeGrant.findMany({ where: { accountId, revokedAt: null, endsAt: { gt: now } }, ...order }),
+        tx.accountFreeGrant.findMany({ where: { accountId, OR: [{ revokedAt: { not: null } }, { endsAt: { lte: now } }] }, take: 100, ...order }),
         tx.branch.findMany({
           where: { accountId, archivedAt: null, business: { archivedAt: null } },
           select: { id: true, name: true, business: { select: { name: true } } },
@@ -64,7 +66,9 @@ export class PlatformFreeGrantsController {
       ]);
       await platformAudit(tx, actor.userId, { action: 'account.free_listed', accountId });
       return {
-        items: items.map(({ module, ...g }) => ({ ...g, membership: module ?? 'STANDARD' })),
+        items: [...live, ...past].map(({ module, branch, ...g }) => ({
+          ...g, membership: module ?? 'STANDARD', branch: branch && { id: branch.id, name: branch.name, businessName: branch.business.name },
+        })),
         branches: branches.map((b) => ({ id: b.id, name: b.name, businessName: b.business.name })),
         memberships: [
           { key: 'STANDARD', label: 'Standart abonelik' },

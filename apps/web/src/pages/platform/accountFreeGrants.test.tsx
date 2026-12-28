@@ -13,7 +13,7 @@ const row = { amount: 1, unit: 'MONTH', reason: 'Tanıtım', createdAt: at(-1), 
 const catalog = {
   items: [
     { ...row, id: 'g1', membership: 'STANDARD', startsAt: at(-1), endsAt: at(29) },
-    { ...row, id: 'g2', membership: 'STOCK', startsAt: at(5), endsAt: at(35), branch: { id: 'b1', name: 'Sahil' } },
+    { ...row, id: 'g2', membership: 'STOCK', startsAt: at(5), endsAt: at(35), branch: { id: 'b1', name: 'Sahil', businessName: 'Deneme' } },
     { ...row, id: 'g3', membership: 'STOCK', startsAt: at(-60), endsAt: at(-30) },
   ],
   branches: [{ id: 'b1', name: 'Sahil', businessName: 'Deneme' }],
@@ -125,11 +125,20 @@ describe('HQ: ücretsiz süre', () => {
     expect(b).toEqual(a);
   });
 
+  it('aynı adlı şubelerin tanımlarını işletme ve tarihle ayırır', async () => {
+    const twin = (id: string, businessName: string) => ({ ...row, id, membership: 'STOCK', startsAt: at(-1), endsAt: at(29), branch: { id: 'b' + id, name: 'Merkez', businessName } });
+    const { u } = setup('ADMIN', { ['GET ' + path]: { ...catalog, items: [twin('1', 'Kafe A'), twin('2', 'Kafe B')] } });
+    await u.click(await screen.findByRole('button', { name: 'Ücretsiz süre tanımla' }));
+    expect(await screen.findByText(/^Kafe A \/ Merkez · .+ – /)).toBeVisible();
+    await u.click(screen.getByRole('button', { name: /Kafe B \/ Merkez/ }));
+    expect(within(await screen.findByRole('dialog')).getByText(/^Stok · Kafe B \/ Merkez · .+ – .+\. Süre hemen biter/)).toBeVisible();
+  });
+
   it('durumları gösterir; süren tanımı gerekçeyle kaldırır', async () => {
     const { api, u } = setup('ADMIN');
     await u.click(await screen.findByRole('button', { name: 'Ücretsiz süre tanımla' }));
     for (const label of ['Sürüyor', 'Başlayacak', 'Bitti']) expect(await screen.findByText(label)).toBeVisible();
-    await u.click(screen.getByRole('button', { name: 'Standart abonelik ücretsiz süresini kaldır' }));
+    await u.click(screen.getByRole('button', { name: /^Standart abonelik ücretsiz süresini kaldır/ }));
     const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.getByRole('button', { name: 'Kaldır' })).toBeDisabled();
     await u.type(dialog.getByLabelText('Kaldırma gerekçesi'), 'Yanlış hesap');
