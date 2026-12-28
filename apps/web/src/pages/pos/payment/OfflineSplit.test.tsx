@@ -76,6 +76,25 @@ async function endSplit() {
 }
 
 describe('kesintide eşit nakit bölme (gerçek ekran ve kuyruk)', () => {
+  it('nakit sınırı kesintide payları toplar, aşımı bildirir ama alınmış parayı engellemez', async () => {
+    const srv = offlineServer({ replay: true, ops: { cashLimit: { mode: 'BLOCK', limit: 2500 } } });
+    renderPos(srv, { signedIn: true });
+    await offlineTicket(srv, ['Çay', 'Tost'], '₺75,00');
+    await openSplit(3);
+    const first = await openShare('Kişi 1/3', '₺25,00');
+    expect(within(first).queryByText(/nakit sınırı aşılıyor/)).toBeNull();
+    await userEvent.click(confirm(first));
+    const second = await openShare('Kişi 2/3', '₺25,00');
+    expect(within(second).getByText(/nakit sınırı aşılıyor/)).toHaveTextContent('Kalan ₺0,00');
+    expect(within(second).queryByRole('checkbox')).toBeNull();
+    await userEvent.click(confirm(second));
+    expect(await within(await splitDialog()).findByText('Kişi 3/3')).toBeVisible();
+    srv.net.down = false;
+    await waitFor(() => expect(pays(srv)).toHaveLength(2));
+    expect(pays(srv).map(p => [p.amount, p.expectedRemaining])).toEqual([[2500, 7500], [2500, 5000]]);
+    expect(srv.paymentsByOp.size).toBe(2);
+  });
+
   it('ödeme düğmesine iki kez basılsa da tek ödeme yazılır, sıra yalnız bir kişi ilerler', async () => {
     const srv = offlineServer({ replay: true });
     renderPos(srv, { signedIn: true });

@@ -27,6 +27,7 @@ import { AccountPicker } from './AccountPicker';
 import { AccountsScreen } from './AccountsScreen';
 import { sendDirect } from './directCommand';
 import { LoyaltyPay } from './LoyaltyPay';
+import { cashRoom } from './cashRoom';
 import { OfflineSplit } from './OfflineSplit';
 import { PaymentScreen } from './PaymentScreen';
 import {
@@ -335,6 +336,7 @@ export function usePayments(d: PaymentDeps) {
   const queued = !!d.queue?.active;
   // POS-10b: kuyruk kipinde tutarlar iyimser görünümden (kuyruktaki ürünler ve ödemeler dahil).
   const t = queued && d.view ? d.view : d.server;
+  const room = cashRoom(t, d.ops?.cashLimit, d.online);
   const [staffPending, setStaffPending] = useState(false);
   const inFlight = paying || (special?.kind === 'staff' && staffPending);
   const staleSpecial = special && 'method' in special && !inFlight && (
@@ -668,7 +670,10 @@ export function usePayments(d: PaymentDeps) {
           ref.current.notify({ severity: 'warning', text: CHECK_PAYMENT });
           return;
         }
-        if (usesCashStep(m)) return setStep({ ...base, ticket: opened });
+        // Kasa sorgusu sırasında sınır değişebilir. Hızlı ödeme de son kararı görmeli.
+        const latest = ref.current;
+        const budget = m.kind === 'CASH' && cashRoom(cur(), latest.ops?.cashLimit, latest.online);
+        if (usesCashStep(m) || (budget && intent.amount > budget.remaining)) return setStep({ ...base, ticket: opened });
         const deps = ref.current;
         if (isExternalCard(m) && (deps.queue?.hubCash || deps.queue?.onlineHold || deps.queue?.shared) && deps.prepareExternal) {
           payLock.current = true;
@@ -1058,7 +1063,7 @@ export function usePayments(d: PaymentDeps) {
 
   const layer = (
     <>
-      {cashSplitOpen && <OfflineSplit ticket={t} methods={splitCash} available={offlineSplit}
+      {cashSplitOpen && <OfflineSplit cashRoom={room} ticket={t} methods={splitCash} available={offlineSplit}
         shared={!!d.queue?.shared} busy={paying || d.busy} onClose={summary => {
           setCashSplitOpen(false);
           if (summary) ref.current.notify({ severity: 'info', text: summary });
@@ -1075,6 +1080,7 @@ export function usePayments(d: PaymentDeps) {
           return pay(method, { amount, mode: 'AMOUNT' }, { tendered });
         }} />}
       <PaymentScreen
+        cashRoom={room}
         open={screen}
         startSplit={startSplit}
         ticket={t}
@@ -1104,7 +1110,7 @@ export function usePayments(d: PaymentDeps) {
         onPending={() => setPendingOpen(true)}
         onClose={closeScreen}
       />
-      <PaymentDialog step={step} attempted={tried.current} onRestart={step?.expired && canResumeCash(step, d) ? restartCash : recordable ? recordCard : undefined} restartLabel={recordable ? `${tr('Cihazda çekilen tutarı kaydet', 'Record the charged amount')} · ${fmtMoney(step!.amount)}` : undefined} checking={waitingItems && !step?.matchLater} warning={checkingCard || (waitingItems && step?.matchLater) ? tr('Adisyon kontrol ediliyor. Kartı yeniden çekmeyin.', 'Checking the ticket. Do not charge the card again.') : step?.expired ? (recordable && !isExternalCard(step.method) ? tr(RECORD_CARD, RECORD_CARD_EN) : cardStep ? checkCardOf(step.method) : paymentWarning) : undefined} onClose={cancelStep} onConfirm={confirmStep} />
+      <PaymentDialog cashRoom={room} step={step} attempted={tried.current} onRestart={step?.expired && canResumeCash(step, d) ? restartCash : recordable ? recordCard : undefined} restartLabel={recordable ? `${tr('Cihazda çekilen tutarı kaydet', 'Record the charged amount')} · ${fmtMoney(step!.amount)}` : undefined} checking={waitingItems && !step?.matchLater} warning={checkingCard || (waitingItems && step?.matchLater) ? tr('Adisyon kontrol ediliyor. Kartı yeniden çekmeyin.', 'Checking the ticket. Do not charge the card again.') : step?.expired ? (recordable && !isExternalCard(step.method) ? tr(RECORD_CARD, RECORD_CARD_EN) : cardStep ? checkCardOf(step.method) : paymentWarning) : undefined} onClose={cancelStep} onConfirm={confirmStep} />
       {specialLayer}
       {wait && t && waitPayment && (
         <TerminalWait

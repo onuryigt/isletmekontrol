@@ -10,13 +10,14 @@
 import { touchKeyboardDevice } from './keyboardPolicy';
 import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded';
 import CloudOffIcon from '@mui/icons-material/CloudOff';
-import { Alert, Box, Button, Dialog, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Checkbox, Dialog, DialogContent, DialogTitle, FormControlLabel, Stack, TextField, Typography } from '@mui/material';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney, timeOf } from '../../lib/format';
 import { cashButtons, PAYMENT_KIND_LABEL, type PayMode, type SalePackage, type Ticket } from '../../lib/pos';
+import type { CashRoom } from './payment/cashRoom';
 import { cashChange, lastChange, isExternalCard, isTerminalMethod, MODE_LABEL, partialCash, paymentStatus, payErrorText, usesCashStep } from './payment/paymentModel';
 import { parseMoneyInput } from './ticketModel';
 import { displayNumberSx, Kbd } from './ui';
@@ -60,6 +61,7 @@ export interface PayConfirm {
 }
 
 export function PaymentDialog({
+  cashRoom,
   step,
   warning,
   checking = false,
@@ -72,6 +74,7 @@ export function PaymentDialog({
   method: legacyMethod,
   total: legacyTotal,
 }: {
+  cashRoom?: CashRoom;
   step?: PayStep | null;
   warning?: string;
   /** Hesap eşitleniyor: yazılan tutar ve odak korunur, onay kısa süre bekler. */
@@ -122,7 +125,13 @@ export function PaymentDialog({
   // Alınan, ödenecekten az: tutar bazlı ödemede kısmi (bahşişsiz) ödeme olur.
   const partial = cash && s && tendered !== null && short > 0 && tip === 0 ? partialCash(tendered, due, s.remaining, s.mode) : null;
   const blockedShort = cash && short > 0 && !partial;
-  const canPay = !warning && !submitting && !invalid && !blockedShort && !!s && (tendered ?? 0) > 0;
+  const amount = partial?.amount ?? due;
+  const excess = method?.kind === 'CASH' && cashRoom && amount > cashRoom.remaining ? cashRoom : null;
+  const consentKey = excess?.mode === 'WARN' ? JSON.stringify([key, amount, excess.limit, excess.remaining]) : null;
+  const [accepted, setAccepted] = useState<string | null>(null);
+  useEffect(() => { setAccepted(null); }, [consentKey]);
+  const limitOk = excess?.mode !== 'BLOCK' && (!consentKey || accepted === consentKey);
+  const canPay = limitOk && !warning && !submitting && !invalid && !blockedShort && !!s && (tendered ?? 0) > 0;
   const terminal = !!method && isTerminalMethod(method);
   const external = !!method && isExternalCard(method);
 
@@ -190,6 +199,17 @@ export function PaymentDialog({
               {s.mode !== 'FULL' ? ` · ${MODE_LABEL[s.mode]} ödeme` : ''}
               {s.label ? ` · ${s.label}` : ''}
             </Typography>
+            {excess && (
+              <Alert severity={excess.mode === 'BLOCK' ? 'error' : 'warning'} sx={{ mb: 2 }}>
+                {t('Bu adisyonda nakit sınırı aşılıyor.', 'This ticket exceeds the cash limit.')}
+                {' '}{t('Sınır', 'Limit')} {fmtMoney(excess.limit)} · {t('Kalan', 'Remaining')} {fmtMoney(excess.remaining)}
+                {excess.mode === 'INFO' && <div>{t('Bağlantı gelince aşım kaydedilir.', 'The excess will be recorded when reconnected.')}</div>}
+                {consentKey && <FormControlLabel sx={{ display: 'flex' }}
+                  control={<Checkbox checked={accepted === consentKey} disabled={submitting}
+                    onChange={(_, checked) => setAccepted(checked ? consentKey : null)} />}
+                  label={t('Sınırı aşarak devam et', 'Continue above the limit') + ' · ' + fmtMoney(amount)} />}
+              </Alert>
+            )}
             {s.confirm && !cash && !s.offline && (
               <Typography sx={{ fontWeight: 600, mb: 1 }} role="alert">
                 Emin misiniz? Bu ödeme kayda geçer.
@@ -298,7 +318,7 @@ export function PaymentDialog({
             ) : (
               <Alert severity="info" icon={false}>
                 {method.kind === 'CASH'
-                  ? `${fmtMoney(need)} tutarını nakit alın.`
+                  ? t('Nakit tutarı', 'Cash amount') + ' · ' + fmtMoney(need)
                   : s.recordedOffline
                     ? `Kartı yeniden çekmeyin. Cihazda ${fmtMoney(need)} tutarındaki önceki işlemi doğrulayın. Yalnızca onaylanmış işlemi eşleme için kaydedin.`
                   : s.matchLater

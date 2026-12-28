@@ -114,6 +114,7 @@ export interface TerminalOps {
   policy: OpsPolicy;
   rules: { action: ApprovalAction; threshold: number }[];
   limit: OpsRoleLimit | null;
+  cashLimit?: { mode: 'WARN' | 'BLOCK'; limit: number };
   can: OpsCan;
   mergeUndoMinutes: number;
   // ---- POS-4b ----

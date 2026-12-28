@@ -27,6 +27,7 @@ import type { Ticket, TicketLine, TicketPayment } from '../../../lib/pos';
 import { isEditableTarget } from '../useBarcode';
 import { displayNumberSx, Kbd } from '../ui';
 import { qtyText } from '../ticketModel';
+import type { CashRoom } from './cashRoom';
 import { Keypad } from './Keypad';
 import { PaymentHistory } from './PaymentHistory';
 import {
@@ -64,6 +65,7 @@ export interface PaymentScreenProps {
   open: boolean;
   startSplit?: boolean;
   ticket: Ticket | null;
+  cashRoom?: CashRoom;
   methods: MethodState[];
   methodNotice?: string;
   settings: PaySettings;
@@ -260,6 +262,9 @@ export function PaymentScreen(p: PaymentScreenProps) {
 
   const { t: tr } = useLanguage();
   const methods = p.methods.map(s => {
+    if (!s.disabled && s.method.kind === 'CASH' && p.cashRoom?.mode === 'BLOCK' && intent.amount > p.cashRoom.remaining) {
+      return { ...s, disabled: tr('Kalan nakit sınırı', 'Remaining cash limit') + ' · ' + fmtMoney(p.cashRoom.remaining) };
+    }
     if (s.disabled || !acceptsTip(s.method, p.settings)) return s;
     const limit = exceededTipLimit(s.method, intent.amount, tip);
     if (limit === null) return s;
