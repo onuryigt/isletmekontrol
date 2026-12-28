@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createRef, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -47,7 +47,7 @@ function Harness({ list = items }: { list?: SaleItem[] }) {
   return (
     <>
       <CategoryRail categories={nav.roots} favorites={list.some((i) => i.favorite)} colors={nav.colors} value={category} onChange={(id) => { setCategory(id); setSub(null); }} />
-      <CatalogPane
+      <CatalogPane timezone="Europe/Istanbul"
         items={visible} allItems={list} colors={nav.colors} categoryNames={new Map()} query="" onQuery={vi.fn()} onAdd={vi.fn()} onSearchEnter={vi.fn()}
         searchRef={createRef<HTMLInputElement>()} inTicket={new Map()} loading={false} error={null} showImages={false}
         nav={nav} category={category} sub={sub} onSub={setSub}
@@ -57,6 +57,22 @@ function Harness({ list = items }: { list?: SaleItem[] }) {
 }
 
 const products = () => within(screen.getByRole('list', { name: 'Ürünler' })).getAllByRole('listitem').map((li) => li.textContent ?? '');
+
+it('şube saatinde ürün dokunmadan açılır ve süre dolduğunda tekrar kapanır', () => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date('2026-12-28T05:59:59.500Z'));
+    const ui = render(<Harness list={[item('hours', 'Kahvaltı', null, { saleWindow: { from: '09:00', to: '09:01' } })]} />);
+    const card = () => screen.getByRole('button', { name: /^Kahvaltı,/ });
+    expect(card()).toBeDisabled();
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(card()).toBeEnabled();
+    act(() => { vi.advanceTimersByTime(60000); });
+    expect(card()).toBeDisabled();
+    expect(card()).toHaveAccessibleName(/Satış saati dışında · 09:00–09:01/);
+    ui.unmount();
+  } finally { vi.useRealTimers(); }
+});
 
 describe('M11 derin kategori gezinmesi', () => {
   it('alt kategoriye iner, kırıntı yolu ve Geri ile çıkar; gizli dal hiç görünmez', async () => {

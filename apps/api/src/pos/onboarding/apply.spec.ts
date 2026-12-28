@@ -71,6 +71,16 @@ describe('Onaylı menü kurulumu', () => {
     expect(db.posMenuItem.createMany.mock.calls[0][0].data[0]).toMatchObject({ menuCategoryId: 'cat', productCategoryId: 'report' });
   });
 
+  it('geri çevrilen satırların hepsini birlikte bildirir', async () => {
+    const { tx, db } = fixture();
+    db.posMenuItem.findMany.mockResolvedValue([{ productKey: 'c:k', name: 'Kıymalı', sortOrder: 1 }]);
+    const items = [row, { ...row, name: ' KIYMALI ' }, row];
+    await expect(applyMenu(tx, access, 'br', { confirmed: true, items })).rejects.toMatchObject({
+      response: { code: 'POS_ONBOARDING_ROWS', rows: [{ row: 2, reason: 'NAME' }, { row: 3, reason: 'NAME' }] },
+    });
+    expect(db.posMenuItem.createMany).not.toHaveBeenCalled();
+  });
+
   it('arşiv, isim çakışması, dosya tekrarı ve dolu QR menüsünde yazmaz', async () => {
     const { tx, db } = fixture();
     db.posMenuCategory.findMany.mockResolvedValueOnce([{ name: 'Pideler', archivedAt: new Date() }]);

@@ -12,7 +12,12 @@ export interface FiscalZ {
 export interface ForeignCount {
   code: string; counted: number | null; expected?: number; countedValue?: number; diff?: number | null; partial?: boolean;
 }
+export type SpotKind = 'CASH' | 'CARD' | 'MOBILE' | 'MEAL_CARD' | 'ONLINE' | 'OTHER';
+export type SpotDecision = 'APPROVED' | 'REJECTED';
 export interface SpotCount {
+  counts?: { kind: SpotKind; counted: number | null; expected?: number; diff?: number | null }[];
+  totalDiff?: number;
+  approval?: { decision: SpotDecision; byName: string; at: string; note?: string | null };
   foreign?: ForeignCount[];
   id: string; createdAt: string; cash: number; actor?: string; note?: string;
   expected?: number; diff?: number; courierOutside?: number;
@@ -32,6 +37,7 @@ export interface State {
   tills?: TillStatus[]; unfinishedDays?: string[]; canFinishDay?: boolean; finishBlock?: string | null;
   tillControl?: { pending: number; pendingVoid: number; couriers: number;
     offline: Pick<OfflineDay, 'queues'>; lateOffline: { count: number; cash: number } };
+  spotCountKinds?: SpotKind[]; spotCountsToDecide?: string[];
   canSpotCount?: boolean; spotCounts?: SpotCount[]; currency?: string;
   fiscalZ?: FiscalZ;
   unmatched?: { id: string; number: number; reason?: string }[];
@@ -104,6 +110,7 @@ export interface Pulse {
   diff: number; closing?: string; z: { zNo: string | null; total: number }[];
 }
 export interface Panel {
+  spotCountsToDecide?: string[];
   stats: Stats; issues: Issue[]; manage: boolean; timeline: Entry[];
   sessions: { spotCounts?: SpotCount[]; overdue?: boolean; businessDate: string; id: string; openedBy: string; closedBy?: string; openedAt: string; closedAt?: string; opening: number; previousCarryOver?: number | null; openingDifference?: number | null; status?: string; snapshot?: Count }[];
 }

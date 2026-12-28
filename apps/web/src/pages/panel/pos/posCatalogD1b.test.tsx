@@ -397,6 +397,21 @@ describe('katalog listesi ekleri (D1-7, D1-5)', () => {
 });
 
 describe('satış ekranı ön izlemesi (D1b-2)', () => {
+  it.each([['00:00', '12:00'], ['12:00', '00:00']])('ön izlemede satış saati %s–%s olan ürün düzenlenebilir', async (from, to) => {
+    const user = userEvent.setup();
+    renderApp(`${PATH}?gorunum=onizleme`, {
+      ...signedIn, routes: routes({ 'GET /pos/menu/preview': {
+        categories: [cat({})],
+        items: [{ ...item(), name: 'Saatli latte', groupIds: [], slots: [], saleWindow: { from, to } }],
+      } }),
+    });
+    const card = await screen.findByRole('button', { name: /^Saatli latte,/ });
+    expect(card).toBeEnabled();
+    expect(card).not.toHaveAccessibleName(/Satış saati dışında/);
+    await user.click(card);
+    expect(await screen.findByRole('dialog', { name: 'Ürünü düzenle' })).toBeInTheDocument();
+  });
+
   it('ön izlemede kategori taşınır, kopyalama ve arşivleme menüden açılır', async () => {
     const user = userEvent.setup();
     const { api } = renderApp(`${PATH}?gorunum=onizleme`, {
@@ -701,16 +716,21 @@ it('kurulumda elle fiyat, vergi ve açık onay olmadan ürün kaydetmez', async 
   await user.click(await screen.findByText('Ürünleri elle gir'));
   const wizard = within(await screen.findByRole('dialog'));
   const save = wizard.getByRole('button',{name:'1 ürünü kaydet'});
-  expect(save).toBeDisabled();
+  const unsaved = async () => {
+    await user.click(save);
+    expect(api.find('POST',base+'/apply')).toHaveLength(0);
+  };
+  await unsaved();
+  expect(wizard.getByLabelText('Ürün adı')).toHaveFocus();
   await user.type(wizard.getByLabelText('Ürün adı'), 'Pide');
   await user.type(wizard.getByLabelText('Kategori'), 'Fırın');
   await user.type(wizard.getByLabelText('Fiyat (TL)'), '215,50');
   await user.click(wizard.getByRole('combobox',{name:'KDV'}));
   await user.click(await screen.findByRole('option',{name:'%10'}));
   await user.click(wizard.getByRole('checkbox'));
-  expect(save).toBeEnabled();
   await user.type(wizard.getByLabelText('QR menü açıklaması'), 'Kaşarlı');
-  expect(save).toBeDisabled();
+  await unsaved();
+  expect(wizard.getByText('Kaydetmek için yukarıdaki onay kutusunu işaretleyin.')).toBeInTheDocument();
   await user.click(wizard.getByRole('checkbox'));
   await user.click(save);
   expect(await wizard.findByText('Ürün fotoğrafları')).toBeInTheDocument();
