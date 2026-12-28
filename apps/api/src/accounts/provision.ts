@@ -1,6 +1,6 @@
 /**
  * Yeni bir hesabı kurar: hesap, ilk işletme, işletmenin adını taşıyan ilk
- * şube, hazır roller ve hesap sahibinin üyeliği. Çağıran, `run({ userId, accountId })` ile
+ * şube, hazır roller, satış modülleri ve hesap sahibinin üyeliği. Çağıran, `run({ userId, accountId })` ile
  * açılmış işlemin içinde olmalı (satır düzeyi güvenlik yeni hesabın
  * kimliğini bekler).
  */
@@ -9,6 +9,7 @@ import type { Tx } from '../db/prisma.service';
 import { ROLE_TEMPLATES } from '../access/role-templates';
 
 import { DEFAULT_PRICING } from '../billing/pricing';
+import type { ModuleKey } from '../modules/modules';
 import type { BusinessModel } from './business-model';
 
 export interface ProvisionInput {
@@ -28,6 +29,9 @@ export interface ProvisionInput {
   now?: Date;
 }
 
+/** Yeni hesapta açık gelen modüller. Yapay zekâ kendiliğinden açılmaz, kurulumda sorulur. */
+const STARTING_MODULES: readonly ModuleKey[] = ['SALES', 'POS'];
+
 export async function provisionAccount(tx: Tx, input: ProvisionInput) {
   const now = input.now ?? new Date();
   const account = await tx.account.create({
@@ -46,6 +50,8 @@ export async function provisionAccount(tx: Tx, input: ProvisionInput) {
   const branch = await tx.branch.create({
     data: { accountId, businessId: business.id, name: input.branchName ?? input.businessName },
   });
+
+  await tx.accountModule.createMany({ data: STARTING_MODULES.map((module) => ({ accountId, module, enabled: true })) });
 
   let ownerRoleId = '';
   for (const t of ROLE_TEMPLATES) {

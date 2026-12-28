@@ -46,6 +46,7 @@ import { errorText } from '../../components/common';
 import { useOnboarding, useRoles } from '../../lib/queries';
 import { useSearchParams } from 'react-router-dom';
 import { can, isOwner } from '../../lib/permissions';
+import { AiChoice } from './AiChoice';
 import { BusinessIntake } from './BusinessIntake';
 import { OpeningGuide } from './OpeningGuide';
 import { TeamIntake } from './TeamIntake';
@@ -110,6 +111,7 @@ function BusinessStep({ state, onNext, actions }: StepProps) {
           {t('İşletme bilgilerinizi girin, ekibinizi ekleyin. Ardından menüyü hazırlayıp kasayı birlikte kontrol edelim.')}
         </Typography>
       )}
+      <AiChoice />
       {state.branch && access?.modules?.AI && access.modules.POS && can(access, 'POS_MANAGE') && (can(access, 'AI_USE') || can(access, 'AI_MANAGE')) && (
         <BusinessIntake key={state.branch.id} branchId={state.branch.id} onApply={(draft) => setF(cur => ({ ...cur, ...draft }))} />
       )}
