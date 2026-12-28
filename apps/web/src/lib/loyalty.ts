@@ -64,6 +64,23 @@ export interface LoyaltyMember {
   createdAt: string;
 }
 
+/** Üyenin ayrılmış bir şubedeki bakiyesi. */
+export interface BranchBalance {
+  branchId: string;
+  branchName: string;
+  programName: string;
+  balance: number;
+}
+
+/** Üyenin kademesi; `next` boşsa en üst kademededir. */
+export interface MemberTier {
+  name: string;
+  rateBp: number;
+  spend: number;
+  resetMonths: number | null;
+  next: { name: string; threshold: number; left: number } | null;
+}
+
 export interface LoyaltyTx {
   id: string;
   memberId: string;
@@ -96,6 +113,9 @@ export interface MemberList {
 export interface MemberDetail extends LoyaltyMember {
   program: LoyaltyProgram;
   transactions: LoyaltyTx[];
+  /** Kademe yok ya da kapalıysa boş; eski sunucuda alan yoktur. */
+  tier?: MemberTier | null;
+  branchBalances?: BranchBalance[];
 }
 
 export interface LoyaltyReport {
@@ -129,11 +149,15 @@ export interface PartyLoyalty {
 }
 
 export interface LoyaltyScope {
-  items: { branchId: string; branchName: string; businessId: string; businessName: string; canManage: boolean }[];
+  items: { branchId: string; branchName: string; businessId: string; businessName: string; canManage: boolean; ownProgram?: { name: string; active: boolean } | null }[];
   businesses: { id: string; name: string; canManage: boolean; programActive: boolean; programType: ProgramType | null; programName: string | null }[];
   smsEnabled: boolean;
   /** Üye raporu, üye serisi ve hareket kaynağı süzgeci; eski sunucuda yok. */
   memberReport?: boolean;
+  /** Harcamaya göre kademe; eski sunucuda yok. */
+  tiers?: boolean;
+  /** Şubenin kendi programı; eski sunucuda yok. */
+  branchPrograms?: boolean;
 }
 
 export type MemberReportSort = 'spend' | 'visits' | 'average' | 'earned' | 'redeemed' | 'lastVisit' | 'name';
@@ -196,7 +220,7 @@ export const LOYALTY_PATHS = {
   staff: '/m/sadakat',
 };
 
-export const LOYALTY_INVALIDATE = ['loyalty-scope', 'loyalty-program', 'loyalty-members', 'loyalty-member', 'loyalty-transactions', 'loyalty-report', 'loyalty-party'];
+export const LOYALTY_INVALIDATE = ['loyalty-scope', 'loyalty-program', 'loyalty-members', 'loyalty-member', 'loyalty-transactions', 'loyalty-report', 'loyalty-party', 'loyalty-tiers', 'loyalty-branches'];
 
 export const PROGRAM_TYPE_LABEL: Record<ProgramType, string> = { STAMP: tx('Damga kartı'), POINTS: tx('Para puan'), DISCOUNT: tx('Yüzde indirim') };
 export const PROGRAM_TYPE_TEXT: Record<ProgramType, string> = {
@@ -267,7 +291,7 @@ export function earnPreview(p: Pick<LoyaltyProgram, 'type' | 'earnRateBp' | 'min
   return 0;
 }
 
-function useLoyaltyQuery<T>(name: string, path: string, enabled = true) {
+export function useLoyaltyQuery<T>(name: string, path: string, enabled = true) {
   const { api, accountId } = useSession();
   return useQuery({
     queryKey: [name, accountId, path],
@@ -279,7 +303,7 @@ function useLoyaltyQuery<T>(name: string, path: string, enabled = true) {
 
 export const useLoyaltyScope = (enabled = true) => useLoyaltyQuery<LoyaltyScope>('loyalty-scope', '/loyalty/scope', enabled);
 export const useLoyaltyProgram = (businessId: string | undefined) => useLoyaltyQuery<LoyaltyProgram>('loyalty-program', `/loyalty/program${financeQs({ businessId })}`, !!businessId);
-export const useLoyaltyMembers = (f: { businessId?: string; q?: string; archived?: boolean; sort?: string; limit?: number; offset?: number }, enabled = true) =>
+export const useLoyaltyMembers = (f: { businessId?: string; q?: string; archived?: boolean; sort?: string; limit?: number; offset?: number; branchId?: string }, enabled = true) =>
   useLoyaltyQuery<MemberList>('loyalty-members', `/loyalty/members${financeQs(f)}`, enabled && !!f.businessId);
 export const useLoyaltyMember = (id: string | null | undefined) => useLoyaltyQuery<MemberDetail>('loyalty-member', `/loyalty/members/${id}`, !!id);
 export const useLoyaltyTransactions = (f: { businessId?: string; memberId?: string; branchId?: string; kind?: string; source?: string; from?: string; to?: string }, enabled = true) =>
