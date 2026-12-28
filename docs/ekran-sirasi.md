@@ -1,11 +1,9 @@
 # Ekran bekleyen işler
 
-Kaynak: `docs/ustunluk.md`, yirmi dördüncü güncelleme. Her satır bir sözleşme (`docs/sozlesme/<ad>.md`), yani tek ekran işi. En çok satırı kapatan üstte. "Tam" satırların yalnız ekranı eksik; "kısmi" satırlarda başka eksik de var. Bir satır iki sözleşmeye bağlıysa ikisinde de görünür.
+Kaynak: `docs/ustunluk.md`, yirmi beşinci güncelleme. Her satır bir sözleşme (`docs/sozlesme/<ad>.md`), yani tek ekran işi. En çok satırı kapatan üstte. "Tam" satırların yalnız ekranı eksik; "kısmi" satırlarda başka eksik de var. Bir satır iki sözleşmeye bağlıysa ikisinde de görünür.
 
 | Sözleşme | Tam | Kısmi | Satırlar |
 | --- | --- | --- | --- |
-| asistan-arka-plan | 9 | 3 | asistan-2 Okunmamış cevap noktası; asistan-8 Mesaj gönderme ve cevabı izleme; asistan-21 Cevap hazır bildirimi; asistan-44 Sohbet geçmişi; bildirim-mobil-9 Asistan yanıt bildirimi; asistan-13 Cevap ayrıntısı; asistan-14 Soru başına süre ve kredi; asistan-45 Okunmamış sayma kuralı; asistan-49 Kredi hareketleri listesi · kısmi: asistan-19, asistan-16, asistan-43 |
-| hazir-asistan-sorulari | 7 | 0 | asistan-35 Hazır soru kitaplığı; asistan-36 Hazır sorular: Şubeler; asistan-37 Hazır sorular: Satış ve ürünler; asistan-38 Hazır sorular: Gelir ve gider; asistan-40 Hazır sorular: Operasyon; asistan-39 Hazır sorular: Personel; simpra-urun-stok-55 Yapay zekâ menü önerileri |
 | toplu-katalog | 6 | 3 | simpra-satis-71 Ürünleri teraziye aktarma; simpra-kasa-5 Arama boşken ürün önerme; simpra-urun-stok-12 Toplu ürün düzenleme; simpra-urun-stok-15 Üst düzeyden al ve alta uygula; isletme-131 Malzemeyi ürünlere toplu ekleme; simpra-urun-stok-31 İlaveleri toplu düzenleme ve sıralama · kısmi: simpra-urun-stok-41, simpra-urun-stok-13, isletme-172 |
 | ilk-adimlar | 6 | 2 | bildirim-mobil-16 Ana sayfada ilk adımlar listesi; kurulum-rapor-9 İlk adımlar listesi; kurulum-rapor-10 İlk satış kutlaması; bildirim-mobil-18 İlk satış kutlaması; bildirim-mobil-40 Kurulumu bitmemiş işletme; bildirim-mobil-43 Şifre sıfırlama ve davet kabulü · kısmi: kurulum-rapor-1, bildirim-mobil-42 |
 | uygulama-icerigi | 5 | 4 | simpra-musteri-baglanti-15 Otomatik doğum günü ve geri kazanma mesajı; bildirim-mobil-69 Mobil hikâyeler; bildirim-mobil-72 Mobil şubeler; bildirim-mobil-73 Müşteri önerileri; bildirim-mobil-75 Uygulama tanıtım görselleri · kısmi: bildirim-mobil-66, bildirim-mobil-60, bildirim-mobil-68, bildirim-mobil-74 |
@@ -21,7 +19,6 @@ Kaynak: `docs/ustunluk.md`, yirmi dördüncü güncelleme. Her satır bir sözle
 | qr-menu-icerigi | 3 | 4 | simpra-musteri-baglanti-21 Kanala özel menü; isletme-36 Mobil ve QR menüde ürün görünürlüğü; bildirim-mobil-82 Mobil menü · kısmi: isletme-39, isletme-40, isletme-12, bildirim-mobil-81 |
 | (satırdaki kanıta bak) | 3 | 1 | isletme-176 Ana sayfa stok nabzı ve günlük kutular; kurulum-rapor-62 Şube Ciro raporu; isletme-170 Şube ciro karşılaştırması · kısmi: isletme-174 |
 | cari-adisyon-secimi | 3 | 1 | simpra-rapor-personel-9 Cari müşteriye göre satılan ürünler; simpra-musteri-baglanti-12 Caride adisyon seçerek kapatma; simpra-musteri-baglanti-13 Cari hesaba göre ürün raporu · kısmi: isletme-111 |
-| fis-secenekleri-ve-etiket-olcusu | 3 | 1 | simpra-satis-29 Hesap fişinde bahşiş önerisi; simpra-satis-95 Mutfak fişini ikinci dilde basma; simpra-satis-94 Çıktıda aynı ürünleri tek satırda toplama · kısmi: isletme-23 |
 | merkez-yazismasi | 3 | 1 | bildirim-mobil-29 Merkez iletişimi gelen kutusu; bildirim-mobil-30 Merkeze ve şubeye mesaj; isletme-91 Merkez mesajları (şube tarafı) · kısmi: bildirim-mobil-31 |
 | sube-kopyalama | 3 | 1 | simpra-urun-stok-68 Merkezin eklentiyi şubede zorunlu tutması; isletme-169 Şube listesi ve şube ayrıntısı; simpra-rapor-personel-66 Şube kopyalarken personeli taşıma · kısmi: simpra-urun-stok-63 |
 | sube-urun-talebi | 3 | 1 | isletme-142 Şubenin ürün talebinde sipariş kuralları; isletme-143 Ürün talebi onay ve teslim; isletme-144 Ürün taleplerini birleştirme · kısmi: isletme-5 |
@@ -56,6 +53,7 @@ Kaynak: `docs/ustunluk.md`, yirmi dördüncü güncelleme. Her satır bir sözle
 | qr-raporu | 1 | 1 | isletme-44 QR menü raporları · kısmi: kurulum-rapor-77 |
 | sadakat-kademeleri | 1 | 1 | isletme-159 Müşteri kademeleri · kısmi: simpra-musteri-baglanti-14 |
 | supheli-islem | 1 | 1 | simpra-rapor-personel-39 Kurala göre şüpheli işlem uyarısı · kısmi: simpra-rapor-personel-38 |
+| fis-secenekleri-ve-etiket-olcusu | 1 | 1 | simpra-satis-29 Hesap fişinde bahşiş önerisi · kısmi: isletme-23 |
 | adisyonsuz-zayi | 1 | 0 | simpra-satis-13 Kasadan zayi girme |
 | anket-gerekcesi | 1 | 0 | isletme-85 Operasyon anketi |
 | ara-sayim-turleri | 1 | 0 | simpra-satis-63 Gün içi spot kasa sayımı |
@@ -88,12 +86,10 @@ Kaynak: `docs/ustunluk.md`, yirmi dördüncü güncelleme. Her satır bir sözle
 | dovizle-odeme | 0 | 2 | kısmi: simpra-satis-32, simpra-urun-stok-58 |
 | kioskta-uye | 0 | 2 | kısmi: simpra-satis-112, simpra-musteri-baglanti-18 |
 | asistan-aylik-oneri | 0 | 1 | kısmi: simpra-rapor-personel-36 |
-| asistan-dosya-sorusu | 0 | 1 | kısmi: asistan-22 |
 | asistan-fatura-taslak-karti | 0 | 1 | kısmi: asistan-24 |
 | bahsis-havuzu | 0 | 1 | kısmi: bildirim-mobil-79 |
 | cari-kimligiyle-satir-eslesmesi | 0 | 1 | kısmi: asistan-27 |
 | egitim-puani | 0 | 1 | kısmi: bildirim-mobil-34 |
-| kendi-adisyonlari | 0 | 1 | kısmi: simpra-satis-44 |
 | metin-fatura | 0 | 1 | kısmi: asistan-23 |
 | okunan-belge-para-birimi-ve-guven | 0 | 1 | kısmi: isletme-105 |
 | para-birimi-basina-ozet | 0 | 1 | kısmi: simpra-urun-stok-36 |
