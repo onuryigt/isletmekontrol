@@ -251,10 +251,11 @@ const texts = (nodes: HTMLElement[]) => nodes.map((n) => n.textContent);
 const cellsOf = (n: number) => texts(within(bodyRows()[n]).getAllByRole('cell'));
 
 describe('süzgeç ve sayfa', () => {
-  it('ilk istek seçili şubenin ilk sayfasını ister, süzgeç ve tarih göndermez', async () => {
+  it('ilk istekte yalnız şubeyi gönderir ve ilk 25 kaydı gösterir', async () => {
     open(sunucu(mixed()));
     await totals(30, 14, 8);
-    expect(queries()).toEqual([FIRST]);
+    expect(bodyRows()).toHaveLength(25);
+    expect(queries()).toEqual([{ branchId: KADIKOY }]);
   });
 
   it('her neden, sonuç, personel ve terminal seçimi kendi sorgusunu gönderir; Tümü alanı sorgudan çıkarır', async () => {
@@ -440,7 +441,7 @@ describe('şube', () => {
     localStorage.setItem('secili-sube:' + ACCOUNT_ID, MERKEZ);
     open(sunucu(mixed()));
     await totals(20, 8, 6);
-    expect(queries()).toEqual([{ ...FIRST, branchId: MERKEZ }]);
+    expect(queries()).toEqual([{ branchId: MERKEZ }]);
     expect(screen.queryByRole('columnheader', { name: 'Şube' })).toBeNull();
 
     await choose('Şube', 'Tüm şubeler');
@@ -461,7 +462,7 @@ describe('şube', () => {
     localStorage.setItem('secili-sube:' + ACCOUNT_ID, KADIKOY);
     open(sunucu(mixed()), { search: '?sube=' + MERKEZ });
     await totals(20, 8, 6);
-    expect(queries()).toEqual([{ ...FIRST, branchId: MERKEZ }]);
+    expect(queries()).toEqual([{ branchId: MERKEZ }]);
   });
 
   it('tek etkin şubede de Tüm şubeler seçilebilir (arşivdeki şubenin kayıtları için)', async () => {
@@ -556,7 +557,7 @@ describe('boş, bekleyen ve hatalı yanıt', () => {
   it('403 iletisini gösterir ve daha geniş ya da eski biçimde istek denemez', async () => {
     open(() => forbidden('Bu şubenin çekmece kaydını görme yetkiniz yok.'));
     expect(await screen.findByText('Bu şubenin çekmece kaydını görme yetkiniz yok.')).toBeVisible();
-    expect(queries()).toEqual([FIRST]);
+    expect(queries()).toEqual([{ branchId: KADIKOY }]);
     expect(screen.queryByText('Kayıt yok')).toBeNull();
     expect(screen.queryByRole('table')).toBeNull();
   });
@@ -582,11 +583,11 @@ describe('boş, bekleyen ve hatalı yanıt', () => {
     const answer = sunucu([row(1, { note: 'gelen satır' })]);
     open((req: FakeRequest) => (broken ? reply(500, { statusCode: 500, message: 'Internal server error' }) : answer(req)));
     expect(await screen.findByText('Sistemde geçici bir sorun var. Biraz sonra tekrar deneyin.')).toBeVisible();
-    expect(queries()).toEqual([FIRST]);
+    expect(queries()).toEqual([{ branchId: KADIKOY }]);
     broken = false;
     fireEvent.click(screen.getByRole('button', { name: 'Tekrar dene' }));
     await screen.findByText('gelen satır');
-    expect(queries()).toEqual([FIRST, FIRST]);
+    expect(queries()).toEqual([{ branchId: KADIKOY }, { branchId: KADIKOY }]);
   });
 
   it('yeni sunucunun sonraki sayfada verdiği 400 eski sürüm sayılmaz', async () => {
@@ -602,11 +603,11 @@ describe('boş, bekleyen ve hatalı yanıt', () => {
     expect(screen.queryByRole('table')).toBeNull();
   });
 
-  it('yeni sunucu ilk sayfada 400 verirse eski biçimdeki 1.000 satırlık yanıt sayfa sanılmaz', async () => {
-    const answer = sunucu(many(60));
-    open((req: FakeRequest) => (req.query.has('limit') ? badRequest('Tarih geçersiz.') : answer(req)));
+  it('ilk isteğin 400 yanıtını gizlemez veya başka bir sorgu denemez', async () => {
+    open(() => badRequest('Tarih geçersiz.'));
     expect(await screen.findByText('Tarih geçersiz.')).toBeVisible();
     expect(screen.queryByRole('table')).toBeNull();
+    expect(queries()).toEqual([{ branchId: KADIKOY }]);
   });
 });
 
@@ -667,7 +668,7 @@ describe('eski sunucu', () => {
       expect(await screen.findByText(/yalnızca son 2 kaydı tarar/)).toBeVisible();
       expect(bodyRows()).toHaveLength(2);
     }
-    expect(queries()).toHaveLength(3);
+    expect(queries()).toHaveLength(2);
   });
 
   it('skip ve pageSize kullanan sunucuda şube kayıtlarını açar, adisyon numarasını satış kimliği saymaz', async () => {
@@ -689,13 +690,13 @@ describe('eski sunucu', () => {
     await screen.findByText('#125');
     await choose('Neden', 'Satışsız');
     await pageText('1–25 / 30');
-    expect(queries()).toEqual([FIRST, { branchId: KADIKOY }, { branchId: KADIKOY, reason: 'NO_SALE' }]);
+    expect(queries()).toEqual([{ branchId: KADIKOY }, { branchId: KADIKOY, reason: 'NO_SALE' }]);
   });
 
-  it('400 alınca yalnız şubeyle yeniden sorar; süzgeç ve sayfa ekranda çalışır, bütün şubeler sunulmaz', async () => {
+  it('eski sürümü ilk istekte tanır; süzgeç ve sayfa ekranda çalışır, bütün şubeler sunulmaz', async () => {
     open(eskiSunucu(rows()));
     await totals(60, 40, 20);
-    expect(queries()).toEqual([FIRST, { branchId: KADIKOY }]);
+    expect(queries()).toEqual([{ branchId: KADIKOY }]);
     expect((await options('Şube')).map((o) => o.textContent)).toEqual(['Yılmaz Kafe · Kadıköy', 'Yılmaz Kafe · Merkez']);
     fireEvent.click(screen.getByRole('option', { name: 'Yılmaz Kafe · Kadıköy' }));
     await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
@@ -711,11 +712,11 @@ describe('eski sunucu', () => {
     // Özet sunucunun dönem özetidir; eşleşen sayı ayrı yazılır.
     expect(screen.getByText('Dönem özeti değişmez. Eşleşen kayıt sayısı 5.')).toBeVisible();
     await totals(60, 40, 20);
-    expect(queries()).toHaveLength(2);
+    expect(queries()).toHaveLength(1);
     // Sürüm öğrenildi: yenileme artık 400 almadan tek istekle olur.
     wait(1000);
     await refresh();
-    await waitFor(() => expect(queries()).toHaveLength(3));
+    await waitFor(() => expect(queries()).toHaveLength(2));
     expect(last()).toEqual({ branchId: KADIKOY });
   });
 
@@ -733,7 +734,7 @@ describe('eski sunucu', () => {
     await choose('Tarih aralığı', 'Dün');
     await screen.findByText('Kayıt yok');
     // İkinci istek 400 almadan, doğrudan eski biçimde gider.
-    expect(queries().slice(2)).toEqual([{ branchId: KADIKOY, from: '2026-06-09T21:00:00.000Z', to: '2026-06-10T21:00:00.000Z' }]);
+    expect(queries().slice(1)).toEqual([{ branchId: KADIKOY, from: '2026-06-09T21:00:00.000Z', to: '2026-06-10T21:00:00.000Z' }]);
     await choose('Şube', 'Yılmaz Kafe · Merkez');
     await waitFor(() => expect(last()).toMatchObject({ branchId: MERKEZ }));
     await waitFor(() => expect(last()).not.toHaveProperty('limit'));

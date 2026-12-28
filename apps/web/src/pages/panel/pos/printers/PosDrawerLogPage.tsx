@@ -258,8 +258,13 @@ function LogView({ branch, units, changeBranch }: {
         }
         return { ...first, items };
       }
-      if (modern === false) {
+      // Sürüm bilinmiyorsa ortak parametrelerle başla. İlk yanıt 1000
+      // satıra kadar çıkabilir. Sayfalı sürümde yalnız görünür kısmı tut.
+      if (modern !== true) {
         const old = await api.get<Log>(base);
+        if (initial && old.options && typeof old.total === 'number' && !search.trim()) {
+          return { ...old, items: old.items.slice(0, size) };
+        }
         // Sunucu açık sayfada güncellenmiş olabilir. Sınır uygulanmamış
         // yanıtı göstermeden, seçili sayfa ve süzgeçlerle yeniden sor.
         if (!old.options || old.total === undefined) return readLegacy(old);
@@ -272,7 +277,7 @@ function LogView({ branch, units, changeBranch }: {
         if (downgrade && (all || staffId || terminalId)) {
           throw new ApiError(400, t('Bu sürüm seçili süzgeçleri desteklemiyor. Bir şube seçip süzgeçleri temizleyin.'));
         }
-        if (!all && (downgrade || (modern === undefined && initial))) {
+        if (!all && downgrade) {
           const old = await api.get<Log>(base);
           // skip kullanan sürüm toplam ve sayfa boyu döndürür ama seçenekleri yoktur.
           if (!old.options && (old.total === undefined || (old.pageSize ?? 0) > 0)) return readLegacy(old);
