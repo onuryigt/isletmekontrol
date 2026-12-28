@@ -716,6 +716,7 @@ interface PriceList {
 
 /** GET /pos/menu/terminal (ETag'li satış paketi). */
 export interface SalePackage {
+  currencyRates?: { code: string; rate: number }[];
   areaPrices?: (PriceList & { areaIds: string[] })[];
   typePrices?: (PriceList & { orderTypes: string[] })[];
   version: string;
@@ -1166,6 +1167,7 @@ export type TicketCommand =
 
 /** POS-5: PAY ek alanları. */
 export interface PayFields {
+  foreign?: { code: string; amount: number; rate: number };
   note?: string;
   externalCardConfirmed?: boolean;
   splitLabel?: string;

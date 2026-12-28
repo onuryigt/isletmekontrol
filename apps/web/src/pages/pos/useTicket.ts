@@ -887,6 +887,9 @@ export function useTicket(
             ((!o.queue || cmd.matchLater) && (!unchanged(current) || !unchanged(serverRef.current)))) {
           throw new ApiError(409, 'Adisyon veya kasiyer değişti. Ödeme gönderilmedi.', 'POS_PAY_CHANGED');
         }
+        if (cmd.foreign && (rt.offline || rt.hub.route === 'hub' || o.cashFallback || o.queue)) {
+          throw new ApiError(409, 'Döviz için bağlantıyı kontrol edin.', 'POS_PAY_CHANGED');
+        }
         // Yalnız ana kasa kesikse sunucudaki kalan eskidir: ana kasada bekleyen para henüz ona ulaşmadı.
         const applied = new Set(current?.appliedOps?.map(id => id.toLowerCase()));
         if (!rt.offline && Object.keys(rt.hub.mirror.get(ticketId)?.paidOps ?? {}).some(id => !applied.has(id.toLowerCase()))) {

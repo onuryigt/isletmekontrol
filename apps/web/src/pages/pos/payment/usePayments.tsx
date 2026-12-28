@@ -65,6 +65,9 @@ import { useApproval } from './useApproval';
 type Notice = { severity: 'error' | 'warning' | 'success' | 'info'; text: string; sticky?: boolean; reviewOpId?: string };
 
 export interface PaymentDeps {
+  currency?: string;
+  currencyRates?: import('./foreignCash').Rate[];
+  refreshRates?(): Promise<unknown>;
   cashierId?: string;
   prepareExternal?(methodId: string, amount: number, ticket: Ticket, intent: import('../../../lib/pos').PayFields): Promise<void>;
   cancelExternal?(attempted?: boolean): void;
@@ -171,6 +174,11 @@ function sameItems(opened: Ticket, current: Ticket, resolveLine?: (id: string) =
     const row = rows.get(id)!;
     return Math.abs(row.quantity - sum.quantity) < 0.0005 && row.total === sum.total;
   });
+}
+
+function onlineRates(d: PaymentDeps) {
+  return d.online && !d.queue?.active && !d.queue?.hubCash && !d.hubOutdated && !d.queue?.cardCheckPending
+    ? d.currencyRates : undefined;
 }
 
 function paymentScopeValid(opened: Ticket, method: Method, d: PaymentDeps) {
@@ -542,6 +550,14 @@ export function usePayments(d: PaymentDeps) {
       const recordCard = !!extra.matchLater && !!dd.queue?.cardLater && method.allowCloseWithoutIntegration !== false && CARD_LATER_KINDS.has(method.kind);
       const hubCash = method.kind === 'CASH' && !!dd.queue?.hubCash;
       const viaQueue = (!!dd.queue?.active || hubCash || recordCard) && !!dd.runPay;
+      const checkRate = () => {
+        const f = extra.foreign;
+        if (f && (method.kind !== 'CASH' || viaQueue || extra.tendered !== undefined || dd.currency !== ref.current.currency ||
+            !onlineRates(ref.current)?.some(r => r.code === f.code && r.rate === f.rate))) {
+          throw new ApiError(409, CHECK_PAYMENT, 'POS_PAYMENT_CHANGED');
+        }
+      };
+      checkRate();
       // Bir bağlantı değişikliği, haricen tahsil edilmiş bir kartı yeniden cihaza göndermemeli.
       if (CARD_LATER_KINDS.has(method.kind) && viaQueue !== !!extra.matchLater)
         throw new ApiError(409, 'Bağlantı değişti. Kartı yeniden çekmeyin. Ödeme cihazı kaydını kontrol edin.', 'POS_CARD_ROUTE_CHANGED');
@@ -603,11 +619,12 @@ export function usePayments(d: PaymentDeps) {
         }
         const result = await approval.run<{ ticket: Ticket; queued?: boolean; paymentId?: string | null }>(
           async (a) => {
+            checkRate();
             if ((currentButton && !currentButton()) || (a && !paymentScopeValid(cur, method, ref.current))) {
               throw new ApiError(409, CHECK_PAYMENT, 'POS_PAYMENT_CHANGED');
             }
             return dd.runPay
-              ? dd.runPay({ ...cmd, ...(a ? { approval: a } : {}) } as Extract<TicketCommand, { type: 'PAY' }>, { queue: false, card: CARD_LATER_KINDS.has(method.kind), cashMethod: method.kind === 'CASH', cashFallback: method.kind === 'CASH' && !a, label })
+              ? dd.runPay({ ...cmd, ...(a ? { approval: a } : {}) } as Extract<TicketCommand, { type: 'PAY' }>, { queue: false, card: CARD_LATER_KINDS.has(method.kind), cashMethod: method.kind === 'CASH', cashFallback: method.kind === 'CASH' && !a && !extra.foreign, label })
               : { ticket: await dd.run({ ...cmd, ...(a ? { approval: a } : {}) } as TicketCommand) };
           },
           override?.label ?? `${method.name} · ${fmtMoney(intent.amount)}`,
@@ -855,9 +872,15 @@ export function usePayments(d: PaymentDeps) {
       tried.current = true;
       try {
         await pay(step.method, { mode: r.mode, amount: r.amount, splitLabel: r.mode === 'SPLIT' ? step.splitLabel : undefined, lines: r.mode === 'ITEMS' || r.mode === 'SPLIT' ? step.lines : undefined }, { ...(r.tendered !== undefined ? { tendered: r.tendered } : {}), ...(r.tip ? { tip: r.tip } : {}),
+          ...(r.foreign ? { foreign: r.foreign } : {}),
           ...(r.note ? { note: r.note } : {}),
           ...(step.matchLater ? { matchLater: true } : isExternalCard(step.method) ? { externalCardConfirmed: true } : {}),
         }, undefined, !!r.force);
+      } catch (err) {
+        if (r.foreign && ['POS_CURRENCY_RATE_CHANGED', 'POS_CURRENCY_CLOSED'].includes(errorCode(err) ?? '')) {
+          void ref.current.refreshRates?.().catch(() => undefined);
+        }
+        throw err;
       } finally {
         if (step.reserved) {
           ref.current.cancelExternal?.(true);
@@ -1197,7 +1220,7 @@ export function usePayments(d: PaymentDeps) {
         onPending={() => setPendingOpen(true)}
         onClose={closeScreen}
       />
-      <PaymentDialog tipsEnabled={s.tipsEnabled && d.online && !queued} cashRoom={room} step={step} attempted={tried.current} onRestart={step?.expired && canResumeCash(step, d) ? restartCash : recordable ? recordCard : undefined} restartLabel={recordable ? `${tr('Cihazda çekilen tutarı kaydet', 'Record the charged amount')} · ${fmtMoney(step!.amount)}` : undefined} checking={waitingItems && !step?.matchLater} warning={checkingCard || (waitingItems && step?.matchLater) ? tr('Adisyon kontrol ediliyor. Kartı yeniden çekmeyin.', 'Checking the ticket. Do not charge the card again.') : step?.expired ? (recordable && !isExternalCard(step.method) ? tr(RECORD_CARD, RECORD_CARD_EN) : cardStep ? checkCardOf(step.method) : paymentWarning) : undefined} onClose={cancelStep} onConfirm={confirmStep} />
+      <PaymentDialog currency={d.currency} currencyRates={onlineRates(d)} tipsEnabled={s.tipsEnabled && d.online && !queued} cashRoom={room} step={step} attempted={tried.current} onRestart={step?.expired && canResumeCash(step, d) ? restartCash : recordable ? recordCard : undefined} restartLabel={recordable ? `${tr('Cihazda çekilen tutarı kaydet', 'Record the charged amount')} · ${fmtMoney(step!.amount)}` : undefined} checking={waitingItems && !step?.matchLater} warning={checkingCard || (waitingItems && step?.matchLater) ? tr('Adisyon kontrol ediliyor. Kartı yeniden çekmeyin.', 'Checking the ticket. Do not charge the card again.') : step?.expired ? (recordable && !isExternalCard(step.method) ? tr(RECORD_CARD, RECORD_CARD_EN) : cardStep ? checkCardOf(step.method) : paymentWarning) : undefined} onClose={cancelStep} onConfirm={confirmStep} />
       {specialLayer}
       {wait && t && waitPayment && (
         <TerminalWait

@@ -374,3 +374,28 @@ it('yöntem kuralı: sunucu not isterse kendiliğinden tekrar ödemez, aynı tut
   fireEvent.click(screen.getByRole('button', { name: /Ödemeyi al/ }));
   await waitFor(() => expect(run).toHaveBeenCalledWith(expect.objectContaining({ amount: 5000, note: 'Grup' })));
 });
+
+it.each(['kesinti', 'ana kasa', 'kur reddi'] as const)('döviz normal nakit kuyruğuna düşmez (%s)', async reason => {
+  const { update } = await open(cash);
+  const runPay = vi.fn().mockRejectedValue(new ApiError(409, 'Kur güncellendi', 'POS_CURRENCY_RATE_CHANGED'));
+  const refreshRates = vi.fn().mockResolvedValue(undefined);
+  const flags = { runPay, refreshRates, currency: 'TRY', currencyRates: [{ code: 'EUR', rate: 40 }] };
+  update({}, flags);
+  fireEvent.click(screen.getByRole('button', { name: 'EUR' }));
+  fireEvent.change(screen.getByLabelText('Alınan nakit'), { target: { value: '2' } });
+  const submit = () => screen.getByRole('button', { name: /Ödemeyi al/ });
+  expect(submit()).toBeEnabled();
+  if (reason === 'kur reddi') {
+    fireEvent.click(submit());
+    await waitFor(() => expect(refreshRates).toHaveBeenCalledTimes(1));
+    expect(runPay).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ foreign: { code: 'EUR', rate: 40, amount: 200 } }),
+      expect.objectContaining({ queue: false, cashFallback: false }));
+    expect(submit()).toBeDisabled();
+  } else {
+    update({}, { ...flags, online: reason === 'ana kasa', view: initial,
+      queue: { active: reason === 'kesinti', allowCash: true, cardLater: false, hubCash: reason === 'ana kasa' } });
+    expect(submit()).toBeDisabled();
+    fireEvent.click(submit());
+    expect(runPay).not.toHaveBeenCalled();
+  }
+});

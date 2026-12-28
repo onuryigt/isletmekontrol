@@ -54,6 +54,7 @@ export function PaymentHistory({
           timeOf(p.createdAt),
           p.mode && p.mode !== 'FULL' ? MODE_LABEL[p.mode] : null,
           p.splitLabel ?? (p.splitPart && p.splitOf ? `Kişi ${p.splitPart}/${p.splitOf}` : null),
+          p.foreign ? fmtMoney(p.foreign.amount, p.foreign.code) + ' × ' + p.foreign.rate.toLocaleString('tr-TR', { maximumFractionDigits: 6 }) : null,
           p.tendered ? `alınan ${fmtMoney(p.tendered)}` : null,
           p.change ? `para üstü ${fmtMoney(p.change)}` : null,
           p.cardLast4 ? `•••• ${p.cardLast4}` : null,
