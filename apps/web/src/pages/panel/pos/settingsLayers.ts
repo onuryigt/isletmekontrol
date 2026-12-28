@@ -78,7 +78,9 @@ export function orderTypesProblem(names: string[] = []): string | null {
 
 /** Sunucu, bahşiş ya da yükleme tercihi gelmezse kayıtlıyı korur; kaldırılan tercih `null` gider. */
 export function businessBody(layer: Layer, saved: Layer): Record<string, unknown> {
-  return { ...Object.fromEntries([...MOBILE_TIP_KEYS, ...TOP_UP_KEYS].filter((k) => k in saved).map((k) => [k, null])), ...layer,
+  const { payButtons, ...rest } = layer;
+  return { ...Object.fromEntries([...MOBILE_TIP_KEYS, ...TOP_UP_KEYS].filter((k) => k in saved).map((k) => [k, null])), ...rest,
+    ...(payButtons && !equal(payButtons, saved.payButtons) && { payButtons: payButtons.length ? payButtons : null }),
     ...(layer.orderTypes && { orderTypes: cleanOrderTypes(layer.orderTypes) }),
   };
 }

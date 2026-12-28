@@ -32,6 +32,9 @@ type Method = SalePackage['paymentMethods'][number];
 /** Onaylanacak ödeme. */
 export interface PayStep {
   requireNote?: boolean;
+  initialTendered?: number;
+  initialNote?: string;
+  fullPaymentOnly?: boolean;
   ticket?: Pick<Ticket, 'split'>;
   reserved?: boolean;
   splitLabel?: string;
@@ -97,7 +100,8 @@ export function PaymentDialog({
   const ds = useDs();
   const { t } = useLanguage();
   const s: PayStep | null = step ?? (legacyMethod ? { method: legacyMethod, amount: legacyTotal ?? 0, mode: 'FULL', remaining: legacyTotal ?? 0, tip: 0 } : null);
-  const [text, setText] = useState('');
+  const initialText = s?.initialTendered == null ? '' : String(s.initialTendered / 100).replace('.', ',');
+  const [text, setText] = useState(initialText);
   const [pasteRejected, setPasteRejected] = useState(false);
   const [changeChoice, setChangeChoice] = useState<'return' | 'tip' | 'review'>('return');
   const keepChange = changeChoice === 'tip';
@@ -112,7 +116,8 @@ export function PaymentDialog({
   const confirmRef = useRef<HTMLButtonElement>(null);
   const cashRef = useRef<HTMLInputElement>(null);
   const method = s?.method ?? null;
-  const [note, setNote] = useState('');
+  const initialNote = s?.initialNote ?? '';
+  const [note, setNote] = useState(initialNote);
   const requireNote = !!s?.requireNote || method?.noteMode === 'REQUIRED';
   const wantsNote = requireNote || method?.noteMode === 'OPTIONAL';
   const cash = !!method && usesCashStep(method);
@@ -122,12 +127,12 @@ export function PaymentDialog({
 
   useEffect(() => {
     setPasteRejected(false);
-    setNote('');
-    setText('');
+    setNote(initialNote);
+    setText(initialText);
     setChangeChoice('return');
     setError(null);
     setSubmitting(false);
-  }, [key]);
+  }, [key, initialText, initialNote]);
 
   const due = s?.amount ?? 0;
   const tip = s?.tip ?? 0;
@@ -146,7 +151,7 @@ export function PaymentDialog({
     if (!offerTip) setChangeChoice(previous => previous === 'tip' ? 'review' : previous);
   }, [offerTip]);
   // Alınan, ödenecekten az: tutar bazlı ödemede kısmi (bahşişsiz) ödeme olur.
-  const partial = cash && s && tendered !== null && short > 0 && tip === 0 ? partialCash(tendered, due, s.remaining, s.mode) : null;
+  const partial = cash && s && !s.fullPaymentOnly && tendered !== null && short > 0 && tip === 0 ? partialCash(tendered, due, s.remaining, s.mode) : null;
   const blockedShort = cash && short > 0 && !partial;
   const amount = partial?.amount ?? due;
   const excess = method?.kind === 'CASH' && cashRoom && amount > cashRoom.remaining ? cashRoom : null;
@@ -226,7 +231,7 @@ export function PaymentDialog({
               <Alert severity={excess.mode === 'BLOCK' ? 'error' : 'warning'} sx={{ mb: 2 }}>
                 {t('Bu adisyonda nakit sınırı aşılıyor.', 'This ticket exceeds the cash limit.')}
                 {' '}{t('Sınır', 'Limit')} {fmtMoney(excess.limit)} · {t('Kalan', 'Remaining')} {fmtMoney(excess.remaining)}
-                {excess.mode === 'BLOCK' && cash && !tip && !warning && !s.ticket?.split && partialCash(excess.remaining, due, s.remaining, s.mode) && (
+                {excess.mode === 'BLOCK' && cash && !s.fullPaymentOnly && !tip && !warning && !s.ticket?.split && partialCash(excess.remaining, due, s.remaining, s.mode) && (
                   <Button type="button" disabled={submitting} variant="outlined" color="inherit"
                     sx={{ display: 'flex', minHeight: 48, mt: 1 }}
                     onClick={() => changeCash(amountText(excess.remaining))}>

@@ -325,6 +325,8 @@ export interface LockResponse extends HubEnvelope {
 }
 
 export interface HubStatus {
+  /** Açılmamış veya kapanmış hesaplar da dahil, ana kasa kuyruğundaki işlemler. */
+  unsettled?: { ticketId: string; opId: string }[];
   orderTypes?: true;
   customItems?: true;
   cloudReservations?: true;
