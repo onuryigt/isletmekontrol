@@ -1082,6 +1082,8 @@ const dict: Dictionary = {
   'KDV': 'MwSt.',
   'KDV (%)': 'MwSt. (%)',
   'KDV dahil fiyat': 'Preis inkl. MwSt.',
+  'Mevcut ek fiyat {fiyat}. Boş bırakırsanız korunur.': 'Aktueller Aufpreis {fiyat}. Leer lassen, um ihn beizubehalten.',
+  '{ad} için ek fiyat değişikliğini onaylıyorum. {eski} → {yeni}': 'Ich bestätige die Änderung des Aufpreises für {ad} von {eski} auf {yeni}.',
   'KDV dahil; boş: ücretsiz': 'Inkl. MwSt.; leer: gratis',
   'KDV hariç': 'Exkl. MwSt.',
   'KDV oranı seçin.': 'Wählen Sie einen MwSt.-Satz.',

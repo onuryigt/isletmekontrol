@@ -1082,6 +1082,8 @@ const dict: Dictionary = {
   'KDV': 'IVA',
   'KDV (%)': 'IVA (%)',
   'KDV dahil fiyat': 'Precio con IVA incluido',
+  'Mevcut ek fiyat {fiyat}. Boş bırakırsanız korunur.': 'Recargo actual de {fiyat}. Deja el campo vacío para mantenerlo.',
+  '{ad} için ek fiyat değişikliğini onaylıyorum. {eski} → {yeni}': 'Confirmo el cambio del recargo de {ad} de {eski} a {yeni}.',
   'KDV dahil; boş: ücretsiz': 'Con IVA; vacío: gratis',
   'KDV hariç': 'Sin IVA',
   'KDV oranı seçin.': 'Elija un tipo de IVA.',
