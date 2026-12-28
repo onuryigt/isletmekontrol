@@ -103,6 +103,15 @@ export interface AiSettings {
   warnedPeriod: string | null;
 }
 
+/** Fotoğraf ya da PDF ile soru: sağlayıcının okuduğu türler ve sınırlar. `types` boşsa bu hesapta kapalıdır. */
+export interface AiFileQuestions {
+  types: string[];
+  maxBytes: number;
+  pdfMaxPages: number;
+  imageMaxPixels: number;
+  imageMinSide: number;
+}
+
 export interface AiOverview {
   greeting: string;
   driver: string;
@@ -121,6 +130,8 @@ export interface AiOverview {
   settings: AiSettings | null;
   /** Yanıtlar arka planda hazırlanabiliyor mu ve ne sıklıkta yoklanacağı; eski sunucularda alan yok. */
   backgroundAnswers?: { pollSeconds: number };
+  /** Eski sunucularda alan yok. */
+  fileQuestions?: AiFileQuestions | null;
   /** Yönetici özeti: son 30 günde yanıt puanları (yalnız yöneticide). */
   ratings?: { up: number; down: number; byModel: { model: string; up: number; down: number }[] } | null;
 }
@@ -171,6 +182,8 @@ export interface AiMessage {
   reports?: { key: string; label: string; path: string | null; ok: boolean; durationMs: number }[] | null;
   /** Fotoğraf ya da PDF ile sorulduysa dosya türü. */
   fileType?: string | null;
+  /** Yanıt uzunluk sınırında kesildi. */
+  truncated?: boolean | null;
 }
 
 /** s-ai: konuşma konu sekmeleri (hazır soru kategorileri + Genel). */

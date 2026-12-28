@@ -95,8 +95,9 @@ import { StatusBadge } from '../ui';
 import { ASSISTANT_CHART_COLORS } from '../../design/tokens';
 import { currentLocale, t as translate } from '../../i18n';
 import { AnswerCopy } from './AnswerCopy';
+import { FileQuestionCard, questionFileType, useFileQuestion } from './AssistantFile';
 import { AssistantActions, AssistantStart } from './AssistantStart';
-import { AnswerInfo, ReportsRead, RetryAnswer, RunFailed, RunProgress, TurnCost } from './AssistantRun';
+import { AnswerInfo, ChatUsage, ReportsRead, RetryAnswer, RunFailed, RunProgress, TurnCost } from './AssistantRun';
 import { AnswerText, GroundingNote, isPanelSource, sourceLabel } from './AnswerSources';
 
 /** Ses tanıma dili: panelin etkin dili (Arapçada bölge etiketi gerekir). */
@@ -135,7 +136,7 @@ export function AnswerChart({ data }: { data: ChartData }) {
   );
 }
 
-function MessageBubble({ m, turn, models = [], onPick, onRate, disabled }: { m: AiMessage; /** Kişinin sorusunda son yanıt: süre ve toplam kredi. */ turn?: AiMessage; models?: AiModel[]; disabled: boolean; onPick(key: string, question: string): void; onRate?(id: string, rating: 1 | -1): void }) {
+function MessageBubble({ m, turn, superseded, models = [], onPick, onRate, disabled }: { m: AiMessage; /** Kişinin sorusunda son yanıt: süre ve toplam kredi. */ turn?: AiMessage; /** Aynı sorunun daha yeni yanıtı var. */ superseded?: boolean; models?: AiModel[]; disabled: boolean; onPick(key: string, question: string): void; onRate?(id: string, rating: 1 | -1): void }) {
   const linked = m.sources.filter((s) => isPanelSource(s.path));
   const mine = m.role === 'USER';
   const chart = mine ? null : chartable(m.table);
@@ -153,6 +154,7 @@ function MessageBubble({ m, turn, models = [], onPick, onRate, disabled }: { m: 
           bgcolor: mine ? t.palette.action.hover : 'background.paper',
         })}
       >
+        {superseded && <Typography variant="overline" component="div" color="text.secondary" sx={{ lineHeight: 1.6 }}>{translate('Önceki yanıt')}</Typography>}
         {m.attachmentName && (
           <Typography variant="caption" color="text.secondary" component="div">
             {translate('Eklenen belge:')}{' '}{m.attachmentName}
@@ -161,6 +163,7 @@ function MessageBubble({ m, turn, models = [], onPick, onRate, disabled }: { m: 
         <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
           {mine ? m.content : <AnswerText content={m.content} sources={m.sources} />}
         </Typography>
+        {!mine && m.truncated && <Typography variant="caption" component="div" color="warning.dark">{translate('Yanıt uzunluk sınırında kesildi.')}</Typography>}
         {!mine && <GroundingNote grounding={m.grounding} asOf={m.asOf} intent={m.intent} />}
         {chart && (
           <ToggleButtonGroup size="small" exclusive value={asChart ? 'chart' : 'table'} onChange={(_e, v) => v && setAsChart(v === 'chart')} sx={{ mt: 1 }} aria-label={translate('Yanıt görünümü')}>
@@ -624,6 +627,18 @@ function PanelSession({ onClose, compact = false, start = null, onConversation }
     onError: refused,
   });
 
+  const limits = background && overview.data?.fileQuestions?.types.length ? overview.data.fileQuestions : null;
+  const fileQuestion = useFileQuestion({
+    limits,
+    choice: { text, model, effort, conversationId },
+    onAccepted: async (res, retried) => {
+      if (!retried) setText('');
+      await accepted(res);
+    },
+    onRefused: refused,
+  });
+  const retryFileRef = useRef<HTMLInputElement>(null);
+  const retryFileOf = useRef<{ runId: string; text: string } | null>(null);
   const settled = useRef<string | null>(null);
   useEffect(() => {
     if (!run || runOpen(run) || settled.current === run.id) return;
@@ -686,7 +701,7 @@ function PanelSession({ onClose, compact = false, start = null, onConversation }
   const canDoc = o.features.document;
   const left = canFree && recent.data?.items ? estimateConversations(o.balance.balance, o.me.used, o.me.limit, recent.data.items.map((c) => c.creditsUsed)) : null;
   const sending = ask.isPending || askRun.isPending || retryRun.isPending;
-  const busy = sending || invoiceDraft.isPending || readingFile;
+  const busy = sending || invoiceDraft.isPending || readingFile || fileQuestion.sending;
   const disabled = busy || preparing || !o.features.assistant || !!supportView;
   const composingInvoice = !!invoiceFile && canInvoice;
   const last = questionPair(messages, 0);
@@ -723,10 +738,29 @@ function PanelSession({ onClose, compact = false, start = null, onConversation }
       retryRun.mutate({ id: runId, ...(retryModel ? { model: retryModel } : {}), ...(kept ? { attachment: kept } : {}) });
     };
   };
+  /** Dosya bu sekmede duruyorsa tutar hemen sorulur; durmuyorsa önce yeniden seçilir. */
+  const retryFile = (f: AiRun, asked: AiMessage) => {
+    const target = { runId: f.id, text: asked.content };
+    const kept = fileQuestion.kept(asked.id);
+    if (kept) setAttachError(fileQuestion.pick(kept, target));
+    else {
+      retryFileOf.current = target;
+      retryFileRef.current?.click();
+    }
+  };
+  const onRetryFile = (e: ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (f && retryFileOf.current && !disabled) setAttachError(fileQuestion.pick(f, retryFileOf.current));
+  };
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const t = text.trim();
     if (!t) return;
+    if (fileQuestion.picked) {
+      if (!disabled) fileQuestion.askPrice();
+      return;
+    }
     send({ text: t, ...(repeatTool ? { tool: repeatTool } : {}) });
   };
   const onInvoiceFile = (e: ChangeEvent<HTMLInputElement>) => {
@@ -745,6 +779,11 @@ function PanelSession({ onClose, compact = false, start = null, onConversation }
     const f = e.target.files?.[0];
     e.target.value = '';
     if (!f || disabled) return;
+    // Sağlayıcı okuyabiliyorsa dosyayla soru sorulur; fatura taslağı karttaki düğmededir.
+    if (questionFileType(f, limits)) {
+      setAttachError(fileQuestion.pick(f));
+      return;
+    }
     // Fotoğraf ve PDF metin olarak okunmaz: fatura taslağı yoluna gider.
     if (canInvoice && isInvoiceFile(f)) {
       setAttachError(null);
@@ -808,7 +847,10 @@ function PanelSession({ onClose, compact = false, start = null, onConversation }
     ask.reset();
     askRun.reset();
     retryRun.reset();
+    fileQuestion.clear();
   };
+  const failedQuestion = failed ? failed.question ?? messages.find((m) => m.id === failed.questionId) : undefined;
+  const failedFile = failedQuestion?.fileType && limits ? (fileQuestion.kept(failedQuestion.id) ? 'kept' as const : 'missing' as const) : undefined;
 
   return (
     <Stack spacing={1.25} sx={{ height: '100%', minHeight: 0, minWidth: 0 }}>
@@ -874,6 +916,7 @@ function PanelSession({ onClose, compact = false, start = null, onConversation }
                     key={m.id}
                     models={o.models}
                     turn={m.role === 'USER' ? messages.filter((a) => a.role === 'ASSISTANT' && a.questionId === m.id).at(-1) : undefined}
+                    superseded={m.role === 'ASSISTANT' && !!m.questionId && messages.filter((a) => a.role === 'ASSISTANT' && a.questionId === m.questionId).at(-1) !== m}
                     disabled={disabled || composingInvoice || !!editing}
                     m={{
                       ...m,
@@ -901,9 +944,10 @@ function PanelSession({ onClose, compact = false, start = null, onConversation }
             )}
             {preparing ? <RunProgress run={run!} /> : sending && <Typography variant="body2" role="status">{translate('Hazırlanıyor…')}</Typography>}
             {failed && !sending && (
-              <RunFailed run={failed} disabled={disabled} onFresh={() => selectConversation(null)}
-                onRetry={supportView ? undefined : retryOf(failed.id, failed.question ?? messages.find((m) => m.id === failed.questionId))} />
+              <RunFailed run={failed} disabled={disabled || !!fileQuestion.picked} file={failedFile} onFresh={() => selectConversation(null)}
+                onRetry={supportView ? undefined : failedFile ? () => retryFile(failed, failedQuestion!) : retryOf(failed.id, failedQuestion)} />
             )}
+            {!preparing && <ChatUsage messages={messages} disabled={busy} onFresh={() => selectConversation(null)} />}
             {!!messages.length && <AssistantActions compact={compact} enabled={o.features.assistant} />}
 
             <ErrorAlert error={ask.error ?? askRun.error ?? retryRun.error ?? (startedRun && !runQuery.data ? runQuery.error : null) ?? conversation.error ?? rate.error} />
@@ -1025,6 +1069,8 @@ function PanelSession({ onClose, compact = false, start = null, onConversation }
                 </Button>
               </Stack>
             )}
+            <FileQuestionCard q={fileQuestion} disabled={disabled}
+              onInvoice={canInvoice ? (f) => { fileQuestion.clear(); invoiceDraft.reset(); setInvoiceFile(f); } : undefined} />
             {attachment && (
               <Chip size="small" sx={{ mb: 1, maxWidth: '100%' }} disabled={busy} label={translate('Belge: {name}', { name: attachment.name })} onDelete={() => setAttachment(null)} />
             )}
@@ -1048,9 +1094,9 @@ function PanelSession({ onClose, compact = false, start = null, onConversation }
                 input: {
                   endAdornment: (
                     <InputAdornment position="end">
-                      <Tooltip title={canDoc ? (canInvoice ? translate('Belge ekle (.txt, .csv, .md, .json; fatura fotoğrafı ya da PDF)') : translate('Belge ekle (.txt, .csv, .md, .json)')) : canInvoice ? translate('Fatura fotoğrafı ya da PDF\'inden taslak') : translate('Belge okuma için sağlayıcı gerekir')}>
+                      <Tooltip title={canDoc ? (canInvoice ? translate('Belge ekle (.txt, .csv, .md, .json; fatura fotoğrafı ya da PDF)') : limits ? translate('Belge, fotoğraf ya da PDF ekle') : translate('Belge ekle (.txt, .csv, .md, .json)')) : canInvoice ? translate('Fatura fotoğrafı ya da PDF\'inden taslak') : translate('Belge okuma için sağlayıcı gerekir')}>
                         <span>
-                          <IconButton aria-label={translate('Belge ekle')} onClick={() => fileRef.current?.click()} disabled={disabled || composingInvoice || !!editing || (!canDoc && !canInvoice) || !!attachment}>
+                          <IconButton aria-label={translate('Belge ekle')} onClick={() => fileRef.current?.click()} disabled={disabled || composingInvoice || !!editing || (!canDoc && !canInvoice) || !!attachment || !!fileQuestion.picked}>
                             <AttachFileIcon fontSize="small" />
                           </IconButton>
                         </span>
@@ -1076,10 +1122,11 @@ function PanelSession({ onClose, compact = false, start = null, onConversation }
               ref={fileRef}
               type="file"
               hidden
-              accept={[canDoc && '.txt,.csv,.md,.json,text/plain,text/csv,application/json', canInvoice && INVOICE_FILE_ACCEPT].filter(Boolean).join(',')}
+              accept={[canDoc && '.txt,.csv,.md,.json,text/plain,text/csv,application/json', limits?.types.join(','), canInvoice && INVOICE_FILE_ACCEPT].filter(Boolean).join(',')}
               onChange={onFile}
               data-testid="ai-file"
             />
+            {limits && <input ref={retryFileRef} type="file" hidden accept={limits.types.join(',')} onChange={onRetryFile} data-testid="ai-retry-file" />}
             <input ref={invoiceRef} type="file" hidden accept={INVOICE_FILE_ACCEPT} onChange={onInvoiceFile} data-testid="ai-invoice-file" />
           </Box>
         </>

@@ -314,6 +314,23 @@ describe('Yanıtın kopyalanması ve görünümü', () => {
     expect(await panel.findByRole('button', { name: 'Kopyalanamadı. Metni seçip elle kopyalayın.' })).toBeVisible();
   });
 
+  it('yeniden denenen sorunun eski yanıtı "Önceki yanıt" diye ayrılır', async () => {
+    const { panel } = await chatWith([question, answer, message('a2', 'ASSISTANT', 'Beş ürünü çıkarın.', { questionId: 'q1', runId: 'r2' })]);
+    await openChat(panel);
+    const [old, latest] = await panel.findAllByTestId('ai-answer');
+    expect(within(old).getByText('Önceki yanıt')).toBeVisible();
+    expect(within(latest).queryByText('Önceki yanıt')).toBeNull();
+  });
+
+  it('konuşmanın kullandığı birim yazar; uzun konuşmada yeni konuşma önerilir', async () => {
+    const long = { ...answer, inputTokens: 21000 };
+    const { panel } = await chatWith([question, answer, message('q2', 'USER', 'Peki?'), { ...long, id: 'a2', questionId: 'q2' }]);
+    await openChat(panel);
+    expect(await panel.findByText(/Bu konuşmada 25\.880 birim kullanıldı \(25\.120 giren, 760 çıkan\)\./)).toBeVisible();
+    await userEvent.click(panel.getByRole('button', { name: 'Yeni konuşma aç' }));
+    await waitFor(() => expect(panel.queryByText('Peki?')).toBeNull());
+  });
+
   it('grafikte gösterilmeyen satır sayısı yazar', async () => {
     const { panel } = await chatWith([question, report]);
     await openChat(panel);

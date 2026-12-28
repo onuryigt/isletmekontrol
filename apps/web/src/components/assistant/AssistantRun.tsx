@@ -43,14 +43,17 @@ export function RunProgress({ run }: { run: AiRun }) {
   );
 }
 
-export function RunFailed({ run, disabled, onRetry, onFresh }: { run: AiRun; disabled: boolean; onRetry?(): void; onFresh(): void }) {
+/** Dosyalı soruda dosya yeniden seçilip yeni tutar onaylanınca denenebilir. */
+const FILE_RETRY = /^AI_(ATTACHMENT_REQUIRED|PRICE_CHANGED)$/;
+
+export function RunFailed({ run, disabled, file, onRetry, onFresh }: { run: AiRun; disabled: boolean; /** Dosyayla sorulduysa dosyanın hâlâ elde olup olmadığı. */ file?: 'kept' | 'missing'; onRetry?(): void; onFresh(): void }) {
   const code = run.errorCode ?? '';
-  const retry = NO_RETRY.test(code) ? undefined : onRetry;
+  const retry = NO_RETRY.test(code) && !(file && FILE_RETRY.test(code)) ? undefined : onRetry;
   const tooLong = code.endsWith('_CONTEXT_LIMIT');
   return (
     <Alert severity="error" sx={{ '& .MuiAlert-message': { minWidth: 0, overflowWrap: 'anywhere' } }}>
       <Typography variant="body2">{run.error ?? translate('Yanıt hazırlanamadı.')}</Typography>
-      {retry && <Button color="inherit" startIcon={<ReplayIcon />} sx={{ minHeight: 44 }} disabled={disabled} onClick={() => retry()}>{translate('Yeniden dene')}</Button>}
+      {retry && <Button color="inherit" startIcon={<ReplayIcon />} sx={{ minHeight: 44 }} disabled={disabled} onClick={() => retry()}>{file === 'missing' ? translate('Dosyayı seçip yeniden dene') : translate('Yeniden dene')}</Button>}
       {tooLong && <Button color="inherit" sx={{ minHeight: 44 }} disabled={disabled} onClick={onFresh}>{translate('Yeni konuşma aç')}</Button>}
     </Alert>
   );
@@ -88,6 +91,31 @@ export function TurnCost({ answer }: { answer: AiMessage }) {
     !!answer.totalCredits && fmtCredits(answer.totalCredits),
   ].filter(Boolean);
   return parts.length ? <Typography variant="caption" color="text.secondary" component="div" sx={{ textAlign: 'end' }}>{parts.join(' · ')}</Typography> : null;
+}
+
+/** Son yanıtta bu kadar birim gönderildiyse her yeni soru geçmişle birlikte pahalılaşır. */
+const LONG_CHAT = 20_000;
+
+/** Konuşmanın toplam birimi; uzadıysa yeni konuşma önerisi. */
+export function ChatUsage({ messages, disabled, onFresh }: { messages: AiMessage[]; disabled: boolean; onFresh(): void }) {
+  const answers = messages.filter((m) => m.role === 'ASSISTANT' && m.inputTokens != null);
+  if (!answers.length) return null;
+  const sum = (key: 'inputTokens' | 'outputTokens') => answers.reduce((n, m) => n + (m[key] ?? 0), 0);
+  const [giren, cikan] = [sum('inputTokens'), sum('outputTokens')];
+  const n = numberFormat();
+  return (
+    <Box>
+      <Typography variant="caption" color="text.secondary">
+        {translate('Bu konuşmada {toplam} birim kullanıldı ({giren} giren, {cikan} çıkan). Yapay zekâ hata yapabilir.', { toplam: n.format(giren + cikan), giren: n.format(giren), cikan: n.format(cikan) })}
+      </Typography>
+      {answers.at(-1)!.inputTokens! >= LONG_CHAT && (
+        <Alert severity="info" sx={{ mt: 0.5 }}>
+          {translate('Konuşma uzadı. Her soru önceki mesajlarla birlikte gönderilir; yeni konuda yeni konuşma açmak daha az kredi harcar.')}
+          <Button color="inherit" sx={{ minHeight: 44, display: 'flex' }} disabled={disabled} onClick={onFresh}>{translate('Yeni konuşma aç')}</Button>
+        </Alert>
+      )}
+    </Box>
+  );
 }
 
 export function AnswerInfo({ m, models }: { m: AiMessage; models: AiModel[] }) {
