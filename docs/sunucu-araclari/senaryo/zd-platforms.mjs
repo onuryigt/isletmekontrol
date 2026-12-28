@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict';
+import { sql } from '../lib/db.mjs';
+import { ownerApi } from '../lib/http.mjs';
+import { sleep, visible } from '../lib/pos.mjs';
+import { PASSWORD, seed } from '../lib/seed.mjs';
+export default { name: 'zd', title: 'Yemek platformları: toplu kapatma, kopan yanıt, kısmi sonuç, yeniden açma, telefon', timeoutMs: 200_000, async run(t) {
+  const { owner } = await seed(); const api = ownerApi(owner); await sql("UPDATE accounts SET business_model='FRANCHISE' WHERE id=$1", [owner.accountId]).catch((e) => t.log(e.message)); await api.put('/modules/CHANNELS', { enabled: true });
+  const iki = await api.post('/branches', { businessId: owner.businessId, name: 'Sahil' });
+  for (const b of [owner.branchId, iki.id]) for (const platform of ['GETIR', 'YEMEKSEPETI', 'TRENDYOL']) await api.post(`/pos/delivery/${b}/platform`, { platform, enabled: true, key: 'deneme-anahtari', remoteBranch: 'ornek', autoAccept: false, minutes: 15, alertMinutes: 10, commissionBp: 500, mappings: [] });
+  const hal = async () => { const o = await api.get('/pos/delivery-platforms'); return o.branches.map((b) => b.branchName + ' ' + b.platforms.filter((x) => x.state !== 'NONE').map((x) => `${x.platform.slice(0, 3)}:${x.state}/${x.minutes}`).join(' ')); }; t.log('başta ' + JSON.stringify(await hal()));
+  const { page: p } = await t.newDevice('Panel'); p.on('pageerror', (e) => t.log('SAYFA HATASI ' + e.message)); const shot = (n) => p.screenshot({ path: `${process.env.OUT}-zd-${n}.png` });
+  await p.goto('/giris'); await p.getByLabel(/E-posta/).fill(owner.email); await p.getByLabel(/^Parola/).first().fill(PASSWORD); await p.getByRole('button', { name: 'Giriş yap' }).click(); await p.waitForURL(/\/panel/); await sleep(1000);
+  await p.goto(`/panel/satis-ekrani/platformlar?isletme=${owner.businessId}`); await p.getByRole('button', { name: 'Sonra', exact: true }).first().click({ timeout: 4000 }).catch(() => {}); await sleep(800); await shot('liste');
+  const d = p.getByRole('dialog'); const hepsi = p.getByRole('checkbox', { name: 'Görünenlerin hepsini seç' }); const kapat = p.getByRole('group', { name: 'Seçilenlere uygula' }).getByRole('button', { name: 'Kapat', exact: true }); const ac = p.getByRole('group', { name: 'Seçilenlere uygula' }).getByRole('button', { name: 'Aç', exact: true });
+  let n = 0; await p.route('**/pos/delivery-platforms', async (r) => { if (r.request().method() !== 'POST') return r.continue(); n++; if (n === 2) { await r.fetch(); return r.abort(); } return r.continue(); });
+  await hepsi.click(); await kapat.click(); await visible(d, 5000); await d.getByRole('button', { name: 'Kapat', exact: true }).dblclick(); await visible(d.getByRole('button', { name: 'Tamam' }), 15_000); await shot('kopuk'); t.log(`istek ${n}: ` + (await d.innerText()).replace(/\n+/g, ' | ')); t.log('sunucu ' + JSON.stringify(await hal()));
+  await d.getByRole('button', { name: 'Tamam' }).click(); await sleep(1500); t.log('seçili kalan ' + await p.locator('tbody input[type=checkbox]:checked').count() + ' · ' + (await p.getByText(/Seçili satır/).first().innerText().catch(() => '')));
+  await kapat.click(); await d.getByRole('button', { name: 'Kapat', exact: true }).click(); await visible(d.getByRole('button', { name: 'Tamam' }), 15_000); t.log('ikinci: ' + (await d.innerText()).replace(/\n+/g, ' | ')); await d.getByRole('button', { name: 'Tamam' }).click(); t.log('sunucu ' + JSON.stringify(await hal())); assert.ok(!JSON.stringify(await hal()).includes('OPEN'));
+  await sleep(1000); await p.getByLabel('Şube ara').fill('sah'); await hepsi.click(); await ac.click(); await d.getByRole('button', { name: 'Aç', exact: true }).click(); await visible(d.getByRole('button', { name: 'Tamam' }), 20_000); t.log('açma: ' + (await d.innerText()).replace(/\n+/g, ' | ')); await d.getByRole('button', { name: 'Tamam' }).click(); t.log('sunucu ' + JSON.stringify(await hal()));
+  await p.setViewportSize({ width: 390, height: 844 }); await sleep(800); await shot('telefon'); t.log('taşma ' + await p.evaluate(() => document.documentElement.scrollWidth - innerWidth));
+  await p.setViewportSize({ width: 1366, height: 900 }); await p.getByRole('tab', { name: 'İstek kaydı' }).click(); await sleep(1500); await shot('kayit'); t.log('kayıt: ' + (await p.getByRole('table', { name: 'İstek kaydı' }).innerText().catch(() => 'tablo yok')).slice(0, 400).replace(/\n+/g, ' | '));
+} };
