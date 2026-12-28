@@ -2,6 +2,9 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
+import { setLanguage, t } from '../../../i18n';
+import { PANEL_LANGUAGES } from '../../../i18n/languages';
+import { orderTypesProblem } from './settingsLayers';
 import type { MyAccess } from '../../../api/types';
 import type { PosTerminal } from '../../../lib/pos';
 import { DEFAULT_SETTINGS, type PosSettingsAdmin, type SettingKey, type TerminalProfileAdmin } from '../../../lib/posFloor';
@@ -145,6 +148,24 @@ describe('satış ekranı ayarları ve profiller', () => {
     await user.click(section.getByRole('button', { name: 'Ayarları kaydet' }));
     await waitFor(() => expect(api.find('PUT', '/pos/settings')).toHaveLength(1));
     expect(api.find('PUT', '/pos/settings')[0].body.settings).toEqual({ noteOnTreat: true, openingPresets: [0, 50025] });
+  });
+
+  it.each(PANEL_LANGUAGES.filter(l => l !== 'tr'))('sipariş türü uyarıları %s dilinde adları ve sıra numarasını korur', async language => {
+    await setLanguage(language, { remember: false });
+    expect(orderTypesProblem(['İçecek', 'içecek'])).not.toBe('Aynı sipariş türü iki kez yazılmış.');
+    expect(orderTypesProblem([''])).toMatch(/1.*30/);
+    expect(orderTypesProblem(Array(13).fill('A'))).toContain('12');
+    const remove = t('Sipariş türü {no} kaldır', { no: 3 });
+    expect(remove).toContain('3');
+    expect(remove).not.toContain('Sipariş türü');
+    for (const message of [
+      'Kaydederseniz şu adlara bağlı fiyatlar ve kampanyalar yeni adlara aktarılmaz: {adlar}.',
+      'Artık tanımlı olmayan sipariş türleri: {adlar}. Bu adlar yeni siparişlerde fiyatı değiştirmez. Türleri güncellemek için eski seçimleri kaldırın.',
+    ]) {
+      const warning = t(message, { adlar: 'Gel al' });
+      expect(warning).toContain('Gel al');
+      expect(warning).not.toEqual(message.replace('{adlar}', 'Gel al'));
+    }
   });
 
   it('işletme sipariş türlerini temizler, Türkçe tekrarı reddeder ve zorunluluğu kaydeder', async () => {
