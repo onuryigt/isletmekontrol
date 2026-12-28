@@ -111,7 +111,8 @@ export async function autoPromotions(tx: Tx, businessId: string, branchId: strin
     /** Kasa kendi saatinin ne kadar kaydığını bununla bulur; saat dilimi tek başına doğru anı vermez. */
     serverNow: now.toISOString(),
     items: rows.map((p) => ({
-      id: p.id, name: p.name, active: true, priority: p.priority, stackable: p.stackable,
+      // Kişiye özel kampanyanın adı müşterinin adını taşıyabilir; kasa boş adın yerine genel bir ad yazar.
+      id: p.id, name: p.memberIds.length ? '' : p.name, active: true, priority: p.priority, stackable: p.stackable,
       itemIds: withArchived(p.itemIds, p.categoryIds), categoryIds: p.categoryIds,
       triggerItemIds: withArchived(p.triggerItemIds, p.triggerCategoryIds), triggerCategoryIds: p.triggerCategoryIds, triggerQty: p.triggerQty,
       minSubtotal: p.minSubtotal, orderTypes: p.orderTypes, branchIds: p.branchIds, requireCustomer: p.requireCustomer || isPersonal(p),
