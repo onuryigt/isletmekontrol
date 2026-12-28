@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { ApiError } from '../../../../api/client';
 import type { MyAccess } from '../../../../api/types';
-import { applyPlatformChange, changeRequests, connectedRows, type PlatformOverview, type PlatformTarget, totalsByCurrency } from '../../../../lib/deliveryPlatforms';
+import { applyPlatformChange, changeRequests, connectedRows, guessMappingColumns, type PlatformOverview, type PlatformTarget, totalsByCurrency } from '../../../../lib/deliveryPlatforms';
 import { ACCOUNT_ID, type FakeRequest, ownerAccess, reply, signedInRoutes } from '../../../../test/fakeApi';
 import { renderApp } from '../../../../test/render';
 
@@ -145,5 +145,73 @@ describe('yemek platformları ekranı', () => {
     unmount();
     renderApp(PATH, { ...signedIn, routes: routes({ 'GET /pos/delivery-platforms': reply(404, { message: 'yok' }) }) });
     expect(await screen.findByText('Bu ekran sunucu sürümünüzde henüz yok.')).toBeInTheDocument();
+  });
+});
+
+describe('ürün ve seçenek eşlemesi', () => {
+  const MAP = `/pos/delivery/${A}/mappings/GETIR`;
+  const item = (id: string, name: string, codes: string[] = [], kind = 'ITEM', group: string | null = null) => ({ kind, id, name, group, codes });
+  const mappings = (over = {}) => ({ platform: 'GETIR', counts: { mapped: 2, unmapped: 1 }, items: [item('i1', 'Kıymalı Pide', ['G-1']), item('i2', 'Ayran'), item('o1', 'Acılı', ['S-1'], 'OPTION', 'Acı')], stale: [{ kind: 'OPTION', code: 'S-9' }], ...over });
+  const at = `${PATH}?sekme=eslemeler&sube=${A}&platform=GETIR`;
+  const last = (api: ReturnType<typeof renderApp>['api']) => api.find('PUT', MAP).at(-1)?.body;
+
+  it('kod eklenir, başkasındaki kod uyarıyla taşınır, kaldırma onay ister, satıştan kalkmış seçenek kodu ayrı kaldırılır', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(at, { ...signedIn, routes: routes({ [`GET ${MAP}`]: mappings(), [`PUT ${MAP}`]: { added: 0, moved: 1, removed: 0, unchanged: 0 } }) });
+    await user.click(await screen.findByRole('button', { name: 'Ayran: kod ekle' }));
+    const add = await screen.findByRole('dialog', { name: 'Ayran: kod ekle' });
+    await user.type(within(add).getByRole('textbox', { name: 'Platform kodu' }), ' G-1 ');
+    expect(within(add).getByText(/şu an Kıymalı Pide ile bağlı/)).toBeInTheDocument();
+    await user.click(within(add).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(last(api)).toEqual({ set: [{ code: 'G-1', itemId: 'i2' }] }));
+    expect(await screen.findByText(/Taşınan kod: 1/)).toHaveTextContent('bağlantısını yeniden deneyin');
+
+    await user.click(screen.getByRole('button', { name: 'Kıymalı Pide: G-1 kodunu kaldır' }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'Kod kaldırılsın mı?' })).getByRole('button', { name: 'Kaldır' }));
+    await waitFor(() => expect(last(api)).toEqual({ set: [{ code: 'G-1' }] }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: 'Seçenek: S-9 kodunu kaldır' }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'Kod kaldırılsın mı?' })).getByRole('button', { name: 'Kaldır' }));
+    await waitFor(() => expect(last(api)).toEqual({ set: [{ code: 'S-9', option: true }] }));
+  });
+
+  it('yapıştırılan listede adı aynı olan seçili gelir, benzeyen onay bekler, bağlı olan yeniden gönderilmez', async () => {
+    const user = userEvent.setup();
+    const pide = { kind: 'ITEM', id: 'i1', name: 'Kıymalı Pide', group: null }, ayran = { ...pide, id: 'i2', name: 'Ayran' };
+    const row = (code: string, name: string, match: string, target: object | null, over = {}) => ({ code, name, option: false, match, target, candidates: [], alike: [], ...over });
+    const { api } = renderApp(at, {
+      ...signedIn,
+      routes: routes({
+        [`GET ${MAP}`]: mappings(),
+        [`POST ${MAP}/suggest`]: { platform: 'GETIR', rows: [row('G-1', 'Pide', 'MAPPED', pide), row('P-2', 'AYRAN', 'EXACT', ayran), row('P-3', 'Büyük pide', 'CLOSE', pide, { candidates: [pide] }), row('P-4', 'Çorba', 'NONE', null)] }, // i18n-ignore: test verisi
+        [`PUT ${MAP}`]: { added: 2, moved: 0, removed: 0, unchanged: 0 },
+      }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Listeden eşle' }));
+    const box = await screen.findByRole('dialog', { name: /listeden eşle/ });
+    await user.click(within(box).getByRole('textbox', { name: 'Listeyi yapıştırın' }));
+    await user.paste('Ürün adı;Ürün kodu\nPide;G-1\nAYRAN;P-2\nBüyük pide;P-3\nÇorba;P-4\nTekrar;P-4\n'); // i18n-ignore: test verisi
+    expect(within(box).getByText(/Okunan satır: 4/)).toHaveTextContent('yinelenen satır: 1');
+    await user.click(within(box).getByRole('button', { name: 'Eşleşmeleri bul' }));
+    expect(await within(box).findByRole('checkbox', { name: 'AYRAN seç' })).toBeChecked();
+    expect(api.find('POST', `${MAP}/suggest`)[0].body.rows[0]).toEqual({ code: 'G-1', name: 'Pide' });
+    expect(within(box).getByRole('checkbox', { name: 'Büyük pide seç' })).not.toBeChecked();
+    expect(within(box).getByRole('checkbox', { name: 'Çorba seç' })).toBeDisabled();
+    await user.click(within(box).getByRole('checkbox', { name: 'Büyük pide seç' }));
+    await user.click(within(box).getByRole('checkbox', { name: 'Pide seç' }));
+    await user.click(within(box).getByRole('button', { name: 'Seçilenleri bağla (2)' }));
+    await waitFor(() => expect(last(api)).toEqual({ set: [{ code: 'P-2', itemId: 'i2' }, { code: 'P-3', itemId: 'i1' }] }));
+    expect(await screen.findByText(/Bağlanan kod: 2/)).toBeInTheDocument();
+  });
+
+  it('eski sunucuda eşleme bölümü bilgi verir', async () => {
+    renderApp(at, { ...signedIn, routes: routes({ [`GET ${MAP}`]: reply(404, { statusCode: 404, message: 'Cannot GET' }) }) });
+    expect(await screen.findByText('Bu ekran sunucu sürümünüzde henüz yok.')).toBeInTheDocument();
+  });
+
+  it('başlık yoksa ilk iki sütun; başlık varsa sırası ne olursa olsun kod ve ad bulunur', () => {
+    expect(guessMappingColumns(['P-1', 'Pide'])).toEqual({ code: 0, name: 1, header: false });
+    expect(guessMappingColumns(['Kategori', 'Ürün Adı', 'Ürün Kodu'])).toEqual({ code: 2, name: 1, header: true });
+    expect(guessMappingColumns(['Barkod', 'Ad'])).toEqual({ code: 0, name: 1, header: true });
   });
 });
