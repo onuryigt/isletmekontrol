@@ -11,7 +11,7 @@
  */
 import { existsSync } from 'node:fs';
 import { aksam, beklenen } from './aksam.mjs';
-import { ayakta, don, durdur, kur, ornekVar, sakla, saklanan } from './ortam.mjs';
+import { ayakta, don, durdur, kur, ornekVar, sakla, saklanan, servisUcretiYok } from './ortam.mjs';
 import { doldur, VERI } from './veri.mjs';
 
 const args = process.argv.slice(2);
@@ -21,8 +21,8 @@ const hazir = ayakta() && existsSync(VERI) && saklanan('oglen') && saklanan('gun
 if (args.includes('--sifirdan') || !ornekVar() || !hazir || !adlar.length) {
   if (args.includes('--sifirdan') || !ornekVar()) await kur(); else await don('ornek');
   // Öğle servisi (masalar dolu) ve gün sonu (masalar kapanmış) ayrı saklanır; ekranlar hangisine aitse ona dönülür.
-  await doldur(); await sakla('oglen');
-  await aksam(); await sakla('gun'); await beklenen();
+  await doldur(); await servisUcretiYok(); await sakla('oglen');
+  await aksam(); await servisUcretiYok(); await sakla('gun'); await beklenen();
 }
 if (!args.includes('--cekme')) {
   if (adlar.join() !== 'gunsonu') await don('oglen'); // gün sonu kendi akşamına döner
