@@ -5,6 +5,7 @@ import { fromHubTicket, hubView } from './offline/hub/adapt';
 import { parseCommandRequest } from './offline/hub/protocol';
 import { cmdEntry, req } from './offline/hub/testkit';
 import type { OutboxEntry } from './offline/outbox';
+import { serverTicket, rulesOf, tills } from './offline/hub/sunucuModeli';
 import { lineMapFor } from './offline/sync';
 
 const customItem = { name: 'Doğum günü pastası', price: 11001, taxRateBp: 1000 };
@@ -43,4 +44,17 @@ it('katalog ve özel kalem aynı istekte kabul edilmez', () => {
 it('eski sunucuda kimliği bilinmeyen özel kalemi başka ürüne bağlamaz', () => {
   const next = { ...base, version: 2, lines: [{ ...row, id: 'other', menuItemId: 'menu' }] } as Ticket;
   expect(lineMapFor(base, next, cmd, 'a', undefined, false)).toEqual({});
+});
+
+it('iki kasa aynı adisyonda menü dışı pasta ve birleşen çayları aynı hesaplar', () => {
+  const at = '2026-12-21T15:30:00.000Z';
+  const t = tills(serverTicket([{ id: 'L0', item: 'cay', unit: 2000, qty: 3, tax: 1000, at, sent: false }]), [
+    { at, cmd },
+    { at, cmd: { type: 'ADD_ITEM', menuItemId: 'cay', quantity: 2 } },
+    { at, cmd: { type: 'SET_QUANTITY', lineId: 'L0', quantity: 1 } },
+  ], rulesOf([]));
+  expect(t.own.total).toBe(24002);
+  expect(t.hub.ticket.net).toBe(24002);
+  expect(t.second.total).toBe(24002);
+  expect(t.secondOwn.total).toBe(24002);
 });
