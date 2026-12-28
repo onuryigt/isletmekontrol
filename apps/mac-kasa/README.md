@@ -7,9 +7,8 @@ Apple Silicon için iki ayrı uygulama. İkisi de `.dmg` ile kurulur.
 
 ## Sıfırdan işletme
 
-`ROOF_BOS=1` ile örnek veri yüklenmez; kullanıcı `/kayit`tan başlar. Canlı ürünle üç farkı var:
+`ROOF_BOS=1` ile örnek veri yüklenmez; kullanıcı `/kayit`tan başlar. Canlı ürünle iki farkı var:
 
-- Kayıtla birlikte SALES, POS ve AI modülleri açılır (`kapi.mjs`). Canlıda yeni hesapta kapalıdır; kapalıyken kurulum asistanı görünmez.
 - E-posta dışarı gitmez; doğrulama kodu ve davetler uygulamanın *Gelen kutusu* penceresindedir (`posta.mjs`).
 - Yapay zekâ, kullanıcının kendi Claude, OpenAI ya da Gemini anahtarıyla çalışır (`yapay-zeka.mjs`); anahtar yalnız Anahtar Zinciri'nde durur. Anahtar yoksa asistan sabit örnek yanıt verir.
 

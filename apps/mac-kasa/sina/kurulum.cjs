@@ -32,9 +32,12 @@ MENU.push({ category: 'Tatlılar', name: 'Tatlılar çeşidi 5', description: 'B
     await page.getByLabel('Parola', { exact: true }).first().fill('Deneme-12345');
     await page.getByLabel('İşletme adı').fill('Kıyı Kahve');
     for (const k of await page.getByRole('checkbox').all()) await k.check();
+    // Kayıt formu, insandan hızlı doldurulursa robot sayar.
+    await page.waitForTimeout(5000);
     await page.locator('button[type=submit]').click();
 
-    // Kurulum sihirbazı kendiliğinden açılır; modüller kayıtla açıldığı için asistan görünür.
+    // Kurulum sihirbazı kendiliğinden açılır; satış yeni hesapta açıktır, yapay zekâ burada sorulur.
+    await dugme('Yapay zekâyı aç').click();
     await dugme('İşletmemi asistana anlat').click();
     await page.getByLabel('İşletmenizi kısaca anlatın').fill('Kıyı Kahve bir kafe. Masaya servis yapıyoruz.');
     await pencere().getByRole('checkbox').first().check();

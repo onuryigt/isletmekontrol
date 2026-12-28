@@ -43,23 +43,6 @@ export function kapi({ kok, port, apiPort, hesap, bos }) {
     res.on('close', () => giden.destroy());
     req.pipe(giden);
   };
-  /** Yeni hesapta modüller kapalı gelir; kasayı denemeye gelen kişi kurulum asistanını hiç görmez. Kayıtla birlikte açılır. */
-  const kayit = async (req, res) => {
-    const parca = [];
-    let boy = 0;
-    for await (const p of req) { if ((boy += p.length) > 100_000) return res.writeHead(413).end(); parca.push(p); }
-    const kok = `http://127.0.0.1:${apiPort}`;
-    const r = await fetch(kok + '/auth/signup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: Buffer.concat(parca), signal: AbortSignal.timeout(30_000) });
-    const metin = await r.text();
-    if (r.ok) {
-      const { accessToken, account } = JSON.parse(metin);
-      for (const m of ['SALES', 'POS', 'AI'])
-        await fetch(`${kok}/modules/${m}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}`, 'X-Account-Id': account.id }, body: '{"enabled":true}', signal: AbortSignal.timeout(10_000) })
-          // Açılmayan modül Ayarlar › Modüller'den elle açılabilir; kayıt bundan düşmez.
-          .then((y) => y.arrayBuffer(), () => {});
-    }
-    res.writeHead(r.status, { 'Content-Type': r.headers.get('content-type') ?? 'application/json', 'Cache-Control': 'no-store' }).end(metin);
-  };
   const panel = async (res) => {
     const r = await fetch(`http://127.0.0.1:${apiPort}/auth/login`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(15_000),
@@ -86,8 +69,6 @@ export function kapi({ kok, port, apiPort, hesap, bos }) {
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     const yol = req.url.split('?')[0];
-    if (bos && yol === '/api/auth/signup' && req.method === 'POST')
-      return kayit(req, res).catch(() => { if (!res.headersSent) res.writeHead(502, { 'Content-Type': 'application/json' }).end('{"message":"Yerel sunucu yanıt vermiyor."}'); });
     if (yol === '/api' || yol.startsWith('/api/')) return vekil(req, res);
     if (req.method !== 'GET' && req.method !== 'HEAD') return res.writeHead(405).end();
     const ozel = bos ? Object.hasOwn(bosSayfa, yol) : ['/', '/deneme', '/deneme-panel'].includes(yol);
