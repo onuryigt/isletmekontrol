@@ -23,7 +23,7 @@ export const bridgeChannels = ['GETIR', 'YEMEKSEPETI', 'MIGROS', 'TRENDYOL'];
 export interface Panel {
   printPolicy?: Record<'delivery' | 'takeaway' | 'cancelDelivery' | 'cancelTakeaway', 'ON' | 'OFF' | 'NO_RULE'>;
   bridgeMode?: boolean;
-  labels: Record<string, string>; branch: Branch; qr: Style & { products: QrProduct[] }; receivers: string[]; staff: Staff[];
+  labels: Record<string, string>; branch: Branch; qr: Style & { products: QrProduct[] }; receivers: string[]; fallbackReceivers?: string[]; staff: Staff[];
   platforms: Platform[]; items: Product[]; links: { id: string | null; name: string; url: string }[];
   targets: { target: string; name: string; price: number }[]; prices: { channel: string; target: string; price: number }[];
 }

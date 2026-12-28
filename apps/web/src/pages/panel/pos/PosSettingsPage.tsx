@@ -23,7 +23,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
@@ -112,6 +112,14 @@ export function CoveredElsewhere() {
 // ---- İşletme geneli ----
 
 function BusinessSettings({ data, onDirtyChange }: { data: PosSettingsAdmin; onDirtyChange(d: boolean): void }) {
+  const [params] = useSearchParams();
+  const editor = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (params.get('ayar') !== 'waiterCalls' || params.get('isletme') !== data.business.id) return;
+    const input = editor.current?.querySelector<HTMLInputElement>('[data-setting="waiterCalls"] input');
+    input?.focus({ preventScroll: true });
+    input?.scrollIntoView?.({ block: 'center' });
+  }, [params, data.business.id]);
   const ds = useDs();
   const [layer, setLayer] = useState<Layer>(data.settings);
   const [savedAt, setSavedAt] = useState<string | null>(null);
@@ -131,7 +139,9 @@ function BusinessSettings({ data, onDirtyChange }: { data: PosSettingsAdmin; onD
           {t('Ayarlar kaydedildi. Terminaller birkaç saniye içinde yeni ayarı alır.')}
         </Typography>
       )}
-      <SettingsEditor layer={layer} inherited={data.defaults} parent="default" keys={data.keys} onChange={setLayer} disabled={save.isPending} />
+      <div ref={editor}>
+        <SettingsEditor layer={layer} inherited={data.defaults} parent="default" keys={data.keys} onChange={setLayer} disabled={save.isPending} />
+      </div>
       <Stack direction="row" spacing={1} justifyContent="flex-end" alignItems="center" flexWrap="wrap" useFlexGap sx={{ mt: 2, position: 'sticky', bottom: 0, py: 1.5, bgcolor: ds.surface, borderTop: `1px solid ${ds.line}` }}>
         {dirty && <StatusBadge status="behind" label={t('Kaydedilmemiş değişiklik var')} />}
         {problem && <Typography sx={{ fontSize: 13, color: ds.crit }}>{problem}</Typography>}

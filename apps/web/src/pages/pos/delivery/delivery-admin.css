@@ -1,4 +1,5 @@
-.p7-admin { gap: 20px; }
+.p7.p7-admin { display:grid; grid-template-columns:minmax(0,1fr); align-content:start; gap:20px; }
+.p7-admin .p7-admin__dates { align-items:end; }
 .p7-admin__header { display:flex; justify-content:space-between; align-items:center; gap:24px; padding:18px 0 10px; }
 .p7-admin__header h1 { margin-bottom:5px; }
 .p7-admin__eyebrow { color:var(--accent); font-size:13px; font-weight:750; }

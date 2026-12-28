@@ -40,6 +40,8 @@ export const useStationEvents = () => useContext(Ctx);
 export function KitchenEvents({ api, settings, children }: { api: PosApi; settings: PosSettingsValues; children: ReactNode }) {
   const [status, set] = useState<Status>();
   const [calls, list] = useState<Call[]>([]);
+  const [routing, setRouting] = useState<{ api: PosApi; enabled: boolean }>();
+  const receives = routing?.api === api ? routing.enabled : settings.waiterCalls;
   const [notice, tell] = useState('');
   const [ready, setReady] = useState<Record<string, string>>({});
   const [displayId, selectDisplay] = useState('');
@@ -99,34 +101,44 @@ export function KitchenEvents({ api, settings, children }: { api: PosApi; settin
     let live = true;
     const load = () => {
       api.kitchenGet<Status>('print/status').then(s => { if (live && s?.printers) set(s); }, () => { if (live) set(undefined); });
-      if (settings.waiterCalls) api.kitchenGet<{ calls: Call[] }>('waiter-calls').then(s => { if (live) list(s.calls ?? []); }, () => { });
+      if (receives) api.kitchenGet<{ calls: Call[] }>('waiter-calls').then(s => { if (live) list(s.calls ?? []); }, () => { });
       else list([]);
     };
     load();
     const timer = setInterval(load, 10000);
     return () => { live = false; clearInterval(timer); };
-  }, [api, settings.waiterCalls, revision]);
-  useEffect(() => connectLive({
-    path: '/pos/terminal-events/stream', headers: api.streamHeaders, fetchImpl: api.streamFetch,
-    onStatus: () => { }, onReconnected: refresh,
-    onEvent: e => {
-      const { data } = e as { data?: { action: string; tableId?: string; tableName: string; courseName: string; errorCode: string } };
-      if (e.type === 'barcode') {
-        const code = (e as { data?: { code: string } }).data?.code;
-        if (code) window.dispatchEvent(new CustomEvent('pos-barkod', { detail: code }));
-        return;
-      }
-      if (e.type === 'waiter_call' && settings.waiterCalls && data?.action === 'CREATED' && settings.waiterCallBell) ring();
-      if (e.type === 'course_ready' && data) {
-        const tableId = data.tableId;
-        if (tableId) setReady(old => ({ ...old, [tableId]: data.courseName }));
-        else tell(data.courseName + ' hazır');
-        if (settings.orderBell) ring();
-      }
-      if (e.type === 'print_failed') tell(data?.errorCode === 'DELIVERY_UNKNOWN' ? 'Teslim belirsiz · Çıktıyı kontrol edin' : 'Fiş basılamadı · ' + data?.errorCode);
-      if (!['hello', 'ping'].includes(e.type)) refresh();
-    },
-  }), [api, settings.waiterCalls, settings.waiterCallBell, settings.orderBell]);
+  }, [api, receives, revision]);
+  useEffect(() => {
+    let enabled = settings.waiterCalls;
+    let bell = settings.waiterCallBell;
+    return connectLive({
+      path: '/pos/terminal-events/stream', headers: api.streamHeaders, fetchImpl: api.streamFetch,
+      onStatus: () => { }, onReconnected: refresh,
+      onEvent: e => {
+        if (e.type === 'hello' || e.type === 'settings') {
+          const prefs = e as { waiterCalls?: boolean; waiterCallBell?: boolean };
+          enabled = prefs.waiterCalls ?? settings.waiterCalls;
+          bell = prefs.waiterCallBell ?? settings.waiterCallBell;
+          setRouting({ api, enabled });
+        }
+        const { data } = e as { data?: { action: string; tableId?: string; tableName: string; courseName: string; errorCode: string } };
+        if (e.type === 'barcode') {
+          const code = (e as { data?: { code: string } }).data?.code;
+          if (code) window.dispatchEvent(new CustomEvent('pos-barkod', { detail: code }));
+          return;
+        }
+        if (e.type === 'waiter_call' && enabled && data?.action === 'CREATED' && bell) ring();
+        if (e.type === 'course_ready' && data) {
+          const tableId = data.tableId;
+          if (tableId) setReady(old => ({ ...old, [tableId]: data.courseName }));
+          else tell(data.courseName + ' hazır');
+          if (settings.orderBell) ring();
+        }
+        if (e.type === 'print_failed') tell(data?.errorCode === 'DELIVERY_UNKNOWN' ? 'Teslim belirsiz · Çıktıyı kontrol edin' : 'Fiş basılamadı · ' + data?.errorCode);
+        if (!['hello', 'ping'].includes(e.type)) refresh();
+      },
+    });
+  }, [api, settings.waiterCalls, settings.waiterCallBell, settings.orderBell]);
   return <Ctx.Provider value={{ api, status, calls, ready, seen, displayError: tell, displayId, selectDisplay, revision, refresh, second, project }}>
     {children}
     <Stack spacing={1} sx={{ position: 'fixed', bottom: 8, left: 8, zIndex: 1250, maxHeight: '33vh', maxWidth: '95vw', overflow: 'auto' }}>
