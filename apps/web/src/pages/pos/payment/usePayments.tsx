@@ -37,6 +37,7 @@ import {
   fastMethods,
   fKeyMap,
   isExternalCard,
+  buttonMethod,
   isTerminalMethod,
   type Method,
   methodStates,
@@ -499,6 +500,10 @@ export function usePayments(d: PaymentDeps) {
       setStep(null);
       setSpecial(null);
       if (fresh && retry && (st === 'PENDING' || st === 'FAILED')) {
+        if (capture) {
+          capture({ ticket: res, paymentId, queued: queuedResult });
+          return;
+        }
         setWait({ paymentId: fresh.id, retry });
         return;
       }
@@ -594,7 +599,8 @@ export function usePayments(d: PaymentDeps) {
         }
         const result = await approval.run<{ ticket: Ticket; queued?: boolean; paymentId?: string | null }>(
           async (a) => {
-            if (a && !paymentScopeValid(cur, method, ref.current)) {
+            if (a && (!paymentScopeValid(cur, method, ref.current) ||
+                (capture && (!ref.current.online || ref.current.queue?.active || ref.current.cashierId !== dd.cashierId)))) {
               throw new ApiError(409, CHECK_PAYMENT, 'POS_PAYMENT_CHANGED');
             }
             return dd.runPay
@@ -1100,7 +1106,7 @@ export function usePayments(d: PaymentDeps) {
           }
           return pay(method, { amount, mode: 'AMOUNT' }, { tendered });
         }} />}
-      {choice && <ButtonPayment choice={choice} deps={d}
+      {choice && <ButtonPayment choice={choice} deps={d} cardWarning={choice.method.kind === 'CARD' ? checkCardOf(choice.method) : CHECK_PAYMENT}
         valid={opened => !blocked && !d.busy && !d.queue?.active && !d.queue?.hubCash &&
           !opened.split && paymentScopeValid(opened, choice.method, d) &&
           states.some(s => !s.disabled && s.method.id === choice.method.id)}
@@ -1109,7 +1115,7 @@ export function usePayments(d: PaymentDeps) {
           if (dd.busy || !dd.online || dd.queue?.active || dd.queue?.hubCash || !paymentScopeValid(opened, choice.method, dd)) return null;
           let result: ButtonReceipt | null = null;
           const entered = 'note' in confirm && typeof confirm.note === 'string' ? confirm.note.trim() : '';
-          const fields = { tendered: confirm.tendered, ...(entered || note ? { note: entered || note } : {}) };
+          const fields = { ...(choice.method.kind === 'CASH' && { tendered: confirm.tendered }), ...(entered || note ? { note: entered || note } : {}) };
           await pay(choice.method, { mode: 'FULL', amount: confirm.amount }, fields, undefined, false, r => { result = r; });
           return result;
         }}
@@ -1127,7 +1133,7 @@ export function usePayments(d: PaymentDeps) {
         buttons={d.online && !queued && !d.queue?.hubCash ? d.settings?.payButtons : undefined}
         onButton={(button, method) => {
           if (!t || blocked || choice || paying || payLock.current || drawerLock.current || !screen || d.busy ||
-              !d.online || queued || d.queue?.hubCash || t.split || method.kind !== 'CASH' || !paymentScopeValid(t, method, d)) return;
+              !d.online || queued || d.queue?.hubCash || t.split || !buttonMethod(method) || !paymentScopeValid(t, method, d)) return;
           setChoice({ ticket: t, method, button, cashier: d.cashierId });
         }}
         cashRoom={room}

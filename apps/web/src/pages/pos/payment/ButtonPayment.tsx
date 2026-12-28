@@ -6,7 +6,8 @@ import { fmtMoney } from '../../../lib/format';
 import { PaymentDialog, type PayConfirm } from '../PaymentDialog';
 import { useLanguage } from '../terminalLanguage';
 import { cashRoom } from './cashRoom';
-import { type Method, payErrorText } from './paymentModel';
+import { TerminalWait } from './TerminalWait';
+import { buttonMethod, type Method, payErrorText } from './paymentModel';
 import { payButtonRun } from './payButtonRun';
 import { paymentDevice } from './paymentDevice';
 import type { PaymentDeps } from './usePayments';
@@ -17,7 +18,8 @@ export type ButtonChoice = { button: PayButton; method: Method; ticket: Ticket; 
 type Question = { text: string; resolve(ok: boolean): void };
 type Cash = { ticket: Ticket; resolve(confirm: PayConfirm | null): void };
 
-export function ButtonPayment({ choice, deps, valid, submit, done }: {
+export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning }: {
+  cardWarning: string;
   choice: ButtonChoice;
   deps: PaymentDeps;
   valid(ticket: Ticket): boolean;
@@ -27,6 +29,9 @@ export function ButtonPayment({ choice, deps, valid, submit, done }: {
   const { t } = useLanguage();
   const [question, setQuestion] = useState<Question>();
   const [cash, setCash] = useState<Cash>();
+  const [terminal, setTerminal] = useState<{
+    ticket: Ticket; id: string; finish(result: Ticket | null): void;
+  }>();
   const latest = useRef({ deps, valid, submit, done });
   latest.current = { deps, valid, submit, done };
   const { button, method, ticket, cashier } = choice;
@@ -38,6 +43,7 @@ export function ButtonPayment({ choice, deps, valid, submit, done }: {
     const d = latest.current.deps;
     return active.current && !interrupted.current && d.cashierId === cashier && d.server?.id === ticket.id &&
       d.online && !d.queue?.active && !d.queue?.hubCash && d.payAllowed && !d.readOnly &&
+      (method.kind !== 'CARD' || d.methods.some(m => m.id === method.id && m.kind === 'CARD' && buttonMethod(m))) &&
       d.settings?.payButtons?.some(b => JSON.stringify(b) === JSON.stringify(button)) === true;
   };
   useLayoutEffect(() => {
@@ -53,6 +59,7 @@ export function ButtonPayment({ choice, deps, valid, submit, done }: {
     let receipt: ButtonReceipt | null = null;
     let go: Destination | undefined;
     let changed = false;
+    let sentToTerminal = false;
     const ask = (text: string) => new Promise<boolean>(resolve => {
       cancel.current = () => resolve(false);
       setQuestion({ text, resolve });
@@ -92,7 +99,31 @@ export function ButtonPayment({ choice, deps, valid, submit, done }: {
         if (!current() || !latest.current.valid(opened)) throw new Error(t('Adisyon değişti.', 'Ticket changed.'));
         cancel.current = undefined;
         setCash(undefined);
-        receipt = await latest.current.submit(opened, confirm, step.note);
+        sentToTerminal = method.kind === 'CARD';
+        const result = await latest.current.submit(opened, confirm, step.note);
+        if (method.kind === 'CARD' && result) {
+          const id = result.paymentId;
+          const row = result.ticket.payments.find(p => p.id === id);
+          if (!id || result.queued || !row || row.paymentMethodId !== method.id ||
+              opened.payments.some(p => p.id === id) || disposed || !current()) throw new Error(cardWarning);
+          if (row.status === 'PENDING' || row.status === 'FAILED') {
+            const completed = await new Promise<Ticket | null>((resolve, reject) => {
+              cancel.current = () => reject(new Error(cardWarning));
+              setTerminal({ ticket: result.ticket, id, finish: resolve });
+            });
+            cancel.current = undefined;
+            if (disposed) return null;
+            setTerminal(undefined);
+            if (!completed) return null;
+            const paid = completed.payments.find(p => p.id === id);
+            if (!current() || completed.id !== opened.id || completed.version < result.ticket.version ||
+                paid?.kind !== method.kind || paid.paymentMethodId !== method.id || paid.status !== 'SUCCESS' ||
+                paid.amount !== confirm.amount || (paid.tip ?? 0) !== 0) throw new Error(cardWarning);
+            receipt = { ticket: completed, paymentId: id };
+            return receipt;
+          }
+        }
+        receipt = result;
         return receipt;
       },
       async after(step, ticketId, paymentId) {
@@ -109,9 +140,13 @@ export function ButtonPayment({ choice, deps, valid, submit, done }: {
         if (!current() || !latest.current.valid(ticket)) throw new Error(t('Adisyon değişti.', 'Ticket changed.'));
         const result = await run();
         if (result === 'invalid' || result === 'changed') message = t('Adisyon değişti.', 'Ticket changed.');
+        if (result === 'unverified' && receipt) {
+          receipt = null;
+          message = cardWarning;
+        }
         if (receipt && (result !== 'done' || !current())) message = t('Ödemeyi tekrar almayın. Fişi ve çekmeceyi kontrol edin.', 'Do not collect again. Check the receipt and drawer.');
       } catch (err) {
-        message = receipt ? t('Ödemeyi tekrar almayın. Fişi ve çekmeceyi kontrol edin.', 'Do not collect again. Check the receipt and drawer.') : payErrorText(err, t);
+        message = receipt ? t('Ödemeyi tekrar almayın. Fişi ve çekmeceyi kontrol edin.', 'Do not collect again. Check the receipt and drawer.') : sentToTerminal ? cardWarning : payErrorText(err, t);
       } finally {
         if (!disposed && active.current) {
           if (changed && !receipt) message += ' ' + t('Adisyon değişti. Önceki adımları kontrol edin.', 'Ticket changed. Review completed steps.');
@@ -124,6 +159,19 @@ export function ButtonPayment({ choice, deps, valid, submit, done }: {
     void Promise.resolve().then(() => { if (!disposed) void start(); });
     return () => { disposed = true; cancel.current?.(); };
   }, [choice]);
+  if (terminal) {
+    const server = deps.server;
+    const seen = server?.id === terminal.ticket.id && server.version >= terminal.ticket.version ? server : terminal.ticket;
+    return <TerminalWait api={deps.api} ticket={seen} paymentId={terminal.id}
+      onTicket={updated => {
+        const latestTicket = latest.current.deps.server;
+        if (current() && updated.id === ticket.id && latestTicket && updated.version >= latestTicket.version &&
+            updated.payments.some(p => p.id === terminal.id)) latest.current.deps.adopt(updated);
+      }}
+      onDone={terminal.finish}
+      onClose={() => cancel.current?.()}
+      onOther={() => terminal.finish(null)} />;
+  }
   if (cash) {
     const amount = cash.ticket.total - cash.ticket.paidTotal;
     return <PaymentDialog cashRoom={cashRoom(cash.ticket, deps.ops?.cashLimit, deps.online)}

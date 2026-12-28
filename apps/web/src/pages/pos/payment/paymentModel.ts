@@ -309,6 +309,8 @@ export function payIntent(o: { remaining: number; amount: number | null; selecti
 
 // ---- Yöntemler ----
 
+export const buttonMethod = (m: Method) => m.kind === 'CASH' ||
+  (m.kind === 'CARD' && m.terminalType === 'CARD' && m.terminalAvailable !== false);
 export const isTerminalMethod = (m: Method) => !!m.terminalType && ['CARD', 'MEAL_CARD_APP', 'MOBILE', 'BANK_QR'].includes(m.terminalType);
 export const isExternalCard = (m: Method) => isTerminalMethod(m)
   ? m.terminalAvailable === false

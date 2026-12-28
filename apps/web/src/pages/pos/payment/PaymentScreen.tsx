@@ -50,6 +50,7 @@ import {
   selectionTotal,
   setLineQty,
   SPECIAL_KINDS,
+  buttonMethod,
   splitDirect,
   exceededTipLimit,
   tipAllowed,
@@ -657,7 +658,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
                       {p.buttons.map(button => {
                         const pay = button.steps.find(s => s.type === 'PAY');
                         const state = methods.find(s => s.method.id === pay?.paymentMethodId);
-                        if (!state || state.method.kind !== 'CASH') return null;
+                        if (!state || !buttonMethod(state.method)) return null;
                         return <Button key={button.name} variant="outlined"
                           disabled={!p.online || !payable || !!state.disabled || p.suspended || !!tipCheck ||
                             !!tip || !!a.pending || !!t?.split || intent.mode !== 'FULL' || intent.amount !== a.remaining}
