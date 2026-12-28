@@ -19,7 +19,7 @@ const dict: Dictionary = {
   'Bu liste henüz bir yere bağlı değil; bağlayınca fiyatları orada hemen geçer. "Nerede geçerli?" ile bağlayın.': 'Cette liste n\'est encore associée à aucun lieu ; une fois associée, ses prix s\'y appliquent aussitôt. Utilisez « Où s\'applique-t-elle ? ».',
   'Bu seçenekte ek fiyat eksi olamaz.': 'Le supplément de cette option ne peut pas être négatif.',
   'Bu süzgece uyan seçenek yok.': 'Aucune option ne correspond à ce filtre.',
-  'Bu şubede salon bölümü yok.': 'Cette succursale n\'a pas de zone de salle.',
+  'Bu şubede salon bölümü yok.': 'Cet établissement n’a aucune zone de salle.',
   'Fiyat listeleri': 'Listes de prix',
   'Fiyat listesi silinsin mi?': 'Supprimer la liste de prix ?',
   'Fiyatı TL olarak yazın.': 'Saisissez le prix en TL.',

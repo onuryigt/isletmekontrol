@@ -19,7 +19,7 @@ const dict: Dictionary = {
   'Bu liste henüz bir yere bağlı değil; bağlayınca fiyatları orada hemen geçer. "Nerede geçerli?" ile bağlayın.': 'Esta lista aún no está vinculada; al vincularla, sus precios se aplican allí de inmediato. Use «¿Dónde se aplica?».',
   'Bu seçenekte ek fiyat eksi olamaz.': 'El suplemento de esta opción no puede ser negativo.',
   'Bu süzgece uyan seçenek yok.': 'Ninguna opción coincide con este filtro.',
-  'Bu şubede salon bölümü yok.': 'Esta sucursal no tiene zonas de salón.',
+  'Bu şubede salon bölümü yok.': 'Esta sucursal no tiene zonas de sala.',
   'Fiyat listeleri': 'Listas de precios',
   'Fiyat listesi silinsin mi?': '¿Eliminar la lista de precios?',
   'Fiyatı TL olarak yazın.': 'Escriba el precio en TL.',
