@@ -130,6 +130,32 @@ it('teslim bekleyen sipariş varken onay ayrıca sorulur; eski sunucuya yeni ala
   await waitFor(() => expect(old.api.find('POST', '/finance/invoices/i1/approve')[0]?.body).toEqual({}));
 });
 
+it('anlaşmadan pahalı kalem onayda ayrıca sorulur; sunucunun sonradan bulduğu kalem de pencereye gelir', async () => {
+  const line = { lineId: 'l1', productName: 'Un', supplierPriceId: 'sp1', unitNet: 2100, agreedUnitPrice: 2000, unit: 'kg', overPct: 5, overAmount: 1000, validFrom: '2026-01-01', validTo: null };
+  let warnings: unknown[] = [];
+  let asked = 0;
+  const { user, api } = show({
+    'GET /finance/invoices/i1': () => invoice({ status: 'PENDING', can: { approve: true }, effectsApplied: false, returnSummary: null, accounting: null, agreementWarnings: warnings }),
+    'GET /finance/invoices/i1/price-deviations': { items: [], threshold: 10 },
+    'POST /finance/invoices/i1/approve': () => {
+      warnings = [line];
+      return asked++ ? invoice({}) : reply(409, { statusCode: 409, code: 'AGREEMENT_PRICE_EXCEEDED', message: 'Anlaşmadan pahalı.', agreementWarnings: warnings }); // i18n-ignore: test verisi
+    },
+  });
+  await user.click(await screen.findByRole('button', { name: 'Onayla' }));
+  const box = (await screen.findByText('Belge onaylansın mı?')).closest<HTMLElement>('[role=dialog]')!;
+  const approve = () => within(box).getByRole('button', { name: 'Onayla' });
+  await waitFor(() => expect(approve()).toBeEnabled());
+  await user.click(approve());
+  const check = await within(box).findByRole('checkbox', { name: /Anlaşmadan pahalı/ });
+  expect(box).toHaveTextContent('fazla tutar');
+  expect(check).not.toBeChecked();
+  expect(approve()).toBeDisabled();
+  await user.click(check);
+  await user.click(approve());
+  await waitFor(() => expect(api.find('POST', '/finance/invoices/i1/approve').map((c) => c.body)).toMatchObject([{ confirmAgreementPrice: false }, { confirmAgreementPrice: true }]));
+});
+
 it('sipariş listesi değişince ya da pencere yeniden açılınca "ayrı mal" onayı yeniden istenir', async () => {
   const order = (id: string, no: string) => ({ id, no, statusLabel: 'Sipariş verildi', supplier: { id: 'p1', name: 'Değirmen' }, orderDate: '2026-01-01', expectedDate: null, matchedBy: ['PRODUCT'], lines: null }); // i18n-ignore: test verisi
   let orders = [order('o1', 'S-7')];

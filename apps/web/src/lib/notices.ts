@@ -77,6 +77,10 @@ export interface AnnouncementDetail extends AnnouncementSummary {
   image: { mime: string; size: number } | null;
   remindWaitMinutes: number | null;
   canEdit: boolean;
+  /** Gönderilmiş duyuruda yalnız başlık ve metin. Eski sunucuda yok. */
+  canEditText?: boolean;
+  /** Eski sunucuda yok: yalnız taslak silinir. */
+  canDelete?: boolean;
   recipients: AnnouncementRecipient[];
   viewerIsSender: boolean;
 }

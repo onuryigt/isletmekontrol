@@ -697,6 +697,11 @@ function PointsTable({ r, openPerson }: { r: BonusResults; openPerson?: (id: str
   return (
     <>
       <ErrorAlert error={give.error} />
+      {!!r.totals.pendingTaskPoints && (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          {translate('Onay bekleyen görev puanı: {n}', { n: fmtNum(r.totals.pendingTaskPoints) })}. {translate('Görevler onaylanınca toplama eklenir.')}
+        </Alert>
+      )}
       <MemberFilters q={q} setQ={setQ} sort={sort} setSort={setSort} total={r.members.length} shown={members.length} />
       <Card>
         <TableContainer>
@@ -725,7 +730,14 @@ function PointsTable({ r, openPerson }: { r: BonusResults; openPerson?: (id: str
                       </Typography>
                     </TableCell>
                     <TableCell align="right">{fmtNum(m.salesPoints)}</TableCell>
-                    <TableCell align="right">{fmtNum(m.taskPoints)}</TableCell>
+                    <TableCell align="right">
+                      {fmtNum(m.taskPoints)}
+                      {!!m.pendingTaskPoints && (
+                        <Typography variant="caption" color="text.secondary" display="block">
+                          {translate('Onay bekleyen: {n}', { n: fmtNum(m.pendingTaskPoints) })}
+                        </Typography>
+                      )}
+                    </TableCell>
                     <TableCell align="right">{fmtNum(m.manualPoints)}</TableCell>
                     <TableCell align="right">
                       <Typography fontWeight={700}>{fmtNum(m.value)}</Typography>

@@ -408,6 +408,14 @@ export interface WasteList {
   seesCost: boolean;
 }
 
+/** Kritik ürünün kaç gün yeteceği; gün bilinmiyorsa `state` nedenini söyler. */
+export interface StockOutlook {
+  state: 'DAYS' | 'OUT' | 'NO_USE' | 'SHORT_HISTORY' | 'SALES_NOT_DEDUCTED' | 'PRODUCTION' | 'TRANSFER';
+  daysLeft: number | null;
+  dailyUse: number | null;
+  historyDays: number;
+}
+
 export interface StockOverview extends LevelCoverage {
   branches: { id: string; name: string; stockValue: number }[];
   productCount: number;
@@ -415,7 +423,7 @@ export interface StockOverview extends LevelCoverage {
   stockValue: number;
   unpricedCount: number;
   criticalCount: number;
-  critical: { productId: string; name: string; code: string; branchId: string; branchName: string; quantity: number; criticalLevel: number; unit: string }[];
+  critical: { productId: string; name: string; code: string; branchId: string; branchName: string; quantity: number; criticalLevel: number; unit: string; /** Eski sunucuda yoktur; hesaplanamadıysa `null`. */ outlook?: StockOutlook | null }[];
   recentMovements: Movement[];
   wasteWeek: { from: string; to: string; count: number; cost: number; previousCount: number; previousCost: number; byReason: { reasonId: string; name: string; count: number; cost: number }[] };
   entryMonth: { from: string; to: string; count: number; total: number };

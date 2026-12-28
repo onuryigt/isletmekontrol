@@ -482,12 +482,13 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
             purchase={inv.kind === 'PURCHASE' && !inv.isReturn}
             text={`${inv.partyName} · ${fmtMoney(inv.grandTotal)}. ${inv.effects.join(' ')}`}
             openOrders={inv.openOrderWarning}
+            agreement={inv.agreementWarnings}
             busy={run.isPending}
             error={run.error}
-            onConfirm={(ack, confirmOpenOrder) =>
+            onConfirm={(ack, confirmOpenOrder, confirmAgreementPrice) =>
               run.mutate(
-                { action: 'approve', body: { ...(ack ? { acknowledgePriceDeviation: true } : {}), ...(inv.openOrderWarning !== undefined ? { confirmOpenOrder } : {}) } },
-                // Pencere açıkken sipariş verildiyse sunucu sorar; güncel siparişler getirilir.
+                { action: 'approve', body: { ...(ack ? { acknowledgePriceDeviation: true } : {}), ...(inv.openOrderWarning !== undefined ? { confirmOpenOrder } : {}), ...(inv.agreementWarnings !== undefined ? { confirmAgreementPrice } : {}) } },
+                // Pencere açıkken sipariş verildiyse ya da anlaşma değiştiyse sunucu sorar; güncel liste getirilir.
                 { onSuccess: done('approve'), onError: () => void query.refetch() },
               )
             }

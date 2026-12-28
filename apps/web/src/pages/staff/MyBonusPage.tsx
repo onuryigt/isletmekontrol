@@ -158,6 +158,11 @@ function PointsCard({ plan }: { plan: MyBonusPlan }) {
             </Typography>
           </Box>
         </Stack>
+        {!!c.pendingTaskPoints && (
+          <Typography variant="body2" sx={{ mt: 1 }}>
+            {translate('Onay bekleyen görev puanı: {n}', { n: fmtNum(c.pendingTaskPoints) })}. {translate('Görevler onaylanınca toplama eklenir.')}
+          </Typography>
+        )}
         {c.salesUnavailable && (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
             {translate(SALES_OFF)}{' '}{translate('Ürün puanı şimdilik sayılmıyor.')}
@@ -231,7 +236,7 @@ function History({ plan }: { plan: MyBonusPlan }) {
         <Stack key={h.periodStart} direction="row" justifyContent="space-between" spacing={2} sx={{ py: 0.5 }}>
           <Typography variant="body2">{h.label}</Typography>
           <Typography variant="body2" color={h.status === 'PAID' ? 'success.main' : 'text.secondary'} textAlign="right">
-            {periodText(plan, h)}
+            {[periodText(plan, h), h.pendingTaskPoints ? translate('Onay bekleyen görev puanı: {n}', { n: fmtNum(h.pendingTaskPoints) }) : ''].filter(Boolean).join(' · ')}
           </Typography>
         </Stack>
       ))}
