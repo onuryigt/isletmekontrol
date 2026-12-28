@@ -101,3 +101,5 @@
 20270301281300_hesap_adi_esitle b4a560f7c1636f5d42b47fb38541ef2f5131b596c62324d89c3be4293f7538bb
 # Satış yapan rollere iki yeni izin satırı; eski sürüm bu adları bilmez ve yok sayar.
 20270301281400_kapanan_adisyon_izinleri 0dcbbd23018665c2f27f9a1c98d407b22d73ffaaa1805570204c016ec7448129
+# Boş bırakılabilen yeni sütun; eski sürüm okumaz ve yazmaz.
+20270301281700_zayi_icerigi 87ac898fae3dac40d0099f61771c2c00c213c7ea0b983c21a20c7ac942fec46a

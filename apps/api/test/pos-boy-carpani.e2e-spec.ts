@@ -201,6 +201,42 @@ describe('Boy çarpanı', () => {
     expect(usage).toMatchObject({ soldQuantity: sold.adet, consumed: sold.porsiyon * 2 });
   });
 
+  const waste = (t: any, lineId: string) => k.kit.cmd(k.M(), t, { type: 'WASTE_LINE', lineId, reason: 'Kırılma ya da dökülme' }).then((r) => r.ticket);
+  /** Stok "Zayi" listesindeki belgeler: hammadde başına miktar ve notlar. */
+  const wasteDocs = async (externalId: string) =>
+    (await k.db.query('SELECT w.product_id AS p, w.quantity::float8 AS q, w.note FROM stock_wastes w JOIN sales s ON s.id = w.sale_id WHERE s.external_id = $1 ORDER BY w.quantity DESC', [externalId])).rows.map((r) => ({ ...r, p: r.p === et ? 'et' : 'ekmek' }));
+
+  it('menü zayisi içindeki ürünlerin reçetesini düşer; silinen ürün raporunda tek satır kalır', async () => {
+    let t = await open();
+    t = (await k.kit.cmd(k.M(), t, { type: 'ADD_ITEM', menuItemId: menu, components: [{ slotId: slot, menuItemId: k.items.kebap, options: [{ optionId: bucuk }] }] })).ticket;
+    t = await save(await add(t, [tek]));
+    await pay(await waste(t, t.lines[0].id));
+    expect({ satis: await moves(t.id), zayi: await moves(t.id, 'SALE_WASTE') }).toEqual({ satis: { et: -2, ekmek: -1 }, zayi: { et: -3, ekmek: -1.5 } });
+    expect(await wasteDocs(t.id)).toEqual([
+      { p: 'et', q: 3, note: expect.stringMatching(/^Adisyon #\d+ · Kebap menü$/) },
+      { p: 'ekmek', q: 1.5, note: expect.stringMatching(/^Adisyon #\d+ · Kebap menü$/) },
+    ]);
+    const removed = (await k.db.query('SELECT r.name, r.quantity::float8 AS q, r.total FROM sale_removed_items r JOIN sales s ON s.id = r.sale_id WHERE s.external_id = $1', [t.id])).rows;
+    expect(removed).toEqual([{ name: 'Kebap menü', q: 1, total: 40_000 }]);
+  });
+
+  it('zayide ek seçeneğin reçetesi de düşer; öbür zayinin seçimine karışmaz', async () => {
+    const g = (await post('/pos/option-groups', { name: 'Ek', minSelect: 0, maxSelect: 1, options: [{ name: 'Ekstra ekmek', priceDelta: 500 }] })).id;
+    const o = (await group(g)).options[0].id;
+    const adet = (await api().get('/stock/units').expect(200)).body.items.find((u: any) => u.abbreviation === 'adet').id;
+    await api().put(`/pos/menu/items/${k.items.kebap}/option-groups`).send({ groupIds: [boy, g] }).expect(200);
+    await api().put(`/pos/option-groups/${g}/options/${o}/recipe`).send({ lines: [{ productId: ekmek, quantity: 5, unitId: adet }] }).expect(200);
+    const sold = await pay(await add(await open(), [tek, o]));
+    let t = await save(await add(await add(await open(), [tek, o]), [tek]));
+    t = await waste(t, t.lines[0].id);
+    await pay(t);
+    expect({ satis: await moves(sold.id), zayi: await moves(t.id, 'SALE_WASTE') }).toEqual({ satis: { et: -2, ekmek: -6 }, zayi: { et: -2, ekmek: -6 } });
+    // Hareket ile zayi belgelerinin toplamı aynıdır.
+    const docs = await wasteDocs(t.id);
+    expect(docs.filter((d) => d.p === 'ekmek').reduce((a, d) => a + d.q, 0)).toBe(6);
+    await api().put(`/pos/menu/items/${k.items.kebap}/option-groups`).send({ groupIds: [boy] }).expect(200);
+  });
+
   it('küçülten çarpan ve ek fark birlikte; toplam çarpan sıfırın altına inemez', async () => {
     const yarim = (await post('/pos/option-groups', { name: 'Yarım', kind: 'PORTION', minSelect: 1, maxSelect: 1, options: [{ name: 'Tam', isDefault: true }, { name: 'Yarım', multiplier: 0.5, priceDelta: 1_000 }, { name: 'Tadımlık', multiplier: 0.1 }] })).id;
     const [, half, taste] = (await group(yarim)).options.map((o: any) => o.id);

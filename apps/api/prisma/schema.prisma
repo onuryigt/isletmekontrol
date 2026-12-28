@@ -2275,6 +2275,8 @@ model SaleRemovedItem {
   quantity              Decimal   @db.Decimal(12, 3)
   /// Bir adedin porsiyonu, binde; boşsa 1. Reçete tüketimi adet x porsiyondur.
   portionMilli Int? @map("portion_milli")
+  /// Zayinin stoktan düşülecek satırları `{ name, productKey, quantity, portionMilli? }[]`; boşsa satırın kendisi.
+  parts                 Json?
   unitPrice             Int       @map("unit_price")
   /// Silinen satırın tutarı (kuruş).
   total                 Int

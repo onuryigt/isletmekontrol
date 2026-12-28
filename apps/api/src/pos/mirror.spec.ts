@@ -295,3 +295,23 @@ describe('kalemlere yansıyan ödemelerin kalan tutara dağılması', () => {
     expect(special).toBeGreaterThan(1500);
   });
 });
+
+it('zayi, satışta düşülecek satırları taşır: menünün bileşenleri ve satış satırı olan ekler; rapor satırı tek kalır', () => {
+  const root = { quantity: 2, removedAt: closed, removeKind: 'WASTE' };
+  const rows = [
+    line({ ...root, id: 'set', kind: 'SET', name: 'Menü', productKey: 'p:set', unitPrice: 4000 }),
+    line({ ...root, id: 'b', parentLineId: 'set', kind: 'COMPONENT', name: 'Kebap', productKey: 'p:kebap', portionMilli: 1500, unitPrice: 0 }),
+    line({ ...root, id: 'ek', parentLineId: 'b', kind: 'OPTION', asSaleLine: true, name: 'Ekmek', productKey: 'p:ekmek', unitPrice: 500 }),
+    line({ ...root, id: 'sessiz', parentLineId: 'b', kind: 'OPTION', asSaleLine: false, name: 'Acılı', productKey: 'p:acili', unitPrice: 0 }),
+  ];
+  const [row, ...rest] = ticketToSale(ticket, rows, [], null).removedItems!;
+  expect(rest).toEqual([]);
+  expect(row).toMatchObject({ name: 'Menü', quantity: 2, total: 9000 });
+  expect(row.parts).toEqual([
+    { name: 'Kebap', productKey: 'p:kebap', quantity: 2, portionMilli: 1500 },
+    { name: 'Ekmek', productKey: 'p:ekmek', quantity: 2 },
+  ]);
+  // İçeriği kendisi olan ürün ayrıntı taşımaz; iptal stok düşmez.
+  expect(ticketToSale(ticket, [line({ ...root, id: 'tek' })], [], null).removedItems![0].parts).toBeUndefined();
+  expect(ticketToSale(ticket, rows.map((r) => ({ ...r, removeKind: 'VOID' })), [], null).removedItems![0].parts).toBeUndefined();
+});

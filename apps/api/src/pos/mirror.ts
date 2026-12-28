@@ -15,7 +15,7 @@
  */
 import type { SalePaymentMethod } from '@prisma/client';
 
-import type { NormalizedPayment, NormalizedRemovedItem, NormalizedSale } from '../sales/normalized';
+import type { NormalizedPayment, NormalizedRemovedItem, NormalizedSale, RemovedItemPart } from '../sales/normalized';
 import { allocate, totalsOf, vatOf } from './money';
 import { Pricing, ticketExtras } from './pricing';
 import { SERVICE_ROW } from './split';
@@ -445,13 +445,21 @@ export function removedTrees<T extends Pick<MirrorLine, 'id' | 'parentLineId' | 
  * POS-4: iptal ve zayi ile çıkarılan kalemler satış kaydında "silinen kalem"
  * olur (38. aşamanın silinen ürün ve zayi raporları). Taslak (gönderilmeden
  * çıkarılan) ve taşınan kalemler yazılmaz. Üst kalem ve alt satırları tek
- * satır: tutar alt ağacın toplamıdır.
+ * satır: tutar alt ağacın toplamıdır. Zayinin stoktan düşülecek ayrıntısı
+ * `parts` içindedir.
  */
+/** Zayi edilen kalemin satışta stoktan düşecek satırları; kendisinden ibaretse boş. */
+function wasteParts(line: MirrorLine, options: MirrorLine[]): RemovedItemPart[] | undefined {
+  if (line.kind !== 'SET' && !options.some((o) => o.asSaleLine !== false)) return undefined;
+  return saleItems([line, ...options]).map((i) => ({ name: i.name, productKey: i.productKey!, quantity: i.quantity, ...(i.portionMilli ? { portionMilli: i.portionMilli } : {}) }));
+}
+
 export function removedItems(lines: MirrorLine[]): NormalizedRemovedItem[] {
   const out: NormalizedRemovedItem[] = [];
   for (const { line: l, options } of removedTrees(lines)) {
     if (!l.removedAt || (l.removeKind !== 'VOID' && l.removeKind !== 'WASTE')) continue;
     const total = totalsOf([l, ...options]).total;
+    const parts = l.removeKind === 'WASTE' ? wasteParts(l, options) : undefined;
     out.push({
       name: l.name,
       category: l.categoryName,
@@ -459,6 +467,7 @@ export function removedItems(lines: MirrorLine[]): NormalizedRemovedItem[] {
       productKey: l.productKey,
       quantity: l.quantity,
       ...(l.portionMilli ? { portionMilli: l.portionMilli } : {}),
+      ...(parts ? { parts } : {}),
       unitPrice: l.quantity ? Math.round(total / l.quantity) : l.unitPrice,
       total,
       waste: l.removeKind === 'WASTE',
