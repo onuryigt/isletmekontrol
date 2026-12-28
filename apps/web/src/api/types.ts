@@ -2152,6 +2152,7 @@ export type AttentionKind =
   | 'INVOICE_OVERDUE'
   | 'INVOICE_AWAITING'
   | 'POS_TILL_OPEN'
+  | 'POS_TILL_CASH'
   | 'POS_LONG_OPEN'
   | 'POS_NO_SALE'
   | 'POS_TREAT_RATE'

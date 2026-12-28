@@ -63,6 +63,16 @@ export const PART_G_TOURS: TourDef[] = [
     ],
   },
   {
+    key: 'g-nakit-siniri', path: POS_PATHS.cashLimits, title: tx('Nakit sınırı'), section: tx('POS ayarları'),
+    anyOf: ['POS_MANAGE', 'POS_REPORTS_VIEW'],
+    summary: tx('Tek işlemde alınan ve kasada biriken nakde sınır koyma, sınırı aşanları görme.'),
+    steps: [
+      { target: anchor('g-nakit-isletme'), optional: true, title: tx('İşletme geneli'), text: tx('Buradaki sınır, kendi sınırı olmayan bütün şubelerde geçer. Uyarabilir ya da nakit almayı engelleyebilir.') },
+      { target: anchor('g-nakit-subeler'), optional: true, title: tx('Şubeler'), text: tx('Bir şubeye kendi sınırını verebilir ya da o şubede sınırı kapatabilirsiniz.') },
+      { target: anchor('g-nakit-asim'), optional: true, title: tx('Sınırı aşan nakit'), text: tx('Uyarıya rağmen ya da bağlantı yokken sınırın üstünde alınan nakit burada listelenir.') },
+    ],
+  },
+  {
     key: 'g-cekmece-kaydi', path: POS6_PATHS.drawerLog, title: tx('Çekmece kaydı'), section: tx('Raporlar'),
     permission: 'POS_MANAGE',
     summary: tx('Kasa çekmecesinin açılma kayıtları'),

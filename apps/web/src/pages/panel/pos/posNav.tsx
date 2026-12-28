@@ -6,6 +6,7 @@ import CreditCardIcon from '@mui/icons-material/CreditCard';
 import FactCheckIcon from '@mui/icons-material/FactCheck';
 import AssessmentIcon from '@mui/icons-material/Assessment';
 import CardGiftcardIcon from '@mui/icons-material/CardGiftcard';
+import SavingsOutlinedIcon from '@mui/icons-material/SavingsOutlined';
 import StarsIcon from '@mui/icons-material/Stars';
 import RateReviewIcon from '@mui/icons-material/RateReview';
 import GavelIcon from '@mui/icons-material/Gavel';
@@ -41,6 +42,7 @@ export const POS_NAV_GROUP = {
     { to: POS_PATHS.opsRules, label: 'İşlem kuralları', icon: <GavelIcon />, permission: 'POS_MANAGE' as const, keywords: 'ikram iptal zayi indirim servis ücreti sebep onay eşik rol limiti yönetici pin' },
     { to: '/panel/satis-ekrani/onaylar', end: true, label: 'Onay talepleri', icon: <GavelIcon />, permission: 'POS_APPROVE' as const, keywords: 'uzaktan onay ret süre SMS bildirim' },
     { to: '/panel/satis-ekrani/kasa', label: 'Kasa ve gün sonu', icon: <AssessmentIcon />, permission: 'POS_REPORTS_VIEW' as const, keywords: 'vardiya banka gider kör sayım hareketler X Z' },
+    { to: POS_PATHS.cashLimits, label: 'Nakit sınırı', icon: <SavingsOutlinedIcon />, anyOf: ['POS_MANAGE', 'POS_REPORTS_VIEW'] as const, keywords: 'nakit limit yasal sınır 7000 kasada biriken para bankaya gönder uyar engelle' },
     { to: POS_PATHS.opsLog, label: 'İşlem günlüğü', icon: <FactCheckIcon />, permission: 'POS_MANAGE' as const, keywords: 'şüpheli işlem ikram iptal zayi indirim fiyat değişikliği onay kayıt denetim' },
     { to: POS_PATHS.approvals, label: 'Onay geçmişi', icon: <VerifiedUserIcon />, permission: 'POS_MANAGE' as const, keywords: 'onaylar yönetici onayı pin karar süresi hatalı pin onaylayan isteyen' },
     { to: '/panel/satis-ekrani/paket/siparisler', label: 'Paket siparişler', icon: <FactCheckIcon />, permission: 'POS_MANAGE' as const, keywords: 'gel al sipariş listesi paket servis teslimat' },

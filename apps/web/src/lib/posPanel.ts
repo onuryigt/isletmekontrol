@@ -29,6 +29,8 @@ export const POS_PATHS = {
   opsRules: '/panel/satis-ekrani/islem-kurallari',
   /** POS-4: ikram, iptal, indirim… günlüğü ve şüpheli işlemler. */
   opsLog: '/panel/satis-ekrani/islem-gunlugu',
+  /** Tek işlemde alınan ve kasada biriken nakde sınır. */
+  cashLimits: '/panel/satis-ekrani/nakit-siniri',
   /** POS-4: otomatik promosyonlar (happy hour, X al Y öde…). */
   promotions: '/panel/satis-ekrani/promosyonlar',
   /** POS-5: personel ürün puanları (Kardo /products/staff-points). */

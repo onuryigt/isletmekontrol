@@ -44,6 +44,10 @@ export function PulseCard({ item }: { item: Pulse }) {
         {item.tills?.some(till => till.overdue) ? translate('Kasa önceki iş gününden açık kaldı.') : translate('Kasa açık kalma süresini aştı.')}
         {item.tills?.filter(till => till.open).map(till => <div key={till.id}>{till.name} · {till.cashier}</div>)}
       </Alert>}
+      {item.alerts.includes('POS_TILL_CASH') && <Alert severity="warning">
+        {translate('Kasada nakit birikti. Parayı bankaya ya da merkeze gönderip çıkışını yazın.')}
+        {item.tillCash && <div>{translate('Kasada {tutar} · sınır {sinir} · fazla {fazla}', { tutar: fmtMoney(item.tillCash.cash, openCurrency), sinir: fmtMoney(item.tillCash.limit, openCurrency), fazla: fmtMoney(item.tillCash.excess, openCurrency) })}</div>}
+      </Alert>}
       {item.alerts.includes('POS_LONG_OPEN') && <Alert severity="warning">{translate('{n} dakikayı aşan açık adisyon var.', { n: item.staleMinutes })}</Alert>}
       {item.alerts.includes('POS_TREAT_RATE') && <Alert severity="warning">{translate('İkram oranı')} {fmtPct(item.ratio)} · {translate('Son dört hafta')} {fmtPct(item.past)}</Alert>}
       {item.alerts.includes('POS_NO_SALE') && <Alert severity="warning">{translate('Satışsız çekmece açılışı')} · {item.noSale}</Alert>}

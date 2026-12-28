@@ -28,7 +28,7 @@ const sections: { title: string; paths: string[] }[] = [
     POS_PATHS.settings, POS_PATHS.terminals, POS6_PATHS.boards, POS6_PATHS.displays, POS6_PATHS.callButtons,
   ] },
   { title: tx('Kurallar ve onaylar'), paths: [
-    '/panel/satis-ekrani/onaylar', POS_PATHS.approvals, POS_PATHS.opsRules, '/panel/sadakat/kasa', POS_PATHS.staffPoints, POS_PATHS.staffWallets,
+    '/panel/satis-ekrani/onaylar', POS_PATHS.approvals, POS_PATHS.opsRules, POS_PATHS.cashLimits, '/panel/sadakat/kasa', POS_PATHS.staffPoints, POS_PATHS.staffWallets,
   ] },
   { title: tx('Raporlar ve kayıtlar'), paths: [
     POS_PATHS.paymentReports, POS6_PATHS.kitchenReport, POS6_PATHS.drawerLog, POS_PATHS.opsLog,
