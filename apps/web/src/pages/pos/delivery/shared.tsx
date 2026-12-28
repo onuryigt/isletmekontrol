@@ -114,6 +114,7 @@ export function Detail({ o, b }: { o: Order; b: Board }) {
     </div>}
     <p>{o.name} {o.phone && <a href={'tel:+' + o.phone}>{o.phone}</a>} {o.courier === 'OWN' && !b.branch.assign && !o.shiftId ? null : <> · {t(carriers[o.courier] ?? '')} {shift?.name}</>}</p>
     {o.contact && <a href={'tel:+' + o.contact}>{t('Adres irtibatı')} · {o.contact}</a>}
+    {o.zoneName && <p><bdi>{o.zoneName}</bdi> · Teslimat ücreti {fmtMoney(o.deliveryFee ?? 0)} (toplama dahil)</p>}
     {o.address && <p><b>{o.addressLabel}</b> {o.address} {o.location} · {o.addressNote}</p>}
     {o.note && <strong>{o.note}</strong>}
     <div>{o.lines.map((l, i) => <div key={i} className="row spread rule"><span>{l.saleUnit === 'KG' ? kgText(l.quantity) + ' kg' : l.quantity} × {l.name} {l.note}</span>{fmtMoney(l.total)}</div>)}</div>

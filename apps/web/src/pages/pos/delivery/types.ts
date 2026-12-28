@@ -2,7 +2,7 @@ import { currentLocale, tx } from '../../../i18n';
 import type { UnitSelection } from '../../../lib/pos';
 
 export interface Line extends UnitSelection { menuItemId: string; quantity: number }
-export type Address = { label?: string; contact?: string; id: string; address: string; note: string; location: string; expiresAt: string };
+export type Address = { neighborhood?: string; label?: string; contact?: string; id: string; address: string; note: string; location: string; expiresAt: string };
 export interface Customer {
   id: string; name: string; kind: string; phone: string; addresses: Address[];
   last?: { items: Line[]; addressId?: string; paymentChannel: string; note: string; createdAt: string; ticket: { orderType: string; total: number | null } } | null;
@@ -47,8 +47,9 @@ export interface Panel {
   platforms: Platform[]; items: Product[]; links: { id: string | null; name: string; url: string }[];
   targets: { target: string; name: string; price: number }[]; prices: { channel: string; target: string; price: number }[];
 }
-export type Shift = Staff & { id: string; canHandOver?: boolean; cash: number | null; closedAt: string | null; active: number; daily: number; averageMinutes: number | null };
+export type Shift = Staff & { full?: boolean; id: string; canHandOver?: boolean; cash: number | null; closedAt: string | null; active: number; daily: number; averageMinutes: number | null };
 export type Order = {
+  zoneName?: string | null; deliveryFee?: number;
   typeName?: string | null;
   remoteCancelled?: boolean;
   ticketId?: string;
@@ -60,6 +61,7 @@ export type Order = {
   lines: { name: string; saleUnit?: string; quantity: number; total: number; note?: string }[]; timeline: { action: string; at: string; by: string }[];
 };
 export interface Board {
+  acceptsZones?: boolean; zonesActive?: boolean;
   acceptsTypeName?: boolean;
   bridgeMode?: boolean;
   bridgePlatforms?: string[];
