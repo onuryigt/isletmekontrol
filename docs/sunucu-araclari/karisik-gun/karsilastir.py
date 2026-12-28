@@ -6,6 +6,10 @@ g=sum(s['total'] for s in done if s['type']=='SALE');r=sum(abs(s['total']) for s
 T=d['T'];paid=[t for t in T if t['status']=='PAID']
 up=lambda t:sum(p['amount'] for p in t['payments'] if p.get('kind')=='UNPAID' and p.get('status') not in('VOIDED','FAILED','DECLINED'))
 U=sum(up(t) for t in paid);Tg=sum(t['total'] for t in paid)-U;Tr=sum(t['refundedTotal'] for t in paid)
+act=[p for p in d.get('points',[]) if not p.get('reversed_at')]
+Pu=sum(p['amount'] for t in paid for p in t['payments'] if p.get('kind')=='LOYALTY' and not p.get('voidedAt'));Pi=sum(p['amount'] for t in paid for r in t.get('refunds') or [] for p in r['payments'] if p['kind']=='LOYALTY')
+# Puanla ödenen pay ciro değil indirimdir.
+Tg-=Pu;Tr-=Pi
 print('adisyon',Tg,Tr,'satış',g,r,'fiş',len(paid))
 bad=lambda n,a,b: print(('  ' if a==b else '!!'),n,a,b)
 bad('brüt',Tg,g);bad('iade',Tr,r)
@@ -33,7 +37,7 @@ q=C.Counter();
 for t in T:
   for p in t['payments']: q[p.get('kind')]+=0 if p.get('voided') or p.get('voidedAt') else p['amount']
 bad('ödeme toplam',sum(P.values()),g-r)
-bad('indirim',(L['discount'],A['branches']['totals']['discount'],A['summary']['totals']['discount'],sl['discount']),(sum(t['discountTotal'] for t in paid),)*4)
+bad('indirim',(L['discount'],A['branches']['totals']['discount'],A['summary']['totals']['discount'],sl['discount']),(sum(t['discountTotal'] for t in paid)+Pu,)*4)
 bad('ikram',(L['treat'],A['treats']['totals']['value'],sl['treatValue']),(sum(t['treatTotal'] for t in paid)+U,)*3)
 bad('bahşiş',L['tip'],sum(t['tipTotal'] for t in paid))
 bad('zayi',(L['waste'],A['branches']['totals']['waste'],sl['wasteValue']),(sum(w['total'] for w in A['x']['waste']),)*3)
@@ -41,3 +45,12 @@ bad('iptal',(L['cancelled'],A['branches']['totals']['cancelled']),(sum(t['total'
 print('x',[(c['label'],c['value']) for c in A['x']['cards']]);print('x yön',A['x']['methods'],A['x']['paymentBreakdown']['rows']); print('q',q)
 print('açık',len([t for t in T if t['status'] not in('PAID','CANCELLED')]),'seçenek',A['options']['totals'], 'items',A['items'].get('totals'),[ (x['name'],x['value']) for x in A['items']['sections'][0]['rows']])
 print('ort',A['branches']['totals']['avgBasket'],A['channels']['totals'].get('avg'),A['summary']['totals']['avgBasket'])
+
+for m in d.get('members',[]): bad('puan bakiyesi',m['balance'],sum(p['points'] for p in act if p['member_id']==m['id']))
+E=C.Counter()
+for p in d.get('points',[]): E[p['kind']]+=1
+print('puanla ödenen',Pu,'iadesi',Pi,'hareket',dict(E),'paket',len(d.get('packets',[])),'bozuk adım',[x for x in d.get('packets',[]) if any(a[1]!=201 for a in x['steps'])])
+c=d['close']['b'];sy=c.get('system',{})
+def net(k): return sum(p['amount'] for t in T for p in t['payments'] if p['kind']==k and not p.get('voidedAt'))-sum(abs(p['amount']) for p in d['pays'] if p['sstatus']=='COMPLETED' and p['stype']=='RETURN' and p['method']==k)
+tip=sum(p.get('tip') or 0 for t in T for p in t['payments'] if not p.get('voidedAt'));col=sum(x['amount'] for x in d['collected'] if x['method']=='CASH')
+bad('kapanış nakit',sy.get('cash'),net('CASH')+col-sy.get('cashPayout',0));bad('kapanış kart',sy.get('card'),net('CARD')+tip);bad('kapanış ciro',c.get('z',{}).get('total'),g-r)
