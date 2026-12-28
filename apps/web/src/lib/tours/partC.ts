@@ -464,7 +464,7 @@ const YONETIM: TourDef[] = [
     permission: 'AUDIT_VIEW',
     steps: [
       { target: anchor('c-islem-gecmisi-suzgec'), title: tx('Süzün'), text: tx('Kişi, eylem, kayıt türü, şube, tarih ya da adla süzün. Süzgeçler adreste kalır; bağlantıyı paylaşabilirsiniz.') },
-      { target: TABLE, optional: true, title: tx('Kayıtlar'), text: tx('Her satır zamanı, kişiyi, eylemi, kaydı ve şubeyi gösterir. Sonucu üstteki düğmelerle Excel ya da CSV olarak indirin.') },
+      { target: TABLE, optional: true, title: tx('Kayıtlar'), text: tx('Her satır zamanı, kişiyi, eylemi, kaydı ve şubeyi gösterir; değişen alanların eski ve yeni değeri de yazar. Sonucu üstteki düğmelerle Excel ya da CSV olarak indirin.') },
     ],
   },
 ];
