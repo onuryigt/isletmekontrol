@@ -214,3 +214,29 @@ it.each([401, 403, 408, 429, 503])('yanıt kaybından sonra %i gelince kaydı ve
   await screen.findByText('Zayi geri alındı');
   expect(api.undoWaste.mock.calls[2]).toEqual(api.undoWaste.mock.calls[0]);
 });
+
+it('önceki pencereden geç dönen zayi geri alma, yeni kaydın numarasını silmez', async () => {
+  const { api, view } = setup();
+  let finish!: (value: { ticketId: string }) => void;
+  api.undoWaste.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const ui = render(view());
+  await submit();
+  fireEvent.click(await screen.findByText('Geri al'));
+  fireEvent.click(await screen.findByText('Geri almayı onayla'));
+  await waitFor(() => expect(api.undoWaste).toHaveBeenCalledTimes(1));
+  ui.rerender(view('b'));
+  expect(screen.queryByText('Geri almayı kontrol et')).toBeNull();
+  ui.rerender(view('a'));
+  fireEvent.click(await screen.findByText('Geri almayı kontrol et'));
+  await screen.findByText('Zayi geri alındı');
+  expect(api.undoWaste.mock.calls[1]).toEqual(api.undoWaste.mock.calls[0]);
+  api.waste.mockRejectedValueOnce(new TypeError());
+  await submit();
+  await screen.findByText('Sonucu kontrol et');
+  await act(async () => { finish({ ticketId: 't' }); });
+  ui.unmount();
+  render(view());
+  fireEvent.click(await screen.findByText('Sonucu kontrol et'));
+  await screen.findByText('Geri al');
+  expect(api.waste.mock.calls[2][0]).toEqual(api.waste.mock.calls[1][0]);
+});

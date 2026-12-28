@@ -38,6 +38,7 @@ export interface PosShell {
   deliveryShortcut?: boolean;
   /** Önceki adisyonlar ekranı. */
   onDrawer?(view: 'cash' | 'expense' | 'close'): void;
+  onLooseRefund?(): void;
   onWaste?(): void;
   onHistory?(): void;
   /** Aynı ekran, son 30 günle: son satışlarda bulunamayan satış için. */
@@ -90,6 +91,7 @@ export function MoreMenu({ locked = false, businessId, extra = [] }: { businessI
   if (!locked && shell?.onHistory) items.push({ key: 'history', label: tr('Önceki adisyonlar', 'Previous tickets'), icon: <HistoryIcon />, run: shell.onHistory });
   if (!locked && shell?.onTicketOps) items.push({ key: 'ops', label: tr('Adisyon işlemleri', 'Ticket actions'), hint: tr('F6 · taşı, birleştir, indirim, ikram, iptal', 'F6 · move, merge, discount, comp, void'), icon: <ReceiptLongOutlinedIcon />, run: shell.onTicketOps });
   if (!locked && shell?.onStockOut) items.push({ key: 'stock', label: tr('Ürün satış durumu (tükendi)', 'Product availability (sold out)'), icon: <RemoveShoppingCartOutlinedIcon />, run: shell.onStockOut });
+  if (!locked && shell?.onLooseRefund) items.push({ key: 'looseRefund', label: tr('Fişsiz iade', 'Refund without receipt'), icon: <CreditCardOutlinedIcon />, run: shell.onLooseRefund });
   if (!locked && shell?.onWaste) items.push({ key: 'waste', label: tr('Zayi kaydı', 'Record waste'), icon: <RemoveShoppingCartOutlinedIcon />, run: shell.onWaste });
   if (!locked && shell?.onLimits) items.push({ key: 'limits', label: tr('Günlük satış sınırı', 'Daily sales limit'), icon: <FactCheckOutlinedIcon />, run: shell.onLimits });
   if (!locked && shell?.onDrawer) items.push(
