@@ -1157,6 +1157,8 @@ export function SaleScreen({
     if (orderTypes.length && !typeName) setTypePromptId(activeId);
     else setNotice({ severity: 'warning', text: tr('Sipariş türü ayarlarını kontrol edin.', 'Check the order type settings.') });
   };
+  const directCard = online && !ticket.queued && ticket.server && !ticket.server.localOnly &&
+    rt.hub.directCard && !rt.hub.unsettledTicket(ticket.server);
   const payments = usePayments({
     onOrderTypeRequired: requestOrderType,
     cashierId: session.staff.membershipId,
@@ -1187,7 +1189,7 @@ export function SaleScreen({
     hubOutdated: rt.hub.route === 'hub' && rt.hub.mirror.hub?.cloudReservations !== true,
     resolveTicket: id => rt.engine.ticketAlias(id),
     resolveLine: id => rt.engine.alias(id),
-    queue: { active: queueActive, hubCash: rt.hub.route === 'hub', onlineHold: rt.hub.onlineHoldReady, cardCheckPending: rt.hub.needsPaymentCheck || (rt.hub.role === 'client' && !(online && !ticket.queued && !ticket.server?.localOnly && rt.hub.directCard)), shared: rt.hub.role === 'hub' || rt.hub.route === 'hub', allowCash: rt.policy.allowCash && drawerOk && !missingPrice, cardLater: !directServer && rt.policy.enabled && rt.policy.cardLater && !missingPrice && rt.hub.role !== 'client' && !rt.hub.needsPaymentCheck, cashBlock: missingPrice ?? cashBlock },
+    queue: { active: queueActive, hubCash: rt.hub.route === 'hub', onlineHold: rt.hub.onlineHoldReady, cardCheckPending: rt.hub.needsPaymentCheck || (rt.hub.role === 'client' && !directCard), shared: rt.hub.role === 'hub' || rt.hub.route === 'hub', allowCash: rt.policy.allowCash && drawerOk && !missingPrice, cardLater: !directServer && rt.policy.enabled && rt.policy.cardLater && !missingPrice && rt.hub.role !== 'client' && !rt.hub.needsPaymentCheck, cashBlock: missingPrice ?? cashBlock },
     onDrawerStatus: (open: boolean) => rt.noteDrawer(open ? 'open' : 'closed'),
     view: queueActive ? (view as Ticket | null) : null,
     adopt: ticket.adopt,

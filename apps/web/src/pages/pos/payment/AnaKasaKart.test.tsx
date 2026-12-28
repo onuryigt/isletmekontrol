@@ -626,27 +626,44 @@ it('ana kasa onay anında giderse henüz gönderilmemiş kart çekimi beklemeden
   } finally { link.mockRestore(); db.close(); }
 });
 
-it.each([false, true])('ana kasa kapalı, internet var: ikinci kasa kartı yalnız bir kez alır (özel düğme: %s)', async custom => {
-  const scene = await kartSahnesi(custom ? [{ name: 'Banka kartı', steps: [{ type: 'PAY', paymentMethodId: KART }] }] : undefined);
-  s = scene;
-  const id = crypto.randomUUID();
-  await s.srv.fetchImpl('/api/pos/tickets', { method: 'POST', body: JSON.stringify({ id, clientOpId: crypto.randomUUID() }) });
-  s.srv.otherDevice(id, { type: 'ADD_ITEM', menuItemId: ITEM_TOST, quantity: 1 });
-  const k = s.ikinci!;
-  await bekleyeniAc(k, '₺60,00');
-  s.ana.kapat();
-  // Sanal aktarım da son yayını tekrar tekrar canlı göstermesin.
-  localStorage.removeItem(HUB_KEYS.state);
-  s.ileri(120_000);
-  await waitFor(() => expect(scene.client.snapshot().directCard).toBe(true), UZUN);
-  fireEvent.click(await k.q.findByRole('button', { name: 'Ödeme ekranı' }));
-  const kart = (await k.q.findAllByRole('button', { name: custom ? 'Banka kartı' : /^Kredi kartı/ })).at(-1)!;
-  await waitFor(() => expect(kart).toBeEnabled(), UZUN);
-  fireEvent.click(kart);
-  const confirm = await k.q.findByRole('button', { name: /Cihazda onaylandı/ }, UZUN);
-  expect(s.srv.paymentsByOp.size).toBe(0);
-  fireEvent.click(confirm);
-  fireEvent.click(confirm);
-  await waitFor(() => expect(s.srv.tickets.get(id)?.paidTotal).toBe(6000), UZUN);
-  expect(s.srv.paymentsByOp.size).toBe(1);
-});
+it.each([
+  [false, false, false], [true, false, false], [false, true, false], [true, true, false],
+  [false, true, true], [true, true, true],
+])(
+  'ana kasa kapalı, internet var: ikinci kasada kart kontrolü (özel düğme: %s, kesinti sonrası: %s, bekleyen: %s)', async (custom, outage, pending) => {
+    const scene = await kartSahnesi(custom ? [{ name: 'Banka kartı', steps: [{ type: 'PAY', paymentMethodId: KART }] }] : undefined);
+    s = scene;
+    const id = crypto.randomUUID();
+    await s.srv.fetchImpl('/api/pos/tickets', { method: 'POST', body: JSON.stringify({ id, clientOpId: crypto.randomUUID() }) });
+    s.srv.otherDevice(id, { type: 'ADD_ITEM', menuItemId: ITEM_TOST, quantity: 1 });
+    const k = s.ikinci!;
+    await bekleyeniAc(k, '₺60,00');
+    if (outage) {
+      await kes(s);
+      await waitFor(() => expect(scene.client.route).toBe('hub'), UZUN);
+    }
+    s.ana.kapat();
+    // Sanal aktarım da son yayını tekrar tekrar canlı göstermesin.
+    localStorage.removeItem(HUB_KEYS.state);
+    // Son yayında bu hesabın işlemi varsa, ana kasaya ulaşmadan çekim başlatma.
+    if (pending) scene.client.mirror.hub!.unsettled = [{ ticketId: id, opId: crypto.randomUUID() }];
+    s.srv.net.down = false;
+    s.ileri(120_000);
+    await waitFor(() => expect(scene.client.snapshot().directCard).toBe(true), UZUN);
+    fireEvent.click(await k.q.findByRole('button', { name: 'Ödeme ekranı' }));
+    const kart = (await k.q.findAllByRole('button', { name: custom ? 'Banka kartı' : /^Kredi kartı/ })).at(-1)!;
+    await waitFor(() => expect(kart).toBeEnabled(), UZUN);
+    fireEvent.click(kart);
+    if (pending) {
+      await waitFor(() => expect(uyarilar(k).join(' ')).toMatch(/ödeme geçmişini kontrol edin/i), UZUN);
+      expect(k.q.queryByRole('button', { name: /Cihazda onaylandı/ })).toBeNull();
+      expect(s.srv.paymentsByOp.size).toBe(0);
+      return;
+    }
+    const confirm = await k.q.findByRole('button', { name: /Cihazda onaylandı/ }, UZUN);
+    expect(s.srv.paymentsByOp.size).toBe(0);
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(s.srv.tickets.get(id)?.paidTotal).toBe(6000), UZUN);
+    expect(s.srv.paymentsByOp.size).toBe(1);
+  });

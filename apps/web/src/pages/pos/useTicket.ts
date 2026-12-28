@@ -801,6 +801,9 @@ export function useTicket(
     const remaining = amountsOf(ticket).remaining;
     const local = rt.hub.role === 'hub';
     const online = rt.hub.onlineHoldReady;
+    if (rt.hub.directCard && rt.hub.unsettledTicket(ticket)) {
+      throw new ApiError(409, 'Bu hesapta ana kasanın bekleyen işlemi var. Kart çekmeyin. Ana kasayı bağlayıp ödeme geçmişini kontrol edin.', 'POS_HUB_CARD_HELD');
+    }
     const ready = () => local ? rt.hub.role === 'hub' : online ? rt.hub.onlineHoldReady : rt.hub.route === 'hub';
     if (!staff || rt.offline || !rt.db.persistent || !ready() ||
         (!local && rt.hub.mirror.hub?.cloudReservations !== true) || external.current) {
