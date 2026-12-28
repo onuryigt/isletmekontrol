@@ -1,14 +1,14 @@
 /**
  * Müşteri uygulaması paneli ikinci tur sekmeleri: otomatik bildirimler, hediye kataloğu ve
- * kasada teslim kodu, değerlendirmeler, şube bilgisi, uygulama siparişleri ve raporlar.
+ * kasada teslim kodu, şube bilgisi ve uygulama siparişleri. Değerlendirmeler AppRatings, rapor AppReport dosyasındadır.
  */
-import { Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Grid, MenuItem, Rating, Stack, Switch, Table, TableBody, TableCell, TableHead, TableRow, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import { Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Stack, Switch, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
-import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
+import { SectionCard, StatusBadge } from '../../../components/ui';
 import { kurusOf } from '../../../lib/finance';
 import { fmtDateTime, fmtMoney, fmtNumber } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
@@ -115,47 +115,6 @@ export function CatalogTab({ businessId, type }: { businessId: string; type?: st
         </ResponsiveTable>
       )}
       {edit && <ProductDialog businessId={businessId} type={type} initial={edit === 'new' ? null : edit} onClose={() => setEdit(null)} />}
-    </Stack>
-  );
-}
-
-// ---------- Değerlendirmeler ----------
-
-interface RatingRow { id: string; kind: 'VISIT' | 'ORDER'; stars: number; comment: string | null; reply: string | null; repliedAt: string | null; repliedByName: string | null; memberName: string; branchName: string | null; createdAt: string }
-
-export function RatingsTab({ businessId }: { businessId: string }) {
-  const q = useAdmin<{ average: number | null; count: number; items: RatingRow[] }>('mobile-ratings', '/mobile-admin/ratings', businessId);
-  const [reply, setReply] = useState<RatingRow | null>(null);
-  const [text, setText] = useState('');
-  const [low, setLow] = useState(false);
-  const send = useAccountMutation((api, v: { id: string; reply: string }) => api.post<{ notified: boolean }>(`/mobile-admin/ratings/${v.id}/reply`, { businessId, reply: v.reply }), KEYS);
-  if (q.isPending) return <Loading />;
-  if (!q.data) return <ErrorAlert error={q.error} />;
-  const rows = q.data.items.filter((r) => !low || r.stars <= 2);
-  return (
-    <Stack spacing={2} data-tour="k-mobil-degerlendirme">
-      <Grid container spacing={2}>
-        <Grid size={{ xs: 6 }}><StatTile label={translate('Ortalama')} value={q.data.average === null ? '–' : q.data.average.toFixed(1)} /></Grid>
-        <Grid size={{ xs: 6 }}><StatTile label={translate('Değerlendirme')} value={String(q.data.count)} /></Grid>
-      </Grid>
-      <FormControlLabel control={<Checkbox checked={low} onChange={(e) => setLow(e.target.checked)} />} label={translate('Yalnız 1-2 yıldız')} />
-      {send.data && <Alert severity="success">{send.data.notified ? translate('Yanıt kaydedildi ve üyenin telefonuna bildirim gitti.') : translate('Yanıt kaydedildi; üyenin bildirimi kapalı, uygulamada görecek.')}</Alert>}
-      {rows.length === 0 ? <EmptyState title={translate('Değerlendirme yok')} text={translate('Üyeler ziyaretlerini ve uygulama siparişlerini uygulamada yıldızla değerlendirir.')} /> : (
-        <ResponsiveTable label={translate('Değerlendirmeler')} rows={rows} rowKey={(r) => r.id} card={(r) => ({ title: r.memberName, subtitle: `${fmtDateTime(r.createdAt)} · ${r.kind === 'ORDER' ? translate('Uygulama siparişi') : translate('Ziyaret')}${r.branchName ? ` · ${r.branchName}` : ''}`, badge: <StatusBadge status={r.stars <= 2 ? 'critical' : r.stars >= 4 ? 'ahead' : 'info'} label={translate('{stars} yıldız', { stars: r.stars })} />, fields: [!!r.comment && { label: translate('Yorum'), value: r.comment }, !!r.reply && { label: translate('Yanıt'), value: r.reply }], actions: <Button size="small" onClick={() => { setReply(r); setText(r.reply ?? ''); }}>{r.reply ? translate('Yanıtı değiştir') : translate('Yanıtla')}</Button> })}>
-          <Table size="small" aria-label={translate('Değerlendirmeler')}>
-            <TableHead><TableRow><TableCell>{translate('Zaman')}</TableCell><TableCell>{translate('Üye')}</TableCell><TableCell>{translate('Puan')}</TableCell><TableCell>{translate('Yorum')}</TableCell><TableCell>{translate('Yanıt')}</TableCell><TableCell align="right">{translate('İşlem')}</TableCell></TableRow></TableHead>
-            <TableBody>{rows.map((r) => <TableRow key={r.id}><TableCell>{fmtDateTime(r.createdAt)}</TableCell><TableCell>{r.memberName}</TableCell><TableCell><Rating value={r.stars} readOnly size="small" /></TableCell><TableCell>{r.comment ?? ''}</TableCell><TableCell>{r.reply ?? ''}</TableCell><TableCell align="right"><Button size="small" onClick={() => { setReply(r); setText(r.reply ?? ''); }}>{r.reply ? translate('Yanıtı değiştir') : translate('Yanıtla')}</Button></TableCell></TableRow>)}</TableBody>
-          </Table>
-        </ResponsiveTable>
-      )}
-      <ErrorAlert error={send.error} />
-      {reply && (
-        <Dialog open onClose={() => setReply(null)} fullWidth maxWidth="sm">
-          <DialogTitle>{translate('Yanıt · {uye}', { uye: reply.memberName })}</DialogTitle>
-          <DialogContent><TextField fullWidth multiline minRows={3} sx={{ mt: 1 }} label={translate('Yanıt (üyenin telefonuna bildirim olarak gider)')} value={text} onChange={(e) => setText(e.target.value)} slotProps={{ htmlInput: { maxLength: 500 } }} /></DialogContent>
-          <DialogActions><Button onClick={() => setReply(null)}>{translate('Vazgeç')}</Button><Button variant="contained" disabled={!text.trim() || send.isPending} onClick={() => send.mutate({ id: reply.id, reply: text }, { onSuccess: () => setReply(null) })}>{translate('Gönder')}</Button></DialogActions>
-        </Dialog>
-      )}
     </Stack>
   );
 }
@@ -291,69 +250,6 @@ export function OrdersTab({ businessId }: { businessId: string }) {
           </Table>
         </ResponsiveTable>
       )}
-    </Stack>
-  );
-}
-
-// ---------- Raporlar ----------
-
-interface Period { activeMembers: number; installs: number; notificationsSent: number; notificationsOpened: number; openRate: number | null; storyViews: number; inAppOrders: number; inAppOrderTotal: number; giftsRedeemed: number; ratingAvg: number | null; ratings: number }
-interface Report { days: number; current: Period; previous: Period; devices: number; daily: { day: string; activeMembers: number; storyViews: number; inAppOrders: number }[]; topContents: { id: string; title: string; kind: string | null; views: number }[] }
-
-const change = (cur: number, prev: number) => (prev === 0 ? (cur === 0 ? '±0' : translate('yeni')) : `${cur >= prev ? '+' : ''}${Math.round(((cur - prev) / prev) * 100)}%`);
-
-export function ReportsTab({ businessId }: { businessId: string }) {
-  const [days, setDays] = useState(30);
-  const q = useAdmin<Report>('mobile-reports', '/mobile-admin/reports', businessId, { days: String(days) });
-  const tiles = (r: Report) => [
-    { label: translate('Etkin üye'), value: String(r.current.activeMembers), delta: change(r.current.activeMembers, r.previous.activeMembers), note: translate('önceki döneme göre') },
-    { label: translate('Yeni kurulum'), value: String(r.current.installs), delta: change(r.current.installs, r.previous.installs), note: translate('önceki döneme göre') },
-    { label: translate('Bildirim açılma'), value: r.current.openRate === null ? '–' : `%${Math.round(r.current.openRate * 100)}`, delta: `${r.current.notificationsOpened}/${r.current.notificationsSent}`, note: translate('açıldı / gönderildi') },
-    { label: translate('Hikâye görüntülenme'), value: String(r.current.storyViews), delta: change(r.current.storyViews, r.previous.storyViews), note: translate('önceki döneme göre') },
-    { label: translate('Uygulama siparişi'), value: String(r.current.inAppOrders), delta: change(r.current.inAppOrders, r.previous.inAppOrders), note: fmtMoney(r.current.inAppOrderTotal) },
-    { label: translate('Teslim edilen hediye'), value: String(r.current.giftsRedeemed), delta: change(r.current.giftsRedeemed, r.previous.giftsRedeemed), note: translate('önceki döneme göre') },
-    { label: translate('Ortalama puan'), value: r.current.ratingAvg === null ? '–' : r.current.ratingAvg.toFixed(1), delta: '', note: translate('{n} değerlendirme', { n: fmtNumber(r.current.ratings) }) },
-    { label: translate('Bildirimi açık cihaz'), value: String(r.devices), delta: '', note: translate('şu an') },
-  ];
-  return (
-    <Stack spacing={2} data-tour="k-mobil-rapor">
-      <ToggleButtonGroup exclusive size="small" value={days} onChange={(_, v) => v && setDays(v)} aria-label={translate('Dönem')}>
-        <ToggleButton value={7}>{translate('7 gün')}</ToggleButton>
-        <ToggleButton value={30}>{translate('30 gün')}</ToggleButton>
-        <ToggleButton value={90}>{translate('90 gün')}</ToggleButton>
-      </ToggleButtonGroup>
-      {q.isPending ? <Loading /> : <ErrorAlert error={q.error} />}
-      {q.data && (() => {
-        const r = q.data;
-        const max = Math.max(1, ...r.daily.map((d) => d.activeMembers));
-        return (
-          <>
-            <Grid container spacing={2}>
-              {tiles(r).map((t) => <Grid key={t.label} size={{ xs: 6, md: 3 }}><StatTile label={t.label} value={t.value} change={t.delta} note={t.note} /></Grid>)}
-            </Grid>
-            <SectionCard title={translate('Günlük seyir')} subtitle={translate('Etkin üye (çubuk), hikâye görüntülenmesi ve uygulama siparişi')}>
-              <ResponsiveTable label={translate('Günlük seyir')} rows={[...r.daily].reverse()} rowKey={(d) => d.day} card={(d) => ({ title: d.day, fields: [{ label: translate('Etkin üye'), value: d.activeMembers }, { label: translate('Görüntülenme'), value: d.storyViews }, { label: translate('Sipariş'), value: d.inAppOrders }] })}>
-                <Table size="small" aria-label={translate('Günlük seyir')}>
-                  <TableHead><TableRow><TableCell>{translate('Gün')}</TableCell><TableCell>{translate('Etkin üye')}</TableCell><TableCell align="right">{translate('Görüntülenme')}</TableCell><TableCell align="right">{translate('Sipariş')}</TableCell></TableRow></TableHead>
-                  <TableBody>{[...r.daily].reverse().map((d) => (
-                    <TableRow key={d.day}>
-                      <TableCell>{d.day}</TableCell>
-                      <TableCell><Stack direction="row" spacing={1} alignItems="center"><Box sx={{ height: 8, width: `${(d.activeMembers / max) * 160}px`, minWidth: 2, bgcolor: 'primary.main', borderRadius: 1 }} /><span>{d.activeMembers}</span></Stack></TableCell>
-                      <TableCell align="right">{d.storyViews}</TableCell>
-                      <TableCell align="right">{d.inAppOrders}</TableCell>
-                    </TableRow>
-                  ))}</TableBody>
-                </Table>
-              </ResponsiveTable>
-            </SectionCard>
-            {r.topContents.length > 0 && (
-              <SectionCard title={translate('En çok izlenen içerik')}>
-                {r.topContents.map((c) => <Typography key={c.id} variant="body2">{c.title} · {translate('{n} görüntülenme', { n: fmtNumber(c.views) })}</Typography>)}
-              </SectionCard>
-            )}
-          </>
-        );
-      })()}
     </Stack>
   );
 }

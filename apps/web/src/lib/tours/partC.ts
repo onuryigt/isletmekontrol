@@ -27,9 +27,9 @@ const SADAKAT: TourDef[] = [
       { target: anchor('k-mobil-icerik'), optional: true, title: tx('İçerik'), text: tx('Her içeriğe yayın başlangıcı ve bitişi verin. Hikâye ve duyurunun kaç kez açıldığı sayılır; aynı anda tek açılış duyurusu yayında olur.') },
       { target: anchor('k-mobil-otomatik'), optional: true, title: tx('Otomatik bildirim'), text: tx('Otomatik sekmesinde doğum günü (karta hediye puanla), uzun süredir gelmeyen ve puanı silinecek üyeye kendiliğinden gidecek bildirimleri açın. Üyeye haftada en çok iki otomatik bildirim gider.') },
       { target: anchor('k-mobil-teslim'), optional: true, title: tx('Hediye kataloğu'), text: tx('Hediye kataloğu sekmesinde puanla alınan hediyeleri tanımlayın; müşterinin gösterdiği 6 haneli kodu yazıp teslim edin. Süresi dolan kodun puanı kendiliğinden iade edilir.') },
-      { target: anchor('k-mobil-degerlendirme'), optional: true, title: tx('Değerlendirmeler'), text: tx('Ziyaret ve uygulama siparişi yıldızları burada; yanıtınız üyenin telefonuna bildirim olarak gider.') },
+      { target: anchor('k-mobil-degerlendirme'), optional: true, title: tx('Değerlendirmeler'), text: tx('Ziyaret ve uygulama siparişi yıldızları burada; tarih, şube ve yıldıza göre süzün, siparişin fişini açın. Yanıtınız üyenin telefonuna bildirim olarak gider.') },
       { target: anchor('k-mobil-subeler'), optional: true, title: tx('Şubeler'), text: tx('Çalışma saatini ve telefonu girin; uygulama şubenin açık olup olmadığını, kapanışa kalan süreyi ve yol tarifini gösterir.') },
-      { target: anchor('k-mobil-rapor'), optional: true, title: tx('Raporlar'), text: tx('Etkin üye, kurulum, bildirim açılma oranı, hikâye görüntülenmesi ve uygulama siparişleri; önceki döneme göre değişimle.') },
+      { target: anchor('k-mobil-rapor'), optional: true, title: tx('Raporlar'), text: tx('Tarih aralığını seçin; etkin üye, bildirim, uygulama siparişlerinin satışı ve uygulamadan alınan ödemeler gün, hafta ya da ay olarak gelir. Excel ya da CSV indirebilirsiniz.') },
     ],
   },
   {
