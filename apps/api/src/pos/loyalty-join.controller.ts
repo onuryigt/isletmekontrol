@@ -44,7 +44,7 @@ export class LoyaltyJoinController {
     const { accountId, businessId } = scope;
     return this.db.run({ accountId }, async (tx) => {
       const account = await tx.account.findUnique({ where: { id: accountId },
-        select: { status: true, trialEndsAt: true, accessEndsAt: true, deletionScheduledFor: true },
+        select: { status: true, trialEndsAt: true, accessEndsAt: true, freeAccessFrom: true, freeAccessUntil: true, deletionScheduledFor: true },
       });
       if (!account || !['TRIAL', 'ACTIVE'].includes(effectiveAccountState(account).status)) throw new NotFoundException('Üyelik şu anda açık değil.');
       const { active } = await loadModuleState(tx, accountId);

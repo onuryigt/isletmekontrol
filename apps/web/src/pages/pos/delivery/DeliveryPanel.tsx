@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { Alert } from '@mui/material';
 import { errorText, ErrorAlert, Loading } from '../../../components/common';
 import { saveBlob } from '../../../lib/download';
 import { numberFormat, t as translate, tx } from '../../../i18n';
 import { fmtDate, fmtMoney, fmtPct } from '../../../lib/format';
-import { useSession } from '../../../lib/session';
+import { MODULE_LABEL, moduleOn, MODULES_PATH, type ModuleKey } from '../../../lib/modules';
+import { useAccess, useSession } from '../../../lib/session';
 import { BranchPicker, NoUnits, usePosBranch } from '../../panel/pos/common';
 import { CallerDevices } from './CallerDevices';
 import { FeedbackForms } from './FeedbackForms';
@@ -21,10 +23,15 @@ import { bridgeChannels, panelPath, payments, statuses, panelWhen as when, carri
 import './delivery-admin.css';
 
 const sections = { siparisler: tx('Paket siparişler'), gecmis: tx('Geçmiş siparişler'), mutabakat: tx('Sipariş karşılaştırma'), adresler: tx('Adres defteri'), ayarlar: tx('Teslimat ayarları'), fiyatlar: tx('Kanal fiyatları'), menu: tx('QR ve mobil menü'), rapor: tx('QR raporları'), formlar: tx('Geri bildirim formları') };
+/** Ek modülle açılan bölümler; modülü kapalıyken sekme gizlenir, bağlantıyla gelene söylenir. */
+const sectionModule: Partial<Record<string, ModuleKey>> = { mutabakat: 'CHANNELS', menu: 'QR' };
 export default function DeliveryPanel() {
+  const { data: access } = useAccess();
+  const off = (key: string) => { const m = sectionModule[key]; return m && !moduleOn(access, m) ? m : undefined; };
   const { units, branch, setBranchId } = usePosBranch();
   const { accountId, user } = useSession();
   const { section = 'siparisler' } = useParams();
+  const offModule = off(section);
   if (units.query.isPending) return <Loading />;
   if (units.query.isError) return <ErrorAlert error={units.query.error} />;
   if (!branch) return <NoUnits />;
@@ -37,8 +44,9 @@ export default function DeliveryPanel() {
           : <BranchPicker branches={units.branches} value={branch.id} onChange={setBranchId} />}
       </div>
     </header>
-    <nav className="p7-admin__nav" aria-label={translate('Paket ve QR yönetimi')} data-tour="c-paket-bolumler">{Object.entries(sections).map(([key, label]) => <Link className="link" to={panelPath + key} key={key} aria-current={section === key ? 'page' : undefined}>{translate(label)}</Link>)}</nav>
-    <Section key={JSON.stringify([accountId, user?.id, branch.id, section])} branchId={branch.id} businessId={branch.businessId} section={section} />
+    <nav className="p7-admin__nav" aria-label={translate('Paket ve QR yönetimi')} data-tour="c-paket-bolumler">{Object.entries(sections).filter(([key]) => !off(key)).map(([key, label]) => <Link className="link" to={panelPath + key} key={key} aria-current={section === key ? 'page' : undefined}>{translate(label)}</Link>)}</nav>
+    {offModule ? <Alert severity="info">{translate('{modul} modülü bu hesapta kapalı.', { modul: translate(MODULE_LABEL[offModule]) })} <Link className="link" to={`${MODULES_PATH}?modul=${offModule}`}>{translate('Modüller')}</Link></Alert> :
+    <Section key={JSON.stringify([accountId, user?.id, branch.id, section])} branchId={branch.id} businessId={branch.businessId} section={section} />}
   </main>;
 }
 function Section({ branchId, businessId, section }: { branchId: string; businessId?: string; section: string }) {

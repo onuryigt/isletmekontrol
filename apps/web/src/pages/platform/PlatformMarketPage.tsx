@@ -121,7 +121,7 @@ function MarketEditor({ current, editable, refresh, loading }: {
       {editable && <MarketBilling />}
       {!editable && <Alert severity="info">Fiyatları ve satış durumunu yalnızca yöneticiler değiştirebilir.</Alert>}
       <Card variant="outlined" sx={{ p: { xs: 2, md: 2.5 } }}>
-        <Typography component="h2" variant="h6">Temel paket</Typography>
+        <Typography component="h2" variant="h6">Standart abonelik</Typography>
         <Typography variant="body2" color="text.secondary">Tüm fiyatlar şube başına aylık tutardır. %{source.vatPercent} KDV ayrıca eklenir.</Typography>
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2,minmax(0,1fr))', xl: 'repeat(4,minmax(0,1fr))' }, gap: 2, mt: 2.5 }}>
           {tiers(source.multiBranchUpTo).map(([key, label]) => <Box key={key}>{price(key, label, source[key])}</Box>)}
@@ -181,9 +181,10 @@ function MarketEditor({ current, editable, refresh, loading }: {
                 {i.status === 'pilot' && <Chip size="small" sx={{ ml: 0.5 }} label={labels.pilot} />}
               </Box>
             </Stack>
-            {i.monthlyKurus === null ? <Typography variant="body2" color="text.secondary">Modüle dahil</Typography>
+            {i.standard ? <Typography variant="body2" color="text.secondary">Standart abonelikte</Typography>
+              : i.monthlyKurus === null ? <Typography variant="body2" color="text.secondary">Modüle dahil</Typography>
               : price(i.key, i.label + ' fiyatı', i.monthlyKurus)}
-            {!verified ? <Typography variant="body2" color="text.secondary">{labels.unverified}</Typography> : editable ?
+            {i.standard ? <Chip label="Hep açık" color="success" /> : !verified ? <Typography variant="body2" color="text.secondary">{labels.unverified}</Typography> : editable ?
               <FormControlLabel sx={{ m: 0 }} control={<Switch checked={available} slotProps={{ input: { 'aria-label': i.label + (i.kind === 'module' ? ' yeni satış' : ' yeni kurulum') } }}
                 onChange={e => update({ open: { ...open, [i.key]: e.target.checked } })} />} label={available ? 'Açık' : 'Kapalı'} />
               : <Chip label={available ? 'Açık' : 'Kapalı'} color={available ? 'success' : 'default'} />}

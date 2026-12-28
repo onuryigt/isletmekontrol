@@ -70,7 +70,7 @@ export class OnboardingAiController {
     const scope = await adminScope(tx, access, id);
     const account = await tx.account.findUniqueOrThrow({
       where: { id: access.accountId },
-      select: { status: true, trialEndsAt: true, accessEndsAt: true, deletionScheduledFor: true },
+      select: { status: true, trialEndsAt: true, accessEndsAt: true, freeAccessFrom: true, freeAccessUntil: true, deletionScheduledFor: true },
     });
     return aiAccessReason(access, { id: scope.branchId, businessId: scope.businessId },
       ['ACTIVE', 'TRIAL'].includes(effectiveAccountState(account).status));

@@ -864,3 +864,30 @@ describe('k4-muhasebe B13: cari kartında vade hatırlatması', () => {
     expect(api.find('GET', '/finance/due-reminder-sends')[0].query.get('partyId')).toBe('p1');
   });
 });
+
+describe('carinin aldığı ürünler', () => {
+  const card = (pos?: object) => ({ ...party({ isCustomer: true }), partialScope: false, today: '2026-12-13', counts: [], unapproved: { count: 0, amount: 0 }, lastPayment: null, recurringCosts: [], directExpenses: { count: 0, amount: 0 }, ...(pos ? { pos } : {}) });
+  const pos = { enabled: true, balance: -55_700, remainingLimit: null, overdue: false, overdueAmount: 0, lastEntryAt: null, entryCount: 3 };
+
+  it('ürünler, ürünü bilinmeyen satış ve toplam; tarih değişince yeniden sorulur', async () => {
+    const { api } = renderApp('/panel/finans/cariler/p1?sekme=urunler', {
+      ...signedIn,
+      routes: {
+        ...baseRoutes(ledgerAccess()),
+        'GET /finance/parties/p1': card(pos),
+        'GET /finance/parties/p1/pos-products': { total: 45_700, items: [{ kind: 'PRODUCT', menuItemId: 'm', name: 'Kebap', quantity: 1.5, amount: 45_000, lastPurchase: '2026-12-10' }, { kind: 'UNLISTED', menuItemId: null, name: null, quantity: null, amount: 700, lastPurchase: '2026-12-02' }] },
+      },
+    });
+    const table = await screen.findByRole('table', { name: 'Aldığı ürünler' });
+    expect(within(table).getByRole('row', { name: /Kebap 1,5 ₺450,00/ })).toBeInTheDocument();
+    expect(within(table).getByText('Ürünü kayıtlı olmayan satış')).toBeInTheDocument();
+    expect(screen.getByText('Toplam ₺457,00')).toBeInTheDocument();
+    expect(api.find('GET', '/finance/parties/p1/pos-products')).toHaveLength(1);
+  });
+
+  it('satış ekranı hesabı olmayan caride sekme yoktur', async () => {
+    renderApp('/panel/finans/cariler/p1', { ...signedIn, routes: { ...baseRoutes(ledgerAccess()), 'GET /finance/parties/p1': card({ ...pos, enabled: false, entryCount: 0 }) } });
+    await screen.findByRole('tab', { name: 'Cari ekstre' });
+    expect(screen.queryByRole('tab', { name: 'Aldığı ürünler' })).not.toBeInTheDocument();
+  });
+});

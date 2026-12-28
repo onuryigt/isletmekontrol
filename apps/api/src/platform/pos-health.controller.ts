@@ -41,7 +41,7 @@ function contact(paired: Date | null, now: Date, ...timestamps: (Date | null | u
 }
 
 async function diagnostics(tx: Tx, accountId: string) {
-  const account = await tx.account.findUnique({ where: { id: accountId }, select: { status: true, trialEndsAt: true, accessEndsAt: true, deletionScheduledFor: true } });
+  const account = await tx.account.findUnique({ where: { id: accountId }, select: { status: true, trialEndsAt: true, accessEndsAt: true, freeAccessFrom: true, freeAccessUntil: true, deletionScheduledFor: true } });
   if (!account) throw new NotFoundException('Hesap bulunamadı.');
   const branches = await tx.branch.findMany({
     where: { accountId, archivedAt: null, business: { archivedAt: null } },

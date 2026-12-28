@@ -226,6 +226,10 @@ export class HubLink {
     return this.info?.role ?? 'none';
   }
 
+  get lacksCustomItems(): boolean {
+    return this.role === 'client' && this.mirror.hub?.customItems !== true;
+  }
+
   get lacksOrderTypes(): boolean {
     return this.role === 'client' && this.mirror.hub?.orderTypes !== true;
   }
@@ -529,6 +533,7 @@ export class HubLink {
     this.published = new Set(views.filter((v) => v.open).map((v) => v.ticket.id));
     const relayed = this.d.outbox.entries().filter((e) => e.relayed);
     server.state.setStatus({
+      customItems: true,
       orderTypes: true,
       ...(this.d.cloudPayment ? { cloudReservations: true as const, chargeNotice: true as const, onlineNotice: true as const, onlineHold: true as const, settlementProof: true as const } : {}),
       cloud: this.d.cloudReachable() ? 'online' : 'offline',
@@ -1054,7 +1059,8 @@ export class HubLink {
         continue;
       }
       // Eski ana kasaya geçildiyse bu adisyonu buluta bırak. Diğer masalar devam eder.
-      if (this.lacksOrderTypes && e.cmd?.type === 'SET_INFO' && e.cmd.typeName !== undefined) {
+      if ((this.lacksOrderTypes && e.cmd?.type === 'SET_INFO' && e.cmd.typeName !== undefined) ||
+          (this.lacksCustomItems && e.cmd?.type === 'ADD_ITEM' && e.cmd.customItem)) {
         stopped.add(e.ticketId);
         continue;
       }

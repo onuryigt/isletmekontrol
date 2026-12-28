@@ -1802,3 +1802,26 @@ it.each([false, true])('tür komutu eski ana kasaya gitmez, diğer masayı durdu
   expect(sent.filter(r => r.entry.ticketId === second).map(r => r.entry.cmd?.type ?? 'OPEN')).toEqual(['OPEN', 'ADD_ITEM']);
   if (!supported) expect(client.outbox.byOp(selection.opId)?.relay).toBeUndefined();
 });
+
+it.each([false, true])('menü dışı kalem eski ana kasaya gitmez, diğer masayı durdurmaz (destek %s)', async supported => {
+  const { hub, client, clock, sent } = await pair();
+  const first = uuid(), second = uuid();
+  await client.engine.enqueue(entry({ kind: 'OPEN', ticketId: first, open: { id: first } }));
+  const selection = await client.engine.enqueue(entry({ ticketId: first, cmd: { type: 'ADD_ITEM', customItem: { name: 'Pasta', price: 1000, taxRateBp: 1000 } } }));
+  await client.engine.enqueue(entry({ ticketId: first, cmd: { type: 'ADD_ITEM', menuItemId: 'latte' } }));
+  await client.engine.enqueue(entry({ kind: 'OPEN', ticketId: second, open: { id: second } }));
+  await client.engine.enqueue(entry({ ticketId: second, cmd: { type: 'ADD_ITEM', menuItemId: 'latte' } }));
+  feed(client, hub, clock);
+  if (!supported) {
+    const legacy = JSON.parse(client.store.getItem(HUB_KEYS.relayState)!);
+    delete legacy.hub.customItems;
+    client.store.setItem(HUB_KEYS.relayState, JSON.stringify(legacy));
+  }
+  await client.link.slow();
+  expect(client.link.route).toBe('hub');
+  expect(client.link.snapshot().light).toBe('green');
+  expect(sent.filter(r => r.entry.ticketId === first).map(r => r.entry.cmd?.type ?? 'OPEN'))
+    .toEqual(supported ? ['OPEN', 'ADD_ITEM', 'ADD_ITEM'] : ['OPEN']);
+  expect(sent.filter(r => r.entry.ticketId === second).map(r => r.entry.cmd?.type ?? 'OPEN')).toEqual(['OPEN', 'ADD_ITEM']);
+  if (!supported) expect(client.outbox.byOp(selection.opId)?.relay).toBeUndefined();
+});

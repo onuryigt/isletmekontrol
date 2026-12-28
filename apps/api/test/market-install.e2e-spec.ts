@@ -22,7 +22,7 @@ describe('Şube market kurulumları', () => {
   afterAll(async () => app.close());
 
   it('katalog ve şube izinlerini uygular, yarışan düzenlemelerde yalnız birini kaydeder', async () => {
-    const o = await signup(app);
+    const o = await signup(app, undefined, undefined, { salesModule: false });
     const other = await signup(app);
     const api = as(app, o.token, o.accountId);
     const sibling = (await api.post('/branches').send({ businessId: o.businessId, name: 'İkinci' }).expect(201)).body.id;
@@ -37,7 +37,7 @@ describe('Şube market kurulumları', () => {
     await api.put(endpoint(other.branchId) + '/' + release.key).send(install).expect(404);
     await api.put(url + '/POS').send(install).expect(404);
     await api.put(item).send(install).expect(403);
-    await api.put('/modules/POS').send({ enabled: true }).expect(200);
+    for (const key of ['SALES', 'POS']) await api.put('/modules/' + key).send({ enabled: true }).expect(200);
     const blocked = MARKET_INTEGRATIONS.find(i => i.status === 'unverified')!;
     await api.put(url + '/' + blocked.key).send({ ...install, version: blocked.version }).expect(403);
     for (const body of [{ ...install, version: 'https://example.invalid' }, { ...install, command: 'test' },

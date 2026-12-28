@@ -326,6 +326,7 @@ export interface LockResponse extends HubEnvelope {
 
 export interface HubStatus {
   orderTypes?: true;
+  customItems?: true;
   cloudReservations?: true;
   chargeNotice?: true;
   onlineNotice?: true;
@@ -408,7 +409,7 @@ function envelope(o: Obj) {
  * girmez; ana kasa bu kaydı basmaz, işareti olduğu gibi taşır.
  */
 const CMD_FIELDS: Partial<Record<TicketCommand['type'], readonly string[]>> = {
-  ADD_ITEM: ['measuredKg', 'menuItemId', 'barcode', 'quantity', 'options', 'components', 'note', 'units', 'unitPrice'],
+  ADD_ITEM: ['customItem', 'measuredKg', 'menuItemId', 'barcode', 'quantity', 'options', 'components', 'note', 'units', 'unitPrice'],
   UPDATE_LINE: ['lineId', 'quantity', 'options', 'components', 'note'],
   SET_NOTE: ['lineId', 'note'],
   SET_QUANTITY: ['measuredKg', 'lineId', 'quantity'],
@@ -435,6 +436,19 @@ function command(v: unknown, where: string): TicketCommand {
   // `ONLINE_ONLY` ile yanıtlar (istemci kayıt düşürmesin diye ayrı gerekçe).
   if (!fields) return { type: v.type } as TicketCommand;
   const o = obj(v, where, ['type', ...fields]);
+  if (v.type === 'ADD_ITEM' && o.customItem !== undefined) {
+    const item = obj(o.customItem, where + '.customItem', ['name', 'price', 'taxRateBp']);
+    const name = str(item, 'name', where)!;
+    const qty = o.quantity === undefined ? 1 : o.quantity;
+    if (['menuItemId', 'barcode', 'unitPrice', 'measuredKg', 'options', 'components', 'units'].some(k => o[k] !== undefined) ||
+        !name.trim() || [...name].length > 60 || /[\p{Cc}\p{Zl}\p{Zp}]|(?![\u200c\u200d])\p{Cf}/u.test(name) ||
+        !Number.isSafeInteger(item.price) || Number(item.price) < 1 || Number(item.price) > 100_000_000 ||
+        !Number.isSafeInteger(item.taxRateBp) || Number(item.taxRateBp) < 0 || Number(item.taxRateBp) > 10_000 ||
+        typeof qty !== 'number' || !(qty > 0 && qty <= 2500) || Math.round(qty * 1000) / 1000 !== qty ||
+        Math.round(Number(item.price) * Math.round(qty * 1000) / 1000) > 100_000_000) {
+      throw new Bad('HUB_BAD_REQUEST', where + '.customItem');
+    }
+  }
   if (v.type === 'PAY') {
     str(o, 'paymentMethodId', where, false);
     for (const k of ['amount', 'tendered', 'tip', 'expectedRemaining']) optType(o, k, where, ['number']);

@@ -750,6 +750,18 @@ export const useParty = (id: string | undefined) => useLedgerQuery<PartyDetail>(
 export const useStatement = (id: string | undefined, f: { from?: string; to?: string; side?: string }, enabled = true) =>
   useLedgerQuery<Statement>('ledger-statement', `/finance/parties/${id}/statement${financeQs(f)}`, enabled && !!id);
 
+/** Carinin satış ekranında hesabına yazılan ürünler; ürünü bilinmeyen satır `UNLISTED` gelir. */
+export interface PartyProduct {
+  kind: 'PRODUCT' | 'SERVICE' | 'UNLISTED';
+  menuItemId: string | null;
+  name: string | null;
+  quantity: number | null;
+  amount: number;
+  lastPurchase: string | null;
+}
+export const usePartyProducts = (id: string, f: { from?: string; to?: string }, enabled = true) =>
+  useLedgerQuery<{ total: number; items: PartyProduct[] }>('ledger-party-products', `/finance/parties/${id}/pos-products${financeQs(f)}`, enabled);
+
 export interface InvoiceFilter {
   from?: string;
   to?: string;

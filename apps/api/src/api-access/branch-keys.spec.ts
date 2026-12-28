@@ -36,6 +36,7 @@ function fixture() {
     }),
     branch: { findUnique: async () => ({ id: branchId, businessId, business: { timezone: 'Europe/Istanbul' } }) },
     business: { findUniqueOrThrow: async () => ({ currency: 'TRY' }) },
+    account: { findUnique: async () => null },
     posMenuItem: { findMany: jest.fn().mockResolvedValue([]) },
     sale: { groupBy: jest.fn().mockResolvedValue([]) },
     auditLog: { create: jest.fn() },

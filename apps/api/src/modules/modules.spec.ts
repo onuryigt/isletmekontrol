@@ -1,6 +1,6 @@
 import { Access } from '../access/access';
 import { PERMISSIONS } from '../access/permissions';
-import { activeModules, enabledModules, entitledModules, getModule, isModuleKey, MODULE_CATEGORIES, moduleCategoryLabel, MODULES, moduleOfPermission, normalizeModuleSelection } from './modules';
+import { activeModules, enabledModules, entitledModules, getModule, isModuleKey, MODULE_CATEGORIES, moduleCategoryLabel, MODULES, paidModules, STANDARD_MODULES, moduleOfPermission, normalizeModuleSelection } from './modules';
 
 describe('modül kaydı', () => {
   it('satış ve kasa modülü varsayılan kapalı ve satış izinlerini kapsar', () => {
@@ -78,9 +78,9 @@ describe('modül kaydı', () => {
 
 describe('modül hakkı', () => {
   it('aboneliği olmayan hesap hepsini dener; abonelikte yalnızca satın alınanlar', () => {
-    expect(entitledModules('TRIAL', null)).toEqual({ keys: ['SALES', 'BONUS', 'POS_HUB', 'FINANCE', 'STOCK', 'API_ACCESS', 'LOYALTY', 'AI', 'POS'], basis: 'TRIAL' });
+    expect(entitledModules('TRIAL', null)).toEqual({ keys: ['SALES', 'BONUS', 'POS_HUB', 'FINANCE', 'STOCK', 'API_ACCESS', 'LOYALTY', 'AI', 'POS', 'QR', 'CHANNELS', 'RESERVATION'], basis: 'TRIAL' });
     expect(entitledModules('ACTIVE', null).basis).toBe('ACCOUNT');
-    expect(entitledModules('ACTIVE', { modules: ['BONUS', 'ESKI'] })).toEqual({ keys: ['BONUS'], basis: 'SUBSCRIPTION' });
+    expect(entitledModules('ACTIVE', { modules: ['BONUS', 'ESKI'] })).toEqual({ keys: ['SALES', 'BONUS', 'POS'], basis: 'SUBSCRIPTION' });
   });
 
   it('çalışan modül: sahibin açtığı ve hakkı olan', () => {
@@ -88,13 +88,28 @@ describe('modül hakkı', () => {
       { module: 'SALES', enabled: true },
       { module: 'BONUS', enabled: true },
     ];
-    expect(activeModules(rows, entitledModules('ACTIVE', { modules: ['SALES', 'POS_HUB'] }))).toEqual(['SALES']);
+    expect(activeModules(rows, entitledModules('ACTIVE', { modules: ['POS_HUB'] }))).toEqual(['SALES']);
     expect(activeModules(rows, entitledModules('TRIAL', null))).toEqual(['SALES', 'BONUS']);
   });
 
-  it('seçim doğrulanır ve sıraya konur; bağımlılık eksikse hata', () => {
-    expect(normalizeModuleSelection(['POS_HUB', 'SALES', 'SALES'])).toEqual({ ok: true, modules: ['SALES', 'POS_HUB'] });
-    expect(normalizeModuleSelection(['POS_HUB'])).toMatchObject({ ok: false, message: expect.stringContaining('Satış ve kasa') });
+  it('standart modüller her abonelikte var; eski abonelikte yazılı olsa da ayrıca satılmaz', () => {
+    expect(STANDARD_MODULES).toEqual(['SALES', 'POS']);
+    expect(paidModules(['SALES', 'POS', 'STOCK', 'ESKI'])).toEqual(['STOCK']);
+    expect(entitledModules('ACTIVE', { modules: [] }).keys).toEqual(['SALES', 'POS']);
+  });
+
+  it('satış ekranının ek modülleri ekran kapalıyken çalışmaz, açılınca geri gelir', () => {
+    const on = (...keys: string[]) => keys.map((module) => ({ module, enabled: true }));
+    const all = entitledModules('TRIAL', null);
+    expect(activeModules(on('SALES', 'QR', 'CHANNELS', 'RESERVATION', 'STOCK'), all)).toEqual(['SALES', 'STOCK']);
+    expect(activeModules(on('SALES', 'POS', 'QR', 'CHANNELS', 'RESERVATION'), all)).toEqual(['SALES', 'POS', 'QR', 'CHANNELS', 'RESERVATION']);
+    expect(activeModules(on('SALES', 'POS', 'QR', 'STOCK'), entitledModules('ACTIVE', { modules: ['STOCK'] }))).toEqual(['SALES', 'STOCK', 'POS']);
+  });
+
+  it('seçim doğrulanır ve sıraya konur; standart modüller listeye yazılmaz', () => {
+    expect(normalizeModuleSelection(['QR', 'POS_HUB', 'SALES', 'POS', 'QR'])).toEqual({ ok: true, modules: ['POS_HUB', 'QR'] });
+    // Satış ve kasa her abonelikte olduğu için ona bağlı modül tek başına seçilebilir.
+    expect(normalizeModuleSelection(['POS_HUB'])).toEqual({ ok: true, modules: ['POS_HUB'] });
     expect(normalizeModuleSelection(['STOK'])).toMatchObject({ ok: false });
     expect(normalizeModuleSelection([])).toEqual({ ok: true, modules: [] });
   });
@@ -122,7 +137,7 @@ describe('Access ve modüller', () => {
     expect(a.coversBusiness('SALES_VIEW', 'b1')).toBe(false);
     expect(a.visibleBusinessIds('SALES_VIEW')).toBeNull();
     expect(a.permissionMap()).toEqual({ SHIFT_MANAGE: 'BUSINESS' });
-    expect(a.moduleMap()).toEqual({ SALES: false, BONUS: false, POS_HUB: false, FINANCE: false, STOCK: false, API_ACCESS: false, LOYALTY: false, AI: false, POS: false });
+    expect(a.moduleMap()).toEqual({ SALES: false, BONUS: false, POS_HUB: false, FINANCE: false, STOCK: false, API_ACCESS: false, LOYALTY: false, AI: false, POS: false, QR: false, CHANNELS: false, RESERVATION: false });
     expect(a.moduleEnabled('SALES')).toBe(false);
     expect(a.blockedByModule('SALES_VIEW')).toBe('SALES');
     // Rolde olmayan izin modül yüzünden değil, yetki yüzünden kapalı.
@@ -134,7 +149,7 @@ describe('Access ve modüller', () => {
     const a = new Access({ ...base, modules: ['SALES'] });
     expect(a.has('SALES_VIEW')).toBe(true);
     expect(a.coversBusiness('SALES_VIEW', 'b1')).toBe(true);
-    expect(a.moduleMap()).toEqual({ SALES: true, BONUS: false, POS_HUB: false, FINANCE: false, STOCK: false, API_ACCESS: false, LOYALTY: false, AI: false, POS: false });
+    expect(a.moduleMap()).toEqual({ SALES: true, BONUS: false, POS_HUB: false, FINANCE: false, STOCK: false, API_ACCESS: false, LOYALTY: false, AI: false, POS: false, QR: false, CHANNELS: false, RESERVATION: false });
     expect(a.blockedByModule('SALES_VIEW')).toBeUndefined();
   });
 
