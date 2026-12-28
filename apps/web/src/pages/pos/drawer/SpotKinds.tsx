@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
+import { tx } from '../../../i18n';
 import { errorText } from '../../../components/common';
 import { NoteKeyboard } from '../NoteKeyboard';
 import { useSharedText } from '../terminalLanguage';
@@ -7,8 +8,8 @@ import { countMoney } from './countMoney';
 import { kurus, localInput, type SpotCount, type SpotKind, type SpotDecision } from './types';
 
 const names = {
-  CASH: ['Nakit', 'Cash'], CARD: ['Kart', 'Card'], MOBILE: ['Mobil ödeme', 'Mobile payment'],
-  MEAL_CARD: ['Yemek kartı', 'Meal card'], ONLINE: ['Çevrim içi ödeme', 'Online payment'], OTHER: ['Diğer', 'Other'],
+  CASH: [tx('Nakit'), 'Cash'], CARD: [tx('Kart'), 'Card'], MOBILE: [tx('Mobil ödeme'), 'Mobile payment'],
+  MEAL_CARD: [tx('Yemek kartı'), 'Meal card'], ONLINE: [tx('Çevrim içi ödeme'), 'Online payment'], OTHER: [tx('Diğer'), 'Other'],
 } as const;
 export const extraKinds = (allowed?: SpotKind[]) =>
   (Object.keys(names) as SpotKind[]).filter(k => k !== 'CASH' && allowed?.includes(k));

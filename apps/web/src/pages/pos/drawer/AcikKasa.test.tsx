@@ -130,7 +130,9 @@ describe('Ana sayfadaki açık kasa satırı', () => {
 
   it.each(PANEL_LANGUAGES.filter(l => l !== 'tr'))('%s dilinde yeni metinler Türkçe kalmaz', async language => {
     await setLanguage(language, { remember: false });
-    for (const text of ['Ara sayım', 'Beklenen nakit', 'Fark', 'Açık kasa uyarısı (saat)', 'Kasa açık kalma süresini aştı.', 'Kasa önceki iş gününden açık kaldı.',
+    for (const text of ['Çevrim içi ödeme', 'Sayımı onayla', 'Sayımı reddet', 'Sayılan türlerin farkı',
+      'Her türün toplamını girin. Saymadığınızı boş bırakın. İade fazlaysa eksi tutar girin.',
+      'Ara sayım', 'Beklenen nakit', 'Fark', 'Açık kasa uyarısı (saat)', 'Kasa açık kalma süresini aştı.', 'Kasa önceki iş gününden açık kaldı.',
       '1–48 saat. Boş bırakırsanız yalnızca iş günü bitince uyarı verilir.']) expect(t(text)).not.toBe(text);
     const { text, action } = line({ count: 2, hours: 26, names: 'Ana kasa' });
     expect(text).toMatch(/26.*2|2.*26/);
