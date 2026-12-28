@@ -9,6 +9,7 @@ import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
+import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { setTimeout as bekle } from 'node:timers/promises';
 import { promisify } from 'node:util';
@@ -41,6 +42,11 @@ const anahtar = (ad) => {
 };
 const sahip = anahtar('owner'), uygulama = anahtar('app');
 const adres = `@${HOST}:${DB}/postgres`;
+/** Menü okumada GPT-4.1 mini 4 kredi sayılır; 12-25 arası orta fiyattır. */
+const ortaFiyatli = (model) => {
+  const k = createRequire(import.meta.url)(join(kok, 'apps/api/dist/platform/ai-prices.js')).suggestedCredits(model)?.extract;
+  return k >= 12 && k <= 25;
+};
 const ai = BOS ? yapayZeka(process.env.ROOF_AI_ANAHTAR) : null;
 const temel = {
   HOME: process.env.HOME, PATH: '/usr/bin:/bin:/usr/sbin:/sbin', TMPDIR: process.env.TMPDIR,
@@ -119,7 +125,7 @@ async function basla() {
   await kosGunluk(process.execPath, [join(kok, 'node_modules/prisma/build/index.js'), 'migrate', 'deploy'], o);
   await kosGunluk(process.execPath, ['scripts/apply-app-role.js'], o);
   if (BOS) {
-    const modeller = ai ? await modelListesi(ai) : [];
+    const modeller = ai ? await modelListesi(ai, ortaFiyatli) : [];
     const db = new pg.Client({ connectionString: env.DATABASE_URL });
     await db.connect();
     try { await db.query('UPDATE platform_ai_settings SET offers=$1::jsonb WHERE NOT managed', [JSON.stringify(modeller)]); } finally { await db.end(); }

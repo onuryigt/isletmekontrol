@@ -7,7 +7,8 @@ const SAGLAYICILAR = [
   ['openai', 'OpenAI', /^sk-(?!ant-)[a-zA-Z0-9_-]{20,240}$/, null],
   ['gemini', 'Gemini', /^(?:AIza|AQ\.)[a-zA-Z0-9_-]{20,240}$/, [['gemini-3.5-flash', 'Gemini 3.5 Flash'], ['gemini-3.1-pro-preview', 'Gemini 3.1 Pro (önizleme)']]],
 ];
-const KREDI = { guide: [1, 3], extract: [4, 10] };
+// Ücret kullanıcının kendi sağlayıcı hesabından gider; uygulama kredisi kalabalık menüyü yarıda kesmesin.
+const ISLEM = ['guide', 'extract'];
 
 /** @returns {{ ad: string, env: Record<string, string>, modeller: object[] } | null} */
 export function yapayZeka(anahtar) {
@@ -17,8 +18,8 @@ export function yapayZeka(anahtar) {
   return {
     ad,
     env: { AI_DRIVER: id, AI_API_KEY: anahtar, POS_ONBOARDING_AI_ENABLED: 'true' },
-    modeller: modeller ? Object.entries(KREDI).flatMap(([feature, kredi]) =>
-      modeller.map(([model, label], i) => ({ id: model, feature, label, credits: kredi[i], enabled: true, provider: id }))) : [],
+    modeller: modeller ? ISLEM.flatMap((feature) =>
+      modeller.map(([model, label]) => ({ id: model, feature, label, credits: 1, enabled: true, provider: id }))) : [],
   };
 }
 
@@ -50,9 +51,10 @@ const GORSEL = [['low', 'Taslak', 8], ['medium', 'Standart', 24], ['high', 'Yük
 
 /**
  * Anahtarın eriştiği modeller, kurulum asistanının seçim listesi olarak. Okunamazsa sabit liste kalır.
+ * @param {(model: string) => boolean} ortaFiyatli
  * @returns {Promise<object[]>}
  */
-export async function modelListesi(ai, getir = fetch) {
+export async function modelListesi(ai, ortaFiyatli = () => false, getir = fetch) {
   const id = ai.env.AI_DRIVER;
   try {
     const [adres, headers] = LISTE[id].istek(ai.env.AI_API_KEY);
@@ -60,8 +62,11 @@ export async function modelListesi(ai, getir = fetch) {
     if (!r.ok) return ai.modeller;
     const modeller = LISTE[id].oku(await r.json()).filter(([m]) => /^[a-zA-Z0-9_.-]{1,64}$/.test(m)).slice(0, EN_COK);
     if (!modeller.length) return ai.modeller;
-    return Object.entries(KREDI).flatMap(([feature, [ucuz, pahali]]) => modeller.map(([model, label]) => (
-      { id: model, feature, label: String(label).slice(0, 80), credits: UCUZ.test(model) ? ucuz : pahali, enabled: true, provider: id })))
+    // Ekran ilk modeli hazır seçer: en yeni, orta fiyatlı olan. Pahalısını kişi kendi seçer.
+    const ilk = modeller.findIndex(([m]) => ortaFiyatli(m));
+    if (ilk > 0) modeller.unshift(...modeller.splice(ilk, 1));
+    return ISLEM.flatMap((feature) => modeller.map(([model, label]) => (
+      { id: model, feature, label: String(label).slice(0, 80), credits: 1, enabled: true, provider: id })))
       .concat(id === 'openai' ? GORSEL : []);
   } catch { return ai.modeller; }
 }

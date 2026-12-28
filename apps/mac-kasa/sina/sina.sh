@@ -21,6 +21,8 @@ for a in Roof-POS Sanal-Yazici; do
   cp -R "/tmp/$a/"*.app /Applications/; hdiutil detach -quiet "/tmp/$a"
 done
 codesign --verify --deep --strict "/Applications/Roof POS.app"
+# Menü bağlantısındaki görselleri küçülten kitaplık paketteki Node ile çalışıyor.
+(cd "/Applications/Roof POS.app/Contents/Resources/sunucu/apps/api" && ../../node -e "const s=require('sharp');s({create:{width:9,height:9,channels:3,background:'red'}}).webp().toBuffer().then(b=>s(b).jpeg().toBuffer()).then(b=>console.log('SHARP_TAMAM',b.length))")
 
 # Türkçe, büyük yazı, ters bant, QR ve barkod içeren deneme sayfası.
 node --input-type=module -e "import{encodeDocument,testPage}from'./apps/kasa-ajani/src/yazdirma/escpos.js';import{writeFileSync}from'node:fs';writeFileSync('/tmp/d.bin',encodeDocument(testPage('Mutfak',48),{columns:48}))"

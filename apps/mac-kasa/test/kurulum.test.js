@@ -43,14 +43,14 @@ it('seçim listesi anahtarın eriştiği metin modellerinden gelir', async () =>
   const ver = (v, ok = true) => async () => ({ ok, json: async () => v });
   const openai = yapayZeka('sk-proj-' + uzun);
   const data = ['gpt-3.5-turbo', 'gpt-4', 'gpt-4-turbo', 'gpt-4.1', 'gpt-4o-audio-preview', 'gpt-5', 'gpt-5-2025-08-07', 'gpt-5-mini', 'gpt-5-pro', 'gpt-image-1.5', 'text-embedding-3-small', 'o4-mini', 'gpt-6.3-astra'].map((id, created) => ({ id, created }));
-  const l = await modelListesi(openai, ver({ data }));
-  assert.deepEqual(l.filter((m) => m.feature === 'extract').map((m) => [m.id, m.credits]), [['gpt-6.3-astra', 10], ['o4-mini', 4], ['gpt-5-mini', 4], ['gpt-5', 10], ['gpt-4.1', 10]]);
+  const l = await modelListesi(openai, (m) => m === 'gpt-5', ver({ data }));
+  assert.deepEqual(l.filter((m) => m.feature === 'extract').map((m) => [m.id, m.credits]), [['gpt-5', 1], ['gpt-6.3-astra', 1], ['o4-mini', 1], ['gpt-5-mini', 1], ['gpt-4.1', 1]]);
   assert.equal(l.filter((m) => m.feature === 'style').length, 3);
-  assert.deepEqual(l.slice(0, 3).map((m) => m.label), ['GPT-6.3 Astra', 'o4 mini', 'GPT-5 mini']);
+  assert.deepEqual(l.slice(0, 3).map((m) => m.label), ['GPT-5', 'GPT-6.3 Astra', 'o4 mini']);
   assert.equal(new Set(l.map((m) => m.feature + m.id)).size, l.length);
-  const gemini = await modelListesi(yapayZeka('AIza' + uzun), ver({ models: ['gemini-3.1-pro', 'gemini-3.5-flash', 'gemini-3-flash-image'].map((n) => ({ name: 'models/' + n, displayName: n, supportedGenerationMethods: ['generateContent'] })) }));
+  const gemini = await modelListesi(yapayZeka('AIza' + uzun), undefined, ver({ models: ['gemini-3.1-pro', 'gemini-3.5-flash', 'gemini-3-flash-image'].map((n) => ({ name: 'models/' + n, displayName: n, supportedGenerationMethods: ['generateContent'] })) }));
   assert.deepEqual(gemini.filter((m) => m.feature === 'guide').map((m) => m.id), ['gemini-3.5-flash', 'gemini-3.1-pro']);
   // Reddedilen anahtar ya da kapalı internet: sabit liste.
-  assert.equal(await modelListesi(openai, ver({}, false)), openai.modeller);
-  assert.equal(await modelListesi(openai, async () => { throw Error('ağ'); }), openai.modeller);
+  assert.equal(await modelListesi(openai, undefined, ver({}, false)), openai.modeller);
+  assert.equal(await modelListesi(openai, undefined, async () => { throw Error('ağ'); }), openai.modeller);
 });
