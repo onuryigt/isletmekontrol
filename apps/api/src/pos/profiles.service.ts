@@ -29,7 +29,7 @@ export function parseLayer(raw: unknown, target: 'business' | 'profile' | 'termi
     if (target !== 'terminal' && 'marketplaceWatch' in layer) throw new SettingsError(tmsg('Yemek platformu eşitlemesi yalnız terminale özel ayarlardan değiştirilebilir.'));
     if (target !== 'business' && Object.keys(layer).some(isBusinessOnly)) throw new SettingsError(tmsg('Bu ayar yalnız işletme genelinde değiştirilebilir.'));
     if (layer.mobileTipDefault != null && !mobileTipValues({ ...DEFAULT_SETTINGS, ...layer }).includes(layer.mobileTipDefault)) throw new SettingsError(tmsg('Varsayılan bahşiş seçeneklerden biri olmalı.'));
-    if (layer.topUpDefault != null && !layer.topUpAmounts?.includes(layer.topUpDefault)) throw new SettingsError(tmsg('Varsayılan yükleme tutarı listedekilerden biri olmalı.'));
+    if (layer.topUpDefault != null && !(layer.topUpAmounts ?? DEFAULT_SETTINGS.topUpAmounts).includes(layer.topUpDefault)) throw new SettingsError(tmsg('Varsayılan yükleme tutarı listedekilerden biri olmalı.'));
     return layer;
   } catch (e) {
     if (e instanceof SettingsError) throw bad('POS_SETTINGS_INVALID', e.message);
@@ -184,7 +184,7 @@ export class PosProfilesService {
         const saved = readLayer(before?.settings);
         for (const k of [...MOBILE_TIP_KEYS, ...TOP_UP_KEYS, 'payButtons'] as const) if (!(k in dto.settings!) && saved[k] !== undefined) Object.assign(settings, { [k]: saved[k] });
         if (!('mobileTipDefault' in dto.settings!) && settings.mobileTipDefault != null && !mobileTipValues({ ...DEFAULT_SETTINGS, ...settings }).includes(settings.mobileTipDefault)) delete settings.mobileTipDefault;
-        if (!('topUpDefault' in dto.settings!) && settings.topUpDefault != null && !settings.topUpAmounts?.includes(settings.topUpDefault)) delete settings.topUpDefault;
+        if (!('topUpDefault' in dto.settings!) && settings.topUpDefault != null && !(settings.topUpAmounts ?? DEFAULT_SETTINGS.topUpAmounts).includes(settings.topUpDefault)) delete settings.topUpDefault;
       }
       const data = {
         ...(settings !== undefined ? { settings: settings as Prisma.InputJsonValue } : {}),

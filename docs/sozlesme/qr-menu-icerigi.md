@@ -97,7 +97,7 @@ Son üç yeni alanı göndermeyen ekran kayıtlı değeri silmez; `null` kaldır
 
 | Alan | Değer |
 |---|---|
-| `topUpAmounts` | Hazır tutarlar, kuruş; en çok 6, küçükten büyüğe döner |
+| `topUpAmounts` | Hazır tutarlar, kuruş; en çok 6, küçükten büyüğe döner. Ayar yapılmamışsa bugünkü 100, 250 ve 500 TL; boş liste hiç düğme göstermez |
 | `topUpDefault` | Önceden seçili tutar; listeden biri olmalı, `null` seçimsiz |
 
 Göndermeyen ekran kayıtlı değeri silmez, `null` kaldırır. Listeden çıkan varsayılan kendiliğinden düşer.

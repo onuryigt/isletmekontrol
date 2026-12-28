@@ -235,7 +235,7 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   mobileTipKind: 'PERCENT',
   mobileTipAmounts: [],
   mobileTipDefault: null,
-  topUpAmounts: [],
+  topUpAmounts: [10_000, 25_000, 50_000],
   topUpDefault: null,
   breakQr: true,
   tipsEnabled: true,
@@ -467,7 +467,7 @@ export type SettingSource = 'default' | 'business' | 'profile' | 'terminal';
 
 /** Katmanları birleştirir; her anahtarın hangi katmandan geldiği de döner. */
 export function effectiveSettings(layers: { business?: unknown; profile?: unknown; terminal?: unknown }) {
-  const values: PosSettingsValues = { ...DEFAULT_SETTINGS, colorRules: [...DEFAULT_SETTINGS.colorRules], tipPresets: [...DEFAULT_SETTINGS.tipPresets], mobileTipAmounts: [], topUpAmounts: [], openingPresets: [], areaIds: [], orderTypes: [], payButtons: [] };
+  const values: PosSettingsValues = { ...DEFAULT_SETTINGS, colorRules: [...DEFAULT_SETTINGS.colorRules], tipPresets: [...DEFAULT_SETTINGS.tipPresets], mobileTipAmounts: [], topUpAmounts: [...DEFAULT_SETTINGS.topUpAmounts], openingPresets: [], areaIds: [], orderTypes: [], payButtons: [] };
   const source = Object.fromEntries(SETTING_KEYS.map((k) => [k, 'default'])) as Record<SettingKey, SettingSource>;
   for (const name of ['business', 'profile', 'terminal'] as const) {
     const layer = readLayer(layers[name]);

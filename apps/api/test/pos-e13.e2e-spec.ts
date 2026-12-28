@@ -245,7 +245,10 @@ describe('Kasada sadakat, cari ve personel alımı', () => {
     const put = async (settings: object, status = 200) => (await api(a).put('/pos/settings').send({ businessId: a.businessId, settings }).expect(status)).body;
     const party = (await pos().post('/pos/accounts').send({ name: 'Hazır', surname: 'Tutar', phone: '0000000001' }).expect(200)).body;
     const options = async () => (await pos().get('/pos/accounts/' + party.id).expect(200)).body.account.topUpOptions;
-    expect(await options()).toEqual({ amounts: [], default: null });
+    // Ayar yapılmamışken kasadaki bugünkü kısayollar.
+    expect(await options()).toEqual({ amounts: [10000, 25000, 50000], default: null });
+    await put({ topUpDefault: 25000 });
+    expect(await options()).toEqual({ amounts: [10000, 25000, 50000], default: 25000 });
     expect((await put({ topUpAmounts: [50000, 10000, 10000], topUpDefault: 50000 })).keys).toContain('topUpAmounts');
     expect(await options()).toEqual({ amounts: [10000, 50000], default: 50000 });
     // Tam listeyi bu alanlar olmadan yollayan ekran kayıtlı tutarları bozmaz.
@@ -258,7 +261,9 @@ describe('Kasada sadakat, cari ve personel alımı', () => {
     await api(a).post('/pos/terminal-profiles').send({ businessId: a.businessId, name: 'Dar', role: 'CASHIER', settings: { topUpAmounts: [100] } }).expect(400);
     // Hazır tutar kolaylıktır; başka tutar yine istenebilir.
     expect((await pos().post('/pos/accounts/' + party.id + '/top-up').send({ amount: 12345 }).expect(200)).body.amount).toBe(12345);
-    await put({ topUpAmounts: null, topUpDefault: null });
+    await put({ topUpAmounts: [] });
     expect(await options()).toEqual({ amounts: [], default: null });
+    await put({ topUpAmounts: null, topUpDefault: null });
+    expect(await options()).toEqual({ amounts: [10000, 25000, 50000], default: null });
   });
 });
