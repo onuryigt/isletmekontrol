@@ -3,9 +3,20 @@ import { Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, Dia
 import { useId, useState } from 'react';
 
 import { ErrorAlert } from '../../../components/common';
-import { t } from '../../../i18n';
-import { AI_INVALIDATE, type AiCategory, type AiConnection, type AiWriteTool, CATEGORY_LABEL } from '../../../lib/ai';
+import { t, tx } from '../../../i18n';
+import { AI_INVALIDATE, type AiCategory, type AiConnection, type AiWriteTool, CATEGORY_LABEL, type WriteKind } from '../../../lib/ai';
 import { useAccountMutation } from '../../../lib/queries';
+
+/** Sunucudaki açıklama asistana yazılmıştır (alan adları, biçimler); kişiye bunlar gösterilir. */
+const TOOL_HELP: Partial<Record<WriteKind, string>> = {
+  INVOICE_DRAFT: tx('Alış ya da satış faturasını taslak kaydeder; cari bakiye ve stok değişmez.'),
+  COLLECTION_DRAFT: tx('Alınan ödemeyi taslak kaydeder; cari bakiye ve kasa değişmez.'),
+  PARTY_CREATE: tx('Yeni müşteri ya da tedarikçi kartı önerir.'),
+  PARTY_UPDATE: tx('Müşteri ya da tedarikçi kartında değişiklik önerir.'),
+  SHIFT_DRAFT: tx('Taslak vardiya planına vardiya ekler; personele duyurulmaz.'),
+  LINE_MATCH: tx('Faturadaki ürün adını stok kartına bağlayan kuralı önerir.'),
+  STOCK_ITEM: tx('Eksik stok kartını önerir; miktar ve maliyet yazmaz.'),
+};
 
 export interface CategoryPick { all: boolean; cats: AiCategory[] }
 export const NO_CATEGORY: CategoryPick = { all: false, cats: [] };
@@ -44,7 +55,7 @@ export function WriteToolChoice({ tools, value, onChange }: { tools: AiWriteTool
               <Checkbox checked={value.includes(w.name)} slotProps={{ input: { 'aria-describedby': id + w.name } }}
                 onChange={(e) => onChange(e.target.checked ? [...value, w.name] : value.filter((x) => x !== w.name))} />} />
             <Typography id={id + w.name} variant="caption" component="div" color="text.secondary" sx={{ pl: 4 }}>
-              {w.description} {w.needsApproval ? t('Panelde onayınızı bekler.') : t('Yalnız taslak yazar.')}
+              {TOOL_HELP[w.kind] ? t(TOOL_HELP[w.kind]!) : w.description} {w.needsApproval ? t('Panelde onayınızı bekler.') : t('Yalnız taslak yazar.')}
             </Typography>
           </Box>
         ))}

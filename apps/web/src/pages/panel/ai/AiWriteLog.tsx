@@ -204,7 +204,7 @@ export function AiWriteLog() {
                     {all ? ` · ${a.personName}` : ''}
                   </TableCell>
                   <TableCell>{a.kindLabel}</TableCell>
-                  <TableCell>
+                  <TableCell sx={{ minWidth: 260 }}>
                     <Typography variant="body2">{a.summary}</Typography>
                     <Details a={a} />
                     {a.error && (

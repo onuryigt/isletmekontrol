@@ -11,7 +11,7 @@ const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
 const withAi = (a: MyAccess): MyAccess => ({ ...a, permissions: { ...a.permissions, AI_USE: 'ACCOUNT', AI_MANAGE: 'ACCOUNT' } });
 const writeTools = [
   { name: 'fatura_taslagi_yaz', title: 'Fatura taslağı yaz', description: 'Taslak açar.', kind: 'INVOICE_DRAFT' as const, needsApproval: false },
-  { name: 'stok_kalemi_oner', title: 'Yeni stok kartı öner', description: 'Kart önerir.', kind: 'STOCK_ITEM' as const, needsApproval: true },
+  { name: 'stok_kalemi_oner', title: 'Yeni stok kartı öner', description: 'Önce kayit_ara ile bakın.', kind: 'STOCK_ITEM' as const, needsApproval: true },
 ];
 const overview = (canConnect = true): AiOverview => ({
   greeting: 'Günaydın', driver: 'fake', providerAvailable: true, canManage: true,
@@ -66,6 +66,9 @@ describe('dış asistan izinleri', () => {
     await userEvent.click(dialog.getByRole('checkbox', { name: 'Personel' }));
     await userEvent.click(dialog.getByRole('checkbox', { name: 'Bütün gruplar' }));
     expect(dialog.getByRole('checkbox', { name: 'Personel' })).toBeDisabled();
+    // Sunucudaki açıklama asistana yazılmıştır; kişi sade olanı görür.
+    expect(screen.queryByText(/kayit_ara/)).toBeNull();
+    expect(screen.getByText(/Eksik stok kartını önerir/)).toBeInTheDocument();
     await userEvent.click(dialog.getByRole('checkbox', { name: 'Yeni stok kartı öner' }));
     await userEvent.click(create);
     await waitFor(() => expect(api.find('POST', '/ai/connections')).toHaveLength(1));
