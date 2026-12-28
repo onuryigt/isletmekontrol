@@ -1,4 +1,4 @@
-/** Personel kartı › Hesap: kişinin açık oturumları ve telefonunu hesaba bağlama. */
+/** Personel kartı › Hesap: kişinin açık oturumları, telefonunu bağlama ve paneli onun gözünden görme. */
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, List, ListItem, ListItemText, Stack, Typography } from '@mui/material';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
@@ -7,9 +7,10 @@ import { ConfirmDialog, ErrorAlert, Loading } from '../../../components/common';
 import { SectionCard } from '../../../components/ui';
 import { t } from '../../../i18n';
 import { fmtDateTime, timeOf } from '../../../lib/format';
-import { type MemberSession, notManageable, type PhoneLinkCreated, useMemberPhoneLink, useMemberSessions } from '../../../lib/memberAccess';
+import { type MemberSession, type MemberView, notManageable, type PhoneLinkCreated, useMemberPhoneLink, useMemberSessions } from '../../../lib/memberAccess';
 import { PERSON_INVALIDATE } from '../../../lib/personnel';
 import { useAccountMutation } from '../../../lib/queries';
+import { useSession, VIEW_KEY } from '../../../lib/session';
 
 export function MemberSessions({ id, name }: { id: string; name: string }) {
   const q = useMemberSessions(id, true);
@@ -191,5 +192,54 @@ function PhoneLinkDialog({ name, created, status, onClose }: { name: string; cre
         <Button onClick={onClose}>{t('Kapat')}</Button>
       </DialogActions>
     </Dialog>
+  );
+}
+
+/** Paneli personelin gözünden, salt okunur açar. Jeton yalnız yeni sekmenin deposuna yazılır; adrese ve kalıcı depoya girmez. */
+export function MemberViewAs({ id, name }: { id: string; name: string }) {
+  const { api, view } = useSession();
+  // Bu uçlar aynı sürümle geldi: oturum listesi gelmiyorsa sunucu eskidir ya da kişi yönetilemez.
+  const q = useMemberSessions(id, !view);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [blocked, setBlocked] = useState(false);
+  if (view || !q.data) return null;
+  const start = async () => {
+    setError(null);
+    // Açılır pencere engelliyse görüntüleme hiç başlatılmaz.
+    const tab = window.open('about:blank', '_blank');
+    setBlocked(!tab);
+    if (!tab) return;
+    setBusy(true);
+    try {
+      tab.opener = null;
+      tab.sessionStorage.clear();
+      tab.document.title = t('Personelin gözünden gör');
+      const v = await api.post<MemberView>(`/members/${id}/view`, {});
+      tab.sessionStorage.setItem(VIEW_KEY, JSON.stringify({ token: v.viewToken, accountId: v.accountId, accountName: v.fullName, memberName: v.fullName, expiresAt: v.expiresAt, sessionId: v.viewSessionId }));
+      tab.location.replace('/panel');
+    } catch (e) {
+      tab.close();
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <SectionCard
+      title={t('Personelin gözünden gör')}
+      subtitle={t('Paneli {ad} hangi sayfaları görüyorsa öyle açar. Yeni sekmede 15 dakika sürer, hiçbir şey değiştirilemez.', { ad: name })}
+      action={
+        <Button sx={{ minHeight: 48 }} disabled={busy} onClick={() => void start()}>
+          {t('Yeni sekmede aç')}
+        </Button>
+      }
+    >
+      {blocked && <Alert severity="warning">{t('Yeni sekme engellendi. Bu site için açılır pencerelere izin verip yeniden deneyin.')}</Alert>}
+      <ErrorAlert error={error} />
+      <Typography variant="body2" color="text.secondary">
+        {t('Kişinin mesajları, izin ve prim kayıtları gibi özel sayfaları kapalıdır. Görüntüleme işlem geçmişine yazılır.')}
+      </Typography>
+    </SectionCard>
   );
 }

@@ -20,12 +20,13 @@ import { INSPECTION_ANY, INSPECTION_REPORT } from './lib/inspections';
 import { COUNT_READERS, RECIPE_READERS, SALE_DEDUCTION_READERS, TRANSFER_READERS } from './lib/stock2';
 import { REQUEST_READERS } from './lib/stockRequests';
 import { can, canAny, homePath, isManager, isOwner, PermissionKey } from './lib/permissions';
-import { useAccess, useSession } from './lib/session';
+import { useAccess, useSession, VIEW_ENDED_PATH } from './lib/session';
 import { roofShortcut } from './lib/roofShortcuts';
 import { TanitimSayfasi } from './lib/tanitimSitesi';
 import { adminPath, customerSiteUrl, isStaffSite, moduleTarget, LEGACY_ADMIN_BASE, STAFF_ADMIN_BASE, staffAdminUrl } from './lib/staffSite';
 import { AcceptInvitePage } from './pages/auth/AcceptInvitePage';
 import { PhoneLinkPage } from './pages/auth/PhoneLinkPage';
+import { ViewEndedPage } from './pages/auth/ViewEndedPage';
 import { AccountPickerPage } from './pages/auth/AccountPickerPage';
 import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage';
 import { LoginPage } from './pages/auth/LoginPage';
@@ -580,6 +581,7 @@ export function AppRoutes() {
         <Route path="/sifre-yenile" element={<ResetPasswordPage />} />
         <Route path="/davet" element={<AcceptInvitePage />} />
         <Route path="/m/baglan" element={<PhoneLinkPage />} />
+        <Route path={VIEW_ENDED_PATH} element={<ViewEndedPage />} />
         <Route path="/mutabakat/:token" element={<MutabakatAnswerPage />} />
         <Route path="/itiraz/:token" element={<ItirazAnswerPage />} />
         <Route path="/eposta-dogrula" element={<VerifyEmailPage />} />

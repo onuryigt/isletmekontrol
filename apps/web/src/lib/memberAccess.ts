@@ -55,3 +55,12 @@ function useMemberQuery<T>(name: string, id: string, path: string, enabled: bool
 export const useMemberSessions = (id: string, enabled: boolean) => useMemberQuery<{ items: MemberSession[] }>('member-sessions', id, 'sessions', enabled);
 /** QR ekranda açıkken durum birkaç saniyede bir sorulur. */
 export const useMemberPhoneLink = (id: string, enabled: boolean, watching: boolean) => useMemberQuery<PhoneLinkStatus>('member-phone-link', id, 'phone-link', enabled, watching ? 4000 : undefined);
+
+export interface MemberView {
+  viewToken: string;
+  viewSessionId: string;
+  accountId: string;
+  membershipId: string;
+  fullName: string;
+  expiresAt: string;
+}

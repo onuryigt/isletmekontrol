@@ -27,6 +27,8 @@ const DEVICE_KEY = 'ik.device';
 const ACCOUNT_KEY = 'ik.account';
 /** Destek ekibinin salt okunur görüntüleme oturumu: yalnızca o sekmede (sessionStorage). */
 export const VIEW_KEY = 'ik.view';
+/** Personelin gözünden bakış bitince açılan sayfa; yöneticinin kendi oturumuna dokunulmaz. */
+export const VIEW_ENDED_PATH = '/goruntuleme-bitti';
 
 export interface PlatformViewState {
   token: string;
@@ -34,6 +36,8 @@ export interface PlatformViewState {
   accountName: string;
   expiresAt: string;
   sessionId: string;
+  /** Yönetici bir personelin gözünden bakıyorsa o kişinin adı; destek ekibinin görüntülemesinde yoktur. */
+  memberName?: string;
 }
 
 /** Bu sekmede açık, süresi dolmamış görüntüleme. */
@@ -148,8 +152,8 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
   const leaveView = useCallback(() => {
     clearView();
     qc.clear();
-    window.location.assign(adminPath());
-  }, [qc]);
+    window.location.assign(view?.memberName ? VIEW_ENDED_PATH : adminPath());
+  }, [qc, view]);
 
   /** Yalnız bu cihazdaki oturumu siler (sunucu 401 dediğinde de kullanılır). */
   const clearLocal = useCallback((memoryOnly = false) => {
@@ -487,12 +491,12 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
 
   const endView = useCallback(async () => {
     try {
-      await api.post('/platform-view/end', {});
+      await api.post(view?.memberName ? '/member-view/end' : '/platform-view/end', {});
     } catch {
       // Süresi zaten dolmuş olabilir.
     }
     leaveView();
-  }, [api, leaveView]);
+  }, [api, view, leaveView]);
 
   const version = sessionVersion.current;
   const owner = me.data?.user?.id;

@@ -36,7 +36,7 @@ import { retryIfBusy } from '../../../lib/pinBusy';
 import { MemberDialog } from '../PeopleDialogs';
 import { WageDialog } from '../WageDialog';
 import { PosPinSection } from '../pos/PosPinSection';
-import { MemberPhoneLink, MemberSessions } from './MemberSignIn';
+import { MemberPhoneLink, MemberSessions, MemberViewAs } from './MemberSignIn';
 import { OpenWork, useDepartureCheck } from './OpenWork';
 import { Fact, FactGrid, type PersonTabProps } from './parts';
 import { t } from '../../../i18n';
@@ -87,6 +87,7 @@ export function AccountTab({ id, card }: PersonTabProps) {
       {/* Oturumlar ve telefona bağlama; yönetilemeyen kişide ve eski sunucuda bölüm çizilmez. */}
       {can(access, 'MEMBER_MANAGE') && !p.self && p.state === 'ACTIVE' && <MemberPhoneLink key={'MemberPhoneLink-' + id} id={id} name={p.user.fullName} />}
       {can(access, 'MEMBER_MANAGE') && !p.self && p.loginType !== 'TILL' && p.state !== 'DEPARTED' && <MemberSessions key={'MemberSessions-' + id} id={id} name={p.user.fullName} />}
+      {can(access, 'MEMBER_MANAGE') && !p.self && p.loginType !== 'TILL' && p.state === 'ACTIVE' && <MemberViewAs key={'MemberViewAs-' + id} id={id} name={p.user.fullName} />}
 
       {can(access, 'PAYROLL_VIEW') && p.state !== 'DEPARTED' && (
         <SectionCard title={t('Ücret')} subtitle={t('Saatlik ya da aylık ücret ve geçerlilik tarihleri.')} action={<Button onClick={() => setDialog('wage')}>{t('Ücreti aç')}</Button>}>

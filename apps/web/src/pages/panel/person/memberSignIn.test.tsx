@@ -1,10 +1,11 @@
 /** Yönetici kişi kartından oturum kapatır ve telefon bağlar: docs/sozlesme/yonetici-oturum-yonetimi.md 1 ve 3. */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { MyAccess } from '../../../api/types';
 import { reply, ownerAccess } from '../../../test/fakeApi';
+import { VIEW_KEY } from '../../../lib/session';
 import { detailRoutes, ID, signedIn } from '../../../test/personnelFixtures';
 import { renderApp } from '../../../test/render';
 
@@ -63,4 +64,38 @@ describe('kişi kartı: oturumlar ve telefona bağlama', () => {
     expect(await within(dialog).findByText('Telefon bağlandı.', {}, { timeout: 6000 })).toBeInTheDocument();
     expect(within(dialog).queryByRole('img')).not.toBeInTheDocument();
   }, 12_000);
+});
+
+describe('personelin gözünden görme', () => {
+  afterEach(() => { vi.restoreAllMocks(); sessionStorage.clear(); });
+  const VIEW = { viewToken: 'bakis', viewSessionId: 'vs', accountId: 'a', membershipId: ID, fullName: 'Ali Garson', expiresAt: new Date(Date.now() + 9e5).toISOString() };
+
+  it('jeton yalnız yeni sekmeye yazılır; sekme engellenirse görüntüleme başlatılmaz', async () => {
+    const user = userEvent.setup();
+    const tab = { opener: {}, sessionStorage: { clear: vi.fn(), setItem: vi.fn() }, document: { title: '' }, location: { replace: vi.fn() }, close: vi.fn() };
+    const opened = vi.spyOn(window, 'open').mockReturnValueOnce(null).mockReturnValue(tab as unknown as Window);
+    const { api } = open({ [`GET ${PATH}/sessions`]: { items: [] }, [`GET ${PATH}/phone-link`]: { mode: 'LOGIN', link: null }, [`POST ${PATH}/view`]: VIEW });
+    const button = await within(await screen.findByRole('region', { name: 'Personelin gözünden gör' })).findByRole('button', { name: 'Yeni sekmede aç' });
+    await user.click(button);
+    expect(await screen.findByText(/Yeni sekme engellendi/)).toBeInTheDocument();
+    expect(api.find('POST', `${PATH}/view`)).toHaveLength(0);
+    await user.click(button);
+    await waitFor(() => expect(tab.location.replace).toHaveBeenCalledWith('/panel'));
+    expect(opened).toHaveBeenLastCalledWith('about:blank', '_blank');
+    expect(JSON.parse(tab.sessionStorage.setItem.mock.calls[0][1])).toMatchObject({ token: 'bakis', memberName: 'Ali Garson' });
+    expect(JSON.stringify(localStorage)).not.toContain('bakis');
+    expect(localStorage.getItem('ik.token')).toBe('tok');
+  });
+
+  it('şerit kişinin adını yazar; bitirme kendi ucuna gider', async () => {
+    sessionStorage.setItem(VIEW_KEY, JSON.stringify({ token: 'bakis', accountId: signedIn.accountId, accountName: 'Ali Garson', memberName: 'Ali Garson', expiresAt: VIEW.expiresAt, sessionId: 'vs' }));
+    const { api } = open({ 'POST /member-view/end': { endedAt: '2026-12-28T00:00:00Z' } });
+    const strip = await screen.findByRole('region', { name: 'Salt okunur görüntüleme' });
+    expect(strip).toHaveTextContent('Paneli Ali Garson gözünden, salt okunur görüyorsunuz.');
+    await userEvent.click(within(strip).getByRole('button', { name: 'Görüntülemeyi bitir' }));
+    await waitFor(() => expect(api.find('POST', '/member-view/end')).toHaveLength(1));
+    expect(api.find('POST', '/platform-view/end')).toHaveLength(0);
+    await waitFor(() => expect(sessionStorage.getItem(VIEW_KEY)).toBeNull());
+    expect(localStorage.getItem('ik.token')).toBe('tok');
+  });
 });
