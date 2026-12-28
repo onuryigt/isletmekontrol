@@ -17,8 +17,12 @@ export type Member = {
 export type LoyaltyQuote =
   | { canSpend: false; reason: string }
   | { canSpend: true; reason: null; amount: number; maxAmount: number; exact: boolean; points: number; remaining: number; rewards?: { line: number; name: string; amount: number; points: number }[] };
-/** `on`: üye puanını bu siparişte kullanıyor; tutar ve ödül kalemi seçilmediyse sunucu en yükseğini verir. */
-export type Spend = { on: boolean; amount?: number; line?: number };
+/**
+ * `on`: üye puanını bu siparişte kullanıyor. `seen`: seçerken gördüğü tutar; hesap başka tutar verirse seçim kalkar,
+ * görülmeyen tutar gönderilmez. Tutar ve ödül kalemi seçilmediyse sunucu en yükseğini verir.
+ * `draft`: yazılıp uygulanmamış tutar; dururken sipariş gönderilmez.
+ */
+export type Spend = { on: boolean; seen?: number; amount?: number; line?: number; draft?: string };
 type Way = 'sms' | 'card';
 
 /** Kod yeniden istenene kadar kalan saniye. */
@@ -106,7 +110,8 @@ const REASON: Record<string, string> = {
 export function MemberBox({ member, loyalty, spend, busy, canVerify, onSpend, onVerify, onLeave }: {
   member: Member; loyalty?: LoyaltyQuote; spend: Spend; busy: boolean; canVerify: boolean; onSpend(s: Spend): void; onVerify(): void; onLeave(): void;
 }) {
-  const [text, setText] = useState('');
+  const text = spend.draft ?? '';
+  const setText = (draft: string) => onSpend({ ...spend, draft });
   const { type, discountRateBp } = member.program;
   const offer = loyalty?.canSpend ? loyalty : undefined;
   const tl = parseTl(text);
@@ -118,12 +123,13 @@ export function MemberBox({ member, loyalty, spend, busy, canVerify, onSpend, on
   return <section className="stack rule" aria-label="Üyelik">
     <div className="row spread"><strong>{member.name}{type === 'DISCOUNT' ? discountRateBp ? ` · ${pctOfBp(discountRateBp)} üye indirimi` : '' : ' · ' + balanceLabel(type, member.balance)}</strong>
       <button type="button" disabled={busy} onClick={onLeave}>Üyelikten çık</button></div>
-    {offer && <label><input type="checkbox" checked={spend.on} disabled={busy} onChange={(e) => onSpend({ ...spend, on: e.target.checked })} /> {label} · −{fmtMoney(offer.amount)}</label>}
+    {offer && <label><input type="checkbox" checked={spend.on} disabled={busy} onChange={(e) => onSpend(e.target.checked ? { on: true, seen: offer.amount } : { on: false })} /> {label} · −{fmtMoney(offer.amount)}</label>}
     {offer && spend.on && (offer.rewards?.length ?? 0) > 1 && <div className="row" role="radiogroup" aria-label="Ödül seçin">{offer.rewards!.map((r) => <label key={r.line}>
-      <input type="radio" name="kiosk-reward" checked={r.line === (spend.line ?? offer.rewards![0].line)} disabled={busy} onChange={() => onSpend({ on: true, line: r.line })} /> {r.name} · −{fmtMoney(r.amount)}</label>)}</div>}
+      <input type="radio" name="kiosk-reward" checked={r.line === (spend.line ?? offer.rewards![0].line)} disabled={busy} onChange={() => onSpend({ on: true, line: r.line, seen: r.amount })} /> {r.name} · −{fmtMoney(r.amount)}</label>)}</div>}
     {offer && spend.on && !offer.exact && <div className="row">
       <NoteKeyboard value={text} onChange={setText} label="Kullanılacak tutar (TL)" maxLength={9}><label>Kullanılacak tutar (TL)<input autoComplete="off" inputMode="decimal" maxLength={9} value={text} aria-invalid={bad} placeholder={'En çok ' + fmtMoney(offer.maxAmount)} onChange={(e) => setText(e.target.value)} /></label></NoteKeyboard>
-      <button type="button" disabled={busy || bad || !text} onClick={() => { onSpend({ on: true, amount: wanted! }); setText(''); }}>Tutarı uygula</button></div>}
+      <button type="button" disabled={busy || bad || !text} onClick={() => onSpend({ on: true, amount: wanted!, seen: wanted! })}>Tutarı uygula</button></div>}
+    {offer && spend.on && text && <small role="status">{bad ? `En çok ${fmtMoney(offer.maxAmount)} kullanabilirsiniz. Tutarı düzeltin ya da silin.` : 'Yazdığınız tutarı uygulayın ya da silin.'}</small>}
     {offer && spend.on && <strong>Kasada ödenecek · {fmtMoney(offer.remaining)}</strong>}
     {reason && <small>{reason}</small>}
     {canVerify && loyalty && !loyalty.canSpend && loyalty.reason === 'SMS_REQUIRED' && <button type="button" disabled={busy} onClick={onVerify}>Telefonumu doğrula</button>}

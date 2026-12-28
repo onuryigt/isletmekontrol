@@ -180,6 +180,12 @@ describe('POS-2b seçenek ekleri', () => {
     expect(await extra(r)).toEqual([1_500, 1_500]);
     expect(await priceOf(await send({ optionName: 'Rende cheddar', itemIds: [ids.kofte] }))).toBe(0);
     expect(await priceOf(await send({ optionName: 'Dilim cheddar', priceDelta: 0, itemIds: [ids.kofte] }))).toBe(0);
+    // Burger'in reçetesinde eski ek fiyat duruyor: fiyatsız miktar güncellemesi onu ortak fiyatla ezmez.
+    expect(await extra(r)).toEqual([0, 1_500]);
+    await send({ optionName: 'Dilim cheddar', quantity: 6, itemIds: [ids.burger] });
+    expect(await extra(r)).toEqual([0, 1_500]);
+    await send({ optionName: 'Dilim cheddar', priceDelta: 700, itemIds: [ids.burger] });
+    expect(await extra(r)).toEqual([0, 700]);
     await send({ optionName: 'Rende cheddar', itemIds: [], removeItemIds: [ids.kofte] });
     await send({ optionName: 'Dilim cheddar', itemIds: [], removeItemIds: [ids.kofte, ids.burger] });
   });

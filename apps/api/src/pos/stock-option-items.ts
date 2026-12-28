@@ -145,7 +145,8 @@ async function addTo(
 
   const optionOf = new Map<string, string>();
   for (const o of await tx.stockRecipeOption.findMany({ where: { recipeId: { in: recipeIds }, saleKey: option.saleKey }, orderBy: { createdAt: 'asc' }, select: { id: true, recipeId: true } })) if (!optionOf.has(o.recipeId)) optionOf.set(o.recipeId, o.id);
-  if (optionOf.size) await tx.stockRecipeOption.updateMany({ where: { id: { in: [...optionOf.values()] } }, data: { extraPrice: option.priceDelta } });
+  // Fiyat gönderilmediyse var olan reçetelerin ek fiyatına dokunulmaz.
+  if (optionOf.size && dto.priceDelta !== undefined) await tx.stockRecipeOption.updateMany({ where: { id: { in: [...optionOf.values()] } }, data: { extraPrice: option.priceDelta } });
   const newOptions = recipeIds.filter((r) => !optionOf.has(r)).map((recipeId) => ({ id: randomUUID() as string, accountId, recipeId, groupId: groupOf.get(recipeId)!, name: v.optionName, saleKey: option.saleKey, extraPrice: option.priceDelta }));
   if (newOptions.length) await tx.stockRecipeOption.createMany({ data: newOptions });
   for (const o of newOptions) optionOf.set(o.recipeId, o.id);

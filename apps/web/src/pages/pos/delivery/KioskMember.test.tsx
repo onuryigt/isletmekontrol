@@ -1,6 +1,6 @@
 /** Kioskta üye girişi, puan kullanma ve sonuç ekranı (docs/sozlesme/kioskta-uye.md). */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiError } from '../../../api/client';
 import { GuestMenu, type Menu } from './MobileMenu';
@@ -117,6 +117,103 @@ it('daha az puan kullanılabilir; tutar hesaba gider, sınırı aşan tutar kabu
   expect(k.bodies('/order')[0]).toMatchObject({ loyaltyAmount: 1250 });
 });
 
+describe('seçilen puandan fazlası gönderilmez', () => {
+  /** Sunucu gibi: tutar verilirse onu, verilmezse sepete yeten en yüksek tutarı döner. */
+  const quote = (b: Body) => ({ total: 10000, discount: 0, amounts: [10000], ...(b.member ? { loyalty: spendable(b.loyaltyAmount ? { amount: b.loyaltyAmount, points: b.loyaltyAmount, remaining: 10000 - Number(b.loyaltyAmount) } : {}) } : {}) });
+  async function start(routes = {}) {
+    const k = kiosk({ '/quote': quote, ...routes });
+    render(<GuestMenu menu={menuOf(BOTH)} api={k.api} reset={vi.fn()} />);
+    click('Burger · Sepete ekle');
+    await bySms();
+    return k;
+  }
+  const use = async () => (await box()).findByRole('checkbox', { name: /kullan/ });
+  async function apply() {
+    fireEvent.click(await use());
+    type(/Kullanılacak tutar/, '12,50');
+    click('Tutarı uygula');
+    expect(await (await box()).findByText(/Kasada ödenecek/)).toHaveTextContent('87,50');
+  }
+  async function order(k: ReturnType<typeof kiosk>) {
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Siparişi gönder' })).toBeEnabled());
+    click('Siparişi gönder');
+    await screen.findByText('Sipariş no · 71');
+    return k.bodies('/order').at(-1);
+  }
+
+  it('sepet değişince puan seçimi kalkar ve söylenir; yeniden seçilmeden puan gitmez', async () => {
+    const k = await start();
+    await apply();
+    click('Burger artır');
+    expect(await screen.findByText('Sepetiniz değişti. Puanınızı kullanmak için yeniden seçin.')).toBeVisible();
+    expect(await use()).not.toBeChecked();
+    expect(await order(k)).not.toHaveProperty('loyaltyAmount');
+  });
+
+  it('ödül seçiliyken sepet değişirse başka ödül kendiliğinden seçilmez', async () => {
+    const rewards = [{ line: 0, name: 'Burger', amount: 10000, points: 900 }, { line: 1, name: 'Kola', amount: 4000, points: 300 }];
+    const k = await start({ '/quote': (b: Body) => ({ total: 14000, discount: 0, amounts: [10000, 4000], ...(b.member ? { loyalty: spendable({ exact: true, amount: b.loyaltyLine === 1 ? 4000 : 10000, remaining: b.loyaltyLine === 1 ? 10000 : 4000, rewards }) } : {}) }) });
+    click('Kola · Sepete ekle');
+    fireEvent.click(await use());
+    fireEvent.click((await box()).getByRole('radio', { name: /Kola/ }));
+    expect(await (await box()).findByText(/Kasada ödenecek/)).toHaveTextContent('100,00');
+    click('Burger artır');
+    const body = await order(k);
+    expect(body).not.toHaveProperty('loyaltyAmount');
+    expect(body).not.toHaveProperty('loyaltyLine');
+  });
+
+  it('yazılıp uygulanmayan tutar varken sipariş gönderilmez; tutar silinince ya da seçim kalkınca gönderilir', async () => {
+    const k = await start();
+    fireEvent.click(await use());
+    type(/Kullanılacak tutar/, '12,50');
+    expect(screen.getByRole('button', { name: 'Siparişi gönder' })).toBeDisabled();
+    expect(screen.getByText('Yazdığınız tutarı uygulayın ya da silin.')).toBeVisible();
+    type(/Kullanılacak tutar/, '40');
+    expect(screen.getByRole('button', { name: 'Siparişi gönder' })).toBeDisabled();
+    expect(screen.getByText(/En çok .*30,00 kullanabilirsiniz/)).toBeVisible();
+    type(/Kullanılacak tutar/, '');
+    expect(screen.getByRole('button', { name: 'Siparişi gönder' })).toBeEnabled();
+    type(/Kullanılacak tutar/, '12,50');
+    fireEvent.click(await use());
+    expect(await order(k)).not.toHaveProperty('loyaltyAmount');
+  });
+
+  it('sepet temizlenip yeniden doldurulunca puan seçili gelmez', async () => {
+    const k = await start();
+    await apply();
+    click('Temizle');
+    click('Burger · Sepete ekle');
+    expect(await use()).not.toBeChecked();
+    expect(await order(k)).not.toHaveProperty('loyaltyAmount');
+  });
+
+  it('yeniden hesaplanan tutar görülenden farklıysa seçim kalkar', async () => {
+    let max = 3000;
+    const k = await start({ '/quote': (b: Body) => ({ ...quote(b), ...(b.member ? { loyalty: spendable({ amount: max, maxAmount: max, remaining: 10000 - max }) } : {}) }), '/order': (b: Body) => { if (b.loyaltyAmount) { max = 5000; throw new ApiError(409, 'Değişti', 'POS_KIOSK_LOYALTY_CHANGED'); } return { id: 's', status: 'APPROVED', number: '71' }; } });
+    fireEvent.click(await use());
+    click('Siparişi gönder');
+    expect(await screen.findByText(/siparişiniz gönderilmedi/)).toBeVisible();
+    expect(await use()).not.toBeChecked();
+    expect(await order(k)).not.toHaveProperty('loyaltyAmount');
+    expect(k.bodies('/order')[0]).toMatchObject({ loyaltyAmount: 3000 });
+  });
+
+  it('yer değişikliğiyle kullanılabilir tutar artarsa seçim kalkar', async () => {
+    const k = kiosk({ '/quote': (b) => ({ ...quote(b), ...(b.member ? { loyalty: spendable(b.place === 'HERE' ? {} : { amount: 5000, maxAmount: 5000, remaining: 5000 }) } : {}) }) });
+    render(<GuestMenu menu={menuOf(BOTH, { kioskSettings: { memberLogin: BOTH, askPlace: true } })} api={k.api} reset={vi.fn()} />);
+    click('Burada yiyeceğim');
+    click('Burger · Sepete ekle');
+    await bySms();
+    fireEvent.click(await use());
+    click(/Burada yenecek/);
+    click('Paket alacağım');
+    expect(await screen.findByText('Kullanabileceğiniz tutar değişti. Puanınızı kullanmak için yeniden seçin.')).toBeVisible();
+    expect(await use()).not.toBeChecked();
+    expect(await order(k)).not.toHaveProperty('loyaltyAmount');
+  });
+});
+
 it('kartla giren üye kazanır; harcamak için telefonunu doğrular', async () => {
   const k = kiosk({ '/quote': (b) => ({ total: 10000, discount: 0, amounts: [10000], ...(b.member ? { loyalty: { canSpend: false, reason: 'SMS_REQUIRED' } } : {}) }) });
   render(<GuestMenu menu={menuOf(BOTH)} api={k.api} reset={vi.fn()} />);
@@ -215,7 +312,7 @@ it('girişin süresi dolarsa sipariş üyesiz gitmez, yeniden giriş istenir', a
   expect(k.bodies('/order')).toHaveLength(1);
 });
 
-it('puan arada değişirse sipariş yazılmaz, yeni tutar gösterilir ve kullanıcı yeniden gönderir', async () => {
+it('puan arada değişirse sipariş yazılmaz, üye yeni tutarı görüp yeniden seçer ve gönderir', async () => {
   let left = 3000;
   const k = kiosk({
     '/quote': (b) => ({ total: 10000, discount: 0, amounts: [10000], ...(b.member ? { loyalty: spendable({ amount: left, maxAmount: left, remaining: 10000 - left }) } : {}) }),
@@ -227,7 +324,10 @@ it('puan arada değişirse sipariş yazılmaz, yeni tutar gösterilir ve kullan�
   fireEvent.click(await (await box()).findByRole('checkbox', { name: /Puanımı kullan/ }));
   fireEvent.click(await send());
   expect(await screen.findByText(/siparişiniz gönderilmedi/)).toBeVisible();
-  await waitFor(() => expect(screen.getByText(/Kasada ödenecek/)).toHaveTextContent('90,00'));
+  const again = await (await box()).findByRole('checkbox', { name: /Puanımı kullan · −.*10,00/ });
+  expect(again).not.toBeChecked();
+  fireEvent.click(again);
+  expect(screen.getByText(/Kasada ödenecek/)).toHaveTextContent('90,00');
   fireEvent.click(await send());
   expect(await screen.findByText('Sipariş no · 72')).toBeVisible();
   expect(screen.getByText('Ödemeniz tamamlandı, kasaya gitmeniz gerekmez.')).toBeVisible();

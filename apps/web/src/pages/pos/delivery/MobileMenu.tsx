@@ -309,6 +309,8 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
   const [entry, setEntry] = useState<'any' | 'sms'>();
   const [member, setMember] = useState<Member>();
   const [spend, setSpend] = useState<Spend>({ on: false });
+  const spendRef = useRef(spend);
+  spendRef.current = spend;
   const home = m.kioskSettings?.home;
   /** null: ana sayfa; boş yol: bütün menü. */
   const [area, setArea] = useState<string[] | null>(home?.length ? null : []);
@@ -346,7 +348,12 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
         if (stale) return;
         const result = await api.post<Quote>('/quote', { ...coords, session, lines: cart, ticketToken: m.ticketToken, requestId: requestId.current, ...(askPlace && place ? { place } : {}),
           ...(member ? { member: true, ...(spend.amount ? { loyaltyAmount: spend.amount } : {}), ...(spend.line !== undefined ? { loyaltyLine: spend.line } : {}) } : {}) });
-        if (!stale) setPrice(result);
+        if (stale) return;
+        setPrice(result);
+        const now = spendRef.current;
+        if (now.on && !(result.loyalty?.canSpend && result.loyalty.amount === now.seen)) {
+          setSpend({ on: false }); setNotice('Kullanabileceğiniz tutar değişti. Puanınızı kullanmak için yeniden seçin.');
+        }
       } catch (e) {
         if (stale) return;
         const code = e instanceof ApiError ? e.code : undefined;
@@ -366,7 +373,8 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
     setSpend(next);
   }
   function change(lines: Line[]) {
-    setCart(lines); setPrice(undefined); setSpend(s => ({ on: s.on })); setQuoteError(''); setNotice(''); requestId.current = newOpId();
+    setCart(lines); setPrice(undefined); setSpend({ on: false }); setQuoteError('');
+    setNotice(spend.on && lines.length ? 'Sepetiniz değişti. Puanınızı kullanmak için yeniden seçin.' : ''); requestId.current = newOpId();
   }
   async function send(kind: string, line?: Line) {
     if (kind === 'ORDER' && q.validateProductRequest && !confirm(q.direct ? 'Siparişi mutfağa gönderelim mi?' : 'Seçiminiz garson onayına gönderilsin mi?')) return;
@@ -392,8 +400,8 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
       if (code === 'POS_KIOSK_PLACE_OFF') setAskPlace(false);
       if (code === 'POS_KIOSK_MEMBER_EXPIRED') signIn(undefined);
       if (code === 'POS_KIOSK_LOYALTY_CHANGED') {
-        setPrice(undefined); setSpend({ on: true }); retry(n => n + 1);
-        setNotice('Kullanabileceğiniz puan değişti, siparişiniz gönderilmedi. Yeni tutara bakıp yeniden gönderin.');
+        setPrice(undefined); setSpend({ on: false }); retry(n => n + 1);
+        setNotice('Kullanabileceğiniz puan değişti, siparişiniz gönderilmedi. Puanınızı yeniden seçip gönderin.');
       } else if (code === 'POS_CALL_NUMBER_TAKEN' || code === 'POS_CALL_NUMBER_INVALID' || code === 'POS_KIOSK_CALL_NUMBER_REQUIRED') setNumberError(errorText(e));
       else setNotice(errorText(e));
     }
@@ -472,7 +480,7 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
           {numberError ? <small id="kiosk-number-hint" role="alert">{numberError}</small>
             : <small id="kiosk-number-hint">{callNumber.kind === 'TABLE' ? 'Oturduğunuz masanın numarası.' : 'Tezgâhtan aldığınız işaretçinin üzerindeki numara.'}</small>}
         </div>}
-        <button className="go" disabled={!price || busy || nameMissing || !!(reset && callNumber?.required && !number)} onClick={() => send('ORDER')}>{!price && !quoteError ? 'Hesaplanıyor…' : q.direct ? 'Siparişi gönder' : 'Garson onayına gönder'}</button>
+        <button className="go" disabled={!price || busy || nameMissing || (spend.on && !!spend.draft) || !!(reset && callNumber?.required && !number)} onClick={() => send('ORDER')}>{!price && !quoteError ? 'Hesaplanıyor…' : q.direct ? 'Siparişi gönder' : 'Garson onayına gönder'}</button>
       </section>}
       {area === null && !narrowed ? <KioskHome home={home ?? []} items={m.items} lang={lang} onCategory={setArea} onItem={openItem} onAll={() => setArea([])} />
       : menuSections(visible, i => [searchText(i, lang), ...tagsOf(i).map(tag => tag.name + ' ' + local(tag.name, tag.names, lang))].join(' '), search).map(({ path, items }, _n, all) => {
