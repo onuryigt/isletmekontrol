@@ -18,7 +18,7 @@ import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined';
 import CloseIcon from '@mui/icons-material/Close';
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
 import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogContent, DialogTitle, Menu, MenuItem, Stack, Typography, useMediaQuery } from '@mui/material';
-import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { useDs } from '../../../design/ds';
 import { FONT_DISPLAY, registerActions, registerTokens } from '../../../design/tokens';
@@ -264,6 +264,22 @@ export function PaymentScreen(p: PaymentScreenProps) {
     if (limit === null) return s;
     return { ...s, disabled: `${s.method.name} · ${tr('En fazla bahşiş', 'Maximum tip')} ${fmtMoney(limit)}` };
   });
+  const amountPanel = useRef<HTMLDivElement>(null);
+  const tipGroup = useRef<HTMLDivElement>(null);
+  const paymentButtons = useRef<HTMLDivElement>(null);
+  // Sabit ödeme alanı uyarıyla büyüyebilir. Yalnız bahşiş seçildiğinde
+  // örtülen kısmı kaydır, tutar tuşlarına dönen kasiyerin yerini değiştirme.
+  useLayoutEffect(() => {
+    if (keyboardOpen || (tipPct === null && !tipText)) return;
+    const panel = amountPanel.current;
+    const group = tipGroup.current;
+    const buttons = paymentButtons.current;
+    if (!panel || !group || !buttons) return;
+    const bottom = group.getBoundingClientRect().bottom;
+    const top = buttons.getBoundingClientRect().top;
+    if (bottom > top) panel.scrollTop += Math.ceil(bottom - top);
+  }, [tipPct, tipText, keyboardOpen]);
+
   const primaryMethod = methods[0];
   const { direct, more } = splitDirect(methods);
 
@@ -477,7 +493,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
           </Box>
 
           {/* Ödeme yöntemleri doğrudan tahsilat başlatabilir. Tutar girişinden sonra göster. */}
-          <Box sx={{ ...panel, display: showDetails ? 'none' : 'block', scrollPaddingBlock: '155px 150px' }}>
+          <Box ref={amountPanel} sx={{ ...panel, display: showDetails ? 'none' : 'block', scrollPaddingBlock: '155px 150px' }}>
             <Stack useFlexGap sx={{ gap: 'clamp(10px, 1.7vh, 18px)', minHeight: '100%', '@media (max-height: 820px)': { gap: 1 } }}>
               {!narrow && <Typography component="h2" sx={heading}>Ödeme al</Typography>}
               {t.status === 'OPEN' && a.paid > 0 && a.pending === 0 && a.remaining === 0 && <PaidOpenWarning />}
@@ -557,7 +573,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
                   )}
 
                   {anyTip && (
-                    <Box role="group" aria-label="Bahşiş">
+                    <Box ref={tipGroup} role="group" aria-label="Bahşiş">
                       <Typography variant="body2" sx={{ fontWeight: 600, color: ds.ink2, mb: 0.5 }}>
                         Bahşiş {tip > 0 ? `· ${fmtMoney(tip)}` : ''}
                       </Typography>
@@ -601,7 +617,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
 
 
                   {p.methods.length ? (
-                    <Box role="group" aria-label="Ödeme yöntemleri" sx={{
+                    <Box ref={paymentButtons} role="group" aria-label="Ödeme yöntemleri" sx={{
                       position: keyboardOpen ? 'static' : 'sticky', bottom: 0, bgcolor: ds.surface, zIndex: 1, pt: 1, mt: 'auto',
                       display: 'grid', gridTemplateColumns: direct.length === 1 ? '1fr' : 'repeat(2, minmax(0,1fr))', gap: 1,
                       '@media (max-height: 540px)': { position: 'static' },
