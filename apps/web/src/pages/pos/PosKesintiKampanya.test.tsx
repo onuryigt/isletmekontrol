@@ -139,3 +139,17 @@ describe('kesintide otomatik kampanya ve servis bedeli (ekran)', () => {
     await payCash('₺40,00');
   });
 });
+
+it('saat kayması fiyatı değiştirirse kasiyere nedeni gösterir ve nakdi durdurur', async () => {
+  const now = Date.now();
+  const ops = terminalOps({ autoPromotions: {
+    ...autoPromotions(autoPromo({ endsAt: new Date(now + 5 * 60000).toISOString() })),
+    serverNow: new Date(now + 10 * 60000).toISOString(),
+  } });
+  const { srv } = await start(ops);
+  srv.net.down = true;
+  await tap(TOST);
+  expect(await screen.findByText(/Kasa saatini kontrol edin/, undefined, slow)).toBeVisible();
+  expect(cash()).toBeDisabled();
+  expect(srv.paymentsByOp.size).toBe(0);
+});

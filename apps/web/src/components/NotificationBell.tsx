@@ -171,6 +171,8 @@ export function notificationTarget(
     if (toCard) return variant === 'panel' ? n.link! : null;
     return '/m/dosyam';
   }
+  // Alıcı günlerce yanıt vermediği için duran olay bildirimi: adresler sekmesi açılır.
+  if (n.kind === 'WEBHOOK_PAUSED') return variant === 'panel' ? '/panel/ayarlar/api?sekme=bildirimler' : null;
   if (n.kind === 'OWNERSHIP_TRANSFERRED') return variant === 'panel' ? '/panel/kisiler' : null;
   // Duyurular (42. aşama): duyuru ve okuma hatırlatması kişinin duyuru sayfasını açar.
   if (n.kind === 'ANNOUNCEMENT' || n.kind === 'ANNOUNCEMENT_REMINDER') {

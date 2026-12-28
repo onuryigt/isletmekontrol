@@ -241,6 +241,7 @@ export interface HubLease {
 }
 
 export interface HubTicket {
+  openedAt?: string;
   ownerMembershipId?: string | null;
   /** Bu adisyona sunucuda işlenmiş istemci komutları. */
   appliedOps?: string[];
@@ -253,6 +254,7 @@ export interface HubTicket {
   /** Yoksa ana kasanın net tutarı doğrulanamamıştır. */
   net?: number;
   remaining?: number;
+  clockIssue?: true;
   priceIncomplete?: true;
   subtotal?: number;
   discountTotal?: number;
@@ -325,6 +327,8 @@ export interface LockResponse extends HubEnvelope {
 }
 
 export interface HubStatus {
+  /** Açılmamış veya kapanmış hesaplar da dahil, ana kasa kuyruğundaki işlemler. */
+  unsettled?: { ticketId: string; opId: string }[];
   orderTypes?: true;
   customItems?: true;
   cloudReservations?: true;

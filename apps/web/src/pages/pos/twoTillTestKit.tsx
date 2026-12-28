@@ -15,7 +15,7 @@ import { act, fireEvent, render, waitFor, within } from '@testing-library/react'
 import { IDBFactory } from 'fake-indexeddb';
 import { expect, vi } from 'vitest';
 
-import { DEFAULT_SETTINGS } from '../../lib/posFloor';
+import { DEFAULT_SETTINGS, type PayButton } from '../../lib/posFloor';
 import { POS_PACKAGE_KEY, POS_SESSION_KEY, POS_TERMINAL_KEY } from '../../lib/posTerminal';
 import { defaultBlocks } from '../../lib/printRender/receipt-blocks';
 import { freshEmotionCache } from '../../test/emotion';
@@ -238,7 +238,7 @@ export interface Kasa {
 /** Cihaza inen menü (varsayılan: ortak menü, o cihazın adıyla). */
 export type MenuSec = (terminalId: string) => SalePackage;
 
-function kasaAc(srv: Server, id: string, ad: string, rol: 'hub' | 'client', o: { depo?: IDBFactory; kartSonra?: boolean; menu?: MenuSec; masasiz?: boolean } = {}): Kasa {
+function kasaAc(srv: Server, id: string, ad: string, rol: 'hub' | 'client', o: { depo?: IDBFactory; payButtons?: PayButton[]; kartSonra?: boolean; menu?: MenuSec; masasiz?: boolean } = {}): Kasa {
   const terminal = { ...home.terminal, id, name: ad };
   const yanit = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
   const ag = { kopuk: false };
@@ -252,7 +252,7 @@ function kasaAc(srv: Server, id: string, ad: string, rol: 'hub' | 'client', o: {
       if (path === '/pos/terminal') {
         return yanit({
           ...home, terminal,
-          ...(o.kartSonra || (o.masasiz && rol === 'hub') ? { settings: { role: 'CASHIER', roleLabel: 'Kasa', profile: null, bridge: null, settings: { ...DEFAULT_SETTINGS, tableSales: false, quickSales: true, startPage: 'QUICK' }, source: {}, version: 'kart-sonra', offline: { enabled: true, maxMinutes: 240, allowCash: true, cardLater: !!o.kartSonra } } } : {}),
+          ...(o.payButtons || o.kartSonra || (o.masasiz && rol === 'hub') ? { settings: { role: 'CASHIER', roleLabel: 'Kasa', profile: null, bridge: null, settings: { ...DEFAULT_SETTINGS, ...(o.payButtons && { payButtons: o.payButtons }), tableSales: false, quickSales: true, startPage: 'QUICK' }, source: {}, version: 'kart-sonra', offline: { enabled: true, maxMinutes: 240, allowCash: true, cardLater: !!o.kartSonra } } } : {}),
         });
       }
       // Bulut, ana kasanın aktardığı işlemleri de aynı işlem kimliğiyle tek sayar.
@@ -350,7 +350,7 @@ export async function ikinciyiYenidenAc(s: Sahne): Promise<Kasa> {
 }
 
 /** Kasaları internet varken açar, rolleri öğrenmelerini bekler. */
-export async function sahne(o: { anaMenusu?: boolean; ownTicket?: boolean; ikinci?: boolean; kartSonra?: boolean; menu?: MenuSec; masasiz?: boolean } = {}): Promise<Sahne> {
+export async function sahne(o: { anaMenusu?: boolean; payButtons?: PayButton[]; ownTicket?: boolean; ikinci?: boolean; kartSonra?: boolean; menu?: MenuSec; masasiz?: boolean } = {}): Promise<Sahne> {
   let fark = 0;
   const gercek = Date.now.bind(Date);
   const saat = vi.spyOn(Date, 'now').mockImplementation(() => gercek() + fark);
@@ -360,7 +360,7 @@ export async function sahne(o: { anaMenusu?: boolean; ownTicket?: boolean; ikinc
   const kabuk = new Kabuk();
   const acik: Kasa[] = [];
   const ac = (id: string, ad: string, rol: 'hub' | 'client', depo?: IDBFactory) => {
-    const k = kasaAc(srv, id, ad, rol, { depo, kartSonra: o.kartSonra, menu: o.menu, masasiz: o.masasiz });
+    const k = kasaAc(srv, id, ad, rol, { depo, payButtons: o.payButtons, kartSonra: o.kartSonra, menu: o.menu, masasiz: o.masasiz });
     acik.push(k);
     return k;
   };
@@ -393,6 +393,27 @@ export async function sahne(o: { anaMenusu?: boolean; ownTicket?: boolean; ikinc
       localStorage.clear();
     },
   };
+}
+
+// Çevrimiçi kart senaryosu iki kasanın da hazır olmasıyla başlar.
+// İlk ürünün görünmesi, ana kasanın ilk yayınının alındığını garanti etmez.
+export async function kartSahnesi(payButtons?: PayButton[]) {
+  const status = vi.spyOn(HubLink.prototype, 'snapshot');
+  let setup: Sahne | undefined;
+  try {
+    setup = await sahne({ ikinci: true, payButtons });
+    await waitFor(() => {
+      const client = status.mock.contexts.find((h): h is HubLink => h instanceof HubLink && h.role === 'client');
+      expect(client?.onlineHoldReady).toBe(true);
+    }, { timeout: 20_000 });
+    const client = status.mock.contexts.find((h): h is HubLink => h instanceof HubLink && h.role === 'client')!;
+    return Object.assign(setup, { client });
+  } catch (error) {
+    setup?.bitir();
+    throw error;
+  } finally {
+    status.mockRestore();
+  }
 }
 
 export async function kes(s: Sahne) {

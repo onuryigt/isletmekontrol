@@ -43,6 +43,7 @@ export type PosLanguage = typeof POS_LANGUAGES[number];
 
 export interface PosSettingsValues {
   orderTypes?: string[];
+  payButtons?: PayButton[];
   orderTypeRequired?: boolean;
   /** İlk dil varsayılandır. Liste tek ayar olarak miras alınır. */
   languages: PosLanguage[];
@@ -122,6 +123,14 @@ export interface PosSettingsValues {
   /** C·P3-17: "uzun süre açık" adisyon eşiği (dk), 60–2880. */
   staleMinutes: number;
 }
+export type PayStep =
+  | { type: 'DISCOUNT'; discountId: string }
+  | { type: 'SERVICE_CHARGE'; action: 'APPLY' | 'REMOVE' }
+  | { type: 'CONFIRM'; text: string }
+  | { type: 'PAY'; paymentMethodId: string; note?: string }
+  | { type: 'PRINT' } | { type: 'DRAWER' }
+  | { type: 'GO'; to: 'TABLES' | 'QUICK' | 'PIN' };
+export interface PayButton { name: string; steps: PayStep[] }
 export type SettingKey = keyof PosSettingsValues;
 export type SettingSource = 'default' | 'business' | 'profile' | 'terminal';
 

@@ -7,6 +7,7 @@
 import { ApiError } from '../../../api/client';
 import { fmtMoney } from '../../../lib/format';
 import type { PaymentStatus, PayMode, SalePackage, Ticket, TicketLine, TicketPayment } from '../../../lib/pos';
+import { isExternalCard } from '../../../lib/posPaymentMethod';
 import { methodKeys } from '../../../lib/posD1a';
 import { DEFAULT_SETTINGS, type PosSettingsValues } from '../../../lib/posFloor';
 import { errorCode, opsErrorText, type TerminalOps } from '../../../lib/posTicketOps';
@@ -309,10 +310,7 @@ export function payIntent(o: { remaining: number; amount: number | null; selecti
 
 // ---- Yöntemler ----
 
-export const isTerminalMethod = (m: Method) => !!m.terminalType && ['CARD', 'MEAL_CARD_APP', 'MOBILE', 'BANK_QR'].includes(m.terminalType);
-export const isExternalCard = (m: Method) => isTerminalMethod(m)
-  ? m.terminalAvailable === false
-  : ['CARD', 'MEAL_CARD', 'MOBILE'].includes(m.kind);
+export { isTerminalMethod, isExternalCard, buttonMethod } from '../../../lib/posPaymentMethod';
 /** Para üstü adımı: nakit ve "para üstü hesaplayıcı" bayrağı kapalı değil. */
 export const usesCashStep = (m: Method) => m.kind === 'CASH' && m.showChangeCalculator !== false;
 export const tipAllowed = (m: Method, s: Pick<PaySettings, 'tipsEnabled'>) => s.tipsEnabled && m.allowTip === true;

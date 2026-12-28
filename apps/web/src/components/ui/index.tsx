@@ -220,7 +220,7 @@ export function SectionCard({
   return (
     <Card component="section" aria-label={title} sx={{ p: padding }}>
       {(title || action) && (
-        <Stack direction="row" alignItems="flex-start" justifyContent="space-between" spacing={2} useFlexGap sx={{ mb: 2, flexWrap: 'wrap' }}>
+        <Stack direction="row" alignItems="flex-start" justifyContent="space-between" spacing={2} useFlexGap sx={{ mb: 2, flexWrap: 'wrap', ...(!padding && { px: 2.5, pt: 2 }) }}>
           <Box sx={{ flex: '1 1 160px', minWidth: 0 }}>
             {title && (
               <Typography variant="h6" component="h2">

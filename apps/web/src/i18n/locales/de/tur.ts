@@ -109,7 +109,7 @@ const dict: Dictionary = {
   'Açıklama bekleyen, müşteriye dönüş, kapatma onayında, kritik, süresi geçen ve kapanan şikâyetler ayrı sekmelerde.': 'Beschwerden, die auf eine Stellungnahme, eine Rückmeldung an den Kunden oder die Abschlussfreigabe warten, sowie kritische, überfällige und abgeschlossene Beschwerden stehen in eigenen Tabs.',
   'Açıksa asistan fatura, tahsilat ve vardiyayı yalnız taslak olarak yazar; cari kart önerileri sizin onayınızı bekler. Hiçbir şeyi silemez ya da kesinleştiremez.': 'Wenn aktiviert, schreibt der Assistent Rechnungen, Zahlungseingänge und Schichten nur als Entwürfe; Kontovorschläge warten auf Ihre Freigabe. Er kann nichts löschen oder endgültig abschließen.',
   'Açılan cari kart arşive taşınır.': 'Das angelegte Konto wird ins Archiv verschoben.',
-  'Açılan İşletme Kontrol onay ekranında veri gruplarını, yazma iznini ve süreyi seçip onaylayın. Anahtar kopyalamanız gerekmez.': 'Wählen Sie im sich öffnenden İşletme-Kontrol-Freigabebildschirm Datengruppen, Schreibberechtigung und Dauer, und bestätigen Sie. Sie müssen keinen Schlüssel kopieren.',
+  'Açılan onay ekranında veri gruplarını, yazma iznini ve süreyi seçip onaylayın. Anahtar kopyalamanız gerekmez.': 'Wählen Sie im sich öffnenden Freigabebildschirm Datengruppen, Schreibberechtigung und Dauer, und bestätigen Sie. Sie müssen keinen Schlüssel kopieren.',
   'Açıldı': 'Geöffnet',
   'açıldı / gönderildi': 'geöffnet / gesendet',
   'Açılınca gidilecek sayfa (isteğe bağlı)': 'Beim Öffnen anzuzeigende Seite (optional)',

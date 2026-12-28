@@ -20,16 +20,41 @@ export const commentPrompt = (lang: Lang) => `${PROMPT} Yanıtı ${LANGUAGE[lang
 /** Dönem, kapsam ve sayfa; süzgeç sayılmaz. */
 const NOT_FILTERS = new Set(['from', 'to', 'from2', 'to2', 'day', 'day2', 'days', 'limit', 'offset', 'businessId', 'branchId', 'columns', 'sheets']);
 
+/** Yinelenen isteğin ilk yanıtı bu süre bellekte bulunur; yorum veritabanına yazılmaz. */
+const KEEP_MS = 10 * 60_000;
+const KEEP_MAX = 500;
+
 @Injectable()
 export class ReportCommentService {
+  private readonly recent = new Map<string, { at: number; answer: ReturnType<ReportCommentService['write']> }>();
+
   constructor(
     private readonly ai: AiService,
     private readonly depth: SalesDepthService,
   ) {}
 
-  /** Raporu kişinin bugünkü yetkisiyle yeniden hesaplar; ekrandan gelen sayıya güvenilmez. */
-  async comment(access: Access, dto: ReportCommentDto, lang: Lang) {
+  /** Aynı kişinin aynı kimlikli isteği (çift tıklama, kopan yanıt) modele bir kez gider. */
+  async comment(access: Access, { clientRequestId, ...dto }: ReportCommentDto, lang: Lang) {
     if (!access.has('SALES_VIEW')) throw new ForbiddenException('Satış raporlarını görme yetkiniz yok.');
+    if (!clientRequestId) return this.write(access, dto, lang);
+    const now = Date.now();
+    // Map ekleme sırasını korur: en eskiler baştadır.
+    for (const [key, { at }] of this.recent) {
+      if (now - at < KEEP_MS && this.recent.size < KEEP_MAX) break;
+      this.recent.delete(key);
+    }
+    const key = JSON.stringify([access.membershipId, clientRequestId, lang, dto]);
+    const known = this.recent.get(key);
+    if (known) return known.answer;
+    const answer = this.write(access, dto, lang);
+    this.recent.set(key, { at: now, answer });
+    // Başarısız istek kredi harcamaz; aynı kimlikle yeniden denenebilir.
+    answer.catch(() => this.recent.delete(key));
+    return answer;
+  }
+
+  /** Raporu kişinin bugünkü yetkisiyle yeniden hesaplar; ekrandan gelen sayıya güvenilmez. */
+  private async write(access: Access, dto: Omit<ReportCommentDto, 'clientRequestId'>, lang: Lang) {
     const entry = await this.depth.available(access, dto.slug);
     const q = await reportParams(dto.params);
     await this.ai.assertCommentable(access);

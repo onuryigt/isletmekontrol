@@ -34,6 +34,7 @@ const SKIP_DIRS = ['pages/pos/', 'pages/site/', 'pages/kiosk/', 'pages/platform/
  * Terminalle ortak bileşen metnini `useSharedText()` ile alır.
  */
 export const POS_PANEL_FILES = [
+  'pages/pos/payment/payButtonRun.ts',
   'pages/pos/ApprovalCard.tsx',
   'pages/pos/ApprovalDialog.tsx',
   'pages/pos/ApprovalNotices.tsx',

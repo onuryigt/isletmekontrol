@@ -38,7 +38,7 @@ describe('Satış raporunun yapay zekâ yorumu', () => {
     expect(await screen.findByText('Çay ciroyu taşıyor.')).toBeVisible();
     const sent = api.find('POST', '/ai/report-comment');
     expect(sent).toHaveLength(1);
-    expect(sent[0].body).toEqual({ slug: 'sell-counts', params: { from: '2026-10-01', to: '2026-10-31', groupBy: 'product' } });
+    expect(sent[0].body).toEqual({ slug: 'sell-counts', params: { from: '2026-10-01', to: '2026-10-31', groupBy: 'product' }, clientRequestId: expect.any(String) });
     expect(screen.getByText(/13 kredi/)).toBeVisible();
     expect(screen.queryByText(/satıra göre/)).toBeNull();
     expect(screen.queryByText(/yeni satış/)).toBeNull();
@@ -55,7 +55,12 @@ describe('Satış raporunun yapay zekâ yorumu', () => {
     fail = false;
     await userEvent.click(await button());
     expect(await screen.findByText('Çay ciroyu taşıyor.')).toBeVisible();
-    expect(api.find('POST', '/ai/report-comment')).toHaveLength(2);
+    // Yanıt kaybolmuş olabilir: aynı kimlik ikinci kez kredi harcatmaz. Yorum geldikten sonraki soru yenidir.
+    await userEvent.click(screen.getByRole('button', { name: 'Yeniden yorumla' }));
+    await waitFor(() => expect(api.find('POST', '/ai/report-comment')).toHaveLength(3));
+    const [first, second, third] = api.find('POST', '/ai/report-comment').map((r) => (r.body as { clientRequestId: string }).clientRequestId);
+    expect(second).toBe(first);
+    expect(third).not.toBe(first);
   });
 
   it('kısmi okunan ve o sırada değişen rapor yazılır', async () => {

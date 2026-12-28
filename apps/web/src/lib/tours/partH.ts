@@ -151,6 +151,20 @@ export const PART_H_TOURS: TourDef[] = [
     ],
   },
   {
+    key: 'h-hediye-kartlari',
+    title: tx('Hediye kartları'),
+    path: '/panel/finans/hediye-kartlari',
+    section: tx('Muhasebe'),
+    summary: tx('Hediye ve ön ödemeli kart grupları, kart üretme, bakiye ve hareketler.'),
+    anyOf: LEDGER_READERS,
+    steps: [
+      { target: TITLE, title: tx('Hediye kartları'), text: tx('Kartları burada hazırlarsınız. Müşterinin parası kasada karta yüklenir, kartla ödeme satış ekranında alınır.') },
+      { target: PRIMARY, optional: true, title: tx('Kart grubu ekleyin'), text: tx('Grup kartların kuralını belirler: geçtiği şubeler, geçerlilik süresi ve her gün yenilenen bakiye.') },
+      { target: anchor('h-hediye-gruplar'), optional: true, title: tx('Kartları üretin'), text: tx('Gruptan yeni numaralar üretin ya da basılmış kartları dosyadan ekleyin. Kartlarda duran para müşterinize borcunuzdur.') },
+      { target: anchor('h-hediye-sekmeler'), optional: true, title: tx('Kartlar ve hareketler'), text: tx('Kartı numarası, sahibi ya da telefonuyla bulun; kayıp kartın bakiyesini yeni numaraya taşıyın. Hareketler sekmesi yükleme ve harcamaları gösterir.') },
+    ],
+  },
+  {
     key: 'h-belge-onaylari',
     title: tx('Belge onayları'),
     path: '/panel/belge-onaylari',

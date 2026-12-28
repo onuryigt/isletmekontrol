@@ -29,7 +29,7 @@ import { ApiError } from '../../../../api/client';
 import { canReadSnapshot } from '../../posApi';
 import { clearHubInbox, clearStaleHubConfig, drainHubInbox, HUB_EVENT, localStorageRelay, readRelayLink, readRelayState, readShellStatus, shellSupportsHub, writeHubConfig, writeHubReply, writeHubState } from './channel';
 import { chooseRoute, HubLiveness, type HubLight, HubMirror, type HubRoute, hubRejectionToOpError, relayEntry, type RelayTransport, toHubEntry } from './client';
-import { type CloudPhase, type HubEntry, type CommandResponse, HUB_LIMITS, MAX_PRINT_MARKS, hubError, type HubLine, type HubPrintReport, type HubTicket, RELAYABLE_COMMANDS, relayablePay, type RelayedOutboxEntry, type StateQuery } from './protocol';
+import { type CloudPhase, type HubStatus, type HubEntry, type CommandResponse, HUB_LIMITS, MAX_PRINT_MARKS, hubError, type HubLine, type HubPrintReport, type HubTicket, RELAYABLE_COMMANDS, relayablePay, type RelayedOutboxEntry, type StateQuery } from './protocol';
 import { checkBase, otherTillTotal, type HubKitchenJob, HubServer, type HubTicketView, type RelayLog } from './server';
 
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -74,6 +74,8 @@ export function publicHubInfo(h: NonNullable<HubAssignment['hub']>): HubInfo {
 }
 
 export interface HubSnapshot {
+  directCard?: true;
+  unsettled?: HubStatus['unsettled'];
   orderTypes?: true;
   role: 'none' | 'hub' | 'client';
   /** Ana kasanın adı (istemcide) ya da bu kasanın adı (ana kasada). */
@@ -188,6 +190,7 @@ export class HubLink {
   readonly mirror = new HubMirror();
   private routeNow: HubRoute | null = null;
   private lastLinkAt = 0;
+  private firstProbeUntil = 0;
   private lastStateKey = '';
   private devices = new Map<string, number>();
   private published = new Set<string>();
@@ -258,6 +261,7 @@ export class HubLink {
       ? NONE
       : {
           role: this.info.role,
+          ...(this.directCard && { directCard: true as const, unsettled: this.mirror.hub?.unsettled }),
           ...(client && !this.lacksOrderTypes ? { orderTypes: true as const } : {}),
           hubName: this.info.name,
           light: client ? this.liveness.light(n) : null,
@@ -370,6 +374,7 @@ export class HubLink {
       this.server = null;
       this.routeNow = null;
       this.lastLinkAt = 0;
+      this.firstProbeUntil = this.now() + 3_000;
       this.lastStateKey = '';
       this.mirror.reset();
       this.published.clear();
@@ -536,6 +541,7 @@ export class HubLink {
       customItems: true,
       orderTypes: true,
       ...(this.d.cloudPayment ? { cloudReservations: true as const, chargeNotice: true as const, onlineNotice: true as const, onlineHold: true as const, settlementProof: true as const } : {}),
+      unsettled: this.d.outbox.entries().map(({ ticketId, opId }) => ({ ticketId, opId })),
       cloud: this.d.cloudReachable() ? 'online' : 'offline',
       pending: relayed.filter((e) => e.state !== 'conflict').length,
       conflicts: relayed.filter((e) => e.state === 'conflict').length,
@@ -1178,6 +1184,27 @@ export class HubLink {
     } finally {
       this.paying.delete(draft.opId);
     }
+  }
+
+  // İlk kanal okumasına bir tarama süresi tanı. Ulaşılamayan ana kasa,
+  // bilinen bekleyen işlem yoksa çevrimiçi kart satışını kilitlememeli.
+  get directCard() {
+    const now = this.now();
+    return this.role === 'client' && this.route === 'cloud' && !this.needsPaymentCheck &&
+      now >= this.firstProbeUntil && !this.liveness.reachable(now);
+  }
+
+  /** Son yayının bağlantı durumu eski olabilir. Hesabın bekleyen işlemi ancak
+   * sunucu aynı işlem kimliğini doğruladığında veya yeni yayınla kalkar. */
+  unsettledTicket(ticket: Pick<Ticket, 'id' | 'appliedOps'>) {
+    const status = this.mirror.hub;
+    const applied = new Set(ticket.appliedOps?.map(id => id.toLowerCase()));
+    const missing = (id: string) => !applied.has(id.toLowerCase());
+    if (Object.keys(this.mirror.get(ticket.id)?.paidOps ?? {}).some(missing)) return true;
+    // Eski ana kasa işlem listesini göndermezse bekleyen tutarı yok sayma.
+    if (!Array.isArray(status?.unsettled)) return !!(status?.pending || status?.conflicts);
+    return status.unsettled.some(op => !op || typeof op.ticketId !== 'string' || typeof op.opId !== 'string' ||
+      (op.ticketId === ticket.id && missing(op.opId)));
   }
 
   get onlineHoldReady() {

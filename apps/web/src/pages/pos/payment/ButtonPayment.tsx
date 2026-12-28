@@ -1,0 +1,280 @@
+import { UserError } from '../../../lib/userError';
+import { ApiError } from '../../../api/client';
+import { Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { PayButton } from '../../../lib/posFloor';
+import type { Ticket } from '../../../lib/pos';
+import { fmtMoney } from '../../../lib/format';
+import { PaymentDialog, type PayConfirm } from '../PaymentDialog';
+import { useLanguage } from '../terminalLanguage';
+import { cashRoom } from './cashRoom';
+import { TerminalWait } from './TerminalWait';
+import { buttonMethod, isExternalCard, type Method, payErrorText } from './paymentModel';
+import { payButtonRun } from './payButtonRun';
+import { paymentDevice } from './paymentDevice';
+import type { PaymentDeps } from './usePayments';
+
+export type Destination = 'TABLES' | 'PIN' | 'QUICK';
+export type ButtonReceipt = { ticket: Ticket; paymentId?: string | null; queued?: boolean };
+export type ButtonChoice = { button: PayButton; method: Method; ticket: Ticket; cashier?: string };
+type Question = { text: string; resolve(ok: boolean): void };
+type Confirmation = { requireNote: boolean; initialTendered?: number; initialNote?: string; ticket: Ticket; resolve(confirm: PayConfirm | null): void };
+
+export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, openDrawer }: {
+  cardWarning: string;
+  openDrawer?: () => void;
+  choice: ButtonChoice;
+  deps: PaymentDeps;
+  valid(ticket: Ticket): boolean;
+  submit(ticket: Ticket, confirm: PayConfirm, current: () => boolean, note?: string): Promise<ButtonReceipt | null>;
+  done(receipt: ButtonReceipt | null, go?: Destination): void;
+}) {
+  const { t } = useLanguage();
+  const [question, setQuestion] = useState<Question>();
+  const promptShown = useRef(false);
+  const [prompt, setPrompt] = useState<Confirmation>();
+  const [terminal, setTerminal] = useState<{
+    ticket: Ticket; id: string; finish(result: Ticket | null): void;
+  }>();
+  const latest = useRef({ deps, valid, submit, done });
+  latest.current = { deps, valid, submit, done };
+  const { button, method, ticket, cashier } = choice;
+  const external = isExternalCard(method);
+  // İkinci kasa henüz ana kasadan yanıt almamışsa doğrudan kart onayına geçilmez.
+  const holdRoute = (d: PaymentDeps) => d.queue?.onlineHold ? 'online' : d.queue?.shared ? 'shared' : d.queue?.cardCheckPending ? 'waiting' : 'direct';
+  const initialHold = useRef(holdRoute(deps));
+  const active = useRef(false);
+  const checkRender = useRef<(() => void) | undefined>(undefined);
+  // Bağlantı geri gelse bile önceki onayla cihaz işlemlerine devam etme.
+  const interrupted = useRef(false);
+  const cancel = useRef<(() => void) | undefined>(undefined);
+  const current = () => {
+    const d = latest.current.deps;
+    return active.current && !interrupted.current && d.cashierId === cashier && d.server?.id === ticket.id &&
+      d.online && !d.queue?.active && !d.queue?.hubCash && d.payAllowed && !d.readOnly &&
+      (method.kind === 'CASH' || !d.hubOutdated) && (!external || initialHold.current === holdRoute(d)) &&
+      d.methods.some(m => m.id === method.id && m.kind === method.kind && m.terminalType === method.terminalType &&
+        buttonMethod(m, button.steps.some(s => s.type === 'DRAWER')) && isExternalCard(m) === external) &&
+      d.settings?.payButtons?.some(b => JSON.stringify(b) === JSON.stringify(button)) === true;
+  };
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; cancel.current?.(); };
+  }, []);
+  useLayoutEffect(() => {
+    if (!current()) interrupted.current = true;
+    checkRender.current?.();
+    if (prompt) promptShown.current = true;
+    if (interrupted.current || (prompt && !valid(prompt.ticket))) cancel.current?.();
+  });
+  useEffect(() => {
+    let disposed = false;
+    let receipt: ButtonReceipt | null = null;
+    let go: Destination | undefined;
+    let changed = false;
+    let sentToTerminal = false;
+    const unverified = new Error(cardWarning);
+    const ask = (text: string) => new Promise<boolean>(resolve => {
+      cancel.current = () => resolve(false);
+      setQuestion({ text, resolve });
+    });
+    // Komut yanıtı, güncel adisyon ekrana işlenmeden önce gelebilir.
+    const waitForTicket = (next: Ticket) => new Promise<boolean>(resolve => {
+      const finish = (ok: boolean) => {
+        clearTimeout(timer);
+        checkRender.current = undefined;
+        cancel.current = undefined;
+        resolve(ok);
+      };
+      const timer = setTimeout(() => finish(false), 5000);
+      cancel.current = () => finish(false);
+      checkRender.current = () => {
+        const { deps: now, valid } = latest.current;
+        if (disposed || !current() || now.server?.id !== next.id) return finish(false);
+        if (!now.busy && now.server.version >= next.version) finish(valid(next));
+      };
+      checkRender.current();
+    });
+    const run = payButtonRun(button, ticket, {
+      current: () => !disposed && current(),
+      async before(step, opened) {
+        const ops = latest.current.deps.ops;
+        const discount = step.type === 'DISCOUNT' ? ops?.discounts.find(x => x.id === step.discountId) : null;
+        if (step.type === 'DISCOUNT' && (!ops?.can.discount || !discount || discount.archived || discount.active === false ||
+            discount.scope === 'LINE' || discount.noteRequired || discount.restricted)) {
+          throw new UserError(t('İndirim için adisyon işlemlerini kullanın.', 'Use ticket actions for this discount.'));
+        }
+        if (discount && (opened.discount || opened.discounts?.length)) {
+          const existing = opened.discounts?.length ? opened.discounts : [opened.discount];
+          const applied = existing[0];
+          if (existing.length === 1 && applied && applied.name === discount.name && applied.type === discount.type &&
+              applied.value === discount.value && (applied.maxAmount ?? null) === (discount.maxAmount ?? null) &&
+              latest.current.valid(opened)) return opened;
+          throw new UserError(t('İndirim için adisyon işlemlerini kullanın.', 'Use ticket actions for this discount.'));
+        }
+        if (step.type === 'SERVICE_CHARGE' && (!ops || ops.policy.serviceChargeType === 'NONE' || opened.needsGuestCount)) {
+          throw new UserError(t('Servis ücreti ayarlarını kontrol edin.', 'Check service charge settings.'));
+        }
+        const text = step.type === 'CONFIRM' ? step.text : step.type === 'DISCOUNT'
+          ? t('İndirim uygula', 'Apply discount') + ' · ' + discount?.name
+          : step.action === 'APPLY' ? t('Servis ücretini uygula', 'Apply service charge') : t('Servis ücretini kaldır', 'Remove service charge');
+        const accepted = await ask(text);
+        if (disposed) return null;
+        setQuestion(undefined);
+        if (!accepted || !current() || !latest.current.valid(opened)) return null;
+        if (step.type === 'CONFIRM') return opened;
+        const result = await latest.current.deps.run(step.type === 'DISCOUNT'
+          ? { type: 'DISCOUNT', discountId: step.discountId }
+          : { type: 'SERVICE_CHARGE', serviceCharge: step.action });
+        changed = true;
+        if (!await waitForTicket(result)) throw new UserError(t('Adisyon değişti.', 'Ticket changed.'));
+        return result;
+      },
+      async pay(step, opened) {
+        const d = latest.current.deps;
+        const reserve = external && holdRoute(d) !== 'direct';
+        const amount = opened.total - opened.paidTotal;
+        if (external && (!d.runPay || (reserve && (!d.prepareExternal || !d.cancelExternal)))) {
+          throw new UserError(t('Adisyon değişti.', 'Ticket changed.'));
+        }
+        if (reserve) await d.prepareExternal!(method.id, amount, opened, { mode: 'FULL', tip: 0 });
+        promptShown.current = false;
+        let declined = false;
+        let result: ButtonReceipt | null;
+        let tendered: number | undefined;
+        try {
+          if (disposed || !current() || !latest.current.valid(opened)) throw new UserError(t('Adisyon değişti.', 'Ticket changed.'));
+          // Yalnız ilk karar geçerli. Kesinti (undefined) açık vazgeçiş (null) sayılmaz.
+          const collect = async (requireNote: boolean) => {
+            const confirm = await new Promise<PayConfirm | null | undefined>(resolve => {
+              cancel.current = () => resolve(undefined);
+              setPrompt({ ticket: opened, requireNote, initialTendered: tendered, initialNote: requireNote ? undefined : step.note, resolve });
+            });
+            declined = confirm === null;
+            if (disposed || declined) return null;
+            sentToTerminal = method.kind !== 'CASH';
+            if (!confirm || !current() || !latest.current.valid(opened)) throw new UserError(t('Adisyon değişti.', 'Ticket changed.'));
+            cancel.current = undefined;
+            setPrompt(undefined);
+            if (method.kind === 'CASH') tendered = confirm.tendered;
+            return latest.current.submit(opened, confirm, () => !disposed && current(), step.note);
+          };
+          try {
+            result = await collect(false);
+          } catch (err) {
+            // Kesin ret sonrası yalnız PAY için yeniden onay iste. Haricen çekilen tutarı tekrarlama.
+            if (external || disposed || !(err instanceof ApiError) || err.status !== 400 ||
+                err.code !== 'POS_PAY_NOTE_REQUIRED' || !current() || !latest.current.valid(opened)) throw err;
+            sentToTerminal = false;
+            result = await collect(true);
+          }
+        } finally {
+          // Pencereyi gören kasiyer çekim yapmış olabilir. Yalnız açık vazgeçiş ayırmayı kaldırır.
+          if (reserve) d.cancelExternal!(promptShown.current && !declined);
+        }
+        if (result) {
+          const id = result.paymentId;
+          const rows = result.ticket.payments.filter(p => p.id === id);
+          const row = rows[0];
+          if (!id || result.queued || rows.length !== 1 || row.paymentMethodId !== method.id ||
+              row.kind !== method.kind || row.amount !== amount || (row.tip ?? 0) !== 0 ||
+              opened.payments.some(p => p.id === id)) throw unverified;
+          if (method.kind === 'CASH') {
+            if (tendered == null || row.tendered !== tendered || row.change !== tendered - amount) {
+              throw unverified;
+            }
+          } else if (disposed || !current()) throw new Error(cardWarning);
+          else if (row.status === 'PENDING' || row.status === 'FAILED') {
+            if (external) throw new Error(cardWarning);
+            const completed = await new Promise<Ticket | null>((resolve, reject) => {
+              cancel.current = () => reject(new Error(cardWarning));
+              setTerminal({ ticket: result.ticket, id, finish: resolve });
+            });
+            cancel.current = undefined;
+            if (disposed) return null;
+            setTerminal(undefined);
+            if (!completed) return null;
+            const matches = completed.payments.filter(p => p.id === id);
+            const paid = matches[0];
+            if (!current() || completed.id !== opened.id || completed.version < result.ticket.version ||
+                matches.length !== 1 || paid.kind !== method.kind || paid.paymentMethodId !== method.id || paid.status !== 'SUCCESS' ||
+                paid.amount !== amount || (paid.tip ?? 0) !== 0) throw new Error(cardWarning);
+            receipt = { ticket: completed, paymentId: id };
+            return receipt;
+          }
+        }
+        receipt = result;
+        return receipt;
+      },
+      async after(step, ticketId, paymentId) {
+        if (step.type === 'GO') { go = step.to; return true; }
+        return paymentDevice(latest.current.deps.api, step.type, { ticketId, paymentId, paymentMethodId: method.id }, t, false, () => !disposed && current());
+      },
+    });
+    async function start() {
+      let message = '';
+      try {
+        const drawer = latest.current.deps.api.drawer;
+        if (drawer && !(await drawer.get<{ open: boolean }>('/drawers/status')).open) {
+          if (disposed || !current()) return;
+          latest.current.deps.onDrawerStatus?.(false);
+          if (openDrawer) return openDrawer();
+          throw new UserError(t('Kasa kapalı.', 'Register closed.'));
+        }
+        if (disposed) return;
+        if (!current() || !latest.current.valid(ticket)) throw new UserError(t('Adisyon değişti.', 'Ticket changed.'));
+        const result = await run();
+        if (result === 'invalid' || result === 'changed') message = t('Adisyon değişti.', 'Ticket changed.');
+        if (result === 'unverified' && receipt) {
+          receipt = null;
+          message = cardWarning;
+        }
+        if (receipt && (result !== 'done' || !current())) message = t('Ödemeyi tekrar almayın. Fişi ve çekmeceyi kontrol edin.', 'Do not collect again. Check the receipt and drawer.');
+      } catch (err) {
+        message = receipt ? t('Ödemeyi tekrar almayın. Fişi ve çekmeceyi kontrol edin.', 'Do not collect again. Check the receipt and drawer.') : sentToTerminal || err === unverified ? cardWarning : err instanceof UserError ? err.message : payErrorText(err, t);
+      } finally {
+        if (!disposed && active.current) {
+          if (changed && !receipt) message += ' ' + t('Adisyon değişti. Önceki adımları kontrol edin.', 'Ticket changed. Review completed steps.');
+          latest.current.done(receipt, message ? undefined : go);
+          if (message) latest.current.deps.notify({ severity: 'warning', text: message, sticky: true });
+        }
+      }
+    }
+    // İlk bağlanmada denetim kipinin temizlediği kopya istek göndermesin.
+    void Promise.resolve().then(() => { if (!disposed) void start(); });
+    return () => { disposed = true; cancel.current?.(); };
+  }, [choice]);
+  if (terminal) {
+    const server = deps.server;
+    const seen = server?.id === terminal.ticket.id && server.version >= terminal.ticket.version ? server : terminal.ticket;
+    return <TerminalWait api={deps.api} ticket={seen} paymentId={terminal.id}
+      onTicket={updated => {
+        const latestTicket = latest.current.deps.server;
+        if (current() && updated.id === ticket.id && latestTicket && updated.version >= latestTicket.version &&
+            updated.payments.some(p => p.id === terminal.id)) latest.current.deps.adopt(updated);
+      }}
+      onDone={terminal.finish}
+      onClose={() => cancel.current?.()}
+      onOther={() => terminal.finish(null)} />;
+  }
+  if (prompt) {
+    const amount = prompt.ticket.total - prompt.ticket.paidTotal;
+    return <PaymentDialog key={prompt.requireNote ? 'note' : 'initial'} cashRoom={cashRoom(prompt.ticket, deps.ops?.cashLimit, deps.online)}
+      step={{ ticket: prompt.ticket, fullPaymentOnly: true, initialNote: prompt.initialNote, initialTendered: prompt.initialTendered, requireNote: prompt.requireNote, reserved: external, method, mode: 'FULL', amount, remaining: amount, tip: 0, confirm: true }}
+      onClose={() => prompt.resolve(null)} onConfirm={async value => {
+        if (value.amount !== amount || value.mode !== 'FULL') throw new UserError(t('Tam tutarı girin.', 'Enter the full amount.'));
+        prompt.resolve(value);
+      }} />;
+  }
+  if (!question) return <Dialog open aria-label={button.name}>
+    <DialogContent role="status"><CircularProgress size={24} /> {button.name}</DialogContent>
+  </Dialog>;
+  return <Dialog open fullWidth maxWidth="xs" onClose={() => question.resolve(false)} aria-labelledby="button-confirm">
+    <DialogTitle id="button-confirm">{button.name}</DialogTitle>
+    <DialogContent>{question.text} · {fmtMoney((deps.server?.total ?? 0) - (deps.server?.paidTotal ?? 0))}</DialogContent>
+    <DialogActions>
+      <Button sx={{ minHeight: 48 }} onClick={() => question.resolve(false)}>{t('Vazgeç', 'Cancel')}</Button>
+      <Button sx={{ minHeight: 48 }} variant="contained" onClick={() => question.resolve(true)}>{t('Devam et', 'Continue')}</Button>
+    </DialogActions>
+  </Dialog>;
+}

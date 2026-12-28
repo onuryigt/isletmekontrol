@@ -12,6 +12,7 @@
 import { ToggleButton, ToggleButtonGroup } from '@mui/material';
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
+import { ButtonPayment, type ButtonChoice, type ButtonReceipt, type Destination } from './ButtonPayment';
 import { usePosShell } from '../PosShell';
 import { ApiError } from '../../../api/client';
 import { payDirectly } from '../../../lib/posD1a';
@@ -37,6 +38,7 @@ import {
   fastMethods,
   fKeyMap,
   isExternalCard,
+  buttonMethod,
   isTerminalMethod,
   type Method,
   methodStates,
@@ -90,7 +92,7 @@ export interface PaymentDeps {
   onOrderTypeRequired?(): void;
   notify(n: Notice): void;
   /** Adisyon ödenip kapandı. */
-  onPaid(t: Ticket): void;
+  onPaid(t: Ticket, destination?: Destination): void;
   /** `result`: iadenin sonucu; ekran bu sırada değişiyorsa yeni ekranda gösterilir. */
   onRefunded?(t: Ticket, result: Notice): void;
   /** Adisyon yeniden açıldı: ekrana alınır. */
@@ -107,7 +109,7 @@ export interface PaymentDeps {
   resolveTicket?(id: string): string;
   /** Kesintide eklenen kalemin geçici kimliğinden sunucudaki kimliğine. */
   resolveLine?(id: string): string;
-  queue?: { active: boolean; hubCash?: boolean; onlineHold?: boolean; shared?: boolean; allowCash: boolean; cardLater: boolean; /** POS-8 kasası kapalı / bilinmiyor: nakit neden alınmaz. */ cashBlock?: string | null };
+  queue?: { active: boolean; hubCash?: boolean; onlineHold?: boolean; cardCheckPending?: boolean; shared?: boolean; allowCash: boolean; cardLater: boolean; /** POS-8 kasası kapalı / bilinmiyor: nakit neden alınmaz. */ cashBlock?: string | null };
   /** POS-10b: çevrimiçi öğrenilen kasa durumu (kesikte nakdin ön koşulu). */
   onDrawerStatus?(open: boolean): void;
   /** İyimser görünüm (kuyruktaki ürünler ve ödemeler dahil). */
@@ -324,6 +326,7 @@ export function usePayments(d: PaymentDeps) {
   const [wait, setWait] = useState<Wait | null>(null);
   const [pendingOpen, setPendingOpen] = useState(false);
   const [accountsOpen, setAccountsOpen] = useState(false);
+  const [choice, setChoice] = useState<ButtonChoice | null>(null);
   const [paying, setPaying] = useState(false);
   // React state is not a synchronous lock for two input events in one render.
   const payLock = useRef(false);
@@ -464,7 +467,7 @@ export function usePayments(d: PaymentDeps) {
 
   /** Ödeme sonrası: bekleyen/başarısız terminal ödemesi, kapanış ya da kalan bildirimi. */
   const after = useCallback(
-    (res: Ticket, before: Set<string>, retry: Wait['retry'], amount: number, ticketId: string, paymentId?: string | null, cardWarning?: string, queuedResult = false) => {
+    (res: Ticket, before: Set<string>, retry: Wait['retry'], amount: number, ticketId: string, paymentId?: string | null, cardWarning?: string, queuedResult = false, capture?: (r: ButtonReceipt) => void) => {
       const dd = ref.current;
       const resolvedId = dd.resolveTicket?.(ticketId) ?? ticketId;
       if ((dd.server?.id !== ticketId && dd.server?.id !== resolvedId) ||
@@ -501,10 +504,18 @@ export function usePayments(d: PaymentDeps) {
       setStep(null);
       setSpecial(null);
       if (fresh && retry && (st === 'PENDING' || st === 'FAILED')) {
+        if (capture) {
+          capture({ ticket: res, paymentId, queued: queuedResult });
+          return;
+        }
         setWait({ paymentId: fresh.id, retry });
         return;
       }
       if (res.status === 'PAID') {
+        if (capture) {
+          capture({ ticket: res, paymentId, queued: queuedResult });
+          return;
+        }
         closeAll();
         dd.onPaid(res);
         return;
@@ -519,7 +530,7 @@ export function usePayments(d: PaymentDeps) {
 
   /** PAY: kuyruktan; onay gerekirse yerinde onay. Hata fırlatır (pencere gösterir). */
   const pay = useCallback(
-    async (method: Method, intent: PayIntent, extra: Partial<Extract<TicketCommand, { type: 'PAY' }>> & { tip?: number } = {}, override?: { label: string; request: ApprovalRequest }, force = false): Promise<Ticket | null> => {
+    async (method: Method, intent: PayIntent, extra: Partial<Extract<TicketCommand, { type: 'PAY' }>> & { tip?: number } = {}, override?: { label: string; request: ApprovalRequest }, force = false, capture?: (r: ButtonReceipt) => void, currentButton?: () => boolean): Promise<Ticket | null> => {
       const dd = ref.current;
       // Kart ayrı cihazda çekilmiş olabilir: kayıt olmazsa kasiyer kartı yeniden çekmemeli, tutarı kaydetmeli.
       const cardTaken = !!extra.matchLater || !!extra.externalCardConfirmed;
@@ -592,7 +603,7 @@ export function usePayments(d: PaymentDeps) {
         }
         const result = await approval.run<{ ticket: Ticket; queued?: boolean; paymentId?: string | null }>(
           async (a) => {
-            if (a && !paymentScopeValid(cur, method, ref.current)) {
+            if ((currentButton && !currentButton()) || (a && !paymentScopeValid(cur, method, ref.current))) {
               throw new ApiError(409, CHECK_PAYMENT, 'POS_PAYMENT_CHANGED');
             }
             return dd.runPay
@@ -603,9 +614,10 @@ export function usePayments(d: PaymentDeps) {
           override?.request,
         );
         if (!result) return null;
-        after(result.ticket, before, isTerminalMethod(method) ? { ticket: cur, method, intent, tip: extra.tip ?? 0 } : null, intent.amount, cur.id, result.paymentId, cardWarning, result.queued);
+        after(result.ticket, before, isTerminalMethod(method) ? { ticket: cur, method, intent, tip: extra.tip ?? 0 } : null, intent.amount, cur.id, result.paymentId, cardWarning, result.queued, capture);
         return result.ticket;
       } catch (err) {
+        if (currentButton && err instanceof ApiError && err.status === 400 && err.code === 'POS_PAY_NOTE_REQUIRED') throw err;
         // Yalnız açık bir ret yeni onay isteyebilir. Belirsiz yanıtı ya da kart çekimini yineleme.
         if (err instanceof ApiError && err.status === 400 && err.code === 'POS_PAY_NOTE_REQUIRED' &&
             !cardTaken && paymentScopeValid(cur, method, ref.current)) {
@@ -703,7 +715,7 @@ export function usePayments(d: PaymentDeps) {
         const budget = m.kind === 'CASH' && cashRoom(cur(), latest.ops?.cashLimit, latest.online);
         if (usesCashStep(m) || (budget && intent.amount > budget.remaining)) return setStep({ ...base, ticket: opened });
         const deps = ref.current;
-        if (isExternalCard(m) && (deps.queue?.hubCash || deps.queue?.onlineHold || deps.queue?.shared) && deps.prepareExternal) {
+        if (isExternalCard(m) && (deps.queue?.hubCash || deps.queue?.onlineHold || deps.queue?.cardCheckPending || deps.queue?.shared) && deps.prepareExternal) {
           payLock.current = true;
           setPaying(true);
           const request: { release?: () => void } = {};
@@ -1120,7 +1132,40 @@ export function usePayments(d: PaymentDeps) {
           }
           return pay(method, { amount, mode: 'AMOUNT' }, { tendered, ...(note ? { note } : {}) });
         }} />}
+      {choice && <ButtonPayment choice={choice} deps={d}
+        openDrawer={onDrawer ? () => { closeAll(); onDrawer('cash'); } : undefined}
+        cardWarning={choice.method.kind === 'CASH' ? CHECK_PAYMENT : checkCardOf(choice.method)}
+        valid={opened => !blocked && !d.busy && !d.queue?.active && !d.queue?.hubCash &&
+          !opened.split && paymentScopeValid(opened, choice.method, d) &&
+          states.some(s => !s.disabled && s.method.id === choice.method.id)}
+        submit={async (opened, confirm, current, note) => {
+          const dd = ref.current;
+          if (dd.busy || !dd.online || dd.queue?.active || dd.queue?.hubCash || !paymentScopeValid(opened, choice.method, dd)) return null;
+          let result: ButtonReceipt | null = null;
+          const entered = confirm.note?.trim() || (choice.method.noteMode === 'OPTIONAL' ? undefined : note);
+          const fields = {
+            ...(choice.method.kind === 'CASH' && { tendered: confirm.tendered }),
+            ...(isExternalCard(choice.method) && { externalCardConfirmed: true }), ...(entered ? { note: entered } : {}) };
+          await pay(choice.method, { mode: 'FULL', amount: confirm.amount }, fields, undefined, false, r => { result = r; }, current);
+          return result;
+        }}
+        done={(receipt, go) => {
+          setChoice(null);
+          if (receipt) {
+            closeAll();
+            const dd = ref.current;
+            if (dd.server?.id === receipt.ticket.id && dd.cashierId === choice.cashier &&
+                !stalePaymentResult(receipt.ticket, dd.server)) dd.onPaid(receipt.ticket, go);
+            else dd.notify({ severity: 'warning', text: CHECK_PAYMENT, sticky: true });
+          }
+        }} />}
       <PaymentScreen
+        buttons={d.online && !queued && !d.queue?.hubCash ? d.settings?.payButtons : undefined}
+        onButton={(button, method) => {
+          if (!t || blocked || choice || paying || payLock.current || drawerLock.current || !screen || d.busy ||
+              !d.online || queued || d.queue?.hubCash || t.split || !buttonMethod(method, button.steps.some(s => s.type === 'DRAWER')) || !paymentScopeValid(t, method, d)) return;
+          setChoice({ ticket: t, method, button, cashier: d.cashierId });
+        }}
         cashRoom={room}
         open={screen}
         startSplit={startSplit}
@@ -1130,9 +1175,9 @@ export function usePayments(d: PaymentDeps) {
         methodNotice={d.methodNotice}
         settings={s}
         fKeys={fKeys}
-        busy={d.busy || paying}
+        busy={d.busy || paying || !!choice}
         online={d.online}
-        suspended={!!step || !!special || waitOn || approval.open || pendingOpen}
+        suspended={!!choice || !!step || !!special || waitOn || approval.open || pendingOpen}
         blocked={blocked}
         onChoose={(m, intent, tip) => choose(m, intent, tip)}
         onSplit={setSplit}

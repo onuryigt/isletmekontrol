@@ -311,9 +311,10 @@ const ENTEGRASYON: TourDef[] = [
     summary: tx('Kendi yazılımınız için anahtar oluşturun ve kullanımı izleyin.'),
     permission: 'API_MANAGE',
     steps: [
-      { target: anchor('c-api-bolumler'), title: tx('Bölümler'), text: tx('Anahtarlar, kullanım, yazma kayıtları ve yenilikler sekmeleri. Her isteğin sonucu ve dış bağlantıların yazdığı her kayıt burada.') },
+      { target: anchor('c-api-bolumler'), title: tx('Bölümler'), text: tx('Anahtarlar, olay bildirimleri, kullanım, yazma kayıtları ve yenilikler sekmeleri. Her isteğin sonucu ve dış bağlantıların yazdığı her kayıt burada.') },
       { target: anchor('c-api-anahtar-olustur'), optional: true, title: tx('Anahtar oluşturun'), text: tx('Muhasebe aracınıza ya da kendi yazılımınıza verilecek anahtarı oluşturun. Okuma anahtarı veri değiştiremez; şubelerle sınırlayıp son kullanma tarihi koyabilirsiniz.') },
-      { target: anchor('c-api-anahtarlar'), optional: true, title: tx('Anahtarları izleyin'), text: tx('Her anahtarın yetkisini, kapsamını ve durumunu görün; gerekirse iptal edin.') },
+      { target: anchor('c-api-anahtarlar'), optional: true, title: tx('Anahtarları izleyin'), text: tx('Her anahtarın yetkisini, kapsamını ve durumunu görün; gerekirse yenileyin ya da iptal edin.') },
+      { target: anchor('c-api-bildirim-ekle'), optional: true, title: tx('Olay bildirimi'), text: tx('Satış, iptal, iade ya da stok değişikliği olduğunda kendi yazılımınıza anında haber gider. Olay bildirimleri sekmesinde alıcının adresini ekleyin, deneme gönderin, gönderimleri izleyin.') },
     ],
   },
   {

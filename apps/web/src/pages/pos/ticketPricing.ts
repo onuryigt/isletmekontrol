@@ -83,9 +83,19 @@ export function changesPrice(cmd: { type: string; quantity?: unknown; options?: 
 }
 
 // Geç gelen eski işlem hesap saatini geri alamaz. Ödeme anı dahil edilmez.
-export function lastPriceTime(edits: readonly { createdAt?: string }[]) {
+export function lastPriceTime(edits: readonly { createdAt?: string }[], base: Ticket, rules?: PriceRules | null) {
+  // Sunucu bu aralığın dışındaki beyanı eşitleme saatiyle değiştirir (§25).
+  // Son geçerli komut, daha önceki belirsiz bir kalemin saatini gizlememeli.
+  const now = Date.now();
+  const tolerance = 5 * 60_000;
+  const opened = Date.parse(base.openedAt);
+  const earliest = Math.max(now - 12 * 60 * 60_000, Number.isFinite(opened) ? opened - tolerance : 0);
   let latest: string | undefined;
   for (const { createdAt } of edits) {
+    if (rules?.offline) {
+      const at = Date.parse(createdAt ?? '');
+      if (!Number.isFinite(at) || at < earliest || at > now + tolerance) return null;
+    }
     if (!createdAt) continue;
     if (!Number.isFinite(Date.parse(createdAt))) return createdAt;
     if (!latest || Date.parse(createdAt) > Date.parse(latest)) latest = createdAt;
@@ -93,14 +103,15 @@ export function lastPriceTime(edits: readonly { createdAt?: string }[]) {
   return latest;
 }
 
-export function reprice<T extends TicketLine>(lines: T[], base: Ticket, items: ReadonlyMap<string, SaleItem>, rules?: PriceRules | null, commandAt?: string) {
-  const { valid, result, frozen, promotionsAt } = evaluateAutomatic(base, lines, items, rules, commandAt);
+export function reprice<T extends TicketLine>(lines: T[], base: Ticket, items: ReadonlyMap<string, SaleItem>, rules?: PriceRules | null, commandAt?: string | null) {
+  const { valid, result, frozen, promotionsAt, clockIssue } = evaluateAutomatic(base, lines, items, rules, commandAt);
   if (result) lines = lines.map(l => {
     const promo = result.lines.get(l.id);
     return { ...l, promo: promo ? { amount: promo.amount, name: promo.name } : null };
   });
   const p = priceRows(lines, base, result?.ticket.amount ?? ticketPromo(base));
   return {
+    ...(clockIssue && { localClockIssue: true as const }),
     ...(result ? { promotions: result.notes, promotionsAt } : {}),
     ...(!valid || missingRules(base, !!result || frozen) ? { localPriceIssue: base.localPriceIssue ?? 'INCOMPLETE' as const } : {}),
     lines: lines.map(l => {

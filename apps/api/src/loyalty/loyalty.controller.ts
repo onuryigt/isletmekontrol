@@ -43,8 +43,8 @@ export class LoyaltyController {
   ) {}
 
   @Get('scope')
-  scope(@CurrentAccess() access: Access) {
-    return this.loyalty.scope(access);
+  scope(@CurrentAccess() access: Access, @Query('app') app?: string) {
+    return this.loyalty.scope(access, app === 'true');
   }
 
   @Get('program')

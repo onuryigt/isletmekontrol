@@ -42,13 +42,26 @@ it('yöntem kuralı: puan ödemesi hazır notla ilerler, devam etmek tek başın
   const next = screen.getByRole('button', { name: 'Devam et' });
   expect(next).toBeDisabled();
   expect(loyaltyQuote).not.toHaveBeenCalled();
+  let finish!: (value: unknown) => void;
+  loyaltyQuote.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
   fireEvent.click(screen.getByRole('button', { name: 'İkram kartı' }));
   fireEvent.click(next);
   const button = await screen.findByRole('button', { name: /puanla öde$/ });
+  expect(loyaltyQuote).toHaveBeenCalledTimes(1);
+  expect(button).toBeDisabled();
+  fireEvent.click(button);
+  expect(run.mock.calls.some(([cmd]) => cmd.type === 'PAY')).toBe(false);
+  await act(async () => finish({
+    ticketId: initial.id, remaining: 5000, canPay: true, suggestedAmount: 1000,
+    program: { type: 'POINTS' }, member: { balance: 1000 },
+  }));
+  expect(button).toBeEnabled();
   expect(run.mock.calls.some(([cmd]) => cmd.type === 'PAY')).toBe(false);
   run.mockResolvedValue({ ...initial, paidTotal: 1000 });
   await act(async () => { fireEvent.click(button); });
-  expect(run).toHaveBeenCalledWith(expect.objectContaining({ type: 'PAY', note: 'İkram kartı' }));
+  expect(run.mock.calls.filter(([cmd]) => cmd.type === 'PAY')).toEqual([
+    [expect.objectContaining({ type: 'PAY', amount: 1000, note: 'İkram kartı' })],
+  ]);
 });
 
 describe('Puan ödemesi açıkken gelen masa güncellemeleri', () => {

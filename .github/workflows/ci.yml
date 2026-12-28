@@ -115,7 +115,10 @@ jobs:
       - if: matrix.suite == 'build'
         run: |
           node --test apps/web/scripts/ci-web.check.mjs
-          npm run typecheck -w apps/web && npm run build -w apps/web
+          npm run typecheck -w apps/web
+          # roofpos.com sunucusu bu derlemeyi 2304 MB ile yapar (deploy/roofpos/deneme/kur.py). Burada daha azıyla
+          # denenir ki uygulama büyüyüp sınıra yaklaşınca yayın değil bu adım düşsün.
+          NODE_OPTIONS=--max-old-space-size=2048 npm run build -w apps/web
       - if: matrix.suite != 'build'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}

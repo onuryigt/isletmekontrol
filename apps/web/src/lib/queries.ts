@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import type {
@@ -268,6 +269,20 @@ export function useAccountMutation<TVars, TRes = unknown>(fn: (api: ReturnType<t
       await Promise.all(invalidate.map((k) => qc.invalidateQueries({ queryKey: [k] })));
     },
   });
+}
+
+/**
+ * Çift dokunuşta tek istek: `isPending` düğmeyi ancak ekran yenilenince kapatır, ikinci dokunuş
+ * o arada ikinci kaydı açabilir. Dönen işlev istek bitene kadar yeni istek göndermez.
+ */
+export function useOnce<TVars, TRes>(mutation: { mutateAsync(vars: TVars): Promise<TRes> }) {
+  const busy = useRef(false);
+  return (vars: TVars, onSuccess?: (result: TRes) => void) => {
+    if (busy.current) return;
+    busy.current = true;
+    // Hata mutasyonun `error` alanında görünür.
+    mutation.mutateAsync(vars).then(onSuccess, () => undefined).finally(() => { busy.current = false; });
+  };
 }
 
 /** Kimlik → ad sözlükleri: üye ve davet listelerinde birimleri adla göstermek için. */

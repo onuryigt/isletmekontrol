@@ -3,17 +3,14 @@
  * açılış duyurusu, bildirim kampanyası ve gönderim kaydı, üyeler arası
  * hediyeler ve uygulamadan alınan ödemeler.
  */
-import { Alert, Button, Grid, MenuItem, Stack, Tab, Table, TableBody, TableCell, TableHead, TableRow, Tabs, TextField } from '@mui/material';
+import { Alert, Button, Grid, Stack, Tab, Table, TableBody, TableCell, TableHead, TableRow, Tabs, TextField } from '@mui/material';
 import { type ReactNode, useState } from 'react';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import { fmtDateTime, fmtMoney, fmtNumber } from '../../../lib/format';
-import { useAccountMutation, useBusinesses } from '../../../lib/queries';
-import { canAny } from '../../../lib/permissions';
-import { LOYALTY_ALL } from '../../../lib/loyalty';
-import { useAccess } from '../../../lib/session';
+import { useAccountMutation } from '../../../lib/queries';
 import { KEYS, type Overview, stateOf, useAdmin } from './appAdmin';
 import { CampaignsTab } from './AppCampaigns';
 import { ContentsTab } from './AppContents';
@@ -94,29 +91,10 @@ const TABS: [TabKey, string, keyof NonNullable<Overview['permissions']>][] = [
   ['branches', tx('Şubeler'), 'content'], ['orders', tx('Siparişler'), 'loyalty'], ['reports', tx('Raporlar'), 'loyalty'], ['gifts', tx('Hediyeler'), 'loyalty'], ['payments', tx('Ödemeler'), 'payment'],
 ];
 
+/** İşletmeler sadakat kapsamından gelir; yalnız içerik, bildirim ya da ödeme izni olan kişi de seçebilir. */
 export function MobileAppPage() {
-  const { data: access } = useAccess();
-  return canAny(access, LOYALTY_ALL) ? <LoyaltyApp /> : <ContentOnlyApp />;
-}
-
-function LoyaltyApp() {
-  const units = useLoyaltyUnits();
+  const units = useLoyaltyUnits(true);
   return <AppAdmin businessId={units.businessId} branches={units.businessBranches} pending={units.scope.isPending} error={units.scope.error} select={<UnitSelects units={units} showBranch={false} />} />;
-}
-
-/** Sadakat izni olmayan (yalnız içerik, bildirim ya da ödeme) kişi: işletmeler genel listeden gelir. */
-function ContentOnlyApp() {
-  const list = useBusinesses();
-  const [picked, setPicked] = useState('');
-  const businesses = list.data ?? [];
-  const businessId = businesses.some((b) => b.id === picked) ? picked : businesses[0]?.id;
-  return (
-    <AppAdmin businessId={businessId} branches={[]} pending={list.isPending} error={list.error} select={businesses.length > 1 && (
-      <TextField select size="small" label={t('İşletme')} value={businessId ?? ''} onChange={(e) => setPicked(e.target.value)} sx={{ minWidth: 200 }}>
-        {businesses.map((b) => <MenuItem key={b.id} value={b.id}>{b.name}</MenuItem>)}
-      </TextField>
-    )} />
-  );
 }
 
 function AppAdmin({ businessId, branches, pending, error, select }: { businessId: string | undefined; branches: { id: string; name: string }[]; pending: boolean; error: unknown; select: ReactNode }) {
