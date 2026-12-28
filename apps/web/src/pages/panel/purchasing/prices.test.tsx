@@ -66,6 +66,11 @@ describe('tedarikçi fiyatı yazımı', () => {
     expect(unitPriceOf('1.250,50')).toBe(125050);
     expect(unitPriceOf('20')).toBe(2000);
     for (const bad of ['', '0', 'abc', '-5', '1,2,3']) expect(unitPriceOf(bad)).toBeNull();
+    // Türkçede nokta binlik ayırıcı: "1.500" bir buçuk lira diye kaydedilmez.
+    for (const vague of ['1.500', '12.750', '1.234.567', '1,500.50', '12.50,5']) expect(unitPriceOf(vague)).toBeNull();
+    expect(unitPriceOf('1.234.567,5')).toBe(123456750);
+    expect(unitPriceOf('12.5')).toBe(1250);
+    expect(unitPriceOf('0.022')).toBe(2.2);
     expect(unitPriceInput(2.2)).toBe('0,022');
     expect(unitPriceInput(2000)).toBe('20,00');
     expect(unitPriceInput(10000)).toBe('100,00');
@@ -124,6 +129,27 @@ describe('tedarikçi fiyatları sekmesi', () => {
     await user.click(within(edit).getByRole('button', { name: 'Kaydet' }));
     expect(await screen.findByText('Fiyat güncellendi.')).toBeInTheDocument();
     expect(api.find('PUT', '/purchasing/prices/pr-1')[0].body).toEqual({ unitPrice: 2.05, validFrom: '2026-12-01', validTo: null, note: null });
+  });
+
+  it('başlamamış fiyat "itibaren" der; binlik noktalı fiyat kaydedilmez, birim değişince eski tutar kalmaz', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderApp(`${PATH}?sekme=fiyatlar`, {
+      ...signedIn,
+      routes: routes({ 'GET /purchasing/prices': { items: [price({ status: 'UPCOMING', validFrom: '2027-01-07' })], count: 1, truncated: false } }),
+    });
+    const table = await screen.findByRole('table', { name: 'Tedarikçi fiyatları' });
+    expect(table).toHaveTextContent('gününden itibaren, süresiz');
+    expect(table).not.toHaveTextContent('gününden beri');
+    await user.click(within(table).getByRole('button', { name: 'Değirmen Un fiyatını düzenle' }));
+    const edit = await screen.findByRole('dialog', { name: 'Fiyatı düzenle' });
+    await user.click(await within(edit).findByRole('combobox', { name: 'Birim' }));
+    await user.click(await screen.findByRole('option', { name: /kg/ }));
+    const field = within(edit).getByLabelText('Birim fiyat');
+    expect(field).toHaveValue('');
+    await user.type(field, '1.500');
+    await user.click(within(edit).getByRole('button', { name: 'Kaydet' }));
+    expect(await within(edit).findByText('Fiyat geçersiz. Bin beş yüz için 1500 ya da 1.500,00 yazın.')).toBeInTheDocument();
+    expect(api.find('PUT', '/purchasing/prices/pr-1')).toHaveLength(0);
   });
 
   it('karşılaştırmada en ucuzu yazıyla belirtir; tek teklife "en uygun" demez', async () => {

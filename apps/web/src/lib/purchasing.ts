@@ -544,10 +544,16 @@ export const usePriceComparison = (f: { businessId?: string; supplierId?: string
 // Tedarikçi fiyatı yazımı: gram gibi küçük birimlerde kuruşun altı da girilir
 // ---------------------------------------------------------------------------
 
-/** "0,022" (₺) → 2,2 kuruş; kuruşta en çok 4 basamak. Boş, sıfır ya da geçersizse null. */
+/**
+ * "0,022" (₺) → 2,2 kuruş; kuruşta en çok 4 basamak. Boş, sıfır ya da geçersizse null.
+ * Nokta binlik ayırıcıdır: "1.500" bin beş yüz mü bir buçuk mu belli olmadığı için geçersiz sayılır.
+ */
 export function unitPriceOf(text: string): number | null {
   let s = text.trim().replace(/\s/g, '');
-  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  if (s.includes(',')) {
+    if (!/^(\d+|\d{1,3}(\.\d{3})+),\d{1,6}$/.test(s)) return null;
+    s = s.replace(/\./g, '').replace(',', '.');
+  } else if (/^0*[1-9]\d*\.\d{3}$/.test(s)) return null;
   if (!/^\d+(\.\d{1,6})?$/.test(s)) return null;
   const kurus = Math.round(Number(s) * 1e6) / 1e4;
   return kurus > 0 ? kurus : null;

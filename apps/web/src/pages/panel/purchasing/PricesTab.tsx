@@ -26,7 +26,12 @@ const STATUS_FILTERS: { key: SupplierPriceStatus | 'ALL'; label: string }[] = [
 ];
 
 const perUnit = (price: number | null, unit: string) => (price === null ? '–' : `${fmtUnitCost(price)} / ${unit}`);
-const periodText = (from: string, to: string | null) => (to ? `${fmtDate(from)} – ${fmtDate(to)}` : t('{tarih} gününden beri, süresiz', { tarih: fmtDate(from) }));
+const periodText = ({ validFrom: from, validTo: to, status }: Pick<SupplierPrice, 'validFrom' | 'validTo' | 'status'>) =>
+  to
+    ? `${fmtDate(from)} – ${fmtDate(to)}`
+    : status === 'UPCOMING'
+      ? t('{tarih} gününden itibaren, süresiz', { tarih: fmtDate(from) })
+      : t('{tarih} gününden beri, süresiz', { tarih: fmtDate(from) });
 
 export function PricesTab({ ctx }: { ctx: PurchasingCtx }) {
   const { meta } = ctx;
@@ -72,7 +77,7 @@ export function PricesTab({ ctx }: { ctx: PurchasingCtx }) {
       cell: (r) => (
         <>
           <Typography variant="body2" sx={{ minWidth: { sm: 150 } }}>
-            {periodText(r.validFrom, r.validTo)}
+            {periodText(r)}
           </Typography>
           <PriceState row={r} />
         </>
@@ -342,7 +347,7 @@ function AddPricesDialog({
       if (seen.has(l.productId)) return setFormError(t('{sira}. satırdaki ürün listede iki kez var.', { sira: n + 1 }));
       seen.add(l.productId);
       const unitPrice = unitPriceOf(l.price);
-      if (unitPrice === null) return setFormError(t('{sira}. satırda fiyat geçersiz.', { sira: n + 1 }));
+      if (unitPrice === null) return setFormError(t('{sira}. satırda fiyat geçersiz. Bin beş yüz için 1500 ya da 1.500,00 yazın.', { sira: n + 1 }));
       out.push({ productId: l.productId, unitId: l.unitId, unitPrice });
     }
     save.mutate({ businessId, supplierId, validFrom: from, validTo: to || null, lines: out }, { onSuccess: (r) => onSaved(r.items.length) });
@@ -446,7 +451,7 @@ function EditPriceDialog({ row, onClose, onSaved }: { row: SupplierPrice; onClos
   const submit = () => {
     setFormError(null);
     const unitPrice = unitPriceOf(price);
-    if (unitPrice === null) return setFormError(t('Fiyat geçersiz.'));
+    if (unitPrice === null) return setFormError(t('Fiyat geçersiz. Bin beş yüz için 1500 ya da 1.500,00 yazın.'));
     if (!from) return setFormError(t('Fiyatın başlayacağı günü seçin.'));
     if (to && to < from) return setFormError(t('Son gün, başlangıçtan önce olamaz.'));
     save.mutate({ ...(unitId !== row.unit.id ? { unitId } : {}), unitPrice, validFrom: from, validTo: to || null, note: note.trim() || null }, { onSuccess: onSaved });
@@ -461,7 +466,7 @@ function EditPriceDialog({ row, onClose, onSaved }: { row: SupplierPrice; onClos
           </Typography>
           <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: '1fr 1fr' }}>
             <MoneyField label={t('Birim fiyat')} value={price} onChange={setPrice} helperText={t('KDV hariç')} />
-            {product ? <UnitSelect label={t('Birim')} product={product} units={lookup.data?.units ?? []} value={unitId} onChange={setUnitId} /> : <TextField size="small" label={t('Birim')} value={row.unit.abbreviation} disabled />}
+            {product ? <UnitSelect label={t('Birim')} product={product} units={lookup.data?.units ?? []} value={unitId} onChange={(id) => { setUnitId(id); setPrice(id === row.unit.id ? unitPriceInput(row.unitPrice) : ''); }} /> : <TextField size="small" label={t('Birim')} value={row.unit.abbreviation} disabled />}
             <DayField label={t('İlk gün')} value={from} onChange={setFrom} required fullWidth />
             <DayField label={t('Son gün')} value={to} onChange={setTo} min={from} fullWidth />
           </Box>
