@@ -186,6 +186,7 @@ interface Draft {
   priceDeviationPct: string;
   quantityDeviationPct: string;
   requestable: boolean;
+  requestPack: string;
   nutrition: NutritionDraft;
 }
 
@@ -198,7 +199,7 @@ const LIMITS = [
 ] as const;
 
 /** Sonradan eklenen alanlar; hiç gelmezse sunucu bilmez. */
-type CardExtras = ProductNutrition & { quantityDeviationPct?: number | null };
+type CardExtras = ProductNutrition & { quantityDeviationPct?: number | null; requestPackQuantity?: number | null };
 
 export function ProductDialog({ product, businessId, branchPricing = product?.branchPrice !== undefined, nutritionOpen = (product as CardExtras | null)?.nutrition !== undefined, onClose }: { product: (Product & CardExtras) | null; businessId: string; /** Sunucu şube fiyatını biliyor mu; yeni kartta listeden anlaşılır. */ branchPricing?: boolean; /** Sunucu besin değerini biliyor mu; yeni kartta listeden anlaşılır. */ nutritionOpen?: boolean; onClose(saved?: Product): void }) {
   const meta = useStockMeta();
@@ -226,6 +227,7 @@ export function ProductDialog({ product, businessId, branchPricing = product?.br
     priceDeviationPct: String(product?.priceDeviationPct ?? ''),
     quantityDeviationPct: String(product?.quantityDeviationPct ?? ''),
     requestable: product?.requestable ?? false,
+    requestPack: qtyInput(product?.requestPackQuantity),
     nutrition: nutritionDraft(product?.nutrition),
   }));
   const [error, setError] = useState<string | null>(null);
@@ -234,6 +236,7 @@ export function ProductDialog({ product, businessId, branchPricing = product?.br
   const limitsOpen = product ? product.shelfLifeDays !== undefined : !!recalls.data?.acceptsSplit;
   // Fazla teslim sınırı sunucuya besin değeriyle aynı sürümde geldi; yeni kartta ondan anlaşılır.
   const quantityOpen = product ? product.quantityDeviationPct !== undefined : nutritionOpen;
+  const packOpen = product ? product.requestPackQuantity !== undefined : nutritionOpen;
   const limits = LIMITS.filter((r) => (r.key === 'quantityDeviationPct' ? quantityOpen : limitsOpen));
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
   const save = useAccountMutation((api, body: Record<string, unknown>) => (product ? api.patch<Product>(`/stock/products/${product.id}`, body) : api.post<Product>('/stock/products', body)), STOCK_INVALIDATE);
@@ -269,6 +272,8 @@ export function ProductDialog({ product, businessId, branchPricing = product?.br
     if (d.listPrice.trim() && price === null) return setError(translate('Liste fiyatı geçerli bir tutar olmalı.'));
     if (d.branchPrice.trim() && branchPrice === null) return setError(translate('Şube fiyatı geçerli bir tutar olmalı.'));
     if (branchDiscountBp === null) return setError(translate('Şube indirimi 0 ile 100 arasında yüzde olmalı.'));
+    const pack = d.requestPack.trim() ? parseQty(d.requestPack) : null;
+    if (packOpen && d.requestPack.trim() && !(pack && pack > 0)) return setError(translate('Talep koli miktarı sıfırdan büyük bir sayı olmalı.'));
     const limitValues: Record<string, number | null> = {};
     for (const r of limits) {
       const text = d[r.key].trim();
@@ -296,6 +301,8 @@ export function ProductDialog({ product, businessId, branchPricing = product?.br
       notes: d.notes.trim() || null,
       trackLots: d.trackLots,
       requestable: d.requestable,
+      // Birim değişince sunucu koli miktarını kendisi çevirir; dokunulmayan değer gönderilmez.
+      ...(packOpen && d.requestPack.trim() !== qtyInput(product?.requestPackQuantity) ? { requestPackQuantity: pack } : {}),
     };
     if (d.code.trim()) body.code = d.code.trim();
     if (!product) Object.assign(body, { businessId, categoryId: d.categoryId, unitId: d.unitId });
@@ -427,6 +434,19 @@ export function ProductDialog({ product, businessId, branchPricing = product?.br
               {translate('Açıkken şubeler bu ürünü Ürün talepleri ekranından merkezden ya da başka depodan isteyebilir.')}
             </Typography>
           </Grid>
+          {packOpen && d.requestable && (
+            <Grid size={{ xs: 12, sm: 6 }}>
+              <TextField
+                size="small"
+                label={`${translate('Talep koli miktarı')}${unit ? ` (${unit.abbreviation})` : ''}`}
+                value={d.requestPack}
+                onChange={(e) => set({ requestPack: e.target.value })}
+                fullWidth
+                helperText={translate('Sipariş kuralı olan depoda şubeler bunun katlarını ister. Boş: serbest.')}
+                slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 12 } }}
+              />
+            </Grid>
+          )}
           <Grid size={12}>
             <BarcodeInput value={d.barcodes} onChange={(barcodes) => set({ barcodes })} />
           </Grid>

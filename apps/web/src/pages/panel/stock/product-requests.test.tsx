@@ -444,3 +444,118 @@ describe('bekleyen talepler', () => {
     expect((api.find('POST', '/purchasing/orders/from-stock-requests')[0].body as { lines: unknown[] }).lines).toEqual([{ productId: 'p-un', supplierId: 's-1', quantity: 2.125 }]);
   });
 });
+
+describe('sipariş kuralı, tutar, kalan stok ve arşiv', () => {
+  const NEW = { canManageRules: true };
+  const sources = { items: [{ id: WH_CENTER, name: 'Merkez depo', branchId: CENTER_BRANCH, branchName: 'Merkez', businessId: BUSINESS_ID, businessName: 'Yılmaz Kafe', sameBranch: false, crossBusiness: false, requestableCount: 1 }] };
+  const far = '2099-01-05';
+  const order = { mode: 'WARN', weekdays: [1, 4], leadDays: 1, cutoffTime: '17:00', minAmount: 50_000, currency: 'TRY', timezone: 'Europe/Istanbul', days: [{ date: far, cutoffAt: '2099-01-04T14:00:00.000Z' }] };
+  const catalog = { items: [{ id: 'p-un', name: 'Un', code: 'STK-0001', categoryName: 'Kuru', barcodes: [], unitId: 'u-kg', stockUnitId: 'u-kg', stockUnit: 'kg', family: 'MASS', available: 30, packQuantity: 10, unitPrice: 4200 }], units: [KG], order, pricesCurrency: 'TRY' }; // i18n-ignore: test verisi
+  const violations = [
+    { code: 'MIN_AMOUNT', blocking: false, message: 'Tutar düşük.' }, // i18n-ignore: test verisi
+    { code: 'PACK', blocking: false, message: 'Un 10 katı olmalı.', productId: 'p-un', productName: 'Un', suggestedQuantity: 20 }, // i18n-ignore: test verisi
+    { code: 'DELIVERY_DAY', blocking: false, message: 'Bu gün teslim yok.', nextDate: far }, // i18n-ignore: test verisi
+  ];
+
+  it('sepet denetlenir, tek dokunuşla düzelir; uyarı varken kaydetmeden sorulur', async () => {
+    const user = userEvent.setup();
+    const { api } = renderPage('/', {
+      'GET /stock/product-requests': list([], NEW),
+      'GET /stock/product-requests/sources': sources,
+      'GET /stock/product-requests/catalog': catalog,
+      'POST /stock/product-requests/check': (r: { body: unknown }) => ({ ok: false, mode: 'WARN', neededDate: far, violations: (r.body as { lines: { quantity: number }[] }).lines[0].quantity === 20 ? violations.slice(0, 1) : violations, pricing: { currency: 'TRY', total: 50_400, unpricedCount: 0, lines: [{ productId: 'p-un', unitPrice: 4200, lineTotal: 50_400 }] } }),
+      'POST /stock/product-requests': (r: { body: unknown }) => ((r.body as { confirmRules: boolean }).confirmRules ? detail() : reply(409, { statusCode: 409, code: 'REQUEST_RULES', message: 'Uymuyor', violations: violations.slice(0, 1) })), // i18n-ignore: test verisi
+    });
+    await user.click((await screen.findAllByRole('button', { name: 'Yeni talep' }))[0]);
+    const box = await screen.findByRole('dialog', { name: 'Yeni ürün talebi' });
+    if (!within(box).queryByRole('combobox', { name: /Talep eden depo.*Ana depo/ })) {
+      await user.click(within(box).getByRole('combobox', { name: /Talep eden depo/ }));
+      await user.click(await screen.findByRole('option', { name: /Ana depo/ }));
+    }
+    await waitFor(() => expect(within(box).getByRole('combobox', { name: /Tedarik deposu/ })).not.toHaveAttribute('aria-disabled'));
+    await user.click(within(box).getByRole('combobox', { name: /Tedarik deposu/ }));
+    await user.click(await screen.findByRole('option', { name: /Merkez depo/ }));
+    expect(await within(box).findByRole('group', { name: 'Sipariş kuralı' })).toHaveTextContent('Son sipariş: 1 gün önce, 17:00');
+    expect(api.find('GET', '/stock/product-requests/catalog')[0].query.get('warehouseId')).toBeTruthy();
+    await user.click(within(box).getByRole('combobox', { name: '1. ürün' }));
+    await user.click(await screen.findByRole('option', { name: /Un/ }));
+    await user.type(within(box).getByRole('textbox', { name: '1. satır miktar' }), '12');
+    await user.click(await within(box).findByRole('button', { name: 'Un: 20 yap' }));
+    expect(within(box).getByRole('textbox', { name: '1. satır miktar' })).toHaveValue('20');
+    await waitFor(() => expect(within(box).queryByRole('button', { name: /gününe al/ })).not.toBeInTheDocument());
+    expect(await within(box).findByText(/Toplam ₺504,00/)).toBeInTheDocument();
+    expect(within(box).queryByRole('button', { name: 'Yine de gönder' })).not.toBeInTheDocument();
+    await user.click(within(box).getByRole('button', { name: 'Talebi gönder' }));
+    await user.click(await within(box).findByRole('button', { name: 'Yine de gönder' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Yeni ürün talebi' })).not.toBeInTheDocument());
+    expect(api.find('POST', '/stock/product-requests').map((c) => (c.body as { confirmRules: boolean }).confirmRules)).toEqual([false, true]);
+  });
+
+  it('onayda yazılan miktara göre kalan stok görünür, eksiği sonraki sevkiyata bırakılır', async () => {
+    const user = userEvent.setup();
+    const r = detail({ nextShipment: null, carriedFrom: null, can: can({ approve: true }), pricing: { currency: 'TRY', total: 21_000, unpricedCount: 1 }, lines: [{ ...detail().lines[0], stockUnit: 'kg', available: 3, stockAfter: -2, reserved: 1, stockAfterReserved: -3, stockRatio: 1, unitPrice: 4200, lineTotal: 21_000 }] });
+    const { api } = renderPage('/', { 'GET /stock/product-requests': list([r], NEW), 'GET /stock/product-requests/r-1': r, 'POST /stock/product-requests/r-1/approve': r });
+    await user.click(await screen.findByText('TLP-0001'));
+    const box = await screen.findByRole('dialog', { name: 'Ürün talebi TLP-0001' });
+    expect(await within(box).findByText(/Toplam ₺210,00 · 1 ürünün fiyatı bilinmiyor/)).toBeInTheDocument();
+    await user.click(within(box).getByRole('button', { name: 'Onayla' }));
+    const ask = (await screen.findAllByRole('dialog')).at(-1)!;
+    expect(within(ask).getByText('Gidince kalan: -2 kg')).toBeInTheDocument();
+    expect(within(ask).queryByRole('checkbox', { name: /sonraki sevkiyata/ })).not.toBeInTheDocument();
+    const q = within(ask).getByRole('textbox', { name: 'Un onaylanan miktar' });
+    await user.clear(q);
+    await user.type(q, '2');
+    expect(within(ask).getByText('Gidince kalan: 1 kg')).toBeInTheDocument();
+    expect(within(ask).getByText('Öteki onaylı talepler 1; hepsi gidince 0 kg')).toBeInTheDocument();
+    await user.click(within(ask).getByRole('checkbox', { name: /sonraki sevkiyata/ }));
+    await user.click(within(ask).getByRole('button', { name: 'Onayla' }));
+    await waitFor(() => expect(api.find('POST', '/stock/product-requests/r-1/approve')[0]?.body).toEqual({ lines: [{ lineId: 'l-un', approvedQuantity: 2 }], deferShortage: true }));
+  });
+
+  it('sevk edilen taslak kararı kilitlerse engelleyen talep açılır', async () => {
+    const user = userEvent.setup();
+    const r = detail({ status: 'APPROVED', can: can({ revert: true }), nextShipment: { id: 'r-9', documentNo: 'TLP-0009', status: 'SHIPPED' } });
+    renderPage('/', { 'GET /stock/product-requests': list([r], NEW), 'GET /stock/product-requests/r-1': r, 'GET /stock/product-requests/r-9': detail({ id: 'r-9', documentNo: 'TLP-0009', carriedFrom: { type: 'REQUEST', id: 'r-1', documentNo: 'TLP-0001' } }), 'POST /stock/product-requests/r-1/revert': reply(409, { statusCode: 409, code: 'NEXT_SHIPMENT_USED', message: 'Sevk edildi.', requestId: 'r-9' }) }); // i18n-ignore: test verisi
+    await user.click(await screen.findByText('TLP-0001'));
+    await user.click(await screen.findByRole('button', { name: 'Kararı geri al' }));
+    await user.click(within((await screen.findAllByRole('dialog')).at(-1)!).getByRole('button', { name: 'Kararı geri al' }));
+    await user.click(await screen.findByRole('button', { name: 'Engelleyen talebi aç' }));
+    expect(await screen.findByText('TLP-0001 belgesinde eksik kalan miktar için açıldı.')).toBeInTheDocument();
+  });
+
+  it('kapanan talepler toplu arşivlenir; eski sunucuda arşiv ve kural görünmez', async () => {
+    const user = userEvent.setup();
+    const { api } = renderPage('/', { 'GET /stock/product-requests': list([req({ status: 'RECEIVED', can: can({ archive: true }) }), req({ id: 'r-2', documentNo: 'TLP-0002' })], NEW), 'POST /stock/product-requests/archive': { ids: ['r-1'], archived: true } });
+    await user.click(await screen.findByRole('checkbox', { name: 'TLP-0001 seç' }));
+    await user.click(screen.getByRole('checkbox', { name: 'TLP-0002 seç' }));
+    await user.click(screen.getByRole('button', { name: /^Arşivle/ }));
+    expect(await screen.findByText('1 talep arşivlendi.')).toBeInTheDocument();
+    expect(api.find('POST', '/stock/product-requests/archive')[0].body).toEqual({ ids: ['r-1'] });
+    await user.click(screen.getByRole('checkbox', { name: 'Arşivdekiler' }));
+    await waitFor(() => expect(api.find('GET', '/stock/product-requests').at(-1)!.query.get('archived')).toBe('true'));
+  });
+
+  it('eski sunucuda kural düğmesi, arşiv ve yeni alanlar yoktur', async () => {
+    renderPage('/', { 'GET /stock/product-requests': list([req()]) });
+    await screen.findByText('TLP-0001');
+    expect(screen.queryByRole('checkbox', { name: 'Arşivdekiler' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sipariş kuralları' })).not.toBeInTheDocument();
+  });
+
+  it('kuralın tamamı gönderilir; aynı depo ve şubenin kuralı üstüne habersiz yazılmaz', async () => {
+    const user = userEvent.setup();
+    const rule = { id: 'k', supplyWarehouseId: WH_MAIN, supplyWarehouseName: 'Ana depo', supplyBranchName: 'Kadıköy', branchId: null, branchName: null, mode: 'BLOCK', weekdays: [1], leadDays: 2, cutoffTime: '16:00', minAmount: 10_000, currency: 'TRY', note: 'Eski not', updatedByName: null, updatedAt: '2026-12-01T00:00:00Z', canEdit: true }; // i18n-ignore: test verisi
+    const { api } = renderPage('/', { 'GET /stock/product-requests': list([], NEW), 'GET /stock/product-requests/rules': { items: [rule] }, 'PUT /stock/product-requests/rules': rule });
+    await user.click(await screen.findByRole('button', { name: 'Sipariş kuralları' }));
+    expect(await screen.findByText(/Teslim: Pazartesi · Son sipariş: 2 gün önce, 16:00/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Kural ekle' }));
+    await user.click(screen.getByRole('combobox', { name: /Tedarik deposu/ }));
+    await user.click(await screen.findByRole('option', { name: /Ana depo/ }));
+    expect(await screen.findByText('Bu depo ve şube için kural var; onu düzenliyorsunuz.')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Not' })).toHaveValue('Eski not');
+    await user.click(screen.getByRole('button', { name: 'Perşembe' }));
+    await user.click(screen.getByRole('radio', { name: /Uyar/ }));
+    await user.click(screen.getByRole('button', { name: 'Kuralı kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/stock/product-requests/rules')[0]?.body).toEqual({ supplyWarehouseId: WH_MAIN, branchId: null, mode: 'WARN', weekdays: [1, 4], leadDays: 2, cutoffTime: '16:00', minAmount: 10_000, note: 'Eski not' }));
+  });
+});
