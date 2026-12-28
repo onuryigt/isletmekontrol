@@ -1514,6 +1514,33 @@ describe('adisyon geçmişi kapsamı', () => {
 });
 
 describe('Menü dışı satış', () => {
+  it('ilk satırda reddedilen KDV düzeltilirken bilgi kaybolmaz, ikinci gönderim tek kez yapılır', async () => {
+    const s = server({ cfg: cfgOf({ customItems: true }) });
+    const path = 'POST /pos/tickets/t1/commands';
+    const accepted = s.routes[path];
+    s.routes[path] = () => {
+      s.routes[path] = accepted;
+      return reply(400, { statusCode: 400, code: 'POS_TAX_RATE_INVALID', message: 'Geçersiz KDV oranı' });
+    };
+    renderPos(s.routes);
+    await screen.findByRole('button', { name: /^Çay,/ });
+    await userEvent.click(screen.getByRole('button', { name: 'Diğer işlemler' }));
+    await userEvent.click(await screen.findByText('Menü dışı ürün'));
+    const dialog = await screen.findByRole('dialog', { name: 'Menü dışı ürün' });
+    const box = within(dialog);
+    const fields = { 'Ürün adı': 'Özel pasta', 'KDV dahil fiyat': '50,25', 'Adet': '2', 'Not': 'Mumlu' };
+    for (const [label, value] of Object.entries(fields)) fireEvent.change(box.getByLabelText(label), { target: { value } });
+    fireEvent.click(box.getByRole('button', { name: '%10' }));
+    fireEvent.click(box.getByRole('button', { name: /^Ekle/ }));
+    expect(await box.findByText('Geçersiz KDV oranı')).toBeVisible();
+    for (const [label, value] of Object.entries(fields)) expect(box.getByLabelText(label)).toHaveValue(value);
+    fireEvent.click(box.getByRole('button', { name: '%20' }));
+    fireEvent.click(box.getByRole('button', { name: /^Ekle/ }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(s.commands).toHaveLength(1);
+    expect(s.commands[0].body.customItem.taxRateBp).toBe(2000);
+  });
+
   it('menü dışı ürün varsayılan olarak kapalı', async () => {
     renderPos(server().routes);
     await screen.findByRole('button', { name: /^Çay,/ });
