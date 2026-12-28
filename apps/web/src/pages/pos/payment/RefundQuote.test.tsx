@@ -47,9 +47,20 @@ it('servis dahil tutarı, bölünmüş ödemeyi ve kalan tüm ürünleri sunucud
   expect(props.onSubmit).toHaveBeenCalledWith(expect.objectContaining({ lines: [{ lineId: 'a', quantity: 2 }] }), ticket.refundableTotal);
 });
 
-it('geç yanıtı atar, sürüm değişince tekrar sorar ve yalnız 404 için eski hesaba döner', async () => {
+it.each(['Adisyon bulunamadı.', 'Not Found', 'Cannot POST /api/pos/tickets/baska/refund-preview'])('404 ile adisyon doğrulanamazsa önceki iade tutarını göstermez: %s', async message => {
+  const load = vi.fn().mockRejectedValueOnce(new ApiError(404, message, undefined, { statusCode: 404, message }))
+    .mockResolvedValueOnce(quote());
+  render(<RefundDialog {...props} loadPreview={load} />);
+  await screen.findByText('Tekrar dene');
+  expect(button('İade et')).toBeDisabled();
+  expect(screen.queryByText('İade et · ₺462,00')).toBeNull();
+  await userEvent.click(button('Tekrar dene'));
+  expect(await screen.findByText('İade et · ₺462,00')).toBeEnabled();
+});
+
+it.each(['/api', ''])('geç yanıtı atar, sürüm değişince tekrar sorar ve yalnız önizleme yolu yoksa eski hesaba döner (%s)', async prefix => {
   let finish!: (v: unknown) => void;
-  const load = vi.fn().mockReturnValueOnce(new Promise(r => { finish = r; })).mockRejectedValueOnce(new ApiError(500, 'Hata')).mockRejectedValueOnce(new ApiError(404, 'Yok'));
+  const load = vi.fn().mockReturnValueOnce(new Promise(r => { finish = r; })).mockRejectedValueOnce(new ApiError(500, 'Hata')).mockRejectedValueOnce(new ApiError(404, 'Cannot POST ' + prefix + '/pos/tickets/t/refund-preview'));
   const view = render(<RefundDialog {...props} loadPreview={load} />);
   expect(button('Hesaplanıyor…')).toBeDisabled();
   view.rerender(<RefundDialog {...props} ticket={{ ...ticket, version: 8 }} loadPreview={load} />);
