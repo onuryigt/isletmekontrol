@@ -530,7 +530,7 @@ export class BonusService {
       if (!members.some((m) => m.id === membershipId)) continue;
       const current = this.currentPeriod(p);
       // Tarih aralıklı hedef bittikten bir süre sonra personelin listesinden düşer.
-      if (p.period === 'CUSTOM' && daysBetween(current.end, dayIn(this.now(), p.business.timezone)) > STAFF_CUSTOM_DAYS) continue;
+      if (p.period === 'CUSTOM' && daysBetween(current.end, this.todayOf(p)) > STAFF_CUSTOM_DAYS) continue;
       const periods = [current];
       if (p.period !== 'CUSTOM') for (let i = 1; i <= STAFF_HISTORY; i++) periods.push(previousPeriod(current, p.period, i));
       const results = [];
@@ -559,6 +559,7 @@ export class BonusService {
         attribution: p.attribution,
         attributionLabel: attributionLabel(p.kind, p.metric, p.attribution),
         businessName: p.business.name,
+        businessToday: this.todayOf(p),
         branchName: p.branch?.name ?? null,
         productMatch: p.productMatch,
         targetScope: p.kind === 'TARGET' ? this.scopeOf(p) : null,
@@ -863,6 +864,11 @@ export class BonusService {
   // Yardımcılar
   // ---------------------------------------------------------------------------
 
+  /** İşletmenin takvimindeki bugün: ekrandaki kalan gün dönemle aynı takvimden sayılsın diye yanıta konur. */
+  private todayOf(p: { business: { timezone: string } }): string {
+    return dayIn(this.now(), p.business.timezone);
+  }
+
   private currentPeriod(p: { period: BonusPeriod; startsOn: Date | null; endsOn: Date | null; business: { timezone: string } }): PeriodRange {
     return this.periodAt(p, undefined);
   }
@@ -870,10 +876,10 @@ export class BonusService {
   /** Verilen günün dönemi; gün yoksa bugünün. Tarih aralıklı hedefin tek dönemi kendi aralığıdır. */
   private periodAt(p: { period: BonusPeriod; startsOn: Date | null; endsOn: Date | null; business: { timezone: string } }, day: string | undefined): PeriodRange {
     if (p.period === 'CUSTOM') {
-      const today = dayIn(this.now(), p.business.timezone);
+      const today = this.todayOf(p);
       return { start: p.startsOn ? dateStr(p.startsOn) : today, end: p.endsOn ? dateStr(p.endsOn) : today };
     }
-    return periodOf(day ?? dayIn(this.now(), p.business.timezone), p.period);
+    return periodOf(day ?? this.todayOf(p), p.period);
   }
 
   private scopeOf(p: { kind: BonusPlanKind; targetScope: string }): TargetScope {
@@ -883,7 +889,7 @@ export class BonusService {
   /** ACTIVE: yürüyor; PAST: tarih aralığı bitmiş; DELETED: kaldırılmış. */
   private stateOf(p: PlanRow): 'ACTIVE' | 'PAST' | 'DELETED' {
     if (p.archivedAt) return 'DELETED';
-    if (p.period === 'CUSTOM' && p.endsOn && dateStr(p.endsOn) < dayIn(this.now(), p.business.timezone)) return 'PAST';
+    if (p.period === 'CUSTOM' && p.endsOn && dateStr(p.endsOn) < this.todayOf(p)) return 'PAST';
     return 'ACTIVE';
   }
 
@@ -1023,6 +1029,7 @@ export class BonusService {
       id: p.id,
       businessId: p.businessId,
       businessName: p.business.name,
+      businessToday: this.todayOf(p),
       branchId: p.branchId,
       branchName: p.branch?.name ?? null,
       name: p.name,

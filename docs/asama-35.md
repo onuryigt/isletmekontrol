@@ -60,7 +60,7 @@ hesaplanmaz ("satış verisi yok"), görev ve elle puanlar sayılmaya devam eder
 
 | Yöntem | Yol | Yetki | Açıklama |
 | --- | --- | --- | --- |
-| GET | `/bonus/my` | `BONUS_SELF` | kişinin planları, bu dönem ve son iki dönem |
+| GET | `/bonus/my` | `BONUS_SELF` | kişinin planları, bu dönem ve son iki dönem; her planda `businessToday` (işletmenin takvimindeki bugün, `/bonus/plans` ve sonuçtaki plan da aynı alanı taşır) |
 | GET | `/bonus/plans` | `BONUS_MANAGE` | planlar ve bu dönemin özeti |
 | POST | `/bonus/plans` | `BONUS_MANAGE` | plan oluştur |
 | PUT | `/bonus/plans/:id` | `BONUS_MANAGE` | planı değiştir (sonuçlar yeniden hesaplanır) |
