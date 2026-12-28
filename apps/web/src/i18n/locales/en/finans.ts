@@ -3,6 +3,14 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  'Depoyu yeniden seçin': 'Reselect the warehouse',
+  'Bu depo kullanılamıyor. Şubenin bir deposunu seçin veya stok girişini kaldırın.': 'This warehouse is unavailable. Select a warehouse at this branch or skip stock entry.',
+  'Kategoriyi yeniden seçin': 'Reselect the category',
+  'Bu kategori kullanılamıyor. Başka bir kategori seçin veya seçimi kaldırın.': 'This category is unavailable. Choose another category or clear the selection.',
+  'Kayıt tamamlandı': 'Record saved',
+  'Kayıt tamamlandı ama dosya yüklenemedi.': 'The record was saved, but the file upload failed.',
+  'Oturum değişti. Dosyayı kaydın bulunduğu hesaptan ekleyin.': 'Your session changed. Add the file from the account where the record was saved.',
+  'Dosya yüklenemedi. Tekrar denediğinizde yalnızca dosya gönderilir.': 'The upload failed. Trying again will only upload the file.',
   ' · {n} dosya': ' · {n} files',
   ' · {receipts} fiş': ' · {receipts} receipts',
   ' · Aralık çok geniş: ilk faturalar sayıldı, aralığı daraltın.': ' · Range too wide: only the first invoices were counted, narrow the range.',

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import type { Ticket } from '../../../lib/pos';
@@ -23,7 +23,8 @@ it('stok seçeneğindeki Enter iade başlatmaz ve işlem beklerken onaylanan bil
   render(<RefundDialog ticket={{ ...ticket, refundableTotal: 1500 }} reasons={['Hata', 'Diğer']} onSubmit={submit} onClose={() => {}} />);
   await userEvent.click(screen.getByRole('radio', { name: 'Hata' }));
   const restock = screen.getByRole('checkbox');
-  restock.focus();
+  act(() => restock.focus());
+  expect(restock).toHaveFocus();
   await userEvent.keyboard('{Enter}');
   expect(submit).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole('button', { name: /İade et/ }));

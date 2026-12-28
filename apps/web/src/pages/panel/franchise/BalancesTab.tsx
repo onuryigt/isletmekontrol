@@ -1,3 +1,4 @@
+import { useSafePost } from '../../../lib/safePost';
 import AddIcon from '@mui/icons-material/Add';
 import CallSplitIcon from '@mui/icons-material/CallSplit';
 import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
@@ -173,7 +174,8 @@ function EntryDialog({ branches, onClose }: { branches: Br[]; onClose(): void })
   const [amount, setAmount] = useState('');
   const [description, setDescription] = useState('');
   const [reference, setReference] = useState('');
-  const m = useAccountMutation((api, body: object) => api.post('/franchise-office/entries', body), MERKEZ_INVALIDATE);
+  const safe = useSafePost();
+  const m = useAccountMutation((api, body: object) => safe.post(api, '/franchise-office/entries', body), MERKEZ_INVALIDATE);
   const kurus = parseMoney(amount);
   const ok = !!branchId && !!kurus && kurus > 0 && description.trim().length > 0;
   return (
@@ -221,7 +223,8 @@ function TransferDialog({ branches, onClose }: { branches: Br[]; onClose(): void
   const [amount, setAmount] = useState('');
   const [description, setDescription] = useState('');
   const [reference, setReference] = useState('');
-  const m = useAccountMutation((api, body: object) => api.post('/franchise-office/transfers', body), MERKEZ_INVALIDATE);
+  const safe = useSafePost();
+  const m = useAccountMutation((api, body: object) => safe.post(api, '/franchise-office/transfers', body), MERKEZ_INVALIDATE);
   const kurus = parseMoney(amount);
   const ok = from && to && from !== to && !!kurus && description.trim().length > 0;
   return (
@@ -267,7 +270,8 @@ function SharedCostDialog({ branches, onClose }: { branches: Br[]; onClose(): vo
   const [description, setDescription] = useState('');
   const [plan, setPlan] = useState<Plan | null>(null);
   const preview = useAccountMutation((api, body: object) => api.post<Plan>('/franchise-office/shared-costs/preview', body), []);
-  const save = useAccountMutation((api, body: object) => api.post('/franchise-office/shared-costs', body), MERKEZ_INVALIDATE);
+  const safe = useSafePost();
+  const save = useAccountMutation((api, body: object) => safe.post(api, '/franchise-office/shared-costs', body), MERKEZ_INVALIDATE);
   const kurus = parseMoney(amount);
   const body = { branchIds: selected, amount: kurus, method, revenueFrom: method === 'REVENUE' ? from : undefined, revenueTo: method === 'REVENUE' ? to : undefined };
   const ok = selected.length >= 2 && !!kurus && description.trim().length > 0;

@@ -3,6 +3,7 @@
  * üye kaydı (açık rıza zorunlu), puan verme ve ödül kullanma paneli. Panel
  * ve personel ekranı (`/m/sadakat`) aynı paneli kullanır.
  */
+import { useSafePost } from '../../../lib/safePost';
 import {
   Alert,
   Box,
@@ -186,8 +187,10 @@ export function OperatePanel({ member, program, branchId, smsEnabled, onDone }: 
   const [code, setCode] = useState('');
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const earn = useAccountMutation((api, body: object) => api.post<OpResult>(`/loyalty/members/${member.id}/earn`, body), LOYALTY_INVALIDATE);
-  const redeem = useAccountMutation((api, body: object) => api.post<OpResult>(`/loyalty/members/${member.id}/redeem`, body), LOYALTY_INVALIDATE);
+  const safeEarn = useSafePost();
+  const safeRedeem = useSafePost();
+  const earn = useAccountMutation((api, body: object) => safeEarn.post<OpResult>(api, `/loyalty/members/${member.id}/earn`, body), LOYALTY_INVALIDATE);
+  const redeem = useAccountMutation((api, body: object) => safeRedeem.post<OpResult>(api, `/loyalty/members/${member.id}/redeem`, body), LOYALTY_INVALIDATE);
   const sendCode = useAccountMutation((api, body: object) => api.post<{ sent: boolean; expiresInSeconds: number }>(`/loyalty/members/${member.id}/send-code`, body), []);
   const amountK = kurusOf(amount);
   const busy = earn.isPending || redeem.isPending;
@@ -220,6 +223,8 @@ export function OperatePanel({ member, program, branchId, smsEnabled, onDone }: 
     if (program.type === 'POINTS') {
       const p = points.trim() ? kurusOf(points) : member.balance;
       if (!p) return setError(t('Kullanılacak puanı girin.'));
+      // Yanıt kaybolduğunda "tümü" yeni bakiye üzerinden tekrar hesaplanmasın.
+      if (!points.trim()) setPoints(tlInput(p));
       body.points = p;
     }
     if (program.type === 'DISCOUNT') {

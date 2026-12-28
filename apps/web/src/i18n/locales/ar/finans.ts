@@ -3,6 +3,14 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  'Depoyu yeniden seçin': 'أعد اختيار المستودع',
+  'Bu depo kullanılamıyor. Şubenin bir deposunu seçin veya stok girişini kaldırın.': 'هذا المستودع غير متاح. اختر مستودعًا لهذا الفرع أو ألغِ إدخال المخزون.',
+  'Kategoriyi yeniden seçin': 'أعد اختيار الفئة',
+  'Bu kategori kullanılamıyor. Başka bir kategori seçin veya seçimi kaldırın.': 'هذه الفئة غير متاحة. اختر فئة أخرى أو ألغِ التحديد.',
+  'Kayıt tamamlandı': 'تم حفظ السجل',
+  'Kayıt tamamlandı ama dosya yüklenemedi.': 'تم حفظ السجل لكن تعذر رفع الملف.',
+  'Oturum değişti. Dosyayı kaydın bulunduğu hesaptan ekleyin.': 'تغيّرت جلستك. أضف الملف من الحساب الذي حُفظ السجل فيه.',
+  'Dosya yüklenemedi. Tekrar denediğinizde yalnızca dosya gönderilir.': 'تعذّر رفع الملف. عند إعادة المحاولة سيتم إرسال الملف فقط.',
   ' · {n} dosya': ' · الملفات: {n}',
   ' · {receipts} fiş': ' · {receipts} إيصال',
   ' · Aralık çok geniş: ilk faturalar sayıldı, aralığı daraltın.': ' · النطاق واسع جدًا: احتُسبت الفواتير الأولى فقط، ضيّقوا النطاق.',
