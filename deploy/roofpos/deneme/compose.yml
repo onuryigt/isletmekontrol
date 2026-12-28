@@ -5,7 +5,7 @@
 # birimleri (proje adıyla önlenir), ağlar, veritabanı ve parolalar, yerel kapı.
 #
 # Bellek: sunucuda toplam 7936 MB var ve öteki iki kurulum da aynı bellekte. Üst
-# sınırların toplamı kalıcı servislerde 1024 MB, takas alanı kullanılamaz. Bellek
+# sınırların toplamı kalıcı servislerde 1120 MB, takas alanı kullanılamaz. Bellek
 # biterse çekirdek önce bu projeyi kapatır (oom_score_adj).
 name: roofpos-deneme
 
@@ -41,6 +41,10 @@ services:
       RATE_LIMIT_ENABLED: "true"
       # Sunucu tarafındaki dış bağlantı kapısı (apps/api/src/common/demo-egress.ts).
       APP_ENVIRONMENT: demo
+      # Kapının tek istisnası: yapay zekâ sağlayıcılarının sabit adresleri. Ağdaki karşılığı aşağıdaki `cikis`.
+      DEMO_EGRESS_AI: "on"
+      # HQ'da "Asistan" için açılan modeller müşterinin asistanında da seçilebilir.
+      AI_PANEL_CATALOG: "on"
       NODE_OPTIONS: --max-old-space-size=384
       # Dışarı çıkan ya da gerçek cihaza giden her şey açıkça kapalı.
       MAIL_DRIVER: none
@@ -99,6 +103,101 @@ services:
     memswap_limit: 128m
     networks: [ic, disari]
 
+  # Tek dış yol: API'nin yalnız yapay zekâ sağlayıcılarına ulaşması için. API'nin kendisinin dışarıya yolu yine yoktur;
+  # iç ağda bu dört ad bu kapsayıcıyı gösterir. Bağlantı açılırken yazılan ad (SNI) listede yoksa kapatılır.
+  # Şifre çözülmez: anahtar ve içerik buradan okunamaz, günlüğe hiçbir şey yazılmaz. Parolası, dosyası ve dışarıya açık kapısı yoktur.
+  # Sürümle değişmez: hazır node imajı ve buradaki betikle çalışır; listeyi yalnız root'un onayladığı bu dosya belirler.
+  cikis:
+    <<: *ortak
+    image: node:22-bookworm-slim
+    restart: unless-stopped
+    init: true
+    user: node
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "443"
+    command:
+      - node
+      - --max-old-space-size=32
+      - -e
+      - |
+        // CIKIS-BASLA
+        const net = require('node:net');
+        // Ad çözümü özel ya da yerel bir adres döndürürse bağlanılmaz (iç ağ, bulut üst veri adresi).
+        const OZEL = new net.BlockList();
+        for (const [a, n] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12],
+          ['192.0.0.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['224.0.0.0', 3]]) OZEL.addSubnet(a, n, 'ipv4');
+        const { Resolver } = require('node:dns').promises;
+        const IZINLI = new Set(['api.openai.com', 'api.anthropic.com', 'generativelanguage.googleapis.com', 'api.x.ai']);
+        // Sunucunun kendi ad çözücüsü bu adları yine bu kapsayıcıya gönderirdi.
+        const cozucu = new Resolver({ timeout: 2000, tries: 2 });
+        cozucu.setServers(['1.1.1.1', '8.8.8.8']);
+        // İlk TLS iletisindeki sunucu adı; ileti eksikse undefined, ad yoksa ya da bozuksa null.
+        function ad(b) {
+          if (b.length < 5) return undefined;
+          if (b[0] !== 22 || b[1] !== 3) return null;
+          const son = 5 + b.readUInt16BE(3);
+          if (b.length < son) return undefined;
+          try {
+            let i = 5;
+            if (b[i] !== 1) return null;
+            i += 38;
+            i += 1 + b[i];
+            i += 2 + b.readUInt16BE(i);
+            i += 1 + b[i];
+            const bitis = Math.min(son, i + 2 + b.readUInt16BE(i));
+            i += 2;
+            while (i + 4 <= bitis) {
+              const tur = b.readUInt16BE(i);
+              const boy = b.readUInt16BE(i + 2);
+              if (tur === 0) return b[i + 6] === 0 ? b.toString('latin1', i + 9, i + 9 + b.readUInt16BE(i + 7)).toLowerCase() : null;
+              i += 4 + boy;
+            }
+          } catch {}
+          return null;
+        }
+        const sunucu = net.createServer((gelen) => {
+          let ilk = Buffer.alloc(0);
+          gelen.on('error', () => gelen.destroy());
+          gelen.setTimeout(180000, () => gelen.destroy());
+          const oku = async (parca) => {
+            ilk = Buffer.concat([ilk, parca]);
+            const hedef = ad(ilk);
+            if (hedef === undefined && ilk.length < 20000) return;
+            gelen.off('data', oku);
+            gelen.pause();
+            if (!IZINLI.has(hedef)) return gelen.destroy();
+            try {
+              const adres = (await cozucu.resolve4(hedef)).find((x) => !OZEL.check(x, 'ipv4'));
+              if (gelen.destroyed) return;
+              if (!adres) return gelen.destroy();
+              const giden = net.connect({ host: adres, port: 443 });
+              giden.on('error', () => gelen.destroy());
+              giden.setTimeout(180000, () => giden.destroy());
+              gelen.on('close', () => giden.destroy());
+              giden.on('close', () => gelen.destroy());
+              giden.write(ilk);
+              gelen.pipe(giden);
+              giden.pipe(gelen);
+            } catch {
+              gelen.destroy();
+            }
+          };
+          gelen.on('data', oku);
+        });
+        sunucu.maxConnections = 200;
+        sunucu.listen(443, '0.0.0.0');
+        // CIKIS-BITTI
+    mem_limit: 96m
+    memswap_limit: 96m
+    networks:
+      ic:
+        aliases: [api.openai.com, api.anthropic.com, generativelanguage.googleapis.com, api.x.ai]
+      cikis:
+
   # Denemede gerçek veri yok: yedek servisi hiç açılmaz, sunucu dışına kopya gitmez.
   backup:
     profiles: [kapali]
@@ -114,3 +213,5 @@ networks:
   disari:
     driver_opts:
       com.docker.network.bridge.enable_ip_masquerade: "false"
+  # Dışarıya çıkabilen tek ağ; yalnız `cikis` buradadır.
+  cikis: {}

@@ -12,6 +12,7 @@ import { RateLimit } from '../common/rate-limit';
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { loadModuleState } from '../modules/module-state';
 import { openConnectionSecret, sealConnectionSecret, secretHint } from '../pos-hub/secret';
+import { egressClosed } from '../common/demo-egress';
 import { envPlatformKey, onboardingPlatformKeys, type PanelKeys } from '../ai/platform-key';
 import { CurrentPlatformAdmin, PlatformOnly, type PlatformActor } from './decorators';
 import { platformAudit } from './platform-audit';
@@ -256,7 +257,12 @@ function updateKeys(body: Settings, previous: Credentials): Credentials {
   return result;
 }
 
+const hosts: Record<typeof builtins[number], string> = {
+  openai:'api.openai.com', claude:'api.anthropic.com', gemini:'generativelanguage.googleapis.com',
+};
 async function checkProvider(id:AiProvider,key:string,model:string,baseUrl?:string) {
+  // Dışarıya kapalı kurulumda doğru anahtar da yanıt alamaz: "anahtar yanlış" sanılmasın.
+  if(isCustom(id) ? !!baseUrl && egressClosed(new URL(baseUrl).hostname) : egressClosed(hosts[id])) return 'CLOSED';
   if(isCustom(id)){
     if(!baseUrl) return 'MISSING_KEY';
     try{

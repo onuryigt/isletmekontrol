@@ -173,6 +173,14 @@ describe('Platform yapay zekâ yönetimi', () => {
   });
 });
 
+it('kapalı bağlantıyı anahtar hatası gibi göstermez',async()=>{
+  const actor=userEvent.setup();
+  show('ADMIN',{['POST '+path+'/test']:{ok:false,code:'CLOSED'}});
+  const card=within(await screen.findByRole('region',{name:'OpenAI bağlantısı'}));
+  await actor.click(card.getByText('Model erişimini test et'));
+  expect(await card.findByText(/Anahtar denenmedi, sorun anahtarınızda değil/)).toBeVisible();
+});
+
 it('önceki ayarın doğrulamasını ayırır ve model kimliği uyuşmazlığını gösterir',async()=>{
   const actor=userEvent.setup();
   show('ADMIN',{
