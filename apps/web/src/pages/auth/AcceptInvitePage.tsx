@@ -35,7 +35,7 @@ export function AcceptInvitePage() {
 
   const preview = useQuery({
     queryKey: ['invite-preview', inviteToken],
-    queryFn: () => api.get<InvitationPreview>(`/invitations/preview?token=${encodeURIComponent(inviteToken)}`, { account: false }),
+    queryFn: () => api.post<InvitationPreview>('/invitations/preview', { token: inviteToken }, { account: false }),
     enabled: !!inviteToken,
     retry: false,
   });

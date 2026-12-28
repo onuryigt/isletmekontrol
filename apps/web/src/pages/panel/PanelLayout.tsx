@@ -155,6 +155,7 @@ import { ColorModeButton } from '../../components/ColorModeButton';
 import { ColorModeSwitch } from '../../components/ColorModeSwitch';
 import { Loading } from '../../components/common';
 import { EmailVerifyBanner } from '../../components/EmailVerification';
+import { SetupNotice } from './FirstSteps';
 import { NotificationBell } from '../../components/NotificationBell';
 import { AssistantButton } from '../../components/assistant/AssistantButton';
 import { LanguageDirection, useLanguage } from '../../i18n';
@@ -846,6 +847,7 @@ function PanelShell({ pos }: { pos: boolean }) {
           </Alert>
         )}
         <EmailVerifyBanner />
+        <SetupNotice />
         <Box component="main" key={location.pathname} sx={{
           p: { xs: 2, sm: 3, lg: 4 }, maxWidth: pos ? 1400 : 1200, width: '100%', mx: 'auto', minWidth: 0,
           ...(pos && {
