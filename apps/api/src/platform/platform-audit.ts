@@ -63,6 +63,7 @@ export const PLATFORM_ACTIONS = {
   'ai.viewed': 'Kurulum asistanı ayarları görüntülendi',
   'ai.saved': 'Kurulum asistanı ayarları değişti',
   'ai.removed': 'Kurulum asistanı devre dışı bırakıldı',
+  'ai.models_listed': 'Yapay zekâ model listesi sorgulandı',
   'ai.tested': 'Model erişimi denemesi başlatıldı',
   'ai.probe_result': 'Model erişimi denemesi sonuçlandı',
   'overview.viewed': 'Özet görüntülendi',
