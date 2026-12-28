@@ -502,11 +502,12 @@ class Otomatik:
         self.k.dc('stop', '-t', '30', 'web', 'api')
 
     def ac_api(self, etiket):
-        kur.denetle(json.loads(self.k.dc('config', '--format', 'json')), etiket, kur.KAPI)
+        cfg = json.loads(self.k.dc('config', '--format', 'json'))
+        kur.denetle(cfg, etiket, kur.KAPI)
         for k in self.k.kapsayicilar(kur.PROJE):  # bozuk kalan API yeni açılışı düşürmesin
             if k['Config']['Labels'].get('com.docker.compose.service') == 'api' and k['State'].get('Health', {}).get('Status') != 'healthy':
                 kur.calistir('docker', 'rm', '-f', k['Id'])
-        self.k.dc('up', '-d', '--no-build', '--pull', 'never', '--no-deps', 'api', sure=180)
+        self.k.dc('up', '-d', '--no-build', '--pull', 'never', '--no-deps', 'api', *({'cikis'} & set(cfg['services'])), sure=180)
         self.api_bekle(etiket, self.k.dc('ps', '-a', '-q', 'api').strip())
 
     @staticmethod
@@ -582,7 +583,9 @@ class Otomatik:
         kur.denetle(yeni_cfg, kisa(yeni), kur.KAPI)
         eski_cfg = json.loads(self.k.dc('config', '--format', 'json'))
         for tur in ('networks', 'volumes'):
-            if eski_cfg[tur] != yeni_cfg[tur]:
+            # Çıkış ağı yalnız eklenir; veritabanı, API ve web ona bağlanmaz (kur.denetle).
+            eski_t, yeni_t = ({a: x for a, x in c[tur].items() if (tur, a) != ('networks', 'cikis')} for c in (eski_cfg, yeni_cfg))
+            if eski_t != yeni_t:
                 raise Kalici('Ağ ya da veri birimi tanımı değişmiş; bu geçiş kendiliğinden yapılmaz')
         return eski_cfg['services']['postgres'] != yeni_cfg['services']['postgres']
 
@@ -816,6 +819,7 @@ class Otomatik:
             self.surum_tamam = kisa(self.kurulu())
             self.zamanlayici_kur()
             self.bakis('GÜNCEL', f'{kisa(self.kurulu())} kurulu, otomatik yayın açık')
+        self.k.yapay_zeka_bak()
         yaz(f'\nSONUÇ: OTOMATİK YAYIN AÇIK. Site {kisa(self.kurulu())} sürümünde; yeni sürümler kendiliğinden kurulacak. Bakmak için: roofpos-otomatik durum')
         return 0
 

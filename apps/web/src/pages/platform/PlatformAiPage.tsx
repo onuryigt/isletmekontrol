@@ -26,7 +26,8 @@ type Provider = { id: ProviderId; name?: string; baseUrl?: string; configured: b
 const probeLabels:Record<string,string>={
   OK:'Model bilgisi doğrulandı', AUTH:'Anahtar veya model izni reddedildi', NOT_FOUND:'Model bulunamadı',
   INVALID_RESPONSE:'Beklenen model kimliği doğrulanamadı', RATE_LIMIT:'Sağlayıcı istek sınırı doldu',
-  STALE:'Test sırasında bağlantı değişti', NETWORK:'Bağlantı kurulamadı', MISSING_KEY:'Kayıtlı anahtar yok',
+  STALE:'Test sırasında bağlantı değişti', NETWORK:'Sağlayıcıya bağlanılamadı. Anahtar denenemedi, biraz sonra yeniden deneyin',
+  CLOSED:'Bu sunucunun bu adrese bağlantısı kapalı. Anahtar denenmedi, sorun anahtarınızda değil', MISSING_KEY:'Kayıtlı anahtar yok',
   PROVIDER:'Sağlayıcı isteği reddetti',
 };
 type Probe = {provider:ProviderId; model:string; code:string; createdAt:string; revision:number};
