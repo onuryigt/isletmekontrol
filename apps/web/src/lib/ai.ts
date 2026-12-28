@@ -239,12 +239,32 @@ export interface AiConversation {
 export interface InvoiceDraftResponse {
   conversation: { id: string; title: string; topic: ConversationTopic };
   messages: AiMessage[];
-  via: 'XML' | 'READER';
+  via: 'XML' | 'READER' | 'TEXT';
   result: { status: 'APPLIED' | 'FAILED'; invoiceId?: string; path?: string | null; notes?: string[]; error?: string };
+  /** Eski sunucuda yok; konuşmaya kaydedilmez. */
+  reading?: InvoiceReading | null;
+}
+
+export interface InvoiceReading {
+  supplierName: string | null;
+  documentNo: string | null;
+  /** Belgede yazan ödenecek tutar (kuruş, belgenin para biriminde). */
+  documentTotal: number | null;
+  currency: string | null;
+  lineCount: number;
+  /** null: stok kartlarına bakılmadı. */
+  unmatchedLineCount: number | null;
+  uncertainFields: string[];
+  /** Yalnız yapay zekâ okuduysa dolu. */
+  model: string | null;
+  durationMs: number;
 }
 
 /** s-ai: faturadan taslak için kabul edilen dosyalar (okuyucu ve e-Fatura XML). */
 export const INVOICE_FILE_ACCEPT = '.jpg,.jpeg,.png,.webp,.pdf,.xml,image/jpeg,image/png,image/webp,application/pdf,text/xml,application/xml';
+/** CSV ve düz metin fatura sunucuda okunur, kredi harcamaz. */
+export const INVOICE_TEXT_ACCEPT = '.csv,.txt,text/csv,text/plain';
+export const isInvoiceText = (f: { name: string; type?: string }) => /\.(csv|txt)$/i.test(f.name) || /^text\/(csv|plain)$/.test(f.type ?? '');
 export function isInvoiceFile(f: { name: string; type?: string }): boolean {
   const n = f.name.toLowerCase();
   return /\.(jpe?g|png|webp|pdf|xml)$/.test(n) || /^(image\/(jpeg|png|webp)|application\/pdf|(text|application)\/xml)$/.test(f.type ?? '');
@@ -700,7 +720,8 @@ export function parseTrNumber(v: string | number): number | null {
 
 export interface ChartData {
   column: string;
-  points: { label: string; value: number }[];
+  /** `text`: tablodaki yazılışı (para birimi ya da birimiyle). */
+  points: { label: string; value: number; text?: string }[];
 }
 
 /**
@@ -712,8 +733,9 @@ export function chartable(table: AiMessage['table']): ChartData | null {
   const rows = table.rows.slice(0, 12);
   for (let c = 1; c < table.columns.length; c++) {
     const values = rows.map((r) => parseTrNumber(r[c] ?? ''));
-    if (values.every((v): v is number => v !== null)) {
-      return { column: table.columns[c]!, points: rows.map((r, i) => ({ label: String(r[0] ?? ''), value: values[i] as number })) };
+    // Hepsi sıfırsa çizilecek bir şey yoktur; sonraki sayısal sütuna bakılır.
+    if (values.every((v): v is number => v !== null) && values.some((v) => v !== 0)) {
+      return { column: table.columns[c]!, points: rows.map((r, i) => ({ label: String(r[0] ?? ''), value: values[i] as number, text: String(r[c]) })) };
     }
   }
   return null;
