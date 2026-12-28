@@ -318,6 +318,51 @@ describe('onay ve sevk', () => {
   });
 });
 
+describe('sevkte parti seçimi', () => {
+  it('seçilen parti satırla gider; son kullanması yakınsa onay ister ve seçimi korur', async () => {
+    const user = userEvent.setup({ delay: null });
+    const approved = detail({ id: 'r-2', documentNo: 'TLP-0002', status: 'APPROVED', statusLabel: 'Onaylandı', can: can({ ship: true }), lines: detail().lines.map((l) => ({ ...l, approvedQuantity: l.quantity, shippedQuantity: 0, remaining: 5 })) });
+    const warning = { productId: 'p-un', productName: 'Un', lotId: 'k-1', lotNo: 'E-1', expiryDate: '2026-12-16', daysLeft: 3, minDays: 6, quantity: 2 };
+    const base = baseRoutes(stockAccess());
+    const wh = base['GET /stock/warehouses'];
+    const { api } = renderPage('/', {
+      'GET /stock/warehouses': { ...wh, items: [...wh.items, { ...wh.items[0], id: WH_CENTER, name: 'Merkez depo' }] },
+      'GET /stock/product-requests': list(sample),
+      'GET /stock/product-requests/r-2': approved,
+      'GET /stock/transfers/targets': { items: [], financeActive: false, acceptsLots: true },
+      'GET /stock/products/lookup': { items: [{ id: 'p-un', name: 'Un', trackLots: true }, { id: 'p-sut', name: 'Süt', trackLots: false }], units: [] },
+      'GET /stock/transfers/lot-options': {
+        today: '2026-12-13', product: { id: 'p-un', name: 'Un', unit: 'g', trackLots: true, minShipDays: 6 },
+        items: [
+          { lotId: 'k-1', lotNo: 'E-1', expiryDate: '2026-12-16', daysLeft: 3, remaining: 9000, shortLife: true, blocked: null },
+          { lotId: 'k-2', lotNo: 'E-2', expiryDate: null, daysLeft: null, remaining: 10, shortLife: false, blocked: 'QUARANTINED' },
+        ],
+      },
+      'POST /stock/product-requests/ship': reply(409, { code: 'LOT_SHORT_LIFE', message: 'Yakın', lotWarnings: [warning] }),
+    });
+    const table = await screen.findByRole('table', { name: 'Ürün talepleri' });
+    await user.click(within(table).getByRole('checkbox', { name: 'TLP-0002 seç' }));
+    await user.click(screen.getByRole('button', { name: 'Sevk et (1)' }));
+    const dialog = await screen.findByRole('dialog', { name: '1 talebi sevk et' });
+    await user.click(within(dialog).getByRole('checkbox', { name: /Satır satır miktar gir/ }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Un: parti seç' }));
+    expect(within(dialog).queryByRole('button', { name: 'Süt: parti seç' })).toBeNull();
+    const first = await within(dialog).findByLabelText('E-1 partisinden sevk miktarı');
+    expect(within(dialog).getByLabelText('E-2 partisinden sevk miktarı')).toBeDisabled();
+    await user.type(first, '9');
+    expect(within(dialog).getByRole('button', { name: 'Sevk et' })).toBeDisabled();
+    await user.clear(first);
+    await user.type(first, '2');
+    await user.click(within(dialog).getByRole('button', { name: 'Sevk et' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Kontrol ettim, gönder' }));
+    await waitFor(() => expect(api.find('POST', '/stock/product-requests/ship')).toHaveLength(2));
+    const [a, b] = api.find('POST', '/stock/product-requests/ship').map((c) => c.body as { confirmShortLife: boolean; lines: { lots?: unknown }[] });
+    expect(a.confirmShortLife).toBe(false);
+    expect(a.lines[0].lots).toEqual([{ lotId: 'k-1', quantity: 2 }]);
+    expect(b).toEqual({ ...a, confirmShortLife: true });
+  });
+});
+
 describe('bekleyen talepler', () => {
   const demands: PendingDemandList = {
     items: [

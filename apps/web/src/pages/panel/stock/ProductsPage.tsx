@@ -83,7 +83,8 @@ import {
 } from './common';
 import { BulkRequestableDialog } from './BulkRequestable';
 import { groupIndent, groupTree } from '../../../lib/productLists';
-import { t as translate } from '../../../i18n';
+import { useRecalls } from '../../../lib/stock-lots';
+import { t as translate, tx } from '../../../i18n';
 
 const MAX_BARCODES = 10;
 
@@ -172,8 +173,19 @@ interface Draft {
   brand: string;
   notes: string;
   trackLots: boolean;
+  shelfLifeDays: string;
+  minShipDays: string;
+  expiryWarnDays: string;
+  priceDeviationPct: string;
   requestable: boolean;
 }
+
+const LIMITS = [
+  { key: 'shelfLifeDays', label: tx('Raf ömrü (gün)'), help: tx('Son kullanma tarihi yazılmayan giriş ve üretimde son gün buradan hesaplanır.'), min: 1, max: 3650, lots: true },
+  { key: 'minShipDays', label: tx('Sevkte en az kalan gün'), help: tx('Daha az günü kalan parti sevk edilirken onay istenir.'), min: 0, max: 3650, lots: true },
+  { key: 'expiryWarnDays', label: tx('Yaklaşan uyarısı (gün)'), help: tx('Boşsa Partiler ekranındaki gün sayısı geçerlidir.'), min: 1, max: 365, lots: true },
+  { key: 'priceDeviationPct', label: tx('Fiyat sapma sınırı (%)'), help: tx('Alış fiyatı bu orandan çok değişirse onay istenir. 0: bu üründe sorulmaz. Boşsa genel ayar geçerlidir.'), min: 0, max: 500, lots: false },
+] as const;
 
 export function ProductDialog({ product, businessId, onClose }: { product: Product | null; businessId: string; onClose(saved?: Product): void }) {
   const meta = useStockMeta();
@@ -193,9 +205,16 @@ export function ProductDialog({ product, businessId, onClose }: { product: Produ
     brand: product?.brand ?? '',
     notes: product?.notes ?? '',
     trackLots: product?.trackLots ?? false,
+    shelfLifeDays: String(product?.shelfLifeDays ?? ''),
+    minShipDays: String(product?.minShipDays ?? ''),
+    expiryWarnDays: String(product?.expiryWarnDays ?? ''),
+    priceDeviationPct: String(product?.priceDeviationPct ?? ''),
     requestable: product?.requestable ?? false,
   }));
   const [error, setError] = useState<string | null>(null);
+  // Yeni kartta sunucunun raf ömrünü bilip bilmediği geri çağırma listesinden anlaşılır.
+  const recalls = useRecalls({ businessId, status: 'OPEN' }, !product);
+  const limitsOpen = product ? product.shelfLifeDays !== undefined : !!recalls.data?.acceptsSplit;
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
   const save = useAccountMutation((api, body: Record<string, unknown>) => (product ? api.patch<Product>(`/stock/products/${product.id}`, body) : api.post<Product>('/stock/products', body)), STOCK_INVALIDATE);
 
@@ -216,8 +235,16 @@ export function ProductDialog({ product, businessId, onClose }: { product: Produ
     if (d.maxLevel.trim() && max === null) return setError(translate('Azami seviye geçerli bir sayı olmalı.'));
     if (critical !== null && max !== null && max < critical) return setError(translate('Azami seviye kritik seviyeden küçük olamaz.'));
     if (d.listPrice.trim() && price === null) return setError(translate('Liste fiyatı geçerli bir tutar olmalı.'));
+    const limits: Record<string, number | null> = {};
+    for (const r of limitsOpen ? LIMITS : []) {
+      const text = d[r.key].trim();
+      const n = /^\d+$/.test(text) ? Number(text) : NaN;
+      if (text && !(n >= r.min && n <= r.max)) return setError(translate('{alan}: {min} ile {max} arasında tam sayı yazın.', { alan: translate(r.label), min: r.min, max: r.max }));
+      limits[r.key] = text ? n : null;
+    }
     setError(null);
     const body: Record<string, unknown> = {
+      ...limits,
       name: d.name.trim(),
       type: d.type,
       displayUnitId: d.displayUnitId || null,
@@ -324,6 +351,20 @@ export function ProductDialog({ product, businessId, onClose }: { product: Produ
               {translate('Açıkken stok girişinde parti numarası ve son kullanma tarihi sorulur; çıkışlar en yakın tarihli partiden düşer ve parti geri çağrılabilir.')}
             </Typography>
           </Grid>
+          {limitsOpen &&
+            LIMITS.filter((r) => d.trackLots || !r.lots).map((r) => (
+              <Grid key={r.key} size={{ xs: 12, sm: 6 }}>
+                <TextField
+                  size="small"
+                  label={translate(r.label)}
+                  value={d[r.key]}
+                  onChange={(e) => set({ [r.key]: e.target.value })}
+                  fullWidth
+                  helperText={translate(r.help)}
+                  slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 4 } }}
+                />
+              </Grid>
+            ))}
           <Grid size={12}>
             <FormControlLabel control={<Switch checked={d.requestable} onChange={(e) => set({ requestable: e.target.checked })} />} label={translate('Talep edilebilir')} />
             <Typography variant="body2" color="text.secondary">

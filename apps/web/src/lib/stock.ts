@@ -120,6 +120,11 @@ export interface Product {
   maxLevel: number | null;
   /** Parti ve son kullanma takibi. */
   trackLots?: boolean;
+  /** Raf ömrü ve sınırlar; alan hiç gelmezse sunucu bilmez. */
+  shelfLifeDays?: number | null;
+  minShipDays?: number | null;
+  expiryWarnDays?: number | null;
+  priceDeviationPct?: number | null;
   /** Şubeler merkezden ya da depodan talep edebilir. */
   requestable?: boolean;
   listPrice: number | null;

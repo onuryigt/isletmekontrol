@@ -50,8 +50,8 @@ import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components
 import { StatTile } from '../../../components/ui';
 import { fmtDate, fmtDateTime } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
-import { fmtQty, type LookupProduct, parseQty } from '../../../lib/stock';
-import { STOCK2_PATHS } from '../../../lib/stock2';
+import { fmtQty, type LookupProduct, parseQty, useProductLookup, useWarehouses } from '../../../lib/stock';
+import { STOCK2_PATHS, useTransferTargets } from '../../../lib/stock2';
 import { PURCHASE_INVALIDATE, PURCHASING_PATH, type PurchaseSupplier, usePurchasingMeta } from '../../../lib/purchasing';
 import {
   type ApproveBody,
@@ -79,6 +79,7 @@ import {
   useRequestSources,
 } from '../../../lib/stockRequests';
 import { ListFill } from './ListFill';
+import { LotPick, type LotPicks, pickedLots, ShortLifeAlert, shortLifeOf } from './LotPick';
 import {
   BranchSelect,
   DayField,
@@ -455,7 +456,10 @@ function isShortage(e: unknown) {
   return e instanceof ApiError && e.code === 'INSUFFICIENT_STOCK';
 }
 
-function ShipDialog({ ids, labels, lines, onClose, onDone }: { ids: string[]; labels: string[]; lines?: RequestDetail['lines']; onClose(): void; onDone(): void }) {
+/** Parti seçimiyle ilgili hata: kişi seçimini düzeltip yeniden gönderebilir. */
+const isLotError = (e: unknown) => e instanceof ApiError && !!e.code?.startsWith('LOT_');
+
+function ShipDialog({ ids, labels, lines, supplyWarehouseId, onClose, onDone }: { ids: string[]; labels: string[]; lines?: RequestDetail['lines']; supplyWarehouseId: string; onClose(): void; onDone(): void }) {
   const narrow = useNarrow();
   const qc = useQueryClient();
   const [transferDate, setTransferDate] = useState(todayKey());
@@ -464,18 +468,27 @@ function ShipDialog({ ids, labels, lines, onClose, onDone }: { ids: string[]; la
   const details = useProductRequestDetails(lines ? [] : ids, perLine);
   const failed = details.find((d) => d.isError);
   // Form açıkken arka plandaki yenileme, görülen miktarı değiştirmesin.
-  const [snapshot, setSnapshot] = useState(() => lines?.map((l) => ({ ...l, doc: '' })));
+  const [snapshot, setSnapshot] = useState(() => lines?.map((l) => ({ ...l, doc: '', warehouseId: supplyWarehouseId })));
   useEffect(() => {
     if (perLine && !snapshot && details.length && details.every((d) => d.data && !d.isError))
-      setSnapshot(details.flatMap((d) => d.data!.lines.map((l) => ({ ...l, doc: d.data!.documentNo }))));
+      setSnapshot(details.flatMap((d) => d.data!.lines.map((l) => ({ ...l, doc: d.data!.documentNo, warehouseId: d.data!.supplyWarehouseId }))));
   }, [perLine, snapshot, details]);
   const open = (perLine ? snapshot ?? [] : []).filter((l) => (l.remaining ?? 0) > 0);
   const waiting = perLine && (!snapshot || !open.length);
   const [qty, setQty] = useState<Record<string, string>>({});
-  const partialLines = open.map((l) => ({
-    lineId: l.id, shippedBefore: l.shippedQuantity ?? 0,
-    quantity: perLine && qty[l.id]?.trim() ? parseQty(qty[l.id]) ?? 0 : l.remaining!,
-  }));
+  // Parti seçimi: sunucu biliyorsa ve ürün parti takipliyse.
+  const targets = useTransferTargets(supplyWarehouseId);
+  const acceptsLots = !!(targets.data as { acceptsLots?: boolean } | undefined)?.acceptsLots;
+  const supplyBusinessId = useWarehouses().data?.items.find((w) => w.id === supplyWarehouseId)?.businessId;
+  const lookup = useProductLookup(supplyBusinessId, acceptsLots && perLine);
+  const tracked = (productId: string) => !!lookup.data?.items.find((p) => p.id === productId)?.trackLots;
+  const [picks, setPicks] = useState<Record<string, LotPicks>>({});
+  const quantityOf = (l: { id: string; remaining?: number }) => (perLine && qty[l.id]?.trim() ? parseQty(qty[l.id]) ?? 0 : l.remaining!);
+  const partialLines = open.map((l) => {
+    const lots = pickedLots(picks[l.id], quantityOf(l));
+    return { lineId: l.id, shippedBefore: l.shippedQuantity ?? 0, quantity: quantityOf(l), ...(lots?.length ? { lots } : {}) };
+  });
+  const badLots = open.filter((l) => pickedLots(picks[l.id], quantityOf(l)) === null);
   const overflow = perLine && open.some((l) => {
     const v = qty[l.id];
     if (v === undefined || v === '') return false;
@@ -485,13 +498,16 @@ function ShipDialog({ ids, labels, lines, onClose, onDone }: { ids: string[]; la
   const [note, setNote] = useState('');
   const [result, setResult] = useState<ShipResult | null>(null);
   const ship = useAccountMutation((api, body: ShipBody) => requestApi.ship(api, body), REQUEST_INVALIDATE);
-  const stale = ship.error instanceof ApiError && ship.error.status === 409 && !isShortage(ship.error);
-  const run = (force: boolean) =>
+  const stale = ship.error instanceof ApiError && ship.error.status === 409 && !isShortage(ship.error) && !isLotError(ship.error);
+  const [forced, setForced] = useState(false);
+  const run = (force: boolean, confirmShortLife = false) => {
+    setForced(force);
     ship.mutate(
-      { ids, transferDate, ...(note.trim() ? { note: note.trim() } : {}), ...(force ? { force: true } : {}), ...(partialLines.length ? { lines: partialLines } : {}) },
+      { ids, transferDate, ...(note.trim() ? { note: note.trim() } : {}), ...(force ? { force: true } : {}), ...(acceptsLots ? { confirmShortLife } : {}), ...(partialLines.length ? { lines: partialLines } : {}) },
       {
         onError: (e) => {
-          if (e instanceof ApiError && e.status === 409 && !isShortage(e))
+          if (isLotError(e)) void qc.invalidateQueries({ queryKey: ['stock-lot-options'] });
+          else if (e instanceof ApiError && e.status === 409 && !isShortage(e))
             for (const k of REQUEST_INVALIDATE) void qc.invalidateQueries({ queryKey: [k] });
         },
         onSuccess: (r) => {
@@ -500,6 +516,8 @@ function ShipDialog({ ids, labels, lines, onClose, onDone }: { ids: string[]; la
         },
       },
     );
+  };
+  const shortLife = shortLifeOf(ship.error);
   const shortage = isShortage(ship.error) ? (ship.error as ApiError).message : null;
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth fullScreen={narrow}>
@@ -538,35 +556,48 @@ function ShipDialog({ ids, labels, lines, onClose, onDone }: { ids: string[]; la
                   {translate('Boş bırakılan satırın kalanının tamamı gider. Eksik gönderilen satır için talep "kısmen sevk edildi" olur; kalan sonra gönderilir.')}
                 </Typography>
                 {open.map((l) => (
-                  <Stack key={l.id} direction="row" spacing={1} alignItems="center">
-                    <Typography variant="body2" sx={{ flex: 1 }}>
-                      {l.doc ? `${l.doc} · ` : ''}
-                      {l.productName}
-                      <Typography component="span" variant="caption" color="text.secondary">
-                        {' '}
-                        {translate('· kalan {miktar}', { miktar: `${fmtQty(l.remaining ?? 0)} ${l.unit}` })}
+                  <Stack key={l.id} spacing={1}>
+                    <Stack direction="row" spacing={1} alignItems="center">
+                      <Typography variant="body2" sx={{ flex: 1 }}>
+                        {l.doc ? `${l.doc} · ` : ''}
+                        {l.productName}
+                        <Typography component="span" variant="caption" color="text.secondary">
+                          {' '}
+                          {translate('· kalan {miktar}', { miktar: `${fmtQty(l.remaining ?? 0)} ${l.unit}` })}
+                        </Typography>
                       </Typography>
-                    </Typography>
-                    <TextField
-                      size="small"
-                      sx={{ width: 120 }}
-                      value={qty[l.id] ?? ''}
-                      placeholder={fmtQty(l.remaining ?? 0)}
-                      onChange={(e) => setQty({ ...qty, [l.id]: e.target.value })}
-                      slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': translate('{urun} sevk miktarı', { urun: l.productName }) } }}
-                    />
+                      <TextField
+                        size="small"
+                        sx={{ width: 120 }}
+                        value={qty[l.id] ?? ''}
+                        placeholder={fmtQty(l.remaining ?? 0)}
+                        onChange={(e) => setQty({ ...qty, [l.id]: e.target.value })}
+                        slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': translate('{urun} sevk miktarı', { urun: l.productName }) } }}
+                      />
+                    </Stack>
+                    {acceptsLots && tracked(l.productId) && l.warehouseId === supplyWarehouseId &&
+                      (picks[l.id] ? (
+                        <LotPick warehouseId={l.warehouseId} productId={l.productId} productName={l.productName} unit={l.unit} value={picks[l.id]} onChange={(v) => setPicks({ ...picks, [l.id]: v })} />
+                      ) : (
+                        <Button size="small" sx={{ alignSelf: 'flex-start' }} onClick={() => setPicks({ ...picks, [l.id]: {} })} aria-label={translate('{urun}: parti seç', { urun: l.productName })}>
+                          {translate('Parti seç')}
+                        </Button>
+                      ))}
                   </Stack>
                 ))}
+                {badLots.length > 0 && <Alert severity="error">{translate('{urun}: parti miktarları geçerli olmalı ve toplamı sevk miktarını aşmamalı.', { urun: badLots[0].productName })}</Alert>}
                 {overflow && <Alert severity="error">{translate('Sevk miktarı 0 ile kalan arasında olmalı.')}</Alert>}
               </Stack>
             )}
             <DayField label={translate('Transfer günü')} value={transferDate} onChange={setTransferDate} max={todayKey()} required fullWidth />
             <TextField size="small" label={translate('Not')} value={note} onChange={(e) => setNote(e.target.value)} fullWidth slotProps={{ htmlInput: { maxLength: 500 } }} />
-            {shortage ? (
+            {shortLife ? (
+              <ShortLifeAlert warnings={shortLife} disabled={ship.isPending || waiting || overflow || badLots.length > 0 || !transferDate} onConfirm={() => run(forced, true)} />
+            ) : shortage ? (
               <Alert
                 severity="warning"
                 action={
-                  <Button color="inherit" size="small" disabled={ship.isPending || waiting || overflow || !transferDate} onClick={() => run(true)}>
+                  <Button color="inherit" size="small" disabled={ship.isPending || waiting || overflow || badLots.length > 0 || !transferDate} onClick={() => run(true)}>
                     {translate('Yine de gönder')}
                   </Button>
                 }
@@ -582,7 +613,7 @@ function ShipDialog({ ids, labels, lines, onClose, onDone }: { ids: string[]; la
       <DialogActions>
         <Button onClick={onClose}>{result ? translate('Kapat') : translate('Vazgeç')}</Button>
         {!result && (
-          <Button variant="contained" startIcon={<LocalShippingOutlinedIcon />} onClick={() => run(false)} disabled={ship.isPending || waiting || stale || !transferDate || overflow}>
+          <Button variant="contained" startIcon={<LocalShippingOutlinedIcon />} onClick={() => run(false)} disabled={ship.isPending || waiting || stale || !transferDate || overflow || badLots.length > 0}>
             {translate('Sevk et')}
           </Button>
         )}
@@ -828,7 +859,7 @@ function RequestDetailDialog({ id, scope, onClose, onOpen }: { id: string; scope
         )}
       </DialogActions>
       {r && action === 'approve' && <ApproveDialog request={r} onClose={() => setAction(null)} onDone={() => setAction(null)} />}
-      {r && action === 'ship' && <ShipDialog ids={[r.id]} labels={[r.documentNo]} lines={r.lines} onClose={() => setAction(null)} onDone={() => undefined} />}
+      {r && action === 'ship' && <ShipDialog ids={[r.id]} labels={[r.documentNo]} lines={r.lines} supplyWarehouseId={r.supplyWarehouseId} onClose={() => setAction(null)} onDone={() => undefined} />}
       {r && action === 'reject' && (
         <ReasonDialog
           title={translate('Talebi reddet|stok')}
@@ -1083,6 +1114,7 @@ function RequestsTab({ scope, selected, setSelected, onOpen, onAdd }: { scope: S
       {shipping && (
         <ShipDialog
           ids={shipIds}
+          supplyWarehouseId={items.find((r) => shipIds.includes(r.id))?.supplyWarehouseId ?? ''}
           labels={items.filter((r) => shipIds.includes(r.id)).map((r) => r.documentNo)}
           onClose={() => setShipping(false)}
           onDone={() => setSelected(new Set())}
