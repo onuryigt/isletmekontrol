@@ -30,6 +30,7 @@ export const PART_F_TOURS: TourDef[] = [
     steps: [
       { target: TITLE, title: tx('Kasa ve gün sonu'), text: tx('Şubenin vardiyaları, kapanış farkları ve satış raporu tek sayfada. Açık adisyonlar ve uyarılar üstteki kartta.') },
       { target: anchor('f-kasa-suzgec'), optional: true, title: tx('Şube ve saat aralığı'), text: tx('Şubeyi, başlangıç ve bitiş saatini seçip Filtrele\'ye basın. Sayfayı yazdırabilir ya da PDF olarak kaydedebilirsiniz.') },
+      { target: anchor('f-kasa-kasalar'), optional: true, title: tx('Şubedeki kasalar'), text: tx('Şubede birden çok para çekmecesi varsa kasa ekleyin ve her cihazın hangi kasaya para yazacağını seçin.') },
       { target: anchor('f-kasa-z-kayitlar'), optional: true, title: tx('Kasa açılışları ve Z'), text: tx('Her kasa açılışı kimin açtığı, açılış tutarı ve durumuyla listelenir. Buradan gün sonu beyanına ve finans kapanışına geçebilirsiniz.') },
       { target: anchor('f-kasa-uyusmazlik'), optional: true, title: tx('Tutar uyuşmazlıkları'), text: tx('Kalemi ya da ödemesi tutmayan fişler burada. Yetkiniz varsa not yazıp Uzlaştır\'a basın.') },
       { target: anchor('f-kasa-kurallar'), optional: true, title: tx('Uyarı kuralları'), text: tx('Satışsız çekmece açılışı sınırını, ikram farkını ve dört haftadan sapma oranını belirleyip kaydedin.') },

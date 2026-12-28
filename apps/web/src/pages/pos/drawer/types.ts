@@ -112,7 +112,8 @@ export interface Pulse {
 export interface Panel {
   spotCountsToDecide?: string[];
   stats: Stats; issues: Issue[]; manage: boolean; timeline: Entry[];
-  sessions: { spotCounts?: SpotCount[]; overdue?: boolean; businessDate: string; id: string; openedBy: string; closedBy?: string; openedAt: string; closedAt?: string; opening: number; previousCarryOver?: number | null; openingDifference?: number | null; status?: string; snapshot?: Count }[];
+  /** `drawerName` yalnız çok kasalı şubede gelir (docs/sozlesme/cok-kasa.md). */
+  sessions: { drawerName?: string | null; spotCounts?: SpotCount[]; overdue?: boolean; businessDate: string; id: string; openedBy: string; closedBy?: string; openedAt: string; closedAt?: string; opening: number; previousCarryOver?: number | null; openingDifference?: number | null; status?: string; snapshot?: Count }[];
 }
 export const localInput = (date: string, timeZone: string) => new Intl.DateTimeFormat('sv-SE', {
   timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',

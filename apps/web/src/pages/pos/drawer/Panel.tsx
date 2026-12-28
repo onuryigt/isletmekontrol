@@ -16,6 +16,7 @@ import { useAccess, useSession } from '../../../lib/session';
 import { OpenList, Report, Result, wrap } from './Report';
 import { OpeningDifference } from './CountSummary';
 import { DrawerHistory } from './DrawerHistory';
+import { TillsSection } from '../../panel/pos/TillsSection';
 import { Issue, localInput, Panel, Pulse, Rules, Stats } from './types';
 
 const path = '/pos-admin/drawers';
@@ -150,6 +151,8 @@ export default function DrawerPanel() {
   const url = path + '/' + item?.branchId;
   const panel = useQuery({ queryKey: ['pos-kasa-ozet',accountId,url,params], enabled: !!item, queryFn: () => api.get<Panel>(url + params) });
   const data = panel.data;
+  // Tek kasalı şubede kasa adı yazılmaz; kaldırılmış kasanın eski kaydı varsa adlar yine gösterilir.
+  const manyTills = (item?.tills?.length ?? 0) > 1 || new Set(data?.sessions.map(s => s.drawerName)).size > 1;
   const save = async (kind: string, body: unknown) => {
     setError(''); setDone(false);
     try {
@@ -178,12 +181,13 @@ export default function DrawerPanel() {
         <Button onClick={() => window.print()}>{translate('Yazdır / PDF')}</Button>
       </Box>
       <PulseCard key={item.branchId} item={item}/>
+      {data && <TillsSection key={'kasalar-' + item.branchId} branchId={item.branchId} canEdit={data.manage}/>}
       {panel.error && <ErrorAlert error={panel.error}/>}
       {data && <>
         <Typography variant="h6" data-tour="f-kasa-z-kayitlar">{translate('Kasa açılışları ve Z kayıtları')}</Typography>
         {!data.sessions.length && <Alert severity="info">{translate('Bu aralıkta kasa açılmamış.')}</Alert>}
         {data.sessions.map(s => <Card key={s.id} variant="outlined" sx={{ p: 2 }}>
-          <Typography>{localInput(s.openedAt,data.stats.timezone).replace('T',' ')} · {s.openedBy} · {translate('Açılış')} {fmtMoney(s.opening, data.stats.currency ?? '')} · {s.closedBy ?? translate('Kasa açık')} · {translate(statusTitle[s.status ?? ''] ?? '')}</Typography>
+          <Typography>{s.drawerName && manyTills && <><b>{s.drawerName}</b> · </>}{localInput(s.openedAt,data.stats.timezone).replace('T',' ')} · {s.openedBy} · {translate('Açılış')} {fmtMoney(s.opening, data.stats.currency ?? '')} · {s.closedBy ?? translate('Kasa açık')} · {translate(statusTitle[s.status ?? ''] ?? '')}</Typography>
           <OpeningDifference row={s} currency={data.stats.currency ?? ''}/>
           {s.overdue && <Alert severity="warning">{translate('Kasa önceki iş gününden açık kaldı.')}</Alert>}
           {s.spotCounts?.map(row => <Box key={row.id} sx={{ ...wrap, py: 1, overflowWrap: 'anywhere' }}>
