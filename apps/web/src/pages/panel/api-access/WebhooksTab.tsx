@@ -27,7 +27,6 @@ import {
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
-import { ApiError } from '../../../api/client';
 import type { WebhookDelivery, WebhookDeliveryDetail, WebhookEndpoint, WebhookList, WebhookSecret, WebhookTestResult } from '../../../api/types';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { SectionCard, StatusBadge } from '../../../components/ui';
@@ -54,9 +53,13 @@ function useWebhookMutation<V, R = unknown>(fn: (api: ReturnType<typeof useSessi
   });
 }
 
-export function WebhooksTab() {
+export function useWebhooks() {
   const { api, accountId } = useSession();
-  const list = useQuery({ queryKey: [LIST, accountId], queryFn: () => api.get<WebhookList>('/api-access/webhooks'), enabled: !!accountId });
+  return useQuery({ queryKey: [LIST, accountId], queryFn: () => api.get<WebhookList>('/api-access/webhooks'), enabled: !!accountId });
+}
+
+export function WebhooksTab() {
+  const list = useWebhooks();
   const [editing, setEditing] = useState<WebhookEndpoint | 'new' | null>(null);
   const [secret, setSecret] = useState<(WebhookSecret & { name: string }) | null>(null);
   const [rotating, setRotating] = useState<WebhookEndpoint | null>(null);
@@ -67,9 +70,6 @@ export function WebhooksTab() {
   const remove = useWebhookMutation<string>((a, id) => a.delete(`/api-access/webhooks/${id}`));
   const data = list.data;
 
-  if (list.error instanceof ApiError && list.error.status === 404 && !data) {
-    return <EmptyState title={translate('Bildirim adresi bu sürümde yok')} text={translate('Sunucu güncellenince bu bölüm kendiliğinden açılır.')} />;
-  }
   const full = !!data && data.endpoints.length >= data.limits.maxEndpoints;
   const watched = data?.endpoints.find((e) => e.id === watching);
   return (
@@ -83,7 +83,7 @@ export function WebhooksTab() {
           </Typography>
           {!data.outboundOpen && <Alert severity="info">{translate('Bu kurulumda bildirim gönderilmez. Adres kaydedebilirsiniz; denemeler başarısız görünür.')}</Alert>}
           <Box>
-            <Button variant="contained" disabled={full} onClick={() => setEditing('new')}>
+            <Button data-tour="c-api-bildirim-ekle" variant="contained" disabled={full} onClick={() => setEditing('new')}>
               {translate('+ Bildirim adresi ekle')}
             </Button>
             {full && (
@@ -345,7 +345,7 @@ function RotateDialog({ endpoint, onClose, onDone }: { endpoint: WebhookEndpoint
       <DialogActions>
         <Button onClick={onClose} disabled={rotate.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" disabled={rotate.isPending} onClick={() => rotateOnce(undefined, (s) => onDone({ ...s, name: endpoint.name }))}>
-          {translate('Yenile')}
+          {translate('Yenile|anahtar')}
         </Button>
       </DialogActions>
     </Dialog>

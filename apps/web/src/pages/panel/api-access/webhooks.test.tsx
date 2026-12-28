@@ -1,8 +1,9 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import type { MyAccess, WebhookDelivery, WebhookEndpoint, WebhookList } from '../../../api/types';
+import { notificationTarget } from '../../../components/NotificationBell';
 import { webhookUrlProblem } from '../../../lib/webhooks';
 import { ACCOUNT_ID, BRANCH_ID, ownerAccess, reply, signedInRoutes } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
@@ -136,9 +137,16 @@ describe('olay bildirimi', () => {
     await waitFor(() => expect(api.find('PATCH', '/api-access/webhooks/w1')[0].body).toEqual({ active: true }));
   });
 
-  it('eski sunucuda bölüm hata vermez', async () => {
-    open({ 'GET /api-access/webhooks': reply(404, { message: 'Yok' }) });
-    expect(await screen.findByText('Bildirim adresi bu sürümde yok')).toBeInTheDocument();
+  it('eski sunucuda sekme çıkmaz; bağlantıyla gelen anahtarları görür', async () => {
+    open({ 'GET /api-access/webhooks': reply(404, { message: 'Yok' }), 'GET /api-access/keys': reply(404, { message: 'Yok' }) });
+    expect(await screen.findByRole('tab', { name: 'Anahtarlar', selected: true })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Olay bildirimleri' })).not.toBeInTheDocument();
+  });
+
+  it('duran adresin bildirimi bu sekmeyi açar', () => {
+    const n = { kind: 'WEBHOOK_PAUSED', entityType: null, entityId: null };
+    expect(notificationTarget(n, 'panel')).toBe('/panel/ayarlar/api?sekme=bildirimler');
+    expect(notificationTarget(n, 'staff')).toBeNull();
   });
 });
 
@@ -170,6 +178,11 @@ describe('API anahtarı izinleri ve yenileme', () => {
     await user.click(within(dialog).getByLabelText(/^Okuma ve yazma/));
     await user.click(within(dialog).getByLabelText(/Adisyonu öder/));
     expect(within(dialog).getByLabelText(/Adisyon açar/)).toBeChecked();
+    // Şubeyle sınırlanmayan anahtar için uyarılır.
+    expect(within(dialog).getByText(/bütün şubelere sipariş ve adisyon yazabilir/)).toBeInTheDocument();
+    await user.click(within(dialog).getByLabelText(/Bütün şubeler/));
+    expect(within(dialog).queryByText(/bütün şubelere sipariş ve adisyon yazabilir/)).not.toBeInTheDocument();
+    await user.click(within(dialog).getByLabelText(/Bütün şubeler/));
     act(() => { create.click(); create.click(); });
     expect(await screen.findByTestId('api-created-key')).toHaveTextContent('ikr_gizli');
     expect(api.find('POST', '/api-access/keys')).toHaveLength(1);
@@ -193,5 +206,34 @@ describe('API anahtarı izinleri ve yenileme', () => {
     expect(screen.getByText(/eski anahtar .* anında kapanır/)).toBeInTheDocument();
     const at = new Date((api.find('POST', '/api-access/keys/k1/rotate')[0].body as { closeOldAt: string }).closeOldAt).getTime();
     expect(Math.abs(at - Date.now() - 86_400_000)).toBeLessThan(60_000);
+  });
+
+  it('yeni anahtarın son günü seçilir', async () => {
+    const user = userEvent.setup();
+    const { api } = page({
+      'GET /api-access/keys': keys([{ ...key, expiresAt: '2027-01-31T20:59:59.999Z' }]),
+      'POST /api-access/keys/k1/rotate': { ...created, old: { id: 'k1', prefix: 'ika_abc', closesAt: '2027-01-02T10:00:00Z' } },
+    });
+    await user.click(within(await screen.findByTestId('api-key-k1')).getByRole('button', { name: 'Yenile' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByLabelText('Yeni anahtarın son kullanma tarihi'));
+    await user.click(await screen.findByRole('option', { name: 'Tarih seç' }));
+    const renew = within(dialog).getByRole('button', { name: 'Yenile' });
+    expect(renew).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText('Son kullanma günü'), { target: { value: '2027-06-30' } });
+    await user.click(renew);
+    await waitFor(() => expect(api.find('POST', '/api-access/keys/k1/rotate')[0]?.body).toMatchObject({ expiresAt: new Date('2027-06-30T23:59:59.999').toISOString() }));
+  });
+
+  it('personel yazma izni, kişileri yönetemeyene kapalıdır ve nedeni yazar', async () => {
+    const user = userEvent.setup();
+    const a = access();
+    page({ 'GET /me/access': { ...a, permissions: { ...a.permissions, MEMBER_MANAGE: undefined } }, 'GET /api-access/keys': { ...keys([]), acceptsStaffWrite: true } });
+    await user.click(await screen.findByRole('button', { name: '+ Anahtar oluştur' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByLabelText('Kendim seçeyim'));
+    await user.click(within(dialog).getByLabelText(/^Okuma ve yazma/));
+    expect(within(dialog).getByLabelText(/Kasa personeli ekler/)).toBeDisabled();
+    expect(within(dialog).getByText(/yalnız kişileri ve satış ekranını yönetebilen/)).toBeInTheDocument();
   });
 });

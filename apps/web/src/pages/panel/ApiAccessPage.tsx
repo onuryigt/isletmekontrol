@@ -38,8 +38,10 @@ import { useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import type { ApiKeyList, ApiKeyScope, ApiRequestPage, ApiUsage, ApiWritePage, CreatedApiKey, DataApiKey } from '../../api/types';
+import { ApiError } from '../../api/client';
 import { BarChart } from '../../components/charts/BarChart';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
+import { ResponsiveTable } from '../../components/ResponsiveTable';
 import { filterRowSx, SectionCard, StatTile, StatusBadge } from '../../components/ui';
 import { API_BASE } from '../../config';
 import { dayEdge, durationText, EVENT_KIND_LABEL, KEY_STATUS, query, SCOPE_LABEL, shortDay } from '../../lib/apiAccess';
@@ -49,7 +51,7 @@ import { useAccountMutation, useBranches, useOnce } from '../../lib/queries';
 import { useSession } from '../../lib/session';
 import { GroupsField, groupsText, RotateKeyDialog, sentGroups } from './api-access/KeyGroups';
 import { SecretDialog } from './api-access/SecretDialog';
-import { WebhooksTab } from './api-access/WebhooksTab';
+import { useWebhooks, WebhooksTab } from './api-access/WebhooksTab';
 import { ApiReleaseNotesTab } from './help/ReleaseNotesPage';
 import { currentLocale, t as translate, tx } from '../../i18n';
 
@@ -87,7 +89,10 @@ function useKeys(archived: boolean) {
 
 export function ApiAccessPage() {
   const [params, setParams] = useSearchParams();
-  const tab: TabKey = TABS.find((t) => t.key === params.get('sekme'))?.key ?? 'anahtarlar';
+  // Olay bildirimini bilmeyen eski sunucuda sekme çıkmaz.
+  const hooks = useWebhooks();
+  const tabs = hooks.error instanceof ApiError && hooks.error.status === 404 ? TABS.filter((t) => t.key !== 'bildirimler') : TABS;
+  const tab: TabKey = tabs.find((t) => t.key === params.get('sekme'))?.key ?? 'anahtarlar';
   const go = (next: Record<string, string | null>) => {
     const p = new URLSearchParams(params);
     for (const [k, v] of Object.entries(next)) {
@@ -103,7 +108,7 @@ export function ApiAccessPage() {
         subtitle={translate('Muhasebe, raporlama ya da kendi yazılımlarınızın verilerinize erişmesi için anahtarlar. Her isteğin sonucu ve dış bağlantıların yazdığı her kayıt burada.')}
       />
       <Tabs data-tour="c-api-bolumler" value={tab} onChange={(_, v: TabKey) => go({ sekme: v === 'anahtarlar' ? null : v })} sx={{ mb: 3 }} aria-label={translate('API bölümleri')}>
-        {TABS.map((t) => (
+        {tabs.map((t) => (
           <Tab key={t.key} value={t.key} label={translate(t.label)} />
         ))}
       </Tabs>
@@ -137,6 +142,80 @@ function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchiv
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const base = /^https?:\/\//.test(API_BASE) ? API_BASE : `${origin}${API_BASE}`;
   const data = keys.data;
+  // Aynı bilgi geniş ekranda tablo hücresi, telefonda kart alanıdır.
+  const title = (k: DataApiKey) => (
+    <>
+      <Typography variant="body2" sx={{ fontWeight: 500 }}>
+        {k.name}
+      </Typography>
+      <Typography variant="caption" color="text.secondary" component="div">
+        {k.prefix}… · {fmtDateTime(k.createdAt)}
+        {k.createdByName ? `, ${k.createdByName}` : ''}
+      </Typography>
+      {k.note && (
+        <Typography variant="caption" color="text.secondary" component="div">
+          {k.note}
+        </Typography>
+      )}
+    </>
+  );
+  const powers = (k: DataApiKey) => (
+    <>
+      {translate(SCOPE_LABEL[k.scope])}
+      {groupsText(k) && <Typography variant="caption" color="text.secondary" component="div">{groupsText(k)}</Typography>}
+      <Typography variant="caption" color="text.secondary" component="div">
+        {k.scope !== 'POS_READ' && (k.allBranches ? translate('Bütün şubeler') : k.branches.map((b) => b.name).join(', '))}
+        {k.scope === 'POS_READ' && k.branches.map(b => (
+          <Box component="span" key={b.id} sx={{ display: 'block', overflowWrap: 'anywhere', userSelect: 'all' }}>{b.name} · {b.id}</Box>
+        ))}
+        {k.expiresAt ? ` · ${translate('{tarih} tarihine kadar', { tarih: fmtDateTime(k.expiresAt) })}` : ''}
+      </Typography>
+    </>
+  );
+  const state = (k: DataApiKey) => (
+    <>
+      <StatusBadge status={k.archivedAt ? 'locked' : KEY_STATUS[k.status].status} label={k.archivedAt ? translate('Arşivde') : translate(KEY_STATUS[k.status].label)} />
+      {k.rotatedToId && k.status === 'ACTIVE' && <Typography variant="caption" color="text.secondary" component="div">{translate('Yenilendi, bu anahtar kapanacak')}</Typography>}
+    </>
+  );
+  const usage = (k: DataApiKey) => (
+    <>
+      {k.remainingRequests !== undefined && <Typography variant="caption" display="block">
+        {k.remainingRequests === null ? translate('API kredisi · Sınırsız') : translate('API kredisi · {n} istek kaldı', { n: k.remainingRequests })}
+      </Typography>}
+      {k.today.requests.toLocaleString(currentLocale())}
+      {k.dailyLimit ? ` / ${k.dailyLimit.toLocaleString(currentLocale())}` : ''}
+      {k.today.rejected ? ` ${translate('({n} ret)', { n: k.today.rejected })}` : ''}
+      {k.dailyLimit && dailyCapReached(k) && (
+        <Typography variant="caption" color="error" display="block">{translate('Günlük tavan doldu; gece yarısı açılır')}</Typography>
+      )}
+    </>
+  );
+  const actions = (k: DataApiKey) => (
+    <>
+      {k.archivedAt ? (
+        <Button size="small" onClick={() => restore.mutate(k.id)} disabled={restore.isPending}>
+          {translate('Geri al|arşiv')}
+        </Button>
+      ) : (
+        <>
+          <Button size="small" onClick={() => setEditing(k)}>
+            {translate('Düzenle')}
+          </Button>
+          {data?.acceptsRotation && k.status === 'ACTIVE' && !k.rotatedToId && (
+            <Button size="small" onClick={() => setRotating(k)}>
+              {translate('Yenile|anahtar')}
+            </Button>
+          )}
+          {k.status !== 'REVOKED' && (
+            <Button size="small" color="error" onClick={() => setRevoking(k)}>
+              {translate('İptal et')}
+            </Button>
+          )}
+        </>
+      )}
+    </>
+  );
 
   return (
     <Stack spacing={2}>
@@ -176,90 +255,41 @@ function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchiv
               text={translate('Bir anahtar oluşturup kendi yazılımınıza ya da muhasebe aracınıza verin. Okuma anahtarı veri değiştiremez; şubelerle sınırlayabilir, son kullanma tarihi koyabilirsiniz.')}
             />
           ) : (
-            <TableContainer>
-              <Table data-tour="c-api-anahtarlar" size="small" aria-label={translate('API anahtarları')}>
-                <TableHead>
-                  <TableRow>
-                    <TableCell>{translate('Ad')}</TableCell>
-                    <TableCell>{translate('Yetki ve kapsam')}</TableCell>
-                    <TableCell>{translate('Durum')}</TableCell>
-                    <TableCell>{translate('Son kullanım')}</TableCell>
-                    <TableCell align="right">{translate('Bugün')}</TableCell>
-                    <TableCell />
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {data.keys.map((k) => (
-                    <TableRow key={k.id} data-testid={`api-key-${k.id}`}>
-                      <TableCell>
-                        <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                          {k.name}
-                        </Typography>
-                        <Typography variant="caption" color="text.secondary" component="div">
-                          {k.prefix}… · {fmtDateTime(k.createdAt)}
-                          {k.createdByName ? `, ${k.createdByName}` : ''}
-                        </Typography>
-                        {k.note && (
-                          <Typography variant="caption" color="text.secondary" component="div">
-                            {k.note}
-                          </Typography>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        {translate(SCOPE_LABEL[k.scope])}
-                        {groupsText(k) && <Typography variant="caption" color="text.secondary" component="div">{groupsText(k)}</Typography>}
-                        <Typography variant="caption" color="text.secondary" component="div">
-                          {k.scope !== 'POS_READ' && (k.allBranches ? translate('Bütün şubeler') : k.branches.map((b) => b.name).join(', '))}
-                          {k.scope === 'POS_READ' && k.branches.map(b => (
-                            <Box component="span" key={b.id} sx={{ display: 'block', overflowWrap: 'anywhere', userSelect: 'all' }}>{b.name} · {b.id}</Box>
-                          ))}
-                          {k.expiresAt ? ` · ${translate('{tarih} tarihine kadar', { tarih: fmtDateTime(k.expiresAt) })}` : ''}
-                        </Typography>
-                      </TableCell>
-                      <TableCell>
-                        <StatusBadge status={k.archivedAt ? 'locked' : KEY_STATUS[k.status].status} label={k.archivedAt ? translate('Arşivde') : translate(KEY_STATUS[k.status].label)} />
-                        {k.rotatedToId && k.status === 'ACTIVE' && <Typography variant="caption" color="text.secondary" component="div">{translate('Yenilendi, bu anahtar kapanacak')}</Typography>}
-                      </TableCell>
-                      <TableCell>{k.lastUsedAt ? ago(k.lastUsedAt) : translate('hiç')}</TableCell>
-                      <TableCell align="right">
-                        {k.remainingRequests !== undefined && <Typography variant="caption" display="block">
-                          {k.remainingRequests === null ? translate('API kredisi · Sınırsız') : translate('API kredisi · {n} istek kaldı', { n: k.remainingRequests })}
-                        </Typography>}
-                        {k.today.requests.toLocaleString(currentLocale())}
-                        {k.dailyLimit ? ` / ${k.dailyLimit.toLocaleString(currentLocale())}` : ''}
-                        {k.today.rejected ? ` ${translate('({n} ret)', { n: k.today.rejected })}` : ''}
-                        {k.dailyLimit && dailyCapReached(k) && (
-                          <Typography variant="caption" color="error" display="block">{translate('Günlük tavan doldu; gece yarısı açılır')}</Typography>
-                        )}
-                      </TableCell>
-                      <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                        {k.archivedAt ? (
-                          <Button size="small" onClick={() => restore.mutate(k.id)} disabled={restore.isPending}>
-                            {translate('Geri al|arşiv')}
-                          </Button>
-                        ) : (
-                          <>
-                            <Button size="small" onClick={() => setEditing(k)}>
-                              {translate('Düzenle')}
-                            </Button>
-                            {data.acceptsRotation && k.status === 'ACTIVE' && !k.rotatedToId && (
-                              <Button size="small" onClick={() => setRotating(k)}>
-                                {translate('Yenile')}
-                              </Button>
-                            )}
-                            {k.status !== 'REVOKED' && (
-                              <Button size="small" color="error" onClick={() => setRevoking(k)}>
-                                {translate('İptal et')}
-                              </Button>
-                            )}
-                          </>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </TableContainer>
+            <Box data-tour="c-api-anahtarlar">
+              <ResponsiveTable
+                label={translate('API anahtarları')}
+                rows={data.keys}
+                rowKey={(k) => k.id}
+                card={(k) => ({ label: k.name, title: title(k), badge: state(k), fields: [{ label: translate('Yetki ve kapsam'), value: powers(k) }, { label: translate('Son kullanım'), value: k.lastUsedAt ? ago(k.lastUsedAt) : translate('hiç') }, { label: translate('Bugün'), value: usage(k) }], actions: actions(k) })}
+              >
+                <TableContainer>
+                  <Table size="small" aria-label={translate('API anahtarları')}>
+                    <TableHead>
+                      <TableRow>
+                        <TableCell>{translate('Ad')}</TableCell>
+                        <TableCell>{translate('Yetki ve kapsam')}</TableCell>
+                        <TableCell>{translate('Durum')}</TableCell>
+                        <TableCell>{translate('Son kullanım')}</TableCell>
+                        <TableCell align="right">{translate('Bugün')}</TableCell>
+                        <TableCell />
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {data.keys.map((k) => (
+                        <TableRow key={k.id} data-testid={`api-key-${k.id}`}>
+                          <TableCell>{title(k)}</TableCell>
+                          <TableCell>{powers(k)}</TableCell>
+                          <TableCell>{state(k)}</TableCell>
+                          <TableCell>{k.lastUsedAt ? ago(k.lastUsedAt) : translate('hiç')}</TableCell>
+                          <TableCell align="right">{usage(k)}</TableCell>
+                          <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>{actions(k)}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              </ResponsiveTable>
+            </Box>
           )}
 
           <SectionCard title={translate('Kasa anahtarları')} subtitle={translate('Kasa yazılımının ve yerel ajanın satış göndermek için kullandığı anahtarlar. Bunlar Satış kaynakları sayfasından yönetilir.')}>
@@ -449,7 +479,7 @@ function CreateKeyDialog({ list, onClose, onCreated }: { list: ApiKeyList; onClo
             <FormControlLabel value="READ" control={<Radio />} label={translate('Okuma: şube, personel, vardiya, giriş-çıkış, satış ve stok verisini okur')} />
             <FormControlLabel value="READ_WRITE" control={<Radio />} label={translate('Okuma ve yazma: ayrıca satış yazabilir (her yazma kayda geçer)')} />
           </RadioGroup>
-          <GroupsField list={list} scope={scope} value={groups} onChange={setGroups} />
+          <GroupsField list={list} scope={scope} value={groups} onChange={setGroups} allBranches={allBranches} />
           {scope === 'POS_READ'
             ? <Alert severity="info">{translate('Yalnızca seçilen şubelere erişir. Personel, vardiya ve stok verilerini okuyamaz. Kayıt oluşturamaz.')}</Alert>
             : <FormControlLabel control={<Checkbox checked={all} onChange={(e) => setAll(e.target.checked)} />} label={translate('Bütün şubeler (sonradan açılanlar dahil)')} />}

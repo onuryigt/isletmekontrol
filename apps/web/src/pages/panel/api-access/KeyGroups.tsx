@@ -24,9 +24,12 @@ import { useState } from 'react';
 import type { ApiKeyList, ApiKeyScope, CreatedApiKey, DataApiKey } from '../../../api/types';
 import { ErrorAlert } from '../../../components/common';
 import { t as translate, tx } from '../../../i18n';
+import { dayEdge } from '../../../lib/apiAccess';
 import { fmtDateTime } from '../../../lib/format';
+import { can } from '../../../lib/permissions';
 import { useAccountMutation, useOnce } from '../../../lib/queries';
 import { answerLost } from '../../../lib/safePost';
+import { useAccess } from '../../../lib/session';
 
 interface Group {
   key: string;
@@ -47,7 +50,7 @@ const GROUPS: Group[] = [
   { key: 'CATALOG', label: tx('Ürün ve fiyatları okur'), flag: 'acceptsCatalogGroups' },
   { key: 'PURCHASES', label: tx('Satın alma siparişlerini okur, durumunu yazar'), hint: tx('Tedarikçi adı ve alış fiyatları bu programa açılır. Durum yazmak için okuma ve yazma yetkisi gerekir.'), flag: 'acceptsPurchases' },
   { key: 'POS_ACTIVITY', label: tx('Kasa ve adisyon hareketlerini okur'), hint: tx('İşi yapan personelin adı da görülür.'), flag: 'acceptsPosActivity' },
-  { key: 'CATALOG_WRITE', label: tx('Ürün, seçenek ve fiyat yazar'), write: true, flag: 'acceptsCatalogGroups' },
+  { key: 'CATALOG_WRITE', label: tx('Ürün, seçenek ve fiyat yazar'), hint: tx('Şube seçerseniz yalnız o şubenin fiyatını ve satış durumunu yazar.'), write: true, flag: 'acceptsCatalogGroups' },
   { key: 'CUSTOMERS_WRITE', label: tx('Müşteri açar ve bulur'), write: true, flag: 'acceptsOrderGroups' },
   { key: 'ORDERS_WRITE', label: tx('Paket siparişi açar'), write: true, flag: 'acceptsOrderGroups' },
   { key: 'TICKETS_WRITE', label: tx('Adisyon açar, ürün ve not ekler'), write: true, flag: 'acceptsOrderGroups' },
@@ -55,6 +58,9 @@ const GROUPS: Group[] = [
   { key: 'TICKETS_CANCEL', label: tx('Adisyonu iptal eder'), hint: tx('Yalnız ödemesi alınmamış adisyonu.'), write: true, flag: 'acceptsTicketCancel', needs: 'TICKETS_WRITE' },
   { key: 'STAFF_WRITE', label: tx('Kasa personeli ekler ve günceller'), hint: tx('Anahtar sizin yetkinizle çalışır; yetkiniz alınırsa yazma durur.'), write: true, flag: 'acceptsStaffWrite' },
 ];
+
+/** Şubeye kayıt açan izinler. */
+const ORDER_WRITES = ['ORDERS_WRITE', 'TICKETS_WRITE', 'TICKETS_PAY', 'TICKETS_CANCEL'];
 
 /** Listede anahtarın izinleri; eski sunucuda ve POS okuma anahtarında boş. */
 export function groupsText(k: Pick<DataApiKey, 'scope' | 'dataGroups'>): string {
@@ -69,10 +75,13 @@ export function sentGroups(picked: string[] | null, scope: ApiKeyScope): string[
   return GROUPS.filter((g) => picked.includes(g.key) && (!g.write || scope === 'READ_WRITE')).map((g) => g.key);
 }
 
-export function GroupsField({ list, scope, value, onChange }: { list: ApiKeyList; scope: ApiKeyScope; value: string[] | null; onChange(v: string[] | null): void }) {
+/** `allBranches`: anahtar şubeyle sınırlanmadı; sipariş ve adisyon yazma izninde uyarılır. */
+export function GroupsField({ list, scope, value, onChange, allBranches }: { list: ApiKeyList; scope: ApiKeyScope; value: string[] | null; onChange(v: string[] | null): void; allBranches: boolean }) {
+  const { data: access } = useAccess();
   if (!list.acceptsDataGroups || scope === 'POS_READ') return null;
   const shown = GROUPS.filter((g) => list[g.flag] && (!g.write || scope === 'READ_WRITE'));
   const sent = sentGroups(value, scope) ?? [];
+  const mayStaff = can(access, 'MEMBER_MANAGE') && can(access, 'POS_MANAGE');
   const toggle = (g: Group) => {
     const v = value ?? [];
     if (!v.includes(g.key)) onChange([...v, g.key, ...(g.needs && !v.includes(g.needs) ? [g.needs] : [])]);
@@ -87,20 +96,23 @@ export function GroupsField({ list, scope, value, onChange }: { list: ApiKeyList
       </RadioGroup>
       {value && (
         <FormGroup sx={{ pl: { xs: 0, sm: 4 } }}>
-          {shown.map((g) => (
-            <FormControlLabel
+          {shown.map((g) => {
+            const closed = g.key === 'STAFF_WRITE' && !mayStaff;
+            const hint = closed ? tx('Bu izni yalnız kişileri ve satış ekranını yönetebilen biri verebilir.') : g.hint;
+            return <FormControlLabel
               key={g.key}
               sx={{ alignItems: 'flex-start', '& .MuiFormControlLabel-label': { pt: 1 } }}
-              control={<Checkbox checked={value.includes(g.key)} onChange={() => toggle(g)} />}
+              control={<Checkbox checked={value.includes(g.key)} disabled={closed} onChange={() => toggle(g)} />}
               label={<>
                 {translate(g.label)}
-                {g.hint && <Typography variant="caption" color="text.secondary" component="span" sx={{ display: 'block' }}>{translate(g.hint)}</Typography>}
+                {hint && <Typography variant="caption" color="text.secondary" component="span" sx={{ display: 'block' }}>{translate(hint)}</Typography>}
               </>}
-            />
-          ))}
+            />;
+          })}
           {!sent.length && <FormHelperText>{translate('En az bir veri seçin.')}</FormHelperText>}
         </FormGroup>
       )}
+      {allBranches && sent.some((k) => ORDER_WRITES.includes(k)) && <Alert severity="warning" sx={{ mt: 1 }}>{translate('Şube seçmezseniz bu anahtar bütün şubelere sipariş ve adisyon yazabilir.')}</Alert>}
     </FormControl>
   );
 }
@@ -109,8 +121,11 @@ const CLOSE_HOURS = [24, 72, 168, 720, 0];
 
 export function RotateKeyDialog({ apiKey, onClose, onDone }: { apiKey: DataApiKey; onClose(): void; onDone(k: CreatedApiKey, oldClosesAt: string): void }) {
   const [hours, setHours] = useState(24);
+  const [expiry, setExpiry] = useState<'same' | 'none' | 'day'>('same');
+  const [day, setDay] = useState('');
+  const until = expiry === 'day' ? dayEdge(day, 'end') : null;
   const rotate = useAccountMutation<void, CreatedApiKey & { old: { closesAt: string } }>(
-    (a) => a.post(`/api-access/keys/${apiKey.id}/rotate`, { closeOldAt: new Date(Date.now() + hours * 3_600_000 - (hours === 720 ? 60_000 : 0)).toISOString() }),
+    (a) => a.post(`/api-access/keys/${apiKey.id}/rotate`, { closeOldAt: new Date(Date.now() + hours * 3_600_000 - (hours === 720 ? 60_000 : 0)).toISOString(), ...(expiry === 'same' ? {} : { expiresAt: until }) }),
     ['api-keys', 'api-usage', 'api-requests'],
   );
   const rotateOnce = useOnce(rotate);
@@ -130,12 +145,17 @@ export function RotateKeyDialog({ apiKey, onClose, onDone }: { apiKey: DataApiKe
             ))}
           </TextField>
           {hours === 0 && <Alert severity="warning">{translate('Yeni anahtar girilene kadar programın istekleri reddedilir.')}</Alert>}
-          {apiKey.expiresAt && <Typography variant="body2" color="text.secondary">{translate('Yeni anahtar da {tarih} tarihine kadar geçerli olur.', { tarih: fmtDateTime(apiKey.expiresAt) })}</Typography>}
+          <TextField select label={translate('Yeni anahtarın son kullanma tarihi')} value={expiry} onChange={(e) => setExpiry(e.target.value as typeof expiry)}>
+            <MenuItem value="same">{apiKey.expiresAt ? translate('Eskisiyle aynı: {tarih}', { tarih: fmtDateTime(apiKey.expiresAt) }) : translate('Eskisiyle aynı: süresiz')}</MenuItem>
+            {apiKey.expiresAt && <MenuItem value="none">{translate('Süresiz')}</MenuItem>}
+            <MenuItem value="day">{translate('Tarih seç')}</MenuItem>
+          </TextField>
+          {expiry === 'day' && <TextField type="date" label={translate('Son kullanma günü')} value={day} onChange={(e) => setDay(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />}
         </Stack>
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose} disabled={rotate.isPending}>{unsure ? translate('Kapat') : translate('Vazgeç')}</Button>
-        <Button variant="contained" disabled={rotate.isPending || unsure} onClick={() => rotateOnce(undefined, (r) => onDone(r, r.old.closesAt))}>{translate('Yenile')}</Button>
+        <Button variant="contained" disabled={rotate.isPending || unsure || (expiry === 'day' && !until)} onClick={() => rotateOnce(undefined, (r) => onDone(r, r.old.closesAt))}>{translate('Yenile|anahtar')}</Button>
       </DialogActions>
     </Dialog>
   );
