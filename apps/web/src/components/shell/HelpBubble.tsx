@@ -189,7 +189,7 @@ export function HelpBubble({ access, scope, page: source, hidden, onHide }: Help
           data-testid="help-bubble"
           sx={{
             position: 'fixed',
-            right: 24,
+            right: 'calc(24px + var(--assistant-dock, 0px))',
             bottom: 24,
             zIndex: 1100,
             bgcolor: 'background.paper',

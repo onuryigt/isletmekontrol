@@ -15,6 +15,8 @@ import HistoryIcon from '@mui/icons-material/History';
 import AddCommentIcon from '@mui/icons-material/AddCommentOutlined';
 import SendIcon from '@mui/icons-material/Send';
 import MicIcon from '@mui/icons-material/Mic';
+import StopIcon from '@mui/icons-material/StopCircleOutlined';
+import DockIcon from '@mui/icons-material/ViewSidebarOutlined';
 import ThumbDownIcon from '@mui/icons-material/ThumbDownOutlined';
 import ThumbUpIcon from '@mui/icons-material/ThumbUpOutlined';
 import {
@@ -67,7 +69,6 @@ import {
   type ChartData,
   type ConversationTopic,
   EFFORT_LABEL,
-  speechRecognitionCtor,
   fmtCredits,
   INVOICE_FILE_ACCEPT,
   type InvoiceDraftResponse,
@@ -98,14 +99,14 @@ import { StatusBadge } from '../ui';
 import { ASSISTANT_CHART_COLORS } from '../../design/tokens';
 import { currentLocale, t as translate } from '../../i18n';
 import { AnswerCopy } from './AnswerCopy';
+import { AnswerDownload } from './AnswerDownload';
+import { MicCheck } from './MicCheck';
+import { useDictation } from './useDictation';
 import { InvoiceReadingCard } from './InvoiceReadingCard';
 import { FileQuestionCard, questionFileType, useFileQuestion } from './AssistantFile';
 import { AssistantActions, AssistantStart } from './AssistantStart';
 import { AnswerInfo, ChatUsage, ReportsRead, RetryAnswer, RunFailed, RunProgress, TurnCost } from './AssistantRun';
 import { AnswerText, GroundingNote, isPanelSource, sourceLabel } from './AnswerSources';
-
-/** Ses tanıma dili: panelin etkin dili (Arapçada bölge etiketi gerekir). */
-const speechLocale = () => (currentLocale() === 'ar' ? 'ar-SA' : currentLocale());
 
 type View = 'chat' | 'history';
 
@@ -272,6 +273,7 @@ function MessageBubble({ m, turn, superseded, models = [], onPick, onRate, disab
           </Typography>
           <AnswerInfo m={m} models={models} />
           <AnswerCopy m={m} chart={() => bubble.current?.querySelector<SVGSVGElement>('svg[data-answer-chart]') ?? null} />
+          <AnswerDownload m={m} chart={() => bubble.current?.querySelector<SVGSVGElement>('svg[data-answer-chart]') ?? null} />
           {onRate && (
             <>
               <Tooltip title={translate('Yararlı')}>
@@ -539,6 +541,8 @@ type PanelProps = {
   ask?: string | null;
   onAsked?(): void;
   onConversation?: (id: string | null) => void;
+  /** Geniş ekranda yana sabitleme düğmesi. */
+  pin?: { on: boolean; toggle(): void };
 };
 
 export function AssistantPanel(props: PanelProps) {
@@ -547,7 +551,7 @@ export function AssistantPanel(props: PanelProps) {
   return <PanelSession key={JSON.stringify([accountId, user?.id, !!view])} {...props} />;
 }
 
-function PanelSession({ onClose, compact = false, start = null, ask: askKey = null, onAsked, onConversation }: PanelProps) {
+function PanelSession({ onClose, compact = false, start = null, ask: askKey = null, onAsked, onConversation, pin }: PanelProps) {
   const overview = useAiOverview();
   const { api, accountId, user, view: supportView } = useSession();
   const access = useAccess();
@@ -576,9 +580,10 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
   const [editingId, setEditingId] = useState<string | null>(null);
   const [model, setModel] = useState('auto');
   const [effort, setEffort] = useState<AiEffort>('medium');
-  const [listening, setListening] = useState(false);
   const [rated, setRated] = useState<Record<string, 1 | -1 | null>>({});
-  const Speech = speechRecognitionCtor();
+  const dictation = useDictation((said) => said && setText((v) => `${v ? `${v} ` : ''}${said}`.slice(0, 2000)));
+  const listening = dictation.listening;
+  const [micCheck, setMicCheck] = useState(false);
   const rate = useMutation({
     mutationFn: (v: { id: string; rating: 1 | -1 }) => api.post<{ rating: 1 | -1 | null }>(`/ai/messages/${v.id}/rating`, { rating: v.rating }),
     onSuccess: (res, v) => setRated((r) => ({ ...r, [v.id]: res.rating })),
@@ -773,6 +778,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
 
   const send = (body: { text: string; tool?: string }) => {
     if (disabled || composingInvoice || (!body.tool && attachment && !canDoc)) return;
+    dictation.cancel();
     // Hazır soruyu daima kredisiz çalıştır. Eki sadece yazılı soruyla gönder.
     if (body.tool && !o.presets.some((p) => p.key === body.tool)) return;
     const deliver = background ? askRun : ask;
@@ -869,32 +875,11 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
       setReadingFile(false);
     }
   };
-  const listen = () => {
-    if (!Speech || listening) return;
-    const rec = new Speech() as {
-      lang: string;
-      interimResults: boolean;
-      maxAlternatives: number;
-      onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-      onend: (() => void) | null;
-      onerror: (() => void) | null;
-      start(): void;
-    };
-    rec.lang = speechLocale();
-    rec.interimResults = false;
-    rec.maxAlternatives = 1;
-    rec.onresult = (e) => {
-      const said = e.results[0]?.[0]?.transcript ?? '';
-      if (said) setText((t) => `${t ? `${t} ` : ''}${said}`.slice(0, 2000));
-    };
-    rec.onend = () => setListening(false);
-    rec.onerror = () => setListening(false);
-    setListening(true);
-    rec.start();
-  };
   const failed = run?.status === 'FAILED' ? run : null;
   const retryAnswer = last?.answer.runId && background ? retryOf(last.answer.runId, last.question) : undefined;
   const selectConversation = (id: string | null) => {
+    dictation.cancel();
+    dictation.clearError();
     setConversationId(id);
     setEditingId(null);
     setText('');
@@ -948,6 +933,13 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
               </span>
             </Tooltip>
           </>
+        )}
+        {pin && (
+          <Tooltip title={pin.on ? translate('Yandan ayır') : translate('Yanda açık tut')}>
+            <IconButton aria-label={pin.on ? translate('Yandan ayır') : translate('Yanda açık tut')} aria-pressed={pin.on} color={pin.on ? 'primary' : 'default'} onClick={pin.toggle}>
+              <DockIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
         )}
         {onClose && (
           <IconButton aria-label={translate('Asistanı kapat')} onClick={onClose}>
@@ -1160,6 +1152,19 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
             {attachment && (
               <Chip size="small" sx={{ mb: 1, maxWidth: '100%' }} disabled={busy} label={translate('Belge: {name}', { name: attachment.name })} onDelete={() => setAttachment(null)} />
             )}
+            {listening && (
+              <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+                <Typography variant="body2" color="error">{translate('Dinleniyor…')}</Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{dictation.interim}</Typography>
+              </Stack>
+            )}
+            {dictation.error && (
+              <Alert severity="warning" sx={{ mb: 1 }} onClose={dictation.clearError}>
+                {translate(dictation.error)}
+                {!!navigator.mediaDevices?.getUserMedia && <Button color="inherit" sx={{ minHeight: 44, display: 'flex' }} onClick={() => setMicCheck(true)}>{translate('Mikrofonu dene')}</Button>}
+              </Alert>
+            )}
+            {micCheck && <MicCheck onClose={() => setMicCheck(false)} />}
             <TextField
               fullWidth
               size="small"
@@ -1193,11 +1198,11 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
                           </IconButton>
                         </span>
                       </Tooltip>
-                      {Speech && (
-                        <Tooltip title={listening ? translate('Dinleniyor…') : translate('Sesle sor')}>
+                      {dictation.supported && (
+                        <Tooltip title={listening ? translate('Dinlemeyi bitir') : translate('Sesle sor')}>
                           <span>
-                            <IconButton aria-label={translate('Sesle sor')} aria-pressed={listening} color={listening ? 'error' : 'default'} onClick={listen} disabled={disabled || composingInvoice || listening}>
-                              <MicIcon fontSize="small" />
+                            <IconButton aria-label={listening ? translate('Dinlemeyi bitir') : translate('Sesle sor')} color={listening ? 'error' : 'default'} onClick={listening ? dictation.stop : dictation.start} disabled={disabled || composingInvoice}>
+                              {listening ? <StopIcon fontSize="small" /> : <MicIcon fontSize="small" />}
                             </IconButton>
                           </span>
                         </Tooltip>

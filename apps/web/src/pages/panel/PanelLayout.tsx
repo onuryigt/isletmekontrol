@@ -757,7 +757,7 @@ function PanelShell({ pos }: { pos: boolean }) {
   );
 
   return (
-    <Box sx={{ display: 'flex', minHeight: 'var(--rp-screen-height, 100dvh)' }}>
+    <Box sx={{ display: 'flex', minHeight: 'var(--rp-screen-height, 100dvh)', pr: 'var(--assistant-dock, 0px)', '@media print': { pr: 0 } }}>
       {/* LanguageDirection sağdan sola dillerde menüyü ve kenarlığı birlikte çevirir. */}
       <ThemeProvider theme={navTheme}>
       <Drawer
