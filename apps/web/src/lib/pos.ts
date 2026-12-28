@@ -695,6 +695,8 @@ export interface SalePackage {
   terminal: TerminalInfo;
   categories: SaleCategory[];
   items: SaleItem[];
+  /** Şubenin son 30 günlük sıralaması. Eski menülerde bulunmaz. */
+  topSellingItemIds?: string[];
   paymentMethods: SalePaymentMethod[];
   optionGroups: SaleOptionGroup[];
   /** Sıra sunucudan (en çok kullanılanlar önde); kapsam ürün/kategori kimlikleriyle. */

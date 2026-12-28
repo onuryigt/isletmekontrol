@@ -2,6 +2,7 @@
 import AddIcon from '@mui/icons-material/Add';
 import RemoveIcon from '@mui/icons-material/Remove';
 import GridViewOutlinedIcon from '@mui/icons-material/GridViewOutlined';
+import TrendingUpIcon from '@mui/icons-material/TrendingUp';
 import StarBorderIcon from '@mui/icons-material/StarBorder';
 import LocalCafeOutlinedIcon from '@mui/icons-material/LocalCafeOutlined';
 import RoomServiceOutlinedIcon from '@mui/icons-material/RoomServiceOutlined';
@@ -51,6 +52,19 @@ export interface CatalogNav {
 
 /** Favoriler sekmesinin kimliği (M33). */
 export const FAVORITES = 'favorites';
+export const BEST_SELLERS = 'best-sellers';
+
+export function bestSellers(ids: string[] | undefined, items: ReadonlyMap<string, SaleItem>, hidden: ReadonlySet<string>) {
+  const result: SaleItem[] = [];
+  if (!Array.isArray(ids)) return result;
+  for (const id of new Set(ids)) {
+    const item = items.get(id);
+    if (!item || item.soldOut || (item.categoryId && hidden.has(item.categoryId))) continue;
+    result.push(item);
+    if (result.length === 12) break;
+  }
+  return result;
+}
 
 /**
  * Kategori düzeni; ağaç her derinlikte olabilir (M11, en çok 5 seviye).
@@ -285,6 +299,7 @@ export const imageSrc = (url: string) => (/^(https?:|data:|blob:)/.test(url) ? u
 function categoryIcon(id: string, name: string) {
   if (id === ALL) return GridViewOutlinedIcon;
   if (id === FAVORITES) return StarBorderIcon;
+  if (id === BEST_SELLERS) return TrendingUpIcon;
   const key = searchKey(name);
   if (/icecek|kahve|cay|drink|coffee|beverage/.test(key)) return LocalCafeOutlinedIcon;
   if (/tatli|pasta|dessert|cake/.test(key)) return CakeOutlinedIcon;
@@ -300,6 +315,7 @@ export function CategoryRail({
   value,
   onChange,
   favorites = false,
+  hasBestSellers = false,
 }: {
   vertical?: boolean;
   categories: SaleCategory[];
@@ -308,6 +324,7 @@ export function CategoryRail({
   onChange(id: string): void;
   /** M33: favori ürün varsa kategori sekmelerinin başında "Favoriler". */
   favorites?: boolean;
+  hasBestSellers?: boolean;
 }) {
   const ds = useDs();
   const ring = useFocusRing();
@@ -334,7 +351,7 @@ export function CategoryRail({
     observer.observe(node);
     for (const child of node.children) observer.observe(child);
     return () => observer.disconnect();
-  }, [categories, t, favorites, vertical]);
+  }, [categories, t, favorites, hasBestSellers, vertical]);
   useLayoutEffect(() => {
     rail.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
   }, [value, arrows.show, vertical]);
@@ -345,6 +362,7 @@ export function CategoryRail({
   const all = [
     { id: ALL, name: t('Tümü', 'All'), color: null },
     ...(favorites ? [{ id: FAVORITES, name: t('Favoriler', 'Favourites'), color: null }] : []),
+    ...(hasBestSellers ? [{ id: BEST_SELLERS, name: t('En çok satanlar', 'Best sellers'), color: null }] : []),
     ...categories,
   ];
   return (
