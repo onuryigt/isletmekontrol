@@ -21,7 +21,7 @@ import { RatingsTab } from './AppRatings';
 import { ReportsTab } from './AppReport';
 import { UnitSelects, useLoyaltyUnits } from './common';
 import { AutoRulesTab, BranchesTab, CatalogTab, OrdersTab } from './MobileAppExtras';
-import { withRequestId } from '../../../lib/requestIds';
+import { resultUnknown, withRequestId } from '../../../lib/requestIds';
 import { PartialRefundDialog } from './MobilePaymentRefund';
 import { useApproval } from '../../pos/payment/useApproval';
 import { t, tx } from '../../../i18n';
@@ -71,6 +71,7 @@ function PaymentsTab({ businessId }: { businessId: string }) {
       {!available && <Alert severity="info">{t('Uygulama ödemeleri kapalı. Geçmiş işlemler yalnızca görüntülenebilir.')}</Alert>}
       {provider === 'FAKE' && <Alert severity="warning">{t('Ödeme sağlayıcısı deneme kipinde: gerçek tahsilat ve iade yapılmaz. Gerçek tahsilat bir ödeme kuruluşu hesabı ister.')}</Alert>}
       <ErrorAlert error={close.error} />
+      {q.data.acceptsRequestId && !!close.error && resultUnknown(close.error) && <Alert severity="info">{t('İade yapılmış olabilir. Aynı bilgilerle yeniden deneyin; ikinci kez iade edilmez.')}</Alert>}
       {approval.layer}
       {partial && available && q.data.items.some(r => r.id === partial && r.provider === provider && r.status === 'PAID') && <PartialRefundDialog businessId={businessId} paymentId={partial} invalidate={KEYS} onClose={() => setPartial(undefined)} />}
       {rows.some((r) => r.refundFailed) && <Alert severity="warning">{t('Bazı iadelerde para üyeye dönmedi. İadeye bakıp yeniden deneyin.')}</Alert>}

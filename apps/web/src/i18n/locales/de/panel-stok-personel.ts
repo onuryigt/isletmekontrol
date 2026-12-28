@@ -905,6 +905,7 @@ const dict: Dictionary = {
   'İade tarihi': 'Rückgabedatum',
   'İade tarihi asıl faturadan önce olamaz.': 'Das Rückgabedatum darf nicht vor der Ursprungsrechnung liegen.',
   'İade yalnız alış ve satış faturasından açılır.': 'Rückgaben sind nur zu Einkaufs- und Verkaufsrechnungen möglich.',
+  'İade yapılmış olabilir. Aynı bilgilerle yeniden deneyin; ikinci kez iade edilmez.': 'Die Erstattung ist möglicherweise erfolgt. Versuchen Sie es mit denselben Angaben erneut; es wird nicht doppelt erstattet.',
   'İadeler adetten düşülür; ikram adetlere katılır (cirosu 0). Adisyondan silinen kalemler satış değildir, sayılmaz.': 'Rückgaben werden von der Menge abgezogen; Artikel aufs Haus zählen zur Menge (Umsatz 0). Aus der Rechnung gelöschte Artikel sind kein Verkauf und zählen nicht.',
   'İadeler düşüldü': 'Erstattungen abgezogen',
   'İadeye bak': 'Erstattung ansehen',

@@ -905,6 +905,7 @@ const dict: Dictionary = {
   'İade tarihi': 'Return date',
   'İade tarihi asıl faturadan önce olamaz.': 'The return date cannot be before the original invoice.',
   'İade yalnız alış ve satış faturasından açılır.': 'Returns can only be opened from purchase and sales invoices.',
+  'İade yapılmış olabilir. Aynı bilgilerle yeniden deneyin; ikinci kez iade edilmez.': 'The refund may have gone through. Try again with the same details; it will not be refunded twice.',
   'İadeler adetten düşülür; ikram adetlere katılır (cirosu 0). Adisyondan silinen kalemler satış değildir, sayılmaz.': 'Returns are deducted from quantities; complimentary items count in quantities (with 0 sales). Items deleted from a bill are not sales and are not counted.',
   'İadeler düşüldü': 'Refunds deducted',
   'İadeye bak': 'View refund',

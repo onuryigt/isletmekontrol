@@ -905,6 +905,7 @@ const dict: Dictionary = {
   'İade tarihi': 'Дата возврата',
   'İade tarihi asıl faturadan önce olamaz.': 'Дата возврата не может быть раньше исходного счёта.',
   'İade yalnız alış ve satış faturasından açılır.': 'Возврат оформляется только по счетам покупки и продажи.',
+  'İade yapılmış olabilir. Aynı bilgilerle yeniden deneyin; ikinci kez iade edilmez.': 'Возможно, возврат уже выполнен. Повторите с теми же данными; второй раз деньги не вернутся.',
   'İadeler adetten düşülür; ikram adetlere katılır (cirosu 0). Adisyondan silinen kalemler satış değildir, sayılmaz.': 'Возвраты вычитаются из количества; угощения входят в количество (выручка 0). Удалённые из счёта позиции продажами не считаются.',
   'İadeler düşüldü': 'Возвраты вычтены',
   'İadeye bak': 'Открыть возврат',

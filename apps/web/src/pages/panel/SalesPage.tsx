@@ -195,7 +195,7 @@ export function SalesPage() {
       {part && (
         <Card sx={{ p: 2, mb: 2 }}>
           <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'center' }}>
-            <ToggleButtonGroup exclusive size="small" value={part.currency} onChange={(_, v: string | null) => { if (v) setPicked(v); }} aria-label={translate('Para birimi')} sx={{ flexWrap: 'wrap' }}>
+            <ToggleButtonGroup exclusive size="small" value={part.currency} onChange={(_, v: string | null) => { if (v) setPicked(v); }} aria-label={translate('Para birimi')} sx={{ flexWrap: 'wrap', flexShrink: { md: 0 } }}>
               {parts.map((x) => (
                 <ToggleButton key={x.currency} value={x.currency ?? ''} sx={{ minHeight: 44, px: 2, textTransform: 'none' }}>
                   <bdi>{x.currency} · {fmtMoney(x.totals.net, x.currency)}</bdi>

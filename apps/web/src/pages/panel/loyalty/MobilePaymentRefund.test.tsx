@@ -37,6 +37,7 @@ describe('iadenin tekrarı ve geri dönmeyen para', () => {
     mount({ ...open, acceptsRequestId: true });
     fireEvent.click(await fill('11'));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText(/ikinci kez iade edilmez/)).toBeInTheDocument();
     cleanup();
     mount({ ...open, acceptsRequestId: true });
     fireEvent.click(await fill('11'));

@@ -12,7 +12,7 @@ import { ErrorAlert, Loading } from '../../../components/common';
 import { ApiError } from '../../../api/client';
 import { kurusOf } from '../../../lib/finance';
 import { fmtDateTime, fmtMoney } from '../../../lib/format';
-import { withRequestId } from '../../../lib/requestIds';
+import { resultUnknown, withRequestId } from '../../../lib/requestIds';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { t, tx } from '../../../i18n';
@@ -120,6 +120,7 @@ export function PartialRefundDialog({ businessId, paymentId, onClose, invalidate
             )}
             {!block && <TextField label={t('İade nedeni')} value={reason} onChange={(e) => setReason(e.target.value)} required slotProps={{ htmlInput: { maxLength: 200 } }} />}
             {mixed ? <Alert severity="error">{t('Bu adisyonda puan ya da başka bir ödeme daha var. İadeyi kasadan, adisyondan yapın.')}</Alert> : <ErrorAlert error={save.error} />}
+            {d.acceptsRequestId && !!save.error && resultUnknown(save.error) && <Alert severity="info">{t('İade yapılmış olabilir. Aynı bilgilerle yeniden deneyin; ikinci kez iade edilmez.')}</Alert>}
             {save.isSuccess && save.data && (save.data.refund?.status === 'PENDING' ? null : <Alert severity="success">{t('Kısmi iade yapıldı.')}</Alert>)}
             <ErrorAlert error={retry.error} />
             {!!d.refunds.length && (

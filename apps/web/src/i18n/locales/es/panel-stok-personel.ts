@@ -905,6 +905,7 @@ const dict: Dictionary = {
   'İade tarihi': 'Fecha de devolución',
   'İade tarihi asıl faturadan önce olamaz.': 'La fecha de devolución no puede ser anterior a la factura original.',
   'İade yalnız alış ve satış faturasından açılır.': 'Solo se crean devoluciones de facturas de compra y venta.',
+  'İade yapılmış olabilir. Aynı bilgilerle yeniden deneyin; ikinci kez iade edilmez.': 'Es posible que la devolución se haya hecho. Inténtelo de nuevo con los mismos datos; no se devolverá dos veces.',
   'İadeler adetten düşülür; ikram adetlere katılır (cirosu 0). Adisyondan silinen kalemler satış değildir, sayılmaz.': 'Las devoluciones se restan de la cantidad; las invitaciones cuentan en la cantidad (con ventas 0). Los artículos borrados de una cuenta no son ventas y no se cuentan.',
   'İadeler düşüldü': 'Reembolsos descontados',
   'İadeye bak': 'Ver devolución',

@@ -905,6 +905,7 @@ const dict: Dictionary = {
   'İade tarihi': 'تاريخ المرتجع',
   'İade tarihi asıl faturadan önce olamaz.': 'لا يمكن أن يكون تاريخ المرتجع قبل الفاتورة الأصلية.',
   'İade yalnız alış ve satış faturasından açılır.': 'لا يُفتح المرتجع إلا من فواتير الشراء والبيع.',
+  'İade yapılmış olabilir. Aynı bilgilerle yeniden deneyin; ikinci kez iade edilmez.': 'ربما تم الإرجاع. أعد المحاولة بالبيانات نفسها؛ لن يُعاد المبلغ مرتين.',
   'İadeler adetten düşülür; ikram adetlere katılır (cirosu 0). Adisyondan silinen kalemler satış değildir, sayılmaz.': 'تُخصم المرتجعات من الكمية؛ وتدخل الضيافة في الكمية (بمبيعات 0). البنود المحذوفة من الحساب ليست مبيعات ولا تُحتسب.',
   'İadeler düşüldü': 'بعد خصم المبالغ المستردة',
   'İadeye bak': 'عرض الإرجاع',
