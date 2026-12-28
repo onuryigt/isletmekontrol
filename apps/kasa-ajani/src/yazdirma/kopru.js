@@ -127,7 +127,8 @@ export class Bridge {
   async hello() {
     const res = await this.api('POST', '/hello', {
       version: VERSION,
-      platform: `${osPlatform()} node ${process.versions.node} ${hostname()}`.slice(0, 120),
+      // Sunucu en çok 40 harf alır (BridgeHelloDto); uzun bilgisayar adı bağlantıyı düşürmesin.
+      platform: `${osPlatform()} node ${process.versions.node} ${hostname()}`.slice(0, 40),
       capabilities: this.capabilities(),
     });
     this.panelPrinters = Array.isArray(res?.printers) ? res.printers : [];

@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { syncBuiltinESMExports } from 'node:module';
 import net from 'node:net';
-import { tmpdir } from 'node:os';
+import os, { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { after, before, describe, it } from 'node:test';
@@ -664,6 +665,20 @@ describe('yazdırma köprüsü', () => {
     panel.st.pending = [];
     panel.st.ackStatus = 200;
   };
+
+  it('uzun bilgisayar adında hello sunucunun 40 harflik sınırını aşmaz', async (t) => {
+    reset();
+    t.mock.method(os, 'hostname', () => 'Kasa-MacBook-Pro-14-inch-2.local');
+    syncBuiltinESMExports();
+    try {
+      const b = new Bridge(bridgeConfig(url, tmp(), { yazicilar: [] }), { log });
+      await b.pair('AB12CD34');
+      await b.hello();
+    } finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
+    const { platform } = panel.calls.find((c) => c.url === '/pos/bridge/hello').body;
+    assert.match(platform, /^\w+ node [\d.]+ Kasa/);
+    assert.ok(platform.length <= 40, platform);
+  });
 
   it('eşleme anahtarı durum.json dosyasına yazar; hello yetenekleri bildirir', async () => {
     reset();
