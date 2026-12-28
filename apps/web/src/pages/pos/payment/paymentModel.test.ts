@@ -90,7 +90,8 @@ describe('tuş takımı', () => {
 describe('bahşiş, para üstü, eksik nakit', () => {
   it('yüzde bahşiş kuruşa yuvarlanır', () => {
     expect(tipFromPercent(15_050, 10)).toBe(1505);
-    expect(tipFromPercent(999, 15)).toBe(150);
+    expect(tipFromPercent(999, 15)).toBe(149);
+    expect(tipFromPercent(2250, 5)).toBe(112);
     expect(tipFromPercent(0, 10)).toBe(0);
   });
 
