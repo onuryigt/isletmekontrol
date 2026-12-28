@@ -52,6 +52,7 @@ export function AccountFreeGrants({ accountId, accountName }: { accountId: strin
   const approval = useRef({ content: '', id: '' });
   const [error, setError] = useState<unknown>();
   const [message, setMessage] = useState('');
+  const [warning, setWarning] = useState('');
   const data = query.data;
   const amount = /^\d{1,4}$/.test(form.amount) ? Number(form.amount) : 0;
   const validAmount = amount >= 1 && amount <= LIMIT[form.unit];
@@ -69,6 +70,7 @@ export function AccountFreeGrants({ accountId, accountName }: { accountId: strin
     lock.current = true;
     setBusy(true);
     setError(undefined);
+    setWarning('');
     try {
       setMessage(await work());
       setConfirm(false);
@@ -98,6 +100,11 @@ export function AccountFreeGrants({ accountId, accountName }: { accountId: strin
       // Yanıt kaybolmuş ama tanım yazılmış olabilir: önce listeye bakılır.
       const written = (await query.refetch()).data?.items.find(g => g.id === id);
       if (!written) throw e;
+      if (written.revokedAt) {
+        approval.current = { content: '', id: '' };
+        setWarning(`${membership(written.membership)}, ${scope(written)}: süre tanımlandı ama sonra kaldırıldı, geçerli değil. Gerekirse yeniden tanımlayın.`);
+        return '';
+      }
       saved = written;
     }
     approval.current = { content: '', id: '' };
@@ -116,6 +123,7 @@ export function AccountFreeGrants({ accountId, accountName }: { accountId: strin
         {open ? 'Ücretsiz süreleri gizle' : 'Ücretsiz süre tanımla'}
       </Button>
       {open && <>
+        {warning && <Alert severity="warning">{warning}</Alert>}
         {message && <Alert severity="success">{message}</Alert>}
         {query.isLoading && <Loading />}
         <ErrorAlert error={query.error} onRetry={() => void query.refetch()} />
@@ -143,7 +151,7 @@ export function AccountFreeGrants({ accountId, accountName }: { accountId: strin
               helperText="İşlem kaydına yazılır, müşteri görmez. En az 5 karakter." onChange={e => setForm({ ...form, reason: e.target.value })} />
           </Box>
           <Button variant="contained" sx={{ alignSelf: 'flex-start' }} disabled={!valid || busy || query.isError}
-            onClick={() => { setError(undefined); setMessage(''); setConfirm(true); }}>Süreyi gözden geçir</Button>
+            onClick={() => { setError(undefined); setMessage(''); setWarning(''); setConfirm(true); }}>Süreyi gözden geçir</Button>
           <Typography fontWeight={700}>Tanımlanan süreler ({data.items.length})</Typography>
           {!data.items.length && <Typography variant="body2">Bu hesaba henüz ücretsiz süre tanımlanmadı.</Typography>}
           {data.items.map(g => {
@@ -161,7 +169,7 @@ export function AccountFreeGrants({ accountId, accountName }: { accountId: strin
                 <Chip size="small" color={live && !waiting ? 'success' : live ? 'info' : 'default'}
                   label={g.revokedAt ? 'Kaldırıldı' : over ? 'Bitti' : waiting ? 'Başlayacak' : 'Sürüyor'} />
                 {live && <Button color="error" disabled={busy || query.isError} aria-label={`${membership(g.membership)} ücretsiz süresini kaldır, ${scope(g)}, ${range(g)}`}
-                  onClick={() => { setError(undefined); setMessage(''); setRevokeReason(''); setRevoke(g); }}>Kaldır</Button>}
+                  onClick={() => { setError(undefined); setMessage(''); setWarning(''); setRevokeReason(''); setRevoke(g); }}>Kaldır</Button>}
               </Stack>
             );
           })}

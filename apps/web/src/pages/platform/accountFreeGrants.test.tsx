@@ -110,6 +110,28 @@ describe('HQ: ücretsiz süre', () => {
     expect(a).not.toBe(b);
   });
 
+  it('yanıtı kaybolan tanım bu arada kaldırılmışsa başarı göstermez; yeni onay yeni kimlik alır', async () => {
+    const items = [...catalog.items];
+    const { api, u } = setup('ADMIN', {
+      ['GET ' + path]: () => ({ ...catalog, items: [...items] }),
+      ['POST ' + path]: (req: { body?: unknown }) => {
+        items.unshift({ ...row, ...(req.body as object), startsAt: at(0), endsAt: at(30), revokedAt: at(0) } as unknown as (typeof items)[number]);
+        return reply(504, { message: 'Zaman aşımı' });
+      },
+    });
+    await u.click(await screen.findByRole('button', { name: 'Ücretsiz süre tanımla' }));
+    await confirmMonth(u);
+    expect(await screen.findByText(/süre tanımlandı ama sonra kaldırıldı, geçerli değil/)).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByText(/arasında ücretsiz\./)).toBeNull();
+    expect(screen.getByText('Kaldırıldı')).toBeVisible();
+    await u.click(screen.getByRole('button', { name: 'Süreyi gözden geçir' }));
+    await u.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Tanımla' }));
+    await waitFor(() => expect(api.find('POST', path)).toHaveLength(2));
+    const [a, b] = api.find('POST', path).map(r => (r.body as { id: string }).id);
+    expect(a).not.toBe(b);
+  });
+
   it('sonuç belirsizken yeniden basınca aynı kimlikle gönderir', async () => {
     let calls = 0;
     const { api, u } = setup('ADMIN', {
