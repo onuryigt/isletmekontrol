@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Ticket, TicketCommand } from '../../../../lib/pos';
 import type { OpsPolicy } from '../../../../lib/posTicketOps';
-import type { PriceRules } from '../../automaticPricing';
+import { trackPriceLifetime, type PriceRules } from '../../automaticPricing';
 import { amountsOf } from '../../payment/paymentModel';
 import { OfflineRuntime } from '../runtime';
 import { autoPromo, autoService, NO_SERVICE } from './fiyatOrnekleri';
@@ -371,6 +371,32 @@ describe('kesintide kampanya saati doğrulanamıyorsa tahsilat durur', () => {
     const pricing = { ...offline, fetchedAt: Date.now(), autoPromotions: { ...offline.autoPromotions!, serverNow: iso(delta) } };
     expectStopped(ticket, [add('tost')], pricing);
     expectNet(ticket, [add('tost')], { ...pricing, offline: false }, 5000);
+  });
+  it.each([-40, 40])('fiyat geldikten sonra cihaz saati %i dakika kayarsa iki kasa da tahsilatı durdurur', delta => {
+    const pricing = { ...offline, fetchedAt: Date.now(), expiresAt: Date.parse(iso(90)),
+      autoPromotions: { ...offline.autoPromotions!, serverNow: NOW } };
+    trackPriceLifetime(pricing);
+    expectNet(ticket, [add('tost')], pricing, 5000);
+    vi.setSystemTime(new Date(iso(delta)));
+    expectStopped(ticket, [add('tost', 1, iso(delta))], pricing);
+  });
+  it('eski sunucuda da sayfa açıkken cihaz saatindeki sıçramayı fark eder', () => {
+    const pricing = { ...offline, fetchedAt: Date.now(), expiresAt: Date.parse(iso(90)) };
+    trackPriceLifetime(pricing);
+    expectNet(ticket, [add('tost')], pricing, 5000);
+    vi.setSystemTime(new Date(iso(40)));
+    expectStopped(ticket, [add('tost', 1, iso(40))], pricing);
+  });
+  it('gerçekten 40 dakika geçince yeni fiyat hesaplanabilir', () => {
+    const pricing = { ...offline, fetchedAt: Date.now(), expiresAt: Date.parse(iso(90)),
+      autoPromotions: { ...offline.autoPromotions!, serverNow: NOW } };
+    const tick = vi.spyOn(performance, 'now').mockReturnValue(0);
+    try {
+      trackPriceLifetime(pricing);
+      vi.setSystemTime(new Date(iso(40)));
+      tick.mockReturnValue(40 * 60_000);
+      expectNet(ticket, [add('tost', 1, iso(40))], pricing, 10000);
+    } finally { tick.mockRestore(); }
   });
   it('sunucu saatini bugüne değil fiyatın alındığı ana göre karşılaştırır', () => {
     const pricing = { ...offline, fetchedAt: Date.parse(iso(-30)), autoPromotions: { ...offline.autoPromotions!, serverNow: iso(-30) } };

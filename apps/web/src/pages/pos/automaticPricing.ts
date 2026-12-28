@@ -17,11 +17,12 @@ export const dropsLimited = (t: Ticket, rules?: PriceRules | null): boolean =>
 
 // Yalnız bu sayfada sunucudan alınan kurallara ait süre. Saklanan
 // eski kurallar cihaz saati geri alındığında kendiliğinden geçerli olmaz.
-const freshUntil = new WeakMap<PriceRules, number>();
+const lifetime = new WeakMap<PriceRules, { deadline: number; received: number }>();
 export function trackPriceLifetime(rules: PriceRules) {
   const now = Date.now();
   if (rules.fetchedAt != null && rules.fetchedAt <= now && rules.expiresAt != null && rules.expiresAt > now) {
-    freshUntil.set(rules, performance.now() + rules.expiresAt - now);
+    const tick = performance.now();
+    lifetime.set(rules, { deadline: tick + (rules.expiresAt - now), received: tick - (now - rules.fetchedAt) });
   }
 }
 
@@ -30,7 +31,7 @@ export function trackPriceLifetime(rules: PriceRules) {
 export function requiresOnlinePrice(pricing: PriceRules | undefined | null) {
   if (!pricing) return false;
   const now = Date.now();
-  const deadline = freshUntil.get(pricing);
+  const deadline = lifetime.get(pricing)?.deadline;
   if (deadline !== undefined && performance.now() >= deadline) return true;
   if (pricing.fetchedAt !== undefined && (!Number.isFinite(pricing.fetchedAt) ||
       (pricing.fetchedAt > now && deadline === undefined))) return true;
@@ -79,10 +80,16 @@ export function evaluateAutomatic(base: Ticket, rows: Product[], items: Readonly
     if (timed && commandAt === null) return { valid: false };
     // Sunucu ölçümünü, aynı yanıtın alındığı cihaz anı ile karşılaştır.
     // Önbellekte geçen süre cihaz saatinin kayması değildir.
-    if (timed && pricing?.offline && auto.serverNow !== undefined) {
-      const reference = Date.parse(auto.serverNow);
-      if (!Number.isFinite(reference) || pricing.fetchedAt == null ||
-          Math.abs(pricing.fetchedAt - reference) > 5 * 60_000) return { valid: false };
+    if (timed && pricing?.offline) {
+      const reference = auto.serverNow === undefined ? pricing.fetchedAt : Date.parse(auto.serverNow);
+      if (auto.serverNow !== undefined && (reference == null || !Number.isFinite(reference) || pricing.fetchedAt == null ||
+          Math.abs(pricing.fetchedAt - reference) > 5 * 60_000)) return { valid: false };
+      // Fiyat indirildikten sonra kasa saati de değişebilir. Sayfa açıkken
+      // geçen süreyi cihaz saatinden bağımsız ölç, sunucu örneğini ilerlet.
+      const clock = lifetime.get(pricing);
+      if (clock && reference != null && Math.abs(Date.now() - reference - (performance.now() - clock.received)) > 5 * 60_000) {
+        return { valid: false };
+      }
     }
     const categorized = auto.items.some(p => p.categoryIds.length || p.triggerCategoryIds.length || p.effectType === 'CONDITIONS');
     const defs = auto.items.map(p => {
