@@ -53,6 +53,7 @@ const dict: Dictionary = {
   'Sıradaki rehber': 'الدليل التالي',
   'Stok kartı aç': 'إنشاء بطاقة مخزون',
   'Şube içindeki kapılar': 'المنافذ داخل الفرع',
+  'Şubelerinizi birlikte sorabilir ya da karşılaştırabilirsiniz. Hazır sorular kredi harcamaz.': 'اسأل عن فروعك معًا أو قارن بينها. الأسئلة الجاهزة لا تستهلك أرصدة.',
   'Şubeye dışarıdan bağlantı açmayın: kapı yönlendirme gerekmez, bağlantıyı her zaman şubedeki cihaz başlatır.': 'لا تفتح الفرع أمام الاتصالات الواردة: لا حاجة إلى إعادة توجيه المنافذ، فالجهاز داخل الفرع هو من يبدأ الاتصال دائمًا.',
   'Ürün, masa, ödeme yöntemi ve PIN: dört sayfada satışa hazır olun.': 'المنتجات والطاولات وطرق الدفع ورمز PIN: كن جاهزًا للبيع في أربع صفحات.',
   'Ürünlerinizi ekleyin': 'أضف منتجاتك',

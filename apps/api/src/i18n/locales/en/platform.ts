@@ -558,7 +558,7 @@ const sozluk: Record<string, string> = {
   "Silinen ürünler": "Deleted products",
   "Site adresinde sorgu veya etiket kullanmayın.": "Do not use a query or fragment in the site address.",
   "Son kullanma tarihi ileri bir tarih olmalı.": "The expiry date must be in the future.",
-  "Soru 1 ile 2000 karakter arasında olmalı.": "The question must be between 1 and 2000 characters.",
+  "Soru 1 ile 8000 karakter arasında olmalı.": "The question must be between 1 and 8000 characters.",
   "Sorun yok": "No issues",
   "Sorunlu": "Problematic",
   "Sorunlu işaretlerken ne olduğunu not olarak yazın.": "When marking as problematic, describe what happened in a note.",

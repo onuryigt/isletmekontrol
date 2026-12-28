@@ -53,6 +53,7 @@ const dict: Dictionary = {
   'Sıradaki rehber': 'Next guide',
   'Stok kartı aç': 'Create stock item',
   'Şube içindeki kapılar': 'Ports inside the branch',
+  'Şubelerinizi birlikte sorabilir ya da karşılaştırabilirsiniz. Hazır sorular kredi harcamaz.': 'Ask about your branches together or compare them. Ready-made questions use no credits.',
   'Şubeye dışarıdan bağlantı açmayın: kapı yönlendirme gerekmez, bağlantıyı her zaman şubedeki cihaz başlatır.': 'Do not open the branch to incoming connections: no port forwarding is needed, the device in the branch always starts the connection.',
   'Ürün, masa, ödeme yöntemi ve PIN: dört sayfada satışa hazır olun.': 'Products, tables, payment methods and PIN: get ready to sell in four pages.',
   'Ürünlerinizi ekleyin': 'Add your products',

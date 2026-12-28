@@ -53,6 +53,7 @@ const dict: Dictionary = {
   'Sıradaki rehber': 'Следующее руководство',
   'Stok kartı aç': 'Создать складскую карточку',
   'Şube içindeki kapılar': 'Порты внутри филиала',
+  'Şubelerinizi birlikte sorabilir ya da karşılaştırabilirsiniz. Hazır sorular kredi harcamaz.': 'Спрашивайте сразу по всем вашим филиалам или сравнивайте их. Готовые вопросы не расходуют кредиты.',
   'Şubeye dışarıdan bağlantı açmayın: kapı yönlendirme gerekmez, bağlantıyı her zaman şubedeki cihaz başlatır.': 'Не открывайте филиал для входящих подключений: проброс портов не нужен, соединение всегда устанавливает устройство в филиале.',
   'Ürün, masa, ödeme yöntemi ve PIN: dört sayfada satışa hazır olun.': 'Товары, столы, способы оплаты и PIN: готовность к продажам за четыре страницы.',
   'Ürünlerinizi ekleyin': 'Добавьте товары',
