@@ -32,9 +32,10 @@ function start(first: object, after: object = first, answer: object | Error = cl
 }
 const title = () => screen.getByRole('heading', { name: 'Kurye vardiyaları' });
 async function handOver(user = userEvent.setup()) {
-  screen.getByRole('button', { name: close }).focus();
+  act(() => screen.getByRole('button', { name: close }).focus());
   await user.keyboard('{Enter}');
-  within(await screen.findByRole('dialog')).getByText('Devri onayla').focus();
+  const confirm = within(await screen.findByRole('dialog')).getByText('Devri onayla');
+  act(() => confirm.focus());
   await user.keyboard('{Enter}');
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   return user;
@@ -86,7 +87,7 @@ it('devir reddedilince ya da onay yenilemeyle düşünce odak kaybolmaz', async 
   const { show } = start(board, board, new ApiError(409, 'Değişti', 'POS_COURIER_SHIFT_CHANGED'));
   await handOver();
   await waitFor(() => expect(title()).toHaveFocus());
-  screen.getByRole('button', { name: close }).focus();
+  act(() => screen.getByRole('button', { name: close }).focus());
   fireEvent.click(screen.getByRole('button', { name: close }));
   await screen.findByRole('dialog');
   show({ ...board, couriers: [] });
@@ -97,7 +98,7 @@ it('devir reddedilince ya da onay yenilemeyle düşünce odak kaybolmaz', async 
 it('vazgeçince odak aynı kuryenin düğmesine döner', async () => {
   const { post } = start(board);
   const button = screen.getByRole('button', { name: close });
-  button.focus();
+  act(() => button.focus());
   fireEvent.click(button);
   fireEvent.click(within(await screen.findByRole('dialog')).getByText('Vazgeç'));
   await waitFor(() => expect(button).toHaveFocus());
@@ -107,7 +108,7 @@ it('vazgeçince odak aynı kuryenin düğmesine döner', async () => {
 it('vardiya açılınca odak kuryenin düğmesinde kalır', async () => {
   const user = userEvent.setup();
   const { post } = start({ ...board, couriers: [] }, board);
-  screen.getByRole('button', { name: 'Vardiya aç' }).focus();
+  act(() => screen.getByRole('button', { name: 'Vardiya aç' }).focus());
   await user.keyboard('{Enter}');
   await waitFor(() => expect(screen.getByRole('button', { name: close })).toHaveFocus());
   expect(post.mock.calls).toEqual([['/shift/open', { membershipId: 'm' }]]);

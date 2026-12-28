@@ -520,6 +520,40 @@ describe('Masa kilidi · bağlantı yokken', () => {
     },
   );
 
+  it('yeni kilit alındıktan sonra kesintide çıkılırsa önceki çıkış kuyrukla geri gelmez', async () => {
+    const first = mount(A, wrapper);
+    await wait(RENEW);
+    const entry = await act(async () => rt.outbox.add({
+      opId: 'op-10', ticketId: 'a', kind: 'COMMAND', cmd: { type: 'ADD_ITEM', menuItemId: 'x', quantity: 1 },
+      membershipId: 'm', at: new Date().toISOString(),
+    } as unknown as Parameters<typeof rt.outbox.add>[0]));
+    first.unmount();
+    const next = mount(A, wrapper);
+    await wait(10);
+    expect(locks('a')).toBe(3);
+    act(() => rt.conn.setBrowserOnline(false));
+    next.unmount();
+    act(() => rt.conn.setBrowserOnline(true));
+    await wait(RENEW);
+    expect(rt.conn.offline).toBe(false);
+    await act(async () => { await rt.outbox.remove(entry.seq); });
+    await wait(RENEW);
+    expect(unlock).not.toHaveBeenCalled();
+  });
+
+  it('ilk isteğin geç reddi, ikinci istekte alınan kilidin çıkışını engellemez', async () => {
+    const first = pendingCall<{ ticket: Ticket }>();
+    lock.mockReturnValueOnce(first.promise);
+    const hook = mount(A, wrapper);
+    await act(async () => { expect(await hook.result.current.retry()).toBe(true); });
+    expect(locks('a')).toBe(2);
+    hook.unmount();
+    expect(unlock).not.toHaveBeenCalled();
+    await act(async () => { first.reject(lockedByOther()); });
+    await wait(RENEW);
+    expect(unlocks('a')).toBe(1);
+  });
+
   it('kuyruk bitmeden aynı masaya dönülürse yeni kilit bırakılmaz', async () => {
     const hook = mount(A, wrapper);
     await wait(RENEW);
