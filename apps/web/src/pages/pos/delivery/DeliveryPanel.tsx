@@ -75,7 +75,9 @@ function Config({ api, section, download, upload, businessId }: { businessId?: s
   const [notice, setNotice] = useState('');
   async function save(path: string, body: unknown) {
     setNotice('');
-    try { const r = await api.post(path, body); await refresh(); setNotice(saveNotice(r)); }
+    try { const r = await api.post(path, body); await refresh(); const filled = (r as { filled?: number } | null)?.filled;
+      setNotice(path === '/commission' && filled && Number.isSafeInteger(filled) && filled > 0
+        ? translate('Komisyon kaydedildi. {n} siparişin eksik oranı tamamlandı.', { n: filled }) : saveNotice(r)); }
     catch (e) { setError(errorText(e)); }
   }
   if (!p) return error ? <p role="alert">{error}</p> : <Loading />;
@@ -146,7 +148,10 @@ export function OrdersPanel({ api, download }: { api: Client; download?: (from: 
         <p className="hint">{translate('Sipariş payı, seçilen tarihlerde oluşturulan tüm siparişlere göre hesaplanır. Brüt ciro yalnızca teslim edilen siparişleri kapsar. İadeler düşülmemiştir. Bu rapor platform ödemesini doğrulamaz.')}</p>
         <div className="scroll" role="region" aria-label={translate('Kanal performansı')} tabIndex={0}>
           <table><thead><tr>{[translate('Kanal'), translate('Adet'), translate('Sipariş payı'), translate('İade öncesi brüt ciro'), translate('Tahmini komisyon'), translate('Tahmini net ciro'), translate('Tahmini kâr'), translate('Kabul (sn)'), translate('Ret'), translate('İptal|sayı'), translate('İptal oranı')].map(t => <th key={t}>{t}</th>)}</tr></thead>
-            <tbody>{b.channels?.map(c => <tr key={c.channel}><td>{translate(b.labels[c.channel])}</td><td>{c.count}</td><td>{fmtPct(c.shareBp / 100, 2)}</td><td>{fmtMoney(c.gross)}</td><td>{fmtMoney(c.commission)}</td><td>{fmtMoney(c.net)}</td><td>{c.profit == null ? translate('Maliyet eksik') : fmtMoney(c.profit)}</td><td>{c.acceptSeconds ?? '—'}</td><td>{c.rejected}</td><td>{c.cancelled}</td><td>{fmtPct(c.cancelBp / 100, 2)}</td></tr>)}</tbody>
+            <tbody>{b.channels?.map(c => {
+              const missing = !!c.commissionMissing || c.commission == null || c.net == null;
+              return <tr key={c.channel}><td>{translate(b.labels[c.channel])}</td><td>{c.count}</td><td>{fmtPct(c.shareBp / 100, 2)}</td><td>{fmtMoney(c.gross)}</td><td>{missing ? (c.commissionMissing ? translate('{n} siparişte oran eksik', { n: c.commissionMissing }) : translate('Oran girilmedi')) : fmtMoney(c.commission!)}</td>
+                <td>{missing ? '—' : fmtMoney(c.net!)}</td><td>{missing ? '—' : c.profit == null ? translate('Maliyet eksik') : fmtMoney(c.profit)}</td><td>{c.acceptSeconds ?? '—'}</td><td>{c.rejected}</td><td>{c.cancelled}</td><td>{fmtPct(c.cancelBp / 100, 2)}</td></tr>; })}</tbody>
           </table>
         </div>
         <small>{translate('Tahmini net ciro için brüt cirodan kanal komisyonu düşülür. Tahmini kâr için ayrıca KDV ve reçete maliyeti düşülür.')}</small>
