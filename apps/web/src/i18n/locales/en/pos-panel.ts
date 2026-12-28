@@ -121,6 +121,7 @@ const dict: Dictionary = {
   'Adres defteri': 'Address book',
   'Adres ekle': 'Add address',
   'Adres güncellendi.': 'Address updated.',
+  'Teslimat ücreti (toplama dahil)': 'Delivery fee (included in total)',
   'Adres irtibatı': 'Address contact',
   'Adres kaldırıldı.': 'Address removed.',
   'Adres kaldırılsın mı? Eski adres 90 gün boyunca bulunamadı sayfası yerine yönlendirme yapmaz; menü masa QR kodlarıyla açılmaya devam eder.': 'Remove the address? The old address will not redirect and shows a not-found page; the menu still opens with the table QR codes.',
