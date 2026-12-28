@@ -23,7 +23,7 @@ const item = (n: number, over: Partial<NotificationItem> = {}): NotificationItem
   ...over,
 });
 
-function mount(extra: Record<string, Route> = {}, old = false) {
+function mount(extra: Record<string, Route> = {}, old = false, path = '/panel/kategoriler') {
   let push: (event: string, data?: unknown) => void = () => undefined;
   const state = { items: [item(1)] };
   const stream = () =>
@@ -35,7 +35,7 @@ function mount(extra: Record<string, Route> = {}, old = false) {
       }),
       { headers: { 'Content-Type': 'text/event-stream' } },
     );
-  const utils = renderApp('/panel/kategoriler', {
+  const utils = renderApp(path, {
     ...signedIn,
     routes: {
       ...signedInRoutes(ownerAccess()),
@@ -105,6 +105,27 @@ describe('canlı bildirim', () => {
     expect(count('/notifications/stream')).toBe(1);
     await hide(false);
     await waitFor(() => expect(count('/notifications/stream')).toBe(2));
+    unmount();
+  });
+
+  it('personel ana sayfasından çıkıp dönünce gösterilmiş bildirim yeniden çıkmaz, arada düşen çıkar', async () => {
+    const user = userEvent.setup();
+    const { state, count, push, unmount } = mount({}, false, '/m');
+    await waitFor(() => expect(count('/notifications/stream')).toBe(1));
+    state.items = [item(2), item(1)];
+    await push('notification', { count: 1 });
+    await screen.findByTestId(`notice-toast-${item(2).id}`);
+
+    await user.click(await screen.findByRole('button', { name: /profil/i }));
+    await waitFor(() => expect(screen.getByTestId('location')).not.toHaveTextContent(/^\/m$/));
+    expect(screen.queryByTestId(`notice-toast-${item(2).id}`)).not.toBeInTheDocument();
+    state.items = [item(3), item(2), item(1)];
+    const streams = count('/notifications/stream');
+    await user.click(await screen.findByRole('button', { name: 'Ana ekrana dön' }));
+    await waitFor(() => expect(count('/notifications/stream')).toBeGreaterThan(streams));
+    await push('hello');
+    await screen.findByTestId(`notice-toast-${item(3).id}`);
+    expect(screen.queryByTestId(`notice-toast-${item(2).id}`)).not.toBeInTheDocument();
     unmount();
   });
 
