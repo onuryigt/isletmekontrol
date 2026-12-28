@@ -232,6 +232,7 @@ export class QrService {
           ...(place.names.some((n) => Object.keys(n).length) ? { categoryPathNames: place.names } : {}),
           // M40: kioskta kiosk görseli (varsa), yoksa ürün görseli.
           imageUrl: noImages ? null : content.imageUrl ?? imageUrlOf(term ? (row.kioskImageKey ?? row.imageKey) : row.imageKey),
+          ...(meta?.wideImageUrl && !noImages ? { wideImageUrl: meta.wideImageUrl } : {}),
           tag: meta?.tag, rank: meta?.rank ?? row.sortOrder,
           description: ownText || row.description?.trim() || undefined,
           ...(!ownText && Object.keys(catalogText).length ? { descriptions: catalogText } : {}),

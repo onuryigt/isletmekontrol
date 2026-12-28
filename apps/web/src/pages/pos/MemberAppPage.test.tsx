@@ -240,9 +240,8 @@ it('panel: teslim kodu, kuyruktaki kampanya ve rapor karşılaştırması', asyn
   expect(api.find('POST', '/mobile-admin/redeem')[0]!.body).toEqual({ businessId: 'bz', code: '482913' });
   expect(await screen.findByText(/Bedava kahve teslim edildi/)).toBeVisible();
   fireEvent.click(screen.getByRole('tab', { name: 'Raporlar' }));
-  expect(await screen.findByText('Kış menüsü · 9 görüntülenme')).toBeVisible();
-  expect(screen.getAllByText('+50%').length).toBeGreaterThan(0);
-  expect(screen.getByText('Kış menüsü · 9 görüntülenme')).toBeVisible();
+  expect((await screen.findByText('Kış menüsü')).parentElement).toHaveTextContent('9 görüntülenme');
+  expect(screen.getAllByText('+%50').length).toBeGreaterThan(0);
 });
 
 it('üye dili panel tercihini değiştirmez, yön değişiminde formu ve işletme içeriğini korur', async () => {

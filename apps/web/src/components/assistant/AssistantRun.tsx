@@ -163,6 +163,9 @@ export function ReportsRead({ reports }: { reports: NonNullable<AiMessage['repor
             <Typography key={i} component="li" variant="caption" color="text.secondary">
               {r.path && isPanelSource(r.path) ? <Link component={RouterLink} to={r.path}>{r.label}</Link> : r.label}
               {' · '}{r.ok ? fmtSeconds(r.durationMs) : translate('okunamadı')}
+              {r.partial && ` · ${r.partial.of === null
+                ? translate('kısmi görünüm: ilk {n} satır', { n: r.partial.rows })
+                : translate('kısmi görünüm: {toplam} satırın ilk {n} satırı', { toplam: numberFormat().format(r.partial.of), n: r.partial.rows })}`}
             </Typography>
           ))}
         </Box>

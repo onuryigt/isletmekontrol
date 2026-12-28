@@ -69,6 +69,7 @@ import { OptionGroupLinks, SetSlotLinks, type SlotLink } from './ItemLinks';
 import { BranchPricesDialog, ItemDialog } from './PosCatalogPage';
 import { fieldText } from '../../../lib/itemInfo';
 import { ancestors } from '../../../lib/menuTree';
+import { saleWindowText } from './SaleWindowField';
 import { t } from '../../../i18n';
 
 export function PosItemDetailPage() {
@@ -389,6 +390,7 @@ function InfoCard({ menu, item, onPrices }: { menu: MenuAdmin; item: PosMenuItem
       {row('KDV', taxLabel(item.taxRateBp))}
       {row('Rapor kategorisi', report?.name ?? t('Seçilmedi'))}
       {row(t('Satış birimi'), item.saleUnit === 'LODGING' ? `${SALE_UNIT_LABEL[item.saleUnit]} (gece)` : SALE_UNIT_LABEL[item.saleUnit])}
+      {item.saleWindow && row(t('Satış saatleri'), saleWindowText(item.saleWindow))}
       {item.openPrice && row(t('Açık fiyat'), t('Satış sırasında sorulur'))}
       {row(t('Paket servis fiyatı'), item.deliveryPrices?.map((p) => `${branchName(p.branchId)} · ${fmtMoney(p.price)}`).join(', ') || t('Şube fiyatı geçerli'))}
       {row(t('Diğer diller'), Object.entries(item.nameI18n ?? {}).map(([l, n]) => `${l}: ${n}`).join(', ') || t('Yok'))}

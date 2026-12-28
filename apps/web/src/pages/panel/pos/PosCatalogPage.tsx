@@ -67,6 +67,7 @@ import { type FormEvent, type ReactNode, useMemo, useRef, useState } from 'react
 import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
 
 import { BarcodeConflicts, CloseForm, useArchiveConfirm, useCatalogSettings } from './CatalogSettings';
+import { SaleWindowField, saleWindowDraft, saleWindowOf, saleWindowProblem } from './SaleWindowField';
 import { StockLinkDialog } from './StockLinkDialog';
 import { useAccess } from '../../../lib/session';
 import { can } from '../../../lib/permissions';
@@ -111,6 +112,7 @@ import { AllergenField, BarcodesField, barcodeTaken, CourseField, courseInherita
 import { BusinessPicker, ColorDot, ColorField, NoUnits, PART, useNarrow, usePosBusiness, withParts } from './common';
 import { ExcelPriceDialog } from './ExcelPriceDialog';
 import { OptionGroupLinks, SetSlotLinks, type SlotLink } from './ItemLinks';
+import { SampleMenuDialog, useMenuSamples } from './SampleMenuDialog';
 import { ScaleExportDialog } from './ScaleExportDialog';
 import { SetupWizard } from './SetupWizard';
 import { PosPreviewTab } from './PosPreviewTab';
@@ -223,6 +225,9 @@ export function PosCatalogPage() {
   };
   const sortable = canEdit && !selecting && !showArchived && !!categoryFilter && !tagFilter && !q.trim();
   const sales = useMenuSales(businessId, view === 'urunler' && !!categoryFilter && categoryFilter !== NO_CATEGORY);
+
+  const samples = useMenuSamples(businessId, canEdit && data?.items.length === 0);
+  const [sampling, setSampling] = useState(false);
 
   if (units.query.isPending) return <Loading />;
   if (units.query.isError) return <ErrorAlert error={units.query.error} />;
@@ -489,9 +494,14 @@ export function PosCatalogPage() {
                             text={canEdit ? translate('Ürünleri tek tek ekleyin ya da kasanızdan gelen satışlardaki ürünleri içe alın.') : translate('İşletme kataloğu henüz hazırlanmadı.')}
                             action={
                               canEdit && (
-                                <Button variant="contained" onClick={() => setImporting(true)}>
-                                  {translate('Kasadan gelen ürünleri içe al')}
-                                </Button>
+                                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} justifyContent="center">
+                                  {!!samples.data?.sectors.length && (
+                                    <Button variant="contained" onClick={() => setSampling(true)}>{translate('Örnek menüyle başla')}</Button>
+                                  )}
+                                  <Button variant={samples.data?.sectors.length ? 'outlined' : 'contained'} onClick={() => setImporting(true)}>
+                                    {translate('Kasadan gelen ürünleri içe al')}
+                                  </Button>
+                                </Stack>
                               )
                             }
                           />
@@ -641,6 +651,7 @@ export function PosCatalogPage() {
       {prices && data && <BranchPricesDialog menu={data} item={data.items.find((i) => i.id === prices.id) ?? prices} onClose={() => setPrices(null)} />}
       {setup && canEdit && data && <SetupWizard key={businessId} menu={data} initialBranch={catalogBranch?.id} close={() => { setSetup(false); if (params.has('kurulum')) setParam('kurulum', null); }} />}
       {importing && data && businessId && <ImportDialog menu={data} businessId={businessId} onClose={() => setImporting(false)} />}
+      {sampling && businessId && <SampleMenuDialog key={businessId} businessId={businessId} onClose={() => setSampling(false)} />}
       {scale && data && <ScaleExportDialog menu={data} initialBranch={catalogBranch?.id} onClose={() => setScale(false)} />}
       {excel && data && <ExcelPriceDialog menu={data} onClose={() => setExcel(false)} />}
     </>
@@ -1591,6 +1602,7 @@ export function ItemDialog({
   const [splitUnits, setSplitUnits] = useState(item?.splitOptionsPerUnit ?? false);
   // ---- POS-4 ----
   const [openPrice, setOpenPrice] = useState(item?.openPrice ?? false);
+  const [saleWindow, setSaleWindow] = useState(() => saleWindowDraft(item?.saleWindow));
   const [singleLine, setSingleLine] = useState(item?.printAsSingleLine ?? false);
   const [slots, setSlots] = useState<SlotLink[]>(item?.setSlots ?? []);
   const [tried, setTried] = useState(false);
@@ -1691,6 +1703,8 @@ export function ItemDialog({
     if (kcal !== null && !(Number.isInteger(kcal) && kcal >= 0 && kcal <= 20_000)) return setProblem(translate('Kaloriyi 0–20.000 arasında tam sayı olarak yazın ya da boş bırakın.'));
     const prepMinutes = prep ? Number(prep) : null;
     if (prepMinutes !== null && (prepMinutes < 1 || prepMinutes > 600)) return setProblem(translate('Hazırlama süresi 1 ile 600 dakika arasında olmalı.'));
+    const windowProblem = saleWindowProblem(saleWindow);
+    if (windowProblem) return setProblem(windowProblem);
     const fields: Record<string, string | null> = {};
     for (const f of itemFields) {
       const v = fieldPayload(f.kind, fieldValues[f.id] ?? '');
@@ -1744,6 +1758,8 @@ export function ItemDialog({
     // POS-2b: adet boyunca dağıt (ürün), fişte tek satır (menü ürünü).
     if (!isSet && splitUnits !== (item?.splitOptionsPerUnit ?? false)) body.splitOptionsPerUnit = splitUnits;
     if (isSet && singleLine !== (item?.printAsSingleLine ?? false)) body.printAsSingleLine = singleLine;
+    const nextWindow = saleWindowOf(saleWindow);
+    if (JSON.stringify(nextWindow) !== JSON.stringify(saleWindowOf(saleWindowDraft(item?.saleWindow)))) body.saleWindow = nextWindow;
     // POS-4: açık fiyat yalnız tekil üründe anlamlı.
     if (!isSet && openPrice !== (item?.openPrice ?? false)) body.openPrice = openPrice;
     if (item) {
@@ -1980,6 +1996,7 @@ export function ItemDialog({
                 </Typography>
               </Box>
             ) : null}
+            <SaleWindowField value={saleWindow} onChange={setSaleWindow} />
             {!isSet ? (
               <Box>
                 <FormControlLabel

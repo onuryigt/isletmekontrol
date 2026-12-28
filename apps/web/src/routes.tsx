@@ -185,6 +185,7 @@ const LoyaltyStaffPage = lazy(() => import('./pages/staff/LoyaltyStaffPage').the
 // POS-5: ödeme raporları, personel puanı (panel) ve personel telefonundaki "Puanım".
 const ItemProposalsPage = lazy(() => import('./pages/panel/pos/proposals/ItemProposalsPage').then((m) => ({ default: m.ItemProposalsPage })));
 const RevenueCentersPage = lazy(() => import('./pages/panel/pos/centers/RevenueCentersPage').then((m) => ({ default: m.RevenueCentersPage })));
+const DeliveryPlatformsPage = lazy(() => import('./pages/panel/pos/platforms/DeliveryPlatformsPage').then((m) => ({ default: m.DeliveryPlatformsPage })));
 const PosCashLimitsPage = lazy(() => import('./pages/panel/pos/cash/PosCashLimitsPage').then((m) => ({ default: m.PosCashLimitsPage })));
 const PosPaymentReportsPage = lazy(() => import('./pages/panel/pos/PosPaymentReportsPage').then((m) => ({ default: m.PosPaymentReportsPage })));
 const PosStaffPointsPage = lazy(() => import('./pages/panel/pos/PosStaffPointsPage').then((m) => ({ default: m.PosStaffPointsPage })));
@@ -679,6 +680,7 @@ export function AppRoutes() {
           <Route path="satis-ekrani/odeme-raporlari" element={<RequirePermission permission="SALES_VIEW" needsModule="POS"><PosPaymentReportsPage /></RequirePermission>} />
           <Route path="satis-ekrani/urun-onerileri" element={<RequirePermission permission="POS_MANAGE"><ItemProposalsPage /></RequirePermission>} />
           <Route path="satis-ekrani/gelir-merkezleri" element={<RequirePermission permission="POS_MANAGE"><RevenueCentersPage /></RequirePermission>} />
+          <Route path="satis-ekrani/platformlar" element={<RequirePermission permission="POS_MANAGE"><DeliveryPlatformsPage /></RequirePermission>} />
           <Route path="satis-ekrani/nakit-siniri" element={<RequireAnyPermission anyOf={['POS_MANAGE', 'POS_REPORTS_VIEW']}><PosCashLimitsPage /></RequireAnyPermission>} />
           <Route path="satis-ekrani/personel-puanlari" element={<RequirePermission permission="POS_MANAGE"><PosStaffPointsPage /></RequirePermission>} />
           <Route path="satis-ekrani/personel-indirimleri" element={<RequirePermission permission="POS_MANAGE"><PosStaffWalletsPage /></RequirePermission>} />

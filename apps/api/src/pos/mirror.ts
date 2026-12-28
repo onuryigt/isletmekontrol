@@ -15,7 +15,7 @@
  */
 import type { SalePaymentMethod } from '@prisma/client';
 
-import type { NormalizedPayment, NormalizedRemovedItem, NormalizedSale } from '../sales/normalized';
+import type { NormalizedPayment, NormalizedRemovedItem, NormalizedSale, RemovedItemPart } from '../sales/normalized';
 import { allocate, totalsOf, vatOf } from './money';
 import { Pricing, ticketExtras } from './pricing';
 import { SERVICE_ROW } from './split';
@@ -250,6 +250,8 @@ export function ticketToSale(t: MirrorTicket, lines: MirrorLine[], payments: Mir
   let cutTax = 0;
   let cutDiscount = 0;
   let cutTreat = 0;
+  // Tamamı ödenmeze düşen kalem ikramdır: liste değeri ikrama yazılır, kendi indirimi ayrıca indirim sayılmaz (kalem dökümü de böyle).
+  let freedDiscount = 0;
   for (const l of active) {
     const list = l.id ? cuts.rows.get(l.id) : undefined;
     const p = l.id ? pricing?.lines.get(l.id) : undefined;
@@ -259,14 +261,17 @@ export function ticketToSale(t: MirrorTicket, lines: MirrorLine[], payments: Mir
     cutTotal += cut;
     cutTax += vatOf(p.net, l.taxRateBp) - vatOf(p.net - cut, l.taxRateBp);
     cutDiscount += cut - treatPart;
-    cutTreat += cut >= p.net && treatPart > 0 ? p.gross - (cut - treatPart) : treatPart;
+    if (cut >= p.net && treatPart > 0) {
+      cutTreat += p.gross - (cut - treatPart);
+      freedDiscount += p.gross - p.net;
+    } else cutTreat += treatPart;
   }
   const serviceCut = Math.min(pricing?.serviceCharge ?? 0, cuts.service.reduce((a, c) => a + c.amount, 0));
   if (serviceCut > 0 && pricing) {
     cutTotal += serviceCut;
     cutTax += pricing.serviceCharge ? Math.round((pricing.serviceChargeTax * serviceCut) / pricing.serviceCharge) : 0;
+    // İkram, ürünlerin değeridir: ödenmeze düşen servis ücreti yalnız alınmamıştır.
     const treatService = Math.min(serviceCut, cuts.service.filter((c) => c.as === 'treat').reduce((a, c) => a + c.amount, 0));
-    cutTreat += treatService;
     cutDiscount += serviceCut - treatService;
   }
   const ticketPromo = Array.isArray(t.promoNotes) ? t.promoNotes.filter((n) => n?.applied && n.scope === 'TICKET').map((n) => n.name).join(' + ') : '';
@@ -285,8 +290,10 @@ export function ticketToSale(t: MirrorTicket, lines: MirrorLine[], payments: Mir
   }
   const labels = (key: 'discountName' | 'discountReason') =>
     [...new Set(discounted.map(i => i[key]).filter(Boolean))].join(' + ') || null;
-  const discountName = headerName ?? labels('discountName');
-  const discountReason = headerReason ?? labels('discountReason');
+  const discountTotal = (pricing?.discountTotal ?? 0) + (pricing?.promoTotal ?? 0) + cutDiscount - freedDiscount;
+  const free = freedDiscount > 0 && !discountTotal;
+  const discountName = free ? null : headerName ?? labels('discountName');
+  const discountReason = free ? null : headerReason ?? labels('discountReason');
   return {
     externalId: t.id,
     receiptNo: String(t.number),
@@ -296,7 +303,7 @@ export function ticketToSale(t: MirrorTicket, lines: MirrorLine[], payments: Mir
     type: 'SALE',
     status: STATUS[t.status],
     total: totals.total - cutTotal,
-    discountTotal: (pricing?.discountTotal ?? 0) + (pricing?.promoTotal ?? 0) + cutDiscount,
+    discountTotal,
     taxTotal: totals.taxTotal - cutTax,
     ...(discountName || discountReason ? { discountName, discountReason } : {}),
     ...(cancelled ? { cancelNote: [t.cancelReason, t.cancelNote].filter(Boolean).join(' · ') || null, cancelledByName: t.cancelledByName ?? null } : {}),
@@ -445,13 +452,21 @@ export function removedTrees<T extends Pick<MirrorLine, 'id' | 'parentLineId' | 
  * POS-4: iptal ve zayi ile çıkarılan kalemler satış kaydında "silinen kalem"
  * olur (38. aşamanın silinen ürün ve zayi raporları). Taslak (gönderilmeden
  * çıkarılan) ve taşınan kalemler yazılmaz. Üst kalem ve alt satırları tek
- * satır: tutar alt ağacın toplamıdır.
+ * satır: tutar alt ağacın toplamıdır. Zayinin stoktan düşülecek ayrıntısı
+ * `parts` içindedir.
  */
+/** Zayi edilen kalemin satışta stoktan düşecek satırları; kendisinden ibaretse boş. */
+function wasteParts(line: MirrorLine, options: MirrorLine[]): RemovedItemPart[] | undefined {
+  if (line.kind !== 'SET' && !options.some((o) => o.asSaleLine !== false)) return undefined;
+  return saleItems([line, ...options]).map((i) => ({ name: i.name, productKey: i.productKey!, quantity: i.quantity, ...(i.portionMilli ? { portionMilli: i.portionMilli } : {}) }));
+}
+
 export function removedItems(lines: MirrorLine[]): NormalizedRemovedItem[] {
   const out: NormalizedRemovedItem[] = [];
   for (const { line: l, options } of removedTrees(lines)) {
     if (!l.removedAt || (l.removeKind !== 'VOID' && l.removeKind !== 'WASTE')) continue;
     const total = totalsOf([l, ...options]).total;
+    const parts = l.removeKind === 'WASTE' ? wasteParts(l, options) : undefined;
     out.push({
       name: l.name,
       category: l.categoryName,
@@ -459,6 +474,7 @@ export function removedItems(lines: MirrorLine[]): NormalizedRemovedItem[] {
       productKey: l.productKey,
       quantity: l.quantity,
       ...(l.portionMilli ? { portionMilli: l.portionMilli } : {}),
+      ...(parts ? { parts } : {}),
       unitPrice: l.quantity ? Math.round(total / l.quantity) : l.unitPrice,
       total,
       waste: l.removeKind === 'WASTE',

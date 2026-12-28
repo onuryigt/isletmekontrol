@@ -13,13 +13,13 @@ import { POS6_PATHS } from '../../pos/pos6Routes';
 // Bölüm adları kabuk sözlüğünden gelir, çizimde t() ile çevrilir. Bağlantı adları PanelLayout'ta zaten çevrilmiş gelir.
 const sections: { title: string; paths: string[] }[] = [
   { title: tx('Kasa ve salon'), paths: [
-    POS_PATHS.setup, '/panel/satis-ekrani/kasa', POS_PATHS.floor, POS_PATHS.revenueCenters, POS_PATHS.paymentMethods, '/panel/satis-ekrani/mali', POS_PATHS.myPin,
+    POS_PATHS.setup, '/panel/satis-ekrani/kasa', POS_PATHS.floor, POS_PATHS.reservations, POS_PATHS.revenueCenters, POS_PATHS.paymentMethods, '/panel/satis-ekrani/mali', POS_PATHS.myPin,
   ] },
   { title: tx('Menü ve fiyatlar'), paths: [
     POS_PATHS.catalog, POS_PATHS.itemProposals, POS_PATHS.options, POS_PATHS.stockOuts, '/panel/satis-ekrani/fiyat-listeleri', '/panel/satis-ekrani/fiyat-versiyonlari', POS_PATHS.promotions, '/panel/satis-ekrani/paket/menu', '/panel/satis-ekrani/sikayetler', POS6_PATHS.labels,
   ] },
   { title: tx('Paket servis'), paths: [
-    '/panel/satis-ekrani/paket/siparisler', '/panel/satis-ekrani/paket/mutabakat', '/panel/satis-ekrani/paket/ayarlar', '/panel/satis-ekrani/paket/fiyatlar',
+    '/panel/satis-ekrani/paket/siparisler', '/panel/satis-ekrani/paket/mutabakat', POS_PATHS.deliveryPlatforms, '/panel/satis-ekrani/paket/ayarlar', '/panel/satis-ekrani/paket/bolgeler', '/panel/satis-ekrani/paket/kuryeler', '/panel/satis-ekrani/paket/fiyatlar',
   ] },
   { title: tx('Mutfak ve yazıcılar'), paths: [
     POS6_PATHS.stations, POS6_PATHS.printers, POS6_PATHS.printSettings, POS6_PATHS.templates, POS6_PATHS.printQueue,

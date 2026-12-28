@@ -684,6 +684,8 @@ export class PosTerminalController {
         takeover: ctx.access.coversBranch('POS_TABLE_TAKEOVER', branch),
         stockOut: ctx.access.coversBranch('POS_STOCK_OUT', branch),
         assignWaiter: ctx.access.coversBranch('POS_ASSIGN_WAITER', branch),
+        // Rezervasyon listesi ve misafiri oturtma (oturtma adisyon açar).
+        reservation: ctx.access.coversBranch('POS_RESERVATION', branch) && ctx.access.coversBranch('POS_SELL', branch),
         // D1-3: ⋮ menüde "Terminal ayarları" (panel) yalnız yöneticiye.
         manage: ctx.access.coversBranch('POS_MANAGE', branch),
       },

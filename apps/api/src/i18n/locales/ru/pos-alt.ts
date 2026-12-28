@@ -151,6 +151,7 @@ const sozluk: Record<string, string> = {
   "Bu türün tek etkin şablonu silinemez. Önce başka bir şablonu etkin yapın.": "Единственный активный шаблон этого типа нельзя удалить. Сначала сделайте активным другой шаблон.",
   "Bu vergi numarasıyla bir cari kart var; şirketi o cariye bağlayın.": "Карточка контрагента с этим ИНН уже есть; привяжите компанию к этому контрагенту.",
   "Bu yazdırma isteği sunucuya ulaşmadı.": "Этот запрос на печать не дошёл до сервера.",
+  "Bu adisyonda kaydedilmiş ödemeniz yok.": "В этом счёте нет сохранённых Вами платежей.",
   "Bu yöntemle kaydedilmiş ödemeniz yok.": "У Вас нет платежей, сохранённых этим способом.",
   "Bu çalışan kartı pasif.": "Карточка этого сотрудника неактивна.",
   "Bu ödeme yönteminde çekmece açılmıyor.": "При этом способе оплаты денежный ящик не открывается.",

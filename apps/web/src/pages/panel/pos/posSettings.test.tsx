@@ -542,6 +542,47 @@ describe('E15 · işletme ayarı ve şube özeti', () => {
     expect(old.queryByRole('combobox', { name: 'Misafire bahşiş önerisi' })).toBeNull();
   });
 
+  it('hazır yükleme tutarları ve önceden seçili tutar kaydedilir; varsayılana dönünce kayıt kaldırılır', async () => {
+    const user = userEvent.setup();
+    let stored = {};
+    const { api, unmount } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({
+      'GET /pos/settings': () => settings({ settings: stored }),
+      'PUT /pos/settings': (r: FakeRequest) => {
+        stored = Object.fromEntries(Object.entries(r.body.settings).filter(([, v]) => v !== null));
+        return settings({ settings: stored });
+      },
+    }) });
+    const section = within(await screen.findByRole('region', { name: 'İşletme geneli' }));
+    await user.type(section.getByLabelText('Ayar ara'), 'yükleme');
+    await user.click(section.getByRole('button', { name: 'Kaldır · 250,00' }));
+    await user.click(section.getByRole('combobox', { name: 'Önceden seçili yükleme tutarı' }));
+    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['Seçimsiz', '100,00', '500,00']);
+    await user.click(screen.getByRole('option', { name: '500,00' }));
+    await user.click(section.getByRole('button', { name: 'Ayarları kaydet' }));
+    const sent = (n: number) => api.find('PUT', '/pos/settings')[n]?.body.settings;
+    await waitFor(() => expect(sent(0)).toEqual({ topUpAmounts: [10000, 50000], topUpDefault: 50000 }));
+    // Listeden çıkan tutar seçili kalmaz.
+    await user.click(section.getByRole('button', { name: 'Kaldır · 500,00' }));
+    await user.click(section.getByRole('button', { name: 'Ayarları kaydet' }));
+    await waitFor(() => expect(sent(1)).toEqual({ topUpAmounts: [10000], topUpDefault: null }));
+    const box = section.getByRole('textbox', { name: 'Hazır yükleme tutarları' });
+    await user.type(box, '100');
+    expect(section.getByText('Bu tutar listede var.')).toBeInTheDocument();
+    await user.clear(box);
+    // Bugünkü listeye dönünce kayıtlı liste sunucuda da kalkar.
+    for (const amount of ['250', '500']) {
+      await user.type(section.getByRole('textbox', { name: 'Hazır yükleme tutarları' }), amount);
+      await user.click(section.getByRole('button', { name: 'Hazır yükleme tutarları · Ekle' }));
+    }
+    await user.click(section.getByRole('button', { name: 'Ayarları kaydet' }));
+    await waitFor(() => expect(sent(2)).toEqual({ topUpAmounts: null }));
+    unmount();
+    renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({ 'GET /pos/settings': settings({ keys: (Object.keys(DEFAULT_SETTINGS) as SettingKey[]).filter((k) => !k.startsWith('topUp')) }) }) });
+    const old = within(await screen.findByRole('region', { name: 'İşletme geneli' }));
+    expect(old.getByLabelText('Mobil menüde bahşiş öner')).toBeInTheDocument();
+    expect(old.queryByRole('textbox', { name: 'Hazır yükleme tutarları' })).toBeNull();
+  });
+
   it('§7/15 · şube, profil, kaynak ve geçerli değer tek dokunuşta, yabancı şube gizli', async () => {
     const user = userEvent.setup();
     renderApp('/panel/satis-ekrani/terminaller', { ...signedIn, routes: routes({

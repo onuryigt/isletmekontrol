@@ -443,6 +443,34 @@ it('şubede onay fişi kapalıyken iptal kuralını ayrı gösterir', () => {
   expect(status).toHaveTextContent('İptal fişi · Paket kural etkin');
 });
 
+it('kurye başına paket sınırını kaydeder; eski sunucuda ve kurye ataması kapalıyken göndermez', () => {
+  const branch = { ...board.branch, assign: true, couriers: [], courierLimit: 4, minimum: 15000, alertMinutes: 10, retention: 90 };
+  const save = vi.fn();
+  const view = render(<BranchSettings p={{ ...board, acceptsZones: true, branch } as unknown as Panel} save={save} />);
+  const limit = screen.getByLabelText('Kurye başına en çok paket (0: sınır yok)');
+  expect(limit).toHaveValue(4);
+  fireEvent.change(limit, { target: { value: '6' } });
+  // En az sepet TL yazılır, kuruş gider.
+  expect(screen.getByLabelText('En az sepet (TL)')).toHaveValue('150');
+  fireEvent.change(screen.getByLabelText('En az sepet (TL)'), { target: { value: '175,50' } });
+  const submit = () => fireEvent.click(screen.getByRole('button', { name: 'Şube kurallarını kaydet' }));
+  submit();
+  expect(save).toHaveBeenLastCalledWith('/settings', expect.objectContaining({ courierLimit: 6, minimum: 17550 }));
+  fireEvent.change(screen.getByLabelText('En az sepet (TL)'), { target: { value: 'yüz' } });
+  submit();
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('alert')).toHaveTextContent('En az sepeti TL olarak yazın');
+  fireEvent.change(screen.getByLabelText('En az sepet (TL)'), { target: { value: '0' } });
+  fireEvent.click(screen.getByLabelText('Kendi kuryeme ata'));
+  submit();
+  expect(save.mock.calls[1][1]).not.toHaveProperty('courierLimit');
+  view.unmount();
+  render(<BranchSettings p={{ ...board, branch } as unknown as Panel} save={save} />);
+  expect(screen.queryByLabelText(/Kurye başına en çok paket/)).toBeNull();
+  submit();
+  expect(save.mock.calls[2][1]).not.toHaveProperty('courierLimit');
+});
+
 it('kurye servisi için etkisiz fiyat ve süre ayarlarını göstermez, mevcut değerleri korur', () => {
   const save = vi.fn();
   const p = { labels: { MAXIJETT: 'MaxiJett' } } as unknown as Panel;
@@ -598,4 +626,35 @@ describe('Platform hazırlama süresi', () => {
     fireEvent.click(d.getByText('Vazgeç'));
     expect(screen.getByRole('button', { name: /Getir.*Hazırlama süresi.*10 dk/ })).toBeVisible();
   });
+});
+
+it('bölge denetimi: dolu kurye seçilemez, otomatik atama görevli kimliği göndermez', async () => {
+  const shifts = ['Ece', 'Can'].map((name, i) => ({ id: 's' + i, membershipId: 'm' + i, name, full: i === 0, active: 1, daily: 1 }));
+  const { api, post } = setup(undefined, { ...board, acceptsZones: true, staff: shifts, couriers: shifts,
+    orders: [{ ...row, courier: 'OWN', status: 'READY', nextActions: ['call'] }] });
+  render(<DeliveryScreen {...props} api={api}/>);
+  fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+  expect(screen.getByRole('button', { name: /^Ece ·/ })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Otomatik ata' }));
+  fireEvent.click(screen.getByRole('button', { name: /^Kurye çağır/ }));
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/orders/d', expect.objectContaining({ action: 'call', auto: true })));
+  expect(post.mock.calls.find(([p]) => p === '/orders/d')![1].shiftId).toBeUndefined();
+});
+
+it('bölge denetimi: düzenlenen adrese yalnız etkin bölgenin mahallesi gönderilir', async () => {
+  const customer = { id: 'c', phone: '905551112233', kind: 'Bireysel', name: 'Ece',
+    addresses: [{ id: 'a', address: 'Sahil cad. 1', neighborhood: 'Merkez' }] };
+  const post = vi.fn().mockResolvedValue([customer]);
+  const get = vi.fn().mockResolvedValue({ zones: [
+    { active: false, neighborhoods: ['Eski'] }, { active: true, neighborhoods: ['Merkez', 'Çınar'] },
+  ] });
+  render(<AddressBook api={{ get, post }} zonesActive/>);
+  fireEvent.click(await screen.findByText('Düzenle'));
+  await screen.findByRole('option', { name: 'Çınar' });
+  expect(screen.queryByRole('option', { name: 'Eski' })).toBeNull();
+  const field = screen.getByRole('combobox', { name: 'Mahalle' });
+  expect(field).toHaveValue('Merkez');
+  fireEvent.change(field, { target: { value: 'Çınar' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/customer', expect.objectContaining({ addressId: 'a', neighborhood: 'Çınar' })));
 });

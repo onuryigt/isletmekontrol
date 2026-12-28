@@ -806,6 +806,9 @@ export interface AttendanceRecord {
   longBreaks: number;
   /** Derinlik turu: kaydın planlanan vardiyası; vardiyasız kayıtta `null`. */
   plan?: AttendancePlan | null;
+  /** Çalışma bölümü; eski sunucuda alan yoktur. */
+  departmentId?: string | null;
+  departmentName?: string | null;
 }
 
 /** Kaydın eşleştiği vardiya: geç giriş ilk, erken çıkış son kayda yazılır. */
@@ -932,6 +935,8 @@ export interface WorkBranch {
   businessName: string;
   requiresLocation: boolean;
   radiusM: number | null;
+  /** Girişten sonra sorulacak bölümler; boşsa sorulmaz. */
+  departments?: { id: string; name: string }[];
 }
 
 export interface AttendanceMe {

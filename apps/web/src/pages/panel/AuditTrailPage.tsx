@@ -24,7 +24,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useMutation } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { filterRowSx } from '../../components/ui';
@@ -41,9 +41,11 @@ import {
   useAuditFacets,
   useAuditTrail,
 } from '../../lib/phase54';
-import { useBranches } from '../../lib/queries';
+import { useBranches, useBusinesses } from '../../lib/queries';
 import { useSession } from '../../lib/session';
 import { t as translate, tx } from '../../i18n';
+import { useNarrowScreen } from '../../components/ResponsiveTable';
+import { AuditChanges } from './auditChanges';
 
 /** Eylem grubu adları (eylem adının nokta öncesi). */
 const GROUP_LABEL: Record<string, string> = {
@@ -82,12 +84,22 @@ export function auditSubject(item: AuditTrailItem): string | null {
   return null;
 }
 
+type CurrencyOf = (branchId: string | null | undefined) => string | null;
+
 export function AuditTrailPage() {
   const [params, setParams] = useSearchParams();
   const filters = useMemo(() => auditFiltersFromSearch(params), [params]);
   const facets = useAuditFacets();
   const branches = useBranches();
   const { api } = useSession();
+  const businesses = useBusinesses();
+  const narrow = useNarrowScreen();
+  const currencies = [...new Set((businesses.data ?? []).map((b) => b.currency))];
+  // Kayıtta para birimi yok; şubesi belli değilse ve işletmeler farklı birim kullanıyorsa tutar birimsiz yazılır.
+  const currencyOf: CurrencyOf = (branchId) => {
+    const business = branches.data?.find((b) => b.id === branchId)?.businessId;
+    return businesses.data?.find((b) => b.id === business)?.currency ?? (currencies.length === 1 ? currencies[0] : null);
+  };
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
   const key = auditFiltersToSearch(filters).toString();
   const [lastKey, setLastKey] = useState(key);
@@ -108,6 +120,10 @@ export function AuditTrailPage() {
       saveBlob(blob, filename);
     },
   });
+
+  const chunks = cursors.map((before, i) => (
+    <Chunk key={`${key}|${before ?? ''}`} filters={filters} before={before} last={i === cursors.length - 1} narrow={narrow} currencyOf={currencyOf} onMore={(next) => setCursors((c) => [...c, next])} />
+  ));
 
   return (
     <Box>
@@ -178,88 +194,103 @@ export function AuditTrailPage() {
           )}
         </Stack>
       </Card>
-      <TableContainer component={Card}>
-        <Table size="small" aria-label={translate('İşlem geçmişi')}>
-          <TableHead>
-            <TableRow>
-              <TableCell>{translate('Zaman')}</TableCell>
-              <TableCell>{translate('Kişi')}</TableCell>
-              <TableCell>{translate('Eylem')}</TableCell>
-              <TableCell>{translate('Kayıt')}</TableCell>
-              <TableCell>{translate('Şube')}</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {cursors.map((before, i) => (
-              <Chunk key={`${key}|${before ?? ''}`} filters={filters} before={before} last={i === cursors.length - 1} onMore={(next) => setCursors((c) => [...c, next])} />
-            ))}
-          </TableBody>
-        </Table>
-      </TableContainer>
+      {narrow ? (
+        <Stack spacing={1} role="list" aria-label={translate('İşlem geçmişi')}>
+          {chunks}
+        </Stack>
+      ) : (
+        <TableContainer component={Card}>
+          <Table size="small" aria-label={translate('İşlem geçmişi')}>
+            <TableHead>
+              <TableRow>
+                <TableCell>{translate('Zaman')}</TableCell>
+                <TableCell>{translate('Kişi')}</TableCell>
+                <TableCell>{translate('Eylem')}</TableCell>
+                <TableCell>{translate('Kayıt')}</TableCell>
+                <TableCell>{translate('Şube')}</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {chunks}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      )}
     </Box>
   );
 }
 
-function Chunk({ filters, before, last, onMore }: { filters: AuditFilters; before?: string; last: boolean; onMore(next: string): void }) {
+function Chunk({ filters, before, last, narrow, currencyOf, onMore }: { filters: AuditFilters; before?: string; last: boolean; narrow: boolean; currencyOf: CurrencyOf; onMore(next: string): void }) {
   const q = useAuditTrail(filters, before);
-  if (q.isPending) {
-    return (
+  const full = (node: ReactNode) =>
+    narrow ? (
+      <Box>{node}</Box>
+    ) : (
       <TableRow>
-        <TableCell colSpan={5}>
-          <Loading rows={2} />
-        </TableCell>
+        <TableCell colSpan={5}>{node}</TableCell>
       </TableRow>
     );
-  }
-  if (q.error) {
-    return (
-      <TableRow>
-        <TableCell colSpan={5}>
-          <ErrorAlert error={q.error} />
-        </TableCell>
-      </TableRow>
-    );
-  }
+  if (q.isPending) return full(<Loading rows={2} />);
+  if (q.error) return full(<ErrorAlert error={q.error} />);
   const items = q.data?.items ?? [];
+  const next = q.data?.nextBefore;
   return (
     <>
-      {items.length === 0 && !before && (
-        <TableRow>
-          <TableCell colSpan={5}>
-            <EmptyState title={translate('Kayıt yok')} text={translate('Bu süzgeçlere uyan işlem bulunamadı.')} />
-          </TableCell>
-        </TableRow>
-      )}
-      {items.map((it) => {
-        const link = auditEntityLink(it.entityType, it.entityId);
-        const subject = auditSubject(it);
-        return (
-          <TableRow key={it.id} hover>
-            <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDateTime(it.createdAt)}</TableCell>
-            <TableCell>{it.actor?.fullName ?? translate('Sistem')}</TableCell>
-            <TableCell>{it.label}</TableCell>
-            <TableCell>
-              {link ? (
-                <Link component={RouterLink} to={link}>
-                  {subject ?? it.entityType}
-                </Link>
-              ) : (
-                <Typography variant="body2" color={subject ? 'text.primary' : 'text.secondary'}>
-                  {subject ?? it.entityType ?? '-'}
-                </Typography>
-              )}
-            </TableCell>
-            <TableCell>{it.branch?.name ?? '-'}</TableCell>
-          </TableRow>
-        );
-      })}
-      {last && q.data?.nextBefore && (
-        <TableRow>
-          <TableCell colSpan={5} align="center">
-            <Button onClick={() => onMore(q.data!.nextBefore!)}>{translate('Daha eski kayıtlar')}</Button>
-          </TableCell>
-        </TableRow>
-      )}
+      {items.length === 0 && !before && full(<EmptyState title={translate('Kayıt yok')} text={translate('Bu süzgeçlere uyan işlem bulunamadı.')} />)}
+      {items.map((it) => (narrow ? <TrailCard key={it.id} it={it} currencyOf={currencyOf} /> : <TrailRow key={it.id} it={it} currencyOf={currencyOf} />))}
+      {last &&
+        next &&
+        full(
+          <Box sx={{ textAlign: 'center' }}>
+            <Button sx={{ minHeight: 44 }} onClick={() => onMore(next)}>
+              {translate('Daha eski kayıtlar')}
+            </Button>
+          </Box>,
+        )}
     </>
+  );
+}
+
+function Subject({ it }: { it: AuditTrailItem }) {
+  const link = auditEntityLink(it.entityType, it.entityId);
+  const subject = auditSubject(it);
+  return link ? (
+    <Link component={RouterLink} to={link}>
+      {subject ?? it.entityType}
+    </Link>
+  ) : (
+    <Typography component="span" variant="body2" color={subject ? 'text.primary' : 'text.secondary'}>
+      {subject ?? it.entityType ?? '-'}
+    </Typography>
+  );
+}
+
+function TrailRow({ it, currencyOf }: { it: AuditTrailItem; currencyOf: CurrencyOf }) {
+  return (
+    <TableRow hover sx={{ verticalAlign: 'top' }}>
+      <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDateTime(it.createdAt)}</TableCell>
+      <TableCell>{it.actor?.fullName ?? translate('Sistem')}</TableCell>
+      <TableCell>{it.label}</TableCell>
+      <TableCell>
+        <Subject it={it} />
+        <AuditChanges item={it} currencyOf={currencyOf} />
+      </TableCell>
+      <TableCell>{it.branch?.name ?? '-'}</TableCell>
+    </TableRow>
+  );
+}
+
+function TrailCard({ it, currencyOf }: { it: AuditTrailItem; currencyOf: CurrencyOf }) {
+  return (
+    <Card role="listitem" variant="outlined" sx={{ p: 1.5, overflowWrap: 'anywhere' }}>
+      <Typography variant="subtitle2" component="h3">
+        {it.label}
+      </Typography>
+      <Typography variant="body2" color="text.secondary">
+        {[fmtDateTime(it.createdAt), it.actor?.fullName ?? translate('Sistem'), it.branch?.name].filter(Boolean).join(' · ')}
+      </Typography>
+      <Subject it={it} />
+      <AuditChanges item={it} currencyOf={currencyOf} />
+    </Card>
   );
 }

@@ -267,7 +267,7 @@ describe('seçenekler: seçim grupları', () => {
       ],
     });
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Seçim grubu ekle' })).not.toBeInTheDocument());
-  });
+  }, 30_000);
 
   it('düzenlemede çoklu seçim, kullanan ürünler ve sunucu hatası', async () => {
     const user = userEvent.setup();

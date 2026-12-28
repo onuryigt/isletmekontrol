@@ -105,3 +105,5 @@
 20270301281500_ek_moduller 0344a7a7b5c4daac9063eb27d4b006cc171b1909e5fdd3aaa4307a0a9540c59c
 # Yeni tablo, hesaba boş geçilebilen sütunlar, genişleyen bir ödeme denetimi ve aynı imzalı iki işlev; eski sürüm yenilerini kullanmaz.
 20270301281600_ucretsiz_sure 635f02dec8aefbdb30fa6632e3e64d7b9be28d01d44f059d8046b0bd0b433613
+# Boş bırakılabilen yeni sütun; eski sürüm okumaz ve yazmaz.
+20270301281700_zayi_icerigi 87ac898fae3dac40d0099f61771c2c00c213c7ea0b983c21a20c7ac942fec46a

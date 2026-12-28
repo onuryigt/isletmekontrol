@@ -12,8 +12,9 @@ import { fmtDuration, timeOf } from '../../lib/format';
 import { confirmRequired, minutesLabel } from '../../lib/phase41';
 import { extractQrToken, makeQrReader, QR_ERROR_TEXT } from '../../lib/qr';
 import { normalizeHost } from '../../lib/staffSite';
-import { useAccountMutation } from '../../lib/queries';
+import { useAccountMutation, useAttendanceMe } from '../../lib/queries';
 import { AllowanceLine, CodeEntry, scanResultText, SecondConfirmDialog } from './AttendanceExtras';
+import { DepartmentChoice } from './DepartmentChoice';
 import { StaffShell } from './StaffShell';
 import { t as translate } from '../../i18n';
 
@@ -64,6 +65,8 @@ export function QrScanPage() {
   const shopping = new URLSearchParams(location.search).get('alim') === '1';
   const navigate = useNavigate();
   const [result, setResult] = useState<QrScanResult | null>(null);
+  // Bölüm sorusu girişten sonra sorulur; seçenekler kişinin güncel kaydından okunur.
+  const me = useAttendanceMe(result?.action === 'in');
   const [scanning, setScanning] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const sent = useRef<string | null>(null);
@@ -133,6 +136,7 @@ export function QrScanPage() {
                   {result.action === 'break-start' ? translate('{saat} itibarıyla moladasınız', { saat: timeOf(result.break.startedAt) }) : translate('Mola {sure} sürdü', { sure: fmtDuration(result.break.minutes ?? 0) })}
                 </Typography>
               )}
+              {result.action === 'in' && me.data?.open && <DepartmentChoice key={me.data.open.id} me={me.data} />}
               <AllowanceLine allowance={result.allowance} />
               {result.action === 'break-start' && (result.breakTypes?.length ?? 0) > 0 && (
                 <Stack direction="row" spacing={1} alignItems="center">
