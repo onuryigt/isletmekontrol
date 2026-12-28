@@ -65,6 +65,11 @@ export function createPosApi(deps: PosApiDeps) {
       get: <T>(id: string) => api.get<T>('/pos/terminal/fiscal/' + id, staff()),
       post: <T>(path: string, body: unknown) => api.post<T>('/pos/terminal/fiscal/' + path, body, staff()),
     },
+    reservationSeat: {
+      read: (id: string) => api.get<import('./ReservationSeat').Booking>('/pos/terminal/reservations/' + encodeURIComponent(id), staff()),
+      seat: (id: string, body: import('./ReservationSeat').SeatRequest) =>
+        api.post<import('./ReservationSeat').Booking>('/pos/terminal/reservations/' + encodeURIComponent(id) + '/seat', body, staff()),
+    },
     drawer: {
       get: <T>(path: string) => api.get<T>('/pos' + path, staff()),
       post: <T>(path: string, body: unknown) => api.post<T>('/pos' + path, body, staff()),

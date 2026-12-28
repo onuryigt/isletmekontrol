@@ -34,6 +34,7 @@ import { offlinePolicyOf } from './offline/runtime';
 import { canReadSnapshot, classifyPosError, newOpId, type PosApi } from './posApi';
 import { SaleScreen } from './SaleScreen';
 import { RoleScreen } from './StatusScreens';
+import { ReservationSeat } from './ReservationSeat';
 import { GuestDialog, TicketChooser } from './TableDialogs';
 import { FloorStockOut } from './FloorStockOut';
 import { printRequest } from './printRequest';
@@ -230,6 +231,12 @@ export function TerminalApp({
   const askGuests = settings.askGuestCount || perGuest;
   const [openBusy, setOpenBusy] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
+  const [seating, setSeating] = useState<{ owner: string; table: FloorTable } | null>(null);
+  const canSeat = floorOnly && !!cfg.can?.reservation && !floor.cached && !floor.dayStatusStale &&
+    !!floorView && !floorView.dayClosed && !floor.error;
+  useEffect(() => {
+    if (!canSeat || seating?.owner !== owner) setSeating(null);
+  }, [canSeat, owner, seating]);
   const [chooserId, setChooser] = useState<string | null>(null);
   const chooser = chooserId ? floorView?.areas.flatMap(a => a.tables).find(t => t.id === chooserId) : undefined;
   useEffect(() => {
@@ -567,6 +574,7 @@ export function TerminalApp({
               membershipId={membershipId}
               onRetry={() => void floor.refresh()}
               onTable={onTable}
+              onSeat={canSeat ? table => setSeating({ owner, table }) : undefined}
               onTicket={(t: FloorTicket) => void openTicket(t)}
               onClean={(t) => void clean(t)}
               onQuick={settings.quickSales ? goQuick : undefined}
@@ -603,6 +611,12 @@ export function TerminalApp({
         />
       )}
       </ServiceNotices>
+      {canSeat && seating?.owner === owner && seating.table.reservation && (
+        <ReservationSeat api={api.reservationSeat} tableId={seating.table.id} summary={seating.table.reservation}
+          multi={settings.multiTicket} onFatal={onFatal}
+          onClose={() => { setSeating(null); void floor.refresh(); }}
+          onOpen={id => { setSeating(null); void floor.refresh(); void openTicket({ id }); }} />
+      )}
       {opening && (
         <GuestDialog
           open
