@@ -6,6 +6,7 @@ export type CollectionFlags = {
   acceptsRequestId?: boolean;
   acceptsSessionId?: boolean;
   acceptsTickets?: boolean;
+  acceptsExpectedBalance?: boolean;
   drawerSessionId?: string | null;
 };
 

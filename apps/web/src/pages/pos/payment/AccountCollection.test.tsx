@@ -387,3 +387,37 @@ it.each(['second', undefined])('tahsilat sürerken şube değişirse veya kaybol
   await screen.findByText(/Önceki tahsilat kaydedilmiş/);
   expect(api.collectionResult).toHaveBeenCalledWith(api.collect.mock.calls[0][1].clientRequestId);
 });
+
+it.each([-10000, 0, 8000])('sunucu desteklediğinde görülen %i kuruş bakiyeyi işaretiyle gönderir', async balance => {
+  const api = setup();
+  api.account.mockResolvedValue({ account: { ...account, balance }, entries: [], acceptsRequestId: true, acceptsExpectedBalance: true });
+  api.collect.mockReset().mockResolvedValue({ net: 3000 });
+  await show(api);
+  fireEvent.change(screen.getByLabelText('Tutar'), { target: { value: '30' } });
+  if (balance >= 0) fireEvent.click(screen.getByRole('checkbox', { name: /avans/ }));
+  fireEvent.click(screen.getByText('Tahsil et'));
+  await screen.findByText(/tahsil edildi/);
+  expect(api.collect.mock.calls[0][1]).toMatchObject({ amount: 3000, expectedBalance: balance });
+});
+
+it('başka kasa bakiyeyi değiştirince eski tutarı ve avans onayını siler, yeni bakiye ile yeniden onay ister', async () => {
+  const api = setup();
+  const detail = { entries: [], acceptsRequestId: true, acceptsExpectedBalance: true };
+  api.account.mockResolvedValueOnce({ ...detail, account }).mockResolvedValue({ ...detail, account: { ...account, balance: 0 } });
+  api.collect.mockReset().mockRejectedValueOnce(new ApiError(409, 'Bakiye değişti.', 'ACCOUNT_BALANCE_CHANGED')).mockResolvedValue({ net: 11000 });
+  await show(api);
+  const input = screen.getByLabelText('Tutar');
+  fireEvent.change(input, { target: { value: '110' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: /avans/ }));
+  fireEvent.click(screen.getByText('Tahsil et'));
+  await screen.findByText('Bakiye değişti.');
+  expect(input).toHaveValue('');
+  expect(screen.queryByRole('checkbox', { name: /avans/ })).toBeNull();
+  expect(api.collect).toHaveBeenCalledTimes(1);
+  fireEvent.change(input, { target: { value: '110' } });
+  expect(screen.getByText('Tahsil et')).toBeDisabled();
+  fireEvent.click(screen.getByRole('checkbox', { name: /avans/ }));
+  fireEvent.click(screen.getByText('Tahsil et'));
+  await screen.findByText(/tahsil edildi/);
+  expect(api.collect.mock.calls.map(([, b]) => b.expectedBalance)).toEqual([-10000, 0]);
+});

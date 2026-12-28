@@ -293,6 +293,7 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
     setNotice(null);
     try {
       const result = await sendCollection(api, account.id, flags, {
+        ...(flags.acceptsExpectedBalance === true ? { expectedBalance: acc.balance } : {}),
         ...(tickets?.length ? { tickets } : {}),
         amount: value, ...(cut ? { discount: cut } : {}), method, ...(note.trim() ? { note: note.trim() } : {}),
       }, retryId, active);
@@ -307,7 +308,7 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
     } catch (err) {
       if (!active()) return;
       const code = errorCode(err);
-      if (err instanceof CollectionChanged || code === 'ACCOUNT_TICKET_CHANGED' || code === 'ACCOUNT_TICKET_SETTLED') resetForm();
+      if (err instanceof CollectionChanged || code === 'ACCOUNT_BALANCE_CHANGED' || code === 'ACCOUNT_TICKET_CHANGED' || code === 'ACCOUNT_TICKET_SETTLED') resetForm();
       const reason = collectionRejected(err) || err instanceof CollectionChanged ? err.message : undefined;
       setError(reason || (flags.acceptsRequestId ? unknownCollection : payErrorText(err)));
       await load(reason);
