@@ -3,7 +3,7 @@ import DoneIcon from '@mui/icons-material/CheckCircle';
 import TodoIcon from '@mui/icons-material/RadioButtonUnchecked';
 import ArchiveIcon from '@mui/icons-material/ArchiveOutlined';
 import EditIcon from '@mui/icons-material/EditOutlined';
-import MyLocationIcon from '@mui/icons-material/MyLocation';
+import CopyIcon from '@mui/icons-material/ContentCopyOutlined';
 import QuietIcon from '@mui/icons-material/NotificationsPausedOutlined';
 import HoursIcon from '@mui/icons-material/ScheduleOutlined';
 import PlaceIcon from '@mui/icons-material/PlaceOutlined';
@@ -20,7 +20,6 @@ import {
   DialogTitle,
   Grid,
   IconButton,
-  InputAdornment,
   Link,
   MenuItem,
   Stack,
@@ -36,9 +35,12 @@ import type { Branch, BranchSalesTarget, Business, SalesSource } from '../../api
 import { ApiError } from '../../api/client';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { Meter, StatTile } from '../../components/ui';
+import { fmtDateTime, fmtLongDay } from '../../lib/format';
 import { can, isOwner } from '../../lib/permissions';
 import { useAccountMutation, useBranches, useBusinesses, useKiosks, useMembers } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
+import { BranchCopyDialog } from './BranchCopyDialog';
+import { BranchFields } from './BranchFields';
 import { BranchQuietDialog } from './BranchQuietDialog';
 import { BusinessModelDialog } from './BusinessModelSwitch';
 import { hasBranches } from '../../lib/businessModel';
@@ -68,7 +70,7 @@ export function BranchError({ error, owner }: { error: unknown; owner: boolean }
   return <ErrorAlert error={error} />;
 }
 
-type Form = { businessId: string; name: string; address: string; latitude: string; longitude: string; geofenceRadiusM: string; city?: string; district?: string };
+export type BranchForm = { businessId: string; name: string; address: string; latitude: string; longitude: string; geofenceRadiusM: string; city?: string; district?: string };
 
 export function parseCoord(v: string): number | null | 'invalid' {
   const t = v.trim().replace(',', '.');
@@ -77,8 +79,8 @@ export function parseCoord(v: string): number | null | 'invalid' {
   return Number.isFinite(n) ? n : 'invalid';
 }
 
-export function validateBranch(f: Form) {
-  const errors: Partial<Record<keyof Form, string>> = {};
+export function validateBranch(f: BranchForm) {
+  const errors: Partial<Record<keyof BranchForm, string>> = {};
   if (!f.businessId) errors.businessId = translate('İşletme seçin.');
   if (f.name.trim().length < 2) errors.name = translate('Şube adını yazın.');
   const lat = parseCoord(f.latitude);
@@ -93,7 +95,7 @@ export function validateBranch(f: Form) {
   return errors;
 }
 
-export function branchBody(f: Form, editing: boolean) {
+export function branchBody(f: BranchForm, editing: boolean) {
   const lat = parseCoord(f.latitude);
   const lng = parseCoord(f.longitude);
   const clear = editing ? null : undefined;
@@ -117,6 +119,7 @@ export function BranchesPage() {
   const [editing, setEditing] = useState<Branch | 'new' | null>(null);
   const [archiving, setArchiving] = useState<Branch | null>(null);
   const [quiet, setQuiet] = useState<Branch | null>(null);
+  const [copying, setCopying] = useState<Branch | null>(null);
   const [hoursOf, setHoursOf] = useState<string | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const { api, accountId } = useSession();
@@ -125,6 +128,15 @@ export function BranchesPage() {
     queryFn: () => api.get<Branch[]>('/branches?archived=true'),
     enabled: !!accountId && showArchived,
   });
+  // Şehri tanıyan sunucu şube kopyalamayı ve kart özetini de bilir. Özet, seçicilerin ortak listesine karışmaz.
+  const supportsCopy = !!branches.data?.some((b) => 'city' in b);
+  const summary = useQuery({
+    queryKey: ['branches', accountId, 'summary'],
+    queryFn: () => api.get<Branch[]>('/branches?summary=true'),
+    enabled: !!accountId && supportsCopy,
+  });
+  const summaryOf = (id: string) => summary.data?.find((b) => b.id === id);
+  const nextPayment = summary.data?.find((b) => b.nextPaymentAt)?.nextPaymentAt;
   const archive = useAccountMutation<string>((a, id) => a.post(`/branches/${id}/archive`), ['branches', 'billing']);
   const restore = useAccountMutation<string>((a, id) => a.post(`/branches/${id}/restore`), ['branches', 'billing']);
   const owner = isOwner(access);
@@ -132,7 +144,7 @@ export function BranchesPage() {
   const canUpdate = can(access, 'BRANCH_UPDATE');
   // Tek işletmede ikinci şube: önce çok şubeliye geçiş onayı, sonra şube formu.
   const single = !hasBranches(access);
-  const [switching, setSwitching] = useState(false);
+  const [switching, setSwitching] = useState<'new' | Branch | null>(null);
   const toMulti = useAccountMutation((a) => a.put('/account/business-model', { businessModel: 'MULTI_BRANCH', expected: 'SINGLE' }), ['access']);
   const bizName = (id: string) => businesses.data?.find((b) => b.id === id)?.name;
   // Hazırlık maddeleri: yetki ya da modül yoksa o kaynak hiç sorulmaz, madde de gösterilmez.
@@ -175,7 +187,7 @@ export function BranchesPage() {
         subtitle={translate('Adres ve konum, personelin giriş-çıkışında kullanılacak.')}
         action={
           canCreate && (
-            <Button variant="contained" startIcon={<AddIcon />} onClick={() => (single ? setSwitching(true) : setEditing('new'))}>
+            <Button variant="contained" startIcon={<AddIcon />} onClick={() => (single ? setSwitching('new') : setEditing('new'))}>
               {translate('Şube ekle')}
             </Button>
           )
@@ -186,9 +198,13 @@ export function BranchesPage() {
           to="MULTI_BRANCH"
           busy={toMulti.isPending}
           error={toMulti.error}
-          onClose={() => { setSwitching(false); toMulti.reset(); }}
+          onClose={() => { setSwitching(null); toMulti.reset(); }}
           onConfirm={() => {
-            const next = () => { setSwitching(false); setEditing('new'); };
+            const next = () => {
+              setSwitching(null);
+              if (switching === 'new') setEditing('new');
+              else setCopying(switching);
+            };
             // Sahip türü hemen çevirir; diğer yetkililerde şube kaydedilince sunucu çevirir.
             if (owner) toMulti.mutate(undefined, { onSuccess: next });
             else next();
@@ -207,13 +223,18 @@ export function BranchesPage() {
       )}
       <ErrorAlert error={branches.error} />
       {rows.length > 0 && <BranchTiles rows={rows} businesses={new Set(rows.map((r) => r.branch.businessId)).size} />}
+      {nextPayment && (
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+          {translate('Sonraki abonelik ödemesi: {tarih}', { tarih: fmtLongDay(nextPayment) })}
+        </Typography>
+      )}
       {rows.length > 3 && (
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }} data-tour="c-sube-ara">
           <TextField size="small" label={translate('Şube ara')} value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 220 }} />
           <TextField size="small" select label={translate('Sırala')} value={sort} onChange={(e) => setSort(e.target.value as BranchSort)} sx={{ minWidth: 200 }}>
             {BRANCH_SORTS.map((o) => (
               <MenuItem key={o.value} value={o.value}>
-                {o.label}
+                {translate(o.label)}
               </MenuItem>
             ))}
           </TextField>
@@ -231,8 +252,9 @@ export function BranchesPage() {
             <Grid key={b.id} size={{ xs: 12, sm: 6, lg: 4 }}>
               <Card sx={{ height: '100%' }}>
                 <CardContent>
-                  <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
-                    <div>
+                  {/* Uzun adda düğmeler alt satıra iner; dar sütunda üst üste yığılmaz. */}
+                  <Stack direction="row" flexWrap="wrap" justifyContent="space-between" alignItems="flex-start">
+                    <Box sx={{ minWidth: 0 }}>
                       <Typography variant="h6" component="h2">
                         {b.name}
                       </Typography>
@@ -241,9 +263,17 @@ export function BranchesPage() {
                           {bizName(b.businessId)}
                         </Typography>
                       )}
-                    </div>
-                    {canUpdate && (
-                      <Stack direction="row">
+                    </Box>
+                    {(canUpdate || (canCreate && supportsCopy)) && (
+                      <Stack direction="row" sx={{ marginInlineStart: 'auto' }}>
+                        {canCreate && supportsCopy && (
+                          <Tooltip title={translate('Kopyala')}>
+                            <IconButton size="small" onClick={() => (single ? setSwitching(b) : setCopying(b))} aria-label={translate('{name} şubesini kopyala', { name: b.name })}>
+                              <CopyIcon fontSize="small" />
+                            </IconButton>
+                          </Tooltip>
+                        )}
+                        {canUpdate && (<>
                         <Tooltip title={translate('Düzenle')}>
                           <IconButton size="small" onClick={() => setEditing(b)} aria-label={translate('{name} düzenle', { name: b.name })}>
                             <EditIcon fontSize="small" />
@@ -264,6 +294,7 @@ export function BranchesPage() {
                             <ArchiveIcon fontSize="small" />
                           </IconButton>
                         </Tooltip>
+                        </>)}
                       </Stack>
                     )}
                   </Stack>
@@ -271,9 +302,15 @@ export function BranchesPage() {
                     <PlaceIcon fontSize="small" color={b.address ? 'action' : 'disabled'} />
                     <Typography variant="body2" color={b.address ? 'text.primary' : 'text.secondary'}>
                       {b.address ?? translate('Adres girilmedi')}
+                      {(b.district || b.city) && ` · ${[b.district, b.city].filter(Boolean).join(', ')}`}
                       {b.latitude != null && b.geofenceRadiusM ? ` · ${translate('{metre} m çember', { metre: b.geofenceRadiusM })}` : ''}
                     </Typography>
                   </Stack>
+                  {summaryOf(b.id)?.lastSaleAt !== undefined && (
+                    <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+                      {translate('Son satış')}: {summaryOf(b.id)!.lastSaleAt ? fmtDateTime(summaryOf(b.id)!.lastSaleAt!) : translate('Henüz satış yok')}
+                    </Typography>
+                  )}
                   <Readiness name={b.name} checks={checks} pct={pct} onLocate={canUpdate ? () => setEditing(b) : undefined} />
                 </CardContent>
               </Card>
@@ -325,12 +362,13 @@ export function BranchesPage() {
           setArchiving(null);
         }}
       />
+      {copying && <BranchCopyDialog source={copying} owner={owner} onClose={() => setCopying(null)} />}
       {quiet && <BranchQuietDialog branch={quiet} onClose={() => setQuiet(null)} />}
       {hoursOf && <WorkingHoursDialog branchId={hoursOf} onClose={() => setHoursOf(null)} />}
       {editing && (
         <BranchDialog
           owner={owner}
-          places={editing === 'new' ? !!branches.data?.some((b) => 'city' in b) : 'city' in editing}
+          places={editing === 'new' ? supportsCopy : 'city' in editing}
           branch={editing === 'new' ? null : editing}
           businesses={businesses.data ?? []}
           defaultBusinessId={filter || (businesses.data?.length === 1 ? businesses.data[0].id : '')}
@@ -416,7 +454,7 @@ function Readiness({ name, checks, pct, onLocate }: { name: string; checks: Read
 }
 
 function BranchDialog({ branch, businesses, defaultBusinessId, owner, places, onClose }: { /** Sunucu şehir ve ilçeyi tanıyor. */ places: boolean; branch: Branch | null; businesses: Business[]; defaultBusinessId: string; owner: boolean; onClose(): void }) {
-  const [f, setF] = useState<Form>(
+  const [f, setF] = useState<BranchForm>(
     branch
       ? {
           businessId: branch.businessId,
@@ -430,27 +468,13 @@ function BranchDialog({ branch, businesses, defaultBusinessId, owner, places, on
       : { businessId: defaultBusinessId, name: '', address: '', latitude: '', longitude: '', geofenceRadiusM: '100', ...(places ? { city: '', district: '' } : {}) },
   );
   const [touched, setTouched] = useState(false);
-  const [geoError, setGeoError] = useState('');
   const errors = validateBranch(f);
-  const show = (k: keyof Form) => (touched ? errors[k] : undefined);
-  const save = useAccountMutation<Form>(
+  const show = (k: keyof BranchForm) => (touched ? errors[k] : undefined);
+  const save = useAccountMutation<BranchForm>(
     (api, form) => (branch ? api.patch(`/branches/${branch.id}`, branchBody(form, true)) : api.post('/branches', branchBody(form, false))),
     ['branches', 'access'],
   );
-  const set = (k: keyof Form) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
-
-  function fillMyLocation() {
-    setGeoError('');
-    if (!('geolocation' in navigator)) {
-      setGeoError(translate('Tarayıcınız konum vermiyor.'));
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => setF((cur) => ({ ...cur, latitude: pos.coords.latitude.toFixed(6), longitude: pos.coords.longitude.toFixed(6) })),
-      () => setGeoError(translate('Konum alınamadı. Tarayıcının konum iznini kontrol edin.')),
-      { enableHighAccuracy: true, timeout: 10_000 },
-    );
-  }
+  const set = (k: keyof BranchForm) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -475,31 +499,7 @@ function BranchDialog({ branch, businesses, defaultBusinessId, owner, places, on
                 ))}
               </TextField>
             )}
-            <TextField label={translate('Şube adı')} value={f.name} onChange={set('name')} error={!!show('name')} helperText={show('name')} autoFocus />
-            <TextField label={translate('Adres')} value={f.address} onChange={set('address')} multiline minRows={2} />
-            {places && (
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                <TextField label={translate('Şehir')} value={f.city} onChange={set('city')} fullWidth slotProps={{ htmlInput: { maxLength: 60 } }} />
-                <TextField label={translate('İlçe')} value={f.district} onChange={set('district')} fullWidth slotProps={{ htmlInput: { maxLength: 60 } }} />
-              </Stack>
-            )}
-            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-              <TextField label={translate('Enlem')} value={f.latitude} onChange={set('latitude')} error={!!show('latitude')} helperText={show('latitude')} inputProps={{ inputMode: 'decimal' }} />
-              <TextField label={translate('Boylam')} value={f.longitude} onChange={set('longitude')} error={!!show('longitude')} helperText={show('longitude')} inputProps={{ inputMode: 'decimal' }} />
-            </Stack>
-            <Button startIcon={<MyLocationIcon />} onClick={fillMyLocation} sx={{ alignSelf: 'flex-start' }}>
-              {translate('Şu anki konumumu kullan')}
-            </Button>
-            {geoError && <Alert severity="warning">{geoError}</Alert>}
-            <TextField
-              label={translate('Giriş-çıkış çemberi')}
-              value={f.geofenceRadiusM}
-              onChange={set('geofenceRadiusM')}
-              error={!!show('geofenceRadiusM')}
-              helperText={show('geofenceRadiusM') ?? translate('Personel bu mesafe içindeyse giriş-çıkış yapabilecek.')}
-              InputProps={{ endAdornment: <InputAdornment position="end">{translate('metre')}</InputAdornment> }}
-              inputProps={{ inputMode: 'numeric' }}
-            />
+            <BranchFields f={f} setF={setF} error={show} places={places} />
           </Stack>
         </DialogContent>
         <DialogActions>

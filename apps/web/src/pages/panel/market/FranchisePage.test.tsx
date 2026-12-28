@@ -89,4 +89,23 @@ describe('Franchise kuralları', () => {
     await waitFor(() => expect(api.find('GET', path)).toHaveLength(2));
     expect(api.find('PUT', put)).toHaveLength(1);
   });
+  it('sunucu tanıyorsa modülü zorunlu yapar; talep kapanınca zorunluluk da kalkar', async () => {
+    const user = userEvent.setup();
+    const flagged = (revision: number, rule: typeof base & { mandatory?: boolean }) => {
+      const p = policy(null, revision, null, rule);
+      return { ...p, items: p.items.map((i) => ({ ...i, mandatory: !!rule.mandatory, enabled: false, preview: { ...i.preview, decision: 'ALLOW' } })) };
+    };
+    const api = mount({ ['GET ' + path]: flagged(8, base), ['PUT ' + put]: ({ body }: FakeRequest) => flagged(body.revision + 1, body.rule) });
+    await user.click(await screen.findByText('Kuralı düzenle'));
+    await user.click(screen.getByLabelText('Şubede zorunlu olsun'));
+    await user.click(screen.getByText('Kuralı kaydet'));
+    expect(await screen.findByText(/Zorunlu modül şu an kapalı/)).toBeVisible();
+    expect(api.find('PUT', put)[0].body).toEqual({ revision: 8, rule: { ...base, mandatory: true } });
+    await user.click(screen.getByText('Kuralı düzenle'));
+    await user.click(screen.getByLabelText('Modül talebine izin ver'));
+    expect(screen.getByLabelText('Şubede zorunlu olsun')).not.toBeChecked();
+    await user.click(screen.getByText('Kuralı kaydet'));
+    await waitFor(() => expect(api.find('PUT', put)).toHaveLength(2));
+    expect(api.find('PUT', put)[1].body.rule).toEqual({ ...base, allowed: false, mandatory: false });
+  });
 });

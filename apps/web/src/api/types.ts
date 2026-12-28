@@ -209,6 +209,10 @@ export interface Branch {
   /** Eski sunucuda yoktur. */
   city?: string | null;
   district?: string | null;
+  /** Yalnız `summary=true` yanıtında ve satış görme yetkisinde; `null`: hiç satış yok. */
+  lastSaleAt?: string | null;
+  /** Yalnız `summary=true` yanıtında ve hesap sahibine; bütün şubelerde aynıdır. */
+  nextPaymentAt?: string | null;
   latitude: number | null;
   longitude: number | null;
   geofenceRadiusM: number | null;
