@@ -67,3 +67,20 @@ describe('elle yazılan miktar ve birim fiyat', () => {
     expect(parseNumber('1,500', 'ITEM')).toBe(1.5);
   });
 });
+
+describe('yapıştırılan değer tek sayı olmalı', () => {
+  it.each(['12 TL 50 TL', '10\n20', '1₺2', '1\t200', '12 50', '9'.repeat(350), '90071992547410'])('geçersiz para girişi %#', (text) => {
+    expect(readMoney(text)).toBeNull();
+    expect(readKurus(text)).toBeNull();
+    expect(channelKurus(text)).toBe('invalid');
+  });
+
+  it.each(['1 TL 2', '1\n2', '9'.repeat(350)])('geçersiz miktar girişi %#', (text) => {
+    expect(readQuantity(text)).toBeNull();
+  });
+
+  it('boşlukla doğru gruplanmış para ve miktarı korur', () => {
+    expect(readKurus('₺ 1\u00a0500,50 TL')).toBe(150050);
+    expect(readQuantity('1\u202f500,25')).toBe(1500.25);
+  });
+});

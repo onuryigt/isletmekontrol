@@ -10,7 +10,14 @@
  */
 import { t } from '../i18n';
 
-const clean = (text: string) => text.trim().replace(/\s|₺|TL/gi, '');
+function clean(text: string, money = false) {
+  if (/[\r\n\t\u2028\u2029]/.test(text)) return '';
+  let s = text.trim();
+  // Yapıştırılan iki tutar aradaki para birimi silinerek tek sayıya dönüşmemeli.
+  if (money) s = s.replace(/^(-?)(?:₺|TL) */i, '$1').replace(/(?:TL|₺)$/i, '').trim();
+  if (!/[ \u00a0\u202f]/.test(s)) return s;
+  return /^-?\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d+)?$/.test(s) ? s.replace(/[ \u00a0\u202f]/g, '') : '';
+}
 
 const COMMA = /^(\d+|\d{1,3}(?:\.\d{3})+),(\d+)$/;
 
@@ -19,16 +26,18 @@ function decimalOf(s: string, maxDecimals: number): number | null {
   const plain = comma ? `${comma[1].replace(/\./g, '')}.${comma[2]}` : s;
   const m = /^\d+(?:\.(\d+))?$/.exec(plain);
   if (!m || (m[1]?.length ?? 0) > maxDecimals) return null;
-  return Number(plain);
+  const n = Number(plain);
+  return Number.isFinite(n) ? n : null;
 }
 
 /** Para (TL), en çok iki ondalık; eksi okunur, işaretine çağıran karar verir. Boş ya da geçersizse null. */
 export function readMoney(text: string): number | null {
-  const s = clean(text);
+  const s = clean(text, true);
   const negative = s.startsWith('-');
   const body = negative ? s.slice(1) : s;
   const value = decimalOf(/^\d{1,3}(\.\d{3})+$/.test(body) ? body.replace(/\./g, '') : body, 2);
-  return value === null ? null : negative && value ? -value : value;
+  if (value === null || !Number.isSafeInteger(Math.round(value * 100))) return null;
+  return negative && value ? -value : value;
 }
 
 /** Para → kuruş; boş ya da geçersizse null. */
