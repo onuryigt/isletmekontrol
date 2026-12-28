@@ -29,6 +29,9 @@ it.each([
   const factory = new IDBFactory();
   const srv = offlineServer({ appliedOps: liste });
   const asil = srv.fetchImpl;
+  let gonderiliyor = false;
+  let devam!: () => void;
+  const bekleyenGonderim = new Promise<void>(resolve => { devam = resolve; });
   let yeniden = false;
   let kayip = false; let kapali = false; let kilit = 0; let degistir: ((t: Ticket) => Ticket) | null = null;
   srv.fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -43,6 +46,10 @@ it.each([
         const res = await asil(input, init);
         if (res.ok) yeniden = false;
         return res;
+      }
+      if (kapali && liste && !yenile) {
+        gonderiliyor = true;
+        await bekleyenGonderim;
       }
       if (kapali) return new Response(JSON.stringify({ message: 'x' }), { status: 502 });
       if (kayip) { await asil(input, init); srv.net.down = true; throw new TypeError('yanıt kayboldu'); }
@@ -130,14 +137,24 @@ it.each([
 
   // Başka kasanın ödemesi beklemeden görünür.
   if (!yenile) {
-    degistir = (t) => ({ ...t, version: t.version + 1, paidTotal: 1500, remaining: t.total - 1500 });
-    const simdi = kilit;
-    await waitFor(() => expect(kilit).toBeGreaterThan(simdi), { timeout: 30_000 });
-    await waitFor(() => expect(document.body.textContent).toMatch(/Ödenen/), uzun);
-    expect(toplam()).toContain('₺75,00');
-    expect(screen.getByLabelText('Ödenen')).toHaveTextContent('₺15,00');
-    expect(screen.getByLabelText('Kalan')).toHaveTextContent(liste ? '₺60,00' : 'Kalan —');
-    kontrolEt();
+    const bakiyeyiDogrula = () => {
+      expect(toplam()).toContain('₺75,00');
+      expect(screen.getByLabelText('Ödenen')).toHaveTextContent('₺15,00');
+      expect(screen.getByLabelText('Kalan')).toHaveTextContent(liste ? '₺60,00' : 'Kalan —');
+    };
+    try {
+      // Kuyruk yeniden gönderilirken kilit yanıtı gelebilir. Bakiye görünse de
+      // işlem sürerken yeni tahsilat başlatılamaz.
+      if (liste) await waitFor(() => expect(gonderiliyor).toBe(true), uzun);
+      degistir = (t) => ({ ...t, version: t.version + 1, paidTotal: 1500, remaining: t.total - 1500 });
+      const simdi = kilit;
+      await waitFor(() => expect(kilit).toBeGreaterThan(simdi), { timeout: 30_000 });
+      await waitFor(bakiyeyiDogrula, uzun);
+      if (liste) expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeDisabled();
+      else kontrolEt();
+    } finally { devam(); }
+    // Gönderim bitince aynı bakiye korunur. Nakit yalnız kesin tutarda açılır.
+    await waitFor(() => { bakiyeyiDogrula(); kontrolEt(); }, uzun);
     degistir = null;
   }
 
