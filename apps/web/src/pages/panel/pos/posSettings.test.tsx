@@ -181,7 +181,9 @@ describe('satış ekranı ayarları ve profiller', () => {
     await user.click(section.getByRole('button', { name: 'Sipariş türü 1 kaldır' }));
     expect(required).not.toBeChecked();
     expect(required).toBeDisabled();
+    expect(section.getByRole('alert')).toHaveTextContent(/aktarılmaz: Gel al/);
     await user.click(section.getByRole('button', { name: 'Vazgeç' }));
+    expect(section.queryByText(/aktarılmaz/)).toBeNull();
     expect(required).toBeChecked();
     expect(section.getByLabelText('Sipariş türü 1')).toHaveValue('Gel al');
   });

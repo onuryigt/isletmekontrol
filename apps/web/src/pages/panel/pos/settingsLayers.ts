@@ -62,7 +62,7 @@ export function withValidTip(layer: Layer, inherited: PosSettingsValues): Layer 
   return chosen == null || mobileTipValues({ ...inherited, ...layer }).includes(chosen) ? layer : dropKey(layer, 'mobileTipDefault');
 }
 
-const cleanOrderTypes = (names: string[]) => names.map(name => name.replace(/\s+/g, ' ').trim());
+export const cleanOrderTypes = (names: string[]) => names.map(name => name.replace(/\s+/g, ' ').trim());
 
 export function orderTypesProblem(names: string[] = []): string | null {
   const clean = cleanOrderTypes(names);
