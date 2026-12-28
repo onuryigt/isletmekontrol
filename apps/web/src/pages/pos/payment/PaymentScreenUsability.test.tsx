@@ -7,6 +7,7 @@ import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
+import { NumberPasteGuard } from '../../../components/NumberPasteGuard';
 import type { Ticket } from '../../../lib/pos';
 import { makeTheme } from '../../../theme';
 import { PaymentScreen } from './PaymentScreen';
@@ -60,6 +61,40 @@ async function menu() {
 }
 
 describe('Ödeme ekranı · seçim güvenliği', () => {
+  it.each([
+    ['2,50', '5,25', 525],
+    ['%10', 'Yok', 0],
+    ['boş', '%10', 750],
+  ] as const)('reddedilen bahşişten sonra %s yerine %s seçilene kadar ödeme yapmaz', async (before, after, expected) => {
+    const { actor, choose } = mount();
+    render(<NumberPasteGuard />);
+    const input = screen.getByLabelText('Serbest bahşiş');
+    const select = async (value: string) => {
+      if (value === '%10' || value === 'Yok') {
+        await actor.click(screen.getByRole('button', { name: value === 'Yok' ? 'Yok' : 'Yüzde 10 bahşiş' }));
+      } else if (value !== 'boş') {
+        await actor.click(input);
+        await actor.paste(value);
+      }
+    };
+    await select(before);
+    await actor.click(input);
+    await actor.paste('1\n200');
+    await actor.keyboard('{F9}{F8}{Enter}');
+    expect(choose).not.toHaveBeenCalled();
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.queryByText(/Kartta çekilecek/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Kredi kartı ile öde' })).toBeDisabled();
+    if (after === 'Yok') {
+      await actor.click(screen.getByRole('button', { name: 'Kişilere böl' }));
+      await actor.keyboard('{F9}');
+      expect(choose).not.toHaveBeenCalled();
+    }
+    await select(after);
+    await actor.keyboard('{F9}');
+    expect(choose).toHaveBeenCalledExactlyOnceWith(methods[1], { mode: 'FULL', amount: 7500 }, expected);
+  });
+
   it('nakit kapalıyken Enter kartı kendiliğinden seçmez', async () => {
     const { actor, choose } = mount(false, true);
     await actor.keyboard('{Enter}');

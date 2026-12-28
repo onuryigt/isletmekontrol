@@ -140,7 +140,7 @@ export function KgDialog({
             <Button aria-pressed={!amount} disabled={reading || busy} onClick={() => changeUnit(false)}>{t('Ağırlık', 'Weight')}</Button>
             <Button aria-pressed={amount} disabled={reading || busy || (rounded && !accept) || !item.price} onClick={() => changeUnit(true)}>{t('Tutardan hesapla', 'From amount')}</Button>
           </Stack>
-          <TextField
+          <TextField data-pos-decimal=""
             label={amount ? t('Hedef tutar (₺)', 'Target amount (₺)') : t('Miktar (kg)', 'Weight (kg)')}
             disabled={reading || !!warning || busy}
             value={text}
@@ -221,7 +221,7 @@ export function MultiplierDialog({ initial, onClose, onSubmit }: { initial?: str
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
             {t('Sonra dokunduğunuz ya da okuttuğunuz ürün bu adetle eklenir. Kg ürününde ondalık miktar (ör. 0,250) yazılabilir.', 'Applies to the next item. For kg enter a decimal (0,250).')}
           </Typography>
-          <TextField
+          <TextField data-pos-decimal=""
             label={t('Adet', 'Quantity')}
             value={text}
             onChange={(e) => setText(e.target.value)}

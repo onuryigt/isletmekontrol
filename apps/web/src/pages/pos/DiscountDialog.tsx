@@ -433,7 +433,7 @@ function KeypadEntry({ label, value, onChange, onKey, suffix, error, quick }: { 
   const ds = useDs();
   return (
     <Box>
-      <TextField
+      <TextField data-pos-decimal=""
         label={label}
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -621,7 +621,7 @@ export function PriceDialog({
         )}
         <Box sx={override ? twoCol : { display: 'grid', gap: 2 }}>
           <Box sx={{ minWidth: 0 }}>
-            <TextField
+            <TextField data-pos-decimal=""
               label={override ? 'Yeni birim fiyat' : 'Birim fiyat'}
               value={text}
               onChange={(e) => setText(e.target.value)}

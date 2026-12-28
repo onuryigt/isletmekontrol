@@ -260,6 +260,12 @@ describe('iyimser adisyon ve yardımcılar', () => {
     expect(vatOf(1500, 0)).toBe(0);
   });
 
+  it.each(['12 50', '1\n200', '1\t200', '12.5,0', '1₺2', '₺1 ₺200', '1.000', '9'.repeat(320), '90071992547409,92'])('bozuk veya sınırı aşan tutar kabul edilmez (%s)', (text) => {
+    expect(parseMoneyInput(text)).toBeNull();
+  });
+  it.each([['1 200,50 ₺', 120050], ['₺1\u00a0200.50', 120050], ['1\u202f200', 120000], ['12,', 1200], ['12.', 1200], ['12,50\r\n', 1250], ['90071992547409,91', Number.MAX_SAFE_INTEGER]] as const)('tek tutar kuruşuna kadar okunur (%s)', (text, cents) => {
+    expect(parseMoneyInput(text)).toBe(cents);
+  });
   it('para girişi Türkçe yazımı anlar', () => {
     expect(parseMoneyInput('200')).toBe(20_000);
     expect(parseMoneyInput('12,5')).toBe(1250);
