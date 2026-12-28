@@ -353,7 +353,8 @@ export function useTicket(
       if (cmd.type === 'REMOVE_LINE' && !mergedLine && isTmpLine(lineId) && (await rt.engine.cancelQueuedAdd(lineId))) return optimisticNow();
 
       let tid = idRef.current;
-      if (!tid) {
+      // Kimlik, açılış diske yazılmadan atanır. İkinci dokunuş da aynı yazmayı bekler.
+      if (!tid || openingRef.current) {
         // Hızlı satış: adisyon ilk komutla açılır (istemci kimliğiyle); art arda dokunuşta tek açılış.
         openingRef.current ??= (async () => {
           const open = await rt.newOpenEntry({}, offline);
