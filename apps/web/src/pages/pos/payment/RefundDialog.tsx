@@ -9,6 +9,7 @@ import { useState } from 'react';
 
 import { useDs } from '../../../design/ds';
 import { t as translate } from '../../../i18n';
+import { QTY_SCALE, toMilli } from '../../../lib/posPricing/money';
 import { fmtMoney } from '../../../lib/format';
 import type { Ticket, TicketLine } from '../../../lib/pos';
 import { qtyText } from '../ticketModel';
@@ -26,7 +27,7 @@ export interface RefundInput extends ReasonValue {
   restock: boolean;
 }
 
-const refundable = (l: TicketLine) => l.refundable ? (l.refundable.amount + l.refundable.service > 0 ? l.refundable.quantity : 0) : Math.max(0, l.quantity - (l.refundedQuantity ?? 0));
+const refundable = (l: TicketLine) => l.refundable ? (l.refundable.amount + l.refundable.service > 0 ? l.refundable.quantity : 0) : Math.max(0, toMilli(l.quantity) - toMilli(l.refundedQuantity ?? 0)) / QTY_SCALE;
 export const refundShare = (l: TicketLine, q: number, returned = 0) => {
   const net = Math.max(0, (l.treat ? 0 : (l.netAfterDiscounts ?? l.netTotal ?? l.displayTotal ?? l.total)) - returned);
   return lineSelectionAmount({ net, quantity: refundable(l), paid: false }, q);
@@ -48,6 +49,11 @@ export function RefundDialog({ loadPreview, ticket, reasons, hint, onSubmit, onC
   const returned = new Map<string, number>();
   for (const r of ticket.refunds ?? []) for (const l of r.lines) returned.set(l.lineId, (returned.get(l.lineId) ?? 0) + l.amount);
   // Hesap yenilenince seçim, kalemin yeni kalanını aşamaz.
+  function changeQuantity(id: string, next: number, max: number) {
+    // Sunucu en çok üç basamak kabul eder. Son eksiltmede bir kilodan az kalabilir.
+    const units = Math.max(0, Math.min(toMilli(next), toMilli(max)));
+    setSelection({ basis, qty: new Map(qty).set(id, units / QTY_SCALE) });
+  }
   const pickedOf = (l: TicketLine) => Math.min(qty.get(l.id) ?? 0, refundable(l));
   const share = (l: TicketLine) => refundShare(l, pickedOf(l), returned.get(l.id));
   // Servis payı sunucudan gelir. Kalan bütün kalemler seçilince iade tama döner.
@@ -151,7 +157,7 @@ export function RefundDialog({ loadPreview, ticket, reasons, hint, onSubmit, onC
                     )}
                   </Typography>
                 </Box>
-                <QtyStepper value={q} min={0} max={max} onChange={(n) => setSelection({ basis, qty: new Map(qty).set(l.id, n) })} label={`${l.name} iade adedi`} size={48} />
+                <QtyStepper value={q} min={0} max={max} onChange={(n) => changeQuantity(l.id, n, max)} label={`${l.name} iade adedi`} size={48} />
               </Stack>
             );
           })}

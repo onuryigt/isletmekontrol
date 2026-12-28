@@ -48,6 +48,13 @@ export function readQuote(raw: unknown, ticket: Ticket, picks?: Picked): Quote {
   return { amount, service, shares, parts };
 }
 
+// Adisyon bulunamadığında da 404 gelir. Yalnız bu isteğin yolu tanınmıyorsa eski hesabı kullan.
+function missingPreviewRoute(error: unknown, id: string) {
+  if (!(error instanceof ApiError) || error.status !== 404 || error.code) return false;
+  const route = '/pos/tickets/' + encodeURIComponent(id) + '/refund-preview';
+  return error.message === 'Cannot POST ' + route || error.message === 'Cannot POST /api' + route;
+}
+
 export function useRefundQuote(ticket: Ticket, picks: Picked | undefined, pending: boolean, load?: PosApi['refundPreview']) {
   const [attempt, retry] = useState(0);
   const enabled = !!load && !pending && (!picks || picks.length > 0);
@@ -64,7 +71,7 @@ export function useRefundQuote(ticket: Ticket, picks: Picked | undefined, pendin
         const raw = await request.load!(request.ticket.id, data);
         if (active) setResponse({ request, value: readQuote(raw, request.ticket, data.lines) });
       } catch (e) {
-        if (active) setResponse({ request, value: e instanceof ApiError && e.status === 404 ? 'legacy' : 'error' });
+        if (active) setResponse({ request, value: missingPreviewRoute(e, request.ticket.id) ? 'legacy' : 'error' });
       }
     };
     void fetchQuote();

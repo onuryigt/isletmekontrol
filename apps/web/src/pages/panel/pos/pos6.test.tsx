@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
+import { templateSchema } from '../../../lib/printRender/receipt-blocks';
 import type { MyAccess } from '../../../api/types';
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAccess, signedInRoutes } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
@@ -18,6 +19,59 @@ function panel(path: string, routes: Record<string, unknown>) {
     }
   });
 }
+
+function receiptOptions(kind: 'KITCHEN' | 'BILL', type: 'ITEMS' | 'TOTALS', initial: Record<string, string | boolean> = {}) {
+  const schema = templateSchema(kind);
+  const blocks = schema.defaults.filter(b => b.type === type).map(b => ({ ...b, options: { ...b.options, ...initial } }));
+  const saved = vi.fn(() => ({ ok: true }));
+  const preview = vi.fn(() => ({ text: 'Örnek çıktı' }));
+  panel(POS6_PATHS.templates + '/t', {
+    'GET /pos/receipt-templates/t': { id: 't', businessId: BUSINESS_ID, version: 7, name: 'Adisyon', kind, blocks, stationIds: [] },
+    'GET /pos/receipt-templates/t/versions': { versions: [] },
+    'GET /pos/receipt-templates/schema': schema,
+    'POST /pos/receipt-templates/preview': preview,
+    'PUT /pos/receipt-templates/t': saved,
+  });
+  return async (options: Record<string, string | boolean>) => {
+    const expected = [{ ...blocks[0], options: { ...blocks[0].options, ...options } }];
+    await waitFor(() => expect(preview).toHaveBeenCalledWith(expect.objectContaining({ body: expect.objectContaining({ kind, blocks: expected }) })));
+    fireEvent.click(screen.getByText('Kaydet'));
+    await waitFor(() => expect(saved).toHaveBeenCalledWith(expect.objectContaining({ body: expect.objectContaining({ version: 7, blocks: expected }) })));
+  };
+}
+
+it('mutfak fişi ikinci dili listeden seçer ve aynı ürünleri toplama seçimiyle kaydeder', async () => {
+  const check = receiptOptions('KITCHEN', 'ITEMS');
+  fireEvent.click(await screen.findByText('Biçim ve alanlar'));
+  const language = () => screen.getByRole('combobox', { name: 'Ürün adının ikinci dili' });
+  expect(language()).toHaveTextContent('Kapalı');
+  fireEvent.mouseDown(language());
+  fireEvent.click(await screen.findByRole('option', { name: 'Almanca' }));
+  await waitFor(() => expect(language()).toHaveTextContent('Almanca'));
+  fireEvent.click(screen.getByLabelText('Aynı ürünleri topla'));
+  await check({ secondLanguage: 'de', mergeSame: true });
+});
+
+it('mutfak fişi kayıtlı ikinci dili kapatırken diğer seçimi korur', async () => {
+  const check = receiptOptions('KITCHEN', 'ITEMS', { secondLanguage: 'fr', mergeSame: true });
+  fireEvent.click(await screen.findByText('Biçim ve alanlar'));
+  const language = screen.getByRole('combobox', { name: 'Ürün adının ikinci dili' });
+  expect(language).toHaveTextContent('Fransızca');
+  fireEvent.mouseDown(language);
+  fireEvent.click(await screen.findByRole('option', { name: 'Kapalı' }));
+  expect(language).toHaveTextContent('Kapalı');
+  await check({ secondLanguage: '', mergeSame: true });
+});
+
+it('hesap fişi bahşiş ve kişi başı tutar koşullarını açıklar ve iki seçimi birlikte saklar', async () => {
+  const check = receiptOptions('BILL', 'TOTALS');
+  fireEvent.click(await screen.findByText('Biçim ve alanlar'));
+  expect(screen.getByLabelText('Bahşiş önerisi yaz')).toHaveAccessibleDescription(/Yalnız ödeme alınmadan/);
+  expect(screen.getByLabelText('Kişi başı tutarı yaz')).toHaveAccessibleDescription(/Kişi sayısı 2 ve üstü/);
+  fireEvent.click(screen.getByLabelText('Bahşiş önerisi yaz'));
+  fireEvent.click(screen.getByLabelText('Kişi başı tutarı yaz'));
+  await check({ tipSuggestions: true, perPerson: true });
+});
 
 it('şablon bloğu kapatılınca ön izleme aynı taslağı alır, kaydet sürümle gider', async () => {
   const block = { type: 'TITLE', enabled: true, options: {}, align: 'left', font: 'A', size: 12, spaceAfter: 'NONE' };
