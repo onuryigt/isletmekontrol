@@ -275,10 +275,20 @@ export function PaymentScreen(p: PaymentScreenProps) {
     const group = tipGroup.current;
     const buttons = paymentButtons.current;
     if (!panel || !group || !buttons) return;
-    const bottom = group.getBoundingClientRect().bottom;
-    const top = buttons.getBoundingClientRect().top;
-    if (bottom > top) panel.scrollTop += Math.ceil(bottom - top);
-  }, [tipPct, tipText, keyboardOpen]);
+    const reveal = () => {
+      const bottom = group.getBoundingClientRect().bottom;
+      const edge = Math.min(buttons.getBoundingClientRect().top, panel.getBoundingClientRect().bottom);
+      if (bottom > edge) panel.scrollTop += Math.ceil(bottom - edge);
+    };
+    reveal();
+    // Ekran döndüğünde yöntemler ve bahşiş seçenekleri farklı satırlara geçebilir.
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(panel);
+    observer.observe(group);
+    observer.observe(buttons);
+    return () => observer.disconnect();
+  }, [tipPct, tipText, keyboardOpen, showDetails, p.open]);
 
   const primaryMethod = methods[0];
   const { direct, more } = splitDirect(methods);

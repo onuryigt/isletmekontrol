@@ -202,6 +202,38 @@ it('kişi değiştirmek reddedilen bahşiş girişinin ödeme engelini kaldırma
   expect(screen.getByLabelText('Serbest bahşiş')).toHaveAttribute('aria-invalid', 'true');
 });
 
+it('bahşiş seçilince ve panel daralınca yalnız örtülen kısmı kaydırır, seçim kalkınca durur', async () => {
+  const { actor, choose } = mount();
+  const tips = screen.getByRole('group', { name: 'Bahşiş' });
+  const buttons = screen.getByRole('group', { name: 'Ödeme yöntemleri' });
+  const panel = buttons.parentElement!.parentElement!;
+  let resize = () => {};
+  const disconnect = vi.fn();
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(private callback: () => void) {}
+    observe(element: Element) { if (element === panel) resize = this.callback; }
+    disconnect = disconnect;
+    unobserve() {}
+  });
+  try {
+    vi.spyOn(panel, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 600, 720));
+    vi.spyOn(tips, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 480 - panel.scrollTop, 400, 120));
+    const area = vi.spyOn(buttons, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 580.5, 400, 100));
+    await actor.click(screen.getByRole('button', { name: 'Yüzde 10 bahşiş' }));
+    expect(panel.scrollTop).toBe(20);
+    area.mockReturnValue(new DOMRect(0, 521, 400, 160));
+    resize();
+    expect(panel.scrollTop).toBe(79);
+    resize();
+    expect(panel.scrollTop).toBe(79);
+    await actor.click(screen.getByRole('button', { name: 'Yok' }));
+    expect(disconnect).toHaveBeenCalled();
+    expect(choose).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 describe('Bahşişi desteklemeyen yöntemler', () => {
   async function withTip() {
     const test = mount();
