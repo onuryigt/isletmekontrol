@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { errorText, ErrorAlert, Loading } from '../../../components/common';
 import { saveBlob } from '../../../lib/download';
 import { numberFormat, t as translate, tx } from '../../../i18n';
-import { fmtMoney, fmtPct } from '../../../lib/format';
+import { fmtDate, fmtMoney, fmtPct } from '../../../lib/format';
 import { useSession } from '../../../lib/session';
 import { BranchPicker, NoUnits, usePosBranch } from '../../panel/pos/common';
 import { CallerDevices } from './CallerDevices';
@@ -109,6 +109,7 @@ export function OrdersPanel({ api, download }: { api: Client; download?: (from: 
   const { data: b, error, tabs, list, order } = useBoard(api, false, undefined, false, invalid ? undefined : period);
   const { from, to } = period ?? b?.reportRange ?? { from: '', to: '' };
   const ready = !invalid && !error && b?.reportRange?.from === from && b.reportRange.to === to;
+  const rangeLabel = from === to ? fmtDate(from) : `${fmtDate(from)} – ${fmtDate(to)}`;
   function changeRange(range: { from: string; to: string }) {
     setExportError('');
     setPeriod(range);
@@ -123,7 +124,7 @@ export function OrdersPanel({ api, download }: { api: Client; download?: (from: 
     <div className="row spread"><h2>{translate('Bugün ve açık siparişler')}</h2><a href="/satis/paket">{translate('Paket servise git')}</a></div>
     {error && <p role="alert">{error}</p>}{tabs}
     {b && <div className="layout" data-tour="c-paket-siparis-liste">{list}<div className="card stack">{order ? <Detail o={order} b={b} /> : <p>{translate('Ayrıntılar için sipariş seçin.')}</p>}</div></div>}
-    <section className="row" aria-label={translate('Kanal raporu tarih aralığı')} data-tour="c-paket-kanal-rapor">
+    <section className="row p7-admin__dates" aria-label={translate('Kanal raporu tarih aralığı')} data-tour="c-paket-kanal-rapor">
       <label>{translate('Başlangıç')} <input type="date" value={from} max={to} onChange={e => changeRange({ from: e.target.value, to })} /></label>
       <label>{translate('Bitiş')} <input type="date" value={to} min={from} onChange={e => changeRange({ from, to: e.target.value })} /></label>
       <button disabled={!download || !ready} onClick={() => void exportReport()}>{translate('Kanal raporunu CSV indir')}</button>
@@ -134,14 +135,16 @@ export function OrdersPanel({ api, download }: { api: Client; download?: (from: 
       ? <p role="status">{translate('Seçilen tarih aralığı yükleniyor…')}</p>
       : <p role="alert">{translate('Raporun tarih aralığı doğrulanamadı.')}</p>)}
     {b && ready && <>
-      <h2>{translate('Teslim edilen siparişler')} · {from} – {to}</h2>
+      <h2>{translate('Teslim edilen siparişler')} · {rangeLabel}</h2>
       <div className="grid">{b.closing?.payments.map(r => <div key={r.paymentChannel} className="card">{translate(payments[r.paymentChannel] ?? r.paymentChannel)}<p className="amount">{fmtMoney(r.total)}</p></div>)}
       </div>
-      <section className="card stack scroll"><h2>{translate('Kanal performansı')} · {from} – {to}</h2>
+      <section className="card stack"><h2>{translate('Kanal performansı')} · {rangeLabel}</h2>
         <p className="hint">{translate('Sipariş payı, seçilen tarihlerde oluşturulan tüm siparişlere göre hesaplanır. Brüt ciro yalnızca teslim edilen siparişleri kapsar. İadeler düşülmemiştir. Bu rapor platform ödemesini doğrulamaz.')}</p>
-        <table><thead><tr>{[translate('Kanal'), translate('Adet'), translate('Sipariş payı'), translate('İade öncesi brüt ciro'), translate('Tahmini komisyon'), translate('Tahmini net ciro'), translate('Tahmini kâr'), translate('Kabul (sn)'), translate('Ret'), translate('İptal|sayı'), translate('İptal oranı')].map(t => <th key={t}>{t}</th>)}</tr></thead>
-          <tbody>{b.channels?.map(c => <tr key={c.channel}><td>{translate(b.labels[c.channel])}</td><td>{c.count}</td><td>{fmtPct(c.shareBp / 100, 2)}</td><td>{fmtMoney(c.gross)}</td><td>{fmtMoney(c.commission)}</td><td>{fmtMoney(c.net)}</td><td>{c.profit == null ? translate('Maliyet eksik') : fmtMoney(c.profit)}</td><td>{c.acceptSeconds ?? '—'}</td><td>{c.rejected}</td><td>{c.cancelled}</td><td>{fmtPct(c.cancelBp / 100, 2)}</td></tr>)}</tbody>
-        </table>
+        <div className="scroll" role="region" aria-label={translate('Kanal performansı')} tabIndex={0}>
+          <table><thead><tr>{[translate('Kanal'), translate('Adet'), translate('Sipariş payı'), translate('İade öncesi brüt ciro'), translate('Tahmini komisyon'), translate('Tahmini net ciro'), translate('Tahmini kâr'), translate('Kabul (sn)'), translate('Ret'), translate('İptal|sayı'), translate('İptal oranı')].map(t => <th key={t}>{t}</th>)}</tr></thead>
+            <tbody>{b.channels?.map(c => <tr key={c.channel}><td>{translate(b.labels[c.channel])}</td><td>{c.count}</td><td>{fmtPct(c.shareBp / 100, 2)}</td><td>{fmtMoney(c.gross)}</td><td>{fmtMoney(c.commission)}</td><td>{fmtMoney(c.net)}</td><td>{c.profit == null ? translate('Maliyet eksik') : fmtMoney(c.profit)}</td><td>{c.acceptSeconds ?? '—'}</td><td>{c.rejected}</td><td>{c.cancelled}</td><td>{fmtPct(c.cancelBp / 100, 2)}</td></tr>)}</tbody>
+          </table>
+        </div>
         <small>{translate('Tahmini net ciro için brüt cirodan kanal komisyonu düşülür. Tahmini kâr için ayrıca KDV ve reçete maliyeti düşülür.')}</small>
         {b.channels?.map(c => Object.entries(c.reasons).map(([key, n]) => <p key={c.channel + key}>{translate(b.labels[c.channel])} · {key.replace(/^\w+/, s => translate(statuses[s]))} × {n}</p>))}
       </section>

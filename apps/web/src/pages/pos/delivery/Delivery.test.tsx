@@ -189,6 +189,11 @@ describe('Paket panosu', () => {
     render(<OrdersPanel api={api.delivery} download={download} />);
     const dates = await screen.findAllByLabelText(/Başlangıç|Bitiş/);
     expect(dates[0]).toHaveValue('2027-01-10');
+    expect(screen.getByRole('heading', { name: 'Kanal performansı · 10 Oca 2027' })).toBeVisible();
+    const report = screen.getByRole('region', { name: 'Kanal performansı' });
+    expect(within(report).getByRole('table')).toBeVisible();
+    expect(report).toHaveAttribute('tabindex', '0');
+    expect(report).not.toContainElement(screen.getByText(/Bu rapor platform ödemesini doğrulamaz/));
     expect(get.mock.calls[0][0]).not.toContain('from=');
     fireEvent.change(dates[0], { target: { value: '2027-01-01' } });
     fireEvent.change(dates[1], { target: { value: '2027-01-03' } });
@@ -198,7 +203,7 @@ describe('Paket panosu', () => {
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(get).toHaveBeenLastCalledWith(expect.stringContaining('from=2027-01-01&to=2027-01-03'));
     await act(async () => finish({ ...data, reportRange: { from: '2027-01-01', to: '2027-01-03' } }));
-    expect(await screen.findByText(/Kanal performansı · 2027-01-01 – 2027-01-03/)).toBeInTheDocument();
+    expect(await screen.findByText(/Kanal performansı · 1 Oca 2027 – 3 Oca 2027/)).toBeInTheDocument();
     fireEvent.click(button);
     await waitFor(() => expect(download).toHaveBeenCalledWith('2027-01-01', '2027-01-03'));
   });
