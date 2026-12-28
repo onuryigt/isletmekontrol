@@ -379,7 +379,7 @@ function GroupsTab({ menu }: { menu: MenuAdmin }) {
         </Stack>
       }
     >
-      {fromStock && <StockOptionDialog menu={menu} groups={all} onClose={() => setFromStock(false)} />}
+      {fromStock && <StockOptionDialog menu={menu} groups={all} canRemove={bulkMax > 0} onClose={() => setFromStock(false)} />}
       <ErrorAlert error={q.error ?? reorder.error ?? archive.error} onRetry={q.isError ? () => q.refetch() : undefined} />
       {notice && (
         <Alert severity="success" onClose={() => setNotice('')} sx={{ mb: 2 }} role="status">

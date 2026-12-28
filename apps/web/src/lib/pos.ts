@@ -447,6 +447,8 @@ export interface StockOptionResult {
   linked: number;
   /** Reçetesi olmadığı için açılan menü reçetesi sayısı. */
   recipesCreated: number;
+  /** Seçeneği kaybeden ürün sayısı (`removeItemIds`). */
+  removed?: number;
 }
 
 /** PUT /pos/menu/items/:id/option-groups gövdesindeki koşul. */

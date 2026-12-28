@@ -356,3 +356,84 @@ describe('seçim gruplarını topluca düzenleme', () => {
     expect(screen.queryByRole('button', { name: 'Seç' })).toBeNull();
   });
 });
+
+describe('stok seçeneğini ürünlerden kaldırma', () => {
+  const OPTIONS = `/panel/satis-ekrani/secenekler?isletme=${BUSINESS_ID}`;
+  const lookup = {
+    items: [{ id: 'st-c', name: 'Cheddar', unitId: 'u-g', displayUnitId: 'u-g', family: 'MASS', categoryName: null, lastPrice: null }],
+    units: [{ id: 'u-g', name: 'Gram', abbreviation: 'g', family: 'MASS', factor: 1 }],
+  };
+  const extras = { ...group(SUT, 'Ekstralar'), options: [{ id: 'o1', name: 'Cheddar', priceDelta: 1500, isDefault: false, active: true }], items: [{ id: LATTE, name: 'Latte' }] };
+  const open = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(await screen.findByRole('button', { name: 'Stok kartından ekle' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Stok kartından seçenek ekle' }));
+    await user.click(await dialog.findByLabelText(/Stok kartı/));
+    await user.click(await screen.findByRole('option', { name: /Cheddar/ }));
+    return dialog;
+  };
+
+  it('yalnız kaldırmada miktar istemez; grubun ürünleri arasından seçilir', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(OPTIONS, {
+      ...signedIn,
+      routes: routes({ 'GET /pos/option-groups': { bulkMax: 200, groups: [extras] }, 'GET /stock/products/lookup': lookup, 'POST /pos/option-groups/from-stock': reply(201, { groupId: SUT, optionId: 'o1', saleKey: 'k', items: 0, linked: 0, recipesCreated: 0, added: 0, removed: 1 }) }),
+    });
+    const dialog = await open(user);
+    await user.click(dialog.getByLabelText('Kaldırılacak ürünler'));
+    expect(screen.queryByRole('option', { name: 'Filtre kahve' })).toBeNull();
+    await user.click(await screen.findByRole('option', { name: 'Latte' }));
+    await user.keyboard('{Escape}');
+    await user.click(dialog.getByRole('button', { name: 'Uygula' }));
+    await waitFor(() => expect(api.find('POST', '/pos/option-groups/from-stock')).toHaveLength(1));
+    expect(api.find('POST', '/pos/option-groups/from-stock')[0].body).toMatchObject({ groupName: 'Ekstralar', itemIds: [], removeItemIds: [LATTE] });
+    expect(await dialog.findByText('"Cheddar" 1 üründen kaldırıldı.')).toBeInTheDocument();
+  });
+
+  it('eski sunucuda ya da grupta o seçenek yokken kaldırma alanı görünmez', async () => {
+    const user = userEvent.setup();
+    const first = renderApp(OPTIONS, { ...signedIn, routes: routes({ 'GET /pos/option-groups': { groups: [extras] }, 'GET /stock/products/lookup': lookup }) });
+    expect((await open(user)).queryByLabelText('Kaldırılacak ürünler')).toBeNull();
+    first.unmount();
+    renderApp(OPTIONS, { ...signedIn, routes: routes({ 'GET /pos/option-groups': { bulkMax: 200, groups: [{ ...extras, options: [] }] }, 'GET /stock/products/lookup': lookup }) });
+    expect((await open(user)).queryByLabelText('Kaldırılacak ürünler')).toBeNull();
+  });
+});
+
+describe('terazi dosyası', () => {
+  const kg = () => menu({ items: [item({ saleUnit: 'KG', name: 'Beyaz peynir' })] });
+  const list = {
+    branchId: BRANCH_ID, branchName: 'Kadıköy', prefix: '27',
+    items: [{ itemId: LATTE, code: '00012', name: 'Beyaz peynir', pricePerKg: 45_000 }],
+    skipped: [{ itemId: FILTRE, name: 'Lor', reason: 'CODE_TAKEN', takenBy: 'Beyaz peynir' }, { itemId: MODA, name: 'Zeytin', reason: 'NO_CODE', takenBy: null }],
+  };
+
+  it('dosyaya girecek ve giremeyen ürünleri gösterir; seçilen şube ve önekle indirir', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(PATH, { ...signedIn, routes: routes({ 'GET /pos/menu/scale-export': list }, kg()) });
+    await user.click(await screen.findByRole('button', { name: 'Terazi dosyası' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Terazi dosyası' }));
+    expect(await dialog.findByText('1 ürün dosyaya girer.')).toBeInTheDocument();
+    expect(dialog.getByRole('row', { name: '00012 Beyaz peynir ₺450,00' })).toBeInTheDocument();
+    expect(dialog.getByText('2 ürün dosyaya giremiyor')).toBeInTheDocument();
+    expect(dialog.getByText('Lor: kodu kasada "Beyaz peynir" ürününü buluyor.')).toBeInTheDocument();
+    expect(dialog.getByText('Zeytin: 1-5 haneli sayısal kısa kodu yok.')).toBeInTheDocument();
+    await choose(user, dialog, 'Şube', 'Moda');
+    await choose(user, dialog, 'Terazi etiketi', '28 · tutar');
+    expect(dialog.getByText('Tutar basan etikete en çok 999,99 TL sığar.')).toBeInTheDocument();
+    await waitFor(() => expect(api.find('GET', '/pos/menu/scale-export').at(-1)!.query.get('prefix')).toBe('28'));
+    await user.click(await dialog.findByRole('button', { name: 'CSV indir' }));
+    await waitFor(() => expect(api.find('GET', '/pos/menu/scale-export').at(-1)!.query.get('format')).toBe('csv'));
+    const q = api.find('GET', '/pos/menu/scale-export').at(-1)!.query;
+    expect([q.get('branchId'), q.get('prefix')]).toEqual([MODA, '28']);
+  });
+
+  it('kilogramla satılan ürün ya da sunucu desteği yoksa düğme görünmez', async () => {
+    const first = renderApp(PATH, { ...signedIn, routes: routes() });
+    expect(await screen.findByRole('button', { name: 'Seç' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Terazi dosyası' })).toBeNull();
+    first.unmount();
+    renderApp(PATH, { ...signedIn, routes: routes({}, { ...kg(), bulkMax: undefined }) });
+    expect(await screen.findByRole('button', { name: 'Seç' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Terazi dosyası' })).toBeNull();
+  });
+});
