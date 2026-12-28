@@ -2614,6 +2614,7 @@ export interface BonusReward {
 }
 
 export interface BonusPlan {
+  businessToday?: string;
   id: string;
   businessId: string;
   businessName: string;
@@ -2743,6 +2744,7 @@ export interface MyBonusPeriod {
 }
 
 export interface MyBonusPlan {
+  businessToday?: string;
   id: string;
   name: string;
   kind: BonusPlanKind;

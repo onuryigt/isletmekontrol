@@ -160,7 +160,7 @@ function WasteDialog({ scope, selectedWarehouse, onClose }: { selectedWarehouse?
   return (
     <Dialog open onClose={save.isPending ? undefined : close} maxWidth="lg" fullWidth>
       <DialogTitle>{t('Zayi kaydı')}</DialogTitle>
-      <DialogContent>
+      <DialogContent inert={save.isPending} sx={{ '&&': { pt: 1.5 } }}>
         {photoWarning ? (
           <Alert severity="warning">{photoWarning}</Alert>
         ) : (
