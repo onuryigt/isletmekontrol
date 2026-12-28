@@ -462,6 +462,11 @@ describe('ana kasanın sonradan doğruladığı kısmi kart çekimi', () => {
           createdAt: at, kind: 'COMMAND', origin: { terminalId, deviceTime: at }, cmd }, 'result');
       };
       expect(await send()).toBe(false);
+      ticket.remaining = 7000;
+      expect(await rt.inspectPaymentReview(row, 'm1')).toBe('unknown');
+      expect(await rt.printReviews.pendingAmount('ana', 't1')).toBe(6000);
+      expect(rt.engine.knownTicket('t1')).toBeFalsy();
+      ticket.remaining = 6000;
       expect(await rt.inspectPaymentReview(row, 'm1')).toBe('recorded');
       await rt.printReviews.remove('ana', opId, row);
       expect(await send({ paymentId: 'p2' })).toBe(false);
