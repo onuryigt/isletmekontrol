@@ -2,6 +2,23 @@ import type { PosLanguage } from '../../lib/posFloor';
 
 // Aynı eylem bütün ekranlarda aynı karşılığı kullanır. Sıra nl, ru, uz, pl, ro, sr.
 const words: Record<string, [string, string, string, string, string, string]> = {
+  "Waste recorded": ["Derving geregistreerd", "Списание зарегистрировано", "Chiqit qayd etildi", "Zapisano stratę", "Pierdere înregistrată", "Otpis evidentiran"],
+  "Waste reversed": ["Derving teruggedraaid", "Списание отменено", "Chiqit bekor qilindi", "Cofnięto stratę", "Pierdere anulată", "Otpis poništen"],
+  "Up to 40 rows per entry.": ["Maximaal 40 regels per registratie.", "До 40 строк в одной записи.", "Bir qaydda 40 tagacha qator.", "Maksymalnie 40 wierszy na wpis.", "Cel mult 40 de rânduri pe înregistrare.", "Najviše 40 stavki po zapisu."],
+  "Record waste": ["Derving registreren", "Оформить списание", "Chiqitni qayd etish", "Zapisz stratę", "Înregistrează pierderea", "Evidentiraj otpis"],
+  "Deducted from stock. No sale or kitchen order.": ["Van de voorraad af. Geen verkoop of keukenbon.", "Спишется со склада без продажи и заказа на кухню.", "Ombordan ayriladi. Savdo va oshxona buyurtmasi yaratilmaydi.", "Zmniejsza stan magazynu bez sprzedaży i zlecenia do kuchni.", "Se scade din stoc fără vânzare sau comandă la bucătărie.", "Skida se sa zaliha bez prodaje i naloga kuhinji."],
+  "Loading\u2026": ["Laden…", "Загрузка…", "Yuklanmoqda…", "Wczytywanie…", "Se încarcă…", "Učitavanje…"],
+  "Check the previous entry.": ["Controleer de vorige registratie.", "Проверьте предыдущую запись.", "Avvalgi qaydni tekshiring.", "Sprawdź poprzedni wpis.", "Verifică înregistrarea anterioară.", "Proverite prethodni zapis."],
+  "No products found.": ["Geen producten gevonden.", "Товары не найдены.", "Mahsulot topilmadi.", "Nie znaleziono produktów.", "Nu s-au găsit produse.", "Nema proizvoda."],
+  "Show more": ["Meer tonen", "Показать ещё", "Ko‘proq ko‘rsatish", "Pokaż więcej", "Arată mai mult", "Prikaži više"],
+  "Undo by": ["Ongedaan maken tot", "Отмена до", "Bekor qilish muddati", "Cofnij do", "Anulare până la", "Poništi do"],
+  "Check reversal": ["Terugboeking controleren", "Проверить отмену", "Bekor qilishni tekshirish", "Sprawdź cofnięcie", "Verifică anularea", "Proveri poništenje"],
+  "Confirm reversal": ["Terugboeking bevestigen", "Подтвердить отмену", "Bekor qilishni tasdiqlash", "Potwierdź cofnięcie", "Confirmă anularea", "Potvrdi poništenje"],
+  "Undo": ["Ongedaan maken", "Отменить", "Bekor qilish", "Cofnij", "Anulează", "Poništi"],
+  "Select reason": ["Reden kiezen", "Выбрать причину", "Sababni tanlash", "Wybierz powód", "Alege motivul", "Izaberi razlog"],
+  "Unit price (TL)": ["Stukprijs (TL)", "Цена за единицу (TL)", "Birlik narxi (TL)", "Cena jednostkowa (TL)", "Preț unitar (TL)", "Jedinična cena (TL)"],
+  "Continue": ["Doorgaan", "Продолжить", "Davom etish", "Dalej", "Continuă", "Nastavi"],
+  "Waste reason": ["Reden voor derving", "Причина списания", "Chiqit sababi", "Powód straty", "Motivul pierderii", "Razlog otpisa"],
   "Order types require a newer main register. Reconnect or update it.": ["Besteltypen vereisen een nieuwere hoofdkassa. Herstel de verbinding of werk de kassa bij.","Для типов заказа нужна новая версия главной кассы. Восстановите связь или обновите кассу.","Buyurtma turlari uchun asosiy kassani yangilang yoki aloqani tiklang.","Typy zamówień wymagają nowszej kasy głównej. Przywróć połączenie lub zaktualizuj kasę.","Tipurile de comenzi necesită o casă principală mai nouă. Reconectează-te sau actualizeaz-o.","Za vrste porudžbina potrebna je novija glavna kasa. Povežite se ponovo ili je ažurirajte."],
   "Check the order type settings.": ["Controleer de instellingen voor besteltypen.","Проверьте настройки типов заказа.","Buyurtma turi sozlamalarini tekshiring.","Sprawdź ustawienia typu zamówienia.","Verifică setările tipului de comandă.","Proverite podešavanja vrste porudžbine."],
   "Order type": ["Besteltype","Тип заказа","Buyurtma turi","Typ zamówienia","Tipul comenzii","Vrsta porudžbine"],

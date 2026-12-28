@@ -37,6 +37,14 @@ const TERMINAL_MENU = '/pos/menu/terminal?areaPrices=1&typePrices=1';
 
 const NO_ACCOUNT = { account: false } as const;
 
+export interface WasteBody {
+  clientOpId: string;
+  items: (import('../../lib/pos').UnitSelection & { menuItemId: string; quantity: number; unitPrice?: number })[];
+  reason?: string;
+  reasonNote: string | null;
+}
+export interface WasteReceipt { ticketId: string; number: number; amount: number; count: number; undoUntil: string; duplicate: boolean }
+
 export interface PosApiDeps {
   fetchImpl?: typeof fetch;
   getDeviceToken(): string | null;
@@ -186,6 +194,10 @@ export function createPosApi(deps: PosApiDeps) {
     receipt: (id: string) => api.get<ReceiptDetail>(`/pos/receipts/${encodeURIComponent(id)}`, staff()),
     // ---- POS-4 ----
     /** Sebepler, indirim türleri, politika, onay kuralları ve kişinin yetki bayrakları. */
+    waste: (body: WasteBody, approval?: { membershipId: string; pin: string }) =>
+      api.post<WasteReceipt>('/pos/waste', { ...body, approval }, staff()),
+    undoWaste: (ticketId: string, clientOpId: string) =>
+      api.post<{ ticketId: string; duplicate: boolean }>('/pos/waste/' + encodeURIComponent(ticketId) + '/undo', { clientOpId }, staff()),
     ops: () => api.get<TerminalOps>('/pos/terminal/ops', staff()),
     /** İşlemi onaylayabilecek kişiler (PIN'i olan, POS_APPROVE ve işlemin yetkisi olan). */
     approvers: (action: ApprovalAction | 'PAYMENT_ABANDONED' | 'CHARGE_RECORD') => api.get<Approver[]>(`/pos/terminal/approvers?action=${encodeURIComponent(action)}`, staff()),

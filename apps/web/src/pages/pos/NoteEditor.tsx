@@ -34,6 +34,7 @@ export function NoteField({
   value,
   onChange,
   presets,
+  placeholder = "Mutfağa not (ör. az tuzlu)",
   autoFocus,
   disabled = false,
   onSubmit,
@@ -41,6 +42,7 @@ export function NoteField({
   value: string;
   onChange(v: string): void;
   presets: { id: string; text: string }[];
+  placeholder?: string;
   autoFocus?: boolean;
   disabled?: boolean;
   /** Metin kutusunda Enter. */
@@ -104,7 +106,7 @@ export function NoteField({
             e.stopPropagation();
             if (!disabled) onSubmit();
           }}
-          placeholder="Mutfağa not (ör. az tuzlu)"
+          placeholder={placeholder}
           autoComplete="off"
           helperText={`${value.length}/${NOTE_MAX}`}
           slotProps={{ htmlInput: { 'aria-label': 'Kalem notu', maxLength: NOTE_MAX, enterKeyHint: 'done' }, input: { sx: { minHeight: 48 } }, formHelperText: { sx: { textAlign: 'right', mr: 0 } } }}

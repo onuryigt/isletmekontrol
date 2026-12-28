@@ -171,6 +171,35 @@ describe('PIN ekranı (D1-11)', () => {
 });
 
 describe('⋮ menü ve durum (D1-3, D1-15)', () => {
+  it.each([false, true])('kasa menüsünden zayi kaydı açar, satış adisyonu oluşturmaz (oturum kesildi: %s)', async expired => {
+    const s = server();
+    const ops = opsOf({ waste: true });
+    ops.reasons.WASTE = [{ name: 'Döküldü', needsNote: false }];
+    const post = vi.fn((_request: FakeRequest) => expired
+      ? reply(401, { statusCode: 401, code: 'POS_SESSION_REQUIRED', message: 'Oturum sona erdi' })
+      : ({ ticketId: 't', number: 42, amount: 1500, count: 1, duplicate: false,
+      undoUntil: new Date(Date.now() + 1800000).toISOString() }));
+    renderPos({ ...s.routes, 'GET /pos/terminal/ops': ops, 'POST /pos/waste': post });
+    await userEvent.click(await screen.findByRole('button', { name: 'Diğer işlemler' }));
+    await userEvent.click(await screen.findByText('Zayi kaydı'));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Zayi kaydı' }));
+    await userEvent.click(await dialog.findByText('Çay'));
+    await userEvent.click(await screen.findByRole('button', { name: /^Ekle/ }));
+    await userEvent.click(await dialog.findByText('Sebep seç (1)'));
+    await userEvent.click(await screen.findByText('Döküldü'));
+    await userEvent.click(screen.getByText('Zayi kaydet'));
+    if (expired) {
+      await screen.findByRole('heading', { name: 'Kim satış yapıyor?' });
+      expect(sessionStorage.getItem(POS_SESSION_KEY)).toBeNull();
+      const saved = JSON.parse(sessionStorage.getItem('pos:waste:' + terminal.id + ':' + session.staff.membershipId) ?? '{}');
+      expect(saved.pending.clientOpId).toEqual(expect.any(String));
+      expect(saved.pending.clientOpId).toBe(post.mock.calls[0][0].body.clientOpId);
+    } else await dialog.findByText(/Zayi kaydedildi/);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post.mock.calls[0][0].body).toMatchObject({ items: [{ menuItemId: ITEM_CAY, quantity: 1 }], reason: 'Döküldü' });
+    expect(s.commands).toHaveLength(0);
+  });
+
   it('yetkiyle süzülür; Esc kapatır ve odak düğmeye döner; Panele dön', async () => {
     renderPos({ ...server().routes, 'GET /pos/terminal/ops': opsOf({ viewClosedTickets: true, viewPastTickets: true }) });
     const more = await screen.findByRole('button', { name: 'Diğer işlemler' });
