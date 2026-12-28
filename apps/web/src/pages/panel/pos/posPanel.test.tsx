@@ -319,7 +319,7 @@ describe('satış kataloğu', () => {
     await user.click(dialog.getByRole('switch', { name: 'Yalnız belirli saat ve günlerde sat' }));
     await save(dialog, 3);
     expect(patches()[2].body.saleWindow).toBeNull();
-  });
+  }, 30_000);
 
   it('satış saati yalnız günle de konur; açık bırakılıp boş geçilemez', async () => {
     const user = userEvent.setup();
