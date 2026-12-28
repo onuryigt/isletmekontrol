@@ -97,3 +97,5 @@
 20270301281100_odeme_notu 384ebb4e9d4efa998fcf37725f36718e03577c601fae4b258b863981d013c1a3
 # Ürünün ek alanları: iki yeni tablo; eski sürüm okumaz.
 20270301281200_urun_ozel_alanlari 950ba765ea6020f27b7efa463e5a53e1616517a32e9ec0950a23e32b7e7e8bc1
+# Hesap adını işletme adıyla eşitler: yalnız veri; eski sürüm aynı sütunu okur.
+20270301281300_hesap_adi_esitle b4a560f7c1636f5d42b47fb38541ef2f5131b596c62324d89c3be4293f7538bb

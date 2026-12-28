@@ -4,6 +4,7 @@ import { Access } from '../access/access';
 import { afterBranchAdded } from '../accounts/business-model';
 import { assertBranchCapacity, BILLING_PRICING } from '../billing/branch-limit';
 import type { PricingConfig } from '../billing/pricing';
+import { followBusinessName } from '../accounts/account-name';
 import { audit } from '../audit/audit';
 import { PrismaService } from '../db/prisma.service';
 import { unfinishedDays } from '../pos/drawer/days';
@@ -59,8 +60,10 @@ export class BusinessesService {
       throw new ForbiddenException('Bu işletmeyi düzenleme yetkiniz yok.');
     }
     return this.db.run(access, async (tx) => {
+      const { name } = await tx.business.findUniqueOrThrow({ where: { id }, select: { name: true } });
       const b = await tx.business.update({ where: { id }, data: { ...dto } });
       await audit(tx, access, { action: 'business.updated', entityType: 'Business', entityId: id, meta: { fields: Object.keys(dto) } });
+      await followBusinessName(tx, access, name, b.name);
       return b;
     });
   }

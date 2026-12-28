@@ -209,7 +209,10 @@ describe('kasa kapanışı hesabı', () => {
   });
 
   it('banknot sayımı: yalnızca geçerli değerler, toplam kuruş', () => {
-    expect(DENOMINATIONS[0]).toBe(50000);
+    // Dolaşımdaki en büyük banknot 200 TL (Merkez Bankası).
+    expect(DENOMINATIONS[0]).toBe(20000);
+    expect(normalizeDenominations([{ value: 50000, count: 1 }])).toBeNull();
+    expect(denominationTotal(normalizeDenominations([{ value: 20000, count: 2 }, { value: 10000, count: 1 }])!)).toBe(50_000);
     const list = normalizeDenominations([{ value: 20000, count: 3 }, { value: 50, count: 4 }, { value: 100, count: 0 }])!;
     expect(list).toEqual([{ value: 20000, count: 3 }, { value: 50, count: 4 }]);
     expect(denominationTotal(list)).toBe(60_200);

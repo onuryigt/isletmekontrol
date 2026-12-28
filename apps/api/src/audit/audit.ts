@@ -93,6 +93,7 @@ export const AUDIT_ACTIONS = {
   'role.deleted': 'Rol silindi',
   'business.created': 'İşletme eklendi',
   'business.updated': 'İşletme bilgileri değişti',
+  'account.renamed': 'Hesap adı işletme adıyla birlikte değişti',
   'branch.created': 'Şube eklendi',
   'branch.copied': 'Şube başka şubeden kopyalandı',
   'branch.updated': 'Şube bilgileri değişti',

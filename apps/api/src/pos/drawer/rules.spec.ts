@@ -29,11 +29,11 @@ describe('Kasa ve gün sonu', () => {
       [{ method: 'CARD', amount: 200 }]);
     expect(r).toMatchObject({ cash: 775, cashPayout: 125, card: 1967, mobile: 525, refund: 433 });
   });
-  it('500 lira, yarım lira ve 5 kuruş sayılır, açılış adede eklenmez', () => {
-    expect(DENOMINATIONS).toEqual([50000,20000,10000,5000,2000,1000,500,100,50,25,10,5]);
-    const denominations = [50000,50,5].map(value => ({ value, count: 2 }));
-    expect(declaration({ ...input, cash: undefined, denominations }, { ...empty, cash: 100110 }).cash).toBe(100110);
-    for (const list of [[...denominations,denominations[0]], [{ value: 100, count: -1 }], [{ value: 30, count: 1 }]]) {
+  it('200 lira, yarım lira ve 5 kuruş sayılır, açılış adede eklenmez', () => {
+    expect(DENOMINATIONS).toEqual([20000,10000,5000,2000,1000,500,100,50,25,10,5]);
+    const denominations = [20000,50,5].map(value => ({ value, count: 2 }));
+    expect(declaration({ ...input, cash: undefined, denominations }, { ...empty, cash: 40110 }).cash).toBe(40110);
+    for (const list of [[...denominations,denominations[0]], [{ value: 50000, count: 1 }], [{ value: 100, count: -1 }], [{ value: 30, count: 1 }]]) {
       expect(() => declaration({ ...input, cash: undefined, denominations: list }, empty)).toThrow();
     }
   });
