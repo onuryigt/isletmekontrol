@@ -27,7 +27,13 @@ export function NumberPasteGuard() {
 
   if (!warning) return null;
   return (
-    <Snackbar key={warning} open autoHideDuration={4500} onClose={() => setWarning(0)}>
+    <Snackbar
+      key={warning}
+      open
+      anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
+      autoHideDuration={4500}
+      onClose={() => setWarning(0)}
+    >
       <Alert severity="warning">{translate('Geçerli bir sayı girin.')}</Alert>
     </Snackbar>
   );

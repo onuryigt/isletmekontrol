@@ -53,7 +53,9 @@ describe('Kasa klavyesinde yapıştırma', () => {
     expect(paste(input, '1\n200')).toBe(false);
     expect(input).toHaveValue('10');
     expect(onValue).not.toHaveBeenCalled();
-    expect(screen.getByRole('alert')).toBeVisible();
+    const alert = screen.getByRole('alert');
+    expect(alert).toBeVisible();
+    expect(alert.closest('.MuiSnackbar-root')).toHaveClass('MuiSnackbar-anchorOriginTopCenter');
     expect(paste(input, '1 200,50\r\n')).toBe(true);
   });
 
