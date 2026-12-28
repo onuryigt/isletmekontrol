@@ -83,7 +83,13 @@ export function SettingsEditor({
   const [onlyOwn, toggleOwn] = useState(false);
   const match = (s: string) => s.toLocaleLowerCase('tr').includes(query.trim().toLocaleLowerCase('tr'));
   const value = <K extends SettingKey>(k: K): PosSettingsValues[K] => (k in layer ? (layer[k] as PosSettingsValues[K]) : inherited[k]);
-  const visible = SETTING_META.filter(m => (m.key === 'openingPresets' || isMobileTipKey(m.key) ? known?.has(m.key) : !known || known.has(m.key)) &&
+  const supports = (key: SettingKey) => {
+    if (key === 'orderTypes' || key === 'orderTypeRequired') {
+      return parent === 'default' && known?.has('orderTypes') && known.has('orderTypeRequired');
+    }
+    return key === 'openingPresets' || isMobileTipKey(key) ? known?.has(key) : !known || known.has(key);
+  };
+  const visible = SETTING_META.filter(m => supports(m.key) &&
     (m.key !== 'marketplaceWatch' || (terminalRole && canSell(terminalRole))) &&
     (parent === 'default' || !['mobileTips', ...MOBILE_TIP_KEYS, 'breakQr', 'averageExcludesAccountAndTreat'].includes(m.key)) &&
     (m.key !== 'mobileTipAmounts' || value('mobileTipKind') === 'AMOUNT') &&
@@ -110,6 +116,27 @@ export function SettingsEditor({
               onChange={(_, checked) => set(k, checked ? [...active, code] : active.filter(c => c !== code))} />} />)}</Box>
         </Stack>;
       }
+      case 'orderTypes': {
+        const names = value(k) ?? [];
+        const update = (next: string[]) => {
+          if (next.length) set(k, next);
+          else onChange(dropKey(layer, k));
+        };
+        return <Stack spacing={1.5}>
+          {names.map((name, i) => (
+            <Stack key={i} direction="row" alignItems="center" spacing={1}>
+              <TextField fullWidth size="small" disabled={disabled} label={translate('Sipariş türü {no}', { no: i + 1 })}
+                value={name} onChange={e => update(names.map((n, j) => i === j ? e.target.value : n))} />
+              <Button disabled={disabled} aria-label={translate('Sipariş türü {no} kaldır', { no: i + 1 })}
+                onClick={() => update(names.filter((_, j) => i !== j))}>{translate('Kaldır')}</Button>
+            </Stack>
+          ))}
+          <Button disabled={disabled || names.length >= 12} onClick={() => update([...names, ''])}>{translate('Sipariş türü ekle')}</Button>
+        </Stack>;
+      }
+      case 'orderTypeRequired':
+        return <FormControlLabel label={label} control={<Switch checked={!!value(k)}
+          disabled={disabled || (!value(k) && !value('orderTypes')?.length)} onChange={(_, checked) => set(k, checked)} />} />;
       case 'startPage':
         return <EnumField label={label} value={value('startPage')} options={START_PAGE_LABEL} disabled={disabled} onChange={(v) => set('startPage', v)} />;
       case 'afterOrder':

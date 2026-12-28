@@ -8,6 +8,7 @@
  */
 import AddIcon from '@mui/icons-material/Add';
 import {
+  Alert,
   Box,
   Button,
   Card,
@@ -38,7 +39,7 @@ import { useLeaveGuard } from './leaveGuard';
 import { LegacyCustomers } from './LegacyCustomers';
 import { CatalogResetCard } from './CatalogReset';
 import { SettingsEditor, useTipDraft } from './SettingsEditor';
-import { businessBody, colorRulesProblem, effectiveOf, type Layer, overrideCount, PROFILE_PRESETS, sameLayer } from './settingsLayers';
+import { businessBody, cleanOrderTypes, colorRulesProblem, orderTypesProblem, effectiveOf, type Layer, overrideCount, PROFILE_PRESETS, sameLayer } from './settingsLayers';
 import { t } from '../../../i18n';
 import { mark, richText } from './richText';
 
@@ -126,7 +127,9 @@ function BusinessSettings({ data, onDirtyChange }: { data: PosSettingsAdmin; onD
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const save = useAccountMutation((api, settings: Layer) => api.put<PosSettingsAdmin>('/pos/settings', { businessId: data.business.id, settings: businessBody(settings, data.settings) }), POS_SETTINGS_INVALIDATE);
   const dirty = !!tips.problem || !sameLayer(layer, data.settings);
-  const problem = layer.colorRules ? colorRulesProblem(layer.colorRules) : null;
+  const nextNames = cleanOrderTypes(layer.orderTypes ?? []);
+  const removed = data.settings.orderTypes?.filter(name => !nextNames.includes(name)) ?? [];
+  const problem = orderTypesProblem(layer.orderTypes) ?? (layer.colorRules ? colorRulesProblem(layer.colorRules) : null);
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
   return (
@@ -146,6 +149,11 @@ function BusinessSettings({ data, onDirtyChange }: { data: PosSettingsAdmin; onD
       <Stack direction="row" spacing={1} justifyContent="flex-end" alignItems="center" flexWrap="wrap" useFlexGap sx={{ mt: 2, position: 'sticky', bottom: 0, py: 1.5, bgcolor: ds.surface, borderTop: `1px solid ${ds.line}` }}>
         {dirty && <StatusBadge status="behind" label={t('Kaydedilmemiş değişiklik var')} />}
         {problem && <Typography sx={{ fontSize: 13, color: ds.crit }}>{problem}</Typography>}
+        {dirty && removed.length > 0 && (
+          <Alert severity="warning" sx={{ width: '100%', overflowWrap: 'anywhere' }}>
+            {t('Kaydederseniz şu adlara bağlı fiyatlar ve kampanyalar yeni adlara aktarılmaz: {adlar}.', { adlar: removed.join(', ') })}
+          </Alert>
+        )}
         <Button disabled={!dirty || save.isPending} onClick={() => { tips.setText(undefined); setLayer(data.settings); }}>
           {t('Vazgeç')}
         </Button>

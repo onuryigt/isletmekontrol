@@ -168,6 +168,8 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   mobileTipDefault: null,
   breakQr: true,
   tipsEnabled: true,
+  orderTypes: [],
+  orderTypeRequired: false,
   openingPresets: [],
   tipPresets: [5, 10, 15],
   payRequiresSaved: false,
@@ -181,6 +183,8 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
 export const SETTING_META: { key: SettingKey; label: string; hint?: string; group: 'Akış' | 'Masa' | 'Cihaz' | 'İşlemler' | 'Ödeme' }[] = [
   { key: 'languages', label: tx('Arayüz dilleri'), hint: tx('Etkin dilleri ve ilk açılış dilini seçin.'), group: tx('Akış') },
   { key: 'selfServiceTable', label: tx('Self Servis masası'), hint: tx('Masa adını veya bölüm / masa yazın. Boşsa kısayol gizlenir.'), group: tx('Masa') },
+  { key: 'orderTypes', label: tx('Sipariş türleri'), hint: tx('En fazla 12 tür ekleyin. Ad değiştirir veya silerseniz bağlı fiyat listelerini ve kampanyaları kontrol edin.'), group: tx('Akış') },
+  { key: 'orderTypeRequired', label: tx('Ödemeden önce sipariş türü seçimini zorunlu tut'), group: tx('Akış') },
   { key: 'tableSales', label: tx('Masalı satış'), group: tx('Akış') },
   { key: 'quickSales', label: tx('Hızlı (masasız) satış'), group: tx('Akış') },
   { key: 'deliveryShortcut', label: tx('Paket servisi kasada göster'), hint: tx('Kısayolu gizlemek sipariş kanallarını kapatmaz. Bekleyen sipariş varsa kısayol görünür.'), group: tx('Akış') },
