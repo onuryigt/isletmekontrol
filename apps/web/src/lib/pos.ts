@@ -87,6 +87,8 @@ export interface PosTerminal {
   settings?: Partial<import('./posFloor').PosSettingsValues>;
   bridgeTerminalId?: string | null;
   bridgeTerminalName?: string | null;
+  /** Bağlı gelir merkezi; alan yoksa sunucu eskidir. */
+  revenueCenterId?: string | null;
   summary?: {
     timezone: string; cutoff: number; kiosk: boolean; published: boolean;
     defaultPrinter: string | null; terminalPrinter: string | null; printBridge: string | null; paymentDrawer: boolean;

@@ -303,6 +303,7 @@ export const GROUP_BY: Record<string, Opt[]> = {
     { value: 'bank', label: tx('Bankaya göre') },
     { value: 'origin', label: tx('Ödeme kaynağına göre') },
     { value: 'section', label: tx('Bölüme göre') },
+    { value: 'revenueCenter', label: tx('Gelir merkezine göre') },
   ],
   'sell-counts': [
     { value: 'product', label: tx('Ürüne göre') },
@@ -415,6 +416,8 @@ export const DIMS: Opt[] = [
   { value: 'payment', label: tx('Ödeme tipi') },
   { value: 'channel', label: tx('Kanal') },
   { value: 'branch', label: tx('Şube') },
+  { value: 'section', label: tx('Bölüm') },
+  { value: 'revenueCenter', label: tx('Gelir merkezi') },
 ];
 
 export const MEASURES: Opt[] = [

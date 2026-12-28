@@ -63,6 +63,15 @@ export const PART_G_TOURS: TourDef[] = [
     ],
   },
   {
+    key: 'g-gelir-merkezleri', path: POS_PATHS.revenueCenters, title: tx('Gelir merkezleri'), section: tx('POS ayarları'),
+    permission: 'POS_MANAGE',
+    summary: tx('Bar, bahçe gibi satış yerlerinin gelirini ayrı izleme.'),
+    steps: [
+      { target: PRIMARY, optional: true, title: tx('Yeni gelir merkezi'), text: tx('Ad verip bu merkeze yazılacak salon bölümlerini ve cihazları seçin.') },
+      { target: anchor('g-gelir-merkezleri'), optional: true, title: tx('Merkezler'), text: tx('Masadaki satış bölümün merkezine, masasız satış cihazın merkezine yazılır. Değişiklik yalnız yeni adisyonları etkiler.') },
+    ],
+  },
+  {
     key: 'g-nakit-siniri', path: POS_PATHS.cashLimits, title: tx('Nakit sınırı'), section: tx('POS ayarları'),
     anyOf: ['POS_MANAGE', 'POS_REPORTS_VIEW'],
     summary: tx('Tek işlemde alınan ve kasada biriken nakde sınır koyma, sınırı aşanları görme.'),

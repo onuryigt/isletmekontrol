@@ -7,6 +7,7 @@ import FactCheckIcon from '@mui/icons-material/FactCheck';
 import AssessmentIcon from '@mui/icons-material/Assessment';
 import CardGiftcardIcon from '@mui/icons-material/CardGiftcard';
 import SavingsOutlinedIcon from '@mui/icons-material/SavingsOutlined';
+import StorefrontIcon from '@mui/icons-material/StorefrontOutlined';
 import StarsIcon from '@mui/icons-material/Stars';
 import RateReviewIcon from '@mui/icons-material/RateReview';
 import GavelIcon from '@mui/icons-material/Gavel';
@@ -35,6 +36,7 @@ export const POS_NAV_GROUP = {
     { to: POS_PATHS.options, label: 'Seçenekler', icon: <TuneIcon />, permission: 'POS_MANAGE' as const, keywords: 'seçim grubu opsiyon porsiyon boy ekstra set menü bölüm hazır not' },
     { to: POS_PATHS.paymentMethods, label: 'Ödeme yöntemleri', icon: <CreditCardIcon />, permission: 'POS_MANAGE' as const, keywords: 'nakit kart yemek kartı multinet sodexo klavye kısayol ödeme tuşu hızlı ödeme F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12' },
     { to: POS_PATHS.floor, label: 'Salon ve masalar', icon: <TableRestaurantIcon />, permission: 'POS_MANAGE' as const, keywords: 'masa bölüm kroki salon bahçe teras yerleşim plan' },
+    { to: POS_PATHS.revenueCenters, label: 'Gelir merkezleri', icon: <StorefrontIcon />, permission: 'POS_MANAGE' as const, keywords: 'bar bahçe teras vitrin ciro ayrı bölüm cihaz gelir yeri' },
     { to: POS_PATHS.stockOuts, label: 'Tükenen ürünler', icon: <RemoveShoppingCartOutlinedIcon />, permission: 'POS_MANAGE' as const, keywords: 'tükendi stok bitti satış durumu kalan adet satışa aç' },
     { to: '/panel/satis-ekrani/fiyat-versiyonlari', label: 'Fiyat versiyonları', icon: <PriceChangeIcon />, permission: 'POS_MANAGE' as const, keywords: 'fiyat taslak yayın zamanla zam etki analizi toplu fiyat versiyon' },
     { to: POS_PATHS.settings, label: 'Ayarlar ve profiller', icon: <SettingsSuggestIcon />, permission: 'POS_MANAGE' as const, keywords: 'terminal profili rol garson el terminali mutfak ekranı kilit renk zamanlayıcı klavye ekran klavyesi dokunmatik ekran yazılım klavyesi GoPOS müşteri aktarımı içe aktar adres' },

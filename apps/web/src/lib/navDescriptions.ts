@@ -39,6 +39,7 @@ export const NAV_DESCRIPTIONS: Record<string, string> = {
   [POS_PATHS.catalog]: 'Satılan ürünler, fiyatlar, kategoriler ve KDV',
   [POS_PATHS.options]: 'Porsiyon, ekstra ve set menü seçim grupları',
   [POS_PATHS.paymentMethods]: 'Nakit, kart, yemek kartı ve hızlı ödeme tuşları',
+  [POS_PATHS.revenueCenters]: 'Bar, bahçe gibi geliri ayrı izlenen satış yerleri',
   [POS_PATHS.floor]: 'Salon bölümleri, masalar ve yerleşim planı',
   [POS_PATHS.stockOuts]: 'Tükenen ürünleri satışa kapatın ya da yeniden açın',
   '/panel/satis-ekrani/fiyat-versiyonlari': 'Fiyat değişikliklerini taslakla hazırlayıp zamanlayın',

@@ -31,6 +31,8 @@ export const POS_PATHS = {
   opsLog: '/panel/satis-ekrani/islem-gunlugu',
   /** Tek işlemde alınan ve kasada biriken nakde sınır. */
   cashLimits: '/panel/satis-ekrani/nakit-siniri',
+  /** Şube içinde geliri ayrı izlenen satış yerleri: bar, bahçe. */
+  revenueCenters: '/panel/satis-ekrani/gelir-merkezleri',
   /** POS-4: otomatik promosyonlar (happy hour, X al Y öde…). */
   promotions: '/panel/satis-ekrani/promosyonlar',
   /** POS-5: personel ürün puanları (Kardo /products/staff-points). */

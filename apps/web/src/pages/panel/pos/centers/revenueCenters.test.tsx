@@ -1,0 +1,84 @@
+/** Gelir merkezleri: docs/sozlesme/gelir-merkezi.md */
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { expect, it } from 'vitest';
+
+import type { MyAccess } from '../../../../api/types';
+import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, reply, signedInRoutes } from '../../../../test/fakeApi';
+import { renderApp } from '../../../../test/render';
+
+const access = { ...ownerAccess(), permissions: { ...ownerAccess().permissions, POS_MANAGE: 'ACCOUNT', SALES_VIEW: 'ACCOUNT' }, modules: { POS: true } } as MyAccess;
+const area = (id: string, name: string, revenueCenterId: string | null, archived = false) => ({ id, name, revenueCenterId, archived, sortOrder: 0, tables: [], fixtures: [] });
+const device = (id: string, name: string, revenueCenterId: string | null, status = 'PAIRED') => ({ id, name, revenueCenterId, status, branchId: BRANCH_ID });
+const bar = { id: 'c1', name: 'Bar', sortOrder: 0, areas: [{ id: 'a1', name: 'Bar önü' }], terminals: [] };
+const open = (routes: Record<string, unknown> = {}) =>
+  renderApp('/panel/satis-ekrani/gelir-merkezleri', {
+    token: 'tok',
+    accountId: ACCOUNT_ID,
+    routes: {
+      ...signedInRoutes(access),
+      'GET /me/branches': [{ id: BRANCH_ID, name: 'Merkez', businessId: BUSINESS_ID, businessName: 'Kafe', timezone: 'Europe/Istanbul' }],
+      'GET /pos-admin/revenue-centers': { limit: 30, centers: [bar] },
+      'GET /pos/floor-plan': { branch: { id: BRANCH_ID, name: 'Merkez', businessId: BUSINESS_ID }, defaultColorRules: [], areas: [area('a1', 'Bar önü', 'c1'), area('a2', 'Bahçe', null), area('a3', 'Eski teras', null, true)] },
+      'GET /pos/terminals': [device('t1', 'Kasa 1', null), device('t2', 'Kapalı', null, 'REVOKED')],
+      ...routes,
+    },
+  });
+
+it('yalnız değişen bağlar gider; başka merkezdeki bölüm belirtilir', async () => {
+  const user = userEvent.setup();
+  const { api } = open({ 'POST /pos-admin/revenue-centers': { ...bar, id: 'c2', name: 'Bahçe' }, 'PATCH /pos/areas/a1': {}, 'PATCH /pos/terminals/t1': {} });
+  expect(await screen.findByText(/Merkezi olmayan bölümler: Bahçe\./)).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Yeni gelir merkezi' }));
+  const box = screen.getByRole('dialog');
+  expect(within(box).queryByText(/Eski teras|Kapalı/)).not.toBeInTheDocument();
+  await user.type(within(box).getByRole('textbox', { name: /Ad/ }), ' Vitrin ');
+  await user.click(within(box).getByRole('checkbox', { name: 'Bar önü (şu an: Bar)' }));
+  await user.click(within(box).getByRole('checkbox', { name: 'Kasa 1' }));
+  await user.click(within(box).getByRole('button', { name: 'Kaydet' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(api.find('POST', '/pos-admin/revenue-centers')[0].body).toEqual({ branchId: BRANCH_ID, name: 'Vitrin' });
+  expect(api.find('PATCH', '/pos/areas/a1')[0].body).toEqual({ revenueCenterId: 'c2' });
+  expect(api.find('PATCH', '/pos/terminals/t1')[0].body).toEqual({ revenueCenterId: 'c2' });
+  expect(api.calls.filter((c) => c.method === 'PATCH')).toHaveLength(2);
+});
+
+it('yarıda kalan kayıt yeniden denenince merkez ikinci kez açılmaz', async () => {
+  const user = userEvent.setup();
+  let fail = true;
+  const { api } = open({
+    'POST /pos-admin/revenue-centers': { ...bar, id: 'c2', name: 'Vitrin' },
+    'PATCH /pos/areas/a2': {},
+    'PATCH /pos/terminals/t1': () => (fail ? reply(500, { statusCode: 500, message: 'Sunucu hatası' }) : {}), // i18n-ignore: test verisi
+  });
+  await user.click(await screen.findByRole('button', { name: 'Bar: düzenle' }));
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Vazgeç' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  await user.click(screen.getByRole('button', { name: 'Yeni gelir merkezi' }));
+  const box = screen.getByRole('dialog');
+  await user.type(within(box).getByRole('textbox', { name: /Ad/ }), 'Vitrin');
+  await user.click(within(box).getByRole('checkbox', { name: 'Bahçe' }));
+  await user.click(within(box).getByRole('checkbox', { name: 'Kasa 1' }));
+  await user.click(within(box).getByRole('button', { name: 'Kaydet' }));
+  expect(await within(box).findByRole('alert')).toBeInTheDocument();
+  fail = false;
+  await user.click(within(box).getByRole('button', { name: 'Kaydet' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(api.find('POST', '/pos-admin/revenue-centers')).toHaveLength(1);
+  expect(api.find('PATCH', '/pos/areas/a2')).toHaveLength(1);
+  expect(api.find('PATCH', '/pos/terminals/t1')).toHaveLength(2);
+});
+
+it('kaldırma sonucu anlatır; eski sunucuda özellik yok yazar', async () => {
+  const user = userEvent.setup();
+  const { api, unmount } = open({ 'DELETE /pos-admin/revenue-centers/c1': { ok: true } });
+  await user.click(await screen.findByRole('button', { name: 'Bar: kaldır' }));
+  const box = screen.getByRole('dialog');
+  expect(box).toHaveTextContent('Eski satışlar raporlarda bu adla kalır.');
+  await user.click(within(box).getByRole('button', { name: 'Kaldır' }));
+  await waitFor(() => expect(api.find('DELETE', '/pos-admin/revenue-centers/c1')).toHaveLength(1));
+  unmount();
+  open({ 'GET /pos-admin/revenue-centers': reply(404, { statusCode: 404, message: 'Cannot GET' }) });
+  expect(await screen.findByText('Gelir merkezi bu sunucu sürümünde yok.')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Yeni gelir merkezi' })).not.toBeInTheDocument();
+});
