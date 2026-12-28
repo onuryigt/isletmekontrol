@@ -1,6 +1,6 @@
 # Ürün etiketleri: ekran sözleşmesi
 
-Sunucu hazır, ekran yapılmadı. Bugünkü ekranlar değişmeden çalışır: etiket açılmadıkça misafir yanıtına yeni alan girmez, `tagIds` göndermeyen kayıt etiketleri silmez. QR menü ayarındaki serbest `tag` metni (ürün satırındaki tek rozet) ayrıdır ve dönmeye devam eder.
+Panel ekranı: Satış kataloğu, "Etiketler" sekmesi, ürün penceresi ve liste süzgeci. Misafir menüsünde (QR, kiosk) süzgeç, aramada etiket adı ve üründe etiket rozeti vardır. Bugünkü ekranlar değişmeden çalışır: etiket açılmadıkça misafir yanıtına yeni alan girmez, `tagIds` göndermeyen kayıt etiketleri silmez. QR menü ayarındaki serbest `tag` metni (ürün satırındaki tek rozet) ayrıdır ve dönmeye devam eder.
 
 Bayrak: `GET /pos/menu` yanıtında `tags` dizisi varsa sunucu destekliyor demektir.
 
