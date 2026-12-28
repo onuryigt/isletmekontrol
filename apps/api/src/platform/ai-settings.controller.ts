@@ -220,9 +220,11 @@ async function describe(tx:Tx){
     return {model,provider,revision,code,createdAt};
   });
   const primary=details.find(p=>p.enabled)??details.find(p=>p.configured);
+  const models=catalog(row.offers);
   return {configured:!!primary,enabled:!!primary?.enabled&&(row.managed?row.enabled:process.env.POS_ONBOARDING_AI_ENABLED==='true'),
-    source:primary?.source??'none',hint:primary?.hint??null,models:catalog(row.offers).map(({providerEnabled:_,providerName,providerRevision,...m})=>
-      ({...m,suggested:m.provider==='openai'&&m.feature!=='style'?suggestedCredits(m.id)?.[m.feature]??null:null})),
+    source:primary?.source??'none',hint:primary?.hint??null,models:models.map(({providerEnabled:_,providerName,providerRevision,...m})=>m),
+    // Ayrı alan: `models` olduğu gibi geri kaydedilebilmeli.
+    suggestions:Object.fromEntries(models.flatMap(m=>{const s=m.provider==='openai'&&m.feature!=='style'?suggestedCredits(m.id):null;return s?[[m.id,s]]:[]})),
     providers:details,revision:row.revision,recentChecks};
 }
 

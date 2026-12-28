@@ -21,7 +21,7 @@ const sources = { panel: 'Yönetici paneli', environment: 'Sunucu ayarı', none:
 type Feature = keyof typeof features;
 type BuiltinId = keyof typeof builtins;
 type ProviderId = BuiltinId | CustomId;
-type Model = { id: string; label: string; feature: Feature; enabled: boolean; credits: number; provider: ProviderId; /** Liste fiyatından önerilen kredi; bilinmiyorsa boş. */ suggested?: number | null };
+type Model = { id: string; label: string; feature: Feature; enabled: boolean; credits: number; provider: ProviderId };
 type Suggested = { guide: number; extract: number; assistant: number };
 type Listed = { id: string; suggested: Suggested | null };
 type Provider = { id: ProviderId; name?: string; baseUrl?: string; configured: boolean; hint: string | null; enabled: boolean; source: keyof typeof sources };
@@ -33,7 +33,7 @@ const probeLabels:Record<string,string>={
   PROVIDER:'Sağlayıcı isteği reddetti',
 };
 type Probe = {provider:ProviderId; model:string; code:string; createdAt:string; revision:number};
-type Settings = { recentChecks?:Probe[]; enabled: boolean; revision: number; models: Model[]; providers: Provider[] };
+type Settings = { /** Model kimliğine göre liste fiyatından önerilen kredi. */ suggestions?: Record<string, Suggested>; recentChecks?:Probe[]; enabled: boolean; revision: number; models: Model[]; providers: Provider[] };
 type Notice = { severity: 'success' | 'warning' | 'error'; text: string };
 type KeyStatus = 'empty' | 'valid' | 'invalid' | 'remove';
 type Draft = Provider & { keyStatus: KeyStatus };
@@ -119,7 +119,7 @@ function Cost({ feature, value, change, label, disabled }: {
     }} />;
 }
 
-function AddModel({ providers, models, close, add }: { providers: Draft[]; models: Model[]; close(): void; add(model: Model): void }) {
+function AddModel({ providers, models, close, add }: { providers: Draft[]; models: Model[]; close(): void; add(model: Model, suggested?: Suggested): void }) {
   const [provider, setProvider] = useState<ProviderId>('openai');
   const [feature, setFeature] = useState<Feature>('guide');
   const [modelId, setModelId] = useState('');
@@ -195,7 +195,7 @@ function AddModel({ providers, models, close, add }: { providers: Draft[]; model
     <DialogActions>
       <Button onClick={close}>Vazgeç</Button>
       <Button variant="contained" disabled={!!issue || !id || !label || !validCost(credits, feature)}
-        onClick={() => add({ provider, feature, id, label, credits, enabled: false, suggested: advised })}>
+        onClick={() => add({ provider, feature, id, label, credits, enabled: false }, listed.find(m => m.id === id)?.suggested ?? undefined)}>
         Kataloğa ekle
       </Button>
     </DialogActions>
@@ -209,6 +209,9 @@ function Editor({ saved, notice, tell }: { saved: Settings; notice?: Notice; tel
   const inputs = useRef<Partial<Record<ProviderId, HTMLInputElement | null>>>({});
   const [providers, setProviders] = useState(() => initial(saved));
   const [enabled, setEnabled] = useState(saved.enabled);
+  // Yeni eklenen modelin önerisi, kaydedilene kadar listeden gelir.
+  const [extra, setExtra] = useState<Record<string, Suggested>>({});
+  const advised = (m: Model) => m.feature === 'style' || m.provider !== 'openai' ? undefined : (saved.suggestions?.[m.id] ?? extra[m.id])?.[m.feature];
   const [draftModels, setModels] = useState(saved.models);
   // Keep pending removals reversible until the administrator confirms the full change.
   const models = draftModels.filter(m => !providers.some(p => p.id === m.provider && custom(p.id) && p.keyStatus === 'remove'));
@@ -461,8 +464,8 @@ function Editor({ saved, notice, tell }: { saved: Settings; notice?: Notice; tel
                     <Typography component="span" display="block" variant="caption" color="text.secondary">
                       {displayName(providers.find(p => p.id === model.provider)!)} · {model.id}
                     </Typography>
-                    {model.suggested != null && model.credits < model.suggested && <Typography component="span" display="block" variant="caption" color="warning.main">
-                      Liste fiyatına göre önerilen: {amount(model.suggested, feature)}
+                    {advised(model) != null && model.credits < advised(model)! && <Typography component="span" display="block" variant="caption" color="warning.main">
+                      Liste fiyatına göre önerilen: {amount(advised(model)!, feature)}
                     </Typography>}
                   </Box>} />
                 {model.enabled && !live(model) && <Chip size="small" color="warning" label="Bağlantı kapalı" />}
@@ -485,7 +488,7 @@ function Editor({ saved, notice, tell }: { saved: Settings; notice?: Notice; tel
       <Button variant="contained" disabled={locked || !dirty || !!problem} onClick={() => setDialog('save')}>Ayarları kaydet</Button>
     </Box>
     {dialog === 'add' && <AddModel providers={providers} models={draftModels} close={() => setDialog(undefined)}
-      add={m => { setModels(items => [...items, m]); setDialog(undefined); tell(); }} />}
+      add={(m, s) => { if (s) setExtra(all => ({ ...all, [m.id]: s })); setModels(items => [...items, m]); setDialog(undefined); tell(); }} />}
     <ConfirmDialog open={dialog === 'save'} title="Yapay zekâ ayarları kaydedilsin mi?"
       text={(enabled ? 'Hizmet ' + active.length + ' model seçeneğiyle açılır. Kullanım ücret oluşturabilir.' : 'Müşteriler platformun yapay zekâsını kullanamayacak.')
         + touched.map(p => ' ' + displayName(p)

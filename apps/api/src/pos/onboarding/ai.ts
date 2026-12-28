@@ -36,8 +36,8 @@ export function readPhoto(url: string) {
   return { bytes, mime: 'image/' + prefix[1], ext: prefix[1] };
 }
 
-async function send(url: string, headers: Record<string, string>, input: FormData | object) {
-  const signal = AbortSignal.timeout(input instanceof FormData ? 120_000 : 75_000);
+async function send(url: string, headers: Record<string, string>, input: FormData | object, slow = false) {
+  const signal = AbortSignal.timeout(slow ? 180_000 : input instanceof FormData ? 120_000 : 75_000);
   if (!(input instanceof FormData)) headers['Content-Type'] = 'application/json';
   try {
     const response = await fetch(url, {
@@ -218,16 +218,17 @@ export async function structuredOutput(key: string, provider: AiProvider, model:
       || parts[0]?.thought || typeof parts[0]?.text !== 'string') throw invalid();
     try { return JSON.parse(parts[0].text); } catch { throw invalid(); }
   }
-  // Akıl yürüten modelde düşünme de çıktı sınırına sayılır; pay bırakılmazsa yanıt yarım kalır.
+  // Akıl yürüten modelde düşünme de çıktı sınırına sayılır; pay bırakılmazsa uzun menünün yanıtı
+  // yarım kalır. Sınır yalnız tavandır, sağlayıcı kullanılan kadarını ücretlendirir.
   const thinking = thinkingFor('openai', model, 'low');
   const result = await send('https://api.openai.com/v1/responses', { Authorization: 'Bearer ' + key }, {
-    model, store: false, max_output_tokens: maxTokens + (thinking?.maxOutputTokens ?? 0), instructions, ...thinking?.body,
+    model, store: false, max_output_tokens: maxTokens + (thinking ? 8000 : 0), instructions, ...thinking?.body,
     input: name !== 'menu' ? text : [{ role: 'user', content: [
       ...(text ? [{ type: 'input_text', text }] : []),
       ...images.map(image_url => ({ type: 'input_image', image_url, detail: 'high' })),
     ] }],
     text: { format: { type: 'json_schema', name, strict: true, schema } },
-  });
+  }, !!thinking);
   try { return responseJson(result); } catch { throw invalid(); }
 }
 

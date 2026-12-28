@@ -173,6 +173,50 @@ describe('Platform yapay zekâ yönetimi', () => {
   });
 });
 
+it('kayıtlı anahtarın modellerini listeler, seçilen pahalı modele fiyatına göre kredi önerir', async () => {
+  const actor = userEvent.setup();
+  const { api } = show('ADMIN', { ['POST ' + path + '/models']: { ok: true, code: 'OK', models: [
+    { id: 'gpt-6-luna', suggested: { guide: 1, extract: 1, assistant: 0.5 } },
+    { id: 'gpt-6.3-astra', suggested: { guide: 25, extract: 100, assistant: 4 } },
+    { id: 'gpt-9-yeni', suggested: null },
+  ] } });
+  await actor.click(await screen.findByText('Model ekle'));
+  const dialog = within(await screen.findByRole('dialog'));
+  expect(await dialog.findByText(/3 model bulundu/)).toBeVisible();
+  expect(api.find('POST', path + '/models')[0].body).toEqual({ provider: 'openai' });
+  await actor.click(dialog.getByLabelText('Model kimliği'));
+  await actor.click(await screen.findByRole('option', { name: 'gpt-6.3-astra' }));
+  expect(dialog.getByLabelText('Yeni model kredi tutarı')).toHaveValue('25');
+  await actor.click(dialog.getByLabelText('Kullanım alanı'));
+  await actor.click(await screen.findByRole('option', { name: 'Asistan ve belge okuma' }));
+  expect(dialog.getByLabelText('Yeni model kredi tutarı')).toHaveValue('4');
+  await actor.click(dialog.getByText('Kataloğa ekle'));
+  const cost = screen.getByLabelText('Asistan ve belge okuma · gpt-6.3-astra kredi tutarı');
+  fireEvent.change(cost, { target: { value: '1' } });
+  expect(screen.getByText(/önerilen: ×4/)).toBeVisible();
+  fireEvent.change(cost, { target: { value: '4' } });
+  await actor.click(screen.getByLabelText('Asistan ve belge okuma · gpt-6.3-astra'));
+  await actor.click(screen.getByText('Ayarları kaydet'));
+  await actor.click(await screen.findByText('Onayla ve kaydet'));
+  await waitFor(() => expect(api.find('PUT', path)).toHaveLength(1));
+  expect((api.find('PUT', path)[0].body as { models: unknown[] }).models.at(-1)).toEqual(
+    { id: 'gpt-6.3-astra', feature: 'assistant', label: 'gpt-6.3-astra', credits: 4, provider: 'openai', enabled: true });
+});
+
+it('fiyatı bilinmeyen modelde kredi girilmeden eklenmez; liste alınamazsa kimlik yazılabilir', async () => {
+  const actor = userEvent.setup();
+  show('ADMIN', { ['POST ' + path + '/models']: { ok: false, code: 'CLOSED', models: [] } });
+  await actor.click(await screen.findByText('Model ekle'));
+  const dialog = within(await screen.findByRole('dialog'));
+  expect(await dialog.findByText(/Model listesi alınamadı: Bu sunucunun/)).toBeVisible();
+  fireEvent.change(dialog.getByLabelText('Model kimliği'), { target: { value: 'gpt-9-yeni' } });
+  fireEvent.change(dialog.getByLabelText('Müşteriye görünen ad'), { target: { value: 'Yeni' } });
+  expect(dialog.getByText(/krediyi siz girin/)).toBeVisible();
+  expect(dialog.getByText('Kataloğa ekle')).toBeDisabled();
+  fireEvent.change(dialog.getByLabelText('Yeni model kredi tutarı'), { target: { value: '12' } });
+  expect(dialog.getByText('Kataloğa ekle')).toBeEnabled();
+});
+
 it('kapalı bağlantıyı anahtar hatası gibi göstermez',async()=>{
   const actor=userEvent.setup();
   show('ADMIN',{['POST '+path+'/test']:{ok:false,code:'CLOSED'}});
