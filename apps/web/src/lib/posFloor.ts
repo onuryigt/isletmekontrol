@@ -42,6 +42,7 @@ export const POS_LANGUAGES = ['tr', 'en', 'nl', 'ru', 'uz', 'pl', 'ro', 'sr'] as
 export type PosLanguage = typeof POS_LANGUAGES[number];
 
 export interface PosSettingsValues {
+  orderTypes?: string[];
   /** İlk dil varsayılandır. Liste tek ayar olarak miras alınır. */
   languages: PosLanguage[];
   selfServiceTable: string;

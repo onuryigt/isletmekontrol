@@ -29,6 +29,7 @@ export interface Panel {
 }
 export type Shift = Staff & { id: string; canHandOver?: boolean; cash: number | null; closedAt: string | null; active: number; daily: number; averageMinutes: number | null };
 export type Order = {
+  typeName?: string | null;
   remoteCancelled?: boolean;
   ticketId?: string;
   courierReceipt?: { requestId: string; status: 'ACCEPTED' | 'REJECTED' | 'PENDING' | 'CANCELLED'; reference?: string };
@@ -39,6 +40,7 @@ export type Order = {
   lines: { name: string; saleUnit?: string; quantity: number; total: number; note?: string }[]; timeline: { action: string; at: string; by: string }[];
 };
 export interface Board {
+  acceptsTypeName?: boolean;
   bridgeMode?: boolean;
   bridgePlatforms?: string[];
   demoSettings?: { simulateCalls: boolean };
