@@ -197,6 +197,11 @@ function sameSale(opened: Ticket, current: Ticket, d: PaymentDeps) {
     (opened.tableId ?? null) === (current.tableId ?? null) && (opened.customerLabel ?? null) === (current.customerLabel ?? null);
 }
 
+// Harici cihazda zaten çekilmiş tutarı kaydetme akışı yeni bir çekim başlatmaz.
+function tipAuthorizationRequired(method: Method) {
+  return method.kind === 'CASH' || (isTerminalMethod(method) && !isExternalCard(method));
+}
+
 function canResumeCash(step: ScopedStep, d: PaymentDeps) {
   const current = d.server;
   return !!step.offline && step.method.kind === 'CASH' && !step.tip && !!current &&
@@ -382,7 +387,7 @@ export function usePayments(d: PaymentDeps) {
     return () => { active = false; };
   }, [checkingId, checkingVersion, step]);
   if (step && !step.expired && !paying && !waitingItems) {
-    if (step.tip && step.method.kind === 'CASH' && !s.tipsEnabled) {
+    if (step.tip && tipAuthorizationRequired(step.method) && !s.tipsEnabled) {
       setStep({ ...step, expired: true });
     } else if (step.offline) {
       if (!syncing || !t || (!queued && !checkingCard && (step.matchLater || !d.online || !d.queue?.allowCash))) {
@@ -506,6 +511,9 @@ export function usePayments(d: PaymentDeps) {
       const dd = ref.current;
       // Kart ayrı cihazda çekilmiş olabilir: kayıt olmazsa kasiyer kartı yeniden çekmemeli, tutarı kaydetmeli.
       const cardTaken = !!extra.matchLater || !!extra.externalCardConfirmed;
+      if (!cardTaken && extra.tip && tipAuthorizationRequired(method) && !paySettings(dd.settings).tipsEnabled) {
+        throw new ApiError(409, CHECK_PAYMENT, 'POS_PAYMENT_CHANGED');
+      }
       const checkCard = checkCardOf(method);
       const cardWarning = cardTaken ? checkCard : undefined;
       const recordCard = !!extra.matchLater && !!dd.queue?.cardLater && method.allowCloseWithoutIntegration !== false && CARD_LATER_KINDS.has(method.kind);
@@ -800,7 +808,7 @@ export function usePayments(d: PaymentDeps) {
           (!step.recordedOffline && !ref.current.queue.active))) {
         throw new ApiError(409, checkCardOf(step.method), 'POS_CARD_ROUTE_CHANGED');
       }
-      if (step.expired || (r.tip && step.method.kind === 'CASH' && !paySettings(ref.current.settings).tipsEnabled) ||
+      if (step.expired || (r.tip && tipAuthorizationRequired(step.method) && !paySettings(ref.current.settings).tipsEnabled) ||
           !paymentScopeValid(step.ticket, step.method, ref.current)) {
         throw new ApiError(409, step.matchLater || isExternalCard(step.method) ? checkCardOf(step.method) : CHECK_PAYMENT, 'POS_PAYMENT_CHANGED');
       }
@@ -875,10 +883,10 @@ export function usePayments(d: PaymentDeps) {
   const retryMethod = retry && states.find(({ method, disabled }) =>
     !disabled && method.id === retry.method.id && method.kind === waitPayment?.kind &&
     method.terminalType === retry.method.terminalType && method.terminalAvailable !== false && isTerminalMethod(method) &&
-    (!retry.tip || (method.allowTip && exceededTipLimit(method, retry.intent.amount, retry.tip) === null)) && (!waitPayment.paymentMethodId || method.id === waitPayment.paymentMethodId)
+    (!retry.tip || (s.tipsEnabled && method.allowTip && exceededTipLimit(method, retry.intent.amount, retry.tip) === null)) && (!waitPayment.paymentMethodId || method.id === waitPayment.paymentMethodId)
   )?.method;
   const canRetry = retry && retryMethod && !blocked && !d.busy && !paying && d.online && !queued &&
-    waitPayment?.status === 'FAILED' && retry.intent.amount === waitPayment.amount &&
+    waitPayment?.status === 'FAILED' && retry.intent.amount === waitPayment.amount && retry.tip === (waitPayment.tip ?? 0) &&
     retry.intent.amount > 0 && retry.intent.amount <= amounts.remaining &&
     (retry.intent.mode !== 'FULL' || retry.intent.amount === amounts.remaining);
 

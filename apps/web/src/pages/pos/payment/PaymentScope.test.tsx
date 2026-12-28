@@ -75,6 +75,26 @@ it.each(['yüzde', 'serbest'])('terminal bahşişi kapatınca önceden seçilen 
   expect(run).not.toHaveBeenCalled();
 });
 
+it.each([true, false])('bahşiş kapandığında kart cihaz ayrımı (entegre %s)', async integrated => {
+  const method: Method = { ...card, allowTip: true, terminalType: 'CARD', terminalAvailable: integrated };
+  const { run, update } = await open(method, true);
+  update({}, { settings: { tipsEnabled: true, tipPresets: [10] } });
+  fireEvent.click(screen.getByRole('button', { name: 'Yüzde 10 bahşiş' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Kart ile öde' }));
+  const confirm = () => screen.queryByRole('button', { name: integrated ? /Terminale gönder/ : /Cihazda onaylandı, kaydet/ });
+  expect(confirm()).toBeEnabled();
+  update({}, { settings: { tipsEnabled: false } });
+  if (integrated) {
+    expect(confirm()).toBeNull();
+    update({}, { settings: { tipsEnabled: true } });
+    expect(confirm()).toBeNull();
+  } else {
+    // Bağımsız cihazda zaten çekilmiş kartın kaydını engelleme.
+    expect(confirm()).toBeEnabled();
+  }
+  expect(run).not.toHaveBeenCalled();
+});
+
 describe.each([cash, card])('$name onayı', method => {
   it.each([
     ['aynı tutardaki başka masa', { id: 'other', tableId: 'b', payingAt: 'now' }, {}],
