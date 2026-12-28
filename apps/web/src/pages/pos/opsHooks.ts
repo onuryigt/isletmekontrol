@@ -93,9 +93,11 @@ export function useTerminalOps(api: PosApi, live: LiveHub, onFatal: (err: unknow
       if (!current()) return null;
       if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
         settled = true;
-        setPayments({ ...owner, closed: error.status === 404 && !error.code ? [] : null });
-        if (error.status !== 401) void rt?.snapshots.saveOps(terminalId, membershipId, null, error.status === 403);
-        if (error.status === 404 && !error.code) {
+        // Yalnız kodsuz 404 eski sunucu demektir. Sonraki kesintide de aynı kararı kullan.
+        const legacy = error.status === 404 && !error.code;
+        setPayments({ ...owner, closed: legacy ? [] : null });
+        if (error.status !== 401) void rt?.snapshots.saveOps(terminalId, membershipId, null, !legacy);
+        if (legacy) {
           setResult({ ...owner, ops: null, legacy: true });
           return null;
         }
