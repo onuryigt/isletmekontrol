@@ -7,7 +7,7 @@ import type { MyAccess } from '../../../api/types';
 import type { MenuAdmin } from '../../../lib/pos';
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAccess, reply, signedInRoutes } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
-import { mapProductHeaders, productImportRows, productMappingProblem, type ProductImportResult } from './productImport';
+import { mapProductHeaders, productImportRows, productMappingProblem, productTextColumns, type ProductImportResult } from './productImport';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
 const PATH = '/panel/satis-ekrani/katalog';
@@ -77,6 +77,16 @@ describe('ürün içe aktarma: başlık ve satırlar', () => {
     expect(rows).toEqual([
       { row: 2, category: 'Kahveler', name: 'Latte', barcode: '8690000000017', price: 85.5 },
       { row: 4, category: 'Tatlı', name: 'Sütlaç', barcode: null, price: '60,00' },
+    ]);
+  });
+
+  it('dışa aktarımdaki dil sütunlarını okur; boş hücre ve bilinmeyen dil gönderilmez', () => {
+    const headers = ['Kategori', 'Ürün', 'Fiyat', 'Ürün (de)', 'Açıklama (de)', 'Ürün (AR)', 'Ürün (xx)'];
+    expect(mapProductHeaders(headers)).toEqual({ category: 0, name: 1, price: 2 });
+    expect(productTextColumns(headers).map((c) => c.label)).toEqual(['Ürün (de)', 'Açıklama (de)', 'Ürün (ar)']);
+    expect(productImportRows([headers, ['Çaylar', 'Çay', 40, 'Tee', 'Schwarz', 'شاي', 'Te'], ['Çaylar', 'Ihlamur', 50, null, ' ', null, null]], mapProductHeaders(headers))).toEqual([
+      { row: 2, category: 'Çaylar', name: 'Çay', price: 40, nameI18n: { de: 'Tee', ar: 'شاي' }, descriptionI18n: { de: 'Schwarz' } },
+      { row: 3, category: 'Çaylar', name: 'Ihlamur', price: 50 },
     ]);
   });
 });

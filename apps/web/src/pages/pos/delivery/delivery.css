@@ -9,6 +9,8 @@
 }
 .p7.dark {--paper:#1d2a2e;--ink:#f1f3f3;--sub:#a5b2b6;--line:#42575f;--soft:#2d3d43;--accent:#f1f3f3;background:#111a1d}
 .p7.full {min-height:100dvh}
+/* Arapça metin sağdan başlar; çevirisi olmayan Türkçe satır kendi yönünde kalır. */
+.p7 [lang=ar] {unicode-bidi:plaintext;text-align:start}
 .p7 * {box-sizing:border-box}
 .p7 h1,.p7 h2,.p7 h3,.p7 p {margin:0}
 .p7 h1 {font-size:clamp(22px,3vw,30px);letter-spacing:-.03em}

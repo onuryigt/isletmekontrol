@@ -356,7 +356,7 @@ export function I18nFields({
         )}
         <Stack spacing={1.5}>
           {LANGS.map((l) => (
-            <TextField key={l} size="small" label={`${LANG_LABEL[l]} ${fieldNoun}`} value={value[l] ?? ''} onChange={(e) => onChange({ ...value, [l]: e.target.value })} multiline={maxLength > 120} slotProps={{ htmlInput: { maxLength, lang: l } }} />
+            <TextField key={l} size="small" label={`${LANG_LABEL[l]} ${fieldNoun}`} value={value[l] ?? ''} onChange={(e) => onChange({ ...value, [l]: e.target.value })} multiline={maxLength > 120} slotProps={{ htmlInput: { maxLength, lang: l, dir: 'auto' } }} />
           ))}
         </Stack>
       </AccordionDetails>

@@ -60,6 +60,15 @@ export function WifiCards({ networks }: { networks: GuestWifi[] }) {
     </div>)}
   </section>;
 }
+/** Dilin kendi dilindeki adı ("de" → "Deutsch"); misafir kendi dilini tanısın. */
+function ownName(code: string): string {
+  try {
+    const name = new Intl.DisplayNames([code], { type: 'language' }).of(code) ?? code;
+    return name.charAt(0).toLocaleUpperCase(code) + name.slice(1);
+  } catch {
+    return code.toUpperCase();
+  }
+}
 /** Seçilen dilde karşılık varsa onu, yoksa Türkçe adı gösterir. */
 export const local = (text: string, names: Names | undefined, lang: string) => (lang !== 'tr' && names?.[lang]) || text;
 
@@ -424,7 +433,7 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
       {q.cover && <img className="cover" src={API_BASE + q.cover} alt="" />}
       <header className="row spread">{q.logo && <img alt="" src={API_BASE + q.logo} className="photo" />}
         <h1>{m.name} {m.table && '· ' + m.table}</h1>
-        <select aria-label="Menü dili" value={lang} onChange={e => setLang(e.target.value)}>{langs.map(l => <option value={l} key={l}>{l.toUpperCase()}</option>)}</select>
+        <select aria-label="Menü dili" value={lang} onChange={e => setLang(e.target.value)}>{langs.map(l => <option value={l} key={l} lang={l}>{ownName(l)}</option>)}</select>
       </header>
       {reset && <div className="row">
         <button disabled={busy} onClick={reset}>Vazgeç ve başa dön</button>
