@@ -64,6 +64,12 @@ const YAZICILAR = [['Kasa', 9100, null], ['Mutfak', 9101, 'Sıcak'], ['Bar', 910
     // Gönderince masa ekranına dönülürse masa yeniden açılır.
     const nakit = page.getByText('Nakit', { exact: true }).filter({ visible: true }).first();
     if (!await nakit.isVisible()) await yazi(MASA).click();
+    // Hesap fişi, ödemeden önce sepet araçlarından basılır (kapanışta fiş basma ayarı varsayılan olarak kapalı).
+    await dugme('Sepet araçları').click();
+    await dugme('Hesap yazdır').click();
+    await page.waitForTimeout(3000);
+    await cek('kasa-hesap');
+    if (!await nakit.isVisible()) await page.keyboard.press('Escape');
     await nakit.click();
     await page.waitForTimeout(500);
     await cek('kasa-nakit');
