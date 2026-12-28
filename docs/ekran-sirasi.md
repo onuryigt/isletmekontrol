@@ -1,6 +1,6 @@
 # Ekran bekleyen işler
 
-Kaynak: `docs/ustunluk.md`, yirmi üçüncü güncelleme. Her satır bir sözleşme (`docs/sozlesme/<ad>.md`), yani tek ekran işi. En çok satırı kapatan üstte. "Tam" satırların yalnız ekranı eksik; "kısmi" satırlarda başka eksik de var. Bir satır iki sözleşmeye bağlıysa ikisinde de görünür.
+Kaynak: `docs/ustunluk.md`, yirmi dördüncü güncelleme. Her satır bir sözleşme (`docs/sozlesme/<ad>.md`), yani tek ekran işi. En çok satırı kapatan üstte. "Tam" satırların yalnız ekranı eksik; "kısmi" satırlarda başka eksik de var. Bir satır iki sözleşmeye bağlıysa ikisinde de görünür.
 
 | Sözleşme | Tam | Kısmi | Satırlar |
 | --- | --- | --- | --- |
@@ -42,8 +42,6 @@ Kaynak: `docs/ustunluk.md`, yirmi üçüncü güncelleme. Her satır bir sözle�
 | secenek-sinir-fiyat-boy | 2 | 1 | simpra-urun-stok-29 İlavede zorunluluk, en az ve en çok sayı; simpra-urun-stok-32 Boy grupları ve boya göre fiyat · kısmi: simpra-urun-stok-30 |
 | urun-adi-ve-kasa-dilleri | 2 | 1 | simpra-urun-stok-21 Ürün adını çok dilde yazma; simpra-musteri-baglanti-65 Ürün adlarını başka dile çevirme · kısmi: simpra-satis-77 |
 | fiyat-onerisi-ve-maliyet-duzeltme | 2 | 0 | isletme-129 Stok maliyet geçmişi; simpra-urun-stok-117 Reçete maliyetinden satış fiyatı önerme |
-| gelir-gider-iki-yil | 2 | 0 | kurulum-rapor-48 Gelir ve Gider raporu; isletme-121 Gelir-gider grafiği |
-| malzeme-tuketim-dagilimi | 2 | 0 | isletme-155 Stok tüketim raporu; isletme-154 Stok tüketimi grafiği ve Excel'i |
 | nakit-siniri | 2 | 0 | simpra-satis-38 Nakit işlem sınırı; simpra-urun-stok-62 Şube açma ve şube ayarları |
 | rapor-aboneligi | 2 | 0 | simpra-rapor-personel-26 Seçilen raporu düzenli e-posta ile gönderme; simpra-rapor-personel-27 Zamanlanmış e-postaları yönetme |
 | sabit-gider-faturasi | 2 | 0 | isletme-112 Sabit maliyetler; simpra-urun-stok-115 Fatura dışı diğer giderler |
@@ -62,7 +60,6 @@ Kaynak: `docs/ustunluk.md`, yirmi üçüncü güncelleme. Her satır bir sözle�
 | anket-gerekcesi | 1 | 0 | isletme-85 Operasyon anketi |
 | ara-sayim-turleri | 1 | 0 | simpra-satis-63 Gün içi spot kasa sayımı |
 | asistan-rapor-yorumu | 1 | 0 | simpra-rapor-personel-35 Rapor üzerinde yapay zekâ yorumu |
-| bekleyen-adisyon-arama | 1 | 0 | simpra-kasa-4 Bekleyen adisyonlarda arama ve sıralama |
 | cekmece-kaydi | 1 | 0 | isletme-35 Kasa çekmecesi açılış geçmişi |
 | dijital-fis | 1 | 0 | simpra-satis-97 Fişteki karekodla hesabı görme |
 | dis-programdan-urun-yazma | 1 | 0 | simpra-urun-stok-110 Dış programla ürün, fiyat ve ilave yazma |
@@ -70,16 +67,13 @@ Kaynak: `docs/ustunluk.md`, yirmi üçüncü güncelleme. Her satır bir sözle�
 | fissiz-iade | 1 | 0 | simpra-satis-14 Kapanmış satışın iadesi |
 | gorev-dosyalari | 1 | 0 | bildirim-mobil-32 Merkez görevleri |
 | gorev-merkez-onayi | 1 | 0 | isletme-90 Merkez görevleri (şube tarafı) |
-| hazir-acilis | 1 | 0 | simpra-satis-60 Hazır açılış tutarları |
 | hediye-karti | 1 | 0 | simpra-musteri-baglanti-10 Hediye ve ön ödemeli kart |
-| ikinci-indirim | 1 | 0 | simpra-satis-21 Aynı çekte birden çok indirim |
 | islem-kaydi-ayrintisi | 1 | 0 | simpra-rapor-personel-68 İşlem kayıtları |
 | kendi-siparis-turleri | 1 | 0 | simpra-satis-50 Kendi sipariş tipini tanımlama |
 | kisi-dagilimi | 1 | 0 | simpra-satis-4 Kişi sayısı (kuver): erkek, kadın, çocuk ayrımı |
 | kisiye-ozel-kampanya | 1 | 0 | simpra-musteri-baglanti-5 Müşteriye özel ve dönemlik sınırlı indirim |
 | menude-olmayan-urun | 1 | 0 | simpra-satis-7 Menüde olmayan ürünü satma |
 | muhasebeye-gecen-belge | 1 | 0 | simpra-urun-stok-94 Faturanın muhasebeye geçme durumu |
-| odemeler-pdf | 1 | 0 | kurulum-rapor-69 Ödemeler listesi |
 | ornek-menu | 1 | 0 | isletme-37 QR menü oluşturma |
 | qr-gorus-goruldu | 1 | 0 | isletme-43 QR geri bildirim formları |
 | qr-menu-taslagi | 1 | 0 | isletme-38 QR menü içerik düzenleyici |
@@ -87,7 +81,6 @@ Kaynak: `docs/ustunluk.md`, yirmi üçüncü güncelleme. Her satır bir sözle�
 | silinen-odemeyi-geri-alma | 1 | 0 | isletme-94 Adisyon ayrıntısında düzeltme |
 | sube-sadakat-programi | 1 | 0 | isletme-162 Sadakat programını şubelerle paylaşma |
 | teslimde-ret | 1 | 0 | isletme-110 Tedarikçi karnesi |
-| toplu-kalem-islemi | 1 | 0 | simpra-kasa-3 Birden çok kalemi seçip toplu işlem |
 | urun-maliyeti | 1 | 0 | simpra-rapor-personel-7 Ürün satış raporunda maliyet sütunu |
 | urun-satis-saati | 1 | 0 | simpra-urun-stok-51 Ürüne satış kısıtı |
 | uygulama-raporu | 0 | 4 | kısmi: kurulum-rapor-64, bildirim-mobil-84, bildirim-mobil-87, bildirim-mobil-86 |
