@@ -115,9 +115,9 @@ export function PaymentDialog({
   const due = s?.amount ?? 0;
   const tip = s?.tip ?? 0;
   const need = due + tip;
-  const parsed = parseMoneyInput(text);
-  const tendered = text.trim() ? parsed : need;
-  const invalid = cash && (pasteRejected || (text.trim() !== '' && parsed === null));
+  // Önceki giriş kutuda kalsa da reddedilen tutardan para üstü veya kalan hesaplanmaz.
+  const tendered = pasteRejected ? null : text.trim() ? parseMoneyInput(text) : need;
+  const invalid = cash && tendered === null;
   const { change, short } = cash && tendered !== null ? cashChange(tendered, due, tip) : { change: 0, short: 0 };
   // Alınan, ödenecekten az: tutar bazlı ödemede kısmi (bahşişsiz) ödeme olur.
   const partial = cash && s && tendered !== null && short > 0 && tip === 0 ? partialCash(tendered, due, s.remaining, s.mode) : null;
@@ -224,8 +224,20 @@ export function PaymentDialog({
                     label="Alınan nakit"
                     value={text}
                     onChange={(e) => changeCash(e.target.value)}
+                    // Aynı tutar yeniden yapıştırıldığında React onChange göndermeyebilir.
+                    onInput={(e) => {
+                      if (pasteRejected && e.target instanceof HTMLInputElement &&
+                          e.target.value === text && text.trim() && (e.nativeEvent as InputEvent).inputType === 'insertFromPaste') {
+                        setPasteRejected(false);
+                      }
+                    }}
                     // Reddedilen yapıştırmadan sonra boş kutu tam ödeme sayılmasın.
-                    onPaste={(e) => { if (e.defaultPrevented) setPasteRejected(true); }}
+                    onPaste={(e) => {
+                      if (e.defaultPrevented) {
+                        setPasteRejected(true);
+                        cashRef.current?.select();
+                      }
+                    }}
                     autoFocus={!touchKeyboardDevice()}
                     inputRef={cashRef}
                     fullWidth
@@ -273,16 +285,14 @@ export function PaymentDialog({
                         Para üstü
                       </Typography>
                       <Typography aria-label="Para üstü" aria-live="polite" sx={{ ...displayNumberSx, fontSize: 48, lineHeight: 1.1, color: change > 0 ? ds.good : ds.ink }}>
-                        {short ? '—' : fmtMoney(change)}
+                        {invalid || short ? '—' : fmtMoney(change)}
                       </Typography>
                     </Box>
                   )}
                 </Box>
                 <Numpad label="Alınan nakit tuş takımı" onKey={(k) => {
-                  if (pasteRejected) {
-                    const next = applyKey(text, k, 9);
-                    if (next !== text) changeCash(next);
-                  } else setText((v) => applyKey(v, k, 9));
+                  if (pasteRejected) changeCash(applyKey('', k, 9));
+                  else setText((v) => applyKey(v, k, 9));
                 }} />
               </Box>
             ) : (

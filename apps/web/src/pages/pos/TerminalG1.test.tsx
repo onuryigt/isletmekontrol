@@ -230,6 +230,33 @@ describe('A06 ve A16 · kasa', () => {
     expect(screen.getByAltText('Satış terminali')).toBeVisible();
   });
 
+  it.each(['150', '40,50'])('%s üzerinden yeni giriş reddedilince eski para üstü ve kalan gösterilmez', async (old) => {
+    const confirm = vi.fn();
+    render(<><NumberPasteGuard /><PaymentDialog method={{ name: 'Nakit', kind: 'CASH', id: 'p', showChangeCalculator: true }} total={9415} onClose={vi.fn()} onConfirm={confirm} /></>);
+    const input = screen.getByLabelText('Alınan nakit');
+    fireEvent.change(input, { target: { value: old } });
+    if (old === '150') expect(screen.getByLabelText('Para üstü')).toHaveTextContent('₺55,85');
+    else expect(screen.getByText(/kalan ₺53,65/)).toBeVisible();
+
+    fireEvent.paste(input, { clipboardData: { getData: () => '1\n200' } });
+    expect(input).toHaveValue(old);
+    expect(screen.queryByText(/kalan ₺53,65/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Para üstü')).toHaveTextContent('—');
+    expect(screen.getByRole('button', { name: /Ödemeyi al/ })).toBeDisabled();
+    if (old === '150') {
+      fireEvent.input(input, { inputType: 'insertFromPaste', target: { value: old } });
+      expect(screen.getByLabelText('Para üstü')).toHaveTextContent('₺55,85');
+      fireEvent.paste(input, { clipboardData: { getData: () => '1\n200' } });
+    }
+    fireEvent.click(screen.getByRole('button', { name: '5' }));
+    fireEvent.click(screen.getByRole('button', { name: '0' }));
+    expect(input).toHaveValue('50');
+    expect(screen.getByText(/kalan ₺44,15/)).toBeVisible();
+    await act(async () => { fireEvent.submit(input.closest('form')!); });
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(confirm).toHaveBeenCalledWith({ amount: 5000, mode: 'AMOUNT', tendered: 5000, tip: 0 });
+  });
+
   it.each(['iPad', 'Desktop'])('%s çok hücre reddedilince boş kutu tam tahsilata dönüşmez', async (device) => {
     const agent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(device);
     try {
