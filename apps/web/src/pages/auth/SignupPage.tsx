@@ -163,7 +163,7 @@ function SignupPageForm() {
           </TextField>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             <Autocomplete
-              fullWidth
+              sx={{ flex: { sm: '1 1 0' } }}
               freeSolo
               options={PROVINCES}
               filterOptions={(all, { inputValue }) => all.filter((p) => fold(p).startsWith(fold(inputValue)))}
@@ -171,7 +171,7 @@ function SignupPageForm() {
               onInputChange={(_, city) => setPlace({ ...place, city: city.slice(0, 60) })}
               renderInput={(params) => <TextField {...params} label={t('İl (isteğe bağlı)')} />}
             />
-            <TextField label={t('İlçe (isteğe bağlı)')} value={place.district} onChange={(e) => setPlace({ ...place, district: e.target.value.slice(0, 60) })} />
+            <TextField sx={{ flex: { sm: '1 1 0' } }} label={t('İlçe (isteğe bağlı)')} value={place.district} onChange={(e) => setPlace({ ...place, district: e.target.value.slice(0, 60) })} />
           </Stack>
           {intent && (
             <Alert severity="success" variant="outlined">
