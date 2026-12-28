@@ -434,7 +434,7 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
       <input type="search" aria-label="Menüde ara" placeholder="Ürün veya kategori ara" value={search} onChange={e => setSearch(e.target.value)} />
       {!!m.tags?.length && <TagFilter tags={m.tags} value={filter} onChange={setPicked} lang={lang} />}
       {!!filter.length && !visible.length && <p role="status">Bu seçime uyan ürün yok.</p>}
-      {!!cart.length && <section className="card stack basket">
+      {!!cart.length && <section className={'card stack basket' + (member ? ' member' : '')}>
         <div className="row spread"><h2>Sepet · {cart.reduce((n, l) => n + (weighted(l.menuItemId) ? 1 : l.quantity), 0)} ürün</h2>
           <button disabled={busy} onClick={() => change([])}>Temizle</button></div>
         <div className="scroll">{cart.map((l, i) => <div className="row spread rule" key={i}>

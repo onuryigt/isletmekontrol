@@ -4,7 +4,7 @@
  * misafire, siparişe ve kioska geçmez.
  */
 import { Dialog, DialogContent, DialogTitle } from '@mui/material';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useState, useRef } from 'react';
 
 import { ApiError } from '../../../api/client';
 import { ConfirmDialog, errorText, Loading } from '../../../components/common';
@@ -38,7 +38,7 @@ export function MenuDraft({ p, branchId, businessId, upload, onPublished }: { p:
   const [preview, setPreview] = useState<{ menu: Menu; channel: 'QR' | 'APP' } | null>(null);
   const [ask, setAsk] = useState<'publish' | 'force' | 'discard' | { undo: string; force?: boolean } | null>(null);
 
-  const run = useAccountMutation(async (api, v: { do: 'save' | 'publish' | 'discard' | 'undo' | 'preview'; force?: boolean; id?: string; channel?: 'QR' | 'APP' }) => {
+  const request = useAccountMutation(async (api, v: { do: 'save' | 'publish' | 'discard' | 'undo' | 'preview'; force?: boolean; id?: string; channel?: 'QR' | 'APP' }) => {
     let revision = q.data?.draft?.revision ?? null;
     if (edit && v.do !== 'discard' && v.do !== 'undo') {
       const saved = await api.put<{ revision: number }>(base, { revision: edit.revision, content: edit.content });
@@ -53,6 +53,13 @@ export function MenuDraft({ p, branchId, businessId, upload, onPublished }: { p:
     if (v.do === 'preview') return api.get<Menu>(`${base}/preview?channel=${v.channel}`);
     return null;
   }, [KEY]);
+  // Çift dokunuşta düğme henüz kilitlenmemiş olabilir; ikinci istek hiç gitmez.
+  const busy = useRef(false);
+  const run = { ...request, mutate: ((v, o) => {
+    if (busy.current) return;
+    busy.current = true;
+    request.mutate(v, { ...o, onSettled: () => { busy.current = false; } });
+  }) as typeof request.mutate };
 
   if (q.isPending || menuQ.isPending) return <Loading />;
   if (!q.data || !menuQ.data) return <p role="alert" className="card">{errorText(q.error ?? menuQ.error)} <button type="button" onClick={() => void (q.refetch(), menuQ.refetch())}>{t('Yenile')}</button></p>;
