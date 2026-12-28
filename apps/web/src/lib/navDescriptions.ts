@@ -41,6 +41,7 @@ export const NAV_DESCRIPTIONS: Record<string, string> = {
   [POS_PATHS.paymentMethods]: 'Nakit, kart, yemek kartı ve hızlı ödeme tuşları',
   [POS_PATHS.floor]: 'Salon bölümleri, masalar ve yerleşim planı',
   [POS_PATHS.stockOuts]: 'Tükenen ürünleri satışa kapatın ya da yeniden açın',
+  '/panel/satis-ekrani/fiyat-listeleri': 'Şubeye, salon bölümüne ya da sipariş türüne ayrı fiyat',
   '/panel/satis-ekrani/fiyat-versiyonlari': 'Fiyat değişikliklerini taslakla hazırlayıp zamanlayın',
   [POS_PATHS.settings]: 'Terminal profilleri, ekran ve klavye ayarları',
   [POS_PATHS.promotions]: 'Saatli indirimler ve "x al y öde" kampanyaları',
