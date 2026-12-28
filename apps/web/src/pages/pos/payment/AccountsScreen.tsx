@@ -393,7 +393,7 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
         </Typography>
         <Chip label={lim.text} />
       </Stack>
-      <Box component="form" onSubmit={(e) => { e.preventDefault(); void collect(); }} sx={{ p: 1.5, borderRadius: '12px', bgcolor: ds.surface, border: `1px solid ${ds.line}` }}>
+      <Box component="form" onSubmit={(e) => { e.preventDefault(); void collect(); }} sx={{ containerType: 'inline-size', p: 1.5, borderRadius: '12px', bgcolor: ds.surface, border: `1px solid ${ds.line}` }}>
         <Typography sx={{ fontWeight: 700, mb: 1 }}>Tahsilat al</Typography>
         {canMatch && <Alert severity="info" sx={{ mb: 1 }}>
           {translate('Önceden ödenen tutar')} · {fmtMoney(credit)}
@@ -429,23 +429,33 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
             </>}
           </Stack>
         )}
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+        <Box sx={{
+          display: 'grid', gap: 1, gridTemplateColumns: 'minmax(0, 1fr)',
+          '@container (min-width: 440px)': {
+            gridTemplateColumns: acc.canDiscount ? 'repeat(2, minmax(0, 1fr)) minmax(170px, 1fr)' : 'repeat(2, minmax(0, 1fr))',
+          },
+        }}>
           <RegisterTextField label="Tutar" disabled={busy} value={amount} onValue={v => { setAmount(v); setAdvanceApproved(false); }} mode="decimal" error={!!amount && value === null} />
           {acc.canDiscount && <RegisterTextField label="İndirim (TL)" disabled={busy} value={discount} onValue={v => { setDiscount(v); setAdvanceApproved(false); }} error={!!discount && invalid} mode="decimal" />}
-          <TextField select label="Yöntem" disabled={busy} value={method} onChange={(e) => setMethod(e.target.value)} sx={{ minWidth: 180 }}>
+          <TextField select label="Yöntem" disabled={busy} value={method} onChange={(e) => setMethod(e.target.value)}>
             {COLLECT_METHODS.map((m) => (
               <MenuItem key={m.value} value={m.value}>
                 {m.label}
               </MenuItem>
             ))}
           </TextField>
+        </Box>
+        <Box sx={{
+          display: 'grid', mt: 1, gap: 1, alignItems: 'center', gridTemplateColumns: 'minmax(0, 1fr)',
+          '@container (min-width: 390px)': { gridTemplateColumns: 'minmax(0, 1fr) minmax(148px, 32%)' },
+        }}>
           <NoteKeyboard value={note} onChange={setNote} label="Not" maxLength={200} disabled={busy}>
             <RegisterTextField label="Not" disabled={busy} value={note} onValue={v => setNote(v)} fullWidth />
           </NoteKeyboard>
           <Button type="submit" variant="contained" disabled={!value || blocked || busy || !flags} sx={{ minHeight: 56, flex: 'none' }}>
             {busy ? 'Kaydediliyor…' : 'Tahsil et'}
           </Button>
-        </Stack>
+        </Box>
         {(tickets === null || (!!value && selectionInvalid)) && <Alert severity="warning">Bu tutar açık adisyonlarla eşleştirilemedi. Daha küçük bir tutar girin veya hesabı yenileyin.</Alert>}
         {flags && selection === null && !invalid && advance > 0 && (
           <FormControlLabel
