@@ -203,6 +203,8 @@ export class ReportCommentDto {
   @IsString() @MaxLength(40) slug!: string;
   @IsObject() params!: Record<string, unknown>;
   @IsOptional() @IsString() @MaxLength(60) @Storable() model?: string;
+  /** Yanıtı kaybolan istek aynı kimlikle yinelenir; ikinci kez kredi harcanmaz. */
+  @IsOptional() @IsUUID() clientRequestId?: string;
 }
 
 export class RateMessageDto {
