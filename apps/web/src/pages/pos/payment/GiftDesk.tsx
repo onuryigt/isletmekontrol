@@ -95,9 +95,19 @@ export function GiftDesk({ api, terminal, cashier, currency, onFatal, close }: P
       if (reverse) {
         const result = await api.giftReverse(reverse.id, { sessionId: session, reason: reason.trim() });
         if (!active.current) return;
-        const entry = result?.entries?.find(e => e.id === reverse.id);
-        if (!validGift(result, card.number) || result.card.id !== card.id || !entry?.reversed ||
-            entry.kind !== 'LOAD' || entry.amount !== reverse.amount || entry.method !== reverse.method) throw new Error(unknown);
+        if (!validGift(result, card.number) || result.card.id !== card.id) throw new Error(unknown);
+        const rows = result.entries.filter(e => e.id === reverse.id);
+        if (rows.length) {
+          const [entry] = rows;
+          if (rows.length !== 1 || entry.kind !== 'LOAD' || entry.reversed !== true ||
+              entry.amount !== reverse.amount || entry.method !== reverse.method) throw new Error(unknown);
+        } else {
+          // Geri alma kaydı, yüklemeyi son 20 hareketten çıkarmış olabilir.
+          const status = await api.giftLoadStatus(reverse.id).catch(() => null);
+          if (!active.current) return;
+          if (status?.recorded !== true || status.cardId !== card.id || status.reversed !== true ||
+              status.amount !== reverse.amount || status.method !== reverse.method) throw new Error(unknown);
+        }
         show(result);
         notify(result.duplicate ? t('Daha önce geri alınmış. Tekrar ödeme yapmayın.', 'Already reversed. Do not pay twice.')
           : t('Yükleme geri alındı.', 'Load reversed.'));

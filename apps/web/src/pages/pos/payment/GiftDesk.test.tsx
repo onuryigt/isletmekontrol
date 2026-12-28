@@ -188,3 +188,28 @@ it('durum sorgusu süren yüklemeyi beklediyse eski bakiyeyi göstermez', async 
   expect(screen.getByText(/Bakiye/)).toHaveTextContent('32,00');
   expect(api.giftLoad).toHaveBeenCalledTimes(1);
 });
+
+it.each(['ok', 'duplicate', 'otherCard', 'otherAmount', 'otherMethod', 'notReversed', 'missing', 'unavailable', 'conflict'] as const)(
+  'geri alma satırı yüklemeyi son 20 hareketten çıkarırsa işlem numarasıyla doğrular (%s)', async mode => {
+    const other = Array.from({ length: 19 }, (_, i) => ({ ...loaded('other' + i).entries[0], reversed: true }));
+    const { api, show } = setup({ ...loaded('load1'), entries: [...other, ...loaded('load1').entries] });
+    api.giftReverse.mockResolvedValue({ ...initial, duplicate: mode === 'duplicate', entries: [
+      { ...other[0], kind: 'LOAD_BACK', id: 'back', amount: -2000 },
+      ...other.slice(1), mode === 'conflict' ? loaded('load1').entries[0] : other[0],
+    ] });
+    api.giftLoadStatus.mockResolvedValue({ recorded: mode !== 'missing', cardId: mode === 'otherCard' ? 'other' : 'card',
+      amount: mode === 'otherAmount' ? 1900 : 2000, method: mode === 'otherMethod' ? 'CARD' : 'CASH', reversed: mode !== 'notReversed' });
+    if (mode === 'unavailable') api.giftLoadStatus.mockRejectedValueOnce(new TypeError());
+    show(); await scan();
+    fireEvent.click(screen.getByText('Geri al'));
+    fireEvent.change(screen.getByLabelText('Geri alma sebebi'), { target: { value: 'Hatalı' } });
+    fireEvent.click(screen.getByText('Geri almayı incele'));
+    fireEvent.click(screen.getByText('İşlemi onayla'));
+    if (mode === 'ok' || mode === 'duplicate') {
+      await screen.findByText(mode === 'ok' ? /Yükleme geri alındı/ : /Daha önce geri alınmış/);
+      expect(screen.getByText(/Bakiye.*12,00/)).toBeVisible();
+    } else await screen.findByText(/Sonuç doğrulanamadı/);
+    expect(api.giftReverse).toHaveBeenCalledTimes(1);
+    if (mode === 'conflict') expect(api.giftLoadStatus).not.toHaveBeenCalled();
+    else expect(api.giftLoadStatus).toHaveBeenCalledWith('load1');
+  });
