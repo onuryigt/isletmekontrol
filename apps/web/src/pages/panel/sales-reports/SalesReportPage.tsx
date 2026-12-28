@@ -125,7 +125,7 @@ type Setter = (patch: Record<string, string | undefined>) => void;
 function Pick(props: { label: string; value: string; onChange(v: string): void; options: { value: string; label: string; disabled?: boolean }[]; all?: string; width?: number }) {
   return (
     <TextField select size="small" label={props.label} value={props.options.some((o) => o.value === props.value) ? props.value : ''} onChange={(e) => props.onChange(e.target.value)} sx={{ minWidth: props.width ?? 170 }}>
-      {props.all !== undefined && <MenuItem value="">{props.all}</MenuItem>}
+      {props.all !== undefined && <MenuItem value="">{translate(props.all)}</MenuItem>}
       {props.options.map((o) => (
         <MenuItem key={o.value} value={o.value} disabled={o.disabled}>
           {translate(o.label)}

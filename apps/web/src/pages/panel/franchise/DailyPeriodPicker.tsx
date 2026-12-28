@@ -38,13 +38,13 @@ export function DailyPeriodPicker({ period, canRange, onChange }: { period: Dail
   };
   const error = range && rangeError(from, to);
   const field = (label: string, value: string, set: (v: string) => void, bad = false) => (
-    <TextField size="small" type="date" label={label} value={value} error={bad} onChange={(e) => set(e.target.value)} slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: today } }} />
+    <TextField size="small" type="date" label={label} value={value} error={bad} onChange={(e) => set(e.target.value)} sx={{ width: { xs: range ? '100%' : 'auto', sm: 170 } }} slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: today } }} />
   );
   return (
     <Stack spacing={1}>
       <Stack direction="row" gap={1} flexWrap="wrap" alignItems="center">
         {canRange && (
-          <TextField select size="small" label={t('Dönem')} value={range ? 'range' : 'day'} onChange={(e) => onChange(e.target.value === 'day' ? { day } : { from: shiftDay(day, -6), to: day })} sx={{ minWidth: 150 }}>
+          <TextField select size="small" label={t('Dönem')} value={range ? 'range' : 'day'} onChange={(e) => onChange(e.target.value === 'day' ? { day } : { from: shiftDay(day, -6), to: day })} sx={{ width: { xs: '100%', sm: 160 } }}>
             <MenuItem value="day">{t('Tek gün')}</MenuItem>
             <MenuItem value="range">{t('Tarih aralığı')}</MenuItem>
           </TextField>

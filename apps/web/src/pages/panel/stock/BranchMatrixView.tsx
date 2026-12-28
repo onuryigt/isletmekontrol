@@ -132,7 +132,7 @@ export function BranchMatrixView({ filter: base, filtered: narrowed }: { filter:
   // Eski sunucu süzgeci tanımaz ve satırda `archived` göndermez: seçim çizilmez.
   const canPick = !!archived || data?.items.some((r) => r.archived !== undefined);
   const picker = canPick && (
-    <TextField select size="small" label={t('Ürünler')} value={archived ?? ''} onChange={(e) => setShown(e.target.value)} sx={{ minWidth: 220 }} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
+    <TextField select size="small" label={t('Ürünler')} value={archived ?? ''} onChange={(e) => setShown(e.target.value)} sx={{ width: { xs: '100%', sm: 280 } }} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
       <MenuItem value="">{t('Etkin ürünler')}</MenuItem>
       <MenuItem value="include">{t('Stoğu kalan arşivliler de')}</MenuItem>
       <MenuItem value="only">{t('Yalnız stoğu kalan arşivliler')}</MenuItem>
