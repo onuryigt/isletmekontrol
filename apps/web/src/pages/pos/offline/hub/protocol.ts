@@ -420,7 +420,7 @@ const CMD_FIELDS: Partial<Record<TicketCommand['type'], readonly string[]>> = {
   SET_STAGE: ['stage'],
   DISCARD: [],
   SEND: ['lineIds', 'holdCourses', 'localPrinted'],
-  PAY: ['paymentMethodId', 'amount', 'mode', 'tendered', 'tip', 'expectedRemaining', 'localPrinted', 'reserve', 'cloudPhase', 'cloudResult'],
+  PAY: ['paymentMethodId', 'note', 'amount', 'mode', 'tendered', 'tip', 'expectedRemaining', 'localPrinted', 'reserve', 'cloudPhase', 'cloudResult'],
 };
 
 /** Mutfak işareti (sunucudaki `LOCAL_PRINTED` biçiminin SEND'de anlamlı olan kısmı). */
@@ -451,6 +451,9 @@ function command(v: unknown, where: string): TicketCommand {
   }
   if (v.type === 'PAY') {
     str(o, 'paymentMethodId', where, false);
+    if (o.note !== undefined && (typeof o.note !== 'string' || o.note.length > 140)) {
+      throw new Bad('HUB_BAD_REQUEST', where + '.note');
+    }
     for (const k of ['amount', 'tendered', 'tip', 'expectedRemaining']) optType(o, k, where, ['number']);
     optType(o, 'mode', where, ['string']);
     optType(o, 'reserve', where, ['boolean']);
