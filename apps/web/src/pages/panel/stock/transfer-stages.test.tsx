@@ -106,7 +106,8 @@ describe('sevkiyatı hazırlama', () => {
     await add(1, 'STK-0002', '2');
     await user.click(within(dialog).getByRole('button', { name: 'Transferi kaydet' }));
     await waitFor(() => expect(sent()).toBeTruthy());
-    expect(sent()).toEqual({ transferDate: expect.any(String), vatRate: 10, sourceWarehouseId: WH_MAIN, targetWarehouseId: 'w-moda', lines: [{ productId: 'p-sut', quantity: 2, unitId: 'u-adet', unitPrice: 4500, discountBp: 0 }] });
+    expect(sent().lines).toEqual([{ productId: 'p-sut', quantity: 2, unitId: 'u-adet', unitPrice: 4500, discountBp: 0 }]);
+    for (const key of ['prepare', 'plannedAt', 'vehicle', 'route', 'sourceDecides']) expect(sent()).not.toHaveProperty(key);
     expect(api.find('POST', '/stock/transfers/prices')).toHaveLength(0);
     expect(api.find('GET', '/stock/transfers').every((r) => !r.query.has('includePreparing'))).toBe(true);
     expect(screen.queryByRole('button', { name: 'Fiyat kuralları' })).toBeNull();
@@ -169,6 +170,24 @@ describe('önerilen fiyat', () => {
 });
 
 describe('gönderme ve plan', () => {
+  it('hazırlananı düzeltirken kayıtlı fiyat korunur; birim değişince öneriye döner', async () => {
+    const saved = detail({ can: { ...can, edit: true }, lines: [line(), line({ id: 'l-sut', productId: 'p-sut', productName: 'Süt', quantity: 2, unitId: 'u-adet', unit: 'adet', unitPrice: 300, discountBp: 500, priceSource: 'MANUAL' })] });
+    const { user, api, dialog } = await openDetail({ 'GET /stock/transfers/t-1': saved, 'PUT /stock/transfers/t-1': saved, 'POST /stock/transfers/prices': prices() });
+    await user.click(within(dialog).getByRole('button', { name: 'Düzenle' }));
+    const form = await screen.findByRole('dialog', { name: /Transferi düzenle/ });
+    await user.click((await within(form).findAllByLabelText('Birim'))[0]);
+    await user.click(await screen.findByRole('option', { name: 'g' }));
+    await waitFor(() => expect(within(form).getByLabelText('1. satır birim fiyat')).toHaveValue('0,04'));
+    await user.clear(within(form).getByLabelText('Araç'));
+    await user.click(within(form).getByRole('button', { name: 'Değişiklikleri kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/stock/transfers/t-1')).toHaveLength(1));
+    expect(api.find('PUT', '/stock/transfers/t-1')[0].body).toMatchObject({ vehicle: null });
+    expect((api.find('PUT', '/stock/transfers/t-1')[0].body as { lines: object[] }).lines).toEqual([
+      { id: 'l-un', productId: 'p-un', quantity: 10, unitId: 'u-g' },
+      { id: 'l-sut', productId: 'p-sut', quantity: 2, unitId: 'u-adet', unitPrice: 300, discountBp: 500 },
+    ]);
+  });
+
   it('stok yetmezse sorar, onaylanınca zorla gönderir', async () => {
     let posts = 0;
     const { user, api, dialog } = await openDetail({
