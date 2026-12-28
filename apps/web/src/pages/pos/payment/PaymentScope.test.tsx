@@ -330,3 +330,47 @@ it.each(['beklerken', 'yanıt anında', 'pencere açılınca'])('kart ayırması
   if (!shown) expect(cancelExternal).toHaveBeenCalledWith();
   expect(runPay).not.toHaveBeenCalled();
 });
+
+describe('yöntem kuralı', () => {
+  it('tek dokunuş nakit onay istemini atlamaz', async () => {
+    const { run } = await open({ ...cash, fastPayment: true, showChangeCalculator: false, askConfirm: true });
+    expect(screen.getByText(/Emin misiniz/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /Vazgeç/ }));
+    expect(run.mock.calls.some(([cmd]) => cmd.type === 'PAY')).toBe(false);
+  });
+
+  it('zorunlu not boşluk kabul etmez, hazır not kısmi tahsilatla gider', async () => {
+    const { run } = await open({ ...cash, noteMode: 'REQUIRED', notePresets: ['Avans'] });
+    const submit = screen.getByRole('button', { name: /Ödemeyi al/ });
+    expect(submit).toBeDisabled();
+    fireEvent.change(screen.getByRole('textbox', { name: /Ödeme notu/ }), { target: { value: '   ' } });
+    expect(submit).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Avans' }));
+    expect(run).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Alınan nakit'), { target: { value: '20' } });
+    run.mockResolvedValue({ ...initial, paidTotal: 2000 });
+    fireEvent.click(screen.getByRole('button', { name: /kalanı bırak/ }));
+    await waitFor(() => expect(run).toHaveBeenCalledWith(expect.objectContaining({ type: 'PAY', note: 'Avans', amount: 2000 })));
+  });
+
+  it('yöntem zorunlu nota geçince eski pencere tahsil edemez', async () => {
+    const { run, update } = await open(cash);
+    update({}, { methods: [{ ...cash, noteMode: 'REQUIRED' }] });
+    const button = screen.queryByRole('button', { name: /Ödemeyi al/ });
+    if (button) fireEvent.click(button);
+    expect(run.mock.calls.some(([cmd]) => cmd.type === 'PAY')).toBe(false);
+  });
+});
+
+it('yöntem kuralı: sunucu not isterse kendiliğinden tekrar ödemez, aynı tutarla not bekler', async () => {
+  const { run } = await open(cash);
+  run.mockRejectedValueOnce(new ApiError(400, 'Not girin', 'POS_PAY_NOTE_REQUIRED'));
+  fireEvent.click(screen.getByRole('button', { name: /Ödemeyi al/ }));
+  const field = await screen.findByRole('textbox', { name: /Ödeme notu/ });
+  expect(run).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('button', { name: /Ödemeyi al/ })).toBeDisabled();
+  fireEvent.change(field, { target: { value: '  Grup  ' } });
+  run.mockResolvedValue({ ...initial, status: 'PAID', paidTotal: 5000 });
+  fireEvent.click(screen.getByRole('button', { name: /Ödemeyi al/ }));
+  await waitFor(() => expect(run).toHaveBeenCalledWith(expect.objectContaining({ amount: 5000, note: 'Grup' })));
+});

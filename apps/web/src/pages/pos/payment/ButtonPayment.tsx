@@ -1,3 +1,4 @@
+import { ApiError } from '../../../api/client';
 import { Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PayButton } from '../../../lib/posFloor';
@@ -16,7 +17,7 @@ export type Destination = 'TABLES' | 'PIN' | 'QUICK';
 export type ButtonReceipt = { ticket: Ticket; paymentId?: string | null; queued?: boolean };
 export type ButtonChoice = { button: PayButton; method: Method; ticket: Ticket; cashier?: string };
 type Question = { text: string; resolve(ok: boolean): void };
-type Confirmation = { ticket: Ticket; resolve(confirm: PayConfirm | null): void };
+type Confirmation = { requireNote: boolean; initialTendered?: number; ticket: Ticket; resolve(confirm: PayConfirm | null): void };
 
 export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning }: {
   cardWarning: string;
@@ -111,17 +112,30 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning }
         try {
           if (disposed || !current() || !latest.current.valid(opened)) throw new Error(t('Adisyon değişti.', 'Ticket changed.'));
           // Yalnız ilk karar geçerli. Kesinti (undefined) açık vazgeçiş (null) sayılmaz.
-          const confirm = await new Promise<PayConfirm | null | undefined>(resolve => {
-            cancel.current = () => resolve(undefined);
-            setPrompt({ ticket: opened, resolve });
-          });
-          declined = confirm === null;
-          if (disposed || declined) return null;
-          sentToTerminal = method.kind !== 'CASH';
-          if (!confirm || !current() || !latest.current.valid(opened)) throw new Error(t('Adisyon değişti.', 'Ticket changed.'));
-          cancel.current = undefined;
-          setPrompt(undefined);
-          result = await latest.current.submit(opened, confirm, () => !disposed && current(), step.note);
+          let tendered: number | undefined;
+          const collect = async (requireNote: boolean) => {
+            const confirm = await new Promise<PayConfirm | null | undefined>(resolve => {
+              cancel.current = () => resolve(undefined);
+              setPrompt({ ticket: opened, requireNote, initialTendered: tendered, resolve });
+            });
+            declined = confirm === null;
+            if (disposed || declined) return null;
+            sentToTerminal = method.kind !== 'CASH';
+            if (!confirm || !current() || !latest.current.valid(opened)) throw new Error(t('Adisyon değişti.', 'Ticket changed.'));
+            cancel.current = undefined;
+            setPrompt(undefined);
+            if (method.kind === 'CASH') tendered = confirm.tendered;
+            return latest.current.submit(opened, confirm, () => !disposed && current(), step.note);
+          };
+          try {
+            result = await collect(false);
+          } catch (err) {
+            // Kesin ret sonrası yalnız PAY için yeniden onay iste. Haricen çekilen tutarı tekrarlama.
+            if (external || disposed || !(err instanceof ApiError) || err.status !== 400 ||
+                err.code !== 'POS_PAY_NOTE_REQUIRED' || !current() || !latest.current.valid(opened)) throw err;
+            sentToTerminal = false;
+            result = await collect(true);
+          }
         } finally {
           // Pencereyi gören kasiyer çekim yapmış olabilir. Yalnız açık vazgeçiş ayırmayı kaldırır.
           if (reserve) d.cancelExternal!(promptShown.current && !declined);
@@ -200,8 +214,8 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning }
   }
   if (prompt) {
     const amount = prompt.ticket.total - prompt.ticket.paidTotal;
-    return <PaymentDialog cashRoom={cashRoom(prompt.ticket, deps.ops?.cashLimit, deps.online)}
-      step={{ ticket: prompt.ticket, reserved: external, method, mode: 'FULL', amount, remaining: amount, tip: 0, confirm: true }}
+    return <PaymentDialog key={prompt.requireNote ? 'note' : 'initial'} cashRoom={cashRoom(prompt.ticket, deps.ops?.cashLimit, deps.online)}
+      step={{ ticket: prompt.ticket, initialTendered: prompt.initialTendered, requireNote: prompt.requireNote, reserved: external, method, mode: 'FULL', amount, remaining: amount, tip: 0, confirm: true }}
       onClose={() => prompt.resolve(null)} onConfirm={async value => {
         if (value.amount !== amount || value.mode !== 'FULL') throw new Error(t('Tam tutarı girin.', 'Enter the full amount.'));
         prompt.resolve(value);
