@@ -131,28 +131,44 @@ export function SurveySummaryDialog({ form, branches, onClose }: { form: Pick<Fo
               <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
                 {translate('Sorular (en çok "hayır" alan önce)')}
               </Typography>
-              <Table size="small" aria-label={translate('Soru başına anket özeti')}>
-                <TableHead>
-                  <TableRow>
-                    <TableCell>{translate('Soru')}</TableCell>
-                    <TableCell align="right">{translate('Ağırlık')}</TableCell>
-                    <TableCell align="right">{translate('Evet')}</TableCell>
-                    <TableCell align="right">{translate('"Hayır"')}</TableCell>
-                    {explains && <TableCell align="right">{translate('Gerekçe')}</TableCell>}
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {s.questions.map((x) => (
-                    <TableRow key={x.questionId}>
-                      <TableCell>{x.text}</TableCell>
-                      <TableCell align="right">{x.weight ?? 1}</TableCell>
-                      <TableCell align="right">{pctText(x.yesPct)}</TableCell>
-                      <TableCell align="right">{x.no}</TableCell>
-                      {explains && <TableCell align="right">{x.reasonCount ?? 0}</TableCell>}
+              <ResponsiveTable
+                label={translate('Soru başına anket özeti')}
+                rows={s.questions}
+                rowKey={(x) => x.questionId}
+                card={(x) => ({
+                  title: x.text,
+                  amount: pctText(x.yesPct),
+                  amountLabel: translate('Evet'),
+                  fields: [
+                    { label: translate('Ağırlık'), value: x.weight ?? 1 },
+                    { label: translate('"Hayır"'), value: x.no },
+                    ...(explains ? [{ label: translate('Gerekçe'), value: x.reasonCount ?? 0 }] : []),
+                  ],
+                })}
+              >
+                <Table size="small" aria-label={translate('Soru başına anket özeti')}>
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>{translate('Soru')}</TableCell>
+                      <TableCell align="right">{translate('Ağırlık')}</TableCell>
+                      <TableCell align="right">{translate('Evet')}</TableCell>
+                      <TableCell align="right">{translate('"Hayır"')}</TableCell>
+                      {explains && <TableCell align="right">{translate('Gerekçe')}</TableCell>}
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                  </TableHead>
+                  <TableBody>
+                    {s.questions.map((x) => (
+                      <TableRow key={x.questionId}>
+                        <TableCell>{x.text}</TableCell>
+                        <TableCell align="right">{x.weight ?? 1}</TableCell>
+                        <TableCell align="right">{pctText(x.yesPct)}</TableCell>
+                        <TableCell align="right">{x.no}</TableCell>
+                        {explains && <TableCell align="right">{x.reasonCount ?? 0}</TableCell>}
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </ResponsiveTable>
             </Box>
             <Box>
               <Typography variant="subtitle2" sx={{ mb: 0.5 }}>

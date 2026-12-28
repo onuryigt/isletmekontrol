@@ -132,7 +132,9 @@ export function TaskFiles({ task }: { task: Task }) {
           {problem}
         </Alert>
       )}
-      <ErrorAlert error={upload.error} />
+      <Box sx={{ mt: 1, '&:empty': { display: 'none' } }}>
+        <ErrorAlert error={upload.error} />
+      </Box>
     </Box>
   );
 }
