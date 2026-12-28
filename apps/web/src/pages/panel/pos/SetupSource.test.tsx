@@ -4,7 +4,7 @@ import { wallet } from './SetupWallet.fixture';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SetupSource } from './SetupSource';
+import { joinParts, SetupSource } from './SetupSource';
 
 const { post, qr } = vi.hoisted(() => ({ post: vi.fn(), qr: vi.fn() }));
 vi.mock('../../../lib/session', () => ({ useSession: () => ({ accountId: 'a', api: { post } }) }));
@@ -178,4 +178,13 @@ it('deneme menüsünde fotoğraf veya harici bağlantı kabul etmez', async () =
   expect(screen.queryByLabelText('Menü görselleri')).toBeNull();
   expect(screen.getByRole('textbox')).toHaveAttribute('readonly');
   expect(post).not.toHaveBeenCalled();
+});
+
+it('sayfalar birleşirken yalnız birebir aynı satır tekleşir, farklı içerikli ürün kalır', () => {
+  const pide = (description: string) => ({ category: 'Fırın', name: 'Pide', price: 27000, description });
+  const { items } = joinParts([
+    { no: 2, items: [pide('Ceviz'), pide(' peynirli ')], warnings: [] },
+    { no: 0, items: [pide('Peynirli')], warnings: [] },
+  ]);
+  expect(items).toEqual([pide('Peynirli'), pide('Ceviz')]);
 });

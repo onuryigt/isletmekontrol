@@ -22,7 +22,7 @@ export function joinParts(parts: Part[]) {
   const seen = new Set<string>();
   const items: MenuItem[] = [];
   for (const item of [...parts].sort((a, b) => a.no - b.no).flatMap(p => p.items)) {
-    const key = JSON.stringify([item.category, item.name, item.price].map(v => typeof v === 'string' ? v.trim().toLocaleLowerCase('tr-TR') : v));
+    const key = JSON.stringify([item.category, item.name, item.price, item.description].map(v => typeof v === 'string' ? v.trim().toLocaleLowerCase('tr-TR') : v));
     if (seen.has(key)) continue;
     seen.add(key);
     items.push(item);
