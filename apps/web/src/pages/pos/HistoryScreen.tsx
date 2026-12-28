@@ -111,10 +111,26 @@ export function HistoryScreen({
   const seq = useRef(0);
   // Ayrıntı kapatılıp tekrar açılsa da aynı fiş için devam eden baskıyı bekle.
   const prints = useRef(new Map<string, Promise<string>>());
+  const [cooling, setCooling] = useState<ReadonlySet<string>>(new Set());
   const reprintOnce = (id: string) => {
     const current = prints.current.get(id);
     if (current) return current;
-    const request = onReprint(id).finally(() => { prints.current.delete(id); });
+    const request = onReprint(id).then(message => {
+      // Kuyruk hızlı yanıt verse de ikinci dokunuş yeni bir baskı başlatmasın.
+      setCooling(ids => new Set(ids).add(id));
+      window.setTimeout(() => {
+        prints.current.delete(id);
+        setCooling(ids => {
+          const next = new Set(ids);
+          next.delete(id);
+          return next;
+        });
+      }, 2000);
+      return message;
+    }, error => {
+      prints.current.delete(id);
+      throw error;
+    });
     prints.current.set(id, request);
     return request;
   };
@@ -257,7 +273,7 @@ export function HistoryScreen({
           )}
         </Stack>
       </Box>
-      <ReceiptDrawer actions={{ onAction, onReprint: reprintOnce }} timeZone={timeZone} id={detailId} load={loadDetail} onClose={() => onDetail(null)} />
+      <ReceiptDrawer actions={{ onAction, onReprint: reprintOnce, cooling }} timeZone={timeZone} id={detailId} load={loadDetail} onClose={() => onDetail(null)} />
     </Dialog>
   );
 }
@@ -421,7 +437,7 @@ function ReceiptCards({ timeZone, rows, onOpen }: { timeZone?: string; rows: Rec
 }
 
 /** Satır detayı: fiş görünümü ve geçmiş. */
-function ReceiptDrawer({ timeZone, id, load, onClose, actions }: { actions: ReceiptActions; timeZone?: string; id: string | null; load(id: string): Promise<ReceiptDetail>; onClose(): void }) {
+function ReceiptDrawer({ timeZone, id, load, onClose, actions }: { actions: ReceiptActions & { cooling: ReadonlySet<string> }; timeZone?: string; id: string | null; load(id: string): Promise<ReceiptDetail>; onClose(): void }) {
   const ds = useDs();
   const [d, setD] = useState<ReceiptDetail | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -480,7 +496,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-function ReceiptBody({ timeZone, d, onAction, onReprint }: ReceiptActions & { timeZone?: string; d: ReceiptDetail }) {
+function ReceiptBody({ timeZone, d, onAction, onReprint, cooling }: ReceiptActions & { cooling: ReadonlySet<string>; timeZone?: string; d: ReceiptDetail }) {
   const station = useStationEvents();
   const printer = station.status?.printers.some((p) => p.kind === 'PRINTER' && p.deviceType !== 'LABEL');
   const [printing, setPrinting] = useState(false);
@@ -657,7 +673,7 @@ function ReceiptBody({ timeZone, d, onAction, onReprint }: ReceiptActions & { ti
             {d.can.reprint && (
               <Tooltip title={printer ? 'Hesap fişinin kopyasını sıraya al' : 'Kullanılabilir fiş yazıcısı yok.'}>
                 <span>
-                  <Button variant="outlined" color="inherit" startIcon={<PrintOutlinedIcon />} onClick={reprint} disabled={!printer || printing} sx={{ minHeight: 44 }}>
+                  <Button variant="outlined" color="inherit" startIcon={<PrintOutlinedIcon />} onClick={reprint} disabled={!printer || printing || cooling.has(d.id)} sx={{ minHeight: 44 }}>
                     Tekrar yazdır
                   </Button>
                 </span>
