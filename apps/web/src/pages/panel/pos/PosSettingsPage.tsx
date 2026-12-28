@@ -38,6 +38,7 @@ import { BusinessPicker, NoUnits, usePosBusiness } from './common';
 import { useLeaveGuard } from './leaveGuard';
 import { LegacyCustomers } from './LegacyCustomers';
 import { CatalogResetCard } from './CatalogReset';
+import { PayButtonsEditor, buttonProblem } from './PayButtonsEditor';
 import { SettingsEditor, useTipDraft } from './SettingsEditor';
 import { businessBody, cleanOrderTypes, colorRulesProblem, orderTypesProblem, effectiveOf, type Layer, overrideCount, PROFILE_PRESETS, sameLayer } from './settingsLayers';
 import { t } from '../../../i18n';
@@ -129,7 +130,7 @@ function BusinessSettings({ data, onDirtyChange }: { data: PosSettingsAdmin; onD
   const dirty = !!tips.problem || !sameLayer(layer, data.settings);
   const nextNames = cleanOrderTypes(layer.orderTypes ?? []);
   const removed = data.settings.orderTypes?.filter(name => !nextNames.includes(name)) ?? [];
-  const problem = orderTypesProblem(layer.orderTypes) ?? (layer.colorRules ? colorRulesProblem(layer.colorRules) : null);
+  const problem = buttonProblem(layer.payButtons) ?? orderTypesProblem(layer.orderTypes) ?? (layer.colorRules ? colorRulesProblem(layer.colorRules) : null);
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
   return (
@@ -145,6 +146,8 @@ function BusinessSettings({ data, onDirtyChange }: { data: PosSettingsAdmin; onD
       )}
       <div ref={editor}>
         <SettingsEditor tips={tips} layer={layer} inherited={data.defaults} parent="default" keys={data.keys} onChange={setLayer} disabled={save.isPending} />
+        {data.keys.includes('payButtons') && <PayButtonsEditor businessId={data.business.id} buttons={layer.payButtons ?? []}
+          disabled={save.isPending} onChange={payButtons => setLayer(prev => ({ ...prev, payButtons }))} />}
       </div>
       <Stack direction="row" spacing={1} justifyContent="flex-end" alignItems="center" flexWrap="wrap" useFlexGap sx={{ mt: 2, position: 'sticky', bottom: 0, py: 1.5, bgcolor: ds.surface, borderTop: `1px solid ${ds.line}` }}>
         {dirty && <StatusBadge status="behind" label={t('Kaydedilmemiş değişiklik var')} />}

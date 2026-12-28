@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 
 import { setLanguage, t } from '../../../i18n';
 import { PANEL_LANGUAGES } from '../../../i18n/languages';
-import { orderTypesProblem } from './settingsLayers';
+import { buttonProblem } from './PayButtonsEditor';
+import { businessBody, orderTypesProblem } from './settingsLayers';
 import type { MyAccess } from '../../../api/types';
 import type { PosTerminal } from '../../../lib/pos';
 import { DEFAULT_SETTINGS, type PosSettingsAdmin, type SettingKey, type TerminalProfileAdmin } from '../../../lib/posFloor';
@@ -81,6 +82,39 @@ const routes = (extra: Record<string, unknown> = {}) => ({
 const SETTINGS_PATH = '/panel/satis-ekrani/ayarlar';
 
 describe('satış ekranı ayarları ve profiller', () => {
+  it('ödeme düğmeleri değişmedikçe gönderilmez, son düğme açıkça temizlenir', () => {
+    const saved = { payButtons: [{ name: 'İş  yemeği', steps: [{ type: 'PAY' as const, paymentMethodId: P1 }] }] };
+    expect(businessBody({ ...saved, autoLockSec: 30 }, saved)).toEqual({ autoLockSec: 30 });
+    expect(businessBody({ payButtons: [] }, saved)).toEqual({ payButtons: null });
+    expect(buttonProblem([...saved.payButtons, { ...saved.payButtons[0], name: ' iş yemeği ' }])).toBeTruthy();
+  });
+
+  it('ödeme düğmesi adımları tek ödeme çevresinde sıralanır ve son ekran sonda kalır', async () => {
+    const data = settings({ keys: ['payButtons'] });
+    const { api } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({
+      'GET /pos/settings': data, 'PUT /pos/settings': data,
+      'GET /pos/payment-methods': { methods: [{ id: P1, name: 'Yemek kartı' }, { id: T1, name: 'Eski kart', archived: true }] },
+    }) });
+    fireEvent.click(await screen.findByRole('button', { name: /Ödeme düğmeleri/ }));
+    fireEvent.click(screen.getByText('Ödeme düğmesi ekle'));
+    const save = screen.getByText('Ayarları kaydet');
+    expect(save).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Düğme adı'), { target: { value: 'Öğlen' } });
+    await screen.findByText('Yemek kartı');
+    expect(screen.queryByText('Eski kart')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Ödeme yöntemi'), { target: { value: P1 } });
+    for (const label of ['Sonraki ekran', 'Fiş yazdır', 'Çekmeceyi aç', 'Onay sorusu']) fireEvent.click(screen.getByText('+ ' + label));
+    expect(save).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Onay sorusu'), { target: { value: 'Kart okundu mu?' } });
+    fireEvent.click(screen.getByText('Yukarı taşı'));
+    fireEvent.click(save);
+    await waitFor(() => expect(api.find('PUT', '/pos/settings')[0]?.body).toMatchObject({ settings: {
+      payButtons: [{ name: 'Öğlen', steps: [
+        { type: 'CONFIRM', text: 'Kart okundu mu?' }, { type: 'PAY', paymentMethodId: P1 },
+        { type: 'DRAWER' }, { type: 'PRINT' }, { type: 'GO', to: 'TABLES' },
+      ] }],
+    } }));
+  });
   it.each([true, false])('menü dışı satış yalnız destekleniyorsa açılır (%s)', async supported => {
     const data = settings({ keys: settings().keys.filter(key => supported || key !== 'customItems') });
     const { api } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({
