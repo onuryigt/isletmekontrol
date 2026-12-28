@@ -755,3 +755,144 @@ describe('masa planı (POS-3)', () => {
     await waitFor(() => expect(api.find('GET', '/pos/menu/terminal').length).toBeGreaterThan(before));
   });
 });
+
+it.each([
+  [null, '21,00'],
+  ['Misafir', '17,00'],
+] as const)('özel fiyat masanın bölümünü ve sipariş türünü izler (%s)', async (typeName, expected) => {
+  const live = liveChannel();
+  let ticket = { ...ticketOf({ total: 1500, lines: [
+    { id: 'l1', menuItemId: ITEM_CAY, kind: 'ITEM', name: 'Çay', code: null, categoryName: null, unitPrice: 1500, quantity: 1, total: 1500, taxRateBp: 1000, addedByName: 'Ayşe', note: null, configKey: null, children: [], displayUnitPrice: 1500, displayTotal: 1500 },
+  ] }), typeName };
+  renderPos(baseRoutes(cfgOf({ startPage: 'TABLES', askGuestCount: true }), () => floorOf([table({})]), {
+    'GET /pos/menu/terminal': {
+      ...pkg,
+      areaPrices: [{ name: 'Salon', areaIds: ['a1'], prices: [{ target: 'item:' + ITEM_CAY, price: 2100 }] },
+        { name: 'Bahçe', areaIds: ['a2'], prices: [{ target: 'item:' + ITEM_CAY, price: 2500 }] }],
+      typePrices: [{ name: 'Özel', orderTypes: ['Misafir'], prices: [{ target: 'item:' + ITEM_CAY, price: 1700 }] }],
+    },
+    'POST /pos/tickets': { ticket, duplicate: false },
+    'POST /pos/tickets/tk-1/lock': () => ({ ticket }),
+    'GET /pos/tickets/tk-1': () => ticket,
+  }), live);
+  await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Boş/ }));
+  const dlg = await screen.findByRole('dialog', { name: 'Salon · Masa 1' });
+  await userEvent.click(within(dlg).getByRole('radio', { name: '3' }));
+  await userEvent.click(within(dlg).getByRole('button', { name: 'Masayı aç' }));
+  const tea = await screen.findByRole('button', { name: /^Çay, ₺/ });
+  expect(tea).toHaveAccessibleName(new RegExp('^Çay, ₺' + expected));
+  expect(screen.getByRole('button', { name: /^Tost, ₺60,00, tükendi/ })).toBeDisabled();
+  expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺15,00');
+  await waitFor(() => expect(live.opened).toBe(1));
+  ticket = { ...ticket, version: 2, tableId: 'tb-9', tableName: 'B1', areaName: 'Bahçe' };
+  live.push('ticket', { type: 'ticket', ticketId: 'tk-1', tableId: 'tb-9', version: 2 });
+  await screen.findByRole('heading', { name: 'B1 · #41' });
+  expect(screen.getByRole('button', { name: /^Çay, ₺/ })).toHaveAccessibleName(
+    new RegExp('^Çay, ₺' + (typeName ? '17,00' : '25,00')),
+  );
+  expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺15,00');
+  // Plan yenilenmeden yeni bir bölümde şube fiyatı önerilmemeli.
+  ticket = { ...ticket, version: 3, tableId: 'tb-new', tableName: 'Yeni masa' };
+  live.push('ticket', { type: 'ticket', ticketId: 'tk-1', tableId: 'tb-new', version: 3 });
+  await screen.findByRole('heading', { name: 'Yeni masa · #41' });
+  expect(screen.queryByRole('button', { name: /^Çay, ₺/ })).toBeNull();
+  expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺15,00');
+}, 30_000);
+
+it.each(['kg', 'açık fiyat'])('fiyat yenilenince eski ürün penceresi kapanır (%s)', async kind => {
+  const live = liveChannel();
+  const priced = (version: string, price: number): SalePackage => ({
+    ...pkg, version, items: [{ ...pkg.items[0], price, saleUnit: kind === 'kg' ? 'KG' : 'PIECE', openPrice: kind !== 'kg' }],
+  });
+  let menu = priced('ilk', 1500);
+  const api = renderPos(baseRoutes(cfgOf({ startPage: 'QUICK' }), () => floorOf([table({})]), {
+    'GET /pos/menu/terminal': () => menu,
+  }), live);
+  await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺15,00/ }));
+  await screen.findByRole('dialog');
+  await waitFor(() => expect(live.opened).toBe(1));
+  menu = priced('ikinci', 2000);
+  live.push('menu', { type: 'menu' });
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 4000 });
+  expect(screen.getByRole('button', { name: /^Çay, ₺20,00/ })).toBeEnabled();
+  expect(api.find('POST', '/pos/tickets')).toHaveLength(0);
+}, 20_000);
+
+it.each(['QUICK', 'TABLES'] as const)('sipariş türü seçimi ve standart tarifeye dönüş (%s)', async startPage => {
+  const menu: SalePackage = { ...pkg, typePrices: [
+    { name: 'Üyeler', orderTypes: ['Üye'], prices: [{ target: 'item:' + ITEM_CAY, price: 1100 }] },
+  ] };
+  let current = ticketOf(startPage === 'QUICK' ? { orderType: 'TAKEAWAY', tableId: null, tableName: null, areaName: null } : {});
+  const commands: FakeRequest[] = [];
+  renderPos(baseRoutes(cfgOf({ startPage, orderTypes: ['Üye'], askGuestCount: false }), () => floorOf([table({})]), {
+    'GET /pos/menu/terminal': menu,
+    'POST /pos/tickets': () => ({ ticket: current, duplicate: false }),
+    'POST /pos/tickets/tk-1/lock': () => ({ ticket: current }),
+    'POST /pos/tickets/tk-1/commands': (req: FakeRequest) => {
+      commands.push(req);
+      current = { ...current, typeName: req.body.typeName, version: current.version + 1 };
+      return { ticket: current, duplicate: false };
+    },
+  }));
+  if (startPage === 'TABLES') await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Boş/ }));
+  await screen.findByRole('button', { name: /^Çay, ₺15,00/ });
+  const selector = () => screen.getByRole('combobox', { name: 'Sipariş türü' });
+  await userEvent.selectOptions(selector(), 'Üye');
+  await screen.findByRole('button', { name: /^Çay, ₺11,00/ });
+  await waitFor(() => expect(selector()).toBeEnabled());
+  await userEvent.selectOptions(selector(), '');
+  await screen.findByRole('button', { name: /^Çay, ₺15,00/ });
+  await waitFor(() => expect(commands).toHaveLength(2));
+  expect(commands.map(c => [c.body.type, c.body.typeName])).toEqual([['SET_INFO', 'Üye'], ['SET_INFO', null]]);
+}, 30_000);
+
+it.each(['F7', 'F8', 'sunucu', 'muaf'])('ödeme öncesi tür kontrolü (%s)', async mode => {
+  let ticket = ticketOf({ orderTypeExempt: mode === 'muaf', total: 1500, itemCount: 1, lines: [
+    { id: 'l1', menuItemId: ITEM_CAY, kind: 'ITEM', name: 'Çay', code: null, categoryName: null, unitPrice: 1500, quantity: 1, total: 1500, taxRateBp: 1000, addedByName: 'Ayşe', note: null, configKey: null, children: [], displayUnitPrice: 1500, displayTotal: 1500 },
+  ] });
+  const sent: string[] = [];
+  renderPos(baseRoutes(cfgOf({ startPage: 'TABLES', askGuestCount: false, orderTypes: ['Üye'], orderTypeRequired: mode !== 'sunucu' }), () => floorOf([table({})]), {
+    'GET /pos/drawers/status': { open: true },
+    'GET /pos/menu/terminal': { ...pkg, paymentMethods: [{ ...pkg.paymentMethods[0], fastPayment: true, showChangeCalculator: false }] },
+    'POST /pos/tickets': () => ({ ticket, duplicate: false }),
+    'POST /pos/tickets/tk-1/lock': () => ({ ticket }),
+    'POST /pos/tickets/tk-1/commands': (req: FakeRequest) => {
+      sent.push(req.body.type);
+      if (req.body.type === 'PAY') return reply(400, { statusCode: 400, code: 'POS_ORDER_TYPE_REQUIRED', message: 'Ödemeden önce sipariş türünü seçin.' });
+      ticket = { ...ticket, typeName: req.body.typeName, version: ticket.version + 1 };
+      return { ticket, duplicate: false };
+    },
+  }));
+  await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Boş/ }));
+  await waitFor(() => expect(screen.getByRole('button', { name: /^Nakit ile öde/ })).toBeEnabled());
+  await userEvent.keyboard(mode === 'F7' ? '{F7}' : '{F8}');
+  if (mode === 'muaf') {
+    await waitFor(() => expect(sent).toEqual(['PAY']));
+    return;
+  }
+  const dlg = await screen.findByRole('dialog', { name: 'Sipariş türü' });
+  expect(sent).toEqual(mode === 'sunucu' ? ['PAY'] : []);
+  await userEvent.click(within(dlg).getByRole('button', { name: 'Üye' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Sipariş türü' })).toBeNull());
+  expect(sent).toEqual(mode === 'sunucu' ? ['PAY', 'SET_INFO'] : ['SET_INFO']);
+  expect(screen.getByRole('combobox', { name: 'Sipariş türü' })).toHaveValue('Üye');
+}, 30_000);
+
+it('eski ana kasa türü bilinmeyen adisyonda varsayılan ürün ve hızlı tahsilat açılmaz', async () => {
+  const ticket = ticketOf({ hubTypeUnknown: true, total: 1500, itemCount: 1, lines: [
+    { id: 'l1', menuItemId: ITEM_CAY, kind: 'ITEM', name: 'Çay', code: null, categoryName: null, unitPrice: 1500, quantity: 1, total: 1500, taxRateBp: 1000, addedByName: 'Ayşe', note: null, configKey: null, children: [], displayUnitPrice: 1500, displayTotal: 1500 },
+  ] });
+  const api = renderPos(baseRoutes(cfgOf({ startPage: 'TABLES', askGuestCount: false, orderTypes: ['Üye'] }), () => floorOf([table({})]), {
+    'GET /pos/menu/terminal': { ...pkg, typePrices: [{ name: 'Üye', orderTypes: ['Üye'], prices: [{ target: 'item:' + ITEM_CAY, price: 1100 }] }] },
+    'POST /pos/tickets': { ticket, duplicate: false },
+    'POST /pos/tickets/tk-1/lock': () => ({ ticket }),
+  }));
+  await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Boş/ }));
+  const selector = await screen.findByRole('combobox', { name: 'Sipariş türü' });
+  expect(selector).toBeDisabled();
+  expect(selector).toHaveAccessibleDescription(/Ana kasa/);
+  expect(screen.queryByRole('button', { name: /^Çay, ₺/ })).toBeNull();
+  await userEvent.keyboard('{F7}{F8}');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(api.find('POST', '/pos/tickets/tk-1/commands')).toHaveLength(0);
+});

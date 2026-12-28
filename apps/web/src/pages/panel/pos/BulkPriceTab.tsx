@@ -42,6 +42,7 @@ import { useAccountMutation } from '../../../lib/queries';
 import { PRICE_VERSIONS_PATH, usePriceVersioning } from '../../../lib/posPriceVersions';
 import { srOnly } from '../srOnly';
 import { barcodeTaken } from './CatalogExtras';
+import { RecentIncreaseCheck } from './RecentIncreases';
 import { t as translate } from '../../../i18n';
 
 interface RowDraft {
@@ -49,6 +50,15 @@ interface RowDraft {
   barcode: string;
   price: string;
   taxRateBp: number;
+}
+
+type Rename = { id: string; name: string; barcode: string | null; before: PosMenuItem };
+
+function renamePatch(r: Rename) {
+  return {
+    ...(r.name !== r.before.name && { name: r.name }),
+    ...((r.barcode ?? '') !== (r.before.barcode ?? '') && { barcode: r.barcode }),
+  };
 }
 
 const NONE = '__none__';
@@ -59,7 +69,7 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
   const ds = useDs();
   // Fiyat versiyonu açıksa fiyatlar açık taslağa yazılır.
   const versioning = !!usePriceVersioning(menu.business.id).data?.enabled;
-  const [drafts, setDrafts] = useState<Map<string, RowDraft>>(new Map());
+  const [drafts, setDrafts] = useState<Map<string, Partial<RowDraft>>>(new Map());
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [q, setQ] = useState('');
   const [showArchived, setShowArchived] = useState(false);
@@ -85,22 +95,36 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
     return out;
   }, [menu.categories, shown]);
 
-  const draftOf = (i: PosMenuItem) => drafts.get(i.id) ?? initialDraft(i);
+  // Sorgu yenilenince dokunulmayan alanlar sunucunun güncel değerini izler.
+  const draftOf = (i: PosMenuItem): RowDraft => ({ ...initialDraft(i), ...drafts.get(i.id) });
+  const updateDraft = (next: Map<string, Partial<RowDraft>>, i: PosMenuItem, patch: Partial<RowDraft>) => {
+    const base = initialDraft(i);
+    const row = { ...next.get(i.id), ...patch };
+    for (const key of Object.keys(patch) as (keyof RowDraft)[]) {
+      if (row[key] === base[key]) delete row[key];
+    }
+    if (Object.keys(row).length) next.set(i.id, row);
+    else next.delete(i.id);
+  };
   const setDraft = (i: PosMenuItem, patch: Partial<RowDraft>) =>
     setDrafts((prev) => {
       const next = new Map(prev);
-      next.set(i.id, { ...draftOf(i), ...patch });
+      updateDraft(next, i, patch);
       return next;
     });
   const priceOf = (d: RowDraft) => kurusOf(d.price);
 
   // Değişiklikler (geçersiz fiyat gönderilmez, satırda hata gösterilir).
   const byId = new Map(menu.items.map((i) => [i.id, i]));
-  const changed = [...drafts].filter(([id, d]) => {
+  const changed: [string, RowDraft][] = [];
+  for (const id of drafts.keys()) {
     const i = byId.get(id);
-    if (!i) return false;
-    return d.name.trim() !== i.name || d.barcode.trim() !== (i.barcode ?? '') || priceOf(d) !== i.price || d.taxRateBp !== i.taxRateBp;
-  });
+    if (!i) continue;
+    const d = draftOf(i);
+    if (d.name.trim() !== i.name || d.barcode.trim() !== (i.barcode ?? '') || priceOf(d) !== i.price || d.taxRateBp !== i.taxRateBp) {
+      changed.push([id, d]);
+    }
+  }
   const invalid = changed.filter(([, d]) => priceOf(d) === null || !d.name.trim());
   const bulk = bulkChanges(
     changed.map(([id]) => byId.get(id)!),
@@ -116,7 +140,7 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
   const saveRow = useAccountMutation(async (api, id: string) => {
     const change = bulk.find((r) => r.id === id);
     const rename = renames.find((r) => r.id === id);
-    if (rename) await api.patch(`/pos/menu/items/${id}`, { name: rename.name, barcode: rename.barcode });
+    if (rename) await api.patch(`/pos/menu/items/${id}`, renamePatch(rename));
     if (change) await api.put('/pos/menu/items/bulk', { businessId: menu.business.id, items: [change] });
   }, [...POS_MENU_INVALIDATE, 'pos-price-batch']);
   // Yavaş yanıtta bir sonraki satırın kaydı atlanmasın.
@@ -161,9 +185,9 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
       for (const id of picked) {
         const i = byId.get(id);
         if (!i) continue;
-        const d = next.get(id) ?? initialDraft(i);
-        const base = kurusOf(d.price) ?? i.price;
-        next.set(id, { ...d, price: tlInput(applyPercent(base, pct, step)) });
+        const price = next.get(id)?.price;
+        const base = price === undefined ? i.price : kurusOf(price) ?? i.price;
+        updateDraft(next, i, { price: tlInput(applyPercent(base, pct, step)) });
       }
       return next;
     });
@@ -172,7 +196,7 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
   const setCategoryTax = (items: PosMenuItem[], bp: number) =>
     setDrafts((prev) => {
       const next = new Map(prev);
-      for (const i of items) if (i.kind !== 'SET' && !i.fiscalTaxGroupId) next.set(i.id, { ...(next.get(i.id) ?? initialDraft(i)), taxRateBp: bp });
+      for (const i of items) if (i.kind !== 'SET' && !i.fiscalTaxGroupId) updateDraft(next, i, { taxRateBp: bp });
       return next;
     });
 
@@ -482,7 +506,7 @@ function SaveDialog({
 }: {
   menu: MenuAdmin;
   bulk: { id: string; price?: number; taxRateBp?: number }[];
-  renames: { id: string; name: string; barcode: string | null; before: PosMenuItem }[];
+  renames: Rename[];
   priceCount: number;
   taxCount: number;
   versioning?: boolean;
@@ -498,10 +522,7 @@ function SaveDialog({
     if (bulk.length) res = await api.put<BulkPriceResult>('/pos/menu/items/bulk', { businessId: menu.business.id, items: bulk, priceReason: reason.trim() || null, effectiveFrom: v.effectiveFrom });
     let renamed = 0;
     for (const r of renames) {
-      const body: Record<string, unknown> = {};
-      if (r.name !== r.before.name) body.name = r.name;
-      if ((r.barcode ?? '') !== (r.before.barcode ?? '')) body.barcode = r.barcode;
-      await api.patch(`/pos/menu/items/${r.id}`, body);
+      await api.patch(`/pos/menu/items/${r.id}`, renamePatch(r));
       renamed++;
     }
     return { ...res, renamed };
@@ -554,6 +575,7 @@ function SaveDialog({
               )}
             </Box>
           )}
+          <RecentIncreaseCheck menu={menu} items={bulk} />
           {problem && <Alert severity="error">{problem}</Alert>}
           {taken ? (
             <Alert severity="error" role="alert">

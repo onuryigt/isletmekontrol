@@ -961,6 +961,10 @@ export function useTicketOps(d: TicketOpsDeps) {
     openRemove,
     cancelTicket,
     askPrice,
+    cancelOpenPrice: flow?.kind === 'openPrice' ? () => {
+      setFlow(null);
+      flow.resolve(null);
+    } : undefined,
     /** POS-4b: ADD_ITEM yanıtındaki kampanya seçenekleri ("Kampanya seçiniz"). */
     offerCampaigns: (itemName: string, choices: ManualPromotion[]) => {
       if (choices.length) setFlow((f) => f ?? { kind: 'campaign', itemName, choices });

@@ -282,6 +282,9 @@ function MethodDialog({ businessId, data, all, method, onClose }: { businessId: 
   const [name, setName] = useState(method?.name ?? '');
   const [lineId, setLineId] = useState(method?.closingLine?.id ?? '');
   const [flags, setFlags] = useState<MethodFlags>(() => (method ? flagsOf(method) : defaultFlags('CARD')));
+  const initialCap = String(method?.tipMaxPercent ?? '');
+  const [cap, setCap] = useState(initialCap);
+  const invalidCap = flags.allowTip && cap !== '' && !/^(?:[1-9][0-9]?|100)$/.test(cap);
   const [flagsTouched, setFlagsTouched] = useState(false);
   const setFlag = <K extends keyof MethodFlags>(k: K, v: MethodFlags[K]) => {
     setFlagsTouched(true);
@@ -297,12 +300,13 @@ function MethodDialog({ businessId, data, all, method, onClose }: { businessId: 
   const special = SPECIAL_KIND_HINT[kind as PosPayKind];
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (keyOwner || !name.trim()) return;
+    if (invalidCap || keyOwner || !name.trim()) return;
     const changed = flags.shortcutKey !== (method?.shortcutKey ?? method?.shortcut ?? null);
     const { printReceipt, ...otherFlags } = flags;
     const initialPrint = method ? flagsOf(method).printReceipt : true;
     save.mutate({
       kind, name: name.trim(), closingLineId: lineId || null, ...otherFlags,
+      ...(flags.allowTip && cap !== initialCap ? { tipMaxPercent: cap ? Number(cap) : null } : {}),
       ...(printReceipt !== initialPrint ? { printReceipt } : {}),
       ...(changed ? { shortcut: flags.shortcutKey } : {}),
       provider: mealish ? flags.provider?.trim() || null : null,
@@ -394,6 +398,16 @@ function MethodDialog({ businessId, data, all, method, onClose }: { businessId: 
                 onChange={(v) => setFlag('allowCloseWithoutIntegration', v)}
               />
               <FlagSwitch label={translate('Bahşiş alınabilir')} hint={translate('Bu yöntemle ödemede bahşiş eklenebilir (satış ekranı ayarlarında bahşiş açıksa).')} checked={flags.allowTip} onChange={(v) => setFlag('allowTip', v)} />
+              {flags.allowTip && (
+                <TextField
+                  label={translate('Bahşiş üst sınırı (%)')}
+                  value={cap}
+                  onChange={e => setCap(e.target.value)}
+                  error={invalidCap}
+                  slotProps={{ htmlInput: { inputMode: 'numeric' } }}
+                  helperText={translate('Her ödeme için 1–100 arası tam sayı girin. Sınır yoksa boş bırakın.')}
+                />
+              )}
               <FlagSwitch label={translate('Sadakatli adisyonda kullanılabilir')} hint={translate('Kapalıysa sadakat üyesi bağlı adisyonda bu yöntem seçilemez (ör. indirimli yemek kartları).')} checked={flags.loyaltyAllowed} onChange={(v) => setFlag('loyaltyAllowed', v)} />
             </Box>
             <Box role="group" aria-label={translate('Satış ekranında hız')}>
@@ -435,7 +449,7 @@ function MethodDialog({ businessId, data, all, method, onClose }: { businessId: 
         </DialogContent>
         <DialogActions>
           <Button onClick={onClose}>{translate('Vazgeç')}</Button>
-          <Button type="submit" variant="contained" disabled={save.isPending || !name.trim() || !!keyOwner}>
+          <Button type="submit" variant="contained" disabled={invalidCap || save.isPending || !name.trim() || !!keyOwner}>
             {method ? translate('Kaydet') : translate('Ekle')}
           </Button>
         </DialogActions>

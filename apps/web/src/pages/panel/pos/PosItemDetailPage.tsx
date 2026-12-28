@@ -48,7 +48,7 @@ import { ItemBranchSummary } from './BranchMatrix';
 import { useDs } from '../../../design/ds';
 import { fmtDateTime, fmtMoney, fmtNumber } from '../../../lib/format';
 import { can } from '../../../lib/permissions';
-import { conditionList, marginStatus, netPrice, POS_LINKS_INVALIDATE, POS_MENU_INVALIDATE, POS_PATHS, sameConditions, usePosUnits } from '../../../lib/posPanel';
+import { conditionList, firstLimitProblem, type LimitDraft, limitDrafts, limitList, marginStatus, netPrice, POS_LINKS_INVALIDATE, POS_MENU_INVALIDATE, POS_PATHS, sameConditions, usePosOptionGroups, usePosUnits } from '../../../lib/posPanel';
 import { type MenuAdmin, type MenuItem as PosMenuItem, marginText, type PriceChange, taxLabel } from '../../../lib/pos';
 import { SALE_UNIT_LABEL } from '../../../lib/posCatalog';
 import { CATEGORY_KIND_LABEL, categoryPath, fillDays, itemPath, kindOf, useItemSales } from '../../../lib/posD1b';
@@ -430,18 +430,23 @@ export function OptionsCard({ businessId, item, canEdit }: { businessId: string;
   const isSet = item.kind === 'SET';
   const [groupIds, setGroupIds] = useState<string[]>(item.optionGroupIds);
   const [conditions, setConditions] = useState<Record<string, string[]>>(item.optionGroupConditions ?? {});
+  const savedLimits = limitDrafts(item.optionGroupLimits);
+  const [limits, setLimits] = useState<Record<string, LimitDraft>>(savedLimits);
+  const groupsQ = usePosOptionGroups(businessId, !isSet && canEdit);
+  const limitsChanged = JSON.stringify(limitList(groupIds, limits)) !== JSON.stringify(limitList(groupIds, savedLimits));
+  const limitErr = firstLimitProblem(groupsQ.data?.groups ?? [], groupIds, limits, groupsQ.data?.itemLimitMax ?? 0);
   const [slots, setSlots] = useState<SlotLink[]>(item.setSlots);
   const [saved, setSaved] = useState(false);
   const save = useAccountMutation(
     (api) =>
       isSet
         ? api.put(`/pos/menu/items/${item.id}/set-slots`, { slots: slots.map((x) => ({ slotId: x.slotId, alternativeGroup: x.alternativeGroup?.trim() || null })) })
-        : api.put(`/pos/menu/items/${item.id}/option-groups`, { groupIds, conditions: conditionList(groupIds, conditions) }),
+        : api.put(`/pos/menu/items/${item.id}/option-groups`, { groupIds, conditions: conditionList(groupIds, conditions), ...(limitsChanged ? { limits: limitList(groupIds, limits) } : {}) }),
     POS_LINKS_INVALIDATE,
   );
   const dirty = isSet
     ? slots.length !== item.setSlots.length || slots.some((x, i) => x.slotId !== item.setSlots[i].slotId || (x.alternativeGroup?.trim() || null) !== (item.setSlots[i].alternativeGroup || null))
-    : groupIds.length !== item.optionGroupIds.length || groupIds.some((g, i) => g !== item.optionGroupIds[i]) || !sameConditions(conditions, item.optionGroupConditions ?? {});
+    : groupIds.length !== item.optionGroupIds.length || groupIds.some((g, i) => g !== item.optionGroupIds[i]) || !sameConditions(conditions, item.optionGroupConditions ?? {}) || limitsChanged;
   const empty = isSet ? slots.length === 0 : groupIds.length === 0;
   return (
     <SectionCard title={isSet ? t('Menü bölümleri') : t('Seçenekler')} subtitle={isSet ? t('Müşterinin menüde seçeceği bölümler, satış ekranındaki sırayla.') : t('Satış ekranında bu ürün eklenirken sorulan seçim grupları (boy, süt, ekstra…), sırayla.')}>
@@ -452,9 +457,9 @@ export function OptionsCard({ businessId, item, canEdit }: { businessId: string;
       )}
       {canEdit ? (
         <>
-          {isSet ? <SetSlotLinks businessId={businessId} value={slots} onChange={setSlots} tried={false} /> : <OptionGroupLinks businessId={businessId} value={groupIds} onChange={setGroupIds} conditions={conditions} onConditions={setConditions} />}
+          {isSet ? <SetSlotLinks businessId={businessId} value={slots} onChange={setSlots} tried={false} /> : <OptionGroupLinks businessId={businessId} value={groupIds} onChange={setGroupIds} conditions={conditions} onConditions={setConditions} limits={limits} onLimits={setLimits} />}
           <Stack direction="row" spacing={1} sx={{ mt: 1.5 }} alignItems="center">
-            <Button variant="contained" disabled={!dirty || save.isPending} onClick={() => { setSaved(false); save.mutate(undefined, { onSuccess: () => setSaved(true) }); }} sx={{ minHeight: 40 }}>
+            <Button variant="contained" disabled={!dirty || !!limitErr || save.isPending} onClick={() => { setSaved(false); save.mutate(undefined, { onSuccess: () => setSaved(true) }); }} sx={{ minHeight: 40 }}>
               {t('Seçenekleri kaydet')}
             </Button>
             {saved && !dirty && (

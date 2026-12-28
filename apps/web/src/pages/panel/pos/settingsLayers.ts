@@ -13,6 +13,8 @@ import {
   DEFAULT_PAYMENT_AMOUNT_LABEL,
   DEFAULT_SETTINGS,
   LAYOUT_LABEL,
+  MOBILE_TIP_KEYS,
+  MOBILE_TIP_KIND_LABEL,
   type PosSettingsValues,
   type SettingKey,
   START_PAGE_LABEL,
@@ -48,6 +50,20 @@ export function dropKey(layer: Layer, key: SettingKey): Layer {
   const out = { ...layer };
   delete out[key];
   return out;
+}
+
+/** Misafire önerilen bahşiş değerleri: yüzde listesi ya da tutar listesi. */
+export const mobileTipValues = (v: Pick<PosSettingsValues, 'mobileTipKind' | 'mobileTipAmounts' | 'tipPresets'>) => (v.mobileTipKind === 'AMOUNT' ? v.mobileTipAmounts : v.tipPresets);
+
+/** Listeden çıkan önceden seçili bahşiş düşer; sunucu listede olmayanı kabul etmez. */
+export function withValidTip(layer: Layer, inherited: PosSettingsValues): Layer {
+  const { mobileTipDefault: chosen } = layer;
+  return chosen == null || mobileTipValues({ ...inherited, ...layer }).includes(chosen) ? layer : dropKey(layer, 'mobileTipDefault');
+}
+
+/** Sunucu, bahşiş tercihi gelmezse kayıtlıyı korur; kaldırılan tercih `null` gider. */
+export function businessBody(layer: Layer, saved: Layer): Record<string, unknown> {
+  return { ...Object.fromEntries(MOBILE_TIP_KEYS.filter((k) => k in saved).map((k) => [k, null])), ...layer };
 }
 
 export const sameLayer = (a: Layer, b: Layer) => {
@@ -92,6 +108,7 @@ export const sortRules = (rules: readonly ColorRule[]) => [...rules].map((r) => 
 
 /** Ayarın okunur değeri: "Açık", "Masa planı", "30 sn". */
 export function valueText<K extends SettingKey>(key: K, value: PosSettingsValues[K]): string {
+  if (value === null) return t('Seçimsiz');
   if (typeof value === 'boolean') return value ? t('Açık|anahtar') : t('Kapalı|anahtar');
   switch (key) {
     case 'languages':
@@ -110,6 +127,9 @@ export function valueText<K extends SettingKey>(key: K, value: PosSettingsValues
       return rulesText(value as ColorRule[]);
     case 'defaultPaymentAmount':
       return DEFAULT_PAYMENT_AMOUNT_LABEL[value as PosSettingsValues['defaultPaymentAmount']] ?? String(value);
+    case 'mobileTipKind':
+      return MOBILE_TIP_KIND_LABEL[value as PosSettingsValues['mobileTipKind']];
+    case 'mobileTipAmounts':
     case 'openingPresets':
       return (value as number[] | undefined)?.map(n => (n / 100).toFixed(2).replace('.', ',')).join(' · ') || '–';
     case 'tipPresets':

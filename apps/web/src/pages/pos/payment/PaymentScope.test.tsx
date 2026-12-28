@@ -45,6 +45,8 @@ describe.each([cash, card])('$name onayı', method => {
     ['kilit kaybı', {}, { readOnly: true }],
     ['yetki kaybı', {}, { payAllowed: false }],
     ['adisyon kapandı', { status: 'PAID' }, {}],
+    ['bahşiş sınırı değişti', {}, { methods: [{ ...method, tipMaxPercent: 5 }] }],
+    ['bahşiş izni değişti', {}, { methods: [{ ...method, allowTip: true }] }],
     ['ödeme yöntemi değişti', {}, { methods: [{ ...method, terminalType: 'CARD' }] }],
     ['yöntem kaldırıldı', {}, { methods: [] }],
   ] as [string, Partial<Ticket>, Partial<PaymentDeps>][])('%s sonrası eski onay işlem başlatamaz', async (_, patch, flags) => {

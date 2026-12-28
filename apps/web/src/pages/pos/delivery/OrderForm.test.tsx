@@ -255,3 +255,77 @@ it('k4-sadakat 4: kalem notunda yalnız ürünün ya da kategorisinin hazır not
   expect(dialog.getByRole('button', { name: 'Acele' })).toBeInTheDocument();
   expect(dialog.queryByRole('button', { name: 'Az pişmiş' })).toBeNull();
 });
+
+function typedOrder(acceptsTypeName = true) {
+  const post = vi.fn(async (path: string, _body: unknown) => path === '/customers' ? customersWithAddress : { id: 'order' });
+  const menu = {
+    items: [{ id: 'tea', name: 'Çay', price: 3000, groupIds: [], kind: 'ITEM', saleUnit: 'PIECE' }],
+    categories: [], notePresets: [], optionGroups: [],
+    typePrices: [{ name: 'Ofis', orderTypes: ['Personel'], prices: [{ target: 'item:tea', price: 1800 }] }],
+  };
+  const api = { menu: async () => menu, post, get: async () => [] } as unknown as PosApi['delivery'];
+  const b = { acceptsTypeName, branch: { phone: true }, platforms: [{ platform: 'GETIR', state: 'OPEN' }], labels: { GETIR: 'Getir' } } as unknown as Board;
+  const form = (orderTypes: string[]) => <OrderForm api={api} b={b} phone="" remote={false} done={vi.fn()} orderTypes={orderTypes} />;
+  const view = render(form(['Personel', 'Şirket']));
+  return { post, drop: () => view.rerender(form(['Şirket'])) };
+}
+
+it('özel tür telefon siparişini yeniden fiyatlar ve sunucuya türü gönderir', async () => {
+  const { post } = typedOrder();
+  await selectAddress();
+  fireEvent.click(await screen.findByRole('button', { name: /Çay/ }));
+  const submit = screen.getByRole('button', { name: /Siparişi aç/ });
+  expect(submit).toHaveTextContent('₺30,00');
+  fireEvent.change(screen.getByLabelText('Sipariş türü'), { target: { value: 'Personel' } });
+  expect(submit).toHaveTextContent('₺18,00');
+  fireEvent.click(submit);
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/orders', expect.objectContaining({ typeName: 'Personel', orderType: 'DELIVERY' })));
+});
+
+it('özel tür silinince fiyatı sessizce değiştirmez, yeniden seçim ister', async () => {
+  const { drop } = typedOrder();
+  await selectAddress();
+  fireEvent.click(await screen.findByRole('button', { name: /Çay/ }));
+  const select = screen.getByLabelText('Sipariş türü');
+  fireEvent.change(select, { target: { value: 'Personel' } });
+  drop();
+  expect(screen.getByRole('button', { name: /Siparişi aç/ })).toBeDisabled();
+  fireEvent.change(select, { target: { value: '' } });
+  expect(screen.getByRole('button', { name: /Siparişi aç/ })).toBeEnabled();
+});
+
+it('özel tür platforma ve tekrar telefona geçişte taşınmaz', async () => {
+  typedOrder();
+  fireEvent.change(screen.getByLabelText('Sipariş türü'), { target: { value: 'Personel' } });
+  const source = screen.getByLabelText('Kaynak');
+  fireEvent.change(source, { target: { value: 'GETIR' } });
+  expect(screen.queryByLabelText('Sipariş türü')).toBeNull();
+  fireEvent.change(source, { target: { value: '' } });
+  expect(screen.getByLabelText('Sipariş türü')).toHaveValue('');
+});
+
+it('özel tür desteği olmayan sunucuda seçim gösterilmez', async () => {
+  typedOrder(false);
+  await screen.findByRole('button', { name: /Çay/ });
+  expect(screen.queryByLabelText('Sipariş türü')).toBeNull();
+});
+
+it('özel tür değişince aynı tutarda bile önceki tahsilat onayını taşımaz', async () => {
+  const { post } = typedOrder();
+  await selectAddress();
+  fireEvent.click(await screen.findByRole('button', { name: /Çay/ }));
+  fireEvent.change(screen.getByRole('combobox', { name: 'Ödeme' }), { target: { value: 'ONLINE' } });
+  const check = () => screen.getByRole('checkbox', { name: /tahsil edildiğini/ });
+  const submit = screen.getByRole('button', { name: /Siparişi aç/ });
+  for (const value of ['Şirket', 'Personel']) {
+    fireEvent.click(check());
+    expect(submit).toBeEnabled();
+    fireEvent.change(screen.getByLabelText('Sipariş türü'), { target: { value } });
+    expect(check()).not.toBeChecked();
+    expect(submit).toBeDisabled();
+  }
+  fireEvent.click(check());
+  fireEvent.click(submit);
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/orders',
+    expect.objectContaining({ typeName: 'Personel', confirmedOnlineKurus: 1800 })));
+});

@@ -1,10 +1,12 @@
+import { useLayoutEffect } from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { ApiError } from '../../../api/client';
 import type { Ticket } from '../../../lib/pos';
 import { type PaymentDeps, usePayments } from './usePayments';
 
-function Sale({ deps }: { deps: PaymentDeps }) {
+function Sale({ deps, inspect }: { deps: PaymentDeps; inspect?: () => void }) {
+  useLayoutEffect(() => { inspect?.(); }, [deps, inspect]);
   const payments = usePayments(deps);
   return <><button onClick={payments.openScreen}>Ödeme</button>{payments.layer}</>;
 }
@@ -24,7 +26,7 @@ function start() {
   } as unknown as PaymentDeps;
   const { rerender } = render(<Sale deps={deps} />);
   fireEvent.click(screen.getByText('Ödeme'));
-  return { run, update: (patch: Partial<PaymentDeps>) => rerender(<Sale deps={{ ...deps, ...patch }} />) };
+  return { run, update: (patch: Partial<PaymentDeps>, inspect?: () => void) => rerender(<Sale inspect={inspect} deps={{ ...deps, ...patch }} />) };
 }
 
 it.each([
@@ -45,6 +47,47 @@ it.each([
   if (confirm) fireEvent.click(confirm);
   expect(run).not.toHaveBeenCalled();
   expect(confirm).toBeNull();
+});
+
+it('tavanı aşan bahşiş başka yönteme taşınamaz', () => {
+  const { run, update } = start();
+  update({
+    server: { ...paid, payments: [{ ...paid.payments[0], tip: 101 }] },
+    methods: [
+      { id: 'cash', kind: 'CASH', name: 'Nakit' },
+      { id: 'card', kind: 'CARD', name: 'Kart', allowTip: true, tipMaxPercent: 10 },
+    ],
+  });
+  fireEvent.click(screen.getByRole('button', { name: /yöntemini düzelt/ }));
+  const dialog = within(screen.getByRole('dialog', { name: /Yöntemi düzelt/ }));
+  expect(dialog.getByRole('button', { name: /Kart/ })).toBeDisabled();
+  expect(dialog.getByText(/En fazla bahşiş.*₺1,00/)).toBeVisible();
+  expect(run).not.toHaveBeenCalled();
+});
+
+it('düzeltme açıkken hedefin bahşiş sınırı düşerse seçili yöntemle kayıt yapılamaz', () => {
+  const { run, update } = start();
+  const server = { ...paid, payments: [{ ...paid.payments[0], tip: 101 }] };
+  const limit = (tipMaxPercent: number, inspect?: () => void) => update({ server, methods: [
+    { id: 'cash', kind: 'CASH', name: 'Nakit' },
+    { id: 'card', kind: 'CARD', name: 'Kart', allowTip: true, tipMaxPercent },
+  ] }, inspect);
+  limit(15);
+  fireEvent.click(screen.getByRole('button', { name: /yöntemini düzelt/ }));
+  const dialog = within(screen.getByRole('dialog', { name: /Yöntemi düzelt/ }));
+  fireEvent.click(dialog.getByRole('button', { name: 'Kart' }));
+  fireEvent.click(dialog.getByRole('radio', { name: 'Yanlış yöntem seçildi' }));
+  const submit = () => screen.queryByRole('button', { name: 'Yöntemi düzelt' });
+  expect(submit()).toBeEnabled();
+  // Kapanış etkisinden önceki ilk çizimde de eski seçim gönderilememeli.
+  const inspect = vi.fn(() => {
+    const button = submit();
+    if (button) expect(button).toBeDisabled();
+  });
+  limit(10, inspect);
+  expect(inspect).toHaveBeenCalled();
+  expect(submit()).toBeNull();
+  expect(run).not.toHaveBeenCalled();
 });
 
 it('düzeltmede seçilen yöntem kaldırılınca eski hedefe kayıt gönderilemez', () => {

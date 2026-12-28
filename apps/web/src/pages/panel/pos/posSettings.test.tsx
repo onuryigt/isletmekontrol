@@ -370,6 +370,46 @@ describe('E15 · işletme ayarı ve şube özeti', () => {
     await waitFor(() => expect(api.find('PUT', '/pos/settings')[0].body.settings).toEqual({ breakQr: false, mobileTips: true }));
   });
 
+  it('misafire bahşiş tutarları ve önceden seçili değer kaydedilir; listeden çıkan seçim düşer', async () => {
+    const user = userEvent.setup();
+    const saved = { mobileTips: true, mobileTipKind: 'AMOUNT' as const, mobileTipAmounts: [2000], mobileTipDefault: 2000 };
+    const { api } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({
+      'GET /pos/settings': settings({ settings: saved }),
+      'PUT /pos/settings': (r: FakeRequest) => settings({ settings: r.body.settings }),
+    }) });
+    const section = within(await screen.findByRole('region', { name: 'İşletme geneli' }));
+    await user.type(section.getByLabelText('Ayar ara'), 'misafir');
+    await user.type(section.getByRole('textbox', { name: 'Misafire önerilen bahşiş tutarları' }), '50');
+    await user.click(section.getByRole('button', { name: 'Misafire önerilen bahşiş tutarları · Ekle' }));
+    await user.click(section.getByRole('combobox', { name: 'Misafire önceden seçili bahşiş' }));
+    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['Seçimsiz', '20,00', '50,00']);
+    await user.click(screen.getByRole('option', { name: '50,00' }));
+    await user.click(section.getByRole('button', { name: 'Ayarları kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/pos/settings')[0]?.body.settings).toEqual({ ...saved, mobileTipAmounts: [2000, 5000], mobileTipDefault: 5000 }));
+    await user.click(section.getByRole('button', { name: 'Kaldır · 50,00' }));
+    await user.click(section.getByRole('button', { name: 'Ayarları kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/pos/settings')[1]?.body.settings).toEqual({ ...saved, mobileTipDefault: null }));
+  });
+
+  it('yüzdeye dönünce kayıtlı tutar ve seçim sunucuda da kaldırılır; eski sunucuda ayar görünmez', async () => {
+    const user = userEvent.setup();
+    const { api, unmount } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({
+      'GET /pos/settings': settings({ settings: { mobileTipKind: 'AMOUNT', mobileTipAmounts: [2000], mobileTipDefault: 2000 } }),
+      'PUT /pos/settings': settings(),
+    }) });
+    const section = within(await screen.findByRole('region', { name: 'İşletme geneli' }));
+    await user.click(section.getByRole('combobox', { name: 'Misafire bahşiş önerisi' }));
+    await user.click(await screen.findByRole('option', { name: 'Yüzde' }));
+    expect(section.queryByRole('textbox', { name: 'Misafire önerilen bahşiş tutarları' })).toBeNull();
+    await user.click(section.getByRole('button', { name: 'Ayarları kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/pos/settings')[0]?.body.settings).toEqual({ mobileTipKind: null, mobileTipAmounts: [2000], mobileTipDefault: null }));
+    unmount();
+    renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({ 'GET /pos/settings': settings({ keys: (Object.keys(DEFAULT_SETTINGS) as SettingKey[]).filter((k) => !k.startsWith('mobileTip') || k === 'mobileTips') }) }) });
+    const old = within(await screen.findByRole('region', { name: 'İşletme geneli' }));
+    expect(old.getByLabelText('Mobil menüde bahşiş öner')).toBeInTheDocument();
+    expect(old.queryByRole('combobox', { name: 'Misafire bahşiş önerisi' })).toBeNull();
+  });
+
   it('§7/15 · şube, profil, kaynak ve geçerli değer tek dokunuşta, yabancı şube gizli', async () => {
     const user = userEvent.setup();
     renderApp('/panel/satis-ekrani/terminaller', { ...signedIn, routes: routes({

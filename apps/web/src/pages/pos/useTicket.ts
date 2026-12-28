@@ -1,3 +1,4 @@
+import type { PriceCatalog } from './ticketPrices';
 /**
  * Etkin adisyonun React durumu: iyimser görünüm + POS-10a kalıcı kuyruk.
  *
@@ -103,6 +104,7 @@ export function useTicket(
   groups?: ReadonlyMap<string, SaleOptionGroup>,
   /** POS-3: masa planından açılan adisyonla başla. */
   initial: Ticket | null = null,
+  catalog?: PriceCatalog,
 ): UseTicket {
   const off = useOffline();
   const { t: tr } = useLanguage();
@@ -119,6 +121,8 @@ export function useTicket(
   apiRef.current = api;
   const optsRef = useRef(opts);
   optsRef.current = opts;
+  const catalogRef = useRef(catalog);
+  catalogRef.current = catalog;
   const itemsRef = useRef(items);
   itemsRef.current = items;
   const groupsRef = useRef(groups);
@@ -273,7 +277,7 @@ export function useTicket(
   const optimisticNow = useCallback((): TicketView => {
     const id = idRef.current;
     const entries = id ? rt.outbox.forTicket(id) : [];
-    const v = checkedView(baseOf(entries), opsOf(entries), itemsRef.current, groupsRef.current, rt.offline ? check : null, rt.hub.mirror, rt.pricing);
+    const v = checkedView(baseOf(entries), opsOf(entries), itemsRef.current, groupsRef.current, rt.offline ? check : null, rt.hub.mirror, rt.pricing, catalogRef.current);
     return (v ?? baseOf(entries)) as TicketView;
   }, [rt, baseOf, opsOf, check]);
 
@@ -288,6 +292,10 @@ export function useTicket(
       ensureNotPrinting();
       if (QUEUEABLE_COMMANDS.has(input.type) && !rt.policy.enabled && rt.offline) {
         throw new ApiError(0, 'Bu işletmede çevrimdışı satış kapalı: işlem kuyruğa alınmadı. Bağlantı gelince yeniden deneyin.', 'POS_OFFLINE_DISABLED');
+      }
+      if (input.type === 'SET_INFO' && input.typeName !== undefined && rt.hub.lacksOrderTypes) {
+        if (!rt.offline && rt.hub.route !== 'hub') return runDirect(input);
+        throw new ApiError(409, tr('Ana kasa sipariş türünü desteklemiyor. Bağlantıyı bekleyin veya ana kasayı güncelleyin.', 'Order types require a newer main register. Reconnect or update it.'), 'POS_HUB_ORDER_TYPE');
       }
       if (!QUEUEABLE_COMMANDS.has(input.type) || !rt.policy.enabled) return runDirect(input);
       const staff = rt.staff;
@@ -322,7 +330,7 @@ export function useTicket(
         if (collected > 0 && (cmd.type === 'REMOVE_LINE' || cmd.type === 'SET_QUANTITY' ||
             cmd.type === 'UPDATE_LINE' || cmd.type === 'DISCARD')) {
           const next = cmd.type === 'DISCARD' ? null : applyOptimistic(view, [{ opId: 'check', cmd, queued: true }],
-            itemsRef.current, groupsRef.current, rt.pricing);
+            itemsRef.current, groupsRef.current, rt.pricing, catalogRef.current);
           if (!next || next.localPriceIssue || next.total < collected) {
             const detail = next && !next.localPriceIssue ? ` ${fmtMoney(collected - next.total)} fazla ödeme kalır.` : '';
             throw new ApiError(409, `Bu değişiklik uygulanmadı.${detail} Önce adisyonun ödemelerini kontrol edin.`, 'POS_PAY_CHANGED');
@@ -495,7 +503,7 @@ export function useTicket(
           const rest = h ? hubRemaining(h) : null;
           if (h && r.response.code === 'PAY_STALE' && rt.offline && idRef.current === tid0 && rt.staff?.membershipId === staff.membershipId) {
             const entries = rt.outbox.forTicket(tid);
-            const local = applyOptimistic(baseOf(entries), opsOf(entries), itemsRef.current, groupsRef.current, rt.pricing);
+            const local = applyOptimistic(baseOf(entries), opsOf(entries), itemsRef.current, groupsRef.current, rt.pricing, catalogRef.current);
             setCheck({ ticket: h, boot: r.response.boot, stateVersion: r.response.stateVersion, localTotal: local?.total ?? before.total });
           }
           const busy = r.response.code === 'PAY_BUSY';
@@ -831,6 +839,9 @@ export function useTicket(
       // Capture the cashier's balance before awaiting anything. A live update
       // during PAY/status lookup must not silently rebase a cash replay.
       const seen = serverRef.current;
+      if (seen?.hubTypeUnknown && catalogRef.current?.menu.typePrices?.length) {
+        throw new ApiError(409, tr('Hesap tutarı doğrulanamadı. Bağlantı gelene kadar ödeme almayın.', 'The total could not be verified. Wait for the connection before taking payment.'), 'POS_HUB_ORDER_TYPE');
+      }
       const expectedRemaining = cmd.expectedRemaining ?? (seen?.id === ticketId ? amountsOf(seen).remaining : undefined);
       const terminalId = rt.terminalId;
       const unchanged = (current: Ticket | null) => {
@@ -1062,12 +1073,12 @@ export function useTicket(
   const pendingOps = useMemo(() => [...opsOf(ticketEntries), ...direct], [ticketEntries, direct, opsOf, off.hub]);
   const local = rt.offline || ticketEntries.length > 0 || !!base?.localOnly;
   const view = useMemo(() => {
-    const v = checkedView(base, pendingOps, items, groups, off.offline ? check : null, rt.hub.mirror, pricing);
+    const v = checkedView(base, pendingOps, items, groups, off.offline ? check : null, rt.hub.mirror, pricing, catalog);
     if (local && v?.status === 'OPEN' && !v.localPriceIssue && requiresOnlinePrice(pricing)) {
       return { ...v, localPriceIssue: 'INCOMPLETE' as const };
     }
     return v;
-  }, [base, pendingOps, items, groups, pricing, local, off.offline, check, rt, off.hub]);
+  }, [base, pendingOps, items, groups, pricing, catalog, local, off.offline, check, rt, off.hub]);
   const busy = direct.length > 0 || ticketEntries.some(e => inFlight(e) || e.hubPrint?.state === 'printing');
   const queued = ticketEntries.filter((e) => !inFlight(e)).length;
   // D1-15: bu adisyonun gönderilmeyi bekleyen bütün komutları (kalıcı kuyruk + sunucuya giden).

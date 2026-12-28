@@ -1,3 +1,4 @@
+import type { PriceCatalog } from '../../ticketPrices';
 import { unapplied } from '../../appliedOps';
 import type { PriceRules } from '../../automaticPricing';
 import type { SaleItem, SaleOptionGroup, Ticket, TicketCommand } from '../../../../lib/pos';
@@ -26,14 +27,14 @@ export function hubRemaining(h: HubTicket): number | null {
  */
 export function checkedView(
   base: Ticket | null, ops: PendingOp[], items: ReadonlyMap<string, SaleItem>,
-  groups: ReadonlyMap<string, SaleOptionGroup> | undefined, check: BalanceCheck | null, mirror: HubMirror, pricing?: PriceRules | null,
+  groups: ReadonlyMap<string, SaleOptionGroup> | undefined, check: BalanceCheck | null, mirror: HubMirror, pricing?: PriceRules | null, catalog?: PriceCatalog,
 ): TicketView | null {
   if (!check || !base || base.id !== check.ticket.id || base.status !== 'OPEN') {
-    return applyOptimistic(base, ops, items, groups, pricing);
+    return applyOptimistic(base, ops, items, groups, pricing, catalog);
   }
   const next = mirror.boot === check.boot && mirror.version > check.stateVersion ? mirror.get(base.id) : undefined;
   const h = next ?? check.ticket;
-  const local = applyOptimistic(base, ops.filter(p => p.cmd.type !== 'PAY'), items, groups, pricing)!;
+  const local = applyOptimistic(base, ops.filter(p => p.cmd.type !== 'PAY'), items, groups, pricing, catalog)!;
   const pays = unapplied(h, unapplied(base, ops)).filter((p): p is PendingOp & { cmd: Extract<TicketCommand, { type: 'PAY' }> } =>
     p.cmd.type === 'PAY' && !!p.outbox);
   const own = pays.reduce((sum, p) => sum + (h.paidOps?.[p.opId] ?? 0), 0);

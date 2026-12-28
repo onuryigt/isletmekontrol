@@ -459,6 +459,55 @@ describe('satış ekranı ön izlemesi (D1b-2)', () => {
   });
 });
 
+it('yalnız ad düzenlenirken yenilenen fiyat ve barkod eski değerlerle gönderilmez', async () => {
+  const user = userEvent.setup();
+  let current = menu();
+  const path = `/pos/menu/items/${LATTE}`;
+  const { api } = renderApp(`${PATH}?gorunum=toplu`, { ...signedIn, routes: routes({
+    'GET /pos/menu': () => current,
+    [`PATCH ${path}`]: {},
+    'PUT /pos/menu/items/bulk': { updated: 1, scheduled: 0, unchanged: 0 },
+  }) });
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Latte: ad' }), { target: { value: 'Sütlü Latte' } });
+  current = menu({ items: [item({ price: 9900, barcode: '789' }), item({ id: FILTRE, name: 'Yeni filtre' })] });
+  await act(async () => {
+    onlineManager.setOnline(false);
+    onlineManager.setOnline(true);
+  });
+  await screen.findByRole('textbox', { name: 'Yeni filtre: ad' });
+  await user.click(screen.getByRole('button', { name: 'Latte satırını kaydet' }));
+  expect(await screen.findByText('Latte kaydedildi.')).toBeVisible();
+  expect.soft(api.find('PATCH', path).map(call => call.body)).toEqual([{ name: 'Sütlü Latte' }]);
+  expect(api.find('PUT', '/pos/menu/items/bulk')).toHaveLength(0);
+});
+
+it('toplu kayıtta fiyat düzenlenirken diğer ekranda değişen ad ve KDV korunur', async () => {
+  const user = userEvent.setup();
+  let current = menu();
+  const { api } = renderApp(`${PATH}?gorunum=toplu`, { ...signedIn, routes: routes({
+    'GET /pos/menu': () => current,
+    'PUT /pos/menu/items/bulk': { updated: 1, scheduled: 0, unchanged: 0 },
+  }) });
+  const name = await screen.findByRole('textbox', { name: 'Latte: ad' });
+  fireEvent.change(name, { target: { value: 'Latte XL' } });
+  fireEvent.change(name, { target: { value: 'Latte' } });
+  fireEvent.change(screen.getByLabelText('Latte: fiyat'), { target: { value: '95' } });
+  current = menu({ items: [item({ name: 'Yeni Latte', taxRateBp: 2000 })] });
+  await act(async () => {
+    onlineManager.setOnline(false);
+    onlineManager.setOnline(true);
+  });
+  expect(await screen.findByLabelText('Yeni Latte: ad')).toHaveValue('Yeni Latte');
+  await user.click(screen.getByRole('button', { name: /^Kaydet/ }));
+  const confirm = within(await screen.findByRole('dialog', { name: 'Değişiklikleri kaydet' }));
+  await user.click(confirm.getByRole('button', { name: 'Kaydet' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(api.find('PUT', '/pos/menu/items/bulk').map(call => call.body)).toEqual([
+    expect.objectContaining({ items: [{ id: LATTE, price: 9500 }] }),
+  ]);
+  expect(api.find('PATCH', `/pos/menu/items/${LATTE}`)).toHaveLength(0);
+});
+
 describe('toplu fiyatı geri alma (D1b-3)', () => {
   const excel: PriceBatch = { id: 'e1', source: 'IMPORT', reason: null, effectiveFrom: null, createdByName: null, createdAt: '2026-12-12T09:00:00Z', itemCount: 3, priceCount: 0, taxCount: 0,
     scheduledCount: 0, branchPriceCount: 3, branchAvailabilityCount: 2 };

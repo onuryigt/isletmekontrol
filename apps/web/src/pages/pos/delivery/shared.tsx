@@ -94,7 +94,7 @@ export function useBoard(api: Client, terminal: boolean, onFatal?: (err: unknown
         {o.remoteCancelled ? <span className="band cancelled">{t('Platform iptali')} · {t('Hazırlamayın')}</span>
           : o.group === 'CANCELLED' ? <span className="band cancelled">{t('İptal|durum')} · {t(statuses[o.status])}</span>
           : o.scheduled && <span className="band scheduled">{t('İleri tarihli')}</span>}
-        <span className="row spread"><strong>#{o.number} · {t(data.labels[o.channel])}</strong>{fmtMoney(o.total)}</span>
+        <span className="row spread"><strong>#{o.number} · {t(data.labels[o.channel])}{o.typeName && <> · <bdi>{o.typeName}</bdi></>}</strong>{fmtMoney(o.total)}</span>
         <span>{o.name ?? o.externalId ?? (o.courier === 'OWN' && !data.branch.assign ? t('Paket') : t(carriers[o.courier]))} · {t(statuses[o.status])}</span>
         <span>{o.urgent ? t('Acil') + ' · ' : ''}{o.late ? t('Gecikti') + ' · ' : ''}{t('{n} dk', { n: o.age })} {o.promisedAt && ' · ' + deliveryTime(o, data.timezone, t, locale)}</span>
       </button>)}
@@ -108,7 +108,7 @@ export function Detail({ o, b }: { o: Order; b: Board }) {
   const locale = useSharedLocale();
   const shift = b.couriers.find(c => c.id === o.shiftId);
   return <>
-    <div className="row spread"><h2>#{o.number} · {t(b.labels[o.channel])} {o.externalId}</h2><span className="tag">{t(statuses[o.status])}</span></div>
+    <div className="row spread"><h2>#{o.number} · {t(b.labels[o.channel])}{o.typeName && <> · <bdi>{o.typeName}</bdi></>} {o.externalId}</h2><span className="tag">{t(statuses[o.status])}</span></div>
     {o.remoteCancelled && <div role="alert" className="card warn">
       <strong>{t('Platform siparişi iptal etti.')}</strong> {t('Hazırlamayın, teslim etmeyin. Kuryeyi ve ödemeyi kontrol edin.')}
     </div>}
