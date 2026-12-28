@@ -116,3 +116,39 @@ it('sonucu aynı personel oturumunda salt okunur cari ucundan denetler', async (
     { path: 'accounts/requests/id-1', method: 'GET', staff: 'görevli', body: undefined },
   ]);
 });
+
+it('başka sekme tahsilatı bitirdikten sonra eski form ikinci bir ödeme göndermez', async () => {
+  const api = setup();
+  api.collect.mockReset().mockResolvedValue({ net: 9000 });
+  await show(api);
+  const { sendCollection } = await import('./collectionRequest');
+  await sendCollection(api as unknown as PosApi, account.id, { acceptsRequestId: true, revision: null },
+    { amount: 10000, discount: 1000, method: 'CASH' }, null, () => true);
+  submit();
+  await waitFor(() => expect(api.account).toHaveBeenCalledTimes(2));
+  expect(api.collect).toHaveBeenCalledTimes(1);
+  expect(screen.getByLabelText('Tutar')).toHaveValue('');
+  expect(screen.getByText(/Tahsilat durumu değişti/)).toBeInTheDocument();
+  submit();
+  await screen.findByText(/tahsil edildi/);
+  expect(api.collect).toHaveBeenCalledTimes(2);
+});
+
+it('diğer sekme işlem yaparken eski tutarı temizler ve kayıtları yeniler', async () => {
+  const api = setup();
+  await show(api);
+  const original = Object.getOwnPropertyDescriptor(navigator, 'locks');
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: {
+    request: async (_key: string, _options: unknown, run: (lock: null) => void) => run(null),
+  } });
+  try {
+    submit();
+    await screen.findByText(/Bu tahsilat başka sekmede sürüyor/);
+    expect(api.collect).not.toHaveBeenCalled();
+    expect(api.account).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText('Tutar')).toHaveValue('');
+  } finally {
+    if (original) Object.defineProperty(navigator, 'locks', original);
+    else Reflect.deleteProperty(navigator, 'locks');
+  }
+});

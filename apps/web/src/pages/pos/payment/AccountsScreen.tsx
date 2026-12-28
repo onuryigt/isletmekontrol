@@ -17,7 +17,7 @@ import { errorCode } from '../../../lib/posTicketOps';
 import type { PosApi } from '../posApi';
 import { displayNumberSx, useFocusRing } from '../ui';
 import { limitText, NewAccount, type PosAccount } from './AccountPicker';
-import { type CollectionFlags, clearCollection, lookupCollection, pendingCollection, sendCollection } from './collectionRequest';
+import { type CollectionFlags, CollectionChanged, collectionRevision, clearCollection, lookupCollection, pendingCollection, sendCollection } from './collectionRequest';
 import { listOf } from './directCommand';
 import { parseAmount, payErrorText } from './paymentModel';
 
@@ -177,7 +177,7 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
   const [busy, setBusy] = useState(false);
   const [ok, setOk] = useState<string | null>(null);
 
-  const [flags, setFlags] = useState<CollectionFlags | null>(null);
+  const [flags, setFlags] = useState<(CollectionFlags & { revision: string | null }) | null>(null);
   const [retryId, setRetryId] = useState<string | null>(null);
   const [unresolved, setUnresolved] = useState(false);
   const sending = useRef(false);
@@ -196,6 +196,7 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
     setUnresolved(false);
     setRetryId(null);
     try {
+      const revision = collectionRevision(account.id);
       const r = await api.account(account.id) as CollectionFlags & ((PosAccount | { account: PosAccount }) & { entries?: Entry[] });
       if (generation.current !== request) return;
       const a = 'account' in r ? r.account : r;
@@ -217,7 +218,7 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
           setError('Kayıt bulunamadı. Aynı tahsilatı aynı işlem numarasıyla yeniden deneyebilirsiniz.');
         }
       }
-      setFlags(r);
+      setFlags({ ...r, revision });
     } catch (err) {
       if (generation.current !== request) return;
       setError(payErrorText(err));
@@ -253,7 +254,8 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
       onChanged();
     } catch (err) {
       if (!active()) return;
-      setError(payErrorText(err));
+      if (err instanceof CollectionChanged) resetForm();
+      setError(err instanceof CollectionChanged ? err.message : payErrorText(err));
       await load();
       onChanged();
     } finally {

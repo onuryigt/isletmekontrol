@@ -9,6 +9,13 @@ export type CollectionFlags = {
 
 // Sekmeler arasında yalnız istek kimliği paylaşılır. Tutar, açıklama ve personel bilgisi saklanmaz.
 const marker = (partyId: string) => 'pos.collection.pending.' + partyId;
+// Bekleyen işlem silinse bile daha önce açılmış sekmenin aynı parayı tekrar yazmasını önler.
+const revisionKey = (partyId: string) => 'pos.collection.revision.' + partyId;
+export const collectionRevision = (partyId: string) => localStorage.getItem(revisionKey(partyId));
+export class CollectionChanged extends Error {
+  constructor(message = 'Tahsilat durumu değişti. Önce kayıtları kontrol edin.') { super(message); }
+}
+
 export function pendingCollection(partyId: string) {
   return localStorage.getItem(marker(partyId));
 }
@@ -26,7 +33,7 @@ export async function lookupCollection(api: PosApi, partyId: string, id: string)
   return result;
 }
 
-export async function sendCollection(api: PosApi, partyId: string, flags: CollectionFlags,
+export async function sendCollection(api: PosApi, partyId: string, flags: CollectionFlags & { revision: string | null },
   body: Parameters<PosApi['collect']>[1], retryId: string | null, active: () => boolean) {
   const data = flags.acceptsSessionId && flags.drawerSessionId ? { ...body, sessionId: flags.drawerSessionId } : body;
   if (!flags.acceptsRequestId) return api.collect(partyId, data);
@@ -34,8 +41,9 @@ export async function sendCollection(api: PosApi, partyId: string, flags: Collec
   const send = async () => {
     if (!active()) throw new Error('Cari ekranı kapandı.');
     const pending = pendingCollection(partyId);
-    if (pending !== retryId) throw new Error('Tahsilat durumu değişti. Önce kayıtları kontrol edin.');
+    if (pending !== retryId || collectionRevision(partyId) !== flags.revision) throw new CollectionChanged();
     const id = pending ?? newOpId();
+    localStorage.setItem(revisionKey(partyId), id);
     localStorage.setItem(marker(partyId), id);
     try {
       const result = await api.collect(partyId, { ...data, clientRequestId: id }) as { net?: number };
@@ -50,7 +58,7 @@ export async function sendCollection(api: PosApi, partyId: string, flags: Collec
   };
   if (!navigator.locks) return send();
   return navigator.locks.request(marker(partyId), { ifAvailable: true }, lock => {
-    if (!lock) throw new Error('Bu tahsilat başka sekmede sürüyor.');
+    if (!lock) throw new CollectionChanged('Bu tahsilat başka sekmede sürüyor.');
     return send();
   });
 }
