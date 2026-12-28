@@ -84,6 +84,8 @@ export interface SalesReport {
   offset: number;
   branchCount: number;
   generatedAt: string;
+  /** Menü kârlılığı: maliyet gösterilemiyorsa nedeni, gösteriliyorsa nasıl hesaplandığı. */
+  costInfo?: { state: string; text: string };
   columns: ReportCol[];
   rows: ReportRow[];
   totals?: ReportRow | null;
@@ -216,6 +218,8 @@ export const FILTER_PARAMS = [
   'treated', 'discounted', 'deleted', 'waste', 'unposted', 'approved', 'unknownKitchen', 'excludeStaff', 'includeBundle', 'archived', 'segment', 'platform', 'categories', 'methods', 'integrations', 'discountGroup', 'discountLabel', 'weekly',
   // rapor3: olağandışı ikram eşiği.
   'factor', 'minTreat',
+  // Şube ağı raporları: menü sütunları, şube sütunları, alış ya da satış faturası.
+  'bundle', 'byBranch', 'side',
   // Satışı bulma: tutar aralığı (kuruş) ve adisyonun özellikleri.
   ...SALE_SEARCH_PARAMS,
 ] as const;

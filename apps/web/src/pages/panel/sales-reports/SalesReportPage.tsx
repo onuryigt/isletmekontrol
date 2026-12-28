@@ -93,6 +93,9 @@ import { ExportButtons } from '../finance/common';
 import { freshnessLabel } from '../../../lib/reportShortcuts';
 import { can } from '../../../lib/permissions';
 import { ReportShortcutStar } from './ReportShortcutStar';
+import { localizeEntry, localizeReport } from '../../../lib/reportTexts';
+import { MenuQuadrants } from './MenuQuadrants';
+import { NetworkFilters } from './NetworkFilters';
 import { RoyaltyRatesDialog } from './RoyaltyRatesDialog';
 import { SalesThresholdsDialog } from './SalesThresholdsDialog';
 import { ChannelSettlementsDialog } from './ChannelSettlementsDialog';
@@ -441,6 +444,7 @@ function Filters({ entry, params, set, options, result, mixed }: { mixed: boolea
         )} options={DIMS} />}
         {has('bucket') && BUCKETS[entry.slug] && <Pick label={translate('Sütunlar')} value={v('bucket') || 'day'} onChange={one('bucket')} options={BUCKETS[entry.slug]} width={140} />}
         {has('measure') && <Pick label={translate('Ölçü')} value={v('measure') || (slug === 'branch-sell-counts' ? 'quantity' : 'revenue')} onChange={one('measure')} options={['staff-matrix', 'days-side', 'branch-sell-counts'].includes(entry.slug) ? MEASURES.slice(0, 2) : measures} width={130} />}
+        <NetworkFilters filters={entry.filters} params={params} set={set} />
         {has('factor') && <TextFilter label={translate('Eşik (ortalamanın katı)')} type="number" value={v('factor')} onCommit={one('factor')} width={190} />}
         {has('minTreat') && <TextFilter label={result?.currency ? translate('En az ikram ({code})', { code: result.currency }) : mixed || !result ? translate('En az ikram') : translate('En az ikram (TL)')} type="number" value={v('minTreat')} onCommit={one('minTreat')} width={160} />}
         {has('state') && <Pick label={translate('Fiş durumu')} value={v('state') || (withDrafts ? 'drafts' : 'done')}
@@ -640,7 +644,8 @@ export function SalesReportPage() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const catalog = useSalesReportCatalog();
-  const entry = catalog.data?.find((e) => e.slug === slug);
+  const found = catalog.data?.find((e) => e.slug === slug);
+  const entry = found && localizeEntry(found);
   const qs = reportQs(params);
   const { accountId } = useSession();
   const scope = JSON.stringify([accountId, slug, qs]);
@@ -694,7 +699,7 @@ export function SalesReportPage() {
   }
 
   const error = report.error ?? (conflict?.scope === scope ? conflict.error : null);
-  const data = !error && !emptyDays && report.data && report.data.slug === entry.slug ? withQtyImpact(report.data) : undefined;
+  const data = !error && !emptyDays && report.data && report.data.slug === entry.slug ? localizeReport(withQtyImpact(report.data)) : undefined;
   const cellText = cellsForCurrency(data?.currency);
   const chart = data?.chart && (slug === 'matrix' || (data.chart.labels.length > 1 && data.chart.labels.length <= 62)) ? data.chart : undefined;
   const limit = Number(params.get('limit')) || 100;
@@ -802,7 +807,7 @@ export function SalesReportPage() {
             {data.basis && <Typography sx={{ fontSize: 12 }}>{data.basis}</Typography>}
             {!!data.averageExcluded?.length && <Typography sx={{ fontSize: 12 }}>{averageExcludedText(data.averageExcluded)}</Typography>}
           </Box>
-          {!!data.cards?.length && (
+          {!!data.cards?.length && slug !== 'menu-engineering' && (
             <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(auto-fit, minmax(170px, 1fr))' }, mb: 2.5 }} role="group" aria-label={translate('Özet')}>
               {data.cards.map((card) => (
                 <StatTile key={card.key} label={card.label} value={cellText(card.kind, card.value)} note={card.hint} />
@@ -816,6 +821,7 @@ export function SalesReportPage() {
             />
           ) : (
             <>
+              {slug === 'menu-engineering' && <MenuQuadrants data={data} open={open} />}
               {chart && slug === 'matrix' && <MatrixChart currency={data.currency} title={entry.title} chart={chart}/>}
               {chart && slug !== 'matrix' && chart.stacked && <ReportComparison currency={data.currency} title={entry.title} {...chart}/>}
               {chart && slug !== 'matrix' && !chart.stacked && (

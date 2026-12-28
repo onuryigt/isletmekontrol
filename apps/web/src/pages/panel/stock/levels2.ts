@@ -28,6 +28,8 @@ export interface MatrixRow {
   cells: MatrixCell[];
   total: number;
   criticalCount: number;
+  /** Yoksa sunucu arşivli ürün süzgecini tanımaz. */
+  archived?: boolean;
 }
 
 export interface StockMatrix {
@@ -96,6 +98,7 @@ export interface MatrixFilter {
   categoryId?: string;
   q?: string;
   critical?: boolean;
+  archived?: 'include' | 'only';
 }
 
 export interface CriticalFilter {

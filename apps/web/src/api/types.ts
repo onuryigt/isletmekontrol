@@ -200,6 +200,9 @@ export interface Branch {
   businessId: string;
   name: string;
   address: string | null;
+  /** Eski sunucuda yoktur. */
+  city?: string | null;
+  district?: string | null;
   latitude: number | null;
   longitude: number | null;
   geofenceRadiusM: number | null;
