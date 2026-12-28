@@ -4,7 +4,8 @@
  * onaylanarak yapılır ve hiçbir adımda puan silinmez.
  */
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
-import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
 
 import { ErrorAlert, Loading } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
@@ -23,22 +24,34 @@ const poolText = (type: ProgramType, p: PoolCount) => (type === 'DISCOUNT' ? t('
 
 function MoveDialog({ row, type, onClose }: { row: Row; type: ProgramType; onClose(): void }) {
   const q = useLoyaltyQuery<MovePreview>('loyalty-move', `/loyalty/branch-programs/${row.branchId}/preview`);
-  // Arada satış olduysa sunucu yeni sayıyı döner; kişi onu görüp yeniden onaylar.
-  const [moving, setMoving] = useState<PoolCount | null>(null);
-  const move = useAccountMutation((api, v: { action: 'split' | 'join'; confirm: PoolCount }) => api.post(`/loyalty/branch-programs/${row.branchId}/${v.action}`, { confirm: v.confirm }), [...LOYALTY_INVALIDATE, 'loyalty-move']);
+  const qc = useQueryClient();
+  // Arada satış olduysa sunucu yeni sayıyı döner; kişi onu görüp yeniden onaylar. Sayı yalnız o ön izleme için geçerlidir.
+  const [moving, setMoving] = useState<{ count: PoolCount; at: number } | null>(null);
+  const move = useAccountMutation((api, v: { action: 'split' | 'join'; confirm: PoolCount }) => api.post(`/loyalty/branch-programs/${row.branchId}/${v.action}`, { confirm: v.confirm }), LOYALTY_INVALIDATE);
   const p = q.isFetching && !move.isPending ? undefined : q.data;
-  const split = !row.own;
-  const count = moving ?? p?.moving;
+  // Pencere açılırken istenen işlem değişmez; sunucu artık tersini öneriyorsa iş zaten yapılmıştır, hiçbir şey gönderilmez.
+  const [split] = useState(!row.own);
+  const done = !!p && (p.action === 'SPLIT') !== split;
+  const refreshList = () => LOYALTY_INVALIDATE.forEach((k) => void qc.invalidateQueries({ queryKey: [k] }));
+  useEffect(() => {
+    if (done) refreshList();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [done]);
+  const count = moving?.at === q.dataUpdatedAt ? moving.count : p?.moving;
   const submit = () =>
     p &&
+    !done &&
     count &&
     move.mutate(
-      { action: p.action === 'SPLIT' ? 'split' : 'join', confirm: count },
+      { action: split ? 'split' : 'join', confirm: count },
       {
         onSuccess: onClose,
         onError: (e) => {
           const next = changedMove(e);
-          if (next) setMoving(next);
+          if (next) return setMoving({ count: next, at: q.dataUpdatedAt });
+          // Yanıt kaybolduysa işlem yapılmış olabilir: ön izleme ve liste yeniden okunur.
+          refreshList();
+          void q.refetch();
         },
       },
     );
@@ -50,7 +63,8 @@ function MoveDialog({ row, type, onClose }: { row: Row; type: ProgramType; onClo
       <DialogContent>
         <Stack spacing={1.5}>
           {q.isError ? <ErrorAlert error={q.error} onRetry={() => void q.refetch()} /> : !p && <Loading rows={2} />}
-          {p && count && (
+          {done && <Alert severity="info">{split ? t('Bu şube zaten kendi programına ayrılmış.') : t('Bu şube zaten ortak programda.')}</Alert>}
+          {p && !done && count && (
             <>
               <Typography>{split ? t('Bu şubeye taşınacak: {ozet}', { ozet: poolText(type, count) }) : t('Ortak programa eklenecek: {ozet}', { ozet: poolText(type, count) })}</Typography>
               {split && !!p.staying?.cards && (
@@ -69,16 +83,18 @@ function MoveDialog({ row, type, onClose }: { row: Row; type: ProgramType; onClo
               {p.blocked && <Alert severity="info">{p.blocked.message}</Alert>}
             </>
           )}
-          <ErrorAlert error={move.error} />
+          {!done && <ErrorAlert error={move.error} />}
         </Stack>
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose} disabled={move.isPending}>
-          {t('Vazgeç')}
+          {done ? t('Kapat') : t('Vazgeç')}
         </Button>
-        <Button variant="contained" disabled={!p || !!p.blocked || move.isPending} onClick={submit}>
-          {split ? t('Şubeyi ayır') : t('Ortak programa döndür')}
-        </Button>
+        {!done && (
+          <Button variant="contained" disabled={!p || !!p.blocked || move.isPending} onClick={submit}>
+            {split ? t('Şubeyi ayır') : t('Ortak programa döndür')}
+          </Button>
+        )}
       </DialogActions>
     </Dialog>
   );
