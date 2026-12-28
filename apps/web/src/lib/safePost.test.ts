@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { ApiError } from '../api/client';
+import { ApiError, createApi } from '../api/client';
 import { createSafePost } from './safePost';
 
 const lost = () => new ApiError(0, 'Sunucuya ulaşılamadı.');
@@ -152,4 +152,29 @@ it.each([undefined, null, false, ''])('boş yanıt (%s) başarılı kayıt sayı
   expect(safe.uncertain()).toBe(true);
   await expect(safe.post(p.api, '/a', A)).resolves.toMatchObject({ duplicate: true });
   expect(p.ids()[0]).toBe(p.ids()[1]);
+});
+
+it('zaman aşımında beklemeyi sonlandırır ve gönderilen kimliği korur', async () => {
+  vi.useFakeTimers();
+  try {
+    const ids: string[] = [];
+    const api = createApi({
+      getAccountId: () => 'acc', getToken: () => null,
+      fetchImpl: async (_, init) => {
+        ids.push(JSON.parse(String(init?.body)).clientRequestId);
+        if (ids.length > 1) return new Response('{"id":"ok"}');
+        return new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('abort'))));
+      },
+    });
+    const draft = createSafePost({ timeoutMs: 45_000 });
+    const result = expect(draft.post(api, '/stock/entries', A)).rejects.toMatchObject({ status: 0 });
+    await vi.advanceTimersByTimeAsync(45_000);
+    await result;
+    expect(draft.uncertain()).toBe(true);
+    await draft.post(api, '/stock/entries', B);
+    expect(ids).toEqual([expect.any(String), ids[0]]);
+    expect(draft.uncertain()).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
 });

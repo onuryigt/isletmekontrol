@@ -216,6 +216,20 @@ describe('mutfak fişinde ikinci dil', () => {
     for (const v of ['ru', 'ar', 'tr', 5, true]) expect(() => save(v)).toThrow(BlockError);
   });
 
+  it('aynı ürünler toplanırken ikinci dildeki adı farklı olan ayrı kalır', () => {
+    const wrap = (en?: string, over: Partial<Item> = {}): Item => ({ name: 'Dürüm', quantity: 1, detail: [], note: null, course: null, ...(en ? { names: { en, de: 'Wrap' } } : {}), ...over });
+    const merged = (secondLanguage: string, items: Item[], kind: 'KITCHEN' | 'VOID' | 'MOVE' = 'KITCHEN') =>
+      rows(print(kind, only(withOptions(kind, 'ITEMS', { mergeSame: true, secondLanguage, productDivider: false }), 'ITEMS').map((b) => ({ ...b, size: 26 })), { ...sampleKitchen(kind === 'KITCHEN' ? 'ORDER' : kind), course: null, items })).filter((l) => /Dürüm|Beef|Chicken|Wrap/.test(l));
+    const two = [wrap('Beef'), wrap('Chicken')];
+    for (const kind of ['KITCHEN', 'VOID', 'MOVE'] as const) expect(merged('en', two, kind)).toEqual(['1 x Dürüm', 'Beef', '1 x Dürüm', 'Chicken']);
+    expect(merged('en', [wrap('Beef'), wrap()])).toEqual(['1 x Dürüm', 'Beef', '1 x Dürüm']);
+    // Kâğıtta aynı çıkanlar toplanır: aynı ad, kapalı dil, seçilen dilde aynı ad, asıl adın aynısı.
+    expect(merged('en', [wrap('Beef'), wrap('Beef', { quantity: 2 })])).toEqual(['3 x Dürüm', 'Beef']);
+    expect(merged('', two)).toEqual(['2 x Dürüm']);
+    expect(merged('de', two)).toEqual(['2 x Dürüm', 'Wrap']);
+    expect(merged('en', [wrap('DÜRÜM'), wrap()])).toEqual(['2 x Dürüm']);
+  });
+
   it('iptal ve taşıma fişinde de geçerlidir', () => {
     for (const [kind, data] of [['VOID', 'VOID'], ['MOVE', 'MOVE']] as const) {
       expect(print(kind, withOptions(kind, 'ITEMS', { secondLanguage: 'en' }).map((b) => ({ ...b, size: 26 })), { ...sampleKitchen(data), items: [soup] })).toContain('Lentil soup');

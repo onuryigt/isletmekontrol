@@ -5,6 +5,7 @@
  * şubeye giden transfer için irsaliye ve faturalar kendiliğinden oluşur.
  */
 import { pricedTotal } from '../../../lib/stock';
+import { fmtEntryPrice } from './entryPrice';
 import { useQueryClient } from '@tanstack/react-query';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
@@ -19,6 +20,7 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  LinearProgress,
   Divider,
   FormControlLabel,
   Grid,
@@ -39,6 +41,7 @@ import {
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 
+import { useStockCreate, useStockSave } from './useStockCreate';
 import { ApiError } from '../../../api/client';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
@@ -150,8 +153,9 @@ function TransferDialog({ scope, selectedWarehouse, editing, onClose }: { select
   const units = lookup.data?.units ?? [];
   const sameBranch = editing ? editing.sourceBranchId === editing.targetBranchId : !!target?.sameBranch;
   const canInvoice = !editing && !!targets.data?.financeActive && !!target && !target.sameBranch;
-  const save = useAccountMutation(
-    (api, body: Record<string, unknown>) => (editing ? api.put<TransferDetail>(`/stock/transfers/${editing.id}`, body) : api.post<TransferDetail>('/stock/transfers', body)),
+  const { create, close, confirmation } = useStockCreate(onClose, '/stock/transfers', STOCK2_INVALIDATE);
+  const save = useStockSave(
+    (api, body: Record<string, unknown>) => (editing ? api.put<TransferDetail>(`/stock/transfers/${editing.id}`, body) : create<TransferDetail>(body)),
     STOCK2_INVALIDATE,
   );
   const setLine = (key: number, patch: Partial<LineDraft>) => setLines((all) => all.map((l) => (l.key === key ? { ...l, ...patch } : l)));
@@ -203,7 +207,7 @@ function TransferDialog({ scope, selectedWarehouse, editing, onClose }: { select
       onSuccess: onClose,
       onError: (e) => {
         if (e instanceof ApiError && e.code === 'INSUFFICIENT_STOCK') setShortage(e.message);
-        else if (e instanceof ApiError && e.status === 409)
+        else if (e instanceof ApiError && e.status === 409 && e.code !== 'REQUEST_ID_REUSED')
           for (const k of STOCK2_INVALIDATE) void qc.invalidateQueries({ queryKey: [k] });
       },
     });
@@ -212,7 +216,7 @@ function TransferDialog({ scope, selectedWarehouse, editing, onClose }: { select
   const effectiveReceive = receiveNow ?? sameBranch;
 
   return (
-    <Dialog open onClose={onClose} maxWidth="lg" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : close} maxWidth="lg" fullWidth>
       <DialogTitle>{editing ? translate('Transferi düzenle: {belge}', { belge: editing.documentNo }) : translate('Depo transferi')}</DialogTitle>
       <DialogContent>
         <Grid container spacing={2} sx={{ mt: 0 }}>
@@ -333,9 +337,11 @@ function TransferDialog({ scope, selectedWarehouse, editing, onClose }: { select
           <ErrorAlert error={saveError ?? lookup.error ?? targets.error} />
         </Box>
       </DialogContent>
+      {confirmation}
+      {save.isPending && <LinearProgress />}
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
-        <Button variant="contained" onClick={() => submit(false)} disabled={save.isPending || (saveError instanceof ApiError && saveError.status === 409)}>
+        <Button disabled={save.isPending} onClick={close}>{translate('Vazgeç')}</Button>
+        <Button variant="contained" onClick={() => submit(false)} disabled={save.isPending || (saveError instanceof ApiError && saveError.status === 409 && saveError.code !== 'REQUEST_ID_REUSED')}>
           {editing ? translate('Değişiklikleri kaydet') : translate('Transferi kaydet')}
         </Button>
       </DialogActions>
@@ -440,7 +446,7 @@ function TransferDetailDialog({ id, scope, onClose }: { id: string; scope: Stock
                         <ReceivedNote line={l} />
                       </TableCell>
                       <TableCell align="right" sx={numCell}>
-                        <Money v={l.unitPrice} />
+                        {fmtEntryPrice(l)}
                       </TableCell>
                       <TableCell align="right" sx={numCell}>
                         {l.discountBp ? `%${fmtQty(l.discountBp / 100)}` : '–'}
