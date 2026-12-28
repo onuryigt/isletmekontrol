@@ -539,3 +539,41 @@ it('çağrı yönlendirme zili açmaz, yeni zil ve alıcı bilgisi aynı akışt
   await tick();
   expect(ring).toHaveBeenCalledTimes(1);
 });
+
+it.each([false, true])('son fiş hızlı yanıt verince 200 ms arayla iki kez kuyruğa girmez (köprü yok: %s)', async noBridge => {
+  const kitchenPost = vi.fn().mockResolvedValue({ status: 'PENDING', noBridge });
+  const api = { listTickets: async () => [{ id: 'son' }], kitchenPost } as unknown as PosApi;
+  render(<KitchenTools api={api} open toggle={() => {}} send={vi.fn()} disabled={false} />);
+  const button = screen.getByRole('button', { name: 'Son fişi bas' });
+  fireEvent.click(button);
+  await tick(200);
+  fireEvent.click(button);
+  await tick();
+  expect(kitchenPost).toHaveBeenCalledOnce();
+  expect(button).toBeDisabled();
+  await tick(1800);
+  fireEvent.click(button);
+  await tick();
+  expect(kitchenPost).toHaveBeenCalledTimes(2);
+});
+
+it('hesap fişinin iki kısayolu 200 ms içinde aynı fişi tekrarlamaz, diğer masa beklemez', async () => {
+  const send = vi.fn().mockResolvedValue({});
+  const api = {} as PosApi;
+  const tools = (id: string) => <KitchenTools api={api} open toggle={() => {}} send={send}
+    ticket={{ id } as Ticket} disabled={false} />;
+  const view = render(tools('a'));
+  fireEvent.click(screen.getByText('Hesap yazdır'));
+  await tick(200);
+  fireEvent.click(screen.getByText('Hesap fişi'));
+  await tick();
+  expect(send).toHaveBeenCalledOnce();
+  view.rerender(tools('b'));
+  fireEvent.click(screen.getByText('Hesap fişi'));
+  await tick();
+  expect(send).toHaveBeenCalledTimes(2);
+  view.rerender(tools('a'));
+  expect(screen.getByText('Hesap yazdır')).toBeDisabled();
+  await tick(1800);
+  expect(screen.getByText('Hesap yazdır')).toBeEnabled();
+});
