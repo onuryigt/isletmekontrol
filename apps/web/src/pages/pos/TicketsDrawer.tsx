@@ -81,6 +81,11 @@ function TicketList({
   const current = page?.key === key ? page : undefined;
   const fetchPage = async (skip: number, initial: Ticket[], serial: number) => {
     if (!loader.current || serial !== generation.current) return;
+    // İlk sayfayı satış ekranı yükler. Yerel hesaplar sunucudaki satır sırasına dahil değildir.
+    if (open && !term && order === 'NEWEST' && skip === pageSize && !initial.length) {
+      const first = (tickets ?? []).filter(row => !('localOnly' in row && row.localOnly));
+      if (first.length === pageSize) initial = first;
+    }
     let superseded = current?.superseded;
     setPage({ key, rows: initial, skip, more: true, busy: true, superseded });
     try {
@@ -94,7 +99,7 @@ function TicketList({
       // Diğer kasadaki kapanış henüz bu cihaza gelmediyse yerel liste eksilmeyebilir.
       // Sınır satırı da yoksa eski sayfaya eklemek hesap atlar. Tek sefer baştan oku.
       const boundary = initial.at(-1);
-      if (open && term && boundary && initial.length === skip && start > 0 &&
+      if (open && boundary && initial.length === skip && start > 0 &&
           result.previous?.length === initial.length &&
           result.previous.every((row, i) => row.id === initial[i].id && row.version === initial[i].version) &&
           !result.tickets.some(row => row.id === boundary.id)) {

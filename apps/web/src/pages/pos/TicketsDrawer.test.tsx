@@ -231,3 +231,54 @@ it('arama baştan alınınca cihazdaki siparişi ve daha yeni adisyonu korur', a
   expect(screen.queryByText('Deniz 3')).toBeNull();
   expect(page.mock.calls.map(args => args[2])).toEqual([0, 99, 0]);
 });
+
+it.each(['Varsayılan sıra', 'En yüksek tutar'])('arama yapmadan iki kapanış sonrası hesabı atlamaz ve doğru sayar (%s)', async order => {
+  const all = Array.from({ length: 101 }, (_, i) => ({
+    ...base, id: 'sira-' + i, number: i + 1, total: 50000 - i, customerName: 'Salon ' + (i + 1),
+  }));
+  let live = all;
+  const count = vi.fn();
+  const page = vi.fn(async (_q: string, _order: string, skip: number, previous: Ticket[] = []) => {
+    const rows = live.slice(skip, skip + 100);
+    return { tickets: rows, count: rows.length, previous };
+  });
+  render(<TicketsDrawer {...props} mode="OPEN" tickets={all.slice(0, 100)} loadPage={page} onCompleteCount={count} />);
+  if (order !== 'Varsayılan sıra') {
+    await userEvent.click(screen.getByRole('combobox'));
+    await userEvent.click(await screen.findByRole('option', { name: order }));
+    await vi.waitFor(() => expect(page).toHaveBeenCalledTimes(1));
+  }
+  live = all.slice(2);
+  await userEvent.click(await screen.findByRole('button', { name: 'Daha fazla göster' }));
+  expect(await screen.findByText('Salon 101')).toBeVisible();
+  expect(screen.queryByText('Salon 1')).toBeNull();
+  expect(screen.queryByText('Salon 2')).toBeNull();
+  expect(count).toHaveBeenLastCalledWith(99);
+  expect(page.mock.calls.length).toBeLessThanOrEqual(3);
+});
+
+it('ilk sayfanın sınırı kayınca yerel adisyonu korur, açık hesabı saymaz ve eski sayfayı yinelemez', async () => {
+  const all = Array.from({ length: 201 }, (_, i) => ({
+    ...base, id: 'masa-' + i, number: i + 1, customerName: 'Salon ' + (i + 1),
+  }));
+  const live = all.slice(2);
+  const local = { ...base, id: 'gecici', number: 0, localOnly: true, tempNumber: 5, customerName: 'Yerel' };
+  const count = vi.fn();
+  const page = vi.fn(async (_q: string, _order: string, skip: number, previous: Ticket[] = []) => {
+    const rows = live.slice(skip, skip + 100);
+    return { tickets: rows, count: rows.length, previous };
+  });
+  render(<TicketsDrawer {...props} mode="OPEN" tickets={[...all.slice(0, 100), local]}
+    activeId={all[3].id} loadPage={page} onCompleteCount={count} />);
+  await userEvent.click(screen.getByRole('button', { name: 'Daha fazla göster' }));
+  expect(await screen.findByText('Salon 101')).toBeVisible();
+  expect(count).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole('button', { name: 'Daha fazla göster' }));
+  expect(await screen.findByText('Salon 201')).toBeVisible();
+  expect(count).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole('button', { name: 'Daha fazla göster' }));
+  expect(screen.getByText('Yerel')).toBeVisible();
+  expect(screen.queryByText('Salon 4')).toBeNull();
+  expect(count).toHaveBeenLastCalledWith(199);
+  expect(page.mock.calls.map(args => args[2])).toEqual([99, 0, 99, 198]);
+});
