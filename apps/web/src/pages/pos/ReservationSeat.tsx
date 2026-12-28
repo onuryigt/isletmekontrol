@@ -121,7 +121,8 @@ export function ReservationSeat({ api, tableId, summary, current, multi, onFatal
           {problem && <Alert severity="warning">{problem}</Alert>}
           {row && (retry ? <Button variant="contained" disabled={busy} onClick={() => void seat()}>{t('Tekrar dene', 'Retry')}</Button>
             : choices ? <>
-              {choices.map(x => <Button key={x.id} disabled={busy} variant="outlined" sx={{ minHeight: 48 }}
+              {!choices.length && !multi && <Typography>{t('Adisyonu görebilen bir yetkiliden yardım isteyin.', 'Ask a manager with access to this ticket for help.')}</Typography>}
+            {choices.map(x => <Button key={x.id} disabled={busy} variant="outlined" sx={{ minHeight: 48 }}
                 onClick={() => void seat({ ticketId: x.id })}>
                 {row.tables.find(a => a.id === x.tableId)?.name} · {t('Adisyona bağla', 'Link to ticket')} #{x.number}
               </Button>)}

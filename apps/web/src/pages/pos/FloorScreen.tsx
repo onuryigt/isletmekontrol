@@ -10,6 +10,7 @@ import { FloorHandover, type FloorHandoverProps } from './FloorHandover';
  * `useFloor`'dan canlı gelir.
  */
 import { CallBadge } from './delivery/CallBadge';
+import EventSeatIcon from '@mui/icons-material/EventSeat';
 import SearchIcon from '@mui/icons-material/Search';
 import { Alert, Box, Button, ButtonBase, CircularProgress, Collapse, InputAdornment, MenuItem, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import { Dialog, DialogActions, DialogContent, DialogTitle, Drawer, IconButton, useMediaQuery, useTheme } from '@mui/material';
@@ -76,6 +77,8 @@ export const PendingTickets = createContext<ReadonlySet<string>>(new Set());
 const MINE = '__mine__';
 const VIEW_KEY = 'ik.pos.floorView';
 
+interface ReservationLabel { text: string; details: string; timing: string | null }
+
 export interface FloorScreenProps {
   floor: FloorView | null;
   loading: boolean;
@@ -140,10 +143,9 @@ export function FloorScreen({ floor, timeZone, reservationsCached, onSeat, loadi
       : r.late || minutes <= -15
         ? fillWords(tr('Gecikti · {n} dk', 'Late · {n} min'), { n: String(-minutes) })
         : null;
-    return [
-      reservationsCached ? tr('Son bilinen rezervasyon', 'Last known reservation') : tr('Rezervasyon', 'Reservation'),
-      clock?.format(start), r.partySize + ' ' + tr('kişi', 'guests'), timing,
-    ].filter(Boolean).join(' · ');
+    const heading = reservationsCached ? tr('Son bilinen rezervasyon', 'Last known reservation') : tr('Rezervasyon', 'Reservation');
+    const details = [clock?.format(start), r.partySize + ' ' + tr('kişi', 'guests')].filter(Boolean).join(' · ');
+    return { text: [heading, details, timing].filter(Boolean).join(' · '), details, timing };
   }
   const areas = useMemo(() => floor?.areas ?? [], [floor]);
   // Siparişi gönderince garsonun çalıştığı salona dön.
@@ -635,7 +637,7 @@ function PlanGrid({
   settings: PosSettingsValues;
   membershipId: string;
   onSeat?: FloorScreenProps['onSeat'];
-  reservationLabel(t: FloorTable): string | null;
+  reservationLabel(t: FloorTable): ReservationLabel | null;
   onTable(t: FloorTable): void;
   onClean(t: FloorTable): void;
   menuFor?(t: FloorTable): (() => void) | undefined;
@@ -703,7 +705,7 @@ export function TableCard({
   table: FloorTable;
   area: FloorArea;
   onSeat?: FloorScreenProps['onSeat'];
-  reservation?: string | null;
+  reservation?: ReservationLabel | null;
   showArea?: boolean;
   now: number;
   rules: FloorArea['colorRules'];
@@ -749,7 +751,7 @@ export function TableCard({
   const label = [
     `${showArea ? `${area.name}, ` : ''}${t.name}`,
     stateLabel(state, TABLE_STATE_LABEL[state]),
-    reservation,
+    reservation?.text,
     t.tickets.length > 1 ? `${t.tickets.length} adisyon` : null,
     hidden ? masked : total ? fmtMoney(total) : null,
     state === 'EMPTY' && t.seats ? `${t.seats} ${tr('kişilik', 'seats')}` : null,
@@ -766,6 +768,7 @@ export function TableCard({
     .filter(Boolean)
     .join(', ');
   const empty = fill === 'empty';
+  const seatInPlan = compact && onSeat && reservation && state !== 'DIRTY';
   const people = [
     guests ? `${guests} ${tr('kişi', 'guests')}` : null,
     settings.showWaiterOnCard && waiters ? waiters : mine ? tr('Benim', 'Mine') : null,
@@ -808,9 +811,10 @@ export function TableCard({
           justifyContent: 'center',
           textAlign: 'center',
           px: compact ? 1.5 : { xs: 1.5, sm: 2 },
-          py: compact ? 1.25 : { xs: 1.25, sm: 1.75 },
+          py: seatInPlan ? 0.5 : compact ? 1.25 : { xs: 1.25, sm: 1.75 },
           pb: state === 'DIRTY' ? 8 : undefined,
           borderRadius: shape.table + 'px',
+          ...(seatInPlan && { borderBottomLeftRadius: 0, borderBottomRightRadius: 0 }),
           border: `1px solid ${empty ? ds.line2 : c.border}`,
           bgcolor: c.bg,
           color: c.fg,
@@ -834,7 +838,7 @@ export function TableCard({
           {t.name}
         </Typography>
         {status && <Box component="span" sx={{ color: c.sub }}><span>{status}</span>{state === 'EMPTY' && !!t.seats && <>, <span>{t.seats} {tr('kişilik', 'seats')}</span></>}</Box>}
-        {reservation && <Box component="span" sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{reservation}</Box>}
+        {reservation && !seatInPlan && <Box component="span" sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{reservation.text}</Box>}
         {!empty && people && <Box component="span" sx={{ color: c.sub }}>{people}</Box>}
         {t.tickets.length > 1 && <Box component="span" sx={{ color: c.sub }}>{t.tickets.length} {tr('adisyon', 'tickets')}</Box>}
         {locked && <Box component="span" sx={{ color: c.sub }}>{lockedByOther
@@ -855,9 +859,16 @@ export function TableCard({
         )}
       </ButtonBase>
       {onSeat && reservation && state !== 'DIRTY' && (
-        <Button onClick={() => onSeat(t)} sx={{ minHeight: 48 }}
+        <Button onClick={() => onSeat(t)} title={tr('Misafiri oturt', 'Seat guests')}
+          sx={compact ? { minHeight: 48, px: 0.25, py: 0.25, gap: 0.5, fontSize: 13, lineHeight: 1.25,
+            fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere', bgcolor: ds.button, color: ds.buttonText,
+            borderRadius: '0 0 ' + shape.table + 'px ' + shape.table + 'px',
+            '&:hover': { bgcolor: ds.button, color: ds.buttonText }, ...ring } : { minHeight: 48 }}
           aria-label={t.name + ' · ' + tr('Misafiri oturt', 'Seat guests')}>
-          {tr('Misafiri oturt', 'Seat guests')}
+          {compact ? <>
+            <EventSeatIcon sx={{ fontSize: 18 }} />
+            <span>{reservation.details}{reservation.timing && <><br />{reservation.timing}</>}</span>
+          </> : tr('Misafiri oturt', 'Seat guests')}
         </Button>
       )}
       {state === 'DIRTY' && (

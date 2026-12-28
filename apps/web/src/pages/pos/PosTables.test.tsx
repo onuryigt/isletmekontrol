@@ -1043,6 +1043,7 @@ describe('rezervasyondan oturtma', () => {
     await userEvent.click(await confirm());
     expect(await screen.findByText('Bu masada açık adisyon var.')).toBeVisible();
     expect(screen.queryByText(/#42/)).toBeNull();
+    expect(screen.getByText('Adisyonu görebilen bir yetkiliden yardım isteyin.')).toBeVisible();
     expect(screen.queryByRole('button', { name: /#42|Ayrı adisyon aç|^Misafiri oturt$/ })).toBeNull();
     expect(api.find('POST', post)).toHaveLength(1);
   });
