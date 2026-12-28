@@ -17,6 +17,7 @@ import { externalScope, recoveryFields } from './offline/externalReview';
 import { consistentBalance, settlementProof } from './offline/hub/cloudResult';
 import { changesPrintedLine, hubPrintedAdds, KITCHEN_SENT_TEXT, sentAtHub } from './offline/kitchenGuard';
 import { componentPicks, itemGroups, optionPicks, optionSelectionFromChildren, setSelectionFromChildren } from '../../lib/posOptions';
+import { closedItem, saleHoursSuffix } from './saleHours';
 import { useLanguage } from './terminalLanguage';
 import { printedAtTill, printLocally } from './offline/localPrint';
 import { fromHubTicket } from './offline/hub/adapt';
@@ -100,7 +101,7 @@ const PAID_ELSEWHERE = {
 export function useTicket(
   api: PosApi,
   items: ReadonlyMap<string, SaleItem>,
-  opts?: Pick<CommandQueueOptions, 'retryDelays' | 'sleep' | 'onResult'> & { /** Kesikte kasadan basım sorunu (kasiyere gösterilir). */ onLocalPrint?: (text: string) => void },
+  opts?: Pick<CommandQueueOptions, 'retryDelays' | 'sleep' | 'onResult'> & { timezone?: string; /** Kesikte kasadan basım sorunu (kasiyere gösterilir). */ onLocalPrint?: (text: string) => void },
   groups?: ReadonlyMap<string, SaleOptionGroup>,
   /** POS-3: masa planından açılan adisyonla başla. */
   initial: Ticket | null = null,
@@ -123,6 +124,7 @@ export function useTicket(
   optsRef.current = opts;
   const catalogRef = useRef(catalog);
   catalogRef.current = catalog;
+  const hasSaleHours = useMemo(() => Array.from(items.values()).some(i => i.saleWindow), [items]);
   const itemsRef = useRef(items);
   itemsRef.current = items;
   const groupsRef = useRef(groups);
@@ -290,6 +292,18 @@ export function useTicket(
   const run = useCallback(
     async (input: TicketCommand): Promise<Ticket> => {
       ensureNotPrinting();
+      if (hasSaleHours && (input.type === 'ADD_ITEM' || input.type === 'UPDATE_LINE' || input.type === 'SET_QUANTITY')) {
+        if (input.type === 'ADD_ITEM' && input.barcode && !input.menuItemId && (rt.offline || rt.hub.route === 'hub')) {
+          throw new ApiError(0, tr('Barkodun satış saatini doğrulamak için bağlantı gerekiyor.', 'Reconnect to check the sale hours for this barcode.'), 'POS_ITEM_HOURS_UNKNOWN');
+        }
+        const id = input.type === 'ADD_ITEM' ? undefined : cmdLineId(rt.engine.aliasCmd(input));
+        const line = id ? optimisticNow()?.lines.find(l => l.id === id || ('lineId' in input && l.id === input.lineId)) : undefined;
+        const closed = closedItem(input, itemsRef.current, groupsRef.current ?? new Map(), line, optsRef.current?.timezone, new Date());
+        if (closed === 'UNKNOWN_COMPONENT') {
+          throw new ApiError(409, tr('Menü içeriğinin satış saati doğrulanamadı. Menüyü yeniden seçerek ekleyin.', 'Cannot verify sale hours for this set. Add it as a new item.'), 'POS_ITEM_HOURS_UNKNOWN');
+        }
+        if (closed) throw new ApiError(400, closed.name + ' · ' + tr('Satış saati dışında', 'Outside sale hours') + saleHoursSuffix(closed.saleWindow), 'POS_ITEM_HOURS');
+      }
       if (QUEUEABLE_COMMANDS.has(input.type) && !rt.policy.enabled && rt.offline) {
         throw new ApiError(0, 'Bu işletmede çevrimdışı satış kapalı: işlem kuyruğa alınmadı. Bağlantı gelince yeniden deneyin.', 'POS_OFFLINE_DISABLED');
       }
@@ -411,7 +425,7 @@ export function useTicket(
       if (res.result) optsRef.current?.onResult?.(cmd, res.result);
       return res.ticket;
     },
-    [rt, runDirect, optimisticNow, setTicketId, ensureNotPrinting, tr],
+    [rt, runDirect, optimisticNow, setTicketId, ensureNotPrinting, tr, hasSaleHours],
   );
 
   /** POS-10b: ödemeyi kalıcı kuyruğa yazar; çevrimiçiyse sunucunun yanıtını bekler, kesikse iyimser (yerelde kapanmış) hali döner. */

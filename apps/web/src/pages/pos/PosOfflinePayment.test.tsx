@@ -1,3 +1,4 @@
+import { scanBarcode } from '../../test/scanBarcode';
 import { SyncEngine } from './offline/sync';
 import { openBasketTools } from './ticketPanelTestTools';
 /**
@@ -6,7 +7,7 @@ import { openBasketTools } from './ticketPanelTestTools';
  * yöntemlerin "İnternet gerekli" ile kapalı kalması, yanıtı kaybolan ödemenin
  * tek satır olarak kalması ve ödeme çakışma ekranı (kasa farkı).
  */
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -24,6 +25,38 @@ afterEach(() => {
 
 const indicator = (re: RegExp, timeout?: number) => screen.findByRole('button', { name: re }, timeout ? { timeout } : undefined);
 const wait = (ms: number) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
+
+it('satış saati geçince açık kalan karttan kesintide bile sipariş yazılmaz', async ({ onTestFinished }) => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  onTestFinished(() => { vi.useRealTimers(); });
+  vi.setSystemTime(new Date('2026-12-28T20:00:00Z'));
+  const srv = offlineServer({ replay: true });
+  const send = srv.fetchImpl;
+  srv.fetchImpl = async (input, init) => {
+    if (String(input).includes('/pos/menu/terminal')) return Response.json({
+      ...pkg, items: pkg.items.map(item => ({
+        ...item, saleWindow: { days: [1], from: item.id === ITEM_CAY ? '22:00' : '08:00', to: item.id === ITEM_CAY ? '02:00' : '11:00' },
+      })),
+    });
+    return send(input, init);
+  };
+  renderPos(srv, { signedIn: true });
+  const tea = await screen.findByRole('button', { name: /^Çay, ₺/ });
+  expect(tea).toBeEnabled();
+  expect(screen.getByRole('button', { name: /^Tost, ₺/ })).toBeDisabled();
+  const spy = vi.spyOn(SyncEngine.prototype, 'submit');
+  onTestFinished(() => { spy.mockRestore(); });
+  srv.net.down = true;
+  vi.setSystemTime(new Date('2026-12-28T23:00:00Z'));
+  fireEvent.click(tea);
+  await screen.findByText(/Çay · Satış saati dışında · 22:00–02:00/);
+  expect(spy).not.toHaveBeenCalled();
+  act(() => { window.dispatchEvent(new Event('offline')); });
+  await indicator(/^Bağlantı: Çevrimdışı/);
+  scanBarcode('1112223334');
+  await screen.findByText(/Barkodun satış saatini/);
+  expect(spy).not.toHaveBeenCalled();
+});
 
 describe('çevrimdışı nakit ödeme (POS-10b)', () => {
   it('açılış yazılırken ikinci ürün adisyonun önüne geçmez', async () => {
