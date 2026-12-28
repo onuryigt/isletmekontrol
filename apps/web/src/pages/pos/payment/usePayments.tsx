@@ -69,6 +69,8 @@ export interface PaymentDeps {
   api: PosApi;
   server: Ticket | null;
   methods: Method[];
+  shortcutCatalog?: Method[];
+  methodNotice?: string;
   settings: Partial<PosSettingsValues> | null | undefined;
   ops: TerminalOps | null;
   /** Terminal ayarındaki ek yetki bayrakları (`cfg.can`). */
@@ -237,7 +239,13 @@ export function usePayments(d: PaymentDeps) {
   const approval = useApproval(d.api, d.online);
   const s = useMemo(() => paySettings(d.settings), [d.settings]);
   const can = useMemo(() => payCan(d.ops, d.can), [d.ops, d.can]);
-  const fKeys = useMemo(() => fKeyMap(d.methods), [d.methods]);
+  // Bir yöntem kapanınca tuşu başka bir tahsilata geçmemeli.
+  const fKeys = useMemo(() => {
+    const keys = fKeyMap(d.shortcutCatalog ?? d.methods);
+    const allowed = new Set(d.methods.map(m => m.id));
+    for (const [key, method] of keys) if (!allowed.has(method.id)) keys.delete(key);
+    return keys;
+  }, [d.methods, d.shortcutCatalog]);
   const fast = useMemo(() => fastMethods(d.methods, s), [d.methods, s]);
 
   const [cashSplitOpen, setCashSplitOpen] = useState(false);
@@ -1065,6 +1073,7 @@ export function usePayments(d: PaymentDeps) {
         ticket={t}
         lineImage={d.lineImage}
         methods={states}
+        methodNotice={d.methodNotice}
         settings={s}
         fKeys={fKeys}
         busy={d.busy || paying}

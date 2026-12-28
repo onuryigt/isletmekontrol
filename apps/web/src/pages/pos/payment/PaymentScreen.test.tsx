@@ -710,6 +710,50 @@ describe('ödeme ekranı (POS-5)', () => {
     expect(srv.pays()[0]).toMatchObject({ paymentMethodId: PM_UNPAID, amount: 1500, reason: 'Personel yemeği' });
   });
 
+  it('role kapalı kart ve yemek kartı hızlı düğme, kısayol ve ödeme ekranında kullanılamaz', async () => {
+    const ops = { ...opsOf(), restrictedPaymentMethodIds: [PM_CARD, PM_MEAL] };
+    const srv = payServer({ ops });
+    renderPos(srv.routes);
+    await addItems(srv, ['Tost']);
+    expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /^Kredi kartı ile öde/ })).toBeNull();
+    await userEvent.keyboard('{F9}{F5}');
+    expect(srv.pays()).toHaveLength(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Ödeme ekranı' }));
+    const ps = within(await payScreen());
+    expect(ps.queryByRole('button', { name: 'Kredi kartı ile öde' })).toBeNull();
+    expect(ps.queryByRole('button', { name: 'Multinet ile öde' })).toBeNull();
+    await userEvent.keyboard('{F9}{F5}');
+    expect(srv.pays()).toHaveLength(0);
+    await userEvent.keyboard('{F8}');
+    expect(await screen.findByRole('dialog', { name: 'Nakit ile ödeme' })).toBeVisible();
+  });
+
+  it('role kapalı kartın F9 tuşu başka karta devredilmez', async () => {
+    const ops = { ...opsOf(), restrictedPaymentMethodIds: [PM_CARD] };
+    const srv = payServer({ ops });
+    const alt = { ...pkg.paymentMethods.find(m => m.id === PM_CARD)!, name: 'Diğer kart', id: 'other-card' };
+    renderPos({ ...srv.routes, 'GET /pos/menu/terminal': { ...pkg, paymentMethods: [...pkg.paymentMethods, alt] } });
+    await addItems(srv, ['Tost']);
+    const button = screen.getByRole('button', { name: /^Diğer kart ile öde/ });
+    expect(button).not.toHaveAttribute('aria-keyshortcuts', 'F9');
+    await userEvent.keyboard('{F9}');
+    expect(srv.pays()).toHaveLength(0);
+    expect(button).toBeEnabled();
+  });
+
+  it('role kapalı tüm yöntemler için ayar eksikliği yerine izin bilgisi verilir', async () => {
+    const ops = { ...opsOf(), restrictedPaymentMethodIds: pkg.paymentMethods.map(m => m.id) };
+    const srv = payServer({ ops });
+    renderPos(srv.routes);
+    await addItems(srv, ['Tost']);
+    await userEvent.click(screen.getByRole('button', { name: 'Ödeme ekranı' }));
+    const ps = within(await payScreen());
+    expect(ps.getByText('Bu hesapla kullanabileceğiniz bir ödeme yöntemi yok.')).toBeVisible();
+    await userEvent.keyboard('{F8}{F9}{Enter}');
+    expect(srv.pays()).toHaveLength(0);
+  });
+
   it('F-tuşu: yöntemin kısayolu (F5) yemek kartı için cihaz onayını bekler; adisyon yüklenmeden tetiklenmez', async () => {
     const srv = payServer();
     renderPos(srv.routes);

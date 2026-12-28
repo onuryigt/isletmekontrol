@@ -102,6 +102,7 @@ export interface OpsCan {
 }
 
 export interface TerminalOps {
+  restrictedPaymentMethodIds?: string[];
   /** Yalnız bu şubede geçerli otomatik kurallar. Alan yoksa koşullar bilinmiyor. */
   autoPromotions?: {
     timezone: string;
