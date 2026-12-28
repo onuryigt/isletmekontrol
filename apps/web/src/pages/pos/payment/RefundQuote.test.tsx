@@ -100,3 +100,41 @@ it('daha eski hesapla tekrar önizleme başlatmaz', async () => {
   expect(refundPreview).toHaveBeenCalledTimes(1);
   expect(getTicket).toHaveBeenCalledTimes(1);
 });
+
+it('tartılı iadede birim azaltınca önizlemeye yalnız kalan gramı yollar, sıfırın altına inmez', async () => {
+  const load = vi.fn().mockRejectedValue(new ApiError(503, 'Kesinti'));
+  const food = { ...ticket.lines[0], quantity: 1.1, refundable: { quantity: 1.1, amount: 42000, service: 4200 } };
+  render(<RefundDialog {...props} ticket={{ ...ticket, lines: [food] }} loadPreview={load} />);
+  await userEvent.click(button('Kalem seç'));
+  const add = button('Pide iade adedi artır');
+  const remove = button('Pide iade adedi azalt');
+  await userEvent.click(add);
+  await userEvent.click(add);
+  expect(load).toHaveBeenLastCalledWith('t', { lines: [{ lineId: 'a', quantity: 1.1 }] });
+  await userEvent.click(remove);
+  expect(load).toHaveBeenLastCalledWith('t', { lines: [{ lineId: 'a', quantity: 0.1 }] });
+  const calls = load.mock.calls.length;
+  await userEvent.click(remove);
+  expect(screen.getByRole('status', { name: 'Pide iade adedi: 0' })).toBeVisible();
+  expect(remove).toBeDisabled();
+  expect(load).toHaveBeenCalledTimes(calls);
+  expect(screen.getByRole('button', { name: /İade et/ })).toBeDisabled();
+});
+
+it('önceki iadeden kalan 100 gramı sunucunun tutarıyla onaylar', async () => {
+  const food = { id: 'a', name: 'Pide', quantity: 1.1, refundedQuantity: 1, total: 11000 } as Ticket['lines'][number];
+  const load = vi.fn().mockImplementation(async (_id: string, body: { lines?: unknown }) => ({
+    version: 7, kind: body.lines ? 'PARTIAL' : 'FULL', amount: 1000, service: 0,
+    lines: [{ lineId: 'a', quantity: 0.1, amount: 1000, service: 0 }],
+    payments: [{ paymentId: 'n', kind: 'CASH', amount: 1000 }],
+  }));
+  const submit = vi.fn();
+  render(<RefundDialog {...props} ticket={{ ...ticket, total: 11000, refundableTotal: 1000, refundedTotal: 10000, lines: [food] }}
+    loadPreview={load} onSubmit={submit} />);
+  await userEvent.click(button('Kalem seç'));
+  await userEvent.click(button('Pide iade adedi artır'));
+  expect(button('Pide iade adedi artır')).toBeDisabled();
+  await userEvent.click(screen.getByRole('radio', { name: 'Hata' }));
+  await userEvent.click(button('İade et · ₺10,00'));
+  expect(submit).toHaveBeenCalledWith(expect.objectContaining({ lines: [{ lineId: 'a', quantity: 0.1 }] }), 1000);
+});
