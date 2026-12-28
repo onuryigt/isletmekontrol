@@ -7,14 +7,13 @@ import { newTerminal, seed } from '../lib/seed.mjs';
 export default {
   name: 'zl', title: 'Rezervasyon penceresi açıkken değişiklik ve geç yanıt', timeoutMs: 280_000,
   async run(t) {
-    const s = await seed(); const { owner, staff, terminals: [terminal] } = s; const api = ownerApi(owner); const second = await newTerminal(owner, 'İkinci');
+    const s = await seed(); const { owner, staff, terminals: [terminal] } = s; const api = ownerApi(owner); await api.put('/modules/RESERVATION', { enabled: true }); const second = await newTerminal(owner, 'İkinci');
     const tables = await sql('SELECT id, name FROM pos_tables WHERE account_id = $1 ORDER BY sort_order, name', [owner.accountId]);
     const at = (min) => { const p = Object.fromEntries(new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Istanbul', dateStyle: 'short', timeStyle: 'short' }).formatToParts(new Date(Date.now() + min * 60_000)).map((x) => [x.type, x.value])); return { day: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` }; };
     const book = (i, name, partySize = 4) => api.post(`/pos/reservations/${owner.branchId}`, { clientRequestId: randomUUID(), name, partySize, ...at(10), tableIds: [tables[i].id] });
     const state = async (r) => (await sql('SELECT status, ticket_id FROM pos_reservations WHERE id = $1', [r.id]))[0];
     const tickets = (i) => sql('SELECT id, number, customer_name AS c, guest_count AS g, status FROM pos_tickets WHERE table_id = $1 ORDER BY number', [tables[i].id]);
-    // Sunucu yetki alanını henüz göndermiyor; yanıtına eklenir.
-    const allow = (page) => page.route(/\/pos\/terminal\/settings/, async (route) => { const r = await route.fetch(); const j = await r.json().catch(() => null); if (!j?.can) return route.fulfill({ response: r }); return route.fulfill({ response: r, json: { ...j, can: { ...j.can, reservation: true } } }); });
+    const allow = async () => {};
     const { page } = await t.newDevice('A'); const { page: other } = await t.newDevice('B'); await allow(page); await allow(other);
     const shot = (n, p = page) => p.screenshot({ path: `${process.env.OUT}-zl-${n}.png` });
     const seatOf = (p, i) => p.getByRole('button', { name: `${tables[i].name} · Misafiri oturt` }); const dlg = (p) => p.getByRole('dialog', { name: 'Rezervasyon' });

@@ -7,7 +7,7 @@ import { seed } from '../lib/seed.mjs';
 export default {
   name: 'zf', title: 'Salonda rezervasyon: yaklaşan, geciken, dolu masa, iptal, kesinti', timeoutMs: 280_000,
   async run(t) {
-    const s = await seed(); const { owner, staff, terminals: [terminal] } = s; const api = ownerApi(owner);
+    const s = await seed(); const { owner, staff, terminals: [terminal] } = s; const api = ownerApi(owner); await api.put('/modules/RESERVATION', { enabled: true });
     const tables = await sql('SELECT id, name FROM pos_tables WHERE account_id = $1 ORDER BY sort_order, name', [owner.accountId]); t.log('masalar ' + tables.map((x) => x.name).join(','));
     const at = (min) => { const p = Object.fromEntries(new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Istanbul', dateStyle: 'short', timeStyle: 'short' }).formatToParts(new Date(Date.now() + min * 60_000)).map((x) => [x.type, x.value])); return { day: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` }; };
     const book = (i, min, name, partySize) => api.post(`/pos/reservations/${owner.branchId}`, { clientRequestId: randomUUID(), name, partySize, ...at(min), tableIds: [tables[i].id] });
