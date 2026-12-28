@@ -118,7 +118,16 @@ function Day({ branchId }: { branchId: string }) {
   const [guestId, setGuestId] = useState<string | null>(null);
   const q = useReservationDay(branchId, day);
   const d = q.data;
-  if (!d) return q.error ? <ErrorAlert error={q.error} onRetry={() => q.refetch()} /> : <Loading />;
+  if (!d) {
+    return q.error ? (
+      <>
+        <ErrorAlert error={q.error} onRetry={() => q.refetch()} />
+        {day && <Button sx={{ alignSelf: 'flex-start' }} onClick={() => setDay('')}>{t('Bugün')}</Button>}
+      </>
+    ) : <Loading />;
+  }
+  // Yeni gün yüklenirken eldeki kayıtlar önceki günündür: gün düğmeleri kalır, kayıtlar ve işlemleri gösterilmez.
+  const loading = q.isPlaceholderData;
   const shown = day || d.day;
   const waiting = d.items.filter((r) => r.status === 'WAITING').sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   // İstekler günden bağımsız kendi bölümündedir; aynı kayıt iki yerde durmasın.
@@ -137,17 +146,18 @@ function Day({ branchId }: { branchId: string }) {
         <Button data-tour="c-rez-al" variant="contained" onClick={() => setForm({ mode: 'create' })}>{t('Rezervasyon al')}</Button>
       </Stack>
       <ErrorAlert error={q.error} onRetry={() => q.refetch()} />
-      {d.requests.length > 0 && (
+      {loading && <Loading />}
+      {!loading && d.requests.length > 0 && (
         <SectionCard title={t('Onay bekleyen istekler')} subtitle={t('Bütün günlerden; onaylanana kadar masa tutmaz.')}>
           <Rows items={d.requests} label={t('Onay bekleyen istekler')} {...actions} />
         </SectionCard>
       )}
-      {waiting.length > 0 && (
+      {!loading && waiting.length > 0 && (
         <SectionCard title={t('Bekleme listesi')} subtitle={t('{n} misafir, ilk gelen üstte.', { n: waiting.length })}>
           <Rows items={waiting} label={t('Bekleme listesi')} {...actions} />
         </SectionCard>
       )}
-      <Box data-tour="c-rez-liste" aria-busy={q.isPlaceholderData} sx={{ opacity: q.isPlaceholderData ? 0.6 : 1 }}>
+      {!loading && <Box data-tour="c-rez-liste">
         <SectionCard title={t('Rezervasyonlar')} subtitle={booked.length ? t('{n} rezervasyon, {kisi} kişi', { n: booked.length, kisi: booked.reduce((s, r) => s + r.partySize, 0) }) : undefined}>
           {booked.length ? <Rows items={booked} label={t('Rezervasyonlar')} {...actions} /> : <EmptyState title={t('Bu günde rezervasyon yok')} text={t('Telefonla ya da kapıda alınan rezervasyonu "Rezervasyon al" ile yazın.')} />}
           {closed.length + expired.length > 0 && (
@@ -157,7 +167,7 @@ function Day({ branchId }: { branchId: string }) {
           )}
           {showClosed && <Box sx={{ mt: 1 }}><Rows items={[...expired, ...closed]} label={t('Kapananlar')} {...actions} /></Box>}
         </SectionCard>
-      </Box>
+      </Box>}
       <Alert severity="info">{t('Misafiri masaya satış ekranındaki terminalden oturtun; adisyon orada açılır.')}</Alert>
       {form && <ReservationForm branchId={branchId} d={d} shown={shown} mode={form.mode} r={form.r} onClose={() => setForm(null)} />}
       {ending && <CloseDialog branchId={branchId} r={ending.r} kind={ending.kind} onClose={() => setEnding(null)} />}

@@ -77,7 +77,8 @@ export function ReservationForm({ branchId, d, shown, mode, r, onClose }: { bran
   const waiting = mode === 'create' ? status === 'WAITING' : mode === 'edit' && r?.status === 'WAITING';
   const slotted = !waiting && !seated;
   const partySize = /^\d{1,3}$/.test(party) ? Number(party) : 0;
-  const ask = useSettled(slotted && partySize > 0 && day && time ? { partySize, day, time, durationMinutes: duration, ...(r ? { exceptId: r.id } : {}) } : null);
+  const question = slotted && partySize > 0 && day && time ? { partySize, day, time, durationMinutes: duration, ...(r ? { exceptId: r.id } : {}) } : null;
+  const ask = useSettled(question);
   const suggestion = useTableSuggestion(branchId, slotted ? ask : null);
   const tables = suggestion.data?.tables ?? [];
   // Yalnız masası olmayan onaylı kayda kendiliğinden masa verilir; istek onaylanana kadar masa tutmaz.
@@ -85,17 +86,27 @@ export function ReservationForm({ branchId, d, shown, mode, r, onClose }: { bran
   const suggested = suggestion.data?.suggested ?? [];
   const chosen = picked ?? (auto ? suggested : []);
   const chosenTables = chosen.flatMap((id) => tables.filter((x) => x.id === id));
+  // Ekrandaki öneri eski kişi sayısının ya da saatin olabilir; kendiliğinden seçilen masa yenisi gelmeden kaydedilmez.
+  const suggesting = !!question && auto && picked === null && !suggestion.error && (suggestion.isPlaceholderData || JSON.stringify(question) !== JSON.stringify(ask));
   const taken = chosenTables.filter((x) => !x.free);
   const seats = chosenTables.reduce((n, x) => n + x.seats, 0);
 
-  const digits = phone.replace(/\D/g, '');
-  const lookup = useGuestLookup(branchId, useSettled(mode !== 'confirm' && digits.length >= 10 ? phone.trim() : null));
-  const guest = digits.length >= 10 ? (lookup.data?.guest ?? null) : null;
-  // Tanınan misafirin adı bir kez yazılır; kişinin yazdığı ezilmez.
-  const filled = useRef(!!r);
+  const number = mode !== 'confirm' && phone.replace(/\D/g, '').length >= 10 ? phone.trim() : null;
+  const asked = useSettled(number);
+  const lookup = useGuestLookup(branchId, asked);
+  // Yalnız kutudaki numaranın yanıtı; önceki numaranın misafiri yenisine yazılmaz.
+  const guest = number && number === asked && !lookup.isPlaceholderData ? (lookup.data?.guest ?? null) : null;
+  // Tanınan misafirden gelen ad numarayla birlikte gider; kişinin yazdığı ad kalır.
+  const autoName = useRef('');
   useEffect(() => {
-    if (guest && !filled.current && !name.trim()) { filled.current = true; setName(guest.name); }
-  }, [guest, name]);
+    if (guest && mode === 'create' && !name.trim() && !autoName.current) { autoName.current = guest.name; setName(guest.name); }
+  }, [guest, mode, name]);
+  const blocked = save.error instanceof ApiError && save.error.code === 'RESERVATION_GUEST_BLOCKED';
+  const changePhone = (value: string) => {
+    if (autoName.current) { if (name === autoName.current) setName(''); autoName.current = ''; }
+    if (blocked) save.reset();
+    setPhone(value);
+  };
 
   const submit = (acceptBlocked = false) => {
     if (mode !== 'confirm' && !name.trim()) return setError(t('Misafirin adını yazın.'));
@@ -128,7 +139,6 @@ export function ReservationForm({ branchId, d, shown, mode, r, onClose }: { bran
 
   const title = mode === 'create' ? t('Rezervasyon al') : mode === 'edit' ? t('Rezervasyonu düzelt') : r?.status === 'PENDING' ? t('İsteği onayla') : r?.status === 'WAITING' ? t('Masa ver') : t('Rezervasyonu geri aç');
   const go = save.uncertain ? t('Yeniden dene') : mode !== 'confirm' ? t('Kaydet') : r?.status === 'PENDING' ? t('Onayla') : r?.status === 'WAITING' ? t('Masayı ver') : t('Geri aç');
-  const blocked = save.error instanceof ApiError && save.error.code === 'RESERVATION_GUEST_BLOCKED';
   return (
     <Dialog open onClose={locked ? undefined : onClose} maxWidth="sm" fullWidth fullScreen={narrow} aria-labelledby="rez-form">
       <DialogTitle id="rez-form">{title}</DialogTitle>
@@ -145,8 +155,8 @@ export function ReservationForm({ branchId, d, shown, mode, r, onClose }: { bran
           {mode !== 'confirm' && (
             <>
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                <TextField size="small" type="tel" label={t('Telefon')} value={phone} onChange={(e) => setPhone(e.target.value)} fullWidth slotProps={{ htmlInput: { maxLength: 20, autoComplete: 'off' } }} />
-                <TextField size="small" label={t('Misafirin adı')} value={name} onChange={(e) => { filled.current = true; setName(e.target.value); }} required fullWidth slotProps={{ htmlInput: { maxLength: 60, autoComplete: 'off' } }} />
+                <TextField size="small" type="tel" label={t('Telefon')} value={phone} onChange={(e) => changePhone(e.target.value)} fullWidth slotProps={{ htmlInput: { maxLength: 20, autoComplete: 'off' } }} />
+                <TextField size="small" label={t('Misafirin adı')} value={name} onChange={(e) => setName(e.target.value)} required fullWidth slotProps={{ htmlInput: { maxLength: 60, autoComplete: 'off' } }} />
                 <TextField size="small" label={t('Kişi sayısı')} value={party} onChange={(e) => setParty(e.target.value.replace(/\D/g, ''))} sx={{ minWidth: 110 }} slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 3 } }} />
               </Stack>
               {guest && (
@@ -196,7 +206,7 @@ export function ReservationForm({ branchId, d, shown, mode, r, onClose }: { bran
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
-        <Button variant="contained" onClick={() => submit()} disabled={save.isPending}>{go}</Button>
+        <Button variant="contained" onClick={() => submit()} disabled={save.isPending || (suggesting && !save.uncertain)}>{go}</Button>
       </DialogActions>
     </Dialog>
   );

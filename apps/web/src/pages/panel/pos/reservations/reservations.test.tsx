@@ -84,6 +84,7 @@ describe('rezervasyonlar', () => {
     const m2 = await d.findByRole('button', { name: /^M2/ });
     await waitFor(() => expect(m2).toHaveAttribute('aria-pressed', 'true'));
     expect(d.getByRole('button', { name: /^M1/ })).toBeDisabled();
+    await waitFor(() => expect(d.getByRole('button', { name: 'Kaydet' })).toBeEnabled());
     await userEvent.click(d.getByRole('button', { name: 'Kaydet' }));
     await userEvent.click(await d.findByRole('button', { name: 'Yine de al' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -91,6 +92,104 @@ describe('rezervasyonlar', () => {
     expect(sent[0]).toMatchObject({ name: 'Deniz', phone: '0532 111 22 33', partySize: 5, day: '2027-03-10', durationMinutes: 120, status: 'CONFIRMED', tableIds: [M2] });
     expect(sent[0].acceptBlocked).toBeUndefined();
     expect(sent[1].acceptBlocked).toBe(true);
+  });
+
+  it('yeni gün yüklenirken önceki günün kayıtlarında işlem yapılamaz; gelince doğru kayıt açılır', async () => {
+    let release = () => {};
+    const wait = new Promise<void>((done) => { release = done; });
+    const { api } = open({
+      [`GET ${K}`]: async (r: FakeRequest) => {
+        if (r.query.get('day') !== '2027-03-11') return list([row(), row({ id: 'r2', name: 'Bekleyen Kişi', status: 'WAITING', tables: [] })], [row({ id: 'r5', name: 'İsteyen', status: 'PENDING' })]);
+        await wait;
+        return { ...list([row({ id: 'r7', name: 'Yarınki', day: '2027-03-11' })]), day: '2027-03-11' };
+      },
+      [`POST ${K}/r7/cancel`]: row({ id: 'r7', status: 'CANCELLED' }),
+    });
+    await screen.findByRole('group', { name: '19:30 Deniz Misafir' });
+    await userEvent.click(screen.getByRole('button', { name: 'Sonraki gün' }));
+    await waitFor(() => expect(api.find('GET', K).at(-1)!.query.get('day')).toBe('2027-03-11'));
+    expect(screen.getByLabelText('Gün')).toHaveValue('2027-03-11');
+    expect(screen.queryByText('Deniz Misafir')).toBeNull();
+    expect(screen.queryByText('Bekleyen Kişi')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^(İptal et|Düzelt|Masa ver|Onayla|Reddet)$/ })).toBeNull();
+    release();
+    await userEvent.click(within(await screen.findByRole('group', { name: '19:30 Yarınki' })).getByRole('button', { name: 'İptal et' }));
+    const c = within(await screen.findByRole('dialog'));
+    expect(c.getByText(/Yarınki/)).toBeInTheDocument();
+    await userEvent.click(c.getByRole('button', { name: 'Rezervasyonu iptal et' }));
+    await waitFor(() => expect(api.find('POST', `${K}/r7/cancel`)).toHaveLength(1));
+  });
+
+  it('gün açılamazsa bugüne dönülebilir', async () => {
+    open({ [`GET ${K}`]: (r: FakeRequest) => (r.query.get('day') ? reply(400, { message: 'Gün okunamadı.' }) : list([row()])) });
+    await screen.findByRole('group', { name: '19:30 Deniz Misafir' });
+    await userEvent.click(screen.getByRole('button', { name: 'Sonraki gün' }));
+    expect(await screen.findByText('Gün okunamadı.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Bugün' }));
+    expect(await screen.findByRole('group', { name: '19:30 Deniz Misafir' })).toBeInTheDocument();
+  });
+
+  it('telefon değişince önceki misafirin adı, kartı ve engel onayı yeni numaraya geçmez; elle yazılan ad kalır', async () => {
+    let release = () => {};
+    const wait = new Promise<void>((done) => { release = done; });
+    const { api } = open({
+      [`GET ${K}`]: list(),
+      [`POST ${K}/guests/lookup`]: async (r: FakeRequest) => {
+        if (/22 33$/.test(r.body.phone)) return { guest: { ...guest, blocked: true } };
+        await wait;
+        return { guest: null };
+      },
+      [`POST ${K}`]: (r: FakeRequest) => (/22 33$/.test(r.body.phone) && !r.body.acceptBlocked ? reply(409, { code: 'RESERVATION_GUEST_BLOCKED', message: 'Bu misafir engelli.' }) : reply(201, row())),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Rezervasyon al' }));
+    const d = within(await screen.findByRole('dialog', { name: 'Rezervasyon al' }));
+    const [phone, name] = [d.getByLabelText(/^Telefon/), d.getByLabelText(/^Misafirin adı/)];
+    const kaydet = async () => {
+      await waitFor(() => expect(d.getByRole('button', { name: 'Kaydet' })).toBeEnabled());
+      await userEvent.click(d.getByRole('button', { name: 'Kaydet' }));
+    };
+    await userEvent.type(phone, '0532 111 22 33');
+    await waitFor(() => expect(name).toHaveValue('Deniz M.'));
+    await kaydet();
+    expect(await d.findByRole('button', { name: 'Yine de al' })).toBeInTheDocument();
+    await userEvent.clear(phone);
+    await userEvent.type(phone, '0532 999 88 77');
+    expect(name).toHaveValue('');
+    expect(d.queryByText(/3 ziyaret/)).toBeNull();
+    expect(d.queryByRole('button', { name: 'Yine de al' })).toBeNull();
+    // İkinci arama sürerken de eski sonuç uygulanmaz.
+    await waitFor(() => expect(api.find('POST', `${K}/guests/lookup`)).toHaveLength(2));
+    expect(name).toHaveValue('');
+    expect(d.queryByText(/3 ziyaret/)).toBeNull();
+    release();
+    await kaydet();
+    expect(await d.findByText('Misafirin adını yazın.')).toBeInTheDocument();
+    await userEvent.type(name, 'Selin');
+    await userEvent.type(phone, '{Backspace}6');
+    expect(name).toHaveValue('Selin');
+    await kaydet();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const last = api.find('POST', K).at(-1)!.body;
+    expect(last).toMatchObject({ name: 'Selin', phone: '0532 999 88 76' });
+    expect(last.acceptBlocked).toBeUndefined();
+  });
+
+  it('kişi sayısı değişince yeni masa önerisi gelmeden eski masayla kaydedilmez', async () => {
+    const { api } = open({
+      [`GET ${K}`]: list(),
+      [`POST ${K}/suggest`]: (r: FakeRequest) => (r.body.partySize > 4 ? suggest : { ...suggest, tables: tables.map((x) => ({ ...x, free: true })), suggested: [M1] }),
+      [`POST ${K}`]: reply(201, row()),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Rezervasyon al' }));
+    const d = within(await screen.findByRole('dialog', { name: 'Rezervasyon al' }));
+    await waitFor(() => expect(d.getByRole('button', { name: /^M1/ })).toHaveAttribute('aria-pressed', 'true'));
+    await userEvent.type(d.getByLabelText(/^Misafirin adı/), 'Can');
+    await userEvent.clear(d.getByLabelText(/^Kişi sayısı/));
+    await userEvent.type(d.getByLabelText(/^Kişi sayısı/), '6');
+    expect(d.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+    await waitFor(() => expect(d.getByRole('button', { name: 'Kaydet' })).toBeEnabled());
+    await userEvent.click(d.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('POST', K)[0]?.body).toMatchObject({ partySize: 6, tableIds: [M2] }));
   });
 
   it('bekleme listesine alınan misafirden gün, saat ve masa istenmez', async () => {
