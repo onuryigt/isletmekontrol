@@ -213,6 +213,7 @@ export interface ProductInsights {
 }
 
 export interface SaleProduct {
+  onMenu?: boolean;
   key: string;
   name: string;
   category: string | null;
