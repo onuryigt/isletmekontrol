@@ -32,12 +32,13 @@ import { SectionCard, StatusBadge } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
 import { fmtDateTime } from '../../../lib/format';
 import { type OfflineSettings, type PosSettingsAdmin, ROLE_HINT, ROLE_LABEL, type TerminalProfileAdmin, type TerminalRole, TERMINAL_ROLES } from '../../../lib/posFloor';
-import { POS_PATHS, POS_SETTINGS_INVALIDATE, usePosSettings } from '../../../lib/posPanel';
+import { POS_PATHS, POS_SETTINGS_INVALIDATE, usePosPaymentMethods, usePosSettings } from '../../../lib/posPanel';
 import { useAccountMutation } from '../../../lib/queries';
 import { BusinessPicker, NoUnits, usePosBusiness } from './common';
 import { useLeaveGuard } from './leaveGuard';
 import { LegacyCustomers } from './LegacyCustomers';
 import { CatalogResetCard } from './CatalogReset';
+import { PayButtonsEditor, buttonProblem } from './PayButtonsEditor';
 import { SettingsEditor, useTipDraft } from './SettingsEditor';
 import { businessBody, cleanOrderTypes, colorRulesProblem, orderTypesProblem, effectiveOf, type Layer, overrideCount, PROFILE_PRESETS, sameLayer } from './settingsLayers';
 import { t } from '../../../i18n';
@@ -126,10 +127,23 @@ function BusinessSettings({ data, onDirtyChange }: { data: PosSettingsAdmin; onD
   const [layer, setLayer] = useState<Layer>(data.settings);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const save = useAccountMutation((api, settings: Layer) => api.put<PosSettingsAdmin>('/pos/settings', { businessId: data.business.id, settings: businessBody(settings, data.settings) }), POS_SETTINGS_INVALIDATE);
+  const saving = useRef(false);
+  function saveSettings() {
+    if (saving.current || save.isPending) return;
+    saving.current = true;
+    save.mutate(layer, {
+      onSuccess: r => { tips.setText(undefined); setLayer(r.settings); setSavedAt(new Date().toISOString()); },
+      onSettled: () => { saving.current = false; },
+    });
+  }
   const dirty = !!tips.problem || !sameLayer(layer, data.settings);
   const nextNames = cleanOrderTypes(layer.orderTypes ?? []);
   const removed = data.settings.orderTypes?.filter(name => !nextNames.includes(name)) ?? [];
-  const problem = orderTypesProblem(layer.orderTypes) ?? (layer.colorRules ? colorRulesProblem(layer.colorRules) : null);
+  const checkButtons = !!layer.payButtons?.length && !sameLayer({ payButtons: layer.payButtons }, { payButtons: data.settings.payButtons });
+  const methods = usePosPaymentMethods(checkButtons ? data.business.id : undefined);
+  const buttonError = checkButtons && methods.isError ? t('Ödeme yöntemleri yüklenemedi.')
+    : buttonProblem(layer.payButtons, checkButtons ? methods.data?.methods : undefined);
+  const problem = buttonError ?? orderTypesProblem(layer.orderTypes) ?? (layer.colorRules ? colorRulesProblem(layer.colorRules) : null);
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
   return (
@@ -145,6 +159,8 @@ function BusinessSettings({ data, onDirtyChange }: { data: PosSettingsAdmin; onD
       )}
       <div ref={editor}>
         <SettingsEditor tips={tips} layer={layer} inherited={data.defaults} parent="default" keys={data.keys} onChange={setLayer} disabled={save.isPending} />
+        {data.keys.includes('payButtons') && <PayButtonsEditor businessId={data.business.id} buttons={layer.payButtons ?? []}
+          disabled={save.isPending} onChange={payButtons => setLayer(prev => ({ ...prev, payButtons }))} />}
       </div>
       <Stack direction="row" spacing={1} justifyContent="flex-end" alignItems="center" flexWrap="wrap" useFlexGap sx={{ mt: 2, position: 'sticky', bottom: 0, py: 1.5, bgcolor: ds.surface, borderTop: `1px solid ${ds.line}` }}>
         {dirty && <StatusBadge status="behind" label={t('Kaydedilmemiş değişiklik var')} />}
@@ -157,7 +173,7 @@ function BusinessSettings({ data, onDirtyChange }: { data: PosSettingsAdmin; onD
         <Button disabled={!dirty || save.isPending} onClick={() => { tips.setText(undefined); setLayer(data.settings); }}>
           {t('Vazgeç')}
         </Button>
-        <Button variant="contained" disabled={!dirty || !!problem || !!tips.problem || save.isPending} onClick={() => save.mutate(layer, { onSuccess: (r) => { tips.setText(undefined); setLayer(r.settings); setSavedAt(new Date().toISOString()); } })}>
+        <Button variant="contained" disabled={!dirty || !!problem || !!tips.problem || (checkButtons && !methods.data) || save.isPending} onClick={saveSettings}>
           {t('Ayarları kaydet')}
         </Button>
       </Stack>

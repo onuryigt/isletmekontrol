@@ -801,6 +801,9 @@ export function useTicket(
     const remaining = amountsOf(ticket).remaining;
     const local = rt.hub.role === 'hub';
     const online = rt.hub.onlineHoldReady;
+    if (rt.hub.directCard && rt.hub.unsettledTicket(ticket)) {
+      throw new ApiError(409, 'Bu hesapta ana kasanın bekleyen işlemi var. Kart çekmeyin. Ana kasayı bağlayıp ödeme geçmişini kontrol edin.', 'POS_HUB_CARD_HELD');
+    }
     const ready = () => local ? rt.hub.role === 'hub' : online ? rt.hub.onlineHoldReady : rt.hub.route === 'hub';
     if (!staff || rt.offline || !rt.db.persistent || !ready() ||
         (!local && rt.hub.mirror.hub?.cloudReservations !== true) || external.current) {
@@ -888,6 +891,12 @@ export function useTicket(
         const applied = new Set(current?.appliedOps?.map(id => id.toLowerCase()));
         if (!rt.offline && Object.keys(rt.hub.mirror.get(ticketId)?.paidOps ?? {}).some(id => !applied.has(id.toLowerCase()))) {
           throw new ApiError(409, PAID_ELSEWHERE.tr, 'POS_HUB_PAY_STALE', { words: PAID_ELSEWHERE });
+        }
+        // Ana kasa kapalıyken son yayınında bekleyen işlemi olan adisyonun
+        // sunucudaki kalanı eski olabilir. Özel düğmeler de bu kontrolden geçer.
+        if (!o.queue && current && rt.hub.role === 'client' && rt.hub.route !== 'hub' &&
+            rt.hub.unsettledTicket(current)) {
+          throw new ApiError(409, 'Bu hesapta ana kasanın bekleyen işlemi var. Ödeme almayın. Ana kasayı bağlayıp ödeme geçmişini kontrol edin.', 'POS_HUB_PAY_STALE');
         }
         if (!o.queue && o.cashFallback && rt.hub.route === 'hub') {
           throw new ApiError(409, 'Ana kasa bağlantısı değişti. Tutarı yeniden kontrol edin.', 'POS_PAY_CHANGED');

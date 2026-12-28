@@ -271,6 +271,44 @@ async function pair() {
 }
 
 describe('yerel merkez bağlantısı', () => {
+  it('ana kasa kapalıyken hiç açmadığı hesaptaki kuyruk ödemesi yalnız o hesabı durdurur', async () => {
+    const { clock, client, hub } = await pair();
+    const payment = entry({ ticketId: 'risk', cmd: { type: 'PAY', amount: 100, paymentMethodId: 'cash' } });
+    await hub.outbox.add({ ...payment, relayed: true, origin: { terminalId: 'kasa-3', deviceTime: 'x', sig: SIG } });
+    await hub.link.fast();
+    feed(client, hub, clock);
+    await client.link.slow();
+    expect(client.link.mirror.get('risk')).toBeUndefined();
+    expect(client.link.route).toBe('hub');
+    client.flags.offline = false;
+    clock.t += 120_000;
+    shellUp(client.store, clock.t);
+    await client.link.slow();
+    expect(client.link.route).toBe('cloud');
+    expect(client.link.directCard).toBe(true);
+    expect(client.link.unsettledTicket({ id: 'other' })).toBe(false);
+    expect(client.link.unsettledTicket({ id: 'risk' })).toBe(true);
+    expect(client.link.unsettledTicket({ id: 'risk', appliedOps: [payment.opId] })).toBe(false);
+  });
+
+  it('ilk yayın beklenir, yalnız çevrimiçi ve ana kasa erişilemezken doğrudan kart yolu açılır', async () => {
+    const { clock, client, hub } = await pair();
+    client.flags.offline = false;
+    await client.link.slow();
+    expect(client.link.route).toBe('cloud');
+    expect(client.link.directCard).toBe(false);
+    clock.t += 3_000;
+    await client.link.slow();
+    expect(client.link.snapshot().directCard).toBe(true);
+    client.flags.offline = true;
+    await client.link.slow();
+    expect(client.link.directCard).toBe(false);
+    client.flags.offline = false;
+    feed(client, hub, clock);
+    await client.link.slow();
+    expect(client.link.directCard).toBe(false);
+  });
+
   it('kasa uygulaması yoksa hiçbir şey çalışmaz: rol sorulmaz, anahtar yazılmaz, kayıt tutulmaz', async () => {
     const clock = { t: Date.now() };
     const cloud = fakeCloud();
