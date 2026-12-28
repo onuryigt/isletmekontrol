@@ -1,3 +1,4 @@
+import { NumberPasteGuard } from '../../components/NumberPasteGuard';
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/client';
@@ -229,6 +230,55 @@ describe('A06 ve A16 · kasa', () => {
     expect(screen.getByAltText('Satış terminali')).toBeVisible();
   });
 
+  it.each(['150', '40,50'])('%s üzerinden yeni giriş reddedilince eski para üstü ve kalan gösterilmez', async (old) => {
+    const confirm = vi.fn();
+    render(<><NumberPasteGuard /><PaymentDialog method={{ name: 'Nakit', kind: 'CASH', id: 'p', showChangeCalculator: true }} total={9415} onClose={vi.fn()} onConfirm={confirm} /></>);
+    const input = screen.getByLabelText('Alınan nakit');
+    fireEvent.change(input, { target: { value: old } });
+    if (old === '150') expect(screen.getByLabelText('Para üstü')).toHaveTextContent('₺55,85');
+    else expect(screen.getByText(/kalan ₺53,65/)).toBeVisible();
+
+    fireEvent.paste(input, { clipboardData: { getData: () => '1\n200' } });
+    expect(input).toHaveValue(old);
+    expect(screen.queryByText(/kalan ₺53,65/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Para üstü')).toHaveTextContent('—');
+    expect(screen.getByRole('button', { name: /Ödemeyi al/ })).toBeDisabled();
+    if (old === '150') {
+      fireEvent.input(input, { inputType: 'insertFromPaste', target: { value: old } });
+      expect(screen.getByLabelText('Para üstü')).toHaveTextContent('₺55,85');
+      fireEvent.paste(input, { clipboardData: { getData: () => '1\n200' } });
+    }
+    fireEvent.click(screen.getByRole('button', { name: '5' }));
+    fireEvent.click(screen.getByRole('button', { name: '0' }));
+    expect(input).toHaveValue('50');
+    expect(screen.getByText(/kalan ₺44,15/)).toBeVisible();
+    await act(async () => { fireEvent.submit(input.closest('form')!); });
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(confirm).toHaveBeenCalledWith({ amount: 5000, mode: 'AMOUNT', tendered: 5000, tip: 0 });
+  });
+
+  it.each(['iPad', 'Desktop'])('%s çok hücre reddedilince boş kutu tam tahsilata dönüşmez', async (device) => {
+    const agent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(device);
+    try {
+      const confirm = vi.fn();
+      render(<><NumberPasteGuard /><PaymentDialog method={{ name: 'Nakit', kind: 'CASH', id: 'p', showChangeCalculator: true }} total={9415} onClose={vi.fn()} onConfirm={confirm} /></>);
+      const input = screen.getByLabelText('Alınan nakit');
+      const submit = screen.getByRole('button', { name: /Ödemeyi al/ });
+      expect(input).toHaveAttribute('inputmode', device === 'iPad' ? 'none' : 'decimal');
+      expect(fireEvent.paste(input, { clipboardData: { getData: () => '1\r\n200' } })).toBe(false);
+      expect(input).toHaveValue('');
+      fireEvent.submit(input.closest('form')!);
+      expect(confirm).not.toHaveBeenCalled();
+      expect(submit).toBeDisabled();
+      fireEvent.click(screen.getByText('₺100'));
+      expect(submit).toBeEnabled();
+      await act(async () => { fireEvent.click(submit); });
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ amount: 9415, tendered: 10000 }));
+    } finally {
+      agent.mockRestore();
+    }
+  });
   it.each([[9,100],[10,150],[11,200]])('D·E8/%i · %i lira tek dokunuşla girilir', (_, value) => {
     render(<PaymentDialog method={{ name: 'Nakit', kind: 'CASH', id: 'p', showChangeCalculator: true }} total={9415} onClose={vi.fn()} onConfirm={vi.fn()} />);
     fireEvent.click(screen.getByText('₺' + value));
@@ -269,4 +319,38 @@ describe('A06 ve A16 · kasa', () => {
     expect(activationStatus).toHaveBeenCalledWith('ipt_test');
     expect(onPaired).toHaveBeenCalledWith('ipt_test');
   });
+});
+
+it('toplu adette belirsiz nokta Enter ile geçilemez ve üst sınırı aşan seçenek çıkmaz', () => {
+  const submit = vi.fn();
+  render(<MultiplierDialog initial="2.501" onClose={vi.fn()} onSubmit={submit} />);
+  const save = screen.getByRole('button', { name: /Çarpanı ayarla/ });
+  fireEvent.submit(save.closest('form')!);
+  expect(submit).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: '2501' })).toBeNull();
+  expect(screen.getByRole('button', { name: '2,501' })).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Adet'), { target: { value: '2.500' } });
+  fireEvent.click(screen.getByRole('button', { name: '2500' }));
+  expect(submit).not.toHaveBeenCalled();
+  fireEvent.click(save);
+  expect(submit).toHaveBeenCalledExactlyOnceWith(2500);
+});
+
+it('kilogramda belirsiz nokta Enter ile geçilmez, tartıdan gelen kesin değer doğrudan geçer', async () => {
+  const submit = vi.fn();
+  render(<KgDialog item={{ name: 'Tatlı', price: 12000 }} mode="add" onClose={vi.fn()} onSubmit={submit}
+    readScale={async () => ({ canAdd: true, weightKg: 1.235 })} />);
+  const button = screen.getByRole('button', { name: /Adisyona ekle/ });
+  fireEvent.change(screen.getByLabelText(/Miktar \(kg\)/), { target: { value: '1.500 kg' } });
+  fireEvent.submit(button.closest('form')!);
+  expect(submit).not.toHaveBeenCalled();
+  expect(button).toBeDisabled();
+  expect(screen.getByRole('button', { name: '1500 kg' })).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', { name: '1,500 kg' }));
+  expect(button).toBeEnabled();
+  expect(submit).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Tartıdan oku' }));
+  await waitFor(() => expect(button).toBeEnabled());
+  fireEvent.click(button);
+  expect(submit).toHaveBeenCalledExactlyOnceWith(1.235);
 });

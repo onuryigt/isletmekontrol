@@ -10,8 +10,8 @@ import { HubLink } from '../offline/hub/link';
 import { createPosDb } from '../offline/idb';
 import { ITEM_CAY, ITEM_TOST, type Json, pkg } from '../offlineTestKit';
 import {
-  ANA, adisyon, anaKasayaBaglananaKadar, ayir, bekle, bekleyeniAc, gonder, IKINCI, istek, karar, kes, kesinKayit, type Kasa,
-  nakitPenceresi, odemeler, onayla, ozet, type Sahne, sahne, tutarYaz, UCUNCU, uyarilar, vazgec,
+  ANA, adisyon, anaKasayaBaglananaKadar, ayir, bekle, bekleyeniAc, gonder, IKINCI, istek, karar, kes, kesinKayit, type Kasa, nakitPenceresi,
+  odemeler, onayla, ozet, type Sahne, sahne, tutarYaz, UCUNCU, uyarilar, vazgec,
 } from '../twoTillTestKit';
 
 vi.mock('../../../lib/posTerminal', async (asil) => cihazBasinaMenu(await asil<Record<string, unknown>>()));

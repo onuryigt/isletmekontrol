@@ -44,7 +44,7 @@ import {
   validateOptions,
 } from '../../lib/posOptions';
 import { RegisterTextField } from './RegisterTextField';
-import { parseKg } from '../../lib/posCatalog';
+import { parseKg, weightChoices } from '../../lib/posCatalog';
 import { weighedTotal } from '../../lib/posOptions';
 import { NoteField } from './NoteEditor';
 import { OptionGroupSection } from './OptionGroupSection';
@@ -421,9 +421,13 @@ export function OptionDialog({ deliveryWeight, item, groups, notePresets, mode, 
         helper={missingText}
         emphasizeHelper={tried}
         quantity={deliveryWeight ? undefined : qty}
-        extra={deliveryWeight && <RegisterTextField label="Miktar (kg)" mode="decimal" autoFocus
-          value={weight} onValue={setWeight} placeholder="0,500" error={!!weight && weightInvalid}
-          sx={{ width: 156 }} />}
+        extra={deliveryWeight && <Stack spacing={1}>
+          <RegisterTextField label="Miktar (kg)" mode="decimal" autoFocus
+            value={weight} onValue={setWeight} placeholder="0,500" error={!!weight && weightInvalid}
+            sx={{ width: 156 }} />
+          {weightChoices(weight, 100).map(value => <Button type="button" key={value} variant="outlined" disabled={busy}
+            sx={{ minHeight: 48 }} onClick={() => setWeight(value)}>{value} kg</Button>)}
+        </Stack>}
         onQuantity={changeQty}
         unitPrice={unit}
         primaryLabel={primary}

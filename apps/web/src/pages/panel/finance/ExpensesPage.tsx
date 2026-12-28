@@ -2,6 +2,7 @@
  * Giderler: süzgeçli liste, kategori ve ödeme şekli dökümü, ciroya oran,
  * gider ekleme ve düzeltme (fiş ya da fatura ekiyle), CSV ve Excel.
  */
+import { useSafePost } from '../../../lib/safePost';
 import AddIcon from '@mui/icons-material/Add';
 import {
   Alert,
@@ -33,10 +34,12 @@ import { Meter, SectionCard, StatTile } from '../../../components/ui';
 import { type Expense, FINANCE_INVALIDATE, financeQs, kurusOf, type PaymentMethodKey, tlInput, useExpenses, useFinanceCategories, useFinanceMeta } from '../../../lib/finance';
 import { fmtDate, fmtMoney, fmtPct } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
+import { useSaveWithDocument } from '../SaveWithDocument';
 import { DayField, Documents, ExportButtons, FilterBar, filterOf, FinanceBranchSelect, MoneyField, type ScopeBranch, todayKey, useFinanceScope, useRange } from './common';
 import { invoicePath, type LedgerTag } from '../../../lib/ledger';
 import { SupplierField, TagChips, TagFilter, TagPicker } from './ledgerCommon';
 import { t as translate, tx } from '../../../i18n';
+import { paymentChoice } from './paymentChoice';
 
 const SOURCES = [
   { value: '', label: tx('Bütün kaynaklar') },
@@ -103,17 +106,23 @@ function ExpenseDialog({ expense, branches, initialBranch, onClose }: { expense:
   const active = categories.data?.items ?? [];
   // Giderin kategorisi sonradan arşivlendiyse seçenekte yine görünür.
   const options = expense && categories.data && !active.some((c) => c.id === expense.categoryId) ? [...active, { id: expense.categoryId, name: `${expense.categoryName} (arşivli)` }] : active;
-  const save = useAccountMutation(async (api, body: Record<string, unknown>) => {
-    const saved = expense ? await api.patch<Expense>(`/finance/expenses/${expense.id}`, body) : await api.post<Expense>('/finance/expenses', body);
-    if (file && saved?.id) {
-      const form = new FormData();
-      form.append('file', file);
-      await api.upload(`/finance/documents/EXPENSE/${saved.id}`, form);
-    }
-    return saved;
-  }, FINANCE_INVALIDATE);
+  const safe = useSafePost({ keepAfterSuccess: true });
+  const save = useSaveWithDocument<Expense>({
+    waitFor: expense ? 'finance-expenses' : undefined,
+    file,
+    path: id => `/finance/documents/EXPENSE/${id}`,
+    invalidate: FINANCE_INVALIDATE,
+    onClose,
+    onDone: onClose,
+    write: async (api, body) => {
+      const saved = expense ? await api.patch<Expense>(`/finance/expenses/${expense.id}`, body) : await safe.post<Expense>(api, '/finance/expenses', body);
+      return saved;
+    },
+  });
 
+  const choice = paymentChoice(meta, d.paymentMethod, paymentMethod => set({ paymentMethod }));
   const submit = () => {
+    if (save.isPending || !choice.valid) return;
     const amount = kurusOf(d.amount);
     if (!d.branchId) return setError(translate('Şubeyi seçin.'));
     if (!d.categoryId) return setError(translate('Kategoriyi seçin.'));
@@ -133,12 +142,12 @@ function ExpenseDialog({ expense, branches, initialBranch, onClose }: { expense:
         tagIds: d.tags.map((t) => t.id),
         description: d.description.trim() || null,
       },
-      { onSuccess: onClose },
     );
   };
 
+  if (save.dialog) return save.dialog;
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{expense ? translate('Gideri düzenle') : translate('Gider ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -154,13 +163,7 @@ function ExpenseDialog({ expense, branches, initialBranch, onClose }: { expense:
             <DayField label={translate('Gider günü')} value={d.businessDate} onChange={(businessDate) => set({ businessDate })} required fullWidth />
             <MoneyField label={translate('Tutar')} value={d.amount} onChange={(amount) => set({ amount })} required fullWidth />
           </Stack>
-          <TextField select size="small" label={translate('Ödeme şekli')} value={d.paymentMethod} onChange={(e) => set({ paymentMethod: e.target.value as PaymentMethodKey })} fullWidth>
-            {(meta.data?.paymentMethods ?? []).map((m) => (
-              <MenuItem key={m.key} value={m.key}>
-                {m.label}
-              </MenuItem>
-            ))}
-          </TextField>
+          {choice.field}
           <SupplierField businessId={businessId} supplierId={d.supplierId} supplierName={d.supplierName} onChange={(v) => set(v)} label={translate('Tedarikçi ya da ödeme yapılan yer')} />
           <TagPicker businessId={businessId} expenseSide value={d.tags} onChange={(tags) => set({ tags })} />
           <TextField size="small" label={translate('Açıklama')} value={d.description} onChange={(e) => set({ description: e.target.value })} fullWidth multiline minRows={2} slotProps={{ htmlInput: { maxLength: 300 } }} />
@@ -185,8 +188,8 @@ function ExpenseDialog({ expense, branches, initialBranch, onClose }: { expense:
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
-        <Button variant="contained" onClick={submit} disabled={save.isPending}>
+        <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
+        <Button variant="contained" onClick={submit} disabled={save.isPending || !choice.valid}>
           {translate('Kaydet')}
         </Button>
       </DialogActions>

@@ -243,6 +243,22 @@ describe('satış raporları: rapor sayfası', () => {
     expect(within(picker).getByRole('button', { name: 'Ekle' })).toBeDisabled();
   });
 
+  it('rapor PDF desteği varsa süzülmüş dönemi dosyaya taşır', async () => {
+    const { api } = renderApp('/panel/satis-raporlari/ledger?from=2026-12-01&to=2026-12-13', {
+      ...signedIn, routes: routes({
+        'GET /sales-reports': catalog.map(row => ({ ...row, exportFormats: ['csv', 'xlsx', 'pdf'] })),
+        'GET /sales-reports/ledger/export': reply(200, 'pdf'),
+      }),
+    });
+    await screen.findByRole('table', { name: 'Gün defteri' });
+    await userEvent.click(screen.getByRole('button', { name: 'PDF indir' }));
+    await waitFor(() => expect(api.find('GET', '/sales-reports/ledger/export')).toHaveLength(1));
+    const query = api.find('GET', '/sales-reports/ledger/export')[0].query;
+    expect(query.get('format')).toBe('pdf');
+    expect(query.get('from')).toBe('2026-12-01');
+    expect(query.get('to')).toBe('2026-12-13');
+  });
+
   it('dışa aktarım aynı süzgeçlerle iner; boşken düğmeler kapalı; yazdırma düğmesi', async () => {
     const calls: FakeRequest[] = [];
     const exportRoute = (req: FakeRequest) => {
@@ -251,6 +267,7 @@ describe('satış raporları: rapor sayfası', () => {
     };
     renderApp('/panel/satis-raporlari/ledger?from=2026-12-01&to=2026-12-13', { ...signedIn, routes: routes({ 'GET /sales-reports/ledger/export': exportRoute }) });
     await screen.findByRole('table', { name: 'Gün defteri' });
+    expect(screen.queryByRole('button', { name: 'PDF indir' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Yazdır / PDF' })).toBeEnabled();
     await userEvent.click(screen.getByRole('button', { name: 'Excel' }));
     await waitFor(() => expect(calls).toHaveLength(1));

@@ -12,7 +12,7 @@ import { useLanguage } from './terminalLanguage';
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney } from '../../lib/format';
-import { MAX_QUANTITY, parseKg, parseMultiplier, previewLineTotal } from '../../lib/posCatalog';
+import { ambiguousMultiplier, MAX_QUANTITY, parseKg, parseMultiplier, previewLineTotal, weightChoices } from '../../lib/posCatalog';
 import { displayNumberSx, Kbd, useFocusRing } from './ui';
 
 export const MAX_ENTRY = 2500;
@@ -99,6 +99,7 @@ export function KgDialog({
   const [warning, warn] = useState('');
   const [reading, read] = useState(false);
   const kg = warning || reading ? null : scaleQuantity(text, item.price, amount);
+  const alternatives = amount || warning || reading ? [] : weightChoices(text, mode === 'add' ? MAX_ENTRY : MAX_QUANTITY);
   const rounded = kg !== null && !amount && parseKg(text) === null;
   const [confirmed, setConfirmed] = useState('');
   const [locked, setLocked] = useState(false);
@@ -139,7 +140,7 @@ export function KgDialog({
             <Button aria-pressed={!amount} disabled={reading || busy} onClick={() => changeUnit(false)}>{t('Ağırlık', 'Weight')}</Button>
             <Button aria-pressed={amount} disabled={reading || busy || (rounded && !accept) || !item.price} onClick={() => changeUnit(true)}>{t('Tutardan hesapla', 'From amount')}</Button>
           </Stack>
-          <TextField
+          <TextField data-pos-decimal=""
             label={amount ? t('Hedef tutar (₺)', 'Target amount (₺)') : t('Miktar (kg)', 'Weight (kg)')}
             disabled={reading || !!warning || busy}
             value={text}
@@ -154,6 +155,10 @@ export function KgDialog({
               t('En çok 5 ondalık veya tam gram (350 g).', 'Up to 5 decimals or whole grams (350 g).')}
             slotProps={{ htmlInput: { inputMode: touchKeyboardDevice() ? 'none' : 'decimal', style: { fontSize: 24, fontWeight: 600, height: 40 } }, input: { endAdornment: <Box sx={{ ml: 1, color: ds.ink3 }}>{amount ? '₺' : 'kg'}</Box> } }}
           />
+          {alternatives.length > 0 && <Stack direction="row" spacing={1}>
+            {alternatives.map(value => <Button type="button" key={value} variant="outlined" disabled={busy}
+              sx={{ flex: 1, minHeight: 48 }} onClick={() => change(value)}>{value} kg</Button>)}
+          </Stack>}
           <Stack direction="row" justifyContent="space-between" alignItems="baseline" sx={{ my: 1.5 }}>
             <Typography color="text.secondary">{t('Tutar', 'Amount')}{kg !== null && (rounded || amount) && ' · ' + kg.toFixed(3).replace('.', ',') + ' kg'}</Typography>
             <Typography aria-label={t('Tutar', 'Amount')} aria-live="polite" sx={{ ...displayNumberSx, fontSize: 30 }}>
@@ -198,6 +203,9 @@ export function MultiplierDialog({ initial, onClose, onSubmit }: { initial?: str
   const { t } = useLanguage();
   const [text, setText] = useState(initial ?? '');
   const m = entryQuantity(text);
+  const choices = ambiguousMultiplier(text)
+    ? [text.trim().replace('.', ''), text.trim().replace('.', ',')].filter(v => entryQuantity(v) !== null)
+    : [];
   const invalid = text.trim() !== '' && m === null;
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -213,7 +221,7 @@ export function MultiplierDialog({ initial, onClose, onSubmit }: { initial?: str
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
             {t('Sonra dokunduğunuz ya da okuttuğunuz ürün bu adetle eklenir. Kg ürününde ondalık miktar (ör. 0,250) yazılabilir.', 'Applies to the next item. For kg enter a decimal (0,250).')}
           </Typography>
-          <TextField
+          <TextField data-pos-decimal=""
             label={t('Adet', 'Quantity')}
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -221,9 +229,13 @@ export function MultiplierDialog({ initial, onClose, onSubmit }: { initial?: str
             fullWidth
             autoComplete="off"
             error={invalid}
-            helperText={invalid ? t(`Tek seferde en fazla ${MAX_ENTRY} ürün girilebilir. Kalem üst sınırı ${MAX_QUANTITY}.`, 'Maximum per entry: {n}').replace('{n}', String(MAX_ENTRY)) : ' '}
+            helperText={invalid && !choices.length ? t(`Tek seferde en fazla ${MAX_ENTRY} ürün girilebilir. Kalem üst sınırı ${MAX_QUANTITY}.`, 'Maximum per entry: {n}').replace('{n}', String(MAX_ENTRY)) : ' '}
             slotProps={{ htmlInput: { inputMode: touchKeyboardDevice() ? 'none' : 'decimal', style: { fontSize: 24, fontWeight: 600, height: 40 } } }}
           />
+          {choices.length > 0 && <Stack direction="row" spacing={1}>
+            {choices.map(value => <Button key={value} type="button" variant="outlined"
+              sx={{ flex: 1, minHeight: 48 }} onClick={() => setText(value)}>{value}</Button>)}
+          </Stack>}
           <Box sx={{ mt: 1 }}>
             <Numpad label={t('Adet tuş takımı', 'Quantity keypad')} onKey={(k) => setText((t) => applyKey(t, k, 8))} />
           </Box>

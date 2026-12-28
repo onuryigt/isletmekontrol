@@ -36,7 +36,7 @@ import { fmtQty, stockQs, useCategories } from '../../../lib/stock';
 import { useAccountMutation } from '../../../lib/queries';
 import { useAccess } from '../../../lib/session';
 import { can } from '../../../lib/permissions';
-import { countPath, type SaleSettings, STOCK2_INVALIDATE, STOCK2_PATHS, useConsumption, type UsagePeriod, useSaleSettings, useUsage } from '../../../lib/stock2';
+import { countPath, type SaleSettings, STOCK2_INVALIDATE, STOCK2_PATHS, useConsumption, useConsumptionBreakdown, type UsagePeriod, useSaleSettings, useUsage } from '../../../lib/stock2';
 import { BranchSelect, ExportButtons, Filters, Money, numCell, RangeFields, SearchField, SortCell, sortRows, useSort, useStockScope, useUrlParam, useUrlRange, WarehouseSelect } from './common';
 import { t as translate, tx } from '../../../i18n';
 
@@ -143,11 +143,68 @@ function ConsumptionTable({ filter }: { filter: Record<string, string | undefine
   );
 }
 
+function Breakdown({ id, filter, close }: { id: string; filter: Record<string, string | undefined>; close(): void }) {
+  const { from, to, branchId, warehouseId } = filter;
+  const query = useConsumptionBreakdown(id, { from, to, branchId, warehouseId });
+  const data = query.data;
+  return (
+    <Dialog open onClose={close} fullWidth maxWidth="md" aria-labelledby="usage-title">
+      <DialogTitle id="usage-title">{translate('Reçetelerde kullanım')} · {data?.product.name}</DialogTitle>
+      <DialogContent>
+        {query.isPending && <Loading />}
+        <ErrorAlert error={query.error} />
+        {data && !query.isError && <>
+          <Typography>{fmtDate(from!)} – {fmtDate(to!)}</Typography>
+          <TableContainer>
+            <Table size="small" aria-label={translate('Reçetelerde kullanım')}>
+              <TableHead><TableRow>
+                {['Ürün', 'Satılan', 'Fiş sayısı', 'Tüketim', 'Pay', ...(data.seesCost ? ['Maliyet'] : [])].map((key, i) =>
+                  <TableCell key={key} align={i ? 'right' : 'left'}>{translate(key)}</TableCell>)}
+              </TableRow></TableHead>
+              <TableBody>
+                {[...data.items, ...(data.unmatched.quantity !== 0 ? [{ ...data.unmatched, name: translate('Eşleşmedi'), via: null, productKey: '', soldQuantity: null }] : [])].map(row => (
+                  <TableRow key={row.via ? row.via + row.productKey : 'unmatched'}>
+                    <TableCell>{row.name}{row.via === 'OPTION' && ' · ' + translate('Seçenek')}</TableCell>
+                    <TableCell align="right">{row.soldQuantity != null ? fmtQty(row.soldQuantity) : '–'}</TableCell>
+                    <TableCell align="right">{row.receipts}</TableCell>
+                    <TableCell align="right">{fmtQty(row.quantity)} {data.product.unit}</TableCell>
+                    <TableCell align="right">{row.share == null ? '–' : '≈ %' + fmtQty(row.share)}</TableCell>
+                    {data.seesCost && <TableCell align="right"><Money v={row.value} /></TableCell>}
+                  </TableRow>
+                ))}
+                <TableRow>
+                  <TableCell colSpan={3}>{translate('Toplam')}</TableCell>
+                  <TableCell align="right">{fmtQty(data.total.quantity)} {data.product.unit}</TableCell>
+                  <TableCell />
+                  {data.seesCost && <TableCell align="right"><Money v={data.total.value} /></TableCell>}
+                </TableRow>
+              </TableBody>
+            </Table>
+          </TableContainer>
+          {data.withoutRecipe.count > 0 && <Stack spacing={1} mt={2} alignItems="flex-start">
+            <Typography variant="subtitle2">{translate('Reçetesiz satılan ürünler')} ({data.withoutRecipe.count})</Typography>
+            {data.withoutRecipe.items.map(item => (
+              <Button key={item.productKey} component={RouterLink} to={STOCK2_PATHS.recipes + '?ara=' + encodeURIComponent(item.name)}>
+                {item.name} · {fmtQty(item.quantity)} · {translate('Reçete')}
+              </Button>
+            ))}
+          </Stack>}
+        </>}
+      </DialogContent>
+      <DialogActions><Button onClick={close}>{translate('Kapat')}</Button></DialogActions>
+    </Dialog>
+  );
+}
+
 function UsageTable({ filter, period, onPeriod, businessId, warehouses }: { filter: Record<string, string | undefined>; period: UsagePeriod; onPeriod(p: UsagePeriod): void; businessId?: string; warehouses: { id: string; name: string; branchId: string }[] }) {
   const report = useUsage({ ...filter, period });
   const d = report.data;
   const access = useAccess();
   const canCount = can(access.data, 'STOCK_COUNT');
+  const [measure, setMeasure] = useState('actual');
+  const [details, setDetails] = useState<string | null>(null);
+  const supported = d?.periodExport === true && can(access.data, 'STOCK_VIEW') && !report.isPlaceholderData && !report.isError;
+  const exportPath = '/stock/usage/export' + stockQs({ ...filter, period, measure });
   const [counting, setCounting] = useState<{ productId: string; productName: string } | null>(null);
   const flagged = d?.items.filter((r) => r.overThreshold).length ?? 0;
   return (
@@ -162,6 +219,16 @@ function UsageTable({ filter, period, onPeriod, businessId, warehouses }: { filt
         </TextField>
         {businessId && <UsageThresholdField businessId={businessId} />}
       </Stack>
+      {supported && <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1} mb={2}>
+        <TextField select size="small" label={translate('Ölçü')} value={measure} onChange={e => setMeasure(e.target.value)} sx={{ minWidth: 170 }}>
+          <MenuItem value="actual">{translate('Gerçek kullanım')}</MenuItem>
+          <MenuItem value="recipe">{translate('Reçeteden')}</MenuItem>
+          <MenuItem value="waste">{translate('Zayi')}</MenuItem>
+          <MenuItem value="count">{translate('Sayım farkı')}</MenuItem>
+        </TextField>
+        <ExportButtons key={exportPath} name="tuketim" path={exportPath} disabled={!d?.items.length || report.isFetching} />
+      </Stack>}
+      {supported && details && <Breakdown id={details} filter={filter} close={() => setDetails(null)} />}
       {d && d.threshold != null && flagged > 0 && (
         <Alert severity="warning" sx={{ mb: 2 }}>
           {translate('{n} ürünün sapması %{pct} eşiğini aşıyor: sayım isteyin ya da reçetesini düzeltin.', { n: flagged, pct: d.threshold })}
@@ -261,6 +328,7 @@ function UsageTable({ filter, period, onPeriod, businessId, warehouses }: { filt
                         {r.deviation === null ? '–' : `%${r.deviation}`}
                       </TableCell>
                       <TableCell>
+                        {supported && <Button size="small" onClick={() => setDetails(r.productId)}>{translate('Reçetelerde kullanım')}</Button>}
                         {r.overThreshold && (
                           <Stack direction="row" spacing={1}>
                             {canCount && (

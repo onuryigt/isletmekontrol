@@ -1105,6 +1105,7 @@ const sozluk: Record<string, string> = {
   "Kasada nakit birikti: {şube}": "Trop d'espèces en caisse : {şube}",
   "{kasa} için belirlediğiniz nakit sınırı aşıldı. Parayı bankaya ya da merkeze gönderip kasaya çıkışını yazın.": "La limite d'espèces fixée pour {kasa} est dépassée. Envoyez l'argent à la banque ou au siège et enregistrez la sortie de caisse.",
   "Seçilen adisyonun borcu bu arada kapandı ya da geri alındı. Tahsilat kaydedilmedi. Listeyi yenileyip yeniden seçin.": "L'addition sélectionnée a été soldée ou annulée entre-temps. L'encaissement n'a pas été enregistré. Actualisez la liste et sélectionnez à nouveau.",
+  "Carinin bakiyesi değişti. Tahsilat kaydedilmedi. Güncel bakiyeyi kontrol edip yeniden onaylayın.": "Le solde du compte a changé. L'encaissement n'a pas été enregistré. Vérifiez le solde actuel et confirmez à nouveau.",
   "Seçilen adisyonun kalan borcu değişti. Tahsilat kaydedilmedi. Listeyi yenileyip yeniden seçin.": "Le solde restant de l'addition sélectionnée a changé. L'encaissement n'a pas été enregistré. Actualisez la liste et sélectionnez à nouveau.",
   "Seçilen adisyonların toplamı tahsilattan fazla olamaz ve bir adisyon iki kez seçilemez.": "Le total des additions sélectionnées ne peut pas dépasser l'encaissement et une addition ne peut pas être sélectionnée deux fois.",
   "Tahsilatı geri almak için cari yönetme ve ödeme silme yetkisi gerekir.": "L'annulation d'un encaissement exige les droits de gestion des comptes et de suppression des paiements.",

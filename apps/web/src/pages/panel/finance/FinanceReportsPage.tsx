@@ -473,13 +473,20 @@ function GroupToggle({ value, onChange, options = BUCKETS }: { value: FinanceBuc
 }
 
 function ExpenseChart({ params }: { params: Record<string, string> }) {
-  const [groupBy, setGroupBy] = useState<FinanceBucket>('day');
-  const q = useFinanceReport<ExpenseChartReport>('expenses', { ...params, groupBy });
+  const [bucket, setGroupBy] = useState<FinanceBucket>('day');
+  const monthly = Date.parse(params.to) - Date.parse(params.from) >= 366 * 86_400_000;
+  const groupBy = monthly ? 'month' : bucket;
+  const full = { ...params, groupBy };
+  const allowed = canAny(useAccess().data, ['FINANCE_VIEW']);
+  const q = useFinanceReport<ExpenseChartReport>('expenses', full, allowed);
   const d = q.data;
   return (
     <>
-      <Stack direction="row" sx={{ mb: 2 }}>
-        <GroupToggle value={groupBy} onChange={setGroupBy} />
+      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 2 }}>
+        <GroupToggle value={groupBy} onChange={setGroupBy} options={monthly ? BUCKETS.filter(b => b.value === 'month') : BUCKETS} />
+        {allowed && d && !q.isError && (
+          <ExportButtons path={`/finance/reports/expenses/export${financeQs(full)}`} name={`gelir-gider-${params.from}_${params.to}`} disabled={q.isFetching} />
+        )}
       </Stack>
       {q.isPending && <Loading />}
       <ErrorAlert error={q.error} />
@@ -865,14 +872,18 @@ export function FinanceReportsPage() {
   const scope = useFinanceScope();
   const { range, setRange, error: rangeError } = useRange();
   const [tab, setTab] = useState<TabKey>('daily');
+  const days = (Date.parse(range.to) - Date.parse(range.from)) / 86_400_000 + 1;
+  const limit = tab === 'expenses' ? 731 : 366;
+  const invalid = rangeError || (!Number.isFinite(days) ? translate('Tarih aralığını değiştirin.') :
+    days > limit ? translate('{n} gün seçili · En fazla {sinir} gün', { n: days, sinir: limit }) : null);
   const params: Record<string, string> = { ...filterOf(range, scope.branchId) };
   return (
     <>
       <PageHeader title={translate('Gider ve kasa raporları')} subtitle={translate('Günlük ciro, gider ve kasa farkı; gider dağılımı ve tahmini kâr.')} />
       <FilterBar branches={scope.branches} branchId={scope.branchId} onBranch={scope.setBranchId} range={range} onRange={setRange} />
-      {rangeError && (
+      {invalid && (
         <Alert severity="warning" sx={{ mb: 2 }}>
-          {rangeError}
+          {invalid}
         </Alert>
       )}
       <Tabs data-tour="muh-rapor-sekmeler" value={tab} onChange={(_, v: TabKey) => setTab(v)} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2 }} aria-label={translate('Rapor')}>
@@ -881,11 +892,11 @@ export function FinanceReportsPage() {
         <Tab value="closing" label={translate('Kasa kapanış giderleri')} />
         <Tab value="profit" label={translate('Tahmini kâr')} />
       </Tabs>
-      {tab === 'daily' && <LedgerBand branchId={scope.branchId} />}
-      {tab === 'daily' && <Daily params={params} />}
-      {tab === 'expenses' && <ExpenseChart params={params} />}
-      {tab === 'closing' && <ClosingExpenses params={params} />}
-      {tab === 'profit' && <Profit params={params} />}
+      {!invalid && tab === 'daily' && <LedgerBand branchId={scope.branchId} />}
+      {!invalid && tab === 'daily' && <Daily params={params} />}
+      {!invalid && tab === 'expenses' && <ExpenseChart params={params} />}
+      {!invalid && tab === 'closing' && <ClosingExpenses params={params} />}
+      {!invalid && tab === 'profit' && <Profit params={params} />}
     </>
   );
 }

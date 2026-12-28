@@ -18,7 +18,7 @@ import ArrowBackOutlinedIcon from '@mui/icons-material/ArrowBackOutlined';
 import { ScreenLogo } from './ScreenLogo';
 import RemoveShoppingCartOutlinedIcon from '@mui/icons-material/RemoveShoppingCartOutlined';
 import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined';
-import { Badge, Box, Button, type ButtonProps, Stack, Typography } from '@mui/material';
+import { Badge, Box, Button, type ButtonProps, Stack, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { type ReactNode, useEffect } from 'react';
 
 import { useDs } from '../../design/ds';
@@ -54,6 +54,7 @@ export function TopBar({
   staffName,
   staffInitials,
   openCount,
+  openCountLimited,
   online,
   onOpenTickets,
   onRecent,
@@ -75,6 +76,7 @@ export function TopBar({
   staffName: string;
   staffInitials: string;
   openCount: number;
+  openCountLimited?: boolean;
   online: boolean;
   onOpenTickets(): void;
   onRecent(): void;
@@ -100,6 +102,8 @@ export function TopBar({
 }) {
   const ds = useDs();
   const register = useRegister();
+  const countLabel = openCountLimited && openCount > 0 ? `${openCount}+` : String(openCount);
+  const compact = useMediaQuery(useTheme().breakpoints.down('md'));
   const deliveries = useContext(OpenDeliveryCount);
   const now = useClock();
   const location = [trail?.area, trail?.table].filter((part): part is string => !!part);
@@ -107,7 +111,10 @@ export function TopBar({
   const visiblePath = trail?.table ? location : [branchName, modeLabel, ...details];
   // D1-15: kabuk durum verirse üç parçalı gösterge, yoksa POS-1/3 rozetleri.
   const shell = usePosShell();
+  const narrowPhone = useMediaQuery('(max-width: 439.95px)');
+  const waitingInMenu = narrowPhone && !!(shell || menu?.length);
   const { t } = useLanguage();
+  const waitingLabel = t('Bekleyenler', 'Open tickets') + (openCount ? ` (${countLabel})` : '');
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.repeat || e.defaultPrevented || e.isComposing) return;
@@ -140,6 +147,12 @@ export function TopBar({
         '& > .pos-clock': { display: { xs: 'none', [search ? 'xl' : 'lg']: 'block' } },
         '& > .pos-user': { display: { xs: 'none', md: 'flex' } },
         '& > .pos-title': { flex: { xs: '1 1 90px', sm: '1 1 112px' } },
+        ...(search && {
+          '@media (max-width: 599.95px)': {
+            '&&': { columnGap: 0, px: 0.5 },
+            '&& > .pos-title': { flexBasis: 60 },
+          },
+        }),
         '& > .pos-user > div:last-child': { display: { xs: 'none', lg: 'block' } },
         '& .pos-lock': { minWidth: 44, width: 44, px: 0, '& .MuiButton-startIcon': { m: 0 }, '& span:last-child': { display: 'none' } },
         '& .pos-status [role="status"][aria-label]': { display: { xs: 'none', [search ? 'xl' : 'lg']: 'flex' } },
@@ -167,19 +180,25 @@ export function TopBar({
           sx={{
             display: 'flex',
             '& > span': { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'pre' },
+            ...(!!trail?.ticket && !trail.table && {
+              '@media (max-width: 599.95px)': {
+                '& > span:not([aria-current])': { position: 'absolute', clipPath: 'inset(50%)', width: '1px', height: '1px' },
+                '& > [aria-current] > span': { display: 'none' },
+              },
+            }),
             '& > [aria-current]': { flexShrink: 0, maxWidth: '75%' },
           }}
           title={[branchName, terminalName, modeLabel, ...details].join(' › ')}>
           {visiblePath.map((part, i, path) =>
-            <span key={i} aria-current={i === path.length - 1 ? 'page' : undefined}>{i > 0 && (trail ? ' › ' : ' / ')}{part}</span>)}
+            <span key={i} aria-current={i === path.length - 1 ? 'page' : undefined}>{i > 0 && <span>{trail ? ' › ' : ' / '}</span>}{part}</span>)}
         </Typography>
       </Box>
       {search && <Box sx={{
         flex: '3 1 280px', minWidth: 240, maxWidth: 540, mx: 'auto',
         [NARROW]: { order: 1, flex: '1 1 100%', minWidth: 0, maxWidth: '100%', pb: 0.5 },
       }}>{search}</Box>}
-      {register && !hideTicketButtons && <TopButton color="inherit" icon={<Badge color="warning" badgeContent={search ? openCount : 0} max={99}><ReceiptLongIcon /></Badge>}
-        label={t('Adisyonlar', 'Tickets') + (openCount ? ' · '+openCount : '')} onClick={onOpenTickets}
+      {register && !hideTicketButtons && <TopButton color="inherit" icon={<Badge color="warning" badgeContent={search && openCount ? countLabel : 0} max={99}><ReceiptLongIcon /></Badge>}
+        label={t('Adisyonlar', 'Tickets') + (openCount ? ' · '+countLabel : '')} onClick={onOpenTickets}
         aria-keyshortcuts="Alt+B" sx={{ display: { xs: 'none', lg: 'inline-flex' } }} />}
       {scanner && <Box sx={{ display: 'flex', '& button': { px: 1, minWidth: 44, minHeight: 44 } }}>{scanner}</Box>}
       {/* D1-15 + POS-10a: tek gösterge — internet parçası bağlantı göstergesi (kuyruk, çakışma, panel), yanında köprü ve cihaz. */}
@@ -220,18 +239,18 @@ export function TopBar({
             onClick={onOpenTickets}
             aria-keyshortcuts="Alt+B"
             icon={
-              <Badge color="warning" badgeContent={openCount} invisible={!openCount} sx={{ '& .MuiBadge-badge': { display: 'none', [NARROW]: { display: 'flex' } } }}>
+              <Badge color="warning" badgeContent={countLabel} invisible={!openCount} sx={{ '& .MuiBadge-badge': { display: 'none', [NARROW]: { display: 'flex' } } }}>
                 <PauseCircleOutlineIcon />
               </Badge>
             }
             sx={{ borderColor: ds.line2 }}
-            label={`${t('Bekleyenler', 'Open tickets')} (${openCount})`}
+            label={`${t('Bekleyenler', 'Open tickets')} (${countLabel})`}
           />
           <TopButton variant="outlined" color="inherit" onClick={onRecent} icon={<HistoryIcon />} sx={{ borderColor: ds.line2, ...(shell?.onHistory ? { display: { xs: 'inline-flex', md: 'none', lg: 'inline-flex' } } : {}) }} label={t('Son satışlar', 'Recent sales')} />
         </>
       )}
-      {register && !hideTicketButtons && openCount > 0 && (
-        <TopButton color="inherit" sx={{ display: { lg: 'none' } }} icon={<PauseCircleOutlineIcon />} label={`${t('Bekleyenler', 'Open tickets')} (${openCount})`} onClick={onOpenTickets} aria-keyshortcuts="Alt+B" />
+      {register && !hideTicketButtons && openCount > 0 && !waitingInMenu && (
+        <TopButton color="inherit" sx={{ display: { lg: 'none' } }} icon={<PauseCircleOutlineIcon />} label={waitingLabel} onClick={onOpenTickets} aria-keyshortcuts="Alt+B" />
       )}
       {register && <TopButton color="inherit" icon={<HistoryIcon />} label={t('Son satışlar', 'Recent sales')} onClick={hideTicketButtons ? shell?.onHistory : onRecent} sx={{ display: { xs: 'none', md: 'inline-flex' } }} />}
       {register && <Button color="inherit" onClick={register.toggle} aria-label={register.mode === 'light' ? t('Koyu mod', 'Dark mode') : t('Açık mod', 'Light mode')}
@@ -254,7 +273,8 @@ export function TopBar({
       </Typography>
       <TopButton className="pos-lock" aria-keyshortcuts="Alt+L" color="inherit" onClick={onLock} icon={<LockIcon />} aria-label={t('Ekranı kilitle', 'Lock screen')} label={t('Kilitle', 'Lock')} />
       {(shell || !!menu?.length) && <MoreMenu extra={[
-        ...(register && !hideTicketButtons && !openCount ? [{ key: 'open', label: t('Bekleyenler', 'Open tickets'), icon: <PauseCircleOutlineIcon />, run: onOpenTickets }] : []),
+        ...(compact && register && !hideTicketButtons ? [{ key: 'recent', label: t('Son satışlar', 'Recent sales'), icon: <HistoryIcon />, run: onRecent }] : []),
+        ...(register && !hideTicketButtons && (!openCount || waitingInMenu) ? [{ key: 'open', label: waitingLabel, icon: <PauseCircleOutlineIcon />, run: onOpenTickets }] : []),
         ...(register && onStockOut && !shell?.onStockOut ? [{ key: 'availability', label: t('Tükendi', 'Sold out'), icon: <RemoveShoppingCartOutlinedIcon />, run: onStockOut }] : []),
         ...(menu ?? []).map(m => ({ key: m.label, label: m.label, run: m.onClick, icon: <PaymentsOutlinedIcon /> })),
         { key: 'kitchen', label: t('Mutfak ekranı', 'Kitchen display'), run: () => window.open('/mutfak', '_blank', 'noopener'), icon: <ReceiptLongIcon /> },

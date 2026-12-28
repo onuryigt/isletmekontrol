@@ -116,6 +116,7 @@ export function createPosApi(deps: PosApiDeps) {
     checkSession: () => api.get<unknown>('/pos/session', staff()),
     menu: () => api.get<SalePackage>('/pos/menu/terminal', staff()),
     openTicket: (clientOpId: string) => api.post<TicketResult>('/pos/tickets', { clientOpId }, staff()),
+    countOpenTickets: () => api.get<{ count: number }>('/pos/tickets/count?view=OPEN', staff()),
     listTickets: (view: 'OPEN' | 'RECENT', page?: { q: string; sort: 'NEWEST' | 'OLDEST' | 'TOTAL_DESC' | 'TOTAL_ASC'; skip: number }) => {
       const params = new URLSearchParams({ view });
       if (page) {
@@ -197,7 +198,14 @@ export function createPosApi(deps: PosApiDeps) {
     createAccount: (body: { name: string; surname: string; phone: string }) => api.post<unknown>('/pos/accounts', body, staff()),
     topUp: (id: string, amount: number) => api.post<{ id: string; qr: string; amount: number; status: string }>('/pos/accounts/' + encodeURIComponent(id) + '/top-up', { amount }, staff()),
     topUpStatus: (id: string) => api.get<{ status: string }>('/pos/balance-requests/' + encodeURIComponent(id), staff()),
-    collect: (id: string, body: { amount: number; discount?: number; method: string; note?: string }) => api.post<unknown>(`/pos/accounts/${encodeURIComponent(id)}/collect`, body, staff()),
+    openAccountTickets: (id: string) => api.get<{
+      items: { id: string; remaining: number; due: number }[];
+      totals: { balance: number };
+      truncated: boolean;
+    }>(`/pos/accounts/${encodeURIComponent(id)}/open-tickets`, staff()),
+    collectionResult: (id: string) => api.get<{ recorded: false } | { recorded: true; kind: 'COLLECTION'; partyId: string; net: number; reversed?: boolean }>(
+      '/pos/accounts/requests/' + encodeURIComponent(id), staff()),
+    collect: (id: string, body: { amount: number; expectedBalance?: number; tickets?: { id: string; remaining: number; amount: number }[]; discount?: number; method: string; note?: string; clientRequestId?: string; sessionId?: string }) => api.post<unknown>(`/pos/accounts/${encodeURIComponent(id)}/collect`, body, staff()),
     loyaltyQuote: (ticketId: string) => api.get<unknown>(`/pos/tickets/${encodeURIComponent(ticketId)}/loyalty`, staff()),
     staffEligible: (ticketId: string) => api.get<unknown>(`/pos/staff-points/eligible?ticketId=${encodeURIComponent(ticketId)}`, staff()),
     staffPurchase: (ticketId: string, lines: { lineId: string; quantity?: number }[]) => api.post<unknown>(`/pos/tickets/${encodeURIComponent(ticketId)}/staff-purchase`, { lines }, staff()),

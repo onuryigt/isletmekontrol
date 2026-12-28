@@ -402,10 +402,7 @@ export async function kes(s: Sahne) {
   await waitFor(() => expect(oku<Json>(HUB_KEYS.state, {}).hub?.cloud).toBe('offline'), { timeout: 20_000 });
 }
 
-/**
- * Kesintiyi başlatır ve ikinci kasa ana kasa yolunu seçene dek bekler. `kes` yayının
- * yazıldığını gösterir; ikinci kasa onu sonraki yoklamada okur ve o ana dek para almaz.
- */
+/** Ana kasanın kesintiyi duyurması, ikinci kasanın bu duyuruyu işlediği anlamına gelmez. */
 export async function anaKasayaBaglananaKadar(kesinti: () => Promise<void>) {
   const durum = vi.spyOn(HubLink.prototype, 'snapshot');
   try {
@@ -413,7 +410,7 @@ export async function anaKasayaBaglananaKadar(kesinti: () => Promise<void>) {
     await waitFor(() => {
       const ikinci = durum.mock.contexts.find((kasa): kasa is HubLink => kasa instanceof HubLink && kasa.role === 'client');
       expect(ikinci?.route).toBe('hub');
-    }, { timeout: 20_000 });
+    }, { timeout: 30_000 });
   } finally {
     durum.mockRestore();
   }

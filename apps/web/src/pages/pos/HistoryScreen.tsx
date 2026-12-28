@@ -278,7 +278,7 @@ function AmountField({ label, value, onChange }: { label: string; value: string;
   const change = (v: string) => onChange(v.slice(0, 14));
   const keyboard = useOskField({ value, onChange: change, label, layout: 'numeric' });
   return (
-    <TextField size="small" label={label} value={value} error={!!value && searchAmount(value) === null} onChange={(e) => change(e.target.value)}
+    <TextField data-pos-decimal="" size="small" label={label} value={value} error={!!value && searchAmount(value) === null} onChange={(e) => change(e.target.value)}
       sx={{ width: 130, '& .MuiInputBase-root': { minHeight: 44 } }} slotProps={{ htmlInput: { inputMode: 'decimal', autoComplete: 'off', ...keyboard } }} />
   );
 }

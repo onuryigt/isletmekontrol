@@ -57,6 +57,8 @@ export class CollectDto {
   @IsInt() @Min(1) @Max(1_000_000_000) amount!: number;
   /** Seçilen adisyonlar, seçim sırasıyla. Boş dizi: en eski borçtan başla. Gönderilirse yanıta `matching` eklenir. */
   @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => CollectTicketDto) tickets?: CollectTicketDto[];
+  /** Ekranda görünen cari bakiyesi (borç eksi). Bu arada değiştiyse hiçbir şey yazılmaz. */
+  @IsOptional() @IsInt() @Min(-1_000_000_000_000) @Max(1_000_000_000_000) expectedBalance?: number | null;
   @IsIn(COLLECT_METHODS) method!: (typeof COLLECT_METHODS)[number];
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 200) note?: string | null;
 }

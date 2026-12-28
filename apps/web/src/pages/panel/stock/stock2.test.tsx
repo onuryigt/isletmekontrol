@@ -429,7 +429,7 @@ describe('depo transferi', () => {
     await waitFor(() => expect(api.find('GET', '/stock/transfers/targets')[0]?.query.get('sourceWarehouseId')).toBe(WH_BAR));
   });
 
-  it('transfer satırları gönderilir; stok yetmezse yine de gönderilebilir', async () => {
+  it.each([false, true])('stok yetmezse onayla gönderir, önceki kayıt çakışmasını ayrı gösterir (çakışma %s)', async (conflict) => {
     const user = userEvent.setup({ delay: null });
     let posts = 0;
     const { api } = renderApp(`/panel/stok/transfer?sube=${BRANCH_ID}`, {
@@ -439,7 +439,7 @@ describe('depo transferi', () => {
         'GET /stock/transfers': transfers,
         'GET /stock/transfers/targets': targets,
         'GET /stock/products/lookup': lookup,
-        'POST /stock/transfers': () => (++posts === 1 ? reply(409, { message: 'Ana depo: Süt için stok yetersiz.', code: 'INSUFFICIENT_STOCK' }) : { id: 't-1' }),
+        'POST /stock/transfers': () => (++posts === 1 ? reply(409, { message: 'Ana depo: Süt için stok yetersiz.', code: 'INSUFFICIENT_STOCK' }) : conflict ? reply(409, { code: 'REQUEST_ID_REUSED', message: 'Çakışma' }) : { id: 't-1' }),
       },
     });
     expect(await screen.findByText('Bu aralıkta transfer yok')).toBeInTheDocument();
@@ -468,7 +468,15 @@ describe('depo transferi', () => {
     const [first, second] = api.find('POST', '/stock/transfers').map((c) => c.body as Record<string, unknown>);
     expect(first).toMatchObject({ sourceWarehouseId: WH_MAIN, targetWarehouseId: WH_BAR, vatRate: 10, lines: [{ productId: 'p-sut', quantity: 3, unitId: 'u-adet', unitPrice: 1500, discountBp: 1000 }] });
     expect(first.force).toBeUndefined();
+    expect(first.clientRequestId).toEqual(expect.any(String));
+    expect(second.clientRequestId).toBe(first.clientRequestId);
     expect(second.force).toBe(true);
+    if (conflict) {
+      expect(await within(dialog).findByText(/ilk hali daha önce kaydedilmiş/)).toBeInTheDocument();
+      expect(within(dialog).queryByRole('button', { name: 'Yine de gönder' })).toBeNull();
+      expect(api.find('GET', '/stock/transfers').length).toBeGreaterThan(1);
+      return;
+    }
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 });
@@ -585,6 +593,39 @@ describe('k4-muhasebe 49–50: tüketimden eyleme', () => {
     }
   });
 
+  it('kullanım dosyası dönem ve ölçüyü korur, malzeme dağılımı gizli maliyeti göstermez', async () => {
+    const user = userEvent.setup({ delay: null });
+    const path = '/stock/products/p-sut/consumption-breakdown';
+    const { api } = renderApp('/panel/stok/tuketim?gorunum=kullanim&donem=week', {
+      ...signedIn, routes: {
+        ...baseRoutes(stockAccess()),
+        'GET /stock/categories': { items: [] },
+        'GET /stock/sale-deduction/settings': { canManage: false, usageDeviationAlert: null },
+        'GET /stock/usage': { ...usage, periodExport: true, period: 'week' },
+        'GET /stock/usage/export': 'dosya',
+        ['GET ' + path]: {
+          product: { name: 'Süt', unit: 'lt' }, seesCost: false, total: { quantity: 10, value: null },
+          items: [{ productKey: 'latte', name: 'Latte', via: 'RECIPE', soldQuantity: 40, quantity: 9, share: 90, receipts: 10, value: null }],
+          unmatched: { quantity: 1, share: 10, value: null, receipts: 1 },
+          withoutRecipe: { count: 1, items: [{ productKey: 'simit', name: 'Simit', quantity: 2 }] },
+        },
+      },
+    });
+    await user.click(await screen.findByRole('combobox', { name: 'Ölçü' }));
+    await user.click(await screen.findByRole('option', { name: 'Zayi' }));
+    await user.click(screen.getByRole('button', { name: 'Excel' }));
+    const query = api.find('GET', '/stock/usage/export')[0].query;
+    expect([query.get('period'), query.get('measure'), query.get('format')]).toEqual(['week', 'waste', 'xlsx']);
+    await user.click(screen.getAllByRole('button', { name: 'Reçetelerde kullanım' })[0]);
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(await dialog.findByText('Latte')).toBeVisible();
+    expect(dialog.getByText('Eşleşmedi')).toBeVisible();
+    expect(dialog.getByText('10 lt')).toBeVisible();
+    expect(dialog.queryByText('Maliyet')).toBeNull();
+    expect(dialog.getByRole('link', { name: /Simit/ })).toHaveAttribute('href', '/panel/stok/receteler?ara=Simit');
+    expect(api.find('GET', path)[0].query.get('from')).toBe(query.get('from'));
+  });
+
   it('hafta, ay, yıl kırılımı ve kategori süzgeci sorguya ve adrese yazılır', async () => {
     const user = userEvent.setup();
     const { api } = renderApp('/panel/stok/tuketim?gorunum=kullanim', {
@@ -597,6 +638,8 @@ describe('k4-muhasebe 49–50: tüketimden eyleme', () => {
       },
     });
     await screen.findByRole('table', { name: 'Dönemlere göre kullanım' });
+    expect(screen.queryByRole('combobox', { name: 'Ölçü' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reçetelerde kullanım' })).toBeNull();
     const last = () => api.find('GET', '/stock/usage').at(-1)!.query;
     expect(last().get('period')).toBe('day');
     for (const [label, key] of [['Haftalık', 'week'], ['Aylık', 'month'], ['Yıllık', 'year']]) {

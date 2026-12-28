@@ -5,6 +5,7 @@
  * ana ekrana eklenmiş uygulama açılınca oturum sürsün. Kişi çalışırken
  * süreyi sunucu uzatır. Süre dolması ile oturum iptali ayrı ele alınır.
  */
+import { Alert, AlertTitle, Snackbar } from '@mui/material';
 import { APP_HEADERS, API_BASE } from '../config';
 import { hashKey, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -84,6 +85,9 @@ interface SessionValue {
   swapToken(token: string): void;
   logout(): void;
   selectAccount(id: string | null): void;
+  /** Ekran kapanmış olsa da ardışık istekten önce ilk oturumu doğrular. */
+  isCurrentSession(): boolean;
+  reportUnsentFile(): void;
   refreshMe(): Promise<void>;
   /** Destek ekibinin salt okunur görüntülemesi açıksa bilgisi. */
   view: PlatformViewState | null;
@@ -135,6 +139,9 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
   const interval = useRef<number | undefined>(undefined);
   const tokenRef = useRef(token);
   const accountRef = useRef(accountId);
+  // Aynı oturumun jetonu yenilenirken dosya yüklemesi sürebilir. Yeni
+  // girişte, kullanıcı aynı olsa bile önceki formun işlemi devralınmaz.
+  const sessionVersion = useRef(0);
   tokenRef.current = token;
   accountRef.current = accountId;
 
@@ -159,6 +166,7 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
     setLocked(false);
     tokenRef.current = null;
     accountRef.current = null;
+    sessionVersion.current++;
     setToken(null);
     setAccountId(null);
     qc.clear();
@@ -245,6 +253,7 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
       write(ACCOUNT_KEY, newAccountId);
       tokenRef.current = newToken;
       accountRef.current = newAccountId;
+      sessionVersion.current++;
       qc.clear();
       setToken(newToken);
       setAccountId(newAccountId);
@@ -485,7 +494,12 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
     leaveView();
   }, [api, leaveView]);
 
+  const version = sessionVersion.current;
+  const owner = me.data?.user?.id;
+  // Form, oturum değişince kaldırılmış olabilir. Dosya veya hesap bilgisi saklama.
+  const [unsentFile, setUnsentFile] = useState(false);
   const value: SessionValue = {
+    reportUnsentFile: () => setUnsentFile(true),
     locked,
     setInteractive,
     api,
@@ -501,6 +515,11 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
     swapToken,
     logout,
     selectAccount,
+    isCurrentSession: () => {
+      if (!owner || !validAccountId || !tokenRef.current || sessionVersion.current !== version || accountRef.current !== validAccountId) return false;
+      const current = qc.getQueryData<{ user: User; accounts: AccountSummary[] }>(['me', tokenRef.current]);
+      return current?.user?.id === owner && current.accounts.some(account => account.id === validAccountId);
+    },
     refreshMe,
     view,
     endView,
@@ -509,6 +528,12 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
   return (
     <SessionContext.Provider key={screenVersion} value={value}>
       {children}
+      {unsentFile && <Snackbar open>
+        <Alert severity="warning" onClose={() => setUnsentFile(false)}>
+          <AlertTitle>{t('Dosya')} · {t('Gönderilmedi')}</AlertTitle>
+          <span>{t('Oturum değişti. Dosyayı kaydın bulunduğu hesaptan ekleyin.')}</span>
+        </Alert>
+      </Snackbar>}
       {locked && <SessionLock email={user?.email ?? ''} authenticate={authenticate} logout={logout} />}
     </SessionContext.Provider>
   );

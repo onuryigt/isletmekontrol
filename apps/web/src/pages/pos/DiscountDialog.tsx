@@ -58,6 +58,17 @@ export function cappedPreview(base: number, d: { type: DiscountType; value: numb
   return { amount, after: base - amount, percent: base > 0 ? (amount * 100) / base : 0, capped: true };
 }
 
+export function selectionPreview(bases: number[], discount: Parameters<typeof cappedPreview>[1]) {
+  const rows = bases.map(base => cappedPreview(base, discount));
+  return {
+    amount: rows.reduce((n, row) => n + row.amount, 0),
+    after: rows.reduce((n, row) => n + row.after, 0),
+    percent: Math.max(0, ...rows.map(row => row.percent)),
+    capped: rows.some(row => row.capped),
+    empty: rows.some(row => row.amount <= 0),
+  };
+}
+
 export function discountTabs(ops: Pick<TerminalOps, 'policy' | 'discounts'>, scope: 'LINE' | 'TICKET'): DiscountTab[] {
   const defined = shownDiscounts(ops, scope).length > 0;
   if (ops.policy.onlyDefinedDiscounts) return ['DEFINED'];
@@ -97,7 +108,9 @@ function ReasonChips({ id, label, options, value, onChange, optional }: { id: st
 export function DiscountDialog({
   title,
   scope,
+  bases,
   base,
+  previous = 0,
   ops,
   settings,
   current,
@@ -110,6 +123,8 @@ export function DiscountDialog({
   scope: 'LINE' | 'TICKET';
   /** İndirimin tabanı (kuruş): kalemde brüt tutar, adisyonda kalem indirimleri ve ikram sonrası. */
   base: number;
+  previous?: number;
+  bases?: number[];
   ops: TerminalOps;
   settings?: Partial<PosSettingsValues>;
   /** Var olan indirim (yenisi onun yerine geçer). */
@@ -152,8 +167,9 @@ export function DiscountDialog({
     return d ? { type: d.type, value: d.value, def: d } : null;
   }, [tab, pctText, amountText, definedId, defined]);
 
-  const preview = picked ? (picked.def ? cappedPreview(base, picked.def) : { ...discountPreview(base, picked.type, picked.value), capped: false }) : null;
-  const tooBig = !!picked && picked.type === 'AMOUNT' && picked.value > base;
+  const preview = picked ? selectionPreview(bases ?? [base], picked.def ?? picked) : null;
+  const smallest = bases ? Math.min(...bases) : base;
+  const tooBig = !!picked && picked.type === 'AMOUNT' && picked.value > smallest;
   const percentNotAllowed = tab === 'PERCENT' && !!picked && rates.length > 0 && (picked.value % 100 !== 0 || !rates.includes(picked.value / 100));
   // Tanımlı indirim kendi sebebidir; elle indirimde sebep zorunlu.
   const reasonOptional = tab === 'DEFINED';
@@ -161,9 +177,12 @@ export function DiscountDialog({
   const needsNote = forceNote || !!picked?.def?.noteRequired || noteRequired('DISCOUNT', reason, options, settings);
   const missingReason = !reasonOptional && !reason;
   const missingNote = needsNote && !note.trim();
-  const percentWhole = preview && base > 0 ? Math.ceil((preview.amount * 100) / base - 1e-9) : 0;
-  const hint = picked?.def?.restricted ? 'Bu indirim türü rolünüze kapalı: yönetici onayı gerekir.' : preview ? approvalHint(ops, 'DISCOUNT', preview.amount, percentWhole) : null;
-  const invalid = !picked || !preview || preview.amount <= 0 || tooBig || percentNotAllowed;
+  const combined = previous + (preview?.amount ?? 0);
+  // Toplu işlemde küçük kalemin indirim oranı ortalamada kaybolmasın.
+  const percentWhole = bases && preview ? Math.ceil(preview.percent - 1e-9)
+    : preview && base + previous > 0 ? Math.ceil((combined * 100) / (base + previous) - 1e-9) : 0;
+  const hint = picked?.def?.restricted ? 'Bu indirim türü rolünüze kapalı: yönetici onayı gerekir.' : preview ? approvalHint(ops, 'DISCOUNT', combined, percentWhole) : null;
+  const invalid = !picked || !preview || preview.empty || tooBig || percentNotAllowed;
 
   const submit = async () => {
     setTried(true);
@@ -215,10 +234,11 @@ export function DiscountDialog({
       </DialogTitle>
       <DialogContent>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-          {scope === 'LINE' ? 'Kalem tutarı' : 'İndirim öncesi tutar'} {fmtMoney(base)}
+          {bases ? 'Seçilen kalemlerin brüt tutarı' : scope === 'LINE' ? 'Kalem tutarı' : 'İndirim öncesi tutar'} {fmtMoney(base)}
           {current ? ` · mevcut indirim ${discountLabel(current)} (${fmtMoney(current.amount)}) yerine geçer` : ''}
         </Typography>
 
+        {bases && <Alert severity="info">{picked?.type === 'AMOUNT' ? `Her kalemden ${fmtMoney(picked.value)} · ${bases.length} kalem` : 'İndirim her kaleme ayrı uygulanır.'} Önceki kalem indirimlerinin ve promosyonlarının yerine geçer.</Alert>}
         {promo && promo.amount > 0 && (
           <Alert severity="info" sx={{ mb: 1.5, py: 0 }}>
             Bu kalemde otomatik promosyon var ({promo.name}, −{fmtMoney(promo.amount)}). Elle indirim promosyonun yerine geçer; ikisi birlikte uygulanmaz.
@@ -284,7 +304,7 @@ export function DiscountDialog({
               onChange={setAmountText}
               onKey={onKey}
               suffix="₺"
-              error={amountText.trim() !== '' && parseMoneyInput(amountText) === null ? 'Tutarı yazın (ör. 25 ya da 12,50).' : tooBig ? `İndirim en çok ${fmtMoney(base)} olabilir.` : null}
+              error={amountText.trim() !== '' && parseMoneyInput(amountText) === null ? 'Tutarı yazın (ör. 25 ya da 12,50).' : tooBig ? `İndirim en çok ${fmtMoney(smallest)} olabilir.` : null}
             />
           )}
 
@@ -293,7 +313,7 @@ export function DiscountDialog({
               <Box role="radiogroup" aria-label="Tanımlı indirimler" sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: 1 }}>
                 {defined.map((d) => {
                   const on = d.id === definedId;
-                  const amt = cappedPreview(base, d).amount;
+                  const amt = selectionPreview(bases ?? [base], d).amount;
                   // Rolüne kapalı tür seçilebilir; uygulanınca yönetici onayı istenir.
                   const locked = !!d.restricted;
                   const limits = [d.type === 'PERCENT' && d.maxAmount != null ? `en çok ${fmtMoney(d.maxAmount)}` : null, d.noteRequired ? 'açıklama zorunlu' : null].filter(Boolean).join(' · ');
@@ -344,13 +364,17 @@ export function DiscountDialog({
             <Typography color="text.secondary">İndirim</Typography>
             <Typography aria-label="İndirim tutarı" sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums', textAlign: 'right', color: preview?.amount ? ds.good : ds.ink3 }}>
               {preview?.amount ? `−${fmtMoney(preview.amount)}` : '—'}
-              {preview?.amount && picked?.type === 'AMOUNT' && base > 0 ? ` (%${(preview.percent).toLocaleString('tr-TR', { maximumFractionDigits: 1 })})` : ''}
+              {!bases && preview?.amount && picked?.type === 'AMOUNT' && base > 0 ? ` (%${(preview.percent).toLocaleString('tr-TR', { maximumFractionDigits: 1 })})` : ''}
             </Typography>
             {preview?.capped && picked?.def?.maxAmount != null && (
               <Typography variant="caption" sx={{ gridColumn: '1 / -1', color: ds.warn }} role="note">
                 Üst sınır uygulandı: {picked.def.name} en çok {fmtMoney(picked.def.maxAmount)}.
               </Typography>
             )}
+            {previous > 0 && <>
+              <Typography color="text.secondary">Toplam indirim</Typography>
+              <Typography aria-label="Toplam adisyon indirimi" align="right">−{fmtMoney(combined)}</Typography>
+            </>}
             <Typography color="text.secondary">Yeni tutar</Typography>
             <Typography aria-label="Yeni tutar" sx={{ ...displayNumberSx, fontSize: 24, textAlign: 'right' }}>
               {fmtMoney(preview ? preview.after : base)}
@@ -376,6 +400,8 @@ export function DiscountDialog({
             />
           </NoteKeyboard>
 
+          {bases && tooBig && <Alert severity="warning">Her kalemden en çok {fmtMoney(smallest)} düşebilirsiniz.</Alert>}
+          {bases && preview?.empty && <Alert severity="warning">En az bir kalemde indirim sıfır oluyor.</Alert>}
           {hint && (
             <Alert severity="info" icon={<LockOutlinedIcon fontSize="small" />} sx={{ py: 0 }}>
               {hint}
@@ -407,7 +433,7 @@ function KeypadEntry({ label, value, onChange, onKey, suffix, error, quick }: { 
   const ds = useDs();
   return (
     <Box>
-      <TextField
+      <TextField data-pos-decimal=""
         label={label}
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -595,7 +621,7 @@ export function PriceDialog({
         )}
         <Box sx={override ? twoCol : { display: 'grid', gap: 2 }}>
           <Box sx={{ minWidth: 0 }}>
-            <TextField
+            <TextField data-pos-decimal=""
               label={override ? 'Yeni birim fiyat' : 'Birim fiyat'}
               value={text}
               onChange={(e) => setText(e.target.value)}
