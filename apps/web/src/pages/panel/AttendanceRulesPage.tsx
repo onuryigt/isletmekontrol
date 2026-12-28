@@ -36,6 +36,7 @@ import { minutesLabel, useAttendancePolicy, useBreakAllowances, useBreakRules } 
 import { can } from '../../lib/permissions';
 import { useAccountMutation, useBusinesses, useMembers, useRoles } from '../../lib/queries';
 import { useAccess } from '../../lib/session';
+import { DepartmentsSection } from './DepartmentsSection';
 import { t, t as translate } from '../../i18n';
 
 const num = (v: string) => (v.trim() === '' ? null : Number(v));
@@ -82,6 +83,7 @@ export function AttendanceRulesPage() {
         <Stack spacing={3}>
           <RulesSection businessId={businessId} canEdit={canEdit} />
           <AllowancesSection businessId={businessId} canEdit={canEdit} canPerson={canEdit || can(access, 'ATTENDANCE_MANAGE')} />
+          <DepartmentsSection key={`bolum-${businessId}`} businessId={businessId} canEdit={canEdit} />
           <PolicySection key={businessId} businessId={businessId} />
         </Stack>
       )}

@@ -32,7 +32,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { FormEvent, Fragment, useMemo, useState } from 'react';
+import { FormEvent, Fragment, useMemo, useRef, useState } from 'react';
 import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
 
 import type { AttendanceRecord, MissedShift } from '../../api/types';
@@ -40,6 +40,7 @@ import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/co
 import { CorrectionHistory } from './CorrectionHistory';
 import { SectionCard, StatTile, StatusBadge } from '../../components/ui';
 import { addDays, combine, dayKey, fmtDay, fmtDuration, shiftTimes, timeOf } from '../../lib/format';
+import { useDepartments } from '../../lib/departments';
 import { can } from '../../lib/permissions';
 import { useAccountMutation, useAttendance, useBranches, useBranchStaff, useBusinesses, useMissedShifts } from '../../lib/queries';
 import { useSharedBranch } from '../../lib/sharedBranch';
@@ -304,7 +305,14 @@ export function AttendancePanelPage() {
                             r.personName
                           )}
                         </TableCell>
-                        <TableCell>{r.branchName}</TableCell>
+                        <TableCell>
+                          {r.branchName}
+                          {r.departmentName && (
+                            <Typography variant="body2" color="text.secondary">
+                              {r.departmentName}
+                            </Typography>
+                          )}
+                        </TableCell>
                         {hasPlanInfo && (
                           <TableCell sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
                             {r.plan ? (
@@ -529,6 +537,13 @@ function RecordDialog(props: {
   const [note, setNote] = useState(r?.note ?? '');
   const [reason, setReason] = useState('');
   const staff = useBranchStaff(r ? undefined : branchId || undefined);
+  const [departmentId, setDepartment] = useState(r?.departmentId ?? '');
+  const departments = useDepartments(props.branches.find((b) => b.id === branchId)?.businessId);
+  // Kaydın bölümü arşivlenmiş olabilir; listede yoksa kendi adıyla durur.
+  const choices = [...(departments.data ?? []), ...(r?.departmentId && !departments.data?.some((d) => d.id === r.departmentId) ? [{ id: r.departmentId, name: r.departmentName ?? '' }] : [])];
+  const first = useRef({ day, inTime, outTime });
+  // Saat değişmediyse gönderilmez: kayıttaki saniyeler kaybolmaz ve neden istenmez. Eski sunucuda (bölüm alanı yok) eski kural sürer.
+  const timesChanged = !r || r.departmentId === undefined || missing || day !== first.current.day || inTime !== first.current.inTime || outTime !== first.current.outTime;
   const save = useAccountMutation(
     (api, body: object) => (r ? api.patch(`/attendance/${r.id}`, body) : api.post('/attendance', body)),
     ['attendance', 'attendance-me', 'attendance-corrections'],
@@ -539,8 +554,8 @@ function RecordDialog(props: {
     if (!r && (!membershipId || !props.branches.some(b => b.id === branchId))) return;
     const { startsAt, endsAt } = shiftTimes(day, inTime, outTime || inTime);
     const body = {
-      clockInAt: startsAt.toISOString(),
-      clockOutAt: outTime ? endsAt.toISOString() : r ? null : undefined,
+      ...(timesChanged ? { clockInAt: startsAt.toISOString(), clockOutAt: outTime ? endsAt.toISOString() : r ? null : undefined } : {}),
+      ...(departmentId !== (r?.departmentId ?? '') ? { departmentId: departmentId || null } : {}),
       note: note.trim() || (r ? null : undefined),
       // 41. aşama: düzeltme nedeni geçmişe yazılır (saat değişiyorsa zorunlu).
       reason: reason.trim() || undefined,
@@ -562,7 +577,7 @@ function RecordDialog(props: {
           <Stack spacing={2} sx={{ mt: 1 }}>
             {!r && (
               <>
-                <BranchSelect branches={props.branches} businesses={props.businesses} value={branchId} onChange={(v) => { setBranchId(v); setMember(''); }} fullWidth required />
+                <BranchSelect branches={props.branches} businesses={props.businesses} value={branchId} onChange={(v) => { setBranchId(v); setMember(''); setDepartment(''); }} fullWidth required />
                 <TextField select label={translate('Kişi')} disabled={!branchId || staff.isPending} value={membershipId} onChange={(e) => setMember(e.target.value)} required>
                   {(staff.data ?? []).map((p) => (
                     <MenuItem key={p.membershipId} value={p.membershipId}>
@@ -586,13 +601,23 @@ function RecordDialog(props: {
                 slotProps={{ inputLabel: { shrink: true } }}
               />
             </Stack>
+            {choices.length > 0 && (
+              <TextField select label={translate('Çalışma bölümü')} value={choices.some((d) => d.id === departmentId) ? departmentId : ''} onChange={(e) => setDepartment(e.target.value)} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
+                <MenuItem value="">{translate('Bölümsüz|çalışma')}</MenuItem>
+                {choices.map((d) => (
+                  <MenuItem key={d.id} value={d.id}>
+                    {d.name}
+                  </MenuItem>
+                ))}
+              </TextField>
+            )}
             <TextField label={translate('Not')} value={note} onChange={(e) => setNote(e.target.value)} placeholder={translate('Örn. giriş yapmayı unutmuş')} />
             {r && (
               <TextField
                 label={translate('Düzeltme nedeni')}
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
-                required
+                required={timesChanged}
                 placeholder={translate('Örn. çıkışı unutmuş, kamera kaydına göre düzeltildi')}
                 helperText={translate('Eski ve yeni saatlerle birlikte düzeltme geçmişine yazılır.')}
                 slotProps={{ htmlInput: { maxLength: 300 } }}
@@ -603,7 +628,7 @@ function RecordDialog(props: {
         </DialogContent>
         <DialogActions>
           <Button onClick={props.onClose}>{translate('Vazgeç')}</Button>
-          <Button type="submit" variant="contained" disabled={save.isPending || (!r && (!branchId || !membershipId)) || !day || !inTime || (missing && !outTime) || (!!r && reason.trim().length < 3)}>
+          <Button type="submit" variant="contained" disabled={save.isPending || (!r && (!branchId || !membershipId)) || !day || !inTime || (missing && !outTime) || (!!r && timesChanged && reason.trim().length < 3)}>
             {translate('Kaydet')}
           </Button>
         </DialogActions>
