@@ -1,8 +1,10 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { ApiError } from '../../../api/client';
 import type { Ticket } from '../../../lib/pos';
+import type { PosApi } from '../posApi';
+import { ClosedTicketAction } from './usePayments';
 import { RefundDialog } from './RefundDialog';
 import { readQuote } from './useRefundQuote';
 
@@ -61,4 +63,40 @@ it('geç yanıtı atar, sürüm değişince tekrar sorar ve yalnız 404 için es
 
 it.each([{ version: 6 }, { service: 10 }, { payments: [] }, { payments: [{ paymentId: 'x', kind: 'CARD', amount: 46200 }] }])('uyuşmayan önizlemeyi reddeder %j', bad => {
   expect(() => readQuote({ ...quote(), ...bad }, ticket)).toThrow();
+});
+
+it('önceki önizlemenin bekleyen hesap okuması yeni kısmi iadeyi geri almaz', async () => {
+  let release!: (value: Ticket) => void;
+  const first = new Promise<Ticket>(resolve => { release = resolve; });
+  const getTicket = vi.fn().mockReturnValueOnce(first).mockResolvedValue({ ...ticket, version: 9 });
+  const refundPreview = vi.fn().mockResolvedValueOnce({ ...quote(), version: 8 })
+    .mockResolvedValue({ ...quote(1, 'PARTIAL'), version: 9 });
+  const api = { getTicket, refundPreview } as unknown as PosApi;
+  render(<ClosedTicketAction action={{ kind: 'refund', ticket }} api={api} ops={null}
+    can={{ refund: true, reopen: false }} onClose={vi.fn()} onReopened={vi.fn()} notify={vi.fn()} />);
+  await waitFor(() => expect(getTicket).toHaveBeenCalledTimes(1));
+  await userEvent.click(button('Kalem seç'));
+  await userEvent.click(button('Pide iade adedi artır'));
+  await screen.findByRole('button', { name: 'İade et · ₺231,00' });
+  expect(getTicket).toHaveBeenCalledTimes(2);
+  const requests = refundPreview.mock.calls.length;
+  await act(async () => {
+    release({ ...ticket, version: 8 });
+    await first;
+  });
+  expect(button('İade et · ₺231,00')).toBeEnabled();
+  expect(refundPreview).toHaveBeenCalledTimes(requests);
+  expect(getTicket).toHaveBeenCalledTimes(2);
+});
+
+it('daha eski hesapla tekrar önizleme başlatmaz', async () => {
+  const getTicket = vi.fn().mockResolvedValue({ ...ticket, version: 6 });
+  const refundPreview = vi.fn().mockResolvedValue({ ...quote(), version: 6 });
+  const api = { getTicket, refundPreview } as unknown as PosApi;
+  render(<ClosedTicketAction action={{ kind: 'refund', ticket }} api={api} ops={null}
+    can={{ refund: true, reopen: false }} onClose={vi.fn()} onReopened={vi.fn()} notify={vi.fn()} />);
+  await screen.findByText('Tekrar dene');
+  expect(button('İade et')).toBeDisabled();
+  expect(refundPreview).toHaveBeenCalledTimes(1);
+  expect(getTicket).toHaveBeenCalledTimes(1);
 });

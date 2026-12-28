@@ -3,6 +3,7 @@
  * payı, depozito, borç ödemesi, toplu tahsilat…). Kayıt onay bekler; onay
  * yetkisi olan onaylar ya da gerekçeyle reddeder.
  */
+import { useSafePost } from '../../../lib/safePost';
 import AddIcon from '@mui/icons-material/Add';
 import {
   Alert,
@@ -74,8 +75,9 @@ function PaymentDialog({ payment, branches, initialBranch, onClose }: { payment:
   );
   const [error, setError] = useState<string | null>(null);
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
+  const safe = useSafePost();
   const save = useAccountMutation(
-    (api, body: Record<string, unknown>) => (payment ? api.patch(`/finance/other-payments/${payment.id}`, body) : api.post('/finance/other-payments', body)),
+    (api, body: Record<string, unknown>) => (payment ? api.patch(`/finance/other-payments/${payment.id}`, body) : safe.post(api, '/finance/other-payments', body)),
     FINANCE_INVALIDATE,
   );
   const choice = paymentChoice(meta, d.paymentMethod, paymentMethod => set({ paymentMethod }));

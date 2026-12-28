@@ -3,6 +3,11 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  'Bu formun ilk hali daha önce kaydedilmiş; değişiklikler kaydedilmedi. Listeyi kontrol edin. Yeniden kaydederseniz ayrı bir kayıt açılır.': 'La primera versión de este formulario ya se guardó; sus cambios no. Revise la lista. Si guarda de nuevo, se creará un registro aparte.',
+  'Kayıt yapılmadı: sistem güncelleniyor. Biraz sonra yeniden deneyin.': 'No se guardó: el sistema se está actualizando. Inténtelo de nuevo en breve.',
+  'Kayıt yapılmış olabilir. Aynı bilgilerle yeniden kaydedin; ikinci kayıt açılmaz. Vazgeçerseniz önce listeyi kontrol edin.': 'Es posible que el registro se haya guardado. Guarde de nuevo con los mismos datos; no se creará un segundo registro. Si cancela, revise antes la lista.',
+  'Sunucudan yanıt alınamadı.': 'El servidor no respondió.',
+  'Önceki kayıt sürüyor. Sonucunu bekleyin.': 'Todavía se está guardando el registro anterior. Espera el resultado.',
   ' · {limitMinutes} dakikayı geçti': ' · superó {limitMinutes} minutos',
   ' · {seatsLeft} yer kaldı': ' · quedan {seatsLeft} plazas',
   ' · Günlük hak kullanıldı': ' · Derecho diario usado',
