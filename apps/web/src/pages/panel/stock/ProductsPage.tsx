@@ -81,6 +81,8 @@ import {
   useStockScope,
   useUrlParam,
 } from './common';
+import { BulkRequestableDialog } from './BulkRequestable';
+import { groupIndent, groupTree } from '../../../lib/productLists';
 import { t as translate } from '../../../i18n';
 
 const MAX_BARCODES = 10;
@@ -250,8 +252,8 @@ export function ProductDialog({ product, businessId, onClose }: { product: Produ
           </Grid>
           <Grid size={{ xs: 12, sm: 4 }}>
             <TextField select size="small" label={translate('Kategori')} value={categoryOptions.some((c) => c.id === d.categoryId) ? d.categoryId : ''} onChange={(e) => set({ categoryId: e.target.value })} required fullWidth>
-              {categoryOptions.map((c) => (
-                <MenuItem key={c.id} value={c.id}>
+              {groupTree(categoryOptions).map((c) => (
+                <MenuItem key={c.id} value={c.id} sx={groupIndent(c.level)}>
                   {c.name}
                 </MenuItem>
               ))}
@@ -367,6 +369,8 @@ export function StockProductsPage() {
   const [sort, toggleSort] = useSort<SortKey>(SORT_KEYS, { key: 'name', dir: 'asc' });
   const [editing, setEditing] = useState<Product | 'new' | null>(null);
   const [importing, setImporting] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ p: ProductRow; action: 'archive' | 'restore' } | null>(null);
   const archived = tab === 'arsiv';
   const filter = { businessId: scope.businessId, branchId: scope.branchId, categoryId, type, q: q.trim(), archived, critical: critical === '1' && !archived };
@@ -405,8 +409,8 @@ export function StockProductsPage() {
         <BranchSelect branches={scope.branches.filter((b) => b.businessId === scope.businessId)} value={scope.branchId} onChange={scope.setBranchId} allLabel={translate('Bütün şubeler')} />
         <TextField select size="small" label={translate('Kategori')} value={data?.categories.some((c) => c.id === categoryId) ? categoryId : ''} onChange={(e) => setCategoryId(e.target.value)} sx={{ minWidth: 170 }}>
           <MenuItem value="">{translate('Bütün kategoriler')}</MenuItem>
-          {(data?.categories ?? []).map((c) => (
-            <MenuItem key={c.id} value={c.id}>
+          {groupTree(data?.categories ?? []).map((c) => (
+            <MenuItem key={c.id} value={c.id} sx={groupIndent(c.level)}>
               {c.name}
             </MenuItem>
           ))}
@@ -448,8 +452,20 @@ export function StockProductsPage() {
             <Typography variant="body2" color="text.secondary">
               {translate('{n} ürün', { n: rows.length })}{data.truncated ? translate(' · Liste çok uzun: ilk kayıtlar gösteriliyor, tamamı için dışa aktarın.') : ''}
             </Typography>
-            <ExportButtons path={`/stock/products/export${stockQs(filter)}`} name="urun-kartlari" disabled={rows.length === 0} />
+            <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" justifyContent="flex-end">
+              {data.canManage && !!data.bulkMax && !archived && rows.length > 0 && (
+                <Button size="small" onClick={() => setOpening(true)}>
+                  {translate('Talep izni')}
+                </Button>
+              )}
+              <ExportButtons path={`/stock/products/export${stockQs(filter)}`} name="urun-kartlari" disabled={rows.length === 0} />
+            </Stack>
           </Stack>
+          {done && (
+            <Alert severity="success" onClose={() => setDone(null)} sx={{ mb: 1 }}>
+              {done}
+            </Alert>
+          )}
           {rows.length === 0 ? (
             archived ? (
               <EmptyState title={translate('Arşivde ürün yok')} text={translate('Arşivlenen ürün kartları burada görünür ve geri alınabilir.')} />
@@ -618,6 +634,17 @@ export function StockProductsPage() {
       )}
 
       {editing && scope.businessId && <ProductDialog product={editing === 'new' ? null : editing} businessId={scope.businessId} onClose={() => setEditing(null)} />}
+      {opening && data?.bulkMax && (
+        <BulkRequestableDialog
+          products={rows}
+          max={data.bulkMax}
+          onClose={() => setOpening(false)}
+          onDone={(text) => {
+            setOpening(false);
+            setDone(text);
+          }}
+        />
+      )}
       {importing && scope.businessId && (
         <ImportDialog
           title={translate('Ürün kartlarını içe aktar')}

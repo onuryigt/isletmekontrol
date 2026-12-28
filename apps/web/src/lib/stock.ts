@@ -94,10 +94,15 @@ export interface NamedItem {
   productCount?: number;
   wasteCount?: number;
   builtin?: boolean;
+  /** Kademeli stok grubu: üst grup ve altındakilerle birlikte ürün sayısı. */
+  parentId?: string | null;
+  totalProductCount?: number;
 }
 
 export interface NamedList {
   canManage: boolean;
+  /** En çok basamak; yoksa sunucu üst grubu bilmez. */
+  maxDepth?: number;
   items: NamedItem[];
 }
 
@@ -139,8 +144,10 @@ export interface ProductRow extends Product {
 export interface ProductList {
   items: ProductRow[];
   truncated: boolean;
-  categories: { id: string; name: string }[];
+  categories: { id: string; name: string; parentId?: string | null }[];
   branches: { id: string; name: string }[];
+  /** Toplu talep izninde en çok kart; yoksa sunucu bilmez. */
+  bulkMax?: number;
   total: { count: number; criticalCount: number; stockValue: number; unpricedCount: number; archivedCount: number };
   canManage: boolean;
 }
@@ -210,7 +217,9 @@ export interface LevelStatus {
   branches: { id: string; name: string; canAdjust: boolean }[];
   warehouses: { id: string; name: string; branchId: string; branchName: string; isSales: boolean }[];
   shownWarehouseIds: string[];
-  categories: { id: string; name: string }[];
+  categories: { id: string; name: string; parentId?: string | null }[];
+  /** Üst grubun değeri altındakileri kapsar; satırlar birbirine eklenmez. */
+  categoryTotals?: { id: string; name: string; parentId: string | null; depth: number; count: number; criticalCount: number; stockValue: number | null; unpricedCount: number }[];
   items: LevelRow[];
   truncated: boolean;
   total: { count: number; criticalCount: number; zeroCount: number; negativeCount: number; stockValue: number; unpricedCount: number };

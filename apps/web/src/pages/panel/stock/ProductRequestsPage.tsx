@@ -78,6 +78,7 @@ import {
   useRequestCatalog,
   useRequestSources,
 } from '../../../lib/stockRequests';
+import { ListFill } from './ListFill';
 import {
   BranchSelect,
   DayField,
@@ -135,6 +136,8 @@ interface LineDraft {
   quantity: string;
   unitId: string;
   note: string;
+  /** Hazır listeden geldi: miktarı boş bırakılırsa istenmez. */
+  fromList?: boolean;
 }
 
 let lineSeq = 0;
@@ -188,16 +191,16 @@ function RequestDialog({ scope, editing, onClose, onSaved }: { scope: StockScope
   const setLine = (key: number, patch: Partial<LineDraft>) => setLines((all) => all.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const pick = (key: number, p: LookupProduct | null) =>
     setLines((all) => {
-      const next = all.map((l) => (l.key === key ? { ...l, productId: p?.id ?? '', unitId: p ? p.unitId : '' } : l));
+      const next = all.map((l) => (l.key === key ? { ...l, productId: p?.id ?? '', unitId: p ? p.unitId : '', fromList: false } : l));
       const last = next[next.length - 1];
       return p && last.key === key && next.length < 200 ? [...next, emptyLine()] : next;
     });
-  const filled = lines.filter((l) => l.productId);
+  const filled = lines.filter((l) => l.productId && (!l.fromList || l.quantity.trim()));
 
   const submit = () => {
     if (!warehouseId) return setError(translate('Talep eden depoyu seçin.'));
     if (!supplyId) return setError(translate('Tedarik deposunu seçin.'));
-    if (filled.length === 0) return setError(translate('En az bir ürün satırı ekleyin.'));
+    if (filled.length === 0) return setError(lines.some((l) => l.fromList) ? translate('En az bir ürünün miktarını yazın.') : translate('En az bir ürün satırı ekleyin.'));
     const seen = new Set<string>();
     const out: RequestLineInput[] = [];
     for (const [i, l] of filled.entries()) {
@@ -290,6 +293,15 @@ function RequestDialog({ scope, editing, onClose, onSaved }: { scope: StockScope
           <Alert severity="warning">{translate('Bu depoda talep edilebilir olarak işaretlenmiş ürün yok.')}</Alert>
         ) : (
           <Stack spacing={1.5} role="group" aria-label={translate('Talep satırları')}>
+            <ListFill
+              businessId={source?.businessId ?? warehouses.find((w) => w.id === supplyId)?.businessId}
+              warehouseId={supplyId}
+              present={lines.flatMap((l) => (l.productId ? [l.productId] : []))}
+              allowed={(l) => l.requestable && products.some((p) => p.id === l.productId)}
+              onLines={(list) =>
+                setLines((all) => [...all.filter((l) => l.productId), ...list.map((l) => ({ ...emptyLine(), productId: l.productId, unitId: l.unitId, quantity: l.quantity === null ? '' : qtyInput(l.quantity), fromList: true })), emptyLine()])
+              }
+            />
             {lines.map((l, i) => {
               const p = products.find((x) => x.id === l.productId);
               const options = familyUnits(units, p);

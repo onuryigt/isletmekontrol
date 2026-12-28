@@ -3,6 +3,8 @@
  * durum etiketleri, tedarikçi seçimi ve ürün satırı düzenleyicisi.
  */
 import AddIcon from '@mui/icons-material/Add';
+import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
+import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import { Box, Button, Card, Chip, IconButton, MenuItem, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography, useMediaQuery, useTheme } from '@mui/material';
 import type { ReactNode } from 'react';
@@ -16,7 +18,9 @@ import {
   REQUEST_STATUS_TONE,
   type RequestStatus,
 } from '../../../lib/purchasing';
-import { type LookupProduct, parseQty, type UnitRef } from '../../../lib/stock';
+import type { ProductListLine } from '../../../lib/productLists';
+import { type LookupProduct, parseQty, qtyInput, type UnitRef } from '../../../lib/stock';
+import { ListFill } from '../stock/ListFill';
 import { kurusOf, MoneyField, ProductPicker, QtyField, unitsOfFamily } from '../stock/common';
 import type { useSession } from '../../../lib/session';
 import { t } from '../../../i18n';
@@ -167,6 +171,8 @@ export interface LineDraft {
   unitId: string;
   qty: string;
   price: string;
+  /** Hazır listeden geldi: miktarı boş bırakılırsa satır gönderilmez. */
+  fromList?: boolean;
 }
 
 let lineSeq = 0;
@@ -174,10 +180,13 @@ export const newLine = (over: Partial<LineDraft> = {}): LineDraft => ({ key: ++l
 
 /** Satırları sunucu biçimine çevirir; eksik ya da hatalı satırda açıklayıcı hata döner. */
 export function buildLines(lines: LineDraft[], withPrice: boolean): { lines: { productId: string; unitId: string; quantity: number; unitPrice?: number | null }[]; error: string | null } {
-  const filled = lines.filter((l) => l.productId || l.qty.trim());
+  const filled = lines.filter((l) => l.qty.trim() || (l.productId && !l.fromList));
+  if (!filled.length && lines.some((l) => l.fromList)) return { lines: [], error: t('En az bir ürünün miktarını yazın.') };
   if (!filled.length) return { lines: [], error: t('En az bir ürün ekleyin.') };
   const out = [];
-  for (const [i, l] of filled.entries()) {
+  for (const l of filled) {
+    // Sıra ekrandaki sıradır; boş geçilen satırlar numarayı kaydırmaz.
+    const i = lines.indexOf(l);
     if (!l.productId) return { lines: [], error: t('{sira}. satırda ürün seçin.', { sira: i + 1 }) };
     const q = parseQty(l.qty);
     if (q === null || q <= 0) return { lines: [], error: t('{sira}. satırda miktarı yazın.', { sira: i + 1 }) };
@@ -187,11 +196,19 @@ export function buildLines(lines: LineDraft[], withPrice: boolean): { lines: { p
   return { lines: out, error: null };
 }
 
-export function LinesEditor(props: { products: LookupProduct[]; units: UnitRef[]; lines: LineDraft[]; onChange(lines: LineDraft[]): void; withPrice?: boolean; priceHelp?: string }) {
+export function LinesEditor(props: { products: LookupProduct[]; units: UnitRef[]; lines: LineDraft[]; onChange(lines: LineDraft[]): void; withPrice?: boolean; priceHelp?: string; sortable?: boolean; fill?: { businessId: string | undefined; warehouseId: string } }) {
+  const swap = (i: number, by: -1 | 1) => {
+    const next = [...props.lines];
+    [next[i], next[i + by]] = [next[i + by], next[i]];
+    props.onChange(next);
+  };
+  const addFromList = (list: ProductListLine[]) =>
+    props.onChange([...props.lines.filter((l) => l.productId || l.qty.trim()), ...list.map((l) => newLine({ productId: l.productId, unitId: l.unitId, qty: qtyInput(l.quantity), fromList: true }))]);
   const set = (key: number, patch: Partial<LineDraft>) => props.onChange(props.lines.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const cols = props.withPrice ? { xs: '1fr 1fr', sm: '2.2fr 1fr 1fr 1.1fr auto' } : { xs: '1fr 1fr', sm: '2.2fr 1fr 1fr auto' };
   return (
     <Stack spacing={1.5}>
+      {props.fill && <ListFill businessId={props.fill.businessId} warehouseId={props.fill.warehouseId} present={props.lines.flatMap((l) => (l.productId ? [l.productId] : []))} onLines={addFromList} />}
       {props.lines.map((l, i) => {
         const p = props.products.find((x) => x.id === l.productId);
         const units = p ? unitsOfFamily(props.units, p.family, p.displayUnitId ?? p.unitId) : [];
@@ -203,7 +220,7 @@ export function LinesEditor(props: { products: LookupProduct[]; units: UnitRef[]
                 label={t('{sira}. ürün', { sira: i + 1 })}
                 products={props.products}
                 value={l.productId}
-                onChange={(prod) => set(l.key, { productId: prod?.id ?? '', unitId: prod ? (prod.displayUnitId ?? prod.unitId) : '' })}
+                onChange={(prod) => set(l.key, { productId: prod?.id ?? '', unitId: prod ? (prod.displayUnitId ?? prod.unitId) : '', fromList: false })}
               />
             </Box>
             <TextField
@@ -225,14 +242,25 @@ export function LinesEditor(props: { products: LookupProduct[]; units: UnitRef[]
             {props.withPrice && (
               <MoneyField label={t('{sira}. satır birim fiyat', { sira: i + 1 })} value={l.price} onChange={(price) => set(l.key, { price })} fullWidth placeholder={t('Son alış')} />
             )}
-            <IconButton
-              aria-label={t('{sira}. satırı sil', { sira: i + 1 })}
-              disabled={props.lines.length < 2}
-              onClick={() => props.onChange(props.lines.filter((x) => x.key !== l.key))}
-              sx={{ justifySelf: { xs: 'end', sm: 'auto' } }}
-            >
-              <DeleteOutlineIcon />
-            </IconButton>
+            <Stack direction="row" sx={{ gridColumn: props.sortable ? { xs: '1 / -1', sm: 'auto' } : undefined, justifySelf: { xs: 'end', sm: 'auto' } }}>
+              {props.sortable && (
+                <>
+                  <IconButton aria-label={t('{sira}. satırı yukarı taşı', { sira: i + 1 })} disabled={i === 0} onClick={() => swap(i, -1)}>
+                    <ArrowUpwardIcon fontSize="small" />
+                  </IconButton>
+                  <IconButton aria-label={t('{sira}. satırı aşağı taşı', { sira: i + 1 })} disabled={i === props.lines.length - 1} onClick={() => swap(i, 1)}>
+                    <ArrowDownwardIcon fontSize="small" />
+                  </IconButton>
+                </>
+              )}
+              <IconButton
+                aria-label={t('{sira}. satırı sil', { sira: i + 1 })}
+                disabled={props.lines.length < 2}
+                onClick={() => props.onChange(props.lines.filter((x) => x.key !== l.key))}
+              >
+                <DeleteOutlineIcon />
+              </IconButton>
+            </Stack>
           </Box>
         );
       })}

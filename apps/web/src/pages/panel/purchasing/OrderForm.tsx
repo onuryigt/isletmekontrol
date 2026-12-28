@@ -82,6 +82,7 @@ export function OrderFormDialog({ ctx, order, onClose, onSaved }: { ctx: Purchas
               lines={lines}
               onChange={setLines}
               withPrice={meta.can.prices}
+              fill={{ businessId, warehouseId }}
               priceHelp={meta.can.prices ? (meta.acceptsSupplierPrices ? t('Fiyat boş bırakılırsa tedarikçinin geçerli fiyatı, yoksa son alış fiyatı yazılır (KDV hariç).') : t('Fiyat boş bırakılırsa ürünün son alış fiyatı yazılır (KDV hariç).')) : undefined}
             />
           )}

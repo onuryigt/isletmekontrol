@@ -46,6 +46,8 @@ import { useAccountMutation } from '../../../lib/queries';
 import { useAccess } from '../../../lib/session';
 import { convertQty, fmtQty, fmtUnitCost, type LevelRow, type LevelStatus, parseQty, productPath, showQty, STOCK_INVALIDATE, STOCK_PATHS, stockQs, type UnitRef, useLevels, useStockMeta, useUnits } from '../../../lib/stock';
 import { BranchMatrixView } from './BranchMatrixView';
+import { GroupTotals } from './GroupTotals';
+import { groupIndent, groupTree } from '../../../lib/productLists';
 import { type BulkLine, BulkReasonDialog, type BulkResult, BulkSaveBar } from './BulkAdjust';
 import { BranchSelect, BusinessSelect, ExportButtons, Filters, ImportDialog, Money, stockAmount, numCell, QtyField, SearchField, SortCell, sortRows, unitsOfFamily, useSort, useStockScope, useUrlParam, WarehouseSelect } from './common';
 import { CrossBranchCriticalView } from './CrossBranchCriticalView';
@@ -393,8 +395,8 @@ export function StockLevelsPage() {
         {view === '' && <WarehouseSelect warehouses={scopeWarehouses.filter((w) => w.businessId === scope.businessId)} value={validWarehouse} onChange={setWarehouseId} allLabel={t('Bütün depolar')} />}
         <TextField select size="small" label={t('Kategori')} value={(data?.categories ?? []).some((c) => c.id === categoryId) ? categoryId : ''} onChange={(e) => setCategoryId(e.target.value)} sx={{ minWidth: 170 }}>
           <MenuItem value="">{t('Bütün kategoriler')}</MenuItem>
-          {(data?.categories ?? []).map((c) => (
-            <MenuItem key={c.id} value={c.id}>
+          {groupTree(data?.categories ?? []).map((c) => (
+            <MenuItem key={c.id} value={c.id} sx={groupIndent(c.level)}>
               {c.name}
             </MenuItem>
           ))}
@@ -425,6 +427,7 @@ export function StockLevelsPage() {
               <StatTile label={t('Eksi bakiye|stok')} value={data.total.negativeCount} trend={data.total.negativeCount > 0 ? 'bad' : 'neutral'} note={data.total.negativeCount > 0 ? t('Sayım ya da giriş eksik') : undefined} />
             </Grid>
           </Grid>
+          {!!data.categoryTotals?.length && <GroupTotals rows={data.categoryTotals} />}
           <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'flex-start', sm: 'center' }} spacing={1} sx={{ mb: 1 }}>
             <Typography variant="body2" color="text.secondary">
               {t('{n} ürün', { n: rows.length })}{data.truncated ? t(' · Liste çok uzun: ilk kayıtlar gösteriliyor, tamamı için dışa aktarın.') : ''}
