@@ -180,8 +180,8 @@ export function filterToSearch(f: ReceiptFilter, current: string, extra: Record<
 }
 
 /** Süzgeç → API sorgusu. */
-export function filterToQuery(f: ReceiptFilter, pageSize: number): string {
-  const q = new URLSearchParams({ from: f.from, to: f.to, page: String(f.page), pageSize: String(pageSize) });
+export function filterToQuery(f: ReceiptFilter, pageSize: number, allowDates = true): string {
+  const q = new URLSearchParams({ ...(allowDates ? { from: f.from, to: f.to } : {}), page: String(f.page), pageSize: String(pageSize) });
   if (f.table) q.set('table', f.table);
   if (f.staff) q.set('staff', f.staff);
   if (f.method) q.set('method', f.method);

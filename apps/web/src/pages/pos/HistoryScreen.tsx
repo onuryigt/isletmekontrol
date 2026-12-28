@@ -76,6 +76,7 @@ interface ReceiptActions {
 }
 
 export function HistoryScreen({
+  allowDates = true,
   onAction,
   onReprint,
   open,
@@ -89,6 +90,7 @@ export function HistoryScreen({
   onDetail,
   onClose,
 }: ReceiptActions & {
+  allowDates?: boolean;
   open: boolean;
   filter: ReceiptFilter;
   detailId: string | null;
@@ -109,7 +111,7 @@ export function HistoryScreen({
   const [error, setError] = useState<unknown>(null);
   const [tick, setTick] = useState(0);
   const seq = useRef(0);
-  const query = useMemo(() => filterToQuery(filter, HISTORY_PAGE_SIZE), [filter]);
+  const query = useMemo(() => filterToQuery(filter, HISTORY_PAGE_SIZE, allowDates), [filter, allowDates]);
 
   useEffect(() => {
     if (!open) return;
@@ -133,8 +135,8 @@ export function HistoryScreen({
   const set = useCallback((patch: Partial<ReceiptFilter>) => onFilter({ ...filter, page: 1, ...patch }), [filter, onFilter]);
   const filtered = useMemo(() => {
     const d = defaultFilter(new Date(), timeZone);
-    return filter.from !== d.from || filter.to !== d.to || !!(filter.table || filter.staff || filter.method || filter.status || filter.number || filter.offline || filter.amount || filter.amountTo || filter.marks.length);
-  }, [filter, timeZone]);
+    return (allowDates && (filter.from !== d.from || filter.to !== d.to)) || !!(filter.table || filter.staff || filter.method || filter.status || filter.number || filter.offline || filter.amount || filter.amountTo || filter.marks.length);
+  }, [filter, timeZone, allowDates]);
 
   return (
     <Dialog open={open} onClose={onClose} fullScreen aria-labelledby="pos-history-title" slotProps={{ paper: { sx: { bgcolor: ds.bg } } }}>
@@ -153,8 +155,10 @@ export function HistoryScreen({
         </Stack>
 
         <Box role="search" aria-label="Süzgeçler" sx={{ px: { xs: 1.5, sm: 2 }, py: 1.5, display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, minmax(0,1fr))', lg: '150px 150px repeat(5, minmax(0,1fr)) 120px auto' }, alignItems: 'center', borderBottom: `1px solid ${ds.line}` }}>
-          <TextField size="small" type="date" label="Başlangıç" value={filter.from} onChange={(e) => e.target.value && set({ from: e.target.value })} slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: filter.to } }} />
-          <TextField size="small" type="date" label="Bitiş" value={filter.to} onChange={(e) => e.target.value && set({ to: e.target.value })} slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: filter.from } }} />
+          {allowDates && <>
+            <TextField size="small" type="date" label="Başlangıç" value={filter.from} onChange={(e) => e.target.value && set({ from: e.target.value })} slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: filter.to } }} />
+            <TextField size="small" type="date" label="Bitiş" value={filter.to} onChange={(e) => e.target.value && set({ to: e.target.value })} slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: filter.from } }} />
+          </>}
           <TextField size="small" select label="Durum" slotProps={SELECT_SLOT} value={filter.status} onChange={(e) => set({ status: e.target.value as ReceiptFilter['status'] })}>
             <MenuItem value="">Tümü</MenuItem>
             <MenuItem value="PAID">Ödenen</MenuItem>

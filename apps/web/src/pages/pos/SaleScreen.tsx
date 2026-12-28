@@ -105,6 +105,7 @@ const EMPTY_ITEM: SaleItem = { id: '', categoryId: null, name: '', code: null, b
 import { KitchenTools, useKitchenTicket, useStationEvents } from './kds/TerminalKitchen';
 
 export function SaleScreen({
+  opsState,
   menus,
   initialTool,
   api,
@@ -122,6 +123,7 @@ export function SaleScreen({
   onOccupied,
   onTableTicket,
 }: {
+  opsState: import('./opsHooks').OpsState;
   menus: ReturnType<typeof useTerminalMenus>;
   onOccupied?(value: boolean): void;
   /** Ekrandaki masa adisyonu (yoksa null): sayfa yenilenince adresten aynı masaya dönülür. */
@@ -517,6 +519,7 @@ export function SaleScreen({
   const loyalty = payAllowed && ticket.server?.status === 'OPEN' && lines.length > 0 && (ticket.server.remaining ?? 1) > 0
     ? methods.find(m => m.kind === 'LOYALTY') : undefined;
   const opsCtl = useTicketOps({
+    opsState,
     notePresets: ticketNotes,
     api,
     server: ticket.server,
@@ -640,6 +643,8 @@ export function SaleScreen({
     return stillOpen(await visibleCached([...latest, ...rt.localTickets().filter((t) => !ids.has(t.id))]));
   }, [rt, stillOpen, visibleCached]);
   /** Art arda okumalarda geç gelen eski yanıt yeni listenin (ve kesinti kopyasının) üstüne yazmasın. */
+  const recentAllowed = opsState.ops?.can.viewClosedTickets === true;
+  const pastAllowed = opsState.ops?.can.viewPastTickets === true;
   const limitedTo = opsCtl.ops?.can.viewAllTickets === true ? undefined : session.staff.membershipId;
   // Kapanan ekranın veya önceki yetki kapsamının yanıtı yeni kasanın kopyasını değiştirmesin.
   const scope = useMemo(() => ({ rt, limitedTo, member: session.staff.membershipId }), [rt, limitedTo, session.staff.membershipId]);
@@ -1303,6 +1308,7 @@ export function SaleScreen({
 
   const showDrawer = useCallback(
     async (mode: DrawerMode) => {
+      if (mode === 'RECENT' && !recentAllowed) return;
       if (openScope.current !== scope) return;
       setDrawer(mode);
       const request = drawerRequest.current;
@@ -1356,8 +1362,20 @@ export function SaleScreen({
         if (current()) setDrawerLoading(false);
       }
     },
-    [api, onFatal, rt, lastKnownOpen, visibleCached, stillOpen, setDrawer, limitedTo, scope],
+    [api, onFatal, rt, lastKnownOpen, visibleCached, stillOpen, setDrawer, limitedTo, scope, recentAllowed],
   );
+
+  const previousPast = useRef(pastAllowed);
+  useLayoutEffect(() => {
+    const narrowed = previousPast.current && !pastAllowed;
+    previousPast.current = pastAllowed;
+    if (drawer === 'RECENT' && (!recentAllowed || narrowed)) {
+      setDrawer(null);
+      setDrawerTickets(null);
+      setDrawerLoading(false);
+      setDrawerError(null);
+    }
+  }, [drawer, recentAllowed, pastAllowed, setDrawer]);
 
   const drawerScope = useRef(scope);
   useLayoutEffect(() => {
@@ -1822,7 +1840,7 @@ export function SaleScreen({
         openCountLimited={completeCount === null && openCountLimited}
         online={online}
         onOpenTickets={() => void showDrawer('OPEN')}
-        onRecent={() => void showDrawer('RECENT')}
+        onRecent={recentAllowed ? () => void showDrawer('RECENT') : undefined}
         onDelivery={delivery}
         onLock={() => !online || queued ? onLock() : requestLeave(onLock)}
         modeLabel={tableMode ? tr('Masalar', 'Tables') : tr('Hızlı satış', 'Quick sale')}
@@ -1964,7 +1982,7 @@ export function SaleScreen({
                   </Button>
                 </Box>
               )}
-              <KitchenTools key={activeId??'empty'} api={api} ticket={ticket.server} summary={kitchen} send={send} disabled={ticket.busy||readOnly||!online||!!ticket.server?.localOnly} open={kitchenOpen} toggle={setKitchenOpen} canReprint={opsCtl.ops?.can.reprint !== false}/>
+              <KitchenTools key={activeId??'empty'} api={api} ticket={ticket.server} summary={kitchen} send={send} disabled={ticket.busy||readOnly||!online||!!ticket.server?.localOnly} open={kitchenOpen} toggle={setKitchenOpen} canReprint={recentAllowed && opsCtl.ops?.can.reprint !== false}/>
               {closed && ticket.server && (
                 <ClosedBanner
                   ticket={ticket.server}

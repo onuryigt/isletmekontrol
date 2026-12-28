@@ -98,3 +98,15 @@ it('masasız adisyonda gizlenen yol dar ekranda tam sayfa genişliğine çıkmaz
   expect(styles?.style.width).toBe('1px');
   expect(styles?.style.height).toBe('1px');
 });
+
+it.each([390, 768, 1366])('%i pikselde izin verilmeden son satışlar kısayolu veya menüsü sunulmaz', width => {
+  setWidth(width);
+  render(<RegisterWorkspace>
+    <TopBar branchName="Merkez" terminalName="Ana kasa" staffName="Görevli" staffInitials="G"
+      openCount={2} online onOpenTickets={vi.fn()} onLock={vi.fn()}
+      search={<input />} menu={[{ label: 'Diğer', onClick: vi.fn() }]} />
+  </RegisterWorkspace>);
+  expect(screen.queryByRole('button', { name: 'Son satışlar' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Diğer işlemler' }));
+  expect(screen.queryByRole('menuitem', { name: 'Son satışlar' })).toBeNull();
+});
