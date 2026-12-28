@@ -32,6 +32,9 @@ export interface TerminalWork {
 }
 export interface LoginQr { token: string; svg: string; expiresAt: string }
 
+// İki menü de aynı terminalin fiyat desteğini günceller.
+const TERMINAL_MENU = '/pos/menu/terminal?areaPrices=1&typePrices=1';
+
 const NO_ACCOUNT = { account: false } as const;
 
 export interface PosApiDeps {
@@ -81,7 +84,7 @@ export function createPosApi(deps: PosApiDeps) {
     delivery: {
       get: <T>(path: string) => api.get<T>('/pos/terminal/delivery' + path, staff()),
       post: <T>(path: string, body: unknown) => api.post<T>('/pos/terminal/delivery' + path, body, staff()),
-      menu: (channel: string) => api.get<SalePackage>('/pos/menu/terminal?channel=' + encodeURIComponent(channel), staff()),
+      menu: (channel: string) => api.get<SalePackage>(TERMINAL_MENU + '&channel=' + encodeURIComponent(channel), staff()),
     },
     logout: () => api.post('/pos/terminal/logout', {}, staff()),
     qr: () => api.post<LoginQr>('/pos/terminal/qr', {}, NO_ACCOUNT),
@@ -114,7 +117,7 @@ export function createPosApi(deps: PosApiDeps) {
       ? { ...NO_ACCOUNT, headers: { 'X-Pos-Account-Id': accountId } } : NO_ACCOUNT),
     login: (membershipId: string, pin: string) => api.post<StaffSession>('/pos/session', { membershipId, pin }, NO_ACCOUNT),
     checkSession: () => api.get<unknown>('/pos/session', staff()),
-    menu: () => api.get<SalePackage>('/pos/menu/terminal', staff()),
+    menu: () => api.get<SalePackage>(TERMINAL_MENU, staff()),
     openTicket: (clientOpId: string) => api.post<TicketResult>('/pos/tickets', { clientOpId }, staff()),
     countOpenTickets: () => api.get<{ count: number }>('/pos/tickets/count?view=OPEN', staff()),
     listTickets: (view: 'OPEN' | 'RECENT', page?: { q: string; sort: 'NEWEST' | 'OLDEST' | 'TOTAL_DESC' | 'TOTAL_ASC'; skip: number }) => {
