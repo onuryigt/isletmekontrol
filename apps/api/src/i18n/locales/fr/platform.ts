@@ -598,6 +598,8 @@ const sozluk: Record<string, string> = {
   "Uygulama sayısı": "Nombre d’applications",
   "Vardiya taslağı artık yok: plan onaylanmış ya da taslak silinmiş.": "Le brouillon de planning n’existe plus : le planning a été approuvé ou le brouillon supprimé.",
   "Vardiya yönetimi yetkiniz yok.": "Vous n’êtes pas autorisé à gérer les créneaux.",
+  "Asistan için hazır sağlayıcılardan bir model ve en çok 100 kredi çarpanı seçin.": "Pour l’assistant, choisissez un modèle d’un fournisseur intégré et un multiplicateur de crédits de 100 au maximum.",
+  "Kredi tutarı tam sayı olmalı.": "Le nombre de crédits doit être un nombre entier.",
   "Varsayılan modelleri koruyun. Kullanmadıklarınızı kapatabilirsiniz.": "Conservez les modèles par défaut. Vous pouvez désactiver ceux que vous n’utilisez pas.",
   "Yalnız asistanın yanıtı puanlanabilir.": "Seule la réponse de l’assistant peut être notée.",
   "Yalnız onay bekleyen öneri onaylanabilir.": "Seule une suggestion en attente d’approbation peut être approuvée.",

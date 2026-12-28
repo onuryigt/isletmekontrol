@@ -41,7 +41,7 @@ import { runView, triesOf } from './run-view';
 import { modelChain, tryInOrder } from './model-fallback';
 import { type Effort, thinkingLevels } from './own-key/effort';
 import { cleanAnswer, fileLimits, fileTypes } from './file-question';
-import { PROVIDER_INFO } from './own-key/providers';
+import { cap, isOwnKeyProvider, PROVIDER_INFO } from './own-key/providers';
 import { type OwnKeyRoute, OwnKeysService } from './own-key/own-keys.service';
 import { AI_PROVIDER, AiModel, AiProvider } from './provider';
 import { AiToolsService, type ReportRead, ToolResult } from './tools';
@@ -411,7 +411,7 @@ export class AiService {
         backgroundAnswers: { pollSeconds: 3 },
         /** Fotoğraf ya da PDF ile soru (`POST /ai/runs/file`); `types` boşsa bu hesapta kapalıdır. */
         fileQuestions: {
-          types: settings.assistantEnabled && settings.documentEnabled && (own || this.provider.askDocument) ? fileTypes(own ? PROVIDER_INFO[own.provider].readsPdf : !!this.provider.readsPdf) : [],
+          types: settings.assistantEnabled && settings.documentEnabled && (own || (this.provider.available && this.provider.askDocument)) ? fileTypes(own ? PROVIDER_INFO[own.provider].readsPdf : !!this.provider.readsPdf) : [],
           ...fileLimits(),
         },
         /** Dış asistan bağlantısı: bağlama izni ve araç başına verilebilen yazma izinleri. */
@@ -776,7 +776,9 @@ export class AiService {
         await run?.thinking(null);
         return { model, hold: null, out: await this.ownKeys.run(access, route, () => route.client.complete(ask)) };
       }
-      const hold = await this.reserve(access, settings, feature, model, chars, input.maxOutputTokens, run);
+      // Sağlayıcıya giden sınır düşünme payını da içerir; ayrılan kredi aynı sınırla hesaplanır.
+      const outputMax = isOwnKeyProvider(model.provider) ? cap(model.provider, ask) : input.maxOutputTokens;
+      const hold = await this.reserve(access, settings, feature, model, chars, outputMax, run);
       try {
         return { model, hold, out: await this.provider.complete(ask) };
       } catch (e) {
