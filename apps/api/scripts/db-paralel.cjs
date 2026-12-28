@@ -34,10 +34,16 @@ const oku = (args) => {
   return { parca, dosyalar: secilen };
 };
 
+/**
+ * Uzun koşan bir jest işleminin belleği her dosyada büyür; üçü birlikte 16 GB'lık makineyi doldurur.
+ * Sınırı aşan işçi bir sonraki dosyadan önce yenilenir. (Bu ayar --runInBand ile çalışmaz.)
+ */
+const BELLEK = ['--maxWorkers=1', '--workerIdleMemoryLimit=1500MB'];
+
 function kos(slot, url, dosyalar) {
   return new Promise((bitti) => {
     if (!dosyalar.length) return bitti(0);
-    const p = spawn(process.execPath, [join(dirname(require.resolve('jest/package.json')), 'bin/jest.js'), '--runInBand', '--selectProjects', 'db', '--runTestsByPath', ...dosyalar], {
+    const p = spawn(process.execPath, [join(dirname(require.resolve('jest/package.json')), 'bin/jest.js'), ...BELLEK, '--selectProjects', 'db', '--runTestsByPath', ...dosyalar], {
       cwd: KOK, env: { ...process.env, TEST_ADMIN_URL: url, PGTEST_SLOT: String(slot) }, stdio: ['ignore', 'pipe', 'pipe'],
     });
     // Üç işlemin satırları birbirine karışmasın: her satır kendi numarasıyla basılır.
