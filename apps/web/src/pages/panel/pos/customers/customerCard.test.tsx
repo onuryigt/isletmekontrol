@@ -1,0 +1,141 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { ApiError } from '../../../../api/client';
+import { PanelAddressBook } from '../../../pos/delivery/PanelAddressBook';
+import { type CardCustomer, cardChanges, cardDraft, type CustomerCard, type CustomerTypes, taxErrors } from './cards';
+import { CustomerCardDialog } from './CustomerCardDialog';
+import { CustomerTypesDialog } from './CustomerTypesDialog';
+
+const session = vi.hoisted(() => ({ api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() }, accountId: 'a' }));
+vi.mock('../../../../lib/session', () => ({ useSession: () => session, useAccess: () => ({ data: { permissions: {} } }) }));
+const { get, post, put } = session.api;
+
+const customer: CardCustomer = {
+  id: 'c1', name: 'Ayşe Örnek', kind: 'Vip', typeId: 'vip', createdAt: '2026-12-01T10:00:00Z', phone: '905551112233',
+  tax: { taxId: '1234567890', kind: 'VKN', title: 'Örnek Gıda', city: 'İzmir' }, billing: { source: 'CUSTOMER', taxId: '1234567890', kind: 'VKN', title: 'Örnek Gıda' },
+  hasTax: true, party: { id: 'p1', name: 'Örnek Cari' }, member: { id: 'm1', name: 'Ayşe Ö.', code: 'K1' }, memberLinked: false, addresses: [],
+};
+const order = (n: number, x: object) => ({ ticketId: 't' + n, number: n, at: `2026-12-0${n}T10:00:00Z`, closedAt: null, orderType: 'DELIVERY' as const, channel: 'DELIVERY', status: 'PAID', total: 20000, refunded: 0, net: 20000, deliveryId: null, deliveryStatus: null, paymentChannel: null, items: [{ name: 'Lahmacun', quantity: 2, total: 20000 }], ...x });
+const card = (c: Partial<CardCustomer> = {}): CustomerCard => ({
+  customer: { ...customer, ...c },
+  stats: { orders: 2, total: 30000, refunded: 10000, average: 15000, cancelled: 1, open: 0, refundedOrders: 0, firstAt: '2026-12-01T10:00:00Z', lastAt: '2026-12-02T10:00:00Z' },
+  history: { page: 0, pageSize: 20, count: 45, orders: [order(1, {}), order(2, { refunded: 10000, net: 10000, channel: 'GETIR' }), order(3, { status: 'CANCELLED', net: 0 })] },
+});
+const types: CustomerTypes = { types: [{ id: 'vip', name: 'Vip', sortOrder: 0, customers: 2 }, { id: 'site', name: 'Site sakini', sortOrder: 1, customers: 0 }], freeTexts: [{ name: 'Komşu', customers: 3 }] };
+const wrap = (ui: React.ReactNode) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>);
+const openCard = (c?: Partial<CardCustomer>) => {
+  const onSaved = vi.fn();
+  get.mockResolvedValue(card(c));
+  put.mockResolvedValue(card(c));
+  wrap(<CustomerCardDialog id="c1" branchId="s1" businessId="b1" types={types.types} onClose={vi.fn()} onSaved={onSaved} />);
+  return onSaved;
+};
+beforeEach(() => { for (const f of Object.values(session.api)) f.mockReset().mockResolvedValue({}); });
+
+describe('müşteri kartı', () => {
+  it('harcama özetini ve geçmişi gösterir; sonraki sayfayı sunucudan ister', async () => {
+    openCard();
+    expect(within(await screen.findByRole('region', { name: 'Toplam harcama' })).getByText('₺300,00')).toBeInTheDocument();
+    expect(screen.getByText('İptal edilen sipariş: 1 · İade edilen tutar: ₺100,00')).toBeInTheDocument();
+    const rows = within(screen.getByRole('table', { name: 'Sipariş geçmişi' })).getAllByRole('row');
+    expect(rows[2]).toHaveTextContent('Paket servis · Getir');
+    expect(rows[2]).toHaveTextContent('Kısmi iade');
+    expect(rows[2]).toHaveTextContent('₺100,00');
+    expect(rows[3]).toHaveTextContent('İptal');
+    expect(rows[1]).toHaveTextContent('2 × Lahmacun');
+    expect(screen.getByText('Ayşe Ö. · aynı telefondan bulundu')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /page 2|2\. sayfa/i }));
+    await waitFor(() => expect(get).toHaveBeenLastCalledWith('/pos/delivery/s1/customers/c1?page=1&pageSize=20'));
+  });
+
+  it('yalnız değişen alanı gönderir', async () => {
+    const onSaved = openCard();
+    fireEvent.click(await screen.findByRole('button', { name: 'Düzenle' }));
+    fireEvent.change(screen.getByRole('textbox', { name: /Ad soyad/ }), { target: { value: 'Ayşe Yeni' } });
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Müşteri türü' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Site sakini' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(put).toHaveBeenCalledWith('/pos/delivery/s1/customers/c1', { name: 'Ayşe Yeni', typeId: 'site' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  });
+
+  it('görme yetkisi yoksa fatura bilgisi "yok" yazılmaz ve formda değiştirilemez', async () => {
+    openCard({ tax: null, billing: null });
+    expect(await screen.findByText('Kayıtlı; görme yetkiniz yok')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Düzenle' }));
+    expect(screen.queryByRole('textbox', { name: /kimlik numarası/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
+    await screen.findByRole('button', { name: 'Düzenle' });
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it('fatura bilgisi bütün yazılır, boşalınca null gider; elle kurulmamış üye bağı gönderilmez', () => {
+    const before = cardDraft(customer);
+    expect(before.memberId).toBeNull();
+    expect(cardChanges(before, before)).toEqual({});
+    expect(cardChanges(before, { ...before, tax: { ...before.tax, city: '', taxOffice: ' Konak ' } })).toEqual({ tax: { taxId: '1234567890', title: 'Örnek Gıda', taxOffice: 'Konak' } });
+    const empty = Object.fromEntries(Object.keys(before.tax).map((k) => [k, ''])) as typeof before.tax;
+    expect(cardChanges(before, { ...before, tax: empty, partyId: null })).toEqual({ tax: null, partyId: null });
+    expect(cardChanges(before, { ...before, type: 'k:Komşu', phone: '905551112234' })).toEqual({ kind: 'Komşu', phone: '905551112234' });
+    expect(taxErrors({ ...empty, taxId: '1234567890' })).toEqual({ title: 'Bu alan gerekli.' });
+    expect(taxErrors({ ...empty, title: 'X' })).toHaveProperty('taxId');
+    expect(taxErrors(empty)).toEqual({});
+  });
+});
+
+describe('müşteri türleri', () => {
+  it('ekler, eski adı türe çevirir, sıralar', async () => {
+    get.mockResolvedValue(types);
+    wrap(<CustomerTypesDialog businessId="b1" onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Komşu: türe çevir' }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/pos/customer-types', { businessId: 'b1', name: 'Komşu' }));
+    const up = screen.getByRole('button', { name: 'Site sakini: yukarı taşı' });
+    await waitFor(() => expect(up).toBeEnabled());
+    fireEvent.click(up);
+    await waitFor(() => expect(put.mock.calls).toEqual([['/pos/customer-types/site', { name: 'Site sakini', sortOrder: 0 }], ['/pos/customer-types/vip', { name: 'Vip', sortOrder: 1 }]]));
+  });
+});
+
+describe('adres defteri', () => {
+  const list = [{ id: 'c1', name: 'Ayşe Örnek', kind: 'Vip', typeId: 'vip', phone: '905551112233', addresses: [], party: { id: 'p1', name: 'Örnek Cari' }, member: null, hasTax: true }];
+  const conflict = new ApiError(409, 'Bu telefon kayıtlı', 'CUSTOMER_NAME_DIFFERENT', { conflicts: [{ row: 1, customerId: 'c1', name: 'Ayşe Örnek' }] });
+  const book = (typesAnswer: () => Promise<unknown>) => {
+    const imports: unknown[] = [];
+    post.mockImplementation(async (path: string, body: { rows: { onNameConflict?: string }[] }) => {
+      if (path === '/customers') return list;
+      imports.push(body);
+      if (!body.rows[0].onNameConflict) throw conflict;
+      return { ids: ['c1'] };
+    });
+    get.mockImplementation(typesAnswer);
+    wrap(<PanelAddressBook api={session.api} branchId="s1" businessId="b1" manageTypes />);
+    return imports;
+  };
+
+  it('telefon başka adla kayıtlıysa adı sorar ve seçimle yeniden gönderir', async () => {
+    const imports = book(async () => types);
+    expect(await screen.findByText('Cari: Örnek Cari · Fatura bilgisi var')).toBeInTheDocument();
+    await screen.findByRole('button', { name: 'Müşteri türleri' });
+    fireEvent.click(screen.getByRole('button', { name: 'Yeni müşteri' }));
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.change(dialog.getByRole('textbox', { name: /Ad soyad/ }), { target: { value: 'Fatma' } });
+    fireEvent.change(dialog.getByRole('textbox', { name: /Cep telefonu/ }), { target: { value: '05551112233' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Kaydet' }));
+    expect(await dialog.findByText(/"Ayşe Örnek" adına kayıtlı/)).toBeInTheDocument();
+    fireEvent.click(dialog.getByRole('button', { name: 'Kayıtlı adı koru' }));
+    await waitFor(() => expect(imports).toHaveLength(2));
+    expect(imports[1]).toEqual({ rows: [{ name: 'Fatma', kind: 'Vip', phone: '05551112233', onNameConflict: 'KEEP' }] });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('eski sunucuda kart ve türler çıkmaz, defter çalışır', async () => {
+    book(async () => { throw new ApiError(404, 'yok'); });
+    await screen.findByText('Ayşe Örnek');
+    await waitFor(() => expect(get).toHaveBeenCalled());
+    expect(screen.queryByRole('button', { name: /müşteri kartını aç/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Müşteri türleri' })).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});

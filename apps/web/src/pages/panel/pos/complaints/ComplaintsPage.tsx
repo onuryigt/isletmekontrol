@@ -27,15 +27,19 @@ const channels: Record<string, string> = { PHONE: tx('Telefonla arandı'), WHATS
 const kinds: Record<string, string> = { OPENED: tx('Açıldı'), CLASSIFIED: tx('Sınıflandırıldı'), EXPLAINED: tx('Şube açıklaması'), ASSIGNED: tx('Görevli değişti'), REPLIED: tx('Müşteriye dönüldü'), CLOSED: tx('Kapatıldı'), REOPENED: tx('Yeniden açıldı'), NOTE: tx('Not'), UPDATED: tx('İletişim bilgisi güncellendi'),
   ESCALATED: tx('Süre doldu, devredildi'), ATTACHED: tx('Ek eklendi'), ATTACHMENT_REMOVED: tx('Ek kaldırıldı') };
 
-interface Row { id: string; number: number; source: string; category: string; critical: boolean; status: string; summary: string; stars: number | null; table: string | null; assignee: string | null; createdAt: string; dueAt: string; overdue: boolean; responseMinutes: number | null; escalatedAt?: string | null; escalatedTo?: string | null }
+interface Row { id: string; number: number; source: string; fromApp?: boolean; category: string; critical: boolean; status: string; summary: string; stars: number | null; table: string | null; assignee: string | null; createdAt: string; dueAt: string; overdue: boolean; responseMinutes: number | null; escalatedAt?: string | null; escalatedTo?: string | null }
 interface List { counts: Record<string, number>; responseHours: number; criticalHours?: number; model?: string; items: Row[] }
 interface Attachment { id: string; mimeType: string; sizeBytes: number; uploadedBy: string | null; createdAt: string }
 interface Detail extends Omit<Row, 'responseMinutes'> { explanation: string | null; satisfied: boolean | null; contact: string | null; consent: string; assigneeId: string | null; firstResponseAt: string | null; closedAt: string | null;
+  /** Müşteri uygulamasından gelen öneri; üye silindiyse yanıt gönderilemez. */
+  memberName?: string | null; canReplyInApp?: boolean;
   branchName?: string; businessName?: string; model?: string; attachments?: Attachment[];
   events: { id: string; kind: string; note: string | null; data: Record<string, unknown> | null; actor: string | null; createdAt: string }[] }
-interface EscalatedRow { id: string; branchId: string; branch: string; number: number; source: string; category: string; critical: boolean; status: string; summary: string; createdAt: string; dueAt: string; escalatedAt: string; escalatedTo: string | null }
+interface EscalatedRow { id: string; branchId: string; branch: string; number: number; source: string; fromApp?: boolean; category: string; critical: boolean; status: string; summary: string; createdAt: string; dueAt: string; escalatedAt: string; escalatedTo: string | null }
 interface Escalated { model: string; hq: boolean; items: EscalatedRow[] }
 
+/** Uygulamadan gelen önerinin `source` alanı eski ekranlar için "Diğer" gelir. */
+const sourceText = (r: { source: string; fromApp?: boolean }) => r.fromApp ? translate('Uygulama önerisi') : translate(sources[r.source]);
 const when = (v?: string | null) => v ? new Date(v).toLocaleString(currentLocale(), { dateStyle: 'short', timeStyle: 'short' }) : '—';
 function left(due: string) {
   const min = Math.round((new Date(due).getTime() - Date.now()) / 60000);
@@ -100,7 +104,7 @@ function Complaints({ branchId }: BranchProps) {
             </Stack>
             <Typography sx={{ mt: 1, overflowWrap: 'anywhere' }}>{r.summary}</Typography>
             <Typography variant="caption" color="text.secondary">
-              {translate(sources[r.source])}{r.table ? ' · ' + translate('Masa {masa}', { masa: r.table }) : ''}{r.stars ? ` · ${r.stars}/5` : ''} · {when(r.createdAt)}
+              {sourceText(r)}{r.table ? ' · ' + translate('Masa {masa}', { masa: r.table }) : ''}{r.stars ? ` · ${r.stars}/5` : ''} · {when(r.createdAt)}
               {r.status === 'NEW' ? ' · ' + left(r.dueAt) : r.responseMinutes != null ? translate(' · İlk açıklama {dk} dk', { dk: r.responseMinutes }) : ''}{r.assignee ? ' · ' + r.assignee : ''}
             </Typography>
           </CardContent>
@@ -156,10 +160,11 @@ function ComplaintDetail({ branchId, id, close }: { branchId: string; id: string
   const [contact, setContact] = useState('');
   const [consent, setConsent] = useState('EXPLICIT_CONSENT');
   const d = q.data;
-  const act = (body: Record<string, unknown>, success: string) => save.run(async a => {
+  const act = (body: Record<string, unknown>, success: string | ((saved: { notified?: boolean }) => string)) => save.run(async a => {
     const withTemplate = templateId && typeof body.note === 'string' && body.note ? { ...body, templateId } : body;
-    await a.post('/pos/complaints/' + branchId + '/' + id + '/action', withTemplate);
+    const saved = await a.post<{ notified?: boolean }>('/pos/complaints/' + branchId + '/' + id + '/action', withTemplate);
     setNote(''); setTemplateId('');
+    return saved;
   }, success);
   if (!d) return <Card variant="outlined"><CardContent>{q.error ? <ErrorAlert error={q.error} /> : <Loading />}</CardContent></Card>;
   const open = d.status !== 'CLOSED';
@@ -193,7 +198,7 @@ function ComplaintDetail({ branchId, id, close }: { branchId: string; id: string
         <Typography>{d.summary}</Typography>
         {canOpenNeed && <Box><Button component={RouterLink} to={needFromSourcePath('COMPLAINT', d.id, translate('Şikâyet #{no}: {ozet}', { no: d.number, ozet: d.summary.slice(0, 80) }))} size="small" variant="outlined">{translate('Eğitim ihtiyacı aç')}</Button></Box>}
         <Typography variant="body2" color="text.secondary">
-          {translate(sources[d.source])}{d.table ? ' · ' + translate('Masa {masa}', { masa: d.table }) : ''}{d.stars ? ` · ${d.stars}/5` : ''} · {translate(statuses[d.status])} · {when(d.createdAt)}
+          {sourceText(d)}{d.table ? ' · ' + translate('Masa {masa}', { masa: d.table }) : ''}{d.stars ? ` · ${d.stars}/5` : ''}{d.memberName ? ' · ' + d.memberName : ''} · {translate(statuses[d.status])} · {when(d.createdAt)}
           {d.satisfied != null && (d.satisfied ? translate(' · Müşteri memnun') : translate(' · Müşteri memnun değil'))}
         </Typography>
         {d.overdue && <Alert severity="warning">{translate('Şube açıklaması için verilen süre doldu. Önce sınıflandırıp açıklamayı yazın.')}</Alert>}
@@ -217,9 +222,10 @@ function ComplaintDetail({ branchId, id, close }: { branchId: string; id: string
             {choices.map(t => <MenuItem key={t.id} value={t.id}>{t.name}</MenuItem>)}
           </TextField>}
           <TextField multiline minRows={2} label={d.status === 'NEW' ? translate('Şube açıklaması') : d.status === 'IN_PROGRESS' ? translate('Müşteriye verilen yanıt ya da açıklama') : translate('Kapatma notu')}
-            value={note} onChange={e => { setNote(e.target.value); if (!e.target.value) setTemplateId(''); }} inputProps={{ maxLength: 2000 }} helperText={d.explanation ? translate('Kayıtlı açıklama: ') + d.explanation : translate('Ne olduğunu ve alınan önlemi yazın.')} />
+            value={note} onChange={e => { setNote(e.target.value); if (!e.target.value) setTemplateId(''); }} inputProps={{ maxLength: 2000 }} helperText={d.canReplyInApp ? translate('Üye yalnız "Üyeye uygulamadan yanıtla" ile gönderdiğiniz metni görür.') : d.explanation ? translate('Kayıtlı açıklama: ') + d.explanation : translate('Ne olduğunu ve alınan önlemi yazın.')} />
           <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }} useFlexGap>
-            <Button variant={d.status === 'NEW' ? 'contained' : 'text'} disabled={save.busy || !note.trim() || d.category === 'UNCLASSIFIED'} onClick={() => act({ action: 'EXPLAIN', note }, translate('Açıklama kaydedildi.'))}>{translate('Açıklamayı kaydet')}</Button>
+            {d.canReplyInApp && <Button variant="contained" disabled={save.busy || !note.trim()} onClick={() => act({ action: 'REPLY', channel: 'APP', note }, r => r.notified ? translate('Yanıt üyenin telefonuna gönderildi.') : translate('Yanıt kaydedildi; üyenin bildirimi kapalı, uygulamada görecek.'))}>{translate('Üyeye uygulamadan yanıtla')}</Button>}
+            <Button variant={d.status === 'NEW' && !d.canReplyInApp ? 'contained' : 'text'} disabled={save.busy || !note.trim() || d.category === 'UNCLASSIFIED'} onClick={() => act({ action: 'EXPLAIN', note }, translate('Açıklama kaydedildi.'))}>{translate('Açıklamayı kaydet')}</Button>
             {d.status === 'IN_PROGRESS' && <>
               <TextField select size="small" label={translate('Müşteriye nasıl dönüldü')} value={channel} onChange={e => setChannel(e.target.value)} sx={{ minWidth: 220 }}>
                 {Object.entries(channels).map(([k, v]) => <MenuItem key={k} value={k} disabled={!d.contact && !['IN_PERSON', 'NO_CONTACT'].includes(k)}>{translate(v)}</MenuItem>)}
@@ -272,6 +278,7 @@ function ComplaintDetail({ branchId, id, close }: { branchId: string; id: string
             <Typography variant="body2"><strong>{e.kind === 'ESCALATED' ? escalatedLabel(String(e.data?.to ?? ''), single) : kinds[e.kind] ? translate(kinds[e.kind]) : e.kind}</strong> · {when(e.createdAt)} · {e.actor ?? (e.kind === 'OPENED' || e.kind === 'ESCALATED' ? translate('Sistem') : '—')}
               {e.kind === 'CLASSIFIED' && e.data?.to ? ' · ' + translate(categories[String(e.data.to)]) : ''}
               {e.kind === 'REPLIED' && e.data?.channel ? ' · ' + translate(channels[String(e.data.channel)]) : ''}
+              {e.kind === 'REPLIED' && e.data?.toApp ? ' · ' + translate('Uygulamadan yanıtlandı') : ''}
               {e.kind === 'CLOSED' && e.data?.satisfied != null ? (e.data.satisfied ? translate(' · Memnun') : translate(' · Memnun değil')) : ''}
               {e.kind === 'EXPLAINED' && e.data?.late ? translate(' · Süre aşımıyla') : ''}
               {e.kind === 'ASSIGNED' && e.data?.automatic ? translate(' · Varsayılan görevli: {kisi}', { kisi: String(e.data.assignee ?? '') }) : ''}
