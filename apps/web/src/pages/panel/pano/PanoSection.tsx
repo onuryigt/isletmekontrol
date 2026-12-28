@@ -111,22 +111,67 @@ function ChangeCell({ pct, good }: { pct: number | null; good: 'up' | 'down' }) 
   );
 }
 
-function SalesCards({ d, freshness }: { d: PanoPeriod; freshness?: PanoFreshness }) {
+/** Dönemle değişmez: başlıkta dönem adı yazılmaz. */
+function OpenNowTile({ open }: { open: NonNullable<PanoPeriod['openNow']> }) {
+  return <StatTile label={translate('Şu an açık masa')} value={open.tables.toLocaleString(currentLocale())} note={translate('Açık adisyon: {n}', { n: open.tickets })} />;
+}
+
+/** Dönemin saatlere dağılımı; tek günde günün kendi saatlik grafiği vardır. */
+function HoursCard({ d, branchId }: { d: PanoPeriod; branchId?: string }) {
+  const hours = d.sales?.hourly;
+  if (!hours?.some((h) => h.net !== 0 || h.receipts > 0)) return null;
+  const label = (h: number) => `${String(h).padStart(2, '0')}:00`;
+  const top = hours.reduce((a, b) => (b.net > a.net ? b : a));
+  const qs = new URLSearchParams({ bucket: 'hour', from: d.period.from, to: d.period.to, ...(branchId ? { branchId } : {}) });
+  return (
+    <Grid size={{ xs: 12 }}>
+      <SectionCard
+        title={translate('Saatlere göre net satış')}
+        subtitle={translate('En yoğun saat · {saat}', { saat: label(top.hour) })}
+        action={
+          <Link component={RouterLink} to={`/panel/satis-raporlari/matrix?${qs}`} variant="body2" sx={{ fontWeight: 500 }}>
+            {translate('Saatlik raporu aç')}
+          </Link>
+        }
+      >
+        <BarChart
+          title={translate('Saatlere göre net satış')}
+          axis={(v) => fmtMoneyWhole(v, d.currency)}
+          points={hours.map((h) => ({
+            key: String(h.hour),
+            label: String(h.hour),
+            value: Math.max(0, h.net),
+            title: `${label(h.hour)}–${label((h.hour + 1) % 24)}`,
+            detail: `${fmtMoneyWhole(h.net, d.currency)} · ${translate('{n} fiş', { n: h.receipts })} · ${translate('önceki dönem: {tutar}', { tutar: fmtMoneyWhole(h.previousNet, d.currency) })}`,
+          }))}
+        />
+      </SectionCard>
+    </Grid>
+  );
+}
+
+function SalesCards({ d, freshness, branchId }: { d: PanoPeriod; freshness?: PanoFreshness; branchId?: string }) {
   const signals = indexSignals(freshness);
   const s = d.sales!;
   const t = s.total;
+  const side = d.openNow ? { md: 4, lg: 2 } : { md: 3 };
   const note = translate('önceki döneme göre ({comparisonNote})', { comparisonNote: comparisonNote(d) });
   return (
     <>
-      <Grid size={{ xs: 12, md: 6 }}>
+      <Grid size={{ xs: 12, md: d.openNow ? 12 : 6, lg: 6 }}>
         <StatTile size="lg" label={translate('Net satış · {label}', { label: d.period.label })} value={fmtMoneyWhole(t.net, d.currency)} change={fmtChange(t.changePct)} trend={t.changePct === null ? 'neutral' : t.changePct >= 0 ? 'good' : 'bad'} note={note} />
       </Grid>
-      <Grid size={{ xs: 6, md: 3 }}>
+      <Grid size={{ xs: 6, ...side }}>
         <StatTile label={translate('Fiş')} value={t.receipts.toLocaleString(currentLocale())} />
       </Grid>
-      <Grid size={{ xs: 6, md: 3 }}>
+      <Grid size={{ xs: 6, ...side }}>
         <StatTile label={translate('Sepet ortalaması')} value={fmtMoneyWhole(t.avgBasket, d.currency)} />
       </Grid>
+      {d.openNow && (
+        <Grid size={{ xs: 12, ...side }}>
+          <OpenNowTile open={d.openNow} />
+        </Grid>
+      )}
       {s.daily.length > 1 && (
         <Grid size={{ xs: 12 }}>
           <SectionCard title={translate('Günlere göre net satış')} subtitle={`${fmtDate(d.period.from)} – ${fmtDate(d.period.to)}`}>
@@ -144,6 +189,7 @@ function SalesCards({ d, freshness }: { d: PanoPeriod; freshness?: PanoFreshness
           </SectionCard>
         </Grid>
       )}
+      {s.daily.length > 1 && <HoursCard d={d} branchId={branchId} />}
       {s.branches.length > 1 && (
         <Grid size={{ xs: 12, md: 6 }}>
           <SectionCard title={translate('Şubelere göre satış')} padding={2}>
@@ -505,7 +551,12 @@ function PeriodContent() {
             </SectionCard>
           </Grid>
         )}
-        {d?.sales && <SalesCards d={d} freshness={salesOn && !signals.error ? signals.data ?? undefined : undefined} />}
+        {d && !d.sales && d.openNow && (
+          <Grid size={{ xs: 12, sm: 6, md: 4 }}>
+            <OpenNowTile open={d.openNow} />
+          </Grid>
+        )}
+        {d?.sales && <SalesCards branchId={branchId} d={d} freshness={salesOn && !signals.error ? signals.data ?? undefined : undefined} />}
         {d?.sales && salesOn && <PanoBreakdowns range={{ from: d.period.from, to: d.period.to, branchId }} compare={{ from: d.period.previous.from, to: d.period.previous.to, complete: !d.period.includesToday }} />}
         {mixedLabor && d && (
           <Grid size={{ xs: 12 }}>

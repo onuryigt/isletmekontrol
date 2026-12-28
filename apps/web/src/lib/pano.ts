@@ -71,7 +71,11 @@ export interface PanoPeriod extends OverviewCurrency {
     total: { net: number; previousNet: number; changePct: number | null; receipts: number; avgBasket: number };
     branches: PanoBranchSales[];
     daily: { day: string; net: number; previousDay: string | null; previousNet: number | null }[];
+    /** Günün saatine göre 24 satır; iadesi çok saatte `net` eksi olabilir. */
+    hourly?: { hour: number; net: number; receipts: number; previousNet: number }[];
   } | null;
+  /** Seçilen dönemden bağımsız, şu an. */
+  openNow?: { tables: number; tickets: number } | null;
   labor: {
     total: { cost: number; previousCost: number; minutes: number; changePct: number | null; ratio: number | null; previousRatio: number | null };
     branches: PanoLaborBranch[];

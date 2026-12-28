@@ -141,6 +141,16 @@ export function attentionText(item: AttentionItem, now = new Date()): AttentionT
       return { text: t('Çekmece satışsız {n} kez açıldı', { n: num(d.count) }), action: t('Kasa geçmişine bak') };
     case 'POS_TREAT_RATE':
       return { text: t('İkram oranı %{oran} oldu', { oran: num(d.ratio).toFixed(1) }), action: t('İkramları incele') };
+    case 'SALE_CANCELLED':
+      return { text: t('İncelenmemiş iptal fişi: {n}', { n: num(d.count) }), action: t('İptalleri incele') };
+    case 'RECIPE_UNIT': {
+      const count = num(d.count);
+      const name = str(d.recipeName) ?? '';
+      return {
+        text: count > 1 ? t('{n} reçetede birim yanlış, ilki {recete}; stok yanlış düşüyor', { n: count, recete: name }) : t('{recete} reçetesinde birim yanlış; stok yanlış düşüyor', { recete: name }),
+        action: t('Reçeteleri aç'),
+      };
+    }
     case 'POS_CASH_DIFF':
       return { text: t('Kapanışta ödeme yöntemi veya tutar farkı var'), action: t('Kasa farkına bak') };
     case 'POS_STALE': {

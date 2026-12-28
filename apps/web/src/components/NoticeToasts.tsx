@@ -47,7 +47,6 @@ export function NoticeToasts({ items, target, onOpen, onClose, onExpire }: { ite
   return (
     <Portal>
       <Box
-        role="status"
         aria-live="polite"
         sx={{ position: 'fixed', top: 72, insetInlineEnd: 16, width: 'min(380px, calc(100vw - 32px))', display: 'grid', gap: 1, zIndex: (th) => th.zIndex.snackbar, pointerEvents: 'none' }}
       >
