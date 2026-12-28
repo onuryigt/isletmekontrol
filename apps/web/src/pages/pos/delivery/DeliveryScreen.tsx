@@ -1,5 +1,6 @@
 import { ApiError } from '../../../api/client';
 import { CourierShifts } from './CourierShifts';
+import { useLanguage } from '../terminalLanguage';
 import { RegisterInput } from '../RegisterInput';
 import { NoteKeyboard } from '../NoteKeyboard';
 import { FiscalBoundary, FiscalTools } from '../FiscalTools';
@@ -194,6 +195,64 @@ function Decision({ o, b, api, refresh, onFatal }: { o: Order; b: Board; refresh
   </>;
 }
 
+function PrepTime({ platform, label, minutes, options, api, readLatest, onFatal }: Props & {
+  platform: string; label: string; minutes: number; options: number[];
+  readLatest(): Promise<Board | undefined>;
+}) {
+  const { t: tr } = useLanguage();
+  const [selected, select] = useState<number>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const sending = useRef(false);
+  const title = label + ' · ' + tr('Hazırlama süresi', 'Preparation time');
+  const duration = (n: number) => tr('{n} dk', '{n} min').replace('{n}', String(n));
+  const choices = [...new Set(options.filter(n => Number.isSafeInteger(n) && n > 0))];
+  if (!choices.length) return null;
+  async function save() {
+    if (sending.current || selected === undefined || selected === minutes || !choices.includes(selected)) return;
+    sending.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      let issue = '';
+      try {
+        await api.delivery.post('/prep-time', { platform, minutes: selected });
+      } catch (e) {
+        if (onFatal(e)) return;
+        issue = errorText(e);
+      }
+      // Yanıt kaybolmuş olabilir. Yazmayı yinelemeden güncel şube ayarını oku.
+      const board = await readLatest();
+      if (board?.platforms.find(p => p.platform === platform)?.minutes === selected) select(undefined);
+      else setError(issue || tr('Kayıt doğrulanamadı.', 'Could not verify the record.'));
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
+  }
+  return <>
+    <button type="button" aria-label={title + ' · ' + duration(minutes)} aria-haspopup="dialog"
+      onClick={() => { setError(''); select(minutes); }}>{duration(minutes)}</button>
+    {selected !== undefined && <Dialog open fullWidth maxWidth="xs" aria-label={title} onClose={busy ? undefined : () => select(undefined)}>
+      <DialogTitle>{title}</DialogTitle>
+      <DialogContent>
+        <p>{tr('Daha önce onaylanan siparişlerin süresi değişmez.', 'Already confirmed orders keep their preparation time.')}</p>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {choices.map(n => <Button key={n} disabled={busy} aria-pressed={n === selected}
+            variant={n === selected ? 'contained' : 'outlined'} sx={{ flex: '1 0 72px', minHeight: 48 }}
+            onClick={() => { select(n); setError(''); }}>{duration(n)}</Button>)}
+        </div>
+        {error && <p role="alert">{error}</p>}
+      </DialogContent>
+      <DialogActions>
+        <Button disabled={busy} onClick={() => select(undefined)} sx={{ minHeight: 48 }}>{tr('Vazgeç', 'Cancel')}</Button>
+        <Button variant="contained" disabled={busy || selected === minutes || !choices.includes(selected)}
+          onClick={save} sx={{ minHeight: 48 }}>{tr('Kaydet', 'Save')}</Button>
+      </DialogActions>
+    </Dialog>}
+  </>;
+}
+
 export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId, orderTypes }: Props & { orderTypes?: string[]; onLock: () => void; courier: boolean; membershipId: string }) {
   const ds = useDs();
   const register = useRegister();
@@ -235,8 +294,13 @@ export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId, or
             {b.demoSettings?.simulateCalls && <details className="delivery-call-test"><summary>Arama simülasyonu</summary><div className="row"><RegisterInput numeric label="Arayan numara" type="tel" autoComplete="off" value={phone} onValue={setPhone} aria-label="Arayan numara" placeholder="05xx…" /><button onClick={() => send('/incoming', { phone })}>Çağrı dene</button></div></details>}</>}
           {!b.bridgeMode && b.platforms.some(p => p.state === 'OPEN' && !carriers[p.platform]) && <button onClick={() => { setRemote(true); setForm(''); }}>Platform siparişi dene</button>}
         {b.platforms.some(p => p.state !== 'NONE') && <details className="delivery-connections"><summary>Sipariş kanalları <span>{b.platforms.filter(p => p.state === 'OPEN').length}/{b.platforms.filter(p => p.state !== 'NONE').length} açık</span></summary>
-        <nav aria-label="Platform bağlantıları">{b.platforms.filter(p => p.state !== 'NONE').map(p => <button key={p.platform} className={'dot ' + p.state} disabled={!b.canManage || p.state === 'NONE'} onClick={() => send('/switch', { platform: p.platform, enabled: p.state !== 'OPEN' })}>
-          {b.labels[p.platform]} · {p.state === 'OPEN' ? 'Açık' : p.state === 'CLOSED' ? 'Kapalı' : 'Kurulmadı'}</button>)}
+        <nav aria-label="Platform bağlantıları">{b.platforms.filter(p => p.state !== 'NONE').map(p => <div className="row" key={p.platform}>
+          <button className={'dot ' + p.state} disabled={!b.canManage || p.state === 'NONE'} onClick={() => send('/switch', { platform: p.platform, enabled: p.state !== 'OPEN' })}>
+          {b.labels[p.platform]} · {p.state === 'OPEN' ? 'Açık' : p.state === 'CLOSED' ? 'Kapalı' : 'Kurulmadı'}</button>
+          {b.canManage && Array.isArray(b.prepMinutes) && typeof p.minutes === 'number' && p.minutes > 0 && !carriers[p.platform] &&
+            <PrepTime key={p.minutes} platform={p.platform} label={b.labels[p.platform] ?? p.platform} minutes={p.minutes}
+              options={b.prepMinutes} api={api} readLatest={readLatest} onFatal={onFatal} />}
+        </div>)}
 
         </nav></details>}
           {b.branch.assign && <button aria-pressed={shifts} onClick={() => showShifts(!shifts)}>Kurye hesabı</button>}
