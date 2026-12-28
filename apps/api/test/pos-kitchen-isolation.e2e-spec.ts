@@ -168,6 +168,51 @@ describe('POS-6 hesap sınırı ve deneme çıktıları', () => {
     expect(await jobs(enabled)).toHaveLength(0);
   });
 
+  it('ödeme fişi: otomatik fiş varsa ikinciyi eklemez, yoksa aynı ödeme için bir kez ekler', async () => {
+    const businessId = first.A.businessId;
+    await first.printer('Ödeme fişi', { isDefault: true });
+    const cash = (await first.admin().post('/pos/payment-methods').send({ businessId, kind: 'CASH', name: 'Düğme nakit' }).expect(201)).body.id;
+    const receipts = async (id: string) => (await printJobs(env.db, id)).filter(j => j.kind === 'RECEIPT');
+    const pay = async (over = {}) => {
+      const t = await first.ticket(first.M(), [menuItemId], { save: false });
+      return (await first.cmd(first.M(), t, { type: 'PAY', paymentMethodId: cash, ...over })).ticket;
+    };
+    const ask = (t: { id: string }, paymentId: string, status = 200, who = first.M()) => who.post('/pos/print/requests')
+      .send({ kind: 'PAYMENT_RECEIPT', ticketId: t.id, paymentId, clientRequestId: randomUUID() }).expect(status);
+
+    await first.printSettings({ printOnCloseQuick: true });
+    const auto = await pay();
+    const [job] = await receipts(auto.id);
+    const seen = (await ask(auto, auto.payments[0].id)).body;
+    expect(seen).toMatchObject({ duplicate: true, jobs: [{ id: job.id }] });
+    expect(await receipts(auto.id)).toHaveLength(1);
+
+    await first.printSettings({ printOnCloseQuick: false });
+    const manual = await pay();
+    const paymentId = manual.payments[0].id;
+    expect(await receipts(manual.id)).toHaveLength(0);
+    // Yanıtı kopan düğme her denemede yeni istek kimliği verse de fiş tek kalır.
+    const answers = (await Promise.all([1, 2, 3].map(() => ask(manual, paymentId)))).map(r => r.body);
+    expect(new Set(answers.map(a => a.jobs[0].id)).size).toBe(1);
+    expect(answers.filter(a => !a.duplicate)).toHaveLength(1);
+    expect(await receipts(manual.id)).toHaveLength(1);
+
+    // Kısmi tahsilatın fişi, sonraki kapanışın fişinin yerine geçmez.
+    await first.printSettings({ printOnCloseQuick: true });
+    let split = await pay({ mode: 'AMOUNT', amount: 500 });
+    expect((await ask(split, split.payments[0].id)).body.duplicate).toBe(false);
+    split = (await first.cmd(first.M(), split, { type: 'PAY', paymentMethodId: cash })).ticket;
+    expect(await receipts(split.id)).toHaveLength(2);
+    expect((await ask(split, split.payments[1].id)).body.duplicate).toBe(true);
+    expect((await ask(split, split.payments[0].id)).body.duplicate).toBe(true);
+    expect(await receipts(split.id)).toHaveLength(2);
+
+    expect((await ask(manual, auto.payments[0].id, 400)).body.code).toBe('POS_RECEIPT_PAYMENT_REQUIRED');
+    expect((await ask(manual, randomUUID(), 400)).body.code).toBe('POS_RECEIPT_PAYMENT_REQUIRED');
+    expect((await ask(manual, paymentId, 404, other.M())).body.code).toBe('POS_TICKET_NOT_FOUND');
+    await first.printSettings({ printOnCloseQuick: false });
+  });
+
   it('etiket fiyat geçmişi kuyruğa değil tüm baskı onaylarına bağlıdır', async () => {
     const id = await first.item({ name: 'Baskı onayı', price: 5300 });
     const printerId = await first.printer('Çevrimdışı etiket', { deviceType: 'LABEL', connection: 'NETWORK', host: '192.0.2.7' });
