@@ -50,7 +50,9 @@ it('satış saati geçince açık kalan karttan kesintide bile sipariş yazılma
   vi.setSystemTime(new Date('2026-12-28T23:00:00Z'));
   fireEvent.click(tea);
   await screen.findByText(/Çay · Satış saati dışında/);
+  expect(spy).not.toHaveBeenCalled();
   act(() => { window.dispatchEvent(new Event('offline')); });
+  await indicator(/^Bağlantı: Çevrimdışı/);
   scanBarcode('1112223334');
   await screen.findByText(/Barkodun satış saatini/);
   expect(spy).not.toHaveBeenCalled();
