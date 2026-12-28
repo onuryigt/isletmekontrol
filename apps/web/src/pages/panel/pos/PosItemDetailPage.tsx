@@ -57,6 +57,7 @@ import { useAccess, useSession } from '../../../lib/session';
 import { StockLinkDialog } from './StockLinkDialog';
 import { useArchiveConfirm } from './CatalogSettings';
 import { STOCK2_INVALIDATE, STOCK2_PATHS, useRecipe } from '../../../lib/stock2';
+import { RecipeNutritionBox } from '../stock/Nutrition';
 import { RecipeDialog, type RecipeTarget } from '../stock/RecipesPage';
 import { allergenText, BarcodesField, barcodeTaken, courseInheritance, ItemImageField, ScheduledPrices } from './CatalogExtras';
 import { useArchiveUndo } from './CatalogD1b';
@@ -66,6 +67,7 @@ import { type BranchDailyLimit, groupBody, inGroup, limitSummary, parseLimit, us
 import { REPORTS_PATH, useReportGroups } from '../../../lib/salesReports';
 import { OptionGroupLinks, SetSlotLinks, type SlotLink } from './ItemLinks';
 import { BranchPricesDialog, ItemDialog } from './PosCatalogPage';
+import { fieldText } from '../../../lib/itemInfo';
 import { ancestors } from '../../../lib/menuTree';
 import { t } from '../../../i18n';
 
@@ -270,6 +272,8 @@ export function MenuInfoCard({ menu, item, canEdit, onEdit }: { menu: MenuAdmin;
       {line(t('Açıklama'), item.description || t('Yok'))}
       {line(t('Açıklama (diğer diller)'), Object.entries(item.descriptionI18n ?? {}).map(([l, n]) => `${l}: ${n}`).join(', ') || t('Yok'))}
       {line(t('Alerjenler'), allergenText(item.allergens) || t('Belirtilmedi'))}
+      {!!menu.tags?.length && line(t('Etiketler'), menu.tags.filter((x) => item.tagIds?.includes(x.id)).map((x) => x.name).join(', ') || t('Yok'))}
+      {(menu.itemFields ?? []).filter((f) => item.fields?.[f.id]).map((f) => <Box key={f.id}>{line(f.name, fieldText(f.kind, item.fields![f.id]))}</Box>)}
       {line(t('Kalori'), item.calories != null ? `${fmtNumber(item.calories)} kcal` : t('Belirtilmedi'))}
     </SectionCard>
   );
@@ -554,6 +558,7 @@ export function RecipeCard({ businessId, item, canEdit }: { businessId: string; 
               {t('Birim maliyet ayrıntısı')}
             </Link>
           </Typography>
+          {recipe.data?.nutrition && <RecipeNutritionBox data={recipe.data.nutrition} canEdit={canEdit && !item.archived} />}
         </>
       )}
       {target && <RecipeDialog target={{ ...target, catalog: true }} businessId={businessId} onClose={close} />}

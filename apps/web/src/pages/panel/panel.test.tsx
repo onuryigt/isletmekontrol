@@ -69,6 +69,8 @@ describe('yönetim paneli', () => {
     expect(validateBranch({ ...base, latitude: '40.9' }).longitude).toBeDefined();
     expect(validateBranch({ ...base, latitude: '95', longitude: '29' }).latitude).toBeDefined();
     expect(validateBranch({ ...base, geofenceRadiusM: '5' }).geofenceRadiusM).toBeDefined();
+    expect(branchBody(base, true)).not.toHaveProperty('city');
+    expect(branchBody({ ...base, city: ' İzmir ', district: '' }, true)).toMatchObject({ city: 'İzmir', district: null });
     expect(branchBody({ ...base, latitude: '40.98', longitude: '29.03' }, false)).toMatchObject({ businessId: 'b', latitude: 40.98, longitude: 29.03, geofenceRadiusM: 100 });
   });
 

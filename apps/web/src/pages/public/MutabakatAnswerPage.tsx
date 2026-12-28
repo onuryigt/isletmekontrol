@@ -11,6 +11,7 @@ import { useParams } from 'react-router-dom';
 import { errorText, Loading } from '../../components/common';
 import { saveBlob } from '../../lib/download';
 import { fmtDate, fmtMoney } from '../../lib/format';
+import { readKurus } from '../../lib/numberInput';
 import { useSession } from '../../lib/session';
 import { AuthShell } from '../auth/AuthShell';
 import { t as translate } from '../../i18n';
@@ -39,13 +40,6 @@ function sentence(l: PublicLetter) {
   return translate('{businessName} kayıtlarına göre aradaki bakiye sıfır.', { businessName: l.businessName });
 }
 
-/** "1.234,56" → kuruş; geçersizse null. */
-function kurus(v: string): number | null {
-  const t = v.trim().replace(/\s/g, '').replace(/\./g, '').replace(',', '.');
-  if (!/^-?\d+(\.\d{1,2})?$/.test(t)) return null;
-  return Math.round(Number(t) * 100);
-}
-
 export function MutabakatAnswerPage() {
   const { token = '' } = useParams();
   const { api } = useSession();
@@ -66,7 +60,7 @@ export function MutabakatAnswerPage() {
     },
   });
   const l = q.data;
-  const parsed = kurus(amount);
+  const parsed = readKurus(amount);
   // Cari kendi gözünden yazar: "firmaya borcumuz" artı bakiyedir (firmanın alacağı).
   const reported = parsed === null ? null : direction === 'OWE' ? Math.abs(parsed) : -Math.abs(parsed);
   const invalid = name.trim().length < 2 || (response === 'DISAGREED' && reported === null);

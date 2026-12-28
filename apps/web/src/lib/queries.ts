@@ -78,7 +78,7 @@ export function useAccountQuery<T>(name: string, path: string, enabled = true, e
  * satırlar yerinde kalır (liste boşalıp dolmaz). Hesap değişmişse önceki
  * hesabın verisi gösterilmez.
  */
-function useAccountListQuery<T>(name: string, path: string, enabled = true) {
+export function useAccountListQuery<T>(name: string, path: string, enabled = true) {
   const { api, accountId } = useSession();
   return useQuery<T>({
     queryKey: [name, accountId, path],
@@ -211,7 +211,7 @@ export const useSaleAlertSettings = (enabled = true) => useAccountQuery<SaleAler
 /** İnceleme kaydedilince ya da geri alınınca yenilenecek listeler. */
 export const SALE_REVIEW_INVALIDATE = ['sales-list', 'sale-detail', 'sale-alerts', 'sale-alert-summary'];
 /** Şube kuralı değişince hangi fişin şüpheli sayıldığı da değişir. */
-export const SALE_RULES_INVALIDATE = [...SALE_REVIEW_INVALIDATE, 'sale-alert-settings', 'sale-discounts'];
+export const SALE_RULES_INVALIDATE = [...SALE_REVIEW_INVALIDATE, 'sale-alert-settings', 'sale-alert-recipients', 'sale-discounts'];
 // Belge ve sözleşme onayı (45. aşama).
 export const ACK_INVALIDATE = ['ack-documents', 'ack-document', 'ack-records', 'ack-options'];
 export const MY_ACK_INVALIDATE = ['ack-mine', 'ack-mine-detail', 'notifications', 'notifications-count'];
@@ -237,6 +237,8 @@ export interface ShiftCheckInput {
   startsAt: string;
   endsAt: string;
   exceptShiftId?: string;
+  /** Seçilirse istasyon dışı uyarısı da önceden görünür. */
+  stationId?: string;
 }
 
 /**

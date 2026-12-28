@@ -22,7 +22,7 @@ export function missingText(missing: string[], show = 3): string | null {
 /** Kasadan çıkan paraların toplamı (TL); geçersiz satırlar sayılmaz. */
 export function cashOutTotal(d: EntryDraft | undefined): number {
   return (d?.cashOuts ?? []).reduce((a, c) => {
-    const n = parseNumber(c.amount);
+    const n = parseNumber(c.amount, 'CASH');
     return n !== null && !Number.isNaN(n) && n > 0 ? a + n : a;
   }, 0);
 }

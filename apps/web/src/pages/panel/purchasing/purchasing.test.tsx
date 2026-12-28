@@ -1,3 +1,4 @@
+import { purchasePriceInput, receiptPrice } from './purchasePrice';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
@@ -219,6 +220,64 @@ describe('sipariş önerisi', () => {
 });
 
 describe('sipariş ayrıntısı', () => {
+  it('kuruşun altında sipariş fiyatını tam gösterir, değişmeyen fiyatı ezmez', async () => {
+    const user = userEvent.setup({ delay: null });
+    const precise = order({ lines: [{ ...order().lines[0], unitPrice: 0.000001 }] });
+    const { api } = renderApp(`${PATH}?sekme=siparisler&siparis=o-1`, {
+      ...signedIn,
+      routes: routes({ 'GET /purchasing/orders/o-1': precise, 'POST /purchasing/orders/o-1/receipts': { ...precise, receipt: { id: 'r-1', stockEntryId: 'e-1', stockSkipped: false } } }),
+    });
+    const dialog = await screen.findByRole('dialog', { name: 'Sipariş S-00001' });
+    expect(await within(dialog).findByRole('table', { name: 'Sipariş satırları' })).toHaveTextContent('0,00000001');
+    await user.click(within(dialog).getByRole('button', { name: 'Teslim al' }));
+    const recv = await screen.findByRole('dialog', { name: 'Teslim al: S-00001' });
+    expect(within(recv).getByLabelText('Süt birim fiyat')).toHaveValue('0,00000001');
+    await user.click(within(recv).getByRole('button', { name: 'Teslimi kaydet' }));
+    await waitFor(() => expect(api.find('POST', '/purchasing/orders/o-1/receipts')).toHaveLength(1));
+    expect(api.find('POST', '/purchasing/orders/o-1/receipts')[0].body).toMatchObject({ lines: [{ unitPrice: null }] });
+  });
+
+  it.each([
+    [0.4, '0,00', 0], [0.4, '', null], [1.2, '0.012', null], [1.2, '0,0120', null],
+    [1.2, '0,013', undefined], [1.2, '1.500', undefined], [1.2, '1 2', undefined],
+  ] as const)('teslimde %s kuruş için "%s" girilince birim fiyat %s', async (original, text, expected) => {
+    const user = userEvent.setup({ delay: null });
+    const precise = order({ lines: [{ ...order().lines[0], unitPrice: original }] });
+    const path = '/purchasing/orders/o-1/receipts';
+    const { api } = renderApp(`${PATH}?sekme=siparisler&siparis=o-1`, {
+      ...signedIn,
+      routes: routes({ 'GET /purchasing/orders/o-1': precise, ['POST ' + path]: { ...precise, receipt: { id: 'r-1', stockEntryId: 'e-1', stockSkipped: false } } }),
+    });
+    const detail = await screen.findByRole('dialog', { name: 'Sipariş S-00001' });
+    await user.click(await within(detail).findByRole('button', { name: 'Teslim al' }));
+    const recv = within(await screen.findByRole('dialog', { name: 'Teslim al: S-00001' }));
+    const price = recv.getByLabelText('Süt birim fiyat');
+    await user.clear(price);
+    if (text) await user.type(price, text);
+    await user.click(recv.getByRole('button', { name: 'Teslimi kaydet' }));
+    if (expected === undefined) {
+      expect(recv.getByText('TL fiyatını en fazla iki ondalık hane ile girin.')).toBeVisible();
+      expect(await recv.findByText(/fiyat geçersiz/)).toBeVisible();
+      expect(api.find('POST', path)).toHaveLength(0);
+    } else {
+      await waitFor(() => expect(api.find('POST', path)).toHaveLength(1));
+      expect(api.find('POST', path)[0].body).toMatchObject({ lines: [{ unitPrice: expected }] });
+    }
+  });
+
+  it('özellikle sıfır girilirse küsuratı korumaz, desteklenmeyen fiyatı yuvarlamaz', () => {
+    expect(purchasePriceInput(1.2)).toBe('0,012');
+    expect(receiptPrice(0.4, '0,00')).toBe(0);
+    expect(receiptPrice(1.2, '0,01')).toBe(1);
+    expect(receiptPrice(1.2, '0,013')).toBeUndefined();
+    expect(receiptPrice(1.2, '0,012')).toBeNull();
+    expect(receiptPrice(null, '0,00')).toBeNull();
+    expect(receiptPrice(0.4, '1.250,40')).toBe(125040);
+    expect(receiptPrice(0.4, '1\n2')).toBeUndefined();
+    expect(receiptPrice(0.4, '0.125,50')).toBeUndefined();
+    expect(receiptPrice(0.4, '999999999999999.99')).toBeUndefined();
+  });
+
   it('teslim al penceresi her satırda kalan miktarla açılır', async () => {
     const user = userEvent.setup({ delay: null });
     const { api } = renderApp(`${PATH}?sekme=siparisler&siparis=o-1`, {
@@ -259,6 +318,98 @@ describe('sipariş ayrıntısı', () => {
     expect(api.find('POST', '/purchasing/orders/o-1/receipts')).toHaveLength(1);
   });
 
+  it.each([
+    { code: 'PRICE_DEVIATION', name: 'Fiyat sapması', field: 'Süt birim fiyat', input: '123,45', expected: { unitPrice: 12345 } },
+    { code: 'QUANTITY_DEVIATION', name: 'Fazla teslim', field: 'Süt alınan miktar', input: '8', expected: { quantity: 8 } },
+  ])('bekleyen ilk teslimin $name uyarısı sonradan yazılan değeri onaylatmaz', async ({ code, name, field, input, expected }) => {
+    const user = userEvent.setup({ delay: null });
+    let answer!: () => void;
+    const delayed = new Promise<void>(resolve => { answer = resolve; });
+    const path = '/purchasing/orders/o-1/receipts';
+    const { api } = renderApp(`${PATH}?sekme=siparisler&siparis=o-1`, {
+      ...signedIn,
+      routes: routes({
+        'GET /purchasing/orders/o-1': order(),
+        ['POST ' + path]: async () => {
+          await delayed;
+          return reply(409, { code, message: name, deviations: [] });
+        },
+      }),
+    });
+    const detail = await screen.findByRole('dialog', { name: 'Sipariş S-00001' });
+    await user.click(await within(detail).findByRole('button', { name: 'Teslim al' }));
+    const recv = within(await screen.findByRole('dialog', { name: 'Teslim al: S-00001' }));
+    const save = recv.getByRole('button', { name: 'Teslimi kaydet' });
+    const edit = recv.getByLabelText(field);
+    if (code === 'QUANTITY_DEVIATION') {
+      await user.clear(edit);
+      await user.type(edit, '7');
+    }
+    await user.click(save);
+    await waitFor(() => expect(api.find('POST', path)).toHaveLength(1));
+    await user.clear(edit);
+    await user.type(edit, input);
+    answer();
+    await waitFor(() => expect(save).toBeEnabled());
+    expect(recv.queryByRole('group', { name })).toBeNull();
+    await user.click(save);
+    await recv.findByRole('group', { name });
+    const second = api.find('POST', path)[1].body;
+    expect(second).toMatchObject({ lines: [expected] });
+    expect(second).not.toHaveProperty('confirmPriceDeviation');
+    expect(second).not.toHaveProperty('confirmQuantityDeviation');
+  });
+
+  it('fazla teslim ve fiyat farkı ayrı onaylanır, miktar değişince ikisi de sıfırlanır', async () => {
+    const user = userEvent.setup({ delay: null });
+    const path = '/purchasing/orders/o-1/receipts';
+    const { api } = renderApp(`${PATH}?sekme=siparisler&siparis=o-1`, {
+      ...signedIn,
+      routes: routes({
+        'GET /purchasing/orders/o-1': order(),
+        ['POST ' + path]: ({ body }: { body: { confirmPriceDeviation?: boolean; confirmQuantityDeviation?: boolean; lines: { quantity: number }[] } }) => {
+          const received = 4 + body.lines[0].quantity;
+          if (!body.confirmQuantityDeviation) return reply(409, {
+            code: 'QUANTITY_DEVIATION', message: 'Teslim sınırı aşıldı.',
+            deviations: [{ orderLineId: 'ol-1', name: 'Süt', unit: 'adet', ordered: 10, received, excess: received - 10, changePct: (received - 10) * 10, threshold: 5 }],
+          });
+          if (!body.confirmPriceDeviation) return reply(409, { code: 'PRICE_DEVIATION', message: 'Fiyat sapması var.', deviations: [] });
+          return { ...order({ status: 'RECEIVED' }), receipt: { stockSkipped: false } };
+        },
+      }),
+    });
+    const dialog = await screen.findByRole('dialog', { name: 'Sipariş S-00001' });
+    await user.click(await within(dialog).findByRole('button', { name: 'Teslim al' }));
+    const recv = within(await screen.findByRole('dialog', { name: 'Teslim al: S-00001' }));
+    const save = recv.getByRole('button', { name: 'Teslimi kaydet' });
+    const qty = recv.getByLabelText('Süt alınan miktar');
+    for (const amount of ['7', '8']) {
+      await user.clear(qty);
+      await user.type(qty, amount);
+      expect(recv.queryByRole('group', { name: 'Fazla teslim' })).toBeNull();
+      expect(recv.queryByRole('group', { name: 'Fiyat sapması' })).toBeNull();
+      await user.click(save);
+      const box = await recv.findByRole('group', { name: 'Fazla teslim' });
+      expect(box).toHaveTextContent('Süt');
+      expect(box).toHaveTextContent(amount === '7' ? '11 adet' : '12 adet');
+      expect(box).toHaveTextContent('%5');
+      expect(save).toBeDisabled();
+      const request = () => api.find('POST', path).at(-1)!.body;
+      expect(request()).not.toHaveProperty('confirmPriceDeviation');
+      expect(request()).not.toHaveProperty('confirmQuantityDeviation');
+      await user.click(within(box).getByRole('checkbox'));
+      await user.click(save);
+      const price = await recv.findByRole('group', { name: 'Fiyat sapması' });
+      expect(request()).toMatchObject({ confirmQuantityDeviation: true });
+      expect(request()).not.toHaveProperty('confirmPriceDeviation');
+      expect(save).toBeDisabled();
+      await user.click(within(price).getByRole('checkbox'));
+    }
+    await user.click(save);
+    expect(await screen.findByText(/depoya stok girişi yazıldı/)).toBeInTheDocument();
+    expect(api.find('POST', path).at(-1)!.body).toMatchObject({ confirmQuantityDeviation: true, confirmPriceDeviation: true, lines: [{ quantity: 8, receivedBefore: 4 }] });
+  });
+
   it('k4-muhasebe C6: teslimde fiyat son alıştan saparsa satırlar gösterilir, onay kutusuyla yeniden kaydedilir', async () => {
     const user = userEvent.setup({ delay: null });
     const message = '1 satırda fiyat son alış fiyatından %20 ya da daha fazla sapıyor; kontrol edip onaylayın.';
@@ -282,10 +433,20 @@ describe('sipariş ayrıntısı', () => {
     const save = within(recv).getByRole('button', { name: 'Teslimi kaydet' });
     expect(save).toBeDisabled();
     await user.click(within(box).getByRole('checkbox', { name: 'Fiyatlar doğru; sapmayı gördüm, teslimi kaydet' }));
+    const price = within(recv).getByLabelText('Süt birim fiyat');
+    await user.clear(price);
+    await user.type(price, '450,20');
+    expect(within(recv).queryByRole('group', { name: 'Fiyat sapması' })).toBeNull();
     await user.click(save);
-    await waitFor(() => expect(api.find('POST', '/purchasing/orders/o-1/receipts')).toHaveLength(2));
+    const next = await within(recv).findByRole('checkbox', { name: 'Fiyatlar doğru; sapmayı gördüm, teslimi kaydet' });
+    expect(next).not.toBeChecked();
+    expect(save).toBeDisabled();
+    expect(api.find('POST', '/purchasing/orders/o-1/receipts')[1].body).not.toHaveProperty('confirmPriceDeviation');
+    await user.click(next);
+    await user.click(save);
+    await waitFor(() => expect(api.find('POST', '/purchasing/orders/o-1/receipts')).toHaveLength(3));
     expect(api.find('POST', '/purchasing/orders/o-1/receipts')[0].body).not.toHaveProperty('confirmPriceDeviation');
-    expect(api.find('POST', '/purchasing/orders/o-1/receipts')[1].body).toMatchObject({ confirmPriceDeviation: true });
+    expect(api.find('POST', '/purchasing/orders/o-1/receipts')[2].body).toMatchObject({ confirmPriceDeviation: true });
     expect(await screen.findByText(/depoya stok girişi yazıldı/)).toBeInTheDocument();
   });
 

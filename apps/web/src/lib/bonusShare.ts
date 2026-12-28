@@ -40,6 +40,8 @@ export interface BonusShareRow {
   people: number;
   distributed: number;
   finalizedAt: string | null;
+  /** Havuz tahsil edilen bahşişten geliyor (eski sunucu göndermez). */
+  tipPool?: boolean;
 }
 
 export interface BonusShareLine {
@@ -84,6 +86,27 @@ export interface BonusShareDetail {
   totals: { people: number; distributed: number; minutes: number; percentTotal: number | null };
   warnings: string[];
   lines: BonusShareLine[];
+  tipPool?: boolean;
+  /** Yalnız bahşiş havuzunda; `difference` 0 değilse tahsilat sonradan değişmiştir. */
+  tips?: { collected: number; difference: number; cashPayout: number; ended: boolean; days: TipDay[] } | null;
+}
+
+export interface TipDay {
+  branchId: string;
+  businessDate: string;
+  amount: number;
+}
+
+/** Seçilen şube ve dönemde tahsil edilen net bahşiş (docs/sozlesme/bahsis-havuzu.md). */
+export interface TipPool {
+  amount: number;
+  cashPayout: number;
+  ended: boolean;
+  rule: 'TAKER' | 'WAITER' | 'POOL';
+  ruleLabel: string;
+  days: TipDay[];
+  /** Başka havuzun ayırdığı günler; doluysa bu dönem kaydedilemez. */
+  taken: { branchId: string; branchName: string; from: string; to: string; shareId: string | null; shareName: string | null }[];
 }
 
 export interface PlanPool {
@@ -99,6 +122,10 @@ export interface PlanPool {
 
 export const useBonusShares = () => useAccountQuery<BonusShareRow[]>('bonus-shares', '/bonus/shares');
 export const useBonusShare = (id: string | null) => useAccountQuery<BonusShareDetail>('bonus-shares', `/bonus/shares/${id}`, !!id, [id]);
+export const useTipPool = (q: { businessId: string; branchId: string; from: string; to: string }, enabled: boolean) => {
+  const p = new URLSearchParams({ businessId: q.businessId, ...(q.branchId ? { branchId: q.branchId } : {}), periodStart: q.from, periodEnd: q.to });
+  return useAccountQuery<TipPool>('bonus-shares', `/bonus/shares/tip-pool?${p}`, enabled && !!q.businessId && !!q.from && !!q.to && q.from <= q.to, ['tip-pool', q.businessId, q.branchId, q.from, q.to]);
+};
 export const useBonusShareMutation = <TVars, TRes = unknown>(fn: Parameters<typeof useAccountMutation<TVars, TRes>>[0]) => useAccountMutation<TVars, TRes>(fn, BONUS_SHARE_KEYS);
 
 /** Kuruş → "1.234,56 ₺". */

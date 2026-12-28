@@ -11,6 +11,7 @@ export const ISSUE_LABEL: Record<ShiftIssueKind, string> = {
   AVAILABILITY: tx('Müsaitlik'),
   CONSECUTIVE_DAYS: tx('Ardışık gün'),
   STAFFING: tx('Kadro kuralı'),
+  STATION: tx('İstasyon dışı'),
 };
 
 /** Ekranda gösterilen sorun: sunucu ayrıntı vermediyse yalnız önemi ve metni bilinir. */

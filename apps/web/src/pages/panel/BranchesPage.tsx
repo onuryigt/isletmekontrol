@@ -68,7 +68,7 @@ export function BranchError({ error, owner }: { error: unknown; owner: boolean }
   return <ErrorAlert error={error} />;
 }
 
-type Form = { businessId: string; name: string; address: string; latitude: string; longitude: string; geofenceRadiusM: string };
+type Form = { businessId: string; name: string; address: string; latitude: string; longitude: string; geofenceRadiusM: string; city?: string; district?: string };
 
 export function parseCoord(v: string): number | null | 'invalid' {
   const t = v.trim().replace(',', '.');
@@ -101,6 +101,8 @@ export function branchBody(f: Form, editing: boolean) {
     ...(editing ? {} : { businessId: f.businessId }),
     name: f.name.trim(),
     address: f.address.trim() || clear,
+    ...(f.city === undefined ? {} : { city: f.city.trim() || clear }),
+    ...(f.district === undefined ? {} : { district: f.district.trim() || clear }),
     latitude: typeof lat === 'number' ? lat : clear,
     longitude: typeof lng === 'number' ? lng : clear,
     geofenceRadiusM: f.geofenceRadiusM.trim() ? Number(f.geofenceRadiusM) : clear,
@@ -328,6 +330,7 @@ export function BranchesPage() {
       {editing && (
         <BranchDialog
           owner={owner}
+          places={editing === 'new' ? !!branches.data?.some((b) => 'city' in b) : 'city' in editing}
           branch={editing === 'new' ? null : editing}
           businesses={businesses.data ?? []}
           defaultBusinessId={filter || (businesses.data?.length === 1 ? businesses.data[0].id : '')}
@@ -412,7 +415,7 @@ function Readiness({ name, checks, pct, onLocate }: { name: string; checks: Read
   );
 }
 
-function BranchDialog({ branch, businesses, defaultBusinessId, owner, onClose }: { branch: Branch | null; businesses: Business[]; defaultBusinessId: string; owner: boolean; onClose(): void }) {
+function BranchDialog({ branch, businesses, defaultBusinessId, owner, places, onClose }: { /** Sunucu şehir ve ilçeyi tanıyor. */ places: boolean; branch: Branch | null; businesses: Business[]; defaultBusinessId: string; owner: boolean; onClose(): void }) {
   const [f, setF] = useState<Form>(
     branch
       ? {
@@ -422,8 +425,9 @@ function BranchDialog({ branch, businesses, defaultBusinessId, owner, onClose }:
           latitude: branch.latitude?.toString() ?? '',
           longitude: branch.longitude?.toString() ?? '',
           geofenceRadiusM: branch.geofenceRadiusM?.toString() ?? '',
+          ...(places ? { city: branch.city ?? '', district: branch.district ?? '' } : {}),
         }
-      : { businessId: defaultBusinessId, name: '', address: '', latitude: '', longitude: '', geofenceRadiusM: '100' },
+      : { businessId: defaultBusinessId, name: '', address: '', latitude: '', longitude: '', geofenceRadiusM: '100', ...(places ? { city: '', district: '' } : {}) },
   );
   const [touched, setTouched] = useState(false);
   const [geoError, setGeoError] = useState('');
@@ -473,6 +477,12 @@ function BranchDialog({ branch, businesses, defaultBusinessId, owner, onClose }:
             )}
             <TextField label={translate('Şube adı')} value={f.name} onChange={set('name')} error={!!show('name')} helperText={show('name')} autoFocus />
             <TextField label={translate('Adres')} value={f.address} onChange={set('address')} multiline minRows={2} />
+            {places && (
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                <TextField label={translate('Şehir')} value={f.city} onChange={set('city')} fullWidth slotProps={{ htmlInput: { maxLength: 60 } }} />
+                <TextField label={translate('İlçe')} value={f.district} onChange={set('district')} fullWidth slotProps={{ htmlInput: { maxLength: 60 } }} />
+              </Stack>
+            )}
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
               <TextField label={translate('Enlem')} value={f.latitude} onChange={set('latitude')} error={!!show('latitude')} helperText={show('latitude')} inputProps={{ inputMode: 'decimal' }} />
               <TextField label={translate('Boylam')} value={f.longitude} onChange={set('longitude')} error={!!show('longitude')} helperText={show('longitude')} inputProps={{ inputMode: 'decimal' }} />

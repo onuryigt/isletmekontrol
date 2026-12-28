@@ -17,6 +17,7 @@ import { useAccess } from '../../../lib/session';
 import { POS_PATHS } from '../../../lib/posPanel';
 import { dailyLeft, pointsOf, spendable, STAFF_POINTS_INVALIDATE, type StaffPointItem, type StaffWallet, useStaffPointItems, useStaffWallets } from '../../../lib/posPayments';
 import { useAccountMutation } from '../../../lib/queries';
+import { readMoney } from '../../../lib/numberInput';
 import { BusinessPicker, NoUnits, usePosBusiness } from './common';
 import { t as translate, currentLocale } from '../../../i18n';
 import { mark, richText } from './richText';
@@ -194,13 +195,9 @@ function WalletRow({ businessId, w, onGrant, drinks }: { drinks: StaffPointItem[
 
 /** "1.500" / "1.500,50" TL → TL; boş → null (sınır yok); geçersiz → undefined. */
 export function parseLimit(text: string): number | null | undefined {
-  let s = text.trim().replace(/\s|₺|TL/gi, '');
-  if (!s) return null;
-  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
-  else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
-  if (!/^\d+(\.\d{1,2})?$/.test(s)) return undefined;
-  const n = Number(s);
-  return n <= 1_000_000 ? n : undefined;
+  if (!text.trim()) return null;
+  const tl = readMoney(text);
+  return tl !== null && tl >= 0 && tl <= 1_000_000 ? tl : undefined;
 }
 
 /** Bu ayki kullanım satırı ve uyarı düzeyi. */

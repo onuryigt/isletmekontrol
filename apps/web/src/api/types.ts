@@ -200,6 +200,9 @@ export interface Branch {
   businessId: string;
   name: string;
   address: string | null;
+  /** Eski sunucuda yoktur. */
+  city?: string | null;
+  district?: string | null;
   latitude: number | null;
   longitude: number | null;
   geofenceRadiusM: number | null;
@@ -572,7 +575,7 @@ export interface Shift {
 
 // ---- Vardiya çakışma ve uyarıları (36. aşama) ----
 
-export type ShiftIssueKind = 'OVERLAP' | 'LEAVE' | 'REST' | 'WEEKLY_HOURS' | 'AVAILABILITY' | 'CONSECUTIVE_DAYS' | 'STAFFING';
+export type ShiftIssueKind = 'OVERLAP' | 'LEAVE' | 'REST' | 'WEEKLY_HOURS' | 'AVAILABILITY' | 'CONSECUTIVE_DAYS' | 'STAFFING' | 'STATION';
 
 /** Bir vardiya yazılırken çıkan engel (BLOCK) ya da onayla geçilen uyarı (WARN). */
 export interface ShiftIssue {
@@ -1010,6 +1013,25 @@ export interface Task {
   waitingHours?: number | null;
   overdueHours?: number | null;
   lastRemindedAt?: string | null;
+  // ---- Başlama, süre ve merkez onayı (eski sunucuda yok) ----
+  plannedStartAt?: string | null;
+  startedAt?: string | null;
+  startedByName?: string | null;
+  plannedMinutes?: number | null;
+  actualMinutes?: number | null;
+  /** Gerçek eksi planlı; artı ise uzun sürdü. */
+  durationDifferenceMinutes?: number | null;
+  approvalRequired?: boolean;
+  /** Şube bitirdi, merkezin onayı bekleniyor (`status` OPEN kalır). */
+  awaitingApproval?: boolean;
+  submittedAt?: string | null;
+  submittedByName?: string | null;
+  approvedAt?: string | null;
+  approvedByName?: string | null;
+  returned?: { reason: string | null; at: string; byName: string | null } | null;
+  canApprove?: boolean;
+  canWithdraw?: boolean;
+  canSetApproval?: boolean;
 }
 
 export interface TaskPhoto {
@@ -1129,6 +1151,8 @@ export interface TaskDay {
     byKind: Record<TaskTargetKind, number>;
   };
   tasks: (Task & { carried: boolean })[];
+  /** Sunucu merkez onayını destekliyor. */
+  acceptsApproval?: boolean;
 }
 
 export interface TaskReviewQueue {
@@ -1261,6 +1285,8 @@ export interface Leave {
   /** Yalnızca onaylayan listesinde. */
   shiftConflicts?: number;
   canDecide?: boolean;
+  /** Reddederken neden yazmak zorunlu (izin ayarı). */
+  rejectReasonRequired?: boolean;
   /** Onaylayan listesinde karar bağlamı. */
   branchNames?: string[];
   /** Aynı yıl içinde kullandığı onaylı gün (bu talep hariç). */
@@ -1765,7 +1791,7 @@ export interface SaleListRow {
 
 // ---- Fişler, şüpheli işlemler, indirim raporu (37. aşama). Tutarlar kuruş. ----
 
-export type SuspiciousKind = 'CANCELLED_AFTER_CLOSE' | 'CANCELLED' | 'RETURN' | 'HIGH_DISCOUNT';
+export type SuspiciousKind = 'CANCELLED_AFTER_CLOSE' | 'CANCELLED' | 'RETURN' | 'HIGH_DISCOUNT' | 'UNPAID' | 'TREAT';
 export type SaleReviewStatus = 'OK' | 'ISSUE';
 export interface SalePaymentLine {
   method: string;
@@ -1878,8 +1904,13 @@ export interface SaleAlertRow {
   soldAt: string;
   type: SaleType;
   status: SaleStatus;
+  /** Fişin ilk türü; `kinds` bütün türleridir (eski sunucuda gelmez). */
   kind: SuspiciousKind;
+  kinds?: SuspiciousKind[];
   kindLabel: string;
+  /** İkramın ve ödenmeze yazılan tutarın değeri. */
+  treatValue?: number;
+  unpaidValue?: number;
   total: number;
   discountTotal: number;
   discountPct: number;
@@ -1906,6 +1937,11 @@ export interface SaleAlertCounts {
   returnTotal: number;
   discountCount: number;
   discountTotal: number;
+  /** Tamamı ödenmezle kapanan fiş ikramda da sayılır; ikisi toplanmaz. */
+  treatCount?: number;
+  treatTotal?: number;
+  unpaidCount?: number;
+  unpaidTotal?: number;
   pending: number;
   ok: number;
   issue: number;
@@ -1949,6 +1985,11 @@ export interface SaleAlertRules {
   discountEnabled: boolean;
   discountMinPct: number;
   discountMinTotal: number;
+  /** Alan yoksa sunucu ikram ve ödenmez kuralını tanımıyordur. */
+  treatEnabled?: boolean;
+  treatMinTotal?: number;
+  unpaidEnabled?: boolean;
+  unpaidMinTotal?: number;
 }
 
 export interface SaleAlertBranchSettings {
@@ -1960,6 +2001,10 @@ export interface SaleAlertBranchSettings {
   custom: boolean;
   canManage: boolean;
   rules: SaleAlertRules;
+  /** Seçilen bildirim alıcıları; boşsa şubenin satışlarını gören herkes. */
+  notifyMemberIds?: string[];
+  /** Seçilenlerden bildirimi alabilecek kişi sayısı; seçim yoksa null. */
+  activeRecipientCount?: number | null;
   updatedAt: string | null;
 }
 
@@ -2107,6 +2152,7 @@ export type AttentionKind =
   | 'INVOICE_OVERDUE'
   | 'INVOICE_AWAITING'
   | 'POS_TILL_OPEN'
+  | 'POS_TILL_CASH'
   | 'POS_LONG_OPEN'
   | 'POS_NO_SALE'
   | 'POS_TREAT_RATE'
@@ -2230,7 +2276,7 @@ export interface BranchSalesTarget {
 }
 
 export interface NotificationCategoryPref {
-  code: 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'WEEKLY_SUMMARY' | 'ASSISTANT_BRIEF' | 'ASSISTANT_REPLIES' | 'ACCOUNT';
+  code: 'SALES' | 'REPORTS' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'WEEKLY_SUMMARY' | 'ASSISTANT_BRIEF' | 'ASSISTANT_REPLIES' | 'CATALOG' | 'ACCOUNT';
   label: string;
   description: string;
   /** Hesapla ilgili bildirimler kapatılamaz. */

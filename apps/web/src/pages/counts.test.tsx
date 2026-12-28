@@ -109,11 +109,11 @@ const report: CountReport = {
 
 describe('sayım yardımcıları', () => {
   it('Türkçe sayı yazımını okur', () => {
-    expect(parseNumber('1.234,50')).toBe(1234.5);
-    expect(parseNumber('12.5')).toBe(12.5);
-    expect(parseNumber(' 7 TL ')).toBe(7);
-    expect(parseNumber('')).toBeNull();
-    expect(parseNumber('abc')).toBeNaN();
+    expect(parseNumber('1.234,50', 'CASH')).toBe(1234.5);
+    expect(parseNumber('12.5', 'ITEM')).toBe(12.5);
+    expect(parseNumber(' 7 TL ', 'CASH')).toBe(7);
+    expect(parseNumber('', 'ITEM')).toBeNull();
+    expect(parseNumber('abc', 'ITEM')).toBeNaN();
   });
 
   it('farkı işaretli yazar', () => {
@@ -140,6 +140,18 @@ describe('sayım yardımcıları', () => {
       { itemId: 'i-kasa', counted: 1250.5, cashOuts: [{ amount: 20, note: 'Tedarikçi' }] },
       { itemId: 'i-sut', counted: 0, received: 4 },
     ]);
+  });
+
+  it('nakitte 1.500 bin beş yüzdür; üründe belirsizdir, kaydedilmeden sorulur', () => {
+    const items = mine().branches[0]!.templates[0]!.items;
+    const cash = { counted: '1.500', received: '', cashOuts: [{ amount: '1.250', note: 'Tedarikçi' }] };
+    expect(draftsToEntries(items, { 'i-kasa': cash, 'i-sut': { counted: '1,500', received: '', cashOuts: [] } }).entries).toEqual([
+      { itemId: 'i-kasa', counted: 1500, cashOuts: [{ amount: 1250, note: 'Tedarikçi' }] },
+      { itemId: 'i-sut', counted: 1.5 },
+    ]);
+    const unclear = draftsToEntries(items, { 'i-kasa': cash, 'i-sut': { counted: '1.500', received: '', cashOuts: [] } });
+    expect(unclear.entries).toBeUndefined();
+    expect(unclear.error).toMatch(/1500 ya da 1,500 yazın\./);
   });
 
   it('şablon satırlarını doğrular', () => {

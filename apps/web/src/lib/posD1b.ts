@@ -59,7 +59,7 @@ export function useCatalogPrefKey() {
 }
 export interface CatalogPref {
   /** Son açılan katalog sekmesi (adres boşsa bu açılır). */
-  view?: 'urunler' | 'toplu' | 'onizleme' | 'subeler';
+  view?: 'urunler' | 'toplu' | 'onizleme' | 'subeler' | 'sira' | 'etiketler' | 'alanlar';
   /** Ön izlemede düzenleme kipi açık mı. */
   editPreview?: boolean;
 }
@@ -111,12 +111,27 @@ export interface PriceBatch {
   priceCount: number;
   taxCount: number;
   scheduledCount: number;
+  branchPriceCount?: number;
+  branchAvailabilityCount?: number;
 }
 
 export interface PriceBatchUndo {
   prices: number;
   taxes: number;
   cancelled: number;
+  branchPrices?: number;
+  branchAvailability?: number;
+  branchSkipped?: {
+    itemId: string;
+    itemName: string;
+    branchId: string;
+    branchName: string;
+    field: 'price' | 'available';
+    reason: 'CHANGED' | 'NO_ACCESS';
+    previous: number | boolean | null;
+    imported: number | boolean | null;
+    current: number | boolean | null;
+  }[];
   skipped: string[];
 }
 

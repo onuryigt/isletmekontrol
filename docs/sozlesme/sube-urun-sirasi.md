@@ -1,6 +1,6 @@
 # Şubeye özel ürün sırası: ekran sözleşmesi
 
-Sunucu hazır, ekran yapılmadı. Göç: `20270301279700_sube_urun_sirasi`. Şube sıra kaydetmedikçe hiçbir ekranda değişiklik olmaz.
+Panel ekranı: Satış kataloğu, "Şube sırası" sekmesi. Göç: `20270301279700_sube_urun_sirasi`. Şube sıra kaydetmedikçe hiçbir ekranda değişiklik olmaz.
 
 Bayrak: `GET /pos/menu` yanıtında `branchItemOrder: true` varsa uçlar açıktır.
 

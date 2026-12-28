@@ -32,6 +32,7 @@ import { BranchSelect } from '../BranchFilter';
 import { navFor } from '../PanelLayout';
 import { PanoShortcuts } from './PanoShortcuts';
 import { MemberBirthdaysCard } from '../loyalty/LoyaltyBirthday';
+import { coverageState } from '../stock/criticalCoverage';
 import { currentLocale, t as translate, tx } from '../../../i18n';
 
 const PRESET_BUTTONS: { key: Exclude<PanoPreset, 'custom'>; label: string }[] = [
@@ -314,7 +315,10 @@ function StockCard({ branchId, filter, range }: { branchId?: string; filter: Pan
     >
       <StockPulseRows filter={filter} range={range} />
       <Stack direction="row" spacing={1} sx={{ mb: 1 }} useFlexGap flexWrap="wrap">
-        <StatusBadge status={s.criticalCount ? 'behind' : 'ahead'} label={s.criticalCount ? translate('{criticalCount} ürün kritik seviyede', { criticalCount: s.criticalCount }) : translate('Kritik ürün yok')} />
+        <StatusBadge
+          status={s.criticalCount ? 'behind' : coverageState(s) === 'none' ? 'locked' : 'ahead'}
+          label={s.criticalCount ? translate('{criticalCount} ürün kritik seviyede', { criticalCount: s.criticalCount }) : coverageState(s) === 'none' ? translate('Kritik seviye girilmemiş') : translate('Kritik ürün yok')}
+        />
         {s.wasteWeek.count > 0 && <StatusBadge status="ontrack" label={translate('Bu hafta {count} zayi · {fmtMoneyWhole}', { count: s.wasteWeek.count, fmtMoneyWhole: fmtMoneyWhole(s.wasteWeek.cost) })} />}
       </Stack>
       {can(access, 'POS_REPORTS_VIEW') && <MissingRecipes branchId={branchId}/>}

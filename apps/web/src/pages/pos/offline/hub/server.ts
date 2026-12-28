@@ -13,7 +13,7 @@ import { fmtMoney } from '../../../../lib/format';
 import type { TicketLine } from '../../../../lib/pos';
 import type { PosDb } from '../idb';
 import { changesPrintedLine, KITCHEN_SENT_TEXT } from '../kitchenGuard';
-import { cmdLineId, isTmpLine } from '../outbox';
+import { cmdLineId, isTmpLine, type OutboxEntry } from '../outbox';
 import { LINE_COMMANDS, lineUnchanged } from '../rebase';
 import {
   type CommandRequest,
@@ -288,21 +288,38 @@ export function checkBase(entry: Pick<HubEntry, 'kind' | 'cmd' | 'base'>, view: 
   return { ok: true };
 }
 
+// Bekleyen kesin kayıtlar adisyonda zaten yer alabilir. Bir kez daha düşmek
+// yerine, kasanın gördüğü ödenen tutar için alt sınır olarak kullan.
+export function otherTillTotal(entries: readonly Pick<OutboxEntry, 'cmd' | 'terminalId' | 'origin'>[], terminalId: string): number {
+  let total = 0;
+  for (const entry of entries) {
+    if (entry.cmd?.type !== 'PAY' || (entry.origin?.terminalId ?? entry.terminalId) === terminalId) continue;
+    const amount = entry.cmd.amount;
+    if (typeof amount !== 'number' || !Number.isSafeInteger(amount) || amount <= 0) return Infinity;
+    total += amount;
+    if (!Number.isSafeInteger(total)) return Infinity;
+  }
+  return total;
+}
+
 /**
  * §24: nakit ödemenin ana kasadaki denetimi. Ana kasa adisyonu bilmiyorsa ya da
  * ödeneni bilmiyorsa karar buluta kalır (null); bilmediği hesaba başka kasa
  * ödeme aldıysa (`otherPaid`) durur. Kalan = toplam − ödenen.
  */
-export function payStale(cmd: Record<string, unknown>, view: HubTicketView | null, otherPaid = false): string | null {
+export function payStale(cmd: Record<string, unknown>, view: HubTicketView | null, otherPaid = 0): string | null {
   const ticket = view?.ticket;
   if (ticket && (ticket.priceIncomplete || (ticket.lines.some(l => l.incomplete) &&
     (ticket.discount || ticket.discountTotal || ticket.treatTotal || ticket.serviceCharge || ticket.promoTotal ||
       ticket.lines.some(l => l.discount || l.treat || l.promo))))) {
     return 'Ana kasa hesap tutarını doğrulayamadı. Para almayın.';
   }
-  // Hesabı hiç açmamış ana kasa kalanı bilemez, ama kuyruğundaki başka kasa ödemesini bilir.
-  if (!view && otherPaid) return 'Başka kasada bu hesaptan ödeme alınmış. Para almayın.';
+  // Başka kasanın ödeme kaydı varken eski bir adisyon kopyası da
+  // ödenen payı göstermiyorsa yeni tahsilat için dayanak olamaz.
   const paid = view?.ticket.paid;
+  if (otherPaid && (paid === undefined || !Number.isSafeInteger(paid) || paid < otherPaid)) {
+    return 'Başka kasada bu hesaptan ödeme alınmış. Para almayın.';
+  }
   if (!view || typeof paid !== 'number') return null;
   const incomplete = view.ticket.lines.some((l) => l.incomplete);
   if (incomplete && paid === 0) return null;
@@ -340,8 +357,8 @@ export interface HubServerDeps {
   tableTicket: (tableId: string) => string | null;
   /** Ana kasanın kuyruğunda bu `opId` var mı (relaylog yazılamadan kesilmişse). */
   queued: (opId: string) => boolean;
-  /** Kuyrukta bu adisyon için `terminalId` dışında bir kasanın ödemesi var mı. */
-  otherPayments?: (ticketId: string, terminalId: string) => boolean;
+  /** Başka kasaların kuyruktaki kesin tahsilat toplamı, kuruş. */
+  otherPayments?: (ticketId: string, terminalId: string) => number;
   otherPriceChanges?: (ticketId: string, terminalId: string) => boolean;
   /** Kuyruğa yaz (kalıcı). Kuyruk doluysa `OutboxFullError` (kod `POS_OUTBOX_FULL`) atar. */
   enqueue: (entry: RelayedOutboxEntry) => Promise<void>;
@@ -606,7 +623,7 @@ export class HubServer {
         } else {
           hubUnverified = true;
           const held = this.payReservations.get(e.ticketId);
-          hubOtherTill = this.otherPaid(e) || (!!held && held.terminalId !== e.origin.terminalId && (!!held.localOp || held.until > now));
+          hubOtherTill = this.otherPaid(e) > 0 || (!!held && held.terminalId !== e.origin.terminalId && (!!held.localOp || held.until > now));
         }
         // Yalnız kendi ayırması bırakılır; başkasınınki süresine kadar (uyarı olarak) kalır.
         if (this.payReservations.get(e.ticketId)?.terminalId === e.origin.terminalId) this.payReservations.delete(e.ticketId);
@@ -684,8 +701,8 @@ export class HubServer {
       typeof cmd.amount === 'number' && t.paid + cmd.amount - excess >= total;
   }
 
-  private otherPaid(e: HubEntry): boolean {
-    return !!this.d.otherPayments?.(e.ticketId, e.origin.terminalId);
+  private otherPaid(e: HubEntry): number {
+    return this.d.otherPayments?.(e.ticketId, e.origin.terminalId) ?? 0;
   }
 
   private view(ticketId: string, now: number): HubTicket | null {

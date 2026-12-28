@@ -14,10 +14,11 @@ import { saveBlob } from '../../../lib/download';
 import { fmtDateTime } from '../../../lib/format';
 import { useAccountMutation, useAccountQuery } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
-import { fmtQty, STOCK_INVALIDATE, stockQs } from '../../../lib/stock';
+import { fmtQty, parseQty, qtyInput, STOCK_INVALIDATE, stockQs } from '../../../lib/stock';
 import { fmtDay, type Lot, type LotDetail, type LotList, type LotState, type RecallDetail } from '../../../lib/stock-lots';
 import { currentLocale, t, tx } from '../../../i18n';
-import { BOLD_MARK, withBold } from './common';
+import { BOLD_MARK, QtyField, withBold } from './common';
+import type { ProductionChain, RecallTask } from './RecallFollowUp';
 
 // ---------------------------------------------------------------------------
 // Tipler (sunucunun ikinci turda eklediği alanlar; eski yanıtlarda olmayabilir)
@@ -65,7 +66,7 @@ export interface RecallDoc {
   uploadedByName: string;
   createdAt: string;
 }
-export type RecallLotX = RecallDetail['lots'][number] & LotX & { countStatus?: CountStatus; count?: RecallCount | null; canCount?: boolean };
+export type RecallLotX = RecallDetail['lots'][number] & LotX & { produced?: boolean; wastedQuantity?: number | null; returnedQuantity?: number | null; countStatus?: CountStatus; count?: RecallCount | null; canCount?: boolean };
 export type RecallDetailX = Omit<RecallDetail, 'lots'> & {
   lots: RecallLotX[];
   countSummary?: { total: number; notCounted: number; pending: number; confirmed: number };
@@ -75,6 +76,9 @@ export type RecallDetailX = Omit<RecallDetail, 'lots'> & {
   posBlocks?: { branchId: string; branchName: string; items: { menuItemId: string | null; optionId?: string | null; name: string }[] }[];
   warning?: string | null;
   salesImpact?: RecallSalesImpact;
+  productionChain?: ProductionChain;
+  tasks?: RecallTask[];
+  canManageTasks?: boolean;
 };
 export interface LotBlockList {
   items: { id: string; branchId: string; branchName: string; menuItemId: string | null; optionId?: string | null; name: string; since: string }[];
@@ -323,26 +327,24 @@ const STATUS: Record<CountStatus, { label: string; color: 'default' | 'warning' 
 };
 
 function CountForm({ recallId, lot, unit, onDone }: { recallId: string; lot: RecallLotX; unit: string; onDone(): void }) {
-  const [qty, setQty] = useState(lot.count ? String(lot.count.countedQuantity) : '');
+  const [qty, setQty] = useState(lot.count ? qtyInput(lot.count.countedQuantity) : '');
   const [note, setNote] = useState(lot.count?.note ?? '');
   const [error, setError] = useState<string | null>(null);
   const save = useAccountMutation((api, body: Record<string, unknown>) => api.post<RecallDetailX>(`/stock/recalls/${recallId}/counts`, body), LOTS_INVALIDATE);
   const label = `${lot.branch.name} · ${lot.warehouse.name}`;
   const submit = () => {
-    const n = Number(qty.replace(',', '.'));
-    if (qty.trim() === '' || !Number.isFinite(n) || n < 0) return setError(t('Sayılan miktarı yazın (0 ya da daha büyük).'));
+    const n = parseQty(qty);
+    if (n === null) return setError(t('Sayılan miktarı yazın (0 ya da daha büyük).'));
     setError(null);
     save.mutate({ lotId: lot.id, countedQuantity: n, note: note.trim() || null }, { onSuccess: onDone });
   };
   return (
     <Stack spacing={1} sx={{ mt: 1 }} role="group" aria-label={t('{label} sayımı', { label })}>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-        <TextField
-          size="small"
+        <QtyField
           label={t('Sayılan kalan ({unit})', { unit })}
           value={qty}
-          onChange={(e) => setQty(e.target.value)}
-          inputMode="decimal"
+          onChange={setQty}
           slotProps={{ htmlInput: { 'aria-label': t('{label} sayılan miktar', { label }) } }}
           sx={{ minWidth: 160 }}
         />
@@ -367,7 +369,6 @@ export function RecallCounts({ recallId, detail }: { recallId: string; detail: R
   const confirm = useAccountMutation((api, countId: string) => api.post<RecallDetailX>(`/stock/recalls/${recallId}/counts/${countId}/confirm`, {}), LOTS_INVALIDATE);
   const lots = detail.lots.filter((l) => l.visible !== false && l.countStatus);
   const s = detail.countSummary;
-  const unit = detail.recall.product.unit;
   if (!s || !lots.length) return null;
   const open = detail.recall.status === 'OPEN';
   return (
@@ -383,10 +384,13 @@ export function RecallCounts({ recallId, detail }: { recallId: string; detail: R
         {lots.map((l) => {
           const st = STATUS[l.countStatus ?? 'NOT_COUNTED'];
           const c = l.count;
+          // Üretilen parti başka birimde olabilir.
+          const unit = l.product.unit;
           return (
             <Card key={l.id} variant="outlined" sx={{ p: 1.5 }}>
               <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
                 <Typography variant="body2" sx={{ flex: 1, minWidth: 160 }}>
+                  {l.produced && `${l.product.name} · `}
                   {l.branch.name} · {l.warehouse.name}
                   <Typography component="span" variant="caption" color="text.secondary" display="block">
                     {t('Sistemde kalan:')}{' '}{fmtQty(l.remaining)} {unit}

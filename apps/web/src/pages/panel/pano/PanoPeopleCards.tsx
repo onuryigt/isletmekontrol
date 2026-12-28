@@ -9,6 +9,7 @@ import { useIsFetching, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
+import { ApiError } from '../../../api/client';
 import { ErrorAlert, errorText } from '../../../components/common';
 import { MixedCurrencyNotice } from '../../../components/MixedCurrencyNotice';
 import { useSession } from '../../../lib/session';
@@ -180,6 +181,8 @@ export function PendingLeaveRow({ l }: { l: HomeLeave }) {
   const [rejecting, setRejecting] = useState(false);
   const [note, setNote] = useState('');
   const decide = useAccountMutation((api, v: { decision: 'APPROVED' | 'REJECTED'; note?: string }) => api.post(`/leaves/${l.id}/decide`, v), LEAVE_INVALIDATE);
+  // Kart ayarı bilmez; sunucu neden isterse alan zorunlu olur.
+  const needsReason = decide.error instanceof ApiError && decide.error.code === 'LEAVE_REJECT_REASON_REQUIRED';
   const who = `${l.personName}, ${l.typeLabel}, ${leaveSpan(l)}`;
   return (
     <Box component="li" sx={{ py: 0.5, fontSize: 14, listStyle: 'none' }}>
@@ -215,7 +218,7 @@ export function PendingLeaveRow({ l }: { l: HomeLeave }) {
           <Typography variant="body2" sx={{ mb: 1.5 }}>
             {who}
           </Typography>
-          <TextField label={translate('Not (isteğe bağlı)')} value={note} onChange={(e) => setNote(e.target.value)} fullWidth multiline minRows={2} inputProps={{ maxLength: 500 }} helperText={translate('Not kişiye bildirimle gider.')} />
+          <TextField label={needsReason ? translate('Neden') : translate('Neden (isteğe bağlı)')} required={needsReason} value={note} onChange={(e) => setNote(e.target.value)} fullWidth multiline minRows={2} inputProps={{ maxLength: 500 }} helperText={translate('Not kişiye bildirimle gider.')} />
           {decide.error && (
             <Alert severity="error" sx={{ mt: 1 }}>
               {errorText(decide.error)}
@@ -227,7 +230,7 @@ export function PendingLeaveRow({ l }: { l: HomeLeave }) {
           <Button
             color="error"
             variant="contained"
-            disabled={decide.isPending}
+            disabled={decide.isPending || (needsReason && !note.trim())}
             onClick={() =>
               decide.mutate(
                 { decision: 'REJECTED', ...(note.trim() ? { note: note.trim() } : {}) },
