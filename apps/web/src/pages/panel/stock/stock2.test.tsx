@@ -3,12 +3,11 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import type { MyAccess } from '../../../api/types';
-import { countDifference, marginTone, profitOf, transferLineTotal } from '../../../lib/stock2';
+import { countDifference, discountBpOf, marginTone, profitOf, transferLineTotal } from '../../../lib/stock2';
 import { BRANCH_ID, BUSINESS_ID, gate, reply, staffAccess } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 import { visibleCards } from '../../staff/StaffHome';
 import { baseRoutes, lookup, signedIn, stockAccess, WH_BAR, WH_MAIN } from './fixtures';
-import { discountBpOf } from './TransfersPage';
 
 /** Sayım yapan personel: yalnızca sayım izni, stok görme yok (kör sayım). */
 function countOnlyAccess(): MyAccess {

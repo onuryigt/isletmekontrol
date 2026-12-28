@@ -127,6 +127,9 @@ export interface Product {
   priceDeviationPct?: number | null;
   /** Şubeler merkezden ya da depodan talep edebilir. */
   requestable?: boolean;
+  /** Şubeye giden malın stok birimi başına fiyatı (kuruş, küsuratlı) ve indirimi; alan hiç gelmezse sunucu bilmez. */
+  branchPrice?: number | null;
+  branchDiscountBp?: number | null;
   listPrice: number | null;
   lastCost: number | null;
   lastCostAt: string | null;

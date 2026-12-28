@@ -79,6 +79,7 @@ import {
   useRequestSources,
 } from '../../../lib/stockRequests';
 import { ListFill } from './ListFill';
+import { emptyStage, stageBody, StageFields } from './TransferStages';
 import { LotPick, type LotPicks, pickedLots, ShortLifeAlert, shortLifeOf } from './LotPick';
 import {
   BranchSelect,
@@ -103,9 +104,9 @@ import { t as translate } from '../../../i18n';
 
 const useNarrow = () => useMediaQuery((t: Theme) => t.breakpoints.down('sm'));
 
-export function RequestStatusChip({ status, label }: { status: RequestStatus; label?: string }) {
-  const color = REQUEST_STATUS_COLOR[status];
-  return <Chip size="small" color={color} variant={status === 'CANCELLED' ? 'outlined' : 'filled'} label={label ?? translate(REQUEST_STATUS_LABEL[status])} />;
+export function RequestStatusChip({ status, preparing }: { status: RequestStatus; /** Mal henüz gönderilmedi: "Sevk edildi" yazılmaz. */ preparing?: boolean }) {
+  const label = preparing && status === 'SHIPPED' ? translate('Sevkiyat hazırlanıyor') : translate(REQUEST_STATUS_LABEL[status]);
+  return <Chip size="small" color={REQUEST_STATUS_COLOR[status]} variant={status === 'CANCELLED' ? 'outlined' : 'filled'} label={label} />;
 }
 
 const qtyInput = (n: number) => String(n).replace('.', ',');
@@ -496,6 +497,9 @@ function ShipDialog({ ids, labels, lines, supplyWarehouseId, onClose, onDone }: 
     return n === null || n < 0 || n > (l.remaining ?? 0);
   });
   const [note, setNote] = useState('');
+  // Aşamaları bilmeyen sunucuda bölüm görünmez.
+  const acceptsStages = !!targets.data?.acceptsPreparing;
+  const [stage, setStage] = useState(emptyStage);
   const [result, setResult] = useState<ShipResult | null>(null);
   const ship = useAccountMutation((api, body: ShipBody) => requestApi.ship(api, body), REQUEST_INVALIDATE);
   const stale = ship.error instanceof ApiError && ship.error.status === 409 && !isShortage(ship.error) && !isLotError(ship.error);
@@ -503,7 +507,7 @@ function ShipDialog({ ids, labels, lines, supplyWarehouseId, onClose, onDone }: 
   const run = (force: boolean, confirmShortLife = false) => {
     setForced(force);
     ship.mutate(
-      { ids, transferDate, ...(note.trim() ? { note: note.trim() } : {}), ...(force ? { force: true } : {}), ...(acceptsLots ? { confirmShortLife } : {}), ...(partialLines.length ? { lines: partialLines } : {}) },
+      { ids, transferDate, ...(note.trim() ? { note: note.trim() } : {}), ...(force ? { force: true } : {}), ...(acceptsLots ? { confirmShortLife } : {}), ...(acceptsStages ? stageBody(stage, true) : {}), ...(partialLines.length ? { lines: partialLines } : {}) },
       {
         onError: (e) => {
           if (isLotError(e)) void qc.invalidateQueries({ queryKey: ['stock-lot-options'] });
@@ -521,12 +525,14 @@ function ShipDialog({ ids, labels, lines, supplyWarehouseId, onClose, onDone }: 
   const shortage = isShortage(ship.error) ? (ship.error as ApiError).message : null;
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth fullScreen={narrow}>
-      <DialogTitle>{result ? translate('Sevk edildi') : translate('{n} talebi sevk et', { n: ids.length })}</DialogTitle>
+      <DialogTitle>{result ? (stage.prepare ? translate('Sevkiyat hazırlandı') : translate('Sevk edildi')) : translate('{n} talebi sevk et', { n: ids.length })}</DialogTitle>
       <DialogContent>
         {result ? (
           <Stack spacing={1.5} aria-label={translate('Oluşan transferler')}>
             <Alert severity="success">
-              {translate('{n} transfer oluştu. Hedef depo teslim alınca stok girişi yapılır.', { n: result.transfers.length })}
+              {stage.prepare
+                ? translate('{n} sevkiyat hazırlanıyor. Stok, transferi açıp gönderince düşer.', { n: result.transfers.length })
+                : translate('{n} transfer oluştu. Hedef depo teslim alınca stok girişi yapılır.', { n: result.transfers.length })}
             </Alert>
             {result.transfers.map((t) => (
               <Box key={t.transferId}>
@@ -589,7 +595,8 @@ function ShipDialog({ ids, labels, lines, supplyWarehouseId, onClose, onDone }: 
                 {overflow && <Alert severity="error">{translate('Sevk miktarı 0 ile kalan arasında olmalı.')}</Alert>}
               </Stack>
             )}
-            <DayField label={translate('Transfer günü')} value={transferDate} onChange={setTransferDate} max={todayKey()} required fullWidth />
+            {acceptsStages && <StageFields value={stage} onChange={setStage} otherBranch />}
+            <DayField label={stage.prepare ? translate('Hazırlama günü') : translate('Transfer günü')} value={transferDate} onChange={setTransferDate} max={todayKey()} required fullWidth />
             <TextField size="small" label={translate('Not')} value={note} onChange={(e) => setNote(e.target.value)} fullWidth slotProps={{ htmlInput: { maxLength: 500 } }} />
             {shortLife ? (
               <ShortLifeAlert warnings={shortLife} disabled={ship.isPending || waiting || overflow || badLots.length > 0 || !transferDate} onConfirm={() => run(forced, true)} />
@@ -614,7 +621,7 @@ function ShipDialog({ ids, labels, lines, supplyWarehouseId, onClose, onDone }: 
         <Button onClick={onClose}>{result ? translate('Kapat') : translate('Vazgeç')}</Button>
         {!result && (
           <Button variant="contained" startIcon={<LocalShippingOutlinedIcon />} onClick={() => run(false)} disabled={ship.isPending || waiting || stale || !transferDate || overflow || badLots.length > 0}>
-            {translate('Sevk et')}
+            {stage.prepare ? translate('Sevkiyatı hazırla') : translate('Sevk et')}
           </Button>
         )}
       </DialogActions>
@@ -772,7 +779,7 @@ function RequestDetailDialog({ id, scope, onClose, onOpen }: { id: string; scope
         {r && (
           <Stack spacing={2}>
             <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-              <RequestStatusChip status={r.status} label={r.statusLabel} />
+              <RequestStatusChip status={r.status} preparing={r.preparing} />
               <Typography variant="body2" color="text.secondary">
                 {fmtDateTime(r.createdAt)} · {r.requestedByName}
               </Typography>
@@ -1037,7 +1044,7 @@ function RequestsTab({ scope, selected, setSelected, onOpen, onAdd }: { scope: S
                         <Typography variant="body2" fontWeight={600}>
                           {r.documentNo}
                         </Typography>
-                        <RequestStatusChip status={r.status} label={r.statusLabel} />
+                        <RequestStatusChip status={r.status} preparing={r.preparing} />
                       </Stack>
                       <Typography variant="body2">
                         {r.branchName} · {r.warehouseName} ← {r.supplyBranchName} · {r.supplyWarehouseName}
@@ -1100,7 +1107,7 @@ function RequestsTab({ scope, selected, setSelected, onOpen, onAdd }: { scope: S
                         {r.lineCount}
                       </TableCell>
                       <TableCell>
-                        <RequestStatusChip status={r.status} label={r.statusLabel} />
+                        <RequestStatusChip status={r.status} preparing={r.preparing} />
                       </TableCell>
                       <TableCell onClick={(e) => e.stopPropagation()}>{r.transfer ? <TransferLink transfer={r.transfer} /> : '–'}</TableCell>
                     </TableRow>

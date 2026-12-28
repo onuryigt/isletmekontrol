@@ -3,6 +3,7 @@
  * fatura itirazı. Tutarlar kuruştur. Taksit ve söz durumları sunucuda,
  * onaylı ödeme ve tahsilatlardan hesaplanır.
  */
+import { tx } from '../i18n';
 import { useQuery } from '@tanstack/react-query';
 
 import type { Status } from '../components/ui';
@@ -259,6 +260,7 @@ export interface InvoiceDispute {
 export const INSTALLMENT_BADGE: Record<InstallmentState, Status> = { PAID: 'ahead', PENDING: 'info', OVERDUE: 'critical' };
 export const PROMISE_BADGE: Record<PromiseState, Status> = { PENDING: 'info', KEPT: 'ahead', PARTIAL: 'behind', BROKEN: 'critical', CANCELLED: 'locked' };
 export const LETTER_BADGE: Record<LetterResponse, Status> = { PENDING: 'info', AGREED: 'ahead', DISAGREED: 'critical', NO_RESPONSE: 'behind' };
+export const DISPUTE_STATUS_LABEL: Record<DisputeStatus, string> = { OPEN: tx('Açık|itiraz'), ACCEPTED: tx('Çözüldü (kabul edildi)'), REJECTED: tx('Reddedildi') };
 export const DISPUTE_BADGE: Record<DisputeStatus, Status> = { OPEN: 'behind', ACCEPTED: 'ahead', REJECTED: 'locked' };
 
 /** Bu verileri değiştiren her işlemden sonra yenilenen sorgular. */

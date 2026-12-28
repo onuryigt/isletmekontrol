@@ -11,7 +11,7 @@ import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { SectionCard, StatusBadge } from '../../../components/ui';
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import { type PartyDetail, useInvoices } from '../../../lib/ledger';
-import { DISPUTE_BADGE, type InvoiceDispute, useInvoiceDisputes, usePartyDisputes, useRelMutation } from '../../../lib/partyRelations';
+import { DISPUTE_BADGE, DISPUTE_STATUS_LABEL, type InvoiceDispute, useInvoiceDisputes, usePartyDisputes, useRelMutation } from '../../../lib/partyRelations';
 import { t } from '../../../i18n';
 import { DisputeDetailDialog, DisputeDialog, ResolveDialog } from './disputeDialogs';
 
@@ -66,7 +66,7 @@ export function DisputeTable({ items, showParty, canResolve, onResolve, onOpenIn
                 )}
               </TableCell>
               <TableCell>
-                <StatusBadge status={DISPUTE_BADGE[d.status]} label={d.statusLabel} />
+                <StatusBadge status={DISPUTE_BADGE[d.status]} label={t(DISPUTE_STATUS_LABEL[d.status])} />
                 {d.evidenceMissing && (
                   <Typography variant="caption" color="warning.main" component="div">
                     {t('Kanıt dosyası bekleniyor')}

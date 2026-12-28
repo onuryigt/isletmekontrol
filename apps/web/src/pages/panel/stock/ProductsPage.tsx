@@ -42,8 +42,10 @@ import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../.
 import { CardSortControl, ResponsiveTable } from '../../../components/ResponsiveTable';
 import { StatTile, StatusBadge } from '../../../components/ui';
 import { fmtMoney } from '../../../lib/format';
+import { discountBpOf } from '../../../lib/stock2';
 import { useAccountMutation } from '../../../lib/queries';
 import { BranchLevelsEditor } from './BranchLevelsEditor';
+import { percentText, readUnitPrice, roundPrice, unitPriceInput } from './TransferPrices';
 import {
   fmtUnitCost,
   parseQty,
@@ -169,6 +171,8 @@ interface Draft {
   criticalLevel: string;
   maxLevel: string;
   listPrice: string;
+  branchPrice: string;
+  branchDiscount: string;
   barcodes: string[];
   brand: string;
   notes: string;
@@ -187,7 +191,7 @@ const LIMITS = [
   { key: 'priceDeviationPct', label: tx('Fiyat sapma sınırı (%)'), help: tx('Alış fiyatı bu orandan çok değişirse onay istenir. 0: bu üründe sorulmaz. Boşsa genel ayar geçerlidir.'), min: 0, max: 500, lots: false },
 ] as const;
 
-export function ProductDialog({ product, businessId, onClose }: { product: Product | null; businessId: string; onClose(saved?: Product): void }) {
+export function ProductDialog({ product, businessId, branchPricing = product?.branchPrice !== undefined, onClose }: { product: Product | null; businessId: string; /** Sunucu şube fiyatını biliyor mu; yeni kartta listeden anlaşılır. */ branchPricing?: boolean; onClose(saved?: Product): void }) {
   const meta = useStockMeta();
   const units = useUnits();
   const categories = useCategories(businessId);
@@ -201,6 +205,8 @@ export function ProductDialog({ product, businessId, onClose }: { product: Produ
     criticalLevel: qtyInput(product?.criticalLevel),
     maxLevel: qtyInput(product?.maxLevel),
     listPrice: tlInput(product?.listPrice),
+    branchPrice: product?.branchPrice == null ? '' : unitPriceInput(product.branchPrice),
+    branchDiscount: product?.branchDiscountBp ? percentText(product.branchDiscountBp) : '',
     barcodes: product?.barcodes ?? [],
     brand: product?.brand ?? '',
     notes: product?.notes ?? '',
@@ -224,10 +230,20 @@ export function ProductDialog({ product, businessId, onClose }: { product: Produ
   const active = categories.data?.items ?? [];
   const categoryOptions = product && categories.data && !active.some((c) => c.id === product.category.id) ? [...active, { id: product.category.id, name: `${product.category.name} (arşivli)` }] : active;
 
+  const display = family.find((u) => u.id === d.displayUnitId);
+  const typedBranchPrice = readUnitPrice(d.branchPrice);
+  const branchPriceHelp = !unit
+    ? translate('Başka şubeye transferde önerilir, KDV hariç.')
+    : display && display.id !== unit.id && typedBranchPrice
+      ? translate('1 {birim} için, KDV hariç. 1 {buyuk} = {tutar}', { birim: unit.abbreviation, buyuk: display.abbreviation, tutar: fmtUnitCost(roundPrice((typedBranchPrice * display.ratio) / unit.ratio)) })
+      : translate('1 {birim} için, KDV hariç. Başka şubeye transferde önerilir.', { birim: unit.abbreviation });
+
   const submit = () => {
     const critical = d.criticalLevel.trim() ? parseQty(d.criticalLevel) : null;
     const max = d.maxLevel.trim() ? parseQty(d.maxLevel) : null;
     const price = d.listPrice.trim() ? kurusOf(d.listPrice) : null;
+    const branchPrice = d.branchPrice.trim() ? readUnitPrice(d.branchPrice) : null;
+    const branchDiscountBp = discountBpOf(d.branchDiscount);
     if (!d.name.trim()) return setError(translate('Ürün adını yazın.'));
     if (!d.categoryId) return setError(translate('Kategoriyi seçin.'));
     if (!d.unitId) return setError(translate('Stok birimini seçin.'));
@@ -235,6 +251,8 @@ export function ProductDialog({ product, businessId, onClose }: { product: Produ
     if (d.maxLevel.trim() && max === null) return setError(translate('Azami seviye geçerli bir sayı olmalı.'));
     if (critical !== null && max !== null && max < critical) return setError(translate('Azami seviye kritik seviyeden küçük olamaz.'));
     if (d.listPrice.trim() && price === null) return setError(translate('Liste fiyatı geçerli bir tutar olmalı.'));
+    if (d.branchPrice.trim() && branchPrice === null) return setError(translate('Şube fiyatı geçerli bir tutar olmalı.'));
+    if (branchDiscountBp === null) return setError(translate('Şube indirimi 0 ile 100 arasında yüzde olmalı.'));
     const limits: Record<string, number | null> = {};
     for (const r of limitsOpen ? LIMITS : []) {
       const text = d[r.key].trim();
@@ -251,6 +269,8 @@ export function ProductDialog({ product, businessId, onClose }: { product: Produ
       criticalLevel: critical,
       maxLevel: max,
       listPrice: price,
+      // Yeni kartta boş fiyat gönderilmez: şube fiyatını bilmeyen sunucu alanı reddeder.
+      ...((product ? branchPricing : branchPrice !== null) ? { branchPrice, branchDiscountBp } : {}),
       barcodes: d.barcodes,
       brand: d.brand.trim() || null,
       notes: d.notes.trim() || null,
@@ -337,6 +357,16 @@ export function ProductDialog({ product, businessId, onClose }: { product: Produ
           <Grid size={{ xs: 12, sm: 4 }}>
             <MoneyField label={translate('Liste fiyatı')} value={d.listPrice} onChange={(listPrice) => set({ listPrice })} fullWidth helperText={unit ? translate('1 {abbreviation} için beklenen alış fiyatı.', { abbreviation: unit.abbreviation }) : translate('Beklenen alış fiyatı.')} />
           </Grid>
+          {branchPricing && (
+            <>
+              <Grid size={{ xs: 12, sm: 6 }}>
+                <MoneyField label={translate('Şube fiyatı')} value={d.branchPrice} onChange={(branchPrice) => set({ branchPrice })} fullWidth helperText={branchPriceHelp} />
+              </Grid>
+              <Grid size={{ xs: 12, sm: 6 }}>
+                <TextField size="small" label={translate('Şube indirimi (%)')} value={d.branchDiscount} onChange={(e) => set({ branchDiscount: e.target.value })} disabled={!d.branchPrice.trim()} fullWidth helperText={translate('Başka şubeye transferde şube fiyatından düşülür.')} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
+              </Grid>
+            </>
+          )}
           {product && (
             <Grid size={12}>
               <BranchLevelsEditor productId={product.id} />
@@ -674,7 +704,7 @@ export function StockProductsPage() {
         </>
       )}
 
-      {editing && scope.businessId && <ProductDialog product={editing === 'new' ? null : editing} businessId={scope.businessId} onClose={() => setEditing(null)} />}
+      {editing && scope.businessId && <ProductDialog product={editing === 'new' ? null : editing} businessId={scope.businessId} branchPricing={rows.length === 0 || rows[0].branchPrice !== undefined} onClose={() => setEditing(null)} />}
       {opening && data?.bulkMax && (
         <BulkRequestableDialog
           products={rows}

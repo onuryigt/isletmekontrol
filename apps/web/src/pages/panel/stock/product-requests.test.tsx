@@ -272,6 +272,24 @@ describe('onay ve sevk', () => {
     expect(within(done).getByText('Talepler: TLP-0002, TLP-0007')).toBeInTheDocument();
   });
 
+  it('talepten sevkiyat hazırlanır: plan gider, sonuç "sevk edildi" demez', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderPage('/', {
+      'GET /stock/product-requests': list(sample),
+      'GET /stock/transfers/targets': { items: [], financeActive: false, acceptsPreparing: true },
+      'POST /stock/product-requests/ship': { transfers: [{ transferId: 't-20', transferNo: 'TRF-0020', requests: [{ id: 'r-2', documentNo: 'TLP-0002' }] }] },
+    });
+    await user.click(within(await screen.findByRole('table', { name: 'Ürün talepleri' })).getByRole('checkbox', { name: 'TLP-0002 seç' }));
+    await user.click(screen.getByRole('button', { name: 'Sevk et (1)' }));
+    const dialog = await screen.findByRole('dialog', { name: '1 talebi sevk et' });
+    await user.click(await within(dialog).findByLabelText('Önce hazırla, sonra gönder'));
+    await user.type(within(dialog).getByLabelText('Güzergâh'), 'Avrupa yakası');
+    await user.click(within(dialog).getByRole('button', { name: 'Sevkiyatı hazırla' }));
+    const done = await screen.findByRole('dialog', { name: 'Sevkiyat hazırlandı' });
+    expect(within(done).getByText(/1 sevkiyat hazırlanıyor/)).toBeInTheDocument();
+    expect(api.find('POST', '/stock/product-requests/ship')[0].body).toMatchObject({ ids: ['r-2'], prepare: true, route: 'Avrupa yakası', sourceDecides: true });
+  });
+
   const approved = detail({
     id: 'r-2', documentNo: 'TLP-0002', status: 'APPROVED', statusLabel: 'Onaylandı', can: can({ ship: true }),
     lines: detail().lines.map((l, i) => ({ ...l, approvedQuantity: l.quantity, shippedQuantity: i ? 0 : 2, remaining: i ? 12 : 3 })),

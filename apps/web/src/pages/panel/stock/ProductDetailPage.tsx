@@ -15,6 +15,7 @@ import { stockAmount, ExportButtons, Filters, Money, numCell, Pager, RangeFields
 import { MovementTable } from './MovementsPage';
 import { ProductCostTab } from './ProductCostTab';
 import { ProductDialog } from './ProductsPage';
+import { percentText } from './TransferPrices';
 import { ProductTimelineTab } from './ProductTimelineChart';
 import { t as translate, tx } from '../../../i18n';
 
@@ -92,6 +93,14 @@ function Summary({ data }: { data: ProductDetail }) {
               <Grid size={{ xs: 6, sm: 4 }}>
                 <Field label={translate('Liste fiyatı')}>{p.listPrice === null ? '–' : `${fmtMoney(p.listPrice)} / ${p.unit.abbreviation}`}</Field>
               </Grid>
+              {p.branchPrice != null && (
+                <Grid size={{ xs: 6, sm: 4 }}>
+                  <Field label={translate('Şube fiyatı')}>
+                    {fmtUnitCost(p.branchPrice)} / {p.unit.abbreviation}
+                    {p.branchDiscountBp ? ` · −%${percentText(p.branchDiscountBp)}` : ''}
+                  </Field>
+                </Grid>
+              )}
               <Grid size={12}>
                 <Field label={translate('Barkodlar')}>
                   {p.barcodes.length === 0 ? (

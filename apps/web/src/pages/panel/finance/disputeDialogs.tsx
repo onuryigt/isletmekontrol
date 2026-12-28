@@ -14,7 +14,7 @@ import { t } from '../../../i18n';
 import { fmtDateTime, fmtMoney, fmtNumber } from '../../../lib/format';
 import { invoicePath } from '../../../lib/ledger';
 import { ambiguousQuantityHint, readQuantity } from '../../../lib/numberInput';
-import { DISPUTE_BADGE, type DisputeSettlement, type InvoiceDispute, kurusInput, parseKurus, RELATIONS_INVALIDATE, type Returnable, useInvoiceDisputes, useRelMutation, useReturnable } from '../../../lib/partyRelations';
+import { DISPUTE_BADGE, DISPUTE_STATUS_LABEL, type DisputeSettlement, type InvoiceDispute, kurusInput, parseKurus, RELATIONS_INVALIDATE, type Returnable, useInvoiceDisputes, useRelMutation, useReturnable } from '../../../lib/partyRelations';
 import { CaseFiles } from './CaseFiles';
 
 const qtyText = (n: number, unit: string) => `${fmtNumber(n, 3)} ${unit}`;
@@ -340,7 +340,7 @@ export function DisputeDetailDialog({ dispute: d, onClose }: { dispute: InvoiceD
       <DialogContent>
         <Stack spacing={2}>
           <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
-            <StatusBadge status={DISPUTE_BADGE[d.status]} label={d.statusLabel} />
+            <StatusBadge status={DISPUTE_BADGE[d.status]} label={t(DISPUTE_STATUS_LABEL[d.status])} />
             <Typography sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(d.amount)}</Typography>
             <Typography variant="body2" color="text.secondary">
               {d.createdByName} · {fmtDateTime(d.createdAt)}
