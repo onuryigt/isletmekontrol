@@ -152,3 +152,34 @@ it('diğer sekme işlem yaparken eski tutarı temizler ve kayıtları yeniler', 
     else Reflect.deleteProperty(navigator, 'locks');
   }
 });
+
+it.each([
+  { reversed: true },
+  { reversed: false, reversal: { entryId: 'iade' } },
+])('tekrarda geri alınmış tahsilatı yeni işlem gibi göstermez (%j)', async (status) => {
+  const api = setup();
+  const entry = { id: 'old', createdAt: '2026-12-12T09:00:00Z', kindLabel: 'Tahsilat', amount: 9000, ...status };
+  await show(api);
+  submit();
+  await screen.findByText(/Kayıt bulunamadı/);
+  api.account.mockResolvedValue({ account, entries: [entry], acceptsRequestId: true });
+  api.collect.mockResolvedValue({ net: 9000, duplicate: true, entry });
+  submit();
+  await waitFor(() => expect(api.account).toHaveBeenCalledTimes(3));
+  expect(screen.queryByText(/tahsil edildi/)).toBeNull();
+  expect(screen.getByText('Önceki tahsilat geri alınmış.')).toBeInTheDocument();
+  expect(screen.getByText(/Tahsilat · geri alındı/)).toBeInTheDocument();
+  expect(api.collect.mock.calls[1][1]).toEqual(api.collect.mock.calls[0][1]);
+});
+
+it('sunucu eski kaydı döndürdüğünde yeni bir tahsilat bildirimi vermez', async () => {
+  const api = setup();
+  await show(api);
+  submit();
+  await screen.findByText(/Kayıt bulunamadı/);
+  api.collect.mockResolvedValue({ net: 9000, duplicate: true });
+  submit();
+  await waitFor(() => expect(api.account).toHaveBeenCalledTimes(3));
+  expect(screen.queryByText(/tahsil edildi/)).toBeNull();
+  expect(screen.getByText(/Önceki tahsilat kaydedilmiş/)).toBeInTheDocument();
+});

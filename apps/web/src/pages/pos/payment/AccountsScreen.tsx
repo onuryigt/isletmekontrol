@@ -36,6 +36,7 @@ interface Entry {
   kindLabel?: string;
   methodLabel?: string | null;
   reversed?: boolean;
+  reversal?: unknown;
   type?: string;
   note?: string | null;
   createdAt: string;
@@ -165,6 +166,14 @@ export function AccountsScreen({ api, open, onClose }: { api: PosApi; open: bool
   );
 }
 
+type CollectionNotice = { severity: 'success' | 'warning' | 'info'; message: string };
+
+function previousCollection(net: number, reversed: boolean): CollectionNotice {
+  return reversed
+    ? { severity: 'warning', message: 'Önceki tahsilat geri alınmış.' }
+    : { severity: 'info', message: 'Önceki tahsilat kaydedilmiş. ' + fmtMoney(net) };
+}
+
 function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosAccount; onChanged(): void }) {
   const ds = useDs();
   const [acc, setAcc] = useState<PosAccount>(account);
@@ -175,7 +184,7 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
   const [method, setMethod] = useState<string>('CASH');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
-  const [ok, setOk] = useState<string | null>(null);
+  const [notice, setNotice] = useState<CollectionNotice | null>(null);
 
   const [flags, setFlags] = useState<(CollectionFlags & { revision: string | null }) | null>(null);
   const [retryId, setRetryId] = useState<string | null>(null);
@@ -212,7 +221,7 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
           clearCollection(account.id, id);
           resetForm();
           setError(null);
-          setOk(result.reversed ? 'Önceki tahsilat geri alınmış.' : 'Önceki tahsilat kaydedilmiş. ' + fmtMoney(result.net));
+          setNotice(previousCollection(result.net, !!result.reversed));
         } else {
           setRetryId(id);
           setError('Kayıt bulunamadı. Aynı tahsilatı aynı işlem numarasıyla yeniden deneyebilirsiniz.');
@@ -242,13 +251,16 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
     sending.current = true;
     setBusy(true);
     setError(null);
-    setOk(null);
+    setNotice(null);
     try {
-      await sendCollection(api, account.id, flags, {
+      const result = await sendCollection(api, account.id, flags, {
         amount: value, ...(cut ? { discount: cut } : {}), method, ...(note.trim() ? { note: note.trim() } : {}),
       }, retryId, active);
       if (!active()) return;
-      setOk(`${fmtMoney(net)} tahsil edildi.`);
+      const reversed = !!(result?.entry?.reversed || result?.entry?.reversal);
+      setNotice(reversed || result?.duplicate
+        ? previousCollection(net, reversed)
+        : { severity: 'success', message: `${fmtMoney(net)} tahsil edildi.` });
       resetForm();
       await load();
       onChanged();
@@ -302,9 +314,9 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
         {!!discount && <Typography sx={{ mt: 1 }} color={invalid ? 'error' : undefined}>
           {invalid ? 'İndirim tutardan küçük olmalı ve brüt tutar borcu aşmamalı.' : 'Net tahsilat ' + fmtMoney(net) + ' · Son bakiye ' + fmtMoney(acc.balance + (value ?? 0))}
         </Typography>}
-        {ok && (
-          <Alert severity="success" sx={{ mt: 1 }}>
-            {ok}
+        {notice && (
+          <Alert severity={notice.severity} sx={{ mt: 1 }}>
+            {notice.message}
           </Alert>
         )}
         {error && (
@@ -330,7 +342,7 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
                     {e.ticketNumber ? ` · Adisyon #${e.ticketNumber}` : ''}
                     {e.methodLabel ? ` · ${e.methodLabel}` : ''}
                     {e.note ? ` · ${e.note}` : ''}
-                    {e.reversed ? ' · geri alındı' : ''}
+                    {e.reversed || e.reversal ? ' · geri alındı' : ''}
                   </Typography>
                   <Typography variant="body2" color="text.secondary">
                     {new Date(e.createdAt).toLocaleDateString('tr-TR')} {timeOf(e.createdAt)}

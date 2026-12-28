@@ -33,10 +33,12 @@ export async function lookupCollection(api: PosApi, partyId: string, id: string)
   return result;
 }
 
+type CollectionReply = { net?: number; duplicate?: boolean; entry?: { reversed?: boolean; reversal?: unknown } };
+
 export async function sendCollection(api: PosApi, partyId: string, flags: CollectionFlags & { revision: string | null },
   body: Parameters<PosApi['collect']>[1], retryId: string | null, active: () => boolean) {
   const data = flags.acceptsSessionId && flags.drawerSessionId ? { ...body, sessionId: flags.drawerSessionId } : body;
-  if (!flags.acceptsRequestId) return api.collect(partyId, data);
+  if (!flags.acceptsRequestId) return api.collect(partyId, data) as Promise<CollectionReply | null>;
 
   const send = async () => {
     if (!active()) throw new Error('Cari ekranı kapandı.');
@@ -46,7 +48,7 @@ export async function sendCollection(api: PosApi, partyId: string, flags: Collec
     localStorage.setItem(revisionKey(partyId), id);
     localStorage.setItem(marker(partyId), id);
     try {
-      const result = await api.collect(partyId, { ...data, clientRequestId: id }) as { net?: number };
+      const result = await api.collect(partyId, { ...data, clientRequestId: id }) as CollectionReply;
       if (result?.net !== body.amount - (body.discount ?? 0)) throw new Error('Tahsilat sonucu doğrulanamadı.');
       if (active()) clearCollection(partyId, id);
       return result;
