@@ -2404,7 +2404,7 @@ export function SaleScreen({
       )}
       {cfg?.can?.stockOut && <StockOutDialog open={stockOpen} pkg={pkg} onClose={() => setStockOpen(false)} onToggle={toggleStockOut} loadMarks={api.stockOuts} />}
       {opsCtl.layer}
-      <PaidScreen persistent={rt.db.persistent} ticket={paid} onNew={newSale} onRefund={payAllowed && !paid?.queuedClose ? (t) => netGate('iade', () => payments.refund(t))() : undefined} onReopen={payAllowed && !paid?.queuedClose ? (t) => netGate('yeniden açma', () => payments.reopen(t))() : undefined} />
+      <PaidScreen currency={pkg?.terminal.currency} persistent={rt.db.persistent} ticket={paid} onNew={newSale} onRefund={payAllowed && !paid?.queuedClose ? (t) => netGate('iade', () => payments.refund(t))() : undefined} onReopen={payAllowed && !paid?.queuedClose ? (t) => netGate('yeniden açma', () => payments.reopen(t))() : undefined} />
       <CustomerDialog open={customerOpen} current={view?.customerLabel ?? null} onClose={() => setCustomerOpen(false)} onSave={saveCustomer} />
       <TicketsDrawer
         onCompleteCount={drawerTickets === openTickets ? setCompleteCount : undefined}

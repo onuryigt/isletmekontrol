@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
-import { PaymentDialog } from '../PaymentDialog';
+import type { Ticket } from '../../../lib/pos';
+import { PaymentDialog, PaidScreen } from '../PaymentDialog';
 
 function setup(rate = 40, total = 10000) {
   const confirm = vi.fn().mockResolvedValue(undefined);
@@ -63,4 +64,16 @@ it('kur tanımlı değilse döviz seçimi çıkmaz, boş alan tam yerel ödemedi
   expect(screen.queryByRole('button', { name: 'EUR' })).toBeNull();
   fireEvent.click(ok());
   expect(confirm).toHaveBeenCalledExactlyOnceWith({ amount: 10000, tip: 0, mode: 'FULL', tendered: 10000 });
+});
+
+it('kapanış ekranı alınan dövizi ve işletme birimindeki para üstünü ayırır', () => {
+  const ticket = { number: 1, total: 1000, paidTotal: 1000, payments: [
+    { id: 'p', status: 'SUCCESS', kind: 'CASH', name: 'Nakit', amount: 1000, tendered: 1250, change: 250,
+      foreign: { code: 'EUR', rate: 1.25, amount: 1000 } },
+  ] } as unknown as Ticket;
+  render(<PaidScreen ticket={ticket} currency="USD" onNew={vi.fn()} />);
+  expect(screen.getByLabelText('Verilecek para üstü')).toHaveTextContent('$2,50');
+  expect(screen.getByText(/Alınan/)).toHaveTextContent('€10,00');
+  expect(screen.getByText(/Alınan/)).toHaveTextContent('$12,50');
+  expect(document.body.textContent).not.toContain('₺');
 });

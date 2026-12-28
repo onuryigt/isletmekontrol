@@ -104,3 +104,26 @@ it('adisyon olayı olmadan başlayan yeni kampanyayı düzenli aralıkla getirir
   await tick();
   expect(screen.getByAltText(photo.title)).toBeVisible();
 });
+
+it.each(['PAYING', 'DONE'])('müşteri toplamı ve döviz ödemesini işletme biriminde gösterir (%s)', async mode => {
+  vi.spyOn(device, 'get').mockResolvedValue({ ...state, mode, currency: 'USD', changeDue: 250,
+    cart: { number: 9, total: 1000, remaining: 500, foreign: { code: 'EUR', rate: 1.25, amount: 1000 },
+      lines: [{ id: 'p', quantity: 1, name: 'Kahve', net: 1000 }] } });
+  render(<CustomerDisplayPage />);
+  await tick();
+  expect(screen.getByText(/Toplam/)).toHaveTextContent('$10,00');
+  expect(screen.getByText(/Son ödeme/)).toHaveTextContent('€10,00');
+  expect(screen.getByText(/Son ödeme/)).toHaveTextContent('$12,50');
+  expect(screen.getByText(/Son ödeme/)).toHaveTextContent('1 EUR = 1,25 USD');
+  expect(screen.getByText(mode === 'DONE' ? /Para üstü/ : /Ödenecek/)).toHaveTextContent(mode === 'DONE' ? '$2,50' : '$5,00');
+  expect(document.body.textContent).not.toContain('₺');
+});
+
+it('slayttaki ürün fiyatı işletmenin para birimini kullanır', async () => {
+  vi.spyOn(device, 'get').mockResolvedValue({ ...state, currency: 'EUR', slides: [
+    { id: 'p', kind: 'PRODUCT', durationSec: 10, product: { name: 'Pide', price: 17500 } },
+  ] });
+  render(<CustomerDisplayPage />);
+  await tick();
+  expect(screen.getByText(/175,00/)).toHaveTextContent('€175,00');
+});

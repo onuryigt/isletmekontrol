@@ -476,12 +476,12 @@ function focusWithoutScroll(button: HTMLButtonElement | null) {
  * POS-5: bütün ödemeler (yöntem, tutar, bahşiş, alınan), bahşiş toplamı;
  * yetkiye göre "İade" ve "Yeniden aç".
  */
-export function PaidScreen({ ticket, onNew, onRefund, onReopen, persistent = true }: { persistent?: boolean; ticket: Ticket | null; onNew(): void; onRefund?(t: Ticket): void; onReopen?(t: Ticket): void }) {
+export function PaidScreen({ currency, ticket, onNew, onRefund, onReopen, persistent = true }: { currency?: string; persistent?: boolean; ticket: Ticket | null; onNew(): void; onRefund?(t: Ticket): void; onReopen?(t: Ticket): void }) {
   const ds = useDs();
   const payments = (ticket?.payments ?? []).filter((p) => paymentStatus(p) === 'SUCCESS');
   const payment = payments[payments.length - 1];
   const change = lastChange(ticket);
-  const changeLabel = fmtMoney(change);
+  const changeLabel = fmtMoney(change, currency);
   // 640 px iç genişlikten veya dar ekranda kalan alandan kartın iki kenarını düş.
   const changeSize = `calc((min(100vw - 48px, 640px) - 34px) / ${changeLabel.length * 0.68})`;
   const zero = ticket?.total === 0 && !ticket.paidTotal;
@@ -504,10 +504,10 @@ export function PaidScreen({ ticket, onNew, onRefund, onReopen, persistent = tru
               <Alert severity="warning" sx={paidWarningSx}>{ticket.localPrintWarning}</Alert>
             )}
             <Typography color="text.secondary" sx={{ fontSize: 18, [shortScreen]: { fontSize: 16 } }}>
-              Fiş {ticketLabel(ticket)} · {fmtMoney(ticket.total)}
+              Fiş {ticketLabel(ticket)} · {fmtMoney(ticket.total, currency)}
               {payments.length === 1 && payment ? ` · ${payment.name}` : payments.length > 1 ? ` · ${payments.length} ödeme` : ''}
-              {payments.length === 1 && payment?.tendered ? ` · Alınan ${fmtMoney(payment.tendered)}` : ''}
-              {tipTotal ? ` · Bahşiş ${fmtMoney(tipTotal)}` : ''}
+              {payments.length === 1 && payment?.tendered ? ` · Alınan ${payment.foreign ? fmtMoney(payment.foreign.amount, payment.foreign.code) + ' = ' : ''}${fmtMoney(payment.tendered, currency)}` : ''}
+              {tipTotal ? ` · Bahşiş ${fmtMoney(tipTotal, currency)}` : ''}
             </Typography>
             {!zero && <Box sx={{ maxWidth: '100%', px: 2, py: 3, [shortScreen]: { py: 1 }, borderRadius: '20px', bgcolor: change > 0 ? ds.goodSoft : ds.surface, border: `1px solid ${ds.line}` }}>
               <Typography sx={{ fontWeight: 700, letterSpacing: '0.08em', color: ds.ink2 }}>PARA ÜSTÜ</Typography>
@@ -521,14 +521,15 @@ export function PaidScreen({ ticket, onNew, onRefund, onReopen, persistent = tru
                   <Box component="li" key={p.id} sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, py: 0.5, borderBottom: `1px solid ${ds.line}`, fontVariantNumeric: 'tabular-nums' }}>
                     <span>
                       {p.name}
+                      {p.foreign && ' · ' + fmtMoney(p.foreign.amount, p.foreign.code)}
                       {p.splitLabel ? ` · ${p.splitLabel}` : ''}
                       <Box component="span" sx={{ color: ds.ink3, ml: 1, fontSize: 13 }}>
                         {timeOf(p.createdAt)}
                       </Box>
                     </span>
                     <span>
-                      {fmtMoney(p.amount)}
-                      {p.tip ? ` + ${fmtMoney(p.tip)}` : ''}
+                      {fmtMoney(p.amount, currency)}
+                      {p.tip ? ` + ${fmtMoney(p.tip, currency)}` : ''}
                     </span>
                   </Box>
                 ))}

@@ -1183,6 +1183,7 @@ export function usePayments(d: PaymentDeps) {
           }
         }} />}
       <PaymentScreen
+        currency={d.currency}
         buttons={d.online && !queued && !d.queue?.hubCash ? d.settings?.payButtons : undefined}
         onButton={(button, method) => {
           if (!t || blocked || choice || paying || payLock.current || drawerLock.current || !screen || d.busy ||

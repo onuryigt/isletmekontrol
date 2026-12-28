@@ -12,6 +12,7 @@ import type { PaymentStatus, TicketPayment } from '../../../lib/pos';
 import { MODE_LABEL, paymentStatus, SPECIAL_KINDS, STATUS_LABEL } from './paymentModel';
 
 export function PaymentHistory({
+  currency,
   payments,
   editable,
   onVoid,
@@ -19,6 +20,7 @@ export function PaymentHistory({
   onEdit,
   onWait,
 }: {
+  currency?: string;
   payments: readonly TicketPayment[];
   /** Adisyon açık: silme ve düzeltme yapılabilir. */
   editable: boolean;
@@ -55,8 +57,8 @@ export function PaymentHistory({
           p.mode && p.mode !== 'FULL' ? MODE_LABEL[p.mode] : null,
           p.splitLabel ?? (p.splitPart && p.splitOf ? `Kişi ${p.splitPart}/${p.splitOf}` : null),
           p.foreign ? fmtMoney(p.foreign.amount, p.foreign.code) + ' × ' + p.foreign.rate.toLocaleString('tr-TR', { maximumFractionDigits: 6 }) : null,
-          p.tendered ? `alınan ${fmtMoney(p.tendered)}` : null,
-          p.change ? `para üstü ${fmtMoney(p.change)}` : null,
+          p.tendered ? `alınan ${fmtMoney(p.tendered, currency)}` : null,
+          p.change ? `para üstü ${fmtMoney(p.change, currency)}` : null,
           p.cardLast4 ? `•••• ${p.cardLast4}` : null,
           p.authCode ? `onay ${p.authCode}` : null,
           p.partyName ? `cari: ${p.partyName}` : null,
@@ -72,11 +74,11 @@ export function PaymentHistory({
               </Typography>
               <Chip size="small" label={STATUS_LABEL[st]} sx={{ bgcolor: tone[st].bg, color: tone[st].fg, fontWeight: 700 }} />
               <Typography sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums', textDecoration: gone ? 'line-through' : 'none' }}>
-                {fmtMoney(p.amount)}
+                {fmtMoney(p.amount, currency)}
                 {p.tip ? (
                   <Box component="span" sx={{ color: ds.ink2, fontWeight: 500 }}>
                     {' '}
-                    + {fmtMoney(p.tip)} bahşiş
+                    + {fmtMoney(p.tip, currency)} bahşiş
                   </Box>
                 ) : null}
               </Typography>
@@ -103,17 +105,17 @@ export function PaymentHistory({
                   </Button>
                 )}
                 {st === 'SUCCESS' && !p.returnable && onEdit && !SPECIAL_KINDS.has(p.kind) && (
-                  <Button size="small" variant="outlined" color="inherit" onClick={() => onEdit(p)} aria-label={`${p.name} ${fmtMoney(p.amount)} yöntemini düzelt`} sx={{ minHeight: 44, borderColor: ds.line2 }}>
+                  <Button size="small" variant="outlined" color="inherit" onClick={() => onEdit(p)} aria-label={`${p.name} ${fmtMoney(p.amount, currency)} yöntemini düzelt`} sx={{ minHeight: 44, borderColor: ds.line2 }}>
                     Yöntemi düzelt
                   </Button>
                 )}
                 {p.returnable && onReturn && (
-                  <Button size="small" variant="outlined" color="error" onClick={() => onReturn(p)} aria-label={`${p.name} ${fmtMoney(p.amount)} ödemesini iade et`} sx={{ minHeight: 44 }}>
+                  <Button size="small" variant="outlined" color="error" onClick={() => onReturn(p)} aria-label={`${p.name} ${fmtMoney(p.amount, currency)} ödemesini iade et`} sx={{ minHeight: 44 }}>
                     İade et
                   </Button>
                 )}
                 {st === 'SUCCESS' && !p.returnable && onVoid && (
-                  <Button size="small" variant="outlined" color="error" onClick={() => onVoid(p)} aria-label={`${p.name} ${fmtMoney(p.amount)} ödemesini sil`} sx={{ minHeight: 44 }}>
+                  <Button size="small" variant="outlined" color="error" onClick={() => onVoid(p)} aria-label={`${p.name} ${fmtMoney(p.amount, currency)} ödemesini sil`} sx={{ minHeight: 44 }}>
                     Sil
                   </Button>
                 )}
