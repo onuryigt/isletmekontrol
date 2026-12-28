@@ -92,11 +92,15 @@ describe('stok girişi', () => {
     const save = within(dialog).getByRole('button', { name: 'Girişi kaydet' });
     await user.click(save);
     expect(save).toBeDisabled();
+    const quantity = within(dialog).getByLabelText('1. satır miktar');
+    expect(quantity.closest('[inert]')).not.toBeNull();
+    expect(first.closest('[inert]')).not.toBeNull();
     expect(within(dialog).getByRole('progressbar')).toBeInTheDocument();
     await user.keyboard('{Escape}');
     expect(dialog).toBeInTheDocument();
     release();
     const warning = await screen.findByRole('dialog', { name: 'Fiyat son alıştan sapıyor' });
+    expect(quantity.closest('[inert]')).toBeNull();
     expect(within(warning).getByRole('listitem')).toHaveTextContent('Un · – / kg');
     await user.click(within(warning).getByRole('button', { name: 'Doğru, kaydet' }));
     await waitFor(() => expect(dialog).not.toBeInTheDocument());

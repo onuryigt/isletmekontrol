@@ -155,7 +155,7 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
   return (
     <Dialog open onClose={save.isPending ? undefined : close} maxWidth="lg" fullWidth>
       <DialogTitle>{t('Stok girişi')}</DialogTitle>
-      <DialogContent>
+      <DialogContent inert={save.isPending} sx={{ '&&': { pt: 1.5 } }}>
         <Grid container spacing={2} sx={{ mt: 0 }}>
           <Grid size={{ xs: 12, sm: 6, md: 3 }}>
             <WarehouseSelect
