@@ -141,7 +141,9 @@ function printGrouping(kit: PrintKit, lines: LocalLine[]) {
   // Tanımsız marş veya KDV çiziciye gruplama için yeterli bilgi olmadığını bildirir.
   return (line: LocalLine) => {
     const id = products.get(line.name);
-    return id && ids ? { weighed: ids.has(id), course: line.course ?? null, taxRateBp: line.taxRateBp } : {};
+    // Marş açıkken eksik sıra bilinmiyor, açıkça null ise marşsız.
+    const course = kit.settings?.coursesEnabled ? line.course : line.course ?? null;
+    return id && ids ? { weighed: ids.has(id), course, taxRateBp: line.taxRateBp } : {};
   };
 }
 
@@ -550,7 +552,7 @@ export function toLocalLines(lines: ViewLike['lines']): LocalLine[] {
     const total = l.displayTotal ?? l.total;
     return {
       id: l.id, menuItemId: l.menuItemId, name: l.name, quantity: l.quantity, unitPrice: l.displayUnitPrice ?? l.unitPrice, total, taxRateBp: l.taxRateBp, note: l.note,
-      ...(l.course != null ? { course: l.course } : {}),
+      ...(l.course !== undefined ? { course: l.course } : {}),
       treat: !!l.treat, discount: l.treat || l.netTotal === undefined ? 0 : Math.max(0, total - l.netTotal),
       ...(l.children.length || l.kind === 'SET' || l.localTaxIncomplete ? { taxParts: taxParts(l, total) } : {}),
       ...(l.promo?.amount ? { promoDiscount: l.promo.amount } : {}),

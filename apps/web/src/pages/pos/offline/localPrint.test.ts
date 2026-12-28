@@ -666,6 +666,17 @@ describe('çevrimdışı fiş seçenekleri', () => {
     expect(bill(k, pair()).match(/Pide/g)).toHaveLength(2);
   });
 
+  it('marş sistemi açıkken bilinmeyen servis sırasını marşsız saymaz', () => {
+    const k = configured();
+    k.settings.coursesEnabled = true;
+    const kitchenRows = (lines: LocalLine[]) => kitchen(k, lines).match(/Pide/g)?.length;
+    expect(kitchenRows(toLocalLines(pair()))).toBe(2);
+    expect(kitchenRows(toLocalLines(pair().map(l => ({ ...l, course: null }))))).toBe(1);
+    expect(kitchenRows(toLocalLines(pair().map(l => ({ ...l, course: 1 }))))).toBe(1);
+    expect(kitchenRows(toLocalLines(pair().map((l, i) => ({ ...l, course: i + 1 }))))).toBe(2);
+    expect(bill(k, toLocalLines(pair())).match(/Pide/g)).toHaveLength(1);
+  });
+
   it('farklı servis sırasını mutfakta, farklı KDV oranını hesapta ayrı tutar', () => {
     const k = configured();
     const lines = toLocalLines(pair().map((l, i) => ({ ...l, course: i + 1, taxRateBp: i ? 2000 : 1000 })));
