@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
 import { ConfirmDialog, errorText, Loading } from '../../../components/common';
+import { answerLost } from '../../../lib/safePost';
 import { t } from '../../../i18n';
 import { tlInput } from '../../../lib/finance';
 import { fmtMoney, fmtPct } from '../../../lib/format';
@@ -64,6 +65,7 @@ export function DeliveryZones({ api, branchMinimum }: { api: ZoneClient; branchM
       </div>
     </li>)}</ul>}
     {editing && <ZoneForm api={api} zone={editing === 'new' ? undefined : editing} branchMinimum={branchMinimum} onClose={() => setEditing(undefined)}
+      onUnsure={() => void refresh()}
       onSaved={name => { setEditing(undefined); setNotice(t('{ad} bölgesi kaydedildi.', { ad: name })); void refresh(); }} />}
     <ConfirmDialog open={!!removing} danger busy={busy} error={failure} title={t('Bölge silinsin mi?')} confirmLabel={t('Bölgeyi sil')}
       text={t('{ad} bölgesi silinir. Verilmiş siparişlerdeki bölge adı ve ücreti değişmez.', { ad: removing?.name ?? '' })}
@@ -71,7 +73,7 @@ export function DeliveryZones({ api, branchMinimum }: { api: ZoneClient; branchM
   </section>;
 }
 
-function ZoneForm({ api, zone, branchMinimum, onClose, onSaved }: { api: ZoneClient; zone?: Zone; branchMinimum: number; onClose(): void; onSaved(name: string): void }) {
+function ZoneForm({ api, zone, branchMinimum, onClose, onSaved, onUnsure }: { api: ZoneClient; zone?: Zone; branchMinimum: number; onClose(): void; onSaved(name: string): void; /** Yanıt kayboldu: kayıt yazılmış olabilir. */ onUnsure(): void }) {
   const [name, setName] = useState(zone?.name ?? '');
   const [places, setPlaces] = useState(zone?.neighborhoods.join('\n') ?? '');
   const [fee, setFee] = useState(zone?.fee ? tlInput(zone.fee) : '');
@@ -105,7 +107,7 @@ function ZoneForm({ api, zone, branchMinimum, onClose, onSaved }: { api: ZoneCli
     try {
       await (zone ? api.put('/zones/' + zone.id, body) : api.post('/zones', body));
       onSaved(title);
-    } catch (x) { setError(errorText(x)); }
+    } catch (x) { setError(errorText(x)); if (answerLost(x)) onUnsure(); }
     finally { saving.current = false; setBusy(false); }
   }
   return <Dialog open fullWidth maxWidth="sm" onClose={() => { if (!busy) onClose(); }} aria-labelledby="zone-title">
