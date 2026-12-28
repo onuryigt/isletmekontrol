@@ -1423,7 +1423,7 @@ const dict: Dictionary = {
   'Raporu kaldır': 'Retirer le rapport',
   'Raporun tarihini sıklık, şubesini aşağıdaki kapsam belirler.': 'La fréquence détermine les dates du rapport, la portée ci-dessous ses succursales.',
   'Reçeteleri aç': 'Ouvrir les recettes',
-  'Reçetesi var': 'A une recette',
+  'Reçetesi var': 'Avec recette',
   'Reçetesini ve malzeme fiyatlarını tamamlayın.': 'Complétez sa recette et le prix des ingrédients.',
   'Reçeteyi aç': 'Ouvrir la recette',
   'Ret sebebi': 'Motif du refus',
