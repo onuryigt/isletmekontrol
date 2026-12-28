@@ -184,6 +184,7 @@ interface Draft {
   minShipDays: string;
   expiryWarnDays: string;
   priceDeviationPct: string;
+  quantityDeviationPct: string;
   requestable: boolean;
   nutrition: NutritionDraft;
 }
@@ -193,9 +194,13 @@ const LIMITS = [
   { key: 'minShipDays', label: tx('Sevkte en az kalan gün'), help: tx('Daha az günü kalan parti sevk edilirken onay istenir.'), min: 0, max: 3650, lots: true },
   { key: 'expiryWarnDays', label: tx('Yaklaşan uyarısı (gün)'), help: tx('Boşsa Partiler ekranındaki gün sayısı geçerlidir.'), min: 1, max: 365, lots: true },
   { key: 'priceDeviationPct', label: tx('Fiyat sapma sınırı (%)'), help: tx('Alış fiyatı bu orandan çok değişirse onay istenir. 0: bu üründe sorulmaz. Boşsa genel ayar geçerlidir.'), min: 0, max: 500, lots: false },
+  { key: 'quantityDeviationPct', label: tx('Fazla teslim sınırı (%)'), help: tx('Teslimde siparişten bu orandan fazla mal gelirse onay istenir. 0: her fazlası sorulur. Boş: sorulmaz.'), min: 0, max: 500, lots: false },
 ] as const;
 
-export function ProductDialog({ product, businessId, branchPricing = product?.branchPrice !== undefined, nutritionOpen = (product as ProductNutrition | null)?.nutrition !== undefined, onClose }: { product: (Product & ProductNutrition) | null; businessId: string; /** Sunucu şube fiyatını biliyor mu; yeni kartta listeden anlaşılır. */ branchPricing?: boolean; /** Sunucu besin değerini biliyor mu; yeni kartta listeden anlaşılır. */ nutritionOpen?: boolean; onClose(saved?: Product): void }) {
+/** Sonradan eklenen alanlar; hiç gelmezse sunucu bilmez. */
+type CardExtras = ProductNutrition & { quantityDeviationPct?: number | null };
+
+export function ProductDialog({ product, businessId, branchPricing = product?.branchPrice !== undefined, nutritionOpen = (product as CardExtras | null)?.nutrition !== undefined, onClose }: { product: (Product & CardExtras) | null; businessId: string; /** Sunucu şube fiyatını biliyor mu; yeni kartta listeden anlaşılır. */ branchPricing?: boolean; /** Sunucu besin değerini biliyor mu; yeni kartta listeden anlaşılır. */ nutritionOpen?: boolean; onClose(saved?: Product): void }) {
   const meta = useStockMeta();
   const units = useUnits();
   const categories = useCategories(businessId);
@@ -219,6 +224,7 @@ export function ProductDialog({ product, businessId, branchPricing = product?.br
     minShipDays: String(product?.minShipDays ?? ''),
     expiryWarnDays: String(product?.expiryWarnDays ?? ''),
     priceDeviationPct: String(product?.priceDeviationPct ?? ''),
+    quantityDeviationPct: String(product?.quantityDeviationPct ?? ''),
     requestable: product?.requestable ?? false,
     nutrition: nutritionDraft(product?.nutrition),
   }));
@@ -226,6 +232,9 @@ export function ProductDialog({ product, businessId, branchPricing = product?.br
   // Yeni kartta sunucunun raf ömrünü bilip bilmediği geri çağırma listesinden anlaşılır.
   const recalls = useRecalls({ businessId, status: 'OPEN' }, !product);
   const limitsOpen = product ? product.shelfLifeDays !== undefined : !!recalls.data?.acceptsSplit;
+  // Fazla teslim sınırı sunucuya besin değeriyle aynı sürümde geldi; yeni kartta ondan anlaşılır.
+  const quantityOpen = product ? product.quantityDeviationPct !== undefined : nutritionOpen;
+  const limits = LIMITS.filter((r) => (r.key === 'quantityDeviationPct' ? quantityOpen : limitsOpen));
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
   const save = useAccountMutation((api, body: Record<string, unknown>) => (product ? api.patch<Product>(`/stock/products/${product.id}`, body) : api.post<Product>('/stock/products', body)), STOCK_INVALIDATE);
 
@@ -260,19 +269,19 @@ export function ProductDialog({ product, businessId, branchPricing = product?.br
     if (d.listPrice.trim() && price === null) return setError(translate('Liste fiyatı geçerli bir tutar olmalı.'));
     if (d.branchPrice.trim() && branchPrice === null) return setError(translate('Şube fiyatı geçerli bir tutar olmalı.'));
     if (branchDiscountBp === null) return setError(translate('Şube indirimi 0 ile 100 arasında yüzde olmalı.'));
-    const limits: Record<string, number | null> = {};
-    for (const r of limitsOpen ? LIMITS : []) {
+    const limitValues: Record<string, number | null> = {};
+    for (const r of limits) {
       const text = d[r.key].trim();
       const n = /^\d+$/.test(text) ? Number(text) : NaN;
       if (text && !(n >= r.min && n <= r.max)) return setError(translate('{alan}: {min} ile {max} arasında tam sayı yazın.', { alan: translate(r.label), min: r.min, max: r.max }));
-      limits[r.key] = text ? n : null;
+      limitValues[r.key] = text ? n : null;
     }
     const nutrition = nutritionOpen ? readNutrition(d.nutrition, unit?.family) : null;
     if (typeof nutrition === 'string') return setError(nutrition);
     const nutritionChanged = nutritionOpen && JSON.stringify(nutrition) !== JSON.stringify(readNutrition(nutritionDraft(product?.nutrition), product?.unit.family));
     setError(null);
     const body: Record<string, unknown> = {
-      ...limits,
+      ...limitValues,
       ...(nutritionChanged ? { nutrition } : {}),
       name: d.name.trim(),
       type: d.type,
@@ -392,8 +401,9 @@ export function ProductDialog({ product, businessId, branchPricing = product?.br
               {translate('Açıkken stok girişinde parti numarası ve son kullanma tarihi sorulur; çıkışlar en yakın tarihli partiden düşer ve parti geri çağrılabilir.')}
             </Typography>
           </Grid>
-          {limitsOpen &&
-            LIMITS.filter((r) => d.trackLots || !r.lots).map((r) => (
+          {limits
+            .filter((r) => d.trackLots || !r.lots)
+            .map((r) => (
               <Grid key={r.key} size={{ xs: 12, sm: 6 }}>
                 <TextField
                   size="small"
