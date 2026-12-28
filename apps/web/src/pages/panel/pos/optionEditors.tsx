@@ -274,7 +274,7 @@ export function OptionGroupDialog({
   const taxBp = commonTax(menu, itemIds);
   const canTax = !portion && !!caps?.optionBranchPrices;
   const canMultiply = portion && multiplierMax > 0;
-  const taxChoices = [...new Set([...(menu.taxGroups?.length ? menu.taxGroups.map((g) => g.rateBp) : TAX_CHOICES), ...rows.flatMap((r) => (r.taxRateBp === null ? [] : [r.taxRateBp]))])].sort((a, b) => a - b);
+  const taxChoices = [...new Set([...TAX_CHOICES, ...(menu.taxGroups ?? []).map((g) => g.rateBp), ...rows.flatMap((r) => (r.taxRateBp === null ? [] : [r.taxRateBp]))])].sort((a, b) => a - b);
   const taxText = (bp: number) => {
     const names = (menu.taxGroups ?? []).filter((g) => g.rateBp === bp).map((g) => g.name);
     return `%${fmtNumber(bp / 100)}${names.length ? ` (${names.join(', ')})` : ''}`;
@@ -577,6 +577,7 @@ export function OptionGroupDialog({
                                 value={r.taxRateBp === null ? '' : String(r.taxRateBp)}
                                 onChange={(e) => setRow(r.key, { taxRateBp: e.target.value === '' ? null : Number(e.target.value) })}
                                 slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true } }}
+                                helperText={r.taxRateBp !== null && menu.taxGroups?.length && !menu.taxGroups.some((g) => g.rateBp === r.taxRateBp) ? translate('Bu oranın KDV grubu yok; grup açılmadan yazar kasaya gönderilemez.') : undefined}
                                 sx={{ flex: 1, minWidth: 150 }}
                               >
                                 <MenuItem value="">{translate('Ürünün oranı')}</MenuItem>

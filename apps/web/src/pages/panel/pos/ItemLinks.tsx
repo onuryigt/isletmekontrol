@@ -183,9 +183,9 @@ export function OptionGroupLinks({
                 const chosenOpts = chosen.map((id) => earlier.find((o) => o.id === id) ?? ({ id, name: optName(id), groupName: '' } as GroupOption));
                 return (
                   <Card key={g.id} component="li" variant="outlined" {...sort.rowProps(g)} aria-label={g.name} sx={{ px: 1, py: 0.5, ...draggingSx }}>
-                    <Stack direction="row" alignItems="center" spacing={1}>
+                    <Stack direction="row" alignItems="center" spacing={1} flexWrap="wrap" useFlexGap>
                       {sort.handle(g)}
-                      <Box sx={{ flex: 1, minWidth: 0 }}>
+                      <Box sx={{ flex: '1 1 140px', minWidth: 0 }}>
                         <Typography variant="body2" fontWeight={600} noWrap>
                           {g.options ? <DetailLink to={optionGroupPath(g.id)} name={g.name} kind="group" /> : g.name}
                           {g.archived ? t(' (arşivde)') : ''}
@@ -195,36 +195,40 @@ export function OptionGroupLinks({
                             {selectionText(g)} · {g.options.map((o) => (off.includes(o.id) ? t('{secenek} (gizli)', { secenek: o.name }) : o.name)).join(', ')}
                           </Typography>
                         )}
+                        <Stack direction="row" columnGap={1} flexWrap="wrap" useFlexGap>
+                          {off.length > 0 && <StatusBadge status="behind" label={t('{adet} gizli', { adet: off.length })} />}
+                          {chosen.length > 0 && <StatusBadge status="info" label={t('Koşullu')} />}
+                          {limited && <StatusBadge status="info" label={t('Bu üründe ayrı sınır')} />}
+                          {g.kind && <StatusBadge status={groupTab(g) === 'portion' ? 'info' : groupTab(g) === 'required' ? 'behind' : 'ontrack'} label={t(GROUP_TAB_LABEL[groupTab(g)])} />}
+                        </Stack>
                       </Box>
-                      {off.length > 0 && <StatusBadge status="behind" label={t('{adet} gizli', { adet: off.length })} />}
-                      {chosen.length > 0 && <StatusBadge status="info" label={t('Koşullu')} />}
-                      {limited && <StatusBadge status="info" label={t('Bu üründe ayrı sınır')} />}
-                      {g.kind && <StatusBadge status={groupTab(g) === 'portion' ? 'info' : groupTab(g) === 'required' ? 'behind' : 'ontrack'} label={t(GROUP_TAB_LABEL[groupTab(g)])} />}
-                      {canLimit && (
-                        <IconButton
-                          size="small"
-                          aria-label={t('{ad}: bu üründe seçim sınırı', { ad: g.name })}
-                          aria-expanded={limiting === g.id || limited || !!limitErr}
-                          onClick={() => setLimiting(limiting === g.id ? null : g.id)}
-                          sx={{ ...iconSx, color: limited ? 'info.main' : undefined }}
-                        >
-                          <TuneOutlinedIcon fontSize="small" />
+                      <Stack direction="row" sx={{ ml: 'auto' }}>
+                        {canLimit && (
+                          <IconButton
+                            size="small"
+                            aria-label={t('{ad}: bu üründe seçim sınırı', { ad: g.name })}
+                            aria-expanded={limiting === g.id || limited || !!limitErr}
+                            onClick={() => setLimiting(limiting === g.id ? null : g.id)}
+                            sx={{ ...iconSx, color: limited ? 'info.main' : undefined }}
+                          >
+                            <TuneOutlinedIcon fontSize="small" />
+                          </IconButton>
+                        )}
+                        {onHidden && g.options && (
+                          <IconButton
+                            size="small"
+                            aria-label={t('{ad}: bu üründe gizlenecek seçenekler', { ad: g.name })}
+                            aria-expanded={hiding === g.id}
+                            onClick={() => setHiding(hiding === g.id ? null : g.id)}
+                            sx={{ ...iconSx, color: off.length ? 'warning.main' : undefined }}
+                          >
+                            <VisibilityOffOutlinedIcon fontSize="small" />
+                          </IconButton>
+                        )}
+                        <IconButton size="small" aria-label={t('{ad} grubunu üründen kaldır', { ad: g.name })} onClick={() => change(value.filter((id) => id !== g.id))} sx={iconSx}>
+                          <CloseIcon fontSize="small" />
                         </IconButton>
-                      )}
-                      {onHidden && g.options && (
-                        <IconButton
-                          size="small"
-                          aria-label={t('{ad}: bu üründe gizlenecek seçenekler', { ad: g.name })}
-                          aria-expanded={hiding === g.id}
-                          onClick={() => setHiding(hiding === g.id ? null : g.id)}
-                          sx={{ ...iconSx, color: off.length ? 'warning.main' : undefined }}
-                        >
-                          <VisibilityOffOutlinedIcon fontSize="small" />
-                        </IconButton>
-                      )}
-                      <IconButton size="small" aria-label={t('{ad} grubunu üründen kaldır', { ad: g.name })} onClick={() => change(value.filter((id) => id !== g.id))} sx={iconSx}>
-                        <CloseIcon fontSize="small" />
-                      </IconButton>
+                      </Stack>
                     </Stack>
                     {canLimit && (limiting === g.id || !!limit) && (
                       <Box sx={{ pl: { xs: 0, sm: 5 }, pb: 0.75, pt: 0.75 }}>

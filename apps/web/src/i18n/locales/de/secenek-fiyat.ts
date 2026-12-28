@@ -14,6 +14,7 @@ const dict: Dictionary = {
   '0,001 ile {enCok} arasında, en çok üç ondalık yazın.': 'Geben Sie eine Zahl zwischen 0,001 und {enCok} mit höchstens drei Nachkommastellen ein.',
   'Ayrı fiyatı olan şube: {subeler}': 'Filialen mit eigenem Preis: {subeler}',
   'Boşsa yalnız ek fiyat': 'Leer: nur der Aufpreis gilt',
+  'Bu oranın KDV grubu yok; grup açılmadan yazar kasaya gönderilemez.': 'Für diesen Satz gibt es keine MwSt.-Gruppe; ohne Gruppe kann er nicht an das Kassengerät gesendet werden.',
   'Bu üründe ayrı sınır': 'Eigenes Limit für dieses Produkt',
   'Çarpan {carpan}': 'Multiplikator {carpan}',
   'En az 0 ile {sinir}, en çok 1 ile {sinir} arasında bir sayı olmalı.': 'Das Minimum muss zwischen 0 und {sinir} liegen, das Maximum zwischen 1 und {sinir}.',

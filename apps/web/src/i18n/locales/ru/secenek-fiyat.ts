@@ -14,6 +14,7 @@ const dict: Dictionary = {
   '0,001 ile {enCok} arasında, en çok üç ondalık yazın.': 'Введите число от 0,001 до {enCok}, не более трёх знаков после запятой.',
   'Ayrı fiyatı olan şube: {subeler}': 'Филиалы со своей ценой: {subeler}',
   'Boşsa yalnız ek fiyat': 'Если пусто, действует только доплата',
+  'Bu oranın KDV grubu yok; grup açılmadan yazar kasaya gönderilemez.': 'Для этой ставки нет группы НДС; без группы её нельзя отправить на фискальную кассу.',
   'Bu üründe ayrı sınır': 'Свой лимит для этого товара',
   'Çarpan {carpan}': 'Множитель {carpan}',
   'En az 0 ile {sinir}, en çok 1 ile {sinir} arasında bir sayı olmalı.': 'Минимум должен быть от 0 до {sinir}, максимум от 1 до {sinir}.',

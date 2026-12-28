@@ -14,6 +14,7 @@ const dict: Dictionary = {
   '0,001 ile {enCok} arasında, en çok üç ondalık yazın.': 'اكتب رقمًا بين 0.001 و{enCok} بثلاث خانات عشرية كحد أقصى.',
   'Ayrı fiyatı olan şube: {subeler}': 'الفروع ذات السعر الخاص: {subeler}',
   'Boşsa yalnız ek fiyat': 'إذا كان فارغًا يُطبَّق السعر الإضافي فقط',
+  'Bu oranın KDV grubu yok; grup açılmadan yazar kasaya gönderilemez.': 'لا توجد مجموعة ضريبة لهذه النسبة؛ لا يمكن إرسالها إلى جهاز الدفع الضريبي قبل إنشاء مجموعة.',
   'Bu üründe ayrı sınır': 'حد خاص بهذا المنتج',
   'Çarpan {carpan}': 'المضاعف {carpan}',
   'En az 0 ile {sinir}, en çok 1 ile {sinir} arasında bir sayı olmalı.': 'يجب أن يكون الحد الأدنى بين 0 و{sinir} والحد الأقصى بين 1 و{sinir}.',

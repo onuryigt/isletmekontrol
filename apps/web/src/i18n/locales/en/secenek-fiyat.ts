@@ -14,6 +14,7 @@ const dict: Dictionary = {
   '0,001 ile {enCok} arasında, en çok üç ondalık yazın.': 'Enter a number between 0.001 and {enCok} with up to three decimals.',
   'Ayrı fiyatı olan şube: {subeler}': 'Branches with their own price: {subeler}',
   'Boşsa yalnız ek fiyat': 'If empty, only the extra price applies',
+  'Bu oranın KDV grubu yok; grup açılmadan yazar kasaya gönderilemez.': 'This rate has no VAT group; it cannot be sent to the fiscal device until one is created.',
   'Bu üründe ayrı sınır': 'Own limit for this product',
   'Çarpan {carpan}': 'Multiplier {carpan}',
   'En az 0 ile {sinir}, en çok 1 ile {sinir} arasında bir sayı olmalı.': 'The minimum must be a number from 0 to {sinir} and the maximum from 1 to {sinir}.',

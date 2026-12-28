@@ -193,7 +193,11 @@ describe('seçenekte KDV ve boy çarpanı', () => {
     expect(row.getByText('Ayrı fiyatı olan şube: Moda')).toBeInTheDocument();
     expect(row.queryByRole('textbox', { name: 'Şarap: çarpan' })).toBeNull();
     await user.click(row.getByRole('combobox', { name: 'KDV' }));
+    await user.click(await screen.findByRole('option', { name: '%1' }));
+    expect(row.getByText('Bu oranın KDV grubu yok; grup açılmadan yazar kasaya gönderilemez.')).toBeInTheDocument();
+    await user.click(row.getByRole('combobox', { name: 'KDV' }));
     await user.click(await screen.findByRole('option', { name: '%20 (Alkol)' }));
+    expect(row.queryByText(/KDV grubu yok/)).toBeNull();
     await user.click(dialog.getByRole('button', { name: 'Kaydet' }));
     await waitFor(() => expect(api.find('PATCH', `/pos/option-groups/${SOS}`)).toHaveLength(1));
     const { options } = api.find('PATCH', `/pos/option-groups/${SOS}`)[0].body as { options: Record<string, unknown>[] };
