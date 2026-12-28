@@ -47,8 +47,9 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning }
     const d = latest.current.deps;
     return active.current && !interrupted.current && d.cashierId === cashier && d.server?.id === ticket.id &&
       d.online && !d.queue?.active && !d.queue?.hubCash && d.payAllowed && !d.readOnly &&
-      (method.kind !== 'CARD' || (!d.hubOutdated && (!external || initialHold.current === needsHold(d)) &&
-        d.methods.some(m => m.id === method.id && m.kind === 'CARD' && buttonMethod(m) && isExternalCard(m) === external))) &&
+      (method.kind === 'CASH' || !d.hubOutdated) && (!external || initialHold.current === needsHold(d)) &&
+      d.methods.some(m => m.id === method.id && m.kind === method.kind && m.terminalType === method.terminalType &&
+        buttonMethod(m, button.steps.some(s => s.type === 'DRAWER')) && isExternalCard(m) === external) &&
       d.settings?.payButtons?.some(b => JSON.stringify(b) === JSON.stringify(button)) === true;
   };
   useLayoutEffect(() => {
@@ -116,7 +117,7 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning }
           });
           declined = confirm === null;
           if (disposed || declined) return null;
-          sentToTerminal = method.kind === 'CARD';
+          sentToTerminal = method.kind !== 'CASH';
           if (!confirm || !current() || !latest.current.valid(opened)) throw new Error(t('Adisyon değişti.', 'Ticket changed.'));
           cancel.current = undefined;
           setPrompt(undefined);
@@ -125,7 +126,7 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning }
           // Pencereyi gören kasiyer çekim yapmış olabilir. Yalnız açık vazgeçiş ayırmayı kaldırır.
           if (reserve) d.cancelExternal!(promptShown.current && !declined);
         }
-        if (method.kind === 'CARD' && result) {
+        if (method.kind !== 'CASH' && result) {
           const id = result.paymentId;
           const row = result.ticket.payments.find(p => p.id === id);
           if (!id || result.queued || !row || row.paymentMethodId !== method.id ||

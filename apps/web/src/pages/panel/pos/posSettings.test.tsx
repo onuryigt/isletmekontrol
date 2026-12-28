@@ -89,11 +89,42 @@ describe('satış ekranı ayarları ve profiller', () => {
     expect(buttonProblem([...saved.payButtons, { ...saved.payButtons[0], name: ' iş yemeği ' }])).toBeTruthy();
   });
 
+  it('düğme yöntemi çekmeceyi açamıyorsa kaydetmez, adım kaldırılınca kaydeder', async () => {
+    const data = settings({ keys: ['payButtons'] });
+    const { api } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({
+      'GET /pos/settings': data, 'PUT /pos/settings': data,
+      'GET /pos/payment-methods': { methods: [
+        { id: P1, name: 'Kasada nakit', kind: 'CASH', openDrawer: true },
+        { id: T1, name: 'Banka kartı', kind: 'CARD', terminalType: 'NONE', openDrawer: false },
+        { id: 'acct', name: 'Deftere yaz', kind: 'ACCOUNT' },
+      ] },
+    }) });
+    fireEvent.click(await screen.findByRole('button', { name: /Ödeme düğmeleri/ }));
+    fireEvent.click(screen.getByText('Ödeme düğmesi ekle'));
+    fireEvent.change(screen.getByLabelText('Düğme adı'), { target: { value: 'Kasa' } });
+    await screen.findByText('Banka kartı');
+    expect(screen.queryByText('Deftere yaz')).toBeNull();
+    const method = screen.getByLabelText('Ödeme yöntemi');
+    const save = screen.getByText('Ayarları kaydet');
+    fireEvent.change(method, { target: { value: T1 } });
+    expect(screen.getByText('+ Çekmeceyi aç')).toBeDisabled();
+    fireEvent.change(method, { target: { value: P1 } });
+    fireEvent.click(screen.getByText('+ Çekmeceyi aç'));
+    fireEvent.change(method, { target: { value: T1 } });
+    expect(save).toBeDisabled();
+    expect(screen.getByText(/Bu yöntem çekmeceyi açamaz/)).toBeVisible();
+    fireEvent.click(screen.getByText('Adımı kaldır'));
+    fireEvent.click(save);
+    await waitFor(() => expect(api.find('PUT', '/pos/settings')[0]?.body).toMatchObject({ settings: {
+      payButtons: [{ name: 'Kasa', steps: [{ type: 'PAY', paymentMethodId: T1 }] }],
+    } }));
+  });
+
   it('ödeme düğmesi adımları tek ödeme çevresinde sıralanır ve son ekran sonda kalır', async () => {
     const data = settings({ keys: ['payButtons'] });
     const { api } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({
       'GET /pos/settings': data, 'PUT /pos/settings': data,
-      'GET /pos/payment-methods': { methods: [{ id: P1, name: 'Yemek kartı' }, { id: T1, name: 'Eski kart', archived: true }] },
+      'GET /pos/payment-methods': { methods: [{ id: P1, name: 'Yemek kartı', kind: 'MEAL_CARD', terminalType: 'NONE', openDrawer: true }, { id: T1, name: 'Eski kart', archived: true }] },
     }) });
     fireEvent.click(await screen.findByRole('button', { name: /Ödeme düğmeleri/ }));
     fireEvent.click(screen.getByText('Ödeme düğmesi ekle'));

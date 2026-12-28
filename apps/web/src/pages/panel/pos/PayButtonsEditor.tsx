@@ -1,3 +1,5 @@
+import { buttonMethod } from '../../pos/payment/paymentModel';
+import type { PosPaymentMethodRow } from '../../../lib/pos';
 import { validSequence } from '../../pos/payment/payButtonRun';
 import { useState } from 'react';
 import { Alert, Button, Paper, Stack, TextField, Typography } from '@mui/material';
@@ -6,7 +8,7 @@ import type { PayButton, PayStep } from '../../../lib/posFloor';
 import { usePosOps } from '../../../lib/posOps';
 import { usePosPaymentMethods } from '../../../lib/posPanel';
 
-export function buttonProblem(buttons: PayButton[] = []) {
+export function buttonProblem(buttons: PayButton[] = [], methods?: PosPaymentMethodRow[]) {
   const seen = new Set<string>();
   for (const { name, steps } of buttons) {
     if (!validSequence(steps)) return t('Ödeme düğmesinin adımları geçersiz.');
@@ -16,6 +18,13 @@ export function buttonProblem(buttons: PayButton[] = []) {
     seen.add(key);
     for (const step of steps) {
       if (step.type === 'PAY' && !step.paymentMethodId) return t('Ödeme yöntemi seçin.');
+      if (step.type === 'PAY' && methods) {
+        const m = methods.find(row => row.id === step.paymentMethodId && !row.archived);
+        if (!m || !buttonMethod(m)) return name + ' · ' + t('Seçim kullanılamıyor');
+        if (steps.some(s => s.type === 'DRAWER') && !m.openDrawer) {
+          return name + ' · ' + t('Bu yöntem çekmeceyi açamaz. Çekmece adımını kaldırın veya yöntemi değiştirin.');
+        }
+      }
       if (step.type === 'DISCOUNT' && !step.discountId) return t('İndirim seçin.');
       if (step.type === 'CONFIRM' && !step.text.trim()) return t('Onay sorusunu yazın.');
     }
@@ -61,6 +70,8 @@ export function PayButtonsEditor({ businessId, buttons, disabled, onChange }: {
       {ops.isError && <Alert severity="error" action={<Button onClick={() => void ops.refetch()}>{t('Tekrar dene')}</Button>}>{t('İndirimler yüklenemedi.')}</Alert>}
       {buttons.map((button, i) => {
         const { steps } = button;
+        const selectedId = steps.find(s => s.type === 'PAY')?.paymentMethodId;
+        const canOpen = methods.data?.methods.some(m => m.id === selectedId && !m.archived && m.openDrawer);
         const update = (patch: Partial<PayButton>) => onChange(buttons.map((b, j) => i === j ? { ...button, ...patch } : b));
         const move = (index: number) => {
           const next = [...steps];
@@ -79,7 +90,7 @@ export function PayButtonsEditor({ businessId, buttons, disabled, onChange }: {
               return <Stack key={s.type} direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}>
                 <Typography>{k + 1}.</Typography>
                 {s.type === 'PAY' && <>
-                  {select(t('Ödeme yöntemi'), s.paymentMethodId, (methods.data?.methods ?? []).filter(m => !m.archived).map(m => [m.id, m.name]), paymentMethodId => change({ ...s, paymentMethodId }))}
+                  {select(t('Ödeme yöntemi'), s.paymentMethodId, (methods.data?.methods ?? []).filter(m => !m.archived && buttonMethod(m)).map(m => [m.id, m.name]), paymentMethodId => change({ ...s, paymentMethodId }))}
                   <TextField label={t('Varsayılan ödeme notu')} fullWidth disabled={disabled} inputProps={{ maxLength: 140 }} value={s.note ?? ''} onChange={e => change({ ...s, note: e.target.value })} />
                 </>}
                 {s.type === 'CONFIRM' && <TextField fullWidth disabled={disabled} inputProps={{ maxLength: 140 }} label={t('Onay sorusu')} value={s.text} onChange={e => change({ ...s, text: e.target.value })} />}
@@ -93,7 +104,7 @@ export function PayButtonsEditor({ businessId, buttons, disabled, onChange }: {
             })}
             <Stack direction="row" flexWrap="wrap" useFlexGap spacing={1}>
               {extras.filter(([step]) => !steps.some(v => v.type === step.type)).map(([step, label]) =>
-                <Button key={step.type} disabled={disabled} onClick={() => update({ steps: [...steps, step].sort((a, b) => phase(a) - phase(b)) })}>+ {label}</Button>)}
+                <Button key={step.type} disabled={disabled || (step.type === 'DRAWER' && !canOpen)} onClick={() => update({ steps: [...steps, step].sort((a, b) => phase(a) - phase(b)) })}>+ {label}</Button>)}
             </Stack>
           </Stack>
         </Paper>;

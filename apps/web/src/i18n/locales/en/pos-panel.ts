@@ -3,6 +3,7 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  'Bu yöntem çekmeceyi açamaz. Çekmece adımını kaldırın veya yöntemi değiştirin.': 'This method cannot open the drawer. Remove the drawer step or change the payment method.',
   'Ödeme düğmesinin adımları geçersiz.': 'Invalid payment button steps.',
   'Ödeme düğmesinin adı 1 ile 30 karakter arasında olmalı.': 'Use 1 to 30 characters for the payment button name.',
   'Aynı ödeme düğmesi adı iki kez yazılmış.': 'Two payment buttons have the same name.',

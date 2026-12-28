@@ -313,9 +313,11 @@ export const isTerminalMethod = (m: Method) => !!m.terminalType && ['CARD', 'MEA
 export const isExternalCard = (m: Method) => isTerminalMethod(m)
   ? m.terminalAvailable === false
   : ['CARD', 'MEAL_CARD', 'MOBILE'].includes(m.kind);
-export const buttonMethod = (m: Method) => m.kind === 'CASH' ||
-  (m.kind === 'CARD' && (!m.terminalType || m.terminalType === 'CARD') &&
-    (!isExternalCard(m) || m.allowCloseWithoutIntegration !== false));
+export const buttonMethod = (m: Method, drawer = false) =>
+  (!drawer || m.openDrawer !== false) && (m.kind === 'CASH' ||
+    ((m.kind === 'CARD' || m.kind === 'MEAL_CARD') &&
+      (!m.terminalType || m.terminalType === 'NONE' || m.terminalType === 'CARD' || m.terminalType === 'MEAL_CARD_APP') &&
+      (!isExternalCard(m) || m.allowCloseWithoutIntegration !== false)));
 /** Para üstü adımı: nakit ve "para üstü hesaplayıcı" bayrağı kapalı değil. */
 export const usesCashStep = (m: Method) => m.kind === 'CASH' && m.showChangeCalculator !== false;
 export const tipAllowed = (m: Method, s: Pick<PaySettings, 'tipsEnabled'>) => s.tipsEnabled && m.allowTip === true;

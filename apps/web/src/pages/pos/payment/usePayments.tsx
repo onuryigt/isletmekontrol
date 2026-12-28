@@ -1105,7 +1105,7 @@ export function usePayments(d: PaymentDeps) {
           }
           return pay(method, { amount, mode: 'AMOUNT' }, { tendered });
         }} />}
-      {choice && <ButtonPayment choice={choice} deps={d} cardWarning={choice.method.kind === 'CARD' ? checkCardOf(choice.method) : CHECK_PAYMENT}
+      {choice && <ButtonPayment choice={choice} deps={d} cardWarning={choice.method.kind === 'CASH' ? CHECK_PAYMENT : checkCardOf(choice.method)}
         valid={opened => !blocked && !d.busy && !d.queue?.active && !d.queue?.hubCash &&
           !opened.split && paymentScopeValid(opened, choice.method, d) &&
           states.some(s => !s.disabled && s.method.id === choice.method.id)}
@@ -1134,7 +1134,7 @@ export function usePayments(d: PaymentDeps) {
         buttons={d.online && !queued && !d.queue?.hubCash ? d.settings?.payButtons : undefined}
         onButton={(button, method) => {
           if (!t || blocked || choice || paying || payLock.current || drawerLock.current || !screen || d.busy ||
-              !d.online || queued || d.queue?.hubCash || t.split || !buttonMethod(method) || !paymentScopeValid(t, method, d)) return;
+              !d.online || queued || d.queue?.hubCash || t.split || !buttonMethod(method, button.steps.some(s => s.type === 'DRAWER')) || !paymentScopeValid(t, method, d)) return;
           setChoice({ ticket: t, method, button, cashier: d.cashierId });
         }}
         cashRoom={room}

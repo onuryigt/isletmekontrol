@@ -250,3 +250,24 @@ it('ana kasa ayıramazsa kart onayı açılmaz ve ödeme gönderilmez', async ()
   expect(cancelExternal).not.toHaveBeenCalled();
   expect(runPay).not.toHaveBeenCalled();
 });
+
+it.each(['MEAL_CARD', 'CARD'] as const)('kart türü %s ve terminal NONE ise yalnız ayrı cihazda onaylanmış ödemeyi kaydeder', async kind => {
+  const { runPay, submit, deps } = await open('external', {
+    methods: [{ ...card, kind, terminalType: 'NONE', openDrawer: true }],
+  });
+  runPay.mockResolvedValue({ ticket: { ...ticket, version: 6, status: 'PAID', paidTotal: 5000,
+    payments: [{ ...charge, kind, status: 'SUCCESS' }] }, paymentId: 'c1' });
+  fireEvent.click(submit);
+  await waitFor(() => expect(deps.onPaid).toHaveBeenCalledWith(expect.objectContaining({ status: 'PAID' }), 'TABLES'));
+  expect(runPay).toHaveBeenCalledTimes(1);
+  expect(runPay.mock.calls[0][0]).toMatchObject({ externalCardConfirmed: true, paymentMethodId: 'card', amount: 5000 });
+});
+
+it('çekmece ayarı onaydan önce kapanırsa eski düğme tahsilata başlamaz', async () => {
+  const { runPay, submit, update, post } = await open();
+  update({ methods: [{ id: 'cash', name: 'Nakit', kind: 'CASH', openDrawer: false }] });
+  fireEvent.click(submit);
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Nakit ile ödeme' })).toBeNull());
+  expect(runPay).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
+});

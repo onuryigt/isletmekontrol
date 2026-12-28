@@ -3,6 +3,7 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  'Bu yöntem çekmeceyi açamaz. Çekmece adımını kaldırın veya yöntemi değiştirin.': 'لا يمكن فتح درج النقد بهذه الطريقة. احذف خطوة فتح الدرج أو غيّر طريقة الدفع.',
   'Ödeme düğmesinin adımları geçersiz.': 'خطوات زر الدفع غير صالحة.',
   'Ödeme düğmesinin adı 1 ile 30 karakter arasında olmalı.': 'يجب أن يتراوح اسم زر الدفع بين حرف واحد و30 حرفًا.',
   'Aynı ödeme düğmesi adı iki kez yazılmış.': 'يوجد زران للدفع بالاسم نفسه.',

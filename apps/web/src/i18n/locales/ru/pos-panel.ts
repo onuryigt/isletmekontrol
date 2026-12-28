@@ -3,6 +3,7 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  'Bu yöntem çekmeceyi açamaz. Çekmece adımını kaldırın veya yöntemi değiştirin.': 'Этот способ оплаты не позволяет открыть денежный ящик. Удалите шаг открытия или измените способ оплаты.',
   'Ödeme düğmesinin adımları geçersiz.': 'Неверная последовательность действий для кнопки оплаты.',
   'Ödeme düğmesinin adı 1 ile 30 karakter arasında olmalı.': 'Название кнопки оплаты должно содержать от 1 до 30 символов.',
   'Aynı ödeme düğmesi adı iki kez yazılmış.': 'У двух кнопок оплаты одинаковое название.',

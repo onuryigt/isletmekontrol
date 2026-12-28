@@ -32,7 +32,7 @@ import { SectionCard, StatusBadge } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
 import { fmtDateTime } from '../../../lib/format';
 import { type OfflineSettings, type PosSettingsAdmin, ROLE_HINT, ROLE_LABEL, type TerminalProfileAdmin, type TerminalRole, TERMINAL_ROLES } from '../../../lib/posFloor';
-import { POS_PATHS, POS_SETTINGS_INVALIDATE, usePosSettings } from '../../../lib/posPanel';
+import { POS_PATHS, POS_SETTINGS_INVALIDATE, usePosPaymentMethods, usePosSettings } from '../../../lib/posPanel';
 import { useAccountMutation } from '../../../lib/queries';
 import { BusinessPicker, NoUnits, usePosBusiness } from './common';
 import { useLeaveGuard } from './leaveGuard';
@@ -130,7 +130,11 @@ function BusinessSettings({ data, onDirtyChange }: { data: PosSettingsAdmin; onD
   const dirty = !!tips.problem || !sameLayer(layer, data.settings);
   const nextNames = cleanOrderTypes(layer.orderTypes ?? []);
   const removed = data.settings.orderTypes?.filter(name => !nextNames.includes(name)) ?? [];
-  const problem = buttonProblem(layer.payButtons) ?? orderTypesProblem(layer.orderTypes) ?? (layer.colorRules ? colorRulesProblem(layer.colorRules) : null);
+  const checkButtons = !!layer.payButtons?.length && !sameLayer({ payButtons: layer.payButtons }, { payButtons: data.settings.payButtons });
+  const methods = usePosPaymentMethods(checkButtons ? data.business.id : undefined);
+  const buttonError = checkButtons && methods.isError ? t('Ödeme yöntemleri yüklenemedi.')
+    : buttonProblem(layer.payButtons, checkButtons ? methods.data?.methods : undefined);
+  const problem = buttonError ?? orderTypesProblem(layer.orderTypes) ?? (layer.colorRules ? colorRulesProblem(layer.colorRules) : null);
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
   return (
@@ -160,7 +164,7 @@ function BusinessSettings({ data, onDirtyChange }: { data: PosSettingsAdmin; onD
         <Button disabled={!dirty || save.isPending} onClick={() => { tips.setText(undefined); setLayer(data.settings); }}>
           {t('Vazgeç')}
         </Button>
-        <Button variant="contained" disabled={!dirty || !!problem || !!tips.problem || save.isPending} onClick={() => save.mutate(layer, { onSuccess: (r) => { tips.setText(undefined); setLayer(r.settings); setSavedAt(new Date().toISOString()); } })}>
+        <Button variant="contained" disabled={!dirty || !!problem || !!tips.problem || (checkButtons && !methods.data) || save.isPending} onClick={() => save.mutate(layer, { onSuccess: (r) => { tips.setText(undefined); setLayer(r.settings); setSavedAt(new Date().toISOString()); } })}>
           {t('Ayarları kaydet')}
         </Button>
       </Stack>

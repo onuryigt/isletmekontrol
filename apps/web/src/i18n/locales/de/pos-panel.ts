@@ -3,6 +3,7 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  'Bu yöntem çekmeceyi açamaz. Çekmece adımını kaldırın veya yöntemi değiştirin.': 'Diese Zahlungsart kann die Kassenlade nicht öffnen. Entfernen Sie den Schritt oder ändern Sie die Zahlungsart.',
   'Ödeme düğmesinin adımları geçersiz.': 'Ungültige Schritte für die Zahlungstaste.',
   'Ödeme düğmesinin adı 1 ile 30 karakter arasında olmalı.': 'Der Name der Zahlungstaste muss 1 bis 30 Zeichen lang sein.',
   'Aynı ödeme düğmesi adı iki kez yazılmış.': 'Zwei Zahlungstasten haben denselben Namen.',
