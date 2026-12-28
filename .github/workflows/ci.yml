@@ -10,6 +10,15 @@ permissions:
 # API tür denetimi (Prisma türleri büyük) Node'un varsayılan ~2 GB yığınını aşıyor.
 env:
   NODE_OPTIONS: --max-old-space-size=4096
+# Yalnız normal PR koşuları aynı sırayı paylaşır. Bir çalışan ve bir bekleyen
+# kalır. Yayın, korunan dallar ve elle tekrarlar kendi koşu kimliğini kullanır.
+concurrency:
+  group: >-
+    roof-ci-${{ github.event_name == 'pull_request' && github.run_attempt == '1' &&
+    github.head_ref != 'test/pos' && github.head_ref != 'main' &&
+    !startsWith(github.head_ref, 'release/') && !startsWith(github.base_ref, 'release/') &&
+    format('pr-{0}', github.event.pull_request.number) || format('run-{0}-{1}', github.run_id, github.run_attempt) }}
+  cancel-in-progress: false
 jobs:
   # Taslakta değişiklikle ilgili denemeler, test/pos ve main'de her şey koşar (docs/test-duzeni.md).
   secim:
