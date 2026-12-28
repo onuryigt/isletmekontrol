@@ -8,6 +8,7 @@ import { numberFormat, t as translate, tx } from '../i18n';
 
 export type SubsidyType = 'NONE' | 'PERCENT' | 'FIXED';
 export type OverLimit = 'REJECT' | 'APPROVAL';
+export type EmployeeRole = 'EMPLOYEE' | 'MANAGER';
 export type ContractState = 'ACTIVE' | 'NOT_STARTED' | 'EXPIRED' | 'PASSIVE';
 
 export interface CorporateCompany {
@@ -39,6 +40,12 @@ export interface CorporateCompany {
   meals: number;
   employees: number;
   activeEmployees: number;
+  /** Aşağıdaki üç alan eski sunucuda hiç gelmez. */
+  maxEmployees?: number | null;
+  /** Bir adisyonda çalışan başına şirkete yazılabilecek en çok tutar. */
+  maxPerMeal?: number | null;
+  /** Kapalıysa şirketin ödediği pay puan kazandırmaz. */
+  earnPoints?: boolean;
 }
 
 export interface CorporateList {
@@ -62,6 +69,11 @@ export interface CorporateEmployee {
   remaining: number | null;
   fill: number | null;
   meals: number;
+  /** Aşağıdaki üç alan eski sunucuda hiç gelmez. */
+  email?: string | null;
+  role?: EmployeeRole;
+  /** E-posta müşteri uygulamasında doğrulanmış mı; kayıt yoksa null. */
+  app?: 'VERIFIED' | 'UNVERIFIED' | null;
 }
 
 export interface CorporateMonth {

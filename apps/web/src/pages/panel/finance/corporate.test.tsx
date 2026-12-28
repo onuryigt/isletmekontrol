@@ -151,3 +151,51 @@ describe('kurumsal yemek yardımcıları', () => {
     expect(subsidyLabel({ subsidyType: 'NONE', subsidyValue: 0 }, money)).toBe('Tamamı şirkete');
   });
 });
+
+describe('çalışan sınırı, öğün tutarı, puan ve çalışan bilgileri', () => {
+  const rich = { ...company, maxEmployees: 1, maxPerMeal: 20_000, earnPoints: false };
+  const open = async (extra: Record<string, unknown>, c: unknown = rich) => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/finans/anlasmali-sirketler', { ...signedIn, routes: { ...routes([c]), 'GET /finance/corporate/companies/c1': { ...detail, company: c, employees: [{ ...detail.employees[0], ...(c === rich ? { email: 'ayse@ornek.test', role: 'MANAGER', app: 'UNVERIFIED' } : {}) }] }, ...extra } });
+    return { user, api };
+  };
+
+  it('ayrıntı sınırı, öğün tutarını ve çalışanın görevini gösterir; sınır dolmuşsa uyarır', async () => {
+    const { user, api } = await open({ 'PATCH /finance/corporate/employees/e1': {} });
+    await user.click(await screen.findByRole('button', { name: 'Örnek Yazılım ayrıntısı ve çalışanları' }));
+    const box = await screen.findByRole('dialog', { name: 'Örnek Yazılım' });
+    expect(within(box).getByText(/2 etkin çalışan var, anlaşma en çok 1 kişilik/)).toBeInTheDocument();
+    expect(within(box).getByText('Öğün başına en çok ₺200,00 · Şirketin payı puan kazandırmaz')).toBeInTheDocument();
+    expect(within(box).getByText('Yemek işini yürüten · ayse@ornek.test · uygulamada doğrulanmamış')).toBeInTheDocument();
+    await user.click(within(box).getByRole('button', { name: 'Ayşe Yılmaz çalışanını düzenle' }));
+    const form = await screen.findByRole('dialog', { name: 'Çalışanı düzenle' });
+    await user.clear(within(form).getByRole('textbox', { name: 'E-posta' }));
+    await user.click(within(form).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', '/finance/corporate/employees/e1')[0]?.body).toMatchObject({ email: null, role: 'MANAGER' }));
+  });
+
+  it('şirket kartında kaydedilir; boş sınır kaldırılır', async () => {
+    const { user, api } = await open({ 'PATCH /finance/corporate/companies/c1': {} });
+    await user.click(await screen.findByRole('button', { name: 'Örnek Yazılım şirketini düzenle' }));
+    const form = await screen.findByRole('dialog', { name: 'Şirketi düzenle' });
+    const max = within(form).getByRole('textbox', { name: 'En çok çalışan sayısı' });
+    await user.clear(max);
+    await user.type(max, '6000');
+    await user.click(within(form).getByRole('button', { name: 'Kaydet' }));
+    expect(await within(form).findByText('Çalışan sayısı sınırı 1 ile 5000 arasında olmalı.')).toBeInTheDocument();
+    await user.clear(max);
+    await user.click(within(form).getByRole('checkbox', { name: /puan kazandırsın/ }));
+    await user.click(within(form).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', '/finance/corporate/companies/c1')[0]?.body).toMatchObject({ maxEmployees: null, maxPerMeal: 20_000, earnPoints: true }));
+  });
+
+  it('eski sunucuda alanlar görünmez ve gönderilmez', async () => {
+    const { user, api } = await open({ 'PATCH /finance/corporate/companies/c1': {} }, company);
+    await user.click(await screen.findByRole('button', { name: 'Örnek Yazılım şirketini düzenle' }));
+    const form = await screen.findByRole('dialog', { name: 'Şirketi düzenle' });
+    expect(within(form).queryByRole('textbox', { name: 'En çok çalışan sayısı' })).not.toBeInTheDocument();
+    await user.click(within(form).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', '/finance/corporate/companies/c1')).toHaveLength(1));
+    expect(Object.keys(api.find('PATCH', '/finance/corporate/companies/c1')[0].body as object)).not.toContain('maxEmployees');
+  });
+});
