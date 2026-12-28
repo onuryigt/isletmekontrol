@@ -1,4 +1,4 @@
-import { Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '../../../api/client';
 import { errorText } from '../../../components/common';
@@ -11,7 +11,7 @@ import type { ProductList, ReportQuery, ReportSection, Selection } from './Repor
 
 export type PendingPrint = { job: ReportJob; message?: string };
 export type Printing = {
-  people: Choice[]; terminals: Choice[];
+  people: Choice[]; terminals: Choice[]; areas?: Choice[]; printers?: Choice[];
   api: PosApi; query: ReportQuery; dirty: boolean; denied(e: unknown): void;
   pending?: PendingPrint; remember(value: PendingPrint | undefined): void; printKey?: string;
 };
@@ -51,13 +51,14 @@ const bareFailure = (s: Status) => s.status === 'FAILED' && !s.error && !s.error
 const ended = (s: Status) => s.status === 'PRINTED' || s.status === 'CANCELLED' ||
   (s.status === 'FAILED' && (unknown(s) || (!retrying(s) && !bareFailure(s))));
 
-export function ReportPrint({ api, query, people, terminals, dirty, denied, active, products, couriers, selection, change, search, pending, remember, printKey }: Props) {
+export function ReportPrint({ api, query, people, terminals, areas = [], printers = [], dirty, denied, active, products, couriers, selection, change, search, pending, remember, printKey }: Props) {
   const { language, t } = useLanguage();
   const [open, setOpen] = useState(false);
   const [sections, setSections] = useState<ReportSection[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
+  const [printerId, setPrinterId] = useState('');
   const retry = pending?.job;
   const nameOf = (rows: Choice[], id: string) => rows.find(row => row.id === id)?.name || t('Bilinmiyor', 'Unknown');
   const [result, setResult] = useState<Status>();
@@ -112,7 +113,7 @@ export function ReportPrint({ api, query, people, terminals, dirty, denied, acti
     setError('');
     setResult(undefined);
     const job = retry ?? {
-      ...query, clientRequestId: newOpId(), sections, language,
+      ...query, ...(printerId ? { printerId } : {}), clientRequestId: newOpId(), sections, language,
       categories: includeProducts ? selection.categories : [], options: includeProducts && selection.options,
     };
     startPrint(printKey, job);
@@ -149,7 +150,7 @@ export function ReportPrint({ api, query, people, terminals, dirty, denied, acti
   const failed = result && (result.status === 'FAILED' || result.status === 'CANCELLED');
   return <Box sx={{ displayPrint: 'none' }}>
     <Button variant="outlined" sx={{ minHeight: 44 }} disabled={busy} onClick={() => {
-      if (!retry) { setSections([active]); setError(''); }
+      if (!retry) { setPrinterId(printers.length === 1 ? printers[0].id : ''); setSections([active]); setError(''); }
       setOpen(true);
     }}>{t('Yazdır', 'Print')}</Button>
     {result && <Alert role={failed ? 'alert' : 'status'} severity={failed ? 'error' : result.status === 'PRINTED' ? 'success' : 'info'} sx={{ mt: 1 }}>
@@ -174,10 +175,18 @@ export function ReportPrint({ api, query, people, terminals, dirty, denied, acti
             {[retry.scope === 'shift' ? t('Vardiyam', 'My shift') : t('Şube', 'Branch'),
               retry.from?.replace('T', ' '), retry.to?.replace('T', ' '), ...retry.categories].filter(Boolean).join(' · ')}
           </Typography>}
-          {retry && (retry.memberId || retry.terminalId) && <Stack spacing={0.5} sx={{ overflowWrap: 'anywhere' }}>
+          {retry && (retry.memberId || retry.terminalId || retry.areaId || retry.printerId) && <Stack spacing={0.5} sx={{ overflowWrap: 'anywhere' }}>
             {retry.memberId && <Typography variant="body2">{t('Personel', 'Staff')} · <bdi>{nameOf(people, retry.memberId)}</bdi></Typography>}
             {retry.terminalId && <Typography variant="body2">{t('Terminal', 'Terminal')} · <bdi>{nameOf(terminals, retry.terminalId)}</bdi></Typography>}
+            {retry.areaId && <Typography variant="body2">{t('Salon', 'Area')} · <bdi>{nameOf(areas, retry.areaId)}</bdi></Typography>}
+            {retry.printerId && <Typography variant="body2">{t('Yazıcı', 'Printer')} · <bdi>{nameOf(printers, retry.printerId)}</bdi></Typography>}
           </Stack>}
+          {!retry && printers.length === 1 && <Typography variant="body2">{t('Yazıcı', 'Printer')} · <bdi>{printers[0].name}</bdi></Typography>}
+          {!retry && printers.length > 1 && <TextField select label={t('Yazıcı', 'Printer')} disabled={busy}
+            value={printerId} onChange={e => setPrinterId(e.target.value)}>
+            <MenuItem value="">{t('Varsayılan', 'Default')}</MenuItem>
+            {printers.map(p => <MenuItem key={p.id} value={p.id}>{p.name}</MenuItem>)}
+          </TextField>}
           {dirty && !retry && <Alert severity="info" role="status">{t('Fiş, ekrandaki son sonuca göre basılır.', 'The receipt uses the last displayed results.')}</Alert>}
           <Typography variant="body2">{t('Tutarlar yazdırma anında yeniden hesaplanır.', 'Amounts are recalculated at print time.')}</Typography>
           <Box component="fieldset" disabled={busy || !!retry} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>

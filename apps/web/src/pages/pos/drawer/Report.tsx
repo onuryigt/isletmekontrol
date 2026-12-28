@@ -233,7 +233,7 @@ export function Report({ data, panel = false, printing, view }: {
       <Box sx={{ minWidth: 0, flex: 1, overflowWrap: 'anywhere' }}>
         <Typography variant="subtitle2">{t('İş günü','Business day')} · {localInput(data.from, data.timezone).replace('T',' ')} – {localInput(new Date(+new Date(data.to) - 60000).toISOString(), data.timezone).replace('T',' ')} · {data.timezone}</Typography>
         {scope && <Typography variant="subtitle1" fontWeight={700}>
-          {[scope === 'shift' ? t('Vardiyam', 'My shift') : t('Şube', 'Branch'), member, device].filter(Boolean).join(' · ')}
+          {[scope === 'shift' ? t('Vardiyam', 'My shift') : t('Şube', 'Branch'), member, device, data.applied?.areaName].filter(Boolean).join(' · ')}
         </Typography>}
         {scope === 'shift' && <Typography variant="body2" color="warning.main">
           {t('Yalnız sizin vardiyanız gösteriliyor. Tüm kasalar için Şube geneli seçin.', 'Only your shift is shown. Select Whole branch for all registers.')}
