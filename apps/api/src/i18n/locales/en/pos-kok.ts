@@ -1077,6 +1077,7 @@ const sozluk: Record<string, string> = {
   "Kasada nakit birikti: {şube}": "Too much cash in the till: {şube}",
   "{kasa} için belirlediğiniz nakit sınırı aşıldı. Parayı bankaya ya da merkeze gönderip kasaya çıkışını yazın.": "The cash limit you set for {kasa} has been exceeded. Send the money to the bank or head office and record it as cash out.",
   "Seçilen adisyonun borcu bu arada kapandı ya da geri alındı. Tahsilat kaydedilmedi. Listeyi yenileyip yeniden seçin.": "The selected ticket has been settled or reversed in the meantime. The collection was not saved. Refresh the list and select again.",
+  "Carinin bakiyesi değişti. Tahsilat kaydedilmedi. Güncel bakiyeyi kontrol edip yeniden onaylayın.": "The account balance has changed. The collection was not saved. Check the current balance and confirm again.",
   "Seçilen adisyonun kalan borcu değişti. Tahsilat kaydedilmedi. Listeyi yenileyip yeniden seçin.": "The remaining debt of the selected ticket has changed. The collection was not saved. Refresh the list and select again.",
   "Seçilen adisyonların toplamı tahsilattan fazla olamaz ve bir adisyon iki kez seçilemez.": "The total of the selected tickets cannot exceed the collection, and a ticket cannot be selected twice.",
   "Tahsilatı geri almak için cari yönetme ve ödeme silme yetkisi gerekir.": "Reversing a collection requires permission to manage accounts and to delete payments.",
