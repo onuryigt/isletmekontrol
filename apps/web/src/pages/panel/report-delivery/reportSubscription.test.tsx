@@ -54,7 +54,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   Reflect.deleteProperty(URL, 'createObjectURL');
-  Reflect.deleteProperty(URL, 'revokeObjectURL');
+  // revokeObjectURL kalır: indirme onu bir saniye sonra, test bittikten sonra da çağırabilir.
 });
 
 describe('abonelik penceresi', () => {
