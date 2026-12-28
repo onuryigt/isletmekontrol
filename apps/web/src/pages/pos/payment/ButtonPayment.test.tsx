@@ -21,8 +21,8 @@ const button: PayButton = { name: 'Öğle', steps: [
 const card = { id: 'card', kind: 'CARD', name: 'Kart', terminalType: 'CARD' } as const;
 async function open(integrated: boolean | 'external' = false, overrides: Partial<PaymentDeps> = {}, beforeDialog = false) {
   const selected = integrated ? { ...button, steps: button.steps.map(s => s.type === 'PAY' ? { ...s, paymentMethodId: 'card' } : s) } : button;
-  const runPay = vi.fn().mockResolvedValue({ ticket: { ...ticket, version: 6, status: 'PAID', paidTotal: 5000,
-    payments: [{ id: 'p', paymentMethodId: 'cash', amount: 5000, status: 'SUCCESS' }] }, paymentId: 'p', queued: false });
+  const runPay = vi.fn().mockImplementation(async ({ tendered = 5000 }) => ({ ticket: { ...ticket, version: 6, status: 'PAID', paidTotal: 5000,
+    payments: [{ id: 'p', kind: 'CASH', paymentMethodId: 'cash', amount: 5000, tendered, change: tendered - 5000, status: 'SUCCESS' }] }, paymentId: 'p', queued: false }));
   const kitchenPost = vi.fn().mockResolvedValue({ status: 'PRINTED', duplicate: true });
   const post = vi.fn().mockResolvedValue({ type: 'DRAWER_OPEN', status: 'OK', ok: true });
   const deps = { api: { kitchenPost, drawer: { post, get: vi.fn().mockResolvedValue({ open: true }) } },
@@ -125,7 +125,7 @@ it('çekmece yanıtı beklenirken kesinti yaşanırsa ödeme korunur ve otomatik
 
 const charge = { id: 'c1', kind: 'CARD', paymentMethodId: 'card', status: 'PENDING', amount: 5000 } as const;
 const pending = { ...ticket, version: 6, payments: [charge], pendingTotal: 5000 } as unknown as Ticket;
-it.each(['onay', 'ret', 'kasiyer değişti', 'tutar değişti', 'bağlantı koptu'] as const)(
+it.each(['onay', 'ret', 'kasiyer değişti', 'tutar değişti', 'aynı işlem iki satırda', 'bağlantı koptu'] as const)(
   'bağlı kart terminalinde tek çekim ve yalnız doğrulanan sonuca cihaz adımları (%s)', async scenario => {
     const { deps, runPay, post, kitchenPost, submit, update } = await open(true);
     runPay.mockResolvedValue({ ticket: pending, paymentId: 'c1' });
@@ -141,6 +141,7 @@ it.each(['onay', 'ret', 'kasiyer değişti', 'tutar değişti', 'bağlantı kopt
     const failed = scenario === 'ret';
     const result = { ...ticket, version: 7, status: failed ? 'OPEN' : 'PAID', paidTotal: failed ? 0 : 5000,
       payments: [{ ...charge, status: failed ? 'FAILED' : 'SUCCESS', amount: scenario === 'tutar değişti' ? 4900 : 5000 }] } as unknown as Ticket;
+    if (scenario === 'aynı işlem iki satırda') result.payments.push({ ...result.payments[0] });
     update({ server: result });
     if (failed) fireEvent.click(await screen.findByRole('button', { name: 'Ödeme ekranına dön' }));
     await waitFor(() => expect(screen.queryByText('Terminal bekleniyor')).toBeNull());
@@ -364,4 +365,26 @@ it('tam ödeme düğmesi nakit sınırında kullanılamayan kısmi tahsilatı te
   expect(submit).toBeDisabled();
   expect(screen.queryByRole('button', { name: /Nakit sınırını kullan/ })).toBeNull();
   expect(runPay).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['yanlış ödeme türü', { kind: 'CARD' }],
+  ['istenmeyen bahşiş', { tip: 100 }],
+  ['farklı alınan nakit', { tendered: 6000, change: 1000 }],
+  ['yanlış para üstü', { change: 100 }],
+  ['yinelenen kimlik', {}],
+] as const)('tam ödeme yanıtında %s varsa fiş ve çekmeceyi durdurur', async (reason, patch) => {
+  const { runPay, submit, post, kitchenPost, deps } = await open();
+  const row = { id: 'p', kind: 'CASH', paymentMethodId: 'cash', status: 'SUCCESS',
+    amount: 5000, tendered: 5000, change: 0, ...patch };
+  runPay.mockResolvedValue({ ticket: { ...ticket, version: 6, status: 'PAID', paidTotal: 5000,
+    payments: reason === 'yinelenen kimlik' ? [row, row] : [row] }, paymentId: 'p' });
+  fireEvent.click(submit);
+  await waitFor(() => expect(deps.notify).toHaveBeenCalledWith(expect.objectContaining({
+    sticky: true, text: expect.stringContaining('ödeme geçmişini kontrol edin'),
+  })));
+  expect(kitchenPost).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
+  expect(deps.onPaid).not.toHaveBeenCalled();
+  expect(runPay).toHaveBeenCalledTimes(1);
 });

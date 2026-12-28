@@ -68,6 +68,7 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning }
     let go: Destination | undefined;
     let changed = false;
     let sentToTerminal = false;
+    const unverified = new Error(cardWarning);
     const ask = (text: string) => new Promise<boolean>(resolve => {
       cancel.current = () => resolve(false);
       setQuestion({ text, resolve });
@@ -109,10 +110,10 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning }
         promptShown.current = false;
         let declined = false;
         let result: ButtonReceipt | null;
+        let tendered: number | undefined;
         try {
           if (disposed || !current() || !latest.current.valid(opened)) throw new Error(t('Adisyon değişti.', 'Ticket changed.'));
           // Yalnız ilk karar geçerli. Kesinti (undefined) açık vazgeçiş (null) sayılmaz.
-          let tendered: number | undefined;
           const collect = async (requireNote: boolean) => {
             const confirm = await new Promise<PayConfirm | null | undefined>(resolve => {
               cancel.current = () => resolve(undefined);
@@ -140,12 +141,19 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning }
           // Pencereyi gören kasiyer çekim yapmış olabilir. Yalnız açık vazgeçiş ayırmayı kaldırır.
           if (reserve) d.cancelExternal!(promptShown.current && !declined);
         }
-        if (method.kind !== 'CASH' && result) {
+        if (result) {
           const id = result.paymentId;
-          const row = result.ticket.payments.find(p => p.id === id);
-          if (!id || result.queued || !row || row.paymentMethodId !== method.id ||
-              opened.payments.some(p => p.id === id) || disposed || !current()) throw new Error(cardWarning);
-          if (row.status === 'PENDING' || row.status === 'FAILED') {
+          const rows = result.ticket.payments.filter(p => p.id === id);
+          const row = rows[0];
+          if (!id || result.queued || rows.length !== 1 || row.paymentMethodId !== method.id ||
+              row.kind !== method.kind || row.amount !== amount || (row.tip ?? 0) !== 0 ||
+              opened.payments.some(p => p.id === id)) throw unverified;
+          if (method.kind === 'CASH') {
+            if (tendered == null || row.tendered !== tendered || row.change !== tendered - amount) {
+              throw unverified;
+            }
+          } else if (disposed || !current()) throw new Error(cardWarning);
+          else if (row.status === 'PENDING' || row.status === 'FAILED') {
             if (external) throw new Error(cardWarning);
             const completed = await new Promise<Ticket | null>((resolve, reject) => {
               cancel.current = () => reject(new Error(cardWarning));
@@ -155,9 +163,10 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning }
             if (disposed) return null;
             setTerminal(undefined);
             if (!completed) return null;
-            const paid = completed.payments.find(p => p.id === id);
+            const matches = completed.payments.filter(p => p.id === id);
+            const paid = matches[0];
             if (!current() || completed.id !== opened.id || completed.version < result.ticket.version ||
-                paid?.kind !== method.kind || paid.paymentMethodId !== method.id || paid.status !== 'SUCCESS' ||
+                matches.length !== 1 || paid.kind !== method.kind || paid.paymentMethodId !== method.id || paid.status !== 'SUCCESS' ||
                 paid.amount !== amount || (paid.tip ?? 0) !== 0) throw new Error(cardWarning);
             receipt = { ticket: completed, paymentId: id };
             return receipt;
@@ -186,7 +195,7 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning }
         }
         if (receipt && (result !== 'done' || !current())) message = t('Ödemeyi tekrar almayın. Fişi ve çekmeceyi kontrol edin.', 'Do not collect again. Check the receipt and drawer.');
       } catch (err) {
-        message = receipt ? t('Ödemeyi tekrar almayın. Fişi ve çekmeceyi kontrol edin.', 'Do not collect again. Check the receipt and drawer.') : sentToTerminal ? cardWarning : payErrorText(err, t);
+        message = receipt ? t('Ödemeyi tekrar almayın. Fişi ve çekmeceyi kontrol edin.', 'Do not collect again. Check the receipt and drawer.') : sentToTerminal || err === unverified ? cardWarning : payErrorText(err, t);
       } finally {
         if (!disposed && active.current) {
           if (changed && !receipt) message += ' ' + t('Adisyon değişti. Önceki adımları kontrol edin.', 'Ticket changed. Review completed steps.');
