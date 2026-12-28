@@ -111,7 +111,7 @@ export function HistoryScreen({
   const [error, setError] = useState<unknown>(null);
   const [tick, setTick] = useState(0);
   const seq = useRef(0);
-  const query = useMemo(() => filterToQuery(filter, HISTORY_PAGE_SIZE, allowDates), [filter, allowDates]);
+  const query = useMemo(() => filterToQuery(filter, HISTORY_PAGE_SIZE), [filter]);
 
   useEffect(() => {
     if (!open) return;

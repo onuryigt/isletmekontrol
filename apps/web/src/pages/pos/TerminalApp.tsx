@@ -395,6 +395,8 @@ export function TerminalApp({
   useIdleHold(historyVisible || !!opening || !!chooser || openBusy || (stockOpen && view.kind === 'floor' && !!cfg?.can?.stockOut));
   const tz = home.terminal.timezone;
   const [hFilter, setHFilter] = useState<ReceiptFilter>(() => filterFromSearch(window.location.search, new Date(), tz));
+  // Tarih izni yoksa aralığı sunucu açık kasaya göre belirler.
+  const historyFilter = useMemo(() => allowDates ? hFilter : { ...hFilter, from: '', to: '' }, [allowDates, hFilter]);
   const [hDetail, setHDetail] = useState<string | null>(() => historyOpen ? new URLSearchParams(window.location.search).get('adisyon') : null);
   const [drawerView, setDrawerView] = useState<DrawerView | undefined>(() => {
     if (!canTakePayment(cfg.role)) return;
@@ -422,10 +424,9 @@ export function TerminalApp({
   useEffect(() => {
     const { pathname, search, hash } = window.location;
     if (historyOpen && opsState.loading) return;
-    const filter = allowDates ? hFilter : { ...hFilter, from: '', to: '' };
-    const next = historyVisible ? filterToSearch(filter, search, { ekran: HISTORY_SCREEN, adisyon: hDetail }, new Date(), tz) : filterToSearch(defaultFilter(new Date(), tz), search, { ekran: pathname === '/satis' ? page : null, adisyon: pathname === '/satis' && page === 'adisyon' ? activeId : null }, new Date(), tz);
+    const next = historyVisible ? filterToSearch(historyFilter, search, { ekran: HISTORY_SCREEN, adisyon: hDetail }, new Date(), tz) : filterToSearch(defaultFilter(new Date(), tz), search, { ekran: pathname === '/satis' ? page : null, adisyon: pathname === '/satis' && page === 'adisyon' ? activeId : null }, new Date(), tz);
     if (next !== search) window.history.replaceState(window.history.state, '', `${pathname}${next}${hash}`);
-  }, [historyOpen, historyVisible, opsState.loading, allowDates, hFilter, hDetail, tz, page, activeId]);
+  }, [historyOpen, historyVisible, opsState.loading, historyFilter, hDetail, tz, page, activeId]);
   // Masa planından ya da doğrudan adresle açıldığında paket henüz önbellekte olmayabilir.
   const [methods, setMethods] = useState<{ id: string; name: string }[]>([]);
   useEffect(() => {
@@ -642,12 +643,13 @@ export function TerminalApp({
           </Alert>
         ) : undefined}
       </Snackbar>
-      {historyVisible && <HistoryScreen
+      {/* Normal kapatmada bekleyen baskı korunur. Yetki değişirse eski içerik atılır. */}
+      {canHistory && <HistoryScreen
         key={historyScope}
         allowDates={allowDates}
-        open
-        filter={hFilter}
-        detailId={historyAction ? null : hDetail}
+        open={historyVisible}
+        filter={historyFilter}
+        detailId={historyVisible && !historyAction ? hDetail : null}
         onAction={canTakePayment(cfg.role) ? setHistoryAction : undefined}
         onReprint={async (id) => {
           const res = await api.kitchenPost<{ noBridge: boolean; error: string | null }>('print/requests', {
