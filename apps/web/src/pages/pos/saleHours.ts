@@ -26,6 +26,7 @@ export function outsideHours(w: SaleItem['saleWindow'], clock: Clock | null) {
 }
 
 type Line = Pick<TicketLine, 'quantity' | 'menuItemId'> & {
+  kind?: string;
   children: Pick<TicketLine['children'][number], 'menuItemId'>[];
 };
 export function closedItem(cmd: TicketCommand, items: ReadonlyMap<string, SaleItem>, groups: GroupMap,
@@ -56,6 +57,14 @@ export function closedItem(cmd: TicketCommand, items: ReadonlyMap<string, SaleIt
   if (increase) {
     const parent = blocked(line.menuItemId);
     if (parent) return parent;
+    // Ana kasa yayını menü bileşenlerinin kimliklerini taşımaz. Adlarından tahmin etme.
+    // Olası içeriklerden biri kapalıysa kasiyer yeni satırda açık seçimleri belirleyebilir.
+    const menu = line.menuItemId ? items.get(line.menuItemId) : undefined;
+    if (menu?.kind === 'SET' && line.kind === 'ITEM' && !line.children.length &&
+        !(cmd.type === 'UPDATE_LINE' && cmd.components?.length) &&
+        menu.slots.some(slot => slot.components.some(part => blocked(part.menuItemId)))) {
+      return 'UNKNOWN_COMPONENT' as const;
+    }
   }
   // Önceden satılan bir ürünü azaltma veya notunu düzeltme engellenmez.
   const parts = cmd.type === 'UPDATE_LINE' && cmd.components ? cmd.components : line.children;

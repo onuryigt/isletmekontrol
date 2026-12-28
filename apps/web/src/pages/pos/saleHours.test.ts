@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import type { SaleItem, TicketCommand } from '../../lib/pos';
+import { fromHubTicket } from './offline/hub/adapt';
 import { branchClock, closedItem, outsideHours } from './saleHours';
 
 const night = { from: '22:00', to: '02:00', days: [7] };
@@ -46,4 +47,17 @@ it('yeni bileşen ve miktar artışını engeller, mevcut satırı azaltmaya vey
   const update = { type: 'UPDATE_LINE', lineId: 'line', components: picks, note: 'Şekersiz' } as const;
   expect(check(update, 'set')).toBe(item);
   expect(check(update, 'set', ['tea'])).toBeUndefined();
+});
+
+it('ana kasa bileşen kimliklerini aktarmadıysa saat dışındaki seçeneği adetle çoğaltmaz', () => {
+  const shared = fromHubTicket({
+    id: 't', tableId: null, label: '1', version: 1, total: 2000, lockedBy: null,
+    lines: [{ id: 'l', menuItemId: 'set', name: 'Menü', options: ['Çay'], quantity: 2, note: null, total: 2000 }],
+  });
+  const line = shared.lines[0];
+  expect(line.children).toEqual([]);
+  const increase = { type: 'SET_QUANTITY', lineId: 'l', quantity: 3 } as const;
+  expect(closedItem(increase, items, new Map(), line, zone, noon)).toBe('UNKNOWN_COMPONENT');
+  expect(closedItem({ ...increase, quantity: 1 }, items, new Map(), line, zone, noon)).toBeUndefined();
+  expect(closedItem(increase, items, new Map(), line, zone, new Date('2026-12-27T20:00Z'))).toBeUndefined();
 });

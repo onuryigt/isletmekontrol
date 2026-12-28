@@ -299,6 +299,9 @@ export function useTicket(
         const id = input.type === 'ADD_ITEM' ? undefined : cmdLineId(rt.engine.aliasCmd(input));
         const line = id ? optimisticNow()?.lines.find(l => l.id === id || ('lineId' in input && l.id === input.lineId)) : undefined;
         const closed = closedItem(input, itemsRef.current, groupsRef.current ?? new Map(), line, optsRef.current?.timezone, new Date());
+        if (closed === 'UNKNOWN_COMPONENT') {
+          throw new ApiError(409, tr('Menü içeriğinin satış saati doğrulanamadı. Menüyü yeniden seçerek ekleyin.', 'Cannot verify sale hours for this set. Add it as a new item.'), 'POS_ITEM_HOURS_UNKNOWN');
+        }
         if (closed) throw new ApiError(400, closed.name + ' · ' + tr('Satış saati dışında', 'Outside sale hours'), 'POS_ITEM_HOURS');
       }
       if (QUEUEABLE_COMMANDS.has(input.type) && !rt.policy.enabled && rt.offline) {
