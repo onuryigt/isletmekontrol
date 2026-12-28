@@ -2,7 +2,10 @@ import { act, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { OfflineProvider } from './offline/OfflineContext';
 import { OfflineRuntime } from './offline/runtime';
-import { PendingPinNotice } from './PendingPinNotice';
+import { ConnectionIndicator } from './ConnectionIndicator';
+import { PinScreen } from './PinScreen';
+import { TopBar } from './TopBar';
+import { terminal } from './offlineTestKit';
 import { OfflineLayer } from './OfflineLayer';
 
 async function setup(locked: boolean, qrOnly = false) {
@@ -16,7 +19,10 @@ async function setup(locked: boolean, qrOnly = false) {
   const login = vi.fn();
   const layer = (isLocked: boolean) => (
     <OfflineProvider rt={rt} staff={[{ membershipId: 'one', qrOnly }]}>
-      <PendingPinNotice staff={isLocked ? [{ membershipId: 'one', name: 'Ada' }] : undefined} />
+      {isLocked ? <PinScreen home={{ terminal, staff: [{ membershipId: 'one', name: 'Ada', initials: 'A', locked: false, qrOnly }] }}
+        login={login} onSession={vi.fn()} onFatal={() => false} />
+        : <TopBar branchName="Merkez" terminalName="Kasa" staffName="Selin" staffInitials="S"
+          openCount={0} online onOpenTickets={vi.fn()} onLock={vi.fn()} search={<input />} connection={<ConnectionIndicator />} />}
       <OfflineLayer locked={isLocked} login={login} staff={[{ membershipId: 'one', qrOnly }]} />
     </OfflineProvider>
   );
@@ -29,7 +35,7 @@ it.each([false, true])('kilitliyken kuyruk giriş ekranını örtmez, yeni istek
   const test = await setup(true, qrOnly);
   try {
     const notice = qrOnly ? 'Ada: Telefonla giriş · Bekleyen işlem 1' : 'Ada: 1 işlem PIN bekliyor';
-    expect(screen.getByText(/Ada/).parentElement).toHaveTextContent(notice);
+    expect(screen.getByText('Ada', { selector: 'bdi' }).parentElement).toHaveTextContent(notice);
     test.notify();
     expect(screen.queryByRole('dialog')).toBeNull();
     test.lock(false);
@@ -42,8 +48,23 @@ it.each([false, true])('kilitliyken kuyruk giriş ekranını örtmez, yeni istek
     expect(screen.queryByRole('dialog')).toBeNull();
     test.lock(false);
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.getByText(/Ada/).parentElement).toHaveTextContent(notice);
+    expect(screen.getByText('Ada', { selector: 'bdi' }).parentElement).toHaveTextContent(notice);
     await act(async () => { await test.rt.outbox.remove(test.rt.outbox.entries()[0].seq); });
     expect(screen.queryByText(/Ada/)).toBeNull();
+  } finally { test.close(); }
+});
+
+it('satışta küçük ekran kuralı bağlantı yazısını gizler ama sayacı gizlemez', async () => {
+  const test = await setup(false);
+  try {
+    const label = document.querySelector('.pos-connection-label')!;
+    const counter = screen.getByText('↥ 1').parentElement!;
+    // JSDOM medya sorgularını uygulamaz. Gerçek üst çubuğun ürettiği seçicileri sınarız.
+    const hidden = Array.from(document.styleSheets).flatMap(sheet => Array.from(sheet.cssRules))
+      .filter((rule): rule is CSSMediaRule => rule instanceof CSSMediaRule && rule.conditionText.includes('min-width:0px'))
+      .flatMap(rule => Array.from(rule.cssRules))
+      .filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule && rule.style.display === 'none');
+    expect(hidden.some(rule => label.matches(rule.selectorText))).toBe(true);
+    expect(hidden.some(rule => counter.matches(rule.selectorText))).toBe(false);
   } finally { test.close(); }
 });
