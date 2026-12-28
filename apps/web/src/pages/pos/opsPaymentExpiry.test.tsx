@@ -52,3 +52,26 @@ it('yanıt gecikirken bilinen kısıtı korur, açık ret sonraki geçici hatayl
   await act(async () => { await result.current.refresh(); });
   expect(result.current.paymentRestrictions).toBeNull();
 });
+
+it.each([
+  { code: 'NOT_FOUND', expected: null },
+  { code: undefined, expected: [] },
+])('404 ($code) sonrası kesintide son erişim kararı korunur, güncel yanıtla değişir', async ({ code, expected }) => {
+  terminal();
+  const ops = vi.fn().mockResolvedValueOnce({ can: {}, restrictedPaymentMethodIds: ['kart'] })
+    .mockRejectedValueOnce(new ApiError(404, 'Bulunamadı', code))
+    .mockRejectedValueOnce(new ApiError(0, 'Kesinti'))
+    .mockResolvedValueOnce({ can: {}, restrictedPaymentMethodIds: ['nakit'] });
+  const api = { ops } as unknown as PosApi;
+  const live = { subscribe: () => () => {} } as unknown as LiveHub;
+  const { result } = renderHook(() => useTerminalOps(api, live, () => false, 'personel'));
+  await act(async () => {});
+  expect(result.current.paymentRestrictions).toEqual(['kart']);
+  await act(async () => { await result.current.refresh(); });
+  expect(result.current.paymentRestrictions).toEqual(expected);
+  await act(async () => { await result.current.refresh(); });
+  expect(result.current.paymentRestrictions).toEqual(expected);
+  expect(result.current.ops).toBeNull();
+  await act(async () => { await result.current.refresh(); });
+  expect(result.current.paymentRestrictions).toEqual(['nakit']);
+});
