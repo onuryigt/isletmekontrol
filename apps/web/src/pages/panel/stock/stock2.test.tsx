@@ -431,6 +431,8 @@ describe('depo transferi', () => {
 
   it.each([false, true])('stok yetmezse onayla gönderir, önceki kayıt çakışmasını ayrı gösterir (çakışma %s)', async (conflict) => {
     const user = userEvent.setup({ delay: null });
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
     let posts = 0;
     const { api } = renderApp(`/panel/stok/transfer?sube=${BRANCH_ID}`, {
       ...signedIn,
@@ -439,7 +441,13 @@ describe('depo transferi', () => {
         'GET /stock/transfers': transfers,
         'GET /stock/transfers/targets': targets,
         'GET /stock/products/lookup': lookup,
-        'POST /stock/transfers': () => (++posts === 1 ? reply(409, { message: 'Ana depo: Süt için stok yetersiz.', code: 'INSUFFICIENT_STOCK' }) : conflict ? reply(409, { code: 'REQUEST_ID_REUSED', message: 'Çakışma' }) : { id: 't-1' }),
+        'POST /stock/transfers': async () => {
+          if (++posts === 1) {
+            await pending;
+            return reply(409, { message: 'Ana depo: Süt için stok yetersiz.', code: 'INSUFFICIENT_STOCK' });
+          }
+          return conflict ? reply(409, { code: 'REQUEST_ID_REUSED', message: 'Çakışma' }) : { id: 't-1' };
+        },
       },
     });
     expect(await screen.findByText('Bu aralıkta transfer yok')).toBeInTheDocument();
@@ -462,7 +470,13 @@ describe('depo transferi', () => {
     expect(within(dialog).queryByLabelText(/İrsaliye ve faturaları/)).toBeNull();
 
     await user.click(within(dialog).getByRole('button', { name: 'Transferi kaydet' }));
+    const quantity = within(dialog).getByLabelText('1. satır miktar');
+    await waitFor(() => expect(api.find('POST', '/stock/transfers')).toHaveLength(1));
+    expect(quantity.closest('[inert]')).not.toBeNull();
+    expect(picker.closest('[inert]')).not.toBeNull();
+    release();
     expect(await within(dialog).findByText(/stok yetersiz görünüyor/)).toBeInTheDocument();
+    expect(quantity.closest('[inert]')).toBeNull();
     await user.click(within(dialog).getByRole('button', { name: 'Yine de gönder' }));
     await waitFor(() => expect(api.find('POST', '/stock/transfers')).toHaveLength(2));
     const [first, second] = api.find('POST', '/stock/transfers').map((c) => c.body as Record<string, unknown>);
