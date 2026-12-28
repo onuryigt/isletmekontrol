@@ -96,6 +96,27 @@ describe('sabit gider ayrıntısı', () => {
   });
 });
 
+it('yöntemler beklenirken kayıtlı seçim okunur, bilinmeyen bir yöntem sonradan seçilemez', async () => {
+  let release!: (methods: { paymentMethods: { key: string; label: string }[] }) => void;
+  const pending = new Promise(resolve => { release = resolve; });
+  const base = routes(financeAccess());
+  renderApp('/panel/finans/sabit-maliyetler/rc1?durum=geciken', {
+    ...signedIn, routes: { ...base, 'GET /finance/meta': () => pending },
+  });
+  const plan = await screen.findByRole('table', { name: 'Ödeme planı' });
+  await userEvent.click(within(plan).getByRole('button', { name: /ödendi/ }));
+  const dialog = within(await screen.findByRole('dialog'));
+  const method = dialog.getByRole('combobox', { name: 'Ödeme şekli' });
+  const save = dialog.getByRole('button', { name: 'Ödendi olarak kaydet' });
+  expect(method).toHaveTextContent('Havale / EFT');
+  expect(save).toBeDisabled();
+  release({ paymentMethods: [...base['GET /finance/meta'].paymentMethods, { key: 'toString', label: 'Tanımsız yöntem' }] });
+  await waitFor(() => expect(save).toBeEnabled());
+  await userEvent.click(method);
+  await screen.findByRole('option', { name: 'Nakit' });
+  expect(screen.queryByRole('option', { name: 'Tanımsız yöntem' })).toBeNull();
+});
+
 it('kayıtlı ödeme şekli artık yoksa yanlış yöntemle gider oluşturmaz', async () => {
   const { api } = renderApp('/panel/finans/sabit-maliyetler/rc1?durum=geciken', {
     ...signedIn,
@@ -108,7 +129,10 @@ it('kayıtlı ödeme şekli artık yoksa yanlış yöntemle gider oluşturmaz', 
   fireEvent.click(save);
   expect(api.find('POST', '/finance/recurring-costs/occurrences/o2/pay')).toHaveLength(0);
   expect(save).toBeDisabled();
-  await userEvent.click(dialog.getByRole('combobox', { name: 'Ödeme şekli' }));
+  const method = dialog.getByRole('combobox', { name: 'Ödeme şekli' });
+  expect(method).toHaveTextContent('Havale / EFT');
+  await userEvent.click(method);
+  expect(await screen.findByRole('option', { name: 'Havale / EFT' })).toHaveAttribute('aria-disabled', 'true');
   await userEvent.click(await screen.findByRole('option', { name: 'Nakit' }));
   await userEvent.click(save);
   await waitFor(() => expect(api.find('POST', '/finance/recurring-costs/occurrences/o2/pay')).toHaveLength(1));
@@ -130,7 +154,9 @@ it.each(['boş liste', 'sunucu hatası'])('ödeme şekilleri yüklenemezse tekra
   await userEvent.type(amount, '2500');
   const save = dialog.getByRole('button', { name: 'Ödendi olarak kaydet' });
   expect(save).toBeDisabled();
-  await userEvent.click(await dialog.findByRole('button', { name: 'Yeniden dene' }));
+  const retry = await dialog.findByRole('button', { name: 'Yeniden dene' });
+  expect(dialog.getByRole('combobox', { name: 'Ödeme şekli' })).toHaveTextContent('Havale / EFT');
+  await userEvent.click(retry);
   await waitFor(() => expect(save).toBeEnabled());
   expect(amount).toHaveValue('2500');
   expect(dialog.getByRole('combobox', { name: 'Ödeme şekli' })).toHaveTextContent('Havale / EFT');
