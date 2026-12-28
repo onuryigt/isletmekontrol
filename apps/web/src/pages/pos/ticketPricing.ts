@@ -4,7 +4,7 @@ import { priceTicket, type PriceLine, type Pricing } from '../../lib/posPricing/
 
 type Row = Pick<TicketLine, 'id' | 'quantity' | 'taxRateBp' | 'total' | 'discount' | 'treat' | 'promo'>
   & Partial<Pick<TicketLine, 'displayTotal' | 'children' | 'localTaxParts'>>;
-type Basis = Pick<Ticket, 'discount' | 'guestCount' | 'serviceCharge' | 'serviceChargeTotal'>;
+type Basis = Pick<Ticket, 'discounts' | 'discount' | 'guestCount' | 'serviceCharge' | 'serviceChargeTotal'>;
 
 function rule(d: LineDiscount | null | undefined) {
   return { discountType: d?.type, discountValue: d?.value, discountMaxAmount: d?.maxAmount };
@@ -49,7 +49,7 @@ export function priceRows(rows: Row[], t: Basis, promo: number): Pricing {
     if (split) parts.push(...children);
   }
   return priceTicket(parts, {
-    ...rule(t.discount), promoAmount: promo, guestCount: t.guestCount,
+    ...rule(t.discount), extraDiscounts: t.discounts?.slice(1), promoAmount: promo, guestCount: t.guestCount,
     serviceChargeType: service?.type ?? (t.serviceChargeTotal ? 'FIXED' : null),
     serviceChargeValue: service?.value ?? t.serviceChargeTotal,
   });
@@ -61,7 +61,7 @@ export function rowNet(p: Pricing, id: string, promo = 0) {
   return row.treat ? 0 : Math.max(0, row.gross - row.lineDiscount - promo);
 }
 
-// Yerel hesap ve eski ana kasa protokolü yalnız ilk indirim kuralını taşıyor.
+// Ana kasa protokolü yalnız ilk kuralı taşır. Yerel önizleme tek başına tahsilata yetmez.
 export const stackedDiscount = (t: Ticket) => (t.discounts?.length ?? 0) > 1;
 
 // Eski bir kopyada yalnız sonuç varsa dağıtımı tahmin etmeyelim.
@@ -117,6 +117,7 @@ export function reprice<T extends TicketLine>(lines: T[], base: Ticket, items: R
     treatTotal: p.treatTotal, discountTotal: p.discountTotal, promoTotal: p.promoTotal,
     serviceChargeTotal: p.serviceCharge, needsGuestCount: p.guestCountMissing,
     ...(base.discount ? { discount: { ...base.discount, amount: p.ticketDiscount } } : {}),
+    ...(base.discounts && base.discount ? { discounts: base.discounts.map((d, i) => ({ ...d, amount: p.ticketDiscounts[i] })) } : {}),
     ...(base.serviceCharge ? { serviceCharge: { ...base.serviceCharge, amount: p.serviceCharge, guestCountMissing: p.guestCountMissing } } : {}),
   };
 }

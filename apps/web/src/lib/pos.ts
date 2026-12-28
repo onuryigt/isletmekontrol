@@ -941,7 +941,7 @@ export interface Ticket {
   serviceChargeTotal?: number;
   discount?: LineDiscount | null;
   /** İlk indirim dahil sunucunun uygulama sırasındaki indirimler. */
-  discounts?: LineDiscount[];
+  discounts?: (LineDiscount & { id?: string })[];
   serviceCharge?: { type: ServiceChargeType; value: number; amount: number; guestCountMissing: boolean } | null;
   serviceChargeRemoved?: boolean;
   cancel?: { reason: string | null; note: string | null; byName: string | null } | null;
@@ -1029,6 +1029,8 @@ export interface UndoOffer {
  * adisyonda 409 `TICKET_CLOSED`.
  */
 export type TicketCommand =
+  | ({ type: 'TREAT' | 'UNTREAT' | 'VOID_LINE' | 'WASTE_LINE' | 'REMOVE_DISCOUNT'; lineIds: string[] } & ReasonFields & Approval)
+  | ({ type: 'DISCOUNT'; lineIds: string[]; discountId?: string; discountType?: DiscountType; discountValue?: number } & ReasonFields & Approval)
   | { type: 'SEND' | 'RESEND' | 'MARK_SERVED'; lineIds?: string[]; holdCourses?: boolean; /** Kesikte kasanın bastığı fişler (yalnız kuyruktan). */ localPrinted?: string[] }
   | { type: 'ASSIGN_COURSE'; lineIds: string[]; course: number }
   | { type: 'FIRE_COURSE' | 'SKIP_COURSE' | 'UNSKIP_COURSE'; course: number }
@@ -1050,8 +1052,8 @@ export type TicketCommand =
   | ({ type: 'TREAT'; lineId: string; quantity?: number } & ReasonFields & Approval)
   | { type: 'UNTREAT'; lineId: string }
   | ({ type: 'VOID_LINE' | 'WASTE_LINE'; lineId: string; quantity?: number } & ReasonFields & Approval)
-  | ({ type: 'DISCOUNT'; lineId?: string; discountId?: string; discountType?: DiscountType; discountValue?: number } & ReasonFields & Approval)
-  | { type: 'REMOVE_DISCOUNT'; lineId?: string }
+  | ({ type: 'DISCOUNT'; lineId?: string; addDiscount?: boolean; discountId?: string; discountType?: DiscountType; discountValue?: number } & ReasonFields & Approval)
+  | { type: 'REMOVE_DISCOUNT'; lineId?: string; discountKey?: string }
   | ({ type: 'SERVICE_CHARGE'; serviceCharge: 'APPLY' | 'REMOVE'; /** POS-4b: kişi başı ücrette kişi sayısı. */ guestCount?: number } & ReasonFields & Approval)
   | ({ type: 'PRICE_OVERRIDE'; lineId?: string; /** POS-4b: birden çok kalem. */ lineIds?: string[]; unitPrice: number } & ReasonFields & Approval)
   | ({ type: 'CANCEL_TICKET' } & ReasonFields & Approval)
