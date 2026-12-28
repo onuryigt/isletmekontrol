@@ -1,3 +1,4 @@
+import type { MenuField, MenuTag } from './itemInfo';
 import { numberFormat, tx } from '../i18n';
 /**
  * Satış ekranı (POS-1) yanıt tipleri ve yardımcıları. Tutarlar kuruş, KDV
@@ -296,6 +297,9 @@ export interface MenuItem {
   /** Servis sırası 1–9; null: kategoriden (üst kategoriler dahil) miras. */
   courseNo?: number | null;
   favorite?: boolean;
+  tagIds?: string[];
+  /** İşletmenin ek alanları: alan → değer (boş alan yazılmaz). */
+  fields?: Record<string, string>;
   description?: string | null;
   descriptionI18n?: Record<string, string>;
   /** AB 14 alerjen kodları (lib/allergens.ts). */
@@ -449,6 +453,10 @@ export interface NotePresetAdmin {
 
 /** GET /pos/menu?businessId= */
 export interface MenuAdmin {
+  /** Varsa sunucu ürün etiketlerini, ek alanları ve şubeye özel sırayı destekler. */
+  tags?: MenuTag[];
+  itemFields?: MenuField[];
+  branchItemOrder?: boolean;
   printers?: { id: string; name: string; branchId: string; kind: string }[];
   taxGroups?: { id: string; name: string; rateBp: number }[];
   portions?: { id: string; groupId: string; name: string; barcode: string }[];

@@ -59,7 +59,7 @@ export function useCatalogPrefKey() {
 }
 export interface CatalogPref {
   /** Son açılan katalog sekmesi (adres boşsa bu açılır). */
-  view?: 'urunler' | 'toplu' | 'onizleme' | 'subeler';
+  view?: 'urunler' | 'toplu' | 'onizleme' | 'subeler' | 'sira' | 'etiketler' | 'alanlar';
   /** Ön izlemede düzenleme kipi açık mı. */
   editPreview?: boolean;
 }
