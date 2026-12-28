@@ -4,7 +4,7 @@
  * yoklaması durur; akış ona ektir.
  */
 import { type Query, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import type { NotificationItem, NotificationList } from '../api/types';
 import { connectLive } from '../pages/pos/liveStream';
@@ -49,6 +49,16 @@ export function useNoticeStart() {
     retry: false,
   });
 }
+/**
+ * Gösterilenler zilden uzun yaşar: personel ana sayfasından çıkıp dönünce zil yeniden
+ * kurulur, eski bildirim yeniden çıkmamalı. Başlangıç yanıtıyla birlikte gider (çıkışta `qc.clear()`).
+ */
+const SEEN = new WeakMap<NotificationList, Set<string>>();
+function seenOf(start: NotificationList): Set<string> {
+  let ids = SEEN.get(start);
+  if (!ids) SEEN.set(start, (ids = new Set(start.items.map((n) => n.id))));
+  return ids;
+}
 export const supportsLive = (start: NotificationList | undefined) => !!start && 'next' in start;
 
 const visible = () => document.visibilityState !== 'hidden';
@@ -59,7 +69,7 @@ export function useLiveNotices() {
   const start = useNoticeStart();
   const [toasts, setToasts] = useState<NotificationItem[]>([]);
   const [open, setOpen] = useState(visible);
-  const seen = useRef<{ account: string | null; ids: Set<string>; since: string }>({ account: null, ids: new Set(), since: '' });
+  const started = start.data;
   const on = supportsLive(start.data) && !view;
 
   // Arka plandaki sekme bağlantı tutmaz; öne gelince bağlanıp arada düşeni okur.
@@ -69,12 +79,6 @@ export function useLiveNotices() {
     return () => document.removeEventListener('visibilitychange', sync);
   }, []);
 
-  useEffect(() => {
-    if (!on || !start.data || !accountId || seen.current.account === accountId) return;
-    seen.current = { account: accountId, ids: new Set(start.data.items.map((n) => n.id)), since: start.data.items[0]?.createdAt ?? '' };
-    setToasts([]);
-  }, [on, start.data, accountId]);
-
   useEffect(() => () => setToasts([]), [accountId]);
 
   const refresh = useCallback(
@@ -83,15 +87,17 @@ export function useLiveNotices() {
   );
 
   useEffect(() => {
-    if (!on || !open || !token || !accountId) return;
+    if (!on || !open || !token || !accountId || !started) return;
+    const seen = seenOf(started);
+    const since = started.items[0]?.createdAt ?? '';
     let stopped = false;
     const check = async () => {
       void refresh();
       try {
         const list = await api.get<NotificationList>(LATEST);
         if (stopped) return;
-        const fresh = freshItems(list.items, seen.current.ids, seen.current.since);
-        list.items.forEach((n) => seen.current.ids.add(n.id));
+        const fresh = freshItems(list.items, seen, since);
+        list.items.forEach((n) => seen.add(n.id));
         if (fresh.length) setToasts((now) => [...now, ...fresh].slice(-MAX_TOASTS));
       } catch {
         /* sayaç yoklaması sürüyor; zilde görünür */
@@ -118,7 +124,7 @@ export function useLiveNotices() {
       stopped = true;
       stop();
     };
-  }, [on, open, api, token, accountId, fetchImpl, qc, refresh]);
+  }, [on, open, api, token, accountId, fetchImpl, qc, refresh, started]);
 
   const drop = useCallback((id: string) => setToasts((now) => now.filter((n) => n.id !== id)), []);
   return { toasts, drop };
