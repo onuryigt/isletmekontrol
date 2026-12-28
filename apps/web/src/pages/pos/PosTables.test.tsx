@@ -307,6 +307,21 @@ describe('masa planı (POS-3)', () => {
     } finally { saved.mockRestore(); }
   });
 
+  it('terminal açılış bölümü Bahçe olsa da siparişten seçilen Salon bölümüne döner', async () => {
+    const ticket = ticketOf();
+    renderPos(baseRoutes(cfgOf({ startPage: 'TABLES', askGuestCount: false, afterOrder: 'TABLES' }),
+      () => ({ ...floorOf([table({})]), startAreaId: 'a2' }), {
+        'POST /pos/tickets': { ticket, duplicate: false },
+        'POST /pos/tickets/tk-1/lock': { ticket },
+      }));
+    expect(await screen.findByRole('tab', { name: /Bahçe/, selected: true })).toBeVisible();
+    await userEvent.click(screen.getByRole('tab', { name: /Salon/ }));
+    await userEvent.click(screen.getByRole('button', { name: /^Masa 1, Boş/ }));
+    expect(await screen.findByRole('heading', { name: 'Masa 1 · #41' })).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: /Kaydet ve masa planı/ }));
+    expect(await screen.findByRole('tab', { name: /Salon/, selected: true })).toBeVisible();
+  });
+
   it('salon profili masa planıyla açılır; boş masaya kişi sayısıyla adisyon açılır; Kaydet masa planına döner', async () => {
     let opened: Ticket | null = null;
     const cmds: FakeRequest[] = [];

@@ -209,6 +209,7 @@ export function TerminalApp({
   }, [api, floorOnly, limitedTo, subscribeTickets, onFatal, rt]);
   const [permission, setPermission] = useState<{ owner: string; access: CachedAccess }>();
   const owner = JSON.stringify([home.terminal.id, membershipId]);
+  const [sessionArea, setSessionArea] = useState<{ owner: string; id: string }>();
   useEffect(() => {
     let current = true;
     void rt.snapshots.cachedAccess(home.terminal.id, membershipId).then(access => {
@@ -562,6 +563,9 @@ export function TerminalApp({
           {opsState.canRetry && <OpsRetry refresh={opsState.refresh} />}
           <PendingTickets.Provider value={pendingTickets}>
             <FloorScreen
+              key={owner}
+              sessionArea={sessionArea?.owner === owner ? sessionArea.id : undefined}
+              onAreaChange={id => setSessionArea(id ? { owner, id } : undefined)}
               timeZone={tz}
               reservationsCached={!online || !!floor.cached}
               floor={floorView}

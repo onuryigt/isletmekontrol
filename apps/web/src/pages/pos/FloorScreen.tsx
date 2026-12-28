@@ -87,6 +87,8 @@ export interface FloorScreenProps {
   now(): number;
   settings: PosSettingsValues;
   membershipId: string;
+  sessionArea?: string;
+  onAreaChange?(id: string | undefined): void;
   onRetry(): void;
   onTable(table: FloorTable, area: FloorArea): void;
   onTicket(ticket: FloorTicket): void;
@@ -110,7 +112,7 @@ function readView(): 'plan' | 'list' | null {
   }
 }
 
-export function FloorScreen({ floor, timeZone, reservationsCached, loading, dayStatusStale, error, now: serverNow, settings, membershipId, onRetry, onTable, onTicket, onClean, onQuick, onTableMenu, moves, handover }: FloorScreenProps) {
+export function FloorScreen({ sessionArea, onAreaChange, floor, timeZone, reservationsCached, loading, dayStatusStale, error, now: serverNow, settings, membershipId, onRetry, onTable, onTicket, onClean, onQuick, onTableMenu, moves, handover }: FloorScreenProps) {
   const ds = useDs();
   const theme = useTheme();
   // D3-9: dar ekranda (telefon, el terminali) yan panel yerine "Açık adisyonlar" düğmesi ve çekmece.
@@ -147,12 +149,14 @@ export function FloorScreen({ floor, timeZone, reservationsCached, loading, dayS
   const areas = useMemo(() => floor?.areas ?? [], [floor]);
   // Siparişi gönderince garsonun çalıştığı salona dön.
   const areaKey = 'ik.pos.area.' + membershipId;
-  const [tab, selectTab] = useState<string | null>(() => {
+  const [chosenTab, selectTab] = useState<string>();
+  const [remembered] = useState<string | null>(() => {
     try { return sessionStorage.getItem(areaKey); } catch { return null; }
   });
   function setTab(id: string) {
     setQuery('');
     selectTab(id);
+    onAreaChange?.(id === MINE ? undefined : id);
     try {
       if (id === MINE) sessionStorage.removeItem(areaKey);
       else sessionStorage.setItem(areaKey, id);
@@ -220,7 +224,9 @@ export function FloorScreen({ floor, timeZone, reservationsCached, loading, dayS
   const markOf = (t: FloorTable): DropMark | null => (drag && drag.over?.table.id === t.id ? (drag.mark ?? 'BAD') : null);
   const menuFor = (t: FloorTable, a: FloorArea) => (onTableMenu && !t.tickets.some(x => x.hidden) ? () => onTableMenu(t, a) : undefined);
 
-  // Geçerli sekme: seçili bölüm yoksa ilki.
+  // Siparişten dönünce elle seçilen bölüm, yeni oturumda terminalin açılış bölümü önce gelir.
+  const tab = [chosenTab, sessionArea, floor?.startAreaId, remembered].find(id =>
+    (id === MINE && settings.myTablesTab && chosenTab === MINE) || areas.some(a => a.id === id));
   const showMine = settings.myTablesTab;
   const current = showMine && tab === MINE ? MINE
     : (areas.find((a) => a.id === tab)?.id ?? areas[0]?.id ?? (showMine ? MINE : null));

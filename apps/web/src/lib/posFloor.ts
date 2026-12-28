@@ -51,6 +51,8 @@ export interface PosSettingsValues {
   quickSales: boolean;
   customItems: boolean;
   deliveryShortcut: boolean;
+  areaIds: string[];
+  startAreaId: string;
   startPage: 'TABLES' | 'QUICK';
   afterOrder: 'PIN' | 'TABLES' | 'STAY';
   autoLockSec: number;
@@ -128,6 +130,8 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   quickSales: true,
   customItems: false,
   deliveryShortcut: true,
+  areaIds: [],
+  startAreaId: '',
   startPage: 'TABLES',
   afterOrder: 'TABLES',
   autoLockSec: 300,
@@ -192,6 +196,7 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
   { key: 'quickSales', label: tx('Hızlı (masasız) satış'), group: tx('Akış') },
   { key: 'deliveryShortcut', label: tx('Paket servisi kasada göster'), hint: tx('Kısayolu gizlemek sipariş kanallarını kapatmaz. Bekleyen sipariş varsa kısayol görünür.'), group: tx('Akış') },
   { key: 'startPage', label: tx('PIN sonrası açılış'), group: tx('Akış') },
+  { key: 'startAreaId', label: tx('Açılış bölümü'), group: tx('Masa') },
   { key: 'afterOrder', label: tx('Masada "Kaydet" sonrası'), group: tx('Akış') },
   { key: 'autoLockSec', label: tx('Hareketsizlikte PIN ekranına dön'), group: tx('Akış') },
   { key: 'askGuestCount', label: tx('Masa açılışında kişi sayısı sor'), group: tx('Masa') },
@@ -548,6 +553,7 @@ export interface FloorArea {
 export interface FloorView {
   serverNow: string;
   settingsVersion: string;
+  startAreaId?: string | null;
   areas: FloorArea[];
   dayClosed?: boolean;
   quickTickets: FloorTicket[];

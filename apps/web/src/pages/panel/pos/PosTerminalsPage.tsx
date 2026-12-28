@@ -39,7 +39,7 @@ import { pairingAddress } from '../../../lib/roofLinks';
 import { fmtDateTime } from '../../../lib/format';
 import type { PosPairHereResponse, PosPairingResponse, PosStaffRow, PosTerminal, TerminalStatus } from '../../../lib/pos';
 import { type PosSettingsAdmin, ROLE_HINT, ROLE_LABEL } from '../../../lib/posFloor';
-import { countdownText, POS_PATHS, POS_SETTINGS_INVALIDATE, POS_STAFF_INVALIDATE, POS_TERMINALS_INVALIDATE, saveTerminalToken, usePosSettings, usePosStaff, usePosTerminals } from '../../../lib/posPanel';
+import { countdownText, POS_PATHS, POS_SETTINGS_INVALIDATE, POS_STAFF_INVALIDATE, POS_TERMINALS_INVALIDATE, saveTerminalToken, usePosFloorPlan, usePosSettings, usePosStaff, usePosTerminals } from '../../../lib/posPanel';
 import { readTerminalToken } from '../../../lib/posTerminal';
 import { useSession } from '../../../lib/session';
 import { useAccountMutation } from '../../../lib/queries';
@@ -476,6 +476,7 @@ const SHORT_LABEL: Partial<Record<keyof ReturnType<typeof terminalEffective>, st
 function TerminalSettingsDialog({ terminal: t, settings, onClose }: { terminal: PosTerminal; settings: PosSettingsAdmin; onClose(): void }) {
   const profile = profileOf(t, settings);
   const tips = useTipDraft();
+  const plan = usePosFloorPlan(settings.keys?.includes('startAreaId') ? t.branchId : undefined);
   const [layer, setLayer] = useState<Layer>(t.settings ?? {});
   const save = useAccountMutation((api, body: { settings: Layer | null }) => api.patch<PosTerminal>(`/pos/terminals/${t.id}`, body), POS_SETTINGS_INVALIDATE);
   const inherited = effectiveOf(settings.defaults, settings.settings, profile?.settings);
@@ -489,7 +490,7 @@ function TerminalSettingsDialog({ terminal: t, settings, onClose }: { terminal: 
           {profile ? translate('Bu terminal "{name}" profilini kullanıyor. ', { name: profile.name }) : translate('Bu terminalin profili yok; işletme ayarlarını kullanıyor. ')}
           {translate('Burada yalnız bu terminalde farklı olmasını istediğiniz ayarları değiştirin.')}
         </DialogContentText>
-        <SettingsEditor tips={tips} terminalRole={profile?.role ?? t.role ?? 'CASHIER'} layer={layer} inherited={inherited} parent={profile ? 'profile' : 'business'} keys={settings.keys} onChange={setLayer} disabled={save.isPending} />
+        <SettingsEditor terminalPlan={plan.data && plan.data.branch.id !== t.branchId ? undefined : plan} tips={tips} terminalRole={profile?.role ?? t.role ?? 'CASHIER'} layer={layer} inherited={inherited} parent={profile ? 'profile' : 'business'} keys={settings.keys} onChange={setLayer} disabled={save.isPending} />
         <Box sx={{ mt: 2 }}>
           <ErrorAlert error={save.error} />
         </Box>
