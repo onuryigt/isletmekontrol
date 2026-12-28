@@ -210,6 +210,7 @@ describe('zayi', () => {
     expect(b.warehouseId).toBe(WH_BAR);
     expect(a.force).toBeUndefined();
     expect(a.lines).toEqual([{ productId: 'p-sut', quantity: 3, unitId: 'u-adet', reasonId: 'r-skt', note: null }]);
+    expect(a.clientRequestId).toEqual(expect.any(String));
     expect(b).toEqual({ ...a, force: true });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });

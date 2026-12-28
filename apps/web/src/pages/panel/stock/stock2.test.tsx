@@ -429,7 +429,7 @@ describe('depo transferi', () => {
     await waitFor(() => expect(api.find('GET', '/stock/transfers/targets')[0]?.query.get('sourceWarehouseId')).toBe(WH_BAR));
   });
 
-  it('transfer satırları gönderilir; stok yetmezse yine de gönderilebilir', async () => {
+  it.each([false, true])('stok yetmezse onayla gönderir, önceki kayıt çakışmasını ayrı gösterir (çakışma %s)', async (conflict) => {
     const user = userEvent.setup({ delay: null });
     let posts = 0;
     const { api } = renderApp(`/panel/stok/transfer?sube=${BRANCH_ID}`, {
@@ -439,7 +439,7 @@ describe('depo transferi', () => {
         'GET /stock/transfers': transfers,
         'GET /stock/transfers/targets': targets,
         'GET /stock/products/lookup': lookup,
-        'POST /stock/transfers': () => (++posts === 1 ? reply(409, { message: 'Ana depo: Süt için stok yetersiz.', code: 'INSUFFICIENT_STOCK' }) : { id: 't-1' }),
+        'POST /stock/transfers': () => (++posts === 1 ? reply(409, { message: 'Ana depo: Süt için stok yetersiz.', code: 'INSUFFICIENT_STOCK' }) : conflict ? reply(409, { code: 'REQUEST_ID_REUSED', message: 'Çakışma' }) : { id: 't-1' }),
       },
     });
     expect(await screen.findByText('Bu aralıkta transfer yok')).toBeInTheDocument();
@@ -468,7 +468,15 @@ describe('depo transferi', () => {
     const [first, second] = api.find('POST', '/stock/transfers').map((c) => c.body as Record<string, unknown>);
     expect(first).toMatchObject({ sourceWarehouseId: WH_MAIN, targetWarehouseId: WH_BAR, vatRate: 10, lines: [{ productId: 'p-sut', quantity: 3, unitId: 'u-adet', unitPrice: 1500, discountBp: 1000 }] });
     expect(first.force).toBeUndefined();
+    expect(first.clientRequestId).toEqual(expect.any(String));
+    expect(second.clientRequestId).toBe(first.clientRequestId);
     expect(second.force).toBe(true);
+    if (conflict) {
+      expect(await within(dialog).findByText(/ilk hali daha önce kaydedilmiş/)).toBeInTheDocument();
+      expect(within(dialog).queryByRole('button', { name: 'Yine de gönder' })).toBeNull();
+      expect(api.find('GET', '/stock/transfers').length).toBeGreaterThan(1);
+      return;
+    }
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 });

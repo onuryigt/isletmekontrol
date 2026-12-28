@@ -21,6 +21,7 @@ import { defaultBlocks } from '../../lib/printRender/receipt-blocks';
 import { freshEmotionCache } from '../../test/emotion';
 import { makeTheme } from '../../theme';
 import { HUB_EVENT, HUB_KEYS } from './offline/hub/channel';
+import { HubLink } from './offline/hub/link';
 import { HUB_LIMITS } from './offline/hub/protocol';
 import { answerState } from './offline/hub/server';
 import { createPosDb } from './offline/idb';
@@ -399,6 +400,20 @@ export async function kes(s: Sahne) {
   for (const k of [s.ana, s.ikinci]) if (k) await k.q.findByRole('button', { name: /^Bağlantı: Çevrimdışı/ }, { timeout: 20_000 });
   // Yayın kesintiyi söylemeden ikinci kasa ana kasa yolunu seçmez.
   await waitFor(() => expect(oku<Json>(HUB_KEYS.state, {}).hub?.cloud).toBe('offline'), { timeout: 20_000 });
+}
+
+/** Ana kasanın kesintiyi duyurması, ikinci kasanın bu duyuruyu işlediği anlamına gelmez. */
+export async function anaKasayaBaglananaKadar(kesinti: () => Promise<void>) {
+  const durum = vi.spyOn(HubLink.prototype, 'snapshot');
+  try {
+    await kesinti();
+    await waitFor(() => {
+      const ikinci = durum.mock.contexts.find((kasa): kasa is HubLink => kasa instanceof HubLink && kasa.role === 'client');
+      expect(ikinci?.route).toBe('hub');
+    }, { timeout: 30_000 });
+  } finally {
+    durum.mockRestore();
+  }
 }
 
 /** Yalnız ana kasanın interneti kesilir; ikinci kasa sunucuya da ana kasaya da ulaşır. */

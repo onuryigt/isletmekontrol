@@ -105,7 +105,7 @@ function payServer(opts: { ops?: TerminalOps; cfg?: TerminalSettings; cardPendin
       ...t, lines, total, taxTotal: Math.round(total / 11), itemCount: lines.reduce((a, l) => a + l.quantity, 0), paidTotal, pendingTotal, remaining, split,
       tipTotal: ok.reduce((a, p) => a + (p.tip ?? 0), 0), changeGiven: ok.reduce((a, p) => a + p.change, 0), canClose: t.status === 'OPEN' && remaining === 0 && pendingTotal === 0,
     };
-    if (next.status === 'OPEN' && remaining === 0 && pendingTotal === 0 && paidTotal > 0 && cfg.settings.autoCloseOnPaid) return { ...next, status: 'PAID', closedAt: new Date().toISOString(), closedByName: 'Ayşe Yılmaz', canClose: false };
+    if (next.status === 'OPEN' && remaining === 0 && pendingTotal === 0 && paidTotal > 0 && cfg.settings.autoCloseOnPaid) return { ...next, status: 'PAID', refundableTotal: total, closedAt: new Date().toISOString(), closedByName: 'Ayşe Yılmaz', canClose: false };
     return next;
   };
 
@@ -119,7 +119,7 @@ function payServer(opts: { ops?: TerminalOps; cfg?: TerminalSettings; cardPendin
     if (b.version !== t.version) return bad(409, { code: 'TICKET_VERSION', message: 'Adisyon değişti.', ticket: t });
     if (b.type === 'REFUND' || b.type === 'REOPEN') {
       if (t.status !== 'PAID') return bad(409, { code: 'TICKET_CLOSED', message: 'Adisyon kapanmamış.', ticket: t });
-      ticket = b.type === 'REFUND' ? { ...t, version: t.version + 1, refundedTotal: t.total } : { ...t, version: t.version + 1, status: 'OPEN', reopenCount: 1, canClose: true };
+      ticket = b.type === 'REFUND' ? { ...t, version: t.version + 1, refundedTotal: t.total, refundableTotal: 0 } : { ...t, version: t.version + 1, status: 'OPEN', reopenCount: 1, canClose: true };
       seen.set(b.clientOpId, ticket);
       return { ticket, duplicate: false };
     }
@@ -221,6 +221,17 @@ function payServer(opts: { ops?: TerminalOps; cfg?: TerminalSettings; cardPendin
       cmds.push(req);
       if (seen.has(req.body.clientOpId)) return { ticket: seen.get(req.body.clientOpId), duplicate: true };
       return apply(req.body);
+    },
+    // Bu örnek sunucu yalnız servis bedelsiz, tam iadeyi hesaplar.
+    'POST /pos/tickets/t1/refund-preview': ({ body }: FakeRequest) => {
+      if (!ticket || ticket.status !== 'PAID' || !ticket.refundableTotal || body.lines) {
+        return bad(400, { code: 'POS_REFUND_INVALID' });
+      }
+      return {
+        version: ticket.version, kind: 'FULL', amount: ticket.refundableTotal, service: 0,
+        lines: ticket.lines.map(l => ({ lineId: l.id, quantity: l.quantity, amount: l.displayTotal, service: 0 })),
+        payments: ticket.payments.filter(p => p.status === 'SUCCESS').map(p => ({ paymentId: p.id, kind: p.kind, amount: p.amount })),
+      };
     },
     'GET /pos/tickets/t1': () => ticket,
   };
@@ -823,6 +834,21 @@ describe('kapanmış adisyon', () => {
     expect(screen.queryByText('İade')).toBeNull();
   });
 
+  it('önizlemede adisyon bulunamazsa ekrandaki eski tutarla iade başlatmaz', async () => {
+    const srv = payServer();
+    srv.routes['POST /pos/tickets/t1/refund-preview'] = () => reply(404, { message: 'Adisyon bulunamadı.' });
+    renderPos(srv.routes);
+    await addItems(srv, ['Çay']);
+    await userEvent.click(screen.getByRole('button', { name: /^Kredi kartı ile öde( |$)/ }));
+    const paid = await screen.findByRole('dialog', { name: 'Ödeme alındı' });
+    await userEvent.click(within(paid).getByRole('button', { name: 'İade' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Adisyon #12: iade' }));
+    await userEvent.click(dialog.getByRole('radio', { name: 'Müşteri iade etti' }));
+    expect(await dialog.findByText(/İade tutarı doğrulanamadı/)).toBeVisible();
+    expect(dialog.getByRole('button', { name: 'İade et' })).toBeDisabled();
+    expect(srv.cmds.filter(c => c.body.type === 'REFUND')).toHaveLength(0);
+  });
+
   it.each(['tutar', 'yöntem', 'bekleyen', 'bağlantı', 'servis payı', 'kalem hakkı'])('iade onayı güncel adisyonla uyuşmazsa komut göndermez (%s)', async durum => {
     const srv = payServer();
     renderPos(srv.routes);
@@ -843,7 +869,7 @@ describe('kapanmış adisyon', () => {
       if (durum === 'bekleyen') return { ...t, refundAttempts: [{ id: 'p', seq: 1, amount: 500, status: 'PENDING' }] };
       return { ...t, version: t.version + 1, refundedTotal: 500, refundableTotal: 1000 };
     };
-    await userEvent.click(dialog.getByRole('button', { name: 'İade et · ₺15,00' }));
+    await userEvent.click(await dialog.findByRole('button', { name: 'İade et · ₺15,00' }));
     await waitFor(() => {
       expect(srv.cmds.filter(c => c.body.type === 'REFUND')).toHaveLength(0);
       expect(dialog.getByText(durum === 'bağlantı' ? /Adisyon doğrulanamadı/ : /Adisyon (?:değişti veya bekleyen bir iade var|bu sırada değişti)\./)).toBeVisible();
@@ -858,9 +884,9 @@ describe('kapanmış adisyon', () => {
     const paid = await screen.findByRole('dialog', { name: 'Ödeme alındı' });
     await userEvent.click(within(paid).getByRole('button', { name: 'İade' }));
     const dlg = await screen.findByRole('dialog', { name: 'Adisyon #12: iade' });
-    expect(within(dlg).getByRole('button', { name: 'İade et · ₺15,00' })).toBeInTheDocument();
+    expect(await within(dlg).findByRole('button', { name: 'İade et · ₺15,00' })).toBeInTheDocument();
     await userEvent.click(within(dlg).getByRole('radio', { name: 'Müşteri iade etti' }));
-    await userEvent.click(within(dlg).getByRole('button', { name: 'İade et · ₺15,00' }));
+    await userEvent.click(await within(dlg).findByRole('button', { name: 'İade et · ₺15,00' }));
     await waitFor(() => expect(srv.cmds.at(-1)!.body).toMatchObject({ type: 'REFUND', reason: 'Müşteri iade etti', restock: true }));
     expect(srv.cmds.at(-1)!.body.lines).toBeUndefined();
     expect(await screen.findByText(/Adisyon #12: iade alındı/)).toHaveTextContent('₺15,00');
@@ -876,7 +902,7 @@ describe('kapanmış adisyon', () => {
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Ödeme alındı' })).getByRole('button', { name: 'İade' }));
     const dlg = await screen.findByRole('dialog', { name: 'Adisyon #12: iade' });
     await userEvent.click(within(dlg).getByRole('radio', { name: 'Müşteri iade etti' }));
-    await userEvent.click(within(dlg).getByRole('button', { name: 'İade et · ₺15,00' }));
+    await userEvent.click(await within(dlg).findByRole('button', { name: 'İade et · ₺15,00' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: /^Çay,/ })).toBeNull());
     expect(screen.getByText(/Adisyon #12: iade alındı/)).toHaveTextContent('₺15,00');
   });

@@ -23,6 +23,8 @@ export interface PrintKit {
   version: number;
   at: string;
   business: BillReceiptData['business'];
+  itemNames?: Record<string, Record<string, string>>;
+  weighedItemIds?: string[];
   billLogoByColumns?: Partial<Record<number, PrintLine['raster']>>;
   branchName: string;
   terminalName: string;
@@ -78,6 +80,7 @@ export interface LocalLine {
   unitPrice: number;
   total: number;
   taxRateBp: number;
+  course?: number | null;
   note: string | null;
   treat?: boolean;
   discount?: number;
@@ -126,6 +129,24 @@ const values = (kit: PrintKit): PrintSettingsValues => ({ ...DEFAULT_PRINT_SETTI
 const numberOf = (t: LocalTicket) => t.number || t.tempNumber || 0;
 const jobId = (opId: string, printerId: string, tag: string, index = 0) => `${opId}:${printerId}:${tag}${index ? ':' + index : ''}`;
 
+// Eski pakette tartılı ürün listesi yoksa tam kilo ile adedi ayıramayız.
+// Çizici kimlik değil ad karşılaştırır. Aynı adı paylaşan farklı ürünleri ayrı tut.
+function printGrouping(kit: PrintKit, lines: LocalLine[]) {
+  const ids = Array.isArray(kit.weighedItemIds) ? new Set(kit.weighedItemIds) : null;
+  const products = new Map<string, string | null>();
+  for (const { name, menuItemId } of lines) {
+    if (!products.has(name)) products.set(name, menuItemId);
+    else if (products.get(name) !== menuItemId) products.set(name, null);
+  }
+  // Tanımsız marş veya KDV çiziciye gruplama için yeterli bilgi olmadığını bildirir.
+  return (line: LocalLine) => {
+    const id = products.get(line.name);
+    // Marş açıkken eksik sıra bilinmiyor, açıkça null ise marşsız.
+    const course = kit.settings?.coursesEnabled ? line.course : line.course ?? null;
+    return id && ids ? { weighed: ids.has(id), course, taxRateBp: line.taxRateBp } : {};
+  };
+}
+
 /** Mutfak fişleri: yazıcı başına bir iş (ayar tek fiş değilse ürün başına). */
 export function kitchenJobs(kit: PrintKit, opId: string, t: LocalTicket, lines: LocalLine[], staffName: string, now = new Date()): TillJob[] {
   return kitchenPlan(kit, opId, t, lines, staffName, now).jobs;
@@ -157,6 +178,7 @@ export function kitchenPlan(kit: PrintKit, opId: string, t: LocalTicket, lines: 
   const rules = targetsFor(kit.rules, event, channel);
   const printers = new Map(kit.printers.map((p) => [p.id, p]));
   const stationName = new Map(kit.stations.map((s) => [s.id, s.name]));
+  const grouping = printGrouping(kit, lines);
   const per = new Map<string, { lines: LocalLine[]; copies: number; stationId: string | null }>();
   const missed = new Map<string, string>();
   const add = (printerId: string, line: LocalLine, copies: number, stationId: string | null) => {
@@ -208,7 +230,11 @@ export function kitchenPlan(kit: PrintKit, opId: string, t: LocalTicket, lines: 
         courseName: null,
         ticketNote: t.ticketNote ?? null,
         reason: null,
-        items: items.map((l) => ({ name: l.name, quantity: l.quantity, detail: detail(l), note: l.note })),
+        items: items.map((l) => ({
+          name: l.name, quantity: l.quantity, detail: detail(l), note: l.note,
+          ...grouping(l),
+          names: l.menuItemId ? kit.itemNames?.[l.menuItemId] : undefined,
+        })),
       };
       const blocks = (stationId && kit.blocks.kitchenByStation[stationId]) || kit.blocks.kitchen;
       jobs.push({
@@ -311,6 +337,7 @@ function receiptPlan(kit: PrintKit, opId: string, t: LocalTicket, lines: LocalLi
   const paid = (t.paidTotal ?? 0) + payments.reduce((s, p) => s + p.amount, 0);
   const deferred = on && (!!t.localReceiptDeferred || !!t.pendingTotal || (t.paidTotal != null && paid !== t.total));
   if (on && !deferred) {
+    const grouping = printGrouping(kit, lines);
     const data: BillReceiptData = {
       kind: 'RECEIPT',
       business: kit.business,
@@ -330,7 +357,11 @@ function receiptPlan(kit: PrintKit, opId: string, t: LocalTicket, lines: LocalLi
       customerLabel: null,
       guestCount: t.guestCount ?? null,
       ticketNote: t.ticketNote ?? null,
-      lines: lines.map((l) => ({ name: l.name, quantity: l.quantity, unitPrice: l.unitPrice, total: l.total, detail: detail(l), note: l.note, treat: !!l.treat, discount: l.discount ?? 0 })),
+      lines: lines.map((l) => ({
+        name: l.name, quantity: l.quantity, unitPrice: l.unitPrice, total: l.total,
+        detail: detail(l), note: l.note, treat: !!l.treat, discount: l.discount ?? 0,
+        ...grouping(l),
+      })),
       subtotal: t.subtotal ?? lines.reduce((s, l) => s + l.total, 0),
       discountTotal: (t.discountTotal ?? 0) + (t.promoTotal ?? 0),
       serviceCharge: t.serviceChargeTotal ?? 0,
@@ -510,6 +541,7 @@ interface ViewLike extends Omit<LocalTicket, 'ticketNote'> {
   lines: {
     id: string; menuItemId: string | null; name: string; quantity: number; unitPrice: number; total: number; taxRateBp: number; note: string | null;
     displayUnitPrice?: number; displayTotal?: number; netTotal?: number; treat?: unknown; queued?: boolean; pending?: boolean; sent?: boolean;
+    course?: number | null;
     kind?: string; localTaxIncomplete?: boolean; promo?: { amount: number } | null;
     children: PrintChild[];
   }[];
@@ -520,6 +552,7 @@ export function toLocalLines(lines: ViewLike['lines']): LocalLine[] {
     const total = l.displayTotal ?? l.total;
     return {
       id: l.id, menuItemId: l.menuItemId, name: l.name, quantity: l.quantity, unitPrice: l.displayUnitPrice ?? l.unitPrice, total, taxRateBp: l.taxRateBp, note: l.note,
+      ...(l.course !== undefined ? { course: l.course } : {}),
       treat: !!l.treat, discount: l.treat || l.netTotal === undefined ? 0 : Math.max(0, total - l.netTotal),
       ...(l.children.length || l.kind === 'SET' || l.localTaxIncomplete ? { taxParts: taxParts(l, total) } : {}),
       ...(l.promo?.amount ? { promoDiscount: l.promo.amount } : {}),
