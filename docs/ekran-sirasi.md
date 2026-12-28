@@ -1,11 +1,10 @@
 # Ekran bekleyen işler
 
-Kaynak: `docs/ustunluk.md`, yirmi ikinci güncelleme. Her satır bir sözleşme (`docs/sozlesme/<ad>.md`), yani tek ekran işi. En çok satırı kapatan üstte. "Tam" satırların yalnız ekranı eksik; "kısmi" satırlarda başka eksik de var. Bir satır iki sözleşmeye bağlıysa ikisinde de görünür.
+Kaynak: `docs/ustunluk.md`, yirmi üçüncü güncelleme. Her satır bir sözleşme (`docs/sozlesme/<ad>.md`), yani tek ekran işi. En çok satırı kapatan üstte. "Tam" satırların yalnız ekranı eksik; "kısmi" satırlarda başka eksik de var. Bir satır iki sözleşmeye bağlıysa ikisinde de görünür.
 
 | Sözleşme | Tam | Kısmi | Satırlar |
 | --- | --- | --- | --- |
 | asistan-arka-plan | 9 | 3 | asistan-2 Okunmamış cevap noktası; asistan-8 Mesaj gönderme ve cevabı izleme; asistan-21 Cevap hazır bildirimi; asistan-44 Sohbet geçmişi; bildirim-mobil-9 Asistan yanıt bildirimi; asistan-13 Cevap ayrıntısı; asistan-14 Soru başına süre ve kredi; asistan-45 Okunmamış sayma kuralı; asistan-49 Kredi hareketleri listesi · kısmi: asistan-19, asistan-16, asistan-43 |
-| sabit-mesai-gorev-takvimi | 8 | 0 | kurulum-rapor-83 Görev Takvimi (zamanlanmış görevler); isletme-64 Sabit mesai ve haftalık program; bildirim-mobil-89 Personel kartı sekmeleri; bildirim-mobil-91 Personel programı, sabit mesai, görev takvimi; kurulum-rapor-84 Personel Çalışma Programı; isletme-65 Personel görev takvimi; isletme-67 Mesai takvimi; simpra-rapor-personel-58 Personel vardiya planı |
 | hazir-asistan-sorulari | 7 | 0 | asistan-35 Hazır soru kitaplığı; asistan-36 Hazır sorular: Şubeler; asistan-37 Hazır sorular: Satış ve ürünler; asistan-38 Hazır sorular: Gelir ve gider; asistan-40 Hazır sorular: Operasyon; asistan-39 Hazır sorular: Personel; simpra-urun-stok-55 Yapay zekâ menü önerileri |
 | toplu-katalog | 6 | 3 | simpra-satis-71 Ürünleri teraziye aktarma; simpra-kasa-5 Arama boşken ürün önerme; simpra-urun-stok-12 Toplu ürün düzenleme; simpra-urun-stok-15 Üst düzeyden al ve alta uygula; isletme-131 Malzemeyi ürünlere toplu ekleme; simpra-urun-stok-31 İlaveleri toplu düzenleme ve sıralama · kısmi: simpra-urun-stok-41, simpra-urun-stok-13, isletme-172 |
 | ilk-adimlar | 6 | 2 | bildirim-mobil-16 Ana sayfada ilk adımlar listesi; kurulum-rapor-9 İlk adımlar listesi; kurulum-rapor-10 İlk satış kutlaması; bildirim-mobil-18 İlk satış kutlaması; bildirim-mobil-40 Kurulumu bitmemiş işletme; bildirim-mobil-43 Şifre sıfırlama ve davet kabulü · kısmi: kurulum-rapor-1, bildirim-mobil-42 |
@@ -14,6 +13,7 @@ Kaynak: `docs/ustunluk.md`, yirmi ikinci güncelleme. Her satır bir sözleşme 
 | uye-raporlari | 5 | 2 | simpra-rapor-personel-12 Müşteri raporu (çok harcayan, çok gelen, bir kez gelen); isletme-161 Sadakat ürün raporu; kurulum-rapor-79 Sadakatte en çok işlem yapanlar ve şüphe etiketi; isletme-166 Sadakat hareketleri ve adisyonları; bildirim-mobil-62 Mobil kullanıcı istatistikleri · kısmi: bildirim-mobil-61, bildirim-mobil-63 |
 | ag-raporlari | 5 | 0 | kurulum-rapor-42 Opsiyon Raporları; kurulum-rapor-63 Günlük Şube Raporu; isletme-173 Şube ürün satış raporu; kurulum-rapor-58 Merkez-Şube Stok Durumu; simpra-rapor-personel-40 Telefonda satış raporları |
 | rapor-fiyat-kritik | 5 | 0 | simpra-urun-stok-44 Excel ile fiyat güncelleme; bildirim-mobil-6 Rapor hazır bildirimi; bildirim-mobil-7 Bildirimden rapor indirme; simpra-rapor-personel-25 Uzun süren raporu arka planda hazırlayıp haber verme; kurulum-rapor-59 Şube kritik stok listesi |
+| sabit-mesai-gorev-takvimi | 5 | 0 | kurulum-rapor-83 Görev Takvimi (zamanlanmış görevler); bildirim-mobil-89 Personel kartı sekmeleri; bildirim-mobil-91 Personel programı, sabit mesai, görev takvimi; isletme-65 Personel görev takvimi; isletme-67 Mesai takvimi |
 | raf-omru-parti-geri-cagirma | 4 | 1 | isletme-127 Parti ve son kullanma takibi; isletme-149 İşletmenin kendi geri çağırması; isletme-128 Çıkışta parti seçimi; isletme-148 Merkezden gelen geri çağırma · kısmi: simpra-urun-stok-77 |
 | vardiya-kurallari-ve-bolum | 4 | 1 | isletme-71 İstasyonlar ve hızlı vardiyalar; isletme-75 Öneriyi taslağa alma, onaylama, geri alma; isletme-80 İzin talepleri; simpra-rapor-personel-56 Departman tanımı · kısmi: isletme-70 |
 | ana-sayfa-uyarilari | 4 | 0 | kurulum-rapor-22 Ana sayfa özet ve satış kartları; kurulum-rapor-24 Ana sayfa personel kartları; kurulum-rapor-25 Ana sayfa uyarıları; isletme-175 Ana sayfa uyarıları |
@@ -25,7 +25,6 @@ Kaynak: `docs/ustunluk.md`, yirmi ikinci güncelleme. Her satır bir sözleşme 
 | merkez-yazismasi | 3 | 1 | bildirim-mobil-29 Merkez iletişimi gelen kutusu; bildirim-mobil-30 Merkeze ve şubeye mesaj; isletme-91 Merkez mesajları (şube tarafı) · kısmi: bildirim-mobil-31 |
 | sube-kopyalama | 3 | 1 | simpra-urun-stok-68 Merkezin eklentiyi şubede zorunlu tutması; isletme-169 Şube listesi ve şube ayrıntısı; simpra-rapor-personel-66 Şube kopyalarken personeli taşıma · kısmi: simpra-urun-stok-63 |
 | sube-urun-talebi | 3 | 1 | isletme-142 Şubenin ürün talebinde sipariş kuralları; isletme-143 Ürün talebi onay ve teslim; isletme-144 Ürün taleplerini birleştirme · kısmi: isletme-5 |
-| tedarikci-fiyat-ve-siparis-postasi | 3 | 1 | simpra-urun-stok-91 Siparişi tedarikçiye gönderme; simpra-urun-stok-96 Tedarikçi fiyat teklifleri; simpra-urun-stok-116 Teklif karşılaştırma, satış tahmini ve kaçak bulma · kısmi: simpra-rapor-personel-34 |
 | canli-bildirim | 3 | 0 | bildirim-mobil-4 Canlı genel bildirim; bildirim-mobil-8 Diğer canlı uyarılar; bildirim-mobil-3 Bildirimler sayfası |
 | fatura-iadesi | 3 | 0 | isletme-146 Mal kabul; isletme-102 Faturada onay ve geri çekme; isletme-106 Hızlı fatura formu |
 | merkez-degisiklik-bildirimi | 3 | 0 | simpra-urun-stok-19 Menü değişikliği bildirimleri; simpra-rapor-personel-73 Panel bildirim merkezi; simpra-urun-stok-18 Şubenin eklediği ürüne merkez onayı |
@@ -91,20 +90,21 @@ Kaynak: `docs/ustunluk.md`, yirmi ikinci güncelleme. Her satır bir sözleşme 
 | toplu-kalem-islemi | 1 | 0 | simpra-kasa-3 Birden çok kalemi seçip toplu işlem |
 | urun-maliyeti | 1 | 0 | simpra-rapor-personel-7 Ürün satış raporunda maliyet sütunu |
 | urun-satis-saati | 1 | 0 | simpra-urun-stok-51 Ürüne satış kısıtı |
-| uygulama-raporu | 0 | 4 |  · kısmi: kurulum-rapor-64, bildirim-mobil-84, bildirim-mobil-87, bildirim-mobil-86 |
-| asistan-yedek-model | 0 | 2 |  · kısmi: asistan-53, isletme-59 |
-| dovizle-odeme | 0 | 2 |  · kısmi: simpra-satis-32, simpra-urun-stok-58 |
-| kioskta-uye | 0 | 2 |  · kısmi: simpra-satis-112, simpra-musteri-baglanti-18 |
-| asistan-aylik-oneri | 0 | 1 |  · kısmi: simpra-rapor-personel-36 |
-| asistan-dosya-sorusu | 0 | 1 |  · kısmi: asistan-22 |
-| asistan-fatura-taslak-karti | 0 | 1 |  · kısmi: asistan-24 |
-| bahsis-havuzu | 0 | 1 |  · kısmi: bildirim-mobil-79 |
-| cari-kimligiyle-satir-eslesmesi | 0 | 1 |  · kısmi: asistan-27 |
-| egitim-puani | 0 | 1 |  · kısmi: bildirim-mobil-34 |
-| kendi-adisyonlari | 0 | 1 |  · kısmi: simpra-satis-44 |
-| metin-fatura | 0 | 1 |  · kısmi: asistan-23 |
-| okunan-belge-para-birimi-ve-guven | 0 | 1 |  · kısmi: isletme-105 |
-| para-birimi-basina-ozet | 0 | 1 |  · kısmi: simpra-urun-stok-36 |
-| urun-hazirlama-suresi | 0 | 1 |  · kısmi: simpra-ek-8 |
-| vade-ve-acik-bildirim | 0 | 1 |  · kısmi: bildirim-mobil-10 |
-| x-raporu-suzgec | 0 | 1 |  · kısmi: simpra-rapor-personel-30 |
+| uygulama-raporu | 0 | 4 | kısmi: kurulum-rapor-64, bildirim-mobil-84, bildirim-mobil-87, bildirim-mobil-86 |
+| asistan-yedek-model | 0 | 2 | kısmi: asistan-53, isletme-59 |
+| dovizle-odeme | 0 | 2 | kısmi: simpra-satis-32, simpra-urun-stok-58 |
+| kioskta-uye | 0 | 2 | kısmi: simpra-satis-112, simpra-musteri-baglanti-18 |
+| asistan-aylik-oneri | 0 | 1 | kısmi: simpra-rapor-personel-36 |
+| asistan-dosya-sorusu | 0 | 1 | kısmi: asistan-22 |
+| asistan-fatura-taslak-karti | 0 | 1 | kısmi: asistan-24 |
+| bahsis-havuzu | 0 | 1 | kısmi: bildirim-mobil-79 |
+| cari-kimligiyle-satir-eslesmesi | 0 | 1 | kısmi: asistan-27 |
+| egitim-puani | 0 | 1 | kısmi: bildirim-mobil-34 |
+| kendi-adisyonlari | 0 | 1 | kısmi: simpra-satis-44 |
+| metin-fatura | 0 | 1 | kısmi: asistan-23 |
+| okunan-belge-para-birimi-ve-guven | 0 | 1 | kısmi: isletme-105 |
+| para-birimi-basina-ozet | 0 | 1 | kısmi: simpra-urun-stok-36 |
+| tedarikci-fiyat-ve-siparis-postasi | 0 | 1 | kısmi: simpra-rapor-personel-34 |
+| urun-hazirlama-suresi | 0 | 1 | kısmi: simpra-ek-8 |
+| vade-ve-acik-bildirim | 0 | 1 | kısmi: bildirim-mobil-10 |
+| x-raporu-suzgec | 0 | 1 | kısmi: simpra-rapor-personel-30 |
