@@ -98,3 +98,28 @@ it('açılış yazılamazsa bekleyen ürünler tek başına kaydedilmez', async 
   expect(submit).toHaveBeenCalledTimes(1);
   expect(result.current.server).toBeNull();
 });
+
+it('kimlik beklenirken geçilen hesaba dokunulan ürün o hesaba gider', async () => {
+  for (const kind of ['adisyon', 'boş']) {
+    const { rt, result } = setup();
+    const prepare = rt.newOpenEntry.bind(rt);
+    let release!: () => void; let n = 0;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const opening = vi.spyOn(rt, 'newOpenEntry').mockImplementation(async (...args) => { if (!n++) await gate; return prepare(...args); });
+    const submit = vi.spyOn(rt, 'submit').mockImplementation(async entry => ({
+      stored: { ...entry, seq: 1, state: 'queued', attempts: 0 }, outcome: Promise.resolve({ status: 'queued', entry: undefined }) }));
+    await act(async () => {
+      const first = result.current.run({ type: 'ADD_ITEM', menuItemId: 'tea' });
+      await vi.waitFor(() => expect(opening).toHaveBeenCalledTimes(1));
+      result.current.switchTo(kind === 'adisyon' ? ticket : null);
+      const second = kind === 'boş' ? result.current.run({ type: 'ADD_ITEM', menuItemId: 'toast' }) : null;
+      release();
+      await Promise.all([first, second]);
+      if (kind === 'adisyon') await result.current.run({ type: 'ADD_ITEM', menuItemId: 'toast' });
+    });
+    const e = submit.mock.calls.map(([x]) => x);
+    const t = (i: string) => e.find(x => x.cmd?.type === 'ADD_ITEM' && x.cmd.menuItemId === i)?.ticketId;
+    expect(t('tea'), kind).not.toBe(t('toast'));
+    if (kind === 'adisyon') expect(t('toast')).toBe(ticket.id);
+  }
+});

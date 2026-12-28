@@ -61,7 +61,7 @@ function PriceListIndex() {
           {q.isPending ? <Loading /> : !data ? <ErrorAlert error={q.error} onRetry={() => void q.refetch()} /> : !data.lists.length ? (
             <EmptyState title={t('Henüz fiyat listesi yok')} text={data.canEdit ? t('Bir liste açın, farklı fiyatları yazın, sonra şubelere ya da salon bölümlerine bağlayın.') : undefined} />
           ) : (
-            <Stack component="ul" spacing={1} aria-label={t('Fiyat listeleri')} sx={{ listStyle: 'none', p: 0, m: 0 }}>
+            <Stack component="ul" data-tour="menu-fiyat-listeleri" spacing={1} aria-label={t('Fiyat listeleri')} sx={{ listStyle: 'none', p: 0, m: 0 }}>
               {data.lists.map((l) => (
                 <Stack key={l.id} component="li" aria-label={l.name} direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ p: 1.5, border: 1, borderColor: 'divider', borderRadius: 2, bgcolor: 'background.paper' }}>
                   <Box sx={{ flex: '1 1 200px', minWidth: 0 }}>
