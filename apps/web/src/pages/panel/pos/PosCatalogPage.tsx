@@ -389,8 +389,10 @@ export function PosCatalogPage() {
                       <StatTile label={translate('Reçetesi olmayan')} value={noRecipe} trend={noRecipe ? 'bad' : 'neutral'} note={noRecipe ? translate('maliyet ve marj görünmez') : translate('her ürünün maliyeti biliniyor')} />
                     </Grid>
                   </Grid>
-                  <Grid container spacing={2}>
-                    <Grid size={{ xs: 12, lg: 4 }} data-tour="menu-katalog-kategoriler">
+                  {/* Asistan yanda açıkken ekran değil kalan yer daralır; iki sütun kutunun genişliğine bakar. */}
+                  <Box sx={{ containerType: 'inline-size' }}>
+                  <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: 'minmax(0, 1fr)', '@container (min-width: 840px)': { gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 2fr)' } }}>
+                    <Box data-tour="menu-katalog-kategoriler">
                       <CategoriesCard
                         menu={data}
                         canEdit={canEdit}
@@ -401,8 +403,8 @@ export function PosCatalogPage() {
                         onArchive={(c) => confirm.ask(c.name, () => archiveCategory.mutate(c.id, { onSuccess: () => { undoCategory.notify(c.id, c.name); if (categoryFilter === c.id) setCategoryFilter(''); } }))}
                         archiveError={archiveCategory.error}
                       />
-                    </Grid>
-                    <Grid size={{ xs: 12, lg: 8 }}>
+                    </Box>
+                    <Box>
                       <SectionCard title={translate('Ürünler')} subtitle={archivedCount ? translate('{adet} ürün, {arsiv} arşivde', { adet: live.length, arsiv: archivedCount }) : translate('{adet} ürün', { adet: live.length })}>
                         {selectedCategory && (
                           <CategoryHeader
@@ -573,8 +575,9 @@ export function PosCatalogPage() {
                           </>
                         )}
                       </SectionCard>
-                    </Grid>
-                  </Grid>
+                    </Box>
+                  </Box>
+                  </Box>
                 </Box>
               )}
             </>

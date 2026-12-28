@@ -4,6 +4,7 @@
  * sunucudaki pos/money.ts ile aynıdır; tutarlar kuruş, KDV dahil.
  */
 import { lineTotal, type MenuCategory, type SaleUnit } from './pos';
+import { kurusOf } from './finance';
 import type { Cell, Table } from './sheet';
 import { categoryPath, descendants, MAX_CATEGORY_DEPTH, subtreeHeight } from './menuTree';
 import { numberFormat, t as translate, tx } from '../i18n';
@@ -114,9 +115,10 @@ export function applyPercent(price: number, percent: number, step = 1): number {
 
 /** "5", "-2,50 TL" → kuruş (eksi olabilir). Sıfır ya da geçersizse null. */
 export function parseAmount(text: string): number | null {
-  const t = text.trim().replace(/\s*(TL|₺)$/i, '').replace(/^₺\s*/, '').replace(/[−–]/g, '-').replace(',', '.').trim();
-  if (!/^[-+]?\d{1,6}(\.\d{1,2})?$/.test(t)) return null;
-  return Math.round(Number(t) * 100) || null;
+  const t = text.trim().replace(/\s*(TL|₺)$/i, '').replace(/^₺\s*/, '').replace(/[−–]/g, '-').trim();
+  const sign = t.startsWith('-') ? -1 : 1;
+  const kurus = kurusOf(t.replace(/^[-+]\s*/, ''));
+  return kurus ? sign * kurus : null;
 }
 
 /**

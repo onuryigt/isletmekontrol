@@ -3,6 +3,8 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  '{ad} kaydedildi.': 'تم حفظ {ad}.',
+  '{adet} ürüne uygulandı: {degisim}. Kaydetmeden geçerli olmaz.': 'طُبّق على {adet} من المنتجات: {degisim}. لا يسري قبل الحفظ.',
   '{adet} ürünün fiyatı sıfıra ya da altına ineceği için değişmedi: {urunler}': 'لم تتغير أسعار {adet} منتجات لأنها ستصبح صفرًا أو أقل: {urunler}',
   '{dk} dk': '{dk} دقيقة',
   '5 ya da -2,50': '5 أو ‎-2.50',

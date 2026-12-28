@@ -77,6 +77,7 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
   const [percent, setPercent] = useState('');
   const [step, setStep] = useState<number>(50);
   const [percentProblem, setPercentProblem] = useState<string | null>(null);
+  const [applied, setApplied] = useState<string | null>(null);
   const [instant, setInstant] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [result, setResult] = useState<string | null>(null);
@@ -162,7 +163,7 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
         next.delete(i.id);
         return next;
       });
-      setResult(`${i.name} kaydedildi.`);
+      setResult(translate('{ad} kaydedildi.', { ad: i.name }));
     } catch (error) {
       setRowErrors(prev => new Map(prev).set(i.id, error));
     } finally {
@@ -179,11 +180,15 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
     });
 
   const applyBump = () => {
+    // Art arda ikinci basış: kutu ilk uygulamada boşaldı.
+    if (applied && !percent.trim()) return;
+    setApplied(null);
     const value = mode === 'PERCENT' ? parsePercent(percent) : parseAmount(percent);
     if (value === null) return setPercentProblem(mode === 'PERCENT' ? translate('Yüzdeyi sayı olarak yazın (ör. 10 ya da -5).') : translate('Tutarı TL olarak yazın (ör. 5 ya da -2,50).'));
     if (!picked.size) return setPercentProblem(translate('Önce fiyatı değişecek ürünleri seçin.'));
     const next = new Map(drafts);
     const skipped: string[] = [];
+    let done = 0;
     for (const id of picked) {
       const i = byId.get(id);
       if (!i) continue;
@@ -191,9 +196,14 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
       const base = price === undefined ? i.price : kurusOf(price) ?? i.price;
       const to = mode === 'PERCENT' ? applyPercent(base, value, step) : applyAmount(base, value, step);
       if (to === null) skipped.push(i.name);
-      else updateDraft(next, i, { price: tlInput(to) });
+      else {
+        updateDraft(next, i, { price: tlInput(to) });
+        done++;
+      }
     }
     setDrafts(next);
+    setPercent('');
+    if (done) setApplied(translate('{adet} ürüne uygulandı: {degisim}. Kaydetmeden geçerli olmaz.', { adet: done, degisim: mode === 'PERCENT' ? `${value > 0 ? '+' : '-'}%${String(Math.abs(value)).replace('.', ',')}` : `${value > 0 ? '+' : ''}${tlInput(value)} TL` }));
     setPercentProblem(skipped.length ? translate('{adet} ürünün fiyatı sıfıra ya da altına ineceği için değişmedi: {urunler}', { adet: skipped.length, urunler: skipped.slice(0, 5).join(', ') + (skipped.length > 5 ? '…' : '') }) : null);
   };
 
@@ -206,6 +216,7 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
 
   const reset = () => {
     setDrafts(new Map());
+    setApplied(null);
     setResult(null);
   };
 
@@ -248,7 +259,7 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
               {translate('Seçimi temizle')}
             </Button>
           )}
-          <TextField select size="small" label={translate('Değişiklik türü')} value={mode} onChange={(e) => { setMode(e.target.value as typeof mode); setPercent(''); setPercentProblem(null); }} sx={{ minWidth: 150 }}>
+          <TextField select size="small" label={translate('Değişiklik türü')} value={mode} onChange={(e) => { setMode(e.target.value as typeof mode); setPercent(''); setPercentProblem(null); setApplied(null); }} sx={{ minWidth: 150 }}>
             <MenuItem value="PERCENT">{translate('Yüzde (%)')}</MenuItem>
             <MenuItem value="AMOUNT">{translate('Tutar (TL)')}</MenuItem>
           </TextField>
@@ -271,6 +282,9 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
           <Button variant="outlined" onClick={applyBump} sx={{ minHeight: 40 }}>
             {translate('Uygula')}
           </Button>
+          <Typography variant="body2" aria-live="polite" sx={{ '&:empty': { display: 'none' } }}>
+            {applied}
+          </Typography>
           {percentProblem && (
             <Typography role="alert" variant="body2" sx={{ color: 'error.main' }}>
               {percentProblem}
@@ -345,6 +359,7 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
           onDone={(text) => {
             setConfirm(false);
             setDrafts(new Map());
+            setApplied(null);
             setResult(text);
           }}
         />

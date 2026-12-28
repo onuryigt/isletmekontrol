@@ -3,6 +3,8 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  '{ad} kaydedildi.': '{ad} saved.',
+  '{adet} ürüne uygulandı: {degisim}. Kaydetmeden geçerli olmaz.': 'Applied to {adet} items: {degisim}. Not in effect until you save.',
   '{adet} ürünün fiyatı sıfıra ya da altına ineceği için değişmedi: {urunler}': '{adet} prices were left unchanged because they would drop to zero or below: {urunler}',
   '{dk} dk': '{dk} min',
   '5 ya da -2,50': '5 or -2.50',

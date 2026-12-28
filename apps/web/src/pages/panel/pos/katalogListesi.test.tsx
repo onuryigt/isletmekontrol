@@ -126,6 +126,8 @@ describe('toplu fiyatta tutar', () => {
     expect(parseAmount('5')).toBe(500);
     expect(parseAmount('-2,50')).toBe(-250);
     expect(parseAmount('−1 TL')).toBe(-100);
+    expect(parseAmount('1.250,00')).toBe(125000);
+    expect(parseAmount('-1.250')).toBe(-125000);
     expect(parseAmount('0')).toBeNull();
     expect(parseAmount('beş')).toBeNull();
     expect(applyAmount(4520, 500, 50)).toBe(5000);
@@ -156,5 +158,19 @@ describe('toplu fiyatta tutar', () => {
 
     await user.click(screen.getByRole('button', { name: 'Seçimi temizle' }));
     expect(screen.getByText('Seçili 0 ürüne')).toBeInTheDocument();
+  });
+
+  it('Uygula iki kez basılınca artış bir kez girer, ne uygulandığı yazılır', async () => {
+    const user = userEvent.setup();
+    renderApp(`${PATH}?gorunum=toplu`, { ...signedIn, routes: routes() });
+    await screen.findByRole('table', { name: 'Kahveler ürünleri' });
+    await user.click(screen.getByRole('checkbox', { name: 'Latte seç' }));
+    await pick(user, 'Değişiklik türü', 'Tutar (TL)');
+    fireEvent.change(screen.getByLabelText('Tutar'), { target: { value: '5' } });
+    await user.dblClick(screen.getByRole('button', { name: 'Uygula' }));
+    expect(screen.getByLabelText('Latte: fiyat')).toHaveValue('90');
+    expect(screen.getByLabelText('Tutar')).toHaveValue('');
+    expect(screen.getByText('1 ürüne uygulandı: +5 TL. Kaydetmeden geçerli olmaz.')).toBeVisible();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
