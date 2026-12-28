@@ -596,6 +596,8 @@ const sozluk: Record<string, string> = {
   "Uygulama sayısı": "Times applied",
   "Vardiya taslağı artık yok: plan onaylanmış ya da taslak silinmiş.": "The shift draft no longer exists: the plan was approved or the draft was deleted.",
   "Vardiya yönetimi yetkiniz yok.": "You are not authorized to manage shifts.",
+  "Asistan için hazır sağlayıcılardan bir model ve en çok 100 kredi çarpanı seçin.": "For the assistant, choose a model from a built-in provider and a credit multiplier of at most 100.",
+  "Kredi tutarı tam sayı olmalı.": "The credit amount must be a whole number.",
   "Varsayılan modelleri koruyun. Kullanmadıklarınızı kapatabilirsiniz.": "Keep the default models. You can turn off the ones you do not use.",
   "Yalnız asistanın yanıtı puanlanabilir.": "Only the assistant's response can be rated.",
   "Yalnız onay bekleyen öneri onaylanabilir.": "Only a suggestion awaiting approval can be approved.",
