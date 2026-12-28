@@ -11,7 +11,7 @@ import { openingService, trackPriceLifetime, type PriceRules } from '../automati
  * `OfflineContext` ile okur.
  */
 import { KitchenResume, type KitchenIntent } from './kitchenResume';
-import { LINE_COMMANDS } from './rebase';
+import { QUEUEABLE_COMMANDS } from './rebase';
 import { kitchenSend } from './kitchenGuard';
 import { forgetSent, loadKit, saveKit } from './localPrint';
 import { ApiError } from '../../../api/client';
@@ -351,7 +351,7 @@ export class OfflineRuntime {
         }
         if (!entry.offline || !entry.cmd) return;
         if (entry.cmd.type !== 'ADD_ITEM') {
-          if (!LINE_COMMANDS.has(entry.cmd.type) && entry.cmd.type !== 'SET_TICKET_NOTE') return;
+          if (!QUEUEABLE_COMMANDS.has(entry.cmd.type)) return;
           if (!(await store.list(entry.membershipId)).some(row => row.id === ticket.id)) return;
         }
         const row = await store.record(entry, ticket, newOpId());

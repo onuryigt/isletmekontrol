@@ -380,3 +380,28 @@ it.each(['ASK', 'AUTO'] as const)('aynı görevli açıkken başka kasa ürün e
     expect(rt.kitchenPending()).toEqual([]);
   } finally { rt.stop(); }
 });
+
+it.each([
+  { type: 'SET_INFO', guestCount: 3 },
+  { type: 'SET_CUSTOMER', customer: 'Misafir' },
+  { type: 'SET_STAGE', stage: 'BILL' },
+] as const)('aynı görevlinin $type değişikliği mutfak devrini kaybettirmez', async cmd => {
+  const f = fixture();
+  f.allowed.add('b');
+  const rt = f.open('b');
+  rt.setPolicy({ ...rt.policy, kitchenOnSync: 'ASK' });
+  try {
+    await f.sync(rt);
+    const entry = await rt.outbox.add({ opId: crypto.randomUUID(), terminalId: 'term', ticketId: 'tk',
+      membershipId: 'a', staffName: 'Ali', offline: true, createdAt: new Date().toISOString(), kind: 'COMMAND', state: 'queued', cmd });
+    f.ticket.version++;
+    await rt.engine['applyOk'](entry, f.ticket, false);
+    await rt['afterDrain']();
+    expect(rt.kitchenPending()).toEqual(['tk']);
+    expect(f.sends).toEqual([]);
+    await rt.sendKitchen('tk');
+    await rt['afterDrain']();
+    expect(f.sends).toEqual(['b']);
+    expect(rt.kitchenPending()).toEqual([]);
+  } finally { rt.stop(); }
+});
