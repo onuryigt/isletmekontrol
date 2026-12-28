@@ -556,6 +556,8 @@ export function TerminalApp({
           {opsState.canRetry && <OpsRetry refresh={opsState.refresh} />}
           <PendingTickets.Provider value={pendingTickets}>
             <FloorScreen
+              timeZone={tz}
+              reservationsCached={!online || !!floor.cached}
               floor={floorView}
               dayStatusStale={!online || floor.dayStatusStale}
               loading={floor.loading}

@@ -508,6 +508,8 @@ export interface FloorTicket {
 }
 
 export interface FloorTable {
+  /** Alan yoksa eski sunucu, null ise yaklaşan rezervasyon yok. */
+  reservation?: { id: string; name: string; partySize: number; startsAt: string; minutesUntil: number; late: boolean } | null;
   id: string;
   name: string;
   shape: 'RECT' | 'ROUND';
