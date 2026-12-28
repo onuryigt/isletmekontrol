@@ -9,7 +9,7 @@ import { giftRevision, loadGift, pendingGift, reconcileGift, validGift, type Pen
 import { parseAmount } from './paymentModel';
 
 type Props = {
-  api: Pick<PosApi, 'giftLookup' | 'giftLoad' | 'giftReverse'> & { drawer: Pick<PosApi['drawer'], 'get'> };
+  api: Pick<PosApi, 'giftLookup' | 'giftLoadStatus' | 'giftLoad' | 'giftReverse'> & { drawer: Pick<PosApi['drawer'], 'get'> };
   terminal: string; cashier: string; currency: string; onFatal(e: unknown): boolean; close(): void;
 };
 
@@ -74,13 +74,13 @@ export function GiftDesk({ api, terminal, cashier, currency, onFatal, close }: P
       if (!active.current) return;
       setSession(drawer.closed === false ? drawer.session?.id ?? '' : '');
       setRevision(snapshot);
-      const match = old && await reconcileGift(terminal, result, old, snapshot, () => active.current);
+      const match = old && await reconcileGift(api, terminal, result, old, snapshot, () => active.current);
       if (!active.current) return;
       setReconciled(!!match);
       if (match) notify(match.reversed
         ? t('Daha önce geri alınmış. Tekrar ödeme yapmayın.', 'Already reversed. Do not pay twice.')
         : t('Yükleme doğrulandı. Tekrar para almayın.', 'Load verified. Do not collect twice.'));
-      setPending(match ? null : old); show(result); input('');
+      setPending(match ? null : old); show(match?.current ?? result); input('');
     });
   }
 

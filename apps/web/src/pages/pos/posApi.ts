@@ -52,6 +52,9 @@ export interface GiftView {
   duplicate?: boolean;
   entryId?: string;
 }
+export type GiftLoadStatus = { recorded: false } | {
+  recorded: true; cardId: string; amount: number; method: string; reversed: boolean;
+};
 export interface GiftLoad {
   clientRequestId: string; sessionId: string; amount: number; method: 'CASH' | 'CARD';
 }
@@ -232,6 +235,7 @@ export function createPosApi(deps: PosApiDeps) {
     /** Anlaşmalı şirket çalışanı: kod gövdede (URL'de değil). */
     corporateLookup: (body: { code: string; ticketId?: string; amount?: number }) => api.post<CorporateLookup>('/pos/corporate/lookup', body, staff()),
     giftLookup: (number: string) => api.post<GiftView>('/pos/gift-cards/lookup', { number }, staff()),
+    giftLoadStatus: (id: string) => api.get<GiftLoadStatus>('/pos/gift-cards/loads/' + encodeURIComponent(id), staff()),
     giftLoad: (id: string, body: GiftLoad) => api.post<GiftView>('/pos/gift-cards/' + encodeURIComponent(id) + '/load', body, staff()),
     giftReverse: (id: string, body: { sessionId: string; reason: string }) =>
       api.post<GiftView>('/pos/gift-cards/loads/' + encodeURIComponent(id) + '/reverse', body, staff()),

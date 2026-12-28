@@ -1,3 +1,5 @@
+import { fakeApi } from '../../../test/fakeApi';
+import { createPosApi } from '../posApi';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { GiftDesk } from './GiftDesk';
@@ -13,6 +15,7 @@ const loaded = (id: string): GiftView => ({ entryId: id, card: { ...initial.card
 function setup(view = initial) {
   const api = {
     giftLookup: vi.fn().mockResolvedValue(view),
+    giftLoadStatus: vi.fn().mockResolvedValue({ recorded: false }),
     giftLoad: vi.fn().mockImplementation(async (_id: string, body: GiftLoad) => loaded(body.clientRequestId)),
     giftReverse: vi.fn().mockResolvedValue({ ...initial, entries: [{ ...loaded('load1').entries[0], reversed: true }] }),
     drawer: { get: vi.fn().mockResolvedValue({ closed: false, session: { id: 'session' } }) },
@@ -138,3 +141,50 @@ it.each(['confirmed', 'reversed', 'otherAmount', 'otherMethod', 'otherId'] as co
     expect(api.giftReverse).not.toHaveBeenCalled();
   },
 );
+
+it.each(['ok', 'reversed', 'absent', 'wrongCard', 'wrongMethod', 'wrongAmount', 'missingFlag'] as const)(
+  'son hareketlerde bulunmayan yüklemeyi yazmadan eski istek numarasıyla doğrular (%s)', async mode => {
+    const { api, show } = setup();
+    api.giftLoad.mockRejectedValueOnce(new TypeError());
+    const ui = show(); await scan(); await submit();
+    const { clientRequestId } = api.giftLoad.mock.calls[0][1];
+    ui.unmount();
+    api.giftLoadStatus.mockResolvedValue(mode === 'absent' ? { recorded: false } : {
+      recorded: true, cardId: mode === 'wrongCard' ? 'another' : 'card',
+      amount: mode === 'wrongAmount' ? 1999 : 2000, method: mode === 'wrongMethod' ? 'CARD' : 'CASH',
+      reversed: mode === 'missingFlag' ? undefined : mode === 'reversed',
+    });
+    show('second'); await scan();
+    expect(api.giftLoadStatus).toHaveBeenCalledExactlyOnceWith(clientRequestId);
+    expect(api.giftLoad).toHaveBeenCalledTimes(1);
+    expect(screen.queryByLabelText('Yükleme tutarı')).toBeNull();
+    if (mode === 'ok' || mode === 'reversed') {
+      expect(screen.getByText(mode === 'ok' ? /Yükleme doğrulandı/ : /Daha önce geri alınmış/)).toBeVisible();
+      expect(pendingGift('term', 'card')).toBeNull();
+    } else {
+      expect(screen.getByText('Aynı yüklemeyi kontrol et')).toBeDisabled();
+      expect(pendingGift('term', 'card')?.clientRequestId).toBe(clientRequestId);
+    }
+  },
+);
+
+it('işlem numarasıyla yalnız oturumlu okuma yapar', async () => {
+  const fake = fakeApi({ 'GET /pos/gift-cards/loads/request-1': { recorded: false } });
+  const api = createPosApi({ fetchImpl: fake.fetchImpl, getDeviceToken: () => 'device', getSessionToken: () => 'staff' });
+  await expect(api.giftLoadStatus('request-1')).resolves.toEqual({ recorded: false });
+  expect(fake.calls).toMatchObject([{ method: 'GET', headers: { 'X-Pos-Session': 'staff' }, body: undefined }]);
+});
+
+it('durum sorgusu süren yüklemeyi beklediyse eski bakiyeyi göstermez', async () => {
+  const { api, show } = setup();
+  api.giftLoad.mockRejectedValueOnce(new TypeError());
+  const ui = show(); await scan(); await submit();
+  ui.unmount();
+  api.giftLoadStatus.mockImplementation(async () => {
+    api.giftLookup.mockResolvedValue({ ...initial, card: { ...initial.card, balance: 3200 } });
+    return { recorded: true, cardId: 'card', amount: 2000, method: 'CASH', reversed: false };
+  });
+  show(); await scan();
+  expect(screen.getByText(/Bakiye/)).toHaveTextContent('32,00');
+  expect(api.giftLoad).toHaveBeenCalledTimes(1);
+});

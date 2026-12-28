@@ -38,15 +38,30 @@ function matchingLoad(view: GiftView, attempt: Pending) {
 }
 
 // Vardiya değişse de aynı hareketi sunucudan okumak yeterli. Görünmemesi ret kanıtı değildir.
-export async function reconcileGift(terminal: string, view: GiftView, attempt: Pending,
+export async function reconcileGift(api: Pick<PosApi, 'giftLoadStatus' | 'giftLookup'>, terminal: string, view: GiftView, attempt: Pending,
   revision: string | null, active: () => boolean) {
-  const entry = matchingLoad(view, attempt);
-  if (!entry) return;
+  let entry: { reversed?: boolean } | undefined = matchingLoad(view, attempt);
+  let current = view;
+  if (!entry) {
+    // Aynı numaralı çelişkili bir satırı ikinci sorguyla geçerli sayma.
+    if (view.entries.some(e => e.id === attempt.clientRequestId)) return;
+    const status = await api.giftLoadStatus(attempt.clientRequestId);
+    if (status?.recorded !== true || status.cardId !== view.card.id || status.amount !== attempt.amount ||
+        status.method !== attempt.method || typeof status.reversed !== 'boolean') return;
+    // Durum okuması sürmekte olan işlemi bekleyebilir. Önceki bakiye artık geçerli olmayabilir.
+    if (!active()) throw changed();
+    current = await api.giftLookup(view.card.number);
+    if (!validGift(current, view.card.number) || current.card.id !== view.card.id) throw changed();
+    const refreshed = matchingLoad(current, attempt);
+    if ((!refreshed && current.entries.some(e => e.id === attempt.clientRequestId)) ||
+        (status.reversed && refreshed?.reversed === false)) throw changed();
+    entry = refreshed ?? status;
+  }
   return withGiftLock(terminal, async () => {
     if (!active() || giftRevision(terminal) !== revision ||
         JSON.stringify(pendingGift(terminal, view.card.id)) !== JSON.stringify(attempt)) throw changed();
     localStorage.removeItem(key(terminal, view.card.id));
-    return entry;
+    return { reversed: entry.reversed, current };
   });
 }
 
