@@ -232,6 +232,7 @@ export function TerminalApp({
   const [openBusy, setOpenBusy] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
   const [seating, setSeating] = useState<{ owner: string; table: FloorTable } | null>(null);
+  const currentSeat = seating && floorView?.areas.flatMap(a => a.tables).find(t => t.id === seating.table.id);
   const canSeat = floorOnly && !!cfg.can?.reservation && !floor.cached && !floor.dayStatusStale &&
     !!floorView && !floorView.dayClosed && !floor.error;
   useEffect(() => {
@@ -613,6 +614,7 @@ export function TerminalApp({
       </ServiceNotices>
       {canSeat && seating?.owner === owner && seating.table.reservation && (
         <ReservationSeat api={api.reservationSeat} tableId={seating.table.id} summary={seating.table.reservation}
+          current={currentSeat?.state === 'DIRTY' ? null : currentSeat?.reservation}
           multi={settings.multiTicket} onFatal={onFatal}
           onClose={() => { setSeating(null); void floor.refresh(); }}
           onOpen={id => { setSeating(null); void floor.refresh(); void openTicket({ id }); }} />

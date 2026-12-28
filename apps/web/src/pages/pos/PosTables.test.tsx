@@ -913,6 +913,67 @@ describe('rezervasyondan oturtma', () => {
   const start = async () => userEvent.click(await screen.findByRole('button', { name: 'Masa 1 · Misafiri oturt' }));
   const confirm = async () => screen.findByRole('button', { name: 'Misafiri oturt' });
 
+  it.each(['iptal', 'kişi sayısı', 'yetki', 'kesinti'] as const)('oturtma penceresi açıkken değişiklik: %s', async change => {
+    const live = liveChannel();
+    const network = { down: false };
+    const cfg = cfgOf({ startPage: 'TABLES' });
+    cfg.can = { ...cfg.can!, reservation: true };
+    let current: FloorTable['reservation'] = reservation;
+    let settings = cfg;
+    const api = renderPos(baseRoutes(cfg, () => floorOf([table({ reservation: current })]), {
+      [get]: detail, 'GET /pos/terminal/settings': () => settings,
+    }), live, network);
+    await start();
+    await confirm();
+    await waitFor(() => expect(live.opened).toBe(1));
+    if (change === 'yetki') {
+      settings = { ...cfg, can: { ...cfg.can!, reservation: false } };
+      live.push('settings', { type: 'settings' });
+    } else if (change === 'kesinti') {
+      network.down = true;
+      fireEvent(window, new Event('offline'));
+    } else {
+      current = change === 'iptal' ? null : { ...reservation, partySize: 6 };
+      live.push('floor', { type: 'floor' });
+    }
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Misafiri oturt' })).toBeNull(), { timeout: 2500 });
+    expect(screen.queryByText(/Deniz/)).toBeNull();
+    expect(api.find('POST', post)).toHaveLength(0);
+    if (change === 'kesinti') {
+      network.down = false;
+      fireEvent(window, new Event('online'));
+      expect(await screen.findByRole('button', { name: 'Masa 1 · Misafiri oturt' })).toBeVisible();
+      expect(screen.queryByRole('dialog', { name: 'Rezervasyon' })).toBeNull();
+    }
+  });
+
+  it('kendi oturtma işleminin salon bildirimi yanıttan önce gelince adisyonu bir kez açar', async () => {
+    const live = liveChannel();
+    const cfg = cfgOf({ startPage: 'TABLES' });
+    cfg.can = { ...cfg.can!, reservation: true };
+    let current: FloorTable['reservation'] = reservation;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const api = renderPos(baseRoutes(cfg, () => floorOf([table({ reservation: current })]), {
+      [get]: detail,
+      ['POST ' + post]: async () => {
+        current = null;
+        live.push('floor', { type: 'floor' });
+        await gate;
+        return seated;
+      },
+      'GET /pos/tickets/tk-1': ticketOf(),
+    }), live);
+    await start();
+    await userEvent.click(await confirm());
+    try {
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Misafiri oturt' })).toBeNull());
+      expect(screen.getByRole('progressbar')).toBeVisible();
+    } finally { release(); }
+    expect(await screen.findByRole('heading', { name: 'Masa 1 · #41' })).toBeVisible();
+    expect(api.find('POST', post)).toHaveLength(1);
+  });
+
   it('izinsiz personel yalnız kısa bilgiyi görür', async () => {
     const api = setup(false, {});
     expect(await screen.findByRole('button', { name: /^Masa 1, Boş.*Rezervasyon/ })).toBeVisible();
