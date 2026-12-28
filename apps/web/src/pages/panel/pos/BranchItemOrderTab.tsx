@@ -55,10 +55,10 @@ export function BranchItemOrderTab({ menu, initialBranch }: { menu: MenuAdmin; i
       ) : (
         <>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }}>
-            <TextField select size="small" label={t('Şube')} value={branchId} onChange={(e) => { save.reset(); setBranchId(e.target.value); }} sx={{ minWidth: { sm: 200 } }}>
+            <TextField select size="small" label={t('Şube')} value={branchId} disabled={save.isPending} onChange={(e) => { save.reset(); setBranchId(e.target.value); }} sx={{ minWidth: { sm: 200 } }}>
               {branches.map((b) => <MenuItem key={b.id} value={b.id}>{b.name}</MenuItem>)}
             </TextField>
-            <TextField select size="small" label={t('Kategori')} value={key} onChange={(e) => { save.reset(); setPicked(e.target.value); }} sx={{ minWidth: { sm: 260 } }}>
+            <TextField select size="small" label={t('Kategori')} value={key} disabled={save.isPending} onChange={(e) => { save.reset(); setPicked(e.target.value); }} sx={{ minWidth: { sm: 260 } }}>
               {choices.map((c) => <MenuItem key={c.id} value={c.id} sx={{ whiteSpace: 'normal' }}>{c.label}{ownOf(c.id) ? t(' · şubeye özel') : ''}</MenuItem>)}
             </TextField>
           </Stack>

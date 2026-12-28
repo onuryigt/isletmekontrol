@@ -308,6 +308,22 @@ describe('şubeye özel ürün sırası', () => {
     await waitFor(() => expect(api.find('PUT', '/pos-admin/branch-item-order')[0]?.body).toEqual({ branchId: BRANCH_ID, categoryId: COFFEE, itemIds: [] }));
   });
 
+  it('sıra yazılırken şube ve kategori değişmez', async () => {
+    const user = userEvent.setup();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    open('sira', {
+      'GET /pos-admin/branch-item-order': { categories: [{ categoryId: COFFEE, itemIds: [MOCHA, LATTE] }] },
+      'PUT /pos-admin/branch-item-order': async () => { await gate; return { categories: [] }; },
+    });
+    await user.click(await screen.findByRole('button', { name: 'İşletmenin sırasına dön' }));
+    const branch = screen.getByRole('combobox', { name: 'Şube' });
+    await waitFor(() => expect(branch).toHaveAttribute('aria-disabled', 'true'));
+    expect(screen.getByRole('combobox', { name: 'Kategori' })).toHaveAttribute('aria-disabled', 'true');
+    release();
+    await waitFor(() => expect(branch).not.toHaveAttribute('aria-disabled'));
+  });
+
   it('kataloğu düzenleyemeyen şube yöneticisi kendi şubesini sıralar', async () => {
     open('sira', { 'GET /pos/menu': menu({ canEditCatalog: false, branches: [{ id: 'baska', name: 'Bostancı', editable: false }, { id: BRANCH_ID, name: 'Kadıköy', editable: true }] }) });
     expect(await screen.findByRole('button', { name: 'Latte: sırasını değiştir' })).toBeEnabled();

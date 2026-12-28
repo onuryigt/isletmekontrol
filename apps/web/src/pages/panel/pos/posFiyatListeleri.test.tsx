@@ -99,6 +99,23 @@ describe('liste fiyatları', () => {
     await waitFor(() => expect(api.find('PUT', `/pos-admin/price-lists/${LIST}/prices`)[0]?.body).toEqual({ prices: [{ target: `item:${LATTE}`, price: null }, { target: `item:${MOCHA}`, price: 12050 }] }));
   });
 
+  it('kayıt sürerken fiyat değişmez; ikinci kayıt ilkiyle yarışmaz', async () => {
+    const user = userEvent.setup();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const { api } = open(detail, { [`PUT /pos-admin/price-lists/${LIST}/prices`]: async () => { await gate; return view(); } });
+    const latte = await screen.findByRole('textbox', { name: 'Latte: liste fiyatı' });
+    fireEvent.change(latte, { target: { value: '100' } });
+    await user.click(screen.getByRole('button', { name: '1 fiyatı kaydet' }));
+    await waitFor(() => expect(api.find('PUT', `/pos-admin/price-lists/${LIST}/prices`)).toHaveLength(1));
+    expect(latte).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Değişiklikleri at' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '1 fiyatı kaydet' })).toBeDisabled();
+    release();
+    await waitFor(() => expect(latte).toBeEnabled());
+    expect(api.find('PUT', `/pos-admin/price-lists/${LIST}/prices`)).toHaveLength(1);
+  });
+
   it('okunamayan fiyatla kayıt gitmez', async () => {
     const user = userEvent.setup();
     const { api } = open(detail);

@@ -238,6 +238,7 @@ function PriceListEditor({ list, menu }: { list: PriceListDetail; menu: MenuAdmi
                   placeholder={tlInput(r.centerPrice)}
                   value={text(r)}
                   onChange={(e) => edit(r, e.target.value)}
+                  disabled={save.isPending}
                   error={!!problems[r.target]}
                   helperText={problems[r.target]}
                   sx={{ width: { xs: 128, sm: 180 }, flex: 'none' }}
@@ -251,7 +252,7 @@ function PriceListEditor({ list, menu }: { list: PriceListDetail; menu: MenuAdmi
         <ErrorAlert error={save.error} />
         {changed.length > 0 && (
           <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ position: 'sticky', bottom: 0, py: 1.5, bgcolor: 'background.paper', zIndex: 1 }}>
-            <Button onClick={() => { setDraft({}); setProblems({}); save.reset(); }}>{t('Değişiklikleri at')}</Button>
+            <Button disabled={save.isPending} onClick={() => { setDraft({}); setProblems({}); save.reset(); }}>{t('Değişiklikleri at')}</Button>
             <Button variant="contained" disabled={save.isPending} onClick={submit}>{t('{n} fiyatı kaydet', { n: changed.length })}</Button>
           </Stack>
         )}
