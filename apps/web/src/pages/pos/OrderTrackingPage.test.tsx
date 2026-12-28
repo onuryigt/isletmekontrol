@@ -127,3 +127,20 @@ it('zaman aşımında izleme uç noktasını denemez', async () => {
   expect(screen.getByRole('alert')).toHaveTextContent('güncellenemedi');
   expect(fetch).toHaveBeenCalledOnce();
 });
+
+it('açık fiş güncellenemezse eski tutarla yazdırmaya izin vermez', async () => {
+  vi.useFakeTimers();
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ ...bill, status: 'OPEN', closedAt: null }))
+    .mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(Response.json(bill));
+  vi.stubGlobal('fetch', fetch);
+  open();
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  expect(screen.getByText('Yazdır / PDF kaydet')).toBeVisible();
+  await act(async () => { await vi.advanceTimersByTimeAsync(15000); });
+  expect(screen.queryByText('Yazdır / PDF kaydet')).toBeNull();
+  expect(screen.queryByText('Toplam')).toBeNull();
+  fireEvent.click(screen.getByText('Yenile'));
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  expect(screen.getByText(/Ödendi/)).toBeVisible();
+  expect(fetch.mock.calls.every(([url]) => url === '/api/pos/qr/receipt')).toBe(true);
+});

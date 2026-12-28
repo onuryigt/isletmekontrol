@@ -2,7 +2,6 @@ import { Alert, Box, Button, LinearProgress, Paper, Stack, Typography } from '@m
 import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { APP_HEADERS, API_BASE } from '../../config';
-
 import { DigitalReceipt, parseReceipt } from './DigitalReceipt';
 
 const labels = {
@@ -110,7 +109,11 @@ function OrderStatus({ token, trackingOnly = false }: { token: string; trackingO
 export function OrderTrackingPage() {
   const token = useLocation().hash.slice(1);
   return <Box component="main" sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', '@media print': { display: 'block', minHeight: 0, p: 0 }, placeItems: 'center', minHeight: 'var(--rp-screen-height, 100dvh)', p: 2 }}>
-    <Paper variant="outlined" sx={{ minWidth: 0, width: '100%', maxWidth: 460, overflowWrap: 'anywhere', '@media print': { border: 0, p: 0, maxWidth: 'none' }, p: { xs: 3, sm: 4 } }}>
+    <Paper variant="outlined" sx={{ minWidth: 0, width: '100%', maxWidth: 460, overflowWrap: 'anywhere', '@media print': {
+        border: 0, p: 0, maxWidth: 'none', background: '#fff', color: '#111',
+        '& .MuiTypography-root': { color: 'inherit' },
+        '& .MuiDivider-root': { borderColor: '#666' },
+      }, p: { xs: 3, sm: 4 } }}>
       <Stack spacing={3}>
         <OrderStatus key={token} token={token} />
       </Stack>
