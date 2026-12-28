@@ -635,6 +635,8 @@ export interface SaleSlot {
 
 /** GET /pos/menu/terminal (ETag'li satış paketi). */
 export interface SalePackage {
+  /** Şubenin son 30 günlük sıralaması. Eski menülerde bulunmaz. */
+  topSellingItemIds?: string[];
   version: string;
   terminal: TerminalInfo;
   categories: SaleCategory[];

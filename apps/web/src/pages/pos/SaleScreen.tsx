@@ -53,7 +53,7 @@ import {
   writeKeepOpen,
   writeLastChoice,
 } from '../../lib/posOptions';
-import { ALL, bestMatch, CatalogPane, CatalogSearch, catalogNav, CategoryRail, FAVORITES, filterItems, matchesBarcode, navDescendants } from './CatalogPane';
+import { ALL, BEST_SELLERS, bestSellers, bestMatch, CatalogPane, CatalogSearch, catalogNav, CategoryRail, FAVORITES, filterItems, matchesBarcode, navDescendants } from './CatalogPane';
 import { CustomerDialog } from './CustomerDialog';
 import { canReviewPrices, useClock, useIdleHold, type useTerminalMenus } from './hooks';
 import { DetailAddDialog } from './DetailAddDialog';
@@ -177,6 +177,8 @@ export function SaleScreen({
   const itemMap = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   const nav = useMemo(() => catalogNav(categories), [categories]);
   const colors = nav.colors;
+  const topItems = useMemo(() => bestSellers(pkg?.topSellingItemIds, itemMap, nav.hidden),
+    [pkg?.topSellingItemIds, itemMap, nav.hidden]);
   // M33: favori ürün varsa "Favoriler" sekmesi.
   const hasFavorites = useMemo(() => items.some((i) => i.favorite), [items]);
   const categoryNames = useMemo(() => new Map(categories.map((c) => [c.id, c.name])), [categories]);
@@ -337,7 +339,8 @@ export function SaleScreen({
 
   const [categoryState, setCategory] = useState<string>(ALL);
   // Favoriler boşalınca sekme kalkar; seçim "Tümü"ne döner.
-  const category = categoryState === FAVORITES && !hasFavorites ? ALL : categoryState;
+  const category = (categoryState === FAVORITES && !hasFavorites)
+    || (categoryState === BEST_SELLERS && !topItems.length) ? ALL : categoryState;
   const [sub, setSub] = useState<string | null>(null);
   // Toplu kalem: yazılmakta olan sayı ve onaylanmış çarpan (sonraki ürüne uygulanır).
   const [multDraft, setMultDraftState] = useState('');
@@ -470,12 +473,13 @@ export function SaleScreen({
   const searchRef = useRef<HTMLInputElement>(null);
 
   const visible = useMemo(() => {
+    if (category === BEST_SELLERS && !query.trim()) return topItems;
     const direct = filterItems(items, category, query, { sub, hidden: nav.hidden });
     if (direct.length || query.trim() || category === ALL || category === FAVORITES) return direct;
     // A category serving only as a folder should open its visible products immediately (every depth, M11).
     const children = new Set(navDescendants(nav, sub ?? category));
     return children.size ? items.filter(i => i.categoryId && children.has(i.categoryId)) : direct;
-  }, [items, category, query, sub, nav]);
+  }, [items, category, query, sub, nav, topItems]);
   const inTicket = useMemo(() => {
     const m = new Map<string, number>();
     for (const l of lines) if (l.menuItemId) m.set(l.menuItemId, (m.get(l.menuItemId) ?? 0) + l.quantity);
@@ -1870,6 +1874,7 @@ export function SaleScreen({
           vertical={wide && !phone}
           categories={nav.roots}
           favorites={hasFavorites}
+          hasBestSellers={topItems.length > 0}
           colors={colors}
           value={query ? ALL : category}
           onChange={(id) => {
