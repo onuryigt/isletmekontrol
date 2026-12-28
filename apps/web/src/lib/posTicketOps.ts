@@ -81,6 +81,8 @@ export interface OpsRoleLimit {
 
 export interface OpsCan {
   viewAllTickets?: boolean;
+  viewClosedTickets?: boolean;
+  viewPastTickets?: boolean;
   treat: boolean;
   void: boolean;
   waste: boolean;
