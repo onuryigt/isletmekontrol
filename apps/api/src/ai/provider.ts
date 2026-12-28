@@ -21,6 +21,9 @@
  *    Ayarlar: `AI_MODELS` (virgüllü model listesi, ilki varsayılan),
  *    `AI_TASK_MODELS` (`INVOICE_READ=model,SHIFT_EXPLAIN=model`),
  *    `AI_MODEL_CREDITS` (`model=1.5,...` kredi çarpanı), `AI_TIMEOUT_MS`.
+ *
+ * `AI_PANEL_CATALOG=on`: `AI_DRIVER` yerine HQ > Yapay zekâ ekranında "Asistan" için
+ * açılan modeller kullanılır (`panel-provider.ts`); anahtar ve çarpan da oradan gelir.
  */
 import { HttpException, HttpStatus } from '@nestjs/common';
 
@@ -31,7 +34,7 @@ import { tmsg } from '../i18n/msg';
 
 export const AI_PROVIDER = Symbol('AI_PROVIDER');
 
-export type AiDriver = 'none' | 'fake' | OwnKeyProvider;
+export type AiDriver = 'none' | 'fake' | 'panel' | OwnKeyProvider;
 
 export interface AiModel {
   /** Sağlayıcı içinde benzersiz anahtar (ör. `fake-hizli`). */

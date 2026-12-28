@@ -81,7 +81,7 @@ export class AiFileQuestionService {
     const ask = { ...input, mimeType: file.mimeType, bytes: file.bytes };
     let holdId: string | undefined;
     if (!own) {
-      const price = maxPrice(this.provider.driver, model, input, file);
+      const price = maxPrice(model.provider, model, input, file);
       // Onaydan sonra kendi anahtar kapandıysa ya da modelin tutarı arttıysa kişi yeniden onaylar.
       if (price.credits > approved) throw priceChanged(price.credits);
       if (file.mimeType === PDF) {
@@ -121,7 +121,7 @@ export class AiFileQuestionService {
     const off = (message: string) => new ForbiddenException({ statusCode: 403, code: 'AI_FEATURE_OFF', message });
     if (!settings.documentEnabled) throw off('Belge okuma yapay zekâ ayarlarında kapalı.');
     const own = await this.ownKeys.route(access, 'ASSISTANT');
-    if (!own && !this.provider.askDocument) throw off('Yapay zekâ sağlayıcısı tanımlı değil.');
+    if (!own && !(this.provider.available && this.provider.askDocument)) throw off('Yapay zekâ sağlayıcısı tanımlı değil.');
     const saved = o.effort || !o.conversationId ? null : await this.db.run(access, (tx) => tx.aiConversation.findUnique({ where: { id: o.conversationId! }, select: { effort: true } }));
     const effort = (o.effort ?? saved?.effort ?? 'medium') as Effort;
     const model = own ? own.client.models()[0]! : this.ai.resolveModel(o.model ?? undefined, orderFor(settings, 'ASSISTANT'), 'ASSISTANT');
@@ -129,7 +129,7 @@ export class AiFileQuestionService {
     return {
       settings, own, model, effort, input,
       types: fileTypes(own ? own.client.readsPdf : !!this.provider.readsPdf),
-      price: (file: { mimeType: string; pages?: number }) => (own ? 0 : maxPrice(this.provider.driver, model, input, file).credits),
+      price: (file: { mimeType: string; pages?: number }) => (own ? 0 : maxPrice(model.provider, model, input, file).credits),
     };
   }
 

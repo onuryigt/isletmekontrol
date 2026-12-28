@@ -689,6 +689,21 @@ class Plan(Ortak):
             self.prova({'3_c': True}, [])
 
 
+    def test_yalniz_cikis_agi_kendiliginden_eklenir(self):
+        ayar = lambda *ag, birim='b': {'services': {'postgres': {}}, 'networks': {x: {} for x in ag}, 'volumes': {birim: {}}}
+        eski = ayar('ic', 'disari')
+        (self.t / 'opt/.env').write_text('')
+        kur.OTO_DURUM.mkdir(exist_ok=True)
+
+        def gecer(yeni):
+            dc = lambda k, *_, **__: json.dumps(eski if k is self.o.k else yeni)
+            with mock.patch.object(kur.Kurulum, 'dc', dc), mock.patch.object(kur.Kurulum, 'hazirla', lambda *_: None), mock.patch.object(kur, 'denetle', lambda *_: None):
+                return self.o.yeni_ayar(B)
+        self.assertFalse(gecer(ayar('ic', 'disari', 'cikis')))
+        for yeni in (ayar('ic', 'disari', 'baska'), ayar('ic', 'cikis'), ayar('ic', 'disari', 'cikis', birim='c')):
+            with self.assertRaisesRegex(otomatik.Kalici, 'kendiliğinden yapılmaz'):
+                gecer(yeni)
+
     def test_yeni_api_once_kopyada_acilir(self):
         """Açılamayan sürüm siteyi hiç kapatmadan elenir; kopyaya bağlanan API asıl veriye ve dosyalara dokunamaz."""
         with self.assertRaisesRegex(kur.Dur, 'açılmıyor'):

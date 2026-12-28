@@ -8,6 +8,9 @@
  * unix soketi) ve uygulamanın kendi veritabanı serbesttir. Sonradan eklenen bir
  * bağlantı da kendiliğinden kapalı olur.
  *
+ * Tek istisna, `DEMO_EGRESS_AI=on` iken yapay zekâ sağlayıcılarının sabit
+ * adresleridir (`AI_EGRESS_HOSTS`, yalnız 443). Değer verilmemişse o da kapalıdır.
+ *
  * Başka her APP_ENVIRONMENT değerinde (boş dahil) hiçbir şey değişmez.
  * İkinci kat ağdadır: deploy/roofpos/deneme/compose.yml.
  */
@@ -17,6 +20,16 @@ import net from 'node:net';
 
 export const isDemoEnvironment = (env: NodeJS.ProcessEnv = process.env) =>
   (env.APP_ENVIRONMENT ?? '').trim().toLowerCase() === 'demo';
+
+/** Ağdaki çıkış kapısı da (deploy/roofpos/deneme/compose.yml, `cikis`) aynı listeyi kullanır. */
+export const AI_EGRESS_HOSTS: readonly string[] = ['api.openai.com', 'api.anthropic.com', 'generativelanguage.googleapis.com', 'api.x.ai'];
+
+export const aiEgressOpen = (env: NodeJS.ProcessEnv = process.env) => (env.DEMO_EGRESS_AI ?? '').trim().toLowerCase() === 'on';
+
+/** Bu kurulumdan adrese hiç çıkılamıyor mu? Çağıran, istek göndermeden gerçek nedeni söyler. */
+export function egressClosed(host: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  return isDemoEnvironment(env) && !(aiEgressOpen(env) && AI_EGRESS_HOSTS.includes(host.toLowerCase()));
+}
 
 export class DemoEgressError extends Error {
   // Çağıranlar bunu olağan "bağlanılamadı" hatası gibi ele alır.
@@ -51,6 +64,11 @@ function targetHost(args: unknown[]): string | null {
   return clean(typeof args[1] === 'string' && args[1] ? args[1] : 'localhost');
 }
 
+function targetPort(args: unknown[]): number {
+  const first = Array.isArray(args[0]) ? args[0][0] : args[0];
+  return Number(typeof first === 'object' && first !== null ? (first as { port?: unknown }).port : first);
+}
+
 let restore: (() => void) | null = null;
 
 /** Kapıyı kurar; deneme ortamı değilse hiçbir şey yapmaz. İkinci çağrı etkisizdir. */
@@ -62,6 +80,7 @@ export function installDemoEgressGuard(env: NodeJS.ProcessEnv = process.env): bo
     const family = net.isIP(host);
     return allowed.has(host) || (family !== 0 && loopback.check(host, family === 6 ? 'ipv6' : 'ipv4'));
   };
+  const ai = new Set(aiEgressOpen(env) ? AI_EGRESS_HOSTS : []);
   const logger = new Logger('Deneme');
   const refuse = (host: string) => {
     logger.warn(`Dış bağlantı engellendi: ${host}`);
@@ -71,7 +90,7 @@ export function installDemoEgressGuard(env: NodeJS.ProcessEnv = process.env): bo
   const connect = net.Socket.prototype.connect;
   net.Socket.prototype.connect = function (this: net.Socket, ...args: unknown[]) {
     const host = targetHost(args);
-    if (host === null || permitted(host)) return (connect as (...a: unknown[]) => net.Socket).apply(this, args);
+    if (host === null || permitted(host) || (ai.has(host) && targetPort(args) === 443)) return (connect as (...a: unknown[]) => net.Socket).apply(this, args);
     const error = refuse(host);
     process.nextTick(() => this.destroy(error));
     return this;
@@ -95,7 +114,7 @@ export function installDemoEgressGuard(env: NodeJS.ProcessEnv = process.env): bo
     resolver.resolve4 = resolve4;
     restore = null;
   };
-  logger.log('Deneme kurulumu: API dışarıya bağlanamaz.');
+  logger.log(ai.size ? 'Deneme kurulumu: API yalnız yapay zekâ sağlayıcılarına bağlanabilir.' : 'Deneme kurulumu: API dışarıya bağlanamaz.');
   return true;
 }
 
