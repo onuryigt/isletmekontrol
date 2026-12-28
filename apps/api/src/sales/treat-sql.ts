@@ -15,11 +15,13 @@ const sql = Prisma.sql;
 export const TREAT_VALUE = sql`COALESCE(i.gross_total, ROUND(i.unit_price * i.quantity)::float8)`;
 /** Ücretsiz ürün kuponu: satırın bir adedi indirimle bedavadır, geri kalanı satıştır. */
 export const FREE_ITEM = sql`(NOT i.treat AND COALESCE(i.discount_reason, '') = ${FREE_ITEM_REASON})`;
-/** Satırda ikram var mı (ikram satırı ya da ücretsiz ürün kuponu). */
-export const TREATED = sql`(i.treat OR ${FREE_ITEM})`;
-/** `TREATED` satırın ikram değeri ve adedi; kuponda yalnız bedava verilen bir adet. */
-export const TREATED_VALUE = sql`(CASE WHEN i.treat THEN ${TREAT_VALUE} ELSE LEAST(i.discount_total, ROUND(${TREAT_VALUE} / NULLIF(i.quantity, 0))) END)`;
-export const TREATED_QTY = sql`(CASE WHEN i.treat THEN i.quantity ELSE 1 END)`;
+/** Satırda ikram var mı (ikram satırı, ücretsiz ürün kuponu ya da bir kısmı ödenmeze düşen satır). */
+export const TREATED = sql`(i.treat OR i.treat_part > 0 OR ${FREE_ITEM})`;
+/** İkram satırının liste değeri; bir kısmı ödenmeze düşen satırda o kısım, ikramı olmayan satırda 0. */
+export const LINE_TREAT_VALUE = sql`(CASE WHEN i.treat THEN ${TREAT_VALUE} ELSE i.treat_part END)`;
+/** `TREATED` satırın ikram değeri ve adedi; kuponda yalnız bedava verilen bir adet, kısmi ödenmezde yalnız değer. */
+export const TREATED_VALUE = sql`(CASE WHEN i.treat THEN ${TREAT_VALUE} ELSE i.treat_part + CASE WHEN ${FREE_ITEM} THEN LEAST(i.discount_total, ROUND(${TREAT_VALUE} / NULLIF(i.quantity, 0))) ELSE 0 END END)`;
+export const TREATED_QTY = sql`(CASE WHEN i.treat THEN i.quantity WHEN ${FREE_ITEM} THEN 1 ELSE 0 END)`;
 
 /** Fişin ikram değeri. */
 export const SALE_TREAT = sql`COALESCE((SELECT SUM(${TREATED_VALUE}) FROM sale_items i WHERE i.sale_id = s.id AND ${TREATED}), 0)::float8`;

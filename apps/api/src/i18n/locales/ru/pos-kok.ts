@@ -1094,6 +1094,7 @@ const sozluk: Record<string, string> = {
   "Bu istek başka bir kampanyada kullanıldı. Yeniden deneyin.": "Этот запрос использован в другой акции. Повторите.",
   "Tek kullanımlık kuponda ortak kod girilmez; kodlar kaydettikten sonra üretilir.": "У одноразовых купонов нет общего кода; создайте коды после сохранения.",
   "Ücretsiz ürün kuponu": "Купон на бесплатный товар",
+  "Hesabın bir kısmı ödenip kalanı \"Ödenmez\" kapandıysa kalemin yalnız ödenmeyen kısmı ikram değerine yazılır; adede ve maliyete girmez.": "Если часть счёта оплачена, а остаток закрыт как «Без оплаты», в стоимость угощений входит только неоплаченная часть позиции; в количество и себестоимость она не входит.",
   "Ücretsiz ürün kuponunda bedava verilen bir adet sayılır. Aynı satırda birden çok adet satıldıysa o adedin maliyeti hesaba katılmaz.": "По купону на бесплатный товар считается одна бесплатная единица. Если в строке их несколько, её себестоимость не учитывается.",
   "Kasiyer": "Кассир",
   "Kuponlar": "Купоны",

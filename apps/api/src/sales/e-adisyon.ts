@@ -236,7 +236,7 @@ export class EAdisyonService {
     const sales = await tx.sale.findMany({
       where: { id: { in: ids } },
       include: {
-        items: { orderBy: { lineNo: 'asc' }, select: { name: true, quantity: true, unitPrice: true, total: true, taxRateBp: true, discountTotal: true, treat: true, nonRevenue: true } },
+        items: { orderBy: { lineNo: 'asc' }, select: { name: true, quantity: true, unitPrice: true, total: true, taxRateBp: true, discountTotal: true, treat: true, treatPart: true, nonRevenue: true } },
         payments: { select: { method: true, amount: true } },
         branch: { select: { id: true, name: true, businessId: true, business: { select: { name: true, legalName: true, taxNumber: true, taxOffice: true, address: true } } } },
       },
@@ -264,7 +264,7 @@ export class EAdisyonService {
       guestCount: s.guestCount,
       staffName: s.staffName,
       seller: { name: b.legalName || b.name, taxNumber: b.taxNumber, taxOffice: b.taxOffice, address: b.address, branchName: s.branch.name },
-      items: s.items.map((i) => ({ name: i.name, quantity: Number(i.quantity), unitPrice: i.unitPrice, total: i.total, taxRateBp: i.taxRateBp, discountTotal: i.discountTotal, treat: i.treat })),
+      items: s.items.map((i) => ({ name: i.name, quantity: Number(i.quantity), unitPrice: i.unitPrice, total: i.total, taxRateBp: i.taxRateBp, discountTotal: i.discountTotal + i.treatPart, treat: i.treat })),
       payments: s.payments,
     };
   }

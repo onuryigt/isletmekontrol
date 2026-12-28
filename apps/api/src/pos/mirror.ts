@@ -261,8 +261,8 @@ export function ticketToSale(t: MirrorTicket, lines: MirrorLine[], payments: Mir
     cutTotal += cut;
     cutTax += vatOf(p.net, l.taxRateBp) - vatOf(p.net - cut, l.taxRateBp);
     cutDiscount += cut - treatPart;
-    if (cut >= p.net && treatPart > 0) {
-      cutTreat += p.gross - (cut - treatPart);
+    if (cut >= p.net && treatPart === cut && cut > 0) {
+      cutTreat += p.gross;
       freedDiscount += p.gross - p.net;
     } else cutTreat += treatPart;
   }
@@ -388,9 +388,15 @@ export function saleItems(active: MirrorLine[], pricing?: Pricing, cuts?: Map<st
     const list = l.id ? cuts?.get(l.id) : undefined;
     if (list?.length) {
       const cut = Math.min(p.net, list.reduce((a, c) => a + c.amount, 0));
-      const label = list[0].label;
-      if (cut >= p.net && list.some((c) => c.as === 'treat')) return { treat: true, grossTotal: p.gross, total: 0, discountName: label };
-      return { total: p.net - cut, grossTotal: p.gross, discountTotal: disc + cut, discountName: label, discountReason: root.discountReason ?? label };
+      const treatPart = Math.min(cut, list.filter((c) => c.as === 'treat').reduce((a, c) => a + c.amount, 0));
+      const points = cut - treatPart;
+      if (cut >= p.net && treatPart > 0 && !points) return { treat: true, grossTotal: p.gross, total: 0, discountName: list[0].label };
+      // Bir kısmı ödenmeze düşen kalem: o kısım fiş özetindeki gibi ikramdır, indirim sayılmaz.
+      const label = (points ? list.find((c) => c.as !== 'treat') : disc ? null : list[0])?.label ?? null;
+      return {
+        total: p.net - cut, grossTotal: p.gross, discountTotal: disc + points, ...(treatPart ? { treatPart } : {}),
+        discountName: label ?? root.discountName ?? root.promoName ?? null, discountReason: root.discountReason ?? label ?? (root.promoName ? 'Promosyon' : null),
+      };
     }
     if (!disc) return {};
     return { total: p.net, grossTotal: p.gross, discountTotal: disc, discountName: root.discountName ?? root.promoName ?? null, discountReason: root.discountReason ?? (root.promoName ? 'Promosyon' : null) };

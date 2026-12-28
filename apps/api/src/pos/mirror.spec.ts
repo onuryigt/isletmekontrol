@@ -1,4 +1,4 @@
-import { openShares, saleItemsByLine, taxLabelOf, ticketToSale } from './mirror';
+import { uncollectedShares, openShares, saleItemsByLine, taxLabelOf, ticketToSale } from './mirror';
 import { vatOf } from './money';
 import { priceTicket } from './pricing';
 import { allocateOpen } from './split';
@@ -154,7 +154,10 @@ describe('POS-5 ödemelerin satış kaydı', () => {
     expect(full.items.map((i) => [i.name, i.treat, i.grossTotal, i.discountName])).toEqual([['Kebap', true, 30_000, 'Ödenmez'], ['Tatlı', true, 10_000, 'Ödenmez']]);
     const part = ticketToSale(ticket, lines, [pay({ amount: 20_000 }), pay({ kind: 'UNPAID', name: 'Ödenmez', amount: 20_000, allocation: [{ lineId: 'a', amount: 15_000 }, { lineId: 'b', amount: 5_000 }] })], null, pricing);
     expect(part.total).toBe(20_000);
-    expect(part.items.map((i) => [i.name, i.total, i.discountName])).toEqual([['Kebap', 15_000, 'Ödenmez'], ['Tatlı', 5_000, 'Ödenmez']]);
+    expect(part.items.map((i) => [i.name, i.total, i.treatPart, i.discountTotal, i.discountName])).toEqual([['Kebap', 15_000, 15_000, 0, 'Ödenmez'], ['Tatlı', 5_000, 5_000, 0, 'Ödenmez']]);
+    // Fiş özeti ile kalem dökümü aynı ikramı ve indirimi söyler.
+    expect(part).toMatchObject({ treatTotal: 20_000, discountTotal: 0 });
+    expect(part.discountName ?? null).toBeNull();
     expect(part.items.reduce((a, i) => a + i.total, 0)).toBe(part.total);
     expect(part.payments).toEqual([expect.objectContaining({ method: 'CASH', amount: 20_000 })]);
   });
@@ -201,7 +204,7 @@ it.each(['UNPAID', 'STAFF_POINTS'] as const)('kupon adı, %s ikramı, sadakat pa
     { ...base, kind: 'CASH', name: 'Nakit', amount: 6600 },
   ], null, pricing);
   expect(sale).toMatchObject({ total: 6600, taxTotal: 600, discountTotal: 2200, discountName: 'Örnek kupon', discountReason: 'Promosyon', treatTotal: 2200, tipTotal: 73 });
-  expect(sale.items[0].total).toBe(sale.total);
+  expect(sale.items[0]).toMatchObject({ total: 6600, grossTotal: 11000, discountTotal: 2200, treatPart: 2200, discountName: 'Sadakat' });
   expect(sale.payments).toEqual([expect.objectContaining({ amount: 6600 })]);
 });
 
@@ -305,6 +308,11 @@ describe('kalemlere yansıyan ödemelerin kalan tutara dağılması', () => {
       special += cut.length;
       expect(sale.total).toBe(pricing.total - cut.reduce((a, p) => a + p.amount, 0));
       expect(sale.items.reduce((a, i) => a + i.total, 0) + (sale.serviceCharge ?? 0)).toBe(sale.total);
+      // İkram ve indirim: fiş özeti ile kalem dökümü aynı; servis ücretinin puanla ödenen payı yalnız fişte.
+      expect(sale.items.reduce((a, i) => a + (i.treat ? i.grossTotal! : (i.treatPart ?? 0)), 0)).toBe(sale.treatTotal);
+      const servicePoints = uncollectedShares(lines, pays, pricing).get('SERVICE')?.points ?? 0;
+      expect(sale.items.reduce((a, i) => a + (i.discountTotal ?? 0), 0) + servicePoints).toBe(sale.discountTotal);
+      for (const i of sale.items) if (!i.treat && i.grossTotal != null) expect(i.total + (i.discountTotal ?? 0) + (i.treatPart ?? 0)).toBe(i.grossTotal);
       expect(sale.items.every((i) => i.total >= 0) && (sale.serviceCharge ?? 0) >= 0).toBe(true);
       if (!pricing.serviceCharge) expect(sale.taxTotal).toBe(sale.items.reduce((a, i) => a + vatOf(i.total, i.taxRateBp!), 0));
       if (sale.total === 0) expect(sale.taxTotal).toBe(0);

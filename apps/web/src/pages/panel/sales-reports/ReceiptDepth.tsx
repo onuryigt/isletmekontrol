@@ -51,6 +51,7 @@ function Title({ children }: { children: ReactNode }) {
 export function itemDepthNote(i: SaleDetail['items'][number], currency?: string | null): string {
   const parts: string[] = [];
   if (i.treat) parts.push(i.grossTotal ? translate('İkram ({fmtMoney})', { fmtMoney: fmtMoney(i.grossTotal, currency) }) : translate('İkram'));
+  else if (i.treatPart) parts.push(translate('İkram ({fmtMoney})', { fmtMoney: fmtMoney(i.treatPart, currency) }));
   if (i.inBundle) parts.push(translate('Menü içinde'));
   if (i.discountTotal) parts.push(`${i.discountName ?? translate('İndirim')} ${fmtMoney(i.discountTotal, currency)}`);
   if (i.note) parts.push(i.note);

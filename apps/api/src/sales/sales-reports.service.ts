@@ -28,7 +28,7 @@ import { comparable, currencyCode, CurrencyInfo, moneyHead, MixedCurrencyExcepti
 import { ExportTable, SalesListQueryDto, SalesListSort, SalesProductQueryDto, SalesQueryDto, SalesSummaryQueryDto } from './dto';
 import { PAYMENT_LABEL } from './normalized';
 import { DEFAULT_RULES, discountPct, flagsOf } from './suspicious';
-import { flaggedTreats, type TreatTotals } from './treat-sql';
+import { flaggedTreats, LINE_TREAT_VALUE, type TreatTotals } from './treat-sql';
 import { ITEM_UNITS } from './item-units';
 import { t } from '../i18n/dictionary';
 import type { Lang } from '../i18n/language';
@@ -511,7 +511,7 @@ export class SalesReportsService {
         COALESCE(SUM(rm.waste), 0)::float8 AS waste_value
       FROM sales s
       LEFT JOIN LATERAL (SELECT SUM(${ITEM_UNITS}) AS qty, SUM(i.quantity) FILTER (WHERE i.treat) AS treat_qty,
-        SUM(COALESCE(i.gross_total, ROUND(i.unit_price * i.quantity)::float8)) FILTER (WHERE i.treat) AS treat_value
+        SUM(${LINE_TREAT_VALUE}) AS treat_value
         FROM sale_items i WHERE i.sale_id = s.id) q ON true
       LEFT JOIN LATERAL (SELECT SUM(r.quantity) FILTER (WHERE NOT r.waste) AS qty, SUM(r.total) FILTER (WHERE NOT r.waste) AS total, SUM(r.total) FILTER (WHERE r.waste) AS waste
         FROM sale_removed_items r WHERE r.sale_id = s.id) rm ON true
@@ -1065,6 +1065,7 @@ export class SalesReportsService {
           inBundle: i.inBundle,
           grossTotal: i.grossTotal,
           discountTotal: i.discountTotal,
+          treatPart: i.treatPart,
           discountName: i.discountName,
           note: i.note,
         })),
