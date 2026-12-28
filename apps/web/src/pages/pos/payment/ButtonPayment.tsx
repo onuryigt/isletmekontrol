@@ -215,7 +215,7 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning }
   if (prompt) {
     const amount = prompt.ticket.total - prompt.ticket.paidTotal;
     return <PaymentDialog key={prompt.requireNote ? 'note' : 'initial'} cashRoom={cashRoom(prompt.ticket, deps.ops?.cashLimit, deps.online)}
-      step={{ ticket: prompt.ticket, initialTendered: prompt.initialTendered, requireNote: prompt.requireNote, reserved: external, method, mode: 'FULL', amount, remaining: amount, tip: 0, confirm: true }}
+      step={{ ticket: prompt.ticket, fullPaymentOnly: true, initialTendered: prompt.initialTendered, requireNote: prompt.requireNote, reserved: external, method, mode: 'FULL', amount, remaining: amount, tip: 0, confirm: true }}
       onClose={() => prompt.resolve(null)} onConfirm={async value => {
         if (value.amount !== amount || value.mode !== 'FULL') throw new Error(t('Tam tutarı girin.', 'Enter the full amount.'));
         prompt.resolve(value);

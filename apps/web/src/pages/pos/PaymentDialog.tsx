@@ -33,6 +33,7 @@ type Method = SalePackage['paymentMethods'][number];
 export interface PayStep {
   requireNote?: boolean;
   initialTendered?: number;
+  fullPaymentOnly?: boolean;
   ticket?: Pick<Ticket, 'split'>;
   reserved?: boolean;
   splitLabel?: string;
@@ -148,7 +149,7 @@ export function PaymentDialog({
     if (!offerTip) setChangeChoice(previous => previous === 'tip' ? 'review' : previous);
   }, [offerTip]);
   // Alınan, ödenecekten az: tutar bazlı ödemede kısmi (bahşişsiz) ödeme olur.
-  const partial = cash && s && tendered !== null && short > 0 && tip === 0 ? partialCash(tendered, due, s.remaining, s.mode) : null;
+  const partial = cash && s && !s.fullPaymentOnly && tendered !== null && short > 0 && tip === 0 ? partialCash(tendered, due, s.remaining, s.mode) : null;
   const blockedShort = cash && short > 0 && !partial;
   const amount = partial?.amount ?? due;
   const excess = method?.kind === 'CASH' && cashRoom && amount > cashRoom.remaining ? cashRoom : null;
@@ -228,7 +229,7 @@ export function PaymentDialog({
               <Alert severity={excess.mode === 'BLOCK' ? 'error' : 'warning'} sx={{ mb: 2 }}>
                 {t('Bu adisyonda nakit sınırı aşılıyor.', 'This ticket exceeds the cash limit.')}
                 {' '}{t('Sınır', 'Limit')} {fmtMoney(excess.limit)} · {t('Kalan', 'Remaining')} {fmtMoney(excess.remaining)}
-                {excess.mode === 'BLOCK' && cash && !tip && !warning && !s.ticket?.split && partialCash(excess.remaining, due, s.remaining, s.mode) && (
+                {excess.mode === 'BLOCK' && cash && !s.fullPaymentOnly && !tip && !warning && !s.ticket?.split && partialCash(excess.remaining, due, s.remaining, s.mode) && (
                   <Button type="button" disabled={submitting} variant="outlined" color="inherit"
                     sx={{ display: 'flex', minHeight: 48, mt: 1 }}
                     onClick={() => changeCash(amountText(excess.remaining))}>

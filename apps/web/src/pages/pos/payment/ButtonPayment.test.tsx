@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { expect, it, vi } from 'vitest';
 import type { Ticket } from '../../../lib/pos';
 import type { PayButton } from '../../../lib/posFloor';
+import { terminalOps } from '../offlineTestKit';
 import { usePayments, type PaymentDeps } from './usePayments';
 
 function Sale({ deps }: { deps: PaymentDeps }) {
@@ -341,4 +342,26 @@ it('not için yeniden onay istendiğinde alınan nakdi ve para üstünü korur',
   fireEvent.click(screen.getByRole('button', { name: /^Ödemeyi al/ }));
   await waitFor(() => expect(runPay).toHaveBeenCalledTimes(2));
   expect(runPay.mock.calls[1][0]).toMatchObject({ amount: 5000, tendered: 10000, note: 'Ekip' });
+});
+
+it('tam ödeme düğmesi eksik nakitte kalan bırakmayı önermez ve tutar düzelince çalışır', async () => {
+  const { runPay, submit } = await open();
+  const input = screen.getByLabelText('Alınan nakit');
+  fireEvent.change(input, { target: { value: '30' } });
+  expect(submit).toBeDisabled();
+  expect(screen.queryByText(/kalanı bırak/)).toBeNull();
+  expect(screen.getByText(/Eksik:.*20,00/)).toBeVisible();
+  expect(runPay).not.toHaveBeenCalled();
+  fireEvent.change(input, { target: { value: '50' } });
+  fireEvent.click(submit);
+  await waitFor(() => expect(runPay).toHaveBeenCalledTimes(1));
+  expect(runPay.mock.calls[0][0]).toMatchObject({ amount: 5000, tendered: 5000 });
+});
+
+it('tam ödeme düğmesi nakit sınırında kullanılamayan kısmi tahsilatı teklif etmez', async () => {
+  const { runPay, submit, update } = await open();
+  update({ ops: terminalOps({ cashLimit: { mode: 'BLOCK', limit: 3000 } }) });
+  expect(submit).toBeDisabled();
+  expect(screen.queryByRole('button', { name: /Nakit sınırını kullan/ })).toBeNull();
+  expect(runPay).not.toHaveBeenCalled();
 });
