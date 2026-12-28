@@ -1703,6 +1703,24 @@ export function SaleScreen({
     return actions;
   }, [view, readOnly, orderBlocked, multiplier, multDraft, lines, inTicket, opsCtl.isDraft, pendingLines, itemMap, changeQty]);
 
+  const orderTypes = settings.orderTypes ?? [];
+  const typeLabel = tr('Sipariş türü', 'Order type');
+  const typeSelector = orderTypes.length > 0 && !view?.orderTypeExempt && (
+    <Box component="label" sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mx: { xs: 1.5, lg: 3 }, mb: 1,
+      color: ds.ink2, fontSize: 14, '& select': { flex: 1, minWidth: 0, maxWidth: 320, minHeight: 48, px: 1.5,
+        color: ds.ink, bgcolor: ds.surface, font: 'inherit', fontWeight: 600, borderRadius: '10px', border: '1px solid ' + ds.line } }}>
+      {typeLabel}
+      <select aria-label={typeLabel} value={typeName ?? ''} disabled={readOnly || ticket.busy || sending || !!missingPrice}
+        onChange={e => {
+          const next = e.currentTarget.value || null;
+          if (next !== typeName) void send({ type: 'SET_INFO', typeName: next }).catch(fail);
+        }}>
+        <option value="">{tr('Standart', 'Standard')}</option>
+        {typeName && !orderTypes.includes(typeName) && <option value={typeName} disabled>{typeName}</option>}
+        {orderTypes.map(name => <option key={name} value={name}>{name}</option>)}
+      </select>
+    </Box>
+  );
   const activeTables = tableMode && view ? [view, ...openTickets.filter(t => t.tableId && t.id !== activeId)] : [];
   const tabs = tableMode && (
     <Box role="group" aria-label={tr('Açık masalar', 'Open tables')}
@@ -1915,7 +1933,7 @@ export function SaleScreen({
           }}
         />
         <CatalogPane
-          tabs={legacy.notice ? <>{tabs}{legacy.notice}</> : tabs}
+          tabs={legacy.notice || typeSelector ? <>{tabs}{typeSelector}{legacy.notice}</> : tabs}
           subtract={subtract}
           readOnly={readOnly}
           items={visible}
@@ -1937,7 +1955,7 @@ export function SaleScreen({
         />
         <TicketPanel
           awaitingPrices={!pkg && !!legacy.notice && !lines.length && off.entries.some(e => e.cmd?.type === 'ADD_ITEM')}
-          orderType={tableMode ? tr('Masada', 'Dine in') : tr('Hızlı satış', 'Quick sale')}
+          orderType={typeName || (tableMode ? tr('Masada', 'Dine in') : tr('Hızlı satış', 'Quick sale'))}
           onSplit={payAllowed ? () => showPayment(true) : undefined}
           timeZone={pkg?.terminal?.timezone}
           pendingLines={pendingLines}

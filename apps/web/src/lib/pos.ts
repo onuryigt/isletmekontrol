@@ -896,6 +896,7 @@ export interface TicketRefund {
 }
 
 export interface Ticket {
+  orderTypeExempt?: boolean;
   typeName?: string | null;
   /** Bu adisyona sunucuda işlenmiş istemci komutları. */
   appliedOps?: string[];

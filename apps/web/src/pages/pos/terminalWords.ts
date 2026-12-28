@@ -2,6 +2,8 @@ import type { PosLanguage } from '../../lib/posFloor';
 
 // Aynı eylem bütün ekranlarda aynı karşılığı kullanır. Sıra nl, ru, uz, pl, ro, sr.
 const words: Record<string, [string, string, string, string, string, string]> = {
+  "Order type": ["Besteltype","Тип заказа","Buyurtma turi","Typ zamówienia","Tipul comenzii","Vrsta porudžbine"],
+  "Standard": ["Standaard","Стандартный","Standart","Standardowy","Standard","Standardno"],
   "Menu updated. Select the item again.": ["Menu bijgewerkt. Kies het artikel opnieuw.","Меню обновлено. Выберите позицию заново.","Menyu yangilandi. Mahsulotni qayta tanlang.","Menu zaktualizowane. Wybierz produkt ponownie.","Meniul a fost actualizat. Selectează produsul din nou.","Meni je ažuriran. Ponovo izaberite artikal."],
   "Could not save on this device. Check free space and storage permissions.": ["Opslaan op dit apparaat is mislukt. Controleer de vrije ruimte en opslagrechten.","Не удалось сохранить на устройстве. Проверьте свободное место и разрешения на запись.","Qurilmaga saqlab bo‘lmadi. Bo‘sh joy va saqlash ruxsatini tekshiring.","Nie udało się zapisać na urządzeniu. Sprawdź wolne miejsce i uprawnienia do zapisu.","Nu s-a putut salva pe dispozitiv. Verificați spațiul liber și permisiunile de stocare.","Čuvanje na uređaju nije uspelo. Proverite slobodan prostor i dozvole za skladištenje."],
   "Card charged, record payment": ["Kaart belast, betaling registreren","Списано с карты, записать платёж","Kartadan yechildi, to‘lovni qayd etish","Kartę obciążono, zapisz płatność","Card debitat, înregistrează plata","Kartica zadužena, evidentiraj uplatu"],

@@ -817,3 +817,31 @@ it.each(['kg', 'açık fiyat'])('fiyat yenilenince eski ürün penceresi kapanı
   expect(screen.getByRole('button', { name: /^Çay, ₺20,00/ })).toBeEnabled();
   expect(api.find('POST', '/pos/tickets')).toHaveLength(0);
 }, 20_000);
+
+it.each(['QUICK', 'TABLES'] as const)('sipariş türü seçimi ve standart tarifeye dönüş (%s)', async startPage => {
+  const menu: SalePackage = { ...pkg, typePrices: [
+    { name: 'Üyeler', orderTypes: ['Üye'], prices: [{ target: 'item:' + ITEM_CAY, price: 1100 }] },
+  ] };
+  let current = ticketOf(startPage === 'QUICK' ? { orderType: 'TAKEAWAY', tableId: null, tableName: null, areaName: null } : {});
+  const commands: FakeRequest[] = [];
+  renderPos(baseRoutes(cfgOf({ startPage, orderTypes: ['Üye'], askGuestCount: false }), () => floorOf([table({})]), {
+    'GET /pos/menu/terminal': menu,
+    'POST /pos/tickets': () => ({ ticket: current, duplicate: false }),
+    'POST /pos/tickets/tk-1/lock': () => ({ ticket: current }),
+    'POST /pos/tickets/tk-1/commands': (req: FakeRequest) => {
+      commands.push(req);
+      current = { ...current, typeName: req.body.typeName, version: current.version + 1 };
+      return { ticket: current, duplicate: false };
+    },
+  }));
+  if (startPage === 'TABLES') await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Boş/ }));
+  await screen.findByRole('button', { name: /^Çay, ₺15,00/ });
+  const selector = () => screen.getByRole('combobox', { name: 'Sipariş türü' });
+  await userEvent.selectOptions(selector(), 'Üye');
+  await screen.findByRole('button', { name: /^Çay, ₺11,00/ });
+  await waitFor(() => expect(selector()).toBeEnabled());
+  await userEvent.selectOptions(selector(), '');
+  await screen.findByRole('button', { name: /^Çay, ₺15,00/ });
+  await waitFor(() => expect(commands).toHaveLength(2));
+  expect(commands.map(c => [c.body.type, c.body.typeName])).toEqual([['SET_INFO', 'Üye'], ['SET_INFO', null]]);
+}, 30_000);
