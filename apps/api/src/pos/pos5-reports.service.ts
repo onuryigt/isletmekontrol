@@ -11,6 +11,7 @@ import { Prisma } from '@prisma/client';
 import { Access } from '../access/access';
 import { zonedInstant } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { localStamp } from '../reports/local-stamp';
 import { isModuleEnabled } from '../modules/module-state';
 import { COST_PERMISSION_NOTE, seesCost } from '../stock/cost-access';
 import { recipeCost } from '../stock/stock-calc';
@@ -352,7 +353,7 @@ export class PosStaffAccountReportsService {
         )
         SELECT * FROM receipts WHERE ${trMatch(Prisma.sql`(customer || ' #' || "ticketNumber")`, q.q ?? '')}
         ORDER BY "createdAt" DESC, id`);
-      return { from: s.from, to: s.to, rows, totals: loyaltyTotals(rows) };
+      return { from: s.from, to: s.to, timeZone: s.tz, rows, totals: loyaltyTotals(rows) };
     });
   }
 
@@ -494,7 +495,7 @@ export function reportFile(report: StaffAccountReport, data: any, format: 'csv' 
   const qty = (n: number) => String(n).replace('.', ',');
   if (report === 'loyalty-tickets') {
     return localizedTableFile<LoyaltyReceipt>(lang, format, 'sadakat-adisyonlari', 'Sadakat adisyonları', [
-      { header: 'Tarih', value: r => r.createdAt.toISOString() },
+      { header: 'Tarih', value: r => localStamp(r.createdAt, data.timeZone ?? 'Europe/Istanbul') },
       { header: 'Adisyon', value: r => r.ticketNumber },
       { header: 'Müşteri', value: r => r.customer },
       { header: 'Mod', value: r => r.mode },

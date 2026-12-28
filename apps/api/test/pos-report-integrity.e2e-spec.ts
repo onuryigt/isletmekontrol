@@ -145,6 +145,8 @@ describe('E14 · raporların fişle tutarlılığı', () => {
     expect(products.totals.discount).toBe(99);
     const staff = (await api().get('/pos-admin/reports/point-sales').query(query).expect(200)).body;
     expect(staff.rows).toEqual([expect.objectContaining({ ticketNumber:15, points:2, amount:20, saleId:expect.any(String) })]);
+    // Fiş 12.00'de kesildi: dosyada UTC değil, işletmenin saati yazar.
+    expect((await api().get(loyalty).query({ ...query, format: 'csv' }).expect(200)).text).toContain('2026-02-05 12:00');
     for (const path of ['/pos-admin/reports/payments', loyalty]) {
       const xlsx = await api().get(path).query({...query,format:'xlsx'}).buffer(true).parse((res, cb) => {
         const chunks: Buffer[] = [];

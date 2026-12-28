@@ -23,6 +23,7 @@ import { currentRequestMeta } from '../db/request-context';
 import { warnIfLow } from './credit-alert';
 import { NotificationsService } from '../notifications/notifications.service';
 import { CsvColumn } from '../reports/csv';
+import { accountZone, localStamp } from '../reports/local-stamp';
 import { exportFile, ExportFile } from '../stock/stock-products.service';
 import { dayIn } from '../workforce/dates';
 import { ShiftSuggestService } from '../workforce/shift-suggest.service';
@@ -1061,10 +1062,10 @@ export class AiService {
 
   async usageExport(access: Access, q: UsageQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
     const now = this.now();
-    const r = await this.db.run(access, (tx) => this.usageRows(tx, access, q, now));
+    const { r, zone } = await this.db.run(access, async (tx) => ({ r: await this.usageRows(tx, access, q, now), zone: await accountZone(tx) }));
     type R = (typeof r.items)[number];
     const columns: CsvColumn<R>[] = [
-      { header: t(lang, 'Tarih'), value: (i) => i.createdAt.toISOString() },
+      { header: t(lang, 'Tarih'), value: (i) => localStamp(i.createdAt, zone, true) },
       { header: t(lang, 'Hareket'), value: (i) => i.kindLabel },
       { header: t(lang, 'Özellik'), value: (i) => i.featureLabel ?? '' },
       { header: t(lang, 'Kullanan'), value: (i) => i.personName ?? '' },

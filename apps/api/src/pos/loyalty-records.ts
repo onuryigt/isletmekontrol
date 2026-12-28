@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
 import { type CsvColumn, toCsv } from '../reports/csv';
+import { localStamp } from '../reports/local-stamp';
 import { buildXlsx, type XlsxCell } from '../timesheet/xlsx';
 import { t } from '../i18n/dictionary';
 import type { Lang } from '../i18n/language';
@@ -148,11 +149,11 @@ export interface CardExportRow {
 }
 
 type Format = 'csv' | 'xlsx';
-type Cell = string | number | boolean | null | undefined | Date;
+const ZONE = 'Europe/Istanbul';
+type Cell = string | number | boolean | null | undefined;
 
-/** Excel hücresi: tarih işletme saatinde okunur metin, mantıksal Evet/Hayır. */
+/** Excel hücresi: mantıksal değer Evet/Hayır. */
 const xlsxCell = (v: Cell): XlsxCell => {
-  if (v instanceof Date) return v.toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' });
   if (typeof v === 'boolean') return v ? 'Evet' : 'Hayır';
   return v;
 };
@@ -173,7 +174,7 @@ const tl = (k: number | null | undefined) => (k === null || k === undefined ? nu
  * Kampanya izni olmayan üyenin e-postası dosyaya hiç yazılmaz (KVKK). İşletme
  * e-posta doğrulamasını zorunlu tuttuysa doğrulanmamış adres de yazılmaz.
  */
-export function cardsFile(rows: CardExportRow[], format: Format, verifyEmail = false, lang: Lang = 'tr') {
+export function cardsFile(rows: CardExportRow[], format: Format, verifyEmail = false, lang: Lang = 'tr', timeZone = ZONE) {
   return file<CardExportRow>('Kartlar', [
     { header: 'Müşteri', value: (r) => r.name },
     { header: 'Telefon', value: (r) => r.phone },
@@ -185,8 +186,8 @@ export function cardsFile(rows: CardExportRow[], format: Format, verifyEmail = f
     { header: 'E-posta (izinli)', value: (r) => (campaignReady(r.posWallet, verifyEmail) ? r.posWallet!.email : null) },
     { header: 'E-posta doğrulandı', value: (r) => (r.posWallet?.consentAt ? !!r.posWallet.verifiedAt : null) },
     { header: 'Kampanya izni', value: (r) => !!r.posWallet?.consentAt },
-    { header: 'Son ziyaret', value: (r) => r.lastVisitAt },
-    { header: 'Kayıt', value: (r) => r.createdAt },
+    { header: 'Son ziyaret', value: (r) => r.lastVisitAt && localStamp(r.lastVisitAt, timeZone) },
+    { header: 'Kayıt', value: (r) => localStamp(r.createdAt, timeZone) },
     { header: 'Kart durumu', value: (r) => t(lang, r.archivedAt ? 'Arşivde' : r.frozenAt ? 'Dondurulmuş' : 'Etkin') },
   ], rows, format, lang);
 }
@@ -207,9 +208,9 @@ const MODE: Record<string, string> = { POINTS: 'Para puan', PRODUCT: 'Ürün pua
 
 export interface HistoryExportRow { name: string; kind: string; points: number; amount: number | null; createdAt: Date; status: string; source?: TxSource; branchName?: string | null; ticketNumber?: number | null }
 
-export function historyFile(rows: HistoryExportRow[], format: Format, lang: Lang = 'tr') {
+export function historyFile(rows: HistoryExportRow[], format: Format, lang: Lang = 'tr', timeZone = ZONE) {
   return file<HistoryExportRow>('Hareketler', [
-    { header: 'Tarih', value: (r) => r.createdAt },
+    { header: 'Tarih', value: (r) => localStamp(r.createdAt, timeZone) },
     { header: 'Müşteri', value: (r) => r.name },
     { header: 'Tür', value: (r) => (KIND[r.kind] ? t(lang, KIND[r.kind]) : r.kind) },
     { header: 'Puan / damga', value: (r) => r.points },
@@ -233,10 +234,10 @@ export function productsFile(rows: ProductRow[], format: Format, lang: Lang = 't
 
 export interface TicketExportRow { number: number; createdAt: Date; name: string; mode: string | null; total: number; refundedTotal: number; amount: number; points: number | null; status: string; productDiscount: number; ticketDiscount: number; branchName: string }
 
-export function ticketsFile(rows: TicketExportRow[], format: Format, lang: Lang = 'tr') {
+export function ticketsFile(rows: TicketExportRow[], format: Format, lang: Lang = 'tr', timeZone = ZONE) {
   return file<TicketExportRow>('Adisyonlar', [
     { header: 'Adisyon no', value: (r) => r.number },
-    { header: 'Tarih', value: (r) => r.createdAt },
+    { header: 'Tarih', value: (r) => localStamp(r.createdAt, timeZone) },
     { header: 'Müşteri', value: (r) => r.name },
     { header: 'Mod', value: (r) => (r.mode ? (MODE[r.mode] ? t(lang, MODE[r.mode]) : r.mode) : null) },
     { header: 'Adisyon tutarı (TL)', value: (r) => tl(r.total) },

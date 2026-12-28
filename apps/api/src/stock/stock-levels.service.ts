@@ -6,6 +6,7 @@ import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { CsvColumn } from '../reports/csv';
+import { localStamp } from '../reports/local-stamp';
 import {
   ADJUST_REASONS,
   AdjustReason,
@@ -450,13 +451,13 @@ export class StockLevelsService {
 
   async movementsExport(access: Access, q: MovementQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
     requireAny(access, ['STOCK_VIEW']);
-    const { rows, range } = await this.db.run(access, async (tx) => {
+    const { rows, range, zones } = await this.db.run(access, async (tx) => {
       const { where, branches, range } = await this.movementWhere(tx, access, q);
-      return { rows: await this.movementRows(tx, where, branches, { take: EXPORT_LIMIT }), range };
+      return { rows: await this.movementRows(tx, where, branches, { take: EXPORT_LIMIT }), range, zones: new Map(branches.map((b) => [b.id, b.tz])) };
     });
     type Row = (typeof rows)[number];
     const columns: CsvColumn<Row>[] = [
-      { header: t(lang, 'Kayıt zamanı'), value: (r) => r.createdAt.toISOString().replace('T', ' ').slice(0, 19) },
+      { header: t(lang, 'Kayıt zamanı'), value: (r) => localStamp(r.createdAt, zones.get(r.branchId) ?? 'Europe/Istanbul', true) },
       { header: t(lang, 'Belge tarihi'), value: (r) => r.businessDate },
       { header: t(lang, 'Hareket'), value: (r) => t(lang, r.typeLabel) },
       { header: t(lang, 'Stok kodu'), value: (r) => r.productCode },
