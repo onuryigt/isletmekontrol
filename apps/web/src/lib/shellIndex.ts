@@ -104,6 +104,7 @@ export const EXTRA_PAGES: ExtraPage[] = [
   { to: '/panel/satis-raporlari/gruplar', label: tx('Rapor grupları'), parent: '/panel/satis-raporlari', permission: 'SALES_VIEW' },
   { to: '/panel/satis-raporlari/is-gunu', label: tx('İş günü kuralı'), parent: '/panel/satis-raporlari', permission: 'SALES_VIEW', keywords: 'gece yarısı kapanış' },
   { to: '/panel/yapay-zeka?sekme=baglantilar', label: tx('Dış asistan bağlantıları'), parent: '/panel/yapay-zeka', permission: 'AI_USE', keywords: 'chatgpt claude mcp' },
+  { to: '/panel/yardim?bolum=ag', label: tx('Ağ adresleri ve kapılar'), parent: '/panel/yardim', keywords: 'port firewall güvenlik duvarı ip internet' },
   { to: '/panel/yapay-zeka?sekme=kredi', label: tx('Yapay zekâ kredi kullanımı'), parent: '/panel/yapay-zeka', permission: 'AI_MANAGE', keywords: 'kota harcama' },
 ];
 
@@ -173,9 +174,47 @@ export function matchScore(e: Pick<PageEntry, 'label' | 'group' | 'keywords'>, q
   return 0;
 }
 
-export function searchPages<T extends PageEntry>(entries: T[], q: string, limit = 8): T[] {
-  return entries
-    .map((e, i) => ({ e, i, s: matchScore(e, q) }))
+/** Bir sözcükte hoş görülen yazım hatası: 4 harften kısada ve rakamlıda yok, 4-7 harfte bir, daha uzunda iki. */
+const typoLimit = (w: string) => (w.length < 4 || /\p{N}/u.test(w) ? 0 : w.length < 8 ? 1 : 2);
+
+/**
+ * Yazılan sözcük, hedef sözcüğün başına (sözcük henüz bitmemiş olabilir) en
+ * çok `limit` düzeltmeyle uyar mı. Düzeltme: harf eksik, fazla, yanlış ya da
+ * yan yana iki harf yer değiştirmiş.
+ */
+function nearPrefix(typed: string, target: string, limit: number): boolean {
+  let before: number[] = [];
+  let prev = Array.from({ length: target.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= typed.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= target.length; j++) {
+      let d = Math.min(prev[j]! + 1, row[j - 1]! + 1, prev[j - 1]! + (typed[i - 1] === target[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && typed[i - 1] === target[j - 2] && typed[i - 2] === target[j - 1]) d = Math.min(d, before[j - 2]! + 1);
+      row.push(d);
+    }
+    if (Math.min(...row) > limit) return false;
+    before = prev;
+    prev = row;
+  }
+  return Math.min(...prev) <= limit;
+}
+
+/** Birebir eşleşme yokken: her sözcük bir yazım hatasıyla bulunuyor mu. */
+function typoMatch(e: Pick<PageEntry, 'label' | 'group' | 'keywords'>, q: string): number {
+  const words = fold(q).split(' ').filter(Boolean);
+  if (!words.some((w) => typoLimit(w) > 0)) return 0;
+  const hit = (text: string) => {
+    const hay = fold(text).split(' ');
+    return words.every((w) => hay.some((h) => h.startsWith(w) || (typoLimit(w) > 0 && nearPrefix(w, h, typoLimit(w)))));
+  };
+  return hit(e.label) ? 10 : hit(`${e.label} ${e.group} ${e.keywords}`) ? 5 : 0;
+}
+
+export function searchPages<T extends Pick<PageEntry, 'label' | 'group' | 'keywords'>>(entries: T[], q: string, limit = 8): T[] {
+  const scored = entries.map((e, i) => ({ e, i, s: matchScore(e, q) }));
+  // Yazım hatası yalnız doğru yazılmış sonuç yokken denenir: benzeyenler doğru sonuca karışmaz.
+  const rows = scored.some((x) => x.s > 0) ? scored : scored.map((x) => ({ ...x, s: typoMatch(x.e, q) }));
+  return rows
     .filter((x) => x.s > 0)
     .sort((a, b) => b.s - a.s || a.i - b.i)
     .slice(0, limit)

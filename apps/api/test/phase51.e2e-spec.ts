@@ -270,6 +270,19 @@ describe('51. aşama: pano, kabuk, rehberler ve yenilikler', () => {
       expect(reset.body.removed).toBe(4);
     });
 
+    it('rehberin ön koşulu: hesapta henüz olmayan kayıt türleri döner; eklenince düşer, öbür hesap etkilenmez', async () => {
+      const missing = async (who: Parameters<typeof api>[0], account = A) => (await api(who, account).get('/guides/progress').expect(200)).body.missing;
+      const before = await missing(A);
+      expect(before).toEqual(expect.arrayContaining(['PRODUCT', 'TABLE']));
+      await api(A).post('/pos/menu/items').send({ businessId: A.businessId, name: 'Rehber çay', price: 1000, taxRateBp: 1000 }).expect(201);
+      expect(await missing(A)).not.toContain('PRODUCT');
+      expect(await missing(A)).toContain('TABLE');
+      // Kaydet yanıtı da aynı alanı taşır; öbür hesap etkilenmez.
+      expect((await api(A).put('/guides/progress/kabuk').send({ status: 'STARTED' }).expect(200)).body.missing).not.toContain('PRODUCT');
+      expect(await missing(B, B)).toContain('PRODUCT');
+      await api(A).delete('/guides/progress/kabuk').expect(200);
+    });
+
     it('ikinci hesap birinci hesabın rehber satırlarını göremez ve silemez (RLS)', async () => {
       await api(A).put('/guides/progress/genel-bakis').send({ status: 'DONE' }).expect(200);
       await api(B, B).put('/guides/progress/genel-bakis').send({ status: 'STARTED' }).expect(200);
