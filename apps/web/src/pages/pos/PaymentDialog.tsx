@@ -18,7 +18,7 @@ import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney, timeOf } from '../../lib/format';
 import { cashButtons, PAYMENT_KIND_LABEL, type PayMode, type SalePackage, type Ticket } from '../../lib/pos';
 import type { CashRoom } from './payment/cashRoom';
-import { cashChange, lastChange, isExternalCard, isTerminalMethod, MODE_LABEL, partialCash, paymentStatus, payErrorText, usesCashStep } from './payment/paymentModel';
+import { amountText, cashChange, lastChange, isExternalCard, isTerminalMethod, MODE_LABEL, partialCash, paymentStatus, payErrorText, usesCashStep } from './payment/paymentModel';
 import { parseMoneyInput } from './ticketModel';
 import { displayNumberSx, Kbd } from './ui';
 import { ticketLabel } from './offline/labels';
@@ -30,6 +30,7 @@ type Method = SalePackage['paymentMethods'][number];
 
 /** Onaylanacak ödeme. */
 export interface PayStep {
+  ticket?: Pick<Ticket, 'split'>;
   reserved?: boolean;
   splitLabel?: string;
   method: Method;
@@ -203,6 +204,13 @@ export function PaymentDialog({
               <Alert severity={excess.mode === 'BLOCK' ? 'error' : 'warning'} sx={{ mb: 2 }}>
                 {t('Bu adisyonda nakit sınırı aşılıyor.', 'This ticket exceeds the cash limit.')}
                 {' '}{t('Sınır', 'Limit')} {fmtMoney(excess.limit)} · {t('Kalan', 'Remaining')} {fmtMoney(excess.remaining)}
+                {excess.mode === 'BLOCK' && cash && !tip && !warning && !s.ticket?.split && partialCash(excess.remaining, due, s.remaining, s.mode) && (
+                  <Button type="button" disabled={submitting} variant="outlined" color="inherit"
+                    sx={{ display: 'flex', minHeight: 48, mt: 1 }}
+                    onClick={() => changeCash(amountText(excess.remaining))}>
+                    {t('Nakit sınırını kullan', 'Use cash limit')} · {fmtMoney(excess.remaining)}
+                  </Button>
+                )}
                 {excess.mode === 'INFO' && <div>{t('Bağlantı gelince aşım kaydedilir.', 'The excess will be recorded when reconnected.')}</div>}
                 {consentKey && <FormControlLabel sx={{ display: 'flex' }}
                   control={<Checkbox checked={accepted === consentKey} disabled={submitting}

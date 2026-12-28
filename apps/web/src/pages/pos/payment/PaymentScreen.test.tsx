@@ -374,6 +374,29 @@ describe('ödeme ekranı (POS-5)', () => {
     expect(srv.pays()).toHaveLength(0);
   });
 
+  it.each(['ekran', 'F8'])('nakit sınırı kısayolu yalnız tutarı doldurur, kuruşlu ödeme onay bekler (%s)', async source => {
+    const srv = payServer({ ops: { ...opsOf(), cashLimit: { mode: 'BLOCK', limit: 4999 } } });
+    renderPos(srv.routes);
+    await addItems(srv, ['Tost']);
+    if (source === 'ekran') {
+      await userEvent.click(screen.getByRole('button', { name: 'Ödeme ekranı' }));
+      const ps = within(await payScreen());
+      await userEvent.click(ps.getByRole('button', { name: /Nakit sınırını kullan.*49,99/ }));
+      expect(srv.pays()).toHaveLength(0);
+      expect(ps.getByRole('button', { name: 'Nakit ile öde' })).toBeEnabled();
+      await userEvent.click(ps.getByRole('button', { name: 'Nakit ile öde' }));
+    } else {
+      await userEvent.keyboard('{F8}');
+    }
+    const cash = within(await screen.findByRole('dialog', { name: 'Nakit ile ödeme' }));
+    if (source === 'F8') await userEvent.click(cash.getByRole('button', { name: /Nakit sınırını kullan.*49,99/ }));
+    expect(cash.queryByRole('button', { name: /Nakit sınırını kullan/ })).toBeNull();
+    expect(srv.pays()).toHaveLength(0);
+    await userEvent.click(cash.getByRole('button', { name: /^(Ödemeyi al|.*49,99 al, kalanı bırak)/ }));
+    await waitFor(() => expect(srv.pays()).toHaveLength(1));
+    expect(srv.pays()[0].amount).toBe(4999);
+  });
+
   it('nakit sınırı hızlı girişte kısmi ödemeyi kuruşuna kadar denetler', async () => {
     const srv = payServer({ ops: { ...opsOf(), cashLimit: { mode: 'BLOCK', limit: 5000 } } });
     renderPos(srv.routes);

@@ -21,7 +21,7 @@ const methods: Method[] = [
   { id: 'other', name: 'Diğer', kind: 'OTHER' },
 ];
 
-function mount(paid = false, disableCash = false, shared = false) {
+function mount(paid = false, disableCash = false, shared = false, limit?: number) {
   const actor = userEvent.setup();
   const choose = vi.fn();
   const closeTicket = vi.fn().mockRejectedValue(new Error('Adisyon sunucuda değişti.'));
@@ -48,6 +48,7 @@ function mount(paid = false, disableCash = false, shared = false) {
       <PaymentScreen open ticket={{ ...ticket, version }} methods={methods.map(method => ({ method, disabled: disableCash && method.kind === 'CASH' ? 'Kapalı' : null }))}
         settings={paySettings({ defaultPaymentAmount: 'REMAINING', tipsEnabled: true, tipPresets: [10] })}
         fKeys={new Map([['F8', methods[0]], ['F9', methods[1]]])}
+        cashRoom={limit === undefined ? undefined : { mode: 'BLOCK', limit, remaining: limit }}
         busy={false} online suspended={false} blocked={null}
         onChoose={choose} onCloseTicket={closeTicket} onSplit={vi.fn()} onSplitGroups={vi.fn()}
         onVoid={vi.fn()} onEdit={vi.fn()} onWait={vi.fn()} onClose={vi.fn()} />
@@ -67,6 +68,27 @@ async function menu() {
 }
 
 describe('Ödeme ekranı · seçim güvenliği', () => {
+  it.each([
+    [true, false, 2500],
+    [false, true, 2500],
+    [false, false, 0],
+  ] as const)('nakit sınırı kısayolu kapalı yöntemde, bölünmüş hesapta veya sıfırda görünmez (%s, %s, %s)', (disabled, split, limit) => {
+    mount(false, disabled, split, limit);
+    expect(screen.queryByRole('button', { name: /Nakit sınırını kullan/ })).toBeNull();
+  });
+
+  it('nakit sınırı kısayolu seçilmiş ürünü veya bahşişi değiştirmez', async () => {
+    const { actor, choose } = mount(false, false, false, 2500);
+    const shortcut = () => screen.queryByRole('button', { name: /Nakit sınırını kullan/ });
+    expect(shortcut()).toBeVisible();
+    await actor.click(screen.getByRole('checkbox', { name: /^Tost,/ }));
+    expect(shortcut()).toBeNull();
+    await actor.click(screen.getByRole('button', { name: 'Kalem seçimini kaldır' }));
+    await actor.click(screen.getByRole('button', { name: 'Yüzde 10 bahşiş' }));
+    expect(shortcut()).toBeNull();
+    expect(choose).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['2,50', '5,25', 525],
     ['%10', 'Yok', 0],
