@@ -591,6 +591,7 @@ export interface SaleCategory {
 }
 
 export interface SaleItem {
+  saleWindow?: { from?: string | null; to?: string | null; days?: number[] | null } | null;
   /** Yalnız yerel fiyat listesi görünümünde, seçeneğin bu ürüne özel hazır farkı. */
   portionDeltas?: Record<string, number>;
   /** Eski çevrimdışı paketlerde bulunmayabilir. */

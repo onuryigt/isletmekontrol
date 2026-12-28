@@ -3,6 +3,11 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  'Çevrim içi ödeme': 'Online payment',
+  'Her türün toplamını girin. Saymadığınızı boş bırakın. İade fazlaysa eksi tutar girin.': 'Enter totals by type. Leave uncounted types blank. Use negative amounts for net refunds.',
+  'Sayılan türlerin farkı': 'Difference for counted types',
+  'Sayımı onayla': 'Approve count',
+  'Sayımı reddet': 'Reject count',
   ' · ek maliyetler {tutar}': ' · extra costs {tutar}',
   '"{ad}" görünümü kaldırılsın mı? Bağlı masalar bütün menüyü görür, adresi çalışmaz.': 'Remove the view "{ad}"? Linked tables will show the full menu and its address will stop working.',
   '(dışa aktarmada ilk {n})': '(first {n} in the export)',

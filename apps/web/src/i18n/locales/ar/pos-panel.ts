@@ -3,6 +3,11 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  'Çevrim içi ödeme': 'الدفع عبر الإنترنت',
+  'Her türün toplamını girin. Saymadığınızı boş bırakın. İade fazlaysa eksi tutar girin.': 'أدخل الإجمالي لكل طريقة دفع. اترك الحقل فارغًا إذا لم تجرِ العد. إذا تجاوزت المبالغ المستردة المبالغ المحصلة، فأدخل مبلغًا سالبًا.',
+  'Sayılan türlerin farkı': 'فرق طرق الدفع التي تم عدّها',
+  'Sayımı onayla': 'اعتماد العد',
+  'Sayımı reddet': 'رفض العد',
   ' · ek maliyetler {tutar}': ' · تكاليف إضافية {tutar}',
   '"{ad}" görünümü kaldırılsın mı? Bağlı masalar bütün menüyü görür, adresi çalışmaz.': 'إزالة العرض «{ad}»؟ ستعرض الطاولات المرتبطة القائمة كاملة ويتوقف عنوانه عن العمل.',
   '(dışa aktarmada ilk {n})': '(أول {n} في التصدير)',

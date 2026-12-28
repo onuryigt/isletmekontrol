@@ -336,6 +336,8 @@ function LinksDialog({ list, menu, onClose }: { list: PriceListDetail; menu: Men
   const settings = usePosSettings(list.orderTypes ? list.businessId : undefined);
   const known = (settings.data?.settings as { orderTypes?: string[] } | undefined)?.orderTypes ?? [];
   const typeChoices = [...new Set([...known, ...(list.orderTypes ?? [])])];
+  // Kasa fiyatı adı birebir eşleştirir. Büyük/küçük harf değişikliği bile eski bağı geçersiz kılar.
+  const staleTypes = settings.isSuccess ? types.filter(name => !known.includes(name)) : [];
   const save = useAccountMutation((api, body: object) => api.put(`/pos-admin/price-lists/${list.id}/links`, body), PRICE_LISTS_INVALIDATE);
   // Adı değişmiş türün eski bağı gönderilirse sunucu reddeder; değişmeyen tür listesi hiç gönderilmez.
   const typesChanged = !!list.orderTypes && (types.length !== list.orderTypes.length || types.some((x) => !list.orderTypes!.includes(x)));
@@ -351,6 +353,11 @@ function LinksDialog({ list, menu, onClose }: { list: PriceListDetail; menu: Men
         {typeChoices.length > 0 && (
           <>
             <Typography component="h3" fontWeight={600} sx={{ mt: 2 }}>{t('Kendi sipariş türleriniz')}</Typography>
+            {staleTypes.length > 0 && (
+              <Alert severity="warning" sx={{ my: 1 }}>
+                {t('Artık tanımlı olmayan sipariş türleri: {adlar}. Bu adlar yeni siparişlerde fiyatı değiştirmez. Türleri güncellemek için eski seçimleri kaldırın.', { adlar: staleTypes.join(', ') })}
+              </Alert>
+            )}
             {typeChoices.map((x) => <Box key={x}><FormControlLabel control={<Checkbox checked={types.includes(x)} onChange={() => setTypes((v) => flip(v, x))} />} label={x} /></Box>)}
           </>
         )}
@@ -358,7 +365,7 @@ function LinksDialog({ list, menu, onClose }: { list: PriceListDetail; menu: Men
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{t('Vazgeç')}</Button>
-        <Button variant="contained" disabled={save.isPending} onClick={() => save.mutate({ branchIds, areaIds, ...(typesChanged ? { orderTypes: types } : {}) }, { onSuccess: onClose })}>{t('Kaydet')}</Button>
+        <Button variant="contained" disabled={save.isPending || (typesChanged && (!settings.isSuccess || staleTypes.length > 0))} onClick={() => save.mutate({ branchIds, areaIds, ...(typesChanged ? { orderTypes: types } : {}) }, { onSuccess: onClose })}>{t('Kaydet')}</Button>
       </DialogActions>
     </Dialog>
   );

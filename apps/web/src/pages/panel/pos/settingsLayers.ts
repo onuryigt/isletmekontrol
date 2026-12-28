@@ -49,6 +49,7 @@ export function setKey<K extends SettingKey>(layer: Layer, key: K, value: PosSet
 export function dropKey(layer: Layer, key: SettingKey): Layer {
   const out = { ...layer };
   delete out[key];
+  if (key === 'orderTypes') delete out.orderTypeRequired;
   return out;
 }
 
@@ -61,9 +62,21 @@ export function withValidTip(layer: Layer, inherited: PosSettingsValues): Layer 
   return chosen == null || mobileTipValues({ ...inherited, ...layer }).includes(chosen) ? layer : dropKey(layer, 'mobileTipDefault');
 }
 
+export const cleanOrderTypes = (names: string[]) => names.map(name => name.replace(/\s+/g, ' ').trim());
+
+export function orderTypesProblem(names: string[] = []): string | null {
+  const clean = cleanOrderTypes(names);
+  if (clean.length > 12) return t('En çok 12 sipariş türü tanımlanabilir.');
+  if (clean.some(name => !name || name.length > 30)) return t('Sipariş türünün adı 1 ile 30 karakter arasında olmalı.');
+  if (new Set(clean.map(name => name.toLocaleLowerCase('tr'))).size !== clean.length) return t('Aynı sipariş türü iki kez yazılmış.');
+  return null;
+}
+
 /** Sunucu, bahşiş tercihi gelmezse kayıtlıyı korur; kaldırılan tercih `null` gider. */
 export function businessBody(layer: Layer, saved: Layer): Record<string, unknown> {
-  return { ...Object.fromEntries(MOBILE_TIP_KEYS.filter((k) => k in saved).map((k) => [k, null])), ...layer };
+  return { ...Object.fromEntries(MOBILE_TIP_KEYS.filter((k) => k in saved).map((k) => [k, null])), ...layer,
+    ...(layer.orderTypes && { orderTypes: cleanOrderTypes(layer.orderTypes) }),
+  };
 }
 
 export const sameLayer = (a: Layer, b: Layer) => {
@@ -129,6 +142,8 @@ export function valueText<K extends SettingKey>(key: K, value: PosSettingsValues
       return DEFAULT_PAYMENT_AMOUNT_LABEL[value as PosSettingsValues['defaultPaymentAmount']] ?? String(value);
     case 'mobileTipKind':
       return MOBILE_TIP_KIND_LABEL[value as PosSettingsValues['mobileTipKind']];
+    case 'orderTypes':
+      return (value as string[] | undefined)?.join(' · ') || '–';
     case 'mobileTipAmounts':
     case 'openingPresets':
       return (value as number[] | undefined)?.map(n => (n / 100).toFixed(2).replace('.', ',')).join(' · ') || '–';

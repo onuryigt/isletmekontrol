@@ -3,6 +3,16 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  'En fazla 12 tür ekleyin. Ad değiştirir veya silerseniz bağlı fiyat listelerini ve kampanyaları kontrol edin.': 'Añade hasta 12 tipos. Si cambias o eliminas un nombre, revisa las listas de precios y promociones asociadas.',
+  'Ödemeden önce sipariş türü seçimini zorunlu tut': 'Exigir un tipo de pedido antes del pago',
+  'Artık tanımlı olmayan sipariş türleri: {adlar}. Bu adlar yeni siparişlerde fiyatı değiştirmez. Türleri güncellemek için eski seçimleri kaldırın.': 'Estos tipos de pedido ya no existen: {adlar}. No cambian el precio de los pedidos nuevos. Desmárcalos antes de actualizar los tipos.',
+  'Kaydederseniz şu adlara bağlı fiyatlar ve kampanyalar yeni adlara aktarılmaz: {adlar}.': 'Si guardas, los precios y promociones de estos nombres no se transferirán a los nuevos nombres: {adlar}.',
+  'Sipariş türü {no}': 'Tipo de pedido {no}',
+  'Sipariş türü {no} kaldır': 'Quitar el tipo de pedido {no}',
+  'Sipariş türü ekle': 'Añadir tipo de pedido',
+  'En çok 12 sipariş türü tanımlanabilir.': 'Puedes definir hasta 12 tipos de pedido.',
+  'Sipariş türünün adı 1 ile 30 karakter arasında olmalı.': 'El nombre del tipo de pedido debe tener entre 1 y 30 caracteres.',
+  'Aynı sipariş türü iki kez yazılmış.': 'Este tipo de pedido está repetido.',
   '"{ad}" silinir. Bağlı olduğu yerler önceki fiyatlarına döner. Bu işlem geri alınamaz.': 'Se eliminará «{ad}». Los lugares vinculados vuelven a sus precios anteriores. No se puede deshacer.',
   '{ad} listesini sil': 'Eliminar la lista {ad}',
   '{ad}: bölümler': '{ad}: zonas',

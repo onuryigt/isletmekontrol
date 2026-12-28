@@ -3,6 +3,16 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  'En fazla 12 tür ekleyin. Ad değiştirir veya silerseniz bağlı fiyat listelerini ve kampanyaları kontrol edin.': 'Ajoutez jusqu’à 12 types. Après un changement de nom ou une suppression, vérifiez les tarifs et promotions associés.',
+  'Ödemeden önce sipariş türü seçimini zorunlu tut': 'Exiger un type de commande avant le paiement',
+  'Artık tanımlı olmayan sipariş türleri: {adlar}. Bu adlar yeni siparişlerde fiyatı değiştirmez. Türleri güncellemek için eski seçimleri kaldırın.': 'Ces types de commande n’existent plus : {adlar}. Ils ne modifient pas le prix des nouvelles commandes. Désélectionnez-les avant de mettre à jour les types.',
+  'Kaydederseniz şu adlara bağlı fiyatlar ve kampanyalar yeni adlara aktarılmaz: {adlar}.': 'Si vous enregistrez, les prix et promotions associés aux noms suivants ne seront pas transférés aux nouveaux noms : {adlar}.',
+  'Sipariş türü {no}': 'Type de commande {no}',
+  'Sipariş türü {no} kaldır': 'Retirer le type de commande {no}',
+  'Sipariş türü ekle': 'Ajouter un type de commande',
+  'En çok 12 sipariş türü tanımlanabilir.': 'Vous pouvez définir jusqu’à 12 types de commande.',
+  'Sipariş türünün adı 1 ile 30 karakter arasında olmalı.': 'Le nom du type de commande doit comporter de 1 à 30 caractères.',
+  'Aynı sipariş türü iki kez yazılmış.': 'Ce type de commande apparaît deux fois.',
   '"{ad}" silinir. Bağlı olduğu yerler önceki fiyatlarına döner. Bu işlem geri alınamaz.': '« {ad} » sera supprimée. Les lieux associés retrouvent leurs prix précédents. Cette action est irréversible.',
   '{ad} listesini sil': 'Supprimer la liste {ad}',
   '{ad}: bölümler': '{ad} : zones',
