@@ -59,8 +59,9 @@ OTO_DURUM = Path('/var/lib/roofpos-otomatik')
 OTO_YEDEK = Path('/var/backups/roofpos-deneme')
 OTO_KISAYOL = Path('/usr/local/sbin/roofpos-otomatik')
 KAPI = 8120  # nginx_kur.py bütün roofpos.com adreslerini buraya verir.
-# Derleme. Ölçülen en yüksek kullanım: web 1,9 GB, API 1,5 GB. Sınır derleme kapsayıcısına konur.
-YAPI_MB = 2304
+# Derleme. Ölçülen en yüksek kullanım: web 2,1 GB, API 1,5 GB. Sınır derleme kapsayıcısına konur.
+YAPI_MB = 2944
+WEB_YIGIN_MB = 2304      # web derlemesinin JavaScript belleği; CI aynı derlemeyi daha azıyla dener (ci.yml, web build)
 YAPI_PAY_MB = 900       # derleme sınırına ulaşsa bile öteki sitelere kalması gereken boş bellek
 YAPI_DUR_MB = 600       # boş bellek buraya inerse derleme bırakılır
 YAPI_DISK_MB = 8000
@@ -879,7 +880,7 @@ def dockerfile(ad, metin):
     metin = re.sub(r'(?m)^FROM (\S+).*$', lambda m: m[0] + '\nLABEL ' + IZ + '\n' + ('' if m[1].startswith('caddy:') else KABUK).rstrip('\n'), metin)
     eski, yeni = {
         'api': ('NODE_OPTIONS=--max-old-space-size=8192 npm run build -w apps/api', 'cd apps/api && node --max-old-space-size=1024 deneme-derle.js && rm deneme-derle.js'),
-        'web': ('RUN npm run build -w apps/web', 'RUN NODE_OPTIONS=--max-old-space-size=1536 npm run build -w apps/web'),
+        'web': ('RUN npm run build -w apps/web', f'RUN NODE_OPTIONS=--max-old-space-size={WEB_YIGIN_MB} npm run build -w apps/web'),
     }[ad]
     gerek(metin.count(eski) == 1, 'Dockerfile beklenenden farklı: ' + ad)
     metin = metin.replace(eski, yeni)

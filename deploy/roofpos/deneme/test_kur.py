@@ -243,7 +243,7 @@ class Kontrol(unittest.TestCase):
         def kapi_dolu(): self.kapi_bos = False
         def nginx_engeli(): self.nginx = ['nginx -t geçmiyor']
         for f, neden in [(kasa_hasta, 'kasa projesinde sağlıklı olmayan'), (kasa_kapali, 'kasa projesinde sağlıklı olmayan'), (ad_dolu, 'başka bir proje'),
-                         (birim_kalmis, 'ayar dosyası yok'), (bellek_az, 'bellek yetersiz: 3100 MB, en az 3204'), (disk_az, 'disk yetersiz'),
+                         (birim_kalmis, 'ayar dosyası yok'), (bellek_az, 'bellek yetersiz: 3100 MB, en az 3844'), (disk_az, 'disk yetersiz'),
                          (eski_compose, '2.24.4'), (sinir_yok, 'bellek sınırı koyamıyor'), (kapi_dolu, 'kapı dolu'), (nginx_engeli, 'nginx: nginx -t')]:
             with self.subTest(f.__name__):
                 self.sifirla()
@@ -258,7 +258,7 @@ class Kontrol(unittest.TestCase):
     def test_hazir_imaj_ve_calisan_kurulumda_esik_duser(self):
         # Etiket yetmez, damga da aynı commit olmalı.
         self.imajlar = {f'{kur.PROJE}-{a}:{TAG}': SHA for a in kur.IMAJLAR}
-        self.bellek = 3000  # derlemeye yetmez (3204), hazır imajları açıp örneği doldurmaya yeter (2924)
+        self.bellek = 3000  # derlemeye yetmez (3844), hazır imajları açıp örneği doldurmaya yeter (2924)
         self.assertFalse(self.calis()[0])
         self.imajlar[f'{kur.PROJE}-web:{TAG}'] = 'b' * 40
         kod, cikti = self.calis()
@@ -344,6 +344,13 @@ class Derleme(unittest.TestCase):
                     self.assertEqual(self.k.derleyici(yer), beklenen)
         for x in self.cagri():
             self.assertIn(f'--memory {kur.YAPI_MB}m --memory-swap {kur.YAPI_MB}m --cpu-shares 128', x)
+
+    def test_web_derlemesi_sunucudan_once_daha_az_bellekle_denenir(self):
+        ci = (Path(__file__).resolve().parents[3] / '.github/workflows/ci.yml').read_text()
+        denenen = re.findall(r'--max-old-space-size=(\d+) npm run build -w apps/web', ci)
+        self.assertEqual(len(denenen), 1)
+        self.assertLessEqual(int(denenen[0]), kur.WEB_YIGIN_MB - 256)
+        self.assertLessEqual(kur.WEB_YIGIN_MB + 512, kur.YAPI_MB)  # yığın dışı bellek ve esbuild
 
     def test_bellek_azken_baslamaz_azalinca_birakir(self):
         self.docker('exec sleep 60')
