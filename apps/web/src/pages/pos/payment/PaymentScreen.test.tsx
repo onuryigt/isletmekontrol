@@ -413,6 +413,49 @@ describe('ödeme ekranı (POS-5)', () => {
     expect(srv.pays()[0].amount).toBe(5000);
   });
 
+  it.each([true, false])('para üstü bahşişi açık seçim gerektirir, tutar değişince sıfırlanır (%s)', async keep => {
+    const srv = payServer();
+    renderPos({ ...srv.routes, 'GET /pos/menu/terminal': {
+      ...pkg, paymentMethods: pkg.paymentMethods.map(m => m.id === PM_CASH ? { ...m, allowTip: true, tipMaxPercent: 10 } : m),
+    } });
+    await addItems(srv, ['Tost']);
+    await userEvent.keyboard('{F8}');
+    const cash = within(await screen.findByRole('dialog', { name: 'Nakit ile ödeme' }));
+    const input = cash.getByLabelText('Alınan nakit');
+    const set = (value: string) => fireEvent.change(input, { target: { value } });
+    const choice = () => cash.getByRole('checkbox', { name: /Üstü kalsın/ });
+    set('66,01');
+    expect(cash.queryByRole('checkbox', { name: /Üstü kalsın/ })).toBeNull();
+    set('66');
+    expect(choice()).not.toBeChecked();
+    await userEvent.click(choice());
+    expect(cash.getByLabelText('Para üstü')).toHaveTextContent('₺0,00');
+    set('65,25');
+    expect(choice()).not.toBeChecked();
+    expect(cash.getByLabelText('Para üstü')).toHaveTextContent('₺5,25');
+    await userEvent.click(choice());
+    expect(cash.getByRole('button', { name: /Ödemeyi al.*Bahşiş.*5,25/ })).toBeVisible();
+    if (!keep) await userEvent.click(choice());
+    expect(srv.pays()).toHaveLength(0);
+    await userEvent.click(cash.getByRole('button', { name: /^Ödemeyi al/ }));
+    await waitFor(() => expect(srv.pays()).toHaveLength(1));
+    expect(srv.pays()[0]).toMatchObject({ amount: 6000, tendered: 6525 });
+    expect(srv.pays()[0].tip ?? 0).toBe(keep ? 525 : 0);
+  });
+
+  it.each([true, false])('para üstü bahşişi hem terminal hem yöntem izni ister (terminal %s)', async tipsEnabled => {
+    const srv = payServer({ cfg: cfgOf({ tipsEnabled }) });
+    renderPos({ ...srv.routes, 'GET /pos/menu/terminal': {
+      ...pkg, paymentMethods: pkg.paymentMethods.map(m => m.id === PM_CASH ? { ...m, allowTip: !tipsEnabled } : m),
+    } });
+    await addItems(srv, ['Tost']);
+    await userEvent.keyboard('{F8}');
+    const cash = within(await screen.findByRole('dialog', { name: 'Nakit ile ödeme' }));
+    fireEvent.change(cash.getByLabelText('Alınan nakit'), { target: { value: '65' } });
+    expect(cash.getByLabelText('Para üstü')).toHaveTextContent('₺5,00');
+    expect(cash.queryByRole('checkbox', { name: /Üstü kalsın/ })).toBeNull();
+  });
+
   it('kısmi nakit: alınan kalan tutardan azsa "kalan X kalacak" uyarısı; ödeme sonrası panelde ödenen ve kalan', async () => {
     const srv = payServer();
     renderPos(srv.routes);
