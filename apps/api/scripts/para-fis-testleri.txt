@@ -1,0 +1,49 @@
+# Her birleştirmeden önce koşan denemeler: alınan para, iade, kasa, gün sonu, fiş ve belge (docs/test-duzeni.md).
+# Ödeme
+test/pos-payments.e2e-spec.ts
+test/pos-payment-race.e2e-spec.ts
+test/pos-payment-concurrency.e2e-spec.ts
+test/pos-split.e2e-spec.ts
+test/pos-odeme-kapatma.e2e-spec.ts
+test/pos-odeme-silme-onayi.e2e-spec.ts
+test/pos-odeme-yontemi-kurallari.e2e-spec.ts
+test/pos-offline-payment.e2e-spec.ts
+test/pos-panel-odeme-tekrar.e2e-spec.ts
+test/pos-nakit-siniri.e2e-spec.ts
+test/pos-silinen-odeme.e2e-spec.ts
+test/pos-loyalty-pay.e2e-spec.ts
+test/pos-kendi-adisyonlari.e2e-spec.ts
+test/mobil-odeme-tekrar.e2e-spec.ts
+test/pos-kurye-odeme-duzeltme.e2e-spec.ts
+test/pos-cari-tahsilat-tekrar.e2e-spec.ts
+# İade
+test/pos-refund.e2e-spec.ts
+test/pos-iade-birlesik.e2e-spec.ts
+test/pos-iade-ikinci-onay.e2e-spec.ts
+test/pos-fissiz-iade.e2e-spec.ts
+test/pos-acik-iade-onayi.e2e-spec.ts
+# Kasa ve gün sonu
+test/pos-drawer.e2e-spec.ts
+test/pos-drawer-session.e2e-spec.ts
+test/pos-kasa-ve-gun.e2e-spec.ts
+test/pos-kasa-gun-yaris.e2e-spec.ts
+test/pos-kasa-tekrar.e2e-spec.ts
+test/pos-cok-kasa.e2e-spec.ts
+test/pos-gun-sonu-dokumu.e2e-spec.ts
+test/pos-kurye-gun-sonu.e2e-spec.ts
+# Fiş, yazıcı ve belge
+test/pos-receipt.e2e-spec.ts
+test/pos-receipt-extras.e2e-spec.ts
+test/pos-receipt-tracking.e2e-spec.ts
+test/pos-print-queue.e2e-spec.ts
+test/pos-local-print.e2e-spec.ts
+test/pos-dijital-fis.e2e-spec.ts
+test/pos-edocument-fake.e2e-spec.ts
+test/pos-fiscal-fake.e2e-spec.ts
+test/fatura-iadesi.e2e-spec.ts
+test/ledger.e2e-spec.ts
+# İşletmelerin birbirini görmemesi
+test/rls-coverage.e2e-spec.ts
+# Başka klasörün dosyasını okuyanlar: ölçümde ve içe aktarma zincirinde görünmezler
+test/web-oturum-sozlesmesi.e2e-spec.ts
+test/hq-acilis.e2e-spec.ts

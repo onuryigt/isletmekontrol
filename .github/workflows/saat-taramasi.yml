@@ -1,0 +1,63 @@
+name: Saat taraması
+# Zamanlama yalnız varsayılan dalda etkinleşir. Her zaman test/pos sınanır.
+on:
+  schedule:
+    - cron: '0 3 * * 0'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: haftalik-saat-taramasi
+  cancel-in-progress: false
+jobs:
+  hedef:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.sabitle.outputs.sha }}
+      an: ${{ steps.sabitle.outputs.an }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/heads/test/pos
+          persist-credentials: false
+      - id: sabitle
+        name: Tüm parçalar için sürümü ve İstanbul'da ayın ilk gecesini sabitle
+        run: |
+          set -euo pipefail
+          test -f apps/api/scripts/saat-taramasi.sh
+          test -f apps/api/scripts/saat-kaydir.c
+          test -f apps/api/scripts/saat-taramasi-motor.cjs
+          ay=$(date -u +%Y-%m-01)
+          gun=$(date -ud "$ay +7 months -1 day" +%F)
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "an=$gun 21:05:00" >> "$GITHUB_OUTPUT"
+          echo "test/pos $(git rev-parse HEAD) · $gun 21:05 UTC" >> "$GITHUB_STEP_SUMMARY"
+  api:
+    needs: hedef
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8, 8/8]
+    env:
+      PG_BIN: /usr/lib/postgresql/16/bin
+      NODE_OPTIONS: --max-old-space-size=4096
+      AN: ${{ needs.hedef.outputs.an }}
+      SUITE: ${{ matrix.suite }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.hedef.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: |
+          test -x "$PG_BIN/initdb"
+          gcc --version
+      - run: npm ci
+      - run: npm run prisma:generate -w apps/api
+      - run: bash apps/api/scripts/saat-taramasi.sh "$AN" --shard="$SUITE"

@@ -3,6 +3,7 @@
  * payı, depozito, borç ödemesi, toplu tahsilat…). Kayıt onay bekler; onay
  * yetkisi olan onaylar ya da gerekçeyle reddeder.
  */
+import { useSafePost } from '../../../lib/safePost';
 import AddIcon from '@mui/icons-material/Add';
 import {
   Alert,
@@ -36,6 +37,7 @@ import { fmtDate, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { DayField, Documents, ExportButtons, FilterBar, filterOf, FinanceBranchSelect, MoneyField, type ScopeBranch, todayKey, useFinanceScope, useRange } from './common';
 import { t } from '../../../i18n';
+import { paymentChoice } from './paymentChoice';
 
 interface Draft {
   branchId: string;
@@ -73,11 +75,14 @@ function PaymentDialog({ payment, branches, initialBranch, onClose }: { payment:
   );
   const [error, setError] = useState<string | null>(null);
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
+  const safe = useSafePost();
   const save = useAccountMutation(
-    (api, body: Record<string, unknown>) => (payment ? api.patch(`/finance/other-payments/${payment.id}`, body) : api.post('/finance/other-payments', body)),
+    (api, body: Record<string, unknown>) => (payment ? api.patch(`/finance/other-payments/${payment.id}`, body) : safe.post(api, '/finance/other-payments', body)),
     FINANCE_INVALIDATE,
   );
+  const choice = paymentChoice(meta, d.paymentMethod, paymentMethod => set({ paymentMethod }));
   const submit = () => {
+    if (save.isPending || !choice.valid) return;
     const amount = kurusOf(d.amount);
     if (!d.branchId) return setError(t('Şubeyi seçin.'));
     if (!d.description.trim()) return setError(t('Açıklama yazın.'));
@@ -111,13 +116,7 @@ function PaymentDialog({ payment, branches, initialBranch, onClose }: { payment:
           </Stack>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             <MoneyField label={t('Tutar')} value={d.amount} onChange={(amount) => set({ amount })} required fullWidth />
-            <TextField select size="small" label={t('Ödeme şekli')} value={d.paymentMethod} onChange={(e) => set({ paymentMethod: e.target.value as PaymentMethodKey })} fullWidth>
-              {(meta.data?.paymentMethods ?? []).map((m) => (
-                <MenuItem key={m.key} value={m.key}>
-                  {m.label}
-                </MenuItem>
-              ))}
-            </TextField>
+            {choice.field}
           </Stack>
           <TextField size="small" label={t('Kime ya da kimden')} value={d.counterparty} onChange={(e) => set({ counterparty: e.target.value })} fullWidth slotProps={{ htmlInput: { maxLength: 120 } }} />
           <TextField size="small" label={t('Açıklama')} value={d.description} onChange={(e) => set({ description: e.target.value })} required fullWidth multiline minRows={2} slotProps={{ htmlInput: { maxLength: 300 } }} />
@@ -129,7 +128,7 @@ function PaymentDialog({ payment, branches, initialBranch, onClose }: { payment:
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{t('Vazgeç')}</Button>
-        <Button variant="contained" onClick={submit} disabled={save.isPending}>
+        <Button variant="contained" onClick={submit} disabled={save.isPending || !choice.valid}>
           {t('Kaydet')}
         </Button>
       </DialogActions>

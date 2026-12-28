@@ -8,6 +8,7 @@
  * Süren bölmede kasiyer başka tutar yazarsa ya da kalem seçerse bölme biter
  * ve bu görünür biçimde söylenir (Kardo sessizce bitirir).
  */
+import { t as translate } from '../../../i18n';
 import { RegisterTextField } from '../RegisterTextField';
 import { PaidOpenWarning } from '../PaidOpenWarning';
 import CreditCardOutlinedIcon from '@mui/icons-material/CreditCardOutlined';
@@ -103,7 +104,8 @@ export function PaymentScreen(p: PaymentScreenProps) {
     updateSelection(next);
   }
   const [tipPct, setTipPct] = useState<number | null>(null);
-  const [tipText, setTipText] = useState('');
+  // Boş metin bahşişsiz ödemedir. Reddedilen yapıştırma (null) açık bir seçim gerektirir.
+  const [tipText, setTipText] = useState<string | null>('');
   const tipTitleId = useId();
   const [tipCheck, setTipCheck] = useState<{
     method: Method; ticketId: string; version: number; amount: number; tip: number;
@@ -164,10 +166,11 @@ export function PaymentScreen(p: PaymentScreenProps) {
   const intent: PayIntent = group ? { ...base, mode: 'SPLIT', splitLabel: group.label } : base;
   const over = exceedsRemaining(intent.amount, a.remaining);
   const tipBase = intent.amount;
-  const customTip = tipText.trim() ? parseAmount(tipText) : null;
+  const customTip = tipText?.trim() ? parseAmount(tipText) : null;
+  const invalidTip = tipText === null || (!!tipText.trim() && customTip === null);
   const tip = tipPct !== null ? tipFromPercent(tipBase, tipPct) : (customTip ?? 0);
   const anyTip = p.settings.tipsEnabled && p.methods.some((s) => acceptsTip(s.method, p.settings));
-  const payable = (!selectedPerson || !!group) && !!t && t.status === 'OPEN' && !p.blocked && !invalid && !over && intent.amount > 0 && !p.busy && !splitBusy && !(anyTip && tipText.trim() && customTip === null);
+  const payable = (!selectedPerson || !!group) && !!t && t.status === 'OPEN' && !p.blocked && !invalid && !over && intent.amount > 0 && !p.busy && !splitBusy && !(anyTip && invalidTip);
   const closable = !!t && t.status === 'OPEN' && a.remaining === 0 && a.pending === 0 && (t.canClose ?? true);
 
   const endSplit = useCallback(
@@ -289,7 +292,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
 
   const clearSelection = () => {
     setSelection(new Map());
-    setTipText('');
+    setTipText(previous => previous === null ? null : '');
     setTipPct(null);
   };
 
@@ -540,7 +543,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
                         Bahşiş {tip > 0 ? `· ${fmtMoney(tip)}` : ''}
                       </Typography>
                       <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', rowGap: 0.75 }}>
-                        <Chip label="Yok" onClick={() => { setTipPct(null); setTipText(''); }} color={tip === 0 ? 'primary' : 'default'} variant={tip === 0 ? 'filled' : 'outlined'} sx={{ minHeight: 44, minWidth: 64, borderRadius: '11px' }} />
+                        <Chip label="Yok" onClick={() => { setTipPct(null); setTipText(''); }} color={!invalidTip && tip === 0 ? 'primary' : 'default'} variant={!invalidTip && tip === 0 ? 'filled' : 'outlined'} sx={{ minHeight: 44, minWidth: 64, borderRadius: '11px' }} />
                         {p.settings.tipPresets.map((pct) => (
                           <Chip
                             key={pct}
@@ -555,11 +558,18 @@ export function PaymentScreen(p: PaymentScreenProps) {
                         <RegisterTextField
                           size="small"
                           label="Serbest bahşiş"
-                          value={tipText}
+                          value={tipText ?? ''}
+                          onPaste={event => {
+                            if (event.defaultPrevented) {
+                              setTipPct(null);
+                              setTipText(null);
+                            }
+                          }}
                           onValue={v => { setTipText(v); setTipPct(null); }}
                           sx={{ width: 150 }}
                           mode="decimal"
-                          error={!!tipText.trim() && customTip === null}
+                          error={invalidTip}
+                          helperText={tipText === null ? translate('Geçerli bir sayı girin.') : undefined}
                         />
                       </Stack>
                       {tip > 0 && (

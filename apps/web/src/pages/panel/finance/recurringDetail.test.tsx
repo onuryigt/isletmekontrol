@@ -1,11 +1,11 @@
 /** Sabit gider ayrıntı sayfası (57. aşama). */
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import type { MyAccess } from '../../../api/types';
 import type { RecurringCostDetail } from '../../../lib/finance';
-import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, signedInRoutes } from '../../../test/fakeApi';
+import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, reply, signedInRoutes } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
@@ -94,4 +94,61 @@ describe('sabit gider ayrıntısı', () => {
     expect(screen.queryByRole('button', { name: 'Düzenle' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Arşivle' })).not.toBeInTheDocument();
   });
+});
+
+it('kayıtlı ödeme şekli artık yoksa yanlış yöntemle gider oluşturmaz', async () => {
+  const { api } = renderApp('/panel/finans/sabit-maliyetler/rc1?durum=geciken', {
+    ...signedIn,
+    routes: { ...routes(financeAccess()), 'GET /finance/meta': { paymentMethods: [{ key: 'CASH', label: 'Nakit' }] } },
+  });
+  const plan = await screen.findByRole('table', { name: 'Ödeme planı' });
+  await userEvent.click(within(plan).getByRole('button', { name: /ödendi/ }));
+  const dialog = within(await screen.findByRole('dialog'));
+  const save = dialog.getByRole('button', { name: 'Ödendi olarak kaydet' });
+  fireEvent.click(save);
+  expect(api.find('POST', '/finance/recurring-costs/occurrences/o2/pay')).toHaveLength(0);
+  expect(save).toBeDisabled();
+  await userEvent.click(dialog.getByRole('combobox', { name: 'Ödeme şekli' }));
+  await userEvent.click(await screen.findByRole('option', { name: 'Nakit' }));
+  await userEvent.click(save);
+  await waitFor(() => expect(api.find('POST', '/finance/recurring-costs/occurrences/o2/pay')).toHaveLength(1));
+  expect(api.find('POST', '/finance/recurring-costs/occurrences/o2/pay')[0].body).toMatchObject({ paymentMethod: 'CASH' });
+});
+
+it.each(['boş liste', 'sunucu hatası'])('ödeme şekilleri yüklenemezse tekrar denemede yazılmış tutarı korur (%s)', async reason => {
+  let calls = 0;
+  const base = routes(financeAccess());
+  renderApp('/panel/finans/sabit-maliyetler/rc1?durum=geciken', {
+    ...signedIn,
+    routes: { ...base, 'GET /finance/meta': () => ++calls === 1 ? (reason === 'boş liste' ? { paymentMethods: [] } : reply(503, { message: 'Yöntemler alınamadı' })) : base['GET /finance/meta'] },
+  });
+  const plan = await screen.findByRole('table', { name: 'Ödeme planı' });
+  await userEvent.click(within(plan).getByRole('button', { name: /ödendi/ }));
+  const dialog = within(await screen.findByRole('dialog'));
+  const amount = dialog.getByLabelText('Ödenen tutar');
+  await userEvent.clear(amount);
+  await userEvent.type(amount, '2500');
+  const save = dialog.getByRole('button', { name: 'Ödendi olarak kaydet' });
+  expect(save).toBeDisabled();
+  await userEvent.click(await dialog.findByRole('button', { name: 'Yeniden dene' }));
+  await waitFor(() => expect(save).toBeEnabled());
+  expect(amount).toHaveValue('2500');
+  expect(dialog.getByRole('combobox', { name: 'Ödeme şekli' })).toHaveTextContent('Havale / EFT');
+});
+
+it('yöntem listesi boşken ödeme atlama işlemi kullanılabilir', async () => {
+  const { api } = renderApp('/panel/finans/sabit-maliyetler/rc1?durum=geciken', {
+    ...signedIn,
+    routes: {
+      ...routes(financeAccess()),
+      'GET /finance/meta': { paymentMethods: [] },
+      'POST /finance/recurring-costs/occurrences/o2/skip': { id: 'o2', status: 'SKIPPED' },
+    },
+  });
+  const plan = await screen.findByRole('table', { name: 'Ödeme planı' });
+  await userEvent.click(within(plan).getByRole('button', { name: /atla/ }));
+  const dialog = within(await screen.findByRole('dialog'));
+  await userEvent.click(dialog.getByRole('button', { name: 'Atla' }));
+  await waitFor(() => expect(api.find('POST', '/finance/recurring-costs/occurrences/o2/skip')).toHaveLength(1));
+  expect(api.find('POST', '/finance/recurring-costs/occurrences/o2/pay')).toHaveLength(0);
 });

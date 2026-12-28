@@ -3,6 +3,11 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  'Bu formun ilk hali daha önce kaydedilmiş; değişiklikler kaydedilmedi. Listeyi kontrol edin. Yeniden kaydederseniz ayrı bir kayıt açılır.': 'تم حفظ النسخة الأولى من هذا النموذج من قبل، ولم تُحفظ تغييراتك. راجع القائمة. إذا حفظت مجددًا فسيُنشأ سجل منفصل.',
+  'Kayıt yapılmadı: sistem güncelleniyor. Biraz sonra yeniden deneyin.': 'لم يتم الحفظ: يجري تحديث النظام. حاول مجددًا بعد قليل.',
+  'Kayıt yapılmış olabilir. Aynı bilgilerle yeniden kaydedin; ikinci kayıt açılmaz. Vazgeçerseniz önce listeyi kontrol edin.': 'ربما تم حفظ السجل. احفظ مجددًا بالبيانات نفسها؛ لن يُنشأ سجل ثانٍ. إذا أردت الإلغاء فراجع القائمة أولًا.',
+  'Sunucudan yanıt alınamadı.': 'لم يصل رد من الخادم.',
+  'Önceki kayıt sürüyor. Sonucunu bekleyin.': 'عملية الحفظ السابقة جارية. انتظر النتيجة.',
   ' · {limitMinutes} dakikayı geçti': ' · تم تجاوز {limitMinutes} دقيقة',
   ' · {seatsLeft} yer kaldı': ' · بقي {seatsLeft} مقعدًا',
   ' · Günlük hak kullanıldı': ' · تم استخدام الحد اليومي',

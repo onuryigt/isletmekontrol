@@ -797,6 +797,7 @@ export function toCsv(header: string[], rows: (string | number | null | undefine
 }
 
 export interface ReportPage {
+  scopeLabel?: string;
   rows?: Record<string, unknown>[];
   items?: Record<string, unknown>[];
   count?: number;

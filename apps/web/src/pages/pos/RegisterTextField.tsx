@@ -18,7 +18,7 @@ export function RegisterTextField({ value, label, onValue, autoFocus, mode, ...p
       onValue(next);
     },
   });
-  return <TextField {...props} label={label} value={value} autoFocus={!!autoFocus && !touchKeyboardDevice()}
+  return <TextField {...props} data-pos-decimal={mode === 'decimal' ? '' : undefined} label={label} value={value} autoFocus={!!autoFocus && !touchKeyboardDevice()}
     onChange={e => onValue(e.target.value)}
     slotProps={{ htmlInput: { inputMode: mode, ...osk } }} />;
 }

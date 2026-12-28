@@ -8,6 +8,7 @@ import { cashDenominations } from '../../../lib/cashDenominations';
  * göndermez). Gören (finans görüntüleme ya da onay yetkisi) yazarken farkı
  * anlık izler.
  */
+import { useSafePost } from '../../../lib/safePost';
 import DeleteIcon from '@mui/icons-material/DeleteOutline';
 import {
   Alert,
@@ -166,9 +167,10 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
   const approve = useAccountMutation((api, vars: { overrideStale?: boolean; reason?: string }) => api.post(`/finance/closings/${c!.id}/approve`, vars), FINANCE_INVALIDATE);
   const reopen = useAccountMutation((api, reason: string) => api.post(`/finance/closings/${c!.id}/reopen`, { reason }), FINANCE_INVALIDATE);
   const remove = useAccountMutation((api) => api.delete(`/finance/closings/${c!.id}`), FINANCE_INVALIDATE);
+  const safe = useSafePost();
   const addExpense = useAccountMutation(
     (api, vars: { categoryId: string; description: string; amount: number }) =>
-      api.post('/finance/expenses', {
+      safe.post(api, '/finance/expenses', {
         branchId: form.branch.id,
         categoryId: vars.categoryId,
         businessDate: form.businessDate,

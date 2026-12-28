@@ -25,14 +25,19 @@ type Toast = { key: number; severity: 'info' | 'success' | 'warning' | 'error'; 
 const isConn = (t: Toast) => /^(Çevrimdışı:|Bağlantı geldi)/.test(t.text);
 let toastSeq = 0;
 
-export function OfflineLayer({ login, staff }: { staff?: { membershipId: string; qrOnly?: boolean }[]; login(membershipId: string, pin: string): Promise<StaffSession> }) {
+export function OfflineLayer({ login, staff, locked = false }: { locked?: boolean; staff?: { membershipId: string; qrOnly?: boolean }[]; login(membershipId: string, pin: string): Promise<StaffSession> }) {
   const off = useOffline();
   const { t: tr } = useLanguage();
   const { rt, conn } = off;
   const testBar = usePosBarHeight('--pos-test-bar', conn.testMode);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const askAuth = off.askAuth;
-  const authFor = off.authFor;
+  // Kuyruk PIN’i yalnız bekleyen işlemleri gönderir, kasada oturum açmaz.
+  // Kilitte normal giriş tek muhatap olsun. Kayıtlar personel girişine kadar kuyrukta kalır.
+  const authFor = locked ? null : off.authFor;
+  useEffect(() => {
+    if (locked && off.authFor) askAuth(null);
+  }, [locked, off.authFor, askAuth]);
 
   useEffect(
     () =>
