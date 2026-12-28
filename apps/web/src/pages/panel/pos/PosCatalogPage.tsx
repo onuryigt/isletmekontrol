@@ -112,6 +112,7 @@ import { BranchPriceMatrix } from './BranchMatrix';
 import { BranchItemOrderTab } from './BranchItemOrderTab';
 import { ItemFieldInputs, ItemFieldsTab } from './ItemFieldsTab';
 import { ItemTagsTab, TagPicker } from './ItemTagsTab';
+import { BranchResetDialog, BranchResetUndoBar, BulkEditDialog } from './BulkEditDialogs';
 import { useLeaveGuard } from './leaveGuard';
 import { draggingSx, useSortable } from './Sortable';
 import { BulkMoveDialog, BulkSkipAlert, CatalogGuide, CategoryHeader, CategoryKindField, CopyCategoryDialog, type RowAction, RowMenu, UndoBatchBar, useArchiveUndo, useBulkArchiveUndo } from './CatalogD1b';
@@ -202,6 +203,8 @@ export function PosCatalogPage() {
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [moving, setMoving] = useState<string[] | null>(null);
+  const [bulkEditing, setBulkEditing] = useState<{ ids: string[] } | { category: MenuCategory } | null>(null);
+  const [resetting, setResetting] = useState<string[] | null>(null);
   const [restoreResult, setRestoreResult] = useState<BulkRestoreResult | null>(null);
   const bulkArchive = useBulkArchive();
   const bulkUnarchive = useBulkUnarchive();
@@ -223,6 +226,8 @@ export function PosCatalogPage() {
     </Alert>;
   }
   const selectedCategory = data?.categories.find((c) => c.id === categoryFilter);
+  // Kategoriyi tek şubede açıp kapatmaya o şubenin yetkisi yeter.
+  const canSwitchBranch = !!data?.bulkMax && !!selectedCategory && !selectedCategory.archived && data.branches.some((b) => b.editable);
   const items = (data?.items ?? []).filter((i) => {
     if (i.archived !== showArchived) return false;
     if (tagFilter && !i.tagIds?.includes(tagFilter)) return false;
@@ -331,6 +336,7 @@ export function PosCatalogPage() {
               )}
               {view === 'subeler' && businessId && (
                 <Box role="tabpanel" id="pos-cat-panel-subeler" aria-labelledby="pos-cat-tab-subeler">
+                  {!!data.bulkMax && <BranchResetUndoBar key={businessId + '-geri'} businessId={businessId} />}
                   <BranchPriceMatrix key={businessId} businessId={businessId} onDirty={setMatrixDirty} />
                 </Box>
               )}
@@ -383,23 +389,30 @@ export function PosCatalogPage() {
                             parent={data.categories.find((c) => c.id === selectedCategory.parentId)}
                             parentPath={selectedCategory.parentId ? categoryPath(data.categories, selectedCategory.parentId) : undefined}
                             count={data.items.filter((i) => i.menuCategoryId === selectedCategory.id && !i.archived).length}
-                            canEdit={canEdit}
+                            canEdit={canEdit || canSwitchBranch}
                             onClose={() => setCategoryFilter('')}
                             actions={
                               <>
-                                {!selectedCategory.archived && (
+                                {canEdit && !selectedCategory.archived && (
                                   <Button variant="contained" startIcon={<AddIcon />} onClick={() => addItem(selectedCategory.id)} sx={{ minHeight: 40 }}>
                                     {translate('Yeni ürün')}
                                   </Button>
                                 )}
-                                {ancestors(data.categories, selectedCategory.id).length + 1 < MAX_CATEGORY_DEPTH && !selectedCategory.archived && (
+                                {canEdit && ancestors(data.categories, selectedCategory.id).length + 1 < MAX_CATEGORY_DEPTH && !selectedCategory.archived && (
                                   <Button variant="outlined" startIcon={<AddIcon />} onClick={() => setEditCategory({ parentId: selectedCategory.id })} sx={{ minHeight: 40 }}>
                                     {translate('Alt kategori')}
                                   </Button>
                                 )}
-                                <Button variant="outlined" onClick={() => setEditCategory(selectedCategory)} sx={{ minHeight: 40 }}>
-                                  {translate('Düzenle')}
-                                </Button>
+                                {canSwitchBranch && (
+                                  <Button variant="outlined" onClick={() => setBulkEditing({ category: selectedCategory })} sx={{ minHeight: 40 }}>
+                                    {translate('Şubede aç ya da kapat')}
+                                  </Button>
+                                )}
+                                {canEdit && (
+                                  <Button variant="outlined" onClick={() => setEditCategory(selectedCategory)} sx={{ minHeight: 40 }}>
+                                    {translate('Düzenle')}
+                                  </Button>
+                                )}
                               </>
                             }
                           />
@@ -442,6 +455,9 @@ export function PosCatalogPage() {
                         {restoreResult && <BulkSkipAlert result={restoreResult} onClose={() => setRestoreResult(null)} />}
                         {selecting && canEdit && (
                           <SelectionBar
+                            max={data.bulkMax ?? BULK_MAX}
+                            onEdit={data.bulkMax ? () => setBulkEditing({ ids: visibleSelection(selected, items) }) : undefined}
+                            onReset={data.bulkMax && data.branches.some((b) => b.editable) ? () => setResetting(visibleSelection(selected, items)) : undefined}
                             count={visibleSelection(selected, items).length}
                             archived={showArchived}
                             busy={bulkArchive.isPending || bulkUnarchive.isPending}
@@ -536,6 +552,30 @@ export function PosCatalogPage() {
           onClose={() => setMoving(null)}
           onMoved={(text) => {
             setMoving(null);
+            setSelected(new Set());
+            setNotice(text);
+          }}
+        />
+      )}
+      {bulkEditing && data && (
+        <BulkEditDialog
+          menu={data}
+          target={bulkEditing}
+          onClose={() => setBulkEditing(null)}
+          onDone={(text) => {
+            setBulkEditing(null);
+            setSelected(new Set());
+            setNotice(text);
+          }}
+        />
+      )}
+      {resetting && data && (
+        <BranchResetDialog
+          menu={data}
+          ids={resetting}
+          onClose={() => setResetting(null)}
+          onDone={(text) => {
+            setResetting(null);
             setSelected(new Set());
             setNotice(text);
           }}
@@ -1046,6 +1086,9 @@ function KindBadges({ item }: { item: PosMenuItem }) {
 
 /** P3: seçim kipinde "n ürün seçildi" çubuğu ve toplu işlemler. */
 function SelectionBar({
+  max,
+  onEdit,
+  onReset,
   count,
   archived,
   busy,
@@ -1055,6 +1098,11 @@ function SelectionBar({
   onArchive,
   onRestore,
 }: {
+  /** Tek istekte en çok ürün. */
+  max: number;
+  /** Yoksa sunucu desteklemiyor ya da yetki yok. */
+  onEdit?(): void;
+  onReset?(): void;
   count: number;
   archived: boolean;
   busy: boolean;
@@ -1064,7 +1112,7 @@ function SelectionBar({
   onArchive(): void;
   onRestore(): void;
 }) {
-  const tooMany = count > BULK_MAX;
+  const tooMany = count > max;
   const off = !count || tooMany || busy;
   return (
     <Box role="region" aria-label={translate('Toplu işlemler')} sx={{ mb: 1.5, p: 1.5, borderRadius: 2, border: 1, borderColor: 'primary.main', bgcolor: 'action.selected' }}>
@@ -1081,6 +1129,16 @@ function SelectionBar({
             <Button variant="contained" disabled={off} onClick={onMove} sx={{ minHeight: 40 }}>
               {translate('Taşı')}
             </Button>
+            {onEdit && (
+              <Button variant="outlined" disabled={off} onClick={onEdit} sx={{ minHeight: 40 }}>
+                {translate('Düzenle')}
+              </Button>
+            )}
+            {onReset && (
+              <Button variant="outlined" disabled={off} onClick={onReset} sx={{ minHeight: 40 }}>
+                {translate('Merkez fiyatına döndür')}
+              </Button>
+            )}
             <Button color="error" variant="outlined" startIcon={<Inventory2OutlinedIcon />} disabled={off} onClick={onArchive} sx={{ minHeight: 40 }}>
               {translate('Arşivle')}
             </Button>
@@ -1092,7 +1150,7 @@ function SelectionBar({
       </Stack>
       {tooMany && (
         <Typography variant="body2" color="error" sx={{ mt: 1 }}>
-          {translate('Tek seferde en çok {adet} ürün işlenir; seçimi daraltın.', { adet: BULK_MAX })}
+          {translate('Tek seferde en çok {adet} ürün işlenir; seçimi daraltın.', { adet: fmtNumber(max) })}
         </Typography>
       )}
       <ErrorAlert error={error} />

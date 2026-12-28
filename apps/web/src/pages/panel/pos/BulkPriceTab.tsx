@@ -42,6 +42,7 @@ import { useAccountMutation } from '../../../lib/queries';
 import { PRICE_VERSIONS_PATH, usePriceVersioning } from '../../../lib/posPriceVersions';
 import { srOnly } from '../srOnly';
 import { barcodeTaken } from './CatalogExtras';
+import { RecentIncreaseCheck } from './RecentIncreases';
 import { t as translate } from '../../../i18n';
 
 interface RowDraft {
@@ -554,6 +555,7 @@ function SaveDialog({
               )}
             </Box>
           )}
+          <RecentIncreaseCheck menu={menu} items={bulk} />
           {problem && <Alert severity="error">{problem}</Alert>}
           {taken ? (
             <Alert severity="error" role="alert">

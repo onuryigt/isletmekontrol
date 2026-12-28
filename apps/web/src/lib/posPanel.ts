@@ -162,7 +162,7 @@ export const usePosTerminals = (branchId: string | undefined) => usePosQuery<Pos
 export const usePosStaff = (branchId: string | undefined) => usePosQuery<PosStaffRow[]>('pos-staff', `/pos/staff${financeQs({ branchId })}`, !!branchId);
 export const useMyPin = (enabled = true) => usePosQuery<MyPinStatus>('pos-my-pin', '/pos/me/pin', enabled);
 export const usePosOptionGroups = (businessId: string | undefined, enabled = true) =>
-  usePosQuery<{ groups: OptionGroupAdmin[] }>('pos-option-groups', `/pos/option-groups${financeQs({ businessId })}`, enabled && !!businessId);
+  usePosQuery<{ groups: OptionGroupAdmin[]; /** Varsa sunucu toplu grup düzenlemeyi destekler; tek istekteki en çok grup. */ bulkMax?: number }>('pos-option-groups', `/pos/option-groups${financeQs({ businessId })}`, enabled && !!businessId);
 export const usePosStockOptions = (businessId: string | undefined, enabled = true) =>
   usePosQuery<{ options: StockOptionChoice[] }>('pos-stock-options', `/pos/option-groups/stock-options${financeQs({ businessId })}`, enabled && !!businessId);
 export const usePosSetSlots = (businessId: string | undefined, enabled = true) =>

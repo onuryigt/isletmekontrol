@@ -1,0 +1,358 @@
+/** Katalogda ve seçim gruplarında toplu işler: ürün düzenleme, merkeze döndürme, yakın zam uyarısı, grup düzenleme. */
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+
+import type { MyAccess } from '../../../api/types';
+import type { MenuAdmin, MenuCategory, MenuItem as PosMenuItem } from '../../../lib/pos';
+import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAccess, reply, signedInRoutes } from '../../../test/fakeApi';
+import { renderApp } from '../../../test/render';
+
+const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
+const LATTE = '77777777-7777-4777-8777-777777777777';
+const FILTRE = '77777777-7777-4777-8777-777777777778';
+const CAT = '88888888-8888-4888-8888-888888888888';
+const MODA = '99999999-9999-4999-8999-999999999991';
+const BAR = '99999999-9999-4999-8999-999999999992';
+const SUT = '99999999-9999-4999-8999-999999999993';
+const BOY = '99999999-9999-4999-8999-999999999994';
+const PATH = `/panel/satis-ekrani/katalog?isletme=${BUSINESS_ID}`;
+const EDIT = '/pos/menu/items/bulk-edit';
+const RESET = '/pos/menu/items/branch-reset';
+
+function posAccess(): MyAccess {
+  const a = ownerAccess();
+  return { ...a, permissions: { ...a.permissions, POS_MANAGE: 'ACCOUNT', POS_SELL: 'ACCOUNT', SALES_VIEW: 'ACCOUNT' }, modules: { POS: true, STOCK: true, SALES: true } } as MyAccess;
+}
+
+const item = (over: Partial<PosMenuItem> = {}) =>
+  ({
+    id: LATTE, name: 'Latte', code: 'LT', barcode: null, productKey: 'c:lt', menuCategoryId: CAT, productCategoryId: null, price: 8500, taxRateBp: 1000, color: null, sortOrder: 0,
+    active: true, archived: false, updatedByName: null, updatedAt: '2026-12-10T09:00:00.000Z', recipe: null, marginBp: null, branchPrices: [], kind: 'ITEM', optionGroupIds: [], setSlots: [],
+    setCost: null, saleUnit: 'PIECE', imageUrl: null, barcodes: [], nameI18n: {}, scheduledPrices: [], ...over,
+  }) as PosMenuItem;
+
+const menu = (over: Partial<MenuAdmin> = {}) =>
+  ({
+    bulkMax: 5000,
+    business: { id: BUSINESS_ID, name: 'Yılmaz Kafe', currency: 'TRY' },
+    canEditCatalog: true,
+    branches: [{ id: BRANCH_ID, name: 'Kadıköy', editable: true }, { id: MODA, name: 'Moda', editable: true }],
+    productCategories: [],
+    categories: [{ id: CAT, name: 'Kahveler', color: null, sortOrder: 0, productCategoryId: null, archived: false, itemCount: 2, parentId: null, showOnPos: true, nameI18n: {}, kind: 'MAIN', imageUrl: null } as MenuCategory],
+    items: [item(), item({ id: FILTRE, name: 'Filtre kahve', code: null, productKey: 'n:filtre kahve', price: 4500, sortOrder: 1 })],
+    ...over,
+  }) as MenuAdmin;
+
+const group = (id: string, name: string) => ({ id, name, prompt: null, kind: 'OPTION', minSelect: 0, maxSelect: 1, allowRepeat: false, sortOrder: 0, archived: false, updatedByName: null, updatedAt: '2026-12-01T00:00:00Z', options: [], items: [] });
+
+const routes = (extra: Record<string, unknown> = {}, m = menu()) => ({
+  ...signedInRoutes(posAccess()),
+  'GET /me/branches': [{ id: BRANCH_ID, name: 'Kadıköy', businessId: BUSINESS_ID, businessName: 'Yılmaz Kafe' }, { id: MODA, name: 'Moda', businessId: BUSINESS_ID, businessName: 'Yılmaz Kafe' }],
+  'GET /pos/menu': m,
+  'GET /pos/menu/link-options': { recipes: [], soldProducts: [] },
+  'GET /pos/option-groups': { groups: [group(SUT, 'Süt'), group(BOY, 'Boy')] },
+  'GET /pos/set-slots': { slots: [] },
+  'GET /pos/menu/sales': { days: 30, items: [] },
+  'GET /pos/menu/price-batches/last': { batch: null },
+  'GET /pos/menu/branch-resets/last': { batch: null },
+  'GET /pos/stations': { stations: [{ id: BAR, name: 'Bar', kind: 'BAR', archived: false }] },
+  ...extra,
+});
+
+const editResult = (over: Record<string, unknown> = {}) => ({ scope: 'BUSINESS', branchId: null, selected: 2, changed: 2, unchanged: 0, fields: {}, ...over });
+const resetResult = (over: Record<string, unknown> = {}) => ({
+  selected: 2, unchangedItems: 0, items: 2, changed: 3, cells: 3, prices: 2, availability: 1,
+  branches: [{ id: MODA, name: 'Moda', cells: 2 }, { id: BRANCH_ID, name: 'Kadıköy', cells: 1 }], batchId: null, ...over,
+});
+
+const bar = () => within(screen.getByRole('region', { name: 'Toplu işlemler' }));
+
+async function selectAll(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole('button', { name: 'Seç' }));
+  await user.click(within(screen.getByRole('table', { name: 'Ürünler' })).getByRole('checkbox', { name: 'Görünen 2 ürünün tümünü seç' }));
+}
+
+async function choose(user: ReturnType<typeof userEvent.setup>, dialog: ReturnType<typeof within>, field: string, option: string) {
+  await user.click(dialog.getByRole('combobox', { name: field }));
+  await user.click(await screen.findByRole('option', { name: option }));
+}
+
+describe('seçili ürünleri topluca düzenleme', () => {
+  it('yalnız seçilen alanlar önce ön izlenir, sonra aynı sayıyla kaydedilir', async () => {
+    const user = userEvent.setup();
+    const fields = { active: 2, courseNo: 1, stationIds: 2, addGroupIds: 2 };
+    const { api } = renderApp(PATH, {
+      ...signedIn,
+      routes: routes({ [`POST ${EDIT}/preview`]: editResult({ fields }), [`POST ${EDIT}`]: editResult({ fields }) }),
+    });
+    await selectAll(user);
+    await user.click(bar().getByRole('button', { name: 'Düzenle' }));
+    const dialog = within(await screen.findByRole('dialog', { name: '2 ürünü düzenle' }));
+    expect(dialog.getByRole('combobox', { name: 'Kapsam' })).toHaveTextContent('Bütün şubeler');
+    expect(dialog.getByRole('button', { name: 'Ön izle' })).toBeDisabled();
+    await choose(user, dialog, 'Satış durumu', 'Satışa kapalı');
+    await choose(user, dialog, 'Servis sırası', '2. servis');
+    await user.click(dialog.getByRole('checkbox', { name: 'Hazırlandığı istasyonları değiştir' }));
+    await user.click(dialog.getByRole('combobox', { name: 'İstasyonlar' }));
+    await user.click(await screen.findByRole('option', { name: 'Bar' }));
+    await user.click(dialog.getByRole('combobox', { name: 'Eklenecek seçim grupları' }));
+    await user.click(await screen.findByRole('option', { name: 'Süt' }));
+    await user.click(dialog.getByRole('button', { name: 'Ön izle' }));
+    const body = { businessId: BUSINESS_ID, ids: [LATTE, FILTRE], set: { active: false, courseNo: 2, stationIds: [BAR], addGroupIds: [SUT] } };
+    expect(await dialog.findByText('Bütün şubelerde 2 ürün değişecek.')).toBeInTheDocument();
+    expect(dialog.getByText('Servis sırası: 1 ürün')).toBeInTheDocument();
+    expect(api.find('POST', `${EDIT}/preview`)[0].body).toEqual(body);
+    expect(api.find('POST', EDIT)).toHaveLength(0);
+    await user.click(dialog.getByRole('button', { name: 'Uygula' }));
+    await waitFor(() => expect(api.find('POST', EDIT)).toHaveLength(1));
+    expect(api.find('POST', EDIT)[0].body).toEqual({ ...body, expected: 2 });
+    expect(await screen.findByText('2 ürün güncellendi.')).toBeInTheDocument();
+    expect(bar().getByRole('status')).toHaveTextContent('Ürün seçin');
+  });
+
+  it('kapsam tek şube olunca yalnız o şubedeki satış durumu değişir', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(PATH, { ...signedIn, routes: routes({ [`POST ${EDIT}/preview`]: editResult({ scope: 'BRANCH', branchId: MODA, fields: { available: 2 } }) }) });
+    await selectAll(user);
+    await user.click(bar().getByRole('button', { name: 'Düzenle' }));
+    const dialog = within(await screen.findByRole('dialog', { name: '2 ürünü düzenle' }));
+    await choose(user, dialog, 'Kapsam', 'Yalnız Moda');
+    expect(dialog.queryByRole('combobox', { name: 'Favori' })).toBeNull();
+    await choose(user, dialog, 'Moda şubesinde satış durumu', 'Satışta');
+    await user.click(dialog.getByRole('button', { name: 'Ön izle' }));
+    expect(await dialog.findByText('Yalnız Moda şubesinde 2 ürün değişecek.')).toBeInTheDocument();
+    expect(dialog.getByText('Bu şubede tek tek kapatılmış ürünler de satışa açılır.')).toBeInTheDocument();
+    expect(api.find('POST', `${EDIT}/preview`)[0].body).toEqual({ businessId: BUSINESS_ID, ids: [LATTE, FILTRE], branchId: MODA, set: { available: true } });
+  });
+
+  it('katalog arada değiştiyse kaydetmez, sayıları yenileyip yeniden onay ister', async () => {
+    const user = userEvent.setup();
+    let previews = 0;
+    const { api } = renderApp(PATH, {
+      ...signedIn,
+      routes: routes({
+        [`POST ${EDIT}/preview`]: () => editResult(previews++ ? { changed: 1, unchanged: 1, fields: { favorite: 1 } } : { fields: { favorite: 2 } }),
+        [`POST ${EDIT}`]: (r: FakeRequest) => (r.body.expected === 2 ? reply(409, { statusCode: 409, code: 'POS_BULK_STALE', message: 'Katalog değişti.', expected: 2, changed: 1 }) : editResult({ changed: 1, unchanged: 1 })),
+      }),
+    });
+    await selectAll(user);
+    await user.click(bar().getByRole('button', { name: 'Düzenle' }));
+    const dialog = within(await screen.findByRole('dialog', { name: '2 ürünü düzenle' }));
+    await choose(user, dialog, 'Favori', 'Favorilere ekle');
+    await user.click(dialog.getByRole('button', { name: 'Ön izle' }));
+    await user.click(await dialog.findByRole('button', { name: 'Uygula' }));
+    expect(await dialog.findByText('Katalog bu arada değişti, hiçbir şey kaydedilmedi. Sayılar yenilendi; yeniden onaylayın.')).toBeInTheDocument();
+    expect(await dialog.findByText('Bütün şubelerde 1 ürün değişecek.')).toBeInTheDocument();
+    expect(dialog.getByText('1 ürün zaten böyle.')).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Uygula' }));
+    await waitFor(() => expect(api.find('POST', EDIT)).toHaveLength(2));
+    expect(api.find('POST', EDIT)[1].body.expected).toBe(1);
+  });
+
+  it('kategoriyi tek şubede kapatma kategori kimliğiyle gönderilir', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(`${PATH}&kategori=${CAT}`, { ...signedIn, routes: routes({ [`POST ${EDIT}/preview`]: editResult({ scope: 'BRANCH', branchId: MODA, fields: { available: 2 } }) }) });
+    await user.click(await screen.findByRole('button', { name: 'Şubede aç ya da kapat' }));
+    const dialog = within(await screen.findByRole('dialog', { name: '"Kahveler" kategorisini şubede aç ya da kapat' }));
+    await choose(user, dialog, 'Şube', 'Moda');
+    await choose(user, dialog, 'Moda şubesinde satış durumu', 'Satışa kapalı');
+    await user.click(dialog.getByRole('button', { name: 'Ön izle' }));
+    expect(await dialog.findByText('Kategoriye sonradan eklenen ürün bu şubede açık gelir.')).toBeInTheDocument();
+    expect(api.find('POST', `${EDIT}/preview`)[0].body).toEqual({ businessId: BUSINESS_ID, categoryId: CAT, branchId: MODA, set: { available: false } });
+  });
+
+  it('şube yöneticisi yalnız kendi şubesinde kategoriyi açıp kapatır', async () => {
+    const user = userEvent.setup();
+    const m = menu({ canEditCatalog: false, branches: [{ id: BRANCH_ID, name: 'Kadıköy', editable: false }, { id: MODA, name: 'Moda', editable: true }] });
+    renderApp(`${PATH}&kategori=${CAT}`, { ...signedIn, routes: routes({}, m) });
+    const header = within(await screen.findByRole('region', { name: 'Kahveler kategorisi' }));
+    expect(header.queryByRole('button', { name: 'Düzenle' })).toBeNull();
+    expect(header.queryByRole('button', { name: 'Yeni ürün' })).toBeNull();
+    await user.click(header.getByRole('button', { name: 'Şubede aç ya da kapat' }));
+    const dialog = within(await screen.findByRole('dialog', { name: '"Kahveler" kategorisini şubede aç ya da kapat' }));
+    expect(dialog.getByRole('combobox', { name: 'Şube' })).toHaveTextContent('Moda');
+  });
+
+  it('ön izleme beklenirken alanlar kilitlidir; onaylanan iş ön izlenendir', async () => {
+    const user = userEvent.setup();
+    let release = (_: unknown) => {};
+    const waiting = new Promise((r) => (release = r));
+    const { api } = renderApp(PATH, { ...signedIn, routes: routes({ [`POST ${EDIT}/preview`]: () => waiting, [`POST ${EDIT}`]: editResult() }) });
+    await selectAll(user);
+    await user.click(bar().getByRole('button', { name: 'Düzenle' }));
+    const dialog = within(await screen.findByRole('dialog', { name: '2 ürünü düzenle' }));
+    await choose(user, dialog, 'Kapsam', 'Yalnız Moda');
+    await choose(user, dialog, 'Moda şubesinde satış durumu', 'Satışa kapalı');
+    await user.click(dialog.getByRole('button', { name: 'Ön izle' }));
+    const form = dialog.getByRole('group', { name: '2 ürünü düzenle', hidden: true });
+    expect(form).toHaveAttribute('inert');
+    release(editResult({ scope: 'BRANCH', branchId: MODA, fields: { available: 2 } }));
+    expect(await dialog.findByText('Yalnız Moda şubesinde 2 ürün değişecek.')).toBeInTheDocument();
+    expect(form).not.toHaveAttribute('inert');
+    await user.click(dialog.getByRole('button', { name: 'Uygula' }));
+    await waitFor(() => expect(api.find('POST', EDIT)).toHaveLength(1));
+    expect(api.find('POST', EDIT)[0].body).toMatchObject({ branchId: MODA, set: { available: false } });
+  });
+
+  it('eski sunucuda (bulkMax yok) düzenleme ve merkeze döndürme görünmez', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(`${PATH}&kategori=${CAT}`, { ...signedIn, routes: routes({}, menu({ bulkMax: undefined })) });
+    await selectAll(user);
+    expect(bar().getByRole('button', { name: 'Taşı' })).toBeEnabled();
+    expect(bar().queryByRole('button', { name: 'Düzenle' })).toBeNull();
+    expect(bar().queryByRole('button', { name: 'Merkez fiyatına döndür' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Şubede aç ya da kapat' })).toBeNull();
+    expect(api.find('GET', '/pos/menu/branch-resets/last')).toHaveLength(0);
+  });
+});
+
+describe('şube farklarını merkeze döndürme', () => {
+  it('ön izleme şubeleri sayar; kayıt aynı sayıyla gider ve sonuç yazılır', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(PATH, { ...signedIn, routes: routes({ [`POST ${RESET}/preview`]: resetResult(), [`POST ${RESET}`]: resetResult({ batchId: 'b1' }) }) });
+    await selectAll(user);
+    await user.click(bar().getByRole('button', { name: 'Merkez fiyatına döndür' }));
+    const dialog = within(await screen.findByRole('dialog', { name: '2 ürünü merkeze döndür' }));
+    await user.type(dialog.getByRole('textbox', { name: 'Neden' }), 'Merkez fiyatı');
+    await user.click(dialog.getByRole('button', { name: 'Ön izle' }));
+    expect(await dialog.findByText('2 şube fiyatı ve 1 satış durumu merkeze döner.')).toBeInTheDocument();
+    expect(dialog.getByText('Moda: 2 kayıt')).toBeInTheDocument();
+    expect(dialog.getByText('Fiyat versiyonu kullanıyor olsanız da değişiklik hemen geçerli olur.')).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Uygula' }));
+    await waitFor(() => expect(api.find('POST', RESET)).toHaveLength(1));
+    expect(api.find('POST', RESET)[0].body).toEqual({ businessId: BUSINESS_ID, ids: [LATTE, FILTRE], branchIds: [BRANCH_ID, MODA], parts: ['PRICE', 'AVAILABLE'], reason: 'Merkez fiyatı', expected: 3 });
+    expect(await screen.findByText('2 şube fiyatı ve 1 satış durumu merkeze döndü.')).toBeInTheDocument();
+  });
+
+  it('yalnız yetkili olunan şubeler seçilebilir, şubesiz ya da bölümsüz ön izleme kapalıdır', async () => {
+    const user = userEvent.setup();
+    const m = menu({ branches: [{ id: BRANCH_ID, name: 'Kadıköy', editable: false }, { id: MODA, name: 'Moda', editable: true }] });
+    const { api } = renderApp(PATH, { ...signedIn, routes: routes({ [`POST ${RESET}/preview`]: resetResult({ prices: 0, availability: 1, changed: 1, branches: [{ id: MODA, name: 'Moda', cells: 1 }] }) }, m) });
+    await selectAll(user);
+    await user.click(bar().getByRole('button', { name: 'Merkez fiyatına döndür' }));
+    const dialog = within(await screen.findByRole('dialog', { name: '2 ürünü merkeze döndür' }));
+    expect(dialog.queryByRole('checkbox', { name: 'Kadıköy' })).toBeNull();
+    await user.click(dialog.getByRole('checkbox', { name: 'Moda' }));
+    expect(dialog.getByRole('button', { name: 'Ön izle' })).toBeDisabled();
+    await user.click(dialog.getByRole('checkbox', { name: 'Moda' }));
+    await user.click(dialog.getByRole('checkbox', { name: 'Şube fiyatları' }));
+    await user.click(dialog.getByRole('button', { name: 'Ön izle' }));
+    await waitFor(() => expect(api.find('POST', `${RESET}/preview`)).toHaveLength(1));
+    expect(api.find('POST', `${RESET}/preview`)[0].body).toEqual({ businessId: BUSINESS_ID, ids: [LATTE, FILTRE], branchIds: [MODA], parts: ['AVAILABLE'] });
+  });
+
+  it('son dönüş onayla geri alınır; dokunulmayan ürünler adlarıyla yazılır', async () => {
+    const user = userEvent.setup();
+    const batch = { id: 'b1', reason: 'Merkez fiyatı', createdByName: 'Ayşe Yılmaz', createdAt: '2026-12-28T09:00:00.000Z', items: 2, cells: 3, prices: 2, availability: 1, branchIds: [MODA] };
+    const { api } = renderApp(`${PATH}&gorunum=subeler`, {
+      ...signedIn,
+      routes: routes({ 'GET /pos/menu/branch-resets/last': { batch }, 'POST /pos/menu/branch-resets/b1/undo': { prices: 1, availability: 1, skipped: ['Latte'] } }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Son merkeze döndürmeyi geri al' }));
+    const confirm = within(await screen.findByRole('dialog', { name: 'Merkeze döndürmeyi geri al' }));
+    await user.click(confirm.getByRole('button', { name: 'Geri al' }));
+    await waitFor(() => expect(api.find('POST', '/pos/menu/branch-resets/b1/undo')).toHaveLength(1));
+    expect(await screen.findByText(/1 şube fiyatı ve 1 satış durumu geri geldi\./)).toBeInTheDocument();
+    expect(screen.getByText(/Sonradan değiştiği için dokunulmayan ürünler: Latte/)).toBeInTheDocument();
+  });
+});
+
+describe('yakın zamanda zam görmüş ürün uyarısı', () => {
+  const recent = { recentDays: 7, recentIncreases: [{ itemId: LATTE, name: 'Latte', branchId: null, oldPrice: 8000, newPrice: 8500, changedAt: '2026-12-24T09:00:00.000Z', changedByName: 'Ayşe Yılmaz' }] };
+
+  async function raise(user: ReturnType<typeof userEvent.setup>) {
+    const price = await screen.findByRole('textbox', { name: 'Latte: fiyat' });
+    await user.clear(price);
+    await user.type(price, '95');
+    await user.click(screen.getByRole('button', { name: /^Kaydet/ }));
+    return within(await screen.findByRole('dialog', { name: 'Değişiklikleri kaydet' }));
+  }
+
+  it('toplu fiyatta eski ve yeni fiyatıyla uyarır, kaydı engellemez', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(`${PATH}&gorunum=toplu`, {
+      ...signedIn,
+      routes: routes({ 'POST /pos/menu/items/bulk/preview': { updated: 1, scheduled: 0, unchanged: 0, batchId: null, ...recent }, 'PUT /pos/menu/items/bulk': { updated: 1, scheduled: 0, unchanged: 0 } }),
+    });
+    const dialog = await raise(user);
+    expect(await dialog.findByText('1 ürünün fiyatı son 7 günde zaten arttı.')).toBeInTheDocument();
+    expect(dialog.getByText(/Latte: ₺80,00 → ₺85,00/)).toHaveTextContent('Ayşe Yılmaz');
+    expect(api.find('POST', '/pos/menu/items/bulk/preview')[0].body).toEqual({ businessId: BUSINESS_ID, items: [{ id: LATTE, price: 9500 }] });
+    await user.click(dialog.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/pos/menu/items/bulk')).toHaveLength(1));
+  });
+
+  it('denetim yapılamazsa söyler, kayıt yine açıktır; eski sunucuya hiç sorulmaz', async () => {
+    const user = userEvent.setup();
+    const first = renderApp(`${PATH}&gorunum=toplu`, { ...signedIn, routes: routes({ 'POST /pos/menu/items/bulk/preview': () => reply(500, { message: 'olmadı' }) }) });
+    const dialog = await raise(user);
+    expect(await dialog.findByText('Yakın tarihli zamlar denetlenemedi; kaydedebilirsiniz.')).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'Kaydet' })).toBeEnabled();
+    first.unmount();
+    const { api } = renderApp(`${PATH}&gorunum=toplu`, { ...signedIn, routes: routes({}, menu({ bulkMax: undefined })) });
+    await raise(user);
+    expect(api.find('POST', '/pos/menu/items/bulk/preview')).toHaveLength(0);
+  });
+
+  it('Excel ön izlemesinde şubenin kendi zammı şube adıyla yazılır', async () => {
+    const user = userEvent.setup();
+    const preview = {
+      summary: { changes: 1, same: 0, errors: 0, notFound: 0 },
+      rows: [{ row: 2, status: 'change', itemId: LATTE, name: 'Latte', oldPrice: 8500, newPrice: 9500, oldTaxRateBp: 1000, newTaxRateBp: 1000, message: null }],
+      recentDays: 7,
+      recentIncreases: [{ ...recent.recentIncreases[0], branchId: MODA }],
+    };
+    renderApp(PATH, { ...signedIn, routes: routes({ 'POST /pos/menu/price-import': preview }) });
+    await user.click(await screen.findByRole('button', { name: 'Excel ile fiyat' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Excel ile fiyat' }));
+    fireEvent.change(dialog.getByLabelText('Fiyat dosyası'), { target: { files: [new File([`Kimlik;Ürün;Fiyat (TL)\n${LATTE};Latte;95`], 'f.csv', { type: 'text/csv' })] } });
+    await user.click(await dialog.findByRole('button', { name: 'Devam et' }));
+    expect(await dialog.findByText(/Latte \(Moda\): ₺80,00 → ₺85,00/)).toBeInTheDocument();
+  });
+});
+
+describe('seçim gruplarını topluca düzenleme', () => {
+  const OPTIONS = `/panel/satis-ekrani/secenekler?isletme=${BUSINESS_ID}`;
+  const groupRoutes = (extra: Record<string, unknown> = {}, bulkMax: number | undefined = 200) =>
+    routes({ 'GET /pos/option-groups': { bulkMax, groups: [{ ...group(SUT, 'Süt'), items: [{ id: LATTE, name: 'Latte' }] }, group(BOY, 'Boy')] }, ...extra });
+
+  async function openDialog(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await screen.findByRole('button', { name: 'Seç' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Süt grubunu seç' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Boy grubunu seç' }));
+    await user.click(within(screen.getByRole('region', { name: 'Toplu işlemler' })).getByRole('button', { name: 'Düzenle' }));
+    return within(await screen.findByRole('dialog', { name: '2 seçim grubunu düzenle' }));
+  }
+
+  it('yalnız değiştirilen alanlar ve ada göre sıra gönderilir', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(OPTIONS, { ...signedIn, routes: groupRoutes({ 'POST /pos/option-groups/bulk': { selected: 2, changed: 2, unchanged: 0, moved: 2 } }) });
+    const dialog = await openDialog(user);
+    expect(dialog.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+    await choose(user, dialog, 'En çok seçim', 'Sınırsız');
+    await choose(user, dialog, 'Satış ekranında', 'Geçici kapat');
+    await user.click(dialog.getByRole('checkbox', { name: 'Seçilenleri ada göre sırala' }));
+    await user.click(dialog.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('POST', '/pos/option-groups/bulk')).toHaveLength(1));
+    expect(api.find('POST', '/pos/option-groups/bulk')[0].body).toEqual({ businessId: BUSINESS_ID, ids: [BOY, SUT], reorder: true, set: { maxSelect: null, paused: true } });
+    expect(await screen.findByText('2 seçim grubu güncellendi, 2 grubun sırası değişti.')).toBeInTheDocument();
+  });
+
+  it('arşivlemeden önce kaç ürünün etkileneceğini söyler; engelleyen grubun adı hatada görünür', async () => {
+    const user = userEvent.setup();
+    renderApp(OPTIONS, { ...signedIn, routes: groupRoutes({ 'POST /pos/option-groups/bulk': () => reply(400, { statusCode: 400, code: 'POS_OPTIONS_INVALID', message: 'En az seçim en çok seçimden büyük olamaz.', groupId: BOY, groupName: 'Boy' }) }) });
+    const dialog = await openDialog(user);
+    await choose(user, dialog, 'Arşiv', 'Arşivle');
+    expect(dialog.getByText('Bu gruplar 1 üründe kullanılıyor; arşivlenince satış ekranında sorulmaz.')).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Kaydet' }));
+    expect(await dialog.findByText('"Boy" grubu uygun değil, hiçbir grup değişmedi.')).toBeInTheDocument();
+    expect(dialog.getByText('En az seçim en çok seçimden büyük olamaz.')).toBeInTheDocument();
+  });
+
+  it('eski sunucuda seçim kipi görünmez', async () => {
+    renderApp(OPTIONS, { ...signedIn, routes: routes() });
+    expect(await screen.findByRole('link', { name: 'Süt grubunun ayrıntısı' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Seç' })).toBeNull();
+  });
+});

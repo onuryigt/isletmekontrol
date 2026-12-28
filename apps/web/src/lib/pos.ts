@@ -208,6 +208,17 @@ export interface BulkPriceResult {
   priceDraft?: boolean;
 }
 
+/** Fiyatı değişecek ürünün son günlerdeki net zammı; `branchId` doluysa şubenin kendi fiyatı artmıştır. */
+export interface RecentIncrease {
+  itemId: string;
+  name: string;
+  branchId: string | null;
+  oldPrice: number;
+  newPrice: number;
+  changedAt: string;
+  changedByName: string | null;
+}
+
 /** POST /pos/menu/price-import yanıtı. */
 export interface PriceImportResult {
   summary: { changes: number; same: number; errors: number; notFound: number };
@@ -230,6 +241,9 @@ export interface PriceImportResult {
   priceDraft?: boolean;
   /** dryRun:false ve versiyon açıkken: taslağa eklenen fiyat sayısı. */
   drafted?: number;
+  /** Ön izlemede: fiyatı değişecek ürünlerden son `recentDays` günde zam görenler. */
+  recentDays?: number;
+  recentIncreases?: RecentIncrease[];
 }
 
 export interface MenuItemBranchPrice {
@@ -459,6 +473,8 @@ export interface MenuAdmin {
   tags?: MenuTag[];
   itemFields?: MenuField[];
   branchItemOrder?: boolean;
+  /** Varsa sunucu toplu düzenlemeyi ve şube farklarını merkeze döndürmeyi destekler; tek istekteki en çok ürün. */
+  bulkMax?: number;
   printers?: { id: string; name: string; branchId: string; kind: string }[];
   taxGroups?: { id: string; name: string; rateBp: number }[];
   portions?: { id: string; groupId: string; name: string; barcode: string }[];
