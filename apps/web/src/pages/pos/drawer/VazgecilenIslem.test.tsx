@@ -61,7 +61,7 @@ async function askMissing() {
   await ready();
 }
 async function giveUp() {
-  button('Vazgeç').focus();
+  act(() => button('Vazgeç').focus());
   fireEvent.click(button('Vazgeç'));
   const ask = within(await screen.findByRole('dialog', { name: 'Bu işlemden vazgeçilsin mi?' }));
   // Uyarıdaki düğmeye çift dokunmak onay sayılmaz.
@@ -276,7 +276,7 @@ describe('sunucuya ulaşmayan kasa işlemi', () => {
   it('odak sonuç sorgusundan sonra uyarıda kalır', async () => {
     const controls = setup('expense');
     await loseExpense(controls);
-    button('Sonucu öğren').focus();
+    act(() => button('Sonucu öğren').focus());
     await askMissing();
     expect(screen.getByRole('group', { name: 'Bekleyen işlem' })).toContainElement(document.activeElement as HTMLElement);
   });
@@ -287,8 +287,29 @@ describe('işlemin kasa oturumu', () => {
   const move = async (value = '10') => {
     fireEvent.change(await screen.findByLabelText('Tutar (₺)'), { target: { value } });
     fireEvent.change(screen.getByLabelText('Neden'), { target: { value: 'Bozuk' } });
-    fireEvent.click(screen.getByText(/^(Kaydet|Hareketi tekrar gönder)$/));
+    await act(async () => { fireEvent.click(screen.getByText(/^(Kaydet|Hareketi tekrar gönder)$/)); });
   };
+
+  it('yenilemede taslak yoksa aynı bilgileri yeniden girmeyi anlatır ve eski işlem numarasını kullanır', async () => {
+    const controls = setup('cash', opened);
+    const saved = controls.server.answer;
+    controls.server.answer = lost;
+    await move();
+    await screen.findByText('Sonucu öğren');
+    const id = controls.post.mock.calls[0][1].clientRequestId;
+    controls.view.unmount();
+    controls.reload();
+    await screen.findByText('Sonucu öğren');
+    await askMissing();
+    expect(screen.getByLabelText('Neden')).toHaveValue('');
+    expect(screen.getByText(/Aynı bilgileri forma yeniden girin/)).toBeVisible();
+    expect(screen.queryByText('Aynı bilgilerle yeniden dene')).toBeNull();
+    expect(controls.post).toHaveBeenCalledTimes(1);
+    controls.server.answer = saved;
+    await move();
+    await screen.findByText('Kasa hareketi kaydedildi.');
+    expect(controls.post.mock.calls[1][1]).toMatchObject({ clientRequestId: id, reason: 'Bozuk', amount: 1000 });
+  });
 
   it('hareket ve gider ekranda görünen oturumla gider', async () => {
     const { post } = setup('cash', opened);
@@ -311,6 +332,8 @@ describe('işlemin kasa oturumu', () => {
   it.each([{}, { acceptsSessionId: false }, { acceptsRequestId: undefined }])('sunucu bildirmediyse alan hiç gitmez %j', async fields => {
     const { post } = setup('cash', fields as Partial<State>);
     await move();
+    await screen.findByText('Kasa hareketi kaydedildi.');
+    await ready();
     await waitFor(() => expect(post).toHaveBeenCalledOnce());
     expect(post.mock.calls[0][1]).not.toHaveProperty('sessionId');
   });
