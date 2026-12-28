@@ -8,9 +8,10 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { filterRowSx, Meter, SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import { fmtDate, fmtDateTime, fmtMoney, fmtNumber, fmtPct } from '../../../lib/format';
-import { balanceLabel, pointsLabel, SOURCE_LABEL, TX_KIND_LABEL, type TxKind, type TxSource, useLoyaltyReport, useLoyaltyTransactions } from '../../../lib/loyalty';
+import { balanceLabel, type LoyaltyTx, pointsLabel, SOURCE_LABEL, TX_KIND_LABEL, type TxKind, type TxSource, useLoyaltyReport, useLoyaltyTransactions } from '../../../lib/loyalty';
 import { DayField } from '../finance/common';
 import { NUM } from '../finance/ledgerCommon';
 import { UnitSelects, useLoyaltyUnits } from './common';
@@ -20,6 +21,15 @@ import { t as translate } from '../../../i18n';
 function useBranchFilter(units: ReturnType<typeof useLoyaltyUnits>) {
   const [all, setAll] = useState(true);
   return { all, setAll, branchId: all ? undefined : units.branch?.id };
+}
+
+const itemsText = (items: NonNullable<LoyaltyTx['items']>) => items.map((x) => (x.quantity === 1 ? x.name : `${x.name} × ${fmtNumber(x.quantity)}`)).join(', ');
+
+/** "Kazanım · Satış #12 · Kart kodu"; kaynağı bilmeyen eski sunucuda "Kazanım (satıştan)". */
+function kindText(t: LoyaltyTx) {
+  const source = t.source ? ` · ${translate(SOURCE_LABEL[t.source])}${t.ticketNumber ? ` #${t.ticketNumber}` : ''}` : t.fromSale ? translate(' (satıştan)') : '';
+  const verified = t.verifiedBy ? ` · ${t.verifiedBy === 'SMS' ? translate('SMS kodu') : translate('Kart kodu')}` : '';
+  return `${translate(TX_KIND_LABEL[t.kind])}${source}${verified}`;
 }
 
 export function LoyaltyTransactionsPage() {
@@ -70,6 +80,24 @@ export function LoyaltyTransactionsPage() {
           {list.data.items.length === 0 ? (
             <EmptyState title={translate('Bu aralıkta hareket yok')} />
           ) : (
+            <ResponsiveTable
+              label={translate('Sadakat hareketleri')}
+              rows={list.data.items}
+              rowKey={(t) => t.id}
+              card={(t) => ({
+                title: t.memberName ?? '–',
+                subtitle: fmtDateTime(t.createdAt),
+                amount: pointsLabel(type, t.points),
+                badge: t.reversed ? <StatusBadge status="info" label={translate('Geri alındı')} /> : undefined,
+                fields: [
+                  { label: translate('İşlem'), value: kindText(t) },
+                  !!t.items?.length && { label: translate('Ürünler'), value: itemsText(t.items) },
+                  t.amount !== null && { label: translate('Tutar'), value: fmtMoney(t.amount) },
+                  !!t.branchName && { label: translate('Şube'), value: t.branchName },
+                  !!t.note && { label: translate('Not'), value: t.note },
+                ],
+              })}
+            >
             <TableContainer component={Card}>
               <Table size="small" aria-label={translate('Sadakat hareketleri')}>
                 <TableHead>
@@ -91,9 +119,7 @@ export function LoyaltyTransactionsPage() {
                       <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDateTime(t.createdAt)}</TableCell>
                       <TableCell>{t.memberName}</TableCell>
                       <TableCell>
-                        {translate(TX_KIND_LABEL[t.kind])}
-                        {t.source ? ` · ${translate(SOURCE_LABEL[t.source])}${t.ticketNumber ? ` #${t.ticketNumber}` : ''}` : t.fromSale ? translate(' (satıştan)') : ''}
-                        {t.verifiedBy ? ` · ${t.verifiedBy === 'SMS' ? translate('SMS kodu') : translate('Kart kodu')}` : ''}
+                        {kindText(t)}
                         {t.reversed && (
                           <Box component="span" sx={{ ml: 1 }}>
                             <StatusBadge status="info" label={translate('Geri alındı')} />
@@ -101,7 +127,7 @@ export function LoyaltyTransactionsPage() {
                         )}
                         {!!t.items?.length && (
                           <Typography variant="caption" color="text.secondary" component="div" sx={{ overflowWrap: 'anywhere' }}>
-                            {t.items.map((x) => (x.quantity === 1 ? x.name : `${x.name} × ${fmtNumber(x.quantity)}`)).join(', ')}
+                            {itemsText(t.items)}
                           </Typography>
                         )}
                         {t.note && (
@@ -123,6 +149,7 @@ export function LoyaltyTransactionsPage() {
                 </TableBody>
               </Table>
             </TableContainer>
+            </ResponsiveTable>
           )}
         </>
       )}

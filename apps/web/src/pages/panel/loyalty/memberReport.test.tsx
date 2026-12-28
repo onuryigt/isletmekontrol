@@ -94,6 +94,23 @@ describe('üye raporu', () => {
   });
 });
 
+describe('sadakat hareketleri', () => {
+  const list = { total: 1, from: '2026-12-01', to: '2026-12-31', items: [{ id: 't1', memberId: ID, memberName: 'Ayşe Üye', kind: 'REDEEM', points: -2000, amount: 2000, branchId: BRANCH_ID, branchName: 'Kadıköy', fromSale: true, verifiedBy: 'CARD', note: null, reversed: false, createdByName: null, createdAt: '2026-12-20T10:00:00Z', source: 'GIFT', ticketNumber: 12, items: [{ name: 'Çay', quantity: 1, total: 0 }] }] };
+
+  it('kaynağa göre süzer; eski sunucuda süzgeç yoktur', async () => {
+    const user = userEvent.setup();
+    const { api, unmount } = open('/panel/sadakat/hareketler', { 'GET /loyalty/transactions': list });
+    expect(await screen.findByText('Kullanım · Hediye #12 · Kart kodu')).toBeVisible();
+    await user.click(screen.getByRole('combobox', { name: 'Kaynak' }));
+    await user.click(await screen.findByRole('option', { name: 'Doğum günü' }));
+    await waitFor(() => expect(api.find('GET', '/loyalty/transactions').at(-1)!.query.get('source')).toBe('BIRTHDAY'));
+    unmount();
+    open('/panel/sadakat/hareketler', { 'GET /loyalty/scope': scope({ memberReport: undefined }), 'GET /loyalty/transactions': { ...list, items: [{ ...list.items[0], source: undefined, items: undefined, ticketNumber: undefined }] } });
+    expect(await screen.findByText('Kullanım (satıştan) · Kart kodu')).toBeVisible();
+    expect(screen.queryByRole('combobox', { name: 'Kaynak' })).toBeNull();
+  }, 20000);
+});
+
 describe('üyenin kişisel alanları', () => {
   const program = { businessId: BUSINESS_ID, type: 'POINTS', name: 'Puan', active: true, stampThreshold: 10, earnRateBp: 500, discountRateBp: 1000, minSpend: 0, canEdit: true };
   const member = { ...row(), businessId: BUSINESS_ID, hasPhone: true, consentAt: '2026-12-01T09:00:00Z', partyId: null, available: 0, earnedTotal: 0, redeemedTotal: 0, visitCount: 1, expiresAt: null, note: null, archivedAt: null, deleted: false, program, transactions: [] };
@@ -155,7 +172,8 @@ describe('kasada sadakat kayıtları', () => {
     await screen.findByText('2 etkin üye');
     await user.click(screen.getByRole('tab', { name: 'Hareketler' }));
     const table = await screen.findByRole('table', { name: 'Sadakat hareketleri' });
-    expect(within(table).getByText('Kebap × 2')).toBeVisible();
+    expect(within(table).getByText('Moda · Kebap × 2')).toBeVisible();
+    expect(within(table).getByText(`−${fmtMoney(2000)}`)).toBeVisible();
     await user.click(screen.getByRole('combobox', { name: 'Kaynak' }));
     await user.click(await screen.findByRole('option', { name: 'Hediye' }));
     await user.click(screen.getByRole('combobox', { name: 'Şube' }));
@@ -183,7 +201,7 @@ describe('kasada sadakat kayıtları', () => {
     await screen.findByText('2 etkin üye');
     await user.click(screen.getByRole('tab', { name: 'Hareketler' }));
     const table = await screen.findByRole('table', { name: 'Sadakat hareketleri' });
-    expect(within(table).queryByRole('columnheader', { name: 'Kaynak' })).toBeNull();
+    expect(within(table).queryByText(/Moda/)).toBeNull();
     expect(screen.queryByRole('combobox', { name: 'Kaynak' })).toBeNull();
     await user.click(screen.getByRole('tab', { name: 'Ürünler' }));
     await screen.findByText(/indirim uygulanmış ürün yok/);

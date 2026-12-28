@@ -8,7 +8,7 @@ import { SectionCard } from '../../../components/ui';
 import { saveBlob } from '../../../lib/download';
 import { financeQs } from '../../../lib/finance';
 import { fmtDateTime, fmtDay, fmtMoney, fmtNumber } from '../../../lib/format';
-import { type ProgramType, SOURCE_LABEL, type TxSource } from '../../../lib/loyalty';
+import { pointsLabel, type ProgramType, SOURCE_LABEL, type TxSource } from '../../../lib/loyalty';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { LoyaltyTicketDialog } from './LoyaltyTicketDialog';
@@ -64,7 +64,6 @@ const cardColumns: { label: string; sort?: Sort }[] = [
   { label: tx('Kayıt'), sort: 'createdAt' }, { label: tx('İşlemler|eylem') },
 ];
 const headers = {
-  historyFull: [tx('Tarih'), tx('Müşteri'), tx('Tür'), tx('Kaynak'), tx('Şube'), tx('Puan'), tx('Tutar'), tx('Durum'), tx('İşlemler|eylem')],
   ticketsFull: [tx('Adisyon no'), tx('Tarih'), tx('Müşteri'), tx('Şube'), tx('Mod'), tx('İndirim'), tx('İşlemler|eylem')],
   history: [tx('Tarih'), tx('Müşteri'), tx('Tür'), tx('Puan'), tx('Tutar'), tx('Durum'), tx('İşlemler|eylem')],
   tickets: [tx('Adisyon no'), tx('Tarih'), tx('Müşteri'), tx('Mod'), tx('İndirim'), tx('İşlemler|eylem')],
@@ -155,7 +154,7 @@ export function PosLoyaltyRecords({ businessId, view, member, openMember, clearM
         <Button onClick={() => (full ? openTicket(r.id) : select(r))}>{t('Ayrıntı')}</Button>
         {r.memberId && openMember && <Button onClick={() => openMember({ id: r.memberId!, name: r.name })} aria-label={r.name + ' hareketleri'}>{t('Hareketleri')}</Button>}
       </Stack>];
-    return [fmtDateTime(r.createdAt), r.name, t(labels[r.kind]), ...(full ? [<Source row={r} open={openTicket} />, r.branchName ?? '—'] : []), r.points, amount, t(labels[r.status]),
+    return [fmtDateTime(r.createdAt), r.name, full ? <Source row={r} open={openTicket} /> : t(labels[r.kind]), full ? pointsLabel(programType, r.points ?? 0) : r.points, amount, t(labels[r.status]),
       r.correction === 'PENDING' ? t('Düzeltme onay bekliyor') : r.correction === 'APPROVED' ? t('Düzeltildi')
         : r.status === 'SUCCESS' && r.points ? <Button onClick={() => setCorrecting(r)} aria-label={t('{uye} hareketi için düzeltme talebi', { uye: r.name })}>{t('Düzeltme talebi')}</Button> : '—'];
   };
@@ -237,7 +236,7 @@ export function PosLoyaltyRecords({ businessId, view, member, openMember, clearM
               ? cardColumns.map((c) => <TableCell key={c.label} sortDirection={c.sort && order.sort === c.sort ? order.dir : false}>
                 {c.sort ? <TableSortLabel active={order.sort === c.sort} direction={order.sort === c.sort ? order.dir : 'asc'} onClick={() => sortBy(c.sort!)}>{t(c.label)}</TableSortLabel> : t(c.label)}
               </TableCell>)
-              : headers[(full ? view + 'Full' : view) as keyof typeof headers].map((h) => <TableCell key={h}>{t(h)}</TableCell>)}</TableRow></TableHead>
+              : headers[(full && tickets ? 'ticketsFull' : view) as keyof typeof headers].map((h) => <TableCell key={h}>{t(h)}</TableCell>)}</TableRow></TableHead>
             <TableBody>{rows.slice(0, 50).map((r) => <TableRow key={r.id}>{cells(r).map((c, i) => <TableCell key={i} sx={{ whiteSpace: typeof c === 'string' && c.length <= 24 ? 'nowrap' : undefined }}>{c}</TableCell>)}</TableRow>)}</TableBody>
           </Table>
         </TableContainer>
@@ -264,14 +263,16 @@ export function PosLoyaltyRecords({ businessId, view, member, openMember, clearM
   </SectionCard>;
 }
 
-/** Hareketin kaynağı, varsa adisyonu ve ürünleri. */
+/** Hareketin türü; altında kaynağı, varsa adisyonu, şubesi ve ürünleri. */
 function Source({ row, open }: { row: Row; open(id: string): void }) {
   const label = row.source ? t(SOURCE_LABEL[row.source]) : '—';
+  const items = (row.items ?? []).map((x) => (x.quantity === 1 ? x.name : `${x.name} × ${fmtNumber(x.quantity)}`)).join(', ');
   return <Stack alignItems="flex-start">
+    <span>{t(labels[row.kind])}</span>
     {row.ticketId
-      ? <Button size="small" onClick={() => open(row.ticketId!)} aria-label={t('Adisyon #{no} dökümü', { no: row.ticketNumber ?? '' })}>{label}{row.ticketNumber ? ` #${row.ticketNumber}` : ''}</Button>
-      : <span>{label}{row.ticketNumber ? ` #${row.ticketNumber}` : ''}</span>}
-    {!!row.items?.length && <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{row.items.map((x) => (x.quantity === 1 ? x.name : `${x.name} × ${fmtNumber(x.quantity)}`)).join(', ')}</Typography>}
+      ? <Button size="small" sx={{ px: 0, minWidth: 44, justifyContent: 'flex-start' }} onClick={() => open(row.ticketId!)} aria-label={t('Adisyon #{no} dökümü', { no: row.ticketNumber ?? '' })}>{label}{row.ticketNumber ? ` #${row.ticketNumber}` : ''}</Button>
+      : <Typography variant="body2" color="text.secondary">{label}{row.ticketNumber ? ` #${row.ticketNumber}` : ''}</Typography>}
+    {(row.branchName || items) && <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{[row.branchName, items].filter(Boolean).join(' · ')}</Typography>}
   </Stack>;
 }
 

@@ -49,10 +49,12 @@ export interface MemberPeriod { businessId?: string; branchId?: string; from?: s
 
 const noon = (day: string) => new Date(`${day}T12:00:00`);
 
+const shortDay = (day: string) => dateFormat({ day: 'numeric', month: 'short' }).format(noon(day));
+
 function pointLabel(size: MemberSeriesSize, p: { from: string; to: string }) {
   if (size === 'day') return fmtDay(noon(p.from));
   if (size === 'month') return dateFormat({ month: 'long', year: 'numeric' }).format(noon(p.from));
-  return `${fmtDate(p.from)} – ${fmtDate(p.to)}`;
+  return p.from === p.to ? shortDay(p.from) : `${shortDay(p.from)} – ${shortDay(p.to)}`;
 }
 
 /** Üyenin gün, hafta ya da ay ziyaret ve harcaması. Aralık verilmezse sunucunun varsayılanı (30 gün, 8 hafta, 3 ay). */
@@ -89,7 +91,7 @@ export function MemberSeries({ memberId, type, period = {} }: { memberId: string
                 }))}
               />
               <TableContainer>
-                <Table size="small" aria-label={t('Dönem dökümü')}>
+                <Table size="small" aria-label={t('Dönem dökümü')} sx={{ minWidth: 0, '& th, & td': { px: { xs: 0.5, sm: 2 } } }}>
                   <TableHead>
                     <TableRow>
                       <TableCell>{t('Dönem')}</TableCell>
@@ -102,7 +104,7 @@ export function MemberSeries({ memberId, type, period = {} }: { memberId: string
                   <TableBody>
                     {rows.map((p) => (
                       <TableRow key={p.key}>
-                        <TableCell>{pointLabel(size, p)}</TableCell>
+                        <TableCell>{size === 'day' ? shortDay(p.from) : pointLabel(size, p)}</TableCell>
                         <TableCell align="right" sx={NUM}>{fmtNumber(p.visits)}</TableCell>
                         <TableCell align="right" sx={NUM}>
                           {fmtMoney(p.spend, s.currency)}
