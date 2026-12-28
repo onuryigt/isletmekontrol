@@ -206,7 +206,7 @@ export function SaleScreen({
 
   // POS-4b: ADD_ITEM yanıtında ürünü kapsayan elle kampanyalar varsa "Kampanya seçiniz" (bkz. opsCtl.offerCampaigns).
   const onResultRef = useRef<(cmd: TicketCommand, res: TicketResult) => void>(() => undefined);
-  const ticketOpts = useMemo(() => ({ ...(retryDelays ? { retryDelays } : {}), onResult: (cmd: TicketCommand, res: TicketResult) => onResultRef.current(cmd, res), onLocalPrint: (text: string) => setNotice({ severity: 'warning', text }) }), [retryDelays]);
+  const ticketOpts = useMemo(() => ({ timezone: pkg?.terminal?.timezone, ...(retryDelays ? { retryDelays } : {}), onResult: (cmd: TicketCommand, res: TicketResult) => onResultRef.current(cmd, res), onLocalPrint: (text: string) => setNotice({ severity: 'warning', text }) }), [retryDelays, pkg?.terminal?.timezone]);
   const catalog = useMemo(() => {
     if (!baseMenu || (!baseMenu.typePrices?.length && !baseMenu.areaPrices?.length)) return undefined;
     return { areaId, menu: { ...baseMenu,
@@ -1965,6 +1965,7 @@ export function SaleScreen({
           }}
         />
         <CatalogPane
+          timezone={pkg?.terminal?.timezone}
           tabs={legacy.notice || typeSelector ? <>{tabs}{typeSelector}{legacy.notice}</> : tabs}
           subtract={subtract}
           readOnly={readOnly}

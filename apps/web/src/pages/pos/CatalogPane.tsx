@@ -17,7 +17,7 @@ import SearchIcon from '@mui/icons-material/Search';
 import TuneIcon from '@mui/icons-material/Tune';
 import EditNoteOutlinedIcon from '@mui/icons-material/EditNoteOutlined';
 import { Alert, Box, Button, ButtonBase, IconButton, InputAdornment, Skeleton, TextField, Typography } from '@mui/material';
-import { type KeyboardEvent, memo, type RefObject, useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type KeyboardEvent, memo, type RefObject, useEffect, useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useOskField } from './OnScreenKeyboard';
 
 import { errorText } from '../../components/common';
@@ -31,6 +31,7 @@ import { qtyText } from './ticketModel';
 import { categoryColor, displayNumberSx, Kbd, searchKey, useFocusRing } from './ui';
 
 import { productFood } from './productFood';
+import { branchClock, outsideHours } from './saleHours';
 import { useLanguage } from './terminalLanguage';
 
 export const ALL = 'all';
@@ -411,6 +412,7 @@ export function CategoryRail({
  * görünüm ayarları değişince çizilir.
  */
 const ProductGrid = memo(function ProductGrid({
+  timezone,
   loading,
   hasItems,
   items,
@@ -431,6 +433,7 @@ const ProductGrid = memo(function ProductGrid({
   loading: boolean;
   /** Katalogda hiç ürün var mı (boş katalog uyarısı için). */
   hasItems: boolean;
+  timezone?: string;
   items: SaleItem[];
   error: unknown;
   onRetry?(): Promise<void>;
@@ -449,6 +452,21 @@ const ProductGrid = memo(function ProductGrid({
   const ds = useDs();
   const ring = useFocusRing();
   const { t } = useLanguage();
+  const timed = useMemo(() => items.some(item => item.saleWindow), [items]);
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!timed) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = () => {
+      clearTimeout(timer);
+      tick(n => n + 1);
+      timer = setTimeout(refresh, 60000 - Date.now() % 60000);
+    };
+    timer = setTimeout(refresh, 60000 - Date.now() % 60000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', refresh); };
+  }, [timed]);
+  const clock = timed ? branchClock(timezone, new Date()) : null;
   const fallback = ds.line2;
   const [retrying, setRetrying] = useState(false);
   // D1-8: uzun basma (550 ms) ayrıntı penceresini açar; ardından gelen tıklama eklemez.
@@ -510,7 +528,9 @@ const ProductGrid = memo(function ProductGrid({
         // M26: konaklama gecelik fiyatla satılır (miktar tam gece).
         const night = item.saleUnit === 'LODGING';
         const kindText = isSet ? ', menü' : hasOptions ? ', seçenekli' : kg ? ', kilogramla, miktar sorulur' : night ? ', gecelik' : '';
-        const soldOut = !!item.soldOut;
+        const closed = outsideHours(item.saleWindow, clock);
+        const closedLabel = closed ? t('Satış saati dışında', 'Outside sale hours') : '';
+        const soldOut = !!item.soldOut || closed;
         const remaining = item.remaining;
         const lowStock = remaining !== undefined && remaining <= 3;
         const daily = item.dailyRemaining == null ? '' : item.dailyRemaining === 0 ? 'Günlük sınır doldu'
@@ -566,7 +586,7 @@ const ProductGrid = memo(function ProductGrid({
                   : undefined
               }
               disabled={readOnly || soldOut}
-              aria-label={`${item.name}, ${fmtMoney(item.price)}${kg ? ' / kg' : ''}${kindText}${food ? ', ' + food : ''}${daily ? ', ' + daily : ''}${soldOut ? ', tükendi' : item.remaining ? `, ${item.remaining.toLocaleString('tr-TR')} ${kg ? 'kg' : 'adet'} kaldı` : ''}${count ? `, adisyonda ${qtyText(count)}${night ? ' gece' : ''}` : ''}`}
+              aria-label={`${item.name}, ${fmtMoney(item.price)}${kg ? ' / kg' : ''}${kindText}${food ? ', ' + food : ''}${daily ? ', ' + daily : ''}${closed ? ', ' + closedLabel : soldOut ? ', tükendi' : item.remaining ? `, ${item.remaining.toLocaleString('tr-TR')} ${kg ? 'kg' : 'adet'} kaldı` : ''}${count ? `, adisyonda ${qtyText(count)}${night ? ' gece' : ''}` : ''}`}
               aria-haspopup={!readOnly && !soldOut && (isSet || hasOptions || kg) ? 'dialog' : undefined}
               sx={{
                 flex: 1, width: '100%', flexDirection: 'column', alignItems: 'stretch', textAlign: 'left', justifyContent: 'flex-start',
@@ -610,7 +630,7 @@ const ProductGrid = memo(function ProductGrid({
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexWrap: 'wrap', px: 1.375, pt: 0.5 }}>
                 {(soldOut || remaining !== undefined) && (
                   <Typography aria-hidden variant="caption" fontWeight={700} sx={{ color: soldOut ? ds.crit : lowStock ? ds.warn : ds.ink2 }}>
-                    {soldOut ? 'Tükendi' : `${remaining?.toLocaleString('tr-TR')}${kg ? ' kg' : ''} kaldı`}
+                    {closed ? closedLabel : soldOut ? 'Tükendi' : `${remaining?.toLocaleString('tr-TR')}${kg ? ' kg' : ''} kaldı`}
                   </Typography>
                 )}
                 {(isSet || hasOptions) && (
@@ -765,6 +785,7 @@ export function CatalogSearch({
 }
 
 export function CatalogPane({
+  timezone,
   tabs,
   items,
   showImages = true,
@@ -787,6 +808,7 @@ export function CatalogPane({
   ...searchProps
 }: {
   tabs?: React.ReactNode;
+  timezone?: string;
   items: SaleItem[];
   showImages?: boolean;
   allItems: SaleItem[];
@@ -840,6 +862,7 @@ export function CatalogPane({
 
   const body = (
     <ProductGrid
+      timezone={timezone}
       loading={loading}
       hasItems={allItems.length > 0}
       items={shownItems}
