@@ -65,6 +65,7 @@ export interface PaymentScreenProps {
   startSplit?: boolean;
   ticket: Ticket | null;
   methods: MethodState[];
+  methodNotice?: string;
   settings: PaySettings;
   fKeys: ReadonlyMap<string, Method>;
   /** Komut gönderiliyor: düğmeler kilitli. */
@@ -660,7 +661,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
                       )}
                     </Box>
                   ) : (
-                    <Alert severity="warning">Ödeme yöntemi tanımlı değil. Panel › Satış ekranı › Ödeme yöntemleri'nden ekleyin.</Alert>
+                    <Alert severity="warning">{p.methodNotice ?? "Ödeme yöntemi tanımlı değil. Panel › Satış ekranı › Ödeme yöntemleri'nden ekleyin."}</Alert>
                   )}
                 </>
               )}

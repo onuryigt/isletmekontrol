@@ -1,0 +1,77 @@
+import { act, renderHook } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { ApiError } from '../../api/client';
+import type { LiveHub } from './floorHooks';
+import type { PosApi } from './posApi';
+import { OPS_TTL, Snapshots } from './offline/snapshots';
+import { useTerminalOps } from './opsHooks';
+
+const offline = vi.hoisted(() => vi.fn());
+vi.mock('./offline/OfflineContext', () => ({ useOfflineOptional: offline }));
+afterEach(() => { vi.useRealTimers(); offline.mockReset(); });
+
+function terminal() {
+  const snapshots = new Snapshots({ get: async () => null, put: async () => {} } as unknown as ConstructorParameters<typeof Snapshots>[0]);
+  const rt = { snapshots, terminalId: 'terminal', offline: false, policy: { maxMinutes: 60 },
+    notePricing: vi.fn(), restorePricing: vi.fn() };
+  offline.mockReturnValue({ rt });
+  return rt;
+}
+
+it.each([[], ['card']].map(closed => ({ closed })))('aynı oturum 26 saat kesikken yalnız kapalı yöntemler kalır: $closed', async ({ closed }) => {
+  vi.useFakeTimers();
+  const rt = terminal();
+  const ops = vi.fn().mockResolvedValueOnce({ can: { approve: true }, restrictedPaymentMethodIds: closed })
+    .mockRejectedValue(new ApiError(0, 'Kesinti'));
+  const api = { ops } as unknown as PosApi;
+  const live = { subscribe: () => () => {} } as unknown as LiveHub;
+  const { result } = renderHook(() => useTerminalOps(api, live, () => false, 'personel'));
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  expect(result.current.ops?.can.approve).toBe(true);
+  rt.offline = true;
+  await act(async () => { await vi.advanceTimersByTimeAsync(OPS_TTL + 2 * 3600_000); });
+  expect(result.current.ops).toBeNull();
+  expect(result.current.paymentRestrictions).toEqual(closed);
+  expect(ops).toHaveBeenCalledTimes(2);
+});
+
+it('yanıt gecikirken bilinen kısıtı korur, açık ret sonraki geçici hatayla kalkmaz', async () => {
+  terminal();
+  const ops = vi.fn().mockResolvedValueOnce({ can: {}, restrictedPaymentMethodIds: ['kart'] });
+  const api = { ops } as unknown as PosApi;
+  const live = { subscribe: () => () => {} } as unknown as LiveHub;
+  const { result } = renderHook(() => useTerminalOps(api, live, () => false, 'personel'));
+  await act(async () => {});
+  let reject!: (error: ApiError) => void;
+  ops.mockReturnValueOnce(new Promise((_, fail) => { reject = fail; }));
+  await act(async () => { void result.current.refresh(); });
+  expect(result.current.paymentRestrictions).toEqual(['kart']);
+  await act(async () => { reject(new ApiError(403, 'Yetki yok')); });
+  expect(result.current.paymentRestrictions).toBeNull();
+  ops.mockRejectedValueOnce(new ApiError(429, 'Bekleyin'));
+  await act(async () => { await result.current.refresh(); });
+  expect(result.current.paymentRestrictions).toBeNull();
+});
+
+it.each([
+  { code: 'NOT_FOUND', expected: null },
+  { code: undefined, expected: [] },
+])('404 ($code) sonrası kesintide son erişim kararı korunur, güncel yanıtla değişir', async ({ code, expected }) => {
+  terminal();
+  const ops = vi.fn().mockResolvedValueOnce({ can: {}, restrictedPaymentMethodIds: ['kart'] })
+    .mockRejectedValueOnce(new ApiError(404, 'Bulunamadı', code))
+    .mockRejectedValueOnce(new ApiError(0, 'Kesinti'))
+    .mockResolvedValueOnce({ can: {}, restrictedPaymentMethodIds: ['nakit'] });
+  const api = { ops } as unknown as PosApi;
+  const live = { subscribe: () => () => {} } as unknown as LiveHub;
+  const { result } = renderHook(() => useTerminalOps(api, live, () => false, 'personel'));
+  await act(async () => {});
+  expect(result.current.paymentRestrictions).toEqual(['kart']);
+  await act(async () => { await result.current.refresh(); });
+  expect(result.current.paymentRestrictions).toEqual(expected);
+  await act(async () => { await result.current.refresh(); });
+  expect(result.current.paymentRestrictions).toEqual(expected);
+  expect(result.current.ops).toBeNull();
+  await act(async () => { await result.current.refresh(); });
+  expect(result.current.paymentRestrictions).toEqual(['nakit']);
+});

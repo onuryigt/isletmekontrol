@@ -528,6 +528,7 @@ export interface MenuLinkOptions {
 // ---- Panel: ödeme yöntemleri ----
 
 export interface PosPaymentMethodRow extends PaymentMethodFlags {
+  roleIds?: string[];
   receiptConfigured?: boolean;
   system?: boolean;
   id: string;
