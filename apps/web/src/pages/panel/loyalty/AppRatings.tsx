@@ -105,17 +105,19 @@ export function RatingsTab({ businessId, branches = [] }: { businessId: string; 
             })}>
               <Table size="small" aria-label={translate('Değerlendirmeler')}>
                 <TableHead><TableRow>
-                  <TableCell>{translate('Zaman')}</TableCell><TableCell>{translate('Üye')}</TableCell><TableCell>{translate('Puan')}</TableCell><TableCell>{translate('Yorum')}</TableCell><TableCell>{translate('Yanıt')}</TableCell>
+                  <TableCell>{translate('Zaman')}</TableCell><TableCell>{translate('Üye')}</TableCell><TableCell>{translate('Puan')}</TableCell><TableCell>{translate('Yorum')}</TableCell>
                   {paged && <TableCell>{translate('Fiş')}</TableCell>}
                   <TableCell align="right">{translate('İşlem')}</TableCell>
                 </TableRow></TableHead>
                 <TableBody>{rows.map((r) => (
                   <TableRow key={r.id}>
-                    <TableCell>{fmtDateTime(r.createdAt)}<Typography variant="caption" color="text.secondary" component="div">{kindOf(r)}{r.branchName ? ` · ${r.branchName}` : ''}</Typography></TableCell>
+                    <TableCell><Box component="span" sx={{ whiteSpace: { md: 'nowrap' } }}>{fmtDateTime(r.createdAt)}</Box><Typography variant="caption" color="text.secondary" component="div">{kindOf(r)}{r.branchName ? ` · ${r.branchName}` : ''}</Typography></TableCell>
                     <TableCell>{r.memberName}</TableCell>
                     <TableCell><Rating value={r.stars} readOnly size="small" /></TableCell>
-                    <TableCell sx={{ overflowWrap: 'anywhere' }}>{r.comment ?? ''}</TableCell>
-                    <TableCell sx={{ overflowWrap: 'anywhere' }}>{r.reply ?? ''}</TableCell>
+                    <TableCell sx={{ overflowWrap: 'anywhere' }}>
+                      {r.comment ?? ''}
+                      {r.reply && <Typography variant="body2" color="text.secondary" sx={{ mt: r.comment ? 0.5 : 0 }}>{translate('Yanıt: {metin}', { metin: r.reply })}</Typography>}
+                    </TableCell>
                     {paged && <TableCell><Receipt r={r} /></TableCell>}
                     <TableCell align="right"><Button size="small" onClick={() => open(r)}>{r.reply ? translate('Yanıtı değiştir') : translate('Yanıtla')}</Button></TableCell>
                   </TableRow>

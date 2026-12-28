@@ -1440,6 +1440,7 @@ const dict: Dictionary = {
   'yalnız stok bölümlerini alır': 'يتلقى أقسام المخزون فقط',
   'Yalnız yeni ve değişen belgeler': 'المستندات الجديدة والمتغيرة فقط',
   'Yanıt süresi': 'زمن الاستجابة',
+  'Yanıt: {metin}': 'الرد: {metin}',
   'Yanıtı yazın.': 'اكتب الإجابة.',
   'Yapılacak iş': 'المهمة',
   'Yapılacaklar': 'المهام المطلوبة',

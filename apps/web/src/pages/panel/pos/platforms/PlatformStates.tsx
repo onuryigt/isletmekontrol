@@ -64,9 +64,9 @@ export function PlatformStates({ data }: { data: PlatformOverview }) {
   const label = t('Şubelerin yemek platformları');
   const rowName = (r: PlatformRow) => t('{sube}, {platform}', { sube: branchText(r), platform: platformLabel(r.platform) });
   const links = (r: PlatformRow) => (
-    <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ justifyContent: { md: 'flex-end' } }}>
+    <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: { xs: 'wrap', lg: 'nowrap' }, justifyContent: { md: 'flex-end' } }}>
       {data.requestLog && (
-        <Button size="small" sx={{ minHeight: 44 }} component={RouterLink} to={logLink(r)} aria-label={t('{ad}: istek kaydı', { ad: rowName(r) })}>
+        <Button size="small" sx={{ minHeight: 44, whiteSpace: 'nowrap' }} component={RouterLink} to={logLink(r)} aria-label={t('{ad}: istek kaydı', { ad: rowName(r) })}>
           {t('İstek kaydı')}
         </Button>
       )}

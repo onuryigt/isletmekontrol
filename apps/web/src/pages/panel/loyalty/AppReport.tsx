@@ -39,9 +39,11 @@ const GROUPS: { value: Group; label: string }[] = [{ value: 'day', label: tx('G�
 const GROUP_TITLE: Record<Group, string> = { day: tx('Günlük seyir'), week: tx('Haftalık seyir'), month: tx('Aylık seyir') };
 const MAX_DAYS = 366;
 /** Uzun aralıkta liste kısa açılır; toplam satırı yine bütün dönemindir. */
-const SHORT = 31;
+const SHORT = 14;
 
-const change = (cur: number, prev: number) => (prev === 0 ? (cur === 0 ? '±0' : translate('yeni')) : fmtSignedPct(((cur - prev) / prev) * 100, 0));
+const change = (cur: number, prev: number) => (cur === prev ? '±0' : prev === 0 ? translate('yeni') : fmtSignedPct(((cur - prev) / prev) * 100, 0));
+/** Eksi yazılan tutar; sıfırsa işaretsiz. */
+const minus = (kurus: number) => fmtMoney(kurus ? -kurus : 0);
 const netOf = (f: Figures) => (f.inAppSales ?? 0) - (f.inAppRefunds ?? 0);
 
 interface Row extends Figures { key: string; from: string; to: string }
@@ -194,7 +196,7 @@ function OrderSales({ c, p }: { c: Period; p: Period }) {
       <Lines
         rows={[
           { key: 'sales', label: translate('Satış'), value: fmtMoney(c.inAppSales ?? 0) },
-          { key: 'refunds', label: translate('İade'), value: fmtMoney(-(c.inAppRefunds ?? 0)) },
+          { key: 'refunds', label: translate('İade'), value: minus(c.inAppRefunds ?? 0) },
         ]}
         total={{ label: translate('Net satış'), value: fmtMoney(net) }}
       />
@@ -210,7 +212,7 @@ function AppPayments({ v }: { v: Payments }) {
       <Lines
         rows={[
           { key: 'total', label: translate('Ödeme ({n})', { n: fmtNumber(v.count) }), value: fmtMoney(v.total) },
-          { key: 'refund', label: translate('İade ({n})', { n: fmtNumber(v.refunds) }), value: fmtMoney(-v.refundTotal) },
+          { key: 'refund', label: translate('İade ({n})', { n: fmtNumber(v.refunds) }), value: minus(v.refundTotal) },
         ]}
         total={{ label: translate('Net tahsilat'), value: fmtMoney(v.net) }}
       />
