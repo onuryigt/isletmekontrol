@@ -35,8 +35,15 @@ export default {
     await until(() => noPendingLines(page), { message: 'gitmedi' }); await dump('iki aynı'); await sleep(400); await shot('adisyon');
     let lost = 0; const hit = async (route) => { const b = route.request().postDataJSON(); if (b?.customItem && !lost) { lost++; await route.fetch(); return route.abort(); } return route.continue(); };
     await page.route('**/commands', hit); await add('Kayıp', '5', '%20'); await sleep(6000); await page.unroute('**/commands', hit); await waitQueueDrained(page, 40_000).catch((e) => t.log('kuyruk ' + e.message)); await dump('kayıp yanıt ' + lost);
-    const refuse = async (route) => { const b = route.request().postDataJSON(); if (b?.customItem) return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ statusCode: 400, code: 'POS_TAX_RATE_INVALID', message: 'Bu KDV oranı işletmede tanımlı değil.' }) }); return route.continue(); };
-    await page.route('**/commands', refuse); await add('Reddedilen', '7', '%1'); await sleep(1500); t.log('ret: ' + (await page.getByRole('alert').allInnerTexts()).join(' | ')); await shot('ret'); await page.unroute('**/commands', refuse); await dump('ret sonrası');
+    // Ret: gerçek sunucu tanımadığı oranı reddeder; pencere ve yazılanlar kalır, düzeltilince tek satır olur.
+    let spoiled = false; const spoil = async (route) => { const b = route.request().postDataJSON(); if (!b?.customItem || spoiled) return route.continue(); spoiled = true; return route.continue({ postData: JSON.stringify({ ...b, customItem: { ...b.customItem, taxRateBp: 1300 } }) }); };
+    await page.route('**/commands', spoil); await menu('Menü dışı ürün'); const d = page.getByRole('dialog', { name: 'Menü dışı ürün' });
+    await d.getByRole('textbox', { name: 'Ürün adı' }).first().fill('Düzeltilen'); await d.getByRole('textbox', { name: 'KDV dahil fiyat' }).first().fill('7,50'); await d.getByRole('textbox', { name: 'Not' }).first().fill('Not kalır');
+    await d.getByRole('button', { name: '%1', exact: true }).click(); await d.getByRole('button', { name: /^Ekle/ }).click();
+    await visible(d.getByRole('alert'), 10_000, 'ret pencerede görünmedi'); t.log('ret: ' + await d.getByRole('alert').innerText()); await shot('ret');
+    assert.equal(await d.getByRole('textbox', { name: 'Ürün adı' }).first().inputValue(), 'Düzeltilen'); assert.equal(await d.getByRole('textbox', { name: 'KDV dahil fiyat' }).first().inputValue(), '7,50'); assert.equal(await d.getByRole('textbox', { name: 'Not' }).first().inputValue(), 'Not kalır');
+    await d.getByRole('button', { name: '%20', exact: true }).click(); await d.getByRole('button', { name: /^Ekle/ }).click(); await until(async () => !(await d.count()), { message: 'düzeltince kapanmadı' });
+    await page.unroute('**/commands', spoil); await until(() => noPendingLines(page)); await dump('ret sonrası'); assert.equal((await rows()).filter((r) => r.name === 'Düzeltilen' && !r.gone).length, 1);
     await waitConn(page, TEXT.online, 40_000); await waitOfflineReady(page, { requireIdb: false });
     await context.setOffline(true); await waitConn(page, TEXT.offline, 8000);
     await add('Kesinti ürünü', '33,33', '%0', 3); await addItem(page, 'Çay'); await sleep(500); await shot('kesinti');
