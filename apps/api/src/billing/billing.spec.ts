@@ -50,8 +50,9 @@ describe('fiyat', () => {
   });
 
   it('modüller şube başına eklenir; yıllıkta da 10 ay', () => {
-    const q = quote(P, 2, 'YEARLY', ['BONUS', 'SALES']);
-    expect(q.modules).toEqual(['SALES', 'BONUS']);
+    const q = quote(P, 2, 'YEARLY', ['BONUS', 'SALES', 'LOYALTY']);
+    // Satış ve kasa her abonelikte var: ayrı satır ve ücret oluşturmaz.
+    expect(q.modules).toEqual(['BONUS', 'LOYALTY']);
     expect(q.baseMonthlyNetKurus).toBe(158_000);
     expect(q.monthlyNetKurus).toBe(158_000 + 2 * 29_000 + 2 * 19_000);
     expect(q.netKurus).toBe(q.monthlyNetKurus * 10);
@@ -64,7 +65,7 @@ describe('fiyat', () => {
     expect(upgradeNetKurus(P, { ...base, fromModules: ['SALES'], toModules: ['SALES', 'BONUS'], now: new Date('2027-01-16T00:00:00Z') })).toBe(19_000);
     expect(upgradeNetKurus(P, { ...base, fromModules: ['SALES', 'BONUS'], toModules: ['SALES'], now: base.periodStart })).toBe(0);
     // Şube artarken modüller de yeni şube için ücretlenir.
-    expect(upgradeNetKurus(P, { ...base, toBranches: 3, fromModules: ['SALES'], toModules: ['SALES'], now: base.periodStart })).toBe(79_000 + 29_000);
+    expect(upgradeNetKurus(P, { ...base, toBranches: 3, fromModules: ['LOYALTY'], toModules: ['LOYALTY'], now: base.periodStart })).toBe(79_000 + 29_000);
   });
 
   it('438 şubede yıllık Stok eklerken tam yarım kuruşu yukarı yuvarlar', () => {
@@ -84,9 +85,10 @@ describe('fiyat', () => {
     const periodStart = new Date('2027-01-01T00:00:00Z');
     const periodEnd = addPeriod(periodStart, 'MONTHLY');
     const args = { fromBranches: 30, toBranches: 30, period: 'MONTHLY' as const, periodStart, periodEnd, now: periodStart };
-    const expected = quote(P, 30, 'MONTHLY', ['SALES', 'POS']).netKurus - quote(P, 30, 'MONTHLY', ['SALES']).netKurus;
-    expect(upgradeNetKurus(P, { ...args, fromModules: ['SALES', 'SALES'], toModules: ['SALES', 'POS'] })).toBe(expected);
-    expect(upgradeNetKurus(P, { ...args, fromModules: ['SALES'], toModules: ['SALES', 'POS', 'POS'] })).toBe(expected);
+    const expected = quote(P, 30, 'MONTHLY', ['STOCK', 'BONUS']).netKurus - quote(P, 30, 'MONTHLY', ['STOCK']).netKurus;
+    expect(expected).toBe(30 * 19_000);
+    expect(upgradeNetKurus(P, { ...args, fromModules: ['STOCK', 'STOCK'], toModules: ['STOCK', 'BONUS'] })).toBe(expected);
+    expect(upgradeNetKurus(P, { ...args, fromModules: ['STOCK'], toModules: ['STOCK', 'BONUS', 'BONUS'] })).toBe(expected);
   });
 
   it.each([null, false, 0, '', []].map(value => ({ value })))('bozuk fiyat listesi %j için varsayılan bedelle satışa izin vermez', ({ value: modulePricesKurus }) => {
@@ -95,7 +97,7 @@ describe('fiyat', () => {
 
   it('modül fiyatı ortam değişkeniyle tek tek değişir; bilinmeyen modül ve hatalı değer reddedilir', () => {
     const c = pricingFromEnv({ BILLING_PRICING_JSON: '{"modulePricesKurus":{"SALES":34900}}' });
-    expect(c.modulePricesKurus).toEqual({ SALES: 34_900, BONUS: 19_000, POS_HUB: 39_000, FINANCE: 34_000, STOCK: 36_000, API_ACCESS: 19_000, LOYALTY: 29_000, AI: 24_000, POS: 49_000 });
+    expect(c.modulePricesKurus).toEqual({ SALES: 34_900, BONUS: 19_000, POS_HUB: 39_000, FINANCE: 34_000, STOCK: 36_000, API_ACCESS: 19_000, LOYALTY: 29_000, AI: 24_000, POS: 0, QR: 19_000, CHANNELS: 19_000, RESERVATION: 19_000 });
     expect(() => pricingFromEnv({ BILLING_PRICING_JSON: '{"modulePricesKurus":{"STOK":1}}' })).toThrow(/bilinmeyen modül/);
     expect(() => pricingFromEnv({ BILLING_PRICING_JSON: '{"modulePricesKurus":{"SALES":-5}}' })).toThrow();
   });

@@ -15,9 +15,9 @@ it.each([...MODULE_KEYS, ...MARKET_INTEGRATIONS.map(it => it.key)])('catalog che
 });
 
 it('quotes the complete license chain without connecting, charging or treating pilot checks as live tests', () => {
-  const total = quote(DEFAULT_PRICING, 30, 'YEARLY', ['POS', 'SALES']).totalKurus;
+  const total = quote(DEFAULT_PRICING, 30, 'YEARLY', ['POS', 'SALES', 'CHANNELS']).totalKurus;
   const content = JSON.stringify({ branches: 30, period: 'YEARLY', expectedTotalKurus: total });
-  const result = runProductChecks('GETIR', [...files, { name: 'zincir.test.json', content }], { ...tariff, closed: ['SALES'] });
+  const result = runProductChecks('GETIR', [...files, { name: 'zincir.test.json', content }], { ...tariff, closed: ['CHANNELS'] });
   expect(result.ok).toBe(true);
   expect(result.lines.map(l => l.code)).toEqual(expect.arrayContaining(['SALE_CLOSED', 'UNVERIFIED', 'TOTAL_MATCH']));
   expect(result.lines.some(l => l.message.includes(String(total)))).toBe(true);

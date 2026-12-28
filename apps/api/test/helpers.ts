@@ -139,7 +139,7 @@ export async function signup(
   app: INestApplication,
   businessName = 'Deneme Kafe',
   phone = uniquePhone(),
-  opts: { verified?: boolean; branchName?: string | null; salesModule?: boolean } = {},
+  opts: { verified?: boolean; branchName?: string | null; salesModule?: boolean; addons?: boolean } = {},
 ): Promise<SignedUp> {
   const email = uniqueEmail('sahip');
   // Testler ilk şubeyi "Merkez" diye anar. null verilirse şube adı gönderilmez
@@ -160,6 +160,9 @@ export async function signup(
       .send({ enabled: true })
       .expect(200);
   }
+  // Satış ekranının ek modülleri yeni hesapta kapalı gelir; QR, platform ve
+  // rezervasyon denemeleri için burada açılır (`addons: false` kapalı bırakır).
+  if (opts.salesModule !== false && opts.addons !== false) await openAddons(res.body.account.id);
   return {
     token: res.body.accessToken,
     accountId: res.body.account.id,
@@ -168,6 +171,18 @@ export async function signup(
     userId: res.body.user.id,
     email,
   };
+}
+
+async function openAddons(accountId: string) {
+  const db = new Client({ connectionString: testEnv().ownerUrl });
+  await db.connect();
+  try {
+    await db.query(`INSERT INTO account_modules (id, account_id, module, enabled, updated_at)
+      SELECT gen_random_uuid(), $1::uuid, m, true, now() FROM unnest(ARRAY['QR','CHANNELS','RESERVATION']) m
+      ON CONFLICT DO NOTHING`, [accountId]);
+  } finally {
+    await db.end();
+  }
 }
 
 /**
