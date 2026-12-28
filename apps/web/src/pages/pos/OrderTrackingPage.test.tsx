@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { OrderTrackingPage } from './OrderTrackingPage';
@@ -9,7 +9,7 @@ const open = (value = token) => render(<MemoryRouter initialEntries={['/siparis-
 
 it('kişisel bilgiler olmadan izler, tamamlanınca sorguları keser', async () => {
   vi.useFakeTimers();
-  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ status: 'PREPARING', name: 'Özel bilgi' }))
+  const fetch = vi.fn().mockResolvedValueOnce(new Response(null, { status: 404 })).mockResolvedValueOnce(Response.json({ status: 'PREPARING', name: 'Özel bilgi' }))
     .mockResolvedValueOnce(Response.json({ status: 'COMPLETED' }));
   vi.stubGlobal('fetch', fetch);
   open();
@@ -19,7 +19,7 @@ it('kişisel bilgiler olmadan izler, tamamlanınca sorguları keser', async () =
   expect(screen.queryByText('Özel bilgi')).toBeNull();
   await act(async () => { await vi.advanceTimersByTimeAsync(60000); });
   expect(screen.getByText('Siparişiniz tamamlandı')).toBeVisible();
-  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/pos/qr/receipt', '/api/pos/qr/receipt-status', '/api/pos/qr/receipt-status']);
 });
 
 it('bozuk bağlantıda sunucuya istek göndermez', () => {
@@ -34,4 +34,96 @@ it('süresi dolan bağlantıda yalnız genel bir uyarı gösterir', async () => 
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 404 })));
   open();
   expect(await screen.findByRole('alert')).toHaveTextContent('süresi dolmuş');
+});
+
+const bill = {
+  fiscal: false, status: 'PAID', business: { name: 'Kıyı', phone: 'gizli' }, branchName: 'Merkez',
+  ticketNumber: 42, tableName: 'Teras 1', timezone: 'Europe/Istanbul', currency: 'TRY',
+  openedAt: '2026-01-01T10:00:00Z', closedAt: '2026-01-01T11:00:00Z', footer: 'Teşekkürler',
+  customerName: 'gizli', staffName: 'gizli', wifi: [{ password: 'gizli' }],
+  lines: [
+    { name: 'Tatlı', quantity: 0.25, unit: 'kg', unitPrice: 40000, total: 10000, discount: 1000,
+      detail: [{ name: 'Fıstıklı', kind: 'OPTION' }], note: 'gizli' },
+    { name: 'Çay', quantity: 1, unitPrice: 1000, total: 1000, treat: true, detail: [] },
+  ],
+  subtotal: 11000, discountTotal: 1000, treatTotal: 1000, serviceCharge: 900, total: 9900,
+  taxes: [{ rateBp: 1000, base: 9000, tax: 900 }], payments: [{ name: 'Nakit', amount: 9900 }],
+  paidTotal: 9900, refundedTotal: 0,
+};
+it('ödenen fişi kişisel alanlar olmadan açar, iade için yeniler ve kodsuz yazdırır', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json(bill))
+    .mockResolvedValueOnce(Response.json({ ...bill, refundedTotal: 1500 }));
+  vi.stubGlobal('fetch', fetch);
+  const url = location.href;
+  history.replaceState(null, '', '/siparis-takip#' + token);
+  const print = vi.fn(() => expect(location.hash).toBe(''));
+  vi.stubGlobal('print', print);
+  try {
+    open();
+    expect(await screen.findByText('Mali değeri yoktur')).toBeVisible();
+    expect(fetch).toHaveBeenCalledWith('/api/pos/qr/receipt', expect.objectContaining({
+      method: 'POST', credentials: 'omit', cache: 'no-store', body: JSON.stringify({ token }),
+    }));
+    expect(document.body).not.toHaveTextContent(/gizli|İade edilen/);
+    expect(document.body).toHaveTextContent(/0,25 kg × .*Fıstıklı/);
+    expect(document.body).toHaveTextContent(/İkram.*KDV %10.*Nakit/);
+    fireEvent.click(screen.getByText('Yazdır / PDF kaydet'));
+    expect(print).toHaveBeenCalledOnce();
+    expect(location.hash).toBe('#' + token);
+    fireEvent.click(screen.getByText('Fişi yenile'));
+    expect((await screen.findByText('İade edilen')).parentElement).toHaveTextContent(/15[,.]00/);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  } finally { history.replaceState(null, '', url); }
+});
+
+it.each([Response.json({}, { status: 500 }), Response.json({ ...bill, fiscal: true }),
+  Response.json({ ...bill, total: 1.1 })])('hatalı yanıtta takibe geçmez, tekrar fiş ister', async response => {
+  const fetch = vi.fn().mockResolvedValueOnce(response).mockResolvedValueOnce(Response.json(bill));
+  vi.stubGlobal('fetch', fetch);
+  open();
+  fireEvent.click(await screen.findByText('Yenile'));
+  expect(await screen.findByText('Kıyı')).toBeVisible();
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/pos/qr/receipt', '/api/pos/qr/receipt']);
+});
+
+it('açık fişi günceller, geçersizleşince eski tutarı kaldırır ve takibe düşmez', async () => {
+  vi.useFakeTimers();
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ ...bill, status: 'OPEN', closedAt: null }))
+    .mockResolvedValueOnce(new Response(null, { status: 404 }));
+  vi.stubGlobal('fetch', fetch);
+  open();
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  expect(screen.getByText(/Hesap açık/)).toBeVisible();
+  await act(async () => { await vi.advanceTimersByTimeAsync(45000); });
+  expect(screen.queryByText('Kıyı')).toBeNull();
+  expect(screen.getByRole('alert')).toHaveTextContent('geçersiz');
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it('ödenmiş fişte sorguyu keser ve sadece istendiğinde sipariş takibini açar', async () => {
+  vi.useFakeTimers();
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json(bill))
+    .mockResolvedValueOnce(Response.json({ status: 'PREPARING' }));
+  vi.stubGlobal('fetch', fetch);
+  open();
+  await act(async () => { await vi.advanceTimersByTimeAsync(45000); });
+  expect(fetch).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByText('Sipariş takibi'));
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  expect(screen.getByText('Siparişiniz hazırlanıyor')).toBeVisible();
+  expect(screen.getByText('Kıyı')).toBeVisible();
+  fireEvent.click(screen.getByText('Takibi gizle'));
+  await act(async () => { await vi.advanceTimersByTimeAsync(45000); });
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it('zaman aşımında izleme uç noktasını denemez', async () => {
+  vi.useFakeTimers();
+  const fetch = vi.fn((_, { signal }) => new Promise((_, reject) =>
+    signal.addEventListener('abort', () => reject(signal.reason))));
+  vi.stubGlobal('fetch', fetch);
+  open();
+  await act(async () => { await vi.advanceTimersByTimeAsync(12001); });
+  expect(screen.getByRole('alert')).toHaveTextContent('güncellenemedi');
+  expect(fetch).toHaveBeenCalledOnce();
 });
