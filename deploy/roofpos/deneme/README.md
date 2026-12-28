@@ -174,9 +174,9 @@ Yazılan metni herkes görür. `--baslik-en` ve `--metin-en` verilmezse İngiliz
 
 - **Test sitesine bağlı değildir.** Üç imaj (`roofpos-deneme-api`, `-web`, `-migrate`) burada, `git archive` ile alınan kopyadan derlenir.
   Test sitesinin güncelleyicisine, imajlarına ve `/opt/isletmekontrol` klasörüne bakılmaz. Test sitesi bozuksa yalnız not yazılır.
-- **Derleme sınırı.** İmajlar tek tek, 2304 MB bellek sınırıyla, düşük işlemci ve disk önceliğiyle derlenir. Eski BuildKit sürümleri
+- **Derleme sınırı.** İmajlar tek tek, 2944 MB bellek sınırıyla, düşük işlemci ve disk önceliğiyle derlenir. Eski BuildKit sürümleri
   `--memory` seçeneğini sessizce yok saydığı için sürüme güvenilmez: küçük bir derlemenin içinden sınır okunur, uygulanmıyorsa durulur.
-- **Bellek ve disk.** Her derlemeden önce 3204 MB boş bellek aranır. Derleme sırasında boş bellek 600 MB'ın, boş disk 2000 MB'ın altına inerse ya da takas 1 GB artarsa
+- **Bellek ve disk.** Her derlemeden önce 3844 MB boş bellek aranır. Derleme sırasında boş bellek 600 MB'ın, boş disk 2000 MB'ın altına inerse ya da takas 1 GB artarsa
   derleme bırakılır. Çalışan denemenin üst sınırı 1120 MB, örnek işletme dolarken 2048 MB. Bellek biterse çekirdek önce denemeyi kapatır.
 - **Yayınlar.** Kasa ya da test sitesi yayını sürüyorsa beklenir; derleme sırasında başlarsa derleme bırakılır, o bitince sürer.
 - **Temizlik.** Yalnız denemenin kendi izini taşıyan ara katmanlar ve eski sürümler silinir. `node`, `caddy`, `postgres` imajları yalnız sunucuda yoksa
