@@ -140,3 +140,26 @@ it('yeniden veri çekmeden sunucu saatiyle geri sayar ve şube saatini korur', (
     else localStorage.setItem('ik.pos.language', language);
   }
 });
+
+it('salon planında rezervasyon bilgisi tek oturtma hedefidir, masa açma ayrı kalır', () => {
+  choosePlan();
+  const startsAt = '2026-12-28T15:00:00Z';
+  const reservation = { id: 'r', name: 'Özel İsim', partySize: 3, startsAt, minutesUntil: 25, late: false };
+  const onSeat = vi.fn(), onTable = vi.fn();
+  const reserved = { ...table, reservation };
+  render(<FloorScreen floor={{ areas: [{ ...area, tables: [reserved] }], quickTickets: [], settingsVersion: '1', serverNow: startsAt }}
+    timeZone="Europe/Istanbul" now={() => Date.parse(startsAt) - 25 * 60000}
+    loading={false} error={null} settings={DEFAULT_SETTINGS} membershipId="server"
+    onRetry={vi.fn()} onSeat={onSeat} onTable={onTable} onTicket={vi.fn()} onClean={vi.fn()} />);
+  const seat = screen.getByRole('button', { name: 'Teras 4 · Misafiri oturt' });
+  expect(within(seat).getByText(/18:00 · 3 kişi/)).toBeVisible();
+  expect(seat).toHaveTextContent('25 dk kaldı');
+  const open = screen.getByRole('button', { name: /Teras 4, Boş.*Rezervasyon/ });
+  expect(open).not.toHaveTextContent('25 dk kaldı');
+  fireEvent.click(seat);
+  expect(onSeat).toHaveBeenCalledWith(reserved);
+  expect(onTable).not.toHaveBeenCalled();
+  fireEvent.click(open);
+  expect(onTable).toHaveBeenCalledTimes(1);
+  expect(onSeat).toHaveBeenCalledTimes(1);
+});

@@ -533,3 +533,69 @@ it('hesap değişince süzgeç için tutulan liste gösterilmez', async () => {
   expect(screen.queryByText(/Acil · 11 dk/)).toBeNull();
   expect(screen.getByText('Yükleniyor…')).toBeVisible();
 });
+
+describe('Platform hazırlama süresi', () => {
+  const config = { ...board, platforms: [{ platform: 'GETIR', state: 'OPEN', minutes: 10 }], prepMinutes: [10, 25] };
+  async function start() {
+    fireEvent.click(await screen.findByText('Sipariş kanalları'));
+    fireEvent.click(screen.getByRole('button', { name: /Getir.*Hazırlama süresi.*10 dk/ }));
+    return within(screen.getByRole('dialog', { name: /Getir/ }));
+  }
+
+  const unsupported: object[] = [
+    { ...config, canManage: false }, board, { ...config, prepMinutes: [] },
+    { ...config, platforms: [{ platform: 'GETIR', state: 'OPEN' }] },
+  ];
+  it.each(unsupported)('yetki veya sunucu desteği yoksa süre değiştirilmez %#', async data => {
+    const { api } = setup(undefined, data);
+    render(<DeliveryScreen {...props} api={api} />);
+    fireEvent.click(await screen.findByText('Sipariş kanalları'));
+    expect(screen.queryByRole('button', { name: /Getir.*Hazırlama süresi/ })).toBeNull();
+  });
+
+  it.each([false, true])('yalnız sunucudaki seçeneklerle, bir kez kaydeder ve panodan doğrular (yanıt kaybı %s)', async lost => {
+    const data = structuredClone(config);
+    const { api, post } = setup(undefined, data);
+    post.mockImplementation(async (path: string) => {
+      if (path !== '/prep-time') return {};
+      data.platforms = [{ ...data.platforms[0], minutes: 25 }];
+      if (lost) throw new Error('Bağlantı kesildi');
+      return { ok: true };
+    });
+    render(<DeliveryScreen {...props} api={api} />);
+    const d = await start();
+    const save = d.getByRole('button', { name: 'Kaydet' });
+    expect(save).toBeDisabled();
+    expect(d.queryByText('20 dk')).toBeNull();
+    fireEvent.click(d.getByText('25 dk'));
+    expect(post.mock.calls.filter(([path]) => path !== '/push')).toEqual([]);
+    await act(async () => { fireEvent.click(save); fireEvent.click(save); });
+    expect(post.mock.calls.filter(([path]) => path !== '/push')).toEqual([['/prep-time', { platform: 'GETIR', minutes: 25 }]]);
+    expect(await screen.findByRole('button', { name: /Getir.*Hazırlama süresi.*25 dk/ })).toBeVisible();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('vazgeçince süre ve kanal aynı kalır, kurye bağlantısında süre çıkmaz', async () => {
+    const { api, post } = setup(undefined, { ...config, labels: { GETIR: 'Getir', MAXIJETT: 'MaxiJett' },
+      platforms: [...config.platforms, { platform: 'MAXIJETT', state: 'OPEN', minutes: 10 }] });
+    render(<DeliveryScreen {...props} api={api} />);
+    const d = await start();
+    fireEvent.click(d.getByText('25 dk'));
+    fireEvent.click(d.getByText('Vazgeç'));
+    expect(screen.queryByRole('button', { name: /MaxiJett.*Hazırlama süresi/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /Getir.*Hazırlama süresi.*10 dk/ })).toBeVisible();
+    expect(post.mock.calls.filter(([path]) => path !== '/push')).toEqual([]);
+  });
+
+  it('pano eski süreyi döndürürse başarı göstermez ve otomatik tekrar etmez', async () => {
+    const { api, post } = setup(undefined, config);
+    render(<DeliveryScreen {...props} api={api} />);
+    const d = await start();
+    fireEvent.click(d.getByText('25 dk'));
+    fireEvent.click(d.getByText('Kaydet'));
+    expect(await d.findByRole('alert')).toBeVisible();
+    expect(post.mock.calls.filter(([path]) => path !== '/push')).toHaveLength(1);
+    fireEvent.click(d.getByText('Vazgeç'));
+    expect(screen.getByRole('button', { name: /Getir.*Hazırlama süresi.*10 dk/ })).toBeVisible();
+  });
+});

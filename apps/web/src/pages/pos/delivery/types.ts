@@ -69,7 +69,7 @@ export interface Board {
   bridgePlatforms?: string[];
   demoSettings?: { simulateCalls: boolean };
   labels: Record<string, string>; counts: Record<string, number>; orders: Order[]; couriers: Shift[]; staff: Staff[];
-  platforms: { platform: string; state: string }[]; urgent: string[]; branch: Branch; timezone: string; canManage: boolean;
+  platforms: { platform: string; state: string; minutes?: number }[]; prepMinutes?: number[]; urgent: string[]; branch: Branch; timezone: string; canManage: boolean;
   closing?: { cashFromCouriers: number; payments: { paymentChannel: string; total: number }[] };
   reportRange?: { from: string; to: string };
   channels?: { channel: string; count: number; shareBp: number; gross: number; commission: number | null; net: number | null; commissionMissing?: number; profit: number | null; acceptSeconds: number | null; rejected: number; cancelled: number; cancelBp: number; reasons: Record<string, number> }[];
