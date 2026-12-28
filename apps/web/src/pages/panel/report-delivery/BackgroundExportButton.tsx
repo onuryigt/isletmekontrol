@@ -10,20 +10,20 @@ import { Link as RouterLink } from 'react-router-dom';
 
 import { errorText } from '../../../components/common';
 import { useAccountMutation } from '../../../lib/queries';
-import { REPORT_DELIVERY_PATH, REPORT_FILES_KEY } from '../../../lib/reportDelivery';
+import { REPORT_DELIVERY_PATH, REPORT_FILES_KEY, type ReportFormat } from '../../../lib/reportDelivery';
 import { t } from '../../../i18n';
 
-export function BackgroundExportButton({ slug, qs, disabled }: { slug: string; qs: string; disabled?: boolean }) {
+export function BackgroundExportButton({ slug, qs, formats, disabled }: { slug: string; qs: string; formats?: ReportFormat[]; disabled?: boolean }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [done, setDone] = useState<{ ok: boolean; text: string } | null>(null);
   const create = useAccountMutation(
-    (api, format: 'xlsx' | 'csv') => {
+    (api, format: ReportFormat) => {
       const params = Object.fromEntries([...new URLSearchParams(qs).entries()].filter(([k]) => k !== 'limit' && k !== 'offset'));
       return api.post('/report-files', { slug, format, params });
     },
     [REPORT_FILES_KEY],
   );
-  const run = (format: 'xlsx' | 'csv') => {
+  const run = (format: ReportFormat) => {
     setAnchor(null);
     create.mutate(format, {
       onSuccess: () => setDone({ ok: true, text: t('Dosya sıraya alındı. Hazır olunca Rapor dosyaları sayfasından indirebilirsiniz.') }),
@@ -45,6 +45,7 @@ export function BackgroundExportButton({ slug, qs, disabled }: { slug: string; q
       <Menu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)}>
         <MenuItem onClick={() => run('xlsx')}>{t('Excel dosyası hazırla')}</MenuItem>
         <MenuItem onClick={() => run('csv')}>{t('CSV dosyası hazırla')}</MenuItem>
+        {formats?.includes('pdf') && <MenuItem onClick={() => run('pdf')}>{t('PDF dosyası hazırla')}</MenuItem>}
       </Menu>
       <Snackbar open={!!done} autoHideDuration={8000} onClose={() => setDone(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}>
         <Alert

@@ -471,6 +471,7 @@ export const NAV_GROUPS: NavGroup[] = [
       // k-merkez: bütün şubelerin günlük özeti.
       { to: '/panel/raporlar/franchise-gunluk', label: 'Franchise günlük raporu', icon: <QueryStatsIcon />, permission: 'SALES_VIEW', models: WITH_BRANCHES, desc: 'Bütün şubelerin günlük özeti ve uyarılar', keywords: 'şube günlük özet genel merkez uyarı geçen hafta', section: 'Satış' },
       { to: '/panel/raporlar/dosyalar', label: 'Rapor dosyaları ve abonelikler', icon: <DownloadForOfflineIcon />, permission: 'SALES_VIEW', keywords: 'arka plan dışa aktarma excel csv indir e-posta abonelik özet gönderim', section: 'Satış' },
+      { to: '/panel/raporlar/gelen', label: 'Bana gelen raporlar', icon: <DownloadForOfflineIcon />, anyOf: ['SALES_VIEW', 'STOCK_VIEW'], keywords: 'e-posta abonelik dosya indir stok özeti', section: 'Satış' },
       { to: '/panel/calisma-saatleri', label: 'Çalışma saatleri', icon: <AvTimerIcon />, permission: 'REPORT_VIEW', section: 'Çalışan' },
       { to: '/panel/puantaj', label: 'Puantaj', icon: <TableIcon />, permission: 'REPORT_VIEW', section: 'Çalışan' },
       { to: '/panel/ik-karnesi', label: 'İK karnesi', icon: <GradingIcon />, permission: 'REPORT_VIEW', section: 'Çalışan' },

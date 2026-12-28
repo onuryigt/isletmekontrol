@@ -103,6 +103,7 @@ const SalesReportsHub = lazy(() => import('./pages/panel/sales-reports/SalesRepo
 const SalesReportPage = lazy(() => import('./pages/panel/sales-reports/SalesReportPage').then((m) => ({ default: m.SalesReportPage })));
 // rapor3: arka plan rapor dosyaları ve e-posta abonelikleri.
 const ReportDeliveryPage = lazy(() => import('./pages/panel/report-delivery/ReportDeliveryPage').then((m) => ({ default: m.ReportDeliveryPage })));
+const ReceivedReportsPage = lazy(() => import('./pages/panel/report-delivery/DeliveryFiles').then((m) => ({ default: m.ReceivedReportsPage })));
 const ReportGroupsPage = lazy(() => import('./pages/panel/sales-reports/ReportGroupsPage').then((m) => ({ default: m.ReportGroupsPage })));
 const DayRulePage = lazy(() => import('./pages/panel/sales-reports/DayRulePage').then((m) => ({ default: m.DayRulePage })));
 const SalesSourcesPage = lazy(() => import('./pages/panel/SalesSourcesPage').then((m) => ({ default: m.SalesSourcesPage })));
@@ -633,6 +634,7 @@ export function AppRoutes() {
           <Route path="egitim/:id" element={<RequireAnyPermission anyOf={['PERSONNEL_MANAGE', 'PERSONNEL_VIEW']}><TrainingCoursePage /></RequireAnyPermission>} />
           <Route path="raporlar" element={<RequirePermission permission="REPORT_VIEW"><ReportsPage /></RequirePermission>} />
           <Route path="raporlar/dosyalar" element={<ReportDeliveryRoute />} />
+          <Route path="raporlar/gelen" element={<ReceivedReportsPage />} />
           <Route path="raporlar/franchise-gunluk" element={<RequirePermission permission="SALES_VIEW"><FranchiseDailyPage /></RequirePermission>} />
           <Route path="satislar" element={<RequirePermission permission="SALES_VIEW"><SalesPage /></RequirePermission>} />
           <Route path="fisler" element={<RequirePermission permission="SALES_VIEW"><ReceiptsPage /></RequirePermission>} />

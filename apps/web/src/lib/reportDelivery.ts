@@ -5,11 +5,14 @@
 import { useQuery } from '@tanstack/react-query';
 
 import { useSession } from './session';
-import { currentLocale, tx } from '../i18n';
+import { currentLocale, t, tx } from '../i18n';
 
 export const REPORT_DELIVERY_PATH = '/panel/raporlar/dosyalar';
 export const REPORT_FILES_KEY = 'report-files';
 export const REPORT_SUBS_KEY = 'report-subscriptions';
+
+export type ReportFormat = 'csv' | 'xlsx' | 'pdf';
+export const FORMAT_LABEL: Record<ReportFormat, string> = { xlsx: tx('Excel'), csv: tx('CSV'), pdf: tx('PDF') };
 
 export type ReportFileStatus = 'PENDING' | 'RUNNING' | 'READY' | 'FAILED';
 
@@ -17,7 +20,7 @@ export interface ReportFile {
   id: string;
   slug: string;
   title: string;
-  format: 'csv' | 'xlsx';
+  format: ReportFormat;
   params: Record<string, string>;
   status: ReportFileStatus;
   fileName: string | null;
@@ -41,6 +44,8 @@ export interface ReportFileCatalogEntry {
   slug: string;
   title: string;
   group: string;
+  /** Hazırlanabilen dosya türleri; eski sunucuda yok (PDF yapılamaz). */
+  exportFormats?: ReportFormat[];
 }
 
 export const FILE_STATUS: Record<ReportFileStatus, { label: string; color: 'default' | 'info' | 'success' | 'error' }> = {
@@ -96,7 +101,15 @@ export function useNotifiedFile(id: string | null) {
 // Abonelikler
 // ---------------------------------------------------------------------------
 
-export type Frequency = 'DAILY' | 'WEEKLY';
+export type Frequency = 'DAILY' | 'WEEKLY' | 'MONTHLY';
+
+/** Aboneliğe eklenen satış raporu; dönemi abonelik, şubeyi aboneliğin kapsamı belirler. */
+export interface SubscriptionReport {
+  slug: string;
+  title: string;
+  format: ReportFormat;
+  params: Record<string, string>;
+}
 
 export interface ReportSubscription {
   id: string;
@@ -104,6 +117,9 @@ export interface ReportSubscription {
   sections: string[];
   frequency: Frequency;
   weekday: number | null;
+  /** `monthDay` ve `report` eski sunucuda gelmez. */
+  monthDay?: number | null;
+  report?: SubscriptionReport | null;
   sendHour: number;
   timeZone: string;
   scheduleLabel: string;
@@ -127,6 +143,11 @@ export interface SubscriptionCatalog {
   weekdays: { value: number; label: string }[];
   defaultTimeZone: string;
   maxRecipients: number;
+  /** Eklenebilecek satış raporları. Yoksa sunucu eskidir: aylık gönderim, rapor ve gönderilen dosyalar gösterilmez. */
+  reports?: { slug: string; title: string; group: string; description: string; filters: string[] }[];
+  reportFormats?: ReportFormat[];
+  fileTtlDays?: number;
+  mailEnabled?: boolean;
 }
 
 export interface RecipientOption {
@@ -136,6 +157,7 @@ export interface RecipientOption {
   email: string;
   role: string;
   canSeeSales: boolean;
+  canSeeStock?: boolean;
 }
 
 export interface DigestPreview {
@@ -148,6 +170,30 @@ export interface DigestPreview {
   attachment?: { filename: string; bytes: number } | null;
   /** u-rapor-satis (28): "Satış grafiği" bölümü seçiliyse e-postaya eklenen SVG grafik. */
   chart?: { filename: string; bytes: number; svg: string } | null;
+  /** Önizleyenin göremediği, bu yüzden yazılmayan bölümler. */
+  hiddenSections?: string[];
+  report?: { title: string; filename: string | null; bytes: number | null; rows: number | null; attached: boolean; error: string | null } | null;
+}
+
+/** E-postayla gönderilmiş dosya; `downloadable` kişinin bugünkü yetkisidir. */
+export interface DeliveryFile {
+  id: string;
+  fileName: string;
+  mime: string;
+  sizeBytes: number;
+  expiresAt: string;
+  downloadable: boolean;
+}
+
+export interface ReceivedReport {
+  id: string;
+  name: string;
+  subject: string;
+  isTest: boolean;
+  createdAt: string;
+  periodFrom: string | null;
+  periodTo: string | null;
+  files: DeliveryFile[];
 }
 
 export interface Delivery {
@@ -161,6 +207,9 @@ export interface Delivery {
   isTest: boolean;
   periodFrom: string | null;
   periodTo: string | null;
+  /** Sunucu gönderirken kapandı; e-posta gitmiş olabilir. */
+  uncertain?: boolean;
+  files?: DeliveryFile[];
 }
 
 export const DELIVERY_STATUS: Record<Delivery['status'], { label: string; color: 'success' | 'error' | 'warning' }> = {
@@ -181,6 +230,7 @@ export interface SubscriptionDraft {
   sections: string[];
   frequency: Frequency;
   weekday: number | null;
+  monthDay: number | null;
   sendHour: number;
   timeZone?: string;
   businessId: string | null;
@@ -190,6 +240,7 @@ export interface SubscriptionDraft {
   active: boolean;
   /** E-postaya özetin XLSX eki (s-rapor). */
   attachXlsx?: boolean;
+  report: Omit<SubscriptionReport, 'title'> | null;
 }
 
 function useAccountGet<T>(name: string, path: string | null) {
@@ -202,6 +253,28 @@ export const useSubscriptionCatalog = () => useAccountGet<SubscriptionCatalog>('
 export const useRecipientOptions = () => useAccountGet<RecipientOption[]>('report-subscriptions-recipients', '/report-subscriptions/recipients');
 export const useSubscriptionPreview = (id: string) => useAccountGet<DigestPreview>('report-subscription-preview', `/report-subscriptions/${id}/preview`);
 export const useDeliveries =(id: string | null) => useAccountGet<Delivery[]>(REPORT_SUBS_KEY, id ? `/report-subscriptions/${id}/deliveries` : null);
+
+export const useReceivedReports = (enabled = true) => useAccountGet<{ ttlDays: number; items: ReceivedReport[] }>('report-deliveries-received', enabled ? '/report-deliveries/received' : null);
+
+/** Dönemi abonelik, şubeyi aboneliğin kapsamı belirler; sayfa ve ekran durumu rapora ait değildir. */
+const NOT_SAVED = ['from', 'to', 'from2', 'to2', 'day', 'day2', 'days', 'bos', 'limit', 'offset', 'businessId', 'branchId'];
+
+/** Rapor sayfasının adresinden abonelikte saklanacak süzgeçler. */
+export function savedReportParams(slug: string, params: Record<string, string>): Record<string, string> {
+  // Personel tablosunun sütunları sıra numarasıdır; dönem değişince başka kategoriyi gösterir.
+  const drop = slug === 'staff-matrix' ? [...NOT_SAVED, 'columns'] : NOT_SAVED;
+  return Object.fromEntries(Object.entries(params).filter(([k, v]) => v && !drop.includes(k)));
+}
+
+/** Sunucunun `scheduleLabel` yazısı hep Türkçedir; ekran dilinde burada kurulur. */
+export function scheduleText(s: Pick<ReportSubscription, 'frequency' | 'weekday' | 'monthDay' | 'sendHour' | 'scheduleLabel'>): string {
+  const saat = `${String(s.sendHour).padStart(2, '0')}:00`;
+  if (s.frequency === 'DAILY') return t('Her gün {saat}', { saat });
+  // 5 Ocak 2026 pazartesidir.
+  if (s.frequency === 'WEEKLY' && s.weekday) return t('Her {gun} {saat}', { gun: new Date(Date.UTC(2026, 0, 4 + s.weekday)).toLocaleDateString(currentLocale(), { weekday: 'long', timeZone: 'UTC' }), saat });
+  if (s.frequency === 'MONTHLY' && s.monthDay) return s.monthDay >= 31 ? t('Her ayın son günü {saat}', { saat }) : t('Her ayın {gun}. günü {saat}', { gun: s.monthDay, saat });
+  return s.scheduleLabel;
+}
 
 const EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 

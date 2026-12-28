@@ -160,6 +160,7 @@ export const NAV_DESCRIPTIONS: Record<string, string> = {
 
   // Raporlar
   '/panel/raporlar': 'Bütün raporlar tek sayfada; dönem karşılaştırması',
+  '/panel/raporlar/gelen': 'Size e-postayla gönderilen rapor dosyalarını indirin',
   '/panel/calisma-saatleri': 'Personel çalışma saatleri raporu',
   '/panel/puantaj': 'Aylık puantaj cetveli',
   '/panel/ik-karnesi': 'Devamsızlık, gecikme ve fazla mesai karnesi',
