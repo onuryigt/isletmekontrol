@@ -8,6 +8,7 @@ import { sumDepartments } from '../../lib/departments';
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAccess, reply, signedInRoutes, staffAccess } from '../../test/fakeApi';
 import '../../test/gunOrtasi';
 import { renderApp } from '../../test/render';
+import { editedTimes } from './AttendancePanelPage';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
 const KITCHEN = 'aaaaaaaa-0000-4000-8000-000000000001';
@@ -180,7 +181,25 @@ describe('yönetici düzeltmesi yalnız değişen saati gönderir', () => {
   it('yalnız giriş', async () => expect(await edit([[IN, '09:30']])).toEqual({ clockInAt: at(28, 9, 30), reason }));
   it('yalnız çıkış', async () => expect(await edit([[OUT, '19:00']])).toEqual({ clockOutAt: at(28, 19, 0), reason }));
   it('çıkışı silmek null gönderir', async () => expect(await edit([[OUT, '']])).toEqual({ clockOutAt: null, reason }));
-  it('gün değişince ikisi de gider', async () => expect(await edit([[DAY, '2026-12-27']])).toEqual({ clockInAt: at(27, 10, 1), clockOutAt: at(27, 18, 21), reason }));
-  it('giriş çıkıştan sonraya alınınca çıkış ertesi güne geçer ve o da gider', async () =>
-    expect(await edit([[IN, '22:00']])).toEqual({ clockInAt: at(28, 22, 0), clockOutAt: at(29, 18, 21), reason }));
+  it('gün değişince ikisi de o kadar kayar, saniyeler kalır', async () =>
+    expect(await edit([[DAY, '2026-12-27']])).toEqual({ clockInAt: new Date(2026, 11, 27, 10, 1, 47).toISOString(), clockOutAt: new Date(2026, 11, 27, 18, 21, 39).toISOString(), reason }));
+  it('girişi çıkışın dakikasına ya da sonrasına almak çıkışa gün eklemez', async () => expect(await edit([[IN, '18:21']])).toEqual({ clockInAt: at(28, 18, 21), reason }));
+});
+
+describe('editedTimes', () => {
+  const d = (day: number, h: number, m: number, s = 0) => new Date(2026, 11, day, h, m, s).toISOString();
+  const night = { clockInAt: d(28, 22, 0, 5), clockOutAt: d(29, 6, 0, 9) };
+  const form = { day: '2026-12-28', inTime: '22:00', outTime: '06:00' };
+  it('gece vardiyası: giriş değişince çıkış ertesi günde kalır; giriş gece yarısından sonraya alınırsa aynı güne gelir', () => {
+    expect(editedTimes(night, form, { ...form, inTime: '21:30' })).toEqual({ clockInAt: d(28, 21, 30), clockOutAt: night.clockOutAt });
+    expect(editedTimes(night, form, { ...form, inTime: '00:30' })).toEqual({ clockInAt: d(28, 0, 30), clockOutAt: d(28, 6, 0, 9) });
+    expect(editedTimes(night, form, { ...form, day: '2026-12-29', inTime: '00:30' })).toEqual({ clockInAt: d(29, 0, 30), clockOutAt: d(29, 6, 0, 9) });
+  });
+  it('yazılan çıkış girişten küçükse ertesi gündür, aynı dakikaysa değildir', () => {
+    expect(editedTimes(night, form, { ...form, outTime: '05:00' }).clockOutAt).toBe(d(29, 5, 0));
+    expect(editedTimes(night, form, { ...form, outTime: '22:00' }).clockOutAt).toBe(d(28, 22, 0));
+  });
+  it('yeni kayıtta eski kural sürer', () => {
+    expect(editedTimes(null, form, form)).toEqual({ clockInAt: d(28, 22, 0), clockOutAt: d(29, 6, 0) });
+  });
 });

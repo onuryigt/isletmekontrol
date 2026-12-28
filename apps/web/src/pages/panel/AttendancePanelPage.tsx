@@ -518,6 +518,34 @@ function qrTitle(r: AttendanceRecord) {
   return r.clockInMethod === 'QR' ? translate('Giriş kiosk QR ile') : translate('Çıkış kiosk QR ile');
 }
 
+interface TimeForm { day: string; inTime: string; outTime: string }
+
+/**
+ * Formdaki saatlerin gönderilecek anları. Dokunulmayan saat kayıttaki anıyla (saniyesi ve günüyle) kalır, gün
+ * değiştiyse o kadar gün kayar. Yazılan çıkış girişten küçükse ertesi gündür. Girişi çıkışın sonrasına almak çıkışa
+ * kendiliğinden gün eklemez: aralık ters kalır ve sunucu reddeder.
+ */
+export function editedTimes(r: Pick<AttendanceRecord, 'clockInAt' | 'clockOutAt'> | null, first: TimeForm, v: TimeForm): { clockInAt: string; clockOutAt: string | null } {
+  if (!r) {
+    const { startsAt, endsAt } = shiftTimes(v.day, v.inTime, v.outTime || v.inTime);
+    return { clockInAt: startsAt.toISOString(), clockOutAt: v.outTime ? endsAt.toISOString() : null };
+  }
+  const oldIn = new Date(r.clockInAt);
+  const move = Math.round((combine(v.day, '12:00').getTime() - combine(first.day, '12:00').getTime()) / 86_400_000);
+  const start = v.inTime === first.inTime ? addDays(oldIn, move) : combine(v.day, v.inTime);
+  let end: Date | null = null;
+  if (v.outTime && v.outTime === first.outTime && r.clockOutAt) {
+    const oldOut = new Date(r.clockOutAt);
+    end = addDays(oldOut, move);
+    // Gece vardiyasında giriş gece yarısından sonraya alınırsa çıkış da aynı güne gelir (24 saati aşan kayıt oluşmaz).
+    if (oldOut.getTime() < addDays(oldIn, 1).getTime() && end >= addDays(start, 1)) end = addDays(end, -1);
+  } else if (v.outTime) {
+    end = combine(v.day, v.outTime);
+    if (v.outTime < v.inTime) end = addDays(end, 1);
+  }
+  return { clockInAt: start.toISOString(), clockOutAt: end?.toISOString() ?? null };
+}
+
 function RecordDialog(props: {
   record: AttendanceRecord | null;
   defaultDay: string;
@@ -541,19 +569,12 @@ function RecordDialog(props: {
   const departments = useDepartments(props.branches.find((b) => b.id === branchId)?.businessId);
   // Kaydın bölümü arşivlenmiş olabilir; listede yoksa kendi adıyla durur.
   const choices = [...(departments.data ?? []), ...(r?.departmentId && !departments.data?.some((d) => d.id === r.departmentId) ? [{ id: r.departmentId, name: r.departmentName ?? '' }] : [])];
-  const timesOf = (v: { day: string; inTime: string; outTime: string }) => {
-    const { startsAt, endsAt } = shiftTimes(v.day, v.inTime, v.outTime || v.inTime);
-    return { clockInAt: startsAt.toISOString(), clockOutAt: v.outTime ? endsAt.toISOString() : null };
-  };
   const first = useRef({ day, inTime, outTime });
-  // Yalnız değişen saat gönderilir: kayıttaki saniyeler ve pencere açıkken başkasının yazdığı saat kaybolmaz.
-  // Kıyas günle birlikte yapılır; giriş gece yarısını aşırırsa çıkışın günü de değişir. Eski sunucuda (bölüm alanı
-  // yok) ve çıkışı eksik kayıtta iki saat birlikte gider.
+  // Eski sunucuda (bölüm alanı yok) ve çıkışı eksik kayıtta iki saat birlikte gider; yoksa yalnız değişen.
   const whole = !r || r.departmentId === undefined || missing;
-  const times = inTime && day ? timesOf({ day, inTime, outTime }) : null;
-  const opened = timesOf(first.current);
-  const inChanged = whole || times?.clockInAt !== opened.clockInAt;
-  const outChanged = whole || times?.clockOutAt !== opened.clockOutAt;
+  const times = day && inTime ? editedTimes(r, first.current, { day, inTime, outTime }) : null;
+  const inChanged = whole || !times || times.clockInAt !== new Date(r.clockInAt).toISOString();
+  const outChanged = whole || !times || times.clockOutAt !== (r.clockOutAt ? new Date(r.clockOutAt).toISOString() : null);
   const timesChanged = inChanged || outChanged;
   const save = useAccountMutation(
     (api, body: object) => (r ? api.patch(`/attendance/${r.id}`, body) : api.post('/attendance', body)),
