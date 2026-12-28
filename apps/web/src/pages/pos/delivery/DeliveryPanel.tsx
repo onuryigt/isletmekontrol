@@ -6,6 +6,7 @@ import { saveBlob } from '../../../lib/download';
 import { numberFormat, t as translate, tx } from '../../../i18n';
 import { fmtDate, fmtMoney, fmtPct } from '../../../lib/format';
 import { MODULE_LABEL, moduleOn, MODULES_PATH, type ModuleKey } from '../../../lib/modules';
+import { scopeOf } from '../../../lib/permissions';
 import { useAccess, useSession } from '../../../lib/session';
 import { BranchPicker, NoUnits, usePosBranch } from '../../panel/pos/common';
 import { CallerDevices } from './CallerDevices';
@@ -51,6 +52,7 @@ export default function DeliveryPanel() {
 }
 function Section({ branchId, businessId, section }: { branchId: string; businessId?: string; section: string }) {
   const { api } = useSession();
+  const { data: access } = useAccess();
   const base = '/pos/delivery/' + branchId;
   const client = useMemo<Client>(() => ({ get: path => api.get(base + path), post: (path, body) => api.post(base + path, body) }), [base, api]);
   const [error, setError] = useState('');
@@ -68,7 +70,7 @@ function Section({ branchId, businessId, section }: { branchId: string; business
   if (section === 'rapor') return <Reports api={client} convert={id => api.post('/pos/complaints/' + branchId + '/from-feedback/' + id, {})} />;
   return <>
     {error && <p role="alert">{error}</p>}
-    {section === 'adresler' ? <PanelAddressBook api={client} download={() => download('export')} /> : <Config branchId={branchId} businessId={businessId} api={client} section={section} download={(card, format) => download('codes', card, format)} upload={async file => {
+    {section === 'adresler' ? <PanelAddressBook api={client} download={() => download('export')} branchId={branchId} businessId={businessId} manageTypes={['ACCOUNT', 'BUSINESS'].includes(scopeOf(access, 'POS_MANAGE') ?? '')} /> : <Config branchId={branchId} businessId={businessId} api={client} section={section} download={(card, format) => download('codes', card, format)} upload={async file => {
         const form = new FormData();
         form.append('file', file);
         return (await api.upload<{ url: string }>(base + '/image', form)).url;

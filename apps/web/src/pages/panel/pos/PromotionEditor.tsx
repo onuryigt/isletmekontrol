@@ -77,6 +77,7 @@ import { useSession } from '../../../lib/session';
 import { PromotionCalendar } from './PromotionCalendar';
 import { salesQuery } from '../salesFilters';
 import { useNarrow } from './common';
+import { useCustomerTypes } from './customers/CustomerTypesDialog';
 import { t as translate, tx, currentLocale } from '../../../i18n';
 
 type Opt = { id: string; name: string; group?: string };
@@ -193,6 +194,8 @@ export function PromotionDialog({
       .sort((a, b) => a.group.localeCompare(b.group, 'tr') || a.name.localeCompare(b.name, 'tr'));
   }, [menu]);
   const branches = menu.branches.map((b) => ({ id: b.id, name: b.name }));
+  // Liste okunamazsa (eski sunucu, işletme yetkisi yok) alan çıkmaz, kayıtlı seçim değişmez.
+  const customerTypes = useCustomerTypes(businessId).data?.types ?? [];
   const conditional = d.effectType === 'CONDITIONS';
   const ticketOnlyEffects = d.effectType === 'FIXED_PRICE' || d.effectType === 'BUY_X_PAY_Y' || d.effectType === 'FREE_ITEM' || conditional;
   const crossesMidnight = !!d.dailyStart && !!d.dailyEnd && d.dailyEnd < d.dailyStart;
@@ -361,6 +364,9 @@ export function PromotionDialog({
                 />
               </Stack>
               <FormControlLabel control={<Switch checked={d.requireCustomer} onChange={(e) => set({ requireCustomer: e.target.checked })} />} label={translate('Yalnız müşteri (sadakat) tanımlı adisyonda')} />
+              {customerTypes.length > 0 && (
+                <MultiPicker label={translate('Müşteri türleri')} options={customerTypes} value={d.customerTypeIds ?? []} onChange={(v) => set({ customerTypeIds: v })} helperText={d.customerTypeIds?.length ? translate('Yalnız bu türdeki müşterinin adisyonunda uygulanır; müşteri uygulamasında gösterilmez.') : translate('Boş: tür koşulu yok')} />
+              )}
             </Section>
 
             <Section title={translate('Etki')} hint={(d.applyMode === 'AUTO' ? translate('Otomatik uygulanır; yönetici onayı istemez. Elle indirim ya da ikram yapılmış kaleme promosyon uygulanmaz.') : translate('Seçilince uygulanır; yönetici onayı istemez. Elle indirim ya da ikram yapılmış kaleme promosyon uygulanmaz.'))}>
@@ -509,7 +515,7 @@ export function PromotionDialog({
               </Stack>
             </Section>
 
-            <Simulator menu={menu} businessId={businessId} timezone={timezone} draft={result} editingId={promotionId ?? null} />
+            <Simulator menu={menu} businessId={businessId} timezone={timezone} draft={result} editingId={promotionId ?? null} customerTypes={customerTypes} />
 
             {tried && result.problem && (
               <Alert severity="error" role="alert">
@@ -836,7 +842,7 @@ function HeatPicker({ businessId, branchId, onApply }: { businessId: string; bra
 
 type SimLine = { itemId: string; qty: string };
 
-function Simulator({ menu, businessId, timezone, draft, editingId }: { menu: MenuAdmin; businessId: string; timezone: string; draft: ReturnType<typeof promoBody>; editingId: string | null }) {
+function Simulator({ menu, businessId, timezone, draft, editingId, customerTypes }: { customerTypes: Opt[]; menu: MenuAdmin; businessId: string; timezone: string; draft: ReturnType<typeof promoBody>; editingId: string | null }) {
   const ds = useDs();
   const { api } = useSession();
   const now = useMemo(() => zonedOf(new Date().toISOString(), timezone), [timezone]);
@@ -846,6 +852,7 @@ function Simulator({ menu, businessId, timezone, draft, editingId }: { menu: Men
   const [orderType, setOrderType] = useState<OrderType>('DINE_IN');
   const [branchId, setBranchId] = useState(menu.branches.length === 1 ? menu.branches[0].id : '');
   const [hasCustomer, setHasCustomer] = useState(false);
+  const [customerTypeId, setCustomerTypeId] = useState('');
   const [coupons, setCoupons] = useState('');
   // Düzenlerken kayıtlı hali sunucuda dışlanır (excludePromotionIds): taslak, diğer promosyonlarla birlikte bir kez değerlendirilir.
   const [includeExisting, setIncludeExisting] = useState(true);
@@ -854,7 +861,7 @@ function Simulator({ menu, businessId, timezone, draft, editingId }: { menu: Men
   const run = useMutation({ mutationFn: (body: object) => api.post<SimulateResult>('/pos/ops/promotions/simulate', body) });
 
   // Taslak veya sepet değiştiğinde önceki tutar yeni hesap gibi görünmesin.
-  const key = JSON.stringify([draft.body, lines, date, time, orderType, branchId, hasCustomer, coupons, includeExisting]);
+  const key = JSON.stringify([draft.body, lines, date, time, orderType, branchId, hasCustomer, customerTypeId, coupons, includeExisting]);
   const [testedKey, setTestedKey] = useState('');
   const r = key === testedKey ? run.data : undefined;
 
@@ -875,6 +882,7 @@ function Simulator({ menu, businessId, timezone, draft, editingId }: { menu: Men
       at: zonedIso(day, time, timezone),
       orderType,
       hasCustomer,
+      ...(hasCustomer && customerTypeId ? { customerTypeId } : {}),
       promotion: draft.body,
       includeExisting,
       ...(editingId ? { excludePromotionIds: [editingId] } : {}),
@@ -946,6 +954,12 @@ function Simulator({ menu, businessId, timezone, draft, editingId }: { menu: Men
       </Stack>
       <Stack direction="row" spacing={2} flexWrap="wrap" useFlexGap>
         <FormControlLabel control={<Switch checked={hasCustomer} onChange={(e) => setHasCustomer(e.target.checked)} />} label={translate('Müşteri tanımlı')} />
+        {hasCustomer && customerTypes.length > 0 && (
+          <TextField select size="small" label={translate('Müşteri türü')} value={customerTypeId} onChange={(e) => setCustomerTypeId(e.target.value)} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }} sx={{ minWidth: 180 }}>
+            <MenuItem value="">{translate('Türü yok')}</MenuItem>
+            {customerTypes.map((x) => <MenuItem key={x.id} value={x.id}>{x.name}</MenuItem>)}
+          </TextField>
+        )}
         <FormControlLabel control={<Switch checked={includeExisting} onChange={(e) => setIncludeExisting(e.target.checked)} />} label={translate('Kayıtlı diğer promosyonlar da değerlendirilsin')} />
       </Stack>
       <Box>

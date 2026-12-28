@@ -134,7 +134,7 @@ export function CouponsDialog({ promotion, timezone, onClose }: { promotion: Pro
                     <Typography component="span" fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums' }}>{r.code}</Typography>
                     <StatusBadge status={BADGE[r.status]} label={translate(COUPON_STATUS[r.status])} />
                     <Typography component="span" sx={{ fontSize: 13, color: ds.ink2 }}>
-                      {[fmtDateTime(r.at), r.ticketNumber === null ? null : translate('Adisyon {no}', { no: r.ticketNumber }), r.cashier].filter(Boolean).join(' · ')}
+                      {[fmtDateTime(r.at), r.ticketNumber === null ? null : translate('Adisyon {no}', { no: r.ticketNumber }), r.cashier, r.claimedAt ? translate('Uygulamaya eklendi: {tarih}', { tarih: fmtDateTime(r.claimedAt) }) : null].filter(Boolean).join(' · ')}
                     </Typography>
                   </Box>
                 </Stack>
