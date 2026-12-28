@@ -21,6 +21,8 @@ const dict: Dictionary = {
   'Firefox bildirimleri': 'إشعارات فايرفوكس',
   'Fiş ve mutfak yazdırma. Yazıcı kartında başka kapı yazıyorsa o kapı.': 'طباعة الإيصالات والمطبخ. إن كان في بطاقة الطابعة منفذ آخر فاستخدمه.',
   'Giriş ve tanıtım sayfası': 'تسجيل الدخول والصفحة الرئيسية',
+  'İl (isteğe bağlı)': 'المحافظة (اختياري)',
+  'İlçe (isteğe bağlı)': 'القضاء (اختياري)',
   'İlk satışa hazırlık': 'التحضير لأول عملية بيع',
   'İnternet kesilince kasaların birlikte çalışması': 'عمل الصناديق معًا عند انقطاع الإنترنت',
   'İnternete açılacak adresler': 'العناوين التي يجب السماح بها على الإنترنت',

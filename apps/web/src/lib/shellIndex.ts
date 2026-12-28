@@ -4,9 +4,12 @@
  * olmayan alt sayfalar ve arama için eş anlamlı sözcükler burada tutulur.
  */
 import type { MyAccess } from '../api/types';
+import { fold } from './fold';
 import { navDescription } from './navDescriptions';
 import { can, canAny, type PermissionKey } from './permissions';
 import { t, tx } from '../i18n';
+
+export { fold };
 
 export interface ShellNavItem {
   to: string;
@@ -139,23 +142,6 @@ export function pageIndex(groups: ShellNavGroup[], access: MyAccess | undefined 
     out.push({ to: e.to, label: t(e.label), group, keywords: [e.keywords, e.label].filter(Boolean).join(' '), setting: false });
   }
   return out;
-}
-
-/**
- * Arama için metni sadeleştirir: "Giriş-çıkış" ve "giris cikis" aynı aranır.
- * Bütün yazı sistemlerindeki harf ve rakamlar korunur (Kiril, Arap, …).
- * Aksan ve birleşik işaretler atılır (é → e, ё → е, Arapça hareke ve
- * hemze/medde işaretleri); Arapça uzatma çizgisi (tatweel) silinir.
- */
-export function fold(s: string): string {
-  return s
-    .toLocaleLowerCase('tr')
-    .replace(/[çğıöşüâîû]/g, (c) => ({ ç: 'c', ğ: 'g', ı: 'i', ö: 'o', ş: 's', ü: 'u', â: 'a', î: 'i', û: 'u' })[c] ?? c)
-    .normalize('NFD')
-    .replace(/[\p{M}\u0640]/gu, '')
-    .normalize('NFC')
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim();
 }
 
 /** Sayfa eşleşme puanı: 0 eşleşmez; başlangıç > sözcük başı > içerir > eş anlamlı. Boş sorgu her şeyle eşleşir; harfsiz sorgu hiçbir şeyle. */

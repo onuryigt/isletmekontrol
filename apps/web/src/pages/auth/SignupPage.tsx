@@ -1,5 +1,5 @@
 import { readDemo } from '../../components/DemoNotice';
-import { Alert, Box, Button, FormControl, FormControlLabel, FormLabel, Link, MenuItem, Radio, RadioGroup, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Autocomplete, Box, Button, FormControl, FormControlLabel, FormLabel, Link, MenuItem, Radio, RadioGroup, Stack, TextField, Typography } from '@mui/material';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 
@@ -10,6 +10,8 @@ import { planIntentFromSearch, savePlanIntent } from '../../lib/planIntent';
 import { useSession } from '../../lib/session';
 import { consentBody, consentGiven, LegalConsent, type Consent } from '../legal/LegalConsent';
 import { AuthShell, DemoLogin } from './AuthShell';
+import { PROVINCES } from '../../lib/provinces';
+import { fold } from '../../lib/fold';
 import { t, tx, useLanguage } from '../../i18n';
 
 export const SECTORS = [tx('Kafe'), tx('Restoran'), tx('Pastane / Fırın'), tx('Perakende mağaza'), tx('Market'), tx('Güzellik / Kuaför'), tx('Spor salonu'), tx('Otel / Konaklama'), tx('Diğer')];
@@ -52,6 +54,7 @@ function SignupPageForm() {
   // Fiyat sayfasından gelen seçim (?sube=3&donem=yillik): abonelik ekranında hazır gelir.
   const [intent] = useState(() => planIntentFromSearch(search));
   const [v, setV] = useState({ fullName: '', email: '', password: '', phone: '', businessName: '', sector: '' });
+  const [place, setPlace] = useState({ city: '', district: '' });
   // Fiyat sayfasında birden fazla şube seçildiyse çok şubeli ön seçili gelir.
   const [model, setModel] = useState<SignupModel>(() => ((intent?.branches ?? 1) > 1 ? 'MULTI_BRANCH' : 'SINGLE'));
   const [consent, setConsent] = useState<Consent>({ terms: false, privacy: false });
@@ -87,6 +90,8 @@ function SignupPageForm() {
         phoneCode: phoneRequired ? phoneCode : undefined,
         businessName: v.businessName.trim(),
         sector: v.sector || undefined,
+        city: place.city.trim() || undefined,
+        district: place.district.trim() || undefined,
         businessModel: model,
         ...consentBody(consent),
         ...(formToken ? { formToken } : {}),
@@ -156,6 +161,18 @@ function SignupPageForm() {
               </MenuItem>
             ))}
           </TextField>
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+            <Autocomplete
+              fullWidth
+              freeSolo
+              options={PROVINCES}
+              filterOptions={(all, { inputValue }) => all.filter((p) => fold(p).startsWith(fold(inputValue)))}
+              inputValue={place.city}
+              onInputChange={(_, city) => setPlace({ ...place, city: city.slice(0, 60) })}
+              renderInput={(params) => <TextField {...params} label={t('İl (isteğe bağlı)')} />}
+            />
+            <TextField label={t('İlçe (isteğe bağlı)')} value={place.district} onChange={(e) => setPlace({ ...place, district: e.target.value.slice(0, 60) })} />
+          </Stack>
           {intent && (
             <Alert severity="success" variant="outlined">
               {intent.period === 'YEARLY' ? t('Seçtiğiniz plan: {n} şube, yıllık ödeme.', { n: intent.branches }) : t('Seçtiğiniz plan: {n} şube, aylık ödeme.', { n: intent.branches })}{' '}{t('Deneme sırasında ödeme alınmaz; abone olurken bu seçim hazır gelir, isterseniz değiştirirsiniz.')}
