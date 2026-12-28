@@ -1541,3 +1541,37 @@ describe('adisyon geçmişi kapsamı', () => {
     expect(window.location.search).not.toMatch(/bas=|bit=/);
   });
 });
+
+describe('Menü dışı satış', () => {
+  it('menü dışı ürün varsayılan olarak kapalı', async () => {
+    renderPos(server().routes);
+    await screen.findByRole('button', { name: /^Çay,/ });
+    await userEvent.click(screen.getByRole('button', { name: 'Diğer işlemler' }));
+    expect(within(await screen.findByRole('menu')).queryByText('Menü dışı ürün')).toBeNull();
+  });
+
+  it('menü dışı ürün KDV ve satır sınırıyla bir kez gönderilir', async () => {
+    const s = server({ cfg: cfgOf({ customItems: true }) });
+    renderPos(s.routes);
+    await screen.findByRole('button', { name: /^Çay,/ });
+    await userEvent.click(screen.getByRole('button', { name: 'Diğer işlemler' }));
+    await userEvent.click(await screen.findByText('Menü dışı ürün'));
+    const box = within(await screen.findByRole('dialog', { name: 'Menü dışı ürün' }));
+    const change = (field: string, value: string) => fireEvent.change(box.getByLabelText(field), { target: { value } });
+    const add = box.getByRole('button', { name: /^Ekle/ });
+    change('Ürün adı', ' Özel Pasta ');
+    change('KDV dahil fiyat', '50,25');
+    change('Adet', '2');
+    expect(add).toBeDisabled();
+    fireEvent.click(box.getByRole('button', { name: '%10' }));
+    expect(add).toHaveTextContent('100,50');
+    change('KDV dahil fiyat', '500000,01');
+    expect(add).toBeDisabled();
+    change('KDV dahil fiyat', '50,25');
+    change('Not', 'Mumlu');
+    await act(async () => { fireEvent.click(add); fireEvent.click(add); });
+    await waitFor(() => expect(s.commands).toHaveLength(1));
+    expect(s.commands[0].body).toMatchObject({ type: 'ADD_ITEM', customItem: { name: 'Özel Pasta', price: 5025, taxRateBp: 1000 }, quantity: 2, note: 'Mumlu' });
+    expect(s.commands[0].body).not.toHaveProperty('menuItemId');
+  });
+});
