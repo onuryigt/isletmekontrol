@@ -1129,11 +1129,11 @@ export function SaleScreen({
   }, [lines, clearBlocked, tr]);
 
   const paidDone = useCallback(
-    (res: Ticket, destination?: 'PIN' | 'QUICK' | 'TABLES') => {
+    (res: Ticket, destination?: 'PIN' | 'QUICK' | 'TABLES', restored = false) => {
       if (res.status !== 'PAID') return;
       setNotice(current => current?.sticky ? null : current);
       // Para üstünü teslim etmeden yeni satışa geçme. PIN kilidi daima öncelikli.
-      const showChange = destination && destination !== 'PIN' && settings.afterPayment !== 'PIN' && lastChange(res) > 0;
+      const showChange = !restored && destination && destination !== 'PIN' && settings.afterPayment !== 'PIN' && lastChange(res) > 0;
       setAfterChange(showChange ? destination : undefined);
       setPaid(destination && !showChange ? null : res);
       // POS-10b: kuyrukta kapanan adisyon: açık listelerden çıkar, masa yerelde boşalır.
@@ -1198,6 +1198,7 @@ export function SaleScreen({
     onFatal,
     notify: setNotice,
     onPaid: paidDone,
+    onRestored: res => paidDone(res, res.tableId ? 'TABLES' : 'QUICK', true),
     onRefunded: (t, result) => {
       if (paid?.id !== t.id) return;
       if (settings.afterPayment !== 'PIN' && (settings.afterPayment === 'TABLES' || t.tableId) && onFloor) onFloorNotice?.(result);

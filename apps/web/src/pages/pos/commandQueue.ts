@@ -10,6 +10,7 @@
  *   ve hata çağırana iletilir; komut kendiliğinden yeniden uygulanmaz.
  * - Adisyon yoksa ilk komuttan önce açılır (POST /pos/tickets).
  */
+import { restored } from './payment/restoreResult';
 import type { Ticket, TicketCommand, TicketResult } from '../../lib/pos';
 import { type CommandBody, conflictTicket, isRetryable, newOpId } from './posApi';
 
@@ -89,6 +90,7 @@ export class CommandQueue {
   }
 
   private async execute(cmd: TicketCommand, clientOpId: string, beforeSend?: (ticket: Ticket) => void): Promise<Ticket> {
+    if (!this.current && cmd.type === 'PAYMENT_RESTORE') throw new Error('Adisyon açık değil.');
     if (!this.current) {
       const openId = (this.openOpId ??= (this.opts.newId ?? newOpId)());
       const opened = await this.withRetry(() => this.opts.open(openId));
@@ -101,7 +103,16 @@ export class CommandQueue {
     beforeSend?.(ticket);
     const body: CommandBody = { ...cmd, clientOpId, version: ticket.version };
     try {
-      const res = await this.withRetry(() => this.opts.send(ticket.id, body));
+      let retry = false;
+      const res = await this.withRetry(() => {
+        if (retry && cmd.type === 'PAYMENT_RESTORE') beforeSend?.(this.current ?? ticket);
+        retry = true;
+        return this.opts.send(ticket.id, body);
+      });
+      if (cmd.type === 'PAYMENT_RESTORE') {
+        const payment = ticket.payments.find(p => p.id === cmd.paymentId);
+        if (!payment || !restored(ticket, payment, res.ticket)) throw new Error('Ödeme kaydı doğrulanamadı.');
+      }
       this.current = res.ticket;
       this.opts.onTicket?.(res.ticket);
       this.opts.onResult?.(cmd, res);
