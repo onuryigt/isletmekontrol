@@ -14,7 +14,12 @@ permissions:
 
 jobs:
   mac:
-    runs-on: macos-15
+    # Kullanıcının macOS sürümünü bilmiyoruz; bir önceki ve güncel sürümde ayrı ayrı denenir.
+    strategy:
+      fail-fast: false
+      matrix:
+        makine: [macos-26, macos-15]
+    runs-on: ${{ matrix.makine }}
     timeout-minutes: 40
     env:
       NODE_OPTIONS: --max-old-space-size=4096
@@ -34,7 +39,7 @@ jobs:
           NODE_OPTIONS: ''
       - uses: actions/upload-artifact@v4
         with:
-          name: mac-uygulamalari
+          name: mac-uygulamalari-${{ matrix.makine }}
           path: ${{ runner.temp }}/dmg
           compression-level: 0
       - name: Kur, aç ve dene
@@ -46,5 +51,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: mac-kanit
+          name: mac-kanit-${{ matrix.makine }}
           path: ${{ runner.temp }}/kanit
