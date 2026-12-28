@@ -41,6 +41,18 @@ const dict: Record<string, string> = {
   "Belge, fotoğraf ya da PDF ekle": "إرفاق مستند أو صورة أو PDF",
   "Bu konuşmada {toplam} birim kullanıldı ({giren} giren, {cikan} çıkan). Yapay zekâ hata yapabilir.": "استُخدم في هذه المحادثة {toplam} رمزًا ({giren} إدخال، {cikan} إخراج). قد يخطئ الذكاء الاصطناعي.",
   "Konuşma uzadı. Her soru önceki mesajlarla birlikte gönderilir; yeni konuda yeni konuşma açmak daha az kredi harcar.": "أصبحت المحادثة طويلة. يُرسل كل سؤال مع الرسائل السابقة؛ وبدء محادثة جديدة لموضوع جديد يستهلك رصيدًا أقل.",
+  "Ay sonu önerisi": "نصيحة نهاية الشهر",
+  "Ay kapanınca satışınızı önceki ayla karşılaştıran öneri hazırlanır ve asistanda sohbet olarak açılır.": "عند إغلاق الشهر تُعد نصيحة تقارن مبيعاتك بالشهر السابق وتُفتح كمحادثة في المساعد.",
+  "Sıradaki öneri {tarih}": "النصيحة التالية {tarih}",
+  "Yapay zekâ yorumu ekle": "إضافة تعليق الذكاء الاصطناعي",
+  "Yorum ayda bir kez kredi harcar.": "يستهلك التعليق الرصيد مرة واحدة في الشهر.",
+  "Öneri yalnız raporlarınızdaki sayılardan hazırlanır, kredi harcamaz.": "تُعد النصيحة من أرقام تقاريرك فقط ولا تستهلك رصيدًا.",
+  "Asistan yanıtları bildirimi kapalı olduğu için öneri hazırlanmaz. Bildirim ayarlarından açın.": "لا تُعد النصيحة لأن إشعارات ردود المساعد متوقفة. فعّلها من إعدادات الإشعارات.",
+  "Öneri ayarını kaydet": "حفظ إعداد النصيحة",
+  "Öneriyi etkinleştir": "تفعيل النصيحة",
+  "Öneriyi durdur": "إيقاف النصيحة",
+  "Asistandan öneriler": "اقتراحات المساعد",
+  "Kendi satış ve stok sayılarınızdan hazırlanır, kredi harcamaz.": "تُعد من أرقام مبيعاتك ومخزونك ولا تستهلك رصيدًا.",
 };
 
 export default dict;

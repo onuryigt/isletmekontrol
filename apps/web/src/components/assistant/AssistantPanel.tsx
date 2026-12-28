@@ -501,6 +501,9 @@ type PanelProps = {
   compact?: boolean;
   /** Açılışta gösterilecek sohbet; `unread` ilk okunmamış yanıtın sohbetidir. */
   start?: string | null;
+  /** Açılınca sorulacak hazır sorunun anahtarı (ana sayfadaki öneri); sorulunca ya da bu kişide yoksa `onAsked` çağrılır. */
+  ask?: string | null;
+  onAsked?(): void;
   onConversation?: (id: string | null) => void;
 };
 
@@ -510,7 +513,7 @@ export function AssistantPanel(props: PanelProps) {
   return <PanelSession key={JSON.stringify([accountId, user?.id, !!view])} {...props} />;
 }
 
-function PanelSession({ onClose, compact = false, start = null, onConversation }: PanelProps) {
+function PanelSession({ onClose, compact = false, start = null, ask: askKey = null, onAsked, onConversation }: PanelProps) {
   const overview = useAiOverview();
   const { api, accountId, user, view: supportView } = useSession();
   const access = useAccess();
@@ -662,10 +665,21 @@ function PanelSession({ onClose, compact = false, start = null, onConversation }
   useEffect(() => { if (savedEffort) setEffort(savedEffort); }, [conversationId, savedEffort]);
 
   // Sohbeti açmak yanıtını okundu sayar: düğmedeki nokta ve zil tazelenir.
-  const opened = conversation.data?.id;
+  // Açıkken gelen yanıt da sohbet yeniden okununca okunmuş olur.
+  const opened = conversation.data && `${conversation.data.id}:${conversation.data.messages.length}`;
   useEffect(() => {
     if (opened) void Promise.all(READ_INVALIDATE.map((k) => qc.invalidateQueries({ queryKey: [k] })));
   }, [opened, qc]);
+
+  // Sohbet ilk kez okunurken yanıt hazır olduysa okunan sohbette yanıt yoktur: bir kez daha okunur, yanıt okundu sayılır.
+  const reread = useRef<string | null>(null);
+  useEffect(() => {
+    const saved = conversation.data;
+    if (!saved || run?.status !== 'READY' || !run.answer || run.conversationId !== saved.id || reread.current === run.id) return;
+    if (saved.messages.some((m) => m.id === run.answer!.id)) return;
+    reread.current = run.id;
+    void qc.invalidateQueries({ queryKey: ['ai-conversation'] });
+  }, [conversation.data, run, qc]);
 
   useEffect(() => {
     // Sunucudaki konuşma gelince geçici mesajlar bırakılır.
@@ -682,6 +696,16 @@ function PanelSession({ onClose, compact = false, start = null, onConversation }
     const ids = new Set(saved.map((m) => m.id));
     return [...saved, ...pending.filter((m) => !ids.has(m.id))];
   }, [conversation.data, pending]);
+
+  const asked = useRef<string | null>(null);
+  const sendRef = useRef<((body: { text: string; tool?: string }) => void) | null>(null);
+  useEffect(() => {
+    if (!askKey || !overview.data || asked.current === askKey) return;
+    asked.current = askKey;
+    const preset = overview.data.presets.find((p) => p.key === askKey);
+    if (preset) sendRef.current?.({ text: preset.question, tool: preset.key });
+    onAsked?.();
+  }, [askKey, overview.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (overview.isPending || overview.error || (seekUnread && unreadList.isPending)) {
     return (
@@ -726,6 +750,7 @@ function PanelSession({ onClose, compact = false, start = null, onConversation }
       ...(!body.tool && attachment ? { attachment } : {}),
     });
   };
+  sendRef.current = send;
   /** Belgeli soru aynı belgeyle yeniden denenir; belge bu ekranda değilse ya da dosyaysa denenemez. */
   const retryOf = (runId: string, asked: AiMessage | undefined) => {
     if (!asked || asked.fileType) return undefined;

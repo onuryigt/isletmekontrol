@@ -41,6 +41,18 @@ const dict: Record<string, string> = {
   "Belge, fotoğraf ya da PDF ekle": "Joindre un document, une photo ou un PDF",
   "Bu konuşmada {toplam} birim kullanıldı ({giren} giren, {cikan} çıkan). Yapay zekâ hata yapabilir.": "Cette conversation a utilisé {toplam} jetons ({giren} en entrée, {cikan} en sortie). L’IA peut se tromper.",
   "Konuşma uzadı. Her soru önceki mesajlarla birlikte gönderilir; yeni konuda yeni konuşma açmak daha az kredi harcar.": "La conversation est devenue longue. Chaque question est envoyée avec les messages précédents ; ouvrir une nouvelle conversation pour un nouveau sujet utilise moins de crédits.",
+  "Ay sonu önerisi": "Conseil de fin de mois",
+  "Ay kapanınca satışınızı önceki ayla karşılaştıran öneri hazırlanır ve asistanda sohbet olarak açılır.": "À la clôture du mois, un conseil comparant vos ventes au mois précédent est préparé et s’ouvre comme conversation dans l’assistant.",
+  "Sıradaki öneri {tarih}": "Prochain conseil {tarih}",
+  "Yapay zekâ yorumu ekle": "Ajouter un commentaire de l’IA",
+  "Yorum ayda bir kez kredi harcar.": "Le commentaire utilise des crédits une fois par mois.",
+  "Öneri yalnız raporlarınızdaki sayılardan hazırlanır, kredi harcamaz.": "Le conseil est préparé uniquement à partir des chiffres de vos rapports et n’utilise aucun crédit.",
+  "Asistan yanıtları bildirimi kapalı olduğu için öneri hazırlanmaz. Bildirim ayarlarından açın.": "Aucun conseil n’est préparé, car les notifications de réponses de l’assistant sont désactivées. Activez-les dans les paramètres de notification.",
+  "Öneri ayarını kaydet": "Enregistrer le réglage",
+  "Öneriyi etkinleştir": "Activer le conseil",
+  "Öneriyi durdur": "Arrêter le conseil",
+  "Asistandan öneriler": "Suggestions de l’assistant",
+  "Kendi satış ve stok sayılarınızdan hazırlanır, kredi harcamaz.": "Préparées à partir de vos propres chiffres de ventes et de stock ; aucun crédit utilisé.",
 };
 
 export default dict;

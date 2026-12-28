@@ -41,6 +41,18 @@ const dict: Record<string, string> = {
   "Belge, fotoğraf ya da PDF ekle": "Dokument, Foto oder PDF anhängen",
   "Bu konuşmada {toplam} birim kullanıldı ({giren} giren, {cikan} çıkan). Yapay zekâ hata yapabilir.": "In diesem Gespräch wurden {toplam} Token verbraucht ({giren} Eingabe, {cikan} Ausgabe). KI kann Fehler machen.",
   "Konuşma uzadı. Her soru önceki mesajlarla birlikte gönderilir; yeni konuda yeni konuşma açmak daha az kredi harcar.": "Das Gespräch ist lang geworden. Jede Frage wird mit den früheren Nachrichten gesendet; ein neues Gespräch für ein neues Thema verbraucht weniger Guthaben.",
+  "Ay sonu önerisi": "Empfehlung zum Monatsende",
+  "Ay kapanınca satışınızı önceki ayla karşılaştıran öneri hazırlanır ve asistanda sohbet olarak açılır.": "Nach Monatsabschluss wird eine Empfehlung erstellt, die Ihren Umsatz mit dem Vormonat vergleicht, und als Gespräch im Assistenten geöffnet.",
+  "Sıradaki öneri {tarih}": "Nächste Empfehlung {tarih}",
+  "Yapay zekâ yorumu ekle": "KI-Kommentar hinzufügen",
+  "Yorum ayda bir kez kredi harcar.": "Der Kommentar verbraucht einmal im Monat Guthaben.",
+  "Öneri yalnız raporlarınızdaki sayılardan hazırlanır, kredi harcamaz.": "Die Empfehlung beruht nur auf den Zahlen Ihrer Berichte und verbraucht kein Guthaben.",
+  "Asistan yanıtları bildirimi kapalı olduğu için öneri hazırlanmaz. Bildirim ayarlarından açın.": "Es wird keine Empfehlung erstellt, weil Benachrichtigungen zu Assistentenantworten aus sind. Schalten Sie sie in den Benachrichtigungseinstellungen ein.",
+  "Öneri ayarını kaydet": "Einstellung speichern",
+  "Öneriyi etkinleştir": "Empfehlung einschalten",
+  "Öneriyi durdur": "Empfehlung stoppen",
+  "Asistandan öneriler": "Vorschläge des Assistenten",
+  "Kendi satış ve stok sayılarınızdan hazırlanır, kredi harcamaz.": "Aus Ihren eigenen Umsatz- und Bestandszahlen erstellt; verbraucht kein Guthaben.",
 };
 
 export default dict;

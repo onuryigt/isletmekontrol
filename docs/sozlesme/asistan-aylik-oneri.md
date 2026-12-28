@@ -1,6 +1,6 @@
 # Ay sonu önerisi: ekran sözleşmesi
 
-Sunucu hazır, ekran yapılmadı. Bildirim ayarlarında günlük "Asistan özeti"nin yanına konur; kişiseldir ve varsayılan kapalıdır.
+Sunucu ve ekran hazır (Yapay zekâ, Özetler ve bildirimler). Bildirim ayarlarında günlük "Asistan özeti"nin yanına konur; kişiseldir ve varsayılan kapalıdır.
 
 `GET /notifications/preferences` yanıtına eklenenler:
 

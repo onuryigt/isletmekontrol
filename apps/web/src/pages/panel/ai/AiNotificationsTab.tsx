@@ -37,9 +37,75 @@ export function AiNotificationsTab() {
             : <Alert severity="info">{t('Bu hesapta asistan özeti kullanılamıyor.')}</Alert>
         )}
       </SectionCard>
+      {prefs.data?.assistantMonthly && !prefs.error && (
+        <SectionCard title={t('Ay sonu önerisi')} subtitle={t('Ay kapanınca satışınızı önceki ayla karşılaştıran öneri hazırlanır ve asistanda sohbet olarak açılır.')}>
+          <MonthlyForm prefs={prefs.data} schedule={prefs.data.assistantMonthly} />
+        </SectionCard>
+      )}
       <SectionCard title={t('Günlük ve haftalık e-posta raporları')}>
         <SubscriptionsTab />
       </SectionCard>
+    </Stack>
+  );
+}
+
+type Monthly = NonNullable<NotificationPreferences['assistantMonthly']>;
+
+function MonthlyForm({ prefs, schedule }: { prefs: NotificationPreferences; schedule: Monthly }) {
+  const { api, accountId } = useSession();
+  const client = useQueryClient();
+  const [edits, setEdits] = useState<Partial<Omit<Monthly, 'enabled'>>>({});
+  const branches = prefs.assistantBriefBranches ?? [];
+  const branchId = edits.branchId ?? schedule.branchId ?? (branches.length === 1 ? branches[0].id : null);
+  const branch = branches.find((b) => b.id === branchId);
+  const comment = edits.comment ?? schedule.comment;
+  const muted = !prefs.categories.find((c) => c.code === 'ASSISTANT_REPLIES')?.inApp || prefs.mutedKinds?.some((k) => k.kind === 'AI_REPLY_MONTHLY');
+  const active = schedule.enabled && !!branches.find((b) => b.id === schedule.branchId);
+  const changed = branchId !== schedule.branchId || comment !== schedule.comment;
+  const save = useMutation({
+    mutationFn: (assistantMonthly: Monthly) => api.put<NotificationPreferences>(PREFS_PATH, { assistantMonthly }),
+    onSuccess: async (data) => {
+      await client.cancelQueries({ queryKey: ['notification-prefs', accountId] });
+      client.setQueryData(['notification-prefs', accountId], data);
+      setEdits({});
+    },
+  });
+  const edit = (patch: typeof edits) => { save.reset(); setEdits((prev) => ({ ...prev, ...patch })); };
+  return (
+    <Stack spacing={2}>
+      <Stack direction="row" useFlexGap alignItems="center" flexWrap="wrap" spacing={1}>
+        <Chip size="small" label={active && !muted ? t('Etkin') : schedule.enabled ? t('Duraklatıldı') : t('Kapalı|anahtar')} color={active && !muted ? 'success' : 'default'} />
+        {active && !muted && !changed && branch && prefs.assistantMonthlyNextAt && (
+          <Typography variant="body2">
+            {t('Sıradaki öneri {tarih}', { tarih: dateFormat({ day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: branch.timezone }).format(new Date(prefs.assistantMonthlyNextAt)) })}
+          </Typography>
+        )}
+      </Stack>
+      {(!branches.length || (branchId && !branch)) && <Alert severity="warning">{t('Özet için aynı şubede asistan ve satış görüntüleme yetkisi gerekir.')}</Alert>}
+      {branches.length > 0 && (
+        <>
+          <TextField select fullWidth label={t('Şube')} value={branch?.id ?? ''} disabled={save.isPending} onChange={(e) => edit({ branchId: e.target.value })}>
+            {branches.map((b) => <MenuItem key={b.id} value={b.id}>{b.businessName} · {b.name}</MenuItem>)}
+          </TextField>
+          <Box>
+            <FormControlLabel control={<Checkbox checked={comment} disabled={save.isPending} onChange={(e) => edit({ comment: e.target.checked })} />} label={t('Yapay zekâ yorumu ekle')} />
+            <Typography variant="body2" color="text.secondary">
+              {comment ? t('Yorum ayda bir kez kredi harcar.') : t('Öneri yalnız raporlarınızdaki sayılardan hazırlanır, kredi harcamaz.')}
+            </Typography>
+          </Box>
+        </>
+      )}
+      {schedule.enabled && muted && <Alert severity="warning">{t('Asistan yanıtları bildirimi kapalı olduğu için öneri hazırlanmaz. Bildirim ayarlarından açın.')}</Alert>}
+      <ErrorAlert error={save.error} />
+      {save.isSuccess && <Alert severity="success" role="status">{t('Bildirim tercihleri kaydedildi.')}</Alert>}
+      <Stack direction={{ xs: 'column', sm: 'row' }} useFlexGap flexWrap="wrap" spacing={1}>
+        {branches.length > 0 && (
+          <Button variant="contained" disabled={!branch || save.isPending || (active && !changed)} onClick={() => branch && save.mutate({ enabled: true, branchId: branch.id, comment })}>
+            {active ? t('Öneri ayarını kaydet') : t('Öneriyi etkinleştir')}
+          </Button>
+        )}
+        {schedule.enabled && <Button variant="outlined" disabled={save.isPending} onClick={() => save.mutate({ ...schedule, enabled: false })}>{t('Öneriyi durdur')}</Button>}
+      </Stack>
     </Stack>
   );
 }

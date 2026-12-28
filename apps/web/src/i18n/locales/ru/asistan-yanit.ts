@@ -41,6 +41,18 @@ const dict: Record<string, string> = {
   "Belge, fotoğraf ya da PDF ekle": "Прикрепить документ, фото или PDF",
   "Bu konuşmada {toplam} birim kullanıldı ({giren} giren, {cikan} çıkan). Yapay zekâ hata yapabilir.": "В этом разговоре израсходовано токенов: {toplam} (вход {giren}, выход {cikan}). ИИ может ошибаться.",
   "Konuşma uzadı. Her soru önceki mesajlarla birlikte gönderilir; yeni konuda yeni konuşma açmak daha az kredi harcar.": "Разговор стал длинным. Каждый вопрос отправляется вместе с предыдущими сообщениями; новый разговор для новой темы расходует меньше кредитов.",
+  "Ay sonu önerisi": "Рекомендация в конце месяца",
+  "Ay kapanınca satışınızı önceki ayla karşılaştıran öneri hazırlanır ve asistanda sohbet olarak açılır.": "После закрытия месяца готовится рекомендация со сравнением продаж с прошлым месяцем; она открывается как разговор в ассистенте.",
+  "Sıradaki öneri {tarih}": "Следующая рекомендация: {tarih}",
+  "Yapay zekâ yorumu ekle": "Добавить комментарий ИИ",
+  "Yorum ayda bir kez kredi harcar.": "Комментарий расходует кредиты один раз в месяц.",
+  "Öneri yalnız raporlarınızdaki sayılardan hazırlanır, kredi harcamaz.": "Рекомендация готовится только по цифрам ваших отчётов и не расходует кредиты.",
+  "Asistan yanıtları bildirimi kapalı olduğu için öneri hazırlanmaz. Bildirim ayarlarından açın.": "Рекомендация не готовится: уведомления об ответах ассистента выключены. Включите их в настройках уведомлений.",
+  "Öneri ayarını kaydet": "Сохранить настройку",
+  "Öneriyi etkinleştir": "Включить рекомендацию",
+  "Öneriyi durdur": "Остановить рекомендацию",
+  "Asistandan öneriler": "Рекомендации ассистента",
+  "Kendi satış ve stok sayılarınızdan hazırlanır, kredi harcamaz.": "Готовятся по вашим данным о продажах и запасах, кредиты не расходуются.",
 };
 
 export default dict;

@@ -41,6 +41,18 @@ const dict: Record<string, string> = {
   "Belge, fotoğraf ya da PDF ekle": "Adjuntar documento, foto o PDF",
   "Bu konuşmada {toplam} birim kullanıldı ({giren} giren, {cikan} çıkan). Yapay zekâ hata yapabilir.": "Esta conversación ha usado {toplam} tokens ({giren} de entrada, {cikan} de salida). La IA puede equivocarse.",
   "Konuşma uzadı. Her soru önceki mesajlarla birlikte gönderilir; yeni konuda yeni konuşma açmak daha az kredi harcar.": "La conversación se ha alargado. Cada pregunta se envía con los mensajes anteriores; abrir una conversación nueva para otro tema gasta menos créditos.",
+  "Ay sonu önerisi": "Consejo de fin de mes",
+  "Ay kapanınca satışınızı önceki ayla karşılaştıran öneri hazırlanır ve asistanda sohbet olarak açılır.": "Al cerrar el mes se prepara un consejo que compara tus ventas con el mes anterior y se abre como conversación en el asistente.",
+  "Sıradaki öneri {tarih}": "Próximo consejo {tarih}",
+  "Yapay zekâ yorumu ekle": "Añadir comentario de IA",
+  "Yorum ayda bir kez kredi harcar.": "El comentario gasta créditos una vez al mes.",
+  "Öneri yalnız raporlarınızdaki sayılardan hazırlanır, kredi harcamaz.": "El consejo se prepara solo con las cifras de tus informes y no gasta créditos.",
+  "Asistan yanıtları bildirimi kapalı olduğu için öneri hazırlanmaz. Bildirim ayarlarından açın.": "No se prepara el consejo porque las notificaciones de respuestas del asistente están desactivadas. Actívalas en los ajustes de notificaciones.",
+  "Öneri ayarını kaydet": "Guardar ajuste del consejo",
+  "Öneriyi etkinleştir": "Activar consejo",
+  "Öneriyi durdur": "Detener consejo",
+  "Asistandan öneriler": "Sugerencias del asistente",
+  "Kendi satış ve stok sayılarınızdan hazırlanır, kredi harcamaz.": "Se preparan con tus propias cifras de ventas y existencias; no gastan créditos.",
 };
 
 export default dict;

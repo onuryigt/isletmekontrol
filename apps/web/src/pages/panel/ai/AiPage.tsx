@@ -39,6 +39,13 @@ export function AiPage() {
   // Bildirimdeki bağlantı sohbeti açar; başka hesabın bağlantısı bu hesapta aranmaz.
   const chat = params.get('sohbet');
   const start = chat && /^[0-9a-f-]{36}$/i.test(chat) && [null, accountId].includes(params.get('hesap')) ? chat : null;
+  const question = params.get('soru');
+  const asked = () => {
+    // Sayfa yenilenince soru ikinci kez sorulmaz.
+    const p = new URLSearchParams(params);
+    p.delete('soru');
+    setParams(p, { replace: true });
+  };
   const go = (next: TabKey) => {
     const p = new URLSearchParams();
     if (next !== 'asistan') p.set('sekme', next);
@@ -70,7 +77,7 @@ export function AiPage() {
       {tab === 'asistan' && (
         <SectionCard>
           <Box data-tour="c-yz-asistan" sx={{ minHeight: 520, display: 'flex', flexDirection: 'column' }}>
-            <AssistantPanel key={start} start={start} />
+            <AssistantPanel key={start} start={start} ask={question} onAsked={asked} />
           </Box>
         </SectionCard>
       )}

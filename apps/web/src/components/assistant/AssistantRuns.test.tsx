@@ -216,6 +216,25 @@ describe('Okunmamış asistan yanıtları', () => {
     expect(screen.getByRole('button', { name: 'Asistanı aç', hidden: true })).toBeInTheDocument();
   });
 
+  it('açık sohbete gelen yanıt okunmamış sayılmaz', async () => {
+    // Sunucu yanıtı, sohbet yeniden okununca okundu sayar; sayaç ondan önce okunursa 1 döner.
+    let ready = false, read = false;
+    const { panel } = await open({
+      'POST /ai/runs': reply(202, run()), 'GET /ai/runs/r1': () => { ready = true; return run({ status: 'READY', answer }); },
+      [`GET /ai/conversations/${CHAT}`]: async () => {
+        const done = ready;
+        await new Promise((r) => setTimeout(r, 60));
+        read ||= done;
+        return { id: CHAT, title: 'Menü', effort: null, messages: done ? [question, answer] : [question], run: null };
+      },
+      'GET /ai/unread-count': () => ({ unread: ready && !read ? 1 : 0 }),
+    });
+    await type(panel, 'Menümü sadeleştir');
+    await panel.findByText('Üç ürünü çıkarın.');
+    await new Promise((r) => setTimeout(r, 300));
+    expect(screen.getByRole('button', { name: /^Asistanı aç/, hidden: true })).toHaveAccessibleName('Asistanı aç');
+  });
+
   it('çekmece kapanıp açılınca aynı sohbet durur', async () => {
     const { panel } = await open({
       'GET /ai/conversations': list([row(CHAT, 'Menü')]),
