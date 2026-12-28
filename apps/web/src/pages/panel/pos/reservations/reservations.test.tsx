@@ -192,6 +192,56 @@ describe('rezervasyonlar', () => {
     await waitFor(() => expect(api.find('POST', K)[0]?.body).toMatchObject({ partySize: 6, tableIds: [M2] }));
   });
 
+  it.each([
+    ['Bekleme listesi', 'WAITING', 'Masa ver', 'Masa ver', 'Masayı ver'],
+    ['Onay bekleyen istekler', 'PENDING', 'Onayla', 'İsteği onayla', 'Onayla'],
+  ] as const)('%s: ilk masa önerisi gelmeden kayıt yazılmaz, gelince önerilen masayla bir kez yazılır', async (section, status, action, title, go) => {
+    let release = () => {};
+    const wait = new Promise<void>((done) => { release = done; });
+    const r = row({ id: 'r5', status, tables: [] });
+    const { api } = open({
+      [`GET ${K}`]: status === 'WAITING' ? list([r]) : list([], [r]),
+      [`POST ${K}/suggest`]: async () => { await wait; return suggest; },
+      [`POST ${K}/r5/confirm`]: row({ id: 'r5' }),
+    });
+    await userEvent.click((await region(section)).getByRole('button', { name: action }));
+    const button = within(await screen.findByRole('dialog', { name: title })).getByRole('button', { name: go });
+    expect(button).toBeDisabled();
+    await waitFor(() => expect(api.find('POST', `${K}/suggest`)).toHaveLength(1));
+    expect(button).toBeDisabled();
+    release();
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button);
+    await waitFor(() => expect(api.find('POST', `${K}/r5/confirm`)).toHaveLength(1));
+    expect(api.find('POST', `${K}/r5/confirm`)[0].body).toMatchObject({ tableIds: [M2] });
+  });
+
+  it('öneri hata verince masasız kaydedilebilir; kişi değişince yeni öneri yine beklenir', async () => {
+    let release = () => {};
+    const wait = new Promise<void>((done) => { release = done; });
+    const { api } = open({
+      [`GET ${K}`]: list(),
+      [`POST ${K}/suggest`]: async (r: FakeRequest) => {
+        if (r.body.partySize === 2) return reply(400, { message: 'Öneri alınamadı.' });
+        await wait;
+        return suggest;
+      },
+      [`POST ${K}`]: reply(201, row()),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Rezervasyon al' }));
+    const d = within(await screen.findByRole('dialog', { name: 'Rezervasyon al' }));
+    await userEvent.type(d.getByLabelText(/^Misafirin adı/), 'Can');
+    expect(await d.findByText('Öneri alınamadı.')).toBeInTheDocument();
+    expect(d.getByRole('button', { name: 'Kaydet' })).toBeEnabled();
+    await userEvent.clear(d.getByLabelText(/^Kişi sayısı/));
+    await userEvent.type(d.getByLabelText(/^Kişi sayısı/), '6');
+    expect(d.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+    release();
+    await waitFor(() => expect(d.getByRole('button', { name: 'Kaydet' })).toBeEnabled());
+    await userEvent.click(d.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('POST', K)[0]?.body).toMatchObject({ partySize: 6, tableIds: [M2] }));
+  });
+
   it('engel onayı da yeni masa önerisini bekler', async () => {
     let release = () => {};
     const wait = new Promise<void>((done) => { release = done; });

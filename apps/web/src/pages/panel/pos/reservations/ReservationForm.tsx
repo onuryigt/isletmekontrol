@@ -88,8 +88,9 @@ export function ReservationForm({ branchId, d, shown, mode, r, onClose }: { bran
   const [sent, setSent] = useState<string[]>([]);
   const chosen = locked ? sent : picked ?? (auto ? suggested : []);
   const chosenTables = chosen.flatMap((id) => tables.filter((x) => x.id === id));
-  // Ekrandaki öneri eski kişi sayısının ya da saatin olabilir; kendiliğinden seçilen masa yenisi gelmeden kaydedilmez.
-  const suggesting = !locked && !!question && auto && picked === null && !suggestion.error && (suggestion.isPlaceholderData || JSON.stringify(question) !== JSON.stringify(ask));
+  // Kendiliğinden masa verilen kayıt, tam bu soruya yanıt gelmeden yazılmaz: ilk öneri beklenir, eski sorunun önerisi ve hatası sayılmaz.
+  const answered = JSON.stringify(question) === JSON.stringify(ask) && (!!suggestion.error || (!!suggestion.data && !suggestion.isPlaceholderData));
+  const suggesting = !locked && !!question && auto && picked === null && !answered;
   const taken = locked ? [] : chosenTables.filter((x) => !x.free);
   const seats = chosenTables.reduce((n, x) => n + x.seats, 0);
 
