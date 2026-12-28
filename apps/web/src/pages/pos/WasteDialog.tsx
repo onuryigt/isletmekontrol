@@ -12,13 +12,14 @@ import { OptionDialog, type OptionDialogResult } from './OptionDialog';
 import { ReasonDialog } from './ReasonDialog';
 import { RegisterTextField } from './RegisterTextField';
 import { SetMenuDialog, type SetMenuDialogResult } from './SetMenuDialog';
-import { parseAmount } from './payment/paymentModel';
-import { classifyPosError, newOpId, type PosApi, type WasteBody, type WasteReceipt } from './posApi';
+import { ReasonPrompt, reasonsFor } from './payment/ReasonPrompt';
+import { isExternalCard, parseAmount } from './payment/paymentModel';
+import { classifyPosError, newOpId, type PosApi, type LooseRefundBody, type WasteBody, type WasteReceipt } from './posApi';
 import { useLanguage } from './terminalLanguage';
 
 type Row = WasteBody['items'][number];
-type Saved = { receipts: WasteReceipt[]; pending?: WasteBody; undo?: { ticketId: string; clientOpId: string } };
-type Props = { scope: string; api: PosApi; settings: PosSettingsValues; online: boolean; onFatal?(err: unknown): boolean; onClose(): void };
+type Saved = { receipts: WasteReceipt[]; pending?: WasteBody | LooseRefundBody; undo?: { ticketId: string; clientOpId: string } };
+type Props = { refund?: boolean; onSearch?(): void; scope: string; api: PosApi; settings: PosSettingsValues; online: boolean; onFatal?(err: unknown): boolean; onClose(): void };
 
 // Oturum veya ağ hatası, önceki yazmanın sunucuya ulaşmadığı anlamına gelmez.
 function rejected(err: unknown) {
@@ -31,9 +32,13 @@ function restore(key: string): Saved {
   return { ...data, receipts: data.receipts.filter(r => r.ticketId === data.undo?.ticketId || Date.parse(r.undoUntil) > Date.now()) };
 }
 
-export function WasteDialog({ scope, api, settings, online, onFatal, onClose }: Props) {
+export function WasteDialog({ refund = false, onSearch, scope, api, settings, online, onFatal, onClose }: Props) {
   const { t } = useLanguage();
-  const key = 'pos:waste:' + scope;
+  const key = (refund ? 'pos:loose-refund:' : 'pos:waste:') + scope;
+  const [amountText, setAmount] = useState('');
+  const [methodId, setMethod] = useState('');
+  const [restock, setRestock] = useState(false);
+  const amount = parseAmount(amountText);
   const [saved, setSaved] = useState<Saved | null>(() => {
     try { return restore(key); } catch { return null; }
   });
@@ -61,6 +66,11 @@ export function WasteDialog({ scope, api, settings, online, onFatal, onClose }: 
   }, [api, online, reload, onFatal]);
   const groups = useMemo(() => new Map(data?.menu.optionGroups.map(g => [g.id, g])), [data]);
   const items = data?.menu.items ?? [];
+  const methods = refund ? data?.menu.paymentMethods.filter(m =>
+    (m.kind === 'CASH' || (['CARD', 'MEAL_CARD', 'MOBILE'].includes(m.kind) && isExternalCard(m))) && !data.ops.restrictedPaymentMethodIds?.includes(m.id)) ?? [] : [];
+  const method = methods.find(m => m.id === methodId);
+  const refundReady = !!method && !!amount && amount > 0 && amount <= 100_000_000;
+  const pendingRefund = refund && saved?.pending && 'methodId' in saved.pending ? saved.pending : null;
   const selected = saved?.pending?.items ?? rows;
   const query = searchKey(search);
   const matches = items.filter(i => i.saleUnit !== 'LODGING' && (!query ||
@@ -95,7 +105,8 @@ export function WasteDialog({ scope, api, settings, online, onFatal, onClose }: 
       return false;
     }
   }
-  async function send(body: WasteBody, pin?: { membershipId: string; pin: string }) {
+  async function send(body: WasteBody | LooseRefundBody, pin?: { membershipId: string; pin: string }) {
+    if (refund !== ('methodId' in body)) { fail(storageError); return; }
     if (!online || !saved || sending.current || saved.undo) return;
     sending.current = true;
     setBusy(true);
@@ -105,7 +116,26 @@ export function WasteDialog({ scope, api, settings, online, onFatal, onClose }: 
       if (!persist({ receipts: saved.receipts, pending: body })) { ask(false); setApproval(undefined); return; }
       ask(false);
       let result: WasteReceipt;
-      try { result = await api.waste(body, pin); }
+      try {
+        if ('methodId' in body) {
+          const receipt = await api.looseRefund(body, pin);
+          const payment = receipt?.payments?.[0];
+          setApproval(undefined);
+          if (!receipt?.refundId || !receipt.ticketId || receipt.amount !== body.amount ||
+              receipt.payments?.length !== 1 || payment?.methodId !== body.methodId || payment.amount !== body.amount || payment.status !== 'SUCCESS' ||
+              receipt.restock !== body.restock || typeof receipt.duplicate !== 'boolean') {
+            fail(t('İade doğrulanamadı. Para vermeyin. İade raporunu kontrol edin.', 'Unverified refund. Do not pay out. Check the refund report.'));
+            return;
+          }
+          setRows([]); filter(''); setAmount(''); setRestock(false); setMethod('');
+          persist({ receipts: [] });
+          notify((receipt.duplicate
+            ? t('Önceden kaydedilmiş iade. Tekrar ödeme yapmayın.', 'Already refunded. Do not pay again.')
+            : t('İade kaydedildi', 'Refund recorded')) + ' · #' + receipt.number + ' · ' + fmtMoney(receipt.amount));
+          return;
+        }
+        result = await api.waste(body, pin);
+      }
       catch (err) {
         const request = approvalRequest(err);
         if (request && !pin) { setApproval(request); return; }
@@ -160,10 +190,13 @@ export function WasteDialog({ scope, api, settings, online, onFatal, onClose }: 
   const entered = parseAmount(price);
   const common = { groups, mode: 'add' as const, notePresets: [], notePlaceholder: t('Not', 'Note'), onClose: () => choose(undefined), onSubmit: add };
   return <Dialog open fullWidth maxWidth="sm" onClose={busy ? undefined : onClose} aria-labelledby="waste-title">
-    <DialogTitle id="waste-title">{t('Zayi kaydı', 'Record waste')}</DialogTitle>
+    <DialogTitle id="waste-title">{refund ? t('Fişsiz iade', 'Refund without receipt') : t('Zayi kaydı', 'Record waste')}</DialogTitle>
     <DialogContent dividers>
       <Stack spacing={1.5} sx={{ '& button': { minHeight: 44 } }}>
-        <Typography>{t('Stoktan düşer. Satışa ve mutfağa gitmez.', 'Deducted from stock. No sale or kitchen order.')}</Typography>
+        {refund ? <Alert severity="info">
+          {t('Önce adisyonu arayın. Bulursanız iadeyi adisyondan yapın.', 'Look for the original ticket first. Refund from that ticket if found.')}
+          {onSearch && <Button disabled={busy || !!saved?.pending} onClick={onSearch}>{t('Adisyon ara', 'Find ticket')}</Button>}
+        </Alert> : <Typography>{t('Stoktan düşer. Satışa ve mutfağa gitmez.', 'Deducted from stock. No sale or kitchen order.')}</Typography>}
         {!online && <Alert severity="warning">{unavailable}</Alert>}
         {!saved && <Alert severity="error">{storageError}</Alert>}
         {notice && <Alert severity="success">{notice}</Alert>}
@@ -172,8 +205,13 @@ export function WasteDialog({ scope, api, settings, online, onFatal, onClose }: 
           ? <Button onClick={() => { fail(''); refresh(n => n + 1); }}>{t('Yeniden dene', 'Retry')}</Button>
           : <Typography>{t('Yükleniyor…', 'Loading…')}</Typography>)}
         {saved?.pending && !approval && !busy && <Alert severity="warning">
-          {t('Önceki kaydın sonucunu kontrol edin.', 'Check the previous entry.')}
-          <Button disabled={!online} onClick={() => void send(saved.pending!)}>{t('Sonucu kontrol et', 'Check result')}</Button>
+          {refund ? t('İade sonucu belirsiz. Para vermeyin. Yeniden gönderirseniz kayıt yoksa iade tamamlanır.', 'Refund unconfirmed. Do not pay out. Retrying completes any missing refund.') : t('Önceki kaydın sonucunu kontrol edin.', 'Check the previous entry.')}
+          {pendingRefund && <Typography fontWeight={600}>
+            {fmtMoney(pendingRefund.amount)} · {data?.menu.paymentMethods.find(m => m.id === pendingRefund.methodId)?.name ?? t('Önceki yöntem', 'Previous method')}
+            {' · '}{pendingRefund.restock ? t('Stoğa dönecek', 'Return to stock') : t('Stoğa dönmeyecek', 'Do not restock')}
+          </Typography>}
+          <Button disabled={!online} onClick={() => void send(saved.pending!)}>{refund
+            ? t('Aynı iadeyi yeniden gönder', 'Retry same refund') : t('Sonucu kontrol et', 'Check result')}</Button>
         </Alert>}
         {selected.map((r, index) => <Stack key={index} direction="row" alignItems="center" spacing={1}>
           <Typography sx={{ flex: 1 }}>{r.quantity.toLocaleString('tr-TR')}{items.find(i => i.id === r.menuItemId)?.saleUnit === 'KG' ? ' kg' : ''} × {items.find(i => i.id === r.menuItemId)?.name ?? r.menuItemId}
@@ -193,6 +231,18 @@ export function WasteDialog({ scope, api, settings, online, onFatal, onClose }: 
             {matches.length > limit && <Button onClick={() => setLimit(limit + 30)}>{t('Daha fazla', 'Show more')}</Button>}
           </Stack>
         </>}
+        {refund && !!data && !saved?.pending && <>
+          <Typography fontWeight={600}>{t('İade yöntemi', 'Refund method')}</Typography>
+          <Stack direction="row" useFlexGap flexWrap="wrap" gap={1}>
+            {methods.map(m => <Button key={m.id} variant={m === method ? 'contained' : 'outlined'} aria-pressed={m === method}
+              disabled={!online || frozen} onClick={() => setMethod(m.id)}>{m.name}</Button>)}
+            {!methods.length && <Alert severity="warning">{t('Uygun iade yöntemi yok.', 'No eligible refund method.')}</Alert>}
+          </Stack>
+          <RegisterTextField label={t('İade tutarı (TL)', 'Refund amount (TL)')} mode="decimal" value={amountText}
+            disabled={!online || frozen} onValue={setAmount} />
+          <Button aria-pressed={restock} variant={restock ? 'contained' : 'outlined'} disabled={!online || frozen}
+            onClick={() => setRestock(!restock)}>{restock ? t('Stoğa dönecek', 'Return to stock') : t('Stoğa dönmeyecek', 'Do not restock')}</Button>
+        </>}
         {saved?.receipts.map(r => <Stack key={r.ticketId} direction="row" alignItems="center" spacing={1}>
           <Typography sx={{ flex: 1 }}>#{r.number} · {fmtMoney(r.amount)} · {t('Son geri alma', 'Undo by')} {new Date(r.undoUntil).toLocaleTimeString()}</Typography>
           {saved.undo?.ticketId === r.ticketId
@@ -206,7 +256,7 @@ export function WasteDialog({ scope, api, settings, online, onFatal, onClose }: 
     </DialogContent>
     <DialogActions>
       <Button disabled={busy} onClick={onClose}>{t('Kapat', 'Close')}</Button>
-      <Button variant="contained" disabled={!online || frozen || !rows.length || !data} onClick={() => ask(true)}>
+      <Button variant="contained" disabled={!online || frozen || !rows.length || !data || (refund && !refundReady)} onClick={() => ask(true)}>
         {t('Sebep seç', 'Select reason')} ({selected.length})
       </Button>
     </DialogActions>
@@ -219,11 +269,18 @@ export function WasteDialog({ scope, api, settings, online, onFatal, onClose }: 
       </Dialog>
       : choice.kind === 'SET' ? <SetMenuDialog {...common} item={choice} />
       : <OptionDialog {...common} item={unitPrice === undefined ? choice : { ...choice, price: unitPrice }} deliveryWeight={choice.saleUnit === 'KG'} />)}
-    {reason && data && <ReasonDialog title={t('Zayi sebebi', 'Waste reason')} modes={[{ kind: 'WASTE', label: t('Zayi', 'Waste') }]}
+    {refund && reason && data && method && amount && <ReasonPrompt
+      title={t('Fişsiz iadeyi onayla', 'Confirm refund without receipt')}
+      subtitle={method.name + ' · ' + (restock ? t('Stoğa dönecek', 'Return to stock') : t('Stoğa dönmeyecek', 'Do not restock'))}
+      reasons={reasonsFor(data.ops, 'REFUND')} blocked={!online ? unavailable : null}
+      effect={{ label: t('İade tutarı', 'Refund amount'), amount }} danger
+      confirmLabel={t('İadeyi kaydet', 'Record refund')} onClose={() => ask(false)}
+      onSubmit={r => send({ clientOpId: newOpId(), items: rows, reason: r.reason, reasonNote: r.note, methodId, amount, restock })} />}
+    {!refund && reason && data && <ReasonDialog title={t('Zayi sebebi', 'Waste reason')} modes={[{ kind: 'WASTE', label: t('Zayi', 'Waste') }]}
       reasons={data.ops.reasons} settings={settings} effect={() => null} blocked={!online ? unavailable : null}
       danger={() => true} confirmLabel={() => t('Zayi kaydet', 'Record waste')}
       onClose={() => ask(false)} onSubmit={r => send({ clientOpId: newOpId(), items: rows, reason: r.reason ?? undefined, reasonNote: r.note })} />}
-    {approval && saved?.pending && <ApprovalDialog request={approval} loadApprovers={() => api.approvers('WASTE')}
+    {approval && saved?.pending && <ApprovalDialog request={approval} loadApprovers={() => api.approvers(refund ? 'REFUND' : 'WASTE')}
       onSubmit={pin => send(saved.pending!, pin)} onClose={() => {
         if (sending.current) return;
         setRows(saved.pending!.items);
