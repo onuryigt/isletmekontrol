@@ -94,7 +94,7 @@ function toFile<T>(format: 'csv' | 'xlsx' | undefined, base: string, sheet: stri
     ...rows.map((r) =>
       columns.map((c) => {
         const v = c.value(r);
-        return v instanceof Date ? v.toISOString() : typeof v === 'boolean' ? (v ? t(lang, 'Evet') : t(lang, 'Hayır')) : (v as XlsxCell);
+        return typeof v === 'boolean' ? (v ? t(lang, 'Evet') : t(lang, 'Hayır')) : (v as XlsxCell);
       }),
     ),
   ];

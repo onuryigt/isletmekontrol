@@ -20,10 +20,12 @@ import { Access } from '../access/access';
 import type { PermissionKey } from '../access/permissions';
 import { audit } from '../audit/audit';
 import { BARCODE_ORDER } from '../db/barcodes';
+import { zonedInstant } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { membersCoveringBranch } from '../notifications/recipients';
 import { CsvColumn } from '../reports/csv';
+import { localDay } from '../reports/local-stamp';
 import { convertQuantity, Dec, dec, num, ZERO } from './stock';
 import { actorName, coveredBranch, coveredWarehouse, documentDay, iso, neededDay, requireAny, resolveRange, stockReportDay, unitMap, unitsFor, visibleBranches } from './stock-common';
 import { lockDocumentNumbers, lockProducts, lockRows } from './stock-locks';
@@ -551,19 +553,20 @@ export class StockRequestsService {
     const branches = await visibleBranches(tx, access, READERS, { businessId: q.businessId, branchId: q.branchId, includeArchived: true });
     const ids = branches.map((b) => b.id);
     const range = resolveRange(q.from, q.to, stockReportDay(branches), 30);
-    const end = new Date(range.to.getTime() + 86_400_000);
+    // Gün sınırı şubenin gece yarısıdır: 00.30'da açılan talep yeni güne aittir.
+    const tz = branches[0]?.tz ?? 'Europe/Istanbul';
     const side = (dir: 'IN' | 'OUT'): Prisma.StockProductRequestWhereInput =>
       dir === 'IN' ? { branchId: { in: ids }, ...(q.warehouseId ? { warehouseId: q.warehouseId } : {}) } : { supplyBranchId: { in: ids }, ...(q.warehouseId ? { supplyWarehouseId: q.warehouseId } : {}) };
     const text = q.q?.trim();
     const status = q.status === 'RECEIVED' ? 'SHIPPED' : q.status;
     const where: Prisma.StockProductRequestWhereInput = {
-      createdAt: { gte: range.from, lt: end },
+      createdAt: { gte: zonedInstant(range.fromDay, 0, tz), lt: zonedInstant(range.toDay, 24 * 60, tz) },
       archivedAt: q.archived ? { not: null } : null,
       ...(status ? { status } : {}),
       ...(q.direction ? side(q.direction) : { OR: [side('IN'), side('OUT')] }),
       ...(text ? { AND: [{ OR: [trContains('documentNo', text), trContains('note', text), trContains('requestedByName', text)] }] } : {}),
     };
-    return { where, branches, range };
+    return { where, branches, range, tz };
   }
 
   private async context(tx: Tx, rows: RequestRow[]) {
@@ -776,8 +779,8 @@ export class StockRequestsService {
 
   async export(access: Access, q: RequestQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
     requireAny(access, READERS);
-    const { rows, range } = await this.db.run(access, async (tx) => {
-      const { where, range } = await this.scope(tx, access, q);
+    const { rows, range, tz } = await this.db.run(access, async (tx) => {
+      const { where, range, tz } = await this.scope(tx, access, q);
       const list = await tx.stockProductRequest.findMany({ where, orderBy: [{ createdAt: 'desc' }, { documentNo: 'desc' }], take: 5000 });
       const ctx = await this.context(tx, list);
       const products = ctx.lines.length ? await tx.stockProduct.findMany({ where: { id: { in: [...new Set(ctx.lines.map((l) => l.productId))] } }, select: { id: true, name: true, code: true } }) : [];
@@ -791,11 +794,12 @@ export class StockRequestsService {
             .map((l) => ({ v, l, product: productOf.get(l.productId), unit: units.get(l.unitId)?.abbreviation ?? '' })),
         ),
         range,
+        tz,
       };
     });
     type Row = (typeof rows)[number];
     const columns: CsvColumn<Row>[] = [
-      { header: t(lang, 'Tarih'), value: (r) => iso(r.v.createdAt) },
+      { header: t(lang, 'Tarih'), value: (r) => localDay(r.v.createdAt, tz) },
       { header: t(lang, 'Talep no'), value: (r) => r.v.documentNo },
       { header: t(lang, 'Durum'), value: (r) => t(lang, r.v.statusLabel) },
       { header: t(lang, 'Talep eden'), value: (r) => `${r.v.branchName} / ${r.v.warehouseName}` },

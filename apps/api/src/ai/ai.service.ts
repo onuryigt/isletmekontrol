@@ -23,6 +23,7 @@ import { currentRequestMeta } from '../db/request-context';
 import { warnIfLow } from './credit-alert';
 import { NotificationsService } from '../notifications/notifications.service';
 import { CsvColumn } from '../reports/csv';
+import { accountZone, localStamp } from '../reports/local-stamp';
 import { exportFile, ExportFile } from '../stock/stock-products.service';
 import { dayIn } from '../workforce/dates';
 import { ShiftSuggestService } from '../workforce/shift-suggest.service';
@@ -591,11 +592,12 @@ export class AiService {
   /** Kişinin göreceği ileti: kapsam değiştiyse eski yanıtın içeriği verilmez, açılamayan kaynak bağlantısız kalır. */
   visibleMessage(access: Access, m: StoredMessage, runs: AiRun[]) {
     const tries = triesOf(runs, (m.data as { questionId?: string } | null)?.questionId ?? '');
+    const runId = runs.find((r) => r.answerId === m.id)?.id ?? null;
     const previous = savedScope(m.data);
     if (m.role === 'ASSISTANT' && previous && previous !== conversationScope(access)) {
-      return messageView({ ...m, content: 'Erişim kapsamınız değişti. Güncel veriler için soruyu tekrar sorun.', data: null, sources: [] }, tries);
+      return messageView({ ...m, content: 'Erişim kapsamınız değişti. Güncel veriler için soruyu tekrar sorun.', data: null, sources: [] }, tries, runId);
     }
-    return withOpenableSources(access, messageView(m, tries));
+    return withOpenableSources(access, messageView(m, tries, runId));
   }
 
   /** s-ai: yeniden adlandırma, konu değiştirme, arşivleme ve arşivden çıkarma (yalnız kendi konuşması). */
@@ -1060,10 +1062,10 @@ export class AiService {
 
   async usageExport(access: Access, q: UsageQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
     const now = this.now();
-    const r = await this.db.run(access, (tx) => this.usageRows(tx, access, q, now));
+    const { r, zone } = await this.db.run(access, async (tx) => ({ r: await this.usageRows(tx, access, q, now), zone: await accountZone(tx) }));
     type R = (typeof r.items)[number];
     const columns: CsvColumn<R>[] = [
-      { header: t(lang, 'Tarih'), value: (i) => i.createdAt.toISOString() },
+      { header: t(lang, 'Tarih'), value: (i) => localStamp(i.createdAt, zone, true) },
       { header: t(lang, 'Hareket'), value: (i) => i.kindLabel },
       { header: t(lang, 'Özellik'), value: (i) => i.featureLabel ?? '' },
       { header: t(lang, 'Kullanan'), value: (i) => i.personName ?? '' },
@@ -1126,7 +1128,7 @@ function titleOf(text: string): string {
 
 export type StoredMessage = { id: string; role: string; content: string; sources: unknown; data: unknown; intent: string | null; model: string | null; credits: number; attachmentName: string | null; createdAt: Date; rating?: number | null; provider: string | null; inputTokens: number | null; outputTokens: number | null; effort: string | null; durationMs: number | null };
 
-export function messageView(m: StoredMessage, tries: ReturnType<typeof triesOf> = null) {
+export function messageView(m: StoredMessage, tries: ReturnType<typeof triesOf> = null, runId: string | null = null) {
   const answer = m.role === 'ASSISTANT';
   return {
     id: m.id,
@@ -1160,6 +1162,8 @@ export function messageView(m: StoredMessage, tries: ReturnType<typeof triesOf> 
     truncated: (m.data as { truncated?: boolean } | null)?.truncated ?? false,
     /** Yanıtın sorusu; eski kayıtlarda ve kişinin sorusunda null. */
     questionId: (m.data as { questionId?: string } | null)?.questionId ?? null,
+    /** Yanıtı hazırlayan iş: yeniden deneme bununla istenir. Ekranın beklediği yanıtta, eski kayıtta ve soruda null. */
+    runId,
     createdAt: m.createdAt,
   };
 }

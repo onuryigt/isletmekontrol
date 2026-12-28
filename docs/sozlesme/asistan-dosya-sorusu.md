@@ -1,6 +1,6 @@
 # Asistana fotoğraf ya da PDF ile soru: ekran sözleşmesi
 
-Sunucu hazır, ekran yapılmadı. Kişi bir fotoğraf ya da PDF ekler, sorusunu yazar, en çok kaç kredi harcayacağını görüp onaylar. Yanıt `asistan-arka-plan.md` içindeki işin aynısıyla hazırlanır: durum, okunmamış sayısı, bildirim ve canlı akış orada anlatılır. Metin belgesi (`attachment`) eskisi gibi çalışır.
+Sunucu ve ekran hazır (`AssistantFile.tsx`). Kişi bir fotoğraf ya da PDF ekler, sorusunu yazar, en çok kaç kredi harcayacağını görüp onaylar. Yanıt `asistan-arka-plan.md` içindeki işin aynısıyla hazırlanır: durum, okunmamış sayısı, bildirim ve canlı akış orada anlatılır. Metin belgesi (`attachment`) eskisi gibi çalışır.
 
 Yetenek bayrağı: `GET /ai` yanıtındaki `fileQuestions`. Alan yoksa sunucu desteklemiyordur; `types` boşsa bu hesapta kapalıdır (asistan ya da belge okuma ayarı kapalı, sağlayıcı yok). İki durumda da dosya düğmesi gösterilmez.
 

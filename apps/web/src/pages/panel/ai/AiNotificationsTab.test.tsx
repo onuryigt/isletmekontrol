@@ -168,4 +168,30 @@ describe('Asistan özetleri', () => {
       sessionStorage.removeItem(VIEW_KEY);
     }
   });
+
+  it('ay sonu önerisi kredi harcamadan açılır; yorum istenirse kredi yazar, durdurulur', async () => {
+    let monthly = { enabled: false, branchId: null as string | null, comment: false };
+    const replies = { code: 'ASSISTANT_REPLIES', label: 'Asistan yanıtları', description: '', inApp: true, push: false, email: false, locked: false };
+    const all = () => ({ ...prefs, categories: [...prefs.categories, replies], assistantMonthly: monthly, assistantMonthlyNextAt: monthly.enabled ? '2027-01-01T06:00:00Z' : null });
+    const { api } = open({}, {
+      'GET /notifications/preferences': () => all(),
+      'PUT /notifications/preferences': ({ body }: FakeRequest) => { monthly = body.assistantMonthly; return all(); },
+    });
+    const form = within(await screen.findByRole('region', { name: 'Ay sonu önerisi' }));
+    expect(form.getByText(/kredi harcamaz/)).toBeVisible();
+    await userEvent.click(form.getByLabelText('Yapay zekâ yorumu ekle'));
+    expect(form.getByText('Yorum ayda bir kez kredi harcar.')).toBeVisible();
+    await userEvent.click(form.getByRole('button', { name: 'Öneriyi etkinleştir' }));
+    expect(await form.findByText(/Sıradaki öneri 1 Ocak.*09:00/)).toBeVisible();
+    // Günlük özetin ayarına dokunulmaz.
+    expect(api.find('PUT', '/notifications/preferences')[0].body).toEqual({ assistantMonthly: { enabled: true, branchId: BRANCH_ID, comment: true } });
+    await userEvent.click(form.getByRole('button', { name: 'Öneriyi durdur' }));
+    expect(await form.findByRole('button', { name: 'Öneriyi etkinleştir' })).toBeEnabled();
+  });
+
+  it('eski sunucuda ay sonu önerisi görünmez', async () => {
+    open();
+    await screen.findByRole('region', { name: 'Günlük şube özeti' });
+    expect(screen.queryByRole('region', { name: 'Ay sonu önerisi' })).toBeNull();
+  });
 });
