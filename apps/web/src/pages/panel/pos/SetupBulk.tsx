@@ -101,14 +101,14 @@ export function BulkTablesDialog({ branchId, branchName, areas, onClose, onDone 
             {list.map((r, i) => (
               <Stack key={i} role="group" aria-label={r.name.trim() || t('{n}. bölüm', { n: i + 1 })} direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'flex-start' }}>
                 <TextField size="small" sx={{ flex: 2 }} label={t('Bölüm adı')} value={r.name} onChange={(e) => edit(i, { name: e.target.value })} error={!!r.name && !!bad[i]} helperText={r.name && bad[i] ? bad[i] : undefined} slotProps={{ htmlInput: { maxLength: 40 } }} />
-                <Stack direction="row" spacing={1} sx={{ flex: 3 }}>
+                <Box sx={{ flex: 3, display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr 1fr', sm: '1fr 1fr 1fr 44px' } }}>
                   <TextField size="small" fullWidth label={t('Toplam masa')} value={r.count} onChange={(e) => edit(i, { count: e.target.value })} helperText={have(r) ? t('Şimdi {n}', { n: fmtNumber(have(r)) }) : undefined} slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 3 } }} />
                   <TextField size="small" fullWidth label={t('Masa başına kişi')} value={r.seats} onChange={(e) => edit(i, { seats: e.target.value })} slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 2 } }} />
                   <TextField size="small" fullWidth label={t('Masa adının başı')} placeholder={t('Masa')} value={r.prefix} onChange={(e) => edit(i, { prefix: e.target.value })} slotProps={{ htmlInput: { maxLength: 12 }, inputLabel: { shrink: true } }} />
-                  <IconButton sx={{ width: 44, height: 44 }} aria-label={t('{ad} satırını çıkar', { ad: r.name.trim() || t('{n}. bölüm', { n: i + 1 }) })} onClick={() => { preview.reset(); setRows(list.filter((_, k) => k !== i)); }}>
+                  <IconButton sx={{ width: 44, height: 44, justifySelf: 'end' }} aria-label={t('{ad} satırını çıkar', { ad: r.name.trim() || t('{n}. bölüm', { n: i + 1 }) })} onClick={() => { preview.reset(); setRows(list.filter((_, k) => k !== i)); }}>
                     <CloseIcon fontSize="small" />
                   </IconButton>
-                </Stack>
+                </Box>
               </Stack>
             ))}
             <Button variant="outlined" sx={{ alignSelf: 'flex-start', minHeight: 44 }} disabled={list.length >= MAX_AREAS} onClick={() => { preview.reset(); setRows([...list, blank]); }}>{t('Bölüm ekle')}</Button>

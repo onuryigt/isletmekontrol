@@ -111,12 +111,12 @@ function MappingList({ branchId, platform }: { branchId: string; platform: strin
     <>
       {done && (
         <Alert severity="success" sx={{ mb: 2 }} onClose={() => setDone(null)}>
-          {resultText(done)}{' '}
+          {resultText(done)}
           {done.added + done.moved + done.removed > 0 && (
-            <>
+            <Box>
               {t('Eşleme değişti, platform bağlantısını yeniden deneyin.')}{' '}
               <Link component={RouterLink} to={`/panel/satis-ekrani/paket/ayarlar?sube=${branchId}`}>{t('Teslimat ayarlarını aç')}</Link>
-            </>
+            </Box>
           )}
         </Alert>
       )}
