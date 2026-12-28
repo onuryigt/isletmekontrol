@@ -347,11 +347,15 @@ function Filters({ entry, params, set, options, result, mixed }: { mixed: boolea
   const withDrafts = slug === 'items' && (v('deleted') === 'yes' || v('unposted') === 'yes' || v('approved') === 'no')
     && v('approved') !== 'yes' && v('unposted') !== 'no' && v('deleted') !== 'no' && !v('unknownKitchen');
   const comparisonDay = (key: string) => String(result?.columns.find(c => c.key === key)?.label ?? '');
-  const longRange = slug === 'sell-counts' || (['matrix','covers'].includes(slug) && ['week','month','year'].includes(v('bucket')));
+  // Kırılım seçilmediyse sunucu aralığa göre seçer ve hangisini kullandığını yazar; eski sunucuda gün kalır.
+  const bucket = v('bucket') || result?.bucket || 'day';
+  const auto = !v('bucket') && !!result?.bucket;
+  const trend = ['matrix', 'covers'].includes(slug) && (auto || ['week', 'month', 'year'].includes(v('bucket')));
+  const longRange = slug === 'sell-counts' || TABLE_SLUGS.includes(slug);
   const weekly = slug === 'matrix' && v('weekly') === 'yes' && v('dim') === 'product' && v('bucket') === 'day';
-  const daily = slug === 'ledger' || (slug === 'matrix' && (!v('bucket') || v('bucket') === 'day'));
+  const daily = slug === 'ledger' || (slug === 'matrix' && !auto && bucket === 'day');
   const optionReport = ['option-sales', 'product-options', 'set-components', 'option-groups'].includes(slug);
-  const cap = slug === 'removed' ? 90 : ['price-changes','discounts'].includes(slug) ? 365 : weekly ? 7 : daily ? 92 : optionReport ? 730 : longRange ? 731 : 366;
+  const cap = slug === 'removed' ? 90 : ['price-changes','discounts'].includes(slug) ? 365 : weekly ? 7 : trend ? 1830 : daily ? 92 : optionReport ? 730 : longRange ? 731 : 366;
   const presets = datePresets().filter(p => Date.parse(p.to)-Date.parse(p.from) < cap*86400000);
   const choice = (key: string, label: string, checked: boolean, yes?: string, no?: string) =>
     <FormControlLabel label={label} control={<Checkbox checked={checked} onChange={e => set({ [key]: e.target.checked ? yes : no })}/>}/>;
@@ -425,7 +429,7 @@ function Filters({ entry, params, set, options, result, mixed }: { mixed: boolea
           ? { dim, products: undefined, product: undefined, category: undefined, categories: undefined, groupId: undefined, measure: undefined, minQty: undefined }
           : { dim, integrations: undefined, methods: undefined }
         )} options={DIMS} />}
-        {has('bucket') && BUCKETS[entry.slug] && <Pick label={translate('Sütunlar')} value={v('bucket') || 'day'} onChange={one('bucket')} options={BUCKETS[entry.slug]} width={140} />}
+        {has('bucket') && BUCKETS[entry.slug] && <Pick label={translate('Sütunlar')} value={bucket} onChange={one('bucket')} options={BUCKETS[entry.slug]} width={140} />}
         {has('measure') && <Pick label={translate('Ölçü')} value={v('measure') || (slug === 'branch-sell-counts' ? 'quantity' : 'revenue')} onChange={one('measure')} options={['staff-matrix', 'days-side', 'branch-sell-counts'].includes(entry.slug) ? MEASURES.slice(0, 2) : measures} width={130} />}
         <NetworkFilters filters={entry.filters} params={params} set={set} />
         {entry.exportFormats && !v('branchId') && <BranchFilters params={params} set={set} options={options} />}
@@ -477,6 +481,9 @@ function Filters({ entry, params, set, options, result, mixed }: { mixed: boolea
     </Box>
   );
 }
+
+/** Masa raporları iki yıla kadar açılır. */
+const TABLE_SLUGS = ['tables', 'tables-none', 'table-history'];
 
 /** u-rapor-satis: eşik ve kesinti ayarının açıldığı raporlar. */
 const THRESHOLD_SLUGS = ['register', 'matrix', 'discounts', 'unusual-treats', 'staff-hours'];
@@ -603,7 +610,7 @@ function DataTable(props: { printProfit?: boolean; signals?: Signals; currency?:
 function SectionTable({ section, currency }: { currency?: string | null; section: ReportSection }) {
   if (section.rows.length === 0) return null;
   return (
-    <Box component="section" aria-label={section.title} sx={{ minWidth: 280, flex: '1 1 320px', maxWidth: 560 }}>
+    <Box component="section" aria-label={section.title} sx={{ minWidth: { xs: '100%', sm: 280 }, flex: section.columns.length > 4 ? '1 1 480px' : '1 1 320px', maxWidth: 560 }}>
       <Typography component="h2" sx={{ fontSize: 14, fontWeight: 600, mb: 1 }}>
         {section.title}
       </Typography>
@@ -791,7 +798,7 @@ export function SalesReportPage() {
       )}
       {emptyDays && <Typography>{translate('Karşılaştırmak için gün seçin.')}</Typography>}
       {slug === 'ledger' && <LedgerActions key={scope} qs={optionQs} sheetQs={qs} disabled={!data} onMixedCurrency={onMixedCurrency}/>}
-      {slug === 'matrix' && (!params.get('bucket') || params.get('bucket') === 'day') && params.get('dim') !== 'payment' && <DaySheets key={scope} onMixedCurrency={onMixedCurrency} qs={qs} disabled={!data || data.rows.length === 0}/>}
+      {slug === 'matrix' && (params.get('bucket') || data?.bucket || 'day') === 'day' && params.get('dim') !== 'payment' && <DaySheets key={scope} onMixedCurrency={onMixedCurrency} qs={qs} disabled={!data || data.rows.length === 0}/>}
       {slug === 'branches' && entry.exportFormats && <BranchSheets key={scope} onMixedCurrency={onMixedCurrency} qs={fileQs} disabled={!data || data.rows.length === 0}/>}
       {slug === 'treats' && <Stack direction="row" sx={{ mb: 1 }}>
         <Button variant="contained">{translate('İkramlar')}</Button>

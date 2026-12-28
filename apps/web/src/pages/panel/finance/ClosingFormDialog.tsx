@@ -472,6 +472,16 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
                           {translate('Çevrim içi ödenen (kasaya girmez):')}{' '}{fmtMoney(d.online)}
                         </Typography>
                       )}
+                      {d.cash !== undefined && (d.cash !== 0 || !!d.card) && (
+                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', textAlign: 'right' }}>
+                          {[d.cash !== 0 && `${translate('Kapıda nakit')}: ${fmtMoney(d.cash)}`, !!d.card && `${translate('Kapıda kart')}: ${fmtMoney(d.card)}`].filter(Boolean).join(' · ')}
+                        </Typography>
+                      )}
+                      {d.net !== undefined && d.net !== d.total && (
+                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', textAlign: 'right' }}>
+                          {translate('Ciroya giren (ciro dışı ürünler hariç): {tutar}', { tutar: fmtMoney(d.net) })}
+                        </Typography>
+                      )}
                     </Box>
                   ))}
                 </Stack>

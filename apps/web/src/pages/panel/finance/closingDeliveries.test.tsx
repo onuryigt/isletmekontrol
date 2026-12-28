@@ -63,6 +63,18 @@ describe('kasa kapanışı: paket servis (sistem) bölümü', () => {
     expect(within(listEl).getAllByRole('listitem')).toHaveLength(2);
   });
 
+  it('kapıda alınan nakit ve kart ile ciroya giren tutar yalnız sunucu yazınca görünür', async () => {
+    const f = form(true, { deliveries: [
+      { channel: 'DELIVERY', label: 'Kendi paket servisi', count: 2, total: 11_001, online: 0, cash: 10_000, card: 1_001, net: 10_000 },
+      { channel: 'GETIR', label: 'Getir', count: 1, total: 10_000, online: 10_000, cash: 0, card: 0, net: 10_000 },
+    ] });
+    renderApp(`/panel/finans/kasa-kapanisi?sube=${BRANCH_ID}&gun=2026-12-12`, { ...signedIn, routes: routes(true, f) });
+    const [own, getir] = within(await screen.findByRole('list', { name: 'Paket servis kanalları' })).getAllByRole('listitem');
+    expect(within(own).getByText('Kapıda nakit: ₺100,00 · Kapıda kart: ₺10,01')).toBeInTheDocument();
+    expect(within(own).getByText('Ciroya giren (ciro dışı ürünler hariç): ₺100,00')).toBeInTheDocument();
+    expect(getir).not.toHaveTextContent(/Kapıda|Ciroya giren/);
+  });
+
   it('sipariş yoksa boş durum; sistemi görmeyen kapanışçıya bölüm hiç gösterilmez', async () => {
     const { unmount } = renderApp(`/panel/finans/kasa-kapanisi?sube=${BRANCH_ID}&gun=2026-12-12`, { ...signedIn, routes: routes(true, form(true, { deliveries: [] })) });
     expect(await screen.findByText('Bu gün için paket servis siparişi yok.')).toBeInTheDocument();

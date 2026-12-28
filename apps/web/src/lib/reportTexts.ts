@@ -57,7 +57,34 @@ export function localizeEntry(entry: CatalogEntry): CatalogEntry {
   return SLUGS.includes(entry.slug) ? { ...entry, title: reportText(entry.title), description: reportText(entry.description) } : entry;
 }
 
+/** Sabit bölüm adları ve satırları; raporun öbür yazıları sunucudan geldiği gibi kalır. */
+const NEW_TEXTS = new Set<string>([
+  tx('Sebebe göre iptal ve iade'), tx('Sebep'), tx('İptal edilen fiş'), tx('İptal|fiş'), tx('İade fişi'), tx('İade'), tx('Sebep girilmemiş'),
+  tx('KDV dökümü'), tx('Oran'), tx('Matrah'), tx('KDV'), tx('Fiş KDV farkı'), tx('Kalemlere dağılmayan'), tx('Oranı bilinmeyen'), tx('Bölüm bilgisi yok'),
+]);
+const newText = (text: string) => (text === 'İptal' ? t('İptal|fiş') : NEW_TEXTS.has(text) ? t(text) : text);
+const NO_SECTION = 'Bölüm bilgisi yok';
+const noSection = (row: ReportRow) => (row.label === NO_SECTION ? { ...row, label: t(NO_SECTION) } : row);
+
 export function localizeReport(report: SalesReport): SalesReport {
+  if (report.slug === 'matrix') return { ...report, rows: report.rows.map(noSection) };
+  if (report.slug === 'register') {
+    return {
+      ...report,
+      rows: report.rows.map(noSection),
+      sections: report.sections?.map((s) => {
+        const key = s.title === 'KDV dökümü' ? 'rate' : s.title === 'Sebebe göre iptal ve iade' ? 'label' : null;
+        if (!key) return s;
+        return {
+          ...s,
+          title: newText(s.title),
+          columns: s.columns.map((c) => ({ ...c, label: newText(c.label) })),
+          // Sebep adı işletmenin verisidir; yalnız sunucunun sabit satırları çevrilir.
+          rows: s.rows.map((r) => (key === 'rate' || r.label === 'Sebep girilmemiş' ? { ...r, [key]: newText(String(r[key])) } : r)),
+        };
+      }),
+    };
+  }
   if (!SLUGS.includes(report.slug)) return report;
   return {
     ...report,
