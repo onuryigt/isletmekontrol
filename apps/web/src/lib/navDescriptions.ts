@@ -37,6 +37,7 @@ export const NAV_DESCRIPTIONS: Record<string, string> = {
   [POS_PATHS.screen]: 'Satış ekranını yeni sekmede açın',
   [POS_PATHS.setup]: 'Satış ekranı kurulum adımları ve bağlantı testleri',
   [POS_PATHS.catalog]: 'Satılan ürünler, fiyatlar, kategoriler ve KDV',
+  [POS_PATHS.itemProposals]: 'Şubelerin merkeze önerdiği ürünler ve kararlar',
   [POS_PATHS.options]: 'Porsiyon, ekstra ve set menü seçim grupları',
   [POS_PATHS.paymentMethods]: 'Nakit, kart, yemek kartı ve hızlı ödeme tuşları',
   [POS_PATHS.revenueCenters]: 'Bar, bahçe gibi geliri ayrı izlenen satış yerleri',

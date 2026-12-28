@@ -57,6 +57,8 @@ export interface PurchasingMeta {
   can: { request: boolean; manage: boolean; receive: boolean; prices: boolean };
   /** Tedarikçi fiyat listesi ve kıyaslama (eski sunucuda yok). */
   acceptsSupplierPrices?: boolean;
+  /** Fatura satırını siparişe bağlama (eski sunucuda yok). */
+  acceptsInvoiceLinks?: boolean;
   /** Siparişi e-postayla gönderme; kapalıysa nedeni kişinin dilinde gelir (eski sunucuda yok). */
   orderMail?: { enabled: boolean; code: string | null; reason: string | null };
 }
@@ -521,7 +523,7 @@ function usePurchaseQuery<T>(name: string, path: string, enabled = true, keep = 
 
 type Scope = { businessId?: string; branchId?: string };
 
-export const usePurchasingMeta = () => usePurchaseQuery<PurchasingMeta>('purchasing-meta', '/purchasing/meta');
+export const usePurchasingMeta = (enabled = true) => usePurchaseQuery<PurchasingMeta>('purchasing-meta', '/purchasing/meta', enabled);
 export const usePurchaseRequests = (f: Scope & { status?: RequestFilter }, enabled = true) =>
   usePurchaseQuery<RequestList>('purchase-requests', `/purchasing/requests${stockQs(f)}`, enabled, true);
 export const usePurchaseOrders = (f: Scope & { status?: OrderFilter; supplierId?: string; q?: string; from?: string; to?: string }, enabled = true) =>

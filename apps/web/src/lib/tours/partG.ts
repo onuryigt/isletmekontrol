@@ -72,6 +72,15 @@ export const PART_G_TOURS: TourDef[] = [
     ],
   },
   {
+    key: 'g-urun-onerileri', path: POS_PATHS.itemProposals, title: tx('Ürün önerileri'), section: tx('POS ayarları'),
+    permission: 'POS_MANAGE',
+    summary: tx('Şubenin merkeze ürün önermesi, merkezin onaylaması ya da reddetmesi.'),
+    steps: [
+      { target: PRIMARY, optional: true, title: tx('Ürün öner'), text: tx('Ürünün adını ve fiyatını yazıp merkeze gönderin. Onaylanana kadar ürün satışta görünmez.') },
+      { target: anchor('g-urun-onerileri'), optional: true, title: tx('Öneriler'), text: tx('Merkez öneriyi düzeltip onaylar ya da sebep yazıp reddeder. Karar şubeye bildirilir.') },
+    ],
+  },
+  {
     key: 'g-nakit-siniri', path: POS_PATHS.cashLimits, title: tx('Nakit sınırı'), section: tx('POS ayarları'),
     anyOf: ['POS_MANAGE', 'POS_REPORTS_VIEW'],
     summary: tx('Tek işlemde alınan ve kasada biriken nakde sınır koyma, sınırı aşanları görme.'),

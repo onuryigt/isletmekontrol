@@ -183,6 +183,7 @@ const LoyaltyReportPage = lazy(() => import('./pages/panel/loyalty/LoyaltyReport
 const MobileAppPage = lazy(() => import('./pages/panel/loyalty/MobileAppPage').then((m) => ({ default: m.MobileAppPage })));
 const LoyaltyStaffPage = lazy(() => import('./pages/staff/LoyaltyStaffPage').then((m) => ({ default: m.LoyaltyStaffPage })));
 // POS-5: ödeme raporları, personel puanı (panel) ve personel telefonundaki "Puanım".
+const ItemProposalsPage = lazy(() => import('./pages/panel/pos/proposals/ItemProposalsPage').then((m) => ({ default: m.ItemProposalsPage })));
 const RevenueCentersPage = lazy(() => import('./pages/panel/pos/centers/RevenueCentersPage').then((m) => ({ default: m.RevenueCentersPage })));
 const PosCashLimitsPage = lazy(() => import('./pages/panel/pos/cash/PosCashLimitsPage').then((m) => ({ default: m.PosCashLimitsPage })));
 const PosPaymentReportsPage = lazy(() => import('./pages/panel/pos/PosPaymentReportsPage').then((m) => ({ default: m.PosPaymentReportsPage })));
@@ -676,6 +677,7 @@ export function AppRoutes() {
           <Route path="sadakat/mobil-uygulama" element={<RequirePermission permission="LOYALTY_MANAGE"><MobileAppPage /></RequirePermission>} />
           {posPanelRoutes(RequirePermission)}
           <Route path="satis-ekrani/odeme-raporlari" element={<RequirePermission permission="SALES_VIEW" needsModule="POS"><PosPaymentReportsPage /></RequirePermission>} />
+          <Route path="satis-ekrani/urun-onerileri" element={<RequirePermission permission="POS_MANAGE"><ItemProposalsPage /></RequirePermission>} />
           <Route path="satis-ekrani/gelir-merkezleri" element={<RequirePermission permission="POS_MANAGE"><RevenueCentersPage /></RequirePermission>} />
           <Route path="satis-ekrani/nakit-siniri" element={<RequireAnyPermission anyOf={['POS_MANAGE', 'POS_REPORTS_VIEW']}><PosCashLimitsPage /></RequireAnyPermission>} />
           <Route path="satis-ekrani/personel-puanlari" element={<RequirePermission permission="POS_MANAGE"><PosStaffPointsPage /></RequirePermission>} />

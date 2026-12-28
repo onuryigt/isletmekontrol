@@ -114,6 +114,15 @@ export function notificationTarget(
     if (variant !== 'panel') return null;
     return n.link && /^\/panel\/stok\/durum(\?[\w=&-]*)?$/.test(n.link) ? n.link : '/panel/stok/durum';
   }
+  // Katalog: fiyat ve menü değişikliği kataloğu, ürün önerisi ilgili şubenin önerilerini açar.
+  if (n.kind.startsWith('CATALOG_')) {
+    if (variant !== 'panel') return null;
+    const at = /^\/panel\/satis-ekrani\/katalog\?(isletme=[0-9a-f-]{36}(?:&sube=[0-9a-f-]{36})?)$/i.exec(n.link ?? '');
+    const proposal = /^CATALOG_PROPOSAL_(NEW|APPROVED|REJECTED)$/.exec(n.kind);
+    if (!proposal) return at ? n.link! : '/panel/satis-ekrani/katalog';
+    const status = { NEW: 'PENDING', APPROVED: 'APPROVED', REJECTED: 'REJECTED' }[proposal[1] as 'NEW' | 'APPROVED' | 'REJECTED'];
+    return `/panel/satis-ekrani/urun-onerileri?${at ? `${at[1]}&` : ''}durum=${status}`;
+  }
   // Yapay zekâ (56. aşama): kredi azaldı/bitti uyarısı kredi sekmesini açar.
   if (n.kind.startsWith('AI_')) {
     if (variant !== 'panel') return null;
