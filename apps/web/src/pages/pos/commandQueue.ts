@@ -111,7 +111,7 @@ export class CommandQueue {
       });
       if (cmd.type === 'PAYMENT_RESTORE') {
         const payment = ticket.payments.find(p => p.id === cmd.paymentId);
-        if (!payment || !restored(ticket, payment, res.ticket)) throw new Error('Ödeme kaydı doğrulanamadı.');
+        if (!payment || !restored(ticket, payment, res.ticket) || this.current.version > res.ticket.version) throw new Error('Ödeme kaydı doğrulanamadı.');
       }
       this.current = res.ticket;
       this.opts.onTicket?.(res.ticket);
@@ -119,7 +119,7 @@ export class CommandQueue {
       return res.ticket;
     } catch (err) {
       const fresh = conflictTicket(err);
-      if (fresh && fresh.id === ticket.id) {
+      if (fresh && fresh.id === ticket.id && fresh.version >= this.current.version) {
         this.current = fresh;
         this.opts.onTicket?.(fresh);
       }

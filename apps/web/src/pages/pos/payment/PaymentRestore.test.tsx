@@ -1,3 +1,4 @@
+import { ApiError } from '../../../api/client';
 import { CommandQueue } from '../commandQueue';
 import { useLayoutEffect } from 'react';
 import { fireEvent, render, screen, waitFor, act } from '@testing-library/react';
@@ -16,7 +17,7 @@ const before = {
   lines: [{ id: 'l', name: 'Kahve', quantity: 1, total: 5000 }],
   payments: [{ id: 'p', paymentMethodId: 'cash', kind: 'CASH', name: 'Nakit', amount: 1000, status: 'VOIDED', tip: 100, source: 'MANUAL', createdAt: '2026-12-20T08:00:00Z' }],
 } as unknown as Ticket;
-const next = { ...before, version: 6, paidTotal: 1000, remaining: 4000, payments: [{ ...before.payments[0], status: 'SUCCESS' }] };
+const next: Ticket = { ...before, version: 6, paidTotal: 1000, remaining: 4000, payments: [{ ...before.payments[0], status: 'SUCCESS' }] };
 const access = { takePayment: true, paymentVoid: true };
 function start(ticket = before, flags = access) {
   const run = vi.fn().mockResolvedValue(next);
@@ -98,4 +99,20 @@ it('yanlış tutarı adisyona işlemez ve olmayan hesap açmaz', async () => {
   expect(open).not.toHaveBeenCalled();
   expect(onTicket).not.toHaveBeenCalled();
   expect(send).toHaveBeenCalledTimes(1);
+});
+
+it.each([false, true])('geç gelen geri alma yanıtı yeni adisyon sürümünü ezmez (çatışma %s)', async conflict => {
+  const latest = { ...before, version: 7, total: 7000, remaining: 7000 };
+  const onTicket = vi.fn(), onResult = vi.fn();
+  const send = vi.fn(async () => {
+    queue.adopt(latest);
+    if (conflict) throw new ApiError(409, 'Değişti', 'TICKET_VERSION', { ticket: next });
+    return { ticket: next, duplicate: false };
+  });
+  const queue = new CommandQueue(before, { open: vi.fn(), send, onTicket, onResult });
+  const result = queue.run({ type: 'PAYMENT_RESTORE', paymentId: 'p' }, 'restore');
+  await expect(result).rejects.toThrow();
+  expect(queue.ticket).toBe(latest);
+  expect(onTicket).toHaveBeenCalledTimes(1);
+  expect(onResult).not.toHaveBeenCalled();
 });
