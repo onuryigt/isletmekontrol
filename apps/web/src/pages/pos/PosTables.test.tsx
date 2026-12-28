@@ -1189,4 +1189,5 @@ it.each(['CHILD', 'ADULTS'] as const)('kişi dağılımı açılış ve düzenle
   await waitFor(() => expect(api.find('POST', '/pos/tickets/tk-1/commands')[0]?.body).toMatchObject({
     type: 'SET_INFO', guestCount: guestCount - 1, guests: { women: 1, men: 0, children },
   }));
+  expect(api.find('POST', '/pos/tickets/tk-1/commands')[0].body).not.toHaveProperty('customerName');
 });

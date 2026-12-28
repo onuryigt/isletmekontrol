@@ -54,17 +54,25 @@ export function GuestDialog({
   const split = askGuests && mode !== 'OFF';
   const [edited, setEdited] = useState(false);
   const [mix, setMix] = useState(initial?.guests ?? null);
-  const [count, setGuests] = useState<number | null>(initial?.guestCount ?? null);
+  const [count, setCount] = useState<number | null>(initial?.guestCount ?? null);
   const [name, setName] = useState(initial?.customerName ?? '');
   useEffect(() => {
     if (open) {
       setEdited(false);
       setMix(initial?.guests ?? null);
-      setGuests(initial?.guestCount ?? null);
+      setCount(initial?.guestCount ?? null);
       setName(initial?.customerName ?? '');
     }
-  }, [open, initial?.guestCount, initial?.customerName, initial?.guests?.women, initial?.guests?.men, initial?.guests?.children, mode]);
-  const guests = split && mix ? guestTotal(mix) || null : count;
+  }, [open, initial?.guestCount, initial?.customerName, initial?.guests?.women, initial?.guests?.men, initial?.guests?.children]);
+  // Ana kasa bağlantısı değişince aynı taslağı toplam olarak göster.
+  const guests = mix ? guestTotal(mix) || null : count;
+  const setGuests = (next: number | null) => {
+    if (next === guests) return;
+    // Kesintide toplam değiştiyse önceki dağılım artık güvenilir değil.
+    setMix(null);
+    setEdited(false);
+    setCount(next);
+  };
   const missing = askGuests && guestsRequired && !guests;
   // D3-4 (Kardo K kod/A:29): kişi sayısı zorunluyken pencere dışına dokunmak ya da Esc kapatmaz;
   // yalnız açıkça "Vazgeç" (henüz adisyon açılmadı). Zorunlu değilken her yolla kapanır.
@@ -100,7 +108,7 @@ export function GuestDialog({
               <Typography role="status" fontWeight={700}>{t('Kişi sayısı', 'Guests')} · {guests ?? 0}</Typography>
               {count && !mix ? <Typography variant="body2">{t('Yalnız toplam kayıtlı. Dağılım girmek için herkesi yeniden sayın.', 'Only the total is saved. Count all guests to enter a breakdown.')}</Typography> : null}
               {(['women', 'men', 'children'] as const).map(key => {
-                if (key === 'children' && mode !== 'CHILD' && !initial?.guests?.children) return null;
+                if (key === 'children' && mode !== 'CHILD' && !initial?.guests?.children && !mix?.children) return null;
                 const label = key === 'women' ? t('Kadın', 'Women') : key === 'men' ? t('Erkek', 'Men') : t('Çocuk', 'Children');
                 const value = mix?.[key] ?? 0;
                 return <Stack direction="row" alignItems="center" justifyContent="space-between" key={key}>

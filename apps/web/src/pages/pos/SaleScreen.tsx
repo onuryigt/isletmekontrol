@@ -1308,10 +1308,19 @@ export function SaleScreen({
 
   const saveGuests = useCallback(
     async (v: TableInfo) => {
+      // Başka kasanın güncellediği kuver veya adı, kuyruktaki eski değerle ezme.
+      const countChanged = v.guestCount !== (view?.guestCount ?? null) || !!v.guests;
+      const nameChanged = v.customerName !== (view?.customerName?.trim() || null);
+      if (!countChanged && !nameChanged) return setGuestOpen(false);
       setGuestBusy(true);
       setGuestError(null);
       try {
-        await send({ type: 'SET_INFO', guestCount: v.guestCount, ...(v.guests ? { guests: v.guests } : {}), customerName: v.customerName });
+        await send({
+          type: 'SET_INFO',
+          ...(countChanged ? { guestCount: v.guestCount } : {}),
+          ...(v.guests ? { guests: v.guests } : {}),
+          ...(nameChanged ? { customerName: v.customerName } : {}),
+        });
         setGuestOpen(false);
       } catch (err) {
         if (onFatal(err)) return setGuestOpen(false);
@@ -1320,7 +1329,7 @@ export function SaleScreen({
         setGuestBusy(false);
       }
     },
-    [send, onFatal],
+    [send, onFatal, view?.guestCount, view?.customerName],
   );
 
   const pickWaiter = useCallback(
