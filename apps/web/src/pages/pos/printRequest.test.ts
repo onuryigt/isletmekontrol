@@ -2,6 +2,9 @@ import { expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/client';
 import { createPosApi, type PosApi } from './posApi';
 import { printRequest } from './printRequest';
+import { POS_LANGUAGES } from '../../lib/posFloor';
+import { translate } from './terminalWords';
+import source from './printRequest.ts?raw';
 
 function attempt(error: Error, lookup: () => Promise<unknown>) {
   const kitchenPost = vi.fn().mockRejectedValue(error);
@@ -69,4 +72,49 @@ it.each([
     { kind: 'REPRINT_BILL', clientRequestId: 'fis-2' }, tr => tr, 'Sırada')).resolves.toBe(expected);
   expect(kitchenGet).not.toHaveBeenCalled();
   expect(kitchenPost).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ['PRINTED', [{ status: 'PRINTED' }, { status: 'CANCELLED' }]],
+  ['FAILED', [{ status: 'FAILED', errorCode: 'PAPER_OUT' }, { status: 'FAILED', errorCode: 'DELIVERY_UNKNOWN' }]],
+  ['FAILED', [{ status: 'PRINTED' }, { status: 'FAILED' }]],
+  ['PRINTED', []],
+  ['PRINTED', [{ status: 'PENDING' }]],
+] as const)('mutfak işlerinin hepsi doğrulanmadan tek sonuçla yönlendirmez: %s %j', async (status, jobs) => {
+  const kitchenPost = vi.fn().mockResolvedValue({ status, jobs });
+  await expect(printRequest({ kitchenPost } as unknown as PosApi,
+    { kind: 'REPRINT_KITCHEN', clientRequestId: 'mutfak-1' }, tr => tr, 'Sırada'))
+    .rejects.toThrow('Teslim belirsiz. Çıktıyı kontrol edin.');
+  expect(kitchenPost).toHaveBeenCalledOnce();
+});
+
+it('otomatik tekrar bekleyen fişi kesin hata olarak göstermez', async () => {
+  const { result, kitchenPost } = attempt(new ApiError(502, 'gateway'), async () => ({
+    status: 'FAILED', errorCode: 'PAPER_OUT', jobs: [{ status: 'FAILED', retrying: true }],
+  }));
+  await expect(result).rejects.toThrow('Yeniden baskı otomatik denenecek. Tekrar göndermeyin.');
+  expect(kitchenPost).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ['PRINTED', 'PRINTED', 'Baskı tamamlandı.'],
+  ['PENDING', 'PRINTED', 'Sırada'],
+  ['DISPATCHED', 'PRINTED', 'Yazıcıya gönderildi.'],
+])('birden fazla yazıcıda kalan işin durumunu korur: %s ve %s', async (status, other, expected) => {
+  const kitchenPost = vi.fn().mockResolvedValue({ status, jobs: [{ status }, { status: other }] });
+  await expect(printRequest({ kitchenPost } as unknown as PosApi,
+    { kind: 'REPRINT_KITCHEN', clientRequestId: 'mutfak-2' }, tr => tr, 'Sırada')).resolves.toBe(expected);
+  expect(kitchenPost).toHaveBeenCalledOnce();
+});
+
+it.each(POS_LANGUAGES)('baskı uyarıları ve başarı mesajları eksiksiz ve ayırt edilebilir (%s)', language => {
+  const labels = [...source.matchAll(/\btr\('([^']+)',\s*'([^']+)'\)/g)];
+  expect(labels.length).toBeGreaterThanOrEqual(9);
+  const translated = labels.map(([, tr, en]) => {
+    const text = translate(language, tr, en);
+    expect(text.trim()).not.toBe('');
+    if (language !== 'tr') expect(text).not.toBe(tr);
+    return text;
+  });
+  expect(new Set(translated).size).toBe(labels.length);
 });
