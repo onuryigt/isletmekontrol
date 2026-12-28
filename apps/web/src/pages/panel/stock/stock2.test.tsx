@@ -51,6 +51,84 @@ describe('reçeteler', () => {
     canManage: true,
   };
 
+  async function newRecipe(items: unknown[], failOnce = false) {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderApp('/panel/stok/receteler', {
+      ...signedIn,
+      routes: {
+        ...baseRoutes(stockAccess()),
+        'GET /stock/recipes': list,
+        'GET /stock/products/lookup': lookup,
+        'GET /stock/recipes/sale-products': ({ query }: { query: URLSearchParams }) => {
+          if (failOnce && query.get('q')) {
+            failOnce = false;
+            return reply(400, { message: 'Ürünler alınamadı' });
+          }
+          return { items };
+        },
+        'POST /stock/recipes': { id: 'r-1' },
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Reçete ekle' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Menü ürünü reçetesi' }));
+    const field = await dialog.findByRole('combobox', { name: /Ürün adı/ });
+    const save = dialog.getByRole('button', { name: 'Reçeteyi kaydet' });
+    return { api, user, dialog, field, save };
+  }
+
+  const latte = { key: 'K-01', name: 'Latte', category: 'Sıcak', price: 9000, quantity: 0 };
+  it('aynı adlı ürünlerde seçim ister, doğru kasa kodu ve kategoriyle kaydeder', async () => {
+    const { api, user, dialog, field, save } = await newRecipe([{ ...latte, quantity: 9, onMenu: false }, { ...latte, key: 'K-02', category: 'Soğuk', price: null, onMenu: true }]);
+    await user.type(field, 'Latte');
+    const option = await screen.findByRole('option', { name: /Soğuk.*K-02/ });
+    expect(screen.getAllByRole('option')[0]).toBe(option);
+    expect(save).toBeDisabled();
+    await user.click(option);
+    expect(field).toHaveValue('Latte');
+    expect(dialog.getByLabelText('Kategori')).toHaveValue('Soğuk');
+    const picker = dialog.getByLabelText('Ana malzemeler: 1. malzeme');
+    await user.click(picker);
+    await user.paste('STK-0002');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(picker).toHaveValue('Süt'));
+    await user.type(dialog.getByLabelText('Ana malzemeler: 1. satır miktar'), '1');
+    await user.click(save);
+    await waitFor(() => expect(api.find('POST', '/stock/recipes')).toHaveLength(1));
+    expect(api.find('POST', '/stock/recipes')[0].body).toMatchObject({ productKey: 'K-02', name: 'Latte', category: 'Soğuk' });
+  });
+
+  it('seçili ürünün adı değişince eski bağlantıyı kaldırır ve eşleşmeyen adı bildirir', async () => {
+    const { user, dialog, field, save } = await newRecipe([latte]);
+    await user.click(field);
+    await user.click(await screen.findByRole('option', { name: /K-01/ }));
+    await user.type(field, ' yeni');
+    expect(save).toBeDisabled();
+    expect(await dialog.findByText('Kasadan gelen ürün bulunamadı')).toBeVisible();
+    expect(dialog.getByLabelText('Kategori')).toHaveValue('');
+    expect(dialog.queryByText('K-01')).toBeNull();
+    expect(save).toBeEnabled();
+  });
+
+  it('Türkçe harflerle tam yazılan adı doğru kod ve kategoriyle eşleştirir', async () => {
+    const { user, dialog, field } = await newRecipe([{ ...latte, name: 'IŞIK İçecek' }]);
+    await user.type(field, 'ışık içecek');
+    expect(await dialog.findByText('K-01')).toBeVisible();
+    expect(dialog.getByLabelText('Kategori')).toHaveValue('Sıcak');
+    await user.clear(field);
+    expect(dialog.getByLabelText('Kategori')).toHaveValue('');
+  });
+
+  it('arama hatasını ürün yok gibi göstermez, yeniden denemede tek tam eşleşmeyi bulur', async () => {
+    const { user, dialog, field, save } = await newRecipe([latte], true);
+    await user.type(field, 'Latte');
+    expect(await dialog.findByText('Ürünler alınamadı')).toBeVisible();
+    expect(save).toBeDisabled();
+    expect(dialog.queryByText('Kasadan gelen ürün bulunamadı')).toBeNull();
+    await user.click(dialog.getByRole('button', { name: 'Yeniden dene' }));
+    expect(await dialog.findByText('K-01')).toBeVisible();
+    expect(save).toBeEnabled();
+  });
+
   it('reçetesiz ürüne reçete yazar ve yok sayar', async () => {
     const user = userEvent.setup({ delay: null });
     const { api } = renderApp('/panel/stok/receteler', {
@@ -431,6 +509,8 @@ describe('depo transferi', () => {
 
   it.each([false, true])('stok yetmezse onayla gönderir, önceki kayıt çakışmasını ayrı gösterir (çakışma %s)', async (conflict) => {
     const user = userEvent.setup({ delay: null });
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
     let posts = 0;
     const { api } = renderApp(`/panel/stok/transfer?sube=${BRANCH_ID}`, {
       ...signedIn,
@@ -439,7 +519,13 @@ describe('depo transferi', () => {
         'GET /stock/transfers': transfers,
         'GET /stock/transfers/targets': targets,
         'GET /stock/products/lookup': lookup,
-        'POST /stock/transfers': () => (++posts === 1 ? reply(409, { message: 'Ana depo: Süt için stok yetersiz.', code: 'INSUFFICIENT_STOCK' }) : conflict ? reply(409, { code: 'REQUEST_ID_REUSED', message: 'Çakışma' }) : { id: 't-1' }),
+        'POST /stock/transfers': async () => {
+          if (++posts === 1) {
+            await pending;
+            return reply(409, { message: 'Ana depo: Süt için stok yetersiz.', code: 'INSUFFICIENT_STOCK' });
+          }
+          return conflict ? reply(409, { code: 'REQUEST_ID_REUSED', message: 'Çakışma' }) : { id: 't-1' };
+        },
       },
     });
     expect(await screen.findByText('Bu aralıkta transfer yok')).toBeInTheDocument();
@@ -462,7 +548,13 @@ describe('depo transferi', () => {
     expect(within(dialog).queryByLabelText(/İrsaliye ve faturaları/)).toBeNull();
 
     await user.click(within(dialog).getByRole('button', { name: 'Transferi kaydet' }));
+    const quantity = within(dialog).getByLabelText('1. satır miktar');
+    await waitFor(() => expect(api.find('POST', '/stock/transfers')).toHaveLength(1));
+    expect(quantity.closest('[inert]')).not.toBeNull();
+    expect(picker.closest('[inert]')).not.toBeNull();
+    release();
     expect(await within(dialog).findByText(/stok yetersiz görünüyor/)).toBeInTheDocument();
+    expect(quantity.closest('[inert]')).toBeNull();
     await user.click(within(dialog).getByRole('button', { name: 'Yine de gönder' }));
     await waitFor(() => expect(api.find('POST', '/stock/transfers')).toHaveLength(2));
     const [first, second] = api.find('POST', '/stock/transfers').map((c) => c.body as Record<string, unknown>);

@@ -4,17 +4,17 @@
  * Asıl hesap sunucuda; tahmin yalnızca yol gösterir.
  */
 import type { BonusMemberResult, BonusMetric, BonusResults, BonusTier } from '../../api/types';
-import { dayKey } from '../../lib/format';
+import { bonusDay } from '../../lib/bonusDay';
 import { t as translate, tx } from '../../i18n';
 
 const DAY_MS = 86_400_000;
 const dayNum = (d: string) => Math.round(Date.parse(`${d}T00:00:00Z`) / DAY_MS);
 
 /** Dönemin geçen kısmı (0–1). Bugün sayılır; bitmiş dönem 1. */
-export function periodElapsed(period: { start: string; end: string; ended: boolean }, today = dayKey(new Date())): number {
+export function periodElapsed(period: { start: string; end: string; ended: boolean }, today?: string): number {
   if (period.ended) return 1;
   const total = dayNum(period.end) - dayNum(period.start) + 1;
-  const passed = dayNum(today) - dayNum(period.start) + 1;
+  const passed = dayNum(bonusDay(today)) - dayNum(period.start) + 1;
   if (total <= 0) return 1;
   return Math.max(0, Math.min(1, passed / total));
 }
