@@ -98,4 +98,21 @@ describe('personelin gözünden görme', () => {
     await waitFor(() => expect(sessionStorage.getItem(VIEW_KEY)).toBeNull());
     expect(localStorage.getItem('ik.token')).toBe('tok');
   });
+
+  it.each([
+    ['süresi dolmuş', JSON.stringify({ token: 'bakis', accountId: 'a', accountName: 'Ali Garson', memberName: 'Ali Garson', expiresAt: new Date(Date.now() - 1000).toISOString(), sessionId: 'vs' })],
+    ['tarihi bozuk', JSON.stringify({ token: 'bakis', accountId: 'a', accountName: 'Ali Garson', memberName: 'Ali Garson', expiresAt: 'bozuk', sessionId: 'vs' })],
+    ['okunamayan', '{'],
+  ])('%s görüntüleme sekmesi yenilenince yöneticinin yazılabilir oturumuna geçmez', async (_ad, kayit) => {
+    sessionStorage.setItem(VIEW_KEY, kayit);
+    const { api } = open({});
+    expect(await screen.findByRole('heading', { name: 'Görüntüleme bitti' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Panele dön' })).toHaveAttribute('href', '/panel');
+    expect(screen.queryByRole('region', { name: 'Hesap ve rol' })).not.toBeInTheDocument();
+    expect(api.calls).toHaveLength(0);
+    expect(sessionStorage.getItem(VIEW_KEY)).toBeNull();
+    expect(localStorage.getItem('ik.token')).toBe(signedIn.token);
+    expect(window.location.pathname).toBe('/goruntuleme-bitti');
+    window.history.replaceState(null, '', '/');
+  });
 });
