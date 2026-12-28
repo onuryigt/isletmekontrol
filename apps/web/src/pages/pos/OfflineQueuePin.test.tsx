@@ -2,6 +2,7 @@ import { act, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { OfflineProvider } from './offline/OfflineContext';
 import { OfflineRuntime } from './offline/runtime';
+import { PendingPinNotice } from './PendingPinNotice';
 import { OfflineLayer } from './OfflineLayer';
 
 async function setup(locked: boolean, qrOnly = false) {
@@ -14,7 +15,8 @@ async function setup(locked: boolean, qrOnly = false) {
   await rt.outbox.updateMany([entry.seq], () => ({ state: 'auth' }));
   const login = vi.fn();
   const layer = (isLocked: boolean) => (
-    <OfflineProvider rt={rt}>
+    <OfflineProvider rt={rt} staff={[{ membershipId: 'one', qrOnly }]}>
+      <PendingPinNotice staff={isLocked ? [{ membershipId: 'one', name: 'Ada' }] : undefined} />
       <OfflineLayer locked={isLocked} login={login} staff={[{ membershipId: 'one', qrOnly }]} />
     </OfflineProvider>
   );
@@ -26,6 +28,8 @@ async function setup(locked: boolean, qrOnly = false) {
 it.each([false, true])('kilitliyken kuyruk giriş ekranını örtmez, yeni istek açık kasada görünür (QR: %s)', async qrOnly => {
   const test = await setup(true, qrOnly);
   try {
+    const notice = qrOnly ? 'Ada: Telefonla giriş · Bekleyen işlem 1' : 'Ada: 1 işlem PIN bekliyor';
+    expect(screen.getByText(/Ada/).parentElement).toHaveTextContent(notice);
     test.notify();
     expect(screen.queryByRole('dialog')).toBeNull();
     test.lock(false);
@@ -38,5 +42,8 @@ it.each([false, true])('kilitliyken kuyruk giriş ekranını örtmez, yeni istek
     expect(screen.queryByRole('dialog')).toBeNull();
     test.lock(false);
     expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText(/Ada/).parentElement).toHaveTextContent(notice);
+    await act(async () => { await test.rt.outbox.remove(test.rt.outbox.entries()[0].seq); });
+    expect(screen.queryByText(/Ada/)).toBeNull();
   } finally { test.close(); }
 });
