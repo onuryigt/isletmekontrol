@@ -798,3 +798,22 @@ it.each([
   expect(screen.queryByRole('button', { name: /^Çay, ₺/ })).toBeNull();
   expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺15,00');
 }, 30_000);
+
+it.each(['kg', 'açık fiyat'])('fiyat yenilenince eski ürün penceresi kapanır (%s)', async kind => {
+  const live = liveChannel();
+  const priced = (version: string, price: number): SalePackage => ({
+    ...pkg, version, items: [{ ...pkg.items[0], price, saleUnit: kind === 'kg' ? 'KG' : 'PIECE', openPrice: kind !== 'kg' }],
+  });
+  let menu = priced('ilk', 1500);
+  const api = renderPos(baseRoutes(cfgOf({ startPage: 'QUICK' }), () => floorOf([table({})]), {
+    'GET /pos/menu/terminal': () => menu,
+  }), live);
+  await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺15,00/ }));
+  await screen.findByRole('dialog');
+  await waitFor(() => expect(live.opened).toBe(1));
+  menu = priced('ikinci', 2000);
+  live.push('menu', { type: 'menu' });
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 4000 });
+  expect(screen.getByRole('button', { name: /^Çay, ₺20,00/ })).toBeEnabled();
+  expect(api.find('POST', '/pos/tickets')).toHaveLength(0);
+}, 20_000);

@@ -569,6 +569,21 @@ export function SaleScreen({
     },
   });
   opsRef.current = opsCtl;
+
+  // Pencereler açıldığı andaki ürün ve fiyatı taşır. Eski seçim yeni hesaba geçmesin.
+  const priceScope = JSON.stringify([baseMenu?.version, areaId, place.tableId, place.typeName]);
+  const lastScope = useRef(priceScope);
+  useLayoutEffect(() => {
+    if (lastScope.current === priceScope) return;
+    lastScope.current = priceScope;
+    if (!kg && !choice && !detail && !barcodeChoice && !opsCtl.cancelOpenPrice) return;
+    setKg(null);
+    setChoice(null);
+    setDetail(null);
+    setBarcodeChoice(null);
+    opsCtl.cancelOpenPrice?.();
+    setNotice({ severity: 'warning', text: tr('Menü güncellendi. Ürünü yeniden seçin.', 'Menu updated. Select the item again.') });
+  }, [priceScope, kg, choice, detail, barcodeChoice, opsCtl.cancelOpenPrice, tr]);
   onResultRef.current = (cmd, res) => {
     opsRef.current?.onResult(cmd, res);
     // k5-kapanis (9): sunucu kapsam dışı hazır notu ayıkladıysa kısa bilgi.
@@ -780,13 +795,13 @@ export function SaleScreen({
       // POS-4: açık fiyatlı ürün: önce fiyat (katalog fiyatı önerilir).
       if (item.openPrice && opsRef.current) {
         void opsRef.current.askPrice(item).then((p) => {
-          if (p !== null) proceed(p);
+          if (p !== null && lastScope.current === priceScope) proceed(p);
         });
         return;
       }
       proceed();
     },
-    [send, failOrPrice, openChoice, takeMultiplier, selectAdded, readOnly],
+    [send, failOrPrice, openChoice, takeMultiplier, selectAdded, readOnly, priceScope],
   );
 
   const submitKg = useCallback(
@@ -925,6 +940,7 @@ export function SaleScreen({
         }
         writeLastChoice(d.item.id, selection);
         // Açık kalsın: aynı ürün varsayılanlarla yeniden (yeni anahtar pencereyi sıfırlar).
+        if (lastScope.current !== priceScope) return;
         if (d.mode === 'add' && keepOpen) {
           const added = r.units?.length ?? r.quantity;
           setChoice({ mode: 'add', item: d.item, seq: ++dialogSeq, flash: `${added > 1 ? `${added} × ` : ''}${d.item.name} ` + tr('eklendi. Yeni seçim yapabilirsiniz.', 'Added. Choose again.'), ...(d.unitPrice !== undefined ? { unitPrice: d.unitPrice } : {}) });
@@ -948,7 +964,7 @@ export function SaleScreen({
         setChoiceBusy(false);
       }
     },
-    [choice, choiceBusy, ticket.server, send, onFatal, keepOpen, closeChoice, fail, refreshPkg],
+    [choice, choiceBusy, ticket.server, send, onFatal, keepOpen, priceScope, closeChoice, fail, refreshPkg],
   );
 
   // Pencere açılırken bir kez: son seçim ve düzenlenen kalemin seçimi.
@@ -1185,11 +1201,11 @@ export function SaleScreen({
       const m = takeMultiplier();
       if (m !== null && !Number.isInteger(m)) return setNotice({ severity: 'warning', text: item.name + ' ' + tr('adetle satılır. Çarpan tam sayı olmalı.', 'Whole units only') });
       const price = item.openPrice ? await opsRef.current?.askPrice(item) : item.price;
-      if (price == null) return;
+      if (price == null || lastScope.current !== priceScope) return;
       setDetailError(null);
       setDetail({ item: { ...item, price }, quantity: m ?? 1 });
     },
-    [readOnly, takeMultiplier],
+    [readOnly, takeMultiplier, priceScope],
   );
   const submitDetail = useCallback(
     async (v: { quantity: number; note: string | null }) => {
