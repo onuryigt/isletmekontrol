@@ -37,7 +37,7 @@ function useOpsPricing(enabled: boolean, membershipId: string, terminalId: strin
 }
 
 export interface OpsState {
-  paymentRestrictions?: string[];
+  paymentRestrictions?: string[] | null;
   ops: TerminalOps | null;
   /** false: sunucu POS-4 işlemlerini bilmiyor (eski sürüm). */
   supported: boolean;
@@ -48,7 +48,6 @@ export interface OpsState {
 }
 
 interface LoadedOps {
-  paymentRestrictions?: string[];
   membershipId: string;
   terminalId: string;
   ops: TerminalOps | null;
@@ -60,6 +59,9 @@ interface LoadedOps {
 
 export function useTerminalOps(api: PosApi, live: LiveHub, onFatal: (err: unknown) => boolean, membershipId: string, enabled = true): OpsState {
   const [result, setResult] = useState<LoadedOps | null>(null);
+  const [payments, setPayments] = useState<{
+    membershipId: string; terminalId: string; closed: string[] | null;
+  } | null>(null);
   const generation = useRef(0);
   const fatalRef = useRef(onFatal);
   fatalRef.current = onFatal;
@@ -71,16 +73,27 @@ export function useTerminalOps(api: PosApi, live: LiveHub, onFatal: (err: unknow
     const request = ++generation.current;
     const current = () => request === generation.current && (!rt || rt.terminalId === terminalId);
     const owner = { membershipId, terminalId };
+    // Sunucuyu beklemeden, sadece bu kişinin bu terminaldeki kısıtlarını oku.
+    // Geç dönen disk okuması yeni sunucu kararını değiştiremez.
+    let settled = false;
+    const local = rt?.snapshots.paymentRestrictions(terminalId, membershipId) ?? Promise.resolve([]);
+    void local.then(closed => {
+      if (current() && !settled) setPayments({ ...owner, closed });
+    });
     try {
       const next = await api.ops();
       if (!current()) return null;
+      settled = true;
       const ops = next?.can ? next : null;
+      setPayments({ ...owner, closed: ops?.restrictedPaymentMethodIds ?? [] });
       setResult({ ...owner, ops, expiresAt: Date.now() + OPS_TTL });
       void rt?.snapshots.saveOps(terminalId, membershipId, ops);
       return ops;
     } catch (error) {
       if (!current()) return null;
       if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
+        settled = true;
+        setPayments({ ...owner, closed: error.status === 404 && !error.code ? [] : null });
         if (error.status !== 401) void rt?.snapshots.saveOps(terminalId, membershipId, null, error.status === 403);
         if (error.status === 404 && !error.code) {
           setResult({ ...owner, ops: null, legacy: true });
@@ -88,6 +101,8 @@ export function useTerminalOps(api: PosApi, live: LiveHub, onFatal: (err: unknow
         }
       }
       if (fatalRef.current(error)) {
+        settled = true;
+        setPayments({ ...owner, closed: null });
         setResult(null);
         return null;
       }
@@ -99,19 +114,7 @@ export function useTerminalOps(api: PosApi, live: LiveHub, onFatal: (err: unknow
           return snap.ops;
         }
       }
-      if (error instanceof ApiError && error.status >= 500 && error.status < 600) {
-        // Sadece kapalı yöntemleri taşı. Başka bir işlem yetkisi verme.
-        const snap = await rt?.snapshots.loadOps(terminalId, membershipId);
-        if (!current()) return null;
-        setResult(prev => {
-          const same = prev?.membershipId === membershipId && prev.terminalId === terminalId ? prev : null;
-          const paymentRestrictions = same?.ops ? same.ops.restrictedPaymentMethodIds ?? []
-            : same?.paymentRestrictions ?? snap?.ops.restrictedPaymentMethodIds;
-          return { ...owner, ops: null, error, paymentRestrictions };
-        });
-      } else {
-        setResult({ ...owner, ops: null, error, cached: canReadSnapshot(error) });
-      }
+      setResult({ ...owner, ops: null, error, cached: canReadSnapshot(error) });
       return null;
     }
   }, [api, rt, terminalId, membershipId]);
@@ -161,5 +164,7 @@ export function useTerminalOps(api: PosApi, live: LiveHub, onFatal: (err: unknow
 
   const error = active?.error ?? null;
   const canRetry = enabled && error instanceof ApiError && error.status >= 500 && error.status < 600;
-  return { paymentRestrictions: valid?.paymentRestrictions, ops: valid?.ops ?? null, supported: !valid?.legacy, loading: !active, error, canRetry, refresh };
+  const paymentRestrictions = payments?.membershipId === membershipId && payments.terminalId === terminalId
+    ? payments.closed : undefined;
+  return { paymentRestrictions, ops: valid?.ops ?? null, supported: !valid?.legacy, loading: !active, error, canRetry, refresh };
 }

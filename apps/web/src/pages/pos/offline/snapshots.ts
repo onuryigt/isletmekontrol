@@ -159,6 +159,14 @@ export class Snapshots {
     return Number.isFinite(age) && age >= 0 && age < OPS_TTL;
   }
 
+  /** Süresi geçmiş kayıttan işlem yetkisi verme. Yalnız kapalı yöntemleri koru. */
+  async paymentRestrictions(terminalId: string, membershipId: string): Promise<string[] | null> {
+    if (!terminalId || !membershipId) return null;
+    const stored = await this.loadStored(opsKey(terminalId, membershipId));
+    if (stored?.denied) return null;
+    return stored?.value?.restrictedPaymentMethodIds ?? [];
+  }
+
   async loadOps(terminalId: string, membershipId: string) {
     if (!terminalId || !membershipId) return null;
     const s = await this.loadStored(opsKey(terminalId, membershipId));
