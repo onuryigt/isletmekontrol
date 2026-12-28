@@ -126,6 +126,7 @@ export function SaleScreen({
   initialTicket = null,
   onFloor,
   onFloorNotice,
+  onPinRestoreNotice,
   onOccupied,
   onTableTicket,
 }: {
@@ -154,6 +155,7 @@ export function SaleScreen({
   onFloor?(): void;
   /** Masa planına dönerken kaybolmaması gereken sonuç (iade tutarı, verilecek nakit). */
   onFloorNotice?(n: Notice): void;
+  onPinRestoreNotice?(message: string): void;
 }) {
   const settings = cfg?.settings ?? DEFAULT_SETTINGS;
   const role = cfg?.role ?? 'CASHIER';
@@ -1198,7 +1200,12 @@ export function SaleScreen({
     onFatal,
     notify: setNotice,
     onPaid: paidDone,
-    onRestored: res => paidDone(res, res.tableId ? 'TABLES' : 'QUICK', true),
+    onRestored: (res, notice) => {
+      paidDone(res, res.tableId ? 'TABLES' : 'QUICK', true);
+      if (settings.afterPayment === 'PIN') onPinRestoreNotice?.(notice.text);
+      else if (res.tableId && onFloor) onFloorNotice?.(notice);
+      else setNotice(notice);
+    },
     onRefunded: (t, result) => {
       if (paid?.id !== t.id) return;
       if (settings.afterPayment !== 'PIN' && (settings.afterPayment === 'TABLES' || t.tableId) && onFloor) onFloorNotice?.(result);

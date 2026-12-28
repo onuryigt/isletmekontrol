@@ -94,7 +94,7 @@ export interface PaymentDeps {
   onOrderTypeRequired?(): void;
   notify(n: Notice): void;
   /** Adisyon ödenip kapandı. */
-  onRestored?(t: Ticket): void;
+  onRestored?(t: Ticket, notice: Notice): void;
   onPaid(t: Ticket, destination?: Destination): void;
   /** `result`: iadenin sonucu; ekran bu sırada değişiyorsa yeni ekranda gösterilir. */
   onRefunded?(t: Ticket, result: Notice): void;
@@ -1053,11 +1053,13 @@ export function usePayments(d: PaymentDeps) {
         if (!dd.server || stalePaymentResult(result, dd.server) || !restored(sp.ticket, sp.payment, result)) {
           throw new Error(CHECK_PAYMENT);
         }
+        const notice: Notice = { severity: 'success', text: tr('Silinen ödeme geri alındı. Yeniden tahsilat yapmayın.', 'Payment restored. Do not collect it again.') };
         if (result.status === 'PAID') {
           closeAll();
-          (dd.onRestored ?? dd.onPaid)(result);
+          if (dd.onRestored) return dd.onRestored(result, notice);
+          dd.onPaid(result);
         }
-        dd.notify({ severity: 'success', text: tr('Silinen ödeme geri alındı. Yeniden tahsilat yapmayın.', 'Payment restored. Do not collect it again.') });
+        dd.notify(notice);
       } catch (err) {
         const dd = ref.current;
         if (restoring.current === sp && !dd.onFatal(err)) {
