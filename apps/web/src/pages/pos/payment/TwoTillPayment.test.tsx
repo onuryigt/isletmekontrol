@@ -4,6 +4,8 @@
  * ayırma, farklı adisyonlar ve kart. Gerçek satış ekranı, gerçek kalıcı kuyruk
  * ve gerçek ana kasa ile (docs/pos-cevrimdisi.md §24).
  */
+import { pkg } from '../offlineTestKit';
+import { parseCommandRequest } from '../offline/hub/protocol';
 import { fireEvent, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -145,6 +147,34 @@ describe('iki kasa, aynı adisyon: kesintide nakit', () => {
 });
 
 describe('iki ekran, aynı adisyon', () => {
+  it('notlu nakit yalnız metin ve 140 karaktere kadar kabul edilir', () => {
+    const accepts = (note: unknown) => parseCommandRequest(istek(crypto.randomUUID(), IKINCI, { tutar: 2500, kalan: 7500, ek: { note } })).ok;
+    expect(accepts('ş'.repeat(140))).toBe(true);
+    for (const note of ['a'.repeat(141), 12, null, {}, ['x']]) expect(accepts(note)).toBe(false);
+  });
+
+  it('notlu nakit ana kasanın kalanına yansır ve tek kayıtla eşitlenir', async () => {
+    s = await sahne({ ikinci: true, menu: () => ({ ...pkg, paymentMethods: pkg.paymentMethods.map(m =>
+      m.kind === 'CASH' ? { ...m, noteMode: 'REQUIRED', notePresets: ['İlk pay'] } : m) }) });
+    await kes(s);
+    const ikinci = s.ikinci!;
+    const id = await adisyon(ikinci, ['Çay', 'Tost'], '₺75,00');
+    const pencere = await nakitPenceresi(ikinci);
+    tutarYaz(pencere, '25');
+    fireEvent.click(within(pencere).getByRole('button', { name: 'İlk pay' }));
+    onayla(pencere);
+    await waitFor(async () => expect(ozet(await odemeler(s.ana, id))).toEqual([[IKINCI, 2500]]), UZUN);
+    await bekleyeniAc(s.ana, '₺75,00');
+    const kalan = await nakitPenceresi(s.ana);
+    expect(within(kalan).getByLabelText('Ödenecek tutar')).toHaveTextContent('₺50,00');
+    expect(within(kalan).getByRole('button', { name: 'İlk pay' })).toHaveAttribute('aria-pressed', 'false');
+    s.srv.net.down = false;
+    await waitFor(() => expect(s.srv.applied.filter(c => c.type === 'PAY')).toEqual([
+      expect.objectContaining({ note: 'İlk pay', amount: 2500 }),
+    ]), UZUN);
+    expect(s.srv.paymentsByOp.size).toBe(1);
+  });
+
   it('ikinci kasanın açtığı hesabı iki kasa da kendi ekranından parça parça öder; buluta toplam bir kez gider', async () => {
     s = await sahne({ ikinci: true });
     await kes(s);

@@ -37,6 +37,20 @@ async function open(selected: Method = method, api = {}) {
     rerender(<Pos deps={{ ...deps, ...flags, server: { ...initial, ...patch } }} />) };
 }
 
+it('yöntem kuralı: puan ödemesi hazır notla ilerler, devam etmek tek başına tahsilat başlatmaz', async () => {
+  const { run, loyaltyQuote } = await open({ ...method, askConfirm: true, noteMode: 'REQUIRED', notePresets: ['İkram kartı'] });
+  const next = screen.getByRole('button', { name: 'Devam et' });
+  expect(next).toBeDisabled();
+  expect(loyaltyQuote).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'İkram kartı' }));
+  fireEvent.click(next);
+  const button = await screen.findByRole('button', { name: /puanla öde$/ });
+  expect(run.mock.calls.some(([cmd]) => cmd.type === 'PAY')).toBe(false);
+  run.mockResolvedValue({ ...initial, paidTotal: 1000 });
+  await act(async () => { fireEvent.click(button); });
+  expect(run).toHaveBeenCalledWith(expect.objectContaining({ type: 'PAY', note: 'İkram kartı' }));
+});
+
 describe('Puan ödemesi açıkken gelen masa güncellemeleri', () => {
   it('masanın ödemeye geçişi kasiyerin girdiği tutarı silmez', async () => {
     const { update, loyaltyQuote } = await open();
