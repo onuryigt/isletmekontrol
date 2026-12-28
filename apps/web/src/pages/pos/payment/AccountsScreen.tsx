@@ -259,7 +259,7 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
         }
       }
       checking = false;
-      if (r.acceptsTickets && a.balance < 0) {
+      if (r.acceptsTickets) {
         const open = await api.openAccountTickets(account.id);
         if (generation.current !== request) return;
         if (open.totals.balance !== a.balance || !Array.isArray(open.items)) throw new CollectionChanged();
@@ -294,7 +294,7 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
     setDiscount('');
     setAdvanceApproved(false);
   };
-  const selectionInvalid = selection !== null && (!selection.length || selection.length !== rows.length ||
+  const selectionInvalid = selection !== null && (rows.some(row => row.due <= 0) || !selection.length || selection.length !== rows.length ||
     !Number.isSafeInteger(selectedDue) || (value ?? 0) > Math.min(selectedDue, debt));
   const tickets = sheet && value ? collectionTickets(rows, debt, value) : undefined;
   const invalid = net <= 0 || !Number.isSafeInteger(debt) || (!!cut && advance > 0) || tickets === null;
@@ -337,6 +337,40 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
     }
   };
 
+  // Bakiyenin sıfır olması bile tüm adisyonların eşleştiği anlamına gelmez.
+  const credit = (sheet?.totals.advance ?? 0) + (sheet?.totals.unmatched ?? 0);
+  const canMatch = !!flags && !retryId && Number.isSafeInteger(credit) && credit > 0 &&
+    !!sheet?.items.some(row => row.remaining > 0);
+  const match = async () => {
+    if (!canMatch || sending.current || !flags || !sheet || selection?.length === 0) return;
+    const request = generation.current;
+    sending.current = true;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      if (pendingCollection(account.id, flags.branchId) || collectionRevision(account.id) !== flags.revision) {
+        throw new CollectionChanged();
+      }
+      const result = await api.matchAccount(account.id, selection ? { tickets: selection } : {});
+      if (generation.current !== request) return;
+      if (!Number.isSafeInteger(result?.matched) || result.matched < 0) throw new Error();
+      setNotice({ severity: result.matched ? 'success' : 'info',
+        message: translate('Borçla eşleştirildi') + ' · ' + fmtMoney(result.matched) });
+    } catch (err) {
+      if (generation.current !== request) return;
+      setError(collectionRejected(err) || err instanceof CollectionChanged ? err.message
+        : translate('Eşleştirme doğrulanamadı. Açık borçları kontrol edin.'));
+    } finally {
+      if (generation.current === request) {
+        resetForm();
+        await load();
+      }
+      sending.current = false;
+      setBusy(false);
+    }
+  };
+
   if (branchWarning) {
     return <Stack spacing={1}>
       {notice && <Alert severity={notice.severity}>{notice.message}</Alert>}
@@ -361,6 +395,13 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
       </Stack>
       <Box component="form" onSubmit={(e) => { e.preventDefault(); void collect(); }} sx={{ p: 1.5, borderRadius: '12px', bgcolor: ds.surface, border: `1px solid ${ds.line}` }}>
         <Typography sx={{ fontWeight: 700, mb: 1 }}>Tahsilat al</Typography>
+        {canMatch && <Alert severity="info" sx={{ mb: 1 }}>
+          {translate('Önceden ödenen tutar')} · {fmtMoney(credit)}
+          <Typography variant="body2">{translate('Eşleştirme bakiyeyi değiştirmez. Yeni ödeme alınmaz.')}</Typography>
+          <Button type="button" disabled={busy || selection?.length === 0} onClick={() => void match()} sx={{ minHeight: 44 }}>
+            {selection ? translate('Seçilen borçlarla eşleştir') : translate('En eskiden başlayarak eşleştir')}
+          </Button>
+        </Alert>}
         {sheet && sheet.items.length > 0 && (
           <Stack spacing={1} sx={{ mb: 1.5 }}>
             <Button type="button" variant="outlined" disabled={busy || !flags} sx={{ minHeight: 44 }}
@@ -375,10 +416,11 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
                   const part = tickets?.find(t => t.id === row.id)?.amount ?? 0;
                   const label = row.ticketNumber != null ? '#' + row.ticketNumber : translate('Borç kaydı') + ' ' + (i + 1);
                   return <FormControlLabel key={row.id} sx={{ display: 'flex', m: 0, minHeight: 48 }}
-                    control={<Checkbox checked={order >= 0} disabled={busy || row.due <= 0 || (order < 0 && selection.length >= 200)}
+                    control={<Checkbox checked={order >= 0} disabled={busy || (row.due <= 0 && !canMatch) || (order < 0 && selection.length >= 200)}
                       onChange={(_, on) => selectTickets(on ? [...selection, row.id] : selection.filter(id => id !== row.id))} />}
                     label={[order >= 0 ? (order + 1) + '.' : '', label, row.at && new Date(row.at).toLocaleDateString(),
-                      fmtMoney(row.due), order >= 0 && !selectionInvalid && part < row.due ? '→ ' + fmtMoney(part) : ''].filter(Boolean).join(' ')} />;
+                      row.remaining > row.due ? fmtMoney(row.remaining) + ' → ' + fmtMoney(row.due) : fmtMoney(row.due),
+                      order >= 0 && !selectionInvalid && part < row.due ? '→ ' + fmtMoney(part) : ''].filter(Boolean).join(' ')} />;
                 })}
               </Box>
               <Typography role="status" variant="body2">

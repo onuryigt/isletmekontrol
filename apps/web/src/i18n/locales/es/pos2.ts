@@ -2045,6 +2045,12 @@ const dict: Dictionary = {
   'Yalnızca en eski 500 borç gösteriliyor.': 'Solo se muestran las 500 deudas más antiguas.',
   'Borç kaydı': 'Deuda',
   'Seçim sırasına göre tahsil edilir.': 'El cobro se aplica en el orden de selección.',
+  'Borçla eşleştirildi': 'Importe aplicado',
+  'Eşleştirme doğrulanamadı. Açık borçları kontrol edin.': 'No se pudo confirmar la asignación. Revisa las deudas pendientes.',
+  'Önceden ödenen tutar': 'Importe ya pagado',
+  'Eşleştirme bakiyeyi değiştirmez. Yeni ödeme alınmaz.': 'El saldo no cambia. No se realiza otro cobro.',
+  'Seçilen borçlarla eşleştir': 'Aplicar a las deudas seleccionadas',
+  'En eskiden başlayarak eşleştir': 'Aplicar primero a la deuda más antigua',
 };
 
 export default dict;
