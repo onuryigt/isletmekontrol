@@ -7,6 +7,7 @@ import { AI_PATH } from '../ai';
 import { WITH_BRANCHES } from '../businessModel';
 import { LOYALTY_PATHS } from '../loyalty';
 import { MODULES_PATH } from '../modules';
+import { MOBILE_APP_PERMS } from '../permissions';
 import { POS_PATHS } from '../posPanel';
 import { anchor, PRIMARY, TABLE, TABS, TITLE, type TourDef } from './types';
 import { tx } from '../../i18n';
@@ -18,12 +19,12 @@ const SADAKAT: TourDef[] = [
     path: '/panel/sadakat/mobil-uygulama',
     section: tx('Sadakat'),
     summary: tx('Uygulama bağlantısı, hikâye, slider, duyuru, bildirim kampanyası, otomatik bildirim, hediye kataloğu, değerlendirme, şubeler ve raporlar.'),
-    permission: 'LOYALTY_MANAGE',
+    anyOf: MOBILE_APP_PERMS,
     steps: [
       { target: TITLE, title: tx('Müşteri uygulaması'), text: tx('Müşteriler kartlarını, puanlarını, kampanyaları ve sipariş geçmişlerini telefondaki uygulamada görür; birbirine puan hediye eder.') },
       { target: anchor('k-mobil-baglanti'), optional: true, title: tx('Bağlantıyı paylaşın'), text: tx('Bu bağlantıyı karekod, fiş ya da mesajla paylaşın. Müşteri açıp “Ana ekrana ekle” ile kurar; mağaza hesabı gerekmez.') },
       { target: anchor('k-mobil-ozet'), optional: true, title: tx('Kullanım'), text: tx('Üye sayısı, uygulamayı kullananlar ve bildirime izin verenler.') },
-      { target: anchor('k-mobil-sekmeler'), optional: true, title: tx('Bölümler'), text: tx('İçerik sekmesinde hikâye, slider ve açılış duyurusu; Bildirimler sekmesinde kampanya ve gönderim kaydı; Hediyeler ve Ödemeler sekmelerinde kayıtlar.') },
+      { target: anchor('k-mobil-sekmeler'), optional: true, title: tx('Bölümler'), text: tx('İçerik sekmesinde tanıtım, hikâye, slider, açılış duyurusu ve yazılar; Bildirimler sekmesinde kampanya ve gönderim kaydı; Hediyeler ve Ödemeler sekmelerinde kayıtlar.') },
       { target: anchor('k-mobil-icerik'), optional: true, title: tx('İçerik'), text: tx('Her içeriğe yayın başlangıcı ve bitişi verin. Hikâye ve duyurunun kaç kez açıldığı sayılır; aynı anda tek açılış duyurusu yayında olur.') },
       { target: anchor('k-mobil-otomatik'), optional: true, title: tx('Otomatik bildirim'), text: tx('Otomatik sekmesinde doğum günü (karta hediye puanla), uzun süredir gelmeyen ve puanı silinecek üyeye kendiliğinden gidecek bildirimleri açın. Üyeye haftada en çok iki otomatik bildirim gider.') },
       { target: anchor('k-mobil-teslim'), optional: true, title: tx('Hediye kataloğu'), text: tx('Hediye kataloğu sekmesinde puanla alınan hediyeleri tanımlayın; müşterinin gösterdiği 6 haneli kodu yazıp teslim edin. Süresi dolan kodun puanı kendiliğinden iade edilir.') },

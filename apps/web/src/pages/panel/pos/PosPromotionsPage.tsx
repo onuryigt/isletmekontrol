@@ -33,6 +33,9 @@ import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../.
 import { SectionCard, StatusBadge } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
+import { LOYALTY_ALL } from '../../../lib/loyalty';
+import { moduleOn } from '../../../lib/modules';
+import { canAny } from '../../../lib/permissions';
 import { usePosMenu } from '../../../lib/posPanel';
 import {
   APPLY_MODE_LABEL,
@@ -54,6 +57,7 @@ import {
   usePromoSummary,
 } from '../../../lib/posPromos';
 import { useAccountMutation } from '../../../lib/queries';
+import { useAccess } from '../../../lib/session';
 import { BusinessPicker, NoUnits, usePosBusiness } from './common';
 import { CouponsDialog } from './PromotionCoupons';
 import { PromotionDialog } from './PromotionEditor';
@@ -119,6 +123,7 @@ export function PosPromotionsPage() {
   const [deleting, setDeleting] = useState<Promotion | null>(null);
   const remove = useAccountMutation((api, id: string) => api.delete(`/pos/ops/promotions/${id}`), POS_PROMOS_INVALIDATE);
   const [showArchived, setShowArchived] = useState(false);
+  const { data: access } = useAccess();
   const promos = usePosPromotions(businessId, showArchived || !!detailId);
   const menu = usePosMenu(businessId);
   const [period, setPeriod] = useState<Period>('last30');
@@ -132,6 +137,8 @@ export function PosPromotionsPage() {
 
   const data = promos.data && promos.data.business.id === businessId ? promos.data : undefined;
   const all = data?.promotions ?? [];
+  // Üye koşulunu bilen sunucu alanı her kampanyada döner; liste boşken bilinemez, seçim yapılırsa sunucu söyler.
+  const personal = canAny(access, LOYALTY_ALL) && moduleOn(access, 'LOYALTY') && all.every((p) => p.memberIds);
   const live = useMemo(() => all.filter((p) => !p.archived), [all]);
   const canReorder = view === 'ALL' && listing === 'priority';
   const visible = (rows: Promotion[]) => {
@@ -184,7 +191,7 @@ export function PosPromotionsPage() {
               <UsageLine p={p} period="allTime" />
             </Stack>
           </SectionCard>
-          {editing && menuData && data && businessId && <PromotionDialog menu={menuData} businessId={businessId} timezone={data.business.timezone} promotionId={editing.id} initial={editing.draft} title={editing.title} onClose={() => setEditing(null)} />}
+          {editing && menuData && data && businessId && <PromotionDialog menu={menuData} businessId={businessId} timezone={data.business.timezone} promotionId={editing.id} initial={editing.draft} title={editing.title} personal={personal} onClose={() => setEditing(null)} />}
         </>}
     </Stack>;
   }
@@ -387,7 +394,7 @@ export function PosPromotionsPage() {
         </>
       )}
       {editing && menuData && data && businessId && (
-        <PromotionDialog menu={menuData} businessId={businessId} timezone={data.business.timezone} promotionId={editing.id} initial={editing.draft} title={editing.title} onClose={() => setEditing(null)} />
+        <PromotionDialog menu={menuData} businessId={businessId} timezone={data.business.timezone} promotionId={editing.id} initial={editing.draft} title={editing.title} personal={personal} onClose={() => setEditing(null)} />
       )}
       {coupons && data && <CouponsDialog promotion={coupons} timezone={data.business.timezone} onClose={() => setCoupons(null)} />}
       {detail && <SummaryDialog promotion={detail} onClose={() => setDetail(null)} />}

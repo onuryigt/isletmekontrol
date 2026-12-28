@@ -22,6 +22,9 @@ export interface BranchItem {
   state: { known: boolean; open: boolean; closesInMin: number | null; opensAt: string | null };
   directionsUrl: string | null;
   mapUrl?: string | null;
+  /** Şube fotoğrafı ve Google yorum adresi; eski sunucuda yok. */
+  imageUrl?: string | null;
+  reviewUrl?: string | null;
 }
 export interface Extras {
   catalog: { id: string; name: string; description: string | null; imageUrl: string | null; points: number; validDays: number; minVisits: number; soldOut: boolean; limitReached: boolean; locked: boolean; missing: number }[];

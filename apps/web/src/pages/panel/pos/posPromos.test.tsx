@@ -882,3 +882,33 @@ describe('Promosyon görünümleri', { timeout: 30_000 }, () => {
     }
   });
 });
+
+describe('kişiye özel kampanya', () => {
+  const access = () => { const a = posAccess(); return { ...a, permissions: { ...a.permissions, LOYALTY_MANAGE: 'ACCOUNT' }, modules: { POS: true, LOYALTY: true } } as MyAccess; };
+  const list = (promotions: Promotion[]) => ({ business: { id: BUSINESS_ID, name: 'Yılmaz Kafe', timezone: TZ }, promotions });
+  const p = promo({ id: 'kisi', name: 'Aylık kahve', memberIds: ['m1'], members: [{ id: 'm1', name: 'Ayşe' }], customerTypeIds: ['t1'] });
+
+  it('taslak üyeleri taşır; alanı bilmeyen sunucuya üye alanı gitmez', () => {
+    expect(promoBody(draftOf(p), TZ).body).toMatchObject({ memberIds: ['m1'], customerTypeIds: ['t1'] });
+    expect(promoBody(draftOf(promo()), TZ).body).not.toHaveProperty('memberIds');
+  });
+
+  it('kopya üye ve tür koşulunu korur, yeni üye seçilir', async () => {
+    const { api } = renderApp(PAGE, { ...signedIn, routes: routes({ ...signedInRoutes(access()), 'GET /pos/ops/promotions': list([p]), 'POST /pos/ops/promotions': { id: 'yeni' }, 'GET /loyalty/members': { items: [{ id: 'm2', name: 'Mehmet', code: '222' }], total: 1 } }) });
+    fireEvent.click(await screen.findByRole('button', { name: 'Aylık kahve promosyonunu kopyala' }));
+    const d = await screen.findByRole('dialog');
+    const picker = within(d).getByRole('combobox', { name: 'Kişiye özel üyeler' });
+    expect(within(d).getByText('Ayşe')).toBeInTheDocument();
+    fireEvent.mouseDown(picker);
+    fireEvent.click(await screen.findByRole('option', { name: 'Mehmet · 222' }));
+    fireEvent.click(within(d).getByRole('button', { name: 'Promosyonu ekle' }));
+    await waitFor(() => expect(api.find('POST', '/pos/ops/promotions')).toHaveLength(1));
+    expect(api.find('POST', '/pos/ops/promotions')[0]!.body).toMatchObject({ memberIds: ['m1', 'm2'], customerTypeIds: ['t1'] });
+  });
+
+  it('eski sunucuda üye seçimi çıkmaz', async () => {
+    renderApp(PAGE, { ...signedIn, routes: routes({ ...signedInRoutes(access()), 'GET /pos/ops/promotions': list([promo()]) }) });
+    fireEvent.click(await screen.findByRole('button', { name: 'Happy hour promosyonunu düzenle' }));
+    expect(within(await screen.findByRole('dialog')).queryByRole('combobox', { name: 'Kişiye özel üyeler' })).toBeNull();
+  });
+});
