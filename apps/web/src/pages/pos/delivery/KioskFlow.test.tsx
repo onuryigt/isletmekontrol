@@ -187,8 +187,8 @@ it('hesap sırasında hizmet dışına alınan kiosk başa döner; yer sorusu ka
 });
 
 it('yer sorusu da kioskun temasıyla gelir', () => {
-  render(<GuestMenu menu={kioskOf({ askPlace: true }, { style: { orders: true, direct: true, theme: 'OCEAN' } })} api={guest().api} reset={vi.fn()} />);
-  expect(screen.getByRole('main')).toHaveClass('ocean');
+  render(<GuestMenu menu={kioskOf({ askPlace: true }, { style: { orders: true, direct: true, theme: 'SEA' } })} api={guest().api} reset={vi.fn()} />);
+  expect(screen.getByRole('main')).toHaveClass('sea');
 });
 
 it('bugün satılan sayısı yalnız sunucu verince yazılır', () => {

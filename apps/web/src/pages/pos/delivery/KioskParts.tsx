@@ -1,6 +1,7 @@
 /** Misafir menüsünün öneri şeridi ile kioskun ana sayfası ve "burada mı, paket mi" sorusu (docs/sozlesme/oneri-ve-kiosk.md). */
 import { API_BASE } from '../../../config';
 import { fmtMoney } from '../../../lib/format';
+import type { MemberLogin } from './KioskMember';
 import type { Item } from './MobileMenu';
 import type { Line } from './types';
 
@@ -9,7 +10,7 @@ export type Place = 'HERE' | 'TAKEAWAY';
 export type HomeEntry = { kind: 'ITEM'; id: string } | { kind: 'CATEGORY'; id: string; name: string; names?: Names; path: string[]; imageUrl?: string | null };
 /** Kiosk menüsünde yalnız doldurulan ayarlar gelir. */
 export type KioskSettings = {
-  outOfService?: boolean; idleSeconds?: number; askPlace?: boolean; home?: HomeEntry[];
+  memberLogin?: MemberLogin; outOfService?: boolean; idleSeconds?: number; askPlace?: boolean; home?: HomeEntry[];
   callNumber?: { required: boolean; kind: 'MARKER' | 'TABLE'; maxLength: number };
 };
 

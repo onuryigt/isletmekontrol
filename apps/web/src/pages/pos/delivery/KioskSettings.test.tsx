@@ -77,6 +77,24 @@ it('yalnız değişen alanlar kaydedilir; süre sınırı denetlenir, boş alan 
   expect(await box.findByText('Kiosk ayarları kaydedildi.')).toBeVisible();
 });
 
+it('üye girişi yalnız sunucu destekliyorsa ayarlanır; harcama SMS yoluna bağlıdır', async () => {
+  const user = userEvent.setup();
+  const first = open();
+  expect((await region(KIOSK)).queryByLabelText(/Üye girişi/)).toBeNull();
+  first.unmount();
+  const { api } = open({ [`GET ${BASE}`]: panel({ acceptsKioskMembers: true }) });
+  const box = await region(KIOSK);
+  const spend = () => box.queryByRole('checkbox', { name: /puanını kioskta kullanabilir/ });
+  expect(spend()).toBeNull();
+  await user.selectOptions(box.getByLabelText(/Üye girişi/), 'CARD');
+  expect(spend()).toBeNull();
+  await user.selectOptions(box.getByLabelText(/Üye girişi/), 'BOTH');
+  expect(spend()).toBeChecked();
+  await user.click(spend()!);
+  await user.click(box.getByRole('button', { name: 'Kiosk ayarlarını kaydet' }));
+  await waitFor(() => expect(api.find('PUT', `${BASE}/kiosk`)[0]?.body).toEqual({ memberLogin: 'BOTH', memberSpend: false }));
+});
+
 it('ana sayfaya kategori ve ürün, sıraya kategori eklenir ve çıkarılır', async () => {
   const user = userEvent.setup();
   const { api } = open();

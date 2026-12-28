@@ -16,6 +16,7 @@ import { PRICE_SOURCE_LABEL } from './draftContent';
 type HomeRef = { kind: 'CATEGORY' | 'ITEM'; id: string };
 export interface KioskState {
   outOfService: boolean; idleSeconds: number | null; callNumber: 'OFF' | 'OPTIONAL' | 'REQUIRED'; callNumberKind: 'MARKER' | 'TABLE'; askPlace: boolean; suggestions: boolean;
+  memberLogin?: 'OFF' | 'CARD' | 'SMS' | 'BOTH'; memberSpend?: boolean;
   /** Yalnız yanıtta varsa gönderilir. */
   receiptFooter?: string | null;
   priceSource?: string | null; theme: string | null; color: string | null; categoryIds: string[]; home: HomeRef[];
@@ -48,7 +49,7 @@ function PickList({ legend, hint, add, value, options, limit, onChange }: {
 }
 const categoryRows = (menu: MenuAdmin) => menu.categories.filter((c) => !c.archived).map((c) => ({ key: c.id, name: categoryPath(menu.categories, c.id) }));
 
-export function KioskSettings({ branchId, businessId, priceSources, menuColor }: { branchId: string; businessId: string; priceSources?: string[]; /** QR menünün rengi; kioska özel renk buradan başlar. */ menuColor: string }) {
+export function KioskSettings({ branchId, businessId, priceSources, menuColor, members }: { /** Sunucu kioskta üye girişini destekliyor. */ members?: boolean; branchId: string; businessId: string; priceSources?: string[]; /** QR menünün rengi; kioska özel renk buradan başlar. */ menuColor: string }) {
   const path = `/pos/delivery/${branchId}/kiosk`;
   const q = useAccountQuery<KioskState>('pos-kiosk-settings', path, true, [branchId]);
   const menuQ = usePosMenu(businessId);
@@ -90,6 +91,11 @@ export function KioskSettings({ branchId, businessId, priceSources, menuColor }:
         <option value="">{t('QR menüyle aynı')}</option>{priceSources.map((x) => <option key={x} value={x}>{t(PRICE_SOURCE_LABEL[x] ?? x)}</option>)}</select></label>}
       <label>{t('Kiosk teması')}<select value={s.theme ?? ''} onChange={(e) => set({ theme: e.target.value || null })}><option value="">{t('QR menüyle aynı')}</option><option value="LIGHT">{t('Açık|tema')}</option><option value="DARK">{t('Koyu')}</option>
         <option value="OLIVE">{t('Zeytin')}</option><option value="SEA">{t('Deniz')}</option><option value="SPICE">{t('Baharat')}</option></select></label>
+      {members && <label>{t('Üye girişi')}<select value={s.memberLogin ?? 'OFF'} onChange={(e) => set({ memberLogin: e.target.value as KioskState['memberLogin'] })}>
+        <option value="OFF">{t('Kapalı')}</option><option value="CARD">{t('Kart koduyla (yalnız kazanır)')}</option><option value="SMS">{t('Telefona gelen kodla')}</option><option value="BOTH">{t('Kart ya da telefonla')}</option></select>
+        <small>{t('Sadakat programı etkinse görünür. Telefonla giriş için SMS bağlantısı gerekir.')}</small></label>}
+      {members && (s.memberLogin === 'SMS' || s.memberLogin === 'BOTH') && <div className="stack"><label><input type="checkbox" checked={s.memberSpend ?? true} onChange={(e) => set({ memberSpend: e.target.checked })} />{t('Telefonunu doğrulayan üye puanını kioskta kullanabilir')}</label>
+        <small>{t('İşletmede sadakat ödeme yöntemi tanımlı olmalıdır.')}</small></div>}
       <div className="stack">
         <label><input type="checkbox" checked={s.color !== null} onChange={(e) => set({ color: e.target.checked ? menuColor : null })} />{t('Kioska özel vurgu rengi')}</label>
         {s.color !== null && <label>{t('Vurgu rengi')}<input type="color" value={s.color} onChange={(e) => set({ color: e.target.value })} /></label>}

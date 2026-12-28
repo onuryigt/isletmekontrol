@@ -35,6 +35,7 @@ export interface Panel {
   acceptsAppSettings?: boolean;
   /** Varsa kioskun ayarları ve "bugün satılan" sayacı yazılabilir. */
   acceptsKioskSettings?: boolean;
+  acceptsKioskMembers?: boolean;
   acceptsSalesCounter?: boolean;
   /** Varsa ürüne menüye özel ad ve görsel verilebilir. */
   contentChannels?: string[];
