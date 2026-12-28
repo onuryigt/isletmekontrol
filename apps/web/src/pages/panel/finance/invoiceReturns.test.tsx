@@ -1,5 +1,6 @@
 /** Asıl faturadan iade, açık sipariş uyarısı ve muhasebe işareti. docs/sozlesme/fatura-iadesi.md, muhasebeye-gecen-belge.md */
-import { screen, waitFor, within } from '@testing-library/react';
+import { onlineManager } from '@tanstack/react-query';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
 
@@ -75,6 +76,27 @@ it('kalan bu arada değiştiyse güncel kalan getirilir', async () => {
   await waitFor(() => expect(api.find('GET', '/finance/invoices/i1/returnable').length).toBeGreaterThan(1));
 });
 
+it('bağlantı gidip gelince yazılanlar ve istek kimliği korunur: yeniden kaydetmek aynı iadeyi bulur', async () => {
+  const { user, api } = show({ 'POST /finance/invoices/i1/returns': reply(502, { statusCode: 502, message: 'Yanıt yok' }) }); // i18n-ignore: test verisi
+  await user.click(await screen.findByRole('button', { name: 'İade aç' }));
+  const box = await screen.findByRole('dialog', { name: 'ABC-1: iade aç' });
+  await user.type(await within(box).findByRole('textbox', { name: /İade faturası no/ }), 'IADE-1');
+  await user.click(within(box).getByRole('button', { name: 'Taslak kaydet' }));
+  await within(box).findByText(/Kayıt yapılmış olabilir/);
+  const reads = api.find('GET', '/finance/invoices/i1').length;
+  act(() => onlineManager.setOnline(false));
+  act(() => onlineManager.setOnline(true));
+  // Bağlantı olayı işlendi: arkadaki fatura yenilendi, form yenilenmedi.
+  await waitFor(() => expect(api.find('GET', '/finance/invoices/i1').length).toBeGreaterThan(reads));
+  expect(api.find('GET', '/finance/invoices/i1/returnable')).toHaveLength(1);
+  expect(within(box).getByRole('textbox', { name: /İade faturası no/ })).toHaveValue('IADE-1');
+  await user.click(within(box).getByRole('button', { name: 'Taslak kaydet' }));
+  await waitFor(() => expect(api.find('POST', '/finance/invoices/i1/returns')).toHaveLength(2));
+  const ids = api.find('POST', '/finance/invoices/i1/returns').map((c) => (c.body as { clientRequestId: string }).clientRequestId);
+  expect(ids[0]).toBeTruthy();
+  expect(ids[1]).toBe(ids[0]);
+});
+
 it('iadeler, açık tutardan düşülen pay ve muhasebe durumu görünür; işaret gerekçeyle kalkar', async () => {
   const { user, api } = show({ 'POST /accounting/journal/unmark': { unmarked: 1 } });
   const box = await screen.findByRole('region', { name: 'İadeler' });
@@ -106,6 +128,34 @@ it('teslim bekleyen sipariş varken onay ayrıca sorulur; eski sunucuya yeni ala
   await waitFor(() => expect(ok).toBeEnabled());
   await old.user.click(ok);
   await waitFor(() => expect(old.api.find('POST', '/finance/invoices/i1/approve')[0]?.body).toEqual({}));
+});
+
+it('sipariş listesi değişince ya da pencere yeniden açılınca "ayrı mal" onayı yeniden istenir', async () => {
+  const order = (id: string, no: string) => ({ id, no, statusLabel: 'Sipariş verildi', supplier: { id: 'p1', name: 'Değirmen' }, orderDate: '2026-01-01', expectedDate: null, matchedBy: ['PRODUCT'], lines: null }); // i18n-ignore: test verisi
+  let orders = [order('o1', 'S-7')];
+  const { user } = show({
+    'GET /finance/invoices/i1': () => invoice({ status: 'PENDING', can: { approve: true }, effectsApplied: false, returnSummary: null, accounting: null, openOrderWarning: { count: orders.length, orders } }),
+    'GET /finance/invoices/i1/price-deviations': { items: [], threshold: 10 },
+    'POST /finance/invoices/i1/approve': () => {
+      orders = [order('o1', 'S-7'), order('o2', 'S-8')];
+      return reply(409, { statusCode: 409, code: 'OPEN_ORDER', message: 'Bekleyen sipariş var.' }); // i18n-ignore: test verisi
+    },
+  });
+  await user.click(await screen.findByRole('button', { name: 'Onayla' }));
+  const box = (await screen.findByText(/S-7/)).closest<HTMLElement>('[role=dialog]')!;
+  const check = () => within(box).getByRole('checkbox', { name: /ayrı bir mal/ });
+  await user.click(check());
+  await waitFor(() => expect(within(box).getByRole('button', { name: 'Onayla' })).toBeEnabled());
+  await user.click(within(box).getByRole('button', { name: 'Onayla' }));
+  await within(box).findByText(/S-8/);
+  expect(check()).not.toBeChecked();
+  expect(within(box).getByRole('button', { name: 'Onayla' })).toBeDisabled();
+  await user.click(check());
+  await user.click(within(box).getByRole('button', { name: 'Vazgeç' }));
+  await waitFor(() => expect(screen.queryByText(/S-8/)).not.toBeInTheDocument());
+  await user.click(screen.getByRole('button', { name: 'Onayla' }));
+  await screen.findByText(/S-8/);
+  expect(screen.getByRole('checkbox', { name: /ayrı bir mal/ })).not.toBeChecked();
 });
 
 it('elle girilmiş iade asıl faturaya bağlanır; bulunamayan kalem elle seçilir', async () => {

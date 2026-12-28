@@ -46,7 +46,7 @@ export const RETURN_BLOCKED: Record<ReturnBlocked, string> = {
   NOT_APPROVED: tx('Yalnız onaylı faturanın iadesi açılır.'),
 };
 
-/** Pencere her açılışta güncel kalanı okur. Anahtarı fatura listeleriyle yenilenmez: kayıt sürerken form kapanır, açılan iadeye geçilmezdi. */
+/** Pencere her açılışta güncel kalanı okur. Anahtarı fatura listeleriyle yenilenmez: kayıt sürerken form kapanır, açılan iadeye geçilmezdi. Bağlantı gelince de yenilenmez: yazılanlar ve istek kimliği silinir, ikinci iade açılabilirdi. */
 export function useReturnable(invoiceId: string | null) {
   const { api, accountId } = useSession();
   return useQuery({
@@ -55,6 +55,7 @@ export function useReturnable(invoiceId: string | null) {
     enabled: !!accountId && !!invoiceId,
     gcTime: 0,
     refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
 }
 

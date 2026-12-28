@@ -4,7 +4,7 @@
  * onaylamaz (409 PRICE_DEVIATION).
  */
 import { Alert, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, FormControlLabel, Stack, Typography } from '@mui/material';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { ErrorAlert } from '../../../components/common';
 import { usePriceDeviations } from '../../../lib/controls';
@@ -25,11 +25,21 @@ export function ApproveInvoiceDialog(props: {
   onClose(): void;
 }) {
   const dev = usePriceDeviations(props.invoiceId, props.open && props.purchase);
-  const [seen, setSeen] = useState(false);
-  const [separate, setSeparate] = useState(false);
   const orders = props.openOrders?.orders ?? [];
   const items = dev.data?.items ?? [];
   const needsAck = items.length > 0;
+  // Onay yalnız ekranda görülen liste içindir: liste değişince ya da pencere yeniden açılınca işaret kalkar.
+  const ordersKey = orders.map((o) => o.id).sort().join();
+  const itemsKey = items.map((d) => `${d.lineId}:${d.previousUnitNet}:${d.unitNet}`).sort().join();
+  const [seenKey, setSeenKey] = useState('');
+  const [separateKey, setSeparateKey] = useState('');
+  const seen = needsAck && seenKey === itemsKey;
+  const separate = orders.length > 0 && separateKey === ordersKey;
+  useEffect(() => {
+    if (props.open) return;
+    setSeenKey('');
+    setSeparateKey('');
+  }, [props.open]);
   return (
     <Dialog open={props.open} onClose={props.onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{t('Belge onaylansın mı?')}</DialogTitle>
@@ -52,7 +62,7 @@ export function ApproveInvoiceDialog(props: {
               ))}
             </Stack>
             <Typography variant="body2">{t('Aynı malsa önce faturayı siparişe bağlayın.')}</Typography>
-            <FormControlLabel control={<Checkbox checked={separate} onChange={(e) => setSeparate(e.target.checked)} />} label={t('Bu ayrı bir mal, yine de onaylıyorum')} />
+            <FormControlLabel control={<Checkbox checked={separate} onChange={(e) => setSeparateKey(e.target.checked ? ordersKey : '')} />} label={t('Bu ayrı bir mal, yine de onaylıyorum')} />
           </Alert>
         )}
         {needsAck && (
@@ -71,13 +81,13 @@ export function ApproveInvoiceDialog(props: {
                 </li>
               ))}
             </Stack>
-            <FormControlLabel control={<Checkbox checked={seen} onChange={(e) => setSeen(e.target.checked)} />} label={t('Fiyat farklarını gördüm, faturayı onaylıyorum')} />
+            <FormControlLabel control={<Checkbox checked={seen} onChange={(e) => setSeenKey(e.target.checked ? itemsKey : '')} />} label={t('Fiyat farklarını gördüm, faturayı onaylıyorum')} />
           </Alert>
         )}
       </DialogContent>
       <DialogActions>
         <Button onClick={props.onClose}>{t('Vazgeç')}</Button>
-        <Button variant="contained" disabled={props.busy || (props.purchase && dev.isLoading) || (needsAck && !seen) || (orders.length > 0 && !separate)} onClick={() => props.onConfirm(needsAck && seen, orders.length > 0 && separate)}>
+        <Button variant="contained" disabled={props.busy || (props.purchase && dev.isLoading) || (needsAck && !seen) || (orders.length > 0 && !separate)} onClick={() => props.onConfirm(seen, separate)}>
           {t('Onayla')}
         </Button>
       </DialogActions>

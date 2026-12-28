@@ -350,6 +350,8 @@ const dict: Dictionary = {
   'Bu süzgece uyan fiyat yok': 'لا توجد أسعار مطابقة لهذا المرشح',
   'Bu süzgece uyan öneri yok': 'لا توجد اقتراحات تطابق هذا المرشح',
   'Bu süzgece uyan parçalama yok': 'لا يوجد تقطيع يطابق هذا الفلتر',
+  'Bu şube zaten kendi programına ayrılmış.': 'لهذا الفرع برنامجه الخاص بالفعل.',
+  'Bu şube zaten ortak programda.': 'هذا الفرع ضمن البرنامج المشترك بالفعل.',
   'Bu şubede cihaz yok.': 'لا توجد أجهزة في هذا الفرع.',
   'Bu şubede iade açma yetkiniz yok.': 'ليست لديك صلاحية فتح مرتجع في هذا الفرع.',
   'Bu şubede salon bölümü yok.': 'لا توجد أقسام صالة في هذا الفرع.',
