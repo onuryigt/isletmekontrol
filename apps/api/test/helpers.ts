@@ -233,4 +233,6 @@ export function as(app: INestApplication, token: string, accountId?: string) {
 export const secretScan = (body: unknown) =>
   (typeof body === 'string' ? body : JSON.stringify(body))
     .replace(/"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?(Z|[+-]\d\d:\d\d)"/g, '"<saat>"')
-    .replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi, '<kimlik>');
+    .replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi, '<kimlik>')
+    // `uniqueEmail` adrese anın milisaniyesini yazar: "sahip.1798432111453.1@ornek.test" içindeki 4321 bir tutar değildir.
+    .replace(/\.\d{13}\.\d+@ornek\.test/g, '@ornek.test');
