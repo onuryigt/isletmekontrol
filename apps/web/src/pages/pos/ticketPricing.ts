@@ -104,13 +104,14 @@ export function lastPriceTime(edits: readonly { createdAt?: string }[], base: Ti
 }
 
 export function reprice<T extends TicketLine>(lines: T[], base: Ticket, items: ReadonlyMap<string, SaleItem>, rules?: PriceRules | null, commandAt?: string | null) {
-  const { valid, result, frozen, promotionsAt } = evaluateAutomatic(base, lines, items, rules, commandAt);
+  const { valid, result, frozen, promotionsAt, clockIssue } = evaluateAutomatic(base, lines, items, rules, commandAt);
   if (result) lines = lines.map(l => {
     const promo = result.lines.get(l.id);
     return { ...l, promo: promo ? { amount: promo.amount, name: promo.name } : null };
   });
   const p = priceRows(lines, base, result?.ticket.amount ?? ticketPromo(base));
   return {
+    ...(clockIssue && { localClockIssue: true as const }),
     ...(result ? { promotions: result.notes, promotionsAt } : {}),
     ...(!valid || missingRules(base, !!result || frozen) ? { localPriceIssue: base.localPriceIssue ?? 'INCOMPLETE' as const } : {}),
     lines: lines.map(l => {

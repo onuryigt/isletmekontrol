@@ -634,6 +634,8 @@ export function SaleScreen({
   const typeHint = tr('Ana kasa sipariş türünü desteklemiyor. Bağlantıyı bekleyin veya ana kasayı güncelleyin.', 'Order types require a newer main register. Reconnect or update it.');
   const missingPrice = unknownTypePrice ? typeHint : queueActive && view?.needsGuestCount && !unknownArea
     ? tr('Servis bedeli için kişi sayısını girin.', 'Enter the guest count for the service charge.')
+    : priceIssue && view?.localClockIssue
+    ? tr('Kampanya tutarı doğrulanamadı. Kasa saatini kontrol edin ve bağlantı gelene kadar ödeme almayın.', 'Promotion amount could not be verified. Check the register clock and reconnect before taking payment.')
     : priceIssue === 'OLD_HUB'
     ? tr('Ana kasa net tutarı bildirmiyor. Hesabı ana kasadan alın veya ana kasayı güncelleyin.', 'The main register did not send the final amount. Take payment there or update it.')
     : unknownArea || priceIssue ? tr('Hesap tutarı doğrulanamadı. Bağlantı gelene kadar ödeme almayın.', 'The total could not be verified. Wait for the connection before taking payment.') : null;

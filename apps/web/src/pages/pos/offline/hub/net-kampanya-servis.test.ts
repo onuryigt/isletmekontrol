@@ -368,7 +368,8 @@ describe('kesintide kampanya saati doğrulanamıyorsa tahsilat durur', () => {
       { ...rulesOf(defs), offline: true });
   });
   it.each([-10, 10])('kasa saati sunucu örneğinden %i dakika farklıysa saatli ödeme durur', delta => {
-    const pricing = { ...offline, fetchedAt: Date.now(), autoPromotions: { ...offline.autoPromotions!, serverNow: iso(delta) } };
+    const near = rulesOf([autoPromo({ dailyStart: '18:25', dailyEnd: '18:35', effectValue: 5000 })]);
+    const pricing = { ...near, offline: true, fetchedAt: Date.now(), autoPromotions: { ...near.autoPromotions!, serverNow: iso(delta) } };
     expectStopped(ticket, [add('tost')], pricing);
     expectNet(ticket, [add('tost')], { ...pricing, offline: false }, 5000);
   });
@@ -408,5 +409,39 @@ describe('kesintide kampanya saati doğrulanamıyorsa tahsilat durur', () => {
     const fixed = [autoPromo({ effectValue: 5000 })];
     expectNet(serverTicket([], {}, fixed), [add('tost', 1, iso(-721))], { ...rulesOf(fixed), offline: true }, 5000);
     expectNet(serverTicket([{ ...tost, at: iso(-721) }], {}, timed), [add('cay')], offline, 11000);
+  });
+});
+describe('saat kayması tutarı değiştirmiyorsa satış sürer', () => {
+  const iso = (minutes: number) => new Date(Date.parse(NOW) + minutes * 60_000).toISOString();
+  const kur = (over: Parameters<typeof autoPromo>[0], delta: number) => {
+    const defs = [autoPromo({ createdAt: '2026-01-01T00:00:00.000Z', effectValue: 5000, ...over })];
+    const o = rulesOf(defs);
+    return { base: { ...serverTicket([], {}, defs), openedAt: iso(-30) }, pricing: { ...o, offline: true, fetchedAt: Date.now(), autoPromotions: { ...o.autoPromotions!, serverNow: iso(delta) } } };
+  };
+  it.each([-10, 6, 10])('her zaman geçerli kampanya, %i dk', d => { const k = kur({}, d); expectNet(k.base, [add('tost')], k.pricing, 5000); });
+  it.each([-10, 10])('başka ürünün kampanyası, %i dk', d => { const k = kur({ itemIds: ['cay'] }, d); expectNet(k.base, [add('tost')], k.pricing, 10000); });
+  it.each([-10, 10])('sınırdan uzak saatli kampanya, %i dk', d => { const k = kur({ dailyStart: '14:00', dailyEnd: '22:00' }, d); expectNet(k.base, [add('tost')], k.pricing, 5000); });
+  it.each([-10, 30])('uyku veya sonradan %i dakika kaymada aynı fiyat geçerlidir', delta => {
+    const k = kur({ dailyStart: '14:00', dailyEnd: '22:00' }, 0);
+    const pricing = { ...k.pricing, expiresAt: Date.parse(iso(90)) };
+    const tick = vi.spyOn(performance, 'now').mockReturnValue(0);
+    try {
+      trackPriceLifetime(pricing);
+      vi.setSystemTime(new Date(iso(delta)));
+      expectNet(k.base, [add('tost', 1, iso(delta))], pricing, 5000);
+    } finally { tick.mockRestore(); }
+  });
+  it('adisyon açılmadan önce tanımlı sürekli kampanyada eski işlem saati ödeme engeli değildir', () => {
+    const k = kur({}, 0);
+    expectNet(k.base, [add('tost', 1, iso(-721))], k.pricing, 5000);
+  });
+  it('adisyon açıldıktan sonra tanımlanan kampanyanın başlangıcı kaymada aşılırsa durur', () => {
+    const k = kur({ createdAt: iso(-5) }, -10);
+    expectStopped(k.base, [add('tost')], k.pricing);
+  });
+  it('tek kalemde saat kayması olduğunda iki kasa da saat uyarısı taşır', () => {
+    const k = kur({ dailyStart: '18:25', dailyEnd: '19:00' }, -10);
+    const t = tills(k.base, [add('tost')], k.pricing);
+    expect([t.own, t.second, t.secondOwn].map(v => v.localClockIssue)).toEqual([true, true, true]);
   });
 });

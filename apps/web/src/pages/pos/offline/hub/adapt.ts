@@ -252,6 +252,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     ...(base.orderTypeExempt ? { orderTypeExempt: true } : {}),
     ...(manual ? { manualPromotion: true } : {}),
     id: base.id,
+    openedAt: base.openedAt,
     tableId: base.tableId ?? null,
     label,
     ownerMembershipId: base.ownerMembershipId !== undefined ? base.ownerMembershipId : base.waiterMembershipId ?? undefined,
@@ -262,6 +263,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     lines,
     total, taxTotal,
     ...(priced && !unverified ? { net: total, remaining: Math.max(0, total - paid) } : {}),
+    ...((base.localClockIssue || auto?.clockIssue) && { clockIssue: true as const }),
     ...(unverified ? { priceIncomplete: true as const } : {}),
     subtotal: !changed ? base.subtotal ?? p.subtotal : p.subtotal,
     discountTotal: !changed ? base.discountTotal ?? p.discountTotal : p.discountTotal,
@@ -376,7 +378,7 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
     ...(h.promotionsAt ? { promotionsAt: h.promotionsAt } : {}),
     ...(Array.isArray(h.promotionIds) ? { hubPromotionIds: h.promotionIds } : {}),
     ...(h.manualPromotion ? { hubManualPromotion: true } : {}),
-    openedAt: at,
+    openedAt: h.openedAt && Number.isFinite(Date.parse(h.openedAt)) ? h.openedAt : at,
     openedByName: '',
     closedAt: null,
     closedByName: null,
@@ -391,6 +393,7 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
     needsGuestCount: !!h.serviceCharge?.guestCountMissing,
     ...(canComplete && !known && h.lines.some(l => l.incomplete)
       ? { hubUnpricedLines: h.lines.filter(l => l.incomplete).map(l => l.id) } : {}),
+    ...(!known && h.clockIssue && { localClockIssue: true as const }),
     ...(!known ? { localPriceIssue: h.priceIncomplete || h.lines.some(l => l.incomplete) ? 'INCOMPLETE' as const : 'OLD_HUB' as const } : {}),
     // §24: ana kasanın bildirdiği ödenen; kalan buna göre (ikinci kasa nakit alırken `expectedRemaining`).
     paidTotal: paid,

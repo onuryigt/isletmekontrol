@@ -53,7 +53,7 @@ interface Product {
   orderedAt?: string | null; createdAt?: string; treat?: unknown; discount?: unknown;
 }
 
-type Evaluation = { valid: boolean; promotionsAt?: string; frozen?: boolean; result?: PromoResult };
+type Evaluation = { valid: boolean; clockIssue?: true; promotionsAt?: string; frozen?: boolean; result?: PromoResult };
 
 // Hesap değişmemişse son sunucu değerleri korunur. Kurallar boş bir liste olarak
 // geldiyse kampanya yoktur. Alanın gelmemesi ise eski sunucu ya da eksik veri.
@@ -74,21 +74,25 @@ export function evaluateAutomatic(base: Ticket, rows: Product[], items: Readonly
   try {
     const used = new Map<string, number>();
     const fromHub = 'fromHub' in base && base.fromHub;
-    const timed = auto.items.some(p => p.createdAt != null || p.startsAt || p.endsAt || p.dailyStart || p.dailyEnd ||
-      p.weekdays.length || (Array.isArray(p.schedule) && p.schedule.length));
-    // null: kuyrukta doğrulanamayan saat. undefined: fiyatı değiştiren işlem yok.
-    if (timed && commandAt === null) return { valid: false };
-    // Sunucu ölçümünü, aynı yanıtın alındığı cihaz anı ile karşılaştır.
-    // Önbellekte geçen süre cihaz saatinin kayması değildir.
-    if (timed && pricing?.offline) {
+    const opened = Date.parse(base.openedAt);
+    const timed = auto.items.some(p => p.startsAt || p.endsAt || p.dailyStart || p.dailyEnd ||
+      p.weekdays.length || (Array.isArray(p.schedule) && p.schedule.length) ||
+      (p.createdAt != null && (!Number.isFinite(opened) || +new Date(p.createdAt) > opened - 5 * 60_000)));
+    // Saat aralığı bulunamıyorsa yalnız zamandan bağımsız fiyat güvenlidir.
+    if (timed && commandAt === null) return { valid: false, clockIssue: true };
+    const corrections = new Set<number>();
+    if (pricing?.offline && commandAt !== null && (timed || auto.items.some(p => p.createdAt != null))) {
       const reference = auto.serverNow === undefined ? pricing.fetchedAt : Date.parse(auto.serverNow);
-      if (auto.serverNow !== undefined && (reference == null || !Number.isFinite(reference) || pricing.fetchedAt == null ||
-          Math.abs(pricing.fetchedAt - reference) > 5 * 60_000)) return { valid: false };
-      // Fiyat indirildikten sonra kasa saati de değişebilir. Sayfa açıkken
-      // geçen süreyi cihaz saatinden bağımsız ölç, sunucu örneğini ilerlet.
-      const clock = lifetime.get(pricing);
-      if (clock && reference != null && Math.abs(Date.now() - reference - (performance.now() - clock.received)) > 5 * 60_000) {
-        return { valid: false };
+      if (auto.serverNow !== undefined && (!Number.isFinite(reference) || pricing.fetchedAt == null)) return { valid: false };
+      if (reference != null && pricing.fetchedAt != null) {
+        const initial = reference - pricing.fetchedAt;
+        if (Math.abs(initial) > 5 * 60_000) corrections.add(initial);
+        // Uyku ya da saat değişimi sonrasında iki olasılık da sınanır.
+        const clock = lifetime.get(pricing);
+        if (clock) {
+          const current = Math.round(reference + (performance.now() - clock.received) - Date.now());
+          if (Math.abs(current) > 5 * 60_000) corrections.add(current);
+        }
       }
     }
     const categorized = auto.items.some(p => p.categoryIds.length || p.triggerCategoryIds.length || p.effectType === 'CONDITIONS');
@@ -120,8 +124,25 @@ export function evaluateAutomatic(base: Ticket, rows: Product[], items: Readonly
       return { id: l.id, menuItemId: l.menuItemId ?? null, categoryId: item?.categoryId ?? null, quantity: l.quantity,
         gross, unitGross: Math.round(gross / l.quantity), at, excluded: !!(l.treat || l.discount) };
     });
-    const result = applyPromotions(defs, lines, { now, timezone: auto.timezone, orderType: base.orderType,
-      branchId: '', hasCustomer: !!base.customerLabel, usage: used, offline: pricing?.offline });
+    const context = { now, timezone: auto.timezone, orderType: base.orderType,
+      branchId: '', hasCustomer: !!base.customerLabel, usage: used, offline: pricing?.offline };
+    const result = applyPromotions(defs, lines, context);
+    if (corrections.size) {
+      // Sunucunun kaydettiği satırların saatini kaydırma. Toplam kadar
+      // satır dağılımı da aynı kalmalı (KDV, kısmi ödeme ve iade).
+      const knownLines = new Set(base.lines.map(l => l.id));
+      for (const delta of corrections) {
+        const adjusted = lines.map(l => knownLines.has(l.id) ? l : { ...l, at: new Date(+l.at + delta) });
+        const time = commandAt ? new Date(Math.max(Date.parse(commandAt) + delta, base.promotionsAt ? Date.parse(base.promotionsAt) : 0)) : now;
+        const alternate = applyPromotions(defs, adjusted, { ...context, now: time });
+        if (result.ticket.amount !== alternate.ticket.amount || result.lines.size !== alternate.lines.size ||
+            result.ticket.promotionIds.join(',') !== alternate.ticket.promotionIds.join(',')) return { valid: false, clockIssue: true };
+        for (const [id, line] of result.lines) {
+          const other = alternate.lines.get(id);
+          if (!other || line.promotionId !== other.promotionId || line.amount !== other.amount) return { valid: false, clockIssue: true };
+        }
+      }
+    }
     // Terminale üye listesi gelmez. Kesintide müşteri şartlı kuralın kime ait
     // olduğunu bilemeyiz. Ad sıralamayı etkilediğinden yalnız sonuçta gizle.
     if (pricing?.offline) {
