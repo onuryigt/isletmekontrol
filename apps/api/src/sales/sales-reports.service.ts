@@ -21,6 +21,7 @@ import { Prisma } from '@prisma/client';
 import { Access } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { CsvColumn, toCsv } from '../reports/csv';
+import { localStamp } from '../reports/local-stamp';
 import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
 import { reportPeriod, ReportPeriod } from '../reports/period';
 import { comparable, currencyCode, CurrencyInfo, moneyHead, MixedCurrencyException, one, resolve, storedCurrencies } from './currency';
@@ -42,14 +43,6 @@ const LIST_EXPORT_ROWS = 20_000;
 
 /** Sıralama yönü: verilmezse metin sütunlarında artan, diğerlerinde azalan. */
 const listDir = (q: SalesListQueryDto): Prisma.SortOrder => q.dir ?? (q.sort === 'table' || q.sort === 'receipt' ? 'asc' : 'desc');
-
-/** Bir anı şubenin saatiyle "YYYY-AA-GG SS:DD" yazar. */
-function localStamp(d: Date, timeZone: string): string {
-  const p = Object.fromEntries(
-    new Intl.DateTimeFormat('en-GB', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d).map((x) => [x.type, x.value]),
-  );
-  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
-}
 
 /** Para birimi denetimi ile toplamlar aynı anı okumalı: araya kaydedilen satış toplama karışmaz. */
 export const SNAPSHOT = { snapshot: true } as const;

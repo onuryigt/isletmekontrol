@@ -353,8 +353,7 @@ describe('internet varken açılmış hesap', () => {
   it('ana kasa adisyonu tanımıyorsa başka kasanın eklediği ürün eski tutarla kapatılamaz', async () => {
     s = await sahne({ ikinci: true });
     const id = await buluttaAc({}, false);
-    await kes(s);
-    await bekle(1_000);
+    await anaKasayaBaglananaKadar(() => kes(s));
     const ek = istek(id, UCUNCU, { tutar: 1, kalan: 1 });
     ek.entry.cmd = { type: 'ADD_ITEM', menuItemId: ITEM_CAY, quantity: 1 };
     expect(y((await gonder(s, ek)).body)).toBe('accepted');

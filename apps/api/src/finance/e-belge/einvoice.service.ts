@@ -20,6 +20,7 @@ import { EINVOICE_PROVIDERS, EInvoiceCredentials, EInvoiceProvider, EInvoiceProv
 import { DECISION_STATUS, isCommercial, remainingMs, RESPONSE_WINDOW_DAYS, respondBlock, responseDeadline, revertBlock } from './einvoice-response';
 import { INVOICE_READER, InvoiceReader, InvoiceReaderError } from './invoice-reader';
 import { CsvColumn } from '../../reports/csv';
+import { localDay } from '../../reports/local-stamp';
 import { ExportFile, exportFile, XLSX_MIME } from '../../stock/stock-products.service';
 import { buildXlsx, XlsxCell } from '../../timesheet/xlsx';
 import { einvoiceSecretHint, openEInvoiceSecret, sealEInvoiceSecret } from './secret';
@@ -142,6 +143,8 @@ const STATUS_LABEL: Record<string, string> = { NEW: 'Aktarılmadı', CONVERTED: 
 const RESPONSE_LABEL: Record<string, string> = { NONE: 'Yanıt yok', ACCEPTED: 'Kabul', REJECTED: 'Ret' };
 const INVOICE_STATUS_LABEL: Record<string, string> = { DRAFT: 'Taslak', PENDING: 'Onay bekliyor', APPROVED: 'Onaylı', REJECTED: 'Reddedildi', CANCELLED: 'İptal' };
 const ymd = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : '');
+/** Bir anın Türkiye'deki günü: e-fatura süreleri Türkiye saatiyle işler. */
+const trDay = (d: Date | null | undefined) => (d ? localDay(d, 'Europe/Istanbul') : '');
 
 /** Gelen kutusu dökümünün sütunları (yanıt son günü ve kalan gün dahil). */
 export function incomingExportColumns(now: Date, lang: Lang = 'tr'): CsvColumn<{ r: Omit<IncomingRow, 'xml' | 'lines'>; v: { partyName?: string | null; invoiceStatus?: string | null } }>[] {
@@ -162,7 +165,7 @@ export function incomingExportColumns(now: Date, lang: Lang = 'tr'): CsvColumn<{
     { header: t(lang, 'Tedarikçi kartı'), value: ({ v }) => v.partyName ?? '' },
     { header: t(lang, 'Alış faturası'), value: ({ v }) => (v.invoiceStatus ? (INVOICE_STATUS_LABEL[v.invoiceStatus] ?? v.invoiceStatus) : '') },
     { header: t(lang, 'Yanıt'), value: ({ r }) => RESPONSE_LABEL[r.responseStatus] ?? r.responseStatus },
-    { header: t(lang, 'Yanıt son günü'), value: ({ r }) => ymd(responseDeadline(r.profile, r.createdAt)) },
+    { header: t(lang, 'Yanıt son günü'), value: ({ r }) => trDay(responseDeadline(r.profile, r.createdAt)) },
     {
       header: t(lang, 'Yanıta kalan gün'),
       value: ({ r }) => {
@@ -170,7 +173,7 @@ export function incomingExportColumns(now: Date, lang: Lang = 'tr'): CsvColumn<{
         return ms === null ? '' : Math.max(0, Math.ceil(ms / DAY_MS));
       },
     },
-    { header: t(lang, 'Gelen kutusuna giriş'), value: ({ r }) => ymd(r.createdAt) },
+    { header: t(lang, 'Gelen kutusuna giriş'), value: ({ r }) => trDay(r.createdAt) },
     { header: t(lang, 'Kaynak'), value: ({ r }) => (r.source === 'UPLOAD' ? t(lang, 'Elle XML') : (r.provider ?? t(lang, 'Entegratör'))) },
   ];
 }

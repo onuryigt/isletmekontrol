@@ -257,6 +257,21 @@ describe('prim ve hedef', () => {
   });
 
   describe('puan ve ödül', () => {
+    it('işletmenin bugünü dönem başlangıcıyla aynı takvimden gelir', async () => {
+      const real = service.now;
+      // İstanbul'da yeni haftanın pazartesi günü 00.07; UTC'de hâlâ pazar.
+      service.now = () => new Date('2026-12-27T21:07:00Z');
+      try {
+        const listed = (await api(A).get('/bonus/plans').expect(200)).body;
+        const result = (await api(A).get(`/bonus/plans/${listed[0].id}/results`).expect(200)).body.plan;
+        const mine = (await api(s1).get('/bonus/my').expect(200)).body.plans;
+        expect(mine.length).toBeGreaterThan(0);
+        for (const plan of [...listed, result, ...mine]) expect(plan.businessToday).toBe('2026-12-28');
+      } finally {
+        service.now = real;
+      }
+    });
+
     it('ürün, görev ve elle puan toplanır; ödül verildi işaretlenir', async () => {
       const res = await api(A)
         .post('/bonus/plans')

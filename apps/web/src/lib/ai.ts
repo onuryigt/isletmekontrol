@@ -2,13 +2,17 @@
  * Yapay zekâ asistanı (56. aşama): yanıt tipleri, sorgular ve ekranların
  * ortak hesapları. Asistan kişinin kendi yetkisiyle okur; hiçbir şey yazmaz.
  */
+import { useQuery } from '@tanstack/react-query';
+
+import { ApiError } from '../api/client';
 import { API_BASE } from '../config';
 import { qs } from './notices';
 import { useAccountQuery } from './queries';
+import { useSession } from './session';
 import { numberFormat, t as translate, tx } from '../i18n';
 
 export const AI_PATH = '/panel/yapay-zeka';
-export const AI_INVALIDATE = ['ai', 'ai-conversations', 'ai-conversation', 'ai-usage', 'ai-connections', 'ai-own-keys', 'ai-write-actions'];
+export const AI_INVALIDATE = ['ai', 'ai-conversations', 'ai-conversation', 'ai-usage', 'ai-connections', 'ai-own-keys', 'ai-write-actions', 'ai-unread'];
 
 export type PresetCategory = AiCategory | 'BRANCHES';
 export type AiCategory = 'SALES' | 'FINANCE' | 'STAFF' | 'OPERATIONS';
@@ -26,6 +30,30 @@ export interface AiModel {
   recommended: boolean;
   description: string;
 }
+
+export type AiRunStatus = 'PENDING' | 'RUNNING' | 'READY' | 'FAILED';
+/** Arka planda hazırlanan yanıt: sayfa kapansa da sürer, `GET /ai/runs/:id` ile izlenir. */
+export interface AiRun {
+  id: string;
+  requestId: string;
+  conversationId: string;
+  questionId: string;
+  status: AiRunStatus;
+  step: 'READING' | 'THINKING' | null;
+  reading: { key: string; label: string } | null;
+  errorCode: string | null;
+  error: string | null;
+  credits: number;
+  attempts: number;
+  totalCredits: number;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  /** Sohbetin içindeki özet işte ileti yoktur. */
+  question?: AiMessage;
+  answer?: AiMessage | null;
+}
+export const runOpen = (r: Pick<AiRun, 'status'> | null | undefined) => r?.status === 'PENDING' || r?.status === 'RUNNING';
 
 export interface AiBalance {
   reserved?: number;
@@ -75,6 +103,15 @@ export interface AiSettings {
   warnedPeriod: string | null;
 }
 
+/** Fotoğraf ya da PDF ile soru: sağlayıcının okuduğu türler ve sınırlar. `types` boşsa bu hesapta kapalıdır. */
+export interface AiFileQuestions {
+  types: string[];
+  maxBytes: number;
+  pdfMaxPages: number;
+  imageMaxPixels: number;
+  imageMinSide: number;
+}
+
 export interface AiOverview {
   greeting: string;
   driver: string;
@@ -91,6 +128,10 @@ export interface AiOverview {
   categories: { key: PresetCategory; label: string }[];
   retentionDays: number;
   settings: AiSettings | null;
+  /** Yanıtlar arka planda hazırlanabiliyor mu ve ne sıklıkta yoklanacağı; eski sunucularda alan yok. */
+  backgroundAnswers?: { pollSeconds: number };
+  /** Eski sunucularda alan yok. */
+  fileQuestions?: AiFileQuestions | null;
   /** Yönetici özeti: son 30 günde yanıt puanları (yalnız yöneticide). */
   ratings?: { up: number; down: number; byModel: { model: string; up: number; down: number }[] } | null;
 }
@@ -127,6 +168,22 @@ export interface AiMessage {
   /** u-ai: dayanak ve verinin okunduğu an (eski yanıtlarda yok). */
   grounding?: AiGrounding | null;
   asOf?: string | null;
+  /** Arka plan yanıtının ayrıntısı; hazır soruda ve eski yanıtta alanlar boştur. */
+  questionId?: string | null;
+  /** Yanıtı hazırlayan iş; doluysa yanıt yeniden denenebilir. */
+  runId?: string | null;
+  provider?: string | null;
+  inputTokens?: number | null;
+  outputTokens?: number | null;
+  effort?: AiEffort | null;
+  durationMs?: number | null;
+  attempts?: number | null;
+  totalCredits?: number | null;
+  reports?: { key: string; label: string; path: string | null; ok: boolean; durationMs: number }[] | null;
+  /** Fotoğraf ya da PDF ile sorulduysa dosya türü. */
+  fileType?: string | null;
+  /** Yanıt uzunluk sınırında kesildi. */
+  truncated?: boolean | null;
 }
 
 /** s-ai: konuşma konu sekmeleri (hazır soru kategorileri + Genel). */
@@ -150,12 +207,17 @@ export interface AiConversationRow {
   creditsUsed: number;
   lastMessageAt: string;
   createdAt: string;
+  /** Okunmamış yanıt sayısı ve hazırlanan yanıt; eski sunucularda alan yok. */
+  unreadCount?: number;
+  running?: boolean;
 }
 
 export interface AiConversationList {
   retentionDays: number;
   topics: { key: ConversationTopic; label: string; count: number }[];
   archivedCount: number;
+  /** Okunmamış yanıtların toplamı; alan yoksa süzgeç gösterilmez. */
+  unread?: number;
   items: AiConversationRow[];
 }
 
@@ -167,6 +229,9 @@ export interface AiConversation {
   archivedAt?: string | null;
   creditsUsed: number;
   lastMessageAt: string;
+  effort?: AiEffort | null;
+  /** Son iş bitmediyse ya da başarısızsa durumu. */
+  run?: AiRun | null;
   messages: AiMessage[];
 }
 
@@ -205,6 +270,9 @@ export interface UsageItem {
   amount: number;
   balanceAfter: number;
   note: string | null;
+  /** Yalnız kişinin kendi, silinmemiş sohbetinde dolu. */
+  conversationId?: string | null;
+  conversationTitle?: string | null;
 }
 
 export interface UsageList {
@@ -297,14 +365,37 @@ export const KIND_LABEL: Record<AiCreditKind, string> = {
 // ---------------------------------------------------------------------------
 
 export const useAiOverview = (enabled = true) => useAccountQuery<AiOverview>('ai', '/ai', enabled);
-export const useConversations = (f: { q?: string; sort?: 'newest' | 'oldest'; topic?: ConversationTopic; archived?: boolean }, enabled = true) =>
+export const useConversations = (f: { q?: string; sort?: 'newest' | 'oldest'; topic?: ConversationTopic; archived?: boolean; unread?: boolean }, enabled = true) =>
   useAccountQuery<AiConversationList>(
     'ai-conversations',
-    `/ai/conversations${qs({ q: f.q, sort: f.sort, topic: f.topic, archived: f.archived ? '1' : undefined })}`,
+    `/ai/conversations${qs({ q: f.q, sort: f.sort, topic: f.topic, archived: f.archived ? '1' : undefined, unread: f.unread ? '1' : undefined })}`,
     enabled,
-    [f.q ?? '', f.sort ?? 'newest', f.topic ?? '', f.archived ? '1' : '0'],
+    [f.q ?? '', f.sort ?? 'newest', f.topic ?? '', f.archived ? '1' : '0', f.unread ? '1' : '0'],
   );
 export const useConversation = (id: string | null) => useAccountQuery<AiConversation>('ai-conversation', `/ai/conversations/${id}`, !!id, [id]);
+
+/** İşin durumu: hazırlanırken yoklanır, sekme gizliyken durur. */
+export function useRun(id: string | null, pollSeconds: number) {
+  const { api, accountId } = useSession();
+  return useQuery({
+    queryKey: ['ai-run', accountId, id],
+    queryFn: () => api.get<AiRun>(`/ai/runs/${id}`),
+    enabled: !!accountId && !!id,
+    refetchInterval: (q) => (q.state.data && !runOpen(q.state.data) ? false : pollSeconds * 1000),
+  });
+}
+
+/** Okunmamış yanıt sayısı; sayacı olmayan sunucu bir kez sorulur. */
+export function useAiUnread(enabled: boolean) {
+  const { api, accountId } = useSession();
+  return useQuery({
+    queryKey: ['ai-unread', accountId],
+    queryFn: () => api.get<{ unread: number }>('/ai/unread-count'),
+    enabled: !!accountId && enabled,
+    retry: false,
+    refetchInterval: (q) => (q.state.error instanceof ApiError && q.state.error.status === 404 ? false : 60_000),
+  }).data?.unread ?? 0;
+}
 
 export interface UsageFilter {
   from?: string;
@@ -413,6 +504,11 @@ const credits = { format: (n: number) => numberFormat().format(n) };
 
 /** "1.240 kredi" */
 export const fmtCredits = (n: number) => translate('{n} kredi', { n: credits.format(n) });
+
+/** Yanıt süresi: "8,4 sn". */
+export const fmtSeconds = (ms: number) => translate('{n} sn', { n: numberFormat({ maximumFractionDigits: 1 }).format(ms / 1000) });
+
+export const PROVIDER_LABEL: Record<string, string> = { claude: 'Claude', openai: 'OpenAI', gemini: 'Gemini', xai: 'xAI' };
 
 /** İşaretli kredi: "+500", "−12". */
 export const fmtSignedCredits = (n: number) => (n > 0 ? `+${credits.format(n)}` : n < 0 ? `−${credits.format(-n)}` : '0');

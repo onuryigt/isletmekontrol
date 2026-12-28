@@ -14,7 +14,7 @@ const karsitlik = () => {
   return [...kotu];
 };
 async function tema(b, U, adlar) {
-  const git = (p, a) => p.goto(`${U}/${a === 'index' ? '' : a === '404' ? 'olmayan' : a}`, { timeout: 90000 }), zemin = p => p.evaluate(() => getComputedStyle(document.body).backgroundColor), ACIK = 'rgb(255, 255, 255)', KOYU = 'rgb(16, 25, 29)', cubuk = p => p.evaluate(() => [...document.querySelectorAll('meta[name=theme-color]')].find(m => matchMedia(m.media).matches).content);
+  const git = (p, a) => p.goto(`${U}/${a === 'index' ? '' : a === '404' ? 'olmayan' : a}`, { timeout: 90000 }), zemin = p => p.evaluate(() => getComputedStyle(document.body).backgroundColor), ACIK = 'rgb(255, 255, 255)', KOYU = 'rgb(12, 12, 12)', cubuk = p => p.evaluate(() => [...document.querySelectorAll('meta[name=theme-color]')].find(m => matchMedia(m.media).matches).content);
   for (const colorScheme of ['dark', 'light']) for (const w of [1440, 390]) {
     const c = await b.newContext({ colorScheme, viewport: { width: w, height: 900 } }), p = await c.newPage(), kotu = [], logo = [];
     for (const a of adlar) {
@@ -30,7 +30,7 @@ async function tema(b, U, adlar) {
     const ac = async s => { if (w > 1160) { await s.locator('.gorunum>summary').focus(); await s.keyboard.press('Enter'); } else { await s.locator('.menu-ac').click(); } return s.locator(w > 1160 ? 'details.gorunum' : '.menu-gorunum'); }, ad = `${w} px:`;
     let k = await ac(p); ok(`${ad} ilk seçim Sistem`, await k.getByLabel('Sistem').isChecked() && await k.getByLabel('Koyu').isVisible());
     if (w > 1160) { await p.waitForFunction(() => document.activeElement.value === 'sistem'); await p.keyboard.press('ArrowDown'); await p.keyboard.press('ArrowDown'); } else await k.getByLabel('Koyu').check();
-    ok(`${ad} Koyu seçilince sayfa ve çubuk koyu`, await k.getByLabel('Koyu').isChecked() && await zemin(p) === KOYU && await cubuk(p) === '#10191d'); if (RESIM) await p.screenshot({ path: `${RESIM}/gorunum-${w}.png` });
+    ok(`${ad} Koyu seçilince sayfa ve çubuk koyu`, await k.getByLabel('Koyu').isChecked() && await zemin(p) === KOYU && await cubuk(p) === '#0c0c0c'); if (RESIM) await p.screenshot({ path: `${RESIM}/gorunum-${w}.png` });
     await p2.waitForTimeout(300); ok(`${ad} öteki sekme de değişti`, await zemin(p2) === KOYU && await p2.locator('[data-gorunum][value=koyu]').first().isChecked());
     if (w > 1160) { await p.keyboard.press('Escape'); ok('Escape seçimi kapatır, odak düğmede', await p.evaluate(() => !document.querySelector('details.gorunum').open && document.activeElement.tagName === 'SUMMARY')); }
     // Açılışta parlama: ilk boyamadan önce tema bellidir.

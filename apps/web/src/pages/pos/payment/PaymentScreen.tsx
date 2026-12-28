@@ -165,6 +165,13 @@ export function PaymentScreen(p: PaymentScreenProps) {
   const base = payIntent({ remaining: a.remaining, amount: typed, selection, lines, splitShare: split && !selection.size ? split.share : null });
   // Kişiye göre bölmede seçim bir kişinin kalemleriyse o kişinin payı (SPLIT + kalemler) olarak gider.
   const group = t?.split?.mode === 'ITEMS' && selection.size ? t.split.groups.find((g) => !g.paid && (!selectedPerson || selectedPerson === g.label) && g.lines.length === selection.size && g.lines.every((l) => selection.get(l.lineId) === l.quantity)) : undefined;
+  // Aynı kalemin eşit paylarında tutar ve adisyon sürümü değişmeyebilir.
+  // Reddedilen bir giriş, kişi değiştirerek onaylanamaz.
+  useEffect(() => {
+    setTipText(previous => previous === null ? null : '');
+    setTipPct(null);
+    setTipCheck(null);
+  }, [group?.label]);
   const intent: PayIntent = group ? { ...base, mode: 'SPLIT', splitLabel: group.label } : base;
   const over = exceedsRemaining(intent.amount, a.remaining);
   const tipBase = intent.amount;

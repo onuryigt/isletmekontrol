@@ -452,7 +452,7 @@
 "masalar-kesit": {
 "yol": "ekran",
 "w": 2000,
-"h": 1027,
+"h": 900,
 "boylar": [
 1000,
 2000
@@ -466,7 +466,7 @@
 "hesap-odeme": {
 "yol": "ekran",
 "w": 754,
-"h": 371,
+"h": 391,
 "boylar": [
 754
 ]

@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { localStamp } from '../reports/local-stamp';
 import { foldTr } from '../db/tr-search';
 import { t } from '../i18n/dictionary';
 import { requestLanguage } from '../i18n/language';
@@ -116,7 +117,7 @@ export class MemberReportService {
       const rows = all.slice(0, EXPORT_ROWS);
       const tl = (k: number) => k / 100;
       const money = (header: string) => moneyHead(t(lang, header), currency);
-      const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('tr-TR', { timeZone: timezone }) : null);
+      const when = (iso: string | null) => (iso ? localStamp(new Date(iso), timezone) : null);
       const body = file<MemberReportRow>('Müşteriler', [
         { header: 'Müşteri', value: (r) => r.name },
         { header: 'Telefon', value: (r) => r.phone },

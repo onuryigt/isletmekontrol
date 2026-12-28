@@ -16,6 +16,7 @@ import { Access } from '../access/access';
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { auditMetaFor, costBranches, seesCost } from '../stock/cost-access';
 import { toCsv } from '../reports/csv';
+import { accountZone, localStamp } from '../reports/local-stamp';
 import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
 import { audit, AUDIT_ACTIONS, publicMeta } from './audit';
 import { auditChanges, omittedRows } from './changes';
@@ -200,9 +201,10 @@ export class AuditTrailService {
         entityId: access.accountId,
         meta: { format, rows: items.length, filters: { ...q, format: undefined } },
       });
+      const zone = await accountZone(tx);
       type Item = (typeof items)[number];
       const columns: { header: string; value: (r: Item) => string | null }[] = [
-        { header: t(lang, 'Zaman'), value: (r) => r.createdAt.toISOString() },
+        { header: t(lang, 'Zaman'), value: (r) => localStamp(r.createdAt, zone, true) },
         { header: t(lang, 'Kişi'), value: (r) => r.actor?.fullName ?? t(lang, 'Sistem') },
         { header: t(lang, 'E-posta'), value: (r) => r.actor?.email ?? null },
         { header: t(lang, 'İşlem'), value: (r) => r.label },
