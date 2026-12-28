@@ -561,6 +561,7 @@ const sozluk: Record<string, string> = {
   "Duyuru bandı türü geçersiz.": "The announcement banner type is invalid.",
   "Duyuru bandının bitişi geçersiz.": "The announcement banner end time is invalid.",
   "Duyuru bandının ne zaman kalkacağını seçin.": "Choose when the announcement banner should be removed.",
+  "Kurlar bu arada değişti. Güncel listeyi görüp yeniden kaydedin.": "The rates have changed in the meantime. Review the current list and save again.",
   "Soru 1 ile 8000 karakter arasında olmalı.": "The question must be between 1 and 8000 characters.",
   "Sorun yok": "No issues",
   "Sorunlu": "Problematic",

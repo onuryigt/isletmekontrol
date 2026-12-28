@@ -201,7 +201,7 @@ export class HrScoreService {
       }
       const worked = new Map<string, number>();
       for (const r of records) {
-        if (!branchScore.has(r.branchId) || r.clockInAt < start) continue;
+        if (!branchScore.has(r.branchId) || r.clockInAt < start || r.clockInAt >= end) continue;
         const endAt = r.clockOutAt ?? (r.clockInAt < now ? now : r.clockInAt);
         const k = `${r.membershipId}|${r.branchId}`;
         worked.set(k, (worked.get(k) ?? 0) + Math.max(0, (endAt.getTime() - r.clockInAt.getTime()) / 60_000));

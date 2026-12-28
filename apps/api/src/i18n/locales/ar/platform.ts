@@ -561,6 +561,7 @@ const sozluk: Record<string, string> = {
   "Duyuru bandı türü geçersiz.": "نوع شريط الإعلان غير صالح.",
   "Duyuru bandının bitişi geçersiz.": "وقت انتهاء شريط الإعلان غير صالح.",
   "Duyuru bandının ne zaman kalkacağını seçin.": "اختر متى تتم إزالة شريط الإعلان.",
+  "Kurlar bu arada değişti. Güncel listeyi görüp yeniden kaydedin.": "تغيّرت الأسعار في هذه الأثناء. راجع القائمة الحالية ثم احفظ مجددًا.",
   "Soru 1 ile 8000 karakter arasında olmalı.": "يجب أن يكون السؤال بين 1 و8000 حرف.",
   "Sorun yok": "لا مشكلة",
   "Sorunlu": "به مشكلة",

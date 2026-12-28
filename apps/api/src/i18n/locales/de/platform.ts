@@ -561,6 +561,7 @@ const sozluk: Record<string, string> = {
   "Duyuru bandı türü geçersiz.": "Die Art des Ankündigungsbanners ist ungültig.",
   "Duyuru bandının bitişi geçersiz.": "Das Ende des Ankündigungsbanners ist ungültig.",
   "Duyuru bandının ne zaman kalkacağını seçin.": "Wählen Sie, wann das Ankündigungsbanner entfernt werden soll.",
+  "Kurlar bu arada değişti. Güncel listeyi görüp yeniden kaydedin.": "Die Kurse wurden inzwischen geändert. Prüfen Sie die aktuelle Liste und speichern Sie erneut.",
   "Soru 1 ile 8000 karakter arasında olmalı.": "Die Frage muss zwischen 1 und 8000 Zeichen lang sein.",
   "Sorun yok": "Keine Probleme",
   "Sorunlu": "Problematisch",
