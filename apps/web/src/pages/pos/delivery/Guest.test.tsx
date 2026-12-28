@@ -253,6 +253,11 @@ it('kilogramda adedi varsaymaz, virgüllü miktarı aynı değerle fiyatlar ve g
   expect(screen.queryByText('Baklava · Sepete ekle')).toBeNull();
   click('Baklava · Miktar gir');
   const field = screen.getByLabelText('Miktar (kg)');
+  fireEvent.change(field, { target: { value: '1.500' } });
+  expect(screen.getByText('Sepete ekle')).toBeDisabled();
+  expect(screen.queryByText('1500 kg')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '1,500 kg' }));
+  expect(field).toHaveValue('1,500');
   fireEvent.change(field, { target: { value: '0,1234' } });
   expect(screen.getByText('Sepete ekle')).toBeDisabled();
   fireEvent.change(field, { target: { value: '0,500' } });

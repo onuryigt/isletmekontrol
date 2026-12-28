@@ -12,7 +12,7 @@ import { useLanguage } from './terminalLanguage';
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney } from '../../lib/format';
-import { ambiguousMultiplier, MAX_QUANTITY, parseKg, parseMultiplier, previewLineTotal } from '../../lib/posCatalog';
+import { ambiguousMultiplier, MAX_QUANTITY, parseKg, parseMultiplier, previewLineTotal, weightChoices } from '../../lib/posCatalog';
 import { displayNumberSx, Kbd, useFocusRing } from './ui';
 
 export const MAX_ENTRY = 2500;
@@ -99,6 +99,7 @@ export function KgDialog({
   const [warning, warn] = useState('');
   const [reading, read] = useState(false);
   const kg = warning || reading ? null : scaleQuantity(text, item.price, amount);
+  const alternatives = amount || warning || reading ? [] : weightChoices(text, mode === 'add' ? MAX_ENTRY : MAX_QUANTITY);
   const rounded = kg !== null && !amount && parseKg(text) === null;
   const [confirmed, setConfirmed] = useState('');
   const [locked, setLocked] = useState(false);
@@ -154,6 +155,10 @@ export function KgDialog({
               t('En çok 5 ondalık veya tam gram (350 g).', 'Up to 5 decimals or whole grams (350 g).')}
             slotProps={{ htmlInput: { inputMode: touchKeyboardDevice() ? 'none' : 'decimal', style: { fontSize: 24, fontWeight: 600, height: 40 } }, input: { endAdornment: <Box sx={{ ml: 1, color: ds.ink3 }}>{amount ? '₺' : 'kg'}</Box> } }}
           />
+          {alternatives.length > 0 && <Stack direction="row" spacing={1}>
+            {alternatives.map(value => <Button type="button" key={value} variant="outlined" disabled={busy}
+              sx={{ flex: 1, minHeight: 48 }} onClick={() => change(value)}>{value} kg</Button>)}
+          </Stack>}
           <Stack direction="row" justifyContent="space-between" alignItems="baseline" sx={{ my: 1.5 }}>
             <Typography color="text.secondary">{t('Tutar', 'Amount')}{kg !== null && (rounded || amount) && ' · ' + kg.toFixed(3).replace('.', ',') + ' kg'}</Typography>
             <Typography aria-label={t('Tutar', 'Amount')} aria-live="polite" sx={{ ...displayNumberSx, fontSize: 30 }}>

@@ -167,3 +167,12 @@ it('belirsiz çarpan otomatik olarak ondalığa dönüşmez', () => {
   expect(parseMultiplier('1,500')).toBe(1.5);
   expect(parseMultiplier('1500')).toBe(1500);
 });
+
+it('kilogramda belirsiz binlik ayırıcı ile satmaz, gram ve virgülle girilen kesin değerleri korur', () => {
+  expect(parseKg('1.500')).toBeNull();
+  expect(parseKg('2.350 kg')).toBeNull();
+  expect(parseKg('1500 g')).toBe(1.5);
+  expect(parseKg('0.250')).toBe(0.25);
+  expect(parseKg('2,350 kg')).toBe(2.35);
+  expect(parseKg('1500')).toBe(1500);
+});

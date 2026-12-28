@@ -111,6 +111,11 @@ it('telefon siparişinde kilogramı zorunlu alır, düzenleyince kuruşa yuvarla
   fireEvent.click(await screen.findByRole('button', { name: /Baklava/ }));
   const dialog = within(await screen.findByRole('dialog'));
   expect(dialog.getByRole('button', { name: /^Ekle/ })).toBeDisabled();
+  fireEvent.change(dialog.getByLabelText('Miktar (kg)'), { target: { value: '1.500' } });
+  expect(dialog.getByRole('button', { name: /^Ekle/ })).toBeDisabled();
+  expect(screen.queryByText('1500 kg')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '1,500 kg' }));
+  expect(dialog.getByLabelText('Miktar (kg)')).toHaveValue('1,500');
   fireEvent.change(dialog.getByLabelText('Miktar (kg)'), { target: { value: '0,250' } });
   fireEvent.click(dialog.getByRole('button', { name: /^Ekle/ }));
   const row = await screen.findByRole('button', { name: /0,250 kg × Baklava/ });
