@@ -1406,6 +1406,7 @@ const dict: Dictionary = {
   'Telefon bağlandı.': 'The phone is connected.',
   'Telefon değişince eski telefonla açılmış kasa adisyonları bu kartta görünmez.': 'After the phone number changes, register checks opened with the old number no longer appear on this card.',
   'Telefonu bağlama QR kodu': 'QR code to connect the phone',
+  'telefonu yok': 'no phone number',
   'Telefonumu bağla': 'Connect my phone',
   'Telefonunu bağla': 'Connect their phone',
   'Telefonunuzu bağlayın': 'Connect your phone',

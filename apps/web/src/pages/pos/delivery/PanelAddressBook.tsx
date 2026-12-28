@@ -363,7 +363,7 @@ export function PanelAddressBook({ api, download, branchId, businessId, manageTy
                       </td>
                       <td>{r.address?.contact || '—'}</td>
                       <td>{r.address ? retention(r.address.expiresAt) : '—'}</td>
-                      <td>{actions(r)}</td>
+                      <td style={{ minWidth: 200 }}>{actions(r)}</td>
                     </tr>
                   ))}
                 </tbody>

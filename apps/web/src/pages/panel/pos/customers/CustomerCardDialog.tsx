@@ -209,7 +209,8 @@ function EditForm({ c, url, businessId, types, onDone }: { c: CardCustomer; url:
   );
 }
 
-type Member = { id: string; name: string; code: string };
+type Member = { id: string; name: string; code: string; hasPhone?: boolean };
+/** Telefonu olmayan üye siparişe yazılamaz; sunucu bağı kabul etmez. */
 function MemberSelect({ businessId, value, current, auto, onChange }: { businessId?: string; value: string | null; current: Member | null; auto: boolean; onChange(id: string | null): void }) {
   const [text, setText] = useState('');
   const [search, setSearch] = useState('');
@@ -227,7 +228,8 @@ function MemberSelect({ businessId, value, current, auto, onChange }: { business
       options={search.length > 2 ? (list.data?.items ?? []) as Member[] : []}
       value={chosen}
       filterOptions={(x) => x}
-      getOptionLabel={(m) => `${m.name} · ${m.code}`}
+      getOptionLabel={(m) => `${m.name} · ${m.code}${m.hasPhone === false ? ` · ${t('telefonu yok')}` : ''}`}
+      getOptionDisabled={(m) => m.hasPhone === false}
       getOptionKey={(m) => m.id}
       isOptionEqualToValue={(a, b) => a.id === b.id}
       onChange={(_, m) => { setChosen(m); onChange(m?.id ?? null); }}
