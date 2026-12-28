@@ -134,7 +134,7 @@ function fakeServer() {
   };
 }
 
-function setup(opts: { offline?: boolean; tokens?: Record<string, string>; db?: PosDb; exclusive?: SyncDeps['exclusive']; server?: ReturnType<typeof fakeServer> } = {}) {
+function setup(opts: { offline?: boolean; tokens?: Record<string, string>; db?: PosDb; exclusive?: SyncDeps['exclusive']; server?: ReturnType<typeof fakeServer>; tempWait?: Promise<void> } = {}) {
   const srv = opts.server ?? fakeServer();
   const db = opts.db ?? memoryDb();
   const outbox = new Outbox(db);
@@ -154,7 +154,10 @@ function setup(opts: { offline?: boolean; tokens?: Record<string, string>; db?: 
     finishTransfer: entry => snapshots.finishTransfer(entry.ticketId, key => outbox.finishVerifiedPayment(entry, key)),
     onEvent: (e) => events.push(e),
     newId: uuid,
-    assignTempNumber: async () => ++temp,
+    assignTempNumber: async () => {
+      await opts.tempWait;
+      return ++temp;
+    },
     backoffBaseMs: 1,
     exclusive: opts.exclusive,
   });
@@ -174,6 +177,36 @@ function setup(opts: { offline?: boolean; tokens?: Record<string, string>; db?: 
 }
 
 describe('eşitleyici (sync)', () => {
+  it('açılış geçici numarasını beklerken eklenen ürün ve ödeme kuyrukta açılışın önüne geçmez', async () => {
+    let release!: () => void;
+    const s = setup({ tempWait: new Promise<void>(resolve => { release = resolve; }) });
+    const id = uuid();
+    const cay = s.base({ ticketId: id, cmd: { type: 'ADD_ITEM', menuItemId: 'cay' } });
+    const tost = s.base({ ticketId: id, cmd: { type: 'ADD_ITEM', menuItemId: 'tost' } });
+    const open = s.engine.submit(s.base({ kind: 'OPEN', ticketId: id, open: { id } }));
+    const rest = [s.engine.submit(cay), s.engine.enqueue(tost)];
+    await s.outbox.ready;
+    await new Promise(resolve => setTimeout(resolve, 20));
+    release();
+    await Promise.all([open, ...rest]);
+    expect(s.outbox.entries().map(e => e.kind === 'OPEN' ? 'OPEN' : e.opId)).toEqual(['OPEN', cay.opId, tost.opId]);
+
+    s.flags.offline = false;
+    await s.engine.drain();
+    expect(s.outbox.size).toBe(0);
+    expect(s.srv.tickets.get(id)?.lines.map(l => l.menuItemId)).toEqual(['cay', 'tost']);
+  });
+
+  it('yazılamayan kayıt sonraki kayıtların kuyruğa girmesini durdurmaz', async () => {
+    const s = setup();
+    const add = vi.spyOn(s.outbox, 'add').mockRejectedValueOnce(new Error('yer yok'));
+    const failed = s.engine.enqueue(s.base({ cmd: { type: 'ADD_ITEM', menuItemId: 'cay' } }));
+    const next = s.engine.enqueue(s.base({ cmd: { type: 'ADD_ITEM', menuItemId: 'tost' } }));
+    await expect(failed).rejects.toThrow('yer yok');
+    await expect(next).resolves.toMatchObject({ cmd: { menuItemId: 'tost' } });
+    add.mockRestore();
+  });
+
   it.each(['sorgu', 'ekran', 'yazım', 'doğrulama'])('aynı zaman damgasında kalan değişirse eski karar uygulanamaz (%s)', async yol => {
     const factory = new IDBFactory();
     const s = setup({ db: createPosDb(factory), offline: false });

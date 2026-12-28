@@ -351,6 +351,7 @@ export class SyncEngine {
   private replaySupported = true;
   private stopped = false;
   private markChain: Promise<unknown> = Promise.resolve();
+  private appendChain: Promise<unknown> = Promise.resolve();
   /** Bir sonraki denemeden önce sunucuya sorulmuş işlem anahtarları. */
   private probed = new Set<string>();
   /** Kalıcı kalem eşlemesi yüklendi (yoksa hemen). */
@@ -458,8 +459,15 @@ export class SyncEngine {
     return { ...this.relinked(entry), ticketId: entry.relayed ? entry.ticketId : this.ticketAlias(entry.ticketId), offline, open };
   }
 
+  /** Kayıtlar çağrı sırasıyla yazılır: geçici numara bekleyen açılışı sonraki ürün geçerse sunucu adisyonu bulamaz. */
+  private append(entry: NewOutboxEntry): Promise<OutboxEntry> {
+    const run = this.appendChain.then(async () => this.d.outbox.add(await this.prepare(entry)));
+    this.appendChain = run.catch(() => undefined);
+    return run;
+  }
+
   async submit(entry: NewOutboxEntry): Promise<{ stored: OutboxEntry; outcome: Promise<SendOutcome> }> {
-    let stored = await this.d.outbox.add(await this.prepare(entry));
+    let stored = await this.append(entry);
     // Yazılırken bağlantı koptuysa çevrimdışı işaretlenir.
     if (this.d.isOffline() && !stored.offline) {
       await this.markOffline();
@@ -474,7 +482,7 @@ export class SyncEngine {
 
   /** Beklemeden kuyruğa yazar. */
   async enqueue(entry: NewOutboxEntry): Promise<OutboxEntry> {
-    let stored = await this.d.outbox.add(await this.prepare(entry));
+    let stored = await this.append(entry);
     if (this.d.isOffline() && !stored.offline) {
       await this.markOffline();
       stored = this.d.outbox.find(stored.seq) ?? stored;
