@@ -12,7 +12,7 @@ const dict: Dictionary = {
   '{n} bildirim yeniden sıraya alındı.': 'Avisos puestos de nuevo en cola: {n}',
   '{n} saat sonra': 'tras {n} horas',
   '+ Bildirim adresi ekle': '+ Añadir dirección de aviso',
-  'Açık|bildirim adresi': 'Activa',
+  'Açık|adres': 'Activa',
   'Adisyon açar, ürün ve not ekler': 'Abre cuentas, añade productos y notas',
   'Adisyonu iptal eder': 'Cancela cuentas',
   'Adisyonu öder ve kapatır': 'Cobra y cierra cuentas',

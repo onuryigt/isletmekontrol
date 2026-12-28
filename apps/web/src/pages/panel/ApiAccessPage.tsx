@@ -45,7 +45,7 @@ import { API_BASE } from '../../config';
 import { dayEdge, durationText, EVENT_KIND_LABEL, KEY_STATUS, query, SCOPE_LABEL, shortDay } from '../../lib/apiAccess';
 import { fmtDateTime, fmtNumber } from '../../lib/format';
 import { ago } from '../../lib/posHub';
-import { useAccountMutation, useBranches } from '../../lib/queries';
+import { useAccountMutation, useBranches, useOnce } from '../../lib/queries';
 import { useSession } from '../../lib/session';
 import { GroupsField, groupsText, RotateKeyDialog, sentGroups } from './api-access/KeyGroups';
 import { SecretDialog } from './api-access/SecretDialog';
@@ -434,6 +434,7 @@ function CreateKeyDialog({ list, onClose, onCreated }: { list: ApiKeyList; onClo
       }),
     KEY_QUERIES,
   );
+  const createOnce = useOnce(create);
   const ready = name.trim().length >= 2 && (allBranches || picked.length > 0) && limitValue !== 'invalid' && (!dataGroups || dataGroups.length > 0);
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
@@ -482,7 +483,7 @@ function CreateKeyDialog({ list, onClose, onCreated }: { list: ApiKeyList; onClo
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{translate('Vazgeç')}</Button>
-        <Button variant="contained" disabled={!ready || create.isPending} onClick={() => create.mutate(undefined, { onSuccess: onCreated })}>
+        <Button variant="contained" disabled={!ready || create.isPending} onClick={() => createOnce(undefined, onCreated)}>
           {translate('Oluştur')}
         </Button>
       </DialogActions>

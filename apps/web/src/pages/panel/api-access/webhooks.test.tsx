@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
@@ -42,8 +42,10 @@ describe('olay bildirimi', () => {
     await user.type(within(dialog).getByLabelText('Adres (https)'), 'https://kanca.ornek.com/roof');
     await user.click(within(dialog).getByLabelText('Satış değişti'));
     await user.click(within(dialog).getByLabelText('Stok hareketi oldu'));
-    await user.click(add);
+    // Ekran yenilenmeden gelen ikinci dokunuş ikinci adresi açmaz.
+    act(() => { add.click(); add.click(); });
     expect(await screen.findByTestId('api-secret')).toHaveTextContent('whsec_gizli');
+    expect(api.find('POST', '/api-access/webhooks')).toHaveLength(1);
     expect(api.find('POST', '/api-access/webhooks')[0].body).toEqual({ name: 'Muhasebe', url: 'https://kanca.ornek.com/roof', events: ['sale.completed', 'sale.cancelled', 'sale.refunded', 'stock.changed'], branchIds: [] });
     await user.click(screen.getByRole('button', { name: 'Kopyaladım, kapat' }));
     await waitFor(() => expect(screen.queryByText('whsec_gizli')).not.toBeInTheDocument());
@@ -72,6 +74,7 @@ describe('olay bildirimi', () => {
       'POST /api-access/webhooks/w1/test': { deliveryId: 'd1', eventId: 'e1', ok: false, status: 302, error: 'REDIRECT', durationMs: 84 },
     });
     const card = await screen.findByTestId('webhook-w1');
+    expect(within(card).getByText('Açık')).toBeInTheDocument();
     await user.click(within(card).getByRole('button', { name: 'Deneme gönder' }));
     expect(await within(card).findByText(/başka bir adrese yönlendirdi/)).toBeInTheDocument();
 
@@ -167,8 +170,9 @@ describe('API anahtarı izinleri ve yenileme', () => {
     await user.click(within(dialog).getByLabelText(/^Okuma ve yazma/));
     await user.click(within(dialog).getByLabelText(/Adisyonu öder/));
     expect(within(dialog).getByLabelText(/Adisyon açar/)).toBeChecked();
-    await user.click(create);
+    act(() => { create.click(); create.click(); });
     expect(await screen.findByTestId('api-created-key')).toHaveTextContent('ikr_gizli');
+    expect(api.find('POST', '/api-access/keys')).toHaveLength(1);
     expect(api.find('POST', '/api-access/keys')[0].body).toEqual({ name: 'Sipariş', scope: 'READ_WRITE', branchIds: [], dataGroups: ['TICKETS_WRITE', 'TICKETS_PAY'] });
   });
 

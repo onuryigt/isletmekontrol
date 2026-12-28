@@ -25,7 +25,7 @@ import type { ApiKeyList, ApiKeyScope, CreatedApiKey, DataApiKey } from '../../.
 import { ErrorAlert } from '../../../components/common';
 import { t as translate, tx } from '../../../i18n';
 import { fmtDateTime } from '../../../lib/format';
-import { useAccountMutation } from '../../../lib/queries';
+import { useAccountMutation, useOnce } from '../../../lib/queries';
 import { answerLost } from '../../../lib/safePost';
 
 interface Group {
@@ -113,6 +113,7 @@ export function RotateKeyDialog({ apiKey, onClose, onDone }: { apiKey: DataApiKe
     (a) => a.post(`/api-access/keys/${apiKey.id}/rotate`, { closeOldAt: new Date(Date.now() + hours * 3_600_000 - (hours === 720 ? 60_000 : 0)).toISOString() }),
     ['api-keys', 'api-usage', 'api-requests'],
   );
+  const rotateOnce = useOnce(rotate);
   const unsure = !!rotate.error && answerLost(rotate.error);
   return (
     <Dialog open onClose={() => !rotate.isPending && onClose()} maxWidth="xs" fullWidth>
@@ -134,7 +135,7 @@ export function RotateKeyDialog({ apiKey, onClose, onDone }: { apiKey: DataApiKe
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose} disabled={rotate.isPending}>{unsure ? translate('Kapat') : translate('Vazgeç')}</Button>
-        <Button variant="contained" disabled={rotate.isPending || unsure} onClick={() => rotate.mutate(undefined, { onSuccess: (r) => onDone(r, r.old.closesAt) })}>{translate('Yenile')}</Button>
+        <Button variant="contained" disabled={rotate.isPending || unsure} onClick={() => rotateOnce(undefined, (r) => onDone(r, r.old.closesAt))}>{translate('Yenile')}</Button>
       </DialogActions>
     </Dialog>
   );

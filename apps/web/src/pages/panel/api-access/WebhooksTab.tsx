@@ -35,7 +35,7 @@ import { t as translate } from '../../../i18n';
 import { durationText, query } from '../../../lib/apiAccess';
 import { fmtDateTime, fmtNumber } from '../../../lib/format';
 import { ago } from '../../../lib/posHub';
-import { useBranches } from '../../../lib/queries';
+import { useBranches, useOnce } from '../../../lib/queries';
 import { answerLost } from '../../../lib/safePost';
 import { useSession } from '../../../lib/session';
 import { DELIVERY_STATUS, eventLabel, GRACE_HOURS, webhookErrorText, webhookUrlProblem } from '../../../lib/webhooks';
@@ -177,10 +177,11 @@ function EndpointCard({ endpoint: e, busy, error, onEdit, onRotate, onDelete, on
   onActive(active: boolean): void;
 }) {
   const test = useWebhookMutation<void, WebhookTestResult>((a) => a.post(`/api-access/webhooks/${e.id}/test`));
+  const testOnce = useOnce(test);
   const state = e.active
     ? e.consecutiveFailures > 0
       ? { status: 'behind' as const, label: translate('Gönderilemiyor') }
-      : { status: 'ahead' as const, label: translate('Açık|bildirim adresi') }
+      : { status: 'ahead' as const, label: translate('Açık|adres') }
     : e.pausedReason === 'FAILING'
       ? { status: 'critical' as const, label: translate('Kendiliğinden durdu') }
       : { status: 'locked' as const, label: translate('Durduruldu') };
@@ -214,7 +215,7 @@ function EndpointCard({ endpoint: e, busy, error, onEdit, onRotate, onDelete, on
           </Alert>
         )}
         <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-          <Button size="small" variant="outlined" disabled={test.isPending} onClick={() => test.mutate()}>
+          <Button size="small" variant="outlined" disabled={test.isPending} onClick={() => testOnce()}>
             {test.isPending ? translate('Gönderiliyor…') : translate('Deneme gönder')}
           </Button>
           <Button size="small" onClick={onDeliveries}>{translate('Gönderimler')}</Button>
@@ -258,6 +259,7 @@ function EndpointDialog({ endpoint, events, onClose, onCreated }: {
   });
   // Oluşturma isteğinin kimliği yok: yanıtı kaybolan kayıt yazılmış olabilir, ikinci kez gönderilmez.
   const unsure = !endpoint && !!save.error && answerLost(save.error);
+  const saveOnce = useOnce(save);
   const problem = webhookUrlProblem(url);
   const ready = body.name.length >= 2 && !!url.trim() && !problem && picked.length > 0 && (all || branchIds.length > 0) && !unsure;
   const toggle = (e: string) => setPicked((p) => (p.includes(e) ? p.filter((x) => x !== e) : events.filter((x) => x === e || p.includes(x))));
@@ -309,7 +311,7 @@ function EndpointDialog({ endpoint, events, onClose, onCreated }: {
         <Button
           variant="contained"
           disabled={!ready || save.isPending}
-          onClick={() => save.mutate(undefined, { onSuccess: (r) => (endpoint ? onClose() : onCreated({ ...r, name: body.name })) })}
+          onClick={() => saveOnce(undefined, (r) => (endpoint ? onClose() : onCreated({ ...r, name: body.name })))}
         >
           {endpoint ? translate('Kaydet') : translate('Ekle')}
         </Button>
@@ -321,6 +323,7 @@ function EndpointDialog({ endpoint, events, onClose, onCreated }: {
 function RotateDialog({ endpoint, onClose, onDone }: { endpoint: WebhookEndpoint; onClose(): void; onDone(s: WebhookSecret & { name: string }): void }) {
   const [grace, setGrace] = useState(24);
   const rotate = useWebhookMutation<void, WebhookSecret>((a) => a.post(`/api-access/webhooks/${endpoint.id}/secret`, { graceHours: grace }));
+  const rotateOnce = useOnce(rotate);
   const unsure = !!rotate.error && answerLost(rotate.error);
   return (
     <Dialog open onClose={() => !rotate.isPending && onClose()} maxWidth="xs" fullWidth>
@@ -341,7 +344,7 @@ function RotateDialog({ endpoint, onClose, onDone }: { endpoint: WebhookEndpoint
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose} disabled={rotate.isPending}>{translate('Vazgeç')}</Button>
-        <Button variant="contained" disabled={rotate.isPending} onClick={() => rotate.mutate(undefined, { onSuccess: (s) => onDone({ ...s, name: endpoint.name }) })}>
+        <Button variant="contained" disabled={rotate.isPending} onClick={() => rotateOnce(undefined, (s) => onDone({ ...s, name: endpoint.name }))}>
           {translate('Yenile')}
         </Button>
       </DialogActions>
@@ -361,6 +364,8 @@ function DeliveriesDialog({ endpoint, events, onClose }: { endpoint: WebhookEndp
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
     enabled: !!accountId,
+    // Sıradaki gönderim birkaç saniyede sonuçlanır; pencere açıkken kendiliğinden görünsün.
+    refetchInterval: (q) => (q.state.data?.pages.some((p) => p.items.some((d) => d.status === 'PENDING')) ? 5_000 : false),
   });
   const retry = useWebhookMutation<string, { queued: number }>((a, id) => a.post(`${base}/deliveries/${id}/retry`));
   const retryAll = useWebhookMutation<void, { queued: number }>((a) => a.post(`${base}/retry-failed`));
