@@ -171,14 +171,14 @@ describe('PIN ekranı (D1-11)', () => {
 });
 
 describe('⋮ menü ve durum (D1-3, D1-15)', () => {
-  it.each([false, true])('fişsiz iade yalnız açık ayarla görünür ve satış açmadan kaydedilir (%s)', async enabled => {
+  it.each([[false, true], [true, false], [true, true]])('fişsiz iade ayarı %s ve ödeme yetkisi %s iken görünürlüğü ve kaydı doğrular', async (enabled, authorized) => {
     const s = server({ cfg: cfgOf({ looseRefund: enabled }) });
     const post = vi.fn((_request: FakeRequest) => ({ ticketId: 't', number: 44, refundId: 'r', amount: 1000, restock: false,
       payments: [{ methodId: PM_CASH, amount: 1000, status: 'SUCCESS' }], duplicate: false }));
-    renderPos({ ...s.routes, 'GET /pos/terminal/ops': opsOf({}), 'POST /pos/loose-refunds': post });
+    renderPos({ ...s.routes, 'GET /pos/terminal/ops': opsOf({ takePayment: authorized }), 'POST /pos/loose-refunds': post });
     await userEvent.click(await screen.findByRole('button', { name: 'Diğer işlemler' }));
     await screen.findByText('Zayi kaydı');
-    if (!enabled) {
+    if (!enabled || !authorized) {
       expect(screen.queryByText('Fişsiz iade')).toBeNull();
       return;
     }

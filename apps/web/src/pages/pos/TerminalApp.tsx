@@ -483,7 +483,7 @@ export function TerminalApp({
   const firstTool = useRef(destination === 'tasks' || destination === 'shift' ? destination : undefined);
   useEffect(() => { firstTool.current = undefined; }, []);
   const [refundFor, setRefundFor] = useState<string>();
-  const allowLoose = settings.looseRefund && canTakePayment(cfg.role);
+  const allowLoose = settings.looseRefund && canTakePayment(cfg.role) && opsState.ops?.can.takePayment === true;
   const [wasteFor, setWasteFor] = useState<string>();
   const wasteScope = home.terminal.id + ':' + membershipId;
   const shell = useMemo<PosShell>(
