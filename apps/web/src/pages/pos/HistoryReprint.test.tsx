@@ -1,6 +1,8 @@
 import { act, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { defaultFilter, type ReceiptDetail, type ReceiptPage } from '../../lib/posD1a';
+import { printRequest } from './printRequest';
+import type { PosApi } from './posApi';
 import { HistoryScreen } from './HistoryScreen';
 
 vi.mock('./FiscalTools', () => ({ FiscalTools: () => null }));
@@ -76,9 +78,36 @@ it('reddedilen isteğin ardından tekrar denemeye izin verir', async () => {
   const onReprint = vi.fn(async () => 'Fiş sıraya alındı.').mockRejectedValueOnce(new Error('Yazıcı yok'));
   setup(onReprint);
   const button = await screen.findByText('Tekrar yazdır');
-  await act(async () => { button.click(); });
+  vi.useFakeTimers();
+  try {
+    await act(async () => { button.click(); });
+    expect(button).toBeDisabled();
+    act(() => { vi.advanceTimersByTime(2000); });
+  } finally {
+    vi.useRealTimers();
+  }
   expect(button).toBeEnabled();
   await act(async () => { button.click(); });
   expect(onReprint).toHaveBeenCalledTimes(2);
   expect(screen.getByText('Fiş sıraya alındı.')).toBeVisible();
+});
+
+it('köprü yok uyarısında da 200 ms sonra kuyrukta ikinci fiş oluşturmaz', async () => {
+  const kitchenPost = vi.fn().mockResolvedValue({ status: 'PENDING', noBridge: true });
+  setup(ticketId => printRequest({ kitchenPost } as unknown as PosApi,
+    { kind: 'REPRINT_BILL', ticketId, clientRequestId: 'kopya' }, tr => tr, 'Sırada'));
+  const button = await screen.findByText('Tekrar yazdır');
+  vi.useFakeTimers();
+  try {
+    await act(async () => { button.click(); });
+    expect(screen.getByText(/Fiş sırada bekliyor/)).toBeVisible();
+    act(() => { vi.advanceTimersByTime(200); });
+    await act(async () => { button.click(); });
+    expect(kitchenPost).toHaveBeenCalledOnce();
+    expect(button).toBeDisabled();
+    act(() => { vi.advanceTimersByTime(1800); });
+    expect(button).toBeEnabled();
+  } finally {
+    vi.useRealTimers();
+  }
 });

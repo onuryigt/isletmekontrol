@@ -115,8 +115,8 @@ export function HistoryScreen({
   const reprintOnce = (id: string) => {
     const current = prints.current.get(id);
     if (current) return current;
-    const request = onReprint(id).then(message => {
-      // Kuyruk hızlı yanıt verse de ikinci dokunuş yeni bir baskı başlatmasın.
+    const request = onReprint(id).finally(() => {
+      // Köprü uyarısı da kuyruğa alınmış bir fişe ait olabilir.
       setCooling(ids => new Set(ids).add(id));
       window.setTimeout(() => {
         prints.current.delete(id);
@@ -126,10 +126,6 @@ export function HistoryScreen({
           return next;
         });
       }, 2000);
-      return message;
-    }, error => {
-      prints.current.delete(id);
-      throw error;
     });
     prints.current.set(id, request);
     return request;
