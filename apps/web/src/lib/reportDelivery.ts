@@ -130,6 +130,7 @@ export interface SubscriptionCatalog {
 }
 
 export interface RecipientOption {
+  savedOnly?: boolean;
   id: string;
   name: string;
   email: string;
