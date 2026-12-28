@@ -2,6 +2,7 @@ import { ApiError } from '../../../api/client';
 import { newOpId, type PosApi } from '../posApi';
 
 export type CollectionFlags = {
+  branchId?: string;
   acceptsRequestId?: boolean;
   acceptsSessionId?: boolean;
   acceptsTickets?: boolean;
@@ -17,21 +18,32 @@ export class CollectionChanged extends Error {
   constructor(message = 'Tahsilat durumu değişti. Önce kayıtları kontrol edin.') { super(message); }
 }
 
-export function pendingCollection(partyId: string) {
-  return localStorage.getItem(marker(partyId));
+// Eski cihazda bekleyen bir kimlik varsa önce onu sorgula. Yeni kayıtta şubeleri ayır.
+function pendingKey(partyId: string, branchId?: string) {
+  const key = marker(partyId);
+  return branchId && !localStorage.getItem(key) ? key + '.' + branchId : key;
 }
 
-export function clearCollection(partyId: string, id: string) {
-  if (pendingCollection(partyId) === id) localStorage.removeItem(marker(partyId));
+export function pendingCollection(partyId: string, branchId?: string) {
+  return localStorage.getItem(pendingKey(partyId, branchId));
+}
+
+export function clearCollection(partyId: string, id: string, branchId?: string) {
+  const key = pendingKey(partyId, branchId);
+  if (localStorage.getItem(key) === id) localStorage.removeItem(key);
 }
 
 export async function lookupCollection(api: PosApi, partyId: string, id: string) {
   const result = await api.collectionResult(id);
   if (result?.recorded === false) return null;
   if (!result?.recorded || result.partyId !== partyId || result.kind !== 'COLLECTION' || !Number.isSafeInteger(result.net) || result.net <= 0) {
-    throw new Error('Tahsilat sonucu doğrulanamadı.');
+    throw new CollectionChanged('Tahsilat sonucu doğrulanamadı.');
   }
   return result;
+}
+
+export function collectionRejected(err: unknown): err is ApiError {
+  return err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 408;
 }
 
 type CollectionReply = { net?: number; duplicate?: boolean; entry?: { reversed?: boolean; reversal?: unknown } };
@@ -43,19 +55,20 @@ export async function sendCollection(api: PosApi, partyId: string, flags: Collec
 
   const send = async () => {
     if (!active()) throw new Error('Cari ekranı kapandı.');
-    const pending = pendingCollection(partyId);
+    const key = pendingKey(partyId, flags.branchId);
+    const pending = localStorage.getItem(key);
     if (pending !== retryId || collectionRevision(partyId) !== flags.revision) throw new CollectionChanged();
     const id = pending ?? newOpId();
     localStorage.setItem(revisionKey(partyId), id);
-    localStorage.setItem(marker(partyId), id);
+    localStorage.setItem(key, id);
     try {
       const result = await api.collect(partyId, { ...data, clientRequestId: id }) as CollectionReply;
-      if (result?.net !== body.amount - (body.discount ?? 0)) throw new Error('Tahsilat sonucu doğrulanamadı.');
-      if (active()) clearCollection(partyId, id);
+      if (result?.net !== body.amount - (body.discount ?? 0)) throw new CollectionChanged('Tahsilat sonucu doğrulanamadı.');
+      if (active()) clearCollection(partyId, id, flags.branchId);
       return result;
     } catch (err) {
       // Kesin reddedilen ilk istek yazılmadı. Önceki denemenin sonucunu aynı hatadan çıkaramayız.
-      if (!pending && err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 408 && err.code !== 'REQUEST_ID_REUSED') clearCollection(partyId, id);
+      if (!pending && collectionRejected(err) && err.code !== 'REQUEST_ID_REUSED') clearCollection(partyId, id, flags.branchId);
       throw err;
     }
   };

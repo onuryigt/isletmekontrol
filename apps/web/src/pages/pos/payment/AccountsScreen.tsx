@@ -3,6 +3,7 @@
  * ister): liste (ad, telefon, bakiye, limit), arama, detay (hareketler) ve
  * tahsilat (nakit, kart, EFT, hesaba ödeme, diğer). ⋮ menüsünden açılır.
  */
+import { ApiError } from '../../../api/client';
 import { RegisterTextField } from '../RegisterTextField';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import { NoteKeyboard } from '../NoteKeyboard';
@@ -17,7 +18,7 @@ import { errorCode } from '../../../lib/posTicketOps';
 import type { PosApi } from '../posApi';
 import { displayNumberSx, useFocusRing } from '../ui';
 import { limitText, NewAccount, type PosAccount } from './AccountPicker';
-import { type CollectionFlags, CollectionChanged, collectionTickets, collectionRevision, clearCollection, lookupCollection, pendingCollection, sendCollection } from './collectionRequest';
+import { type CollectionFlags, CollectionChanged, collectionRejected, collectionTickets, collectionRevision, clearCollection, lookupCollection, pendingCollection, sendCollection } from './collectionRequest';
 import { listOf } from './directCommand';
 import { parseAmount, payErrorText } from './paymentModel';
 
@@ -70,6 +71,11 @@ export function AccountsScreen({ api, open, onClose }: { api: PosApi; open: bool
       } catch (err) {
         if (!active) return;
         setRows(null);
+        // Liste yenilenemese de seçili hesabın tahsilat sonucu ve kontrol düğmesi kalır.
+        if (err instanceof ApiError && err.status === 0) {
+          setError({ message: 'Cari listesi yenilenemedi.', blocked: false });
+          return;
+        }
         setSel(null);
         const code = errorCode(err);
         const blocked = code === 'ACCOUNTS_DISABLED' || code === 'POS_ACCOUNT_NOT_ALLOWED';
@@ -114,7 +120,7 @@ export function AccountsScreen({ api, open, onClose }: { api: PosApi; open: bool
             }} />}
           </Box>}
           {error && (
-            <Alert severity="error" sx={{ mx: 1.5 }}>
+            <Alert severity="error" sx={{ mx: 1.5 }} action={!error.blocked && <Button onClick={refresh}>Yenile</Button>}>
               {error.message}
             </Alert>
           )}
@@ -153,7 +159,7 @@ export function AccountsScreen({ api, open, onClose }: { api: PosApi; open: bool
           </Box>
         </Box>
         <Box sx={{ display: { xs: sel ? 'block' : 'none', md: 'block' }, overflow: 'auto', p: 2 }}>
-          {error ? null : sel ? (
+          {error?.blocked ? null : sel ? (
             <AccountDetail key={sel.id} api={api} account={sel} onChanged={refresh} />
           ) : (
             <Typography color="text.secondary" sx={{ textAlign: 'center', py: 6 }}>
@@ -165,6 +171,8 @@ export function AccountsScreen({ api, open, onClose }: { api: PosApi; open: bool
     </Dialog>
   );
 }
+
+const unknownCollection = 'Tahsilatın sonucu bilinmiyor. Yeniden ödeme almadan önce sonucu kontrol edin.';
 
 type CollectionNotice = { severity: 'success' | 'warning' | 'info'; message: string };
 
@@ -201,7 +209,9 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
     setRetryId(null);
   };
 
-  const load = useCallback(async () => {
+  const branch = useRef<string | undefined>(undefined);
+  const load = useCallback(async (reason?: string) => {
+    let checking = false;
     const request = ++generation.current;
     setFlags(null);
     setSheet(null);
@@ -209,6 +219,7 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
     setUnresolved(false);
     setRetryId(null);
     try {
+      checking = !!pendingCollection(account.id, branch.current);
       const revision = collectionRevision(account.id);
       const r = await api.account(account.id) as CollectionFlags & ((PosAccount | { account: PosAccount }) & { entries?: Entry[] });
       if (generation.current !== request) return;
@@ -216,21 +227,24 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
       if (a.id !== account.id) throw new Error('Cari hesap doğrulanamadı.');
       setAcc(a);
       setEntries(listOf<Entry>(r, 'entries', 'movements'));
-      const id = pendingCollection(account.id);
+      branch.current = r.branchId;
+      const id = pendingCollection(account.id, branch.current);
+      checking = !!id;
       if (id) {
         if (!r.acceptsRequestId) throw new Error('Önceki tahsilatın sonucu kontrol edilemiyor.');
         const result = await lookupCollection(api, account.id, id);
         if (generation.current !== request) return;
         if (result) {
-          clearCollection(account.id, id);
+          clearCollection(account.id, id, r.branchId);
           resetForm();
           setError(null);
           setNotice(previousCollection(result.net, !!result.reversed));
         } else {
           setRetryId(id);
-          setError('Kayıt bulunamadı. Aynı tahsilatı aynı işlem numarasıyla yeniden deneyebilirsiniz.');
+          setError(reason || 'Kayıt bulunamadı. Aynı tahsilatı aynı işlem numarasıyla yeniden deneyebilirsiniz.');
         }
       }
+      checking = false;
       if (r.acceptsTickets && a.balance < 0) {
         const open = await api.openAccountTickets(account.id);
         if (generation.current !== request) return;
@@ -240,7 +254,8 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
       setFlags({ ...r, revision });
     } catch (err) {
       if (generation.current !== request) return;
-      setError(err instanceof CollectionChanged ? err.message : payErrorText(err));
+      const readError = err instanceof ApiError && err.status === 0 ? 'Cari bilgileri güncellenemedi.' : payErrorText(err);
+      setError(checking ? unknownCollection : reason || (err instanceof CollectionChanged ? err.message : readError));
       setUnresolved(true);
       setEntries([]);
     }
@@ -283,8 +298,9 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
       if (!active()) return;
       const code = errorCode(err);
       if (err instanceof CollectionChanged || code === 'ACCOUNT_TICKET_CHANGED' || code === 'ACCOUNT_TICKET_SETTLED') resetForm();
-      setError(err instanceof CollectionChanged ? err.message : payErrorText(err));
-      await load();
+      const reason = collectionRejected(err) || err instanceof CollectionChanged ? err.message : undefined;
+      setError(reason || (flags.acceptsRequestId ? unknownCollection : payErrorText(err)));
+      await load(reason);
       onChanged();
     } finally {
       sending.current = false;

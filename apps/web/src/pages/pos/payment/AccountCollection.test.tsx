@@ -273,3 +273,95 @@ it('200 satırı aşan dağıtımda korumayı kaldırmaz, daha küçük tutar se
   expect(screen.getByText('Tahsil et')).toBeEnabled();
   expect(api.collect).not.toHaveBeenCalled();
 });
+
+it('tekrar reddedildiğinde kayıt bulunamadı mesajı kasa açma talimatını örtmez', async () => {
+  const api = setup();
+  api.collect.mockRejectedValueOnce(new ApiError(409, 'Nakit işlem için kasayı başlatın.', 'DRAWER_REQUIRED'));
+  await show(api);
+  submit();
+  await screen.findByText(/Kayıt bulunamadı/);
+  submit();
+  await waitFor(() => expect(api.collectionResult).toHaveBeenCalledTimes(2));
+  expect(screen.getByText(/Nakit işlem için kasayı başlatın/)).toBeInTheDocument();
+  expect(screen.queryByText(/Kayıt bulunamadı/)).toBeNull();
+  expect(api.collect.mock.calls[1][1]).toEqual(api.collect.mock.calls[0][1]);
+});
+
+it.each(['cari', 'sorgu'])('yanıt ve %s okuması kesilirse başarısızlık iddiasında bulunmaz', async source => {
+  const api = setup();
+  api.collectionResult.mockRejectedValueOnce(new ApiError(0, 'Kesildi'));
+  await show(api);
+  if (source === 'cari') api.account.mockRejectedValueOnce(new ApiError(0, 'Kesildi'));
+  submit();
+  await screen.findByText('Sonucu kontrol et');
+  expect(screen.getByText(/Tahsilatın sonucu bilinmiyor/)).toBeInTheDocument();
+  expect(screen.queryByText(/gönderilemedi/)).toBeNull();
+  expect(screen.getByText('Tahsil et')).toBeDisabled();
+  expect(api.collect).toHaveBeenCalledTimes(1);
+});
+
+it('şube değişince diğer şubenin bekleyen tahsilatını kullanmaz, dönünce doğrular', async () => {
+  const api = setup();
+  const detail = { account, entries: [], acceptsRequestId: true };
+  api.account.mockResolvedValue({ ...detail, branchId: 'first' });
+  const first = await show(api);
+  submit();
+  await screen.findByText(/Kayıt bulunamadı/);
+  first.unmount();
+  api.account.mockResolvedValue({ ...detail, branchId: 'second' });
+  api.collect.mockResolvedValue({ net: 9000 });
+  const second = await show(api);
+  submit();
+  await screen.findByText(/tahsil edildi/);
+  expect(api.collectionResult).toHaveBeenCalledTimes(1);
+  expect(api.collect.mock.calls[0][1].clientRequestId).not.toBe(api.collect.mock.calls[1][1].clientRequestId);
+  second.unmount();
+  api.account.mockResolvedValue({ ...detail, branchId: 'first' });
+  api.collectionResult.mockResolvedValue(saved);
+  await show(api);
+  await screen.findByText(/Önceki tahsilat kaydedilmiş/);
+  expect(api.collectionResult).toHaveBeenLastCalledWith(api.collect.mock.calls[0][1].clientRequestId);
+});
+
+it('şube bilgisi yeni gelmeye başlarsa eski kaydı önce denetler', async () => {
+  const api = setup();
+  localStorage.setItem('pos.collection.pending.a', 'old');
+  api.account.mockResolvedValue({ account, entries: [], branchId: 'first', acceptsRequestId: true });
+  api.collectionResult.mockResolvedValue(saved);
+  await show(api);
+  await screen.findByText(/Önceki tahsilat kaydedilmiş/);
+  expect(api.collectionResult).toHaveBeenCalledWith('old');
+  expect(localStorage.getItem('pos.collection.pending.a')).toBeNull();
+});
+
+it('liste de çevrimdışı kalırsa sonuç denetimi ve işlem uyarısı kaybolmaz', async () => {
+  const api = {
+    ...setup(),
+    accounts: vi.fn().mockResolvedValueOnce({ items: [account] }).mockRejectedValue(new ApiError(0, 'Kesildi')),
+  };
+  api.account.mockResolvedValue({ account, entries: [], branchId: 'first', acceptsRequestId: true });
+  api.collectionResult.mockRejectedValueOnce(new ApiError(0, 'Kesildi')).mockResolvedValue(saved);
+  await show(api);
+  submit();
+  await screen.findByText('Sonucu kontrol et');
+  await waitFor(() => expect(api.accounts).toHaveBeenCalledTimes(2));
+  expect(screen.getByText(/Tahsilatın sonucu bilinmiyor/)).toBeInTheDocument();
+  expect(screen.queryByText(/gönderilemedi/)).toBeNull();
+  api.account.mockRejectedValueOnce(new ApiError(0, 'Kesildi'));
+  fireEvent.click(screen.getByText('Sonucu kontrol et'));
+  await screen.findByText(/Tahsilatın sonucu bilinmiyor/);
+  fireEvent.click(screen.getByText('Sonucu kontrol et'));
+  await screen.findByText(/Önceki tahsilat kaydedilmiş/);
+  expect(api.collect).toHaveBeenCalledTimes(1);
+});
+
+it('işlem kimliği başka kayıtta ise uyarıyı ve bekleyen kimliği korur', async () => {
+  const api = setup();
+  api.collect.mockReset().mockRejectedValue(new ApiError(409, 'Kayıtları kontrol edin.', 'REQUEST_ID_REUSED'));
+  await show(api);
+  submit();
+  await waitFor(() => expect(api.collectionResult).toHaveBeenCalledTimes(1));
+  expect(screen.getByText('Kayıtları kontrol edin.')).toBeInTheDocument();
+  expect(screen.queryByText(/yeniden deneyebilirsiniz/)).toBeNull();
+  expect(localStorage.getItem('pos.collection.pending.a')).toBe(api.collect.mock.calls[0][1].clientRequestId);
+});
