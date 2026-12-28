@@ -25,6 +25,11 @@ describe('karışık gün', () => {
     await api().put(`/pos/menu/items/${menu}/set-slots`).send({ slots: [{ slotId: slot }, { slotId: slot2 }] }).expect(200);
     await k.putSettings({ tipsEnabled: true }).catch(() => undefined);
     const M = () => k.M();
+    await api().put('/pos/ops/policy').send({ ...b, serviceChargeType: 'PERCENT', serviceChargeValue: 1000, serviceChargeAuto: false, serviceChargeOrderTypes: ['DINE_IN', 'TAKEAWAY'], allowedDiscountRates: [], onlyDefinedDiscounts: false, accountsEnabled: true }).expect(200);
+    const account = (await post('/pos/payment-methods', { kind: 'ACCOUNT', name: 'Cari' })).id;
+    const parties: string[] = [];
+    for (const name of ['Bir', 'İki']) { const id = (await M().post('/pos/accounts').send({ name }).expect(200)).body.id; parties.push(id); await k.db.query('UPDATE ledger_parties SET allow_negative=true WHERE id=$1', [id]); }
+    const collected: any[] = [];
     const log: any[] = []; const red: Record<string, number> = {};
     const cmd = async (t: any, body: any) => {
       const r = await M().post(`/pos/tickets/${t.id}/commands`).send({ clientOpId: randomUUID(), version: t.version, ...body });
@@ -49,9 +54,11 @@ describe('karışık gün', () => {
       if (rnd() < 0.25 && live().length > 1) t = await cmd(t, { type: 'TREAT', lineId: pick(live() as any[]).id, quantity: 1, reason: 'Sadık müşteri' });
       if (rnd() < 0.2 && live().length > 1) t = await cmd(t, { type: 'WASTE_LINE', lineId: pick(live() as any[]).id, reason: 'Kırılma ya da dökülme' });
       if (rnd() < 0.2 && live().length > 1) t = await cmd(t, { type: 'VOID_LINE', lineId: pick(live() as any[]).id, quantity: 1, reason: 'Yanlış giriş' });
+      if (rnd() < 0.3) t = await cmd(t, { type: 'SERVICE_CHARGE', serviceCharge: 'APPLY' });
+      if (rnd() < 0.15) { const c = { amount: int(500, 9_000), method: pick(['CASH', 'CASH', 'EFT']) }; const r = await M().post(`/pos/accounts/${pick(parties)}/collect`).send({ clientRequestId: randomUUID(), ...c }); if (r.status === 200) collected.push(c); else red[`COLLECT ${r.body.code ?? r.body.message}`] = 1; }
       if (rnd() < 0.05) { t = await cmd(t, { type: 'CANCEL_TICKET', reason: 'Müşteri ayrıldı' }); continue; }
-      const card = (id: string) => (id === k.methods.meal.id ? { externalCardConfirmed: true } : {});
-      const methods = [k.methods.cash.id, k.methods.cash.id, k.methods.card.id, k.methods.meal.id];
+      const card = (id: string) => (id === k.methods.meal.id ? { externalCardConfirmed: true } : id === account ? { partyId: pick(parties) } : {});
+      const methods = [k.methods.cash.id, k.methods.cash.id, k.methods.card.id, k.methods.meal.id, account];
       const pay = async () => {
         if (rnd() < 0.35 && t.remaining > 2_000) { const m = pick(methods); t = await cmd(t, { type: 'PAY', paymentMethodId: m, ...card(m), mode: 'AMOUNT', amount: int(500, t.remaining - 500) }); }
         if (rnd() < 0.15 && t.status === 'OPEN' && t.payments?.length) t = await cmd(t, { type: 'PAYMENT_VOID', paymentId: t.payments[0].id, reason: 'Yanlış tutar' });
@@ -77,9 +84,12 @@ describe('karışık gün', () => {
       const r = u.startsWith('/pos/reports') ? await M().get(u) : await api().get(u).query(qq);
       out.api[n] = { s: r.status, b: r.body };
     }
+    out.collected = collected; out.day = (await M().get('/pos/day-end').expect(200)).body;
+    out.balances = (await k.db.query('SELECT party_id, sum(amount)::int AS b FROM pos_account_entries WHERE reversed_at IS NULL GROUP BY 1')).rows; out.parties = (await k.db.query('SELECT id, name FROM ledger_parties WHERE id = ANY($1)', [parties])).rows;
     out.sales = (await k.db.query('SELECT * FROM sales WHERE branch_id = $1', [k.A.branchId])).rows;
     out.items = (await k.db.query('SELECT i.* FROM sale_items i JOIN sales s ON s.id = i.sale_id WHERE s.branch_id = $1', [k.A.branchId])).rows;
     out.pays = (await k.db.query('SELECT p.*, s.type AS stype, s.status AS sstatus FROM sale_payments p JOIN sales s ON s.id = p.sale_id WHERE s.branch_id = $1', [k.A.branchId])).rows;
+    { const d = out.day; const cash = Number(process.env.NAKIT ?? 0); const r = await M().post('/pos/day-end').send({ sessionId: d.session?.id, cash: Math.max(0, cash), banks: [], mobile: 0, carryOver: 0, reason: 'deneme' }); out.close = { s: r.status, b: r.body }; }
     writeFileSync(`${process.env.CIKTI}/gun-${SEED}.json`, JSON.stringify(out));
     void tickets;
   });
