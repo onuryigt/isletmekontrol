@@ -1,4 +1,4 @@
-import { buttonMethod } from '../../pos/payment/paymentModel';
+import { buttonMethod } from '../../../lib/posPaymentMethod';
 import type { PosPaymentMethodRow } from '../../../lib/pos';
 import { validSequence } from '../../pos/payment/payButtonRun';
 import { useState } from 'react';
