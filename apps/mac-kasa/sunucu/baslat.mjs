@@ -15,7 +15,7 @@ import { promisify } from 'node:util';
 import pg from 'pg';
 
 import { kapi } from './kapi.mjs';
-import { yapayZeka } from './yapay-zeka.mjs';
+import { modelListesi, yapayZeka } from './yapay-zeka.mjs';
 
 const BOS = process.env.ROOF_BOS === '1';
 // Ayrı kapı: tarayıcı deposu (oturum, kasa anahtarı) iki işletme arasında karışmaz.
@@ -119,9 +119,10 @@ async function basla() {
   await kosGunluk(process.execPath, [join(kok, 'node_modules/prisma/build/index.js'), 'migrate', 'deploy'], o);
   await kosGunluk(process.execPath, ['scripts/apply-app-role.js'], o);
   if (BOS) {
+    const modeller = ai ? await modelListesi(ai) : [];
     const db = new pg.Client({ connectionString: env.DATABASE_URL });
     await db.connect();
-    try { await db.query('UPDATE platform_ai_settings SET offers=$1::jsonb WHERE NOT managed', [JSON.stringify(ai?.modeller ?? [])]); } finally { await db.end(); }
+    try { await db.query('UPDATE platform_ai_settings SET offers=$1::jsonb WHERE NOT managed', [JSON.stringify(modeller)]); } finally { await db.end(); }
   }
   soyle({ adim: 'Kasa sunucusu açılıyor…' });
   // Sunucu yalnız kısıtlı veritabanı kullanıcısını bilir.
