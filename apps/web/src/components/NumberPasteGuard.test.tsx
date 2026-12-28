@@ -2,6 +2,8 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { createPortal } from 'react-dom';
 import { describe, expect, it, vi } from 'vitest';
 
+import { OskProvider } from '../pages/pos/OnScreenKeyboard';
+import { RegisterTextField } from '../pages/pos/RegisterTextField';
 import { NumberPasteGuard } from './NumberPasteGuard';
 
 function paste(target: HTMLElement, text: string) {
@@ -36,5 +38,35 @@ describe('Tek sayı yapıştırma', () => {
     expect(getData).not.toHaveBeenCalled();
     unmount();
     expect(paste(screen.getByRole('spinbutton'), '1\n200')).toBe(true);
+  });
+});
+
+describe('Kasa klavyesinde yapıştırma', () => {
+  it.each(['Serbest bahşiş', 'Tutar', 'İndirim (TL)', 'Yükleme tutarı', 'Puanla ödenecek tutar', 'Miktar (kg)'])('%s alanı klavye açıkken de tek sayı kabul eder', (label) => {
+    const onValue = vi.fn();
+    render(<OskProvider enabled>
+      <NumberPasteGuard />
+      <RegisterTextField mode="decimal" label={label} value="10" onValue={onValue} />
+    </OskProvider>);
+    const input = screen.getByLabelText(label);
+    expect(input).toHaveAttribute('inputmode', 'none');
+    expect(paste(input, '1\n200')).toBe(false);
+    expect(input).toHaveValue('10');
+    expect(onValue).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toBeVisible();
+    expect(paste(input, '1 200,50\r\n')).toBe(true);
+  });
+
+  it('sistem klavyesi gizliyken tutarı korur, nota ve SMS koduna dokunmaz', () => {
+    render(<OskProvider enabled={false} hideSystem>
+      <NumberPasteGuard />
+      <RegisterTextField mode="decimal" label="Tutar" value="" onValue={vi.fn()} />
+      <RegisterTextField label="Not" value="" onValue={vi.fn()} />
+      <RegisterTextField mode="numeric" label="SMS" autoComplete="one-time-code" value="" onValue={vi.fn()} />
+    </OskProvider>);
+    expect(paste(screen.getByLabelText('Tutar'), '1\t200')).toBe(false);
+    const getData = vi.fn();
+    for (const label of ['Not', 'SMS']) fireEvent.paste(screen.getByLabelText(label), { clipboardData: { getData } });
+    expect(getData).not.toHaveBeenCalled();
   });
 });
