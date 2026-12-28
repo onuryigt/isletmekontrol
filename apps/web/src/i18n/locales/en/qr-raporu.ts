@@ -5,6 +5,8 @@ import type { Dictionary } from '../../languages';
 const dict: Dictionary = {
   '{label}: CSV indir': '{label}: download CSV',
   'En çok tıklanan {n} ürün': 'Top {n} most clicked products',
+  'Geniş görsel': 'Wide image',
+  'Ürün kartının üstünde boydan boya görünür. Önerilen boyut 1050x300; taşan kenarlar kırpılır.': 'Shown across the top of the product card. Recommended size 1050x300; the edges are cropped to fit.',
   'Ürün süzgeci': 'Product filter',
 };
 

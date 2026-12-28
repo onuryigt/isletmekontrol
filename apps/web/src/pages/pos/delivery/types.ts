@@ -24,6 +24,8 @@ export type QrProduct = {
   showOnApp?: boolean | null;
   /** Şubeye özel hazırlama süresi (dakika); null: katalogdaki. */
   prepMinutes?: number | null;
+  /** Kartın üstünde boydan boya görünen görsel. */
+  wideImageUrl?: string | null;
   channels?: Record<string, ChannelContent | null | undefined> | null;
   tag?: string; itemId: string; hidden: boolean; rank: number; calories?: number; allergens: string; description: string; from?: string; to?: string; days?: number[] };
 export type Style = { requireName?: boolean; kiosk?: boolean; direct?: boolean; slides?: string[]; instagram?: string; facebook?: string; website?: string; published: boolean; orders: boolean; calls: boolean; gps: boolean; validateProductRequest: boolean; showRequestPrice: boolean; start: string; end: string; color: string; theme: string; wifi: string; wifiQr?: boolean; social: string; reviews: string; logo: string; cover: string };
@@ -39,6 +41,8 @@ export interface Panel {
   acceptsSalesCounter?: boolean;
   /** Varsa ürüne menüye özel ad ve görsel verilebilir. */
   contentChannels?: string[];
+  /** Varsa ürüne ayrı geniş görsel verilebilir. */
+  acceptsWideImage?: boolean;
   /** Varsa misafirin gördüğü fiyatın kaynağı seçilir. */
   priceSources?: string[];
   printPolicy?: Record<'delivery' | 'takeaway' | 'cancelDelivery' | 'cancelTakeaway', 'ON' | 'OFF' | 'NO_RULE'>;

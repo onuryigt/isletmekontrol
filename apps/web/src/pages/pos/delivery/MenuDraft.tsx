@@ -237,13 +237,14 @@ function FileButton({ label, upload, onDone }: { label: string; upload: Upload; 
   }} />{busy && <small role="status">{t('Yükleniyor')}</small>}{error && <small role="alert">{error}</small>}</label>;
 }
 
-function ImageField({ label, value, p, upload, onChange, empty = t('Görsel yok') }: { label: string; value: string; p: Panel; upload: Upload; onChange(url: string): void; empty?: string }) {
+function ImageField({ label, value, p, upload, onChange, empty = t('Görsel yok'), wide }: { wide?: boolean; label: string; value: string; p: Panel; upload: Upload; onChange(url: string): void; empty?: string }) {
   return <div className="stack">
     <label>{label}<select value={value} onChange={(e) => onChange(e.target.value)}><option value="">{empty}</option>
       {value && !p.items.some((i) => i.imageUrl === value) && <option value={value}>{t('Yüklenen görsel')}</option>}
       {p.items.filter((i) => i.imageUrl).map((i) => <option value={i.imageUrl} key={i.id}>{i.name}</option>)}</select></label>
     <FileButton label={label} upload={upload} onDone={onChange} />
-    {value && <img className="photo" src={API_BASE + value} alt={label} />}
+    {value && <img className={wide ? 'wide-photo' : 'photo'} src={API_BASE + value} alt={label} />}
+    {wide && <small>{t('Ürün kartının üstünde boydan boya görünür. Önerilen boyut 1050x300; taşan kenarlar kırpılır.')}</small>}
   </div>;
 }
 
@@ -327,6 +328,7 @@ function ProductRow({ item, row, handle, p, languages, upload, onChange }: Row &
           <label>{t('Hazırlama süresi (dakika)')}<input type="number" min={1} max={600} value={prep ?? ''} placeholder={item.prepMinutes ? String(item.prepMinutes) : ''} onChange={(e) => set({ prepMinutes: e.target.value ? Number(e.target.value) : null })} /></label>
         </div>
         <small>{t('Boş bırakılan alan satış kataloğundaki değeri gösterir.')}</small>
+        {p.acceptsWideImage && <ImageField label={t('Geniş görsel')} value={row.wideImageUrl ?? ''} p={p} upload={upload} wide onChange={(url) => set({ wideImageUrl: url || null })} />}
         <ProductHours row={row} update={onChange} name={item.name} />
         {(p.contentChannels ?? []).map((c) => <ChannelFields key={c} channel={c} item={item} value={row.channels?.[c]} p={p} languages={languages} upload={upload} onChange={(v) => set({ channels: { ...row.channels, [c]: v } })} />)}
       </div>
