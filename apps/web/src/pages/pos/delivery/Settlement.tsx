@@ -19,7 +19,7 @@ const issues = {
 };
 type Input = ReturnType<typeof parseSettlement>[number];
 type Row = Input & {
-  localGross: number | null; localRefund: number | null; estimatedCommission: number | null;
+  localGross: number | null; localRefund: number | null; estimatedCommission: number | null; commissionMissing?: boolean; rateMissing?: boolean; receiptConflict?: boolean;
   calculatedNet: number; issues: (keyof typeof issues)[];
 };
 const columns = ['gross', 'refund', 'commission', 'deductions', 'net'] as const;
@@ -39,6 +39,12 @@ function verified(rows: Row[], submitted: Input[]) {
     if (!source || columns.some(key => source[key] !== row[key]) ||
         ![row.localGross, row.localRefund, row.estimatedCommission].every(validAmount) ||
         !Array.isArray(row.issues) || !row.issues.every(code => typeof code === 'string' && Object.hasOwn(issues, code)) ||
+        (row.receiptConflict !== undefined && (typeof row.receiptConflict !== 'boolean' ||
+          (row.receiptConflict && !row.issues.includes('CONFLICT')))) ||
+        (row.commissionMissing !== undefined && (row.commissionMissing !== true || row.estimatedCommission !== null ||
+          row.localGross === null || !row.issues.some(code => code === 'COMMISSION' || code === 'CONFLICT' || code === 'MISSING'))) ||
+        (row.rateMissing !== undefined && (row.rateMissing !== true || row.estimatedCommission !== null ||
+          row.localGross === null || !row.issues.includes('CONFLICT'))) ||
         new Set(row.issues).size !== row.issues.length ||
         row.calculatedNet !== row.gross - row.refund - row.commission - row.deductions ||
         (row.calculatedNet !== row.net && !row.issues.includes('NET')) ||
@@ -145,7 +151,15 @@ function SettlementResult({ rows }: { rows: Row[] }) {
         {partial(row) && <span className="band warn">{t('Kısmi iade')}</span>}
         {negative(row) && <span className="band warn">{t('Negatif hakediş')}</span>}
         {!needsReview(row) && <span>{t('Hesap tutarlı')}</span>}
-        {row.issues.map(code => <p key={code} style={{ color: 'var(--crit)' }}>{t(issues[code])}</p>)}
+        {(row.rateMissing || row.commissionMissing) && <p style={{ color: 'var(--crit)' }}>{t('Komisyon oranı eksik. Dönem ayarlarını kontrol edin.')}</p>}
+        {row.issues.map(code => {
+          if (code === 'COMMISSION' && row.commissionMissing) return null;
+          if (code === 'CONFLICT' && !row.commissionMissing && row.rateMissing && row.receiptConflict === false) return null;
+          const uncertain = code === 'CONFLICT' && !row.commissionMissing && row.rateMissing && row.receiptConflict === undefined;
+          return <p key={code} style={{ color: 'var(--crit)' }}>
+            {uncertain ? t('Aynı sipariş numarasına ait kayıtları da karşılaştırın.') : t(issues[code])}
+          </p>;
+        })}
       </li>)}
     </ul>
   </div>;
