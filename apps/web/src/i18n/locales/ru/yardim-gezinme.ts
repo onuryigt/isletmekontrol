@@ -18,6 +18,7 @@ const dict: Dictionary = {
   'Bu sayfanın öbür rehberleri': 'Другие руководства этой страницы',
   'Bütün işletmelerim': 'Все мои заведения',
   'Destek hattı': 'Линия поддержки',
+  'Duyuruyu kapat': 'Закрыть объявление',
   'Firefox bildirimleri': 'Уведомления Firefox',
   'Fiş ve mutfak yazdırma. Yazıcı kartında başka kapı yazıyorsa o kapı.': 'Печать чеков и заказов кухни. Если в карточке принтера указан другой порт, используйте его.',
   'Giriş ve tanıtım sayfası': 'Вход и главная страница',

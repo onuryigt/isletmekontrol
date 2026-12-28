@@ -164,6 +164,7 @@ import { AI_PATH } from '../../lib/ai';
 import { POS_PATHS } from '../../lib/posPanel';
 import { supportLink } from '../../lib/phase54';
 import { CommandPalette } from '../../components/shell/CommandPalette';
+import { AnnouncementBand } from '../../components/shell/AnnouncementBand';
 import { PulseStrip } from '../../components/shell/PulseStrip';
 import { ReleaseNotesBadge } from '../../components/shell/ReleaseNotesBadge';
 import { ShellCrumbs } from '../../components/shell/ShellCrumbs';
@@ -856,6 +857,7 @@ function PanelShell({ pos }: { pos: boolean }) {
               : t('Abonelik ödemeniz alınamadı. Kartınızı kontrol edip yeniden deneyin.')}
           </Alert>
         )}
+        <AnnouncementBand />
         <EmailVerifyBanner />
         <SetupNotice />
         <Box component="main" key={location.pathname} sx={{

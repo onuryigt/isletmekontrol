@@ -456,6 +456,28 @@ describe('51. aşama: pano, kabuk, rehberler ve yenilikler', () => {
       await api(A).get(`/release-notes/${note.body.slug}`).expect(200);
     });
 
+    it('duyuru bandı: bütün müşterilere süresi bitene kadar görünür, kişi kapatınca yalnız onda kalkar', async () => {
+      const pa = pf(admin, adminSession);
+      const base = { title: 'Bu gece bakım var', summary: '03.00 ile 03.10 arasında açılmayabilir.', body: 'Ayrıntılar', kind: 'NEW' };
+      const until = new Date(Date.now() + 86_400_000).toISOString();
+      const bands = async (who: SignedUp, acc?: SignedUp) => (await api(who, acc).get('/release-notes/unread-count').expect(200)).body.banners as any[];
+      await pa.post('/platform/release-notes').send({ ...base, banner: 'WARNING' }).expect(400);
+      await pa.post('/platform/release-notes').send({ ...base, banner: 'KIRMIZI', bannerUntil: until }).expect(400);
+      const n = (await pa.post('/platform/release-notes').send({ ...base, banner: 'WARNING', bannerUntil: until }).expect(201)).body;
+      expect(n).toMatchObject({ banner: 'WARNING', bannerUntil: until });
+      expect(await bands(A)).toEqual([]);
+      await pa.post(`/platform/release-notes/${n.id}/publish`).send({}).expect(200);
+      const row = { id: n.id, slug: n.slug, title: base.title, summary: base.summary, tone: 'WARNING' };
+      expect(await bands(A)).toEqual([row]);
+      expect(await bands(B, B)).toEqual([row]);
+      expect((await api(A).post(`/release-notes/${n.id}/read`).expect(200)).body.banners).toEqual([]);
+      expect(await bands(B, B)).toEqual([row]);
+      await pa.put(`/platform/release-notes/${n.id}`).send({ ...base, banner: 'WARNING', bannerUntil: new Date(Date.now() - 60_000).toISOString() }).expect(200);
+      expect(await bands(B, B)).toEqual([]);
+      const off = await pa.put(`/platform/release-notes/${n.id}`).send({ ...base, banner: null, bannerUntil: until }).expect(200);
+      expect(off.body).toMatchObject({ banner: null, bannerUntil: null });
+    });
+
     it('uygulama rolü yeniliği değiştiremez; taslak doğrudan okunamaz (RLS)', async () => {
       const appDb = new Client({ connectionString: testEnv().appUrl });
       await appDb.connect();
