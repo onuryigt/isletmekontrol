@@ -7,7 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import type { TransferDetail, TransferRow } from '../../../lib/stock2';
-import { BRANCH_ID, BUSINESS_ID, type FakeRequest, reply } from '../../../test/fakeApi';
+import { BRANCH_ID, BUSINESS_ID, type FakeRequest, gate, reply } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 import { baseRoutes, lookup, product, productList, signedIn, stockAccess, WH_MAIN } from './fixtures';
 import { planBody, planOf } from './TransferStages';
@@ -264,6 +264,23 @@ describe('teslim farkında gönderenin kararı', () => {
     expect(within(decide).queryByRole('radio')).toBeNull();
     await user.click(within(decide).getByRole('button', { name: 'Kararı kaydet' }));
     await waitFor(() => expect(api.find('POST', '/stock/transfers/t-1/difference-decision')[0]?.body).toEqual({}));
+  });
+
+  it('teslim kaydı sürerken sayım değiştirilemez, pencere kapanmaz; yanıt gelince biter', async () => {
+    const answer = gate(pending);
+    const { user, api, dialog } = await openDetail({ 'GET /stock/transfers/t-1': detail({ status: 'IN_TRANSIT', can: { ...can, receive: true } }), 'POST /stock/transfers/t-1/receive': answer.route });
+    await user.click(within(dialog).getByRole('button', { name: 'Teslim al' }));
+    const receive = await screen.findByRole('dialog', { name: `Teslim al: ${NO}` });
+    const body = within(receive).getByLabelText('1. satır gelen miktar').closest('.MuiDialogContent-root');
+    expect(body).not.toHaveAttribute('inert');
+    await user.click(within(receive).getByRole('button', { name: 'Hepsi tam geldi' }));
+    await waitFor(() => expect(body).toHaveAttribute('inert'));
+    expect(within(receive).getByRole('button', { name: 'Vazgeç' })).toBeDisabled();
+    fireEvent.keyDown(receive, { key: 'Escape' });
+    expect(receive).toBeInTheDocument();
+    answer.open();
+    await waitFor(() => expect(receive).not.toBeInTheDocument());
+    expect(api.find('POST', '/stock/transfers/t-1/receive')).toHaveLength(1);
   });
 
   it.each([

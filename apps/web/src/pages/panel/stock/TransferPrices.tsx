@@ -146,9 +146,9 @@ export function PriceRulesDialog({ scope, onClose }: { scope: StockScope; onClos
     );
 
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth fullScreen={narrow}>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="md" fullWidth fullScreen={narrow}>
       <DialogTitle>{t('Transfer fiyat kuralları')}</DialogTitle>
-      <DialogContent>
+      <DialogContent inert={save.isPending}>
         <Stack spacing={2}>
           <Typography variant="body2" color="text.secondary">
             {t('Seçtiğiniz depodan hedef depoya giden malın fiyatı, maliyetine bu oran eklenerek önerilir. Kural değişince eski, hazırlanan ve yoldaki sevkiyatlar değişmez.')}

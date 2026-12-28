@@ -219,16 +219,16 @@ function PlanDialog({ transfer, onClose }: { transfer: TransferDetail; onClose()
   const save = useAccountMutation((api, body: object) => api.patch<TransferDetail>(`/stock/transfers/${transfer.id}/plan`, body), STOCK2_INVALIDATE);
   const body = planBody(plan, transfer);
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{t('Sevkiyat planı')}</DialogTitle>
-      <DialogContent>
+      <DialogContent inert={save.isPending}>
         <Stack spacing={2} sx={{ pt: 1 }}>
           <PlanFields value={plan} onChange={setPlan} />
           <ErrorAlert error={save.error} />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={save.isPending || !Object.keys(body).length} onClick={() => save.mutate(body, { onSuccess: onClose })}>
           {t('Kaydet')}
         </Button>
@@ -266,7 +266,7 @@ function DispatchDialog({ transfer, onClose }: { transfer: TransferDetail; onClo
   return (
     <Dialog open onClose={send.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{t('Sevkiyatı gönder: {belge}', { belge: transfer.documentNo })}</DialogTitle>
-      <DialogContent>
+      <DialogContent inert={send.isPending}>
         <Stack spacing={1.5} sx={{ pt: 1 }}>
           <Typography variant="body2" color="text.secondary">
             {t('Gönderince {n} ürün kaynak depodan düşer. Fiyatlar hazırlanırken yazıldığı gibi kalır.', { n: transfer.lines.length })}
@@ -316,7 +316,7 @@ function DecisionDialog({ transfer, onClose }: { transfer: TransferDetail; onClo
   return (
     <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{t('Teslim farkını karara bağla')}</DialogTitle>
-      <DialogContent>
+      <DialogContent inert={save.isPending}>
         <Stack spacing={2} sx={{ pt: 1 }}>
           {missing.length > 0 ? (
             <>

@@ -240,7 +240,7 @@ function TransferDialog({ scope, selectedWarehouse, editing, onClose }: { select
   return (
     <Dialog open onClose={onClose} maxWidth="lg" fullWidth>
       <DialogTitle>{editing ? translate('Transferi düzenle: {belge}', { belge: editing.documentNo }) : translate('Depo transferi')}</DialogTitle>
-      <DialogContent>
+      <DialogContent inert={save.isPending}>
         <Grid container spacing={2} sx={{ mt: 0 }}>
           <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             <WarehouseSelect

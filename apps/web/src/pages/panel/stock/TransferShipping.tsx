@@ -126,9 +126,9 @@ export function ReceiveDialog({ transfer, onClose, onDone }: { transfer: Transfe
   };
 
   return (
-    <Dialog open onClose={onClose} maxWidth="lg" fullWidth fullScreen={narrow}>
+    <Dialog open onClose={receive.isPending ? undefined : onClose} maxWidth="lg" fullWidth fullScreen={narrow}>
       <DialogTitle>{translate('Teslim al:')}{' '}{transfer.documentNo}</DialogTitle>
-      <DialogContent>
+      <DialogContent inert={receive.isPending}>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
           {translate('Gelen ürünleri sayın. Eksik, fazla ya da hasarlı satırı düzeltin; hasarlı kısım depoya girmez. Hepsi tam geldiyse doğrudan "Hepsi tam geldi" deyin.')}
         </Typography>
@@ -201,7 +201,7 @@ export function ReceiveDialog({ transfer, onClose, onDone }: { transfer: Transfe
         </Box>
       </DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap', gap: 1 }}>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={receive.isPending}>{translate('Vazgeç')}</Button>
         <Button onClick={() => send({})} disabled={receive.isPending}>
           {translate('Hepsi tam geldi')}
         </Button>

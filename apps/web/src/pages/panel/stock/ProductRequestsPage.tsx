@@ -227,9 +227,9 @@ function RequestDialog({ scope, editing, onClose, onSaved }: { scope: StockScope
   };
 
   return (
-    <Dialog open onClose={onClose} maxWidth="lg" fullWidth fullScreen={narrow}>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="lg" fullWidth fullScreen={narrow}>
       <DialogTitle>{editing ? translate('Talebi düzelt: {documentNo}', { documentNo: editing.documentNo }) : translate('Yeni ürün talebi')}</DialogTitle>
-      <DialogContent>
+      <DialogContent inert={save.isPending}>
         <Grid container spacing={2} sx={{ mt: 0 }}>
           <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             {editing ? (
@@ -366,7 +366,7 @@ function RequestDialog({ scope, editing, onClose, onSaved }: { scope: StockScope
         </Box>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
           {editing ? translate('Değişiklikleri kaydet') : translate('Talebi gönder|stok')}
         </Button>
@@ -400,9 +400,9 @@ function ApproveDialog({ request, onClose, onDone }: { request: RequestDetail; o
     approve.mutate({ ...(changed ? { lines } : {}), ...(note.trim() ? { note: note.trim() } : {}) }, { onSuccess: onDone });
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth fullScreen={narrow}>
+    <Dialog open onClose={approve.isPending ? undefined : onClose} maxWidth="md" fullWidth fullScreen={narrow}>
       <DialogTitle>{translate('Talebi onayla:')}{' '}{request.documentNo}</DialogTitle>
-      <DialogContent>
+      <DialogContent inert={approve.isPending}>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
           {translate('Her satırda gönderebileceğiniz miktarı girin. Sıfır yazılan satır gönderilmez. Mevcut, {depo} deposundaki stoktur.', { depo: request.supplyWarehouseName })}
         </Typography>
@@ -440,7 +440,7 @@ function ApproveDialog({ request, onClose, onDone }: { request: RequestDetail; o
         </Box>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={approve.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={approve.isPending}>
           {translate('Onayla')}
         </Button>
@@ -524,9 +524,9 @@ function ShipDialog({ ids, labels, lines, supplyWarehouseId, onClose, onDone }: 
   const shortLife = shortLifeOf(ship.error);
   const shortage = isShortage(ship.error) ? (ship.error as ApiError).message : null;
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth fullScreen={narrow}>
+    <Dialog open onClose={ship.isPending ? undefined : onClose} maxWidth="sm" fullWidth fullScreen={narrow}>
       <DialogTitle>{result ? (stage.prepare ? translate('Sevkiyat hazırlandı') : translate('Sevk edildi')) : translate('{n} talebi sevk et', { n: ids.length })}</DialogTitle>
-      <DialogContent>
+      <DialogContent inert={ship.isPending}>
         {result ? (
           <Stack spacing={1.5} aria-label={translate('Oluşan transferler')}>
             <Alert severity="success">
@@ -618,7 +618,7 @@ function ShipDialog({ ids, labels, lines, supplyWarehouseId, onClose, onDone }: 
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{result ? translate('Kapat') : translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={ship.isPending}>{result ? translate('Kapat') : translate('Vazgeç')}</Button>
         {!result && (
           <Button variant="contained" startIcon={<LocalShippingOutlinedIcon />} onClick={() => run(false)} disabled={ship.isPending || waiting || stale || !transferDate || overflow || badLots.length > 0}>
             {stage.prepare ? translate('Sevkiyatı hazırla') : translate('Sevk et')}
@@ -1179,9 +1179,9 @@ function DemandOrderDialog({ warehouseId, items, suppliers, onClose }: { warehou
       { onSuccess: (r) => setDone(r.orders) },
     );
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth fullScreen={narrow}>
+    <Dialog open onClose={create.isPending ? undefined : onClose} maxWidth="md" fullWidth fullScreen={narrow}>
       <DialogTitle>{translate('Eksikten satın alma siparişi')}</DialogTitle>
-      <DialogContent>
+      <DialogContent inert={create.isPending}>
         {done ? (
           <Stack spacing={1}>
             <Alert severity="success">{translate('{n} taslak sipariş açıldı. Onaylayıp tedarikçiye Satın alma sayfasından gönderin.', { n: done.length })}</Alert>
@@ -1235,7 +1235,7 @@ function DemandOrderDialog({ warehouseId, items, suppliers, onClose }: { warehou
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{done ? translate('Kapat') : translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={create.isPending}>{done ? translate('Kapat') : translate('Vazgeç')}</Button>
         {!done && (
           <Button variant="contained" onClick={submit} disabled={create.isPending || picked.length === 0 || invalid}>
             {translate('Sipariş aç')}
