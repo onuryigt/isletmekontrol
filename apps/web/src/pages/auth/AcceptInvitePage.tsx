@@ -18,12 +18,23 @@ import { t, useLanguage } from '../../i18n';
  * böylece sunucu günlüklerine ve başka sitelere (Referer) gitmez.
  */
 export function readInviteToken(hash: string, search: string): string {
-  const fromHash = decodeURIComponent(hash.replace(/^#/, '')).trim();
-  if (fromHash) return fromHash;
+  try {
+    const fromHash = decodeURIComponent(hash.replace(/^#/, '')).trim();
+    if (fromHash) return fromHash;
+  } catch {
+    // Bozuk bağlantıda eski bir davet parametresine dönme.
+    return '';
+  }
   return new URLSearchParams(search).get('t')?.trim() ?? '';
 }
 
 export function AcceptInvitePage() {
+  const { key } = useLocation();
+  // Aynı sekmede başka bir davete geçildiğinde kişisel bilgiler ve onaylar sıfırlanır.
+  return <InviteForm key={key} />;
+}
+
+function InviteForm() {
   useLanguage(); // dil değişince sayfa yeniden çizilsin
   const location = useLocation();
   const navigate = useNavigate();
