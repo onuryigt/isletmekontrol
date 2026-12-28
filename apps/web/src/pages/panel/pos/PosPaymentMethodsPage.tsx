@@ -297,6 +297,14 @@ function MethodDialog({ businessId, data, all, method, onClose }: { businessId: 
   const invalidRoles = (rolesChanged && !roles) || (limited && (
     !picked.length || picked.length > 50 || (rolesChanged && chosen.length !== picked.length)
   ));
+  const supportsNotes = method ? method.noteMode !== undefined : all.some(m => m.noteMode !== undefined);
+  const [askConfirm, setAskConfirm] = useState(method?.askConfirm ?? false);
+  const [noteMode, setNoteMode] = useState(method?.noteMode ?? 'NONE');
+  const originalNotes = (method?.notePresets ?? []).join('\n');
+  const [notes, setNotes] = useState(originalNotes);
+  const presets = notes.split('\n').map(line => line.trim().replace(/\s+/g, ' ')).filter(Boolean);
+  const invalidNotes = supportsNotes && noteMode !== 'NONE' &&
+    (presets.length > 12 || presets.some(line => [...line].length > 60));
   const initialCap = String(method?.tipMaxPercent ?? '');
   const [cap, setCap] = useState(initialCap);
   const invalidCap = flags.allowTip && cap !== '' && !/^(?:[1-9][0-9]?|100)$/.test(cap);
@@ -315,12 +323,15 @@ function MethodDialog({ businessId, data, all, method, onClose }: { businessId: 
   const special = SPECIAL_KIND_HINT[kind as PosPayKind];
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (invalidRoles || invalidCap || keyOwner || !name.trim()) return;
+    if (invalidRoles || invalidCap || invalidNotes || keyOwner || !name.trim()) return;
     const changed = flags.shortcutKey !== (method?.shortcutKey ?? method?.shortcut ?? null);
     const { printReceipt, ...otherFlags } = flags;
     const initialPrint = method ? flagsOf(method).printReceipt : true;
     save.mutate({
       kind, name: name.trim(), closingLineId: lineId || null, ...otherFlags,
+      ...(supportsNotes && askConfirm !== (method?.askConfirm ?? false) ? { askConfirm } : {}),
+      ...(supportsNotes && noteMode !== (method?.noteMode ?? 'NONE') ? { noteMode } : {}),
+      ...(supportsNotes && noteMode !== 'NONE' && notes !== originalNotes ? { notePresets: presets } : {}),
       ...(rolesChanged ? { roleIds: selected } : {}),
       ...(flags.allowTip && cap !== initialCap ? { tipMaxPercent: cap ? Number(cap) : null } : {}),
       ...(printReceipt !== initialPrint ? { printReceipt } : {}),
@@ -465,6 +476,19 @@ function MethodDialog({ businessId, data, all, method, onClose }: { businessId: 
               )}
               <FlagSwitch label={translate('Sadakatli adisyonda kullanılabilir')} hint={translate('Kapalıysa sadakat üyesi bağlı adisyonda bu yöntem seçilemez (ör. indirimli yemek kartları).')} checked={flags.loyaltyAllowed} onChange={(v) => setFlag('loyaltyAllowed', v)} />
             </Box>
+            {supportsNotes && <Stack spacing={1.5}>
+              <FlagSwitch label={translate('Ödeme onayı')} checked={askConfirm} onChange={setAskConfirm}
+                hint={translate('Hızlı ödeme ve kısayol tuşunda da kasiyerin onayını bekle.')} />
+              <TextField select label={translate('Ödeme notu')} value={noteMode}
+                onChange={e => setNoteMode(e.target.value as typeof noteMode)}>
+                <MenuItem value="NONE">{translate('Sorma')}</MenuItem>
+                <MenuItem value="OPTIONAL">{translate('İsteğe bağlı')}</MenuItem>
+                <MenuItem value="REQUIRED">{translate('Zorunlu')}</MenuItem>
+              </TextField>
+              {noteMode !== 'NONE' && <TextField label={translate('Hazır ödeme notları')} multiline minRows={2} maxRows={6}
+                value={notes} onChange={e => setNotes(e.target.value)} error={invalidNotes}
+                helperText={translate('Her satıra bir not yazın. En fazla 12 not, her biri en fazla 60 karakter.')} />}
+            </Stack>}
             <Box role="group" aria-label={translate('Satış ekranında hız')}>
               <FlagSwitch
                 label={translate('Hızlı ödeme')}
@@ -504,7 +528,7 @@ function MethodDialog({ businessId, data, all, method, onClose }: { businessId: 
         </DialogContent>
         <DialogActions>
           <Button onClick={onClose}>{translate('Vazgeç')}</Button>
-          <Button type="submit" variant="contained" disabled={invalidRoles || invalidCap || save.isPending || !name.trim() || !!keyOwner}>
+          <Button type="submit" variant="contained" disabled={invalidRoles || invalidCap || invalidNotes || save.isPending || !name.trim() || !!keyOwner}>
             {method ? translate('Kaydet') : translate('Ekle')}
           </Button>
         </DialogActions>

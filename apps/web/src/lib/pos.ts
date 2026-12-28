@@ -27,6 +27,9 @@ export const PAYMENT_KIND_LABEL: Record<PaymentKind, string> = {
 export type TerminalType = 'NONE' | 'CASH' | 'CARD' | 'MOBILE' | 'MEAL_CARD_APP' | 'BANK_QR';
 
 export interface PaymentMethodFlags {
+  askConfirm?: boolean;
+  noteMode?: 'NONE' | 'OPTIONAL' | 'REQUIRED';
+  notePresets?: string[];
   terminalType: TerminalType;
   /** POS/fiş çıktısı alınsın (davranış POS-5/6/9). */
   printReceipt: boolean;
@@ -1153,6 +1156,7 @@ export type TicketCommand =
 
 /** POS-5: PAY ek alanları. */
 export interface PayFields {
+  note?: string;
   externalCardConfirmed?: boolean;
   splitLabel?: string;
   mode?: PayMode;
