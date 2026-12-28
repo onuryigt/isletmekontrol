@@ -159,6 +159,25 @@ describe('POS-5 ödemelerin satış kaydı', () => {
     expect(part.payments).toEqual([expect.objectContaining({ method: 'CASH', amount: 20_000 })]);
   });
 
+  it('indirimli adisyon tamamen ödenmez kapanınca indirim ikramın içinde bir kez sayılır; kalemlerle fiş özeti tutar', () => {
+    const lines = [line({ id: 'a', unitPrice: 30_000, quantity: 1 }), line({ id: 'b', name: 'Tatlı', unitPrice: 10_000, quantity: 1 })];
+    const pricing = priceTicket(lines.map((l) => ({ ...l, id: l.id!, parentLineId: null })), { discountType: 'PERCENT', discountValue: 1000 });
+    const full = ticketToSale({ ...ticket, discountName: 'Komşu' }, lines, [pay({ kind: 'UNPAID', name: 'Ödenmez', amount: 36_000, allocation: [{ lineId: 'a', amount: 27_000 }, { lineId: 'b', amount: 9_000 }] })], null, pricing);
+    expect(full).toMatchObject({ total: 0, treatTotal: 40_000, discountTotal: 0 });
+    expect(full.discountName ?? null).toBeNull();
+    // Yalnız biri ödenmez: ödenen kalemin indirimi kalır.
+    const part = ticketToSale({ ...ticket, discountName: 'Komşu' }, lines, [pay({ kind: 'UNPAID', name: 'Ödenmez', amount: 27_000, allocation: [{ lineId: 'a', amount: 27_000 }] }), pay({ amount: 9_000 })], null, pricing);
+    expect(part).toMatchObject({ total: 9_000, treatTotal: 30_000, discountTotal: 1_000, discountName: 'Komşu' });
+    expect(part.items.reduce((n, i) => n + (i.discountTotal ?? 0), 0)).toBe(part.discountTotal);
+  });
+
+  it('ödenmeze düşen servis ücreti ikram sayılmaz: ikram, ürünlerin liste değeridir', () => {
+    const lines = [line({ id: 'a', unitPrice: 10_000, quantity: 1 })];
+    const pricing = priceTicket([{ ...lines[0], id: 'a', parentLineId: null }], { serviceChargeType: 'PERCENT', serviceChargeValue: 1000 });
+    const s = ticketToSale(ticket, lines, [pay({ kind: 'UNPAID', name: 'Ödenmez', amount: 11_000, allocation: [{ lineId: 'a', amount: 10_000 }, { lineId: 'SERVICE', amount: 1_000 }] })], null, pricing);
+    expect(s).toMatchObject({ total: 0, taxTotal: 0, serviceCharge: 0, treatTotal: 10_000, discountTotal: 0 });
+  });
+
   it('sadakat ödemesi kaleme "Sadakat" indirimi olarak yansır, fiş indirimi artar; silinmiş sadakat ödemesi yansımaz', () => {
     const lines = [line({ id: 'a' })];
     const pricing = pricingFor([{ id: 'a', unitPrice: 9000, quantity: 2, taxRateBp: 1000 }]);

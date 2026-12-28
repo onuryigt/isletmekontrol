@@ -250,6 +250,8 @@ export function ticketToSale(t: MirrorTicket, lines: MirrorLine[], payments: Mir
   let cutTax = 0;
   let cutDiscount = 0;
   let cutTreat = 0;
+  // Tamamı ödenmeze düşen kalem ikramdır: liste değeri ikrama yazılır, kendi indirimi ayrıca indirim sayılmaz (kalem dökümü de böyle).
+  let freedDiscount = 0;
   for (const l of active) {
     const list = l.id ? cuts.rows.get(l.id) : undefined;
     const p = l.id ? pricing?.lines.get(l.id) : undefined;
@@ -259,14 +261,17 @@ export function ticketToSale(t: MirrorTicket, lines: MirrorLine[], payments: Mir
     cutTotal += cut;
     cutTax += vatOf(p.net, l.taxRateBp) - vatOf(p.net - cut, l.taxRateBp);
     cutDiscount += cut - treatPart;
-    cutTreat += cut >= p.net && treatPart > 0 ? p.gross - (cut - treatPart) : treatPart;
+    if (cut >= p.net && treatPart > 0) {
+      cutTreat += p.gross - (cut - treatPart);
+      freedDiscount += p.gross - p.net;
+    } else cutTreat += treatPart;
   }
   const serviceCut = Math.min(pricing?.serviceCharge ?? 0, cuts.service.reduce((a, c) => a + c.amount, 0));
   if (serviceCut > 0 && pricing) {
     cutTotal += serviceCut;
     cutTax += pricing.serviceCharge ? Math.round((pricing.serviceChargeTax * serviceCut) / pricing.serviceCharge) : 0;
+    // İkram, ürünlerin değeridir: ödenmeze düşen servis ücreti yalnız alınmamıştır.
     const treatService = Math.min(serviceCut, cuts.service.filter((c) => c.as === 'treat').reduce((a, c) => a + c.amount, 0));
-    cutTreat += treatService;
     cutDiscount += serviceCut - treatService;
   }
   const ticketPromo = Array.isArray(t.promoNotes) ? t.promoNotes.filter((n) => n?.applied && n.scope === 'TICKET').map((n) => n.name).join(' + ') : '';
@@ -285,8 +290,10 @@ export function ticketToSale(t: MirrorTicket, lines: MirrorLine[], payments: Mir
   }
   const labels = (key: 'discountName' | 'discountReason') =>
     [...new Set(discounted.map(i => i[key]).filter(Boolean))].join(' + ') || null;
-  const discountName = headerName ?? labels('discountName');
-  const discountReason = headerReason ?? labels('discountReason');
+  const discountTotal = (pricing?.discountTotal ?? 0) + (pricing?.promoTotal ?? 0) + cutDiscount - freedDiscount;
+  const free = freedDiscount > 0 && !discountTotal;
+  const discountName = free ? null : headerName ?? labels('discountName');
+  const discountReason = free ? null : headerReason ?? labels('discountReason');
   return {
     externalId: t.id,
     receiptNo: String(t.number),
@@ -296,7 +303,7 @@ export function ticketToSale(t: MirrorTicket, lines: MirrorLine[], payments: Mir
     type: 'SALE',
     status: STATUS[t.status],
     total: totals.total - cutTotal,
-    discountTotal: (pricing?.discountTotal ?? 0) + (pricing?.promoTotal ?? 0) + cutDiscount,
+    discountTotal,
     taxTotal: totals.taxTotal - cutTax,
     ...(discountName || discountReason ? { discountName, discountReason } : {}),
     ...(cancelled ? { cancelNote: [t.cancelReason, t.cancelNote].filter(Boolean).join(' · ') || null, cancelledByName: t.cancelledByName ?? null } : {}),
