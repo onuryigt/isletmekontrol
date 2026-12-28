@@ -973,7 +973,10 @@ export interface TicketRefund {
   payments?: { paymentId: string; kind: PaymentKind; amount: number }[];
 }
 
+export interface GuestMix { women: number; men: number; children: number }
+
 export interface Ticket {
+  guests?: GuestMix | null;
   orderTypeExempt?: boolean;
   hubTypeUnknown?: true;
   typeName?: string | null;
@@ -1134,7 +1137,7 @@ export type TicketCommand =
   | ({ type: 'PAY'; paymentMethodId: string; amount?: number; tendered?: number } & PayFields & ReasonFields & Approval)
   | { type: 'DISCARD' }
   // ---- POS-3 ----
-  | { type: 'SET_INFO'; typeName?: string | null; guestCount?: number | null; customerName?: string | null }
+  | { type: 'SET_INFO'; guests?: GuestMix; typeName?: string | null; guestCount?: number | null; customerName?: string | null }
   | { type: 'SET_WAITER' | 'SET_WAITER_HANDOVER'; membershipId: string }
   | { type: 'SET_STAGE'; stage: 'ORDERING' | 'BILL' | 'PAYING' }
   // ---- POS-4 (bkz. lib/posTicketOps.ts) ----

@@ -1267,6 +1267,22 @@ describe('kalem işlemleri ekleri (POS-4b)', () => {
     expect(await screen.findByRole('heading', { name: 'Masa 1 · #41' })).toBeInTheDocument();
   });
 
+  it('kişi dağılımı eksik kuver uyarısından girilir', async () => {
+    const cfg = cfgOf();
+    Object.assign(cfg.settings, { guestMix: 'CHILD' });
+    const ops = baseOps({ policy: { ...baseOps().policy, serviceChargeType: 'PER_GUEST', serviceChargeValue: 1500 }, serviceChargeNeedsGuestCount: true });
+    const srv = opsServer({ cfg, kalem: true, ops });
+    srv.tickets['tk-1'] = { ...srv.tickets['tk-1'], guestCount: null, needsGuestCount: true };
+    await openTable1(renderPos(srv.routes));
+    await userEvent.click(screen.getByRole('button', { name: 'Kişi sayısını gir' }));
+    const dlg = within(await screen.findByRole('dialog', { name: 'Kişi sayısı' }));
+    await userEvent.click(dlg.getByLabelText('Kadın artır'));
+    await userEvent.click(dlg.getByLabelText('Çocuk artır'));
+    await userEvent.click(dlg.getByText('Kaydet'));
+    await waitFor(() => expect(srv.cmds.find(c => c.body.type === 'SET_INFO')?.body)
+      .toMatchObject({ guestCount: 2, guests: { women: 1, men: 0, children: 1 } }));
+  });
+
   it('kişi başı servis: kişi sayısı yoksa tuş takımıyla sorulur ve SERVICE_CHARGE guestCount ile gider; needsGuestCount uyarısından kişi sayısı girilir', async () => {
     const ops = baseOps({ policy: { ...baseOps().policy, serviceChargeType: 'PER_GUEST', serviceChargeValue: 1500 }, serviceChargeNeedsGuestCount: true });
     const srv = opsServer({ kalem: true, ops });

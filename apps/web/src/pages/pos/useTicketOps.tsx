@@ -44,6 +44,7 @@ import { newOpId, type PosApi } from './posApi';
 import { ReasonDialog, type ReasonMode, type ReasonResult } from './ReasonDialog';
 import { type LinePick, MoveConfirmDialog, type MoveMode, type MoveTarget, TablePickerDialog } from './TableMoveDialogs';
 import { CampaignChoiceDialog, PromoDialog } from './PromoDialogs';
+import { guestMode } from './guestMix';
 import { GuestCountDialog } from './GuestCountDialog';
 import { qtyText, type ViewLine } from './ticketModel';
 import { forgetUndo, rememberUndo, type UndoEntry, undoFor } from './undoStore';
@@ -744,13 +745,15 @@ export function useTicketOps(d: TicketOpsDeps) {
     const f = flow;
     layer = (
       <GuestCountDialog
+        mode={f.cmd ? 'OFF' : guestMode(s)}
+        guests={server.guests}
         title="Kişi sayısı"
         text={f.cmd ? 'Kişi başı servis ücreti için kişi sayısını girin.' : 'Kişi sayısı girilince kişi başı servis ücreti uygulanır.'}
         initial={server.guestCount ?? null}
         submitLabel={f.cmd ? 'Servis ücretini uygula' : 'Kaydet'}
         onClose={close}
-        onSubmit={async (n) => {
-          const t = await exec(f.cmd ? ({ ...f.cmd, guestCount: n } as TicketCommand) : { type: 'SET_INFO', guestCount: n });
+        onSubmit={async (n, guests) => {
+          const t = await exec(f.cmd ? ({ ...f.cmd, guestCount: n } as TicketCommand) : { type: 'SET_INFO', guestCount: n, ...(guests ? { guests } : {}) });
           if (!t) return;
           setFlow(null);
           depsRef.current.notify({ severity: 'success', text: f.cmd ? `Servis ücreti uygulandı (${n} kişi).` : `Kişi sayısı ${n} oldu.` });

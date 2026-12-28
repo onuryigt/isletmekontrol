@@ -1,3 +1,4 @@
+import { guestTotal, type GuestMode, type TableInfo } from './guestMix';
 import { useLanguage } from './terminalLanguage';
 /**
  * POS-3 satış ekranı pencereleri: masa açılışı (kişi sayısı, müşteri adı),
@@ -19,6 +20,7 @@ import { ticketLabel } from './offline/labels';
 export function GuestDialog({
   open,
   title,
+  mode = 'OFF',
   askGuests,
   guestsRequired,
   askName,
@@ -32,36 +34,44 @@ export function GuestDialog({
 }: {
   open: boolean;
   title: string;
+  mode?: GuestMode;
   askGuests: boolean;
   guestsRequired: boolean;
   askName: boolean;
-  initial?: { guestCount: number | null; customerName: string | null };
+  initial?: TableInfo;
   busy?: boolean;
   error?: string | null;
   submitLabel?: string;
   onClose(): void;
-  onSubmit(v: { guestCount: number | null; customerName: string | null }): void;
+  onSubmit(v: TableInfo): void;
   /** Terminal ayarı: dokunmatikte sistem klavyesi açılmasın (barkodlu kasa). */
   hideSoftKeyboard?: boolean;
 }) {
   const ds = useDs();
   const ring = useFocusRing();
   const titleId = useId();
-  const [guests, setGuests] = useState<number | null>(initial?.guestCount ?? null);
+  const { t } = useLanguage();
+  const split = askGuests && mode !== 'OFF';
+  const [edited, setEdited] = useState(false);
+  const [mix, setMix] = useState(initial?.guests ?? null);
+  const [count, setGuests] = useState<number | null>(initial?.guestCount ?? null);
   const [name, setName] = useState(initial?.customerName ?? '');
   useEffect(() => {
     if (open) {
+      setEdited(false);
+      setMix(initial?.guests ?? null);
       setGuests(initial?.guestCount ?? null);
       setName(initial?.customerName ?? '');
     }
-  }, [open, initial?.guestCount, initial?.customerName]);
+  }, [open, initial?.guestCount, initial?.customerName, initial?.guests?.women, initial?.guests?.men, initial?.guests?.children, mode]);
+  const guests = split && mix ? guestTotal(mix) || null : count;
   const missing = askGuests && guestsRequired && !guests;
   // D3-4 (Kardo K kod/A:29): kişi sayısı zorunluyken pencere dışına dokunmak ya da Esc kapatmaz;
   // yalnız açıkça "Vazgeç" (henüz adisyon açılmadı). Zorunlu değilken her yolla kapanır.
   const sticky = askGuests && guestsRequired && !initial?.guestCount;
   const submit = () => {
     if (missing || busy) return;
-    onSubmit({ guestCount: askGuests ? guests : null, customerName: askName ? name.trim() || null : null });
+    onSubmit({ ...(split && guests && mix && edited ? { guests: mix } : {}), guestCount: askGuests ? guests : null, customerName: askName ? name.trim() || null : null });
   };
   return (
     <Dialog
@@ -77,7 +87,7 @@ export function GuestDialog({
           submit();
         }
         // Rakam tuşu kişi sayısını seçer (isim alanı dışında).
-        if (askGuests && /^[1-9]$/.test(e.key) && !(e.target instanceof HTMLInputElement)) setGuests(Number(e.key));
+        if (askGuests && !split && /^[1-9]$/.test(e.key) && !(e.target instanceof HTMLInputElement)) setGuests(Number(e.key));
       }}
     >
       <DialogTitle id={titleId} fontWeight={700}>
@@ -85,7 +95,23 @@ export function GuestDialog({
       </DialogTitle>
       <DialogContent>
         <Stack spacing={2.5} sx={{ pt: 0.5 }}>
-          {askGuests && (
+          {split && (
+            <Stack spacing={1}>
+              <Typography role="status" fontWeight={700}>{t('Kişi sayısı', 'Guests')} · {guests ?? 0}</Typography>
+              {count && !mix ? <Typography variant="body2">{t('Yalnız toplam kayıtlı. Dağılım girmek için herkesi yeniden sayın.', 'Only the total is saved. Count all guests to enter a breakdown.')}</Typography> : null}
+              {(['women', 'men', 'children'] as const).map(key => {
+                if (key === 'children' && mode !== 'CHILD' && !initial?.guests?.children) return null;
+                const label = key === 'women' ? t('Kadın', 'Women') : key === 'men' ? t('Erkek', 'Men') : t('Çocuk', 'Children');
+                const value = mix?.[key] ?? 0;
+                return <Stack direction="row" alignItems="center" justifyContent="space-between" key={key}>
+                  <Typography>{label}</Typography>
+                  <QtyStepper label={label} value={value} min={busy ? value : 0} max={busy ? value : 333}
+                    onChange={n => { setEdited(true); setMix(prev => ({ ...(prev ?? { women: 0, men: 0, children: 0 }), [key]: n })); }} />
+                </Stack>;
+              })}
+            </Stack>
+          )}
+          {askGuests && !split && (
             <Box>
               <Typography fontWeight={600} sx={{ mb: 1 }} id={`${titleId}-g`}>
                 Kişi sayısı{guestsRequired ? '' : ' (isteğe bağlı)'}

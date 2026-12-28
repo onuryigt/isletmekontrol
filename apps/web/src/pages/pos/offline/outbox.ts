@@ -28,7 +28,7 @@ export interface OpenSpec {
   tableId?: string;
   tableName?: string | null;
   areaName?: string | null;
-  guestCount?: number;
+  guestCount?: number; guests?: import('../../../lib/pos').GuestMix;
   customerName?: string;
   /** Çevrimdışı geçici numara ("Ç-2"). */
   tempNumber?: number;
