@@ -526,7 +526,7 @@ export function usePayments(d: PaymentDeps) {
 
   /** PAY: kuyruktan; onay gerekirse yerinde onay. Hata fırlatır (pencere gösterir). */
   const pay = useCallback(
-    async (method: Method, intent: PayIntent, extra: Partial<Extract<TicketCommand, { type: 'PAY' }>> & { tip?: number } = {}, override?: { label: string; request: ApprovalRequest }, force = false, capture?: (r: ButtonReceipt) => void): Promise<Ticket | null> => {
+    async (method: Method, intent: PayIntent, extra: Partial<Extract<TicketCommand, { type: 'PAY' }>> & { tip?: number } = {}, override?: { label: string; request: ApprovalRequest }, force = false, capture?: (r: ButtonReceipt) => void, currentButton?: () => boolean): Promise<Ticket | null> => {
       const dd = ref.current;
       // Kart ayrı cihazda çekilmiş olabilir: kayıt olmazsa kasiyer kartı yeniden çekmemeli, tutarı kaydetmeli.
       const cardTaken = !!extra.matchLater || !!extra.externalCardConfirmed;
@@ -599,8 +599,7 @@ export function usePayments(d: PaymentDeps) {
         }
         const result = await approval.run<{ ticket: Ticket; queued?: boolean; paymentId?: string | null }>(
           async (a) => {
-            if (a && (!paymentScopeValid(cur, method, ref.current) ||
-                (capture && (!ref.current.online || ref.current.queue?.active || ref.current.cashierId !== dd.cashierId)))) {
+            if ((currentButton && !currentButton()) || (a && !paymentScopeValid(cur, method, ref.current))) {
               throw new ApiError(409, CHECK_PAYMENT, 'POS_PAYMENT_CHANGED');
             }
             return dd.runPay
@@ -1110,13 +1109,15 @@ export function usePayments(d: PaymentDeps) {
         valid={opened => !blocked && !d.busy && !d.queue?.active && !d.queue?.hubCash &&
           !opened.split && paymentScopeValid(opened, choice.method, d) &&
           states.some(s => !s.disabled && s.method.id === choice.method.id)}
-        submit={async (opened, confirm, note) => {
+        submit={async (opened, confirm, current, note) => {
           const dd = ref.current;
           if (dd.busy || !dd.online || dd.queue?.active || dd.queue?.hubCash || !paymentScopeValid(opened, choice.method, dd)) return null;
           let result: ButtonReceipt | null = null;
           const entered = 'note' in confirm && typeof confirm.note === 'string' ? confirm.note.trim() : '';
-          const fields = { ...(choice.method.kind === 'CASH' && { tendered: confirm.tendered }), ...(entered || note ? { note: entered || note } : {}) };
-          await pay(choice.method, { mode: 'FULL', amount: confirm.amount }, fields, undefined, false, r => { result = r; });
+          const fields = {
+            ...(choice.method.kind === 'CASH' && { tendered: confirm.tendered }),
+            ...(isExternalCard(choice.method) && { externalCardConfirmed: true }), ...(entered || note ? { note: entered || note } : {}) };
+          await pay(choice.method, { mode: 'FULL', amount: confirm.amount }, fields, undefined, false, r => { result = r; }, current);
           return result;
         }}
         done={(receipt, go) => {

@@ -17,26 +17,27 @@ const button: PayButton = { name: 'Öğle', steps: [
   { type: 'PRINT' }, { type: 'DRAWER' }, { type: 'GO', to: 'TABLES' },
 ] };
 const card = { id: 'card', kind: 'CARD', name: 'Kart', terminalType: 'CARD' } as const;
-async function open(integrated = false) {
+async function open(integrated: boolean | 'external' = false, overrides: Partial<PaymentDeps> = {}, beforeDialog = false) {
   const selected = integrated ? { ...button, steps: button.steps.map(s => s.type === 'PAY' ? { ...s, paymentMethodId: 'card' } : s) } : button;
   const runPay = vi.fn().mockResolvedValue({ ticket: { ...ticket, version: 6, status: 'PAID', paidTotal: 5000,
     payments: [{ id: 'p', paymentMethodId: 'cash', amount: 5000, status: 'SUCCESS' }] }, paymentId: 'p', queued: false });
   const kitchenPost = vi.fn().mockResolvedValue({ status: 'PRINTED', duplicate: true });
   const post = vi.fn().mockResolvedValue({ type: 'DRAWER_OPEN', status: 'OK', ok: true });
   const deps = { api: { kitchenPost, drawer: { post, get: vi.fn().mockResolvedValue({ open: true }) } },
-    cashierId: 'm1', methods: integrated ? [card] : [{ id: 'cash', kind: 'CASH', name: 'Nakit' }], ops: null, staff: { name: 'Kasiyer' },
+    cashierId: 'm1', methods: integrated ? [integrated === 'external' ? { ...card, terminalAvailable: false } : card] : [{ id: 'cash', kind: 'CASH', name: 'Nakit' }], ops: null, staff: { name: 'Kasiyer' },
     server: ticket, settings: { payButtons: [selected] }, online: true, busy: false, readOnly: false, payAllowed: true,
-    isDraft: () => false, run: vi.fn().mockResolvedValue(ticket), runPay, adopt: vi.fn(), notify: vi.fn(), onFatal: () => false, onPaid: vi.fn(),
+    isDraft: () => false, run: vi.fn().mockResolvedValue(ticket), runPay, adopt: vi.fn(), notify: vi.fn(), onFatal: () => false, onPaid: vi.fn(), ...overrides,
   } as unknown as PaymentDeps;
-  const { rerender } = render(<Sale deps={deps}/>);
+  const { rerender, unmount } = render(<Sale deps={deps}/>);
   await act(async () => { fireEvent.click(screen.getByText('Adisyon')); });
   const shortcut = screen.getByRole('button', { name: 'Öğle' });
   expect(shortcut).toBeEnabled();
   act(() => { shortcut.click(); shortcut.click(); });
   fireEvent.click(await screen.findByRole('button', { name: 'Devam et' }));
-  const modal = await screen.findByRole('dialog', { name: integrated ? 'Kart ile ödeme' : 'Nakit ile ödeme' });
-  const submit = within(modal).getByRole('button', { name: integrated ? 'Terminale gönder' : /^Ödemeyi al/ });
-  return { deps, runPay, kitchenPost, post, submit, update: (patch: Partial<PaymentDeps>) => rerender(<Sale deps={{ ...deps, ...patch }}/>) };
+  const submit = beforeDialog ? shortcut : within(await screen.findByRole('dialog', {
+    name: integrated ? 'Kart ile ödeme' : 'Nakit ile ödeme',
+  })).getByRole('button', { name: integrated === 'external' ? 'Cihazda onaylandı, kaydet' : integrated ? 'Terminale gönder' : /^Ödemeyi al/ });
+  return { deps, runPay, kitchenPost, post, submit, unmount, update: (patch: Partial<PaymentDeps>) => rerender(<Sale deps={{ ...deps, ...patch }}/>) };
 }
 
 it('iki tıklamada bir ödeme ve önce fiş, sonra aynı ödemeye bağlı çekmece ve masa geçişi', async () => {
@@ -174,4 +175,78 @@ it('kart isteği yanıtsız kalırsa kasiyeri ikinci çekime yönlendirmez', asy
   expect(kitchenPost).not.toHaveBeenCalled();
   expect(post).not.toHaveBeenCalled();
   expect(deps.onPaid).not.toHaveBeenCalled();
+});
+
+const shared = { active: false, onlineHold: true, allowCash: true, cardLater: false };
+it.each(['onay', 'çekilmedi', 'bağlantı', 'yöntem', 'yanıt kaybı'] as const)(
+  'ayrı kart cihazı için tutar ayrılır, yalnız açık vazgeçiş ayırmayı bırakır (%s)', async scenario => {
+    const prepareExternal = vi.fn().mockResolvedValue(undefined);
+    const cancelExternal = vi.fn();
+    const { deps, runPay, submit, post, kitchenPost, update } = await open('external', { queue: shared, prepareExternal, cancelExternal });
+    expect(prepareExternal).toHaveBeenCalledWith('card', 5000, ticket, { mode: 'FULL', tip: 0 });
+    expect(runPay).not.toHaveBeenCalled();
+    if (scenario === 'çekilmedi') fireEvent.click(screen.getByRole('button', { name: 'Çekim yapılmadı' }));
+    if (scenario === 'bağlantı') update({ online: false });
+    if (scenario === 'yöntem') update({ methods: [card] });
+    if (scenario === 'onay' || scenario === 'yanıt kaybı') {
+      if (scenario === 'yanıt kaybı') runPay.mockRejectedValue(new TypeError('lost'));
+      else runPay.mockResolvedValue({ ticket: { ...ticket, version: 6, status: 'PAID', paidTotal: 5000,
+        payments: [{ ...charge, status: 'SUCCESS' }] }, paymentId: 'c1' });
+      act(() => { submit.click(); submit.click(); });
+      await waitFor(() => expect(runPay).toHaveBeenCalledTimes(1));
+      expect(runPay.mock.calls[0][0]).toMatchObject({ externalCardConfirmed: true, paymentMethodId: 'card', amount: 5000 });
+    } else expect(runPay).not.toHaveBeenCalled();
+    await waitFor(() => expect(cancelExternal).toHaveBeenCalledWith(scenario !== 'çekilmedi'));
+    expect(cancelExternal).toHaveBeenCalledTimes(1);
+    if (scenario === 'onay') {
+      expect(deps.onPaid).toHaveBeenCalledWith(expect.objectContaining({ status: 'PAID' }), 'TABLES');
+      expect(kitchenPost).toHaveBeenCalledTimes(1);
+      expect(post).toHaveBeenCalledTimes(1);
+    } else {
+      expect(deps.onPaid).not.toHaveBeenCalled();
+      expect(kitchenPost).not.toHaveBeenCalled();
+      expect(post).not.toHaveBeenCalled();
+      if (scenario !== 'çekilmedi') expect(deps.notify).toHaveBeenCalledWith(expect.objectContaining({ sticky: true }));
+    }
+  },
+);
+
+it('ayırma beklerken kasiyer değişirse cihaz ekranı açılmaz ve kullanılmayan ayırma bırakılır', async () => {
+  let finish!: () => void;
+  const prepareExternal = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
+  const cancelExternal = vi.fn();
+  const { runPay, update } = await open('external', { queue: shared, prepareExternal, cancelExternal }, true);
+  await waitFor(() => expect(prepareExternal).toHaveBeenCalledTimes(1));
+  update({ cashierId: 'm2' });
+  await act(async () => finish());
+  expect(cancelExternal).toHaveBeenCalledWith(false);
+  expect(runPay).not.toHaveBeenCalled();
+  expect(screen.queryByText('Cihazda onaylandı, kaydet')).toBeNull();
+});
+
+it('ayrı cihaz onayı gösterildikten sonra ekran kapanırsa ayırmayı incelemede bırakır', async () => {
+  const cancelExternal = vi.fn();
+  const { unmount, runPay } = await open('external', { queue: shared, prepareExternal: vi.fn(), cancelExternal });
+  await act(async () => unmount());
+  expect(cancelExternal).toHaveBeenCalledExactlyOnceWith(true);
+  expect(runPay).not.toHaveBeenCalled();
+});
+
+it('cihaz onayıyla aynı anda gelen vazgeçiş alınan tutarın ayırmasını kaldıramaz', async () => {
+  const cancelExternal = vi.fn();
+  const { submit, runPay } = await open('external', { queue: shared, prepareExternal: vi.fn(), cancelExternal });
+  runPay.mockRejectedValue(new TypeError('lost'));
+  const decline = screen.getByRole('button', { name: 'Çekim yapılmadı' });
+  await act(async () => { submit.click(); decline.click(); });
+  expect(runPay).toHaveBeenCalledTimes(1);
+  expect(cancelExternal).toHaveBeenCalledExactlyOnceWith(true);
+});
+
+it('ana kasa ayıramazsa kart onayı açılmaz ve ödeme gönderilmez', async () => {
+  const cancelExternal = vi.fn();
+  const { deps, runPay } = await open('external', { queue: shared, prepareExternal: vi.fn().mockRejectedValue(new Error('ret')), cancelExternal }, true);
+  await waitFor(() => expect(deps.notify).toHaveBeenCalledWith(expect.objectContaining({ sticky: true })));
+  expect(screen.queryByText('Cihazda onaylandı, kaydet')).toBeNull();
+  expect(cancelExternal).not.toHaveBeenCalled();
+  expect(runPay).not.toHaveBeenCalled();
 });

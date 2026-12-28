@@ -309,12 +309,13 @@ export function payIntent(o: { remaining: number; amount: number | null; selecti
 
 // ---- Yöntemler ----
 
-export const buttonMethod = (m: Method) => m.kind === 'CASH' ||
-  (m.kind === 'CARD' && m.terminalType === 'CARD' && m.terminalAvailable !== false);
 export const isTerminalMethod = (m: Method) => !!m.terminalType && ['CARD', 'MEAL_CARD_APP', 'MOBILE', 'BANK_QR'].includes(m.terminalType);
 export const isExternalCard = (m: Method) => isTerminalMethod(m)
   ? m.terminalAvailable === false
   : ['CARD', 'MEAL_CARD', 'MOBILE'].includes(m.kind);
+export const buttonMethod = (m: Method) => m.kind === 'CASH' ||
+  (m.kind === 'CARD' && (!m.terminalType || m.terminalType === 'CARD') &&
+    (!isExternalCard(m) || m.allowCloseWithoutIntegration !== false));
 /** Para üstü adımı: nakit ve "para üstü hesaplayıcı" bayrağı kapalı değil. */
 export const usesCashStep = (m: Method) => m.kind === 'CASH' && m.showChangeCalculator !== false;
 export const tipAllowed = (m: Method, s: Pick<PaySettings, 'tipsEnabled'>) => s.tipsEnabled && m.allowTip === true;

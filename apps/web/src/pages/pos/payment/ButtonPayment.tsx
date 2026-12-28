@@ -7,7 +7,7 @@ import { PaymentDialog, type PayConfirm } from '../PaymentDialog';
 import { useLanguage } from '../terminalLanguage';
 import { cashRoom } from './cashRoom';
 import { TerminalWait } from './TerminalWait';
-import { buttonMethod, type Method, payErrorText } from './paymentModel';
+import { buttonMethod, isExternalCard, type Method, payErrorText } from './paymentModel';
 import { payButtonRun } from './payButtonRun';
 import { paymentDevice } from './paymentDevice';
 import type { PaymentDeps } from './usePayments';
@@ -16,25 +16,29 @@ export type Destination = 'TABLES' | 'PIN' | 'QUICK';
 export type ButtonReceipt = { ticket: Ticket; paymentId?: string | null; queued?: boolean };
 export type ButtonChoice = { button: PayButton; method: Method; ticket: Ticket; cashier?: string };
 type Question = { text: string; resolve(ok: boolean): void };
-type Cash = { ticket: Ticket; resolve(confirm: PayConfirm | null): void };
+type Confirmation = { ticket: Ticket; resolve(confirm: PayConfirm | null): void };
 
 export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning }: {
   cardWarning: string;
   choice: ButtonChoice;
   deps: PaymentDeps;
   valid(ticket: Ticket): boolean;
-  submit(ticket: Ticket, confirm: PayConfirm, note?: string): Promise<ButtonReceipt | null>;
+  submit(ticket: Ticket, confirm: PayConfirm, current: () => boolean, note?: string): Promise<ButtonReceipt | null>;
   done(receipt: ButtonReceipt | null, go?: Destination): void;
 }) {
   const { t } = useLanguage();
   const [question, setQuestion] = useState<Question>();
-  const [cash, setCash] = useState<Cash>();
+  const promptShown = useRef(false);
+  const [prompt, setPrompt] = useState<Confirmation>();
   const [terminal, setTerminal] = useState<{
     ticket: Ticket; id: string; finish(result: Ticket | null): void;
   }>();
   const latest = useRef({ deps, valid, submit, done });
   latest.current = { deps, valid, submit, done };
   const { button, method, ticket, cashier } = choice;
+  const external = isExternalCard(method);
+  const needsHold = (d: PaymentDeps) => !!(d.queue?.onlineHold || d.queue?.shared);
+  const initialHold = useRef(needsHold(deps));
   const active = useRef(false);
   // Bağlantı geri gelse bile önceki onayla cihaz işlemlerine devam etme.
   const interrupted = useRef(false);
@@ -43,7 +47,8 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning }
     const d = latest.current.deps;
     return active.current && !interrupted.current && d.cashierId === cashier && d.server?.id === ticket.id &&
       d.online && !d.queue?.active && !d.queue?.hubCash && d.payAllowed && !d.readOnly &&
-      (method.kind !== 'CARD' || d.methods.some(m => m.id === method.id && m.kind === 'CARD' && buttonMethod(m))) &&
+      (method.kind !== 'CARD' || (!d.hubOutdated && (!external || initialHold.current === needsHold(d)) &&
+        d.methods.some(m => m.id === method.id && m.kind === 'CARD' && buttonMethod(m) && isExternalCard(m) === external))) &&
       d.settings?.payButtons?.some(b => JSON.stringify(b) === JSON.stringify(button)) === true;
   };
   useLayoutEffect(() => {
@@ -52,7 +57,8 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning }
   }, []);
   useLayoutEffect(() => {
     if (!current()) interrupted.current = true;
-    if (interrupted.current || (cash && !valid(cash.ticket))) cancel.current?.();
+    if (prompt) promptShown.current = true;
+    if (interrupted.current || (prompt && !valid(prompt.ticket))) cancel.current?.();
   });
   useEffect(() => {
     let disposed = false;
@@ -91,22 +97,41 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning }
         return result;
       },
       async pay(step, opened) {
-        const confirm = await new Promise<PayConfirm | null>(resolve => {
-          cancel.current = () => resolve(null);
-          setCash({ ticket: opened, resolve });
-        });
-        if (disposed || !confirm) return null;
-        if (!current() || !latest.current.valid(opened)) throw new Error(t('Adisyon değişti.', 'Ticket changed.'));
-        cancel.current = undefined;
-        setCash(undefined);
-        sentToTerminal = method.kind === 'CARD';
-        const result = await latest.current.submit(opened, confirm, step.note);
+        const d = latest.current.deps;
+        const reserve = external && needsHold(d);
+        const amount = opened.total - opened.paidTotal;
+        if (external && (!d.runPay || (reserve && (!d.prepareExternal || !d.cancelExternal)))) {
+          throw new Error(t('Adisyon değişti.', 'Ticket changed.'));
+        }
+        if (reserve) await d.prepareExternal!(method.id, amount, opened, { mode: 'FULL', tip: 0 });
+        promptShown.current = false;
+        let declined = false;
+        let result: ButtonReceipt | null;
+        try {
+          if (disposed || !current() || !latest.current.valid(opened)) throw new Error(t('Adisyon değişti.', 'Ticket changed.'));
+          // Yalnız ilk karar geçerli. Kesinti (undefined) açık vazgeçiş (null) sayılmaz.
+          const confirm = await new Promise<PayConfirm | null | undefined>(resolve => {
+            cancel.current = () => resolve(undefined);
+            setPrompt({ ticket: opened, resolve });
+          });
+          declined = confirm === null;
+          if (disposed || declined) return null;
+          sentToTerminal = method.kind === 'CARD';
+          if (!confirm || !current() || !latest.current.valid(opened)) throw new Error(t('Adisyon değişti.', 'Ticket changed.'));
+          cancel.current = undefined;
+          setPrompt(undefined);
+          result = await latest.current.submit(opened, confirm, () => !disposed && current(), step.note);
+        } finally {
+          // Pencereyi gören kasiyer çekim yapmış olabilir. Yalnız açık vazgeçiş ayırmayı kaldırır.
+          if (reserve) d.cancelExternal!(promptShown.current && !declined);
+        }
         if (method.kind === 'CARD' && result) {
           const id = result.paymentId;
           const row = result.ticket.payments.find(p => p.id === id);
           if (!id || result.queued || !row || row.paymentMethodId !== method.id ||
               opened.payments.some(p => p.id === id) || disposed || !current()) throw new Error(cardWarning);
           if (row.status === 'PENDING' || row.status === 'FAILED') {
+            if (external) throw new Error(cardWarning);
             const completed = await new Promise<Ticket | null>((resolve, reject) => {
               cancel.current = () => reject(new Error(cardWarning));
               setTerminal({ ticket: result.ticket, id, finish: resolve });
@@ -118,7 +143,7 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning }
             const paid = completed.payments.find(p => p.id === id);
             if (!current() || completed.id !== opened.id || completed.version < result.ticket.version ||
                 paid?.kind !== method.kind || paid.paymentMethodId !== method.id || paid.status !== 'SUCCESS' ||
-                paid.amount !== confirm.amount || (paid.tip ?? 0) !== 0) throw new Error(cardWarning);
+                paid.amount !== amount || (paid.tip ?? 0) !== 0) throw new Error(cardWarning);
             receipt = { ticket: completed, paymentId: id };
             return receipt;
           }
@@ -172,13 +197,13 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning }
       onClose={() => cancel.current?.()}
       onOther={() => terminal.finish(null)} />;
   }
-  if (cash) {
-    const amount = cash.ticket.total - cash.ticket.paidTotal;
-    return <PaymentDialog cashRoom={cashRoom(cash.ticket, deps.ops?.cashLimit, deps.online)}
-      step={{ ticket: cash.ticket, method, mode: 'FULL', amount, remaining: amount, tip: 0, confirm: true }}
-      onClose={() => cash.resolve(null)} onConfirm={async value => {
+  if (prompt) {
+    const amount = prompt.ticket.total - prompt.ticket.paidTotal;
+    return <PaymentDialog cashRoom={cashRoom(prompt.ticket, deps.ops?.cashLimit, deps.online)}
+      step={{ ticket: prompt.ticket, reserved: external, method, mode: 'FULL', amount, remaining: amount, tip: 0, confirm: true }}
+      onClose={() => prompt.resolve(null)} onConfirm={async value => {
         if (value.amount !== amount || value.mode !== 'FULL') throw new Error(t('Tam tutarı girin.', 'Enter the full amount.'));
-        cash.resolve(value);
+        prompt.resolve(value);
       }} />;
   }
   if (!question) return <Dialog open aria-label={button.name}>
