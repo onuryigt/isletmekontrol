@@ -541,7 +541,7 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
         <TerminalDemoLabel />
         <TerminalRollout terminalId={moduleError ? undefined : terminalId} token={deviceToken} fetchImpl={fetchImpl}>
           {screen}
-          {deviceToken && home && home.settings?.role !== 'KIOSK' && (!closing || session) && <OfflineLayer login={loginOnline} staff={home.staff} />}
+          {deviceToken && home && home.settings?.role !== 'KIOSK' && (!closing || session) && <OfflineLayer locked={!session} login={loginOnline} staff={home.staff} />}
         </TerminalRollout>
       </LanguageScope.Provider>
     </OfflineProvider>
