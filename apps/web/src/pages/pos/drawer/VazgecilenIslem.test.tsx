@@ -290,6 +290,27 @@ describe('işlemin kasa oturumu', () => {
     fireEvent.click(screen.getByText(/^(Kaydet|Hareketi tekrar gönder)$/));
   };
 
+  it('yenilemede taslak yoksa aynı bilgileri yeniden girmeyi anlatır ve eski işlem numarasını kullanır', async () => {
+    const controls = setup('cash', opened);
+    const saved = controls.server.answer;
+    controls.server.answer = lost;
+    await move();
+    await screen.findByText('Sonucu öğren');
+    const id = controls.post.mock.calls[0][1].clientRequestId;
+    controls.view.unmount();
+    controls.reload();
+    await screen.findByText('Sonucu öğren');
+    await askMissing();
+    expect(screen.getByLabelText('Neden')).toHaveValue('');
+    expect(screen.getByText(/Aynı bilgileri forma yeniden girin/)).toBeVisible();
+    expect(screen.queryByText('Aynı bilgilerle yeniden dene')).toBeNull();
+    expect(controls.post).toHaveBeenCalledTimes(1);
+    controls.server.answer = saved;
+    await move();
+    await screen.findByText('Kasa hareketi kaydedildi.');
+    expect(controls.post.mock.calls[1][1]).toMatchObject({ clientRequestId: id, reason: 'Bozuk', amount: 1000 });
+  });
+
   it('hareket ve gider ekranda görünen oturumla gider', async () => {
     const { post } = setup('cash', opened);
     await move();
