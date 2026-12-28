@@ -26,7 +26,6 @@ afterEach(() => {
 
 /** 75,00 ve üstünde %10. */
 const kural = () => opsOf({ autoPromotions: autoPromotions(autoPromo({ name: 'Sepet', scope: 'TICKET', minSubtotal: 7_500 })) });
-const nakit = () => screen.getByRole('button', { name: 'Nakit ile öde' });
 
 async function ayarKaydi(kisi: string) {
   const db = createPosDb(factory);
@@ -58,9 +57,9 @@ async function girVeKilitle(srv: KorumaSunucusu, ad: 'Ayşe Yılmaz' | 'Ali Demi
 }
 
 it.each([
-  ['Ali 5 saat önce (sabah vardiyası)', 5],
-  ['Ali 26 saat önce (dün)', 26],
-])('%s girmiş, Ayşe kuralları az önce okumuş: kesintide Ali girince satış kampanyalı tutarla sürer', async (_ad, saat) => {
+  ['Ali 5 saat önce (sabah vardiyası)', 5, true],
+  ['Ali 26 saat önce (dün)', 26, false],
+])('%s girmiş, Ayşe kuralları az önce okumuş: kesintide Ali girince satış kampanyalı tutarla sürer', async (_ad, saat, yetkiGecerli) => {
   const srv = korumaSunucusu({ 'm-ayse': kural(), 'm-ali': kural() });
   const ilk = ac(srv, factory);
   await girVeKilitle(srv, 'Ali Demir', 1);
@@ -75,6 +74,15 @@ it.each([
   await userEvent.click(screen.getByRole('button', { name: /^Çay, ₺/ }));
   await waitFor(() => expect(screen.getByLabelText('Toplam')).toHaveTextContent(/₺(67,50|75,00)/), UZUN);
   await new Promise((r) => setTimeout(r, 1_500));
-  expect({ toplam: screen.getByLabelText('Toplam').textContent, nakit: !(nakit() as HTMLButtonElement).disabled, uyari: !!screen.queryByText(/doğrulanamadı/) })
-    .toEqual({ toplam: expect.stringContaining('₺67,50'), nakit: true, uyari: false });
+  expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺67,50');
+  expect(screen.queryByText(/doğrulanamadı/)).toBeNull();
+  const nakit = screen.queryByRole('button', { name: 'Nakit ile öde' });
+  if (yetkiGecerli) {
+    expect(nakit).toBeEnabled();
+  } else {
+    // Şube fiyatı güncel olsa da bir başkasının tahsilat yetkisi devralınmaz.
+    expect(nakit).toBeNull();
+    await userEvent.keyboard('{F8}');
+    expect(screen.queryByRole('dialog', { name: 'Nakit ile ödeme' })).toBeNull();
+  }
 });
