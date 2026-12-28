@@ -6,6 +6,7 @@
 import AttachFileIcon from '@mui/icons-material/AttachFile';
 import CloseIcon from '@mui/icons-material/Close';
 import ArchiveIcon from '@mui/icons-material/ArchiveOutlined';
+import DoneAllIcon from '@mui/icons-material/DoneAll';
 import DeleteIcon from '@mui/icons-material/DeleteOutline';
 import EditIcon from '@mui/icons-material/EditOutlined';
 import ReceiptIcon from '@mui/icons-material/ReceiptLongOutlined';
@@ -50,11 +51,14 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { type ChangeEvent, type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
+import { ApiError } from '../../api/client';
 import {
   AI_INVALIDATE,
   AI_PATH,
   type AiConversationRow,
   type AiMessage,
+  type AiModel,
+  type AiRun,
   type AskResponse,
   AttachmentError,
   type AiEffort,
@@ -71,22 +75,26 @@ import {
   modelsByProvider,
   multiplierLabel,
   readAttachment,
+  runOpen,
   TOPIC_KEYS,
   TOPIC_LABEL,
   useAiOverview,
   useConversation,
   useConversations,
+  useRun,
 } from '../../lib/ai';
 import { fmtDateTime } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { useBranches } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
 import { useDebounced } from '../../lib/useDebounced';
+import { newOpId } from '../../pages/pos/posApi';
 import { ConfirmDialog, ErrorAlert, Loading } from '../common';
 import { StatusBadge } from '../ui';
 import { ASSISTANT_CHART_COLORS } from '../../design/tokens';
 import { currentLocale, t as translate } from '../../i18n';
 import { AssistantActions, AssistantStart } from './AssistantStart';
+import { AnswerInfo, ReportsRead, RetryAnswer, RunFailed, RunProgress, TurnCost } from './AssistantRun';
 import { AnswerText, GroundingNote, isPanelSource, sourceLabel } from './AnswerSources';
 
 /** Ses tanıma dili: panelin etkin dili (Arapçada bölge etiketi gerekir). */
@@ -125,7 +133,7 @@ export function AnswerChart({ data }: { data: ChartData }) {
   );
 }
 
-function MessageBubble({ m, onPick, onRate, disabled }: { m: AiMessage; disabled: boolean; onPick(key: string, question: string): void; onRate?(id: string, rating: 1 | -1): void }) {
+function MessageBubble({ m, turn, models = [], onPick, onRate, disabled }: { m: AiMessage; /** Kişinin sorusunda son yanıt: süre ve toplam kredi. */ turn?: AiMessage; models?: AiModel[]; disabled: boolean; onPick(key: string, question: string): void; onRate?(id: string, rating: 1 | -1): void }) {
   const linked = m.sources.filter((s) => isPanelSource(s.path));
   const mine = m.role === 'USER';
   const chart = mine ? null : chartable(m.table);
@@ -200,6 +208,7 @@ function MessageBubble({ m, onPick, onRate, disabled }: { m: AiMessage; disabled
           </Stack>
         )}
       </Box>
+      {turn && <TurnCost answer={turn} />}
       {!mine && (
         <Stack direction="row" spacing={1} useFlexGap sx={{ mt: 0.5, flexWrap: 'wrap', alignItems: 'center' }}>
           {linked.length > 0 && (
@@ -214,12 +223,14 @@ function MessageBubble({ m, onPick, onRate, disabled }: { m: AiMessage; disabled
               ))}
             </Stack>
           )}
+          {!!m.reports?.length && <ReportsRead reports={m.reports} />}
           {m.intent === 'invoice_draft' && (
             <Button size="small" component={RouterLink} to={AI_PATH + '?sekme=baglantilar'}>{translate('Son yazma işlemleri')}</Button>
           )}
           <Typography variant="caption" color="text.secondary">
             {m.credits > 0 ? translate('{fmtCredits} harcandı', { fmtCredits: fmtCredits(m.credits) }) : translate('Kredi harcanmadı')}
           </Typography>
+          <AnswerInfo m={m} models={models} />
           {onRate && (
             <>
               <Tooltip title={translate('Yararlı')}>
@@ -240,13 +251,16 @@ function MessageBubble({ m, onPick, onRate, disabled }: { m: AiMessage; disabled
   );
 }
 
+type AskBody = { text: string; tool?: string; conversationId?: string; model?: string; effort?: AiEffort; attachment?: { name: string; text: string } };
 type TopicTab = ConversationTopic | 'ALL' | 'ARCHIVE';
 
-/** Yalnız bu konuşmada art arda tamamlanmış metin çiftlerini kullan.
+/** Bu konuşmanın son tamamlanmış metin çifti; `back` 1 ise bir önceki.
  * Belge, fatura ve eksik yanıtlar yeniden gönderilemez. */
-function questionPair(messages: AiMessage[], offset: number) {
-  const answer = messages.at(-1 - offset);
-  const question = messages.at(-2 - offset);
+function questionPair(messages: AiMessage[], back: number) {
+  if (messages.at(-1)?.role !== 'ASSISTANT') return null;
+  const answer = messages.filter((m) => m.role === 'ASSISTANT').at(-1 - back);
+  // Yeniden denenen sorunun yanıtları art arda durur; soru kimliğinden bulunur.
+  const question = answer && (messages.find((m) => m.id === answer.questionId) ?? messages[messages.indexOf(answer) - 1]);
   if (question?.role !== 'USER' || answer?.role !== 'ASSISTANT' || !question.content.trim()
       || question.attachmentName || answer.attachmentName || answer.intent === 'invoice_draft' || answer.intent === 'document') return null;
   return { question, answer };
@@ -254,7 +268,7 @@ function questionPair(messages: AiMessage[], offset: number) {
 
 function CompareAnswers({ messages, models }: { messages: AiMessage[]; models: { key: string; label: string }[] }) {
   const [open, setOpen] = useState(false);
-  const previous = questionPair(messages, 2);
+  const previous = questionPair(messages, 1);
   const latest = questionPair(messages, 0);
   if (!previous || !latest) return null;
   const title = translate('Son iki yanıtı karşılaştır');
@@ -336,8 +350,9 @@ function History({ onOpen, activeId, onDeleted }: { onOpen(id: string): void; ac
   const [q, setQ] = useState('');
   const [sort, setSort] = useState<'newest' | 'oldest'>('newest');
   const [tab, setTab] = useState<TopicTab>('ALL');
+  const [unreadOnly, setUnreadOnly] = useState(false);
   const term = useDebounced(q, 250);
-  const list = useConversations({ q: term || undefined, sort, topic: tab === 'ALL' || tab === 'ARCHIVE' ? undefined : tab, archived: tab === 'ARCHIVE' });
+  const list = useConversations({ unread: unreadOnly, q: term || undefined, sort, topic: tab === 'ALL' || tab === 'ARCHIVE' ? undefined : tab, archived: tab === 'ARCHIVE' });
   const { api } = useSession();
   const qc = useQueryClient();
   const [deleting, setDeleting] = useState<{ id: string; title: string } | null>(null);
@@ -356,8 +371,15 @@ function History({ onOpen, activeId, onDeleted }: { onOpen(id: string): void; ac
       await Promise.all(['ai-conversations', 'ai-conversation'].map((k) => qc.invalidateQueries({ queryKey: [k] })));
     },
   });
+  const markRead = useMutation({
+    mutationFn: (id?: string) => api.post(id ? `/ai/conversations/${id}/read` : '/ai/conversations/read'),
+    onSuccess: async () => {
+      await Promise.all(READ_INVALIDATE.map((k) => qc.invalidateQueries({ queryKey: [k] })));
+    },
+  });
+  const unread = list.data?.unread;
   const total = list.data?.topics?.reduce((a, t) => a + t.count, 0) ?? 0;
-  const emptyText = term ? translate('Aramaya uyan konuşma yok.') : tab === 'ARCHIVE' ? translate('Arşivde konuşma yok.') : tab === 'ALL' ? translate('Henüz konuşma yok.') : translate('Bu konuda konuşma yok.');
+  const emptyText = term ? translate('Aramaya uyan konuşma yok.') : unreadOnly ? translate('Okunmamış yanıt yok.') : tab === 'ARCHIVE' ? translate('Arşivde konuşma yok.') : tab === 'ALL' ? translate('Henüz konuşma yok.') : translate('Bu konuda konuşma yok.');
   const topics = list.data?.topics ?? TOPIC_KEYS.map((k) => ({ key: k, label: translate(TOPIC_LABEL[k]), count: 0 }));
   return (
     <Stack spacing={1.5}>
@@ -375,7 +397,16 @@ function History({ onOpen, activeId, onDeleted }: { onOpen(id: string): void; ac
         ))}
         <Tab value="ARCHIVE" label={translate('Arşiv ({v})', { v: list.data?.archivedCount ?? 0 })} sx={{ minHeight: 36, py: 0.5 }} />
       </Tabs>
-      <ErrorAlert error={list.error ?? archive.error} />
+      {(unread !== undefined || unreadOnly) && (
+        <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
+          <ToggleButtonGroup size="small" exclusive value={unreadOnly} onChange={(_e, v: boolean | null) => v !== null && setUnreadOnly(v)} aria-label={translate('Okunma durumu')}>
+            <ToggleButton value={false} sx={{ minHeight: 44 }}>{translate('Tümü')}</ToggleButton>
+            <ToggleButton value sx={{ minHeight: 44 }}>{translate('Okunmamış ({n})', { n: unread ?? 0 })}</ToggleButton>
+          </ToggleButtonGroup>
+          {!!unread && <Button sx={{ minHeight: 44 }} disabled={markRead.isPending} onClick={() => markRead.mutate(undefined)}>{translate('Tümünü okundu say')}</Button>}
+        </Stack>
+      )}
+      <ErrorAlert error={list.error ?? archive.error ?? markRead.error} />
       {list.error ? null : list.isPending ? (
         <Loading rows={2} />
       ) : list.data!.items.length === 0 ? (
@@ -393,13 +424,24 @@ function History({ onOpen, activeId, onDeleted }: { onOpen(id: string): void; ac
               sx={{ border: '1px solid', borderColor: c.id === activeId ? 'text.primary' : 'divider', borderRadius: 2, pl: 1.5 }}
             >
               <ButtonBase sx={{ flex: 1, minWidth: 0, minHeight: 44, py: 0.75, display: 'block', textAlign: 'start' }} onClick={() => onOpen(c.id)}>
-                <Typography component="span" variant="body2" noWrap fontWeight={600} sx={{ display: 'block' }}>
+                <Typography component="span" variant="body2" noWrap fontWeight={c.unreadCount ? 700 : 600} sx={{ display: 'block' }}>
+                  {!!c.unreadCount && <Box component="span" aria-hidden sx={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', bgcolor: 'success.main', mr: 0.75 }} />}
                   {c.title}
                 </Typography>
                 <Typography variant="caption" color="text.secondary">
+                  {c.running ? translate('Hazırlanıyor…') + ' · ' : c.unreadCount ? translate('{n} okunmamış', { n: c.unreadCount }) + ' · ' : ''}
                   {translate(TOPIC_LABEL[c.topic] ?? TOPIC_LABEL.GENERAL)} · {fmtDateTime(c.lastMessageAt)} · {translate('{n} mesaj', { n: c.messageCount })} · {c.creditsUsed ? fmtCredits(c.creditsUsed) : translate('kredisiz')}
                 </Typography>
               </ButtonBase>
+              {!!c.unreadCount && (
+                <Tooltip title={translate('Okundu say')}>
+                  <span>
+                    <IconButton aria-label={translate('{title} konuşmasını okundu say', { title: c.title })} disabled={markRead.isPending} onClick={() => markRead.mutate(c.id)}>
+                      <DoneAllIcon fontSize="small" />
+                    </IconButton>
+                  </span>
+                </Tooltip>
+              )}
               <Tooltip title={translate('Yeniden adlandır ya da konusunu değiştir')}>
                 <IconButton aria-label={translate('{title} konuşmasını düzenle', { title: c.title })} onClick={() => setEditing(c)}>
                   <EditIcon fontSize="small" />
@@ -444,7 +486,16 @@ function History({ onOpen, activeId, onDeleted }: { onOpen(id: string): void; ac
   );
 }
 
-type PanelProps = { onClose?: () => void; compact?: boolean };
+/** Sohbet okununca değişen sayaçlar ve listeler. */
+const READ_INVALIDATE = ['ai-conversations', 'ai-unread', 'notifications-count', 'notifications'];
+
+type PanelProps = {
+  onClose?: () => void;
+  compact?: boolean;
+  /** Açılışta gösterilecek sohbet; `unread` ilk okunmamış yanıtın sohbetidir. */
+  start?: string | null;
+  onConversation?: (id: string | null) => void;
+};
 
 export function AssistantPanel(props: PanelProps) {
   const { user, accountId, view } = useSession();
@@ -452,14 +503,26 @@ export function AssistantPanel(props: PanelProps) {
   return <PanelSession key={JSON.stringify([accountId, user?.id, !!view])} {...props} />;
 }
 
-function PanelSession({ onClose, compact = false }: PanelProps) {
+function PanelSession({ onClose, compact = false, start = null, onConversation }: PanelProps) {
   const overview = useAiOverview();
-  const { api, user, view: supportView } = useSession();
+  const { api, accountId, user, view: supportView } = useSession();
   const access = useAccess();
   const qc = useQueryClient();
   const [view, setView] = useState<View>('chat');
-  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [conversationId, setConversationId] = useState<string | null>(start === 'unread' ? null : start);
+  const [seekUnread, setSeekUnread] = useState(start === 'unread');
+  const unreadList = useConversations({ unread: true }, seekUnread);
   const conversation = useConversation(conversationId);
+  // Bu ekranda başlatılan iş; sohbet yeniden açıldıysa sunucunun bildirdiği iş.
+  const [startedRun, setStartedRun] = useState<string | null>(null);
+  const savedRun = conversation.data?.run ?? null;
+  const background = overview.data?.backgroundAnswers;
+  const runQuery = useRun(startedRun ?? (runOpen(savedRun) ? savedRun!.id : null), background?.pollSeconds ?? 3);
+  const run = runQuery.data ?? (startedRun ? null : savedRun);
+  const preparing = runOpen(run);
+  const request = useRef<{ key: string; id: string } | null>(null);
+  /** Belgenin metni sunucuda saklanmaz: yeniden denemede aynı belge yeniden gönderilir. */
+  const sentAttachment = useRef<{ questionId: string; attachment: { name: string; text: string } } | null>(null);
   const [pending, setPending] = useState<AiMessage[]>([]);
   const [text, setText] = useState('');
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -503,7 +566,7 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
   });
 
   const ask = useMutation({
-    mutationFn: (body: { text: string; tool?: string }) => api.post<AskResponse>('/ai/ask', body),
+    mutationFn: (body: AskBody) => api.post<AskResponse>('/ai/ask', body),
     onSuccess: async (res, body) => {
       setConversationId(res.conversation.id);
       setPending(res.messages);
@@ -516,6 +579,73 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
     },
   });
 
+  /** Aynı istek bağlantı koptuktan sonra aynı kimlikle gider: sunucu ikinci kez çalıştırmaz, kredi düşmez. */
+  const requestId = (body: object) => {
+    const key = JSON.stringify(body);
+    if (request.current?.key !== key) request.current = { key, id: newOpId() };
+    return request.current.id;
+  };
+  const accepted = async (res: AiRun) => {
+    request.current = null;
+    qc.setQueryData(['ai-run', accountId, res.id], res);
+    setConversationId(res.conversationId);
+    setStartedRun(res.id);
+    if (res.question) setPending([res.question]);
+    await Promise.all(['ai-conversations', 'ai-conversation'].map((k) => qc.invalidateQueries({ queryKey: [k] })));
+  };
+  const refused = (e: unknown) => {
+    // Sunucu isteği gördü ve kabul etmedi: sonraki deneme yeni istektir.
+    if (e instanceof ApiError && e.status >= 400 && e.status < 500) request.current = null;
+    if (e instanceof ApiError && e.code === 'AI_RUN_ACTIVE') void qc.invalidateQueries({ queryKey: ['ai-conversation'] });
+  };
+  const askRun = useMutation({
+    mutationFn: (body: AskBody) => api.post<AiRun>('/ai/runs', { ...body, requestId: requestId(body) }),
+    onSuccess: async (res, body) => {
+      if (body.attachment) sentAttachment.current = { questionId: res.questionId, attachment: body.attachment };
+      if (!body.tool || editingId) {
+        setEditingId(null);
+        setText('');
+        setAttachment(null);
+      }
+      await accepted(res);
+    },
+    onError: refused,
+  });
+  const retryRun = useMutation({
+    mutationFn: ({ id, ...body }: { id: string; model?: string; attachment?: { name: string; text: string } }) =>
+      api.post<AiRun>(`/ai/runs/${id}/retry`, { ...body, requestId: requestId({ id, ...body }) }),
+    onSuccess: accepted,
+    onError: refused,
+  });
+
+  const settled = useRef<string | null>(null);
+  useEffect(() => {
+    if (!run || runOpen(run) || settled.current === run.id) return;
+    settled.current = run.id;
+    const fresh = [run.question, run.answer].filter((m): m is AiMessage => !!m);
+    if (fresh.length) setPending((items) => [...items.filter((m) => !fresh.some((f) => f.id === m.id)), ...fresh]);
+    // Sohbetin yeniden okunması yanıtı okundu sayar.
+    void Promise.all(AI_INVALIDATE.map((k) => qc.invalidateQueries({ queryKey: [k] })));
+  }, [run, qc]);
+
+  useEffect(() => {
+    if (!seekUnread || !unreadList.data) return;
+    setSeekUnread(false);
+    const first = unreadList.data.items[0];
+    if (first) setConversationId(first.id);
+  }, [seekUnread, unreadList.data]);
+
+  useEffect(() => onConversation?.(conversationId), [conversationId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const savedEffort = conversation.data?.effort;
+  useEffect(() => { if (savedEffort) setEffort(savedEffort); }, [conversationId, savedEffort]);
+
+  // Sohbeti açmak yanıtını okundu sayar: düğmedeki nokta ve zil tazelenir.
+  const opened = conversation.data?.id;
+  useEffect(() => {
+    if (opened) void Promise.all(READ_INVALIDATE.map((k) => qc.invalidateQueries({ queryKey: [k] })));
+  }, [opened, qc]);
+
   useEffect(() => {
     // Sunucudaki konuşma gelince geçici mesajlar bırakılır.
     const saved = conversation.data?.messages;
@@ -523,8 +653,8 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
   }, [conversation.data]);
 
   useEffect(() => {
-    if (conversationId || invoiceFile || ask.error || attachError) endRef.current?.scrollIntoView?.({ block: 'nearest' });
-  }, [conversationId, conversation.data, pending, invoiceFile, ask.error, invoiceDraft.error, attachError]);
+    if (conversationId || invoiceFile || ask.error || askRun.error || attachError) endRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [conversationId, conversation.data, pending, invoiceFile, ask.error, askRun.error, run?.status, invoiceDraft.error, attachError]);
 
   const messages = useMemo(() => {
     const saved = conversation.data?.messages ?? [];
@@ -532,7 +662,7 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
     return [...saved, ...pending.filter((m) => !ids.has(m.id))];
   }, [conversation.data, pending]);
 
-  if (overview.isPending || overview.error) {
+  if (overview.isPending || overview.error || (seekUnread && unreadList.isPending)) {
     return (
       <Stack spacing={1}>
         {onClose && (
@@ -548,8 +678,9 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
   const firstName = (user?.fullName ?? '').split(/\s+/)[0];
   const canFree = o.features.freeText;
   const canDoc = o.features.document;
-  const busy = ask.isPending || invoiceDraft.isPending || readingFile;
-  const disabled = busy || !o.features.assistant || !!supportView;
+  const sending = ask.isPending || askRun.isPending || retryRun.isPending;
+  const busy = sending || invoiceDraft.isPending || readingFile;
+  const disabled = busy || preparing || !o.features.assistant || !!supportView;
   const composingInvoice = !!invoiceFile && canInvoice;
   const last = questionPair(messages, 0);
   const editing = last && editingId === last.question.id ? last : null;
@@ -560,13 +691,30 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
     if (disabled || composingInvoice || (!body.tool && attachment && !canDoc)) return;
     // Hazır soruyu daima kredisiz çalıştır. Eki sadece yazılı soruyla gönder.
     if (body.tool && !o.presets.some((p) => p.key === body.tool)) return;
-    ask.mutate({
+    const deliver = background ? askRun : ask;
+    ask.reset();
+    askRun.reset();
+    retryRun.reset();
+    deliver.mutate({
       ...body,
       ...(conversationId ? { conversationId } : {}),
       ...(!body.tool && model !== 'auto' ? { model } : {}),
-      ...(!body.tool && effort !== 'medium' ? { effort } : {}),
+      // Arka planda verilmeyen derinlik sohbette saklanandan alınır: seçim her zaman yazılır.
+      ...(!body.tool && (background || effort !== 'medium') ? { effort } : {}),
       ...(!body.tool && attachment ? { attachment } : {}),
     });
+  };
+  /** Belgeli soru aynı belgeyle yeniden denenir; belge bu ekranda değilse ya da dosyaysa denenemez. */
+  const retryOf = (runId: string, asked: AiMessage | undefined) => {
+    if (!asked || asked.fileType) return undefined;
+    const kept = sentAttachment.current?.questionId === asked.id ? sentAttachment.current.attachment : undefined;
+    if (asked.attachmentName && !kept) return undefined;
+    return (retryModel?: string) => {
+      if (disabled) return;
+      ask.reset();
+      askRun.reset();
+      retryRun.mutate({ id: runId, ...(retryModel ? { model: retryModel } : {}), ...(kept ? { attachment: kept } : {}) });
+    };
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -634,6 +782,8 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
     setListening(true);
     rec.start();
   };
+  const failed = run?.status === 'FAILED' ? run : null;
+  const retryAnswer = last?.answer.runId && background ? retryOf(last.answer.runId, last.question) : undefined;
   const selectConversation = (id: string | null) => {
     setConversationId(id);
     setEditingId(null);
@@ -646,8 +796,11 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
     invoiceDraft.reset();
     rate.reset();
     setPending([]);
+    setStartedRun(null);
     setView('chat');
     ask.reset();
+    askRun.reset();
+    retryRun.reset();
   };
 
   return (
@@ -709,6 +862,8 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
                 {messages.map((m) => (
                   <MessageBubble
                     key={m.id}
+                    models={o.models}
+                    turn={m.role === 'USER' ? messages.filter((a) => a.role === 'ASSISTANT' && a.questionId === m.id).at(-1) : undefined}
                     disabled={disabled || composingInvoice || !!editing}
                     m={{
                       ...m,
@@ -721,7 +876,7 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
                 ))}
               </Stack>
             )}
-            {last && !supportView && !conversation.error && (
+            {last && !supportView && !conversation.error && !preparing && !failed && (
               <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
                 {canFree && !invoiceFile && !attachment && !text && !listening && (
                   <Button startIcon={<EditIcon />} disabled={disabled} sx={{ minHeight: 44 }} onClick={() => {
@@ -730,13 +885,18 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
                     inputRef.current?.focus();
                   }}>{translate('Soruyu düzenle')}</Button>
                 )}
+                {retryAnswer && !text && !invoiceFile && <RetryAnswer answer={last.answer} models={o.models} disabled={disabled} onRetry={retryAnswer} />}
                 <CompareAnswers key={last.answer.id} messages={messages} models={o.models} />
               </Stack>
             )}
             {!!messages.length && <AssistantActions compact={compact} enabled={o.features.assistant} />}
-            {ask.isPending && <Typography variant="body2" role="status">{translate('Hazırlanıyor…')}</Typography>}
+            {preparing ? <RunProgress run={run!} /> : sending && <Typography variant="body2" role="status">{translate('Hazırlanıyor…')}</Typography>}
+            {failed && !sending && (
+              <RunFailed run={failed} disabled={disabled} onFresh={() => selectConversation(null)}
+                onRetry={supportView ? undefined : retryOf(failed.id, failed.question ?? messages.find((m) => m.id === failed.questionId))} />
+            )}
 
-            <ErrorAlert error={ask.error ?? conversation.error ?? rate.error} />
+            <ErrorAlert error={ask.error ?? askRun.error ?? retryRun.error ?? (startedRun && !runQuery.data ? runQuery.error : null) ?? conversation.error ?? rate.error} />
             {attachError && <Alert severity="warning">{attachError}</Alert>}
             {!canFree && o.features.assistant && (
               <Typography variant="caption" color="text.secondary">
