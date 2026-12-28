@@ -67,6 +67,7 @@ import { NoteDialog } from './NoteEditor';
 import { droppedNotesText } from './droppedNotes';
 import { OptionDialog } from './OptionDialog';
 import { PaidScreen } from './PaymentDialog';
+import { lastChange } from './payment/paymentModel';
 import { usePayments } from './payment/usePayments';
 import { isRetryable, canReadSnapshot, conflictTicket, type PosApi } from './posApi';
 import { entryQuantity, MAX_ENTRY, KgDialog, MultiplierDialog } from './QuantityDialogs';
@@ -400,6 +401,7 @@ export function SaleScreen({
   const [selectedLineId, setSelectedLineId] = useState<string | null>(null);
   const measurement = lines.find(line => line.id === selectedLineId)?.measuredKg;
   const [paid, setPaid] = useState<Ticket | null>(null);
+  const [afterChange, setAfterChange] = useState<'QUICK' | 'TABLES'>();
   const station = useStationEvents();
   const [kitchenOpen, setKitchenOpen] = useState(false);
   const [waiting, setWaiting] = useState(false);
@@ -1128,14 +1130,17 @@ export function SaleScreen({
     (res: Ticket, destination?: 'PIN' | 'QUICK' | 'TABLES') => {
       if (res.status !== 'PAID') return;
       setNotice(current => current?.sticky ? null : current);
-      setPaid(destination ? null : res);
+      // Para üstünü teslim etmeden yeni satışa geçme. PIN kilidi daima öncelikli.
+      const showChange = destination && destination !== 'PIN' && settings.afterPayment !== 'PIN' && lastChange(res) > 0;
+      setAfterChange(showChange ? destination : undefined);
+      setPaid(destination && !showChange ? null : res);
       // POS-10b: kuyrukta kapanan adisyon: açık listelerden çıkar, masa yerelde boşalır.
       if (res.queuedClose) setOpenTickets((list) => list.filter((x) => x.id !== res.id));
       ticket.switchTo(null);
       setSelectedLineId(null);
       void loadOpen();
       if (destination && (destination === 'PIN' || settings.afterPayment === 'PIN')) onLock();
-      else if (destination === 'TABLES') onFloor?.();
+      else if (!showChange && destination === 'TABLES') onFloor?.();
     },
     [ticket, loadOpen, onLock, onFloor, settings.afterPayment],
   );
@@ -1213,12 +1218,13 @@ export function SaleScreen({
 
   const newSale = useCallback(() => {
     const fromTable = !!paid?.tableId;
+    setAfterChange(undefined);
     setPaid(null);
     // A·S-14: ödeme sonrası yönlendirme (işletme/terminal ayarı).
     if (settings.afterPayment === 'PIN') return onLock();
-    if ((settings.afterPayment === 'TABLES' || fromTable) && onFloor) return onFloor();
+    if ((afterChange ? afterChange === 'TABLES' : settings.afterPayment === 'TABLES' || fromTable) && onFloor) return onFloor();
     if (!touchKeyboardDevice()) setTimeout(() => searchRef.current?.focus(), 0);
-  }, [paid, onFloor, onLock, settings.afterPayment]);
+  }, [paid, afterChange, onFloor, onLock, settings.afterPayment]);
 
   // D1-3: ⋮ menüde "Ürün satış durumu" (yetkiliyse).
   const parentShell = usePosShell();

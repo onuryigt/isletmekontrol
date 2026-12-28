@@ -127,6 +127,15 @@ function BusinessSettings({ data, onDirtyChange }: { data: PosSettingsAdmin; onD
   const [layer, setLayer] = useState<Layer>(data.settings);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const save = useAccountMutation((api, settings: Layer) => api.put<PosSettingsAdmin>('/pos/settings', { businessId: data.business.id, settings: businessBody(settings, data.settings) }), POS_SETTINGS_INVALIDATE);
+  const saving = useRef(false);
+  function saveSettings() {
+    if (saving.current || save.isPending) return;
+    saving.current = true;
+    save.mutate(layer, {
+      onSuccess: r => { tips.setText(undefined); setLayer(r.settings); setSavedAt(new Date().toISOString()); },
+      onSettled: () => { saving.current = false; },
+    });
+  }
   const dirty = !!tips.problem || !sameLayer(layer, data.settings);
   const nextNames = cleanOrderTypes(layer.orderTypes ?? []);
   const removed = data.settings.orderTypes?.filter(name => !nextNames.includes(name)) ?? [];
@@ -164,7 +173,7 @@ function BusinessSettings({ data, onDirtyChange }: { data: PosSettingsAdmin; onD
         <Button disabled={!dirty || save.isPending} onClick={() => { tips.setText(undefined); setLayer(data.settings); }}>
           {t('Vazgeç')}
         </Button>
-        <Button variant="contained" disabled={!dirty || !!problem || !!tips.problem || (checkButtons && !methods.data) || save.isPending} onClick={() => save.mutate(layer, { onSuccess: (r) => { tips.setText(undefined); setLayer(r.settings); setSavedAt(new Date().toISOString()); } })}>
+        <Button variant="contained" disabled={!dirty || !!problem || !!tips.problem || (checkButtons && !methods.data) || save.isPending} onClick={saveSettings}>
           {t('Ayarları kaydet')}
         </Button>
       </Stack>

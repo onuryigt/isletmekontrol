@@ -5,7 +5,7 @@ import { NAKIT, bekleyeniAc, sahne, uyarilar } from '../twoTillTestKit';
 
 it.each([false, true])('ikinci kasa çift dokunuşta bir kez tahsil eder ve para üstünü doğrulamadan fiş ile çekmeceye geçmez (bozuk yanıt: %s)', async wrongChange => {
   const s = await sahne({ ikinci: true, payButtons: [{ name: 'Hızlı nakit', steps: [
-    { type: 'PAY', paymentMethodId: NAKIT }, { type: 'PRINT' }, { type: 'DRAWER' },
+    { type: 'PAY', paymentMethodId: NAKIT }, { type: 'PRINT' }, { type: 'DRAWER' }, { type: 'GO', to: 'QUICK' },
   ] }] });
   try {
     const id = crypto.randomUUID();
@@ -43,6 +43,9 @@ it.each([false, true])('ikinci kasa çift dokunuşta bir kez tahsil eder ve para
       await waitFor(() => expect(uyarilar(second).join(' ')).toMatch(/ödeme geçmişini kontrol edin/), { timeout: 8000 });
     } else {
       await waitFor(() => expect(devices).toHaveLength(2), { timeout: 8000 });
+      expect(await second.q.findByLabelText('Verilecek para üstü', {}, { timeout: 3000 })).toHaveTextContent('40,00');
+      fireEvent.click(second.q.getByRole('button', { name: /Yeni satış/ }));
+      await waitFor(() => expect(second.q.queryByLabelText('Verilecek para üstü')).toBeNull());
     }
     expect(s.srv.paymentsByOp.size).toBe(1);
     const [payment] = [...s.srv.paymentsByOp.values()];

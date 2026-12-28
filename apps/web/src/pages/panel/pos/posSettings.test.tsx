@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
@@ -138,13 +138,14 @@ describe('satış ekranı ayarları ve profiller', () => {
     expect(save).toBeDisabled();
     fireEvent.change(screen.getByLabelText('Onay sorusu'), { target: { value: 'Kart okundu mu?' } });
     fireEvent.click(screen.getByText('Yukarı taşı'));
-    fireEvent.click(save);
+    act(() => { save.click(); save.click(); });
     await waitFor(() => expect(api.find('PUT', '/pos/settings')[0]?.body).toMatchObject({ settings: {
       payButtons: [{ name: 'Öğlen', steps: [
         { type: 'CONFIRM', text: 'Kart okundu mu?' }, { type: 'PAY', paymentMethodId: P1 },
         { type: 'DRAWER' }, { type: 'PRINT' }, { type: 'GO', to: 'TABLES' },
       ] }],
     } }));
+    expect(api.find('PUT', '/pos/settings')).toHaveLength(1);
   });
   it.each([true, false])('menü dışı satış yalnız destekleniyorsa açılır (%s)', async supported => {
     const data = settings({ keys: settings().keys.filter(key => supported || key !== 'customItems') });
