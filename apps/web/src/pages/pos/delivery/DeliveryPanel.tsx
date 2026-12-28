@@ -169,7 +169,8 @@ export function Reports({ api, convert }: { api: Client; convert?: (feedbackId: 
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState('');
   const invalid = !!period && (!period.from || !period.to || period.from > period.to);
-  const { data: r, error, refresh, setError } = useRead<QrReport>(api, '/report' + (period && !invalid ? '?from=' + period.from + '&to=' + period.to : ''));
+  const path = period ? `/report?from=${period.from}&to=${period.to}` : '/report';
+  const { data: r, error, refresh, setError } = useRead<QrReport>(api, invalid ? null : path);
   if (!r && !period) return error ? <p role="alert">{error}</p> : <Loading />;
   const range = period ?? r?.range;
   const ready = !!r && !error && !invalid && (!period || (r.range?.from === period.from && r.range.to === period.to));
