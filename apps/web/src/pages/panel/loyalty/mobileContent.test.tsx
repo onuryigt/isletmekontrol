@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeAll, expect, it, vi } from 'vitest';
 
-import type { MyAccess } from '../../../lib/permissions';
+import type { MyAccess } from '../../../api/types';
 import { ACCOUNT_ID, ownerAccess, signedInRoutes } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 

@@ -10,18 +10,12 @@ import FormatQuoteIcon from '@mui/icons-material/FormatQuote';
 import FormatUnderlinedIcon from '@mui/icons-material/FormatUnderlined';
 import LinkIcon from '@mui/icons-material/Link';
 import LinkOffIcon from '@mui/icons-material/LinkOff';
+import TitleIcon from '@mui/icons-material/Title';
 import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, FormHelperText, IconButton, Stack, TextField, Typography } from '@mui/material';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
 import { t } from '../i18n';
-
-/** Tarayıcı listeyi paragrafın içine koyabilir; HTML yeniden okununca boş paragraf kalır, o atılır (bilinçli boş satırda `br` vardır). */
-const tidy = (html: string) => {
-  const body = new DOMParser().parseFromString(html, 'text/html').body;
-  for (const p of body.querySelectorAll('p')) if (!p.hasChildNodes()) p.remove();
-  return body.innerHTML;
-};
-const LINK = /^(https:\/\/[^\s]+|\/[^\s/][^\s]*)$/;
+import { cleanHtml, RICH_LINK } from '../lib/richText';
 
 export function RichTextField({ label, initial, onChange, helperText, error }: { label: string; initial: string; onChange(html: string): void; helperText?: ReactNode; error?: boolean }) {
   const id = useId();
@@ -29,11 +23,11 @@ export function RichTextField({ label, initial, onChange, helperText, error }: {
   const range = useRef<Range | null>(null);
   const [link, setLink] = useState<string | null>(null);
   // Tarayıcının düzenlediği alanı React yeniden çizmez: metin yalnız açılışta yazılır, imleç kaymaz.
-  const first = useRef(initial);
+  const first = useRef(cleanHtml(initial));
   useEffect(() => {
     if (box.current) box.current.innerHTML = first.current;
   }, []);
-  const report = () => onChange(tidy(box.current?.innerHTML ?? ''));
+  const report = () => onChange(cleanHtml(box.current?.innerHTML ?? ''));
   const run = (command: string, value?: string) => {
     box.current?.focus();
     document.execCommand('defaultParagraphSeparator', false, 'p');
@@ -60,8 +54,8 @@ export function RichTextField({ label, initial, onChange, helperText, error }: {
     else run('createLink', url);
   };
   const tools: [string, ReactNode, () => void][] = [
-    [t('Başlık'), <Typography key="h2" component="span" fontWeight={700}>H1</Typography>, () => block('h2')],
-    [t('Alt başlık'), <Typography key="h3" component="span" fontWeight={700} fontSize={13}>H2</Typography>, () => block('h3')],
+    [t('Başlık'), <TitleIcon key="h2" />, () => block('h2')],
+    [t('Alt başlık'), <TitleIcon key="h3" sx={{ fontSize: 17 }} />, () => block('h3')],
     [t('Kalın'), <FormatBoldIcon key="b" />, () => run('bold')],
     [t('Eğik'), <FormatItalicIcon key="i" />, () => run('italic')],
     [t('Altı çizili'), <FormatUnderlinedIcon key="u" />, () => run('underline')],
@@ -100,11 +94,11 @@ export function RichTextField({ label, initial, onChange, helperText, error }: {
         <Dialog open onClose={() => setLink(null)} fullWidth maxWidth="xs" aria-labelledby={id + 'l'}>
           <DialogTitle id={id + 'l'}>{t('Bağlantı ekle')}</DialogTitle>
           <DialogContent>
-            <TextField autoFocus fullWidth margin="dense" label={t('Adres')} value={link} onChange={(e) => setLink(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (LINK.test(link.trim())) addLink(); } }} helperText={t('https:// ile başlayan adres ya da /menu gibi uygulama sayfası')} />
+            <TextField autoFocus fullWidth margin="dense" label={t('Adres')} value={link} onChange={(e) => setLink(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (RICH_LINK.test(link.trim())) addLink(); } }} helperText={t('https:// ile başlayan adres ya da /menu gibi uygulama sayfası')} />
           </DialogContent>
           <DialogActions>
             <Button sx={{ minHeight: 44 }} onClick={() => setLink(null)}>{t('Vazgeç')}</Button>
-            <Button variant="contained" sx={{ minHeight: 44 }} disabled={!LINK.test(link.trim())} onClick={addLink}>{t('Ekle')}</Button>
+            <Button variant="contained" sx={{ minHeight: 44 }} disabled={!RICH_LINK.test(link.trim())} onClick={addLink}>{t('Ekle')}</Button>
           </DialogActions>
         </Dialog>
       )}
