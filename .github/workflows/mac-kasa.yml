@@ -41,12 +41,8 @@ jobs:
 
   mac:
     needs: derleme
-    # Kullanıcının macOS sürümünü bilmiyoruz; bir önceki ve güncel sürümde ayrı ayrı denenir.
-    strategy:
-      fail-fast: false
-      matrix:
-        makine: [macos-26, macos-15]
-    runs-on: ${{ matrix.makine }}
+    # macos-15 (arm64) denendi, GitHub makine veremedi. Uygulama macOS 12 ve sonrası için derlenir.
+    runs-on: macos-26
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -63,7 +59,7 @@ jobs:
       - run: bash apps/mac-kasa/derle.sh "$RUNNER_TEMP/dmg"
       - uses: actions/upload-artifact@v4
         with:
-          name: mac-uygulamalari-${{ matrix.makine }}
+          name: mac-uygulamalari
           path: ${{ runner.temp }}/dmg
           compression-level: 0
       - name: Kur, aç ve dene
@@ -73,5 +69,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: mac-kanit-${{ matrix.makine }}
+          name: mac-kanit
           path: ${{ runner.temp }}/kanit

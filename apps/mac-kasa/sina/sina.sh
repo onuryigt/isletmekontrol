@@ -4,7 +4,13 @@
 set -euo pipefail
 dmg="$1"; kanit="$2"; mkdir -p "$kanit"; ben=apps/mac-kasa/sina
 veri="$HOME/Library/Application Support/Roof POS"; pdfler="$HOME/Sanal Yazıcı"
-topla() { cp "$veri/deneme/.kasa/kasa.log" "$veri/deneme/.kasa/postgres.log" "$veri"/yazdirma/*/kopru.log "$kanit/" 2>/dev/null || true; screencapture -x "$kanit/ekran-son.png" || true; }
+# Düşerse neden günlükte görünür: kayıtların sonu ve küçültülmüş ekran görüntüleri (deneme verisi).
+nedeni() {
+  tail -n 40 "$veri"/yazdirma/*/kopru.log "$veri/deneme/.kasa/kasa.log" || true
+  local g; for g in ekran-kasa ekran-son; do
+    sips -s format jpeg -s formatOptions 45 -Z 1000 "$kanit/$g.png" --out "/tmp/$g.jpg" >/dev/null 2>&1 && echo "GORUNTU $g $(base64 -i "/tmp/$g.jpg" | tr -d '\n')" || true
+  done; }
+topla() { local kod=$?; cp "$veri/deneme/.kasa/kasa.log" "$veri/deneme/.kasa/postgres.log" "$veri"/yazdirma/*/kopru.log "$kanit/" 2>/dev/null || true; screencapture -x "$kanit/ekran-son.png" || true; [ $kod -eq 0 ] || nedeni; }
 trap topla EXIT
 bekle() { # <saniye> <komut…>
   local n=$1; shift; for ((i=0;i<n;i++)); do "$@" >/dev/null 2>&1 && return 0; sleep 1; done; echo "Süre doldu: $*"; return 1; }
@@ -35,9 +41,8 @@ sleep 3; screencapture -x "$kanit/ekran-satis.png" || true
 osascript -e 'tell application "Sanal Yazici" to activate' || true; sleep 1; screencapture -x "$kanit/ekran-sanal-yazici.png" || true
 cp -R "$pdfler" "$kanit/pdf"
 find "$pdfler" -name '*.pdf' -print0 | sort -z | xargs -0 swift $ben/metin.swift | tee "$kanit/pdf.txt"
-swift $ben/metin.swift "$pdfler"/Mutfak/*.pdf | grep -q 'Izgara köfte'
-swift $ben/metin.swift "$pdfler"/Bar/*.pdf | grep -q Latte
-swift $ben/metin.swift "$pdfler"/Kasa/*.pdf | grep -q '415,00'
+yaziyor() { swift $ben/metin.swift "$pdfler/$1"/*.pdf > /tmp/yazi.txt; grep -q "$2" /tmp/yazi.txt || { echo "$1 PDF'lerinde yok: $2"; return 1; }; }
+yaziyor Mutfak 'Izgara köfte'; yaziyor Bar Latte; yaziyor Kasa '415,00'
 [ "$(ls "$pdfler/Mutfak" | wc -l)" -eq 1 ] && [ "$(ls "$pdfler/Bar" | wc -l)" -eq 1 ]
 
 # Kapanınca hiçbir süreç kalmaz; yeniden açılınca veriler durur.

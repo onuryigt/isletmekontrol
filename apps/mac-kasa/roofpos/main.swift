@@ -266,7 +266,8 @@ final class Uygulama: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKU
     }
     /// Terminal anahtarı kasa sayfada eşlenince oluşur; sitenin kendi deposundan okunur, diske yazılmaz.
     private func anahtarOku() {
-        guard let u = kasa.url, u.absoluteString.hasPrefix(kasaKok + "/"), !kasa.isLoading else { return }
+        // `isLoading` sorulmaz: kasanın sunucuyla açık tuttuğu canlı bağlantı onu hep açık gösterebilir.
+        guard let u = kasa.url, u.absoluteString.hasPrefix(kasaKok + "/") else { return }
         kasa.evaluateJavaScript("localStorage.getItem('ik.pos.terminal')") { [weak self] v, hata in
             guard let self, hata == nil, let k = self.kopru, k.calisiyor else { return }
             var a = v as? String
