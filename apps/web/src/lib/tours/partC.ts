@@ -56,6 +56,7 @@ const SADAKAT: TourDef[] = [
     steps: [
       { target: anchor('c-sadakat-tur'), title: tx('Program türünü seçin'), text: tx('Damga kartı, para puan ya da yüzde indirim. İşletme başına bir program olur; tür değişince mevcut bakiyeler yeni türe çevrilmez.') },
       { target: anchor('c-sadakat-en-az'), title: tx('Sınırları belirleyin'), text: tx('En az harcamanın altındaki alışveriş sayılmaz. Süre dolumu girerseniz bakiye son hareketten o kadar gün sonra düşer.') },
+      { target: anchor('c-sadakat-urunler'), optional: true, title: tx('Ürünleri seçin'), text: tx('Bütün ürünler damga ya da puan kazandırır. İsterseniz kazandıran ve ödül olabilen ürünleri ya da kategorileri sınırlayın.') },
       { target: anchor('c-sadakat-kart'), title: tx('Üye kartı'), text: tx('Kart kodu karekod ya da barkod olur. Ödül kullanımında doğrulama için de bu kod kullanılır.') },
       { target: anchor('c-sadakat-etkin'), title: tx('Etkinleştirip kaydedin'), text: tx('Program etkinken puan verilir ve ödül kullanılır. Programı kaydet ile değişiklikleri saklayın.') },
       { target: anchor('c-sadakat-kademe'), optional: true, title: tx('Kademeler'), text: tx('Çok harcayan üyeye daha yüksek oran verin. Adı, harcama sınırını ve oranı siz yazarsınız.') },
