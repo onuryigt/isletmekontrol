@@ -1788,7 +1788,7 @@ export interface SaleListRow {
 
 // ---- Fişler, şüpheli işlemler, indirim raporu (37. aşama). Tutarlar kuruş. ----
 
-export type SuspiciousKind = 'CANCELLED_AFTER_CLOSE' | 'CANCELLED' | 'RETURN' | 'HIGH_DISCOUNT';
+export type SuspiciousKind = 'CANCELLED_AFTER_CLOSE' | 'CANCELLED' | 'RETURN' | 'HIGH_DISCOUNT' | 'UNPAID' | 'TREAT';
 export type SaleReviewStatus = 'OK' | 'ISSUE';
 export interface SalePaymentLine {
   method: string;
@@ -1901,8 +1901,13 @@ export interface SaleAlertRow {
   soldAt: string;
   type: SaleType;
   status: SaleStatus;
+  /** Fişin ilk türü; `kinds` bütün türleridir (eski sunucuda gelmez). */
   kind: SuspiciousKind;
+  kinds?: SuspiciousKind[];
   kindLabel: string;
+  /** İkramın ve ödenmeze yazılan tutarın değeri. */
+  treatValue?: number;
+  unpaidValue?: number;
   total: number;
   discountTotal: number;
   discountPct: number;
@@ -1929,6 +1934,11 @@ export interface SaleAlertCounts {
   returnTotal: number;
   discountCount: number;
   discountTotal: number;
+  /** Tamamı ödenmezle kapanan fiş ikramda da sayılır; ikisi toplanmaz. */
+  treatCount?: number;
+  treatTotal?: number;
+  unpaidCount?: number;
+  unpaidTotal?: number;
   pending: number;
   ok: number;
   issue: number;
@@ -1972,6 +1982,11 @@ export interface SaleAlertRules {
   discountEnabled: boolean;
   discountMinPct: number;
   discountMinTotal: number;
+  /** Alan yoksa sunucu ikram ve ödenmez kuralını tanımıyordur. */
+  treatEnabled?: boolean;
+  treatMinTotal?: number;
+  unpaidEnabled?: boolean;
+  unpaidMinTotal?: number;
 }
 
 export interface SaleAlertBranchSettings {
@@ -1983,6 +1998,10 @@ export interface SaleAlertBranchSettings {
   custom: boolean;
   canManage: boolean;
   rules: SaleAlertRules;
+  /** Seçilen bildirim alıcıları; boşsa şubenin satışlarını gören herkes. */
+  notifyMemberIds?: string[];
+  /** Seçilenlerden bildirimi alabilecek kişi sayısı; seçim yoksa null. */
+  activeRecipientCount?: number | null;
   updatedAt: string | null;
 }
 
