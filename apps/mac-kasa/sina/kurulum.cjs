@@ -7,6 +7,14 @@ const { join } = require('node:path');
 const ADRES = 'http://127.0.0.1:34193';
 const PIN = '4826';
 
+// Kalabalık menü: aynı ad ayrı kategorilerde, aynı kategoride iki fiyatlı bir ad ve fiyatı okunamayan bir satır.
+const kategoriler = ['Pideler', 'Pizzalar', 'Crispy Locale - French Fries', 'Salatalar', 'Makarnalar', 'Kahvaltı', 'Tatlılar', 'Sıcak içecekler', 'Soğuk içecekler', 'Çocuk menüsü'];
+const MENU = kategoriler.flatMap((category, k) => Array.from({ length: 16 }, (_, i) => ({
+  category, name: i < 4 ? ['Cheddar & Parmesan', 'BBQ Beef', 'Mozzarella', 'Enginarlı'][i] : `${category} çeşidi ${i}`, description: 'Taze soğan, fesleğen', price: 10000 + k * 1000 + i * 100,
+})));
+MENU.unshift({ category: 'Pideler', name: 'Örnek kaşarlı pide', description: '', price: 18500 });
+MENU.push({ category: 'Tatlılar', name: 'Tatlılar çeşidi 5', description: 'Büyük', price: 99900 }, { category: 'Tatlılar', name: 'Fiyatsız tatlı', description: '', price: null });
+
 (async () => {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1366, height: 860 }, locale: 'tr-TR', timezoneId: 'Europe/Istanbul' });
@@ -44,13 +52,37 @@ const PIN = '4826';
     await dugme('Bu adımı atla').click();
     await page.getByRole('button', { name: 'Menü asistanı' }).or(page.getByRole('link', { name: 'Menü asistanı' })).first().click();
     await pencere().getByRole('checkbox').first().check();
+    // Yalnız sağlayıcının yanıtı yerine geçilir; sonraki adımların hepsi gerçek sunucuyla yürür.
+    await page.route('**/ai/extract', (r) => r.fulfill({ json: { items: MENU, warnings: [] } }));
     await dugme('Taslak oluştur').click();
     await pencere().getByRole('combobox', { name: /Tüm satırlara KDV/ }).click();
     await page.getByRole('option', { name: '%10', exact: true }).click();
     await cek('menu');
+    // Bütün ürünler sayfa sayfa gezilir.
+    const n = MENU.length;
+    await pencere().getByText(`1-25 / ${n} ürün`).first().waitFor();
+    for (let i = 25; i < n; i += 25) {
+      await dugme('Sonraki').click();
+      await pencere().getByText(`${i + 1}-${Math.min(n, i + 25)} / ${n} ürün`).first().waitFor();
+    }
+    await cek('menu-son-sayfa');
+    // Kaydet, eksik satırlara sırayla götürür: yinelenen ad ve fiyatsız ürün.
+    await dugme(`${n} ürünü kaydet`).click();
+    const eksik = () => page.evaluate(() => { const e = document.activeElement; return e?.getAttribute('aria-invalid') === 'true' ? e.value : null; });
+    const olsun = async (v) => { for (let i = 0; i < 50; i++) { if (await eksik() === v) return; await page.waitForTimeout(100); } throw Error(`Eksik alana gidilmedi: ${v}, odak: ${await eksik()}`); };
+    await olsun('Tatlılar çeşidi 5');
+    await page.keyboard.press('ControlOrMeta+a'); await page.keyboard.type('Tatlılar çeşidi 5 büyük');
+    await dugme(`${n} ürünü kaydet`).click();
+    await olsun('');
+    await page.keyboard.type('150');
+    await cek('menu-duzeldi');
     await pencere().getByRole('checkbox').last().check();
-    await dugme(/ürünü kaydet/).click();
+    await dugme(`${n} ürünü kaydet`).click();
+    await pencere().getByText('Fotoğrafları düzenle').first().waitFor();
+    await cek('fotograf');
     await dugme('Kuruluma devam et').click();
+    await pencere().getByText('Kasayı hazırla').first().waitFor();
+    await cek('kasa-hazirla');
 
     await page.goto(ADRES + '/panel/satis-ekrani/salon');
     await dugme('Bölüm ekle').click();
