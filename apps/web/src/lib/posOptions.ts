@@ -407,7 +407,17 @@ function componentGroups(slot: SaleSlot, menuItemId: string, groups: GroupMap): 
 export const componentGroupsOf = (comp: SaleSlot['components'][number] | undefined, groups: GroupMap) => resolveGroups(comp?.groupIds, groups, comp?.conditions, comp?.hiddenOptions);
 
 /** Ürünün seçim grupları (koşullarıyla). */
-export const itemGroups = (item: Pick<SaleItem, 'groupIds' | 'conditions' | 'hiddenOptions'>, groups: GroupMap) => resolveGroups(item.groupIds, groups, item.conditions, item.hiddenOptions);
+export function itemGroups(item: Pick<SaleItem, 'groupIds' | 'conditions' | 'hiddenOptions' | 'portionDeltas'>, groups: GroupMap) {
+  const resolved = resolveGroups(item.groupIds, groups, item.conditions, item.hiddenOptions);
+  const deltas = item.portionDeltas;
+  if (!deltas) return resolved;
+  return resolved.map(group => group.kind !== 'PORTION' ? group : {
+    ...group,
+    options: group.options.map(option => Object.hasOwn(deltas, option.id)
+      ? { ...option, priceDelta: deltas[option.id] }
+      : option),
+  });
+}
 
 function newChoice(slot: SaleSlot, menuItemId: string, groups: GroupMap): ComponentChoice {
   return { menuItemId, quantity: 1, options: defaultOptionSelection(componentGroups(slot, menuItemId, groups)) };

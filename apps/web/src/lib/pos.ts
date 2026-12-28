@@ -586,6 +586,8 @@ export interface SaleCategory {
 }
 
 export interface SaleItem {
+  /** Yalnız yerel fiyat listesi görünümünde, seçeneğin bu ürüne özel hazır farkı. */
+  portionDeltas?: Record<string, number>;
   /** Eski çevrimdışı paketlerde bulunmayabilir. */
   allergens?: string[];
   calories?: number | null;
@@ -663,7 +665,7 @@ export interface SaleOptionGroup {
   minSelect: number;
   maxSelect: number | null;
   allowRepeat: boolean;
-  options: { id: string; name: string; priceDelta: number; isDefault: boolean; /** POS-3: tükendi (pencerede pasif). */ soldOut?: boolean }[];
+  options: { id: string; name: string; priceDelta: number; multiplier?: number | null; isDefault: boolean; /** POS-3: tükendi (pencerede pasif). */ soldOut?: boolean }[];
   /**
    * POS-2b: bu üründe grup yalnız bu seçeneklerden biri seçiliyken sorulur.
    * Pakette gelmez (koşul ürünün bağına aittir); `resolveGroups` ürünün

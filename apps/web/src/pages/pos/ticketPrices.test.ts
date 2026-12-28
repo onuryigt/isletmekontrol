@@ -7,6 +7,7 @@ import type { OutboxEntry } from './offline/outbox';
 import { expect, it } from 'vitest';
 import type { SalePackage } from '../../lib/pos';
 import { ITEM_CAY, ITEM_TOST, pkg } from './offlineTestKit';
+import { itemGroups } from '../../lib/posOptions';
 import { ticketPrices } from './ticketPrices';
 
 const menu: SalePackage = {
@@ -61,6 +62,56 @@ it('kesintide tür değişikliği yalnız sonraki ürünü fiyatlandırır ve di
   ], items, groups, null, catalog)!;
   expect(reset.total).toBe(12000);
   expect(reset.typeName).toBeNull();
+});
+
+it.each([
+  { areaId: undefined, typeName: null, total: 45002 },
+  { areaId: 'a', typeName: null, total: 60002 },
+  { areaId: 'a', typeName: 'Üye', total: 30002 },
+])('1,5 boy kasada ve ana kasada aynı hesaplanır: $total kuruş', ({ areaId, typeName, total }) => {
+  const source: SalePackage = {
+    ...pkg,
+    items: pkg.items.map(i => i.id === ITEM_CAY ? { ...i, price: 30001, groupIds: ['boy'] } : i),
+    optionGroups: [{ ...menu.optionGroups[0], options: [
+      { id: 'buyuk', name: 'Büyük', multiplier: 1.5, priceDelta: 15001, isDefault: false },
+    ] }],
+    areaPrices: [{ name: 'Teras', areaIds: ['a'], prices: [{ target: 'item:' + ITEM_CAY, price: 40001 }] }],
+    typePrices: [{ name: 'Üye', orderTypes: ['Üye'], prices: [{ target: 'item:' + ITEM_CAY, price: 20001 }] }],
+  };
+  const base = { id: 't', version: 1, status: 'OPEN', lines: [], payments: [], paid: 0, total: 0,
+    tableId: areaId ? 'masa' : null, orderType: 'DINE_IN', typeName } as unknown as Ticket;
+  const cmd = { type: 'ADD_ITEM' as const, menuItemId: ITEM_CAY, options: [{ optionId: 'buyuk' }] };
+  const items = new Map(source.items.map(i => [i.id, i]));
+  const groups = new Map(source.optionGroups.map(g => [g.id, g]));
+  const catalog = { menu: source, areaId };
+  const local = applyOptimistic(base, [{ opId: 'bir', cmd }], items, groups, null, catalog)!;
+  const entries = [{ opId: 'bir', kind: 'COMMAND', ticketId: 't', cmd }] as OutboxEntry[];
+  const remote = hubView(base, entries, () => undefined, { items, groups, catalog }).ticket;
+  expect(local.total).toBe(total);
+  expect(remote.net).toBe(total);
+  expect(hubRemaining(remote)).toBe(total);
+});
+
+it('ortak boyda sabit ek, sıfır ve eksili liste fiyatları her ürün için ayrı değerlendirilir', () => {
+  const source: SalePackage = {
+    ...pkg,
+    items: pkg.items.map(i => ({ ...i, price: 30001, groupIds: ['boy'] })),
+    optionGroups: [{ ...menu.optionGroups[0], options: [
+      { id: 'buyuk', name: 'Büyük', multiplier: 1.5, priceDelta: 15026, isDefault: false },
+    ] }],
+    areaPrices: [{ name: 'Teras', areaIds: ['a'], prices: [{ target: 'item:' + ITEM_CAY, price: 40001 }] }],
+    typePrices: [0, -30].map(price => ({ name: String(price), orderTypes: [String(price)], prices: [{ target: 'option:buyuk', price }] })),
+  };
+  const delta = (id: string, type?: string) => {
+    const view = ticketPrices(source, 'a', type);
+    const groups = new Map(view.optionGroups.map(g => [g.id, g]));
+    return itemGroups(view.items.find(i => i.id === id)!, groups)[0].options[0].priceDelta;
+  };
+  expect(delta(ITEM_CAY)).toBe(20026);
+  expect(delta(ITEM_TOST)).toBe(15026);
+  expect(delta(ITEM_CAY, '0')).toBe(20001);
+  expect(delta(ITEM_TOST, '-30')).toBe(14971);
+  expect(source.optionGroups[0].options[0].priceDelta).toBe(15026);
 });
 
 it('ana kasa masa bölümünü bilmiyorsa varsayılan tutarla tahsilat açmaz', () => {
