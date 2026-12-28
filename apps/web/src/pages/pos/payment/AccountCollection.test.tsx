@@ -190,12 +190,65 @@ const guarded = () => {
   api.collect.mockReset().mockResolvedValue({ net: 9000 });
   return { ...api, openAccountTickets: vi.fn().mockResolvedValue({
     totals: { balance: -10000 }, items: [
-      { id: 'past', remaining: 4000, due: 0 },
-      { id: 'one', remaining: 5000, due: 3000 },
-      { id: 'two', remaining: 7000, due: 7000 },
+      { id: 'past', ticketNumber: 11, remaining: 4000, due: 0 },
+      { id: 'one', ticketNumber: 12, remaining: 5000, due: 3000 },
+      { id: 'two', ticketNumber: 13, remaining: 7000, due: 7000 },
     ],
   }) };
 };
+
+it('seçilen adisyonlardan önceki ödemeyi düşer, kısmi tutarı yalnız seçilenlere dağıtır', async () => {
+  const api = guarded();
+  api.collect.mockResolvedValue({ net: 8000 });
+  await show(api);
+  fireEvent.click(await screen.findByText('Adisyon seç'));
+  expect(screen.getByRole('checkbox', { name: /#11 / })).toBeDisabled();
+  fireEvent.click(screen.getByRole('checkbox', { name: /#13 / }));
+  const amount = screen.getByLabelText('Tutar');
+  expect(amount).toHaveValue('70');
+  fireEvent.change(amount, { target: { value: '75' } });
+  expect(screen.getByText('Tahsil et')).toBeDisabled();
+  fireEvent.click(screen.getByRole('checkbox', { name: /#12 / }));
+  expect(amount).toHaveValue('100');
+  fireEvent.change(amount, { target: { value: '60' } });
+  expect(screen.getByRole('checkbox', { name: /#12 .*→ ₺0,00/ })).toBeChecked();
+  fireEvent.change(amount, { target: { value: '80' } });
+  expect(screen.getByRole('checkbox', { name: /#12 .*→ ₺10,00/ })).toBeChecked();
+  fireEvent.click(screen.getByText('Tahsil et'));
+  await screen.findByText(/tahsil edildi/);
+  expect(api.collect.mock.calls[0][1].tickets).toEqual([
+    { id: 'two', amount: 7000, remaining: 7000 }, { id: 'one', amount: 1000, remaining: 5000 },
+  ]);
+});
+
+it('son seçimi kaldırmak eski borca tahsilat başlatmaz, otomatiğe dönüş tutarı temizler', async () => {
+  const api = guarded();
+  await show(api);
+  fireEvent.click(await screen.findByText('Adisyon seç'));
+  const row = screen.getByRole('checkbox', { name: /#12 / });
+  fireEvent.click(row);
+  expect(screen.getByLabelText('Tutar')).toHaveValue('30');
+  fireEvent.click(row);
+  submit();
+  expect(api.collect).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('En eskiden başla'));
+  expect(screen.getByLabelText('Tutar')).toHaveValue('');
+  expect(screen.getByText('Tahsil et')).toBeDisabled();
+});
+
+it('seçilen adisyon başka kasada kapanırsa eski tutarı ilk borca taşımaz', async () => {
+  const api = guarded();
+  api.collect.mockRejectedValueOnce(new ApiError(409, 'Borç değişti.', 'ACCOUNT_TICKET_SETTLED'));
+  await show(api);
+  fireEvent.click(await screen.findByText('Adisyon seç'));
+  fireEvent.click(screen.getByRole('checkbox', { name: /#13 / }));
+  fireEvent.click(screen.getByText('Tahsil et'));
+  await screen.findByText('Adisyon seç');
+  expect(screen.getByLabelText('Tutar')).toHaveValue('');
+  expect(screen.getByText('Tahsil et')).toBeDisabled();
+  expect(api.collect).toHaveBeenCalledTimes(1);
+  expect(api.collect.mock.calls[0][1].tickets).toEqual([{ id: 'two', amount: 7000, remaining: 7000 }]);
+});
 
 it('brüt tahsilatı en eski borçtan başlatır, görülen kalanları gönderir', async () => {
   const api = guarded();

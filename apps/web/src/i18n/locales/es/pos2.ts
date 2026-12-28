@@ -2040,6 +2040,11 @@ const dict: Dictionary = {
   'Zaten var': 'Ya existe',
   'Zemin': 'Fondo',
   'Zil numarası': 'Número de avisador',
+  'Adisyon seç': 'Seleccionar cuentas',
+  'En eskiden başla': 'Primero las más antiguas',
+  'Yalnızca en eski 500 borç gösteriliyor.': 'Solo se muestran las 500 deudas más antiguas.',
+  'Borç kaydı': 'Deuda',
+  'Seçim sırasına göre tahsil edilir.': 'El cobro se aplica en el orden de selección.',
 };
 
 export default dict;

@@ -20,7 +20,8 @@ import { displayNumberSx, useFocusRing } from '../ui';
 import { limitText, NewAccount, type PosAccount } from './AccountPicker';
 import { type CollectionFlags, CollectionChanged, collectionRejected, collectionTickets, collectionRevision, clearCollection, lookupCollection, pendingCollection, sendCollection } from './collectionRequest';
 import { listOf } from './directCommand';
-import { parseAmount, payErrorText } from './paymentModel';
+import { t as translate } from '../../../i18n';
+import { amountText, parseAmount, payErrorText } from './paymentModel';
 
 export const COLLECT_METHODS = [
   { value: 'CASH', label: 'Nakit' },
@@ -195,6 +196,8 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
   const [notice, setNotice] = useState<CollectionNotice | null>(null);
 
   const [advanceApproved, setAdvanceApproved] = useState(false);
+  // null: en eski borçtan otomatik dağıt. []: seçim bekle, asla otomatiğe düşme.
+  const [selection, setSelection] = useState<string[] | null>(null);
   const [sheet, setSheet] = useState<Awaited<ReturnType<PosApi['openAccountTickets']>> | null>(null);
   const [flags, setFlags] = useState<(CollectionFlags & { revision: string | null }) | null>(null);
   const [retryId, setRetryId] = useState<string | null>(null);
@@ -216,6 +219,7 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
     const request = ++generation.current;
     setFlags(null);
     setSheet(null);
+    setSelection(null);
     setAdvanceApproved(false);
     setUnresolved(false);
     setRetryId(null);
@@ -280,9 +284,21 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
   const net = value && cut !== null ? value - cut : 0;
   const debt = Math.max(0, -acc.balance);
   const advance = Math.max(0, (value ?? 0) - debt);
-  const tickets = sheet && value ? collectionTickets(sheet.items, debt, value) : undefined;
+  const byId = new Map(sheet?.items.map(row => [row.id, row]));
+  const rows = selection?.flatMap(id => byId.get(id) ?? []) ?? sheet?.items ?? [];
+  const selectedDue = rows.reduce((sum, row) => sum + row.due, 0);
+  const selectTickets = (ids: string[] | null) => {
+    setSelection(ids);
+    const due = ids?.reduce((sum, id) => sum + (byId.get(id)?.due ?? 0), 0);
+    setAmount(due ? amountText(Math.min(debt, due)) : '');
+    setDiscount('');
+    setAdvanceApproved(false);
+  };
+  const selectionInvalid = selection !== null && (!selection.length || selection.length !== rows.length ||
+    !Number.isSafeInteger(selectedDue) || (value ?? 0) > Math.min(selectedDue, debt));
+  const tickets = sheet && value ? collectionTickets(rows, debt, value) : undefined;
   const invalid = net <= 0 || !Number.isSafeInteger(debt) || (!!cut && advance > 0) || tickets === null;
-  const blocked = invalid || (advance > 0 && !advanceApproved);
+  const blocked = selectionInvalid || invalid || (advance > 0 && !advanceApproved);
   const collect = async () => {
     if (!value || blocked || sending.current || !flags) return;
     const request = generation.current;
@@ -311,6 +327,8 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
       if (err instanceof CollectionChanged || code === 'ACCOUNT_BALANCE_CHANGED' || code === 'ACCOUNT_TICKET_CHANGED' || code === 'ACCOUNT_TICKET_SETTLED') resetForm();
       const reason = collectionRejected(err) || err instanceof CollectionChanged ? err.message : undefined;
       setError(reason || (flags.acceptsRequestId ? unknownCollection : payErrorText(err)));
+      // Yeniden okunduğunda seçilen borç kapanmış olabilir. Tutarı başka satıra taşıma.
+      if (selection !== null) resetForm();
       await load(reason);
       onChanged();
     } finally {
@@ -343,6 +361,32 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
       </Stack>
       <Box component="form" onSubmit={(e) => { e.preventDefault(); void collect(); }} sx={{ p: 1.5, borderRadius: '12px', bgcolor: ds.surface, border: `1px solid ${ds.line}` }}>
         <Typography sx={{ fontWeight: 700, mb: 1 }}>Tahsilat al</Typography>
+        {sheet && sheet.items.length > 0 && (
+          <Stack spacing={1} sx={{ mb: 1.5 }}>
+            <Button type="button" variant="outlined" disabled={busy || !flags} sx={{ minHeight: 44 }}
+              onClick={() => selectTickets(selection === null ? [] : null)}>
+              {selection === null ? translate('Adisyon seç') : translate('En eskiden başla')}
+            </Button>
+            {selection !== null && <>
+              {sheet.truncated && <Alert severity="info">{translate('Yalnızca en eski 500 borç gösteriliyor.')}</Alert>}
+              <Box sx={{ maxHeight: '32vh', overflowY: 'auto' }}>
+                {sheet.items.map((row, i) => {
+                  const order = selection.indexOf(row.id);
+                  const part = tickets?.find(t => t.id === row.id)?.amount ?? 0;
+                  const label = row.ticketNumber != null ? '#' + row.ticketNumber : translate('Borç kaydı') + ' ' + (i + 1);
+                  return <FormControlLabel key={row.id} sx={{ display: 'flex', m: 0, minHeight: 48 }}
+                    control={<Checkbox checked={order >= 0} disabled={busy || row.due <= 0 || (order < 0 && selection.length >= 200)}
+                      onChange={(_, on) => selectTickets(on ? [...selection, row.id] : selection.filter(id => id !== row.id))} />}
+                    label={[order >= 0 ? (order + 1) + '.' : '', label, row.at && new Date(row.at).toLocaleDateString(),
+                      fmtMoney(row.due), order >= 0 && !selectionInvalid && part < row.due ? '→ ' + fmtMoney(part) : ''].filter(Boolean).join(' ')} />;
+                })}
+              </Box>
+              <Typography role="status" variant="body2">
+                {translate('Seçim sırasına göre tahsil edilir.')} {selection.length}/200 · {fmtMoney(Math.min(debt, selectedDue))}
+              </Typography>
+            </>}
+          </Stack>
+        )}
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
           <RegisterTextField label="Tutar" disabled={busy} value={amount} onValue={v => { setAmount(v); setAdvanceApproved(false); }} mode="decimal" error={!!amount && value === null} />
           {acc.canDiscount && <RegisterTextField label="İndirim (TL)" disabled={busy} value={discount} onValue={v => { setDiscount(v); setAdvanceApproved(false); }} error={!!discount && invalid} mode="decimal" />}
@@ -360,15 +404,15 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
             {busy ? 'Kaydediliyor…' : 'Tahsil et'}
           </Button>
         </Stack>
-        {tickets === null && <Alert severity="warning">Bu tutar açık adisyonlarla eşleştirilemedi. Daha küçük bir tutar girin veya hesabı yenileyin.</Alert>}
-        {flags && !invalid && advance > 0 && (
+        {(tickets === null || (!!value && selectionInvalid)) && <Alert severity="warning">Bu tutar açık adisyonlarla eşleştirilemedi. Daha küçük bir tutar girin veya hesabı yenileyin.</Alert>}
+        {flags && selection === null && !invalid && advance > 0 && (
           <FormControlLabel
             control={<Checkbox checked={advanceApproved} disabled={busy} onChange={(_, checked) => setAdvanceApproved(checked)} />}
             label={fmtMoney(advance) + ' avans olarak kaydedilsin'}
           />
         )}
         {unresolved && <Button onClick={() => { setError(null); void load(); }}>Sonucu kontrol et</Button>}
-        {!!discount && <Typography sx={{ mt: 1 }} color={invalid ? 'error' : undefined}>
+        {!!discount && !selectionInvalid && <Typography sx={{ mt: 1 }} color={invalid ? 'error' : undefined}>
           {invalid ? 'İndirim tutardan küçük olmalı ve brüt tutar borcu aşmamalı.' : 'Net tahsilat ' + fmtMoney(net) + ' · Son bakiye ' + fmtMoney(acc.balance + (value ?? 0))}
         </Typography>}
         {notice && (

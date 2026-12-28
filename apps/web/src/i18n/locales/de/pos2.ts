@@ -2040,6 +2040,11 @@ const dict: Dictionary = {
   'Zaten var': 'Bereits vorhanden',
   'Zemin': 'Hintergrund',
   'Zil numarası': 'Pager-Nummer',
+  'Adisyon seç': 'Belege auswählen',
+  'En eskiden başla': 'Älteste zuerst',
+  'Yalnızca en eski 500 borç gösteriliyor.': 'Nur die 500 ältesten offenen Posten werden angezeigt.',
+  'Borç kaydı': 'Offener Posten',
+  'Seçim sırasına göre tahsil edilir.': 'Zahlungen werden in der Reihenfolge der Auswahl zugeordnet.',
 };
 
 export default dict;

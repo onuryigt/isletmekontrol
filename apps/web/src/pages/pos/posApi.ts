@@ -199,7 +199,7 @@ export function createPosApi(deps: PosApiDeps) {
     topUp: (id: string, amount: number) => api.post<{ id: string; qr: string; amount: number; status: string }>('/pos/accounts/' + encodeURIComponent(id) + '/top-up', { amount }, staff()),
     topUpStatus: (id: string) => api.get<{ status: string }>('/pos/balance-requests/' + encodeURIComponent(id), staff()),
     openAccountTickets: (id: string) => api.get<{
-      items: { id: string; remaining: number; due: number }[];
+      items: { id: string; remaining: number; due: number; ticketNumber?: number | null; at?: string }[];
       totals: { balance: number };
       truncated: boolean;
     }>(`/pos/accounts/${encodeURIComponent(id)}/open-tickets`, staff()),
