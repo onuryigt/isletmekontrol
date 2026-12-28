@@ -11,6 +11,7 @@ import { Prisma } from '@prisma/client';
 import { zonedInstant } from '../common/clock';
 import { PrismaService } from '../db/prisma.service';
 import { eventPayloadFor, seesCost } from '../stock/cost-access';
+import { TERMINAL_EVENT_LABEL } from './event-labels';
 import type { StaffCtx } from './pos-auth.service';
 import { assertTicketsVisible, visibleTickets } from './ticket-visibility';
 import type { ReceiptQueryDto } from './pos-d1a.dto';
@@ -29,56 +30,10 @@ export const RECEIPT_MAX_DAYS = 92;
  */
 export const PRICE_EVENT_TYPES = ['PRICE_OVERRIDE', 'DISCOUNT', 'REMOVE_DISCOUNT', 'TREAT', 'UNTREAT', 'SERVICE_CHARGE'] as const;
 
-/** Olay türlerinin Türkçe adı (detaydaki işlem geçmişi). */
-export const EVENT_LABEL: Record<string, string> = {
-  OPEN: 'Adisyon açıldı',
-  ADD_ITEM: 'Ürün eklendi',
-  SET_QUANTITY: 'Adet değişti',
-  REMOVE_LINE: 'Kalem çıkarıldı',
-  SET_CUSTOMER: 'Müşteri',
-  PAY: 'Ödeme alındı',
-  PAYMENT_VOID: 'Ödeme silindi',
-  PAYMENT_EDIT: 'Ödeme düzeltildi',
-  PAYMENT_RETURN: 'Ödeme iade edildi',
-  PAYMENT_RESTORE: 'Silinen ödeme geri alındı',
-  REOPEN: 'Adisyon yeniden açıldı',
-  REFUND: 'İade alındı',
-  CLOSE: 'Adisyon kapatıldı',
-  SET_SPLIT: 'Hesap bölümü değişti',
-  DISCARD: 'Adisyon iptal edildi',
-  UPDATE_LINE: 'Kalem düzenlendi',
-  SET_NOTE: 'Kalem notu',
-  SET_INFO: 'Kişi / müşteri bilgisi',
-  SET_WAITER: 'Garson değişti',
-  SET_WAITER_HANDOVER: 'Garson devredildi',
-  SET_STAGE: 'Masa durumu',
-  TAKEOVER: 'Adisyon devralındı',
-  PRICE_OVERRIDE: 'Fiyat değiştirildi',
-  DISCOUNT: 'İndirim uygulandı',
-  REMOVE_DISCOUNT: 'İndirim kaldırıldı',
-  TREAT: 'İkram',
-  UNTREAT: 'İkram geri alındı',
-  SERVICE_CHARGE: 'Servis ücreti',
-  VOID_LINE: 'Kalem iptal edildi',
-  WASTE_LINE: 'Zayi',
-  CANCEL_TICKET: 'Adisyon iptal edildi',
-  MOVE_TABLE: 'Masa taşındı',
-  MERGE_IN: 'Birleştirme',
-  MERGE: 'Adisyonlar birleştirildi',
-  UNDO_MERGE: 'Birleştirme geri alındı',
-  MOVE_LINES: 'Kalem taşındı',
-  SET_TICKET_NOTE: 'Adisyon notu',
-  APPLY_PROMOTION: 'Kampanya seçildi',
-  REMOVE_PROMOTION: 'Kampanya kaldırıldı',
-  PROMO_LOST: 'Kampanya hakkı bitti',
-  PAYMENT_ABANDONED: 'Yanıtı kaybolan ödeme "alınmadı" diye kapatıldı',
-  PAYMENT_DEVICE_RETURNED: 'Kart tutarı ödeme cihazından iade edildi',
-};
-
 function eventLabel(type: string, payload: Prisma.JsonValue) {
   const from = (payload as { from?: { number?: number } } | null)?.from;
   if (type === 'MERGE_IN' && from?.number) return 'Birleştirme · #' + from.number;
-  return EVENT_LABEL[type] ?? type;
+  return TERMINAL_EVENT_LABEL[type] ?? type;
 }
 
 /** Gün aralığı → [başlangıç, bitiş) anları (şubenin saat diliminde, uçlar dahil). */
@@ -178,7 +133,7 @@ export class PosReceiptsService {
           startedByName: (e.payload as { startedByName?: string } | null)?.startedByName ?? null })),
         priceChanges: events
           .filter((e) => (PRICE_EVENT_TYPES as readonly string[]).includes(e.type))
-          .map((e) => ({ id: e.id, type: e.type, label: EVENT_LABEL[e.type] ?? e.type, actorName: e.actorName, createdAt: e.createdAt, payload: eventPayloadFor(e.type, e.payload, showCost), amount: e.amount })),
+          .map((e) => ({ id: e.id, type: e.type, label: TERMINAL_EVENT_LABEL[e.type] ?? e.type, actorName: e.actorName, createdAt: e.createdAt, payload: eventPayloadFor(e.type, e.payload, showCost), amount: e.amount })),
         can: {
           reprint: ctx.access.coversBranch('POS_REPRINT', branch),
           reopen: t.status === 'PAID' && !t.refundedTotal && ctx.access.coversBranch('POS_REOPEN', branch),
