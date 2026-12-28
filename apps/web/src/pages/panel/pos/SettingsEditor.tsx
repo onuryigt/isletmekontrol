@@ -11,6 +11,7 @@ import { POS6_PATHS } from '../../pos/pos6Routes';
 import { Fragment, useState } from 'react';
 
 import { StatusBadge } from '../../../components/ui';
+import type { usePosFloorPlan } from '../../../lib/posPanel';
 import { useDs } from '../../../design/ds';
 import { AFTER_ORDER_LABEL, AFTER_PAYMENT_LABEL, AUTO_LOCK_CHOICES, autoLockText, DEFAULT_PAYMENT_AMOUNT_LABEL, isBusinessChoiceKey, LAYOUT_LABEL, MOBILE_TIP_KEYS, MOBILE_TIP_KIND_LABEL, TOP_UP_KEYS, type PosSettingsValues, SETTING_META, type SettingKey, START_PAGE_LABEL } from '../../../lib/posFloor';
 import { COLOR_BASE_LABEL, PRINT_LINKS, STALE_CHOICES, staleText } from '../../../lib/posFloor';
@@ -59,6 +60,7 @@ export function SettingsEditor({
   disabled,
   keys,
   terminalRole,
+  terminalPlan: plan,
 }: {
   /** Bu katmanın değiştirdiği anahtarlar. */
   layer: Layer;
@@ -71,6 +73,7 @@ export function SettingsEditor({
   /** Sunucunun bildiği anahtarlar (eski sunucuda olmayan ayar gösterilmez). */
   keys?: readonly SettingKey[];
   terminalRole?: TerminalRole;
+  terminalPlan?: Pick<ReturnType<typeof usePosFloorPlan>, 'data' | 'isPending' | 'error'>;
 }) {
   const ds = useDs();
   const localTips = useTipDraft();
@@ -83,7 +86,13 @@ export function SettingsEditor({
   const [onlyOwn, toggleOwn] = useState(false);
   const match = (s: string) => s.toLocaleLowerCase('tr').includes(query.trim().toLocaleLowerCase('tr'));
   const value = <K extends SettingKey>(k: K): PosSettingsValues[K] => (k in layer ? (layer[k] as PosSettingsValues[K]) : inherited[k]);
+  const allowed = layer.areaIds ?? inherited.areaIds ?? [];
+  const active = plan?.data?.areas.filter(a => !a.archived) ?? [];
+  const restricted = active.filter(a => allowed.includes(a.id));
+  const areas = restricted.length ? restricted : active;
+  const areaName = (id: string) => id ? areas.find(a => a.id === id)?.name ?? translate('Bölüm kullanılamıyor') : translate('Son bakılan bölüm');
   const supports = (key: SettingKey) => {
+    if (key === 'startAreaId') return !!plan && known?.has(key);
     if (key === 'orderTypes' || key === 'orderTypeRequired') {
       return parent === 'default' && known?.has('orderTypes') && known.has('orderTypeRequired');
     }
@@ -137,6 +146,19 @@ export function SettingsEditor({
       case 'orderTypeRequired':
         return <FormControlLabel label={label} control={<Switch checked={!!value(k)}
           disabled={disabled || (!value(k) && !value('orderTypes')?.length)} onChange={(_, checked) => set(k, checked)} />} />;
+      case 'startAreaId': {
+        if (!plan) return null;
+        const id = value(k) ?? '';
+        const missing = !!id && !areas.some(a => a.id === id);
+        return <TextField select size="small" label={label} value={id || 'last'} sx={{ minWidth: 210 }}
+          disabled={disabled || plan.isPending} error={!!plan.error || missing}
+          helperText={plan.error || missing ? translate('Bölüm kullanılamıyor') : undefined}
+          onChange={e => set(k, e.target.value === 'last' ? '' : e.target.value)}>
+          <MenuItem value="last">{areaName('')}</MenuItem>
+          {missing && <MenuItem disabled value={id}>{areaName(id)}</MenuItem>}
+          {areas.map(a => <MenuItem key={a.id} value={a.id}>{a.name}</MenuItem>)}
+        </TextField>;
+      }
       case 'startPage':
         return <EnumField label={label} value={value('startPage')} options={START_PAGE_LABEL} disabled={disabled} onChange={(v) => set('startPage', v)} />;
       case 'afterOrder':
@@ -248,7 +270,7 @@ export function SettingsEditor({
                         {own ? <StatusBadge status="info" label={translate('Değiştirildi')} /> : null}
                         <Typography sx={{ fontSize: 12, color: ds.ink3, display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.5 }}>
                           {m.key === 'colorRules' && <ColorRulesDots rules={parentValue as PosSettingsValues['colorRules']} />}
-                          {!own && parent === 'default' ? translate('Varsayılan') : `${translate(origin.from)}: ${valueText(m.key, parentValue)}`}
+                          {!own && parent === 'default' ? translate('Varsayılan') : `${translate(origin.from)}: ${m.key === 'startAreaId' ? areaName(inherited.startAreaId) : valueText(m.key, parentValue)}`}
                         </Typography>
                         {own && (
                           <Button size="small" disabled={disabled} onClick={() => { if (m.key === 'tipPresets') tips.setText(undefined); onChange(withValidChoices(dropKey(layer, m.key), inherited)); }} aria-label={`${translate(m.label)}: ${translate(origin.reset)}`}>
