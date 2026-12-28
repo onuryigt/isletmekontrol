@@ -627,3 +627,34 @@ describe('Platform hazırlama süresi', () => {
     expect(screen.getByRole('button', { name: /Getir.*Hazırlama süresi.*10 dk/ })).toBeVisible();
   });
 });
+
+it('bölge denetimi: dolu kurye seçilemez, otomatik atama görevli kimliği göndermez', async () => {
+  const shifts = ['Ece', 'Can'].map((name, i) => ({ id: 's' + i, membershipId: 'm' + i, name, full: i === 0, active: 1, daily: 1 }));
+  const { api, post } = setup(undefined, { ...board, acceptsZones: true, staff: shifts, couriers: shifts,
+    orders: [{ ...row, courier: 'OWN', status: 'READY', nextActions: ['call'] }] });
+  render(<DeliveryScreen {...props} api={api}/>);
+  fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+  expect(screen.getByRole('button', { name: /^Ece ·/ })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Otomatik ata' }));
+  fireEvent.click(screen.getByRole('button', { name: /^Kurye çağır/ }));
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/orders/d', expect.objectContaining({ action: 'call', auto: true })));
+  expect(post.mock.calls.find(([p]) => p === '/orders/d')![1].shiftId).toBeUndefined();
+});
+
+it('bölge denetimi: düzenlenen adrese yalnız etkin bölgenin mahallesi gönderilir', async () => {
+  const customer = { id: 'c', phone: '905551112233', kind: 'Bireysel', name: 'Ece',
+    addresses: [{ id: 'a', address: 'Sahil cad. 1', neighborhood: 'Merkez' }] };
+  const post = vi.fn().mockResolvedValue([customer]);
+  const get = vi.fn().mockResolvedValue({ zones: [
+    { active: false, neighborhoods: ['Eski'] }, { active: true, neighborhoods: ['Merkez', 'Çınar'] },
+  ] });
+  render(<AddressBook api={{ get, post }} zonesActive/>);
+  fireEvent.click(await screen.findByText('Düzenle'));
+  await screen.findByRole('option', { name: 'Çınar' });
+  expect(screen.queryByRole('option', { name: 'Eski' })).toBeNull();
+  const field = screen.getByRole('combobox', { name: 'Mahalle' });
+  expect(field).toHaveValue('Merkez');
+  fireEvent.change(field, { target: { value: 'Çınar' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/customer', expect.objectContaining({ addressId: 'a', neighborhood: 'Çınar' })));
+});

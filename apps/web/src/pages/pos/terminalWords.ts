@@ -2,6 +2,7 @@ import type { PosLanguage } from '../../lib/posFloor';
 
 // Aynı eylem bütün ekranlarda aynı karşılığı kullanır. Sıra nl, ru, uz, pl, ro, sr.
 const words: Record<string, [string, string, string, string, string, string]> = {
+  "Delivery fee (included in total)": ["Bezorgkosten (inbegrepen in totaal)", "Стоимость доставки (включена в итоговую сумму)", "Yetkazib berish narxi (jami summaga kiritilgan)", "Koszt dostawy (wliczony w sumę)", "Taxă de livrare (inclusă în total)", "Cena dostave (uračunata u ukupan iznos)"],
   "Waste recorded": ["Derving geregistreerd", "Списание зарегистрировано", "Chiqit qayd etildi", "Zapisano stratę", "Pierdere înregistrată", "Otpis evidentiran"],
   "Waste reversed": ["Derving teruggedraaid", "Списание отменено", "Chiqit bekor qilindi", "Cofnięto stratę", "Pierdere anulată", "Otpis poništen"],
   "Up to 40 rows per entry.": ["Maximaal 40 regels per registratie.", "До 40 строк в одной записи.", "Bir qaydda 40 tagacha qator.", "Maksymalnie 40 wierszy na wpis.", "Cel mult 40 de rânduri pe înregistrare.", "Najviše 40 stavki po zapisu."],
